@@ -499,6 +499,24 @@ namespace GLibpp::Render {
             }
         }
 
+        // ---- depth -> grayscale (capture panel hloubky) ----
+        // presny vzorec convertDepthToGrayScalar z DIB: t = clamp((1-z)*0.5),
+        // g = trunc(sqrt(sqrt(t)) * 255) - trunc pres uint cast, jako CPU verze
+
+        __global__ void kDepthToGray(const float* src, uint32_t* dst, size_t count)
+        {
+            const size_t stride = size_t(gridDim.x) * blockDim.x;
+            for (size_t i = size_t(blockIdx.x) * blockDim.x + threadIdx.x; i < count; i += stride)
+            {
+                float t = (1.0f - src[i]) * 0.5f;
+                if (t < 0.0f) t = 0.0f; // clamp pred sqrt - zaporny vstup by dal NaN
+                if (t > 1.0f) t = 1.0f;
+                const float g = sqrtf(sqrtf(t)) * 255.0f;
+                const uint32_t v = uint32_t(g);
+                dst[i] = 0xFF000000u | v | (v << 8) | (v << 16);
+            }
+        }
+
         // ---- 6) davka usecek (drawAxis) - thread na segment ----
 
         __global__ void kLines(LinesParamsCUDA p)
@@ -615,6 +633,14 @@ namespace GLibpp::Render {
     {
         if (!p.colorPixels || p.count == 0) return;
         kLines<<<1, LinesParamsCUDA::kMaxSegs, 0, stream>>>(p);
+    }
+
+    void cudaLaunchDepthToGray(cudaStream_t stream, const float* src, uint32_t* dst, size_t count) noexcept
+    {
+        if (!src || !dst || count == 0) return;
+        constexpr int kBlock = 256;
+        const int grid = int((count + kBlock - 1) / kBlock) > 4096 ? 4096 : int((count + kBlock - 1) / kBlock);
+        kDepthToGray<<<grid, kBlock, 0, stream>>>(src, dst, count);
     }
 
 }

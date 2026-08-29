@@ -578,8 +578,40 @@ namespace GLibpp::Render {
             return ref.target;
         }
 
-        // targetCopyColor/targetCopyDepthGray zatim dedi no-op defaulty
-        // z DeviceBase - pribydou s milnikem capture
+        // kopie barvy target -> target (konec framu: framebuffer -> capture
+        // textura); stejne guardy jako DIB, kopie je D2D na streamu -
+        // sampling pristiho framu je stream-ordered, zadny sync neni potreba
+        void targetCopyColorImpl(TargetHandle src_h, TargetHandle dst_h) noexcept
+        {
+            if (deviceBroken) return;
+            if (!registry.targets.isValid(src_h) || !registry.targets.isValid(dst_h)) return;
+            Target& src = registry.targets.get(src_h);
+            Target& dst = registry.targets.get(dst_h);
+            if (src.isDepth() || dst.isDepth()) return;
+            if (src.broken || dst.broken || !src.d_pixels || !dst.d_pixels) return;
+            if (src.descriptor.width != dst.descriptor.width
+                || src.descriptor.height != dst.descriptor.height) return;
+
+            if (!cudaCheck(cudaMemcpyAsync(dst.d_pixels, src.d_pixels,
+                src.pixelCount() * sizeof(uint32_t), cudaMemcpyDeviceToDevice, stream),
+                "targetCopyColor D2D")) deviceBroken = true;
+        }
+
+        // vizualizace hloubky: float NDC z -> grayscale ARGB kernelem
+        // kDepthToGray (stejny vzorec jako convertDepthToGray* v DIB)
+        void targetCopyDepthGrayImpl(TargetHandle src_h, TargetHandle dst_h) noexcept
+        {
+            if (deviceBroken) return;
+            if (!registry.targets.isValid(src_h) || !registry.targets.isValid(dst_h)) return;
+            Target& src = registry.targets.get(src_h);
+            Target& dst = registry.targets.get(dst_h);
+            if (!src.isDepthUsable() || dst.isDepth()) return;
+            if (dst.broken || !dst.d_pixels) return;
+            if (src.pixelCount() != dst.pixelCount()
+                || src.descriptor.width != dst.descriptor.width) return;
+
+            cudaLaunchDepthToGray(stream, src.d_depth, dst.d_pixels, src.pixelCount());
+        }
 
     };
 

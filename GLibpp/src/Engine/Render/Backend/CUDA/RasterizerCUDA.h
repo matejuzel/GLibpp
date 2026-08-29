@@ -80,4 +80,9 @@ namespace GLibpp::Render {
 
     void cudaLaunchLines(cudaStream_t stream, const LinesParamsCUDA& p) noexcept;
 
+    // vizualizace hloubky: float NDC z -> grayscale ARGB (near svetla, far
+    // cerna, gamma 1/4 pres dvoji sqrt - stejny vzorec jako convertDepthToGray*
+    // v DIB; sqrtf je na device IEEE korektne zaokrouhlena)
+    void cudaLaunchDepthToGray(cudaStream_t stream, const float* src, uint32_t* dst, size_t count) noexcept;
+
 }
