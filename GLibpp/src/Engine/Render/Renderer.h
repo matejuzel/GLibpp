@@ -21,9 +21,6 @@
 #include "DeviceBase.h"
 #include "DeviceTargetBase.h"
 
-// Backend DIB
-#include "DeviceDIB.h"
-
 #include "ResourceManager.h"
 #include "Scene.h"
 #include "Mesh.h"

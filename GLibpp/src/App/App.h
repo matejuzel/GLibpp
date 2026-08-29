@@ -25,11 +25,21 @@
 #include "TimeManager.h"
 #include "Input.h"
 
+// volba render backendu - odkomentuj prave jeden RENDER_BACKEND_*.
+// CUDA vyzaduje CUDA Toolkit 13.1 (GLIB_HAS_CUDA definuje GLibpp.vcxproj jen kdyz toolkit na stroji existuje)
 #define RENDER_BACKEND_DIB
+//#define RENDER_BACKEND_CUDA
+
+#if defined(RENDER_BACKEND_CUDA) && !defined(GLIB_HAS_CUDA)
+#error "RENDER_BACKEND_CUDA vyzaduje CUDA Toolkit 13.1 - na tomto stroji neni (GLIB_HAS_CUDA nedefinovano), pouzij RENDER_BACKEND_DIB"
+#endif
 
 #if defined(RENDER_BACKEND_DIB)
 #include "DeviceDIB.h"
 using RenderDevice = GLibpp::Render::DeviceDIB;
+#elif defined(RENDER_BACKEND_CUDA)
+#include "DeviceCUDA.h"
+using RenderDevice = GLibpp::Render::DeviceCUDA;
 #else
 #error "Neni definovan backend!"
 #endif
@@ -61,8 +71,9 @@ private:
     // deklarovano PRED rendererem: renderer drzi referenci, musi tedy zaniknout driv
     GLibpp::Assets::ResourceManager resources;
 
-	//std::unique_ptr<RendererEngine> renderer; // obecny renderer, ktery pouziva RenderDevice (DIB, Stencil, ...), ktery se zvoli definici makra RENDER_BACKEND_XXX
-    std::unique_ptr<GLibpp::Render::Renderer<GLibpp::Render::DeviceDIB>> renderer; // pro vyvoj pouzijeme takhle explicitne, kvuli napovidani v IDE...
+    // obecny renderer nad RenderDevice zvolenym makrem RENDER_BACKEND_* (alias je v aktivni vetvi
+    // konkretni typ, takze IntelliSense napovida stejne jako u explicitniho typu)
+    std::unique_ptr<RendererEngine> renderer;
 
     bool fullscreen = false;
     RunState running;
