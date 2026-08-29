@@ -85,6 +85,12 @@ namespace GLibpp::Render {
         // command list - plni ho build faze, prehrava submit faze (reuse, zadne alokace za behu)
         DrawList<Device, kDrawListCapacity> drawList;
 
+        // arena davky: souvisly run DrawMesh commandu se rozbali do instanci
+        // pro jedno volani backendu. Kapacita = kapacita command listu, protoze
+        // delsi run z nej nemuze vypadnout - odpada tim cela vetev "run se
+        // nevesel". Clen Rendereru => zadna alokace za behu.
+        MeshDrawItem batchArena[kDrawListCapacity];
+
         // kanonicke uloziste assetu - vlastni ho App, renderer je jen konzument/orchestrator
         Assets::ResourceManager& resources;
 
@@ -125,24 +131,12 @@ namespace GLibpp::Render {
 
         void renderFrame(const Scene& scene, uint32_t frameIndex)
         {
-            // Ground - dynamicka vlna: in-place mutace kanonickych dat (zero-alloc)
-            // + re-upload zmeneneho range do residency backendu; je to sprava resourcu,
-            // ne draw command (dvirka: budouci UpdateMesh command)
-            // (parametry vlny musi sedet s registraci v App::setupDemoResources)
-            if (resources.meshInstanceIsValid(scene.renderables.gridWave))
-            {
-                // parametry vlny nese Scene (plni je setupDemoResources) -
-                // velikost MUSI sedet s registrovanym meshem, meshUpdate
-                // zmenu poctu vrcholu tise odmita
-                if (scene.renderables.waveSize > 0)
-                {
-                    Assets::MeshHandle waveMesh = resources.meshInstanceGet(scene.renderables.gridWave).mesh;
-                    Geometry::MeshFactory::UpdateGridWave(resources.meshGetDynamic(waveMesh),
-                        scene.renderables.waveSize, scene.renderables.waveHeight,
-                        static_cast<float>(frameIndex), scene.renderables.waveSpeed);
-                    device.meshUpdate(waveMesh, resources.meshGet(waveMesh));
-                }
-            }
+            // Zem je staticky teren generovany jednou v App::setupDemoResources,
+            // takze frame nedela ZADNOU spravu resourcu - drive tu byla animovana
+            // vlna prepocitavana na CPU a re-uploadovana kazdy frame (pri scale 8
+            // 230 400 vrcholu se sqrt+sin a ~11 MB H2D, nejvetsi polozka rozpoctu).
+            // device.meshUpdate zustava jako schopnost backendu pro dynamicke
+            // meshe, jen ho demo uz nevolá (dvirka: budouci UpdateMesh command).
 
             auto ctx = device.createContext();
             ctx.frameIndex = frameIndex;
@@ -333,9 +327,13 @@ namespace GLibpp::Render {
             const Mtx4 wheelBL = scene.car.getBackLeft();
             const Mtx4 wheelBR = scene.car.getBackRight();
 
-            // --- pass 1: dratena zem Lambertem (prvni, aby ji plne objekty prekryly -
-            //     cary ignoruji hloubku) ---
-            drawList.setShader(FragmentShaderId::Lambert);
+            // --- pass 1: teren - texturovany a osvetleny (TexturedLit) ---
+            // Anizotropni filtrace pres RIP-mapy: zem se dívá pod ostrym uhlem
+            // az k horizontu, izotropni mip by do dalky dal rozmazanou kasi.
+            // Kresli se prvni, ale poradi uz nerozhoduje - je to vyplnena
+            // geometrie s hloubkou (drive drateny model, ktery hloubku ignoroval)
+            drawList.setShader(FragmentShaderId::TexturedLit);
+            drawList.setTexture(scene.renderables.terrainTexture);
             drawList.drawMesh(Mtx4::Identity(), scene.renderables.gridWave);
 
             // --- pass 2: texturovane panely (demonstrace SetShader + SetTexture) ---
@@ -407,13 +405,71 @@ namespace GLibpp::Render {
             drawList.drawAxis(Mtx4(wheelBR).scale(wheelR));
         }
 
-        // submit faze: linearni prehrani command listu do Device pres dispatch tabulku
+        // submit faze: prehrani command listu do Device pres dispatch tabulku.
+        // Souvisle runy DrawMesh commandu se cestou slucuji do davek (jedno
+        // volani backendu pro N instanci tehoz meshe) - run konci na prvnim
+        // ne-DrawMesh commandu, takze nikdy neprekroci state command a poradi
+        // pruchodu zustava presne takove, jake ho postavila build faze.
         void submitDrawList(typename Device::Context& ctx)
         {
-            for (const DrawCmd& cmd : drawList)
+            const DrawCmd* it = drawList.begin();
+            const DrawCmd* const last = drawList.end();
+
+            while (it != last)
             {
-                kDispatch[static_cast<size_t>(cmd.kind)](*this, ctx, cmd);
+                if (it->kind == DrawCmd::Kind::DrawMesh) { it = submitMeshRun(ctx, it, last); continue; }
+
+                kDispatch[static_cast<size_t>(it->kind)](*this, ctx, *it);
+                ++it;
             }
+        }
+
+        // Slouci co nejdelsi usek DrawMesh commandu se shodnym klicem davky do
+        // jednoho volani backendu; vraci prvni command ZA zpracovanym usekem.
+        //
+        // Klic je {mesh, wireframe} - barva se zamerne NEUCASTNI: kazda instance
+        // scenerie ma vlastni odstin, takze s barvou v klici by se neslouclo nic.
+        // Shader/textura/targety v klici byt nemusi, run je nikdy neprekroci.
+        const DrawCmd* submitMeshRun(typename Device::Context& ctx,
+                                     const DrawCmd* first, const DrawCmd* last)
+        {
+            // INVALID se tise preskoci (prvni framy drzi default-konstruovany stav)
+            if (!resources.meshInstanceIsValid(first->drawMesh.instance)) return first + 1;
+
+            // reference do StableRegistry je stabilni - instance jsou po freeze() zamrzle
+            const Geometry::MeshInstance& head = resources.meshInstanceGet(first->drawMesh.instance);
+
+            // Davkuje se jen tam, kde je poradi uvnitr davky nepodstatne: vyplnene
+            // trojuhelniky s bindnutou hloubkou (o viditelnosti rozhoduje depth
+            // buffer). Drateny model hloubku ignoruje - debug overlay, kde plati
+            // "posledni emit vyhrava" - takovy draw proto jde sam.
+            if (head.wireframe || ctx.depthbufferHandle == Device::TARGET_INVALID)
+            {
+                execDrawMesh(*this, ctx, *first);
+                return first + 1;
+            }
+
+            size_t count = 0;
+            const DrawCmd* it = first;
+            for (; it != last && it->kind == DrawCmd::Kind::DrawMesh; ++it)
+            {
+                if (!resources.meshInstanceIsValid(it->drawMesh.instance)) break;
+
+                const Geometry::MeshInstance& inst = resources.meshInstanceGet(it->drawMesh.instance);
+                if (inst.mesh.index != head.mesh.index
+                    || inst.mesh.generation != head.mesh.generation
+                    || inst.wireframe) break;
+
+                // arena je stejne velka jako command list, takze se run vzdy vejde
+                batchArena[count++] = { it->drawMesh.world * inst.localTransform, inst.color };
+            }
+
+            if (count == 1)
+                device.drawMesh(ctx, head.mesh, batchArena[0].transform, batchArena[0].color, false);
+            else
+                device.drawMeshBatch(ctx, head.mesh, batchArena, static_cast<uint32_t>(count), false);
+
+            return it;
         }
 
         // ---- executory draw commandu ----

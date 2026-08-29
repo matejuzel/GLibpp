@@ -21,6 +21,7 @@ namespace GLibpp::Render {
         Textured, // nearest vzorkovani bindnute textury na perspektivnich UV
         TexturedBilinear, // bilinearni filtr urovne 0 (4 tapy)
         TexturedAniso,    // anizotropni filtr: vyber RIP-map urovne + bilinearne
+        TexturedLit,      // anizotropni filtr NASOBENY Lambertem (zem/teren)
         Count     // pocet - neni to shader
     };
 

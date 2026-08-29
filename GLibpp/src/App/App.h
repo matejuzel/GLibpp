@@ -14,6 +14,7 @@
 #include "MeshFactory.h"
 #include "ModelImporter.h"
 #include "ImageLoaderWin32.h"
+#include "TextureFactory.h"
 #include <fstream>
 
 #include "Scene.h"
@@ -257,14 +258,13 @@ public:
         auto bodyMesh = resources.meshRegister(MeshFactory::CreateCylinder(1.0f, 6, 16).applyTransformation(Mtx4::RotationX(3.14159f / 2.0f) * Mtx4::Translation(0.0f, p.wheelBase * 0.5f, 0.0f)));
         auto sphereMesh = resources.meshRegister(MeshFactory::CreateIcosphere(1.0f, 3).flipFaces().applyTransformation(Mtx4::Translation(0.0f, 0.5f, 0.0f) * Mtx4::Scaling(2.0f)));
 
-        // zem podle meritka sveta (GLIB_WORLD_SCALE, viz WorldParams.h);
-        // parametry putuji i do SceneRenderables - renderer je potrebuje
-        // pro per-frame UpdateGridWave se STEJNOU velikosti mrizky
-        auto waveMesh = resources.meshRegister(MeshFactory::CreateGridWave(
-            WorldParams::kWaveSize, WorldParams::kWaveHeight, 0.0f, WorldParams::kWaveSpeed));
-        scene.renderables.waveSize = WorldParams::kWaveSize;
-        scene.renderables.waveHeight = WorldParams::kWaveHeight;
-        scene.renderables.waveSpeed = WorldParams::kWaveSpeed;
+        // zem: STATICKY teren podle meritka sveta (GLIB_WORLD_SCALE, viz
+        // WorldParams.h). Generuje se jednou tady, ne kazdy frame - rovny pruh
+        // sirky 2*kRoadHalf pod vozovkou, protoze auto s terenem nekoliduje
+        auto waveMesh = resources.meshRegister(MeshFactory::CreateGridHeightmap(
+            WorldParams::kTerrainGrid, WorldParams::kTerrainSpacing,
+            WorldParams::kTerrainAmplitude, WorldParams::kTerrainSeed,
+            WorldParams::kRoadHalf, WorldParams::kRoadFade, WorldParams::kTerrainUvRepeat));
 
         // texturovany panel - maly demonstracni objekt pro fragment shader Textured;
         // plnoplosna texturovana zem neprosla: vyplneni ~poloviny okna je v Debugu
@@ -288,6 +288,18 @@ public:
         const char* texPath = "data/textures/tex.jpg";
         if (!std::ifstream(texPath).good()) texPath = "../data/textures/tex.jpg";
         scene.renderables.panelTexture = resources.textureRegister(GLibpp::Platform::ImageLoaderWin32::Load(texPath));
+
+        // textura terenu: uzivatelsky asset ma prednost, jinak se vygeneruje
+        // procedurálně (dlazdicovatelny sum) - stejny fallback cesty jako vyse
+        {
+            const char* terrainPath = "data/textures/teren.jpg";
+            if (!std::ifstream(terrainPath).good()) terrainPath = "../data/textures/teren.jpg";
+
+            scene.renderables.terrainTexture = resources.textureRegister(
+                std::ifstream(terrainPath).good()
+                    ? GLibpp::Platform::ImageLoaderWin32::Load(terrainPath)
+                    : GLibpp::Assets::GenerateTerrainTexture(1024, 1024, WorldParams::kTerrainSeed));
+        }
 
         // capture textury (zrcadlo framebufferu + vizualizace hloubky) -
         // velikost = klientska plocha okna, obsah plni Renderer::captureFrame
@@ -318,7 +330,7 @@ public:
         // dvojnasobny rozsah v obou osach, tj. plochu [-(size-1)/2, +(size-1)/2]^2
         // PRI NEZMENENEM poctu trojuhelniku na bunku - vlna je na Debug rozpocet
         // citliva (DIB), vetsi hustotu unese az CUDA backend (GLIB_WORLD_SCALE)
-        constexpr float waveCenter = float(WorldParams::kWaveSize - 1) * 0.5f;
+        constexpr float waveCenter = WorldParams::kTerrainExtent * 0.5f;
         Mtx4 gridWaveModel = Mtx4::Identity().rotateX(GLibpp::Math::deg2rad(90.0f)).translate(-waveCenter, -waveCenter, 0.0f);
 
         // panel stoji na zemi kousek od originu, celem k vychozi pozici kamery
@@ -338,7 +350,9 @@ public:
         Mtx4 fbPanelModel    = Mtx4::Identity().translate(-3.8f, 0.5f, 0.0f).rotateY(GLibpp::Math::deg2rad(180.0f)).scale(0.75f);
         Mtx4 depthPanelModel = Mtx4::Identity().translate(3.8f, 0.5f, 0.0f).rotateY(GLibpp::Math::deg2rad(180.0f)).scale(0.75f);
 
-        scene.renderables.gridWave  = resources.meshInstanceRegister(waveMesh, gridWaveModel, Color::Grayscale(0.3f), true);
+        // teren je vyplneny a texturovany (drive drateny model vlny) - barva
+        // instance slouzi uz jen jako fallback, kdyz se textura nebindne
+        scene.renderables.gridWave  = resources.meshInstanceRegister(waveMesh, gridWaveModel, Color::White(), false);
         scene.renderables.texPanel   = resources.meshInstanceRegister(panelMesh, panelModel, Color::Grayscale(0.55f), false);
         scene.renderables.fbPanel    = resources.meshInstanceRegister(panelMesh, fbPanelModel, Color::Grayscale(0.55f), false);
         scene.renderables.depthPanel = resources.meshInstanceRegister(panelMesh, depthPanelModel, Color::Grayscale(0.55f), false);
@@ -373,7 +387,7 @@ public:
             // temer k prednimu okraji
             constexpr float startZ = (WorldParams::kScale == 1)
                 ? -20.0f
-                : -(float(WorldParams::kWaveSize - 1) * 0.5f - 10.0f);
+                : -(WorldParams::kTerrainExtent * 0.5f - 10.0f);
 
             for (size_t i = 0; i < SceneRenderables::kColumnCount; ++i)
             {
@@ -400,9 +414,10 @@ public:
             auto sceneryBallMesh = resources.meshRegister(MeshFactory::CreateIcosphere(1.0f, 2).flipFaces());
             auto sceneryBoxMesh = resources.meshRegister(MeshFactory::CreateCube(1.0f));
 
-            constexpr float halfExtent = float(WorldParams::kWaveSize - 1) * 0.5f;
-            constexpr float margin = 5.0f;   // odstup od okraje zeme
-            constexpr float roadHalf = 8.0f; // volny pruh kolem vozovky
+            constexpr float halfExtent = WorldParams::kTerrainExtent * 0.5f;
+            constexpr float margin = 5.0f;              // odstup od okraje zeme
+            constexpr float roadHalf = WorldParams::kRoadHalf; // volny pruh kolem vozovky
+                                                               // (stejny, jaky teren nechava rovny)
 
             uint32_t rng = 20260829u; // pevny seed - reprodukovatelny svet
             auto rand01 = [&rng]() {
@@ -419,9 +434,12 @@ public:
                 const float s = 0.5f + rand01() * 2.5f; // pudorysna velikost 0.5 .. 3.0
                 const Color shade = Color::Grayscale(0.35f + rand01() * 0.4f);
 
-                // ~tretina koule, zbytek kvadry s vlastni vyskou; retezeni
-                // builderu: scale se aplikuje v mesh prostoru PRED translate
-                const bool ball = (i % 3) == 0;
+                // Prvni tretina jsou koule, zbytek kvadry - SOUVISLE bloky podle
+                // geometrie, aby submit faze mohla instance tehoz meshe slucovat
+                // do jedne davky. Drive se stridalo (i % 3), takze nejdelsi run
+                // byl 2 a neslouclo se prakticky nic.
+                // Retezeni builderu: scale se aplikuje v mesh prostoru PRED translate.
+                const bool ball = i < (SceneRenderables::kSceneryCount / 3);
                 Mtx4 model;
                 if (ball) {
                     model = Mtx4::Identity().translate(x, s, z).scale(s);

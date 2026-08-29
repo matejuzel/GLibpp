@@ -35,6 +35,7 @@
     <ClInclude Include="src\Engine\Assets\ModelImporter.h" />
     <ClInclude Include="src\Engine\Assets\ObjLoader.h" />
     <ClInclude Include="src\Engine\Assets\TextureData.h" />
+    <ClInclude Include="src\Engine\Assets\TextureFactory.h" />
     <ClInclude Include="src\App\Scene.h" />
     <ClInclude Include="src\Engine\Core\Datastruct\AtomicMailbox.h" />
     <ClInclude Include="src\Engine\Core\Datastruct\StableRegistry.h" />
@@ -68,6 +69,7 @@
     <ClInclude Include="src\Engine\Render\Backend\DIB\Shaders\ShaderTextured.h" />
     <ClInclude Include="src\Engine\Render\Backend\DIB\Shaders\ShaderTexturedBilinear.h" />
     <ClInclude Include="src\Engine\Render\Backend\DIB\Shaders\ShaderTexturedAniso.h" />
+    <ClInclude Include="src\Engine\Render\Backend\DIB\Shaders\ShaderTexturedLit.h" />
     <ClInclude Include="src\Engine\Render\Backend\DIB\RipMapDIB.h" />
     <ClInclude Include="src\Engine\Render\Backend\DIB\Shaders\ShaderUvDebug.h" />
     <ClInclude Include="src\Engine\Render\Color.h" />

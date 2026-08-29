@@ -1,0 +1,120 @@
+﻿#pragma once
+
+#include "FragmentShader.h"
+#include "ShaderLambert.h"
+#include "RipMapDIB.h"
+#include <cstdint>
+
+namespace GLibpp::Render {
+
+    // Texturovany povrch NASOBENY Lambertovou intenzitou - kombinace, kterou
+    // potrebuje zem: bez osvetleni vypada texturovany teren jako placaty koberec,
+    // protoze vzorkovana barva o tvaru plochy nic nerika. Presne tahle uprava je
+    // predjimana v komentari u ShaderTextured ("modulace osvetlenim").
+    //
+    // Vzorkuje se anizotropne pres RIP-map urovne (jako ShaderTexturedAniso):
+    // teren se dívá pod ostrym uhlem az k horizontu, coz je presne pripad, na
+    // ktery jsou RIP-mapy delane - izotropni mip by dal do dalky rozmazanou kasi.
+    //
+    // Intenzita se pocita jednou na trojuhelnik v setup() (plocha normala,
+    // stejne konstanty jako ShaderLambert) a v shade() uz jen nasobi vzorek -
+    // per-pixel cena je tedy jeden multiply navic proti ShaderTexturedAniso.
+    struct ShaderTexturedLit {
+
+        struct TriCtx {
+            uint32_t fallback;   // barva instance uz zeslabena osvetlenim
+
+            // gradienty afinnich atributu v obrazovkovem prostoru (viz ShaderTexturedAniso)
+            float aGx, aGy; // u/w
+            float bGx, bGy; // v/w
+            float cGx, cGy; // 1/w
+
+            // Lambertova intenzita trojuhelniku v 8bit pevne radove carce
+            // (0..256): nasobeni a posun je levnejsi nez float multiply na kanal
+            uint32_t intensity8;
+        };
+
+        static GLIB_HD TriCtx setup(const TriangleInput& tri, const ShaderUniforms&) noexcept
+        {
+            // osvetleni: tytez konstanty a vzorec jako ShaderLambert
+            float dotNL = tri.nx * ShaderLambert::kLightX
+                        + tri.ny * ShaderLambert::kLightY
+                        + tri.nz * ShaderLambert::kLightZ;
+            if (dotNL < 0.0f) dotNL = 0.0f;
+            if (dotNL > 1.0f) dotNL = 1.0f;
+
+            const float I = ShaderLambert::kAmbient
+                          + dotNL * (ShaderLambert::kDiffuse - ShaderLambert::kAmbient);
+
+            TriCtx ctx{
+                Color(uint8_t(tri.color.r * I), uint8_t(tri.color.g * I),
+                      uint8_t(tri.color.b * I), tri.color.a).toRGBA(),
+                0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
+                uint32_t(I * 256.0f)
+            };
+
+            const float ex1 = tri.x1 - tri.x0, ey1 = tri.y1 - tri.y0;
+            const float ex2 = tri.x2 - tri.x0, ey2 = tri.y2 - tri.y0;
+
+            const float area2 = ex1 * ey2 - ex2 * ey1;
+            if (area2 > -1e-6f && area2 < 1e-6f) return ctx;
+
+            const float inv = 1.0f / area2;
+
+            const ScreenGradient a = screenGradient(tri.u0 * tri.invW0, tri.u1 * tri.invW1,
+                                                    tri.u2 * tri.invW2, ex1, ey1, ex2, ey2, inv);
+            const ScreenGradient b = screenGradient(tri.v0 * tri.invW0, tri.v1 * tri.invW1,
+                                                    tri.v2 * tri.invW2, ex1, ey1, ex2, ey2, inv);
+            const ScreenGradient c = screenGradient(tri.invW0, tri.invW1, tri.invW2,
+                                                    ex1, ey1, ex2, ey2, inv);
+
+            ctx.aGx = a.dx; ctx.aGy = a.dy;
+            ctx.bGx = b.dx; ctx.bGy = b.dy;
+            ctx.cGx = c.dx; ctx.cGy = c.dy;
+            return ctx;
+        }
+
+        static GLIB_HD uint32_t shade(const TriCtx& ctx, const PixelInput& px, const ShaderUniforms& uni) noexcept
+        {
+            if (uni.texture == nullptr || uni.levelOffsets == nullptr || px.invW <= 0.0f)
+                return ctx.fallback;
+
+            // perspektivni korekce
+            const float w = 1.0f / px.invW;
+            float u = px.uOverW * w;
+            float v = px.vOverW * w;
+
+            // derivace skutecnych UV podle obrazovky (viz ShaderTexturedAniso)
+            const float dudx = w * (ctx.aGx - u * ctx.cGx);
+            const float dudy = w * (ctx.aGy - u * ctx.cGy);
+            const float dvdx = w * (ctx.bGx - v * ctx.cGx);
+            const float dvdy = w * (ctx.bGy - v * ctx.cGy);
+
+            const float footprintU = absMax(dudx, dudy) * float(uni.textureWidth);
+            const float footprintV = absMax(dvdx, dvdy) * float(uni.textureHeight);
+
+            const uint32_t i = log2FloorClamped(footprintU, uni.levelsU - 1);
+            const uint32_t j = log2FloorClamped(footprintV, uni.levelsV - 1);
+
+            // wrap (repeat) do [0, 1) bez std::floor - viz ShaderTextured
+            u -= float(int(u)); if (u < 0.0f) u += 1.0f;
+            v -= float(int(v)); if (v < 0.0f) v += 1.0f;
+
+            const uint32_t* level = uni.texture + uni.levelOffsets[size_t(j) * uni.levelsU + i];
+
+            const uint32_t texel = bilinearSampleARGB(level,
+                                                      ripLevelSize(uni.textureWidth, i),
+                                                      ripLevelSize(uni.textureHeight, j),
+                                                      u, v);
+
+            // modulace osvetlenim po kanalech; dva kanaly naraz v 16bitovych
+            // pruzich jednoho registru (stejny SWAR idiom jako lerpARGB),
+            // alfa se nemeni - teren je nepruhledny
+            const uint32_t ag = ((((texel >> 8) & 0x00FF00FFu) * ctx.intensity8) >> 8) & 0x00FF00FFu;
+            const uint32_t rb = (((texel & 0x00FF00FFu) * ctx.intensity8) >> 8) & 0x00FF00FFu;
+
+            return 0xFF000000u | ((ag << 8) & 0x0000FF00u) | (rb & 0x00FF00FFu);
+        }
+    };
+
+}

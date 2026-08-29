@@ -5,8 +5,29 @@
 #include "Mesh.h"
 #include "ResourceHandles.h"
 #include "TextureData.h"
+#include "Color.h"
+#include "Mtx4.h"
+
+#include <cstdint>
+#include <type_traits>
 
 namespace GLibpp::Render {
+
+    // Jedna instance davky: presne to, co se v ramci jednoho meshe lisi draw
+    // od drawu. Vse ostatni (geometrie, shader, textura, targety, viewport)
+    // je pro celou davku spolecne, a proto zustava v parametrech volani.
+    //
+    // Jeden prolozeny struct misto dvou paralelnich poli: dve pole by nesla
+    // nevynutitelny invariant "obe maji count prvku", zatimco jeden ukazatel
+    // a jeden pocet zadny takovy invariant nemaji. Odpovida to i zdejsimu
+    // zvyku (Geometry::MeshInstance, LinesParamsCUDA::segs[]).
+    struct MeshDrawItem {
+        Mtx4 transform = Mtx4::Identity();
+        Color color = Color::Grayscale(0.3f);   // Color nema default ctor -> NSDMI nutne
+    };
+
+    static_assert(std::is_trivially_copyable_v<MeshDrawItem>,
+        "polozka davky musi zustat trivialne kopirovatelna - zadne pointery/vlastnictvi");
 
     // trails - cpp koncept pro predavani informaci o typu (compile-time)
     // potreba, aby DeviceBase mohl deklarovat VertexBuffer (a dalsi) jako sablonu a kazdy backend tyto typy musel poskytovat
@@ -65,6 +86,21 @@ namespace GLibpp::Render {
         void drawMesh(const Context& ctx, Assets::MeshHandle h, const Mtx4& transform, const Color& color = Color::Grayscale(0.3f), bool wiredFlag = false) noexcept
         {
             static_cast<DerivedDevice*>(this)->drawMeshImpl(ctx, h, transform, color, wiredFlag);
+        }
+
+        // davkove kresleni: N instanci TEHOZ meshe se shodnym stavem pruchodu
+        // (shader, textura, targety, viewport) jednim volanim backendu. Vznika
+        // slucovanim souvisleho runu DrawMesh commandu v submit fazi, takze
+        // nikdy neprekroci state command a poradi pruchodu zustava zachovane.
+        //
+        // Poradi UVNITR davky neni definovane - slucuji se jen vyplnene
+        // trojuhelniky s bindnutou hloubkou, kde o viditelnosti rozhoduje
+        // depth buffer, ne poradi kresleni.
+        void drawMeshBatch(const Context& ctx, Assets::MeshHandle h,
+                           const MeshDrawItem* items, uint32_t count,
+                           bool wiredFlag = false) noexcept
+        {
+            static_cast<DerivedDevice*>(this)->drawMeshBatchImpl(ctx, h, items, count, wiredFlag);
         }
 
         void drawAxis(const Context& ctx, const Mtx4& transform)
@@ -141,6 +177,20 @@ namespace GLibpp::Render {
         TargetHandle textureTargetGetImpl(Assets::TextureHandle) noexcept { return TARGET_INVALID; }
         void targetCopyColorImpl(TargetHandle, TargetHandle) noexcept {}
         void targetCopyDepthGrayImpl(TargetHandle, TargetHandle) noexcept {}
+
+        // default: davka se rozpadne na N samostatnych drawMeshImpl volani.
+        // Backend, ktery instancovani neumi (DIB), tim nepotrebuje ZADNOU
+        // zmenu a chova se presne jako drive - stejny vzor jako no-op
+        // meshRegisterImpl vyse. Volani privatniho drawMeshImpl je legalni,
+        // protoze oba backendy deklaruji DeviceBase jako friend.
+        void drawMeshBatchImpl(const Context& ctx, Assets::MeshHandle h,
+                               const MeshDrawItem* items, uint32_t count,
+                               bool wiredFlag) noexcept
+        {
+            for (uint32_t i = 0; i < count; ++i)
+                static_cast<DerivedDevice*>(this)->drawMeshImpl(
+                    ctx, h, items[i].transform, items[i].color, wiredFlag);
+        }
 
     };
 

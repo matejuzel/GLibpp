@@ -14,6 +14,7 @@
 #include "ShaderTextured.h"
 #include "ShaderTexturedBilinear.h"
 #include "ShaderTexturedAniso.h"
+#include "ShaderTexturedLit.h"
 
 
 namespace GLibpp::Render {
@@ -318,6 +319,7 @@ namespace GLibpp::Render {
                 &rasterizeTriangleT<ShaderTextured>,
                 &rasterizeTriangleT<ShaderTexturedBilinear>,
                 &rasterizeTriangleT<ShaderTexturedAniso>,
+                &rasterizeTriangleT<ShaderTexturedLit>,
             };
             static_assert(std::size(kFragmentDispatch) == static_cast<size_t>(FragmentShaderId::Count),
                 "dispatch tabulka musi pokryvat vsechny druhy shaderu");

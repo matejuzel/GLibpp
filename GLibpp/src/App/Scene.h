@@ -35,12 +35,8 @@ struct SceneRenderables {
 	static constexpr size_t kSceneryCount = WorldParams::kSceneryCount;
 	std::array<GLibpp::Assets::MeshInstanceHandle, kSceneryCount> scenery{};
 
-	// parametry zemni vlny - renderer je cte pro per-frame UpdateGridWave
-	// (drive zadratovane v Renderer.h; size MUSI sedet s registrovanym meshem,
-	// meshUpdate zmenu poctu vrcholu odmita)
-	uint32_t waveSize = 0;
-	float waveHeight = 0.0f;
-	float waveSpeed = 0.0f;
+	// textura terenu - binduje se commandem SetTexture pro pruchod zeme
+	GLibpp::Assets::TextureHandle terrainTexture = GLibpp::Assets::TEXTURE_HANDLE_INVALID;
 
 	// textura panelu - binduje se commandem SetTexture pro texturovany pass
 	GLibpp::Assets::TextureHandle panelTexture    = GLibpp::Assets::TEXTURE_HANDLE_INVALID;

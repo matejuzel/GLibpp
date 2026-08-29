@@ -25,6 +25,7 @@
 #include "ShaderTextured.h"
 #include "ShaderTexturedBilinear.h"
 #include "ShaderTexturedAniso.h"
+#include "ShaderTexturedLit.h"
 
 #include <cuda_runtime.h>
 #include <device_launch_parameters.h>
@@ -65,26 +66,26 @@ namespace GLibpp::Render {
             return __fmaf_rn(dady, dy, __fmaf_rn(dadx, dx, a0));
         }
 
-        // matice hodnotou do kernelu (radkova, konvence Mtx4: M*v = radky . v)
-        struct Mat4Dev { float m[16]; };
-
-        __device__ __forceinline__ void mulMat4Vec4(const Mat4Dev& M,
+        // nasobeni radkovou matici (konvence Mtx4: M*v = radky . v).
+        // Matice se cte z device pameti (InstanceCUDA), ne z parametru kernelu -
+        // cely blok cte tychz 16 floatu, takze jde o broadcast z read-only cache.
+        __device__ __forceinline__ void mulMat4Vec4(const float* __restrict__ m,
             float x, float y, float z, float w,
             float& ox, float& oy, float& oz, float& ow)
         {
-            ox = M.m[0] * x + M.m[1] * y + M.m[2] * z + M.m[3] * w;
-            oy = M.m[4] * x + M.m[5] * y + M.m[6] * z + M.m[7] * w;
-            oz = M.m[8] * x + M.m[9] * y + M.m[10] * z + M.m[11] * w;
-            ow = M.m[12] * x + M.m[13] * y + M.m[14] * z + M.m[15] * w;
+            ox = m[0] * x + m[1] * y + m[2] * z + m[3] * w;
+            oy = m[4] * x + m[5] * y + m[6] * z + m[7] * w;
+            oz = m[8] * x + m[9] * y + m[10] * z + m[11] * w;
+            ow = m[12] * x + m[13] * y + m[14] * z + m[15] * w;
         }
 
         // ---- 1) vertex transform (zrcadli krok 3 v DeviceDIB::rasterizeMesh) ----
 
         struct VertexParams {
-            const float* positions;   // 4 floaty/vrchol
+            const float* positions;   // 4 floaty/vrchol (mesh-lokalni, sdilene instancemi)
             uint32_t vertexCount;
-            Mat4Dev mvp;
-            Mat4Dev mv;
+            // per-instance matice; instance = blockIdx.y (viz nize)
+            const InstanceCUDA* __restrict__ instances;
             int32_t vpX, vpY;
             uint32_t vpW, vpH;
             float* scrPos;            // out: 3 floaty/vrchol (screen x, y, NDC z)
@@ -93,10 +94,20 @@ namespace GLibpp::Render {
             uint8_t* valid;           // out: 1 = uvnitr frustumu
         };
 
+        // Instance je dimenze gridu (blockIdx.y), vrchol blockIdx.x*blockDim.x.
+        // Vystup jde do scratche na index gv = inst * vertexCount + vi; pri
+        // instanceCount == 1 vychazi gv == vi, takze geometrie launche i zapisy
+        // jsou identicke s neinstancovanou verzi (nemuze regresovat teren).
         __global__ void kVertexTransform(VertexParams p)
         {
             const uint32_t vi = blockIdx.x * blockDim.x + threadIdx.x;
             if (vi >= p.vertexCount) return;
+
+            const uint32_t inst = blockIdx.y;
+            const uint32_t gv = inst * p.vertexCount + vi;   // index do scratche
+
+            // blokove uniformni cteni -> broadcast z read-only cache
+            const InstanceCUDA& I = p.instances[inst];
 
             const float x = p.positions[4 * vi];
             const float y = p.positions[4 * vi + 1];
@@ -104,7 +115,7 @@ namespace GLibpp::Render {
             const float w = p.positions[4 * vi + 3];
 
             float vx, vy, vz, vw;
-            mulMat4Vec4(p.mvp, x, y, z, w, vx, vy, vz, vw);
+            mulMat4Vec4(I.mvp, x, y, z, w, vx, vy, vz, vw);
 
             // vrchol je platny jen cely uvnitr frustumu (chybi clipping
             // trojuhelniku - trojuhelnik s neplatnym vrcholem se zahodi)
@@ -113,7 +124,7 @@ namespace GLibpp::Render {
                 && vy >= -vw && vy <= vw
                 && vz >= -vw && vz <= vw;
 
-            p.invW[vi] = ok ? 1.0f / vw : 0.0f;
+            p.invW[gv] = ok ? 1.0f / vw : 0.0f;
 
             if (ok) {
                 const float inv = 1.0f / vw;
@@ -123,19 +134,19 @@ namespace GLibpp::Render {
                 vy = (-vy * 0.5f + 0.5f) * float(p.vpH) + float(p.vpY);
             }
 
-            p.valid[vi] = ok ? uint8_t(1) : uint8_t(0);
+            p.valid[gv] = ok ? uint8_t(1) : uint8_t(0);
 
-            p.scrPos[3 * vi] = vx;
-            p.scrPos[3 * vi + 1] = vy;
-            p.scrPos[3 * vi + 2] = vz;   // NDC z v [-1, 1] pro platne vrcholy
+            p.scrPos[3 * gv] = vx;
+            p.scrPos[3 * gv + 1] = vy;
+            p.scrPos[3 * gv + 2] = vz;   // NDC z v [-1, 1] pro platne vrcholy
 
             // view-space pozice pro vypocet ploche normaly
             float ax, ay, az, aw;
-            mulMat4Vec4(p.mv, x, y, z, w, ax, ay, az, aw);
+            mulMat4Vec4(I.mv, x, y, z, w, ax, ay, az, aw);
             const float invA = 1.0f / aw;
-            p.viewPos[3 * vi] = ax * invA;
-            p.viewPos[3 * vi + 1] = ay * invA;
-            p.viewPos[3 * vi + 2] = az * invA;
+            p.viewPos[3 * gv] = ax * invA;
+            p.viewPos[3 * gv + 1] = ay * invA;
+            p.viewPos[3 * gv + 2] = az * invA;
         }
 
         // ---- 2) spolecny setup trojuhelniku (prepass i shade) ----
@@ -159,7 +170,11 @@ namespace GLibpp::Render {
             float* depth;             // nullptr => painter (bez Z)
 
             ShaderUniforms uniforms;  // device pointery uvnitr
-            uint32_t colorARGB;
+
+            // per-instance data (matice uz spotreboval vertex stage, tady se
+            // bere barva); instance = blockIdx.z u fill kernelu, blockIdx.y
+            // u wireframe. Cte se jednou na blok -> jeden cachovany load.
+            const InstanceCUDA* __restrict__ instances;
         };
 
         // per-triangle data spocitana jednou (thread 0 bloku -> __shared__)
@@ -191,20 +206,30 @@ namespace GLibpp::Render {
 
         // spolecna priprava trojuhelniku - semantika zrcadli rasterizeTriangleT
         // (winding, top-left rule, roviny z tychze snapnutych souradnic)
-        __device__ bool triangleSetup(const RasterParams& p, uint32_t triIdx, TriSetup& s)
+        // vertexBase = inst * vertexCount, tedy zacatek scratche teto instance.
+        // POZOR na dve ruzne indexace: order[] jsou MESH-LOKALNI indexy (plati
+        // pro p.indices a p.uvs, ktere instance sdileji), zatimco scratch
+        // (scrPos/viewPos/invW/valid) je PER-INSTANCE a adresuje se pres
+        // gv = vertexBase + lokalni index. Zamena je klasicka chyba, proto
+        // jsou obe pojmenovane explicitne.
+        __device__ bool triangleSetup(const RasterParams& p, uint32_t triIdx,
+                                      uint32_t vertexBase, TriSetup& s)
         {
             uint32_t order[3] = { p.indices[3 * triIdx], p.indices[3 * triIdx + 1], p.indices[3 * triIdx + 2] };
 
-            // ochrana proti vadnym indexum + frustum validita (jako DIB)
+            // ochrana proti vadnym indexum (proti MESH-LOKALNIMU poctu) + frustum validita
             if (order[0] >= p.vertexCount || order[1] >= p.vertexCount || order[2] >= p.vertexCount) return false;
-            if (!p.valid[order[0]] || !p.valid[order[1]] || !p.valid[order[2]]) return false;
+            if (!p.valid[vertexBase + order[0]] || !p.valid[vertexBase + order[1]] || !p.valid[vertexBase + order[2]]) return false;
 
             // plocha normala ve view space z PUVODNIHO poradi indexu (DIB pocita
             // normalu pred winding swapem, cross AB x AC + normalizace)
             {
-                const float axv = p.viewPos[3 * order[0]], ayv = p.viewPos[3 * order[0] + 1], azv = p.viewPos[3 * order[0] + 2];
-                const float bxv = p.viewPos[3 * order[1]], byv = p.viewPos[3 * order[1] + 1], bzv = p.viewPos[3 * order[1] + 2];
-                const float cxv = p.viewPos[3 * order[2]], cyv = p.viewPos[3 * order[2] + 1], czv = p.viewPos[3 * order[2] + 2];
+                const uint32_t ga = vertexBase + order[0];
+                const uint32_t gb = vertexBase + order[1];
+                const uint32_t gc = vertexBase + order[2];
+                const float axv = p.viewPos[3 * ga], ayv = p.viewPos[3 * ga + 1], azv = p.viewPos[3 * ga + 2];
+                const float bxv = p.viewPos[3 * gb], byv = p.viewPos[3 * gb + 1], bzv = p.viewPos[3 * gb + 2];
+                const float cxv = p.viewPos[3 * gc], cyv = p.viewPos[3 * gc + 1], czv = p.viewPos[3 * gc + 2];
 
                 const float ABx = bxv - axv, ABy = byv - ayv, ABz = bzv - azv;
                 const float ACx = cxv - axv, ACy = cyv - ayv, ACz = czv - azv;
@@ -217,12 +242,12 @@ namespace GLibpp::Render {
             }
 
             // predbezny snap kvuli vinuti (int32 staci pro |souradnice| < 8k px)
-            int vx0 = __float2int_rn(p.scrPos[3 * order[0]] * float(kSubScale));
-            int vy0 = __float2int_rn(p.scrPos[3 * order[0] + 1] * float(kSubScale));
-            int vx1 = __float2int_rn(p.scrPos[3 * order[1]] * float(kSubScale));
-            int vy1 = __float2int_rn(p.scrPos[3 * order[1] + 1] * float(kSubScale));
-            int vx2 = __float2int_rn(p.scrPos[3 * order[2]] * float(kSubScale));
-            int vy2 = __float2int_rn(p.scrPos[3 * order[2] + 1] * float(kSubScale));
+            int vx0 = __float2int_rn(p.scrPos[3 * (vertexBase + order[0])] * float(kSubScale));
+            int vy0 = __float2int_rn(p.scrPos[3 * (vertexBase + order[0]) + 1] * float(kSubScale));
+            int vx1 = __float2int_rn(p.scrPos[3 * (vertexBase + order[1])] * float(kSubScale));
+            int vy1 = __float2int_rn(p.scrPos[3 * (vertexBase + order[1]) + 1] * float(kSubScale));
+            int vx2 = __float2int_rn(p.scrPos[3 * (vertexBase + order[2])] * float(kSubScale));
+            int vy2 = __float2int_rn(p.scrPos[3 * (vertexBase + order[2]) + 1] * float(kSubScale));
 
             // vinuti: chceme "uvnitr" == vsechny hranove funkce >= 0;
             // obracene vinuti resi prohozeni INDEXU 1 a 2 (atributy se pak
@@ -238,13 +263,14 @@ namespace GLibpp::Render {
             float uw[3], vw[3];
             int vx[3], vy[3];
             for (int i = 0; i < 3; ++i) {
-                const uint32_t vi = order[i];
-                s.sx[i] = p.scrPos[3 * vi];
-                s.sy[i] = p.scrPos[3 * vi + 1];
-                s.sz[i] = p.scrPos[3 * vi + 2];
-                s.iw[i] = p.invW[vi];
-                s.u[i] = p.uvs[2 * vi];
-                s.v[i] = p.uvs[2 * vi + 1];
+                const uint32_t lv = order[i];             // mesh-lokalni: UV
+                const uint32_t gv = vertexBase + lv;      // per-instance: scratch
+                s.sx[i] = p.scrPos[3 * gv];
+                s.sy[i] = p.scrPos[3 * gv + 1];
+                s.sz[i] = p.scrPos[3 * gv + 2];
+                s.iw[i] = p.invW[gv];
+                s.u[i] = p.uvs[2 * lv];
+                s.v[i] = p.uvs[2 * lv + 1];
                 uw[i] = s.u[i] * s.iw[i];
                 vw[i] = s.v[i] * s.iw[i];
                 vx[i] = __float2int_rn(s.sx[i] * float(kSubScale));
@@ -346,8 +372,10 @@ namespace GLibpp::Render {
         __global__ void kRasterPrepass(RasterParams p)
         {
             __shared__ TriSetup s;
+            const uint32_t inst = blockIdx.z;                    // instance v davce
+            const uint32_t vertexBase = inst * p.vertexCount;    // zacatek jejiho scratche
             if (threadIdx.x == 0 && threadIdx.y == 0)
-                s.ok = triangleSetup(p, blockIdx.x, s);
+                s.ok = triangleSetup(p, blockIdx.x, vertexBase, s);
             __syncthreads();
             if (!s.ok) return;
 
@@ -380,8 +408,10 @@ namespace GLibpp::Render {
         {
             __shared__ TriSetup s;
             __shared__ typename Shader::TriCtx triCtx;
+            const uint32_t inst = blockIdx.z;                    // instance v davce
+            const uint32_t vertexBase = inst * p.vertexCount;    // zacatek jejiho scratche
             if (threadIdx.x == 0 && threadIdx.y == 0) {
-                s.ok = triangleSetup(p, blockIdx.x, s);
+                s.ok = triangleSetup(p, blockIdx.x, vertexBase, s);
                 if (s.ok) {
                     const TriangleInput tri{
                         s.sx[0], s.sy[0], s.sz[0],
@@ -391,7 +421,7 @@ namespace GLibpp::Render {
                         s.u[1], s.v[1], s.iw[1],
                         s.u[2], s.v[2], s.iw[2],
                         s.nx, s.ny, s.nz,
-                        Color(p.colorARGB),
+                        Color(p.instances[inst].colorARGB),   // barva je per-instance
                         false
                     };
                     triCtx = Shader::setup(tri, p.uniforms);
@@ -442,22 +472,33 @@ namespace GLibpp::Render {
         template <FragmentShader Shader>
         __global__ void kWireframe(RasterParams p)
         {
+            // instance = blockIdx.y; grid-stride bezi po dimenzi x (poradi
+            // dimenzi je zamerne - stride se pocita z gridDim.x, ne gridDim.y)
+            const uint32_t inst = blockIdx.y;
+            const uint32_t vertexBase = inst * p.vertexCount;
+            const uint32_t drawColor = p.instances[inst].colorARGB;
+
             const uint32_t stride = gridDim.x * blockDim.x;
             for (uint32_t t = blockIdx.x * blockDim.x + threadIdx.x; t < p.triCount; t += stride)
             {
+                // mesh-lokalni indexy (indexy a UV) vs. per-instance scratch (ga/gb/gc)
                 const uint32_t ia = p.indices[3 * t];
                 const uint32_t ib = p.indices[3 * t + 1];
                 const uint32_t ic = p.indices[3 * t + 2];
                 if (ia >= p.vertexCount || ib >= p.vertexCount || ic >= p.vertexCount) continue;
-                if (!p.valid[ia] || !p.valid[ib] || !p.valid[ic]) continue;
+
+                const uint32_t ga = vertexBase + ia;
+                const uint32_t gb = vertexBase + ib;
+                const uint32_t gc = vertexBase + ic;
+                if (!p.valid[ga] || !p.valid[gb] || !p.valid[gc]) continue;
 
                 // plocha normala ve view space (jako fill path)
-                const float ABx = p.viewPos[3 * ib] - p.viewPos[3 * ia];
-                const float ABy = p.viewPos[3 * ib + 1] - p.viewPos[3 * ia + 1];
-                const float ABz = p.viewPos[3 * ib + 2] - p.viewPos[3 * ia + 2];
-                const float ACx = p.viewPos[3 * ic] - p.viewPos[3 * ia];
-                const float ACy = p.viewPos[3 * ic + 1] - p.viewPos[3 * ia + 1];
-                const float ACz = p.viewPos[3 * ic + 2] - p.viewPos[3 * ia + 2];
+                const float ABx = p.viewPos[3 * gb] - p.viewPos[3 * ga];
+                const float ABy = p.viewPos[3 * gb + 1] - p.viewPos[3 * ga + 1];
+                const float ABz = p.viewPos[3 * gb + 2] - p.viewPos[3 * ga + 2];
+                const float ACx = p.viewPos[3 * gc] - p.viewPos[3 * ga];
+                const float ACy = p.viewPos[3 * gc + 1] - p.viewPos[3 * ga + 1];
+                const float ACz = p.viewPos[3 * gc + 2] - p.viewPos[3 * ga + 2];
                 float Nx = ABy * ACz - ABz * ACy;
                 float Ny = ABz * ACx - ABx * ACz;
                 float Nz = ABx * ACy - ABy * ACx;
@@ -465,14 +506,14 @@ namespace GLibpp::Render {
                 if (lenN > 0.00001f) { Nx /= lenN; Ny /= lenN; Nz /= lenN; }
 
                 const TriangleInput tri{
-                    p.scrPos[3 * ia], p.scrPos[3 * ia + 1], p.scrPos[3 * ia + 2],
-                    p.scrPos[3 * ib], p.scrPos[3 * ib + 1], p.scrPos[3 * ib + 2],
-                    p.scrPos[3 * ic], p.scrPos[3 * ic + 1], p.scrPos[3 * ic + 2],
-                    p.uvs[2 * ia], p.uvs[2 * ia + 1], p.invW[ia],
-                    p.uvs[2 * ib], p.uvs[2 * ib + 1], p.invW[ib],
-                    p.uvs[2 * ic], p.uvs[2 * ic + 1], p.invW[ic],
+                    p.scrPos[3 * ga], p.scrPos[3 * ga + 1], p.scrPos[3 * ga + 2],
+                    p.scrPos[3 * gb], p.scrPos[3 * gb + 1], p.scrPos[3 * gb + 2],
+                    p.scrPos[3 * gc], p.scrPos[3 * gc + 1], p.scrPos[3 * gc + 2],
+                    p.uvs[2 * ia], p.uvs[2 * ia + 1], p.invW[ga],
+                    p.uvs[2 * ib], p.uvs[2 * ib + 1], p.invW[gb],
+                    p.uvs[2 * ic], p.uvs[2 * ic + 1], p.invW[gc],
                     Nx, Ny, Nz,
-                    Color(p.colorARGB),
+                    Color(drawColor),
                     true
                 };
 
@@ -544,14 +585,16 @@ namespace GLibpp::Render {
             &launchShadeT<ShaderTextured>,
             &launchShadeT<ShaderTexturedBilinear>,
             &launchShadeT<ShaderTexturedAniso>,
+            &launchShadeT<ShaderTexturedLit>,
         };
         static_assert(std::size(kShadeDispatch) == size_t(FragmentShaderId::Count),
             "dispatch tabulka musi pokryvat vsechny druhy shaderu");
 
-        using WireLaunchFn = void (*)(cudaStream_t, int, int, const RasterParams&);
+        // dim3 (ne int) kvuli instancni dimenzi - stejny tvar jako ShadeLaunchFn
+        using WireLaunchFn = void (*)(cudaStream_t, dim3, dim3, const RasterParams&);
 
         template <FragmentShader Shader>
-        void launchWireT(cudaStream_t stream, int grid, int block, const RasterParams& p)
+        void launchWireT(cudaStream_t stream, dim3 grid, dim3 block, const RasterParams& p)
         {
             kWireframe<Shader><<<grid, block, 0, stream>>>(p);
         }
@@ -563,6 +606,7 @@ namespace GLibpp::Render {
             &launchWireT<ShaderTextured>,
             &launchWireT<ShaderTexturedBilinear>,
             &launchWireT<ShaderTexturedAniso>,
+            &launchWireT<ShaderTexturedLit>,
         };
         static_assert(std::size(kWireDispatch) == size_t(FragmentShaderId::Count),
             "wireframe dispatch tabulka musi pokryvat vsechny druhy shaderu");
@@ -583,20 +627,26 @@ namespace GLibpp::Render {
     {
         if (!p.colorPixels || !p.positions || !p.indices || p.indexCount < 3 || p.vertexCount == 0) return;
         if (p.shaderId >= uint8_t(FragmentShaderId::Count)) return;
+        if (!p.instances || p.instanceCount == 0) return;
 
-        // 1) vertex transform
+        // gridDim.y/z ma strop 65535 (gridDim.x az 2^31) - volajici chunkuje,
+        // ale radsi to overime i tady: tise selhany launch se hleda hrozne
+        if (p.instanceCount > 65535u) return;
+
+        // 1) vertex transform: instance = dimenze y gridu
         VertexParams vp{};
         vp.positions = p.positions;
         vp.vertexCount = p.vertexCount;
-        for (int i = 0; i < 16; ++i) { vp.mvp.m[i] = p.mvp[i]; vp.mv.m[i] = p.mv[i]; }
+        vp.instances = p.instances;
         vp.vpX = p.vpX; vp.vpY = p.vpY; vp.vpW = p.vpW; vp.vpH = p.vpH;
         vp.scrPos = p.scrPos; vp.viewPos = p.viewPos; vp.invW = p.invW; vp.valid = p.valid;
 
         constexpr int kVtxBlock = 256;
-        const int vtxGrid = int((p.vertexCount + kVtxBlock - 1) / kVtxBlock);
+        const dim3 vtxGrid(uint32_t((p.vertexCount + kVtxBlock - 1) / kVtxBlock), p.instanceCount);
         kVertexTransform<<<vtxGrid, kVtxBlock, 0, stream>>>(vp);
 
-        // 2) rasterizace: blok na trojuhelnik (16x8 tile), 4 tile-radky paralelne
+        // 2) rasterizace: blok na trojuhelnik (16x8 tile), 4 tile-radky paralelne,
+        //    instance = dimenze z gridu
         RasterParams rp{};
         rp.scrPos = p.scrPos; rp.viewPos = p.viewPos; rp.invW = p.invW; rp.valid = p.valid;
         rp.uvs = p.uvs; rp.indices = p.indices;
@@ -609,18 +659,18 @@ namespace GLibpp::Render {
             p.texture, p.textureW, p.textureH,
             p.levelOffsets, p.levelsU, p.levelsV
         };
-        rp.colorARGB = p.colorARGB;
+        rp.instances = p.instances;
 
         if (p.wireframe)
         {
-            // obrys: thread na trojuhelnik, hloubka se ignoruje
+            // obrys: thread na trojuhelnik, instance v dimenzi y; hloubka se ignoruje
             constexpr int kWireBlock = 128;
-            const int wireGrid = int((rp.triCount + kWireBlock - 1) / kWireBlock);
-            kWireDispatch[p.shaderId](stream, wireGrid, kWireBlock, rp);
+            const dim3 wireGrid(uint32_t((rp.triCount + kWireBlock - 1) / kWireBlock), p.instanceCount);
+            kWireDispatch[p.shaderId](stream, wireGrid, dim3(kWireBlock), rp);
             return;
         }
 
-        const dim3 grid(rp.triCount, 4);
+        const dim3 grid(rp.triCount, 4, p.instanceCount);
         const dim3 block(16, 8);
 
         if (p.depth)

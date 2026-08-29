@@ -413,6 +413,130 @@ Mesh MeshFactory::CreateGridWave(uint32_t size, float waveHeight, float time, fl
     return msh;
 }
 
+namespace {
+
+    // ---- hodnotovy sum pro staticky teren ----
+    // Zamerne bez <random> a bez tabulek: deterministicky z (x, y, seed), takze
+    // stejny svet pri kazdem startu a zadny stav k udrzovani. Stejny princip
+    // jako LCG u rozeseti scenerie, jen hashovany po souradnicich.
+
+    inline float terrainHash(int32_t x, int32_t y, uint32_t seed) noexcept
+    {
+        uint32_t h = seed + uint32_t(x) * 0x9E3779B1u + uint32_t(y) * 0x85EBCA77u;
+        h ^= h >> 15; h *= 0x2545F491u;
+        h ^= h >> 13; h *= 0x9E3779B1u;
+        h ^= h >> 16;
+        return float(h >> 8) * (1.0f / 16777216.0f); // [0, 1)
+    }
+
+    inline float smoothstep01(float t) noexcept { return t * t * (3.0f - 2.0f * t); }
+
+    // bilinearni interpolace mrizky nahodnych hodnot, smoothstep vahami
+    // (hermitovska hrana - linearni vahy by delaly viditelne kosociverce)
+    inline float valueNoise(float x, float y, uint32_t seed) noexcept
+    {
+        const float fx = std::floor(x);
+        const float fy = std::floor(y);
+        const int32_t ix = int32_t(fx);
+        const int32_t iy = int32_t(fy);
+        const float tx = smoothstep01(x - fx);
+        const float ty = smoothstep01(y - fy);
+
+        const float n00 = terrainHash(ix, iy, seed);
+        const float n10 = terrainHash(ix + 1, iy, seed);
+        const float n01 = terrainHash(ix, iy + 1, seed);
+        const float n11 = terrainHash(ix + 1, iy + 1, seed);
+
+        const float a = n00 + (n10 - n00) * tx;
+        const float b = n01 + (n11 - n01) * tx;
+        return a + (b - a) * ty;
+    }
+
+    // frakralni sum: oktavy s dvojnasobnou frekvenci a polovicni amplitudou;
+    // normalizace souctem amplitud drzi vysledek v [0, 1)
+    inline float fractalNoise(float x, float y, uint32_t seed, int octaves) noexcept
+    {
+        float sum = 0.0f, amp = 1.0f, norm = 0.0f, freq = 1.0f;
+        for (int o = 0; o < octaves; ++o) {
+            sum += valueNoise(x * freq, y * freq, seed + uint32_t(o) * 101u) * amp;
+            norm += amp;
+            amp *= 0.5f;
+            freq *= 2.0f;
+        }
+        return sum / norm;
+    }
+
+}
+
+Mesh MeshFactory::CreateGridHeightmap(uint32_t size, float spacing, float amplitude, uint32_t seed,
+                                      float flatCorridorHalf, float corridorFade, float uvRepeat)
+{
+    Mesh msh;
+
+    // viz CreateGrid: size < 2 nema co triangulovat a size == 0 by podteklo
+    if (size < 2) return msh;
+
+    msh.vertexBuffer.reserve(size_t(size) * size); // size_t: uint32 by pretekl nad 65535
+    msh.uvBuffer.reserve(size_t(size) * size * 2);
+
+    // vse ostatni pocitame ve SVETOVYCH jednotkach, aby tvar terenu nezavisel
+    // na rozliseni mrizky (zjemneni mrizky ma pridat detail, ne zmenit kopce)
+    const float extent = float(size - 1) * spacing;
+    const float cxWorld = extent * 0.5f;
+
+    // meritko sumu vztazene k rozloze - pocet kopcu pres teren zustava stejny
+    const float noiseScale = 8.0f / extent;
+    const float invUvRepeat = (uvRepeat > 0.0f) ? (1.0f / uvRepeat) : 1.0f;
+
+    // --- Generovani vrcholu ---
+    for (uint32_t y = 0; y < size; ++y) {
+        for (uint32_t x = 0; x < size; ++x) {
+
+            const float wx = float(x) * spacing;
+            const float wy = float(y) * spacing;
+
+            // sum je v [0, 1) -> prevod na [-amplitude, amplitude]
+            float h = fractalNoise(wx * noiseScale, wy * noiseScale, seed, 5);
+            h = (h * 2.0f - 1.0f) * amplitude;
+
+            // rovny koridor vozovky: uvnitr pasu nulova vyska, za nim smoothstep
+            // nabeh pres corridorFade do plne vysky
+            if (flatCorridorHalf > 0.0f) {
+                const float fade = (corridorFade > 0.0f) ? corridorFade : flatCorridorHalf;
+                const float d = std::fabs(wx - cxWorld);
+                const float t = (d - flatCorridorHalf) / fade;
+                h *= (t <= 0.0f) ? 0.0f : ((t >= 1.0f) ? 1.0f : smoothstep01(t));
+            }
+
+            msh.vertexBuffer.emplace_back(wx, wy, h, 1.f);
+
+            // UV zamerne prerusta pres 1 - samplery wrapuji (repeat), takze se
+            // textura po terenu opakuje misto roztazeni pres celou plochu
+            msh.uvBuffer.push_back(wx * invUvRepeat);
+            msh.uvBuffer.push_back(wy * invUvRepeat);
+        }
+    }
+
+    // --- Triangulace mrizky (shodna s CreateGridWave) ---
+    for (uint32_t y = 0; y < size - 1; ++y) {
+        for (uint32_t x = 0; x < size - 1; ++x) {
+            uint32_t i0 = y * size + x;
+            uint32_t i1 = i0 + 1;
+            uint32_t i2 = i0 + size;
+            uint32_t i3 = i2 + 1;
+
+            msh.indexBuffer.push_back(i0);
+            msh.indexBuffer.push_back(i1);
+            msh.indexBuffer.push_back(i2);
+
+            msh.indexBuffer.push_back(i1);
+            msh.indexBuffer.push_back(i3);
+            msh.indexBuffer.push_back(i2);
+        }
+    }
+    return msh;
+}
+
 void MeshFactory::UpdateGridWave(Mesh& msh, uint32_t size, float waveHeight, float time, float speed)
 {
     if (msh.vertexBuffer.size() != size_t(size) * size) return;
