@@ -4,7 +4,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-GLibpp is a from-scratch **software 3D renderer** in C++20 on bare Win32 — no GPU API, no external dependencies. Triangles are rasterized on the CPU into a Win32 DIB section and blitted to the window. The current demo is a car driven by a bicycle physics model (arrow keys to drive, ESC to quit).
+GLibpp is a from-scratch **software 3D renderer** in C++20 on bare Win32 — no GPU API, no external dependencies in the default build. Triangles are rasterized on the CPU into a Win32 DIB section and blitted to the window. The current demo is a car driven by a bicycle physics model (arrow keys to drive, ESC to quit).
+
+There is also an optional **CUDA backend** (`DeviceCUDA`) with full DIB feature parity — see "CUDA backend" below. DIB stays the default; the CUDA build wiring only activates on machines that have the CUDA 13.1 toolkit installed.
 
 ## Build and run
 
@@ -37,7 +39,19 @@ There is no lint config and no CMake — MSBuild + the two `.vcxproj` files are 
 
 ### Adding a file
 
-New `.cpp`/`.h` files must be added to `GLibpp/GLibpp.vcxproj` by hand — MSBuild lists sources explicitly and will not glob. A new directory must also be appended to `AdditionalIncludeDirectories` in **both** the `Debug|x64` and `Release|x64` `ItemDefinitionGroup`s, because includes are **flat**: code writes `#include "Mtx4.h"`, never a relative path. A new engine directory needs the same entry in `GLibppTests/GLibppTests.vcxproj`, where the identical flat list lives once in the `EngineIncludes` user macro.
+New `.cpp`/`.h` files must be added to `GLibpp/GLibpp.vcxproj` by hand — MSBuild lists sources explicitly and will not glob. A new directory must also be appended to `AdditionalIncludeDirectories` in **both** the `Debug|x64` and `Release|x64` `ItemDefinitionGroup`s, because includes are **flat**: code writes `#include "Mtx4.h"`, never a relative path. A new engine directory needs the same entry in `GLibppTests/GLibppTests.vcxproj`, where the identical flat list lives once in the `EngineIncludes` user macro. `.cu` files are different: they go into the **conditional** `<CudaCompile>` ItemGroup, never into `ClCompile` — see the `glib-add-file` skill.
+
+### CUDA backend
+
+`DeviceCUDA` (`src/Engine/Render/Backend/CUDA/`) is a second, GPU-accelerated backend with full DIB feature parity: all six shaders are **shared source** with DIB via the `GLIB_HD` macro (`Backend/Common/HostDevice.h` — expands to `__host__ __device__` under nvcc, plain `inline` under cl, so the host tests keep pinning the exact math the GPU runs), plus textures with RIP-maps, capture panels, wireframe and axes. Switch backends by flipping the `RENDER_BACKEND_*` macro pair at the top of `App.h` and rebuilding; **DIB stays the committed default**.
+
+- **The build is conditioned on the toolkit.** `GLibpp.vcxproj` probes for CUDA 13.1 in the `CudaDetection` PropertyGroup (VS BuildCustomizations props **and** `CUDA_PATH_V13_1` must both exist). Without the toolkit the `.cu` files and `InstantiateCUDA.cpp` drop out of the build, `GLIB_HAS_CUDA` stays undefined and the solution builds DIB-only. Simulate a toolkit-less machine with `-p:GlibHasCuda=false`; after installing/uninstalling the toolkit run one `-t:Rebuild` (stale objs). Selecting `RENDER_BACKEND_CUDA` without the toolkit is a clear `#error` in `App.h`.
+- **Rasterization is GPU-idiomatic, not bit-exact vs DIB**: int32 snap to the same 1/256-px grid + top-left rule (watertight coverage within a mesh), but `__float2int_rn` rounding and direct per-pixel `long long` edge evaluation instead of DIB's `llround` + incremental stepping. Verify visually/tolerance-based, never by bit-diffing framebuffers.
+- **Depth is two-pass**: a z-prepass does `atomicMinFloat` into a plain float depth buffer (same conventions as DIB: clear `+1.0f`, less wins), then the shade pass writes color only where its z is **bit-equal** to the stored depth. Both passes compute z through the single `evalPlane` device function with explicit `__fmaf_rn` — never add `--use_fast_math` to the CudaCompile options; it would break the equality (symptom: sparkling pixel holes).
+- **Present** = D2H readback into pinned memory + `SetDIBitsToDevice`; the `cudaStreamSynchronize` in `presentImpl` is the only hard sync per frame. All backend work runs on one non-blocking stream — stream order is command order; capture copies feeding next frame's sampling need no extra sync.
+- **Debug device code compiles with `-lineinfo`, not `-G`** (overriding the CUDA props' Debug default): `-G` costs ~10× device performance, would trip the verifier FPS gate and risks the 2 s WDDM TDR. For kernel stepping in Nsight, temporarily flip `GPUDebugInfo` to `true` in the vcxproj.
+- **Accepted deviations vs DIB** (documented in code comments): intra-draw color races on overlapping wireframe lines and on depth-less fills (stream order still decides *between* draws), and z-fighting ties resolving nondeterministically.
+- **Measured** (Debug, 800×600 window, ~200 Hz monitor, 2026-08-29): DIB ~100 FPS / 1% Low ~95 (CPU-bound); CUDA ~200 FPS / 1% Low ~180 (vsync-capped) — including all textured panels, which in DIB Debug are the documented fill-budget killers.
 
 ## Architecture
 

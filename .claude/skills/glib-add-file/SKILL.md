@@ -25,6 +25,14 @@ MSBuild negloboje — každý soubor se přidává ručně na **čtyři** místa
 
 5. **Ověř buildem** (`Debug|x64`) — viz skill `verifier-gui`.
 
+## CUDA soubory (.cu)
+
+- `.cu` patří do **podmíněného** ItemGroup (`Condition="'$(GlibHasCuda)' == 'true' And '$(Platform)' == 'x64'"`) jako `<CudaCompile Include="..." />` — nikdy jako `ClCompile`. Stejná podmínka platí pro cl-kompilované soubory závislé na CUDA (viz `InstantiateCUDA.cpp`).
+- Ve `.vcxproj.filters` má položka také typ `<CudaCompile>`.
+- BOM/UTF-8 pravidla platí stejně (nvcc dostává `-Xcompiler /utf-8`; `glib-check-encoding` kontroluje i `.cu`).
+- Hlavičky CUDA backendu viditelné pro cl (`DeviceCUDA.h` apod.) jdou do normálního nepodmíněného `ClInclude`.
+- Do `.cu` nikdy neincluduj `windows.h` ani DIB hlavičky (`immintrin.h`) — hranici cl/nvcc drží fasáda `RasterizerCUDA.h`.
+
 ## Poznámky
 
 - `Win32`/`x86` konfigurace se neupravují — jsou nefunkční záměrně.
