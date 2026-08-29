@@ -70,8 +70,11 @@ namespace GLibpp::Render {
         using LogicStateHistory = Core::ZeroAllocStateHistory<LogicState, kInterpHistoryDepth>;
 
         // ---- draw command stream ----
-        // kapacita command listu; demo emituje ~21 commandu na frame, zbytek rezerva
-        static constexpr size_t kDrawListCapacity = 256;
+        // kapacita command listu: zakladni scena emituje ~40 commandu, zbytek
+        // se odviji od meritka sveta (sloupy + scenerie - kazda instance je
+        // jeden command); pri preteceni DrawList v release tise zahazuje
+        static constexpr size_t kDrawListCapacity =
+            128 + SceneRenderables::kColumnCount + SceneRenderables::kSceneryCount;
 
         using DrawCmd = DrawCommand<Device>;
 
@@ -128,9 +131,17 @@ namespace GLibpp::Render {
             // (parametry vlny musi sedet s registraci v App::setupDemoResources)
             if (resources.meshInstanceIsValid(scene.renderables.gridWave))
             {
-                Assets::MeshHandle waveMesh = resources.meshInstanceGet(scene.renderables.gridWave).mesh;
-                Geometry::MeshFactory::UpdateGridWave(resources.meshGetDynamic(waveMesh), 60, 0.2f, static_cast<float>(frameIndex), 0.05f);
-                device.meshUpdate(waveMesh, resources.meshGet(waveMesh));
+                // parametry vlny nese Scene (plni je setupDemoResources) -
+                // velikost MUSI sedet s registrovanym meshem, meshUpdate
+                // zmenu poctu vrcholu tise odmita
+                if (scene.renderables.waveSize > 0)
+                {
+                    Assets::MeshHandle waveMesh = resources.meshInstanceGet(scene.renderables.gridWave).mesh;
+                    Geometry::MeshFactory::UpdateGridWave(resources.meshGetDynamic(waveMesh),
+                        scene.renderables.waveSize, scene.renderables.waveHeight,
+                        static_cast<float>(frameIndex), scene.renderables.waveSpeed);
+                    device.meshUpdate(waveMesh, resources.meshGet(waveMesh));
+                }
             }
 
             auto ctx = device.createContext();
@@ -361,10 +372,15 @@ namespace GLibpp::Render {
             drawList.drawMesh(carM, scene.renderables.fbPanelFrame);
 
             // alej sloupu z .obj (data/models) - jedna geometrie v residency
-            // kreslena 10x, pozice nesou localTransform instanci; poradi vuci
-            // autu nehraje roli, vzajemne zakryti resi depth buffer
+            // kreslena vickrat, pozice nesou localTransform instanci; poradi
+            // vuci autu nehraje roli, vzajemne zakryti resi depth buffer
             for (const auto& column : scene.renderables.columns)
                 drawList.drawMesh(Mtx4::Identity(), column);
+
+            // rozeseta scenerie rozsahleho sveta (koule + kvadry) - pole je
+            // pri GLIB_WORLD_SCALE == 1 prazdne a smycka se nevykona
+            for (const auto& obj : scene.renderables.scenery)
+                drawList.drawMesh(Mtx4::Identity(), obj);
 
             // Car
             drawList.drawMesh(carM, scene.renderables.carBody);

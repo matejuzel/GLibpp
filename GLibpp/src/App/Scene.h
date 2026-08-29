@@ -3,6 +3,7 @@
 #include "Camera.h"
 #include "Car.h"
 #include "ResourceHandles.h"
+#include "WorldParams.h"
 #include "ZeroAllocTripleBuffer.h"
 #include <array>
 #include <type_traits>
@@ -25,9 +26,21 @@ struct SceneRenderables {
 	// alej sloupu z .obj modelu: JEDNA geometrie v residency, kazda instance
 	// ma vlastni pozici zapecenou v localTransform (staticka scenerie, world
 	// matice je pak Identity) - pole je trivialne kopirovatelne, takze Scene
-	// zustava publikovatelna bez alokaci
-	static constexpr size_t kColumnCount = 10;
+	// zustava publikovatelna bez alokaci; pocet urcuje meritko sveta
+	static constexpr size_t kColumnCount = WorldParams::kColumnCount;
 	std::array<GLibpp::Assets::MeshInstanceHandle, kColumnCount> columns{};
+
+	// rozeseta scenerie rozsahleho sveta (koule + kvadry, sdilene geometrie);
+	// pri GLIB_WORLD_SCALE == 1 je pole prazdne a scena je identicka s puvodni
+	static constexpr size_t kSceneryCount = WorldParams::kSceneryCount;
+	std::array<GLibpp::Assets::MeshInstanceHandle, kSceneryCount> scenery{};
+
+	// parametry zemni vlny - renderer je cte pro per-frame UpdateGridWave
+	// (drive zadratovane v Renderer.h; size MUSI sedet s registrovanym meshem,
+	// meshUpdate zmenu poctu vrcholu odmita)
+	uint32_t waveSize = 0;
+	float waveHeight = 0.0f;
+	float waveSpeed = 0.0f;
 
 	// textura panelu - binduje se commandem SetTexture pro texturovany pass
 	GLibpp::Assets::TextureHandle panelTexture    = GLibpp::Assets::TEXTURE_HANDLE_INVALID;

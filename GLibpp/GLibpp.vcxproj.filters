@@ -227,6 +227,9 @@
     <ClInclude Include="src\App\Scene.h">
       <Filter>Zdrojové soubory\App</Filter>
     </ClInclude>
+    <ClInclude Include="src\App\WorldParams.h">
+      <Filter>Zdrojové soubory\App</Filter>
+    </ClInclude>
     <ClInclude Include="src\App\Car.h">
       <Filter>Zdrojové soubory\App</Filter>
     </ClInclude>

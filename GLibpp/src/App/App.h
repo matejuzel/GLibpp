@@ -20,6 +20,7 @@
 #include "Camera.h"
 #include "Renderer.h"
 #include "ResourceManager.h"
+#include "WorldParams.h"
 #include "RunState.h"
 #include "RenderTargetDescriptor.h"
 #include "TimeManager.h"
@@ -255,7 +256,15 @@ public:
         auto wheelMesh = resources.meshRegister(MeshFactory::CreateCylinder(p.wheelRadius, 0.4f, 12).applyTransformation(Mtx4::RotationZ(3.14159f / 2.0f)));
         auto bodyMesh = resources.meshRegister(MeshFactory::CreateCylinder(1.0f, 6, 16).applyTransformation(Mtx4::RotationX(3.14159f / 2.0f) * Mtx4::Translation(0.0f, p.wheelBase * 0.5f, 0.0f)));
         auto sphereMesh = resources.meshRegister(MeshFactory::CreateIcosphere(1.0f, 3).flipFaces().applyTransformation(Mtx4::Translation(0.0f, 0.5f, 0.0f) * Mtx4::Scaling(2.0f)));
-        auto waveMesh = resources.meshRegister(MeshFactory::CreateGridWave(60, 0.2f, 0.0f, 0.05f));
+
+        // zem podle meritka sveta (GLIB_WORLD_SCALE, viz WorldParams.h);
+        // parametry putuji i do SceneRenderables - renderer je potrebuje
+        // pro per-frame UpdateGridWave se STEJNOU velikosti mrizky
+        auto waveMesh = resources.meshRegister(MeshFactory::CreateGridWave(
+            WorldParams::kWaveSize, WorldParams::kWaveHeight, 0.0f, WorldParams::kWaveSpeed));
+        scene.renderables.waveSize = WorldParams::kWaveSize;
+        scene.renderables.waveHeight = WorldParams::kWaveHeight;
+        scene.renderables.waveSpeed = WorldParams::kWaveSpeed;
 
         // texturovany panel - maly demonstracni objekt pro fragment shader Textured;
         // plnoplosna texturovana zem neprosla: vyplneni ~poloviny okna je v Debugu
@@ -306,10 +315,11 @@ public:
 
         // zem: mrizka ma v mesh prostoru souradnice 0..size-1, takze translate
         // o -(size-1)/2 ji vycentruje na pocatek. Rozteč 1.0 (drive 0.5) dava
-        // dvojnasobny rozsah v obou osach, tj. plocha [-29.5, 29.5]^2, PRI
-        // NEZMENENEM poctu trojuhelniku - vlna je na Debug rozpocet citliva,
-        // zdvojnasobeni hustoty (size 120) by ho probouralo
-        Mtx4 gridWaveModel = Mtx4::Identity().rotateX(GLibpp::Math::deg2rad(90.0f)).translate(-29.5f, -29.5f, 0.0f);
+        // dvojnasobny rozsah v obou osach, tj. plochu [-(size-1)/2, +(size-1)/2]^2
+        // PRI NEZMENENEM poctu trojuhelniku na bunku - vlna je na Debug rozpocet
+        // citliva (DIB), vetsi hustotu unese az CUDA backend (GLIB_WORLD_SCALE)
+        constexpr float waveCenter = float(WorldParams::kWaveSize - 1) * 0.5f;
+        Mtx4 gridWaveModel = Mtx4::Identity().rotateX(GLibpp::Math::deg2rad(90.0f)).translate(-waveCenter, -waveCenter, 0.0f);
 
         // panel stoji na zemi kousek od originu, celem k vychozi pozici kamery
         Mtx4 panelModel = Mtx4::Identity().translate(4.0f, 2.0f, 4.0f);
@@ -358,17 +368,70 @@ public:
             constexpr float laneX = 6.0f;    // odstup rady od osy vozovky
             constexpr float spacing = 12.0f; // rozestup sloupu podel jizdy (z)
 
+            // scale 1: puvodni zacatek -20 (z: -20 .. +28); vetsi svet: rada
+            // zacina kousek od zadniho okraje zeme a s 10*scale sloupy dojde
+            // temer k prednimu okraji
+            constexpr float startZ = (WorldParams::kScale == 1)
+                ? -20.0f
+                : -(float(WorldParams::kWaveSize - 1) * 0.5f - 10.0f);
+
             for (size_t i = 0; i < SceneRenderables::kColumnCount; ++i)
             {
                 const bool leftSide = (i % 2) != 0;
                 const float x = leftSide ? -laneX : laneX;
-                const float z = -20.0f + float(i / 2) * spacing; // -20 .. +28
+                const float z = startZ + float(i / 2) * spacing;
 
                 Mtx4 columnModel = Mtx4::Identity().translate(x, 0.0f, z);
                 if (leftSide) columnModel.rotateY(GLibpp::Math::deg2rad(180.0f));
 
                 scene.renderables.columns[i] =
                     resources.meshInstanceRegister(columnMesh, columnModel, Color::Grayscale(0.55f), false);
+            }
+        }
+
+        // --- nova scenerie rozsahleho sveta (jen GLIB_WORLD_SCALE > 1) ---
+        // Pole kouli a kvadru rozesetych po cele zemi: dve sdilene geometrie,
+        // kazda instance ma velikost/pozici zapecenou v localTransform (jako
+        // sloupy - staticka scenerie, world matice Identity). Deterministicky
+        // LCG s pevnym seedem misto <random>: stejny svet pri kazdem startu,
+        // zadna zavislost navic. Pruh vozovky |x| < 8 zustava volny.
+        if constexpr (SceneRenderables::kSceneryCount > 0)
+        {
+            auto sceneryBallMesh = resources.meshRegister(MeshFactory::CreateIcosphere(1.0f, 2).flipFaces());
+            auto sceneryBoxMesh = resources.meshRegister(MeshFactory::CreateCube(1.0f));
+
+            constexpr float halfExtent = float(WorldParams::kWaveSize - 1) * 0.5f;
+            constexpr float margin = 5.0f;   // odstup od okraje zeme
+            constexpr float roadHalf = 8.0f; // volny pruh kolem vozovky
+
+            uint32_t rng = 20260829u; // pevny seed - reprodukovatelny svet
+            auto rand01 = [&rng]() {
+                rng = rng * 1664525u + 1013904223u; // klasicky LCG (Numerical Recipes)
+                return float(rng >> 8) * (1.0f / 16777216.0f);
+            };
+
+            for (size_t i = 0; i < SceneRenderables::kSceneryCount; ++i)
+            {
+                // x se losuje z pasu [roadHalf, okraj] a strana zvlast -> vozovka volna
+                const float side = (rand01() < 0.5f) ? -1.0f : 1.0f;
+                const float x = side * (roadHalf + rand01() * (halfExtent - margin - roadHalf));
+                const float z = -(halfExtent - margin) + rand01() * 2.0f * (halfExtent - margin);
+                const float s = 0.5f + rand01() * 2.5f; // pudorysna velikost 0.5 .. 3.0
+                const Color shade = Color::Grayscale(0.35f + rand01() * 0.4f);
+
+                // ~tretina koule, zbytek kvadry s vlastni vyskou; retezeni
+                // builderu: scale se aplikuje v mesh prostoru PRED translate
+                const bool ball = (i % 3) == 0;
+                Mtx4 model;
+                if (ball) {
+                    model = Mtx4::Identity().translate(x, s, z).scale(s);
+                } else {
+                    const float h = s * (0.6f + rand01() * 1.8f);
+                    model = Mtx4::Identity().translate(x, h * 0.5f, z).scale(s, h, s);
+                }
+
+                scene.renderables.scenery[i] = resources.meshInstanceRegister(
+                    ball ? sceneryBallMesh : sceneryBoxMesh, model, shade, false);
             }
         }
     }
@@ -403,6 +466,10 @@ public:
         LogicState logicState;
 
         logicState.scene.camera = Camera::Demo(45);
+
+        // vetsi svet potrebuje dal polozenou far rovinu (default kamery je 100);
+        // pri scale 1 je hodnota shodna s defaultem - zadna zmena chovani
+        logicState.scene.camera.farZ = WorldParams::kCameraFarZ;
 
         setupDemoResources(logicState.scene);
 
