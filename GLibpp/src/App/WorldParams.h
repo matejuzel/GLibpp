@@ -13,7 +13,7 @@
 // SceneRenderables (Scene je trivialne kopirovatelna, zadne alokace pri
 // publish/Slerp) a registrace zdroju probiha jen pred resources.freeze().
 #ifndef GLIB_WORLD_SCALE
-#define GLIB_WORLD_SCALE 1
+#define GLIB_WORLD_SCALE 8
 #endif
 
 struct WorldParams {
