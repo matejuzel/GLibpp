@@ -1,5 +1,5 @@
 # Kontrola kodovani zdrojaku GLibpp: BOM, validni UTF-8, absence U+FFFD.
-# Bez parametru kontroluje zmenene/nove .h/.cpp podle gitu (proti HEAD).
+# Bez parametru kontroluje zmenene/nove .h/.cpp/.cu podle gitu (proti HEAD).
 param([string[]]$Paths)
 
 $ErrorActionPreference = "Stop"
@@ -8,7 +8,7 @@ Set-Location $repoRoot
 
 if (-not $Paths) {
     $changed = @(git diff --name-only HEAD) + @(git ls-files --others --exclude-standard)
-    $Paths = $changed | Where-Object { $_ -match '\.(h|cpp)$' -and $_ -notmatch '_old/' } | Sort-Object -Unique
+    $Paths = $changed | Where-Object { $_ -match '\.(h|cpp|cu)$' -and $_ -notmatch '_old/' } | Sort-Object -Unique
 }
 
 if (-not $Paths -or $Paths.Count -eq 0) { Write-Output "OK: zadne soubory ke kontrole"; exit 0 }

@@ -13,7 +13,7 @@ Nejnebezpečnější past v repu: historicky byly soubory Windows-1250 bez BOM; 
 & ".claude\skills\glib-check-encoding\check-encoding.ps1"
 ```
 
-Bez parametrů zkontroluje všechny změněné/nové `.h`/`.cpp` soubory podle gitu (proti HEAD). Konkrétní soubory: `-Paths "GLibpp\src\A.h","GLibpp\src\B.cpp"`. Exit 0 = čisté, exit 1 = nález (vypíše co a kde).
+Bez parametrů zkontroluje všechny změněné/nové `.h`/`.cpp`/`.cu` soubory podle gitu (proti HEAD). Konkrétní soubory: `-Paths "GLibpp\src\A.h","GLibpp\src\B.cpp"`. Exit 0 = čisté, exit 1 = nález (vypíše co a kde).
 
 ## Co kontroluje
 

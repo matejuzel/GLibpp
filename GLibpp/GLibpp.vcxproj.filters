@@ -34,6 +34,9 @@
     <Filter Include="Zdrojové soubory\Engine\Render\Backend\DIB\Shaders">
       <UniqueIdentifier>{3980f74d-0665-43ad-acf8-eb4a9132a046}</UniqueIdentifier>
     </Filter>
+    <Filter Include="Zdrojové soubory\Engine\Render\Backend\CUDA">
+      <UniqueIdentifier>{3a5296df-8018-47b8-8123-32d0565471be}</UniqueIdentifier>
+    </Filter>
     <Filter Include="Zdrojové soubory\Math">
       <UniqueIdentifier>{91c02d10-9d17-4d20-80e5-d379e6f57f48}</UniqueIdentifier>
     </Filter>
@@ -164,6 +167,12 @@
     <ClInclude Include="src\Engine\Render\Backend\Common\DeviceBase.h">
       <Filter>Zdrojové soubory\Engine\Render\Backend\Common</Filter>
     </ClInclude>
+    <ClInclude Include="src\Engine\Render\Backend\Common\HostDevice.h">
+      <Filter>Zdrojové soubory\Engine\Render\Backend\Common</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Engine\Render\Backend\CUDA\CudaDiag.h">
+      <Filter>Zdrojové soubory\Engine\Render\Backend\CUDA</Filter>
+    </ClInclude>
     <ClInclude Include="src\Engine\Render\Backend\DIB\DeviceTargetDIB.h">
       <Filter>Zdrojové soubory\Engine\Render\Backend\DIB</Filter>
     </ClInclude>
@@ -245,5 +254,10 @@
     <ClInclude Include="src\Engine\Assets\ObjLoader.h">
       <Filter>Zdrojové soubory\Engine\Assets</Filter>
     </ClInclude>
+  </ItemGroup>
+  <ItemGroup>
+    <CudaCompile Include="src\Engine\Render\Backend\CUDA\CudaDiag.cu">
+      <Filter>Zdrojové soubory\Engine\Render\Backend\CUDA</Filter>
+    </CudaCompile>
   </ItemGroup>
 </Project>

@@ -51,6 +51,8 @@
     <ClInclude Include="src\Engine\Render\Backend\Common\DeviceContext.h" />
     <ClInclude Include="src\Engine\Render\Backend\Common\DeviceBase.h" />
     <ClInclude Include="src\Engine\Render\Backend\Common\DeviceTargetBase.h" />
+    <ClInclude Include="src\Engine\Render\Backend\Common\HostDevice.h" />
+    <ClInclude Include="src\Engine\Render\Backend\CUDA\CudaDiag.h" />
     <ClInclude Include="src\Engine\Render\Backend\DIB\RasterizerDIB.h" />
     <ClInclude Include="src\Engine\Render\Backend\DIB\DeviceDIB.h" />
     <ClInclude Include="src\Engine\Render\Backend\DIB\DeviceTargetDIB.h" />
@@ -80,6 +82,10 @@
     <ClInclude Include="src\Platform\Win32\Win32DC.h" />
     <ClInclude Include="src\Platform\Win32\WindowWin32.h" />
     <ClInclude Include="src\Engine\Core\TimeManager.h" />
+  </ItemGroup>
+  <!-- CUDA zdrojaky - kompiluji se jen s toolkitem na stroji (viz PropertyGroup CudaDetection) -->
+  <ItemGroup Condition="'$(GlibHasCuda)' == 'true' And '$(Platform)' == 'x64'">
+    <CudaCompile Include="src\Engine\Render\Backend\CUDA\CudaDiag.cu" />
   </ItemGroup>
   <PropertyGroup Label="Globals">
     <VCProjectVersion>17.0</VCProjectVersion>
@@ -116,7 +122,17 @@
     <CharacterSet>Unicode</CharacterSet>
   </PropertyGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+  <PropertyGroup Label="CudaDetection">
+    <!-- detekce CUDA: stavi se s CUDA jen kdyz existuje VS integrace (props v BuildCustomizations)
+         I toolkit (env promenna CUDA_PATH_V13_1). Obe podminky nutne: samotne props mohou prezit
+         odinstalaci toolkitu, samotna env promenna bez props by shodila import (MSB4019).
+         Prepis z prikazove radky: -p:GlibHasCuda=false simuluje stroj bez toolkitu. -->
+    <GlibCudaPropsPath>$(VCTargetsPath)\BuildCustomizations\CUDA 13.1.props</GlibCudaPropsPath>
+    <GlibHasCuda Condition="'$(GlibHasCuda)' == '' And Exists('$(GlibCudaPropsPath)') And '$(CUDA_PATH_V13_1)' != ''">true</GlibHasCuda>
+    <GlibHasCuda Condition="'$(GlibHasCuda)' == ''">false</GlibHasCuda>
+  </PropertyGroup>
   <ImportGroup Label="ExtensionSettings">
+    <Import Project="$(GlibCudaPropsPath)" Condition="'$(GlibHasCuda)' == 'true' And '$(Platform)' == 'x64'" />
   </ImportGroup>
   <ImportGroup Label="Shared">
   </ImportGroup>
@@ -166,7 +182,7 @@
       <PreprocessorDefinitions>_DEBUG;_CONSOLE;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <ConformanceMode>true</ConformanceMode>
       <AdditionalOptions>/utf-8 %(AdditionalOptions)</AdditionalOptions>
-      <AdditionalIncludeDirectories>$(ProjectDir)src;$(ProjectDir)src\App;$(ProjectDir)src\Engine;$(ProjectDir)src\Math;$(ProjectDir)src\Platform;$(ProjectDir)src\Engine\Core;$(ProjectDir)src\Engine\Render;$(ProjectDir)src\Engine\Core\Datastruct;$(ProjectDir)src\Engine\Render\Backend;$(ProjectDir)src\Engine\Render\Backend\Common;$(ProjectDir)src\Engine\Render\Backend\DIB;$(ProjectDir)src\Engine\Render\Backend\DIB\Shaders;$(ProjectDir)src\Platform\Win32;$(ProjectDir)src\Engine\Core\Input;$(ProjectDir)src\Engine\Geometry;$(ProjectDir)src\Engine\Assets;$(ProjectDir)src\Engine\Physics\Bicycle;$(ProjectDir)src\Engine\Physics</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(ProjectDir)src;$(ProjectDir)src\App;$(ProjectDir)src\Engine;$(ProjectDir)src\Math;$(ProjectDir)src\Platform;$(ProjectDir)src\Engine\Core;$(ProjectDir)src\Engine\Render;$(ProjectDir)src\Engine\Core\Datastruct;$(ProjectDir)src\Engine\Render\Backend;$(ProjectDir)src\Engine\Render\Backend\Common;$(ProjectDir)src\Engine\Render\Backend\DIB;$(ProjectDir)src\Engine\Render\Backend\DIB\Shaders;$(ProjectDir)src\Platform\Win32;$(ProjectDir)src\Engine\Core\Input;$(ProjectDir)src\Engine\Geometry;$(ProjectDir)src\Engine\Assets;$(ProjectDir)src\Engine\Physics\Bicycle;$(ProjectDir)src\Engine\Physics;$(ProjectDir)src\Engine\Render\Backend\CUDA</AdditionalIncludeDirectories>
       <LanguageStandard>stdcpp20</LanguageStandard>
     </ClCompile>
     <Link>
@@ -183,7 +199,7 @@
       <PreprocessorDefinitions>NDEBUG;_CONSOLE;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <ConformanceMode>true</ConformanceMode>
       <AdditionalOptions>/utf-8 %(AdditionalOptions)</AdditionalOptions>
-      <AdditionalIncludeDirectories>$(ProjectDir)src;$(ProjectDir)src\App;$(ProjectDir)src\Engine;$(ProjectDir)src\Math;$(ProjectDir)src\Platform;$(ProjectDir)src\Engine\Core;$(ProjectDir)src\Engine\Render;$(ProjectDir)src\Engine\Core\Datastruct;$(ProjectDir)src\Engine\Render\Backend;$(ProjectDir)src\Engine\Render\Backend\Common;$(ProjectDir)src\Engine\Render\Backend\DIB;$(ProjectDir)src\Engine\Render\Backend\DIB\Shaders;$(ProjectDir)src\Platform\Win32;$(ProjectDir)src\Engine\Core\Input;$(ProjectDir)src\Engine\Geometry;$(ProjectDir)src\Engine\Assets;$(ProjectDir)src\Engine\Physics\Bicycle;$(ProjectDir)src\Engine\Physics</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(ProjectDir)src;$(ProjectDir)src\App;$(ProjectDir)src\Engine;$(ProjectDir)src\Math;$(ProjectDir)src\Platform;$(ProjectDir)src\Engine\Core;$(ProjectDir)src\Engine\Render;$(ProjectDir)src\Engine\Core\Datastruct;$(ProjectDir)src\Engine\Render\Backend;$(ProjectDir)src\Engine\Render\Backend\Common;$(ProjectDir)src\Engine\Render\Backend\DIB;$(ProjectDir)src\Engine\Render\Backend\DIB\Shaders;$(ProjectDir)src\Platform\Win32;$(ProjectDir)src\Engine\Core\Input;$(ProjectDir)src\Engine\Geometry;$(ProjectDir)src\Engine\Assets;$(ProjectDir)src\Engine\Physics\Bicycle;$(ProjectDir)src\Engine\Physics;$(ProjectDir)src\Engine\Render\Backend\CUDA</AdditionalIncludeDirectories>
       <LanguageStandard>stdcpp20</LanguageStandard>
     </ClCompile>
     <Link>
@@ -191,7 +207,42 @@
       <GenerateDebugInformation>true</GenerateDebugInformation>
     </Link>
   </ItemDefinitionGroup>
+  <!-- CUDA nastaveni - plati jen s toolkitem; GLIB_HAS_CUDA vidi C++ kod (vyber backendu v App.h) -->
+  <ItemDefinitionGroup Condition="'$(GlibHasCuda)' == 'true' And '$(Configuration)|$(Platform)'=='Debug|x64'">
+    <ClCompile>
+      <PreprocessorDefinitions>GLIB_HAS_CUDA;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+    <CudaCompile>
+      <!-- RTX 5070 Ti = compute capability 12.0; jediny stroj projektu, PTX pro nizsi arch nepribalujeme -->
+      <CodeGeneration>compute_120,sm_120</CodeGeneration>
+      <!-- nvcc defaultuje na C++17; engine hlavicky jsou C++20. expt-relaxed-constexpr kvuli
+           constexpr clenum (Color) volanym z device kodu. Bez use_fast_math - determinismus
+           vypoctu hloubky mezi prepass a shade kernelem na nem zavisi. -->
+      <AdditionalOptions>-std=c++20 --expt-relaxed-constexpr %(AdditionalOptions)</AdditionalOptions>
+      <!-- /utf-8 se do host kompilatoru nededi z ClCompile - repo je UTF-8 s BOM -->
+      <AdditionalCompilerOptions>/utf-8</AdditionalCompilerOptions>
+      <!-- -G (device debug) je default pro Debug, ale znici vykon ~10x (FPS gate verifier-gui
+           + riziko 2s WDDM TDR); pro krokovani kernelu v Nsight docasne prepnout na true -->
+      <GPUDebugInfo>false</GPUDebugInfo>
+      <GenerateLineInfo>true</GenerateLineInfo>
+      <Defines>GLIB_HAS_CUDA;%(Defines)</Defines>
+    </CudaCompile>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(GlibHasCuda)' == 'true' And '$(Configuration)|$(Platform)'=='Release|x64'">
+    <ClCompile>
+      <PreprocessorDefinitions>GLIB_HAS_CUDA;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+    <CudaCompile>
+      <CodeGeneration>compute_120,sm_120</CodeGeneration>
+      <AdditionalOptions>-std=c++20 --expt-relaxed-constexpr %(AdditionalOptions)</AdditionalOptions>
+      <AdditionalCompilerOptions>/utf-8</AdditionalCompilerOptions>
+      <GenerateLineInfo>true</GenerateLineInfo>
+      <!-- NDEBUG neprijde do nvcc host casti z /MD automaticky - bez nej by v Release zustaly zive asserty -->
+      <Defines>GLIB_HAS_CUDA;NDEBUG;%(Defines)</Defines>
+    </CudaCompile>
+  </ItemDefinitionGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">
+    <Import Project="$(VCTargetsPath)\BuildCustomizations\CUDA 13.1.targets" Condition="'$(GlibHasCuda)' == 'true' And '$(Platform)' == 'x64'" />
   </ImportGroup>
 </Project>
