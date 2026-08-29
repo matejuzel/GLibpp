@@ -273,7 +273,7 @@ namespace GLibpp::Render {
                 renderFrame(logicStateInterpolated.scene, ++frameIndex);
 
                 timer1Hz.tickAndDispatchAction([&](double dt) {
-                    device.getWindow().postMessageSetTitle(timer, frameIndex);
+                    device.getWindow().postMessageSetTitle(Device::kBackendName, timer, frameIndex);
                     if (interpClampHi || interpClampLo) {
                         std::cout << "Interp clamp/s: t>1: " << interpClampHi << " | t<0: " << interpClampLo << std::endl;
                         interpClampHi = 0; interpClampLo = 0;

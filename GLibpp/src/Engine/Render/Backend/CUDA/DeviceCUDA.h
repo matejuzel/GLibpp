@@ -72,7 +72,8 @@ namespace GLibpp::Render {
         CudaBuffer<float> dScrPos;      // 3 floaty/vrchol
         CudaBuffer<float> dViewPos;     // 3 floaty/vrchol
         CudaBuffer<float> dInvW;        // 1/w na vrchol
-        CudaBuffer<uint8_t> dValid;     // frustum flag na vrchol
+        CudaBuffer<float> dClipPos;     // 4 floaty/vrchol (clip space, vstup clipperu)
+        CudaBuffer<uint8_t> dOutcode;   // poloha vrcholu vuci frustumu (viz clipOutcode)
 
         // jediny nulovy offset na GPU - protejsek kSingleLevelOffset z DIB
         // (dynamicke textury bez urovni: sampler jede na urovni 0 bez vetveni)
@@ -103,6 +104,10 @@ namespace GLibpp::Render {
         static constexpr float kDepthFar = 1.0f;
 
     public:
+
+        // jmeno backendu do titulku okna - jediny zpusob, jak z beziciho
+        // programu poznat, ktera vetev makra RENDER_BACKEND_* se prelozila
+        static constexpr const char* kBackendName = "CUDA";
 
         DeviceCUDA(Platform::WindowWin32& window)
             : Base(window)
@@ -276,7 +281,8 @@ namespace GLibpp::Render {
             if (!dScrPos.ensure(scratchVerts * 3)
                 || !dViewPos.ensure(scratchVerts * 3)
                 || !dInvW.ensure(scratchVerts)
-                || !dValid.ensure(scratchVerts))
+                || !dClipPos.ensure(scratchVerts * 4)
+                || !dOutcode.ensure(scratchVerts))
             {
                 deviceBroken = true;
                 return;
@@ -315,7 +321,8 @@ namespace GLibpp::Render {
             p.scrPos = dScrPos.data();
             p.viewPos = dViewPos.data();
             p.invW = dInvW.data();
-            p.valid = dValid.data();
+            p.clipPos = dClipPos.data();
+            p.outcode = dOutcode.data();
 
             p.shaderId = uint8_t(ctx.fragmentShader);
 

@@ -12,6 +12,7 @@ int main()
     runRasterizerTests();
     runShaderTests();
     runTextureTests();
+    runClippingTests();
     runMathTests();
     runMeshFactoryTests();
 

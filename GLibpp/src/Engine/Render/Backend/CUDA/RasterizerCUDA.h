@@ -56,7 +56,8 @@ namespace GLibpp::Render {
         float* scrPos = nullptr;            // 3 floaty/vrchol: screen x, y + NDC z
         float* viewPos = nullptr;           // 3 floaty/vrchol (view space, pro normaly)
         float* invW = nullptr;              // 1/w na vrchol
-        uint8_t* valid = nullptr;           // 1 = vrchol cely uvnitr frustumu
+        float* clipPos = nullptr;           // 4 floaty/vrchol (clip space, vstup clipperu)
+        uint8_t* outcode = nullptr;         // poloha vrcholu vuci frustumu (viz clipOutcode)
 
         // shader (barva je per-instance, viz InstanceCUDA)
         uint8_t shaderId = 0;               // FragmentShaderId

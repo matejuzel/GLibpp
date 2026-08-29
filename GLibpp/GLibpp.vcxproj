@@ -50,6 +50,7 @@
     <ClInclude Include="src\Engine\Geometry\MeshModifier.h" />
     <ClInclude Include="src\Engine\Physics\Bicycle\BicycleModel.h" />
     <ClInclude Include="src\Engine\Physics\Bicycle\BicycleParams.h" />
+    <ClInclude Include="src\Engine\Render\Backend\Common\ClipTriangle.h" />
     <ClInclude Include="src\Engine\Render\Backend\Common\DeviceContext.h" />
     <ClInclude Include="src\Engine\Render\Backend\Common\DeviceBase.h" />
     <ClInclude Include="src\Engine\Render\Backend\Common\DeviceTargetBase.h" />

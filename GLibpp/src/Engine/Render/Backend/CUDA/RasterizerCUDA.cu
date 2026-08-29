@@ -19,6 +19,7 @@
 
 #include "FragmentShaderId.h"
 #include "FragmentShader.h"
+#include "ClipTriangle.h"
 #include "ShaderSolid.h"
 #include "ShaderLambert.h"
 #include "ShaderUvDebug.h"
@@ -91,7 +92,8 @@ namespace GLibpp::Render {
             float* scrPos;            // out: 3 floaty/vrchol (screen x, y, NDC z)
             float* viewPos;           // out: 3 floaty/vrchol
             float* invW;              // out: 1/w
-            uint8_t* valid;           // out: 1 = uvnitr frustumu
+            float* clipPos;           // out: 4 floaty/vrchol (clip space, vstup clipperu)
+            uint8_t* outcode;         // out: poloha vuci frustumu (viz clipOutcode; 7 bitu)
         };
 
         // Instance je dimenze gridu (blockIdx.y), vrchol blockIdx.x*blockDim.x.
@@ -117,16 +119,25 @@ namespace GLibpp::Render {
             float vx, vy, vz, vw;
             mulMat4Vec4(I.mvp, x, y, z, w, vx, vy, vz, vw);
 
-            // vrchol je platny jen cely uvnitr frustumu (chybi clipping
-            // trojuhelniku - trojuhelnik s neplatnym vrcholem se zahodi)
-            const bool ok = fabsf(vw) > 1e-5f
-                && vx >= -vw && vx <= vw
-                && vy >= -vw && vy <= vw
-                && vz >= -vw && vz <= vw;
+            // clip-space pozice si schovavame pro clipper (na rozdil od DIB,
+            // kde se pro vzacny orezavany trojuhelnik levne prepocita, tady
+            // by prepocet znamenal cist matice a pozice znovu v kazdem bloku)
+            p.clipPos[4 * gv] = vx;
+            p.clipPos[4 * gv + 1] = vy;
+            p.clipPos[4 * gv + 2] = vz;
+            p.clipPos[4 * gv + 3] = vw;
 
-            p.invW[gv] = ok ? 1.0f / vw : 0.0f;
+            const uint32_t oc = clipOutcode(vx, vy, vz, vw);
 
-            if (ok) {
+            // PROJEKTUJEME VZDY, kdyz to jde - ne jen pro vrcholy uvnitr
+            // frustumu. Orezavaci cesta si tyto souradnice cte pro PUVODNI
+            // vrcholy polygonu, takze jsou bitove shodne s tim, co pro tyz
+            // vrchol pouzije sousedni NEorezany trojuhelnik (jinak praskliny).
+            const bool projectable = clipProjectable(vz, vw);
+
+            p.invW[gv] = projectable ? 1.0f / vw : 0.0f;
+
+            if (projectable) {
                 const float inv = 1.0f / vw;
                 vx *= inv; vy *= inv; vz *= inv;
                 // viewport transform (Y flip) - stejny vzorec jako DIB
@@ -134,7 +145,7 @@ namespace GLibpp::Render {
                 vy = (-vy * 0.5f + 0.5f) * float(p.vpH) + float(p.vpY);
             }
 
-            p.valid[gv] = ok ? uint8_t(1) : uint8_t(0);
+            p.outcode[gv] = uint8_t(oc);
 
             p.scrPos[3 * gv] = vx;
             p.scrPos[3 * gv + 1] = vy;
@@ -159,11 +170,17 @@ namespace GLibpp::Render {
             const float* scrPos;
             const float* viewPos;
             const float* invW;
-            const uint8_t* valid;
+            const float* clipPos;     // clip space (vstup clipperu)
+            const uint8_t* outcode;   // poloha vuci frustumu (viz clipOutcode)
             const float* uvs;
             const uint32_t* indices;
             uint32_t vertexCount;
             uint32_t triCount;
+
+            // viewport - potrebuje ho projekce vrcholu VZNIKLYCH orezanim
+            // (puvodni uz projektovala vrcholova faze)
+            int32_t vpX, vpY;
+            uint32_t vpW, vpH;
 
             uint32_t* colorPixels;
             uint32_t colorW, colorH;
@@ -204,29 +221,60 @@ namespace GLibpp::Render {
             bool ok;
         };
 
-        // spolecna priprava trojuhelniku - semantika zrcadli rasterizeTriangleT
-        // (winding, top-left rule, roviny z tychze snapnutych souradnic)
-        // vertexBase = inst * vertexCount, tedy zacatek scratche teto instance.
-        // POZOR na dve ruzne indexace: order[] jsou MESH-LOKALNI indexy (plati
-        // pro p.indices a p.uvs, ktere instance sdileji), zatimco scratch
-        // (scrPos/viewPos/invW/valid) je PER-INSTANCE a adresuje se pres
-        // gv = vertexBase + lokalni index. Zamena je klasicka chyba, proto
-        // jsou obe pojmenovane explicitne.
-        __device__ bool triangleSetup(const RasterParams& p, uint32_t triIdx,
-                                      uint32_t vertexBase, TriSetup& s)
-        {
-            uint32_t order[3] = { p.indices[3 * triIdx], p.indices[3 * triIdx + 1], p.indices[3 * triIdx + 2] };
+        // Trojuhelnik po orezani: konvexni polygon uz v OBRAZOVKOVEM prostoru.
+        // Pocita se JEDNOU na blok (thread 0 -> __shared__) a pak se z nej bere
+        // vejir sub-trojuhelniku. Rozdeleni na "orizni" a "priprav sub-trojuhelnik"
+        // je tu i kvuli determinismu hloubky: prepass i shade volaji obe funkce
+        // se stejnymi vstupy, takze z vychazi bitove stejne (na te rovnosti stoji
+        // vlastnictvi pixelu - viz komentar u kRasterShade).
+        struct ClipPolyCUDA {
+            float sx[kClipMaxVerts], sy[kClipMaxVerts], sz[kClipMaxVerts];
+            float u[kClipMaxVerts], v[kClipMaxVerts], iw[kClipMaxVerts];
+            float nx, ny, nz;      // plocha normala je pro cely polygon spolecna
+            uint32_t subCount;     // 0 = nic k vykresleni, jinak vertCount - 2
+        };
 
-            // ochrana proti vadnym indexum (proti MESH-LOKALNIMU poctu) + frustum validita
-            if (order[0] >= p.vertexCount || order[1] >= p.vertexCount || order[2] >= p.vertexCount) return false;
-            if (!p.valid[vertexBase + order[0]] || !p.valid[vertexBase + order[1]] || !p.valid[vertexBase + order[2]]) return false;
+        // Pracovni pamet clipperu - patri do __shared__, ne na zasobnik vlakna.
+        // Pole indexovana bezovou promennou skonci v local memory, ktera se
+        // alokuje na VLAKNO: pri bloku 16x8 to bylo 792 B/vlakno = ~100 kB na
+        // blok a stalo to desetinasobek vykonu (zmereno 200 -> 20 FPS).
+        // Clipuje jen vedouci vlakno, takze jedna kopie na blok staci.
+        struct ClipWorkCUDA {
+            ClipVertex in[3];
+            ClipVertex out[kClipMaxVerts];
+            ClipScratch scratch;
+        };
+
+        // Orezani jednoho trojuhelniku.
+        // vertexBase = inst * vertexCount, tedy zacatek scratche teto instance.
+        // POZOR na dve ruzne indexace: lokalni indexy plati pro p.indices a p.uvs
+        // (instance je sdileji), zatimco scratch (scrPos/viewPos/invW/clipPos/
+        // outcode) je PER-INSTANCE a adresuje se pres gv = vertexBase + lokalni
+        // index. Zamena je klasicka chyba, proto jsou obe pojmenovane explicitne.
+        __device__ void triangleClipCUDA(const RasterParams& p, uint32_t triIdx,
+                                         uint32_t vertexBase, ClipPolyCUDA& poly,
+                                         ClipWorkCUDA& work)
+        {
+            poly.subCount = 0;
+
+            const uint32_t lv[3] = { p.indices[3 * triIdx], p.indices[3 * triIdx + 1], p.indices[3 * triIdx + 2] };
+
+            // ochrana proti vadnym indexum (proti MESH-LOKALNIMU poctu)
+            if (lv[0] >= p.vertexCount || lv[1] >= p.vertexCount || lv[2] >= p.vertexCount) return;
+
+            const uint32_t ocA = p.outcode[vertexBase + lv[0]];
+            const uint32_t ocB = p.outcode[vertexBase + lv[1]];
+            const uint32_t ocC = p.outcode[vertexBase + lv[2]];
+
+            // Cohen-Sutherland trivialni zamitnuti (vsechny tri za toutez rovinou)
+            if ((ocA & ocB & ocC) != 0) return;
 
             // plocha normala ve view space z PUVODNIHO poradi indexu (DIB pocita
             // normalu pred winding swapem, cross AB x AC + normalizace)
             {
-                const uint32_t ga = vertexBase + order[0];
-                const uint32_t gb = vertexBase + order[1];
-                const uint32_t gc = vertexBase + order[2];
+                const uint32_t ga = vertexBase + lv[0];
+                const uint32_t gb = vertexBase + lv[1];
+                const uint32_t gc = vertexBase + lv[2];
                 const float axv = p.viewPos[3 * ga], ayv = p.viewPos[3 * ga + 1], azv = p.viewPos[3 * ga + 2];
                 const float bxv = p.viewPos[3 * gb], byv = p.viewPos[3 * gb + 1], bzv = p.viewPos[3 * gb + 2];
                 const float cxv = p.viewPos[3 * gc], cyv = p.viewPos[3 * gc + 1], czv = p.viewPos[3 * gc + 2];
@@ -238,16 +286,82 @@ namespace GLibpp::Render {
                 float Nz = ABx * ACy - ABy * ACx;
                 const float lenN = sqrtf(Nx * Nx + Ny * Ny + Nz * Nz);
                 if (lenN > 0.00001f) { Nx /= lenN; Ny /= lenN; Nz /= lenN; }
-                s.nx = Nx; s.ny = Ny; s.nz = Nz;
+                poly.nx = Nx; poly.ny = Ny; poly.nz = Nz;
             }
 
-            // predbezny snap kvuli vinuti (int32 staci pro |souradnice| < 8k px)
-            int vx0 = __float2int_rn(p.scrPos[3 * (vertexBase + order[0])] * float(kSubScale));
-            int vy0 = __float2int_rn(p.scrPos[3 * (vertexBase + order[0]) + 1] * float(kSubScale));
-            int vx1 = __float2int_rn(p.scrPos[3 * (vertexBase + order[1])] * float(kSubScale));
-            int vy1 = __float2int_rn(p.scrPos[3 * (vertexBase + order[1]) + 1] * float(kSubScale));
-            int vx2 = __float2int_rn(p.scrPos[3 * (vertexBase + order[2])] * float(kSubScale));
-            int vy2 = __float2int_rn(p.scrPos[3 * (vertexBase + order[2]) + 1] * float(kSubScale));
+            // rychla cesta: cely uvnitr frustumu, geometrie beze zmeny
+            if ((ocA | ocB | ocC) == 0)
+            {
+                for (uint32_t k = 0; k < 3; ++k) {
+                    const uint32_t gv = vertexBase + lv[k];
+                    poly.sx[k] = p.scrPos[3 * gv];
+                    poly.sy[k] = p.scrPos[3 * gv + 1];
+                    poly.sz[k] = p.scrPos[3 * gv + 2];
+                    poly.iw[k] = p.invW[gv];
+                    poly.u[k] = p.uvs[2 * lv[k]];
+                    poly.v[k] = p.uvs[2 * lv[k] + 1];
+                }
+                poly.subCount = 1;
+                return;
+            }
+
+            // orezavaci cesta (pracovni pamet je ve sdilene, viz ClipWorkCUDA)
+            for (uint32_t k = 0; k < 3; ++k) {
+                const uint32_t gv = vertexBase + lv[k];
+                work.in[k] = ClipVertex{ p.clipPos[4 * gv], p.clipPos[4 * gv + 1],
+                                         p.clipPos[4 * gv + 2], p.clipPos[4 * gv + 3],
+                                         p.uvs[2 * lv[k]], p.uvs[2 * lv[k] + 1], lv[k] };
+            }
+
+            ClipVertex* out = work.out;
+            const uint32_t n = clipTriangle(work.in, out, work.scratch);
+            if (n < 3) return;
+
+            for (uint32_t k = 0; k < n; ++k)
+            {
+                poly.u[k] = out[k].u;
+                poly.v[k] = out[k].v;
+
+                if (out[k].key != kClipKeyGenerated) {
+                    // puvodni vrchol: souradnice bere z vrcholove faze, aby byly
+                    // bitove shodne se sousedem na rychle ceste (zadne praskliny)
+                    const uint32_t gv = vertexBase + out[k].key;
+                    poly.sx[k] = p.scrPos[3 * gv];
+                    poly.sy[k] = p.scrPos[3 * gv + 1];
+                    poly.sz[k] = p.scrPos[3 * gv + 2];
+                    poly.iw[k] = p.invW[gv];
+                }
+                else {
+                    // vrchol vzniknuty rezem - stejny tvar vypoctu jako kVertexTransform
+                    const float inv = 1.0f / out[k].w;   // clipper garantuje w > kClipMinW
+                    poly.sx[k] = (out[k].x * inv * 0.5f + 0.5f) * float(p.vpW) + float(p.vpX);
+                    poly.sy[k] = (-(out[k].y * inv) * 0.5f + 0.5f) * float(p.vpH) + float(p.vpY);
+                    poly.sz[k] = out[k].z * inv;
+                    poly.iw[k] = inv;
+                }
+            }
+
+            poly.subCount = n - 2;
+        }
+
+        // Priprava jednoho sub-trojuhelniku vejire (poly[0], poly[sub+1], poly[sub+2]) -
+        // semantika zrcadli rasterizeTriangleT (winding, top-left rule, roviny
+        // z tychze snapnutych souradnic).
+        __device__ bool triangleSetupFromPoly(const RasterParams& p, const ClipPolyCUDA& poly,
+                                              uint32_t sub, TriSetup& s)
+        {
+            uint32_t order[3] = { 0u, sub + 1u, sub + 2u };
+
+            s.nx = poly.nx; s.ny = poly.ny; s.nz = poly.nz;
+
+            // predbezny snap kvuli vinuti (guard band v clipperu drzi |souradnice|
+            // hluboko pod mezi int32 i pod mezi soucinu v area2)
+            int vx0 = __float2int_rn(poly.sx[order[0]] * float(kSubScale));
+            int vy0 = __float2int_rn(poly.sy[order[0]] * float(kSubScale));
+            int vx1 = __float2int_rn(poly.sx[order[1]] * float(kSubScale));
+            int vy1 = __float2int_rn(poly.sy[order[1]] * float(kSubScale));
+            int vx2 = __float2int_rn(poly.sx[order[2]] * float(kSubScale));
+            int vy2 = __float2int_rn(poly.sy[order[2]] * float(kSubScale));
 
             // vinuti: chceme "uvnitr" == vsechny hranove funkce >= 0;
             // obracene vinuti resi prohozeni INDEXU 1 a 2 (atributy se pak
@@ -263,14 +377,13 @@ namespace GLibpp::Render {
             float uw[3], vw[3];
             int vx[3], vy[3];
             for (int i = 0; i < 3; ++i) {
-                const uint32_t lv = order[i];             // mesh-lokalni: UV
-                const uint32_t gv = vertexBase + lv;      // per-instance: scratch
-                s.sx[i] = p.scrPos[3 * gv];
-                s.sy[i] = p.scrPos[3 * gv + 1];
-                s.sz[i] = p.scrPos[3 * gv + 2];
-                s.iw[i] = p.invW[gv];
-                s.u[i] = p.uvs[2 * lv];
-                s.v[i] = p.uvs[2 * lv + 1];
+                const uint32_t k = order[i];
+                s.sx[i] = poly.sx[k];
+                s.sy[i] = poly.sy[k];
+                s.sz[i] = poly.sz[k];
+                s.iw[i] = poly.iw[k];
+                s.u[i] = poly.u[k];
+                s.v[i] = poly.v[k];
                 uw[i] = s.u[i] * s.iw[i];
                 vw[i] = s.v[i] * s.iw[i];
                 vx[i] = __float2int_rn(s.sx[i] * float(kSubScale));
@@ -371,33 +484,53 @@ namespace GLibpp::Render {
 
         __global__ void kRasterPrepass(RasterParams p)
         {
+            __shared__ ClipPolyCUDA poly;
+            __shared__ ClipWorkCUDA clipWork;
             __shared__ TriSetup s;
             const uint32_t inst = blockIdx.z;                    // instance v davce
             const uint32_t vertexBase = inst * p.vertexCount;    // zacatek jejiho scratche
-            if (threadIdx.x == 0 && threadIdx.y == 0)
-                s.ok = triangleSetup(p, blockIdx.x, vertexBase, s);
+
+            const bool leader = (threadIdx.x == 0 && threadIdx.y == 0);
+
+            if (leader) triangleClipCUDA(p, blockIdx.x, vertexBase, poly, clipWork);
             __syncthreads();
-            if (!s.ok) return;
+            if (poly.subCount == 0) return;
 
-            const int tilesX = (s.bxMax - s.bxMin + 16) / 16;
-            const int tilesY = (s.byMax - s.byMin + 8) / 8;
-
-            for (int ty = blockIdx.y; ty < tilesY; ty += gridDim.y)
+            // Vejir sub-trojuhelniku bezi UVNITR bloku, ne jako sirsi grid:
+            // orezany je zhruba jeden trojuhelnik z tisice, takze rozsireni
+            // gridu na nejhorsi pripad by platilo prazdne bloky za vsechny.
+            // Pri subCount == 1 je to jeden __syncthreads() navic.
+            for (uint32_t sub = 0; sub < poly.subCount; ++sub)
             {
-                const int y = s.byMin + ty * 8 + int(threadIdx.y);
-                if (y > s.byMax) continue;
-                for (int tx = 0; tx < tilesX; ++tx)
+                if (leader) s.ok = triangleSetupFromPoly(p, poly, sub, s);
+                __syncthreads();
+
+                if (s.ok)
                 {
-                    const int x = s.bxMin + tx * 16 + int(threadIdx.x);
-                    if (x > s.bxMax) continue;
-                    if (!insideEdges(s, x, y)) continue;
+                    const int tilesX = (s.bxMax - s.bxMin + 16) / 16;
+                    const int tilesY = (s.byMax - s.byMin + 8) / 8;
 
-                    const float dx = (float(x) + 0.5f) - s.px0;
-                    const float dy = (float(y) + 0.5f) - s.py0;
-                    const float z = evalPlane(s.z0, s.dzdx, s.dzdy, dx, dy);
+                    for (int ty = blockIdx.y; ty < tilesY; ty += gridDim.y)
+                    {
+                        const int y = s.byMin + ty * 8 + int(threadIdx.y);
+                        if (y > s.byMax) continue;
+                        for (int tx = 0; tx < tilesX; ++tx)
+                        {
+                            const int x = s.bxMin + tx * 16 + int(threadIdx.x);
+                            if (x > s.bxMax) continue;
+                            if (!insideEdges(s, x, y)) continue;
 
-                    atomicMinFloat(&p.depth[size_t(y) * p.colorW + x], z);
+                            const float dx = (float(x) + 0.5f) - s.px0;
+                            const float dy = (float(y) + 0.5f) - s.py0;
+                            const float z = evalPlane(s.z0, s.dzdx, s.dzdy, dx, dy);
+
+                            atomicMinFloat(&p.depth[size_t(y) * p.colorW + x], z);
+                        }
+                    }
                 }
+
+                // az ted smi vedouci prepsat s pro dalsi sub-trojuhelnik
+                __syncthreads();
             }
         }
 
@@ -406,62 +539,82 @@ namespace GLibpp::Render {
         template <FragmentShader Shader>
         __global__ void kRasterShade(RasterParams p)
         {
+            __shared__ ClipPolyCUDA poly;
+            __shared__ ClipWorkCUDA clipWork;
             __shared__ TriSetup s;
             __shared__ typename Shader::TriCtx triCtx;
             const uint32_t inst = blockIdx.z;                    // instance v davce
             const uint32_t vertexBase = inst * p.vertexCount;    // zacatek jejiho scratche
-            if (threadIdx.x == 0 && threadIdx.y == 0) {
-                s.ok = triangleSetup(p, blockIdx.x, vertexBase, s);
-                if (s.ok) {
-                    const TriangleInput tri{
-                        s.sx[0], s.sy[0], s.sz[0],
-                        s.sx[1], s.sy[1], s.sz[1],
-                        s.sx[2], s.sy[2], s.sz[2],
-                        s.u[0], s.v[0], s.iw[0],
-                        s.u[1], s.v[1], s.iw[1],
-                        s.u[2], s.v[2], s.iw[2],
-                        s.nx, s.ny, s.nz,
-                        Color(p.instances[inst].colorARGB),   // barva je per-instance
-                        false
-                    };
-                    triCtx = Shader::setup(tri, p.uniforms);
-                }
-            }
+
+            const bool leader = (threadIdx.x == 0 && threadIdx.y == 0);
+
+            // Orezani se pocita ZNOVU (nezavisle na prepassu) a to je zamer:
+            // obe faze volaji tytez funkce se stejnymi vstupy, takze z vychazi
+            // bitove stejne. Na te rovnosti stoji vlastnictvi pixelu nize.
+            if (leader) triangleClipCUDA(p, blockIdx.x, vertexBase, poly, clipWork);
             __syncthreads();
-            if (!s.ok) return;
+            if (poly.subCount == 0) return;
 
-            const int tilesX = (s.bxMax - s.bxMin + 16) / 16;
-            const int tilesY = (s.byMax - s.byMin + 8) / 8;
-
-            for (int ty = blockIdx.y; ty < tilesY; ty += gridDim.y)
+            for (uint32_t sub = 0; sub < poly.subCount; ++sub)
             {
-                const int y = s.byMin + ty * 8 + int(threadIdx.y);
-                if (y > s.byMax) continue;
-                for (int tx = 0; tx < tilesX; ++tx)
-                {
-                    const int x = s.bxMin + tx * 16 + int(threadIdx.x);
-                    if (x > s.bxMax) continue;
-                    if (!insideEdges(s, x, y)) continue;
-
-                    const float dx = (float(x) + 0.5f) - s.px0;
-                    const float dy = (float(y) + 0.5f) - s.py0;
-                    const float z = evalPlane(s.z0, s.dzdx, s.dzdy, dx, dy);
-
-                    const size_t idx = size_t(y) * p.colorW + x;
-
-                    // vlastnictvi pixelu = bitova rovnost s vysledkem prepassu;
-                    // bez depth targetu painter's order (poradi mezi draw cally
-                    // drzi stream, uvnitr jednoho draw je zavod - akceptovano)
-                    if (p.depth && __float_as_uint(z) != __float_as_uint(p.depth[idx]))
-                        continue;
-
-                    const float uwv = evalPlane(s.uw0, s.duwdx, s.duwdy, dx, dy);
-                    const float vwv = evalPlane(s.vw0, s.dvwdx, s.dvwdy, dx, dy);
-                    const float iwv = evalPlane(s.iw0, s.diwdx, s.diwdy, dx, dy);
-
-                    p.colorPixels[idx] = Shader::shade(triCtx,
-                        PixelInput{ x, y, z, uwv, vwv, iwv }, p.uniforms);
+                if (leader) {
+                    s.ok = triangleSetupFromPoly(p, poly, sub, s);
+                    if (s.ok) {
+                        const TriangleInput tri{
+                            s.sx[0], s.sy[0], s.sz[0],
+                            s.sx[1], s.sy[1], s.sz[1],
+                            s.sx[2], s.sy[2], s.sz[2],
+                            s.u[0], s.v[0], s.iw[0],
+                            s.u[1], s.v[1], s.iw[1],
+                            s.u[2], s.v[2], s.iw[2],
+                            s.nx, s.ny, s.nz,
+                            Color(p.instances[inst].colorARGB),   // barva je per-instance
+                            false
+                        };
+                        triCtx = Shader::setup(tri, p.uniforms);
+                    }
                 }
+                __syncthreads();
+
+                if (s.ok)
+                {
+                    const int tilesX = (s.bxMax - s.bxMin + 16) / 16;
+                    const int tilesY = (s.byMax - s.byMin + 8) / 8;
+
+                    for (int ty = blockIdx.y; ty < tilesY; ty += gridDim.y)
+                    {
+                        const int y = s.byMin + ty * 8 + int(threadIdx.y);
+                        if (y > s.byMax) continue;
+                        for (int tx = 0; tx < tilesX; ++tx)
+                        {
+                            const int x = s.bxMin + tx * 16 + int(threadIdx.x);
+                            if (x > s.bxMax) continue;
+                            if (!insideEdges(s, x, y)) continue;
+
+                            const float dx = (float(x) + 0.5f) - s.px0;
+                            const float dy = (float(y) + 0.5f) - s.py0;
+                            const float z = evalPlane(s.z0, s.dzdx, s.dzdy, dx, dy);
+
+                            const size_t idx = size_t(y) * p.colorW + x;
+
+                            // vlastnictvi pixelu = bitova rovnost s vysledkem prepassu;
+                            // bez depth targetu painter's order (poradi mezi draw cally
+                            // drzi stream, uvnitr jednoho draw je zavod - akceptovano)
+                            if (p.depth && __float_as_uint(z) != __float_as_uint(p.depth[idx]))
+                                continue;
+
+                            const float uwv = evalPlane(s.uw0, s.duwdx, s.duwdy, dx, dy);
+                            const float vwv = evalPlane(s.vw0, s.dvwdx, s.dvwdy, dx, dy);
+                            const float iwv = evalPlane(s.iw0, s.diwdx, s.diwdy, dx, dy);
+
+                            p.colorPixels[idx] = Shader::shade(triCtx,
+                                PixelInput{ x, y, z, uwv, vwv, iwv }, p.uniforms);
+                        }
+                    }
+                }
+
+                // az ted smi vedouci prepsat s/triCtx pro dalsi sub-trojuhelnik
+                __syncthreads();
             }
         }
 
@@ -490,7 +643,11 @@ namespace GLibpp::Render {
                 const uint32_t ga = vertexBase + ia;
                 const uint32_t gb = vertexBase + ib;
                 const uint32_t gc = vertexBase + ic;
-                if (!p.valid[ga] || !p.valid[gb] || !p.valid[gc]) continue;
+                // obrys si nechava stare chovani: trojuhelnik trcici z frustumu
+                // se cely zahodi. Vejir sub-trojuhelniku by nakreslil i vnitrni
+                // hrany rezu, coz drateny model nechce - clipping je zatim jen
+                // pro vyplnenou/texturovanou geometrii (stejne jako v DIB).
+                if (p.outcode[ga] != 0 || p.outcode[gb] != 0 || p.outcode[gc] != 0) continue;
 
                 // plocha normala ve view space (jako fill path)
                 const float ABx = p.viewPos[3 * gb] - p.viewPos[3 * ga];
@@ -639,7 +796,8 @@ namespace GLibpp::Render {
         vp.vertexCount = p.vertexCount;
         vp.instances = p.instances;
         vp.vpX = p.vpX; vp.vpY = p.vpY; vp.vpW = p.vpW; vp.vpH = p.vpH;
-        vp.scrPos = p.scrPos; vp.viewPos = p.viewPos; vp.invW = p.invW; vp.valid = p.valid;
+        vp.scrPos = p.scrPos; vp.viewPos = p.viewPos; vp.invW = p.invW;
+        vp.clipPos = p.clipPos; vp.outcode = p.outcode;
 
         constexpr int kVtxBlock = 256;
         const dim3 vtxGrid(uint32_t((p.vertexCount + kVtxBlock - 1) / kVtxBlock), p.instanceCount);
@@ -648,7 +806,9 @@ namespace GLibpp::Render {
         // 2) rasterizace: blok na trojuhelnik (16x8 tile), 4 tile-radky paralelne,
         //    instance = dimenze z gridu
         RasterParams rp{};
-        rp.scrPos = p.scrPos; rp.viewPos = p.viewPos; rp.invW = p.invW; rp.valid = p.valid;
+        rp.scrPos = p.scrPos; rp.viewPos = p.viewPos; rp.invW = p.invW;
+        rp.clipPos = p.clipPos; rp.outcode = p.outcode;
+        rp.vpX = p.vpX; rp.vpY = p.vpY; rp.vpW = p.vpW; rp.vpH = p.vpH;
         rp.uvs = p.uvs; rp.indices = p.indices;
         rp.vertexCount = p.vertexCount;
         rp.triCount = p.indexCount / 3;

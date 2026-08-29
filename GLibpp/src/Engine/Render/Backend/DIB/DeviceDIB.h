@@ -3,6 +3,7 @@
 #include "RasterizerDIB.h"
 #include "RipMapDIB.h"
 #include "Color.h"
+#include "ClipTriangle.h"
 #include "DeviceBase.h"
 #include "WindowWin32.h"
 #include "Win32Dc.h"
@@ -124,7 +125,7 @@ namespace GLibpp::Render {
         std::vector<float> floatBuffer;
         std::vector<float> viewPosBuffer; // view-space pozice (pro vypocet normal)
         std::vector<float> invWBuffer;    // 1/w per vrchol (perspektivni korekce atributu)
-        std::vector<uint8_t> vertexValidBuffer; // 1 = vrchol cely uvnitr frustumu
+        std::vector<uint32_t> vertexOutcodeBuffer; // poloha vrcholu vuci frustumu (viz clipOutcode)
 
         // Hloubka se cisti na nejvzdalenejsi hodnotu. Po perspektivnim deleni je
         // NDC z v [-1, 1] (GL konvence, -1 = near rovina), takze far = +1
@@ -143,6 +144,10 @@ namespace GLibpp::Render {
         // ------------------------------------------------------------------------
         */
     public:
+
+        // jmeno backendu do titulku okna - jediny zpusob, jak z beziciho
+        // programu poznat, ktera vetev makra RENDER_BACKEND_* se prelozila
+        static constexpr const char* kBackendName = "DIB";
 
         DeviceDIB(Platform::WindowWin32& window)
             : Base(window)
@@ -250,8 +255,8 @@ namespace GLibpp::Render {
             if (invWBuffer.size() < vertexCount)
                 invWBuffer.resize(vertexCount);
 
-            if (vertexValidBuffer.size() < vertexCount)
-                vertexValidBuffer.resize(vertexCount);
+            if (vertexOutcodeBuffer.size() < vertexCount)
+                vertexOutcodeBuffer.resize(vertexCount);
 
             // --- 3) Transformace vrcholů ---
             int offset = 0;
@@ -263,26 +268,31 @@ namespace GLibpp::Render {
                 // projekce + viewport
                 Vec4 v = mvp * vertex;
 
-                // Vrchol je platny jen kdyz je cely uvnitr frustumu (chybi clipping
-                // trojuhelniku - trojuhelnik s neplatnym vrcholem se zahodi).
-                // Priznak je vlastni pole: drive se neplatnost signalizovala pres
-                // v.z = 0, coz kolidovalo s legitimni NDC hloubkou 0 - a depth
-                // buffer takovy preteceny sentinel neunese vubec.
-                const bool valid = fabs(v.w) > 1e-5f
-                    && v.x >= -v.w && v.x <= v.w
-                    && v.y >= -v.w && v.y <= v.w
-                    && v.z >= -v.w && v.z <= v.w;
+                // Poloha vrcholu vuci frustumu jako outcode (vlastni pole: drive se
+                // neplatnost signalizovala pres v.z = 0, coz kolidovalo s legitimni
+                // NDC hloubkou 0 - a depth buffer takovy sentinel neunese vubec).
+                // Trojuhelnikova smycka z nej urci rychlou cestu (oc == 0 u vsech
+                // tri), trivialni zamitnuti (AND != 0) a jinak orezani.
+                const uint32_t oc = clipOutcode(v.x, v.y, v.z, v.w);
 
-                // 1/w pro perspektivni korekci atributu - pro platny vrchol je
-                // w >= nearZ > 0 (frustum test), takze invW je vzdy kladne
-                invWBuffer[vi] = valid ? 1.0f / v.w : 0.0f;
+                // PROJEKTUJEME VZDY, kdyz to jde - ne jen pro vrcholy uvnitr
+                // frustumu. Orezavaci cesta si tyto souradnice cte pro PUVODNI
+                // vrcholy polygonu, takze jsou bitove shodne s tim, co pro tyz
+                // vrchol spocital sousedni NEorezany trojuhelnik. Kdyby si je
+                // prepocitala sama, lisily by se v poslednim bitu a po snapnuti
+                // na mrizku 1/256 px by mezi trojuhelniky obcas zustala prasklina.
+                const bool projectable = clipProjectable(v.z, v.w);
 
-                if (valid) {
+                // 1/w pro perspektivni korekci atributu - projektovatelny vrchol
+                // ma w > 0 (garantuje near rovina), takze invW je vzdy kladne
+                invWBuffer[vi] = projectable ? 1.0f / v.w : 0.0f;
+
+                if (projectable) {
                     v.divideW();
                     viewportTransform(v);
                 }
 
-                vertexValidBuffer[vi] = valid ? uint8_t(1) : uint8_t(0);
+                vertexOutcodeBuffer[vi] = oc;
 
                 floatBuffer[offset++] = v.x;
                 floatBuffer[offset++] = v.y;
@@ -383,9 +393,14 @@ namespace GLibpp::Render {
                 if (ia >= vertexCount || ibb >= vertexCount || ic >= vertexCount)
                     continue;
 
-                // chybi clipping trojuhelniku - trojuhelnik trcici z frustumu se cely
-                // zahodi (viditelne mizeni na okrajich; drive resil sentinel z == 0)
-                if (!vertexValidBuffer[ia] || !vertexValidBuffer[ibb] || !vertexValidBuffer[ic])
+                // Cohen-Sutherland trivialni zamitnuti: vsechny tri vrcholy za
+                // TOUTEZ rovinou znamena cely trojuhelnik venku (frustum je
+                // konvexni). U terenu takhle odpadne drtiva vetsina prace.
+                const uint32_t ocA = vertexOutcodeBuffer[ia];
+                const uint32_t ocB = vertexOutcodeBuffer[ibb];
+                const uint32_t ocC = vertexOutcodeBuffer[ic];
+
+                if ((ocA & ocB & ocC) != 0)
                     continue;
 
                 // --- view-space pozice pro normálu ---
@@ -419,34 +434,114 @@ namespace GLibpp::Render {
                     Nx /= lenN; Ny /= lenN; Nz /= lenN;
                 }
 
-                // --- screen-space pozice ---
-                float ax = floatBuffer[3 * ia];
-                float ay = floatBuffer[3 * ia + 1];
-                float az = floatBuffer[3 * ia + 2];
+                // --- rychla cesta: cely trojuhelnik uvnitr frustumu ---
+                // Bez jedine zmeny oproti stavu pred clippingem - screen
+                // souradnice se ctou primo z vrcholove faze.
+                if ((ocA | ocB | ocC) == 0)
+                {
+                    float ax = floatBuffer[3 * ia];
+                    float ay = floatBuffer[3 * ia + 1];
+                    float az = floatBuffer[3 * ia + 2];
 
-                float bx = floatBuffer[3 * ibb];
-                float by = floatBuffer[3 * ibb + 1];
-                float bz = floatBuffer[3 * ibb + 2];
+                    float bx = floatBuffer[3 * ibb];
+                    float by = floatBuffer[3 * ibb + 1];
+                    float bz = floatBuffer[3 * ibb + 2];
 
-                float cx = floatBuffer[3 * ic];
-                float cy = floatBuffer[3 * ic + 1];
-                float cz = floatBuffer[3 * ic + 2];
+                    float cx = floatBuffer[3 * ic];
+                    float cy = floatBuffer[3 * ic + 1];
+                    float cz = floatBuffer[3 * ic + 2];
 
-                // vstup shaderu: geometrie + atributy (UV + 1/w pro perspektivni
-                // korekci, plocha normala, zakladni barva)
-                const TriangleInput tri{
-                    ax, ay, az,
-                    bx, by, bz,
-                    cx, cy, cz,
-                    uvs[2 * ia],  uvs[2 * ia + 1],  invWBuffer[ia],
-                    uvs[2 * ibb], uvs[2 * ibb + 1], invWBuffer[ibb],
-                    uvs[2 * ic],  uvs[2 * ic + 1],  invWBuffer[ic],
-                    Nx, Ny, Nz,
-                    color,
-                    wiredFlag
-                };
+                    // vstup shaderu: geometrie + atributy (UV + 1/w pro perspektivni
+                    // korekci, plocha normala, zakladni barva)
+                    const TriangleInput tri{
+                        ax, ay, az,
+                        bx, by, bz,
+                        cx, cy, cz,
+                        uvs[2 * ia],  uvs[2 * ia + 1],  invWBuffer[ia],
+                        uvs[2 * ibb], uvs[2 * ibb + 1], invWBuffer[ibb],
+                        uvs[2 * ic],  uvs[2 * ic + 1],  invWBuffer[ic],
+                        Nx, Ny, Nz,
+                        color,
+                        wiredFlag
+                    };
 
-                rasterize(target, depth, tri, uniforms);
+                    rasterize(target, depth, tri, uniforms);
+                    continue;
+                }
+
+                // --- orezavaci cesta ---
+                // Drateny model si nechava stare chovani (trojuhelnik trcici
+                // z frustumu se zahodi): vejir sub-trojuhelniku by nakreslil
+                // i vnitrni hrany rezu, coz obrys nechce. Clipping je zatim
+                // jen pro vyplnenou/texturovanou geometrii.
+                if (wiredFlag)
+                    continue;
+
+                ClipVertex clipIn[3];
+                {
+                    const uint32_t idx[3] = { ia, ibb, ic };
+                    for (uint32_t k = 0; k < 3; ++k)
+                    {
+                        // Clip-space pozice se PREPOCITA. Jsou to 3 mat-vec na
+                        // vzacny trojuhelnik, zatimco vlastni buffer pro cely mesh
+                        // by stal megabajty - rychla cesta tak neplati ani bajt.
+                        const Vec4 cp = mvp * positions[idx[k]];
+                        clipIn[k] = ClipVertex{ cp.x, cp.y, cp.z, cp.w,
+                                                uvs[2 * idx[k]], uvs[2 * idx[k] + 1],
+                                                idx[k] };
+                    }
+                }
+
+                ClipVertex poly[kClipMaxVerts];
+                const uint32_t polyCount = clipTriangle(clipIn, poly);
+                if (polyCount < 3)
+                    continue;
+
+                // Projekce vrcholu polygonu. Puvodni vrcholy se ctou z vrcholove
+                // faze (viz komentar u clipProjectable - bitova shoda se sousedem
+                // brani prasklinam), generovane se projektuji az ted.
+                float sx[kClipMaxVerts], sy[kClipMaxVerts], sz[kClipMaxVerts], siw[kClipMaxVerts];
+                for (uint32_t k = 0; k < polyCount; ++k)
+                {
+                    if (poly[k].key != kClipKeyGenerated)
+                    {
+                        const uint32_t vi = poly[k].key;
+                        sx[k] = floatBuffer[3 * vi];
+                        sy[k] = floatBuffer[3 * vi + 1];
+                        sz[k] = floatBuffer[3 * vi + 2];
+                        siw[k] = invWBuffer[vi];
+                    }
+                    else
+                    {
+                        Vec4 p(poly[k].x, poly[k].y, poly[k].z, poly[k].w);
+                        siw[k] = 1.0f / p.w;   // clipper garantuje w > kClipMinW
+                        p.divideW();
+                        viewportTransform(p);
+                        sx[k] = p.x; sy[k] = p.y; sz[k] = p.z;
+                    }
+                }
+
+                // vejir kolem vrcholu 0; vinuti resit nemusime, rasterizer si
+                // obraceny smysl srovna sam pres znamenko area2
+                for (uint32_t k = 0; k + 2 < polyCount; ++k)
+                {
+                    const uint32_t i1 = k + 1;
+                    const uint32_t i2 = k + 2;
+
+                    const TriangleInput tri{
+                        sx[0],  sy[0],  sz[0],
+                        sx[i1], sy[i1], sz[i1],
+                        sx[i2], sy[i2], sz[i2],
+                        poly[0].u,  poly[0].v,  siw[0],
+                        poly[i1].u, poly[i1].v, siw[i1],
+                        poly[i2].u, poly[i2].v, siw[i2],
+                        Nx, Ny, Nz,
+                        color,
+                        wiredFlag
+                    };
+
+                    rasterize(target, depth, tri, uniforms);
+                }
             }
         }
 

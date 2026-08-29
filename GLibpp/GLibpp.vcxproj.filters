@@ -170,6 +170,9 @@
     <ClInclude Include="src\Engine\Render\Backend\Common\DeviceTargetBase.h">
       <Filter>Zdrojové soubory\Engine\Render\Backend\Common</Filter>
     </ClInclude>
+    <ClInclude Include="src\Engine\Render\Backend\Common\ClipTriangle.h">
+      <Filter>Zdrojové soubory\Engine\Render\Backend\Common</Filter>
+    </ClInclude>
     <ClInclude Include="src\Engine\Render\Backend\Common\DeviceBase.h">
       <Filter>Zdrojové soubory\Engine\Render\Backend\Common</Filter>
     </ClInclude>
