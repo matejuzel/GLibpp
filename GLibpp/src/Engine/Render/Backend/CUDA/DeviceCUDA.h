@@ -22,6 +22,7 @@
 #include "WindowWin32.h"
 
 #include <cuda_runtime_api.h>
+#include <algorithm>   // std::copy (meshUpdate do stagingu)
 #include <bit>
 #include <cstring>     // memcpy (matice do kernel parametru)
 #include <stdexcept>
@@ -163,12 +164,10 @@ namespace GLibpp::Render {
             return true;
         }
 
-        // handle-based kresleni z vlastni residency (protejsek DIB drawMeshImpl);
-        // wireframe pribyde s dalsim milnikem - zatim se tise preskakuje
+        // handle-based kresleni z vlastni residency (protejsek DIB drawMeshImpl)
         void drawMeshImpl(const Context& ctx, Assets::MeshHandle h, const Mtx4& transform, const Color& color, bool wiredFlag) noexcept
         {
             if (deviceBroken) return;
-            if (wiredFlag) return; // TODO milnik wireframe
 
             if (h.index >= registry.meshRanges.size()) return;
             const MeshRangeCUDA& range = registry.meshRanges[h.index];
@@ -236,13 +235,98 @@ namespace GLibpp::Render {
             // textura pribyde s milnikem textury - zatim fallback barva instance
             p.texture = nullptr;
 
+            p.wireframe = wiredFlag;
+
             cudaLaunchDrawMesh(stream, p);
         }
 
-        // osy pribydou s milnikem wireframe
+        // orizne homogenni usecku AB rovinou v clip space (uvnitr = dot >= 0);
+        // stejna logika jako DeviceDIB::clipSegmentWithPlane
+        static bool clipSegmentWithPlane(Vec4& A, Vec4& B, const Vec4& plane) noexcept
+        {
+            const float ra = plane.x * A.x + plane.y * A.y + plane.z * A.z + plane.w * A.w;
+            const float rb = plane.x * B.x + plane.y * B.y + plane.z * B.z + plane.w * B.w;
+
+            if (ra < 0.0f && rb < 0.0f) return false;
+            if (ra >= 0.0f && rb >= 0.0f) return true;
+
+            const float t = ra / (ra - rb);
+            const Vec4 P = A + (B - A) * t;
+            if (ra < 0.0f) A = P; else B = P;
+            return true;
+        }
+
+        // osy: host dela MVP + clip v clip space + viewport (stejne jako DIB),
+        // kernel jen Bresenham; cary hloubku ignoruji (debug overlay)
         void drawAxisImpl(const Context& ctx, const Mtx4& transform)
         {
-            (void)ctx; (void)transform;
+            if (deviceBroken) return;
+            if (!registry.targets.isValid(ctx.framebufferHandle)) return;
+            Target& target = registry.targets.get(ctx.framebufferHandle);
+            if (target.broken || !target.d_pixels) return;
+
+            const Mtx4 mvp = ctx.getModelViewProjection(transform);
+
+            const uint32_t x = ctx.getViewport().x;
+            const uint32_t y = ctx.getViewport().y;
+            const uint32_t width = ctx.getViewport().width;
+            const uint32_t height = ctx.getViewport().height;
+
+            auto viewportTransform = [&](Vec4& v) {
+                v.x = (v.x * 0.5f + 0.5f) * width + x;
+                v.y = (-v.y * 0.5f + 0.5f) * height + y;
+            };
+
+            Vec4 axisVerts[6] = {
+                {0,0,0,1}, {1,0,0,1},   // osa X
+                {0,0,0,1}, {0,1,0,1},   // osa Y
+                {0,0,0,1}, {0,0,1,1}    // osa Z
+            };
+            for (int i = 0; i < 6; i++)
+                axisVerts[i] = mvp * axisVerts[i];
+
+            // clip proti vsem 6 rovinam frustumu (near garantuje w > 0 pred
+            // divideW, x/y roviny drzi Bresenham uvnitr viewportu - jako DIB)
+            const Vec4 frustumPlanes[6] = {
+                { 1.0f,  0.0f,  0.0f, 1.0f },
+                {-1.0f,  0.0f,  0.0f, 1.0f },
+                { 0.0f,  1.0f,  0.0f, 1.0f },
+                { 0.0f, -1.0f,  0.0f, 1.0f },
+                { 0.0f,  0.0f,  1.0f, 1.0f },
+                { 0.0f,  0.0f, -1.0f, 1.0f },
+            };
+
+            const uint32_t axisColors[3] = { 0xFFFF0000, 0xFF00FF00, 0xFF0000FF }; // X, Y, Z
+
+            LinesParamsCUDA lines{};
+            lines.colorPixels = target.d_pixels;
+            lines.w = target.descriptor.width;
+            lines.h = target.descriptor.height;
+
+            for (int seg = 0; seg < 3; ++seg)
+            {
+                Vec4 A = axisVerts[2 * seg];
+                Vec4 B = axisVerts[2 * seg + 1];
+
+                bool visible = true;
+                for (const Vec4& plane : frustumPlanes)
+                {
+                    if (!clipSegmentWithPlane(A, B, plane)) { visible = false; break; }
+                }
+                if (!visible) continue;
+
+                A.divideW();
+                B.divideW();
+                viewportTransform(A);
+                viewportTransform(B);
+
+                LineSegCUDA& s = lines.segs[lines.count++];
+                s.x0 = int(A.x); s.y0 = int(A.y);
+                s.x1 = int(B.x); s.y1 = int(B.y);
+                s.color = axisColors[seg];
+            }
+
+            cudaLaunchLines(stream, lines);
         }
 
         void clearImpl(const Context& ctx) noexcept
@@ -330,9 +414,56 @@ namespace GLibpp::Render {
             registry.meshesDirty = true;
         }
 
-        // meshUpdate/textureRegister/textureTargetGet/targetCopyColor/
-        // targetCopyDepthGray zatim dedi no-op defaulty z DeviceBase - pribydou
-        // s milniky wireframe/textury/capture
+        // re-upload dat po mutaci kanonickeho meshe (dynamicke meshe - GridWave);
+        // velikosti se menit nesmi - range je v polich pevne dany (jako DIB).
+        // Aktualizuje se staging (host kopie zustava koherentni) a kdyz uz device
+        // pole existuji, kopiruji se jen dotcene range (H2D z pageable pameti je
+        // vuci hostu synchronni, staging lze hned dal mutovat)
+        void meshUpdateImpl(Assets::MeshHandle h, const Geometry::Mesh& mesh) noexcept
+        {
+            if (deviceBroken) return;
+            if (h.index >= registry.meshRanges.size()) return;
+            const MeshRangeCUDA& range = registry.meshRanges[h.index];
+            if (!range.valid || range.generation != h.generation) return;
+
+            const auto& vb = mesh.getVertexBuffer();
+            const auto& ib = mesh.getIndexBuffer();
+            if (vb.size() != range.vertexCount || ib.size() != range.indexCount) return;
+
+            std::copy(vb.begin(), vb.end(), registry.stagePositions.begin() + range.vertexOffset);
+            std::copy(ib.begin(), ib.end(), registry.stageIndices.begin() + range.indexOffset);
+
+            const auto& uv = mesh.getUVBuffer();
+            const bool hasUV = uv.size() == vb.size() * 2;
+            if (hasUV)
+                std::copy(uv.begin(), uv.end(), registry.stageUVs.begin() + size_t(range.vertexOffset) * 2);
+
+            // pred prvnim flushem staci dirty staging; po nem per-range kopie
+            if (registry.meshesDirty || !registry.dPositions.data()) {
+                registry.meshesDirty = true;
+                return;
+            }
+
+            const bool ok =
+                cudaCheck(cudaMemcpyAsync(
+                    registry.dPositions.data() + size_t(range.vertexOffset) * 4,
+                    reinterpret_cast<const float*>(registry.stagePositions.data() + range.vertexOffset),
+                    size_t(range.vertexCount) * 4 * sizeof(float), cudaMemcpyHostToDevice, stream), "meshUpdate pozice")
+                && cudaCheck(cudaMemcpyAsync(
+                    registry.dIndices.data() + range.indexOffset,
+                    registry.stageIndices.data() + range.indexOffset,
+                    size_t(range.indexCount) * sizeof(uint32_t), cudaMemcpyHostToDevice, stream), "meshUpdate indexy")
+                && (!hasUV || cudaCheck(cudaMemcpyAsync(
+                    registry.dUVs.data() + size_t(range.vertexOffset) * 2,
+                    registry.stageUVs.data() + size_t(range.vertexOffset) * 2,
+                    size_t(range.vertexCount) * 2 * sizeof(float), cudaMemcpyHostToDevice, stream), "meshUpdate UV"));
+
+            if (!ok) deviceBroken = true;
+        }
+
+        // textureRegister/textureTargetGet/targetCopyColor/targetCopyDepthGray
+        // zatim dedi no-op defaulty z DeviceBase - pribydou s milniky
+        // textury/capture
 
     };
 

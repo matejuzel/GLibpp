@@ -304,6 +304,30 @@ namespace GLibpp::Render {
             return true;
         }
 
+        // Bresenham s clampem na target (protejsek drawLine + putPixel z DIB);
+        // cary nepisou hloubku ani ji netestuji - debug overlay semantika
+        __device__ void deviceDrawLine(uint32_t* pixels, uint32_t w, uint32_t h,
+            int x0, int y0, int x1, int y1, uint32_t color)
+        {
+            int dx = abs(x1 - x0);
+            int sx = x0 < x1 ? 1 : -1;
+            int dy = -abs(y1 - y0);
+            int sy = y0 < y1 ? 1 : -1;
+            int err = dx + dy;
+
+            while (true)
+            {
+                if (uint32_t(x0) < w && uint32_t(y0) < h)
+                    pixels[size_t(y0) * w + x0] = color;
+
+                if (x0 == x1 && y0 == y1) break;
+
+                const int e2 = 2 * err;
+                if (e2 >= dy) { err += dy; x0 += sx; }
+                if (e2 <= dx) { err += dx; y0 += sy; }
+            }
+        }
+
         // test pokryti stredu pixelu (x, y) hranovymi funkcemi
         __device__ __forceinline__ bool insideEdges(const TriSetup& s, int x, int y)
         {
@@ -411,6 +435,80 @@ namespace GLibpp::Render {
             }
         }
 
+        // ---- 5) wireframe: shade v centroidu + 3x Bresenham (bez hloubky) ----
+        // thread na trojuhelnik (grid-stride); prekryvy car v ramci jednoho draw
+        // zavodi o barvu - akceptovana odchylka (DIB: posledni emit vyhrava)
+
+        template <FragmentShader Shader>
+        __global__ void kWireframe(RasterParams p)
+        {
+            const uint32_t stride = gridDim.x * blockDim.x;
+            for (uint32_t t = blockIdx.x * blockDim.x + threadIdx.x; t < p.triCount; t += stride)
+            {
+                const uint32_t ia = p.indices[3 * t];
+                const uint32_t ib = p.indices[3 * t + 1];
+                const uint32_t ic = p.indices[3 * t + 2];
+                if (ia >= p.vertexCount || ib >= p.vertexCount || ic >= p.vertexCount) continue;
+                if (!p.valid[ia] || !p.valid[ib] || !p.valid[ic]) continue;
+
+                // plocha normala ve view space (jako fill path)
+                const float ABx = p.viewPos[3 * ib] - p.viewPos[3 * ia];
+                const float ABy = p.viewPos[3 * ib + 1] - p.viewPos[3 * ia + 1];
+                const float ABz = p.viewPos[3 * ib + 2] - p.viewPos[3 * ia + 2];
+                const float ACx = p.viewPos[3 * ic] - p.viewPos[3 * ia];
+                const float ACy = p.viewPos[3 * ic + 1] - p.viewPos[3 * ia + 1];
+                const float ACz = p.viewPos[3 * ic + 2] - p.viewPos[3 * ia + 2];
+                float Nx = ABy * ACz - ABz * ACy;
+                float Ny = ABz * ACx - ABx * ACz;
+                float Nz = ABx * ACy - ABy * ACx;
+                const float lenN = sqrtf(Nx * Nx + Ny * Ny + Nz * Nz);
+                if (lenN > 0.00001f) { Nx /= lenN; Ny /= lenN; Nz /= lenN; }
+
+                const TriangleInput tri{
+                    p.scrPos[3 * ia], p.scrPos[3 * ia + 1], p.scrPos[3 * ia + 2],
+                    p.scrPos[3 * ib], p.scrPos[3 * ib + 1], p.scrPos[3 * ib + 2],
+                    p.scrPos[3 * ic], p.scrPos[3 * ic + 1], p.scrPos[3 * ic + 2],
+                    p.uvs[2 * ia], p.uvs[2 * ia + 1], p.invW[ia],
+                    p.uvs[2 * ib], p.uvs[2 * ib + 1], p.invW[ib],
+                    p.uvs[2 * ic], p.uvs[2 * ic + 1], p.invW[ic],
+                    Nx, Ny, Nz,
+                    Color(p.colorARGB),
+                    true
+                };
+
+                const auto triCtx = Shader::setup(tri, p.uniforms);
+
+                // atributy centroidu = prumery (stejne jako wireframe vetev DIB)
+                const PixelInput centroid{
+                    int(floorf((tri.x0 + tri.x1 + tri.x2) / 3.0f)),
+                    int(floorf((tri.y0 + tri.y1 + tri.y2) / 3.0f)),
+                    (tri.z0 + tri.z1 + tri.z2) / 3.0f,
+                    (tri.u0 * tri.invW0 + tri.u1 * tri.invW1 + tri.u2 * tri.invW2) / 3.0f,
+                    (tri.v0 * tri.invW0 + tri.v1 * tri.invW1 + tri.v2 * tri.invW2) / 3.0f,
+                    (tri.invW0 + tri.invW1 + tri.invW2) / 3.0f
+                };
+                const uint32_t color = Shader::shade(triCtx, centroid, p.uniforms);
+
+                const int lx0 = int(floorf(tri.x0)), ly0 = int(floorf(tri.y0));
+                const int lx1 = int(floorf(tri.x1)), ly1 = int(floorf(tri.y1));
+                const int lx2 = int(floorf(tri.x2)), ly2 = int(floorf(tri.y2));
+
+                deviceDrawLine(p.colorPixels, p.colorW, p.colorH, lx0, ly0, lx1, ly1, color);
+                deviceDrawLine(p.colorPixels, p.colorW, p.colorH, lx1, ly1, lx2, ly2, color);
+                deviceDrawLine(p.colorPixels, p.colorW, p.colorH, lx2, ly2, lx0, ly0, color);
+            }
+        }
+
+        // ---- 6) davka usecek (drawAxis) - thread na segment ----
+
+        __global__ void kLines(LinesParamsCUDA p)
+        {
+            const uint32_t i = threadIdx.x;
+            if (i >= p.count) return;
+            const LineSegCUDA& s = p.segs[i];
+            deviceDrawLine(p.colorPixels, p.w, p.h, s.x0, s.y0, s.x1, s.y1, s.color);
+        }
+
         // ---- dispatch: LUT launcheru dle FragmentShaderId (zrcadlo kFragmentDispatch) ----
 
         using ShadeLaunchFn = void (*)(cudaStream_t, dim3, dim3, const RasterParams&);
@@ -431,6 +529,25 @@ namespace GLibpp::Render {
         };
         static_assert(std::size(kShadeDispatch) == size_t(FragmentShaderId::Count),
             "dispatch tabulka musi pokryvat vsechny druhy shaderu");
+
+        using WireLaunchFn = void (*)(cudaStream_t, int, int, const RasterParams&);
+
+        template <FragmentShader Shader>
+        void launchWireT(cudaStream_t stream, int grid, int block, const RasterParams& p)
+        {
+            kWireframe<Shader><<<grid, block, 0, stream>>>(p);
+        }
+
+        constexpr WireLaunchFn kWireDispatch[] = {
+            &launchWireT<ShaderSolid>,
+            &launchWireT<ShaderLambert>,
+            &launchWireT<ShaderUvDebug>,
+            &launchWireT<ShaderTextured>,
+            &launchWireT<ShaderTexturedBilinear>,
+            &launchWireT<ShaderTexturedAniso>,
+        };
+        static_assert(std::size(kWireDispatch) == size_t(FragmentShaderId::Count),
+            "wireframe dispatch tabulka musi pokryvat vsechny druhy shaderu");
 
     }
 
@@ -476,6 +593,15 @@ namespace GLibpp::Render {
         };
         rp.colorARGB = p.colorARGB;
 
+        if (p.wireframe)
+        {
+            // obrys: thread na trojuhelnik, hloubka se ignoruje
+            constexpr int kWireBlock = 128;
+            const int wireGrid = int((rp.triCount + kWireBlock - 1) / kWireBlock);
+            kWireDispatch[p.shaderId](stream, wireGrid, kWireBlock, rp);
+            return;
+        }
+
         const dim3 grid(rp.triCount, 4);
         const dim3 block(16, 8);
 
@@ -483,6 +609,12 @@ namespace GLibpp::Render {
             kRasterPrepass<<<grid, block, 0, stream>>>(rp);
 
         kShadeDispatch[p.shaderId](stream, grid, block, rp);
+    }
+
+    void cudaLaunchLines(cudaStream_t stream, const LinesParamsCUDA& p) noexcept
+    {
+        if (!p.colorPixels || p.count == 0) return;
+        kLines<<<1, LinesParamsCUDA::kMaxSegs, 0, stream>>>(p);
     }
 
 }

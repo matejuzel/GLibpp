@@ -53,10 +53,31 @@ namespace GLibpp::Render {
         uint32_t textureW = 0, textureH = 0;
         const uint32_t* levelOffsets = nullptr;
         uint32_t levelsU = 1, levelsV = 1;
+
+        // obrys misto vyplne (shade v centroidu + 3x Bresenham, bez hloubky)
+        bool wireframe = false;
     };
 
-    // vyplneny trojuhelnikovy draw: vertex transform + [z-prepass] + shade pass
-    // (prepass jen kdyz depth != nullptr); wireframe resi cudaLaunchWireframe
+    // trojuhelnikovy draw: vertex transform + podle wireframe bud
+    // [z-prepass] + shade pass (prepass jen kdyz depth != nullptr),
+    // nebo obrysovy kernel (cary hloubku ignoruji - debug overlay)
     void cudaLaunchDrawMesh(cudaStream_t stream, const DrawMeshParamsCUDA& p) noexcept;
+
+    // davka predclipnutych usecek v pixelovych souradnicich (drawAxis);
+    // clip v clip space dela host - kernel jen Bresenham s clampem na target
+    struct LineSegCUDA {
+        int32_t x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+        uint32_t color = 0;
+    };
+
+    struct LinesParamsCUDA {
+        static constexpr uint32_t kMaxSegs = 8;
+        LineSegCUDA segs[kMaxSegs];
+        uint32_t count = 0;
+        uint32_t* colorPixels = nullptr;
+        uint32_t w = 0, h = 0;
+    };
+
+    void cudaLaunchLines(cudaStream_t stream, const LinesParamsCUDA& p) noexcept;
 
 }
