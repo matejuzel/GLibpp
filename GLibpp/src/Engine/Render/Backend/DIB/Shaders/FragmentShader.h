@@ -1,6 +1,7 @@
 ﻿#pragma once
 
 #include "Color.h"
+#include "HostDevice.h"
 #include <bit>
 #include <concepts>
 #include <cstdint>
@@ -74,7 +75,7 @@ namespace GLibpp::Render {
     // Dva kanaly naraz v 16bitovych pruzich jednoho registru: (a >> 8) drzi
     // A a G, (a & 0x00FF00FF) drzi R a B. Nepretece do souseda: kazdy pruh je
     // nejvys 255 * 256 = 65280 < 65536.
-    inline uint32_t lerpARGB(uint32_t a, uint32_t b, uint32_t w8) noexcept
+    GLIB_HD uint32_t lerpARGB(uint32_t a, uint32_t b, uint32_t w8) noexcept
     {
         const uint32_t iw = 256u - w8;
 
@@ -90,7 +91,7 @@ namespace GLibpp::Render {
     // Bilinearni vzorek urovne (u, v uz zwrapovane do [0,1)). Stred texelu lezi
     // na (i + 0.5), proto posun o -0.5; okraje se wrapuji (repeat), takze
     // sousedni texel pres hranu se bere z protejsi strany.
-    inline uint32_t bilinearSampleARGB(const uint32_t* level, uint32_t levelWidth, uint32_t levelHeight,
+    GLIB_HD uint32_t bilinearSampleARGB(const uint32_t* level, uint32_t levelWidth, uint32_t levelHeight,
                                        float u, float v) noexcept
     {
         const float fx = u * float(levelWidth) - 0.5f;
@@ -123,15 +124,21 @@ namespace GLibpp::Render {
     // floor(log2(|x|)) z exponentu floatu, clampnute do [0, maxLevel].
     // Vyber filtracni urovne presnost nepotrebuje a log2 je v /Od CRT volani
     // per pixel; x <= 0 i denormal daji 0, NaN/inf spadne na maxLevel.
-    inline uint32_t log2FloorClamped(float x, uint32_t maxLevel) noexcept
+    GLIB_HD uint32_t log2FloorClamped(float x, uint32_t maxLevel) noexcept
     {
+#if defined(__CUDA_ARCH__)
+        // device varianta: __float_as_uint je nativni; std::bit_cast je na
+        // device kodu az od novejsich verzi nvcc nespolehlivy
+        const int32_t e = int32_t((__float_as_uint(x) >> 23) & 0xFFu) - 127;
+#else
         const int32_t e = int32_t((std::bit_cast<uint32_t>(x) >> 23) & 0xFFu) - 127;
+#endif
         if (e <= 0) return 0;
         return (uint32_t(e) < maxLevel) ? uint32_t(e) : maxLevel;
     }
 
     // max(|a|, |b|) bez fabsf (v /Od volani) - obalka stopy pixelu v jedne ose
-    inline float absMax(float a, float b) noexcept
+    GLIB_HD float absMax(float a, float b) noexcept
     {
         if (a < 0.0f) a = -a;
         if (b < 0.0f) b = -b;
@@ -145,7 +152,7 @@ namespace GLibpp::Render {
     // znamenko spolecne.
     struct ScreenGradient { float dx, dy; };
 
-    inline ScreenGradient screenGradient(float a0, float a1, float a2,
+    GLIB_HD ScreenGradient screenGradient(float a0, float a1, float a2,
                                         float ex1, float ey1, float ex2, float ey2,
                                         float invArea2) noexcept
     {

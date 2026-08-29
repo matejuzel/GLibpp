@@ -40,7 +40,7 @@ namespace GLibpp::Render {
             float cGx, cGy; // 1/w
         };
 
-        static TriCtx setup(const TriangleInput& tri, const ShaderUniforms&) noexcept
+        static GLIB_HD TriCtx setup(const TriangleInput& tri, const ShaderUniforms&) noexcept
         {
             TriCtx ctx{ tri.color.toRGBA(), 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f };
 
@@ -68,7 +68,7 @@ namespace GLibpp::Render {
             return ctx;
         }
 
-        static uint32_t shade(const TriCtx& ctx, const PixelInput& px, const ShaderUniforms& uni) noexcept
+        static GLIB_HD uint32_t shade(const TriCtx& ctx, const PixelInput& px, const ShaderUniforms& uni) noexcept
         {
             if (uni.texture == nullptr || uni.levelOffsets == nullptr || px.invW <= 0.0f)
                 return ctx.fallback;

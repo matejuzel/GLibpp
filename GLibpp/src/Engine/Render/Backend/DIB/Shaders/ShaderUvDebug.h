@@ -18,12 +18,12 @@ namespace GLibpp::Render {
         struct TriCtx {
         };
 
-        static TriCtx setup(const TriangleInput&, const ShaderUniforms&) noexcept
+        static GLIB_HD TriCtx setup(const TriangleInput&, const ShaderUniforms&) noexcept
         {
             return {};
         }
 
-        static uint32_t shade(const TriCtx&, const PixelInput& px, const ShaderUniforms& uni) noexcept
+        static GLIB_HD uint32_t shade(const TriCtx&, const PixelInput& px, const ShaderUniforms& uni) noexcept
         {
             // stred pixelu -> [0, 1] (ShaderToy konvence: uv = fragCoord / iResolution)
             const float u = (float(px.x) + 0.5f) * uni.invWidth;

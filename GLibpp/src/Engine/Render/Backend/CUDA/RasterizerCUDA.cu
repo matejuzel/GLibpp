@@ -1,15 +1,40 @@
 ﻿// CUDA kernely backendu + launchery. Jedina nvcc TU rasterizace - nikdy sem
-// neincludovat windows.h ani DIB hlavicky (immintrin.h); sdilene shader hlavicky
-// prijdou s milnikem fills (GLIB_HD anotace).
+// neincludovat windows.h ani DIB-specificke hlavicky (immintrin.h).
+// Shadery a jejich pomocna matematika jsou SDILENE s DIB backendem pres
+// GLIB_HD anotace (FragmentShader.h a spol.) - jeden zdroj pravdy, ktery
+// nadale pinuji stavajici host testy.
+//
+// Rasterizace je GPU-idiomaticka, NE bit-parita s DIB: snap vrcholu na mrizku
+// 1/256 px (jako HW GPU - bez celociselneho snapu neplati E_AB == -E_BA a
+// mezi trojuhelniky vznikaji diry), ale jine zaokrouhleni (__float2int_rn) a
+// prime vyhodnoceni hran per pixel misto inkrementalniho krokovani.
+//
+// Hloubka: dvoufazove. Prepass dela atomicMinFloat nad plain float bufferem,
+// shade pass zapisuje barvu jen kdyz jeho z BITOVE rovna ulozene hloubce
+// (vlastnictvi pixelu = vitezstvi v prepassu). Obe faze proto MUSI spocitat
+// z identicky - sdili funkci evalPlane s explicitnim __fmaf_rn a TU se
+// neprelozi s --use_fast_math (viz vcxproj).
 
 #include "RasterizerCUDA.h"
 
+#include "FragmentShaderId.h"
+#include "FragmentShader.h"
+#include "ShaderSolid.h"
+#include "ShaderLambert.h"
+#include "ShaderUvDebug.h"
+#include "ShaderTextured.h"
+#include "ShaderTexturedBilinear.h"
+#include "ShaderTexturedAniso.h"
+
 #include <cuda_runtime.h>
 #include <device_launch_parameters.h>
+#include <iterator>
 
 namespace GLibpp::Render {
 
     namespace {
+
+        // ---- spolecne pomocne funkce ----
 
         // grid-stride vypln 32bitovym vzorem (protejsek clearFill z DIB backendu)
         __global__ void kFill32(uint32_t* dst, size_t count, uint32_t pattern)
@@ -19,7 +44,397 @@ namespace GLibpp::Render {
                 dst[i] = pattern;
         }
 
+        // atomicke minimum nad floatem se zachovanim IEEE ulozeni: pro kladne
+        // hodnoty je poradi int == poradi float, pro zaporne je v uint obracene
+        // -> atomicMax; funguje i pri smisenych znamenkach (kazde zaporne z
+        // vyhraje nad kazdym kladnym, protoze sign bit dela int zaporny)
+        __device__ __forceinline__ void atomicMinFloat(float* addr, float v)
+        {
+            if (v >= 0.0f)
+                atomicMin(reinterpret_cast<int*>(addr), __float_as_int(v));
+            else
+                atomicMax(reinterpret_cast<unsigned int*>(addr), __float_as_uint(v));
+        }
+
+        // vyhodnoceni roviny atributu v bode (dx, dy od vrcholu 0). JEDINA
+        // formulace pro prepass i shade - explicitni __fmaf_rn zarucuje
+        // identicky vysledek nezavisle na kontextu inliningu (deterministicka
+        // bitova rovnost z mezi obema pruchody na ni stoji)
+        __device__ __forceinline__ float evalPlane(float a0, float dadx, float dady, float dx, float dy)
+        {
+            return __fmaf_rn(dady, dy, __fmaf_rn(dadx, dx, a0));
+        }
+
+        // matice hodnotou do kernelu (radkova, konvence Mtx4: M*v = radky . v)
+        struct Mat4Dev { float m[16]; };
+
+        __device__ __forceinline__ void mulMat4Vec4(const Mat4Dev& M,
+            float x, float y, float z, float w,
+            float& ox, float& oy, float& oz, float& ow)
+        {
+            ox = M.m[0] * x + M.m[1] * y + M.m[2] * z + M.m[3] * w;
+            oy = M.m[4] * x + M.m[5] * y + M.m[6] * z + M.m[7] * w;
+            oz = M.m[8] * x + M.m[9] * y + M.m[10] * z + M.m[11] * w;
+            ow = M.m[12] * x + M.m[13] * y + M.m[14] * z + M.m[15] * w;
+        }
+
+        // ---- 1) vertex transform (zrcadli krok 3 v DeviceDIB::rasterizeMesh) ----
+
+        struct VertexParams {
+            const float* positions;   // 4 floaty/vrchol
+            uint32_t vertexCount;
+            Mat4Dev mvp;
+            Mat4Dev mv;
+            int32_t vpX, vpY;
+            uint32_t vpW, vpH;
+            float* scrPos;            // out: 3 floaty/vrchol (screen x, y, NDC z)
+            float* viewPos;           // out: 3 floaty/vrchol
+            float* invW;              // out: 1/w
+            uint8_t* valid;           // out: 1 = uvnitr frustumu
+        };
+
+        __global__ void kVertexTransform(VertexParams p)
+        {
+            const uint32_t vi = blockIdx.x * blockDim.x + threadIdx.x;
+            if (vi >= p.vertexCount) return;
+
+            const float x = p.positions[4 * vi];
+            const float y = p.positions[4 * vi + 1];
+            const float z = p.positions[4 * vi + 2];
+            const float w = p.positions[4 * vi + 3];
+
+            float vx, vy, vz, vw;
+            mulMat4Vec4(p.mvp, x, y, z, w, vx, vy, vz, vw);
+
+            // vrchol je platny jen cely uvnitr frustumu (chybi clipping
+            // trojuhelniku - trojuhelnik s neplatnym vrcholem se zahodi)
+            const bool ok = fabsf(vw) > 1e-5f
+                && vx >= -vw && vx <= vw
+                && vy >= -vw && vy <= vw
+                && vz >= -vw && vz <= vw;
+
+            p.invW[vi] = ok ? 1.0f / vw : 0.0f;
+
+            if (ok) {
+                const float inv = 1.0f / vw;
+                vx *= inv; vy *= inv; vz *= inv;
+                // viewport transform (Y flip) - stejny vzorec jako DIB
+                vx = (vx * 0.5f + 0.5f) * float(p.vpW) + float(p.vpX);
+                vy = (-vy * 0.5f + 0.5f) * float(p.vpH) + float(p.vpY);
+            }
+
+            p.valid[vi] = ok ? uint8_t(1) : uint8_t(0);
+
+            p.scrPos[3 * vi] = vx;
+            p.scrPos[3 * vi + 1] = vy;
+            p.scrPos[3 * vi + 2] = vz;   // NDC z v [-1, 1] pro platne vrcholy
+
+            // view-space pozice pro vypocet ploche normaly
+            float ax, ay, az, aw;
+            mulMat4Vec4(p.mv, x, y, z, w, ax, ay, az, aw);
+            const float invA = 1.0f / aw;
+            p.viewPos[3 * vi] = ax * invA;
+            p.viewPos[3 * vi + 1] = ay * invA;
+            p.viewPos[3 * vi + 2] = az * invA;
+        }
+
+        // ---- 2) spolecny setup trojuhelniku (prepass i shade) ----
+
+        // subpixelova mrizka 1/256 px - stejna presnost jako HW GPU i DIB
+        constexpr int kSubBits = 8;
+        constexpr int kSubScale = 1 << kSubBits;
+
+        struct RasterParams {
+            const float* scrPos;
+            const float* viewPos;
+            const float* invW;
+            const uint8_t* valid;
+            const float* uvs;
+            const uint32_t* indices;
+            uint32_t vertexCount;
+            uint32_t triCount;
+
+            uint32_t* colorPixels;
+            uint32_t colorW, colorH;
+            float* depth;             // nullptr => painter (bez Z)
+
+            ShaderUniforms uniforms;  // device pointery uvnitr
+            uint32_t colorARGB;
+        };
+
+        // per-triangle data spocitana jednou (thread 0 bloku -> __shared__)
+        struct TriSetup {
+            // hranove funkce E_i(p) = A_i*px + B_i*py + C_i nad mrizkou 1/256 px
+            // (px, py = stred pixelu v jednotkach mrizky); >= 0 pro vsechny tri
+            // znamena uvnitr, top-left bias uz je zapecen v C
+            long long A[3], B[3], C[3];
+
+            // obalka v pixelech (clampnuta na target)
+            int bxMin, bxMax, byMin, byMax;
+
+            // roviny atributu vztazene k vrcholu 0 (po pripadnem winding swapu)
+            float px0, py0;
+            float z0, dzdx, dzdy;
+            float uw0, duwdx, duwdy;
+            float vw0, dvwdx, dvwdy;
+            float iw0, diwdx, diwdy;
+
+            // surova data pro slozeni TriangleInput (jen shade pass) - primo
+            // TriangleInput tu byt nemuze: __shared__ vyzaduje trivialni
+            // konstrukci a Color nema default ctor
+            float sx[3], sy[3], sz[3];   // screen souradnice (nesnapnute)
+            float u[3], v[3], iw[3];     // raw UV + 1/w per vrchol
+            float nx, ny, nz;            // plocha view-space normala
+
+            bool ok;
+        };
+
+        // spolecna priprava trojuhelniku - semantika zrcadli rasterizeTriangleT
+        // (winding, top-left rule, roviny z tychze snapnutych souradnic)
+        __device__ bool triangleSetup(const RasterParams& p, uint32_t triIdx, TriSetup& s)
+        {
+            uint32_t order[3] = { p.indices[3 * triIdx], p.indices[3 * triIdx + 1], p.indices[3 * triIdx + 2] };
+
+            // ochrana proti vadnym indexum + frustum validita (jako DIB)
+            if (order[0] >= p.vertexCount || order[1] >= p.vertexCount || order[2] >= p.vertexCount) return false;
+            if (!p.valid[order[0]] || !p.valid[order[1]] || !p.valid[order[2]]) return false;
+
+            // plocha normala ve view space z PUVODNIHO poradi indexu (DIB pocita
+            // normalu pred winding swapem, cross AB x AC + normalizace)
+            {
+                const float axv = p.viewPos[3 * order[0]], ayv = p.viewPos[3 * order[0] + 1], azv = p.viewPos[3 * order[0] + 2];
+                const float bxv = p.viewPos[3 * order[1]], byv = p.viewPos[3 * order[1] + 1], bzv = p.viewPos[3 * order[1] + 2];
+                const float cxv = p.viewPos[3 * order[2]], cyv = p.viewPos[3 * order[2] + 1], czv = p.viewPos[3 * order[2] + 2];
+
+                const float ABx = bxv - axv, ABy = byv - ayv, ABz = bzv - azv;
+                const float ACx = cxv - axv, ACy = cyv - ayv, ACz = czv - azv;
+                float Nx = ABy * ACz - ABz * ACy;
+                float Ny = ABz * ACx - ABx * ACz;
+                float Nz = ABx * ACy - ABy * ACx;
+                const float lenN = sqrtf(Nx * Nx + Ny * Ny + Nz * Nz);
+                if (lenN > 0.00001f) { Nx /= lenN; Ny /= lenN; Nz /= lenN; }
+                s.nx = Nx; s.ny = Ny; s.nz = Nz;
+            }
+
+            // predbezny snap kvuli vinuti (int32 staci pro |souradnice| < 8k px)
+            int vx0 = __float2int_rn(p.scrPos[3 * order[0]] * float(kSubScale));
+            int vy0 = __float2int_rn(p.scrPos[3 * order[0] + 1] * float(kSubScale));
+            int vx1 = __float2int_rn(p.scrPos[3 * order[1]] * float(kSubScale));
+            int vy1 = __float2int_rn(p.scrPos[3 * order[1] + 1] * float(kSubScale));
+            int vx2 = __float2int_rn(p.scrPos[3 * order[2]] * float(kSubScale));
+            int vy2 = __float2int_rn(p.scrPos[3 * order[2] + 1] * float(kSubScale));
+
+            // vinuti: chceme "uvnitr" == vsechny hranove funkce >= 0;
+            // obracene vinuti resi prohozeni INDEXU 1 a 2 (atributy se pak
+            // ctou uz ve spravnem poradi, zadne kopie po slozkach)
+            const long long area2 = (long long)(vx1 - vx0) * (vy2 - vy0)
+                                  - (long long)(vy1 - vy0) * (vx2 - vx0);
+            if (area2 == 0) return false;
+
+            if (area2 < 0) {
+                const uint32_t t = order[1]; order[1] = order[2]; order[2] = t;
+            }
+
+            float uw[3], vw[3];
+            int vx[3], vy[3];
+            for (int i = 0; i < 3; ++i) {
+                const uint32_t vi = order[i];
+                s.sx[i] = p.scrPos[3 * vi];
+                s.sy[i] = p.scrPos[3 * vi + 1];
+                s.sz[i] = p.scrPos[3 * vi + 2];
+                s.iw[i] = p.invW[vi];
+                s.u[i] = p.uvs[2 * vi];
+                s.v[i] = p.uvs[2 * vi + 1];
+                uw[i] = s.u[i] * s.iw[i];
+                vw[i] = s.v[i] * s.iw[i];
+                vx[i] = __float2int_rn(s.sx[i] * float(kSubScale));
+                vy[i] = __float2int_rn(s.sy[i] * float(kSubScale));
+            }
+
+            // hranove funkce + top-left fill rule (C -= 1 meni ">= 0" na "> 0")
+            for (int i = 0; i < 3; ++i) {
+                const int j = (i + 1) % 3;
+                const int dx = vx[j] - vx[i];
+                const int dy = vy[j] - vy[i];
+                s.A[i] = -(long long)dy;
+                s.B[i] = (long long)dx;
+                s.C[i] = (long long)dy * vx[i] - (long long)dx * vy[i];
+                const bool topLeft = (dy < 0) || (dy == 0 && dx > 0);
+                if (!topLeft) s.C[i] -= 1;
+            }
+
+            // roviny atributu ze SNAPNUTYCH souradnic (sousedni trojuhelniky
+            // tak fituji identicke roviny - stejny duvod jako v DIB)
+            const float px[3] = { float(vx[0]) / kSubScale, float(vx[1]) / kSubScale, float(vx[2]) / kSubScale };
+            const float py[3] = { float(vy[0]) / kSubScale, float(vy[1]) / kSubScale, float(vy[2]) / kSubScale };
+
+            const float e1x = px[1] - px[0], e1y = py[1] - py[0];
+            const float e2x = px[2] - px[0], e2y = py[2] - py[0];
+            const float denom = e1x * e2y - e2x * e1y;
+            if (fabsf(denom) < 1e-6f) return false;
+            const float inv = 1.0f / denom;
+
+            const float vzp[3] = { s.sz[0], s.sz[1], s.sz[2] };
+            auto planeGrad = [&](const float a[3], float& dadx, float& dady) {
+                dadx = ((a[1] - a[0]) * e2y - (a[2] - a[0]) * e1y) * inv;
+                dady = ((a[2] - a[0]) * e1x - (a[1] - a[0]) * e2x) * inv;
+            };
+
+            s.px0 = px[0]; s.py0 = py[0];
+            s.z0 = vzp[0]; planeGrad(vzp, s.dzdx, s.dzdy);
+            s.uw0 = uw[0]; planeGrad(uw, s.duwdx, s.duwdy);
+            s.vw0 = vw[0]; planeGrad(vw, s.dvwdx, s.dvwdy);
+            s.iw0 = s.iw[0]; planeGrad(s.iw, s.diwdx, s.diwdy);
+
+            // obalka (kandidati, jejichz stred muze byt uvnitr), clamp na target
+            const float minX = fminf(px[0], fminf(px[1], px[2]));
+            const float maxX = fmaxf(px[0], fmaxf(px[1], px[2]));
+            const float minY = fminf(py[0], fminf(py[1], py[2]));
+            const float maxY = fmaxf(py[0], fmaxf(py[1], py[2]));
+
+            s.bxMin = max(0, __float2int_rd(minX - 0.5f));
+            s.bxMax = min(int(p.colorW) - 1, __float2int_ru(maxX - 0.5f));
+            s.byMin = max(0, __float2int_rd(minY - 0.5f));
+            s.byMax = min(int(p.colorH) - 1, __float2int_ru(maxY - 0.5f));
+            if (s.bxMin > s.bxMax || s.byMin > s.byMax) return false;
+
+            // geometrie a atributy pro shader (sx/sy/sz, u/v/iw, normala) uz
+            // jsou v s.* - TriangleInput se sklada az v shade kernelu (Color
+            // nema default ctor, do __shared__ nesmi)
+            return true;
+        }
+
+        // test pokryti stredu pixelu (x, y) hranovymi funkcemi
+        __device__ __forceinline__ bool insideEdges(const TriSetup& s, int x, int y)
+        {
+            const long long cx = (long long)x * kSubScale + kSubScale / 2;
+            const long long cy = (long long)y * kSubScale + kSubScale / 2;
+            const long long e0 = s.A[0] * cx + s.B[0] * cy + s.C[0];
+            const long long e1 = s.A[1] * cx + s.B[1] * cy + s.C[1];
+            const long long e2 = s.A[2] * cx + s.B[2] * cy + s.C[2];
+            return (e0 | e1 | e2) >= 0;
+        }
+
+        // ---- 3) z-prepass: atomicke minimum hloubky pres pokryti ----
+        // blok = 16x8 tile, gridDim.x = trojuhelnik, gridDim.y = tile-row stride
+        // (velky trojuhelnik se neserializuje v jednom bloku)
+
+        __global__ void kRasterPrepass(RasterParams p)
+        {
+            __shared__ TriSetup s;
+            if (threadIdx.x == 0 && threadIdx.y == 0)
+                s.ok = triangleSetup(p, blockIdx.x, s);
+            __syncthreads();
+            if (!s.ok) return;
+
+            const int tilesX = (s.bxMax - s.bxMin + 16) / 16;
+            const int tilesY = (s.byMax - s.byMin + 8) / 8;
+
+            for (int ty = blockIdx.y; ty < tilesY; ty += gridDim.y)
+            {
+                const int y = s.byMin + ty * 8 + int(threadIdx.y);
+                if (y > s.byMax) continue;
+                for (int tx = 0; tx < tilesX; ++tx)
+                {
+                    const int x = s.bxMin + tx * 16 + int(threadIdx.x);
+                    if (x > s.bxMax) continue;
+                    if (!insideEdges(s, x, y)) continue;
+
+                    const float dx = (float(x) + 0.5f) - s.px0;
+                    const float dy = (float(y) + 0.5f) - s.py0;
+                    const float z = evalPlane(s.z0, s.dzdx, s.dzdy, dx, dy);
+
+                    atomicMinFloat(&p.depth[size_t(y) * p.colorW + x], z);
+                }
+            }
+        }
+
+        // ---- 4) shade pass: barva jen tam, kde z bitove rovna ulozene hloubce ----
+
+        template <FragmentShader Shader>
+        __global__ void kRasterShade(RasterParams p)
+        {
+            __shared__ TriSetup s;
+            __shared__ typename Shader::TriCtx triCtx;
+            if (threadIdx.x == 0 && threadIdx.y == 0) {
+                s.ok = triangleSetup(p, blockIdx.x, s);
+                if (s.ok) {
+                    const TriangleInput tri{
+                        s.sx[0], s.sy[0], s.sz[0],
+                        s.sx[1], s.sy[1], s.sz[1],
+                        s.sx[2], s.sy[2], s.sz[2],
+                        s.u[0], s.v[0], s.iw[0],
+                        s.u[1], s.v[1], s.iw[1],
+                        s.u[2], s.v[2], s.iw[2],
+                        s.nx, s.ny, s.nz,
+                        Color(p.colorARGB),
+                        false
+                    };
+                    triCtx = Shader::setup(tri, p.uniforms);
+                }
+            }
+            __syncthreads();
+            if (!s.ok) return;
+
+            const int tilesX = (s.bxMax - s.bxMin + 16) / 16;
+            const int tilesY = (s.byMax - s.byMin + 8) / 8;
+
+            for (int ty = blockIdx.y; ty < tilesY; ty += gridDim.y)
+            {
+                const int y = s.byMin + ty * 8 + int(threadIdx.y);
+                if (y > s.byMax) continue;
+                for (int tx = 0; tx < tilesX; ++tx)
+                {
+                    const int x = s.bxMin + tx * 16 + int(threadIdx.x);
+                    if (x > s.bxMax) continue;
+                    if (!insideEdges(s, x, y)) continue;
+
+                    const float dx = (float(x) + 0.5f) - s.px0;
+                    const float dy = (float(y) + 0.5f) - s.py0;
+                    const float z = evalPlane(s.z0, s.dzdx, s.dzdy, dx, dy);
+
+                    const size_t idx = size_t(y) * p.colorW + x;
+
+                    // vlastnictvi pixelu = bitova rovnost s vysledkem prepassu;
+                    // bez depth targetu painter's order (poradi mezi draw cally
+                    // drzi stream, uvnitr jednoho draw je zavod - akceptovano)
+                    if (p.depth && __float_as_uint(z) != __float_as_uint(p.depth[idx]))
+                        continue;
+
+                    const float uwv = evalPlane(s.uw0, s.duwdx, s.duwdy, dx, dy);
+                    const float vwv = evalPlane(s.vw0, s.dvwdx, s.dvwdy, dx, dy);
+                    const float iwv = evalPlane(s.iw0, s.diwdx, s.diwdy, dx, dy);
+
+                    p.colorPixels[idx] = Shader::shade(triCtx,
+                        PixelInput{ x, y, z, uwv, vwv, iwv }, p.uniforms);
+                }
+            }
+        }
+
+        // ---- dispatch: LUT launcheru dle FragmentShaderId (zrcadlo kFragmentDispatch) ----
+
+        using ShadeLaunchFn = void (*)(cudaStream_t, dim3, dim3, const RasterParams&);
+
+        template <FragmentShader Shader>
+        void launchShadeT(cudaStream_t stream, dim3 grid, dim3 block, const RasterParams& p)
+        {
+            kRasterShade<Shader><<<grid, block, 0, stream>>>(p);
+        }
+
+        constexpr ShadeLaunchFn kShadeDispatch[] = {
+            &launchShadeT<ShaderSolid>,
+            &launchShadeT<ShaderLambert>,
+            &launchShadeT<ShaderUvDebug>,
+            &launchShadeT<ShaderTextured>,
+            &launchShadeT<ShaderTexturedBilinear>,
+            &launchShadeT<ShaderTexturedAniso>,
+        };
+        static_assert(std::size(kShadeDispatch) == size_t(FragmentShaderId::Count),
+            "dispatch tabulka musi pokryvat vsechny druhy shaderu");
+
     }
+
+    // ---- host launchery (fasada) ----
 
     void cudaLaunchFill32(cudaStream_t stream, uint32_t* dst, size_t count, uint32_t pattern) noexcept
     {
@@ -27,6 +442,47 @@ namespace GLibpp::Render {
         constexpr int kBlock = 256;
         const int grid = int((count + kBlock - 1) / kBlock) > 4096 ? 4096 : int((count + kBlock - 1) / kBlock);
         kFill32<<<grid, kBlock, 0, stream>>>(dst, count, pattern);
+    }
+
+    void cudaLaunchDrawMesh(cudaStream_t stream, const DrawMeshParamsCUDA& p) noexcept
+    {
+        if (!p.colorPixels || !p.positions || !p.indices || p.indexCount < 3 || p.vertexCount == 0) return;
+        if (p.shaderId >= uint8_t(FragmentShaderId::Count)) return;
+
+        // 1) vertex transform
+        VertexParams vp{};
+        vp.positions = p.positions;
+        vp.vertexCount = p.vertexCount;
+        for (int i = 0; i < 16; ++i) { vp.mvp.m[i] = p.mvp[i]; vp.mv.m[i] = p.mv[i]; }
+        vp.vpX = p.vpX; vp.vpY = p.vpY; vp.vpW = p.vpW; vp.vpH = p.vpH;
+        vp.scrPos = p.scrPos; vp.viewPos = p.viewPos; vp.invW = p.invW; vp.valid = p.valid;
+
+        constexpr int kVtxBlock = 256;
+        const int vtxGrid = int((p.vertexCount + kVtxBlock - 1) / kVtxBlock);
+        kVertexTransform<<<vtxGrid, kVtxBlock, 0, stream>>>(vp);
+
+        // 2) rasterizace: blok na trojuhelnik (16x8 tile), 4 tile-radky paralelne
+        RasterParams rp{};
+        rp.scrPos = p.scrPos; rp.viewPos = p.viewPos; rp.invW = p.invW; rp.valid = p.valid;
+        rp.uvs = p.uvs; rp.indices = p.indices;
+        rp.vertexCount = p.vertexCount;
+        rp.triCount = p.indexCount / 3;
+        rp.colorPixels = p.colorPixels; rp.colorW = p.colorW; rp.colorH = p.colorH;
+        rp.depth = p.depth;
+        rp.uniforms = ShaderUniforms{
+            1.0f / float(p.vpW), 1.0f / float(p.vpH),
+            p.texture, p.textureW, p.textureH,
+            p.levelOffsets, p.levelsU, p.levelsV
+        };
+        rp.colorARGB = p.colorARGB;
+
+        const dim3 grid(rp.triCount, 4);
+        const dim3 block(16, 8);
+
+        if (p.depth)
+            kRasterPrepass<<<grid, block, 0, stream>>>(rp);
+
+        kShadeDispatch[p.shaderId](stream, grid, block, rp);
     }
 
 }

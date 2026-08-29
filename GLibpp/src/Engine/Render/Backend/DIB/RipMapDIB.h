@@ -1,5 +1,6 @@
 ﻿#pragma once
 
+#include "HostDevice.h"
 #include <algorithm>
 #include <cstdint>
 #include <vector>
@@ -35,7 +36,7 @@ namespace GLibpp::Render {
     // z bazovych pres ripLevelSize.
 
     // rozmer urovne: pulení, ale nikdy pod 1 texel (NPOT textury)
-    inline uint32_t ripLevelSize(uint32_t base, uint32_t level) noexcept
+    GLIB_HD uint32_t ripLevelSize(uint32_t base, uint32_t level) noexcept
     {
         const uint32_t s = base >> level;
         return s > 0 ? s : 1u;

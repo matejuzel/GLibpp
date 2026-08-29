@@ -13,12 +13,12 @@ namespace GLibpp::Render {
             uint32_t color;
         };
 
-        static TriCtx setup(const TriangleInput& tri, const ShaderUniforms&) noexcept
+        static GLIB_HD TriCtx setup(const TriangleInput& tri, const ShaderUniforms&) noexcept
         {
             return { tri.color.toRGBA() };
         }
 
-        static uint32_t shade(const TriCtx& ctx, const PixelInput&, const ShaderUniforms&) noexcept
+        static GLIB_HD uint32_t shade(const TriCtx& ctx, const PixelInput&, const ShaderUniforms&) noexcept
         {
             return ctx.color;
         }

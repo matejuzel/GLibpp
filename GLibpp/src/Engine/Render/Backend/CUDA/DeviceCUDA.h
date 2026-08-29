@@ -23,6 +23,7 @@
 
 #include <cuda_runtime_api.h>
 #include <bit>
+#include <cstring>     // memcpy (matice do kernel parametru)
 #include <stdexcept>
 
 namespace GLibpp::Render {
@@ -64,6 +65,12 @@ namespace GLibpp::Render {
 
         // sticky chybovy stav - true => vsechny ...Impl jsou tiche no-opy
         bool deviceBroken = false;
+
+        // per-draw scratch na GPU (vystup vertex transformu) - roste, nezmensuje se
+        CudaBuffer<float> dScrPos;      // 3 floaty/vrchol
+        CudaBuffer<float> dViewPos;     // 3 floaty/vrchol
+        CudaBuffer<float> dInvW;        // 1/w na vrchol
+        CudaBuffer<uint8_t> dValid;     // frustum flag na vrchol
 
         // stejna konvence jako DIB: NDC z v [-1,1] (GL), far = +1, mensi vyhrava
         static constexpr float kDepthFar = 1.0f;
@@ -126,10 +133,110 @@ namespace GLibpp::Render {
             return registry.targets.get(targetHandle);
         }
 
-        // kresleni pribyde s milnikem fills - skeleton kresli jen clear
+        // flush host stagingu do device big arrays - vola se lazy pri prvnim
+        // draw po registraci/updatu; jeden souvisly H2D memcpy na pole
+        bool meshesFlush() noexcept
+        {
+            if (!registry.meshesDirty) return true;
+
+            const size_t posFloats = registry.stagePositions.size() * 4;
+            if (!registry.dPositions.ensure(posFloats)
+                || !registry.dUVs.ensure(registry.stageUVs.size())
+                || !registry.dIndices.ensure(registry.stageIndices.size()))
+            {
+                deviceBroken = true;
+                return false;
+            }
+
+            // Vec4 je {x, y, z, w} - layout kompatibilni se 4 floaty za sebou
+            const bool ok =
+                cudaCheck(cudaMemcpyAsync(registry.dPositions.data(),
+                    reinterpret_cast<const float*>(registry.stagePositions.data()),
+                    posFloats * sizeof(float), cudaMemcpyHostToDevice, stream), "mesh flush pozice")
+                && cudaCheck(cudaMemcpyAsync(registry.dUVs.data(), registry.stageUVs.data(),
+                    registry.stageUVs.size() * sizeof(float), cudaMemcpyHostToDevice, stream), "mesh flush UV")
+                && cudaCheck(cudaMemcpyAsync(registry.dIndices.data(), registry.stageIndices.data(),
+                    registry.stageIndices.size() * sizeof(uint32_t), cudaMemcpyHostToDevice, stream), "mesh flush indexy");
+
+            if (!ok) { deviceBroken = true; return false; }
+            registry.meshesDirty = false;
+            return true;
+        }
+
+        // handle-based kresleni z vlastni residency (protejsek DIB drawMeshImpl);
+        // wireframe pribyde s dalsim milnikem - zatim se tise preskakuje
         void drawMeshImpl(const Context& ctx, Assets::MeshHandle h, const Mtx4& transform, const Color& color, bool wiredFlag) noexcept
         {
-            (void)ctx; (void)h; (void)transform; (void)color; (void)wiredFlag;
+            if (deviceBroken) return;
+            if (wiredFlag) return; // TODO milnik wireframe
+
+            if (h.index >= registry.meshRanges.size()) return;
+            const MeshRangeCUDA& range = registry.meshRanges[h.index];
+            if (!range.valid || range.generation != h.generation) return;
+
+            if (!registry.targets.isValid(ctx.framebufferHandle)) return;
+            Target& target = registry.targets.get(ctx.framebufferHandle);
+            if (target.broken || !target.d_pixels) return;
+
+            if (!meshesFlush()) return;
+
+            // scratch pro vertex transform
+            if (!dScrPos.ensure(size_t(range.vertexCount) * 3)
+                || !dViewPos.ensure(size_t(range.vertexCount) * 3)
+                || !dInvW.ensure(range.vertexCount)
+                || !dValid.ensure(range.vertexCount))
+            {
+                deviceBroken = true;
+                return;
+            }
+
+            // depth target je volitelny - stejna kompatibilita jako DIB
+            // (bez nej painter's order v poradi commandu)
+            float* depthPtr = nullptr;
+            if (registry.targets.isValid(ctx.depthbufferHandle))
+            {
+                Target& d = registry.targets.get(ctx.depthbufferHandle);
+                if (d.isDepthUsable() && d.pixelCount() == target.pixelCount()
+                    && d.descriptor.width == target.descriptor.width)
+                {
+                    depthPtr = d.d_depth;
+                }
+            }
+
+            DrawMeshParamsCUDA p{};
+            p.positions = registry.dPositions.data() + size_t(range.vertexOffset) * 4;
+            p.uvs = registry.dUVs.data() + size_t(range.vertexOffset) * 2;
+            p.indices = registry.dIndices.data() + range.indexOffset;
+            p.vertexCount = range.vertexCount;
+            p.indexCount = range.indexCount;
+
+            const Mtx4 mvp = ctx.getModelViewProjection(transform);
+            const Mtx4 mv = ctx.getModelView(transform);
+            std::memcpy(p.mvp, mvp.getRawData(), sizeof(p.mvp));
+            std::memcpy(p.mv, mv.getRawData(), sizeof(p.mv));
+
+            p.vpX = int32_t(ctx.getViewport().x);
+            p.vpY = int32_t(ctx.getViewport().y);
+            p.vpW = ctx.getViewport().width;
+            p.vpH = ctx.getViewport().height;
+
+            p.colorPixels = target.d_pixels;
+            p.colorW = target.descriptor.width;
+            p.colorH = target.descriptor.height;
+            p.depth = depthPtr;
+
+            p.scrPos = dScrPos.data();
+            p.viewPos = dViewPos.data();
+            p.invW = dInvW.data();
+            p.valid = dValid.data();
+
+            p.shaderId = uint8_t(ctx.fragmentShader);
+            p.colorARGB = color.toRGBA();
+
+            // textura pribyde s milnikem textury - zatim fallback barva instance
+            p.texture = nullptr;
+
+            cudaLaunchDrawMesh(stream, p);
         }
 
         // osy pribydou s milnikem wireframe
@@ -191,9 +298,41 @@ namespace GLibpp::Render {
             return ctx;
         }
 
-        // meshRegister/meshUpdate/textureRegister/textureTargetGet/targetCopyColor/
+        // upload geometrie do host stagingu (stejny append-only layout jako DIB);
+        // na GPU se flushuje lazy pri prvnim drawMesh (viz meshesFlush)
+        void meshRegisterImpl(Assets::MeshHandle h, const Geometry::Mesh& mesh) noexcept
+        {
+            const auto& vb = mesh.getVertexBuffer();
+            const auto& ib = mesh.getIndexBuffer();
+
+            if (registry.meshRanges.size() <= h.index)
+                registry.meshRanges.resize(h.index + 1);
+
+            MeshRangeCUDA range;
+            range.vertexOffset = static_cast<uint32_t>(registry.stagePositions.size());
+            range.vertexCount = static_cast<uint32_t>(vb.size());
+            range.indexOffset = static_cast<uint32_t>(registry.stageIndices.size());
+            range.indexCount = static_cast<uint32_t>(ib.size());
+            range.generation = h.generation;
+            range.valid = true;
+
+            registry.stagePositions.insert(registry.stagePositions.end(), vb.begin(), vb.end());
+            registry.stageIndices.insert(registry.stageIndices.end(), ib.begin(), ib.end());
+
+            // UV drzi stejne offsety jako pozice (2 floaty/vrchol, nuly bez UV)
+            const auto& uv = mesh.getUVBuffer();
+            if (uv.size() == vb.size() * 2)
+                registry.stageUVs.insert(registry.stageUVs.end(), uv.begin(), uv.end());
+            else
+                registry.stageUVs.insert(registry.stageUVs.end(), vb.size() * 2, 0.0f);
+
+            registry.meshRanges[h.index] = range;
+            registry.meshesDirty = true;
+        }
+
+        // meshUpdate/textureRegister/textureTargetGet/targetCopyColor/
         // targetCopyDepthGray zatim dedi no-op defaulty z DeviceBase - pribydou
-        // s milniky fills/textury/capture
+        // s milniky wireframe/textury/capture
 
     };
 
