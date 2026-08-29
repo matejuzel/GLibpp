@@ -173,6 +173,21 @@
     <ClInclude Include="src\Engine\Render\Backend\CUDA\CudaDiag.h">
       <Filter>Zdrojové soubory\Engine\Render\Backend\CUDA</Filter>
     </ClInclude>
+    <ClInclude Include="src\Engine\Render\Backend\CUDA\CudaUtil.h">
+      <Filter>Zdrojové soubory\Engine\Render\Backend\CUDA</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Engine\Render\Backend\CUDA\DeviceCUDA.h">
+      <Filter>Zdrojové soubory\Engine\Render\Backend\CUDA</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Engine\Render\Backend\CUDA\DeviceTargetCUDA.h">
+      <Filter>Zdrojové soubory\Engine\Render\Backend\CUDA</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Engine\Render\Backend\CUDA\RasterizerCUDA.h">
+      <Filter>Zdrojové soubory\Engine\Render\Backend\CUDA</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Engine\Render\Backend\CUDA\RegistryCUDA.h">
+      <Filter>Zdrojové soubory\Engine\Render\Backend\CUDA</Filter>
+    </ClInclude>
     <ClInclude Include="src\Engine\Render\Backend\DIB\DeviceTargetDIB.h">
       <Filter>Zdrojové soubory\Engine\Render\Backend\DIB</Filter>
     </ClInclude>
@@ -259,5 +274,11 @@
     <CudaCompile Include="src\Engine\Render\Backend\CUDA\CudaDiag.cu">
       <Filter>Zdrojové soubory\Engine\Render\Backend\CUDA</Filter>
     </CudaCompile>
+    <CudaCompile Include="src\Engine\Render\Backend\CUDA\RasterizerCUDA.cu">
+      <Filter>Zdrojové soubory\Engine\Render\Backend\CUDA</Filter>
+    </CudaCompile>
+    <ClCompile Include="src\Engine\Render\Backend\CUDA\InstantiateCUDA.cpp">
+      <Filter>Zdrojové soubory\Engine\Render\Backend\CUDA</Filter>
+    </ClCompile>
   </ItemGroup>
 </Project>
