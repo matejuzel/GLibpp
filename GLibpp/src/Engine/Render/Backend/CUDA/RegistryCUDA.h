@@ -42,6 +42,22 @@ namespace GLibpp::Render {
 
         std::vector<MeshRangeCUDA> meshRanges; // handle.index -> O(1) lookup
 
+        // rezidence textur: handle.index -> ShaderResource target (+ validace
+        // generace); RIP urovne na GPU jen u statickych textur (dynamicke -
+        // capture/RTT - samluji primo target s jedinou urovni)
+        struct TextureRef {
+            typename Device::TargetHandle target = Device::TARGET_INVALID;
+            uint32_t generation = 0;
+            bool valid = false;
+
+            // packed RIP tabulka na GPU (viz buildRipMap); nullptr u dynamickych
+            uint32_t* dRipTexels = nullptr;
+            uint32_t* dRipOffsets = nullptr;
+            uint32_t levelsU = 1;
+            uint32_t levelsV = 1;
+        };
+        std::vector<TextureRef> textureRefs;
+
         typename Device::TargetRegistry targets;
     };
 

@@ -18,6 +18,7 @@
 #include "DeviceTargetCUDA.h"
 #include "RegistryCUDA.h"
 #include "RasterizerCUDA.h"
+#include "RipMapDIB.h"   // host buildRipMap - urovne se stavi na CPU a nahravaji
 #include "CudaUtil.h"
 #include "WindowWin32.h"
 
@@ -73,6 +74,10 @@ namespace GLibpp::Render {
         CudaBuffer<float> dInvW;        // 1/w na vrchol
         CudaBuffer<uint8_t> dValid;     // frustum flag na vrchol
 
+        // jediny nulovy offset na GPU - protejsek kSingleLevelOffset z DIB
+        // (dynamicke textury bez urovni: sampler jede na urovni 0 bez vetveni)
+        uint32_t* dSingleLevelOffset = nullptr;
+
         // stejna konvence jako DIB: NDC z v [-1,1] (GL), far = +1, mensi vyhrava
         static constexpr float kDepthFar = 1.0f;
 
@@ -89,6 +94,14 @@ namespace GLibpp::Render {
                 throw std::runtime_error("DeviceCUDA: inicializace CUDA runtime selhala");
             if (cudaStreamCreateWithFlags(&stream, cudaStreamNonBlocking) != cudaSuccess)
                 throw std::runtime_error("DeviceCUDA: cudaStreamCreateWithFlags selhalo");
+
+            // jediny nulovy offset pro dynamicke textury (viz dSingleLevelOffset)
+            void* p = nullptr;
+            if (cudaMalloc(&p, sizeof(uint32_t)) == cudaSuccess) {
+                dSingleLevelOffset = static_cast<uint32_t*>(p);
+                const uint32_t zero = 0;
+                cudaMemcpy(dSingleLevelOffset, &zero, sizeof(uint32_t), cudaMemcpyHostToDevice);
+            }
         }
 
         ~DeviceCUDA()
@@ -99,6 +112,11 @@ namespace GLibpp::Render {
                 cudaStreamSynchronize(stream);
                 cudaStreamDestroy(stream);
             }
+            for (auto& ref : registry.textureRefs) {
+                if (ref.dRipTexels) cudaFree(ref.dRipTexels);
+                if (ref.dRipOffsets) cudaFree(ref.dRipOffsets);
+            }
+            if (dSingleLevelOffset) cudaFree(dSingleLevelOffset);
             // zadny cudaDeviceReset - primary context uvolni proces pri exitu
         }
 
@@ -232,8 +250,41 @@ namespace GLibpp::Render {
             p.shaderId = uint8_t(ctx.fragmentShader);
             p.colorARGB = color.toRGBA();
 
-            // textura pribyde s milnikem textury - zatim fallback barva instance
-            p.texture = nullptr;
+            // bindnuta textura pruchodu (SetTexture) -> device pointery do
+            // uniformu; stejna validace jako DIB rasterizeMesh (index +
+            // generace + validni target), nevalidni = fallback barva
+            if (ctx.texture.index < registry.textureRefs.size())
+            {
+                const auto& ref = registry.textureRefs[ctx.texture.index];
+                if (ref.valid && ref.generation == ctx.texture.generation
+                    && registry.targets.isValid(ref.target))
+                {
+                    Target& tex = registry.targets.get(ref.target);
+                    if (!tex.broken && tex.d_pixels)
+                    {
+                        p.textureW = tex.descriptor.width;
+                        p.textureH = tex.descriptor.height;
+
+                        if (ref.dRipTexels && ref.dRipOffsets)
+                        {
+                            // staticka textura: souvisla tabulka urovni na GPU
+                            p.texture = ref.dRipTexels;
+                            p.levelOffsets = ref.dRipOffsets;
+                            p.levelsU = ref.levelsU;
+                            p.levelsV = ref.levelsV;
+                        }
+                        else
+                        {
+                            // dynamicka textura: sampluje se primo target
+                            // (zadna kopie - render-to-texture zdarma)
+                            p.texture = tex.d_pixels;
+                            p.levelOffsets = dSingleLevelOffset;
+                            p.levelsU = 1;
+                            p.levelsV = 1;
+                        }
+                    }
+                }
+            }
 
             p.wireframe = wiredFlag;
 
@@ -461,9 +512,74 @@ namespace GLibpp::Render {
             if (!ok) deviceBroken = true;
         }
 
-        // textureRegister/textureTargetGet/targetCopyColor/targetCopyDepthGray
-        // zatim dedi no-op defaulty z DeviceBase - pribydou s milniky
-        // textury/capture
+        // vytvori ShaderResource target a nahraje kanonicke texely na GPU;
+        // staticke textury dostanou RIP urovne (host buildRipMap + upload),
+        // dynamicke ne - po prvnim framu by lhaly (stejne pravidlo jako DIB)
+        void textureRegisterImpl(Assets::TextureHandle h, const Assets::TextureData& texture) noexcept
+        {
+            if (deviceBroken) return;
+            if (!texture.isValid()) return;
+
+            if (registry.textureRefs.size() <= h.index)
+                registry.textureRefs.resize(h.index + 1);
+
+            TargetHandle t = targetCreateImpl(RenderTargetDescriptor::Texture(texture.width, texture.height));
+            Target& target = registry.targets.get(t);
+            if (target.broken || !target.d_pixels) return;
+
+            if (!cudaCheck(cudaMemcpyAsync(target.d_pixels, texture.pixels.data(),
+                texture.pixels.size() * sizeof(uint32_t), cudaMemcpyHostToDevice, stream),
+                "textura upload")) { deviceBroken = true; return; }
+
+            auto& ref = registry.textureRefs[h.index];
+            ref.target = t;
+            ref.generation = h.generation;
+            ref.valid = true;
+
+            if (!texture.dynamic)
+            {
+                // urovne se stavi stavajicim host buildRipMap a nahravaji
+                // jako jedno souvisle pole + tabulka offsetu (pamet ~4x zdroj)
+                const RipLevels rip = buildRipMap(texture.pixels.data(), texture.width, texture.height);
+                if (rip.empty()) return;
+
+                void* pt = nullptr;
+                void* po = nullptr;
+                if (!cudaCheck(cudaMalloc(&pt, rip.texels.size() * sizeof(uint32_t)), "RIP texely cudaMalloc")
+                    || !cudaCheck(cudaMalloc(&po, rip.offsets.size() * sizeof(uint32_t)), "RIP offsety cudaMalloc"))
+                {
+                    if (pt) cudaFree(pt);
+                    return; // bez urovni - sampler pojede na urovni 0 targetu
+                }
+
+                // synchronni kopie: rip je lokalni promenna, async by cetla
+                // uvolnenou pamet
+                const bool ok =
+                    cudaCheck(cudaMemcpy(pt, rip.texels.data(),
+                        rip.texels.size() * sizeof(uint32_t), cudaMemcpyHostToDevice), "RIP texely upload")
+                    && cudaCheck(cudaMemcpy(po, rip.offsets.data(),
+                        rip.offsets.size() * sizeof(uint32_t), cudaMemcpyHostToDevice), "RIP offsety upload");
+                if (!ok) { cudaFree(pt); cudaFree(po); return; }
+
+                ref.dRipTexels = static_cast<uint32_t*>(pt);
+                ref.dRipOffsets = static_cast<uint32_t*>(po);
+                ref.levelsU = rip.levelsU;
+                ref.levelsV = rip.levelsV;
+            }
+        }
+
+        // resolvuje TextureHandle na residency target (protejsek DIB) -
+        // umoznuje capture kopie a render-to-texture pres SetFramebuffer
+        TargetHandle textureTargetGetImpl(Assets::TextureHandle h) noexcept
+        {
+            if (h.index >= registry.textureRefs.size()) return TARGET_INVALID;
+            const auto& ref = registry.textureRefs[h.index];
+            if (!ref.valid || ref.generation != h.generation) return TARGET_INVALID;
+            return ref.target;
+        }
+
+        // targetCopyColor/targetCopyDepthGray zatim dedi no-op defaulty
+        // z DeviceBase - pribydou s milnikem capture
 
     };
 
