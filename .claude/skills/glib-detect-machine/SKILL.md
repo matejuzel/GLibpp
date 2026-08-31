@@ -37,11 +37,15 @@ Skript nepotřebuje žádné moduly ani instalace — jen `Get-CimInstance` a pr
 | ID | CPU | GPU | CUDA | Panel | Role |
 |---|---|---|---|---|---|
 | `LAPTOP-5825U` | Ryzen 7 5825U (8C/16T) | Radeon iGPU **gfx90c** (Vega 8, 8 CU) | ❌ | 2560×1440 @ **60 Hz** | každodenní vývoj, **měřicí baseline** |
-| `DESKTOP-9700X` | Ryzen 7 9700X | **RTX 5070 Ti**, 64 GB DDR5 | ✅ | ~200 Hz | jediný stroj pro CUDA backend |
+| `DESKTOP-9700X` | Ryzen 7 9700X | **RTX 5070 Ti** 16GB, 64 GB DDR5 | ✅ | 2560×1080 @ **199 Hz** | jediný stroj pro CUDA backend |
 
-`LAPTOP-5825U` je ověřený (2026-08-31). Řádek `DESKTOP-9700X` je zatím **NEOVĚŘENÝ** — složený z toho, co uživatel řekl.
+`LAPTOP-5825U` je ověřený (2026-08-31). `DESKTOP-9700X` je ověřený **částečně**: HW a práh pochází z naměřené tabulky ve `verifier-gui/SKILL.md` (2026-08-08), ale jeho `COMPUTERNAME` zatím neznáme.
 
-**Při prvním běhu na desktopu:** doplň do tabulky `$machines` v `machine-id.ps1` reálné hodnoty (`COMPUTERNAME`, skutečné Hz, `minLow`) a přepiš pole `verified`.
+**Při prvním běhu na desktopu:** doplň `COMPUTERNAME` do pole `verified` v tabulce `$machines`.
+
+### Práh `-MinLow` neroste s refresh rate linearně
+
+Past, na kterou skript upozorňuje: na 60Hz notebooku je zdravý podíl 1% Low / FPS ≈ 0,87 (52/60), ale na 199Hz desktopu je naměřené zdravé 1% Low jen ~95–105 při ~195 FPS, tedy podíl ~0,5. Vyšší refresh dřív odhalí jednotlivé vynechané kompozice. Proto se u známého stroje bere **naměřené** `minLow` z tabulky, ne přepočet — ten je jen záchranný odhad pro neznámý stroj a má se po prvním měření nahradit.
 
 ## Proč na tom záleží
 

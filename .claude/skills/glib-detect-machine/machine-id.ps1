@@ -87,14 +87,16 @@ $machines = @(
     @{
         id      = "DESKTOP-9700X"
         match   = '9700X'
-        desc    = "stolni masina - Ryzen 7 9700X + RTX 5070 Ti, 64 GB DDR5"
-        verified= "NEOVERENO - pri prvnim behu na tomto stroji doplnit COMPUTERNAME, Hz a realne hodnoty"
+        desc    = "stolni masina - Ryzen 7 9700X + RTX 5070 Ti 16GB, 64 GB DDR5, 2560x1080 @ 199 Hz"
+        verified= "CASTECNE - HW a prah z verifier-gui/SKILL.md (mereno 2026-08-08); COMPUTERNAME zatim neznamy"
         gpuNote = "NVIDIA RTX 5070 Ti - jediny stroj, kde ma smysl CUDA backend"
-        minLow  = 0   # 0 = prah se musi dopocitat z refresh rate, viz vystup nize
+        # zmereny zdravy stav (Debug): FPS ~190-200, 1% Low ~95-105 -> prah 90
+        minLow  = 90
         notes   = @(
             "Vsechna CUDA cisla v CLAUDE.md pochazeji odsud (~200 Hz monitor).",
-            "verifier-gui: prah ber z radku 'Verifier gate' vyse (pocita se z realne refresh rate, ne odsud).",
-            "DIB cisla z tohoto stroje nejsou srovnatelna s baseline notebookem."
+            "Zdrave (Debug, mereno 2026-08-08): FPS ~190-200, 1% Low ~95-105. Pod ~90 = vynechane kompozice.",
+            "DIB cisla z tohoto stroje nejsou srovnatelna s baseline notebookem.",
+            "Pri prvnim behu odsud doplnit COMPUTERNAME do pole verified."
         )
     }
 )
@@ -149,14 +151,25 @@ if ($fp.selectedBackend -eq "CUDA" -and -not $hasCuda) {
 if ($hz -gt 0) {
     Write-Output ("Vsync strop  : ~{0} FPS (DwmFlush) - FPS na teto hodnote znamena STROP, ne rychlost" -f $hz)
 
-    # Prah 1% Low jako podil refresh rate. 0.87 neni vycucane: presne takovy
-    # podil uz kodi prijaty default verifier-gui na tomto notebooku (52 / 60 Hz
-    # = 0.867). Na 200 Hz to da 174, coz je konzervativne pod zmerenych 186
-    # (CLAUDE.md, CUDA scale 8) - brana tedy propusti zdravy stav a zachyti regres.
-    $kGateRatio = 0.87
-    $suggest = [math]::Floor($hz * $kGateRatio)
+    # Prah 1% Low pro NEZNAMY stroj. Poznamka k presnosti: 1% Low NEROSTE
+    # linearne s refresh rate - na 60Hz notebooku je zdravy podil 52/60 = 0.87,
+    # ale na 199Hz desktopu je zmerene zdrave 1% Low ~95-105 pri ~195 FPS,
+    # tedy podil jen ~0.5 (viz tabulka ve verifier-gui/SKILL.md). Vyssi refresh
+    # necha driv vyniknout jednotlivym vynechanym kompozicim.
+    # Proto: u ZNAMEHO stroje se bere zmerene minLow z tabulky, tenhle podil je
+    # jen hruby zachranny odhad, ktery se ma po prvnim mereni nahradit.
+    $kGateRatioFallback = 0.5
+    $suggest = [math]::Floor($hz * $kGateRatioFallback)
+    # 52 = default -MinLow ve verify.ps1; cokoli jineho se musi predat explicitne
+    $kVerifyDefaultMinLow = 52
+
     if ($hit -and $hit.minLow -gt 0) {
-        Write-Output ("Verifier gate: default -MinLow {0} je pro tento stroj spravny" -f $hit.minLow)
+        if ($hit.minLow -eq $kVerifyDefaultMinLow) {
+            Write-Output ("Verifier gate: default -MinLow {0} je pro tento stroj spravny (zmereno)" -f $hit.minLow)
+        } else {
+            Write-Output ("Verifier gate: pouzij -MinLow {0} (zmereno pro tento stroj);" -f $hit.minLow)
+            Write-Output ("               default {0} by zde propustil i regresi" -f $kVerifyDefaultMinLow)
+        }
     } elseif ($suggest -gt 52) {
         Write-Output ("Verifier gate: default -MinLow 52 je zde PRILIS NIZKY (projde skoro cokoli);" -f $hz)
         Write-Output ("               pro {0} Hz panel pouzij ~ -MinLow {1}" -f $hz, $suggest)
