@@ -29,8 +29,8 @@
 
 // volba render backendu - odkomentuj prave jeden RENDER_BACKEND_*.
 // CUDA vyzaduje CUDA Toolkit 13.1 (GLIB_HAS_CUDA definuje GLibpp.vcxproj jen kdyz toolkit na stroji existuje)
-//#define RENDER_BACKEND_DIB
-#define RENDER_BACKEND_CUDA
+#define RENDER_BACKEND_DIB
+//#define RENDER_BACKEND_CUDA
 
 #if defined(RENDER_BACKEND_CUDA) && !defined(GLIB_HAS_CUDA)
 #error "RENDER_BACKEND_CUDA vyzaduje CUDA Toolkit 13.1 - na tomto stroji neni (GLIB_HAS_CUDA nedefinovano), pouzij RENDER_BACKEND_DIB"
