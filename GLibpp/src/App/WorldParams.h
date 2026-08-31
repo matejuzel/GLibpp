@@ -3,64 +3,110 @@
 #include <cstddef>
 #include <cstdint>
 
-// Meritko demo sveta - prepinac pro generovani vyrazne rozsahlejsiho sveta
-// (stress test, zejmena CUDA backendu; DIB v Debugu s velkym svetem poleze).
+// Měřítko demo světa - řídí, jak rozsáhlý svět se vygeneruje (stress test,
+// zejména CUDA backendu; DIB v Debugu s velkým světem poleze).
 //
-//   1 = puvodni mala scena (default, beze zmeny chovani)
-//   4 = rozsahly svet: 16x vetsi zem, delsi alej sloupu, nova scenerie
+//   1 = původní malá scéna
+//   8 = rozsáhlý svět: 64x větší zem, dlouhá alej sloupů, pole scenérie
 //
-// Konstanty MUSI byt kompile-time: urcuji velikost poli handlu ve
-// SceneRenderables (Scene je trivialne kopirovatelna, zadne alokace pri
-// publish/Slerp) a registrace zdroju probiha jen pred resources.freeze().
+// Hodnota je RUNTIME (z configu, viz AppConfig `[world] scale`). Compile-time
+// zůstává jen `kScaleMax`, protože ten dimenzuje pole handlů ve
+// `SceneRenderables` - `Scene` musí zůstat trivially copyable a bez alokací
+// při publish/Slerp. Pole jsou proto nadimenzovaná na nejhorší případ a
+// skutečný počet nese runtime `columnCount` / `sceneryCount`.
+//
+// Cena té kapacity: 80 + 384 handlů = ~3,7 kB na kopii Scene (~11 kB přes
+// triple buffer). Proti tomu, co Scene váží jinak, zanedbatelné - a odpadá
+// nutnost rekompilace pro změnu velikosti světa.
+//
+// GLIB_WORLD_SCALE zůstává jako DEFAULT, kterým se předvyplní nově vytvořený
+// config (a kterým lze default posunout přes -D bez editace zdrojáku).
 #ifndef GLIB_WORLD_SCALE
 #define GLIB_WORLD_SCALE 8
 #endif
 
 struct WorldParams {
 
-    static constexpr uint32_t kScale = GLIB_WORLD_SCALE;
-    static_assert(kScale >= 1 && kScale <= 8,
-        "GLIB_WORLD_SCALE mimo rozumny rozsah (1..8) - pocet draw callu roste kvadraticky");
+    // ---- compile-time: strop měřítka a z něj plynoucí kapacity polí ----
 
-    // zem (staticky teren) se generuje JEDNOU pred spustenim render vlakna;
-    // drive to byla animovana vlna prepocitavana kazdy frame na CPU.
+    static constexpr uint32_t kScaleMax = 8;
+    static constexpr uint32_t kScaleDefault = GLIB_WORLD_SCALE;
+
+    static_assert(kScaleDefault >= 1 && kScaleDefault <= kScaleMax,
+        "GLIB_WORLD_SCALE mimo rozsah 1..kScaleMax");
+
+    // kapacity polí ve SceneRenderables - MUSÍ pokrýt kScaleMax
+    static constexpr size_t kColumnCapacity = size_t(10) * kScaleMax;                 // 80
+    static constexpr size_t kSceneryCapacity = size_t(6) * kScaleMax * kScaleMax;     // 384
+
+    // ---- runtime: hodnoty odvozené od měřítka ----
+
+    uint32_t scale = kScaleDefault;
+
+    // zem (statický terén) se generuje JEDNOU před spuštěním render vlákna;
+    // dříve to byla animovaná vlna přepočítávaná každý frame na CPU.
     //
-    // ROZLOHA a ROZLISENI jsou zamerne oddelene. Rozloha roste s meritkem sveta,
-    // ale hustota mrizky je zastropovana: detail terenu nese textura, ne geometrie.
-    // Zmereno pri scale 8 (vyplneny texturovany teren, CUDA, Debug):
-    //   mrizka 121 (rozestup 4,0) -> 100 FPS, ale velke diry u kamery
-    //   mrizka 241 (rozestup 2,0) ->  97 FPS, diry male            <- zvoleno
-    //   mrizka 481 (rozestup 1,0) ->  67 FPS, diry minimalni
-    // Diry jsou dusledek chybejiciho orezavani trojuhelniku (trojuhelnik s
-    // vrcholem mimo frustum se cely zahodi), takze u kamery mizi cele bunky -
-    // jemnejsi mrizka je jen zmensuje, neodstrani. Skutecna oprava = clipping.
-    static constexpr float kTerrainExtent = 60.0f * float(kScale);
-    static constexpr uint32_t kTerrainGrid = (kScale <= 2) ? (60u * kScale + 1u) : 241u;
-    static constexpr float kTerrainSpacing = kTerrainExtent / float(kTerrainGrid - 1u);
+    // ROZLOHA a ROZLIŠENÍ jsou záměrně oddělené. Rozloha roste s měřítkem světa,
+    // ale hustota mřížky je zastropovaná: detail terénu nese textura, ne geometrie.
+    // Změřeno při scale 8 (vyplněný texturovaný terén, CUDA, Debug):
+    //   mřížka 121 (rozestup 4,0) -> 100 FPS, ale velké díry u kamery
+    //   mřížka 241 (rozestup 2,0) ->  97 FPS, díry malé            <- zvoleno
+    //   mřížka 481 (rozestup 1,0) ->  67 FPS, díry minimální
+    // Díry byly důsledkem chybějícího orezávání trojúhelníků; to už engine má
+    // (ClipTriangle.h), takže volba mřížky je dnes čistě výkonová.
+    float terrainExtent = 0.0f;
+    uint32_t terrainGrid = 0;
+    float terrainSpacing = 0.0f;
 
-    static constexpr float kTerrainAmplitude = 6.0f;
-    static constexpr uint32_t kTerrainSeed = 20260829u;
+    float terrainAmplitude = 6.0f;
+    uint32_t terrainSeed = 20260829u;
 
-    // kolik svetovych jednotek pripada na jedno zopakovani textury terenu
-    static constexpr float kTerrainUvRepeat = 16.0f;
+    // kolik světových jednotek připadá na jedno zopakování textury terénu
+    float terrainUvRepeat = 16.0f;
 
-    // polovicni sirka rovneho pruhu vozovky. Auto nema s terenem kolizi
-    // (bicycle model jede po rovine y=0), takze pod nim musi zustat rovina;
-    // stejnou hodnotu pouziva rozeseti scenerie, aby vozovka zustala volna.
-    static constexpr float kRoadHalf = 8.0f;
+    // poloviční šířka rovného pruhu vozovky. Auto nemá s terénem kolizi
+    // (bicycle model jede po rovině y=0), takže pod ním musí zůstat rovina;
+    // stejnou hodnotu používá rozesetí scenérie, aby vozovka zůstala volná.
+    float roadHalf = 8.0f;
 
-    // sirka nabehu z rovneho koridoru do plne vysky terenu - musi byt vyrazne
-    // vetsi nez kTerrainSpacing, jinak z nabehu vznikne kolma stena
-    static constexpr float kRoadFade = 40.0f;
+    // šířka náběhu z rovného koridoru do plné výšky terénu - musí být výrazně
+    // větší než terrainSpacing, jinak z náběhu vznikne kolmá stěna
+    float roadFade = 40.0f;
 
-    // alej sloupu podel vozovky - roste linearne s hloubkou sveta
-    static constexpr size_t kColumnCount = size_t(10) * kScale;
+    // alej sloupů podél vozovky - roste linearně s hloubkou světa
+    size_t columnCount = 0;
 
-    // nova scenerie rozsahleho sveta: pole rozesetych kouli a kvadru.
-    // Roste s plochou, ale drzi se v nizkych stovkach - kazda instance je
-    // draw call (~3 CUDA kernely) a launch overhead je hlavni limit
-    static constexpr size_t kSceneryCount = (kScale > 1) ? size_t(6) * kScale * kScale : size_t(0);
+    // scenérie rozsáhlého světa: pole rozesetých kouli a kvádrů. Roste s plochou,
+    // ale drží se v nízkých stovkách - každá instance je draw call.
+    size_t sceneryCount = 0;
 
-    // far rovina kamery musi pokryt roh vetsi zeme (default kamery je 100)
-    static constexpr float kCameraFarZ = 100.0f * float(kScale);
+    // far rovina kamery musí pokrýt roh větší země (default kamery je 100)
+    float cameraFarZ = 100.0f;
+
+    // Jediné místo, kde žijí formule závislé na měřítku. `scale` se ořezává do
+    // 1..kScaleMax, aby přepis polí nikdy nepřetekl kapacitu (AppConfig sice
+    // clampuje taky, ale invariant má držet i při programovém volání).
+    static WorldParams ForScale(uint32_t scale) noexcept
+    {
+        if (scale < 1u) scale = 1u;
+        if (scale > kScaleMax) scale = kScaleMax;
+
+        WorldParams w;
+        w.scale = scale;
+
+        w.terrainExtent = 60.0f * float(scale);
+        w.terrainGrid = (scale <= 2) ? (60u * scale + 1u) : 241u;
+        w.terrainSpacing = w.terrainExtent / float(w.terrainGrid - 1u);
+
+        w.columnCount = size_t(10) * scale;
+        w.sceneryCount = (scale > 1) ? size_t(6) * scale * scale : size_t(0);
+
+        w.cameraFarZ = 100.0f * float(scale);
+
+        return w;
+    }
 };
+
+// kapacity musí pokrýt to, co ForScale(kScaleMax) skutečně vygeneruje
+static_assert(WorldParams::kColumnCapacity >= size_t(10) * WorldParams::kScaleMax);
+static_assert(WorldParams::kSceneryCapacity >= size_t(6) * WorldParams::kScaleMax * WorldParams::kScaleMax);

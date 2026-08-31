@@ -29,6 +29,7 @@
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="src\App\App.h" />
+    <ClInclude Include="src\App\AppConfig.h" />
     <ClInclude Include="src\App\Car.h" />
     <ClInclude Include="src\App\WorldParams.h" />
     <ClInclude Include="src\Engine\Assets\IModelLoader.h" />

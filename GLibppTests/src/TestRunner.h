@@ -39,5 +39,6 @@ namespace GLibppTests {
     void runShaderTests();
     void runTextureTests();
     void runClippingTests();
+    void runConfigTests();
 
 }

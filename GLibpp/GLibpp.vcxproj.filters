@@ -242,6 +242,9 @@
     <ClInclude Include="src\App\Car.h">
       <Filter>Zdrojové soubory\App</Filter>
     </ClInclude>
+    <ClInclude Include="src\App\AppConfig.h">
+      <Filter>Zdrojové soubory\App</Filter>
+    </ClInclude>
     <ClInclude Include="src\Engine\Core\Input\Input.h">
       <Filter>Zdrojové soubory\Engine\Core\Input</Filter>
     </ClInclude>

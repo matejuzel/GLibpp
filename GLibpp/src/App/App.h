@@ -22,6 +22,7 @@
 #include "Renderer.h"
 #include "ResourceManager.h"
 #include "WorldParams.h"
+#include "AppConfig.h"
 #include "RunState.h"
 #include "RenderTargetDescriptor.h"
 #include "TimeManager.h"
@@ -84,6 +85,15 @@ private:
 
     float logicHz = 60;
 
+    // runtime konfigurace spusteni (viz AppConfig.h) - drzi se kopie, protoze
+    // z ni cte i setupDemoResources a run()
+    AppConfig config;
+
+    // parametry sveta odvozene z config.worldScale. Drive to byly static
+    // constexpr ve WorldParams; dnes je meritko runtime a compile-time zustaly
+    // jen kapacity poli ve SceneRenderables (WorldParams::kScaleMax).
+    WorldParams world = WorldParams::ForScale(WorldParams::kScaleDefault);
+
     void requireWindowInitialized() const {
         if (window.get() == nullptr) {
             throw std::runtime_error("Window is not initialized");
@@ -102,8 +112,54 @@ public:
 		window->setFullscreenMode(fullscreen);
     }
 
-    void initialize(uint32_t width, uint32_t height, const std::wstring& preferedDisplayName = L"")
+    // Rozlisi zapis monitoru z configu na systemove jmeno zarizeni, ktere ceka
+    // WindowWin32::build(). Podporovane tvary: "primary", "secondary", index
+    // ("0", "1", ...) nebo primo jmeno ("\\.\DISPLAY1"). Kdyz se nic nenajde,
+    // vraci prazdny string = okno pujde na default pozici (stavajici chovani).
+    static std::wstring resolveMonitorName(WindowWin32& window, const std::string& spec)
     {
+        const auto monitors = window.getMonitorInfoList();
+        if (monitors.empty() || spec.empty()) return L"";
+
+        if (spec == "primary") {
+            for (const auto& m : monitors) if (m.isPrimary) return m.name;
+            return monitors.front().name;   // zadny neni oznacen jako primarni
+        }
+
+        if (spec == "secondary") {
+            for (const auto& m : monitors) if (!m.isPrimary) return m.name;
+            std::cout << "config: monitor = secondary, ale sekundarni monitor neni - jedu na primarnim" << std::endl;
+            return L"";
+        }
+
+        // ciselny index do seznamu
+        if (spec.find_first_not_of("0123456789") == std::string::npos) {
+            const size_t idx = size_t(std::stoul(spec));
+            if (idx < monitors.size()) return monitors[idx].name;
+            std::cout << "config: monitor index " << idx << " neexistuje (detekovano "
+                      << monitors.size() << ") - jedu na defaultu" << std::endl;
+            return L"";
+        }
+
+        // jmeno zarizeni - projde se az ve build(), tady jen prevod na wide
+        return std::wstring(spec.begin(), spec.end());
+    }
+
+    void initialize(const AppConfig& cfg)
+    {
+        config = cfg;
+        world = WorldParams::ForScale(config.worldScale);
+
+        // parametry terenu, ktere nezavisi na meritku, prebiji config
+        world.terrainSeed = config.terrainSeed;
+        world.terrainAmplitude = config.terrainAmplitude;
+        world.terrainUvRepeat = config.terrainUvRepeat;
+
+        logicHz = config.logicHz;
+        fullscreen = config.fullscreen;
+
+        const uint32_t width = config.width;
+        const uint32_t height = config.height;
 
         if (0) {
 
@@ -132,9 +188,9 @@ public:
 
         {
             // WINDOW
-            window = std::make_unique<WindowWin32>(width, height, false);
+            window = std::make_unique<WindowWin32>(width, height, config.maximized);
 
-            if (!window->build(preferedDisplayName)) {
+            if (!window->build(resolveMonitorName(*window, config.monitor))) {
                 throw std::runtime_error("Failed to create window");
             }
 
@@ -142,6 +198,11 @@ public:
             {
                 window->removeOverlapProperty();
                 window->resizeWindowToFillScreen();
+                window->hideCursor();
+            }
+            else if (config.hideCursor)
+            {
+                // ve fullscreenu uz kurzor skryl blok vyse
                 window->hideCursor();
             }
 
@@ -166,7 +227,14 @@ public:
 
         {
             // RENDERER
-            renderer = std::make_unique<RendererEngine>(*window, resources, logicStateBuffered, logicHz);
+            GLibpp::Render::RenderSettings renderSettings;
+            renderSettings.vsync = config.vsync;
+            renderSettings.interpClampLog = config.interpClampLog;
+            renderSettings.clearGray = config.clearGray;
+            renderSettings.panelShader = config.panelShader;
+            renderSettings.capturePanelShader = config.capturePanelShader;
+
+            renderer = std::make_unique<RendererEngine>(*window, resources, logicStateBuffered, logicHz, renderSettings);
         }
 
 	}
@@ -262,9 +330,9 @@ public:
         // WorldParams.h). Generuje se jednou tady, ne kazdy frame - rovny pruh
         // sirky 2*kRoadHalf pod vozovkou, protoze auto s terenem nekoliduje
         auto waveMesh = resources.meshRegister(MeshFactory::CreateGridHeightmap(
-            WorldParams::kTerrainGrid, WorldParams::kTerrainSpacing,
-            WorldParams::kTerrainAmplitude, WorldParams::kTerrainSeed,
-            WorldParams::kRoadHalf, WorldParams::kRoadFade, WorldParams::kTerrainUvRepeat));
+            world.terrainGrid, world.terrainSpacing,
+            world.terrainAmplitude, world.terrainSeed,
+            world.roadHalf, world.roadFade, world.terrainUvRepeat));
 
         // texturovany panel - maly demonstracni objekt pro fragment shader Textured;
         // plnoplosna texturovana zem neprosla: vyplneni ~poloviny okna je v Debugu
@@ -298,7 +366,7 @@ public:
             scene.renderables.terrainTexture = resources.textureRegister(
                 std::ifstream(terrainPath).good()
                     ? GLibpp::Platform::ImageLoaderWin32::Load(terrainPath)
-                    : GLibpp::Assets::GenerateTerrainTexture(1024, 1024, WorldParams::kTerrainSeed));
+                    : GLibpp::Assets::GenerateTerrainTexture(1024, 1024, world.terrainSeed));
         }
 
         // capture textury (zrcadlo framebufferu + vizualizace hloubky) -
@@ -330,7 +398,7 @@ public:
         // dvojnasobny rozsah v obou osach, tj. plochu [-(size-1)/2, +(size-1)/2]^2
         // PRI NEZMENENEM poctu trojuhelniku na bunku - vlna je na Debug rozpocet
         // citliva (DIB), vetsi hustotu unese az CUDA backend (GLIB_WORLD_SCALE)
-        constexpr float waveCenter = WorldParams::kTerrainExtent * 0.5f;
+        const float waveCenter = world.terrainExtent * 0.5f;
         Mtx4 gridWaveModel = Mtx4::Identity().rotateX(GLibpp::Math::deg2rad(90.0f)).translate(-waveCenter, -waveCenter, 0.0f);
 
         // panel stoji na zemi kousek od originu, celem k vychozi pozici kamery
@@ -385,11 +453,14 @@ public:
             // scale 1: puvodni zacatek -20 (z: -20 .. +28); vetsi svet: rada
             // zacina kousek od zadniho okraje zeme a s 10*scale sloupy dojde
             // temer k prednimu okraji
-            constexpr float startZ = (WorldParams::kScale == 1)
+            const float startZ = (world.scale == 1)
                 ? -20.0f
-                : -(WorldParams::kTerrainExtent * 0.5f - 10.0f);
+                : -(world.terrainExtent * 0.5f - 10.0f);
 
-            for (size_t i = 0; i < SceneRenderables::kColumnCount; ++i)
+            // pole ma kapacitu na kScaleMax, plni se jen prvnich columnCount
+            scene.renderables.columnCount = uint32_t(world.columnCount);
+
+            for (size_t i = 0; i < world.columnCount; ++i)
             {
                 const bool leftSide = (i % 2) != 0;
                 const float x = leftSide ? -laneX : laneX;
@@ -409,23 +480,26 @@ public:
         // sloupy - staticka scenerie, world matice Identity). Deterministicky
         // LCG s pevnym seedem misto <random>: stejny svet pri kazdem startu,
         // zadna zavislost navic. Pruh vozovky |x| < 8 zustava volny.
-        if constexpr (SceneRenderables::kSceneryCount > 0)
+        if (world.sceneryCount > 0)
         {
             auto sceneryBallMesh = resources.meshRegister(MeshFactory::CreateIcosphere(1.0f, 2).flipFaces());
             auto sceneryBoxMesh = resources.meshRegister(MeshFactory::CreateCube(1.0f));
 
-            constexpr float halfExtent = WorldParams::kTerrainExtent * 0.5f;
-            constexpr float margin = 5.0f;              // odstup od okraje zeme
-            constexpr float roadHalf = WorldParams::kRoadHalf; // volny pruh kolem vozovky
-                                                               // (stejny, jaky teren nechava rovny)
+            const float halfExtent = world.terrainExtent * 0.5f;
+            constexpr float margin = 5.0f;        // odstup od okraje zeme
+            const float roadHalf = world.roadHalf; // volny pruh kolem vozovky
+                                                   // (stejny, jaky teren nechava rovny)
 
-            uint32_t rng = 20260829u; // pevny seed - reprodukovatelny svet
+            // pole ma kapacitu na kScaleMax, plni se jen prvnich sceneryCount
+            scene.renderables.sceneryCount = uint32_t(world.sceneryCount);
+
+            uint32_t rng = world.terrainSeed; // pevny seed - reprodukovatelny svet
             auto rand01 = [&rng]() {
                 rng = rng * 1664525u + 1013904223u; // klasicky LCG (Numerical Recipes)
                 return float(rng >> 8) * (1.0f / 16777216.0f);
             };
 
-            for (size_t i = 0; i < SceneRenderables::kSceneryCount; ++i)
+            for (size_t i = 0; i < world.sceneryCount; ++i)
             {
                 // x se losuje z pasu [roadHalf, okraj] a strana zvlast -> vozovka volna
                 const float side = (rand01() < 0.5f) ? -1.0f : 1.0f;
@@ -439,7 +513,7 @@ public:
                 // do jedne davky. Drive se stridalo (i % 3), takze nejdelsi run
                 // byl 2 a neslouclo se prakticky nic.
                 // Retezeni builderu: scale se aplikuje v mesh prostoru PRED translate.
-                const bool ball = i < (SceneRenderables::kSceneryCount / 3);
+                const bool ball = i < (world.sceneryCount / 3);
                 Mtx4 model;
                 if (ball) {
                     model = Mtx4::Identity().translate(x, s, z).scale(s);
@@ -483,11 +557,12 @@ public:
 
         LogicState logicState;
 
-        logicState.scene.camera = Camera::Demo(45);
+        logicState.scene.camera = Camera::Demo(config.fovDeg);
+        logicState.scene.camera.nearZ = config.nearZ;
 
         // vetsi svet potrebuje dal polozenou far rovinu (default kamery je 100);
-        // pri scale 1 je hodnota shodna s defaultem - zadna zmena chovani
-        logicState.scene.camera.farZ = WorldParams::kCameraFarZ;
+        // config.farZ == 0 znamena "dopocitej z meritka sveta"
+        logicState.scene.camera.farZ = (config.farZ > 0.0f) ? config.farZ : world.cameraFarZ;
 
         setupDemoResources(logicState.scene);
 

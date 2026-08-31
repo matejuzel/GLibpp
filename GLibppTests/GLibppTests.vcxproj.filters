@@ -32,6 +32,9 @@
     <ClCompile Include="src\test_clipping.cpp">
       <Filter>Zdrojové soubory</Filter>
     </ClCompile>
+    <ClCompile Include="src\test_config.cpp">
+      <Filter>Zdrojové soubory</Filter>
+    </ClCompile>
     <ClCompile Include="src\test_texture.cpp">
       <Filter>Zdrojové soubory</Filter>
     </ClCompile>

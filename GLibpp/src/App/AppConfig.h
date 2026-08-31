@@ -1,0 +1,367 @@
+﻿#pragma once
+
+// Runtime konfigurace spuštění. Čte se z INI souboru, který NENÍ v gitu -
+// každý stroj má svůj (viz skill glib-detect-machine: notebook a desktop mají
+// jiný panel, jiný rozumný world scale i jiný smysl vsyncu).
+//
+// Když soubor neexistuje, vytvoří se s defaulty a komentáři. První spuštění po
+// klonu tedy funguje bez zásahu a uživatel hned vidí, co lze nastavit. Smazání
+// souboru = obnovení defaultů.
+//
+// Co v configu ZÁMĚRNĚ není:
+//  - volba render backendu. Je to compile-time rozhodnutí: makro
+//    RENDER_BACKEND_* v App.h vybírá typ, kterým se instancuje Renderer<Device>
+//    (CRTP, žádný vtable, žádné runtime přepínání - viz CLAUDE.md). Config ho
+//    proto jen VYPISUJE do vygenerovaného souboru jako komentář, aby bylo vidět,
+//    s čím je binárka přeložená.
+//
+// Parsování je záměrně bez závislostí (ruční INI) a locale-independentní přes
+// std::from_chars - std::stof by na české locale spadlo na desetinné tečce.
+
+#include "FragmentShaderId.h"
+
+#include <charconv>
+#include <cstdint>
+#include <fstream>
+#include <iostream>
+#include <string>
+#include <string_view>
+
+struct AppConfig {
+
+    // ---- [window] ----
+    uint32_t width = 800;
+    uint32_t height = 600;
+
+    // primary | secondary | <index> | jméno zařízení (\\.\DISPLAY1);
+    // rozlišuje se až v App (potřebuje WindowWin32::getMonitorInfoList)
+    std::string monitor = "primary";
+
+    bool fullscreen = false;
+    bool maximized = false;
+    bool hideCursor = false;
+
+    // ---- [timing] ----
+    float logicHz = 60.0f;
+
+    // false = render vlákno nečeká na DwmFlush. Bez vsync stropu je vidět
+    // skutečný výkon backendu místo 60 / 200 FPS podle panelu.
+    bool vsync = true;
+
+    // ---- [world] ----
+    // 1..WorldParams::kScaleMax; určuje rozlohu terénu, délku aleje sloupů
+    // a počet rozeseté scenérie. Pole handlů ve SceneRenderables jsou
+    // nadimenzovaná na kScaleMax, takže scale je runtime hodnota.
+    uint32_t worldScale = 8;
+    uint32_t terrainSeed = 20260829u;
+    float terrainAmplitude = 6.0f;
+    float terrainUvRepeat = 16.0f;
+
+    // ---- [camera] ----
+    float fovDeg = 45.0f;
+    float nearZ = 0.01f;
+    float farZ = 0.0f;   // 0 = dopočítat z world scale (WorldParams::cameraFarZ)
+
+    // ---- [scene] ----
+    float clearGray = 0.4f;
+
+    // ---- [diag] ----
+    GLibpp::Render::FragmentShaderId panelShader = GLibpp::Render::FragmentShaderId::TexturedAniso;
+    GLibpp::Render::FragmentShaderId capturePanelShader = GLibpp::Render::FragmentShaderId::Textured;
+    bool cudaDiagnostics = true;
+    bool interpClampLog = true;
+
+    // Jméno přeloženého backendu - jen pro komentář ve vygenerovaném souboru.
+    // Předává se zvenčí (Device::kBackendName), aby AppConfig nezávisel na
+    // pořadí includů vůči makrům RENDER_BACKEND_* v App.h.
+    std::string backendLabel = "?";
+
+    // Načte config; když neexistuje, vytvoří ho s defaulty a vrátí je.
+    // Hledá se stejným fallbackem jako assety (spuštění z korene repa i z GLibpp/).
+    static AppConfig loadOrCreate(const char* backendLabel, const char* fileName = "glibpp.ini")
+    {
+        AppConfig cfg;
+        cfg.backendLabel = backendLabel ? backendLabel : "?";
+
+        std::string path = fileName;
+        if (!std::ifstream(path).good()) {
+            const std::string up = std::string("../") + fileName;
+            if (std::ifstream(up).good()) path = up;
+        }
+
+        std::ifstream in(path);
+        if (!in.good()) {
+            // první spuštění (nebo uživatel config smazal) - vytvoř defaultní
+            if (cfg.save(fileName))
+                std::cout << "config: vytvoren " << fileName << " s defaulty" << std::endl;
+            else
+                std::cout << "config: " << fileName << " nelze vytvorit, jedu na defaultech" << std::endl;
+            return cfg;
+        }
+
+        cfg.parse(in, path);
+        std::cout << "config: nacten " << path << std::endl;
+        return cfg;
+    }
+
+    // Zapíše aktuální hodnoty i s komentáři. Vrací false při chybě I/O
+    // (spuštění pak jede na defaultech - config je pohodlí, ne podmínka běhu).
+    bool save(const std::string& path) const
+    {
+        std::ofstream out(path, std::ios::trunc);
+        if (!out.good()) return false;
+
+        out << "# GLibpp - konfigurace spusteni. Soubor NENI v gitu.\n"
+            << "# Smazani = obnoveni defaultu (pri dalsim spusteni se vytvori znovu).\n"
+            << "#\n"
+            << "# Render backend v tomto souboru NENI: voli se makrem RENDER_BACKEND_*\n"
+            << "# v App.h pri prekladu (CRTP, zadne runtime prepinani).\n"
+            << "# Tato binarka je prelozena s backendem: " << backendLabel << "\n"
+            << "\n"
+            << "[window]\n"
+            << "width = " << width << "\n"
+            << "height = " << height << "\n"
+            << "# monitor: primary | secondary | <index 0,1,..> | jmeno zarizeni (\\\\.\\DISPLAY1)\n"
+            << "monitor = " << monitor << "\n"
+            << "fullscreen = " << boolText(fullscreen) << "\n"
+            << "maximized = " << boolText(maximized) << "\n"
+            << "hideCursor = " << boolText(hideCursor) << "\n"
+            << "\n"
+            << "[timing]\n"
+            << "logicHz = " << logicHz << "\n"
+            << "# vsync = false -> render vlakno neceka na DwmFlush; teprve pak je\n"
+            << "# videt skutecny vykon backendu misto stropu panelu (60 / 200 FPS)\n"
+            << "vsync = " << boolText(vsync) << "\n"
+            << "\n"
+            << "[world]\n"
+            << "# 1..8 - rozloha terenu, delka aleje sloupu, pocet scenerie.\n"
+            << "# Roste kvadraticky: 8 je stress test pro CUDA, DIB v Debugu na nem poleze.\n"
+            << "scale = " << worldScale << "\n"
+            << "terrainSeed = " << terrainSeed << "\n"
+            << "terrainAmplitude = " << terrainAmplitude << "\n"
+            << "terrainUvRepeat = " << terrainUvRepeat << "\n"
+            << "\n"
+            << "[camera]\n"
+            << "fovDeg = " << fovDeg << "\n"
+            << "nearZ = " << nearZ << "\n"
+            << "# farZ = 0 -> dopocita se z world scale\n"
+            << "farZ = " << farZ << "\n"
+            << "\n"
+            << "[scene]\n"
+            << "# odstin pozadi (clear), 0..1\n"
+            << "clearGray = " << clearGray << "\n"
+            << "\n"
+            << "[diag]\n"
+            << "# shader: Solid | Lambert | UvDebug | Textured | TexturedBilinear | TexturedAniso | TexturedLit\n"
+            << "panelShader = " << shaderName(panelShader) << "\n"
+            << "# capture panely (zrcadlo + hloubka) - nearest je u diagnostiky spravnejsi\n"
+            << "capturePanelShader = " << shaderName(capturePanelShader) << "\n"
+            << "cudaDiagnostics = " << boolText(cudaDiagnostics) << "\n"
+            << "interpClampLog = " << boolText(interpClampLog) << "\n";
+
+        return out.good();
+    }
+
+    // ---- parsování ----
+    // Oddělené od I/O, aby šlo testovat nad std::istringstream bez souboru.
+    void parse(std::istream& in, const std::string& origin = "<stream>")
+    {
+        std::string section;
+        std::string line;
+        uint32_t lineNo = 0;
+
+        while (std::getline(in, line))
+        {
+            ++lineNo;
+
+            // komentář od # nebo ; do konce řádku
+            const size_t hash = line.find_first_of("#;");
+            if (hash != std::string::npos) line.erase(hash);
+
+            std::string_view sv = trim(line);
+            if (sv.empty()) continue;
+
+            if (sv.front() == '[') {
+                const size_t end = sv.find(']');
+                if (end == std::string_view::npos) { warn(origin, lineNo, "sekce bez ]"); continue; }
+                section = std::string(trim(sv.substr(1, end - 1)));
+                continue;
+            }
+
+            const size_t eq = sv.find('=');
+            if (eq == std::string_view::npos) { warn(origin, lineNo, "radek bez ="); continue; }
+
+            const std::string_view key = trim(sv.substr(0, eq));
+            const std::string_view val = trim(sv.substr(eq + 1));
+
+            if (!apply(section, key, val))
+                warn(origin, lineNo, "neznamy klic [" + section + "] " + std::string(key));
+        }
+
+        validate();
+    }
+
+private:
+
+    // true = klíč rozpoznán (i když hodnota byla vadná - to hlásí parseXxx samo)
+    bool apply(const std::string& section, std::string_view key, std::string_view val)
+    {
+        if (section == "window") {
+            if (key == "width")      return readUint(val, width, "width");
+            if (key == "height")     return readUint(val, height, "height");
+            if (key == "monitor")    { monitor = std::string(val); return true; }
+            if (key == "fullscreen") return readBool(val, fullscreen, "fullscreen");
+            if (key == "maximized")  return readBool(val, maximized, "maximized");
+            if (key == "hideCursor") return readBool(val, hideCursor, "hideCursor");
+            return false;
+        }
+        if (section == "timing") {
+            if (key == "logicHz") return readFloat(val, logicHz, "logicHz");
+            if (key == "vsync")   return readBool(val, vsync, "vsync");
+            return false;
+        }
+        if (section == "world") {
+            if (key == "scale")            return readUint(val, worldScale, "scale");
+            if (key == "terrainSeed")      return readUint(val, terrainSeed, "terrainSeed");
+            if (key == "terrainAmplitude") return readFloat(val, terrainAmplitude, "terrainAmplitude");
+            if (key == "terrainUvRepeat")  return readFloat(val, terrainUvRepeat, "terrainUvRepeat");
+            return false;
+        }
+        if (section == "camera") {
+            if (key == "fovDeg") return readFloat(val, fovDeg, "fovDeg");
+            if (key == "nearZ")  return readFloat(val, nearZ, "nearZ");
+            if (key == "farZ")   return readFloat(val, farZ, "farZ");
+            return false;
+        }
+        if (section == "scene") {
+            if (key == "clearGray") return readFloat(val, clearGray, "clearGray");
+            return false;
+        }
+        if (section == "diag") {
+            if (key == "panelShader")        return readShader(val, panelShader, "panelShader");
+            if (key == "capturePanelShader") return readShader(val, capturePanelShader, "capturePanelShader");
+            if (key == "cudaDiagnostics")    return readBool(val, cudaDiagnostics, "cudaDiagnostics");
+            if (key == "interpClampLog")     return readBool(val, interpClampLog, "interpClampLog");
+            return false;
+        }
+        return false;
+    }
+
+    // Vadná hodnota nechá pole na defaultu a řekne to - spuštění nikdy nepadá
+    // na configu (radši default a hlášku než neběžící demo).
+    static bool readUint(std::string_view v, uint32_t& dst, const char* name)
+    {
+        uint32_t out = 0;
+        const auto r = std::from_chars(v.data(), v.data() + v.size(), out);
+        if (r.ec != std::errc{} || r.ptr != v.data() + v.size()) {
+            std::cout << "config: " << name << " = '" << v << "' neni cele cislo, nechavam default" << std::endl;
+            return true;
+        }
+        dst = out;
+        return true;
+    }
+
+    static bool readFloat(std::string_view v, float& dst, const char* name)
+    {
+        float out = 0.0f;
+        const auto r = std::from_chars(v.data(), v.data() + v.size(), out);
+        if (r.ec != std::errc{} || r.ptr != v.data() + v.size()) {
+            std::cout << "config: " << name << " = '" << v << "' neni cislo, nechavam default" << std::endl;
+            return true;
+        }
+        dst = out;
+        return true;
+    }
+
+    static bool readBool(std::string_view v, bool& dst, const char* name)
+    {
+        if (v == "true" || v == "1" || v == "yes" || v == "on") { dst = true; return true; }
+        if (v == "false" || v == "0" || v == "no" || v == "off") { dst = false; return true; }
+        std::cout << "config: " << name << " = '" << v << "' neni true/false, nechavam default" << std::endl;
+        return true;
+    }
+
+    static bool readShader(std::string_view v, GLibpp::Render::FragmentShaderId& dst, const char* name)
+    {
+        using Id = GLibpp::Render::FragmentShaderId;
+        if (v == "Solid")            { dst = Id::Solid; return true; }
+        if (v == "Lambert")          { dst = Id::Lambert; return true; }
+        if (v == "UvDebug")          { dst = Id::UvDebug; return true; }
+        if (v == "Textured")         { dst = Id::Textured; return true; }
+        if (v == "TexturedBilinear") { dst = Id::TexturedBilinear; return true; }
+        if (v == "TexturedAniso")    { dst = Id::TexturedAniso; return true; }
+        if (v == "TexturedLit")      { dst = Id::TexturedLit; return true; }
+        std::cout << "config: " << name << " = '" << v << "' neni znamy shader, nechavam default" << std::endl;
+        return true;
+    }
+
+    static const char* shaderName(GLibpp::Render::FragmentShaderId id)
+    {
+        using Id = GLibpp::Render::FragmentShaderId;
+        switch (id) {
+        case Id::Solid:            return "Solid";
+        case Id::Lambert:          return "Lambert";
+        case Id::UvDebug:          return "UvDebug";
+        case Id::Textured:         return "Textured";
+        case Id::TexturedBilinear: return "TexturedBilinear";
+        case Id::TexturedAniso:    return "TexturedAniso";
+        case Id::TexturedLit:      return "TexturedLit";
+        default:                   return "Lambert";
+        }
+    }
+
+    // Ořeže hodnoty do rozsahů, ve kterých engine nepadne. Meze jsou tady,
+    // ne v readXxx, protože závisí na vztahu mezi klíči (např. nearZ < farZ).
+    void validate()
+    {
+        clampUint(width, 64u, 16384u, "width");
+        clampUint(height, 64u, 16384u, "height");
+        clampUint(worldScale, 1u, 8u, "world scale");   // strop = WorldParams::kScaleMax
+        clampFloat(logicHz, 1.0f, 1000.0f, "logicHz");
+        clampFloat(fovDeg, 10.0f, 170.0f, "fovDeg");
+        clampFloat(nearZ, 0.0001f, 1000.0f, "nearZ");
+        clampFloat(clearGray, 0.0f, 1.0f, "clearGray");
+        clampFloat(terrainAmplitude, 0.0f, 1000.0f, "terrainAmplitude");
+        clampFloat(terrainUvRepeat, 0.01f, 10000.0f, "terrainUvRepeat");
+
+        // farZ == 0 je platná hodnota se zvláštním významem (dopočítat z world
+        // scale), takže se clampuje jen nenulové zadání
+        if (farZ != 0.0f) {
+            clampFloat(farZ, nearZ * 2.0f, 1000000.0f, "farZ");
+        }
+    }
+
+    static void clampUint(uint32_t& v, uint32_t lo, uint32_t hi, const char* name)
+    {
+        if (v < lo || v > hi) {
+            std::cout << "config: " << name << " = " << v << " mimo rozsah "
+                      << lo << ".." << hi << ", orezano" << std::endl;
+            v = (v < lo) ? lo : hi;
+        }
+    }
+
+    static void clampFloat(float& v, float lo, float hi, const char* name)
+    {
+        if (!(v >= lo) || !(v <= hi)) {   // pokryje i NaN
+            std::cout << "config: " << name << " = " << v << " mimo rozsah "
+                      << lo << ".." << hi << ", orezano" << std::endl;
+            v = (!(v >= lo)) ? lo : hi;
+        }
+    }
+
+    static const char* boolText(bool v) { return v ? "true" : "false"; }
+
+    static std::string_view trim(std::string_view s)
+    {
+        const char* ws = " \t\r\n";
+        const size_t b = s.find_first_not_of(ws);
+        if (b == std::string_view::npos) return {};
+        const size_t e = s.find_last_not_of(ws);
+        return s.substr(b, e - b + 1);
+    }
+
+    static void warn(const std::string& origin, uint32_t line, const std::string& what)
+    {
+        std::cout << "config: " << origin << ":" << line << " - " << what << " (ignoruji)" << std::endl;
+    }
+};

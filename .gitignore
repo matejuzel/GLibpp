@@ -43,3 +43,7 @@ Makefile
 *.tmp
 *.bak
 *.old
+
+# Runtime konfigurace spusteni (AppConfig) - kazdy stroj ma svou.
+# Kdyz soubor chybi, aplikace si ho pri startu vytvori s defaulty.
+glibpp.ini

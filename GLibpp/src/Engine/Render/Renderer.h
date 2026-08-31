@@ -46,6 +46,31 @@ namespace GLibpp::Render {
         uint32_t height = 0;
     };
 
+    // Nastaveni rendereru, ktera nejsou stavem sceny. Plni je App z configu
+    // (AppConfig) a Renderer si drzi kopii - zadna zavislost enginu na App
+    // vrstve, zadne citani configu za behu.
+    //
+    // Proc ne do Scene: Scene je stav SVETA publikovany 60x/s a interpolovany
+    // kazdy frame. Volba shaderu ani vsync do nej nepatri (nemely by co delat
+    // ve Slerpu) a Scene by kvuli nim zbytecne tloustla.
+    struct RenderSettings {
+        // vsync: false = render vlakno neceka na DwmFlush. Teprve bez stropu
+        // panelu je videt skutecny vykon backendu (viz skill glib-detect-machine)
+        bool vsync = true;
+
+        // 1x/s vypis pocitadel clampu interpolacni alfy (zaseky logiky)
+        bool interpClampLog = true;
+
+        // odstin pozadi (clear)
+        float clearGray = 0.4f;
+
+        // shader assetoveho panelu a shader capture panelu (zrcadlo + hloubka).
+        // Capture panely maji default nearest zamerne: u diagnostiky je
+        // pixel-exaktni pohled spravnejsi nez vyhlazeny.
+        FragmentShaderId panelShader = FragmentShaderId::TexturedAniso;
+        FragmentShaderId capturePanelShader = FragmentShaderId::Textured;
+    };
+
     template <typename Device>
     class Renderer {
 
@@ -72,9 +97,11 @@ namespace GLibpp::Render {
         // ---- draw command stream ----
         // kapacita command listu: zakladni scena emituje ~40 commandu, zbytek
         // se odviji od meritka sveta (sloupy + scenerie - kazda instance je
-        // jeden command); pri preteceni DrawList v release tise zahazuje
+        // jeden command); pri preteceni DrawList v release tise zahazuje.
+        // Meritko je runtime, takze se dimenzuje na KAPACITU poli ve
+        // SceneRenderables (nejhorsi pripad), ne na aktualni pocet.
         static constexpr size_t kDrawListCapacity =
-            128 + SceneRenderables::kColumnCount + SceneRenderables::kSceneryCount;
+            128 + SceneRenderables::kColumnCapacity + SceneRenderables::kSceneryCapacity;
 
         using DrawCmd = DrawCommand<Device>;
 
@@ -106,16 +133,21 @@ namespace GLibpp::Render {
 
         float logicHz;
 
+        // nastaveni z configu (viz RenderSettings) - kopie, cte se jen odsud
+        RenderSettings settings;
+
         BufferedLogicState& logicStateBuffered;
         Core::RunState running;
 
     public:
 
-        Renderer(Platform::WindowWin32& window, Assets::ResourceManager& resources, BufferedLogicState& logicStateBuffered, float logicHz)
+        Renderer(Platform::WindowWin32& window, Assets::ResourceManager& resources, BufferedLogicState& logicStateBuffered, float logicHz,
+                 const RenderSettings& settings = RenderSettings{})
             : device(window)
 			, viewport{ 0, 0, window.getClientWidth(), window.getClientHeight() }
 			, resources(resources)
             , logicHz(logicHz)
+            , settings(settings)
             , logicStateBuffered(logicStateBuffered)
         {
             auto width = window.getClientWidth();
@@ -275,19 +307,28 @@ namespace GLibpp::Render {
                 timer1Hz.tickAndDispatchAction([&](double dt) {
                     device.getWindow().postMessageSetTitle(Device::kBackendName, timer, frameIndex);
                     if (interpClampHi || interpClampLo) {
-                        std::cout << "Interp clamp/s: t>1: " << interpClampHi << " | t<0: " << interpClampLo << std::endl;
+                        if (settings.interpClampLog) {
+                            std::cout << "Interp clamp/s: t>1: " << interpClampHi << " | t<0: " << interpClampLo << std::endl;
+                        }
                         interpClampHi = 0; interpClampLo = 0;
                     }
                 });
 
                 // Synchronizace s kompozitorem: DwmFlush() blokuje do dalsi kompozice (vblank),
-                // takze snimky jdou na obrazovku v pravidelnem rytmu refresh rate monitoru
-                if (FAILED(DwmFlush()))
+                // takze snimky jdou na obrazovku v pravidelnem rytmu refresh rate monitoru.
+                //
+                // Vypnuti (config [timing] vsync = false) je merici rezim: bez stropu
+                // panelu ukaze titulek skutecny vykon backendu. Pozor, pak se toci
+                // naprazdno na 100 % jednoho jadra - neni to rezim pro bezne pouzivani.
+                if (settings.vsync)
                 {
-                    // fallback kdyz DWM neni k dispozici: pevny pacing na logicHz
-                    timerSyncV.tick();
-                    timerSyncV.waitUntilNextStep();
-                    timerSyncV.dispatchAction([](double dt) {});
+                    if (FAILED(DwmFlush()))
+                    {
+                        // fallback kdyz DWM neni k dispozici: pevny pacing na logicHz
+                        timerSyncV.tick();
+                        timerSyncV.waitUntilNextStep();
+                        timerSyncV.dispatchAction([](double dt) {});
+                    }
                 }
             }
 
@@ -318,7 +359,7 @@ namespace GLibpp::Render {
             drawList.setView(scene.camera.calculateViewMatrix());
             drawList.setProjection(Mtx4::Perspective(scene.camera.fovRad, viewport.computeAspectRatio(), scene.camera.nearZ, scene.camera.farZ));
             drawList.setViewport(viewport);
-            drawList.clear(Color::Grayscale(0.4f));
+            drawList.clear(Color::Grayscale(settings.clearGray));
 
             // world matice se pocitaji jednou a sdili je mesh i axis command
             const Mtx4 carM = scene.car.getCarMatrix();
@@ -342,7 +383,7 @@ namespace GLibpp::Render {
             // trojuhelniku; proto texturu nesou male panely a vlna zustava dratena
             // staticky asset ma filtracni urovne (RIP-map), takze anizotropni
             // filtr - drzi detail i kdyz je panel v perspektive zkoseny
-            drawList.setShader(FragmentShaderId::TexturedAniso);
+            drawList.setShader(settings.panelShader);
             drawList.setTexture(scene.renderables.panelTexture);
             drawList.drawMesh(Mtx4::Identity(), scene.renderables.texPanel);
 
@@ -355,7 +396,7 @@ namespace GLibpp::Render {
             // takze pixel-exaktni pohled na framebuffer je spravnejsi nez
             // vyhlazeny (a filtrace tri panelu naraz je v Debugu nad rozpoctem
             // framu - zmereno, 4 tapy na pixel stahly 60 -> 31 FPS)
-            drawList.setShader(FragmentShaderId::Textured);
+            drawList.setShader(settings.capturePanelShader);
             drawList.setTexture(scene.renderables.fbTexture);
             drawList.drawMesh(carM, scene.renderables.fbPanel);
 
@@ -371,14 +412,19 @@ namespace GLibpp::Render {
 
             // alej sloupu z .obj (data/models) - jedna geometrie v residency
             // kreslena vickrat, pozice nesou localTransform instanci; poradi
-            // vuci autu nehraje roli, vzajemne zakryti resi depth buffer
-            for (const auto& column : scene.renderables.columns)
-                drawList.drawMesh(Mtx4::Identity(), column);
+            // vuci autu nehraje roli, vzajemne zakryti resi depth buffer.
+            //
+            // Iteruje se podle COUNTU, ne pres cele pole: meritko sveta je
+            // runtime, takze za countem jsou INVALID handly. Ty by sice
+            // drawInstance tise preskocil, ale kazdy by pritom prerusil
+            // slucovaci run v submitMeshRun a rozbil davkovani.
+            for (uint32_t i = 0; i < scene.renderables.columnCount; ++i)
+                drawList.drawMesh(Mtx4::Identity(), scene.renderables.columns[i]);
 
-            // rozeseta scenerie rozsahleho sveta (koule + kvadry) - pole je
-            // pri GLIB_WORLD_SCALE == 1 prazdne a smycka se nevykona
-            for (const auto& obj : scene.renderables.scenery)
-                drawList.drawMesh(Mtx4::Identity(), obj);
+            // rozeseta scenerie rozsahleho sveta (koule + kvadry) - pri
+            // scale == 1 je sceneryCount nula a smycka se nevykona
+            for (uint32_t i = 0; i < scene.renderables.sceneryCount; ++i)
+                drawList.drawMesh(Mtx4::Identity(), scene.renderables.scenery[i]);
 
             // Car
             drawList.drawMesh(carM, scene.renderables.carBody);

@@ -26,14 +26,20 @@ struct SceneRenderables {
 	// alej sloupu z .obj modelu: JEDNA geometrie v residency, kazda instance
 	// ma vlastni pozici zapecenou v localTransform (staticka scenerie, world
 	// matice je pak Identity) - pole je trivialne kopirovatelne, takze Scene
-	// zustava publikovatelna bez alokaci; pocet urcuje meritko sveta
-	static constexpr size_t kColumnCount = WorldParams::kColumnCount;
-	std::array<GLibpp::Assets::MeshInstanceHandle, kColumnCount> columns{};
+	// zustava publikovatelna bez alokaci.
+	//
+	// Meritko sveta je RUNTIME (config), takze pole jsou nadimenzovana na
+	// WorldParams::kScaleMax a skutecne obsazeni nese columnCount/sceneryCount.
+	// Kdo je iteruje, MUSI jit podle countu - za nim jsou INVALID handly.
+	static constexpr size_t kColumnCapacity = WorldParams::kColumnCapacity;
+	std::array<GLibpp::Assets::MeshInstanceHandle, kColumnCapacity> columns{};
+	uint32_t columnCount = 0;
 
 	// rozeseta scenerie rozsahleho sveta (koule + kvadry, sdilene geometrie);
-	// pri GLIB_WORLD_SCALE == 1 je pole prazdne a scena je identicka s puvodni
-	static constexpr size_t kSceneryCount = WorldParams::kSceneryCount;
-	std::array<GLibpp::Assets::MeshInstanceHandle, kSceneryCount> scenery{};
+	// pri scale == 1 je sceneryCount nula a scena je identicka s puvodni
+	static constexpr size_t kSceneryCapacity = WorldParams::kSceneryCapacity;
+	std::array<GLibpp::Assets::MeshInstanceHandle, kSceneryCapacity> scenery{};
+	uint32_t sceneryCount = 0;
 
 	// textura terenu - binduje se commandem SetTexture pro pruchod zeme
 	GLibpp::Assets::TextureHandle terrainTexture = GLibpp::Assets::TEXTURE_HANDLE_INVALID;
