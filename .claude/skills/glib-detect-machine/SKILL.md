@@ -1,0 +1,56 @@
+---
+name: glib-detect-machine
+description: Detects which of the user's two GLibpp dev machines this session runs on and what follows from it - whether GLIB_HAS_CUDA will be defined, the vsync ceiling, the correct verifier-gui -MinLow gate, and which CLAUDE.md measurements are comparable. Use before measuring or comparing performance, before building or switching RENDER_BACKEND_*, before running verifier-gui, and whenever a CUDA, AMD or GPU question depends on the local hardware.
+---
+
+# Na kterém stroji běžíme (GLibpp)
+
+Repo se používá na dvou velmi odlišných strojích a **většina čísel a bran v `CLAUDE.md` platí jen na jednom z nich**. Nejčastější past: `FPS: 60` na notebooku je vsync strop (60 Hz panel), zatímco na desktopu s ~200 Hz panelem by totéž znamenalo těžký propad.
+
+## Použití
+
+Spusť skript:
+
+```powershell
+& ".claude/skills/glib-detect-machine/machine-id.ps1"
+```
+
+Exit **0** = známý stroj, exit **3** = neznámý (vypíše, co doplnit).
+
+Přepínače:
+- `-Json` — strojově čitelný výstup (`machineId` + fingerprint)
+- `-Raw` — jen fingerprint bez interpretace
+- `-CpuOverride "..."` — pouze selftest výstupních větví, ne pro skutečnou identifikaci
+
+Skript nepotřebuje žádné moduly ani instalace — jen `Get-CimInstance` a proměnné prostředí.
+
+## Co skript odpoví
+
+1. **Který stroj to je** — primární klíč je model CPU (`5825U` vs `9700X`), protože to obě mašiny rozliší nejčistěji. `COMPUTERNAME`, GPU, RAM, šasi, rozlišení a Hz se **měří**, netvrdí se z tabulky.
+2. **Jestli půjde CUDA build** — přesně stejnou logikou jako `GLibpp.vcxproj` (`PropertyGroup CudaDetection`): musí existovat `CUDA 13.1.props` v `BuildCustomizations` **a** být neprázdná `CUDA_PATH_V13_1`. Skript hlásí, která z podmínek chybí.
+3. **Který backend je vybraný** ve `App.h` — a upozorní na nesoulad (vybrané `RENDER_BACKEND_CUDA` na stroji bez toolkitu skončí na `#error`).
+4. **Vsync strop a správný prah pro `verifier-gui`** — dopočítaný z reálné refresh rate panelu.
+5. **Které měření je srovnatelné** s čím.
+
+## Známé stroje
+
+| ID | CPU | GPU | CUDA | Panel | Role |
+|---|---|---|---|---|---|
+| `LAPTOP-5825U` | Ryzen 7 5825U (8C/16T) | Radeon iGPU **gfx90c** (Vega 8, 8 CU) | ❌ | 2560×1440 @ **60 Hz** | každodenní vývoj, **měřicí baseline** |
+| `DESKTOP-9700X` | Ryzen 7 9700X | **RTX 5070 Ti**, 64 GB DDR5 | ✅ | ~200 Hz | jediný stroj pro CUDA backend |
+
+`LAPTOP-5825U` je ověřený (2026-08-31). Řádek `DESKTOP-9700X` je zatím **NEOVĚŘENÝ** — složený z toho, co uživatel řekl.
+
+**Při prvním běhu na desktopu:** doplň do tabulky `$machines` v `machine-id.ps1` reálné hodnoty (`COMPUTERNAME`, skutečné Hz, `minLow`) a přepiš pole `verified`.
+
+## Proč na tom záleží
+
+- **Frame pacing.** Baseline pro frame budget je notebook, ne desktop (`CLAUDE.md`, „Debug fill budget"). Měření z desktopu nesmí sloužit jako doklad, že něco stíhá.
+- **CUDA čísla v `CLAUDE.md`** (DIB ~100 FPS / CUDA ~200 FPS, world scale 8, „~200 Hz monitor") jsou **všechna z desktopu**. Na notebooku nejsou reprodukovatelná ani principiálně — není tu NVIDIA.
+- **`verifier-gui` bere `-MinLow 52`** jako default. To je správný prah pro 60Hz notebook. Na 200Hz desktopu je bezcenný a musí se zvednout, jinak brána propustí i těžký regres.
+- **Titulek okna začíná jménem backendu** (`Device::kBackendName`). Je to jediný způsob, jak z běžícího okna poznat, která větev makra se přeložila — a na notebooku to bude vždy `[DIB]`.
+- **Otázky typu „půjde tu Vulkan / OpenCL / HIP"** mají odpověď v `ANALYZA-AMD-BACKEND.md` (platí pro notebook: Vulkan a OpenCL ano, HIP ne — `gfx90c` není ROCm-capable).
+
+## Přidání dalšího stroje
+
+Nový řádek do `$machines` v `machine-id.ps1`: `id`, `match` (regex na model CPU), `desc`, `verified`, `gpuNote`, `minLow` (0 = dopočítat z Hz) a `notes`. Skript pak nový stroj pozná sám a exit přejde z 3 na 0.

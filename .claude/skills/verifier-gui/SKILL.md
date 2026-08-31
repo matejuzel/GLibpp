@@ -7,6 +7,8 @@ description: GUI evidence-capture verifier for GLibpp - build (x64), run the exe
 
 Standardní gate po každé změně kódu. Dva kroky: build, pak měřicí skript.
 
+> **Nejdřív zjisti stroj.** Default `-MinLow 52` je kalibrovaný na 60Hz notebook. Na desktopu s ~200 Hz panelem propustí i těžký regres — prah se tam musí zvednout (~174). Spusť `glib-detect-machine`, který stroj pozná a správný prah dopočítá z reálné refresh rate.
+
 ## 1. Build
 
 ```powershell
