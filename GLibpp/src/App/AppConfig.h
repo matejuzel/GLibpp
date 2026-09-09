@@ -174,6 +174,18 @@ struct AppConfig {
         {
             ++lineNo;
 
+            // UTF-8 BOM na prvním řádku: editory (i PowerShell `Set-Content
+            // -Encoding utf8`) ho přidávají samy. Bez tohoto ořezu by po
+            // odstranění komentáře zůstaly tři bajty BOM, což není prázdný
+            // řádek ani `klic = hodnota` -> hláška "radek bez =".
+            if (lineNo == 1 && line.size() >= 3
+                && static_cast<unsigned char>(line[0]) == 0xEF
+                && static_cast<unsigned char>(line[1]) == 0xBB
+                && static_cast<unsigned char>(line[2]) == 0xBF)
+            {
+                line.erase(0, 3);
+            }
+
             // komentář od # nebo ; do konce řádku
             const size_t hash = line.find_first_of("#;");
             if (hash != std::string::npos) line.erase(hash);

@@ -74,6 +74,16 @@ namespace GLibppTests {
             check(cfg.width == 1024, "mezery kolem = a koncovy komentar neprekazi");
             check(cfg.height == 480, "klic bez mezer kolem = funguje");
             check(cfg.monitor == "\\\\.\\DISPLAY2", "jmeno zarizeni se nacte i s zpetnymi lomitky");
+
+            // UTF-8 BOM na prvnim radku: pridava ho vetsina editoru i
+            // PowerShell (Set-Content -Encoding utf8). Bez oreza zbyly po
+            // odstraneni komentare tri bajty BOM a parser hlasil "radek bez ="
+            // - nalezeno za behu, ne teoreticky.
+            const AppConfig bom = parseText("\xEF\xBB\xBF# komentar\n[window]\nwidth = 1600\n");
+            check(bom.width == 1600, "UTF-8 BOM na prvnim radku parser neprekazi");
+
+            const AppConfig bomKey = parseText("\xEF\xBB\xBF[window]\nwidth = 1600\n");
+            check(bomKey.width == 1600, "BOM rovnou pred [sekci] taky projde");
         }
 
         section("AppConfig - bool varianty");
