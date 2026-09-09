@@ -23,6 +23,10 @@ struct SceneRenderables {
 	// drateny ram kolem zrcadla (obrys fbPanelu, sdili jeho localTransform)
 	GLibpp::Assets::MeshInstanceHandle fbPanelFrame = GLibpp::Assets::MESH_INSTANCE_HANDLE_INVALID;
 
+	// kostel z data/models/kostel.obj - dominanta u vozovky; pozice je zapecena
+	// v localTransform instance (staticka scenerie, world matice Identity)
+	GLibpp::Assets::MeshInstanceHandle church = GLibpp::Assets::MESH_INSTANCE_HANDLE_INVALID;
+
 	// alej sloupu z .obj modelu: JEDNA geometrie v residency, kazda instance
 	// ma vlastni pozici zapecenou v localTransform (staticka scenerie, world
 	// matice je pak Identity) - pole je trivialne kopirovatelne, takze Scene

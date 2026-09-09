@@ -352,6 +352,13 @@ public:
         GLibpp::Assets::ModelImporter importer;
         auto columnMesh = resources.meshRegister(importer.load(objPath).mesh.flipFaces());
 
+        // kostel - proceduralne vygenerovany model (krizovy pudorys, vez se spici,
+        // apsida); 245 vrcholu / 214 facu, ktere ObjLoader rozpada fan triangulaci.
+        // Stejne vinuti jako sloup.obj, tedy taky flipFaces.
+        const char* churchPath = "data/models/kostel.obj";
+        if (!std::ifstream(churchPath).good()) churchPath = "../data/models/kostel.obj";
+        auto churchMesh = resources.meshRegister(importer.load(churchPath).mesh.flipFaces());
+
         // textura panelu - dekoduje ji Windows (GDI+), stejny fallback cesty jako model
         const char* texPath = "data/textures/tex.jpg";
         if (!std::ifstream(texPath).good()) texPath = "../data/textures/tex.jpg";
@@ -456,6 +463,30 @@ public:
             const float startZ = (world.scale == 1)
                 ? -20.0f
                 : -(world.terrainExtent * 0.5f - 10.0f);
+
+            // Kostel stoji vedle vozovky, fasadou s vezi k vychozi pozici auta
+            // (model ma vez na -z, takze bez rotace miri celem proti kamere).
+            // Pozice se skaluje se svetem: na fixni pozici by pri scale 8 stal
+            // prakticky na kapote a jako 31 j. vysoka hmota blizko kamery by
+            // sezral pulku fill rozpoctu (zmereno: 11 -> 6 FPS).
+            //
+            // Spodni mez u x drzi odstup od volneho pruhu vozovky i pri malem
+            // meritku (|x| musi byt > roadHalf, jinak by kostel stal na ceste);
+            // spodni mez u z zajisti, ze je od startu videt, ne az za horizontem.
+            float churchX = -(world.terrainExtent * 0.10f);
+            if (churchX > -(world.roadHalf + 14.0f)) churchX = -(world.roadHalf + 14.0f);
+
+            float churchZ = world.terrainExtent * 0.12f;
+            if (churchZ < 14.0f) churchZ = 14.0f;
+
+            // Zapusteni o 0,3 j. skryva spaltu na zvlnenem terenu - auto ani
+            // scenerie s terenem nekoliduji, vsechno stoji na rovine y=0
+            // (stejne omezeni jako u rozesete scenerie).
+            scene.renderables.church = resources.meshInstanceRegister(
+                churchMesh,
+                Mtx4::Identity().translate(churchX, -0.3f, churchZ),
+                Color(196, 188, 172),   // teply kamen - odlisi kostel od sedych sloupu
+                false);
 
             // pole ma kapacitu na kScaleMax, plni se jen prvnich columnCount
             scene.renderables.columnCount = uint32_t(world.columnCount);

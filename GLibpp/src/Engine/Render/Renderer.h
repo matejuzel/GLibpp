@@ -421,6 +421,9 @@ namespace GLibpp::Render {
             for (uint32_t i = 0; i < scene.renderables.columnCount; ++i)
                 drawList.drawMesh(Mtx4::Identity(), scene.renderables.columns[i]);
 
+            // kostel - dominanta u vozovky (pozice je v localTransform instance)
+            drawList.drawMesh(Mtx4::Identity(), scene.renderables.church);
+
             // rozeseta scenerie rozsahleho sveta (koule + kvadry) - pri
             // scale == 1 je sceneryCount nula a smycka se nevykona
             for (uint32_t i = 0; i < scene.renderables.sceneryCount; ++i)
