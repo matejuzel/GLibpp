@@ -29,6 +29,7 @@
 #include "RunState.h"
 #include "TimeManager.h"
 #include "ZeroAllocStateHistory.h"
+#include "SnapshotInterpolation.h"
 #include <iterator>
 #include <utility>
 #include "Mathematics.h"
@@ -268,39 +269,40 @@ namespace GLibpp::Render {
                 // 1. Vizualni cas = aktualni cas minus rezerva (viz kInterpDelayTicks)
                 double visualTime = timer.sinceStart() - timer.getFixedDelta() * kInterpDelayTicks;
 
-                // 2. Snapshot interpolace: z historie vybereme dvojici stavu, ktera
-                //    visualTime skutecne obklopuje. Zaciname u nejnovejsiho paru; kdyz je
-                //    visualTime starsi nez starsi clen paru, posuneme se o krok do minulosti.
-                //    Mimo okno historie (start, dlouhy zasek) se t nize clampne.
-                const LogicState* older = &logicStateHistory.get(1);
-                const LogicState* newer = &logicStateHistory.get(0);
-                for (size_t age = 1; age + 1 < logicStateHistory.capacity(); ++age)
+                // 2. Snapshot interpolace: dvojici stavu kolem visualTime a alfu vybere
+                //    Core::selectSnapshotPair (cista funkce, kontrakt je u ni). Bere jen
+                //    stavy, ktere do historie skutecne prisly - sloty s vychozi hodnotou
+                //    se do interpolace nedostanou ani pri startu.
+                if (logicStateHistory.size() > 0)
                 {
-                    if (visualTime >= logicStateHistory.get(age).tickInfo.lastLogicTick) break;
-                    older = &logicStateHistory.get(age + 1);
-                    newer = &logicStateHistory.get(age);
+                    const Core::SnapshotPair pick = Core::selectSnapshotPair(
+                        logicStateHistory,
+                        [](const LogicState& s) { return s.tickInfo.lastLogicTick; },
+                        visualTime);
+
+                    // logujeme jen skutecne zaseky logiky (chybejici stav > pul ticku);
+                    // drobne pretece alfy se tise orizne - cout na render vlakne je drahy
+                    if (pick.alphaRaw >= 1.5) std::cout << "Zaskub: t = " << pick.alphaRaw << std::endl;
+                    if (pick.alphaRaw > 1.0) ++interpClampHi; else if (pick.alphaRaw < 0.0) ++interpClampLo;
+
+                    const LogicState& older = logicStateHistory.get(pick.olderAge);
+                    const LogicState& newer = logicStateHistory.get(pick.newerAge);
+
+                    if (pick.olderAge == pick.newerAge)
+                    {
+                        // jediny stav v historii - neni co interpolovat
+                        logicStateInterpolated.scene = newer.scene;
+                    }
+                    else
+                    {
+                        logicStateInterpolated.scene = Slerp(
+                            older.scene,
+                            newer.scene,
+                            static_cast<float>(pick.alpha)
+                        );
+                    }
                 }
-
-                // 3. Casove znacky vybraneho paru (ochrana proti deleni nulou)
-                double timeOlder = older->tickInfo.lastLogicTick;
-                double stateDelta = newer->tickInfo.lastLogicTick - timeOlder;
-                if (stateDelta <= 0.0001) {
-                    stateDelta = timer.getFixedDelta(); // fallback (start, duplicitni stavy)
-                }
-
-                // 4. Vypocet alfa na zaklade skutecneho rozpeti vybraneho paru
-                double t = (visualTime - timeOlder) / stateDelta;
-                // logujeme jen skutecne zaseky logiky (chybejici stav > pul ticku);
-                // drobne pretece t se tise clampne - cout na render vlakne je drahy
-                if (t >= 1.5) std::cout << "Zaskub: t = " << t << std::endl;
-                if (t > 1.0) ++interpClampHi; else if (t < 0.0) ++interpClampLo;
-                double tClamped = std::clamp(t, 0.0, 1.0);
-
-                logicStateInterpolated.scene = Slerp(
-                    older->scene,
-                    newer->scene,
-                    static_cast<float>(tClamped)
-                );
+                // jinak jeste zadny stav neprisel: kresli se vychozi Scene (nic v ni neni)
 
                 renderFrame(logicStateInterpolated.scene, ++frameIndex);
 

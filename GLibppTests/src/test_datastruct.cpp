@@ -302,6 +302,22 @@ namespace {
             check(h.get(0) == 42 && h.get(1) == 1,
                 "historie: advance_and_get_current vraci novy aktualni slot a starsi stavy nenici");
         }
+        {
+            // size() = kolik stavu do historie skutecne prislo; pocatecni vypln
+            // slotu (vychozi i z konstruktoru) se nepocita
+            ZeroAllocStateHistory<int, 3> h;
+            ZeroAllocStateHistory<int, 3> filled(7);
+            check(h.size() == 0 && filled.size() == 0,
+                "historie: nova historie ma size() 0, at uz je vyplnena cimkoli");
+
+            h.advance_and_load_current(1);
+            check(h.size() == 1, "historie: po jednom vlozeni je size() 1");
+            h.advance_and_get_current() = 2;
+            check(h.size() == 2, "historie: vlozeni pres advance_and_get_current se pocita take");
+
+            for (int i = 3; i <= 8; ++i) h.advance_and_load_current(i);
+            check(h.size() == 3, "historie: size() se zastavi na kapacite");
+        }
     }
 
     // ---- AtomicMailbox ----

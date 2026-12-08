@@ -230,6 +230,9 @@
     <ClInclude Include="src\Engine\Core\RunState.h">
       <Filter>Zdrojové soubory\Engine\Core</Filter>
     </ClInclude>
+    <ClInclude Include="src\Engine\Core\SnapshotInterpolation.h">
+      <Filter>Zdrojové soubory\Engine\Core</Filter>
+    </ClInclude>
     <ClInclude Include="src\Engine\Core\TimeManager.h">
       <Filter>Zdrojové soubory\Engine\Core</Filter>
     </ClInclude>

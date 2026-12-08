@@ -38,6 +38,7 @@ $history = "$core\Datastruct\ZeroAllocStateHistory.h"
 $mailbox = "$core\Datastruct\AtomicMailbox.h"
 $runState = "$core\RunState.h"
 $registry = "$core\Datastruct\StableRegistry.h"
+$snapshot = "$core\SnapshotInterpolation.h"
 
 $mutations = @(
     @{ Name = "triple buffer: publish bez priznaku cerstvosti"; File = $tripleBuffer; Edits = @(
@@ -59,6 +60,44 @@ $mutations = @(
     @{ Name = "historie: ring se posouva opacnym smerem"; File = $history; Edits = @(
         @{ Old = 'head = (head + 1) % N;'
            New = 'head = (head + N - 1) % N;' }) },
+
+    @{ Name = "historie: size() neni omezena kapacitou"; File = $history; Edits = @(
+        @{ Old = 'if (count < N) ++count;'
+           New = '++count;' }) },
+
+    @{ Name = "historie: nova historie se hlasi jako plna"; File = $history; Edits = @(
+        @{ Old = 'size_t count = 0; // kolik'
+           New = 'size_t count = N; // kolik' }) },
+
+    @{ Name = "vyber stavu: hledani dvojice se zastavi obracene"; File = $snapshot; Edits = @(
+        @{ Old = 'if (visualTime >= timeOfAge(age)) break;'
+           New = 'if (visualTime < timeOfAge(age)) break;' }) },
+
+    @{ Name = "vyber stavu: hledani nedojde k nejstarsi dvojici"; File = $snapshot; Edits = @(
+        @{ Old = 'for (size_t age = 1; age + 1 < count; ++age)'
+           New = 'for (size_t age = 1; age + 2 < count; ++age)' }) },
+
+    @{ Name = "vyber stavu: alfa merena od novejsiho stavu"; File = $snapshot; Edits = @(
+        @{ Old = '? (visualTime - timeOlder) / span'
+           New = '? (timeOfAge(newer) - visualTime) / span' }) },
+
+    @{ Name = "vyber stavu: alfa se neorezava"; File = $snapshot; Edits = @(
+        @{ Old = 'SnapshotPair{ older, newer, std::clamp(raw, 0.0, 1.0), raw };'
+           New = 'SnapshotPair{ older, newer, raw, raw };' }) },
+
+    @{ Name = "vyber stavu: chybi ochrana proti deleni nulou"; File = $snapshot; Edits = @(
+        @{ Old = 'const double raw = (span > 0.0)'
+           New = 'const double raw = (span == span)' }) },
+
+    @{ Name = "vyber stavu: jediny stav se paruje se slotem bez stavu"; File = $snapshot; Edits = @(
+        @{ Old = 'if (count < 2) return SnapshotPair{};'
+           New = ';' }) },
+
+    # puvodni chyba doslova: do vyberu sly vsechny sloty historie, i ty,
+    # do kterych jeste zadny stav neprisel
+    @{ Name = "vyber stavu: bere celou kapacitu historie, ne jen vlozene stavy"; File = $snapshot; Edits = @(
+        @{ Old = 'const size_t count = history.size();'
+           New = 'const size_t count = history.capacity();' }) },
 
     @{ Name = "mailbox: consume schranku nevyprazdni"; File = $mailbox; Edits = @(
         @{ Old = 'uint64_t bits = slot.exchange(0, std::memory_order_acquire);'

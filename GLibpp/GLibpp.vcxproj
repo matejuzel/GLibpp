@@ -44,6 +44,7 @@
     <ClInclude Include="src\Engine\Core\Datastruct\ZeroAllocTripleBuffer.h" />
     <ClInclude Include="src\Engine\Core\Input\Input.h" />
     <ClInclude Include="src\Engine\Core\RunState.h" />
+    <ClInclude Include="src\Engine\Core\SnapshotInterpolation.h" />
     <ClInclude Include="src\Engine\Geometry\Camera.h" />
     <ClInclude Include="src\Engine\Geometry\Mesh.h" />
     <ClInclude Include="src\Engine\Geometry\MeshFactory.h" />
