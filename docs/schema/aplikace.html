@@ -135,7 +135,7 @@
 
 <h1>GLibpp – schéma aplikace</h1>
 <p class="lead">Jak je softwarový renderer poskládaný, co na čem závisí a kudy teče jeden snímek.
-Zachycuje <strong>současný stav</strong> kódu (commit <code>27ddf1a</code>, 8. 12. 2026) a červeně vyznačuje místa,
+Zachycuje <strong>současný stav</strong> kódu (commit <code>0d01fec</code>, 8. 12. 2026) a červeně vyznačuje místa,
 která analýza označila za problém. Kliknutím na blok nebo buňku matice se pod schématem zobrazí podrobnosti.</p>
 
 <div class="tabs" role="tablist">
@@ -179,7 +179,7 @@ která analýza označila za problém. Kliknutím na blok nebo buňku matice se 
     <button class="blk" data-id="physics" style="left:630px;top:470px;width:160px;height:112px"><span class="loc">183 ř.</span><b>Physics</b><small>BicycleModel</small><small>BicycleParams</small></button>
     <button class="blk" data-id="platform" style="left:830px;top:470px;width:250px;height:112px"><span class="loc">731 ř.</span><b>Platform / Win32</b><small>WindowWin32 · ImageLoaderWin32</small><small>Win32DC</small><small>okno, zprávy, raw input, GDI+</small></button>
 
-    <button class="blk" data-id="core" style="left:130px;top:640px;width:460px;height:100px"><span class="loc">903 ř.</span><b>Core</b><small>TimeManager · RunState · Input / Keyboard · Keymap</small><small>ZeroAllocTripleBuffer · ZeroAllocStateHistory · AtomicMailbox · StableRegistry</small></button>
+    <button class="blk" data-id="core" style="left:130px;top:640px;width:460px;height:100px"><span class="loc">1052 ř.</span><b>Core</b><small>TimeManager · RunState · Input / Keyboard · Keymap · selectSnapshotPair</small><small>ZeroAllocTripleBuffer · ZeroAllocStateHistory · AtomicMailbox · StableRegistry</small></button>
     <button class="blk" data-id="math" style="left:610px;top:640px;width:470px;height:100px"><span class="loc">1321 ř.</span><b>Math</b><small>Mtx4 · Vec4 · Quaternion · Mathematics</small><small>globální namespace, bez závislostí</small></button>
 
     <svg class="arrows" viewBox="0 0 1100 760" aria-hidden="true">
@@ -262,7 +262,7 @@ která analýza označila za problém. Kliknutím na blok nebo buňku matice se 
       <h3>Render vlákno</h3>
       <div class="sub"><code>Renderer::runLoop</code> · bez omezení, takt dává <code>DwmFlush</code> · priorita ABOVE_NORMAL</div>
       <div class="item"><b>Zařízení (backend)</b>Vlastní <code>Device</code>: render targety, residency geometrie a textur, pracovní buffery.</div>
-      <div class="item"><b>Historie stavů</b><code>ZeroAllocStateHistory</code>, 3 poslední stavy. Slouží jen tomuto vláknu.</div>
+      <div class="item"><b>Historie stavů</b><code>ZeroAllocStateHistory</code>, 3 poslední stavy. Slouží jen tomuto vláknu. Ví, kolik stavů do ní skutečně přišlo; do interpolace jdou jen ty.</div>
       <div class="item"><b>Interpolace</b>Vizuální čas = teď − 2 ticky; vybere dvojici stavů, která ho obklopuje, a zavolá <code>Slerp(Scene)</code>.</div>
       <div class="item"><b>Draw list</b>Každý snímek se znovu postaví a přehraje do zařízení. Pevná kapacita, žádné alokace.</div>
       <div class="item bad"><b>Zařízení žije na dvou vláknech</b>Zařízení a oba targety vytvoří konstruktor Rendereru na hlavním vlákně, při resize se znovu vytvářejí na render vlákně a ruší se zase na hlavním. U DIB a CUDA to projde; backend s kontextem vázaným na vlákno (plánovaný OpenGL) se do toho nevejde.</div>
@@ -297,7 +297,7 @@ která analýza označila za problém. Kliknutím na blok nebo buňku matice se 
   <div class="lane">Render vlákno – jeden snímek</div>
   <ol class="flow">
     <li class="render"><span class="n">4</span><h3>Příjem</h3>Vybere případný požadavek na resize (přealokuje targety). Když je v triple bufferu nový stav, zařadí ho do historie.<div class="files">Renderer.h (runLoop) · AtomicMailbox.h · ZeroAllocStateHistory.h</div></li>
-    <li class="render"><span class="n">5</span><h3>Interpolace</h3>Vizuální čas se drží 2 ticky za simulací. Z historie se vybere dvojice stavů kolem něj, spočítá se alfa z jejich časových značek a <code>Slerp(Scene)</code> vyrobí stav pro tento snímek (kamera lineárně, natočení auta sféricky).<div class="files">Renderer.h · Scene.h · Car.h · Camera.h · Quaternion.h</div></li>
+    <li class="render"><span class="n">5</span><h3>Interpolace</h3>Vizuální čas se drží 2 ticky za simulací. Čistá funkce <code>selectSnapshotPair</code> vybere z historie dvojici stavů kolem něj a spočítá alfu z jejich časových značek; <code>Slerp(Scene)</code> pak vyrobí stav pro tento snímek (kamera lineárně, natočení auta sféricky). Dokud je v historii jediný stav, použije se přímo.<div class="files">Renderer.h · SnapshotInterpolation.h · Scene.h · Car.h · Camera.h · Quaternion.h</div></li>
     <li class="render"><span class="n">6</span><h3>Stavba draw listu</h3><code>buildDrawList</code> převede scénu na lineární seznam příkazů: nastavení targetů, matic a viewportu, <code>Clear</code>, a pak po průchodech <code>SetShader</code> / <code>SetTexture</code> + <code>DrawMesh</code>; nakonec osy.<div class="files">Renderer.h · DrawCommand.h</div><div class="warn">! Tahle metoda je součást enginu, ale je to natvrdo zapsané demo (terén, panely, sloupy, kostel, auto, kola). Shader a texturu průchodu určuje ručně ona, ne data scény.</div></li>
     <li class="render"><span class="n">7</span><h3>Přehrání (submit)</h3>Příkazy jdou přes tabulku funkcí do zařízení. Souvislé úseky <code>DrawMesh</code> se stejným meshem se sloučí do jedné dávky; přitom se z <code>ResourceManager</code>u dohledá instance (mesh, lokální transformace, barva).<div class="files">Renderer.h (submitMeshRun) · DeviceBase.h</div><div class="warn">! Sloučí se jen to, co jde v seznamu za sebou. Výkon tak závisí na pořadí, v jakém demo instance vytvořilo; engine sám neřadí.</div></li>
     <li class="render"><span class="n">8</span><h3>Backend: vrcholy</h3>Každý vrchol meshe se vynásobí maticí MVP, dostane kód polohy vůči zornému jehlanu (outcode), vydělí se <code>w</code> a převede do pixelů.<div class="files">DIB: DeviceDIB.h (rasterizeMesh) · CUDA: RasterizerCUDA.cu</div></li>
@@ -409,7 +409,7 @@ která analýza označila za problém. Kliknutím na blok nebo buňku matice se 
       f: ['WindowWin32.h/.cpp', 'ImageLoaderWin32.h', 'Win32DC.h – RAII obal HDC, nepoužitý'],
       n: [['note', 'WindowWin32.h includuje TimeManager.h z Core, aby složil text titulku s FPS.'], ['note', 'Návratové hodnoty Win32 volání se většinou nekontrolují.']] },
     core: { t: 'Core', d: 'Obecné stavební kameny bez znalosti renderu: čas, stav běhu, klávesnice a datové struktury pro předávání dat mezi vlákny.',
-      f: ['TimeManager.h – pevný krok, statistiky FPS, přesné čekání', 'RunState.h', 'Input/Input.h (Keyboard), Input/Keymap.h', 'Datastruct/ZeroAllocTripleBuffer.h, ZeroAllocStateHistory.h, AtomicMailbox.h, StableRegistry.h'],
+      f: ['TimeManager.h – pevný krok, statistiky FPS, přesné čekání', 'RunState.h', 'SnapshotInterpolation.h – výběr dvojice stavů a alfy pro interpolaci (čistá funkce)', 'Input/Input.h (Keyboard), Input/Keymap.h', 'Datastruct/ZeroAllocTripleBuffer.h, ZeroAllocStateHistory.h, AtomicMailbox.h, StableRegistry.h'],
       n: [['note', 'TimeManager.h a Keymap.h includují <windows.h>, Core tedy není nezávislé na platformě.']] },
     math: { t: 'Math', d: 'Matice 4×4, čtyřsložkový vektor, kvaternion a drobné funkce. Typy jsou záměrně v globálním jmenném prostoru. Na ničem dalším nezávisí.',
       f: ['Mtx4.h/.cpp', 'Vec4.h/.cpp', 'Quaternion.h', 'Mathematics.h'],
@@ -479,7 +479,7 @@ která analýza označila za problém. Kliknutím na blok nebo buňku matice se 
     'Render>App': ['Renderer.h → Scene.h'],
     'Render>Assets': ['DrawCommand.h → ResourceHandles.h', 'Renderer.h → ResourceManager.h'],
     'Render>Backend/Common': ['Renderer.h → DeviceBase.h', 'Renderer.h → DeviceContext.h', 'Renderer.h → DeviceTargetBase.h'],
-    'Render>Core': ['Renderer.h → AtomicMailbox.h', 'Renderer.h → RunState.h', 'Renderer.h → StableRegistry.h', 'Renderer.h → TimeManager.h', 'Renderer.h → ZeroAllocStateHistory.h'],
+    'Render>Core': ['Renderer.h → AtomicMailbox.h', 'Renderer.h → RunState.h', 'Renderer.h → SnapshotInterpolation.h', 'Renderer.h → StableRegistry.h', 'Renderer.h → TimeManager.h', 'Renderer.h → ZeroAllocStateHistory.h'],
     'Render>Geometry': ['Renderer.h → Camera.h', 'Renderer.h → Mesh.h', 'Renderer.h → MeshFactory.h'],
     'Render>Math': ['DrawCommand.h → Mtx4.h', 'Renderer.h → Mathematics.h', 'Renderer.h → Mtx4.h', 'Renderer.h → Vec4.h'],
     'Render>Platform': ['Renderer.h → WindowWin32.h']

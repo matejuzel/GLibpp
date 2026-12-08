@@ -3,7 +3,7 @@
 Evidence toho, co je potřeba udělat, aby se projekt posouval ke kvalitnímu enginu.
 Položky vycházejí z [analýzy z 8. 12. 2026](analyzy/2026-12-08-kvalita-a-architektura.md); sloupec *Zdroj* odkazuje na její nález nebo řádek tabulky chyb, kde je zdůvodnění.
 
-**Stav k:** 2026-12-08, commit `27ddf1a`. Hotovo: Chyba-1, Chyba-4, Chyba-5, Build-6, Test-2. Rozpracováno: Build-7.
+**Stav k:** 2026-12-08, commit `0d01fec`. Hotovo: Chyba-1, Chyba-4, Chyba-5, Chyba-15, Build-6, Test-2, Test-3. Rozpracováno: Build-7.
 
 ## Jak backlog číst
 
@@ -27,11 +27,10 @@ Položky P1 bez závislostí – dají se dělat hned a nezávisle na sobě:
 | Build-1 | Jeden seznam include cest a společná nastavení |
 | Dokumentace-1 | Struktura a pravidla dokumentace |
 | Test-1 | Referenční obrázky z `DeviceDIB` bez okna |
-| Test-3 | Výběr dvojice stavů a alfy jako čistá funkce s testem |
 | Test-6 | Dávkování jako samostatná funkce s testem |
 | Stabilita-1 | Rozhodnout a zapsat, jak se zachází s chybami a hlášením |
 
-Čtyři testové položky jsou podmínkou pro skoro všechno ve skupinách Engine a Registr.
+Testové položky jsou podmínkou pro skoro všechno ve skupinách Engine a Registr; Test-2 a Test-3 už hotové jsou.
 `Build-1` je malý a odemyká `Engine-9` (rotující krychle), která má přijít co nejdřív.
 
 ## Rozhodnutí, na která se čeká
@@ -76,6 +75,7 @@ Položky P1 bez závislostí – dají se dělat hned a nezávisle na sobě:
 | Chyba-12 | (Nvidia) `-0.0f` v atomickém minimu hloubky | P3 | – | chyba 8 | otevřeno |
 | Chyba-13 | (Nvidia) Kontrolovat chyby spuštění kernelů; opravit komentář a růst scratch bufferu pod čekajícími kernely | P3 | Stabilita-1 | chyby 9, 10 | otevřeno |
 | Chyba-14 | (Nvidia) `DeviceTargetCUDA` při selhání alokace na GPU nevyhodí výjimku, jen se označí `broken`. `StableRegistry::reset` proto při změně velikosti okna nahradí funkční target rozbitým; silná záruka z Chyba-4 se na CUDA nevztahuje. Buď má konstruktor házet, nebo má `targetResizeImpl` nový target zkontrolovat a starý ponechat | P3 | Stabilita-1 | review 2026-12-08 | otevřeno |
+| Chyba-15 | Při startu se do interpolace dostávaly sloty historie, do kterých žádný stav nepřišel (výchozí `Scene`, čas 0). Když render vlákno začne dřív než zhruba 3 ticky po startu hodin, první snímky byly prázdné nebo smíchané z výchozí a skutečné kamery. U dema to zakrývalo dlouhé načítání assetů; klient bez načítání (Engine-9) by to viděl. Oprava: historie ví, kolik stavů přijala (`size()`), a výběr bere jen ty; jediný stav se použije přímo | P2 | Test-3 | nalezeno při Test-3 | hotovo 2026-12-08, commit `0d01fec`; hlídá test „start“ a mutace „bere celou kapacitu historie“ |
 
 ## Test – testy stávajícího chování
 
@@ -85,13 +85,14 @@ Musí existovat dřív, než začnou refaktory ve skupinách Engine a Registr.
 |---|---|---|---|---|---|
 | Test-1 | Referenční obrázky: malá scéna vykreslená přes `DeviceDIB` bez okna (zařízení jde vytvořit už dnes) a porovnaná s uloženým obrazem. Pokryje vertex stage, ořezávání, hloubku a shadery dohromady | P1 | – | nález 5 | otevřeno |
 | Test-2 | Testy datových struktur: `ZeroAllocTripleBuffer`, `ZeroAllocStateHistory`, `AtomicMailbox`, `StableRegistry`, `RunState` | P1 | – | mezery v testech | hotovo 2026-12-08, commit `27ddf1a`: 73 kontrol v `test_datastruct.cpp`; průkaznost hlídá `GLibppTests/mutace.ps1` (14 úmyslných chyb, všechny zachyceny) |
-| Test-3 | Výběr dvojice stavů a výpočet alfy vytáhnout z `Renderer::runLoop` do čisté funkce a otestovat (start, zpoždění, duplicitní značky) | P1 | – | nález 9 | otevřeno |
+| Test-3 | Výběr dvojice stavů a výpočet alfy vytáhnout z `Renderer::runLoop` do čisté funkce a otestovat (start, zpoždění, duplicitní značky) | P1 | – | nález 9 | hotovo 2026-12-08, commit `0d01fec`: `Core::selectSnapshotPair` v `SnapshotInterpolation.h`, 29 kontrol v `test_interpolation.cpp`, 7 úmyslných chyb v `mutace.ps1` (další 2 pro `size()` historie). Při tom nalezena a opravena Chyba-15 |
 | Test-4 | Přidat `ObjLoader` do testovacího projektu: záporné indexy, tvary `v/vt/vn`, vějíř, CRLF, chybné vstupy | P2 | – | mezery v testech | otevřeno |
 | Test-5 | Testy `BicycleModel`, `Car` a `Camera`: brzda bez přestřelení, interpolace přes hranici úhlu, konečná ICR matice | P2 | – | mezery v testech | otevřeno |
 | Test-6 | Přehrání draw listu a slučování do dávek vytáhnout jako samostatnou funkci a otestovat proti falešnému zařízení | P1 | – | nález 9 | otevřeno |
 | Test-7 | Doplňky: `M·M⁻¹ ≈ I`, shadery `TexturedLit` a `TexturedBilinear`, ořez sousedních trojúhelníků přes near rovinu až do rasterizace | P3 | Test-1 | mezery v testech | otevřeno |
 | Test-8 | (Nvidia) Sestavení trojúhelníku a pořadí atomického minima jako sdílený kód testovatelný na hostiteli; srovnání CUDA proti DIB s tolerancí | P3 | Test-1 | mezery v testech | otevřeno |
 | Test-9 | `AppConfig`: chybějící soubor se vytvoří s výchozími hodnotami a zapsaný soubor se načte zpět se stejnými hodnotami (`save` → `parse`). Výběr obrazovky (`smallest`, `primary`, `secondary`, index, jméno) vytáhnout z `App` jako čistou funkci nad seznamem monitorů a otestovat | P2 | – | dotaz autora 2026-12-08 | otevřeno |
+| Test-10 | Test celé cesty bez okna: publikované stavy → krok snímku → pixely. Pokryje napojení ve smyčce rendereru (příjem stavu, historie, výběr dvojice, `Slerp`, kreslení), které dnes žádný test nespouští a ověřuje se jen ručně na běžící aplikaci | P2 | Engine-4, Test-1 | mezera zjištěná při Test-3 | otevřeno |
 
 ## Stabilita – vlákna, chyby, hlášení
 
@@ -116,7 +117,7 @@ Další použití enginu (Engine-9, Engine-10) vznikají záměrně dřív než 
 | Engine-1 | Samostatný typ `Handle<Tag>`; `DrawCommand`, `DrawList` a `DeviceContext` přestanou být šablony | P2 | Test-1, Test-6 | nález 2 | otevřeno |
 | Engine-2 | Capture jako příkazy draw listu (`CopyColor`, `CopyDepthGray`) místo `Renderer::captureFrame` | P2 | Test-1 | nález 1 | otevřeno |
 | Engine-3 | Draw list staví hra. `Renderer` bez `Scene.h`, bez demo polí v `RenderSettings`, kapacita draw listu nezávislá na demu | P1 | Test-1, Test-6, Engine-2, Engine-9 | nález 1 | otevřeno |
-| Engine-4 | Časování, vsync, statistiky a interpolace ven z `Renderer::runLoop` | P2 | Test-3 | nález 9 | otevřeno |
+| Engine-4 | Časování, vsync, statistiky a interpolace ven z `Renderer::runLoop`. Kritérium: jeden snímek jde vykonat jako krok s časem na vstupu (bez skutečných hodin, bez čekání na vsync a bez titulku okna), aby ho šlo volat z testu | P2 | Test-3, Test-1, Test-6 | nález 9 | otevřeno |
 | Engine-5 | Hostitel enginu: okno, vlákna, smyčka pevného kroku, publikování a pořadí ukončení z `App` do enginu (`Engine::run<Hra>`) | P1 | Volba-1, Test-2, Test-3, Engine-3, Engine-4; spolu se Stabilita-3, Stabilita-7 | nález 1 | otevřeno |
 | Engine-6 | Příklady z Engine-9 a Engine-10 převést na veřejné rozhraní enginu, stejné, jaké používá demo; žádný už neobchází `Renderer`. Bez toho oddělení není hotové | P1 | Engine-5, Engine-9, Engine-10 | nález 1 | otevřeno |
 | Engine-7 | Demo-specifické kusy z enginu do dema: `Camera::Demo`, koridor v generátoru terénu, text titulku okna | P3 | Engine-5 | nález 1 | otevřeno |
@@ -162,6 +163,37 @@ Přicházejí na řadu až po skupinách výše.
 | Funkce-4 | OpenGL 4.6 backend s hardwarovou rasterizací (akcelerace integrovanou Radeon; poběží i na stroji s Nvidií). Po etapách: kontext + clear + present, geometrie s plochým Lambertem, textury a instancování, capture panely; ověření proti DIB referenčními obrázky s tolerancí | P3 | Stabilita-3, Engine-5, Registr-4, Test-1, Dokumentace-6 | nález 6, Volba-3 | otevřeno |
 | Funkce-5 | Direct3D backend (výhledově). Smysl má až po OpenGL: druhý hardwarový backend ukáže, co je v kontraktu zařízení obecné a co je šité na OpenGL | P3 | Funkce-4 | zájem autora 2026-12-08 | otevřeno |
 
+## Streaming – rozlehlé scény, úrovně detailu a načítání za běhu
+
+Výhledový cíl autora projektu (2026-12-08): rozlehlý svět, kde se okolí kamery kreslí v nejvyšší úrovni detailu a vzdálenější části ve více nižších úrovních; při pohybu backend na pozadí zahazuje úrovně, které už nepotřebuje, a načítá nové, bez znatelného škubání.
+
+Skupiny výše k tomu připraví půdu, ale samy tam nedovedou: dnes se všechno registruje před startem render vlákna, residency v backendech jen roste, načítání je synchronní a celá scéna se každý tik publikuje jako jeden kopírovatelný stav. Položky níže jsou hrubý plán, ne hotový návrh; zpřesní se, až na ně přijde řada. Do té doby platí pravidlo „vytahovat, nenavrhovat dopředu“ – nic z této skupiny se nestaví předem.
+
+**Co z toho plyne už pro dřívější položky** (nestojí to nic navíc, jen se nesmí zavřít dveře):
+
+- `Registr-4` – společná mapa residency se navrhne i s odebráním položky, ne jen s přidáváním.
+- `Registr-3` – renderable odkazuje na asset handlem; nepočítat s tím, že handle znamená právě jeden mesh v jedné kvalitě.
+- `Registr-5` – fasáda načítání vrací handle hned; nesmí slibovat, že data jsou po návratu připravená.
+- `Engine-3` – kapacita draw listu a obsah publikovaného stavu nesmějí růst s velikostí světa.
+- `Engine-5` – hostitel počítá s tím, že vedle logiky a renderu přibudou pracovní vlákna.
+- `Stabilita-1` – pravidla pro chyby musí pokrýt asset, který se za běhu nepodařilo načíst (chyba prostředí, ne programátora).
+
+| ID | Úkol | Priorita | Závisí na | Zdroj | Stav |
+|---|---|---|---|---|---|
+| Streaming-1 | Měření snímku po částech (upload, stavba draw listu, backend) a brána na nejhorší snímek, ne jen na průměr a 1% Low. Bez toho nejde tvrdit „bez škubání“ | P3 | Engine-4 | cíl autora 2026-12-08 | otevřeno |
+| Streaming-2 | Vznik a zánik assetů za běhu: požadavky z logiky jdou frontou na render vlákno; handle se vydá hned a nese stav (načítá se / připraven / selhal); nepřipravený asset se při kreslení přeskočí nebo nahradí nižší úrovní. Konec pravidla „registrace jen před startem“ | P3 | Engine-1, Registr-3, Registr-4, Stabilita-1, Stabilita-3 | odloženo 2026-12-08 | otevřeno |
+| Streaming-3 | Residency s uvolňováním: backend umí geometrii a texturu zahodit a místo znovu použít. Dnes velká pole v DIB i CUDA jen rostou | P3 | Registr-4 | cíl autora 2026-12-08 | otevřeno |
+| Streaming-4 | Nahrávání do backendu po částech s rozpočtem na snímek (čas nebo bajty), aby velký asset nezabral celý snímek | P3 | Streaming-1, Streaming-2 | cíl autora 2026-12-08 | otevřeno |
+| Streaming-5 | Načítání na pozadí: čtení z disku a dekódování na pracovním vlákně, hotová data se předávají frontou. Logické ani render vlákno na disk nečeká | P3 | Streaming-2, Engine-5, Registr-5 | cíl autora 2026-12-08 | otevřeno |
+| Streaming-6 | Předpřipravený formát assetů: binární soubor, který se jen přečte a nahraje (žádné parsování `.obj` za běhu), s úrovněmi detailu spočítanými předem samostatným nástrojem | P3 | Registr-1, Registr-5 | cíl autora 2026-12-08 | otevřeno |
+| Streaming-7 | Úrovně detailu: asset jako řada úrovní, výběr podle velikosti na obrazovce s hysterezí proti přeskakování; u textur načítání nejjemnějších úrovní až na vyžádání | P3 | Registr-3, Streaming-6 | cíl autora 2026-12-08 | otevřeno |
+| Streaming-8 | Terén po dlaždicích s úrovněmi detailu a bez spár mezi sousedními úrovněmi. Přirozený první uživatel streamingu – demo už terén má | P3 | Registr-1, Streaming-3 | cíl autora 2026-12-08 | otevřeno |
+| Streaming-9 | Statický svět mimo publikovaný stav: svět rozdělený na buňky, logika publikuje jen to, co se hýbe. Ořez pohledem po buňkách a instancích dřív, než cokoli dojde do zařízení (dnes se zahazuje až po transformaci vrcholů) | P3 | Engine-3, Registr-3 | cíl autora 2026-12-08 | otevřeno |
+| Streaming-10 | Řízení streamingu: podle polohy a směru pohybu určit, které buňky a úrovně načíst a které zahodit; poloměr zahazování větší než poloměr načítání; strop paměti | P3 | Streaming-2, Streaming-3, Streaming-5, Streaming-7, Streaming-9 | cíl autora 2026-12-08 | otevřeno |
+| Streaming-11 | Přesnost ve velkém světě: souřadnice relativně ke kameře, rozsah hloubky při velkém dohledu | P3 | Funkce-4 | cíl autora 2026-12-08 | otevřeno |
+
+Rozlehlý svět předpokládá hardwarový backend (`Funkce-4`); DIB je už na dnešní scéně vázaný výkonem procesoru.
+
 ## Odloženo
 
 Věci, které se zvažovaly a zatím se dělat nemají. Vrátit se k nim má smysl, až nastane uvedená podmínka.
@@ -170,7 +202,7 @@ Věci, které se zvažovaly a zatím se dělat nemají. Vrátit se k nim má smy
 |---|---|---|
 | Engine jako statická knihovna | Engine je skoro celý v hlavičkách, knihovna by hranici nevynutila; totéž levněji dělá Build-3 | až bude podstatná část enginu v `.cpp` |
 | Řazení příkazů draw listu v enginu | Bezpečné jen uvnitř úseků bez změny stavu a bez drátěných modelů; dnes nic nepřináší | až dávkování přestane stačit pořadí, v jakém hra instance vydává |
-| Fronta životního cyklu assetů (vznik a zánik za běhu) | Nemá uživatele; vyžaduje bezpečné vydávání handlů mezi vlákny a alokaci s uvolňováním | až bude potřeba načítat nebo rušit assety za běhu |
+| Fronta životního cyklu assetů (vznik a zánik za běhu) | Nemá uživatele; vyžaduje bezpečné vydávání handlů mezi vlákny a alokaci s uvolňováním | má výhledového uživatele – vedeno jako Streaming-2 a Streaming-3 |
 | Publikování póz místo herního stavu | Ztratila by se interpolace v prostoru parametrů a hierarchie auto → kola; stačí Engine-3 | pravděpodobně nikdy |
 
 ## Změny
@@ -192,6 +224,9 @@ Věci, které se zvažovaly a zatím se dělat nemají. Vrátit se k nim má smy
 | 2026-12-08 | Test-2 a Chyba-4 hotovo | Testy datových struktur odhalily dvě chyby v `StableRegistry` (`reset()` ničil starý objekt před vytvořením nového; `add()` při výjimce ztratil volný slot); obě opraveny |
 | 2026-12-08 | Přidán `GLibppTests/mutace.ps1` (úmyslné chyby proti testům) a pravidlo o průkaznosti testů v `CLAUDE.md` | Autor projektu chce mít kontrolu průkaznosti testů trvale v repu |
 | 2026-12-08 | Druhé nezávislé review (testy datových struktur, registr, `mutace.ps1`): opraveny nálezy, přidána Chyba-14 | Review ukázalo, že silná záruka `reset()` neplatí pro CUDA target, který při selhání alokace nehází |
+| 2026-12-08 | Přidána skupina Streaming (11 položek, vše P3) a poznámky k Registr-3, Registr-4, Registr-5, Engine-3, Engine-5 a Stabilita-1; fronta životního cyklu assetů přešla z oddílu *Odloženo* do Streaming-2 a Streaming-3 | Autor projektu chce výhledově rozlehlé scény s úrovněmi detailu a načítáním za běhu; dosavadní položky k tomu připraví půdu, ale samy nestačí |
+| 2026-12-08 | Test-3 hotovo; přidána a rovnou opravena Chyba-15 (sloty historie bez stavu v interpolaci při startu). Tím je odblokovaný Engine-4 | Při psaní testů z kontraktu se ukázalo, že start nemá definované chování; oprava je součástí vytažené funkce |
+| 2026-12-08 | Přidán Test-10 (celá cesta bez okna); Engine-4 dostal kritérium „snímek jako krok s časem na vstupu“ a nově závisí i na Test-1 a Test-6 | Po Test-3 zůstalo netestované napojení v `Renderer::runLoop`. Otestovat ho jde až po rozdělení smyčky, a to se má dít pod ochranou referenčních obrázků a testu dávkování |
 
 ## Jak backlog udržovat
 

@@ -49,7 +49,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File GLibppTests\mutace.ps1 -Filt
 
 It rewrites source files while it runs and restores them at the end (also after Ctrl+C, and on its next start after a crash) — do not edit the covered headers or run a second copy while it is running.
 
-A mutation that survives is a hole in the tests. When you add a suite for engine logic, add a mutation for each invariant it pins (a mistake a person could plausibly make: swapped order, a skipped step, the wrong direction), and when you change code that a mutation's `Old` text matches, update the mutation — the script reports it as `NEPLATNA` otherwise. Run it before committing changes to the structures it covers (today: `ZeroAllocTripleBuffer`, `ZeroAllocStateHistory`, `AtomicMailbox`, `RunState`, `StableRegistry`).
+A mutation that survives is a hole in the tests. When you add a suite for engine logic, add a mutation for each invariant it pins (a mistake a person could plausibly make: swapped order, a skipped step, the wrong direction), and when you change code that a mutation's `Old` text matches, update the mutation — the script reports it as `NEPLATNA` otherwise. Run it before committing changes to the structures it covers (today: `ZeroAllocTripleBuffer`, `ZeroAllocStateHistory`, `AtomicMailbox`, `RunState`, `StableRegistry`, `selectSnapshotPair`).
 
 There is no lint config and no CMake — MSBuild + the two `.vcxproj` files are the whole build system. The MSVC toolchain here is Czech-localized, so compiler diagnostics come back in Czech.
 
@@ -83,7 +83,7 @@ This is the central design and everything else follows from it.
 
 They share exactly one thing: `ZeroAllocTripleBuffer<LogicState>`. It is strictly SPSC — the logic thread is the only writer (`publish()`), the render thread the only reader (`update_reader()`). The producer never blocks; the consumer always gets the newest published state and may skip intermediate ones. Do not add a second reader or writer.
 
-Because render rate ≠ logic rate, the renderer **interpolates between two logic states**. It keeps previous/current in a render-thread-local `ZeroAllocStateHistory`, computes alpha from the states' own `tickInfo.lastLogicTick` timestamps, and calls `Slerp(prev, curr, t)`. Both threads share a clock epoch (`TimeManager` constructed with `useGlobalStart=true`) so those timestamps are comparable.
+Because render rate ≠ logic rate, the renderer **interpolates between two logic states**. It keeps the last three states in a render-thread-local `ZeroAllocStateHistory`; the pure function `Core::selectSnapshotPair` (`Engine/Core/SnapshotInterpolation.h`, contract at its declaration, pinned by `test_interpolation.cpp`) picks the two neighbouring states around the visual time and computes alpha from the states' own `tickInfo.lastLogicTick` timestamps, and the renderer calls `Slerp(older, newer, alpha)`. Only states that actually arrived take part (`history.size()`), never a slot still holding its default value — with a single state it is used as is. Both threads share a clock epoch (`TimeManager` constructed with `useGlobalStart=true`) so those timestamps are comparable.
 
 **Consequence for any new scene state:** if you add a field to `Scene` that moves over time, extend the `friend Scene Slerp(...)` in `src/App/Scene.h`. Unhandled fields default to the current state and will visibly stutter. `Scene::Slerp` delegates into the per-type `Lerp`/`Slerp` of `Camera`, `Car`, `CarWheel`, `Vec4`, `Quaternion` — follow that pattern and see the interpolation convention below.
 
@@ -166,7 +166,7 @@ Analyses, decision write-ups and diagrams that should outlive a conversation liv
 
 ### The backlog: `docs/backlog.md`
 
-`docs/backlog.md` is the list of what needs doing — each item has a stable ID made of its group's full name and a number (`Build-`, `Chyba-`, `Test-`, `Stabilita-`, `Engine-`, `Registr-`, `Dokumentace-`, `Funkce-`; decisions are `Volba-`), a priority (P1–P3), the items it depends on and a status. Take the next piece of work from it: the highest-priority item with no open dependency, unless the owner says otherwise. Keep it current as part of the work itself: when an item is finished, set its status to `hotovo` with the date and commit and see what that unblocks; record a newly found problem as a new item with priority, dependencies and source; when a priority or dependency changes, change it there and say why in one sentence. Refer to items by ID in commit messages and summaries.
+`docs/backlog.md` is the list of what needs doing — each item has a stable ID made of its group's full name and a number (`Build-`, `Chyba-`, `Test-`, `Stabilita-`, `Engine-`, `Registr-`, `Dokumentace-`, `Funkce-`, `Streaming-`; decisions are `Volba-`), a priority (P1–P3), the items it depends on and a status. Take the next piece of work from it: the highest-priority item with no open dependency, unless the owner says otherwise. Keep it current as part of the work itself: when an item is finished, set its status to `hotovo` with the date and commit and see what that unblocks; record a newly found problem as a new item with priority, dependencies and source; when a priority or dependency changes, change it there and say why in one sentence. Refer to items by ID in commit messages and summaries.
 
 ### Documentation is part of the work
 
