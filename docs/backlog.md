@@ -3,7 +3,7 @@
 Evidence toho, co je potřeba udělat, aby se projekt posouval ke kvalitnímu enginu.
 Položky vycházejí z [analýzy z 8. 12. 2026](analyzy/2026-12-08-kvalita-a-architektura.md); sloupec *Zdroj* odkazuje na její nález nebo řádek tabulky chyb, kde je zdůvodnění.
 
-**Stav k:** 2026-12-08, commit `0d01fec`. Hotovo: Chyba-1, Chyba-4, Chyba-5, Chyba-15, Build-6, Test-2, Test-3. Rozpracováno: Build-7.
+**Stav k:** 2026-12-08, commit `8b79b38`. Hotovo: Chyba-1, Chyba-4, Chyba-5, Chyba-15, Build-6, Test-2, Test-3, Test-6. Rozpracováno: Build-7.
 
 ## Jak backlog číst
 
@@ -26,11 +26,10 @@ Položky P1 bez závislostí – dají se dělat hned a nezávisle na sobě:
 |---|---|
 | Build-1 | Jeden seznam include cest a společná nastavení |
 | Dokumentace-1 | Struktura a pravidla dokumentace |
-| Test-1 | Referenční obrázky z `DeviceDIB` bez okna |
-| Test-6 | Dávkování jako samostatná funkce s testem |
+| Chyba-8 | Konvence vinutí trojúhelníků a primitiva `MeshFactory` podle ní (odemyká Test-1) |
 | Stabilita-1 | Rozhodnout a zapsat, jak se zachází s chybami a hlášením |
 
-Testové položky jsou podmínkou pro skoro všechno ve skupinách Engine a Registr; Test-2 a Test-3 už hotové jsou.
+Testové položky jsou podmínkou pro skoro všechno ve skupinách Engine a Registr; Test-2, Test-3 a Test-6 už hotové jsou.
 `Build-1` je malý a odemyká `Engine-9` (rotující krychle), která má přijít co nejdřív.
 
 ## Rozhodnutí, na která se čeká
@@ -68,7 +67,7 @@ Testové položky jsou podmínkou pro skoro všechno ve skupinách Engine a Regi
 | Chyba-5 | Chybová cesta v `DeviceTargetDIB`: neinicializovaný `buf`, `GetLastError` až po `ReleaseDC` | P2 | – | chyba 3 | hotovo 2026-12-08, commit `bee0b4a` |
 | Chyba-6 | Matice ICR paprsku je při nulovém rejdu celá NaN a posílá se každý snímek | P2 | – | chyba 4 | otevřeno |
 | Chyba-7 | Mrtvá zóna rychlosti: nad 300 Hz logiky se auto nerozjede vpřed, nad 200 Hz vzad | P3 | – | chyba 6 | otevřeno |
-| Chyba-8 | Definovat konvenci vinutí, srovnat podle ní primitiva `MeshFactory` (krychle a icosan jsou opačně než válec a koule), přidat test vinutí a odstranit `flipFaces()` z míst volání | P2 | – | chyba 7, nález 8 | otevřeno |
+| Chyba-8 | Definovat konvenci vinutí, srovnat podle ní primitiva `MeshFactory` (krychle a icosan jsou opačně než válec a koule), přidat test vinutí a odstranit `flipFaces()` z míst volání | P1 | – | chyba 7, nález 8 | otevřeno |
 | Chyba-9 | `clipTriangle`: přežít NaN a hlídat mez pole při přidávání vrcholů | P3 | – | chyba 5 | otevřeno |
 | Chyba-10 | `Slerp(Car)` vychází ze staršího stavu, takže rejd pro ICR paprsek se neinterpoluje | P3 | – | chyba 12 | otevřeno |
 | Chyba-11 | `ObjLoader`: řádek s BOM, nekontrolovaný zbytek tokenu, kódování cesty | P3 | Test-4 | chyba 13 | otevřeno |
@@ -83,12 +82,12 @@ Musí existovat dřív, než začnou refaktory ve skupinách Engine a Registr.
 
 | ID | Úkol | Priorita | Závisí na | Zdroj | Stav |
 |---|---|---|---|---|---|
-| Test-1 | Referenční obrázky: malá scéna vykreslená přes `DeviceDIB` bez okna (zařízení jde vytvořit už dnes) a porovnaná s uloženým obrazem. Pokryje vertex stage, ořezávání, hloubku a shadery dohromady | P1 | – | nález 5 | otevřeno |
+| Test-1 | Referenční obrázky: malá scéna vykreslená přes `DeviceDIB` bez okna (zařízení jde vytvořit už dnes) a porovnaná s uloženým obrazem. Pokryje vertex stage, ořezávání, hloubku a shadery dohromady | P1 | Chyba-8 | nález 5 | otevřeno |
 | Test-2 | Testy datových struktur: `ZeroAllocTripleBuffer`, `ZeroAllocStateHistory`, `AtomicMailbox`, `StableRegistry`, `RunState` | P1 | – | mezery v testech | hotovo 2026-12-08, commit `27ddf1a`: 73 kontrol v `test_datastruct.cpp`; průkaznost hlídá `GLibppTests/mutace.ps1` (14 úmyslných chyb, všechny zachyceny) |
-| Test-3 | Výběr dvojice stavů a výpočet alfy vytáhnout z `Renderer::runLoop` do čisté funkce a otestovat (start, zpoždění, duplicitní značky) | P1 | – | nález 9 | hotovo 2026-12-08, commit `0d01fec`: `Core::selectSnapshotPair` v `SnapshotInterpolation.h`, 29 kontrol v `test_interpolation.cpp`, 7 úmyslných chyb v `mutace.ps1` (další 2 pro `size()` historie). Při tom nalezena a opravena Chyba-15 |
+| Test-3 | Výběr dvojice stavů a výpočet alfy vytáhnout z `Renderer::runLoop` do čisté funkce a otestovat (start, zpoždění, duplicitní značky) | P1 | – | nález 9 | hotovo 2026-12-08, commit `0d01fec`: `Core::selectSnapshotPair` v `SnapshotInterpolation.h`, 30 kontrol v `test_interpolation.cpp`, 8 úmyslných chyb v `mutace.ps1` (další 2 pro `size()` historie). Při tom nalezena a opravena Chyba-15 |
 | Test-4 | Přidat `ObjLoader` do testovacího projektu: záporné indexy, tvary `v/vt/vn`, vějíř, CRLF, chybné vstupy | P2 | – | mezery v testech | otevřeno |
 | Test-5 | Testy `BicycleModel`, `Car` a `Camera`: brzda bez přestřelení, interpolace přes hranici úhlu, konečná ICR matice | P2 | – | mezery v testech | otevřeno |
-| Test-6 | Přehrání draw listu a slučování do dávek vytáhnout jako samostatnou funkci a otestovat proti falešnému zařízení | P1 | – | nález 9 | otevřeno |
+| Test-6 | Přehrání draw listu a slučování do dávek vytáhnout jako samostatnou funkci a otestovat proti falešnému zařízení | P1 | – | nález 9 | hotovo 2026-12-08, commit `8b79b38`: `Render::submitDrawList` v `DrawListSubmit.h`, 31 kontrol v `test_drawlist.cpp` (včetně 300 náhodných scénářů), 15 úmyslných chyb v `mutace.ps1`. `MeshDrawItem` má vlastní hlavičku. Nově: úsek delší než pracovní pole dávky se rozdělí, místo aby se spoléhalo na velikost pole u volajícího |
 | Test-7 | Doplňky: `M·M⁻¹ ≈ I`, shadery `TexturedLit` a `TexturedBilinear`, ořez sousedních trojúhelníků přes near rovinu až do rasterizace | P3 | Test-1 | mezery v testech | otevřeno |
 | Test-8 | (Nvidia) Sestavení trojúhelníku a pořadí atomického minima jako sdílený kód testovatelný na hostiteli; srovnání CUDA proti DIB s tolerancí | P3 | Test-1 | mezery v testech | otevřeno |
 | Test-9 | `AppConfig`: chybějící soubor se vytvoří s výchozími hodnotami a zapsaný soubor se načte zpět se stejnými hodnotami (`save` → `parse`). Výběr obrazovky (`smallest`, `primary`, `secondary`, index, jméno) vytáhnout z `App` jako čistou funkci nad seznamem monitorů a otestovat | P2 | – | dotaz autora 2026-12-08 | otevřeno |
@@ -227,6 +226,8 @@ Věci, které se zvažovaly a zatím se dělat nemají. Vrátit se k nim má smy
 | 2026-12-08 | Přidána skupina Streaming (11 položek, vše P3) a poznámky k Registr-3, Registr-4, Registr-5, Engine-3, Engine-5 a Stabilita-1; fronta životního cyklu assetů přešla z oddílu *Odloženo* do Streaming-2 a Streaming-3 | Autor projektu chce výhledově rozlehlé scény s úrovněmi detailu a načítáním za běhu; dosavadní položky k tomu připraví půdu, ale samy nestačí |
 | 2026-12-08 | Test-3 hotovo; přidána a rovnou opravena Chyba-15 (sloty historie bez stavu v interpolaci při startu). Tím je odblokovaný Engine-4 | Při psaní testů z kontraktu se ukázalo, že start nemá definované chování; oprava je součástí vytažené funkce |
 | 2026-12-08 | Přidán Test-10 (celá cesta bez okna); Engine-4 dostal kritérium „snímek jako krok s časem na vstupu“ a nově závisí i na Test-1 a Test-6 | Po Test-3 zůstalo netestované napojení v `Renderer::runLoop`. Otestovat ho jde až po rozdělení smyčky, a to se má dít pod ochranou referenčních obrázků a testu dávkování |
+| 2026-12-08 | Test-6 hotovo | Přehrání draw listu a dávkování je samostatná funkce testovaná proti falešnému zařízení |
+| 2026-12-08 | Test-1 nově závisí na Chyba-8; Chyba-8 zvýšena z P2 na P1 | Referenční obrázky pořízené s nejednotným vinutím primitiv by tu chybu zafixovaly a po její opravě by se musely pořizovat znovu |
 
 ## Jak backlog udržovat
 
