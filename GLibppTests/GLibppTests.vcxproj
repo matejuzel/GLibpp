@@ -18,6 +18,7 @@
     <ClCompile Include="src\main.cpp" />
     <ClCompile Include="src\test_clipping.cpp" />
     <ClCompile Include="src\test_config.cpp" />
+    <ClCompile Include="src\test_datastruct.cpp" />
     <ClCompile Include="src\test_math.cpp" />
     <ClCompile Include="src\test_meshfactory.cpp" />
     <ClCompile Include="src\test_rasterizer.cpp" />

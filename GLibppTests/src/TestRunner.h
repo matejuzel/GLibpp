@@ -40,5 +40,6 @@ namespace GLibppTests {
     void runTextureTests();
     void runClippingTests();
     void runConfigTests();
+    void runDataStructTests();
 
 }

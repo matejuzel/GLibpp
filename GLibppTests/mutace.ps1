@@ -1,0 +1,293 @@
+# Mutacni kontrola testu: jsou testy PRUKAZNE?
+#
+# Kazda polozka seznamu nize je jedna umyslna chyba v kodu enginu. Skript ji
+# docasne zanese do zdrojaku, postavi testy a overi, ze aspon jedna kontrola
+# SELZE. Mutace, kterou testy neodhali, znamena diru v testech - ne v kodu.
+# Puvodni soubor se vzdy vrati zpet (i pri chybe nebo preruseni skriptu).
+#
+# Pouziti (z korene repa):
+#   powershell -NoProfile -ExecutionPolicy Bypass -File GLibppTests\mutace.ps1
+#   ... -Filter "registr"      jen mutace, jejichz nazev obsahuje text
+#   ... -List                  jen vypise seznam
+#
+# Trva zhruba 5 s na mutaci (preklad testovaciho projektu). Spoustej pred
+# commitem zmen v otestovanych strukturach a po pridani nove sady testu.
+# Navratovy kod 0 = vsechny mutace zachyceny a puvodni kod prochazi.
+#
+# Pridani mutace: novy zaznam do $mutations. Kazda uprava (Old -> New) musi mit
+# Old v souboru PRESNE JEDNOU; mutace smi mit vic uprav tehoz souboru (Edits).
+# Volit chyby, ktere by clovek opravdu mohl udelat (prohozene poradi, zapomenuty
+# krok, opacny smer), ne nahodny sum - a pokud mozno takove, ktere odhali jen
+# ten test, kvuli kteremu mutace vznikla.
+#
+# Skript musi zustat cisty ASCII: Windows PowerShell 5.1 cte .ps1 bez BOM jako ANSI.
+param(
+    [string]$Filter = "",
+    [switch]$List,
+    [ValidateSet("Debug", "Release")] [string]$Config = "Debug",
+    [int]$TimeoutSeconds = 180,
+    [int]$BuildTimeoutSeconds = 600,
+    [string]$MSBuild = "C:\Program Files\Microsoft Visual Studio\2022\Community\MSBuild\Current\Bin\MSBuild.exe"
+)
+
+$ErrorActionPreference = "Stop"
+
+$core = "GLibpp\src\Engine\Core"
+$tripleBuffer = "$core\Datastruct\ZeroAllocTripleBuffer.h"
+$history = "$core\Datastruct\ZeroAllocStateHistory.h"
+$mailbox = "$core\Datastruct\AtomicMailbox.h"
+$runState = "$core\RunState.h"
+$registry = "$core\Datastruct\StableRegistry.h"
+
+$mutations = @(
+    @{ Name = "triple buffer: publish bez priznaku cerstvosti"; File = $tripleBuffer; Edits = @(
+        @{ Old = 'dirty_idx.exchange(withFresh(producer_idx), std::memory_order_acq_rel)'
+           New = 'dirty_idx.exchange(producer_idx, std::memory_order_acq_rel)' }) },
+
+    @{ Name = "triple buffer: zapisovatel si necha buffer, ktery prave odevzdal"; File = $tripleBuffer; Edits = @(
+        @{ Old = 'producer_idx = stripFresh(dirty_idx.exchange(withFresh(producer_idx), std::memory_order_acq_rel));'
+           New = 'dirty_idx.store(withFresh(producer_idx), std::memory_order_release);' }) },
+
+    @{ Name = "triple buffer: ctenar nesmaze priznak cerstvosti"; File = $tripleBuffer; Edits = @(
+        @{ Old = 'dirty_idx.exchange(consumer_idx, std::memory_order_acq_rel)'
+           New = 'dirty_idx.exchange(withFresh(consumer_idx), std::memory_order_acq_rel)' }) },
+
+    @{ Name = "historie: vek pocitany opacnym smerem"; File = $history; Edits = @(
+        @{ Old = 'return history[(head + N - (age % N)) % N];'
+           New = 'return history[(head + (age % N)) % N];' }) },
+
+    @{ Name = "historie: ring se posouva opacnym smerem"; File = $history; Edits = @(
+        @{ Old = 'head = (head + 1) % N;'
+           New = 'head = (head + N - 1) % N;' }) },
+
+    @{ Name = "mailbox: consume schranku nevyprazdni"; File = $mailbox; Edits = @(
+        @{ Old = 'uint64_t bits = slot.exchange(0, std::memory_order_acquire);'
+           New = 'uint64_t bits = slot.load(std::memory_order_acquire);' }) },
+
+    @{ Name = "mailbox: vyhrava prvni zapis misto posledniho"; File = $mailbox; Edits = @(
+        @{ Old = 'slot.store(std::bit_cast<uint64_t>(value), std::memory_order_release);'
+           New = 'uint64_t empty = 0; slot.compare_exchange_strong(empty, std::bit_cast<uint64_t>(value));' }) },
+
+    @{ Name = "RunState: stop() neni konecny"; File = $runState; Edits = @(
+        @{ Old = 'm_state.store(Stopped, std::memory_order_release);'
+           New = 'm_state.store(NotStarted, std::memory_order_release);' }) },
+
+    @{ Name = "RunState: start() prepise stav bez ohledu na stop()"; File = $runState; Edits = @(
+        @{ Old = 'm_state.compare_exchange_strong(expected, Running,
+            std::memory_order_acq_rel, std::memory_order_acquire);'
+           New = 'm_state.store(Running, std::memory_order_release); (void)expected;' }) },
+
+    @{ Name = "registr: remove() nezvysi generaci"; File = $registry; Edits = @(
+        @{ Old = 'slots[h.index].generation++;'
+           New = ';' }) },
+
+    @{ Name = "registr: isValid() neporovnava generaci"; File = $registry; Edits = @(
+        @{ Old = 'return slot.item != nullptr && slot.generation == h.generation;'
+           New = 'return slot.item != nullptr;' }) },
+
+    @{ Name = "registr: forEach predava handle se spatnou generaci"; File = $registry; Edits = @(
+        @{ Old = 'f(Handle{ i, slots[i].generation }, *slots[i].item);'
+           New = 'f(Handle{ i, 0 }, *slots[i].item);' }) },
+
+    @{ Name = "registr: reset() znici stary objekt driv, nez vytvori novy"; File = $registry; Edits = @(
+        @{ Old = 'void reset(Handle h, Args&&... args) {
+        assert(isValid(h));'
+           New = 'void reset(Handle h, Args&&... args) {
+        assert(isValid(h)); slots[h.index].item.reset();' }) },
+
+    # puvodni chyba doslova: slot se z freeListu odebere a objekt se konstruuje
+    # az potom - pri vyjimce z konstruktoru je slot ztraceny
+    @{ Name = "registr: add() odebere volny slot a teprve pak konstruuje"; File = $registry; Edits = @(
+        @{ Old = 'auto fresh = std::make_unique<T>(std::forward<Args>(args)...);
+
+        uint32_t index;'
+           New = 'uint32_t index;' },
+        @{ Old = 'slots[index].item = std::move(fresh);'
+           New = 'slots[index].item = std::make_unique<T>(std::forward<Args>(args)...);' },
+        @{ Old = 'slots.push_back(Slot{ std::move(fresh), 0 });'
+           New = 'slots.push_back(Slot{ std::make_unique<T>(std::forward<Args>(args)...), 0 });' }) }
+)
+
+$repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
+$exe = Join-Path $repoRoot "x64\$Config\GLibppTests.exe"
+$backupDir = Join-Path $env:TEMP "glibpp-mutace"
+$utf8 = New-Object System.Text.UTF8Encoding $false   # BOM zustava soucasti textu, bajty se nemeni
+
+function Get-Hash([byte[]]$bytes) {
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    try { return [System.BitConverter]::ToString($sha.ComputeHash($bytes)) } finally { $sha.Dispose() }
+}
+
+# ---- zotaveni po prerusenem behu (pred cimkoli jinym, i pred -List) ----
+# Zaloha, ktera tu zbyla, je puvodni obsah souboru. Obnovi se JEN tehdy, kdyz
+# soubor porad obsahuje presne tu mutaci, kterou tam skript nechal - jinak by
+# se prepsaly zmeny, ktere nekdo mezitim udelal.
+if (Test-Path $backupDir) {
+    foreach ($b in @(Get-ChildItem $backupDir -Filter "*.zaloha")) {
+        $pathFile = $b.FullName + ".cesta"
+        $hashFile = $b.FullName + ".mutovano"
+        if (-not (Test-Path $pathFile) -or -not (Test-Path $hashFile)) {
+            Write-Output "POZOR: neuplna zaloha $($b.FullName) - ponechana, zkontroluj rucne (git diff)"
+            continue
+        }
+        $target = [System.IO.File]::ReadAllText($pathFile)
+        $expected = [System.IO.File]::ReadAllText($hashFile)
+        if ((Test-Path $target) -and ((Get-Hash ([System.IO.File]::ReadAllBytes($target))) -eq $expected)) {
+            [System.IO.File]::WriteAllBytes($target, [System.IO.File]::ReadAllBytes($b.FullName))
+            Write-Output "POZOR: obnoven soubor po prerusenem behu: $target"
+            Remove-Item $b.FullName, $pathFile, $hashFile
+        }
+        else {
+            Write-Output "POZOR: $target se od preruseneho behu zmenil - NEOBNOVUJI. Zkontroluj ho (git diff); zaloha: $($b.FullName)"
+            Rename-Item $b.FullName ($b.Name + ".neobnoveno")
+            Remove-Item $pathFile, $hashFile
+        }
+    }
+}
+
+if ($Filter -ne "") { $mutations = @($mutations | Where-Object { $_.Name -like "*$Filter*" }) }
+
+if ($List) {
+    $mutations | ForEach-Object { "{0,-66} {1}" -f $_.Name, $_.File }
+    exit 0
+}
+if ($mutations.Count -eq 0) { Write-Output "Zadna mutace neodpovida filtru '$Filter'"; exit 1 }
+if (-not (Test-Path $MSBuild)) { Write-Output "FAIL: MSBuild nenalezen: $MSBuild (predej -MSBuild)"; exit 1 }
+
+New-Item -ItemType Directory -Force $backupDir | Out-Null
+
+# Spusti proces s casovym limitem; vraci navratovy kod, $null pri prekroceni limitu.
+function Invoke-WithTimeout([string]$file, [string]$arguments, [string]$outFile, [int]$seconds) {
+    $startArgs = @{ FilePath = $file; WorkingDirectory = $repoRoot; NoNewWindow = $true
+                    PassThru = $true; RedirectStandardOutput = $outFile }
+    if ($arguments -ne "") { $startArgs.ArgumentList = $arguments }   # prazdny seznam Start-Process odmitne
+    $p = Start-Process @startArgs
+    $null = $p.Handle   # bez toho PowerShell 5.1 po skonceni procesu nezna ExitCode
+    if (-not $p.WaitForExit($seconds * 1000)) {
+        & taskkill /PID $p.Id /T /F 2>&1 | Out-Null
+        $p.WaitForExit(10000) | Out-Null
+        return $null
+    }
+    $p.WaitForExit()
+    return $p.ExitCode
+}
+
+# 0 = prelozeno; cokoli jineho (i $null pri zaseku) = neprelozeno
+function Invoke-Build {
+    $sln = Join-Path $repoRoot "GLibpp.sln"
+    $buildArgs = "`"$sln`" -t:GLibppTests -p:Configuration=$Config -p:Platform=x64 -v:quiet -nologo"
+    $code = Invoke-WithTimeout $MSBuild $buildArgs (Join-Path $backupDir "build.out") $BuildTimeoutSeconds
+    if ($null -eq $code) { return -1 }
+    return $code
+}
+
+# Vraci objekt { Finished, Fails, Summary }. Zamerne ne hole pole: PowerShell
+# prazdne pole pri navratu z funkce zmeni na $null a jednoprvkove na retezec,
+# takze by "zadna kontrola neselhala" neslo odlisit od "testy nedobehly".
+function Invoke-Tests {
+    $outFile = Join-Path $backupDir "tests.out"
+    $code = Invoke-WithTimeout $exe "" $outFile $TimeoutSeconds
+    if ($null -eq $code) { return @{ Finished = $false; Fails = @(); Summary = "" } }
+
+    $lines = @(Get-Content $outFile)
+    $fails = @($lines | Where-Object { $_ -like "[[]FAIL]*" })
+    # radek "N kontrol, M selhalo" dokazuje, ze runner dobehl az na konec
+    $summary = @($lines | Where-Object { $_ -match "^\d+ kontrol, \d+ selhalo" })
+    $text = ""; if ($summary.Count -gt 0) { $text = $summary[0] }
+    return @{ Finished = ($summary.Count -gt 0); Fails = $fails; Summary = $text }
+}
+
+# ---- vychozi stav: bez prochazejicich testu mutace nic nedokazuji ----
+if ((Invoke-Build) -ne 0) { Write-Output "FAIL: puvodni kod se nepodarilo prelozit - mutace nema smysl poustet"; exit 1 }
+$baseline = Invoke-Tests
+if (-not $baseline.Finished -or $baseline.Fails.Count -gt 0) {
+    Write-Output "FAIL: testy neprochazeji uz na puvodnim kodu - kazda mutace by vypadala jako zachycena"
+    exit 1
+}
+Write-Output ("vychozi stav: " + $baseline.Summary)
+
+$caughtAll = $true
+$index = 0
+
+foreach ($m in $mutations) {
+    $index++
+    $path = Join-Path $repoRoot $m.File
+    $original = [System.IO.File]::ReadAllBytes($path)
+    $text = $utf8.GetString($original)
+    $crlf = $text.Contains("`r`n")
+
+    # vsechny upravy mutace nad textem; kazdy vzor musi sedet presne jednou
+    $mutated = $text
+    $valid = $true
+    foreach ($e in $m.Edits) {
+        # zdrojaky maji CRLF nebo LF podle checkoutu - vzor se prizpusobi souboru
+        $old = $e.Old -replace "`r`n", "`n"
+        $new = $e.New -replace "`r`n", "`n"
+        if ($crlf) { $old = $old -replace "`n", "`r`n"; $new = $new -replace "`n", "`r`n" }
+
+        $first = $mutated.IndexOf($old, [System.StringComparison]::Ordinal)
+        $second = -1
+        if ($first -ge 0) { $second = $mutated.IndexOf($old, $first + 1, [System.StringComparison]::Ordinal) }
+        if ($first -lt 0 -or $second -ge 0) { $valid = $false; break }
+
+        $mutated = $mutated.Substring(0, $first) + $new + $mutated.Substring($first + $old.Length)
+    }
+    if (-not $valid) {
+        Write-Output ("NEPLATNA    | {0} | vzor neni v souboru presne jednou - mutaci je treba opravit" -f $m.Name)
+        $caughtAll = $false
+        continue
+    }
+
+    $mutatedBytes = $utf8.GetBytes($mutated)
+
+    # zaloha: cesta a otisk mutace se zapisuji PRED zalohou samotnou, aby
+    # zotaveni nikdy nenaslo zalohu bez udaju, kam a za jakych podminek patri
+    $backup = Join-Path $backupDir ("{0}.zaloha" -f $index)
+    [System.IO.File]::WriteAllText($backup + ".cesta", $path)
+    [System.IO.File]::WriteAllText($backup + ".mutovano", (Get-Hash $mutatedBytes))
+    [System.IO.File]::WriteAllBytes($backup, $original)
+
+    try {
+        [System.IO.File]::WriteAllBytes($path, $mutatedBytes)
+
+        if ((Invoke-Build) -ne 0) {
+            # mutace, ktera se neprelozi, nic nedokazuje - je treba ji prepsat
+            Write-Output ("NEPRELOZENA | {0}" -f $m.Name)
+            $caughtAll = $false
+        }
+        else {
+            $result = Invoke-Tests
+            if (-not $result.Finished) {
+                Write-Output ("ZACHYCENO   | {0} | testy nedobehly (zasek nebo pad)" -f $m.Name)
+            }
+            elseif ($result.Fails.Count -gt 0) {
+                Write-Output ("ZACHYCENO   | {0} | selhalo kontrol: {1}" -f $m.Name, $result.Fails.Count)
+                Write-Output ("              " + $result.Fails[0])
+            }
+            else {
+                Write-Output ("NEZACHYCENO | {0} | zadna kontrola neselhala - dira v testech" -f $m.Name)
+                $caughtAll = $false
+            }
+        }
+    }
+    finally {
+        [System.IO.File]::WriteAllBytes($path, $original)
+        Remove-Item $backup, ($backup + ".cesta"), ($backup + ".mutovano") -ErrorAction SilentlyContinue
+    }
+}
+
+# puvodni kod musi po vsem zase prochazet
+$cleanBuild = Invoke-Build
+$clean = Invoke-Tests
+$cleanOk = ($cleanBuild -eq 0) -and $clean.Finished -and ($clean.Fails.Count -eq 0)
+
+Write-Output "---"
+if ($cleanOk) { Write-Output ("puvodni kod: build OK, testy prochazeji (" + $clean.Summary + ")") }
+else { Write-Output ("FAIL: puvodni kod po vraceni neprochazi (build {0}, dobehlo {1}, selhalo {2})" -f $cleanBuild, $clean.Finished, $clean.Fails.Count) }
+
+if ($caughtAll -and $cleanOk) {
+    Write-Output ("PASS: vsech {0} mutaci zachyceno" -f $mutations.Count)
+    exit 0
+}
+Write-Output "FAIL: nektera mutace prosla nebo je neplatna - viz vyse"
+exit 1
