@@ -3,7 +3,7 @@
 Evidence toho, co je potřeba udělat, aby se projekt posouval ke kvalitnímu enginu.
 Položky vycházejí z [analýzy z 8. 12. 2026](analyzy/2026-12-08-kvalita-a-architektura.md); sloupec *Zdroj* odkazuje na její nález nebo řádek tabulky chyb, kde je zdůvodnění.
 
-**Stav k:** 2026-12-08, commit `bee0b4a`. Hotovo: Chyba-1, Chyba-5, Build-6. Rozpracováno: Build-7.
+**Stav k:** 2026-12-08, commit `27ddf1a`. Hotovo: Chyba-1, Chyba-4, Chyba-5, Build-6, Test-2. Rozpracováno: Build-7.
 
 ## Jak backlog číst
 
@@ -27,7 +27,6 @@ Položky P1 bez závislostí – dají se dělat hned a nezávisle na sobě:
 | Build-1 | Jeden seznam include cest a společná nastavení |
 | Dokumentace-1 | Struktura a pravidla dokumentace |
 | Test-1 | Referenční obrázky z `DeviceDIB` bez okna |
-| Test-2 | Testy datových struktur |
 | Test-3 | Výběr dvojice stavů a alfy jako čistá funkce s testem |
 | Test-6 | Dávkování jako samostatná funkce s testem |
 | Stabilita-1 | Rozhodnout a zapsat, jak se zachází s chybami a hlášením |
@@ -66,7 +65,7 @@ Položky P1 bez závislostí – dají se dělat hned a nezávisle na sobě:
 | Chyba-1 | Raw input s `RIDEV_INPUTSINK`: klávesy přicházejí i bez fokusu (ESC jinde ukončí aplikaci). Filtrovat podle fokusu a při jeho ztrátě vynulovat stav kláves | P1 | – | chyba 1 | hotovo 2026-12-08, commit `bee0b4a`; ověřeno na běžící aplikaci pěti kontrolami |
 | Chyba-2 | Kontrolovat návratové hodnoty Win32 (`CreateWindowEx`, `GetDC`, `RegisterRawInputDevices`) a mez pole `KEYMAP[vk]` | P2 | – | analýza 08-07, bod 14 | otevřeno |
 | Chyba-3 | `noexcept` kolem konstruktorů, které házejí (`targetCreate`, `targetResize` v DIB, CUDA i `DeviceBase`) | P2 | Chyba-4, Stabilita-1 | chyba 2 | otevřeno |
-| Chyba-4 | `StableRegistry::reset`: nový objekt vytvořit dřív, než se starý zničí. Dnes neškodné, po Chyba-3 by to byla živá chyba | P2 | Test-2 | chyba 11 | otevřeno |
+| Chyba-4 | `StableRegistry::reset`: nový objekt vytvořit dřív, než se starý zničí. Dnes neškodné, po Chyba-3 by to byla živá chyba | P2 | Test-2 | chyba 11 | hotovo 2026-12-08, commit `27ddf1a`; stejná chyba opravena i v `add()`; objekt a generace jsou teď v jednom poli slotů |
 | Chyba-5 | Chybová cesta v `DeviceTargetDIB`: neinicializovaný `buf`, `GetLastError` až po `ReleaseDC` | P2 | – | chyba 3 | hotovo 2026-12-08, commit `bee0b4a` |
 | Chyba-6 | Matice ICR paprsku je při nulovém rejdu celá NaN a posílá se každý snímek | P2 | – | chyba 4 | otevřeno |
 | Chyba-7 | Mrtvá zóna rychlosti: nad 300 Hz logiky se auto nerozjede vpřed, nad 200 Hz vzad | P3 | – | chyba 6 | otevřeno |
@@ -76,6 +75,7 @@ Položky P1 bez závislostí – dají se dělat hned a nezávisle na sobě:
 | Chyba-11 | `ObjLoader`: řádek s BOM, nekontrolovaný zbytek tokenu, kódování cesty | P3 | Test-4 | chyba 13 | otevřeno |
 | Chyba-12 | (Nvidia) `-0.0f` v atomickém minimu hloubky | P3 | – | chyba 8 | otevřeno |
 | Chyba-13 | (Nvidia) Kontrolovat chyby spuštění kernelů; opravit komentář a růst scratch bufferu pod čekajícími kernely | P3 | Stabilita-1 | chyby 9, 10 | otevřeno |
+| Chyba-14 | (Nvidia) `DeviceTargetCUDA` při selhání alokace na GPU nevyhodí výjimku, jen se označí `broken`. `StableRegistry::reset` proto při změně velikosti okna nahradí funkční target rozbitým; silná záruka z Chyba-4 se na CUDA nevztahuje. Buď má konstruktor házet, nebo má `targetResizeImpl` nový target zkontrolovat a starý ponechat | P3 | Stabilita-1 | review 2026-12-08 | otevřeno |
 
 ## Test – testy stávajícího chování
 
@@ -84,7 +84,7 @@ Musí existovat dřív, než začnou refaktory ve skupinách Engine a Registr.
 | ID | Úkol | Priorita | Závisí na | Zdroj | Stav |
 |---|---|---|---|---|---|
 | Test-1 | Referenční obrázky: malá scéna vykreslená přes `DeviceDIB` bez okna (zařízení jde vytvořit už dnes) a porovnaná s uloženým obrazem. Pokryje vertex stage, ořezávání, hloubku a shadery dohromady | P1 | – | nález 5 | otevřeno |
-| Test-2 | Testy datových struktur: `ZeroAllocTripleBuffer`, `ZeroAllocStateHistory`, `AtomicMailbox`, `StableRegistry`, `RunState` | P1 | – | mezery v testech | otevřeno |
+| Test-2 | Testy datových struktur: `ZeroAllocTripleBuffer`, `ZeroAllocStateHistory`, `AtomicMailbox`, `StableRegistry`, `RunState` | P1 | – | mezery v testech | hotovo 2026-12-08, commit `27ddf1a`: 73 kontrol v `test_datastruct.cpp`; průkaznost hlídá `GLibppTests/mutace.ps1` (14 úmyslných chyb, všechny zachyceny) |
 | Test-3 | Výběr dvojice stavů a výpočet alfy vytáhnout z `Renderer::runLoop` do čisté funkce a otestovat (start, zpoždění, duplicitní značky) | P1 | – | nález 9 | otevřeno |
 | Test-4 | Přidat `ObjLoader` do testovacího projektu: záporné indexy, tvary `v/vt/vn`, vějíř, CRLF, chybné vstupy | P2 | – | mezery v testech | otevřeno |
 | Test-5 | Testy `BicycleModel`, `Car` a `Camera`: brzda bez přestřelení, interpolace přes hranici úhlu, konečná ICR matice | P2 | – | mezery v testech | otevřeno |
@@ -189,6 +189,9 @@ Věci, které se zvažovaly a zatím se dělat nemají. Vrátit se k nim má smy
 | 2026-12-08 | Stabilita-7: zvoleno řešení – smyčka zpráv na vlastním vlákně, spolu s Engine-5 | Rozhodnutí autora projektu podle doporučení |
 | 2026-12-08 | Přidán Build-10 (přechod na Visual Studio 2026) | Autor projektu se ptal, zda přejít; zatím ne, podmínkou je ověření CUDA |
 | 2026-12-08 | Nezávislé review dnešních úprav: opraveny jeho nálezy (commit `bee0b4a`); Funkce-4 už na Volba-3 nezávisí, protože volba je rozhodnutá | Review nad necommitnutými změnami |
+| 2026-12-08 | Test-2 a Chyba-4 hotovo | Testy datových struktur odhalily dvě chyby v `StableRegistry` (`reset()` ničil starý objekt před vytvořením nového; `add()` při výjimce ztratil volný slot); obě opraveny |
+| 2026-12-08 | Přidán `GLibppTests/mutace.ps1` (úmyslné chyby proti testům) a pravidlo o průkaznosti testů v `CLAUDE.md` | Autor projektu chce mít kontrolu průkaznosti testů trvale v repu |
+| 2026-12-08 | Druhé nezávislé review (testy datových struktur, registr, `mutace.ps1`): opraveny nálezy, přidána Chyba-14 | Review ukázalo, že silná záruka `reset()` neplatí pro CUDA target, který při selhání alokace nehází |
 
 ## Jak backlog udržovat
 

@@ -135,7 +135,7 @@
 
 <h1>GLibpp – schéma aplikace</h1>
 <p class="lead">Jak je softwarový renderer poskládaný, co na čem závisí a kudy teče jeden snímek.
-Zachycuje <strong>současný stav</strong> kódu (commit <code>bee0b4a</code>, 8. 12. 2026) a červeně vyznačuje místa,
+Zachycuje <strong>současný stav</strong> kódu (commit <code>27ddf1a</code>, 8. 12. 2026) a červeně vyznačuje místa,
 která analýza označila za problém. Kliknutím na blok nebo buňku matice se pod schématem zobrazí podrobnosti.</p>
 
 <div class="tabs" role="tablist">
@@ -410,7 +410,7 @@ která analýza označila za problém. Kliknutím na blok nebo buňku matice se 
       n: [['note', 'WindowWin32.h includuje TimeManager.h z Core, aby složil text titulku s FPS.'], ['note', 'Návratové hodnoty Win32 volání se většinou nekontrolují.']] },
     core: { t: 'Core', d: 'Obecné stavební kameny bez znalosti renderu: čas, stav běhu, klávesnice a datové struktury pro předávání dat mezi vlákny.',
       f: ['TimeManager.h – pevný krok, statistiky FPS, přesné čekání', 'RunState.h', 'Input/Input.h (Keyboard), Input/Keymap.h', 'Datastruct/ZeroAllocTripleBuffer.h, ZeroAllocStateHistory.h, AtomicMailbox.h, StableRegistry.h'],
-      n: [['note', 'TimeManager.h a Keymap.h includují <windows.h>, Core tedy není nezávislé na platformě.'], ['note', 'Datové struktury nemají testy.']] },
+      n: [['note', 'TimeManager.h a Keymap.h includují <windows.h>, Core tedy není nezávislé na platformě.']] },
     math: { t: 'Math', d: 'Matice 4×4, čtyřsložkový vektor, kvaternion a drobné funkce. Typy jsou záměrně v globálním jmenném prostoru. Na ničem dalším nezávisí.',
       f: ['Mtx4.h/.cpp', 'Vec4.h/.cpp', 'Quaternion.h', 'Mathematics.h'],
       n: [['note', 'Sloupcová konvence: bod se transformuje jako M·v, matice se skládají zprava doleva, posun je v posledním sloupci.'], ['note', 'Velká část Mtx4.cpp nemá volajícího mimo testy.']] }
