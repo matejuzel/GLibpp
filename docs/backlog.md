@@ -1,0 +1,198 @@
+# Backlog GLibpp
+
+Evidence toho, co je potřeba udělat, aby se projekt posouval ke kvalitnímu enginu.
+Položky vycházejí z [analýzy z 8. 12. 2026](analyzy/2026-12-08-kvalita-a-architektura.md); sloupec *Zdroj* odkazuje na její nález nebo řádek tabulky chyb, kde je zdůvodnění.
+
+**Stav k:** 2026-12-08, commit `bee0b4a`. Hotovo: Chyba-1, Chyba-5, Build-6. Rozpracováno: Build-7.
+
+## Jak backlog číst
+
+- **ID** je trvalé. Položka se nepřečíslovává ani po dokončení; nové dostávají další číslo ve své skupině.
+- **Priorita** říká, jak moc na položce záleží, ne kdy přijde na řadu:
+  - **P1** – skutečná chyba s viditelným dopadem, nebo položka, na které stojí další práce.
+  - **P2** – důležité, ale nic na tom hned nečeká.
+  - **P3** – drobnost, nebo věc, která má smysl až po něčem jiném.
+- **Závisí na** jsou položky, které musí být hotové dřív. „Spolu s“ znamená, že se dvě položky řeší najednou.
+- **Stav:** `otevřeno` → `rozpracováno` → `hotovo` (s datem a commitem). Zrušená položka se nemaže, dostane stav `zrušeno` a důvod.
+- **(Nvidia)** = jde ověřit jen na stroji s CUDA toolkitem.
+
+Pořadí práce plyne z obojího: bere se položka s nejvyšší prioritou, která nemá otevřenou závislost.
+
+## Čím začít
+
+Položky P1 bez závislostí – dají se dělat hned a nezávisle na sobě:
+
+| ID | Úkol |
+|---|---|
+| Build-1 | Jeden seznam include cest a společná nastavení |
+| Dokumentace-1 | Struktura a pravidla dokumentace |
+| Test-1 | Referenční obrázky z `DeviceDIB` bez okna |
+| Test-2 | Testy datových struktur |
+| Test-3 | Výběr dvojice stavů a alfy jako čistá funkce s testem |
+| Test-6 | Dávkování jako samostatná funkce s testem |
+| Stabilita-1 | Rozhodnout a zapsat, jak se zachází s chybami a hlášením |
+
+Čtyři testové položky jsou podmínkou pro skoro všechno ve skupinách Engine a Registr.
+`Build-1` je malý a odemyká `Engine-9` (rotující krychle), která má přijít co nejdřív.
+
+## Rozhodnutí, na která se čeká
+
+| ID | Otázka | Blokuje | Doporučení |
+|---|---|---|---|
+| Volba-1 | Má se hra do enginu dosazovat jako typ při překladu, nebo přes rozhraní s virtuálními funkcemi? | Engine-5 | typ při překladu – odpovídá stylu backendů; virtuální rozhraní jen pokud má jít hru vyměnit za běhu |
+| Volba-2 | Rozdělit obsah scény na asset / materiál / renderable? | Registr-2, Registr-3 | ano; odstín zůstává u instance, ne v materiálu |
+| Volba-3 | Jaký GPU backend pro integrovanou Radeon | – | **rozhodnuto 2026-12-08:** OpenGL 4.6 s hardwarovou rasterizací. Direct3D až výhledově (Funkce-5). Compute rasterizér v OpenCL se nedělá. Ověřeno měřením na notebooku: ovladač dodává OpenGL 4.6 i v core profilu, GLSL 4.60, textury do 16384 px, anizotropie 16×. Podklady: [rozvaha z 2026-08-31](analyzy/2026-08-31-amd-backend.md) |
+| Volba-4 | Forma dokumentace enginu, backendů a API | – | **rozhodnuto 2026-12-08:** ručně psané HTML stránky v repu, stejného stylu jako schéma aplikace; referenční popis rozhraní navíc v komentářích u deklarací. Generátor (Doxygen) ne |
+
+## Build – hygiena buildu
+
+| ID | Úkol | Priorita | Závisí na | Zdroj | Stav |
+|---|---|---|---|---|---|
+| Build-1 | `Directory.Build.props`: jeden seznam include cest a společná nastavení pro všechny projekty (dnes na třech místech; s příklady by přibyla další) | P1 | – | nález 9 | otevřeno |
+| Build-2 | Zapnout `/W4`, vyčistit 27 varování, potom `/WX` | P2 | Build-1 | metoda | otevřeno |
+| Build-3 | Kontrolní překlad: každá hlavička enginu samostatně a bez `src/App` v cestách. Výjimky (dnes `Renderer.h`) vypsat jmenovitě; jejich odstranění je kritérium Engine-3 | P2 | Build-1 | nález 1 | otevřeno |
+| Build-4 | CI na GitHubu: DIB build Debug i Release + testy. CUDA část CI nepřeloží, ověřuje se jen na stroji s Nvidií | P2 | Build-2 | – | otevřeno |
+| Build-5 | Smazat mrtvý kód (seznam v analýze, oddíl *Mrtvý kód*) | P3 | – | mrtvý kód | otevřeno |
+| Build-6 | Opravit `CLAUDE.md` (sloupcová konvence matic, výchozí měřítko, popis „resize zničí handle“) a zastaralé komentáře (`App.h:337`, `App.h:451`, `Renderer.h:383`) | P2 | – | nález 9, chyba 11 | hotovo 2026-12-08, commit `bee0b4a` |
+| Build-7 | Sjednotit velikost písmen v cestách: `#include "Win32Dc.h"`, `src/math` v gitu proti `Math` na disku | P3 | – | chyba 14 | rozpracováno – `#include` opraven 2026-12-08; zbývá `src/math` v gitu |
+| Build-8 | Odstranit duplikace v Math a Geometry: násobení 4×4, triangulace mřížky, hodnotový šum, zápisy π | P3 | – | mrtvý kód | otevřeno |
+| Build-9 | Volit backend konfigurací buildu místo úpravy makra v `App.h` | P3 | Build-1 | nález 9 | otevřeno |
+| Build-10 | Přechod na Visual Studio 2026 (toolset v145). Nejdřív na stroji s Nvidií ověřit, že CUDA toolkit má pro VS 2026 integraci a že `nvcc` přijme nový kompilátor; bez toho by CUDA backend z buildu potichu vypadl. Potom změnit toolset na jednom místě a opravit cesty k MSBuildu v `CLAUDE.md` a ve skillech. Do té doby zůstává základem VS 2022 a v143 | P3 | Build-1 | dotaz autora 2026-12-08 | otevřeno |
+
+## Chyba – chyby v kódu
+
+| ID | Úkol | Priorita | Závisí na | Zdroj | Stav |
+|---|---|---|---|---|---|
+| Chyba-1 | Raw input s `RIDEV_INPUTSINK`: klávesy přicházejí i bez fokusu (ESC jinde ukončí aplikaci). Filtrovat podle fokusu a při jeho ztrátě vynulovat stav kláves | P1 | – | chyba 1 | hotovo 2026-12-08, commit `bee0b4a`; ověřeno na běžící aplikaci pěti kontrolami |
+| Chyba-2 | Kontrolovat návratové hodnoty Win32 (`CreateWindowEx`, `GetDC`, `RegisterRawInputDevices`) a mez pole `KEYMAP[vk]` | P2 | – | analýza 08-07, bod 14 | otevřeno |
+| Chyba-3 | `noexcept` kolem konstruktorů, které házejí (`targetCreate`, `targetResize` v DIB, CUDA i `DeviceBase`) | P2 | Chyba-4, Stabilita-1 | chyba 2 | otevřeno |
+| Chyba-4 | `StableRegistry::reset`: nový objekt vytvořit dřív, než se starý zničí. Dnes neškodné, po Chyba-3 by to byla živá chyba | P2 | Test-2 | chyba 11 | otevřeno |
+| Chyba-5 | Chybová cesta v `DeviceTargetDIB`: neinicializovaný `buf`, `GetLastError` až po `ReleaseDC` | P2 | – | chyba 3 | hotovo 2026-12-08, commit `bee0b4a` |
+| Chyba-6 | Matice ICR paprsku je při nulovém rejdu celá NaN a posílá se každý snímek | P2 | – | chyba 4 | otevřeno |
+| Chyba-7 | Mrtvá zóna rychlosti: nad 300 Hz logiky se auto nerozjede vpřed, nad 200 Hz vzad | P3 | – | chyba 6 | otevřeno |
+| Chyba-8 | Definovat konvenci vinutí, srovnat podle ní primitiva `MeshFactory` (krychle a icosan jsou opačně než válec a koule), přidat test vinutí a odstranit `flipFaces()` z míst volání | P2 | – | chyba 7, nález 8 | otevřeno |
+| Chyba-9 | `clipTriangle`: přežít NaN a hlídat mez pole při přidávání vrcholů | P3 | – | chyba 5 | otevřeno |
+| Chyba-10 | `Slerp(Car)` vychází ze staršího stavu, takže rejd pro ICR paprsek se neinterpoluje | P3 | – | chyba 12 | otevřeno |
+| Chyba-11 | `ObjLoader`: řádek s BOM, nekontrolovaný zbytek tokenu, kódování cesty | P3 | Test-4 | chyba 13 | otevřeno |
+| Chyba-12 | (Nvidia) `-0.0f` v atomickém minimu hloubky | P3 | – | chyba 8 | otevřeno |
+| Chyba-13 | (Nvidia) Kontrolovat chyby spuštění kernelů; opravit komentář a růst scratch bufferu pod čekajícími kernely | P3 | Stabilita-1 | chyby 9, 10 | otevřeno |
+
+## Test – testy stávajícího chování
+
+Musí existovat dřív, než začnou refaktory ve skupinách Engine a Registr.
+
+| ID | Úkol | Priorita | Závisí na | Zdroj | Stav |
+|---|---|---|---|---|---|
+| Test-1 | Referenční obrázky: malá scéna vykreslená přes `DeviceDIB` bez okna (zařízení jde vytvořit už dnes) a porovnaná s uloženým obrazem. Pokryje vertex stage, ořezávání, hloubku a shadery dohromady | P1 | – | nález 5 | otevřeno |
+| Test-2 | Testy datových struktur: `ZeroAllocTripleBuffer`, `ZeroAllocStateHistory`, `AtomicMailbox`, `StableRegistry`, `RunState` | P1 | – | mezery v testech | otevřeno |
+| Test-3 | Výběr dvojice stavů a výpočet alfy vytáhnout z `Renderer::runLoop` do čisté funkce a otestovat (start, zpoždění, duplicitní značky) | P1 | – | nález 9 | otevřeno |
+| Test-4 | Přidat `ObjLoader` do testovacího projektu: záporné indexy, tvary `v/vt/vn`, vějíř, CRLF, chybné vstupy | P2 | – | mezery v testech | otevřeno |
+| Test-5 | Testy `BicycleModel`, `Car` a `Camera`: brzda bez přestřelení, interpolace přes hranici úhlu, konečná ICR matice | P2 | – | mezery v testech | otevřeno |
+| Test-6 | Přehrání draw listu a slučování do dávek vytáhnout jako samostatnou funkci a otestovat proti falešnému zařízení | P1 | – | nález 9 | otevřeno |
+| Test-7 | Doplňky: `M·M⁻¹ ≈ I`, shadery `TexturedLit` a `TexturedBilinear`, ořez sousedních trojúhelníků přes near rovinu až do rasterizace | P3 | Test-1 | mezery v testech | otevřeno |
+| Test-8 | (Nvidia) Sestavení trojúhelníku a pořadí atomického minima jako sdílený kód testovatelný na hostiteli; srovnání CUDA proti DIB s tolerancí | P3 | Test-1 | mezery v testech | otevřeno |
+| Test-9 | `AppConfig`: chybějící soubor se vytvoří s výchozími hodnotami a zapsaný soubor se načte zpět se stejnými hodnotami (`save` → `parse`). Výběr obrazovky (`smallest`, `primary`, `secondary`, index, jméno) vytáhnout z `App` jako čistou funkci nad seznamem monitorů a otestovat | P2 | – | dotaz autora 2026-12-08 | otevřeno |
+
+## Stabilita – vlákna, chyby, hlášení
+
+| ID | Úkol | Priorita | Závisí na | Zdroj | Stav |
+|---|---|---|---|---|---|
+| Stabilita-1 | Rozhodnout a zapsat do `CLAUDE.md`, jak se zachází s chybami: kde výjimky, kde asserty, co se kontroluje i v Release, kam jde hlášení | P1 | – | nález 7 | otevřeno |
+| Stabilita-2 | Jedno místo pro hlášení místo `std::cout` a `printf` rozesetých po enginu | P2 | Stabilita-1 | nález 7 | otevřeno |
+| Stabilita-3 | Zařízení celé na render vlákně: vznik, resize i zánik. Dnes vzniká a zaniká na hlavním vlákně | P2 | Test-1; spolu se Engine-5 | nález 6 | otevřeno |
+| Stabilita-4 | Pořadí ukončení: okno se nesmí zničit dřív, než render vlákno doběhne; destruktor okna nemá ničit neplatný handle | P2 | Stabilita-3 | nález 6 | otevřeno |
+| Stabilita-5 | Zachytit výjimku na render vlákně; plný `DrawList` v Release hlásit místo tichého zahození | P2 | Stabilita-1 | nález 7 | otevřeno |
+| Stabilita-6 | Ochrana v Release: validace handlu místo assertu, `freeze` bezpečný mezi vlákny | P3 | Stabilita-1 | nález 3, 7 | otevřeno |
+| Stabilita-7 | Simulace stojí, když se okno přetahuje nebo se mění jeho velikost. Smyčka zpráv a simulace běží na jednom vlákně; při přetahování Windows drží vlákno ve vlastní smyčce uvnitř `DefWindowProc`, takže `App::run` netiká a nepublikuje (render vlákno pak hlásí „Zaskub“ a opakuje poslední stav). Pozorováno 2026-12-08: série 19 hlášení, asi 0,6 s; podle autora projektu v té chvíli přetahoval okno mezi monitory. Zachytávání okna, přepínání fokusu, start ani zavření to nevyvolají (ověřeno druhým během). **Rozhodnuto 2026-12-08:** smyčku zpráv okna oddělit od simulace na vlastní vlákno, a to až v rámci hostitele enginu (Engine-5), ne dřív. Krokování simulace časovačem během přetahování se nedělá (byla by to záplata) | P2 | spolu s Engine-5 | pozorování 2026-12-08; příčina podle autora, cíleně nezopakováno | otevřeno |
+
+## Engine – oddělení enginu od dema
+
+Pro tuto skupinu platí čtyři odsouhlasená pravidla z `CLAUDE.md` (oddíl *Separating the engine from the demo*): druhý klient jako kontrola obecnosti, rozhraní vytahovat a nenavrhovat dopředu, testy napřed, vlákna řešit zároveň.
+
+Další použití enginu (Engine-9, Engine-10) vznikají záměrně dřív než samotné oddělení: rozhraní se pak vytahuje podle tří klientů, ne podle jednoho. Příklady nic z dema nepřesouvají, takže pravidlo „testy napřed“ neporušují. Jsou to okenní aplikace – pro jejich spouštění platí stejné pravidlo jako pro `GLibpp.exe` (nejdřív se zeptat).
+
+| ID | Úkol | Priorita | Závisí na | Zdroj | Stav |
+|---|---|---|---|---|---|
+| Engine-1 | Samostatný typ `Handle<Tag>`; `DrawCommand`, `DrawList` a `DeviceContext` přestanou být šablony | P2 | Test-1, Test-6 | nález 2 | otevřeno |
+| Engine-2 | Capture jako příkazy draw listu (`CopyColor`, `CopyDepthGray`) místo `Renderer::captureFrame` | P2 | Test-1 | nález 1 | otevřeno |
+| Engine-3 | Draw list staví hra. `Renderer` bez `Scene.h`, bez demo polí v `RenderSettings`, kapacita draw listu nezávislá na demu | P1 | Test-1, Test-6, Engine-2, Engine-9 | nález 1 | otevřeno |
+| Engine-4 | Časování, vsync, statistiky a interpolace ven z `Renderer::runLoop` | P2 | Test-3 | nález 9 | otevřeno |
+| Engine-5 | Hostitel enginu: okno, vlákna, smyčka pevného kroku, publikování a pořadí ukončení z `App` do enginu (`Engine::run<Hra>`) | P1 | Volba-1, Test-2, Test-3, Engine-3, Engine-4; spolu se Stabilita-3, Stabilita-7 | nález 1 | otevřeno |
+| Engine-6 | Příklady z Engine-9 a Engine-10 převést na veřejné rozhraní enginu, stejné, jaké používá demo; žádný už neobchází `Renderer`. Bez toho oddělení není hotové | P1 | Engine-5, Engine-9, Engine-10 | nález 1 | otevřeno |
+| Engine-7 | Demo-specifické kusy z enginu do dema: `Camera::Demo`, koridor v generátoru terénu, text titulku okna | P3 | Engine-5 | nález 1 | otevřeno |
+| Engine-8 | Rozmotat závislosti uvnitř enginu: `Color` pryč z Render, cyklus Assets ⇄ Geometry, sdílené shadery a RIP-mapa mimo adresář `DIB/`, Platform ⇄ Core | P2 | Build-3, Engine-1 | nález 1 | otevřeno |
+| Engine-9 | Druhé použití enginu, hned: **rotující krychle** jako samostatný spustitelný projekt (`Examples/Krychle`). Staví se na dnešním rozhraní; kde to jinak nejde, smí obejít `Renderer` a `App`. Všechno, co musela obejít nebo zkopírovat z dema, se sepíše v jejím zdrojáku – to je zadání pro Engine-3 a Engine-5 | P1 | Build-1 | nález 1 | otevřeno |
+| Engine-10 | Třetí použití enginu: **prohlížeč modelu** (`Examples/Prohlizec`) – načte `.obj` z příkazové řádky, případně texturu, a klávesami otáčí kameru kolem něj. Prověří načítání, registr a vstup, které krychle nepotřebuje | P2 | Engine-9 | nález 1, 8 | otevřeno |
+
+## Registr – registr geometrie a assety
+
+| ID | Úkol | Priorita | Závisí na | Zdroj | Stav |
+|---|---|---|---|---|---|
+| Registr-1 | `MeshData` s proudy atributů (navržené i pro normály) a validací jednou při registraci; kontrola indexů zmizí z vykreslovací smyčky | P2 | Test-1 | nález 3 | otevřeno |
+| Registr-2 | Materiál = shader, textura, příznaky. Odstín zůstává u instance, jinak by se neslučovaly dávky | P2 | Volba-2, Engine-3 | nález 3 | otevřeno |
+| Registr-3 | Renderable mimo úložiště assetů, aby šel vytvořit i za běhu | P2 | Volba-2, Registr-2 | nález 3 | otevřeno |
+| Registr-4 | Společný `HandleMap` pro residency v backendech; sdílet `MeshRange` a registraci meshů a textur mezi DIB a CUDA | P2 | Engine-1, Test-1 | nález 4 | otevřeno |
+| Registr-5 | Fasáda načítání: kořen assetů, cache cesta → handle, volby importu, jeden vstup pro modely i textury | P2 | Chyba-8, Test-4 | nález 8 | otevřeno |
+| Registr-6 | Rozdělit `DeviceDIB` (residency, geometrická pipeline, prezentér) a `DeviceTargetDIB` (barva, hloubka, textura) podle zodpovědností | P3 | Test-1, Registr-4 | nález 5 | otevřeno |
+| Registr-7 | Sdílet kód zkopírovaný mezi DIB a CUDA: kreslení os, ořez úsečky, vertex stage, plochá normála | P3 | Test-1, Test-8 | nález 4 | otevřeno |
+| Registr-8 | `StableRegistry`: husté úložiště místo alokace každé položky zvlášť, bez `<iostream>` | P3 | Test-2 | nález 2 | otevřeno |
+
+## Dokumentace – popis enginu, backendů a API
+
+Dokumentace vzniká zároveň s kódem, ne po něm (pravidlo v `CLAUDE.md`, oddíl *Documentation is part of the work*). Má podobu HTML stránek v `docs/` stejného stylu jako [schéma aplikace](schema/aplikace.html). Položky níže dohánějí to, co už existuje a popsané není, a rezervují místo pro to, co teprve vznikne.
+
+| ID | Úkol | Priorita | Závisí na | Zdroj | Stav |
+|---|---|---|---|---|---|
+| Dokumentace-1 | Založit strukturu HTML dokumentace v `docs/` (`engine/`, `backendy/`, `api/`): společný styl sdílený se schématem, rozcestník, šablona stránky, pravidla, co má stránka obsahovat a jak se komentuje veřejné rozhraní v hlavičkách | P1 | – | požadavek autora 2026-12-08 | otevřeno |
+| Dokumentace-2 | Jak engine funguje: vrstvy, dvě vlákna a triple buffer, interpolace, cesta jednoho snímku, draw list a dávkování, životní cyklus assetů. Textový protějšek schématu; souvislý výklad dnes existuje jen anglicky v `CLAUDE.md` | P2 | Dokumentace-1 | požadavek autora 2026-12-08 | otevřeno |
+| Dokumentace-3 | Backend DIB: residency, vertex stage, ořezávání, rasterizace na mřížce 1/256 px, hloubka, kontrakt shaderů, textury a RIP-mapy, present | P2 | Dokumentace-1 | požadavek autora 2026-12-08 | otevřeno |
+| Dokumentace-4 | (Nvidia) Backend CUDA: kernely, dvouprůchodová hloubka, instancování a aréna instancí, present, vědomé odchylky proti DIB | P2 | Dokumentace-1 | požadavek autora 2026-12-08 | otevřeno |
+| Dokumentace-5 | API enginu (hlavní část dokumentace): popis veřejného rozhraní a návod „jak postavit aplikaci nad enginem“ s příklady z Engine-9 a Engine-10. Píše se zároveň s kódem, ne po něm | P1 | Dokumentace-1; spolu s Engine-3, Engine-5 | požadavek autora 2026-12-08 | otevřeno |
+| Dokumentace-6 | Kontrakt backendu: co musí nový backend splnit (`DeviceBase`, targety, registrace, kreslení, present) – návod pro třetí backend | P2 | Dokumentace-1 | požadavek autora 2026-12-08 | otevřeno |
+
+## Funkce – nové funkce
+
+Přicházejí na řadu až po skupinách výše.
+
+| ID | Úkol | Priorita | Závisí na | Zdroj | Stav |
+|---|---|---|---|---|---|
+| Funkce-1 | Per-vertex normály a shader `SmoothLambert` | P3 | Registr-1 | nález 3 | otevřeno |
+| Funkce-2 | `ObjLoader`: `vt` a `vn` s deduplikací trojic | P3 | Registr-1, Test-4 | nález 8 | otevřeno |
+| Funkce-3 | Zobrazení capture panelů se zachováním poměru stran (fit/letterbox) | P3 | – | CLAUDE.md | otevřeno |
+| Funkce-4 | OpenGL 4.6 backend s hardwarovou rasterizací (akcelerace integrovanou Radeon; poběží i na stroji s Nvidií). Po etapách: kontext + clear + present, geometrie s plochým Lambertem, textury a instancování, capture panely; ověření proti DIB referenčními obrázky s tolerancí | P3 | Stabilita-3, Engine-5, Registr-4, Test-1, Dokumentace-6 | nález 6, Volba-3 | otevřeno |
+| Funkce-5 | Direct3D backend (výhledově). Smysl má až po OpenGL: druhý hardwarový backend ukáže, co je v kontraktu zařízení obecné a co je šité na OpenGL | P3 | Funkce-4 | zájem autora 2026-12-08 | otevřeno |
+
+## Odloženo
+
+Věci, které se zvažovaly a zatím se dělat nemají. Vrátit se k nim má smysl, až nastane uvedená podmínka.
+
+| Co | Proč ne teď | Kdy se vrátit |
+|---|---|---|
+| Engine jako statická knihovna | Engine je skoro celý v hlavičkách, knihovna by hranici nevynutila; totéž levněji dělá Build-3 | až bude podstatná část enginu v `.cpp` |
+| Řazení příkazů draw listu v enginu | Bezpečné jen uvnitř úseků bez změny stavu a bez drátěných modelů; dnes nic nepřináší | až dávkování přestane stačit pořadí, v jakém hra instance vydává |
+| Fronta životního cyklu assetů (vznik a zánik za běhu) | Nemá uživatele; vyžaduje bezpečné vydávání handlů mezi vlákny a alokaci s uvolňováním | až bude potřeba načítat nebo rušit assety za běhu |
+| Publikování póz místo herního stavu | Ztratila by se interpolace v prostoru parametrů a hierarchie auto → kola; stačí Engine-3 | pravděpodobně nikdy |
+
+## Změny
+
+| Datum | Co se změnilo | Proč |
+|---|---|---|
+| 2026-12-08 | Přidány Engine-9 (rotující krychle) a Engine-10 (prohlížeč modelu); Engine-6 přeformulován na převod příkladů na veřejné rozhraní; Engine-3 nově závisí na Engine-9; Build-1 zvýšen z P2 na P1 | Autor projektu chce další použití enginu co nejdřív. Krychle má existovat dřív, než se začne vytahovat rozhraní, a Build-1 ji odemyká |
+| 2026-12-08 | Přidána Volba-3 (druh GPU backendu pro integrovanou Radeon); Funkce-4 zpřesněna a nově závisí na Volba-3 a Test-1 | Autor projektu chce backend akcelerovaný integrovanou GPU; ověření proti DIB potřebuje referenční obrázky |
+| 2026-12-08 | Přidána skupina Dokumentace (6 položek) a Volba-4 (forma dokumentace API); Funkce-4 nově závisí na Dokumentace-6 | Autor projektu chce engine, jeho backendy a hlavně API kvalitně dokumentovat souběžně s kódem |
+| 2026-12-08 | Volba-4 rozhodnuta: dokumentace jako ručně psané HTML v repu; skupina Dokumentace tomu přizpůsobena | Rozhodnutí autora projektu |
+| 2026-12-08 | Chyba-5 a Build-6 hotovo; Chyba-1 opravena v kódu a čeká na ověření spuštěním; z Build-7 opraven `#include` | První várka malých oprav, které nepotřebují testy |
+| 2026-12-08 | Volba-3 rozhodnuta: OpenGL 4.6 s hardwarovou rasterizací; přidána Funkce-5 (Direct3D, výhledově) | Rozhodnutí autora projektu; verze OpenGL 4.6 na notebooku ověřena sondou |
+| 2026-12-08 | Chyba-1 hotovo (ověřeno spuštěním); přidána Stabilita-7 | Při ověřování se jednou objevil výpadek simulace neznámé příčiny |
+| 2026-12-08 | Přidán Test-9 (vytvoření a zpětné načtení konfigurace, výběr obrazovky); Stabilita-7 zpřesněna po druhém běhu | Výchozí hodnoty configu se změnily (`monitor = smallest`, `scale = 1`) a tvorba souboru nemá test; výpadek simulace se nepodařilo zopakovat |
+| 2026-12-08 | Stabilita-7: určena pravděpodobná příčina (přetahování okna blokuje vlákno simulace), priorita z P3 na P2, řešit spolu s Engine-5 | Autor projektu v okamžiku výpadku přetahoval okno mezi monitory; odpovídá to známému chování Windows |
+| 2026-12-08 | Stabilita-7: zvoleno řešení – smyčka zpráv na vlastním vlákně, spolu s Engine-5 | Rozhodnutí autora projektu podle doporučení |
+| 2026-12-08 | Přidán Build-10 (přechod na Visual Studio 2026) | Autor projektu se ptal, zda přejít; zatím ne, podmínkou je ověření CUDA |
+| 2026-12-08 | Nezávislé review dnešních úprav: opraveny jeho nálezy (commit `bee0b4a`); Funkce-4 už na Volba-3 nezávisí, protože volba je rozhodnutá | Review nad necommitnutými změnami |
+
+## Jak backlog udržovat
+
+- Po dokončení položky změň její stav na `hotovo`, doplň datum a commit a zkontroluj, co se tím odblokovalo.
+- Nový nález zapiš jako novou položku do odpovídající skupiny, s prioritou, závislostmi a zdrojem.
+- Když se změní priorita nebo závislost, uprav ji v tabulce a přidej řádek do oddílu *Změny* s důvodem.
+- Datum a commit v úvodu aktualizuj při každé změně stavu.

@@ -81,7 +81,7 @@ $machines = @(
             "Vsync strop je 60 FPS (DwmFlush na 60Hz panelu) - 'FPS: 60' znamena STROP, ne rychlost.",
             "Cisla v CLAUDE.md oznacena '~200 Hz monitor' jsou z DESKTOPU - neporovnavat s temito.",
             "Vulkan 1.3 a OpenCL 2.0 funkci; HIP/ROCm nainstalovano, ale gfx90c neni ROCm-capable.",
-            "Rozvaha k druhemu GPU backendu na tomto HW: ANALYZA-AMD-BACKEND.md"
+            "Rozvaha k druhemu GPU backendu na tomto HW: docs/analyzy/2026-08-31-amd-backend.md"
         )
     },
     @{

@@ -23,6 +23,10 @@ Only **x64** is usable. The `Win32`/`x86` configurations exist in the solution b
 
 Both `Debug|x64` and `Release|x64` build. `GLibpp/src/main.cpp` is the app's entry point; swap `Debug` for `Release` in the command above and run `./x64/Release/GLibpp.exe`.
 
+**Ask before launching the app.** Running `GLibpp.exe` (directly or through the `verifier-gui` script) — or any other windowed executable of this solution, such as the planned example clients under `Examples/` — opens a window on the user's desktop and takes keyboard input, so always ask the user first and wait for a yes — every time, an earlier yes does not carry over. This binds subagents too: a delegated agent must not launch it on its own, and whoever delegates must pass this rule on in the brief. Building and running the console test runner `GLibppTests.exe` needs no such question.
+
+**Launch it on the lower-resolution screen.** When the machine has more than one monitor, the demo window belongs on the one with the lowest resolution, so it stays out of the owner's main screen. On the laptop that is the built-in panel, `\\.\DISPLAY1`, which is *not* the primary monitor — the repo-root `glibpp.ini` there says `monitor = secondary`, and a newly created config defaults to `monitor = smallest`, which picks it too. If you run from another working directory with a config of your own, leave `monitor` at that default or set it explicitly (never just write `primary`).
+
 **The window title starts with the active backend** — `[CUDA] FPS: 200 ||| 1% Low: 186 ||| ...` — from `Device::kBackendName`, which every backend must define. The backend is a compile-time macro, so this is the only way to tell from a running window which branch actually got built; don't compare measurements without checking it (a silently-failed edit to `App.h` once produced a whole set of "CUDA" numbers that were really DIB).
 
 ### Tests
@@ -37,7 +41,7 @@ It tests the **real** engine headers, not copies of the algorithms — `test_ras
 
 There is no lint config and no CMake — MSBuild + the two `.vcxproj` files are the whole build system. The MSVC toolchain here is Czech-localized, so compiler diagnostics come back in Czech.
 
-`main.cpp` asks for monitor `\\.\DISPLAY1`; on a machine without that display name the window silently falls back to the default position, which is fine.
+**Run configuration** comes from `glibpp.ini` (`AppConfig`, `src/App/AppConfig.h`), looked up in the working directory and then one level up. The file is not in git. If it is missing, the app writes one with defaults and comments and carries on; unreadable values keep their default, out-of-range ones are clamped — a config never stops the app from starting. Defaults worth knowing: `monitor = smallest` (the screen with the smallest area as Windows reports it to the app — the app is not DPI-aware, so under display scaling that is the logical size, not the panel's physical resolution; on a tie a non-primary screen wins; also accepts `primary`, `secondary`, an index or a device name such as `\\.\DISPLAY1`, and an unknown name falls back to the default window position) and `scale = 1` (the small original scene). Each machine keeps its own file — the CUDA rig runs scale 8.
 
 ### Adding a file
 
@@ -54,7 +58,7 @@ New `.cpp`/`.h` files must be added to `GLibpp/GLibpp.vcxproj` by hand — MSBui
 - **Debug device code compiles with `-lineinfo`, not `-G`** (overriding the CUDA props' Debug default): `-G` costs ~10× device performance, would trip the verifier FPS gate and risks the 2 s WDDM TDR. For kernel stepping in Nsight, temporarily flip `GPUDebugInfo` to `true` in the vcxproj.
 - **Accepted deviations vs DIB** (documented in code comments): intra-draw color races on overlapping wireframe lines and on depth-less fills (stream order still decides *between* draws), and z-fighting ties resolving nondeterministically.
 - **Measured** (Debug, 800×600 window, ~200 Hz monitor, 2026-08-29): DIB ~100 FPS / 1% Low ~95 (CPU-bound); CUDA ~200 FPS / 1% Low ~180 (vsync-capped) — including all textured panels, which in DIB Debug are the documented fill-budget killers.
-- **World scale stress test**: `GLIB_WORLD_SCALE` (`src/App/WorldParams.h`, default 1 = original scene) grows the world at compile time — at 4 the ground is 16× larger (240×240 wave, ~114k triangles updated per frame), the column avenue is 4× longer and a scattered field of spheres/boxes appears (deterministic LCG, road strip stays clear). All sizing constants live in `WorldParams`; `SceneRenderables` array sizes, the renderer's draw-list capacity and `camera.farZ` derive from them (Scene stays trivially copyable). Measured at **scale 8** (CUDA, Debug, 800×600) across the terrain + batching work: ~28 FPS before → **200 FPS** (vsync cap) after. The two things that mattered were replacing the per-frame animated wave with a static terrain and batching the draw calls. An instructive intermediate: a *wireframe* terrain of 458k triangles ran at 18 FPS while the *filled, textured* one runs faster — the fill path is block-per-triangle with tiling, the wireframe path is thread-per-triangle with serial Bresenham and heavy divergence. **The old "instance count is the CUDA ceiling" limit is lifted**: 476 draws ≈ 1435 launches became ~12 backend calls. Note the ordering trap — batching *alone* made things worse (97 → 37 FPS), because every draw paid a new H2D copy of instance data while the scenery still alternated meshes and merged nothing; the demo-side grouping is what unlocked it. DIB with the filled terrain is ~40 FPS at scale 1 (was ~100 with a wireframe ground) — filled screen-covering surfaces remain its documented weak spot.
+- **World scale stress test**: the world scale grows the demo world. It is a **runtime** value now — `[world] scale` in `glibpp.ini`, 1 = original scene, at most `WorldParams::kScaleMax` (8), and a freshly created config gets 1. The `GLIB_WORLD_SCALE` macro in `src/App/WorldParams.h` (default 1) only sets `WorldParams::kScaleDefault`, which `AppConfig::worldScale` takes as its default; it no longer decides what a run uses; compile time fixes just the array capacities (`kScaleMax`). The measurements below date from when it was a compile-time macro — at 4 the ground is 16× larger (240×240 wave, ~114k triangles updated per frame), the column avenue is 4× longer and a scattered field of spheres/boxes appears (deterministic LCG, road strip stays clear). All sizing constants live in `WorldParams`; `SceneRenderables` array sizes, the renderer's draw-list capacity and `camera.farZ` derive from them (Scene stays trivially copyable). Measured at **scale 8** (CUDA, Debug, 800×600) across the terrain + batching work: ~28 FPS before → **200 FPS** (vsync cap) after. The two things that mattered were replacing the per-frame animated wave with a static terrain and batching the draw calls. An instructive intermediate: a *wireframe* terrain of 458k triangles ran at 18 FPS while the *filled, textured* one runs faster — the fill path is block-per-triangle with tiling, the wireframe path is thread-per-triangle with serial Bresenham and heavy divergence. **The old "instance count is the CUDA ceiling" limit is lifted**: 476 draws ≈ 1435 launches became ~12 backend calls. Note the ordering trap — batching *alone* made things worse (97 → 37 FPS), because every draw paid a new H2D copy of instance data while the scenery still alternated meshes and merged nothing; the demo-side grouping is what unlocked it. DIB with the filled terrain is ~40 FPS at scale 1 (was ~100 with a wireframe ground) — filled screen-covering surfaces remain its documented weak spot.
 
 ## Architecture
 
@@ -111,7 +115,7 @@ Handles are `StableRegistry<T>::Handle{index, generation}` (both `uint32_t`; a d
   - **Surviving original vertices are re-read from the vertex stage, never re-projected**, so they are bit-identical to what the neighbouring unclipped triangle used. That is why the vertex stage now projects whenever `clipProjectable`, not only when fully inside.
   - **CUDA runs the fan as a loop inside the block**, not as a wider grid (one triangle in ~a thousand is clipped; widening the grid would pay empty blocks for all of them). Both depth passes recompute the clip independently through the same functions, so z stays bit-equal and pixel ownership still works. ⚠️ The clipper's working arrays **must** live in `__shared__` (`ClipScratch` is passed in): as plain locals they became a 792 B/thread stack frame ≈ 100 kB per block and cost **10× performance** — measured, and the reason for the parameter.
   - **Measured**: CUDA scale 8 stays at the 200 FPS vsync cap (1% Low 186), DIB scale 1 stays at 40 FPS — clipping is essentially free here, because the trivial-reject path is unchanged and only a thin band of triangles is actually clipped.
-- **`Renderer::resize` failure clobbers handles.** If `targetResize` fails it returns `TARGET_INVALID`, which overwrites the stored handle permanently — known footgun, documented in a comment, fix out of scope so far.
+- **`Renderer::resize` and a failing `targetResize`.** `Renderer::resize` stores whatever `targetResize` returns, so a `TARGET_INVALID` would overwrite the handle for good. Today that path cannot actually be reached: a zero size is rejected before the call, and a target constructor that throws sits under `noexcept`, so the process terminates instead (backlog `Chyba-3`). The overwrite — and `StableRegistry::reset` destroying the old object before building the new one (`Chyba-4`) — become live bugs the moment that `noexcept` is removed; fix them together.
 - **`GLibpp/_old/`** is a previous iteration of the whole engine, kept for reference. Never edit it or copy patterns from it.
 
 ## Conventions
@@ -134,7 +138,7 @@ This matters because the history here was mixed: most files were Windows-1250 (t
 
 Two places are still CP1250 on purpose or by neglect: `GLibpp/_old/` (reference-only, never compiled, never edit it) and the `worktree-remove_jitter` branch, whose `Renderer.h` already has mojibake committed.
 
-Math (`src/Math/`) is row-vector style with chained mutating builders — `Mtx4::Identity().translate(x,y,z).rotateY(a)` — and `Quaternion` for orientation. `Mtx4::Identity()` returns a value, so the chain mutates a temporary, not a shared identity.
+Math (`src/Math/`) uses **column vectors**: a point is transformed as `M * v`, matrices compose right-to-left (`projection * view * model`), and the translation sits in the last column (storage is row-major, `data[3]`, `data[7]`, `data[11]`). It has chained mutating builders — `Mtx4::Identity().translate(x,y,z).rotateY(a)` — which post-multiply, so that chain is `T * R`: the mesh is rotated first and translated second. `Quaternion` is used for orientation. `Mtx4::Identity()` returns a value, so the chain mutates a temporary, not a shared identity.
 
 ### Interpolation: hidden friends found by ADL, never static members
 
@@ -143,5 +147,47 @@ Every interpolatable type exposes its interpolation as a **`friend` function def
 Why this and not static members: the operation is symmetric in `a`/`b` so it doesn't belong inside one type's scope; unqualified calls make the delegation chain `Scene` → `Car` → `Quaternion`/`Vec4` read uniformly and let generic code interpolate a `T` it doesn't know the name of; and a friend defined in-class is invisible to ordinary lookup, so global-namespace math types add no name collisions.
 
 **Name honestly** — `Slerp` only where something is genuinely spherically interpolated (a quaternion, a basis), `Lerp` otherwise. Don't add a `Slerp` that just forwards to `Lerp`; `Camera` had one and it was deleted.
+
+### Where written outputs go: `docs/`
+
+Analyses, decision write-ups and diagrams that should outlive a conversation live under `docs/`, indexed by `docs/README.md` (read it for the naming rules): dated snapshots in `docs/analyzy/` as `RRRR-MM-DD-tema.md`, living diagrams in `docs/schema/`. Never drop such files into the repo root, and add every new document to the table in `docs/README.md`. The current analysis is `docs/analyzy/2026-12-08-kvalita-a-architektura.md`.
+
+### The backlog: `docs/backlog.md`
+
+`docs/backlog.md` is the list of what needs doing — each item has a stable ID made of its group's full name and a number (`Build-`, `Chyba-`, `Test-`, `Stabilita-`, `Engine-`, `Registr-`, `Dokumentace-`, `Funkce-`; decisions are `Volba-`), a priority (P1–P3), the items it depends on and a status. Take the next piece of work from it: the highest-priority item with no open dependency, unless the owner says otherwise. Keep it current as part of the work itself: when an item is finished, set its status to `hotovo` with the date and commit and see what that unblocks; record a newly found problem as a new item with priority, dependencies and source; when a priority or dependency changes, change it there and say why in one sentence. Refer to items by ID in commit messages and summaries.
+
+### Documentation is part of the work
+
+The owner wants the engine documented well, and written **together with the code, not afterwards** (stated 2026-12-08). In order of importance: the **engine API** (how an application uses the engine), **how the engine works** inside, and **its backends**.
+
+- **Form:** hand-written HTML pages in this repo, in the same style as `docs/schema/aplikace.html` (static files, no generator, no external dependency) — under `docs/api/`, `docs/engine/`, `docs/backendy/`, linked from `docs/README.md`. Text in Czech. In addition, every declaration that is part of the engine's public interface carries a comment stating its contract (what it does, preconditions, which thread may call it, what happens on failure).
+- **Definition of done:** a change that adds or alters a public engine interface, the way the engine works (threads, frame path, asset lifecycle, interpolation, batching) or a backend is not finished until the matching page says so too — same change, same commit, exactly like the diagram rule below. A new public interface without documentation is not mergeable work.
+- **What a page must do:** explain to a reader who was not there *why* it works that way, not only what the code does; give a short working example for anything a user of the engine calls; state limits and known deviations plainly.
+- The structure, shared stylesheet and page template are backlog item `Dokumentace-1`; until it exists, record what needs documenting in the backlog rather than inventing a one-off layout. The catch-up items for what already exists are `Dokumentace-2` to `Dokumentace-6`.
+- In the summary of a change, say which page was updated or why none needed to be.
+
+### Separating the engine from the demo — agreed rules
+
+Today the engine and the demo are entangled both ways: the engine knows the demo scene (`Renderer::buildDrawList`, `captureFrame`, demo fields in `RenderSettings`, `Scene.h` included from `Renderer.h`), and `App` doubles as the runtime the engine lacks (window wiring, render thread, fixed-step loop, publishing, shutdown order). The goal is a general engine with an API through which the demo is just one client; the inventory and the proposed shape are in `docs/analyzy/2026-12-08-kvalita-a-architektura.md` (finding 1). The project owner agreed to four rules for that work on 2026-12-08 — follow them, and raise it with the owner before departing from any of them:
+
+1. **A second client is the generality check.** An API designed around one demo bends to fit it. The separation is not done until a second, trivial client (a spinning cube, or a windowless test scene) runs on the same public API.
+2. **Extract, don't design ahead.** The API contains only what the demo actually needs today. No speculative entry points.
+3. **Tests first.** Tests of the current behaviour must exist before the host (window, threads, loop, publishing) starts moving out of `App`; otherwise nobody can tell what the move broke.
+4. **Threads at the same time.** The host is where it is decided which thread the device lives on, so that question (the device is created on the main thread and used on the render thread today) is settled together with the host, not separately.
+
+Do not add new demo knowledge to the engine in the meantime, and do not make `App` reach into more engine internals than it already does.
+
+### Keep `docs/schema/aplikace.html` in step with the code
+
+`docs/schema/aplikace.html` is the diagram of how the app is put together (four tabs: layers and dependencies, threads and shared data, the path of one frame, the asset lifecycle). **After every code change, check whether it still tells the truth, and if not, update it in the same change** — a diagram that lies is worse than none. Most changes need nothing (bug fixes, shader math, tuning, tests). Edit it when a change:
+
+- adds, removes, renames or moves a module, a key class or a file named in a block — tab 1 blocks and the `M` object in the page's `<script>` (per-module description, files, notes);
+- adds or removes an `#include` that crosses modules — tab 1 matrix. Regenerate it with `& "docs\schema\zavislosti.ps1"`, which prints the `E` object ready to paste plus line counts per module for the block labels;
+- changes what crosses between the threads, who owns what, or the start-up / shutdown order — tab 2;
+- changes the steps of a logic tick or a rendered frame — tab 3;
+- changes how assets are loaded, registered, uploaded to a backend or drawn — tab 4;
+- **fixes one of the marked problems** (red = problem, amber = note; in tab 1 also the `BAD` / `NOTE` maps and the numbered arrows) — remove the mark, and add one when a change knowingly introduces a new cross-layer dependency.
+
+Also bump the commit and date in the page's intro, and open the file in a browser to check it still renders (it is a single static file, no build). In the summary of the change, say whether the diagram was updated or why it did not need to be.
 
 `App.h` contains `if (0)` / `if (false)` scratch blocks used as ad-hoc debug probes. They're intentional; leave them unless asked.

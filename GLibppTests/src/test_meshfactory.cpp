@@ -1,6 +1,6 @@
 ﻿// MeshFactory: degenerovane vstupy a integrita index bufferu.
 //
-// Pozn.: chyba 7 z ANALYZA-CODEBASE.md se nedala "nejdriv otestovat a pak opravit" -
+// Pozn.: chyba 7 z docs/analyzy/2026-08-07-codebase.md se nedala "nejdriv otestovat a pak opravit" -
 // pri size == 0 podteklo "size - 1" na 4 miliardy iteraci, takze test by se zasekl
 // a snedl pamet, misto aby selhal. Ochrany proto vznikly zaroven s temito testy.
 

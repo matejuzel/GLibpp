@@ -52,7 +52,7 @@ namespace GLibppTests {
             "Perspective: hloubka roste se vzdalenosti (blizsi = mensi z)");
 
         // Orthographic musi mit STEJNOU konvenci jako Perspective, jinak se pri
-        // prepnuti projekce obrati depth test (chyba 8 z ANALYZA-CODEBASE.md)
+        // prepnuti projekce obrati depth test (chyba 8 z docs/analyzy/2026-08-07-codebase.md)
         const Mtx4 ortho = Mtx4::Orthographic(-10.0f, 10.0f, -10.0f, 10.0f, nearZ, farZ);
         check(nearlyEqual(ndcDepthAt(ortho, nearZ), -1.0f), "Orthographic: near rovina -> NDC z = -1");
         check(nearlyEqual(ndcDepthAt(ortho, farZ), 1.0f), "Orthographic: far rovina -> NDC z = +1");

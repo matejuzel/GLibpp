@@ -1,0 +1,48 @@
+# Dokumentace GLibpp
+
+Sem patří výstupy, které mají přežít jednu konverzaci: analýzy, rozvahy a schémata.
+Pravidla pro práci v repu (build, konvence, kódování) zůstávají v [`CLAUDE.md`](../CLAUDE.md) v kořeni.
+
+## Co kde je
+
+**[`backlog.md`](backlog.md)** – co je potřeba udělat: položky s prioritou, závislostmi a stavem. Je to živý dokument; odtud se bere další práce.
+
+| Adresář | Co obsahuje | Pojmenování |
+|---|---|---|
+| [`analyzy/`](analyzy/) | Analýzy kódu a rozhodovací rozvahy. Každá zachycuje stav k jednomu datu. | `RRRR-MM-DD-tema.md` |
+| [`schema/`](schema/) | Schémata a diagramy toho, jak aplikace funguje. Popisují současný stav a průběžně se aktualizují. | `tema.html` |
+
+### Připravované: dokumentace enginu
+
+Dokumentace se píše zároveň s kódem jako ručně psané HTML stránky stejného stylu jako schéma aplikace. Zatím neexistuje; strukturu založí položka `Dokumentace-1` v backlogu.
+
+| Adresář | Co bude obsahovat |
+|---|---|
+| `api/` | Veřejné rozhraní enginu a návod, jak nad ním postavit aplikaci. Hlavní část dokumentace. |
+| `engine/` | Jak engine funguje uvnitř: vrstvy, vlákna, cesta snímku, interpolace, assety. |
+| `backendy/` | Jednotlivé backendy (DIB, CUDA, později další) a kontrakt, který musí backend splnit. |
+
+## Analýzy
+
+| Datum | Dokument | Stav |
+|---|---|---|
+| 2026-12-08 | [Kvalita a architektura](analyzy/2026-12-08-kvalita-a-architektura.md) | **aktuální** – nálezy, nezávislé přezkoumání a doporučené pořadí prací |
+| 2026-08-31 | [GPU backend pro AMD Radeon](analyzy/2026-08-31-amd-backend.md) | rozvaha, nic z ní není implementováno |
+| 2026-08-07 | [Analýza codebase](analyzy/2026-08-07-codebase.md) | z velké části překonaná; většina jejích chyb je opravená, otevřené body přebírá analýza z 2026-12-08 |
+
+## Schémata
+
+| Dokument | Obsah |
+|---|---|
+| [Schéma aplikace](schema/aplikace.html) | Vrstvy a závislosti modulů, vlákna a sdílená data, cesta jednoho snímku, životní cyklus assetů. Otevři v prohlížeči. |
+| [`zavislosti.ps1`](schema/zavislosti.ps1) | Skript, který z `#include` spočítá závislosti mezi moduly a vypíše data pro matici ve schématu. |
+
+Schéma se udržuje spolu s kódem: kdy a co v něm upravit, říká oddíl *Keep `docs/schema/aplikace.html` in step with the code* v `CLAUDE.md`.
+
+## Jak přidávat
+
+- **Analýza** je snímek v čase. Novou analýzu ulož jako nový soubor s datem; starou nepřepisuj, jen jí v tabulce výše změň stav.
+  V hlavičce uveď commit, ke kterému se vztahuje, a co bylo ověřeno (build, testy, spuštění) a co jen přečteno.
+- **Schéma** popisuje současný stav. Když se kód změní, uprav existující soubor a datum v jeho úvodu.
+- Nový dokument vždy zapiš do tabulky v tomto souboru.
+- Pokud se dokument přejmenuje nebo přesune, oprav odkazy: hledej jeho název v `CLAUDE.md`, `.claude/skills/` a v komentářích zdrojáků.
