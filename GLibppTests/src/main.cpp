@@ -17,6 +17,7 @@ int main()
     runMathTests();
     runDataStructTests();
     runInterpolationTests();
+    runDrawListTests();
     runMeshFactoryTests();
 
     std::printf("\n%d kontrol, %d selhalo\n", g_checks, g_failed);

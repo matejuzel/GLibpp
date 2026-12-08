@@ -78,12 +78,14 @@ namespace {
         using GLibppTests::check;
 
         const std::vector<double> times = { 5.0 };
-        bool ok = true;
+        bool ok = true, rawIsOne = true;
         for (const double visual : { -1.0, 5.0, 4.999, 100.0 }) {
             const Picked p = pick(times, visual);
             ok = ok && wellFormed(times, p) && p.pair.olderAge == 0 && p.pair.newerAge == 0;
+            rawIsOne = rawIsOne && p.pair.alpha == 1.0 && p.pair.alphaRaw == 1.0;
         }
         check(ok, "vyber: jediny stav se pouzije primo (olderAge == newerAge == 0), at je vizualni cas jakykoli");
+        check(rawIsOne, "vyber: jediny stav se nehlasi jako orez (alpha i alphaRaw jsou 1)");
     }
 
     void testInsideWindow()

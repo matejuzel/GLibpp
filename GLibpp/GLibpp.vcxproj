@@ -55,6 +55,7 @@
     <ClInclude Include="src\Engine\Render\Backend\Common\ClipTriangle.h" />
     <ClInclude Include="src\Engine\Render\Backend\Common\DeviceContext.h" />
     <ClInclude Include="src\Engine\Render\Backend\Common\DeviceBase.h" />
+    <ClInclude Include="src\Engine\Render\Backend\Common\MeshDrawItem.h" />
     <ClInclude Include="src\Engine\Render\Backend\Common\DeviceTargetBase.h" />
     <ClInclude Include="src\Engine\Render\Backend\Common\HostDevice.h" />
     <ClInclude Include="src\Engine\Render\Backend\CUDA\CudaDiag.h" />
@@ -77,6 +78,7 @@
     <ClInclude Include="src\Engine\Render\Backend\DIB\Shaders\ShaderUvDebug.h" />
     <ClInclude Include="src\Engine\Render\Color.h" />
     <ClInclude Include="src\Engine\Render\DrawCommand.h" />
+    <ClInclude Include="src\Engine\Render\DrawListSubmit.h" />
     <ClInclude Include="src\Engine\Render\FragmentShaderId.h" />
     <ClInclude Include="src\Engine\Render\Renderer.h" />
     <ClInclude Include="src\Engine\Assets\ResourceHandles.h" />

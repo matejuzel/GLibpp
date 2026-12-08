@@ -7,27 +7,12 @@
 #include "TextureData.h"
 #include "Color.h"
 #include "Mtx4.h"
+#include "MeshDrawItem.h"
 
 #include <cstdint>
 #include <type_traits>
 
 namespace GLibpp::Render {
-
-    // Jedna instance davky: presne to, co se v ramci jednoho meshe lisi draw
-    // od drawu. Vse ostatni (geometrie, shader, textura, targety, viewport)
-    // je pro celou davku spolecne, a proto zustava v parametrech volani.
-    //
-    // Jeden prolozeny struct misto dvou paralelnich poli: dve pole by nesla
-    // nevynutitelny invariant "obe maji count prvku", zatimco jeden ukazatel
-    // a jeden pocet zadny takovy invariant nemaji. Odpovida to i zdejsimu
-    // zvyku (Geometry::MeshInstance, LinesParamsCUDA::segs[]).
-    struct MeshDrawItem {
-        Mtx4 transform = Mtx4::Identity();
-        Color color = Color::Grayscale(0.3f);   // Color nema default ctor -> NSDMI nutne
-    };
-
-    static_assert(std::is_trivially_copyable_v<MeshDrawItem>,
-        "polozka davky musi zustat trivialne kopirovatelna - zadne pointery/vlastnictvi");
 
     // trails - cpp koncept pro predavani informaci o typu (compile-time)
     // potreba, aby DeviceBase mohl deklarovat VertexBuffer (a dalsi) jako sablonu a kazdy backend tyto typy musel poskytovat

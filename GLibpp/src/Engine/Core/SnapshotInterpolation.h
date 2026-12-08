@@ -41,13 +41,14 @@ struct SnapshotPair {
 //  - olderAge i newerAge jsou < count a alpha je v <0, 1>, nikdy NaN;
 //  - pri vice stavech je dvojice sousedni: olderAge == newerAge + 1;
 //  - visualTime uvnitr okna historie: dvojice ho obklopuje a plati
-//    cas(older) + alpha * (cas(newer) - cas(older)) == visualTime;
+//    cas(older) + alpha * (cas(newer) - cas(older)) == visualTime
+//    (az na zaokrouhleni v double);
 //  - visualTime za nejnovejsim stavem: presne nejnovejsi stav
 //    (newerAge == 0, alpha == 1), alphaRaw > 1;
 //  - visualTime pred nejstarsim stavem: presne nejstarsi stav
 //    (olderAge == count - 1, alpha == 0), alphaRaw < 0;
 //  - jediny stav: olderAge == newerAge == 0 - volajici stav pouzije primo,
-//    neni co interpolovat;
+//    neni co interpolovat; alpha i alphaRaw jsou 1 (nepocita se jako orez);
 //  - dva stavy se stejnou znackou (neplatny vstup) deleni nulou nezpusobi;
 //    mezi stavy bez casoveho rozpeti se nemicha, alpha je 0 nebo 1.
 //

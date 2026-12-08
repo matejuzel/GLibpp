@@ -39,6 +39,7 @@ $mailbox = "$core\Datastruct\AtomicMailbox.h"
 $runState = "$core\RunState.h"
 $registry = "$core\Datastruct\StableRegistry.h"
 $snapshot = "$core\SnapshotInterpolation.h"
+$submit = "GLibpp\src\Engine\Render\DrawListSubmit.h"
 
 $mutations = @(
     @{ Name = "triple buffer: publish bez priznaku cerstvosti"; File = $tripleBuffer; Edits = @(
@@ -89,6 +90,10 @@ $mutations = @(
         @{ Old = 'const double raw = (span > 0.0)'
            New = 'const double raw = (span == span)' }) },
 
+    @{ Name = "vyber stavu: stavy bez rozpeti - obracena volba"; File = $snapshot; Edits = @(
+        @{ Old = ': (visualTime >= timeOlder ? 1.0 : 0.0);'
+           New = ': (visualTime >= timeOlder ? 0.0 : 1.0);' }) },
+
     @{ Name = "vyber stavu: jediny stav se paruje se slotem bez stavu"; File = $snapshot; Edits = @(
         @{ Old = 'if (count < 2) return SnapshotPair{};'
            New = ';' }) },
@@ -98,6 +103,72 @@ $mutations = @(
     @{ Name = "vyber stavu: bere celou kapacitu historie, ne jen vlozene stavy"; File = $snapshot; Edits = @(
         @{ Old = 'const size_t count = history.size();'
            New = 'const size_t count = history.capacity();' }) },
+
+    @{ Name = "draw list: klic davky ignoruje mesh"; File = $submit; Edits = @(
+        @{ Old = 'if (!(inst.mesh == head.mesh) || inst.wireframe) break;'
+           New = 'if (inst.wireframe) break;' }) },
+
+    @{ Name = "draw list: klic davky porovnava jen index meshe, ne generaci"; File = $submit; Edits = @(
+        @{ Old = 'if (!(inst.mesh == head.mesh) || inst.wireframe) break;'
+           New = 'if (inst.mesh.index != head.mesh.index || inst.wireframe) break;' }) },
+
+    @{ Name = "draw list: drateny model uprostred useku se slouci s plnymi"; File = $submit; Edits = @(
+        @{ Old = 'if (!(inst.mesh == head.mesh) || inst.wireframe) break;'
+           New = 'if (!(inst.mesh == head.mesh)) break;' }) },
+
+    @{ Name = "draw list: slucuje se i bez depth bufferu"; File = $submit; Edits = @(
+        @{ Old = 'if (head.wireframe || ctx.depthbufferHandle == Device::TARGET_INVALID || batchArenaCapacity == 0)'
+           New = 'if (head.wireframe || batchArenaCapacity == 0)' }) },
+
+    @{ Name = "draw list: transformace v davce nasobena obracene"; File = $submit; Edits = @(
+        @{ Old = '{ it->drawMesh.world * inst.localTransform, inst.color };'
+           New = '{ inst.localTransform * it->drawMesh.world, inst.color };' }) },
+
+    @{ Name = "draw list: cela davka ma barvu prvni instance"; File = $submit; Edits = @(
+        @{ Old = '{ it->drawMesh.world * inst.localTransform, inst.color };'
+           New = '{ it->drawMesh.world * inst.localTransform, head.color };' }) },
+
+    @{ Name = "draw list: po davce se pokracuje hned za jejim prvnim commandem"; File = $submit; Edits = @(
+        @{ Old = 'return it;'
+           New = 'return first + 1;' }) },
+
+    @{ Name = "draw list: davka neresi velikost areny"; File = $submit; Edits = @(
+        @{ Old = '&& count < batchArenaCapacity; ++it)'
+           New = '; ++it)' }) },
+
+    @{ Name = "draw list: jednotlivy draw nasobi transformaci obracene"; File = $submit; Edits = @(
+        @{ Old = 'r.device.drawMesh(r.ctx, inst.mesh, c.drawMesh.world * inst.localTransform, inst.color, inst.wireframe);'
+           New = 'r.device.drawMesh(r.ctx, inst.mesh, inst.localTransform * c.drawMesh.world, inst.color, inst.wireframe);' }) },
+
+    @{ Name = "draw list: drateny model se kresli jako plny"; File = $submit; Edits = @(
+        @{ Old = 'r.device.drawMesh(r.ctx, inst.mesh, c.drawMesh.world * inst.localTransform, inst.color, inst.wireframe);'
+           New = 'r.device.drawMesh(r.ctx, inst.mesh, c.drawMesh.world * inst.localTransform, inst.color, false);' }) },
+
+    @{ Name = "draw list: SetDepthbuffer prepise framebuffer"; File = $submit; Edits = @(
+        @{ Old = 'r.ctx.depthbufferHandle = c.target.target;'
+           New = 'r.ctx.framebufferHandle = c.target.target;' }) },
+
+    @{ Name = "draw list: SetFramebuffer prepise depth buffer"; File = $submit; Edits = @(
+        @{ Old = 'r.ctx.framebufferHandle = c.target.target;'
+           New = 'r.ctx.depthbufferHandle = c.target.target;' }) },
+
+    @{ Name = "draw list: prohozene radky dispatch tabulky (SetShader a SetTexture)"; File = $submit; Edits = @(
+        @{ Old = '&DrawListReplay::execSetShader,
+                &DrawListReplay::execSetTexture,'
+           New = '&DrawListReplay::execSetTexture,
+                &DrawListReplay::execSetShader,' }) },
+
+    @{ Name = "draw list: prohozene radky dispatch tabulky (SetView a SetProjection)"; File = $submit; Edits = @(
+        @{ Old = '&DrawListReplay::execSetView,
+                &DrawListReplay::execSetProjection,'
+           New = '&DrawListReplay::execSetProjection,
+                &DrawListReplay::execSetView,' }) },
+
+    @{ Name = "draw list: Clear maze jeste starou barvou"; File = $submit; Edits = @(
+        @{ Old = 'r.ctx.clearColor = c.clear.color;
+                r.device.clear(r.ctx);'
+           New = 'r.device.clear(r.ctx);
+                r.ctx.clearColor = c.clear.color;' }) },
 
     @{ Name = "mailbox: consume schranku nevyprazdni"; File = $mailbox; Edits = @(
         @{ Old = 'uint64_t bits = slot.exchange(0, std::memory_order_acquire);'

@@ -4,6 +4,7 @@
 #include "Viewport.h"
 #include "Color.h"
 #include "DrawCommand.h"
+#include "DrawListSubmit.h"
 #include "WindowWin32.h"
 #include <cstdint>
 #include <cstring>
@@ -104,8 +105,6 @@ namespace GLibpp::Render {
         static constexpr size_t kDrawListCapacity =
             128 + SceneRenderables::kColumnCapacity + SceneRenderables::kSceneryCapacity;
 
-        using DrawCmd = DrawCommand<Device>;
-
         Device device;
         Viewport viewport;
         Core::AtomicMailbox<ResizeRequest> resizeRequest;
@@ -114,9 +113,9 @@ namespace GLibpp::Render {
         DrawList<Device, kDrawListCapacity> drawList;
 
         // arena davky: souvisly run DrawMesh commandu se rozbali do instanci
-        // pro jedno volani backendu. Kapacita = kapacita command listu, protoze
-        // delsi run z nej nemuze vypadnout - odpada tim cela vetev "run se
-        // nevesel". Clen Rendereru => zadna alokace za behu.
+        // pro jedno volani backendu. Kapacita = kapacita command listu, takze
+        // se kazdy run vejde cely (delsi by submitDrawList rozdelil do vice
+        // davek). Clen Rendereru => zadna alokace za behu.
         MeshDrawItem batchArena[kDrawListCapacity];
 
         // kanonicke uloziste assetu - vlastni ho App, renderer je jen konzument/orchestrator
@@ -453,148 +452,14 @@ namespace GLibpp::Render {
             drawList.drawAxis(Mtx4(wheelBR).scale(wheelR));
         }
 
-        // submit faze: prehrani command listu do Device pres dispatch tabulku.
-        // Souvisle runy DrawMesh commandu se cestou slucuji do davek (jedno
-        // volani backendu pro N instanci tehoz meshe) - run konci na prvnim
-        // ne-DrawMesh commandu, takze nikdy neprekroci state command a poradi
-        // pruchodu zustava presne takove, jake ho postavila build faze.
+        // submit faze: prehrani command listu do Device vcetne slucovani
+        // souvislych useku DrawMesh do davek - Render::submitDrawList
+        // (DrawListSubmit.h, kontrakt je u deklarace)
         void submitDrawList(typename Device::Context& ctx)
         {
-            const DrawCmd* it = drawList.begin();
-            const DrawCmd* const last = drawList.end();
-
-            while (it != last)
-            {
-                if (it->kind == DrawCmd::Kind::DrawMesh) { it = submitMeshRun(ctx, it, last); continue; }
-
-                kDispatch[static_cast<size_t>(it->kind)](*this, ctx, *it);
-                ++it;
-            }
+            Render::submitDrawList(device, ctx, drawList.begin(), drawList.end(),
+                                   resources, batchArena, std::size(batchArena));
         }
-
-        // Slouci co nejdelsi usek DrawMesh commandu se shodnym klicem davky do
-        // jednoho volani backendu; vraci prvni command ZA zpracovanym usekem.
-        //
-        // Klic je {mesh, wireframe} - barva se zamerne NEUCASTNI: kazda instance
-        // scenerie ma vlastni odstin, takze s barvou v klici by se neslouclo nic.
-        // Shader/textura/targety v klici byt nemusi, run je nikdy neprekroci.
-        const DrawCmd* submitMeshRun(typename Device::Context& ctx,
-                                     const DrawCmd* first, const DrawCmd* last)
-        {
-            // INVALID se tise preskoci (prvni framy drzi default-konstruovany stav)
-            if (!resources.meshInstanceIsValid(first->drawMesh.instance)) return first + 1;
-
-            // reference do StableRegistry je stabilni - instance jsou po freeze() zamrzle
-            const Geometry::MeshInstance& head = resources.meshInstanceGet(first->drawMesh.instance);
-
-            // Davkuje se jen tam, kde je poradi uvnitr davky nepodstatne: vyplnene
-            // trojuhelniky s bindnutou hloubkou (o viditelnosti rozhoduje depth
-            // buffer). Drateny model hloubku ignoruje - debug overlay, kde plati
-            // "posledni emit vyhrava" - takovy draw proto jde sam.
-            if (head.wireframe || ctx.depthbufferHandle == Device::TARGET_INVALID)
-            {
-                execDrawMesh(*this, ctx, *first);
-                return first + 1;
-            }
-
-            size_t count = 0;
-            const DrawCmd* it = first;
-            for (; it != last && it->kind == DrawCmd::Kind::DrawMesh; ++it)
-            {
-                if (!resources.meshInstanceIsValid(it->drawMesh.instance)) break;
-
-                const Geometry::MeshInstance& inst = resources.meshInstanceGet(it->drawMesh.instance);
-                if (inst.mesh.index != head.mesh.index
-                    || inst.mesh.generation != head.mesh.generation
-                    || inst.wireframe) break;
-
-                // arena je stejne velka jako command list, takze se run vzdy vejde
-                batchArena[count++] = { it->drawMesh.world * inst.localTransform, inst.color };
-            }
-
-            if (count == 1)
-                device.drawMesh(ctx, head.mesh, batchArena[0].transform, batchArena[0].color, false);
-            else
-                device.drawMeshBatch(ctx, head.mesh, batchArena, static_cast<uint32_t>(count), false);
-
-            return it;
-        }
-
-        // ---- executory draw commandu ----
-        // jednotna signatura (Renderer&, Context&, command) kvuli dispatch tabulce
-
-        static void execDrawMesh(Renderer& r, typename Device::Context& ctx, const DrawCmd& c)
-        {
-            // INVALID se tise preskoci
-            // (napr. prvni framy, kdy triple buffer jeste drzi default-konstruovany stav)
-            if (!r.resources.meshInstanceIsValid(c.drawMesh.instance)) return;
-            const Geometry::MeshInstance& inst = r.resources.meshInstanceGet(c.drawMesh.instance);
-            r.device.drawMesh(ctx, inst.mesh, c.drawMesh.world * inst.localTransform, inst.color, inst.wireframe);
-        }
-
-        static void execDrawAxis(Renderer& r, typename Device::Context& ctx, const DrawCmd& c)
-        {
-            r.device.drawAxis(ctx, c.drawAxis.world);
-        }
-
-        static void execSetView(Renderer& r, typename Device::Context& ctx, const DrawCmd& c)
-        {
-            ctx.setView(c.matrix.matrix);
-        }
-
-        static void execSetProjection(Renderer& r, typename Device::Context& ctx, const DrawCmd& c)
-        {
-            ctx.setProjection(c.matrix.matrix);
-        }
-
-        static void execSetViewport(Renderer& r, typename Device::Context& ctx, const DrawCmd& c)
-        {
-            ctx.setViewport(c.viewport.viewport);
-        }
-
-        static void execSetFramebuffer(Renderer& r, typename Device::Context& ctx, const DrawCmd& c)
-        {
-            ctx.framebufferHandle = c.target.target;
-        }
-
-        static void execSetDepthbuffer(Renderer& r, typename Device::Context& ctx, const DrawCmd& c)
-        {
-            ctx.depthbufferHandle = c.target.target;
-        }
-
-        static void execClear(Renderer& r, typename Device::Context& ctx, const DrawCmd& c)
-        {
-            ctx.clearColor = c.clear.color;
-            r.device.clear(ctx);
-        }
-
-        static void execSetShader(Renderer& r, typename Device::Context& ctx, const DrawCmd& c)
-        {
-            ctx.fragmentShader = c.shader.shader;
-        }
-
-        static void execSetTexture(Renderer& r, typename Device::Context& ctx, const DrawCmd& c)
-        {
-            ctx.texture = c.texture.texture;
-        }
-
-        using ExecuteFn = void (*)(Renderer&, typename Device::Context&, const DrawCmd&);
-
-        // dispatch tabulka: index = DrawCmd::Kind, poradi radku musi sedet s enumem
-        static constexpr ExecuteFn kDispatch[] = {
-            &Renderer::execDrawMesh,
-            &Renderer::execDrawAxis,
-            &Renderer::execSetView,
-            &Renderer::execSetProjection,
-            &Renderer::execSetViewport,
-            &Renderer::execSetFramebuffer,
-            &Renderer::execSetDepthbuffer,
-            &Renderer::execClear,
-            &Renderer::execSetShader,
-            &Renderer::execSetTexture,
-        };
-        static_assert(std::size(kDispatch) == static_cast<size_t>(DrawCmd::Kind::Count),
-            "dispatch tabulka musi pokryvat vsechny druhy commandu");
 
         // Metoda resize(w, h) nesmi byt volana z jineho threadu
         void resize(uint32_t width, uint32_t height)

@@ -125,6 +125,9 @@
     <ClInclude Include="src\Engine\Render\DrawCommand.h">
       <Filter>Zdrojové soubory\Engine\Render</Filter>
     </ClInclude>
+    <ClInclude Include="src\Engine\Render\DrawListSubmit.h">
+      <Filter>Zdrojové soubory\Engine\Render</Filter>
+    </ClInclude>
     <ClInclude Include="src\Engine\Render\FragmentShaderId.h">
       <Filter>Zdrojové soubory\Engine\Render</Filter>
     </ClInclude>
@@ -174,6 +177,9 @@
       <Filter>Zdrojové soubory\Engine\Render\Backend\Common</Filter>
     </ClInclude>
     <ClInclude Include="src\Engine\Render\Backend\Common\DeviceBase.h">
+      <Filter>Zdrojové soubory\Engine\Render\Backend\Common</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Engine\Render\Backend\Common\MeshDrawItem.h">
       <Filter>Zdrojové soubory\Engine\Render\Backend\Common</Filter>
     </ClInclude>
     <ClInclude Include="src\Engine\Render\Backend\Common\HostDevice.h">

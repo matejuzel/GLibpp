@@ -42,5 +42,6 @@ namespace GLibppTests {
     void runConfigTests();
     void runDataStructTests();
     void runInterpolationTests();
+    void runDrawListTests();
 
 }
