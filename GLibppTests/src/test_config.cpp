@@ -38,7 +38,10 @@ namespace GLibppTests {
         {
             const AppConfig def;
             check(def.width == 800 && def.height == 600, "default rozliseni je 800x600");
-            check(def.monitor == "primary", "default monitor je primary");
+            check(def.monitor == "smallest", "default monitor je smallest (obrazovka s nejmensim rozlisenim)");
+            // schvalne bez literalu: default jde posunout pres -D GLIB_WORLD_SCALE
+            check(def.worldScale == WorldParams::kScaleDefault,
+                "default world scale se bere z WorldParams::kScaleDefault");
             check(def.vsync, "vsync je defaultne zapnuty");
             check(def.farZ == 0.0f, "farZ 0 = dopocitat z world scale");
 

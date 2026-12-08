@@ -32,6 +32,7 @@ private:
 	std::function<void(Core::KeyMap, bool)> onKeyEvent;
 	std::function<void()> onClose;
 	std::function<void(uint32_t width, uint32_t height)> onResize;
+	std::function<void()> onFocusLost; // WM_KILLFOCUS - viz registerRawInputDevices
 
 	HWND hwnd = nullptr;
 	HDC hdc = nullptr;
@@ -50,6 +51,14 @@ public:
 
 	~WindowWin32()
 	{
+		// DestroyWindow niz jeste posila zpravy (napr. WM_KILLFOCUS) a callbacky
+		// typicky ukazuji do objektu, ktery okno vlastni a ktery uz muze byt
+		// z casti zniceny - behem ruseni okna proto nikoho nevolame
+		onKeyEvent = nullptr;
+		onClose = nullptr;
+		onResize = nullptr;
+		onFocusLost = nullptr;
+
 		if (hwnd && hdc)
 		{
 			ReleaseDC(hwnd, hdc);
@@ -133,6 +142,14 @@ public:
 	void setKeyCallback(std::function<void(Core::KeyMap, bool)> cb) noexcept;
 	void setOnCloseCallback(std::function<void()> cb) noexcept;
 	void setOnResizeCallback(std::function<void(uint32_t, uint32_t)> cb) noexcept;
+
+	// Callback pri ztrate klavesnicoveho fokusu (WM_KILLFOCUS): prepnuti do
+	// jineho okna, minimalizace, zavreni okna. Od te chvile okno nedostava
+	// klavesy vcetne jejich uvolneni, takze volany si ma stav klaves "pustit".
+	// Vola se na vlakne, ktere pumpuje zpravy okna (pollEvents), uvnitr
+	// zpracovani zpravy - nesmi blokovat. Behem destruktoru okna se uz nevola.
+	// Nastavuje se pred prvnim pollEvents; nullptr = nic.
+	void setOnFocusLostCallback(std::function<void()> cb) noexcept;
 
 	void removeOverlapProperty();
 	void resizeWindowToFillScreen();

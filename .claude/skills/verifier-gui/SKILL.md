@@ -19,6 +19,8 @@ Pro Release zaměň `Debug` za `Release`. Diagnostika chodí česky (českolokal
 
 ## 2. Runtime gate
 
+> **Před spuštěním se zeptej uživatele.** Skript spouští `GLibpp.exe` (okno na ploše uživatele, klávesový vstup). Pokaždé se nejdřív zeptej a počkej na souhlas; dřívější souhlas neplatí pro další spuštění. Platí i pro delegované agenty (viz CLAUDE.md, „Ask before launching the app“).
+
 Spusť přibalený skript (samostatný, nese si vlastní Add-Type — stav shellu mezi voláními nepersistuje):
 
 ```powershell
@@ -35,7 +37,7 @@ Parametry:
 
 ### Omezení `-Drive` a `-Screenshot`
 
-Injektáž kláves (`keybd_event`) a screenshot (`CopyFromScreen`) fungují jen když okno GLibpp reálně získá popředí. **Pokud uživatel u stroje aktivně pracuje**, Windows foreground-lock `SetForegroundWindow` z pozadí odmítne — klávesy pak padají do uživatelova okna a screenshot vyfotí cizí obsah (snímá se oblast obrazovky, ne okno). V takovém případě se spolehni jen na titulkové vzorky a stdout (ty jdou přímo z procesu) a vizuální ověření odlož, nebo požádej uživatele. Stdout aplikace lze zachytit přes `Start-Process -RedirectStandardOutput` (handly bufferů, `resized:` eventy, `Zaskub` řádky).
+Injektáž kláves (`keybd_event`) a screenshot (`CopyFromScreen`) fungují jen když okno GLibpp reálně získá popředí. Aplikace od 2026-12-08 přijímá klávesy **jen v popředí** (raw input bez `RIDEV_INPUTSINK`; dřív je dostávala i na pozadí, takže jízda „fungovala“ i bez fokusu). Skript proto před každou klávesou ověřuje, že je okno aplikace opravdu aktivní, a jinak klávesu nepošle: u `-Drive` vypíše `NEOVERENO: ...` a pokračuje měřením, u `-TestEsc` skončí `FAIL: ESC test neproveden`. Do cizího okna tak nespadne nic kromě krátkého stisku Alt, kterým si skript popředí vyžádá. **Pokud uživatel u stroje aktivně pracuje**, může Windows popředí odmítnout a screenshot vyfotí cizí obsah (snímá se oblast obrazovky, ne okno). V takovém případě se spolehni jen na titulkové vzorky a stdout (ty jdou přímo z procesu) a vizuální ověření odlož, nebo požádej uživatele. Stdout aplikace lze zachytit přes `Start-Process -RedirectStandardOutput` (handly bufferů, `resized:` eventy, `Zaskub` řádky).
 
 ## 3. Interpretace
 

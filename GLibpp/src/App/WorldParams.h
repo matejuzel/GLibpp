@@ -20,9 +20,11 @@
 // nutnost rekompilace pro změnu velikosti světa.
 //
 // GLIB_WORLD_SCALE zůstává jako DEFAULT, kterým se předvyplní nově vytvořený
-// config (a kterým lze default posunout přes -D bez editace zdrojáku).
+// config - AppConfig::worldScale ho přebírá přes kScaleDefault (a lze ho posunout
+// přes -D bez editace zdrojáku). Default je 1: čerstvý klon se má rozběhnout
+// svižně i na DIB backendu; zátěžové měřítko si každý nastaví ve svém configu.
 #ifndef GLIB_WORLD_SCALE
-#define GLIB_WORLD_SCALE 8
+#define GLIB_WORLD_SCALE 1
 #endif
 
 struct WorldParams {

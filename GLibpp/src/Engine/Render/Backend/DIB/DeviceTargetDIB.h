@@ -166,21 +166,31 @@ namespace GLibpp::Render {
 
             if (!hBitmap || !framebuffer)
             {
+                // kod chyby precist HNED - dalsi Win32 volani (ReleaseDC) ho muze prepsat
+                const DWORD err = GetLastError();
                 ReleaseDC(nullptr, screen);
 
-                {
-                    // ziskani msg
-                    DWORD err = GetLastError();
-                    LPVOID buf;
-                    FormatMessageA(
-                        FORMAT_MESSAGE_ALLOCATE_BUFFER | FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS,
-                        nullptr, err, 0, (LPSTR)&buf, 0, nullptr
-                    );
-                    std::string msg = (char*)buf;
-                    LocalFree(buf);
-                    throw std::runtime_error("Failed to create DIB section. GetLastError Message: " + msg);
-                }
+                // konstruktor hazi, takze destruktor nepobezi - uklidit rucne
+                if (hBitmap) { DeleteObject(hBitmap); hBitmap = nullptr; }
+                framebuffer = nullptr;
 
+                // buf zustava nullptr, kdyz FormatMessageA selze (drive neinicializovany
+                // pointer -> std::string z nahodne adresy primo uvnitr hlaseni chyby)
+                LPSTR buf = nullptr;
+                const DWORD len = FormatMessageA(
+                    FORMAT_MESSAGE_ALLOCATE_BUFFER | FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS,
+                    nullptr, err, 0, (LPSTR)&buf, 0, nullptr
+                );
+                std::string msg = (len != 0 && buf != nullptr)
+                    ? std::string(buf, len)
+                    : "kod " + std::to_string(err);
+                if (buf) LocalFree(buf);
+
+                // systemovy text konci na "\r\n" - do zpravy vyjimky nepatri
+                while (!msg.empty() && (msg.back() == '\r' || msg.back() == '\n' || msg.back() == ' '))
+                    msg.pop_back();
+
+                throw std::runtime_error("Failed to create DIB section. GetLastError Message: " + msg);
             }
 
             ReleaseDC(nullptr, screen);

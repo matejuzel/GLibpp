@@ -6,7 +6,7 @@
 #include "ClipTriangle.h"
 #include "DeviceBase.h"
 #include "WindowWin32.h"
-#include "Win32Dc.h"
+#include "Win32DC.h"
 
 #include <vector>
 #include <algorithm>

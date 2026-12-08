@@ -57,7 +57,17 @@ namespace GLibpp::Core {
             return !m_current[vkey] && m_previous[vkey];
         }
 
-        /** Pro případ ztráty focusu okna - vynuluje vše */
+        /**
+            * Ztráta focusu okna: "pustí" všechny klávesy v surové schránce.
+            * Stabilní stavy nechává být, takže příští update() klávesy korektně
+            * vyhodnotí jako uvolněné (wasReleased) - na rozdíl od reset(), po
+            * kterém by hrana uvolnění zmizela.
+            */
+        void releaseAll() {
+            m_rawInput.fill(false);
+        }
+
+        /** Tvrdý reset všech stavů včetně historie (žádné hrany stisku/uvolnění) */
         void reset() {
             m_rawInput.fill(false);
             m_current.fill(false);

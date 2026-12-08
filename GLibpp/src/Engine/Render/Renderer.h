@@ -378,9 +378,6 @@ namespace GLibpp::Render {
             drawList.drawMesh(Mtx4::Identity(), scene.renderables.gridWave);
 
             // --- pass 2: texturovane panely (demonstrace SetShader + SetTexture) ---
-            // pozn.: plnoplosna texturovana zem neprosla - vyplneni ~poloviny okna
-            // je v Debugu (/Od) nad rozpoctem framu (~30 FPS) nezavisle na poctu
-            // trojuhelniku; proto texturu nesou male panely a vlna zustava dratena
             // staticky asset ma filtracni urovne (RIP-map), takze anizotropni
             // filtr - drzi detail i kdyz je panel v perspektive zkoseny
             drawList.setShader(settings.panelShader);

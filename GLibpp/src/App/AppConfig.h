@@ -19,6 +19,7 @@
 // std::from_chars - std::stof by na české locale spadlo na desetinné tečce.
 
 #include "FragmentShaderId.h"
+#include "WorldParams.h"
 
 #include <charconv>
 #include <cstdint>
@@ -34,8 +35,10 @@ struct AppConfig {
     uint32_t height = 600;
 
     // primary | secondary | <index> | jméno zařízení (\\.\DISPLAY1);
-    // rozlišuje se až v App (potřebuje WindowWin32::getMonitorInfoList)
-    std::string monitor = "primary";
+    // rozlišuje se až v App (potřebuje WindowWin32::getMonitorInfoList).
+    // Default "smallest" = obrazovka s nejmenším rozlišením: demo okno tak po
+    // prvním spuštění nezabere hlavní, typicky větší monitor.
+    std::string monitor = "smallest";
 
     bool fullscreen = false;
     bool maximized = false;
@@ -52,7 +55,9 @@ struct AppConfig {
     // 1..WorldParams::kScaleMax; určuje rozlohu terénu, délku aleje sloupů
     // a počet rozeseté scenérie. Pole handlů ve SceneRenderables jsou
     // nadimenzovaná na kScaleMax, takže scale je runtime hodnota.
-    uint32_t worldScale = 8;
+    // Default je WorldParams::kScaleDefault (1 = původní malá scéna), aby se
+    // čerstvý klon rozběhl svižně i na DIB backendu; 8 je zátěžový test.
+    uint32_t worldScale = WorldParams::kScaleDefault;
     uint32_t terrainSeed = 20260829u;
     float terrainAmplitude = 6.0f;
     float terrainUvRepeat = 16.0f;
@@ -121,7 +126,8 @@ struct AppConfig {
             << "[window]\n"
             << "width = " << width << "\n"
             << "height = " << height << "\n"
-            << "# monitor: primary | secondary | <index 0,1,..> | jmeno zarizeni (\\\\.\\DISPLAY1)\n"
+            << "# monitor: smallest (obrazovka s nejmensim rozlisenim) | primary | secondary\n"
+            << "#          | <index 0,1,..> | jmeno zarizeni (\\\\.\\DISPLAY1)\n"
             << "monitor = " << monitor << "\n"
             << "fullscreen = " << boolText(fullscreen) << "\n"
             << "maximized = " << boolText(maximized) << "\n"
@@ -134,7 +140,7 @@ struct AppConfig {
             << "vsync = " << boolText(vsync) << "\n"
             << "\n"
             << "[world]\n"
-            << "# 1..8 - rozloha terenu, delka aleje sloupu, pocet scenerie.\n"
+            << "# 1..8 - rozloha terenu, delka aleje sloupu, pocet scenerie. 1 = puvodni mala scena.\n"
             << "# Roste kvadraticky: 8 je stress test pro CUDA, DIB v Debugu na nem poleze.\n"
             << "scale = " << worldScale << "\n"
             << "terrainSeed = " << terrainSeed << "\n"
@@ -328,7 +334,7 @@ private:
     {
         clampUint(width, 64u, 16384u, "width");
         clampUint(height, 64u, 16384u, "height");
-        clampUint(worldScale, 1u, 8u, "world scale");   // strop = WorldParams::kScaleMax
+        clampUint(worldScale, 1u, WorldParams::kScaleMax, "world scale");
         clampFloat(logicHz, 1.0f, 1000.0f, "logicHz");
         clampFloat(fovDeg, 10.0f, 170.0f, "fovDeg");
         clampFloat(nearZ, 0.0001f, 1000.0f, "nearZ");

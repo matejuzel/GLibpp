@@ -113,13 +113,29 @@ public:
     }
 
     // Rozlisi zapis monitoru z configu na systemove jmeno zarizeni, ktere ceka
-    // WindowWin32::build(). Podporovane tvary: "primary", "secondary", index
+    // WindowWin32::build(). Podporovane tvary: "smallest", "primary", "secondary", index
     // ("0", "1", ...) nebo primo jmeno ("\\.\DISPLAY1"). Kdyz se nic nenajde,
     // vraci prazdny string = okno pujde na default pozici (stavajici chovani).
     static std::wstring resolveMonitorName(WindowWin32& window, const std::string& spec)
     {
         const auto monitors = window.getMonitorInfoList();
         if (monitors.empty() || spec.empty()) return L"";
+
+        // "smallest" (default configu) = obrazovka s nejmensi plochou: demo okno
+        // tak nezabira hlavni, typicky vetsi monitor. Rozmery jsou takove, jak
+        // je system hlasi teto aplikaci (pri skalovani DPI logicke, ne fyzicke).
+        // S jedinym monitorem je to on.
+        if (spec == "smallest") {
+            // Pri shode plochy ma prednost ne-primarni monitor - smyslem je
+            // nechat hlavni obrazovku volnou.
+            const auto* best = &monitors.front();
+            for (const auto& m : monitors) {
+                const int64_t area = int64_t(m.width) * m.height;
+                const int64_t bestArea = int64_t(best->width) * best->height;
+                if (area < bestArea || (area == bestArea && best->isPrimary && !m.isPrimary)) best = &m;
+            }
+            return best->name;
+        }
 
         if (spec == "primary") {
             for (const auto& m : monitors) if (m.isPrimary) return m.name;
@@ -212,6 +228,13 @@ public:
 
             window->setKeyCallback([this](KeyMap key, bool pressed) {
                 onKeyCallback(key, pressed);
+            });
+
+            // pri ztrate fokusu vsechny klavesy "pustit": jejich uvolneni uz
+            // okno nedostane (vstup chodi jen aplikaci v popredi) a auto by
+            // jinak jelo dal se zaseknutym plynem
+            window->setOnFocusLostCallback([this]() {
+                input.keyboard.releaseAll();
             });
 
             window->setOnResizeCallback([this](uint32_t width, uint32_t height) {
@@ -326,7 +349,7 @@ public:
         auto bodyMesh = resources.meshRegister(MeshFactory::CreateCylinder(1.0f, 6, 16).applyTransformation(Mtx4::RotationX(3.14159f / 2.0f) * Mtx4::Translation(0.0f, p.wheelBase * 0.5f, 0.0f)));
         auto sphereMesh = resources.meshRegister(MeshFactory::CreateIcosphere(1.0f, 3).flipFaces().applyTransformation(Mtx4::Translation(0.0f, 0.5f, 0.0f) * Mtx4::Scaling(2.0f)));
 
-        // zem: STATICKY teren podle meritka sveta (GLIB_WORLD_SCALE, viz
+        // zem: STATICKY teren podle meritka sveta ([world] scale v configu, viz
         // WorldParams.h). Generuje se jednou tady, ne kazdy frame - rovny pruh
         // sirky 2*kRoadHalf pod vozovkou, protoze auto s terenem nekoliduje
         auto waveMesh = resources.meshRegister(MeshFactory::CreateGridHeightmap(
@@ -334,9 +357,8 @@ public:
             world.terrainAmplitude, world.terrainSeed,
             world.roadHalf, world.roadFade, world.terrainUvRepeat));
 
-        // texturovany panel - maly demonstracni objekt pro fragment shader Textured;
-        // plnoplosna texturovana zem neprosla: vyplneni ~poloviny okna je v Debugu
-        // (/Od) nad rozpoctem framu (~30 FPS), nezavisle na poctu trojuhelniku
+        // texturovany panel - maly demonstracni objekt pro samplovaci shadery
+        // (Textured / TexturedAniso); zem je mezitim texturovana taky, viz teren vyse
         auto panelMesh = resources.meshRegister(MeshFactory::CreateQuad(4.0f));
 
         // ram zrcadla: vnitrni hrana liciuje s okrajem panelu (4.3 - 2*0.15 = 4.0)
@@ -404,7 +426,7 @@ public:
         // o -(size-1)/2 ji vycentruje na pocatek. Rozteč 1.0 (drive 0.5) dava
         // dvojnasobny rozsah v obou osach, tj. plochu [-(size-1)/2, +(size-1)/2]^2
         // PRI NEZMENENEM poctu trojuhelniku na bunku - vlna je na Debug rozpocet
-        // citliva (DIB), vetsi hustotu unese az CUDA backend (GLIB_WORLD_SCALE)
+        // citliva (DIB), vetsi hustotu unese az CUDA backend (vetsi meritko sveta)
         const float waveCenter = world.terrainExtent * 0.5f;
         Mtx4 gridWaveModel = Mtx4::Identity().rotateX(GLibpp::Math::deg2rad(90.0f)).translate(-waveCenter, -waveCenter, 0.0f);
 
@@ -448,11 +470,12 @@ public:
         // pocita logika kazdy tick).
         // Pozor na retezeni builderu: rotateY se aplikuje v mesh prostoru PRED
         // translate, takze sloup rotuje kolem sve osy, ne kolem originu sceny.
-        // Odstup rady je zamerne maly: engine NEUMI clipping trojuhelniku
-        // (trojuhelnik s vrcholem mimo frustum se cely zahodi), takze siroka
-        // alej by u kamery mizela - pri fov 45 st. a kamere 12 j. za autem je
-        // vodorovne videt jen ~+-6,4 j. Rada zacina za autem a mizi do dalky,
-        // aby jich pri startu bylo v zaberu nekolik.
+        // Odstup rady je maly z doby, kdy engine neumel clipping trojuhelniku
+        // a siroka alej by u kamery mizela (pri fov 45 st. a kamere 12 j. za
+        // autem je vodorovne videt jen ~+-6,4 j.). Vyplnena geometrie se dnes
+        // orezava (ClipTriangle.h), takze je to uz jen kompozicni volba.
+        // Rada zacina za autem a mizi do dalky, aby jich pri startu bylo
+        // v zaberu nekolik.
         {
             constexpr float laneX = 6.0f;    // odstup rady od osy vozovky
             constexpr float spacing = 12.0f; // rozestup sloupu podel jizdy (z)
@@ -505,7 +528,7 @@ public:
             }
         }
 
-        // --- nova scenerie rozsahleho sveta (jen GLIB_WORLD_SCALE > 1) ---
+        // --- nova scenerie rozsahleho sveta (jen pri meritku sveta > 1) ---
         // Pole kouli a kvadru rozesetych po cele zemi: dve sdilene geometrie,
         // kazda instance ma velikost/pozici zapecenou v localTransform (jako
         // sloupy - staticka scenerie, world matice Identity). Deterministicky

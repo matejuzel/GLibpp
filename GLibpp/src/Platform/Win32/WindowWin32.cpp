@@ -25,6 +25,11 @@ void WindowWin32::setOnResizeCallback(std::function<void(uint32_t, uint32_t)> cb
     onResize = std::move(cb);
 }
 
+void WindowWin32::setOnFocusLostCallback(std::function<void()> cb) noexcept
+{
+    onFocusLost = std::move(cb);
+}
+
 void WindowWin32::waitEvents() const noexcept
 {
     MSG msg;
@@ -95,7 +100,10 @@ LRESULT WindowWin32::handleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
             }
 
         }
-        return 0;
+        // WM_INPUT musi po zpracovani dojit do DefWindowProc, aby si system
+        // uklidil (plati pro vstup v popredi, RIM_INPUT - a bez INPUTSINK
+        // jiny nechodi); drive se tu vracela nula
+        break;
 
     case WM_CUSTOM_SET_TITLE:
     {
@@ -106,6 +114,12 @@ LRESULT WindowWin32::handleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         SetWindowTextW(hwnd, w.c_str());
         return 0;
     }
+
+    case WM_KILLFOCUS:
+        // okno ztratilo klavesnicovy fokus - uvolneni prave drzenych klaves uz
+        // nedostaneme, takze at si aplikace stav klavesnice vynuluje
+        if (onFocusLost) onFocusLost();
+        break; // dal do DefWindowProc
 
     case WM_SIZE:
     {
@@ -273,8 +287,12 @@ void WindowWin32::registerRawInputDevices()
     RAWINPUTDEVICE rid;
     rid.usUsagePage = 0x01;
     rid.usUsage = 0x06; // Keyboard
-    //rid.dwFlags = RIDEV_INPUTSINK; // posila WM_KEYDOWN resp. WM_KEYUP
-    rid.dwFlags = RIDEV_INPUTSINK | RIDEV_NOLEGACY; // posila jen WM_INPUT a nikoli legacy (WM_KEYDOWN resp. WM_KEYUP)
+    // RIDEV_NOLEGACY: posila jen WM_INPUT a nikoli legacy (WM_KEYDOWN resp. WM_KEYUP).
+    // Zamerne BEZ RIDEV_INPUTSINK: ten dorucuje klavesy i oknu na pozadi, takze
+    // ESC stisknute v jine aplikaci ukoncilo tuhle a sipky ridily auto. Bez nej
+    // chodi vstup jen aplikaci v popredi; pusteni klavesy drzene pri prepnuti
+    // okna uz neprijde, proto se stav klavesnice nuluje pri WM_KILLFOCUS.
+    rid.dwFlags = RIDEV_NOLEGACY;
     rid.hwndTarget = this->hwnd;
 
     RegisterRawInputDevices(&rid, 1, sizeof(rid));

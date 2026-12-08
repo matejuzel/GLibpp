@@ -19,6 +19,7 @@ using System;
 using System.Runtime.InteropServices;
 public class GLibVerify {
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
+  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll")] public static extern void keybd_event(byte bVk, byte bScan, uint dwFlags, UIntPtr dwExtraInfo);
   [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hWnd, out RECT rect);
   [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
@@ -49,19 +50,44 @@ function Save-WindowShot([System.Diagnostics.Process]$proc, [string]$path) {
     Write-Output "screenshot: $path ($w x $h)"
 }
 
+# Aplikace dostava klavesy JEN v popredi (raw input bez RIDEV_INPUTSINK), takze
+# pred posilanim klaves musi byt jeji okno opravdu aktivni. Jinak by klavesy
+# spadly do okna, ve kterem uzivatel prave pracuje, a aplikace by nedostala nic.
+# Kratky stisk Alt odemyka SetForegroundWindow pro proces na pozadi.
+function Set-AppForeground([IntPtr]$hwnd) {
+    [GLibVerify]::keybd_event(0x12, 0, 0, [UIntPtr]::Zero)
+    [GLibVerify]::SetForegroundWindow($hwnd) | Out-Null
+    [GLibVerify]::keybd_event(0x12, 0, 2, [UIntPtr]::Zero)
+    Start-Sleep -Milliseconds 400
+    return ([GLibVerify]::GetForegroundWindow() -eq $hwnd)
+}
+
+# posle klavesu jen tehdy, kdyz je okno aplikace stale v popredi
+function Send-AppKey([IntPtr]$hwnd, [int]$vk, [bool]$down) {
+    if ([GLibVerify]::GetForegroundWindow() -ne $hwnd) { return $false }
+    $flags = 0; if (-not $down) { $flags = 2 }
+    [GLibVerify]::keybd_event([byte]$vk, 0, [uint32]$flags, [UIntPtr]::Zero)
+    return $true
+}
+
 if ($Drive) {
-    [GLibVerify]::SetForegroundWindow($p.MainWindowHandle) | Out-Null
-    Start-Sleep -Milliseconds 500
-    [GLibVerify]::keybd_event(0x26, 0, 0, [UIntPtr]::Zero)   # UP down
-    Start-Sleep -Milliseconds 1200
-    # screenshot uprostred jizdy - auto je jeste v zaberu staticke demo kamery
-    if ($Screenshot -ne "") { Save-WindowShot $p $Screenshot }
-    Start-Sleep -Milliseconds 800
-    [GLibVerify]::keybd_event(0x25, 0, 0, [UIntPtr]::Zero)   # LEFT down
-    Start-Sleep -Seconds 1
-    [GLibVerify]::keybd_event(0x25, 0, 2, [UIntPtr]::Zero)   # LEFT up
-    [GLibVerify]::keybd_event(0x26, 0, 2, [UIntPtr]::Zero)   # UP up
-    Start-Sleep -Milliseconds 300
+    $hwnd = $p.MainWindowHandle
+    if (Set-AppForeground $hwnd) {
+        [void](Send-AppKey $hwnd 0x26 $true)     # UP down
+        Start-Sleep -Milliseconds 1200
+        # screenshot uprostred jizdy - auto je jeste v zaberu staticke demo kamery
+        if ($Screenshot -ne "") { Save-WindowShot $p $Screenshot }
+        Start-Sleep -Milliseconds 800
+        [void](Send-AppKey $hwnd 0x25 $true)     # LEFT down
+        Start-Sleep -Seconds 1
+        [void](Send-AppKey $hwnd 0x25 $false)    # LEFT up
+        [void](Send-AppKey $hwnd 0x26 $false)    # UP up
+        Start-Sleep -Milliseconds 300
+        Write-Output "jizda: klavesy poslany do okna aplikace"
+    } else {
+        Write-Output "NEOVERENO: okno aplikace se nepodarilo dostat do popredi - jizda se nesimulovala"
+        if ($Screenshot -ne "") { Save-WindowShot $p $Screenshot }
+    }
 }
 elseif ($Screenshot -ne "") {
     Save-WindowShot $p $Screenshot
@@ -84,11 +110,16 @@ for ($i = 0; $i -lt $Samples; $i++) {
 $titles | ForEach-Object { Write-Output $_ }
 
 if ($TestEsc) {
-    [GLibVerify]::SetForegroundWindow($p.MainWindowHandle) | Out-Null
-    Start-Sleep -Milliseconds 300
-    [GLibVerify]::keybd_event(0x1B, 0, 0, [UIntPtr]::Zero)
+    $hwnd = $p.MainWindowHandle
+    if (-not (Set-AppForeground $hwnd) -or -not (Send-AppKey $hwnd 0x1B $true)) {
+        # bez popredi by ESC dostalo cizi okno a aplikace by bezela dal -
+        # to neni selhani shutdownu, jen se test nedal provest
+        Write-Output "FAIL: ESC test neproveden - okno aplikace se nepodarilo dostat do popredi"
+        try { Stop-Process -Name GLibpp -Force -ErrorAction Stop } catch {}
+        exit 1
+    }
     Start-Sleep -Milliseconds 100
-    [GLibVerify]::keybd_event(0x1B, 0, 2, [UIntPtr]::Zero)
+    [void](Send-AppKey $hwnd 0x1B $false)
     Start-Sleep -Seconds 2
     if (Get-Process GLibpp -ErrorAction SilentlyContinue) {
         Write-Output "FAIL: ESC shutdown nefunguje"
