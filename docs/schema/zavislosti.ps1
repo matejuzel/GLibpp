@@ -22,6 +22,7 @@ $rules = @(
     @("engine/render/backend/dib",    "Backend/DIB"),
     @("engine/render/backend/cuda",   "Backend/CUDA"),
     @("engine/render",                "Render"),
+    @("engine/host",                  "Host"),
     @("engine/core",                  "Core"),
     @("engine/geometry",              "Geometry"),
     @("engine/assets",                "Assets"),
