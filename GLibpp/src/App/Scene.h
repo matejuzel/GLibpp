@@ -4,7 +4,6 @@
 #include "Car.h"
 #include "ResourceHandles.h"
 #include "WorldParams.h"
-#include "LogicSnapshot.h"
 #include <array>
 #include <type_traits>
 
@@ -86,9 +85,3 @@ struct Scene {
 // - nesmi vlastnit zadna heapova data (meshe patri do ResourceManageru, Scene nese jen handly)
 static_assert(std::is_trivially_copyable_v<Scene>);
 
-
-// Stav, ktery logika publikuje vykreslovani (scena + cas kroku), a SPSC most
-// mezi logickym a render vlaknem - jediny sdileny stav App <-> Renderer.
-// Obecne typy jsou v enginu (LogicSnapshot.h), tady jen jmena pro demo.
-using LogicState = GLibpp::Core::LogicSnapshot<Scene>;
-using BufferedLogicState = GLibpp::Core::LogicSnapshotBuffer<Scene>;

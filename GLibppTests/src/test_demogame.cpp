@@ -11,6 +11,9 @@
 //    sveho poctu (jinak se neslouci do davek), ze se vejde do kapacity a ze
 //    zachyceni snimku prijde az po vsem kresleni. Poradi a vyber objektu
 //    sceny se nefixuje.
+// 3) Krok logiky dema (DemoGame::update). Od Engine-5 je to metoda hry, ne
+//    aplikace s oknem, takze jde zavolat primo: ESC pozada o ukonceni (vedle
+//    zavreni okna jedina cesta, jak demo ukoncit) a plyn zrychluje.
 
 #include "TestRunner.h"
 
@@ -434,6 +437,39 @@ namespace {
         check(once && color > lastDraw && gray > lastDraw,
             "zachyceni dema: zachytava se az po vsem kresleni snimku");
     }
+
+    // ---- 3) krok logiky dema ----
+    void testUpdate()
+    {
+        const DemoGame game;
+        constexpr float dt = 1.0f / 60.0f;
+        const auto key = [](Core::KeyMap k) { return static_cast<unsigned char>(k); };
+
+        // dva stejne svety: v jednom se nic nemacka, ve druhem se drzi plyn
+        auto still = std::make_unique<Scene>();
+        auto driven = std::make_unique<Scene>();
+
+        Core::Input idle;
+        idle.keyboard.update();
+        Host::LogicStep idleStep(dt, idle);
+        game.update(*still, idleStep);
+        check(!idleStep.quitRequested(), "krok dema: bez ESC o ukonceni nezada");
+
+        Core::Input throttle;
+        throttle.keyboard.setKeyState(key(Core::KeyMap::KEY_UP), true);
+        throttle.keyboard.update();
+        Host::LogicStep throttleStep(dt, throttle);
+        game.update(*driven, throttleStep);
+        check(driven->car.model.getSpeed() > still->car.model.getSpeed(), "krok dema: sipka nahoru zrychluje");
+        check(!throttleStep.quitRequested(), "krok dema: plyn o ukonceni nezada");
+
+        Core::Input escape;
+        escape.keyboard.setKeyState(key(Core::KeyMap::KEY_ESC), true);
+        escape.keyboard.update();
+        Host::LogicStep escapeStep(dt, escape);
+        game.update(*still, escapeStep);
+        check(escapeStep.quitRequested(), "krok dema: ESC pozada o ukonceni");
+    }
 }
 
 namespace GLibppTests {
@@ -447,6 +483,9 @@ namespace GLibppTests {
         testFrameSetup();
         testSceneryAndCapacity();
         testPassesAndCapture();
+
+        section("Demo: krok logiky");
+        testUpdate();
     }
 
 }

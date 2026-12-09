@@ -50,5 +50,6 @@ namespace GLibppTests {
     void runDemoGameTests();
     void runDeviceTests();
     void runFramePipelineTests();
+    void runHostTests();
 
 }

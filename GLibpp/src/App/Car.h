@@ -69,7 +69,7 @@ struct Car
     CarWheel wheelBackLeft;
     CarWheel wheelBackRight;
 
-    // geometrie uz zde neni - meshe vlastni ResourceManager (App::setupDemoResources),
+    // geometrie uz zde neni - meshe jsou v ResourceManageru (registruje je DemoGame::setup),
     // Scene nese jen handly (SceneRenderables) a transformace -> kopie Scene nealokuji
 
     Car()

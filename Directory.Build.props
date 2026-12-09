@@ -57,10 +57,11 @@
     <GlibEngineIncludeDirs>$(GlibEngineIncludeDirs);$(GlibSrc)\Engine\Render\Backend\DIB</GlibEngineIncludeDirs>
     <GlibEngineIncludeDirs>$(GlibEngineIncludeDirs);$(GlibSrc)\Engine\Render\Backend\DIB\Shaders</GlibEngineIncludeDirs>
     <GlibEngineIncludeDirs>$(GlibEngineIncludeDirs);$(GlibSrc)\Engine\Render\Backend\CUDA</GlibEngineIncludeDirs>
+    <GlibEngineIncludeDirs>$(GlibEngineIncludeDirs);$(GlibSrc)\Engine\Host</GlibEngineIncludeDirs>
 
     <!-- Slozka aplikace (demo) NENI soucasti enginu a spolecne se nepridava: projekt,
-         ktery ji potrebuje, si ji prida sam. Dnes ji potrebuje i engine (Renderer.h
-         includuje Scene.h) - odstraneni te zavislosti je backlog Engine-3. -->
+         ktery ji potrebuje (demo a jeho testy), si ji prida sam. Engine z ni nic
+         nevklada a priklady v Examples ji mit nesmi. -->
     <GlibAppIncludeDirs>$(GlibSrc)\App</GlibAppIncludeDirs>
 
   </PropertyGroup>

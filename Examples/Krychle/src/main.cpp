@@ -4,82 +4,55 @@
 // navrzene podle jedineho klienta se ohne podle nej. Krychle je nejmensi
 // program, ktery engine pouziva stejnym zpusobem jako demo (dve vlakna, pevny
 // krok logiky, interpolace mezi stavy), a ukazuje, co z toho engine nabizi
-// hotove a co si klient dnes musi napsat sam.
+// hotove a co si klient musi napsat nebo obejit sam.
 //
-// Soubor ma dve casti:
-//   1) KRYCHLE  - to, co je na teto aplikaci jejiho: stav, krok logiky,
-//                 assety a stavba draw listu. Tolik kodu by mel klient psat.
-//   2) HOSTITEL - opsano z App::initialize a App::run (App.h).
-// Cast 2 je kopie. Kazdy jeji radek je kod, ktery ma byt v enginu. Je to
-// kopie ZKRACENA na to, co krychle potrebuje: z App chybi stav klavesnice,
-// reakce na ztratu fokusu, cela obrazovka a konfigurace. Rozsah hostitele v
-// enginu je tedy vetsi nez to, co je videt tady.
+// Cely program je typ hry (CubeGame) a jedno volani Host::run. Okno, vlakna,
+// smycku pevneho kroku, publikovani stavu a poradi ukonceni dela hostitel v
+// enginu - od Engine-5; do te doby je krychle mela opsane z dema.
 //
 // ---------------------------------------------------------------------------
 // CO SLO POUZIT TAK, JAK TO JE
 // ---------------------------------------------------------------------------
-//   - vykreslovaci smycka (Render::Renderer<Device, Game>): targety okna a
-//     jejich zmena velikosti, nahrani assetu do zarizeni, prijem stavu od
-//     logiky a interpolace v case, prehrani draw listu, present, cekani na
-//     obrazovku. Krychle k ni doda jen typ hry (CubeGame nize) - od Engine-3;
-//     do te doby mela celou smycku opsanou
-//   - obalka publikovaneho stavu s casem kroku a jeji trojity buffer
-//     (Core::LogicSnapshot, Core::LogicSnapshotBuffer)
-//   - okno a jeho udalosti (Platform::WindowWin32)
-//   - zarizeni (Render::DeviceDIB) - krychle na nej sama nesaha
+//   - hostitel (Host::run<Device, Game>): okno a jeho udalosti, vyber
+//     obrazovky, obe vlakna a jejich priority, smycka pevneho kroku,
+//     publikovani stavu s casem kroku, vykreslovaci smycka s interpolaci,
+//     poradi startu a ukonceni. Krychle k nemu doda typ hry a nastaveni okna
+//   - stav klavesnice zmrazeny pro krok logiky (Core::Input)
 //   - uloziste assetu (Assets::ResourceManager) a MeshFactory
 //   - draw list (Render::DrawList)
-//   - hodiny a pevny krok (Core::TimeManager), stav smycky (Core::RunState)
 //   - matematika (Mtx4, Vec4, Quaternion) a kamera (Geometry::Camera)
 //   - nastaveni prekladu: projekt zadne vlastni nema (Directory.Build.props)
 //
 // ---------------------------------------------------------------------------
-// CO KRYCHLE MUSELA OBEJIT NEBO OPSAT  (zadani pro Engine-5 a dalsi)
+// CO KRYCHLE MUSELA OBEJIT  (zadani pro dalsi polozky backlogu)
 // ---------------------------------------------------------------------------
-//  1. Hostitel neexistuje - dela ho App, a App je demo.
-//     Opsano odtud (cast 2): stavba okna a napojeni jeho udalosti na
-//     Renderer (zmena velikosti, zavreni, klavesy), spolecny pocatek hodin
-//     obou vlaken, prvni publikovani pred startem render vlakna,
-//     publikovani s casem kroku, start vlakna a priority, smycka pevneho
-//     kroku, poradi ukonceni (zastavit vykreslovani, pockat na vlakno) a
-//     poradi vlastnictvi (okno -> assety -> hra -> Renderer).
-//     -> Engine-5.
+//  1. Titulek okna nema krychle v ruce. Jmeno aplikace jde zadat
+//     (Host::Settings::title), ale vykreslovaci smycka do titulku jednou za
+//     sekundu pise statistiky pevnym formatem, ve kterem pro nej neni misto,
+//     takze "Krychle" je videt jen prvni sekundu. -> Engine-7.
 //
-//  2. Vyber monitoru ("nejmensi obrazovka") je v App::resolveMonitorName.
-//     Opsano ve zkracene podobe (smallestMonitor). Patri k oknu nebo
-//     hostiteli, ne do dema. -> Engine-5.
-//
-//  3. Titulek okna nema krychle v ruce. Renderer do nej jednou za sekundu
-//     pise statistiky pevnym formatem, ve kterem pro jmeno aplikace neni
-//     misto, takze "Krychle" je v titulku videt jen prvni sekundu; okno
-//     navic vznika s pevnym textem "Moje WinAPI okno".
-//     -> Engine-7 (text titulku), Engine-5 (titulek pise smycka Rendereru;
-//     ta patri hostiteli).
-//
-//  4. Hlavicky enginu, ktere se neprelozi samy o sobe: DeviceDIB.h potrebuje
+//  2. Hlavicky enginu, ktere se neprelozi samy o sobe: DeviceDIB.h potrebuje
 //     pred sebou WindowWin32.h a RenderTargetDescriptor.h (oboje prinese
-//     Renderer.h, proto musi byt prvni). Dalsi takove jsou DeviceBase.h,
+//     Host.h, proto musi byt prvni). Dalsi takove jsou DeviceBase.h,
 //     DeviceTargetBase.h, Viewport.h a TimeManager.h. -> Build-3.
 //
-//  5. Backend je napevno DIB. Demo ho voli makrem v App.h a cela cast buildu
+//  3. Backend je napevno DIB. Demo ho voli makrem v App.h a cela cast buildu
 //     pro CUDA je v GLibpp.vcxproj; priklad by ji musel opsat. -> Build-9.
 //
-//  6. DrawList je sablona nad typem zarizeni a kapacitou, takze je typ
+//  4. DrawList je sablona nad typem zarizeni a kapacitou, takze je typ
 //     zarizeni videt i v signature stavby draw listu a kapacitu musi hra
 //     urcit pri prekladu. -> Engine-1.
 //
-//  7. Ktere .cpp enginu je potreba prelozit (Mtx4, Vec4, Mesh, MeshFactory,
+//  5. Ktere .cpp enginu je potreba prelozit (Mtx4, Vec4, Mesh, MeshFactory,
 //     WindowWin32), musi klient vedet a vypsat ve svem projektu. -> Build-11.
 //
-// S kopii hostitele krychle zdedila i jeho zname potize, zamerne beze zmeny:
-// zarizeni vznika na hlavnim vlakne a kresli se na render vlakne
+// Zname potize hostitele se krychle tykaji stejne jako dema (jsou sepsane u
+// Host::run): zarizeni vznika na hlavnim vlakne a kresli se na render vlakne
 // (Stabilita-3), pri tazeni okna simulace stoji (Stabilita-7), okno se pri
 // zavreni zrusi driv, nez render vlakno dobehne (Stabilita-4) a vyjimka na
-// render vlakne neni zachycena (Stabilita-5). Vyjimka na hlavnim vlakne po
-// startu render vlakna by program ukoncila bez uklidu (std::thread, na ktery
-// nikdo nepockal); dnes ji tam nic nevyhodi.
-// Pres Renderer z enginu se krychle tyka i Chyba-3: nepovedene vytvoreni nebo
-// zmena velikosti targetu okna dnes ukonci proces.
+// render vlakne neni zachycena (Stabilita-5). Pres vykreslovani z enginu se
+// ji tyka i Chyba-3: nepovedene vytvoreni nebo zmena velikosti targetu okna
+// dnes ukonci proces.
 //
 // Ovladani: ESC nebo zavreni okna ukonci program.
 
@@ -88,20 +61,17 @@
 #endif
 #include <windows.h>
 
-#include <cstdint>
+#include <cstddef>
 #include <exception>
 #include <iostream>
-#include <stdexcept>
-#include <string>
-#include <thread>
 
-// Renderer.h musi byt pred DeviceDIB.h (bod 4).
-#include "Renderer.h"
+// Host.h musi byt pred DeviceDIB.h (bod 2).
+#include "Host.h"
 #include "DeviceDIB.h"
 
 #include "DrawCommand.h"
 #include "DrawListSource.h"
-#include "LogicSnapshot.h"
+#include "GameLogic.h"
 #include "ResourceManager.h"
 #include "MeshFactory.h"
 #include "Camera.h"
@@ -110,24 +80,17 @@
 #include "Vec4.h"
 #include "Quaternion.h"
 #include "Keymap.h"
-#include "TimeManager.h"
-#include "RunState.h"
-#include "WindowWin32.h"
 
 namespace {
 
     namespace Assets = GLibpp::Assets;
     namespace Core = GLibpp::Core;
     namespace Geometry = GLibpp::Geometry;
-    namespace Platform = GLibpp::Platform;
+    namespace Host = GLibpp::Host;
     namespace Render = GLibpp::Render;
 
-    // backend je dan pri prekladu (bod 5)
+    // backend je dan pri prekladu (bod 3)
     using Device = Render::DeviceDIB;
-
-    // =======================================================================
-    // 1) KRYCHLE - to, co je na teto aplikaci jejiho
-    // =======================================================================
 
     // Stav sveta: jedine, co se v case meni, je natoceni krychle.
     // Kopiruje se pri kazdem publikovani i interpolaci, proto zadna halda.
@@ -135,7 +98,7 @@ namespace {
         Quaternion orientation;
 
         // Stav mezi dvema kroky logiky. Skryty friend nalezeny pres ADL -
-        // konvence interpolace enginu (viz Vec4.h); vola ho Renderer.
+        // konvence interpolace enginu (viz Vec4.h); vola ho vykreslovani.
         friend CubeState Slerp(const CubeState& a, const CubeState& b, float t)
         {
             CubeState r;
@@ -144,40 +107,9 @@ namespace {
         }
     };
 
-    // Handly na to, co se kresli. Vzniknou pred startem render vlakna a pak
-    // se uz nemeni, takze nemusi cestovat ve stavu.
-    struct CubeAssets {
-        Assets::MeshInstanceHandle cube = Assets::MESH_INSTANCE_HANDLE_INVALID;
-    };
-
-    // Registrace assetu. Vola se na hlavnim vlakne pred startem render
-    // vlakna - po zmrazeni uz uloziste registraci neprijima.
-    CubeAssets registerAssets(Assets::ResourceManager& resources)
-    {
-        const Assets::MeshHandle mesh = resources.meshRegister(Geometry::MeshFactory::CreateCube(2.0f));
-
-        CubeAssets assets;
-        assets.cube = resources.meshInstanceRegister(mesh, Mtx4::Identity(), Render::Color(200, 120, 40), false);
-        return assets;
-    }
-
-    // Jeden krok logiky (pevny krok dt sekund). Dve ruzne rychlosti kolem
-    // dvou os sveta, aby se krychle prevalovala a ukazala vsechny steny.
-    void update(CubeState& state, float dt)
-    {
-        constexpr float kSpinY = 0.9f; // rad/s
-        constexpr float kSpinX = 0.5f; // rad/s
-
-        state.orientation.rotateY(kSpinY * dt);
-        state.orientation.rotateX(kSpinX * dt);
-
-        // skladani po krocich pomalu ztraci jednotkovou delku
-        state.orientation.normalize();
-    }
-
-    // Hra z pohledu vykreslovani: typ, kterym se parametrizuje Renderer
-    // (pozadavky viz DrawListSource.h). Rika, jaky stav se publikuje, kolik
-    // commandu ma nejvys jeden snimek a jak se ze stavu postavi draw list.
+    // Hra: typ, ktery se preda hostiteli. Co musi mit, rikaji koncepty
+    // Host::GameLogic (setup, update) a Render::DrawListSource (State,
+    // kDrawListCapacity, buildDrawList).
     struct CubeGame {
 
         using State = CubeState;
@@ -185,10 +117,37 @@ namespace {
         // snimek krychle ma 9 commandu
         static constexpr size_t kDrawListCapacity = 16;
 
-        CubeAssets assets;
+        // Co se kresli. Nastavi se v setup, tedy pred startem vykreslovani, a
+        // pak uz se nemeni - proto nemusi cestovat ve stavu.
+        Assets::MeshInstanceHandle cube = Assets::MESH_INSTANCE_HANDLE_INVALID;
+
+        // Jednou pred startem vykreslovani: registrace assetu. Po navratu se
+        // uloziste zmrazi a dalsi registraci neprijima.
+        void setup(Host::SetupContext& context, CubeState& /*initial*/)
+        {
+            const Assets::MeshHandle mesh = context.resources.meshRegister(Geometry::MeshFactory::CreateCube(2.0f));
+            cube = context.resources.meshInstanceRegister(mesh, Mtx4::Identity(), Render::Color(200, 120, 40), false);
+        }
+
+        // Jeden krok logiky (pevny krok step.dt sekund). Dve ruzne rychlosti
+        // kolem dvou os sveta, aby se krychle prevalovala a ukazala vsechny
+        // steny. Bezi soubezne s buildDrawList, proto je const: meni jen stav.
+        void update(CubeState& state, Host::LogicStep& step) const
+        {
+            if (step.input.keyboard.wasPressed(Core::KeyMap::KEY_ESC)) step.requestQuit();
+
+            constexpr float kSpinY = 0.9f; // rad/s
+            constexpr float kSpinX = 0.5f; // rad/s
+
+            state.orientation.rotateY(kSpinY * step.dt);
+            state.orientation.rotateX(kSpinX * step.dt);
+
+            // skladani po krocich pomalu ztraci jednotkovou delku
+            state.orientation.normalize();
+        }
 
         // Jeden snimek: stav -> seznam commandu. Vola se na render vlakne;
-        // cte jen svuj parametr a assets, ktere se po startu vlakna nemeni.
+        // cte jen svuj parametr a cube, ktere se po startu vlakna nemeni.
         void buildDrawList(Render::DrawList<Device, kDrawListCapacity>& out, const CubeState& state,
                            const Render::FrameInfo<Device>& frame) const
         {
@@ -209,7 +168,7 @@ namespace {
             const Mtx4 world = state.orientation.toMatrix();
 
             out.setShader(Render::FragmentShaderId::Lambert);
-            out.drawMesh(world, assets.cube);
+            out.drawMesh(world, cube);
 
             // osy vlastniho prostoru krychle, o kus delsi nez pul hrany, aby
             // vycnivaly ze sten; cary hloubku neresi, kresli se pres krychli
@@ -217,113 +176,21 @@ namespace {
         }
     };
 
-    // =======================================================================
-    // 2) HOSTITEL - opsano z App (body 1 a 2)
-    // =======================================================================
-
-    // Jmeno obrazovky s nejmensi plochou; pri shode ma prednost ta, ktera
-    // neni hlavni. Okno prikladu tak nezabira hlavni obrazovku.
-    // Prazdny retezec = vychozi umisteni.
-    std::wstring smallestMonitor(Platform::WindowWin32& window)
-    {
-        const auto monitors = window.getMonitorInfoList();
-        if (monitors.empty()) return L"";
-
-        const auto* best = &monitors.front();
-        for (const auto& m : monitors)
-        {
-            const int64_t area = int64_t(m.width) * m.height;
-            const int64_t bestArea = int64_t(best->width) * best->height;
-            if (area < bestArea || (area == bestArea && best->isPrimary && !m.isPrimary)) best = &m;
-        }
-        return best->name;
-    }
-
-    // priorita volajiciho vlakna; neuspech se nehlasi, program bezi dal
-    void setCurrentThreadPriority(int priority)
-    {
-        SetThreadPriority(GetCurrentThread(), priority);
-    }
-
 }
 
 int main()
 {
     try
     {
-        constexpr float kLogicHz = 60.0f;
+        CubeGame game;
 
-        // Poradi deklaraci je poradi vlastnictvi: Renderer drzi odkaz na okno,
-        // assety, hru i buffer stavu, takze musi zaniknout pred nimi.
-        Platform::WindowWin32 window(800, 600, false);
-        if (!window.build(smallestMonitor(window)))
-        {
-            throw std::runtime_error("Okno se nepodarilo vytvorit");
-        }
-        window.setTitle(std::string("Krychle"));
+        // okno 800 x 600 na nejmensi obrazovce (vychozi volba), logika 60 Hz
+        Host::Settings settings;
+        settings.width = 800;
+        settings.height = 600;
+        settings.title = "Krychle";
 
-        Assets::ResourceManager resources;
-        const CubeGame game{ registerAssets(resources) };
-
-        // jediny sdileny stav mezi vlakny: logika zapisuje, vykreslovani cte
-        Core::LogicSnapshotBuffer<CubeState> logicStates;
-
-        Render::Renderer<Device, CubeGame> renderer(window, resources, game, logicStates, kLogicHz);
-
-        // Smycka hlavniho vlakna a vykreslovani maji kazda svuj stav behu;
-        // hlavni vlakno zastavuje vykreslovani, nikdy naopak.
-        Core::RunState running;
-
-        window.setOnCloseCallback([&]() { running.stop(); });
-
-        window.setKeyCallback([&](Core::KeyMap key, bool pressed) {
-            if (key == Core::KeyMap::KEY_ESC && pressed) running.stop();
-        });
-
-        // velikost se zmeni na render vlakne, na zacatku dalsiho snimku
-        window.setOnResizeCallback([&](uint32_t width, uint32_t height) {
-            renderer.resizeRequestSet(width, height);
-        });
-
-        Core::TimeManager clock(kLogicHz, true); // spolecny pocatek s hodinami vykreslovani
-
-        CubeState state;
-
-        auto publish = [&](double tickTime) {
-            Core::LogicSnapshot<CubeState>& out = logicStates.get_write_buffer();
-            out.state = state;
-            out.tickTime = tickTime;
-            logicStates.publish();
-        };
-
-        // prvni stav musi byt venku driv, nez render vlakno zacne cist
-        publish(0.0);
-
-        running.start();
-
-        setCurrentThreadPriority(THREAD_PRIORITY_HIGHEST);
-
-        std::thread renderThread([&]() {
-            setCurrentThreadPriority(THREAD_PRIORITY_ABOVE_NORMAL);
-            renderer.runLoop();
-        });
-
-        while (running.isRunning())
-        {
-            window.pollEvents();
-
-            // pevny krok: probehne tolikrat, kolik kroku od minula ubehlo;
-            // tickTime je logicky cas kroku, ne okamzik vypoctu
-            clock.tickAndDispatchAction([&](double dt, double tickTime) {
-                update(state, static_cast<float>(dt));
-                publish(tickTime);
-            });
-
-            clock.waitUntilNextStep();
-        }
-
-        renderer.stop();
-        renderThread.join();
+        Host::run<Device, CubeGame>(game, settings);
     }
     catch (const std::exception& error)
     {

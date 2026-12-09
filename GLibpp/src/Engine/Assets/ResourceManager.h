@@ -17,8 +17,10 @@ namespace GLibpp::Assets {
     // Netemplatovana trida bez znalosti backendu - residency (kopie geometrie,
     // offsety, VBO, ...) je privatni vec konkretniho Device, klicovana handlem.
     //
-    // Vlastni ho App (assety = obsah aplikace); Renderer dostava referenci a orchestruje:
-    // na zacatku runLoop zavola freeze() a upload walk (meshForEach -> device.meshRegister).
+    // Vytvari ho hostitel (Host::run) a plni hra v Game::setup (assety = obsah aplikace);
+    // vykreslovani dostava referenci a orchestruje: na zacatku Renderer::runLoop
+    // (FramePipeline::uploadResources) zavola freeze() a upload walk
+    // (meshForEach -> device.meshRegister).
     //
     // Vlaknovy kontrakt: registrace POUZE pred startem render vlakna (registry neni
     // thread-safe); po freeze() na data saha vyhradne render vlakno (vc. meshGetDynamic).

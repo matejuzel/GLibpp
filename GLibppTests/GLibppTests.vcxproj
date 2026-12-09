@@ -23,6 +23,7 @@
     <ClCompile Include="src\test_device.cpp" />
     <ClCompile Include="src\test_drawlist.cpp" />
     <ClCompile Include="src\test_framepipeline.cpp" />
+    <ClCompile Include="src\test_host.cpp" />
     <ClCompile Include="src\test_interpolation.cpp" />
     <ClCompile Include="src\test_math.cpp" />
     <ClCompile Include="src\test_meshfactory.cpp" />

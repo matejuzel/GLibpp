@@ -1,0 +1,111 @@
+﻿#pragma once
+
+#include "GameLogic.h"
+#include "Input.h"
+#include "LogicSnapshot.h"
+
+#include <cassert>
+#include <utility>
+
+namespace GLibpp::Host {
+
+    // Logika jako kroky: drzi stav sveta, v kazdem kroku ho necha hru posunout
+    // a kopii s casem kroku publikuje vykreslovani.
+    //
+    // Nema vlastni hodiny a na nic neceka: delku kroku i jeho cas dostava
+    // parametrem. Kolik kroku ma probehnout a kdy, urcuje ten, kdo ji vola
+    // (smycka pevneho kroku v Host::run). Proto jde volat i z testu.
+    //
+    // Vlakna: vsechny metody se volaji z vlakna logiky. Hra, vstup i buffer
+    // stavu musi LogicPipeline prezit.
+    template <typename Game>
+        requires GameLogic<Game>
+    class LogicPipeline {
+
+    public:
+
+        using State = typename Game::State;
+        using Snapshot = Core::LogicSnapshot<State>;
+        using SnapshotBuffer = Core::LogicSnapshotBuffer<State>;
+
+    private:
+
+        Game& game;
+        Core::Input& input;
+        SnapshotBuffer& published;
+
+        // stav sveta; publikuje se jeho kopie
+        State state{};
+
+        bool started = false;
+        bool quit = false;
+
+        void publish(double tickTime)
+        {
+            Snapshot& out = published.get_write_buffer();
+            out.state = state;
+            out.tickTime = tickTime;
+            published.publish();
+        }
+
+    public:
+
+        LogicPipeline(Game& game, Core::Input& input, SnapshotBuffer& published)
+            : game(game)
+            , input(input)
+            , published(published)
+        {
+        }
+
+        LogicPipeline(const LogicPipeline&) = delete;
+        LogicPipeline& operator=(const LogicPipeline&) = delete;
+
+        // Hra zaregistruje assety a pripravi pocatecni stav (Game::setup); ten
+        // se hned publikuje s casem 0. Vola se prave jednou, pred prvnim
+        // step() a DRIV, nez vykreslovani zacne cist - prvni snimek tak uz
+        // dostane stav s platnymi handly, ne vychozi stav hry.
+        void start(SetupContext& context)
+        {
+            assert(!started && "start se vola prave jednou");
+            started = true;
+
+            game.setup(context, state);
+            publish(0.0);
+        }
+
+        // Jeden pevny krok delky dt sekund s logickym casem tickTime (sekundy
+        // od spolecneho pocatku hodin; casy po sobe jdoucich kroku musi rust):
+        //
+        //  1. Zmrazi vstup pro tento krok (Keyboard::update) - co se behem
+        //     kroku stiskne, uvidi az dalsi krok.
+        //  2. Hra posune stav (Game::update, vola se na konstantnim objektu
+        //     hry - viz GameLogic).
+        //  3. Kopie stavu se publikuje s casem tickTime.
+        //
+        // Kdyz hra v kroku pozada o ukonceni, krok se dokonci vcetne
+        // publikovani a quitRequested() pak vraci true; dalsi volani step()
+        // uz nedelaji nic.
+        // Predpoklad: start() uz probehl (v Debug assert).
+        void step(double dt, double tickTime)
+        {
+            assert(started && "step az po start");
+
+            // po zadosti o ukonceni uz se nekrokuje (smycka muze v jednom
+            // pruchodu dohanet vic kroku najednou)
+            if (quit) return;
+
+            input.keyboard.update();
+
+            LogicStep logicStep(static_cast<float>(dt), input);
+            std::as_const(game).update(state, logicStep);
+            if (logicStep.quitRequested()) quit = true;
+
+            publish(tickTime);
+        }
+
+        // Hra v nekterem z dosavadnich kroku pozadala o ukonceni. Jednou
+        // nastavene uz zustava.
+        bool quitRequested() const noexcept { return quit; }
+    };
+
+}

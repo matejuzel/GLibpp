@@ -1,0 +1,410 @@
+﻿// Hostitel enginu (backlog Engine-5) - casti, ktere jdou overit bez okna:
+//
+// 1) Klavesnice (Core::Keyboard): stav zmrazeny pro krok logiky, hrany, a ze
+//    se kratky stisk mezi dvema kroky neztrati.
+// 2) Pozadavky na typ hry z pohledu logiky (koncept Host::GameLogic).
+// 3) Logika jako kroky (Host::LogicPipeline): priprava a prvni publikovani,
+//    poradi uvnitr kroku (vstup -> hra -> publikovani), cas kroku, ukonceni.
+// 4) Vyber obrazovky pro okno (Host::selectMonitor).
+//
+// Samotny Host::run (okno, vlakna, skutecne hodiny) test nema - potrebuje
+// okno; overuje se spustenim dema a prikladu. Spojeni logiky s vykreslovanim
+// pres skutecny buffer stavu hlida test_framepipeline.cpp.
+
+#define NOMINMAX          // jinak makra min/max z windows.h rozbiji std::min/std::max
+#include <windows.h>
+
+#include <cstdint>
+#include <exception>
+#include <iostream>
+#include <sstream>
+#include <string>
+#include <vector>
+
+#include "GameLogic.h"
+#include "LogicPipeline.h"
+#include "MonitorSelect.h"
+#include "Input.h"
+#include "LogicSnapshot.h"
+#include "ResourceManager.h"
+
+#include "TestRunner.h"
+
+using namespace GLibpp;
+using GLibppTests::check;
+using Host::LogicStep;
+using Host::SetupContext;
+
+namespace {
+
+    constexpr unsigned char kKeyA = 30;
+    constexpr unsigned char kKeyB = 31;
+
+    // ---- 1) klavesnice ----
+    void testKeyboard()
+    {
+        {
+            Core::Keyboard k;
+            k.setKeyState(kKeyA, true);
+            check(!k.isDown(kKeyA), "klavesnice: stisk neni videt, dokud neprobehne update");
+
+            k.update();
+            check(k.isDown(kKeyA) && k.wasPressed(kKeyA) && !k.wasReleased(kKeyA),
+                "klavesnice: po update je klavesa drzena a prave stisknuta");
+
+            k.update();
+            check(k.isDown(kKeyA) && !k.wasPressed(kKeyA),
+                "klavesnice: drzena klavesa uz v dalsim kroku neni 'prave stisknuta'");
+
+            k.setKeyState(kKeyA, false);
+            check(k.isDown(kKeyA), "klavesnice: pusteni neni videt, dokud neprobehne update");
+
+            k.update();
+            check(!k.isDown(kKeyA) && k.wasReleased(kKeyA), "klavesnice: po update je klavesa pustena a prave uvolnena");
+
+            k.update();
+            check(!k.isDown(kKeyA) && !k.wasReleased(kKeyA), "klavesnice: uvolneni se hlasi jen jeden krok");
+            check(!k.isDown(kKeyB) && !k.wasPressed(kKeyB), "klavesnice: jina klavesa zustava nedotcena");
+        }
+        {
+            // stisk i pusteni mezi dvema kroky logiky
+            Core::Keyboard k;
+            k.update();
+            k.setKeyState(kKeyA, true);
+            k.setKeyState(kKeyA, false);
+
+            k.update();
+            check(k.isDown(kKeyA) && k.wasPressed(kKeyA), "klavesnice: kratky stisk mezi kroky je videt jeden krok");
+
+            k.update();
+            check(!k.isDown(kKeyA) && k.wasReleased(kKeyA), "klavesnice: kratky stisk se v dalsim kroku pusti");
+
+            k.update();
+            check(!k.isDown(kKeyA) && !k.wasPressed(kKeyA), "klavesnice: kratky stisk se neopakuje");
+        }
+        {
+            // ztrata fokusu: drzene klavesy se pusti (jejich uvolneni uz okno nedostane)
+            Core::Keyboard k;
+            k.setKeyState(kKeyA, true);
+            k.update();
+            k.update();
+            k.releaseAll();
+
+            k.update();
+            check(!k.isDown(kKeyA) && k.wasReleased(kKeyA), "klavesnice: releaseAll pusti drzenou klavesu a ohlasi uvolneni");
+
+            k.update();
+            check(!k.isDown(kKeyA), "klavesnice: po releaseAll klavesa nezustane drzena");
+        }
+    }
+
+    // ---- 2) typy pro koncept ----
+
+    struct PlainState { int value = 0; };
+
+    struct GoodGame {
+        using State = PlainState;
+        void setup(SetupContext&, PlainState&) {}
+        void update(PlainState&, LogicStep&) const {}
+    };
+    struct NoSetup {
+        using State = PlainState;
+        void update(PlainState&, LogicStep&) const {}
+    };
+    struct NoUpdate {
+        using State = PlainState;
+        void setup(SetupContext&, PlainState&) {}
+    };
+    struct UpdateNotConst {         // krok by smel menit cleny hry, ktere soubezne cte vykreslovani
+        using State = PlainState;
+        void setup(SetupContext&, PlainState&) {}
+        void update(PlainState&, LogicStep&) {}
+    };
+    struct UpdateByValue {          // menil by kopii stavu
+        using State = PlainState;
+        void setup(SetupContext&, PlainState&) {}
+        void update(PlainState, LogicStep&) const {}
+    };
+    struct UpdateConstState {       // stav by nemohl zmenit
+        using State = PlainState;
+        void setup(SetupContext&, PlainState&) {}
+        void update(const PlainState&, LogicStep&) const {}
+    };
+    struct SetupByValue {           // pocatecni stav by se ztratil
+        using State = PlainState;
+        void setup(SetupContext&, PlainState) {}
+        void update(PlainState&, LogicStep&) const {}
+    };
+    struct SetupConstState {        // pocatecni stav by nemohl nastavit
+        using State = PlainState;
+        void setup(SetupContext&, const PlainState&) {}
+        void update(PlainState&, LogicStep&) const {}
+    };
+    struct StepByValue {            // zadost o ukonceni by se ztratila
+        using State = PlainState;
+        void setup(SetupContext&, PlainState&) {}
+        void update(PlainState&, LogicStep) const {}
+    };
+    struct NoDefaultState {
+        struct State { explicit State(int) {} };
+        void setup(SetupContext&, State&) {}
+        void update(State&, LogicStep&) const {}
+    };
+    struct NoState {
+        void setup(SetupContext&, PlainState&) {}
+        void update(PlainState&, LogicStep&) const {}
+    };
+
+    void testConcept()
+    {
+        check(Host::GameLogic<GoodGame>, "typ hry: setup a update se stavem odkazem vyhovuje");
+        check(!Host::GameLogic<NoSetup>, "typ hry: bez setup nevyhovuje");
+        check(!Host::GameLogic<NoUpdate>, "typ hry: bez update nevyhovuje");
+        check(!Host::GameLogic<UpdateNotConst>, "typ hry: nekonstantni update nevyhovuje (smel by menit cleny hry)");
+        check(!Host::GameLogic<UpdateByValue>, "typ hry: update se stavem hodnotou nevyhovuje (menil by kopii)");
+        check(!Host::GameLogic<UpdateConstState>, "typ hry: update s konstantnim stavem nevyhovuje");
+        check(!Host::GameLogic<SetupByValue>, "typ hry: setup se stavem hodnotou nevyhovuje (pocatecni stav by se ztratil)");
+        check(!Host::GameLogic<SetupConstState>, "typ hry: setup s konstantnim stavem nevyhovuje");
+        check(!Host::GameLogic<StepByValue>, "typ hry: krok predany hodnotou nevyhovuje (zadost o ukonceni by se ztratila)");
+        check(!Host::GameLogic<NoDefaultState>, "typ hry: stav bez vychoziho konstruktoru nevyhovuje");
+        check(!Host::GameLogic<NoState>, "typ hry: bez typu State nevyhovuje");
+    }
+
+    // ---- 3) logika jako kroky ----
+
+    struct RecState {
+        int marker = 0;          // nastavi setup
+        int steps = 0;           // kolik kroku stav zazil
+        float travelled = 0.0f;  // soucet dt
+        bool keyDown = false;    // co hra v kroku videla na klavese A
+        bool keyPressed = false;
+    };
+
+    struct RecGame {
+        using State = RecState;
+
+        int setupCalls = 0;
+        Assets::ResourceManager* seenResources = nullptr;
+        uint32_t seenWidth = 0, seenHeight = 0;
+
+        // update je konstantni; co zaznamenava jen pro test, je mutable
+        mutable int updateCalls = 0;
+        mutable float lastDt = 0.0f;
+
+        int quitAtStep = -1;                    // ve kterem kroku hra pozada o ukonceni
+        Core::Keyboard* pressDuringUpdate = nullptr;   // klavesa A stisknuta BEHEM kroku
+
+        void setup(SetupContext& context, RecState& initial)
+        {
+            ++setupCalls;
+            seenResources = &context.resources;
+            seenWidth = context.width;
+            seenHeight = context.height;
+            initial.marker = 7;
+        }
+
+        void update(RecState& state, LogicStep& step) const
+        {
+            ++updateCalls;
+            lastDt = step.dt;
+            ++state.steps;
+            state.travelled += step.dt;
+            state.keyDown = step.input.keyboard.isDown(kKeyA);
+            state.keyPressed = step.input.keyboard.wasPressed(kKeyA);
+            if (pressDuringUpdate) pressDuringUpdate->setKeyState(kKeyA, true);
+            if (state.steps == quitAtStep) step.requestQuit();
+        }
+    };
+
+    struct LogicRig {
+        Assets::ResourceManager resources;
+        Core::Input input;
+        Core::LogicSnapshotBuffer<RecState> states;
+        RecGame game;
+        Host::LogicPipeline<RecGame> logic{ game, input, states };
+
+        void start()
+        {
+            SetupContext context{ resources, 640, 360 };
+            logic.start(context);
+        }
+
+        // co by ted precetlo vykreslovani; false = od minula nic noveho
+        bool read(Core::LogicSnapshot<RecState>& out)
+        {
+            if (!states.update_reader()) return false;
+            out = states.get_read_buffer();
+            return true;
+        }
+    };
+
+    void testLogicStart()
+    {
+        LogicRig rig;
+        Core::LogicSnapshot<RecState> seen;
+        check(!rig.read(seen), "logika: pred startem neni nic publikovano");
+
+        rig.start();
+        check(rig.game.setupCalls == 1 && rig.game.updateCalls == 0, "logika: start zavola setup prave jednou a zadny update");
+        check(rig.game.seenResources == &rig.resources && rig.game.seenWidth == 640 && rig.game.seenHeight == 360,
+            "logika: setup dostane uloziste assetu a rozmer okna");
+
+        const bool got = rig.read(seen);
+        check(got, "logika: start publikuje pocatecni stav");
+        check(got && seen.state.marker == 7 && seen.state.steps == 0, "logika: publikovany pocatecni stav je ten ze setup");
+        check(got && seen.tickTime == 0.0, "logika: pocatecni stav ma cas 0");
+    }
+
+    void testLogicStep()
+    {
+        LogicRig rig;
+        rig.start();
+        Core::LogicSnapshot<RecState> seen;
+        rig.read(seen);
+
+        // klavesa stisknuta pred krokem: krok ji vidi jako prave stisknutou
+        rig.input.keyboard.setKeyState(kKeyA, true);
+        rig.logic.step(0.25, 1.5);
+
+        check(rig.game.updateCalls == 1 && rig.game.lastDt == 0.25f, "logika: krok zavola update jednou s delkou kroku");
+        bool got = rig.read(seen);
+        check(got, "logika: krok publikuje stav");
+        check(got && seen.tickTime == 1.5, "logika: publikovany stav nese cas kroku");
+        check(got && seen.state.steps == 1 && seen.state.travelled == 0.25f && seen.state.marker == 7,
+            "logika: publikuje se stav PO update (a navazuje na stav ze setup)");
+        check(got && seen.state.keyDown && seen.state.keyPressed, "logika: vstup se zmrazi pred update - hra vidi stisk z doby pred krokem");
+
+        // druhy krok: stav pokracuje, klavesa je uz jen drzena
+        rig.logic.step(0.25, 1.75);
+        got = rig.read(seen);
+        check(got && seen.tickTime == 1.75 && seen.state.steps == 2 && seen.state.travelled == 0.5f,
+            "logika: stav se mezi kroky zachovava a meni na miste");
+        check(got && seen.state.keyDown && !seen.state.keyPressed, "logika: v dalsim kroku je klavesa drzena, ne znovu stisknuta");
+        check(!rig.read(seen), "logika: jeden krok = jedna publikace");
+    }
+
+    void testLogicInputFrozen()
+    {
+        LogicRig rig;
+        rig.start();
+        rig.game.pressDuringUpdate = &rig.input.keyboard;   // stisk prijde uprostred kroku
+
+        Core::LogicSnapshot<RecState> seen;
+        rig.logic.step(0.25, 0.25);
+        rig.read(seen);
+        check(!seen.state.keyDown, "logika: stisk behem kroku ten samy krok nevidi");
+
+        rig.game.pressDuringUpdate = nullptr;
+        rig.logic.step(0.25, 0.5);
+        rig.read(seen);
+        check(seen.state.keyDown && seen.state.keyPressed, "logika: stisk behem kroku vidi az dalsi krok");
+    }
+
+    void testLogicQuit()
+    {
+        LogicRig rig;
+        rig.start();
+        rig.game.quitAtStep = 2;
+        Core::LogicSnapshot<RecState> seen;
+        rig.read(seen);
+
+        rig.logic.step(0.25, 0.25);
+        check(!rig.logic.quitRequested(), "ukonceni: dokud hra nepozada, logika bezi");
+        rig.read(seen);
+
+        rig.logic.step(0.25, 0.5);
+        check(rig.logic.quitRequested(), "ukonceni: po zadosti hry to logika hlasi");
+        const bool got = rig.read(seen);
+        check(got && seen.state.steps == 2 && seen.tickTime == 0.5, "ukonceni: krok se zadosti se jeste dokonci a publikuje");
+
+        rig.logic.step(0.25, 0.75);
+        check(rig.game.updateCalls == 2, "ukonceni: dalsi krok uz hru nevola");
+        check(!rig.read(seen), "ukonceni: dalsi krok uz nic nepublikuje");
+        check(rig.logic.quitRequested(), "ukonceni: zadost zustava");
+    }
+
+    // ---- 4) vyber obrazovky ----
+
+    using Monitor = Platform::WindowWin32::MonitorData;
+
+    Monitor monitor(const wchar_t* name, int width, int height, bool primary)
+    {
+        Monitor m{};
+        m.name = name;
+        m.width = width;
+        m.height = height;
+        m.isPrimary = primary;
+        return m;
+    }
+
+    // selectMonitor dva pripady vypisuje na standardni vystup - ve vystupu testu to nechceme
+    std::wstring pick(const std::vector<Monitor>& monitors, const std::string& spec)
+    {
+        std::ostringstream sink;
+        std::streambuf* previous = std::cout.rdbuf(sink.rdbuf());
+        std::wstring result;
+        try { result = Host::selectMonitor(monitors, spec); }
+        catch (const std::exception&) { result = L"<vyjimka>"; }   // nastaveni nesmi beh shodit
+        std::cout.rdbuf(previous);
+        return result;
+    }
+
+    void testSelectMonitor()
+    {
+        const std::vector<Monitor> none;
+        const std::vector<Monitor> single{ monitor(L"A", 1920, 1080, true) };
+        // hlavni je velka obrazovka uprostred seznamu
+        const std::vector<Monitor> three{
+            monitor(L"SMALL", 1280, 720, false),
+            monitor(L"MAIN", 2560, 1080, true),
+            monitor(L"MID", 1920, 1080, false) };
+        // dve stejne velke, hlavni je prvni
+        const std::vector<Monitor> tiePrimaryFirst{ monitor(L"P", 1920, 1080, true), monitor(L"S", 1920, 1080, false) };
+        const std::vector<Monitor> tiePrimaryLast{ monitor(L"S", 1920, 1080, false), monitor(L"P", 1920, 1080, true) };
+        const std::vector<Monitor> noPrimary{ monitor(L"X", 800, 600, false), monitor(L"Y", 1024, 768, false) };
+
+        check(pick(none, "smallest").empty(), "obrazovka: prazdny seznam -> vychozi umisteni");
+        check(pick(three, "").empty(), "obrazovka: prazdny zapis -> vychozi umisteni");
+
+        check(pick(three, "smallest") == L"SMALL", "obrazovka: smallest vybere nejmensi plochu");
+        check(pick(single, "smallest") == L"A", "obrazovka: smallest s jedinou obrazovkou je ona");
+        check(pick(tiePrimaryFirst, "smallest") == L"S" && pick(tiePrimaryLast, "smallest") == L"S",
+            "obrazovka: smallest pri shode plochy vybere tu, ktera neni hlavni");
+
+        check(pick(three, "primary") == L"MAIN", "obrazovka: primary vybere hlavni");
+        check(pick(noPrimary, "primary") == L"X", "obrazovka: primary bez oznacene hlavni vezme prvni");
+
+        check(pick(three, "secondary") == L"SMALL", "obrazovka: secondary vybere prvni, ktera neni hlavni");
+        check(pick(tiePrimaryFirst, "secondary") == L"S", "obrazovka: secondary preskoci hlavni");
+        check(pick(single, "secondary").empty(), "obrazovka: secondary bez vedlejsi obrazovky -> vychozi umisteni");
+
+        check(pick(three, "0") == L"SMALL" && pick(three, "2") == L"MID", "obrazovka: cislo je poradi v seznamu");
+        check(pick(three, "3").empty(), "obrazovka: poradi mimo seznam -> vychozi umisteni");
+        check(pick(three, "0000000001") == L"MAIN", "obrazovka: nuly na zacatku cisla nevadi");
+        // 2^64: cislo, ktere se nevejde do zadneho celociselneho typu
+        check(pick(three, "18446744073709551616").empty(), "obrazovka: nesmyslne velke cislo -> vychozi umisteni, zadna vyjimka ani preteceni");
+
+        check(pick(three, "\\\\.\\DISPLAY7") == L"\\\\.\\DISPLAY7", "obrazovka: jiny zapis se vraci jako jmeno zarizeni");
+    }
+}
+
+namespace GLibppTests {
+
+    void runHostTests()
+    {
+        section("Klavesnice");
+        testKeyboard();
+
+        section("Host: typ hry z pohledu logiky");
+        testConcept();
+
+        section("Host: logika jako kroky");
+        testLogicStart();
+        testLogicStep();
+        testLogicInputFrozen();
+        testLogicQuit();
+
+        section("Host: vyber obrazovky");
+        testSelectMonitor();
+    }
+}

@@ -9,7 +9,10 @@
 // urcuje test.
 //
 // Hra v testu je ctverec, ktery se posouva po ose X; jeho poloha je cely
-// stav sveta. Kde ma ctverec na obrazovce lezet, pocita test vlastnim modelem
+// stav sveta. Posledni cast k tomu pripoji i logiku (Host::LogicPipeline):
+// stavy nepublikuje test, ale kroky logiky, a snimek je cte pres tentyz
+// buffer - tak, jak to za behu dela hostitel, jen na jednom vlakne.
+// Kde ma ctverec na obrazovce lezet, pocita test vlastnim modelem
 // promitani z kontraktu kroku (vizualni cas = cas kroku - rezerva; mezi dvema
 // stavy linearne podle casu), ne kodem enginu. Druhy, nehybny ctverec s
 // texturou hlida, ze se do zarizeni nahraly i textury.
@@ -37,6 +40,7 @@
 // FramePipeline.h musi byt pred DeviceDIB.h (hlavicky backendu nejsou self-contained)
 #include "FramePipeline.h"
 #include "DeviceDIB.h"
+#include "LogicPipeline.h"
 #include "MeshFactory.h"
 
 #include "ReferenceImage.h"
@@ -127,6 +131,34 @@ namespace {
         mutable size_t seenListSize = 0;
         mutable FrameInfo<DeviceDIB> seenFrame{};
 
+        void registerAssets(ResourceManager& resources)
+        {
+            const MeshHandle quad = resources.meshRegister(MeshFactory::CreateQuad(kSquareSize));
+            square = resources.meshInstanceRegister(quad, Mtx4::Identity(), kOrange, false);
+            marker = resources.meshInstanceRegister(quad, Mtx4::Identity(), kMagenta, false);
+
+            TextureData texture;
+            texture.width = 4;
+            texture.height = 4;
+            texture.pixels.assign(16, kGreen.toRGBA());
+            markerTexture = resources.textureRegister(std::move(texture));
+        }
+
+        // ---- logika (pro cast s Host::LogicPipeline) ----
+        // ctverec vyjede z x = -1 a jede rychlosti 4 jednotky za sekundu,
+        // tedy o 1 za krok logiky
+
+        void setup(GLibpp::Host::SetupContext& context, SlideState& initial)
+        {
+            registerAssets(context.resources);
+            initial.x = -1.0f;
+        }
+
+        void update(SlideState& state, GLibpp::Host::LogicStep& step) const
+        {
+            state.x += 4.0f * step.dt;
+        }
+
         void buildDrawList(DrawList<DeviceDIB, kDrawListCapacity>& out, const SlideState& state,
                            const FrameInfo<DeviceDIB>& frame) const
         {
@@ -186,19 +218,25 @@ namespace {
         ResourceManager resources;
         SlideGame game;
         GLibpp::Core::LogicSnapshotBuffer<SlideState> states;
+        GLibpp::Core::Input input;
+        std::unique_ptr<GLibpp::Host::LogicPipeline<SlideGame>> logic;   // jen s withLogic
         std::unique_ptr<Pipeline> pipeline;
 
-        Rig()
+        // withLogic = false: stavy publikuje test sam (publish)
+        // withLogic = true:  assety i stavy dodava logika, poradi je stejne
+        //                    jako v Host::run (start logiky -> nahrani assetu)
+        explicit Rig(bool withLogic = false)
         {
-            const MeshHandle quad = resources.meshRegister(MeshFactory::CreateQuad(kSquareSize));
-            game.square = resources.meshInstanceRegister(quad, Mtx4::Identity(), kOrange, false);
-            game.marker = resources.meshInstanceRegister(quad, Mtx4::Identity(), kMagenta, false);
-
-            TextureData texture;
-            texture.width = 4;
-            texture.height = 4;
-            texture.pixels.assign(16, kGreen.toRGBA());
-            game.markerTexture = resources.textureRegister(std::move(texture));
+            if (withLogic)
+            {
+                logic = std::make_unique<GLibpp::Host::LogicPipeline<SlideGame>>(game, input, states);
+                GLibpp::Host::SetupContext context{ resources, W, H };
+                logic->start(context);
+            }
+            else
+            {
+                game.registerAssets(resources);
+            }
 
             pipeline = std::make_unique<Pipeline>(device, resources, game, states, kLogicHz, W, H);
             pipeline->uploadResources();
@@ -410,6 +448,32 @@ namespace {
         rig.stepAtVisual(1.0);
         expectPicture(rig, 1.0, "po ignorovane zmene velikosti", W2, H2);
     }
+
+    // ---- 5) logika a snimek dohromady ----
+    //
+    // Stavy publikuji kroky logiky (LogicPipeline), snimek je cte pres tentyz
+    // buffer. Hlida, ze si obe poloviny rozumeji: pocatecni stav ze setup je
+    // venku driv, nez snimek zacne cist, a casy kroku logiky jsou tytez casy,
+    // podle kterych snimek interpoluje.
+    void testLogicToFrame()
+    {
+        Rig rig(true);
+
+        // logika zatim jen odstartovala: stav ze setup (x = -1) s casem 0
+        rig.stepAtVisual(0.0);
+        expectPicture(rig, -1.0, "logika + snimek: prvni snimek kresli pocatecni stav ze setup");
+
+        // prvni krok logiky: cas 0.25, x = 0
+        rig.logic->step(kTick, 1.0 * kTick);
+        FrameStepInfo info = rig.stepAtVisual(0.0625);
+        check(info.alphaRaw == 0.25, "logika + snimek: mezi pocatecnim stavem a prvnim krokem je alfa 0.25");
+        expectPicture(rig, -0.75, "logika + snimek: ctvrtina cesty k prvnimu kroku");
+
+        // druhy krok logiky: cas 0.5, x = 1
+        rig.logic->step(kTick, 2.0 * kTick);
+        rig.stepAtVisual(0.375);
+        expectPicture(rig, 0.5, "logika + snimek: v pulce mezi prvnim a druhym krokem");
+    }
 }
 
 namespace GLibppTests {
@@ -428,5 +492,8 @@ namespace GLibppTests {
 
         section("FramePipeline: zmena velikosti");
         testResize();
+
+        section("LogicPipeline + FramePipeline");
+        testLogicToFrame();
     }
 }

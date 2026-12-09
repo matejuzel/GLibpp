@@ -67,6 +67,9 @@
     <Filter Include="Zdrojové soubory\Engine\Physics\Bicycle">
       <UniqueIdentifier>{40bca156-2afa-46f7-ac10-e229de7c0ab5}</UniqueIdentifier>
     </Filter>
+    <Filter Include="Zdrojové soubory\Engine\Host">
+      <UniqueIdentifier>{a4956dd8-831d-4930-a73f-34d9d47e1f34}</UniqueIdentifier>
+    </Filter>
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="src\main.cpp">
@@ -127,6 +130,18 @@
     </ClInclude>
     <ClInclude Include="src\Engine\Render\DrawListSubmit.h">
       <Filter>Zdrojové soubory\Engine\Render</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Engine\Host\GameLogic.h">
+      <Filter>Zdrojové soubory\Engine\Host</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Engine\Host\Host.h">
+      <Filter>Zdrojové soubory\Engine\Host</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Engine\Host\LogicPipeline.h">
+      <Filter>Zdrojové soubory\Engine\Host</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Engine\Host\MonitorSelect.h">
+      <Filter>Zdrojové soubory\Engine\Host</Filter>
     </ClInclude>
     <ClInclude Include="src\Engine\Render\DrawListSource.h">
       <Filter>Zdrojové soubory\Engine\Render</Filter>
@@ -318,6 +333,9 @@
     </ClCompile>
     <ClCompile Include="src\App\DemoGameCUDA.cpp">
       <Filter>Zdrojové soubory\App</Filter>
+    </ClCompile>
+    <ClCompile Include="src\Engine\Host\InstantiateHostCUDA.cpp">
+      <Filter>Zdrojové soubory\Engine\Host</Filter>
     </ClCompile>
   </ItemGroup>
 </Project>

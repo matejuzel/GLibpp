@@ -44,6 +44,10 @@ $source = "GLibpp\src\Engine\Render\DrawListSource.h"
 $drawCommand = "GLibpp\src\Engine\Render\DrawCommand.h"
 $demoGame = "GLibpp\src\App\DemoGame.h"
 $framePipeline = "GLibpp\src\Engine\Render\FramePipeline.h"
+$keyboard = "$core\Input\Input.h"
+$gameLogic = "GLibpp\src\Engine\Host\GameLogic.h"
+$logicPipeline = "GLibpp\src\Engine\Host\LogicPipeline.h"
+$monitorSelect = "GLibpp\src\Engine\Host\MonitorSelect.h"
 $mesh = "GLibpp\src\Engine\Geometry\Mesh.h"
 $meshFactory = "GLibpp\src\Engine\Geometry\MeshFactory.cpp"
 $lambert = "GLibpp\src\Engine\Render\Backend\DIB\Shaders\ShaderLambert.h"
@@ -609,6 +613,132 @@ $mutations = @(
 
     @{ Name = "snimek: nulovy rozmer se neignoruje"; File = $framePipeline; Edits = @(
         @{ Old = 'if (width == 0 || height == 0) return;'
+           New = '' }) },
+
+    @{ Name = "klavesnice: kratky stisk mezi kroky se ztrati"; File = $keyboard; Edits = @(
+        @{ Old = 'if (isDown) m_pressedSinceUpdate[vkey] = true;'
+           New = '' }) },
+
+    @{ Name = "klavesnice: kratky stisk zustane drzeny navzdy"; File = $keyboard; Edits = @(
+        @{ Old = 'm_pressedSinceUpdate[i] = false;'
+           New = '' }) },
+
+    @{ Name = "klavesnice: drzena klavesa se po jednom kroku pusti"; File = $keyboard; Edits = @(
+        @{ Old = 'm_current[i] = m_rawInput[i] || m_pressedSinceUpdate[i];'
+           New = 'm_current[i] = m_pressedSinceUpdate[i];' }) },
+
+    @{ Name = "klavesnice: releaseAll nepusti drzene klavesy"; File = $keyboard; Edits = @(
+        @{ Old = 'm_rawInput.fill(false);'
+           New = '' }) },
+
+    @{ Name = "klavesnice: update neposune predchozi stav (zadne hrany)"; File = $keyboard; Edits = @(
+        @{ Old = 'm_previous = m_current;'
+           New = '' }) },
+
+    @{ Name = "hra a logika: setup se nevyzaduje"; File = $gameLogic; Edits = @(
+        @{ Old = '{ game.setup(context, state) } -> std::same_as<void>;'
+           New = '' }) },
+
+    @{ Name = "hra a logika: update se nevyzaduje"; File = $gameLogic; Edits = @(
+        @{ Old = '{ constGame.update(state, step) } -> std::same_as<void>;'
+           New = '' }) },
+
+    @{ Name = "hra a logika: update nemusi byt konstantni"; File = $gameLogic; Edits = @(
+        @{ Old = '{ constGame.update(state, step) } -> std::same_as<void>;'
+           New = '{ game.update(state, step) } -> std::same_as<void>;' }) },
+
+    @{ Name = "hra a logika: setup smi brat stav hodnotou nebo konstantni"; File = $gameLogic; Edits = @(
+        @{ Old = '&& !requires(Game& game, const typename Game::State& state, SetupContext& context)'
+           New = '&& requires(Game& game, typename Game::State& state, SetupContext& context)' }) },
+
+    @{ Name = "hra a logika: update smi brat stav hodnotou nebo konstantni"; File = $gameLogic; Edits = @(
+        @{ Old = '&& !requires(const Game& constGame, const typename Game::State& state, LogicStep& step)'
+           New = '&& requires(const Game& constGame, typename Game::State& state, LogicStep& step)' }) },
+
+    @{ Name = "hra a logika: krok logiky jde kopirovat"; File = $gameLogic; Edits = @(
+        @{ Old = 'LogicStep(const LogicStep&) = delete;'
+           New = '' }) },
+
+    @{ Name = "logika: pocatecni stav se nepublikuje"; File = $logicPipeline; Edits = @(
+        @{ Old = 'publish(0.0);'
+           New = '' }) },
+
+    @{ Name = "logika: pocatecni stav se publikuje pred setup"; File = $logicPipeline; Edits = @(
+        @{ Old = 'game.setup(context, state);'
+           New = '' },
+        @{ Old = 'publish(0.0);'
+           New = 'publish(0.0); game.setup(context, state);' }) },
+
+    @{ Name = "logika: vstup se pred krokem nezmrazi"; File = $logicPipeline; Edits = @(
+        @{ Old = 'input.keyboard.update();'
+           New = '' }) },
+
+    @{ Name = "logika: vstup se zmrazi az po kroku"; File = $logicPipeline; Edits = @(
+        @{ Old = 'input.keyboard.update();'
+           New = '' },
+        @{ Old = 'std::as_const(game).update(state, logicStep);'
+           New = 'std::as_const(game).update(state, logicStep); input.keyboard.update();' }) },
+
+    @{ Name = "logika: krok dostane cas kroku misto jeho delky"; File = $logicPipeline; Edits = @(
+        @{ Old = 'LogicStep logicStep(static_cast<float>(dt), input);'
+           New = 'LogicStep logicStep(static_cast<float>(tickTime), input);' }) },
+
+    @{ Name = "logika: stav se publikuje pred update"; File = $logicPipeline; Edits = @(
+        @{ Old = 'publish(tickTime);'
+           New = '' },
+        @{ Old = 'std::as_const(game).update(state, logicStep);'
+           New = 'publish(tickTime); std::as_const(game).update(state, logicStep);' }) },
+
+    @{ Name = "logika: publikuje se s delkou kroku misto casu kroku"; File = $logicPipeline; Edits = @(
+        @{ Old = 'publish(tickTime);'
+           New = 'publish(dt);' }) },
+
+    @{ Name = "logika: publikace nenese cas kroku"; File = $logicPipeline; Edits = @(
+        @{ Old = 'out.tickTime = tickTime;'
+           New = '' }) },
+
+    @{ Name = "logika: do publikace se nezkopiruje stav sveta"; File = $logicPipeline; Edits = @(
+        @{ Old = 'out.state = state;'
+           New = '' }) },
+
+    @{ Name = "logika: zadost o ukonceni se nezapamatuje"; File = $logicPipeline; Edits = @(
+        @{ Old = 'if (logicStep.quitRequested()) quit = true;'
+           New = '' }) },
+
+    @{ Name = "logika: po zadosti o ukonceni se krokuje dal"; File = $logicPipeline; Edits = @(
+        @{ Old = 'if (quit) return;'
+           New = '' }) },
+
+    @{ Name = "obrazovka: smallest vybere nejvetsi"; File = $monitorSelect; Edits = @(
+        @{ Old = 'area < bestArea'
+           New = 'area > bestArea' }) },
+
+    @{ Name = "obrazovka: pri shode plochy ma prednost hlavni"; File = $monitorSelect; Edits = @(
+        @{ Old = 'best->isPrimary && !m.isPrimary'
+           New = '!best->isPrimary && m.isPrimary' }) },
+
+    @{ Name = "obrazovka: primary vrati vedlejsi"; File = $monitorSelect; Edits = @(
+        @{ Old = 'if (m.isPrimary) return m.name;'
+           New = 'if (!m.isPrimary) return m.name;' }) },
+
+    @{ Name = "obrazovka: secondary vrati hlavni"; File = $monitorSelect; Edits = @(
+        @{ Old = 'for (const auto& m : monitors) if (!m.isPrimary) return m.name;'
+           New = 'for (const auto& m : monitors) if (m.isPrimary) return m.name; ' }) },
+
+    @{ Name = "obrazovka: poradi posunute o jedna"; File = $monitorSelect; Edits = @(
+        @{ Old = 'if (idx < monitors.size()) return monitors[idx].name;'
+           New = 'if (idx + 1 < monitors.size()) return monitors[idx + 1].name;' }) },
+
+    @{ Name = "obrazovka: prilis velke cislo pretece"; File = $monitorSelect; Edits = @(
+        @{ Old = 'if (idx >= monitors.size()) break;'
+           New = '' }) },
+
+    @{ Name = "demo: krok logiky na ESC nepozada o ukonceni"; File = $demoGame; Edits = @(
+        @{ Old = 'if (step.input.keyboard.wasPressed(KeyMap::KEY_ESC)) step.requestQuit();'
+           New = '' }) },
+
+    @{ Name = "demo: krok logiky na plyn nezrychli"; File = $demoGame; Edits = @(
+        @{ Old = 'scene.car.speedUp(3 * dt);'
            New = '' }) }
 )
 

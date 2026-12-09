@@ -92,7 +92,7 @@ namespace GLibpp::Render {
 
         Device& device;
 
-        // kanonicke uloziste assetu - vlastni ho aplikace; tady se z nej cte
+        // kanonicke uloziste assetu - vlastni ho hostitel, plni hra; tady se z nej cte
         // a uploadResources ho zmrazi
         Assets::ResourceManager& resources;
 

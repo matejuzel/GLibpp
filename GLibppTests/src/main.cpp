@@ -35,6 +35,7 @@ int main(int argc, char** argv)
     runMeshFactoryTests();
     runDeviceTests();
     runFramePipelineTests();
+    runHostTests();
 
     std::printf("\n%d kontrol, %d selhalo\n", g_checks, g_failed);
     std::printf("%s\n", g_failed == 0 ? "ALL TESTS PASSED" : "SOME TESTS FAILED");
