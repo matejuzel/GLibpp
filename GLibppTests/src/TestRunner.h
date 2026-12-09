@@ -13,6 +13,10 @@ namespace GLibppTests {
     inline int g_checks = 0;
     inline int g_failed = 0;
 
+    // true = spusteno s --update-references: neshodujici se referencni obrazky
+    // se prepisi novymi (viz ReferenceImage.h); beh pak vzdy konci chybou
+    inline bool g_updateReferences = false;
+
     inline void section(const char* name)
     {
         std::printf("\n--- %s ---\n", name);
@@ -43,5 +47,6 @@ namespace GLibppTests {
     void runDataStructTests();
     void runInterpolationTests();
     void runDrawListTests();
+    void runDeviceTests();
 
 }

@@ -1,0 +1,986 @@
+﻿// Zarizeni DIB bez okna: cela cesta mesh -> pixely pres verejne rozhrani
+// DeviceBase (registrace meshe a textury, kontext, drawMesh/drawAxis, clear).
+//
+// Zadne okno pri tom nevznika: WindowWin32 se zarizeni jen preda a pouzil by
+// ho az present(); build() se tu nikdy nevola. Kresli se do barevneho a
+// hloubkoveho targetu v pameti a pixely se ctou primo z nich.
+//
+// Kazda scena ma dva druhy kontrol (viz ReferenceImage.h):
+//   1) VYPOCTENE z kontraktu - kde ma plocha na obrazovce lezet, jakou ma mit
+//      barvu, co je videt pres co. Ty rikaji, ze obraz je SPRAVNE. Ocekavane
+//      hodnoty pocita test vlastnim modelem promitani (project() nize), ne
+//      kodem enginu.
+//   2) REFERENCNI OBRAZEK - hlida, ze se obraz NEZMENIL. Zachyti i to, na co
+//      vypoctene kontroly nemysli, ale spravnost sam nedokazuje.
+//
+// Aby obrazy vysly na bit stejne na kazdem stroji i v Debug a Release, sceny
+// se vyhybaji funkcim, jejichz vysledek zavisi na verzi knihovny (sin, cos,
+// tan): rotace jsou slozene z presnych konstant (trojuhelniky 3-4-5 a
+// 7-24-25), projekcni matice je zadana rucne a z primitiv se pouzivaji jen
+// ta bez goniometrie (krychle, icosphere, quad, teren). Zbyva scitani,
+// nasobeni, deleni a odmocnina, ktere IEEE 754 urcuje presne.
+
+#define NOMINMAX          // jinak makra min/max z windows.h rozbiji std::min/std::max
+#include <windows.h>
+
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <cstring>
+#include <filesystem>
+#include <format>         // WindowWin32.h pouziva std::format a neincluduje ho
+#include <iterator>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+// Hlavicky backendu nejsou self-contained - poradi je stejne jako v Renderer.h
+#include "RenderTargetDescriptor.h"
+#include "Viewport.h"
+#include "Color.h"
+#include "DrawCommand.h"
+#include "DrawListSubmit.h"
+#include "WindowWin32.h"
+#include "DeviceContext.h"
+#include "DeviceBase.h"
+#include "DeviceTargetBase.h"
+#include "ResourceManager.h"
+#include "DeviceDIB.h"
+#include "MeshFactory.h"
+#include "TextureFactory.h"
+
+#include "ReferenceImage.h"
+#include "TestRunner.h"
+
+using GLibpp::Assets::MeshHandle;
+using GLibpp::Assets::MeshInstanceHandle;
+using GLibpp::Assets::ResourceManager;
+using GLibpp::Assets::TextureData;
+using GLibpp::Assets::TextureHandle;
+using GLibpp::Geometry::Mesh;
+using GLibpp::Geometry::MeshFactory;
+using GLibpp::Render::Color;
+using GLibpp::Render::DeviceDIB;
+using GLibpp::Render::DrawList;
+using GLibpp::Render::FragmentShaderId;
+using GLibpp::Render::MeshDrawItem;
+using GLibpp::Render::RenderTargetDescriptor;
+using GLibpp::Render::ShaderLambert;
+using GLibppTests::Image;
+using GLibppTests::check;
+using GLibppTests::kRgbMask;
+
+namespace {
+
+    constexpr uint32_t W = 320;
+    constexpr uint32_t H = 240;
+
+    constexpr Color kBackground(16, 24, 64);
+    constexpr Color kOrange(200, 120, 40);
+    constexpr Color kBlue(40, 90, 220);
+    constexpr Color kGreen(60, 170, 80);
+    constexpr Color kWhite(235, 235, 235);
+
+    constexpr uint32_t rgb(const Color& c) { return c.toRGBA() & kRgbMask; }
+
+    // ---- kamera a promitani ----
+    //
+    // Konvence enginu (CLAUDE.md): pravotocivy system, kamera se ve view space
+    // diva po -Z, +Y je nahoru; NDC jako v OpenGL; na obrazovce roste y dolu
+    // a pixel (x, y) ma stred v (x + 0.5, y + 0.5).
+    //
+    // Projekce je zadana rucne (stejny tvar jako Mtx4::Perspective, ale bez
+    // volani tan): ohnisko 2 svisle (zorny uhel ~53 stupnu), pomer stran 4:3,
+    // near 1, far 33. Vsechny prvky matice jsou presne zobrazitelna cisla.
+    constexpr double kProjX = 1.5;
+    constexpr double kProjY = 2.0;
+
+    Mtx4 projection()
+    {
+        return Mtx4(
+            1.5f, 0.0f, 0.0f, 0.0f,
+            0.0f, 2.0f, 0.0f, 0.0f,
+            0.0f, 0.0f, -1.0625f, -2.0625f,   // (far+near)/(near-far), 2*far*near/(near-far)
+            0.0f, 0.0f, -1.0f, 0.0f);
+    }
+
+    // Tataz projekce s near 0.5 a far 32.5 pro sceny, ktere prochazeji near
+    // rovinou. Vrchol vznikly orezem na near rovine ma w = near; pri near = 1
+    // by tedy mel 1/w = 1 a chybejici perspektivni korekce by se neprojevila
+    // (odhalila to umyslna chyba v mutace.ps1). S near 0.5 navic podlaha
+    // presahne i bocni ochranne roviny orezu (x = +-32 w).
+    Mtx4 projectionNearHalf()
+    {
+        return Mtx4(
+            1.5f, 0.0f, 0.0f, 0.0f,
+            0.0f, 2.0f, 0.0f, 0.0f,
+            0.0f, 0.0f, -1.03125f, -1.015625f,
+            0.0f, 0.0f, -1.0f, 0.0f);
+    }
+
+    struct P3 { double x, y, z; };
+    struct P2 { double x, y; };
+
+    // Model promitani v testu: bod ve view space -> spojite souradnice obrazovky.
+    // Nezavisly na kodu enginu, vychazi jen z konvence vyse.
+    P2 project(const P3& v)
+    {
+        const double w = -v.z;
+        return { (kProjX * v.x / w * 0.5 + 0.5) * W,
+                 (-(kProjY * v.y / w) * 0.5 + 0.5) * H };
+    }
+
+    int pixelOf(double coord) { return int(std::floor(coord)); }
+
+    // Rotace z presnych konstant: cos = 0.8, sin = 0.6 (uhel ~36.87 stupne)
+    constexpr float kC = 0.8f;
+    constexpr float kS = 0.6f;
+
+    Mtx4 rotY()
+    {
+        return Mtx4(
+            kC, 0.0f, kS, 0.0f,
+            0.0f, 1.0f, 0.0f, 0.0f,
+            -kS, 0.0f, kC, 0.0f,
+            0.0f, 0.0f, 0.0f, 1.0f);
+    }
+
+    Mtx4 rotX()
+    {
+        return Mtx4(
+            1.0f, 0.0f, 0.0f, 0.0f,
+            0.0f, kC, -kS, 0.0f,
+            0.0f, kS, kC, 0.0f,
+            0.0f, 0.0f, 0.0f, 1.0f);
+    }
+
+    // tataz rotace rotX * rotY v modelu testu
+    P3 rotXY(const P3& p)
+    {
+        const P3 a{ 0.8 * p.x + 0.6 * p.z, p.y, -0.6 * p.x + 0.8 * p.z };
+        return { a.x, 0.8 * a.y - 0.6 * a.z, 0.6 * a.y + 0.8 * a.z };
+    }
+
+    // Polozeni plocheho utvaru z roviny XY (lic k +Z) na zem (lic k +Y):
+    // (x, y, z) -> (x, z, -y). Je to rotateX(-90 stupnu), jen presne.
+    Mtx4 layFlat()
+    {
+        return Mtx4(
+            1.0f, 0.0f, 0.0f, 0.0f,
+            0.0f, 0.0f, 1.0f, 0.0f,
+            0.0f, -1.0f, 0.0f, 0.0f,
+            0.0f, 0.0f, 0.0f, 1.0f);
+    }
+
+    // ---- jeviste: zarizeni bez okna + barevny a hloubkovy target ----
+    struct Stage {
+        // okno se nestavi (build() se nevola) - objekt jen nese rozmery
+        GLibpp::Platform::WindowWin32 window{ int(W), int(H), false };
+        DeviceDIB device{ window };
+        ResourceManager resources;
+        DeviceDIB::TargetHandle color;
+        DeviceDIB::TargetHandle depth;
+        DeviceDIB::Context ctx;
+
+        Stage()
+        {
+            color = device.targetCreate(RenderTargetDescriptor::FramebufferRGBA32bit(W, H));
+            depth = device.targetCreate(RenderTargetDescriptor::Depthbuffer32F(W, H));
+            ctx = device.createContext();
+            ctx.framebufferHandle = color;
+            ctx.depthbufferHandle = depth;
+            ctx.setViewport({ 0, 0, W, H });
+            ctx.setProjection(projection());
+            ctx.setView(Mtx4::Identity());
+            ctx.clearColor = kBackground;
+            device.clear(ctx);
+        }
+
+        // registrace stejnou cestou jako upload walk v Renderer::runLoop
+        MeshHandle add(Mesh mesh)
+        {
+            const MeshHandle h = resources.meshRegister(std::move(mesh));
+            device.meshRegister(h, resources.meshGet(h));
+            return h;
+        }
+
+        TextureHandle add(TextureData texture)
+        {
+            const TextureHandle h = resources.textureRegister(std::move(texture));
+            device.textureRegister(h, resources.textureGet(h));
+            return h;
+        }
+
+        void clear() { device.clear(ctx); }
+
+        void draw(MeshHandle h, const Mtx4& model, const Color& c, bool wire = false)
+        {
+            device.drawMesh(ctx, h, model, c, wire);
+        }
+
+        Image grab()
+        {
+            const uint32_t* fb = device.targetGet(color).framebuffer;
+            Image img;
+            img.width = W;
+            img.height = H;
+            img.pixels.resize(size_t(W) * H);
+            for (size_t i = 0; i < img.pixels.size(); ++i) img.pixels[i] = fb[i] & kRgbMask;
+            return img;
+        }
+
+        // pixel je zakryty geometrii = hloubka uz neni na hodnote po clear (far = 1)
+        std::vector<uint8_t> coverage()
+        {
+            const std::vector<float>& d = device.targetGet(depth).depthbuffer;
+            std::vector<uint8_t> m(d.size());
+            for (size_t i = 0; i < d.size(); ++i) m[i] = d[i] < 1.0f ? 1 : 0;
+            return m;
+        }
+    };
+
+    // ---- pomocne kontroly ----
+
+    int channel(uint32_t p, int shift) { return int((p >> shift) & 0xFF); }
+
+    // barva pixelu odpovida zakladni barve nasobene intenzitou (s toleranci na kanal)
+    bool closeToScaled(uint32_t pixel, const Color& base, double intensity, double tolerance)
+    {
+        return std::fabs(channel(pixel, 16) - base.r * intensity) <= tolerance
+            && std::fabs(channel(pixel, 8) - base.g * intensity) <= tolerance
+            && std::fabs(channel(pixel, 0) - base.b * intensity) <= tolerance;
+    }
+
+    // Lambertova intenzita plochy s danou normalou ve view space. Svetlo sviti
+    // od kamery (smer ke svetlu je +Z), plocha odvracena dostane jen ambient.
+    double lambert(const P3& viewNormal)
+    {
+        const double facing = std::max(0.0, viewNormal.z);
+        return ShaderLambert::kAmbient + facing * (ShaderLambert::kDiffuse - ShaderLambert::kAmbient);
+    }
+
+    // Pixely, jejichz STRED lezi v obdelniku [left, right) x [top, bottom) -
+    // pravidlo pokryti rasterizeru (stred pixelu, leva a horni hrana patri dovnitr).
+    struct PixelRect { int x0, y0, x1, y1; };   // vcetne obou kraju
+
+    PixelRect pixelsCoveredBy(double left, double top, double right, double bottom)
+    {
+        return { int(std::ceil(left - 0.5)), int(std::ceil(top - 0.5)),
+                 int(std::ceil(right - 0.5)) - 1, int(std::ceil(bottom - 0.5)) - 1 };
+    }
+
+    bool inRect(const PixelRect& r, int x, int y) { return x >= r.x0 && x <= r.x1 && y >= r.y0 && y <= r.y1; }
+
+    // Spocita pixely, ktere nesplnuji ocekavani: uvnitr obdelniku ma platit
+    // inside(pixel), vsude jinde ma zustat pozadi.
+    template <typename InsidePredicate>
+    void checkRect(const Image& img, const PixelRect& r, InsidePredicate inside, const std::string& label)
+    {
+        int wrongInside = 0, wrongOutside = 0;
+        for (int y = 0; y < int(H); ++y)
+            for (int x = 0; x < int(W); ++x) {
+                const uint32_t p = img.at(x, y);
+                if (inRect(r, x, y)) { if (!inside(p)) ++wrongInside; }
+                else if (p != rgb(kBackground)) ++wrongOutside;
+            }
+
+        const int expected = (r.x1 - r.x0 + 1) * (r.y1 - r.y0 + 1);
+        check(wrongInside == 0, label + ": vsech " + std::to_string(expected)
+            + " pixelu plochy ma ocekavanou barvu (spatne " + std::to_string(wrongInside) + ")");
+        check(wrongOutside == 0, label + ": mimo plochu zustalo pozadi (spatne "
+            + std::to_string(wrongOutside) + ")");
+    }
+
+    // Celni stena krychle o hrane 2 se stredem v (0, 0, -6): lezi v z = -5
+    PixelRect frontFaceRect()
+    {
+        const P2 topLeft = project({ -1.0, 1.0, -5.0 });
+        const P2 bottomRight = project({ 1.0, -1.0, -5.0 });
+        return pixelsCoveredBy(topLeft.x, topLeft.y, bottomRight.x, bottomRight.y);
+    }
+
+    Mtx4 atDistance6() { return Mtx4::Translation(0.0f, 0.0f, -6.0f); }
+
+    TextureData uniformTexture(const Color& c)
+    {
+        TextureData t;
+        t.width = 4;
+        t.height = 4;
+        t.pixels.assign(16, c.toRGBA());
+        return t;
+    }
+
+    // ---- 1) krychle celem ke kamere: poloha na obrazovce a osvetleni ----
+    //
+    // Retez, ktery driv zadny test neprochazel cely: poradi vrcholu meshe ->
+    // plocha normala v backendu -> osvetleny pixel.
+    void testFrontFacingCube()
+    {
+        Stage s;
+        const MeshHandle cube = s.add(MeshFactory::CreateCube(2.0f));
+        Mesh inverted = MeshFactory::CreateCube(2.0f);
+        inverted.flipFaces();
+        const MeshHandle cubeInverted = s.add(std::move(inverted));
+
+        const PixelRect face = frontFaceRect();
+        check(face.x0 == 112 && face.x1 == 207 && face.y0 == 72 && face.y1 == 167,
+            "model promitani: celni stena krychle zabira pixely 112..207 x 72..167");
+
+        // Lambert, lic ke kamere -> plna barva. Bocni steny jsou z osy pohledu
+        // schovane za celni (ubihaji ke stredu a jsou dal), takze obraz je
+        // presne jeden ctverec.
+        s.clear();
+        s.draw(cube, atDistance6(), kOrange);
+        checkRect(s.grab(), face, [](uint32_t p) { return p == rgb(kOrange); },
+            "krychle celem ke kamere (Lambert, plne osvetlena)");
+
+        // tataz krychle s obracenou orientaci: stena je ke kamere rubem -> jen ambient
+        s.clear();
+        s.draw(cubeInverted, atDistance6(), kOrange);
+        checkRect(s.grab(), face,
+            [](uint32_t p) { return closeToScaled(p, kOrange, ShaderLambert::kAmbient, 1.0); },
+            "krychle s obracenou orientaci (Lambert, jen ambient)");
+
+        // TexturedLit: textura nasobena stejnou intenzitou. Krychle nema UV,
+        // takze vzorkuje jediny bod textury - proto jednobarevna textura.
+        const TextureHandle tex = s.add(uniformTexture(kBlue));
+        s.ctx.fragmentShader = FragmentShaderId::TexturedLit;
+        s.ctx.texture = tex;
+
+        s.clear();
+        s.draw(cube, atDistance6(), kOrange);
+        checkRect(s.grab(), face, [](uint32_t p) { return p == rgb(kBlue); },
+            "krychle celem ke kamere (TexturedLit, plna barva textury)");
+
+        s.clear();
+        s.draw(cubeInverted, atDistance6(), kOrange);
+        checkRect(s.grab(), face,
+            [](uint32_t p) { return closeToScaled(p, kBlue, ShaderLambert::kAmbient, 2.0); },
+            "krychle s obracenou orientaci (TexturedLit, jen ambient)");
+    }
+
+    // ---- 2) natocena krychle: tri steny, kazda jinak osvetlena ----
+    Mtx4 rotatedCubeModel() { return atDistance6() * rotX() * rotY(); }
+
+    // Rotace je tu rozdelena mezi kameru a model (view = posun * rotX, model
+    // = rotY), aby vypoctene kontroly prochazely i view matici: normala pro
+    // osvetleni i poloha na obrazovce se maji pocitat z view * model, a to
+    // v tomto poradi. Vysledna transformace je stejna jako rotatedCubeModel().
+    Image renderRotatedCube(Stage& s, MeshHandle cube)
+    {
+        s.ctx.fragmentShader = FragmentShaderId::Lambert;
+        s.ctx.setView(atDistance6() * rotX());
+        s.clear();
+        s.draw(cube, rotY(), kOrange);
+        s.ctx.setView(Mtx4::Identity());
+        return s.grab();
+    }
+
+    void testRotatedCube()
+    {
+        Stage s;
+        const MeshHandle cube = s.add(MeshFactory::CreateCube(2.0f));
+        const Image img = renderRotatedCube(s, cube);
+
+        // Po rotaci jsou ke kamere privracene steny +Z, -X a +Y. Stred steny
+        // lezi ve vzdalenosti 1 od stredu krychle ve smeru jeji normaly.
+        struct Face { const char* name; P3 normal; };
+        const Face faces[] = {
+            { "+Z", { 0.0, 0.0, 1.0 } },
+            { "-X", { -1.0, 0.0, 0.0 } },
+            { "+Y", { 0.0, 1.0, 0.0 } },
+        };
+
+        uint32_t seen[3] = {};
+        int index = 0;
+        for (const Face& f : faces) {
+            const P3 n = rotXY(f.normal);
+            const P2 centre = project({ n.x, n.y, n.z - 6.0 });
+            const uint32_t p = img.at(pixelOf(centre.x), pixelOf(centre.y));
+            seen[index++] = p;
+            check(closeToScaled(p, kOrange, lambert(n), 1.0),
+                std::string("natocena krychle: stena ") + f.name + " ma intenzitu podle sve normaly ("
+                + std::to_string(lambert(n)) + ")");
+        }
+        check(seen[0] != seen[1] && seen[1] != seen[2] && seen[0] != seen[2],
+            "natocena krychle: tri viditelne steny maji tri ruzne odstiny");
+
+        GLibppTests::checkReference("krychle", img);
+    }
+
+    // ---- 3) hloubka: o viditelnosti rozhoduje vzdalenost, ne poradi kresleni ----
+    void testDepth()
+    {
+        Stage s;
+        const MeshHandle cube = s.add(MeshFactory::CreateCube(2.0f));
+        // koule o polomeru 1.3 prorusta stenami krychle (1 < 1.3 < odmocnina ze 2)
+        const MeshHandle ball = s.add(MeshFactory::CreateIcosphere(1.3f, 2));
+
+        // Pevna barva, nenatoceno: ve stredu obrazu je koule (jeji predni bod
+        // je v z = -4.7, stena krychle az v -5); bod (0.9, 0.9) na celni stene
+        // krychle lezi mimo obrys koule, tam je videt krychle.
+        const P2 corner = project({ 0.9, 0.9, -5.0 });
+        const int cx = pixelOf(corner.x), cy = pixelOf(corner.y);
+        const int mx = int(W) / 2, my = int(H) / 2;
+
+        s.ctx.fragmentShader = FragmentShaderId::Solid;
+
+        s.clear();
+        s.draw(cube, atDistance6(), kOrange);
+        s.draw(ball, atDistance6(), kBlue);
+        const Image cubeFirst = s.grab();
+
+        s.clear();
+        s.draw(ball, atDistance6(), kBlue);
+        s.draw(cube, atDistance6(), kOrange);
+        const Image ballFirst = s.grab();
+
+        check(cubeFirst.at(mx, my) == rgb(kBlue) && ballFirst.at(mx, my) == rgb(kBlue),
+            "hloubka: uprostred je videt blizsi koule, at se kresli prvni nebo druha");
+        check(cubeFirst.at(cx, cy) == rgb(kOrange) && ballFirst.at(cx, cy) == rgb(kOrange),
+            "hloubka: v rohu steny, kam koule nedosahne, je videt krychle");
+        check(cubeFirst.pixels == ballFirst.pixels,
+            "hloubka: obraz nezavisi na poradi kresleni (pevna barva)");
+
+        // bez hloubkoveho bufferu rozhoduje poradi: posledni kresleny vyhrava
+        const DeviceDIB::TargetHandle keptDepth = s.ctx.depthbufferHandle;
+        s.ctx.depthbufferHandle = DeviceDIB::TARGET_INVALID;
+
+        s.clear();
+        s.draw(ball, atDistance6(), kBlue);
+        s.draw(cube, atDistance6(), kOrange);
+        check(s.grab().at(mx, my) == rgb(kOrange),
+            "bez hloubkoveho bufferu: pozdeji kreslena krychle prekryje blizsi kouli");
+
+        s.clear();
+        s.draw(cube, atDistance6(), kOrange);
+        s.draw(ball, atDistance6(), kBlue);
+        check(s.grab().at(mx, my) == rgb(kBlue),
+            "bez hloubkoveho bufferu: pozdeji kreslena koule prekryje krychli");
+
+        s.ctx.depthbufferHandle = keptDepth;
+
+        // referencni scena: tataz dvojice natocena a osvetlena, v obou poradich
+        const Mtx4 model = rotatedCubeModel();
+        s.ctx.fragmentShader = FragmentShaderId::Lambert;
+
+        s.clear();
+        s.draw(cube, model, kOrange);
+        s.draw(ball, model, kBlue);
+        const Image litA = s.grab();
+
+        s.clear();
+        s.draw(ball, model, kBlue);
+        s.draw(cube, model, kOrange);
+        const Image litB = s.grab();
+
+        check(litA.pixels == litB.pixels,
+            "hloubka: obraz nezavisi na poradi kresleni (osvetlena natocena scena)");
+
+        GLibppTests::checkReference("hloubka", litA);
+    }
+
+    // ---- 4) podlaha pres near rovinu: orezani a perspektivne spravne UV ----
+
+    // textura 8x8, kazdy texel ma jinou barvu (cervena nese sloupec, zelena
+    // radek, modra dela sachovnici pro lidske oko)
+    constexpr uint32_t kCodedSize = 8;
+
+    uint32_t codedTexel(uint32_t tx, uint32_t ty)
+    {
+        const uint32_t r = 40u + tx * 24u;
+        const uint32_t g = 40u + ty * 24u;
+        const uint32_t b = ((tx + ty) & 1u) ? 220u : 60u;
+        return (r << 16) | (g << 8) | b;
+    }
+
+    TextureData codedTexture()
+    {
+        TextureData t;
+        t.width = kCodedSize;
+        t.height = kCodedSize;
+        t.pixels.resize(size_t(kCodedSize) * kCodedSize);
+        for (uint32_t y = 0; y < kCodedSize; ++y)
+            for (uint32_t x = 0; x < kCodedSize; ++x)
+                t.pixels[size_t(y) * kCodedSize + x] = 0xFF000000u | codedTexel(x, y);
+        return t;
+    }
+
+    void testFloor()
+    {
+        Stage s;
+
+        // krychle se registruje PRED podlahou, aby UV podlahy nelezela na
+        // zacatku poli backendu (chyba v posunu by se jinak neprojevila)
+        const MeshHandle cube = s.add(MeshFactory::CreateCube(2.0f));
+
+        // Podlaha 40 x 40 ve vysce y = -1, kamera v pocatku. Saha od z = -20
+        // az po z = +20, tedy daleko ZA kameru: oba trojuhelniky protinaji
+        // near rovinu a bez orezani by zmizely cele.
+        constexpr double kFloorSize = 40.0;
+        const MeshHandle floor = s.add(MeshFactory::CreateQuad(float(kFloorSize)));
+        const TextureHandle tex = s.add(codedTexture());
+        const Mtx4 floorModel = Mtx4::Translation(0.0f, -1.0f, 0.0f) * layFlat();
+
+        s.ctx.setProjection(projectionNearHalf());
+        s.ctx.fragmentShader = FragmentShaderId::Textured;   // nearest: presne barvy texelu
+        s.ctx.texture = tex;
+        s.clear();
+        s.draw(floor, floorModel, kWhite);
+        const Image img = s.grab();
+
+        // Vzdalena hrana (z = -20) se promita na vodorovnou primku; podlaha je
+        // tam sirsi nez obraz, takze pod ni je pokryty kazdy pixel a nad ni zadny.
+        const double horizon = project({ 0.0, -1.0, -20.0 }).y;
+        const int firstRow = int(std::ceil(horizon - 0.5));
+        check(firstRow == 132, "model promitani: vzdalena hrana podlahy lezi na radku 132");
+
+        int holes = 0, spills = 0;
+        for (int y = 0; y < int(H); ++y)
+            for (int x = 0; x < int(W); ++x) {
+                const bool covered = img.at(x, y) != rgb(kBackground);
+                if (y >= firstRow && !covered) ++holes;
+                if (y < firstRow && covered) ++spills;
+            }
+        check(holes == 0, "podlaha pres near rovinu: pod vzdalenou hranou neni dira (der "
+            + std::to_string(holes) + ")");
+        check(spills == 0, "podlaha pres near rovinu: nad vzdalenou hranou zustalo pozadi (pixelu navic "
+            + std::to_string(spills) + ")");
+
+        // UV: paprsek stredem pixelu protne rovinu y = -1; z bodu dopadu plyne
+        // texel, ktery tam ma byt. Pixely tesne u hranice dvou texelu se
+        // preskakuji (o tech rozhoduje zaokrouhleni, ne spravnost).
+        int checkedPixels = 0, wrongTexels = 0;
+        for (int y = firstRow; y < int(H); y += 3)
+            for (int x = 1; x < int(W); x += 5) {
+                const double ndcX = (x + 0.5) / (W * 0.5) - 1.0;
+                const double ndcY = 1.0 - (y + 0.5) / (H * 0.5);
+                const double dirX = ndcX / kProjX;
+                const double dirY = ndcY / kProjY;       // smer paprsku (dirX, dirY, -1)
+                const double t = -1.0 / dirY;            // dopad na y = -1
+                const double worldX = dirX * t;
+                const double worldZ = -t;
+
+                // quad lezi v XY, layFlat ho poklada (x, y) -> (x, -z):
+                // mesh.x = worldX, mesh.y = -worldZ; UV quadu: u = x/size + 0.5, v = 0.5 - y/size
+                const double u = worldX / kFloorSize + 0.5;
+                const double v = 0.5 - (-worldZ) / kFloorSize;
+
+                const double fu = u * kCodedSize, fv = v * kCodedSize;
+                const double du = fu - std::floor(fu), dv = fv - std::floor(fv);
+                if (du < 0.03 || du > 0.97 || dv < 0.03 || dv > 0.97) continue;
+
+                ++checkedPixels;
+                if (img.at(x, y) != codedTexel(uint32_t(fu), uint32_t(fv))) ++wrongTexels;
+            }
+        check(checkedPixels > 1500, "podlaha: kontrola UV prosla dost pixelu ("
+            + std::to_string(checkedPixels) + ")");
+        check(wrongTexels == 0, "podlaha pres near rovinu: kazdy kontrolovany pixel ukazuje texel, "
+            "ktery tam podle perspektivy patri (spatne " + std::to_string(wrongTexels) + ")");
+
+        // referencni obraz: na podlahu se postavi osvetlena krychle
+        s.ctx.fragmentShader = FragmentShaderId::Lambert;
+        s.draw(cube, Mtx4::Translation(-2.5f, 0.0f, -8.0f) * rotY(), kOrange);
+        GLibppTests::checkReference("podlaha", s.grab());
+    }
+
+    // ---- 4b) stena pres near rovinu: rez je videt na obrazovce ----
+    //
+    // U podlahy i terenu lezi rez near rovinou mimo obraz. Tady je videt:
+    // svisla stena v rovine x = -0.3 bezi podel smeru pohledu od z = +12.5 (za
+    // kamerou) po z = -27.5. Na obrazovce zacina tam, kam se promita jeji rez
+    // near rovinou (z = -0.5), a konci u sveho vzdaleneho okraje.
+    void testWallThroughNearPlane()
+    {
+        Stage s;
+        const MeshHandle wall = s.add(MeshFactory::CreateQuad(40.0f));
+
+        // quad z roviny XY postaveny do roviny x = konst., lic k +X: (x, y, z) -> (z, y, -x)
+        const Mtx4 stand(
+            0.0f, 0.0f, 1.0f, 0.0f,
+            0.0f, 1.0f, 0.0f, 0.0f,
+            -1.0f, 0.0f, 0.0f, 0.0f,
+            0.0f, 0.0f, 0.0f, 1.0f);
+
+        s.ctx.setProjection(projectionNearHalf());
+        s.ctx.fragmentShader = FragmentShaderId::Solid;
+        s.clear();
+        s.draw(wall, Mtx4::Translation(-0.3f, 0.0f, -7.5f) * stand, kGreen);
+
+        const double cut = project({ -0.3, 0.0, -0.5 }).x;        // rez near rovinou
+        const double farEnd = project({ -0.3, 0.0, -27.5 }).x;    // vzdaleny okraj steny
+        const PixelRect expected = pixelsCoveredBy(cut, 0.0, farEnd, double(H));
+        check(expected.x0 == 16 && expected.x1 == 156 && expected.y0 == 0 && expected.y1 == int(H) - 1,
+            "model promitani: stena zabira sloupce 16..156 v cele vysce obrazu");
+
+        checkRect(s.grab(), expected, [](uint32_t p) { return p == rgb(kGreen); },
+            "stena pres near rovinu: zacina presne na rezu near rovinou a konci u vzdaleneho okraje");
+    }
+
+    // ---- 5) teren: texturovany, osvetleny, prochazi near rovinou ----
+    void testTerrain()
+    {
+        Stage s;
+
+        // 33 x 33 vrcholu po 2 jednotkach (rozloha 64 x 64), kopce do vysky 3,
+        // uprostred rovny pruh vozovky sirky 6
+        const MeshHandle terrain = s.add(MeshFactory::CreateGridHeightmap(33, 2.0f, 3.0f, 7u, 3.0f, 6.0f, 16.0f));
+        const TextureHandle tex = s.add(GLibpp::Assets::GenerateTerrainTexture(64, 64, 3u));
+
+        // Kamera stoji 1.5 nad stredem vozovky a diva se podel ni, sklopena
+        // o ~16 stupnu dolu (cos 0.96, sin 0.28). Teren saha 8 jednotek za ni.
+        s.ctx.setView(Mtx4(
+            1.0f, 0.0f, 0.0f, 0.0f,
+            0.0f, 0.96f, -0.28f, 0.0f,
+            0.0f, 0.28f, 0.96f, 0.0f,
+            0.0f, 0.0f, 0.0f, 1.0f));
+        s.ctx.setProjection(projectionNearHalf());
+        s.ctx.fragmentShader = FragmentShaderId::TexturedLit;
+        s.ctx.texture = tex;
+
+        s.clear();
+        s.draw(terrain, Mtx4::Translation(-32.0f, -1.5f, 8.0f) * layFlat(), kWhite);
+
+        // Kamera je nad povrchem a teren je vyskove pole bez previsu: v kazdem
+        // sloupci obrazu proto musi byt teren souvisly od dolniho okraje az po
+        // svuj obrys proti obloze. Mezera = dira nebo prasklina mezi
+        // trojuhelniky, vcetne tech, ktere prosly orezem (vejir z orezaneho
+        // trojuhelniku musi navazat na neorezane sousedy).
+        //
+        // Co tahle kontrola NEHLIDA: kanonicke poradi koncovych bodu v
+        // clipIntersect. Vrcholy vznikle na near rovine se tu promitaji daleko
+        // pod obraz, takze hrana rezu neni videt (overeno: vypnuti toho poradi
+        // obraz nezmeni). Bitovou shodu rezu sousedu hlida test_clipping.cpp,
+        // polohu rezu na obrazovce testWallThroughNearPlane nize.
+        //
+        // Souvislost sloupce plati pro tuto scenu (mirne svahy); u sloupcu
+        // mimo stred neni rovina sloupce svisla, protoze kamera je sklopena,
+        // a hodne strmy teren by ji mohl porusit i bez chyby v enginu.
+        const std::vector<uint8_t> covered = s.coverage();
+        int brokenColumns = 0, emptyColumns = 0;
+        size_t coveredPixels = 0;
+        for (int x = 0; x < int(W); ++x) {
+            if (!covered[size_t(H - 1) * W + x]) { ++emptyColumns; continue; }
+            bool sky = false;
+            bool broken = false;
+            for (int y = int(H) - 1; y >= 0; --y) {
+                const bool c = covered[size_t(y) * W + x] != 0;
+                if (c) ++coveredPixels;
+                if (!c) sky = true;
+                else if (sky) broken = true;   // teren nad kusem oblohy
+            }
+            if (broken) ++brokenColumns;
+        }
+        check(emptyColumns == 0, "teren: dosahuje k dolnimu okraji v kazdem sloupci (prazdnych "
+            + std::to_string(emptyColumns) + ")");
+        check(brokenColumns == 0, "teren: v zadnem sloupci neni dira ani prasklina (porusenych "
+            + std::to_string(brokenColumns) + ")");
+        check(coveredPixels > size_t(W) * H / 3 && coveredPixels < size_t(W) * H,
+            "teren: zabira rozumnou cast obrazu a zbyva obloha (" + std::to_string(coveredPixels) + " pixelu)");
+
+        GLibppTests::checkReference("teren", s.grab());
+    }
+
+    // ---- 6) drateny model a osy: kresli se pres vsechno, hloubku ignoruji ----
+    void testLines()
+    {
+        Stage s;
+        const MeshHandle cube = s.add(MeshFactory::CreateCube(2.0f));
+        const MeshHandle quad = s.add(MeshFactory::CreateQuad(2.0f));
+        const MeshHandle ball = s.add(MeshFactory::CreateIcosphere(1.9f, 1));
+
+        s.ctx.fragmentShader = FragmentShaderId::Solid;
+
+        // Osy lezi ZA krychli (pocatek v z = -8, krychle konci v z = -7), a
+        // presto maji byt videt. Delka os 2: X (cervena) konci na (220, 120),
+        // Y (zelena) na (160, 60), Z (modra) miri ke kamere a promita se do
+        // jedineho bodu (160, 120).
+        s.clear();
+        s.draw(cube, atDistance6(), kOrange);
+        s.device.drawAxis(s.ctx, Mtx4::Translation(0.0f, 0.0f, -8.0f) * Mtx4::Scaling(2.0f));
+        Image img = s.grab();
+
+        check(img.at(190, 120) == 0xFF0000u, "osy: osa X je cervena a je videt i za krychli");
+        check(img.at(160, 90) == 0x00FF00u, "osy: osa Y je zelena a miri na obrazovce nahoru");
+        // v pocatku se potkavaji vsechny tri osy; ktera z nich tam zustane
+        // navrchu, je vec poradi kresleni uvnitr drawAxis a nikdo na ni nestoji
+        const uint32_t origin = img.at(160, 120);
+        check(origin == 0xFF0000u || origin == 0x00FF00u || origin == 0x0000FFu,
+            "osy: pocatek ma barvu nektere z os (i ten lezi za krychli)");
+        check(img.at(190, 121) == rgb(kOrange) && img.at(161, 90) == rgb(kOrange),
+            "osy: cara je siroka jeden pixel, vedle ni zustava krychle");
+
+        // Drateny ctverec za krychli (z = -8): rohy na (130..190, 90..150).
+        // Kresli se jen obrys a uhlopricka, vnitrek zustava.
+        s.clear();
+        s.draw(cube, atDistance6(), kOrange);
+        s.draw(quad, Mtx4::Translation(0.0f, 0.0f, -8.0f), kWhite, true);
+        img = s.grab();
+
+        check(img.at(160, 150) == rgb(kWhite) && img.at(130, 120) == rgb(kWhite),
+            "drateny model: hrany jsou videt i za blizsi krychli (hloubku ignoruje)");
+        check(img.at(160, 120) == rgb(kWhite), "drateny model: kresli se i uhlopricka trojuhelniku");
+        check(img.at(150, 140) == rgb(kOrange) && img.at(175, 100) == rgb(kOrange),
+            "drateny model: vnitrek trojuhelniku se nevyplnuje");
+
+        // referencni scena: osvetlena krychle, kolem ni dratena koule a osy
+        const Mtx4 model = rotatedCubeModel();
+        s.ctx.fragmentShader = FragmentShaderId::Lambert;
+        s.clear();
+        s.draw(cube, model, kOrange);
+        s.draw(ball, model, kWhite, true);
+        s.device.drawAxis(s.ctx, model * Mtx4::Scaling(2.4f));
+        GLibppTests::checkReference("draty-a-osy", s.grab());
+    }
+
+    // ---- 7) viewport: kresli se do zadane casti targetu ----
+    void testViewport()
+    {
+        Stage s;
+        const MeshHandle cube = s.add(MeshFactory::CreateCube(2.0f));
+
+        // pravy dolni ctvrtobraz: posun v obou osach, polovicni rozmery
+        const double vx = W * 0.5, vy = H * 0.5, vw = W * 0.5, vh = H * 0.5;
+        s.ctx.setViewport({ W / 2, H / 2, W / 2, H / 2 });
+        s.clear();
+        s.draw(cube, atDistance6(), kOrange);
+
+        // celni stena saha v NDC od -0.3 do 0.3 vodorovne a od -0.4 do 0.4 svisle
+        const PixelRect face = pixelsCoveredBy(
+            vx + (-0.3 * 0.5 + 0.5) * vw, vy + (-0.4 * 0.5 + 0.5) * vh,
+            vx + (0.3 * 0.5 + 0.5) * vw, vy + (0.4 * 0.5 + 0.5) * vh);
+
+        checkRect(s.grab(), face, [](uint32_t p) { return p == rgb(kOrange); },
+            "viewport v pravem dolnim ctvrtobrazu: krychle lezi v nem, zbytek obrazu zustal prazdny");
+
+        // Osy maji vlastni prepocet na obrazovku. Pocatek je ve stredu
+        // viewportu (240, 180), X konci na (270, 180), Y na (240, 150).
+        s.device.drawAxis(s.ctx, Mtx4::Translation(0.0f, 0.0f, -8.0f) * Mtx4::Scaling(2.0f));
+        const Image img = s.grab();
+        check(img.at(255, 180) == 0xFF0000u && img.at(240, 165) == 0x00FF00u,
+            "viewport v pravem dolnim ctvrtobrazu: osy se kresli do nej");
+    }
+
+    // ---- 8) clear vraci target do vychoziho stavu ----
+    void testClearAndReuse()
+    {
+        Stage fresh;
+        const Image expected = renderRotatedCube(fresh, fresh.add(MeshFactory::CreateCube(2.0f)));
+
+        Stage used;
+        const MeshHandle cube = used.add(MeshFactory::CreateCube(2.0f));
+
+        // nejdriv neco velkeho tesne pred kamerou: zaplni barvu i hloubku
+        used.ctx.fragmentShader = FragmentShaderId::Solid;
+        used.draw(cube, Mtx4::Translation(0.0f, 0.0f, -2.5f), kGreen);
+        const Image full = used.grab();
+        check(std::all_of(full.pixels.begin(), full.pixels.end(), [](uint32_t p) { return p == rgb(kGreen); }),
+            "clear: predpoklad - krychle tesne pred kamerou zaplni cely obraz");
+
+        used.clear();
+        const Image cleared = used.grab();
+        check(std::all_of(cleared.pixels.begin(), cleared.pixels.end(),
+            [](uint32_t p) { return p == rgb(kBackground); }),
+            "clear: kazdy pixel ma barvu pozadi");
+        const std::vector<uint8_t> covered = used.coverage();
+        check(std::none_of(covered.begin(), covered.end(), [](uint8_t c) { return c != 0; }),
+            "clear: hloubka je vsude zpet na nejvzdalenejsi hodnote");
+
+        check(renderRotatedCube(used, cube).pixels == expected.pixels,
+            "clear: scena nakreslena po clear je stejna jako na cistem zarizeni");
+    }
+
+    // ---- 9) neplatne handly se tise preskoci ----
+    void testHandles()
+    {
+        Stage s;
+        const MeshHandle first = s.add(MeshFactory::CreateCube(2.0f));
+
+        // Zastaraly handle: mesh se odebere a na jeho misto prijde jiny (stejny
+        // index, nova generace). Odebrani meshe, ktery uz zarizeni videlo, neni
+        // podporovany postup za behu (ResourceManager::meshRemove plati jen pred
+        // startem smycky a zarizeni se o nem nedozvi) - tady slouzi jen k tomu,
+        // aby vznikl handle se starou generaci. Hlida se kontrola generace
+        // v zarizeni na znovu obsazenem slotu.
+        s.resources.meshRemove(first);
+        const MeshHandle second = s.add(MeshFactory::CreateIcosphere(1.3f, 1));
+        check(second.index == first.index && second.generation != first.generation,
+            "handly: predpoklad - novy mesh obsadil uvolneny slot s novou generaci");
+
+        auto untouched = [&]() {
+            const Image img = s.grab();
+            return std::all_of(img.pixels.begin(), img.pixels.end(),
+                [](uint32_t p) { return p == rgb(kBackground); });
+        };
+
+        s.clear();
+        s.draw(first, atDistance6(), kOrange);
+        check(untouched(), "handly: handle se starou generaci na znovu obsazenem slotu nic nenakresli");
+
+        s.draw(GLibpp::Assets::MESH_HANDLE_INVALID, atDistance6(), kOrange);
+        s.draw(MeshHandle{ second.index + 50u, 0u }, atDistance6(), kOrange);
+        check(untouched(), "handly: neplatny a nikdy neregistrovany handle nic nenakresli");
+
+        s.draw(second, atDistance6(), kOrange);
+        check(!untouched(), "handly: platny handle na temze slotu kresli");
+    }
+
+    // ---- 10) kopie na konci snimku: barva a hloubka jako odstiny sedi ----
+    void testCapture()
+    {
+        Stage s;
+        const MeshHandle cube = s.add(MeshFactory::CreateCube(2.0f));
+
+        auto captureTarget = [&]() {
+            TextureData t;
+            t.width = W;
+            t.height = H;
+            t.pixels.assign(size_t(W) * H, 0u);
+            t.dynamic = true;   // obsah plni backend, ne soubor
+            return s.device.textureTargetGet(s.add(std::move(t)));
+        };
+        const DeviceDIB::TargetHandle colorCopy = captureTarget();
+        const DeviceDIB::TargetHandle depthCopy = captureTarget();
+        check(!(colorCopy == DeviceDIB::TARGET_INVALID) && !(depthCopy == DeviceDIB::TARGET_INVALID),
+            "kopie snimku: textura ma v zarizeni svuj target");
+
+        // blizsi krychle uprostred, vzdalenejsi vpravo (celni steny v z = -5 a z = -11)
+        s.draw(cube, atDistance6(), kOrange);
+        s.draw(cube, Mtx4::Translation(3.0f, 0.0f, -12.0f), kBlue);
+
+        // obraz se zapamatuje PRED kopii: kopie opacnym smerem by obraz
+        // prepsala prazdnou texturou a oba targety by se pak shodovaly take
+        const Image before = s.grab();
+        s.device.targetCopyColor(s.color, colorCopy);
+
+        const uint32_t* copied = s.device.targetGet(colorCopy).framebuffer;
+        size_t differing = 0;
+        for (size_t i = 0; i < before.pixels.size(); ++i)
+            if ((copied[i] & kRgbMask) != before.pixels[i]) ++differing;
+        check(differing == 0, "kopie snimku: barevna kopie je shodna s obrazem pred kopii (lisi se "
+            + std::to_string(differing) + " pixelu)");
+        check(s.grab().pixels == before.pixels, "kopie snimku: zdrojovy obraz kopie nezmenila");
+
+        s.device.targetCopyDepthGray(s.depth, depthCopy);
+        const uint32_t* gray = s.device.targetGet(depthCopy).framebuffer;
+        auto grayAt = [&](int x, int y) { return gray[size_t(y) * W + x]; };
+
+        const uint32_t nearGray = grayAt(160, 120);
+        const uint32_t farGray = grayAt(230, 120);
+        check((grayAt(5, 5) & kRgbMask) == 0u, "kopie hloubky: pozadi je cerne");
+        check(channel(nearGray, 16) == channel(nearGray, 8) && channel(nearGray, 8) == channel(nearGray, 0),
+            "kopie hloubky: vystup je odstin sedi");
+        check(channel(nearGray, 0) > channel(farGray, 0) && channel(farGray, 0) > 0,
+            "kopie hloubky: blizsi plocha je svetlejsi nez vzdalenejsi a ta svetlejsi nez pozadi");
+    }
+
+    // ---- 11) davka pres skutecne zarizeni da stejny obraz jako jednotlive drawy ----
+    void testBatching()
+    {
+        Stage s;
+        const MeshHandle cube = s.add(MeshFactory::CreateCube(1.6f));
+        const MeshHandle ball = s.add(MeshFactory::CreateIcosphere(1.0f, 1));
+
+        // pet krychli ruznych barev, ktere se navzajem prekryvaji, a koule
+        struct Item { float x, y, z; Color color; };
+        const Item items[] = {
+            { -1.8f, 0.4f, -7.0f, kOrange },
+            { -0.6f, -0.5f, -6.0f, kBlue },
+            { 0.5f, 0.6f, -8.0f, kGreen },
+            { 1.4f, -0.2f, -6.5f, kWhite },
+            { 0.0f, 0.0f, -9.0f, Color(180, 60, 160) },
+        };
+
+        MeshInstanceHandle instances[std::size(items)];
+        Mtx4 worlds[std::size(items)];
+        for (size_t i = 0; i < std::size(items); ++i) {
+            instances[i] = s.resources.meshInstanceRegister(cube, rotY(), items[i].color);
+            worlds[i] = Mtx4::Translation(items[i].x, items[i].y, items[i].z) * rotX();
+        }
+        const MeshInstanceHandle ballInstance = s.resources.meshInstanceRegister(ball, Mtx4::Identity(), kBlue);
+        const Mtx4 ballWorld = Mtx4::Translation(0.3f, 0.1f, -6.2f);
+
+        using List = DrawList<DeviceDIB, 32>;
+        MeshDrawItem arena[8];
+
+        auto play = [&](const List& list) {
+            GLibpp::Render::submitDrawList(s.device, s.ctx, list.begin(), list.end(),
+                                           s.resources, arena, std::size(arena));
+            return s.grab();
+        };
+
+        // a) krychle za sebou -> jedna davka
+        List batched;
+        batched.clear(kBackground);
+        for (size_t i = 0; i < std::size(items); ++i) batched.drawMesh(worlds[i], instances[i]);
+        batched.drawMesh(ballWorld, ballInstance);
+        const Image imgBatched = play(batched);
+
+        // b) opacne poradi a mezi kazdymi dvema krychlemi zmena stavu -> nic se neslouci
+        List single;
+        single.clear(kBackground);
+        single.drawMesh(ballWorld, ballInstance);
+        for (size_t i = std::size(items); i-- > 0;) {
+            single.setShader(FragmentShaderId::Lambert);
+            single.drawMesh(worlds[i], instances[i]);
+        }
+        const Image imgSingle = play(single);
+
+        const size_t drawn = size_t(std::count_if(imgBatched.pixels.begin(), imgBatched.pixels.end(),
+            [](uint32_t p) { return p != rgb(kBackground); }));
+        check(drawn > 4000, "davka: scena neni prazdna (" + std::to_string(drawn) + " pixelu)");
+        check(imgBatched.pixels == imgSingle.pixels,
+            "davka: obraz je stejny jako pri kresleni po jednom v opacnem poradi");
+    }
+
+    // ---- 12) pomocny kod testu: PNG se uklada a nacita beze ztraty ----
+    void testPngRoundTrip()
+    {
+        Image img;
+        img.width = 7;
+        img.height = 5;
+        img.pixels.resize(35);
+        for (size_t i = 0; i < img.pixels.size(); ++i)
+            img.pixels[i] = (uint32_t(i * 37u) * 0x010305u) & kRgbMask;
+
+        const std::filesystem::path path = GLibppTests::failureDir() / "_kontrola-zapisu.png";
+        Image loaded;
+        const bool ok = GLibppTests::savePng(path, img) && GLibppTests::loadPng(path, loaded);
+        std::error_code ec;
+        std::filesystem::remove(path, ec);
+
+        check(ok && loaded.sameSize(img) && loaded.pixels == img.pixels,
+            "referencni obrazky: ulozeni do PNG a nacteni zpet vrati stejne pixely");
+    }
+
+}
+
+namespace GLibppTests {
+
+    void runDeviceTests()
+    {
+        section("Zarizeni DIB bez okna (mesh -> pixely)");
+
+        try
+        {
+            testPngRoundTrip();
+            testFrontFacingCube();
+            testRotatedCube();
+            testDepth();
+            testFloor();
+            testWallThroughNearPlane();
+            testTerrain();
+            testLines();
+            testViewport();
+            testClearAndReuse();
+            testHandles();
+            testCapture();
+            testBatching();
+        }
+        catch (const std::exception& e)
+        {
+            check(false, std::string("vyjimka v testech zarizeni: ") + e.what());
+        }
+    }
+
+}

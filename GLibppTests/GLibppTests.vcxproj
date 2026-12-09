@@ -19,6 +19,7 @@
     <ClCompile Include="src\test_clipping.cpp" />
     <ClCompile Include="src\test_config.cpp" />
     <ClCompile Include="src\test_datastruct.cpp" />
+    <ClCompile Include="src\test_device.cpp" />
     <ClCompile Include="src\test_drawlist.cpp" />
     <ClCompile Include="src\test_interpolation.cpp" />
     <ClCompile Include="src\test_math.cpp" />
@@ -33,6 +34,7 @@
     <ClCompile Include="..\GLibpp\src\Engine\Geometry\MeshFactory.cpp" />
   </ItemGroup>
   <ItemGroup>
+    <ClInclude Include="src\ReferenceImage.h" />
     <ClInclude Include="src\TestRunner.h" />
   </ItemGroup>
   <PropertyGroup Label="Globals">

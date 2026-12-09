@@ -38,6 +38,9 @@
     <ClCompile Include="src\test_datastruct.cpp">
       <Filter>Zdrojové soubory</Filter>
     </ClCompile>
+    <ClCompile Include="src\test_device.cpp">
+      <Filter>Zdrojové soubory</Filter>
+    </ClCompile>
     <ClCompile Include="src\test_drawlist.cpp">
       <Filter>Zdrojové soubory</Filter>
     </ClCompile>
@@ -61,6 +64,9 @@
     </ClCompile>
   </ItemGroup>
   <ItemGroup>
+    <ClInclude Include="src\ReferenceImage.h">
+      <Filter>Hlavičkové soubory</Filter>
+    </ClInclude>
     <ClInclude Include="src\TestRunner.h">
       <Filter>Hlavičkové soubory</Filter>
     </ClInclude>

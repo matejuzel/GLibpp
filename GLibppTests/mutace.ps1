@@ -43,6 +43,9 @@ $submit = "GLibpp\src\Engine\Render\DrawListSubmit.h"
 $mesh = "GLibpp\src\Engine\Geometry\Mesh.h"
 $meshFactory = "GLibpp\src\Engine\Geometry\MeshFactory.cpp"
 $lambert = "GLibpp\src\Engine\Render\Backend\DIB\Shaders\ShaderLambert.h"
+$deviceDib = "GLibpp\src\Engine\Render\Backend\DIB\DeviceDIB.h"
+$deviceBase = "GLibpp\src\Engine\Render\Backend\Common\DeviceBase.h"
+$clip = "GLibpp\src\Engine\Render\Backend\Common\ClipTriangle.h"
 
 $mutations = @(
     @{ Name = "triple buffer: publish bez priznaku cerstvosti"; File = $tripleBuffer; Edits = @(
@@ -249,6 +252,115 @@ $mutations = @(
     @{ Name = "Lambert: sviti se na odvracene plochy"; File = $lambert; Edits = @(
         @{ Old = 'static constexpr float kLightZ = 1.0f;'
            New = 'static constexpr float kLightZ = -1.0f;' }) },
+
+    # ---- zarizeni DIB: cela cesta mesh -> pixely (test_device.cpp) ----
+
+    @{ Name = "zarizeni: plocha normala ma obracenou slozku Z"; File = $deviceDib; Edits = @(
+        @{ Old = 'float Nz = ABx * ACy - ABy * ACx;'
+           New = 'float Nz = ABy * ACx - ABx * ACy;' }) },
+
+    @{ Name = "zarizeni: normala z promitnutych souradnic misto z view space"; File = $deviceDib; Edits = @(
+        @{ Old = 'Vec4 vView = mv * vertex;'
+           New = 'Vec4 vView = mvp * vertex;' }) },
+
+    @{ Name = "zarizeni: obraz vzhuru nohama (osa Y obrazovky neotocena)"; File = $deviceDib; Edits = @(
+        @{ Old = 'v.y = (-v.y * 0.5f + 0.5f) * height + y;
+                };
+
+            // --- 2) Buffery ---'
+           New = 'v.y = (v.y * 0.5f + 0.5f) * height + y;
+                };
+
+            // --- 2) Buffery ---' }) },
+
+    @{ Name = "zarizeni: viewport bez vodorovneho posunu"; File = $deviceDib; Edits = @(
+        @{ Old = 'v.x = (v.x * 0.5f + 0.5f) * width + x;
+                v.y = (-v.y * 0.5f + 0.5f) * height + y;
+                };
+
+            // --- 2) Buffery ---'
+           New = 'v.x = (v.x * 0.5f + 0.5f) * width;
+                v.y = (-v.y * 0.5f + 0.5f) * height + y;
+                };
+
+            // --- 2) Buffery ---' }) },
+
+    @{ Name = "zarizeni: viewport bez svisleho posunu"; File = $deviceDib; Edits = @(
+        @{ Old = 'v.y = (-v.y * 0.5f + 0.5f) * height + y;
+                };
+
+            // --- 2) Buffery ---'
+           New = 'v.y = (-v.y * 0.5f + 0.5f) * height;
+                };
+
+            // --- 2) Buffery ---' }) },
+
+    @{ Name = "zarizeni: osy ignoruji posun viewportu"; File = $deviceDib; Edits = @(
+        @{ Old = 'v.x = (v.x * 0.5f + 0.5f) * width + x;
+                v.y = (-v.y * 0.5f + 0.5f) * height + y;
+                };
+
+            // 3 osy:'
+           New = 'v.x = (v.x * 0.5f + 0.5f) * width;
+                v.y = (-v.y * 0.5f + 0.5f) * height;
+                };
+
+            // 3 osy:' }) },
+
+    @{ Name = "zarizeni: normala jen z modelove matice, bez view"; File = $deviceDib; Edits = @(
+        @{ Old = 'Vec4 vView = mv * vertex;'
+           New = 'Vec4 vView = transform * vertex;' }) },
+
+    # near rovina podle konvence D3D (z >= 0) misto GL (z >= -w): rez se posune dal od kamery
+    @{ Name = "zarizeni: orez near rovinou podle jine konvence (z >= 0)"; File = $clip; Edits = @(
+        @{ Old = 'case kClipPlaneNear:   return p.z + p.w;'
+           New = 'case kClipPlaneNear:   return p.z;' }) },
+
+    @{ Name = "zarizeni: clear nemaze hloubku"; File = $deviceDib; Edits = @(
+        @{ Old = 'd.depthbuffer.size(), std::bit_cast<uint32_t>(kDepthFar));'
+           New = '0, std::bit_cast<uint32_t>(kDepthFar));' }) },
+
+    @{ Name = "zarizeni: trojuhelnik pres near rovinu se neorizne a zmizi"; File = $deviceDib; Edits = @(
+        @{ Old = 'const uint32_t polyCount = clipTriangle(clipIn, poly);'
+           New = 'const uint32_t polyCount = 0;' }) },
+
+    @{ Name = "zarizeni: vrchol vznikly orezem bez perspektivni korekce"; File = $deviceDib; Edits = @(
+        @{ Old = 'siw[k] = 1.0f / p.w;'
+           New = 'siw[k] = 1.0f;' }) },
+
+    @{ Name = "zarizeni: vrcholova faze bez 1/w (UV bez perspektivni korekce)"; File = $deviceDib; Edits = @(
+        @{ Old = 'invWBuffer[vi] = projectable ? 1.0f / v.w : 0.0f;'
+           New = 'invWBuffer[vi] = projectable ? 1.0f : 0.0f;' }) },
+
+    @{ Name = "zarizeni: UV se ctou od spatneho mista v poli backendu"; File = $deviceDib; Edits = @(
+        @{ Old = 'registry.meshUVs.data() + size_t(range.vertexOffset) * 2,'
+           New = 'registry.meshUVs.data() + size_t(range.vertexOffset),' }) },
+
+    @{ Name = "zarizeni: pozice vsech meshu se ctou od zacatku pole backendu"; File = $deviceDib; Edits = @(
+        @{ Old = 'registry.meshPositions.data() + range.vertexOffset, range.vertexCount,'
+           New = 'registry.meshPositions.data(), range.vertexCount,' }) },
+
+    @{ Name = "zarizeni: zastaraly handle meshe se kresli"; File = $deviceDib; Edits = @(
+        @{ Old = 'const MeshRangeDIB& range = registry.meshRanges[h.index];
+            if (!range.valid || range.generation != h.generation) return;
+
+            rasterizeMesh(ctx,'
+           New = 'const MeshRangeDIB& range = registry.meshRanges[h.index];
+            if (!range.valid) return;
+
+            rasterizeMesh(ctx,' }) },
+
+    @{ Name = "zarizeni: osy maji prohozene barvy X a Y"; File = $deviceDib; Edits = @(
+        @{ Old = '{ 0xFFFF0000, 0xFF00FF00, 0xFF0000FF }'
+           New = '{ 0xFF00FF00, 0xFFFF0000, 0xFF0000FF }' }) },
+
+    @{ Name = "zarizeni: kopie barvy obracenym smerem"; File = $deviceDib; Edits = @(
+        @{ Old = 'std::memcpy(dst.framebuffer, src.framebuffer, src.pixelCount() * sizeof(uint32_t));'
+           New = 'std::memcpy(src.framebuffer, dst.framebuffer, src.pixelCount() * sizeof(uint32_t));' }) },
+
+    @{ Name = "zarizeni: davka kresli vsechny instance na miste prvni"; File = $deviceBase; Edits = @(
+        @{ Old = 'ctx, h, items[i].transform, items[i].color, wiredFlag);'
+           New = 'ctx, h, items[0].transform, items[i].color, wiredFlag);' }) },
 
     @{ Name = "mailbox: consume schranku nevyprazdni"; File = $mailbox; Edits = @(
         @{ Old = 'uint64_t bits = slot.exchange(0, std::memory_order_acquire);'
