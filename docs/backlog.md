@@ -3,7 +3,7 @@
 Evidence toho, co je potřeba udělat, aby se projekt posouval ke kvalitnímu enginu.
 Položky vycházejí z [analýzy z 8. 12. 2026](analyzy/2026-12-08-kvalita-a-architektura.md); sloupec *Zdroj* odkazuje na její nález nebo řádek tabulky chyb, kde je zdůvodnění.
 
-**Stav k:** 2026-12-08, commit `8b79b38`. Hotovo: Chyba-1, Chyba-4, Chyba-5, Chyba-15, Build-6, Test-2, Test-3, Test-6. Rozpracováno: Build-7.
+**Stav k:** 2026-12-09, commit `0e47c09`. Hotovo: Chyba-1, Chyba-4, Chyba-5, Chyba-8, Chyba-15, Build-6, Test-2, Test-3, Test-6. Rozpracováno: Build-7.
 
 ## Jak backlog číst
 
@@ -26,7 +26,7 @@ Položky P1 bez závislostí – dají se dělat hned a nezávisle na sobě:
 |---|---|
 | Build-1 | Jeden seznam include cest a společná nastavení |
 | Dokumentace-1 | Struktura a pravidla dokumentace |
-| Chyba-8 | Konvence vinutí trojúhelníků a primitiva `MeshFactory` podle ní (odemyká Test-1) |
+| Test-1 | Referenční obrázky z `DeviceDIB` bez okna |
 | Stabilita-1 | Rozhodnout a zapsat, jak se zachází s chybami a hlášením |
 
 Testové položky jsou podmínkou pro skoro všechno ve skupinách Engine a Registr; Test-2, Test-3 a Test-6 už hotové jsou.
@@ -67,7 +67,7 @@ Testové položky jsou podmínkou pro skoro všechno ve skupinách Engine a Regi
 | Chyba-5 | Chybová cesta v `DeviceTargetDIB`: neinicializovaný `buf`, `GetLastError` až po `ReleaseDC` | P2 | – | chyba 3 | hotovo 2026-12-08, commit `bee0b4a` |
 | Chyba-6 | Matice ICR paprsku je při nulovém rejdu celá NaN a posílá se každý snímek | P2 | – | chyba 4 | otevřeno |
 | Chyba-7 | Mrtvá zóna rychlosti: nad 300 Hz logiky se auto nerozjede vpřed, nad 200 Hz vzad | P3 | – | chyba 6 | otevřeno |
-| Chyba-8 | Definovat konvenci vinutí, srovnat podle ní primitiva `MeshFactory` (krychle a icosan jsou opačně než válec a koule), přidat test vinutí a odstranit `flipFaces()` z míst volání | P1 | – | chyba 7, nález 8 | otevřeno |
+| Chyba-8 | Definovat konvenci vinutí, srovnat podle ní primitiva `MeshFactory` (krychle a icosan jsou opačně než válec a koule), přidat test vinutí a odstranit `flipFaces()` z míst volání | P1 | – | chyba 7, nález 8 | hotovo 2026-12-08, commit `0e47c09`. Konvence: líc je na straně normály `(B−A)×(C−A)`, u těles ven (jako OpenGL a `.obj`). Kořen chyby byl jinde, než analýza uváděla: Lambertův shader svítil na odvrácené plochy (směr letu světla místo směru ke světlu), a demo to obcházelo obráceným vinutím. Opraven shader, koule a válec; krychle a icosan byly správně. Z dema zmizela všechna čtyři volání `flipFaces()`. Terén je položený lícem nahoru, čímž se obrátil i reliéf (kopce jsou teď kopce, dřív prohlubně) – viz Chyba-16. Panel s fotkou byl otočený zády ke kameře (fotka zrcadlově); opraveno. Na běžícím demu ověřeno rozdílovým snímkem při měřítku 1: tělesa beze změny, liší se jen terén a rám zrcadla. 16 nových kontrol (15 orientace primitiv, 1 směr světla) a 11 úmyslných chyb |
 | Chyba-9 | `clipTriangle`: přežít NaN a hlídat mez pole při přidávání vrcholů | P3 | – | chyba 5 | otevřeno |
 | Chyba-10 | `Slerp(Car)` vychází ze staršího stavu, takže rejd pro ICR paprsek se neinterpoluje | P3 | – | chyba 12 | otevřeno |
 | Chyba-11 | `ObjLoader`: řádek s BOM, nekontrolovaný zbytek tokenu, kódování cesty | P3 | Test-4 | chyba 13 | otevřeno |
@@ -75,6 +75,7 @@ Testové položky jsou podmínkou pro skoro všechno ve skupinách Engine a Regi
 | Chyba-13 | (Nvidia) Kontrolovat chyby spuštění kernelů; opravit komentář a růst scratch bufferu pod čekajícími kernely | P3 | Stabilita-1 | chyby 9, 10 | otevřeno |
 | Chyba-14 | (Nvidia) `DeviceTargetCUDA` při selhání alokace na GPU nevyhodí výjimku, jen se označí `broken`. `StableRegistry::reset` proto při změně velikosti okna nahradí funkční target rozbitým; silná záruka z Chyba-4 se na CUDA nevztahuje. Buď má konstruktor házet, nebo má `targetResizeImpl` nový target zkontrolovat a starý ponechat | P3 | Stabilita-1 | review 2026-12-08 | otevřeno |
 | Chyba-15 | Při startu se do interpolace dostávaly sloty historie, do kterých žádný stav nepřišel (výchozí `Scene`, čas 0). Když render vlákno začne dřív než zhruba 3 ticky po startu hodin, první snímky byly prázdné nebo smíchané z výchozí a skutečné kamery. U dema to zakrývalo dlouhé načítání assetů; klient bez načítání (Engine-9) by to viděl. Oprava: historie ví, kolik stavů přijala (`size()`), a výběr bere jen ty; jediný stav se použije přímo | P2 | Test-3 | nalezeno při Test-3 | hotovo 2026-12-08, commit `0d01fec`; hlídá test „start“ a mutace „bere celou kapacitu historie“ |
+| Chyba-16 | Kostel a rozesetá scenérie stojí na rovině y = 0, ne na terénu. Mimo rovný pruh vozovky se proto boří do kopců nebo visí nad prohlubněmi; při měřítku 8 je pod kostelem terén o 0,6 až 2,3 výš než jeho pata (s amplitudou 20 o 2 až 8). Před Chyba-8 tam byla prohlubeň a kostel se vznášel. Spočítáno z generátoru (`work/overeni/teren-pod-kostelem.py`), na obrazu neověřeno. Řešení: demo si výšku terénu pod objektem zjistí a objekt na ni posadí | P3 | – | review Chyba-8, 2026-12-08 | otevřeno |
 
 ## Test – testy stávajícího chování
 
@@ -82,7 +83,7 @@ Musí existovat dřív, než začnou refaktory ve skupinách Engine a Registr.
 
 | ID | Úkol | Priorita | Závisí na | Zdroj | Stav |
 |---|---|---|---|---|---|
-| Test-1 | Referenční obrázky: malá scéna vykreslená přes `DeviceDIB` bez okna (zařízení jde vytvořit už dnes) a porovnaná s uloženým obrazem. Pokryje vertex stage, ořezávání, hloubku a shadery dohromady | P1 | Chyba-8 | nález 5 | otevřeno |
+| Test-1 | Referenční obrázky: malá scéna vykreslená přes `DeviceDIB` bez okna (zařízení jde vytvořit už dnes) a porovnaná s uloženým obrazem. Pokryje vertex stage, ořezávání, hloubku a shadery dohromady. Musí obsáhnout i řetěz, který dnes žádný test neprochází celý: pořadí vrcholů → plochá normála v backendu → osvětlený pixel (stěna krychle čelem ke kameře plně osvětlená, Lambert i `TexturedLit`) | P1 | Chyba-8 | nález 5 | otevřeno |
 | Test-2 | Testy datových struktur: `ZeroAllocTripleBuffer`, `ZeroAllocStateHistory`, `AtomicMailbox`, `StableRegistry`, `RunState` | P1 | – | mezery v testech | hotovo 2026-12-08, commit `27ddf1a`: 73 kontrol v `test_datastruct.cpp`; průkaznost hlídá `GLibppTests/mutace.ps1` (14 úmyslných chyb, všechny zachyceny) |
 | Test-3 | Výběr dvojice stavů a výpočet alfy vytáhnout z `Renderer::runLoop` do čisté funkce a otestovat (start, zpoždění, duplicitní značky) | P1 | – | nález 9 | hotovo 2026-12-08, commit `0d01fec`: `Core::selectSnapshotPair` v `SnapshotInterpolation.h`, 30 kontrol v `test_interpolation.cpp`, 8 úmyslných chyb v `mutace.ps1` (další 2 pro `size()` historie). Při tom nalezena a opravena Chyba-15 |
 | Test-4 | Přidat `ObjLoader` do testovacího projektu: záporné indexy, tvary `v/vt/vn`, vějíř, CRLF, chybné vstupy | P2 | – | mezery v testech | otevřeno |
@@ -228,6 +229,7 @@ Věci, které se zvažovaly a zatím se dělat nemají. Vrátit se k nim má smy
 | 2026-12-08 | Přidán Test-10 (celá cesta bez okna); Engine-4 dostal kritérium „snímek jako krok s časem na vstupu“ a nově závisí i na Test-1 a Test-6 | Po Test-3 zůstalo netestované napojení v `Renderer::runLoop`. Otestovat ho jde až po rozdělení smyčky, a to se má dít pod ochranou referenčních obrázků a testu dávkování |
 | 2026-12-08 | Test-6 hotovo | Přehrání draw listu a dávkování je samostatná funkce testovaná proti falešnému zařízení |
 | 2026-12-08 | Test-1 nově závisí na Chyba-8; Chyba-8 zvýšena z P2 na P1 | Referenční obrázky pořízené s nejednotným vinutím primitiv by tu chybu zafixovaly a po její opravě by se musely pořizovat znovu |
+| 2026-12-08 | Chyba-8 hotovo; Test-1 je odblokovaný (Registr-5 na ní závisel také, dál čeká na Test-4). Přidána Chyba-16; do Test-1 doplněn řetěz orientace → normála → osvětlení | Sjednocena orientace trojúhelníků a opraven směr světla v Lambertově shaderu |
 
 ## Jak backlog udržovat
 

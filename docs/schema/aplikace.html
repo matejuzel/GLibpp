@@ -135,7 +135,7 @@
 
 <h1>GLibpp – schéma aplikace</h1>
 <p class="lead">Jak je softwarový renderer poskládaný, co na čem závisí a kudy teče jeden snímek.
-Zachycuje <strong>současný stav</strong> kódu (commit <code>8b79b38</code>, 8. 12. 2026) a červeně vyznačuje místa,
+Zachycuje <strong>současný stav</strong> kódu (commit <code>0e47c09</code>, 9. 12. 2026) a červeně vyznačuje místa,
 která analýza označila za problém. Kliknutím na blok nebo buňku matice se pod schématem zobrazí podrobnosti.</p>
 
 <div class="tabs" role="tablist">
@@ -320,8 +320,8 @@ která analýza označila za problém. Kliknutím na blok nebo buňku matice se 
     <div class="stage"><div class="k">B · načtení</div><h3>Loader → data v paměti</h3>
       <ul><li>modely: <code>ModelImporter</code> vybere loader podle přípony → <code>ObjLoader</code> → <code>Mesh</code> (jen pozice + indexy)</li>
       <li>textury: <code>ImageLoaderWin32::Load</code> (GDI+) → <code>TextureData</code></li>
-      <li>úpravy na místě volání: <code>.flipFaces()</code>, <code>.applyTransformation()</code></li></ul>
-      <div class="warn">! Dva různé vstupy (modely vs. textury), cesta se hledá ručně s <code>../</code> na pěti místech, loader neumí předat UV a směr vinutí se opravuje u každého volání.</div></div>
+      <li>úpravy na místě volání: <code>.applyTransformation()</code>. Orientace trojúhelníků má pevnou konvenci (líc ven, viz <code>Mesh.h</code>), takže <code>.flipFaces()</code> už demo nikde nevolá</li></ul>
+      <div class="warn">! Dva různé vstupy (modely vs. textury), cesta se hledá ručně s <code>../</code> na pěti místech, loader neumí předat UV.</div></div>
 
     <div class="stage"><div class="k">C · kanonické úložiště</div><h3>ResourceManager (vlastní App)</h3>
       <ul><li>tři <code>StableRegistry</code>: <code>Mesh</code>, <code>MeshInstance</code>, <code>TextureData</code></li>
