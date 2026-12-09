@@ -32,7 +32,8 @@ Parametry:
 - `-App <jméno>` — který okenní program řešení spustit a měřit (default `GLibpp`); pro příklad `-App Krychle`. `-Drive` má smysl jen u dema, ostatní přepínače fungují u všech
 - `-Drive` — před měřením podrží šipku nahoru 2 s + doleva 1 s (ověří fyziku/vstup; okno dostane focus)
 - `-Screenshot <cesta.png>` — uloží screenshot okna (pak ho přečti nástrojem Read a zkontroluj vizuál: vlnící se grid, auto, 4 kola, wireframe koule, barevné osy)
-- `-TestEsc` — na konci pošle ESC a ověří, že proces korektně skončil (App joinuje render vlákno)
+- `-TestEsc` — na konci pošle ESC a ověří, že proces korektně skončil (hostitel počká na render vlákno)
+- `-TestClose` — místo ESC pošle oknu `WM_CLOSE` (jako křížek) a ověří, že proces skončil; nepotřebuje popředí. S `-TestEsc` se nekombinuje (má přednost)
 - `-MinLow <n>` — práh pro 1% Low (default 52)
 - `-Samples <n>` — počet vzorků titulku po 1 s (default 5)
 

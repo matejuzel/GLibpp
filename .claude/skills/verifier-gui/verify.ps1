@@ -7,6 +7,7 @@ param(
     [ValidatePattern("^[A-Za-z0-9_]+$")] [string]$App = "GLibpp",
     [switch]$Drive,
     [switch]$TestEsc,
+    [switch]$TestClose,
     [string]$Screenshot = "",
     [int]$MinLow = 52,
     [int]$Samples = 5,
@@ -24,6 +25,7 @@ public class GLibVerify {
   [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll")] public static extern void keybd_event(byte bVk, byte bScan, uint dwFlags, UIntPtr dwExtraInfo);
   [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hWnd, out RECT rect);
+  [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
   [DllImport("user32.dll")] public static extern IntPtr SetThreadDpiAwarenessContext(IntPtr dpiContext);
   [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
 }
@@ -36,10 +38,26 @@ if (-not (Test-Path $exe)) { Write-Output "FAIL: $exe neexistuje - nejdriv build
 # uklid pripadne bezici instance
 try { Stop-Process -Name $App -Force -ErrorAction Stop } catch {}
 
-Start-Process -FilePath $exe -WorkingDirectory $repoRoot
+$p = Start-Process -FilePath $exe -WorkingDirectory $repoRoot -PassThru
+$null = $p.Handle   # bez toho PowerShell 5.1 po skonceni procesu nezna ExitCode
 Start-Sleep -Seconds $WarmupSeconds
-$p = Get-Process $App -ErrorAction SilentlyContinue
-if (-not $p) { Write-Output "FAIL: proces po startu nezije"; exit 1 }
+$p.Refresh()        # okno vzniklo az po startu - nacist MainWindowHandle
+if ($p.HasExited) { Write-Output "FAIL: proces po startu nezije (navratovy kod $($p.ExitCode))"; exit 1 }
+
+# Program ma po zadosti skoncit sam a s navratovym kodem 0. Nenulovy kod
+# znamena, ze skoncil chybou (vyjimka dosla az do main, nebo pad).
+function Test-CleanExit([string]$what) {
+    if (-not $p.WaitForExit(3000)) {
+        Write-Output "FAIL: $what program neukoncilo"
+        try { $p.Kill() } catch {}
+        exit 1
+    }
+    if ($p.ExitCode -ne 0) {
+        Write-Output "FAIL: $what - program skoncil s navratovym kodem $($p.ExitCode)"
+        exit 1
+    }
+    Write-Output "$what OK (navratovy kod 0)"
+}
 
 function Save-WindowShot([System.Diagnostics.Process]$proc, [string]$path) {
     # Na obrazovce s meritkem (napr. 125 %) by se jinak vzal logicky rozmer okna,
@@ -121,7 +139,12 @@ for ($i = 0; $i -lt $Samples; $i++) {
 
 $titles | ForEach-Object { Write-Output $_ }
 
-if ($TestEsc) {
+if ($TestClose) {
+    # zavreni okna jako krizkem: WM_CLOSE do fronty okna. Nepotrebuje popredi.
+    [void][GLibVerify]::PostMessage($p.MainWindowHandle, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero)
+    Test-CleanExit "zavreni okna (WM_CLOSE)"
+}
+elseif ($TestEsc) {
     $hwnd = $p.MainWindowHandle
     if (-not (Set-AppForeground $hwnd) -or -not (Send-AppKey $hwnd 0x1B $true)) {
         # bez popredi by ESC dostalo cizi okno a aplikace by bezela dal -
@@ -132,13 +155,7 @@ if ($TestEsc) {
     }
     Start-Sleep -Milliseconds 100
     [void](Send-AppKey $hwnd 0x1B $false)
-    Start-Sleep -Seconds 2
-    if (Get-Process $App -ErrorAction SilentlyContinue) {
-        Write-Output "FAIL: ESC shutdown nefunguje"
-        Stop-Process -Name $App -Force
-        exit 1
-    }
-    Write-Output "ESC shutdown OK"
+    Test-CleanExit "ESC shutdown"
 } else {
     try { Stop-Process -Name $App -Force -ErrorAction Stop } catch {}
 }
