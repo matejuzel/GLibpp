@@ -107,6 +107,57 @@ namespace {
         }
     }
 
+    // Jedno vlakno zapisuje (okno), druhe cte (logika). Zapisovatel ukaze
+    // kratke stisky - klavesa stisknuta a hned pustena - a mezi dvema stisky
+    // necha ctenare udelat tri kroky (jeden muze prave bezet, druhy stisk
+    // uvidi, treti ho pusti). Ctenar musi napocitat prave tolik stisku,
+    // kolik jich bylo: zadny se neztrati a zadny se nezdvoji.
+    //
+    // Hlida chovani pri soubehu dvou vlaken, ne samotnou nedelitelnost
+    // operaci: okamzik, kdy by neatomicke cteni a mazani stisk ztratilo, trva
+    // nanosekundy a tenhle test ho spolehlive netrefi.
+    void testKeyboardTwoThreads()
+    {
+        constexpr int kTaps = 300;
+
+        Core::Keyboard k;
+        std::atomic<long long> updates{ 0 };
+        std::atomic<bool> stop{ false };
+        int pressesSeen = 0;
+        bool downAtEnd = true;
+
+        std::thread reader([&]() {
+            while (!stop.load()) {
+                k.update();
+                if (k.wasPressed(kKeyA)) ++pressesSeen;
+                ++updates;
+            }
+            // dva kroky po poslednim zapisu uz klavesa nesmi byt drzena
+            k.update();
+            k.update();
+            downAtEnd = k.isDown(kKeyA);
+        });
+
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(20);
+        bool timedOut = false;
+        for (int i = 0; i < kTaps && !timedOut; ++i) {
+            k.setKeyState(kKeyA, true);
+            k.setKeyState(kKeyA, false);
+            const long long seen = updates.load();
+            while (updates.load() < seen + 3) {
+                if (std::chrono::steady_clock::now() > deadline) { timedOut = true; break; }
+                std::this_thread::yield();
+            }
+        }
+        stop = true;
+        reader.join();
+
+        check(!timedOut, "klavesnice mezi vlakny: ctenar bezi (test nevyprsel)");
+        check(pressesSeen == kTaps, "klavesnice mezi vlakny: z " + std::to_string(kTaps)
+            + " kratkych stisku se zadny neztratil ani nezdvojil (videno " + std::to_string(pressesSeen) + ")");
+        check(!downAtEnd, "klavesnice mezi vlakny: po poslednim pusteni klavesa nezustane drzena");
+    }
+
     // ---- 2) typy pro koncept ----
 
     struct PlainState { int value = 0; };
@@ -407,6 +458,11 @@ namespace {
         std::atomic<bool> stop{ false };
         std::atomic<int> stopCalls{ 0 };
         std::thread::id createdOn, ranOn, destroyedOn;
+
+        // ohlaseni konce vlakna
+        std::atomic<int> finishedCalls{ 0 };
+        std::atomic<bool> finishedAfterDestroy{ false };   // objekt uz v tu chvili neexistoval
+        std::thread::id finishedOn;
     };
 
     struct Worker {
@@ -460,7 +516,12 @@ namespace {
                     return std::make_unique<Worker>(log, throwInRun);
                 },
                 [](Worker& worker) { worker.run(); },
-                [this]() { ++log.stopCalls; log.stop = true; })
+                [this]() { ++log.stopCalls; log.stop = true; },
+                [this]() noexcept {
+                    log.finishedAfterDestroy = log.destroyed.load() || !log.created.load();
+                    log.finishedOn = std::this_thread::get_id();
+                    ++log.finishedCalls;
+                })
         {
         }
     };
@@ -492,6 +553,8 @@ namespace {
             check(w.log.createdOn != here && w.log.ranOn == w.log.createdOn && w.log.destroyedOn == w.log.createdOn,
                 "vlakno: objekt vznikl, bezel i zanikl na jednom vlakne, a ne na ridicim");
             check(messageOf(w.thread, false).empty() && !w.thread.failed(), "vlakno: po beznem konci neni co vyhodit");
+            check(w.log.finishedCalls == 1 && w.log.finishedOn == w.log.createdOn && w.log.finishedAfterDestroy,
+                "vlakno: konec ohlasi jednou, na svem vlakne a az po zaniku objektu");
 
             // opakovane volani nic nerozbije (a destruktor ho zavola potreti)
             w.thread.stopAndJoin();
@@ -503,6 +566,7 @@ namespace {
             w.thread.stopAndJoin();
             check(!w.log.created && !w.log.runEntered, "vlakno: po selhani vzniku telo nebezi");
             check(!w.thread.failed() && messageOf(w.thread, false).empty(), "vlakno: selhani vzniku neni selhani tela");
+            check(w.log.finishedCalls == 1, "vlakno: konec ohlasi i po selhani vzniku");
         }
         {
             // telo vyhodi vyjimku
@@ -512,6 +576,7 @@ namespace {
             w.thread.stopAndJoin();
             check(w.log.destroyed && w.log.destroyedOn == w.log.createdOn, "vlakno: i po vyjimce objekt zanikne na svem vlakne");
             check(messageOf(w.thread, false) == "telo selhalo", "vlakno: vyjimku z tela vyhodi rethrowIfFailed znovu");
+            check(w.log.finishedCalls == 1 && w.log.finishedAfterDestroy, "vlakno: konec ohlasi i po vyjimce z tela, az po zaniku objektu");
         }
         {
             // zadost o konec driv, nez telo stihlo zacit
@@ -542,6 +607,7 @@ namespace GLibppTests {
     {
         section("Klavesnice");
         testKeyboard();
+        testKeyboardTwoThreads();
 
         section("Host: typ hry z pohledu logiky");
         testConcept();

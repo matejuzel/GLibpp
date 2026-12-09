@@ -2,6 +2,8 @@
 #include <vector>
 #include <array>
 #include <algorithm>
+#include <atomic>
+#include <cstddef>
 
 namespace GLibpp::Core {
 
@@ -18,21 +20,26 @@ namespace GLibpp::Core {
     // nerozliší se počet stisků mezi dvěma kroky ani krátké puštění držené
     // klávesy (vypadá jako nepřerušené držení).
     //
-    // Vlákna: dnes se zapisuje i čte na JEDNOM vlákně (zprávy okna pumpuje
-    // vlákno logiky). Pole nejsou atomická - až bude smyčka zpráv na vlastním
-    // vlákně (backlog Stabilita-7), musí se předání mezi vlákny předělat.
+    // Vlákna: právě DVĚ. Jedno ZAPISUJE (vlákno, které pumpuje zprávy okna:
+    // setKeyState, releaseAll), druhé ČTE (vlákno logiky: update, isDown,
+    // wasPressed, wasReleased, reset). Mezi nimi jdou jen atomické příznaky
+    // po klávesách, bez zámku - ani jedna strana nikdy nečeká. Když zápis
+    // přijde přesně během update(), uvidí ho logika buď v tomto kroku, nebo
+    // až v příštím; žádný stisk se neztratí, nezdvojí a klávesa nezůstane viset.
+    // Kvůli atomickým členům nejde objekt kopírovat.
     class Keyboard {
     public:
 
-        // --- ZÁPIS (zprávy okna) ---
+        // --- ZÁPIS (vlákno okna) ---
 
         // Okno hlásí stisk nebo puštění klávesy.
         void setKeyState(unsigned char vkey, bool isDown) {
-            m_rawInput[vkey] = isDown;
-
-            // stisk si pamatujeme az do pristiho update(): klavesa stisknuta
-            // i pustena mezi dvema kroky logiky by jinak zustala nepovsimnuta
-            if (isDown) m_pressedSinceUpdate[vkey] = true;
+            // Nejdriv zapamatovany stisk, potom surovy stav (update() cte v
+            // opacnem poradi): kdyz update() uvidi klavesu drzenou, vybere
+            // ve stejnem kroku i jeji zapamatovany stisk a ten se v pristim
+            // kroku neprojevi podruhe.
+            if (isDown) m_pressedSinceUpdate[vkey].store(true, std::memory_order_release);
+            m_rawInput[vkey].store(isDown, std::memory_order_release);
         }
 
         /**
@@ -45,10 +52,10 @@ namespace GLibpp::Core {
             * se klávesa pustí.
             */
         void releaseAll() {
-            m_rawInput.fill(false);
+            for (auto& key : m_rawInput) key.store(false, std::memory_order_release);
         }
 
-        // --- ČTENÍ (krok logiky) ---
+        // --- ČTENÍ (vlákno logiky) ---
 
         /**
             * Synchronizuje stavy. Volá se JEDNOU na začátku každého kroku logiky.
@@ -61,10 +68,12 @@ namespace GLibpp::Core {
             // 2. Načteme surová data ze schránky do aktuálního stavu
             // Tímto se "zmrazí" vstup pro celou dobu trvání kroku.
             // Klavesa, ktera byla od minuleho update() stisknuta, plati v tomto
-            // kroku za drzenou, i kdyz uz je pustena.
+            // kroku za drzenou, i kdyz uz je pustena. Zapamatovany stisk se
+            // vybira jednou nedelitelnou operaci, takze se zadny neztrati.
             for (size_t i = 0; i < m_current.size(); ++i) {
-                m_current[i] = m_rawInput[i] || m_pressedSinceUpdate[i];
-                m_pressedSinceUpdate[i] = false;
+                const bool down = m_rawInput[i].load(std::memory_order_acquire);
+                const bool pressed = m_pressedSinceUpdate[i].exchange(false, std::memory_order_acq_rel);
+                m_current[i] = down || pressed;
             }
         }
 
@@ -83,22 +92,26 @@ namespace GLibpp::Core {
             return !m_current[vkey] && m_previous[vkey];
         }
 
-        /** Tvrdý reset všech stavů včetně historie (žádné hrany stisku/uvolnění) */
+        /**
+            * Tvrdý reset všech stavů včetně historie (žádné hrany stisku/uvolnění).
+            * Přepisuje i to, co patří zapisujícímu vláknu - volat jen tehdy, když
+            * okno právě nezapisuje (před startem nebo po konci).
+            */
         void reset() {
             releaseAll();
-            m_pressedSinceUpdate.fill(false);
+            for (auto& key : m_pressedSinceUpdate) key.store(false, std::memory_order_release);
             m_current.fill(false);
             m_previous.fill(false);
         }
 
     private:
-        // Surová schránka - sem zapisuje okno
-        std::array<bool, 256> m_rawInput{};
+        // Surová schránka - zapisuje vlákno okna, čte update()
+        std::array<std::atomic<bool>, 256> m_rawInput{};
 
-        // Stisky od posledniho update() - zapisuje okno, vybira update()
-        std::array<bool, 256> m_pressedSinceUpdate{};
+        // Stisky od posledniho update() - zapisuje vlakno okna, vybira update()
+        std::array<std::atomic<bool>, 256> m_pressedSinceUpdate{};
 
-        // Stabilní stavy - s těmito pracuje logika (synchronně v rámci update)
+        // Stabilní stavy - jen vlákno logiky (synchronně v rámci update)
         std::array<bool, 256> m_current{};
         std::array<bool, 256> m_previous{};
     };

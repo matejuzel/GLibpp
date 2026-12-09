@@ -2,8 +2,8 @@
 //
 // K cemu to je: engine dosud znal jedineho klienta, demo s autem, a rozhrani
 // navrzene podle jedineho klienta se ohne podle nej. Krychle je nejmensi
-// program, ktery engine pouziva stejnym zpusobem jako demo (dve vlakna, pevny
-// krok logiky, interpolace mezi stavy), a ukazuje, co z toho engine nabizi
+// program, ktery engine pouziva stejnym zpusobem jako demo (vlakna hostitele,
+// pevny krok logiky, interpolace mezi stavy), a ukazuje, co z toho engine nabizi
 // hotove a co si klient musi napsat nebo obejit sam.
 //
 // Cely program je typ hry (CubeGame) a jedno volani Host::run. Okno, vlakna,
@@ -14,7 +14,7 @@
 // CO SLO POUZIT TAK, JAK TO JE
 // ---------------------------------------------------------------------------
 //   - hostitel (Host::run<Device, Game>): okno a jeho udalosti, vyber
-//     obrazovky, obe vlakna a jejich priority, smycka pevneho kroku,
+//     obrazovky, vlakna a jejich priority, smycka pevneho kroku,
 //     publikovani stavu s casem kroku, vykreslovaci smycka s interpolaci,
 //     poradi startu a ukonceni. Krychle k nemu doda typ hry a nastaveni okna
 //   - stav klavesnice zmrazeny pro krok logiky (Core::Input)
@@ -46,10 +46,8 @@
 //  5. Ktere .cpp enginu je potreba prelozit (Mtx4, Vec4, Mesh, MeshFactory,
 //     WindowWin32), musi klient vedet a vypsat ve svem projektu. -> Build-11.
 //
-// Zname potize hostitele se krychle tykaji stejne jako dema (jsou sepsane u
-// Host::run): pri tazeni okna simulace stoji (Stabilita-7). Pres vykreslovani
-// z enginu se ji tyka i Chyba-3: nepovedene vytvoreni nebo zmena velikosti
-// targetu okna dnes ukonci proces.
+// Pres vykreslovani z enginu se krychle stejne jako dema tyka Chyba-3:
+// nepovedene vytvoreni nebo zmena velikosti targetu okna dnes ukonci proces.
 //
 // Ovladani: ESC nebo zavreni okna ukonci program.
 

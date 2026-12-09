@@ -174,7 +174,10 @@ public:
 
 	// Schova okno z obrazovky; okno dal existuje (handle i DC plati), jen neni
 	// videt. Pro ukoncovani: okno zmizi hned, i kdyz se na jeho zruseni jeste ceka.
-	void hide() const noexcept { if (hwnd) ShowWindow(hwnd, SW_HIDE); }
+	// Smi se volat z libovolneho vlakna, dokud objekt okna existuje a okno
+	// nikdo nerusi, a neceka: zadost se jen zaradi vlaknu okna, ktere ji
+	// provede, az bude pumpovat zpravy.
+	void hide() const noexcept { if (hwnd) ShowWindowAsync(hwnd, SW_HIDE); }
 	void showCursor() const noexcept;
 
 	HDC getHDC() const noexcept { return hdc; }

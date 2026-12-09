@@ -5,6 +5,7 @@
 #include <functional>
 #include <future>
 #include <thread>
+#include <type_traits>
 #include <utility>
 
 namespace GLibpp::Host {
@@ -22,6 +23,13 @@ namespace GLibpp::Host {
     //                   Vyhodi-li, vyjimka se uschova, failed() zacne vracet
     //                   true a rethrowIfFailed() ji po dobehnuti vyhodi znovu.
     //  3. objekt zanikne - porad na tomtez vlakne.
+    //  4. onFinished()  zavola se az po zaniku objektu, a to vzdy: i kdyz
+    //                   create() nebo run() vyhodily. Ridici vlakno se tak
+    //                   dozvi, ze vlakno konci, a nemusi kvuli tomu blokovat
+    //                   (napr. ceka na udalost spolu se zpravami okna). Musi
+    //                   byt noexcept. Neni to jeste uplny konec vlakna:
+    //                   ridici vlakno i potom musi zavolat stopAndJoin, nez
+    //                   zrusi cokoli, na co create a run sahaji.
     //
     // stop() rika telu vlakna, aby skoncilo. Vola se z ridiciho vlakna a muze
     // prijit vickrat i driv, nez run() zacal - musi s tim pocitat (napr.
@@ -49,10 +57,25 @@ namespace GLibpp::Host {
 
         template <typename Create, typename Run, typename Stop>
         OwnedThread(Create create, Run run, Stop stop)
+            : OwnedThread(std::move(create), std::move(run), std::move(stop), []() noexcept {})
+        {
+        }
+
+        template <typename Create, typename Run, typename Stop, typename Finished>
+        OwnedThread(Create create, Run run, Stop stop, Finished onFinished)
             : readyFuture(readyPromise.get_future())
             , requestStop(std::move(stop))
-            , thread([this, create = std::move(create), run = std::move(run)]() mutable
+            , thread([this, create = std::move(create), run = std::move(run), onFinished = std::move(onFinished)]() mutable
               {
+                  static_assert(std::is_nothrow_invocable_v<Finished&>,
+                      "onFinished musi byt noexcept - vola se z destruktoru na konci vlakna");
+
+                  // zavola se jako posledni, az po zaniku objektu, na kazde ceste ven
+                  struct AtExit {
+                      Finished& finished;
+                      ~AtExit() { finished(); }
+                  } atExit{ onFinished };
+
                   // objekt patri tomuto vlaknu: vznikne tady a tady i zanikne
                   decltype(create()) object;
                   try

@@ -14,7 +14,7 @@
 
 namespace GLibpp::Render {
 
-    // pozadavek na resize z logickeho vlakna (WM_SIZE); do render vlakna
+    // pozadavek na resize z vlakna okna (WM_SIZE); do render vlakna
     // cestuje pres Core::AtomicMailbox - oba rozmery se prenaseji nedelitelne
     // jednim atomikem a novejsi pozadavek prepise starsi (posledni vyhrava).
     // Minimalizace (0x0) se pakuje na nulu = prazdna schranka; to nevadi,

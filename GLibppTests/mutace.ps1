@@ -617,19 +617,19 @@ $mutations = @(
            New = '' }) },
 
     @{ Name = "klavesnice: kratky stisk mezi kroky se ztrati"; File = $keyboard; Edits = @(
-        @{ Old = 'if (isDown) m_pressedSinceUpdate[vkey] = true;'
+        @{ Old = 'if (isDown) m_pressedSinceUpdate[vkey].store(true, std::memory_order_release);'
            New = '' }) },
 
     @{ Name = "klavesnice: kratky stisk zustane drzeny navzdy"; File = $keyboard; Edits = @(
-        @{ Old = 'm_pressedSinceUpdate[i] = false;'
-           New = '' }) },
+        @{ Old = 'm_pressedSinceUpdate[i].exchange(false, std::memory_order_acq_rel)'
+           New = 'm_pressedSinceUpdate[i].load(std::memory_order_acquire)' }) },
 
     @{ Name = "klavesnice: drzena klavesa se po jednom kroku pusti"; File = $keyboard; Edits = @(
-        @{ Old = 'm_current[i] = m_rawInput[i] || m_pressedSinceUpdate[i];'
-           New = 'm_current[i] = m_pressedSinceUpdate[i];' }) },
+        @{ Old = 'm_current[i] = down || pressed;'
+           New = 'm_current[i] = pressed;' }) },
 
     @{ Name = "klavesnice: releaseAll nepusti drzene klavesy"; File = $keyboard; Edits = @(
-        @{ Old = 'm_rawInput.fill(false);'
+        @{ Old = 'for (auto& key : m_rawInput) key.store(false, std::memory_order_release);'
            New = '' }) },
 
     @{ Name = "klavesnice: update neposune predchozi stav (zadne hrany)"; File = $keyboard; Edits = @(
@@ -760,7 +760,11 @@ $mutations = @(
 
     @{ Name = "vlakno: stopAndJoin telo nezastavi"; File = $ownedThread; Edits = @(
         @{ Old = 'requestStop();'
-           New = '' }) }
+           New = '' }) },
+
+    @{ Name = "vlakno: konec vlakna se neohlasi"; File = $ownedThread; Edits = @(
+        @{ Old = '~AtExit() { finished(); }'
+           New = '~AtExit() { }' }) }
 )
 
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
