@@ -1,0 +1,32 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup>
+    <Filter Include="Zdrojové soubory">
+      <UniqueIdentifier>{4FC737F1-C7A5-4376-A066-2A32D752A2FF}</UniqueIdentifier>
+      <Extensions>cpp;c;cc;cxx;c++;cppm;ixx;def;odl;idl;hpj;bat;asm;asmx</Extensions>
+    </Filter>
+    <Filter Include="Zdrojové soubory\Engine">
+      <UniqueIdentifier>{0b6a2d51-3f0e-4c8a-9a47-5e1c7d2f8b63}</UniqueIdentifier>
+    </Filter>
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="src\main.cpp">
+      <Filter>Zdrojové soubory</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\GLibpp\src\Math\Mtx4.cpp">
+      <Filter>Zdrojové soubory\Engine</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\GLibpp\src\Math\Vec4.cpp">
+      <Filter>Zdrojové soubory\Engine</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\GLibpp\src\Engine\Geometry\Mesh.cpp">
+      <Filter>Zdrojové soubory\Engine</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\GLibpp\src\Engine\Geometry\MeshFactory.cpp">
+      <Filter>Zdrojové soubory\Engine</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\GLibpp\src\Platform\Win32\WindowWin32.cpp">
+      <Filter>Zdrojové soubory\Engine</Filter>
+    </ClCompile>
+  </ItemGroup>
+</Project>

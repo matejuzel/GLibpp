@@ -29,6 +29,7 @@ Spusť přibalený skript (samostatný, nese si vlastní Add-Type — stav shell
 
 Parametry:
 - `-Config Debug|Release` — který build spustit (default Debug)
+- `-App <jméno>` — který okenní program řešení spustit a měřit (default `GLibpp`); pro příklad `-App Krychle`. `-Drive` má smysl jen u dema, ostatní přepínače fungují u všech
 - `-Drive` — před měřením podrží šipku nahoru 2 s + doleva 1 s (ověří fyziku/vstup; okno dostane focus)
 - `-Screenshot <cesta.png>` — uloží screenshot okna (pak ho přečti nástrojem Read a zkontroluj vizuál: vlnící se grid, auto, 4 kola, wireframe koule, barevné osy)
 - `-TestEsc` — na konci pošle ESC a ověří, že proces korektně skončil (App joinuje render vlákno)
@@ -36,6 +37,8 @@ Parametry:
 - `-Samples <n>` — počet vzorků titulku po 1 s (default 5)
 
 ### Omezení `-Drive` a `-Screenshot`
+
+Snímek počítá s měřítkem obrazovky: na panelu se 125 % má okno 800×600 fyzicky 1000×750 pixelů a snímek má tuto fyzickou velikost (dřív se bral logický rozměr a snímek byl oříznutý).
 
 Injektáž kláves (`keybd_event`) a screenshot (`CopyFromScreen`) fungují jen když okno GLibpp reálně získá popředí. Aplikace od 2026-12-08 přijímá klávesy **jen v popředí** (raw input bez `RIDEV_INPUTSINK`; dřív je dostávala i na pozadí, takže jízda „fungovala“ i bez fokusu). Skript proto před každou klávesou ověřuje, že je okno aplikace opravdu aktivní, a jinak klávesu nepošle: u `-Drive` vypíše `NEOVERENO: ...` a pokračuje měřením, u `-TestEsc` skončí `FAIL: ESC test neproveden`. Do cizího okna tak nespadne nic kromě krátkého stisku Alt, kterým si skript popředí vyžádá. **Pokud uživatel u stroje aktivně pracuje**, může Windows popředí odmítnout a screenshot vyfotí cizí obsah (snímá se oblast obrazovky, ne okno). V takovém případě se spolehni jen na titulkové vzorky a stdout (ty jdou přímo z procesu) a vizuální ověření odlož, nebo požádej uživatele. Stdout aplikace lze zachytit přes `Start-Process -RedirectStandardOutput` (handly bufferů, `resized:` eventy, `Zaskub` řádky).
 
