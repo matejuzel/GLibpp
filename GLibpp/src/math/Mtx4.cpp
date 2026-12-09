@@ -50,19 +50,26 @@
         return r;
     }
 
+    // Soucin a * b primo nad poli, out nesmi byt a ani b.
+    // Zamerne bez at(): to je funkce z tohoto souboru a v Debugu (/Od) se
+    // nevklada, takze jeden soucin delal 48 volani. Nasobeni matic je pritom
+    // nejcastejsi operace snimku (tri na kazdy draw) - zmereno pri ~470 draw
+    // callech 0,6 ms z 5 ms rozpoctu snimku. Poradi scitani je stejne jako
+    // driv (zleva doprava), vysledek je bitove shodny.
+    static void mulInto(const float* a, const float* b, float* out)
+    {
+        for (int row = 0; row < 4; row++) {
+            const float a0 = a[row * 4], a1 = a[row * 4 + 1], a2 = a[row * 4 + 2], a3 = a[row * 4 + 3];
+            out[row * 4]     = a0 * b[0] + a1 * b[4] + a2 * b[8]  + a3 * b[12];
+            out[row * 4 + 1] = a0 * b[1] + a1 * b[5] + a2 * b[9]  + a3 * b[13];
+            out[row * 4 + 2] = a0 * b[2] + a1 * b[6] + a2 * b[10] + a3 * b[14];
+            out[row * 4 + 3] = a0 * b[3] + a1 * b[7] + a2 * b[11] + a3 * b[15];
+        }
+    }
+
     Mtx4 Mtx4::operator*(const Mtx4& m) const {
         Mtx4 r;
-
-        for (int row = 0; row < 4; row++) {
-            for (int col = 0; col < 4; col++) {
-                r.at(row, col) =
-                    at(row, 0) * m.at(0, col) +
-                    at(row, 1) * m.at(1, col) +
-                    at(row, 2) * m.at(2, col) +
-                    at(row, 3) * m.at(3, col);
-            }
-        }
-
+        mulInto(data, m.data, r.data);
         return r;
     }
 
@@ -90,19 +97,10 @@
 
     Mtx4& Mtx4::operator*=(const Mtx4& m)
     {
-        Mtx4 r;
-
-        for (int row = 0; row < 4; row++) {
-            for (int col = 0; col < 4; col++) {
-                r.at(row, col) =
-                    at(row, 0) * m.at(0, col) +
-                    at(row, 1) * m.at(1, col) +
-                    at(row, 2) * m.at(2, col) +
-                    at(row, 3) * m.at(3, col);
-            }
-        }
-
-        *this = r;
+        // pres docasne pole: m smi byt i *this
+        float r[16];
+        mulInto(data, m.data, r);
+        std::memcpy(data, r, sizeof(r));
         return *this;
     }
 

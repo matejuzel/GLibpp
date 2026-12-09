@@ -26,6 +26,19 @@ namespace GLibpp::Render {
     };
     static_assert(sizeof(InstanceCUDA) == 144, "layout instance musi zustat 16B zarovnany");
 
+    // Kapacita hlavniho seznamu velkych trojuhelniku v polozkach (polozka =
+    // jeden blok prace, 3x uint32). Kdyz nestaci, trojuhelniky jdou do
+    // zalozniho seznamu, ktery ma misto pro kazdy trojuhelnik draw - kresli se
+    // pak pomaleji, ale neztrati se.
+    constexpr uint32_t kLargeListPrimaryCap = 131072;
+
+    // kolik uint32 musi mit DrawMeshParamsCUDA::largeItems pro draw o
+    // triCount trojuhelnicich a instanceCount instancich
+    constexpr size_t largeListWords(uint32_t triCount, uint32_t instanceCount) noexcept
+    {
+        return size_t(3) * (size_t(kLargeListPrimaryCap) + size_t(triCount) * instanceCount);
+    }
+
     // parametry jednoho draw callu - vse, co kernely potrebuji, hodnotou nebo
     // device pointerem; zadne typy enginu krome plochych poli.
     // Draw bez davkovani je davka o jedne instanci (instanceCount == 1), takze
@@ -58,6 +71,13 @@ namespace GLibpp::Render {
         float* invW = nullptr;              // 1/w na vrchol
         float* clipPos = nullptr;           // 4 floaty/vrchol (clip space, vstup clipperu)
         uint8_t* outcode = nullptr;         // poloha vrcholu vuci frustumu (viz clipOutcode)
+
+        // Seznamy velkych a orezavanych trojuhelniku, ktere si kernely stavi
+        // samy (jen vypln, obrys je nepotrebuje). largeCount = dve uint32 na
+        // GPU; largeItems = pole o kapacite aspon
+        // largeListWords(indexCount / 3, instanceCount) uint32.
+        uint32_t* largeCount = nullptr;
+        uint32_t* largeItems = nullptr;
 
         // shader (barva je per-instance, viz InstanceCUDA)
         uint8_t shaderId = 0;               // FragmentShaderId

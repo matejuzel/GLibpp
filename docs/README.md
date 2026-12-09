@@ -11,6 +11,7 @@ Pravidla pro práci v repu (build, konvence, kódování) zůstávají v [`CLAUD
 |---|---|---|
 | [`analyzy/`](analyzy/) | Analýzy kódu a rozhodovací rozvahy. Každá zachycuje stav k jednomu datu. | `RRRR-MM-DD-tema.md` |
 | [`schema/`](schema/) | Schémata a diagramy toho, jak aplikace funguje. Popisují současný stav a průběžně se aktualizují. | `tema.html` |
+| [`mereni/`](mereni/) | Skripty pro měření plynulosti dema po snímcích a návod k nim ([`README.md`](mereni/README.md)). Výstupy měření patří do `work/`. | – |
 
 ### Připravované: dokumentace enginu
 

@@ -192,6 +192,15 @@ namespace GLibpp::Render {
             // bere barva); instance = blockIdx.z u fill kernelu, blockIdx.y
             // u wireframe. Cte se jednou na blok -> jeden cachovany load.
             const InstanceCUDA* __restrict__ instances;
+
+            // Seznamy trojuhelniku pro blokovy kernel (velke a orezavane), viz
+            // largeAppend: hlavni (kapacita largeCap polozek) a zalozni (misto
+            // pro kazdy trojuhelnik draw). Pocty jsou v device pameti
+            // (largeCount[0] hlavni, [1] zalozni), hostitel je nemusi cist zpet.
+            uint32_t* largeCount;
+            uint32_t* largeItems;
+            uint32_t* fallbackItems;
+            uint32_t largeCap;
         };
 
         // per-triangle data spocitana jednou (thread 0 bloku -> __shared__)
@@ -245,6 +254,26 @@ namespace GLibpp::Render {
             ClipScratch scratch;
         };
 
+        // plocha normala ve view space z PUVODNIHO poradi indexu (DIB pocita
+        // normalu pred winding swapem, cross AB x AC + normalizace);
+        // ga/gb/gc jsou indexy do per-instance scratche
+        __device__ __forceinline__ void flatViewNormal(const RasterParams& p,
+            uint32_t ga, uint32_t gb, uint32_t gc, float& nx, float& ny, float& nz)
+        {
+            const float axv = p.viewPos[3 * ga], ayv = p.viewPos[3 * ga + 1], azv = p.viewPos[3 * ga + 2];
+            const float bxv = p.viewPos[3 * gb], byv = p.viewPos[3 * gb + 1], bzv = p.viewPos[3 * gb + 2];
+            const float cxv = p.viewPos[3 * gc], cyv = p.viewPos[3 * gc + 1], czv = p.viewPos[3 * gc + 2];
+
+            const float ABx = bxv - axv, ABy = byv - ayv, ABz = bzv - azv;
+            const float ACx = cxv - axv, ACy = cyv - ayv, ACz = czv - azv;
+            float Nx = ABy * ACz - ABz * ACy;
+            float Ny = ABz * ACx - ABx * ACz;
+            float Nz = ABx * ACy - ABy * ACx;
+            const float lenN = sqrtf(Nx * Nx + Ny * Ny + Nz * Nz);
+            if (lenN > 0.00001f) { Nx /= lenN; Ny /= lenN; Nz /= lenN; }
+            nx = Nx; ny = Ny; nz = Nz;
+        }
+
         // Orezani jednoho trojuhelniku.
         // vertexBase = inst * vertexCount, tedy zacatek scratche teto instance.
         // POZOR na dve ruzne indexace: lokalni indexy plati pro p.indices a p.uvs
@@ -269,25 +298,8 @@ namespace GLibpp::Render {
             // Cohen-Sutherland trivialni zamitnuti (vsechny tri za toutez rovinou)
             if ((ocA & ocB & ocC) != 0) return;
 
-            // plocha normala ve view space z PUVODNIHO poradi indexu (DIB pocita
-            // normalu pred winding swapem, cross AB x AC + normalizace)
-            {
-                const uint32_t ga = vertexBase + lv[0];
-                const uint32_t gb = vertexBase + lv[1];
-                const uint32_t gc = vertexBase + lv[2];
-                const float axv = p.viewPos[3 * ga], ayv = p.viewPos[3 * ga + 1], azv = p.viewPos[3 * ga + 2];
-                const float bxv = p.viewPos[3 * gb], byv = p.viewPos[3 * gb + 1], bzv = p.viewPos[3 * gb + 2];
-                const float cxv = p.viewPos[3 * gc], cyv = p.viewPos[3 * gc + 1], czv = p.viewPos[3 * gc + 2];
-
-                const float ABx = bxv - axv, ABy = byv - ayv, ABz = bzv - azv;
-                const float ACx = cxv - axv, ACy = cyv - ayv, ACz = czv - azv;
-                float Nx = ABy * ACz - ABz * ACy;
-                float Ny = ABz * ACx - ABx * ACz;
-                float Nz = ABx * ACy - ABy * ACx;
-                const float lenN = sqrtf(Nx * Nx + Ny * Ny + Nz * Nz);
-                if (lenN > 0.00001f) { Nx /= lenN; Ny /= lenN; Nz /= lenN; }
-                poly.nx = Nx; poly.ny = Ny; poly.nz = Nz;
-            }
+            flatViewNormal(p, vertexBase + lv[0], vertexBase + lv[1], vertexBase + lv[2],
+                           poly.nx, poly.ny, poly.nz);
 
             // rychla cesta: cely uvnitr frustumu, geometrie beze zmeny
             if ((ocA | ocB | ocC) == 0)
@@ -347,7 +359,10 @@ namespace GLibpp::Render {
         // Priprava jednoho sub-trojuhelniku vejire (poly[0], poly[sub+1], poly[sub+2]) -
         // semantika zrcadli rasterizeTriangleT (winding, top-left rule, roviny
         // z tychze snapnutych souradnic).
-        __device__ bool triangleSetupFromPoly(const RasterParams& p, const ClipPolyCUDA& poly,
+        // Poly je ClipPolyCUDA (blokovy kernel) nebo TriVerts (maly trojuhelnik
+        // v jednom vlakne) - obe cesty tak pocitaji roviny TYMZ kodem.
+        template <typename Poly>
+        __device__ bool triangleSetupFromPoly(const RasterParams& p, const Poly& poly,
                                               uint32_t sub, TriSetup& s)
         {
             uint32_t order[3] = { 0u, sub + 1u, sub + 2u };
@@ -478,63 +493,293 @@ namespace GLibpp::Render {
             return (e0 | e1 | e2) >= 0;
         }
 
-        // ---- 3) z-prepass: atomicke minimum hloubky pres pokryti ----
-        // blok = 16x8 tile, gridDim.x = trojuhelnik, gridDim.y = tile-row stride
-        // (velky trojuhelnik se neserializuje v jednom bloku)
+        // ---- 3) rozdeleni trojuhelniku podle velikosti ----
+        //
+        // Blok 16x8 vlaken na kazdy trojuhelnik je plytvani tam, kde trojuhelnik
+        // zabira par pixelu - a takovych je v rozlehle scene naprosta vetsina.
+        // Zmereno (scale 8, 1920x1000): cas terenu byl umerny poctu viditelnych
+        // trojuhelniku a kolisal se zaberem 0,95 - 3,3 ms, coz delalo propady.
+        //
+        // Proto dve cesty:
+        //  - MALY trojuhelnik (cely uvnitr frustumu, obalka nejvys
+        //    kSmallMaxSide x kSmallMaxSide pixelu) vykresli jedno vlakno
+        //    smyckou pres svou obalku (kSmallPrepass / kSmallShade);
+        //  - VELKY nebo OREZAVANY si totez vlakno zapise do seznamu a kresli ho
+        //    blokovy kernel (kRasterPrepass / kRasterShade) jen nad seznamem.
+        //    Do seznamu jde tolikrat, kolik bloku jeho plocha zaslouzi (dily):
+        //    probuzeny blok je draha vec (orezani, priprava, synchronizace 128
+        //    vlaken), takze trojuhelnik o par dlazdicich ma dostat jeden blok,
+        //    ne ctyri, a trojuhelnik pres celou obrazovku jich ma dostat hodne.
+        //
+        // Trojuhelnik jde v prepassu i v shade VZDY stejnou cestou (rozdeleni
+        // se pocita tymz kodem ze stejnych vstupu), takze jeho z vychazi v obou
+        // pruchodech bitove stejne - na tom stoji vlastnictvi pixelu.
+
+        // nejvetsi strana obalky maleho trojuhelniku v pixelech; smycka jednoho
+        // vlakna tak ma nejvys kSmallMaxSide^2 kroku
+        constexpr int kSmallMaxSide = 16;
+
+        // vlaken v bloku u cesty "vlakno na trojuhelnik"
+        constexpr int kSmallBlock = 128;
+
+        // bloku blokoveho kernelu na jeden draw; delsi seznam se rozdeli mezi
+        // ne (viz smycka pres polozky v kernelu)
+        constexpr uint32_t kLargeGridMax = 4096;
+
+        // Dily velkeho trojuhelniku: jeden blok (dil) na kazdych kTilesPerPart
+        // dlazdic 16x8 jeho obalky, nejvys kMaxParts. Orezavany trojuhelnik
+        // svou obalku pri zarazovani nezna (orezava az blokovy kernel) a byva
+        // u kamery, tedy velky - dostane pevny pocet dilu.
+        constexpr uint32_t kTilesPerPart = 16;
+        constexpr uint32_t kMaxParts = 64;
+        constexpr uint32_t kClippedParts = 16;
+
+        // neorezany trojuhelnik ve tvaru, ktery cte triangleSetupFromPoly
+        struct TriVerts {
+            float sx[3], sy[3], sz[3];
+            float u[3], v[3], iw[3];
+            float nx, ny, nz;
+        };
+
+        enum TriClass : int { kTriNone = 0, kTriSmall = 1, kTriLarge = 2 };
+
+        // Zaradi trojuhelnik t instance se scratchem od vertexBase. Pro
+        // kTriSmall je vyplneny setup s (a tv); normala jen kdyz withNormal.
+        // Pro kTriLarge vraci v parts, na kolik dilu ho rozdelit.
+        __device__ int classifyTriangle(const RasterParams& p, uint32_t t, uint32_t vertexBase,
+                                        bool withNormal, TriVerts& tv, TriSetup& s, uint32_t& parts)
+        {
+            parts = kClippedParts;
+
+            const uint32_t lv[3] = { p.indices[3 * t], p.indices[3 * t + 1], p.indices[3 * t + 2] };
+            if (lv[0] >= p.vertexCount || lv[1] >= p.vertexCount || lv[2] >= p.vertexCount) return kTriNone;
+
+            const uint32_t ocA = p.outcode[vertexBase + lv[0]];
+            const uint32_t ocB = p.outcode[vertexBase + lv[1]];
+            const uint32_t ocC = p.outcode[vertexBase + lv[2]];
+
+            if ((ocA & ocB & ocC) != 0) return kTriNone;    // cely za jednou rovinou
+            if ((ocA | ocB | ocC) != 0) return kTriLarge;   // orezava se - umi jen blokovy kernel
+
+            for (uint32_t k = 0; k < 3; ++k) {
+                const uint32_t gv = vertexBase + lv[k];
+                tv.sx[k] = p.scrPos[3 * gv];
+                tv.sy[k] = p.scrPos[3 * gv + 1];
+                tv.sz[k] = p.scrPos[3 * gv + 2];
+                tv.iw[k] = p.invW[gv];
+                tv.u[k] = p.uvs[2 * lv[k]];
+                tv.v[k] = p.uvs[2 * lv[k] + 1];
+            }
+            tv.nx = 0.0f; tv.ny = 0.0f; tv.nz = 0.0f;
+            if (withNormal)
+                flatViewNormal(p, vertexBase + lv[0], vertexBase + lv[1], vertexBase + lv[2], tv.nx, tv.ny, tv.nz);
+
+            if (!triangleSetupFromPoly(p, tv, 0u, s)) return kTriNone;   // degenerovany nebo mimo target
+
+            if (s.bxMax - s.bxMin >= kSmallMaxSide || s.byMax - s.byMin >= kSmallMaxSide)
+            {
+                const uint32_t tiles = uint32_t((s.bxMax - s.bxMin + 16) / 16) * uint32_t((s.byMax - s.byMin + 8) / 8);
+                parts = (tiles + kTilesPerPart - 1u) / kTilesPerPart;
+                if (parts > kMaxParts) parts = kMaxParts;
+                return kTriLarge;
+            }
+            return kTriSmall;
+        }
+
+        // Zapis do seznamu velkych: `parts` polozek (inst, trojuhelnik, dil).
+        // Hlavni seznam ma pevnou kapacitu; kdyz se do nej trojuhelnik se vsemi
+        // dily nevejde, jde jednou polozkou (jeden dil = cely) do zalozniho
+        // seznamu, ktery ma misto pro kazdy trojuhelnik draw. Nic se tedy
+        // neztrati, jen se takovy trojuhelnik kresli pomaleji.
+        // Polozka = 3x uint32: instance, trojuhelnik, (parts << 16) | dil;
+        // parts == 0 je prazdna polozka (zbytek po nepovedene rezervaci).
+        __device__ void largeAppend(const RasterParams& p, uint32_t inst, uint32_t t, uint32_t parts)
+        {
+            const uint32_t base = atomicAdd(&p.largeCount[0], parts);
+            if (base + parts <= p.largeCap)
+            {
+                for (uint32_t k = 0; k < parts; ++k) {
+                    p.largeItems[3 * (base + k)] = inst;
+                    p.largeItems[3 * (base + k) + 1] = t;
+                    p.largeItems[3 * (base + k) + 2] = (parts << 16) | k;
+                }
+                return;
+            }
+
+            // pocitadlo uz zustane za kapacitou, takze dalsi rezervace taky
+            // neuspeji; co z teto zasahlo do seznamu, oznacit jako prazdne
+            for (uint32_t i = base; i < p.largeCap; ++i) p.largeItems[3 * i + 2] = 0u;
+
+            const uint32_t f = atomicAdd(&p.largeCount[1], 1u);
+            p.fallbackItems[3 * f] = inst;
+            p.fallbackItems[3 * f + 1] = t;
+            p.fallbackItems[3 * f + 2] = (1u << 16);
+        }
+
+        // ---- 3a) z-prepass malych trojuhelniku + stavba seznamu velkych ----
+        // vlakno = trojuhelnik (blockIdx.x * blockDim.x + threadIdx.x), instance = blockIdx.y
+
+        __global__ void kSmallPrepass(RasterParams p)
+        {
+            const uint32_t t = blockIdx.x * blockDim.x + threadIdx.x;
+            if (t >= p.triCount) return;
+            const uint32_t inst = blockIdx.y;
+
+            TriVerts tv;
+            TriSetup s;
+            uint32_t parts;
+            const int cls = classifyTriangle(p, t, inst * p.vertexCount, false, tv, s, parts);
+            if (cls == kTriLarge) { largeAppend(p, inst, t, parts); return; }
+            if (cls != kTriSmall) return;
+
+            for (int y = s.byMin; y <= s.byMax; ++y)
+            {
+                for (int x = s.bxMin; x <= s.bxMax; ++x)
+                {
+                    if (!insideEdges(s, x, y)) continue;
+
+                    const float dx = (float(x) + 0.5f) - s.px0;
+                    const float dy = (float(y) + 0.5f) - s.py0;
+                    const float z = evalPlane(s.z0, s.dzdx, s.dzdy, dx, dy);
+
+                    atomicMinFloat(&p.depth[size_t(y) * p.colorW + x], z);
+                }
+            }
+        }
+
+        // ---- 3b) z-prepass velkych: atomicke minimum hloubky pres pokryti ----
+        // blok = 16x8 tile a zpracuje jeden DIL trojuhelniku: dlazdice obalky s
+        // poradim dil, dil + parts, dil + 2 * parts... Polozky seznamu bere s
+        // krokem gridDim.x, kdyz je seznam delsi nez grid. Projde hlavni i
+        // zalozni seznam (viz largeAppend).
 
         __global__ void kRasterPrepass(RasterParams p)
         {
             __shared__ ClipPolyCUDA poly;
             __shared__ ClipWorkCUDA clipWork;
             __shared__ TriSetup s;
-            const uint32_t inst = blockIdx.z;                    // instance v davce
-            const uint32_t vertexBase = inst * p.vertexCount;    // zacatek jejiho scratche
 
             const bool leader = (threadIdx.x == 0 && threadIdx.y == 0);
 
-            if (leader) triangleClipCUDA(p, blockIdx.x, vertexBase, poly, clipWork);
-            __syncthreads();
-            if (poly.subCount == 0) return;
-
-            // Vejir sub-trojuhelniku bezi UVNITR bloku, ne jako sirsi grid:
-            // orezany je zhruba jeden trojuhelnik z tisice, takze rozsireni
-            // gridu na nejhorsi pripad by platilo prazdne bloky za vsechny.
-            // Pri subCount == 1 je to jeden __syncthreads() navic.
-            for (uint32_t sub = 0; sub < poly.subCount; ++sub)
+            for (int list = 0; list < 2; ++list)
             {
-                if (leader) s.ok = triangleSetupFromPoly(p, poly, sub, s);
+            // seznam dopsal predchozi kernel na streamu, pocet uz se nemeni
+            const uint32_t* items = (list == 0) ? p.largeItems : p.fallbackItems;
+            uint32_t count = p.largeCount[list];
+            if (list == 0 && count > p.largeCap) count = p.largeCap;
+
+            for (uint32_t e = blockIdx.x; e < count; e += gridDim.x)
+            {
+                const uint32_t parts = items[3 * e + 2] >> 16;
+                const uint32_t part = items[3 * e + 2] & 0xFFFFu;
+                if (parts == 0u) continue;   // prazdna polozka; stejne pro cely blok
+
+                if (leader) {
+                    const uint32_t inst = items[3 * e];
+                    triangleClipCUDA(p, items[3 * e + 1], inst * p.vertexCount, poly, clipWork);
+                }
                 __syncthreads();
 
-                if (s.ok)
+                // Vejir sub-trojuhelniku bezi UVNITR bloku, ne jako sirsi grid:
+                // orezany je zhruba jeden trojuhelnik z tisice.
+                for (uint32_t sub = 0; sub < poly.subCount; ++sub)
                 {
-                    const int tilesX = (s.bxMax - s.bxMin + 16) / 16;
-                    const int tilesY = (s.byMax - s.byMin + 8) / 8;
+                    if (leader) s.ok = triangleSetupFromPoly(p, poly, sub, s);
+                    __syncthreads();
 
-                    for (int ty = blockIdx.y; ty < tilesY; ty += gridDim.y)
+                    if (s.ok)
                     {
-                        const int y = s.byMin + ty * 8 + int(threadIdx.y);
-                        if (y > s.byMax) continue;
-                        for (int tx = 0; tx < tilesX; ++tx)
+                        const int tilesX = (s.bxMax - s.bxMin + 16) / 16;
+                        const int tilesY = (s.byMax - s.byMin + 8) / 8;
+
+                        const uint32_t tiles = uint32_t(tilesX) * uint32_t(tilesY);
+                        for (uint32_t tile = part; tile < tiles; tile += parts)
                         {
-                            const int x = s.bxMin + tx * 16 + int(threadIdx.x);
-                            if (x > s.bxMax) continue;
-                            if (!insideEdges(s, x, y)) continue;
+                            const int ty = int(tile / uint32_t(tilesX));
+                            const int tx = int(tile - uint32_t(ty) * uint32_t(tilesX));
+                            const int y = s.byMin + ty * 8 + int(threadIdx.y);
+                            if (y > s.byMax) continue;
+                            {
+                                const int x = s.bxMin + tx * 16 + int(threadIdx.x);
+                                if (x > s.bxMax) continue;
+                                if (!insideEdges(s, x, y)) continue;
 
-                            const float dx = (float(x) + 0.5f) - s.px0;
-                            const float dy = (float(y) + 0.5f) - s.py0;
-                            const float z = evalPlane(s.z0, s.dzdx, s.dzdy, dx, dy);
+                                const float dx = (float(x) + 0.5f) - s.px0;
+                                const float dy = (float(y) + 0.5f) - s.py0;
+                                const float z = evalPlane(s.z0, s.dzdx, s.dzdy, dx, dy);
 
-                            atomicMinFloat(&p.depth[size_t(y) * p.colorW + x], z);
+                                atomicMinFloat(&p.depth[size_t(y) * p.colorW + x], z);
+                            }
                         }
                     }
+
+                    // az ted smi vedouci prepsat s pro dalsi sub-trojuhelnik
+                    __syncthreads();
                 }
 
-                // az ted smi vedouci prepsat s pro dalsi sub-trojuhelnik
+                // vsichni uz docetli poly.subCount - vedouci smi poly prepsat
+                // dalsi polozkou seznamu
                 __syncthreads();
+            }
             }
         }
 
-        // ---- 4) shade pass: barva jen tam, kde z bitove rovna ulozene hloubce ----
+        // ---- 4a) shade malych trojuhelniku ----
+        // barva jen tam, kde z bitove rovna ulozene hloubce. Bez depth targetu
+        // prepass nebezi, takze seznam velkych stavi tenhle kernel.
+
+        template <FragmentShader Shader>
+        __global__ void kSmallShade(RasterParams p)
+        {
+            const uint32_t t = blockIdx.x * blockDim.x + threadIdx.x;
+            if (t >= p.triCount) return;
+            const uint32_t inst = blockIdx.y;
+
+            TriVerts tv;
+            TriSetup s;
+            uint32_t parts;
+            const int cls = classifyTriangle(p, t, inst * p.vertexCount, true, tv, s, parts);
+            if (cls == kTriLarge) { if (!p.depth) largeAppend(p, inst, t, parts); return; }
+            if (cls != kTriSmall) return;
+
+            const TriangleInput tri{
+                s.sx[0], s.sy[0], s.sz[0],
+                s.sx[1], s.sy[1], s.sz[1],
+                s.sx[2], s.sy[2], s.sz[2],
+                s.u[0], s.v[0], s.iw[0],
+                s.u[1], s.v[1], s.iw[1],
+                s.u[2], s.v[2], s.iw[2],
+                s.nx, s.ny, s.nz,
+                Color(p.instances[inst].colorARGB),   // barva je per-instance
+                false
+            };
+            const auto triCtx = Shader::setup(tri, p.uniforms);
+
+            for (int y = s.byMin; y <= s.byMax; ++y)
+            {
+                for (int x = s.bxMin; x <= s.bxMax; ++x)
+                {
+                    if (!insideEdges(s, x, y)) continue;
+
+                    const float dx = (float(x) + 0.5f) - s.px0;
+                    const float dy = (float(y) + 0.5f) - s.py0;
+                    const float z = evalPlane(s.z0, s.dzdx, s.dzdy, dx, dy);
+
+                    const size_t idx = size_t(y) * p.colorW + x;
+                    if (p.depth && __float_as_uint(z) != __float_as_uint(p.depth[idx]))
+                        continue;
+
+                    const float uwv = evalPlane(s.uw0, s.duwdx, s.duwdy, dx, dy);
+                    const float vwv = evalPlane(s.vw0, s.dvwdx, s.dvwdy, dx, dy);
+                    const float iwv = evalPlane(s.iw0, s.diwdx, s.diwdy, dx, dy);
+
+                    p.colorPixels[idx] = Shader::shade(triCtx,
+                        PixelInput{ x, y, z, uwv, vwv, iwv }, p.uniforms);
+                }
+            }
+        }
+
+        // ---- 4b) shade velkych: barva jen tam, kde z bitove rovna ulozene hloubce ----
 
         template <FragmentShader Shader>
         __global__ void kRasterShade(RasterParams p)
@@ -543,78 +788,96 @@ namespace GLibpp::Render {
             __shared__ ClipWorkCUDA clipWork;
             __shared__ TriSetup s;
             __shared__ typename Shader::TriCtx triCtx;
-            const uint32_t inst = blockIdx.z;                    // instance v davce
-            const uint32_t vertexBase = inst * p.vertexCount;    // zacatek jejiho scratche
 
             const bool leader = (threadIdx.x == 0 && threadIdx.y == 0);
 
-            // Orezani se pocita ZNOVU (nezavisle na prepassu) a to je zamer:
-            // obe faze volaji tytez funkce se stejnymi vstupy, takze z vychazi
-            // bitove stejne. Na te rovnosti stoji vlastnictvi pixelu nize.
-            if (leader) triangleClipCUDA(p, blockIdx.x, vertexBase, poly, clipWork);
-            __syncthreads();
-            if (poly.subCount == 0) return;
-
-            for (uint32_t sub = 0; sub < poly.subCount; ++sub)
+            for (int list = 0; list < 2; ++list)
             {
-                if (leader) {
-                    s.ok = triangleSetupFromPoly(p, poly, sub, s);
-                    if (s.ok) {
-                        const TriangleInput tri{
-                            s.sx[0], s.sy[0], s.sz[0],
-                            s.sx[1], s.sy[1], s.sz[1],
-                            s.sx[2], s.sy[2], s.sz[2],
-                            s.u[0], s.v[0], s.iw[0],
-                            s.u[1], s.v[1], s.iw[1],
-                            s.u[2], s.v[2], s.iw[2],
-                            s.nx, s.ny, s.nz,
-                            Color(p.instances[inst].colorARGB),   // barva je per-instance
-                            false
-                        };
-                        triCtx = Shader::setup(tri, p.uniforms);
-                    }
-                }
+            const uint32_t* items = (list == 0) ? p.largeItems : p.fallbackItems;
+            uint32_t count = p.largeCount[list];
+            if (list == 0 && count > p.largeCap) count = p.largeCap;
+
+            for (uint32_t e = blockIdx.x; e < count; e += gridDim.x)
+            {
+                const uint32_t parts = items[3 * e + 2] >> 16;
+                const uint32_t part = items[3 * e + 2] & 0xFFFFu;
+                if (parts == 0u) continue;   // prazdna polozka; stejne pro cely blok
+
+                const uint32_t inst = items[3 * e];   // instance v davce
+
+                // Orezani se pocita ZNOVU (nezavisle na prepassu) a to je zamer:
+                // obe faze volaji tytez funkce se stejnymi vstupy, takze z vychazi
+                // bitove stejne. Na te rovnosti stoji vlastnictvi pixelu nize.
+                if (leader) triangleClipCUDA(p, items[3 * e + 1], inst * p.vertexCount, poly, clipWork);
                 __syncthreads();
 
-                if (s.ok)
+                for (uint32_t sub = 0; sub < poly.subCount; ++sub)
                 {
-                    const int tilesX = (s.bxMax - s.bxMin + 16) / 16;
-                    const int tilesY = (s.byMax - s.byMin + 8) / 8;
-
-                    for (int ty = blockIdx.y; ty < tilesY; ty += gridDim.y)
-                    {
-                        const int y = s.byMin + ty * 8 + int(threadIdx.y);
-                        if (y > s.byMax) continue;
-                        for (int tx = 0; tx < tilesX; ++tx)
-                        {
-                            const int x = s.bxMin + tx * 16 + int(threadIdx.x);
-                            if (x > s.bxMax) continue;
-                            if (!insideEdges(s, x, y)) continue;
-
-                            const float dx = (float(x) + 0.5f) - s.px0;
-                            const float dy = (float(y) + 0.5f) - s.py0;
-                            const float z = evalPlane(s.z0, s.dzdx, s.dzdy, dx, dy);
-
-                            const size_t idx = size_t(y) * p.colorW + x;
-
-                            // vlastnictvi pixelu = bitova rovnost s vysledkem prepassu;
-                            // bez depth targetu painter's order (poradi mezi draw cally
-                            // drzi stream, uvnitr jednoho draw je zavod - akceptovano)
-                            if (p.depth && __float_as_uint(z) != __float_as_uint(p.depth[idx]))
-                                continue;
-
-                            const float uwv = evalPlane(s.uw0, s.duwdx, s.duwdy, dx, dy);
-                            const float vwv = evalPlane(s.vw0, s.dvwdx, s.dvwdy, dx, dy);
-                            const float iwv = evalPlane(s.iw0, s.diwdx, s.diwdy, dx, dy);
-
-                            p.colorPixels[idx] = Shader::shade(triCtx,
-                                PixelInput{ x, y, z, uwv, vwv, iwv }, p.uniforms);
+                    if (leader) {
+                        s.ok = triangleSetupFromPoly(p, poly, sub, s);
+                        if (s.ok) {
+                            const TriangleInput tri{
+                                s.sx[0], s.sy[0], s.sz[0],
+                                s.sx[1], s.sy[1], s.sz[1],
+                                s.sx[2], s.sy[2], s.sz[2],
+                                s.u[0], s.v[0], s.iw[0],
+                                s.u[1], s.v[1], s.iw[1],
+                                s.u[2], s.v[2], s.iw[2],
+                                s.nx, s.ny, s.nz,
+                                Color(p.instances[inst].colorARGB),   // barva je per-instance
+                                false
+                            };
+                            triCtx = Shader::setup(tri, p.uniforms);
                         }
                     }
+                    __syncthreads();
+
+                    if (s.ok)
+                    {
+                        const int tilesX = (s.bxMax - s.bxMin + 16) / 16;
+                        const int tilesY = (s.byMax - s.byMin + 8) / 8;
+
+                        const uint32_t tiles = uint32_t(tilesX) * uint32_t(tilesY);
+                        for (uint32_t tile = part; tile < tiles; tile += parts)
+                        {
+                            const int ty = int(tile / uint32_t(tilesX));
+                            const int tx = int(tile - uint32_t(ty) * uint32_t(tilesX));
+                            const int y = s.byMin + ty * 8 + int(threadIdx.y);
+                            if (y > s.byMax) continue;
+                            {
+                                const int x = s.bxMin + tx * 16 + int(threadIdx.x);
+                                if (x > s.bxMax) continue;
+                                if (!insideEdges(s, x, y)) continue;
+
+                                const float dx = (float(x) + 0.5f) - s.px0;
+                                const float dy = (float(y) + 0.5f) - s.py0;
+                                const float z = evalPlane(s.z0, s.dzdx, s.dzdy, dx, dy);
+
+                                const size_t idx = size_t(y) * p.colorW + x;
+
+                                // vlastnictvi pixelu = bitova rovnost s vysledkem prepassu;
+                                // bez depth targetu painter's order (poradi mezi draw cally
+                                // drzi stream, uvnitr jednoho draw je zavod - akceptovano)
+                                if (p.depth && __float_as_uint(z) != __float_as_uint(p.depth[idx]))
+                                    continue;
+
+                                const float uwv = evalPlane(s.uw0, s.duwdx, s.duwdy, dx, dy);
+                                const float vwv = evalPlane(s.vw0, s.dvwdx, s.dvwdy, dx, dy);
+                                const float iwv = evalPlane(s.iw0, s.diwdx, s.diwdy, dx, dy);
+
+                                p.colorPixels[idx] = Shader::shade(triCtx,
+                                    PixelInput{ x, y, z, uwv, vwv, iwv }, p.uniforms);
+                            }
+                        }
+                    }
+
+                    // az ted smi vedouci prepsat s/triCtx pro dalsi sub-trojuhelnik
+                    __syncthreads();
                 }
 
-                // az ted smi vedouci prepsat s/triCtx pro dalsi sub-trojuhelnik
+                // vsichni uz docetli poly.subCount - vedouci smi poly prepsat
                 __syncthreads();
+            }
             }
         }
 
@@ -727,12 +990,15 @@ namespace GLibpp::Render {
 
         // ---- dispatch: LUT launcheru dle FragmentShaderId (zrcadlo kFragmentDispatch) ----
 
-        using ShadeLaunchFn = void (*)(cudaStream_t, dim3, dim3, const RasterParams&);
+        // shade = dva launche: male trojuhelniky (vlakno na trojuhelnik) a po nich
+        // blokovy kernel nad seznamem velkych
+        using ShadeLaunchFn = void (*)(cudaStream_t, dim3, dim3, dim3, const RasterParams&);
 
         template <FragmentShader Shader>
-        void launchShadeT(cudaStream_t stream, dim3 grid, dim3 block, const RasterParams& p)
+        void launchShadeT(cudaStream_t stream, dim3 smallGrid, dim3 largeGrid, dim3 largeBlock, const RasterParams& p)
         {
-            kRasterShade<Shader><<<grid, block, 0, stream>>>(p);
+            kSmallShade<Shader><<<smallGrid, kSmallBlock, 0, stream>>>(p);
+            kRasterShade<Shader><<<largeGrid, largeBlock, 0, stream>>>(p);
         }
 
         constexpr ShadeLaunchFn kShadeDispatch[] = {
@@ -803,8 +1069,7 @@ namespace GLibpp::Render {
         const dim3 vtxGrid(uint32_t((p.vertexCount + kVtxBlock - 1) / kVtxBlock), p.instanceCount);
         kVertexTransform<<<vtxGrid, kVtxBlock, 0, stream>>>(vp);
 
-        // 2) rasterizace: blok na trojuhelnik (16x8 tile), 4 tile-radky paralelne,
-        //    instance = dimenze z gridu
+        // 2) rasterizace
         RasterParams rp{};
         rp.scrPos = p.scrPos; rp.viewPos = p.viewPos; rp.invW = p.invW;
         rp.clipPos = p.clipPos; rp.outcode = p.outcode;
@@ -830,13 +1095,34 @@ namespace GLibpp::Render {
             return;
         }
 
-        const dim3 grid(rp.triCount, 4, p.instanceCount);
+        // Vypln ve dvou krocich (prepass i shade stejne):
+        //  a) vlakno na trojuhelnik: maly neorezany trojuhelnik vykresli samo,
+        //     velky nebo orezavany zapise do seznamu na GPU;
+        //  b) blokovy kernel (16x8 tile) jen nad seznamem; blok = jeden dil
+        //     trojuhelniku.
+        // Grid kroku b je pevny (pocet polozek hostitel nezna a nechce na nej
+        // cekat): blok projde polozky b, b + G, b + 2G..., takze seznam delsi
+        // nez grid se jen zpomali, nic se neztrati.
+        if (!p.largeCount || !p.largeItems) return;
+        rp.largeCount = p.largeCount;
+        rp.largeItems = p.largeItems;
+        rp.fallbackItems = p.largeItems + size_t(3) * kLargeListPrimaryCap;
+        rp.largeCap = kLargeListPrimaryCap;
+
+        const dim3 smallGrid(uint32_t((rp.triCount + kSmallBlock - 1) / kSmallBlock), p.instanceCount);
+        const uint64_t totalTris = uint64_t(rp.triCount) * p.instanceCount;
+        const uint64_t maxEntries = totalTris * kMaxParts;
+        const dim3 largeGrid(uint32_t(maxEntries < kLargeGridMax ? maxEntries : kLargeGridMax));
         const dim3 block(16, 8);
 
-        if (p.depth)
-            kRasterPrepass<<<grid, block, 0, stream>>>(rp);
+        if (cudaMemsetAsync(p.largeCount, 0, 2 * sizeof(uint32_t), stream) != cudaSuccess) return;
 
-        kShadeDispatch[p.shaderId](stream, grid, block, rp);
+        if (p.depth) {
+            kSmallPrepass<<<smallGrid, kSmallBlock, 0, stream>>>(rp);
+            kRasterPrepass<<<largeGrid, block, 0, stream>>>(rp);
+        }
+
+        kShadeDispatch[p.shaderId](stream, smallGrid, largeGrid, block, rp);
     }
 
     void cudaLaunchLines(cudaStream_t stream, const LinesParamsCUDA& p) noexcept

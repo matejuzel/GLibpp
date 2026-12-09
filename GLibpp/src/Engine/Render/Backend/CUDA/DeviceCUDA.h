@@ -75,6 +75,10 @@ namespace GLibpp::Render {
         CudaBuffer<float> dClipPos;     // 4 floaty/vrchol (clip space, vstup clipperu)
         CudaBuffer<uint8_t> dOutcode;   // poloha vrcholu vuci frustumu (viz clipOutcode)
 
+        // seznamy velkych a orezavanych trojuhelniku jednoho draw (plni a ctou
+        // je kernely, viz DrawMeshParamsCUDA::largeItems) a jejich pocitadla
+        CudaBuffer<uint32_t> dLargeItems;
+        uint32_t* dLargeCount = nullptr;
         // jediny nulovy offset na GPU - protejsek kSingleLevelOffset z DIB
         // (dynamicke textury bez urovni: sampler jede na urovni 0 bez vetveni)
         uint32_t* dSingleLevelOffset = nullptr;
@@ -109,6 +113,7 @@ namespace GLibpp::Render {
         // programu poznat, ktera vetev makra RENDER_BACKEND_* se prelozila
         static constexpr const char* kBackendName = "CUDA";
 
+
         DeviceCUDA(Platform::WindowWin32& window)
             : Base(window)
         {
@@ -128,6 +133,11 @@ namespace GLibpp::Render {
                 const uint32_t zero = 0;
                 cudaMemcpy(dSingleLevelOffset, &zero, sizeof(uint32_t), cudaMemcpyHostToDevice);
             }
+
+            void* lc = nullptr;
+            if (cudaMalloc(&lc, 2 * sizeof(uint32_t)) != cudaSuccess)   // hlavni + zalozni seznam
+                throw std::runtime_error("DeviceCUDA: alokace pocitadla velkych trojuhelniku selhala");
+            dLargeCount = static_cast<uint32_t*>(lc);
 
             // areny per-instance dat - pevna velikost, alokace jen tady
             void* di = nullptr;
@@ -154,6 +164,7 @@ namespace GLibpp::Render {
                 if (ref.dRipOffsets) cudaFree(ref.dRipOffsets);
             }
             if (dSingleLevelOffset) cudaFree(dSingleLevelOffset);
+            if (dLargeCount) cudaFree(dLargeCount);
             if (dInstances) cudaFree(dInstances);
             if (hInstances) cudaFreeHost(hInstances);
             // zadny cudaDeviceReset - primary context uvolni proces pri exitu
@@ -288,6 +299,20 @@ namespace GLibpp::Render {
                 return;
             }
 
+            // seznam velkych trojuhelniku: misto pro kazdy trojuhelnik chunku.
+            // Rust je destruktivni (cudaFree), proto pred nim musi byt stream
+            // idle - predchozi draw ze seznamu jeste muze cist.
+            const size_t largeNeed = largeListWords(range.indexCount / 3, chunk);
+            if (!wiredFlag && dLargeItems.size() < largeNeed)
+            {
+                if (!cudaCheck(cudaStreamSynchronize(stream), "sync pred rustem seznamu velkych trojuhelniku")
+                    || !dLargeItems.ensure(largeNeed))
+                {
+                    deviceBroken = true;
+                    return;
+                }
+            }
+
             // depth target je volitelny - stejna kompatibilita jako DIB
             // (bez nej painter's order v poradi commandu)
             float* depthPtr = nullptr;
@@ -323,6 +348,8 @@ namespace GLibpp::Render {
             p.invW = dInvW.data();
             p.clipPos = dClipPos.data();
             p.outcode = dOutcode.data();
+            p.largeCount = dLargeCount;
+            p.largeItems = dLargeItems.data();
 
             p.shaderId = uint8_t(ctx.fragmentShader);
 
