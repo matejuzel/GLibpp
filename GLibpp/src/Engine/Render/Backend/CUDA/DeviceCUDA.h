@@ -5,9 +5,9 @@
 // bufferu + SetDIBitsToDevice do okna. Vsechna prace backendu jede na jednom
 // non-blocking streamu -> poradi kernelu = poradi draw commandu.
 //
-// Vlaknovy kontrakt (zrcadli DIB): ctor + prvni targetCreate/targetResize na hlavnim
-// vlakne, kresleni na render vlakne, destrukce na hlavnim vlakne po joinu render
-// vlakna. CUDA runtime primary context je per-proces, takze to je legalni.
+// Vlaknovy kontrakt (zrcadli DIB): zarizeni patri jednomu vlaknu - vznik, vsechny
+// targetCreate/targetResize, kresleni i zanik bezi na render vlakne (od Engine-5;
+// driv vznikalo a zanikalo na hlavnim). CUDA runtime primary context je per-proces.
 //
 // Chybova politika: ctor hazi (fail fast pri startu - chytne try/catch v main.cpp);
 // za behu chyba launch/memcpy nastavi deviceBroken a vsechny ...Impl se tise
@@ -115,7 +115,7 @@ namespace GLibpp::Render {
             // fail fast pri startu: bez zarizeni/driveru nema CUDA backend smysl
             if (cudaSetDevice(0) != cudaSuccess)
                 throw std::runtime_error("DeviceCUDA: cudaSetDevice(0) selhalo - chybi CUDA zarizeni nebo driver");
-            // vynuti inicializaci primary contextu uz na hlavnim vlakne
+            // vynuti inicializaci primary contextu hned pri vzniku zarizeni
             if (cudaFree(nullptr) != cudaSuccess)
                 throw std::runtime_error("DeviceCUDA: inicializace CUDA runtime selhala");
             if (cudaStreamCreateWithFlags(&stream, cudaStreamNonBlocking) != cudaSuccess)
@@ -143,7 +143,7 @@ namespace GLibpp::Render {
 
         ~DeviceCUDA()
         {
-            // bezi na hlavnim vlakne po joinu render vlakna; pred uvolnenim
+            // bezi na render vlakne po skonceni vykreslovaci smycky; pred uvolnenim
             // bufferu (dtory targetu v registry) musi byt stream idle
             if (stream) {
                 cudaStreamSynchronize(stream);

@@ -84,6 +84,7 @@
     <ClInclude Include="src\Engine\Host\Host.h" />
     <ClInclude Include="src\Engine\Host\LogicPipeline.h" />
     <ClInclude Include="src\Engine\Host\MonitorSelect.h" />
+    <ClInclude Include="src\Engine\Host\OwnedThread.h" />
     <ClInclude Include="src\Engine\Render\DrawListSource.h" />
     <ClInclude Include="src\Engine\Render\DrawListSubmit.h" />
     <ClInclude Include="src\Engine\Render\FragmentShaderId.h" />

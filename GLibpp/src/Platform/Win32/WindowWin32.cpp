@@ -134,12 +134,32 @@ LRESULT WindowWin32::handleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
 
 
     case WM_CLOSE:
-        if (onClose) onClose();
+        // Zadost o zavreni (krizek, Alt+F4). Kdyz ji nekdo odebira, okno se
+        // samo NERUSI: jine vlakno do nej muze jeste kreslit, takze ho zrusi
+        // az destruktor - po tom, co dobehnou vsichni, kdo ho pouzivaji.
+        // Bez odberatele se zrusi hned jako bezne okno.
+        if (onClose) {
+            onClose();
+            return 0;
+        }
+        // okno zavrel uzivatel a nikdo to neodebira: s oknem konci i smycka zprav
+        quitOnDestroy = true;
         DestroyWindow(hwnd);
         return 0;
 
     case WM_DESTROY:
-        PostQuitMessage(0);
+        // okno prave zanika (z destruktoru, nebo z WM_CLOSE bez odberatele):
+        // jeho DC prestava platit. Handle se zapomene az po posledni zprave
+        // okna (WM_NCDESTROY ve WindowProc).
+        if (hdc)
+        {
+            ReleaseDC(hwnd, hdc);
+            hdc = nullptr;
+        }
+        // WM_QUIT jen kdyz okno zavrel uzivatel; okno zrusene programem
+        // (destruktor) nenechava ve fronte vlakna zadost o ukonceni, ktera by
+        // napr. hned zavrela MessageBox s chybou
+        if (quitOnDestroy) PostQuitMessage(0);
         return 0;
     }
 
@@ -174,7 +194,10 @@ bool WindowWin32::RegisterWindowClass(HINSTANCE hInstance) {
 void WindowWin32::postMessageSetTitle(const std::string& title)
 {
     if (!hwnd) return;
-    PostMessage(hwnd, WM_CUSTOM_SET_TITLE, 0, (LPARAM)new std::string(title));
+    // retezec prebira zpracovani zpravy; kdyz se zpravu nepodari zaradit
+    // (okno uz neexistuje, plna fronta), musi se uvolnit tady
+    std::string* text = new std::string(title);
+    if (!PostMessage(hwnd, WM_CUSTOM_SET_TITLE, 0, (LPARAM)text)) delete text;
 }
 
 void WindowWin32::setTitle(const std::string& title) {
@@ -342,7 +365,20 @@ LRESULT WindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
         window = reinterpret_cast<WindowWin32*>(GetWindowLongPtr(hwnd, GWLP_USERDATA));
     }
 
-    if (window) return window->handleMessage(msg, wParam, lParam);
+    if (window)
+    {
+        const LRESULT result = window->handleMessage(msg, wParam, lParam);
+
+        // WM_NCDESTROY je posledni zprava okna: handle uz neplati, takze ho
+        // objekt zapomene (destruktor pak nerusi neplatne okno) a okno
+        // prestane na objekt ukazovat
+        if (msg == WM_NCDESTROY)
+        {
+            SetWindowLongPtr(hwnd, GWLP_USERDATA, 0);
+            window->setHwnd(nullptr);
+        }
+        return result;
+    }
 
     return DefWindowProc(hwnd, msg, wParam, lParam);
 }

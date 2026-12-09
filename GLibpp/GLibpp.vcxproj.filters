@@ -143,6 +143,9 @@
     <ClInclude Include="src\Engine\Host\MonitorSelect.h">
       <Filter>Zdrojové soubory\Engine\Host</Filter>
     </ClInclude>
+    <ClInclude Include="src\Engine\Host\OwnedThread.h">
+      <Filter>Zdrojové soubory\Engine\Host</Filter>
+    </ClInclude>
     <ClInclude Include="src\Engine\Render\DrawListSource.h">
       <Filter>Zdrojové soubory\Engine\Render</Filter>
     </ClInclude>

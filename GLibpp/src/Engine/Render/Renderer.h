@@ -24,6 +24,20 @@ namespace GLibpp::Render {
         uint32_t height = 0;
     };
 
+    // Co vykreslovaci smycka sdili s vlakny, ktera ji ridi. Vlastni to ten, kdo
+    // smycku spousti (hostitel), a musi to prezit Renderer i jeho vlakno -
+    // Renderer sam vznika a zanika na render vlakne, takze na nej jine vlakno
+    // sahat nemuze.
+    struct RenderLoopControl {
+        // stop() z ridiciho vlakna smycku ukonci (i kdyz jeste nezacala);
+        // smycka sama vola jen start() a isRunning()
+        Core::RunState running;
+
+        // set() z vlakna okna: nova velikost klientske plochy. Smycka si
+        // pozadavek vybere na zacatku dalsiho snimku, posledni vyhrava.
+        Core::AtomicMailbox<ResizeRequest> resizeRequest;
+    };
+
     // Nastaveni vykreslovaci smycky. Plni je aplikace (demo z configu) a
     // Renderer si drzi kopii - zadne citani configu za behu. Nastaveni
     // VZHLEDU sceny (barva pozadi, shadery) sem nepatri: ta zna jen hra a
@@ -47,8 +61,10 @@ namespace GLibpp::Render {
     // pozadavku na zmenu velikosti z vlakna okna, poslani obrazu na
     // obrazovku, cekani na obrazovku, titulek okna a vypisy.
     //
-    // Vlakna: konstruktor a resizeRequestSet/stop se volaji z vlakna, ktere
-    // vlastni okno; runLoop je telo render vlakna.
+    // Vlakna: cely Renderer zije na RENDER vlakne - konstruktor (vznik
+    // zarizeni a targetu), runLoop i destruktor (zanik zarizeni). Ostatni
+    // vlakna s nim mluvi jen pres RenderLoopControl. Zarizeni tak ma jedine
+    // vlakno, coz potrebuje backend s kontextem vazanym na vlakno (OpenGL).
     template <typename Device, typename Game>
         requires DrawListSource<Game, Device>
     class Renderer {
@@ -62,25 +78,29 @@ namespace GLibpp::Render {
         Device device;
         Pipeline pipeline;
 
-        Core::AtomicMailbox<ResizeRequest> resizeRequest;
+        // stav behu a pozadavek na zmenu velikosti - vlastni je ten, kdo smycku ridi
+        RenderLoopControl& control;
 
         float logicHz;
 
         // nastaveni z configu (viz RenderSettings) - kopie, cte se jen odsud
         RenderSettings settings;
 
-        Core::RunState running;
-
     public:
 
-        // Okno uz musi byt postavene; game, resources i logicStateBuffered
-        // musi Renderer prezit.
+        // Vola se na render vlakne. Okno uz musi byt postavene; okno, game,
+        // resources, logicStateBuffered i control musi Renderer prezit.
+        // Kdyz se nepodari vytvorit zarizeni, vyhodi vyjimku. Nepovedeny
+        // vznik targetu okna se takhle ohlasit neumi: u DIB ukonci proces
+        // (funkce zarizeni jsou noexcept, backlog Chyba-3), u CUDA zustane
+        // target rozbity (Chyba-14).
         Renderer(Platform::WindowWin32& window, Assets::ResourceManager& resources, const Game& game,
                  SnapshotBuffer& logicStateBuffered, float logicHz,
-                 const RenderSettings& settings = RenderSettings{})
+                 const RenderSettings& settings, RenderLoopControl& control)
             : device(window)
             , pipeline(device, resources, game, logicStateBuffered, logicHz,
                     window.getClientWidth(), window.getClientHeight())
+            , control(control)
             , logicHz(logicHz)
             , settings(settings)
         {
@@ -89,6 +109,16 @@ namespace GLibpp::Render {
             std::cout << "depth buffer: " << targets.depthbuffer << std::endl;
         }
 
+        // Zmrazi uloziste assetu a nahraje je do zarizeni
+        // (FramePipeline::uploadResources). Vola se prave jednou, na render
+        // vlakne, pred runLoop; od te chvile do uloziste nikdo nezapisuje.
+        void uploadResources()
+        {
+            pipeline.uploadResources();
+        }
+
+        // Telo render vlakna: kresli, dokud ridici vlakno nezavola
+        // control.running.stop(). Predpoklad: uploadResources uz probehlo.
         void runLoop()
         {
             // diagnostika clampu interpolacni alfy (1 Hz vypis, jen kdyz k necemu doslo)
@@ -99,16 +129,13 @@ namespace GLibpp::Render {
             Core::TimeManager timer1Hz(1.0); // pro výpočet FPS každou sekundu
             Core::TimeManager timerSyncV(logicHz); // fallback pacing, pouzije se jen kdyz selze DwmFlush()
 
-            // od ted je registrace resources zakazana - na data saha uz jen render vlakno
-            pipeline.uploadResources();
+            control.running.start();
 
-            running.start();
-
-            while (running.isRunning())
+            while (control.running.isRunning())
             {
                 // budouci seam: resources.uploadQueueConsume() - SPSC fronta pro runtime tvorbu
                 // resources z logickeho vlakna (skutecne add() do registru probehne az tady, na render vlakne)
-                if (ResizeRequest rq; resizeRequest.consume(rq))
+                if (ResizeRequest rq; control.resizeRequest.consume(rq))
                 {
                     pipeline.resize(rq.width, rq.height);
                 }
@@ -153,18 +180,6 @@ namespace GLibpp::Render {
                 }
             }
 
-        }
-
-        void stop()
-        {
-            running.stop();
-        }
-
-        // Z vlakna okna: pozadavek na novou velikost. Render vlakno si ho
-        // vybere na zacatku dalsiho snimku (posledni pozadavek vyhrava).
-        void resizeRequestSet(uint32_t width, uint32_t height)
-        {
-            resizeRequest.set({ width, height });
         }
 
     };

@@ -48,6 +48,7 @@ $keyboard = "$core\Input\Input.h"
 $gameLogic = "GLibpp\src\Engine\Host\GameLogic.h"
 $logicPipeline = "GLibpp\src\Engine\Host\LogicPipeline.h"
 $monitorSelect = "GLibpp\src\Engine\Host\MonitorSelect.h"
+$ownedThread = "GLibpp\src\Engine\Host\OwnedThread.h"
 $mesh = "GLibpp\src\Engine\Geometry\Mesh.h"
 $meshFactory = "GLibpp\src\Engine\Geometry\MeshFactory.cpp"
 $lambert = "GLibpp\src\Engine\Render\Backend\DIB\Shaders\ShaderLambert.h"
@@ -739,6 +740,26 @@ $mutations = @(
 
     @{ Name = "demo: krok logiky na plyn nezrychli"; File = $demoGame; Edits = @(
         @{ Old = 'scene.car.speedUp(3 * dt);'
+           New = '' }) },
+
+    @{ Name = "vlakno: selhani vzniku objektu se neohlasi"; File = $ownedThread; Edits = @(
+        @{ Old = 'readyPromise.set_exception(std::current_exception());'
+           New = 'readyPromise.set_value();' }) },
+
+    @{ Name = "vlakno: selhani tela se neohlasi"; File = $ownedThread; Edits = @(
+        @{ Old = 'runFailed.store(true, std::memory_order_release);'
+           New = '' }) },
+
+    @{ Name = "vlakno: vyjimka z tela se neuschova"; File = $ownedThread; Edits = @(
+        @{ Old = 'error = std::current_exception();'
+           New = '' }) },
+
+    @{ Name = "vlakno: rethrowIfFailed nic nevyhodi"; File = $ownedThread; Edits = @(
+        @{ Old = 'if (error) std::rethrow_exception(error);'
+           New = '' }) },
+
+    @{ Name = "vlakno: stopAndJoin telo nezastavi"; File = $ownedThread; Edits = @(
+        @{ Old = 'requestStop();'
            New = '' }) }
 )
 

@@ -49,12 +49,9 @@ namespace GLibpp::Render {
     // Proto jde volat i z testu bez okna a s vymyslenym casem. Hodiny, cekani
     // na obrazovku, titulek okna a vypisy patri smycce (Renderer::runLoop).
     //
-    // Vlakna: uploadResources, resize a step se volaji jen z vlakna
-    // vykreslovani. Konstruktor vytvari targety v zarizeni (targetCreate) a
-    // bezi tam, kde FramePipeline vznika - dnes na hlavnim vlakne, takze
-    // zarizeni pouzivaji dve vlakna po sobe (backlog Stabilita-3). frameInfo
-    // se smi volat z vlakna, ktere FramePipeline vytvorilo, dokud vykreslovani
-    // nebezi, a potom uz jen z vlakna vykreslovani.
+    // Vlakna: cely objekt patri vlaknu vykreslovani - konstruktor (vytvari
+    // targety v zarizeni), uploadResources, resize, step i frameInfo. Za behu
+    // ho tak vytvari Renderer na render vlakne; v testu je vsechno na jednom.
     // Zarizeni, uloziste assetu, hra i buffer stavu musi FramePipeline prezit.
     template <typename Device, typename Game>
         requires DrawListSource<Game, Device>

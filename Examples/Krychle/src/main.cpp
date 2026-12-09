@@ -47,12 +47,9 @@
 //     WindowWin32), musi klient vedet a vypsat ve svem projektu. -> Build-11.
 //
 // Zname potize hostitele se krychle tykaji stejne jako dema (jsou sepsane u
-// Host::run): zarizeni vznika na hlavnim vlakne a kresli se na render vlakne
-// (Stabilita-3), pri tazeni okna simulace stoji (Stabilita-7), okno se pri
-// zavreni zrusi driv, nez render vlakno dobehne (Stabilita-4) a vyjimka na
-// render vlakne neni zachycena (Stabilita-5). Pres vykreslovani z enginu se
-// ji tyka i Chyba-3: nepovedene vytvoreni nebo zmena velikosti targetu okna
-// dnes ukonci proces.
+// Host::run): pri tazeni okna simulace stoji (Stabilita-7). Pres vykreslovani
+// z enginu se ji tyka i Chyba-3: nepovedene vytvoreni nebo zmena velikosti
+// targetu okna dnes ukonci proces.
 //
 // Ovladani: ESC nebo zavreni okna ukonci program.
 

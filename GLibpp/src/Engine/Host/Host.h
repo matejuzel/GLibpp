@@ -8,6 +8,7 @@
 #include "GameLogic.h"
 #include "LogicPipeline.h"
 #include "MonitorSelect.h"
+#include "OwnedThread.h"
 
 #include "Input.h"
 #include "Keymap.h"
@@ -18,6 +19,7 @@
 #include "WindowWin32.h"
 
 #include <cstdint>
+#include <exception>
 #include <iostream>
 #include <memory>
 #include <stdexcept>
@@ -60,26 +62,11 @@ namespace GLibpp::Host {
         {
             SetThreadPriority(GetCurrentThread(), priority);
         }
-
-        // Zastavi vykreslovani a pocka na jeho vlakno, at uz blok skonci
-        // normalne nebo vyjimkou: std::thread, na ktery nikdo nepockal, by
-        // jinak v destruktoru ukoncil cely program.
-        template <typename RendererT>
-        struct RenderThreadJoiner {
-            RendererT& renderer;
-            std::thread& thread;
-
-            ~RenderThreadJoiner()
-            {
-                renderer.stop();
-                if (thread.joinable()) thread.join();
-            }
-        };
     }
 
-    // Spusti hru: vytvori okno, zarizeni Device a vykreslovaci smycku, necha
-    // hru pripravit assety a pocatecni stav a pak ji krokuje pevnym krokem,
-    // dokud neskonci. Vraci se az po ukonceni; do te doby blokuje.
+    // Spusti hru: vytvori okno, necha hru pripravit assety a pocatecni stav,
+    // rozbehne vykreslovani a pak hru krokuje pevnym krokem, dokud neskonci.
+    // Vraci se az po ukonceni; do te doby blokuje.
     //
     // Co dodava hra, rikaji koncepty Host::GameLogic (setup, update) a
     // Render::DrawListSource (stav, interpolace, stavba draw listu). O oknu,
@@ -89,35 +76,49 @@ namespace GLibpp::Host {
     //  - VOLAJICI vlakno (hlavni) vlastni okno, pumpuje jeho zpravy a bezi na
     //    nem logika: Game::setup a pak Game::update pevnym krokem
     //    settings.logicHz. Priorita THREAD_PRIORITY_HIGHEST.
-    //  - RENDER vlakno vykresluje tak rychle, jak staci (Renderer::runLoop,
-    //    takt dava obrazovka), a vola Game::buildDrawList. Priorita
-    //    THREAD_PRIORITY_ABOVE_NORMAL.
-    //  Data mezi vlakny tecou jen dvema cestami: publikovany stav sveta
+    //  - RENDER vlakno vlastni zarizeni Device od vzniku po zanik: vytvori ho
+    //    i s targety okna, nahraje do nej assety, kresli tak rychle, jak staci
+    //    (Renderer::runLoop, takt dava obrazovka; vola Game::buildDrawList), a
+    //    na konci ho zrusi. Priorita THREAD_PRIORITY_ABOVE_NORMAL.
+    //  Data hry mezi vlakny tecou jen dvema cestami: publikovany stav sveta
     //  (Core::LogicSnapshotBuffer) a pozadavek na zmenu velikosti okna.
+    //  K rizeni slouzi jeste zadost o zastaveni vykreslovani a zprava zpet,
+    //  ze je vykreslovani pripravene nebo ze selhalo (Host::OwnedThread).
     //  Obe vlakna k tomu sdileji objekt hry (update a buildDrawList bezi
     //  soubezne, oboji ho jen cte), uloziste assetu (pred startem do nej
     //  zapisuje logika, potom ho cte jen vykreslovani) a okno (vykreslovani
     //  do nej posila obraz a zpravou i text titulku).
     //
-    // Poradi startu: okno -> zarizeni a targety -> Game::setup -> prvni stav
-    // publikovan s casem 0 -> start render vlakna (zmrazi uloziste assetu a
-    // nahraje je do zarizeni) -> smycka pevneho kroku.
+    // Poradi startu: okno -> Game::setup -> prvni stav publikovan s casem 0
+    // -> start render vlakna: zarizeni a targety, zmrazeni uloziste assetu a
+    // jejich nahrani do zarizeni -> hlavni vlakno pocka, az je tohle hotove
+    // -> smycka pevneho kroku. Hodiny logiky se spousti az tady, takze
+    // priprava assetu, vznik zarizeni ani nahrani assetu se do casu hry
+    // nepocitaji.
     //
     // Konec: zavreni okna, nebo hra v kroku zavola LogicStep::requestQuit.
-    // Smycka dobehne, vykreslovani se zastavi a pocka se na jeho vlakno;
-    // teprve potom zanika zarizeni, uloziste assetu a okno. Totez plati, kdyz
-    // Game::update vyhodi vyjimku - ta se po uklidu siri k volajicimu.
+    // Smycka dobehne, okno se schova, vykreslovani se zastavi a pocka se na
+    // jeho vlakno (to pred koncem zrusi zarizeni); teprve potom zanika
+    // uloziste assetu a okno. Zavreni okna ho samo nezrusi - okno existuje,
+    // dokud do nej render vlakno muze kreslit.
+    //
+    // Chyby (std::exception i cokoli jineho): kdyz se nepodari vytvorit okno
+    // nebo zarizeni, kdyz vyhodi Game::setup nebo Game::update, nebo kdyz
+    // vyhodi vykreslovani na svem vlakne (napr. Game::buildDrawList), beh se
+    // ukonci stejnym poradim jako vyse a vyjimka se preda volajicimu (ta z
+    // render vlakna se vyhodi znovu na volajicim vlakne). Selze-li logika i
+    // vykreslovani zaroven, preda se vyjimka logiky a ta z vykreslovani se
+    // jen vypise na chybovy vystup.
+    // NEPLATI pro chyby uvnitr funkci zarizeni oznacenych noexcept: kdyz se
+    // nepodari vytvorit target okna nebo zmenit jeho velikost, proces skonci
+    // bez uklidu (backlog Chyba-3; u CUDA zustane target rozbity, Chyba-14).
     //
     // Vstup: klavesy prijima jen okno v popredi; pri ztrate fokusu se
     // vsechny "pusti".
     //
-    // Chyby: kdyz se okno nepodari vytvorit, vyhodi std::runtime_error.
-    //
-    // Zname potize prevzate z dema beze zmeny (backlog): zarizeni vznika na
-    // hlavnim vlakne a kresli se na render vlakne (Stabilita-3); pri tazeni
-    // okna logika stoji (Stabilita-7); okno se pri zavreni zrusi driv, nez
-    // render vlakno dobehne (Stabilita-4); vyjimka na render vlakne neni
-    // zachycena (Stabilita-5).
+    // Znama potiz prevzata z dema beze zmeny: pri tazeni okna nebo zmene jeho
+    // velikosti logika stoji, protoze zpravy okna a logika sdili vlakno
+    // (backlog Stabilita-7).
     //
     // game musi prezit volani a po jeho zacatku s nim volajici nesmi hybat.
     template <typename Device, typename Game>
@@ -128,7 +129,8 @@ namespace GLibpp::Host {
         using RendererT = Render::Renderer<Device, Game>;
 
         // Poradi deklaraci je poradi vlastnictvi: co je deklarovano pozdeji,
-        // zanika driv. Renderer drzi odkaz na okno, assety, hru i buffer stavu.
+        // zanika driv. Render vlakno saha na okno, assety, hru, buffer stavu
+        // a renderControl - vsechno to musi prezit jeho join.
         Platform::WindowWin32 window(static_cast<int>(settings.width), static_cast<int>(settings.height), settings.maximized);
 
         if (!window.build(selectMonitor(window.getMonitorInfoList(), settings.monitor))) {
@@ -160,8 +162,9 @@ namespace GLibpp::Host {
         // zastavuje vykreslovani, nikdy naopak.
         Core::RunState running;
 
-        // Renderer nese draw list a pracovni pole hry - na haldu, ne na zasobnik
-        std::unique_ptr<RendererT> renderer;
+        // stav behu vykreslovaci smycky a pozadavek na zmenu velikosti:
+        // jedine, cim ostatni vlakna do vykreslovani mluvi
+        Render::RenderLoopControl renderControl;
 
         window.setOnCloseCallback([&running]() {
             running.stop();
@@ -179,21 +182,12 @@ namespace GLibpp::Host {
         });
 
         // velikost se zmeni na render vlakne, na zacatku dalsiho snimku
-        window.setOnResizeCallback([&renderer](uint32_t width, uint32_t height) {
-            if (renderer)
-            {
-                renderer->resizeRequestSet(width, height);
-                std::cout << "resized: " << width << " ; " << height << std::endl;
-            }
+        window.setOnResizeCallback([&renderControl](uint32_t width, uint32_t height) {
+            renderControl.resizeRequest.set({ width, height });
+            std::cout << "resized: " << width << " ; " << height << std::endl;
         });
 
         window.registerRawInputDevices();
-
-        renderer = std::make_unique<RendererT>(window, resources, game, states, settings.logicHz, settings.render);
-
-        // spolecny pocatek s hodinami vykreslovani; hodiny bezi uz behem
-        // pripravy assetu
-        Core::TimeManager timer(settings.logicHz, true);
 
         LogicPipeline<Game> logic(game, input, states);
 
@@ -206,30 +200,68 @@ namespace GLibpp::Host {
 
         detail::setCurrentThreadPriority(THREAD_PRIORITY_HIGHEST);
 
-        std::thread renderThread([&renderer]() {
-            detail::setCurrentThreadPriority(THREAD_PRIORITY_ABOVE_NORMAL);
-            renderer->runLoop();
-        });
+        // Vykreslovani zije cele na svem vlakne: Renderer (zarizeni, targety)
+        // tam vznikne, nahraje si assety, kresli a nakonec zanikne. Sem se
+        // vraci jen zprava "pripraveno / selhalo".
+        OwnedThread renderThread(
+            [&window, &resources, &game, &states, &settings, &renderControl]()
+            {
+                detail::setCurrentThreadPriority(THREAD_PRIORITY_ABOVE_NORMAL);
 
-        // od teto chvile: at blok skonci jakkoli, vykreslovani se zastavi a
-        // na vlakno se pocka driv, nez zanikne cokoli, na co saha
-        detail::RenderThreadJoiner<RendererT> joiner{ *renderer, renderThread };
+                // Renderer nese draw list a pracovni pole hry - na haldu, ne
+                // na zasobnik vlakna
+                auto renderer = std::make_unique<RendererT>(window, resources, game, states,
+                                                            settings.logicHz, settings.render, renderControl);
+                renderer->uploadResources();
+                return renderer;
+            },
+            [](RendererT& renderer) { renderer.runLoop(); },
+            [&renderControl]() { renderControl.running.stop(); });
 
-        while (running.isRunning())
+        // pocka, az je vykreslovani pripravene; kdyz se zarizeni nepodarilo
+        // vytvorit, vyhodi tu jeho vyjimku
+        renderThread.waitUntilReady();
+
+        // spolecny pocatek s hodinami vykreslovani
+        Core::TimeManager timer(settings.logicHz, true);
+
+        try
         {
-            window.pollEvents();
+            while (running.isRunning())
+            {
+                window.pollEvents();
 
-            // pevny krok: probehne tolikrat, kolik kroku od minula ubehlo;
-            // tickTime je logicky cas kroku (nasobek delky kroku), ne okamzik
-            // vypoctu
-            timer.tickAndDispatchAction([&logic](double dt, double tickTime) {
-                logic.step(dt, tickTime);
-            });
+                // pevny krok: probehne tolikrat, kolik kroku od minula ubehlo;
+                // tickTime je logicky cas kroku (nasobek delky kroku), ne
+                // okamzik vypoctu
+                timer.tickAndDispatchAction([&logic](double dt, double tickTime) {
+                    logic.step(dt, tickTime);
+                });
 
-            if (logic.quitRequested()) running.stop();
+                if (logic.quitRequested() || renderThread.failed()) running.stop();
 
-            timer.waitUntilNextStep();
+                timer.waitUntilNextStep();
+            }
         }
+        catch (...)
+        {
+            // logika selhala: uklidit vykreslovani a vyjimku logiky poslat dal.
+            // Selhalo-li mezitim i vykreslovani, jeho vyjimka se jen vypise.
+            window.hide();
+            renderThread.stopAndJoin();
+            try { renderThread.rethrowIfFailed(); }
+            catch (const std::exception& error) { std::cerr << "vykreslovani take selhalo: " << error.what() << std::endl; }
+            catch (...) { std::cerr << "vykreslovani take selhalo" << std::endl; }
+            throw;
+        }
+
+        // Okno zmizi hned; zrusi se az po dobehnuti render vlakna (zanik
+        // zarizeni muze chvili trvat a okno by do te doby jen neodpovidalo).
+        window.hide();
+        renderThread.stopAndJoin();
+
+        // vyjimka z vykreslovani se preda volajicimu az po uklidu vlakna
+        renderThread.rethrowIfFailed();
     }
 
 }

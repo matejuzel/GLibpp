@@ -6,6 +6,9 @@
 // 3) Logika jako kroky (Host::LogicPipeline): priprava a prvni publikovani,
 //    poradi uvnitr kroku (vstup -> hra -> publikovani), cas kroku, ukonceni.
 // 4) Vyber obrazovky pro okno (Host::selectMonitor).
+// 5) Vlakno, ktere vlastni svuj objekt (Host::OwnedThread): tak zije
+//    vykreslovani - objekt vznikne, bezi i zanikne na svem vlakne, ridici
+//    vlakno se dozvi, ze je pripraven nebo ze selhal, a vzdy na nej pocka.
 //
 // Samotny Host::run (okno, vlakna, skutecne hodiny) test nema - potrebuje
 // okno; overuje se spustenim dema a prikladu. Spojeni logiky s vykreslovanim
@@ -14,16 +17,22 @@
 #define NOMINMAX          // jinak makra min/max z windows.h rozbiji std::min/std::max
 #include <windows.h>
 
+#include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <exception>
 #include <iostream>
+#include <memory>
 #include <sstream>
+#include <stdexcept>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "GameLogic.h"
 #include "LogicPipeline.h"
 #include "MonitorSelect.h"
+#include "OwnedThread.h"
 #include "Input.h"
 #include "LogicSnapshot.h"
 #include "ResourceManager.h"
@@ -386,6 +395,145 @@ namespace {
 
         check(pick(three, "\\\\.\\DISPLAY7") == L"\\\\.\\DISPLAY7", "obrazovka: jiny zapis se vraci jako jmeno zarizeni");
     }
+
+    // ---- 5) vlakno, ktere vlastni svuj objekt ----
+
+    // Co se s objektem delo a na kterem vlakne. Zije dele nez objekt i vlakno.
+    struct WorkerLog {
+        std::atomic<bool> created{ false };
+        std::atomic<bool> destroyed{ false };
+        std::atomic<bool> runEntered{ false };
+        std::atomic<bool> endedByStop{ false };   // telo skoncilo na zadost, ne vyprsenim pojistky
+        std::atomic<bool> stop{ false };
+        std::atomic<int> stopCalls{ 0 };
+        std::thread::id createdOn, ranOn, destroyedOn;
+    };
+
+    struct Worker {
+        WorkerLog& log;
+        bool throwInRun;
+
+        Worker(WorkerLog& log, bool throwInRun) : log(log), throwInRun(throwInRun)
+        {
+            log.createdOn = std::this_thread::get_id();
+            log.created = true;
+        }
+        ~Worker()
+        {
+            log.destroyedOn = std::this_thread::get_id();
+            log.destroyed = true;
+        }
+
+        // bezi, dokud neprijde stop; pojistka 3 s, aby chyba v testovanem kodu test nezasekla
+        void run()
+        {
+            log.ranOn = std::this_thread::get_id();
+            log.runEntered = true;
+            if (throwInRun) throw std::runtime_error("telo selhalo");
+
+            const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+            while (!log.stop && std::chrono::steady_clock::now() < deadline) std::this_thread::yield();
+            log.endedByStop = log.stop.load();
+        }
+    };
+
+    // ceka na podminku nejvys 3 s
+    template <typename Condition>
+    bool eventually(Condition&& condition)
+    {
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+        while (!condition()) {
+            if (std::chrono::steady_clock::now() >= deadline) return false;
+            std::this_thread::yield();
+        }
+        return true;
+    }
+
+    struct WorkerThread {
+        WorkerLog log;
+        Host::OwnedThread thread;
+
+        explicit WorkerThread(bool throwInCreate = false, bool throwInRun = false)
+            : thread(
+                [this, throwInCreate, throwInRun]() {
+                    if (throwInCreate) throw std::runtime_error("vznik selhal");
+                    return std::make_unique<Worker>(log, throwInRun);
+                },
+                [](Worker& worker) { worker.run(); },
+                [this]() { ++log.stopCalls; log.stop = true; })
+        {
+        }
+    };
+
+    std::string messageOf(Host::OwnedThread& thread, bool fromReady)
+    {
+        try {
+            if (fromReady) thread.waitUntilReady(); else thread.rethrowIfFailed();
+        }
+        catch (const std::exception& error) { return error.what(); }
+        return "";
+    }
+
+    void testOwnedThread()
+    {
+        const std::thread::id here = std::this_thread::get_id();
+
+        {
+            // bezny beh
+            WorkerThread w;
+            w.thread.waitUntilReady();
+            check(w.log.created, "vlakno: waitUntilReady se vrati az po vzniku objektu");
+            check(eventually([&] { return w.log.runEntered.load(); }), "vlakno: po vzniku objektu bezi telo");
+            check(!w.thread.failed(), "vlakno: bezici telo neni selhani");
+
+            w.thread.stopAndJoin();
+            check(w.log.endedByStop, "vlakno: stopAndJoin rekne telu, aby skoncilo");
+            check(w.log.destroyed, "vlakno: po stopAndJoin uz objekt neexistuje");
+            check(w.log.createdOn != here && w.log.ranOn == w.log.createdOn && w.log.destroyedOn == w.log.createdOn,
+                "vlakno: objekt vznikl, bezel i zanikl na jednom vlakne, a ne na ridicim");
+            check(messageOf(w.thread, false).empty() && !w.thread.failed(), "vlakno: po beznem konci neni co vyhodit");
+
+            // opakovane volani nic nerozbije (a destruktor ho zavola potreti)
+            w.thread.stopAndJoin();
+        }
+        {
+            // objekt se nepodari vytvorit
+            WorkerThread w(true, false);
+            check(messageOf(w.thread, true) == "vznik selhal", "vlakno: selhani pri vzniku vyhodi waitUntilReady na cekajicim vlakne");
+            w.thread.stopAndJoin();
+            check(!w.log.created && !w.log.runEntered, "vlakno: po selhani vzniku telo nebezi");
+            check(!w.thread.failed() && messageOf(w.thread, false).empty(), "vlakno: selhani vzniku neni selhani tela");
+        }
+        {
+            // telo vyhodi vyjimku
+            WorkerThread w(false, true);
+            w.thread.waitUntilReady();
+            check(eventually([&] { return w.thread.failed(); }), "vlakno: vyjimku z tela ohlasi failed()");
+            w.thread.stopAndJoin();
+            check(w.log.destroyed && w.log.destroyedOn == w.log.createdOn, "vlakno: i po vyjimce objekt zanikne na svem vlakne");
+            check(messageOf(w.thread, false) == "telo selhalo", "vlakno: vyjimku z tela vyhodi rethrowIfFailed znovu");
+        }
+        {
+            // zadost o konec driv, nez telo stihlo zacit
+            WorkerThread w;
+            w.thread.waitUntilReady();
+            w.thread.stopAndJoin();
+            check(w.log.destroyed && (!w.log.runEntered || w.log.endedByStop), "vlakno: stop hned po startu vlakno nezasekne");
+        }
+        {
+            // bez vyslovneho ukonceni: destruktor telo zastavi a na vlakno pocka
+            WorkerLog log;
+            {
+                Host::OwnedThread thread(
+                    [&log]() { return std::make_unique<Worker>(log, false); },
+                    [](Worker& worker) { worker.run(); },
+                    [&log]() { ++log.stopCalls; log.stop = true; });
+                thread.waitUntilReady();
+            }
+            check(log.destroyed && (!log.runEntered || log.endedByStop),
+                "vlakno: destruktor telo zastavi, pocka na vlakno a objekt je pryc");
+        }
+    }
 }
 
 namespace GLibppTests {
@@ -406,5 +554,8 @@ namespace GLibppTests {
 
         section("Host: vyber obrazovky");
         testSelectMonitor();
+
+        section("Host: vlakno, ktere vlastni svuj objekt");
+        testOwnedThread();
     }
 }

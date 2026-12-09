@@ -40,6 +40,10 @@ private:
 	int height;
 	bool maximized = false;
 
+	// okno zavrel uzivatel a nikdo to neodebral (viz WM_CLOSE) - pri zaniku okna
+	// se pak vlaknu posle WM_QUIT
+	bool quitOnDestroy = false;
+
 public:
 
 	WindowWin32(int width, int height, bool maximized) :
@@ -140,6 +144,12 @@ public:
 	void pollEvents() const noexcept;
 
 	void setKeyCallback(std::function<void(Core::KeyMap, bool)> cb) noexcept;
+	// Callback pri zadosti o zavreni okna (krizek, Alt+F4). Kdyz je nastaven,
+	// okno se pri zadosti NEZRUSI - jen to oznami a existuje dal, dokud
+	// nezanikne objekt WindowWin32. Volany tak stihne zastavit vlakno, ktere
+	// do okna kresli, driv nez okno zmizi. Bez callbacku se okno zrusi hned a
+	// vlaknu se posle WM_QUIT - takove okno proto nesmi pouzivat jine vlakno.
+	// Vola se na vlakne, ktere pumpuje zpravy okna, uvnitr zpracovani zpravy.
 	void setOnCloseCallback(std::function<void()> cb) noexcept;
 	void setOnResizeCallback(std::function<void(uint32_t, uint32_t)> cb) noexcept;
 
@@ -161,6 +171,10 @@ public:
 	uint32_t getClientWidth() const noexcept;
 	uint32_t getClientHeight() const noexcept;
 	void hideCursor() const noexcept;
+
+	// Schova okno z obrazovky; okno dal existuje (handle i DC plati), jen neni
+	// videt. Pro ukoncovani: okno zmizi hned, i kdyz se na jeho zruseni jeste ceka.
+	void hide() const noexcept { if (hwnd) ShowWindow(hwnd, SW_HIDE); }
 	void showCursor() const noexcept;
 
 	HDC getHDC() const noexcept { return hdc; }
