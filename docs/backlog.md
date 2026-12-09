@@ -3,7 +3,7 @@
 Evidence toho, co je potřeba udělat, aby se projekt posouval ke kvalitnímu enginu.
 Položky vycházejí z [analýzy z 8. 12. 2026](analyzy/2026-12-08-kvalita-a-architektura.md); sloupec *Zdroj* odkazuje na její nález nebo řádek tabulky chyb, kde je zdůvodnění.
 
-**Stav k:** 2026-12-09, commit `c387ad9`. Hotovo: Chyba-1, Chyba-4, Chyba-5, Chyba-8, Chyba-15, Build-6, Test-1, Test-2, Test-3, Test-6. Rozpracováno: Build-7.
+**Stav k:** 2026-12-09, commit `bb3bebe`. Hotovo: Chyba-1, Chyba-4, Chyba-5, Chyba-8, Chyba-15, Build-1, Build-6, Test-1, Test-2, Test-3, Test-6. Rozpracováno: Build-7.
 
 ## Jak backlog číst
 
@@ -24,12 +24,12 @@ Položky P1 bez závislostí – dají se dělat hned a nezávisle na sobě:
 
 | ID | Úkol |
 |---|---|
-| Build-1 | Jeden seznam include cest a společná nastavení |
+| Engine-9 | Rotující krychle jako druhé použití enginu |
 | Dokumentace-1 | Struktura a pravidla dokumentace |
 | Stabilita-1 | Rozhodnout a zapsat, jak se zachází s chybami a hlášením |
 
 Testové položky jsou podmínkou pro skoro všechno ve skupinách Engine a Registr; Test-1, Test-2, Test-3 a Test-6 už hotové jsou.
-`Build-1` je malý a odemyká `Engine-9` (rotující krychle), která má přijít co nejdřív.
+`Build-1` je hotový, takže `Engine-9` (rotující krychle) může začít; má přijít co nejdřív.
 Dokončením `Test-1` se uvolnily položky P2 `Engine-1`, `Engine-2`, `Engine-4` a `Registr-1`; z nich `Engine-4` (snímek jako krok s časem na vstupu) otevírá cestu k `Test-10`.
 
 ## Rozhodnutí, na která se čeká
@@ -45,7 +45,7 @@ Dokončením `Test-1` se uvolnily položky P2 `Engine-1`, `Engine-2`, `Engine-4`
 
 | ID | Úkol | Priorita | Závisí na | Zdroj | Stav |
 |---|---|---|---|---|---|
-| Build-1 | `Directory.Build.props`: jeden seznam include cest a společná nastavení pro všechny projekty (dnes na třech místech; s příklady by přibyla další) | P1 | – | nález 9 | otevřeno |
+| Build-1 | `Directory.Build.props`: jeden seznam include cest a společná nastavení pro všechny projekty (dnes na třech místech; s příklady by přibyla další) | P1 | – | nález 9 | hotovo 2026-12-09, commit `bb3bebe`: `Directory.Build.props` v kořeni repa drží seznam složek s hlavičkami enginu, společné volby překladače a linkeru pro x64 a toolset; projekty si nechávají jen seznam souborů, vlastní složky (aplikace `src/App`, testy svůj `src`) a část pro CUDA. Složka aplikace je schválně mimo společný seznam. Ověřeno porovnáním příkazů překladače a linkeru před změnou a po ní (Debug i Release, oba projekty): stejné až na pořadí voleb. CUDA build na tomto stroji ověřit nejde – po přenesení na stroj s Nvidií jednou přeložit |
 | Build-2 | Zapnout `/W4`, vyčistit 27 varování, potom `/WX` | P2 | Build-1 | metoda | otevřeno |
 | Build-3 | Kontrolní překlad: každá hlavička enginu samostatně a bez `src/App` v cestách. Výjimky (dnes `Renderer.h`) vypsat jmenovitě; jejich odstranění je kritérium Engine-3 | P2 | Build-1 | nález 1 | otevřeno |
 | Build-4 | CI na GitHubu: DIB build Debug i Release + testy. CUDA část CI nepřeloží, ověřuje se jen na stroji s Nvidií | P2 | Build-2 | – | otevřeno |
@@ -232,6 +232,7 @@ Věci, které se zvažovaly a zatím se dělat nemají. Vrátit se k nim má smy
 | 2026-12-08 | Test-1 nově závisí na Chyba-8; Chyba-8 zvýšena z P2 na P1 | Referenční obrázky pořízené s nejednotným vinutím primitiv by tu chybu zafixovaly a po její opravě by se musely pořizovat znovu |
 | 2026-12-08 | Chyba-8 hotovo; Test-1 je odblokovaný (Registr-5 na ní závisel také, dál čeká na Test-4). Přidána Chyba-16; do Test-1 doplněn řetěz orientace → normála → osvětlení | Sjednocena orientace trojúhelníků a opraven směr světla v Lambertově shaderu |
 | 2026-12-09 | Test-1 hotovo. Tím jsou odblokované Engine-1, Engine-2, Engine-4, Registr-1, Test-7 a Test-8; Engine-3, Registr-4, Registr-6, Registr-7, Stabilita-3, Funkce-4 a Test-10 čekají už jen na své další závislosti. Přidán Test-11 (úmyslné chyby pro starší sady testů); Test-7 rozšířen o to, co Test-1 nepokryl. Nezávislé review: bez chyby v enginu, zpřesněny kontroly a tvrzení v komentářích | Celou cestu mesh → pixely hlídá test bez okna s referenčními obrázky |
+| 2026-12-09 | Build-1 hotovo. Tím jsou odblokované Engine-9, Build-2, Build-3, Build-9 a Build-10 | Nastavení překladu je na jednom místě, nový projekt ho dostane sám |
 
 ## Jak backlog udržovat
 

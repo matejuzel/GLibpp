@@ -1,6 +1,6 @@
 ---
 name: glib-add-file
-description: Add a new .cpp/.h source file to the GLibpp build correctly - vcxproj entry, vcxproj.filters entry, AdditionalIncludeDirectories for new directories (both x64 configs), UTF-8 BOM. Use whenever creating a new source file in this repo.
+description: Add a new .cpp/.h source file to the GLibpp build correctly - vcxproj entry, vcxproj.filters entry, include directory for a new engine folder (one line in Directory.Build.props), UTF-8 BOM. Use whenever creating a new source file in this repo.
 ---
 
 # Přidání nového souboru do buildu (GLibpp)
@@ -21,7 +21,7 @@ MSBuild negloboje — každý soubor se přidává ručně na **čtyři** místa
 
 3. **`GLibpp/GLibpp.vcxproj.filters`** — přidej odpovídající entry s filtrem. Názvy filtrů jsou české (`Zdrojové soubory\Engine\Renderer` apod.) — okopíruj filtr od souseda ze stejného adresáře. Filters mají vliv jen na IDE, ale drž je konzistentní.
 
-4. **Nový adresář?** Přidej ho do `AdditionalIncludeDirectories` v **obou** `ItemDefinitionGroup` (`Debug|x64` **i** `Release|x64`) v `GLibpp.vcxproj`. Includes jsou **ploché** — kód píše `#include "NovySoubor.h"`, nikdy relativní cestu; bez include diru se soubor nenajde.
+4. **Nový adresář?** Přidej ho jedním řádkem do `GlibEngineIncludeDirs` v `Directory.Build.props` v kořeni repa — platí pak pro aplikaci, testy i příklady, do `.vcxproj` se nic nepíše. Includes jsou **ploché** — kód píše `#include "NovySoubor.h"`, nikdy relativní cestu; bez include diru se soubor nenajde.
 
 5. **Ověř buildem** (`Debug|x64`) — viz skill `verifier-gui`.
 
