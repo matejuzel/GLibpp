@@ -235,15 +235,16 @@ Do not add new demo knowledge to the engine, and do not make an application reac
 
 ### Keep `docs/schema/aplikace.html` in step with the code
 
-`docs/schema/aplikace.html` is the diagram of how the app is put together (four tabs: layers and dependencies, threads and shared data, the path of one frame, the asset lifecycle). **After every code change, check whether it still tells the truth, and if not, update it in the same change** — a diagram that lies is worse than none. Most changes need nothing (bug fixes, shader math, tuning, tests). Edit it when a change:
+`docs/schema/aplikace.html` is the diagram of how the app is put together (five tabs: layers and dependencies, threads and shared data, the path of one frame, the asset lifecycle, and the whole run as three thread lanes with their loops and calls). **After every code change, check whether it still tells the truth, and if not, update it in the same change** — a diagram that lies is worse than none. Most changes need nothing (bug fixes, shader math, tuning, tests). Edit it when a change:
 
 - adds, removes, renames or moves a module, a key class or a file named in a block — tab 1 blocks and the `M` object in the page's `<script>` (per-module description, files, notes);
 - adds or removes an `#include` that crosses modules — tab 1 matrix. Regenerate it with `& "docs\schema\zavislosti.ps1"`, which prints the `E` object ready to paste plus line counts per module for the block labels;
 - changes what crosses between the threads, who owns what, or the start-up / shutdown order — tab 2;
 - changes the steps of a logic tick or a rendered frame — tab 3;
 - changes how assets are loaded, registered, uploaded to a backend or drawn — tab 4;
+- changes what a thread calls during start-up, inside its loop or during shutdown, or what one thread hands to another — tab 5 (the lanes name real functions, so a rename there needs an edit too);
 - **fixes one of the marked problems** (red = problem, amber = note; in tab 1 also the `BAD` / `NOTE` maps and the numbered arrows) — remove the mark, and add one when a change knowingly introduces a new cross-layer dependency.
 
-Also bump the commit and date in the page's intro, and open the file in a browser to check it still renders (it is a single static file, no build). Do not skip this after touching the `<script>` data: one stray bracket stops the whole script, and the page then shows the blocks but an empty dependency matrix and dead click targets. In the summary of the change, say whether the diagram was updated or why it did not need to be.
+Also bump the commit and date in the page's intro, and open the file in a browser to check it still renders (it is a single static file, no build; a tab opens directly with `#p1` … `#p5` at the end of the address, which also works for a headless screenshot). Do not skip this after touching the `<script>` data: one stray bracket stops the whole script, and the page then shows the blocks but an empty dependency matrix and dead click targets. In the summary of the change, say whether the diagram was updated or why it did not need to be.
 
 `App.h` contains `if (0)` / `if (false)` scratch blocks used as ad-hoc debug probes. They're intentional; leave them unless asked.

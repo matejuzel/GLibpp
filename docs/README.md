@@ -34,7 +34,7 @@ Dokumentace se píše zároveň s kódem jako ručně psané HTML stránky stejn
 
 | Dokument | Obsah |
 |---|---|
-| [Schéma aplikace](schema/aplikace.html) | Vrstvy a závislosti modulů, vlákna a sdílená data, cesta jednoho snímku, životní cyklus assetů. Otevři v prohlížeči. |
+| [Schéma aplikace](schema/aplikace.html) | Vrstvy a závislosti modulů, vlákna a sdílená data, cesta jednoho snímku, životní cyklus assetů a průchod celým během po vláknech (smyčky, volání, co si vlákna předávají). Otevři v prohlížeči. |
 | [`zavislosti.ps1`](schema/zavislosti.ps1) | Skript, který z `#include` spočítá závislosti mezi moduly a vypíše data pro matici ve schématu. |
 
 Schéma se udržuje spolu s kódem: kdy a co v něm upravit, říká oddíl *Keep `docs/schema/aplikace.html` in step with the code* v `CLAUDE.md`.

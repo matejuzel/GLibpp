@@ -126,6 +126,33 @@
   .stage h3 { font-size: 16px; margin: 2px 0 8px; }
   .stage ul { margin: 0; padding-left: 18px; } .stage li { margin-bottom: 4px; }
   .stage .warn { margin-top: 8px; padding: 8px 10px; border-radius: 8px; background: var(--bad-soft); color: var(--bad); font-size: 13.5px; }
+
+  /* ---- pohled 5: průchod vlákny ---- */
+  .sw3 { display: grid; grid-template-columns: 1fr 1fr 1fr; column-gap: 18px; row-gap: 10px; align-items: start; }
+  @media (max-width: 900px) { .sw3 { grid-template-columns: 1fr; } .sw3 > * { grid-column: 1 !important; } }
+  .sw3 .lh { background: var(--card); border: 1px solid var(--line); border-top: 4px solid var(--muted); border-radius: 10px; padding: 10px 12px; }
+  .sw3 .lh b { display: block; font-size: 16px; } .sw3 .lh small { color: var(--muted); font-size: 13px; }
+  .sw3 .lh.w, .sw3 .st.w, .sw3 .lp.w { grid-column: 1; } .sw3 .lh.l, .sw3 .st.l, .sw3 .lp.l { grid-column: 2; } .sw3 .lh.r, .sw3 .st.r, .sw3 .lp.r { grid-column: 3; }
+  .sw3 .lh.w { border-top-color: var(--window); } .sw3 .lh.l { border-top-color: var(--logic); } .sw3 .lh.r { border-top-color: var(--render); }
+  .sw3 .ph { grid-column: 1 / -1; font-size: 12.5px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted);
+             border-top: 1px dashed var(--line); padding-top: 10px; margin-top: 6px; }
+  .sw3 .st { background: var(--card); border: 1px solid var(--line); border-left: 5px solid var(--muted); border-radius: 8px; padding: 9px 12px; }
+  .sw3 .st.w { border-left-color: var(--window); } .sw3 .st.l { border-left-color: var(--logic); } .sw3 .st.r { border-left-color: var(--render); }
+  .sw3 .st > b, .sw3 .lp > b { display: block; margin-bottom: 3px; }
+  .sw3 .lp { border: 2px dashed var(--muted); border-radius: 10px; padding: 10px 12px; background: var(--soft); }
+  .sw3 .lp.w { border-color: var(--window); } .sw3 .lp.l { border-color: var(--logic); } .sw3 .lp.r { border-color: var(--render); }
+  .sw3 .lp .rate { color: var(--muted); font-size: 13px; margin-bottom: 6px; }
+  .sw3 ul.calls { list-style: none; margin: 4px 0 0; padding: 0; font-size: 13.5px; }
+  .sw3 ul.calls ul { list-style: none; margin: 2px 0 2px 6px; padding-left: 12px; border-left: 2px solid var(--line); }
+  .sw3 ul.calls li { margin: 3px 0; }
+  .sw3 ul.calls .why { color: var(--muted); }
+  .sw3 .wire { display: flex; align-items: center; gap: 8px; color: var(--shared); font-size: 13px; font-weight: 600; white-space: nowrap; }
+  .sw3 .wire .ln { flex: 1; min-width: 16px; border-top: 2px solid var(--shared); }
+  .sw3 .wire .hd { font-size: 12px; line-height: 1; }
+  .sw3 .wire.wl { grid-column: 1 / 3; } .sw3 .wire.lr { grid-column: 2 / 4; } .sw3 .wire.wr { grid-column: 1 / 4; }
+  .sw3 .wire.in { padding: 0 16%; }      /* od stredu pruhu ke stredu pruhu */
+  .sw3 .wire.wr.in { padding: 0 11%; }
+  .sw3 .note5 { grid-column: 1 / -1; color: var(--muted); font-size: 13.5px; }
   a { color: var(--logic); }
   .foot { margin-top: 34px; color: var(--muted); font-size: 13px; border-top: 1px solid var(--line); padding-top: 12px; }
 </style>
@@ -143,6 +170,7 @@ která analýza označila za problém. Kliknutím na blok nebo buňku matice se 
   <button role="tab" aria-selected="false" data-view="v2">2 · Vlákna a sdílená data</button>
   <button role="tab" aria-selected="false" data-view="v3">3 · Cesta jednoho snímku</button>
   <button role="tab" aria-selected="false" data-view="v4">4 · Životní cyklus assetů</button>
+  <button role="tab" aria-selected="false" data-view="v5">5 · Průchod vlákny</button>
 </div>
 
 <!-- ======================= 1: VRSTVY ======================= -->
@@ -362,11 +390,171 @@ která analýza označila za problém. Kliknutím na blok nebo buňku matice se 
   </div>
 </section>
 
+<!-- ======================= 5: PRŮCHOD VLÁKNY ======================= -->
+<section class="view" id="v5" hidden>
+  <p>Celý běh programu po vláknech: tři pruhy vedle sebe, čas běží shora dolů. Plný rámeček je jednorázový krok, čárkovaný rámeček
+  smyčka; odsazené řádky jsou volání uvnitř volání. Fialové šipky jsou jediná místa, kde si vlákna něco předávají.</p>
+
+  <div class="sw3">
+    <div class="lh w"><b>Vlákno okna (hlavní)</b><small>volá <code>Host::run</code> · běžná priorita · spí, dokud nepřijde zpráva</small></div>
+    <div class="lh l"><b>Vlákno logiky</b><small><code>Host::OwnedThread</code> · priorita HIGHEST · pevných 60 kroků za sekundu</small></div>
+    <div class="lh r"><b>Render vlákno</b><small><code>Host::OwnedThread</code> · priorita ABOVE_NORMAL · tak rychle, jak stačí</small></div>
+
+    <div class="ph">A · Start</div>
+
+    <div class="st w"><b>Vstup do programu</b>
+      <ul class="calls">
+        <li><code>main</code>
+          <ul><li><code>AppConfig::loadOrCreate</code> <span class="why">– glibpp.ini</span></li>
+              <li><code>App::initialize</code> <span class="why">– konfigurace → <code>DemoGame</code> a <code>Host::Settings</code></span></li>
+              <li><code>App::run</code> → <code>Host::run&lt;Device, Game&gt;</code></li></ul></li>
+      </ul></div>
+
+    <div class="st w"><b>Okno</b>
+      <ul class="calls">
+        <li><code>WindowWin32::build</code> <span class="why">– obrazovku vybere <code>selectMonitor</code></span></li>
+        <li>callbacky: klávesy, ztráta fokusu, změna velikosti, zavření</li>
+        <li><code>registerRawInputDevices</code></li>
+        <li><code>OwnedThread logicThread(…)</code> <span class="why">– spustí vlákno logiky</span></li>
+      </ul></div>
+    <div class="wire wl in"><span class="ln"></span><span>start vlákna</span><span class="ln"></span><span class="hd">▶</span></div>
+
+    <div class="st l"><b>Příprava hry</b>
+      <ul class="calls">
+        <li><code>LogicPipeline::start</code>
+          <ul><li><code>Game::setup(context, state)</code> <span class="why">– registrace meshů, textur a instancí do <code>ResourceManager</code>, počáteční stav</span></li>
+              <li><code>publish</code> <span class="why">– první stav s časem 0</span></li></ul></li>
+        <li><code>OwnedThread renderThread(…)</code> <span class="why">– spustí render vlákno</span></li>
+      </ul></div>
+    <div class="wire lr in"><span class="ln"></span><span>start vlákna</span><span class="ln"></span><span class="hd">▶</span></div>
+
+    <div class="st r"><b>Vznik zařízení a nahrání assetů</b>
+      <ul class="calls">
+        <li><code>Renderer(…)</code>
+          <ul><li><code>Device(window)</code></li>
+              <li><code>FramePipeline(…)</code> <span class="why">– <code>targetCreate</code> pro barvu a hloubku</span></li></ul></li>
+        <li><code>Renderer::uploadResources</code>
+          <ul><li><code>resources.freeze()</code></li>
+              <li><code>device.meshRegister</code>, <code>device.textureRegister</code> <span class="why">– pro každý asset</span></li></ul></li>
+      </ul></div>
+    <div class="wire lr in"><span class="hd">◀</span><span class="ln"></span><span>připraveno / selhalo</span><span class="ln"></span></div>
+
+    <div class="st l"><b>Hodiny logiky</b>
+      <ul class="calls">
+        <li><code>renderThread.waitUntilReady()</code> <span class="why">– čeká logika, ne vlákno okna</span></li>
+        <li><code>TimeManager(logicHz, true)</code> <span class="why">– společný počátek času</span></li>
+        <li><code>running.start()</code></li>
+      </ul></div>
+    <div class="st r"><b>Hodiny vykreslování</b>
+      <ul class="calls">
+        <li><code>Renderer::runLoop</code>
+          <ul><li><code>TimeManager(logicHz, true)</code></li>
+              <li><code>control.running.start()</code></li></ul></li>
+      </ul></div>
+
+    <div class="ph">B · Běh – tři smyčky zároveň</div>
+
+    <div class="lp w"><b>↻ Smyčka zpráv</b>
+      <div class="rate">dokud vlákno logiky neskončí</div>
+      <ul class="calls">
+        <li><code>Signal::waitForSignalOrMessages</code> <span class="why">– spí, dokud nepřijde zpráva nebo konec logiky</span></li>
+        <li><code>window.pollEvents()</code> → <code>WindowProc</code> → <code>handleMessage</code>
+          <ul><li><code>WM_INPUT</code> → <code>Keyboard::setKeyState</code></li>
+              <li><code>WM_KILLFOCUS</code> → <code>Keyboard::releaseAll</code></li>
+              <li><code>WM_SIZE</code> → <code>resizeRequest.set</code></li>
+              <li><code>WM_CLOSE</code> → <code>running.stop()</code></li>
+              <li><code>WM_CUSTOM_SET_TITLE</code> → <code>SetWindowText</code></li></ul></li>
+        <li><span class="why">Při tažení okna nebo změně velikosti drží Windows tohle vlákno ve vlastní smyčce. Druhé dvě smyčky běží dál.</span></li>
+      </ul></div>
+
+    <div class="lp l"><b>↻ Smyčka pevného kroku</b>
+      <div class="rate">60× za sekundu · <code>while (running)</code></div>
+      <ul class="calls">
+        <li><code>timer.tickAndDispatchAction</code> <span class="why">– tolik kroků, kolik jich od minula uběhlo (obvykle 1)</span>
+          <ul><li><code>LogicPipeline::step(dt, tickTime)</code>
+            <ul><li><code>Keyboard::update()</code> <span class="why">– zmrazí vstup pro krok</span></li>
+                <li><code>Game::update(state, step)</code> <span class="why">– demo: plyn, rejd, <code>Car::run</code>, kamera; ESC → <code>requestQuit</code></span></li>
+                <li><code>publish(tickTime)</code> <span class="why">– kopie stavu do trojitého bufferu</span></li></ul></li></ul></li>
+        <li><code>quitRequested()</code> nebo <code>renderThread.failed()</code> → <code>running.stop()</code></li>
+        <li><code>timer.waitUntilNextStep()</code> <span class="why">– spánek a krátké dočekání</span></li>
+      </ul></div>
+
+    <div class="lp r"><b>↻ Smyčka snímků</b>
+      <div class="rate">každý snímek · <code>while (control.running)</code> · takt dává obrazovka</div>
+      <ul class="calls">
+        <li><code>resizeRequest.consume</code> → <code>FramePipeline::resize</code></li>
+        <li><code>timer.tickAndFlush()</code>, <code>sinceStart()</code></li>
+        <li><code>FramePipeline::step(now)</code>
+          <ul><li><code>update_reader()</code> <span class="why">– nový stav do historie</span></li>
+              <li><code>selectSnapshotPair</code> → <code>Slerp(starší, novější, alfa)</code></li>
+              <li><code>Game::buildDrawList(list, stav, frameInfo)</code></li>
+              <li><code>submitDrawList</code>
+                <ul><li><code>device.clear</code>, <code>drawMesh</code>, <code>drawMeshBatch</code>, <code>drawAxis</code></li>
+                    <li><code>targetCopyColor</code>, <code>targetCopyDepthGray</code></li></ul></li></ul></li>
+        <li><code>device.present()</code> <span class="why">– obraz do okna</span></li>
+        <li>1× za sekundu: <code>postMessageSetTitle</code>, výpis ořezů interpolace</li>
+        <li><code>DwmFlush()</code> <span class="why">– počká na další kompozici</span></li>
+      </ul></div>
+
+    <div class="note5">Co si smyčky předávají (nic z toho nikdy nečeká na druhou stranu):</div>
+    <div class="wire wl in"><span class="ln"></span><span>stav kláves (<code>Keyboard</code>) · zavření okna (<code>running.stop</code>)</span><span class="ln"></span><span class="hd">▶</span></div>
+    <div class="wire wr in"><span class="ln"></span><span>nová velikost okna (<code>ResizeRequest</code>)</span><span class="ln"></span><span class="hd">▶</span></div>
+    <div class="wire lr in"><span class="ln"></span><span>stav světa s časem kroku (<code>LogicSnapshotBuffer</code>)</span><span class="ln"></span><span class="hd">▶</span></div>
+    <div class="wire wr in"><span class="hd">◀</span><span class="ln"></span><span>obraz do okna · text titulku</span><span class="ln"></span></div>
+
+    <div class="ph">C · Konec</div>
+
+    <div class="st w"><b>Zavření okna…</b>
+      <ul class="calls">
+        <li><code>WM_CLOSE</code> → <code>running.stop()</code> <span class="why">– okno se tím neruší</span></li>
+      </ul></div>
+    <div class="st l"><b>…nebo žádost hry</b>
+      <ul class="calls">
+        <li><code>LogicStep::requestQuit</code> <span class="why">– v demu i v Krychli po ESC</span></li>
+      </ul></div>
+
+    <div class="st l"><b>Smyčka logiky skončí</b>
+      <ul class="calls">
+        <li><code>window.hide()</code> <span class="why">– okno zmizí hned</span></li>
+        <li><code>renderThread.stopAndJoin()</code>
+          <ul><li><code>control.running.stop()</code></li>
+              <li><code>join</code> <span class="why">– čeká na render vlákno</span></li></ul></li>
+      </ul></div>
+    <div class="wire lr in"><span class="ln"></span><span>zastav se</span><span class="ln"></span><span class="hd">▶</span></div>
+
+    <div class="st r"><b>Konec vykreslování</b>
+      <ul class="calls">
+        <li>smyčka snímků doběhne</li>
+        <li><code>~Renderer</code> → <code>~Device</code> <span class="why">– zařízení zaniká na svém vlákně</span></li>
+      </ul></div>
+    <div class="wire lr in"><span class="hd">◀</span><span class="ln"></span><span>vlákno doběhlo</span><span class="ln"></span></div>
+
+    <div class="st l"><b>Konec vlákna logiky</b>
+      <ul class="calls">
+        <li><code>renderThread.rethrowIfFailed()</code> <span class="why">– chyba z vykreslování jde dál</span></li>
+        <li><code>onFinished</code> → <code>Signal::set()</code></li>
+      </ul></div>
+    <div class="wire wl in"><span class="hd">◀</span><span class="ln"></span><span>logika končí</span><span class="ln"></span></div>
+
+    <div class="st w"><b>Úklid</b>
+      <ul class="calls">
+        <li><code>logicThread.stopAndJoin()</code></li>
+        <li><code>logicThread.rethrowIfFailed()</code> <span class="why">– chyba se vyhodí volajícímu</span></li>
+        <li><code>~ResourceManager</code></li>
+        <li><code>~WindowWin32</code> → <code>DestroyWindow</code> <span class="why">– okno ruší vlákno, které ho vytvořilo</span></li>
+      </ul></div>
+
+    <div class="note5">Když kterýkoli krok selže výjimkou (okno, <code>Game::setup</code>, vznik zařízení, <code>Game::update</code>, vykreslování), běh projde částí C stejně
+    a výjimka se vyhodí na vlákně okna volajícímu <code>Host::run</code>. Výjimkou jsou funkce zařízení označené <code>noexcept</code>: nepovedený vznik nebo změna velikosti
+    targetu okna ukončí proces (backlog <code>Chyba-3</code>).</div>
+  </div>
+</section>
+
 <div class="foot">
-  Závislosti v pohledu 1 jsou spočítané z direktiv <code>#include</code> ve všech souborech pod <code>GLibpp/src</code> skriptem <code>docs/schema/zavislosti.ps1</code> (40 závislostí mezi moduly; <code>main.cpp</code> v matici není).
+  Závislosti v pohledu 1 jsou spočítané z direktiv <code>#include</code> ve všech souborech pod <code>GLibpp/src</code> skriptem <code>docs/schema/zavislosti.ps1</code> (45 závislostí mezi moduly; <code>main.cpp</code> v matici není).
   Počty řádků zahrnují komentáře. Červeně označená místa jsou nálezy analýzy z 8. 12. 2026 po nezávislém přezkoumání dvěma dalšími čteními kódu.
   Popis chování vychází ze čtení kódu, aplikace kvůli němu spouštěna nebyla. CUDA část se na stroji, kde soubor vznikl, nepřekládá.
-  Konkrétní záložku lze otevřít adresou končící <code>#p1</code> až <code>#p4</code>.
+  Konkrétní záložku lze otevřít adresou končící <code>#p1</code> až <code>#p5</code>.
   Zdůvodnění nálezů a doporučené pořadí prací: <a href="../analyzy/2026-12-08-kvalita-a-architektura.md">analýza z 8. 12. 2026</a>; přehled dokumentace: <a href="../README.md">docs/README.md</a>.
 </div>
 </div>
@@ -380,10 +568,10 @@ která analýza označila za problém. Kliknutím na blok nebo buňku matice se 
     document.querySelectorAll('.view').forEach(function (v) { v.hidden = v.id !== id; });
   }
   tabs.forEach(function (t) {
-    // v adrese je "p1".."p4", ne id sekce - jinak by prohlizec na sekci odroloval a schoval zahlavi
+    // v adrese je "p1".."p5", ne id sekce - jinak by prohlizec na sekci odroloval a schoval zahlavi
     t.addEventListener('click', function () { showView(t.dataset.view); history.replaceState(null, '', '#p' + t.dataset.view.slice(1)); });
   });
-  if (/^#p[1-4]$/.test(location.hash)) showView('v' + location.hash.slice(2));
+  if (/^#p[1-5]$/.test(location.hash)) showView('v' + location.hash.slice(2));
 
   function el(tag, text, cls) {
     var e = document.createElement(tag);
