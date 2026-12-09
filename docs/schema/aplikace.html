@@ -135,7 +135,7 @@
 
 <h1>GLibpp – schéma aplikace</h1>
 <p class="lead">Jak je softwarový renderer poskládaný, co na čem závisí a kudy teče jeden snímek.
-Zachycuje <strong>současný stav</strong> kódu (commit <code>0e47c09</code>, 9. 12. 2026) a červeně vyznačuje místa,
+Zachycuje <strong>současný stav</strong> kódu (commit <code>c387ad9</code>, 9. 12. 2026) a červeně vyznačuje místa,
 která analýza označila za problém. Kliknutím na blok nebo buňku matice se pod schématem zobrazí podrobnosti.</p>
 
 <div class="tabs" role="tablist">
@@ -393,7 +393,7 @@ která analýza označila za problém. Kliknutím na blok nebo buňku matice se 
       n: [['bad', 'DeviceBase drží WindowWin32&, přestože okno potřebuje jen present.'], ['note', 'Hlavičky nejsou soběstačné – fungují jen díky pořadí includů (DeviceBase.h používá WindowWin32 a DeviceContext, aniž je includuje).'], ['note', 'Typy z DeviceTraits (GpuBuffer3D apod.) nikdo nepoužívá.']] },
     bdib: { t: 'Backend / DIB', d: 'Výchozí backend: celá rasterizace na CPU do paměti, kterou Windows umí zkopírovat do okna.',
       f: ['DeviceDIB.h (869 ř.) – residency, vertex stage, ořezávání, clear, present, capture', 'RasterizerDIB.h – hranové funkce, hloubkový test, výběr shaderu', 'DeviceTargetDIB.h – barevný target (DIB sekce), hloubkový target, textura', 'RipMapDIB.h – filtrační úrovně textur', 'Shaders/ – Solid, Lambert, UvDebug, Textured, TexturedBilinear, TexturedAniso, TexturedLit'],
-      n: [['bad', 'DeviceDIB.h spojuje devět různých zodpovědností.'], ['bad', 'rasterizeMesh (vertex stage + ořezávání + hloubka + shadery dohromady) nemá žádný test. Napsat by šel už dnes: okno se jen uloží a použije ho až present.'], ['note', 'DeviceTargetDIB jsou tři různé věci v jedné třídě, rozlišené příznaky.'], ['note', 'Kreslení os a ořez úsečky jsou zkopírované do DeviceCUDA.h.']] },
+      n: [['bad', 'DeviceDIB.h spojuje devět různých zodpovědností.'], ['note', 'Celou cestu mesh → pixely (vertex stage, ořezávání, hloubka, shadery) hlídá test_device.cpp: zařízení běží bez okna, kontroly jsou spočítané z kontraktu a doplněné referenčními obrázky.'],['note', 'DeviceTargetDIB jsou tři různé věci v jedné třídě, rozlišené příznaky.'], ['note', 'Kreslení os a ořez úsečky jsou zkopírované do DeviceCUDA.h.']] },
     bcuda: { t: 'Backend / CUDA', d: 'Volitelný backend na GPU. Překládá se jen na stroji s CUDA Toolkitem 13.1; obraz se z GPU přenáší zpět a vykreslí do okna.',
       f: ['DeviceCUDA.h (732 ř.) – protějšek DeviceDIB', 'RasterizerCUDA.cu (856 ř.) – kernely', 'RegistryCUDA.h, DeviceTargetCUDA.h, CudaUtil.h (CudaBuffer)', 'InstantiateCUDA.cpp – vynutí překlad šablon i při výchozím DIB'],
       n: [['bad', 'Sdílené shadery a RipMapDIB.h includuje z adresáře DIB/.'], ['bad', 'Registrace meshů a textur je kopie kódu z DIB.']] },

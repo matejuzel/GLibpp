@@ -3,7 +3,7 @@
 Evidence toho, co je potřeba udělat, aby se projekt posouval ke kvalitnímu enginu.
 Položky vycházejí z [analýzy z 8. 12. 2026](analyzy/2026-12-08-kvalita-a-architektura.md); sloupec *Zdroj* odkazuje na její nález nebo řádek tabulky chyb, kde je zdůvodnění.
 
-**Stav k:** 2026-12-09, commit `0e47c09`. Hotovo: Chyba-1, Chyba-4, Chyba-5, Chyba-8, Chyba-15, Build-6, Test-2, Test-3, Test-6. Rozpracováno: Build-7.
+**Stav k:** 2026-12-09, commit `c387ad9`. Hotovo: Chyba-1, Chyba-4, Chyba-5, Chyba-8, Chyba-15, Build-6, Test-1, Test-2, Test-3, Test-6. Rozpracováno: Build-7.
 
 ## Jak backlog číst
 
@@ -26,11 +26,11 @@ Položky P1 bez závislostí – dají se dělat hned a nezávisle na sobě:
 |---|---|
 | Build-1 | Jeden seznam include cest a společná nastavení |
 | Dokumentace-1 | Struktura a pravidla dokumentace |
-| Test-1 | Referenční obrázky z `DeviceDIB` bez okna |
 | Stabilita-1 | Rozhodnout a zapsat, jak se zachází s chybami a hlášením |
 
-Testové položky jsou podmínkou pro skoro všechno ve skupinách Engine a Registr; Test-2, Test-3 a Test-6 už hotové jsou.
+Testové položky jsou podmínkou pro skoro všechno ve skupinách Engine a Registr; Test-1, Test-2, Test-3 a Test-6 už hotové jsou.
 `Build-1` je malý a odemyká `Engine-9` (rotující krychle), která má přijít co nejdřív.
+Dokončením `Test-1` se uvolnily položky P2 `Engine-1`, `Engine-2`, `Engine-4` a `Registr-1`; z nich `Engine-4` (snímek jako krok s časem na vstupu) otevírá cestu k `Test-10`.
 
 ## Rozhodnutí, na která se čeká
 
@@ -83,16 +83,17 @@ Musí existovat dřív, než začnou refaktory ve skupinách Engine a Registr.
 
 | ID | Úkol | Priorita | Závisí na | Zdroj | Stav |
 |---|---|---|---|---|---|
-| Test-1 | Referenční obrázky: malá scéna vykreslená přes `DeviceDIB` bez okna (zařízení jde vytvořit už dnes) a porovnaná s uloženým obrazem. Pokryje vertex stage, ořezávání, hloubku a shadery dohromady. Musí obsáhnout i řetěz, který dnes žádný test neprochází celý: pořadí vrcholů → plochá normála v backendu → osvětlený pixel (stěna krychle čelem ke kameře plně osvětlená, Lambert i `TexturedLit`) | P1 | Chyba-8 | nález 5 | otevřeno |
+| Test-1 | Referenční obrázky: malá scéna vykreslená přes `DeviceDIB` bez okna (zařízení jde vytvořit už dnes) a porovnaná s uloženým obrazem. Pokryje vertex stage, ořezávání, hloubku a shadery dohromady. Musí obsáhnout i řetěz, který dnes žádný test neprochází celý: pořadí vrcholů → plochá normála v backendu → osvětlený pixel (stěna krychle čelem ke kameře plně osvětlená, Lambert i `TexturedLit`) | P1 | Chyba-8 | nález 5 | hotovo 2026-12-09, commit `c387ad9`: `test_device.cpp`, 62 kontrol (z toho 3 ověřují jen model promítání v testu a 1 ukládání PNG). Zařízení běží bez okna (okno se jen předá, nikdy se nestaví). Každá scéna má kontroly spočítané z kontraktu (poloha a barva plochy, viditelnost, texel pod pixelem, řez near rovinou na obrazovce, souvislost terénu) a k tomu referenční obrázek jako hlídač změny; pět obrázků leží v `GLibppTests/reference/`, pomocný kód v `ReferenceImage.h`, změna se přijímá přepínačem `--update-references`. Obrazy vycházejí na bit stejně v Debug i Release, protože scény nepoužívají `sin`/`cos`/`tan`; na druhém stroji ověřeno není. 18 úmyslných chyb v `mutace.ps1`; jedna z nich odhalila slepé místo scény (near rovina ve vzdálenosti 1 skryla chybějící perspektivní korekci), scéna je upravená. Po nezávislém review doplněn svislý posun viewportu, osy ve viewportu, view matice ve vypočtených kontrolách a scéna, kde je řez near rovinou vidět. Chyba v enginu se nenašla. Nepokryto: viz Test-7 |
 | Test-2 | Testy datových struktur: `ZeroAllocTripleBuffer`, `ZeroAllocStateHistory`, `AtomicMailbox`, `StableRegistry`, `RunState` | P1 | – | mezery v testech | hotovo 2026-12-08, commit `27ddf1a`: 73 kontrol v `test_datastruct.cpp`; průkaznost hlídá `GLibppTests/mutace.ps1` (14 úmyslných chyb, všechny zachyceny) |
 | Test-3 | Výběr dvojice stavů a výpočet alfy vytáhnout z `Renderer::runLoop` do čisté funkce a otestovat (start, zpoždění, duplicitní značky) | P1 | – | nález 9 | hotovo 2026-12-08, commit `0d01fec`: `Core::selectSnapshotPair` v `SnapshotInterpolation.h`, 30 kontrol v `test_interpolation.cpp`, 8 úmyslných chyb v `mutace.ps1` (další 2 pro `size()` historie). Při tom nalezena a opravena Chyba-15 |
 | Test-4 | Přidat `ObjLoader` do testovacího projektu: záporné indexy, tvary `v/vt/vn`, vějíř, CRLF, chybné vstupy | P2 | – | mezery v testech | otevřeno |
 | Test-5 | Testy `BicycleModel`, `Car` a `Camera`: brzda bez přestřelení, interpolace přes hranici úhlu, konečná ICR matice | P2 | – | mezery v testech | otevřeno |
 | Test-6 | Přehrání draw listu a slučování do dávek vytáhnout jako samostatnou funkci a otestovat proti falešnému zařízení | P1 | – | nález 9 | hotovo 2026-12-08, commit `8b79b38`: `Render::submitDrawList` v `DrawListSubmit.h`, 31 kontrol v `test_drawlist.cpp` (včetně 300 náhodných scénářů), 15 úmyslných chyb v `mutace.ps1`. `MeshDrawItem` má vlastní hlavičku. Nově: úsek delší než pracovní pole dávky se rozdělí, místo aby se spoléhalo na velikost pole u volajícího |
-| Test-7 | Doplňky: `M·M⁻¹ ≈ I`, shadery `TexturedLit` a `TexturedBilinear`, ořez sousedních trojúhelníků přes near rovinu až do rasterizace | P3 | Test-1 | mezery v testech | otevřeno |
+| Test-7 | Doplňky: `M·M⁻¹ ≈ I`, shadery `TexturedLit` a `TexturedBilinear`, ořez sousedních trojúhelníků přes near rovinu až do rasterizace. Scény z Test-1 tohle nehlídají: řez podlahy i terénu leží mimo obraz a scéna se stěnou má jen dva trojúhelníky, takže prasklina mezi oříznutými sousedy (kanonické pořadí v `clipIntersect`) by v obraze vidět nebyla; bitovou shodu řezu hlídá jen `test_clipping.cpp`. Co dál Test-1 na cestě přes zařízení nepokryl: kreslení do textury (`textureTargetGet` + `SetFramebuffer`), drátěný model a osy vyčnívající z obrazu, far rovina, filtry `TexturedBilinear` a `TexturedAniso`, shader `UvDebug` (uniformy z viewportu), zastaralý handle textury, obsah kopie hloubky po pixelech | P3 | Test-1 | mezery v testech | otevřeno |
 | Test-8 | (Nvidia) Sestavení trojúhelníku a pořadí atomického minima jako sdílený kód testovatelný na hostiteli; srovnání CUDA proti DIB s tolerancí | P3 | Test-1 | mezery v testech | otevřeno |
 | Test-9 | `AppConfig`: chybějící soubor se vytvoří s výchozími hodnotami a zapsaný soubor se načte zpět se stejnými hodnotami (`save` → `parse`). Výběr obrazovky (`smallest`, `primary`, `secondary`, index, jméno) vytáhnout z `App` jako čistou funkci nad seznamem monitorů a otestovat | P2 | – | dotaz autora 2026-12-08 | otevřeno |
 | Test-10 | Test celé cesty bez okna: publikované stavy → krok snímku → pixely. Pokryje napojení ve smyčce rendereru (příjem stavu, historie, výběr dvojice, `Slerp`, kreslení), které dnes žádný test nespouští a ověřuje se jen ručně na běžící aplikaci | P2 | Engine-4, Test-1 | mezera zjištěná při Test-3 | otevřeno |
+| Test-11 | Úmyslné chyby (`mutace.ps1`) pro starší sady testů, které vznikly před pravidlem o průkaznosti a žádnou mutaci nemají: rasterizér (pravidlo top-left, mřížka 1/256 px, hloubkový test), ořezávání, shadery, textury a RIP-mapy, matematika, konfigurace. Co mutace nezachytí, je díra v testech a doplní se kontrola | P2 | – | zjištěno při Test-1 | otevřeno |
 
 ## Stabilita – vlákna, chyby, hlášení
 
@@ -230,6 +231,7 @@ Věci, které se zvažovaly a zatím se dělat nemají. Vrátit se k nim má smy
 | 2026-12-08 | Test-6 hotovo | Přehrání draw listu a dávkování je samostatná funkce testovaná proti falešnému zařízení |
 | 2026-12-08 | Test-1 nově závisí na Chyba-8; Chyba-8 zvýšena z P2 na P1 | Referenční obrázky pořízené s nejednotným vinutím primitiv by tu chybu zafixovaly a po její opravě by se musely pořizovat znovu |
 | 2026-12-08 | Chyba-8 hotovo; Test-1 je odblokovaný (Registr-5 na ní závisel také, dál čeká na Test-4). Přidána Chyba-16; do Test-1 doplněn řetěz orientace → normála → osvětlení | Sjednocena orientace trojúhelníků a opraven směr světla v Lambertově shaderu |
+| 2026-12-09 | Test-1 hotovo. Tím jsou odblokované Engine-1, Engine-2, Engine-4, Registr-1, Test-7 a Test-8; Engine-3, Registr-4, Registr-6, Registr-7, Stabilita-3, Funkce-4 a Test-10 čekají už jen na své další závislosti. Přidán Test-11 (úmyslné chyby pro starší sady testů); Test-7 rozšířen o to, co Test-1 nepokryl. Nezávislé review: bez chyby v enginu, zpřesněny kontroly a tvrzení v komentářích | Celou cestu mesh → pixely hlídá test bez okna s referenčními obrázky |
 
 ## Jak backlog udržovat
 
