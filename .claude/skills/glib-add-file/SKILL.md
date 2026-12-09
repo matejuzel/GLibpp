@@ -36,4 +36,5 @@ MSBuild negloboje — každý soubor se přidává ručně na **čtyři** místa
 ## Poznámky
 
 - `Win32`/`x86` konfigurace se neupravují — jsou nefunkční záměrně.
+- Testy (`GLibppTests/GLibppTests.vcxproj`) a příklady (`Examples/*/*.vcxproj`) si potřebné `.cpp` enginu překládají samy. Nový `.cpp` enginu, na kterém závisí, přidej i do jejich projektu, jinak neprojde linkování.
 - Nikdy nepřidávej nic z `GLibpp/_old/`.

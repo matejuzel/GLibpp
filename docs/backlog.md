@@ -3,7 +3,7 @@
 Evidence toho, co je potřeba udělat, aby se projekt posouval ke kvalitnímu enginu.
 Položky vycházejí z [analýzy z 8. 12. 2026](analyzy/2026-12-08-kvalita-a-architektura.md); sloupec *Zdroj* odkazuje na její nález nebo řádek tabulky chyb, kde je zdůvodnění.
 
-**Stav k:** 2026-12-09, commit `bb3bebe`. Hotovo: Chyba-1, Chyba-4, Chyba-5, Chyba-8, Chyba-15, Build-1, Build-6, Test-1, Test-2, Test-3, Test-6. Rozpracováno: Build-7.
+**Stav k:** 2026-12-09, commit `b44bca8`. Hotovo: Chyba-1, Chyba-4, Chyba-5, Chyba-8, Chyba-15, Build-1, Build-6, Engine-9, Test-1, Test-2, Test-3, Test-6. Rozpracováno: Build-7.
 
 ## Jak backlog číst
 
@@ -24,12 +24,11 @@ Položky P1 bez závislostí – dají se dělat hned a nezávisle na sobě:
 
 | ID | Úkol |
 |---|---|
-| Engine-9 | Rotující krychle jako druhé použití enginu |
 | Dokumentace-1 | Struktura a pravidla dokumentace |
 | Stabilita-1 | Rozhodnout a zapsat, jak se zachází s chybami a hlášením |
 
 Testové položky jsou podmínkou pro skoro všechno ve skupinách Engine a Registr; Test-1, Test-2, Test-3 a Test-6 už hotové jsou.
-`Build-1` je hotový, takže `Engine-9` (rotující krychle) může začít; má přijít co nejdřív.
+`Engine-9` (rotující krychle) je hotová. Tím je odblokovaný `Engine-10` (prohlížeč modelu) a položce `Engine-3` zbývá jediná otevřená závislost, `Engine-2`.
 Dokončením `Test-1` se uvolnily položky P2 `Engine-1`, `Engine-2`, `Engine-4` a `Registr-1`; z nich `Engine-4` (snímek jako krok s časem na vstupu) otevírá cestu k `Test-10`.
 
 ## Rozhodnutí, na která se čeká
@@ -47,14 +46,15 @@ Dokončením `Test-1` se uvolnily položky P2 `Engine-1`, `Engine-2`, `Engine-4`
 |---|---|---|---|---|---|
 | Build-1 | `Directory.Build.props`: jeden seznam include cest a společná nastavení pro všechny projekty (dnes na třech místech; s příklady by přibyla další) | P1 | – | nález 9 | hotovo 2026-12-09, commit `bb3bebe`: `Directory.Build.props` v kořeni repa drží seznam složek s hlavičkami enginu, společné volby překladače a linkeru pro x64 a toolset; projekty si nechávají jen seznam souborů, vlastní složky (aplikace `src/App`, testy svůj `src`) a část pro CUDA. Složka aplikace je schválně mimo společný seznam. Ověřeno porovnáním příkazů překladače a linkeru před změnou a po ní (Debug i Release, oba projekty): stejné až na pořadí voleb. CUDA build na tomto stroji ověřit nejde – po přenesení na stroj s Nvidií jednou přeložit |
 | Build-2 | Zapnout `/W4`, vyčistit 27 varování, potom `/WX` | P2 | Build-1 | metoda | otevřeno |
-| Build-3 | Kontrolní překlad: každá hlavička enginu samostatně a bez `src/App` v cestách. Výjimky (dnes `Renderer.h`) vypsat jmenovitě; jejich odstranění je kritérium Engine-3 | P2 | Build-1 | nález 1 | otevřeno |
+| Build-3 | Kontrolní překlad: každá hlavička enginu samostatně a bez `src/App` v cestách. Výjimky (dnes `Renderer.h`) vypsat jmenovitě; jejich odstranění je kritérium Engine-3. Z Engine-9 je známo, že se samy nepřeloží ani `DeviceDIB.h`, `DeviceBase.h`, `DeviceTargetBase.h`, `Viewport.h` a `TimeManager.h` (chybí jim vložení toho, co používají) | P2 | Build-1 | nález 1, Engine-9 | otevřeno |
 | Build-4 | CI na GitHubu: DIB build Debug i Release + testy. CUDA část CI nepřeloží, ověřuje se jen na stroji s Nvidií | P2 | Build-2 | – | otevřeno |
 | Build-5 | Smazat mrtvý kód (seznam v analýze, oddíl *Mrtvý kód*) | P3 | – | mrtvý kód | otevřeno |
 | Build-6 | Opravit `CLAUDE.md` (sloupcová konvence matic, výchozí měřítko, popis „resize zničí handle“) a zastaralé komentáře (`App.h:337`, `App.h:451`, `Renderer.h:383`) | P2 | – | nález 9, chyba 11 | hotovo 2026-12-08, commit `bee0b4a` |
 | Build-7 | Sjednotit velikost písmen v cestách: `#include "Win32Dc.h"`, `src/math` v gitu proti `Math` na disku | P3 | – | chyba 14 | rozpracováno – `#include` opraven 2026-12-08; zbývá `src/math` v gitu |
 | Build-8 | Odstranit duplikace v Math a Geometry: násobení 4×4, triangulace mřížky, hodnotový šum, zápisy π | P3 | – | mrtvý kód | otevřeno |
-| Build-9 | Volit backend konfigurací buildu místo úpravy makra v `App.h` | P3 | Build-1 | nález 9 | otevřeno |
+| Build-9 | Volit backend konfigurací buildu místo úpravy makra v `App.h`. Patří sem i část buildu pro CUDA, kterou má jen `GLibpp.vcxproj`: příklad z Engine-9 je proto napevno na DIB | P3 | Build-1 | nález 9, Engine-9 | otevřeno |
 | Build-10 | Přechod na Visual Studio 2026 (toolset v145). Nejdřív na stroji s Nvidií ověřit, že CUDA toolkit má pro VS 2026 integraci a že `nvcc` přijme nový kompilátor; bez toho by CUDA backend z buildu potichu vypadl. Potom změnit toolset na jednom místě a opravit cesty k MSBuildu v `CLAUDE.md` a ve skillech. Do té doby zůstává základem VS 2022 a v143 | P3 | Build-1 | dotaz autora 2026-12-08 | otevřeno |
+| Build-11 | Seznam překládaných jednotek enginu (`Mtx4.cpp`, `Vec4.cpp`, `Mesh.cpp`, `MeshFactory.cpp`, `WindowWin32.cpp`, …) na jednom místě. Dnes ho každý projekt, který engine používá (demo, testy, příklad), vypisuje sám a musí vědět, které soubory potřebuje | P3 | Build-1 | Engine-9 | otevřeno |
 
 ## Chyba – chyby v kódu
 
@@ -119,11 +119,11 @@ Další použití enginu (Engine-9, Engine-10) vznikají záměrně dřív než 
 | Engine-2 | Capture jako příkazy draw listu (`CopyColor`, `CopyDepthGray`) místo `Renderer::captureFrame` | P2 | Test-1 | nález 1 | otevřeno |
 | Engine-3 | Draw list staví hra. `Renderer` bez `Scene.h`, bez demo polí v `RenderSettings`, kapacita draw listu nezávislá na demu | P1 | Test-1, Test-6, Engine-2, Engine-9 | nález 1 | otevřeno |
 | Engine-4 | Časování, vsync, statistiky a interpolace ven z `Renderer::runLoop`. Kritérium: jeden snímek jde vykonat jako krok s časem na vstupu (bez skutečných hodin, bez čekání na vsync a bez titulku okna), aby ho šlo volat z testu | P2 | Test-3, Test-1, Test-6 | nález 9 | otevřeno |
-| Engine-5 | Hostitel enginu: okno, vlákna, smyčka pevného kroku, publikování a pořadí ukončení z `App` do enginu (`Engine::run<Hra>`) | P1 | Volba-1, Test-2, Test-3, Engine-3, Engine-4; spolu se Stabilita-3, Stabilita-7 | nález 1 | otevřeno |
+| Engine-5 | Hostitel enginu: okno, vlákna, smyčka pevného kroku, publikování a pořadí ukončení z `App` do enginu (`Engine::run<Hra>`). Podle Engine-9 sem patří i výběr monitoru (`App::resolveMonitorName`) a obálka stavu s časem kroku (`LogicState` a typ trojitého bufferu, dnes ve `Scene.h`) | P1 | Volba-1, Test-2, Test-3, Engine-3, Engine-4; spolu se Stabilita-3, Stabilita-7 | nález 1 | otevřeno |
 | Engine-6 | Příklady z Engine-9 a Engine-10 převést na veřejné rozhraní enginu, stejné, jaké používá demo; žádný už neobchází `Renderer`. Bez toho oddělení není hotové | P1 | Engine-5, Engine-9, Engine-10 | nález 1 | otevřeno |
-| Engine-7 | Demo-specifické kusy z enginu do dema: `Camera::Demo`, koridor v generátoru terénu, text titulku okna | P3 | Engine-5 | nález 1 | otevřeno |
+| Engine-7 | Demo-specifické kusy z enginu do dema: `Camera::Demo`, koridor v generátoru terénu, text titulku okna (včetně výchozího „Moje WinAPI okno“ a pevného formátu řádku se statistikami, do kterého aplikace nedostane své jméno) | P3 | Engine-5 | nález 1 | otevřeno |
 | Engine-8 | Rozmotat závislosti uvnitř enginu: `Color` pryč z Render, cyklus Assets ⇄ Geometry, sdílené shadery a RIP-mapa mimo adresář `DIB/`, Platform ⇄ Core | P2 | Build-3, Engine-1 | nález 1 | otevřeno |
-| Engine-9 | Druhé použití enginu, hned: **rotující krychle** jako samostatný spustitelný projekt (`Examples/Krychle`). Staví se na dnešním rozhraní; kde to jinak nejde, smí obejít `Renderer` a `App`. Všechno, co musela obejít nebo zkopírovat z dema, se sepíše v jejím zdrojáku – to je zadání pro Engine-3 a Engine-5 | P1 | Build-1 | nález 1 | otevřeno |
+| Engine-9 | Druhé použití enginu, hned: **rotující krychle** jako samostatný spustitelný projekt (`Examples/Krychle`). Staví se na dnešním rozhraní; kde to jinak nejde, smí obejít `Renderer` a `App`. Všechno, co musela obejít nebo zkopírovat z dema, se sepíše v jejím zdrojáku – to je zadání pro Engine-3 a Engine-5 | P1 | Build-1 | nález 1 | hotovo 2026-12-09, commit `b44bca8`: projekt `Krychle` v solution, bez vlastního nastavení překladu a bez složky `App` v cestách. Engine používá stejně jako demo (dvě vlákna, pevný krok logiky, interpolace). Beze změny použila okno, zařízení, úložiště assetů, draw list a jeho přehrání, hodiny a struktury pro předávání stavu. `Renderer` ani `App` použít nemohla, vykreslovací smyčku a hostitele si opsala; je to víc než polovina jejího zdrojáku. Seznam devíti bodů, co obešla nebo opsala, je v hlavičce `Examples/Krychle/src/main.cpp`. Ověřeno spuštěním v Debug i Release na notebooku: 60 FPS, 1% Low 53–57, obraz zkontrolován na snímku okna, ukončení klávesou ESC. Za běhu neověřeno: změna velikosti okna a zavření křížkem |
 | Engine-10 | Třetí použití enginu: **prohlížeč modelu** (`Examples/Prohlizec`) – načte `.obj` z příkazové řádky, případně texturu, a klávesami otáčí kameru kolem něj. Prověří načítání, registr a vstup, které krychle nepotřebuje | P2 | Engine-9 | nález 1, 8 | otevřeno |
 
 ## Registr – registr geometrie a assety
@@ -233,6 +233,7 @@ Věci, které se zvažovaly a zatím se dělat nemají. Vrátit se k nim má smy
 | 2026-12-08 | Chyba-8 hotovo; Test-1 je odblokovaný (Registr-5 na ní závisel také, dál čeká na Test-4). Přidána Chyba-16; do Test-1 doplněn řetěz orientace → normála → osvětlení | Sjednocena orientace trojúhelníků a opraven směr světla v Lambertově shaderu |
 | 2026-12-09 | Test-1 hotovo. Tím jsou odblokované Engine-1, Engine-2, Engine-4, Registr-1, Test-7 a Test-8; Engine-3, Registr-4, Registr-6, Registr-7, Stabilita-3, Funkce-4 a Test-10 čekají už jen na své další závislosti. Přidán Test-11 (úmyslné chyby pro starší sady testů); Test-7 rozšířen o to, co Test-1 nepokryl. Nezávislé review: bez chyby v enginu, zpřesněny kontroly a tvrzení v komentářích | Celou cestu mesh → pixely hlídá test bez okna s referenčními obrázky |
 | 2026-12-09 | Build-1 hotovo. Tím jsou odblokované Engine-9, Build-2, Build-3, Build-9 a Build-10 | Nastavení překladu je na jednom místě, nový projekt ho dostane sám |
+| 2026-12-09 | Engine-9 hotovo; přidán Build-11 (seznam překládaných jednotek enginu); Engine-5, Engine-7, Build-3 a Build-9 doplněny o to, co krychle musela obejít | Krychle ukázala, co engine klientovi nenabízí: vykreslovací smyčku bez scény dema a hostitele. Tím je odblokovaný Engine-10 |
 
 ## Jak backlog udržovat
 

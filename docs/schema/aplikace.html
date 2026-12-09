@@ -135,7 +135,7 @@
 
 <h1>GLibpp – schéma aplikace</h1>
 <p class="lead">Jak je softwarový renderer poskládaný, co na čem závisí a kudy teče jeden snímek.
-Zachycuje <strong>současný stav</strong> kódu (commit <code>bb3bebe</code>, 9. 12. 2026) a červeně vyznačuje místa,
+Zachycuje <strong>současný stav</strong> kódu (commit <code>b44bca8</code>, 9. 12. 2026) a červeně vyznačuje místa,
 která analýza označila za problém. Kliknutím na blok nebo buňku matice se pod schématem zobrazí podrobnosti.</p>
 
 <div class="tabs" role="tablist">
@@ -147,7 +147,7 @@ která analýza označila za problém. Kliknutím na blok nebo buňku matice se 
 
 <!-- ======================= 1: VRSTVY ======================= -->
 <section class="view" id="v1">
-  <p>Moduly odpovídají adresářům pod <code>GLibpp/src</code>. Zamýšlený směr závislostí je shora dolů;
+  <p>Moduly odpovídají adresářům pod <code>GLibpp/src</code>; blok <b>Krychle</b> je druhý klient enginu a leží mimo ně, v <code>Examples/Krychle</code> (v matici proto není). Zamýšlený směr závislostí je shora dolů;
   běžné závislosti tímto směrem se nekreslí (všechny jsou v matici níže). Nakreslené jsou jen ty, které jdou proti směru,
   tvoří cyklus nebo vážou engine na platformu.</p>
   <div class="legend">
@@ -167,6 +167,8 @@ která analýza označila za problém. Kliknutím na blok nebo buňku matice se 
 
     <button class="blk app" data-id="main" style="left:130px;top:10px;width:120px;height:96px"><b>main.cpp</b><small>vstupní bod, jediný try/catch</small></button>
     <button class="blk app" data-id="app" style="left:270px;top:10px;width:520px;height:96px"><span class="loc">1453 ř.</span><b>App</b><small>App · AppConfig · Scene + SceneRenderables + LogicState · Car + CarWheel · WorldParams</small><small>okno, vstup, logika 60 Hz, registrace demo scény, publish</small></button>
+
+    <button class="blk app" data-id="krychle" style="left:810px;top:10px;width:270px;height:96px"><span class="loc">535 ř.</span><b>Krychle (příklad)</b><small>Examples/Krychle · druhý klient enginu</small><small>vlastní kopie smyčky a hostitele; Renderer ani App nepoužívá</small></button>
 
     <button class="blk rend" data-id="render" style="left:270px;top:150px;width:520px;height:104px"><span class="loc">1058 ř.</span><b>Render</b><small>Renderer&lt;Device&gt; · DrawCommand + DrawList · submitDrawList · RenderSettings</small><small>Color · Viewport · RenderTargetDescriptor · FragmentShaderId</small><small>smyčka render vlákna, interpolace, stavba a přehrání draw listu</small></button>
 
@@ -382,12 +384,15 @@ která analýza označila za problém. Kliknutím na blok nebo buňku matice se 
   var M = {
     main: { t: 'main.cpp', d: 'Vstupní bod programu. Načte konfiguraci (glibpp.ini), vytvoří App, zavolá initialize a run. Obsahuje jediný try/catch v programu.',
       f: ['src/main.cpp'], n: [] },
+    krychle: { t: 'Krychle – příklad, druhý klient enginu', d: 'Rotující krychle jako samostatný program (Examples/Krychle, projekt Krychle v solution). Používá engine stejně jako demo: dvě vlákna, pevný krok logiky, interpolace mezi stavy. Překládá se jen se složkami enginu, složku App v cestách nemá.',
+      f: ['Examples/Krychle/src/main.cpp (535 ř.) – stav a krok krychle, stavba draw listu; kopie vykreslovací smyčky a hostitele', 'Examples/Krychle/Krychle.vcxproj – bez vlastního nastavení překladu (Directory.Build.props)'],
+      n: [['bad', 'Renderer ani App použít nemůže, protože znají scénu dema. Vykreslovací smyčku (z Renderer::runLoop) a hostitele (z App::run) si opisuje; s kopií zdědila i jejich známé potíže.'], ['note', 'Seznam všeho, co šlo použít beze změny a co musela obejít nebo opsat, je v hlavičce main.cpp. Je to zadání pro Engine-3, Engine-4 a Engine-5; převod na veřejné rozhraní je Engine-6.'], ['note', 'Zařízení, úložiště assetů, draw list, hodiny a datové struktury pro předávání stavu použila tak, jak jsou.']] },
     app: { t: 'App – demo aplikace', d: 'Listová vrstva: okno, vstup, herní logika na 60 Hz, sledovací kamera, sestavení demo scény a publikování stavu render vláknu.',
       f: ['src/App/App.h (669 ř.) – třída App', 'src/App/Scene.h – Scene, SceneRenderables, LogicState', 'src/App/Car.h – Car, CarWheel', 'src/App/AppConfig.h – čtení glibpp.ini', 'src/App/WorldParams.h – rozměry světa podle měřítka'],
       n: [['bad', 'App není jen hra, ale i běhové prostředí, které engine nemá: vytváří okno a propojuje ho s rendererem, zakládá render vlákno, řídí smyčku pevného kroku, publikuje stav a hlídá pořadí ukončení. Sahá tak přímo na vnitřní součásti enginu.'], ['bad', 'App.h dělá mnoho věcí najednou: okno, vstup, logiku, kameru, tvorbu assetů, vlákna.'],['note', 'Backend se volí úpravou makra RENDER_BACKEND_* přímo v App.h.']] },
     render: { t: 'Render', d: 'Smyčka render vlákna, interpolace mezi stavy simulace, stavba a přehrání draw listu. K tomu popisné typy, které používají všichni (Color, Viewport, RenderTargetDescriptor, FragmentShaderId).',
       f: ['src/Engine/Render/Renderer.h (477 ř.) – Renderer<Device>, RenderSettings', 'src/Engine/Render/DrawCommand.h – DrawCommand, DrawList', 'src/Engine/Render/DrawListSubmit.h – submitDrawList: přehrání draw listu a slučování do dávek (šablona nad zařízením, testovaná proti falešnému)', 'src/Engine/Render/Color.h, Viewport.h, RenderTargetDescriptor.h, FragmentShaderId.h'],
-      n: [['bad', 'Renderer.h includuje Scene.h z App/ – engine zná demo scénu (buildDrawList, captureFrame, kapacita draw listu).'], ['bad', 'Renderer.h includuje WindowWin32.h, <windows.h> a <dwmapi.h>.'], ['note', 'V jedné smyčce je časování, vsync, interpolace, statistiky FPS i titulek okna.']] },
+      n: [['bad', 'Renderer.h includuje Scene.h z App/ – engine zná demo scénu (buildDrawList, captureFrame, kapacita draw listu). Druhý klient (Krychle) proto Renderer použít nemůže a smyčku si opisuje.'], ['bad', 'Renderer.h includuje WindowWin32.h, <windows.h> a <dwmapi.h>.'], ['note', 'V jedné smyčce je časování, vsync, interpolace, statistiky FPS i titulek okna.']] },
     bcommon: { t: 'Backend / Common', d: 'Kontrakt, který musí splnit každý backend, a kód sdílený mezi CPU a GPU. Polymorfismus je vyřešen při překladu (CRTP), bez virtuálních funkcí.',
       f: ['DeviceBase.h – rozhraní zařízení (targety, drawMesh, drawMeshBatch, clear, present, registrace meshů a textur)', 'DeviceContext.h – stav průchodu: matice, viewport, shader, textura, targety', 'MeshDrawItem.h – jedna instance dávky (transformace, barva)', 'ClipTriangle.h – ořezávání trojúhelníků, stejný zdroj pro cl i nvcc', 'HostDevice.h – makro GLIB_HD', 'DeviceTargetBase.h'],
       n: [['bad', 'DeviceBase drží WindowWin32&, přestože okno potřebuje jen present.'], ['note', 'Hlavičky nejsou soběstačné – fungují jen díky pořadí includů (DeviceBase.h používá WindowWin32 a DeviceContext, aniž je includuje).'], ['note', 'Typy z DeviceTraits (GpuBuffer3D apod.) nikdo nepoužívá.']] },
