@@ -43,6 +43,7 @@ $submit = "GLibpp\src\Engine\Render\DrawListSubmit.h"
 $source = "GLibpp\src\Engine\Render\DrawListSource.h"
 $drawCommand = "GLibpp\src\Engine\Render\DrawCommand.h"
 $demoGame = "GLibpp\src\App\DemoGame.h"
+$framePipeline = "GLibpp\src\Engine\Render\FramePipeline.h"
 $mesh = "GLibpp\src\Engine\Geometry\Mesh.h"
 $meshFactory = "GLibpp\src\Engine\Geometry\MeshFactory.cpp"
 $lambert = "GLibpp\src\Engine\Render\Backend\DIB\Shaders\ShaderLambert.h"
@@ -544,7 +545,71 @@ $mutations = @(
         @{ Old = 'slots[index].item = std::move(fresh);'
            New = 'slots[index].item = std::make_unique<T>(std::forward<Args>(args)...);' },
         @{ Old = 'slots.push_back(Slot{ std::move(fresh), 0 });'
-           New = 'slots.push_back(Slot{ std::make_unique<T>(std::forward<Args>(args)...), 0 });' }) }
+           New = 'slots.push_back(Slot{ std::make_unique<T>(std::forward<Args>(args)...), 0 });' }) },
+
+    @{ Name = "snimek: novy stav od logiky se neprijme"; File = $framePipeline; Edits = @(
+        @{ Old = 'if (logicStates.update_reader())'
+           New = 'if (false)' }) },
+
+    @{ Name = "snimek: historie se posouva i bez noveho stavu"; File = $framePipeline; Edits = @(
+        @{ Old = 'if (logicStates.update_reader())'
+           New = 'logicStates.update_reader();' }) },
+
+    @{ Name = "snimek: rezerva interpolace se pricita misto odecita"; File = $framePipeline; Edits = @(
+        @{ Old = 'now - fixedDelta * kInterpDelayTicks'
+           New = 'now + fixedDelta * kInterpDelayTicks' }) },
+
+    @{ Name = "snimek: rezerva interpolace se neuplatni"; File = $framePipeline; Edits = @(
+        @{ Old = 'const double visualTime = now - fixedDelta * kInterpDelayTicks;'
+           New = 'const double visualTime = now;' }) },
+
+    @{ Name = "snimek: prohozeny starsi a novejsi stav"; File = $framePipeline; Edits = @(
+        @{ Old = 'Slerp(older.state, newer.state, static_cast<float>(pick.alpha))'
+           New = 'Slerp(newer.state, older.state, static_cast<float>(pick.alpha))' }) },
+
+    @{ Name = "snimek: do Slerp jde neorezana alfa"; File = $framePipeline; Edits = @(
+        @{ Old = 'static_cast<float>(pick.alpha))'
+           New = 'static_cast<float>(pick.alphaRaw))' }) },
+
+    @{ Name = "snimek: zmena velikosti hloubkoveho targetu pres handle barevneho"; File = $framePipeline; Edits = @(
+        @{ Old = 'device.targetResize(depthbufferHandle, width, height)'
+           New = 'device.targetResize(framebufferHandle, width, height)' }) },
+
+    @{ Name = "snimek: bez stavu se nic nenakresli"; File = $framePipeline; Edits = @(
+        @{ Old = 'auto ctx = device.createContext();'
+           New = 'if (history.size() == 0) return info; auto ctx = device.createContext();' }) },
+
+    @{ Name = "snimek: krok hlasi orezanou alfu"; File = $framePipeline; Edits = @(
+        @{ Old = 'info.alphaRaw = pick.alphaRaw;'
+           New = 'info.alphaRaw = pick.alpha;' }) },
+
+    @{ Name = "snimek: poradi kroku neroste"; File = $framePipeline; Edits = @(
+        @{ Old = 'info.frameIndex = ++frameIndex;'
+           New = 'info.frameIndex = frameIndex;' }) },
+
+    @{ Name = "snimek: draw list se mezi snimky nemaze"; File = $framePipeline; Edits = @(
+        @{ Old = 'drawList.reset();'
+           New = '' }) },
+
+    @{ Name = "snimek: meshe se do zarizeni nenahraji"; File = $framePipeline; Edits = @(
+        @{ Old = 'resources.meshForEach([&](Assets::MeshHandle h, const Geometry::Mesh& m) { device.meshRegister(h, m); });'
+           New = '' }) },
+
+    @{ Name = "snimek: textury se do zarizeni nenahraji"; File = $framePipeline; Edits = @(
+        @{ Old = 'resources.textureForEach([&](Assets::TextureHandle h, const Assets::TextureData& t) { device.textureRegister(h, t); });'
+           New = '' }) },
+
+    @{ Name = "snimek: zmena velikosti nezmeni viewport"; File = $framePipeline; Edits = @(
+        @{ Old = 'viewport.resize(width, height);'
+           New = '' }) },
+
+    @{ Name = "snimek: zmena velikosti vynecha hloubkovy target"; File = $framePipeline; Edits = @(
+        @{ Old = 'depthbufferHandle = device.targetResize(depthbufferHandle, width, height);'
+           New = '' }) },
+
+    @{ Name = "snimek: nulovy rozmer se neignoruje"; File = $framePipeline; Edits = @(
+        @{ Old = 'if (width == 0 || height == 0) return;'
+           New = '' }) }
 )
 
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path

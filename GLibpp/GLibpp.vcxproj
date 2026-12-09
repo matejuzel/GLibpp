@@ -83,6 +83,7 @@
     <ClInclude Include="src\Engine\Render\DrawListSource.h" />
     <ClInclude Include="src\Engine\Render\DrawListSubmit.h" />
     <ClInclude Include="src\Engine\Render\FragmentShaderId.h" />
+    <ClInclude Include="src\Engine\Render\FramePipeline.h" />
     <ClInclude Include="src\Engine\Render\Renderer.h" />
     <ClInclude Include="src\Engine\Assets\ResourceHandles.h" />
     <ClInclude Include="src\Engine\Assets\ResourceManager.h" />

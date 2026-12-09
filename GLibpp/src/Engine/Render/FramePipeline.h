@@ -1,0 +1,263 @@
+﻿#pragma once
+
+#include "RenderTargetDescriptor.h"
+#include "Viewport.h"
+#include "Color.h"
+#include "DrawCommand.h"
+#include "DrawListSource.h"
+#include "DrawListSubmit.h"
+// Krok snimku na okno nesaha; WindowWin32.h tu je jen proto, ze ho
+// potrebuje DeviceBase.h a sam ho nevklada (backlog Build-3).
+#include <format>         // WindowWin32.h pouziva std::format a neincluduje ho
+#include "WindowWin32.h"
+#include <cassert>
+#include <cstddef>
+#include <cstdint>
+#include <iterator>
+// Backend Common
+#include "DeviceContext.h"
+#include "DeviceBase.h"
+#include "DeviceTargetBase.h"
+
+#include "ResourceManager.h"
+#include "LogicSnapshot.h"
+#include "ZeroAllocStateHistory.h"
+#include "SnapshotInterpolation.h"
+
+namespace GLibpp::Render {
+
+    // Co krok snimku zjistil. Sam nic nevypisuje ani nepocita - diagnostiku
+    // z toho dela ten, kdo krok vola (smycka v Rendereru).
+    struct FrameStepInfo {
+        // poradi kroku od vytvoreni FramePipeline; prvni krok ma 1
+        uint32_t frameIndex = 0;
+
+        // Neorezana alfa interpolace (Core::SnapshotPair::alphaRaw): > 1
+        // znamena, ze dalsi stav od logiky neprisel vcas a snimek se opakuje,
+        // < 0, ze vizualni cas lezi pred nejstarsim stavem v historii.
+        // Dokud od logiky nic neprislo (kresli se vychozi stav hry) a s
+        // jedinym stavem je 1.
+        double alphaRaw = 1.0;
+    };
+
+    // Jeden snimek jako krok: prijme od logiky novy stav, vybere a slozi stav
+    // pro zadany cas, necha hru postavit draw list a prehraje ho do zarizeni.
+    // Vysledkem je obraz v barevnem targetu (frameInfo().framebuffer).
+    //
+    // Krok nema vlastni hodiny, na nic neceka a nesaha na okno: cas dostava
+    // parametrem a obraz na obrazovku posila az volajici (device.present).
+    // Proto jde volat i z testu bez okna a s vymyslenym casem. Hodiny, cekani
+    // na obrazovku, titulek okna a vypisy patri smycce (Renderer::runLoop).
+    //
+    // Vlakna: uploadResources, resize a step se volaji jen z vlakna
+    // vykreslovani. Konstruktor vytvari targety v zarizeni (targetCreate) a
+    // bezi tam, kde FramePipeline vznika - dnes na hlavnim vlakne, takze
+    // zarizeni pouzivaji dve vlakna po sobe (backlog Stabilita-3). frameInfo
+    // se smi volat z vlakna, ktere FramePipeline vytvorilo, dokud vykreslovani
+    // nebezi, a potom uz jen z vlakna vykreslovani.
+    // Zarizeni, uloziste assetu, hra i buffer stavu musi FramePipeline prezit.
+    template <typename Device, typename Game>
+        requires DrawListSource<Game, Device>
+    class FramePipeline {
+
+    public:
+
+        using State = typename Game::State;
+        using Snapshot = Core::LogicSnapshot<State>;
+        using SnapshotBuffer = Core::LogicSnapshotBuffer<State>;
+
+        // ---- ladeni snapshot interpolace ----
+        // rezerva: o kolik logickych tiku se vizualni cas drzi za simulaci.
+        // Vetsi hodnota = odolnost proti pozde prichozimu publishi (t > 1 ->
+        // opakovany snimek = mikrozaskub); cena = (k - 1) x 16,7 ms latence navic.
+        static constexpr double kInterpDelayTicks = 2.0;
+
+        // hloubka okna historie stavu: (N - 1) tiku musi pokryt rezervu, aby vzdy
+        // existoval par stavu obklopujici visualTime -> strop(rezervy) + 1.
+        // Odvozuje se automaticky - pri zmene kInterpDelayTicks se prizpusobi.
+        static constexpr size_t kInterpHistoryDepth =
+            static_cast<size_t>(kInterpDelayTicks)
+            + ((kInterpDelayTicks > static_cast<double>(static_cast<size_t>(kInterpDelayTicks))) ? 1u : 0u) // strop
+            + 1u;
+        static_assert(static_cast<double>(kInterpHistoryDepth - 1) >= kInterpDelayTicks,
+            "okno historie musi pokryvat interpolacni rezervu");
+
+    private:
+
+        using LogicStateHistory = Core::ZeroAllocStateHistory<Snapshot, kInterpHistoryDepth>;
+
+        // kapacitu command listu urcuje hra (nejhorsi pripad jejiho snimku);
+        // pri preteceni DrawList v release tise zahazuje
+        static constexpr size_t kDrawListCapacity = Game::kDrawListCapacity;
+
+        Device& device;
+
+        // kanonicke uloziste assetu - vlastni ho aplikace; tady se z nej cte
+        // a uploadResources ho zmrazi
+        Assets::ResourceManager& resources;
+
+        // hra: stavi draw list kazdeho snimku; po startu vykreslovani se nemeni
+        const Game& game;
+
+        SnapshotBuffer& logicStates;
+
+        // delka jednoho kroku logiky v sekundach
+        double fixedDelta;
+
+        // targety okna vlastni FramePipeline - jsou to stavy vykreslovani, ne assety
+        typename Device::TargetHandle framebufferHandle;
+        typename Device::TargetHandle depthbufferHandle;
+        Viewport viewport;
+
+        // poslednich par stavu od logiky (nejnovejsi ma stari 0)
+        LogicStateHistory history;
+
+        // stav, ktery se kresli; dokud od logiky nic neprislo, vychozi stav hry
+        State stateInterpolated{};
+
+        uint32_t frameIndex = 0;
+
+        // uploadResources uz probehlo (hlida poradi volani)
+        bool uploaded = false;
+
+        // command list - plni ho hra (buildDrawList), prehrava se do zarizeni
+        // (reuse, zadne alokace za behu)
+        DrawList<Device, kDrawListCapacity> drawList;
+
+        // arena davky: souvisly run DrawMesh commandu se rozbali do instanci
+        // pro jedno volani backendu. Kapacita = kapacita command listu, takze
+        // se kazdy run vejde cely (delsi by submitDrawList rozdelil do vice
+        // davek). Clen => zadna alokace za behu.
+        MeshDrawItem batchArena[kDrawListCapacity];
+
+    public:
+
+        // Vytvori barevny a hloubkovy target o rozmeru width x height (oba
+        // rozmery musi byt nenulove - viz backlog Chyba-3).
+        // logicHz je frekvence kroku logiky; casy stavu (LogicSnapshot::tickTime)
+        // a cas predavany do step() musi mit spolecny pocatek.
+        FramePipeline(Device& device, Assets::ResourceManager& resources, const Game& game,
+                      SnapshotBuffer& logicStates, double logicHz, uint32_t width, uint32_t height)
+            : device(device)
+            , resources(resources)
+            , game(game)
+            , logicStates(logicStates)
+            , fixedDelta(1.0 / logicHz)
+            , viewport{ 0, 0, width, height }
+        {
+            framebufferHandle = device.targetCreate(RenderTargetDescriptor::FramebufferRGBA32bit(width, height));
+            depthbufferHandle = device.targetCreate(RenderTargetDescriptor::Depthbuffer32F(width, height));
+        }
+
+        // drzi odkazy a velka pole - kopie nedava smysl
+        FramePipeline(const FramePipeline&) = delete;
+        FramePipeline& operator=(const FramePipeline&) = delete;
+
+        // Zmrazi uloziste assetu (dalsi registrace uz neni dovolena) a nahraje
+        // vsechny meshe a textury do zarizeni. Vola se prave jednou, pred
+        // prvnim step(), na vlakne vykreslovani (u GL backendu tu bude aktivni
+        // context); backend si z kanonickych dat postavi vlastni residency.
+        // Druhe volani by assety nahralo podruhe - v Debug assert.
+        void uploadResources()
+        {
+            assert(!uploaded && "uploadResources se vola prave jednou");
+            uploaded = true;
+
+            resources.freeze();
+            resources.meshForEach([&](Assets::MeshHandle h, const Geometry::Mesh& m) { device.meshRegister(h, m); });
+            resources.textureForEach([&](Assets::TextureHandle h, const Assets::TextureData& t) { device.textureRegister(h, t); });
+        }
+
+        // Zmeni rozmer obou targetu i viewportu; handly zustavaji stejne.
+        // Nulovy rozmer (minimalizovane okno) se ignoruje.
+        // pozn.: pri selhani targetResize se handle prepise na TARGET_INVALID
+        // a target je nenavratne ztraceny (backlog Chyba-3)
+        void resize(uint32_t width, uint32_t height)
+        {
+            if (width == 0 || height == 0) return;
+            framebufferHandle = device.targetResize(framebufferHandle, width, height);
+            depthbufferHandle = device.targetResize(depthbufferHandle, width, height);
+            viewport.resize(width, height);
+        }
+
+        // Kam se kresli a jak velky je obraz - totez, co dostava hra pri
+        // stavbe snimku. Volajici podle toho posila obraz na obrazovku.
+        FrameInfo<Device> frameInfo() const
+        {
+            return FrameInfo<Device>{ framebufferHandle, depthbufferHandle, viewport };
+        }
+
+        // Jeden snimek pro okamzik now (sekundy od spolecneho pocatku hodin,
+        // stejne jako LogicSnapshot::tickTime):
+        //
+        //  1. Kdyz logika od minuleho kroku publikovala, zaradi do historie
+        //     jeji NEJNOVEJSI stav; publikace mezi tim se preskoci (tak
+        //     funguje triple buffer). Bez noveho stavu se historie nemeni.
+        //  2. Vizualni cas = now - kInterpDelayTicks kroku logiky. Z historie
+        //     vybere dva sousedni stavy kolem nej a slozi je pres Slerp
+        //     (Core::selectSnapshotPair, kontrakt je u ni): uvnitr okna
+        //     historie stav odpovidajici vizualnimu casu, za nejnovejsim
+        //     stavem presne nejnovejsi, pred nejstarsim presne nejstarsi.
+        //     Michaji se jen stavy, ktere skutecne prisly; jediny stav se
+        //     pouzije tak, jak je, a bez stavu se kresli vychozi stav hry.
+        //  3. Hra ze stavu postavi draw list (dostane prazdny seznam a
+        //     frameInfo()) a ten se prehraje do zarizeni.
+        //
+        // Na obrazovku nic neposila a neceka. Vraci, co zjistil.
+        // Predpoklad: uploadResources uz probehlo (v Debug assert) - bez nej
+        // zarizeni assety nezna a kresleni se tise preskoci.
+        FrameStepInfo step(double now)
+        {
+            assert(uploaded && "step az po uploadResources");
+
+            FrameStepInfo info;
+            info.frameIndex = ++frameIndex;
+
+            if (logicStates.update_reader())
+            {
+                // z triple bufferu posledni neprecteny stav; nejstarsi z historie vypadne
+                history.advance_and_load_current(logicStates.get_read_buffer());
+            }
+
+            const double visualTime = now - fixedDelta * kInterpDelayTicks;
+
+            if (history.size() > 0)
+            {
+                const Core::SnapshotPair pick = Core::selectSnapshotPair(
+                    history,
+                    [](const Snapshot& s) { return s.tickTime; },
+                    visualTime);
+
+                info.alphaRaw = pick.alphaRaw;
+
+                const Snapshot& older = history.get(pick.olderAge);
+                const Snapshot& newer = history.get(pick.newerAge);
+
+                if (pick.olderAge == pick.newerAge)
+                {
+                    // jediny stav v historii - neni co interpolovat
+                    stateInterpolated = newer.state;
+                }
+                else
+                {
+                    // interpolaci dodava typ stavu (skryty friend, ADL)
+                    stateInterpolated = Slerp(older.state, newer.state, static_cast<float>(pick.alpha));
+                }
+            }
+
+            auto ctx = device.createContext();
+            ctx.frameIndex = info.frameIndex;
+
+            drawList.reset();
+            game.buildDrawList(drawList, stateInterpolated, frameInfo());
+
+            // prehrani vcetne slucovani souvislych useku DrawMesh do davek
+            // (DrawListSubmit.h, kontrakt je u deklarace)
+            Render::submitDrawList(device, ctx, drawList.begin(), drawList.end(),
+                                   resources, batchArena, std::size(batchArena));
+
+            return info;
+        }
+    };
+
+}

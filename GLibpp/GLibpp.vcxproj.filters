@@ -134,6 +134,9 @@
     <ClInclude Include="src\Engine\Render\FragmentShaderId.h">
       <Filter>Zdrojové soubory\Engine\Render</Filter>
     </ClInclude>
+    <ClInclude Include="src\Engine\Render\FramePipeline.h">
+      <Filter>Zdrojové soubory\Engine\Render</Filter>
+    </ClInclude>
     <ClInclude Include="src\Engine\Render\Backend\DIB\Shaders\FragmentShader.h">
       <Filter>Zdrojové soubory\Engine\Render\Backend\DIB\Shaders</Filter>
     </ClInclude>

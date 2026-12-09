@@ -53,7 +53,8 @@
 //     pise statistiky pevnym formatem, ve kterem pro jmeno aplikace neni
 //     misto, takze "Krychle" je v titulku videt jen prvni sekundu; okno
 //     navic vznika s pevnym textem "Moje WinAPI okno".
-//     -> Engine-7 (text titulku), Engine-4 (titulek ven ze smycky).
+//     -> Engine-7 (text titulku), Engine-5 (titulek pise smycka Rendereru;
+//     ta patri hostiteli).
 //
 //  4. Hlavicky enginu, ktere se neprelozi samy o sobe: DeviceDIB.h potrebuje
 //     pred sebou WindowWin32.h a RenderTargetDescriptor.h (oboje prinese
