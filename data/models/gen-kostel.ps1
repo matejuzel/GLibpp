@@ -1,8 +1,8 @@
 # Generator .obj modelu kostela pro GLibpp (krizovy pudorys, vez se spici, apsida).
 #
 # Konvence: y nahoru, delka chramu podel z, fasada s vezi na -z. Vinuti je
-# standardni CCW pri pohledu ZVENKU (jako .obj z Blenderu), takze se model
-# nacita s .flipFaces() presne jako sloup.obj.
+# standardni CCW pri pohledu ZVENKU (jako .obj z Blenderu), tedy lic ven -
+# presne podle konvence enginu (Mesh.h); model se nacita bez uprav.
 #
 # POZOR na locale: cislo se MUSI formatovat invariantne, jinak ceska Windows
 # napise desetinnou carku a ObjLoader (std::from_chars) to odmitne.
@@ -196,8 +196,8 @@ $header = @(
     "# Generator: data/models/gen-kostel.ps1 - model se da regenerovat/upravit.",
     "#",
     "# Konvence: y nahoru, delka chramu podel z, fasada s vezi na -z.",
-    "# Vinuti je CCW zvenku (jako .obj z Blenderu), takze se model nacita",
-    "# s .flipFaces() - stejne jako sloup.obj.",
+    "# Vinuti je CCW zvenku (jako .obj z Blenderu), tedy lic ven - presne podle",
+    "# konvence enginu (Mesh.h). Nacita se bez uprav, stejne jako sloup.obj.",
     "#",
     "# Bez vt/vn: ObjLoader je zahazuje a Mesh nese jen pozice, takze se model",
     "# kresli plochym Lambertem - stinovani dela jeho tvar.",

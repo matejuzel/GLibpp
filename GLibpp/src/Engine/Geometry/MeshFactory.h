@@ -4,6 +4,10 @@
 
 namespace GLibpp::Geometry {
 
+// Zakladni primitiva. Vsechna dodrzuji konvenci orientace z Mesh.h: uzavrena
+// telesa (krychle, koule, valec, icosan, icosphere) maji lic ven, ploche
+// utvary v rovine XY (quad, ram, trojuhelnik, mrizky, teren) licem k +Z.
+// Hlida to test_meshfactory.cpp.
 class MeshFactory {
 
 public:

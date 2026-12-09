@@ -347,7 +347,7 @@ public:
         // vsechna 4 kola jsou geometricky shodna -> jeden sdileny mesh + jedna instance
         auto wheelMesh = resources.meshRegister(MeshFactory::CreateCylinder(p.wheelRadius, 0.4f, 12).applyTransformation(Mtx4::RotationZ(3.14159f / 2.0f)));
         auto bodyMesh = resources.meshRegister(MeshFactory::CreateCylinder(1.0f, 6, 16).applyTransformation(Mtx4::RotationX(3.14159f / 2.0f) * Mtx4::Translation(0.0f, p.wheelBase * 0.5f, 0.0f)));
-        auto sphereMesh = resources.meshRegister(MeshFactory::CreateIcosphere(1.0f, 3).flipFaces().applyTransformation(Mtx4::Translation(0.0f, 0.5f, 0.0f) * Mtx4::Scaling(2.0f)));
+        auto sphereMesh = resources.meshRegister(MeshFactory::CreateIcosphere(1.0f, 3).applyTransformation(Mtx4::Translation(0.0f, 0.5f, 0.0f) * Mtx4::Scaling(2.0f)));
 
         // zem: STATICKY teren podle meritka sveta ([world] scale v configu, viz
         // WorldParams.h). Generuje se jednou tady, ne kazdy frame - rovny pruh
@@ -372,14 +372,13 @@ public:
 
         // importer vybere loader podle pripony (dnes jen .obj)
         GLibpp::Assets::ModelImporter importer;
-        auto columnMesh = resources.meshRegister(importer.load(objPath).mesh.flipFaces());
+        auto columnMesh = resources.meshRegister(importer.load(objPath).mesh);
 
         // kostel - proceduralne vygenerovany model (krizovy pudorys, vez se spici,
         // apsida); 245 vrcholu / 214 facu, ktere ObjLoader rozpada fan triangulaci.
-        // Stejne vinuti jako sloup.obj, tedy taky flipFaces.
         const char* churchPath = "data/models/kostel.obj";
         if (!std::ifstream(churchPath).good()) churchPath = "../data/models/kostel.obj";
-        auto churchMesh = resources.meshRegister(importer.load(churchPath).mesh.flipFaces());
+        auto churchMesh = resources.meshRegister(importer.load(churchPath).mesh);
 
         // textura panelu - dekoduje ji Windows (GDI+), stejny fallback cesty jako model
         const char* texPath = "data/textures/tex.jpg";
@@ -428,10 +427,24 @@ public:
         // PRI NEZMENENEM poctu trojuhelniku na bunku - vlna je na Debug rozpocet
         // citliva (DIB), vetsi hustotu unese az CUDA backend (vetsi meritko sveta)
         const float waveCenter = world.terrainExtent * 0.5f;
-        Mtx4 gridWaveModel = Mtx4::Identity().rotateX(GLibpp::Math::deg2rad(90.0f)).translate(-waveCenter, -waveCenter, 0.0f);
+        //
+        // Teren lezi v mesh prostoru v rovine XY licem (a vyskami) k +Z; otoceni
+        // o -90 stupnu kolem X ho polozi licem NAHORU (+Z -> +Y). Drive tu bylo
+        // +90, tedy rubem nahoru - osvetleni to nevadilo jen proto, ze shader
+        // svitil na odvracene plochy (backlog Chyba-8).
+        //
+        // S licem se otocily i VYSKY: co generator vyrobi jako kopec, je ted
+        // opravdu kopec (drive prohluben pod y = 0), a krajina je zrcadlena
+        // podel osy vozovky. Rovny pruh pod vozovkou zustava (zavisi jen na x).
+        // Objekty stojici na rovine y = 0 mimo pruh (kostel, scenerie) proto
+        // sedi na jinem reliefu nez driv - viz backlog Chyba-16.
+        Mtx4 gridWaveModel = Mtx4::Identity().rotateX(GLibpp::Math::deg2rad(-90.0f)).translate(-waveCenter, -waveCenter, 0.0f);
 
-        // panel stoji na zemi kousek od originu, celem k vychozi pozici kamery
-        Mtx4 panelModel = Mtx4::Identity().translate(4.0f, 2.0f, 4.0f);
+        // panel stoji na zemi kousek od originu, celem k vychozi pozici kamery.
+        // Quad ma lic k +Z a kamera se diva od -z, proto otoceni o 180 st. kolem
+        // Y (stejne jako u panelu nize); bez nej byl panel videt z rubu a
+        // fotka na nem byla zrcadlove prevracena.
+        Mtx4 panelModel = Mtx4::Identity().translate(4.0f, 2.0f, 4.0f).rotateY(GLibpp::Math::deg2rad(180.0f));
 
         // panely s produkty renderu (zrcadlo framebufferu + vizualizace hloubky)
         // jedou s autem: localTransform je offset v PROSTORU AUTA (+z = dopredu,
@@ -536,7 +549,7 @@ public:
         // zadna zavislost navic. Pruh vozovky |x| < 8 zustava volny.
         if (world.sceneryCount > 0)
         {
-            auto sceneryBallMesh = resources.meshRegister(MeshFactory::CreateIcosphere(1.0f, 2).flipFaces());
+            auto sceneryBallMesh = resources.meshRegister(MeshFactory::CreateIcosphere(1.0f, 2));
             auto sceneryBoxMesh = resources.meshRegister(MeshFactory::CreateCube(1.0f));
 
             const float halfExtent = world.terrainExtent * 0.5f;

@@ -165,15 +165,16 @@ Mesh MeshFactory::CreateSphere(float radius, uint32_t segments)
             uint32_t i2 = i0 + (sectors + 1);
             uint32_t i3 = i2 + 1;
 
-            // první trojúhelník
+            // poradi vrcholu = lic ven (viz konvence v Mesh.h)
+            // prvni trojuhelnik pasu koule
             msh.indexBuffer.push_back(i0);
-            msh.indexBuffer.push_back(i2);
             msh.indexBuffer.push_back(i1);
+            msh.indexBuffer.push_back(i2);
 
-            // druhý trojúhelník
+            // druhy trojuhelnik pasu koule
             msh.indexBuffer.push_back(i1);
-            msh.indexBuffer.push_back(i2);
             msh.indexBuffer.push_back(i3);
+            msh.indexBuffer.push_back(i2);
         }
     }
 
@@ -209,12 +210,12 @@ Mesh MeshFactory::CreateCylinder(float radius, float height, uint32_t segments)
         msh.vertexBuffer.emplace_back(x, -halfH, z, 1.0f);
     }
 
-    // --- Indices ---
+    // --- Indices --- (poradi vrcholu = lic ven, viz konvence v Mesh.h)
     // Top cap
     for (uint32_t i = 0; i < segments; i++) {
         uint32_t a = topCenter;
-        uint32_t b = baseIndex + 2 + (i * 2);
-        uint32_t c = baseIndex + 2 + ((i * 2 + 2) % (segments * 2));
+        uint32_t b = baseIndex + 2 + ((i * 2 + 2) % (segments * 2));
+        uint32_t c = baseIndex + 2 + (i * 2);
         msh.indexBuffer.push_back(a);
         msh.indexBuffer.push_back(b);
         msh.indexBuffer.push_back(c);
@@ -223,8 +224,8 @@ Mesh MeshFactory::CreateCylinder(float radius, float height, uint32_t segments)
     // Bottom cap
     for (uint32_t i = 0; i < segments; i++) {
         uint32_t a = bottomCenter;
-        uint32_t b = baseIndex + 3 + ((i * 2 + 2) % (segments * 2));
-        uint32_t c = baseIndex + 3 + (i * 2);
+        uint32_t b = baseIndex + 3 + (i * 2);
+        uint32_t c = baseIndex + 3 + ((i * 2 + 2) % (segments * 2));
         msh.indexBuffer.push_back(a);
         msh.indexBuffer.push_back(b);
         msh.indexBuffer.push_back(c);
@@ -239,12 +240,12 @@ Mesh MeshFactory::CreateCylinder(float radius, float height, uint32_t segments)
 
         // quad = two triangles
         msh.indexBuffer.push_back(topA);
-        msh.indexBuffer.push_back(botA);
         msh.indexBuffer.push_back(topB);
+        msh.indexBuffer.push_back(botA);
 
         msh.indexBuffer.push_back(topB);
-        msh.indexBuffer.push_back(botA);
         msh.indexBuffer.push_back(botB);
+        msh.indexBuffer.push_back(botA);
     }
 
     return msh;

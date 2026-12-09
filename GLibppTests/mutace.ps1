@@ -40,6 +40,9 @@ $runState = "$core\RunState.h"
 $registry = "$core\Datastruct\StableRegistry.h"
 $snapshot = "$core\SnapshotInterpolation.h"
 $submit = "GLibpp\src\Engine\Render\DrawListSubmit.h"
+$mesh = "GLibpp\src\Engine\Geometry\Mesh.h"
+$meshFactory = "GLibpp\src\Engine\Geometry\MeshFactory.cpp"
+$lambert = "GLibpp\src\Engine\Render\Backend\DIB\Shaders\ShaderLambert.h"
 
 $mutations = @(
     @{ Name = "triple buffer: publish bez priznaku cerstvosti"; File = $tripleBuffer; Edits = @(
@@ -169,6 +172,83 @@ $mutations = @(
                 r.device.clear(r.ctx);'
            New = 'r.device.clear(r.ctx);
                 r.ctx.clearColor = c.clear.color;' }) },
+
+    @{ Name = "orientace: koule rubem ven"; File = $meshFactory; Edits = @(
+        @{ Old = '// prvni trojuhelnik pasu koule
+            msh.indexBuffer.push_back(i0);
+            msh.indexBuffer.push_back(i1);
+            msh.indexBuffer.push_back(i2);'
+           New = '// prvni trojuhelnik pasu koule
+            msh.indexBuffer.push_back(i0);
+            msh.indexBuffer.push_back(i2);
+            msh.indexBuffer.push_back(i1);' }) },
+
+    @{ Name = "orientace: druhy trojuhelnik pasu koule rubem ven"; File = $meshFactory; Edits = @(
+        @{ Old = '// druhy trojuhelnik pasu koule
+            msh.indexBuffer.push_back(i1);
+            msh.indexBuffer.push_back(i3);
+            msh.indexBuffer.push_back(i2);'
+           New = '// druhy trojuhelnik pasu koule
+            msh.indexBuffer.push_back(i1);
+            msh.indexBuffer.push_back(i2);
+            msh.indexBuffer.push_back(i3);' }) },
+
+    @{ Name = "orientace: dolni podstava valce rubem ven"; File = $meshFactory; Edits = @(
+        @{ Old = 'uint32_t b = baseIndex + 3 + (i * 2);
+        uint32_t c = baseIndex + 3 + ((i * 2 + 2) % (segments * 2));'
+           New = 'uint32_t b = baseIndex + 3 + ((i * 2 + 2) % (segments * 2));
+        uint32_t c = baseIndex + 3 + (i * 2);' }) },
+
+    @{ Name = "orientace: teren rubem k +Z"; File = $meshFactory; Edits = @(
+        @{ Old = '// --- Triangulace mrizky (shodna s CreateGridWave) ---
+    for (uint32_t y = 0; y < size - 1; ++y) {
+        for (uint32_t x = 0; x < size - 1; ++x) {
+            uint32_t i0 = y * size + x;
+            uint32_t i1 = i0 + 1;
+            uint32_t i2 = i0 + size;'
+           New = '// --- Triangulace mrizky (shodna s CreateGridWave) ---
+    for (uint32_t y = 0; y < size - 1; ++y) {
+        for (uint32_t x = 0; x < size - 1; ++x) {
+            uint32_t i0 = y * size + x;
+            uint32_t i2 = i0 + 1;
+            uint32_t i1 = i0 + size;' }) },
+
+    @{ Name = "orientace: plast valce rubem ven"; File = $meshFactory; Edits = @(
+        @{ Old = 'msh.indexBuffer.push_back(topA);
+        msh.indexBuffer.push_back(topB);
+        msh.indexBuffer.push_back(botA);'
+           New = 'msh.indexBuffer.push_back(topA);
+        msh.indexBuffer.push_back(botA);
+        msh.indexBuffer.push_back(topB);' }) },
+
+    @{ Name = "orientace: horni podstava valce rubem ven"; File = $meshFactory; Edits = @(
+        @{ Old = 'uint32_t b = baseIndex + 2 + ((i * 2 + 2) % (segments * 2));
+        uint32_t c = baseIndex + 2 + (i * 2);'
+           New = 'uint32_t b = baseIndex + 2 + (i * 2);
+        uint32_t c = baseIndex + 2 + ((i * 2 + 2) % (segments * 2));' }) },
+
+    @{ Name = "orientace: jeden trojuhelnik krychle rubem ven"; File = $meshFactory; Edits = @(
+        @{ Old = '0,2,1,  2,0,3,'
+           New = '0,1,2,  2,0,3,' }) },
+
+    @{ Name = "orientace: jeden trojuhelnik icosanu rubem ven"; File = $meshFactory; Edits = @(
+        @{ Old = '0,11,5,  0,5,1,'
+           New = '0,5,11,  0,5,1,' }) },
+
+    @{ Name = "orientace: quad rubem k +Z"; File = $meshFactory; Edits = @(
+        @{ Old = '0, 1, 2,
+        2, 3, 0'
+           New = '0, 2, 1,
+        2, 0, 3' }) },
+
+    @{ Name = "orientace: flipFaces nic neprohodi"; File = $mesh; Edits = @(
+        @{ Old = 'std::swap(indexBuffer[i + 1], indexBuffer[i + 2]);'
+           New = 'std::swap(indexBuffer[i + 1], indexBuffer[i + 1]);' }) },
+
+    # puvodni chyba doslova: smer, kterym svetlo leti, misto smeru ke svetlu
+    @{ Name = "Lambert: sviti se na odvracene plochy"; File = $lambert; Edits = @(
+        @{ Old = 'static constexpr float kLightZ = 1.0f;'
+           New = 'static constexpr float kLightZ = -1.0f;' }) },
 
     @{ Name = "mailbox: consume schranku nevyprazdni"; File = $mailbox; Edits = @(
         @{ Old = 'uint64_t bits = slot.exchange(0, std::memory_order_acquire);'

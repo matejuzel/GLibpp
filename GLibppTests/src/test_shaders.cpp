@@ -98,11 +98,20 @@ namespace GLibppTests {
             check(pixelAt(target, 5, 5) == base.toRGBA(),
                 "Solid vraci presne zakladni barvu instance");
 
-            // --- Lambert: normala proti svetlu (0,0,-1) -> plna intenzita ---
+            // Svetlo sviti od kamery a ta se ve view space diva po -Z: plocha
+            // natocena licem ke kamere ma normalu (0,0,+1).
+
+            // --- Lambert: lic ke kamere (ke svetlu) -> plna intenzita ---
+            clearColor(target, 0u);
+            lambertFn(target, nullptr, makeTri(base, 0.0f, 0.0f, 1.0f), uni);
+            check(pixelAt(target, 5, 5) == expectedLambert(base, 1.0f),
+                "Lambert: plocha licem ke kamere (normala +Z) ma plnou barvu (I = 1.0)");
+
+            // --- Lambert: plocha odvracena od kamery -> jen ambient ---
             clearColor(target, 0u);
             lambertFn(target, nullptr, makeTri(base, 0.0f, 0.0f, -1.0f), uni);
-            check(pixelAt(target, 5, 5) == expectedLambert(base, 1.0f),
-                "Lambert s normalou proti svetlu vraci plnou barvu (I = 1.0)");
+            check(pixelAt(target, 5, 5) == expectedLambert(base, ShaderLambert::kAmbient),
+                "Lambert: plocha odvracena od kamery (normala -Z) ma jen ambient (I = 0.2)");
 
             // --- Lambert: normala kolmo na svetlo -> ambientni podlaha ---
             clearColor(target, 0u);
