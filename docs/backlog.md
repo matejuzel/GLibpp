@@ -3,7 +3,7 @@
 Evidence toho, co je potřeba udělat, aby se projekt posouval ke kvalitnímu enginu.
 Položky vycházejí z [analýzy z 8. 12. 2026](analyzy/2026-12-08-kvalita-a-architektura.md); sloupec *Zdroj* odkazuje na její nález nebo řádek tabulky chyb, kde je zdůvodnění.
 
-**Stav k:** 2026-12-09, commit `b44bca8`. Hotovo: Chyba-1, Chyba-4, Chyba-5, Chyba-8, Chyba-15, Build-1, Build-6, Engine-9, Test-1, Test-2, Test-3, Test-6. Rozpracováno: Build-7.
+**Stav k:** 2026-12-09, commit `12faea4`. Hotovo: Chyba-1, Chyba-4, Chyba-5, Chyba-8, Chyba-15, Build-1, Build-6, Engine-2, Engine-9, Test-1, Test-2, Test-3, Test-6. Rozpracováno: Build-7.
 
 ## Jak backlog číst
 
@@ -28,7 +28,7 @@ Položky P1 bez závislostí – dají se dělat hned a nezávisle na sobě:
 | Stabilita-1 | Rozhodnout a zapsat, jak se zachází s chybami a hlášením |
 
 Testové položky jsou podmínkou pro skoro všechno ve skupinách Engine a Registr; Test-1, Test-2, Test-3 a Test-6 už hotové jsou.
-`Engine-9` (rotující krychle) je hotová. Tím je odblokovaný `Engine-10` (prohlížeč modelu) a položce `Engine-3` zbývá jediná otevřená závislost, `Engine-2`.
+`Engine-9` (rotující krychle) a `Engine-2` (zachycení snímku jako příkazy) jsou hotové. Tím je odblokovaný `Engine-10` (prohlížeč modelu) a hlavně `Engine-3` (draw list staví hra), který už žádnou otevřenou závislost nemá; je to další krok P1.
 Dokončením `Test-1` se uvolnily položky P2 `Engine-1`, `Engine-2`, `Engine-4` a `Registr-1`; z nich `Engine-4` (snímek jako krok s časem na vstupu) otevírá cestu k `Test-10`.
 
 ## Rozhodnutí, na která se čeká
@@ -73,9 +73,11 @@ Dokončením `Test-1` se uvolnily položky P2 `Engine-1`, `Engine-2`, `Engine-4`
 | Chyba-11 | `ObjLoader`: řádek s BOM, nekontrolovaný zbytek tokenu, kódování cesty | P3 | Test-4 | chyba 13 | otevřeno |
 | Chyba-12 | (Nvidia) `-0.0f` v atomickém minimu hloubky | P3 | – | chyba 8 | otevřeno |
 | Chyba-13 | (Nvidia) Kontrolovat chyby spuštění kernelů; opravit komentář a růst scratch bufferu pod čekajícími kernely | P3 | Stabilita-1 | chyby 9, 10 | otevřeno |
-| Chyba-14 | (Nvidia) `DeviceTargetCUDA` při selhání alokace na GPU nevyhodí výjimku, jen se označí `broken`. `StableRegistry::reset` proto při změně velikosti okna nahradí funkční target rozbitým; silná záruka z Chyba-4 se na CUDA nevztahuje. Buď má konstruktor házet, nebo má `targetResizeImpl` nový target zkontrolovat a starý ponechat | P3 | Stabilita-1 | review 2026-12-08 | otevřeno |
+| Chyba-14 | (Nvidia) `DeviceTargetCUDA` při selhání alokace na GPU nevyhodí výjimku, jen se označí `broken`. `StableRegistry::reset` proto při změně velikosti okna nahradí funkční target rozbitým; silná záruka z Chyba-4 se na CUDA nevztahuje. Buď má konstruktor házet, nebo má `targetResizeImpl` nový target zkontrolovat a starý ponechat. Týká se i zachycení snímku (Engine-2): rozbitý target už má nový rozměr, takže se změna rozměru znovu nezkusí a zachycení zůstane vypnuté | P3 | Stabilita-1 | review 2026-12-08, review Engine-2 | otevřeno |
 | Chyba-15 | Při startu se do interpolace dostávaly sloty historie, do kterých žádný stav nepřišel (výchozí `Scene`, čas 0). Když render vlákno začne dřív než zhruba 3 ticky po startu hodin, první snímky byly prázdné nebo smíchané z výchozí a skutečné kamery. U dema to zakrývalo dlouhé načítání assetů; klient bez načítání (Engine-9) by to viděl. Oprava: historie ví, kolik stavů přijala (`size()`), a výběr bere jen ty; jediný stav se použije přímo | P2 | Test-3 | nalezeno při Test-3 | hotovo 2026-12-08, commit `0d01fec`; hlídá test „start“ a mutace „bere celou kapacitu historie“ |
 | Chyba-16 | Kostel a rozesetá scenérie stojí na rovině y = 0, ne na terénu. Mimo rovný pruh vozovky se proto boří do kopců nebo visí nad prohlubněmi; při měřítku 8 je pod kostelem terén o 0,6 až 2,3 výš než jeho pata (s amplitudou 20 o 2 až 8). Před Chyba-8 tam byla prohlubeň a kostel se vznášel. Spočítáno z generátoru (`work/overeni/teren-pod-kostelem.py`), na obrazu neověřeno. Řešení: demo si výšku terénu pod objektem zjistí a objekt na ni posadí | P3 | – | review Chyba-8, 2026-12-08 | otevřeno |
+| Chyba-17 | Podezření: `DeviceDIB::rasterizeMesh` kontroluje jen platnost handlu navázaného framebufferu, ne to, že jde o barevný target. S hloubkovým targetem navázaným jako framebuffer proces nejspíš spadne (zápis přes nulový ukazatel). Pozorováno nepřímo: úmyslná chyba „SetDepthbuffer přepíše framebuffer“ končí v `mutace.ps1` pádem testů, ne selháním kontroly. Ověřit, doplnit kontrolu (kreslení tiše přeskočit, jako u neplatného handlu) a test v `test_device.cpp` | P3 | – | nalezeno při Engine-2 | otevřeno |
+| Chyba-18 | Údaj o výkonu dema na notebooku neodpovídá dnešnímu měření: `CLAUDE.md` uvádí pro DIB s vyplněným terénem asi 40 FPS (Debug, měřítko 1), 2026-12-09 vyšlo 20 FPS. Regrese v kódu to není: stejných 20 FPS dávají i commity `073f147` (2026-08-31), `b5b8f94` (2026-09-09), `04b2383` a `0e47c09`, přeložené bokem a měřené se stejným výchozím configem (800×600, napájení ze sítě, plán Vysoký výkon). Rozdíl je tedy ve stroji nebo v podmínkách měření (podezřelé: měřítko obrazovky 125 %, připojený druhý monitor, jiné okno v popředí). Zjistit příčinu, nebo údaj v `CLAUDE.md` opravit | P3 | – | měření při Engine-2 | otevřeno |
 
 ## Test – testy stávajícího chování
 
@@ -116,7 +118,7 @@ Další použití enginu (Engine-9, Engine-10) vznikají záměrně dřív než 
 | ID | Úkol | Priorita | Závisí na | Zdroj | Stav |
 |---|---|---|---|---|---|
 | Engine-1 | Samostatný typ `Handle<Tag>`; `DrawCommand`, `DrawList` a `DeviceContext` přestanou být šablony | P2 | Test-1, Test-6 | nález 2 | otevřeno |
-| Engine-2 | Capture jako příkazy draw listu (`CopyColor`, `CopyDepthGray`) místo `Renderer::captureFrame` | P2 | Test-1 | nález 1 | otevřeno |
+| Engine-2 | Capture jako příkazy draw listu (`CopyColor`, `CopyDepthGray`) místo `Renderer::captureFrame` | P2 | Test-1 | nález 1 | hotovo 2026-12-09, commit `12faea4`: `DrawList::copyColor(textura)` a `copyDepthGray(textura)` kopírují právě navázaný framebuffer, resp. depth buffer, do textury na svém místě v pořadí; které textury se plní, rozhoduje ten, kdo staví draw list. Rozměr obrazu textury si přehrání dorovná samo. `Renderer::captureFrame`, `syncCaptureSize` a uložené handly zmizely, demo vydává oba příkazy na konci `buildDrawList`. Backendy se neměnily. Kontrakt je u `submitDrawList`; Zachytává se jen do dynamických textur: nezávislé review našlo, že zachycení do statické textury by vedlo ke čtení mimo její filtrační úrovně, přehrání ji proto odmítá. 29 nových kontrol (falešné zařízení i skutečné `DeviceDIB` bez okna) a 12 úmyslných chyb. Na běžícím demu ověřeno na notebooku (Debug, DIB): oba panely se plní; plynulost je při měřítku 1 stejná jako před změnou (20 FPS, 1% Low 15–20, dvě měření před a dvě po). Neověřeno: překlad s CUDA a změna velikosti okna za běhu (tu pokrývá jen test bez okna) |
 | Engine-3 | Draw list staví hra. `Renderer` bez `Scene.h`, bez demo polí v `RenderSettings`, kapacita draw listu nezávislá na demu | P1 | Test-1, Test-6, Engine-2, Engine-9 | nález 1 | otevřeno |
 | Engine-4 | Časování, vsync, statistiky a interpolace ven z `Renderer::runLoop`. Kritérium: jeden snímek jde vykonat jako krok s časem na vstupu (bez skutečných hodin, bez čekání na vsync a bez titulku okna), aby ho šlo volat z testu | P2 | Test-3, Test-1, Test-6 | nález 9 | otevřeno |
 | Engine-5 | Hostitel enginu: okno, vlákna, smyčka pevného kroku, publikování a pořadí ukončení z `App` do enginu (`Engine::run<Hra>`). Podle Engine-9 sem patří i výběr monitoru (`App::resolveMonitorName`) a obálka stavu s časem kroku (`LogicState` a typ trojitého bufferu, dnes ve `Scene.h`) | P1 | Volba-1, Test-2, Test-3, Engine-3, Engine-4; spolu se Stabilita-3, Stabilita-7 | nález 1 | otevřeno |
@@ -234,6 +236,7 @@ Věci, které se zvažovaly a zatím se dělat nemají. Vrátit se k nim má smy
 | 2026-12-09 | Test-1 hotovo. Tím jsou odblokované Engine-1, Engine-2, Engine-4, Registr-1, Test-7 a Test-8; Engine-3, Registr-4, Registr-6, Registr-7, Stabilita-3, Funkce-4 a Test-10 čekají už jen na své další závislosti. Přidán Test-11 (úmyslné chyby pro starší sady testů); Test-7 rozšířen o to, co Test-1 nepokryl. Nezávislé review: bez chyby v enginu, zpřesněny kontroly a tvrzení v komentářích | Celou cestu mesh → pixely hlídá test bez okna s referenčními obrázky |
 | 2026-12-09 | Build-1 hotovo. Tím jsou odblokované Engine-9, Build-2, Build-3, Build-9 a Build-10 | Nastavení překladu je na jednom místě, nový projekt ho dostane sám |
 | 2026-12-09 | Engine-9 hotovo; přidán Build-11 (seznam překládaných jednotek enginu); Engine-5, Engine-7, Build-3 a Build-9 doplněny o to, co krychle musela obejít | Krychle ukázala, co engine klientovi nenabízí: vykreslovací smyčku bez scény dema a hostitele. Tím je odblokovaný Engine-10 |
+| 2026-12-09 | Engine-2 hotovo; přidána Chyba-17 (podezření na pád DIB při hloubkovém targetu navázaném jako framebuffer) | Zachycení snímku je příkaz draw listu, takže `Renderer` už neurčuje, které textury se plní. `Engine-3` tím nemá žádnou otevřenou závislost |
 
 ## Jak backlog udržovat
 
