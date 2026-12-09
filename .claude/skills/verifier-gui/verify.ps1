@@ -97,6 +97,11 @@ if ($Drive) {
     }
 }
 elseif ($Screenshot -ne "") {
+    # Snima se oblast obrazovky, ne okno: kdyz okno aplikace neni navrchu,
+    # vyfoti se to, co ho prekryva. Proto ho nejdriv dostaneme do popredi.
+    if (-not (Set-AppForeground $p.MainWindowHandle)) {
+        Write-Output "NEOVERENO: okno aplikace se nepodarilo dostat do popredi - screenshot muze ukazovat cizi okno"
+    }
     Save-WindowShot $p $Screenshot
 }
 
