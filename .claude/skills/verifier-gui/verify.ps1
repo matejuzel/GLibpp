@@ -8,6 +8,7 @@ param(
     [switch]$Drive,
     [switch]$TestEsc,
     [switch]$TestClose,
+    [switch]$TestDrag,
     [string]$Screenshot = "",
     [int]$MinLow = 52,
     [int]$Samples = 5,
@@ -28,6 +29,23 @@ public class GLibVerify {
   [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
   [DllImport("user32.dll")] public static extern IntPtr SetThreadDpiAwarenessContext(IntPtr dpiContext);
   [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
+  [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X, Y; }
+  [StructLayout(LayoutKind.Sequential)] public struct GUITHREADINFO {
+    public int cbSize; public uint flags;
+    public IntPtr hwndActive, hwndFocus, hwndCapture, hwndMenuOwner, hwndMoveSize, hwndCaret;
+    public RECT rcCaret;
+  }
+  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint processId);
+  [DllImport("user32.dll")] public static extern bool GetGUIThreadInfo(uint threadId, ref GUITHREADINFO info);
+  [DllImport("user32.dll")] public static extern bool GetCursorPos(out POINT point);
+  [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+  // vlakno okna je prave ve smycce presunu nebo zmeny velikosti (GUI_INMOVESIZE)
+  public static bool InMoveSize(IntPtr hWnd) {
+    uint pid; uint tid = GetWindowThreadProcessId(hWnd, out pid);
+    GUITHREADINFO info = new GUITHREADINFO(); info.cbSize = Marshal.SizeOf(typeof(GUITHREADINFO));
+    if (!GetGUIThreadInfo(tid, ref info)) return false;
+    return (info.flags & 0x2) != 0;
+  }
 }
 '@
 
@@ -121,6 +139,74 @@ elseif ($Screenshot -ne "") {
         Write-Output "NEOVERENO: okno aplikace se nepodarilo dostat do popredi - screenshot muze ukazovat cizi okno"
     }
     Save-WindowShot $p $Screenshot
+}
+
+# Tazeni okna: kdyz uzivatel chytne titulek, Windows drzi vlakno okna ve vlastni
+# smycce. Simulace na nem nesmi zaviset - obraz se ma menit dal. Okno se "chytne"
+# zpravou WM_SYSCOMMAND SC_MOVE (kurzor mysi pritom skoci na titulek okna), behem
+# te smycky se poridi dva snimky a porovnaji se; WM_CANCELMODE pak okno pusti.
+# Ma smysl jen u programu, ktery se sam hybe (Krychle).
+if ($TestDrag) {
+    $dragDir = Join-Path $repoRoot "work\verify-drag"
+    New-Item -ItemType Directory -Force $dragDir | Out-Null
+    $shotA = Join-Path $dragDir "$App-tazeni-1.png"
+    $shotB = Join-Path $dragDir "$App-tazeni-2.png"
+    $hwnd = $p.MainWindowHandle
+    if (-not (Set-AppForeground $hwnd)) {
+        Write-Output "NEOVERENO: tazeni okna - okno aplikace se nepodarilo dostat do popredi, test se neprovedl"
+    }
+    else {
+        $cursor = New-Object "GLibVerify+POINT"
+        [void][GLibVerify]::GetCursorPos([ref]$cursor)
+        [void][GLibVerify]::PostMessage($hwnd, 0x0112, [IntPtr]0xF010, [IntPtr]::Zero)   # WM_SYSCOMMAND, SC_MOVE
+        Start-Sleep -Milliseconds 600
+
+        # bez tohohle by test nic nedokazoval: krychle se toci vzdy
+        if (-not [GLibVerify]::InMoveSize($hwnd)) {
+            [void][GLibVerify]::SetCursorPos($cursor.X, $cursor.Y)
+            Write-Output "NEOVERENO: tazeni okna - okno do smycky presunu nevstoupilo, test se neprovedl"
+        }
+        else {
+            Save-WindowShot $p $shotA
+            Start-Sleep -Milliseconds 700
+            $stillDragging = [GLibVerify]::InMoveSize($hwnd)
+            Save-WindowShot $p $shotB
+            [void][GLibVerify]::PostMessage($hwnd, 0x001F, [IntPtr]::Zero, [IntPtr]::Zero)   # WM_CANCELMODE
+            Start-Sleep -Milliseconds 400
+            [void][GLibVerify]::SetCursorPos($cursor.X, $cursor.Y)
+
+            if ([GLibVerify]::InMoveSize($hwnd)) {
+                Write-Output "FAIL: tazeni okna - okno zustalo ve smycce presunu (chyba skriptu, ne aplikace)"
+                try { $p.Kill() } catch {}
+                exit 1
+            }
+            if (-not $stillDragging) {
+                Write-Output "NEOVERENO: tazeni okna - smycka presunu skoncila driv, nez se poridil druhy snimek"
+            }
+            else {
+                # porovnani ve stredni casti okna (titulek s citacem snimku se meni vzdy)
+                $a = New-Object System.Drawing.Bitmap($shotA)
+                $b = New-Object System.Drawing.Bitmap($shotB)
+                $different = 0; $compared = 0
+                if ($a.Width -eq $b.Width -and $a.Height -eq $b.Height) {
+                    for ($y = [int]($a.Height * 0.25); $y -lt [int]($a.Height * 0.85); $y += 12) {
+                        for ($x = [int]($a.Width * 0.2); $x -lt [int]($a.Width * 0.8); $x += 12) {
+                            $compared++
+                            if ($a.GetPixel($x, $y).ToArgb() -ne $b.GetPixel($x, $y).ToArgb()) { $different++ }
+                        }
+                    }
+                }
+                $a.Dispose(); $b.Dispose()
+                if ($compared -eq 0) { Write-Output "FAIL: snimky pri tazeni okna nejdou porovnat"; try { $p.Kill() } catch {}; exit 1 }
+                if ($different -lt 5) {
+                    Write-Output "FAIL: pri tazeni okna se obraz nemeni (rozdilnych bodu $different z $compared) - simulace stoji"
+                    try { $p.Kill() } catch {}
+                    exit 1
+                }
+                Write-Output "tazeni okna OK: okno bylo ve smycce presunu a obraz se behem ni menil (rozdilnych bodu $different z $compared)"
+            }
+        }
+    }
 }
 
 # mereni: titulek nese "FPS: n ||| 1% Low: n ||| ..." aktualizovany 1x/s render vlaknem

@@ -34,6 +34,7 @@ Parametry:
 - `-Screenshot <cesta.png>` — uloží screenshot okna (pak ho přečti nástrojem Read a zkontroluj vizuál: vlnící se grid, auto, 4 kola, wireframe koule, barevné osy)
 - `-TestEsc` — na konci pošle ESC a ověří, že proces korektně skončil (hostitel počká na render vlákno)
 - `-TestClose` — místo ESC pošle oknu `WM_CLOSE` (jako křížek) a ověří, že proces skončil; nepotřebuje popředí. S `-TestEsc` se nekombinuje (má přednost)
+- `-TestDrag` — „chytne“ okno jako při tažení myší (`WM_SYSCOMMAND SC_MOVE`; kurzor myši přitom skočí na titulek okna), ověří, že okno do smyčky přesunu opravdu vstoupilo, během ní pořídí dva snímky do `work/verify-drag/` a ověří, že se obraz mění, tedy že simulace na zprávách okna nezávisí (`Stabilita-7`). Pak okno pustí (`WM_CANCELMODE`) a kurzor vrátí. Potřebuje okno v popředí; když ho nedostane nebo okno do smyčky nevstoupí, vypíše `NEOVERENO` a nic netvrdí. Má smysl jen u programu, který se sám hýbe (`-App Krychle`)
 - `-MinLow <n>` — práh pro 1% Low (default 52)
 - `-Samples <n>` — počet vzorků titulku po 1 s (default 5)
 
