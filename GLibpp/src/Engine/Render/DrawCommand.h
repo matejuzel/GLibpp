@@ -34,7 +34,7 @@ namespace GLibpp::Render {
     template <typename Device>
     struct DrawCommand {
 
-        // poradi enumu = poradi dispatch tabulky v Rendereru (hlida static_assert)
+        // poradi enumu = poradi dispatch tabulky v DrawListSubmit.h (hlida static_assert)
         enum class Kind : uint8_t {
             DrawMesh,
             DrawAxis,
@@ -46,6 +46,8 @@ namespace GLibpp::Render {
             Clear,
             SetShader,
             SetTexture,
+            CopyColor,
+            CopyDepthGray,
             Count // pocet druhu - neni to command
         };
 
@@ -56,7 +58,7 @@ namespace GLibpp::Render {
         struct TargetPayload   { typename Device::TargetHandle target; }; // SetFramebuffer i SetDepthbuffer
         struct ClearPayload    { Color color; };
         struct ShaderPayload   { FragmentShaderId shader; };
-        struct TexturePayload  { Assets::TextureHandle texture; };
+        struct TexturePayload  { Assets::TextureHandle texture; };         // SetTexture, CopyColor i CopyDepthGray
 
         Kind kind = Kind::DrawMesh;
         union {
@@ -127,6 +129,23 @@ namespace GLibpp::Render {
 
         void setTexture(Assets::TextureHandle texture) {
             if (Command* c = push(Kind::SetTexture)) c->texture = { texture };
+        }
+
+        // Zachyceni obrazu do textury: zkopiruje barevny obsah framebufferu,
+        // ktery je v tu chvili nastaveny (SetFramebuffer), do textury. Kdo
+        // texturu sampluje pozdeji - v tomtez snimku nebo v pristim - vidi
+        // obraz tak, jak vypadal v miste tohoto commandu.
+        // Textura MUSI byt oznacena jako dynamicka (TextureData::dynamic);
+        // do jine se nezachyti nic. Presny kontrakt je u Render::submitDrawList.
+        void copyColor(Assets::TextureHandle texture) {
+            if (Command* c = push(Kind::CopyColor)) c->texture = { texture };
+        }
+
+        // Totez pro hloubku: prevede prave nastaveny depth buffer
+        // (SetDepthbuffer) do textury jako odstiny sedi - blizke svetle,
+        // vzdalene a nepokryte cerne.
+        void copyDepthGray(Assets::TextureHandle texture) {
+            if (Command* c = push(Kind::CopyDepthGray)) c->texture = { texture };
         }
 
         // ---- sprava listu / iterace (submit faze) ----

@@ -51,8 +51,8 @@ struct SceneRenderables {
 	// textura panelu - binduje se commandem SetTexture pro texturovany pass
 	GLibpp::Assets::TextureHandle panelTexture    = GLibpp::Assets::TEXTURE_HANDLE_INVALID;
 
-	// capture textury: na konci framu do nich renderer kopiruje hotovy
-	// framebuffer a grayscale vizualizaci hloubky (Renderer::captureFrame);
+	// capture textury: na konci framu se do nich kopiruje hotovy framebuffer
+	// a grayscale vizualizace hloubky (commandy CopyColor a CopyDepthGray);
 	// panely je samplují s latenci 1 frame - zivy framebuffer samplovat
 	// nejde, clear na zacatku framu by predchozi obraz znicil
 	GLibpp::Assets::TextureHandle fbTexture       = GLibpp::Assets::TEXTURE_HANDLE_INVALID;

@@ -933,7 +933,137 @@ namespace {
             "davka: obraz je stejny jako pri kresleni po jednom v opacnem poradi");
     }
 
-    // ---- 12) pomocny kod testu: PNG se uklada a nacita beze ztraty ----
+    // ---- 12) zachyceni obrazu commandy draw listu (CopyColor, CopyDepthGray) ----
+    // Stejna vec jako v testu 10, ale cela cesta: command -> prehrani ->
+    // zarizeni -> pixely v texture. Textury maji na zacatku jiny rozmer nez
+    // obraz, takze se overi i dorovnani rozmeru.
+    void testCaptureCommands()
+    {
+        Stage s;
+        const MeshHandle cube = s.add(MeshFactory::CreateCube(2.0f));
+        const MeshInstanceHandle nearCube = s.resources.meshInstanceRegister(cube, Mtx4::Identity(), kOrange);
+        const MeshInstanceHandle farCube = s.resources.meshInstanceRegister(cube, Mtx4::Identity(), kBlue);
+
+        auto smallTexture = [&]() {
+            TextureData t;
+            t.width = 8;
+            t.height = 8;
+            t.pixels.assign(64, 0x00FF00FFu);
+            t.dynamic = true;   // obsah plni backend, ne soubor
+            return s.add(std::move(t));
+        };
+        const TextureHandle colorTexture = smallTexture();
+        const TextureHandle depthTexture = smallTexture();
+
+        using List = DrawList<DeviceDIB, 32>;
+        MeshDrawItem arena[4];
+
+        // spolecny zacatek: targety, pohled, clear a dve krychle (jako v testu 10)
+        auto scene = [&](List& list) {
+            list.setFramebuffer(s.color);
+            list.setDepthbuffer(s.depth);
+            list.setProjection(projection());
+            list.setView(Mtx4::Identity());
+            list.setViewport({ 0, 0, W, H });
+            list.clear(kBackground);
+            list.drawMesh(atDistance6(), nearCube);
+            list.drawMesh(Mtx4::Translation(3.0f, 0.0f, -12.0f), farCube);
+        };
+        auto play = [&](const List& list) {
+            GLibpp::Render::submitDrawList(s.device, s.ctx, list.begin(), list.end(),
+                                           s.resources, arena, std::size(arena));
+        };
+        auto imageOf = [&](TextureHandle texture) {
+            const auto& target = s.device.targetGet(s.device.textureTargetGet(texture));
+            Image img;
+            img.width = target.descriptor.width;
+            img.height = target.descriptor.height;
+            if (target.framebuffer) {
+                img.pixels.resize(size_t(img.width) * img.height);
+                for (size_t i = 0; i < img.pixels.size(); ++i) img.pixels[i] = target.framebuffer[i] & kRgbMask;
+            }
+            return img;
+        };
+
+        // a) jen scena: tak ma zachyceny obraz vypadat
+        List plain;
+        scene(plain);
+        play(plain);
+        const Image expected = s.grab();
+        const size_t drawn = size_t(std::count_if(expected.pixels.begin(), expected.pixels.end(),
+            [](uint32_t p) { return p != rgb(kBackground); }));
+        check(drawn > 4000, "zachyceni commandem: scena neni prazdna (" + std::to_string(drawn) + " pixelu)");
+
+        // b) scena, zachyceni a az POTOM osy pres obraz
+        List captured;
+        scene(captured);
+        captured.copyColor(colorTexture);
+        captured.copyDepthGray(depthTexture);
+        captured.drawAxis(atDistance6() * Mtx4::Scaling(1.6f));
+        play(captured);
+
+        const Image color = imageOf(colorTexture);
+        check(color.width == W && color.height == H,
+            "zachyceni commandem: obraz textury dostal rozmer framebufferu (" + std::to_string(color.width)
+            + "x" + std::to_string(color.height) + ")");
+        check(color.sameSize(expected) && color.pixels == expected.pixels,
+            "zachyceni commandem: textura nese presne obraz sceny v miste commandu");
+        check(s.grab().pixels != expected.pixels,
+            "zachyceni commandem: co se nakreslilo az po commandu (osy), v texture neni, v obraze ano");
+
+        const Image gray = imageOf(depthTexture);
+        check(gray.width == W && gray.height == H, "zachyceni hloubky commandem: obraz textury dostal rozmer depth bufferu");
+        if (gray.width == W && gray.height == H && !gray.pixels.empty())
+        {
+            const uint32_t nearGray = gray.at(160, 120);
+            const uint32_t farGray = gray.at(230, 120);
+            check(gray.at(5, 5) == 0u, "zachyceni hloubky commandem: pozadi je cerne");
+            check(channel(nearGray, 0) > channel(farGray, 0) && channel(farGray, 0) > 0,
+                "zachyceni hloubky commandem: blizsi krychle je svetlejsi nez vzdalenejsi a ta svetlejsi nez pozadi");
+        }
+        else check(false, "zachyceni hloubky commandem: obraz textury nejde precist");
+
+        // c) po zmene velikosti framebufferu se textura dorovna pri dalsim zachyceni
+        const uint32_t W2 = 160, H2 = 100;
+        s.color = s.device.targetResize(s.color, W2, H2);
+        s.depth = s.device.targetResize(s.depth, W2, H2);
+
+        List resized;
+        resized.setFramebuffer(s.color);
+        resized.setDepthbuffer(s.depth);
+        resized.setViewport({ 0, 0, W2, H2 });
+        resized.clear(kGreen);
+        resized.copyColor(colorTexture);
+        play(resized);
+
+        const Image after = imageOf(colorTexture);
+        const bool allGreen = !after.pixels.empty()
+            && std::all_of(after.pixels.begin(), after.pixels.end(), [](uint32_t p) { return p == rgb(kGreen); });
+        check(after.width == W2 && after.height == H2 && allGreen,
+            "zachyceni commandem: po zmene velikosti framebufferu ma textura novy rozmer i novy obraz");
+
+        // d) staticka textura (ma filtracni urovne): zachyceni se ji nedotkne
+        TextureData fixed;
+        fixed.width = 8;
+        fixed.height = 8;
+        fixed.pixels.assign(64, 0x00123456u);
+        const TextureHandle staticTexture = s.add(std::move(fixed));
+
+        List intoStatic;
+        intoStatic.setFramebuffer(s.color);
+        intoStatic.setDepthbuffer(s.depth);
+        intoStatic.copyColor(staticTexture);
+        intoStatic.copyDepthGray(staticTexture);
+        play(intoStatic);
+
+        const Image untouched = imageOf(staticTexture);
+        const bool same = untouched.pixels.size() == 64
+            && std::all_of(untouched.pixels.begin(), untouched.pixels.end(), [](uint32_t p) { return p == 0x123456u; });
+        check(untouched.width == 8 && untouched.height == 8 && same,
+            "zachyceni commandem: staticke texture zustane rozmer i obraz");
+    }
+
+    // ---- 13) pomocny kod testu: PNG se uklada a nacita beze ztraty ----
     void testPngRoundTrip()
     {
         Image img;
@@ -976,6 +1106,7 @@ namespace GLibppTests {
             testHandles();
             testCapture();
             testBatching();
+            testCaptureCommands();
         }
         catch (const std::exception& e)
         {

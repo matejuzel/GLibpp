@@ -9,6 +9,11 @@
 // neslibuje: poradi instanci uvnitr davky, zda osamoceny draw jde pres
 // drawMesh nebo jako davka o jedne polozce, ani zda neplatny handle uprostred
 // useku davku rozdeli.
+//
+// Zachyceni obrazu (CopyColor, CopyDepthGray; backlog Engine-2) se tu testuje
+// stejne: falesne zarizeni ma "obrazy" s rozmerem a vi, ktera textura ma
+// ktery obraz, a zapisuje zmeny rozmeru a kopie. Ze se pri tom opravdu
+// zkopiruji spravne pixely, hlida test_device.cpp na skutecnem zarizeni.
 
 #include "TestRunner.h"
 
@@ -50,7 +55,10 @@ namespace {
 
     // ---- falesne zarizeni ----
 
-    struct FakeTarget {};
+    // obraz v zarizeni: z targetu se cte jen rozmer
+    struct FakeTarget {
+        struct { uint32_t width = 0; uint32_t height = 0; } descriptor;
+    };
 
     struct FakeDevice {
 
@@ -71,16 +79,87 @@ namespace {
         };
 
         struct Call {
-            enum class Type { Mesh, Axis, Clear };
+            enum class Type { Mesh, Axis, Clear, Resize, CopyColor, CopyDepthGray };
             Type type = Type::Mesh;
             MeshHandle mesh = Assets::MESH_HANDLE_INVALID;
             bool wired = false;
             std::vector<MeshDrawItem> items;
             Mtx4 axisWorld = Mtx4::Identity();
             State state;
+
+            // Resize: ktery obraz a na jaky rozmer; kopie: odkud a kam
+            TargetHandle source = TARGET_INVALID;
+            TargetHandle destination = TARGET_INVALID;
+            uint32_t width = 0;
+            uint32_t height = 0;
+            // kopie: mel cil v okamziku kopie stejny rozmer jako zdroj?
+            bool sizesMatched = false;
         };
 
         std::vector<Call> calls;
+
+        // ---- obrazy v zarizeni (jen pro zachyceni) ----
+
+        std::vector<FakeTarget> targets;            // index = index handlu
+        struct TextureImage { TextureHandle texture; TargetHandle target; };
+        std::vector<TextureImage> textureImages;    // ktera textura ma ktery obraz
+        bool resizeFails = false;                   // zmena rozmeru se nepovede
+
+        // Nekdo se zeptal na obraz, ktery neexistuje (napr. TARGET_INVALID).
+        // Skutecne zarizeni by vyhodilo vyjimku; tady se to jen zapise a
+        // porovnani to ohlasi jako chybu.
+        bool unknownTargetUsed = false;
+        FakeTarget noTarget;
+
+        bool known(TargetHandle h)
+        {
+            if (h.index < targets.size()) return true;
+            unknownTargetUsed = true;
+            return false;
+        }
+
+        void addTarget(TargetHandle h, uint32_t width, uint32_t height)
+        {
+            if (targets.size() <= h.index) targets.resize(h.index + 1);
+            targets[h.index].descriptor.width = width;
+            targets[h.index].descriptor.height = height;
+        }
+
+        TargetHandle textureTargetGet(TextureHandle h) const
+        {
+            for (const TextureImage& t : textureImages)
+                if (t.texture == h) return t.target;
+            return TARGET_INVALID;
+        }
+
+        FakeTarget& targetGet(TargetHandle h)
+        {
+            return known(h) ? targets[h.index] : noTarget;
+        }
+
+        TargetHandle targetResize(TargetHandle h, uint32_t width, uint32_t height)
+        {
+            Call c;
+            c.type = Call::Type::Resize; c.destination = h; c.width = width; c.height = height;
+            calls.push_back(c);
+
+            if (resizeFails || !known(h)) return TARGET_INVALID;
+            addTarget(h, width, height);
+            return h;
+        }
+
+        void copy(Call::Type type, TargetHandle source, TargetHandle destination)
+        {
+            Call c;
+            c.type = type; c.source = source; c.destination = destination;
+            const auto& from = targetGet(source).descriptor;
+            const auto& to = targetGet(destination).descriptor;
+            c.sizesMatched = from.width == to.width && from.height == to.height;
+            calls.push_back(c);
+        }
+
+        void targetCopyColor(TargetHandle source, TargetHandle destination) { copy(Call::Type::CopyColor, source, destination); }
+        void targetCopyDepthGray(TargetHandle source, TargetHandle destination) { copy(Call::Type::CopyDepthGray, source, destination); }
 
         static State snapshot(const Context& ctx)
         {
@@ -173,6 +252,11 @@ namespace {
         MeshHandle meshStale, meshReused;
         MeshInstanceHandle staleInst, reusedInst;
 
+        // textury pro zachyceni obrazu
+        TextureHandle texSame, texSmall;    // dynamicke, zarizeni pro ne ma obraz
+        TextureHandle texNoImage;           // dynamicka, ale zarizeni ji nezna
+        TextureHandle texStatic;            // NEdynamicka, zarizeni pro ni obraz ma
+
         World()
         {
             meshA = res.meshRegister(Geometry::MeshFactory::CreateTriangle());
@@ -191,6 +275,18 @@ namespace {
             aWire = res.meshInstanceRegister(meshA, localOf(5), Color(200, 0, 0), true);
             bWire = res.meshInstanceRegister(meshB, localOf(6), Color(0, 200, 0), true);
 
+            auto texture = [&](bool dynamic) {
+                Assets::TextureData t;
+                t.width = 2; t.height = 2;
+                t.pixels.assign(4, 0xFF000000u);
+                t.dynamic = dynamic;
+                return res.textureRegister(std::move(t));
+            };
+            texSame = texture(true);
+            texSmall = texture(true);
+            texNoImage = texture(true);
+            texStatic = texture(false);
+
             res.freeze();
         }
     };
@@ -199,16 +295,58 @@ namespace {
     const TargetHandle kDepth{ 1, 0 };
     const TargetHandle kOtherFb{ 2, 0 };
 
+    // obrazy textur v zarizeni a textury, ktere je maji
+    const TargetHandle kImageSame{ 3, 0 };      // stejny rozmer jako kFb a kDepth
+    const TargetHandle kImageSmall{ 4, 0 };     // jiny rozmer nez kterykoli zdroj (lisi se jen vyskou od kFb)
+    const TargetHandle kImageStatic{ 5, 0 };    // obraz staticke textury, take jineho rozmeru
+
+    struct Size {
+        uint32_t width;
+        uint32_t height;
+        bool operator==(const Size& o) const { return width == o.width && height == o.height; }
+    };
+
+    // rozmery obrazu na zacatku prehrani; index = index handlu
+    const Size kInitialSizes[] = {
+        { 640, 480 },   // kFb
+        { 640, 480 },   // kDepth
+        { 320, 480 },   // kOtherFb    - od kFb se lisi jen sirkou
+        { 640, 480 },   // kImageSame
+        { 640, 16 },    // kImageSmall - od kFb se lisi jen vyskou
+        { 640, 16 },    // kImageStatic
+    };
+
+    // ktery obraz v zarizeni patri ktere texture (texNoImage zadny nema)
+    TargetHandle imageOf(const World& w, TextureHandle t)
+    {
+        if (t == w.texSame) return kImageSame;
+        if (t == w.texSmall) return kImageSmall;
+        if (t == w.texStatic) return kImageStatic;
+        return FakeDevice::TARGET_INVALID;
+    }
+
+    void setupImages(const World& w, FakeDevice& device)
+    {
+        for (uint32_t i = 0; i < std::size(kInitialSizes); ++i)
+            device.addTarget(TargetHandle{ i, 0 }, kInitialSizes[i].width, kInitialSizes[i].height);
+        device.textureImages = { { w.texSame, kImageSame }, { w.texSmall, kImageSmall }, { w.texStatic, kImageStatic } };
+    }
+
     // ---- scenar: plni skutecny DrawList a soucasne stavi ocekavani ----
 
     struct Event {
-        enum class Type { Draw, Axis, Clear };
+        enum class Type { Draw, Axis, Clear, Resize, CopyColor, CopyDepthGray };
         Type type = Type::Draw;
         MeshHandle mesh = Assets::MESH_HANDLE_INVALID;
         bool wired = false;
         Mtx4 transform = Mtx4::Identity();   // Draw: world * local; Axis: world
         Color color = Color::Black();
         State state;                         // stav nastaveny PRED timto commandem
+
+        // Resize: ktery obraz a na jaky rozmer; kopie: odkud a kam
+        TargetHandle source = FakeDevice::TARGET_INVALID;
+        TargetHandle destination = FakeDevice::TARGET_INVALID;
+        Size size = { 0, 0 };
 
         // Cislo useku: zvysi se s kazdym commandem, ktery neni DrawMesh, a s
         // kazdym neplatnym DrawMesh. Dva drawy tehoz useku nic nedeli.
@@ -224,10 +362,30 @@ namespace {
         Render::DrawList<FakeDevice, kCapacity> list;
         std::vector<Event> events;
 
+        // scenar pocita s tim, ze se zarizeni zmena rozmeru obrazu nepovede
+        bool resizeFails = false;
+
         explicit Script(const World& world) : world(world)
         {
             // vychozi stav cisteho kontextu, se kterym se scenar prehrava
             state = FakeDevice::snapshot(FakeDevice::Context{});
+            sizes.assign(std::begin(kInitialSizes), std::end(kInitialSizes));
+        }
+
+        // Zachyceni barvy: zdrojem je framebuffer nastaveny v tu chvili.
+        void copyColor(TextureHandle t)
+        {
+            ++segment;
+            list.copyColor(t);
+            expectCapture(Event::Type::CopyColor, state.framebuffer, t);
+        }
+
+        // Zachyceni hloubky: zdrojem je depth buffer nastaveny v tu chvili.
+        void copyDepthGray(TextureHandle t)
+        {
+            ++segment;
+            list.copyDepthGray(t);
+            expectCapture(Event::Type::CopyDepthGray, state.depthbuffer, t);
         }
 
         void mesh(int k, MeshInstanceHandle h)
@@ -284,11 +442,44 @@ namespace {
 
     private:
 
+        // Co ma zarizeni po zachyceni dostat, podle kontraktu: nic, kdyz neni
+        // odkud nebo kam kopirovat nebo textura neni dynamicka; jinak nejdriv zmenu rozmeru cile (jen kdyz
+        // se lisi od zdroje) a potom kopii.
+        void expectCapture(Event::Type type, TargetHandle source, TextureHandle texture)
+        {
+            if (source == FakeDevice::TARGET_INVALID) return;
+
+            // zachytava se jen do dynamicke textury z uloziste
+            if (!world.res.textureIsValid(texture) || !world.res.textureGet(texture).dynamic) return;
+
+            const TargetHandle destination = imageOf(world, texture);
+            if (destination == FakeDevice::TARGET_INVALID || destination == source) return;
+
+            if (!(sizes[destination.index] == sizes[source.index]))
+            {
+                Event r;
+                r.type = Event::Type::Resize;
+                r.destination = destination; r.size = sizes[source.index];
+                r.state = state; r.segment = segment;
+                events.push_back(r);
+
+                if (resizeFails) return;
+                sizes[destination.index] = sizes[source.index];
+            }
+
+            Event e;
+            e.type = type;
+            e.source = source; e.destination = destination;
+            e.state = state; e.segment = segment;
+            events.push_back(e);
+        }
+
         const World& world;
         State state;
         Mtx4 view = Mtx4::Identity();
         Mtx4 projection = Mtx4::Identity();
         int segment = 0;
+        std::vector<Size> sizes;    // rozmery obrazu, jak je scenar ocekava
     };
 
     // ---- prehrani a porovnani ----
@@ -304,6 +495,8 @@ namespace {
     // volani se instance paruji bez ohledu na poradi.
     std::string compare(const std::vector<Event>& events, const FakeDevice& device)
     {
+        if (device.unknownTargetUsed) return "zarizeni dostalo handle obrazu, ktery neexistuje";
+
         size_t e = 0;
         for (size_t c = 0; c < device.calls.size(); ++c)
         {
@@ -347,6 +540,27 @@ namespace {
             if (e >= events.size()) return where + "volani navic";
             const Event& x = events[e];
 
+            if (call.type == Call::Type::Resize)
+            {
+                if (x.type != Event::Type::Resize) return where + "zmena rozmeru obrazu, kterou seznam nepredepsal";
+                if (!(call.destination == x.destination)) return where + "zmena rozmeru jineho obrazu";
+                if (!(Size{ call.width, call.height } == x.size)) return where + "zmena na jiny rozmer, nez ma zdroj";
+                ++e;
+                continue;
+            }
+
+            if (call.type == Call::Type::CopyColor || call.type == Call::Type::CopyDepthGray)
+            {
+                const Event::Type expected = (call.type == Call::Type::CopyColor)
+                    ? Event::Type::CopyColor : Event::Type::CopyDepthGray;
+                if (x.type != expected) return where + "zachyceni mimo poradi nebo jineho druhu";
+                if (!(call.source == x.source)) return where + "zachyceni z jineho zdroje, nez byl nastaven";
+                if (!(call.destination == x.destination)) return where + "zachyceni do jineho obrazu, nez ma textura";
+                if (!call.sizesMatched) return where + "cil nemel pri kopii rozmer zdroje";
+                ++e;
+                continue;
+            }
+
             if (call.type == Call::Type::Axis)
             {
                 if (x.type != Event::Type::Axis) return where + "osy mimo poradi";
@@ -373,6 +587,8 @@ namespace {
         std::vector<MeshDrawItem> arena(arenaCapacity + kGuard, sentinel);
 
         Played p;
+        setupImages(world, p.device);
+        p.device.resizeFails = script.resizeFails;
         FakeDevice::Context ctx;
         Render::submitDrawList(p.device, ctx, script.list.begin(), script.list.end(),
                                world.res, arena.data(), arenaCapacity);
@@ -633,6 +849,164 @@ namespace {
         }
     }
 
+    // pocet volani daneho druhu a index prvniho z nich
+    size_t countCalls(const FakeDevice& device, Call::Type type)
+    {
+        size_t n = 0;
+        for (const Call& c : device.calls) if (c.type == type) ++n;
+        return n;
+    }
+
+    size_t firstCall(const FakeDevice& device, Call::Type type)
+    {
+        for (size_t i = 0; i < device.calls.size(); ++i)
+            if (device.calls[i].type == type) return i;
+        return device.calls.size();
+    }
+
+    void testCapture()
+    {
+        using GLibppTests::check;
+        World w;
+
+        {
+            // zachyceni uprostred kresleni: pred nim dva drawy, za nim jeden
+            Script s(w);
+            s.beginPassWithDepth();
+            s.mesh(0, w.a[0]); s.mesh(1, w.a[1]);
+            s.copyColor(w.texSame);
+            s.mesh(2, w.a[2]);
+            s.copyDepthGray(w.texSame);
+            const Played p = play(w, s);
+            checkPlayed(p, "zachyceni: barva i hloubka se zkopiruji na svem miste v poradi");
+            check(sizesAre(p, { 2, 1 }), "zachyceni: davka zachyceni neprekroci " + sizesText(p));
+
+            // nezavisle na Scriptu: kdo, odkud, kam a kdy
+            const size_t color = firstCall(p.device, Call::Type::CopyColor);
+            const size_t depth = firstCall(p.device, Call::Type::CopyDepthGray);
+            const bool found = color < p.device.calls.size() && depth < p.device.calls.size();
+            check(found && p.device.calls.size() == 4 && color == 1 && depth == 3,
+                "zachyceni: barva prijde po prvnich dvou drawech a pred tretim, hloubka az po nem");
+            check(found && p.device.calls[color].source == kFb && p.device.calls[color].destination == kImageSame,
+                "zachyceni barvy: z nastaveneho framebufferu do obrazu textury");
+            check(found && p.device.calls[depth].source == kDepth && p.device.calls[depth].destination == kImageSame,
+                "zachyceni hloubky: z nastaveneho depth bufferu do obrazu textury");
+            check(countCalls(p.device, Call::Type::Resize) == 0,
+                "zachyceni: obraz stejneho rozmeru jako zdroj se nemeni");
+        }
+        {
+            // zdrojem je framebuffer nastaveny v okamziku commandu, ne prvni ani posledni
+            Script s(w);
+            s.setFramebuffer(kFb);
+            s.copyColor(w.texSame);
+            s.setFramebuffer(kOtherFb);
+            s.copyColor(w.texSame);
+            const Played p = play(w, s);
+            checkPlayed(p, "zachyceni: zdrojem je framebuffer nastaveny pred commandem");
+
+            std::vector<TargetHandle> sources;
+            for (const Call& c : p.device.calls) if (c.type == Call::Type::CopyColor) sources.push_back(c.source);
+            check(sources.size() == 2 && sources[0] == kFb && sources[1] == kOtherFb,
+                "zachyceni: prvni kopie je z prvniho framebufferu, druha z druheho");
+        }
+        {
+            // jiny rozmer nez zdroj: nejdriv zmena rozmeru, pak kopie; podruhe uz jen kopie
+            Script s(w);
+            s.beginPassWithDepth();
+            s.copyColor(w.texSmall);
+            s.copyColor(w.texSmall);
+            const Played p = play(w, s);
+            checkPlayed(p, "zachyceni (rozmer): obraz textury se pred kopii zmeni na rozmer zdroje");
+
+            const size_t resize = firstCall(p.device, Call::Type::Resize);
+            const bool one = countCalls(p.device, Call::Type::Resize) == 1 && resize == 0;
+            check(one && p.device.calls[0].destination == kImageSmall
+                && p.device.calls[0].width == 640 && p.device.calls[0].height == 480,
+                "zachyceni (rozmer): meni se obraz textury, a to na rozmer framebufferu 640x480");
+            check(one && countCalls(p.device, Call::Type::CopyColor) == 2,
+                "zachyceni (rozmer): druhe zachyceni uz rozmer nemeni a kopiruje take");
+        }
+        {
+            // hloubka se ridi rozmerem depth bufferu
+            Script s(w);
+            s.setFramebuffer(kOtherFb);     // 320x480
+            s.setDepthbuffer(kDepth);       // 640x480
+            s.copyDepthGray(w.texSmall);
+            const Played p = play(w, s);
+            checkPlayed(p, "zachyceni hloubky (rozmer): obraz textury dostane rozmer depth bufferu");
+            check(!p.device.calls.empty() && p.device.calls[0].type == Call::Type::Resize
+                && p.device.calls[0].width == 640 && p.device.calls[0].height == 480,
+                "zachyceni hloubky (rozmer): 640x480 podle depth bufferu, ne 320x480 podle framebufferu");
+        }
+        {
+            // neni odkud: zadny framebuffer ani depth buffer nastaveny
+            Script s(w);
+            s.copyColor(w.texSame);
+            s.copyDepthGray(w.texSame);
+            const Played p = play(w, s);
+            check(p.problem.empty() && p.device.calls.empty(),
+                "zachyceni: bez nastaveneho zdroje se nic nekopiruje ani nemeni");
+        }
+        {
+            // neni kam: textura bez obrazu v zarizeni, neplatny handle
+            Script s(w);
+            s.beginPassWithDepth();
+            s.copyColor(w.texNoImage);
+            s.copyDepthGray(w.texNoImage);
+            s.copyColor(Assets::TEXTURE_HANDLE_INVALID);
+            const Played p = play(w, s);
+            check(p.problem.empty() && p.device.calls.empty(),
+                "zachyceni: do textury, kterou zarizeni nezna, se nic nekopiruje ani nemeni");
+        }
+        {
+            // staticka textura: zarizeni pro ni obraz ma (a jineho rozmeru nez
+            // zdroj), presto se do ni nezachytava a jeji obraz se nemeni
+            Script s(w);
+            s.beginPassWithDepth();
+            s.copyColor(w.texStatic);
+            s.copyDepthGray(w.texStatic);
+            const Played p = play(w, s);
+            check(p.problem.empty() && p.device.calls.empty(),
+                "zachyceni: do staticke textury se nic nekopiruje a jeji obraz se nemeni");
+        }
+        {
+            // textura navazana jako framebuffer a zachytavana do sebe same
+            Script s(w);
+            s.setFramebuffer(kImageSame);
+            s.copyColor(w.texSame);
+            const Played p = play(w, s);
+            check(p.problem.empty() && p.device.calls.empty(),
+                "zachyceni: obraz textury se sam do sebe nekopiruje");
+        }
+        {
+            // zmena rozmeru se nepovede -> kopie se neprovede
+            Script s(w);
+            s.resizeFails = true;
+            s.beginPassWithDepth();
+            s.copyColor(w.texSmall);
+            const Played p = play(w, s);
+            checkPlayed(p, "zachyceni: kdyz zmena rozmeru selze, nekopiruje se");
+            check(countCalls(p.device, Call::Type::CopyColor) == 0 && countCalls(p.device, Call::Type::Resize) == 1,
+                "zachyceni: ... zarizeni dostalo jen pokus o zmenu rozmeru");
+        }
+        {
+            // stav pruchodu zachyceni nemeni: draw pred nim i za nim vidi totez
+            Script s(w);
+            s.beginPassWithDepth();
+            s.setShader(FragmentShaderId::TexturedLit);
+            s.setTexture(w.texSame);
+            s.setViewport(Viewport{ 4, 8, 300, 200 });
+            s.clear(Color(11, 22, 33));
+            s.mesh(0, w.a[0]);
+            s.copyColor(w.texSmall);
+            s.copyDepthGray(w.texSmall);
+            s.mesh(1, w.b[0]);
+            s.clear(Color(11, 22, 33));
+            const Played p = play(w, s);
+            checkPlayed(p, "zachyceni: stav pruchodu (targety, shader, textura, viewport, barva clear) zustava");
+        }
+    }
+
     // Nahodne scenare: cokoli se da poskladat z commandu, musi zarizeni dostat
     // spravne - a plnene instance tehoz meshe, ktere nic nedeli, slouceny.
     struct Lcg {
@@ -702,7 +1076,12 @@ namespace {
                 else if (roll < 90) s.clear(Color(static_cast<uint8_t>(rng.next(255)), 0, 0));
                 else if (roll < 93) s.setView(worldOf(static_cast<int>(rng.next(50))));
                 else if (roll < 95) s.setProjection(Mtx4::Perspective(0.5f + 0.1f * rng.next(5), 1.5f, 0.1f, 50.0f));
-                else if (roll < 97) s.setViewport(Viewport{ 0, 0, 100 + rng.next(500), 100 + rng.next(500) });
+                else if (roll < 96) s.setViewport(Viewport{ 0, 0, 100 + rng.next(500), 100 + rng.next(500) });
+                else if (roll < 97) {
+                    const TextureHandle captureInto[] = { w.texSame, w.texSmall, w.texNoImage, w.texStatic };
+                    if (rng.next(2)) s.copyColor(captureInto[rng.next(4)]);
+                    else s.copyDepthGray(captureInto[rng.next(4)]);
+                }
                 else if (roll < 98) s.setFramebuffer(rng.next(2) ? kFb : kOtherFb);
                 else s.setDepthbuffer(rng.next(3) ? kDepth : FakeDevice::TARGET_INVALID);
             }
@@ -740,6 +1119,7 @@ namespace GLibppTests {
         section("Draw list: prehrani a stav");
         testInvalidHandles();
         testState();
+        testCapture();
         testArena();
         testRandom();
     }

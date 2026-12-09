@@ -176,6 +176,56 @@ $mutations = @(
            New = 'r.device.clear(r.ctx);
                 r.ctx.clearColor = c.clear.color;' }) },
 
+    @{ Name = "draw list: zachyceni barvy bere depth buffer"; File = $submit; Edits = @(
+        @{ Old = 'const typename Device::TargetHandle source = r.ctx.framebufferHandle;'
+           New = 'const typename Device::TargetHandle source = r.ctx.depthbufferHandle;' }) },
+
+    @{ Name = "draw list: zachyceni hloubky bere framebuffer"; File = $submit; Edits = @(
+        @{ Old = 'const typename Device::TargetHandle source = r.ctx.depthbufferHandle;'
+           New = 'const typename Device::TargetHandle source = r.ctx.framebufferHandle;' }) },
+
+    @{ Name = "draw list: zachyceni nedorovna rozmer obrazu textury"; File = $submit; Edits = @(
+        @{ Old = 'if (current.width == width && current.height == height) return destination;'
+           New = 'return destination;' }) },
+
+    @{ Name = "draw list: zachyceni porovnava jen sirku"; File = $submit; Edits = @(
+        @{ Old = 'if (current.width == width && current.height == height) return destination;'
+           New = 'if (current.width == width) return destination;' }) },
+
+    @{ Name = "draw list: zachyceni porovnava jen vysku"; File = $submit; Edits = @(
+        @{ Old = 'if (current.width == width && current.height == height) return destination;'
+           New = 'if (current.height == height) return destination;' }) },
+
+    @{ Name = "draw list: zachyceni kopiruje i po neuspesne zmene rozmeru"; File = $submit; Edits = @(
+        @{ Old = 'return device.targetResize(destination, width, height);'
+           New = 'device.targetResize(destination, width, height); return destination;' }) },
+
+    @{ Name = "draw list: zachyceni barvy s prohozenym zdrojem a cilem"; File = $submit; Edits = @(
+        @{ Old = 'r.device.targetCopyColor(source, destination);'
+           New = 'r.device.targetCopyColor(destination, source);' }) },
+
+    @{ Name = "draw list: zachyceni kopiruje texturu samu do sebe"; File = $submit; Edits = @(
+        @{ Old = 'if (destination == source) return Device::TARGET_INVALID;'
+           New = '' }) },
+
+    @{ Name = "draw list: zachyceni i do staticke textury"; File = $submit; Edits = @(
+        @{ Old = 'if (!resources.textureIsValid(texture) || !resources.textureGet(texture).dynamic)'
+           New = 'if (!resources.textureIsValid(texture))' }) },
+
+    @{ Name = "draw list: zachyceni neresi chybejici zdroj"; File = $submit; Edits = @(
+        @{ Old = 'if (source == Device::TARGET_INVALID) return Device::TARGET_INVALID;'
+           New = '' }) },
+
+    @{ Name = "draw list: zachyceni neresi texturu bez obrazu v zarizeni"; File = $submit; Edits = @(
+        @{ Old = 'if (destination == Device::TARGET_INVALID) return Device::TARGET_INVALID;'
+           New = '' }) },
+
+    @{ Name = "draw list: prohozene radky dispatch tabulky (CopyColor a CopyDepthGray)"; File = $submit; Edits = @(
+        @{ Old = '&DrawListReplay::execCopyColor,
+                &DrawListReplay::execCopyDepthGray,'
+           New = '&DrawListReplay::execCopyDepthGray,
+                &DrawListReplay::execCopyColor,' }) },
+
     @{ Name = "orientace: koule rubem ven"; File = $meshFactory; Edits = @(
         @{ Old = '// prvni trojuhelnik pasu koule
             msh.indexBuffer.push_back(i0);

@@ -398,10 +398,10 @@ public:
         }
 
         // capture textury (zrcadlo framebufferu + vizualizace hloubky) -
-        // velikost = klientska plocha okna, obsah plni Renderer::captureFrame
-        // na konci kazdeho framu; placeholder barva je videt jen prvni frame.
-        // Kanonicka TextureData je jen zakladatel residency - po resize okna
-        // si Renderer dotahne residency target sam (targetResize)
+        // velikost = klientska plocha okna, obsah plni commandy CopyColor a
+        // CopyDepthGray na konci draw listu kazdeho framu; placeholder barva
+        // je videt jen prvni frame. Kanonicka TextureData je jen zakladatel
+        // residency - po resize okna si rozmer dorovna zachyceni samo
         {
             const uint32_t w = window->getClientWidth();
             const uint32_t h = window->getClientHeight();
@@ -410,7 +410,7 @@ public:
             fbTex.width = w;
             fbTex.height = h;
             fbTex.pixels.assign(size_t(w) * h, 0xFF303030u);
-            fbTex.dynamic = true;  // plni ji captureFrame -> zadne filtracni urovne
+            fbTex.dynamic = true;  // plni ji zachyceni snimku -> zadne filtracni urovne
             scene.renderables.fbTexture = resources.textureRegister(std::move(fbTex));
 
             GLibpp::Assets::TextureData depthTex;

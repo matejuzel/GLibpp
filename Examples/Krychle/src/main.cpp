@@ -41,16 +41,15 @@
 //       nema, takze se hlavicka ani neprelozi.
 //     - Konstruktor chce BufferedLogicState, tedy trojity buffer s herni
 //       scenou dema (auto, kamera, handly dema).
-//     - buildDrawList kresli scenu dema, captureFrame cte jeji capture
-//       textury, RenderSettings nese shadery jejich panelu a kapacita draw
-//       listu se pocita z poli dema.
+//     - buildDrawList kresli scenu dema, RenderSettings nese shadery jejich
+//       panelu a kapacita draw listu se pocita z poli dema.
 //     Opsano odtud (cast 2): vytvoreni a zmena velikosti targetu, struktura
 //     ResizeRequest, zmrazeni assetu a jejich nahrani do zarizeni, cteni
 //     stavu a historie, vizualni cas a interpolace, draw list s arenou pro
 //     davky a jeho prehrani, present, titulek jednou za sekundu, cekani na
 //     kompozitor (vsync) i nahradni casovani.
 //     -> Engine-3 (draw list stavi hra), Engine-4 (casovani a interpolace
-//        ven ze smycky), Engine-2 (capture jako prikazy).
+//        ven ze smycky).
 //
 //  2. Hostitel neexistuje - dela ho App, a App je demo.
 //     Opsano odtud (cast 3): stavba okna a napojeni jeho udalosti, spolecny

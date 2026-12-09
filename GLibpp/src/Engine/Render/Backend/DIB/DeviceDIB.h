@@ -821,8 +821,8 @@ namespace GLibpp::Render {
 
         // kopie barvy target -> target (konec framu: framebuffer -> capture
         // textura, panel ji sampluje pristi frame); soulad rozmeru po resize
-        // okna zajistuje Renderer (targetResize capture textur), mismatch se
-        // tise preskoci - stary obraz na panelu proste o par framu prezije
+        // okna zajistuje prehrani commandu CopyColor (DrawListSubmit.h),
+        // mismatch se tise preskoci
         void targetCopyColorImpl(TargetHandle src_h, TargetHandle dst_h) noexcept
         {
             if (!registry.targets.isValid(src_h) || !registry.targets.isValid(dst_h)) return;

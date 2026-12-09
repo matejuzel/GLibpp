@@ -32,16 +32,40 @@ namespace GLibpp::Render {
     //    presne na svem miste v poradi: hloubku ignoruje, plati "posledni emit
     //    vyhrava". Bez nastaveneho depth bufferu se neslucuje nic.
     //
+    //  - Zachyceni obrazu: CopyColor zkopiruje barvu PRAVE NASTAVENEHO
+    //    framebufferu do textury, CopyDepthGray prevede prave nastaveny depth
+    //    buffer do textury jako odstiny sedi. Provedou se na svem miste v
+    //    poradi, takze textura dostane obraz se vsim, co se nakreslilo pred
+    //    commandem, a s nicim, co prijde po nem. Stav (ctx) nemeni.
+    //  - Obraz textury v zarizeni ma po zachyceni rozmer zdroje: kdyz se lisi
+    //    (typicky po zmene velikosti okna), pred kopii se na nej zmeni.
+    //    Kanonicka TextureData v ulozisti zustava, jak byla.
+    //  - Zachytava se jen do DYNAMICKE textury (TextureData::dynamic). Staticka
+    //    ma v zarizeni filtracni urovne postavene z puvodniho obrazu a sampler
+    //    cte je; zachyceny obraz by nikdo nevidel a zmena rozmeru by vedla ke
+    //    cteni mimo ne. Do staticke textury se proto nezachyti nic.
+    //  - Zachyceni se tise preskoci, kdyz neni odkud nebo kam kopirovat:
+    //    zdroj neni nastaveny (TARGET_INVALID), textura neni v ulozisti nebo
+    //    neni dynamicka, nema v zarizeni obraz (nenahrany handle), zmena
+    //    rozmeru selhala, nebo je zdrojem obraz teze textury (kopie do sebe).
+    //
     // Co neslibuje: poradi instanci uvnitr jedne davky; zda se osamoceny draw
     // preda pres drawMesh, nebo jako davka o jedne polozce; ze neplatny handle
-    // uprostred useku davku nerozdeli (dnes ji rozdeli).
+    // uprostred useku davku nerozdeli (dnes ji rozdeli); co se stane pri
+    // zachyceni, kdyz nastaveny framebuffer nebo depth buffer v zarizeni
+    // neexistuje (handle neni TARGET_INVALID, ale zadnemu targetu nepatri).
+    // To je chyba volajiciho: zarizeni dnes vyhodi vyjimku, a protoze ji na
+    // render vlakne nikdo nechyta, program skonci.
     //
     // batchArena je pracovni pole volajiciho (zadna alokace za behu). Usek
     // delsi nez arena se rozdeli do vice davek; s prazdnou arenou se
     // neslucuje.
     //
     // Od zarizeni potrebuje: typy Context a TargetHandle, konstantu
-    // TARGET_INVALID a metody drawMesh, drawMeshBatch, drawAxis a clear.
+    // TARGET_INVALID a metody drawMesh, drawMeshBatch, drawAxis a clear;
+    // pro zachyceni navic textureTargetGet, targetGet (a u targetu
+    // descriptor.width a descriptor.height), targetResize, targetCopyColor
+    // a targetCopyDepthGray.
     // Vola se z render vlakna; resources musi byt po freeze().
     template <typename Device>
     void submitDrawList(Device& device, typename Device::Context& ctx,
@@ -177,6 +201,49 @@ namespace GLibpp::Render {
                 r.ctx.texture = c.texture.texture;
             }
 
+            // Kam zachyceni kopiruje: obraz textury v zarizeni, dorovnany na
+            // rozmer zdroje. TARGET_INVALID = neni odkud nebo kam kopirovat.
+            typename Device::TargetHandle captureDestination(typename Device::TargetHandle source,
+                                                             Assets::TextureHandle texture)
+            {
+                if (source == Device::TARGET_INVALID) return Device::TARGET_INVALID;
+
+                // jen dynamicke textury - staticka se sampluje z filtracnich
+                // urovni, ne z obrazu, do ktereho by se kopirovalo (viz kontrakt)
+                if (!resources.textureIsValid(texture) || !resources.textureGet(texture).dynamic)
+                    return Device::TARGET_INVALID;
+
+                const typename Device::TargetHandle destination = device.textureTargetGet(texture);
+                if (destination == Device::TARGET_INVALID) return Device::TARGET_INVALID;
+
+                // textura navazana jako framebuffer a zachytavana sama do sebe
+                if (destination == source) return Device::TARGET_INVALID;
+
+                // rozmery zdroje bokem - zmena velikosti cile prestavi jeho objekt
+                const uint32_t width = device.targetGet(source).descriptor.width;
+                const uint32_t height = device.targetGet(source).descriptor.height;
+
+                const auto& current = device.targetGet(destination).descriptor;
+                if (current.width == width && current.height == height) return destination;
+
+                // pri neuspechu vraci TARGET_INVALID a zachyceni se preskoci
+                return device.targetResize(destination, width, height);
+            }
+
+            static void execCopyColor(DrawListReplay& r, const Cmd& c)
+            {
+                const typename Device::TargetHandle source = r.ctx.framebufferHandle;
+                const typename Device::TargetHandle destination = r.captureDestination(source, c.texture.texture);
+                if (destination != Device::TARGET_INVALID) r.device.targetCopyColor(source, destination);
+            }
+
+            static void execCopyDepthGray(DrawListReplay& r, const Cmd& c)
+            {
+                const typename Device::TargetHandle source = r.ctx.depthbufferHandle;
+                const typename Device::TargetHandle destination = r.captureDestination(source, c.texture.texture);
+                if (destination != Device::TARGET_INVALID) r.device.targetCopyDepthGray(source, destination);
+            }
+
             using ExecuteFn = void (*)(DrawListReplay&, const Cmd&);
 
             // dispatch tabulka: index = Cmd::Kind, poradi radku musi sedet s enumem
@@ -191,6 +258,8 @@ namespace GLibpp::Render {
                 &DrawListReplay::execClear,
                 &DrawListReplay::execSetShader,
                 &DrawListReplay::execSetTexture,
+                &DrawListReplay::execCopyColor,
+                &DrawListReplay::execCopyDepthGray,
             };
             static_assert(std::size(kDispatch) == static_cast<size_t>(Cmd::Kind::Count),
                 "dispatch tabulka musi pokryvat vsechny druhy commandu");

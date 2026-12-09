@@ -125,12 +125,6 @@ namespace GLibpp::Render {
         typename Device::TargetHandle framebufferHandle;
         typename Device::TargetHandle depthbufferHandle;
 
-        // capture textury (zrcadlo framebufferu + vizualizace hloubky):
-        // residency targety textur ze sceny, resolvuji se lazy pri prvnim
-        // framu s platnym handlem - residency existuje az po upload walku
-        typename Device::TargetHandle fbCaptureTarget = Device::TARGET_INVALID;
-        typename Device::TargetHandle depthCaptureTarget = Device::TARGET_INVALID;
-
         float logicHz;
 
         // nastaveni z configu (viz RenderSettings) - kopie, cte se jen odsud
@@ -177,46 +171,7 @@ namespace GLibpp::Render {
             buildDrawList(scene);
             submitDrawList(ctx);
 
-            // zaznam hotoveho snimku do capture textur - fbPanel/depthPanel
-            // je samplují PRISTI frame (zivy framebuffer samplovat nejde,
-            // clear na zacatku framu by predchozi obraz znicil)
-            captureFrame(scene);
-
             device.present(framebufferHandle);
-        }
-
-        // kopie hotoveho framu: barva framebufferu 1:1 (zrcadlo vc. panelu
-        // samotneho - Droste efekt) a hloubka jako grayscale (near svetla,
-        // far cerna; dratene cary hloubku nezapisuji, takze na depth panelu
-        // je jen plnena geometrie)
-        void captureFrame(const Scene& scene)
-        {
-            if (fbCaptureTarget == Device::TARGET_INVALID)
-                fbCaptureTarget = device.textureTargetGet(scene.renderables.fbTexture);
-            if (depthCaptureTarget == Device::TARGET_INVALID)
-                depthCaptureTarget = device.textureTargetGet(scene.renderables.depthTexture);
-
-            // po resize okna se capture textury dotahnou na rozmer framebufferu,
-            // jinak by kopie (guard na shodne rozmery) prestala prochazet a
-            // zrcadlo zamrzlo; kanonicka TextureData zustava zamerne stale -
-            // obsah je ciste residency zalezitost
-            syncCaptureSize(fbCaptureTarget);
-            syncCaptureSize(depthCaptureTarget);
-
-            device.targetCopyColor(framebufferHandle, fbCaptureTarget);
-            device.targetCopyDepthGray(depthbufferHandle, depthCaptureTarget);
-        }
-
-        void syncCaptureSize(typename Device::TargetHandle& handle)
-        {
-            if (handle == Device::TARGET_INVALID) return;
-
-            const auto& d = device.targetGet(handle).descriptor;
-            if (d.width == viewport.width && d.height == viewport.height) return;
-
-            // pozn.: stejny footgun jako v resize() - pri selhani se handle
-            // prepise na TARGET_INVALID a capture tim navzdy skonci
-            handle = device.targetResize(handle, viewport.width, viewport.height);
         }
 
         void runLoop()
@@ -386,7 +341,7 @@ namespace GLibpp::Render {
             drawList.drawMesh(Mtx4::Identity(), scene.renderables.texPanel);
 
             // zrcadlo: framebuffer minuleho framu (kopie na konci framu, viz
-            // captureFrame) - obsahuje i panel samotny, takze zrcadlo v zrcadle;
+            // zaver teto metody) - obsahuje i panel samotny, takze zrcadlo v zrcadle;
             // panely jedou s autem (world = carM, offset nad strechou je
             // v localTransform instance).
             //
@@ -450,6 +405,18 @@ namespace GLibpp::Render {
             drawList.drawAxis(Mtx4(wheelFR).scale(wheelR));
             drawList.drawAxis(Mtx4(wheelBL).scale(wheelR));
             drawList.drawAxis(Mtx4(wheelBR).scale(wheelR));
+
+            // --- zaver snimku: zachyceni hotoveho obrazu do capture textur ---
+            // Barva framebufferu 1:1 (zrcadlo vcetne panelu samotneho - Droste
+            // efekt) a hloubka jako odstiny sedi (near svetla, far cerna;
+            // dratene cary hloubku nezapisuji, takze na depth panelu je jen
+            // plnena geometrie). fbPanel a depthPanel je sampluji PRISTI
+            // snimek: zivy framebuffer samplovat nejde, clear na zacatku
+            // snimku by predchozi obraz znicil.
+            // Rozmer textur po zmene velikosti okna dorovna prehrani commandu
+            // (viz kontrakt u Render::submitDrawList).
+            drawList.copyColor(scene.renderables.fbTexture);
+            drawList.copyDepthGray(scene.renderables.depthTexture);
         }
 
         // submit faze: prehrani command listu do Device vcetne slucovani
