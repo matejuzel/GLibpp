@@ -48,13 +48,13 @@
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'" Label="Configuration">
     <ConfigurationType>Application</ConfigurationType>
     <UseDebugLibraries>true</UseDebugLibraries>
-    <PlatformToolset>v143</PlatformToolset>
+    <PlatformToolset>$(GlibPlatformToolset)</PlatformToolset>
     <CharacterSet>Unicode</CharacterSet>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'" Label="Configuration">
     <ConfigurationType>Application</ConfigurationType>
     <UseDebugLibraries>false</UseDebugLibraries>
-    <PlatformToolset>v143</PlatformToolset>
+    <PlatformToolset>$(GlibPlatformToolset)</PlatformToolset>
     <WholeProgramOptimization>true</WholeProgramOptimization>
     <CharacterSet>Unicode</CharacterSet>
   </PropertyGroup>
@@ -69,42 +69,14 @@
   <ImportGroup Label="PropertySheets" Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
     <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
   </ImportGroup>
-  <PropertyGroup Label="UserMacros">
-    <!-- includy enginu jsou ploche (kod pise #include "Mtx4.h") - stejny seznam
-         jako v GLibpp.vcxproj, jen relativne k testovacimu projektu -->
-    <EngineIncludes>$(ProjectDir)..\GLibpp\src;$(ProjectDir)..\GLibpp\src\App;$(ProjectDir)..\GLibpp\src\Engine;$(ProjectDir)..\GLibpp\src\Math;$(ProjectDir)..\GLibpp\src\Platform;$(ProjectDir)..\GLibpp\src\Engine\Core;$(ProjectDir)..\GLibpp\src\Engine\Render;$(ProjectDir)..\GLibpp\src\Engine\Core\Datastruct;$(ProjectDir)..\GLibpp\src\Engine\Render\Backend;$(ProjectDir)..\GLibpp\src\Engine\Render\Backend\Common;$(ProjectDir)..\GLibpp\src\Engine\Render\Backend\DIB;$(ProjectDir)..\GLibpp\src\Engine\Render\Backend\DIB\Shaders;$(ProjectDir)..\GLibpp\src\Platform\Win32;$(ProjectDir)..\GLibpp\src\Engine\Core\Input;$(ProjectDir)..\GLibpp\src\Engine\Geometry;$(ProjectDir)..\GLibpp\src\Engine\Assets;$(ProjectDir)..\GLibpp\src\Engine\Physics\Bicycle;$(ProjectDir)..\GLibpp\src\Engine\Physics;$(ProjectDir)..\GLibpp\src\Engine\Render\Backend\CUDA</EngineIncludes>
-  </PropertyGroup>
-  <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
+  <PropertyGroup Label="UserMacros" />
+  <!-- Spolecne nastaveni (C++20, /utf-8, varovani, slozky s hlavickami enginu,
+       podsystem) prichazi z Directory.Build.props v koreni repa. Testy si pridavaji
+       jen svuj src a slozku aplikace (testuje se i AppConfig). -->
+  <ItemDefinitionGroup Condition="'$(Platform)'=='x64'">
     <ClCompile>
-      <WarningLevel>Level3</WarningLevel>
-      <SDLCheck>true</SDLCheck>
-      <PreprocessorDefinitions>_DEBUG;_CONSOLE;%(PreprocessorDefinitions)</PreprocessorDefinitions>
-      <ConformanceMode>true</ConformanceMode>
-      <AdditionalOptions>/utf-8 %(AdditionalOptions)</AdditionalOptions>
-      <AdditionalIncludeDirectories>$(ProjectDir)src;$(EngineIncludes)</AdditionalIncludeDirectories>
-      <LanguageStandard>stdcpp20</LanguageStandard>
+      <AdditionalIncludeDirectories>$(ProjectDir)src;$(GlibAppIncludeDirs);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
-    <Link>
-      <SubSystem>Console</SubSystem>
-      <GenerateDebugInformation>true</GenerateDebugInformation>
-    </Link>
-  </ItemDefinitionGroup>
-  <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
-    <ClCompile>
-      <WarningLevel>Level3</WarningLevel>
-      <FunctionLevelLinking>true</FunctionLevelLinking>
-      <IntrinsicFunctions>true</IntrinsicFunctions>
-      <SDLCheck>true</SDLCheck>
-      <PreprocessorDefinitions>NDEBUG;_CONSOLE;%(PreprocessorDefinitions)</PreprocessorDefinitions>
-      <ConformanceMode>true</ConformanceMode>
-      <AdditionalOptions>/utf-8 %(AdditionalOptions)</AdditionalOptions>
-      <AdditionalIncludeDirectories>$(ProjectDir)src;$(EngineIncludes)</AdditionalIncludeDirectories>
-      <LanguageStandard>stdcpp20</LanguageStandard>
-    </ClCompile>
-    <Link>
-      <SubSystem>Console</SubSystem>
-      <GenerateDebugInformation>true</GenerateDebugInformation>
-    </Link>
   </ItemDefinitionGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">

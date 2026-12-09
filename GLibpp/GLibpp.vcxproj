@@ -126,13 +126,13 @@
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'" Label="Configuration">
     <ConfigurationType>Application</ConfigurationType>
     <UseDebugLibraries>true</UseDebugLibraries>
-    <PlatformToolset>v143</PlatformToolset>
+    <PlatformToolset>$(GlibPlatformToolset)</PlatformToolset>
     <CharacterSet>Unicode</CharacterSet>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'" Label="Configuration">
     <ConfigurationType>Application</ConfigurationType>
     <UseDebugLibraries>false</UseDebugLibraries>
-    <PlatformToolset>v143</PlatformToolset>
+    <PlatformToolset>$(GlibPlatformToolset)</PlatformToolset>
     <WholeProgramOptimization>true</WholeProgramOptimization>
     <CharacterSet>Unicode</CharacterSet>
   </PropertyGroup>
@@ -190,37 +190,13 @@
       <GenerateDebugInformation>true</GenerateDebugInformation>
     </Link>
   </ItemDefinitionGroup>
-  <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
+  <!-- x64: spolecne nastaveni (C++20, /utf-8, varovani, slozky s hlavickami enginu,
+       podsystem) prichazi z Directory.Build.props v koreni repa. Tady je jen to,
+       co ma tento projekt navic: slozka aplikace (demo). -->
+  <ItemDefinitionGroup Condition="'$(Platform)'=='x64'">
     <ClCompile>
-      <WarningLevel>Level3</WarningLevel>
-      <SDLCheck>true</SDLCheck>
-      <PreprocessorDefinitions>_DEBUG;_CONSOLE;%(PreprocessorDefinitions)</PreprocessorDefinitions>
-      <ConformanceMode>true</ConformanceMode>
-      <AdditionalOptions>/utf-8 %(AdditionalOptions)</AdditionalOptions>
-      <AdditionalIncludeDirectories>$(ProjectDir)src;$(ProjectDir)src\App;$(ProjectDir)src\Engine;$(ProjectDir)src\Math;$(ProjectDir)src\Platform;$(ProjectDir)src\Engine\Core;$(ProjectDir)src\Engine\Render;$(ProjectDir)src\Engine\Core\Datastruct;$(ProjectDir)src\Engine\Render\Backend;$(ProjectDir)src\Engine\Render\Backend\Common;$(ProjectDir)src\Engine\Render\Backend\DIB;$(ProjectDir)src\Engine\Render\Backend\DIB\Shaders;$(ProjectDir)src\Platform\Win32;$(ProjectDir)src\Engine\Core\Input;$(ProjectDir)src\Engine\Geometry;$(ProjectDir)src\Engine\Assets;$(ProjectDir)src\Engine\Physics\Bicycle;$(ProjectDir)src\Engine\Physics;$(ProjectDir)src\Engine\Render\Backend\CUDA;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
-      <LanguageStandard>stdcpp20</LanguageStandard>
+      <AdditionalIncludeDirectories>$(GlibAppIncludeDirs);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
-    <Link>
-      <SubSystem>Console</SubSystem>
-      <GenerateDebugInformation>true</GenerateDebugInformation>
-    </Link>
-  </ItemDefinitionGroup>
-  <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
-    <ClCompile>
-      <WarningLevel>Level3</WarningLevel>
-      <FunctionLevelLinking>true</FunctionLevelLinking>
-      <IntrinsicFunctions>true</IntrinsicFunctions>
-      <SDLCheck>true</SDLCheck>
-      <PreprocessorDefinitions>NDEBUG;_CONSOLE;%(PreprocessorDefinitions)</PreprocessorDefinitions>
-      <ConformanceMode>true</ConformanceMode>
-      <AdditionalOptions>/utf-8 %(AdditionalOptions)</AdditionalOptions>
-      <AdditionalIncludeDirectories>$(ProjectDir)src;$(ProjectDir)src\App;$(ProjectDir)src\Engine;$(ProjectDir)src\Math;$(ProjectDir)src\Platform;$(ProjectDir)src\Engine\Core;$(ProjectDir)src\Engine\Render;$(ProjectDir)src\Engine\Core\Datastruct;$(ProjectDir)src\Engine\Render\Backend;$(ProjectDir)src\Engine\Render\Backend\Common;$(ProjectDir)src\Engine\Render\Backend\DIB;$(ProjectDir)src\Engine\Render\Backend\DIB\Shaders;$(ProjectDir)src\Platform\Win32;$(ProjectDir)src\Engine\Core\Input;$(ProjectDir)src\Engine\Geometry;$(ProjectDir)src\Engine\Assets;$(ProjectDir)src\Engine\Physics\Bicycle;$(ProjectDir)src\Engine\Physics;$(ProjectDir)src\Engine\Render\Backend\CUDA;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
-      <LanguageStandard>stdcpp20</LanguageStandard>
-    </ClCompile>
-    <Link>
-      <SubSystem>Console</SubSystem>
-      <GenerateDebugInformation>true</GenerateDebugInformation>
-    </Link>
   </ItemDefinitionGroup>
   <!-- CUDA nastaveni - plati jen s toolkitem; GLIB_HAS_CUDA vidi C++ kod (vyber backendu v App.h) -->
   <ItemDefinitionGroup Condition="'$(GlibHasCuda)' == 'true' And '$(Configuration)|$(Platform)'=='Debug|x64'">

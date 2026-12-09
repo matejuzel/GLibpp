@@ -1,0 +1,100 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Spolecne nastaveni prekladu pro vsechny projekty repa (aplikace, testy, priklady).
+
+  MSBuild tenhle soubor nacita sam: u kazdeho projektu hleda Directory.Build.props
+  smerem nahoru od slozky projektu a vezme prvni, ktery najde. Projekt ho tedy
+  nikde neimportuje a novy projekt (napr. Examples\Krychle) nastaveni dostane tim,
+  ze lezi v repu.
+
+  Co je tady:
+    - seznam slozek s hlavickami enginu (includy jsou ploche: #include "Mtx4.h")
+    - spolecne volby prekladace a linkeru pro x64
+    - toolset
+  Co zustava v projektech: seznam souboru, vlastni slozky s hlavickami (aplikace
+  si pridava src\App, testy svuj src) a u GLibpp cela cast pro CUDA.
+
+  Pridani slozky do enginu = jeden radek v GlibEngineIncludeDirs nize.
+
+  Win32 konfigurace se nenastavuji zamerne - nejsou funkcni (viz CLAUDE.md).
+-->
+<Project>
+
+  <PropertyGroup Label="GlibPaths">
+    <GlibRepoRoot>$(MSBuildThisFileDirectory)</GlibRepoRoot>
+    <GlibSrc>$(GlibRepoRoot)GLibpp\src</GlibSrc>
+
+    <!-- Pojistka pro pracovni kopie v .claude\worktrees: vetev, ktera tenhle soubor
+         jeste nema, by pri hledani smerem nahoru nasla ten z hlavni kopie a michala
+         by si hlavicky z ni se svymi. Pro takovy projekt se proto nic nenastavuje.
+         (Pracovni kopie, ktera soubor ma, najde nejdriv svuj vlastni.) -->
+    <GlibProjectRelDir>$([MSBuild]::MakeRelative('$(GlibRepoRoot)', '$(MSBuildProjectDirectory)\'))</GlibProjectRelDir>
+    <GlibSharedBuild>true</GlibSharedBuild>
+    <GlibSharedBuild Condition="$(GlibProjectRelDir.StartsWith('.claude'))">false</GlibSharedBuild>
+  </PropertyGroup>
+
+  <PropertyGroup Label="GlibSettings" Condition="'$(GlibSharedBuild)' == 'true'">
+
+    <!-- Zmena toolsetu (napr. prechod na VS 2026, backlog Build-10) se dela tady. -->
+    <GlibPlatformToolset>v143</GlibPlatformToolset>
+
+    <!-- Slozky s hlavickami enginu, matematiky a platformy. Jedna slozka na radek. -->
+    <GlibEngineIncludeDirs>$(GlibSrc)</GlibEngineIncludeDirs>
+    <GlibEngineIncludeDirs>$(GlibEngineIncludeDirs);$(GlibSrc)\Engine</GlibEngineIncludeDirs>
+    <GlibEngineIncludeDirs>$(GlibEngineIncludeDirs);$(GlibSrc)\Math</GlibEngineIncludeDirs>
+    <GlibEngineIncludeDirs>$(GlibEngineIncludeDirs);$(GlibSrc)\Platform</GlibEngineIncludeDirs>
+    <GlibEngineIncludeDirs>$(GlibEngineIncludeDirs);$(GlibSrc)\Platform\Win32</GlibEngineIncludeDirs>
+    <GlibEngineIncludeDirs>$(GlibEngineIncludeDirs);$(GlibSrc)\Engine\Core</GlibEngineIncludeDirs>
+    <GlibEngineIncludeDirs>$(GlibEngineIncludeDirs);$(GlibSrc)\Engine\Core\Datastruct</GlibEngineIncludeDirs>
+    <GlibEngineIncludeDirs>$(GlibEngineIncludeDirs);$(GlibSrc)\Engine\Core\Input</GlibEngineIncludeDirs>
+    <GlibEngineIncludeDirs>$(GlibEngineIncludeDirs);$(GlibSrc)\Engine\Geometry</GlibEngineIncludeDirs>
+    <GlibEngineIncludeDirs>$(GlibEngineIncludeDirs);$(GlibSrc)\Engine\Assets</GlibEngineIncludeDirs>
+    <GlibEngineIncludeDirs>$(GlibEngineIncludeDirs);$(GlibSrc)\Engine\Physics</GlibEngineIncludeDirs>
+    <GlibEngineIncludeDirs>$(GlibEngineIncludeDirs);$(GlibSrc)\Engine\Physics\Bicycle</GlibEngineIncludeDirs>
+    <GlibEngineIncludeDirs>$(GlibEngineIncludeDirs);$(GlibSrc)\Engine\Render</GlibEngineIncludeDirs>
+    <GlibEngineIncludeDirs>$(GlibEngineIncludeDirs);$(GlibSrc)\Engine\Render\Backend</GlibEngineIncludeDirs>
+    <GlibEngineIncludeDirs>$(GlibEngineIncludeDirs);$(GlibSrc)\Engine\Render\Backend\Common</GlibEngineIncludeDirs>
+    <GlibEngineIncludeDirs>$(GlibEngineIncludeDirs);$(GlibSrc)\Engine\Render\Backend\DIB</GlibEngineIncludeDirs>
+    <GlibEngineIncludeDirs>$(GlibEngineIncludeDirs);$(GlibSrc)\Engine\Render\Backend\DIB\Shaders</GlibEngineIncludeDirs>
+    <GlibEngineIncludeDirs>$(GlibEngineIncludeDirs);$(GlibSrc)\Engine\Render\Backend\CUDA</GlibEngineIncludeDirs>
+
+    <!-- Slozka aplikace (demo) NENI soucasti enginu a spolecne se nepridava: projekt,
+         ktery ji potrebuje, si ji prida sam. Dnes ji potrebuje i engine (Renderer.h
+         includuje Scene.h) - odstraneni te zavislosti je backlog Engine-3. -->
+    <GlibAppIncludeDirs>$(GlibSrc)\App</GlibAppIncludeDirs>
+
+  </PropertyGroup>
+
+  <!-- x64, obe konfigurace -->
+  <ItemDefinitionGroup Condition="'$(GlibSharedBuild)' == 'true' And '$(Platform)' == 'x64'">
+    <ClCompile>
+      <WarningLevel>Level3</WarningLevel>
+      <SDLCheck>true</SDLCheck>
+      <ConformanceMode>true</ConformanceMode>
+      <LanguageStandard>stdcpp20</LanguageStandard>
+      <!-- zdrojaky jsou UTF-8 s BOM -->
+      <AdditionalOptions>/utf-8 %(AdditionalOptions)</AdditionalOptions>
+      <AdditionalIncludeDirectories>$(GlibEngineIncludeDirs);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions>_CONSOLE;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+    <Link>
+      <SubSystem>Console</SubSystem>
+      <GenerateDebugInformation>true</GenerateDebugInformation>
+    </Link>
+  </ItemDefinitionGroup>
+
+  <ItemDefinitionGroup Condition="'$(GlibSharedBuild)' == 'true' And '$(Configuration)|$(Platform)' == 'Debug|x64'">
+    <ClCompile>
+      <PreprocessorDefinitions>_DEBUG;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+  </ItemDefinitionGroup>
+
+  <ItemDefinitionGroup Condition="'$(GlibSharedBuild)' == 'true' And '$(Configuration)|$(Platform)' == 'Release|x64'">
+    <ClCompile>
+      <FunctionLevelLinking>true</FunctionLevelLinking>
+      <IntrinsicFunctions>true</IntrinsicFunctions>
+      <PreprocessorDefinitions>NDEBUG;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+  </ItemDefinitionGroup>
+
+</Project>
