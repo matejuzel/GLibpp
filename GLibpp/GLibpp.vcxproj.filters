@@ -128,6 +128,9 @@
     <ClInclude Include="src\Engine\Render\DrawListSubmit.h">
       <Filter>Zdrojové soubory\Engine\Render</Filter>
     </ClInclude>
+    <ClInclude Include="src\Engine\Render\DrawListSource.h">
+      <Filter>Zdrojové soubory\Engine\Render</Filter>
+    </ClInclude>
     <ClInclude Include="src\Engine\Render\FragmentShaderId.h">
       <Filter>Zdrojové soubory\Engine\Render</Filter>
     </ClInclude>
@@ -239,10 +242,16 @@
     <ClInclude Include="src\Engine\Core\SnapshotInterpolation.h">
       <Filter>Zdrojové soubory\Engine\Core</Filter>
     </ClInclude>
+    <ClInclude Include="src\Engine\Core\LogicSnapshot.h">
+      <Filter>Zdrojové soubory\Engine\Core</Filter>
+    </ClInclude>
     <ClInclude Include="src\Engine\Core\TimeManager.h">
       <Filter>Zdrojové soubory\Engine\Core</Filter>
     </ClInclude>
     <ClInclude Include="src\App\Scene.h">
+      <Filter>Zdrojové soubory\App</Filter>
+    </ClInclude>
+    <ClInclude Include="src\App\DemoGame.h">
       <Filter>Zdrojové soubory\App</Filter>
     </ClInclude>
     <ClInclude Include="src\App\WorldParams.h">
@@ -303,6 +312,9 @@
     </CudaCompile>
     <ClCompile Include="src\Engine\Render\Backend\CUDA\InstantiateCUDA.cpp">
       <Filter>Zdrojové soubory\Engine\Render\Backend\CUDA</Filter>
+    </ClCompile>
+    <ClCompile Include="src\App\DemoGameCUDA.cpp">
+      <Filter>Zdrojové soubory\App</Filter>
     </ClCompile>
   </ItemGroup>
 </Project>

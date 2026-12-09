@@ -31,6 +31,7 @@
     <ClInclude Include="src\App\App.h" />
     <ClInclude Include="src\App\AppConfig.h" />
     <ClInclude Include="src\App\Car.h" />
+    <ClInclude Include="src\App\DemoGame.h" />
     <ClInclude Include="src\App\WorldParams.h" />
     <ClInclude Include="src\Engine\Assets\IModelLoader.h" />
     <ClInclude Include="src\Engine\Assets\ModelImporter.h" />
@@ -43,6 +44,7 @@
     <ClInclude Include="src\Engine\Core\Datastruct\ZeroAllocStateHistory.h" />
     <ClInclude Include="src\Engine\Core\Datastruct\ZeroAllocTripleBuffer.h" />
     <ClInclude Include="src\Engine\Core\Input\Input.h" />
+    <ClInclude Include="src\Engine\Core\LogicSnapshot.h" />
     <ClInclude Include="src\Engine\Core\RunState.h" />
     <ClInclude Include="src\Engine\Core\SnapshotInterpolation.h" />
     <ClInclude Include="src\Engine\Geometry\Camera.h" />
@@ -78,6 +80,7 @@
     <ClInclude Include="src\Engine\Render\Backend\DIB\Shaders\ShaderUvDebug.h" />
     <ClInclude Include="src\Engine\Render\Color.h" />
     <ClInclude Include="src\Engine\Render\DrawCommand.h" />
+    <ClInclude Include="src\Engine\Render\DrawListSource.h" />
     <ClInclude Include="src\Engine\Render\DrawListSubmit.h" />
     <ClInclude Include="src\Engine\Render\FragmentShaderId.h" />
     <ClInclude Include="src\Engine\Render\Renderer.h" />
@@ -101,6 +104,7 @@
     <CudaCompile Include="src\Engine\Render\Backend\CUDA\CudaDiag.cu" />
     <CudaCompile Include="src\Engine\Render\Backend\CUDA\RasterizerCUDA.cu" />
     <ClCompile Include="src\Engine\Render\Backend\CUDA\InstantiateCUDA.cpp" />
+    <ClCompile Include="src\App\DemoGameCUDA.cpp" />
   </ItemGroup>
   <PropertyGroup Label="Globals">
     <VCProjectVersion>17.0</VCProjectVersion>

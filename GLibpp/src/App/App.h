@@ -18,6 +18,7 @@
 #include <fstream>
 
 #include "Scene.h"
+#include "DemoGame.h"
 #include "Camera.h"
 #include "Renderer.h"
 #include "ResourceManager.h"
@@ -66,13 +67,17 @@ Implementovat nekdy v budoucnu:
 class App {
 private:
 
-    using RendererEngine = GLibpp::Render::Renderer<RenderDevice>;
+    using RendererEngine = GLibpp::Render::Renderer<RenderDevice, DemoGame>;
 
     std::unique_ptr<WindowWin32> window;
 
     // kanonicke uloziste assetu (meshe, instance) - obsah vlastni App, renderer dostava referenci
     // deklarovano PRED rendererem: renderer drzi referenci, musi tedy zaniknout driv
     GLibpp::Assets::ResourceManager resources;
+
+    // demo z pohledu vykreslovani: stavba draw listu ze Scene a nastaveni vzhledu
+    // (viz DemoGame.h). Deklarovano PRED rendererem ze stejneho duvodu jako resources.
+    DemoGame game;
 
     // obecny renderer nad RenderDevice zvolenym makrem RENDER_BACKEND_* (alias je v aktivni vetvi
     // konkretni typ, takze IntelliSense napovida stejne jako u explicitniho typu)
@@ -253,11 +258,14 @@ public:
             GLibpp::Render::RenderSettings renderSettings;
             renderSettings.vsync = config.vsync;
             renderSettings.interpClampLog = config.interpClampLog;
-            renderSettings.clearGray = config.clearGray;
-            renderSettings.panelShader = config.panelShader;
-            renderSettings.capturePanelShader = config.capturePanelShader;
 
-            renderer = std::make_unique<RendererEngine>(*window, resources, logicStateBuffered, logicHz, renderSettings);
+            // vzhled sceny patri hre, ne enginu; nastavuje se pred startem
+            // render vlakna a pak uz se nemeni
+            game.clearGray = config.clearGray;
+            game.panelShader = config.panelShader;
+            game.capturePanelShader = config.capturePanelShader;
+
+            renderer = std::make_unique<RendererEngine>(*window, resources, game, logicStateBuffered, logicHz, renderSettings);
         }
 
 	}
@@ -599,7 +607,7 @@ public:
 
         auto& writeBuffer = logicStateBuffered.get_write_buffer();
         writeBuffer = logicState;
-        writeBuffer.tickInfo.lastLogicTick = lastLogicTick;
+        writeBuffer.tickTime = lastLogicTick;
         logicStateBuffered.publish();
 	}
 
@@ -624,14 +632,14 @@ public:
 
         LogicState logicState;
 
-        logicState.scene.camera = Camera::Demo(config.fovDeg);
-        logicState.scene.camera.nearZ = config.nearZ;
+        logicState.state.camera = Camera::Demo(config.fovDeg);
+        logicState.state.camera.nearZ = config.nearZ;
 
         // vetsi svet potrebuje dal polozenou far rovinu (default kamery je 100);
         // config.farZ == 0 znamena "dopocitej z meritka sveta"
-        logicState.scene.camera.farZ = (config.farZ > 0.0f) ? config.farZ : world.cameraFarZ;
+        logicState.state.camera.farZ = (config.farZ > 0.0f) ? config.farZ : world.cameraFarZ;
 
-        setupDemoResources(logicState.scene);
+        setupDemoResources(logicState.state);
 
         running.start();
 
@@ -652,7 +660,7 @@ public:
 
             timer.tickAndDispatchAction([&](double dt, double lastLogicTick) {
                 input.keyboard.update();
-                updateLogic(static_cast<float>(dt), logicState.scene);
+                updateLogic(static_cast<float>(dt), logicState.state);
                 scenePublish(logicState, lastLogicTick);
              });
 

@@ -4,7 +4,7 @@
 #include "Car.h"
 #include "ResourceHandles.h"
 #include "WorldParams.h"
-#include "ZeroAllocTripleBuffer.h"
+#include "LogicSnapshot.h"
 #include <array>
 #include <type_traits>
 
@@ -87,14 +87,8 @@ struct Scene {
 static_assert(std::is_trivially_copyable_v<Scene>);
 
 
-struct LogicTickInfo {
-	double lastLogicTick = 0.0;
-};
-
-struct LogicState {
-	LogicTickInfo tickInfo;
-	Scene scene;
-};
-
-// SPSC most mezi logickym a render vlaknem (jediny sdileny stav App <-> Renderer)
-using BufferedLogicState = GLibpp::Core::ZeroAllocTripleBuffer<LogicState>;
+// Stav, ktery logika publikuje vykreslovani (scena + cas kroku), a SPSC most
+// mezi logickym a render vlaknem - jediny sdileny stav App <-> Renderer.
+// Obecne typy jsou v enginu (LogicSnapshot.h), tady jen jmena pro demo.
+using LogicState = GLibpp::Core::LogicSnapshot<Scene>;
+using BufferedLogicState = GLibpp::Core::LogicSnapshotBuffer<Scene>;

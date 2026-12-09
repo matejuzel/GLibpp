@@ -89,6 +89,15 @@ namespace GLibpp::Render {
         static_assert(std::is_trivially_copyable_v<Command>,
             "command musi zustat trivialne kopirovatelny - zadne pointery/vlastnictvi");
 
+        DrawList() = default;
+
+        // Seznam se nekopiruje: je velky (kapacita x ~80 B) a plni se vzdy ten
+        // jeden, ktery se pak prehraje. Funkce, ktera by ho prevzala hodnotou,
+        // by plnila kopii a puvodni seznam by zustal prazdny - takhle se
+        // neprelozi.
+        DrawList(const DrawList&) = delete;
+        DrawList& operator=(const DrawList&) = delete;
+
         // ---- emit API (build faze) ----
 
         void drawMesh(const Mtx4& world, Assets::MeshInstanceHandle instance) {

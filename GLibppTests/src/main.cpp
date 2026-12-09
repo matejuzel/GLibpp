@@ -31,6 +31,7 @@ int main(int argc, char** argv)
     runDataStructTests();
     runInterpolationTests();
     runDrawListTests();
+    runDemoGameTests();
     runMeshFactoryTests();
     runDeviceTests();
 

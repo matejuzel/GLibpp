@@ -40,6 +40,9 @@ $runState = "$core\RunState.h"
 $registry = "$core\Datastruct\StableRegistry.h"
 $snapshot = "$core\SnapshotInterpolation.h"
 $submit = "GLibpp\src\Engine\Render\DrawListSubmit.h"
+$source = "GLibpp\src\Engine\Render\DrawListSource.h"
+$drawCommand = "GLibpp\src\Engine\Render\DrawCommand.h"
+$demoGame = "GLibpp\src\App\DemoGame.h"
 $mesh = "GLibpp\src\Engine\Geometry\Mesh.h"
 $meshFactory = "GLibpp\src\Engine\Geometry\MeshFactory.cpp"
 $lambert = "GLibpp\src\Engine\Render\Backend\DIB\Shaders\ShaderLambert.h"
@@ -225,6 +228,90 @@ $mutations = @(
                 &DrawListReplay::execCopyDepthGray,'
            New = '&DrawListReplay::execCopyDepthGray,
                 &DrawListReplay::execCopyColor,' }) },
+
+    @{ Name = "typ hry: stav nemusi byt trivialne kopirovatelny"; File = $source; Edits = @(
+        @{ Old = 'std::is_trivially_copyable_v<typename Game::State>
+        && std::default_initializable<typename Game::State>'
+           New = 'std::default_initializable<typename Game::State>' }) },
+
+    @{ Name = "typ hry: stav nemusi mit vychozi konstruktor"; File = $source; Edits = @(
+        @{ Old = 'std::is_trivially_copyable_v<typename Game::State>
+        && std::default_initializable<typename Game::State>'
+           New = 'std::is_trivially_copyable_v<typename Game::State>' }) },
+
+    @{ Name = "typ hry: stav nemusi jit priradit"; File = $source; Edits = @(
+        @{ Old = '&& std::copyable<typename Game::State>'
+           New = '' }) },
+
+    @{ Name = "typ hry: kapacita draw listu smi byt nulova"; File = $source; Edits = @(
+        @{ Old = '&& (Game::kDrawListCapacity > 0)'
+           New = '' }) },
+
+    @{ Name = "typ hry: draw list jde kopirovat (stavba ho smi vzit hodnotou)"; File = $drawCommand; Edits = @(
+        @{ Old = 'DrawList(const DrawList&) = delete;'
+           New = 'DrawList(const DrawList&) = default;' }) },
+
+    @{ Name = "demo: panel zrcadla stoji na miste, nejede s autem"; File = $demoGame; Edits = @(
+        @{ Old = 'out.drawMesh(carM, scene.renderables.fbPanel);'
+           New = 'out.drawMesh(Mtx4::Identity(), scene.renderables.fbPanel);' }) },
+
+    @{ Name = "demo: prave predni kolo se kresli na miste leveho"; File = $demoGame; Edits = @(
+        @{ Old = 'out.drawMesh(wheelFR, scene.renderables.wheel);'
+           New = 'out.drawMesh(wheelFL, scene.renderables.wheel);' }) },
+
+    @{ Name = "typ hry: stav nemusi mit interpolaci"; File = $source; Edits = @(
+        @{ Old = '{ Slerp(state, state, t) } -> std::convertible_to<typename Game::State>;'
+           New = '' }) },
+
+    @{ Name = "typ hry: stavba draw listu nemusi byt const"; File = $source; Edits = @(
+        @{ Old = '&& requires(const Game& game,'
+           New = '&& requires(Game& game,' }) },
+
+    @{ Name = "demo: sloupy se kresli pres cele pole, ne do poctu"; File = $demoGame; Edits = @(
+        @{ Old = 'for (uint32_t i = 0; i < scene.renderables.columnCount; ++i)'
+           New = 'for (uint32_t i = 0; i < SceneRenderables::kColumnCapacity; ++i)' }) },
+
+    @{ Name = "demo: scenerie se kresli pres cele pole, ne do poctu"; File = $demoGame; Edits = @(
+        @{ Old = 'for (uint32_t i = 0; i < scene.renderables.sceneryCount; ++i)'
+           New = 'for (uint32_t i = 0; i < SceneRenderables::kSceneryCapacity; ++i)' }) },
+
+    @{ Name = "demo: kapacita draw listu nepocita se scenerii"; File = $demoGame; Edits = @(
+        @{ Old = '128 + SceneRenderables::kColumnCapacity + SceneRenderables::kSceneryCapacity;'
+           New = '128 + SceneRenderables::kColumnCapacity;' }) },
+
+    @{ Name = "demo: projekce ma pevny pomer stran"; File = $demoGame; Edits = @(
+        @{ Old = 'frame.viewport.computeAspectRatio()'
+           New = '(4.0f / 3.0f)' }) },
+
+    @{ Name = "demo: snimek nenastavi viewport"; File = $demoGame; Edits = @(
+        @{ Old = 'out.setViewport(frame.viewport);'
+           New = '' }) },
+
+    @{ Name = "demo: depth buffer nastaven na framebuffer"; File = $demoGame; Edits = @(
+        @{ Old = 'out.setDepthbuffer(frame.depthbuffer);'
+           New = 'out.setDepthbuffer(frame.framebuffer);' }) },
+
+    @{ Name = "demo: pozadi ignoruje nastaveni"; File = $demoGame; Edits = @(
+        @{ Old = 'out.clear(Color::Grayscale(clearGray));'
+           New = 'out.clear(Color::Grayscale(0.4f));' }) },
+
+    @{ Name = "demo: panel s obrazkem pouziva shader capture panelu"; File = $demoGame; Edits = @(
+        @{ Old = 'out.setShader(panelShader);'
+           New = 'out.setShader(capturePanelShader);' }) },
+
+    @{ Name = "demo: zrcadlo ukazuje texturu hloubky"; File = $demoGame; Edits = @(
+        @{ Old = 'out.setTexture(scene.renderables.fbTexture);'
+           New = 'out.setTexture(scene.renderables.depthTexture);' }) },
+
+    @{ Name = "demo: barva se zachytava do textury hloubky"; File = $demoGame; Edits = @(
+        @{ Old = 'out.copyColor(scene.renderables.fbTexture);'
+           New = 'out.copyColor(scene.renderables.depthTexture);' }) },
+
+    @{ Name = "demo: zachyceni pred kreslenim os"; File = $demoGame; Edits = @(
+        @{ Old = 'out.copyColor(scene.renderables.fbTexture);'
+           New = '' },
+        @{ Old = 'out.drawAxis(Mtx4(wheelBR).scale(wheelR));'
+           New = 'out.copyColor(scene.renderables.fbTexture); out.drawAxis(Mtx4(wheelBR).scale(wheelR));' }) },
 
     @{ Name = "orientace: koule rubem ven"; File = $meshFactory; Edits = @(
         @{ Old = '// prvni trojuhelnik pasu koule

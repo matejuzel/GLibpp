@@ -4,6 +4,7 @@
 #include "Viewport.h"
 #include "Color.h"
 #include "DrawCommand.h"
+#include "DrawListSource.h"
 #include "DrawListSubmit.h"
 #include "WindowWin32.h"
 #include <cstdint>
@@ -14,17 +15,13 @@
 #include <dwmapi.h>
 #pragma comment(lib, "dwmapi.lib")
 #include <memory>
-#include "Vec4.h"
-#include "Mtx4.h"
-#include "Camera.h"
 // Backend Common
 #include "DeviceContext.h"
 #include "DeviceBase.h"
 #include "DeviceTargetBase.h"
 
 #include "ResourceManager.h"
-#include "Scene.h"
-#include "Mesh.h"
+#include "LogicSnapshot.h"
 #include "AtomicMailbox.h"
 #include "StableRegistry.h"
 #include "RunState.h"
@@ -33,8 +30,6 @@
 #include "SnapshotInterpolation.h"
 #include <iterator>
 #include <utility>
-#include "Mathematics.h"
-#include "MeshFactory.h"
 
 namespace GLibpp::Render {
 
@@ -48,13 +43,10 @@ namespace GLibpp::Render {
         uint32_t height = 0;
     };
 
-    // Nastaveni rendereru, ktera nejsou stavem sceny. Plni je App z configu
-    // (AppConfig) a Renderer si drzi kopii - zadna zavislost enginu na App
-    // vrstve, zadne citani configu za behu.
-    //
-    // Proc ne do Scene: Scene je stav SVETA publikovany 60x/s a interpolovany
-    // kazdy frame. Volba shaderu ani vsync do nej nepatri (nemely by co delat
-    // ve Slerpu) a Scene by kvuli nim zbytecne tloustla.
+    // Nastaveni vykreslovaci smycky. Plni je aplikace (demo z configu) a
+    // Renderer si drzi kopii - zadne citani configu za behu. Nastaveni
+    // VZHLEDU sceny (barva pozadi, shadery) sem nepatri: ta zna jen hra a
+    // pouzije je pri stavbe draw listu.
     struct RenderSettings {
         // vsync: false = render vlakno neceka na DwmFlush. Teprve bez stropu
         // panelu je videt skutecny vykon backendu (viz skill glib-detect-machine)
@@ -62,21 +54,28 @@ namespace GLibpp::Render {
 
         // 1x/s vypis pocitadel clampu interpolacni alfy (zaseky logiky)
         bool interpClampLog = true;
-
-        // odstin pozadi (clear)
-        float clearGray = 0.4f;
-
-        // shader assetoveho panelu a shader capture panelu (zrcadlo + hloubka).
-        // Capture panely maji default nearest zamerne: u diagnostiky je
-        // pixel-exaktni pohled spravnejsi nez vyhlazeny.
-        FragmentShaderId panelShader = FragmentShaderId::TexturedAniso;
-        FragmentShaderId capturePanelShader = FragmentShaderId::Textured;
     };
 
-    template <typename Device>
+    // Vykreslovaci smycka nad zarizenim Device pro hru Game.
+    //
+    // O obsahu sceny nevi nic: stav sveta, jeho interpolaci, stavbu draw
+    // listu i jeho kapacitu dodava typ Game (pozadavky viz DrawListSource).
+    // Renderer k tomu pridava to, co je pro kazdou hru stejne: targety okna
+    // a jejich zmenu velikosti, nahrani assetu do zarizeni, prijem stavu od
+    // logiky a jejich interpolaci v case, prehrani draw listu, present a
+    // cekani na obrazovku.
+    //
+    // Vlakna: konstruktor a resizeRequestSet/stop se volaji z vlakna, ktere
+    // vlastni okno; runLoop je telo render vlakna.
+    template <typename Device, typename Game>
+        requires DrawListSource<Game, Device>
     class Renderer {
 
     private:
+
+        using State = typename Game::State;
+        using Snapshot = Core::LogicSnapshot<State>;
+        using SnapshotBuffer = Core::LogicSnapshotBuffer<State>;
 
         // ---- ladeni snapshot interpolace ----
         // rezerva: o kolik logickych tiku se vizualni cas drzi za simulaci.
@@ -94,22 +93,18 @@ namespace GLibpp::Render {
         static_assert(static_cast<double>(kInterpHistoryDepth - 1) >= kInterpDelayTicks,
             "okno historie musi pokryvat interpolacni rezervu");
 
-        using LogicStateHistory = Core::ZeroAllocStateHistory<LogicState, kInterpHistoryDepth>;
+        using LogicStateHistory = Core::ZeroAllocStateHistory<Snapshot, kInterpHistoryDepth>;
 
         // ---- draw command stream ----
-        // kapacita command listu: zakladni scena emituje ~40 commandu, zbytek
-        // se odviji od meritka sveta (sloupy + scenerie - kazda instance je
-        // jeden command); pri preteceni DrawList v release tise zahazuje.
-        // Meritko je runtime, takze se dimenzuje na KAPACITU poli ve
-        // SceneRenderables (nejhorsi pripad), ne na aktualni pocet.
-        static constexpr size_t kDrawListCapacity =
-            128 + SceneRenderables::kColumnCapacity + SceneRenderables::kSceneryCapacity;
+        // kapacitu command listu urcuje hra (nejhorsi pripad jejiho snimku);
+        // pri preteceni DrawList v release tise zahazuje
+        static constexpr size_t kDrawListCapacity = Game::kDrawListCapacity;
 
         Device device;
         Viewport viewport;
         Core::AtomicMailbox<ResizeRequest> resizeRequest;
 
-        // command list - plni ho build faze, prehrava submit faze (reuse, zadne alokace za behu)
+        // command list - plni ho hra (buildDrawList), prehrava submit faze (reuse, zadne alokace za behu)
         DrawList<Device, kDrawListCapacity> drawList;
 
         // arena davky: souvisly run DrawMesh commandu se rozbali do instanci
@@ -130,18 +125,26 @@ namespace GLibpp::Render {
         // nastaveni z configu (viz RenderSettings) - kopie, cte se jen odsud
         RenderSettings settings;
 
-        BufferedLogicState& logicStateBuffered;
+        // hra: stavi draw list kazdeho snimku; vlastni ji aplikace a po
+        // startu render vlakna se nemeni
+        const Game& game;
+
+        SnapshotBuffer& logicStateBuffered;
         Core::RunState running;
 
     public:
 
-        Renderer(Platform::WindowWin32& window, Assets::ResourceManager& resources, BufferedLogicState& logicStateBuffered, float logicHz,
+        // Okno uz musi byt postavene; game, resources i logicStateBuffered
+        // musi Renderer prezit.
+        Renderer(Platform::WindowWin32& window, Assets::ResourceManager& resources, const Game& game,
+                 SnapshotBuffer& logicStateBuffered, float logicHz,
                  const RenderSettings& settings = RenderSettings{})
             : device(window)
 			, viewport{ 0, 0, window.getClientWidth(), window.getClientHeight() }
 			, resources(resources)
             , logicHz(logicHz)
             , settings(settings)
+            , game(game)
             , logicStateBuffered(logicStateBuffered)
         {
             auto width = window.getClientWidth();
@@ -155,20 +158,17 @@ namespace GLibpp::Render {
             std::cout << "depth buffer: " << depthbufferHandle << std::endl;
         }
 
-        void renderFrame(const Scene& scene, uint32_t frameIndex)
+        // Jeden snimek: stav -> draw list (stavi hra) -> zarizeni -> okno.
+        // Snimek nedela zadnou spravu resourcu; device.meshUpdate zustava
+        // jako schopnost backendu pro dynamicke meshe, jen ji dnes nikdo
+        // nevola (dvirka: budouci UpdateMesh command).
+        void renderFrame(const State& state, uint32_t frameIndex)
         {
-            // Zem je staticky teren generovany jednou v App::setupDemoResources,
-            // takze frame nedela ZADNOU spravu resourcu - drive tu byla animovana
-            // vlna prepocitavana na CPU a re-uploadovana kazdy frame (pri scale 8
-            // 230 400 vrcholu se sqrt+sin a ~11 MB H2D, nejvetsi polozka rozpoctu).
-            // device.meshUpdate zustava jako schopnost backendu pro dynamicke
-            // meshe, jen ho demo uz nevolá (dvirka: budouci UpdateMesh command).
-
             auto ctx = device.createContext();
             ctx.frameIndex = frameIndex;
 
             drawList.reset();
-            buildDrawList(scene);
+            game.buildDrawList(drawList, state, FrameInfo<Device>{ framebufferHandle, depthbufferHandle, viewport });
             submitDrawList(ctx);
 
             device.present(framebufferHandle);
@@ -176,7 +176,7 @@ namespace GLibpp::Render {
 
         void runLoop()
         {
-            LogicState logicStateInterpolated;
+            State stateInterpolated{};
             LogicStateHistory logicStateHistory;
 
             // diagnostika clampu interpolacni alfy (1 Hz vypis, jen kdyz k necemu doslo)
@@ -231,7 +231,7 @@ namespace GLibpp::Render {
                 {
                     const Core::SnapshotPair pick = Core::selectSnapshotPair(
                         logicStateHistory,
-                        [](const LogicState& s) { return s.tickInfo.lastLogicTick; },
+                        [](const Snapshot& s) { return s.tickTime; },
                         visualTime);
 
                     // logujeme jen skutecne zaseky logiky (chybejici stav > pul ticku);
@@ -239,26 +239,27 @@ namespace GLibpp::Render {
                     if (pick.alphaRaw >= 1.5) std::cout << "Zaskub: t = " << pick.alphaRaw << std::endl;
                     if (pick.alphaRaw > 1.0) ++interpClampHi; else if (pick.alphaRaw < 0.0) ++interpClampLo;
 
-                    const LogicState& older = logicStateHistory.get(pick.olderAge);
-                    const LogicState& newer = logicStateHistory.get(pick.newerAge);
+                    const Snapshot& older = logicStateHistory.get(pick.olderAge);
+                    const Snapshot& newer = logicStateHistory.get(pick.newerAge);
 
                     if (pick.olderAge == pick.newerAge)
                     {
                         // jediny stav v historii - neni co interpolovat
-                        logicStateInterpolated.scene = newer.scene;
+                        stateInterpolated = newer.state;
                     }
                     else
                     {
-                        logicStateInterpolated.scene = Slerp(
-                            older.scene,
-                            newer.scene,
+                        // interpolaci dodava typ stavu (skryty friend, ADL)
+                        stateInterpolated = Slerp(
+                            older.state,
+                            newer.state,
                             static_cast<float>(pick.alpha)
                         );
                     }
                 }
-                // jinak jeste zadny stav neprisel: kresli se vychozi Scene (nic v ni neni)
+                // jinak jeste zadny stav neprisel: kresli se vychozi stav hry
 
-                renderFrame(logicStateInterpolated.scene, ++frameIndex);
+                renderFrame(stateInterpolated, ++frameIndex);
 
                 timer1Hz.tickAndDispatchAction([&](double dt) {
                     device.getWindow().postMessageSetTitle(Device::kBackendName, timer, frameIndex);
@@ -301,123 +302,6 @@ namespace GLibpp::Render {
         }
 
     private:
-
-        // build faze (extract): interpolovana Scene -> linearni command list.
-        // Vzajemne zakryti plnych trojuhelniku resi depth buffer, takze poradi
-        // drawu uz neni nosne; drateny model a osy ale hloubku ignoruji (debug
-        // overlay), tam poradi emitu porad rozhoduje. Budouci hierarchicky graf
-        // nahradi prave tuhle metodu (flat uzly -> propagace worldu -> emit).
-        void buildDrawList(const Scene& scene)
-        {
-            // stav framu - drawy nasleduji az za nim (viz poznamka o razeni v DrawCommand.h)
-            drawList.setFramebuffer(framebufferHandle);
-            drawList.setDepthbuffer(depthbufferHandle);
-            drawList.setView(scene.camera.calculateViewMatrix());
-            drawList.setProjection(Mtx4::Perspective(scene.camera.fovRad, viewport.computeAspectRatio(), scene.camera.nearZ, scene.camera.farZ));
-            drawList.setViewport(viewport);
-            drawList.clear(Color::Grayscale(settings.clearGray));
-
-            // world matice se pocitaji jednou a sdili je mesh i axis command
-            const Mtx4 carM = scene.car.getCarMatrix();
-            const Mtx4 wheelFL = scene.car.getFrontLeft();
-            const Mtx4 wheelFR = scene.car.getFrontRight();
-            const Mtx4 wheelBL = scene.car.getBackLeft();
-            const Mtx4 wheelBR = scene.car.getBackRight();
-
-            // --- pass 1: teren - texturovany a osvetleny (TexturedLit) ---
-            // Anizotropni filtrace pres RIP-mapy: zem se dívá pod ostrym uhlem
-            // az k horizontu, izotropni mip by do dalky dal rozmazanou kasi.
-            // Kresli se prvni, ale poradi uz nerozhoduje - je to vyplnena
-            // geometrie s hloubkou (drive drateny model, ktery hloubku ignoroval)
-            drawList.setShader(FragmentShaderId::TexturedLit);
-            drawList.setTexture(scene.renderables.terrainTexture);
-            drawList.drawMesh(Mtx4::Identity(), scene.renderables.gridWave);
-
-            // --- pass 2: texturovane panely (demonstrace SetShader + SetTexture) ---
-            // staticky asset ma filtracni urovne (RIP-map), takze anizotropni
-            // filtr - drzi detail i kdyz je panel v perspektive zkoseny
-            drawList.setShader(settings.panelShader);
-            drawList.setTexture(scene.renderables.panelTexture);
-            drawList.drawMesh(Mtx4::Identity(), scene.renderables.texPanel);
-
-            // zrcadlo: framebuffer minuleho framu (kopie na konci framu, viz
-            // zaver teto metody) - obsahuje i panel samotny, takze zrcadlo v zrcadle;
-            // panely jedou s autem (world = carM, offset nad strechou je
-            // v localTransform instance).
-            //
-            // Capture panely zamerne ZUSTAVAJI na nearest: jsou diagnosticke,
-            // takze pixel-exaktni pohled na framebuffer je spravnejsi nez
-            // vyhlazeny (a filtrace tri panelu naraz je v Debugu nad rozpoctem
-            // framu - zmereno, 4 tapy na pixel stahly 60 -> 31 FPS)
-            drawList.setShader(settings.capturePanelShader);
-            drawList.setTexture(scene.renderables.fbTexture);
-            drawList.drawMesh(carM, scene.renderables.fbPanel);
-
-            // vizualizace hloubky minuleho framu (near svetla, far cerna)
-            drawList.setTexture(scene.renderables.depthTexture);
-            drawList.drawMesh(carM, scene.renderables.depthPanel);
-
-            // --- pass 3: zbytek sceny plochym Lambertem ---
-            drawList.setShader(FragmentShaderId::Lambert);
-
-            // drateny ram kolem zrcadla (jede s autem jako panel sam)
-            drawList.drawMesh(carM, scene.renderables.fbPanelFrame);
-
-            // alej sloupu z .obj (data/models) - jedna geometrie v residency
-            // kreslena vickrat, pozice nesou localTransform instanci; poradi
-            // vuci autu nehraje roli, vzajemne zakryti resi depth buffer.
-            //
-            // Iteruje se podle COUNTU, ne pres cele pole: meritko sveta je
-            // runtime, takze za countem jsou INVALID handly. Ty by sice
-            // drawInstance tise preskocil, ale kazdy by pritom prerusil
-            // slucovaci run v submitMeshRun a rozbil davkovani.
-            for (uint32_t i = 0; i < scene.renderables.columnCount; ++i)
-                drawList.drawMesh(Mtx4::Identity(), scene.renderables.columns[i]);
-
-            // kostel - dominanta u vozovky (pozice je v localTransform instance)
-            drawList.drawMesh(Mtx4::Identity(), scene.renderables.church);
-
-            // rozeseta scenerie rozsahleho sveta (koule + kvadry) - pri
-            // scale == 1 je sceneryCount nula a smycka se nevykona
-            for (uint32_t i = 0; i < scene.renderables.sceneryCount; ++i)
-                drawList.drawMesh(Mtx4::Identity(), scene.renderables.scenery[i]);
-
-            // Car
-            drawList.drawMesh(carM, scene.renderables.carBody);
-
-            // sphere
-            drawList.drawMesh(Mtx4::Identity(), scene.renderables.icosphere);
-
-            // ICR
-            drawList.drawMesh(scene.car.getIcrTransformation(), scene.renderables.icrBeam);
-
-            // wheels - jedna sdilena instance kreslena 4x s ruznymi world maticemi
-            drawList.drawMesh(wheelFL, scene.renderables.wheel);
-            drawList.drawMesh(wheelFR, scene.renderables.wheel);
-            drawList.drawMesh(wheelBL, scene.renderables.wheel);
-            drawList.drawMesh(wheelBR, scene.renderables.wheel);
-
-            // osy lokalnich prostoru objektu (Mtx4::scale je mutujici builder -> skaluje se kopie)
-            const float wheelR = scene.car.model.params.wheelRadius;
-            drawList.drawAxis(carM);
-            drawList.drawAxis(Mtx4::Identity());
-            drawList.drawAxis(Mtx4(wheelFL).scale(wheelR));
-            drawList.drawAxis(Mtx4(wheelFR).scale(wheelR));
-            drawList.drawAxis(Mtx4(wheelBL).scale(wheelR));
-            drawList.drawAxis(Mtx4(wheelBR).scale(wheelR));
-
-            // --- zaver snimku: zachyceni hotoveho obrazu do capture textur ---
-            // Barva framebufferu 1:1 (zrcadlo vcetne panelu samotneho - Droste
-            // efekt) a hloubka jako odstiny sedi (near svetla, far cerna;
-            // dratene cary hloubku nezapisuji, takze na depth panelu je jen
-            // plnena geometrie). fbPanel a depthPanel je sampluji PRISTI
-            // snimek: zivy framebuffer samplovat nejde, clear na zacatku
-            // snimku by predchozi obraz znicil.
-            // Rozmer textur po zmene velikosti okna dorovna prehrani commandu
-            // (viz kontrakt u Render::submitDrawList).
-            drawList.copyColor(scene.renderables.fbTexture);
-            drawList.copyDepthGray(scene.renderables.depthTexture);
-        }
 
         // submit faze: prehrani command listu do Device vcetne slucovani
         // souvislych useku DrawMesh do davek - Render::submitDrawList
