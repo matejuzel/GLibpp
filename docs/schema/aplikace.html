@@ -7,14 +7,14 @@
 <style>
   :root {
     --bg: #f6f6f3; --card: #ffffff; --ink: #1c2330; --muted: #5a6474; --line: #d4d9e1;
-    --soft: #eef0f4; --logic: #2a69ad; --render: #2c7a57; --shared: #6a48b8;
+    --soft: #eef0f4; --logic: #2a69ad; --render: #2c7a57; --shared: #6a48b8; --window: #a35f1b;
     --bad: #c2312f; --bad-soft: #fdecec; --note: #a86a12; --note-soft: #fdf3dc;
     --ok-soft: #e9f2ec; --code: #f0f1f5;
   }
   @media (prefers-color-scheme: dark) {
     :root {
       --bg: #13161b; --card: #1b2028; --ink: #e5e9f0; --muted: #9ba6b6; --line: #323b48;
-      --soft: #232a34; --logic: #6aa9ea; --render: #62c193; --shared: #b196f2;
+      --soft: #232a34; --logic: #6aa9ea; --render: #62c193; --shared: #b196f2; --window: #e0a45c;
       --bad: #ff8a85; --bad-soft: #3a1f21; --note: #f1c463; --note-soft: #3a3019;
       --ok-soft: #1d2c25; --code: #252c37;
     }
@@ -88,10 +88,10 @@
   table.mx td.note { background: var(--note-soft); color: var(--note); }
 
   /* ---- pohled 2: vlákna ---- */
-  .cols { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; }
+  .cols { display: grid; grid-template-columns: 1fr 1fr 1fr 1fr; gap: 14px; }
   @media (max-width: 900px) { .cols { grid-template-columns: 1fr; } }
   .col { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px; border-top: 4px solid var(--muted); }
-  .col.logic { border-top-color: var(--logic); } .col.render { border-top-color: var(--render); } .col.shared { border-top-color: var(--shared); }
+  .col.window { border-top-color: var(--window); } .col.logic { border-top-color: var(--logic); } .col.render { border-top-color: var(--render); } .col.shared { border-top-color: var(--shared); }
   .col h3 { font-size: 16px; } .col .sub { color: var(--muted); font-size: 13px; margin-bottom: 10px; }
   .item { border: 1px solid var(--line); border-radius: 8px; padding: 9px 11px; margin-top: 8px; background: var(--soft); }
   .item b { display: block; }
@@ -103,7 +103,7 @@
            padding: 8px 0; border-bottom: 1px solid var(--line); }
   .tl li::before { content: counter(s); font-weight: 700; color: var(--muted); text-align: right; }
   .tag { display: inline-block; font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 10px; color: #fff; text-align: center; }
-  .tag.logic { background: var(--logic); } .tag.render { background: var(--render); } .tag.both { background: var(--shared); }
+  .tag.window { background: var(--window); } .tag.logic { background: var(--logic); } .tag.render { background: var(--render); } .tag.both { background: var(--shared); }
   @media (prefers-color-scheme: dark) { .tag { color: #14171c; } }
 
   /* ---- pohled 3: snímek ---- */
@@ -135,7 +135,7 @@
 
 <h1>GLibpp – schéma aplikace</h1>
 <p class="lead">Jak je softwarový renderer poskládaný, co na čem závisí a kudy teče jeden snímek.
-Zachycuje <strong>současný stav</strong> kódu (commit <code>108eff3</code>, 9. 12. 2026) a červeně vyznačuje místa,
+Zachycuje <strong>současný stav</strong> kódu (commit <code>75a8271</code>, 9. 12. 2026) a červeně vyznačuje místa,
 která analýza označila za problém. Kliknutím na blok nebo buňku matice se pod schématem zobrazí podrobnosti.</p>
 
 <div class="tabs" role="tablist">
@@ -235,27 +235,36 @@ která analýza označila za problém. Kliknutím na blok nebo buňku matice se 
 
 <!-- ======================= 2: VLÁKNA ======================= -->
 <section class="view" id="v2" hidden>
-  <p>Aplikace má dvě vlákna. Sdílejí jen to, co je v prostředním sloupci; všechno ostatní patří právě jednomu z nich.</p>
+  <p>Aplikace má tři vlákna: okno, logiku a vykreslování. Sdílejí jen to, co je ve sloupci „Sdíleno“; všechno ostatní patří právě jednomu z nich.</p>
   <div class="cols">
+    <div class="col window">
+      <h3>Vlákno okna (hlavní)</h3>
+      <div class="sub"><code>Host::run</code> · spí, dokud nepřijde zpráva · běžná priorita</div>
+      <div class="item"><b>Okno a smyčka zpráv</b>Vytvoří <code>WindowWin32</code>, pumpuje jeho zprávy (<code>pollEvents()</code>) a na konci ho zruší. Nic jiného nedělá, takže okno reaguje, i když logika nebo vykreslování nestíhají.</div>
+      <div class="item"><b>Callbacky okna</b>Klávesy zapisuje do <code>Keyboard</code>, změnu velikosti do schránky pro vykreslování, zavření okna jako žádost o konec logiky. Vše přes atomické prostředky, nic nečeká.</div>
+      <div class="item"><b>Vstup jen v popředí</b>Raw input se registruje bez <code>RIDEV_INPUTSINK</code>, takže klávesy chodí jen aplikaci v popředí. Při ztrátě fokusu (<code>WM_KILLFOCUS</code>) se držené klávesy „pustí“, aby žádná nezůstala viset.</div>
+      <div class="item"><b>Tažení okna nevadí</b>Když se okno přetahuje nebo se mění jeho velikost, Windows drží tohle vlákno ve vlastní smyčce. Logika i vykreslování běží na svých vláknech dál (dřív simulace stála, <code>Stabilita-7</code>).</div>
+      <div class="item"><b>Čekání bez blokování</b>Čeká zároveň na zprávy okna a na konec vlákna logiky (<code>MsgWaitForMultipleObjects</code>); na jiné vlákno nikdy nečeká, aniž by pumpovalo.</div>
+    </div>
+
     <div class="col logic">
-      <h3>Logické vlákno (hlavní)</h3>
-      <div class="sub"><code>Host::run</code> · pevných 60 Hz · priorita HIGHEST</div>
-      <div class="item"><b>Okno a smyčka zpráv</b>Vlastní <code>WindowWin32</code>, každou iteraci volá <code>pollEvents()</code>. Zprávy Windows (klávesy, resize, zavření) se zpracují tady.</div>
-      <div class="item"><b>Vstup</b><code>Keyboard</code>: surový stav z <code>WM_INPUT</code>, jednou za tick se „zmrazí“ voláním <code>update()</code>. Stisk si pamatuje až do příštího ticku, takže klávesa stisknutá i puštěná mezi dvěma ticky se neztratí. Pole nejsou atomická – zapisuje i čte totéž vlákno; pro smyčku zpráv na vlastním vlákně (<code>Stabilita-7</code>) se předání musí předělat.</div>
+      <h3>Vlákno logiky</h3>
+      <div class="sub"><code>Host::OwnedThread</code> · pevných 60 Hz · priorita HIGHEST</div>
+      <div class="item"><b>Vstup</b><code>Keyboard</code>: jednou za tick si stav kláves „zmrazí“ voláním <code>update()</code>. Stisk se pamatuje až do příštího ticku, takže klávesa stisknutá i puštěná mezi dvěma ticky se neztratí.</div>
       <div class="item"><b>Simulace</b><code>LogicPipeline::step</code> drží stav světa a v každém ticku volá <code>Game::update</code>. V demu: auto (<code>Car</code> nad <code>BicycleModel</code>) a sledovací kamera.</div>
       <div class="item"><b>Časování</b><code>TimeManager</code>: akumulátor pevného kroku, pak přesné čekání (waitable timer + krátký spin).</div>
-      <div class="item note"><b>Zprávy okna a simulace sdílejí vlákno</b>Když se okno přetahuje nebo se mění jeho velikost, Windows drží vlákno ve vlastní smyčce a simulace po tu dobu stojí; render vlákno opakuje poslední stav a hlásí „Zaskub“ (backlog <code>Stabilita-7</code>).</div>
-      <div class="item"><b>Vstup jen v popředí</b>Raw input se registruje bez <code>RIDEV_INPUTSINK</code>, takže klávesy chodí jen aplikaci v popředí. Při ztrátě fokusu (<code>WM_KILLFOCUS</code>) se stav klávesnice vynuluje, aby nezůstala „držená“ klávesa.</div>
+      <div class="item"><b>Řídí vykreslování</b>Po <code>Game::setup</code> spustí render vlákno, počká, až je připravené, a na konci ho zastaví a počká na něj.</div>
     </div>
 
     <div class="col shared">
       <h3>Sdíleno mezi vlákny</h3>
       <div class="sub">vše, co překračuje hranici</div>
       <div class="item"><b>LogicSnapshotBuffer&lt;Scene&gt;</b> (trojitý buffer)Stav světa + časová značka ticku.<div class="rw">zapisuje: logika (<code>publish</code>) · čte: render (<code>update_reader</code>) · bez zámků, producent nikdy nečeká, čtenář dostane vždy nejnovější stav</div></div>
-      <div class="item"><b>AtomicMailbox&lt;ResizeRequest&gt;</b>Nová velikost okna z <code>WM_SIZE</code>.<div class="rw">zapisuje: vlákno okna (callback hostitele) · vybírá: render na začátku iterace · poslední požadavek vyhrává · vlastní ho hostitel (<code>RenderLoopControl</code>)</div></div>
-      <div class="item"><b>RunState (dva kusy)</b>Jeden pro smyčku logiky, druhý pro vykreslovací smyčku (<code>RenderLoopControl</code>); oba vlastní hostitel.<div class="rw">Zavření okna nebo žádost hry (<code>LogicStep::requestQuit</code>, v demu po ESC) zastaví smyčku logiky; hostitel pak zastaví Renderer a počká na něj – i když smyčku ukončí výjimka. Renderer aplikaci zastavit neumí.</div></div>
-      <div class="item note"><b>ResourceManager</b>Meshe, instance, textury.<div class="rw">před startem render vlákna: zapisuje logika · po <code>freeze()</code>: jen čte render. Hlídá to pouze <code>assert</code> nad obyčejným <code>bool</code>, v Release nic.</div></div>
-      <div class="item"><b>Okno (HDC, titulek)</b><div class="rw">render vlákno kreslí do HDC okna (<code>BitBlt</code>) a 1× za sekundu posílá titulek zprávou <code>WM_CUSTOM_SET_TITLE</code> – zpracuje ji logické vlákno</div></div>
+      <div class="item"><b>Keyboard</b>Stav kláves.<div class="rw">zapisuje: okno · čte: logika na začátku ticku · jeden atomický příznak na klávesu, bez zámku</div></div>
+      <div class="item"><b>AtomicMailbox&lt;ResizeRequest&gt;</b>Nová velikost okna z <code>WM_SIZE</code>.<div class="rw">zapisuje: okno · vybírá: render na začátku iterace · poslední požadavek vyhrává · vlastní ho hostitel (<code>RenderLoopControl</code>)</div></div>
+      <div class="item"><b>RunState (dva kusy)</b>Jeden pro smyčku logiky (zastavuje ho okno při zavření nebo hra), druhý pro vykreslovací smyčku (<code>RenderLoopControl</code>, zastavuje ho logika); oba vlastní hostitel.<div class="rw">Zavření okna nebo žádost hry (<code>LogicStep::requestQuit</code>, v demu po ESC) zastaví smyčku logiky; hostitel pak zastaví Renderer a počká na něj – i když smyčku ukončí výjimka. Renderer aplikaci zastavit neumí.</div></div>
+      <div class="item note"><b>ResourceManager</b>Meshe, instance, textury.<div class="rw">před startem render vlákna: zapisuje logika (<code>Game::setup</code>) · po <code>freeze()</code>: jen čte render. Hlídá to pouze <code>assert</code> nad obyčejným <code>bool</code>, v Release nic.</div></div>
+      <div class="item"><b>Okno (HDC, titulek)</b><div class="rw">render vlákno kreslí do HDC okna (<code>BitBlt</code>) a 1× za sekundu posílá titulek zprávou <code>WM_CUSTOM_SET_TITLE</code> – zpracuje ji vlákno okna</div></div>
       <div class="item"><b>Společný počátek času</b><div class="rw">oba <code>TimeManager</code>y startují ze stejné epochy, takže časové značky ticků jdou porovnávat s časem renderu</div></div>
     </div>
 
@@ -273,15 +282,16 @@ která analýza označila za problém. Kliknutím na blok nebo buňku matice se 
 
   <h2>Start a ukončení</h2>
   <ol class="tl">
-    <li><span class="tag logic">hlavní</span><div><code>main</code> načte <code>glibpp.ini</code> (<code>AppConfig</code>), vytvoří <code>App</code>; <code>App::initialize</code> z konfigurace nastaví hru (<code>DemoGame</code>) a hostitele (<code>Host::Settings</code>).</div></li>
-    <li><span class="tag logic">hlavní</span><div><code>Host::run</code>: okno (výběr obrazovky <code>selectMonitor</code>), callbacky (klávesy, ztráta fokusu, resize, zavření), vlastní <code>RenderLoopControl</code>. Zařízení tu ještě nevzniká.</div></li>
-    <li><span class="tag logic">hlavní</span><div><code>LogicPipeline::start</code>: <code>Game::setup</code> zaregistruje meshe, textury a instance a připraví počáteční stav; ten se hned publikuje s časem 0, tedy s platnými handly.</div></li>
-    <li><span class="tag render">render</span><div>Start vlákna: konstruktor <code>Renderer</code> vytvoří zařízení a krok snímku (<code>FramePipeline</code>) s oběma targety. Pak <code>resources.freeze()</code>, průchod všemi meshi a texturami a jejich nahrání do backendu (<code>meshRegister</code>, <code>textureRegister</code>). Teprve potom ohlásí hlavnímu vláknu „připraveno“ a spustí smyčku (<code>running.start()</code>). Celé to řídí <code>Host::OwnedThread</code>.</div></li>
-    <li><span class="tag logic">hlavní</span><div>Počká, až je vykreslování připravené (když se zařízení nepodaří vytvořit, vyhodí jeho výjimku), a teprve potom spustí hodiny logiky – příprava assetů, vznik zařízení ani nahrání assetů se do času hry nepočítají.</div></li>
-    <li><span class="tag both">obě</span><div>Běh: logika tiká a publikuje, render interpoluje a kreslí.</div></li>
-    <li><span class="tag logic">hlavní</span><div><code>WM_CLOSE</code> nebo žádost hry (ESC) → <code>running.stop()</code> → smyčka skončí → okno se schová → zastavení vykreslovací smyčky → <code>join</code>.</div></li>
+    <li><span class="tag window">okno</span><div><code>main</code> načte <code>glibpp.ini</code> (<code>AppConfig</code>), vytvoří <code>App</code>; <code>App::initialize</code> z konfigurace nastaví hru (<code>DemoGame</code>) a hostitele (<code>Host::Settings</code>).</div></li>
+    <li><span class="tag window">okno</span><div><code>Host::run</code>: okno (výběr obrazovky <code>selectMonitor</code>), callbacky (klávesy, ztráta fokusu, resize, zavření). Spustí vlákno logiky a dál už jen pumpuje zprávy okna.</div></li>
+    <li><span class="tag logic">logika</span><div><code>LogicPipeline::start</code>: <code>Game::setup</code> zaregistruje meshe, textury a instance a připraví počáteční stav; ten se hned publikuje s časem 0, tedy s platnými handly.</div></li>
+    <li><span class="tag render">render</span><div>Start vlákna: konstruktor <code>Renderer</code> vytvoří zařízení a krok snímku (<code>FramePipeline</code>) s oběma targety. Pak <code>resources.freeze()</code>, průchod všemi meshi a texturami a jejich nahrání do backendu (<code>meshRegister</code>, <code>textureRegister</code>). Teprve potom ohlásí logice „připraveno“ a spustí smyčku (<code>running.start()</code>).</div></li>
+    <li><span class="tag logic">logika</span><div>Počká, až je vykreslování připravené (když se zařízení nepodaří vytvořit, vyhodí jeho výjimku), a teprve potom spustí hodiny logiky – příprava assetů, vznik zařízení ani nahrání assetů se do času hry nepočítají.</div></li>
+    <li><span class="tag both">všechna</span><div>Běh: okno pumpuje zprávy, logika tiká a publikuje, render interpoluje a kreslí.</div></li>
+    <li><span class="tag logic">logika</span><div><code>WM_CLOSE</code> (okno zastaví <code>running</code>) nebo žádost hry (ESC) → smyčka logiky skončí → okno se schová → zastavení vykreslovací smyčky → <code>join</code> render vlákna.</div></li>
     <li><span class="tag render">render</span><div>Konec vlákna: zanikne <code>Renderer</code> a s ním zařízení.</div></li>
-    <li><span class="tag logic">hlavní</span><div>Po <code>join</code> zanikne ResourceManager a nakonec okno. <code>WM_CLOSE</code> okno neruší, jen to oznámí hostiteli – okno existuje, dokud do něj render vlákno může kreslit.</div></li>
+    <li><span class="tag logic">logika</span><div>Vlákno logiky skončí a ohlásí to vláknu okna. Chybu (z logiky i z vykreslování) nese s sebou.</div></li>
+    <li><span class="tag window">okno</span><div>Po <code>join</code> zanikne ResourceManager a nakonec okno – ruší ho vlákno, které ho vytvořilo. <code>WM_CLOSE</code> okno neruší, jen to oznámí hostiteli; okno existuje, dokud do něj render vlákno může kreslit. Případná chyba se tady vyhodí volajícímu.</div></li>
   </ol>
 </section>
 
@@ -289,9 +299,9 @@ která analýza označila za problém. Kliknutím na blok nebo buňku matice se 
 <section class="view" id="v3" hidden>
   <p>Co se stane mezi stiskem klávesy a pixelem na obrazovce. Kroky 1–3 běží 60× za sekundu, kroky 4–12 pro každý vykreslený snímek.</p>
 
-  <div class="lane">Logické vlákno – jeden tick</div>
+  <div class="lane">Vlákno logiky – jeden tick</div>
   <ol class="flow">
-    <li class="logic"><span class="n">1</span><h3>Vstup</h3>Windows pošle <code>WM_INPUT</code> (jen když je aplikace v popředí); <code>WindowWin32::handleMessage</code> přeloží klávesu přes <code>KEYMAP</code> a hostitel ji zapíše do <code>Keyboard</code>. Na začátku ticku se stav kláves zmrazí; i krátký stisk mezi dvěma ticky je jeden tick vidět.<div class="files">WindowWin32.cpp · Host.h · LogicPipeline.h · Input.h · Keymap.h</div></li>
+    <li class="logic"><span class="n">1</span><h3>Vstup</h3>Windows pošle <code>WM_INPUT</code> (jen když je aplikace v popředí); <code>WindowWin32::handleMessage</code> přeloží klávesu přes <code>KEYMAP</code> a hostitel ji na vlákně okna zapíše do <code>Keyboard</code>. Na začátku ticku si logika stav kláves zmrazí; i krátký stisk mezi dvěma ticky je jeden tick vidět.<div class="files">WindowWin32.cpp · Host.h · LogicPipeline.h · Input.h · Keymap.h</div></li>
     <li class="logic"><span class="n">2</span><h3>Simulace</h3><code>Game::update</code>, v demu <code>DemoGame::update</code>: plyn, brzda, rejd → <code>BicycleModel::update</code> otočí auto kolem středu otáčení (ICR), kola se odvalí; <code>updateFollowCamera</code> dotáhne kameru za auto. ESC = žádost o ukončení.<div class="files">LogicPipeline.h · GameLogic.h · DemoGame.h · Car.h · BicycleModel.h · Camera.h</div></li>
     <li class="logic"><span class="n">3</span><h3>Publish</h3><code>LogicPipeline::step</code> zkopíruje celý stav světa (kamera, auto, všechny handly scény) do zápisového bufferu, přidá logický čas ticku a zavolá <code>publish()</code>.<div class="files">LogicPipeline.h · LogicSnapshot.h · Scene.h · ZeroAllocTripleBuffer.h</div><div class="files">Pozn.: se stavem cestuje i 464 handlů statické scenérie (asi 3,7 kB z celkových 4 kB). Je to vědomý kompromis popsaný ve WorldParams.h.</div></li>
   </ol>
@@ -394,7 +404,7 @@ která analýza označila za problém. Kliknutím na blok nebo buňku matice se 
       n: [['note', 'Hostitele (okno, vlákna, smyčka pevného kroku, publikování, pořadí ukončení) už App nedělá – od Engine-5 je v enginu (modul Host).'], ['note', 'Backend se volí úpravou makra RENDER_BACKEND_* přímo v App.h.']] },
     host: { t: 'Host – hostitel enginu', d: 'Běh aplikace nad enginem: okno a jeho události, obě vlákna, smyčka pevného kroku logiky, publikování stavu, vykreslovací smyčka a pořadí startu a ukončení. Hra dodá typ (stav, setup, update, stavba draw listu) a nastavení okna; o vláknech a předávání stavu neví nic.',
       f: ['src/Engine/Host/Host.h (267 ř.) – Host::run<Device, Game> a Settings: okno, callbacky, vlákna a priority, smyčka pevného kroku, ukončení', 'src/Engine/Host/LogicPipeline.h – logika jako kroky: příprava a první publikování, krok = zmrazení vstupu → Game::update (na konstantní hře) → publikování s časem kroku; bez hodin, s testem', 'src/Engine/Host/GameLogic.h – co musí mít typ hry pro logiku (koncept GameLogic) a co dostává (SetupContext, LogicStep)', 'src/Engine/Host/OwnedThread.h – vlákno, které vlastní svůj objekt: objekt na něm vznikne, běží i zanikne; hlásí zpět „připraveno / selhalo“, uschová výjimku z těla a vždy se na něj počká (bez okna, s testem)', 'src/Engine/Host/MonitorSelect.h – selectMonitor: výběr obrazovky pro okno (čistá funkce, s testem)', 'src/Engine/Host/InstantiateHostCUDA.cpp – kontrola, že se hostitel přeloží i pro CUDA zařízení (s vlastní prázdnou hrou)'],
-      n: [['note', 'Hra je typ dosazený při překladu (rozhodnutí Volba-1), stejně jako zařízení. Krok logiky (update) je konstantní metoda: běží souběžně se stavbou snímku na render vlákně a obojí čte tentýž objekt hry.'], ['note', 'Samotný Host::run (okno, vlákna, skutečné hodiny) test nemá, potřebuje okno; krok logiky, výběr obrazovky a spojení logiky se snímkem testy mají (test_host.cpp, test_framepipeline.cpp).'], ['note', 'Zařízení patří render vláknu od vzniku po zánik; hlavní vlákno počká, až vznikne, a převezme i výjimku z vykreslování. Okno se při zavření neruší dřív, než render vlákno doběhne.'], ['bad', 'Zprávy okna a logika pořád sdílejí hlavní vlákno: při tažení okna nebo změně jeho velikosti logika stojí (Stabilita-7). Je to poslední krok Engine-5.']] },
+      n: [['note', 'Hra je typ dosazený při překladu (rozhodnutí Volba-1), stejně jako zařízení. Krok logiky (update) je konstantní metoda: běží souběžně se stavbou snímku na render vlákně a obojí čte tentýž objekt hry.'], ['note', 'Samotný Host::run (okno, vlákna, skutečné hodiny) test nemá, potřebuje okno; krok logiky, výběr obrazovky a spojení logiky se snímkem testy mají (test_host.cpp, test_framepipeline.cpp).'], ['note', 'Zařízení patří render vláknu od vzniku po zánik; hlavní vlákno počká, až vznikne, a převezme i výjimku z vykreslování. Okno se při zavření neruší dřív, než render vlákno doběhne.'], ['note', 'Tři vlákna: hlavní vlákno jen pumpuje zprávy okna, logika a vykreslování mají každé své. Tažení okna ani změna jeho velikosti simulaci nezastaví.']] },
     render: { t: 'Render', d: 'Smyčka render vlákna (Renderer) a jeden snímek jako krok (FramePipeline): příjem stavu od logiky, interpolace mezi stavy simulace a přehrání draw listu; draw list staví hra (typ, kterým se obojí parametrizuje). K tomu popisné typy, které používají všichni (Color, Viewport, RenderTargetDescriptor, FragmentShaderId).',
       f: ['src/Engine/Render/Renderer.h – Renderer<Device, Game>: smyčka render vlákna (zařízení, hodiny, resize z vlákna okna, present, vsync, titulek, výpisy); celý žije na render vlákně. RenderSettings, RenderLoopControl (stav běhu a požadavek na změnu velikosti – jediné, čím ostatní vlákna do vykreslování mluví)', 'src/Engine/Render/FramePipeline.h (263 ř.) – FramePipeline<Device, Game>: snímek jako krok s časem na vstupu (příjem stavu, historie, interpolace, stavba a přehrání draw listu, targety okna, nahrání assetů); bez hodin a bez okna, testovaný se zařízením DIB', 'src/Engine/Render/DrawListSource.h – co musí mít typ hry (stav, interpolace, kapacita, stavba draw listu) a co jí Renderer předává (FrameInfo)', 'src/Engine/Render/DrawCommand.h – DrawCommand, DrawList; příkazy kreslení, stavu a zachycení snímku (CopyColor, CopyDepthGray)', 'src/Engine/Render/DrawListSubmit.h – submitDrawList: přehrání draw listu a slučování do dávek (šablona nad zařízením, testovaná proti falešnému)', 'src/Engine/Render/Color.h, Viewport.h, RenderTargetDescriptor.h, FragmentShaderId.h'],
       n: [['note', 'O scéně neví nic: stav světa, jeho interpolaci, stavbu draw listu i jeho kapacitu dodává typ hry (DrawListSource.h). Stejný Renderer používá demo (DemoGame) i příklad Krychle (CubeGame).'], ['bad', 'Renderer.h includuje WindowWin32.h, <windows.h> a <dwmapi.h>. FramePipeline.h okno nepoužívá, WindowWin32.h ale vkládá kvůli DeviceBase.h (Build-3).'], ['note', 'Snímek je samostatný krok FramePipeline::step(čas) s testem (test_framepipeline.cpp). Smyčka kolem něj (hodiny, present, vsync, titulek) test nemá, potřebuje okno; na render vlákně ji spouští hostitel (Host::run).']] },
@@ -419,7 +429,7 @@ která analýza označila za problém. Kliknutím na blok nebo buňku matice se 
       f: ['WindowWin32.h/.cpp', 'ImageLoaderWin32.h', 'Win32DC.h – RAII obal HDC, nepoužitý'],
       n: [['note', 'WindowWin32.h includuje TimeManager.h z Core, aby složil text titulku s FPS.'], ['note', 'Návratové hodnoty Win32 volání se většinou nekontrolují.']] },
     core: { t: 'Core', d: 'Obecné stavební kameny bez znalosti renderu: čas, stav běhu, klávesnice a datové struktury pro předávání dat mezi vlákny.',
-      f: ['TimeManager.h – pevný krok, statistiky FPS, přesné čekání', 'RunState.h', 'SnapshotInterpolation.h – výběr dvojice stavů a alfy pro interpolaci (čistá funkce)', 'LogicSnapshot.h – stav světa s časem kroku, jak ho logika předává vykreslování, a jeho trojitý buffer', 'Input/Input.h (Keyboard: stav kláves zmrazený pro krok logiky, hrany, krátký stisk se neztratí), Input/Keymap.h', 'Datastruct/ZeroAllocTripleBuffer.h, ZeroAllocStateHistory.h, AtomicMailbox.h, StableRegistry.h'],
+      f: ['TimeManager.h – pevný krok, statistiky FPS, přesné čekání', 'RunState.h', 'SnapshotInterpolation.h – výběr dvojice stavů a alfy pro interpolaci (čistá funkce)', 'LogicSnapshot.h – stav světa s časem kroku, jak ho logika předává vykreslování, a jeho trojitý buffer', 'Input/Input.h (Keyboard: stav kláves zmrazený pro krok logiky, hrany, krátký stisk se neztratí; zapisuje vlákno okna, čte vlákno logiky – atomické příznaky po klávesách), Input/Keymap.h', 'Datastruct/ZeroAllocTripleBuffer.h, ZeroAllocStateHistory.h, AtomicMailbox.h, StableRegistry.h'],
       n: [['note', 'TimeManager.h a Keymap.h includují <windows.h>, Core tedy není nezávislé na platformě.']] },
     math: { t: 'Math', d: 'Matice 4×4, čtyřsložkový vektor, kvaternion a drobné funkce. Typy jsou záměrně v globálním jmenném prostoru. Na ničem dalším nezávisí.',
       f: ['Mtx4.h/.cpp', 'Vec4.h/.cpp', 'Quaternion.h', 'Mathematics.h'],
