@@ -43,6 +43,7 @@ namespace GLibppTests {
             check(def.worldScale == WorldParams::kScaleDefault,
                 "default world scale se bere z WorldParams::kScaleDefault");
             check(def.vsync, "vsync je defaultne zapnuty");
+            check(def.fpsLimit == 0.0f, "strop snimkove frekvence je defaultne vypnuty");
             check(def.farZ == 0.0f, "farZ 0 = dopocitat z world scale");
 
             const AppConfig cfg = parseText(
@@ -53,13 +54,15 @@ namespace GLibppTests {
                 "fullscreen = true\n"
                 "[timing]\n"
                 "logicHz = 120\n"
-                "vsync = false\n");
+                "vsync = false\n"
+                "fpsLimit = 60\n");
 
             check(cfg.width == 1280 && cfg.height == 720, "rozliseni se nacte ze sekce [window]");
             check(cfg.monitor == "secondary", "monitor se nacte jako string");
             check(cfg.fullscreen, "fullscreen = true");
             check(nearlyEqual(cfg.logicHz, 120.0f), "logicHz se nacte ze sekce [timing]");
             check(cfg.vsync == false, "vsync = false");
+            check(nearlyEqual(cfg.fpsLimit, 60.0f), "fpsLimit se nacte ze sekce [timing]");
         }
 
         section("AppConfig - tolerance formatu");
@@ -147,6 +150,15 @@ namespace GLibppTests {
 
             const AppConfig e = parseText("[timing]\nlogicHz = 0\n");
             check(nearlyEqual(e.logicHz, 1.0f), "logicHz 0 se orizne (deleni nulou v TimeManageru)");
+
+            const AppConfig f = parseText("[timing]\nfpsLimit = -30\n");
+            check(f.fpsLimit == 0.0f, "zaporny fpsLimit znamena vypnuto");
+
+            const AppConfig g = parseText("[timing]\nfpsLimit = 0.25\n");
+            check(nearlyEqual(g.fpsLimit, 1.0f), "fpsLimit mezi 0 a 1 se zvedne na 1");
+
+            const AppConfig h = parseText("[timing]\nfpsLimit = 99999\n");
+            check(nearlyEqual(h.fpsLimit, 1000.0f), "fpsLimit se orizne shora");
         }
 
         section("AppConfig - shadery podle jmena");

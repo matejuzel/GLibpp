@@ -51,6 +51,10 @@ struct AppConfig {
     // skutečný výkon backendu místo 60 / 200 FPS podle panelu.
     bool vsync = true;
 
+    // strop snímkové frekvence, 0 = bez stropu; s vsync se zaokrouhlí na
+    // nejbližší podíl obnovovací frekvence (viz Render::RenderSettings)
+    float fpsLimit = 0.0f;
+
     // ---- [world] ----
     // 1..WorldParams::kScaleMax; určuje rozlohu terénu, délku aleje sloupů
     // a počet rozeseté scenérie. Pole handlů ve SceneRenderables jsou
@@ -138,6 +142,11 @@ struct AppConfig {
             << "# vsync = false -> render vlakno neceka na DwmFlush; teprve pak je\n"
             << "# videt skutecny vykon backendu misto stropu panelu (60 / 200 FPS)\n"
             << "vsync = " << boolText(vsync) << "\n"
+            << "# fpsLimit = strop snimkove frekvence (napr. 60); 0 = bez stropu.\n"
+            << "# S vsync = true se zaokrouhli na nejblizsi podil obnovovaci frekvence\n"
+            << "# (120 na 200Hz monitoru = 100), aby se pohyb netrhal; s vsync = false\n"
+            << "# plati presne. Bez stropu i bez vsync toci naplno.\n"
+            << "fpsLimit = " << fpsLimit << "\n"
             << "\n"
             << "[world]\n"
             << "# 1..8 - rozloha terenu, delka aleje sloupu, pocet scenerie. 1 = puvodni mala scena.\n"
@@ -236,6 +245,7 @@ private:
         if (section == "timing") {
             if (key == "logicHz") return readFloat(val, logicHz, "logicHz");
             if (key == "vsync")   return readBool(val, vsync, "vsync");
+            if (key == "fpsLimit") return readFloat(val, fpsLimit, "fpsLimit");
             return false;
         }
         if (section == "world") {
@@ -336,6 +346,9 @@ private:
         clampUint(height, 64u, 16384u, "height");
         clampUint(worldScale, 1u, WorldParams::kScaleMax, "world scale");
         clampFloat(logicHz, 1.0f, 1000.0f, "logicHz");
+        clampFloat(fpsLimit, 0.0f, 1000.0f, "fpsLimit");
+        // 0 znamena vypnuto; mezi 0 a 1 by byl snimek delsi nez sekunda
+        if (fpsLimit > 0.0f && fpsLimit < 1.0f) fpsLimit = 1.0f;
         clampFloat(fovDeg, 10.0f, 170.0f, "fovDeg");
         clampFloat(nearZ, 0.0001f, 1000.0f, "nearZ");
         clampFloat(clearGray, 0.0f, 1.0f, "clearGray");

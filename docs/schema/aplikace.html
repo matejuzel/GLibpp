@@ -162,7 +162,7 @@
 
 <h1>GLibpp – schéma aplikace</h1>
 <p class="lead">Jak je softwarový renderer poskládaný, co na čem závisí a kudy teče jeden snímek.
-Zachycuje <strong>současný stav</strong> kódu (commit <code>75a8271</code>, 9. 12. 2026) a červeně vyznačuje místa,
+Zachycuje <strong>současný stav</strong> kódu (commit <code>ec05436</code>, 9. 12. 2026) a červeně vyznačuje místa,
 která analýza označila za problém. Kliknutím na blok nebo buňku matice se pod schématem zobrazí podrobnosti.</p>
 
 <div class="tabs" role="tablist">
@@ -298,7 +298,7 @@ která analýza označila za problém. Kliknutím na blok nebo buňku matice se 
 
     <div class="col render">
       <h3>Render vlákno</h3>
-      <div class="sub"><code>Renderer::runLoop</code> · bez omezení, takt dává <code>DwmFlush</code> · priorita ABOVE_NORMAL</div>
+      <div class="sub"><code>Renderer::runLoop</code> · takt dává <code>DwmFlush</code>, nebo strop <code>fpsLimit</code>, nebo nic · priorita ABOVE_NORMAL</div>
       <div class="item"><b>Zařízení (backend)</b>Vlastní <code>Device</code>: render targety, residency geometrie a textur, pracovní buffery.</div>
       <div class="item"><b>Historie stavů</b><code>ZeroAllocStateHistory</code>, 3 poslední stavy. Slouží jen tomuto vláknu. Ví, kolik stavů do ní skutečně přišlo; do interpolace jdou jen ty.</div>
       <div class="item"><b>Interpolace</b>Vizuální čas = teď − 2 ticky; vybere dvojici stavů, která ho obklopuje, a zavolá <code>Slerp(Scene)</code>.</div>
@@ -345,7 +345,7 @@ která analýza označila za problém. Kliknutím na blok nebo buňku matice se 
     <li class="render"><span class="n">9</span><h3>Backend: trojúhelníky</h3>Trojúhelník celý mimo se zahodí, celý uvnitř jde rychlou cestou, zbytek se ořízne (<code>ClipTriangle.h</code>) a rozloží na vějíř. Spočítá se plochá normála pro osvětlení.<div class="files">DeviceDIB.h · ClipTriangle.h</div><div class="warn">! Platnost indexů se v DIB kontroluje tady, u každého trojúhelníku v každém snímku, místo jednou při registraci meshe.</div></li>
     <li class="render"><span class="n">10</span><h3>Rasterizace a stínování</h3>Hranové funkce na mřížce 1/256 pixelu s pravidlem top-left; hloubkový test „menší vyhrává“; shader průchodu je do smyčky vložený při překladu. UV se interpolují perspektivně korektně.<br>CUDA dělá totéž ve dvou průchodech: nejdřív zapíše nejmenší hloubku, pak obarví jen pixely, jejichž hloubka se bitově shoduje.<div class="files">RasterizerDIB.h · Shaders/*.h · RasterizerCUDA.cu</div></li>
     <li class="render"><span class="n">11</span><h3>Zachycení snímku</h3>Poslední dva příkazy přehrávaného draw listu (krok 7), <code>CopyColor</code> a <code>CopyDepthGray</code>: právě navázaný framebuffer a hloubka (převedená na odstíny šedi) se zkopírují do dvou textur, které panely nad autem zobrazí v příštím snímku. Přehrání příkazu si obraz textury v zařízení samo dorovná na rozměr zdroje, takže po změně velikosti okna není potřeba nic dalšího. Zachytává se jen do textur označených jako dynamické.<div class="files">DrawCommand.h · DrawListSubmit.h · DeviceDIB.h · DeviceTargetDIB.h</div></li>
-    <li class="render"><span class="n">12</span><h3>Present</h3>Krok snímku skončil obrazem v barevném targetu; na obrazovku ho posílá až smyčka. DIB: <code>BitBlt</code> do okna. CUDA: přenos obrazu z GPU do paměti a <code>SetDIBitsToDevice</code>. Potom <code>DwmFlush()</code> počká na další kompozici; jednou za sekundu se do titulku pošle FPS a vypíše se, kolikrát se interpolace ořezávala (z toho, co krok snímku vrátil).<div class="files">DeviceDIB.h · DeviceCUDA.h · Renderer.h</div></li>
+    <li class="render"><span class="n">12</span><h3>Present</h3>Krok snímku skončil obrazem v barevném targetu; na obrazovku ho posílá až smyčka. DIB: <code>BitBlt</code> do okna. CUDA: přenos obrazu z GPU do paměti a <code>SetDIBitsToDevice</code>. Potom se čeká na takt: <code>DwmFlush()</code> počká na další kompozici, se stropem <code>fpsLimit</code> na každou N-tou; bez vsync se se stropem čeká do začátku dalšího kroku 1/<code>fpsLimit</code> a bez stropu vůbec; jednou za sekundu se do titulku pošle FPS a vypíše se, kolikrát se interpolace ořezávala (z toho, co krok snímku vrátil).<div class="files">DeviceDIB.h · DeviceCUDA.h · Renderer.h</div></li>
   </ol>
 </section>
 
@@ -493,7 +493,7 @@ která analýza označila za problém. Kliknutím na blok nebo buňku matice se 
                     <li><code>targetCopyColor</code>, <code>targetCopyDepthGray</code></li></ul></li></ul></li>
         <li><code>device.present()</code> <span class="why">– obraz do okna</span></li>
         <li>1× za sekundu: <code>postMessageSetTitle</code>, výpis ořezů interpolace</li>
-        <li><code>DwmFlush()</code> <span class="why">– počká na další kompozici</span></li>
+        <li>takt: <code>DwmFlush()</code> <span class="why">– počká na další kompozici, se stropem <code>fpsLimit</code> na každou N-tou; bez vsync čeká do dalšího kroku stropu, bez obojího nečeká</span></li>
       </ul></div>
 
     <div class="note5">Co si smyčky předávají (nic z toho nikdy nečeká na druhou stranu):</div>

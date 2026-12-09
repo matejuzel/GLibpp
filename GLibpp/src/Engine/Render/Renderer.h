@@ -43,13 +43,54 @@ namespace GLibpp::Render {
     // VZHLEDU sceny (barva pozadi, shadery) sem nepatri: ta zna jen hra a
     // pouzije je pri stavbe draw listu.
     struct RenderSettings {
-        // vsync: false = render vlakno neceka na DwmFlush. Teprve bez stropu
-        // panelu je videt skutecny vykon backendu (viz skill glib-detect-machine)
+        // Takt snimku urcuji fpsLimit a vsync dohromady:
+        //  - vsync a fpsLimit == 0: jeden snimek na kompozici obrazovky
+        //    (DwmFlush), tedy obnovovaci frekvence monitoru;
+        //  - vsync a fpsLimit > 0: jeden snimek na kazdou N-tou kompozici,
+        //    N = obnovovaci frekvence / fpsLimit zaokrouhleno (nejmene 1).
+        //    Snimkova frekvence je tedy nejblizsi podil obnovovaci frekvence,
+        //    ne presne fpsLimit: 120 na 200Hz monitoru da 100, 60 da 67.
+        //    Duvod: snimek, ktery neni svazany s obrazovkou, na ni zustava
+        //    stridave ruzny pocet obnoveni (120 na 200 Hz: 5, 10, 10, 5 ms)
+        //    a pohyb se trha. Plynuly je jen cely pocet obnoveni na snimek;
+        //  - bez vsync a fpsLimit > 0: presne fpsLimit snimku za sekundu,
+        //    bez ohledu na obrazovku - s trhanim popsanym vyse, pokud fpsLimit
+        //    neni podilem obnovovaci frekvence;
+        //  - bez vsync a fpsLimit == 0: bez omezeni, smycka toci naplno.
+        //    Je to merici rezim - teprve bez stropu je videt skutecny vykon
+        //    backendu (viz skill glib-detect-machine) - a vytizi jedno jadro
+        //    na 100 %.
+
+        // vsync: svazat snimky s kompozici obrazovky
         bool vsync = true;
+
+        // Strop snimkove frekvence v snimcich za sekundu; 0 = bez stropu.
+        // Kdyz snimek trva dele, nez strop dovoluje, dalsi zacne hned a
+        // zpozdeni se nedohani.
+        double fpsLimit = 0.0;
 
         // 1x/s vypis pocitadel clampu interpolacni alfy (zaseky logiky)
         bool interpClampLog = true;
     };
+
+    // Kolik kompozic obrazovky pripada na jeden snimek, kdyz je zapnuty
+    // vsync i strop (viz RenderSettings). Neznama obnovovaci frekvence
+    // (refreshHz <= 0) nebo vypnuty strop davaji 1.
+    inline uint32_t compositionsPerFrame(double refreshHz, double fpsLimit) noexcept
+    {
+        if (refreshHz <= 0.0 || fpsLimit <= 0.0) return 1;
+        const double n = refreshHz / fpsLimit + 0.5;
+        return n < 1.0 ? 1u : static_cast<uint32_t>(n);
+    }
+
+    // Obnovovaci frekvence, se kterou sklada obraz kompozitor; 0 = nezjisteno.
+    inline double compositionRefreshHz() noexcept
+    {
+        DWM_TIMING_INFO ti{};
+        ti.cbSize = sizeof(ti);
+        if (FAILED(DwmGetCompositionTimingInfo(nullptr, &ti)) || ti.rateRefresh.uiDenominator == 0) return 0.0;
+        return static_cast<double>(ti.rateRefresh.uiNumerator) / ti.rateRefresh.uiDenominator;
+    }
 
     // Vykreslovaci smycka nad zarizenim Device pro hru Game.
     //
@@ -129,6 +170,13 @@ namespace GLibpp::Render {
             Core::TimeManager timer1Hz(1.0); // pro výpočet FPS každou sekundu
             Core::TimeManager timerSyncV(logicHz); // fallback pacing, pouzije se jen kdyz selze DwmFlush()
 
+            // strop snimkove frekvence (jen kdyz je zapnuty)
+            const bool limited = settings.fpsLimit > 0.0;
+            Core::TimeManager timerLimit(limited ? settings.fpsLimit : 60.0);
+            // vsync + strop: snimek na kazdou N-tou kompozici. Frekvence se cte
+            // jednou pri startu smycky.
+            const uint32_t syncEvery = compositionsPerFrame(compositionRefreshHz(), settings.fpsLimit);
+
             control.running.start();
 
             while (control.running.isRunning())
@@ -162,21 +210,36 @@ namespace GLibpp::Render {
                     }
                 });
 
+                // Takt snimku (viz RenderSettings).
+                //
                 // Synchronizace s kompozitorem: DwmFlush() blokuje do dalsi kompozice (vblank),
                 // takze snimky jdou na obrazovku v pravidelnem rytmu refresh rate monitoru.
-                //
-                // Vypnuti (config [timing] vsync = false) je merici rezim: bez stropu
-                // panelu ukaze titulek skutecny vykon backendu. Pozor, pak se toci
-                // naprazdno na 100 % jednoho jadra - neni to rezim pro bezne pouzivani.
+                // Se stropem se ceka na syncEvery kompozic, takze kazdy snimek je
+                // na obrazovce stejny pocet obnoveni. Plati, dokud se prace na
+                // snimku vejde do jedne periody obrazovky; delsi snimek zabere
+                // o kompozici vic.
                 if (settings.vsync)
                 {
-                    if (FAILED(DwmFlush()))
+                    bool synced = true;
+                    for (uint32_t i = 0; i < syncEvery && synced; ++i) synced = SUCCEEDED(DwmFlush());
+                    if (!synced)
                     {
-                        // fallback kdyz DWM neni k dispozici: pevny pacing na logicHz
-                        timerSyncV.tick();
-                        timerSyncV.waitUntilNextStep();
-                        timerSyncV.dispatchAction([](double dt) {});
+                        // fallback kdyz DWM neni k dispozici: pevny pacing na strop, jinak na logicHz
+                        Core::TimeManager& fallback = limited ? timerLimit : timerSyncV;
+                        fallback.tick();
+                        fallback.waitUntilNextStep();
+                        fallback.dispatchAction([](double dt) {});
                     }
+                }
+                // Strop bez vsync: pocka do zacatku dalsiho kroku 1 / fpsLimit
+                // (spanek + kratke dotoceni, viz TimeManager::waitUntilNextStep).
+                // Zbytek casu se prenasi do dalsiho kroku, takze se chyba nescita
+                // a prumer sedi presne.
+                else if (limited)
+                {
+                    timerLimit.tick();
+                    timerLimit.waitUntilNextStep();
+                    timerLimit.dispatchAction([](double dt) {});
                 }
             }
 

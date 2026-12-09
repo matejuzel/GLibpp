@@ -109,6 +109,7 @@ public:
         settings.hideCursor = config.hideCursor;
         settings.logicHz = config.logicHz;
         settings.render.vsync = config.vsync;
+        settings.render.fpsLimit = config.fpsLimit;
         settings.render.interpClampLog = config.interpClampLog;
     }
 
