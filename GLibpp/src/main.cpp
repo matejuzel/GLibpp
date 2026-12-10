@@ -4,11 +4,38 @@
 #include <windows.h>
 #include "App.h"
 
+#include <iostream>
+#include <string>
+
 #if defined(GLIB_HAS_CUDA)
 #include "CudaDiag.h"
 #endif
 
 //#pragma comment(lib, "User32.lib")
+
+// Fatalni chyba (vyjimka z Host::run nebo z pripravy pred nim): na chybovy
+// vystup a do okna se zpravou - konzole spustena z Pruzkumnika se pri konci
+// hned zavre a samotny vypis by nikdo nevidel. Engine zadne UI nema, okno
+// je vec aplikace (CLAUDE.md, "Errors and reporting"). Okno je modalni:
+// program skonci az po jeho zavreni (i pri spusteni skriptem).
+static int reportFatal(const char* what)
+{
+    std::cerr << "chyba: " << what << std::endl;
+
+    // text vyjimky je UTF-8; neni-li (napr. std::system_error s textem
+    // Windows v ANSI kodove strance), prevede se z ANSI
+    auto widen = [what](UINT codePage, DWORD flags) {
+        const int length = MultiByteToWideChar(codePage, flags, what, -1, nullptr, 0);
+        std::wstring wide(length > 0 ? static_cast<size_t>(length) : 1, L'\0');
+        if (length > 0) MultiByteToWideChar(codePage, flags, what, -1, wide.data(), length);
+        wide.resize(wcslen(wide.c_str()));
+        return wide;
+    };
+    std::wstring text = widen(CP_UTF8, MB_ERR_INVALID_CHARS);
+    if (text.empty() && what[0] != '\0') text = widen(CP_ACP, 0);
+    MessageBoxW(nullptr, text.c_str(), L"GLibpp - chyba", MB_OK | MB_ICONERROR);
+    return 1;
+}
 
 int main()
 {
@@ -33,8 +60,11 @@ int main()
     }
     catch (const std::exception& error)
     {
-        std::cout << error.what() << std::endl;
-        return 1;
+        return reportFatal(error.what());
+    }
+    catch (...)
+    {
+        return reportFatal("neznama chyba (vyjimka, ktera neni std::exception)");
     }
 
     return 0;

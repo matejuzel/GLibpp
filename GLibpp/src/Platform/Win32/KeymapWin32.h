@@ -56,8 +56,51 @@ inline constexpr Core::KeyMap KEYMAP[256] =
     /* 0x2D */ Core::KEY_UNKNOWN,
     /* 0x2E */ Core::KEY_UNKNOWN,
     /* 0x2F */ Core::KEY_UNKNOWN,
+    /* 0x30 */ Core::KEY_0,     // '0'
+    /* 0x31 */ Core::KEY_1,     // '1'
+    /* 0x32 */ Core::KEY_2,     // '2'
+    /* 0x33 */ Core::KEY_3,     // '3'
+    /* 0x34 */ Core::KEY_4,     // '4'
+    /* 0x35 */ Core::KEY_5,     // '5'
+    /* 0x36 */ Core::KEY_6,     // '6'
+    /* 0x37 */ Core::KEY_7,     // '7'
+    /* 0x38 */ Core::KEY_8,     // '8'
+    /* 0x39 */ Core::KEY_9,     // '9'
+    /* 0x3A */ Core::KEY_UNKNOWN, // 0x3A–0x40 Windows nepřiřazuje
+    /* 0x3B */ Core::KEY_UNKNOWN,
+    /* 0x3C */ Core::KEY_UNKNOWN,
+    /* 0x3D */ Core::KEY_UNKNOWN,
+    /* 0x3E */ Core::KEY_UNKNOWN,
+    /* 0x3F */ Core::KEY_UNKNOWN,
+    /* 0x40 */ Core::KEY_UNKNOWN,
+    /* 0x41 */ Core::KEY_A,     // 'A'
+    /* 0x42 */ Core::KEY_B,     // 'B'
+    /* 0x43 */ Core::KEY_C,     // 'C'
+    /* 0x44 */ Core::KEY_D,     // 'D'
+    /* 0x45 */ Core::KEY_E,     // 'E'
+    /* 0x46 */ Core::KEY_F,     // 'F'
+    /* 0x47 */ Core::KEY_G,     // 'G'
+    /* 0x48 */ Core::KEY_H,     // 'H'
+    /* 0x49 */ Core::KEY_I,     // 'I'
+    /* 0x4A */ Core::KEY_J,     // 'J'
+    /* 0x4B */ Core::KEY_K,     // 'K'
+    /* 0x4C */ Core::KEY_L,     // 'L'
+    /* 0x4D */ Core::KEY_M,     // 'M'
+    /* 0x4E */ Core::KEY_N,     // 'N'
+    /* 0x4F */ Core::KEY_O,     // 'O'
+    /* 0x50 */ Core::KEY_P,     // 'P'
+    /* 0x51 */ Core::KEY_Q,     // 'Q'
+    /* 0x52 */ Core::KEY_R,     // 'R'
+    /* 0x53 */ Core::KEY_S,     // 'S'
+    /* 0x54 */ Core::KEY_T,     // 'T'
+    /* 0x55 */ Core::KEY_U,     // 'U'
+    /* 0x56 */ Core::KEY_V,     // 'V'
+    /* 0x57 */ Core::KEY_W,     // 'W'
+    /* 0x58 */ Core::KEY_X,     // 'X'
+    /* 0x59 */ Core::KEY_Y,     // 'Y'
+    /* 0x5A */ Core::KEY_Z,     // 'Z'
 
-    // Zbytek 0x30–0xFF nastavíme na KEY_UNKNOWN
+    // Zbytek 0x5B–0xFF nastavíme na KEY_UNKNOWN
 };
 
 static_assert(sizeof(KEYMAP) / sizeof(KEYMAP[0]) == 256, "KEYMAP must have 256 entries");

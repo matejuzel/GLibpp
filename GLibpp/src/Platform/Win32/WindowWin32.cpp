@@ -4,10 +4,10 @@
 #include <windows.h>
 #include <dbt.h>
 #include <string>
-#include <iostream>
 #include <vector>
 #include "WindowWin32.h"
 #include "Keymap.h"
+#include "Log.h"
 #include "KeymapWin32.h"
 
 namespace GLibpp::Platform {
@@ -318,7 +318,7 @@ bool WindowWin32::build(std::wstring preferedMonitor)
 
     if (!RegisterWindowClass(hInstance))
     {
-        std::cerr << "RegisterClass failed: " << GetLastError() << std::endl;
+        Core::Log::error("okno: RegisterClass selhalo (GetLastError %lu)", static_cast<unsigned long>(GetLastError()));
         return false;
     }
 
@@ -333,11 +333,11 @@ bool WindowWin32::build(std::wstring preferedMonitor)
 
     if (true) {
         auto monitors = getMonitorInfoList();
-        std::cout << "Detected monitors: " << monitors.size() << std::endl;
+        Core::Log::debug("okno: obrazovek %zu", monitors.size());
         for (auto& monitor : monitors) {
 
             if (monitor.name == preferedMonitor) {
-                std::wcout << "Preferred monitor found: " << monitor.name.c_str() << std::endl;
+                Core::Log::debug("okno: pozadovana obrazovka %ls nalezena", monitor.name.c_str());
                 xPos = monitor.x;
                 yPos = monitor.y;
 			}
@@ -359,7 +359,7 @@ bool WindowWin32::build(std::wstring preferedMonitor)
 
 
     if (this->hwnd == nullptr) {
-        std::cerr << "CreateWindowEx failed: " << GetLastError() << std::endl;
+        Core::Log::error("okno: CreateWindowEx selhalo (GetLastError %lu)", static_cast<unsigned long>(GetLastError()));
         return false;
     }
 

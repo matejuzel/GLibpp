@@ -59,6 +59,9 @@
     <ClCompile Include="src\test_texture.cpp">
       <Filter>Zdrojové soubory</Filter>
     </ClCompile>
+    <ClCompile Include="src\test_log.cpp">
+      <Filter>Zdrojové soubory</Filter>
+    </ClCompile>
     <ClCompile Include="src\test_wheel.cpp">
       <Filter>Zdrojové soubory</Filter>
     </ClCompile>

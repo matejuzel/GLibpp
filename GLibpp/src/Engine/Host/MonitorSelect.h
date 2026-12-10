@@ -2,9 +2,9 @@
 
 #include <format>         // WindowWin32.h pouziva std::format a neincluduje ho
 #include "WindowWin32.h"
+#include "Log.h"
 
 #include <cstdint>
-#include <iostream>
 #include <string>
 #include <vector>
 
@@ -52,7 +52,7 @@ namespace GLibpp::Host {
 
         if (spec == "secondary") {
             for (const auto& m : monitors) if (!m.isPrimary) return m.name;
-            std::cout << "monitor = secondary, ale vedlejsi obrazovka neni - okno pujde na vychozi misto" << std::endl;
+            Core::Log::warning("monitor = secondary, ale vedlejsi obrazovka neni - okno pujde na vychozi misto");
             return L"";
         }
 
@@ -66,8 +66,8 @@ namespace GLibpp::Host {
                 if (idx >= monitors.size()) break;
             }
             if (idx < monitors.size()) return monitors[idx].name;
-            std::cout << "monitor " << spec << " neexistuje (obrazovek je "
-                      << monitors.size() << ") - okno pujde na vychozi misto" << std::endl;
+            Core::Log::warning("monitor %s neexistuje (obrazovek je %zu) - okno pujde na vychozi misto",
+                               spec.c_str(), monitors.size());
             return L"";
         }
 

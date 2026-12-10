@@ -1,6 +1,7 @@
 ﻿#pragma once
 
 #include "ControllerState.h"
+#include "Log.h"
 
 #include <array>
 #include <cmath>
@@ -10,7 +11,6 @@
 #include <cstdio>
 #include <functional>
 #include <limits>
-#include <ostream>
 #include <string>
 #include <utility>
 #include <vector>
@@ -101,15 +101,14 @@ namespace GLibpp::Core {
         static constexpr double kLostRetrySeconds = 0.5;
 
         // preferred: ktere zarizeni ma prednost (hostitel: zna pro nej profil).
-        // log: kam psat pripojeni, ztratu a se zapnutym verbose i nalezena
-        // zarizeni, zmeny tlacitek a pohyb os (vypis pro prvni zapojeni).
+        // Pripojeni a ztratu hlasi vzdy (Core::Log), se zapnutym verbose i
+        // nalezena zarizeni, zmeny tlacitek a pohyb os (vypis pro prvni
+        // zapojeni).
         ControllerSession(Backend& backend, ControllerState& out,
-                          std::function<bool(DeviceId)> preferred,
-                          std::ostream& log, bool verbose)
+                          std::function<bool(DeviceId)> preferred, bool verbose)
             : m_backend(backend)
             , m_out(out)
             , m_preferred(std::move(preferred))
-            , m_log(log)
             , m_verbose(verbose)
         {
         }
@@ -173,7 +172,7 @@ namespace GLibpp::Core {
 
         void loseDevice(double now)
         {
-            m_log << "ovladac: " << m_openName << " ztracen" << std::endl;
+            Log::info("ovladac: %s ztracen", m_openName.c_str());
             closeDevice();
             m_scanAt = now + kLostRetrySeconds;
         }
@@ -205,10 +204,10 @@ namespace GLibpp::Core {
             const std::vector<FoundController> found = m_backend.enumerate();
 
             if (m_verbose) {
-                m_log << "ovladac: nalezeno zarizeni: " << found.size() << std::endl;
+                Log::info("ovladac: nalezeno zarizeni: %zu", found.size());
                 for (const FoundController& f : found)
-                    m_log << "  " << f.name << " " << idText(f.id)
-                          << (m_preferred(f.id) ? " (ma profil)" : " (bez profilu)") << std::endl;
+                    Log::info("  %s %s%s", f.name.c_str(), idText(f.id).c_str(),
+                              m_preferred(f.id) ? " (ma profil)" : " (bez profilu)");
             }
 
             // poradi pokusu: preferovana, pak ostatni
@@ -232,11 +231,11 @@ namespace GLibpp::Core {
                     m_hasReading = false;
                     m_sample.down = {};
                     m_sample.axes = {};
-                    m_log << "ovladac: otevren " << m_openName << " " << idText(m_openId)
-                          << (m_openPreferred ? "" : " (bez profilu - hra ho nepouzije)") << std::endl;
+                    Log::info("ovladac: otevren %s %s%s", m_openName.c_str(), idText(m_openId).c_str(),
+                              m_openPreferred ? "" : " (bez profilu - hra ho nepouzije)");
                     break;
                 }
-                m_log << "ovladac: " << found[i].name << " nejde otevrit" << std::endl;
+                Log::warning("ovladac: %s nejde otevrit", found[i].name.c_str());
             }
 
             if (m_scanRetryPending) {
@@ -275,9 +274,7 @@ namespace GLibpp::Core {
 
             for (size_t a = 0; a < kControllerAxisCount; ++a) {
                 if (!m_hasReading || std::fabs(reading.axes[a] - m_loggedAxes[a]) > 0.1f) {
-                    char value[16];
-                    std::snprintf(value, sizeof(value), "%.2f", static_cast<double>(reading.axes[a]));
-                    m_log << "  osa " << kAxisNames[a] << ": " << value << std::endl;
+                    Log::info("  osa %s: %.2f", kAxisNames[a], static_cast<double>(reading.axes[a]));
                     m_loggedAxes[a] = reading.axes[a];
                 }
             }
@@ -285,7 +282,7 @@ namespace GLibpp::Core {
                 const uint64_t bit = uint64_t(1) << (b % 64);
                 const bool now = (reading.down[b / 64] & bit) != 0;
                 const bool before = m_hasReading && (m_sample.down[b / 64] & bit) != 0;
-                if (now != before) m_log << "  tlacitko " << b << ": " << (now ? "stisk" : "pusteni") << std::endl;
+                if (now != before) Log::info("  tlacitko %zu: %s", b, now ? "stisk" : "pusteni");
             }
         }
 
@@ -303,7 +300,6 @@ namespace GLibpp::Core {
         Backend& m_backend;
         ControllerState& m_out;
         std::function<bool(DeviceId)> m_preferred;
-        std::ostream& m_log;
         bool m_verbose;
 
         bool m_focused = false;

@@ -24,6 +24,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <fstream>
+#include <stdexcept>
 
 // Demo jako hra pro hostitele enginu: typ, ktery se preda Host::run
 // (pozadavky viz GameLogic.h a DrawListSource.h).
@@ -344,12 +345,19 @@ struct DemoGame {
     }
 
     // Jeden krok logiky (pevny krok step.dt sekund): ovladani auta sipkami,
-    // jizda a sledovaci kamera. ESC ukonci program.
+    // jizda a sledovaci kamera. ESC ukonci program, Q vyhodi testovaci vyjimku.
     // Bezi na vlakne logiky soubezne s buildDrawList na render vlakne - meni
     // jen stav sveta (scene), zadny clen hry (proto const).
     void update(Scene& scene, GLibpp::Host::LogicStep& step) const
     {
         if (step.input.keyboard.wasPressed(KeyMap::KEY_ESC)) step.requestQuit();
+
+        // Zamerna zkouska chyby herniho kodu (Stabilita-1): Q vyhodi vyjimku z
+        // kroku logiky, aby se dalo kdykoli videt, jak hostitel beh ukonci a
+        // jak ji main nahlasi
+        if (step.input.keyboard.wasPressed(KeyMap::KEY_Q)) {
+            throw std::runtime_error("testovaci vyjimka z DemoGame::update (klavesa Q)");
+        }
 
         const float dt = step.dt;
 

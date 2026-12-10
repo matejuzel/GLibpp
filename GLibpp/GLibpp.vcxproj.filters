@@ -278,6 +278,12 @@
     <ClInclude Include="src\Engine\Assets\ResourceManager.h">
       <Filter>Zdrojové soubory\Engine\Assets</Filter>
     </ClInclude>
+    <ClInclude Include="src\Engine\Core\Log.h">
+      <Filter>Zdrojové soubory\Engine\Core</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Engine\Core\LogWriter.h">
+      <Filter>Zdrojové soubory\Engine\Core</Filter>
+    </ClInclude>
     <ClInclude Include="src\Engine\Core\RunState.h">
       <Filter>Zdrojové soubory\Engine\Core</Filter>
     </ClInclude>

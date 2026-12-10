@@ -56,6 +56,8 @@
     <ClInclude Include="src\Engine\Core\Input\Controller\RacingWheel.h" />
     <ClInclude Include="src\Engine\Core\Input\Controller\WheelProfiles.h" />
     <ClInclude Include="src\Engine\Core\LogicSnapshot.h" />
+    <ClInclude Include="src\Engine\Core\Log.h" />
+    <ClInclude Include="src\Engine\Core\LogWriter.h" />
     <ClInclude Include="src\Engine\Core\RunState.h" />
     <ClInclude Include="src\Engine\Core\SnapshotInterpolation.h" />
     <ClInclude Include="src\Engine\Geometry\Camera.h" />

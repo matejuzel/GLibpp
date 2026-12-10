@@ -2,6 +2,8 @@
 
 //#pragma comment(lib, "winmm.lib")
 
+#include "Log.h"
+
 #include <windows.h>
 #include <functional>
 #include <cmath>
@@ -55,7 +57,6 @@ public:
 
         timeBeginPeriod(1);
 
-        //std::cout << "Performance Counter Frequency: " << m_freq.QuadPart << "; Absolute Start:" << m_absoluteStart.QuadPart << std::endl << "; used global start: false" << std::endl;
     }
 
     TimeManager(double hz, LARGE_INTEGER absoluteStart, double fpsWindowSeconds = 1.0)
@@ -71,7 +72,6 @@ public:
 
         timeBeginPeriod(1);
 
-        //std::cout << "Performance Counter Frequency: " << m_freq.QuadPart << "; Absolute Start:" << m_absoluteStart.QuadPart << std::endl << "; used global start: false" << std::endl;
     }
 
     TimeManager(double hz, bool useGlobalStart, double fpsWindowSeconds = 1.0)
@@ -90,7 +90,9 @@ public:
 
         timeBeginPeriod(1);
 
-        std::cout << "Performance Counter Frequency: " << m_freq.QuadPart << "; Absolute Start:" << m_absoluteStart.QuadPart << std::endl << "; used global start: " << (useGlobalStart ? "true" : "false") << std::endl;
+        Log::debug("hodiny: frekvence citace %lld, pocatek %lld, spolecny pocatek: %s",
+                   static_cast<long long>(m_freq.QuadPart), static_cast<long long>(m_absoluteStart.QuadPart),
+                   useGlobalStart ? "ano" : "ne");
     }
 
 

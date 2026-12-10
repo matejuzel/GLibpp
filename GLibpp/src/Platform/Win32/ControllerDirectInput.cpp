@@ -2,11 +2,11 @@
 #include "DirectInputJoyState.h"
 
 #include "ControllerSession.h"
+#include "Log.h"
 
 #include <array>
 #include <chrono>
 #include <cmath>
-#include <iostream>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -68,7 +68,6 @@ namespace {
     class DirectInputBackend {
         HWND m_window;
         HANDLE m_deviceEvent;    // nastavi ho DirectInput pri kazde zmene stavu zarizeni
-        std::ostream& m_log;
         bool m_verbose;
 
         IDirectInput8W* m_input = nullptr;
@@ -78,10 +77,9 @@ namespace {
         std::array<DirectInputAxisRange, Core::kControllerAxisCount> m_ranges{};
 
     public:
-        DirectInputBackend(HWND window, std::ostream& log, bool verbose)
+        DirectInputBackend(HWND window, bool verbose)
             : m_window(window)
             , m_deviceEvent(CreateEventW(nullptr, FALSE, FALSE, nullptr))
-            , m_log(log)
             , m_verbose(verbose)
         {
             if (!m_deviceEvent) throw std::runtime_error("ovladac: nepodarilo se vytvorit udalost zarizeni");
@@ -90,8 +88,8 @@ namespace {
                                                   reinterpret_cast<void**>(&m_input), nullptr);
             if (FAILED(hr)) {
                 m_input = nullptr;
-                m_log << "ovladac: DirectInput nejde vytvorit (0x" << std::hex << static_cast<unsigned long>(hr) << std::dec
-                      << "), hra pojede bez volantu" << std::endl;
+                Core::Log::error("ovladac: DirectInput nejde vytvorit (0x%08lX), hra pojede bez volantu",
+                                 static_cast<unsigned long>(hr));
             }
         }
 
@@ -129,7 +127,7 @@ namespace {
 
             const HRESULT hr = m_input->EnumDevices(DI8DEVCLASS_GAMECTRL, callback, &context, DIEDFL_ATTACHEDONLY);
             if (FAILED(hr)) {
-                m_log << "ovladac: hledani zarizeni selhalo (0x" << std::hex << static_cast<unsigned long>(hr) << std::dec << ")" << std::endl;
+                Core::Log::warning("ovladac: hledani zarizeni selhalo (0x%08lX)", static_cast<unsigned long>(hr));
                 m_found.clear();
                 result.clear();
             }
@@ -242,11 +240,13 @@ namespace {
             DIDEVCAPS caps{};
             caps.dwSize = sizeof(caps);
             if (SUCCEEDED(m_device->GetCapabilities(&caps))) {
-                m_log << "  os: " << caps.dwAxes << ", tlacitek: " << caps.dwButtons << ", POV: " << caps.dwPOVs << std::endl;
+                Core::Log::info("  os: %lu, tlacitek: %lu, POV: %lu", static_cast<unsigned long>(caps.dwAxes),
+                                static_cast<unsigned long>(caps.dwButtons), static_cast<unsigned long>(caps.dwPOVs));
             }
             for (size_t a = 0; a < Core::kControllerAxisCount; ++a) {
                 if (m_ranges[a].present)
-                    m_log << "  osa " << kAxisNames[a] << ": rozsah " << m_ranges[a].min << " .. " << m_ranges[a].max << std::endl;
+                    Core::Log::info("  osa %s: rozsah %ld .. %ld", kAxisNames[a],
+                                    static_cast<long>(m_ranges[a].min), static_cast<long>(m_ranges[a].max));
             }
         }
     };
@@ -264,8 +264,8 @@ struct ControllerReaderDirectInput::Impl {
     Impl(HWND window, ControllerControl& control, Core::ControllerState& out,
          std::function<bool(Core::DeviceId)> preferred, bool verbose)
         : control(control)
-        , backend(window, std::cout, verbose)
-        , session(backend, out, std::move(preferred), std::cout, verbose)
+        , backend(window, verbose)
+        , session(backend, out, std::move(preferred), verbose)
     {
     }
 };

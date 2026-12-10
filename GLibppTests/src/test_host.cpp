@@ -3,7 +3,8 @@
 // 0) Mys (Core::Mouse): poloha a jeji posun mezi kroky, tlacitka - stejna
 //    pravidla zmrazeni jako u klavesnice.
 // 1) Klavesnice (Core::Keyboard): stav zmrazeny pro krok logiky, hrany, a ze
-//    se kratky stisk mezi dvema kroky neztrati.
+//    se kratky stisk mezi dvema kroky neztrati. Preklad kodu klaves Windows
+//    na klavesy enginu (Platform::KEYMAP).
 // 2) Pozadavky na typ hry z pohledu logiky (koncept Host::GameLogic).
 // 3) Logika jako kroky (Host::LogicPipeline): priprava a prvni publikovani,
 //    poradi uvnitr kroku (vstup -> hra -> publikovani), cas kroku, ukonceni.
@@ -36,6 +37,7 @@
 #include "MonitorSelect.h"
 #include "OwnedThread.h"
 #include "Input.h"
+#include "KeymapWin32.h"
 #include "LogicSnapshot.h"
 #include "ResourceManager.h"
 
@@ -107,6 +109,39 @@ namespace {
             k.update();
             check(!k.isDown(kKeyA), "klavesnice: po releaseAll klavesa nezustane drzena");
         }
+    }
+
+    // preklad kodu klaves Windows (KeymapWin32.h)
+    void testKeymapWin32()
+    {
+        using Platform::KEYMAP;
+
+        bool digits = true;
+        for (int i = 0; i < 10; ++i) digits = KEYMAP['0' + i] == Core::KeyMap(Core::KEY_0 + i) && digits;
+        check(digits, "klavesy: kody '0'..'9' jsou KEY_0..KEY_9");
+
+        bool letters = true;
+        for (int i = 0; i < 26; ++i) letters = KEYMAP['A' + i] == Core::KeyMap(Core::KEY_A + i) && letters;
+        check(letters, "klavesy: kody 'A'..'Z' jsou KEY_A..KEY_Z");
+
+        check(KEYMAP[VK_ESCAPE] == Core::KEY_ESC && KEYMAP[VK_RETURN] == Core::KEY_ENTER &&
+              KEYMAP[VK_SPACE] == Core::KEY_SPACE && KEYMAP[VK_SHIFT] == Core::KEY_SHIFT &&
+              KEYMAP[VK_CONTROL] == Core::KEY_CTRL && KEYMAP[VK_LEFT] == Core::KEY_LEFT &&
+              KEYMAP[VK_RIGHT] == Core::KEY_RIGHT && KEYMAP[VK_UP] == Core::KEY_UP && KEYMAP[VK_DOWN] == Core::KEY_DOWN,
+              "klavesy: ESC, Enter, mezernik, Shift, Ctrl a sipky maji sve kody");
+
+        // zadny kod nevede mimo vycet a kazda klavesa enginu ma aspon jeden kod
+        // (vic kodu na jednu klavesu je dovolene, napr. numericky blok)
+        int seen[Core::KEY_COUNT] = {};
+        bool inRange = true;
+        for (int vk = 0; vk < 256; ++vk) {
+            if (KEYMAP[vk] >= Core::KEY_COUNT) { inRange = false; continue; }
+            ++seen[KEYMAP[vk]];
+        }
+        bool reachable = true;
+        for (size_t k = 1; k < Core::KEY_COUNT; ++k) reachable = seen[k] >= 1 && reachable;
+        check(inRange, "klavesy: zadny kod Windows nevede mimo vycet klaves");
+        check(reachable, "klavesy: kazda klavesa enginu ma aspon jeden kod Windows");
     }
 
     // Jedno vlakno zapisuje (okno), druhe cte (logika). Zapisovatel ukaze
@@ -522,16 +557,12 @@ namespace {
         return m;
     }
 
-    // selectMonitor dva pripady vypisuje na standardni vystup - ve vystupu testu to nechceme
+    // selectMonitor dva pripady hlasi (Core::Log) - v testech je nikdo
+    // nevypisuje, zustanou v bufferu
     std::wstring pick(const std::vector<Monitor>& monitors, const std::string& spec)
     {
-        std::ostringstream sink;
-        std::streambuf* previous = std::cout.rdbuf(sink.rdbuf());
-        std::wstring result;
-        try { result = Host::selectMonitor(monitors, spec); }
-        catch (const std::exception&) { result = L"<vyjimka>"; }   // nastaveni nesmi beh shodit
-        std::cout.rdbuf(previous);
-        return result;
+        try { return Host::selectMonitor(monitors, spec); }
+        catch (const std::exception&) { return L"<vyjimka>"; }   // nastaveni nesmi beh shodit
     }
 
     void testSelectMonitor()
@@ -736,6 +767,7 @@ namespace GLibppTests {
         section("Klavesnice");
         testKeyboard();
         testKeyboardTwoThreads();
+        testKeymapWin32();
 
         section("Host: typ hry z pohledu logiky");
         testConcept();

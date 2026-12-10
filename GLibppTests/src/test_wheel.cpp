@@ -441,8 +441,7 @@ namespace {
     struct SessionRig {
         FakeBackend backend;
         ControllerState out;
-        std::ostringstream log;
-        Core::ControllerSession<FakeBackend> session{ backend, out, preferWheel, log, true };
+        Core::ControllerSession<FakeBackend> session{ backend, out, preferWheel, true };
 
         // co by videla logika
         ControllerState& freeze() { out.update(); return out; }
@@ -648,9 +647,8 @@ namespace {
             FakeBackend backend;
             backend.attached = { { kWheelId, "volant" } };
             ControllerState out;
-            std::ostringstream log;
             {
-                Core::ControllerSession<FakeBackend> session(backend, out, preferWheel, log, false);
+                Core::ControllerSession<FakeBackend> session(backend, out, preferWheel, false);
                 session.start(0.0, true);
                 session.tick(0.1, events(true, true));
                 out.update();

@@ -1,4 +1,4 @@
-# Mutacni kontrola testu: jsou testy PRUKAZNE?
+﻿# Mutacni kontrola testu: jsou testy PRUKAZNE?
 #
 # Kazda polozka seznamu nize je jedna umyslna chyba v kodu enginu. Skript ji
 # docasne zanese do zdrojaku, postavi testy a overi, ze aspon jedna kontrola
@@ -63,6 +63,9 @@ $lambert = "GLibpp\src\Engine\Render\Backend\DIB\Shaders\ShaderLambert.h"
 $deviceDib = "GLibpp\src\Engine\Render\Backend\DIB\DeviceDIB.h"
 $deviceBase = "GLibpp\src\Engine\Render\Backend\Common\DeviceBase.h"
 $clip = "GLibpp\src\Engine\Render\Backend\Common\ClipTriangle.h"
+$log = "GLibpp\src\Engine\Core\Log.h"
+$logWriter = "GLibpp\src\Engine\Core\LogWriter.h"
+$keymapWin32 = "GLibpp\src\Platform\Win32\KeymapWin32.h"
 
 $mutations = @(
     @{ Name = "triple buffer: publish bez priznaku cerstvosti"; File = $tripleBuffer; Edits = @(
@@ -948,7 +951,66 @@ $mutations = @(
         }' }) },
     @{ Name = "logika: volant se pred krokem nezmrazi"; File = $logicPipeline; Edits = @(
         @{ Old = 'input.wheel.update();'
-           New = '' }) }
+           New = '' }) },
+
+    @{ Name = "hlaseni: plny buffer zahozena nepocita"; File = $log; Edits = @(
+        @{ Old = '                    m_dropped.fetch_add(1, std::memory_order_relaxed);
+'
+           New = '' }) },
+    @{ Name = "hlaseni: zapis do plneho prepise nejstarsi"; File = $log; Edits = @(
+        @{ Old = 'if (diff == 0) {'
+           New = 'if (diff <= 0) {' }) },
+    @{ Name = "hlaseni: cteni uvolni misto pred zkopirovanim"; File = $log; Edits = @(
+        @{ Old = '            out = slot.record;
+            // misto je volne pro zapis o kolo dal
+            slot.seq.store(m_readPos + static_cast<uint32_t>(Capacity) - (m_readPos & kMask), std::memory_order_release);'
+           New = '            slot.seq.store(m_readPos + static_cast<uint32_t>(Capacity) - (m_readPos & kMask), std::memory_order_release);
+            out = slot.record;' }) },
+    @{ Name = "hlaseni: zapis zverejni pred dopsanim"; File = $log; Edits = @(
+        @{ Old = '            LogRecord& record = slot->record;
+            record.level = level;'
+           New = '            LogRecord& record = slot->record;
+            slot->seq.store(pos + 1 - (pos & kMask), std::memory_order_release);
+            record.level = level;' },
+        @{ Old = '            slot->seq.store(pos + 1 - (pos & kMask), std::memory_order_release);
+            wake();'
+           New = '            wake();' }) },
+    @{ Name = "hlaseni: precteni misto neuvolni"; File = $log; Edits = @(
+        @{ Old = 'slot.seq.store(m_readPos + static_cast<uint32_t>(Capacity) - (m_readPos & kMask), std::memory_order_release);'
+           New = 'slot.seq.store(m_readPos + 1 - (m_readPos & kMask), std::memory_order_release);' }) },
+    @{ Name = "hlaseni: cteni nekontroluje, ze je hlaseni dopsane"; File = $log; Edits = @(
+        @{ Old = 'if (seq != m_readPos + 1) return false;'
+           New = '' }) },
+    @{ Name = "hlaseni: oriznuti o jeden znak se neoznaci"; File = $log; Edits = @(
+        @{ Old = 'record.truncated = static_cast<size_t>(length) >= LogRecord::kTextSize;'
+           New = 'record.truncated = static_cast<size_t>(length) > LogRecord::kTextSize;' }) },
+    @{ Name = "hlaseni: zapis neprobudi ctenare"; File = $log; Edits = @(
+        @{ Old = '            slot->seq.store(pos + 1 - (pos & kMask), std::memory_order_release);
+            wake();'
+           New = '            slot->seq.store(pos + 1 - (pos & kMask), std::memory_order_release);' }) },
+    @{ Name = "hlaseni: pripoji se i druhy ctenar"; File = $log; Edits = @(
+        @{ Old = 'bool attachReader() noexcept { return !m_hasReader.exchange(true, std::memory_order_acq_rel); }'
+           New = 'bool attachReader() noexcept { m_hasReader.exchange(true, std::memory_order_acq_rel); return true; }' }) },
+    @{ Name = "hlaseni: Log::warning zapise jako chybu"; File = $log; Edits = @(
+        @{ Old = 's_buffer.pushV(LogLevel::Warning, format, args);'
+           New = 's_buffer.pushV(LogLevel::Error, format, args);' }) },
+    @{ Name = "hlaseni: radek oriznuteho bez tecek"; File = $logWriter; Edits = @(
+        @{ Old = 'if (record.truncated) append("...", 3);'
+           New = '' }) },
+    @{ Name = "hlaseni: zahozena se neohlasi"; File = $logWriter; Edits = @(
+        @{ Old = 'if (const uint32_t dropped = m_buffer.takeDropped()) {'
+           New = 'if (const uint32_t dropped = 0) {' }) },
+    @{ Name = "hlaseni: vyjimka z vystupu ukonci vypis"; File = $logWriter; Edits = @(
+        @{ Old = '            while (m_buffer.pop(record)) {
+                emit(record.level, line, formatLogLine(record, line));
+            }'
+           New = '            while (m_buffer.pop(record)) {
+                try { m_sink(record.level, std::string_view(line, formatLogLine(record, line))); }
+                catch (...) { while (m_buffer.pop(record)) {} }
+            }' }) },
+    @{ Name = "klavesy: Q vede na jinou klavesu"; File = $keymapWin32; Edits = @(
+        @{ Old = '/* 0x51 */ Core::KEY_Q,'
+           New = '/* 0x51 */ Core::KEY_P,' }) }
 )
 
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path

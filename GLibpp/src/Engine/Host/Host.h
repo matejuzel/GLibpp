@@ -13,6 +13,8 @@
 #include "ControllerDirectInput.h"
 #include "Input.h"
 #include "Keymap.h"
+#include "Log.h"
+#include "LogWriter.h"
 #include "LogicSnapshot.h"
 #include "ResourceManager.h"
 #include "RunState.h"
@@ -21,7 +23,6 @@
 
 #include <cstdint>
 #include <exception>
-#include <iostream>
 #include <memory>
 #include <optional>
 #include <stdexcept>
@@ -62,7 +63,7 @@ namespace GLibpp::Host {
         bool racingWheel = false;
 
         // Vypis pro prvni zapojeni volantu: nalezena zarizeni, osy a jejich
-        // rozsahy, kazda zmena tlacitka a pohyb osy (standardni vystup).
+        // rozsahy, kazda zmena tlacitka a pohyb osy (Core::Log, uroven info).
         // Podle nej se opravuji profily (Core/Input/WheelProfiles.h).
         bool racingWheelLog = false;
     };
@@ -115,7 +116,8 @@ namespace GLibpp::Host {
     // Render::DrawListSource (stav, interpolace, stavba draw listu). O oknu,
     // vlaknech, hodinach a predavani stavu mezi vlakny hra nevi nic.
     //
-    // Vlakna jsou tri, se settings.racingWheel ctyri:
+    // Vlakna hry jsou tri, se settings.racingWheel ctyri; k nim po celou dobu
+    // volani patri vlakno vypisu hlaseni (Core::LogWriter, nizka priorita):
     //  - VOLAJICI vlakno (hlavni) vlastni okno: vytvori ho, pumpuje jeho
     //    zpravy a nakonec ho zrusi. Nic jineho nedela, takze okno reaguje, i
     //    kdyz logika nebo vykreslovani nestihaji.
@@ -131,6 +133,9 @@ namespace GLibpp::Host {
     //    herni volant od vzniku po zanik: hleda zarizeni (i pri pripojeni za
     //    behu), cte ho a predava logice. Priorita THREAD_PRIORITY_ABOVE_NORMAL.
     //    Jeho selhani program neukonci - hra jede bez volantu.
+    //  - vlakno VYPISU hlaseni (Core::LogWriter) vypisuje, co ostatni vlakna
+    //    nahlasi pres Core::Log; samo nic nehlasi a nikdo na nej neceka.
+    //    Priorita THREAD_PRIORITY_BELOW_NORMAL.
     //  Vlakno logiky spousti a zastavuje render vlakno, hlavni vlakno spousti
     //  vlakno logiky a vlakno ovladace (Host::OwnedThread).
     //
@@ -172,7 +177,12 @@ namespace GLibpp::Host {
     // vyhodi vykreslovani na svem vlakne (napr. Game::buildDrawList), beh se
     // ukonci stejnym poradim jako vyse a vyjimka se vyhodi znovu na volajicim
     // vlakne. Selze-li logika i vykreslovani zaroven, preda se vyjimka logiky
-    // a ta z vykreslovani se jen vypise na chybovy vystup.
+    // a ta z vykreslovani se jen nahlasi (Core::Log).
+    //
+    // Hlaseni enginu (Core::Log) vypisuje po celou dobu volani vlakno
+    // Core::LogWriter; pred navratem - i vyjimkou - vypise vse, co do te doby
+    // prislo. Navrat tak ceka i na konzoli: dokud je v okne konzole oznaceny
+    // text (vypis do ni stoji), run se nevrati.
     // NEPLATI pro chyby uvnitr funkci zarizeni oznacenych noexcept: kdyz se
     // nepodari vytvorit target okna nebo zmenit jeho velikost, proces skonci
     // bez uklidu (backlog Chyba-3; u CUDA zustane target rozbity, Chyba-14).
@@ -194,6 +204,10 @@ namespace GLibpp::Host {
         // Poradi deklaraci je poradi vlastnictvi: co je deklarovano pozdeji,
         // zanika driv. Vlakno logiky (a pres nej render vlakno) saha na
         // vsechno deklarovane pred nim - vsechno to musi prezit jeho join.
+
+        // vypis hlaseni: prvni, aby zanikl posledni a vypsal i hlaseni z uklidu
+        Core::LogWriter logWriter;
+
         Platform::WindowWin32 window(static_cast<int>(settings.width), static_cast<int>(settings.height), settings.maximized);
 
         if (!window.build(selectMonitor(window.getMonitorInfoList(), settings.monitor))) {
@@ -288,7 +302,6 @@ namespace GLibpp::Host {
         // velikost se zmeni na render vlakne, na zacatku dalsiho snimku
         window.setOnResizeCallback([&renderControl](uint32_t width, uint32_t height) {
             renderControl.resizeRequest.set({ width, height });
-            std::cout << "resized: " << width << " ; " << height << std::endl;
         });
 
         window.registerRawInputDevices();
@@ -311,14 +324,14 @@ namespace GLibpp::Host {
                             [](Core::DeviceId id) { return Core::findWheelProfile(id) != nullptr; },
                             settings.racingWheelLog);
                     }
-                    catch (const std::exception& error) { std::cerr << "ovladac nejde spustit: " << error.what() << std::endl; throw; }
-                    catch (...) { std::cerr << "ovladac nejde spustit" << std::endl; throw; }
+                    catch (const std::exception& error) { Core::Log::error("ovladac nejde spustit: %s", error.what()); throw; }
+                    catch (...) { Core::Log::error("ovladac nejde spustit"); throw; }
                 },
                 [](Platform::ControllerReaderDirectInput& reader)
                 {
                     try { reader.run(); }
-                    catch (const std::exception& error) { std::cerr << "ovladac selhal: " << error.what() << std::endl; }
-                    catch (...) { std::cerr << "ovladac selhal" << std::endl; }
+                    catch (const std::exception& error) { Core::Log::error("ovladac selhal: %s", error.what()); }
+                    catch (...) { Core::Log::error("ovladac selhal"); }
                 },
                 [&controllerControl]() { controllerControl.requestStop(); },
                 [&controllerFinished]() noexcept { controllerFinished.set(); });
@@ -393,8 +406,8 @@ namespace GLibpp::Host {
                     window.hide();
                     renderThread.stopAndJoin();
                     try { renderThread.rethrowIfFailed(); }
-                    catch (const std::exception& error) { std::cerr << "vykreslovani take selhalo: " << error.what() << std::endl; }
-                    catch (...) { std::cerr << "vykreslovani take selhalo" << std::endl; }
+                    catch (const std::exception& error) { Core::Log::error("vykreslovani take selhalo: %s", error.what()); }
+                    catch (...) { Core::Log::error("vykreslovani take selhalo"); }
                     throw;
                 }
 

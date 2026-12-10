@@ -9,6 +9,7 @@
 #pragma comment(lib, "dwmapi.lib")
 
 #include "AtomicMailbox.h"
+#include "Log.h"
 #include "RunState.h"
 #include "TimeManager.h"
 
@@ -146,8 +147,8 @@ namespace GLibpp::Render {
             , settings(settings)
         {
             const FrameInfo<Device> targets = pipeline.frameInfo();
-            std::cout << "frame buffer: " << targets.framebuffer << std::endl;
-            std::cout << "depth buffer: " << targets.depthbuffer << std::endl;
+            Core::Log::debug("vykreslovani: barevny target %u, hloubkovy target %u",
+                             static_cast<unsigned>(targets.framebuffer.index), static_cast<unsigned>(targets.depthbuffer.index));
         }
 
         // Zmrazi uloziste assetu a nahraje je do zarizeni
@@ -165,6 +166,11 @@ namespace GLibpp::Render {
             // diagnostika clampu interpolacni alfy (1 Hz vypis, jen kdyz k necemu doslo)
             uint32_t interpClampHi = 0; // t > 1: stav prisel pozde, snimek se opakuje
             uint32_t interpClampLo = 0; // t < 0: vizualni cas pred prev, hraje se prev
+            // zaskuby (chybejici stav > pul ticku) se jen pocitaji a hlasi
+            // nejvys jednou za sekundu - pri zaseknuti logiky by jinak plnily
+            // buffer hlaseni kazdy snimek
+            uint32_t stalls = 0;
+            double worstStall = 0.0;
 
             Core::TimeManager timer(logicHz, true);
             Core::TimeManager timer1Hz(1.0); // pro výpočet FPS každou sekundu
@@ -186,6 +192,8 @@ namespace GLibpp::Render {
                 if (ResizeRequest rq; control.resizeRequest.consume(rq))
                 {
                     pipeline.resize(rq.width, rq.height);
+                    // nejvys jednou za snimek, i kdyz se okraj okna tahne
+                    Core::Log::debug("okno: nova velikost %u x %u", static_cast<unsigned>(rq.width), static_cast<unsigned>(rq.height));
                 }
 
                 timer.tickAndFlush();
@@ -196,15 +204,24 @@ namespace GLibpp::Render {
                 device.present(pipeline.frameInfo().framebuffer);
 
                 // logujeme jen skutecne zaseky logiky (chybejici stav > pul ticku);
-                // drobne pretece alfy se tise orizne - cout na render vlakne je drahy
-                if (info.alphaRaw >= 1.5) std::cout << "Zaskub: t = " << info.alphaRaw << std::endl;
+                // drobne pretece alfy se tise orizne
+                if (info.alphaRaw >= 1.5) {
+                    ++stalls;
+                    if (info.alphaRaw > worstStall) worstStall = info.alphaRaw;
+                }
                 if (info.alphaRaw > 1.0) ++interpClampHi; else if (info.alphaRaw < 0.0) ++interpClampLo;
 
                 timer1Hz.tickAndDispatchAction([&](double dt) {
                     device.getWindow().postMessageSetTitle(Device::kBackendName, timer, info.frameIndex);
+                    if (stalls) {
+                        Core::Log::warning("Zaskub: %u snimku za posledni sekundu, nejvic t = %.3f",
+                                           static_cast<unsigned>(stalls), worstStall);
+                        stalls = 0; worstStall = 0.0;
+                    }
                     if (interpClampHi || interpClampLo) {
                         if (settings.interpClampLog) {
-                            std::cout << "Interp clamp/s: t>1: " << interpClampHi << " | t<0: " << interpClampLo << std::endl;
+                            Core::Log::info("Interp clamp/s: t>1: %u | t<0: %u",
+                                            static_cast<unsigned>(interpClampHi), static_cast<unsigned>(interpClampLo));
                         }
                         interpClampHi = 0; interpClampLo = 0;
                     }
