@@ -7,12 +7,18 @@
 #   powershell -NoProfile -ExecutionPolicy Bypass -File docs\schema\over.ps1
 #   ... -Tab 5 -Screenshot work\schema-p5.png          snimek zalozky 5
 #   ... -Tab 2 -Screenshot work\schema-p2.png -Height 1500
-# Navratovy kod 0 = matice zavislosti ma tolik bunek, kolik ma mit.
+#   ... -Api racingwheel -Screenshot work\api.png       detail rozhrani v zalozce 6
+#   ... -Mod input -Screenshot work\mod.png             detail celku v zalozce 7
+# Navratovy kod 0 = matice zavislosti ma tolik bunek, kolik ma mit, a mapa API
+# ukazuje vsechna rozhrani, mapa modulu vsechny celky (s -Api / -Mod i to, ze se
+# detail vykreslil).
 #
 # Potrebuje Microsoft Edge (soucast Windows); bezi bez okna (--headless).
 # Skript je cisty ASCII: Windows PowerShell 5.1 cte .ps1 bez BOM jako ANSI.
 param(
     [int]$Tab = 0,
+    [string]$Api = "",
+    [string]$Mod = "",
     [string]$Screenshot = "",
     [int]$Width = 1280,
     [int]$Height = 2700
@@ -50,11 +56,49 @@ if ($cells -ne $expected) {
 }
 Write-Output "OK: stranka se vykreslila, matice ma $cells bunek ($modules x $modules)"
 
+# zalozka API: kazde rozhrani v datech (jedno pole "k" na rozhrani, celky v zalozce 7 ho nemaji) ma v mape tlacitko
+$apis = ([regex]::Matches($html, '"k": "')).Count
+$chips = ([regex]::Matches($dom, 'class="chip ')).Count
+if ($apis -eq 0 -or $chips -ne $apis) {
+    Write-Output "FAIL: mapa API ma $chips tlacitek, rozhrani v datech je $apis"
+    exit 1
+}
+Write-Output "OK: mapa API ukazuje vsech $apis rozhrani"
+
+# zalozka Moduly: kazdy celek v datech (jedno pole "ns" na celek) ma v mape tlacitko
+$mods = ([regex]::Matches($html, '"ns": "')).Count
+$cards = ([regex]::Matches($dom, 'class="mcard')).Count
+if ($mods -eq 0 -or $cards -ne $mods) {
+    Write-Output "FAIL: mapa modulu ma $cards tlacitek, celku v datech je $mods"
+    exit 1
+}
+Write-Output "OK: mapa modulu ukazuje vsech $mods celku"
+
+if ($Mod -ne "") {
+    $modDom = Invoke-Edge "--dump-dom `"$url#p7-$Mod`"" | Out-String
+    if ($modDom -notmatch '<div class="apid" id="modd"><h3>') {
+        Write-Output "FAIL: detail celku '$Mod' se nevykreslil (neznama zkratka nebo chyba ve skriptu)"
+        exit 1
+    }
+    Write-Output "OK: detail celku '$Mod' se vykreslil"
+}
+
+if ($Api -ne "") {
+    $apiDom = Invoke-Edge "--dump-dom `"$url#p6-$Api`"" | Out-String
+    if ($apiDom -notmatch '<div class="apid" id="apid"><h3>') {
+        Write-Output "FAIL: detail rozhrani '$Api' se nevykreslil (neznama zkratka nebo chyba ve skriptu)"
+        exit 1
+    }
+    Write-Output "OK: detail rozhrani '$Api' se vykreslil"
+}
+
 if ($Screenshot -ne "") {
     $target = $Screenshot
     if (-not [System.IO.Path]::IsPathRooted($target)) { $target = Join-Path (Get-Location).Path $target }
     $shotUrl = $url
     if ($Tab -ge 1) { $shotUrl = "$url#p$Tab" }
+    if ($Api -ne "") { $shotUrl = "$url#p6-$Api" }
+    if ($Mod -ne "") { $shotUrl = "$url#p7-$Mod" }
     if (Test-Path $target) { Remove-Item $target -Force }
     Invoke-Edge "--window-size=$Width,$Height `"--screenshot=$target`" `"$shotUrl`"" | Out-Null
     if (Test-Path $target) { Write-Output "snimek: $target" } else { Write-Output "FAIL: snimek se neulozil"; exit 1 }

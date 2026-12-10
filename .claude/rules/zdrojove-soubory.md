@@ -17,7 +17,7 @@ Two places are still CP1250 on purpose or by neglect: `GLibpp/_old/` (reference-
 
 ## Namespaces: directory = namespace, rooted at `GLibpp`
 
-Engine code lives in a namespace matching its directory: `GLibpp::Core` (`Engine/Core`, incl. `Datastruct/`, `Input/`), `GLibpp::Geometry`, `GLibpp::Assets`, `GLibpp::Physics`, `GLibpp::Render` (`Engine/Render`), `GLibpp::Host` (`Engine/Host`), `GLibpp::Platform` (`Platform/Win32`), `GLibpp::Math` (free functions). Cross-subsystem references inside the engine use relative qualification (`Geometry::Mesh`, `Assets::MeshHandle`, `Core::TimeManager`) — lookup ascends to the common `GLibpp` root.
+Engine code lives in a namespace matching its directory: `GLibpp::Core` (`Engine/Core`, incl. `Datastruct/`, `Input/` and its subfolders `Keyboard/`, `Mouse/`, `Controller/`), `GLibpp::Geometry`, `GLibpp::Assets`, `GLibpp::Physics`, `GLibpp::Render` (`Engine/Render`), `GLibpp::Host` (`Engine/Host`), `GLibpp::Platform` (`Platform/Win32`), `GLibpp::Math` (free functions). Cross-subsystem references inside the engine use relative qualification (`Geometry::Mesh`, `Assets::MeshHandle`, `Core::TimeManager`) — lookup ascends to the common `GLibpp` root.
 
 Two deliberate exceptions to the rule: **math types** (`Mtx4`, `Vec4`, `Quaternion`) are global for ergonomics — they appear in nearly every file; and the **application layer** (`App`, `DemoGame`, `Scene`, `Car` in `src/App/`) is global, being the leaf consumer. `DemoGame` pulls short engine names in through aliases inside the struct — don't add file-level `using` declarations to engine headers.
 

@@ -27,6 +27,7 @@ Dokumentace se píše zároveň s kódem jako ručně psané HTML stránky stejn
 
 | Datum | Dokument | Stav |
 |---|---|---|
+| 2026-12-10 | [Volant G27 / G29 – návrh API](analyzy/2026-12-10-volant-api.md) | **aktuální** – návrh Funkce-6 po nezávislé revizi; podle něj se implementuje |
 | 2026-12-08 | [Kvalita a architektura](analyzy/2026-12-08-kvalita-a-architektura.md) | **aktuální** – nálezy, nezávislé přezkoumání a doporučené pořadí prací |
 | 2026-08-31 | [GPU backend pro AMD Radeon](analyzy/2026-08-31-amd-backend.md) | rozvaha, nic z ní není implementováno |
 | 2026-08-07 | [Analýza codebase](analyzy/2026-08-07-codebase.md) | z velké části překonaná; většina jejích chyb je opravená, otevřené body přebírá analýza z 2026-12-08 |
@@ -35,9 +36,9 @@ Dokumentace se píše zároveň s kódem jako ručně psané HTML stránky stejn
 
 | Dokument | Obsah |
 |---|---|
-| [Schéma aplikace](schema/aplikace.html) | Vrstvy a závislosti modulů, vlákna a sdílená data, cesta jednoho snímku, životní cyklus assetů a průchod celým během po vláknech (smyčky, volání, co si vlákna předávají). Otevři v prohlížeči. |
+| [Schéma aplikace](schema/aplikace.html) | Vrstvy a závislosti modulů, vlákna a sdílená data, cesta jednoho snímku, životní cyklus assetů, průchod celým během po vláknech (smyčky, volání, co si vlákna předávají) přehled všech rozhraní s metodami (záložka 6 · API, konkrétní rozhraní adresou `#p6-`*zkratka*) a engine po logických celcích s jejich API, závislostmi a problémy (záložka 7 · Moduly, `#p7-`*zkratka*). Otevři v prohlížeči. |
 | [`zavislosti.ps1`](schema/zavislosti.ps1) | Skript, který z `#include` spočítá závislosti mezi moduly a vypíše data pro matici ve schématu. |
-| [`over.ps1`](schema/over.ps1) | Skript, který ověří, že se schéma v prohlížeči opravdu vykreslí (matice závislostí má všechny buňky), a umí uložit snímek zvolené záložky. |
+| [`over.ps1`](schema/over.ps1) | Skript, který ověří, že se schéma v prohlížeči opravdu vykreslí (matice závislostí má všechny buňky, mapa API všechna rozhraní, mapa modulů všechny celky), a umí uložit snímek zvolené záložky nebo detailu rozhraní či celku (`-Api`, `-Mod`). |
 
 Schéma se udržuje spolu s kódem: kdy a co v něm upravit, říká oddíl *Keep `docs/schema/aplikace.html` in step with the code* v `.claude/rules/dokumentace-a-backlog.md`. Že se stránka po úpravě vykreslí, ověří `docs/schema/over.ps1`.
 

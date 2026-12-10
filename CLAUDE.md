@@ -22,7 +22,8 @@ Only **x64** builds; the `Win32`/`x86` configurations cannot compile, so never f
 powershell -NoProfile -ExecutionPolicy Bypass -File GLibppTests\mutace.ps1 -Filter "logika:"
 # CUDA compile checks with the DIB device substituted (machine without the toolkit)
 powershell -NoProfile -ExecutionPolicy Bypass -File .claude\skills\glib-cuda-check\check.ps1
-# the schema page still renders; -Tab 5 -Screenshot work\p5.png saves a picture of a tab
+# the schema page still renders; -Tab 5 -Screenshot work\p5.png saves a picture of a tab,
+# -Api racingwheel / -Mod input checks and pictures one interface or one unit
 powershell -NoProfile -ExecutionPolicy Bypass -File docs\schema\over.ps1
 ```
 
@@ -60,8 +61,8 @@ A change to the engine, the host or a backend is finished only when all of this 
 
 The details live in the rule files listed at the end; this is the map.
 
-- **Three threads.** The thread that calls `Host::run` owns the window and only pumps its messages. The logic thread runs the game's `setup` and then its `update` at a fixed 60 Hz. The render thread owns the device from creation to destruction and draws.
-- **What crosses between them is explicit and lock-free**: key and mouse state (window → logic, `Core::Keyboard` and `Core::Mouse`), the close request (window → logic), resize requests (window → render, a mailbox), world state (logic → render, `Core::LogicSnapshotBuffer`, a triple buffer with one writer and one reader), picture and title text (render → window). Do not add a second reader or writer anywhere.
+- **Three threads.** The thread that calls `Host::run` owns the window and only pumps its messages. The logic thread runs the game's `setup` and then its `update` at a fixed 60 Hz. The render thread owns the device from creation to destruction and draws. With `Settings::racingWheel` a fourth, optional thread reads the game controller (DirectInput) and must never bring the app down.
+- **What crosses between them is explicit and lock-free**: key and mouse state (window → logic, `Core::Keyboard` and `Core::Mouse`), the wheel snapshot (controller thread → logic, `Core::ControllerState`; game reads `Core::RacingWheel`), the close request (window → logic), resize requests (window → render, a mailbox), world state (logic → render, `Core::LogicSnapshotBuffer`, a triple buffer with one writer and one reader), picture and title text (render → window). Do not add a second reader or writer anywhere.
 - **The application is a game type**, fixed at compile time: `Host::run<Device, Game>(game, settings)`. A game satisfies `Host::GameLogic` (`setup`, a const `update`) and `Render::DrawListSource` (`State`, `Slerp`, `kDrawListCapacity`, `buildDrawList`). The demo's is `DemoGame`, the cube's is `CubeGame`.
 - **Logic and a frame are step objects without a clock or a window** — `Host::LogicPipeline` and `Render::FramePipeline` — so tests drive them with invented times. The loops around them (`Host::run`, `Renderer::runLoop`) need a window and have no automatic test.
 - **Render rate ≠ logic rate**: the frame step interpolates between two published states. A field of `Scene` that moves over time must be handled in `friend Scene Slerp(...)` in `src/App/Scene.h`, or it stutters.
@@ -83,6 +84,8 @@ The details live in the rule files listed at the end; this is the map.
 |---|---|
 | What needs doing, with priorities and dependencies | `docs/backlog.md` |
 | Diagram of layers, threads, the frame path, assets, the whole run by thread | `docs/schema/aplikace.html` |
+| Every public interface: who calls it, on which thread, its members with a one-line contract | `docs/schema/aplikace.html`, tab 6 (`#p6`) |
+| The engine by logical unit: what each offers and to whom, what it needs, its threads, promises and known problems | `docs/schema/aplikace.html`, tab 7 (`#p7`) |
 | The analysis the backlog grew from | `docs/analyzy/2026-12-08-kvalita-a-architektura.md` |
 | Index of documents and naming rules | `docs/README.md` |
 | Run configuration of the demo | `glibpp.ini` (not in git; `src/App/AppConfig.h`) |
