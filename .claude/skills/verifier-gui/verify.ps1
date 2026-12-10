@@ -9,6 +9,7 @@ param(
     [switch]$TestEsc,
     [switch]$TestClose,
     [switch]$TestDrag,
+    [switch]$TestMouseDrag,
     [string]$Screenshot = "",
     [int]$MinLow = 52,
     [int]$Samples = 5,
@@ -91,6 +92,25 @@ function Save-WindowShot([System.Diagnostics.Process]$proc, [string]$path) {
     $bmp.Save($path, [System.Drawing.Imaging.ImageFormat]::Png)
     $g.Dispose(); $bmp.Dispose()
     Write-Output "screenshot: $path ($w x $h)"
+}
+
+# Kolik bodu se ve stredni casti dvou snimku okna lisi (titulek s citacem
+# snimku se meni vzdy, proto se nepocita). Vraci @(rozdilnych, porovnanych);
+# porovnanych = 0, kdyz snimky nejdou porovnat.
+function Compare-WindowShots([string]$pathA, [string]$pathB) {
+    $a = New-Object System.Drawing.Bitmap($pathA)
+    $b = New-Object System.Drawing.Bitmap($pathB)
+    $different = 0; $compared = 0
+    if ($a.Width -eq $b.Width -and $a.Height -eq $b.Height) {
+        for ($y = [int]($a.Height * 0.25); $y -lt [int]($a.Height * 0.85); $y += 12) {
+            for ($x = [int]($a.Width * 0.2); $x -lt [int]($a.Width * 0.8); $x += 12) {
+                $compared++
+                if ($a.GetPixel($x, $y).ToArgb() -ne $b.GetPixel($x, $y).ToArgb()) { $different++ }
+            }
+        }
+    }
+    $a.Dispose(); $b.Dispose()
+    return @($different, $compared)
 }
 
 # Aplikace dostava klavesy JEN v popredi (raw input bez RIDEV_INPUTSINK), takze
@@ -184,19 +204,8 @@ if ($TestDrag) {
                 Write-Output "NEOVERENO: tazeni okna - smycka presunu skoncila driv, nez se poridil druhy snimek"
             }
             else {
-                # porovnani ve stredni casti okna (titulek s citacem snimku se meni vzdy)
-                $a = New-Object System.Drawing.Bitmap($shotA)
-                $b = New-Object System.Drawing.Bitmap($shotB)
-                $different = 0; $compared = 0
-                if ($a.Width -eq $b.Width -and $a.Height -eq $b.Height) {
-                    for ($y = [int]($a.Height * 0.25); $y -lt [int]($a.Height * 0.85); $y += 12) {
-                        for ($x = [int]($a.Width * 0.2); $x -lt [int]($a.Width * 0.8); $x += 12) {
-                            $compared++
-                            if ($a.GetPixel($x, $y).ToArgb() -ne $b.GetPixel($x, $y).ToArgb()) { $different++ }
-                        }
-                    }
-                }
-                $a.Dispose(); $b.Dispose()
+                $cmp = Compare-WindowShots $shotA $shotB
+                $different = $cmp[0]; $compared = $cmp[1]
                 if ($compared -eq 0) { Write-Output "FAIL: snimky pri tazeni okna nejdou porovnat"; try { $p.Kill() } catch {}; exit 1 }
                 if ($different -lt 5) {
                     Write-Output "FAIL: pri tazeni okna se obraz nemeni (rozdilnych bodu $different z $compared) - simulace stoji"
@@ -206,6 +215,65 @@ if ($TestDrag) {
                 Write-Output "tazeni okna OK: okno bylo ve smycce presunu a obraz se behem ni menil (rozdilnych bodu $different z $compared)"
             }
         }
+    }
+}
+
+# Tazeni mysi V OKNE: stisk leveho tlacitka uprostred okna, tah doprava, pusteni.
+# Posila se zpravami primo oknu, takze skutecny kurzor uzivatele se nehybe.
+# Selze, kdyz tah obraz nezmeni. K tomu vypise tri zjisteni, ktera si vyhodnoti
+# volajici podle toho, co ma program delat: jestli se obraz hybal pred kliknutim,
+# jestli stoji pri drzenem tlacitku bez pohybu a jestli stoji po pusteni.
+if ($TestMouseDrag) {
+    $mouseDir = Join-Path $repoRoot "work\verify-mouse"
+    New-Item -ItemType Directory -Force $mouseDir | Out-Null
+    $hwnd = $p.MainWindowHandle
+    if (-not (Set-AppForeground $hwnd)) {
+        Write-Output "NEOVERENO: tazeni mysi - okno aplikace se nepodarilo dostat do popredi, test se neprovedl"
+    }
+    else {
+        function Get-MouseLParam([int]$x, [int]$y) { return [IntPtr]((($y -band 0xFFFF) -shl 16) -bor ($x -band 0xFFFF)) }
+        $shots = @{}
+        foreach ($name in @("pred1", "pred2", "drzi1", "drzi2", "tah", "po1", "po2")) { $shots[$name] = Join-Path $mouseDir "$App-mys-$name.png" }
+        $x = 400; $y = 300
+
+        Save-WindowShot $p $shots["pred1"]
+        Start-Sleep -Milliseconds 500
+        Save-WindowShot $p $shots["pred2"]
+
+        [void][GLibVerify]::PostMessage($hwnd, 0x0200, [IntPtr]::Zero, (Get-MouseLParam $x $y))   # WM_MOUSEMOVE
+        [void][GLibVerify]::PostMessage($hwnd, 0x0201, [IntPtr]1, (Get-MouseLParam $x $y))        # WM_LBUTTONDOWN
+        Start-Sleep -Milliseconds 400
+        Save-WindowShot $p $shots["drzi1"]
+        Start-Sleep -Milliseconds 500
+        Save-WindowShot $p $shots["drzi2"]
+
+        for ($i = 1; $i -le 10; $i++) {
+            [void][GLibVerify]::PostMessage($hwnd, 0x0200, [IntPtr]1, (Get-MouseLParam ($x + 12 * $i) $y))   # tah doprava
+            Start-Sleep -Milliseconds 30
+        }
+        Start-Sleep -Milliseconds 300
+        Save-WindowShot $p $shots["tah"]
+
+        [void][GLibVerify]::PostMessage($hwnd, 0x0202, [IntPtr]::Zero, (Get-MouseLParam ($x + 120) $y))      # WM_LBUTTONUP
+        Start-Sleep -Milliseconds 400
+        Save-WindowShot $p $shots["po1"]
+        Start-Sleep -Milliseconds 500
+        Save-WindowShot $p $shots["po2"]
+
+        $before = Compare-WindowShots $shots["pred1"] $shots["pred2"]
+        $held = Compare-WindowShots $shots["drzi1"] $shots["drzi2"]
+        $drag = Compare-WindowShots $shots["drzi2"] $shots["tah"]
+        $after = Compare-WindowShots $shots["po1"] $shots["po2"]
+        Write-Output ("mys: pred kliknutim se obraz meni: {0} (rozdilnych bodu {1} z {2})" -f ($before[0] -ge 5), $before[0], $before[1])
+        Write-Output ("mys: pri drzenem tlacitku bez pohybu obraz stoji: {0} (rozdilnych bodu {1})" -f ($held[0] -lt 5), $held[0])
+        Write-Output ("mys: po pusteni obraz stoji: {0} (rozdilnych bodu {1})" -f ($after[0] -lt 5), $after[0])
+        if ($drag[1] -eq 0) { Write-Output "FAIL: snimky pri tazeni mysi nejdou porovnat"; try { $p.Kill() } catch {}; exit 1 }
+        if ($drag[0] -lt 5) {
+            Write-Output "FAIL: tah mysi s drzenym tlacitkem obraz nezmenil (rozdilnych bodu $($drag[0]) z $($drag[1]))"
+            try { $p.Kill() } catch {}
+            exit 1
+        }
+        Write-Output "tazeni mysi OK: tah s drzenym tlacitkem obraz zmenil (rozdilnych bodu $($drag[0]) z $($drag[1]))"
     }
 }
 
