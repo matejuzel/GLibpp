@@ -76,8 +76,9 @@ namespace GLibpp::Host {
         // Jeden pevny krok delky dt sekund s logickym casem tickTime (sekundy
         // od spolecneho pocatku hodin; casy po sobe jdoucich kroku musi rust):
         //
-        //  1. Zmrazi vstup pro tento krok (Keyboard::update) - co se behem
-        //     kroku stiskne, uvidi az dalsi krok.
+        //  1. Zmrazi vstup pro tento krok (Keyboard::update, Mouse::update) -
+        //     co se behem kroku stiskne nebo kam se mys pohne, uvidi az dalsi
+        //     krok.
         //  2. Hra posune stav (Game::update, vola se na konstantnim objektu
         //     hry - viz GameLogic).
         //  3. Kopie stavu se publikuje s casem tickTime.
@@ -95,6 +96,7 @@ namespace GLibpp::Host {
             if (quit) return;
 
             input.keyboard.update();
+            input.mouse.update();
 
             LogicStep logicStep(static_cast<float>(dt), input);
             std::as_const(game).update(state, logicStep);

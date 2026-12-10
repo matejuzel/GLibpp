@@ -1,5 +1,7 @@
 ﻿// Hostitel enginu (backlog Engine-5) - casti, ktere jdou overit bez okna:
 //
+// 0) Mys (Core::Mouse): poloha a jeji posun mezi kroky, tlacitka - stejna
+//    pravidla zmrazeni jako u klavesnice.
 // 1) Klavesnice (Core::Keyboard): stav zmrazeny pro krok logiky, hrany, a ze
 //    se kratky stisk mezi dvema kroky neztrati.
 // 2) Pozadavky na typ hry z pohledu logiky (koncept Host::GameLogic).
@@ -46,8 +48,8 @@ using Host::SetupContext;
 
 namespace {
 
-    constexpr unsigned char kKeyA = 30;
-    constexpr unsigned char kKeyB = 31;
+    constexpr Core::KeyMap kKeyA = Core::KEY_LEFT;
+    constexpr Core::KeyMap kKeyB = Core::KEY_RIGHT;
 
     // ---- 1) klavesnice ----
     void testKeyboard()
@@ -158,6 +160,98 @@ namespace {
         check(!downAtEnd, "klavesnice mezi vlakny: po poslednim pusteni klavesa nezustane drzena");
     }
 
+    // ---- mys ----
+    void testMouse()
+    {
+        using Core::MouseButton;
+        {
+            // poloha a posun
+            Core::Mouse m;
+            m.update();
+            check(m.x() == 0 && m.y() == 0 && m.deltaX() == 0 && m.deltaY() == 0,
+                "mys: dokud okno polohu neohlasilo, je poloha (0, 0) a posun nulovy");
+
+            m.setPosition(100, 40);
+            check(m.x() == 0 && m.y() == 0, "mys: poloha neni videt, dokud neprobehne update");
+
+            m.update();
+            check(m.x() == 100 && m.y() == 40, "mys: po update je videt ohlasena poloha");
+            check(m.deltaX() == 0 && m.deltaY() == 0, "mys: prvni ohlasena poloha se nepocita jako posun");
+
+            m.setPosition(130, 25);
+            m.update();
+            check(m.x() == 130 && m.y() == 25 && m.deltaX() == 30 && m.deltaY() == -15,
+                "mys: posun je rozdil proti predchozimu kroku (x doprava, y dolu)");
+
+            m.update();
+            check(m.x() == 130 && m.y() == 25 && m.deltaX() == 0 && m.deltaY() == 0,
+                "mys: bez pohybu je posun v dalsim kroku nulovy a poloha zustava");
+
+            // vic pohybu mezi dvema kroky: plati posledni poloha, posun je celkovy
+            m.setPosition(500, 500);
+            m.setPosition(140, 30);
+            m.update();
+            check(m.x() == 140 && m.y() == 30 && m.deltaX() == 10 && m.deltaY() == 5,
+                "mys: z vice pohybu mezi kroky plati posledni poloha a celkovy posun");
+
+            // tazeni mimo okno: souradnice se znamenkem
+            m.setPosition(-12, -300);
+            m.update();
+            check(m.x() == -12 && m.y() == -300 && m.deltaX() == -152 && m.deltaY() == -330,
+                "mys: poloha mimo okno muze byt zaporna");
+        }
+        {
+            // tlacitka: stejna pravidla jako klavesy
+            Core::Mouse m;
+            m.setButtonState(MouseButton::Left, true);
+            check(!m.isDown(MouseButton::Left), "mys: stisk tlacitka neni videt, dokud neprobehne update");
+
+            m.update();
+            check(m.isDown(MouseButton::Left) && m.wasPressed(MouseButton::Left) && !m.wasReleased(MouseButton::Left),
+                "mys: po update je tlacitko drzene a prave stisknute");
+            check(!m.isDown(MouseButton::Right) && !m.isDown(MouseButton::Middle), "mys: ostatni tlacitka zustavaji nedotcena");
+
+            m.update();
+            check(m.isDown(MouseButton::Left) && !m.wasPressed(MouseButton::Left),
+                "mys: drzene tlacitko uz v dalsim kroku neni 'prave stisknute'");
+
+            m.setButtonState(MouseButton::Left, false);
+            m.update();
+            check(!m.isDown(MouseButton::Left) && m.wasReleased(MouseButton::Left), "mys: po pusteni je tlacitko uvolnene a prave uvolnene");
+
+            m.update();
+            check(!m.wasReleased(MouseButton::Left), "mys: uvolneni se hlasi jen jeden krok");
+
+            // kratke kliknuti mezi dvema kroky
+            m.setButtonState(MouseButton::Right, true);
+            m.setButtonState(MouseButton::Right, false);
+            m.update();
+            check(m.isDown(MouseButton::Right) && m.wasPressed(MouseButton::Right), "mys: kratke kliknuti mezi kroky je videt jeden krok");
+            m.update();
+            check(!m.isDown(MouseButton::Right) && m.wasReleased(MouseButton::Right), "mys: kratke kliknuti se v dalsim kroku pusti");
+        }
+        {
+            // ztrata fokusu: tlacitka se pusti, poloha zustava
+            Core::Mouse m;
+            m.setPosition(7, 9);
+            m.setButtonState(MouseButton::Middle, true);
+            m.update();
+            m.update();
+            m.releaseAll();
+            m.update();
+            check(!m.isDown(MouseButton::Middle) && m.wasReleased(MouseButton::Middle), "mys: releaseAll pusti drzene tlacitko a ohlasi uvolneni");
+            check(m.x() == 7 && m.y() == 9, "mys: releaseAll polohu nemeni");
+        }
+        {
+            // dotaz na tlacitko mimo rozsah neni chyba, jen neni nikdy stisknute
+            Core::ButtonStates<3> buttons;
+            buttons.set(2, true);
+            buttons.update();
+            check(buttons.isDown(2) && !buttons.isDown(3) && !buttons.wasPressed(3) && !buttons.wasReleased(100),
+                "tlacitka: index mimo rozsah neni nikdy stisknuty ani uvolneny");
+        }
+    }
+
     // ---- 2) typy pro koncept ----
 
     struct PlainState { int value = 0; };
@@ -238,6 +332,9 @@ namespace {
         float travelled = 0.0f;  // soucet dt
         bool keyDown = false;    // co hra v kroku videla na klavese A
         bool keyPressed = false;
+        int mouseX = 0;          // co hra v kroku videla na mysi
+        int mouseDeltaX = 0;
+        bool mouseDown = false;
     };
 
     struct RecGame {
@@ -271,6 +368,9 @@ namespace {
             state.travelled += step.dt;
             state.keyDown = step.input.keyboard.isDown(kKeyA);
             state.keyPressed = step.input.keyboard.wasPressed(kKeyA);
+            state.mouseX = step.input.mouse.x();
+            state.mouseDeltaX = step.input.mouse.deltaX();
+            state.mouseDown = step.input.mouse.isDown(Core::MouseButton::Left);
             if (pressDuringUpdate) pressDuringUpdate->setKeyState(kKeyA, true);
             if (state.steps == quitAtStep) step.requestQuit();
         }
@@ -358,6 +458,31 @@ namespace {
         rig.logic.step(0.25, 0.5);
         rig.read(seen);
         check(seen.state.keyDown && seen.state.keyPressed, "logika: stisk behem kroku vidi az dalsi krok");
+    }
+
+    // krok zmrazi i mys: hra vidi polohu, posun a tlacitko z doby pred krokem
+    void testLogicMouse()
+    {
+        LogicRig rig;
+        rig.start();
+        Core::LogicSnapshot<RecState> seen;
+
+        rig.input.mouse.setPosition(50, 10);
+        rig.logic.step(0.25, 0.25);
+        rig.read(seen);
+        check(seen.state.mouseX == 50 && seen.state.mouseDeltaX == 0 && !seen.state.mouseDown,
+            "logika: krok zmrazi polohu mysi z doby pred krokem");
+
+        rig.input.mouse.setPosition(80, 10);
+        rig.input.mouse.setButtonState(Core::MouseButton::Left, true);
+        rig.logic.step(0.25, 0.5);
+        rig.read(seen);
+        check(seen.state.mouseX == 80 && seen.state.mouseDeltaX == 30 && seen.state.mouseDown,
+            "logika: hra v kroku vidi posun mysi od minuleho kroku a drzene tlacitko");
+
+        rig.logic.step(0.25, 0.75);
+        rig.read(seen);
+        check(seen.state.mouseDeltaX == 0 && seen.state.mouseDown, "logika: bez pohybu je posun v dalsim kroku nulovy");
     }
 
     void testLogicQuit()
@@ -605,6 +730,9 @@ namespace GLibppTests {
 
     void runHostTests()
     {
+        section("Mys");
+        testMouse();
+
         section("Klavesnice");
         testKeyboard();
         testKeyboardTwoThreads();
@@ -616,6 +744,7 @@ namespace GLibppTests {
         testLogicStart();
         testLogicStep();
         testLogicInputFrozen();
+        testLogicMouse();
         testLogicQuit();
 
         section("Host: vyber obrazovky");

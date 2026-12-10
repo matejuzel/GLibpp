@@ -443,7 +443,6 @@ namespace {
     {
         const DemoGame game;
         constexpr float dt = 1.0f / 60.0f;
-        const auto key = [](Core::KeyMap k) { return static_cast<unsigned char>(k); };
 
         // dva stejne svety: v jednom se nic nemacka, ve druhem se drzi plyn
         auto still = std::make_unique<Scene>();
@@ -456,7 +455,7 @@ namespace {
         check(!idleStep.quitRequested(), "krok dema: bez ESC o ukonceni nezada");
 
         Core::Input throttle;
-        throttle.keyboard.setKeyState(key(Core::KeyMap::KEY_UP), true);
+        throttle.keyboard.setKeyState(Core::KeyMap::KEY_UP, true);
         throttle.keyboard.update();
         Host::LogicStep throttleStep(dt, throttle);
         game.update(*driven, throttleStep);
@@ -464,7 +463,7 @@ namespace {
         check(!throttleStep.quitRequested(), "krok dema: plyn o ukonceni nezada");
 
         Core::Input escape;
-        escape.keyboard.setKeyState(key(Core::KeyMap::KEY_ESC), true);
+        escape.keyboard.setKeyState(Core::KeyMap::KEY_ESC, true);
         escape.keyboard.update();
         Host::LogicStep escapeStep(dt, escape);
         game.update(*still, escapeStep);

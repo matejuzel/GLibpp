@@ -98,6 +98,9 @@
     <ClInclude Include="src\App\App.h">
       <Filter>Zdrojové soubory\App</Filter>
     </ClInclude>
+    <ClInclude Include="src\Platform\Win32\KeymapWin32.h">
+      <Filter>Zdrojové soubory\Platform\Win32</Filter>
+    </ClInclude>
     <ClInclude Include="src\Platform\Win32\WindowWin32.h">
       <Filter>Zdrojové soubory\Platform\Win32</Filter>
     </ClInclude>
@@ -284,7 +287,19 @@
     <ClInclude Include="src\App\AppConfig.h">
       <Filter>Zdrojové soubory\App</Filter>
     </ClInclude>
+    <ClInclude Include="src\Engine\Core\Input\ButtonStates.h">
+      <Filter>Zdrojové soubory\Engine\Core\Input</Filter>
+    </ClInclude>
     <ClInclude Include="src\Engine\Core\Input\Input.h">
+      <Filter>Zdrojové soubory\Engine\Core\Input</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Engine\Core\Input\Keyboard.h">
+      <Filter>Zdrojové soubory\Engine\Core\Input</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Engine\Core\Input\Mouse.h">
+      <Filter>Zdrojové soubory\Engine\Core\Input</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Engine\Core\Input\MouseButton.h">
       <Filter>Zdrojové soubory\Engine\Core\Input</Filter>
     </ClInclude>
     <ClInclude Include="src\Engine\Core\Datastruct\AtomicMailbox.h">

@@ -119,8 +119,8 @@ namespace GLibpp::Host {
     //  vlakno logiky (Host::OwnedThread).
     //
     //  Co mezi vlakny tece:
-    //   - okno -> logika: stav klaves (Core::Keyboard) a zadost o konec pri
-    //     zavreni okna;
+    //   - okno -> logika: stav klaves a mysi (Core::Keyboard, Core::Mouse) a
+    //     zadost o konec pri zavreni okna;
     //   - okno -> vykreslovani: pozadavek na zmenu velikosti;
     //   - logika -> vykreslovani: publikovany stav sveta
     //     (Core::LogicSnapshotBuffer) a zadost o zastaveni;
@@ -159,7 +159,8 @@ namespace GLibpp::Host {
     // bez uklidu (backlog Chyba-3; u CUDA zustane target rozbity, Chyba-14).
     //
     // Vstup: klavesy prijima jen okno v popredi; pri ztrate fokusu se
-    // vsechny "pusti".
+    // vsechny "pusti", stejne jako tlacitka mysi. Mys hlasi polohu v
+    // klientske plose okna; pri tazeni s drzenym tlacitkem i mimo okno.
     //
     // game musi prezit volani a po jeho zacatku s nim volajici nesmi hybat.
     // Game::setup a Game::update bezi na vlakne logiky, ne na volajicim.
@@ -198,7 +199,7 @@ namespace GLibpp::Host {
         // stav sveta: logika zapisuje, vykreslovani cte
         Core::LogicSnapshotBuffer<State> states;
 
-        // stav klaves: vlakno okna zapisuje, logika cte
+        // stav klaves a mysi: vlakno okna zapisuje, logika cte
         Core::Input input;
 
         // Smycka logiky a vykreslovani maji kazda svuj stav behu; logika
@@ -222,14 +223,25 @@ namespace GLibpp::Host {
         });
 
         window.setKeyCallback([&input](Core::KeyMap key, bool pressed) {
-            input.keyboard.setKeyState(static_cast<unsigned char>(key), pressed);
+            input.keyboard.setKeyState(key, pressed);
         });
 
-        // pri ztrate fokusu vsechny klavesy "pustit": jejich uvolneni uz okno
-        // nedostane (vstup chodi jen aplikaci v popredi) a hra by je jinak
-        // povazovala za stale drzene
+        // poloha kurzoru v klientske plose a tlacitka mysi
+        window.setMouseButtonCallback([&input](Core::MouseButton button, bool pressed, int x, int y) {
+            input.mouse.setPosition(x, y);
+            input.mouse.setButtonState(button, pressed);
+        });
+
+        window.setMouseMoveCallback([&input](int x, int y) {
+            input.mouse.setPosition(x, y);
+        });
+
+        // pri ztrate fokusu vsechny klavesy i tlacitka mysi "pustit": jejich
+        // uvolneni uz okno nedostane (vstup chodi jen aplikaci v popredi) a
+        // hra by je jinak povazovala za stale drzene
         window.setOnFocusLostCallback([&input]() {
             input.keyboard.releaseAll();
+            input.mouse.releaseAll();
         });
 
         // velikost se zmeni na render vlakne, na zacatku dalsiho snimku

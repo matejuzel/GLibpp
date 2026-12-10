@@ -11,6 +11,7 @@
 #include <memory>
 #include "Vec4.h"
 #include "Keymap.h"
+#include "MouseButton.h"
 #include "Win32DC.h"
 #include "TimeManager.h"
 
@@ -33,6 +34,13 @@ private:
 	std::function<void()> onClose;
 	std::function<void(uint32_t width, uint32_t height)> onResize;
 	std::function<void()> onFocusLost; // WM_KILLFOCUS - viz registerRawInputDevices
+	std::function<void(Core::MouseButton, bool pressed, int x, int y)> onMouseButton;
+	std::function<void(int x, int y)> onMouseMove;
+
+	// tlacitka mysi, ktera okno prave drzi (bit = poradi v Core::MouseButton);
+	// dokud je nektere drzene, okno si mys "zachyti", aby pohyb a pusteni
+	// prisly i mimo jeho plochu
+	unsigned mouseButtonsDown = 0;
 
 	HWND hwnd = nullptr;
 	HDC hdc = nullptr;
@@ -62,6 +70,8 @@ public:
 		onClose = nullptr;
 		onResize = nullptr;
 		onFocusLost = nullptr;
+		onMouseButton = nullptr;
+		onMouseMove = nullptr;
 
 		if (hwnd && hdc)
 		{
@@ -156,10 +166,23 @@ public:
 	// Callback pri ztrate klavesnicoveho fokusu (WM_KILLFOCUS): prepnuti do
 	// jineho okna, minimalizace, zavreni okna. Od te chvile okno nedostava
 	// klavesy vcetne jejich uvolneni, takze volany si ma stav klaves "pustit".
+	// Okno pri tom pusti i zachycenou mys a drzena tlacitka uz jako pustena
+	// neohlasi - i ta si ma volany pustit tady.
 	// Vola se na vlakne, ktere pumpuje zpravy okna (pollEvents), uvnitr
 	// zpracovani zpravy - nesmi blokovat. Behem destruktoru okna se uz nevola.
 	// Nastavuje se pred prvnim pollEvents; nullptr = nic.
 	void setOnFocusLostCallback(std::function<void()> cb) noexcept;
+
+	// Callbacky mysi. Poloha je v pixelech klientske plochy, pocatek vlevo
+	// nahore, y dolu. Dokud je nektere tlacitko drzene, okno si mys zachyti
+	// (SetCapture), takze pohyb i pusteni prijdou i s kurzorem mimo okno -
+	// souradnice pak mohou byt zaporne nebo vetsi nez okno. Kdyz okno o
+	// zachyceni prijde jinak nez pustenim tlacitka (prepnuti do jine aplikace),
+	// ohlasi vsechna drzena tlacitka jako pustena.
+	// Volaji se na vlakne, ktere pumpuje zpravy okna, uvnitr zpracovani zpravy -
+	// nesmi blokovat. Nastavuji se pred prvnim pollEvents; nullptr = nic.
+	void setMouseButtonCallback(std::function<void(Core::MouseButton, bool pressed, int x, int y)> cb) noexcept;
+	void setMouseMoveCallback(std::function<void(int x, int y)> cb) noexcept;
 
 	void removeOverlapProperty();
 	void resizeWindowToFillScreen();
@@ -249,6 +272,7 @@ public:
 private:
 
 	bool RegisterWindowClass(HINSTANCE hInstance);
+	void handleMouseButton(Core::MouseButton button, bool pressed, LPARAM lParam);
 	LRESULT handleMessage(UINT msg, WPARAM wParam, LPARAM lParam);
 	void setHwnd(HWND hwnd) { this->hwnd = hwnd; }
 };

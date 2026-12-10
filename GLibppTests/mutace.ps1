@@ -44,7 +44,9 @@ $source = "GLibpp\src\Engine\Render\DrawListSource.h"
 $drawCommand = "GLibpp\src\Engine\Render\DrawCommand.h"
 $demoGame = "GLibpp\src\App\DemoGame.h"
 $framePipeline = "GLibpp\src\Engine\Render\FramePipeline.h"
-$keyboard = "$core\Input\Input.h"
+$buttonStates = "$core\Input\ButtonStates.h"
+$keyboard = "$core\Input\Keyboard.h"
+$mouse = "$core\Input\Mouse.h"
 $gameLogic = "GLibpp\src\Engine\Host\GameLogic.h"
 $logicPipeline = "GLibpp\src\Engine\Host\LogicPipeline.h"
 $monitorSelect = "GLibpp\src\Engine\Host\MonitorSelect.h"
@@ -616,26 +618,6 @@ $mutations = @(
         @{ Old = 'if (width == 0 || height == 0) return;'
            New = '' }) },
 
-    @{ Name = "klavesnice: kratky stisk mezi kroky se ztrati"; File = $keyboard; Edits = @(
-        @{ Old = 'if (isDown) m_pressedSinceUpdate[vkey].store(true, std::memory_order_release);'
-           New = '' }) },
-
-    @{ Name = "klavesnice: kratky stisk zustane drzeny navzdy"; File = $keyboard; Edits = @(
-        @{ Old = 'm_pressedSinceUpdate[i].exchange(false, std::memory_order_acq_rel)'
-           New = 'm_pressedSinceUpdate[i].load(std::memory_order_acquire)' }) },
-
-    @{ Name = "klavesnice: drzena klavesa se po jednom kroku pusti"; File = $keyboard; Edits = @(
-        @{ Old = 'm_current[i] = down || pressed;'
-           New = 'm_current[i] = pressed;' }) },
-
-    @{ Name = "klavesnice: releaseAll nepusti drzene klavesy"; File = $keyboard; Edits = @(
-        @{ Old = 'for (auto& key : m_rawInput) key.store(false, std::memory_order_release);'
-           New = '' }) },
-
-    @{ Name = "klavesnice: update neposune predchozi stav (zadne hrany)"; File = $keyboard; Edits = @(
-        @{ Old = 'm_previous = m_current;'
-           New = '' }) },
-
     @{ Name = "hra a logika: setup se nevyzaduje"; File = $gameLogic; Edits = @(
         @{ Old = '{ game.setup(context, state) } -> std::same_as<void>;'
            New = '' }) },
@@ -764,7 +746,75 @@ $mutations = @(
 
     @{ Name = "vlakno: konec vlakna se neohlasi"; File = $ownedThread; Edits = @(
         @{ Old = '~AtExit() { finished(); }'
-           New = '~AtExit() { }' }) }
+           New = '~AtExit() { }' }) },
+
+    @{ Name = "logika: mys se pred krokem nezmrazi"; File = $logicPipeline; Edits = @(
+        @{ Old = 'input.mouse.update();'
+           New = '' }) },
+
+    @{ Name = "tlacitka: kratky stisk mezi kroky se ztrati"; File = $buttonStates; Edits = @(
+        @{ Old = 'if (isDown) m_pressedSinceUpdate[index].store(true, std::memory_order_release);'
+           New = '' }) },
+
+    @{ Name = "tlacitka: kratky stisk zustane drzeny navzdy"; File = $buttonStates; Edits = @(
+        @{ Old = 'm_pressedSinceUpdate[i].exchange(false, std::memory_order_acq_rel)'
+           New = 'm_pressedSinceUpdate[i].load(std::memory_order_acquire)' }) },
+
+    @{ Name = "tlacitka: drzene tlacitko se po jednom kroku pusti"; File = $buttonStates; Edits = @(
+        @{ Old = 'm_current[i] = down || pressed;'
+           New = 'm_current[i] = pressed;' }) },
+
+    @{ Name = "tlacitka: releaseAll nepusti drzena tlacitka"; File = $buttonStates; Edits = @(
+        @{ Old = 'for (auto& button : m_raw) button.store(false, std::memory_order_release);'
+           New = '' }) },
+
+    @{ Name = "tlacitka: update neposune predchozi stav (zadne hrany)"; File = $buttonStates; Edits = @(
+        @{ Old = 'm_previous = m_current;'
+           New = '' }) },
+
+    @{ Name = "klavesnice: wasPressed hlasi i drzenou klavesu"; File = $keyboard; Edits = @(
+        @{ Old = 'return m_keys.wasPressed(static_cast<size_t>(key));'
+           New = 'return m_keys.isDown(static_cast<size_t>(key));' }) },
+
+    @{ Name = "klavesnice: releaseAll klavesy nepusti"; File = $keyboard; Edits = @(
+        @{ Old = 'm_keys.releaseAll();'
+           New = '' }) },
+
+    @{ Name = "mys: posun se nepocita od predchoziho kroku"; File = $mouse; Edits = @(
+        @{ Old = 'm_previousX = m_x;'
+           New = '' }) },
+
+    @{ Name = "mys: poloha ztraci znamenko"; File = $mouse; Edits = @(
+        @{ Old = 'x = static_cast<int32_t>(static_cast<uint32_t>(packed >> 32));'
+           New = 'x = static_cast<int>(static_cast<uint16_t>(packed >> 32));' }) },
+
+    @{ Name = "mys: svisla poloha se bere z vodorovne"; File = $mouse; Edits = @(
+        @{ Old = 'y = static_cast<int32_t>(static_cast<uint32_t>(packed));'
+           New = 'y = static_cast<int32_t>(static_cast<uint32_t>(packed >> 32));' }) },
+
+    @{ Name = "mys: prvni ohlasena poloha se pocita jako posun"; File = $mouse; Edits = @(
+        @{ Old = 'if (!m_positionKnown) {'
+           New = 'if (false) {' }) },
+
+    @{ Name = "mys: tlacitka se v kroku nezmrazi"; File = $mouse; Edits = @(
+        @{ Old = 'm_buttons.update();'
+           New = '' }) },
+
+    @{ Name = "mys: releaseAll tlacitka nepusti"; File = $mouse; Edits = @(
+        @{ Old = 'm_buttons.releaseAll();'
+           New = '' }) },
+
+    @{ Name = "mys: svisly posun se nepocita od predchoziho kroku"; File = $mouse; Edits = @(
+        @{ Old = 'm_previousY = m_y;'
+           New = '' }) },
+
+    @{ Name = "mys: zaporna svisla poloha prepise vodorovnou"; File = $mouse; Edits = @(
+        @{ Old = '| static_cast<uint32_t>(y);'
+           New = '| static_cast<uint64_t>(y);' }) },
+
+    @{ Name = "mys: wasPressed hlasi i drzene tlacitko"; File = $mouse; Edits = @(
+        @{ Old = 'return m_buttons.wasPressed(static_cast<size_t>(button));'
+           New = 'return m_buttons.isDown(static_cast<size_t>(button));' }) }
 )
 
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path

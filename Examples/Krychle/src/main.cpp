@@ -17,7 +17,8 @@
 //     obrazovky, vlakna a jejich priority, smycka pevneho kroku,
 //     publikovani stavu s casem kroku, vykreslovaci smycka s interpolaci,
 //     poradi startu a ukonceni. Krychle k nemu doda typ hry a nastaveni okna
-//   - stav klavesnice zmrazeny pro krok logiky (Core::Input)
+//   - stav klavesnice a mysi zmrazeny pro krok logiky (Core::Input):
+//     klavesy, poloha kurzoru v okne a jeji posun mezi kroky, tlacitka
 //   - uloziste assetu (Assets::ResourceManager) a MeshFactory
 //   - draw list (Render::DrawList)
 //   - matematika (Mtx4, Vec4, Quaternion) a kamera (Geometry::Camera)
@@ -49,7 +50,9 @@
 // Pres vykreslovani z enginu se krychle stejne jako dema tyka Chyba-3:
 // nepovedene vytvoreni nebo zmena velikosti targetu okna dnes ukonci proces.
 //
-// Ovladani: ESC nebo zavreni okna ukonci program.
+// Ovladani: krychle se toci sama, dokud se poprve neklikne levym tlacitkem
+// kamkoli do okna. Od te chvile ji otaci jen tazeni mysi s drzenym levym
+// tlacitkem. ESC nebo zavreni okna ukonci program.
 
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -75,6 +78,7 @@
 #include "Vec4.h"
 #include "Quaternion.h"
 #include "Keymap.h"
+#include "Input.h"
 
 namespace {
 
@@ -87,10 +91,14 @@ namespace {
     // backend je dan pri prekladu (bod 3)
     using Device = Render::DeviceDIB;
 
-    // Stav sveta: jedine, co se v case meni, je natoceni krychle.
+    // Stav sveta: natoceni krychle a to, jestli ji uz prevzala mys.
     // Kopiruje se pri kazdem publikovani i interpolaci, proto zadna halda.
     struct CubeState {
         Quaternion orientation;
+
+        // false = krychle se toci sama; true = uzivatel uz do okna kliknul a
+        // krychli otaci jen tazenim mysi
+        bool grabbed = false;
 
         // Stav mezi dvema kroky logiky. Skryty friend nalezeny pres ADL -
         // konvence interpolace enginu (viz Vec4.h); vola ho vykreslovani.
@@ -98,6 +106,7 @@ namespace {
         {
             CubeState r;
             r.orientation = Slerp(a.orientation, b.orientation, t);
+            r.grabbed = b.grabbed;
             return r;
         }
     };
@@ -124,18 +133,41 @@ namespace {
             cube = context.resources.meshInstanceRegister(mesh, Mtx4::Identity(), Render::Color(200, 120, 40), false);
         }
 
-        // Jeden krok logiky (pevny krok step.dt sekund). Dve ruzne rychlosti
-        // kolem dvou os sveta, aby se krychle prevalovala a ukazala vsechny
-        // steny. Bezi soubezne s buildDrawList, proto je const: meni jen stav.
+        // Jeden krok logiky (pevny krok step.dt sekund).
+        // Dokud do okna nikdo nekliknul, toci se sama: dve ruzne rychlosti
+        // kolem dvou os sveta, aby se prevalovala a ukazala vsechny steny.
+        // Prvnim stiskem leveho tlacitka ji prevezme mys a otaci ji uz jen
+        // tazeni: posun kurzoru doprava ji toci kolem svisle osy, posun dolu
+        // kolem vodorovne - jako by se chytila za predni stenu.
+        // Bezi soubezne s buildDrawList, proto je const: meni jen stav.
         void update(CubeState& state, Host::LogicStep& step) const
         {
             if (step.input.keyboard.wasPressed(Core::KeyMap::KEY_ESC)) step.requestQuit();
 
-            constexpr float kSpinY = 0.9f; // rad/s
-            constexpr float kSpinX = 0.5f; // rad/s
+            const Core::Mouse& mouse = step.input.mouse;
+            const bool pressedNow = mouse.wasPressed(Core::MouseButton::Left);
+            if (pressedNow) state.grabbed = true;
 
-            state.orientation.rotateY(kSpinY * step.dt);
-            state.orientation.rotateX(kSpinX * step.dt);
+            if (!state.grabbed)
+            {
+                constexpr float kSpinY = 0.9f; // rad/s
+                constexpr float kSpinX = 0.5f; // rad/s
+
+                state.orientation.rotateY(kSpinY * step.dt);
+                state.orientation.rotateX(kSpinX * step.dt);
+            }
+            else if (mouse.isDown(Core::MouseButton::Left) && !pressedNow)
+            {
+                // V kroku, kdy tlacitko teprve stisklo, se posun nepocita:
+                // obsahuje i pohyb z doby pred stiskem. Tazeni tak na zacatku
+                // i na konci ztrati nejvys jeden krok pohybu (16 ms).
+                constexpr float kRadiansPerPixel = 0.01f; // ~180 stupnu na 314 px
+
+                // rotateX/rotateY otaceji kolem os SVETA; kamera se diva skoro
+                // podel -Z, takze osy sveta X a Y jsou (priblizne) osy obrazovky
+                state.orientation.rotateY(static_cast<float>(mouse.deltaX()) * kRadiansPerPixel);
+                state.orientation.rotateX(static_cast<float>(mouse.deltaY()) * kRadiansPerPixel);
+            }
 
             // skladani po krocich pomalu ztraci jednotkovou delku
             state.orientation.normalize();

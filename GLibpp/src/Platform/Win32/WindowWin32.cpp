@@ -7,6 +7,7 @@
 #include <vector>
 #include "WindowWin32.h"
 #include "Keymap.h"
+#include "KeymapWin32.h"
 
 namespace GLibpp::Platform {
 
@@ -28,6 +29,39 @@ void WindowWin32::setOnResizeCallback(std::function<void(uint32_t, uint32_t)> cb
 void WindowWin32::setOnFocusLostCallback(std::function<void()> cb) noexcept
 {
     onFocusLost = std::move(cb);
+}
+
+void WindowWin32::setMouseButtonCallback(std::function<void(Core::MouseButton, bool, int, int)> cb) noexcept
+{
+    onMouseButton = std::move(cb);
+}
+
+void WindowWin32::setMouseMoveCallback(std::function<void(int, int)> cb) noexcept
+{
+    onMouseMove = std::move(cb);
+}
+
+namespace {
+    // poloha kurzoru ze zpravy mysi; se znamenkem - pri zachycene mysi muze byt mimo okno
+    int mouseX(LPARAM lParam) { return static_cast<int>(static_cast<short>(LOWORD(lParam))); }
+    int mouseY(LPARAM lParam) { return static_cast<int>(static_cast<short>(HIWORD(lParam))); }
+}
+
+void WindowWin32::handleMouseButton(Core::MouseButton button, bool pressed, LPARAM lParam)
+{
+    const unsigned bit = 1u << static_cast<unsigned>(button);
+    if (pressed)
+    {
+        // prvni drzene tlacitko: zachytit mys, at tazeni pokracuje i mimo okno
+        if (mouseButtonsDown == 0) SetCapture(hwnd);
+        mouseButtonsDown |= bit;
+    }
+    else
+    {
+        mouseButtonsDown &= ~bit;
+        if (mouseButtonsDown == 0 && GetCapture() == hwnd) ReleaseCapture();
+    }
+    if (onMouseButton) onMouseButton(button, pressed, mouseX(lParam), mouseY(lParam));
 }
 
 void WindowWin32::waitEvents() const noexcept
@@ -57,11 +91,11 @@ LRESULT WindowWin32::handleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
 
         /*
     case WM_KEYDOWN:
-        if (onKeyEvent) onKeyEvent(Core::KEYMAP[wParam], true);
+        if (onKeyEvent) onKeyEvent(KEYMAP[wParam], true);
         return 0;
 
     case WM_KEYUP:
-        if (onKeyEvent) onKeyEvent(Core::KEYMAP[wParam], false);
+        if (onKeyEvent) onKeyEvent(KEYMAP[wParam], false);
         return 0;
         */
 
@@ -87,14 +121,14 @@ LRESULT WindowWin32::handleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
 
                 bool isUp = (flags & RI_KEY_BREAK) != 0;
 
-                Core::KeyMap key = Core::KEYMAP[vk];
+                Core::KeyMap key = KEYMAP[vk];
 
                 if (isUp) {
-                    onKeyEvent(Core::KEYMAP[vk], false);
+                    onKeyEvent(KEYMAP[vk], false);
                 }
                 else
                 {
-                    onKeyEvent(Core::KEYMAP[vk], true);
+                    onKeyEvent(KEYMAP[vk], true);
                 }
 
             }
@@ -115,9 +149,48 @@ LRESULT WindowWin32::handleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         return 0;
     }
 
+    case WM_LBUTTONDOWN: handleMouseButton(Core::MouseButton::Left, true, lParam); return 0;
+    case WM_LBUTTONUP:   handleMouseButton(Core::MouseButton::Left, false, lParam); return 0;
+    case WM_RBUTTONDOWN: handleMouseButton(Core::MouseButton::Right, true, lParam); return 0;
+    case WM_RBUTTONUP:   handleMouseButton(Core::MouseButton::Right, false, lParam); return 0;
+    case WM_MBUTTONDOWN: handleMouseButton(Core::MouseButton::Middle, true, lParam); return 0;
+    case WM_MBUTTONUP:   handleMouseButton(Core::MouseButton::Middle, false, lParam); return 0;
+
+    case WM_MOUSEMOVE:
+        if (onMouseMove) onMouseMove(mouseX(lParam), mouseY(lParam));
+        return 0;
+
+    case WM_CAPTURECHANGED:
+        // Okno prislo o zachycenou mys. Kdyz to nebylo nasim ReleaseCapture
+        // (pak uz zadne tlacitko drzene neni), pusteni drzenych tlacitek uz
+        // neprijde - ohlasit je jako pustena, jinak by zustala viset.
+        if (mouseButtonsDown != 0)
+        {
+            const unsigned held = mouseButtonsDown;
+            mouseButtonsDown = 0;
+            if (onMouseButton)
+            {
+                POINT cursor{};
+                GetCursorPos(&cursor);
+                ScreenToClient(hwnd, &cursor);
+                for (unsigned i = 0; i < static_cast<unsigned>(Core::MouseButton::Count); ++i)
+                {
+                    if (held & (1u << i)) onMouseButton(static_cast<Core::MouseButton>(i), false, cursor.x, cursor.y);
+                }
+            }
+        }
+        return 0;
+
     case WM_KILLFOCUS:
         // okno ztratilo klavesnicovy fokus - uvolneni prave drzenych klaves uz
-        // nedostaneme, takze at si aplikace stav klavesnice vynuluje
+        // nedostaneme, takze at si aplikace stav klavesnice vynuluje.
+        // Totez pro mys: drzena tlacitka se zapomenou a zachyceni se pusti
+        // (aplikace je pusti v callbacku), jinak by dalsi stisk mys nezachytil.
+        if (mouseButtonsDown != 0)
+        {
+            mouseButtonsDown = 0;
+            if (GetCapture() == hwnd) ReleaseCapture();
+        }
         if (onFocusLost) onFocusLost();
         break; // dal do DefWindowProc
 
