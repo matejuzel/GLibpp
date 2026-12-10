@@ -1,0 +1,32 @@
+---
+paths:
+  - "GLibpp/src/**"
+  - "GLibppTests/src/**"
+  - "Examples/**/src/**"
+---
+
+# Source files: encoding, namespaces, interpolation
+
+## Source encoding — read this before editing any file with Czech comments
+
+Everything under `GLibpp/src/`, `GLibppTests/src/` and `Examples/*/src/` is **UTF-8 with BOM**, and `/utf-8` is set on both x64 configurations. Keep the BOM when writing these files.
+
+This matters because the history here was mixed: most files were Windows-1250 (the Czech ANSI codepage) with no BOM. A UTF-8 editing tool reading such a file decodes every diacritic as `U+FFFD` and writing it back **destroys the text permanently** — `Změří čas` becomes `Zm��� �as`, and the original bytes are gone. If you ever see `�` in a file, don't edit it: recover the line from git (`git show HEAD:<path>` decoded as CP1250) first.
+
+Two places are still CP1250 on purpose or by neglect: `GLibpp/_old/` (reference-only, never compiled, never edit it) and the `worktree-remove_jitter` branch, whose `Renderer.h` already has mojibake committed.
+
+## Namespaces: directory = namespace, rooted at `GLibpp`
+
+Engine code lives in a namespace matching its directory: `GLibpp::Core` (`Engine/Core`, incl. `Datastruct/`, `Input/`), `GLibpp::Geometry`, `GLibpp::Assets`, `GLibpp::Physics`, `GLibpp::Render` (`Engine/Render`), `GLibpp::Host` (`Engine/Host`), `GLibpp::Platform` (`Platform/Win32`), `GLibpp::Math` (free functions). Cross-subsystem references inside the engine use relative qualification (`Geometry::Mesh`, `Assets::MeshHandle`, `Core::TimeManager`) — lookup ascends to the common `GLibpp` root.
+
+Two deliberate exceptions to the rule: **math types** (`Mtx4`, `Vec4`, `Quaternion`) are global for ergonomics — they appear in nearly every file; and the **application layer** (`App`, `DemoGame`, `Scene`, `Car` in `src/App/`) is global, being the leaf consumer. `DemoGame` pulls short engine names in through aliases inside the struct — don't add file-level `using` declarations to engine headers.
+
+Project skills in `.claude/skills/` use the **`glib-` prefix** (`glib-add-file`, `glib-check-encoding`, `glib-commit`, `glib-detect-machine`) so they never collide with built-in skill names (`run`, `review`, `init`, ...). Names that are an upstream protocol contract are the deliberate exception and stay canonical: `verifier-gui` follows the bundled `/verify` protocol's `verifier-*` convention (checked first as the repo's evidence-capture recipe); the same would apply to future `run-*` skills or a persisted `verify` recipe.
+
+## Interpolation: hidden friends found by ADL, never static members
+
+Every interpolatable type exposes its interpolation as a **`friend` function defined inline in the class** — `friend T Lerp(const T& a, const T& b, float t)` and/or `Slerp` — so **every call site is unqualified**: `Lerp(a, b, t)`, `Slerp(a, b, t)`, never `T::Lerp(a, b, t)`. Overload resolution picks the right one by argument type (ADL). Types following this today: `Vec4` (Lerp + Slerp), `Quaternion` (Slerp), `Mtx4` (Slerp), `CarWheel` (Lerp), `Camera` (Lerp), `Car` (Slerp), `Scene` (Slerp). The canonical explanation lives at the top of the interpolation block in `src/Math/Vec4.h`.
+
+Why this and not static members: the operation is symmetric in `a`/`b` so it doesn't belong inside one type's scope; unqualified calls make the delegation chain `Scene` → `Car` → `Quaternion`/`Vec4` read uniformly and let generic code interpolate a `T` it doesn't know the name of; and a friend defined in-class is invisible to ordinary lookup, so global-namespace math types add no name collisions.
+
+**Name honestly** — `Slerp` only where something is genuinely spherically interpolated (a quaternion, a basis), `Lerp` otherwise. Don't add a `Slerp` that just forwards to `Lerp`; `Camera` had one and it was deleted.

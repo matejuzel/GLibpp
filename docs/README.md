@@ -1,7 +1,7 @@
 # Dokumentace GLibpp
 
 Sem patří výstupy, které mají přežít jednu konverzaci: analýzy, rozvahy a schémata.
-Pravidla pro práci v repu (build, konvence, kódování) zůstávají v [`CLAUDE.md`](../CLAUDE.md) v kořeni.
+Pravidla pro práci v repu jsou v [`CLAUDE.md`](../CLAUDE.md) v kořeni (příkazy, co platí vždy, kdy je změna hotová) a podrobnosti k jednotlivým částem kódu v [`.claude/rules/`](../.claude/rules/).
 
 ## Co kde je
 
@@ -37,8 +37,9 @@ Dokumentace se píše zároveň s kódem jako ručně psané HTML stránky stejn
 |---|---|
 | [Schéma aplikace](schema/aplikace.html) | Vrstvy a závislosti modulů, vlákna a sdílená data, cesta jednoho snímku, životní cyklus assetů a průchod celým během po vláknech (smyčky, volání, co si vlákna předávají). Otevři v prohlížeči. |
 | [`zavislosti.ps1`](schema/zavislosti.ps1) | Skript, který z `#include` spočítá závislosti mezi moduly a vypíše data pro matici ve schématu. |
+| [`over.ps1`](schema/over.ps1) | Skript, který ověří, že se schéma v prohlížeči opravdu vykreslí (matice závislostí má všechny buňky), a umí uložit snímek zvolené záložky. |
 
-Schéma se udržuje spolu s kódem: kdy a co v něm upravit, říká oddíl *Keep `docs/schema/aplikace.html` in step with the code* v `CLAUDE.md`.
+Schéma se udržuje spolu s kódem: kdy a co v něm upravit, říká oddíl *Keep `docs/schema/aplikace.html` in step with the code* v `.claude/rules/dokumentace-a-backlog.md`. Že se stránka po úpravě vykreslí, ověří `docs/schema/over.ps1`.
 
 ## Jak přidávat
 
@@ -46,4 +47,4 @@ Schéma se udržuje spolu s kódem: kdy a co v něm upravit, říká oddíl *Kee
   V hlavičce uveď commit, ke kterému se vztahuje, a co bylo ověřeno (build, testy, spuštění) a co jen přečteno.
 - **Schéma** popisuje současný stav. Když se kód změní, uprav existující soubor a datum v jeho úvodu.
 - Nový dokument vždy zapiš do tabulky v tomto souboru.
-- Pokud se dokument přejmenuje nebo přesune, oprav odkazy: hledej jeho název v `CLAUDE.md`, `.claude/skills/` a v komentářích zdrojáků.
+- Pokud se dokument přejmenuje nebo přesune, oprav odkazy: hledej jeho název v `CLAUDE.md`, `.claude/rules/`, `.claude/skills/` a v komentářích zdrojáků.

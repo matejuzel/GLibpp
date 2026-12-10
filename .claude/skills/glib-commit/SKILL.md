@@ -1,11 +1,25 @@
 ---
 name: glib-commit
-description: Commit ritual for GLibpp - encoding check, build gate, Czech commit message in the "vyvoj - <co>" style. Use whenever committing changes in this repo.
+description: Commit ritual for GLibpp - what must be true before a commit (tests, mutations, review, runtime check, backlog, schema), encoding check, build gate, Czech commit message in the "vyvoj - <co>" style, two commits per backlog item, push. Use whenever committing changes in this repo.
 ---
 
 # Commit rituál (GLibpp)
 
-Pořadí je závazné — v historii repa už jednou mojibake i rozbitý stav commitnuté byly.
+Commituje a pushuje se **jen na výslovný pokyn vlastníka** („commitni" znamená commit i push). Pořadí kroků je závazné — v historii repa už jednou mojibake i rozbitý stav commitnuté byly.
+
+## 0. Je změna hotová?
+
+Než začneš commitovat, projdi seznam „Kdy je změna hotová" v `CLAUDE.md`. Co z něj neplatí, buď dodělej, nebo to **napiš do zprávy commitu a do backlogu jako neověřené** — nikdy to nezamlč.
+
+- Nové chování má test psaný z kontraktu a úmyslnou chybu v `GLibppTests\mutace.ps1`.
+- Úmyslné chyby pro struktury, kterých se změna dotkla, jsou zachycené:
+  ```powershell
+  powershell -NoProfile -ExecutionPolicy Bypass -File GLibppTests\mutace.ps1 -Filter "<cast nazvu>"
+  ```
+- Změnu enginu prošel nezávislý revizor (agent `glib-reviewer`) a jeho nálezy jsou zapracované nebo zapsané v backlogu.
+- Změna, která se projeví v okně, byla spuštěna (skill `verifier-gui`, **vždy až po dotazu**), nebo je v commitu napsáno, že spuštěna nebyla.
+- Na stroji bez CUDA toolkitu po změně `Renderer`, `FramePipeline`, `Host::run`, `DemoGame` nebo rozhraní zařízení: skill `glib-cuda-check`.
+- Backlog, schéma (`docs/schema/over.ps1` ověří, že se vykreslí) a `CLAUDE.md` odpovídají kódu.
 
 ## 1. Kontrola kódování
 
@@ -17,35 +31,45 @@ Při nálezu **necommituj** — oprav podle instrukcí skillu `glib-check-encodi
 
 ## 2. Build gate
 
-Debug|x64 musí projít (u větších změn i Release|x64):
+Debug|x64 i Release|x64 musí projít bez varování:
 
 ```powershell
 & "C:\Program Files\Microsoft Visual Studio\2022\Community\MSBuild\Current\Bin\MSBuild.exe" GLibpp.sln -p:Configuration=Debug -p:Platform=x64 -v:minimal -m
 ```
 
-U změn dotýkajících se rendereru/timingu navíc runtime gate — skill `verifier-gui`.
-
 ## 3. Testy
 
-Solution staví i projekt `GLibppTests` — spusť ho a čekej exit 0:
+Solution staví i projekt `GLibppTests` — spusť ho v obou konfiguracích a čekej exit 0:
 
 ```powershell
 & ".\x64\Debug\GLibppTests.exe"
+& ".\x64\Release\GLibppTests.exe"
 ```
 
-Při selhání **necommituj**. Testy sahají na skutečné hlavičky enginu (rasterizace, projekce, MeshFactory), takže selhání znamená regresi, ne rozbitý test.
+Při selhání **necommituj**. Testy sahají na skutečné hlavičky enginu, takže selhání znamená regresi, ne rozbitý test.
 
 ## 4. Commit
 
-- Zkontroluj `git status` + `git diff` — nikdy nestageuj `GLibpp/_old/` ani soubory, které do změny nepatří.
-- Zpráva **česky**, subjekt ve stylu `vyvoj - <stručně co>` (viz `git log --oneline`); pro čistě úklidové commity je v historii i vzor `vyreseni warningu`, `uprava`.
+- Zkontroluj `git status` + `git diff` — nikdy nestageuj `GLibpp/_old/` ani soubory, které do změny nepatří. Složka `work/` je v `.gitignore`.
+- Zpráva **česky**, subjekt ve stylu `vyvoj - <stručně co>` (viz `git log --oneline`), s ID položky backlogu, pokud nějaká je.
+- Tělo zprávy říká: co se změnilo, **co je ověřeno** (konfigurace, počet kontrol, co bylo spuštěno) a **co ověřeno není**.
 - Commituje se přímo do `main` (pracovní konvence tohoto repa).
 - `Co-Authored-By` uveď podle modelu, který na změně skutečně pracoval.
+
+**Položka backlogu = dva commity.** Nejdřív kód a testy. Potom dokumentace (`docs/backlog.md`, `docs/schema/aplikace.html`, `CLAUDE.md`), která nese hash prvního commitu: stav položky („hotovo RRRR-MM-DD, commit `hash`"), řádek „Stav k" v úvodu backlogu, řádek v oddílu *Změny* a commit v úvodu schématu.
 
 Víceřádkovou zprávu předávej **souborem**, ne here-stringem — `git add ...; git commit -m @'...'@` na jednom řádku se v PowerShellu už jednou rozsypal na argumenty a do historie šla zkomolená zpráva:
 
 ```powershell
 git add <soubory>
-git commit -F <cesta\k\zprave.txt>
+git commit -F work\commit-msg.txt
 git log -1 --format=%B   # over, ze zprava dosla cela
 ```
+
+## 5. Push
+
+```sh
+GIT_SSH_COMMAND="ssh -o BatchMode=yes" git push origin main
+```
+
+Potom `git status -sb`: `main` má být shodný s `origin/main` a pracovní strom čistý.

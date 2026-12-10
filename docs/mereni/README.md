@@ -1,7 +1,7 @@
 # Měření plynulosti dema
 
 Skripty, kterými se 9. 12. 2026 hledala příčina propadů snímkové frekvence s backendem CUDA
-(výsledek je v `CLAUDE.md`, oddíl *CUDA backend*, a v řádku z 2026-12-09 v oddílu *Změny* v [backlogu](../backlog.md)).
+(výsledek je v `.claude/rules/backend-cuda.md`, a v řádku z 2026-12-09 v oddílu *Změny* v [backlogu](../backlog.md)).
 
 | Soubor | Co dělá |
 |---|---|

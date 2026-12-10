@@ -5,7 +5,7 @@ description: Detects which of the user's two GLibpp dev machines this session ru
 
 # Na kterém stroji běžíme (GLibpp)
 
-Repo se používá na dvou velmi odlišných strojích a **většina čísel a bran v `CLAUDE.md` platí jen na jednom z nich**. Nejčastější past: `FPS: 60` na notebooku je vsync strop (60 Hz panel), zatímco na desktopu s ~200 Hz panelem by totéž znamenalo těžký propad.
+Repo se používá na dvou velmi odlišných strojích a **většina čísel a bran v `.claude/rules/` a ve skillech platí jen na jednom z nich**. Nejčastější past: `FPS: 60` na notebooku je vsync strop (60 Hz panel), zatímco na desktopu s ~200 Hz panelem by totéž znamenalo těžký propad.
 
 ## Použití
 
@@ -49,8 +49,8 @@ Past, na kterou skript upozorňuje: na 60Hz notebooku je zdravý podíl 1% Low /
 
 ## Proč na tom záleží
 
-- **Frame pacing.** Baseline pro frame budget je notebook, ne desktop (`CLAUDE.md`, „Debug fill budget"). Měření z desktopu nesmí sloužit jako doklad, že něco stíhá.
-- **CUDA čísla v `CLAUDE.md`** (DIB ~100 FPS / CUDA ~200 FPS, world scale 8, „~200 Hz monitor") jsou **všechna z desktopu**. Na notebooku nejsou reprodukovatelná ani principiálně — není tu NVIDIA.
+- **Frame pacing.** Baseline pro frame budget je notebook, ne desktop (`.claude/rules/render-a-assety.md`, „Debug fill budget"). Měření z desktopu nesmí sloužit jako doklad, že něco stíhá.
+- **CUDA čísla v `.claude/rules/backend-cuda.md`** (DIB ~100 FPS / CUDA ~200 FPS, world scale 8, „~200 Hz monitor") jsou **všechna z desktopu**. Na notebooku nejsou reprodukovatelná ani principiálně — není tu NVIDIA.
 - **`verifier-gui` bere `-MinLow 52`** jako default. To je správný prah pro 60Hz notebook. Na 200Hz desktopu je bezcenný a musí se zvednout, jinak brána propustí i těžký regres.
 - **Titulek okna začíná jménem backendu** (`Device::kBackendName`). Je to jediný způsob, jak z běžícího okna poznat, která větev makra se přeložila — a na notebooku to bude vždy `[DIB]`.
 - **Otázky typu „půjde tu Vulkan / OpenCL / HIP"** mají odpověď v `docs/analyzy/2026-08-31-amd-backend.md` (platí pro notebook: Vulkan a OpenCL ano, HIP ne — `gfx90c` není ROCm-capable).

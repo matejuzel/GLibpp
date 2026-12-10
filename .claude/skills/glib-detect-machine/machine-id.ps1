@@ -77,9 +77,9 @@ $machines = @(
         gpuNote = "AMD Radeon iGPU gfx90c (Vega 8, GCN 5.1, 8 CU) - zadna NVIDIA"
         minLow  = 52
         notes   = @(
-            "Tento stroj je perf BASELINE pro frame budget (viz CLAUDE.md i pamet).",
+            "Tento stroj je perf BASELINE pro frame budget (viz .claude/rules/render-a-assety.md).",
             "Vsync strop je 60 FPS (DwmFlush na 60Hz panelu) - 'FPS: 60' znamena STROP, ne rychlost.",
-            "Cisla v CLAUDE.md oznacena '~200 Hz monitor' jsou z DESKTOPU - neporovnavat s temito.",
+            "Cisla v .claude/rules/backend-cuda.md oznacena '~200 Hz monitor' jsou z DESKTOPU - neporovnavat s temito.",
             "Vulkan 1.3 a OpenCL 2.0 funkci; HIP/ROCm nainstalovano, ale gfx90c neni ROCm-capable.",
             "Rozvaha k druhemu GPU backendu na tomto HW: docs/analyzy/2026-08-31-amd-backend.md"
         )
@@ -93,7 +93,7 @@ $machines = @(
         # zmereny zdravy stav (Debug): FPS ~190-200, 1% Low ~95-105 -> prah 90
         minLow  = 90
         notes   = @(
-            "Vsechna CUDA cisla v CLAUDE.md pochazeji odsud (~200 Hz monitor).",
+            "Vsechna CUDA cisla v .claude/rules/backend-cuda.md pochazeji odsud (~200 Hz monitor).",
             "Zdrave (Debug, mereno 2026-08-08): FPS ~190-200, 1% Low ~95-105. Pod ~90 = vynechane kompozice.",
             "DIB cisla z tohoto stroje nejsou srovnatelna s baseline notebookem.",
             "Pri prvnim behu odsud doplnit COMPUTERNAME do pole verified."
@@ -190,5 +190,5 @@ Write-Output "=== Neznamy stroj: co udelat ==="
 Write-Output "1) Pridej radek do tabulky `$machines v .claude/skills/glib-detect-machine/machine-id.ps1"
 Write-Output "   (klic = regex na model CPU, plus desc/gpuNote/minLow/notes)."
 Write-Output "2) U jiz zalozeneho radku s 'NEOVERENO' doplnu realne hodnoty z vystupu vyse."
-Write-Output "3) Dokud stroj neni v tabulce, NEPOROVNAVEJ jeho FPS s cisly v CLAUDE.md."
+Write-Output "3) Dokud stroj neni v tabulce, NEPOROVNAVEJ jeho FPS s cisly v .claude/rules/."
 exit 3
