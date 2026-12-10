@@ -45,7 +45,10 @@
 //     urcit pri prekladu. -> Engine-1.
 //
 //  5. Ktere .cpp enginu je potreba prelozit (Mtx4, Vec4, Mesh, MeshFactory,
-//     WindowWin32), musi klient vedet a vypsat ve svem projektu. -> Build-11.
+//     WindowWin32, ControllerDirectInput), musi klient vedet a vypsat ve svem
+//     projektu. ControllerDirectInput (herni volant, s knihovnami dinput8 a
+//     dxguid) se preklada a linkuje, i kdyz ho krychle nepouziva - Host.h
+//     drzi ovladani vlakna ovladace. -> Build-11.
 //
 // Pres vykreslovani z enginu se krychle stejne jako dema tyka Chyba-3:
 // nepovedene vytvoreni nebo zmena velikosti targetu okna dnes ukonci proces.

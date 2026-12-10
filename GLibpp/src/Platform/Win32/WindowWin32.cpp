@@ -2,6 +2,7 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
+#include <dbt.h>
 #include <string>
 #include <iostream>
 #include <vector>
@@ -29,6 +30,16 @@ void WindowWin32::setOnResizeCallback(std::function<void(uint32_t, uint32_t)> cb
 void WindowWin32::setOnFocusLostCallback(std::function<void()> cb) noexcept
 {
     onFocusLost = std::move(cb);
+}
+
+void WindowWin32::setOnFocusGainedCallback(std::function<void()> cb) noexcept
+{
+    onFocusGained = std::move(cb);
+}
+
+void WindowWin32::setOnDevicesChangedCallback(std::function<void()> cb) noexcept
+{
+    onDevicesChanged = std::move(cb);
 }
 
 void WindowWin32::setMouseButtonCallback(std::function<void(Core::MouseButton, bool, int, int)> cb) noexcept
@@ -193,6 +204,21 @@ LRESULT WindowWin32::handleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         }
         if (onFocusLost) onFocusLost();
         break; // dal do DefWindowProc
+
+    case WM_SETFOCUS:
+        if (onFocusGained) onFocusGained();
+        break; // dal do DefWindowProc
+
+    case WM_DEVICECHANGE:
+        // pribylo nebo ubylo zarizeni; ktere, zprava nerika - zjisti si to
+        // ten, koho to zajima (vlakno ovladace hleda znovu)
+        // ostatni druhy zpravy (dotazy na odebrani apod.) jdou dal do
+        // DefWindowProc
+        if (wParam == DBT_DEVNODES_CHANGED) {
+            if (onDevicesChanged) onDevicesChanged();
+            return TRUE;
+        }
+        break;
 
     case WM_SIZE:
     {

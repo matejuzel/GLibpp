@@ -80,6 +80,13 @@ struct AppConfig {
     bool cudaDiagnostics = true;
     bool interpClampLog = true;
 
+    // ---- [wheel] ----
+    // herni volant (Logitech G27 / G29); vypis = hlaseni pro prvni zapojeni
+    // Vychozi vypnuto, dokud ho demo nepouzije k rizeni (Funkce-7); pro
+    // prvni zapojeni zapnout spolu s log.
+    bool wheelEnabled = false;
+    bool wheelLog = false;
+
     // Jméno přeloženého backendu - jen pro komentář ve vygenerovaném souboru.
     // Předává se zvenčí (Device::kBackendName), aby AppConfig nezávisel na
     // pořadí includů vůči makrům RENDER_BACKEND_* v App.h.
@@ -172,7 +179,13 @@ struct AppConfig {
             << "# capture panely (zrcadlo + hloubka) - nearest je u diagnostiky spravnejsi\n"
             << "capturePanelShader = " << shaderName(capturePanelShader) << "\n"
             << "cudaDiagnostics = " << boolText(cudaDiagnostics) << "\n"
-            << "interpClampLog = " << boolText(interpClampLog) << "\n";
+            << "interpClampLog = " << boolText(interpClampLog) << "\n"
+            << "\n"
+            << "[wheel]\n"
+            << "# herni volant (Logitech G27 / G29): hledat a cist ho\n"
+            << "enabled = " << boolText(wheelEnabled) << "\n"
+            << "# vypis pro prvni zapojeni: nalezena zarizeni, osy, kazde tlacitko\n"
+            << "log = " << boolText(wheelLog) << "\n";
 
         return out.good();
     }
@@ -270,6 +283,11 @@ private:
             if (key == "capturePanelShader") return readShader(val, capturePanelShader, "capturePanelShader");
             if (key == "cudaDiagnostics")    return readBool(val, cudaDiagnostics, "cudaDiagnostics");
             if (key == "interpClampLog")     return readBool(val, interpClampLog, "interpClampLog");
+            return false;
+        }
+        if (section == "wheel") {
+            if (key == "enabled") return readBool(val, wheelEnabled, "[wheel] enabled");
+            if (key == "log")     return readBool(val, wheelLog, "[wheel] log");
             return false;
         }
         return false;

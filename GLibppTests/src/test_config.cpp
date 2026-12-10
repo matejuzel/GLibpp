@@ -161,6 +161,18 @@ namespace GLibppTests {
             check(nearlyEqual(h.fpsLimit, 1000.0f), "fpsLimit se orizne shora");
         }
 
+        section("AppConfig - volant");
+        {
+            const AppConfig def;
+            check(!def.wheelEnabled && !def.wheelLog, "volant je defaultne vypnuty i s vypisem (demo ho zatim nepouziva)");
+
+            const AppConfig cfg = parseText("[wheel]\nenabled = true\nlog = yes\n");
+            check(cfg.wheelEnabled && cfg.wheelLog, "[wheel] enabled a log se nactou");
+
+            const AppConfig other = parseText("[window]\nenabled = true\nlog = true\n");
+            check(!other.wheelEnabled && !other.wheelLog, "enabled a log v jine sekci volant nezapnou");
+        }
+
         section("AppConfig - shadery podle jmena");
         {
             const AppConfig a = parseText("[diag]\npanelShader = Lambert\ncapturePanelShader = TexturedBilinear\n");

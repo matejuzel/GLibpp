@@ -10,6 +10,7 @@
 #include "MonitorSelect.h"
 #include "OwnedThread.h"
 
+#include "ControllerDirectInput.h"
 #include "Input.h"
 #include "Keymap.h"
 #include "LogicSnapshot.h"
@@ -22,6 +23,7 @@
 #include <exception>
 #include <iostream>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <thread>
@@ -53,6 +55,16 @@ namespace GLibpp::Host {
 
         // nastaveni vykreslovaci smycky (vsync, vypisy)
         Render::RenderSettings render;
+
+        // Hra cte herni volant (Core::RacingWheel, LogicStep::input.wheel).
+        // Jen tehdy hostitel spusti vlakno ovladace, ktere zarizeni hleda a
+        // cte; bez nej je volant trvale neaktivni.
+        bool racingWheel = false;
+
+        // Vypis pro prvni zapojeni volantu: nalezena zarizeni, osy a jejich
+        // rozsahy, kazda zmena tlacitka a pohyb osy (standardni vystup).
+        // Podle nej se opravuji profily (Core/Input/WheelProfiles.h).
+        bool racingWheelLog = false;
     };
 
     namespace detail {
@@ -103,7 +115,7 @@ namespace GLibpp::Host {
     // Render::DrawListSource (stav, interpolace, stavba draw listu). O oknu,
     // vlaknech, hodinach a predavani stavu mezi vlakny hra nevi nic.
     //
-    // Vlakna jsou tri:
+    // Vlakna jsou tri, se settings.racingWheel ctyri:
     //  - VOLAJICI vlakno (hlavni) vlastni okno: vytvori ho, pumpuje jeho
     //    zpravy a nakonec ho zrusi. Nic jineho nedela, takze okno reaguje, i
     //    kdyz logika nebo vykreslovani nestihaji.
@@ -115,12 +127,19 @@ namespace GLibpp::Host {
     //    i s targety okna, nahraje do nej assety, kresli tak rychle, jak staci
     //    (Renderer::runLoop, takt dava obrazovka; vola Game::buildDrawList), a
     //    na konci ho zrusi. Priorita THREAD_PRIORITY_ABOVE_NORMAL.
+    //  - vlakno OVLADACE (jen se settings.racingWheel) vlastni DirectInput a
+    //    herni volant od vzniku po zanik: hleda zarizeni (i pri pripojeni za
+    //    behu), cte ho a predava logice. Priorita THREAD_PRIORITY_ABOVE_NORMAL.
+    //    Jeho selhani program neukonci - hra jede bez volantu.
     //  Vlakno logiky spousti a zastavuje render vlakno, hlavni vlakno spousti
-    //  vlakno logiky (Host::OwnedThread).
+    //  vlakno logiky a vlakno ovladace (Host::OwnedThread).
     //
     //  Co mezi vlakny tece:
     //   - okno -> logika: stav klaves a mysi (Core::Keyboard, Core::Mouse) a
     //     zadost o konec pri zavreni okna;
+    //   - ovladac -> logika: stav volantu jednim snimkem (Core::RacingWheel);
+    //   - okno -> ovladac: popredi okna a zmena zarizeni v systemu
+    //     (Platform::ControllerControl);
     //   - okno -> vykreslovani: pozadavek na zmenu velikosti;
     //   - logika -> vykreslovani: publikovany stav sveta
     //     (Core::LogicSnapshotBuffer) a zadost o zastaveni;
@@ -161,6 +180,7 @@ namespace GLibpp::Host {
     // Vstup: klavesy prijima jen okno v popredi; pri ztrate fokusu se
     // vsechny "pusti", stejne jako tlacitka mysi. Mys hlasi polohu v
     // klientske plose okna; pri tazeni s drzenym tlacitkem i mimo okno.
+    // Volant je aktivni jen s oknem v popredi (Core::RacingWheel::isActive).
     //
     // game musi prezit volani a po jeho zacatku s nim volajici nesmi hybat.
     // Game::setup a Game::update bezi na vlakne logiky, ne na volajicim.
@@ -199,7 +219,8 @@ namespace GLibpp::Host {
         // stav sveta: logika zapisuje, vykreslovani cte
         Core::LogicSnapshotBuffer<State> states;
 
-        // stav klaves a mysi: vlakno okna zapisuje, logika cte
+        // vstup: klavesy a mys zapisuje vlakno okna, volant vlakno ovladace;
+        // cte logika
         Core::Input input;
 
         // Smycka logiky a vykreslovani maji kazda svuj stav behu; logika
@@ -213,6 +234,14 @@ namespace GLibpp::Host {
         // vlakno logiky ji nastavi, kdyz konci - hlavni vlakno na ni ceka
         // spolu se zpravami okna
         detail::Signal logicFinished;
+
+        // Vlakno ovladace se odtud dozvida o popredi okna a o zmenach
+        // zarizeni (zapisuji callbacky okna) a o konci.
+        Platform::ControllerControl controllerControl;
+
+        // vlakno ovladace ji nastavi, kdyz konci - hlavni vlakno na nej ceka
+        // a pritom pumpuje zpravy
+        detail::Signal controllerFinished;
 
         // Callbacky bezi na hlavnim vlakne (to pumpuje zpravy okna); ostatnim
         // vlaknum predavaji jen pres atomicke prostredky a nikdy necekaji.
@@ -239,9 +268,21 @@ namespace GLibpp::Host {
         // pri ztrate fokusu vsechny klavesy i tlacitka mysi "pustit": jejich
         // uvolneni uz okno nedostane (vstup chodi jen aplikaci v popredi) a
         // hra by je jinak povazovala za stale drzene
-        window.setOnFocusLostCallback([&input]() {
+        window.setOnFocusLostCallback([&input, &controllerControl]() {
             input.keyboard.releaseAll();
             input.mouse.releaseAll();
+            controllerControl.setFocused(false);
+        });
+
+        // fokus, ktery okno dostalo uz pri vzniku, callback neohlasil
+        controllerControl.setFocused(window.hasFocus());
+
+        window.setOnFocusGainedCallback([&controllerControl]() {
+            controllerControl.setFocused(true);
+        });
+
+        window.setOnDevicesChangedCallback([&controllerControl]() {
+            controllerControl.notifyDevicesChanged();
         });
 
         // velikost se zmeni na render vlakne, na zacatku dalsiho snimku
@@ -251,6 +292,37 @@ namespace GLibpp::Host {
         });
 
         window.registerRawInputDevices();
+
+        // Vlakno ovladace: ctecka volantu na nem vznikne, bezi a zanikne.
+        // Prednost ma zarizeni, pro ktere engine zna profil. Na jeho
+        // pripravenost se neceka - volant se ozve, az ho ctecka najde.
+        // Jeho chyba program neukonci: vypise se hned a hra jede dal bez
+        // volantu (zanikla ctecka publikuje necitelny snimek).
+        std::optional<OwnedThread> controllerThread;
+        if (settings.racingWheel)
+        {
+            controllerThread.emplace(
+                [&window, &controllerControl, &input, &settings]()
+                {
+                    detail::setCurrentThreadPriority(THREAD_PRIORITY_ABOVE_NORMAL);
+                    try {
+                        return std::make_unique<Platform::ControllerReaderDirectInput>(
+                            window.getHwnd(), controllerControl, input.wheel.device(),
+                            [](Core::DeviceId id) { return Core::findWheelProfile(id) != nullptr; },
+                            settings.racingWheelLog);
+                    }
+                    catch (const std::exception& error) { std::cerr << "ovladac nejde spustit: " << error.what() << std::endl; throw; }
+                    catch (...) { std::cerr << "ovladac nejde spustit" << std::endl; throw; }
+                },
+                [](Platform::ControllerReaderDirectInput& reader)
+                {
+                    try { reader.run(); }
+                    catch (const std::exception& error) { std::cerr << "ovladac selhal: " << error.what() << std::endl; }
+                    catch (...) { std::cerr << "ovladac selhal" << std::endl; }
+                },
+                [&controllerControl]() { controllerControl.requestStop(); },
+                [&controllerFinished]() noexcept { controllerFinished.set(); });
+        }
 
         // Vlakno logiky: pripravi hru, rozbehne vykreslovani, krokuje a na
         // konci vykreslovani zase uklidi. Hlavni vlakno mezitim jen pumpuje.
@@ -342,6 +414,19 @@ namespace GLibpp::Host {
         while (!logicFinished.waitForSignalOrMessages())
         {
             window.pollEvents();
+        }
+
+        // Vlakno ovladace skonci pred oknem (drzi jeho handle). Na jeho konec
+        // se ceka s pumpovanim zprav, jako na logiku; join je pak okamzity.
+        // Jeho chybu uz vypsalo samo.
+        if (controllerThread)
+        {
+            controllerControl.requestStop();
+            while (!controllerFinished.waitForSignalOrMessages())
+            {
+                window.pollEvents();
+            }
+            controllerThread->stopAndJoin();
         }
 
         // Vlakno logiky uz konci (render vlakno pred tim samo uklidilo), takze

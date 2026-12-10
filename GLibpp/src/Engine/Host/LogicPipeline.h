@@ -76,9 +76,9 @@ namespace GLibpp::Host {
         // Jeden pevny krok delky dt sekund s logickym casem tickTime (sekundy
         // od spolecneho pocatku hodin; casy po sobe jdoucich kroku musi rust):
         //
-        //  1. Zmrazi vstup pro tento krok (Keyboard::update, Mouse::update) -
-        //     co se behem kroku stiskne nebo kam se mys pohne, uvidi az dalsi
-        //     krok.
+        //  1. Zmrazi vstup pro tento krok (Keyboard::update, Mouse::update,
+        //     RacingWheel::update) - co se behem kroku stiskne nebo kam se mys
+        //     ci volant pohne, uvidi az dalsi krok.
         //  2. Hra posune stav (Game::update, vola se na konstantnim objektu
         //     hry - viz GameLogic).
         //  3. Kopie stavu se publikuje s casem tickTime.
@@ -97,6 +97,7 @@ namespace GLibpp::Host {
 
             input.keyboard.update();
             input.mouse.update();
+            input.wheel.update();
 
             LogicStep logicStep(static_cast<float>(dt), input);
             std::as_const(game).update(state, logicStep);

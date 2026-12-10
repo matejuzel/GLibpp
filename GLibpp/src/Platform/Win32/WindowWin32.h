@@ -34,6 +34,8 @@ private:
 	std::function<void()> onClose;
 	std::function<void(uint32_t width, uint32_t height)> onResize;
 	std::function<void()> onFocusLost; // WM_KILLFOCUS - viz registerRawInputDevices
+	std::function<void()> onFocusGained; // WM_SETFOCUS
+	std::function<void()> onDevicesChanged; // WM_DEVICECHANGE (DBT_DEVNODES_CHANGED)
 	std::function<void(Core::MouseButton, bool pressed, int x, int y)> onMouseButton;
 	std::function<void(int x, int y)> onMouseMove;
 
@@ -70,6 +72,8 @@ public:
 		onClose = nullptr;
 		onResize = nullptr;
 		onFocusLost = nullptr;
+		onFocusGained = nullptr;
+		onDevicesChanged = nullptr;
 		onMouseButton = nullptr;
 		onMouseMove = nullptr;
 
@@ -172,6 +176,21 @@ public:
 	// zpracovani zpravy - nesmi blokovat. Behem destruktoru okna se uz nevola.
 	// Nastavuje se pred prvnim pollEvents; nullptr = nic.
 	void setOnFocusLostCallback(std::function<void()> cb) noexcept;
+
+	// Callback pri ziskani klavesnicoveho fokusu (WM_SETFOCUS) - protejsek
+	// setOnFocusLostCallback. Okno, ktere uz fokus ma ve chvili nastaveni
+	// callbacku (dostalo ho pri build), ho neohlasi - stav zjisti hasFocus().
+	// Stejna pravidla vlaken jako u ztraty fokusu.
+	void setOnFocusGainedCallback(std::function<void()> cb) noexcept;
+
+	// Ma okno prave klavesnicovy fokus? Jen z vlakna, ktere okno vytvorilo.
+	bool hasFocus() const noexcept { return hwnd != nullptr && GetFocus() == hwnd; }
+
+	// Callback, kdyz v systemu pribude nebo ubude zarizeni (WM_DEVICECHANGE s
+	// DBT_DEVNODES_CHANGED - chodi vsem oknum nejvyssi urovne bez registrace,
+	// casto v davkach a bez udaje, o ktere zarizeni jde). Stejna pravidla
+	// vlaken jako ostatni callbacky: vlakno okna, nesmi blokovat.
+	void setOnDevicesChangedCallback(std::function<void()> cb) noexcept;
 
 	// Callbacky mysi. Poloha je v pixelech klientske plochy, pocatek vlevo
 	// nahore, y dolu. Dokud je nektere tlacitko drzene, okno si mys zachyti

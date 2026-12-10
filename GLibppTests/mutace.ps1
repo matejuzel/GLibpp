@@ -45,8 +45,14 @@ $drawCommand = "GLibpp\src\Engine\Render\DrawCommand.h"
 $demoGame = "GLibpp\src\App\DemoGame.h"
 $framePipeline = "GLibpp\src\Engine\Render\FramePipeline.h"
 $buttonStates = "$core\Input\ButtonStates.h"
-$keyboard = "$core\Input\Keyboard.h"
-$mouse = "$core\Input\Mouse.h"
+$keyboard = "$core\Input\Keyboard\Keyboard.h"
+$mouse = "$core\Input\Mouse\Mouse.h"
+$controllerState = "$core\Input\Controller\ControllerState.h"
+$axisMapping = "$core\Input\Controller\AxisMapping.h"
+$wheelProfiles = "$core\Input\Controller\WheelProfiles.h"
+$racingWheel = "$core\Input\Controller\RacingWheel.h"
+$controllerSession = "$core\Input\Controller\ControllerSession.h"
+$joyState = "GLibpp\src\Platform\Win32\DirectInputJoyState.h"
 $gameLogic = "GLibpp\src\Engine\Host\GameLogic.h"
 $logicPipeline = "GLibpp\src\Engine\Host\LogicPipeline.h"
 $monitorSelect = "GLibpp\src\Engine\Host\MonitorSelect.h"
@@ -814,7 +820,135 @@ $mutations = @(
 
     @{ Name = "mys: wasPressed hlasi i drzene tlacitko"; File = $mouse; Edits = @(
         @{ Old = 'return m_buttons.wasPressed(static_cast<size_t>(button));'
-           New = 'return m_buttons.isDown(static_cast<size_t>(button));' }) }
+           New = 'return m_buttons.isDown(static_cast<size_t>(button));' }) },
+
+    @{ Name = "volant prenos: kratky stisk mezi kroky se ztrati"; File = $controllerState; Edits = @(
+        @{ Old = 'const bool pressedMeanwhile = s.pressCount[i] != m_frozen.pressCount[i];'
+           New = 'const bool pressedMeanwhile = false;' }) },
+    @{ Name = "volant prenos: nova session nezahodi minuly stav"; File = $controllerState; Edits = @(
+        @{ Old = 'else if (!m_frozen.readable || s.session != m_frozen.session) {'
+           New = 'else if (!m_frozen.readable) {' }) },
+    @{ Name = "volant prenos: necitelny snimek hlasi tlacitka"; File = $controllerState; Edits = @(
+        @{ Old = 'if (!s.readable) {'
+           New = 'if (false) {' }) },
+    @{ Name = "volant prenos: update neposune predchozi stav tlacitek"; File = $controllerState; Edits = @(
+        @{ Old = 'm_previous = m_current;
+                for (size_t i = 0;'
+           New = 'for (size_t i = 0;' }) },
+    @{ Name = "volant prenos: necitelny snimek hlasi identitu"; File = $controllerState; Edits = @(
+        @{ Old = 'return m_frozen.readable ? m_frozen.id : DeviceId{};'
+           New = 'return m_frozen.id;' }) },
+    @{ Name = "volant prenos: isHeld hlasi i zapamatovany stisk"; File = $controllerState; Edits = @(
+        @{ Old = '{ return m_frozen.readable && m_frozen.isDown(index); }'
+           New = '{ return isDown(index); }' }) },
+    @{ Name = "volant snimek: citac stisku roste i pri drzeni"; File = $controllerState; Edits = @(
+        @{ Old = 'if (is && !was) ++pressCount[i];'
+           New = 'if (is) ++pressCount[i];' }) },
+    @{ Name = "volant pedal: obracena orientace klidu"; File = $axisMapping; Edits = @(
+        @{ Old = 'restAtMax ? (1.0f - axis) * 0.5f : (axis + 1.0f) * 0.5f'
+           New = 'restAtMax ? (axis + 1.0f) * 0.5f : (1.0f - axis) * 0.5f' }) },
+    @{ Name = "volant pedal: zdvih se mezi pasmy neroztahne"; File = $axisMapping; Edits = @(
+        @{ Old = 'return (travel - kPedalRestBand) / (1.0f - kPedalRestBand - kPedalFullBand);'
+           New = 'return travel;' }) },
+    @{ Name = "volant pedal: chybi plne pasmo"; File = $axisMapping; Edits = @(
+        @{ Old = 'if (travel >= 1.0f - kPedalFullBand) return 1.0f;'
+           New = '' }) },
+    @{ Name = "volant osa: normalizace vraci 0..1 misto -1..1"; File = $axisMapping; Edits = @(
+        @{ Old = 'return static_cast<float>(t * 2.0 - 1.0);'
+           New = 'return static_cast<float>(t);' }) },
+    @{ Name = "volant profily: G27 se hlasi ID G29"; File = $wheelProfiles; Edits = @(
+        @{ Old = 'DeviceId{ 0x046D, 0xC29B },'
+           New = 'DeviceId{ 0x046D, 0xC24F },' }) },
+    @{ Name = "volant profily: findWheelProfile vrati prvni profil vzdy"; File = $wheelProfiles; Edits = @(
+        @{ Old = 'if (p.id == id) return &p;'
+           New = 'return &p;' }) },
+    @{ Name = "volant: dva sloty kulisy naraz davaji prevod"; File = $racingWheel; Edits = @(
+        @{ Old = 'return count == 1 ? found : 0;'
+           New = 'return count >= 1 ? found : 0;' }) },
+    @{ Name = "volant: kulisa podle zapamatovaneho stisku misto polohy"; File = $racingWheel; Edits = @(
+        @{ Old = 'if (m_device.isHeld(m_profile->gearButtons[slot])) {'
+           New = 'if (m_device.isDown(m_profile->gearButtons[slot])) {' }) },
+    @{ Name = "volant: zpatecka se hlasi jako prvni prevod"; File = $racingWheel; Edits = @(
+        @{ Old = 'found = (slot == 0) ? -1 : static_cast<int>(slot);'
+           New = 'found = (slot == 0) ? 1 : static_cast<int>(slot);' }) },
+    @{ Name = "volant: prohozena padla"; File = $racingWheel; Edits = @(
+        @{ Old = 'case WheelButton::ShiftUp:   return m_profile->shiftUp;'
+           New = 'case WheelButton::ShiftUp:   return m_profile->shiftDown;' }) },
+    @{ Name = "volant: brzda cte osu plynu"; File = $racingWheel; Edits = @(
+        @{ Old = 'float brake() const noexcept { return pedal(m_profile ? &m_profile->brake : nullptr); }'
+           New = 'float brake() const noexcept { return pedal(m_profile ? &m_profile->throttle : nullptr); }' }) },
+    @{ Name = "volant sezeni: citelne hned po otevreni"; File = $controllerSession; Edits = @(
+        @{ Old = 'if (m_open && events.deviceSignalled) m_heard = true;'
+           New = 'if (m_open) m_heard = true;' }) },
+    @{ Name = "volant sezeni: popredi okna se ignoruje"; File = $controllerSession; Edits = @(
+        @{ Old = 'const bool readable = m_open && m_hasReading && m_focused;'
+           New = 'const bool readable = m_open && m_hasReading;' }) },
+    @{ Name = "volant sezeni: session neroste"; File = $controllerSession; Edits = @(
+        @{ Old = 'if (readable && !m_sample.readable) ++m_sample.session;'
+           New = '' }) },
+    @{ Name = "volant sezeni: nove zarizeni se otevre bez zavreni stareho"; File = $controllerSession; Edits = @(
+        @{ Old = 'if (m_open && !order.empty()) closeDevice();'
+           New = '' }) },
+    @{ Name = "volant sezeni: nepreferovane zarizeni se nevymeni"; File = $controllerSession; Edits = @(
+        @{ Old = 'if (!holdsPreferred() && now >= m_scanAt) scan(now);'
+           New = 'if (!m_open && now >= m_scanAt) scan(now);' }) },
+    @{ Name = "volant sezeni: po ztrate se nehleda znovu"; File = $controllerSession; Edits = @(
+        @{ Old = 'm_scanAt = now + kLostRetrySeconds;'
+           New = '' }) },
+    @{ Name = "volant sezeni: hledani se neopakuje"; File = $controllerSession; Edits = @(
+        @{ Old = 'm_scanAt = now + kScanRetrySeconds;'
+           New = 'm_scanAt = kNever;' }) },
+    @{ Name = "volant sezeni: vyber ignoruje preferenci"; File = $controllerSession; Edits = @(
+        @{ Old = 'for (size_t i = 0; i < found.size(); ++i) if (m_preferred(found[i].id)) order.push_back(i);'
+           New = 'for (size_t i = 0; i < found.size(); ++i) if (false) order.push_back(i);' }) },
+    @{ Name = "volant sezeni: s preferovanym zarizenim zustane naplanovane hledani (vlakno se toci)"; File = $controllerSession; Edits = @(
+        @{ Old = '            if (holdsPreferred()) {
+                m_scanAt = kNever;
+                m_scanRetryPending = false;
+            }'
+           New = '' }) },
+    @{ Name = "volant sezeni: zmena zarizeni s otevrenym nepreferovanym se nehleda"; File = $controllerSession; Edits = @(
+        @{ Old = '                if (!holdsPreferred()) {
+                    m_scanAt = now + kScanDelaySeconds;'
+           New = '                if (!m_open) {
+                    m_scanAt = now + kScanDelaySeconds;' }) },
+    @{ Name = "volant sezeni: neozvane zarizeni se pri zmene nezkousi"; File = $controllerSession; Edits = @(
+        @{ Old = 'if (m_open && !m_heard && !events.deviceSignalled) probeDevice(now);'
+           New = '' }) },
+    @{ Name = "volant sezeni: zkusebni cteni udela zarizeni citelnym"; File = $controllerSession; Edits = @(
+        @{ Old = 'if (!m_backend.read(ignored)) loseDevice(now);'
+           New = 'if (!m_backend.read(ignored)) loseDevice(now); else m_hasReading = true;' }) },
+    @{ Name = "volant sezeni: zanik zarizeni nezavre"; File = $controllerSession; Edits = @(
+        @{ Old = '            if (m_open) closeDevice();
+            m_sample.readable = false;'
+           New = '            m_sample.readable = false;' }) },
+    @{ Name = "volant sezeni: zanik nepublikuje necitelny snimek"; File = $controllerSession; Edits = @(
+        @{ Old = '            m_sample.id = DeviceId{};
+            m_out.publish(m_sample);'
+           New = '            m_sample.id = DeviceId{};' }) },
+    @{ Name = "volant sezeni: citelne i bez uspesneho cteni"; File = $controllerSession; Edits = @(
+        @{ Old = 'const bool readable = m_open && m_hasReading && m_focused;'
+           New = 'const bool readable = m_open && m_focused;' }) },
+    @{ Name = "volant sezeni: opakovane hledani se nenaplanuje"; File = $controllerSession; Edits = @(
+        @{ Old = 'm_scanRetryPending = true;'
+           New = 'm_scanRetryPending = false;' }) },
+    @{ Name = "volant sezeni: bez preferovaneho se otevrene zarizeni zavre a znovu otevre"; File = $controllerSession; Edits = @(
+        @{ Old = 'if (m_open && !anyPreferred) order.clear();'
+           New = '' }) },
+    @{ Name = "volant prenos: necitelny snimek hlasi osy"; File = $controllerState; Edits = @(
+        @{ Old = 'return (m_frozen.readable && i < kControllerAxisCount) ? m_frozen.axes[i] : 0.0f;'
+           New = 'return (i < kControllerAxisCount) ? m_frozen.axes[i] : 0.0f;' }) },
+    @{ Name = "volant DIJOYSTATE2: tlacitko podle libovolneho bitu"; File = $joyState; Edits = @(
+        @{ Old = 'if (js.rgbButtons[b] & 0x80)'
+           New = 'if (js.rgbButtons[b])' }) },
+    @{ Name = "volant DIJOYSTATE2: chybejici osa se cte"; File = $joyState; Edits = @(
+        @{ Old = ': 0.0f;
+        }'
+           New = ': Core::normalizeAxis(static_cast<int32_t>(raw[a]), -32768, 32767);
+        }' }) },
+    @{ Name = "logika: volant se pred krokem nezmrazi"; File = $logicPipeline; Edits = @(
+        @{ Old = 'input.wheel.update();'
+           New = '' }) }
 )
 
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path

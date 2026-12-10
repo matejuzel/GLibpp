@@ -47,6 +47,9 @@
     <GlibEngineIncludeDirs>$(GlibEngineIncludeDirs);$(GlibSrc)\Engine\Core</GlibEngineIncludeDirs>
     <GlibEngineIncludeDirs>$(GlibEngineIncludeDirs);$(GlibSrc)\Engine\Core\Datastruct</GlibEngineIncludeDirs>
     <GlibEngineIncludeDirs>$(GlibEngineIncludeDirs);$(GlibSrc)\Engine\Core\Input</GlibEngineIncludeDirs>
+    <GlibEngineIncludeDirs>$(GlibEngineIncludeDirs);$(GlibSrc)\Engine\Core\Input\Keyboard</GlibEngineIncludeDirs>
+    <GlibEngineIncludeDirs>$(GlibEngineIncludeDirs);$(GlibSrc)\Engine\Core\Input\Mouse</GlibEngineIncludeDirs>
+    <GlibEngineIncludeDirs>$(GlibEngineIncludeDirs);$(GlibSrc)\Engine\Core\Input\Controller</GlibEngineIncludeDirs>
     <GlibEngineIncludeDirs>$(GlibEngineIncludeDirs);$(GlibSrc)\Engine\Geometry</GlibEngineIncludeDirs>
     <GlibEngineIncludeDirs>$(GlibEngineIncludeDirs);$(GlibSrc)\Engine\Assets</GlibEngineIncludeDirs>
     <GlibEngineIncludeDirs>$(GlibEngineIncludeDirs);$(GlibSrc)\Engine\Physics</GlibEngineIncludeDirs>

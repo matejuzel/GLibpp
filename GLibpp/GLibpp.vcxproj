@@ -25,6 +25,7 @@
     <ClCompile Include="src\main.cpp" />
     <ClCompile Include="src\Math\Mtx4.cpp" />
     <ClCompile Include="src\Math\Vec4.cpp" />
+    <ClCompile Include="src\Platform\Win32\ControllerDirectInput.cpp" />
     <ClCompile Include="src\Platform\Win32\WindowWin32.cpp" />
   </ItemGroup>
   <ItemGroup>
@@ -43,11 +44,17 @@
     <ClInclude Include="src\Engine\Core\Datastruct\StableRegistry.h" />
     <ClInclude Include="src\Engine\Core\Datastruct\ZeroAllocStateHistory.h" />
     <ClInclude Include="src\Engine\Core\Datastruct\ZeroAllocTripleBuffer.h" />
+    <ClInclude Include="src\Engine\Core\Input\Controller\AxisMapping.h" />
     <ClInclude Include="src\Engine\Core\Input\ButtonStates.h" />
+    <ClInclude Include="src\Engine\Core\Input\Controller\ControllerSession.h" />
+    <ClInclude Include="src\Engine\Core\Input\Controller\ControllerState.h" />
     <ClInclude Include="src\Engine\Core\Input\Input.h" />
-    <ClInclude Include="src\Engine\Core\Input\Keyboard.h" />
-    <ClInclude Include="src\Engine\Core\Input\Mouse.h" />
-    <ClInclude Include="src\Engine\Core\Input\MouseButton.h" />
+    <ClInclude Include="src\Engine\Core\Input\Keyboard\Keyboard.h" />
+    <ClInclude Include="src\Engine\Core\Input\Keyboard\Keymap.h" />
+    <ClInclude Include="src\Engine\Core\Input\Mouse\Mouse.h" />
+    <ClInclude Include="src\Engine\Core\Input\Mouse\MouseButton.h" />
+    <ClInclude Include="src\Engine\Core\Input\Controller\RacingWheel.h" />
+    <ClInclude Include="src\Engine\Core\Input\Controller\WheelProfiles.h" />
     <ClInclude Include="src\Engine\Core\LogicSnapshot.h" />
     <ClInclude Include="src\Engine\Core\RunState.h" />
     <ClInclude Include="src\Engine\Core\SnapshotInterpolation.h" />
@@ -106,6 +113,8 @@
     <ClInclude Include="src\Math\Vec4.h" />
     <ClInclude Include="src\Platform\Win32\ImageLoaderWin32.h" />
     <ClInclude Include="src\Platform\Win32\Win32DC.h" />
+    <ClInclude Include="src\Platform\Win32\ControllerDirectInput.h" />
+    <ClInclude Include="src\Platform\Win32\DirectInputJoyState.h" />
     <ClInclude Include="src\Platform\Win32\KeymapWin32.h" />
     <ClInclude Include="src\Platform\Win32\WindowWin32.h" />
     <ClInclude Include="src\Engine\Core\TimeManager.h" />

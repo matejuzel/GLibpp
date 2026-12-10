@@ -111,6 +111,8 @@ public:
         settings.render.vsync = config.vsync;
         settings.render.fpsLimit = config.fpsLimit;
         settings.render.interpClampLog = config.interpClampLog;
+        settings.racingWheel = config.wheelEnabled;
+        settings.racingWheelLog = config.wheelLog;
     }
 
     // Spusti demo; vraci se az po ukonceni (ESC nebo zavreni okna).
