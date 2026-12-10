@@ -9,7 +9,7 @@ One owner works on it from two machines: a laptop without CUDA and a desktop wit
 Only **x64** builds; the `Win32`/`x86` configurations cannot compile, so never fix a build by switching platform. The MSVC toolchain is Czech-localized, diagnostics come back in Czech.
 
 ```sh
-# build everything (demo, tests, example); swap Debug for Release
+# build everything (demo, tests, example)
 "/c/Program Files/Microsoft Visual Studio/2022/Community/MSBuild/Current/Bin/MSBuild.exe" \
   GLibpp.sln -p:Configuration=Debug -p:Platform=x64 -v:minimal -m
 
@@ -25,6 +25,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .claude\skills\glib-cuda-che
 # the schema page still renders; -Tab 5 -Screenshot work\p5.png saves a picture of a tab
 powershell -NoProfile -ExecutionPolicy Bypass -File docs\schema\over.ps1
 ```
+
+**Build and test Debug only.** The owner builds Release himself when he wants it (2026-12-10); do not spend time on it unless he asks. While iterating, building just the test project is enough (`-t:GLibppTests`); build the whole solution once before a commit.
 
 The windowed programs are `./x64/Debug/GLibpp.exe` (demo) and `./x64/Debug/Krychle.exe`; run and measure them through the skill `verifier-gui` — after asking (next section).
 
@@ -49,7 +51,7 @@ A change to the engine, the host or a backend is finished only when all of this 
 
 1. **Tests come from the contract**, not from what the code happens to do, and never pin a bug. Every new invariant has a deliberate mistake in `GLibppTests\mutace.ps1`, and the mutations of every structure the change touched were run and caught.
 2. **An independent reviewer has read it before the commit**: the agent `glib-reviewer` (Opus 5.5, medium effort; "review", "code review" and "CR" all mean this). Its findings are fixed or recorded in the backlog.
-3. **Debug and Release build without warnings and the tests pass in both.**
+3. **The whole solution builds in Debug without warnings and all tests pass.** Release is the owner's to build.
 4. **What shows in a window was run** through `verifier-gui` (after asking) and the screenshots were looked at.
 5. **On the machine without CUDA**, after touching `Renderer`, `FramePipeline`, `Host::run`, `DemoGame` or the device interface: `glib-cuda-check`. That is "compiled with the DIB device as a stand-in", not "verified with CUDA".
 6. **The written record matches the code, in the same change**: `docs/backlog.md` (status with date and commit, the "Stav k" line, a row in *Změny*, new problems as new items), `docs/schema/aplikace.html`, the contract comment at every public declaration, and this file or a rule under `.claude/rules/` when a fact in it changed.
@@ -59,7 +61,7 @@ A change to the engine, the host or a backend is finished only when all of this 
 The details live in the rule files listed at the end; this is the map.
 
 - **Three threads.** The thread that calls `Host::run` owns the window and only pumps its messages. The logic thread runs the game's `setup` and then its `update` at a fixed 60 Hz. The render thread owns the device from creation to destruction and draws.
-- **What crosses between them is explicit and lock-free**: key state (window → logic, `Core::Keyboard`), the close request (window → logic), resize requests (window → render, a mailbox), world state (logic → render, `Core::LogicSnapshotBuffer`, a triple buffer with one writer and one reader), picture and title text (render → window). Do not add a second reader or writer anywhere.
+- **What crosses between them is explicit and lock-free**: key and mouse state (window → logic, `Core::Keyboard` and `Core::Mouse`), the close request (window → logic), resize requests (window → render, a mailbox), world state (logic → render, `Core::LogicSnapshotBuffer`, a triple buffer with one writer and one reader), picture and title text (render → window). Do not add a second reader or writer anywhere.
 - **The application is a game type**, fixed at compile time: `Host::run<Device, Game>(game, settings)`. A game satisfies `Host::GameLogic` (`setup`, a const `update`) and `Render::DrawListSource` (`State`, `Slerp`, `kDrawListCapacity`, `buildDrawList`). The demo's is `DemoGame`, the cube's is `CubeGame`.
 - **Logic and a frame are step objects without a clock or a window** — `Host::LogicPipeline` and `Render::FramePipeline` — so tests drive them with invented times. The loops around them (`Host::run`, `Renderer::runLoop`) need a window and have no automatic test.
 - **Render rate ≠ logic rate**: the frame step interpolates between two published states. A field of `Scene` that moves over time must be handled in `friend Scene Slerp(...)` in `src/App/Scene.h`, or it stutters.

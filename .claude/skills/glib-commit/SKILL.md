@@ -31,7 +31,7 @@ Při nálezu **necommituj** — oprav podle instrukcí skillu `glib-check-encodi
 
 ## 2. Build gate
 
-Debug|x64 i Release|x64 musí projít bez varování:
+Celé řešení v Debug|x64 musí projít bez varování (Release si vlastník překládá sám, když ho chce — nepřekládej ho, pokud o to neřekne):
 
 ```powershell
 & "C:\Program Files\Microsoft Visual Studio\2022\Community\MSBuild\Current\Bin\MSBuild.exe" GLibpp.sln -p:Configuration=Debug -p:Platform=x64 -v:minimal -m
@@ -39,11 +39,10 @@ Debug|x64 i Release|x64 musí projít bez varování:
 
 ## 3. Testy
 
-Solution staví i projekt `GLibppTests` — spusť ho v obou konfiguracích a čekej exit 0:
+Solution staví i projekt `GLibppTests` — spusť ho a čekej exit 0. Pouští se vždy celý: běh trvá vteřiny a engine je skoro celý v hlavičkách, takže změna v jedné části se překládá do ostatních.
 
 ```powershell
 & ".\x64\Debug\GLibppTests.exe"
-& ".\x64\Release\GLibppTests.exe"
 ```
 
 Při selhání **necommituj**. Testy sahají na skutečné hlavičky enginu, takže selhání znamená regresi, ne rozbitý test.
