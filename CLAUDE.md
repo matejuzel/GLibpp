@@ -18,8 +18,10 @@ Only **x64** builds; the `Win32`/`x86` configurations cannot compile, so never f
 ```
 
 ```powershell
-# deliberate mistakes: do the tests catch them? (-Filter takes part of a mutation's name)
+# deliberate mistakes: do the tests catch them? (-Filter takes parts of mutation names, "a|b")
 powershell -NoProfile -ExecutionPolicy Bypass -File GLibppTests\mutace.ps1 -Filter "logika:"
+# only check that every mutation's pattern still matches the code (seconds, builds nothing)
+powershell -NoProfile -ExecutionPolicy Bypass -File GLibppTests\mutace.ps1 -Check
 # CUDA compile checks with the DIB device substituted (machine without the toolkit)
 powershell -NoProfile -ExecutionPolicy Bypass -File .claude\skills\glib-cuda-check\check.ps1
 # the schema page still renders; -Tab 5 -Screenshot work\p5.png saves a picture of a tab,
@@ -50,12 +52,16 @@ The windowed programs are `./x64/Debug/GLibpp.exe` (demo) and `./x64/Debug/Krych
 
 A change to the engine, the host or a backend is finished only when all of this holds. What does not hold is stated plainly in the commit message and in the backlog as "neověřeno" — never left out.
 
-1. **Tests come from the contract**, not from what the code happens to do, and never pin a bug. Every new invariant has a deliberate mistake in `GLibppTests\mutace.ps1`, and the mutations of every structure the change touched were run and caught.
+1. **Tests come from the contract**, not from what the code happens to do, and never pin a bug. Every new invariant has a deliberate mistake in `GLibppTests\mutace.ps1`; the new mutations and those whose pattern the change had to rewrite were run and caught, and `mutace.ps1 -Check` passes (every pattern still matches the code).
 2. **An independent reviewer has read it before the commit**: the agent `glib-reviewer` (Opus 5.5, medium effort; "review", "code review" and "CR" all mean this). Its findings are fixed or recorded in the backlog.
 3. **The whole solution builds in Debug without warnings and all tests pass.** Release is the owner's to build.
 4. **What shows in a window was run** through `verifier-gui` (after asking) and the screenshots were looked at.
 5. **On the machine without CUDA**, after touching `Renderer`, `FramePipeline`, `Host::run`, `DemoGame` or the device interface: `glib-cuda-check`. That is "compiled with the DIB device as a stand-in", not "verified with CUDA".
-6. **The written record matches the code, in the same change**: `docs/backlog.md` (status with date and commit, the "Stav k" line, a row in *Změny*, new problems as new items), `docs/schema/aplikace.html`, the contract comment at every public declaration, and this file or a rule under `.claude/rules/` when a fact in it changed.
+6. **The written record matches the code, in the same change** (the docs for each item are written with the item, even inside a batch): `docs/backlog.md` (status with date and commit, the "Stav k" line, a row in *Změny*, new problems as new items), `docs/schema/aplikace.html`, the contract comment at every public declaration, and this file or a rule under `.claude/rules/` when a fact in it changed.
+
+**Checks run in batches** (owner, 2026-12-11). Work goes in batches of 3–4 backlog items. Per item: points 2, 3 and 6 — build, one test run, the reviewer and the docs — and `mutace.ps1 -Check` (seconds; a pattern the item broke is fixed at once, not found at the end of the batch). Once per batch, before its commits: the mutations the batch added or rewrote (point 1, one `mutace.ps1 -Filter "a|b|..."` run), `glib-cuda-check` (point 5), `docs/schema/over.ps1` and the encoding check.
+
+**Mutations: new ones per batch, all of them only now and then** (owner, 2026-12-11). Each mutation rebuilds the tests (5–20 s; a shared header rebuilds most of them), so rerunning every mutation of every touched structure cost tens of minutes a batch and in the batch that prompted this rule caught nothing the new mutations and `-Check` did not. The full run (`mutace.ps1` without a filter, about an hour) is done when the owner asks, before a milestone, or for one structure whose logic was reworked rather than extended (its filter). The commits come at the end of the batch, after those checks; if the owner asks for a commit earlier, run the batch checks first. Point 4 is asked for whenever an item changes what a window shows.
 
 ## How the engine is put together
 
@@ -73,9 +79,10 @@ The details live in the rule files listed at the end; this is the map.
 
 Decided by the owner on 2026-12-10 (backlog `Stabilita-1`). Every failure is one of three kinds, and each kind has one treatment:
 
-- **A programmer error** — a broken contract of the engine's API: registering an asset after the start, a full draw list, an invalid or foreign handle, an index out of range. Debug: `assert`, which stops at once. Release: checked only at the API boundary, where bad input from the game or the draw list would corrupt memory or crash — the call is skipped and reported once. Internal invariants stay Debug-only asserts. Never an exception.
+- **A programmer error** — a broken contract of the engine's API: registering an asset after the start, a full draw list, an invalid or foreign handle, an index out of range. Debug: `assert`, which stops at once. Release: checked only at the API boundary, where bad input from the game or the draw list would corrupt memory or crash — the call is skipped and reported once. Internal invariants stay Debug-only asserts. Never an exception. The mechanism is `Engine/Core/Contract.h` (`GLIBPP_CONTRACT_ASSERT`; report first, then the assert).
 - **An environment failure** — Windows, the GPU, a driver, a file or memory says no. **At start-up** (window, device, assets in `setup`) throw `std::runtime_error` saying what failed and where; the host cleans up and rethrows it on the caller's thread, and the application's `main` reports it and shows a message box (the engine has no UI). **While running** (inside a frame, a logic step, on any thread) never throw: return the failure, keep the previous state (a target keeps its old size), report it, try again at the next natural opportunity or switch the feature off (no wheel, the CUDA device marked broken) — the app keeps going.
 - **An exception from game code** (`setup`, `update`, `buildDrawList`) — the host shuts down in order and rethrows it on the caller's thread.
+- **Cheap on the render path, never silent** (owner, 2026-12-11). Error handling on the render thread must cost as close to nothing as possible when nothing fails: nothing per pixel or per triangle, at most a read and a well-predicted branch per draw call, a branch per frame; work happens only on the failure path. But a failure is never swallowed: it is reported, and the program either goes on or stops in order with a message — it never dies silently.
 - **`noexcept` means "does not fail by exception".** A `noexcept` function that calls something that may throw catches it itself and turns it into a failure return plus a report; it never lets the process terminate.
 - **Reports go through `Core::Log`** (backlog `Stabilita-2`), never `std::cout` / `printf` in engine code — the one exception left is CUDA code, which still uses `printf` until `Chyba-13` (it cannot be compiled on the laptop). Levels: error, warning, info, debug. A call formats into a fixed-size record in a lock-free buffer — it never waits for another thread or touches the console (a console write can take milliseconds and stalls completely while text is selected in the console window), and for ordinary formats it does not allocate. A separate low-priority thread writes the records to stderr (error, warning) or stdout (info, debug) and to the Visual Studio output window. A full buffer drops the record and counts it. A message that can repeat every frame is rate-limited by its caller. The buffer is drained at the end of the run and on the fatal-error path; a hard crash may lose the last records.
 

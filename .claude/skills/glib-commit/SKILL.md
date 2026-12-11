@@ -9,12 +9,15 @@ Commituje a pushuje se **jen na výslovný pokyn vlastníka** („commitni" znam
 
 ## 0. Je změna hotová?
 
+Pracuje se v dávkách po 3–4 položkách (`CLAUDE.md`, „Checks run in batches“). Úmyslné chyby, které dávka přidala nebo přepsala, `glib-cuda-check`, `over.ps1` a kontrola kódování se spouštějí jednou za dávku, těsně před jejími commity. Build, běh testů, revize, dokumentace a `mutace.ps1 -Check` (platnost vzorů, sekundy) se dělají u každé položky. Plný běh všech úmyslných chyb jen na pokyn vlastníka, před milníkem, nebo pro strukturu, jejíž logika se přepsala.
+
 Než začneš commitovat, projdi seznam „Kdy je změna hotová" v `CLAUDE.md`. Co z něj neplatí, buď dodělej, nebo to **napiš do zprávy commitu a do backlogu jako neověřené** — nikdy to nezamlč.
 
 - Nové chování má test psaný z kontraktu a úmyslnou chybu v `GLibppTests\mutace.ps1`.
-- Úmyslné chyby pro struktury, kterých se změna dotkla, jsou zachycené:
+- Nové a přepsané úmyslné chyby jsou zachycené a všechny vzory platí:
   ```powershell
-  powershell -NoProfile -ExecutionPolicy Bypass -File GLibppTests\mutace.ps1 -Filter "<cast nazvu>"
+  powershell -NoProfile -ExecutionPolicy Bypass -File GLibppTests\mutace.ps1 -Filter "<cast nazvu>|<dalsi>"
+  powershell -NoProfile -ExecutionPolicy Bypass -File GLibppTests\mutace.ps1 -Check
   ```
 - Změnu enginu prošel nezávislý revizor (agent `glib-reviewer`) a jeho nálezy jsou zapracované nebo zapsané v backlogu.
 - Změna, která se projeví v okně, byla spuštěna (skill `verifier-gui`, **vždy až po dotazu**), nebo je v commitu napsáno, že spuštěna nebyla.
