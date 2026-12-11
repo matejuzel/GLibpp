@@ -40,6 +40,7 @@
 #include "Color.h"
 #include "DrawCommand.h"
 #include "DrawListSubmit.h"
+#include "Contract.h"
 #include "WindowWin32.h"
 #include "DeviceContext.h"
 #include "DeviceBase.h"
@@ -903,9 +904,10 @@ namespace {
         using List = DrawList<DeviceDIB, 32>;
         MeshDrawItem arena[8];
 
+        GLibpp::Render::SubmitState reports;
         auto play = [&](const List& list) {
             GLibpp::Render::submitDrawList(s.device, s.ctx, list.begin(), list.end(),
-                                           s.resources, arena, std::size(arena));
+                                           s.resources, arena, std::size(arena), reports);
             return s.grab();
         };
 
@@ -969,9 +971,10 @@ namespace {
             list.drawMesh(atDistance6(), nearCube);
             list.drawMesh(Mtx4::Translation(3.0f, 0.0f, -12.0f), farCube);
         };
+        GLibpp::Render::SubmitState reports;
         auto play = [&](const List& list) {
             GLibpp::Render::submitDrawList(s.device, s.ctx, list.begin(), list.end(),
-                                           s.resources, arena, std::size(arena));
+                                           s.resources, arena, std::size(arena), reports);
         };
         auto imageOf = [&](TextureHandle texture) {
             const auto& target = s.device.targetGet(s.device.textureTargetGet(texture));
@@ -1054,7 +1057,13 @@ namespace {
         intoStatic.setDepthbuffer(s.depth);
         intoStatic.copyColor(staticTexture);
         intoStatic.copyDepthGray(staticTexture);
-        play(intoStatic);
+        {
+            // chyba hry (Stabilita-6): v Debug by zastavil assert, test chce videt Release
+            GLibpp::Core::ScopedContractAssertsOff releaseBehaviour;
+            play(intoStatic);
+        }
+        check(reports.wasReported(GLibpp::Render::SubmitMisuse::StaticCaptureTexture),
+            "zachyceni commandem: zachyceni do staticke textury se nahlasi");
 
         const Image untouched = imageOf(staticTexture);
         const bool same = untouched.pixels.size() == 64

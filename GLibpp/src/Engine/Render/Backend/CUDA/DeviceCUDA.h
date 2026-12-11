@@ -177,7 +177,7 @@ namespace GLibpp::Render {
 
         // Bez noexcept: konstruktor targetu hazi pri neplatnem rozmeru a registr
         // pri nedostatku pameti. Pri startu vyjimka projde ven, za behu ji
-        // chyti DeviceBase::targetResize. Nepovedena alokace na GPU vyjimku
+        // chyti DeviceBase::targetResize (nebo captureTargetResize). Nepovedena alokace na GPU vyjimku
         // nehazi, target se jen oznaci jako rozbity (backlog Chyba-14).
         TargetHandle targetCreateImpl(const RenderTargetDescriptor& descriptor)
         {
@@ -204,6 +204,11 @@ namespace GLibpp::Render {
         {
             if (!registry.targets.isValid(targetHandle)) throw std::runtime_error("Invalid TargetHandle: " + std::to_string(targetHandle.index) + ", " + std::to_string(targetHandle.generation));
             return registry.targets.get(targetHandle);
+        }
+
+        bool targetIsValidImpl(TargetHandle targetHandle) const noexcept
+        {
+            return registry.targets.isValid(targetHandle);
         }
 
         // flush host stagingu do device big arrays - vola se lazy pri prvnim

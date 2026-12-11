@@ -162,7 +162,7 @@ namespace GLibpp::Render {
 
         // Bez noexcept: konstruktor targetu hazi (nulovy rozmer, dosla pamet,
         // DIB sekce). Pri startu vyjimka projde ven, za behu ji chyti
-        // DeviceBase::targetResize; StableRegistry pri ni registr ani stary
+        // DeviceBase::targetResize (nebo captureTargetResize); StableRegistry pri ni registr ani stary
         // target nezmeni (Chyba-4).
         TargetHandle targetCreateImpl(const RenderTargetDescriptor& descriptor)
         {
@@ -186,6 +186,11 @@ namespace GLibpp::Render {
             if (!registry.targets.isValid(targetHandle)) throw std::runtime_error("Invalid TargetHandle: " + std::to_string(targetHandle.index) + ", " + std::to_string(targetHandle.generation));
             return registry.targets.get(targetHandle);
 		}
+
+        bool targetIsValidImpl(TargetHandle targetHandle) const noexcept
+        {
+            return registry.targets.isValid(targetHandle);
+        }
 
 
         // orizne homogenni usecku AB rovinou v clip space (uvnitr = dot(plane, P) >= 0);

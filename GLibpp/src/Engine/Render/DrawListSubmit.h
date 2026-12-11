@@ -8,6 +8,8 @@
 #include "MeshDrawItem.h"
 #include "MeshInstance.h"
 #include "ResourceManager.h"
+#include "Contract.h"
+#include "Log.h"
 
 namespace GLibpp::Render {
 
@@ -20,7 +22,8 @@ namespace GLibpp::Render {
     //    kazdy Clear vidi presne ten stav, ktery byl nastaven pred nim.
     //  - Kazdy DrawMesh s platnou instanci se vykresli prave jednou, s
     //    transformaci world * localTransform a s barvou sve instance.
-    //    DrawMesh s neplatnym handlem instance se tise preskoci.
+    //    DrawMesh s handlem MESH_INSTANCE_HANDLE_INVALID se tise preskoci
+    //    (prvni snimky kresli vychozi stav hry).
     //  - Slucovani do davek: souvisly usek DrawMesh commandu se STEJNYM meshem
     //    se preda zarizeni jednim volanim (drawMeshBatch), pokud jde o plnenou
     //    geometrii a je nastaveny depth buffer - o viditelnosti pak rozhoduje
@@ -38,42 +41,117 @@ namespace GLibpp::Render {
     //    poradi, takze textura dostane obraz se vsim, co se nakreslilo pred
     //    commandem, a s nicim, co prijde po nem. Stav (ctx) nemeni.
     //  - Obraz textury v zarizeni ma po zachyceni rozmer zdroje: kdyz se lisi
-    //    (typicky po zmene velikosti okna), pred kopii se na nej zmeni.
+    //    (typicky po zmene velikosti okna), pred kopii se na nej zmeni
+    //    (captureTargetResize - selhani hlasi zarizeni ve vlastni rade, ktera
+    //    nezakryje selhani okna). Kdyz se zmena nepovede, zachyceni se
+    //    preskoci a pri tomze rozmeru zdroje se uz znovu nezkousi - dalsi
+    //    pokus az po zmene rozmeru zdroje (SubmitState; Chyba-20). I
+    //    prechodne selhani (napr. chvilkovy nedostatek pameti po zmene
+    //    velikosti okna) tak zachyceni zablokuje az do zmeny rozmeru zdroje;
+    //    obraz textury mezitim zustane posledni povedeny.
     //    Kanonicka TextureData v ulozisti zustava, jak byla.
     //  - Zachytava se jen do DYNAMICKE textury (TextureData::dynamic). Staticka
     //    ma v zarizeni filtracni urovne postavene z puvodniho obrazu a sampler
     //    cte je; zachyceny obraz by nikdo nevidel a zmena rozmeru by vedla ke
     //    cteni mimo ne. Do staticke textury se proto nezachyti nic.
     //  - Zachyceni se tise preskoci, kdyz neni odkud nebo kam kopirovat:
-    //    zdroj neni nastaveny (TARGET_INVALID), textura neni v ulozisti nebo
-    //    neni dynamicka, nema v zarizeni obraz (nenahrany handle), zmena
-    //    rozmeru selhala, nebo je zdrojem obraz teze textury (kopie do sebe).
+    //    zdroj neni nastaveny (TARGET_INVALID), textura je
+    //    TEXTURE_HANDLE_INVALID, nema v zarizeni obraz (backend zachyceni
+    //    neumi) nebo zmena rozmeru selhala (tu hlasi zarizeni).
+    //
+    //  - Chyba hry v seznamu (chyba programatora, Core/Contract.h; backlog
+    //    Stabilita-6): handle instance, targetu nebo textury, ktery neni
+    //    *_INVALID a presto nicemu nepatri; SetShader s id mimo
+    //    FragmentShaderId; zachyceni do staticke textury nebo do sebe sama.
+    //    V Debug zastavi assert. V Release se command preskoci - neplatny
+    //    target ani textura se nenavazou (kresleni do dalsiho Set* jde do
+    //    niceho a preskoci se, textura se nepouzije), shader zustane
+    //    predchozi - a kazdy druh se nahlasi jen poprve za beh (Core::Log; co
+    //    uz bylo nahlaseno, drzi volajici v SubmitState).
+    //    Cena: SetFramebuffer, SetDepthbuffer a SetTexture s platnym
+    //    handlem jedno vyhledani v registru, SetShader jedno porovnani;
+    //    na DrawMesh nic navic (platnost instance se overovala i drive).
+    //    Hlaseni a assert jen pri chybe.
     //
     // Co neslibuje: poradi instanci uvnitr jedne davky; zda se osamoceny draw
     // preda pres drawMesh, nebo jako davka o jedne polozce; ze neplatny handle
-    // uprostred useku davku nerozdeli (dnes ji rozdeli); co se stane pri
-    // zachyceni, kdyz nastaveny framebuffer nebo depth buffer v zarizeni
-    // neexistuje (handle neni TARGET_INVALID, ale zadnemu targetu nepatri).
-    // To je chyba volajiciho: zarizeni dnes vyhodi vyjimku (targetGet),
-    // hostitel vykreslovani ukonci a vyjimku vyhodi na volajicim vlakne.
-    // Podle pravidel pro chyby to ma byt assert a v Release preskoceni
-    // s hlasenim (backlog Stabilita-6).
+    // uprostred useku davku nerozdeli (dnes ji rozdeli); ze se neopakuje
+    // nepovedena zmena rozmeru textury, kterou seznam zachytava ze dvou
+    // zdroju ruzneho rozmeru (pamatuje se jen posledni rozmer), nebo kdyz
+    // selhava vic textur nez SubmitState::kCaptureFailures.
     //
     // batchArena je pracovni pole volajiciho (zadna alokace za behu). Usek
     // delsi nez arena se rozdeli do vice davek; s prazdnou arenou se
     // neslucuje.
     //
     // Od zarizeni potrebuje: typy Context a TargetHandle, konstantu
-    // TARGET_INVALID a metody drawMesh, drawMeshBatch, drawAxis a clear;
+    // TARGET_INVALID a metody drawMesh, drawMeshBatch, drawAxis, clear a
+    // targetIsValid;
     // pro zachyceni navic textureTargetGet, targetGet (a u targetu
-    // descriptor.width a descriptor.height), targetResize, targetCopyColor
+    // descriptor.width a descriptor.height), captureTargetResize, targetCopyColor
     // a targetCopyDepthGray.
-    // Vola se z render vlakna; resources musi byt po freeze().
+    // Vola se z render vlakna; resources musi byt po freeze(). ctx musi
+    // prijit s targety, ktere zarizeni zna, nebo s TARGET_INVALID (jako z
+    // createContext): prehrani overuje jen targety nastavene commandem.
+    struct SubmitState;
     template <typename Device>
     void submitDrawList(Device& device, typename Device::Context& ctx,
                         const DrawCommand<Device>* first, const DrawCommand<Device>* last,
                         const Assets::ResourceManager& resources,
-                        MeshDrawItem* batchArena, size_t batchArenaCapacity);
+                        MeshDrawItem* batchArena, size_t batchArenaCapacity,
+                        SubmitState& state);
+
+    // Druhy chyb hry, ktere prehrani hlasi (kazdy jednou za beh).
+    enum class SubmitMisuse : uint32_t {
+        UnknownInstance,       // DrawMesh: handle instance nicemu nepatri
+        UnknownFramebuffer,    // SetFramebuffer: target zarizeni nezna
+        UnknownDepthbuffer,    // SetDepthbuffer: target zarizeni nezna
+        UnknownTexture,        // SetTexture: textura neni v ulozisti
+        UnknownCaptureTexture, // CopyColor/CopyDepthGray: textura neni v ulozisti
+        StaticCaptureTexture,  // zachyceni do staticke textury
+        CaptureIntoItself,     // zachyceni do textury navazane jako zdroj
+        UnknownShader,         // SetShader: id mimo FragmentShaderId
+        Count
+    };
+
+    // Co si prehrani pamatuje mezi snimky: co uz nahlasilo (chyba hry
+    // opakovana kazdy snimek se nahlasi jen jednou) a ktera zachyceni se
+    // nepovedla (nezkousi se znovu, dokud se nezmeni rozmer zdroje). Drzi ho
+    // volajici - FramePipeline po cely beh. Pevna velikost, zadna alokace.
+    struct SubmitState {
+        uint32_t reported = 0;   // bit = SubmitMisuse
+        bool wasReported(SubmitMisuse m) const noexcept { return (reported >> static_cast<uint32_t>(m)) & 1u; }
+
+        // Textura, jejiz obraz se nepodarilo zmenit na rozmer zdroje (jeden
+        // zaznam na texturu). Novy zaznam jde do prazdneho mista; kdyz zadne
+        // neni, prepise se jiny zaznam (dokola) a jeho textura se zkusi
+        // znovu - pri vic selhavajicich texturach nez kCaptureFailures se
+        // tak muze kazda zkouset kazdy snimek.
+        struct CaptureFailure {
+            Assets::TextureHandle texture = Assets::TEXTURE_HANDLE_INVALID;
+            uint32_t width = 0;
+            uint32_t height = 0;
+        };
+        static constexpr size_t kCaptureFailures = 4;
+        CaptureFailure captureFailures[kCaptureFailures];
+        uint32_t nextCaptureFailure = 0;
+
+        CaptureFailure* findCaptureFailure(Assets::TextureHandle texture) noexcept
+        {
+            for (CaptureFailure& f : captureFailures)
+                if (f.texture == texture) return &f;
+            return nullptr;
+        }
+
+        // misto pro novy zaznam: prazdne, jinak dalsi na rade
+        CaptureFailure& newCaptureFailure() noexcept
+        {
+            if (CaptureFailure* empty = findCaptureFailure(Assets::TEXTURE_HANDLE_INVALID)) return *empty;
+            CaptureFailure& victim = captureFailures[nextCaptureFailure];
+            nextCaptureFailure = (nextCaptureFailure + 1) % kCaptureFailures;
+            return victim;
+        }
+    };
 
     namespace detail {
 
@@ -89,6 +167,40 @@ namespace GLibpp::Render {
             const Assets::ResourceManager& resources;
             MeshDrawItem* batchArena;
             size_t batchArenaCapacity;
+            SubmitState& state;
+
+            // Chyba hry v seznamu: poprve nahlasit, v Debug zastavit (assert
+            // az po hlaseni). Jen cesta selhani - na bezne ceste se nevola.
+            template <typename Handle>
+            void misuse(SubmitMisuse kind, Handle h) noexcept
+            {
+                misuse(kind, static_cast<uint32_t>(h.index), static_cast<uint32_t>(h.generation));
+            }
+
+            // totez pro hodnotu, ktera neni handle (id shaderu: generace 0)
+            void misuse(SubmitMisuse kind, uint32_t index, uint32_t generation) noexcept
+            {
+                static constexpr const char* kWhat[] = {
+                    "DrawMesh s handlem instance, ktery nicemu nepatri",
+                    "SetFramebuffer s targetem, ktery zarizeni nezna",
+                    "SetDepthbuffer s targetem, ktery zarizeni nezna",
+                    "SetTexture s texturou, ktera neni v ulozisti",
+                    "zachyceni do textury, ktera neni v ulozisti",
+                    "zachyceni do staticke textury (jen dynamic)",
+                    "zachyceni do textury, ktera je zaroven zdrojem",
+                    "SetShader s id, ktere neni ve FragmentShaderId",
+                };
+                static_assert(std::size(kWhat) == static_cast<size_t>(SubmitMisuse::Count));
+
+                const uint32_t bit = 1u << static_cast<uint32_t>(kind);
+                if ((state.reported & bit) == 0) {
+                    state.reported |= bit;
+                    Core::Log::error("draw list: %s (handle %u/%u) - command se preskoci; dalsi takove se nehlasi",
+                                     kWhat[static_cast<uint32_t>(kind)],
+                                     static_cast<unsigned>(index), static_cast<unsigned>(generation));
+                }
+                GLIBPP_CONTRACT_ASSERT(false, "chyba hry v draw listu - viz hlaseni (Core::Log)");
+            }
 
             void run(const Cmd* it, const Cmd* last)
             {
@@ -109,8 +221,13 @@ namespace GLibpp::Render {
             // Shader/textura/targety v klici byt nemusi, usek je nikdy neprekroci.
             const Cmd* submitMeshRun(const Cmd* first, const Cmd* last)
             {
-                // INVALID se tise preskoci (prvni framy drzi default-konstruovany stav)
-                if (!resources.meshInstanceIsValid(first->drawMesh.instance)) return first + 1;
+                // INVALID se tise preskoci (prvni framy drzi default-konstruovany stav);
+                // jiny neplatny handle je chyba hry
+                if (!resources.meshInstanceIsValid(first->drawMesh.instance)) [[unlikely]] {
+                    if (!(first->drawMesh.instance == Assets::MESH_INSTANCE_HANDLE_INVALID))
+                        misuse(SubmitMisuse::UnknownInstance, first->drawMesh.instance);
+                    return first + 1;
+                }
 
                 // reference do StableRegistry je stabilni - instance jsou po freeze() zamrzle
                 const Geometry::MeshInstance& head = resources.meshInstanceGet(first->drawMesh.instance);
@@ -150,8 +267,8 @@ namespace GLibpp::Render {
 
             static void execDrawMesh(DrawListReplay& r, const Cmd& c)
             {
-                // INVALID se tise preskoci
-                // (napr. prvni framy, kdy triple buffer jeste drzi default-konstruovany stav)
+                // vola ho jen submitMeshRun, ktery handle uz overil (a chybu
+                // hry nahlasil); kontrola zustava jako pojistka
                 if (!r.resources.meshInstanceIsValid(c.drawMesh.instance)) return;
                 const Geometry::MeshInstance& inst = r.resources.meshInstanceGet(c.drawMesh.instance);
                 r.device.drawMesh(r.ctx, inst.mesh, c.drawMesh.world * inst.localTransform, inst.color, inst.wireframe);
@@ -177,14 +294,23 @@ namespace GLibpp::Render {
                 r.ctx.setViewport(c.viewport.viewport);
             }
 
+            // Target od hry: TARGET_INVALID = nic nenavazat; neznamy handle je
+            // chyba hry a nenavaze se taky (kresleni do nej se pak preskoci)
+            typename Device::TargetHandle checkedTarget(typename Device::TargetHandle h, SubmitMisuse kind)
+            {
+                if (h == Device::TARGET_INVALID || device.targetIsValid(h)) [[likely]] return h;
+                misuse(kind, h);
+                return Device::TARGET_INVALID;
+            }
+
             static void execSetFramebuffer(DrawListReplay& r, const Cmd& c)
             {
-                r.ctx.framebufferHandle = c.target.target;
+                r.ctx.framebufferHandle = r.checkedTarget(c.target.target, SubmitMisuse::UnknownFramebuffer);
             }
 
             static void execSetDepthbuffer(DrawListReplay& r, const Cmd& c)
             {
-                r.ctx.depthbufferHandle = c.target.target;
+                r.ctx.depthbufferHandle = r.checkedTarget(c.target.target, SubmitMisuse::UnknownDepthbuffer);
             }
 
             static void execClear(DrawListReplay& r, const Cmd& c)
@@ -195,12 +321,24 @@ namespace GLibpp::Render {
 
             static void execSetShader(DrawListReplay& r, const Cmd& c)
             {
-                r.ctx.fragmentShader = c.shader.shader;
+                // id mimo tabulku by backend precetl za jejim koncem
+                const FragmentShaderId id = c.shader.shader;
+                if (static_cast<uint32_t>(id) >= static_cast<uint32_t>(FragmentShaderId::Count)) [[unlikely]] {
+                    r.misuse(SubmitMisuse::UnknownShader, static_cast<uint32_t>(id), 0u);
+                    return;
+                }
+                r.ctx.fragmentShader = id;
             }
 
             static void execSetTexture(DrawListReplay& r, const Cmd& c)
             {
-                r.ctx.texture = c.texture.texture;
+                const Assets::TextureHandle t = c.texture.texture;
+                if (!(t == Assets::TEXTURE_HANDLE_INVALID) && !r.resources.textureIsValid(t)) [[unlikely]] {
+                    r.misuse(SubmitMisuse::UnknownTexture, t);
+                    r.ctx.texture = Assets::TEXTURE_HANDLE_INVALID;
+                    return;
+                }
+                r.ctx.texture = t;
             }
 
             // Kam zachyceni kopiruje: obraz textury v zarizeni, dorovnany na
@@ -210,16 +348,30 @@ namespace GLibpp::Render {
             {
                 if (source == Device::TARGET_INVALID) return Device::TARGET_INVALID;
 
+                if (texture == Assets::TEXTURE_HANDLE_INVALID) return Device::TARGET_INVALID;
+                if (!resources.textureIsValid(texture)) [[unlikely]] {
+                    misuse(SubmitMisuse::UnknownCaptureTexture, texture);
+                    return Device::TARGET_INVALID;
+                }
+
                 // jen dynamicke textury - staticka se sampluje z filtracnich
                 // urovni, ne z obrazu, do ktereho by se kopirovalo (viz kontrakt)
-                if (!resources.textureIsValid(texture) || !resources.textureGet(texture).dynamic)
+                if (!resources.textureGet(texture).dynamic) [[unlikely]] {
+                    misuse(SubmitMisuse::StaticCaptureTexture, texture);
                     return Device::TARGET_INVALID;
+                }
 
+                // backend zachyceni neumi (zadny obraz textury) - neni chyba hry
                 const typename Device::TargetHandle destination = device.textureTargetGet(texture);
                 if (destination == Device::TARGET_INVALID) return Device::TARGET_INVALID;
 
                 // textura navazana jako framebuffer a zachytavana sama do sebe
-                if (destination == source) return Device::TARGET_INVALID;
+                if (destination == source) [[unlikely]] {
+                    misuse(SubmitMisuse::CaptureIntoItself, texture);
+                    return Device::TARGET_INVALID;
+                }
+
+                // zdroj je platny: Set* neznamy target nenavaze
 
                 // rozmery zdroje bokem - zmena velikosti cile prestavi jeho objekt
                 const uint32_t width = device.targetGet(source).descriptor.width;
@@ -228,8 +380,20 @@ namespace GLibpp::Render {
                 const auto& current = device.targetGet(destination).descriptor;
                 if (current.width == width && current.height == height) return destination;
 
-                // pri neuspechu vraci TARGET_INVALID a zachyceni se preskoci
-                return device.targetResize(destination, width, height);
+                // pri tomto rozmeru zdroje uz se to nepovedlo: znovu az po jeho zmene
+                SubmitState::CaptureFailure* failed = state.findCaptureFailure(texture);
+                if (failed && failed->width == width && failed->height == height) return Device::TARGET_INVALID;
+
+                // pri neuspechu vraci TARGET_INVALID (zarizeni ho nahlasi) a zachyceni se preskoci
+                const typename Device::TargetHandle resized = device.captureTargetResize(destination, width, height);
+                if (resized == Device::TARGET_INVALID) {
+                    if (!failed) failed = &state.newCaptureFailure();
+                    *failed = { texture, width, height };
+                }
+                else if (failed) {
+                    *failed = {};
+                }
+                return resized;
             }
 
             static void execCopyColor(DrawListReplay& r, const Cmd& c)
@@ -272,9 +436,10 @@ namespace GLibpp::Render {
     void submitDrawList(Device& device, typename Device::Context& ctx,
                         const DrawCommand<Device>* first, const DrawCommand<Device>* last,
                         const Assets::ResourceManager& resources,
-                        MeshDrawItem* batchArena, size_t batchArenaCapacity)
+                        MeshDrawItem* batchArena, size_t batchArenaCapacity,
+                        SubmitState& state)
     {
-        detail::DrawListReplay<Device> replay{ device, ctx, resources, batchArena, batchArenaCapacity };
+        detail::DrawListReplay<Device> replay{ device, ctx, resources, batchArena, batchArenaCapacity, state };
         replay.run(first, last);
     }
 

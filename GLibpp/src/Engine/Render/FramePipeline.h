@@ -20,6 +20,7 @@
 #include "DeviceTargetBase.h"
 
 #include "ResourceManager.h"
+#include "Log.h"
 #include "LogicSnapshot.h"
 #include "ZeroAllocStateHistory.h"
 #include "SnapshotInterpolation.h"
@@ -84,7 +85,8 @@ namespace GLibpp::Render {
         using LogicStateHistory = Core::ZeroAllocStateHistory<Snapshot, kInterpHistoryDepth>;
 
         // kapacitu command listu urcuje hra (nejhorsi pripad jejiho snimku);
-        // pri preteceni DrawList v release tise zahazuje
+        // pri preteceni DrawList v Debug zastavi assert, v Release commandy
+        // navic zahodi a step to jednou nahlasi
         static constexpr size_t kDrawListCapacity = Game::kDrawListCapacity;
 
         Device& device;
@@ -116,6 +118,12 @@ namespace GLibpp::Render {
 
         // uploadResources uz probehlo (hlida poradi volani)
         bool uploaded = false;
+
+        // preteceni draw listu uz bylo nahlaseno (hlasi se jen prvni)
+        bool overflowReported = false;
+        // co si prehrani drzi mezi snimky: chyby hry, ktere uz nahlasilo
+        // (jednou za beh), a nepovedene zmeny rozmeru obrazu zachyceni
+        SubmitState submitState;
 
         // command list - plni ho hra (buildDrawList), prehrava se do zarizeni
         // (reuse, zadne alokace za behu)
@@ -226,7 +234,10 @@ namespace GLibpp::Render {
         //     Michaji se jen stavy, ktere skutecne prisly; jediny stav se
         //     pouzije tak, jak je, a bez stavu se kresli vychozi stav hry.
         //  3. Hra ze stavu postavi draw list (dostane prazdny seznam a
-        //     frameInfo()) a ten se prehraje do zarizeni.
+        //     frameInfo()) a ten se prehraje do zarizeni. Commandy nad
+        //     kapacitu (Game::kDrawListCapacity) jsou chyba hry: v Debug
+        //     assert, v Release se zahodi, prehraje se, co se veslo, a prvni
+        //     takovy snimek se nahlasi (Core::Log).
         //
         // Na obrazovku nic neposila a neceka. Vraci, co zjistil.
         // Predpoklad: uploadResources uz probehlo (v Debug assert) - bez nej
@@ -276,10 +287,21 @@ namespace GLibpp::Render {
             drawList.reset();
             game.buildDrawList(drawList, stateInterpolated, frameInfo());
 
+            // hra emitovala vic, nez se vejde: v Debug uz to zastavil assert,
+            // v Release se prehraje, co se veslo, a nahlasi se to jednou za beh
+            if (drawList.dropped() > 0 && !overflowReported)
+            {
+                overflowReported = true;
+                Core::Log::error("snimek %u: hra vytvorila vic commandu, nez se vejde do draw listu "
+                                 "(kapacita %zu, zahozeno %zu) - zvys kDrawListCapacity; "
+                                 "dalsi preteceni se nehlasi",
+                                 static_cast<unsigned>(info.frameIndex), kDrawListCapacity, drawList.dropped());
+            }
+
             // prehrani vcetne slucovani souvislych useku DrawMesh do davek
             // (DrawListSubmit.h, kontrakt je u deklarace)
             Render::submitDrawList(device, ctx, drawList.begin(), drawList.end(),
-                                   resources, batchArena, std::size(batchArena));
+                                   resources, batchArena, std::size(batchArena), submitState);
 
             return info;
         }

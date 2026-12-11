@@ -37,7 +37,8 @@ namespace GLibpp::Render {
     //     Nejvetsi pocet commandu jednoho snimku (konstanta pri prekladu,
     //     aspon 1).
     //     Renderer podle ni dimenzuje draw list i pracovni pole pro davky.
-    //     Command nad kapacitu se zahodi (v Debug assert).
+    //     Command nad kapacitu je chyba hry: v Debug assert, v Release se
+    //     zahodi a prvni takovy snimek se nahlasi (Core::Log).
     //
     //   void buildDrawList(DrawList<Device, kDrawListCapacity>& out,
     //                      const State& state, const FrameInfo<Device>& frame) const

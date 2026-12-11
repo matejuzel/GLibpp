@@ -17,6 +17,11 @@
 // pri nemoznem rozmeru opravdu hodi a puvodni target necha byt, overuje
 // posledni cast.
 //
+// Stejne zarizeni slouzi i pro plny draw list (Stabilita-5): test si assert
+// porusenych kontraktu vypne (ScopedContractAssertsOff), takze vidi chovani
+// z Release - commandy navic se zahodi a zapocitaji a FramePipeline to
+// jednou nahlasi.
+//
 // Pozn.: kdyby vyjimka z noexcept funkce prece jen vysla ven, testovaci
 // program skonci (std::terminate) - i to je neuspech.
 
@@ -46,6 +51,7 @@
 #include "FramePipeline.h"
 #include "LogicSnapshot.h"
 #include "Log.h"
+#include "Contract.h"
 #include "MeshFactory.h"
 
 #include "TestRunner.h"
@@ -155,6 +161,8 @@ namespace DeviceFailuresTest {
             return targets.get(h);
         }
 
+        bool targetIsValidImpl(TargetHandle h) const noexcept { return targets.isValid(h); }
+
         void drawMeshImpl(const Context&, Assets::MeshHandle, const Mtx4&, const Render::Color&, bool)
         {
             if (shouldFail(fail.draw, fail.drawsLeft)) throwFailure("testovaci selhani kresleni");
@@ -162,8 +170,13 @@ namespace DeviceFailuresTest {
         }
 
         void drawAxisImpl(const Context&, const Mtx4&) {}
-        void clearImpl(const Context&) noexcept {}
+        void clearImpl(const Context&) noexcept { ++clears; }
         Context createContextImpl() noexcept { return Context{}; }
+
+    public:
+        int clears = 0;        // kolik commandu Clear se prehralo
+
+    private:
 
         void meshRegisterImpl(Assets::MeshHandle, const Geometry::Mesh&)
         {
@@ -175,6 +188,10 @@ namespace DeviceFailuresTest {
             if (fail.upload) throw std::bad_alloc();
         }
     };
+
+}
+
+namespace DeviceFailuresTest {
 
     // ---- hra pro FramePipeline: nic nekresli ----
     struct EmptyState {
@@ -192,6 +209,24 @@ namespace DeviceFailuresTest {
     };
 
     using FailingPipeline = Render::FramePipeline<FailingDevice, EmptyGame<FailingDevice>>;
+
+    // ---- hra, ktera vytvori zadany pocet commandu (Clear) ----
+    struct CountingGame {
+        using State = EmptyState;
+        static constexpr size_t kDrawListCapacity = 4;
+
+        int commands = 0;             // kolik commandu vytvori pristi snimek (meni test)
+        bool unknownTarget = false;   // snimek navaze target, ktery zarizeni nezna (chyba hry)
+
+        void buildDrawList(Render::DrawList<FailingDevice, kDrawListCapacity>& out, const EmptyState&,
+                           const Render::FrameInfo<FailingDevice>&) const
+        {
+            if (unknownTarget) out.setFramebuffer(FailingDevice::TargetHandle{ 40, 0 });
+            for (int i = 0; i < commands; ++i) out.clear(Render::Color::Black());
+        }
+    };
+
+    using CountingPipeline = Render::FramePipeline<FailingDevice, CountingGame>;
 
     // ---- hlaseni ----
 
@@ -296,6 +331,25 @@ namespace DeviceFailuresTest {
         check(unknown == FailingDevice::TARGET_INVALID && b.hasSize(color, 8, 8),
             "zmena rozmeru: i jina nez std vyjimka vrati TARGET_INVALID a target zustane");
         check(takeErrors("targetResize", "neznama vyjimka") == 1, "zmena rozmeru: jina nez std vyjimka se nahlasi");
+
+        // Chyba-20: zmena rozmeru obrazu zachyceni ma vlastni radu hlaseni -
+        // selhavajici zachyceni nezakryje selhani okna a naopak
+        fail.nonStd = false;
+        fail.colorTarget = false;
+        b.device.targetResize(color, 8, 8);
+        drainLog();
+        fail.colorTarget = true;
+        const auto captured = b.device.captureTargetResize(color, 40, 40);
+        check(captured == FailingDevice::TARGET_INVALID && b.hasSize(color, 8, 8),
+            "zachyceni: nepovedena zmena rozmeru obrazu vrati TARGET_INVALID a target zustane");
+        check(takeErrors("zachyceni: targetResize na 40 x 40", "testovaci selhani") == 1,
+            "zachyceni: selhani zmeny rozmeru obrazu se nahlasi jako zachyceni i s rozmerem");
+        b.device.targetResize(color, 48, 48);
+        check(takeErrors("targetResize na 48 x 48") == 1,
+            "zachyceni: selhani zmeny velikosti okna se nahlasi i behem rady selhani zachyceni");
+        b.device.captureTargetResize(color, 56, 56);
+        b.device.targetResize(color, 64, 64);
+        check(takeErrors("") == 0, "zachyceni: opakovana selhani v obou radach se znovu nehlasi");
     }
 
     // ---- 3) kresleni za behu ----
@@ -452,7 +506,75 @@ namespace DeviceFailuresTest {
         check(uploadThrew, "FramePipeline: kdyz zarizeni asset nenahraje, uploadResources vyhodi vyjimku");
     }
 
-    // ---- 5) skutecne DIB zarizeni ----
+    // ---- 5) plny draw list (chovani z Release, Stabilita-5) ----
+    void testDrawListOverflow()
+    {
+        // plny seznam je chyba hry: v Debug assert, test chce videt Release
+        // (samotny vypinac hlida test_contract.cpp)
+        Core::ScopedContractAssertsOff releaseBehaviour;
+
+        // samotny seznam: co se nevejde, zahodi a zapocita. Za seznamem lezi
+        // strazni hodnota - zapis za konec pole by ji prepsal.
+        {
+            struct Guarded {
+                Render::DrawList<FailingDevice, 2> list;
+                uint32_t guard = 0xC0FFEEu;
+            } g;
+            auto& list = g.list;
+            list.clear(Render::Color::Black());
+            list.setShader(Render::FragmentShaderId::Solid);
+            list.drawAxis(Mtx4::Identity());
+            check(list.size() == 2 && g.guard == 0xC0FFEEu,
+                "draw list: prvni command navic se nezapise (velikost i pamet za seznamem zustanou)");
+            list.clear(Render::Color::White());
+            const bool kept = list.size() == 2
+                && list.begin()[0].kind == Render::DrawList<FailingDevice, 2>::Kind::Clear
+                && list.begin()[1].kind == Render::DrawList<FailingDevice, 2>::Kind::SetShader;
+            check(kept, "draw list: plny seznam si necha prvni commandy a dalsi nepridava");
+            check(list.dropped() == 2, "draw list: zahozene commandy se zapocitaji");
+            list.reset();
+            check(list.size() == 0 && list.dropped() == 0, "draw list: reset vynuluje i pocet zahozenych");
+        }
+
+        // krok snimku: prehraje, co se veslo, a preteceni nahlasi jednou za beh
+        Bench b;
+        Assets::ResourceManager resources;
+        CountingGame game;
+        Core::LogicSnapshotBuffer<EmptyState> states;
+        CountingPipeline pipeline(b.device, resources, game, states, 60.0, 16, 16);
+        pipeline.uploadResources();
+        drainLog();
+
+        game.commands = int(CountingGame::kDrawListCapacity);
+        pipeline.step(0.0);
+        check(b.device.clears == 4 && takeErrors("") == 0, "snimek: plny, ale nepreteceny draw list se nehlasi");
+
+        b.device.clears = 0;
+        game.commands = int(CountingGame::kDrawListCapacity) + 3;
+        pipeline.step(0.0);
+        check(b.device.clears == 4, "snimek: z precteneho draw listu se prehraje, co se veslo");
+        check(takeErrors("snimek 2", "kapacita 4, zahozeno 3") == 1,
+            "snimek: preteceni se nahlasi i s cislem snimku, kapacitou a poctem zahozenych");
+
+        pipeline.step(0.0);
+        check(takeErrors("") == 0, "snimek: dalsi preteceni se uz nehlasi");
+
+        game.commands = 1;
+        b.device.clears = 0;
+        pipeline.step(0.0);
+        check(b.device.clears == 1, "snimek: po preteceni se dalsi snimek prehraje cely (seznam se vyprazdni)");
+
+        // chyba hry v draw listu (Stabilita-6), ktera se opakuje kazdy snimek,
+        // se za beh nahlasi jednou: krok si pamatuje, co uz prehrani nahlasilo
+        drainLog();
+        game.commands = 0;
+        game.unknownTarget = true;
+        for (int frame = 0; frame < 3; ++frame) pipeline.step(0.0);
+        check(takeErrors("SetFramebuffer s targetem") == 1,
+            "snimek: chyba hry opakovana kazdy snimek se nahlasi jednou za beh");
+    }
+
+    // ---- 6) skutecne DIB zarizeni ----
     void testDeviceDIB()
     {
         fail.reset();
@@ -502,6 +624,8 @@ namespace GLibppTests {
         DeviceFailuresTest::testDraw();
         section("Selhani zarizeni: FramePipeline");
         DeviceFailuresTest::testFramePipeline();
+        section("Plny draw list (chovani z Release)");
+        DeviceFailuresTest::testDrawListOverflow();
         section("Selhani zarizeni: skutecne DIB");
         DeviceFailuresTest::testDeviceDIB();
     }

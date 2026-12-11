@@ -8,11 +8,18 @@
 # Pouziti (z korene repa):
 #   powershell -NoProfile -ExecutionPolicy Bypass -File GLibppTests\mutace.ps1
 #   ... -Filter "registr"      jen mutace, jejichz nazev obsahuje text
+#   ... -Filter "a:|b: x"      vic textu oddelenych "|" = mutace, ktere obsahuji
+#                              kterykoli z nich (nazvy mutaci "|" neobsahuji)
 #   ... -List                  jen vypise seznam
+#   ... -Check                 jen overi vzory (kazdy Old v souboru presne
+#                              jednou), nic neprelozi ani nezmeni - trva sekundy
 #
-# Trva zhruba 5 s na mutaci (preklad testovaciho projektu). Spoustej pred
-# commitem zmen v otestovanych strukturach a po pridani nove sady testu.
-# Navratovy kod 0 = vsechny mutace zachyceny a puvodni kod prochazi.
+# Trva 5-20 s na mutaci (preklad testovaciho projektu; zmena sdilene hlavicky
+# prelozi vetsinu testu). Kdy co poustet, rika CLAUDE.md ("When a change is
+# done", bod 1): -Check u kazde polozky, nove a zmenene mutace v davce, plny
+# beh jen obcas.
+# Navratovy kod 0 = vsechny mutace zachyceny a puvodni kod prochazi
+# (s -Check: vsechny vzory plati).
 #
 # Pridani mutace: novy zaznam do $mutations. Kazda uprava (Old -> New) musi mit
 # Old v souboru PRESNE JEDNOU; mutace smi mit vic uprav tehoz souboru (Edits).
@@ -22,8 +29,9 @@
 #
 # Skript musi zustat cisty ASCII: Windows PowerShell 5.1 cte .ps1 bez BOM jako ANSI.
 param(
-    [string]$Filter = "",
+    [string[]]$Filter = @(),
     [switch]$List,
+    [switch]$Check,
     [ValidateSet("Debug", "Release")] [string]$Config = "Debug",
     [int]$TimeoutSeconds = 180,
     [int]$BuildTimeoutSeconds = 600,
@@ -66,6 +74,8 @@ $clip = "GLibpp\src\Engine\Render\Backend\Common\ClipTriangle.h"
 $log = "GLibpp\src\Engine\Core\Log.h"
 $logWriter = "GLibpp\src\Engine\Core\LogWriter.h"
 $keymapWin32 = "GLibpp\src\Platform\Win32\KeymapWin32.h"
+$contract = "GLibpp\src\Engine\Core\Contract.h"
+$resourceManager = "GLibpp\src\Engine\Assets\ResourceManager.h"
 
 $mutations = @(
     @{ Name = "triple buffer: publish bez priznaku cerstvosti"; File = $tripleBuffer; Edits = @(
@@ -171,12 +181,12 @@ $mutations = @(
            New = 'r.device.drawMesh(r.ctx, inst.mesh, c.drawMesh.world * inst.localTransform, inst.color, false);' }) },
 
     @{ Name = "draw list: SetDepthbuffer prepise framebuffer"; File = $submit; Edits = @(
-        @{ Old = 'r.ctx.depthbufferHandle = c.target.target;'
-           New = 'r.ctx.framebufferHandle = c.target.target;' }) },
+        @{ Old = 'r.ctx.depthbufferHandle = r.checkedTarget(c.target.target, SubmitMisuse::UnknownDepthbuffer);'
+           New = 'r.ctx.framebufferHandle = r.checkedTarget(c.target.target, SubmitMisuse::UnknownDepthbuffer);' }) },
 
     @{ Name = "draw list: SetFramebuffer prepise depth buffer"; File = $submit; Edits = @(
-        @{ Old = 'r.ctx.framebufferHandle = c.target.target;'
-           New = 'r.ctx.depthbufferHandle = c.target.target;' }) },
+        @{ Old = 'r.ctx.framebufferHandle = r.checkedTarget(c.target.target, SubmitMisuse::UnknownFramebuffer);'
+           New = 'r.ctx.depthbufferHandle = r.checkedTarget(c.target.target, SubmitMisuse::UnknownFramebuffer);' }) },
 
     @{ Name = "draw list: prohozene radky dispatch tabulky (SetShader a SetTexture)"; File = $submit; Edits = @(
         @{ Old = '&DrawListReplay::execSetShader,
@@ -217,20 +227,20 @@ $mutations = @(
            New = 'if (current.height == height) return destination;' }) },
 
     @{ Name = "draw list: zachyceni kopiruje i po neuspesne zmene rozmeru"; File = $submit; Edits = @(
-        @{ Old = 'return device.targetResize(destination, width, height);'
-           New = 'device.targetResize(destination, width, height); return destination;' }) },
+        @{ Old = 'return resized;'
+           New = 'return destination;' }) },
 
     @{ Name = "draw list: zachyceni barvy s prohozenym zdrojem a cilem"; File = $submit; Edits = @(
         @{ Old = 'r.device.targetCopyColor(source, destination);'
            New = 'r.device.targetCopyColor(destination, source);' }) },
 
     @{ Name = "draw list: zachyceni kopiruje texturu samu do sebe"; File = $submit; Edits = @(
-        @{ Old = 'if (destination == source) return Device::TARGET_INVALID;'
-           New = '' }) },
+        @{ Old = 'if (destination == source) [[unlikely]] {'
+           New = 'if (false) {' }) },
 
     @{ Name = "draw list: zachyceni i do staticke textury"; File = $submit; Edits = @(
-        @{ Old = 'if (!resources.textureIsValid(texture) || !resources.textureGet(texture).dynamic)'
-           New = 'if (!resources.textureIsValid(texture))' }) },
+        @{ Old = 'if (!resources.textureGet(texture).dynamic) [[unlikely]] {'
+           New = 'if (false) {' }) },
 
     @{ Name = "draw list: zachyceni neresi chybejici zdroj"; File = $submit; Edits = @(
         @{ Old = 'if (source == Device::TARGET_INVALID) return Device::TARGET_INVALID;'
@@ -1011,32 +1021,155 @@ $mutations = @(
     @{ Name = "klavesy: Q vede na jinou klavesu"; File = $keymapWin32; Edits = @(
         @{ Old = '/* 0x51 */ Core::KEY_Q,'
            New = '/* 0x51 */ Core::KEY_P,' }) },
+    @{ Name = "klavesy: kod mimo tabulku se orizne na dolni bajt"; File = $keymapWin32; Edits = @(
+        @{ Old = 'return vk < sizeof(KEYMAP) / sizeof(KEYMAP[0]) ? KEYMAP[vk] : Core::KEY_UNKNOWN;'
+           New = 'return KEYMAP[vk & 0xFFu];' }) },
+    # mez o jedna vedle (vk <= 256) tu mutaci nema: neprelozi se (static_assert
+    # v KeymapWin32.h), takze ji hlida prekladac a skript by ji vykazal jako NEPLATNA
+
+    # ---- chyby hry na hranici API (Stabilita-6): prehrani draw listu a uloziste ----
+    @{ Name = "kontrakt: cizi handle instance se nenahlasi"; File = $submit; Edits = @(
+        @{ Old = '                        misuse(SubmitMisuse::UnknownInstance, first->drawMesh.instance);'
+           New = '                        ;' }) },
+    @{ Name = "kontrakt: hlasi se i INVALID instance"; File = $submit; Edits = @(
+        @{ Old = '                    if (!(first->drawMesh.instance == Assets::MESH_INSTANCE_HANDLE_INVALID))'
+           New = '                    if (true)' }) },
+    @{ Name = "kontrakt: neznamy target se navaze"; File = $submit; Edits = @(
+        @{ Old = '                misuse(kind, h);
+                return Device::TARGET_INVALID;'
+           New = '                misuse(kind, h);
+                return h;' }) },
+    @{ Name = "kontrakt: neznamy target se nenahlasi"; File = $submit; Edits = @(
+        @{ Old = '                misuse(kind, h);
+                return Device::TARGET_INVALID;'
+           New = '                return Device::TARGET_INVALID;' }) },
+    @{ Name = "kontrakt: neznama textura necha navazanou predchozi"; File = $submit; Edits = @(
+        @{ Old = '                    r.ctx.texture = Assets::TEXTURE_HANDLE_INVALID;
+                    return;'
+           New = '                    return;' }) },
+    @{ Name = "kontrakt: zachyceni do nezname textury se nenahlasi"; File = $submit; Edits = @(
+        @{ Old = '                    misuse(SubmitMisuse::UnknownCaptureTexture, texture);'
+           New = '' }) },
+    @{ Name = "kontrakt: zachyceni do staticke textury se nenahlasi"; File = $submit; Edits = @(
+        @{ Old = '                    misuse(SubmitMisuse::StaticCaptureTexture, texture);'
+           New = '' }) },
+    @{ Name = "kontrakt: zachyceni do sebe se nenahlasi"; File = $submit; Edits = @(
+        @{ Old = '                    misuse(SubmitMisuse::CaptureIntoItself, texture);'
+           New = '' }) },
+    @{ Name = "kontrakt: prehrani si nepamatuje, co nahlasilo"; File = $submit; Edits = @(
+        @{ Old = '                    state.reported |= bit;'
+           New = '' }) },
+    @{ Name = "kontrakt: odpojeny target (INVALID) se hlasi jako chyba hry"; File = $submit; Edits = @(
+        @{ Old = 'if (h == Device::TARGET_INVALID || device.targetIsValid(h)) [[likely]] return h;'
+           New = 'if (device.targetIsValid(h)) [[likely]] return h;' }) },
+    @{ Name = "kontrakt: odpojena textura (INVALID) se hlasi jako chyba hry"; File = $submit; Edits = @(
+        @{ Old = 'if (!(t == Assets::TEXTURE_HANDLE_INVALID) && !r.resources.textureIsValid(t)) [[unlikely]] {'
+           New = 'if (!r.resources.textureIsValid(t)) [[unlikely]] {' }) },
+    @{ Name = "kontrakt: zachyceni do INVALID textury se hlasi jako chyba hry"; File = $submit; Edits = @(
+        @{ Old = 'if (texture == Assets::TEXTURE_HANDLE_INVALID) return Device::TARGET_INVALID;'
+           New = '' }) },
+    @{ Name = "kontrakt: neznamy depth buffer se hlasi jako framebuffer"; File = $submit; Edits = @(
+        @{ Old = 'r.ctx.depthbufferHandle = r.checkedTarget(c.target.target, SubmitMisuse::UnknownDepthbuffer);'
+           New = 'r.ctx.depthbufferHandle = r.checkedTarget(c.target.target, SubmitMisuse::UnknownFramebuffer);' }) },
+    @{ Name = "kontrakt: shader mimo rozsah se navaze"; File = $submit; Edits = @(
+        @{ Old = 'if (static_cast<uint32_t>(id) >= static_cast<uint32_t>(FragmentShaderId::Count)) [[unlikely]] {'
+           New = 'if (false) {' }) },
+    @{ Name = "kontrakt: kontrola shaderu pusti Count"; File = $submit; Edits = @(
+        @{ Old = 'if (static_cast<uint32_t>(id) >= static_cast<uint32_t>(FragmentShaderId::Count)) [[unlikely]] {'
+           New = 'if (static_cast<uint32_t>(id) > static_cast<uint32_t>(FragmentShaderId::Count)) [[unlikely]] {' }) },
+    @{ Name = "kontrakt: vnorena straz po sobe assert zapne"; File = $contract; Edits = @(
+        @{ Old = 'previous(detail::contractAssertsEnabled.exchange(false))'
+           New = 'previous((detail::contractAssertsEnabled.store(false), true))' }) },
+    @{ Name = "kontrakt: snimek nedrzi hlaseni pres snimky"; File = $framePipeline; Edits = @(
+        @{ Old = '            Render::submitDrawList(device, ctx, drawList.begin(), drawList.end(),'
+           New = '            submitState = {};
+            Render::submitDrawList(device, ctx, drawList.begin(), drawList.end(),' }) },
+    @{ Name = "kontrakt: registrace meshe po freeze projde"; File = $resourceManager; Edits = @(
+        @{ Old = 'if (rejected(isFrozen(), Misuse::AfterFreeze, "meshRegister")) return MESH_HANDLE_INVALID;'
+           New = '' }) },
+    @{ Name = "kontrakt: odebrani meshe po freeze projde"; File = $resourceManager; Edits = @(
+        @{ Old = 'if (rejected(isFrozen(), Misuse::AfterFreeze, "meshRemove")) return;'
+           New = '' }) },
+    @{ Name = "kontrakt: registrace instance po freeze projde"; File = $resourceManager; Edits = @(
+        @{ Old = 'if (rejected(isFrozen(), Misuse::AfterFreeze, "meshInstanceRegister")) return MESH_INSTANCE_HANDLE_INVALID;'
+           New = '' }) },
+    @{ Name = "kontrakt: registrace textury po freeze projde"; File = $resourceManager; Edits = @(
+        @{ Old = 'if (rejected(isFrozen(), Misuse::AfterFreeze, "textureRegister")) return TEXTURE_HANDLE_INVALID;'
+           New = '' }) },
+    @{ Name = "kontrakt: instance neplatneho meshe projde"; File = $resourceManager; Edits = @(
+        @{ Old = 'if (rejected(!meshes.isValid(mesh), Misuse::InstanceOfInvalidMesh, "meshInstanceRegister")) return MESH_INSTANCE_HANDLE_INVALID;'
+           New = '' }) },
+    @{ Name = "kontrakt: neplatna textura projde"; File = $resourceManager; Edits = @(
+        @{ Old = 'if (rejected(!texture.isValid(), Misuse::InvalidTextureData, "textureRegister")) return TEXTURE_HANDLE_INVALID;'
+           New = '' }) },
+    @{ Name = "kontrakt: uloziste hlasi kazde poruseni"; File = $resourceManager; Edits = @(
+        @{ Old = 'if ((reported.fetch_or(bit, std::memory_order_relaxed) & bit) == 0) {'
+           New = 'if (true) {' }) },
+    @{ Name = "kontrakt: freeze registraci nezakaze"; File = $resourceManager; Edits = @(
+        @{ Old = 'frozen.store(true, std::memory_order_release);'
+           New = '' }) },
+
+    # ---- plny draw list (Stabilita-5): DrawList a FramePipeline ----
+    @{ Name = "draw list: preteceni se nezapocita"; File = $drawCommand; Edits = @(
+        @{ Old = '                ++droppedCount;'
+           New = '' }) },
+    @{ Name = "draw list: reset nevynuluje zahozene"; File = $drawCommand; Edits = @(
+        @{ Old = 'void reset() noexcept { count = 0; droppedCount = 0; }'
+           New = 'void reset() noexcept { count = 0; }' }) },
+    @{ Name = "draw list: plny seznam zapise o jeden command navic"; File = $drawCommand; Edits = @(
+        @{ Old = 'if (count >= N) {'
+           New = 'if (count > N) {' }) },
+    @{ Name = "kontrakt: assert porusenych kontraktu vychozi vypnuty"; File = $contract; Edits = @(
+        @{ Old = 'inline std::atomic<bool> contractAssertsEnabled{ true };'
+           New = 'inline std::atomic<bool> contractAssertsEnabled{ false };' }) },
+    @{ Name = "kontrakt: straz testu assert nevrati"; File = $contract; Edits = @(
+        @{ Old = '~ScopedContractAssertsOff() { detail::contractAssertsEnabled.store(previous); }'
+           New = '~ScopedContractAssertsOff() {}' }) },
+    @{ Name = "kontrakt: assert s obracenou podminkou vypnuti"; File = $contract; Edits = @(
+        @{ Old = 'assert(((cond) || !::GLibpp::Core::contractAssertsEnabled()) && msg)'
+           New = 'assert(((cond) || ::GLibpp::Core::contractAssertsEnabled()) && msg)' }) },
+    @{ Name = "snimek: hlaseni preteceni uvadi velikost misto zahozenych"; File = $framePipeline; Edits = @(
+        @{ Old = 'kDrawListCapacity, drawList.dropped());'
+           New = 'kDrawListCapacity, drawList.size());' }) },
+    @{ Name = "snimek: preteceni draw listu se nenahlasi"; File = $framePipeline; Edits = @(
+        @{ Old = 'if (drawList.dropped() > 0 && !overflowReported)'
+           New = 'if (false)' }) },
+    @{ Name = "snimek: preteceni draw listu se hlasi kazdy snimek"; File = $framePipeline; Edits = @(
+        @{ Old = '                overflowReported = true;'
+           New = '' }) },
+    @{ Name = "snimek: hlasi se i plny, ale nepreteceny draw list"; File = $framePipeline; Edits = @(
+        @{ Old = 'if (drawList.dropped() > 0 && !overflowReported)'
+           New = 'if (drawList.size() >= kDrawListCapacity && !overflowReported)' }) },
 
     # ---- selhani zarizeni (Chyba-3): DeviceBase a FramePipeline ----
     @{ Name = "selhani: targetCreate vyjimku spolkne"; File = $deviceBase; Edits = @(
         @{ Old = 'return static_cast<DerivedDevice*>(this)->targetCreateImpl(descriptor);'
            New = 'try { return static_cast<DerivedDevice*>(this)->targetCreateImpl(descriptor); } catch (...) { return TARGET_INVALID; }' }) },
     @{ Name = "selhani: targetResize pusti vyjimku ven"; File = $deviceBase; Edits = @(
-        @{ Old = 'catch (const std::exception& e) { reportRuntimeFailure(resizeFailing, resizeOperation(width, height).text, e.what()); }'
+        @{ Old = 'catch (const std::exception& e) { reportRuntimeFailure(failing, resizeOperation(operation, width, height).text, e.what()); }'
            New = 'catch (const std::exception&) { throw; }' }) },
     @{ Name = "selhani: targetResize selhani nenahlasi"; File = $deviceBase; Edits = @(
-        @{ Old = 'catch (const std::exception& e) { reportRuntimeFailure(resizeFailing, resizeOperation(width, height).text, e.what()); }'
+        @{ Old = 'catch (const std::exception& e) { reportRuntimeFailure(failing, resizeOperation(operation, width, height).text, e.what()); }'
            New = 'catch (const std::exception&) {}' }) },
     @{ Name = "selhani: targetResize pusti jinou nez std vyjimku ven"; File = $deviceBase; Edits = @(
-        @{ Old = 'catch (...) { reportRuntimeFailure(resizeFailing, resizeOperation(width, height).text, "neznama vyjimka"); }'
+        @{ Old = 'catch (...) { reportRuntimeFailure(failing, resizeOperation(operation, width, height).text, "neznama vyjimka"); }'
            New = '' }) },
     @{ Name = "selhani: hlaseni o zmene rozmeru bez rozmeru"; File = $deviceBase; Edits = @(
-        @{ Old = '"targetResize na %u x %u"'
-           New = '"targetResize"' }) },
+        @{ Old = '"%s na %u x %u"'
+           New = '"%s"' }) },
     @{ Name = "selhani: drawMesh pusti jinou nez std vyjimku ven"; File = $deviceBase; Edits = @(
         @{ Old = 'catch (...) { reportRuntimeFailure(drawFailing, "drawMesh", "neznama vyjimka"); }'
            New = '' }) },
     @{ Name = "selhani: drawMeshBatch pusti jinou nez std vyjimku ven"; File = $deviceBase; Edits = @(
         @{ Old = 'catch (...) { reportRuntimeFailure(drawFailing, "drawMeshBatch", "neznama vyjimka"); }'
            New = '' }) },
+    @{ Name = "selhani: uspesne drawMesh neukonci radu selhani"; File = $deviceBase; Edits = @(
+        @{ Old = '                static_cast<DerivedDevice*>(this)->drawMeshImpl(ctx, h, transform, color, wiredFlag);
+                if (drawFailing) [[unlikely]] drawFailing = false;   // bezna cesta jen cte, nezapisuje'
+           New = '                static_cast<DerivedDevice*>(this)->drawMeshImpl(ctx, h, transform, color, wiredFlag);' }) },
     @{ Name = "selhani: uspesna davka neukonci radu selhani"; File = $deviceBase; Edits = @(
         @{ Old = '                static_cast<DerivedDevice*>(this)->drawMeshBatchImpl(ctx, h, items, count, wiredFlag);
-                drawFailing = false;'
+                if (drawFailing) [[unlikely]] drawFailing = false;'
            New = '                static_cast<DerivedDevice*>(this)->drawMeshBatchImpl(ctx, h, items, count, wiredFlag);' }) },
     @{ Name = "selhani: snimek nevrati povedeny target na rozmer nepovedeneho"; File = $framePipeline; Edits = @(
         @{ Old = 'device.targetResize(colorOk ? framebufferHandle : depthbufferHandle, oldWidth, oldHeight);'
@@ -1048,8 +1181,8 @@ $mutations = @(
         @{ Old = 'color.height < depth.height ? color.height : depth.height);'
            New = 'color.height);' }) },
     @{ Name = "selhani: uspech zmeny rozmeru neukonci radu selhani"; File = $deviceBase; Edits = @(
-        @{ Old = 'if (result != TARGET_INVALID) resizeFailing = false;'
-           New = 'if (false) resizeFailing = false;' }) },
+        @{ Old = 'if (result != TARGET_INVALID) failing = false;'
+           New = 'if (false) failing = false;' }) },
     @{ Name = "selhani: rada selhani se hlasi pokazde"; File = $deviceBase; Edits = @(
         @{ Old = '            if (!failing)
                 Core::Log::error('
@@ -1061,6 +1194,26 @@ $mutations = @(
     @{ Name = "selhani: drawMeshBatch pusti vyjimku ven"; File = $deviceBase; Edits = @(
         @{ Old = 'catch (const std::exception& e) { reportRuntimeFailure(drawFailing, "drawMeshBatch", e.what()); }'
            New = 'catch (const std::exception&) { throw; }' }) },
+    @{ Name = "selhani: zachyceni sdili radu hlaseni s oknem"; File = $deviceBase; Edits = @(
+        @{ Old = 'return resizeReported(captureResizeFailing, "zachyceni: targetResize", target_h, width, height);'
+           New = 'return resizeReported(resizeFailing, "zachyceni: targetResize", target_h, width, height);' }) },
+    @{ Name = "zachyceni: nepovedena zmena rozmeru se zkousi kazdy snimek"; File = $submit; Edits = @(
+        @{ Old = 'if (failed && failed->width == width && failed->height == height) return Device::TARGET_INVALID;'
+           New = '' }) },
+    @{ Name = "zachyceni: uspech nepovedeny pokus nezapomene"; File = $submit; Edits = @(
+        @{ Old = '                else if (failed) {
+                    *failed = {};
+                }'
+           New = '' }) },
+    @{ Name = "zachyceni: nepovedeny pokus se nezapamatuje"; File = $submit; Edits = @(
+        @{ Old = '                    *failed = { texture, width, height };'
+           New = '' }) },
+    @{ Name = "zachyceni: pamet selhani neni svazana s texturou"; File = $submit; Edits = @(
+        @{ Old = '                if (f.texture == texture) return &f;'
+           New = '                if (!(f.texture == Assets::TEXTURE_HANDLE_INVALID)) return &f;' }) },
+    @{ Name = "zachyceni: novy zaznam vzdy do prvniho mista"; File = $submit; Edits = @(
+        @{ Old = '            if (CaptureFailure* empty = findCaptureFailure(Assets::TEXTURE_HANDLE_INVALID)) return *empty;'
+           New = '            return captureFailures[0];' }) },
     @{ Name = "selhani: kresleni a zmena rozmeru sdileji radu"; File = $deviceBase; Edits = @(
         @{ Old = 'reportRuntimeFailure(drawFailing, "drawMesh", e.what());'
            New = 'reportRuntimeFailure(resizeFailing, "drawMesh", e.what());' }) },
@@ -1081,6 +1234,32 @@ $exe = Join-Path $repoRoot "x64\$Config\GLibppTests.exe"
 $backupDir = Join-Path $env:TEMP "glibpp-mutace"
 $utf8 = New-Object System.Text.UTF8Encoding $false   # BOM zustava soucasti textu, bajty se nemeni
 
+# Zapis souboru, ktery chvili zkousi znovu, kdyz ho prave drzi jiny proces
+# (antivir, IDE, ctenar): bez toho by jeden okamzik zamku nechal zdrojak
+# zmutovany az do dalsiho spusteni skriptu.
+function Write-BytesRetry([string]$path, [byte[]]$bytes) {
+    for ($attempt = 1; ; $attempt++) {
+        try { [System.IO.File]::WriteAllBytes($path, $bytes); return }
+        catch [System.IO.IOException] {
+            if ($attempt -ge 50) { throw }
+            Start-Sleep -Milliseconds 100
+        }
+    }
+}
+
+# Cteni, ktere nebrani jinemu procesu v zapisu (pro -Check vedle plneho behu).
+function Read-BytesShared([string]$path) {
+    $share = [System.IO.FileShare]::ReadWrite -bor [System.IO.FileShare]::Delete
+    $stream = [System.IO.File]::Open($path, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, $share)
+    try {
+        $bytes = New-Object byte[] $stream.Length
+        $read = 0
+        while ($read -lt $bytes.Length) { $read += $stream.Read($bytes, $read, $bytes.Length - $read) }
+        return ,$bytes
+    }
+    finally { $stream.Dispose() }
+}
+
 function Get-Hash([byte[]]$bytes) {
     $sha = [System.Security.Cryptography.SHA256]::Create()
     try { return [System.BitConverter]::ToString($sha.ComputeHash($bytes)) } finally { $sha.Dispose() }
@@ -1089,8 +1268,9 @@ function Get-Hash([byte[]]$bytes) {
 # ---- zotaveni po prerusenem behu (pred cimkoli jinym, i pred -List) ----
 # Zaloha, ktera tu zbyla, je puvodni obsah souboru. Obnovi se JEN tehdy, kdyz
 # soubor porad obsahuje presne tu mutaci, kterou tam skript nechal - jinak by
-# se prepsaly zmeny, ktere nekdo mezitim udelal.
-if (Test-Path $backupDir) {
+# se prepsaly zmeny, ktere nekdo mezitim udelal. S -Check se vynecha: ten nic
+# nemeni, a tak smi bezet i soubezne s plnym behem (zalohy patri jemu).
+if (-not $Check -and (Test-Path $backupDir)) {
     foreach ($b in @(Get-ChildItem $backupDir -Filter "*.zaloha")) {
         $pathFile = $b.FullName + ".cesta"
         $hashFile = $b.FullName + ".mutovano"
@@ -1101,7 +1281,7 @@ if (Test-Path $backupDir) {
         $target = [System.IO.File]::ReadAllText($pathFile)
         $expected = [System.IO.File]::ReadAllText($hashFile)
         if ((Test-Path $target) -and ((Get-Hash ([System.IO.File]::ReadAllBytes($target))) -eq $expected)) {
-            [System.IO.File]::WriteAllBytes($target, [System.IO.File]::ReadAllBytes($b.FullName))
+            Write-BytesRetry $target ([System.IO.File]::ReadAllBytes($b.FullName))
             Write-Output "POZOR: obnoven soubor po prerusenem behu: $target"
             Remove-Item $b.FullName, $pathFile, $hashFile
         }
@@ -1113,13 +1293,54 @@ if (Test-Path $backupDir) {
     }
 }
 
-if ($Filter -ne "") { $mutations = @($mutations | Where-Object { $_.Name -like "*$Filter*" }) }
+$Filter = @($Filter | ForEach-Object { $_ -split "\|" } | ForEach-Object { $_.Trim() } | Where-Object { $_ -ne "" })
+if ($Filter.Count -gt 0) {
+    $mutations = @($mutations | Where-Object { $name = $_.Name; @($Filter | Where-Object { $name -like "*$_*" }).Count -gt 0 })
+}
 
 if ($List) {
     $mutations | ForEach-Object { "{0,-66} {1}" -f $_.Name, $_.File }
     exit 0
 }
-if ($mutations.Count -eq 0) { Write-Output "Zadna mutace neodpovida filtru '$Filter'"; exit 1 }
+if ($mutations.Count -eq 0) { Write-Output ("Zadna mutace neodpovida filtru '{0}'" -f ($Filter -join "', '")); exit 1 }
+
+# Zmutovany text souboru, nebo $null, kdyz nektery vzor neni v textu presne jednou.
+function Get-MutatedText([string]$text, $edits) {
+    $crlf = $text.Contains("`r`n")
+    $mutated = $text
+    foreach ($e in $edits) {
+        # zdrojaky maji CRLF nebo LF podle checkoutu - vzor se prizpusobi souboru
+        $old = $e.Old -replace "`r`n", "`n"
+        $new = $e.New -replace "`r`n", "`n"
+        if ($crlf) { $old = $old -replace "`n", "`r`n"; $new = $new -replace "`n", "`r`n" }
+
+        $first = $mutated.IndexOf($old, [System.StringComparison]::Ordinal)
+        $second = -1
+        if ($first -ge 0) { $second = $mutated.IndexOf($old, $first + 1, [System.StringComparison]::Ordinal) }
+        if ($first -lt 0 -or $second -ge 0) { return $null }
+
+        $mutated = $mutated.Substring(0, $first) + $new + $mutated.Substring($first + $old.Length)
+    }
+    return $mutated
+}
+
+# ---- -Check: jen platnost vzoru, bez prekladu a bez zmeny souboru ----
+# Cte tak, aby nebranil zapisu: smi bezet vedle plneho behu (ten pak ale muze
+# mit nektery soubor prave zmutovany a -Check ho ohlasi jako NEPLATNA).
+if ($Check) {
+    $invalid = 0
+    foreach ($m in $mutations) {
+        $text = $utf8.GetString((Read-BytesShared (Join-Path $repoRoot $m.File)))
+        if ($null -eq (Get-MutatedText $text $m.Edits)) {
+            Write-Output ("NEPLATNA    | {0} | vzor neni v souboru presne jednou - mutaci je treba opravit" -f $m.Name)
+            $invalid++
+        }
+    }
+    if ($invalid -eq 0) { Write-Output ("PASS: vsech {0} mutaci ma platne vzory" -f $mutations.Count); exit 0 }
+    Write-Output ("FAIL: {0} z {1} mutaci ma neplatny vzor" -f $invalid, $mutations.Count)
+    exit 1
+}
+
 if (-not (Test-Path $MSBuild)) { Write-Output "FAIL: MSBuild nenalezen: $MSBuild (predej -MSBuild)"; exit 1 }
 
 New-Item -ItemType Directory -Force $backupDir | Out-Null
@@ -1182,25 +1403,10 @@ foreach ($m in $mutations) {
     $path = Join-Path $repoRoot $m.File
     $original = [System.IO.File]::ReadAllBytes($path)
     $text = $utf8.GetString($original)
-    $crlf = $text.Contains("`r`n")
 
     # vsechny upravy mutace nad textem; kazdy vzor musi sedet presne jednou
-    $mutated = $text
-    $valid = $true
-    foreach ($e in $m.Edits) {
-        # zdrojaky maji CRLF nebo LF podle checkoutu - vzor se prizpusobi souboru
-        $old = $e.Old -replace "`r`n", "`n"
-        $new = $e.New -replace "`r`n", "`n"
-        if ($crlf) { $old = $old -replace "`n", "`r`n"; $new = $new -replace "`n", "`r`n" }
-
-        $first = $mutated.IndexOf($old, [System.StringComparison]::Ordinal)
-        $second = -1
-        if ($first -ge 0) { $second = $mutated.IndexOf($old, $first + 1, [System.StringComparison]::Ordinal) }
-        if ($first -lt 0 -or $second -ge 0) { $valid = $false; break }
-
-        $mutated = $mutated.Substring(0, $first) + $new + $mutated.Substring($first + $old.Length)
-    }
-    if (-not $valid) {
+    $mutated = Get-MutatedText $text $m.Edits
+    if ($null -eq $mutated) {
         Write-Output ("NEPLATNA    | {0} | vzor neni v souboru presne jednou - mutaci je treba opravit" -f $m.Name)
         $caughtAll = $false
         continue
@@ -1216,7 +1422,7 @@ foreach ($m in $mutations) {
     [System.IO.File]::WriteAllBytes($backup, $original)
 
     try {
-        [System.IO.File]::WriteAllBytes($path, $mutatedBytes)
+        Write-BytesRetry $path $mutatedBytes
 
         if ((Invoke-Build) -ne 0) {
             # mutace, ktera se neprelozi, nic nedokazuje - je treba ji prepsat
@@ -1239,7 +1445,7 @@ foreach ($m in $mutations) {
         }
     }
     finally {
-        [System.IO.File]::WriteAllBytes($path, $original)
+        Write-BytesRetry $path $original
         Remove-Item $backup, ($backup + ".cesta"), ($backup + ".mutovano") -ErrorAction SilentlyContinue
     }
 }

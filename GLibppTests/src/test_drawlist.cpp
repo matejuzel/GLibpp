@@ -25,8 +25,11 @@
 #include "MeshFactory.h"
 #include "ResourceManager.h"
 #include "StableRegistry.h"
+#include "Contract.h"
+#include "Log.h"
 
 #include <cmath>
+#include <cstring>
 #include <string>
 #include <vector>
 
@@ -51,6 +54,24 @@ namespace {
     bool sameColor(const Color& a, const Color& b)
     {
         return a.r == b.r && a.g == b.g && a.b == b.b && a.a == b.a;
+    }
+
+    // hlaseni chyb hry jdou do globalniho bufferu Core::Log (testy nemaji
+    // vlakno vypisu): pred kontrolou ho vyprazdnit, pak spocitat
+    void drainLog()
+    {
+        Core::LogRecord r;
+        while (Core::Log::buffer().pop(r)) {}
+        Core::Log::buffer().takeDropped();
+    }
+
+    int takeErrors(const char* text)
+    {
+        Core::LogRecord r;
+        int count = 0;
+        while (Core::Log::buffer().pop(r))
+            if (r.level == Core::LogLevel::Error && std::strstr(r.text, text)) ++count;
+        return count;
     }
 
     // ---- falesne zarizeni ----
@@ -132,12 +153,18 @@ namespace {
             return TARGET_INVALID;
         }
 
+        bool targetIsValid(TargetHandle h) const
+        {
+            return h.index < targets.size() && h.generation == 0;
+        }
+
         FakeTarget& targetGet(TargetHandle h)
         {
             return known(h) ? targets[h.index] : noTarget;
         }
 
-        TargetHandle targetResize(TargetHandle h, uint32_t width, uint32_t height)
+        // prehrani meni rozmer jen obrazum zachyceni (captureTargetResize)
+        TargetHandle captureTargetResize(TargetHandle h, uint32_t width, uint32_t height)
         {
             Call c;
             c.type = Call::Type::Resize; c.destination = h; c.width = width; c.height = height;
@@ -488,6 +515,7 @@ namespace {
         FakeDevice device;
         std::string problem;            // prazdne = zarizeni dostalo presne to, co melo
         std::vector<size_t> meshCalls;  // pocty instanci v jednotlivych volanich kresleni meshe
+        Render::SubmitState reports;  // ktere chyby hry prehrani nahlasilo
     };
 
     // Projde zaznam zarizeni proti ocekavani. Volani kresleni meshe s n
@@ -591,7 +619,7 @@ namespace {
         p.device.resizeFails = script.resizeFails;
         FakeDevice::Context ctx;
         Render::submitDrawList(p.device, ctx, script.list.begin(), script.list.end(),
-                               world.res, arena.data(), arenaCapacity);
+                               world.res, arena.data(), arenaCapacity, p.reports);
 
         p.problem = compare(script.events, p.device);
         for (size_t i = arenaCapacity; i < arena.size(); ++i)
@@ -679,7 +707,7 @@ namespace {
             Script s(w);
             s.beginPassWithDepth();
             s.mesh(0, w.a[0]); s.mesh(1, w.a[1]);
-            s.setTexture(TextureHandle{ 3, 1 });
+            s.setTexture(w.texSame);
             s.mesh(2, w.a[0]); s.mesh(3, w.a[1]);
             s.axis(4);
             s.mesh(5, w.a[0]); s.mesh(6, w.a[1]);
@@ -750,6 +778,7 @@ namespace {
             const Played p = play(w, s);
             checkPlayed(p, "depth buffer: odpojeni a opetovne pripojeni vidi kazdy draw spravne");
             check(sizesAre(p, { 2, 1, 1, 2 }), "depth buffer: slucuje se jen tam, kde je pripojeny " + sizesText(p));
+            check(p.reports.reported == 0, "depth buffer: odpojeni (TARGET_INVALID) neni chyba hry - nic se nehlasi");
         }
     }
 
@@ -762,12 +791,27 @@ namespace {
         const MeshInstanceHandle wrongGen{ w.a[0].index, w.a[0].generation + 1 };
 
         {
+            // INVALID je bezny stav (prvni snimky): tise, bez hlaseni
             Script s(w);
             s.beginPassWithDepth();
-            s.mesh(0, never); s.mesh(1, wrongGen);
+            s.mesh(0, never); s.mesh(1, never);
+            const Played p = play(w, s);
+            check(p.problem.empty() && p.device.calls.empty() && p.reports.reported == 0,
+                "neplatny handle: INVALID nevyvola zadne volani zarizeni ani hlaseni");
+        }
+
+        // handle, ktery neni INVALID a nicemu nepatri, je chyba hry: v Debug
+        // by zastavil assert, tady se overuje chovani z Release
+        Core::ScopedContractAssertsOff releaseBehaviour;
+        {
+            Script s(w);
+            s.beginPassWithDepth();
+            s.mesh(0, wrongGen);
             const Played p = play(w, s);
             check(p.problem.empty() && p.device.calls.empty(),
-                "neplatny handle: sam o sobe nevyvola zadne volani zarizeni");
+                "neplatny handle: cizi generace nevyvola zadne volani zarizeni");
+            check(p.reports.reported == (1u << static_cast<uint32_t>(Render::SubmitMisuse::UnknownInstance)),
+                "neplatny handle: cizi generace se nahlasi jako chyba hry (a nic jineho)");
         }
         {
             // na zacatku, uprostred i na konci useku
@@ -775,9 +819,88 @@ namespace {
             s.beginPassWithDepth();
             s.mesh(0, never); s.mesh(1, w.a[0]); s.mesh(2, wrongGen); s.mesh(3, w.a[1]); s.mesh(4, w.a[2]); s.mesh(5, never);
             s.setShader(FragmentShaderId::Solid);
-            s.mesh(6, w.aWire); s.mesh(7, never); s.mesh(8, w.aWire);
+            s.mesh(6, w.aWire); s.mesh(7, wrongGen); s.mesh(8, w.aWire);
             const Played p = play(w, s);
             checkPlayed(p, "neplatny handle: preskoci se a vsechny platne instance kolem nej se vykresli prave jednou");
+        }
+        {
+            // Set* s neznamym targetem: nenavaze se, kresleni az do dalsiho
+            // Set* jde do nicim (zarizeni vidi TARGET_INVALID), pak normalne
+            const TargetHandle unknown{ 40, 0 };
+            Script s(w);
+            s.beginPassWithDepth();
+            s.list.setFramebuffer(unknown);
+            s.list.setDepthbuffer(unknown);
+            s.list.clear(Color(1, 2, 3));
+            s.list.setFramebuffer(kFb);
+            s.list.clear(Color(4, 5, 6));
+            Played p = play(w, s);
+            const bool unbound = p.device.calls.size() == 2
+                && p.device.calls[0].state.framebuffer == FakeDevice::TARGET_INVALID
+                && p.device.calls[0].state.depthbuffer == FakeDevice::TARGET_INVALID
+                && p.device.calls[1].state.framebuffer == kFb;
+            check(unbound && !p.device.unknownTargetUsed,
+                "neznamy target: nenavaze se (zarizeni vidi TARGET_INVALID) a dalsi Set* plati normalne");
+            check(p.reports.wasReported(Render::SubmitMisuse::UnknownFramebuffer)
+                  && p.reports.wasReported(Render::SubmitMisuse::UnknownDepthbuffer),
+                "neznamy target: framebuffer i depth buffer se nahlasi");
+        }
+        {
+            // SetTexture s texturou, ktera neni v ulozisti: nenavaze se
+            const TextureHandle unknown{ 40, 0 };
+            Script s(w);
+            s.beginPassWithDepth();
+            s.list.setTexture(w.texSame);
+            s.list.setTexture(unknown);
+            s.list.clear(Color(1, 2, 3));
+            const Played p = play(w, s);
+            check(p.device.calls.size() == 1 && p.device.calls[0].state.texture == Assets::TEXTURE_HANDLE_INVALID,
+                "neznama textura: nenavaze se (a nezustane ani predchozi)");
+            check(p.reports.reported == (1u << static_cast<uint32_t>(Render::SubmitMisuse::UnknownTexture)),
+                "neznama textura: nahlasi se jako chyba hry");
+        }
+        {
+            // SetShader s id mimo FragmentShaderId: preskoci se, plati predchozi
+            // shader (backend by jinak cetl za koncem sve tabulky shaderu)
+            Script s(w);
+            s.beginPassWithDepth();
+            s.setShader(FragmentShaderId::Solid);
+            s.list.setShader(FragmentShaderId::Count);
+            s.mesh(0, w.aWire);
+            s.list.setShader(static_cast<FragmentShaderId>(200));
+            s.mesh(1, w.aWire);
+            const Played p = play(w, s);
+            checkPlayed(p, "neznamy shader: command se preskoci a kresleni vidi predchozi shader");
+            check(p.reports.reported == (1u << static_cast<uint32_t>(Render::SubmitMisuse::UnknownShader)),
+                "neznamy shader: nahlasi se jako chyba hry");
+        }
+        {
+            // zachyceni do textury, ktera neni v ulozisti
+            Script s(w);
+            s.beginPassWithDepth();
+            s.list.copyColor(TextureHandle{ 40, 0 });
+            const Played p = play(w, s);
+            check(p.device.calls.empty()
+                  && p.reports.reported == (1u << static_cast<uint32_t>(Render::SubmitMisuse::UnknownCaptureTexture)),
+                "zachyceni do nezname textury: nic se nekopiruje a nahlasi se jako chyba hry");
+        }
+        {
+            // tataz chyba v kazdem snimku se nahlasi jen jednou za beh:
+            // SubmitState drzi volajici pres snimky
+            drainLog();
+            Script s(w);
+            s.beginPassWithDepth();
+            s.mesh(0, wrongGen); s.mesh(1, wrongGen);
+            Render::SubmitState reports;
+            FakeDevice device;
+            setupImages(w, device);
+            MeshDrawItem arena[Script::kCapacity];
+            for (int frame = 0; frame < 3; ++frame) {
+                FakeDevice::Context ctx;
+                Render::submitDrawList(device, ctx, s.list.begin(), s.list.end(), w.res, arena, std::size(arena), reports);
+            }
+            check(takeErrors("DrawMesh s handlem instance") == 1,
+                "neplatny handle: hlaseni nese druh chyby a za tri snimky prijde jedno");
         }
     }
 
@@ -799,7 +922,7 @@ namespace {
         s.setViewport(Viewport{ 0, 0, 640, 480 });
         s.clear(Color(10, 20, 30));
         s.setShader(FragmentShaderId::TexturedLit);
-        s.setTexture(TextureHandle{ 5, 2 });
+        s.setTexture(w.texSmall);
         s.mesh(0, w.a[0]);
         s.axis(1);
 
@@ -813,6 +936,7 @@ namespace {
 
         const Played p = play(w, s);
         checkPlayed(p, "stav: kazde kresleni i clear vidi presne stav nastaveny pred nim");
+        check(p.reports.reported == 0, "stav: platny stav ani odpojena textura (INVALID) se nehlasi");
 
         // nezavisle na Scriptu: projekce * view, ne naopak
         bool vpOk = false;
@@ -957,6 +1081,8 @@ namespace {
             const Played p = play(w, s);
             check(p.problem.empty() && p.device.calls.empty(),
                 "zachyceni: do textury, kterou zarizeni nezna, se nic nekopiruje ani nemeni");
+            check(p.reports.reported == 0,
+                "zachyceni: textura bez obrazu v zarizeni a INVALID nejsou chyba hry (bez hlaseni)");
         }
         {
             // staticka textura: zarizeni pro ni obraz ma (a jineho rozmeru nez
@@ -965,18 +1091,24 @@ namespace {
             s.beginPassWithDepth();
             s.copyColor(w.texStatic);
             s.copyDepthGray(w.texStatic);
+            Core::ScopedContractAssertsOff releaseBehaviour;   // chyba hry: v Debug assert
             const Played p = play(w, s);
             check(p.problem.empty() && p.device.calls.empty(),
                 "zachyceni: do staticke textury se nic nekopiruje a jeji obraz se nemeni");
+            check(p.reports.reported == (1u << static_cast<uint32_t>(Render::SubmitMisuse::StaticCaptureTexture)),
+                "zachyceni: do staticke textury se nahlasi jako chyba hry");
         }
         {
             // textura navazana jako framebuffer a zachytavana do sebe same
             Script s(w);
             s.setFramebuffer(kImageSame);
             s.copyColor(w.texSame);
+            Core::ScopedContractAssertsOff releaseBehaviour;   // chyba hry: v Debug assert
             const Played p = play(w, s);
             check(p.problem.empty() && p.device.calls.empty(),
                 "zachyceni: obraz textury se sam do sebe nekopiruje");
+            check(p.reports.reported == (1u << static_cast<uint32_t>(Render::SubmitMisuse::CaptureIntoItself)),
+                "zachyceni: do sebe sama se nahlasi jako chyba hry");
         }
         {
             // zmena rozmeru se nepovede -> kopie se neprovede
@@ -988,6 +1120,67 @@ namespace {
             checkPlayed(p, "zachyceni: kdyz zmena rozmeru selze, nekopiruje se");
             check(countCalls(p.device, Call::Type::CopyColor) == 0 && countCalls(p.device, Call::Type::Resize) == 1,
                 "zachyceni: ... zarizeni dostalo jen pokus o zmenu rozmeru");
+        }
+        {
+            // Chyba-20: nepovedena zmena rozmeru se pri tomze rozmeru zdroje
+            // neopakuje kazdy snimek - znovu az po zmene rozmeru zdroje;
+            // po uspechu se zapomene. Stav drzi volajici pres snimky.
+            Script s(w);
+            s.beginPassWithDepth();
+            s.copyColor(w.texSmall);                  // zdroj kFb 640x480, obraz 640x16
+
+            FakeDevice device;
+            setupImages(w, device);
+            Render::SubmitState state;
+            MeshDrawItem arena[Script::kCapacity];
+            auto frame = [&]() {
+                FakeDevice::Context ctx;
+                Render::submitDrawList(device, ctx, s.list.begin(), s.list.end(), w.res, arena, std::size(arena), state);
+            };
+
+            device.resizeFails = true;
+            frame(); frame(); frame();
+            check(countCalls(device, Call::Type::Resize) == 1 && countCalls(device, Call::Type::CopyColor) == 0,
+                "zachyceni: nepovedena zmena rozmeru se ve dalsich snimcich se stejnym zdrojem nezkousi");
+
+            device.addTarget(kFb, 320, 240);         // okno zmenilo velikost
+            frame();
+            check(countCalls(device, Call::Type::Resize) == 2 && device.calls.back().width == 320,
+                "zachyceni: po zmene rozmeru zdroje se zkusi znovu");
+
+            device.resizeFails = false;
+            device.addTarget(kFb, 640, 480);
+            frame();                                 // 3. pokus se povede: zaznam o selhani se zapomene
+            device.addTarget(kFb, 320, 240);         // zpet na rozmer, pri kterem uz jednou selhal
+            frame();                                 // 4. pokus: zapomenuty zaznam nesmi blokovat
+            check(countCalls(device, Call::Type::Resize) == 4 && countCalls(device, Call::Type::CopyColor) == 2,
+                "zachyceni: po uspechu se nepovedeny pokus zapomene");
+        }
+        {
+            // Chyba-20: pamet je na texturu - selhani jedne neblokuje druhou se
+            // stejnym zdrojem a dve selhavajici textury se navzajem nevytlaci
+            Script s(w);
+            s.beginPassWithDepth();
+            s.copyColor(w.texSame);
+            s.copyColor(w.texSmall);
+
+            FakeDevice device;
+            setupImages(w, device);
+            device.addTarget(kImageSame, 10, 10);    // obe textury se lisi od zdroje kFb
+            Render::SubmitState state;
+            MeshDrawItem arena[Script::kCapacity];
+            auto frame = [&]() {
+                FakeDevice::Context ctx;
+                Render::submitDrawList(device, ctx, s.list.begin(), s.list.end(), w.res, arena, std::size(arena), state);
+            };
+
+            device.resizeFails = true;
+            frame();
+            check(countCalls(device, Call::Type::Resize) == 2,
+                "zachyceni: selhani jedne textury neblokuje pokus druhe se stejnym zdrojem");
+            frame(); frame();
+            check(countCalls(device, Call::Type::Resize) == 2,
+                "zachyceni: dve selhavajici textury si pamatuji kazda svuj nepovedeny pokus");
         }
         {
             // stav pruchodu zachyceni nemeni: draw pred nim i za nim vidi totez
@@ -1048,6 +1241,10 @@ namespace {
         using GLibppTests::check;
         World w;
 
+        // scenare zachytavaji i do staticke textury (chyba hry, v Debug assert);
+        // tady jde o prehrani, ne o hlaseni - ta se na konci zahodi
+        Core::ScopedContractAssertsOff releaseBehaviour;
+
         const MeshInstanceHandle pool[] = {
             w.a[0], w.a[1], w.a[2], w.a[0], w.a[1],      // plnene A casteji, at vznikaji useky
             w.b[0], w.b[1], w.b[0],
@@ -1058,6 +1255,7 @@ namespace {
 
         int wrong = 0, missed = 0, batches = 0;
         std::string firstProblem;
+        uint32_t reported = 0;   // co prehrani nahlasilo napric vsemi scenari
 
         for (uint32_t seed = 1; seed <= 300; ++seed)
         {
@@ -1087,6 +1285,7 @@ namespace {
             }
 
             const Played p = play(w, s);
+            reported |= p.reports.reported;
             if (!p.problem.empty()) {
                 ++wrong;
                 if (firstProblem.empty()) firstProblem = "seed " + std::to_string(seed) + ": " + p.problem;
@@ -1103,6 +1302,9 @@ namespace {
         check(missed == 0, "nahodne scenare: zadne dva sousedni drawy tehoz meshe nezustaly zbytecne zvlast (scenaru: "
             + std::to_string(missed) + ")");
         check(batches > 1000, "nahodne scenare: test neni plany - davek vzniklo " + std::to_string(batches));
+        check(reported == (1u << static_cast<uint32_t>(Render::SubmitMisuse::StaticCaptureTexture)),
+            "nahodne scenare: jedina nahlasena chyba hry je zachyceni do staticke textury (platne commandy se nehlasi)");
+        drainLog();
     }
 }
 

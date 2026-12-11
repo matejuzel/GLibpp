@@ -5,7 +5,7 @@
 #include "Viewport.h"
 #include "FragmentShaderId.h"
 #include "ResourceHandles.h"
-#include <cassert>
+#include "Contract.h"
 #include <cstddef>
 #include <cstdint>
 #include <type_traits>
@@ -76,7 +76,10 @@ namespace GLibpp::Render {
     // Linearni zero-alloc seznam commandu s pevnou kapacitou ("retained scene,
     // immediate draw list" - kazdy frame se resetuje a plni znovu).
     // Plni se VYHRADNE pres typovane emit metody, aby se tag a payload nerozjely.
-    // Plny list: assert v debugu, v release se command tise zahodi.
+    // Plny list je chyba programatora (Core/Contract.h): v Debug assert; v
+    // Release se command zahodi a zapocita (dropped()) - FramePipeline
+    // preteceni jednou nahlasi. Test vidi chovani z Release pres
+    // ScopedContractAssertsOff.
     template <typename Device, size_t N>
     class DrawList {
 
@@ -159,9 +162,12 @@ namespace GLibpp::Render {
 
         // ---- sprava listu / iterace (submit faze) ----
 
-        void reset() noexcept { count = 0; }
+        void reset() noexcept { count = 0; droppedCount = 0; }
 
         size_t size() const noexcept { return count; }
+
+        // kolik commandu se od posledniho reset() neveslo a bylo zahozeno
+        size_t dropped() const noexcept { return droppedCount; }
 
         static constexpr size_t capacity() noexcept { return N; }
 
@@ -171,8 +177,11 @@ namespace GLibpp::Render {
     private:
 
         Command* push(Kind kind) noexcept {
-            assert(count < N && "DrawList je plny - zvys kapacitu (kDrawListCapacity)");
-            if (count >= N) return nullptr;
+            if (count >= N) {
+                ++droppedCount;
+                GLIBPP_CONTRACT_ASSERT(count < N, "DrawList je plny - zvys kapacitu (kDrawListCapacity)");
+                return nullptr;
+            }
             Command& c = commands[count++];
             c.kind = kind;
             return &c;
@@ -180,6 +189,7 @@ namespace GLibpp::Render {
 
         Command commands[N];
         size_t count = 0;
+        size_t droppedCount = 0;
     };
 
 }

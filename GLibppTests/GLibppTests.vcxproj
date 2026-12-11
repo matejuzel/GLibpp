@@ -32,6 +32,7 @@
     <ClCompile Include="src\test_texture.cpp" />
     <ClCompile Include="src\test_log.cpp" />
     <ClCompile Include="src\test_device_failures.cpp" />
+    <ClCompile Include="src\test_contract.cpp" />
     <ClCompile Include="src\test_wheel.cpp" />
     <!-- prekladane jednotky enginu, na kterych testy zavisi -->
     <ClCompile Include="..\GLibpp\src\Math\Mtx4.cpp" />

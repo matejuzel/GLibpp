@@ -31,12 +31,15 @@ namespace GLibpp::Render {
      *    pri neuspechu vyhodi vyjimku. Vola je jen FramePipeline pred prvnim
      *    snimkem na render vlakne; hostitel vyjimku prevezme a po uklidu ji
      *    vyhodi na volajicim vlakne.
-     *  - Za behu (targetResize, drawMesh, drawMeshBatch) vyjimka ven nevyjde.
+     *  - Za behu (targetResize, captureTargetResize, drawMesh, drawMeshBatch)
+     *    vyjimka ven nevyjde.
      *    Kdyz ji backend vyhodi (dosla pamet, Windows odmitne DIB sekci),
      *    chyti ji tady obal, nahlasi ji pres Core::Log a vrati neuspech:
      *    targetResize vrati TARGET_INVALID a target i handle zustanou
      *    nezmenene, kresleni se preskoci. Opakovane selhani se hlasi jen
      *    poprve, dalsi az po nejakem uspechu (muze prijit kazdy snimek).
+     *    Rady jsou tri: zmena rozmeru targetu okna, zmena rozmeru obrazu
+     *    zachyceni a kresleni - jedna nezakryje druhou (Chyba-20).
      *  - Ostatni funkce s noexcept vyjimku nehazi vubec.
      * Backend proto *Impl funkce, ktere muzou hodit, neoznacuje noexcept -
      * vyjimka by jinak ukoncila proces driv, nez ji obal chyti.
@@ -50,8 +53,9 @@ namespace GLibpp::Render {
 
     private:
         // probiha rada selhani (hlasi se jen jeji zacatek) - zvlast pro
-        // zmenu rozmeru a pro kresleni; jen render vlakno
+        // zmenu rozmeru, zmenu rozmeru obrazu zachyceni a kresleni; jen render vlakno
         bool resizeFailing = false;
+        bool captureResizeFailing = false;
         bool drawFailing = false;
 
         // Zapise hlaseni o selhani za behu, kdyz je to prvni selhani rady.
@@ -63,13 +67,13 @@ namespace GLibpp::Render {
             failing = true;
         }
 
-        // "targetResize na W x H" do hlaseni - bez alokace
-        struct OperationText { char text[48]; };
-        static OperationText resizeOperation(uint32_t width, uint32_t height) noexcept
+        // "<operace> na W x H" do hlaseni - bez alokace
+        struct OperationText { char text[80]; };
+        static OperationText resizeOperation(const char* operation, uint32_t width, uint32_t height) noexcept
         {
             OperationText op{};
-            std::snprintf(op.text, sizeof(op.text), "targetResize na %u x %u",
-                          static_cast<unsigned>(width), static_cast<unsigned>(height));
+            std::snprintf(op.text, sizeof(op.text), "%s na %u x %u",
+                          operation, static_cast<unsigned>(width), static_cast<unsigned>(height));
             return op;
         }
 
@@ -113,20 +117,49 @@ namespace GLibpp::Render {
         // na GPU, se jen oznaci jako rozbity, backlog Chyba-14.)
         TargetHandle targetResize(TargetHandle target_h, uint32_t width, uint32_t height) noexcept
         {
+            return resizeReported(resizeFailing, "targetResize", target_h, width, height);
+        }
+
+        // Zmena rozmeru obrazu textury pro zachyceni snimku (vola ji jen
+        // prehrani draw listu, DrawListSubmit.h). Kontrakt jako targetResize,
+        // jen s vlastni radou hlaseni: zachyceni, ktere selhava, tak neskryje
+        // pozdejsi selhani zmeny velikosti okna a naopak (Chyba-20).
+        TargetHandle captureTargetResize(TargetHandle target_h, uint32_t width, uint32_t height) noexcept
+        {
+            return resizeReported(captureResizeFailing, "zachyceni: targetResize", target_h, width, height);
+        }
+
+    private:
+
+        // targetResizeImpl s obalem pro chyby za behu (viz uvod tridy);
+        // failing = rada, do ktere selhani patri, operation = co se nahlasi
+        TargetHandle resizeReported(bool& failing, const char* operation,
+                                    TargetHandle target_h, uint32_t width, uint32_t height) noexcept
+        {
             try {
                 const TargetHandle result = static_cast<DerivedDevice*>(this)->targetResizeImpl(target_h, width, height);
-                if (result != TARGET_INVALID) resizeFailing = false;
+                if (result != TARGET_INVALID) failing = false;
                 return result;
             }
-            catch (const std::exception& e) { reportRuntimeFailure(resizeFailing, resizeOperation(width, height).text, e.what()); }
-            catch (...) { reportRuntimeFailure(resizeFailing, resizeOperation(width, height).text, "neznama vyjimka"); }
+            catch (const std::exception& e) { reportRuntimeFailure(failing, resizeOperation(operation, width, height).text, e.what()); }
+            catch (...) { reportRuntimeFailure(failing, resizeOperation(operation, width, height).text, "neznama vyjimka"); }
             return TARGET_INVALID;
         }
+
+    public:
 
         Target& targetGet(TargetHandle targetHandle)
         {
             return static_cast<DerivedDevice*>(this)->targetGetImpl(targetHandle);
 		}
+
+        // Patri handle zivemu targetu tohoto zarizeni? Prehrani draw listu
+        // timhle overi target od hry (SetFramebuffer, SetDepthbuffer) driv,
+        // nez ho pouzije (Stabilita-6). Jedno vyhledani v registru, nehazi.
+        bool targetIsValid(TargetHandle targetHandle) const noexcept
+        {
+            return static_cast<const DerivedDevice*>(this)->targetIsValidImpl(targetHandle);
+        }
         
         // handle-based kresleni - backend cerpa z vlastni residency (identita = MeshHandle);
         // nevalidni/nezaregistrovany handle se tise preskoci; selhani backendu
@@ -135,7 +168,7 @@ namespace GLibpp::Render {
         {
             try {
                 static_cast<DerivedDevice*>(this)->drawMeshImpl(ctx, h, transform, color, wiredFlag);
-                drawFailing = false;
+                if (drawFailing) [[unlikely]] drawFailing = false;   // bezna cesta jen cte, nezapisuje
             }
             catch (const std::exception& e) { reportRuntimeFailure(drawFailing, "drawMesh", e.what()); }
             catch (...) { reportRuntimeFailure(drawFailing, "drawMesh", "neznama vyjimka"); }
@@ -158,7 +191,7 @@ namespace GLibpp::Render {
         {
             try {
                 static_cast<DerivedDevice*>(this)->drawMeshBatchImpl(ctx, h, items, count, wiredFlag);
-                drawFailing = false;
+                if (drawFailing) [[unlikely]] drawFailing = false;
             }
             catch (const std::exception& e) { reportRuntimeFailure(drawFailing, "drawMeshBatch", e.what()); }
             catch (...) { reportRuntimeFailure(drawFailing, "drawMeshBatch", "neznama vyjimka"); }

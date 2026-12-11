@@ -54,5 +54,6 @@ namespace GLibppTests {
     void runWheelTests();
     void runLogTests();
     void runDeviceFailureTests();
+    void runContractTests();
 
 }
