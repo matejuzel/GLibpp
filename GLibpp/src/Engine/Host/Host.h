@@ -173,8 +173,9 @@ namespace GLibpp::Host {
     // zavreni zustane otevrene a program neskonci (backlog Stabilita-8).
     //
     // Chyby (std::exception i cokoli jineho): kdyz se nepodari vytvorit okno
-    // nebo zarizeni, kdyz vyhodi Game::setup nebo Game::update, nebo kdyz
-    // vyhodi vykreslovani na svem vlakne (napr. Game::buildDrawList), beh se
+    // (vyjimka rekne, ktere volani Windows selhalo) nebo zarizeni, kdyz
+    // vyhodi Game::setup nebo Game::update, nebo kdyz vyhodi vykreslovani
+    // na svem vlakne (napr. Game::buildDrawList), beh se
     // ukonci stejnym poradim jako vyse a vyjimka se vyhodi znovu na volajicim
     // vlakne. Selze-li logika i vykreslovani zaroven, preda se vyjimka logiky
     // a ta z vykreslovani se jen nahlasi (Core::Log).
@@ -212,9 +213,8 @@ namespace GLibpp::Host {
 
         Platform::WindowWin32 window(static_cast<int>(settings.width), static_cast<int>(settings.height), settings.maximized);
 
-        if (!window.build(selectMonitor(window.getMonitorInfoList(), settings.monitor))) {
-            throw std::runtime_error("Failed to create window");
-        }
+        // pri selhani vyhodi, ktere volani Windows to bylo (WindowWin32::build)
+        window.build(selectMonitor(window.getMonitorInfoList(), settings.monitor));
 
         if (!settings.title.empty()) window.setTitle(settings.title);
 
@@ -305,8 +305,6 @@ namespace GLibpp::Host {
         window.setOnResizeCallback([&renderControl](uint32_t width, uint32_t height) {
             renderControl.resizeRequest.set({ width, height });
         });
-
-        window.registerRawInputDevices();
 
         // Vlakno ovladace: ctecka volantu na nem vznikne, bezi a zanikne.
         // Prednost ma zarizeni, pro ktere engine zna profil. Na jeho

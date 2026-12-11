@@ -54,6 +54,10 @@ private:
 	// se pak vlaknu posle WM_QUIT
 	bool quitOnDestroy = false;
 
+	// Klavesnice pres raw input, jen v popredi; vola ji build. Selhani:
+	// std::runtime_error (bez registrace okno nedostane zadnou klavesu).
+	void registerRawInputDevices();
+
 public:
 
 	WindowWin32(int width, int height, bool maximized) :
@@ -152,7 +156,12 @@ public:
 		}
 	}
 
-	bool build(std::wstring preferedMonitor = L"");
+	// Vytvori okno (na obrazovce preferedMonitor, jinak kde urci Windows),
+	// ziska jeho DC, zaregistruje klavesnici (raw input) a okno ukaze. Jen
+	// jednou, na vlakne, ktere pak pumpuje jeho zpravy. Kdyz Windows neco z
+	// toho odmitne, vyhodi std::runtime_error s nazvem volani a GetLastError;
+	// okno, ktere uz vzniklo, zrusi destruktor.
+	void build(std::wstring preferedMonitor = L"");
 	
 	void waitEvents() const noexcept;
 	void pollEvents() const noexcept;
@@ -205,7 +214,6 @@ public:
 
 	void removeOverlapProperty();
 	void resizeWindowToFillScreen();
-	void registerRawInputDevices();
 
 	HWND getHwnd() const noexcept;
 	uint32_t getWidth() const noexcept { return static_cast<uint32_t>(width); }

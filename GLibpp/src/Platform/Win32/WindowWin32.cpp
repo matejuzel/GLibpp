@@ -3,6 +3,8 @@
 #endif
 #include <windows.h>
 #include <dbt.h>
+#include <format>
+#include <stdexcept>
 #include <string>
 #include <vector>
 #include "WindowWin32.h"
@@ -56,6 +58,14 @@ namespace {
     // poloha kurzoru ze zpravy mysi; se znamenkem - pri zachycene mysi muze byt mimo okno
     int mouseX(LPARAM lParam) { return static_cast<int>(static_cast<short>(LOWORD(lParam))); }
     int mouseY(LPARAM lParam) { return static_cast<int>(static_cast<short>(HIWORD(lParam))); }
+
+    // selhani Windows pri vytvareni okna: chyba prostredi pri startu, takze
+    // vyjimka, ktera rekne, ktere volani selhalo (CLAUDE.md, Errors and reporting)
+    [[noreturn]] void throwWindowFailure(const char* call)
+    {
+        const unsigned long code = GetLastError();
+        throw std::runtime_error(std::format("okno: {} selhalo (GetLastError {})", call, code));
+    }
 }
 
 void WindowWin32::handleMouseButton(Core::MouseButton button, bool pressed, LPARAM lParam)
@@ -115,35 +125,22 @@ LRESULT WindowWin32::handleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
 
     case WM_INPUT:
         if (onKeyEvent) {
-            UINT size = 0;
-            GetRawInputData((HRAWINPUT)lParam, RID_INPUT, nullptr, &size, sizeof(RAWINPUTHEADER));
-            if (size == 0) break;
-
-            std::vector<BYTE> buffer(size);
-            if (GetRawInputData((HRAWINPUT)lParam, RID_INPUT, buffer.data(), &size, sizeof(RAWINPUTHEADER)) == (UINT)-1)
+            // Okno je registrovane jen pro klavesnici a jeji zaznam se vejde
+            // do RAWINPUT - buffer je na zasobniku, zadna alokace (a zadna
+            // vyjimka) uvnitr procedury okna. Zaznam, ktery se nevejde nebo
+            // nejde precist, vrati -1 a preskoci se.
+            RAWINPUT raw{};
+            UINT size = sizeof(raw);
+            if (GetRawInputData((HRAWINPUT)lParam, RID_INPUT, &raw, &size, sizeof(RAWINPUTHEADER)) == (UINT)-1)
                 break;
 
-            RAWINPUT* raw = reinterpret_cast<RAWINPUT*>(buffer.data());
-
-            if (raw->header.dwType == RIM_TYPEKEYBOARD)
+            if (raw.header.dwType == RIM_TYPEKEYBOARD)
             {
-                USHORT vk = raw->data.keyboard.VKey;
-                USHORT flags = raw->data.keyboard.Flags;
-
-                bool isUp = (flags & RI_KEY_BREAK) != 0;
-
-                Core::KeyMap key = KEYMAP[vk];
-
-                if (isUp) {
-                    onKeyEvent(KEYMAP[vk], false);
-                }
-                else
-                {
-                    onKeyEvent(KEYMAP[vk], true);
-                }
-
+                // VKey je USHORT a zarizeni umi poslat i kod mimo tabulku (0xFF a vys)
+                const Core::KeyMap key = keyFromVirtualKey(raw.data.keyboard.VKey);
+                const bool isUp = (raw.data.keyboard.Flags & RI_KEY_BREAK) != 0;
+                onKeyEvent(key, !isUp);
             }
-
         }
         // WM_INPUT musi po zpracovani dojit do DefWindowProc, aby si system
         // uklidil (plati pro vstup v popredi, RIM_INPUT - a bez INPUTSINK
@@ -312,15 +309,11 @@ void WindowWin32::setTitle(const std::string& title) {
 }
 
 
-bool WindowWin32::build(std::wstring preferedMonitor)
+void WindowWin32::build(std::wstring preferedMonitor)
 {
     HINSTANCE hInstance = GetModuleHandle(nullptr);
 
-    if (!RegisterWindowClass(hInstance))
-    {
-        Core::Log::error("okno: RegisterClass selhalo (GetLastError %lu)", static_cast<unsigned long>(GetLastError()));
-        return false;
-    }
+    if (!RegisterWindowClass(hInstance)) throwWindowFailure("RegisterClass");
 
     // timto zjsitime jak velke se ma okno vytvorit (klientska oblast + vse ostatni jako okraje, ramecek, lista, ...)
     RECT rect = { 0, 0, width, height };
@@ -344,7 +337,10 @@ bool WindowWin32::build(std::wstring preferedMonitor)
         }
     }
 
-    CreateWindowEx(
+    // Rozhoduje navratova hodnota, ne clen hwnd: ten nastavi uz WM_NCCREATE,
+    // a kdyz vytvoreni selze az potom, okno se zrusi. Clen pak vynuluje
+    // WM_NCDESTROY; tady se to pro jistotu nepredpoklada.
+    const HWND created = CreateWindowEx(
         0,
         GetClassName(),
         L"Moje WinAPI okno",
@@ -356,12 +352,17 @@ bool WindowWin32::build(std::wstring preferedMonitor)
         hInstance,
         this
     );
-
-
-    if (this->hwnd == nullptr) {
-        Core::Log::error("okno: CreateWindowEx selhalo (GetLastError %lu)", static_cast<unsigned long>(GetLastError()));
-        return false;
+    if (created == nullptr) {
+        hwnd = nullptr;
+        throwWindowFailure("CreateWindowEx");
     }
+
+    // DC okna (CS_OWNDC - plati po celou dobu okna); bez nej by present
+    // kreslil do nicoty a okno zustalo cerne. Ziska se pred ShowWindow, aby
+    // pri selhani okno ani neproblikl. Okno, ktere uz vzniklo, zrusi destruktor.
+    SetLastError(0);   // GetDC kod chyby nenastavuje - at hlaseni nenese cizi
+    hdc = GetDC(hwnd);
+    if (hdc == nullptr) throwWindowFailure("GetDC");
 
     this->registerRawInputDevices();
 
@@ -370,10 +371,6 @@ bool WindowWin32::build(std::wstring preferedMonitor)
 
     ShowWindow(this->hwnd, winShowMode);
     UpdateWindow(this->hwnd);
-
-    hdc = GetDC(hwnd);
-
-    return true;
 }
 
 HWND WindowWin32::getHwnd() const noexcept {
@@ -417,7 +414,9 @@ void WindowWin32::registerRawInputDevices()
     rid.dwFlags = RIDEV_NOLEGACY;
     rid.hwndTarget = this->hwnd;
 
-    RegisterRawInputDevices(&rid, 1, sizeof(rid));
+    // Bez registrace by okno nedostalo zadnou klavesu (stare WM_KEYDOWN se
+    // nezpracovavaji), ani ESC - hru by slo zavrit jen krizkem.
+    if (!RegisterRawInputDevices(&rid, 1, sizeof(rid))) throwWindowFailure("RegisterRawInputDevices");
 }
 
 void WindowWin32::removeOverlapProperty() 

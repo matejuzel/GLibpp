@@ -105,4 +105,17 @@ inline constexpr Core::KeyMap KEYMAP[256] =
 
 static_assert(sizeof(KEYMAP) / sizeof(KEYMAP[0]) == 256, "KEYMAP must have 256 entries");
 
+// Klavesa enginu pro kod klavesy Windows. Raw input nese kod jako USHORT a
+// zarizeni umi poslat i hodnotu mimo tabulku (napr. 0xFFFF); takovy kod je
+// KEY_UNKNOWN, nikdy cteni za koncem KEYMAP. Okno nepouziva KEYMAP primo.
+inline constexpr Core::KeyMap keyFromVirtualKey(unsigned vk) noexcept
+{
+    return vk < sizeof(KEYMAP) / sizeof(KEYMAP[0]) ? KEYMAP[vk] : Core::KEY_UNKNOWN;
+}
+
+// Mez tabulky hlida prekladac: cteni za koncem pole v konstantnim vyrazu
+// se neprelozi (napr. mez o jedna vedle), za behu by to bylo jen tiche UB.
+static_assert(keyFromVirtualKey(256) == Core::KEY_UNKNOWN && keyFromVirtualKey(0xFFFF) == Core::KEY_UNKNOWN,
+              "kod mimo tabulku musi byt KEY_UNKNOWN");
+
 }

@@ -142,6 +142,18 @@ namespace {
         for (size_t k = 1; k < Core::KEY_COUNT; ++k) reachable = seen[k] >= 1 && reachable;
         check(inRange, "klavesy: zadny kod Windows nevede mimo vycet klaves");
         check(reachable, "klavesy: kazda klavesa enginu ma aspon jeden kod Windows");
+
+        // preklad, ktery pouziva okno: v tabulce stejny jako KEYMAP, mimo ni
+        // (raw input nese USHORT) KEY_UNKNOWN - i pro kody, jejichz dolni bajt
+        // je znama klavesa (0x141 neni 'A')
+        bool same = true;
+        for (unsigned vk = 0; vk < 256; ++vk) same = Platform::keyFromVirtualKey(vk) == KEYMAP[vk] && same;
+        check(same, "klavesy: kod v tabulce se preklada stejne jako KEYMAP");
+        check(Platform::keyFromVirtualKey(256) == Core::KEY_UNKNOWN &&
+              Platform::keyFromVirtualKey(0x141) == Core::KEY_UNKNOWN &&
+              Platform::keyFromVirtualKey(0x1FF) == Core::KEY_UNKNOWN &&
+              Platform::keyFromVirtualKey(0xFFFF) == Core::KEY_UNKNOWN,
+              "klavesy: kod mimo tabulku je KEY_UNKNOWN");
     }
 
     // Jedno vlakno zapisuje (okno), druhe cte (logika). Zapisovatel ukaze
