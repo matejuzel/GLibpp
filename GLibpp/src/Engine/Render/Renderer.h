@@ -132,10 +132,9 @@ namespace GLibpp::Render {
 
         // Vola se na render vlakne. Okno uz musi byt postavene; okno, game,
         // resources, logicStateBuffered i control musi Renderer prezit.
-        // Kdyz se nepodari vytvorit zarizeni, vyhodi vyjimku. Nepovedeny
-        // vznik targetu okna se takhle ohlasit neumi: u DIB ukonci proces
-        // (funkce zarizeni jsou noexcept, backlog Chyba-3), u CUDA zustane
-        // target rozbity (Chyba-14).
+        // Kdyz se nepodari vytvorit zarizeni nebo targety okna, vyhodi
+        // vyjimku. Vyjimka: CUDA target, kteremu nevyjde alokace na GPU,
+        // vznikne rozbity a vyjimku nehodi (backlog Chyba-14).
         Renderer(Platform::WindowWin32& window, Assets::ResourceManager& resources, const Game& game,
                  SnapshotBuffer& logicStateBuffered, float logicHz,
                  const RenderSettings& settings, RenderLoopControl& control)
@@ -191,9 +190,10 @@ namespace GLibpp::Render {
                 // resources z logickeho vlakna (skutecne add() do registru probehne az tady, na render vlakne)
                 if (ResizeRequest rq; control.resizeRequest.consume(rq))
                 {
-                    pipeline.resize(rq.width, rq.height);
-                    // nejvys jednou za snimek, i kdyz se okraj okna tahne
-                    Core::Log::debug("okno: nova velikost %u x %u", static_cast<unsigned>(rq.width), static_cast<unsigned>(rq.height));
+                    // nejvys jednou za snimek, i kdyz se okraj okna tahne;
+                    // selhani nahlasi zarizeni samo (DeviceBase::targetResize)
+                    if (pipeline.resize(rq.width, rq.height))
+                        Core::Log::debug("okno: nova velikost %u x %u", static_cast<unsigned>(rq.width), static_cast<unsigned>(rq.height));
                 }
 
                 timer.tickAndFlush();

@@ -447,6 +447,18 @@ namespace {
 
         rig.stepAtVisual(1.0);
         expectPicture(rig, 1.0, "po ignorovane zmene velikosti", W2, H2);
+
+        // rozmer, ktery zarizeni nevytvori: nic se nezmeni a kresli se dal
+        // (podrobne viz test_device_failures.cpp)
+        check(!rig.pipeline->resize(0xFFFFFFFFu, 0xFFFFFFFFu), "nemozny rozmer: resize vrati false");
+        const FrameInfo<DeviceDIB> survived = rig.pipeline->frameInfo();
+        const bool survivedOk = survived.framebuffer == after.framebuffer && survived.depthbuffer == after.depthbuffer
+            && survived.viewport.width == W2 && survived.viewport.height == H2;
+        check(survivedOk, "nemozny rozmer: targety i viewport zustavaji");
+        if (!survivedOk) return;
+
+        rig.stepAtVisual(1.0);
+        expectPicture(rig, 1.0, "po nemoznem rozmeru", W2, H2);
     }
 
     // ---- 5) logika a snimek dohromady ----

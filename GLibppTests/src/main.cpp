@@ -3,11 +3,49 @@
 
 #include "TestRunner.h"
 
+#define NOMINMAX
+#include <windows.h>
+
+#include <crtdbg.h>
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
+#include <exception>
+
+namespace {
+
+    // Pad testu (assert, abort, vyjimka z noexcept funkce) ma skoncit textem
+    // na stderr a nenulovym kodem, ne oknem "Debug Error" na plose: mutace.ps1
+    // pousti zamerne chyby, ktere program shodi, a okno by cekalo na cloveka.
+    void reportCrashesToConsole()
+    {
+        _set_abort_behavior(0, _WRITE_ABORT_MSG | _CALL_REPORTFAULT);
+        for (int type : { _CRT_WARN, _CRT_ERROR, _CRT_ASSERT }) {
+            _CrtSetReportMode(type, _CRTDBG_MODE_FILE);
+            _CrtSetReportFile(type, _CRTDBG_FILE_STDERR);
+        }
+        SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
+
+        std::set_terminate([] {
+            std::fprintf(stderr, "\nPAD: std::terminate");
+            if (const std::exception_ptr e = std::current_exception()) {
+                try { std::rethrow_exception(e); }
+                catch (const std::exception& ex) { std::fprintf(stderr, " - neodchycena vyjimka: %s", ex.what()); }
+                catch (...) { std::fprintf(stderr, " - neodchycena vyjimka neznameho typu"); }
+            }
+            std::fprintf(stderr, "\n");
+            std::fflush(stdout);
+            std::_Exit(3);
+        });
+    }
+
+}
 
 int main(int argc, char** argv)
 {
     using namespace GLibppTests;
+
+    reportCrashesToConsole();
 
     // --update-references: prijmout zmenene referencni obrazky (ReferenceImage.h)
     for (int i = 1; i < argc; ++i) {
@@ -38,6 +76,7 @@ int main(int argc, char** argv)
     runHostTests();
     runWheelTests();
     runLogTests();
+    runDeviceFailureTests();
 
     std::printf("\n%d kontrol, %d selhalo\n", g_checks, g_failed);
     std::printf("%s\n", g_failed == 0 ? "ALL TESTS PASSED" : "SOME TESTS FAILED");

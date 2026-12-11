@@ -54,8 +54,10 @@ namespace GLibpp::Render {
     // uprostred useku davku nerozdeli (dnes ji rozdeli); co se stane pri
     // zachyceni, kdyz nastaveny framebuffer nebo depth buffer v zarizeni
     // neexistuje (handle neni TARGET_INVALID, ale zadnemu targetu nepatri).
-    // To je chyba volajiciho: zarizeni dnes vyhodi vyjimku, a protoze ji na
-    // render vlakne nikdo nechyta, program skonci.
+    // To je chyba volajiciho: zarizeni dnes vyhodi vyjimku (targetGet),
+    // hostitel vykreslovani ukonci a vyjimku vyhodi na volajicim vlakne.
+    // Podle pravidel pro chyby to ma byt assert a v Release preskoceni
+    // s hlasenim (backlog Stabilita-6).
     //
     // batchArena je pracovni pole volajiciho (zadna alokace za behu). Usek
     // delsi nez arena se rozdeli do vice davek; s prazdnou arenou se

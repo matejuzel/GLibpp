@@ -160,12 +160,16 @@ namespace GLibpp::Render {
         using GpuBuffer2D = DeviceTraits<Self>::GpuBuffer2D;
         using GpuIndexBuffer = DeviceTraits<Self>::GpuIndexBuffer;
 
-        TargetHandle targetCreateImpl(const RenderTargetDescriptor& descriptor) noexcept 
+        // Bez noexcept: konstruktor targetu hazi (nulovy rozmer, dosla pamet,
+        // DIB sekce). Pri startu vyjimka projde ven, za behu ji chyti
+        // DeviceBase::targetResize; StableRegistry pri ni registr ani stary
+        // target nezmeni (Chyba-4).
+        TargetHandle targetCreateImpl(const RenderTargetDescriptor& descriptor)
         {
             return registry.targets.add(descriptor);
         }
 
-        TargetHandle targetResizeImpl(TargetHandle target_h, uint32_t width, uint32_t height) noexcept
+        TargetHandle targetResizeImpl(TargetHandle target_h, uint32_t width, uint32_t height)
         {
 			if (!registry.targets.isValid(target_h)) return TARGET_INVALID;
 			if (width == 0 || height == 0) return TARGET_INVALID;
@@ -206,8 +210,10 @@ namespace GLibpp::Render {
 
 
         // handle-based kresleni z vlastni residency - po uploadu je backend sobestacny,
-        // na kanonicka data v ResourceManageru uz nesaha
-        void drawMeshImpl(const Context& ctx, Assets::MeshHandle h, const Mtx4& transform, const Color& color, bool wiredFlag) noexcept
+        // na kanonicka data v ResourceManageru uz nesaha.
+        // Bez noexcept: rasterizeMesh zvetsuje pracovni pole a muze dojit
+        // pamet - vyjimku chyti DeviceBase::drawMesh / drawMeshBatch.
+        void drawMeshImpl(const Context& ctx, Assets::MeshHandle h, const Mtx4& transform, const Color& color, bool wiredFlag)
         {
             if (h.index >= registry.meshRanges.size()) return;
             const MeshRangeDIB& range = registry.meshRanges[h.index];
@@ -226,7 +232,7 @@ namespace GLibpp::Render {
         void rasterizeMesh(const Context& ctx, const Vec4* positions, size_t vertexCount,
                            const float* uvs,
                            const uint32_t* indices, size_t indexCount,
-                           const Mtx4& transform, const Color& color, bool wiredFlag) noexcept
+                           const Mtx4& transform, const Color& color, bool wiredFlag)
         {
             if (!registry.targets.isValid(ctx.framebufferHandle)) return;
 
@@ -731,7 +737,8 @@ namespace GLibpp::Render {
         }
 
         // upload geometrie do residency poli - vola se z upload walku na zacatku runLoop
-        void meshRegisterImpl(Assets::MeshHandle h, const Geometry::Mesh& mesh) noexcept
+        // (pri startu; kdyz dojde pamet, vyjimka projde ven)
+        void meshRegisterImpl(Assets::MeshHandle h, const Geometry::Mesh& mesh)
         {
             const auto& vb = mesh.getVertexBuffer();
             const auto& ib = mesh.getIndexBuffer();
@@ -782,8 +789,9 @@ namespace GLibpp::Render {
         }
 
         // vytvori ShaderResource target a nahraje do nej kanonicke texely
-        // (vola se z upload walku na zacatku runLoop, stejne jako meshRegisterImpl)
-        void textureRegisterImpl(Assets::TextureHandle h, const Assets::TextureData& texture) noexcept
+        // (vola se z upload walku na zacatku runLoop, stejne jako meshRegisterImpl,
+        // a stejne jako on pri neuspechu vyhodi vyjimku)
+        void textureRegisterImpl(Assets::TextureHandle h, const Assets::TextureData& texture)
         {
             if (!texture.isValid()) return;
 

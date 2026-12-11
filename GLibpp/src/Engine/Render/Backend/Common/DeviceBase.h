@@ -8,8 +8,11 @@
 #include "Color.h"
 #include "Mtx4.h"
 #include "MeshDrawItem.h"
+#include "Log.h"
 
 #include <cstdint>
+#include <cstdio>
+#include <exception>
 #include <type_traits>
 
 namespace GLibpp::Render {
@@ -22,6 +25,21 @@ namespace GLibpp::Render {
     /** CLASS DeviceBase
      * CRTP — Curiously Recurring Template Pattern (v podstate compile-time polymorfizmus)
      * Base trida definuje rozhrani, ktere kazdy backend "DerivedDevice" musi implementovat
+     *
+     * Selhani (pravidla v CLAUDE.md, "Errors and reporting"; backlog Chyba-3):
+     *  - Pri startu (targetCreate, meshRegister, textureRegister) zarizeni
+     *    pri neuspechu vyhodi vyjimku. Vola je jen FramePipeline pred prvnim
+     *    snimkem na render vlakne; hostitel vyjimku prevezme a po uklidu ji
+     *    vyhodi na volajicim vlakne.
+     *  - Za behu (targetResize, drawMesh, drawMeshBatch) vyjimka ven nevyjde.
+     *    Kdyz ji backend vyhodi (dosla pamet, Windows odmitne DIB sekci),
+     *    chyti ji tady obal, nahlasi ji pres Core::Log a vrati neuspech:
+     *    targetResize vrati TARGET_INVALID a target i handle zustanou
+     *    nezmenene, kresleni se preskoci. Opakovane selhani se hlasi jen
+     *    poprve, dalsi az po nejakem uspechu (muze prijit kazdy snimek).
+     *  - Ostatni funkce s noexcept vyjimku nehazi vubec.
+     * Backend proto *Impl funkce, ktere muzou hodit, neoznacuje noexcept -
+     * vyjimka by jinak ukoncila proces driv, nez ji obal chyti.
      */
     template <typename DerivedDevice, typename DerivedTarget>
     class DeviceBase
@@ -29,6 +47,31 @@ namespace GLibpp::Render {
 
     protected:
         Platform::WindowWin32& window;
+
+    private:
+        // probiha rada selhani (hlasi se jen jeji zacatek) - zvlast pro
+        // zmenu rozmeru a pro kresleni; jen render vlakno
+        bool resizeFailing = false;
+        bool drawFailing = false;
+
+        // Zapise hlaseni o selhani za behu, kdyz je to prvni selhani rady.
+        static void reportRuntimeFailure(bool& failing, const char* operation, const char* reason) noexcept
+        {
+            if (!failing)
+                Core::Log::error("zarizeni: %s selhalo: %s (dalsi selhani se nehlasi, dokud se to nepovede)",
+                                 operation, reason);
+            failing = true;
+        }
+
+        // "targetResize na W x H" do hlaseni - bez alokace
+        struct OperationText { char text[48]; };
+        static OperationText resizeOperation(uint32_t width, uint32_t height) noexcept
+        {
+            OperationText op{};
+            std::snprintf(op.text, sizeof(op.text), "targetResize na %u x %u",
+                          static_cast<unsigned>(width), static_cast<unsigned>(height));
+            return op;
+        }
 
     public:
 
@@ -51,14 +94,33 @@ namespace GLibpp::Render {
 
 		Platform::WindowWin32& getWindow() const noexcept { return window; }
 
-        TargetHandle targetCreate(const RenderTargetDescriptor& descriptor) noexcept
+        // Vytvori target podle popisu a vrati jeho handle. Jen pri startu.
+        // Kdyz target vzniknout nemuze (nulovy rozmer, dosla pamet, Windows
+        // odmitne DIB sekci), vyhodi vyjimku a registr targetu se nezmeni.
+        // (Vyjimka CUDA: target, kteremu nevyjde alokace na GPU, vznikne jako
+        // rozbity a vyjimku nehodi, backlog Chyba-14.)
+        TargetHandle targetCreate(const RenderTargetDescriptor& descriptor)
         {
             return static_cast<DerivedDevice*>(this)->targetCreateImpl(descriptor);
 		}
 
+        // Zmeni rozmer targetu; handle zustava stejny (generace se nemeni).
+        // Vrati target_h, nebo TARGET_INVALID, kdyz se zmena nepovedla:
+        // neplatny handle, nulovy rozmer, nebo backend novy target nevytvoril
+        // (to se nahlasi, viz uvod tridy). Pri neuspechu zustane puvodni
+        // target i jeho handle nezmenene - volajici si handle nesmi prepsat
+        // navratovou hodnotou. (Vyjimka CUDA: target, kteremu nevyjde alokace
+        // na GPU, se jen oznaci jako rozbity, backlog Chyba-14.)
         TargetHandle targetResize(TargetHandle target_h, uint32_t width, uint32_t height) noexcept
         {
-            return static_cast<DerivedDevice*>(this)->targetResizeImpl(target_h, width, height);
+            try {
+                const TargetHandle result = static_cast<DerivedDevice*>(this)->targetResizeImpl(target_h, width, height);
+                if (result != TARGET_INVALID) resizeFailing = false;
+                return result;
+            }
+            catch (const std::exception& e) { reportRuntimeFailure(resizeFailing, resizeOperation(width, height).text, e.what()); }
+            catch (...) { reportRuntimeFailure(resizeFailing, resizeOperation(width, height).text, "neznama vyjimka"); }
+            return TARGET_INVALID;
         }
 
         Target& targetGet(TargetHandle targetHandle)
@@ -67,10 +129,16 @@ namespace GLibpp::Render {
 		}
         
         // handle-based kresleni - backend cerpa z vlastni residency (identita = MeshHandle);
-        // nevalidni/nezaregistrovany handle se tise preskoci
+        // nevalidni/nezaregistrovany handle se tise preskoci; selhani backendu
+        // (vyjimka) se nahlasi a kresleni se preskoci (viz uvod tridy)
         void drawMesh(const Context& ctx, Assets::MeshHandle h, const Mtx4& transform, const Color& color = Color::Grayscale(0.3f), bool wiredFlag = false) noexcept
         {
-            static_cast<DerivedDevice*>(this)->drawMeshImpl(ctx, h, transform, color, wiredFlag);
+            try {
+                static_cast<DerivedDevice*>(this)->drawMeshImpl(ctx, h, transform, color, wiredFlag);
+                drawFailing = false;
+            }
+            catch (const std::exception& e) { reportRuntimeFailure(drawFailing, "drawMesh", e.what()); }
+            catch (...) { reportRuntimeFailure(drawFailing, "drawMesh", "neznama vyjimka"); }
         }
 
         // davkove kresleni: N instanci TEHOZ meshe se shodnym stavem pruchodu
@@ -81,11 +149,19 @@ namespace GLibpp::Render {
         // Poradi UVNITR davky neni definovane - slucuji se jen vyplnene
         // trojuhelniky s bindnutou hloubkou, kde o viditelnosti rozhoduje
         // depth buffer, ne poradi kresleni.
+        //
+        // Selhani backendu se nahlasi a zbytek davky se preskoci (viz uvod
+        // tridy); co uz se nakreslilo, zustane.
         void drawMeshBatch(const Context& ctx, Assets::MeshHandle h,
                            const MeshDrawItem* items, uint32_t count,
                            bool wiredFlag = false) noexcept
         {
-            static_cast<DerivedDevice*>(this)->drawMeshBatchImpl(ctx, h, items, count, wiredFlag);
+            try {
+                static_cast<DerivedDevice*>(this)->drawMeshBatchImpl(ctx, h, items, count, wiredFlag);
+                drawFailing = false;
+            }
+            catch (const std::exception& e) { reportRuntimeFailure(drawFailing, "drawMeshBatch", e.what()); }
+            catch (...) { reportRuntimeFailure(drawFailing, "drawMeshBatch", "neznama vyjimka"); }
         }
 
         void drawAxis(const Context& ctx, const Mtx4& transform)
@@ -106,7 +182,8 @@ namespace GLibpp::Render {
         // registrace geometrie v backendu - identita = MeshHandle (razi ho ResourceManager)
         // backend si pod handlem uklada vlastni residency (kopie ve velkych polich, offsety, VBO, ...)
         // vola se z upload walku na zacatku runLoop (render vlakno - u GL tu bude aktivni context)
-        void meshRegister(Assets::MeshHandle h, const Geometry::Mesh& mesh) noexcept
+        // Jen pri startu: kdyz backend kopii vytvorit nemuze (dosla pamet), vyhodi vyjimku.
+        void meshRegister(Assets::MeshHandle h, const Geometry::Mesh& mesh)
         {
             static_cast<DerivedDevice*>(this)->meshRegisterImpl(h, mesh);
         }
@@ -119,8 +196,9 @@ namespace GLibpp::Render {
 
         // registrace textury v backendu - identita = TextureHandle; backend si pod
         // handlem vytvori vlastni residency (DIB: ShaderResource target, GL: texturu)
-        // vola se z upload walku na zacatku runLoop, stejne jako meshRegister
-        void textureRegister(Assets::TextureHandle h, const Assets::TextureData& texture) noexcept
+        // vola se z upload walku na zacatku runLoop, stejne jako meshRegister,
+        // a stejne jako on pri neuspechu vyhodi vyjimku
+        void textureRegister(Assets::TextureHandle h, const Assets::TextureData& texture)
         {
             static_cast<DerivedDevice*>(this)->textureRegisterImpl(h, texture);
         }
@@ -168,9 +246,10 @@ namespace GLibpp::Render {
         // zmenu a chova se presne jako drive - stejny vzor jako no-op
         // meshRegisterImpl vyse. Volani privatniho drawMeshImpl je legalni,
         // protoze oba backendy deklaruji DeviceBase jako friend.
+        // Bez noexcept: drawMeshImpl smi hodit a chyta to az drawMeshBatch.
         void drawMeshBatchImpl(const Context& ctx, Assets::MeshHandle h,
                                const MeshDrawItem* items, uint32_t count,
-                               bool wiredFlag) noexcept
+                               bool wiredFlag)
         {
             for (uint32_t i = 0; i < count; ++i)
                 static_cast<DerivedDevice*>(this)->drawMeshImpl(

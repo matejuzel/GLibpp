@@ -183,9 +183,11 @@ namespace GLibpp::Host {
     // Core::LogWriter; pred navratem - i vyjimkou - vypise vse, co do te doby
     // prislo. Navrat tak ceka i na konzoli: dokud je v okne konzole oznaceny
     // text (vypis do ni stoji), run se nevrati.
-    // NEPLATI pro chyby uvnitr funkci zarizeni oznacenych noexcept: kdyz se
-    // nepodari vytvorit target okna nebo zmenit jeho velikost, proces skonci
-    // bez uklidu (backlog Chyba-3; u CUDA zustane target rozbity, Chyba-14).
+    // Target okna, ktery pri startu nevznikne, jde stejnou cestou (vyjimka
+    // z vykreslovani). Nepovedena zmena velikosti okna za behu nic nezastavi:
+    // zarizeni ji nahlasi a kresli se dal v puvodni velikosti (Chyba-3). U CUDA
+    // nepovedena alokace na GPU vyjimku nehodi, target zustane rozbity
+    // (Chyba-14).
     //
     // Vstup: klavesy prijima jen okno v popredi; pri ztrate fokusu se
     // vsechny "pusti", stejne jako tlacitka mysi. Mys hlasi polohu v

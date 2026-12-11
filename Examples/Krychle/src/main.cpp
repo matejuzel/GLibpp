@@ -50,9 +50,6 @@
 //     dxguid) se preklada a linkuje, i kdyz ho krychle nepouziva - Host.h
 //     drzi ovladani vlakna ovladace. -> Build-11.
 //
-// Pres vykreslovani z enginu se krychle stejne jako dema tyka Chyba-3:
-// nepovedene vytvoreni nebo zmena velikosti targetu okna dnes ukonci proces.
-//
 // Ovladani: krychle se toci sama, dokud se poprve neklikne levym tlacitkem
 // kamkoli do okna. Od te chvile ji otaci jen tazeni mysi s drzenym levym
 // tlacitkem. ESC nebo zavreni okna ukonci program.

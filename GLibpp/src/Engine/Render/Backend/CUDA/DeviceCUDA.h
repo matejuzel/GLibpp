@@ -175,12 +175,16 @@ namespace GLibpp::Render {
 
     private:
 
-        TargetHandle targetCreateImpl(const RenderTargetDescriptor& descriptor) noexcept
+        // Bez noexcept: konstruktor targetu hazi pri neplatnem rozmeru a registr
+        // pri nedostatku pameti. Pri startu vyjimka projde ven, za behu ji
+        // chyti DeviceBase::targetResize. Nepovedena alokace na GPU vyjimku
+        // nehazi, target se jen oznaci jako rozbity (backlog Chyba-14).
+        TargetHandle targetCreateImpl(const RenderTargetDescriptor& descriptor)
         {
             return registry.targets.add(descriptor);
         }
 
-        TargetHandle targetResizeImpl(TargetHandle target_h, uint32_t width, uint32_t height) noexcept
+        TargetHandle targetResizeImpl(TargetHandle target_h, uint32_t width, uint32_t height)
         {
             if (!registry.targets.isValid(target_h)) return TARGET_INVALID;
             if (width == 0 || height == 0) return TARGET_INVALID;
@@ -575,8 +579,9 @@ namespace GLibpp::Render {
         }
 
         // upload geometrie do host stagingu (stejny append-only layout jako DIB);
-        // na GPU se flushuje lazy pri prvnim drawMesh (viz meshesFlush)
-        void meshRegisterImpl(Assets::MeshHandle h, const Geometry::Mesh& mesh) noexcept
+        // na GPU se flushuje lazy pri prvnim drawMesh (viz meshesFlush);
+        // pri startu - kdyz dojde pamet, vyjimka projde ven
+        void meshRegisterImpl(Assets::MeshHandle h, const Geometry::Mesh& mesh)
         {
             const auto& vb = mesh.getVertexBuffer();
             const auto& ib = mesh.getIndexBuffer();
@@ -655,8 +660,9 @@ namespace GLibpp::Render {
 
         // vytvori ShaderResource target a nahraje kanonicke texely na GPU;
         // staticke textury dostanou RIP urovne (host buildRipMap + upload),
-        // dynamicke ne - po prvnim framu by lhaly (stejne pravidlo jako DIB)
-        void textureRegisterImpl(Assets::TextureHandle h, const Assets::TextureData& texture) noexcept
+        // dynamicke ne - po prvnim framu by lhaly (stejne pravidlo jako DIB).
+        // Pri startu - kdyz dojde pamet, vyjimka projde ven.
+        void textureRegisterImpl(Assets::TextureHandle h, const Assets::TextureData& texture)
         {
             if (deviceBroken) return;
             if (!texture.isValid()) return;

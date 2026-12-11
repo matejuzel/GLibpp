@@ -1,0 +1,509 @@
+﻿// Selhani zarizeni (backlog Chyba-3, pravidla v CLAUDE.md "Errors and
+// reporting"): co slibuje DeviceBase a FramePipeline, kdyz backend nemuze
+// vytvorit target, zmenit jeho rozmer nebo nakreslit.
+//
+//  - Pri startu (targetCreate, meshRegister, textureRegister) projde
+//    vyjimka ven.
+//  - Za behu (targetResize, drawMesh, drawMeshBatch) vyjimka ven neprojde:
+//    volani vrati neuspech, puvodni target zustane a selhani se nahlasi
+//    pres Core::Log - opakovane jen jednou, dalsi az po uspechu.
+//  - FramePipeline::resize si pri neuspechu handly neprepise; povedeny target
+//    vrati na rozmer nepovedeneho, a kdyz selze i to, zmensi viewport na
+//    cast spolecnou obema targetum.
+//
+// Vetsina se testuje na FALESNEM zarizeni postavenem na skutecnem
+// DeviceBase: jeho target hodi vyjimku, kdyz se to testu hodi, takze jde
+// vyvolat i selhani jen jednoho ze dvou targetu. Ze skutecne DIB zarizeni
+// pri nemoznem rozmeru opravdu hodi a puvodni target necha byt, overuje
+// posledni cast.
+//
+// Pozn.: kdyby vyjimka z noexcept funkce prece jen vysla ven, testovaci
+// program skonci (std::terminate) - i to je neuspech.
+
+#define NOMINMAX          // jinak makra min/max z windows.h rozbiji std::min/std::max
+#include <windows.h>
+
+#include <cstdint>
+#include <cstring>
+#include <format>         // WindowWin32.h pouziva std::format a neincluduje ho
+#include <new>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+// Hlavicky backendu nejsou self-contained - poradi je stejne jako v Renderer.h
+#include "RenderTargetDescriptor.h"
+#include "Viewport.h"
+#include "Color.h"
+#include "DrawCommand.h"
+#include "DrawListSubmit.h"
+#include "WindowWin32.h"
+#include "DeviceContext.h"
+#include "DeviceBase.h"
+#include "DeviceTargetBase.h"
+#include "ResourceManager.h"
+#include "DeviceDIB.h"
+#include "FramePipeline.h"
+#include "LogicSnapshot.h"
+#include "Log.h"
+#include "MeshFactory.h"
+
+#include "TestRunner.h"
+
+using namespace GLibpp;
+using GLibppTests::check;
+using Render::RenderTargetDescriptor;
+
+// ---- falesne zarizeni: selze, kdyz mu to test nakaze ----
+namespace DeviceFailuresTest {
+
+    // co ma selhat (nastavuje test, nuluje reset())
+    struct FailSwitches {
+        bool colorTarget = false;   // vznik barevneho targetu
+        bool depthTarget = false;   // vznik hloubkoveho targetu
+        bool draw = false;          // kresleni
+        bool upload = false;        // meshRegister / textureRegister
+
+        // kolik barevnych targetu / kresleni se jeste povede, nez dalsi
+        // selze (-1 = bez omezeni)
+        int colorTargetsLeft = -1;
+        int drawsLeft = -1;
+
+        // hazet vyjimku, ktera neni std::exception
+        bool nonStd = false;
+
+        void reset() { *this = FailSwitches{}; }
+    };
+    inline FailSwitches fail;
+
+    [[noreturn]] inline void throwFailure(const char* message)
+    {
+        if (fail.nonStd) throw 42;
+        throw std::runtime_error(message);
+    }
+
+    // true = tahle operace ma selhat; jinak odecte jednu z povolenych
+    inline bool shouldFail(bool always, int& left)
+    {
+        if (always || left == 0) return true;
+        if (left > 0) --left;
+        return false;
+    }
+
+    class FailingDevice;
+
+    // target nese jen popis; kdyz ma selhat, konstruktor hodi (stejne jako
+    // DeviceTargetDIB pri nemoznem rozmeru)
+    class FailingTarget : public Render::DeviceTargetBase<FailingDevice> {
+    public:
+        explicit FailingTarget(const RenderTargetDescriptor& d)
+            : DeviceTargetBase(d)
+        {
+            if (Render::isDepthFormat(d.format)) {
+                if (fail.depthTarget) throwFailure("testovaci selhani hloubkoveho targetu");
+            }
+            else if (shouldFail(fail.colorTarget, fail.colorTargetsLeft)) {
+                throwFailure("testovaci selhani barevneho targetu");
+            }
+        }
+    };
+
+}
+
+template<>
+struct GLibpp::Render::DeviceTraits<DeviceFailuresTest::FailingDevice> {
+    using GpuBuffer3D = std::vector<float>;
+    using GpuBuffer2D = std::vector<float>;
+    using GpuIndexBuffer = std::vector<uint32_t>;
+};
+
+namespace DeviceFailuresTest {
+
+    class FailingDevice : public Render::DeviceBase<FailingDevice, FailingTarget> {
+        template<typename D, typename T>
+        friend class Render::DeviceBase;
+
+        using Base = Render::DeviceBase<FailingDevice, FailingTarget>;
+
+        TargetRegistry targets;
+
+    public:
+        int drawnMeshes = 0;   // kolik meshu se opravdu nakreslilo
+
+        explicit FailingDevice(Platform::WindowWin32& window) : Base(window) {}
+
+    private:
+        // stejne jako DIB: vznik i zmena rozmeru jdou pres StableRegistry
+        TargetHandle targetCreateImpl(const RenderTargetDescriptor& d)
+        {
+            return targets.add(d);
+        }
+
+        TargetHandle targetResizeImpl(TargetHandle h, uint32_t width, uint32_t height)
+        {
+            if (!targets.isValid(h) || width == 0 || height == 0) return TARGET_INVALID;
+            RenderTargetDescriptor d = targets.get(h).descriptor;
+            d.width = width;
+            d.height = height;
+            targets.reset(h, d);
+            return h;
+        }
+
+        Target& targetGetImpl(TargetHandle h)
+        {
+            if (!targets.isValid(h)) throw std::runtime_error("neplatny handle");
+            return targets.get(h);
+        }
+
+        void drawMeshImpl(const Context&, Assets::MeshHandle, const Mtx4&, const Render::Color&, bool)
+        {
+            if (shouldFail(fail.draw, fail.drawsLeft)) throwFailure("testovaci selhani kresleni");
+            ++drawnMeshes;
+        }
+
+        void drawAxisImpl(const Context&, const Mtx4&) {}
+        void clearImpl(const Context&) noexcept {}
+        Context createContextImpl() noexcept { return Context{}; }
+
+        void meshRegisterImpl(Assets::MeshHandle, const Geometry::Mesh&)
+        {
+            if (fail.upload) throw std::bad_alloc();
+        }
+
+        void textureRegisterImpl(Assets::TextureHandle, const Assets::TextureData&)
+        {
+            if (fail.upload) throw std::bad_alloc();
+        }
+    };
+
+    // ---- hra pro FramePipeline: nic nekresli ----
+    struct EmptyState {
+        int value = 0;
+        friend EmptyState Slerp(const EmptyState& a, const EmptyState&, float) { return a; }
+    };
+
+    template <typename Device>
+    struct EmptyGame {
+        using State = EmptyState;
+        static constexpr size_t kDrawListCapacity = 4;
+
+        void buildDrawList(Render::DrawList<Device, kDrawListCapacity>&, const EmptyState&,
+                           const Render::FrameInfo<Device>&) const {}
+    };
+
+    using FailingPipeline = Render::FramePipeline<FailingDevice, EmptyGame<FailingDevice>>;
+
+    // ---- hlaseni ----
+
+    // vyprazdni globalni buffer hlaseni (v testech ho nikdo necte)
+    void drainLog()
+    {
+        Core::Log::Buffer& buffer = Core::Log::buffer();
+        Core::LogRecord r;
+        while (buffer.pop(r)) {}
+        buffer.takeDropped();
+    }
+
+    // Vybere z bufferu vsechna hlaseni a vrati pocet chyb, ktere obsahuji
+    // oba texty (druhy muze byt prazdny).
+    int takeErrors(const char* operation, const char* reason = "")
+    {
+        Core::Log::Buffer& buffer = Core::Log::buffer();
+        Core::LogRecord r;
+        int count = 0;
+        while (buffer.pop(r))
+            if (r.level == Core::LogLevel::Error && std::strstr(r.text, operation) && std::strstr(r.text, reason))
+                ++count;
+        return count;
+    }
+
+    struct Bench {
+        // okno se nestavi (build() se nevola); zarizeni na nej nesaha
+        Platform::WindowWin32 window{ 64, 64, false };
+        FailingDevice device{ window };
+
+        Bench() { fail.reset(); drainLog(); }
+        ~Bench() { fail.reset(); }
+
+        bool hasSize(FailingDevice::TargetHandle h, uint32_t width, uint32_t height)
+        {
+            const auto& d = device.targetGet(h).descriptor;
+            return d.width == width && d.height == height;
+        }
+    };
+
+    // ---- 1) pri startu vyjimka projde ven ----
+    void testStartup()
+    {
+        Bench b;
+
+        fail.colorTarget = true;
+        bool threw = false;
+        try { b.device.targetCreate(RenderTargetDescriptor::FramebufferRGBA32bit(8, 8)); }
+        catch (const std::runtime_error&) { threw = true; }
+        check(threw, "start: targetCreate pri selhani vyhodi vyjimku");
+        fail.reset();
+
+        Geometry::Mesh mesh = Geometry::MeshFactory::CreateQuad(1.0f);
+        Assets::TextureData texture;
+        texture.width = 2;
+        texture.height = 2;
+        texture.pixels.assign(4, 0u);
+
+        fail.upload = true;
+        bool meshThrew = false, textureThrew = false;
+        try { b.device.meshRegister(Assets::MeshHandle{ 0, 1 }, mesh); }
+        catch (const std::bad_alloc&) { meshThrew = true; }
+        try { b.device.textureRegister(Assets::TextureHandle{ 0, 1 }, texture); }
+        catch (const std::bad_alloc&) { textureThrew = true; }
+        check(meshThrew, "start: meshRegister pri selhani vyhodi vyjimku");
+        check(textureThrew, "start: textureRegister pri selhani vyhodi vyjimku");
+    }
+
+    // ---- 2) zmena rozmeru za behu ----
+    void testResize()
+    {
+        Bench b;
+        const auto color = b.device.targetCreate(RenderTargetDescriptor::FramebufferRGBA32bit(8, 8));
+
+        fail.colorTarget = true;
+        const auto failed = b.device.targetResize(color, 16, 16);
+        check(failed == FailingDevice::TARGET_INVALID, "zmena rozmeru: pri selhani vrati TARGET_INVALID");
+        check(b.hasSize(color, 8, 8), "zmena rozmeru: pri selhani zustane puvodni target se svym handlem a rozmerem");
+        check(takeErrors("targetResize na 16 x 16", "testovaci selhani barevneho targetu") == 1,
+            "zmena rozmeru: selhani se nahlasi jako chyba i s rozmerem a duvodem");
+
+        b.device.targetResize(color, 24, 24);
+        check(takeErrors("") == 0, "zmena rozmeru: opakovane selhani se znovu nehlasi");
+
+        fail.colorTarget = false;
+        const auto ok = b.device.targetResize(color, 16, 16);
+        check(ok == color && b.hasSize(color, 16, 16), "zmena rozmeru: po selhani se dalsi pokus povede");
+        check(takeErrors("") == 0, "zmena rozmeru: uspech se nehlasi");
+
+        fail.colorTarget = true;
+        b.device.targetResize(color, 32, 32);
+        check(takeErrors("targetResize") == 1, "zmena rozmeru: selhani po uspechu se zase nahlasi");
+        check(b.hasSize(color, 16, 16), "zmena rozmeru: druhe selhani necha posledni dobry rozmer");
+
+        // vyjimka, ktera neni std::exception, take nesmi ven
+        fail.colorTarget = false;
+        b.device.targetResize(color, 8, 8);
+        drainLog();
+        fail.colorTarget = true;
+        fail.nonStd = true;
+        const auto unknown = b.device.targetResize(color, 64, 64);
+        check(unknown == FailingDevice::TARGET_INVALID && b.hasSize(color, 8, 8),
+            "zmena rozmeru: i jina nez std vyjimka vrati TARGET_INVALID a target zustane");
+        check(takeErrors("targetResize", "neznama vyjimka") == 1, "zmena rozmeru: jina nez std vyjimka se nahlasi");
+    }
+
+    // ---- 3) kresleni za behu ----
+    void testDraw()
+    {
+        Bench b;
+        const FailingDevice::Context ctx{};
+        const Assets::MeshHandle mesh{ 0, 1 };
+        const Render::MeshDrawItem items[3] = {};
+
+        fail.draw = true;
+        b.device.drawMesh(ctx, mesh, Mtx4::Identity());
+        check(takeErrors("drawMesh", "testovaci selhani kresleni") == 1, "kresleni: selhani drawMesh se nahlasi i s duvodem");
+
+        b.device.drawMeshBatch(ctx, mesh, items, 3);
+        check(takeErrors("") == 0, "kresleni: dalsi selhani v rade (i davky) se nehlasi");
+
+        fail.draw = false;
+        b.device.drawMesh(ctx, mesh, Mtx4::Identity());
+        check(b.device.drawnMeshes == 1, "kresleni: po selhani se dalsi kresleni provede");
+
+        fail.draw = true;
+        b.device.drawMeshBatch(ctx, mesh, items, 3);
+        check(takeErrors("drawMeshBatch") == 1, "kresleni: selhani davky po uspechu se nahlasi");
+
+        // uspesna davka radu selhani ukonci take
+        fail.draw = false;
+        b.device.drawMeshBatch(ctx, mesh, items, 3);
+        check(b.device.drawnMeshes == 4, "kresleni: po selhani se davka nakresli cela");
+        fail.draw = true;
+        b.device.drawMesh(ctx, mesh, Mtx4::Identity());
+        check(takeErrors("drawMesh") == 1, "kresleni: selhani po uspesne davce se nahlasi");
+
+        // selhani uprostred davky: co se nakreslilo, zustane, zbytek se preskoci
+        fail.draw = false;
+        b.device.drawMesh(ctx, mesh, Mtx4::Identity());
+        drainLog();
+        const int drawnBefore = b.device.drawnMeshes;
+        fail.drawsLeft = 2;
+        b.device.drawMeshBatch(ctx, mesh, items, 3);
+        check(b.device.drawnMeshes == drawnBefore + 2, "kresleni: pri selhani uprostred davky zustane, co uz se nakreslilo");
+        check(takeErrors("drawMeshBatch") == 1, "kresleni: selhani uprostred davky se nahlasi");
+
+        // jina nez std vyjimka
+        fail.reset();
+        b.device.drawMesh(ctx, mesh, Mtx4::Identity());
+        fail.draw = true;
+        fail.nonStd = true;
+        b.device.drawMesh(ctx, mesh, Mtx4::Identity());
+        check(takeErrors("drawMesh", "neznama vyjimka") == 1, "kresleni: jina nez std vyjimka z drawMesh se nahlasi");
+        fail.draw = false;
+        b.device.drawMesh(ctx, mesh, Mtx4::Identity());
+        fail.draw = true;
+        b.device.drawMeshBatch(ctx, mesh, items, 3);
+        check(takeErrors("drawMeshBatch", "neznama vyjimka") == 1, "kresleni: jina nez std vyjimka z davky se nahlasi");
+        fail.reset();
+
+        // rada selhani kresleni nesmi spolknout hlaseni o zmene rozmeru
+        fail.draw = true;
+        b.device.drawMesh(ctx, mesh, Mtx4::Identity());
+        drainLog();
+        const auto color = b.device.targetCreate(RenderTargetDescriptor::FramebufferRGBA32bit(8, 8));
+        fail.colorTarget = true;
+        b.device.targetResize(color, 16, 16);
+        check(takeErrors("targetResize") == 1, "kresleni a zmena rozmeru: kazda rada selhani se hlasi zvlast");
+    }
+
+    // ---- 4) FramePipeline ----
+    void testFramePipeline()
+    {
+        Bench b;
+        Assets::ResourceManager resources;
+        const EmptyGame<FailingDevice> game;
+        Core::LogicSnapshotBuffer<EmptyState> states;
+
+        fail.depthTarget = true;
+        bool threw = false;
+        try { FailingPipeline p(b.device, resources, game, states, 60.0, 100, 80); }
+        catch (const std::runtime_error&) { threw = true; }
+        check(threw, "FramePipeline: kdyz target pri startu nevznikne, konstruktor vyhodi vyjimku");
+        fail.reset();
+
+        FailingPipeline pipeline(b.device, resources, game, states, 60.0, 100, 80);
+        pipeline.uploadResources();
+        const auto before = pipeline.frameInfo();
+        drainLog();
+
+        auto viewportIs = [&](uint32_t w, uint32_t h) {
+            const auto v = pipeline.frameInfo().viewport;
+            return v.x == 0 && v.y == 0 && v.width == w && v.height == h;
+        };
+        auto sameHandles = [&]() {
+            const auto now = pipeline.frameInfo();
+            return now.framebuffer == before.framebuffer && now.depthbuffer == before.depthbuffer;
+        };
+
+        // hloubka selze: barva se vrati na rozmer hloubky, vse zustane ve stare velikosti
+        fail.depthTarget = true;
+        check(!pipeline.resize(200, 160), "FramePipeline: resize pri selhani vrati false");
+        check(sameHandles(), "FramePipeline: pri selhani zustanou handly obou targetu");
+        if (!sameHandles()) return;   // dalsi kontroly by cetly neplatne handly
+        check(b.hasSize(before.framebuffer, 100, 80) && b.hasSize(before.depthbuffer, 100, 80),
+            "FramePipeline: kdyz selze hloubka, barva se vrati na jeji rozmer");
+        check(viewportIs(100, 80), "FramePipeline: po selhani hloubky zustane viewport ve stare velikosti");
+        check(takeErrors("targetResize") == 1, "FramePipeline: selhani nahlasi zarizeni");
+
+        // barva selze: hloubka se vrati na rozmer barvy
+        fail.reset();
+        fail.colorTarget = true;
+        check(!pipeline.resize(200, 160), "FramePipeline: resize pri selhani barvy vrati false");
+        check(b.hasSize(before.framebuffer, 100, 80) && b.hasSize(before.depthbuffer, 100, 80) && viewportIs(100, 80),
+            "FramePipeline: kdyz selze barva, hloubka se vrati na jeji rozmer");
+
+        // selze i vraceni: viewport je cast spolecna obema targetum
+        fail.reset();
+        fail.depthTarget = true;
+        fail.colorTargetsLeft = 1;    // zmena barvy se povede, jeji vraceni ne
+        check(!pipeline.resize(200, 160), "FramePipeline: resize vrati false, i kdyz selze vraceni");
+        check(b.hasSize(before.framebuffer, 200, 160) && b.hasSize(before.depthbuffer, 100, 80),
+            "FramePipeline: kdyz selze i vraceni, barva zustane s novym rozmerem");
+        check(viewportIs(100, 80), "FramePipeline: kdyz selze i vraceni, viewport je cast spolecna obema (zvetseni)");
+
+        fail.colorTargetsLeft = 1;
+        check(!pipeline.resize(50, 120), "FramePipeline: resize vrati false, i kdyz selze vraceni (podruhe)");
+        check(viewportIs(50, 80), "FramePipeline: viewport je cast spolecna obema targetum (kazdy rozmer zvlast)");
+
+        // obnova
+        fail.reset();
+        check(pipeline.resize(120, 90), "FramePipeline: resize po obnove vrati true");
+        check(b.hasSize(before.framebuffer, 120, 90) && b.hasSize(before.depthbuffer, 120, 90) && viewportIs(120, 90),
+            "FramePipeline: po obnove maji oba targety i viewport novy rozmer");
+
+        // selzou oba: vsechno zustane
+        fail.colorTarget = true;
+        fail.depthTarget = true;
+        check(!pipeline.resize(300, 300), "FramePipeline: resize vrati false, kdyz selzou oba targety");
+        check(sameHandles() && b.hasSize(before.framebuffer, 120, 90) && b.hasSize(before.depthbuffer, 120, 90)
+            && viewportIs(120, 90), "FramePipeline: kdyz selzou oba, targety i viewport zustanou");
+
+        // nulovy rozmer se ignoruje a nic nehlasi
+        fail.reset();
+        drainLog();
+        check(!pipeline.resize(0, 90), "FramePipeline: nulovy rozmer vrati false");
+        check(viewportIs(120, 90) && takeErrors("") == 0, "FramePipeline: nulovy rozmer nic nezmeni ani nehlasi");
+
+        // nahrani assetu pri startu: vyjimka ze zarizeni projde ven
+        Assets::ResourceManager withMesh;
+        withMesh.meshRegister(Geometry::MeshFactory::CreateQuad(1.0f));
+        FailingPipeline second(b.device, withMesh, game, states, 60.0, 100, 80);
+        fail.upload = true;
+        bool uploadThrew = false;
+        try { second.uploadResources(); }
+        catch (const std::bad_alloc&) { uploadThrew = true; }
+        check(uploadThrew, "FramePipeline: kdyz zarizeni asset nenahraje, uploadResources vyhodi vyjimku");
+    }
+
+    // ---- 5) skutecne DIB zarizeni ----
+    void testDeviceDIB()
+    {
+        fail.reset();
+        drainLog();
+
+        Platform::WindowWin32 window{ 64, 64, false };
+        Render::DeviceDIB device{ window };
+        const auto color = device.targetCreate(RenderTargetDescriptor::FramebufferRGBA32bit(16, 16));
+        const auto depth = device.targetCreate(RenderTargetDescriptor::Depthbuffer32F(16, 16));
+        for (uint32_t i = 0; i < 16 * 16; ++i) device.targetGet(color).framebuffer[i] = i;
+
+        // rozmer, ktery nevznikne: DIB sekce se zapornou sirkou, pole hloubek
+        // delsi nez max_size
+        constexpr uint32_t kImpossible = 0xFFFFFFFFu;
+        const auto c = device.targetResize(color, kImpossible, kImpossible);
+        const auto d = device.targetResize(depth, kImpossible, kImpossible);
+        check(c == Render::DeviceDIB::TARGET_INVALID && d == Render::DeviceDIB::TARGET_INVALID,
+            "DIB: nemozny rozmer vrati TARGET_INVALID");
+
+        const auto& colorTarget = device.targetGet(color);
+        const auto& depthTarget = device.targetGet(depth);
+        bool pixelsKept = colorTarget.framebuffer != nullptr;
+        for (uint32_t i = 0; pixelsKept && i < 16 * 16; ++i) pixelsKept = colorTarget.framebuffer[i] == i;
+        check(colorTarget.descriptor.width == 16 && colorTarget.descriptor.height == 16 && pixelsKept,
+            "DIB: barevny target zustane s puvodnim rozmerem i obsahem");
+        check(depthTarget.descriptor.width == 16 && depthTarget.descriptor.height == 16
+            && depthTarget.depthbuffer.size() == 16 * 16,
+            "DIB: hloubkovy target zustane s puvodnim rozmerem");
+        check(takeErrors("targetResize") == 1, "DIB: selhani se nahlasi (jednou za radu)");
+
+        const auto ok = device.targetResize(color, 32, 8);
+        check(ok == color && device.targetGet(color).descriptor.width == 32,
+            "DIB: po selhani se dalsi zmena rozmeru povede");
+    }
+
+}
+
+namespace GLibppTests {
+
+    void runDeviceFailureTests()
+    {
+        section("Selhani zarizeni: start");
+        DeviceFailuresTest::testStartup();
+        section("Selhani zarizeni: zmena rozmeru za behu");
+        DeviceFailuresTest::testResize();
+        section("Selhani zarizeni: kresleni za behu");
+        DeviceFailuresTest::testDraw();
+        section("Selhani zarizeni: FramePipeline");
+        DeviceFailuresTest::testFramePipeline();
+        section("Selhani zarizeni: skutecne DIB");
+        DeviceFailuresTest::testDeviceDIB();
+    }
+
+}

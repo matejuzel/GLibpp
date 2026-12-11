@@ -620,12 +620,12 @@ $mutations = @(
            New = '' }) },
 
     @{ Name = "snimek: zmena velikosti vynecha hloubkovy target"; File = $framePipeline; Edits = @(
-        @{ Old = 'depthbufferHandle = device.targetResize(depthbufferHandle, width, height);'
-           New = '' }) },
+        @{ Old = 'const bool depthOk = device.targetResize(depthbufferHandle, width, height) != Device::TARGET_INVALID;'
+           New = 'const bool depthOk = true;' }) },
 
-    @{ Name = "snimek: nulovy rozmer se neignoruje"; File = $framePipeline; Edits = @(
-        @{ Old = 'if (width == 0 || height == 0) return;'
-           New = '' }) },
+    # "nulovy rozmer se neignoruje" vypadla s Chyba-3: nulu odmitne i zarizeni,
+    # takze bez kontroly ve FramePipeline je vysledek stejny (false, nic se
+    # nezmeni) - mutace by nebyla chybou
 
     @{ Name = "hra a logika: setup se nevyzaduje"; File = $gameLogic; Edits = @(
         @{ Old = '{ game.setup(context, state) } -> std::same_as<void>;'
@@ -1010,7 +1010,70 @@ $mutations = @(
             }' }) },
     @{ Name = "klavesy: Q vede na jinou klavesu"; File = $keymapWin32; Edits = @(
         @{ Old = '/* 0x51 */ Core::KEY_Q,'
-           New = '/* 0x51 */ Core::KEY_P,' }) }
+           New = '/* 0x51 */ Core::KEY_P,' }) },
+
+    # ---- selhani zarizeni (Chyba-3): DeviceBase a FramePipeline ----
+    @{ Name = "selhani: targetCreate vyjimku spolkne"; File = $deviceBase; Edits = @(
+        @{ Old = 'return static_cast<DerivedDevice*>(this)->targetCreateImpl(descriptor);'
+           New = 'try { return static_cast<DerivedDevice*>(this)->targetCreateImpl(descriptor); } catch (...) { return TARGET_INVALID; }' }) },
+    @{ Name = "selhani: targetResize pusti vyjimku ven"; File = $deviceBase; Edits = @(
+        @{ Old = 'catch (const std::exception& e) { reportRuntimeFailure(resizeFailing, resizeOperation(width, height).text, e.what()); }'
+           New = 'catch (const std::exception&) { throw; }' }) },
+    @{ Name = "selhani: targetResize selhani nenahlasi"; File = $deviceBase; Edits = @(
+        @{ Old = 'catch (const std::exception& e) { reportRuntimeFailure(resizeFailing, resizeOperation(width, height).text, e.what()); }'
+           New = 'catch (const std::exception&) {}' }) },
+    @{ Name = "selhani: targetResize pusti jinou nez std vyjimku ven"; File = $deviceBase; Edits = @(
+        @{ Old = 'catch (...) { reportRuntimeFailure(resizeFailing, resizeOperation(width, height).text, "neznama vyjimka"); }'
+           New = '' }) },
+    @{ Name = "selhani: hlaseni o zmene rozmeru bez rozmeru"; File = $deviceBase; Edits = @(
+        @{ Old = '"targetResize na %u x %u"'
+           New = '"targetResize"' }) },
+    @{ Name = "selhani: drawMesh pusti jinou nez std vyjimku ven"; File = $deviceBase; Edits = @(
+        @{ Old = 'catch (...) { reportRuntimeFailure(drawFailing, "drawMesh", "neznama vyjimka"); }'
+           New = '' }) },
+    @{ Name = "selhani: drawMeshBatch pusti jinou nez std vyjimku ven"; File = $deviceBase; Edits = @(
+        @{ Old = 'catch (...) { reportRuntimeFailure(drawFailing, "drawMeshBatch", "neznama vyjimka"); }'
+           New = '' }) },
+    @{ Name = "selhani: uspesna davka neukonci radu selhani"; File = $deviceBase; Edits = @(
+        @{ Old = '                static_cast<DerivedDevice*>(this)->drawMeshBatchImpl(ctx, h, items, count, wiredFlag);
+                drawFailing = false;'
+           New = '                static_cast<DerivedDevice*>(this)->drawMeshBatchImpl(ctx, h, items, count, wiredFlag);' }) },
+    @{ Name = "selhani: snimek nevrati povedeny target na rozmer nepovedeneho"; File = $framePipeline; Edits = @(
+        @{ Old = 'device.targetResize(colorOk ? framebufferHandle : depthbufferHandle, oldWidth, oldHeight);'
+           New = '' }) },
+    @{ Name = "selhani: snimek vraci vzdy barevny target"; File = $framePipeline; Edits = @(
+        @{ Old = 'device.targetResize(colorOk ? framebufferHandle : depthbufferHandle, oldWidth, oldHeight);'
+           New = 'device.targetResize(framebufferHandle, oldWidth, oldHeight);' }) },
+    @{ Name = "selhani: snimek pri selhani bere vysku viewportu jen z barevneho targetu"; File = $framePipeline; Edits = @(
+        @{ Old = 'color.height < depth.height ? color.height : depth.height);'
+           New = 'color.height);' }) },
+    @{ Name = "selhani: uspech zmeny rozmeru neukonci radu selhani"; File = $deviceBase; Edits = @(
+        @{ Old = 'if (result != TARGET_INVALID) resizeFailing = false;'
+           New = 'if (false) resizeFailing = false;' }) },
+    @{ Name = "selhani: rada selhani se hlasi pokazde"; File = $deviceBase; Edits = @(
+        @{ Old = '            if (!failing)
+                Core::Log::error('
+           New = '            if (true)
+                Core::Log::error(' }) },
+    @{ Name = "selhani: drawMesh pusti vyjimku ven"; File = $deviceBase; Edits = @(
+        @{ Old = 'catch (const std::exception& e) { reportRuntimeFailure(drawFailing, "drawMesh", e.what()); }'
+           New = 'catch (const std::exception&) { throw; }' }) },
+    @{ Name = "selhani: drawMeshBatch pusti vyjimku ven"; File = $deviceBase; Edits = @(
+        @{ Old = 'catch (const std::exception& e) { reportRuntimeFailure(drawFailing, "drawMeshBatch", e.what()); }'
+           New = 'catch (const std::exception&) { throw; }' }) },
+    @{ Name = "selhani: kresleni a zmena rozmeru sdileji radu"; File = $deviceBase; Edits = @(
+        @{ Old = 'reportRuntimeFailure(drawFailing, "drawMesh", e.what());'
+           New = 'reportRuntimeFailure(resizeFailing, "drawMesh", e.what());' }) },
+    @{ Name = "selhani: snimek si prepise handle navratovou hodnotou"; File = $framePipeline; Edits = @(
+        @{ Old = 'const bool depthOk = device.targetResize(depthbufferHandle, width, height) != Device::TARGET_INVALID;'
+           New = 'const bool depthOk = (depthbufferHandle = device.targetResize(depthbufferHandle, width, height)) != Device::TARGET_INVALID;' }) },
+    @{ Name = "selhani: snimek pri selhani nastavi viewport na novy rozmer"; File = $framePipeline; Edits = @(
+        @{ Old = '            viewport.resize(color.width < depth.width ? color.width : depth.width,
+                            color.height < depth.height ? color.height : depth.height);'
+           New = '            viewport.resize(width, height);' }) },
+    @{ Name = "selhani: snimek pri selhani bere viewport jen z barevneho targetu"; File = $framePipeline; Edits = @(
+        @{ Old = 'viewport.resize(color.width < depth.width ? color.width : depth.width,'
+           New = 'viewport.resize(color.width,' }) }
 )
 
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path

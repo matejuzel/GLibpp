@@ -129,8 +129,9 @@ namespace GLibpp::Render {
 
     public:
 
-        // Vytvori barevny a hloubkovy target o rozmeru width x height (oba
-        // rozmery musi byt nenulove - viz backlog Chyba-3).
+        // Vytvori barevny a hloubkovy target o rozmeru width x height. Kdyz
+        // target vzniknout nemuze (nulovy rozmer, dosla pamet, Windows
+        // odmitne DIB sekci), vyhodi vyjimku - je to selhani pri startu.
         // logicHz je frekvence kroku logiky; casy stavu (LogicSnapshot::tickTime)
         // a cas predavany do step() musi mit spolecny pocatek.
         FramePipeline(Device& device, Assets::ResourceManager& resources, const Game& game,
@@ -155,6 +156,7 @@ namespace GLibpp::Render {
         // prvnim step(), na vlakne vykreslovani (u GL backendu tu bude aktivni
         // context); backend si z kanonickych dat postavi vlastni residency.
         // Druhe volani by assety nahralo podruhe - v Debug assert.
+        // Kdyz zarizeni asset nahrat nemuze, vyhodi vyjimku (selhani pri startu).
         void uploadResources()
         {
             assert(!uploaded && "uploadResources se vola prave jednou");
@@ -166,15 +168,41 @@ namespace GLibpp::Render {
         }
 
         // Zmeni rozmer obou targetu i viewportu; handly zustavaji stejne.
-        // Nulovy rozmer (minimalizovane okno) se ignoruje.
-        // pozn.: pri selhani targetResize se handle prepise na TARGET_INVALID
-        // a target je nenavratne ztraceny (backlog Chyba-3)
-        void resize(uint32_t width, uint32_t height)
+        // Vrati true, kdyz maji oba targety novy rozmer.
+        // Nulovy rozmer (minimalizovane okno) se ignoruje a vrati false.
+        // Kdyz zarizeni nektery target zmenit nedokaze (selhani nahlasi samo),
+        // zustane ten target s puvodnim rozmerem a handly se nemeni. Povedeny
+        // target se pak vrati na rozmer nepovedeneho: zarizeni hloubku
+        // nesouhlasneho rozmeru nepripoji, takze by se kreslilo bez depth
+        // testu. Oba targety i viewport tak zustanou ve stare velikosti a
+        // znovu se to zkusi az pri dalsi zmene velikosti okna. Kdyby selhalo
+        // i to vraceni, viewport se zmensi na cast spolecnou obema targetum
+        // (kresli se pak bez hloubky, dokud se velikost znovu nezmeni).
+        bool resize(uint32_t width, uint32_t height)
         {
-            if (width == 0 || height == 0) return;
-            framebufferHandle = device.targetResize(framebufferHandle, width, height);
-            depthbufferHandle = device.targetResize(depthbufferHandle, width, height);
-            viewport.resize(width, height);
+            if (width == 0 || height == 0) return false;
+            const bool colorOk = device.targetResize(framebufferHandle, width, height) != Device::TARGET_INVALID;
+            const bool depthOk = device.targetResize(depthbufferHandle, width, height) != Device::TARGET_INVALID;
+            if (colorOk && depthOk)
+            {
+                viewport.resize(width, height);
+                return true;
+            }
+
+            if (colorOk != depthOk)
+            {
+                // rozmer bokem - zmena rozmeru prestavi objekt targetu
+                const auto& failed = device.targetGet(colorOk ? depthbufferHandle : framebufferHandle).descriptor;
+                const uint32_t oldWidth = failed.width;
+                const uint32_t oldHeight = failed.height;
+                device.targetResize(colorOk ? framebufferHandle : depthbufferHandle, oldWidth, oldHeight);
+            }
+
+            const auto& color = device.targetGet(framebufferHandle).descriptor;
+            const auto& depth = device.targetGet(depthbufferHandle).descriptor;
+            viewport.resize(color.width < depth.width ? color.width : depth.width,
+                            color.height < depth.height ? color.height : depth.height);
+            return false;
         }
 
         // Kam se kresli a jak velky je obraz - totez, co dostava hra pri
