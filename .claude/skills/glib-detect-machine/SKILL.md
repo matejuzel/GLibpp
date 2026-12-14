@@ -27,7 +27,7 @@ Skript nepotřebuje žádné moduly ani instalace — jen `Get-CimInstance` a pr
 ## Co skript odpoví
 
 1. **Který stroj to je** — primární klíč je model CPU (`5825U` vs `9700X`), protože to obě mašiny rozliší nejčistěji. `COMPUTERNAME`, GPU, RAM, šasi, rozlišení a Hz se **měří**, netvrdí se z tabulky.
-2. **Jestli půjde CUDA build** — přesně stejnou logikou jako `GLibpp.vcxproj` (`PropertyGroup CudaDetection`): musí existovat `CUDA 13.1.props` v `BuildCustomizations` **a** být neprázdná `CUDA_PATH_V13_1`. Skript hlásí, která z podmínek chybí.
+2. **Jestli půjde CUDA build** — přesně stejnou logikou jako sdílený `GlibCuda.props` (`PropertyGroup CudaDetection`): musí existovat `CUDA 13.1.props` v `BuildCustomizations` **a** být neprázdná `CUDA_PATH_V13_1`. Skript hlásí, která z podmínek chybí.
 3. **Který backend si vybírá konfigurace** — `[render] backend` v `glibpp.ini` v kořeni repa (chybí = `auto`; `--backend` ho přebije) — a upozorní na nesoulad (`cuda` na stroji bez toolkitu skončí chybou při startu, `auto` tam vybere DIB).
 4. **Vsync strop a správný prah pro `verifier-gui`** — dopočítaný z reálné refresh rate panelu.
 5. **Které měření je srovnatelné** s čím.

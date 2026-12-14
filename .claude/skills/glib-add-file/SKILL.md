@@ -29,8 +29,8 @@ MSBuild negloboje — každý soubor se přidává ručně na **čtyři** místa
 
 ## CUDA soubory (.cu)
 
-- `.cu` patří do **podmíněného** ItemGroup (`Condition="'$(GlibHasCuda)' == 'true' And '$(Platform)' == 'x64'"`) jako `<CudaCompile Include="..." />` — nikdy jako `ClCompile`. Stejná podmínka platí pro cl-kompilované soubory závislé na CUDA (viz `InstantiateCUDA.cpp`).
-- Ve `.vcxproj.filters` má položka také typ `<CudaCompile>`.
+- `.cu` enginu patří do **sdíleného `GlibCuda.targets`** v kořeni repa (podmíněný ItemGroup, cesta přes `$(GlibCudaSrc)`) jako `<CudaCompile Include="..." />` — nikdy jako `ClCompile`; dostane ho tak každý projekt, který CUDA zapíná (demo, krychle; backlog `Build-12`). Stejně tam patří cl-kompilované kontroly enginu závislé na CUDA (viz `InstantiateCUDA.cpp`). Kontrola, která patří jen jednomu projektu (`DemoGameCUDA.cpp`), zůstává v jeho podmíněném ItemGroup.
+- Do `.vcxproj.filters` se soubory ze `GlibCuda.targets` nepíší – nejsou zapsané ve `.vcxproj`, projekt je dostane importem (ve Visual Studiu se ukážou bez filtru).
 - BOM/UTF-8 pravidla platí stejně (nvcc dostává `-Xcompiler /utf-8`; `glib-check-encoding` kontroluje i `.cu`).
 - Hlavičky CUDA backendu viditelné pro cl (`DeviceCUDA.h` apod.) jdou do normálního nepodmíněného `ClInclude`.
 - Do `.cu` nikdy neincluduj `windows.h` ani DIB hlavičky (`immintrin.h`) — hranici cl/nvcc drží fasáda `RasterizerCUDA.h`.
