@@ -14,7 +14,7 @@
 
 #include "RenderTargetDescriptor.h"
 #include "RasterizerDIB.h"
-#include "RipMapDIB.h"
+#include "RipMap.h"
 #include "ImageLoaderWin32.h"
 #include "ResourceManager.h"
 

@@ -13,6 +13,7 @@
 #include <atomic>
 #include <cstdint>
 #include <utility>
+#include <vector>
 
 namespace GLibpp::Assets {
 
@@ -126,10 +127,61 @@ namespace GLibpp::Assets {
             return textures.isValid(h);
         }
 
+        // Misto pro STREAMOVANOU texturu (backlog Streaming-12): handle, jehoz
+        // obsah se za behu nahrava a uvolnuje (Host::TextureStreaming - hra
+        // rekne load / release v kroku logiky). Registruje se jako ostatni
+        // assety jen pred freeze; za behu se meni jen obsah, ne handly.
+        // Dokud obsah neni v zarizeni (jeste se nenacetl, nepovedl se, nebo
+        // byl uvolnen), kresli se misto nej `fallback` - textura zaregistrovana
+        // drive, ne dynamicka. Muze to byt i jine streamovane misto: vznikne
+        // retez kvalit (napr. 0,5 m -> 1 m -> 2 m/px) a prehravani draw listu
+        // po nem jde, dokud nenarazi na texturu s obsahem. Retez vzdy konci
+        // beznou texturou (fallback musi existovat drive, cyklus nevznikne);
+        // hra se na pripravenost neptá.
+        // Kanonicka data mista jsou prazdna (textureGet vrati prazdna data) a
+        // upload walk ho preskakuje - obsah nikdy nevlastni ResourceManager.
+        // Neplatny fallback je chyba programatora: preskoci se (vrati
+        // TEXTURE_HANDLE_INVALID) a jednou nahlasi.
+        TextureHandle textureRegisterStreamed(TextureHandle fallback)
+        {
+            if (rejected(isFrozen(), Misuse::AfterFreeze, "textureRegisterStreamed")) return TEXTURE_HANDLE_INVALID;
+            const bool fallbackOk = textures.isValid(fallback) && !textures.get(fallback).dynamic;
+            if (rejected(!fallbackOk, Misuse::InvalidFallback, "textureRegisterStreamed")) return TEXTURE_HANDLE_INVALID;
+
+            const TextureHandle h = textures.add(TextureData{});
+            if (streamedSlots.size() <= h.index) streamedSlots.resize(size_t(h.index) + 1);
+            streamedSlots[h.index] = StreamedSlot{ h, fallback };
+            return h;
+        }
+
+        // je h platne misto pro streamovanou texturu?
+        bool textureIsStreamed(TextureHandle h) const noexcept
+        {
+            return h.index < streamedSlots.size() && streamedSlots[h.index].self == h
+                && h != TEXTURE_HANDLE_INVALID;
+        }
+
+        // nahradni textura streamovaneho mista; jinak TEXTURE_HANDLE_INVALID
+        TextureHandle textureFallback(TextureHandle h) const noexcept
+        {
+            return textureIsStreamed(h) ? streamedSlots[h.index].fallback : TEXTURE_HANDLE_INVALID;
+        }
+
+        // vsechna streamovana mista (pro hostitele, ktery streaming zapojuje)
+        template<typename F>
+        void textureStreamedForEach(F&& f) const
+        {
+            for (const StreamedSlot& slot : streamedSlots)
+                if (slot.self != TEXTURE_HANDLE_INVALID && textures.isValid(slot.self)) f(slot.self);
+        }
+
+        // textury s kanonickymi daty (upload walk); streamovana mista ne
         template<typename F>
         void textureForEach(F&& f) const
         {
-            textures.forEach(std::forward<F>(f));
+            textures.forEach([&](TextureHandle h, const TextureData& t) {
+                if (!textureIsStreamed(h)) f(h, t);
+            });
         }
 
         // vola render vlakno na zacatku runLoop - od te chvile je registrace zakazana
@@ -140,7 +192,7 @@ namespace GLibpp::Assets {
 
     private:
 
-        enum class Misuse : uint32_t { AfterFreeze, InstanceOfInvalidMesh, InvalidTextureData };
+        enum class Misuse : uint32_t { AfterFreeze, InstanceOfInvalidMesh, InvalidTextureData, InvalidFallback };
 
         bool isFrozen() const noexcept
         {
@@ -157,6 +209,7 @@ namespace GLibpp::Assets {
                 "registrace nebo odebrani assetu po startu vykreslovani (freeze)",
                 "instance neplatneho meshe",
                 "neplatna data textury",
+                "nahradni textura streamovaneho mista neni platna nedynamicka textura",
             };
             const uint32_t bit = 1u << static_cast<uint32_t>(kind);
             if ((reported.fetch_or(bit, std::memory_order_relaxed) & bit) == 0) {
@@ -170,6 +223,13 @@ namespace GLibpp::Assets {
         Core::StableRegistry<Geometry::Mesh> meshes;
         Core::StableRegistry<Geometry::MeshInstance> instances;
         Core::StableRegistry<TextureData> textures;
+
+        // streamovana mista, indexovana indexem handlu (self rozlisuje generaci)
+        struct StreamedSlot {
+            TextureHandle self = TEXTURE_HANDLE_INVALID;
+            TextureHandle fallback = TEXTURE_HANDLE_INVALID;
+        };
+        std::vector<StreamedSlot> streamedSlots;
         std::atomic<bool> frozen{ false };
         std::atomic<uint32_t> reported{ 0 };   // bit = Misuse, ktery uz byl nahlasen
     };

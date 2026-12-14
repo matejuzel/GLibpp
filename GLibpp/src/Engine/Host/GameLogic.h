@@ -2,6 +2,7 @@
 
 #include "Input.h"
 #include "ResourceManager.h"
+#include "TextureStreaming.h"
 
 #include <concepts>
 #include <cstdint>
@@ -36,7 +37,13 @@ namespace GLibpp::Host {
         // (wasPressed, wasReleased) se vztahuji k predchozimu kroku
         const Core::Input& input;
 
-        LogicStep(float dt, const Core::Input& input) noexcept : dt(dt), input(input) {}
+        // streamovane textury (backlog Streaming-12): load / release obsahu
+        // mist, ktera hra zaregistrovala v setup (textureRegisterStreamed).
+        // Nikdy neceka; kontrakt u Render::TextureStreaming.
+        Render::TextureStreaming& textures;
+
+        LogicStep(float dt, const Core::Input& input, Render::TextureStreaming& textures) noexcept
+            : dt(dt), input(input), textures(textures) {}
 
         LogicStep(const LogicStep&) = delete;
         LogicStep& operator=(const LogicStep&) = delete;

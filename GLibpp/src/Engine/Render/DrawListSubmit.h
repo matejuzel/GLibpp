@@ -37,6 +37,11 @@ namespace GLibpp::Render {
     //    presne na svem miste v poradi: hloubku ignoruje, plati "posledni emit
     //    vyhrava". Bez nastaveneho depth bufferu se neslucuje nic.
     //
+    //  - Streamovana textura (ResourceManager::textureRegisterStreamed,
+    //    backlog Streaming-12): SetTexture s mistem, ktere v zarizeni nema
+    //    obsah (device.textureResident), navaze nahradni texturu mista; je-li
+    //    i ta streamovana bez obsahu, jeji nahradni atd. (retez kvalit konci
+    //    beznou texturou) - hra se na pripravenost neptá a nic nebliká.
     //  - Zachyceni obrazu: CopyColor zkopiruje barvu PRAVE NASTAVENEHO
     //    framebufferu do textury, CopyDepthGray prevede prave nastaveny depth
     //    buffer do textury jako odstiny sedi. Provedou se na svem miste v
@@ -334,12 +339,17 @@ namespace GLibpp::Render {
 
             static void execSetTexture(DrawListReplay& r, const Cmd& c)
             {
-                const Assets::TextureHandle t = c.texture.texture;
+                Assets::TextureHandle t = c.texture.texture;
                 if (!(t == Assets::TEXTURE_HANDLE_INVALID) && !r.resources.textureIsValid(t)) [[unlikely]] {
                     r.misuse(SubmitMisuse::UnknownTexture, t);
                     r.ctx.texture = Assets::TEXTURE_HANDLE_INVALID;
                     return;
                 }
+                // streamovane misto, ktere v zarizeni jeste (nebo uz) nema
+                // obsah, kresli svou nahradni texturu - po retezu az k
+                // texture s obsahem (Streaming-12; retez konci beznou texturou)
+                while (r.resources.textureIsStreamed(t) && !r.device.textureResident(t)) [[unlikely]]
+                    t = r.resources.textureFallback(t);
                 r.ctx.texture = t;
             }
 

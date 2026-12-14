@@ -43,6 +43,7 @@
     <ClInclude Include="src\Engine\Assets\TextureFactory.h" />
     <ClInclude Include="src\App\Scene.h" />
     <ClInclude Include="src\Engine\Core\Datastruct\AtomicMailbox.h" />
+    <ClInclude Include="src\Engine\Core\Datastruct\SpscQueue.h" />
     <ClInclude Include="src\Engine\Core\Datastruct\Handle.h" />
     <ClInclude Include="src\Engine\Core\Datastruct\StableRegistry.h" />
     <ClInclude Include="src\Engine\Core\Datastruct\ZeroAllocStateHistory.h" />
@@ -93,7 +94,7 @@
     <ClInclude Include="src\Engine\Render\Backend\DIB\Shaders\ShaderTexturedBilinear.h" />
     <ClInclude Include="src\Engine\Render\Backend\DIB\Shaders\ShaderTexturedAniso.h" />
     <ClInclude Include="src\Engine\Render\Backend\DIB\Shaders\ShaderTexturedLit.h" />
-    <ClInclude Include="src\Engine\Render\Backend\DIB\RipMapDIB.h" />
+    <ClInclude Include="src\Engine\Render\Backend\Common\RipMap.h" />
     <ClInclude Include="src\Engine\Render\Backend\DIB\Shaders\ShaderUvDebug.h" />
     <ClInclude Include="src\Engine\Render\Color.h" />
     <ClInclude Include="src\Engine\Render\DrawCommand.h" />
@@ -107,6 +108,8 @@
     <ClInclude Include="src\Engine\Render\DrawListSource.h" />
     <ClInclude Include="src\Engine\Render\DrawListSubmit.h" />
     <ClInclude Include="src\Engine\Render\FrameStats.h" />
+    <ClInclude Include="src\Engine\Render\PreparedTexture.h" />
+    <ClInclude Include="src\Engine\Render\TextureStreaming.h" />
     <ClInclude Include="src\Engine\Render\FragmentShaderId.h" />
     <ClInclude Include="src\Engine\Render\FramePipeline.h" />
     <ClInclude Include="src\Engine\Render\Renderer.h" />

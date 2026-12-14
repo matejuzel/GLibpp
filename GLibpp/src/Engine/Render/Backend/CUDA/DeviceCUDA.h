@@ -18,7 +18,7 @@
 #include "DeviceTargetCUDA.h"
 #include "RegistryCUDA.h"
 #include "RasterizerCUDA.h"
-#include "RipMapDIB.h"   // host buildRipMap - urovne se stavi na CPU a nahravaji
+#include "RipMap.h"   // host buildRipMap - urovne se stavi na CPU a nahravaji
 #include "CudaUtil.h"
 #include "WindowWin32.h"
 
@@ -839,6 +839,78 @@ namespace GLibpp::Render {
                 ref.levelsU = rip.levelsU;
                 ref.levelsV = rip.levelsV;
             }
+        }
+
+        // ---- streamovane textury (DeviceBase::textureStream, Streaming-12) ----
+        // Obsah mista: novy texture target + RIP urovne na GPU, stary obsah
+        // se uvolni. Vola se jen mezi snimky (po synchronizaci v present),
+        // takze nic na GPU uz stary obsah necte; cudaFree navic ceka na
+        // zarizeni. Kopie jsou synchronni - zdroj je docasny (PreparedTexture
+        // zanikne po navratu).
+        bool textureStreamImpl(Assets::TextureHandle h, PreparedTexture&& texture)
+        {
+            if (deviceBroken || !texture.data.isValid()) return false;
+            if (!flushDraws()) return false;   // kontrakt odlozeni: pred zmenou residency
+            textureEvictImpl(h);
+
+            if (registry.textureRefs.size() <= h.index)
+                registry.textureRefs.resize(h.index + 1);
+
+            const TargetHandle t = targetCreateImpl(RenderTargetDescriptor::Texture(texture.data.width, texture.data.height));
+            Target& target = registry.targets.get(t);
+            if (target.broken || !target.d_pixels
+                || !cudaCheck(cudaMemcpy(target.d_pixels, texture.data.pixels.data(),
+                       texture.data.pixels.size() * sizeof(uint32_t), cudaMemcpyHostToDevice), "streamovana textura upload"))
+            {
+                registry.targets.remove(t);
+                return false;
+            }
+
+            auto& ref = registry.textureRefs[h.index];
+            ref.target = t;
+            ref.generation = h.generation;
+            ref.valid = true;
+
+            const RipLevels& rip = texture.levels;
+            if (!rip.empty())
+            {
+                void* pt = nullptr;
+                void* po = nullptr;
+                const bool ok =
+                    cudaCheck(cudaMalloc(&pt, rip.texels.size() * sizeof(uint32_t)), "streamovana textura: RIP cudaMalloc")
+                    && cudaCheck(cudaMalloc(&po, rip.offsets.size() * sizeof(uint32_t)), "streamovana textura: RIP offsety cudaMalloc")
+                    && cudaCheck(cudaMemcpy(pt, rip.texels.data(), rip.texels.size() * sizeof(uint32_t), cudaMemcpyHostToDevice), "streamovana textura: RIP upload")
+                    && cudaCheck(cudaMemcpy(po, rip.offsets.data(), rip.offsets.size() * sizeof(uint32_t), cudaMemcpyHostToDevice), "streamovana textura: RIP offsety upload");
+                if (!ok) {
+                    // bez urovni - sampler pojede na urovni 0 targetu (jako pri startu)
+                    if (pt) cudaFree(pt);
+                    if (po) cudaFree(po);
+                    return true;
+                }
+                ref.dRipTexels = static_cast<uint32_t*>(pt);
+                ref.dRipOffsets = static_cast<uint32_t*>(po);
+                ref.levelsU = rip.levelsU;
+                ref.levelsV = rip.levelsV;
+            }
+            return true;
+        }
+
+        void textureEvictImpl(Assets::TextureHandle h) noexcept
+        {
+            if (!textureResidentImpl(h)) return;
+            flushDraws();   // kontrakt odlozeni: zadna davka nesmi mirit do uvolnene pameti
+            auto& ref = registry.textureRefs[h.index];
+            if (ref.dRipTexels) cudaFree(ref.dRipTexels);
+            if (ref.dRipOffsets) cudaFree(ref.dRipOffsets);
+            registry.targets.remove(ref.target);
+            ref = {};
+        }
+
+        bool textureResidentImpl(Assets::TextureHandle h) const noexcept
+        {
+            if (h.index >= registry.textureRefs.size()) return false;
+            const auto& ref = registry.textureRefs[h.index];
+            return ref.valid && ref.generation == h.generation && registry.targets.isValid(ref.target);
         }
 
         // resolvuje TextureHandle na residency target (protejsek DIB) -

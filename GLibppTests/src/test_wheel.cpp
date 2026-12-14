@@ -724,7 +724,8 @@ namespace {
         WheelGame game;
         Assets::ResourceManager resources;
         Host::SetupContext context{ resources, 1, 1 };
-        Host::LogicPipeline<WheelGame> logic{ game, input, states };
+        Render::TextureStreaming streaming{ resources, {} };
+        Host::LogicPipeline<WheelGame> logic{ game, input, streaming, states };
         logic.start(context);
 
         const WheelProfile& p = Core::kWheelProfiles[0];

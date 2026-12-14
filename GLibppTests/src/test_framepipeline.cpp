@@ -230,6 +230,7 @@ namespace {
         SlideGame game;
         GLibpp::Core::LogicSnapshotBuffer<SlideState> states;
         GLibpp::Core::Input input;
+        GLibpp::Render::TextureStreaming streaming{ resources, {} };
         std::unique_ptr<GLibpp::Host::LogicPipeline<SlideGame>> logic;   // jen s withLogic
         std::unique_ptr<Pipeline> pipeline;
 
@@ -240,7 +241,7 @@ namespace {
         {
             if (withLogic)
             {
-                logic = std::make_unique<GLibpp::Host::LogicPipeline<SlideGame>>(game, input, states);
+                logic = std::make_unique<GLibpp::Host::LogicPipeline<SlideGame>>(game, input, streaming, states);
                 GLibpp::Host::SetupContext context{ resources, W, H };
                 logic->start(context);
             }

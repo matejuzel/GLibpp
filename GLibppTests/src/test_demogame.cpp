@@ -465,16 +465,20 @@ namespace {
         auto still = std::make_unique<Scene>();
         auto driven = std::make_unique<Scene>();
 
+        // krok dema streamovane textury nepouziva - streaming bez nacitani
+        Assets::ResourceManager noAssets;
+        Render::TextureStreaming streaming(noAssets, {});
+
         Core::Input idle;
         idle.keyboard.update();
-        Host::LogicStep idleStep(dt, idle);
+        Host::LogicStep idleStep(dt, idle, streaming);
         game.update(*still, idleStep);
         check(!idleStep.quitRequested(), "krok dema: bez ESC o ukonceni nezada");
 
         Core::Input throttle;
         throttle.keyboard.setKeyState(Core::KeyMap::KEY_UP, true);
         throttle.keyboard.update();
-        Host::LogicStep throttleStep(dt, throttle);
+        Host::LogicStep throttleStep(dt, throttle, streaming);
         game.update(*driven, throttleStep);
         check(driven->car.model.getSpeed() > still->car.model.getSpeed(), "krok dema: sipka nahoru zrychluje");
         check(!throttleStep.quitRequested(), "krok dema: plyn o ukonceni nezada");
@@ -482,7 +486,7 @@ namespace {
         Core::Input escape;
         escape.keyboard.setKeyState(Core::KeyMap::KEY_ESC, true);
         escape.keyboard.update();
-        Host::LogicStep escapeStep(dt, escape);
+        Host::LogicStep escapeStep(dt, escape, streaming);
         game.update(*still, escapeStep);
         check(escapeStep.quitRequested(), "krok dema: ESC pozada o ukonceni");
     }

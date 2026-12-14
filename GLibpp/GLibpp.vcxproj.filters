@@ -179,6 +179,12 @@
     <ClInclude Include="src\Engine\Render\FrameStats.h">
       <Filter>Zdrojové soubory\Engine\Render</Filter>
     </ClInclude>
+    <ClInclude Include="src\Engine\Render\PreparedTexture.h">
+      <Filter>Zdrojové soubory\Engine\Render</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Engine\Render\TextureStreaming.h">
+      <Filter>Zdrojové soubory\Engine\Render</Filter>
+    </ClInclude>
     <ClInclude Include="src\Engine\Render\TargetHandle.h">
       <Filter>Zdrojové soubory\Engine\Render</Filter>
     </ClInclude>
@@ -215,8 +221,8 @@
     <ClInclude Include="src\Engine\Render\Backend\DIB\Shaders\ShaderTexturedLit.h">
       <Filter>Zdrojové soubory\Engine\Render\Backend\DIB\Shaders</Filter>
     </ClInclude>
-    <ClInclude Include="src\Engine\Render\Backend\DIB\RipMapDIB.h">
-      <Filter>Zdrojové soubory\Engine\Render\Backend\DIB</Filter>
+    <ClInclude Include="src\Engine\Render\Backend\Common\RipMap.h">
+      <Filter>Zdrojové soubory\Engine\Render\Backend\Common</Filter>
     </ClInclude>
     <ClInclude Include="src\Engine\Assets\TextureData.h">
       <Filter>Zdrojové soubory\Engine\Assets</Filter>
@@ -366,6 +372,9 @@
       <Filter>Zdrojové soubory\Engine\Core\Input\Controller</Filter>
     </ClInclude>
     <ClInclude Include="src\Engine\Core\Datastruct\AtomicMailbox.h">
+      <Filter>Zdrojové soubory\Engine\Core\Datastruct</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Engine\Core\Datastruct\SpscQueue.h">
       <Filter>Zdrojové soubory\Engine\Core\Datastruct</Filter>
     </ClInclude>
     <ClInclude Include="src\Engine\Core\Datastruct\ZeroAllocTripleBuffer.h">

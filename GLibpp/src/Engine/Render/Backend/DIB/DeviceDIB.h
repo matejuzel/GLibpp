@@ -1,7 +1,7 @@
 ﻿#pragma once
 
 #include "RasterizerDIB.h"
-#include "RipMapDIB.h"
+#include "RipMap.h"
 #include "Color.h"
 #include "ClipTriangle.h"
 #include "DeviceBase.h"
@@ -836,6 +836,45 @@ namespace GLibpp::Render {
             // Pamet: cela tabulka je ~4x zdrojovy obrazek (viz RipMapDIB.h)
             if (!texture.dynamic)
                 ref.rip = buildRipMap(texture.pixels.data(), texture.width, texture.height);
+        }
+
+        // ---- streamovane textury (DeviceBase::textureStream, Streaming-12) ----
+        // Obsah mista: novy ShaderResource target s pixely a uz postavenymi
+        // urovnemi (PreparedTexture), stary obsah se uvolni. Bez noexcept:
+        // alokace targetu muze hodit a chyti ji obal v DeviceBase.
+        bool textureStreamImpl(Assets::TextureHandle h, PreparedTexture&& texture)
+        {
+            if (!texture.data.isValid()) return false;
+            textureEvictImpl(h);
+
+            if (registry.textureRefs.size() <= h.index)
+                registry.textureRefs.resize(h.index + 1);
+
+            const TargetHandle t = targetCreateImpl(RenderTargetDescriptor::Texture(texture.data.width, texture.data.height));
+            Target& target = registry.targets.get(t);
+            std::copy(texture.data.pixels.begin(), texture.data.pixels.end(), target.framebuffer);
+
+            auto& ref = registry.textureRefs[h.index];
+            ref.target = t;
+            ref.generation = h.generation;
+            ref.valid = true;
+            ref.rip = std::move(texture.levels);
+            return true;
+        }
+
+        void textureEvictImpl(Assets::TextureHandle h) noexcept
+        {
+            if (!textureResidentImpl(h)) return;
+            auto& ref = registry.textureRefs[h.index];
+            registry.targets.remove(ref.target);
+            ref = {};
+        }
+
+        bool textureResidentImpl(Assets::TextureHandle h) const noexcept
+        {
+            if (h.index >= registry.textureRefs.size()) return false;
+            const auto& ref = registry.textureRefs[h.index];
+            return ref.valid && ref.generation == h.generation && registry.targets.isValid(ref.target);
         }
 
         // resolvuje TextureHandle na residency target (stejna validace jako

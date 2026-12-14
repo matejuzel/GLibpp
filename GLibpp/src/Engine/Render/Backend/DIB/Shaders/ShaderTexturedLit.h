@@ -2,7 +2,7 @@
 
 #include "FragmentShader.h"
 #include "ShaderLambert.h"
-#include "RipMapDIB.h"
+#include "RipMap.h"
 #include <cstdint>
 
 namespace GLibpp::Render {

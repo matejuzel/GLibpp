@@ -21,6 +21,8 @@
 #include "RunState.h"
 #include "TimeManager.h"
 #include "WindowWin32.h"
+#include "ImageLoaderWin32.h"
+#include "TextureStreaming.h"
 
 #include <cstdint>
 #include <exception>
@@ -29,6 +31,8 @@
 #include <stdexcept>
 #include <string>
 #include <thread>
+#include <atomic>
+#include <chrono>
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
@@ -79,6 +83,41 @@ namespace GLibpp::Host {
     };
 
     namespace detail {
+
+        // Pracovni vlakno streamovani textur (Render::TextureStreaming::workOne):
+        // cte a dekoduje soubory a stavi filtracni urovne, takze logika ani
+        // vykreslovani na disk necekaji. Nizka priorita. Vlakno vznikne s
+        // objektem a v destruktoru se zastavi a pripoji - i kdyz Host::run
+        // opousti vyjimka. Spi, kdyz neni prace; workOne nikdy nevyhodi.
+        class TextureStreamingWorker {
+        public:
+            explicit TextureStreamingWorker(Render::TextureStreaming& streaming)
+                : streaming(streaming)
+                , thread([this]() {
+                      SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+                      while (!stopRequested.load(std::memory_order_acquire)) {
+                          if (!this->streaming.workOne())
+                              this->streaming.waitForWork(std::chrono::milliseconds(50));
+                      }
+                  })
+            {
+            }
+
+            ~TextureStreamingWorker()
+            {
+                stopRequested.store(true, std::memory_order_release);
+                streaming.wake();
+                thread.join();
+            }
+
+            TextureStreamingWorker(const TextureStreamingWorker&) = delete;
+            TextureStreamingWorker& operator=(const TextureStreamingWorker&) = delete;
+
+        private:
+            Render::TextureStreaming& streaming;
+            std::atomic<bool> stopRequested{ false };
+            std::thread thread;   // posledni clen: vznika az po ostatnich
+        };
 
         // priorita volajiciho vlakna; neuspech se nehlasi, program bezi dal
         inline void setCurrentThreadPriority(int priority) noexcept
@@ -242,6 +281,13 @@ namespace GLibpp::Host {
 
         Assets::ResourceManager resources;
 
+        // streamovane textury (Streaming-12): hra rika load / release v kroku
+        // logiky, pracovni vlakno nacita, render vlakno nahrava mezi snimky.
+        // Pracovni vlakno zanikne (a pripoji se) pred streamingem i ulozistem.
+        Render::TextureStreaming textureStreaming(resources,
+            [](const std::string& path) { return Platform::ImageLoaderWin32::Load(path); });
+        detail::TextureStreamingWorker textureStreamingWorker(textureStreaming);
+
         // stav sveta: logika zapisuje, vykreslovani cte
         Core::LogicSnapshotBuffer<State> states;
 
@@ -256,6 +302,7 @@ namespace GLibpp::Host {
         // stav behu vykreslovaci smycky a pozadavek na zmenu velikosti:
         // jedine, cim ostatni vlakna do vykreslovani mluvi
         Render::RenderLoopControl renderControl;
+        renderControl.textureStreaming = &textureStreaming;
 
         // vlakno logiky ji nastavi, kdyz konci - hlavni vlakno na ni ceka
         // spolu se zpravami okna
@@ -366,9 +413,9 @@ namespace GLibpp::Host {
         // Vlakno logiky: pripravi hru, rozbehne vykreslovani, krokuje a na
         // konci vykreslovani zase uklidi. Hlavni vlakno mezitim jen pumpuje.
         OwnedThread logicThread(
-            [&game, &input, &states]()
+            [&game, &input, &textureStreaming, &states]()
             {
-                return std::make_unique<LogicPipeline<Game>>(game, input, states);
+                return std::make_unique<LogicPipeline<Game>>(game, input, textureStreaming, states);
             },
             [&window, &resources, &game, &states, &settings, &renderControl, &running](LogicPipeline<Game>& logic)
             {

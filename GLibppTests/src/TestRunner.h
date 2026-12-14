@@ -42,6 +42,7 @@ namespace GLibppTests {
     void runMeshFactoryTests();
     void runObjLoaderTests();
     void runGlmeshTests();
+    void runStreamingTests();
     void runShaderTests();
     void runTextureTests();
     void runClippingTests();

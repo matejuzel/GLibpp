@@ -58,6 +58,8 @@ $keyboard = "$core\Input\Keyboard\Keyboard.h"
 $mouse = "$core\Input\Mouse\Mouse.h"
 $objLoader = "GLibpp\src\Engine\Assets\ObjLoader.cpp"
 $glmesh = "GLibpp\src\Engine\Assets\GlmeshLoader.cpp"
+$spsc = "GLibpp\src\Engine\Core\Datastruct\SpscQueue.h"
+$textureStreaming = "GLibpp\src\Engine\Render\TextureStreaming.h"
 $deviceContext = "GLibpp\src\Engine\Render\Backend\Common\DeviceContext.h"
 $texturedLit = "GLibpp\src\Engine\Render\Backend\DIB\Shaders\ShaderTexturedLit.h"
 $fragmentShader = "GLibpp\src\Engine\Render\Backend\DIB\Shaders\FragmentShader.h"
@@ -794,8 +796,8 @@ $mutations = @(
            New = 'std::as_const(game).update(state, logicStep); input.keyboard.update();' }) },
 
     @{ Name = "logika: krok dostane cas kroku misto jeho delky"; File = $logicPipeline; Edits = @(
-        @{ Old = 'LogicStep logicStep(static_cast<float>(dt), input);'
-           New = 'LogicStep logicStep(static_cast<float>(tickTime), input);' }) },
+        @{ Old = 'LogicStep logicStep(static_cast<float>(dt), input, textures);'
+           New = 'LogicStep logicStep(static_cast<float>(tickTime), input, textures);' }) },
 
     @{ Name = "logika: stav se publikuje pred update"; File = $logicPipeline; Edits = @(
         @{ Old = 'publish(tickTime);'
@@ -1004,6 +1006,70 @@ $mutations = @(
     @{ Name = "svetlo: vychozi uniform nesviti od kamery"; File = $fragmentShader; Edits = @(
         @{ Old = 'float lightZ = 1.0f;'
            New = 'float lightZ = 0.0f;' }) },
+
+    # streamovani textur (Streaming-12)
+    @{ Name = "spsc: plna fronta se nepozna"; File = $spsc; Edits = @(
+        @{ Old = 'if (next == head.load(std::memory_order_acquire)) return false;   // plno'
+           New = '' }) },
+
+    @{ Name = "spsc: vyber nezvetsi zacatek"; File = $spsc; Edits = @(
+        @{ Old = 'head.store((h + 1 == size) ? 0 : h + 1, std::memory_order_release);'
+           New = 'head.store(h, std::memory_order_release);' }) },
+
+    @{ Name = "spsc: vklad publikuje pred zapisem"; File = $spsc; Edits = @(
+        @{ Old = 'slots[t] = std::move(item);
+        tail.store(next, std::memory_order_release);'
+           New = 'tail.store(next, std::memory_order_release);
+        slots[t] = std::move(item);' }) },
+
+    @{ Name = "mista: upload walk neprekoci streamovane misto"; File = $resourceManager; Edits = @(
+        @{ Old = 'if (!textureIsStreamed(h)) f(h, t);'
+           New = 'f(h, t);' }) },
+
+    @{ Name = "mista: nahradni textura smi byt dynamicka"; File = $resourceManager; Edits = @(
+        @{ Old = 'const bool fallbackOk = textures.isValid(fallback) && !textures.get(fallback).dynamic;'
+           New = 'const bool fallbackOk = textures.isValid(fallback);' }) },
+
+    @{ Name = "streaming: retez nahradnich textur jen o jeden krok"; File = $submit; Edits = @(
+        @{ Old = 'while (r.resources.textureIsStreamed(t) && !r.device.textureResident(t)) [[unlikely]]'
+           New = 'if (r.resources.textureIsStreamed(t) && !r.device.textureResident(t)) [[unlikely]]' }) },
+
+    @{ Name = "streaming: opakovany load jde do fronty znovu"; File = $textureStreaming; Edits = @(
+        @{ Old = 'if (w.loaded && w.path == path) return true;'
+           New = '' }) },
+
+    @{ Name = "streaming: plna fronta presto zmeni stav mista"; File = $textureStreaming; Edits = @(
+        @{ Old = 'Request rq{ slot, true, path };
+            if (!requests.tryPush(rq)) return false;'
+           New = 'Request rq{ slot, true, path };
+            if (!requests.tryPush(rq)) { w.loaded = true; w.path = path; return false; }' }) },
+
+    @{ Name = "streaming: release mista bez obsahu jde do fronty"; File = $textureStreaming; Edits = @(
+        @{ Old = 'if (!w.loaded) return true;'
+           New = '' }) },
+
+    @{ Name = "streaming: rozpocet snimku se nehlida"; File = $textureStreaming; Edits = @(
+        @{ Old = 'while (uploads < maxUploads && results.tryPop(r)) {'
+           New = 'while (results.tryPop(r)) {' }) },
+
+    @{ Name = "streaming: chyba nacteni dojde do zarizeni"; File = $textureStreaming; Edits = @(
+        @{ Old = 'catch (const std::exception& e) { r.kind = Result::Kind::Failed; r.error = e.what(); }'
+           New = 'catch (const std::exception& e) { r.kind = Result::Kind::Loaded; r.error = e.what(); }' }) },
+
+    @{ Name = "streaming: misto bez obsahu nekresli nahradni texturu"; File = $submit; Edits = @(
+        @{ Old = 'while (r.resources.textureIsStreamed(t) && !r.device.textureResident(t)) [[unlikely]]'
+           New = 'while (false)' }) },
+
+    @{ Name = "streaming: DIB evict obsah neuvolni"; File = $deviceDib; Edits = @(
+        @{ Old = 'registry.targets.remove(ref.target);
+            ref = {};'
+           New = '' }) },
+
+    @{ Name = "streaming: DIB stream nevymeni stary obsah"; File = $deviceDib; Edits = @(
+        @{ Old = 'if (!texture.data.isValid()) return false;
+            textureEvictImpl(h);'
+           New = 'if (!texture.data.isValid()) return false;
+            if (textureResidentImpl(h)) return true;' }) },
 
     # binarni format siti .glmesh (Streaming-6)
     @{ Name = "glmesh: delsi soubor projde"; File = $glmesh; Edits = @(

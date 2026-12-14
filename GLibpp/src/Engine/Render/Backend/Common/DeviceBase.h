@@ -13,6 +13,7 @@
 #include "DeviceContext.h"
 #include "RenderTargetDescriptor.h"
 #include "FrameStats.h"
+#include "PreparedTexture.h"
 
 #include <cstdint>
 #include <cstdio>
@@ -66,6 +67,7 @@ namespace GLibpp::Render {
         bool resizeFailing = false;
         bool captureResizeFailing = false;
         bool drawFailing = false;
+        bool streamFailing = false;   // rada selhani textureStream
 
         // Zapise hlaseni o selhani za behu, kdyz je to prvni selhani rady.
         static void reportRuntimeFailure(bool& failing, const char* operation, const char* reason) noexcept
@@ -273,6 +275,45 @@ namespace GLibpp::Render {
             static_cast<DerivedDevice*>(this)->targetCopyDepthGrayImpl(src, dst);
         }
 
+        // ---- streamovane textury (backlog Streaming-12) ----
+        // Obsah mista pro streamovanou texturu (ResourceManager::
+        // textureRegisterStreamed) se za behu nahrava a uvolnuje. Vola je JEN
+        // render vlakno a JEN mezi snimky - na zacatku iterace smycky, pred
+        // krokem snimku: zarizeni smi stary obsah uvolnit hned, protoze nic z
+        // predchozich snimku z nej uz necte (present je synchronizace snimku).
+        // Platny handle, ktery mistem neni, se nekontroluje - to hlida
+        // hostitel, ktery mista zna.
+        //
+        // textureStream nahradi obsah mista (i jineho rozmeru) a vrati true;
+        // selhani za behu (dosla pamet) vyjimku nevyhodi: nahlasi se
+        // (Core::Log, opakovane jen poprve) a misto zustane bez obsahu - kresli
+        // se nahradni textura.
+        bool textureStream(Assets::TextureHandle h, PreparedTexture&& texture) noexcept
+        {
+            try {
+                if (static_cast<DerivedDevice*>(this)->textureStreamImpl(h, std::move(texture))) {
+                    streamFailing = false;
+                    return true;
+                }
+                reportRuntimeFailure(streamFailing, "textureStream", "zarizeni texturu nenahralo");
+            }
+            catch (const std::exception& e) { reportRuntimeFailure(streamFailing, "textureStream", e.what()); }
+            catch (...) { reportRuntimeFailure(streamFailing, "textureStream", "neznama vyjimka"); }
+            return false;
+        }
+
+        // uvolni obsah mista; misto bez obsahu se nemeni
+        void textureEvict(Assets::TextureHandle h) noexcept
+        {
+            static_cast<DerivedDevice*>(this)->textureEvictImpl(h);
+        }
+
+        // ma textura (bezna i streamovana) v zarizeni obsah, ze ktereho se kresli?
+        bool textureResident(Assets::TextureHandle h) const noexcept
+        {
+            return static_cast<const DerivedDevice*>(this)->textureResidentImpl(h);
+        }
+
         Context createContext() noexcept {
             return static_cast<DerivedDevice*>(this)->createContextImpl();
         }
@@ -317,6 +358,10 @@ namespace GLibpp::Render {
         void meshUpdateImpl(Assets::MeshHandle, const Geometry::Mesh&) noexcept {}
         void textureRegisterImpl(Assets::TextureHandle, const Assets::TextureData&) noexcept {}
         TargetHandle textureTargetGetImpl(Assets::TextureHandle) noexcept { return TARGET_INVALID; }
+        // default: backend streamovane textury nedrzi (kresli se nahradni)
+        bool textureStreamImpl(Assets::TextureHandle, PreparedTexture&&) noexcept { return false; }
+        void textureEvictImpl(Assets::TextureHandle) noexcept {}
+        bool textureResidentImpl(Assets::TextureHandle) const noexcept { return false; }
         void targetCopyColorImpl(TargetHandle, TargetHandle) noexcept {}
         void targetCopyDepthGrayImpl(TargetHandle, TargetHandle) noexcept {}
 

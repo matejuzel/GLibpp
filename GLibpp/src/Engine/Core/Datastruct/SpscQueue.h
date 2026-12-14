@@ -1,0 +1,84 @@
+﻿#pragma once
+
+#include <atomic>
+#include <cstddef>
+#include <memory>
+#include <type_traits>
+#include <utility>
+
+namespace GLibpp::Core {
+
+// Omezena fronta bez zamku pro PRAVE DVE vlakna: jedno vklada (tryPush),
+// druhe vybira (tryPop). Prvky se presouvaji (T muze vlastnit pamet -
+// retezec, vektor), poradi je FIFO a zadna operace neceka: plna fronta
+// vklad odmitne (false) a volajici to zkusi pozdeji, prazdna vrati false.
+//
+// Pamet: `capacity` mist se alokuje jednou v konstruktoru; vklad ani vyber
+// samy nealokuji (presun do existujiciho mista). Uvolneni pameti, kterou
+// prvek vlastni, probehne u toho, kdo ho vybral.
+//
+// Vlakna: tryPush smi volat jen producent, tryPop a empty jen
+// konzument. Druhy producent nebo konzument je chyba (fronta to nepozna).
+// Mezi nimi jen dva atomicke indexy (release/acquire), zadny zamek.
+template <typename T>
+class SpscQueue {
+
+    static_assert(std::is_default_constructible_v<T>, "misto fronty drzi zkonstruovany prvek");
+    static_assert(std::is_nothrow_move_assignable_v<T>, "presun do mista nesmi vyhodit");
+
+public:
+
+    // capacity >= 1: kolik prvku se do fronty vejde naraz
+    explicit SpscQueue(size_t capacity)
+        : slots(std::make_unique<T[]>(capacity + 1))
+        , size(capacity + 1)   // jedno misto zustava prazdne: odlisi plnou frontu od prazdne
+    {
+    }
+
+    SpscQueue(const SpscQueue&) = delete;
+    SpscQueue& operator=(const SpscQueue&) = delete;
+
+    // --- producent ---
+
+    // Vlozi prvek na konec. Plna fronta: vrati false a prvek NECHA volajicimu
+    // (presune se jen pri uspechu).
+    bool tryPush(T& item) noexcept
+    {
+        const size_t t = tail.load(std::memory_order_relaxed);
+        const size_t next = (t + 1 == size) ? 0 : t + 1;
+        if (next == head.load(std::memory_order_acquire)) return false;   // plno
+        slots[t] = std::move(item);
+        tail.store(next, std::memory_order_release);
+        return true;
+    }
+
+    bool tryPush(T&& item) noexcept { return tryPush(item); }
+
+    // --- konzument ---
+
+    // Vybere prvek ze zacatku do `out`. Prazdna fronta: false, out se nemeni.
+    bool tryPop(T& out) noexcept
+    {
+        const size_t h = head.load(std::memory_order_relaxed);
+        if (h == tail.load(std::memory_order_acquire)) return false;      // prazdno
+        out = std::move(slots[h]);
+        slots[h] = T{};   // misto neprodluzuje zivot vlastnene pameti
+        head.store((h + 1 == size) ? 0 : h + 1, std::memory_order_release);
+        return true;
+    }
+
+    bool empty() const noexcept
+    {
+        return head.load(std::memory_order_relaxed) == tail.load(std::memory_order_acquire);
+    }
+
+    size_t capacity() const noexcept { return size - 1; }
+
+private:
+    std::unique_ptr<T[]> slots;
+    const size_t size;
+    alignas(64) std::atomic<size_t> head{ 0 };   // pise jen konzument
+    alignas(64) std::atomic<size_t> tail{ 0 };   // pise jen producent
+};
+
+}

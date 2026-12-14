@@ -88,6 +88,15 @@ namespace {
         static constexpr TargetHandle TARGET_INVALID = Render::TARGET_INVALID;
         using Context = Render::DeviceContext;
 
+        // textury, ktere maji v zarizeni obsah (streamovana mista; bezne
+        // textury test neresi - prehravani se na ne nepta)
+        std::vector<TextureHandle> resident;
+        bool textureResident(TextureHandle t) const
+        {
+            for (const TextureHandle& r : resident) if (r == t) return true;
+            return false;
+        }
+
         // stav pruchodu, jak ho zarizeni videlo v okamziku volani
         struct State {
             FragmentShaderId shader = FragmentShaderId::Lambert;
@@ -1320,6 +1329,57 @@ namespace {
 
 namespace GLibppTests {
 
+    // Streamovane misto (Streaming-12): SetTexture na misto bez obsahu v
+    // zarizeni navaze jeho nahradni texturu, misto s obsahem samo sebe.
+    void testStreamedFallback()
+    {
+        using GLibppTests::check;
+        Assets::ResourceManager res;
+        const MeshHandle mesh = res.meshRegister(Geometry::MeshFactory::CreateTriangle());
+        const MeshInstanceHandle inst = res.meshInstanceRegister(mesh, Mtx4::Identity(), Color(1, 2, 3), false);
+        Assets::TextureData data;
+        data.width = 1; data.height = 1; data.pixels = { 0xFF000000u };
+        const TextureHandle base = res.textureRegister(std::move(data));
+        const TextureHandle slot = res.textureRegisterStreamed(base);
+
+        Render::DrawList list(8);
+        list.setTexture(slot);
+        list.drawMesh(Mtx4::Identity(), inst);
+
+        auto boundTexture = [&](bool resident) {
+            FakeDevice device;
+            if (resident) device.resident.push_back(slot);
+            FakeDevice::Context ctx;
+            MeshDrawItem arena[8];
+            Render::SubmitState reports;
+            Render::submitDrawList(device, ctx, list.begin(), list.end(), res, arena, std::size(arena), reports);
+            for (const Call& c : device.calls) if (c.type == Call::Type::Mesh) return c.state.texture;
+            return Assets::TEXTURE_HANDLE_INVALID;
+        };
+        check(boundTexture(false) == base, "streamovane misto bez obsahu: kresli se jeho nahradni textura");
+        check(boundTexture(true) == slot, "streamovane misto s obsahem: kresli se misto samo");
+
+        // retez kvalit: lepsi misto -> misto -> bezna textura
+        const TextureHandle better = res.textureRegisterStreamed(slot);
+        Render::DrawList chain(8);
+        chain.setTexture(better);
+        chain.drawMesh(Mtx4::Identity(), inst);
+        auto boundChain = [&](std::initializer_list<TextureHandle> resident) {
+            FakeDevice device;
+            device.resident.assign(resident.begin(), resident.end());
+            FakeDevice::Context ctx;
+            MeshDrawItem arena[8];
+            Render::SubmitState reports;
+            Render::submitDrawList(device, ctx, chain.begin(), chain.end(), res, arena, std::size(arena), reports);
+            for (const Call& c : device.calls) if (c.type == Call::Type::Mesh) return c.state.texture;
+            return Assets::TEXTURE_HANDLE_INVALID;
+        };
+        check(boundChain({}) == base, "retez kvalit: nic nenahrano - kresli se bezna textura na konci retezu");
+        check(boundChain({ slot }) == slot, "retez kvalit: lepsi jeste neni - kresli se nejblizsi nahrana v retezu");
+        check(boundChain({ slot, better }) == better, "retez kvalit: nejlepsi nahrana se kresli sama");
+        check(boundChain({ better }) == better, "retez kvalit: nahrane nejlepsi misto nepotrebuje mezistupen");
+    }
+
     void runDrawListTests()
     {
         section("Draw list: slucovani do davek");
@@ -1331,6 +1391,7 @@ namespace GLibppTests {
         section("Draw list: prehrani a stav");
         testInvalidHandles();
         testState();
+        testStreamedFallback();
         testCapture();
         testArena();
         testRandom();

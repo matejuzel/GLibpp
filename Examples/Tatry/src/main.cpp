@@ -8,8 +8,8 @@
 //   <blok>.obj  sit bloku s UV (osy enginu: X vychod, Y vyska, Z -sever, metry)
 //   <blok>.jpg  ortofoto bloku
 //   vysky.txt   hruba vyskova mrizka, aby kamera neprosla terenem
-// Urovne detailu: kus blizko kamery (nejblizsi bod kusu do 2,5 km, zpet nad
-// 3,5 km; --lod-blizko <m>) se kresli
+// Urovne detailu: kus blizko kamery (nejblizsi bod kusu do 1,5 km, zpet nad
+// 2,1 km; --lod-blizko <m>) se kresli
 // blizkou, detailnejsi siti, vzdalenejsi hrubsi. Obe urovne se nactou pri
 // startu (zadny streaming); sukne na okrajich kusu zakryji spary mezi nimi.
 // Slozka s daty: --data <blizka> a --data-far <vzdalena>, jinak kDefaultData
@@ -72,6 +72,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cstdlib>
 #include <cmath>
 #include <cstddef>
@@ -123,6 +124,26 @@ namespace {
     // nejvic kusu, pro ktere stav nese volbu urovne (bitova maska)
     constexpr size_t kMaxBlocks = 512;
 
+    // Kvalitnejsi textury kusu (Streaming-12), od nejhorsi k nejlepsi. Kazda
+    // uroven je soubor kus_<i>_<j>_<pripona>.jpg vedle zakladni textury
+    // (terrainviews tools/ortho_detail.py) a streamovane misto, jehoz
+    // nahradni texturou je predchozi uroven - engine tak kresli nejlepsi
+    // uroven, ktera uz je v zarizeni (retez az k zakladni). Kus dostane misto
+    // jen pro urovne, ke kterym soubor existuje. Nacita se, kdyz je kamera
+    // blize nez `enter`, pousti nad `leave`; naraz nejvys `maxActive` kusu
+    // (pamet i s filtracnimi urovnemi: 1 m/px ~80 MB, 0,5 m/px ~320 MB na kus).
+    struct DetailLevel {
+        const char* suffix;
+        float enter;
+        float leave;
+        uint32_t maxActive;
+    };
+    constexpr DetailLevel kDetailLevels[] = {
+        { "r1",  1000.0f, 1400.0f, 16 },   // 1 m/px
+        { "r05",  400.0f,  600.0f,  4 },   // 0,5 m/px
+    };
+    constexpr size_t kDetailLevelCount = sizeof(kDetailLevels) / sizeof(kDetailLevels[0]);
+
     // Stav sveta: kamera a jeji rychlost. Kopiruje se pri publikovani i
     // interpolaci, proto zadna halda.
     struct FlightState {
@@ -148,6 +169,11 @@ namespace {
         // siti. Voli ji logika podle vzdalenosti kamery s hysterezi, aby kus
         // na hranici neprepinal sem a tam; interpolace bere novejsi stav.
         std::array<uint64_t, kMaxBlocks / 64> nearMask{};
+
+        // Kvalitnejsi textury po kusech a urovnich (Streaming-12): bit = logika o ni pozadala
+        // (step.textures.load). Jestli uz je v zarizeni, logika nevi a nemusi -
+        // do te doby se kresli zakladni textura kusu (nahradni).
+        std::array<std::array<uint64_t, kMaxBlocks / 64>, kDetailLevelCount> detailMask{};
 
         // ladeni urovni detailu: vzdalene kusy cervene misto ortofota
         bool lodDebug = false;
@@ -202,7 +228,19 @@ namespace {
     struct Block {
         Assets::MeshInstanceHandle instance = Assets::MESH_INSTANCE_HANDLE_INVALID;      // blizka (detailni) uroven
         Assets::MeshInstanceHandle instanceFar = Assets::MESH_INSTANCE_HANDLE_INVALID;   // vzdalena; INVALID = jen jedna uroven
-        Assets::TextureHandle texture = Assets::TEXTURE_HANDLE_INVALID;
+        Assets::TextureHandle texture = Assets::TEXTURE_HANDLE_INVALID;       // zakladni (r2), vzdy v zarizeni
+        // streamovana mista kvalitnejsich textur (kDetailLevels); INVALID = kus
+        // tu uroven nema
+        std::array<Assets::TextureHandle, kDetailLevelCount> detail{};
+        std::array<std::string, kDetailLevelCount> detailPath;
+
+        // nejlepsi textura, kterou kus ma (engine po retezu dosadi nahranou)
+        Assets::TextureHandle bestTexture() const
+        {
+            for (size_t l = kDetailLevelCount; l-- > 0; )
+                if (detail[l] != Assets::TEXTURE_HANDLE_INVALID) return detail[l];
+            return texture;
+        }
         Vec4 boundsMin{ 0, 0, 0, 1 }, boundsMax{ 0, 0, 0, 1 };
     };
 
@@ -305,8 +343,9 @@ namespace {
         // vzdalenost kamery od obalky kusu, pod kterou se prepne na blizkou
         // uroven, a nad kterou zpet na vzdalenou (hystereze)
         // (--lod-blizko <m>; navrat na vzdalenou az o 40 % dal)
-        float nearEnter = 2500.0f;
-        float nearLeave = 3500.0f;
+        float nearEnter = 1500.0f;
+        float nearLeave = 2100.0f;
+
         static constexpr Render::Color kFarDebugColor = Render::Color(230, 60, 50);
 
         // nastavi setup, pak se nemeni (cte je i render vlakno)
@@ -373,6 +412,17 @@ namespace {
                 // vzdalena uroven: tytez kusy (jmena), stejna textura i UV 0..1
                 if (!dataDirFar.empty()) b.instanceFar = loadLevel(dataDirFar, name, b, kFarDebugColor);
                 b.texture = context.resources.textureRegister(Platform::ImageLoaderWin32::Load(dataDir + "/" + name + ".jpg"));
+                // kvalitnejsi textury (tools/ortho_detail.py v terrainviews):
+                // jen mista, kazde s predchozi urovni jako nahradni; nacitaji
+                // se az za letu
+                Assets::TextureHandle previous = b.texture;
+                for (size_t l = 0; l < kDetailLevelCount; ++l) {
+                    const std::string path = dataDir + "/" + name + "_" + kDetailLevels[l].suffix + ".jpg";
+                    if (!std::filesystem::exists(path)) continue;
+                    b.detail[l] = context.resources.textureRegisterStreamed(previous);
+                    b.detailPath[l] = path;
+                    previous = b.detail[l];
+                }
                 blocks.push_back(b);
             }
             if (blocks.empty()) throw std::runtime_error("Tatry: " + listPath + " neobsahuje zadny blok");
@@ -419,14 +469,48 @@ namespace {
 
         // Uroven detailu po kusech podle vzdalenosti kamery od obalky kusu, s
         // hysterezi (blizka pod nearEnter, zpet na vzdalenou az nad nearLeave).
+        // vzdalenost kamery od nejblizsiho bodu obalky kusu
+        static float distanceTo(const Block& b, const Vec4& p)
+        {
+            const float dx = std::max({ b.boundsMin.x - p.x, 0.0f, p.x - b.boundsMax.x });
+            const float dy = std::max({ b.boundsMin.y - p.y, 0.0f, p.y - b.boundsMax.y });
+            const float dz = std::max({ b.boundsMin.z - p.z, 0.0f, p.z - b.boundsMax.z });
+            return std::sqrt(dx * dx + dy * dy + dz * dz);
+        }
+
+        // Kvalitnejsi textury po kusech a urovnich: blizke kusy pozadaji o
+        // nacteni, vzdalene je pusti (s hysterezi a stropem urovne). Kdyz
+        // streaming pozadavek neprijme (plna fronta), bit se nezmeni a zkusi
+        // se to pristi krok.
+        void selectDetail(FlightState& s, Render::TextureStreaming& textures) const
+        {
+            for (size_t l = 0; l < kDetailLevelCount; ++l) {
+                const DetailLevel& level = kDetailLevels[l];
+                auto& mask = s.detailMask[l];
+                uint32_t active = 0;
+                for (uint64_t word : mask) active += uint32_t(std::popcount(word));
+
+                for (size_t i = 0; i < blocks.size(); ++i) {
+                    const Block& b = blocks[i];
+                    if (b.detail[l] == Assets::TEXTURE_HANDLE_INVALID) continue;
+                    uint64_t& word = mask[i / 64];
+                    const uint64_t bit = uint64_t(1) << (i % 64);
+                    const bool on = (word & bit) != 0;
+                    const float d = distanceTo(b, s.position);
+                    const bool want = on ? (d < level.leave) : (d < level.enter && active < level.maxActive);
+                    if (want == on) continue;
+                    if (want ? textures.load(b.detail[l], b.detailPath[l]) : textures.release(b.detail[l])) {
+                        word ^= bit;
+                        active = want ? active + 1 : active - 1;
+                    }
+                }
+            }
+        }
+
         void selectLod(FlightState& s) const
         {
             for (size_t i = 0; i < blocks.size(); ++i) {
-                const Block& b = blocks[i];
-                const float dx = std::max({ b.boundsMin.x - s.position.x, 0.0f, s.position.x - b.boundsMax.x });
-                const float dy = std::max({ b.boundsMin.y - s.position.y, 0.0f, s.position.y - b.boundsMax.y });
-                const float dz = std::max({ b.boundsMin.z - s.position.z, 0.0f, s.position.z - b.boundsMax.z });
-                const float d = std::sqrt(dx * dx + dy * dy + dz * dz);
+                const float d = distanceTo(blocks[i], s.position);
                 uint64_t& word = s.nearMask[i / 64];
                 const uint64_t bit = uint64_t(1) << (i % 64);
                 const bool wasNear = (word & bit) != 0;
@@ -526,6 +610,7 @@ namespace {
             clampAboveGround(s.position);
 
             selectLod(s);
+            selectDetail(s, step.textures);
         }
 
         void buildDrawList(Render::DrawList& out, const FlightState& s, const Render::FrameInfo& frame) const
@@ -567,7 +652,10 @@ namespace {
                     if (isNear(i) != nearPass) continue;
                     const Block& b = blocks[i];
                     if (cullBlock(viewProj, b)) continue;
-                    if (!(!nearPass && s.lodDebug)) out.setTexture(b.texture);
+                    // streamovane misto: engine sam kresli zakladni texturu,
+                    // dokud kvalitni neni v zarizeni
+                    if (!(!nearPass && s.lodDebug))
+                        out.setTexture(b.bestTexture());
                     out.drawMesh(world, nearPass ? b.instance : b.instanceFar);
                 }
             }

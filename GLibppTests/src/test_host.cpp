@@ -476,7 +476,8 @@ namespace {
         Core::Input input;
         Core::LogicSnapshotBuffer<RecState> states;
         RecGame game;
-        Host::LogicPipeline<RecGame> logic{ game, input, states };
+        Render::TextureStreaming streaming{ resources, {} };
+        Host::LogicPipeline<RecGame> logic{ game, input, streaming, states };
 
         void start()
         {

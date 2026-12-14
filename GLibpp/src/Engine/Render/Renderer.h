@@ -1,6 +1,7 @@
 ﻿#pragma once
 
 #include "FramePipeline.h"
+#include "TextureStreaming.h"
 #include "WindowWin32.h"
 #include <cstdint>
 #include <iostream>
@@ -41,7 +42,16 @@ namespace GLibpp::Render {
         // set() z vlakna okna: nova velikost klientske plochy. Smycka si
         // pozadavek vybere na zacatku dalsiho snimku, posledni vyhrava.
         Core::AtomicMailbox<ResizeRequest> resizeRequest;
+
+        // streamovane textury (Streaming-12): smycka na zacatku snimku
+        // provede hotove nahrani a pusteni (applyResults); nullptr = nic
+        TextureStreaming* textureStreaming = nullptr;
     };
+
+    // kolik streamovanych textur smi smycka nahrat za jeden snimek: velka
+    // textura je kopie desitek az stovek MB (0,5 m/px blok i s urovnemi
+    // ~320 MB), vic naraz by snimek protahlo
+    constexpr uint32_t kStreamedUploadsPerFrame = 1;
 
     // Nastaveni vykreslovaci smycky. Plni je aplikace (demo z configu) a
     // Renderer si drzi kopii - zadne citani configu za behu. Nastaveni
@@ -229,8 +239,15 @@ namespace GLibpp::Render {
 
             while (control.running.isRunning())
             {
-                // budouci seam: resources.uploadQueueConsume() - SPSC fronta pro runtime tvorbu
-                // resources z logickeho vlakna (skutecne add() do registru probehne az tady, na render vlakne)
+                // streamovane textury: obsah mist se meni jen tady, mezi
+                // snimky (predchozi skoncil v present) - kontrakt
+                // DeviceBase::textureStream
+                if (control.textureStreaming)
+                    control.textureStreaming->applyResults(device, kStreamedUploadsPerFrame);
+                // budouci seam pro MESHE vznikle za behu (Streaming-2): stejny
+                // vzor - fronta z logiky (Core::SpscQueue), registrace a nahrani
+                // az tady na render vlakne, mezi snimky
+
                 if (ResizeRequest rq; control.resizeRequest.consume(rq))
                 {
                     // nejvys jednou za snimek, i kdyz se okraj okna tahne;

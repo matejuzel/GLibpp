@@ -32,6 +32,7 @@ namespace GLibpp::Host {
 
         Game& game;
         Core::Input& input;
+        Render::TextureStreaming& textures;
         SnapshotBuffer& published;
 
         // stav sveta; publikuje se jeho kopie
@@ -50,9 +51,10 @@ namespace GLibpp::Host {
 
     public:
 
-        LogicPipeline(Game& game, Core::Input& input, SnapshotBuffer& published)
+        LogicPipeline(Game& game, Core::Input& input, Render::TextureStreaming& textures, SnapshotBuffer& published)
             : game(game)
             , input(input)
+            , textures(textures)
             , published(published)
         {
         }
@@ -99,7 +101,7 @@ namespace GLibpp::Host {
             input.mouse.update();
             input.wheel.update();
 
-            LogicStep logicStep(static_cast<float>(dt), input);
+            LogicStep logicStep(static_cast<float>(dt), input, textures);
             std::as_const(game).update(state, logicStep);
             if (logicStep.quitRequested()) quit = true;
 
