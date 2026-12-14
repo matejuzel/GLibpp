@@ -39,14 +39,8 @@ using Render::Viewport;
 
 namespace {
 
-    // zarizeni jen jako typ: draw list z nej potrebuje typ handlu targetu
-    struct ListDevice {
-        using TargetHandle = Core::StableRegistry<int>::Handle;
-        static constexpr TargetHandle TARGET_INVALID = Core::StableRegistry<int>::INVALID;
-    };
-
-    using Frame = Render::FrameInfo<ListDevice>;
-    using Cmd = Render::DrawCommand<ListDevice>;
+    using Frame = Render::FrameInfo;
+    using Cmd = Render::DrawCommand;
     using Kind = Cmd::Kind;
 
     // ---- 1) typy pro koncept ----
@@ -59,8 +53,8 @@ namespace {
     template <typename S>
     struct GameOf {
         using State = S;
-        static constexpr size_t kDrawListCapacity = 4;
-        void buildDrawList(Render::DrawList<ListDevice, 4>&, const S&, const Frame&) const {}
+        size_t drawListCapacity() const { return 4; }
+        void buildDrawList(Render::DrawList&, const S&, const Frame&) const {}
     };
 
     struct NoSlerpState { float x = 0.0f; };
@@ -87,62 +81,62 @@ namespace {
 
     struct NoCapacityGame {
         using State = GoodState;
-        template <size_t N>
-        void buildDrawList(Render::DrawList<ListDevice, N>&, const GoodState&, const Frame&) const {}
+        void buildDrawList(Render::DrawList&, const GoodState&, const Frame&) const {}
     };
 
-    struct ZeroCapacityGame {
+    // kapacita, ktera neni const - Renderer drzi hru jako const
+    struct MutatingCapacityGame {
         using State = GoodState;
-        static constexpr size_t kDrawListCapacity = 0;
-        void buildDrawList(Render::DrawList<ListDevice, 0>&, const GoodState&, const Frame&) const {}
+        size_t drawListCapacity() { return 4; }
+        void buildDrawList(Render::DrawList&, const GoodState&, const Frame&) const {}
     };
 
     // stavba, ktera si draw list bere hodnotou: plnila by kopii a seznam
     // Rendereru by zustal prazdny
     struct ByValueGame {
         using State = GoodState;
-        static constexpr size_t kDrawListCapacity = 4;
-        void buildDrawList(Render::DrawList<ListDevice, 4>, const GoodState&, const Frame&) const {}
+        size_t drawListCapacity() const { return 4; }
+        void buildDrawList(Render::DrawList, const GoodState&, const Frame&) const {}
     };
 
     struct NoBuildGame {
         using State = GoodState;
-        static constexpr size_t kDrawListCapacity = 4;
+        size_t drawListCapacity() const { return 4; }
     };
 
     // stavba draw listu, ktera meni hru - Renderer drzi hru jako const
     struct MutatingBuildGame {
         using State = GoodState;
-        static constexpr size_t kDrawListCapacity = 4;
-        void buildDrawList(Render::DrawList<ListDevice, 4>&, const GoodState&, const Frame&) {}
+        size_t drawListCapacity() const { return 4; }
+        void buildDrawList(Render::DrawList&, const GoodState&, const Frame&) {}
     };
 
     void testConcept()
     {
-        check(Render::DrawListSource<GameOf<GoodState>, ListDevice>,
+        check(Render::DrawListSource<GameOf<GoodState>>,
             "typ hry: uplny typ (stav, interpolace, kapacita, stavba draw listu) vyhovuje");
-        check(Render::DrawListSource<DemoGame, ListDevice>,
+        check(Render::DrawListSource<DemoGame>,
             "typ hry: demo vyhovuje");
 
-        check(!Render::DrawListSource<GameOf<NoSlerpState>, ListDevice>,
+        check(!Render::DrawListSource<GameOf<NoSlerpState>>,
             "typ hry: stav bez interpolace Slerp nevyhovuje");
-        check(!Render::DrawListSource<GameOf<HeapState>, ListDevice>,
+        check(!Render::DrawListSource<GameOf<HeapState>>,
             "typ hry: stav, ktery neni trivialne kopirovatelny, nevyhovuje");
-        check(!Render::DrawListSource<GameOf<NoDefaultState>, ListDevice>,
+        check(!Render::DrawListSource<GameOf<NoDefaultState>>,
             "typ hry: stav bez vychoziho konstruktoru nevyhovuje");
-        check(!Render::DrawListSource<GameOf<NoAssignState>, ListDevice>,
+        check(!Render::DrawListSource<GameOf<NoAssignState>>,
             "typ hry: stav, ktery nejde priradit, nevyhovuje");
-        check(!Render::DrawListSource<GameOf<const GoodState>, ListDevice>,
+        check(!Render::DrawListSource<GameOf<const GoodState>>,
             "typ hry: konstantni typ stavu nevyhovuje");
-        check(!Render::DrawListSource<NoCapacityGame, ListDevice>,
+        check(!Render::DrawListSource<NoCapacityGame>,
             "typ hry: bez kapacity draw listu nevyhovuje");
-        check(!Render::DrawListSource<ZeroCapacityGame, ListDevice>,
-            "typ hry: nulova kapacita draw listu nevyhovuje");
-        check(!Render::DrawListSource<ByValueGame, ListDevice>,
+        check(!Render::DrawListSource<MutatingCapacityGame>,
+            "typ hry: kapacita draw listu, ktera neni const, nevyhovuje");
+        check(!Render::DrawListSource<ByValueGame>,
             "typ hry: stavba, ktera si draw list bere hodnotou, nevyhovuje");
-        check(!Render::DrawListSource<NoBuildGame, ListDevice>,
+        check(!Render::DrawListSource<NoBuildGame>,
             "typ hry: bez stavby draw listu nevyhovuje");
-        check(!Render::DrawListSource<MutatingBuildGame, ListDevice>,
+        check(!Render::DrawListSource<MutatingBuildGame>,
             "typ hry: stavba draw listu, ktera neni const, nevyhovuje");
 
         check(std::is_trivially_copyable_v<Core::LogicSnapshot<Scene>>,
@@ -151,10 +145,24 @@ namespace {
 
     // ---- 2) stavba draw listu dema ----
 
-    using List = Render::DrawList<ListDevice, DemoGame::kDrawListCapacity>;
+    using List = Render::DrawList;
 
-    const ListDevice::TargetHandle kFramebuffer{ 7, 3 };
-    const ListDevice::TargetHandle kDepthbuffer{ 9, 1 };
+    const Render::TargetHandle kFramebuffer{ 7, 3 };
+    const Render::TargetHandle kDepthbuffer{ 9, 1 };
+
+    // draw list o kapacite, kterou si hra rekne (jako FramePipeline)
+    std::unique_ptr<List> listFor(const DemoGame& game)
+    {
+        return std::make_unique<List>(game.drawListCapacity());
+    }
+
+    // demo s nejvetsim svetem: jeho kapacita pokryje i plna pole scenerie
+    DemoGame largestWorld()
+    {
+        DemoGame game;
+        game.world = WorldParams::ForScale(WorldParams::kScaleMax);
+        return game;
+    }
 
     const uint32_t kColumnBase = 100;
     const uint32_t kSceneryBase = 1000;
@@ -275,7 +283,7 @@ namespace {
         {
             const std::string tag = "stavba snimku dema (" + std::to_string(viewport.width) + "x" + std::to_string(viewport.height) + "): ";
 
-            auto list = std::make_unique<List>();
+            auto list = listFor(game);
             game.buildDrawList(*list, scene, Frame{ kFramebuffer, kDepthbuffer, viewport });
 
             // prvni kresleni nebo clear: vsechno nastaveni snimku musi byt pred nim
@@ -314,13 +322,13 @@ namespace {
 
     void testSceneryAndCapacity()
     {
-        DemoGame game;
+        const DemoGame game = largestWorld();
         const Frame frame{ kFramebuffer, kDepthbuffer, Viewport{ 0, 0, 800, 600 } };
         const uint32_t columnCapacity = uint32_t(SceneRenderables::kColumnCapacity);
         const uint32_t sceneryCapacity = uint32_t(SceneRenderables::kSceneryCapacity);
 
         // prazdna scenerie: kolik commandu ma snimek bez sloupu a scenerie
-        auto empty = std::make_unique<List>();
+        auto empty = listFor(game);
         game.buildDrawList(*empty, makeScene(0, 0), frame);
         const size_t base = empty->size();
         check(runProblem(*empty, kColumnBase, 0, columnCapacity).empty()
@@ -329,7 +337,7 @@ namespace {
 
         // castecne obsazena pole: kresli se jen do poctu a souvisle
         {
-            auto list = std::make_unique<List>();
+            auto list = listFor(game);
             game.buildDrawList(*list, makeScene(5, 17), frame);
             const std::string columns = runProblem(*list, kColumnBase, 5, columnCapacity);
             const std::string scenery = runProblem(*list, kSceneryBase, 17, sceneryCapacity);
@@ -341,20 +349,29 @@ namespace {
                 + std::to_string(list->size()) + " proti " + std::to_string(base + 22) + ")");
         }
 
-        // nejvetsi svet se musi vejit do kapacity draw listu
-        const size_t needed = base + columnCapacity + sceneryCapacity;
-        const bool fits = needed <= DemoGame::kDrawListCapacity;
-        check(fits, "kapacita draw listu dema pokryje nejvetsi svet (potreba " + std::to_string(needed)
-            + ", kapacita " + std::to_string(DemoGame::kDrawListCapacity) + ")");
-        if (fits)
+        // Kapacita draw listu (drawListCapacity) se ridi skutecnym meritkem
+        // sveta. Pro kazde meritko se snimek se vsemi sloupy a celou
+        // scenerii toho meritka musi vejit a nic se nesmi zahodit.
+        for (uint32_t scale = 1; scale <= WorldParams::kScaleMax; ++scale)
         {
-            // plna pole (bez kontroly vyse by plny seznam v Debug skoncil assertem)
-            auto list = std::make_unique<List>();
-            game.buildDrawList(*list, makeScene(columnCapacity, sceneryCapacity), frame);
+            DemoGame sized;
+            sized.world = WorldParams::ForScale(scale);
+            const uint32_t columns = uint32_t(sized.world.columnCount);
+            const uint32_t scenery = uint32_t(sized.world.sceneryCount);
+            const std::string tag = "kapacita draw listu dema (meritko " + std::to_string(scale) + "): ";
+
+            const size_t needed = base + columns + scenery;
+            const bool fits = needed <= sized.drawListCapacity();
+            check(fits, tag + "pokryje cely svet (potreba " + std::to_string(needed)
+                + ", kapacita " + std::to_string(sized.drawListCapacity()) + ")");
+            if (!fits) continue; // plny seznam by v Debug skoncil assertem
+
+            auto list = listFor(sized);
+            sized.buildDrawList(*list, makeScene(columns, scenery), frame);
             check(list->size() == needed
-                && runProblem(*list, kColumnBase, columnCapacity, columnCapacity).empty()
-                && runProblem(*list, kSceneryBase, sceneryCapacity, sceneryCapacity).empty(),
-                "kapacita draw listu dema: pri plnych polich se vyda vsechno a nic se nezahodi");
+                && runProblem(*list, kColumnBase, columns, columnCapacity).empty()
+                && runProblem(*list, kSceneryBase, scenery, sceneryCapacity).empty(),
+                tag + "vyda se vsechno a nic se nezahodi");
         }
     }
 
@@ -367,7 +384,7 @@ namespace {
         const Scene scene = makeScene(3, 3);
         const SceneRenderables& r = scene.renderables;
 
-        auto list = std::make_unique<List>();
+        auto list = listFor(game);
         game.buildDrawList(*list, scene, Frame{ kFramebuffer, kDepthbuffer, Viewport{ 0, 0, 800, 600 } });
         const std::vector<Step> steps = stepsOf(*list);
 
@@ -392,7 +409,7 @@ namespace {
             moving.car.steerFrontWheels(0.2f);
             for (int i = 0; i < 30; ++i) moving.car.run(1.0f / 60.0f);
 
-            auto movingList = std::make_unique<List>();
+            auto movingList = listFor(game);
             game.buildDrawList(*movingList, moving, Frame{ kFramebuffer, kDepthbuffer, Viewport{ 0, 0, 800, 600 } });
             const std::vector<Step> m = stepsOf(*movingList);
 

@@ -198,7 +198,7 @@ namespace GLibpp::Host {
     // game musi prezit volani a po jeho zacatku s nim volajici nesmi hybat.
     // Game::setup a Game::update bezi na vlakne logiky, ne na volajicim.
     template <typename Device, typename Game>
-        requires Render::DrawListSource<Game, Device> && GameLogic<Game>
+        requires Render::DrawListSource<Game> && GameLogic<Game>
     void run(Game& game, const Settings& settings)
     {
         using State = typename Game::State;
@@ -361,8 +361,8 @@ namespace GLibpp::Host {
                     {
                         detail::setCurrentThreadPriority(THREAD_PRIORITY_ABOVE_NORMAL);
 
-                        // Renderer nese draw list a pracovni pole hry - na
-                        // haldu, ne na zasobnik vlakna
+                        // Renderer nese historii stavu hry (jejich velikost
+                        // urcuje hra) - na haldu, ne na zasobnik vlakna
                         auto renderer = std::make_unique<RendererT>(window, resources, game, states,
                                                                     settings.logicHz, settings.render, renderControl);
                         renderer->uploadResources();

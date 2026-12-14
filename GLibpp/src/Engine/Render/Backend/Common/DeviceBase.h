@@ -9,6 +9,8 @@
 #include "Mtx4.h"
 #include "MeshDrawItem.h"
 #include "Log.h"
+#include "TargetHandle.h"
+#include "DeviceContext.h"
 
 #include <cstdint>
 #include <cstdio>
@@ -79,12 +81,16 @@ namespace GLibpp::Render {
 
     public:
 
-        using Context = DeviceContext<DerivedDevice>;
+        using Context = DeviceContext;
         using Target = DerivedTarget;
 
-        using TargetRegistry = Core::StableRegistry<Target>;
-        using TargetHandle = typename TargetRegistry::Handle;
-        static constexpr TargetHandle TARGET_INVALID = TargetRegistry::INVALID;
+        // Targety kazdeho backendu vydavaji tentyz typ handlu
+        // (Render::TargetHandle, znacka RenderTargetTag), takze ho mohou
+        // drzet i typy, ktere zarizeni neznaji - draw command, kontext
+        // pruchodu, FrameInfo (backlog Engine-1).
+        using TargetRegistry = Core::StableRegistry<Target, RenderTargetTag>;
+        using TargetHandle = Render::TargetHandle;
+        static constexpr TargetHandle TARGET_INVALID = Render::TARGET_INVALID;
 
 
         // typy pro buffery

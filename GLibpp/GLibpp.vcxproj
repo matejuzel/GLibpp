@@ -41,6 +41,7 @@
     <ClInclude Include="src\Engine\Assets\TextureFactory.h" />
     <ClInclude Include="src\App\Scene.h" />
     <ClInclude Include="src\Engine\Core\Datastruct\AtomicMailbox.h" />
+    <ClInclude Include="src\Engine\Core\Datastruct\Handle.h" />
     <ClInclude Include="src\Engine\Core\Datastruct\StableRegistry.h" />
     <ClInclude Include="src\Engine\Core\Datastruct\ZeroAllocStateHistory.h" />
     <ClInclude Include="src\Engine\Core\Datastruct\ZeroAllocTripleBuffer.h" />
@@ -107,6 +108,7 @@
     <ClInclude Include="src\Engine\Assets\ResourceHandles.h" />
     <ClInclude Include="src\Engine\Assets\ResourceManager.h" />
     <ClInclude Include="src\Engine\Render\RenderTargetDescriptor.h" />
+    <ClInclude Include="src\Engine\Render\TargetHandle.h" />
     <ClInclude Include="src\Engine\Render\TextureFormat.h" />
     <ClInclude Include="src\Engine\Render\TextureUsage.h" />
     <ClInclude Include="src\Engine\Render\Viewport.h" />

@@ -5,6 +5,8 @@
 #include <iterator>
 
 #include "DrawCommand.h"
+#include "DeviceContext.h"
+#include "TargetHandle.h"
 #include "MeshDrawItem.h"
 #include "MeshInstance.h"
 #include "ResourceManager.h"
@@ -84,9 +86,9 @@ namespace GLibpp::Render {
     // delsi nez arena se rozdeli do vice davek; s prazdnou arenou se
     // neslucuje.
     //
-    // Od zarizeni potrebuje: typy Context a TargetHandle, konstantu
-    // TARGET_INVALID a metody drawMesh, drawMeshBatch, drawAxis, clear a
-    // targetIsValid;
+    // Od zarizeni potrebuje metody drawMesh, drawMeshBatch, drawAxis, clear a
+    // targetIsValid (kontext je DeviceContext, handly targetu
+    // Render::TargetHandle);
     // pro zachyceni navic textureTargetGet, targetGet (a u targetu
     // descriptor.width a descriptor.height), captureTargetResize, targetCopyColor
     // a targetCopyDepthGray.
@@ -95,8 +97,8 @@ namespace GLibpp::Render {
     // createContext): prehrani overuje jen targety nastavene commandem.
     struct SubmitState;
     template <typename Device>
-    void submitDrawList(Device& device, typename Device::Context& ctx,
-                        const DrawCommand<Device>* first, const DrawCommand<Device>* last,
+    void submitDrawList(Device& device, DeviceContext& ctx,
+                        const DrawCommand* first, const DrawCommand* last,
                         const Assets::ResourceManager& resources,
                         MeshDrawItem* batchArena, size_t batchArenaCapacity,
                         SubmitState& state);
@@ -159,8 +161,8 @@ namespace GLibpp::Render {
         template <typename Device>
         struct DrawListReplay {
 
-            using Cmd = DrawCommand<Device>;
-            using Ctx = typename Device::Context;
+            using Cmd = DrawCommand;
+            using Ctx = DeviceContext;
 
             Device& device;
             Ctx& ctx;
@@ -236,7 +238,7 @@ namespace GLibpp::Render {
                 // trojuhelniky s bindnutou hloubkou (o viditelnosti rozhoduje depth
                 // buffer). Drateny model hloubku ignoruje - debug overlay, kde plati
                 // "posledni emit vyhrava" - takovy draw proto jde sam.
-                if (head.wireframe || ctx.depthbufferHandle == Device::TARGET_INVALID || batchArenaCapacity == 0)
+                if (head.wireframe || ctx.depthbufferHandle == TARGET_INVALID || batchArenaCapacity == 0)
                 {
                     execDrawMesh(*this, *first);
                     return first + 1;
@@ -296,11 +298,11 @@ namespace GLibpp::Render {
 
             // Target od hry: TARGET_INVALID = nic nenavazat; neznamy handle je
             // chyba hry a nenavaze se taky (kresleni do nej se pak preskoci)
-            typename Device::TargetHandle checkedTarget(typename Device::TargetHandle h, SubmitMisuse kind)
+            TargetHandle checkedTarget(TargetHandle h, SubmitMisuse kind)
             {
-                if (h == Device::TARGET_INVALID || device.targetIsValid(h)) [[likely]] return h;
+                if (h == TARGET_INVALID || device.targetIsValid(h)) [[likely]] return h;
                 misuse(kind, h);
-                return Device::TARGET_INVALID;
+                return TARGET_INVALID;
             }
 
             static void execSetFramebuffer(DrawListReplay& r, const Cmd& c)
@@ -343,32 +345,32 @@ namespace GLibpp::Render {
 
             // Kam zachyceni kopiruje: obraz textury v zarizeni, dorovnany na
             // rozmer zdroje. TARGET_INVALID = neni odkud nebo kam kopirovat.
-            typename Device::TargetHandle captureDestination(typename Device::TargetHandle source,
+            TargetHandle captureDestination(TargetHandle source,
                                                              Assets::TextureHandle texture)
             {
-                if (source == Device::TARGET_INVALID) return Device::TARGET_INVALID;
+                if (source == TARGET_INVALID) return TARGET_INVALID;
 
-                if (texture == Assets::TEXTURE_HANDLE_INVALID) return Device::TARGET_INVALID;
+                if (texture == Assets::TEXTURE_HANDLE_INVALID) return TARGET_INVALID;
                 if (!resources.textureIsValid(texture)) [[unlikely]] {
                     misuse(SubmitMisuse::UnknownCaptureTexture, texture);
-                    return Device::TARGET_INVALID;
+                    return TARGET_INVALID;
                 }
 
                 // jen dynamicke textury - staticka se sampluje z filtracnich
                 // urovni, ne z obrazu, do ktereho by se kopirovalo (viz kontrakt)
                 if (!resources.textureGet(texture).dynamic) [[unlikely]] {
                     misuse(SubmitMisuse::StaticCaptureTexture, texture);
-                    return Device::TARGET_INVALID;
+                    return TARGET_INVALID;
                 }
 
                 // backend zachyceni neumi (zadny obraz textury) - neni chyba hry
-                const typename Device::TargetHandle destination = device.textureTargetGet(texture);
-                if (destination == Device::TARGET_INVALID) return Device::TARGET_INVALID;
+                const TargetHandle destination = device.textureTargetGet(texture);
+                if (destination == TARGET_INVALID) return TARGET_INVALID;
 
                 // textura navazana jako framebuffer a zachytavana sama do sebe
                 if (destination == source) [[unlikely]] {
                     misuse(SubmitMisuse::CaptureIntoItself, texture);
-                    return Device::TARGET_INVALID;
+                    return TARGET_INVALID;
                 }
 
                 // zdroj je platny: Set* neznamy target nenavaze
@@ -382,11 +384,11 @@ namespace GLibpp::Render {
 
                 // pri tomto rozmeru zdroje uz se to nepovedlo: znovu az po jeho zmene
                 SubmitState::CaptureFailure* failed = state.findCaptureFailure(texture);
-                if (failed && failed->width == width && failed->height == height) return Device::TARGET_INVALID;
+                if (failed && failed->width == width && failed->height == height) return TARGET_INVALID;
 
                 // pri neuspechu vraci TARGET_INVALID (zarizeni ho nahlasi) a zachyceni se preskoci
-                const typename Device::TargetHandle resized = device.captureTargetResize(destination, width, height);
-                if (resized == Device::TARGET_INVALID) {
+                const TargetHandle resized = device.captureTargetResize(destination, width, height);
+                if (resized == TARGET_INVALID) {
                     if (!failed) failed = &state.newCaptureFailure();
                     *failed = { texture, width, height };
                 }
@@ -398,16 +400,16 @@ namespace GLibpp::Render {
 
             static void execCopyColor(DrawListReplay& r, const Cmd& c)
             {
-                const typename Device::TargetHandle source = r.ctx.framebufferHandle;
-                const typename Device::TargetHandle destination = r.captureDestination(source, c.texture.texture);
-                if (destination != Device::TARGET_INVALID) r.device.targetCopyColor(source, destination);
+                const TargetHandle source = r.ctx.framebufferHandle;
+                const TargetHandle destination = r.captureDestination(source, c.texture.texture);
+                if (destination != TARGET_INVALID) r.device.targetCopyColor(source, destination);
             }
 
             static void execCopyDepthGray(DrawListReplay& r, const Cmd& c)
             {
-                const typename Device::TargetHandle source = r.ctx.depthbufferHandle;
-                const typename Device::TargetHandle destination = r.captureDestination(source, c.texture.texture);
-                if (destination != Device::TARGET_INVALID) r.device.targetCopyDepthGray(source, destination);
+                const TargetHandle source = r.ctx.depthbufferHandle;
+                const TargetHandle destination = r.captureDestination(source, c.texture.texture);
+                if (destination != TARGET_INVALID) r.device.targetCopyDepthGray(source, destination);
             }
 
             using ExecuteFn = void (*)(DrawListReplay&, const Cmd&);
@@ -433,8 +435,8 @@ namespace GLibpp::Render {
     }
 
     template <typename Device>
-    void submitDrawList(Device& device, typename Device::Context& ctx,
-                        const DrawCommand<Device>* first, const DrawCommand<Device>* last,
+    void submitDrawList(Device& device, DeviceContext& ctx,
+                        const DrawCommand* first, const DrawCommand* last,
                         const Assets::ResourceManager& resources,
                         MeshDrawItem* batchArena, size_t batchArenaCapacity,
                         SubmitState& state)

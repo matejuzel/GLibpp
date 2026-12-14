@@ -901,7 +901,7 @@ namespace {
         const MeshInstanceHandle ballInstance = s.resources.meshInstanceRegister(ball, Mtx4::Identity(), kBlue);
         const Mtx4 ballWorld = Mtx4::Translation(0.3f, 0.1f, -6.2f);
 
-        using List = DrawList<DeviceDIB, 32>;
+        using List = DrawList;
         MeshDrawItem arena[8];
 
         GLibpp::Render::SubmitState reports;
@@ -912,14 +912,14 @@ namespace {
         };
 
         // a) krychle za sebou -> jedna davka
-        List batched;
+        List batched{ 32 };
         batched.clear(kBackground);
         for (size_t i = 0; i < std::size(items); ++i) batched.drawMesh(worlds[i], instances[i]);
         batched.drawMesh(ballWorld, ballInstance);
         const Image imgBatched = play(batched);
 
         // b) opacne poradi a mezi kazdymi dvema krychlemi zmena stavu -> nic se neslouci
-        List single;
+        List single{ 32 };
         single.clear(kBackground);
         single.drawMesh(ballWorld, ballInstance);
         for (size_t i = std::size(items); i-- > 0;) {
@@ -957,7 +957,7 @@ namespace {
         const TextureHandle colorTexture = smallTexture();
         const TextureHandle depthTexture = smallTexture();
 
-        using List = DrawList<DeviceDIB, 32>;
+        using List = DrawList;
         MeshDrawItem arena[4];
 
         // spolecny zacatek: targety, pohled, clear a dve krychle (jako v testu 10)
@@ -989,7 +989,7 @@ namespace {
         };
 
         // a) jen scena: tak ma zachyceny obraz vypadat
-        List plain;
+        List plain{ 32 };
         scene(plain);
         play(plain);
         const Image expected = s.grab();
@@ -998,7 +998,7 @@ namespace {
         check(drawn > 4000, "zachyceni commandem: scena neni prazdna (" + std::to_string(drawn) + " pixelu)");
 
         // b) scena, zachyceni a az POTOM osy pres obraz
-        List captured;
+        List captured{ 32 };
         scene(captured);
         captured.copyColor(colorTexture);
         captured.copyDepthGray(depthTexture);
@@ -1031,7 +1031,7 @@ namespace {
         s.color = s.device.targetResize(s.color, W2, H2);
         s.depth = s.device.targetResize(s.depth, W2, H2);
 
-        List resized;
+        List resized{ 32 };
         resized.setFramebuffer(s.color);
         resized.setDepthbuffer(s.depth);
         resized.setViewport({ 0, 0, W2, H2 });
@@ -1052,7 +1052,7 @@ namespace {
         fixed.pixels.assign(64, 0x00123456u);
         const TextureHandle staticTexture = s.add(std::move(fixed));
 
-        List intoStatic;
+        List intoStatic{ 32 };
         intoStatic.setFramebuffer(s.color);
         intoStatic.setDepthbuffer(s.depth);
         intoStatic.copyColor(staticTexture);

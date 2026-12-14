@@ -14,6 +14,10 @@
 #include <cstddef>
 #include <cstdint>
 #include <iterator>
+#include <memory>
+#include <new>
+#include <stdexcept>
+#include <string>
 // Backend Common
 #include "DeviceContext.h"
 #include "DeviceBase.h"
@@ -55,7 +59,7 @@ namespace GLibpp::Render {
     // ho tak vytvari Renderer na render vlakne; v testu je vsechno na jednom.
     // Zarizeni, uloziste assetu, hra i buffer stavu musi FramePipeline prezit.
     template <typename Device, typename Game>
-        requires DrawListSource<Game, Device>
+        requires DrawListSource<Game>
     class FramePipeline {
 
     public:
@@ -82,12 +86,29 @@ namespace GLibpp::Render {
 
     private:
 
-        using LogicStateHistory = Core::ZeroAllocStateHistory<Snapshot, kInterpHistoryDepth>;
+        // Alokace pri startu: nepovedena alokace je selhani prostredi, ktere
+        // ma rict, co a kde selhalo (CLAUDE.md) - holy std::bad_alloc by do
+        // hlaseni aplikace prinesl jen "bad allocation". DrawList se vraci
+        // jako prvalue (bez kopie i presunu - DrawList nejde kopirovat).
+        static DrawList allocateDrawList(size_t capacity)
+        {
+            try { return DrawList(capacity); }
+            catch (const std::bad_alloc&) {
+                throw std::runtime_error("vykreslovani: draw list pro " + std::to_string(capacity)
+                                         + " commandu se nepodarilo alokovat (drawListCapacity hry)");
+            }
+        }
 
-        // kapacitu command listu urcuje hra (nejhorsi pripad jejiho snimku);
-        // pri preteceni DrawList v Debug zastavi assert, v Release commandy
-        // navic zahodi a step to jednou nahlasi
-        static constexpr size_t kDrawListCapacity = Game::kDrawListCapacity;
+        static std::unique_ptr<MeshDrawItem[]> allocateArena(size_t capacity)
+        {
+            try { return std::make_unique<MeshDrawItem[]>(capacity); }
+            catch (const std::bad_alloc&) {
+                throw std::runtime_error("vykreslovani: arenu davek pro " + std::to_string(capacity)
+                                         + " instanci se nepodarilo alokovat");
+            }
+        }
+
+        using LogicStateHistory = Core::ZeroAllocStateHistory<Snapshot, kInterpHistoryDepth>;
 
         Device& device;
 
@@ -104,8 +125,8 @@ namespace GLibpp::Render {
         double fixedDelta;
 
         // targety okna vlastni FramePipeline - jsou to stavy vykreslovani, ne assety
-        typename Device::TargetHandle framebufferHandle;
-        typename Device::TargetHandle depthbufferHandle;
+        TargetHandle framebufferHandle;
+        TargetHandle depthbufferHandle;
         Viewport viewport;
 
         // poslednich par stavu od logiky (nejnovejsi ma stari 0)
@@ -125,15 +146,21 @@ namespace GLibpp::Render {
         // (jednou za beh), a nepovedene zmeny rozmeru obrazu zachyceni
         SubmitState submitState;
 
-        // command list - plni ho hra (buildDrawList), prehrava se do zarizeni
-        // (reuse, zadne alokace za behu)
-        DrawList<Device, kDrawListCapacity> drawList;
+        // POZOR na poradi: batchArena se v konstruktoru alokuje podle
+        // drawList.capacity(), proto musi byt drawList deklarovany pred ni.
+        //
+        // command list - plni ho hra (buildDrawList), prehrava se do zarizeni.
+        // Kapacitu urcuje hra (drawListCapacity, nejhorsi pripad jejiho
+        // snimku) jednou v konstruktoru; za behu se nealokuje. Pri preteceni
+        // v Debug zastavi assert, v Release se commandy navic zahodi a step
+        // to jednou nahlasi.
+        DrawList drawList;
 
         // arena davky: souvisly run DrawMesh commandu se rozbali do instanci
         // pro jedno volani backendu. Kapacita = kapacita command listu, takze
         // se kazdy run vejde cely (delsi by submitDrawList rozdelil do vice
-        // davek). Clen => zadna alokace za behu.
-        MeshDrawItem batchArena[kDrawListCapacity];
+        // davek). Alokuje se jednou s draw listem, za behu uz ne.
+        std::unique_ptr<MeshDrawItem[]> batchArena;
 
     public:
 
@@ -142,6 +169,10 @@ namespace GLibpp::Render {
         // odmitne DIB sekci), vyhodi vyjimku - je to selhani pri startu.
         // logicHz je frekvence kroku logiky; casy stavu (LogicSnapshot::tickTime)
         // a cas predavany do step() musi mit spolecny pocatek.
+        // Jednou se tu zepta hry na kapacitu draw listu (drawListCapacity)
+        // a alokuje draw list i arenu davek; pozdeji uz nealokuje nic.
+        // Kdyz se alokace nepovede, vyhodi std::runtime_error s kapacitou
+        // (selhani prostredi pri startu, viz CLAUDE.md).
         FramePipeline(Device& device, Assets::ResourceManager& resources, const Game& game,
                       SnapshotBuffer& logicStates, double logicHz, uint32_t width, uint32_t height)
             : device(device)
@@ -150,7 +181,11 @@ namespace GLibpp::Render {
             , logicStates(logicStates)
             , fixedDelta(1.0 / logicHz)
             , viewport{ 0, 0, width, height }
+            , drawList(allocateDrawList(game.drawListCapacity()))
+            , batchArena(allocateArena(drawList.capacity()))
         {
+            assert(drawList.capacity() > 0 && "hra musi mit drawListCapacity() aspon 1");
+
             framebufferHandle = device.targetCreate(RenderTargetDescriptor::FramebufferRGBA32bit(width, height));
             depthbufferHandle = device.targetCreate(RenderTargetDescriptor::Depthbuffer32F(width, height));
         }
@@ -189,8 +224,8 @@ namespace GLibpp::Render {
         bool resize(uint32_t width, uint32_t height)
         {
             if (width == 0 || height == 0) return false;
-            const bool colorOk = device.targetResize(framebufferHandle, width, height) != Device::TARGET_INVALID;
-            const bool depthOk = device.targetResize(depthbufferHandle, width, height) != Device::TARGET_INVALID;
+            const bool colorOk = device.targetResize(framebufferHandle, width, height) != TARGET_INVALID;
+            const bool depthOk = device.targetResize(depthbufferHandle, width, height) != TARGET_INVALID;
             if (colorOk && depthOk)
             {
                 viewport.resize(width, height);
@@ -215,9 +250,9 @@ namespace GLibpp::Render {
 
         // Kam se kresli a jak velky je obraz - totez, co dostava hra pri
         // stavbe snimku. Volajici podle toho posila obraz na obrazovku.
-        FrameInfo<Device> frameInfo() const
+        FrameInfo frameInfo() const
         {
-            return FrameInfo<Device>{ framebufferHandle, depthbufferHandle, viewport };
+            return FrameInfo{ framebufferHandle, depthbufferHandle, viewport };
         }
 
         // Jeden snimek pro okamzik now (sekundy od spolecneho pocatku hodin,
@@ -235,7 +270,7 @@ namespace GLibpp::Render {
         //     pouzije tak, jak je, a bez stavu se kresli vychozi stav hry.
         //  3. Hra ze stavu postavi draw list (dostane prazdny seznam a
         //     frameInfo()) a ten se prehraje do zarizeni. Commandy nad
-        //     kapacitu (Game::kDrawListCapacity) jsou chyba hry: v Debug
+        //     kapacitu (drawListCapacity hry) jsou chyba hry: v Debug
         //     assert, v Release se zahodi, prehraje se, co se veslo, a prvni
         //     takovy snimek se nahlasi (Core::Log).
         //
@@ -293,15 +328,15 @@ namespace GLibpp::Render {
             {
                 overflowReported = true;
                 Core::Log::error("snimek %u: hra vytvorila vic commandu, nez se vejde do draw listu "
-                                 "(kapacita %zu, zahozeno %zu) - zvys kDrawListCapacity; "
+                                 "(kapacita %zu, zahozeno %zu) - zvys drawListCapacity hry; "
                                  "dalsi preteceni se nehlasi",
-                                 static_cast<unsigned>(info.frameIndex), kDrawListCapacity, drawList.dropped());
+                                 static_cast<unsigned>(info.frameIndex), drawList.capacity(), drawList.dropped());
             }
 
             // prehrani vcetne slucovani souvislych useku DrawMesh do davek
             // (DrawListSubmit.h, kontrakt je u deklarace)
             Render::submitDrawList(device, ctx, drawList.begin(), drawList.end(),
-                                   resources, batchArena, std::size(batchArena), submitState);
+                                   resources, batchArena.get(), drawList.capacity(), submitState);
 
             return info;
         }

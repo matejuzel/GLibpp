@@ -121,7 +121,16 @@ namespace {
         // Snimek ma 11 commandu. Kapacita je schvalne mnohem vetsi: kdyby se
         // seznam mezi snimky nemazal, nesmi to skoncit pretečenim (assert),
         // ale kontrolou "hra dostala prazdny seznam".
-        static constexpr size_t kDrawListCapacity = 256;
+        static constexpr size_t kCapacity = 256;
+
+        // Kapacitu draw listu si krok snimku vyzada prave jednou, pri svem
+        // vzniku (kontrakt DrawListSource) - pocita se, kolikrat se ptal.
+        mutable int capacityQueries = 0;
+        size_t drawListCapacity() const
+        {
+            ++capacityQueries;
+            return kCapacity;
+        }
 
         MeshInstanceHandle square;
         MeshInstanceHandle marker;
@@ -129,7 +138,8 @@ namespace {
 
         // co hra pri poslednim volani dostala (jen pro kontroly v testu)
         mutable size_t seenListSize = 0;
-        mutable FrameInfo<DeviceDIB> seenFrame{};
+        mutable size_t seenListCapacity = 0;
+        mutable FrameInfo seenFrame{};
 
         void registerAssets(ResourceManager& resources)
         {
@@ -159,10 +169,11 @@ namespace {
             state.x += 4.0f * step.dt;
         }
 
-        void buildDrawList(DrawList<DeviceDIB, kDrawListCapacity>& out, const SlideState& state,
-                           const FrameInfo<DeviceDIB>& frame) const
+        void buildDrawList(DrawList& out, const SlideState& state,
+                           const FrameInfo& frame) const
         {
             seenListSize = out.size();
+            seenListCapacity = out.capacity();
             seenFrame = frame;
 
             out.setFramebuffer(frame.framebuffer);
@@ -259,7 +270,7 @@ namespace {
 
         Image grab()
         {
-            const FrameInfo<DeviceDIB> info = pipeline->frameInfo();
+            const FrameInfo info = pipeline->frameInfo();
             const auto& target = device.targetGet(info.framebuffer);
             Image img;
             img.width = target.descriptor.width;
@@ -297,7 +308,7 @@ namespace {
         check(wrongOutside == 0, label + ": jinde je pozadi (spatne pixelu " + std::to_string(wrongOutside) + ")");
     }
 
-    bool sameFrame(const FrameInfo<DeviceDIB>& a, const FrameInfo<DeviceDIB>& b)
+    bool sameFrame(const FrameInfo& a, const FrameInfo& b)
     {
         return a.framebuffer == b.framebuffer && a.depthbuffer == b.depthbuffer
             && a.viewport.x == b.viewport.x && a.viewport.y == b.viewport.y
@@ -312,6 +323,11 @@ namespace {
             + std::to_string(rig.game.seenListSize) + ")");
         check(sameFrame(rig.game.seenFrame, rig.pipeline->frameInfo()),
             label + ": hra dostala targety a viewport z frameInfo()");
+        check(rig.game.seenListCapacity == SlideGame::kCapacity,
+            label + ": seznam ma kapacitu, kterou rekla hra (" + std::to_string(rig.game.seenListCapacity)
+            + " proti " + std::to_string(SlideGame::kCapacity) + ")");
+        check(rig.game.capacityQueries == 1,
+            label + ": na kapacitu se krok zeptal prave jednou (ptal se " + std::to_string(rig.game.capacityQueries) + "x)");
     }
 
     // ---- 0) model promitani ----
@@ -409,7 +425,7 @@ namespace {
         rig.stepAtVisual(1.0);
         expectPicture(rig, 1.0, "pred zmenou velikosti");
 
-        const FrameInfo<DeviceDIB> before = rig.pipeline->frameInfo();
+        const FrameInfo before = rig.pipeline->frameInfo();
         check(before.viewport.x == 0 && before.viewport.y == 0
             && before.viewport.width == W && before.viewport.height == H,
             "po vytvoreni: viewport je cely obraz");
@@ -417,7 +433,7 @@ namespace {
         constexpr uint32_t W2 = 640, H2 = 480;
         rig.pipeline->resize(W2, H2);
 
-        const FrameInfo<DeviceDIB> after = rig.pipeline->frameInfo();
+        const FrameInfo after = rig.pipeline->frameInfo();
         const bool handlesOk = after.framebuffer == before.framebuffer && after.depthbuffer == before.depthbuffer;
         check(handlesOk, "zmena velikosti: handly targetu zustavaji stejne");
         if (!handlesOk) return;   // kresleni do zamenenych targetu by cetlo mimo pamet
@@ -439,7 +455,7 @@ namespace {
         // nulovy rozmer (minimalizovane okno) se ignoruje
         rig.pipeline->resize(0, H);
         rig.pipeline->resize(W, 0);
-        const FrameInfo<DeviceDIB> kept = rig.pipeline->frameInfo();
+        const FrameInfo kept = rig.pipeline->frameInfo();
         const bool keptOk = kept.framebuffer == after.framebuffer && kept.depthbuffer == after.depthbuffer
             && kept.viewport.width == W2 && kept.viewport.height == H2;
         check(keptOk, "nulovy rozmer: targety i viewport zustavaji");
@@ -451,7 +467,7 @@ namespace {
         // rozmer, ktery zarizeni nevytvori: nic se nezmeni a kresli se dal
         // (podrobne viz test_device_failures.cpp)
         check(!rig.pipeline->resize(0xFFFFFFFFu, 0xFFFFFFFFu), "nemozny rozmer: resize vrati false");
-        const FrameInfo<DeviceDIB> survived = rig.pipeline->frameInfo();
+        const FrameInfo survived = rig.pipeline->frameInfo();
         const bool survivedOk = survived.framebuffer == after.framebuffer && survived.depthbuffer == after.depthbuffer
             && survived.viewport.width == W2 && survived.viewport.height == H2;
         check(survivedOk, "nemozny rozmer: targety i viewport zustavaji");

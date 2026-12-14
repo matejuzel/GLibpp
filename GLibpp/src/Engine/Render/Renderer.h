@@ -108,7 +108,7 @@ namespace GLibpp::Render {
     // vlakna s nim mluvi jen pres RenderLoopControl. Zarizeni tak ma jedine
     // vlakno, coz potrebuje backend s kontextem vazanym na vlakno (OpenGL).
     template <typename Device, typename Game>
-        requires DrawListSource<Game, Device>
+        requires DrawListSource<Game>
     class Renderer {
 
     private:
@@ -132,9 +132,10 @@ namespace GLibpp::Render {
 
         // Vola se na render vlakne. Okno uz musi byt postavene; okno, game,
         // resources, logicStateBuffered i control musi Renderer prezit.
-        // Kdyz se nepodari vytvorit zarizeni nebo targety okna, vyhodi
-        // vyjimku. Vyjimka: CUDA target, kteremu nevyjde alokace na GPU,
-        // vznikne rozbity a vyjimku nehodi (backlog Chyba-14).
+        // Kdyz se nepodari vytvorit zarizeni, targety okna nebo alokovat
+        // draw list s kapacitou, kterou rekla hra, vyhodi vyjimku. Vyjimka:
+        // CUDA target, kteremu nevyjde alokace na GPU, vznikne rozbity a
+        // vyjimku nehodi (backlog Chyba-14).
         Renderer(Platform::WindowWin32& window, Assets::ResourceManager& resources, const Game& game,
                  SnapshotBuffer& logicStateBuffered, float logicHz,
                  const RenderSettings& settings, RenderLoopControl& control)
@@ -145,7 +146,7 @@ namespace GLibpp::Render {
             , logicHz(logicHz)
             , settings(settings)
         {
-            const FrameInfo<Device> targets = pipeline.frameInfo();
+            const FrameInfo targets = pipeline.frameInfo();
             Core::Log::debug("vykreslovani: barevny target %u, hloubkovy target %u",
                              static_cast<unsigned>(targets.framebuffer.index), static_cast<unsigned>(targets.depthbuffer.index));
         }

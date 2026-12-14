@@ -9,7 +9,7 @@ namespace GLibpp::Assets { struct TextureData; }
 
 namespace GLibpp::Assets {
 
-// jednotny handle system: typ handle = vnoreny typ StableRegistry<T>
+// jednotny handle system: Core::Handle<T> (Handle.h), vydava ho StableRegistry<T>
 // (typova bezpecnost zdarma - MeshHandle nelze priradit do TargetHandle apod.)
 using MeshHandle         = Core::StableRegistry<Geometry::Mesh>::Handle;
 using MeshInstanceHandle = Core::StableRegistry<Geometry::MeshInstance>::Handle;

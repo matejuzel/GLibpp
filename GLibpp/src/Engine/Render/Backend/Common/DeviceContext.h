@@ -6,10 +6,14 @@
 #include "Color.h"
 #include "FragmentShaderId.h"
 #include "ResourceHandles.h"
+#include "TargetHandle.h"
 
 namespace GLibpp::Render {
 	
-    template<typename Device>
+    // Stav pruchodu pri prehravani draw listu: matice, viewport, shader,
+    // textura a navazane targety. Plni ho submitDrawList podle stavovych
+    // commandu, zarizeni z nej cte pri kresleni. Zarizeni nezna - handly
+    // targetu jsou spolecny typ vsech backendu (backlog Engine-1).
     class DeviceContext {
 
     public:
@@ -82,8 +86,8 @@ namespace GLibpp::Render {
         // INVALID = zadna - shadery pak vraci fallback (zakladni barvu instance)
         Assets::TextureHandle texture = Assets::TEXTURE_HANDLE_INVALID;
 
-        typename Device::TargetHandle framebufferHandle = Device::TARGET_INVALID;
-        typename Device::TargetHandle depthbufferHandle = Device::TARGET_INVALID;
+        TargetHandle framebufferHandle = TARGET_INVALID;
+        TargetHandle depthbufferHandle = TARGET_INVALID;
     };
 
 }

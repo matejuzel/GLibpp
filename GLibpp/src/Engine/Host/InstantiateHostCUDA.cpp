@@ -19,14 +19,13 @@ namespace {
 
     struct ProbeGame {
         using State = ProbeState;
-        static constexpr size_t kDrawListCapacity = 1;
+        size_t drawListCapacity() const { return 1; }
 
         void setup(GLibpp::Host::SetupContext&, ProbeState&) {}
         void update(ProbeState&, GLibpp::Host::LogicStep&) const {}
 
-        void buildDrawList(GLibpp::Render::DrawList<GLibpp::Render::DeviceCUDA, kDrawListCapacity>&,
-                           const ProbeState&,
-                           const GLibpp::Render::FrameInfo<GLibpp::Render::DeviceCUDA>&) const
+        void buildDrawList(GLibpp::Render::DrawList&, const ProbeState&,
+                           const GLibpp::Render::FrameInfo&) const
         {
         }
     };

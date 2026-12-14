@@ -83,10 +83,10 @@ namespace {
 
     struct FakeDevice {
 
-        using TargetRegistry = Core::StableRegistry<FakeTarget>;
-        using TargetHandle = TargetRegistry::Handle;
-        static constexpr TargetHandle TARGET_INVALID = TargetRegistry::INVALID;
-        using Context = Render::DeviceContext<FakeDevice>;
+        // stejne typy jako u skutecnych backendu (DeviceBase)
+        using TargetHandle = Render::TargetHandle;
+        static constexpr TargetHandle TARGET_INVALID = Render::TARGET_INVALID;
+        using Context = Render::DeviceContext;
 
         // stav pruchodu, jak ho zarizeni videlo v okamziku volani
         struct State {
@@ -386,7 +386,7 @@ namespace {
 
         static constexpr size_t kCapacity = 512;
 
-        Render::DrawList<FakeDevice, kCapacity> list;
+        Render::DrawList list{ kCapacity };
         std::vector<Event> events;
 
         // scenar pocita s tim, ze se zarizeni zmena rozmeru obrazu nepovede

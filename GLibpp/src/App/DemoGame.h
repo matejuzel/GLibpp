@@ -48,12 +48,9 @@ struct DemoGame {
     using Camera = GLibpp::Geometry::Camera;
     using MeshFactory = GLibpp::Geometry::MeshFactory;
 
-    // Kapacita draw listu: zakladni scena emituje ~40 commandu, zbytek se
-    // odviji od meritka sveta (sloupy + scenerie - kazda instance je jeden
-    // command). Meritko je runtime, takze se dimenzuje na KAPACITU poli ve
-    // SceneRenderables (nejhorsi pripad), ne na aktualni pocet.
-    static constexpr size_t kDrawListCapacity =
-        128 + SceneRenderables::kColumnCapacity + SceneRenderables::kSceneryCapacity;
+    // Commandu bez sloupu a scenerie: zakladni scena jich emituje ~40,
+    // zbytek je rezerva.
+    static constexpr size_t kDrawListBaseCommands = 128;
 
     // ---- svet a kamera (plni App z configu) ----
 
@@ -76,6 +73,15 @@ struct DemoGame {
     // pixel-exaktni pohled spravnejsi nez vyhlazeny.
     FragmentShaderId panelShader = FragmentShaderId::TexturedAniso;
     FragmentShaderId capturePanelShader = FragmentShaderId::Textured;
+
+    // Kapacita draw listu (DrawListSource.h): zaklad + sloupy + scenerie
+    // podle SKUTECNEHO meritka sveta - kazda instance je jeden command.
+    // Vola se jednou pri startu vykreslovani, kdy uz je world nastaveny
+    // z configu a dal se nemeni.
+    size_t drawListCapacity() const
+    {
+        return kDrawListBaseCommands + world.columnCount + world.sceneryCount;
+    }
 
     // Jednou pred startem vykreslovani: pocatecni kamera a registrace assetu
     // dema do uloziste (po navratu se uloziste zmrazi). Scene dostane jen
@@ -422,12 +428,8 @@ struct DemoGame {
     // drawu uz neni nosne; drateny model a osy ale hloubku ignoruji (debug
     // overlay), tam poradi emitu porad rozhoduje. Budouci hierarchicky graf
     // nahradi prave tuhle metodu (flat uzly -> propagace worldu -> emit).
-    //
-    // Sablona nad zarizenim a kapacitou jen proto, ze DrawList je sablona
-    // (backlog Engine-1); demo se preklada pro DIB i pro CUDA.
-    template <typename Device, size_t N>
-    void buildDrawList(GLibpp::Render::DrawList<Device, N>& out, const Scene& scene,
-                       const GLibpp::Render::FrameInfo<Device>& frame) const
+    void buildDrawList(GLibpp::Render::DrawList& out, const Scene& scene,
+                       const GLibpp::Render::FrameInfo& frame) const
     {
         // stav framu - drawy nasleduji az za nim (viz poznamka o razeni v DrawCommand.h)
         out.setFramebuffer(frame.framebuffer);

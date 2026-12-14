@@ -40,11 +40,7 @@
 //  3. Backend je napevno DIB. Demo ho voli makrem v App.h a cela cast buildu
 //     pro CUDA je v GLibpp.vcxproj; priklad by ji musel opsat. -> Build-9.
 //
-//  4. DrawList je sablona nad typem zarizeni a kapacitou, takze je typ
-//     zarizeni videt i v signature stavby draw listu a kapacitu musi hra
-//     urcit pri prekladu. -> Engine-1.
-//
-//  5. Ktere .cpp enginu je potreba prelozit (Mtx4, Vec4, Mesh, MeshFactory,
+//  4. Ktere .cpp enginu je potreba prelozit (Mtx4, Vec4, Mesh, MeshFactory,
 //     WindowWin32, ControllerDirectInput), musi klient vedet a vypsat ve svem
 //     projektu. ControllerDirectInput (herni volant, s knihovnami dinput8 a
 //     dxguid) se preklada a linkuje, i kdyz ho krychle nepouziva - Host.h
@@ -114,13 +110,13 @@ namespace {
 
     // Hra: typ, ktery se preda hostiteli. Co musi mit, rikaji koncepty
     // Host::GameLogic (setup, update) a Render::DrawListSource (State,
-    // kDrawListCapacity, buildDrawList).
+    // drawListCapacity, buildDrawList).
     struct CubeGame {
 
         using State = CubeState;
 
         // snimek krychle ma 9 commandu
-        static constexpr size_t kDrawListCapacity = 16;
+        size_t drawListCapacity() const { return 16; }
 
         // Co se kresli. Nastavi se v setup, tedy pred startem vykreslovani, a
         // pak uz se nemeni - proto nemusi cestovat ve stavu.
@@ -176,8 +172,8 @@ namespace {
 
         // Jeden snimek: stav -> seznam commandu. Vola se na render vlakne;
         // cte jen svuj parametr a cube, ktere se po startu vlakna nemeni.
-        void buildDrawList(Render::DrawList<Device, kDrawListCapacity>& out, const CubeState& state,
-                           const Render::FrameInfo<Device>& frame) const
+        void buildDrawList(Render::DrawList& out, const CubeState& state,
+                           const Render::FrameInfo& frame) const
         {
             // kamera stoji, takze neni soucasti stavu
             const Geometry::Camera camera(

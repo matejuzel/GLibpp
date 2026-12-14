@@ -46,6 +46,7 @@ $history = "$core\Datastruct\ZeroAllocStateHistory.h"
 $mailbox = "$core\Datastruct\AtomicMailbox.h"
 $runState = "$core\RunState.h"
 $registry = "$core\Datastruct\StableRegistry.h"
+$handle = "$core\Datastruct\Handle.h"
 $snapshot = "$core\SnapshotInterpolation.h"
 $submit = "GLibpp\src\Engine\Render\DrawListSubmit.h"
 $source = "GLibpp\src\Engine\Render\DrawListSource.h"
@@ -153,7 +154,7 @@ $mutations = @(
            New = 'if (!(inst.mesh == head.mesh)) break;' }) },
 
     @{ Name = "draw list: slucuje se i bez depth bufferu"; File = $submit; Edits = @(
-        @{ Old = 'if (head.wireframe || ctx.depthbufferHandle == Device::TARGET_INVALID || batchArenaCapacity == 0)'
+        @{ Old = 'if (head.wireframe || ctx.depthbufferHandle == TARGET_INVALID || batchArenaCapacity == 0)'
            New = 'if (head.wireframe || batchArenaCapacity == 0)' }) },
 
     @{ Name = "draw list: transformace v davce nasobena obracene"; File = $submit; Edits = @(
@@ -207,12 +208,12 @@ $mutations = @(
                 r.ctx.clearColor = c.clear.color;' }) },
 
     @{ Name = "draw list: zachyceni barvy bere depth buffer"; File = $submit; Edits = @(
-        @{ Old = 'const typename Device::TargetHandle source = r.ctx.framebufferHandle;'
-           New = 'const typename Device::TargetHandle source = r.ctx.depthbufferHandle;' }) },
+        @{ Old = 'const TargetHandle source = r.ctx.framebufferHandle;'
+           New = 'const TargetHandle source = r.ctx.depthbufferHandle;' }) },
 
     @{ Name = "draw list: zachyceni hloubky bere framebuffer"; File = $submit; Edits = @(
-        @{ Old = 'const typename Device::TargetHandle source = r.ctx.depthbufferHandle;'
-           New = 'const typename Device::TargetHandle source = r.ctx.framebufferHandle;' }) },
+        @{ Old = 'const TargetHandle source = r.ctx.depthbufferHandle;'
+           New = 'const TargetHandle source = r.ctx.framebufferHandle;' }) },
 
     @{ Name = "draw list: zachyceni nedorovna rozmer obrazu textury"; File = $submit; Edits = @(
         @{ Old = 'if (current.width == width && current.height == height) return destination;'
@@ -243,11 +244,11 @@ $mutations = @(
            New = 'if (false) {' }) },
 
     @{ Name = "draw list: zachyceni neresi chybejici zdroj"; File = $submit; Edits = @(
-        @{ Old = 'if (source == Device::TARGET_INVALID) return Device::TARGET_INVALID;'
+        @{ Old = 'if (source == TARGET_INVALID) return TARGET_INVALID;'
            New = '' }) },
 
     @{ Name = "draw list: zachyceni neresi texturu bez obrazu v zarizeni"; File = $submit; Edits = @(
-        @{ Old = 'if (destination == Device::TARGET_INVALID) return Device::TARGET_INVALID;'
+        @{ Old = 'if (destination == TARGET_INVALID) return TARGET_INVALID;'
            New = '' }) },
 
     @{ Name = "draw list: prohozene radky dispatch tabulky (CopyColor a CopyDepthGray)"; File = $submit; Edits = @(
@@ -270,13 +271,13 @@ $mutations = @(
         @{ Old = '&& std::copyable<typename Game::State>'
            New = '' }) },
 
-    @{ Name = "typ hry: kapacita draw listu smi byt nulova"; File = $source; Edits = @(
-        @{ Old = '&& (Game::kDrawListCapacity > 0)'
+    @{ Name = "typ hry: kapacita draw listu se nevyzaduje"; File = $source; Edits = @(
+        @{ Old = '{ game.drawListCapacity() } -> std::same_as<size_t>;'
            New = '' }) },
 
     @{ Name = "typ hry: draw list jde kopirovat (stavba ho smi vzit hodnotou)"; File = $drawCommand; Edits = @(
         @{ Old = 'DrawList(const DrawList&) = delete;'
-           New = 'DrawList(const DrawList&) = default;' }) },
+           New = 'DrawList(const DrawList& o) : DrawList(o.cap) {}' }) },
 
     @{ Name = "demo: panel zrcadla stoji na miste, nejede s autem"; File = $demoGame; Edits = @(
         @{ Old = 'out.drawMesh(carM, scene.renderables.fbPanel);'
@@ -303,8 +304,16 @@ $mutations = @(
            New = 'for (uint32_t i = 0; i < SceneRenderables::kSceneryCapacity; ++i)' }) },
 
     @{ Name = "demo: kapacita draw listu nepocita se scenerii"; File = $demoGame; Edits = @(
-        @{ Old = '128 + SceneRenderables::kColumnCapacity + SceneRenderables::kSceneryCapacity;'
-           New = '128 + SceneRenderables::kColumnCapacity;' }) },
+        @{ Old = 'return kDrawListBaseCommands + world.columnCount + world.sceneryCount;'
+           New = 'return kDrawListBaseCommands + world.columnCount;' }) },
+
+    @{ Name = "demo: kapacita draw listu podhodnoti zaklad snimku"; File = $demoGame; Edits = @(
+        @{ Old = 'static constexpr size_t kDrawListBaseCommands = 128;'
+           New = 'static constexpr size_t kDrawListBaseCommands = 32;' }) },
+
+    @{ Name = "demo: kapacita draw listu podle vychoziho meritka, ne skutecneho"; File = $demoGame; Edits = @(
+        @{ Old = 'return kDrawListBaseCommands + world.columnCount + world.sceneryCount;'
+           New = 'const WorldParams d = WorldParams::ForScale(WorldParams::kScaleDefault); return kDrawListBaseCommands + d.columnCount + d.sceneryCount;' }) },
 
     @{ Name = "demo: projekce ma pevny pomer stran"; File = $demoGame; Edits = @(
         @{ Old = 'frame.viewport.computeAspectRatio()'
@@ -543,6 +552,14 @@ $mutations = @(
             std::memory_order_acq_rel, std::memory_order_acquire);'
            New = 'm_state.store(Running, std::memory_order_release); (void)expected;' }) },
 
+    @{ Name = "handle: vychozi handle miri na slot 0"; File = $handle; Edits = @(
+        @{ Old = 'uint32_t index = std::numeric_limits<uint32_t>::max();'
+           New = 'uint32_t index = 0;' }) },
+
+    @{ Name = "handle: rovnost neporovnava generaci"; File = $handle; Edits = @(
+        @{ Old = 'friend constexpr bool operator==(const Handle&, const Handle&) = default;'
+           New = 'friend constexpr bool operator==(const Handle& a, const Handle& b) { return a.index == b.index; }' }) },
+
     @{ Name = "registr: remove() nezvysi generaci"; File = $registry; Edits = @(
         @{ Old = 'slots[h.index].generation++;'
            New = ';' }) },
@@ -613,6 +630,14 @@ $mutations = @(
         @{ Old = 'info.frameIndex = ++frameIndex;'
            New = 'info.frameIndex = frameIndex;' }) },
 
+    @{ Name = "snimek: draw list ma pevnou kapacitu, hra ji neurci"; File = $framePipeline; Edits = @(
+        @{ Old = ', drawList(allocateDrawList(game.drawListCapacity()))'
+           New = ', drawList(allocateDrawList(16))' }) },
+
+    @{ Name = "snimek: na kapacitu se pta znovu kazdy snimek"; File = $framePipeline; Edits = @(
+        @{ Old = 'drawList.reset();'
+           New = 'drawList.reset(); (void)game.drawListCapacity();' }) },
+
     @{ Name = "snimek: draw list se mezi snimky nemaze"; File = $framePipeline; Edits = @(
         @{ Old = 'drawList.reset();'
            New = '' }) },
@@ -630,7 +655,7 @@ $mutations = @(
            New = '' }) },
 
     @{ Name = "snimek: zmena velikosti vynecha hloubkovy target"; File = $framePipeline; Edits = @(
-        @{ Old = 'const bool depthOk = device.targetResize(depthbufferHandle, width, height) != Device::TARGET_INVALID;'
+        @{ Old = 'const bool depthOk = device.targetResize(depthbufferHandle, width, height) != TARGET_INVALID;'
            New = 'const bool depthOk = true;' }) },
 
     # "nulovy rozmer se neignoruje" vypadla s Chyba-3: nulu odmitne i zarizeni,
@@ -1036,13 +1061,13 @@ $mutations = @(
            New = '                    if (true)' }) },
     @{ Name = "kontrakt: neznamy target se navaze"; File = $submit; Edits = @(
         @{ Old = '                misuse(kind, h);
-                return Device::TARGET_INVALID;'
+                return TARGET_INVALID;'
            New = '                misuse(kind, h);
                 return h;' }) },
     @{ Name = "kontrakt: neznamy target se nenahlasi"; File = $submit; Edits = @(
         @{ Old = '                misuse(kind, h);
-                return Device::TARGET_INVALID;'
-           New = '                return Device::TARGET_INVALID;' }) },
+                return TARGET_INVALID;'
+           New = '                return TARGET_INVALID;' }) },
     @{ Name = "kontrakt: neznama textura necha navazanou predchozi"; File = $submit; Edits = @(
         @{ Old = '                    r.ctx.texture = Assets::TEXTURE_HANDLE_INVALID;
                     return;'
@@ -1060,13 +1085,13 @@ $mutations = @(
         @{ Old = '                    state.reported |= bit;'
            New = '' }) },
     @{ Name = "kontrakt: odpojeny target (INVALID) se hlasi jako chyba hry"; File = $submit; Edits = @(
-        @{ Old = 'if (h == Device::TARGET_INVALID || device.targetIsValid(h)) [[likely]] return h;'
+        @{ Old = 'if (h == TARGET_INVALID || device.targetIsValid(h)) [[likely]] return h;'
            New = 'if (device.targetIsValid(h)) [[likely]] return h;' }) },
     @{ Name = "kontrakt: odpojena textura (INVALID) se hlasi jako chyba hry"; File = $submit; Edits = @(
         @{ Old = 'if (!(t == Assets::TEXTURE_HANDLE_INVALID) && !r.resources.textureIsValid(t)) [[unlikely]] {'
            New = 'if (!r.resources.textureIsValid(t)) [[unlikely]] {' }) },
     @{ Name = "kontrakt: zachyceni do INVALID textury se hlasi jako chyba hry"; File = $submit; Edits = @(
-        @{ Old = 'if (texture == Assets::TEXTURE_HANDLE_INVALID) return Device::TARGET_INVALID;'
+        @{ Old = 'if (texture == Assets::TEXTURE_HANDLE_INVALID) return TARGET_INVALID;'
            New = '' }) },
     @{ Name = "kontrakt: neznamy depth buffer se hlasi jako framebuffer"; File = $submit; Edits = @(
         @{ Old = 'r.ctx.depthbufferHandle = r.checkedTarget(c.target.target, SubmitMisuse::UnknownDepthbuffer);'
@@ -1117,8 +1142,8 @@ $mutations = @(
         @{ Old = 'void reset() noexcept { count = 0; droppedCount = 0; }'
            New = 'void reset() noexcept { count = 0; }' }) },
     @{ Name = "draw list: plny seznam zapise o jeden command navic"; File = $drawCommand; Edits = @(
-        @{ Old = 'if (count >= N) {'
-           New = 'if (count > N) {' }) },
+        @{ Old = 'if (count >= cap) {'
+           New = 'if (count > cap) {' }) },
     @{ Name = "kontrakt: assert porusenych kontraktu vychozi vypnuty"; File = $contract; Edits = @(
         @{ Old = 'inline std::atomic<bool> contractAssertsEnabled{ true };'
            New = 'inline std::atomic<bool> contractAssertsEnabled{ false };' }) },
@@ -1129,8 +1154,8 @@ $mutations = @(
         @{ Old = 'assert(((cond) || !::GLibpp::Core::contractAssertsEnabled()) && msg)'
            New = 'assert(((cond) || ::GLibpp::Core::contractAssertsEnabled()) && msg)' }) },
     @{ Name = "snimek: hlaseni preteceni uvadi velikost misto zahozenych"; File = $framePipeline; Edits = @(
-        @{ Old = 'kDrawListCapacity, drawList.dropped());'
-           New = 'kDrawListCapacity, drawList.size());' }) },
+        @{ Old = 'drawList.capacity(), drawList.dropped());'
+           New = 'drawList.capacity(), drawList.size());' }) },
     @{ Name = "snimek: preteceni draw listu se nenahlasi"; File = $framePipeline; Edits = @(
         @{ Old = 'if (drawList.dropped() > 0 && !overflowReported)'
            New = 'if (false)' }) },
@@ -1139,7 +1164,7 @@ $mutations = @(
            New = '' }) },
     @{ Name = "snimek: hlasi se i plny, ale nepreteceny draw list"; File = $framePipeline; Edits = @(
         @{ Old = 'if (drawList.dropped() > 0 && !overflowReported)'
-           New = 'if (drawList.size() >= kDrawListCapacity && !overflowReported)' }) },
+           New = 'if (drawList.size() >= drawList.capacity() && !overflowReported)' }) },
 
     # ---- selhani zarizeni (Chyba-3): DeviceBase a FramePipeline ----
     @{ Name = "selhani: targetCreate vyjimku spolkne"; File = $deviceBase; Edits = @(
@@ -1198,7 +1223,7 @@ $mutations = @(
         @{ Old = 'return resizeReported(captureResizeFailing, "zachyceni: targetResize", target_h, width, height);'
            New = 'return resizeReported(resizeFailing, "zachyceni: targetResize", target_h, width, height);' }) },
     @{ Name = "zachyceni: nepovedena zmena rozmeru se zkousi kazdy snimek"; File = $submit; Edits = @(
-        @{ Old = 'if (failed && failed->width == width && failed->height == height) return Device::TARGET_INVALID;'
+        @{ Old = 'if (failed && failed->width == width && failed->height == height) return TARGET_INVALID;'
            New = '' }) },
     @{ Name = "zachyceni: uspech nepovedeny pokus nezapomene"; File = $submit; Edits = @(
         @{ Old = '                else if (failed) {
@@ -1218,8 +1243,8 @@ $mutations = @(
         @{ Old = 'reportRuntimeFailure(drawFailing, "drawMesh", e.what());'
            New = 'reportRuntimeFailure(resizeFailing, "drawMesh", e.what());' }) },
     @{ Name = "selhani: snimek si prepise handle navratovou hodnotou"; File = $framePipeline; Edits = @(
-        @{ Old = 'const bool depthOk = device.targetResize(depthbufferHandle, width, height) != Device::TARGET_INVALID;'
-           New = 'const bool depthOk = (depthbufferHandle = device.targetResize(depthbufferHandle, width, height)) != Device::TARGET_INVALID;' }) },
+        @{ Old = 'const bool depthOk = device.targetResize(depthbufferHandle, width, height) != TARGET_INVALID;'
+           New = 'const bool depthOk = (depthbufferHandle = device.targetResize(depthbufferHandle, width, height)) != TARGET_INVALID;' }) },
     @{ Name = "selhani: snimek pri selhani nastavi viewport na novy rozmer"; File = $framePipeline; Edits = @(
         @{ Old = '            viewport.resize(color.width < depth.width ? color.width : depth.width,
                             color.height < depth.height ? color.height : depth.height);'

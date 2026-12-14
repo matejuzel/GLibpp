@@ -17,15 +17,19 @@
 #include "AtomicMailbox.h"
 #include "RunState.h"
 #include "StableRegistry.h"
+#include "Handle.h"
 
 #include <atomic>
+#include <concepts>
 #include <cstdint>
 #include <stdexcept>
 #include <string>
 #include <thread>
+#include <type_traits>
 #include <vector>
 
 using GLibpp::Core::AtomicMailbox;
+using GLibpp::Core::Handle;
 using GLibpp::Core::RunState;
 using GLibpp::Core::StableRegistry;
 using GLibpp::Core::ZeroAllocStateHistory;
@@ -429,6 +433,45 @@ namespace {
         }
     }
 
+    // ---- Handle ----
+
+    struct TagA;
+    struct TagB;
+
+    void testHandle()
+    {
+        using GLibppTests::check;
+        using HA = Handle<TagA>;
+        using HB = Handle<TagB>;
+
+        // vychozi handle je neplatny: registr ho nepovazuje za platny ani
+        // potom, co obsadi slot 0, a prvni pridany objekt (slot 0) ma jiny
+        // handle nez vychozi
+        StableRegistry<int, TagA> reg;
+        const HA first = reg.add(1);
+        check(!reg.isValid(HA{}), "handle: vychozi handle je neplatny i s obsazenym slotem 0");
+        check(first.index == 0 && !(first == HA{}), "handle: vychozi handle nemiri na slot 0");
+
+        // rovnost = stejny index i generace
+        check(HA{ 3, 7 } == HA{ 3, 7 }, "handle: stejny index i generace se rovnaji");
+        check(!(HA{ 3, 7 } == HA{ 3, 8 }), "handle: stejny index s jinou generaci se nerovna");
+        check(!(HA{ 3, 7 } == HA{ 4, 7 }), "handle: jiny index se stejnou generaci se nerovna");
+
+        // znacka oddeluje druhy handlu: nejdou zamenit ani porovnat
+        check(!std::is_convertible_v<HA, HB> && !std::is_convertible_v<HB, HA>,
+            "handle: handly s ruznou znackou nejdou prevest jeden na druhy");
+        check(!std::equality_comparable_with<HA, HB>, "handle: handly s ruznou znackou nejdou porovnat");
+
+        // typ handlu urcuje znacka, ne ulozeny typ - na tom stoji spolecny
+        // Render::TargetHandle vsech backendu (Engine-1)
+        check(std::is_same_v<StableRegistry<int, TagA>::Handle, StableRegistry<double, TagA>::Handle>,
+            "handle: registry ruznych typu se stejnou znackou vydavaji tentyz typ handlu");
+        check(!std::is_same_v<StableRegistry<int>::Handle, StableRegistry<double>::Handle>,
+            "handle: bez znacky ma kazdy ulozeny typ svuj vlastni handle");
+
+        check(std::is_trivially_copyable_v<HA>, "handle: je trivialne kopirovatelny");
+    }
+
     // ---- StableRegistry ----
 
     void testRegistryBasics()
@@ -578,6 +621,9 @@ namespace GLibppTests {
 
         section("RunState");
         testRunState();
+
+        section("Handle");
+        testHandle();
 
         section("StableRegistry");
         testRegistryBasics();

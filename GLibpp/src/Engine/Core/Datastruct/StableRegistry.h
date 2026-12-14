@@ -5,31 +5,22 @@
 #include <limits>
 #include <cassert>
 #include <cstdint>
-#include <iostream>
-#include <string>
+
+#include "Handle.h"
 
 namespace GLibpp::Core {
 
-template<typename T>
+// Tag = druh handlu, ktery registr vydava (Core::Handle<Tag>). Vychozi je
+// sam typ objektu; registr, jehoz handle nema zaviset na ulozenem typu
+// (render targety backendu - Render::TargetHandle), dostane vlastni znacku.
+template<typename T, typename Tag = T>
 class StableRegistry {
 public:
 
-    struct Handle {
-        // default = INVALID, aby default-konstruovany handle nikdy omylem nemiril na slot 0
-        uint32_t index = std::numeric_limits<uint32_t>::max();
-        uint32_t generation = 0;
+    using Handle = Core::Handle<Tag>;
 
-        bool operator==(const Handle& other) const
-        {
-            return index == other.index && generation == other.generation;
-        }
-
-        friend std::ostream& operator<<(std::ostream& os, const Handle& h) {
-            return os << "Handle(index=" << h.index << ", generation=" << h.generation << ")";
-        }
-    };
-
-    static constexpr Handle INVALID{ std::numeric_limits<uint32_t>::max(), 0 };
+    // default-konstruovany handle (Handle.h)
+    static constexpr Handle INVALID{};
 
 
     StableRegistry() = default;

@@ -6,8 +6,10 @@
 #include "FragmentShaderId.h"
 #include "ResourceHandles.h"
 #include "Contract.h"
+#include "TargetHandle.h"
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <type_traits>
 
 namespace GLibpp::Render {
@@ -16,11 +18,11 @@ namespace GLibpp::Render {
     //
     // Zaklad command streamu render vlakna (extract -> submit vzor):
     // build faze prelozi interpolovanou Scene na linearni seznam commandu,
-    // submit faze ho prehraje do Device pres dispatch tabulku (viz Renderer).
+    // submit faze ho prehraje do zarizeni pres dispatch tabulku (DrawListSubmit.h).
     //
     // Tagged union s fixni velikosti (~80 B, dominuje Mtx4) - zadne pointery,
-    // linearni prehravani je cache-friendly. TargetHandle je per-device typ,
-    // proto je command sablona na Device (konzistentni s CRTP render stackem).
+    // linearni prehravani je cache-friendly. Zarizeni command nezna: handle
+    // targetu je spolecny typ vsech backendu (TargetHandle.h, backlog Engine-1).
     //
     // Vedome rozhodnuti: Set* commandy delaji stream stavovym - budouci razeni
     // drawu (sort key, painter's algorithm misto chybejiciho Z-bufferu) smi
@@ -31,7 +33,6 @@ namespace GLibpp::Render {
     //  - budouci hierarchicky graf (flat uzly {lokalni TRS, parent index})
     //    emituje do tehoz DrawListu - submit faze se nemeni
     //  - dalsi druhy commandu (UpdateMesh pro dynamicke meshe, ...)
-    template <typename Device>
     struct DrawCommand {
 
         // poradi enumu = poradi dispatch tabulky v DrawListSubmit.h (hlida static_assert)
@@ -55,7 +56,7 @@ namespace GLibpp::Render {
         struct DrawAxisPayload { Mtx4 world; };
         struct MatrixPayload   { Mtx4 matrix; };                          // SetView i SetProjection
         struct ViewportPayload { Viewport viewport; };
-        struct TargetPayload   { typename Device::TargetHandle target; }; // SetFramebuffer i SetDepthbuffer
+        struct TargetPayload   { TargetHandle target; };                  // SetFramebuffer i SetDepthbuffer
         struct ClearPayload    { Color color; };
         struct ShaderPayload   { FragmentShaderId shader; };
         struct TexturePayload  { Assets::TextureHandle texture; };         // SetTexture, CopyColor i CopyDepthGray
@@ -73,26 +74,40 @@ namespace GLibpp::Render {
         };
     };
 
-    // Linearni zero-alloc seznam commandu s pevnou kapacitou ("retained scene,
-    // immediate draw list" - kazdy frame se resetuje a plni znovu).
-    // Plni se VYHRADNE pres typovane emit metody, aby se tag a payload nerozjely.
-    // Plny list je chyba programatora (Core/Contract.h): v Debug assert; v
-    // Release se command zahodi a zapocita (dropped()) - FramePipeline
-    // preteceni jednou nahlasi. Test vidi chovani z Release pres
-    // ScopedContractAssertsOff.
-    template <typename Device, size_t N>
+    static_assert(std::is_trivially_copyable_v<DrawCommand>,
+        "command musi zustat trivialne kopirovatelny - zadne pointery/vlastnictvi");
+
+    // Linearni seznam commandu jednoho snimku ("retained scene, immediate
+    // draw list" - kazdy snimek se resetuje a plni znovu).
+    //
+    // Kontrakt:
+    //  - kapacita se urci jednou, v konstruktoru, a pak se nemeni; pole pro
+    //    commandy se alokuje tam a nikde jinde - plneni, reset ani
+    //    prehravani nealokuji nic (backlog Engine-1, varianta B: kapacitu
+    //    dodava hra pri startu vykreslovani, viz DrawListSource.h)
+    //  - plni se VYHRADNE pres typovane emit metody, aby se tag a payload
+    //    nerozjely; commandy jsou v seznamu v poradi emitu
+    //  - command nad kapacitu je chyba programatora (Core/Contract.h): v Debug
+    //    assert; v Release se zahodi a zapocita (dropped()), seznam zustane,
+    //    jak byl - FramePipeline preteceni jednou nahlasi. Test vidi chovani
+    //    z Release pres ScopedContractAssertsOff.
+    //  - zarizeni nezna (zadny parametr sablony), takze stavba snimku ve hre
+    //    nemusi byt sablona
     class DrawList {
 
     public:
 
-        using Command = DrawCommand<Device>;
-        using Kind = typename Command::Kind;
-        using TargetHandle = typename Device::TargetHandle;
+        using Command = DrawCommand;
+        using Kind = Command::Kind;
 
-        static_assert(std::is_trivially_copyable_v<Command>,
-            "command musi zustat trivialne kopirovatelny - zadne pointery/vlastnictvi");
-
-        DrawList() = default;
+        // Alokuje misto pro capacity commandu. Selhani alokace vyhodi
+        // std::bad_alloc (FramePipeline ho pri startu vykreslovani prevede
+        // na std::runtime_error s popisem).
+        explicit DrawList(size_t capacity)
+            : commands(std::make_unique<Command[]>(capacity))
+            , cap(capacity)
+        {
+        }
 
         // Seznam se nekopiruje: je velky (kapacita x ~80 B) a plni se vzdy ten
         // jeden, ktery se pak prehraje. Funkce, ktera by ho prevzala hodnotou,
@@ -169,17 +184,17 @@ namespace GLibpp::Render {
         // kolik commandu se od posledniho reset() neveslo a bylo zahozeno
         size_t dropped() const noexcept { return droppedCount; }
 
-        static constexpr size_t capacity() noexcept { return N; }
+        size_t capacity() const noexcept { return cap; }
 
-        const Command* begin() const noexcept { return commands; }
-        const Command* end() const noexcept { return commands + count; }
+        const Command* begin() const noexcept { return commands.get(); }
+        const Command* end() const noexcept { return commands.get() + count; }
 
     private:
 
         Command* push(Kind kind) noexcept {
-            if (count >= N) {
+            if (count >= cap) {
                 ++droppedCount;
-                GLIBPP_CONTRACT_ASSERT(count < N, "DrawList je plny - zvys kapacitu (kDrawListCapacity)");
+                GLIBPP_CONTRACT_ASSERT(count < cap, "DrawList je plny - zvys kapacitu (drawListCapacity hry)");
                 return nullptr;
             }
             Command& c = commands[count++];
@@ -187,7 +202,8 @@ namespace GLibpp::Render {
             return &c;
         }
 
-        Command commands[N];
+        std::unique_ptr<Command[]> commands;
+        size_t cap = 0;
         size_t count = 0;
         size_t droppedCount = 0;
     };

@@ -199,27 +199,25 @@ namespace DeviceFailuresTest {
         friend EmptyState Slerp(const EmptyState& a, const EmptyState&, float) { return a; }
     };
 
-    template <typename Device>
     struct EmptyGame {
         using State = EmptyState;
-        static constexpr size_t kDrawListCapacity = 4;
+        size_t drawListCapacity() const { return 4; }
 
-        void buildDrawList(Render::DrawList<Device, kDrawListCapacity>&, const EmptyState&,
-                           const Render::FrameInfo<Device>&) const {}
+        void buildDrawList(Render::DrawList&, const EmptyState&, const Render::FrameInfo&) const {}
     };
 
-    using FailingPipeline = Render::FramePipeline<FailingDevice, EmptyGame<FailingDevice>>;
+    using FailingPipeline = Render::FramePipeline<FailingDevice, EmptyGame>;
 
     // ---- hra, ktera vytvori zadany pocet commandu (Clear) ----
     struct CountingGame {
         using State = EmptyState;
-        static constexpr size_t kDrawListCapacity = 4;
+        static constexpr size_t kCapacity = 4;
+        size_t drawListCapacity() const { return kCapacity; }
 
         int commands = 0;             // kolik commandu vytvori pristi snimek (meni test)
         bool unknownTarget = false;   // snimek navaze target, ktery zarizeni nezna (chyba hry)
 
-        void buildDrawList(Render::DrawList<FailingDevice, kDrawListCapacity>& out, const EmptyState&,
-                           const Render::FrameInfo<FailingDevice>&) const
+        void buildDrawList(Render::DrawList& out, const EmptyState&, const Render::FrameInfo&) const
         {
             if (unknownTarget) out.setFramebuffer(FailingDevice::TargetHandle{ 40, 0 });
             for (int i = 0; i < commands; ++i) out.clear(Render::Color::Black());
@@ -422,7 +420,7 @@ namespace DeviceFailuresTest {
     {
         Bench b;
         Assets::ResourceManager resources;
-        const EmptyGame<FailingDevice> game;
+        const EmptyGame game;
         Core::LogicSnapshotBuffer<EmptyState> states;
 
         fail.depthTarget = true;
@@ -513,23 +511,20 @@ namespace DeviceFailuresTest {
         // (samotny vypinac hlida test_contract.cpp)
         Core::ScopedContractAssertsOff releaseBehaviour;
 
-        // samotny seznam: co se nevejde, zahodi a zapocita. Za seznamem lezi
-        // strazni hodnota - zapis za konec pole by ji prepsal.
+        // samotny seznam: co se nevejde, zahodi a zapocita. Pole commandu je
+        // od Engine-1 na halde; zapis za jeho konec by v Debug odhalila halda
+        // CRT pri uvolneni (proces by skoncil).
         {
-            struct Guarded {
-                Render::DrawList<FailingDevice, 2> list;
-                uint32_t guard = 0xC0FFEEu;
-            } g;
-            auto& list = g.list;
+            Render::DrawList list{ 2 };
             list.clear(Render::Color::Black());
             list.setShader(Render::FragmentShaderId::Solid);
             list.drawAxis(Mtx4::Identity());
-            check(list.size() == 2 && g.guard == 0xC0FFEEu,
-                "draw list: prvni command navic se nezapise (velikost i pamet za seznamem zustanou)");
+            check(list.size() == 2,
+                "draw list: prvni command navic se nezapise (velikost zustane)");
             list.clear(Render::Color::White());
             const bool kept = list.size() == 2
-                && list.begin()[0].kind == Render::DrawList<FailingDevice, 2>::Kind::Clear
-                && list.begin()[1].kind == Render::DrawList<FailingDevice, 2>::Kind::SetShader;
+                && list.begin()[0].kind == Render::DrawList::Kind::Clear
+                && list.begin()[1].kind == Render::DrawList::Kind::SetShader;
             check(kept, "draw list: plny seznam si necha prvni commandy a dalsi nepridava");
             check(list.dropped() == 2, "draw list: zahozene commandy se zapocitaji");
             list.reset();
@@ -545,12 +540,12 @@ namespace DeviceFailuresTest {
         pipeline.uploadResources();
         drainLog();
 
-        game.commands = int(CountingGame::kDrawListCapacity);
+        game.commands = int(CountingGame::kCapacity);
         pipeline.step(0.0);
         check(b.device.clears == 4 && takeErrors("") == 0, "snimek: plny, ale nepreteceny draw list se nehlasi");
 
         b.device.clears = 0;
-        game.commands = int(CountingGame::kDrawListCapacity) + 3;
+        game.commands = int(CountingGame::kCapacity) + 3;
         pipeline.step(0.0);
         check(b.device.clears == 4, "snimek: z precteneho draw listu se prehraje, co se veslo");
         check(takeErrors("snimek 2", "kapacita 4, zahozeno 3") == 1,
