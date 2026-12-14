@@ -1,6 +1,6 @@
 ---
 name: glib-detect-machine
-description: Detects which of the user's two GLibpp dev machines this session runs on and what follows from it - whether GLIB_HAS_CUDA will be defined, the vsync ceiling, the correct verifier-gui -MinLow gate, and which CLAUDE.md measurements are comparable. Use before measuring or comparing performance, before building or switching RENDER_BACKEND_*, before running verifier-gui, and whenever a CUDA, AMD or GPU question depends on the local hardware.
+description: Detects which of the user's two GLibpp dev machines this session runs on and what follows from it - whether GLIB_HAS_CUDA will be defined, the vsync ceiling, the correct verifier-gui -MinLow gate, and which CLAUDE.md measurements are comparable. Use before measuring or comparing performance, before building, before choosing a backend (`[render] backend` / `--backend`), before running verifier-gui, and whenever a CUDA, AMD or GPU question depends on the local hardware.
 ---
 
 # Na kterém stroji běžíme (GLibpp)
@@ -28,7 +28,7 @@ Skript nepotřebuje žádné moduly ani instalace — jen `Get-CimInstance` a pr
 
 1. **Který stroj to je** — primární klíč je model CPU (`5825U` vs `9700X`), protože to obě mašiny rozliší nejčistěji. `COMPUTERNAME`, GPU, RAM, šasi, rozlišení a Hz se **měří**, netvrdí se z tabulky.
 2. **Jestli půjde CUDA build** — přesně stejnou logikou jako `GLibpp.vcxproj` (`PropertyGroup CudaDetection`): musí existovat `CUDA 13.1.props` v `BuildCustomizations` **a** být neprázdná `CUDA_PATH_V13_1`. Skript hlásí, která z podmínek chybí.
-3. **Který backend je vybraný** ve `App.h` — a upozorní na nesoulad (vybrané `RENDER_BACKEND_CUDA` na stroji bez toolkitu skončí na `#error`).
+3. **Který backend si vybírá konfigurace** — `[render] backend` v `glibpp.ini` v kořeni repa (chybí = `auto`; `--backend` ho přebije) — a upozorní na nesoulad (`cuda` na stroji bez toolkitu skončí chybou při startu, `auto` tam vybere DIB).
 4. **Vsync strop a správný prah pro `verifier-gui`** — dopočítaný z reálné refresh rate panelu.
 5. **Které měření je srovnatelné** s čím.
 

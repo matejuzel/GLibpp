@@ -19,7 +19,7 @@
 </nav>
 
 <h1>Backendy</h1>
-<p class="lead">Kdo kreslí trojúhelníky. Backend se volí při překladu makrem <code>RENDER_BACKEND_*</code> v <code>App.h</code>; titulek okna začíná jménem toho, který se opravdu přeložil.</p>
+<p class="lead">Kdo kreslí trojúhelníky. Na stroji se přeloží všechny backendy, které umí (DIB vždy, CUDA s toolkitem), a při startu se jeden vybere: <code>[render] backend = auto | dib | cuda</code> v <code>glibpp.ini</code> nebo <code>--backend</code>. Titulek okna začíná jménem toho, který opravdu běží (u volby <code>auto</code> s poznámkou <code>· auto</code>).</p>
 
 <div class="box note"><span class="t">Zatím jen rozcestník</span>
   <p>Stránky vzniknou v položkách <code>Dokumentace-3</code> (DIB), <code>Dokumentace-4</code> (CUDA) a <code>Dokumentace-6</code> (kontrakt backendu).
