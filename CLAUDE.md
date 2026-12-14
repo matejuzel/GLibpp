@@ -37,6 +37,7 @@ The windowed programs are `./x64/Debug/GLibpp.exe` (demo) and `./x64/Debug/Krych
 
 - **Ask before launching a windowed program** — `GLibpp.exe`, `Krychle.exe`, or the `verifier-gui` script. Every launch needs its own yes from the owner; an earlier yes does not carry over. A delegated agent must not launch one, and whoever delegates passes this rule on in the brief. The console runner `GLibppTests.exe` needs no question.
 - **The window goes on the lower-resolution screen.** The demo takes it from `glibpp.ini` (`monitor`; never write `primary`), the examples from the host's default (`smallest`).
+- **Start every new piece of work with `git fetch`** (owner, 2026-12-14): the owner works from two machines, and work done on a stale `main` collides at push time. Compare `main` with `origin/main`: behind with a clean working tree — `git pull --ff-only` (never an automatic merge); behind with uncommitted changes — pull nothing, tell the owner and wait for the decision; ahead or diverged — just report it. `glib-commit` fetches again before committing.
 - **Commit and push only when the owner asks**; "commitni" means commit and push. Follow the skill `glib-commit`.
 - **Source files are UTF-8 with BOM** (`GLibpp/src`, `GLibppTests/src`, `Examples/*/src`). Keep the BOM. If a file shows `U+FFFD`, do not edit it — recover the text from git first (skill `glib-check-encoding`).
 - **Never edit `GLibpp/_old/`** and never copy patterns from it; it is an old iteration kept for reference.

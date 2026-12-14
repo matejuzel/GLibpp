@@ -52,6 +52,7 @@ Při selhání **necommituj**. Testy sahají na skutečné hlavičky enginu, tak
 
 ## 4. Commit
 
+- **Nejdřív `git fetch`** a porovnej `main` s `origin/main` (`git status -sb`). Když na `origin/main` přibylo něco z druhého stroje, necommituj nad starým stavem: s čistou pracovní kopií `git pull --ff-only`, jinak to řekni vlastníkovi a změny přenes až po jeho rozhodnutí – a po přenosu znovu build, testy a dotčené mutace (vlastník, 2026-12-14; jednou se to sešlo až při pushi).
 - Zkontroluj `git status` + `git diff` — nikdy nestageuj `GLibpp/_old/` ani soubory, které do změny nepatří. Složka `work/` je v `.gitignore`.
 - Zpráva **česky**, subjekt ve stylu `vyvoj - <stručně co>` (viz `git log --oneline`), s ID položky backlogu, pokud nějaká je.
 - Tělo zprávy říká: co se změnilo, **co je ověřeno** (konfigurace, počet kontrol, co bylo spuštěno) a **co ověřeno není**.
