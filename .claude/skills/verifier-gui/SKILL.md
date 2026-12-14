@@ -37,6 +37,7 @@ Parametry:
 - `-TestDrag` — „chytne“ okno jako při tažení myší (`WM_SYSCOMMAND SC_MOVE`; kurzor myši přitom skočí na titulek okna), ověří, že okno do smyčky přesunu opravdu vstoupilo, během ní pořídí dva snímky do `work/verify-drag/` a ověří, že se obraz mění, tedy že simulace na zprávách okna nezávisí (`Stabilita-7`). Pak okno pustí (`WM_CANCELMODE`) a kurzor vrátí. Potřebuje okno v popředí; když ho nedostane nebo okno do smyčky nevstoupí, vypíše `NEOVERENO` a nic netvrdí. Má smysl jen u programu, který se sám hýbe (`-App Krychle`)
 - `-TestMouseDrag` — stiskne levé tlačítko uprostřed okna, táhne doprava a pustí; posílá to zprávami přímo oknu, takže skutečný kurzor se nehýbe. Snímky jdou do `work/verify-mouse/`. Selže, když tah obraz nezmění; k tomu vypíše, jestli se obraz hýbal před kliknutím, jestli stojí při drženém tlačítku bez pohybu a jestli stojí po puštění — co z toho má platit, záleží na programu (u `Krychle`: hýbe se, stojí, stojí). Potřebuje okno v popředí
 - `-Backend auto|dib|cuda` — předá aplikaci `--backend` (přebije `[render] backend` z `glibpp.ini`) a u `dib`/`cuda` ověří, že titulek začíná tím backendem; jiný backend = `FAIL`. Používej vždy, když na backendu záleží (měření, srovnání). Bez parametru platí, co říká `glibpp.ini`
+- `-AppArgs <args>` — další argumenty programu, např. `-App Tatry -AppArgs "--data","E:/terrainviews-data/export/glibpp_tatry/r5_e1_m3_o4"` (u Tatry dej i `-WarmupSeconds 50`, načítání v Debugu trvá)
 - `-MinLow <n>` — práh pro 1% Low (default 52)
 - `-Samples <n>` — počet vzorků titulku po 1 s (default 5)
 
