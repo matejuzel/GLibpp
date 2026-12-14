@@ -72,6 +72,7 @@ int main(int argc, char** argv)
     runDemoGameTests();
     runMeshFactoryTests();
     runObjLoaderTests();
+    runGlmeshTests();
     runDeviceTests();
     runFramePipelineTests();
     runHostTests();

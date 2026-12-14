@@ -52,7 +52,8 @@
 // ---------------------------------------------------------------------------
 //   - hostitel (Host::runWithBackend) vcetne rozhlizeni mysi
 //     (Settings::mouseLook, Funkce-14) a kolecka (Core::Mouse)
-//   - ObjLoader s texturovacimi souradnicemi (vt, Funkce-13)
+//   - ModelImporter: binarni site .glmesh (GlmeshLoader, Streaming-6), jinak
+//     ObjLoader s texturovacimi souradnicemi (vt, Funkce-13)
 //   - ImageLoaderWin32 (JPEG), uloziste assetu, draw list, shader TexturedLit
 //
 // ---------------------------------------------------------------------------
@@ -75,6 +76,7 @@
 #include <cmath>
 #include <cstddef>
 #include <exception>
+#include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <sstream>
@@ -90,7 +92,7 @@
 #include "DrawListSource.h"
 #include "GameLogic.h"
 #include "ResourceManager.h"
-#include "ObjLoader.h"
+#include "ModelImporter.h"
 #include "ImageLoaderWin32.h"
 #include "Camera.h"
 #include "Mathematics.h"
@@ -333,12 +335,18 @@ namespace {
             if (!list) throw std::runtime_error("Tatry: nelze otevrit " + listPath
                 + " (data pripravi terrainviews tools/export_glibpp.py; slozka se zada --data)");
 
-            Assets::ObjLoader loader;
+            // .glmesh (binarni, jen se precte) ma prednost pred .obj (parsovani
+            // textu je v Debugu radove pomalejsi); vybira ModelImporter podle pripony
+            const Assets::ModelImporter importer;
+            auto meshPath = [](const std::string& dir, const std::string& name) {
+                const std::string binary = dir + "/" + name + ".glmesh";
+                return std::filesystem::exists(binary) ? binary : dir + "/" + name + ".obj";
+            };
 
             // nacte sit kusu, rozsiri obalku a zaregistruje instanci
             auto loadLevel = [&](const std::string& dir, const std::string& name, Block& b,
                                  Render::Color color = Render::Color(255, 255, 255)) {
-                Geometry::Mesh mesh = loader.load(dir + "/" + name + ".obj").mesh;
+                Geometry::Mesh mesh = importer.load(meshPath(dir, name)).mesh;
                 for (const Vec4& p : mesh.getVertexBuffer()) {
                     b.boundsMin = Vec4(std::min(b.boundsMin.x, p.x), std::min(b.boundsMin.y, p.y), std::min(b.boundsMin.z, p.z), 1.0f);
                     b.boundsMax = Vec4(std::max(b.boundsMax.x, p.x), std::max(b.boundsMax.y, p.y), std::max(b.boundsMax.z, p.z), 1.0f);

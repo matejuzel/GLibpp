@@ -25,6 +25,9 @@
     <ClCompile Include="..\..\GLibpp\src\Engine\Geometry\MeshFactory.cpp">
       <Filter>Zdrojové soubory\Engine</Filter>
     </ClCompile>
+    <ClCompile Include="..\..\GLibpp\src\Engine\Assets\GlmeshLoader.cpp">
+      <Filter>Zdrojové soubory\Engine</Filter>
+    </ClCompile>
     <ClCompile Include="..\..\GLibpp\src\Engine\Assets\ObjLoader.cpp">
       <Filter>Zdrojové soubory\Engine</Filter>
     </ClCompile>

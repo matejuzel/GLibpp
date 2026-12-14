@@ -57,6 +57,7 @@ $buttonStates = "$core\Input\ButtonStates.h"
 $keyboard = "$core\Input\Keyboard\Keyboard.h"
 $mouse = "$core\Input\Mouse\Mouse.h"
 $objLoader = "GLibpp\src\Engine\Assets\ObjLoader.cpp"
+$glmesh = "GLibpp\src\Engine\Assets\GlmeshLoader.cpp"
 $deviceContext = "GLibpp\src\Engine\Render\Backend\Common\DeviceContext.h"
 $texturedLit = "GLibpp\src\Engine\Render\Backend\DIB\Shaders\ShaderTexturedLit.h"
 $fragmentShader = "GLibpp\src\Engine\Render\Backend\DIB\Shaders\FragmentShader.h"
@@ -1003,6 +1004,43 @@ $mutations = @(
     @{ Name = "svetlo: vychozi uniform nesviti od kamery"; File = $fragmentShader; Edits = @(
         @{ Old = 'float lightZ = 1.0f;'
            New = 'float lightZ = 0.0f;' }) },
+
+    # binarni format siti .glmesh (Streaming-6)
+    @{ Name = "glmesh: delsi soubor projde"; File = $glmesh; Edits = @(
+        @{ Old = 'if (uint64_t(size) != h.totalSize) failSize(size, h.totalSize);'
+           New = 'if (uint64_t(size) < h.totalSize) failSize(size, h.totalSize);' }) },
+
+    @{ Name = "glmesh: index mimo vrcholy projde"; File = $glmesh; Edits = @(
+        @{ Old = 'if (indices[i] >= vertexCount) {'
+           New = 'if (indices[i] > vertexCount) {' }) },
+
+    @{ Name = "glmesh: UV se ignoruji"; File = $glmesh; Edits = @(
+        @{ Old = 'if (hasUv) return MeshAccess::Create(std::move(positions), std::move(indices), std::move(uvs));'
+           New = '' }) },
+
+    @{ Name = "glmesh: verze se nekontroluje"; File = $glmesh; Edits = @(
+        @{ Old = 'if (version != GlmeshLoader::kVersion) fail'
+           New = 'if (false) fail' }) },
+
+    @{ Name = "glmesh: NaN v pozici projde"; File = $glmesh; Edits = @(
+        @{ Old = 'if (!std::isfinite(xyz[0]) || !std::isfinite(xyz[1]) || !std::isfinite(xyz[2])) {'
+           New = 'if (false) {' }) },
+
+    @{ Name = "glmesh: velikost se pocita v 32 bitech"; File = $glmesh; Edits = @(
+        @{ Old = 'h.positionBytes = uint64_t(h.vertexCount) * 12u;'
+           New = 'h.positionBytes = uint32_t(h.vertexCount * 12u);' }) },
+
+    @{ Name = "glmesh: nulovy pocet indexu projde"; File = $glmesh; Edits = @(
+        @{ Old = 'if (h.indexCount == 0 || h.indexCount % 3 != 0)'
+           New = 'if (h.indexCount % 3 != 0)' }) },
+
+    @{ Name = "glmesh: nekonecno v pozici projde"; File = $glmesh; Edits = @(
+        @{ Old = 'if (!std::isfinite(xyz[0]) || !std::isfinite(xyz[1]) || !std::isfinite(xyz[2])) {'
+           New = 'if (std::isnan(xyz[0]) || std::isnan(xyz[1]) || std::isnan(xyz[2])) {' }) },
+
+    @{ Name = "glmesh: load ztrati cestu v hlasce"; File = $glmesh; Edits = @(
+        @{ Old = 'throw std::runtime_error(std::string(e.what()) + " [" + path + "]");'
+           New = 'throw std::runtime_error(std::string(e.what()));' }) },
 
     # OBJ s texturovacimi souradnicemi (Funkce-13)
     @{ Name = "obj: v z vt se neotoci"; File = $objLoader; Edits = @(

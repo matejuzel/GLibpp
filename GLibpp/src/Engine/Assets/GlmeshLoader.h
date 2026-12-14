@@ -1,0 +1,53 @@
+﻿#pragma once
+
+#include "IModelLoader.h"
+#include <cstddef>
+#include <cstdint>
+#include <string>
+
+namespace GLibpp::Assets {
+
+	// Loader predpripraveneho binarniho formatu siti ".glmesh" (backlog
+	// Streaming-6): data se jen prectou a overi, nic se neparsuje. Pise ho
+	// nastroj, ktery sit pripravi (napr. terrainviews tools/export_glibpp.py).
+	//
+	// Format (little-endian, bez zarovnani; x64 je little-endian):
+	//   offset 0   char[8]   magie "GLMESH\0\0"
+	//          8   uint32    verze = 1
+	//         12   uint32    priznaky: bit 0 = UV; ostatni bity musi byt 0
+	//         16   uint32    pocet vrcholu V  (>= 1)
+	//         20   uint32    pocet indexu I   (>= 3, nasobek 3)
+	//         24   float32   pozice x y z, V krat
+	//              float32   UV u v, V krat - jen s priznakem UV; konvence
+	//                        Meshe: v = 0 je HORNI radek textury (na rozdil
+	//                        od OBJ se nic neotaci)
+	//              uint32    indexy, I krat, po trojicich (trojuhelniky)
+	// Soubor konci presne za indexy.
+	//
+	// Kontrakt: Mesh ma presne V vrcholu (w = 1), I indexu v poradi ze
+	// souboru a s priznakem UV i 2V hodnot UV. Odmitne (std::runtime_error s
+	// popisem a u load i s cestou - chyba prostredi pri startu, loading patri
+	// do setup): spatnou magii, jinou verzi, nezname priznaky, nulovy pocet
+	// vrcholu, pocet indexu mimo nasobek 3 nebo nulu, velikost dat jinou nez
+	// podle hlavicky (kratsi i delsi), index mimo vrcholy a pozici, ktera neni
+	// konecne cislo (NaN, nekonecno). load overi hlavicku a velikost souboru
+	// drive, nez alokuje pamet na data; i nedostatek pameti hlasi jako
+	// std::runtime_error s cestou. UV se na konecnost nekontroluji.
+	class GlmeshLoader final : public IModelLoader {
+	public:
+
+		static constexpr char kMagic[8] = { 'G', 'L', 'M', 'E', 'S', 'H', '\0', '\0' };
+		static constexpr uint32_t kVersion = 1;
+		static constexpr uint32_t kFlagUv = 1u;
+		static constexpr size_t kHeaderSize = 24;
+
+		bool supportsExtension(std::string_view ext) const override;
+
+		// nacte a overi .glmesh soubor z disku
+		ModelData load(const std::string& path) const override;
+
+		// overeni a prevod primo z bajtu (testy)
+		static Geometry::Mesh LoadFromBytes(const uint8_t* data, size_t size);
+	};
+
+}

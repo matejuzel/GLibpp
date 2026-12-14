@@ -27,6 +27,7 @@
     <ClCompile Include="..\..\GLibpp\src\Engine\Geometry\Mesh.cpp" />
     <ClCompile Include="..\..\GLibpp\src\Engine\Geometry\MeshFactory.cpp" />
     <ClCompile Include="..\..\GLibpp\src\Engine\Assets\ObjLoader.cpp" />
+    <ClCompile Include="..\..\GLibpp\src\Engine\Assets\GlmeshLoader.cpp" />
     <ClCompile Include="..\..\GLibpp\src\Platform\Win32\ControllerDirectInput.cpp" />
     <ClCompile Include="..\..\GLibpp\src\Platform\Win32\WindowWin32.cpp" />
   </ItemGroup>

@@ -28,6 +28,7 @@
     <ClCompile Include="src\test_math.cpp" />
     <ClCompile Include="src\test_meshfactory.cpp" />
     <ClCompile Include="src\test_objloader.cpp" />
+    <ClCompile Include="src\test_glmesh.cpp" />
     <ClCompile Include="src\test_rasterizer.cpp" />
     <ClCompile Include="src\test_shaders.cpp" />
     <ClCompile Include="src\test_texture.cpp" />
@@ -41,6 +42,7 @@
     <ClCompile Include="..\GLibpp\src\Engine\Geometry\Mesh.cpp" />
     <ClCompile Include="..\GLibpp\src\Engine\Geometry\MeshFactory.cpp" />
     <ClCompile Include="..\GLibpp\src\Engine\Assets\ObjLoader.cpp" />
+    <ClCompile Include="..\GLibpp\src\Engine\Assets\GlmeshLoader.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="src\ReferenceImage.h" />

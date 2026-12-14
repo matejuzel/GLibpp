@@ -2,6 +2,7 @@
 
 #include "IModelLoader.h"
 #include "ObjLoader.h"
+#include "GlmeshLoader.h"
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -19,6 +20,7 @@ namespace GLibpp::Assets {
 		{
 			// vestavene loadery
 			loaders.push_back(std::make_unique<ObjLoader>());
+			loaders.push_back(std::make_unique<GlmeshLoader>());
 		}
 
 		void registerLoader(std::unique_ptr<IModelLoader> loader)
