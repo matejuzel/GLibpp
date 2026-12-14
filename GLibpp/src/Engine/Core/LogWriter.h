@@ -10,6 +10,9 @@
 #include <string_view>
 #include <thread>
 #include <utility>
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
 #include <windows.h>
 
 namespace GLibpp::Core {

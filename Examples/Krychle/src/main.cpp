@@ -32,15 +32,10 @@
 //     sekundu pise statistiky pevnym formatem, ve kterem pro nej neni misto,
 //     takze "Krychle" je videt jen prvni sekundu. -> Engine-7.
 //
-//  2. Hlavicky enginu, ktere se neprelozi samy o sobe: DeviceDIB.h potrebuje
-//     pred sebou WindowWin32.h a RenderTargetDescriptor.h (oboje prinese
-//     Host.h, proto musi byt prvni). Dalsi takove jsou DeviceBase.h,
-//     DeviceTargetBase.h, Viewport.h a TimeManager.h. -> Build-3.
-//
-//  3. Backend je napevno DIB. Demo ho voli makrem v App.h a cela cast buildu
+//  2. Backend je napevno DIB. Demo ho voli makrem v App.h a cela cast buildu
 //     pro CUDA je v GLibpp.vcxproj; priklad by ji musel opsat. -> Build-9.
 //
-//  4. Ktere .cpp enginu je potreba prelozit (Mtx4, Vec4, Mesh, MeshFactory,
+//  3. Ktere .cpp enginu je potreba prelozit (Mtx4, Vec4, Mesh, MeshFactory,
 //     WindowWin32, ControllerDirectInput), musi klient vedet a vypsat ve svem
 //     projektu. ControllerDirectInput (herni volant, s knihovnami dinput8 a
 //     dxguid) se preklada a linkuje, i kdyz ho krychle nepouziva - Host.h
@@ -60,9 +55,8 @@
 #include <iostream>
 #include <string>
 
-// Host.h musi byt pred DeviceDIB.h (bod 2).
-#include "Host.h"
 #include "DeviceDIB.h"
+#include "Host.h"
 
 #include "DrawCommand.h"
 #include "DrawListSource.h"
@@ -85,7 +79,7 @@ namespace {
     namespace Host = GLibpp::Host;
     namespace Render = GLibpp::Render;
 
-    // backend je dan pri prekladu (bod 3)
+    // backend je dan pri prekladu (bod 2)
     using Device = Render::DeviceDIB;
 
     // Stav sveta: natoceni krychle a to, jestli ji uz prevzala mys.

@@ -4,6 +4,9 @@
 #include "WindowWin32.h"
 #include <cstdint>
 #include <iostream>
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
 #include <windows.h>
 #include <dwmapi.h>
 #pragma comment(lib, "dwmapi.lib")

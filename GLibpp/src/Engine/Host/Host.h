@@ -1,8 +1,9 @@
 ﻿#pragma once
 
-// Renderer.h musi byt prvni: prinasi hlavicky, ktere backendy potrebuji pred
-// sebou (backlog Build-3). Hlavicku zarizeni (DeviceDIB.h, DeviceCUDA.h) si
-// vklada aplikace, az po teto.
+// Hlavicku zarizeni (DeviceDIB.h, DeviceCUDA.h) si vklada aplikace; poradi
+// vuci teto hlavicce je libovolne - kazda hlavicka enginu se prelozi sama a
+// nenecha po sobe makra min/max (backlog Build-3, kontrola: skill
+// glib-check-headers).
 #include "Renderer.h"
 
 #include "GameLogic.h"
@@ -28,6 +29,9 @@
 #include <stdexcept>
 #include <string>
 #include <thread>
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
 #include <windows.h>
 
 namespace GLibpp::Host {

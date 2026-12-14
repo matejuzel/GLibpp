@@ -1,5 +1,7 @@
 ﻿#pragma once
 
+#include <cstdint>
+
 namespace GLibpp::Render {
 
 	struct Viewport {

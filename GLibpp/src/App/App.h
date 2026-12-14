@@ -1,8 +1,6 @@
 ﻿#pragma once
 #include <iostream>
 
-// Host.h musi byt pred hlavickou zarizeni (hlavicky backendu se neprelozi
-// samy o sobe - backlog Build-3)
 #include "Host.h"
 
 #include "Mathematics.h"

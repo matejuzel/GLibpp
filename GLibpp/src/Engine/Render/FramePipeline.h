@@ -6,10 +6,6 @@
 #include "DrawCommand.h"
 #include "DrawListSource.h"
 #include "DrawListSubmit.h"
-// Krok snimku na okno nesaha; WindowWin32.h tu je jen proto, ze ho
-// potrebuje DeviceBase.h a sam ho nevklada (backlog Build-3).
-#include <format>         // WindowWin32.h pouziva std::format a neincluduje ho
-#include "WindowWin32.h"
 #include <cassert>
 #include <cstddef>
 #include <cstdint>

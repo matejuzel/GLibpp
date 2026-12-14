@@ -1,6 +1,6 @@
 ﻿#pragma once
 
-#include "DeviceContext.h"
+#include "RenderTargetDescriptor.h"
 
 namespace GLibpp::Render {
 

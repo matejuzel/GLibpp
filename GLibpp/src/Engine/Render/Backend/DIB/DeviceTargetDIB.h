@@ -3,9 +3,17 @@
 #include "DeviceTargetBase.h"
 #include "RenderTargetDescriptor.h"
 
+// DIB sekce barevneho targetu (HBITMAP, HDC) - backend DIB je vazany na Windows
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+
 #include <cmath>       // sqrt (skalarni kernel konverze hloubky)
 #include <cstdint>
 #include <immintrin.h> // SSE2/AVX2 kernely konverze hloubky
+#include <stdexcept>
+#include <string>
 #include <vector>
 
 namespace GLibpp::Render {

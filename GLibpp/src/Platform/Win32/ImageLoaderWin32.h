@@ -2,6 +2,9 @@
 
 #include "TextureData.h"
 
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
 #include <windows.h>
 
 // gdiplus.h pouziva min/max bez kvalifikace - s NOMINMAX (testy) by se

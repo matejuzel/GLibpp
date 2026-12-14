@@ -11,11 +11,17 @@
 #include "Log.h"
 #include "TargetHandle.h"
 #include "DeviceContext.h"
+#include "RenderTargetDescriptor.h"
 
 #include <cstdint>
 #include <cstdio>
 #include <exception>
 #include <type_traits>
+
+// Zarizeni drzi okno jen odkazem (getWindow, present v backendu); plnou
+// definici si vklada backend, ktery okno opravdu pouziva. Kontrakt backendu
+// tak nezavisi na hlavicce okna (backlog Build-3).
+namespace GLibpp::Platform { class WindowWin32; }
 
 namespace GLibpp::Render {
 

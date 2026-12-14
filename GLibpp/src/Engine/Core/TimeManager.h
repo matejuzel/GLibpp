@@ -4,12 +4,16 @@
 
 #include "Log.h"
 
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
 #include <windows.h>
 #include <functional>
 #include <cmath>
 #include <deque>
 #include <vector>
 #include <algorithm>
+#include <limits>
 #include <timeapi.h>
 #include <thread>
 
@@ -284,7 +288,7 @@ public:
 
     double getMinFrameTime() const {
         if (m_frameTimestamps.size() < 2) return 0.0;
-        double minDelta = std::numeric_limits<double>::max();
+        double minDelta = (std::numeric_limits<double>::max)(); // zavorky: <windows.h> bez NOMINMAX ma makro max
         for (size_t i = 1; i < m_frameTimestamps.size(); ++i) {
             double delta = m_frameTimestamps[i] - m_frameTimestamps[i - 1];
             if (delta < minDelta) {
