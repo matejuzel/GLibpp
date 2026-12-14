@@ -34,12 +34,12 @@ namespace GLibpp::Render {
             uint32_t intensity8;
         };
 
-        static GLIB_HD TriCtx setup(const TriangleInput& tri, const ShaderUniforms&) noexcept
+        static GLIB_HD TriCtx setup(const TriangleInput& tri, const ShaderUniforms& uni) noexcept
         {
-            // osvetleni: tytez konstanty a vzorec jako ShaderLambert
-            float dotNL = tri.nx * ShaderLambert::kLightX
-                        + tri.ny * ShaderLambert::kLightY
-                        + tri.nz * ShaderLambert::kLightZ;
+            // osvetleni: tytez konstanty, svetlo a vzorec jako ShaderLambert
+            float dotNL = tri.nx * uni.lightX
+                        + tri.ny * uni.lightY
+                        + tri.nz * uni.lightZ;
             if (dotNL < 0.0f) dotNL = 0.0f;
             if (dotNL > 1.0f) dotNL = 1.0f;
 

@@ -97,6 +97,7 @@ namespace {
             Viewport viewport = { 0, 0, 0, 0 };
             Mtx4 viewProjection = Mtx4::Identity();
             Color clearColor = Color::Black();
+            float light[3] = { 0.0f, 0.0f, 0.0f };   // smer ke svetlu ve svete
         };
 
         struct Call {
@@ -198,6 +199,7 @@ namespace {
             s.viewport = ctx.getViewport();
             s.viewProjection = ctx.getViewProjection();
             s.clearColor = ctx.clearColor;
+            s.light[0] = ctx.lightX; s.light[1] = ctx.lightY; s.light[2] = ctx.lightZ;
             return s;
         }
 
@@ -249,7 +251,8 @@ namespace {
             && a.viewport.x == b.viewport.x && a.viewport.y == b.viewport.y
             && a.viewport.width == b.viewport.width && a.viewport.height == b.viewport.height
             && sameMtx(a.viewProjection, b.viewProjection)
-            && sameColor(a.clearColor, b.clearColor);
+            && sameColor(a.clearColor, b.clearColor)
+            && a.light[0] == b.light[0] && a.light[1] == b.light[1] && a.light[2] == b.light[2];
     }
 
     // ---- assety pro testy ----
@@ -459,6 +462,11 @@ namespace {
         void setDepthbuffer(TargetHandle t) { ++segment; list.setDepthbuffer(t); state.depthbuffer = t; }
         void setShader(FragmentShaderId s) { ++segment; list.setShader(s); state.shader = s; }
         void setTexture(TextureHandle t) { ++segment; list.setTexture(t); state.texture = t; }
+        void setLight(float x, float y, float z)
+        {
+            ++segment; list.setLight(Vec4(x, y, z, 0.0f));
+            state.light[0] = x; state.light[1] = y; state.light[2] = z;
+        }
 
         // bezny zacatek pruchodu: targety vcetne hloubky, tedy podminky pro slucovani
         void beginPassWithDepth()
@@ -932,6 +940,7 @@ namespace {
         s.setFramebuffer(kOtherFb);                s.mesh(4, w.a[1]);
         s.setTexture(Assets::TEXTURE_HANDLE_INVALID); s.mesh(5, w.aWire);
         s.setShader(FragmentShaderId::UvDebug);    s.mesh(6, w.b[1]);
+        s.setLight(-0.4f, 0.6f, 0.7f);             s.mesh(8, w.a[0]);
         s.clear(Color(200, 100, 50));              s.axis(7);
 
         const Played p = play(w, s);
@@ -1268,7 +1277,8 @@ namespace {
             {
                 const uint32_t roll = rng.next(100);
                 if (roll < 78) s.mesh(k, pool[rng.next(static_cast<uint32_t>(poolSize))]);
-                else if (roll < 82) s.setShader(rng.next(2) ? FragmentShaderId::Solid : FragmentShaderId::Lambert);
+                else if (roll < 81) s.setShader(rng.next(2) ? FragmentShaderId::Solid : FragmentShaderId::Lambert);
+                else if (roll < 82) s.setLight(float(rng.next(5)) - 2.0f, float(rng.next(5)), float(rng.next(5)) - 2.0f);
                 else if (roll < 85) s.setTexture(TextureHandle{ rng.next(4), 0 });
                 else if (roll < 88) s.axis(k);
                 else if (roll < 90) s.clear(Color(static_cast<uint8_t>(rng.next(255)), 0, 0));

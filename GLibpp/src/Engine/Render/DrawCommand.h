@@ -1,6 +1,7 @@
 ﻿#pragma once
 
 #include "Mtx4.h"
+#include "Vec4.h"
 #include "Color.h"
 #include "Viewport.h"
 #include "FragmentShaderId.h"
@@ -49,6 +50,7 @@ namespace GLibpp::Render {
             SetTexture,
             CopyColor,
             CopyDepthGray,
+            SetLight,
             Count // pocet druhu - neni to command
         };
 
@@ -60,6 +62,7 @@ namespace GLibpp::Render {
         struct ClearPayload    { Color color; };
         struct ShaderPayload   { FragmentShaderId shader; };
         struct TexturePayload  { Assets::TextureHandle texture; };         // SetTexture, CopyColor i CopyDepthGray
+        struct LightPayload    { float x, y, z; };                        // SetLight: smer KE svetlu ve svete
 
         Kind kind = Kind::DrawMesh;
         union {
@@ -71,6 +74,7 @@ namespace GLibpp::Render {
             ClearPayload    clear;
             ShaderPayload   shader;
             TexturePayload  texture;
+            LightPayload    light;
         };
     };
 
@@ -173,6 +177,17 @@ namespace GLibpp::Render {
         // vzdalene a nepokryte cerne.
         void copyDepthGray(Assets::TextureHandle texture) {
             if (Command* c = push(Kind::CopyDepthGray)) c->texture = { texture };
+        }
+
+        // Smerove svetlo pruchodu (backlog Funkce-17): towardLight je smer OD
+        // POVRCHU KE SVETLU ve svetovych souradnicich (napr. ke slunci), delka
+        // nehraje roli; w se ignoruje. Osvetleni pak nezavisi na natoceni
+        // kamery. Nulovy nebo neplatny vektor (NaN, nekonecno) = vychozi svetlo
+        // "od kamery" (svitilna), ktere plati i bez tohoto commandu - kazdy
+        // snimek zacina s nim (FramePipeline sklada kontext pruchodu pro kazdy
+        // snimek znovu). Pouzivaji ho shadery Lambert a TexturedLit.
+        void setLight(const Vec4& towardLight) {
+            if (Command* c = push(Kind::SetLight)) c->light = { towardLight.x, towardLight.y, towardLight.z };
         }
 
         // ---- sprava listu / iterace (submit faze) ----

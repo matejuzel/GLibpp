@@ -71,6 +71,7 @@ int main(int argc, char** argv)
     runDrawListTests();
     runDemoGameTests();
     runMeshFactoryTests();
+    runObjLoaderTests();
     runDeviceTests();
     runFramePipelineTests();
     runHostTests();

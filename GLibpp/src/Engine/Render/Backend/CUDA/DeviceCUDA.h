@@ -423,6 +423,9 @@ namespace GLibpp::Render {
 
             p.wireframe = wiredFlag;
 
+            // smer ke svetlu ve view space (SetLight; jinak od kamery)
+            ctx.lightDirectionView(p.lightX, p.lightY, p.lightZ);
+
             // statistika: odeslane trojuhelniky zna hostitel, vykreslene
             // spocita GPU (kCountVisible) a present je precte
             if (frameStatsOn)

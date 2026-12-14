@@ -131,6 +131,15 @@ namespace {
               KEYMAP[VK_CONTROL] == Core::KEY_CTRL && KEYMAP[VK_LEFT] == Core::KEY_LEFT &&
               KEYMAP[VK_RIGHT] == Core::KEY_RIGHT && KEYMAP[VK_UP] == Core::KEY_UP && KEYMAP[VK_DOWN] == Core::KEY_DOWN,
               "klavesy: ESC, Enter, mezernik, Shift, Ctrl a sipky maji sve kody");
+        check(KEYMAP[VK_ADD] == Core::KEY_PLUS && KEYMAP[VK_OEM_PLUS] == Core::KEY_PLUS &&
+              KEYMAP[VK_SUBTRACT] == Core::KEY_MINUS && KEYMAP[VK_OEM_MINUS] == Core::KEY_MINUS,
+              "klavesy: plus a minus z numerickeho bloku i hlavni casti");
+        bool numpad = true;
+        for (int i = 0; i < 10; ++i) numpad = KEYMAP[VK_NUMPAD0 + i] == Core::KeyMap(Core::KEY_NUM0 + i) && numpad;
+        check(numpad, "klavesy: numericky blok VK_NUMPAD0..9 je KEY_NUM0..KEY_NUM9");
+        check(KEYMAP[VK_MULTIPLY] == Core::KEY_UNKNOWN && KEYMAP[VK_OEM_COMMA] == Core::KEY_UNKNOWN &&
+              KEYMAP[VK_DECIMAL] == Core::KEY_UNKNOWN,
+              "klavesy: sousedni kody (numericke *, carka, numericka tecka) zustavaji nezname");
 
         // zadny kod nevede mimo vycet a kazda klavesa enginu ma aspon jeden kod
         // (vic kodu na jednu klavesu je dovolene, napr. numericky blok)
@@ -290,6 +299,43 @@ namespace {
             m.update();
             check(!m.isDown(MouseButton::Middle) && m.wasReleased(MouseButton::Middle), "mys: releaseAll pusti drzene tlacitko a ohlasi uvolneni");
             check(m.x() == 7 && m.y() == 9, "mys: releaseAll polohu nemeni");
+        }
+        {
+            // rozhlizeni: relativni pohyb, kolecko a zamceni (Funkce-14)
+            Core::Mouse m;
+            m.update();
+            check(m.motionX() == 0 && m.motionY() == 0 && m.wheel() == 0.0f && !m.isLocked(),
+                "mys: na zacatku zadny pohyb, kolecko ani zamceni");
+
+            m.setLocked(true);
+            m.addMotion(3, -2);
+            m.addMotion(4, 5);
+            m.addWheel(120);
+            m.addWheel(-240);
+            m.addWheel(60);
+            check(m.motionX() == 0 && m.wheel() == 0.0f && !m.isLocked(), "mys: pohyb, kolecko ani zamceni nejsou videt pred update");
+
+            m.update();
+            check(m.motionX() == 7 && m.motionY() == 3, "mys: pohyb za krok je soucet vsech hlaseni (nic se neztrati)");
+            check(m.wheel() == -0.5f, "mys: kolecko je soucet v zarazkach (120 = 1)");
+            check(m.isLocked(), "mys: zamceni je videt po update");
+
+            m.update();
+            check(m.motionX() == 0 && m.motionY() == 0 && m.wheel() == 0.0f,
+                "mys: v dalsim kroku bez hlaseni je pohyb i kolecko nulove (nezapocita se dvakrat)");
+            check(m.isLocked(), "mys: zamceni trva, dokud ho okno nezrusi");
+
+            m.addMotion(-10, 1);
+            m.setLocked(false);
+            m.update();
+            check(m.motionX() == -10 && m.motionY() == 1 && !m.isLocked(),
+                "mys: pohyb pred pustenim kurzoru se jeste ohlasi, zamceni uz ne");
+
+            m.setPosition(50, 60);
+            m.update();
+            m.addMotion(5, 5);
+            m.update();
+            check(m.x() == 50 && m.y() == 60 && m.deltaX() == 0, "mys: relativni pohyb nemeni polohu kurzoru");
         }
         {
             // dotaz na tlacitko mimo rozsah neni chyba, jen neni nikdy stisknute

@@ -412,6 +412,101 @@ namespace {
         GLibppTests::checkReference("krychle", img);
     }
 
+    // ---- 2b) svetlo ve svete (SetLight, Funkce-17): osvetleni nezavisi na kamere ----
+    //
+    // Natocena krychle se vykresli dvakrat s ruznou kamerou (jednou s
+    // otocenim rotX, jednou bez nej). Svetlo je zadane ve svete, takze
+    // stena musi mit v obou obrazech intenzitu podle sve SVETOVE normaly -
+    // s vychozim svetlem od kamery by se lisila.
+    P3 rotYOnly(const P3& p) { return { 0.8 * p.x + 0.6 * p.z, p.y, -0.6 * p.x + 0.8 * p.z }; }
+
+    void testWorldLight()
+    {
+        {
+            // prevod do view space: vychozi stav, rotace, posun, nula a NaN
+            GLibpp::Render::DeviceContext c;
+            float x = 0, y = 0, z = 0;
+            c.lightDirectionView(x, y, z);
+            check(x == 0.0f && y == 0.0f && z == 1.0f, "svetlo: bez SetLight sviti od kamery (0, 0, 1)");
+
+            c.lightX = 0.0f; c.lightY = 3.0f; c.lightZ = 4.0f;
+            c.lightDirectionView(x, y, z);
+            check(std::fabs(x) < 1e-6f && std::fabs(y - 0.6f) < 1e-6f && std::fabs(z - 0.8f) < 1e-6f,
+                "svetlo: s jednotkovou view je smer stejny, jen normalizovany (0, 0.6, 0.8)");
+
+            c.lightX = 0.0f; c.lightY = 1.0f; c.lightZ = 0.0f;
+            c.setView(Mtx4::Translation(5.0f, -7.0f, 11.0f) * rotX());
+            c.lightDirectionView(x, y, z);
+            // rotX: y' = 0.8 y - 0.6 z, z' = 0.6 y + 0.8 z -> (0, 0.8, 0.6); posun smer nemeni
+            check(std::fabs(x) < 1e-6f && std::fabs(y - 0.8f) < 1e-6f && std::fabs(z - 0.6f) < 1e-6f,
+                "svetlo: otoci se rotaci view matice, posun kamery smer nemeni");
+
+            c.setView(Mtx4::Identity());
+            c.lightX = 3e30f; c.lightY = 4e30f; c.lightZ = 0.0f;
+            c.lightDirectionView(x, y, z);
+            check(std::fabs(x - 0.6f) < 1e-6f && std::fabs(y - 0.8f) < 1e-6f && z == 0.0f,
+                "svetlo: velmi dlouhy vektor se normalizuje (kvadrat nepretece)");
+            c.lightX = 3e-30f; c.lightY = 4e-30f;
+            c.lightDirectionView(x, y, z);
+            check(std::fabs(x - 0.6f) < 1e-6f && std::fabs(y - 0.8f) < 1e-6f && z == 0.0f,
+                "svetlo: velmi kratky nenulovy vektor se normalizuje (neni to nula)");
+
+            c.lightX = 0.0f; c.lightY = 0.0f; c.lightZ = 0.0f;
+            c.lightDirectionView(x, y, z);
+            check(x == 0.0f && y == 0.0f && z == 1.0f, "svetlo: nulovy vektor = zpet svetlo od kamery");
+
+            c.lightX = NAN;
+            c.lightDirectionView(x, y, z);
+            check(x == 0.0f && y == 0.0f && z == 1.0f, "svetlo: neplatny vektor (NaN) = svetlo od kamery");
+            c.lightX = INFINITY;
+            c.lightDirectionView(x, y, z);
+            check(x == 0.0f && y == 0.0f && z == 1.0f, "svetlo: nekonecny vektor = svetlo od kamery");
+        }
+
+        Stage s;
+        const MeshHandle cube = s.add(MeshFactory::CreateCube(2.0f));
+        s.ctx.fragmentShader = FragmentShaderId::Lambert;
+        s.ctx.lightX = 0.6f; s.ctx.lightY = 0.8f; s.ctx.lightZ = 0.0f;   // ke svetlu ve svete
+
+        // svetova normala steny +Z po rotY a jeji intenzita
+        const P3 n = rotYOnly({ 0.0, 0.0, 1.0 });
+        const double expected = ShaderLambert::kAmbient
+            + std::max(0.0, n.x * 0.6 + n.y * 0.8) * (ShaderLambert::kDiffuse - ShaderLambert::kAmbient);
+
+        // kamera s rotX
+        s.ctx.setView(atDistance6() * rotX());
+        s.clear();
+        s.draw(cube, rotY(), kOrange);
+        const P3 nv = rotXY({ 0.0, 0.0, 1.0 });
+        const P2 c1 = project({ nv.x, nv.y, nv.z - 6.0 });
+        const uint32_t p1 = s.grab().at(pixelOf(c1.x), pixelOf(c1.y));
+
+        // kamera bez rotX
+        s.ctx.setView(atDistance6());
+        s.clear();
+        s.draw(cube, rotY(), kOrange);
+        const P2 c2 = project({ n.x, n.y, n.z - 6.0 });
+        const uint32_t p2 = s.grab().at(pixelOf(c2.x), pixelOf(c2.y));
+
+        check(closeToScaled(p1, kOrange, expected, 1.0) && closeToScaled(p2, kOrange, expected, 1.0),
+            "svetlo ve svete: stena +Z ma s obema kamerami intenzitu podle svetove normaly ("
+            + std::to_string(expected) + ")");
+        check(!closeToScaled(p1, kOrange, lambert(nv), 1.0),
+            "svetlo ve svete: intenzita neni ta od kamery (svetlo se s kamerou netoci)");
+
+        // TexturedLit pouziva totez svetlo
+        const TextureHandle tex = s.add(uniformTexture(kBlue));
+        s.ctx.fragmentShader = FragmentShaderId::TexturedLit;
+        s.ctx.texture = tex;
+        s.ctx.setView(atDistance6() * rotX());
+        s.clear();
+        s.draw(cube, rotY(), kOrange);
+        const uint32_t p3 = s.grab().at(pixelOf(c1.x), pixelOf(c1.y));
+        check(closeToScaled(p3, kBlue, expected, 2.0), "svetlo ve svete: TexturedLit sviti stejnym svetlem");
+
+        s.ctx.setView(Mtx4::Identity());
+    }
+
     // ---- 3) hloubka: o viditelnosti rozhoduje vzdalenost, ne poradi kresleni ----
     void testDepth()
     {
@@ -1213,6 +1308,7 @@ namespace GLibppTests {
             testPngRoundTrip();
             testFrontFacingCube();
             testRotatedCube();
+            testWorldLight();
             testDepth();
             testFloor();
             testWallThroughNearPlane();

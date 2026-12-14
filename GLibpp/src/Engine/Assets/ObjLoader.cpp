@@ -5,6 +5,7 @@
 #include <iterator>
 #include <stdexcept>
 #include <string_view>
+#include <unordered_map>
 #include <vector>
 
 namespace {
@@ -44,23 +45,43 @@ namespace {
 		return value;
 	}
 
-	// z tokenu tvaru "v", "v/vt", "v//vn" nebo "v/vt/vn" vytahne index pozice
-	// a prevede ho na 0-based (1-based i zaporne relativni indexy dle .obj specifikace);
-	// vt/vn indexy se zatim zahazuji - Mesh nese jen pozice (dvirka pro rozsireni)
-	uint32_t parsePositionIndex(std::string_view token, size_t vertexCount, size_t lineNo) {
-		size_t slash = token.find('/');
-		std::string_view indexPart = (slash == std::string_view::npos) ? token : token.substr(0, slash);
-
+	// 1-based nebo zaporny (relativni od konce) index .obj -> 0-based;
+	// count = kolik prvku daneho druhu (v nebo vt) uz je nacteno
+	uint32_t resolveIndex(std::string_view part, size_t count, std::string_view token, size_t lineNo) {
 		long long index = 0;
-		auto [ptr, ec] = std::from_chars(indexPart.data(), indexPart.data() + indexPart.size(), index);
-		if (ec != std::errc() || index == 0) fail("neplatny index facu '" + std::string(token) + "'", lineNo);
+		auto [ptr, ec] = std::from_chars(part.data(), part.data() + part.size(), index);
+		if (ec != std::errc() || ptr != part.data() + part.size() || index == 0)
+			fail("neplatny index facu '" + std::string(token) + "'", lineNo);
 
-		// zaporny index = relativne od konce dosud nactenych vrcholu (-1 = posledni)
-		long long resolved = (index > 0) ? index - 1 : static_cast<long long>(vertexCount) + index;
-		if (resolved < 0 || resolved >= static_cast<long long>(vertexCount)) {
+		// zaporny index = relativne od konce dosud nactenych (-1 = posledni)
+		long long resolved = (index > 0) ? index - 1 : static_cast<long long>(count) + index;
+		if (resolved < 0 || resolved >= static_cast<long long>(count)) {
 			fail("index facu '" + std::string(token) + "' miri mimo dosud nactene vrcholy", lineNo);
 		}
 		return static_cast<uint32_t>(resolved);
+	}
+
+	constexpr uint32_t kNoUv = UINT32_MAX;
+
+	// roh facu: index pozice a index vt (kNoUv = roh vt nema)
+	struct Corner {
+		uint32_t position;
+		uint32_t uv;
+	};
+
+	// z tokenu tvaru "v", "v/vt", "v//vn" nebo "v/vt/vn" vytahne index pozice
+	// a pripadne vt; vn se zahazuje
+	Corner parseCorner(std::string_view token, size_t positionCount, size_t uvCount, size_t lineNo) {
+		const size_t slash = token.find('/');
+		const std::string_view positionPart = (slash == std::string_view::npos) ? token : token.substr(0, slash);
+		Corner corner{ resolveIndex(positionPart, positionCount, token, lineNo), kNoUv };
+		if (slash != std::string_view::npos) {
+			std::string_view rest = token.substr(slash + 1);
+			const size_t slash2 = rest.find('/');
+			const std::string_view uvPart = (slash2 == std::string_view::npos) ? rest : rest.substr(0, slash2);
+			if (!uvPart.empty()) corner.uv = resolveIndex(uvPart, uvCount, token, lineNo);
+		}
+		return corner;
 	}
 
 }
@@ -75,11 +96,13 @@ namespace GLibpp::Assets {
 	Geometry::Mesh ObjLoader::LoadFromString(const std::string& text)
 	{
 		std::vector<Vec4> positions;
-		std::vector<uint32_t> indices;
+		std::vector<float> uvs;              // [u0, v0, u1, v1, ...], v uz otocene (1 - v)
+		std::vector<Corner> corners;         // rohy trojuhelniku po trojicich
+		size_t cornersWithUv = 0;
 
 		std::string_view rest(text);
 		size_t lineNo = 0;
-		std::vector<uint32_t> faceIndices; // scratch pro jeden fac, alokuje se jen jednou
+		std::vector<Corner> face; // scratch pro jeden fac, alokuje se jen jednou
 
 		while (!rest.empty()) {
 			size_t newline = rest.find('\n');
@@ -99,32 +122,80 @@ namespace GLibpp::Assets {
 				// pripadny 4. parametr (w) a barevne rozsireni (r g b) ignorujeme - w drzime 1
 				positions.emplace_back(x, y, z, 1.0f);
 			}
+			else if (keyword == "vt") {
+				float u = parseFloat(nextToken(line), lineNo);
+				// v je podle specifikace volitelne (vychozi 0)
+				const std::string_view vToken = nextToken(line);
+				float v = vToken.empty() ? 0.0f : parseFloat(vToken, lineNo);
+				// OBJ: v = 0 dole; Mesh: v = 0 horni radek textury
+				uvs.push_back(u);
+				uvs.push_back(1.0f - v);
+			}
 			else if (keyword == "f") {
-				faceIndices.clear();
+				face.clear();
 				for (std::string_view token = nextToken(line); !token.empty(); token = nextToken(line)) {
-					faceIndices.push_back(parsePositionIndex(token, positions.size(), lineNo));
+					face.push_back(parseCorner(token, positions.size(), uvs.size() / 2, lineNo));
 				}
-				if (faceIndices.size() < 3) fail("fac ma mene nez 3 vrcholy", lineNo);
+				if (face.size() < 3) fail("fac ma mene nez 3 vrcholy", lineNo);
+
+				size_t withUv = 0;
+				for (const Corner& c : face) if (c.uv != kNoUv) ++withUv;
+				if (withUv != 0 && withUv != face.size()) fail("fac ma vt jen u nekterych rohu", lineNo);
+				if (!corners.empty() && (withUv != 0) != (cornersWithUv != 0))
+					fail("facy s vt a bez vt nejdou smichat", lineNo);
 
 				// fan triangulace - trojuhelniky projdou beze zmeny, polygony se rozpadnou
-				for (size_t i = 1; i + 1 < faceIndices.size(); ++i) {
-					indices.push_back(faceIndices[0]);
-					indices.push_back(faceIndices[i]);
-					indices.push_back(faceIndices[i + 1]);
+				for (size_t i = 1; i + 1 < face.size(); ++i) {
+					corners.push_back(face[0]);
+					corners.push_back(face[i]);
+					corners.push_back(face[i + 1]);
 				}
+				if (withUv != 0) cornersWithUv += 3 * (face.size() - 2);
 			}
 			else if (keyword == "mtllib" || keyword == "usemtl") {
 				// materialy zatim nepodporujeme; az ModelData dostane materialy,
 				// tady se sesbira jmeno .mtl souboru a hranice usemtl skupin
 			}
-			// vt, vn, vp, s, o, g, l, p a nezname keywordy tise preskakujeme
+			// vn, vp, s, o, g, l, p a nezname keywordy tise preskakujeme
 		}
 
-		if (positions.empty() || indices.empty()) {
+		if (positions.empty() || corners.empty()) {
 			throw std::runtime_error("ObjLoader: data neobsahuji zadnou pouzitelnou geometrii (v + f)");
 		}
 
-		return MeshAccess::Create(std::move(positions), std::move(indices));
+		std::vector<uint32_t> indices;
+		indices.reserve(corners.size());
+
+		if (cornersWithUv == 0) {
+			for (const Corner& c : corners) indices.push_back(c.position);
+			return MeshAccess::Create(std::move(positions), std::move(indices));
+		}
+
+		// rychla cesta: vt ke kazde pozici se stejnym indexem (tak pise
+		// vetsina exportu terenu) - vrcholy zustanou, jak jsou
+		bool sameIndex = (uvs.size() / 2 == positions.size());
+		for (size_t i = 0; sameIndex && i < corners.size(); ++i) sameIndex = corners[i].position == corners[i].uv;
+		if (sameIndex) {
+			for (const Corner& c : corners) indices.push_back(c.position);
+			return MeshAccess::Create(std::move(positions), std::move(indices), std::move(uvs));
+		}
+
+		// obecne: kazda dvojice (pozice, vt) je jeden vrchol Meshe
+		std::unordered_map<uint64_t, uint32_t> vertexOf;
+		vertexOf.reserve(corners.size());
+		std::vector<Vec4> outPositions;
+		std::vector<float> outUvs;
+		for (const Corner& c : corners) {
+			const uint64_t key = (static_cast<uint64_t>(c.position) << 32) | c.uv;
+			auto [it, inserted] = vertexOf.try_emplace(key, static_cast<uint32_t>(outPositions.size()));
+			if (inserted) {
+				outPositions.push_back(positions[c.position]);
+				outUvs.push_back(uvs[2 * size_t(c.uv)]);
+				outUvs.push_back(uvs[2 * size_t(c.uv) + 1]);
+			}
+			indices.push_back(it->second);
+		}
+		return MeshAccess::Create(std::move(outPositions), std::move(indices), std::move(outUvs));
 	}
 
 	ModelData ObjLoader::load(const std::string& path) const

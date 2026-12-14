@@ -1124,7 +1124,8 @@ namespace GLibpp::Render {
         rp.uniforms = ShaderUniforms{
             1.0f / float(p.vpW), 1.0f / float(p.vpH),
             p.texture, p.textureW, p.textureH,
-            p.levelOffsets, p.levelsU, p.levelsV
+            p.levelOffsets, p.levelsU, p.levelsV,
+            p.lightX, p.lightY, p.lightZ
         };
         rp.instances = p.instances;
 

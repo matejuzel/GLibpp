@@ -26,6 +26,17 @@ namespace GLibpp::Core {
     // Tlacitka se chovaji jako klavesy (ButtonStates.h): kliknuti kratsi nez
     // krok logiky je videt prave jeden krok.
     //
+    // Rozhlizeni mysi (Host::Settings::mouseLook, backlog Funkce-14): kurzor je
+    // v okne zamceny a skryty a okno hlasi pohyb mysi samotne (raw input, bez
+    // zrychleni Windows), ne polohu kurzoru. motionX/motionY je soucet pohybu
+    // od predchoziho kroku v jednotkach mysi (counts), x doprava, y dolu;
+    // nic se neztrati ani nezapocita dvakrat, i kdyz zprav prijde mezi kroky
+    // vic. Okno pohyb sbira jen se zamcenym kurzorem; v kroku, kdy se zamek
+    // pustil, muze byt pohyb nenulovy i pri isLocked() == false (pohyb pred
+    // pustenim). Hra, ktera nechce otacet bez zamku, se ma ptat isLocked.
+    // Kolecko (wheel) hlasi okno vzdy: soucet otoceni od predchoziho kroku ve
+    // "zarazkach" (120 jednotek Windows = 1,0), dopredu kladne.
+    //
     // Vlakna: prave DVE, stejne jako u klavesnice - vlakno okna ZAPISUJE,
     // vlakno logiky CTE (update a dotazy). Mezi nimi jdou jen atomicke
     // hodnoty, bez zamku. Kvuli nim nejde objekt kopirovat.
@@ -45,6 +56,22 @@ namespace GLibpp::Core {
             m_buttons.set(static_cast<size_t>(button), isDown);
         }
 
+        // Okno hlasi relativni pohyb mysi (jen se zamcenym kurzorem).
+        void addMotion(int dx, int dy) {
+            m_rawMotionX.fetch_add(dx, std::memory_order_relaxed);
+            m_rawMotionY.fetch_add(dy, std::memory_order_relaxed);
+        }
+
+        // Okno hlasi otoceni kolecka v jednotkach Windows (WHEEL_DELTA = 120).
+        void addWheel(int delta) {
+            m_rawWheel.fetch_add(delta, std::memory_order_relaxed);
+        }
+
+        // Okno hlasi zamceni (true) nebo uvolneni (false) kurzoru.
+        void setLocked(bool locked) {
+            m_rawLocked.store(locked, std::memory_order_release);
+        }
+
         // Ztrata fokusu nebo zachyceni mysi: vsechna tlacitka se pusti, jejich
         // uvolneni uz okno nedostane. Poloha zustava.
         void releaseAll() {
@@ -56,6 +83,12 @@ namespace GLibpp::Core {
         // Zmrazi polohu a tlacitka pro tento krok; JEDNOU na zacatku kazdeho kroku.
         void update() {
             m_buttons.update();
+
+            // vymena za nulu: co okno pricte po ni, patri do dalsiho kroku
+            m_motionX = m_rawMotionX.exchange(0, std::memory_order_relaxed);
+            m_motionY = m_rawMotionY.exchange(0, std::memory_order_relaxed);
+            m_wheel = static_cast<float>(m_rawWheel.exchange(0, std::memory_order_relaxed)) / kWheelDelta;
+            m_locked = m_rawLocked.load(std::memory_order_acquire);
 
             if (!m_rawPositionKnown.load(std::memory_order_acquire)) return;
 
@@ -80,6 +113,16 @@ namespace GLibpp::Core {
         // posun kurzoru proti predchozimu kroku
         int deltaX() const { return m_x - m_previousX; }
         int deltaY() const { return m_y - m_previousY; }
+
+        // pohyb mysi od predchoziho kroku (jen se zamcenym kurzorem, jinak 0)
+        int motionX() const { return m_motionX; }
+        int motionY() const { return m_motionY; }
+
+        // otoceni kolecka od predchoziho kroku v zarazkach (dopredu kladne)
+        float wheel() const { return m_wheel; }
+
+        // je kurzor v tomto kroku zamceny pro rozhlizeni?
+        bool isLocked() const { return m_locked; }
 
         // Je tlacitko v tomto kroku drzene?
         bool isDown(MouseButton button) const {
@@ -111,12 +154,22 @@ namespace GLibpp::Core {
         std::atomic<uint64_t> m_rawPosition{ 0 };
         std::atomic<bool> m_rawPositionKnown{ false };
 
+        // soucty od posledniho update (zapisuje okno, nuluje update)
+        static constexpr float kWheelDelta = 120.0f; // WHEEL_DELTA ve Windows
+        std::atomic<int> m_rawMotionX{ 0 };
+        std::atomic<int> m_rawMotionY{ 0 };
+        std::atomic<int> m_rawWheel{ 0 };
+        std::atomic<bool> m_rawLocked{ false };
+
         ButtonStates<static_cast<size_t>(MouseButton::Count)> m_buttons;
 
         // zmrazena poloha - jen vlakno logiky
         bool m_positionKnown = false;
         int m_x = 0, m_y = 0;
         int m_previousX = 0, m_previousY = 0;
+        int m_motionX = 0, m_motionY = 0;
+        float m_wheel = 0.0f;
+        bool m_locked = false;
     };
 
 }

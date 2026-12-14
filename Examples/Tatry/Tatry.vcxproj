@@ -1,0 +1,72 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <!-- Priklad: prulet nad Tatrami - treti pouziti enginu (backlog Funkce-13).
+       Data terenu nejsou v repu (pripravuje je terrainviews tools/export_glibpp.py).
+       Jen x64, stejne jako testy.
+       Projekt nema ZADNE vlastni nastaveni prekladu: C++20, /utf-8, varovani, slozky
+       s hlavickami enginu i podsystem prichazeji z Directory.Build.props v koreni repa;
+       CUDA cast (s toolkitem) si zapina importem GlibCuda.props / .targets (Build-12).
+       Slozku aplikace (src\App) si zamerne nepridava - priklad smi pouzivat jen engine.
+       Engine je az na par .cpp v hlavickach; ty .cpp se sem prekladaji primo
+       (zadna staticka knihovna, stejne jako u testu). -->
+  <ItemGroup Label="ProjectConfigurations">
+    <ProjectConfiguration Include="Debug|x64">
+      <Configuration>Debug</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="Release|x64">
+      <Configuration>Release</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="src\main.cpp" />
+    <!-- prekladane jednotky enginu, ktere priklad potrebuje -->
+    <ClCompile Include="..\..\GLibpp\src\Math\Mtx4.cpp" />
+    <ClCompile Include="..\..\GLibpp\src\Math\Vec4.cpp" />
+    <ClCompile Include="..\..\GLibpp\src\Engine\Geometry\Mesh.cpp" />
+    <ClCompile Include="..\..\GLibpp\src\Engine\Geometry\MeshFactory.cpp" />
+    <ClCompile Include="..\..\GLibpp\src\Engine\Assets\ObjLoader.cpp" />
+    <ClCompile Include="..\..\GLibpp\src\Platform\Win32\ControllerDirectInput.cpp" />
+    <ClCompile Include="..\..\GLibpp\src\Platform\Win32\WindowWin32.cpp" />
+  </ItemGroup>
+  <PropertyGroup Label="Globals">
+    <VCProjectVersion>17.0</VCProjectVersion>
+    <Keyword>Win32Proj</Keyword>
+    <ProjectGuid>{7b3e2c91-5a4d-4f8e-9c21-3d6a8e0f4b72}</ProjectGuid>
+    <RootNamespace>Tatry</RootNamespace>
+    <WindowsTargetPlatformVersion>10.0</WindowsTargetPlatformVersion>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'" Label="Configuration">
+    <ConfigurationType>Application</ConfigurationType>
+    <UseDebugLibraries>true</UseDebugLibraries>
+    <PlatformToolset>$(GlibPlatformToolset)</PlatformToolset>
+    <CharacterSet>Unicode</CharacterSet>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'" Label="Configuration">
+    <ConfigurationType>Application</ConfigurationType>
+    <UseDebugLibraries>false</UseDebugLibraries>
+    <PlatformToolset>$(GlibPlatformToolset)</PlatformToolset>
+    <WholeProgramOptimization>true</WholeProgramOptimization>
+    <CharacterSet>Unicode</CharacterSet>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+  <ImportGroup Label="ExtensionSettings">
+    <!-- CUDA cast buildu (opt-in, Build-12): s toolkitem bezi krychle i na CUDA -->
+    <Import Project="..\..\GlibCuda.props" />
+  </ImportGroup>
+  <ImportGroup Label="Shared">
+  </ImportGroup>
+  <ImportGroup Label="PropertySheets" Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
+    <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
+  </ImportGroup>
+  <ImportGroup Label="PropertySheets" Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
+    <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
+  </ImportGroup>
+  <PropertyGroup Label="UserMacros" />
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+  <ImportGroup Label="ExtensionTargets">
+    <Import Project="..\..\GlibCuda.targets" />
+  </ImportGroup>
+</Project>

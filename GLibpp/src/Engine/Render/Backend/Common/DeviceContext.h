@@ -3,6 +3,8 @@
 #include <cstdint>
 #include "Viewport.h"
 #include "Mtx4.h"
+#include "Vec4.h"
+#include <cmath>
 #include "Color.h"
 #include "FragmentShaderId.h"
 #include "ResourceHandles.h"
@@ -58,6 +60,25 @@ namespace GLibpp::Render {
             return viewport;
         }
 
+        // Smer ke svetlu v prostoru kamery, jednotkovy - to, s cim shadery
+        // porovnavaji normalu trojuhelniku (ta je taky ve view space). Svetlo
+        // ve svete se otoci jen rotacni casti view matice (translace smer
+        // nemeni). Delka vektoru nehraje roli v celem rozsahu floatu (pred
+        // normalizaci se vydeli nejvetsi slozkou, takze kvadrat nepretece ani
+        // nepodtece). Bez svetla, s nulovym nebo neplatnym (NaN, nekonecno)
+        // vektorem je vysledek (0, 0, 1): ke kamere.
+        inline void lightDirectionView(float& x, float& y, float& z) const
+        {
+            x = 0.0f; y = 0.0f; z = 1.0f;
+            const Vec4 v = view * Vec4(lightX, lightY, lightZ, 0.0f);
+            if (!(std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z))) return;
+            const float m = std::fmax(std::fabs(v.x), std::fmax(std::fabs(v.y), std::fabs(v.z)));
+            if (!(m > 0.0f)) return; // nula
+            const float sx = v.x / m, sy = v.y / m, sz = v.z / m;
+            const float inv = 1.0f / std::sqrt(sx * sx + sy * sy + sz * sz);
+            x = sx * inv; y = sy * inv; z = sz * inv;
+        }
+
 
     private:
 
@@ -73,6 +94,7 @@ namespace GLibpp::Render {
         // spocitane
         Mtx4 viewProjection = Mtx4::Identity();
 
+
     public:
 
         Color clearColor = { 0,0,0,255 };
@@ -85,6 +107,11 @@ namespace GLibpp::Render {
         // textura bindnuta pro aktualni pruchod (nastavuje command SetTexture);
         // INVALID = zadna - shadery pak vraci fallback (zakladni barvu instance)
         Assets::TextureHandle texture = Assets::TEXTURE_HANDLE_INVALID;
+
+        // smerove svetlo pruchodu (nastavuje command SetLight): smer KE svetlu
+        // ve svete, delka libovolna; nula = svetlo od kamery (vychozi).
+        // Shadery ho dostanou otocene do view space (lightDirectionView).
+        float lightX = 0.0f, lightY = 0.0f, lightZ = 0.0f;
 
         TargetHandle framebufferHandle = TARGET_INVALID;
         TargetHandle depthbufferHandle = TARGET_INVALID;

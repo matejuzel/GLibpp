@@ -54,6 +54,7 @@ void WindowWin32::setMouseMoveCallback(std::function<void(int, int)> cb) noexcep
     onMouseMove = std::move(cb);
 }
 
+
 namespace {
     // poloha kurzoru ze zpravy mysi; se znamenkem - pri zachycene mysi muze byt mimo okno
     int mouseX(LPARAM lParam) { return static_cast<int>(static_cast<short>(LOWORD(lParam))); }
@@ -66,6 +67,66 @@ namespace {
         const unsigned long code = GetLastError();
         throw std::runtime_error(std::format("okno: {} selhalo (GetLastError {})", call, code));
     }
+}
+
+void WindowWin32::setMouseWheelCallback(std::function<void(int)> cb) noexcept
+{
+    onMouseWheel = std::move(cb);
+}
+
+void WindowWin32::setMouseMotionCallback(std::function<void(int, int)> cb) noexcept
+{
+    onMouseMotion = std::move(cb);
+}
+
+void WindowWin32::setMouseLockCallback(std::function<void(bool)> cb) noexcept
+{
+    onMouseLockChanged = std::move(cb);
+}
+
+void WindowWin32::enableMouseLook()
+{
+    // Mys pres raw input jen v popredi a BEZ RIDEV_NOLEGACY: bezne zpravy
+    // (WM_MOUSEMOVE, tlacitka, kolecko) chodi dal, raw input dodava jen
+    // relativni pohyb pro rozhlizeni.
+    RAWINPUTDEVICE rid{};
+    rid.usUsagePage = 0x01;
+    rid.usUsage = 0x02; // Mouse
+    rid.dwFlags = 0;
+    rid.hwndTarget = hwnd;
+    if (!RegisterRawInputDevices(&rid, 1, sizeof(rid))) throwWindowFailure("RegisterRawInputDevices (mys)");
+    mouseLookEnabled = true;
+}
+
+void WindowWin32::clipCursorToClient() const noexcept
+{
+    RECT r{};
+    if (!GetClientRect(hwnd, &r)) return;
+    POINT tl{ r.left, r.top };
+    POINT br{ r.right, r.bottom };
+    ClientToScreen(hwnd, &tl);
+    ClientToScreen(hwnd, &br);
+    const RECT screen{ tl.x, tl.y, br.x, br.y };
+    ClipCursor(&screen);
+}
+
+void WindowWin32::lockMouse() noexcept
+{
+    if (mouseLocked || !hwnd) return;
+    mouseLocked = true;
+    clipCursorToClient();
+    // ShowCursor je citac: jedno snizeni tady, jedno zvyseni v unlockMouse
+    ShowCursor(FALSE);
+    if (onMouseLockChanged) onMouseLockChanged(true);
+}
+
+void WindowWin32::unlockMouse() noexcept
+{
+    if (!mouseLocked) return;
+    mouseLocked = false;
+    ClipCursor(nullptr);
+    ShowCursor(TRUE);
+    if (onMouseLockChanged) onMouseLockChanged(false);
 }
 
 void WindowWin32::handleMouseButton(Core::MouseButton button, bool pressed, LPARAM lParam)
@@ -124,27 +185,66 @@ LRESULT WindowWin32::handleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         return 1; // rikame systemu - nemaz pozadi pro rendering - resim to sam
 
     case WM_INPUT:
-        if (onKeyEvent) {
-            // Okno je registrovane jen pro klavesnici a jeji zaznam se vejde
-            // do RAWINPUT - buffer je na zasobniku, zadna alokace (a zadna
-            // vyjimka) uvnitr procedury okna. Zaznam, ktery se nevejde nebo
-            // nejde precist, vrati -1 a preskoci se.
-            RAWINPUT raw{};
-            UINT size = sizeof(raw);
-            if (GetRawInputData((HRAWINPUT)lParam, RID_INPUT, &raw, &size, sizeof(RAWINPUTHEADER)) == (UINT)-1)
-                break;
+    {
+        // Okno je registrovane pro klavesnici a s rozhlizenim mysi i pro mys;
+        // oba zaznamy se vejdou do RAWINPUT - buffer je na zasobniku, zadna
+        // alokace (a zadna vyjimka) uvnitr procedury okna. Zaznam, ktery se
+        // nevejde nebo nejde precist, vrati -1 a preskoci se.
+        RAWINPUT raw{};
+        UINT size = sizeof(raw);
+        if (GetRawInputData((HRAWINPUT)lParam, RID_INPUT, &raw, &size, sizeof(RAWINPUTHEADER)) == (UINT)-1)
+            break;
 
-            if (raw.header.dwType == RIM_TYPEKEYBOARD)
+        if (raw.header.dwType == RIM_TYPEKEYBOARD)
+        {
+            // VKey je USHORT a zarizeni umi poslat i kod mimo tabulku (0xFF a vys)
+            const Core::KeyMap key = keyFromVirtualKey(raw.data.keyboard.VKey);
+            const bool isUp = (raw.data.keyboard.Flags & RI_KEY_BREAK) != 0;
+
+            // ESC se zamcenym kurzorem kurzor pusti a hra ho nedostane - ani
+            // jeho pusteni (enableMouseLook)
+            bool swallow = false;
+            if (key == Core::KeyMap::KEY_ESC)
             {
-                // VKey je USHORT a zarizeni umi poslat i kod mimo tabulku (0xFF a vys)
-                const Core::KeyMap key = keyFromVirtualKey(raw.data.keyboard.VKey);
-                const bool isUp = (raw.data.keyboard.Flags & RI_KEY_BREAK) != 0;
-                onKeyEvent(key, !isUp);
+                if (!isUp && mouseLocked)
+                {
+                    unlockMouse();
+                    escapeSwallowed = true;
+                    swallow = true;
+                }
+                else if (escapeSwallowed)
+                {
+                    // opakovani drzeneho ESC i jeho pusteni patri k temu stisku
+                    swallow = true;
+                    if (isUp) escapeSwallowed = false;
+                }
+            }
+            if (!swallow && onKeyEvent) onKeyEvent(key, !isUp);
+        }
+        else if (raw.header.dwType == RIM_TYPEMOUSE)
+        {
+            // relativni pohyb snimace; absolutni souradnice (vzdalena plocha,
+            // tablet) rozhlizeni nepodporuje
+            const RAWMOUSE& m = raw.data.mouse;
+            if (mouseLocked && (m.usFlags & MOUSE_MOVE_ABSOLUTE) == 0 && (m.lLastX != 0 || m.lLastY != 0))
+            {
+                if (onMouseMotion) onMouseMotion(static_cast<int>(m.lLastX), static_cast<int>(m.lLastY));
             }
         }
         // WM_INPUT musi po zpracovani dojit do DefWindowProc, aby si system
         // uklidil (plati pro vstup v popredi, RIM_INPUT - a bez INPUTSINK
         // jiny nechodi); drive se tu vracela nula
+        break;
+    }
+
+    case WM_MOUSEWHEEL:
+        // Windows posila kolecko i neaktivnimu oknu pod kurzorem - hra ho ma
+        // dostat jen v popredi, jako klavesy
+        if (onMouseWheel && GetForegroundWindow() == hwnd) onMouseWheel(static_cast<int>(GET_WHEEL_DELTA_WPARAM(wParam)));
+        return 0;
+
+    case WM_MOVE:
+        if (mouseLocked && !IsIconic(hwnd)) clipCursorToClient();
         break;
 
     case WM_CUSTOM_SET_TITLE:
@@ -157,7 +257,15 @@ LRESULT WindowWin32::handleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         return 0;
     }
 
-    case WM_LBUTTONDOWN: handleMouseButton(Core::MouseButton::Left, true, lParam); return 0;
+    case WM_LBUTTONDOWN:
+        // s rozhlizenim mysi prvni kliknuti kurzor zamkne a hre se nehlasi
+        if (mouseLookEnabled && !mouseLocked)
+        {
+            lockMouse();
+            return 0;
+        }
+        handleMouseButton(Core::MouseButton::Left, true, lParam);
+        return 0;
     case WM_LBUTTONUP:   handleMouseButton(Core::MouseButton::Left, false, lParam); return 0;
     case WM_RBUTTONDOWN: handleMouseButton(Core::MouseButton::Right, true, lParam); return 0;
     case WM_RBUTTONUP:   handleMouseButton(Core::MouseButton::Right, false, lParam); return 0;
@@ -199,10 +307,16 @@ LRESULT WindowWin32::handleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
             mouseButtonsDown = 0;
             if (GetCapture() == hwnd) ReleaseCapture();
         }
+        // zamceny kurzor se v jinem okne nesmi zamykat dal; pusteni ESC, ktery
+        // zamek pustil, uz okno nedostane - jinak by polklo pristi ESC
+        unlockMouse();
+        escapeSwallowed = false;
         if (onFocusLost) onFocusLost();
         break; // dal do DefWindowProc
 
     case WM_SETFOCUS:
+        // sevreni kurzoru mohl mezitim zrusit system (Ctrl+Alt+Del, UAC)
+        if (mouseLocked) clipCursorToClient();
         if (onFocusGained) onFocusGained();
         break; // dal do DefWindowProc
 
@@ -219,6 +333,12 @@ LRESULT WindowWin32::handleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
 
     case WM_SIZE:
     {
+        if (mouseLocked)
+        {
+            // minimalizovane okno nema kam kurzor sevrit
+            if (wParam == SIZE_MINIMIZED) unlockMouse();
+            else clipCursorToClient();
+        }
         if (onResize)
         {
             uint32_t w = LOWORD(lParam);

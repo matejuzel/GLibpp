@@ -38,6 +38,16 @@ private:
 	std::function<void()> onDevicesChanged; // WM_DEVICECHANGE (DBT_DEVNODES_CHANGED)
 	std::function<void(Core::MouseButton, bool pressed, int x, int y)> onMouseButton;
 	std::function<void(int x, int y)> onMouseMove;
+	std::function<void(int dx, int dy)> onMouseMotion;  // raw input, jen se zamcenym kurzorem
+	std::function<void(int delta)> onMouseWheel;        // WM_MOUSEWHEEL
+	std::function<void(bool locked)> onMouseLockChanged;
+
+	// Rozhlizeni mysi (enableMouseLook): kliknuti do okna kurzor zamkne
+	// (skryty, sevreny do klientske plochy), ESC nebo ztrata fokusu ho pusti.
+	bool mouseLookEnabled = false;
+	bool mouseLocked = false;
+	// ESC, ktery kurzor pustil, hra nedostane - ani jeho pusteni
+	bool escapeSwallowed = false;
 
 	// tlacitka mysi, ktera okno prave drzi (bit = poradi v Core::MouseButton);
 	// dokud je nektere drzene, okno si mys "zachyti", aby pohyb a pusteni
@@ -80,6 +90,18 @@ public:
 		onDevicesChanged = nullptr;
 		onMouseButton = nullptr;
 		onMouseMove = nullptr;
+		onMouseMotion = nullptr;
+		onMouseWheel = nullptr;
+		onMouseLockChanged = nullptr;
+
+		// zamceny kurzor vratit systemu (sevreni plati pro celou plochu, ne jen
+		// okno); callbacky uz nikoho nevolaji, staci uvolnit
+		if (mouseLocked)
+		{
+			mouseLocked = false;
+			ClipCursor(nullptr);
+			ShowCursor(TRUE);
+		}
 
 		if (hwnd && hdc)
 		{
@@ -217,6 +239,30 @@ public:
 	void setMouseButtonCallback(std::function<void(Core::MouseButton, bool pressed, int x, int y)> cb) noexcept;
 	void setMouseMoveCallback(std::function<void(int x, int y)> cb) noexcept;
 
+	// Otoceni kolecka mysi (WM_MOUSEWHEEL) v jednotkach Windows, WHEEL_DELTA
+	// (120) = jedna zarazka, dopredu kladne. Hlasi se jen, kdyz je okno v
+	// popredi (Windows posila kolecko i neaktivnimu oknu pod kurzorem).
+	// Stejna pravidla vlaken jako ostatni callbacky mysi.
+	void setMouseWheelCallback(std::function<void(int delta)> cb) noexcept;
+
+	// Rozhlizeni mysi (backlog Funkce-14). Po zapnuti:
+	//  - kliknuti levym tlacitkem do klientske plochy kurzor ZAMKNE: skryje ho
+	//    a sevre do klientske plochy (ClipCursor; pri posunu, zmene velikosti
+	//    a znovuziskani fokusu se sevreni obnovi - system ho rusi napr. pri
+	//    Ctrl+Alt+Del). Toto kliknuti se hre jako stisk neohlasi.
+	//  - se zamcenym kurzorem okno hlasi pohyb mysi (raw input: counts
+	//    snimace, bez zrychleni Windows; x doprava, y dolu) callbackem
+	//    setMouseMotionCallback. Mys s absolutnimi souradnicemi (vzdalena
+	//    plocha, tablet) se nehlasi.
+	//  - ESC kurzor PUSTI a hra ho nedostane (ani jeho pusteni); dalsi ESC uz
+	//    hra dostane. Ztrata fokusu (Alt+Tab) a minimalizace ho pusti taky.
+	//  - zamceni a pusteni hlasi setMouseLockCallback.
+	// Jen jednou, po build, na vlakne okna. Selhani registrace raw inputu:
+	// std::runtime_error (chyba prostredi pri startu).
+	void enableMouseLook();
+	void setMouseMotionCallback(std::function<void(int dx, int dy)> cb) noexcept;
+	void setMouseLockCallback(std::function<void(bool locked)> cb) noexcept;
+
 	void removeOverlapProperty();
 	void resizeWindowToFillScreen();
 
@@ -305,6 +351,9 @@ private:
 
 	bool RegisterWindowClass(HINSTANCE hInstance);
 	void handleMouseButton(Core::MouseButton button, bool pressed, LPARAM lParam);
+	void lockMouse() noexcept;
+	void unlockMouse() noexcept;
+	void clipCursorToClient() const noexcept;
 	LRESULT handleMessage(UINT msg, WPARAM wParam, LPARAM lParam);
 	void setHwnd(HWND hwnd) { this->hwnd = hwnd; }
 };

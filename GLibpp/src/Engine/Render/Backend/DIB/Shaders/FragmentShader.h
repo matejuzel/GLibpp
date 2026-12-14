@@ -36,7 +36,7 @@ namespace GLibpp::Render {
     //  - per-vertex normaly a dalsi varyingy: TriangleInput je struct, pridani
     //    poli nic nerozbiji; barycentricke gradienty patri do setup()
     //    (hranove funkce e0/e1/e2 ve smycce uz JSOU barycentricke vahy)
-    //  - dalsi uniformy (cas, svetlo, textury): pridani pole do ShaderUniforms
+    //  - dalsi uniformy (cas, dalsi svetla, textury): pridani pole do ShaderUniforms
     //    je nerozbijeci zmena - struct uz tece do setup i shade
     //  - discard/alpha test: navratovy typ shade() -> maly struct {color, discard}
     //    (pozor pak na early-z: hloubka se dnes zapisuje pred shade)
@@ -67,6 +67,12 @@ namespace GLibpp::Render {
         const uint32_t* levelOffsets;
         uint32_t levelsU;
         uint32_t levelsV;
+
+        // Smer OD POVRCHU KE SVETLU ve view space, jednotkovy (DeviceContext::
+        // lightDirectionView); vychozi (0, 0, 1) = svetlo od kamery.
+        float lightX = 0.0f;
+        float lightY = 0.0f;
+        float lightZ = 1.0f;
     };
 
     // ---- pomocna matematika samplovani (spolecna vic shaderum) ----

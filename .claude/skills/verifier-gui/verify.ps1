@@ -16,7 +16,9 @@ param(
     [int]$WarmupSeconds = 6,
     # auto | dib | cuda: preda se aplikaci jako --backend a titulek se pak
     # musi s backendem shodovat (jinak FAIL); prazdne = co rika glibpp.ini
-    [ValidateSet("", "auto", "dib", "cuda")] [string]$Backend = ""
+    [ValidateSet("", "auto", "dib", "cuda")] [string]$Backend = "",
+    # dalsi argumenty programu, napr. -AppArgs "--data","E:/.../sada" (priklad Tatry)
+    [string[]]$AppArgs = @()
 )
 
 $ErrorActionPreference = "Stop"
@@ -60,8 +62,11 @@ if (-not (Test-Path $exe)) { Write-Output "FAIL: $exe neexistuje - nejdriv build
 # uklid pripadne bezici instance
 try { Stop-Process -Name $App -Force -ErrorAction Stop } catch {}
 
-if ($Backend) {
-    $p = Start-Process -FilePath $exe -WorkingDirectory $repoRoot -ArgumentList @("--backend", $Backend) -PassThru
+$launchArgs = @()
+if ($Backend) { $launchArgs += @("--backend", $Backend) }
+$launchArgs += $AppArgs
+if ($launchArgs.Count -gt 0) {
+    $p = Start-Process -FilePath $exe -WorkingDirectory $repoRoot -ArgumentList $launchArgs -PassThru
 } else {
     $p = Start-Process -FilePath $exe -WorkingDirectory $repoRoot -PassThru
 }

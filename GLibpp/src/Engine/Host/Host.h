@@ -55,6 +55,12 @@ namespace GLibpp::Host {
         bool maximized = false;
         bool hideCursor = false;
 
+        // Rozhlizeni mysi (backlog Funkce-14): kliknuti do okna kurzor zamkne
+        // a skryje, hra pak cte relativni pohyb mysi (Core::Mouse::motionX/Y,
+        // isLocked); ESC nebo prepnuti do jine aplikace ho pusti - ten ESC hra
+        // nedostane, az dalsi. Pravidla podrobne u WindowWin32::enableMouseLook.
+        bool mouseLook = false;
+
         // frekvence pevneho kroku logiky
         float logicHz = 60.0f;
 
@@ -284,6 +290,22 @@ namespace GLibpp::Host {
         window.setMouseMoveCallback([&input](int x, int y) {
             input.mouse.setPosition(x, y);
         });
+
+        window.setMouseWheelCallback([&input](int delta) {
+            input.mouse.addWheel(delta);
+        });
+
+        if (settings.mouseLook)
+        {
+            window.setMouseMotionCallback([&input](int dx, int dy) {
+                input.mouse.addMotion(dx, dy);
+            });
+            window.setMouseLockCallback([&input](bool locked) {
+                input.mouse.setLocked(locked);
+            });
+            // pri selhani vyhodi (chyba prostredi pri startu)
+            window.enableMouseLook();
+        }
 
         // pri ztrate fokusu vsechny klavesy i tlacitka mysi "pustit": jejich
         // uvolneni uz okno nedostane (vstup chodi jen aplikaci v popredi) a

@@ -23,6 +23,15 @@ namespace GLibpp::Assets {
 			msh.indexBuffer = std::move(indices);
 			return msh;
 		}
+
+		// s UV: uvs je prokladane [u0, v0, u1, v1, ...], 2 hodnoty na vrchol
+		// (konvence Mesh::uvBuffer: v = 0 je horni radek textury)
+		static Geometry::Mesh Create(std::vector<Vec4>&& positions, std::vector<uint32_t>&& indices, std::vector<float>&& uvs)
+		{
+			Geometry::Mesh msh = Create(std::move(positions), std::move(indices));
+			msh.uvBuffer = std::move(uvs);
+			return msh;
+		}
 	};
 
 	// spolecne rozhrani loaderu modelu; implementace registruje ModelImporter,

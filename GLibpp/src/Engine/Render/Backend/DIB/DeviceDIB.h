@@ -382,7 +382,7 @@ namespace GLibpp::Render {
 
             // per-draw konstanty pro shadery (obdoba GPU uniformu) - napr. pro
             // odvozeni normalizovanych souradnic obrazovky ze stredu pixelu
-            const ShaderUniforms uniforms{
+            ShaderUniforms uniforms{
                 1.0f / float(width),
                 1.0f / float(height),
                 texturePixels,
@@ -392,6 +392,8 @@ namespace GLibpp::Render {
                 levelsU,
                 levelsV
             };
+            // smer ke svetlu ve view space (SetLight; jinak od kamery)
+            ctx.lightDirectionView(uniforms.lightX, uniforms.lightY, uniforms.lightZ);
 
             // statistika trojuhelniku (FrameStats.h): lokalne, do clenu jednou za draw
             uint64_t statSubmitted = 0;

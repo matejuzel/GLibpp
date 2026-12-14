@@ -99,8 +99,107 @@ inline constexpr Core::KeyMap KEYMAP[256] =
     /* 0x58 */ Core::KEY_X,     // 'X'
     /* 0x59 */ Core::KEY_Y,     // 'Y'
     /* 0x5A */ Core::KEY_Z,     // 'Z'
+    /* 0x5B */ Core::KEY_UNKNOWN,
+    /* 0x5C */ Core::KEY_UNKNOWN,
+    /* 0x5D */ Core::KEY_UNKNOWN,
+    /* 0x5E */ Core::KEY_UNKNOWN,
+    /* 0x5F */ Core::KEY_UNKNOWN,
+    /* 0x60 */ Core::KEY_NUM0,  // VK_NUMPAD0
+    /* 0x61 */ Core::KEY_NUM1,  // VK_NUMPAD1
+    /* 0x62 */ Core::KEY_NUM2,  // VK_NUMPAD2
+    /* 0x63 */ Core::KEY_NUM3,  // VK_NUMPAD3
+    /* 0x64 */ Core::KEY_NUM4,  // VK_NUMPAD4
+    /* 0x65 */ Core::KEY_NUM5,  // VK_NUMPAD5
+    /* 0x66 */ Core::KEY_NUM6,  // VK_NUMPAD6
+    /* 0x67 */ Core::KEY_NUM7,  // VK_NUMPAD7
+    /* 0x68 */ Core::KEY_NUM8,  // VK_NUMPAD8
+    /* 0x69 */ Core::KEY_NUM9,  // VK_NUMPAD9
+    /* 0x6A */ Core::KEY_UNKNOWN,
+    /* 0x6B */ Core::KEY_PLUS,  // VK_ADD (numericke +)
+    /* 0x6C */ Core::KEY_UNKNOWN,
+    /* 0x6D */ Core::KEY_MINUS, // VK_SUBTRACT (numericke -)
+    /* 0x6E */ Core::KEY_UNKNOWN,
+    /* 0x6F */ Core::KEY_UNKNOWN,
+    /* 0x70 */ Core::KEY_UNKNOWN,
+    /* 0x71 */ Core::KEY_UNKNOWN,
+    /* 0x72 */ Core::KEY_UNKNOWN,
+    /* 0x73 */ Core::KEY_UNKNOWN,
+    /* 0x74 */ Core::KEY_UNKNOWN,
+    /* 0x75 */ Core::KEY_UNKNOWN,
+    /* 0x76 */ Core::KEY_UNKNOWN,
+    /* 0x77 */ Core::KEY_UNKNOWN,
+    /* 0x78 */ Core::KEY_UNKNOWN,
+    /* 0x79 */ Core::KEY_UNKNOWN,
+    /* 0x7A */ Core::KEY_UNKNOWN,
+    /* 0x7B */ Core::KEY_UNKNOWN,
+    /* 0x7C */ Core::KEY_UNKNOWN,
+    /* 0x7D */ Core::KEY_UNKNOWN,
+    /* 0x7E */ Core::KEY_UNKNOWN,
+    /* 0x7F */ Core::KEY_UNKNOWN,
+    /* 0x80 */ Core::KEY_UNKNOWN,
+    /* 0x81 */ Core::KEY_UNKNOWN,
+    /* 0x82 */ Core::KEY_UNKNOWN,
+    /* 0x83 */ Core::KEY_UNKNOWN,
+    /* 0x84 */ Core::KEY_UNKNOWN,
+    /* 0x85 */ Core::KEY_UNKNOWN,
+    /* 0x86 */ Core::KEY_UNKNOWN,
+    /* 0x87 */ Core::KEY_UNKNOWN,
+    /* 0x88 */ Core::KEY_UNKNOWN,
+    /* 0x89 */ Core::KEY_UNKNOWN,
+    /* 0x8A */ Core::KEY_UNKNOWN,
+    /* 0x8B */ Core::KEY_UNKNOWN,
+    /* 0x8C */ Core::KEY_UNKNOWN,
+    /* 0x8D */ Core::KEY_UNKNOWN,
+    /* 0x8E */ Core::KEY_UNKNOWN,
+    /* 0x8F */ Core::KEY_UNKNOWN,
+    /* 0x90 */ Core::KEY_UNKNOWN,
+    /* 0x91 */ Core::KEY_UNKNOWN,
+    /* 0x92 */ Core::KEY_UNKNOWN,
+    /* 0x93 */ Core::KEY_UNKNOWN,
+    /* 0x94 */ Core::KEY_UNKNOWN,
+    /* 0x95 */ Core::KEY_UNKNOWN,
+    /* 0x96 */ Core::KEY_UNKNOWN,
+    /* 0x97 */ Core::KEY_UNKNOWN,
+    /* 0x98 */ Core::KEY_UNKNOWN,
+    /* 0x99 */ Core::KEY_UNKNOWN,
+    /* 0x9A */ Core::KEY_UNKNOWN,
+    /* 0x9B */ Core::KEY_UNKNOWN,
+    /* 0x9C */ Core::KEY_UNKNOWN,
+    /* 0x9D */ Core::KEY_UNKNOWN,
+    /* 0x9E */ Core::KEY_UNKNOWN,
+    /* 0x9F */ Core::KEY_UNKNOWN,
+    /* 0xA0 */ Core::KEY_UNKNOWN,
+    /* 0xA1 */ Core::KEY_UNKNOWN,
+    /* 0xA2 */ Core::KEY_UNKNOWN,
+    /* 0xA3 */ Core::KEY_UNKNOWN,
+    /* 0xA4 */ Core::KEY_UNKNOWN,
+    /* 0xA5 */ Core::KEY_UNKNOWN,
+    /* 0xA6 */ Core::KEY_UNKNOWN,
+    /* 0xA7 */ Core::KEY_UNKNOWN,
+    /* 0xA8 */ Core::KEY_UNKNOWN,
+    /* 0xA9 */ Core::KEY_UNKNOWN,
+    /* 0xAA */ Core::KEY_UNKNOWN,
+    /* 0xAB */ Core::KEY_UNKNOWN,
+    /* 0xAC */ Core::KEY_UNKNOWN,
+    /* 0xAD */ Core::KEY_UNKNOWN,
+    /* 0xAE */ Core::KEY_UNKNOWN,
+    /* 0xAF */ Core::KEY_UNKNOWN,
+    /* 0xB0 */ Core::KEY_UNKNOWN,
+    /* 0xB1 */ Core::KEY_UNKNOWN,
+    /* 0xB2 */ Core::KEY_UNKNOWN,
+    /* 0xB3 */ Core::KEY_UNKNOWN,
+    /* 0xB4 */ Core::KEY_UNKNOWN,
+    /* 0xB5 */ Core::KEY_UNKNOWN,
+    /* 0xB6 */ Core::KEY_UNKNOWN,
+    /* 0xB7 */ Core::KEY_UNKNOWN,
+    /* 0xB8 */ Core::KEY_UNKNOWN,
+    /* 0xB9 */ Core::KEY_UNKNOWN,
+    /* 0xBA */ Core::KEY_UNKNOWN,
+    /* 0xBB */ Core::KEY_PLUS,  // VK_OEM_PLUS
+    /* 0xBC */ Core::KEY_UNKNOWN,
+    /* 0xBD */ Core::KEY_MINUS, // VK_OEM_MINUS
 
-    // Zbytek 0x5B–0xFF nastavíme na KEY_UNKNOWN
+    // Zbytek 0xBE–0xFF nastavíme na KEY_UNKNOWN
 };
 
 static_assert(sizeof(KEYMAP) / sizeof(KEYMAP[0]) == 256, "KEYMAP must have 256 entries");

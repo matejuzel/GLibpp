@@ -20,7 +20,7 @@ namespace GLibpp::Render {
     // Co slibuje:
     //  - Commandy se provadeji v poradi, v jakem jsou v seznamu. Stavove
     //    commandy (SetView, SetProjection, SetViewport, SetFramebuffer,
-    //    SetDepthbuffer, SetShader, SetTexture) meni ctx; kazde kresleni a
+    //    SetDepthbuffer, SetShader, SetTexture, SetLight) meni ctx; kazde kresleni a
     //    kazdy Clear vidi presne ten stav, ktery byl nastaven pred nim.
     //  - Kazdy DrawMesh s platnou instanci se vykresli prave jednou, s
     //    transformaci world * localTransform a s barvou sve instance.
@@ -412,6 +412,13 @@ namespace GLibpp::Render {
                 if (destination != TARGET_INVALID) r.device.targetCopyDepthGray(source, destination);
             }
 
+            static void execSetLight(DrawListReplay& r, const Cmd& c)
+            {
+                r.ctx.lightX = c.light.x;
+                r.ctx.lightY = c.light.y;
+                r.ctx.lightZ = c.light.z;
+            }
+
             using ExecuteFn = void (*)(DrawListReplay&, const Cmd&);
 
             // dispatch tabulka: index = Cmd::Kind, poradi radku musi sedet s enumem
@@ -428,6 +435,7 @@ namespace GLibpp::Render {
                 &DrawListReplay::execSetTexture,
                 &DrawListReplay::execCopyColor,
                 &DrawListReplay::execCopyDepthGray,
+                &DrawListReplay::execSetLight,
             };
             static_assert(std::size(kDispatch) == static_cast<size_t>(Cmd::Kind::Count),
                 "dispatch tabulka musi pokryvat vsechny druhy commandu");

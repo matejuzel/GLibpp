@@ -88,6 +88,9 @@ namespace GLibpp::Render {
         const uint32_t* levelOffsets = nullptr;
         uint32_t levelsU = 1, levelsV = 1;
 
+        // smer ke svetlu ve view space, jednotkovy (DeviceContext::lightDirectionView)
+        float lightX = 0.0f, lightY = 0.0f, lightZ = 1.0f;
+
         // obrys misto vyplne (shade v centroidu + 3x Bresenham, bez hloubky)
         bool wireframe = false;
 

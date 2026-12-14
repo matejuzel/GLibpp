@@ -5,13 +5,15 @@
 
 namespace GLibpp::Render {
 
-    // Ploche Lambertovo stinovani: smerove svetlo ve view space,
+    // Ploche Lambertovo stinovani: smerove svetlo,
     // intenzita = kAmbient + clamp(N.L, 0, 1) * (kDiffuse - kAmbient).
     //
     // N je normala trojuhelniku (B - A) x (C - A) ve view space - podle
     // konvence orientace (viz Mesh.h) miri z lice plochy ven. L je smer OD
-    // POVRCHU KE SVETLU. Plocha natocena licem ke svetlu je tedy plne
-    // osvetlena, plocha odvracena dostane jen ambient.
+    // POVRCHU KE SVETLU ve view space z uniformu (ShaderUniforms::lightX/Y/Z):
+    // vychozi (0, 0, 1) sviti od kamery, command SetLight ho zada ve svete a
+    // osvetleni pak na kamere nezavisi (backlog Funkce-17). Plocha natocena
+    // licem ke svetlu je plne osvetlena, plocha odvracena dostane jen ambient.
     //
     // Normala je zatim per trojuhelnik, takze cela prace probehne v setup()
     // a shade() vraci konstantu - per-pixel cena je stejna jako u ShaderSolid.
@@ -19,14 +21,9 @@ namespace GLibpp::Render {
     // vyhodnoceni do shade() nad interpolovanou normalou.
     struct ShaderLambert {
 
-        // Smer od povrchu ke svetlu, jednotkovy. Svetlo sviti od kamery: ta se
-        // ve view space diva po -Z, takze ke svetlu (ke kamere) se jde po +Z.
-        // Drive tu byl smer, kterym svetlo LETI (0,0,-1), bez otoceni znamenka
-        // ve skalarnim soucinu - svitilo se tak na odvracene plochy a demo to
-        // obchazelo obracenym vinutim meshu (backlog Chyba-8).
-        static constexpr float kLightX = 0.0f;
-        static constexpr float kLightY = 0.0f;
-        static constexpr float kLightZ = 1.0f;
+        // Pozn.: L je smer KE svetlu, ne smer, kterym svetlo leti. Drive tu
+        // byl (0,0,-1) bez otoceni znamenka - svitilo se na odvracene plochy a
+        // demo to obchazelo obracenym vinutim meshu (backlog Chyba-8).
 
         // difuzni rozsah: ambientni podlaha az plna barva
         static constexpr float kAmbient = 0.2f;
@@ -36,9 +33,9 @@ namespace GLibpp::Render {
             uint32_t shaded;
         };
 
-        static GLIB_HD TriCtx setup(const TriangleInput& tri, const ShaderUniforms&) noexcept
+        static GLIB_HD TriCtx setup(const TriangleInput& tri, const ShaderUniforms& uni) noexcept
         {
-            float dotNL = tri.nx * kLightX + tri.ny * kLightY + tri.nz * kLightZ;
+            float dotNL = tri.nx * uni.lightX + tri.ny * uni.lightY + tri.nz * uni.lightZ;
             if (dotNL < 0.0f) dotNL = 0.0f;
             if (dotNL > 1.0f) dotNL = 1.0f;
 

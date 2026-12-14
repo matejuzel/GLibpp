@@ -56,6 +56,10 @@ $framePipeline = "GLibpp\src\Engine\Render\FramePipeline.h"
 $buttonStates = "$core\Input\ButtonStates.h"
 $keyboard = "$core\Input\Keyboard\Keyboard.h"
 $mouse = "$core\Input\Mouse\Mouse.h"
+$objLoader = "GLibpp\src\Engine\Assets\ObjLoader.cpp"
+$deviceContext = "GLibpp\src\Engine\Render\Backend\Common\DeviceContext.h"
+$texturedLit = "GLibpp\src\Engine\Render\Backend\DIB\Shaders\ShaderTexturedLit.h"
+$fragmentShader = "GLibpp\src\Engine\Render\Backend\DIB\Shaders\FragmentShader.h"
 $controllerState = "$core\Input\Controller\ControllerState.h"
 $axisMapping = "$core\Input\Controller\AxisMapping.h"
 $wheelProfiles = "$core\Input\Controller\WheelProfiles.h"
@@ -426,8 +430,8 @@ $mutations = @(
 
     # puvodni chyba doslova: smer, kterym svetlo leti, misto smeru ke svetlu
     @{ Name = "Lambert: sviti se na odvracene plochy"; File = $lambert; Edits = @(
-        @{ Old = 'static constexpr float kLightZ = 1.0f;'
-           New = 'static constexpr float kLightZ = -1.0f;' }) },
+        @{ Old = 'float dotNL = tri.nx * uni.lightX + tri.ny * uni.lightY + tri.nz * uni.lightZ;'
+           New = 'float dotNL = -(tri.nx * uni.lightX + tri.ny * uni.lightY + tri.nz * uni.lightZ);' }) },
 
     # ---- zarizeni DIB: cela cesta mesh -> pixely (test_device.cpp) ----
 
@@ -934,6 +938,101 @@ $mutations = @(
         @{ Old = 'm_previousY = m_y;'
            New = '' }) },
 
+    # rozhlizeni mysi a kolecko (Funkce-14)
+    @{ Name = "mys: relativni pohyb se mezi kroky nenuluje"; File = $mouse; Edits = @(
+        @{ Old = 'm_motionX = m_rawMotionX.exchange(0, std::memory_order_relaxed);'
+           New = 'm_motionX = m_rawMotionX.load(std::memory_order_relaxed);' }) },
+
+    @{ Name = "mys: relativni pohyb bere jen posledni hlaseni"; File = $mouse; Edits = @(
+        @{ Old = 'm_rawMotionX.fetch_add(dx, std::memory_order_relaxed);'
+           New = 'm_rawMotionX.store(dx, std::memory_order_relaxed);' }) },
+
+    @{ Name = "mys: svisly relativni pohyb se bere z vodorovneho"; File = $mouse; Edits = @(
+        @{ Old = 'm_rawMotionY.fetch_add(dy, std::memory_order_relaxed);'
+           New = 'm_rawMotionY.fetch_add(dx, std::memory_order_relaxed);' }) },
+
+    @{ Name = "mys: kolecko se neprevadi na zarazky"; File = $mouse; Edits = @(
+        @{ Old = 'exchange(0, std::memory_order_relaxed)) / kWheelDelta;'
+           New = 'exchange(0, std::memory_order_relaxed));' }) },
+
+    @{ Name = "mys: zamceni se v kroku nezmrazi"; File = $mouse; Edits = @(
+        @{ Old = 'm_locked = m_rawLocked.load(std::memory_order_acquire);'
+           New = '' }) },
+
+    # svetlo ve svete (SetLight, Funkce-17)
+    @{ Name = "svetlo: prehrani SetLight ignoruje"; File = $submit; Edits = @(
+        @{ Old = 'r.ctx.lightY = c.light.y;'
+           New = '' }) },
+
+    @{ Name = "svetlo: draw list prohodi slozky smeru"; File = $drawCommand; Edits = @(
+        @{ Old = 'c->light = { towardLight.x, towardLight.y, towardLight.z };'
+           New = 'c->light = { towardLight.x, towardLight.z, towardLight.y };' }) },
+
+    @{ Name = "svetlo: smer se neotoci do view space"; File = $deviceContext; Edits = @(
+        @{ Old = 'const Vec4 v = view * Vec4(lightX, lightY, lightZ, 0.0f);'
+           New = 'const Vec4 v = Vec4(lightX, lightY, lightZ, 0.0f);' }) },
+
+    @{ Name = "svetlo: posun kamery meni smer svetla"; File = $deviceContext; Edits = @(
+        @{ Old = 'const Vec4 v = view * Vec4(lightX, lightY, lightZ, 0.0f);'
+           New = 'const Vec4 v = view * Vec4(lightX, lightY, lightZ, 1.0f);' }) },
+
+    @{ Name = "svetlo: smer se nenormalizuje"; File = $deviceContext; Edits = @(
+        @{ Old = 'const float inv = 1.0f / std::sqrt(sx * sx + sy * sy + sz * sz);'
+           New = 'const float inv = 1.0f;' }) },
+
+    @{ Name = "svetlo: NaN projde do shaderu"; File = $deviceContext; Edits = @(
+        @{ Old = 'if (!(std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z))) return;'
+           New = '' }) },
+
+    @{ Name = "svetlo: dlouhy vektor se pred kvadratem neskaluje"; File = $deviceContext; Edits = @(
+        @{ Old = 'const float sx = v.x / m, sy = v.y / m, sz = v.z / m;'
+           New = 'const float sx = v.x, sy = v.y, sz = v.z;' }) },
+
+    @{ Name = "svetlo: Lambert sviti dal od kamery"; File = $lambert; Edits = @(
+        @{ Old = 'float dotNL = tri.nx * uni.lightX + tri.ny * uni.lightY + tri.nz * uni.lightZ;'
+           New = 'float dotNL = tri.nz;' }) },
+
+    @{ Name = "svetlo: TexturedLit sviti dal od kamery"; File = $texturedLit; Edits = @(
+        @{ Old = 'float dotNL = tri.nx * uni.lightX'
+           New = 'float dotNL = 0.0f * uni.lightX' }) },
+
+    @{ Name = "svetlo: DIB svetlo do uniformu nepreda"; File = $deviceDib; Edits = @(
+        @{ Old = 'ctx.lightDirectionView(uniforms.lightX, uniforms.lightY, uniforms.lightZ);'
+           New = '' }) },
+
+    @{ Name = "svetlo: vychozi uniform nesviti od kamery"; File = $fragmentShader; Edits = @(
+        @{ Old = 'float lightZ = 1.0f;'
+           New = 'float lightZ = 0.0f;' }) },
+
+    # OBJ s texturovacimi souradnicemi (Funkce-13)
+    @{ Name = "obj: v z vt se neotoci"; File = $objLoader; Edits = @(
+        @{ Old = 'uvs.push_back(1.0f - v);'
+           New = 'uvs.push_back(v);' }) },
+
+    @{ Name = "obj: obecna cesta bere vt podle indexu pozice"; File = $objLoader; Edits = @(
+        @{ Old = 'outUvs.push_back(uvs[2 * size_t(c.uv)]);'
+           New = 'outUvs.push_back(uvs[2 * size_t(c.position)]);' }) },
+
+    @{ Name = "obj: dvojice (v, vt) se nerozlisuji podle vt"; File = $objLoader; Edits = @(
+        @{ Old = 'const uint64_t key = (static_cast<uint64_t>(c.position) << 32) | c.uv;'
+           New = 'const uint64_t key = static_cast<uint64_t>(c.position);' }) },
+
+    @{ Name = "obj: rychla cesta bez kontroly shody indexu"; File = $objLoader; Edits = @(
+        @{ Old = 'sameIndex = corners[i].position == corners[i].uv;'
+           New = 'sameIndex = true;' }) },
+
+    @{ Name = "obj: smichane facy s vt a bez nej projdou"; File = $objLoader; Edits = @(
+        @{ Old = 'fail("facy s vt a bez vt nejdou smichat", lineNo);'
+           New = ';' }) },
+
+    @{ Name = "obj: vt bez v se odmitne"; File = $objLoader; Edits = @(
+        @{ Old = 'float v = vToken.empty() ? 0.0f : parseFloat(vToken, lineNo);'
+           New = 'float v = parseFloat(vToken, lineNo);' }) },
+
+    @{ Name = "obj: fac s vt jen u nekterych rohu projde"; File = $objLoader; Edits = @(
+        @{ Old = 'if (withUv != 0 && withUv != face.size()) fail("fac ma vt jen u nekterych rohu", lineNo);'
+           New = '' }) },
+
     @{ Name = "mys: zaporna svisla poloha prepise vodorovnou"; File = $mouse; Edits = @(
         @{ Old = '| static_cast<uint32_t>(y);'
            New = '| static_cast<uint64_t>(y);' }) },
@@ -1125,6 +1224,18 @@ $mutations = @(
                 try { m_sink(record.level, std::string_view(line, formatLogLine(record, line))); }
                 catch (...) { while (m_buffer.pop(record)) {} }
             }' }) },
+    @{ Name = "klavesy: numericke plus vede na minus"; File = $keymapWin32; Edits = @(
+        @{ Old = '/* 0x6B */ Core::KEY_PLUS,'
+           New = '/* 0x6B */ Core::KEY_MINUS,' }) },
+
+    @{ Name = "klavesy: numericka 4 vede na 6"; File = $keymapWin32; Edits = @(
+        @{ Old = '/* 0x64 */ Core::KEY_NUM4,'
+           New = '/* 0x64 */ Core::KEY_NUM6,' }) },
+
+    @{ Name = "klavesy: minus z hlavni casti chybi"; File = $keymapWin32; Edits = @(
+        @{ Old = '/* 0xBD */ Core::KEY_MINUS,'
+           New = '/* 0xBD */ Core::KEY_UNKNOWN,' }) },
+
     @{ Name = "klavesy: Q vede na jinou klavesu"; File = $keymapWin32; Edits = @(
         @{ Old = '/* 0x51 */ Core::KEY_Q,'
            New = '/* 0x51 */ Core::KEY_P,' }) },

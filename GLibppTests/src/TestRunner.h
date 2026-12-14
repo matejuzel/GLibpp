@@ -40,6 +40,7 @@ namespace GLibppTests {
     void runRasterizerTests();
     void runMathTests();
     void runMeshFactoryTests();
+    void runObjLoaderTests();
     void runShaderTests();
     void runTextureTests();
     void runClippingTests();
