@@ -1,7 +1,8 @@
 # Nahradni kontrola prekladu CUDA vetve na stroji BEZ CUDA toolkitu.
 #
-# Soubory, ktere GLibpp.vcxproj preklada jen s toolkitem (podmineny ItemGroup,
-# polozky ClCompile - dnes tri kontroly explicitni instanciaci), se tu prelozi
+# Soubory, ktere se prekladaji jen s toolkitem (ClCompile z GlibCuda.targets
+# a z podmineneho ItemGroup v GLibpp.vcxproj - dnes tri kontroly explicitni
+# instanciaci), se tu prelozi
 # s DeviceDIB dosazenym misto DeviceCUDA. Overi to sablony enginu (Renderer,
 # FramePipeline, Host::run) a hru dema proti rozhrani zarizeni - NE kod CUDA
 # backendu samotneho (DeviceCUDA.h, .cu). Skutecny preklad jde jen na stroji
@@ -29,24 +30,44 @@ foreach ($m in [regex]::Matches($props, '\$\(GlibSrc\)([^<;]*)</GlibEngineInclud
     $dirs += ("GLibpp\src" + $m.Groups[1].Value)
 }
 if ($dirs.Count -lt 5) { Write-Output "FAIL: v Directory.Build.props se nenasel seznam slozek enginu"; exit 1 }
-$dirs += "GLibpp\src\App"
-$include = ($dirs | Where-Object { $_ -notmatch 'Backend\\CUDA$' } | ForEach-Object { "/I `"$_`"" }) -join " "
+# kontroly enginu (sdilene - preklada je i krychle, ktera src\App na ceste nema)
+# jen se slozkami enginu; kontrola dema i se slozkou aplikace
+$engineDirs = @($dirs | Where-Object { $_ -notmatch 'Backend\\CUDA$' })
+$includeEngine = ($engineDirs | ForEach-Object { "/I `"$_`"" }) -join " "
+$includeApp = (($engineDirs + "GLibpp\src\App") | ForEach-Object { "/I `"$_`"" }) -join " "
 
-# soubory z podmineneho ItemGroup pro CUDA, ktere preklada cl (ne nvcc)
+# soubory, ktere s toolkitem preklada cl (ne nvcc): kontroly enginu ze
+# sdileneho GlibCuda.targets a kontrola dema z podmineneho ItemGroup
+# v GLibpp.vcxproj (backlog Build-12). Cesty relativne ke GLibpp\.
+$files = @()   # polozky: cesta relativne ke GLibpp\ a zda patri aplikaci (src\App na ceste)
+$targets = [System.IO.File]::ReadAllText((Join-Path $repoRoot "GlibCuda.targets"))
+$srcDef = [regex]::Match($targets, '<GlibCudaSrc>\$\(MSBuildThisFileDirectory\)GLibpp\\([^<]+)</GlibCudaSrc>')
+if (-not $srcDef.Success) { Write-Output "FAIL: v GlibCuda.targets se nenasla definice GlibCudaSrc (`$(MSBuildThisFileDirectory)GLibpp\...)"; exit 1 }
+$engineCount = 0
+foreach ($m in [regex]::Matches($targets, '<ClCompile Include="\$\(GlibCudaSrc\)\\([^"]+)"')) {
+    $files += [pscustomobject]@{ Path = ($srcDef.Groups[1].Value + "\" + $m.Groups[1].Value); App = $false }
+    $engineCount++
+}
+if ($engineCount -eq 0) { Write-Output "FAIL: v GlibCuda.targets neni zadna kontrola enginu (ClCompile Include=`"`$(GlibCudaSrc)\...`")"; exit 1 }
 $vcxproj = [System.IO.File]::ReadAllText((Join-Path $repoRoot "GLibpp\GLibpp.vcxproj"))
 $group = [regex]::Match($vcxproj, '(?s)<ItemGroup Condition="[^"]*GlibHasCuda[^"]*">(.*?)</ItemGroup>')
-if (-not $group.Success) { Write-Output "FAIL: v GLibpp.vcxproj se nenasel podmineny ItemGroup pro CUDA"; exit 1 }
-$files = @([regex]::Matches($group.Groups[1].Value, '<ClCompile Include="([^"]+)"') | ForEach-Object { $_.Groups[1].Value })
-if ($files.Count -eq 0) { Write-Output "FAIL: v ItemGroup pro CUDA neni zadny ClCompile"; exit 1 }
+if (-not $group.Success) { Write-Output "FAIL: v GLibpp.vcxproj se nenasel podmineny ItemGroup s kontrolou dema pro CUDA"; exit 1 }
+foreach ($m in [regex]::Matches($group.Groups[1].Value, '<ClCompile Include="([^"]+)"')) {
+    $files += [pscustomobject]@{ Path = $m.Groups[1].Value; App = $true }
+}
 
 $outDir = Join-Path $repoRoot "work\cuda-nahrada"
 New-Item -ItemType Directory -Force $outDir | Out-Null
 $utf8Bom = New-Object System.Text.UTF8Encoding $true
 $failed = 0
 
-foreach ($f in $files) {
+foreach ($item in $files) {
+    $f = $item.Path
+    $include = if ($item.App) { $includeApp } else { $includeEngine }
     $name = [System.IO.Path]::GetFileNameWithoutExtension($f)
-    $source = [System.IO.File]::ReadAllText((Join-Path $repoRoot ("GLibpp\" + $f)))
+    $fullPath = Join-Path $repoRoot ("GLibpp\" + $f)
+    if (-not (Test-Path $fullPath)) { $failed++; Write-Output "FAIL  $f neexistuje"; continue }
+    $source = [System.IO.File]::ReadAllText($fullPath)
     if ($source -notmatch "DeviceCUDA") { Write-Output "POZOR: $f neobsahuje DeviceCUDA - neni co dosazovat"; }
     $standin = Join-Path $outDir "$name.cpp"
     [System.IO.File]::WriteAllText($standin, $source.Replace("DeviceCUDA", "DeviceDIB"), $utf8Bom)

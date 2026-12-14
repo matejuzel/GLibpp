@@ -400,20 +400,8 @@
     </ClInclude>
   </ItemGroup>
   <ItemGroup>
-    <CudaCompile Include="src\Engine\Render\Backend\CUDA\CudaDiag.cu">
-      <Filter>Zdrojové soubory\Engine\Render\Backend\CUDA</Filter>
-    </CudaCompile>
-    <CudaCompile Include="src\Engine\Render\Backend\CUDA\RasterizerCUDA.cu">
-      <Filter>Zdrojové soubory\Engine\Render\Backend\CUDA</Filter>
-    </CudaCompile>
-    <ClCompile Include="src\Engine\Render\Backend\CUDA\InstantiateCUDA.cpp">
-      <Filter>Zdrojové soubory\Engine\Render\Backend\CUDA</Filter>
-    </ClCompile>
     <ClCompile Include="src\App\DemoGameCUDA.cpp">
       <Filter>Zdrojové soubory\App</Filter>
-    </ClCompile>
-    <ClCompile Include="src\Engine\Host\InstantiateHostCUDA.cpp">
-      <Filter>Zdrojové soubory\Engine\Host</Filter>
     </ClCompile>
   </ItemGroup>
 </Project>

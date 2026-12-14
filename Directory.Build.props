@@ -12,7 +12,9 @@
     - spolecne volby prekladace a linkeru pro x64
     - toolset
   Co zustava v projektech: seznam souboru, vlastni slozky s hlavickami (aplikace
-  si pridava src\App, testy svuj src) a u GLibpp cela cast pro CUDA.
+  si pridava src\App, testy svuj src), u GLibpp vlastni kontrola DemoGameCUDA.cpp.
+  CUDA cast buildu je opt-in v GlibCuda.props / GlibCuda.targets (Build-12) -
+  projekt, ktery ji chce, je importuje sam.
 
   Pridani slozky do enginu = jeden radek v GlibEngineIncludeDirs nize.
 

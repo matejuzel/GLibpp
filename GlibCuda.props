@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  CUDA cast buildu GLibpp - prvni pulka (backlog Build-12). Projekt, ktery
+  chce CUDA backend, si ji zapne sam (opt-in) dvema radky:
+
+    <ImportGroup Label="ExtensionSettings">
+      <Import Project="<cesta do korene repa>\GlibCuda.props" />
+    </ImportGroup>
+    ...
+    <ImportGroup Label="ExtensionTargets">
+      <Import Project="<cesta do korene repa>\GlibCuda.targets" />
+    </ImportGroup>
+
+  Misto importu nejde zmenit: CUDA integrace Visual Studia (CUDA 13.1.props)
+  musi prijit az po Microsoft.Cpp.props a jeji .targets az po
+  Microsoft.Cpp.targets. Proto to neni v Directory.Build.props, ktery se
+  nacita moc brzy - a testy CUDA nepotrebuji.
+
+  Na stroji bez toolkitu se nezmeni nic: GlibHasCuda = false, zadny import,
+  zadne soubory navic, makro GLIB_HAS_CUDA nedefinovane - projekt se prelozi
+  jen s DIB a Host::runWithBackend nabidne jen DIB.
+-->
+<Project>
+
+  <PropertyGroup Label="CudaDetection">
+    <!-- detekce CUDA: stavi se s CUDA jen kdyz existuje VS integrace (props v BuildCustomizations)
+         I toolkit (env promenna CUDA_PATH_V13_1). Obe podminky nutne: samotne props mohou prezit
+         odinstalaci toolkitu, samotna env promenna bez props by shodila import (MSB4019).
+         Prepis z prikazove radky: -p:GlibHasCuda=false simuluje stroj bez toolkitu. -->
+    <GlibCudaPropsPath>$(VCTargetsPath)\BuildCustomizations\CUDA 13.1.props</GlibCudaPropsPath>
+    <GlibHasCuda Condition="'$(GlibHasCuda)' == '' And Exists('$(GlibCudaPropsPath)') And '$(CUDA_PATH_V13_1)' != ''">true</GlibHasCuda>
+    <GlibHasCuda Condition="'$(GlibHasCuda)' == ''">false</GlibHasCuda>
+  </PropertyGroup>
+
+  <Import Project="$(GlibCudaPropsPath)" Condition="'$(GlibHasCuda)' == 'true' And '$(Platform)' == 'x64'" />
+
+</Project>

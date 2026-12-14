@@ -127,13 +127,10 @@
     <ClInclude Include="src\Platform\Win32\WindowWin32.h" />
     <ClInclude Include="src\Engine\Core\TimeManager.h" />
   </ItemGroup>
-  <!-- CUDA zdrojaky - kompiluji se jen s toolkitem na stroji (viz PropertyGroup CudaDetection) -->
+  <!-- kontrola prekladu dema pro CUDA - jen s toolkitem. Kernely, kontroly
+       enginu a nastaveni CUDA prinasi GlibCuda.props/.targets (Build-12). -->
   <ItemGroup Condition="'$(GlibHasCuda)' == 'true' And '$(Platform)' == 'x64'">
-    <CudaCompile Include="src\Engine\Render\Backend\CUDA\CudaDiag.cu" />
-    <CudaCompile Include="src\Engine\Render\Backend\CUDA\RasterizerCUDA.cu" />
-    <ClCompile Include="src\Engine\Render\Backend\CUDA\InstantiateCUDA.cpp" />
     <ClCompile Include="src\App\DemoGameCUDA.cpp" />
-    <ClCompile Include="src\Engine\Host\InstantiateHostCUDA.cpp" />
   </ItemGroup>
   <PropertyGroup Label="Globals">
     <VCProjectVersion>17.0</VCProjectVersion>
@@ -170,17 +167,9 @@
     <CharacterSet>Unicode</CharacterSet>
   </PropertyGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
-  <PropertyGroup Label="CudaDetection">
-    <!-- detekce CUDA: stavi se s CUDA jen kdyz existuje VS integrace (props v BuildCustomizations)
-         I toolkit (env promenna CUDA_PATH_V13_1). Obe podminky nutne: samotne props mohou prezit
-         odinstalaci toolkitu, samotna env promenna bez props by shodila import (MSB4019).
-         Prepis z prikazove radky: -p:GlibHasCuda=false simuluje stroj bez toolkitu. -->
-    <GlibCudaPropsPath>$(VCTargetsPath)\BuildCustomizations\CUDA 13.1.props</GlibCudaPropsPath>
-    <GlibHasCuda Condition="'$(GlibHasCuda)' == '' And Exists('$(GlibCudaPropsPath)') And '$(CUDA_PATH_V13_1)' != ''">true</GlibHasCuda>
-    <GlibHasCuda Condition="'$(GlibHasCuda)' == ''">false</GlibHasCuda>
-  </PropertyGroup>
   <ImportGroup Label="ExtensionSettings">
-    <Import Project="$(GlibCudaPropsPath)" Condition="'$(GlibHasCuda)' == 'true' And '$(Platform)' == 'x64'" />
+    <!-- CUDA cast buildu (detekce toolkitu, integrace VS) - sdilena, opt-in (Build-12) -->
+    <Import Project="..\GlibCuda.props" />
   </ImportGroup>
   <ImportGroup Label="Shared">
   </ImportGroup>
@@ -231,42 +220,9 @@
       <AdditionalIncludeDirectories>$(GlibAppIncludeDirs);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
   </ItemDefinitionGroup>
-  <!-- CUDA nastaveni - plati jen s toolkitem; GLIB_HAS_CUDA vidi C++ kod (Host::runWithBackend pak smi vybrat i CUDA) -->
-  <ItemDefinitionGroup Condition="'$(GlibHasCuda)' == 'true' And '$(Configuration)|$(Platform)'=='Debug|x64'">
-    <ClCompile>
-      <PreprocessorDefinitions>GLIB_HAS_CUDA;%(PreprocessorDefinitions)</PreprocessorDefinitions>
-    </ClCompile>
-    <CudaCompile>
-      <!-- RTX 5070 Ti = compute capability 12.0; jediny stroj projektu, PTX pro nizsi arch nepribalujeme -->
-      <CodeGeneration>compute_120,sm_120</CodeGeneration>
-      <!-- nvcc defaultuje na C++17; engine hlavicky jsou C++20. expt-relaxed-constexpr kvuli
-           constexpr clenum (Color) volanym z device kodu. Bez use_fast_math - determinismus
-           vypoctu hloubky mezi prepass a shade kernelem na nem zavisi. -->
-      <AdditionalOptions>-std=c++20 --expt-relaxed-constexpr %(AdditionalOptions)</AdditionalOptions>
-      <!-- /utf-8 se do host kompilatoru nededi z ClCompile - repo je UTF-8 s BOM -->
-      <AdditionalCompilerOptions>/utf-8</AdditionalCompilerOptions>
-      <!-- -G (device debug) je default pro Debug, ale znici vykon ~10x (FPS gate verifier-gui
-           + riziko 2s WDDM TDR); pro krokovani kernelu v Nsight docasne prepnout na true -->
-      <GPUDebugInfo>false</GPUDebugInfo>
-      <GenerateLineInfo>true</GenerateLineInfo>
-      <Defines>GLIB_HAS_CUDA;%(Defines)</Defines>
-    </CudaCompile>
-  </ItemDefinitionGroup>
-  <ItemDefinitionGroup Condition="'$(GlibHasCuda)' == 'true' And '$(Configuration)|$(Platform)'=='Release|x64'">
-    <ClCompile>
-      <PreprocessorDefinitions>GLIB_HAS_CUDA;%(PreprocessorDefinitions)</PreprocessorDefinitions>
-    </ClCompile>
-    <CudaCompile>
-      <CodeGeneration>compute_120,sm_120</CodeGeneration>
-      <AdditionalOptions>-std=c++20 --expt-relaxed-constexpr %(AdditionalOptions)</AdditionalOptions>
-      <AdditionalCompilerOptions>/utf-8</AdditionalCompilerOptions>
-      <GenerateLineInfo>true</GenerateLineInfo>
-      <!-- NDEBUG neprijde do nvcc host casti z /MD automaticky - bez nej by v Release zustaly zive asserty -->
-      <Defines>GLIB_HAS_CUDA;NDEBUG;%(Defines)</Defines>
-    </CudaCompile>
-  </ItemDefinitionGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">
-    <Import Project="$(VCTargetsPath)\BuildCustomizations\CUDA 13.1.targets" Condition="'$(GlibHasCuda)' == 'true' And '$(Platform)' == 'x64'" />
+    <!-- kernely, kontroly enginu, GLIB_HAS_CUDA, nastaveni nvcc (Build-12) -->
+    <Import Project="..\GlibCuda.targets" />
   </ImportGroup>
 </Project>

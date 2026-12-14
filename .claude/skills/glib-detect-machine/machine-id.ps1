@@ -34,7 +34,7 @@ $fp = [ordered]@{
     vulkanSdk    = $env:VULKAN_SDK
 }
 
-# ---- 2) detekce CUDA presne jako vcxproj (PropertyGroup CudaDetection) ----
+# ---- 2) detekce CUDA presne jako GlibCuda.props (PropertyGroup CudaDetection) ----
 # GlibHasCuda == true  <=>  existuje "CUDA 13.1.props" v BuildCustomizations
 #                           A  CUDA_PATH_V13_1 je neprazdna. Obe podminky nutne.
 

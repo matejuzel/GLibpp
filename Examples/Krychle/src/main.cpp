@@ -23,7 +23,8 @@
 //   - uloziste assetu (Assets::ResourceManager) a MeshFactory
 //   - draw list (Render::DrawList)
 //   - matematika (Mtx4, Vec4, Quaternion) a kamera (Geometry::Camera)
-//   - nastaveni prekladu: projekt zadne vlastni nema (Directory.Build.props)
+//   - nastaveni prekladu: projekt zadne vlastni nema (Directory.Build.props);
+//     CUDA backend importem GlibCuda.props / .targets (Build-12)
 //
 // ---------------------------------------------------------------------------
 // CO KRYCHLE MUSELA OBEJIT  (zadani pro dalsi polozky backlogu)
@@ -33,13 +34,7 @@
 //     sekundu pise statistiky pevnym formatem, ve kterem pro nej neni misto,
 //     takze "Krychle" je videt jen prvni sekundu. -> Engine-7.
 //
-//  2. Krychle bezi jen na DIB. Backend vybira pri startu engine
-//     (Host::runWithBackend, auto), ale cela cast buildu pro CUDA je jen
-//     v GLibpp.vcxproj, takze CUDA v teto binarce neni a auto vybere DIB
-//     (titulek "[DIB · auto]"). -> presunout CUDA cast buildu do sdileneho
-//     nastaveni (backlog, navazuje na Engine-15).
-//
-//  3. Ktere .cpp enginu je potreba prelozit (Mtx4, Vec4, Mesh, MeshFactory,
+//  2. Ktere .cpp enginu je potreba prelozit (Mtx4, Vec4, Mesh, MeshFactory,
 //     WindowWin32, ControllerDirectInput), musi klient vedet a vypsat ve svem
 //     projektu. ControllerDirectInput (herni volant, s knihovnami dinput8 a
 //     dxguid) se preklada a linkuje, i kdyz ho krychle nepouziva - Host.h
@@ -232,7 +227,7 @@ int main()
         settings.height = 600;
         settings.title = "Krychle";
 
-        // backend vybere engine (auto: nejlepsi, ktery je v binarce, bod 2)
+        // backend vybere engine (auto: s CUDA toolkitem CUDA, jinak DIB)
         Host::runWithBackend(game, settings, Host::BackendRequest::Auto);
     }
     catch (const std::exception& error)
