@@ -52,16 +52,23 @@ namespace GLibpp::Render {
     static_assert(sizeof(DrawEntryCUDA) % 16 == 0, "radek tabulky musi zustat 16B zarovnany");
 
     // Kapacita hlavniho seznamu velkych trojuhelniku v polozkach (polozka =
-    // jeden blok prace, 3x uint32). Kdyz nestaci, trojuhelniky jdou do
-    // zalozniho seznamu, ktery ma misto pro kazdy trojuhelnik davky - kresli
-    // se pak pomaleji, ale neztrati se.
-    constexpr uint32_t kLargeListPrimaryCap = 131072;
+    // jeden blok prace, 3x uint32) pro davku o triCount trojuhelnicich: zaklad
+    // plus jedna polozka na trojuhelnik davky - seznam je jeden pro celou
+    // davku (napr. cely teren snimku), ne pro jedno vykresleni. Kdyz nestaci,
+    // trojuhelniky jdou do zalozniho seznamu, ktery ma misto pro kazdy
+    // trojuhelnik davky - kresli se pak pomaleji (jeden blok na trojuhelnik),
+    // ale neztrati se.
+    constexpr uint32_t kLargeListPrimaryBase = 131072;
+    constexpr size_t largeListPrimaryCap(uint32_t triCount) noexcept
+    {
+        return size_t(kLargeListPrimaryBase) + size_t(triCount);
+    }
 
     // kolik uint32 musi mit DrawBatchParamsCUDA::largeItems pro davku o
-    // triCount trojuhelnicich
+    // triCount trojuhelnicich (hlavni + zalozni seznam)
     constexpr size_t largeListWords(uint32_t triCount) noexcept
     {
-        return size_t(3) * (size_t(kLargeListPrimaryCap) + size_t(triCount));
+        return size_t(3) * (largeListPrimaryCap(triCount) + size_t(triCount));
     }
 
     // Parametry jedne davky vykresleni: radky tabulky a to, co maji vsechny

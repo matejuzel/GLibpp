@@ -288,7 +288,8 @@ namespace GLibpp::Render {
         // (i na GPU), takze po zapnuti se pocita od nuly. Backend, ktery
         // pocitat neumi, vraci nuly vzdy.
         // Cena: DIB pricita ve smycce, kde o orezu stejne rozhoduje; CUDA
-        // spousti na kazdy draw maly kernel navic a v present cte jedno cislo.
+        // spousti na kazdou davku vykresleni maly kernel navic a v present
+        // cte jedno cislo.
         // Vola se z render vlakna.
         void frameStatsEnable(bool on) noexcept
         {

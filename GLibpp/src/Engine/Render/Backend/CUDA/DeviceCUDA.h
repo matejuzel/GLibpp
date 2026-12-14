@@ -75,7 +75,7 @@ namespace GLibpp::Render {
         CudaBuffer<float> dClipPos;     // 4 floaty/vrchol (clip space, vstup clipperu)
         CudaBuffer<uint8_t> dOutcode;   // poloha vrcholu vuci frustumu (viz clipOutcode)
 
-        // seznamy velkych a orezavanych trojuhelniku jednoho draw (plni a ctou
+        // seznamy velkych a orezavanych trojuhelniku jedne davky (plni a ctou
         // je kernely, viz DrawBatchParamsCUDA::largeItems) a jejich pocitadla
         CudaBuffer<uint32_t> dLargeItems;
         uint32_t* dLargeCount = nullptr;
@@ -107,7 +107,11 @@ namespace GLibpp::Render {
         // Do davky jde jen vypln s hloubkou (o viditelnosti rozhoduje hloubka,
         // poradi radku je jedno). Vykresleni bez hloubky a obrys zavisi na
         // poradi, takze tvori davku samy (instance jednoho draw spolu, jako
-        // driv).
+        // driv). PRIJATA ODCHYLKA: dve vykresleni s bitove stejnou hloubkou
+        // v tomze pixelu (tentyz mesh se stejnou transformaci podruhe) si v
+        // jedne davce pixel rozdeli nahodne - driv vyhralo pozdejsi. Dnes to
+        // zadny klient nedela; deterministicke pravidlo by stalo atomicMin
+        // nad dvojici (z, radek).
         //
         // Obe pole areny se alokuji JEDNOU v konstruktoru: rust za behu by
         // znamenal cudaFree pod bezicimi kernely. Pinned strana se nesmi
@@ -115,7 +119,11 @@ namespace GLibpp::Render {
         // presentImpl po cudaStreamSynchronize (frame fence). Pri preteceni v
         // jednom snimku se fence vynuti (korektnost pred rychlosti).
         static constexpr uint32_t kEntryArenaSlots = 16384;        // ~3,5 MB device + pinned
-        static constexpr uint32_t kBatchVertexBudget = 4u << 20;   // vrcholu scratche na davku
+        // Rozpocet davky: scratch ~45 B na vrchol a seznamy velkych ~24 B na
+        // trojuhelnik rostou s celou davkou. Mesh vetsi nez rozpocet jde jako
+        // davka sam (nic se nezahodi).
+        static constexpr uint32_t kBatchVertexBudget = 4u << 20;   // vrcholu na davku
+        static constexpr uint32_t kBatchTriBudget = 8u << 20;      // trojuhelniku na davku
 
         DrawEntryCUDA* dEntries = nullptr;    // device kopie, ze ktere ctou kernely
         DrawEntryCUDA* hEntries = nullptr;    // pinned staging, ktery plni host
@@ -393,7 +401,6 @@ namespace GLibpp::Render {
             const MeshRangeCUDA& range = registry.meshRanges[h.index];
             if (!range.valid || range.generation != h.generation) return;
             if (range.vertexCount == 0 || range.indexCount < 3) return;
-            if (range.vertexCount > kBatchVertexBudget) return;   // mesh vetsi nez cela davka
 
             if (!registry.targets.isValid(ctx.framebufferHandle)) return;
             Target& target = registry.targets.get(ctx.framebufferHandle);
@@ -481,7 +488,9 @@ namespace GLibpp::Render {
 
             for (uint32_t i = 0; i < count; ++i)
             {
-                if (batch.count != 0 && batch.vertices + range.vertexCount > kBatchVertexBudget) flushDraws();
+                if (batch.count != 0 && (batch.vertices + range.vertexCount > kBatchVertexBudget
+                                         || batch.tris + range.indexCount / 3 > kBatchTriBudget))
+                    flushDraws();
 
                 // arena muze pri preteceni davku odeslat (a vynulovat) - davka
                 // musi zustat souvisla, proto se otevira az po rezervaci
@@ -682,7 +691,7 @@ namespace GLibpp::Render {
         // (present pocitadlo cte a nuluje jen se zapnutou statistikou)
         void frameStatsResetImpl() noexcept
         {
-            flushDraws();   // otevrena davka patri do pocitani pred prepnutim
+            flushDraws();   // odeslat, at reset vynuluje i jeji pocitadlo na GPU
             frameStats = FrameStats{};
             if (deviceBroken || !dTriDrawn) return;
             if (!cudaCheck(cudaMemsetAsync(dTriDrawn, 0, sizeof(unsigned long long), stream),

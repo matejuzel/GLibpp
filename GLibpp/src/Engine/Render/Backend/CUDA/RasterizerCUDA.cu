@@ -206,7 +206,7 @@ namespace GLibpp::Render {
 
             // Seznamy trojuhelniku pro blokovy kernel (velke a orezavane), viz
             // largeAppend: hlavni (kapacita largeCap polozek) a zalozni (misto
-            // pro kazdy trojuhelnik draw). Pocty jsou v device pameti
+            // pro kazdy trojuhelnik davky). Pocty jsou v device pameti
             // (largeCount[0] hlavni, [1] zalozni), hostitel je nemusi cist zpet.
             uint32_t* largeCount;
             uint32_t* largeItems;
@@ -278,7 +278,7 @@ namespace GLibpp::Render {
 
         // plocha normala ve view space z PUVODNIHO poradi indexu (DIB pocita
         // normalu pred winding swapem, cross AB x AC + normalizace);
-        // ga/gb/gc jsou indexy do per-instance scratche
+        // ga/gb/gc jsou indexy do scratche davky (per radek)
         __device__ __forceinline__ void flatViewNormal(const RasterParams& p,
             uint32_t ga, uint32_t gb, uint32_t gc, float& nx, float& ny, float& nz)
         {
@@ -611,7 +611,7 @@ namespace GLibpp::Render {
         // Zapis do seznamu velkych: `parts` polozek (inst, trojuhelnik, dil).
         // Hlavni seznam ma pevnou kapacitu; kdyz se do nej trojuhelnik se vsemi
         // dily nevejde, jde jednou polozkou (jeden dil = cely) do zalozniho
-        // seznamu, ktery ma misto pro kazdy trojuhelnik draw. Nic se tedy
+        // seznamu, ktery ma misto pro kazdy trojuhelnik davky. Nic se tedy
         // neztrati, jen se takovy trojuhelnik kresli pomaleji.
         // Polozka = 3x uint32: radek tabulky, mesh-lokalni trojuhelnik, (parts << 16) | dil;
         // parts == 0 je prazdna polozka (zbytek po nepovedene rezervaci).
@@ -639,7 +639,7 @@ namespace GLibpp::Render {
         }
 
         // ---- statistika trojuhelniku (FrameStats.h) ----
-        // Vlakno = trojuhelnik, instance = blockIdx.y. Spocita trojuhelniky,
+        // Vlakno = trojuhelnik davky (radek binarnim vyhledanim). Spocita trojuhelniky,
         // ktere neodpadly trivialnim testem frustumu - tentyz test jako
         // classifyTriangle a obrysovy kernel, nad outcody z vrcholove faze.
         // Spousti se jen se zapnutou statistikou, takze rasterizacni kernely
@@ -1164,8 +1164,8 @@ namespace GLibpp::Render {
         if (!p.largeCount || !p.largeItems) return;
         rp.largeCount = p.largeCount;
         rp.largeItems = p.largeItems;
-        rp.fallbackItems = p.largeItems + size_t(3) * kLargeListPrimaryCap;
-        rp.largeCap = kLargeListPrimaryCap;
+        rp.largeCap = uint32_t(largeListPrimaryCap(p.totalTris));
+        rp.fallbackItems = p.largeItems + size_t(3) * rp.largeCap;
 
         const dim3 smallGrid(uint32_t((p.totalTris + kSmallBlock - 1) / kSmallBlock));
         const uint64_t maxEntries = uint64_t(p.totalTris) * kMaxParts;
