@@ -24,6 +24,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File GLibppTests\mutace.ps1 -Filt
 powershell -NoProfile -ExecutionPolicy Bypass -File GLibppTests\mutace.ps1 -Check
 # CUDA compile checks with the DIB device substituted (machine without the toolkit)
 powershell -NoProfile -ExecutionPolicy Bypass -File .claude\skills\glib-cuda-check\check.ps1
+# every engine header compiles on its own, without src/App (~30 s; after adding or moving a header or changing #includes)
+powershell -NoProfile -ExecutionPolicy Bypass -File .claude\skills\glib-check-headers\check.ps1
 # the schema page still renders; -Tab 5 -Screenshot work\p5.png saves a picture of a tab,
 # -Api racingwheel / -Mod input checks and pictures one interface or one unit
 powershell -NoProfile -ExecutionPolicy Bypass -File docs\schema\over.ps1
@@ -126,4 +128,4 @@ Detailed rules load by themselves when a matching file is read or edited. Read t
 | `oddeleni-enginu.md` | the four agreed rules for separating engine and demo | `Engine`, `src/App`, `Examples` |
 | `dokumentace-a-backlog.md` | where documents go, backlog upkeep, when to edit the schema | `docs` |
 
-Skills (`.claude/skills/`): `glib-commit`, `glib-add-file`, `glib-check-encoding`, `glib-cuda-check`, `glib-detect-machine`, `verifier-gui`. Agent (`.claude/agents/`): `glib-reviewer`.
+Skills (`.claude/skills/`): `glib-commit`, `glib-add-file`, `glib-check-encoding`, `glib-check-headers`, `glib-cuda-check`, `glib-detect-machine`, `verifier-gui`. Agent (`.claude/agents/`): `glib-reviewer`.

@@ -25,6 +25,8 @@ MSBuild negloboje — každý soubor se přidává ručně na **čtyři** místa
 
 5. **Ověř buildem** (`Debug|x64`) — viz skill `verifier-gui`.
 
+6. **Nová hlavička enginu se musí přeložit sama** — skill `glib-check-headers` (`-Filter <jméno>`). Vlož do ní všechno, co sama používá; nespoléhej na to, co vloží někdo před ní (backlog `Build-3`).
+
 ## CUDA soubory (.cu)
 
 - `.cu` patří do **podmíněného** ItemGroup (`Condition="'$(GlibHasCuda)' == 'true' And '$(Platform)' == 'x64'"`) jako `<CudaCompile Include="..." />` — nikdy jako `ClCompile`. Stejná podmínka platí pro cl-kompilované soubory závislé na CUDA (viz `InstantiateCUDA.cpp`).
