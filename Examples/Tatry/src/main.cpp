@@ -8,7 +8,14 @@
 //   <blok>.obj  sit bloku s UV (osy enginu: X vychod, Y vyska, Z -sever, metry)
 //   <blok>.jpg  ortofoto bloku
 //   vysky.txt   hruba vyskova mrizka, aby kamera neprosla terenem
-// Slozka s daty: --data <slozka>, jinak kDefaultData. Data nejsou v gitu
+// Urovne detailu: kus blizko kamery (nejblizsi bod kusu do 2,5 km, zpet nad
+// 3,5 km; --lod-blizko <m>) se kresli
+// blizkou, detailnejsi siti, vzdalenejsi hrubsi. Obe urovne se nactou pri
+// startu (zadny streaming); sukne na okrajich kusu zakryji spary mezi nimi.
+// Slozka s daty: --data <blizka> a --data-far <vzdalena>, jinak kDefaultData
+// a kDefaultDataFar; samotne --data = jedna uroven. --stats ukaze v titulku
+// vykreslene / odeslane trojuhelniky, --lod-debug zapne ladeni urovni (L).
+// Data nejsou v gitu
 // (stovky MB) a jsou jen na stroji s terrainviews; na kvalitu je dimenzovany
 // CUDA backend, DIB pobezi, ale pomalu.
 //
@@ -26,6 +33,7 @@
 //                      plynule (x2 za sekundu); na ceske klavesnici spolehlive
 //                      numericke +/-
 //   T                  zastavit / pustit cas
+//   L                  ladeni urovni detailu: vzdalene kusy cervene (bez textury)
 //   num 4 / num 6      cas rucne zpet / dopredu (stisk 10 min, drzeni dele nez
 //                      0,3 s 2 h za sekundu) - zaroven cas zastavi, T ho zase pusti; bez
 //                      NumLocku posilaji num 4/6 kody sipek, proto i <- / ->
@@ -62,6 +70,7 @@
 #include <windows.h>
 
 #include <algorithm>
+#include <array>
 #include <cstdlib>
 #include <cmath>
 #include <cstddef>
@@ -100,7 +109,16 @@ namespace {
     namespace Platform = GLibpp::Platform;
     namespace Render = GLibpp::Render;
 
-    const char* const kDefaultData = "E:/terrainviews-data/export/glibpp_tatry/r5_e1_m3";
+    // vychozi data: blizka uroven (adaptivni sit, zlomy 1 m, plane 4 m) a
+    // vzdalena (krok 5 m), obe se sukni 10 m proti sparam mezi urovnemi
+    // kusy 2 x 2 bloky (5 x 4 km, 80 kusu): porovnani 2026-12-14 (Debug, CUDA)
+    // - stejne FPS jako 3 x 3, mene odeslanych trojuhelniku; 1 x 1 (270 kusu)
+    // pulka FPS kvuli cene jednoho vykresleni (Funkce-15)
+    const char* const kDefaultData = "E:/terrainviews-data/export/glibpp_tatry/lod_blizko_r2_e1_f4_s10_m2";
+    const char* const kDefaultDataFar = "E:/terrainviews-data/export/glibpp_tatry/lod_daleko_r5_e1_s10_m2";
+
+    // nejvic kusu, pro ktere stav nese volbu urovne (bitova maska)
+    constexpr size_t kMaxBlocks = 512;
 
     // Stav sveta: kamera a jeji rychlost. Kopiruje se pri publikovani i
     // interpolaci, proto zadna halda.
@@ -123,6 +141,14 @@ namespace {
         float timeKeyHeld = 0.0f;
         float speedKeyHeld = 0.0f;
 
+        // Uroven detailu po kusech: bit = kus se kresli blizkou (detailni)
+        // siti. Voli ji logika podle vzdalenosti kamery s hysterezi, aby kus
+        // na hranici neprepinal sem a tam; interpolace bere novejsi stav.
+        std::array<uint64_t, kMaxBlocks / 64> nearMask{};
+
+        // ladeni urovni detailu: vzdalene kusy cervene misto ortofota
+        bool lodDebug = false;
+
         friend FlightState Slerp(const FlightState& a, const FlightState& b, float t)
         {
             FlightState r = b;
@@ -131,6 +157,7 @@ namespace {
             r.yaw = a.yaw + (b.yaw - a.yaw) * t;
             r.pitch = a.pitch + (b.pitch - a.pitch) * t;
             r.timeHours = a.timeHours + (b.timeHours - a.timeHours) * double(t);
+            // nearMask zustava z b (r = b)
             return r;
         }
     };
@@ -170,7 +197,8 @@ namespace {
     };
 
     struct Block {
-        Assets::MeshInstanceHandle instance = Assets::MESH_INSTANCE_HANDLE_INVALID;
+        Assets::MeshInstanceHandle instance = Assets::MESH_INSTANCE_HANDLE_INVALID;      // blizka (detailni) uroven
+        Assets::MeshInstanceHandle instanceFar = Assets::MESH_INSTANCE_HANDLE_INVALID;   // vzdalena; INVALID = jen jedna uroven
         Assets::TextureHandle texture = Assets::TEXTURE_HANDLE_INVALID;
         Vec4 boundsMin{ 0, 0, 0, 1 }, boundsMax{ 0, 0, 0, 1 };
     };
@@ -269,6 +297,14 @@ namespace {
         using State = FlightState;
 
         std::string dataDir;
+        std::string dataDirFar; // prazdne = jedna uroven
+
+        // vzdalenost kamery od obalky kusu, pod kterou se prepne na blizkou
+        // uroven, a nad kterou zpet na vzdalenou (hystereze)
+        // (--lod-blizko <m>; navrat na vzdalenou az o 40 % dal)
+        float nearEnter = 2500.0f;
+        float nearLeave = 3500.0f;
+        static constexpr Render::Color kFarDebugColor = Render::Color(230, 60, 50);
 
         // nastavi setup, pak se nemeni (cte je i render vlakno)
         std::vector<Block> blocks;
@@ -283,9 +319,12 @@ namespace {
         // den v roce pro polohu slunce (1..365)
         int dayOfYear = 172;
 
+        // --lod-debug: ladeni urovni zapnute od startu
+        bool lodDebugAtStart = false;
+
         // ramec snimku (8 prikazu vcetne svetla, s rezervou 16) + na kazdy kus
         // textura a mesh
-        size_t drawListCapacity() const { return 16 + 2 * blocks.size(); }
+        size_t drawListCapacity() const { return 16 + 2 * blocks.size(); } // + 2 prikazy ladeni urovni se vejdou do rezervy
 
         void setup(Host::SetupContext& context, FlightState& initial)
         {
@@ -295,6 +334,21 @@ namespace {
                 + " (data pripravi terrainviews tools/export_glibpp.py; slozka se zada --data)");
 
             Assets::ObjLoader loader;
+
+            // nacte sit kusu, rozsiri obalku a zaregistruje instanci
+            auto loadLevel = [&](const std::string& dir, const std::string& name, Block& b,
+                                 Render::Color color = Render::Color(255, 255, 255)) {
+                Geometry::Mesh mesh = loader.load(dir + "/" + name + ".obj").mesh;
+                for (const Vec4& p : mesh.getVertexBuffer()) {
+                    b.boundsMin = Vec4(std::min(b.boundsMin.x, p.x), std::min(b.boundsMin.y, p.y), std::min(b.boundsMin.z, p.z), 1.0f);
+                    b.boundsMax = Vec4(std::max(b.boundsMax.x, p.x), std::max(b.boundsMax.y, p.y), std::max(b.boundsMax.z, p.z), 1.0f);
+                }
+                const Assets::MeshHandle mh = context.resources.meshRegister(std::move(mesh));
+                // barvu instance texturovany shader nepouziva; vidi ji jen
+                // ladeni urovni (Lambert bez textury)
+                return context.resources.meshInstanceRegister(mh, Mtx4::Identity(), color, false);
+            };
+
             std::string line;
             while (std::getline(list, line)) {
                 std::istringstream in(line);
@@ -303,25 +357,25 @@ namespace {
                 if (keyword != "block") continue;
                 in >> name;
 
-                Geometry::Mesh mesh = loader.load(dataDir + "/" + name + ".obj").mesh;
                 Block b;
-                const auto& v = mesh.getVertexBuffer();
                 b.boundsMin = Vec4(1e30f, 1e30f, 1e30f, 1.0f);
                 b.boundsMax = Vec4(-1e30f, -1e30f, -1e30f, 1.0f);
-                for (const Vec4& p : v) {
-                    b.boundsMin = Vec4(std::min(b.boundsMin.x, p.x), std::min(b.boundsMin.y, p.y), std::min(b.boundsMin.z, p.z), 1.0f);
-                    b.boundsMax = Vec4(std::max(b.boundsMax.x, p.x), std::max(b.boundsMax.y, p.y), std::max(b.boundsMax.z, p.z), 1.0f);
-                }
-                const Assets::MeshHandle mh = context.resources.meshRegister(std::move(mesh));
-                b.instance = context.resources.meshInstanceRegister(mh, Mtx4::Identity(), Render::Color(255, 255, 255), false);
+                b.instance = loadLevel(dataDir, name, b);
+                // vzdalena uroven: tytez kusy (jmena), stejna textura i UV 0..1
+                if (!dataDirFar.empty()) b.instanceFar = loadLevel(dataDirFar, name, b, kFarDebugColor);
                 b.texture = context.resources.textureRegister(Platform::ImageLoaderWin32::Load(dataDir + "/" + name + ".jpg"));
                 blocks.push_back(b);
             }
             if (blocks.empty()) throw std::runtime_error("Tatry: " + listPath + " neobsahuje zadny blok");
+            if (blocks.size() > kMaxBlocks)
+                throw std::runtime_error("Tatry: " + listPath + " ma vic nez " + std::to_string(kMaxBlocks) + " kusu");
 
             loadGround(dataDir + "/vysky.txt");
             initial = FlightState{};
+            initial.lodDebug = lodDebugAtStart;
+            // uroven detailu uz pro prvni snimky (jinak by byly cele vzdalenou siti)
             clampAboveGround(initial.position);
+            selectLod(initial);
         }
 
         void loadGround(const std::string& path)
@@ -354,6 +408,24 @@ namespace {
             if (!std::isnan(h) && p.y < h + kClearance) p.y = h + kClearance;
         }
 
+        // Uroven detailu po kusech podle vzdalenosti kamery od obalky kusu, s
+        // hysterezi (blizka pod nearEnter, zpet na vzdalenou az nad nearLeave).
+        void selectLod(FlightState& s) const
+        {
+            for (size_t i = 0; i < blocks.size(); ++i) {
+                const Block& b = blocks[i];
+                const float dx = std::max({ b.boundsMin.x - s.position.x, 0.0f, s.position.x - b.boundsMax.x });
+                const float dy = std::max({ b.boundsMin.y - s.position.y, 0.0f, s.position.y - b.boundsMax.y });
+                const float dz = std::max({ b.boundsMin.z - s.position.z, 0.0f, s.position.z - b.boundsMax.z });
+                const float d = std::sqrt(dx * dx + dy * dy + dz * dz);
+                uint64_t& word = s.nearMask[i / 64];
+                const uint64_t bit = uint64_t(1) << (i % 64);
+                const bool wasNear = (word & bit) != 0;
+                const bool isNear = wasNear ? (d < nearLeave) : (d < nearEnter);
+                word = isNear ? (word | bit) : (word & ~bit);
+            }
+        }
+
         // Jeden krok logiky: rozhlizeni mysi, pohyb s plynulym rozjezdem a
         // dojezdem, kolecko meni zakladni rychlost.
         void update(FlightState& s, Host::LogicStep& step) const
@@ -365,6 +437,7 @@ namespace {
 
             // cas dne
             if (keys.wasPressed(Core::KeyMap::KEY_T)) s.timePaused = !s.timePaused;
+            if (keys.wasPressed(Core::KeyMap::KEY_L)) s.lodDebug = !s.lodDebug;
 
             // rucni posun casu: zaroven cas zastavi
             const double before = s.timeHours;
@@ -442,6 +515,8 @@ namespace {
             s.position = s.position + s.velocity * step.dt;
             s.position.w = 1.0f;
             clampAboveGround(s.position);
+
+            selectLod(s);
         }
 
         void buildDrawList(Render::DrawList& out, const FlightState& s, const Render::FrameInfo& frame) const
@@ -466,10 +541,26 @@ namespace {
             out.setLight(sunDirection(sun));
 
             const Mtx4 world = Mtx4::Identity();
-            for (const Block& b : blocks) {
-                if (cullBlock(viewProj, b)) continue;
-                out.setTexture(b.texture);
-                out.drawMesh(world, b.instance);
+            // nejdriv kusy kreslene detailni siti, pak vzdalene - v ladicim
+            // rezimu se vzdalene kresli jinym shaderem (cervene, bez textury),
+            // takze se shader prepne jen jednou za snimek
+            auto isNear = [&](size_t i) {
+                return blocks[i].instanceFar == Assets::MESH_INSTANCE_HANDLE_INVALID
+                    || (s.nearMask[i / 64] & (uint64_t(1) << (i % 64))) != 0;
+            };
+            for (int pass = 0; pass < 2; ++pass) {
+                const bool nearPass = pass == 0;
+                if (!nearPass && s.lodDebug) {
+                    out.setShader(Render::FragmentShaderId::Lambert);
+                    out.setTexture(Assets::TEXTURE_HANDLE_INVALID);
+                }
+                for (size_t i = 0; i < blocks.size(); ++i) {
+                    if (isNear(i) != nearPass) continue;
+                    const Block& b = blocks[i];
+                    if (cullBlock(viewProj, b)) continue;
+                    if (!(!nearPass && s.lodDebug)) out.setTexture(b.texture);
+                    out.drawMesh(world, nearPass ? b.instance : b.instanceFar);
+                }
             }
         }
     };
@@ -500,28 +591,45 @@ int main(int argc, char** argv)
     {
         FlightGame game;
         game.dataDir = kDefaultData;
+        game.dataDirFar = kDefaultDataFar;
         Host::BackendRequest backend = Host::BackendRequest::Auto;
+        Host::Settings settings;
+        bool farGiven = false;
 
-        // --data <slozka>, --den <1..365>, --backend auto|dib|cuda (verifier-gui -Backend)
+        // --data <slozka>, --data-far <slozka>, --lod-blizko <m>, --den <1..365>,
+        // --stats (trojuhelniky v titulku), --lod-debug (vzdalene kusy cervene),
+        // --backend auto|dib|cuda (verifier-gui -Backend)
         for (int i = 1; i < argc; ++i) {
             const std::string arg = argv[i];
-            if ((arg == "--data" || arg == "--backend" || arg == "--den") && i + 1 >= argc)
+            if (arg == "--stats") { settings.render.triangleStats = true; continue; }
+            if (arg == "--lod-debug") { game.lodDebugAtStart = true; continue; }
+            if ((arg == "--data" || arg == "--data-far" || arg == "--backend" || arg == "--den" || arg == "--lod-blizko") && i + 1 >= argc)
                 throw std::runtime_error("prepinac " + arg + " potrebuje hodnotu");
-            if (arg == "--data") game.dataDir = argv[++i];
+            if (arg == "--data") {
+                // jen --data = jedna uroven (vzdalenou lze pridat --data-far)
+                game.dataDir = argv[++i];
+                if (!farGiven) game.dataDirFar.clear();
+            }
+            else if (arg == "--data-far") { game.dataDirFar = argv[++i]; farGiven = true; }
             else if (arg == "--backend") {
                 const auto parsed = Host::parseBackendRequest(argv[++i]);
                 if (!parsed) throw std::runtime_error(std::string("--backend: '") + argv[i] + "' neni auto, dib ani cuda");
                 backend = *parsed;
+            }
+            else if (arg == "--lod-blizko") {
+                const float meters = float(std::atof(argv[++i]));
+                if (!(meters > 0.0f)) throw std::runtime_error(std::string("--lod-blizko: '") + argv[i] + "' neni kladna vzdalenost v metrech");
+                game.nearEnter = meters;
+                game.nearLeave = meters * 1.4f;
             }
             else if (arg == "--den") {
                 const int day = std::atoi(argv[++i]);
                 if (day < 1 || day > 365) throw std::runtime_error(std::string("--den: '") + argv[i] + "' neni den v roce 1..365");
                 game.dayOfYear = day;
             }
-            else throw std::runtime_error("neznamy prepinac: " + arg + " (znam --data, --den a --backend)");
+            else throw std::runtime_error("neznamy prepinac: " + arg + " (znam --data, --data-far, --lod-blizko, --den, --stats, --lod-debug a --backend)");
         }
 
-        Host::Settings settings;
         settings.width = 1280;
         settings.height = 720;
         settings.title = "Tatry";
