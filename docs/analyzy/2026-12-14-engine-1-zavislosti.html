@@ -1,0 +1,299 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GLibpp – Engine-1: jakých závislostí na zařízení jsme se zbavili</title>
+<style>
+  :root {
+    --bg: #f6f6f3; --card: #ffffff; --ink: #1c2330; --muted: #5a6474; --line: #d4d9e1;
+    --soft: #eef0f4; --render: #2c7a57; --shared: #6a48b8;
+    --bad: #c2312f; --bad-soft: #fdecec; --note: #a86a12; --note-soft: #fdf3dc;
+    --ok-soft: #e9f2ec; --code: #f0f1f5;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #13161b; --card: #1b2028; --ink: #e5e9f0; --muted: #9ba6b6; --line: #323b48;
+      --soft: #232a34; --render: #62c193; --shared: #b196f2;
+      --bad: #ff8a85; --bad-soft: #3a1f21; --note: #f1c463; --note-soft: #3a3019;
+      --ok-soft: #1d2c25; --code: #252c37;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+         font: 15px/1.5 "Segoe UI", system-ui, -apple-system, sans-serif; }
+  .wrap { max-width: 1180px; margin: 0 auto; padding: 24px 20px 60px; }
+  h1 { font-size: 26px; margin: 0 0 4px; }
+  h2 { font-size: 19px; margin: 30px 0 10px; }
+  h3 { font-size: 15px; margin: 0 0 6px; }
+  p { margin: 0 0 10px; }
+  .lead { color: var(--muted); max-width: 80ch; }
+  code { font: 13px/1.4 Consolas, "Cascadia Mono", monospace; background: var(--code);
+         padding: 1px 5px; border-radius: 4px; }
+  .legend { display: flex; flex-wrap: wrap; gap: 16px; color: var(--muted); font-size: 13.5px; margin: 8px 0 12px; }
+  .legend span { display: inline-flex; align-items: center; gap: 7px; }
+  .sw { width: 24px; height: 0; border-top: 2.5px solid var(--muted); display: inline-block; }
+  .sw.bad { border-top-color: var(--bad); }
+  .sw.ok { border-top-color: var(--render); }
+
+  .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  @media (max-width: 980px) { .pair { grid-template-columns: 1fr; } }
+  .panel { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px 14px 10px; }
+  .panel h3 { display: flex; align-items: center; gap: 8px; }
+  .tag { font-size: 12px; font-weight: 700; padding: 1px 8px; border-radius: 10px; color: #fff; }
+  .tag.bad { background: var(--bad); } .tag.ok { background: var(--render); }
+  @media (prefers-color-scheme: dark) { .tag { color: #14171c; } }
+  .panel p.cap { color: var(--muted); font-size: 13.5px; margin: 6px 2px 0; }
+
+  svg.dg { width: 100%; height: auto; display: block; }
+  svg.dg text { fill: var(--ink); font: 12px "Segoe UI", system-ui, sans-serif; }
+  svg.dg text.mono { font: 11.5px Consolas, "Cascadia Mono", monospace; }
+  svg.dg text.sub { fill: var(--muted); font-size: 11px; }
+  svg.dg text.lbl { fill: var(--muted); font-size: 10.5px; }
+  svg.dg text.lbl.bad { fill: var(--bad); }
+  svg.dg text.lbl.ok { fill: var(--render); }
+  .n rect { fill: var(--soft); stroke: var(--line); stroke-width: 1.2; }
+  .n.dev rect { stroke: var(--shared); stroke-width: 2; }
+  .n.bad rect { fill: var(--bad-soft); stroke: var(--bad); }
+  .n.ok rect { fill: var(--ok-soft); stroke: var(--render); }
+  .e { stroke: var(--muted); stroke-width: 1.4; fill: none; }
+  .e.bad { stroke: var(--bad); stroke-width: 2.2; }
+  .e.ok { stroke: var(--render); stroke-width: 2.2; }
+  .mk { fill: var(--muted); } .mk.bad { fill: var(--bad); } .mk.ok { fill: var(--render); }
+
+  table { border-collapse: collapse; width: 100%; background: var(--card); border: 1px solid var(--line);
+          border-radius: 10px; overflow: hidden; font-size: 13.5px; }
+  th, td { text-align: left; vertical-align: top; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+  th { background: var(--soft); font-weight: 600; }
+  tr:last-child td { border-bottom: none; }
+  td.before code { background: var(--bad-soft); }
+  td.after code { background: var(--ok-soft); }
+
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 12px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-left: 4px solid var(--muted);
+          border-radius: 8px; padding: 10px 12px; }
+  .card.ok { border-left-color: var(--render); } .card.note { border-left-color: var(--note); }
+  .card.dev { border-left-color: var(--shared); }
+  .card p { margin: 0; color: var(--muted); font-size: 13.5px; }
+  ul.tight { margin: 4px 0 0; padding-left: 20px; }
+  .foot { color: var(--muted); font-size: 13px; margin-top: 26px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<h1>Engine-1: kudy prosakoval typ zařízení</h1>
+<p class="lead">
+  Stav k 14. 12. 2026, commit <code>5fb88bd</code> (backlog <code>Engine-1</code>).
+  Ověřeno: Debug build celého řešení bez varování (DIB i CUDA na desktopu), 897 kontrol testů, mutace dotčených struktur,
+  nezávislá revize, spuštění dema (CUDA, měřítko 1 i 8) a krychle. Neověřeno: Release.
+</p>
+<p class="lead">
+  Kořen problému nebyly šablony samy o sobě, ale to, že <strong>typ handlu byl odvozený od typu úložiště</strong>:
+  handle render targetu byl <code>StableRegistry&lt;DeviceTargetDIB&gt;::Handle</code>, nesl tedy v sobě třídu backendu.
+  Kdo chtěl uložit odkaz na target, musel znát zařízení – a ta znalost se šířila až do signatury každé hry.
+</p>
+
+<h2>Před a po</h2>
+<div class="legend">
+  <span><i class="sw bad"></i>závisí na typu zařízení, aniž by ho potřeboval</span>
+  <span><i class="sw ok"></i>zná zařízení oprávněně – opravdu ho volá</span>
+  <span><i class="sw"></i>běžná závislost, zařízení v ní nefiguruje</span>
+</div>
+
+<div class="pair">
+
+  <!-- ===== PŘED ===== -->
+  <div class="panel">
+    <h3><span class="tag bad">před</span> Device prosakuje přes handle targetu až do hry</h3>
+    <svg class="dg" viewBox="0 0 540 470" role="img" aria-label="Před změnou: typ zařízení se šíří přes TargetHandle do čtyř typů, konceptu a všech her">
+      <defs>
+        <marker id="b-bad" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="mk bad" d="M0,0 L10,5 L0,10 z"/></marker>
+        <marker id="b-ok" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="mk ok" d="M0,0 L10,5 L0,10 z"/></marker>
+      </defs>
+
+      <!-- hrany -->
+      <path class="e ok" d="M220,42 L300,42" marker-end="url(#b-ok)"/>
+      <path class="e bad" d="M120,62 L120,98" marker-end="url(#b-bad)"/>
+      <text class="lbl bad" x="128" y="85">nese typ targetu backendu</text>
+
+      <path class="e bad" d="M90,146 L66,188" marker-end="url(#b-bad)"/>
+      <path class="e bad" d="M150,146 L246,188" marker-end="url(#b-bad)"/>
+      <path class="e bad" d="M210,140 C330,150 380,160 446,188" marker-end="url(#b-bad)"/>
+      <path class="e bad" d="M128,214 L174,214" marker-end="url(#b-bad)"/>
+
+      <path class="e bad" d="M214,240 L246,284" marker-end="url(#b-bad)"/>
+      <path class="e bad" d="M446,240 L370,284" marker-end="url(#b-bad)"/>
+
+      <path class="e bad" d="M240,336 L72,378" marker-end="url(#b-bad)"/>
+      <path class="e bad" d="M262,336 L200,378" marker-end="url(#b-bad)"/>
+      <path class="e bad" d="M290,336 L334,378" marker-end="url(#b-bad)"/>
+      <path class="e bad" d="M318,336 L462,378" marker-end="url(#b-bad)"/>
+
+      <!-- uzly -->
+      <g class="n dev"><rect x="20" y="20" width="200" height="42" rx="7"/>
+        <text x="32" y="38">Zařízení (backend)</text><text class="mono" x="32" y="54">DeviceDIB · DeviceCUDA</text></g>
+      <g class="n ok"><rect x="300" y="20" width="220" height="42" rx="7"/>
+        <text x="312" y="38">Renderer · FramePipeline</text><text class="mono" x="312" y="54">submitDrawList · Host::run</text></g>
+
+      <g class="n bad"><rect x="20" y="100" width="300" height="46" rx="7"/>
+        <text x="32" y="118">TargetHandle</text>
+        <text class="mono" x="32" y="136">StableRegistry&lt;DeviceTargetDIB&gt;::Handle</text></g>
+
+      <g class="n bad"><rect x="8" y="190" width="120" height="50" rx="7"/>
+        <text class="mono" x="16" y="210">DrawCommand</text><text class="mono" x="16" y="228">&lt;Device&gt;</text></g>
+      <g class="n bad"><rect x="176" y="190" width="120" height="50" rx="7"/>
+        <text class="mono" x="184" y="210">DrawList</text><text class="mono" x="184" y="228">&lt;Device, N&gt;</text></g>
+      <g class="n bad"><rect x="304" y="190" width="110" height="50" rx="7"/>
+        <text class="mono" x="312" y="210">DeviceContext</text><text class="mono" x="312" y="228">&lt;Device&gt;</text></g>
+      <g class="n bad"><rect x="422" y="190" width="110" height="50" rx="7"/>
+        <text class="mono" x="430" y="210">FrameInfo</text><text class="mono" x="430" y="228">&lt;Device&gt;</text></g>
+      <path class="e bad" d="M310,146 L356,188" marker-end="url(#b-bad)"/>
+
+      <g class="n bad"><rect x="150" y="286" width="250" height="50" rx="7"/>
+        <text x="162" y="305">koncept hry</text><text class="mono" x="162" y="324">DrawListSource&lt;Game, Device&gt;</text></g>
+
+      <g class="n bad"><rect x="8" y="380" width="120" height="74" rx="7"/>
+        <text x="16" y="398">demo</text><text class="mono" x="16" y="416">template&lt;Device,</text><text class="mono" x="16" y="431">  size_t N&gt;</text><text class="sub" x="16" y="447">buildDrawList</text></g>
+      <g class="n bad"><rect x="136" y="380" width="128" height="74" rx="7"/>
+        <text x="144" y="398">krychle</text><text class="mono" x="144" y="416">DrawList&lt;</text><text class="mono" x="144" y="431"> DeviceDIB, 16&gt;</text><text class="sub" x="144" y="447">napevno DIB</text></g>
+      <g class="n bad"><rect x="272" y="380" width="124" height="74" rx="7"/>
+        <text x="280" y="398">testy</text><text class="mono" x="280" y="416">ListDevice</text><text class="sub" x="280" y="432">falešné zařízení</text><text class="sub" x="280" y="447">jen kvůli handlu</text></g>
+      <g class="n bad"><rect x="404" y="380" width="128" height="74" rx="7"/>
+        <text x="412" y="398">CUDA sondy</text><text class="mono" x="412" y="416">ProbeGame</text><text class="sub" x="412" y="432">signatura nad</text><text class="sub" x="412" y="447">DeviceCUDA</text></g>
+    </svg>
+    <p class="cap">Červeně: všechno, co muselo znát <code>Device</code> jen proto, že drží handle targetu. Hra s virtuálním rozhraním byla nemožná – virtuální metoda nemůže být šablona.</p>
+  </div>
+
+  <!-- ===== PO ===== -->
+  <div class="panel">
+    <h3><span class="tag ok">po</span> Device zná jen to, co ho opravdu volá</h3>
+    <svg class="dg" viewBox="0 0 540 470" role="img" aria-label="Po změně: TargetHandle je Handle se značkou RenderTargetTag, typy draw listu a hry zařízení neznají">
+      <defs>
+        <marker id="a-ok" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="mk ok" d="M0,0 L10,5 L0,10 z"/></marker>
+        <marker id="a-n" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="mk" d="M0,0 L10,5 L0,10 z"/></marker>
+      </defs>
+
+      <!-- hrany -->
+      <path class="e ok" d="M220,42 L300,42" marker-end="url(#a-ok)"/>
+      <path class="e" d="M120,62 L180,98" marker-end="url(#a-n)"/>
+      <text class="lbl" x="34" y="85">vydává (registr se značkou)</text>
+      <path class="e" d="M410,84 L340,104" marker-end="url(#a-n)"/>
+
+      <path class="e" d="M200,146 L66,188" marker-end="url(#a-n)"/>
+      <path class="e" d="M240,146 L246,188" marker-end="url(#a-n)"/>
+      <path class="e" d="M290,146 L356,188" marker-end="url(#a-n)"/>
+      <path class="e" d="M320,146 L470,188" marker-end="url(#a-n)"/>
+      <path class="e" d="M128,214 L174,214" marker-end="url(#a-n)"/>
+
+      <path class="e" d="M236,240 L256,284" marker-end="url(#a-n)"/>
+      <path class="e" d="M470,240 L376,284" marker-end="url(#a-n)"/>
+
+      <path class="e" d="M240,336 L72,378" marker-end="url(#a-n)"/>
+      <path class="e" d="M262,336 L200,378" marker-end="url(#a-n)"/>
+      <path class="e" d="M290,336 L334,378" marker-end="url(#a-n)"/>
+      <path class="e" d="M318,336 L462,378" marker-end="url(#a-n)"/>
+
+      <!-- uzly -->
+      <g class="n dev"><rect x="20" y="20" width="200" height="42" rx="7"/>
+        <text x="32" y="38">Zařízení (backend)</text><text class="mono" x="32" y="54">DeviceDIB · DeviceCUDA</text></g>
+      <g class="n ok"><rect x="300" y="20" width="220" height="42" rx="7"/>
+        <text x="312" y="38">Renderer · FramePipeline</text><text class="mono" x="312" y="54">submitDrawList · Host::run</text></g>
+
+      <g class="n"><rect x="360" y="70" width="170" height="30" rx="7"/>
+        <text class="mono" x="370" y="90">Core::Handle&lt;Tag&gt;</text></g>
+
+      <g class="n ok"><rect x="140" y="100" width="210" height="46" rx="7"/>
+        <text x="152" y="118">Render::TargetHandle</text>
+        <text class="mono" x="152" y="136">Handle&lt;RenderTargetTag&gt;</text></g>
+
+      <g class="n"><rect x="8" y="190" width="120" height="50" rx="7"/>
+        <text class="mono" x="16" y="210">DrawCommand</text><text class="sub" x="16" y="228">bez šablony</text></g>
+      <g class="n"><rect x="176" y="190" width="120" height="50" rx="7"/>
+        <text class="mono" x="184" y="210">DrawList</text><text class="sub" x="184" y="228">kapacita za běhu</text></g>
+      <g class="n"><rect x="304" y="190" width="110" height="50" rx="7"/>
+        <text class="mono" x="312" y="210">DeviceContext</text><text class="sub" x="312" y="228">bez šablony</text></g>
+      <g class="n"><rect x="422" y="190" width="110" height="50" rx="7"/>
+        <text class="mono" x="430" y="210">FrameInfo</text><text class="sub" x="430" y="228">bez šablony</text></g>
+
+      <g class="n"><rect x="150" y="286" width="250" height="50" rx="7"/>
+        <text x="162" y="305">koncept hry</text><text class="mono" x="162" y="324">DrawListSource&lt;Game&gt;</text></g>
+
+      <g class="n"><rect x="8" y="380" width="120" height="74" rx="7"/>
+        <text x="16" y="398">demo</text><text class="mono" x="16" y="416">buildDrawList(</text><text class="mono" x="16" y="431"> DrawList&amp;, …)</text><text class="sub" x="16" y="447">obyčejná metoda</text></g>
+      <g class="n"><rect x="136" y="380" width="128" height="74" rx="7"/>
+        <text x="144" y="398">krychle</text><text class="mono" x="144" y="416">DrawList&amp;</text><text class="sub" x="144" y="432">bod 4 v seznamu</text><text class="sub" x="144" y="447">obejití odpadl</text></g>
+      <g class="n"><rect x="272" y="380" width="124" height="74" rx="7"/>
+        <text x="280" y="398">testy</text><text class="mono" x="280" y="416">ListDevice</text><text class="sub" x="280" y="432">smazáno</text></g>
+      <g class="n"><rect x="404" y="380" width="128" height="74" rx="7"/>
+        <text x="412" y="398">CUDA sondy</text><text class="mono" x="412" y="416">ProbeGame</text><text class="sub" x="412" y="432">signatura bez</text><text class="sub" x="412" y="447">zařízení</text></g>
+    </svg>
+    <p class="cap">Druh handlu určuje <em>značka</em>, ne uložený typ. Každý backend ukládá svou třídu targetu, ale do registru se značkou <code>RenderTargetTag</code>, takže handle je pro všechny backendy jeden typ. Typová bezpečnost zůstává: <code>MeshHandle</code> pořád nejde přiřadit do <code>TargetHandle</code>.</p>
+  </div>
+</div>
+
+<h2>Signatury před a po</h2>
+<table>
+  <thead><tr><th>Co</th><th>Před</th><th>Po</th></tr></thead>
+  <tbody>
+    <tr><td>Handle targetu</td>
+      <td class="before"><code>StableRegistry&lt;DeviceTargetDIB&gt;::Handle</code> – jiný typ pro každý backend</td>
+      <td class="after"><code>Render::TargetHandle</code> = <code>Core::Handle&lt;RenderTargetTag&gt;</code>, jeden typ</td></tr>
+    <tr><td>Registr</td>
+      <td class="before"><code>StableRegistry&lt;T&gt;</code>, handle vnořený v něm</td>
+      <td class="after"><code>StableRegistry&lt;T, Tag = T&gt;</code>, vydává <code>Core::Handle&lt;Tag&gt;</code></td></tr>
+    <tr><td>Příkaz</td>
+      <td class="before"><code>DrawCommand&lt;Device&gt;</code></td>
+      <td class="after"><code>DrawCommand</code></td></tr>
+    <tr><td>Draw list</td>
+      <td class="before"><code>DrawList&lt;Device, N&gt;</code>, pole v objektu</td>
+      <td class="after"><code>DrawList(size_t capacity)</code>, pole alokované jednou v konstruktoru</td></tr>
+    <tr><td>Kontext průchodu</td>
+      <td class="before"><code>DeviceContext&lt;Device&gt;</code></td>
+      <td class="after"><code>DeviceContext</code></td></tr>
+    <tr><td>Co dostane hra</td>
+      <td class="before"><code>FrameInfo&lt;Device&gt;</code></td>
+      <td class="after"><code>FrameInfo</code></td></tr>
+    <tr><td>Koncept hry</td>
+      <td class="before"><code>DrawListSource&lt;Game, Device&gt;</code></td>
+      <td class="after"><code>DrawListSource&lt;Game&gt;</code></td></tr>
+    <tr><td>Kapacita</td>
+      <td class="before"><code>static constexpr size_t kDrawListCapacity</code> – při překladu, demo na nejhorší měřítko (<code>kScaleMax</code>)</td>
+      <td class="after"><code>size_t drawListCapacity() const</code> – jednou při startu vykreslování, demo podle skutečného měřítka</td></tr>
+    <tr><td>Stavba snímku ve hře</td>
+      <td class="before"><code>template &lt;typename Device, size_t N&gt;<br>void buildDrawList(DrawList&lt;Device, N&gt;&amp;, const State&amp;, const FrameInfo&lt;Device&gt;&amp;) const</code></td>
+      <td class="after"><code>void buildDrawList(DrawList&amp;, const State&amp;, const FrameInfo&amp;) const</code></td></tr>
+  </tbody>
+</table>
+
+<h2>Co z toho plyne</h2>
+<div class="cards">
+  <div class="card ok"><h3>Hra je obyčejný typ</h3>
+    <p>Stavba snímku už není šablona. Hra se dá napsat, aniž by věděla, na jakém backendu poběží – stejný kód pro DIB i CUDA.</p></div>
+  <div class="card ok"><h3>Virtuální rozhraní hry je možné</h3>
+    <p>Rozhodnutí <code>Volba-1</code> zůstává (typ při překladu), ale překážka zmizela: virtuální metoda teď může dostat <code>DrawList&amp;</code>.</p></div>
+  <div class="card ok"><h3>Odblokované položky</h3>
+    <p><code>Registr-4</code> (společný <code>HandleMap</code> pro residency v DIB i CUDA), s <code>Build-3</code> i <code>Engine-8</code> (rozmotání závislostí) a jedna podmínka pro <code>Streaming-2</code>.</p></div>
+  <div class="card ok"><h3>Méně kódu navíc</h3>
+    <p>Falešné zařízení <code>ListDevice</code> v testech zmizelo; z hlavičky krychle odpadl bod 4 seznamu obejití (<code>Engine-6</code>).</p></div>
+  <div class="card dev"><h3>Kde Device zůstává – a správně</h3>
+    <p><code>Renderer</code>, <code>FramePipeline</code>, <code>submitDrawList</code>, <code>Host::run</code> a backendy samy. Ty zařízení opravdu volají; uvnitř backendů zůstal alias <code>Device::TargetHandle</code>.</p></div>
+  <div class="card note"><h3>Co ještě zbývá</h3>
+    <p><code>DeviceContext.h</code> je teď nezávislý na zařízení, ale leží v <code>Backend/Common</code> – patří do Render (zapsáno k <code>Engine-8</code>).</p></div>
+</div>
+
+<h2>Kapacita draw listu: proč varianta B</h2>
+<div class="cards">
+  <div class="card"><h3>A · pevně při překladu</h3>
+    <p>Původní stav. Kapacita zůstává parametrem šablony, takže by v signatuře hry zůstalo <code>N</code>.</p></div>
+  <div class="card ok"><h3>B · pevně, určená za běhu (zvoleno)</h3>
+    <p>Jedna alokace při startu render vlákna, za snímek nic. Hra smí kapacitu spočítat (demo podle měřítka). Přetečení zůstává chybou programátora (assert).</p></div>
+  <div class="card"><h3>C · roste podle potřeby</h3>
+    <p>Alokace na render vlákně v nepředvídatelném snímku, nové selhání za běhu, skrytá zacyklená hra. Pro hru má <strong>stejné rozhraní jako B</strong> – lze ji doplnit později, až bude mít uživatele (Streaming-2).</p></div>
+</div>
+
+<p class="foot">Podrobnosti: <code>docs/backlog.md</code> (Engine-1), nález 2 v <code>docs/analyzy/2026-12-08-kvalita-a-architektura.md</code>, živý stav rozhraní v <code>docs/schema/aplikace.html</code> (záložky 6 a 7).</p>
+
+</div>
+</body>
+</html>

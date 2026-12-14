@@ -9,7 +9,7 @@ Pravidla pro práci v repu jsou v [`CLAUDE.md`](../CLAUDE.md) v kořeni (příka
 
 | Adresář | Co obsahuje | Pojmenování |
 |---|---|---|
-| [`analyzy/`](analyzy/) | Analýzy kódu a rozhodovací rozvahy. Každá zachycuje stav k jednomu datu. | `RRRR-MM-DD-tema.md` |
+| [`analyzy/`](analyzy/) | Analýzy kódu a rozhodovací rozvahy. Každá zachycuje stav k jednomu datu. | `RRRR-MM-DD-tema.md`; schéma ke dni jako `RRRR-MM-DD-tema.html` |
 | [`schema/`](schema/) | Schémata a diagramy toho, jak aplikace funguje. Popisují současný stav a průběžně se aktualizují. | `tema.html` |
 | [`mereni/`](mereni/) | Skripty pro měření plynulosti dema po snímcích a návod k nim ([`README.md`](mereni/README.md)). Výstupy měření patří do `work/`. | – |
 
@@ -27,6 +27,7 @@ Dokumentace se píše zároveň s kódem jako ručně psané HTML stránky stejn
 
 | Datum | Dokument | Stav |
 |---|---|---|
+| 2026-12-14 | [Engine-1: jakých závislostí na zařízení jsme se zbavili](analyzy/2026-12-14-engine-1-zavislosti.html) | **aktuální** – schéma před a po (HTML, otevři v prohlížeči); kapacita draw listu varianta B |
 | 2026-12-10 | [Volant G27 / G29 – návrh API](analyzy/2026-12-10-volant-api.md) | **aktuální** – návrh Funkce-6 po nezávislé revizi; podle něj se implementuje |
 | 2026-12-08 | [Kvalita a architektura](analyzy/2026-12-08-kvalita-a-architektura.md) | **aktuální** – nálezy, nezávislé přezkoumání a doporučené pořadí prací |
 | 2026-08-31 | [GPU backend pro AMD Radeon](analyzy/2026-08-31-amd-backend.md) | rozvaha, nic z ní není implementováno |
