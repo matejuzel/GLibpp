@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GLibpp – dokumentace</title>
+<link rel="stylesheet" href="styl.css">
+</head>
+<body>
+<div class="wrap">
+
+<nav class="top"><b>GLibpp</b>
+  <a class="here" href="index.html">Rozcestník</a>
+  <a href="api/index.html">API</a>
+  <a href="engine/index.html">Jak engine funguje</a>
+  <a href="backendy/index.html">Backendy</a>
+  <a href="schema/aplikace.html">Schéma aplikace</a>
+  <a href="pravidla-dokumentace.html">Jak psát dokumentaci</a>
+</nav>
+
+<h1>Dokumentace GLibpp</h1>
+<p class="lead">
+  GLibpp je softwarový 3D renderer v C++20 nad holým Win32: trojúhelníky rasterizuje procesor do DIB sekce
+  (backend DIB), nebo grafická karta (backend CUDA). Engine nabízí hostitele s vlákny a pevným krokem logiky;
+  aplikace je typ hry, který mu předá svůj stav a stavbu snímku.
+</p>
+<p class="meta">Stránky jsou ručně psané HTML ve stejném stylu jako schéma aplikace (rozhodnutí Volba-4). Otevírají se přímo v prohlížeči, nic se negeneruje.</p>
+
+<h2>Části dokumentace</h2>
+<div class="cards">
+  <a class="card" href="api/index.html">
+    <h3>API enginu <span class="state plan">připravuje se</span></h3>
+    <p>Hlavní část. Jak postavit aplikaci nad enginem: typ hry, hostitel, vstup, draw list, assety. Pro toho, kdo engine používá.</p>
+  </a>
+  <a class="card render" href="engine/index.html">
+    <h3>Jak engine funguje <span class="state plan">připravuje se</span></h3>
+    <p>Vrstvy, vlákna a předávání stavu, interpolace, cesta jednoho snímku, dávkování, životní cyklus assetů. Pro toho, kdo engine mění.</p>
+  </a>
+  <a class="card shared" href="backendy/index.html">
+    <h3>Backendy <span class="state plan">připravuje se</span></h3>
+    <p>DIB a CUDA zevnitř a kontrakt, který musí splnit každý další backend.</p>
+  </a>
+  <a class="card note" href="schema/aplikace.html">
+    <h3>Schéma aplikace <span class="state ready">hotové</span></h3>
+    <p>Sedm záložek: vrstvy a závislosti, vlákna, cesta snímku, assety, běh po vláknech, všechna rozhraní (6 · API) a engine po celcích (7 · Moduly).</p>
+  </a>
+</div>
+
+<h2>Další dokumenty v repu</h2>
+<table>
+  <tr><th>Co</th><th>Kde</th></tr>
+  <tr><td>Co je potřeba udělat, priority a stav</td><td><a href="backlog.md"><code>docs/backlog.md</code></a> (Markdown)</td></tr>
+  <tr><td>Analýzy a rozvahy k datu</td><td><code>docs/analyzy/</code> – přehled v <a href="README.md"><code>docs/README.md</code></a> (Markdown)</td></tr>
+  <tr><td>Pravidla pro práci v repu (příkazy, kdy je změna hotová)</td><td><a href="../CLAUDE.md"><code>CLAUDE.md</code></a> a <code>.claude/rules/</code> (Markdown, anglicky)</td></tr>
+  <tr><td>Jak psát stránky dokumentace a komentáře u veřejného rozhraní</td><td><a href="pravidla-dokumentace.html"><code>docs/pravidla-dokumentace.html</code></a>, šablona <a href="sablona.html"><code>docs/sablona.html</code></a></td></tr>
+</table>
+
+<p class="foot">Založeno 14. 12. 2026 (backlog Dokumentace-1). Obsah sekcí doplňují položky Dokumentace-2 až Dokumentace-6.</p>
+</div>
+</body>
+</html>

@@ -105,6 +105,7 @@ Decided by the owner on 2026-12-10 (backlog `Stabilita-1`). Every failure is one
 | The engine by logical unit: what each offers and to whom, what it needs, its threads, promises and known problems | `docs/schema/aplikace.html`, tab 7 (`#p7`) |
 | The analysis the backlog grew from | `docs/analyzy/2026-12-08-kvalita-a-architektura.md` |
 | Index of documents and naming rules | `docs/README.md` |
+| Engine documentation (hub, API, how it works, backends) and how to write it | `docs/index.html`, `docs/pravidla-dokumentace.html`, template `docs/sablona.html` |
 | Run configuration of the demo | `glibpp.ini` (not in git; `src/App/AppConfig.h`) |
 
 Detailed rules load by themselves when a matching file is read or edited. Read the relevant one first when planning work in its area:

@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GLibpp – jak psát dokumentaci</title>
+<link rel="stylesheet" href="styl.css">
+</head>
+<body>
+<div class="wrap">
+
+<nav class="top"><b>GLibpp</b>
+  <a href="index.html">Rozcestník</a>
+  <a href="api/index.html">API</a>
+  <a href="engine/index.html">Jak engine funguje</a>
+  <a href="backendy/index.html">Backendy</a>
+  <a href="schema/aplikace.html">Schéma aplikace</a>
+  <a class="here" href="pravidla-dokumentace.html">Jak psát dokumentaci</a>
+</nav>
+
+<h1>Jak psát dokumentaci</h1>
+<p class="lead">Pravidla pro stránky v <code>docs/</code> a pro komentáře u veřejného rozhraní v hlavičkách. Dokumentace se píše se změnou kódu, ve stejném commitu – ne potom.</p>
+
+<h2>Dvě vrstvy, jeden zdroj pravdy</h2>
+<table>
+  <tr><th>Vrstva</th><th>Co říká</th><th>Kde</th></tr>
+  <tr><td><b>Komentář u deklarace</b></td><td>Závazný kontrakt jednoho rozhraní: co slibuje, za jakých podmínek, na kterém vlákně, co se stane při selhání. Testy se píšou z něj.</td><td>hlavičky v <code>GLibpp/src</code></td></tr>
+  <tr><td><b>Stránka dokumentace</b></td><td>Výklad souvislostí: proč to tak je, jak se to používá, příklad, meze. Kontrakt jednotlivých členů neopisuje – odkáže na deklaraci nebo na záložku 6 · API schématu.</td><td><code>docs/api/</code>, <code>docs/engine/</code>, <code>docs/backendy/</code></td></tr>
+</table>
+<div class="box why"><span class="t">Proč tak</span>
+  <p>Když stránka a komentář říkají totéž dvakrát, jedno z nich časem zastará. Komentář leží vedle kódu a mění se s ním; stránka vysvětluje to, co se do komentáře nevejde – celek, důvody a historii rozhodnutí.</p>
+</div>
+
+<h2>Kam stránka patří</h2>
+<ul>
+  <li><code>docs/api/</code> – pro toho, kdo engine <b>používá</b>: jak napsat hru, co volat, co engine slibuje. Hlavní část dokumentace.</li>
+  <li><code>docs/engine/</code> – pro toho, kdo engine <b>mění</b>: vlákna, cesta snímku, assety, chyby; co se nesmí rozbít.</li>
+  <li><code>docs/backendy/</code> – jednotlivé backendy a kontrakt, který musí splnit každý další.</li>
+  <li><code>docs/schema/</code> – živá schémata; <code>docs/analyzy/</code> – rozvahy a schémata k datu (<code>RRRR-MM-DD-tema.md</code> / <code>.html</code>).</li>
+</ul>
+<p>Jméno souboru je česky, malými písmeny, bez diakritiky, slova spojená pomlčkou: <code>typ-hry.html</code>, <code>cesta-snimku.html</code>. Nová stránka se zapíše do tabulky na indexu své sekce a stav plánované stránky se tam změní na <span class="state ready">hotové</span>.</p>
+
+<h2>Co má stránka obsahovat</h2>
+<p>Začni kopií <a href="sablona.html"><code>docs/sablona.html</code></a>. Šablona leží v <code>docs/</code>, takže po zkopírování do podsložky uprav <b>všechny</b> cesty (styl, navigace, odkazy na schéma) přidáním <code>../</code>. Oddíly v tomto pořadí; chybějící oddíl vynech, nenechávej prázdný nadpis:</p>
+<ol>
+  <li><b>Nadpis a jedna věta</b> – co čtenář na stránce najde.</li>
+  <li><b>Stav k</b> – datum a commit, ke kterému stránka odpovídá kódu. Jediné datum na stránce; při úpravě se přepíše.</li>
+  <li><b>Proč</b> – jaký problém to řeší a proč zrovna takhle; odmítnuté alternativy jednou větou, s odkazem na položku backlogu nebo rozvahu.</li>
+  <li><b>Jak to funguje</b> – souvislý výklad pro čtenáře, který u vzniku nebyl. Obrázek nebo nákres tam, kde pomůže (inline SVG, žádné externí soubory).</li>
+  <li><b>Příklad</b> – krátký, přeložitelný úryvek pro všechno, co uživatel enginu volá. Nejlépe skutečný kód z dema nebo příkladu s cestou k souboru.</li>
+  <li><b>Meze a odchylky</b> – co to neumí, známé chyby s ID z backlogu, vědomé odchylky (např. CUDA proti DIB).</li>
+  <li><b>Kde v kódu</b> – soubory a hlavní deklarace, odkaz do záložky 6 · API (<code>../schema/aplikace.html#p6-&lt;id&gt;</code>).</li>
+</ol>
+<p>Psaní: česky, krátké věty, stejný pojem stejným slovem. Kód, jména a cesty v <code>&lt;code&gt;</code>. Vlákno, na kterém se něco volá, značkou; barvy jsou tytéž jako ve schématu (<code>docs/barvy.css</code>):
+  <span class="thr window">okno</span> <span class="thr logic">logika</span> <span class="thr render">render</span> <span class="thr ctrl">ovladač</span>, data sdílená mezi vlákny <span class="thr shared">sdílené</span>, volat smí kdokoli <span class="thr any">libovolné</span>.
+  Vlákna se v textu jmenují stejně jako ve značkách: vlákno okna, logické vlákno, <b>render vlákno</b> (ne „vlákno vykreslování“), vlákno ovladače, vlákno výpisu.</p>
+<p>Bloky pro zvýraznění: <code>box why</code> (proč), <code>box note</code> (meze, odchylky), <code>box bad</code> (známá chyba), <code>box ok</code> (co je ověřené). Všechno je ve sdíleném <code>docs/styl.css</code> (barvy v <code>docs/barvy.css</code>, které načítá i schéma); vlastní styl na stránce jen výjimečně.</p>
+
+<h2>Kontraktový komentář u veřejné deklarace</h2>
+<p>Veřejné rozhraní enginu je všechno, co volá hra, příklad nebo jiný celek enginu – a všechno, co je v záložce 6 · API schématu. U každé takové deklarace stojí komentář, který říká:</p>
+<table>
+  <tr><th>Co</th><th>Příklad formulace</th></tr>
+  <tr><td><b>Co dělá a co vrací</b></td><td>„Změní rozměr obou targetů i viewportu; vrátí true, když mají oba nový rozměr.“</td></tr>
+  <tr><td><b>Předpoklady</b> a co je chyba volajícího</td><td>„Volá se právě jednou, před prvním <code>step()</code>.“</td></tr>
+  <tr><td><b>Vlákno</b></td><td>„Volá se z render vlákna.“ / „Smí se volat z libovolného vlákna.“</td></tr>
+  <tr><td><b>Selhání</b> podle tří druhů z <code>CLAUDE.md</code></td><td>Chyba programátora: na hranici API „v Debug assert, v Release se volání přeskočí a jednou nahlásí“, vnitřní invariant jen „Debug assert“. Prostředí při startu: „vyhodí <code>std::runtime_error</code>“. Prostředí za běhu: „vrátí <code>TARGET_INVALID</code>, target zůstane“. Výjimka z kódu hry: „hostitel běh ukončí a výjimku vyhodí znovu na vlákně volajícího“. <code>noexcept</code> znamená „neselže výjimkou“ – co uvnitř může hodit, funkce chytí, vrátí selhání a nahlásí.</td></tr>
+  <tr><td><b>Co neslibuje</b> (je-li to podstatné)</td><td>„Neslibuje pořadí instancí uvnitř dávky.“</td></tr>
+  <tr><td><b>Známý problém</b> s ID z backlogu</td><td>„CUDA target při selhání alokace výjimku nehodí (Chyba-14).“</td></tr>
+</table>
+<p>U složitějšího rozhraní se osvědčily oddíly <code>Co slibuje:</code> / <code>Co neslibuje:</code> (viz <code>DrawListSubmit.h</code>) nebo <code>Kontrakt:</code> se seznamem (viz <code>DrawList</code> v <code>DrawCommand.h</code>). Kontrakt celé třídy stojí u třídy, u členů jen to, co z něj nevyplývá; triviální getter stačí jedním řádkem.</p>
+<p>Ukázka formy (zkráceno podle <code>FramePipeline::resize</code>; úplný kontrakt je u deklarace, vlákno říká komentář třídy):</p>
+<pre><code>// Zmeni rozmer obou targetu i viewportu; handly zustavaji stejne.
+// Vrati true, kdyz maji oba targety novy rozmer.
+// Nulovy rozmer (minimalizovane okno) se ignoruje a vrati false.
+// Kdyz zarizeni nektery target zmenit nedokaze (selhani nahlasi samo),
+// zustane ten target s puvodnim rozmerem a handly se nemeni. ...
+bool resize(uint32_t width, uint32_t height);</code></pre>
+<div class="box note"><span class="t">Komentář je závazný</span>
+  <p>Testy se píšou z komentáře, ne z toho, co kód zrovna dělá. Když se komentář a chování rozcházejí, je to chyba – opraví se kód, nebo (po rozhodnutí) komentář; nikdy se rozpor nepřipíchne testem. Chybějící nebo lživé komentáře eviduje položka <code>Dokumentace-8</code>.</p>
+</div>
+<p>Jazyk komentářů je čeština. Zdrojáky jsou UTF-8 s BOM, diakritika je dovolená (většina kódu ji nepoužívá, obojí je v pořádku); BOM se zachovává a soubor, ve kterém je znak <code>U+FFFD</code>, se neupravuje – nejdřív se obnoví z gitu (skill <code>glib-check-encoding</code>, pravidlo <code>.claude/rules/zdrojove-soubory.md</code>). Změněný kontraktový komentář znamená i úpravu řádku členu v záložce 6 · API schématu.</p>
+
+<h2>Kdy se dokumentace upravuje</h2>
+<ul>
+  <li>Změna veřejného rozhraní, způsobu práce enginu nebo backendu není hotová, dokud to neříká i odpovídající stránka a komentář – stejná změna, stejný commit.</li>
+  <li>Schéma aplikace se drží v kroku s kódem podle pravidel v <code>.claude/rules/dokumentace-a-backlog.md</code>; stránky na něj odkazují místo kreslení téhož znovu.</li>
+  <li>V souhrnu změny se řekne, která stránka se upravila, nebo proč žádná nemusela.</li>
+  <li>Kontroly podle toho, co se mění (rozhodnutí autora projektu 2026-12-14 – robustní kontroly patří tam, kde se výrazně zasahuje do enginu):
+    <ul>
+      <li><b>jen stránky v <code>docs/</code></b> (HTML, CSS, Markdown): žádný build, testy ani mutace – nezávislá kontrola čtením (agent <code>glib-reviewer</code>) a otevření stránek v prohlížeči;</li>
+      <li><b>komentáře v hlavičkách</b> (např. Dokumentace-8): je to změna zdrojáku – build celého řešení, testy a kontrola kódování (<code>glib-check-encoding</code>); mutace ne, kód se nemění;</li>
+      <li><b>data schématu</b> (<code>docs/schema/aplikace.html</code>): navíc <code>docs\schema\over.ps1</code>, že se stránka vykreslí.</li>
+    </ul></li>
+</ul>
+
+<p class="foot">Založeno 14. 12. 2026 (backlog Dokumentace-1, forma podle rozhodnutí Volba-4).</p>
+</div>
+</body>
+</html>

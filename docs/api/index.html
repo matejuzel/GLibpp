@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GLibpp – API enginu</title>
+<link rel="stylesheet" href="../styl.css">
+</head>
+<body>
+<div class="wrap">
+
+<nav class="top"><b>GLibpp</b>
+  <a href="../index.html">Rozcestník</a>
+  <a class="here" href="index.html">API</a>
+  <a href="../engine/index.html">Jak engine funguje</a>
+  <a href="../backendy/index.html">Backendy</a>
+  <a href="../schema/aplikace.html">Schéma aplikace</a>
+  <a href="../pravidla-dokumentace.html">Jak psát dokumentaci</a>
+</nav>
+
+<h1>API enginu</h1>
+<p class="lead">Jak postavit aplikaci nad enginem. Hlavní část dokumentace – píše se zároveň s kódem, ne po něm.</p>
+
+<div class="box note"><span class="t">Zatím jen rozcestník</span>
+  <p>Stránky vzniknou v položce <code>Dokumentace-5</code>. Do té doby: přehled všech rozhraní s kontraktem každého člena je v záložce
+  <a href="../schema/aplikace.html#p6">6 · API</a> schématu a závazný kontrakt v komentáři u každé deklarace.
+  Nejkratší úplná aplikace je příklad <code>Examples/Krychle/src/main.cpp</code>.</p>
+</div>
+
+<h2>Plánované stránky</h2>
+<table>
+  <tr><th>Stránka</th><th>Obsah</th><th>Stav</th></tr>
+  <tr><td>První aplikace</td><td>Rotující krychle krok za krokem: typ hry, <code>Host::run</code>, ukončení klávesou ESC.</td><td><span class="state plan">Dokumentace-5</span></td></tr>
+  <tr><td>Typ hry</td><td><code>State</code> a <code>Slerp</code>, <code>setup</code>, <code>update</code>, <code>drawListCapacity</code>, <code>buildDrawList</code>; co smí na kterém vlákně.</td><td><span class="state plan">Dokumentace-5</span></td></tr>
+  <tr><td>Hostitel a nastavení</td><td><code>Host::run</code>, <code>Host::Settings</code>, chyby při startu a za běhu.</td><td><span class="state plan">Dokumentace-5</span></td></tr>
+  <tr><td>Vstup</td><td>Klávesnice, myš, volant G27 / G29 (<code>Core::Input</code>).</td><td><span class="state plan">Dokumentace-5</span></td></tr>
+  <tr><td>Draw list</td><td>Příkazy kreslení, stavu a zachycení snímku; dávkování.</td><td><span class="state plan">Dokumentace-5</span></td></tr>
+  <tr><td>Assety</td><td>Meshe, instance, textury, načítání <code>.obj</code> a obrázků; registrace jen v <code>setup</code>.</td><td><span class="state plan">Dokumentace-5</span></td></tr>
+</table>
+
+<p class="foot">Struktura založena 14. 12. 2026 (Dokumentace-1).</p>
+</div>
+</body>
+</html>

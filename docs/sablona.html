@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- Sablona stranky dokumentace. Zkopiruj do docs/api/, docs/engine/ nebo
+     docs/backendy/, uprav titulek, cesty (../styl.css, ../index.html ...),
+     zvyrazneni v navigaci (class="here") a obsah. Oddil, ktery nema co
+     rict, smaz cely. Pravidla: docs/pravidla-dokumentace.html -->
+<title>GLibpp – Název stránky</title>
+<link rel="stylesheet" href="styl.css">
+</head>
+<body>
+<div class="wrap">
+
+<nav class="top"><b>GLibpp</b>
+  <a href="index.html">Rozcestník</a>
+  <a href="api/index.html">API</a>
+  <a href="engine/index.html">Jak engine funguje</a>
+  <a href="backendy/index.html">Backendy</a>
+  <a href="schema/aplikace.html">Schéma aplikace</a>
+  <a href="pravidla-dokumentace.html">Jak psát dokumentaci</a>
+</nav>
+
+<h1>Název stránky</h1>
+<p class="lead">Jedna věta: co čtenář na stránce najde a pro koho je.</p>
+<p class="meta">Stav k RRRR-MM-DD, commit <code>xxxxxxx</code>. Položka backlogu: <code>Dokumentace-N</code>.</p>
+
+<h2>Proč</h2>
+<p>Jaký problém to řeší a proč zrovna takhle.</p>
+<div class="box why"><span class="t">Proč ne jinak</span>
+  <p>Odmítnutá alternativa jednou větou a odkaz na rozvahu nebo položku backlogu.</p>
+</div>
+
+<h2>Jak to funguje</h2>
+<p>Souvislý výklad. Vlákno značkou: <span class="thr render">render</span>.</p>
+
+<h2>Příklad</h2>
+<pre><code>// Examples/Krychle/src/main.cpp
+Host::run&lt;Device, CubeGame&gt;(game, settings);</code></pre>
+
+<h2>Meze a odchylky</h2>
+<div class="box note"><span class="t">Co to neumí</span>
+  <p>Mez nebo vědomá odchylka.</p>
+</div>
+<div class="box bad"><span class="t">Známá chyba (ID z backlogu)</span>
+  <p>Popis a kdy se projeví.</p>
+</div>
+
+<h2>Kde v kódu</h2>
+<table>
+  <tr><th>Soubor</th><th>Co v něm je</th></tr>
+  <tr><td><code>GLibpp/src/Engine/…</code></td><td>Hlavní deklarace; kontrakt v komentáři u ní, přehled v <a href="schema/aplikace.html#p6">6 · API</a>.</td></tr>
+</table>
+
+</div>
+</body>
+</html>

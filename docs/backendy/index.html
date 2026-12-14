@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GLibpp – backendy</title>
+<link rel="stylesheet" href="../styl.css">
+</head>
+<body>
+<div class="wrap">
+
+<nav class="top"><b>GLibpp</b>
+  <a href="../index.html">Rozcestník</a>
+  <a href="../api/index.html">API</a>
+  <a href="../engine/index.html">Jak engine funguje</a>
+  <a class="here" href="index.html">Backendy</a>
+  <a href="../schema/aplikace.html">Schéma aplikace</a>
+  <a href="../pravidla-dokumentace.html">Jak psát dokumentaci</a>
+</nav>
+
+<h1>Backendy</h1>
+<p class="lead">Kdo kreslí trojúhelníky. Backend se volí při překladu makrem <code>RENDER_BACKEND_*</code> v <code>App.h</code>; titulek okna začíná jménem toho, který se opravdu přeložil.</p>
+
+<div class="box note"><span class="t">Zatím jen rozcestník</span>
+  <p>Stránky vzniknou v položkách <code>Dokumentace-3</code> (DIB), <code>Dokumentace-4</code> (CUDA) a <code>Dokumentace-6</code> (kontrakt backendu).
+  Do té doby: záložka <a href="../schema/aplikace.html#p6-devicebase">6 · API → DeviceBase</a> schématu a pravidla <code>.claude/rules/rasterizace.md</code> a <code>backend-cuda.md</code>.</p>
+</div>
+
+<h2>Plánované stránky</h2>
+<table>
+  <tr><th>Stránka</th><th>Obsah</th><th>Stav</th></tr>
+  <tr><td>Kontrakt backendu</td><td>Co musí nový backend splnit: <code>DeviceBase</code>, targety, registrace assetů, kreslení, present; návod pro třetí backend.</td><td><span class="state plan">Dokumentace-6</span></td></tr>
+  <tr><td>DIB</td><td>Residency, vertex stage, ořezávání, rasterizace na mřížce 1/256 px, hloubka, shadery, textury a RIP-mapy, present.</td><td><span class="state plan">Dokumentace-3</span></td></tr>
+  <tr><td>CUDA</td><td>Kernely, dvouprůchodová hloubka, instancování, dělení trojúhelníků podle velikosti, vědomé odchylky proti DIB.</td><td><span class="state plan">Dokumentace-4</span></td></tr>
+</table>
+
+<p class="foot">Struktura založena 14. 12. 2026 (Dokumentace-1).</p>
+</div>
+</body>
+</html>

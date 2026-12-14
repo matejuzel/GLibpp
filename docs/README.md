@@ -13,15 +13,19 @@ Pravidla pro práci v repu jsou v [`CLAUDE.md`](../CLAUDE.md) v kořeni (příka
 | [`schema/`](schema/) | Schémata a diagramy toho, jak aplikace funguje. Popisují současný stav a průběžně se aktualizují. | `tema.html` |
 | [`mereni/`](mereni/) | Skripty pro měření plynulosti dema po snímcích a návod k nim ([`README.md`](mereni/README.md)). Výstupy měření patří do `work/`. | – |
 
-### Připravované: dokumentace enginu
+### Dokumentace enginu
 
-Dokumentace se píše zároveň s kódem jako ručně psané HTML stránky stejného stylu jako schéma aplikace. Zatím neexistuje; strukturu založí položka `Dokumentace-1` v backlogu.
+Dokumentace se píše zároveň s kódem jako ručně psané HTML stránky (rozhodnutí Volba-4). Vstup je **[rozcestník `index.html`](index.html)** – otevři v prohlížeči. Strukturu založila položka `Dokumentace-1`; obsah sekcí doplní `Dokumentace-2` až `Dokumentace-6`.
 
-| Adresář | Co bude obsahovat |
+| Soubor nebo adresář | Co obsahuje |
 |---|---|
-| `api/` | Veřejné rozhraní enginu a návod, jak nad ním postavit aplikaci. Hlavní část dokumentace. |
-| `engine/` | Jak engine funguje uvnitř: vrstvy, vlákna, cesta snímku, interpolace, assety. |
-| `backendy/` | Jednotlivé backendy (DIB, CUDA, později další) a kontrakt, který musí backend splnit. |
+| [`index.html`](index.html) | Rozcestník celé dokumentace. |
+| [`api/`](api/index.html) | Veřejné rozhraní enginu a návod, jak nad ním postavit aplikaci. Hlavní část dokumentace. |
+| [`engine/`](engine/index.html) | Jak engine funguje uvnitř: vrstvy, vlákna, cesta snímku, interpolace, assety, chyby. |
+| [`backendy/`](backendy/index.html) | Jednotlivé backendy (DIB, CUDA, později další) a kontrakt, který musí backend splnit. |
+| [`pravidla-dokumentace.html`](pravidla-dokumentace.html) | Co má stránka obsahovat, kam patří, jak se pojmenovává a jak se píše kontraktový komentář u veřejné deklarace; jaké kontroly práce na dokumentaci potřebuje. |
+| [`sablona.html`](sablona.html) | Šablona nové stránky. |
+| [`styl.css`](styl.css), [`barvy.css`](barvy.css) | Společný styl stránek; barvy sdílí i schéma aplikace. |
 
 ## Analýzy
 
