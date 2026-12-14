@@ -76,7 +76,7 @@ namespace GLibpp::Render {
         CudaBuffer<uint8_t> dOutcode;   // poloha vrcholu vuci frustumu (viz clipOutcode)
 
         // seznamy velkych a orezavanych trojuhelniku jednoho draw (plni a ctou
-        // je kernely, viz DrawMeshParamsCUDA::largeItems) a jejich pocitadla
+        // je kernely, viz DrawBatchParamsCUDA::largeItems) a jejich pocitadla
         CudaBuffer<uint32_t> dLargeItems;
         uint32_t* dLargeCount = nullptr;
 
@@ -89,26 +89,52 @@ namespace GLibpp::Render {
         // (dynamicke textury bez urovni: sampler jede na urovni 0 bez vetveni)
         uint32_t* dSingleLevelOffset = nullptr;
 
-        // ---- staging per-instance dat davky ----
-        // Obe pole se alokuji JEDNOU v konstruktoru pevnou velikosti: kdyby
-        // rostla za behu, CudaBuffer::ensure by udelal cudaFree pod bezicimi
-        // kernely (growth je destruktivni, viz CudaUtil.h).
+        // ---- tabulka vykresleni (backlog Funkce-15) ----
+        // Vykresleni se neodesilaji hned: kazda instance kazdeho drawMesh je
+        // radek tabulky (DrawEntryCUDA) a radky se stejnym cilem, viewportem,
+        // shaderem a druhem vyplne tvori davku. Davka jde na GPU jednou kopii
+        // tabulky a jednou sadou kernelu (flushDraws) - driv mel kazdy draw
+        // vlastni kopii, nulovani a 5-6 kernelu a GPU vetsinu casu cekalo na
+        // dalsi prikaz (profil Tater: 36 % prace, 61 % mezery).
         //
-        // Host strana je pinned (cudaMallocHost): kopie z pageable pameti je
-        // vuci hostu synchronni, takze by kazda davka vlozila stall. Pinned
-        // zdroj se ale nesmi prepsat, dokud kopie nedobehla - proto prstenec,
-        // ktery se nuluje az ve presentImpl po cudaStreamSynchronize (frame
-        // fence). Device strana prstenec nepotrebuje (same-stream operace se
-        // serializuji), ale pouziva tentyz offset kvuli symetrii.
-        // POZOR: kdyby nekdo v budoucnu ten sync z presentImpl odstranil kvuli
-        // prekryvu present s dalsim framem, musi se hUniforms zdvojit!
-        static constexpr uint32_t kInstanceArenaSlots = 2048;   // 288 kB device + 288 kB pinned
-        static constexpr uint32_t kMaxInstancesPerLaunch = 1024; // strop chunku (gridDim.y/z je 65535)
-        static constexpr uint32_t kMaxBatchVertices = 262144;    // vrcholovy rozpocet scratche
+        // KONTRAKT ODLOZENI: dokud davka nebyla odeslana, radky odkazuji na
+        // device pamet meshu, textur a targetu. Proto KAZDA operace, ktera na
+        // stream vklada neco jineho (clear, osy, zachyceni, zmena velikosti,
+        // nahrani meshe, statistika, present) nebo pamet uvolnuje, nejdriv
+        // vola flushDraws(). Budouci uvolnovani assetu za behu (streaming) musi
+        // byt po flushDraws() a po synchronizaci streamu - stejne jako dnes.
+        //
+        // Do davky jde jen vypln s hloubkou (o viditelnosti rozhoduje hloubka,
+        // poradi radku je jedno). Vykresleni bez hloubky a obrys zavisi na
+        // poradi, takze tvori davku samy (instance jednoho draw spolu, jako
+        // driv).
+        //
+        // Obe pole areny se alokuji JEDNOU v konstruktoru: rust za behu by
+        // znamenal cudaFree pod bezicimi kernely. Pinned strana se nesmi
+        // prepsat, dokud jeji kopie nedobehla - aréna se proto nuluje az ve
+        // presentImpl po cudaStreamSynchronize (frame fence). Pri preteceni v
+        // jednom snimku se fence vynuti (korektnost pred rychlosti).
+        static constexpr uint32_t kEntryArenaSlots = 16384;        // ~3,5 MB device + pinned
+        static constexpr uint32_t kBatchVertexBudget = 4u << 20;   // vrcholu scratche na davku
 
-        InstanceCUDA* dInstances = nullptr;   // device kopie, ze ktere ctou kernely
-        InstanceCUDA* hInstances = nullptr;   // pinned staging, ktery plni host
-        uint32_t instanceArenaUsed = 0;
+        DrawEntryCUDA* dEntries = nullptr;    // device kopie, ze ktere ctou kernely
+        DrawEntryCUDA* hEntries = nullptr;    // pinned staging, ktery plni host
+        uint32_t entryArenaUsed = 0;
+
+        // otevrena (neodeslana) davka: radky [first, first + count) areny
+        struct PendingBatch {
+            uint32_t first = 0, count = 0;
+            uint32_t vertices = 0, tris = 0;
+            // klic davky - co musi mit vsechny radky spolecne
+            uint32_t* colorPixels = nullptr;
+            uint32_t colorW = 0, colorH = 0;
+            float* depth = nullptr;
+            int32_t vpX = 0, vpY = 0;
+            uint32_t vpW = 0, vpH = 0;
+            uint8_t shaderId = 0;
+            bool wireframe = false;
+        };
+        PendingBatch batch;
 
         // stejna konvence jako DIB: NDC z v [-1,1] (GL), far = +1, mensi vyhrava
         static constexpr float kDepthFar = 1.0f;
@@ -160,16 +186,16 @@ namespace GLibpp::Render {
             hTriDrawn = static_cast<unsigned long long*>(th);
             *hTriDrawn = 0;
 
-            // areny per-instance dat - pevna velikost, alokace jen tady
-            void* di = nullptr;
-            if (cudaMalloc(&di, size_t(kInstanceArenaSlots) * sizeof(InstanceCUDA)) != cudaSuccess)
-                throw std::runtime_error("DeviceCUDA: alokace device areny instanci selhala");
-            dInstances = static_cast<InstanceCUDA*>(di);
+            // arena tabulky vykresleni - pevna velikost, alokace jen tady
+            void* de = nullptr;
+            if (cudaMalloc(&de, size_t(kEntryArenaSlots) * sizeof(DrawEntryCUDA)) != cudaSuccess)
+                throw std::runtime_error("DeviceCUDA: alokace device tabulky vykresleni selhala");
+            dEntries = static_cast<DrawEntryCUDA*>(de);
 
-            void* hi = nullptr;
-            if (cudaMallocHost(&hi, size_t(kInstanceArenaSlots) * sizeof(InstanceCUDA)) != cudaSuccess)
-                throw std::runtime_error("DeviceCUDA: alokace pinned areny instanci selhala");
-            hInstances = static_cast<InstanceCUDA*>(hi);
+            void* he = nullptr;
+            if (cudaMallocHost(&he, size_t(kEntryArenaSlots) * sizeof(DrawEntryCUDA)) != cudaSuccess)
+                throw std::runtime_error("DeviceCUDA: alokace pinned tabulky vykresleni selhala");
+            hEntries = static_cast<DrawEntryCUDA*>(he);
         }
 
         ~DeviceCUDA()
@@ -188,8 +214,8 @@ namespace GLibpp::Render {
             if (dLargeCount) cudaFree(dLargeCount);
             if (dTriDrawn) cudaFree(dTriDrawn);
             if (hTriDrawn) cudaFreeHost(hTriDrawn);
-            if (dInstances) cudaFree(dInstances);
-            if (hInstances) cudaFreeHost(hInstances);
+            if (dEntries) cudaFree(dEntries);
+            if (hEntries) cudaFreeHost(hEntries);
             // zadny cudaDeviceReset - primary context uvolni proces pri exitu
         }
 
@@ -209,6 +235,7 @@ namespace GLibpp::Render {
 
         TargetHandle targetResizeImpl(TargetHandle target_h, uint32_t width, uint32_t height)
         {
+            flushDraws();   // radky davky muzou mirit do targetu, ktery se rusi
             if (!registry.targets.isValid(target_h)) return TARGET_INVALID;
             if (width == 0 || height == 0) return TARGET_INVALID;
 
@@ -239,6 +266,10 @@ namespace GLibpp::Render {
         bool meshesFlush() noexcept
         {
             if (!registry.meshesDirty) return true;
+
+            // radky otevrene davky miri do dnesnich poli; nahrani je prepise
+            // (a rust je i uvolni) - davka musi odejit drive
+            if (!flushDraws()) return false;
 
             const size_t posFloats = registry.stagePositions.size() * 4;
             if (!registry.dPositions.ensure(posFloats)
@@ -273,27 +304,86 @@ namespace GLibpp::Render {
             drawMeshBatchImpl(ctx, h, &item, 1u, wiredFlag);
         }
 
-        // rezervace souvisleho useku prstence per-instance dat; kInvalidSlot
-        // pri chybe. Pri preteceni v jednom framu se vynuti fence a zacne se
-        // od zacatku - korektnost pred rychlosti, v praxi nenastava
+        // rezervace jednoho radku areny tabulky; kInvalidSlot pri chybe.
+        // Pri preteceni v jednom snimku se otevrena davka odesle, vynuti se
+        // fence a zacne se od zacatku - korektnost pred rychlosti
         static constexpr uint32_t kInvalidSlot = 0xFFFFFFFFu;
-        uint32_t instanceArenaTake(uint32_t n) noexcept
+        uint32_t entryArenaTake() noexcept
         {
-            if (n > kInstanceArenaSlots) return kInvalidSlot;
-            if (instanceArenaUsed + n > kInstanceArenaSlots) {
-                if (!cudaCheck(cudaStreamSynchronize(stream), "fence stagingu instanci")) {
+            if (entryArenaUsed >= kEntryArenaSlots) {
+                if (!flushDraws()) return kInvalidSlot;
+                if (!cudaCheck(cudaStreamSynchronize(stream), "fence tabulky vykresleni")) {
                     deviceBroken = true;
                     return kInvalidSlot;
                 }
-                instanceArenaUsed = 0;
+                entryArenaUsed = 0;
             }
-            const uint32_t slot = instanceArenaUsed;
-            instanceArenaUsed += n;
-            return slot;
+            return entryArenaUsed++;
         }
 
-        // davkove kresleni z vlastni residency: N instanci tehoz meshe jednim
-        // setem launchu (protejsek DIB drawMeshImpl, jen s instancni dimenzi)
+        // Odesle otevrenou davku: pripravi scratch a seznam velkych
+        // trojuhelniku pro celou davku, jednou kopii posle tabulku a spusti
+        // kernely jednou pro vsechny radky. false = zarizeni je rozbite.
+        bool flushDraws() noexcept
+        {
+            if (batch.count == 0) return !deviceBroken;
+            const PendingBatch b = batch;
+            batch.count = 0;
+            batch.vertices = 0;
+            batch.tris = 0;
+            if (deviceBroken) return false;
+
+            // scratch a seznam velkych pro celou davku. Rust je destruktivni
+            // (cudaFree) - pred nim musi byt stream idle, predchozi davka z
+            // nich jeste muze cist.
+            const size_t verts = b.vertices;
+            const size_t largeNeed = b.wireframe ? 0 : largeListWords(b.tris);
+            const bool grow = dScrPos.size() < verts * 3 || dViewPos.size() < verts * 3
+                || dInvW.size() < verts || dClipPos.size() < verts * 4 || dOutcode.size() < verts
+                || dLargeItems.size() < largeNeed;
+            if (grow && !cudaCheck(cudaStreamSynchronize(stream), "sync pred rustem scratche davky")) {
+                deviceBroken = true;
+                return false;
+            }
+            if (!dScrPos.ensure(verts * 3) || !dViewPos.ensure(verts * 3) || !dInvW.ensure(verts)
+                || !dClipPos.ensure(verts * 4) || !dOutcode.ensure(verts)
+                || (largeNeed && !dLargeItems.ensure(largeNeed)))
+            {
+                deviceBroken = true;
+                return false;
+            }
+
+            if (!cudaCheck(cudaMemcpyAsync(dEntries + b.first, hEntries + b.first,
+                    size_t(b.count) * sizeof(DrawEntryCUDA), cudaMemcpyHostToDevice, stream),
+                    "upload tabulky vykresleni"))
+            {
+                deviceBroken = true;
+                return false;
+            }
+
+            DrawBatchParamsCUDA p{};
+            p.entries = dEntries + b.first;
+            p.entryCount = b.count;
+            p.totalVertices = b.vertices;
+            p.totalTris = b.tris;
+            p.vpX = b.vpX; p.vpY = b.vpY; p.vpW = b.vpW; p.vpH = b.vpH;
+            p.colorPixels = b.colorPixels; p.colorW = b.colorW; p.colorH = b.colorH;
+            p.depth = b.depth;
+            p.scrPos = dScrPos.data(); p.viewPos = dViewPos.data(); p.invW = dInvW.data();
+            p.clipPos = dClipPos.data(); p.outcode = dOutcode.data();
+            p.largeCount = dLargeCount;
+            p.largeItems = dLargeItems.data();
+            p.shaderId = b.shaderId;
+            p.wireframe = b.wireframe;
+            if (frameStatsOn) p.triDrawn = dTriDrawn;
+
+            cudaLaunchDrawBatch(stream, p);
+            return true;
+        }
+
+        // Davkove kresleni z vlastni residency: kazda instance je radek
+        // tabulky. Neodesila se hned - viz "tabulka vykresleni" u clenu;
+        // odejde s davkou, az se zmeni klic davky nebo prijde jina operace.
         void drawMeshBatchImpl(const Context& ctx, Assets::MeshHandle h,
                                const MeshDrawItem* items, uint32_t count, bool wiredFlag) noexcept
         {
@@ -302,48 +392,14 @@ namespace GLibpp::Render {
             if (h.index >= registry.meshRanges.size()) return;
             const MeshRangeCUDA& range = registry.meshRanges[h.index];
             if (!range.valid || range.generation != h.generation) return;
+            if (range.vertexCount == 0 || range.indexCount < 3) return;
+            if (range.vertexCount > kBatchVertexBudget) return;   // mesh vetsi nez cela davka
 
             if (!registry.targets.isValid(ctx.framebufferHandle)) return;
             Target& target = registry.targets.get(ctx.framebufferHandle);
             if (target.broken || !target.d_pixels) return;
 
             if (!meshesFlush()) return;
-
-            // Chunkovani: scratch je per (instance, vrchol), takze velky mesh
-            // dostane mensi chunk. kMaxBatchVertices je zamerne POD kapacitou,
-            // kterou dScrPos uz ma z kresleni terenu, takze davkovani obvykle
-            // nealokuje nic noveho.
-            const uint32_t byVerts = range.vertexCount ? (kMaxBatchVertices / range.vertexCount) : 1u;
-            uint32_t chunk = byVerts < 1u ? 1u : byVerts;
-            if (chunk > kMaxInstancesPerLaunch) chunk = kMaxInstancesPerLaunch;
-            if (chunk > count) chunk = count;
-
-            // scratch pro vertex transform - ensure MUSI probehnout pred tim,
-            // nez se pointery ulozi do parametru (growth realokuje)
-            const size_t scratchVerts = size_t(range.vertexCount) * chunk;
-            if (!dScrPos.ensure(scratchVerts * 3)
-                || !dViewPos.ensure(scratchVerts * 3)
-                || !dInvW.ensure(scratchVerts)
-                || !dClipPos.ensure(scratchVerts * 4)
-                || !dOutcode.ensure(scratchVerts))
-            {
-                deviceBroken = true;
-                return;
-            }
-
-            // seznam velkych trojuhelniku: misto pro kazdy trojuhelnik chunku.
-            // Rust je destruktivni (cudaFree), proto pred nim musi byt stream
-            // idle - predchozi draw ze seznamu jeste muze cist.
-            const size_t largeNeed = largeListWords(range.indexCount / 3, chunk);
-            if (!wiredFlag && dLargeItems.size() < largeNeed)
-            {
-                if (!cudaCheck(cudaStreamSynchronize(stream), "sync pred rustem seznamu velkych trojuhelniku")
-                    || !dLargeItems.ensure(largeNeed))
-                {
-                    deviceBroken = true;
-                    return;
-                }
-            }
 
             // depth target je volitelny - stejna kompatibilita jako DIB
             // (bez nej painter's order v poradi commandu)
@@ -358,32 +414,15 @@ namespace GLibpp::Render {
                 }
             }
 
-            DrawMeshParamsCUDA p{};
-            p.positions = registry.dPositions.data() + size_t(range.vertexOffset) * 4;
-            p.uvs = registry.dUVs.data() + size_t(range.vertexOffset) * 2;
-            p.indices = registry.dIndices.data() + range.indexOffset;
-            p.vertexCount = range.vertexCount;
-            p.indexCount = range.indexCount;
-
-            p.vpX = int32_t(ctx.getViewport().x);
-            p.vpY = int32_t(ctx.getViewport().y);
-            p.vpW = ctx.getViewport().width;
-            p.vpH = ctx.getViewport().height;
-
-            p.colorPixels = target.d_pixels;
-            p.colorW = target.descriptor.width;
-            p.colorH = target.descriptor.height;
-            p.depth = depthPtr;
-
-            p.scrPos = dScrPos.data();
-            p.viewPos = dViewPos.data();
-            p.invW = dInvW.data();
-            p.clipPos = dClipPos.data();
-            p.outcode = dOutcode.data();
-            p.largeCount = dLargeCount;
-            p.largeItems = dLargeItems.data();
-
-            p.shaderId = uint8_t(ctx.fragmentShader);
+            // spolecna cast radku (vse krome matic a barvy instance)
+            DrawEntryCUDA tmpl{};
+            tmpl.positions = registry.dPositions.data() + size_t(range.vertexOffset) * 4;
+            tmpl.uvs = registry.dUVs.data() + size_t(range.vertexOffset) * 2;
+            tmpl.indices = registry.dIndices.data() + range.indexOffset;
+            tmpl.vertexCount = range.vertexCount;
+            tmpl.triCount = range.indexCount / 3;
+            tmpl.levelsU = 1;
+            tmpl.levelsV = 1;
 
             // bindnuta textura pruchodu (SetTexture) -> device pointery do
             // uniformu; stejna validace jako DIB rasterizeMesh (index +
@@ -397,77 +436,86 @@ namespace GLibpp::Render {
                     Target& tex = registry.targets.get(ref.target);
                     if (!tex.broken && tex.d_pixels)
                     {
-                        p.textureW = tex.descriptor.width;
-                        p.textureH = tex.descriptor.height;
+                        tmpl.textureW = tex.descriptor.width;
+                        tmpl.textureH = tex.descriptor.height;
 
                         if (ref.dRipTexels && ref.dRipOffsets)
                         {
                             // staticka textura: souvisla tabulka urovni na GPU
-                            p.texture = ref.dRipTexels;
-                            p.levelOffsets = ref.dRipOffsets;
-                            p.levelsU = ref.levelsU;
-                            p.levelsV = ref.levelsV;
+                            tmpl.texture = ref.dRipTexels;
+                            tmpl.levelOffsets = ref.dRipOffsets;
+                            tmpl.levelsU = ref.levelsU;
+                            tmpl.levelsV = ref.levelsV;
                         }
                         else
                         {
                             // dynamicka textura: sampluje se primo target
                             // (zadna kopie - render-to-texture zdarma)
-                            p.texture = tex.d_pixels;
-                            p.levelOffsets = dSingleLevelOffset;
-                            p.levelsU = 1;
-                            p.levelsV = 1;
+                            tmpl.texture = tex.d_pixels;
+                            tmpl.levelOffsets = dSingleLevelOffset;
+                            tmpl.levelsU = 1;
+                            tmpl.levelsV = 1;
                         }
                     }
                 }
             }
 
-            p.wireframe = wiredFlag;
-
             // smer ke svetlu ve view space (SetLight; jinak od kamery)
-            ctx.lightDirectionView(p.lightX, p.lightY, p.lightZ);
+            ctx.lightDirectionView(tmpl.lightX, tmpl.lightY, tmpl.lightZ);
 
             // statistika: odeslane trojuhelniky zna hostitel, vykreslene
             // spocita GPU (kCountVisible) a present je precte
-            if (frameStatsOn)
-            {
-                p.triDrawn = dTriDrawn;
-                frameStats.trianglesSubmitted += uint64_t(range.indexCount / 3) * count;
-            }
+            if (frameStatsOn) frameStats.trianglesSubmitted += uint64_t(range.indexCount / 3) * count;
 
-            // po chuncich: naplnit pinned staging, jednim H2D poslat na GPU
-            // a spustit set launchu s instancni dimenzi
-            for (uint32_t base = 0; base < count; base += chunk)
-            {
-                const uint32_t n = (count - base < chunk) ? (count - base) : chunk;
+            // klic davky; do davky s jinymi smi jen vypln s hloubkou
+            const Viewport vp = ctx.getViewport();
+            const uint8_t shaderId = uint8_t(ctx.fragmentShader);
+            const bool mergeable = !wiredFlag && depthPtr != nullptr;
+            const bool sameKey = batch.count != 0
+                && batch.colorPixels == target.d_pixels && batch.colorW == target.descriptor.width
+                && batch.colorH == target.descriptor.height && batch.depth == depthPtr
+                && batch.vpX == int32_t(vp.x) && batch.vpY == int32_t(vp.y)
+                && batch.vpW == vp.width && batch.vpH == vp.height
+                && batch.shaderId == shaderId && batch.wireframe == wiredFlag;
+            if (batch.count != 0 && (!sameKey || !mergeable)) flushDraws();
 
-                const uint32_t slot = instanceArenaTake(n);
+            for (uint32_t i = 0; i < count; ++i)
+            {
+                if (batch.count != 0 && batch.vertices + range.vertexCount > kBatchVertexBudget) flushDraws();
+
+                // arena muze pri preteceni davku odeslat (a vynulovat) - davka
+                // musi zustat souvisla, proto se otevira az po rezervaci
+                const uint32_t slot = entryArenaTake();
                 if (slot == kInvalidSlot) return;
-
-                for (uint32_t i = 0; i < n; ++i)
-                {
-                    const MeshDrawItem& item = items[base + i];
-                    InstanceCUDA& dst = hInstances[slot + i];
-
-                    const Mtx4 mvp = ctx.getModelViewProjection(item.transform);
-                    const Mtx4 mv = ctx.getModelView(item.transform);
-                    std::memcpy(dst.mvp, mvp.getRawData(), sizeof(dst.mvp));
-                    std::memcpy(dst.mv, mv.getRawData(), sizeof(dst.mv));
-                    dst.colorARGB = item.color.toRGBA();
+                if (batch.count == 0) {
+                    batch.first = slot;
+                    batch.colorPixels = target.d_pixels;
+                    batch.colorW = target.descriptor.width;
+                    batch.colorH = target.descriptor.height;
+                    batch.depth = depthPtr;
+                    batch.vpX = int32_t(vp.x); batch.vpY = int32_t(vp.y);
+                    batch.vpW = vp.width; batch.vpH = vp.height;
+                    batch.shaderId = shaderId;
+                    batch.wireframe = wiredFlag;
                 }
 
-                if (!cudaCheck(cudaMemcpyAsync(dInstances + slot, hInstances + slot,
-                        size_t(n) * sizeof(InstanceCUDA), cudaMemcpyHostToDevice, stream),
-                        "upload instanci davky"))
-                {
-                    deviceBroken = true;
-                    return;
-                }
+                DrawEntryCUDA& e = hEntries[slot];
+                e = tmpl;
+                const Mtx4 mvp = ctx.getModelViewProjection(items[i].transform);
+                const Mtx4 mv = ctx.getModelView(items[i].transform);
+                std::memcpy(e.mvp, mvp.getRawData(), sizeof(e.mvp));
+                std::memcpy(e.mv, mv.getRawData(), sizeof(e.mv));
+                e.colorARGB = items[i].color.toRGBA();
+                e.vertexBase = batch.vertices;
+                e.triBase = batch.tris;
 
-                p.instances = dInstances + slot;
-                p.instanceCount = n;
-
-                cudaLaunchDrawMesh(stream, p);
+                batch.count += 1;
+                batch.vertices += range.vertexCount;
+                batch.tris += range.indexCount / 3;
             }
+
+            // vykresleni zavisle na poradi tvori davku samo
+            if (!mergeable) flushDraws();
         }
 
         // orizne homogenni usecku AB rovinou v clip space (uvnitr = dot >= 0);
@@ -490,7 +538,7 @@ namespace GLibpp::Render {
         // kernel jen Bresenham; cary hloubku ignoruji (debug overlay)
         void drawAxisImpl(const Context& ctx, const Mtx4& transform)
         {
-            if (deviceBroken) return;
+            if (!flushDraws()) return;   // osy se kresli az po tom, co bylo pred nimi
             if (!registry.targets.isValid(ctx.framebufferHandle)) return;
             Target& target = registry.targets.get(ctx.framebufferHandle);
             if (target.broken || !target.d_pixels) return;
@@ -561,7 +609,7 @@ namespace GLibpp::Render {
 
         void clearImpl(const Context& ctx) noexcept
         {
-            if (deviceBroken) return;
+            if (!flushDraws()) return;
 
             // hloubka (kdyz je bindnuta) - vsechny pixely na far (bitovy vzor floatu)
             if (registry.targets.isValid(ctx.depthbufferHandle))
@@ -583,7 +631,7 @@ namespace GLibpp::Render {
 
         void presentImpl(TargetHandle targetHandle) noexcept
         {
-            if (deviceBroken) return;
+            if (!flushDraws()) return;
             if (!registry.targets.isValid(targetHandle)) return;
 
             Target& target = registry.targets.get(targetHandle);
@@ -614,9 +662,9 @@ namespace GLibpp::Render {
             if (frameStatsOn) frameStats.trianglesDrawn += *hTriDrawn;
 
             // Frame fence probehla, takze zadna kopie uz z pinned areny necte -
-            // prstenec per-instance dat se muze bezpecne nulovat. Tenhle sync je
+            // arena tabulky vykresleni se muze bezpecne nulovat. Tenhle sync je
             // JEDINY duvod, proc arena nemusi byt zdvojena (viz komentar u ni).
-            instanceArenaUsed = 0;
+            entryArenaUsed = 0;
 
             HDC targetDC = window.getHDC();
             SetDIBitsToDevice(targetDC, 0, 0, width, height, 0, 0, 0, height,
@@ -634,6 +682,7 @@ namespace GLibpp::Render {
         // (present pocitadlo cte a nuluje jen se zapnutou statistikou)
         void frameStatsResetImpl() noexcept
         {
+            flushDraws();   // otevrena davka patri do pocitani pred prepnutim
             frameStats = FrameStats{};
             if (deviceBroken || !dTriDrawn) return;
             if (!cudaCheck(cudaMemsetAsync(dTriDrawn, 0, sizeof(unsigned long long), stream),
@@ -686,7 +735,7 @@ namespace GLibpp::Render {
         // vuci hostu synchronni, staging lze hned dal mutovat)
         void meshUpdateImpl(Assets::MeshHandle h, const Geometry::Mesh& mesh) noexcept
         {
-            if (deviceBroken) return;
+            if (!flushDraws()) return;   // radky davky ctou dnesni data meshe
             if (h.index >= registry.meshRanges.size()) return;
             const MeshRangeCUDA& range = registry.meshRanges[h.index];
             if (!range.valid || range.generation != h.generation) return;
@@ -798,7 +847,7 @@ namespace GLibpp::Render {
         // sampling pristiho framu je stream-ordered, zadny sync neni potreba
         void targetCopyColorImpl(TargetHandle src_h, TargetHandle dst_h) noexcept
         {
-            if (deviceBroken) return;
+            if (!flushDraws()) return;   // zachyti se vse nakreslene pred prikazem
             if (!registry.targets.isValid(src_h) || !registry.targets.isValid(dst_h)) return;
             Target& src = registry.targets.get(src_h);
             Target& dst = registry.targets.get(dst_h);
@@ -816,7 +865,7 @@ namespace GLibpp::Render {
         // kDepthToGray (stejny vzorec jako convertDepthToGray* v DIB)
         void targetCopyDepthGrayImpl(TargetHandle src_h, TargetHandle dst_h) noexcept
         {
-            if (deviceBroken) return;
+            if (!flushDraws()) return;   // zachyti se vse nakreslene pred prikazem
             if (!registry.targets.isValid(src_h) || !registry.targets.isValid(dst_h)) return;
             Target& src = registry.targets.get(src_h);
             Target& dst = registry.targets.get(dst_h);

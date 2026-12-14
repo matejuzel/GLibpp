@@ -14,46 +14,65 @@ namespace GLibpp::Render {
     // hloubka posila bitovou reprezentaci floatu, stejne jako clearFill v DIB)
     void cudaLaunchFill32(cudaStream_t stream, uint32_t* dst, size_t count, uint32_t pattern) noexcept;
 
-    // Per-instance data davky: jedina vec, ktera se v ramci jedne davky lisi
-    // draw od drawu. Matice se skladaji na hostu (ctx.getModelViewProjection /
-    // getModelView), barva je zapecena z Color::toRGBA().
-    // Padding drzi 16B zarovnani (144 B celkem).
-    struct InstanceCUDA {
+    // Radek tabulky vykresleni (backlog Funkce-15): jedno vykresleni jedne
+    // instance meshe - vse, cim se vykresleni v davce lisi od ostatnich.
+    // Hostitel radky sbira behem prehravani draw listu a cela tabulka davky
+    // jde na GPU JEDNOU kopii; kazdy kernel se pak spusti jednou pro celou
+    // davku a vlakno si svuj radek najde podle cisla vrcholu (vertexBase) nebo
+    // trojuhelniku (triBase) binarnim vyhledanim. Mesh a textura jsou device
+    // pointery ziskane pri sestaveni davky - tabulka se stavi kazdy snimek
+    // znovu, takze radek muze snimek od snimku ukazovat jinam (uroven detailu,
+    // streaming). Matice se skladaji na hostu, barva je Color::toRGBA().
+    struct DrawEntryCUDA {
         float mvp[16];
         float mv[16];
+
+        // geometrie meshe (device pointery do residency)
+        const float* positions;   // 4 floaty na vrchol (Vec4 layout)
+        const float* uvs;         // 2 floaty na vrchol
+        const uint32_t* indices;  // mesh-lokalni, po trojicich
+
+        // textura (device pointery; texture == nullptr -> fallback barva)
+        const uint32_t* texture;
+        const uint32_t* levelOffsets;
+
+        uint32_t vertexCount;     // vrcholu meshe
+        uint32_t triCount;        // trojuhelniku meshe
+        uint32_t vertexBase;      // prvni vrchol radku ve scratchi davky (prefix)
+        uint32_t triBase;         // prvni trojuhelnik radku v davce (prefix)
+
         uint32_t colorARGB;
-        uint32_t pad[3];
+        uint32_t textureW, textureH;
+        uint32_t levelsU, levelsV;
+
+        // smer ke svetlu ve view space, jednotkovy (DeviceContext::lightDirectionView)
+        float lightX, lightY, lightZ;
+        uint32_t pad[2];
     };
-    static_assert(sizeof(InstanceCUDA) == 144, "layout instance musi zustat 16B zarovnany");
+    static_assert(sizeof(DrawEntryCUDA) % 16 == 0, "radek tabulky musi zustat 16B zarovnany");
 
     // Kapacita hlavniho seznamu velkych trojuhelniku v polozkach (polozka =
     // jeden blok prace, 3x uint32). Kdyz nestaci, trojuhelniky jdou do
-    // zalozniho seznamu, ktery ma misto pro kazdy trojuhelnik draw - kresli se
-    // pak pomaleji, ale neztrati se.
+    // zalozniho seznamu, ktery ma misto pro kazdy trojuhelnik davky - kresli
+    // se pak pomaleji, ale neztrati se.
     constexpr uint32_t kLargeListPrimaryCap = 131072;
 
-    // kolik uint32 musi mit DrawMeshParamsCUDA::largeItems pro draw o
-    // triCount trojuhelnicich a instanceCount instancich
-    constexpr size_t largeListWords(uint32_t triCount, uint32_t instanceCount) noexcept
+    // kolik uint32 musi mit DrawBatchParamsCUDA::largeItems pro davku o
+    // triCount trojuhelnicich
+    constexpr size_t largeListWords(uint32_t triCount) noexcept
     {
-        return size_t(3) * (size_t(kLargeListPrimaryCap) + size_t(triCount) * instanceCount);
+        return size_t(3) * (size_t(kLargeListPrimaryCap) + size_t(triCount));
     }
 
-    // parametry jednoho draw callu - vse, co kernely potrebuji, hodnotou nebo
-    // device pointerem; zadne typy enginu krome plochych poli.
-    // Draw bez davkovani je davka o jedne instanci (instanceCount == 1), takze
-    // existuje jen JEDNA cesta kodu.
-    struct DrawMeshParamsCUDA {
-        // geometrie (device pointery, range uz odecteny volajicim)
-        const float* positions = nullptr;   // 4 floaty na vrchol (Vec4 layout)
-        const float* uvs = nullptr;         // 2 floaty na vrchol
-        const uint32_t* indices = nullptr;  // mesh-lokalni
-        uint32_t vertexCount = 0;
-        uint32_t indexCount = 0;
-
-        // per-instance data na GPU (matice + barva), instanceCount polozek
-        const InstanceCUDA* instances = nullptr;
-        uint32_t instanceCount = 0;
+    // Parametry jedne davky vykresleni: radky tabulky a to, co maji vsechny
+    // spolecne (cil, viewport, shader, druh vyplne). Hodnotou nebo device
+    // pointerem; zadne typy enginu krome plochych poli.
+    struct DrawBatchParamsCUDA {
+        // tabulka na GPU, radky serazene podle vertexBase i triBase (prefixy)
+        const DrawEntryCUDA* entries = nullptr;
+        uint32_t entryCount = 0;
+        uint32_t totalVertices = 0;     // soucet vertexCount radku
+        uint32_t totalTris = 0;         // soucet triCount radku
 
         // viewport
         int32_t vpX = 0, vpY = 0;
@@ -64,8 +83,8 @@ namespace GLibpp::Render {
         uint32_t colorW = 0, colorH = 0;
         float* depth = nullptr;             // nullptr => painter's order (bez Z)
 
-        // per-draw scratch (vlastni Device, kapacita >= vertexCount * instanceCount;
-        // indexuje se gv = instance * vertexCount + mesh-lokalni vrchol)
+        // scratch davky (kapacita >= totalVertices; index = vertexBase radku +
+        // mesh-lokalni vrchol)
         float* scrPos = nullptr;            // 3 floaty/vrchol: screen x, y + NDC z
         float* viewPos = nullptr;           // 3 floaty/vrchol (view space, pro normaly)
         float* invW = nullptr;              // 1/w na vrchol
@@ -74,37 +93,29 @@ namespace GLibpp::Render {
 
         // Seznamy velkych a orezavanych trojuhelniku, ktere si kernely stavi
         // samy (jen vypln, obrys je nepotrebuje). largeCount = dve uint32 na
-        // GPU; largeItems = pole o kapacite aspon
-        // largeListWords(indexCount / 3, instanceCount) uint32.
+        // GPU (vynuluje je launcher); largeItems = pole o kapacite aspon
+        // largeListWords(totalTris) uint32.
         uint32_t* largeCount = nullptr;
         uint32_t* largeItems = nullptr;
 
-        // shader (barva je per-instance, viz InstanceCUDA)
-        uint8_t shaderId = 0;               // FragmentShaderId
-
-        // bindnuta textura (device pointery; nullptr = zadna -> fallback barva)
-        const uint32_t* texture = nullptr;
-        uint32_t textureW = 0, textureH = 0;
-        const uint32_t* levelOffsets = nullptr;
-        uint32_t levelsU = 1, levelsV = 1;
-
-        // smer ke svetlu ve view space, jednotkovy (DeviceContext::lightDirectionView)
-        float lightX = 0.0f, lightY = 0.0f, lightZ = 1.0f;
+        uint8_t shaderId = 0;               // FragmentShaderId, spolecny cele davce
 
         // obrys misto vyplne (shade v centroidu + 3x Bresenham, bez hloubky)
         bool wireframe = false;
 
         // Statistika trojuhelniku (FrameStats.h): kdyz neni nullptr, pricte
-        // sem draw pocet trojuhelniku vsech instanci, ktere neodpadly
-        // trivialnim testem frustumu (jeden maly kernel navic). Device
-        // pointer na jedno pocitadlo; nuluje a cte ho volajici.
+        // sem davka pocet trojuhelniku, ktere neodpadly trivialnim testem
+        // frustumu (jeden maly kernel navic). Nuluje a cte ho volajici.
         unsigned long long* triDrawn = nullptr;
     };
 
-    // trojuhelnikovy draw: vertex transform + podle wireframe bud
-    // [z-prepass] + shade pass (prepass jen kdyz depth != nullptr),
-    // nebo obrysovy kernel (cary hloubku ignoruji - debug overlay)
-    void cudaLaunchDrawMesh(cudaStream_t stream, const DrawMeshParamsCUDA& p) noexcept;
+    // Davka vykresleni: tabulka uz MUSI byt na GPU (stream order). Vertex
+    // transform + podle wireframe bud [z-prepass] + shade pass (prepass jen
+    // kdyz depth != nullptr), nebo obrysovy kernel. Kazdy kernel jednou pro
+    // celou davku. Poradi uvnitr davky neni definovane - volajici do jedne
+    // davky smi dat jen vykresleni, u kterych na poradi nezalezi (vypln s
+    // hloubkou); bez hloubky a obrys jen po jednom vykresleni.
+    void cudaLaunchDrawBatch(cudaStream_t stream, const DrawBatchParamsCUDA& p) noexcept;
 
     // davka predclipnutych usecek v pixelovych souradnicich (drawAxis);
     // clip v clip space dela host - kernel jen Bresenham s clampem na target

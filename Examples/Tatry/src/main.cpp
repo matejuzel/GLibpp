@@ -113,11 +113,12 @@ namespace {
 
     // vychozi data: blizka uroven (adaptivni sit, zlomy 1 m, plane 4 m) a
     // vzdalena (krok 5 m), obe se sukni 10 m proti sparam mezi urovnemi
-    // kusy 2 x 2 bloky (5 x 4 km, 80 kusu): porovnani 2026-12-14 (Debug, CUDA)
-    // - stejne FPS jako 3 x 3, mene odeslanych trojuhelniku; 1 x 1 (270 kusu)
-    // pulka FPS kvuli cene jednoho vykresleni (Funkce-15)
-    const char* const kDefaultData = "E:/terrainviews-data/export/glibpp_tatry/lod_blizko_r2_e1_f4_s10_m2";
-    const char* const kDefaultDataFar = "E:/terrainviews-data/export/glibpp_tatry/lod_daleko_r5_e1_s10_m2";
+    // kusy 1 x 1 blok (2,5 x 2 km, 270 kusu): od Funkce-15 (tabulka
+    // vykresleni v CUDA) uz pocet vykresleni skoro nestoji - 1 x 1 je stejne
+    // rychle jako vetsi kusy (Release bez vsync 184 FPS) a uroven detailu i
+    // odrezani jsou jemnejsi
+    const char* const kDefaultData = "E:/terrainviews-data/export/glibpp_tatry/lod_blizko_r2_e1_f4_s10_m1";
+    const char* const kDefaultDataFar = "E:/terrainviews-data/export/glibpp_tatry/lod_daleko_r5_e1_s10_m1";
 
     // nejvic kusu, pro ktere stav nese volbu urovne (bitova maska)
     constexpr size_t kMaxBlocks = 512;
@@ -606,10 +607,14 @@ int main(int argc, char** argv)
 
         // --data <slozka>, --data-far <slozka>, --lod-blizko <m>, --den <1..365>,
         // --stats (trojuhelniky v titulku), --lod-debug (vzdalene kusy cervene),
+        // --bez-vsync (mereni: snimky bez vazby na obrazovku),
         // --backend auto|dib|cuda (verifier-gui -Backend)
         for (int i = 1; i < argc; ++i) {
             const std::string arg = argv[i];
             if (arg == "--stats") { settings.render.triangleStats = true; continue; }
+            // mereni: snimky bez vazby na obrazovku a bez stropu (jinak FPS
+            // skacou po celych podilech obnovovaci frekvence)
+            if (arg == "--bez-vsync") { settings.render.vsync = false; settings.render.fpsLimit = 0; continue; }
             if (arg == "--lod-debug") { game.lodDebugAtStart = true; continue; }
             if ((arg == "--data" || arg == "--data-far" || arg == "--backend" || arg == "--den" || arg == "--lod-blizko") && i + 1 >= argc)
                 throw std::runtime_error("prepinac " + arg + " potrebuje hodnotu");
@@ -635,7 +640,7 @@ int main(int argc, char** argv)
                 if (day < 1 || day > 365) throw std::runtime_error(std::string("--den: '") + argv[i] + "' neni den v roce 1..365");
                 game.dayOfYear = day;
             }
-            else throw std::runtime_error("neznamy prepinac: " + arg + " (znam --data, --data-far, --lod-blizko, --den, --stats, --lod-debug a --backend)");
+            else throw std::runtime_error("neznamy prepinac: " + arg + " (znam --data, --data-far, --lod-blizko, --den, --stats, --lod-debug, --bez-vsync a --backend)");
         }
 
         settings.width = 1280;
