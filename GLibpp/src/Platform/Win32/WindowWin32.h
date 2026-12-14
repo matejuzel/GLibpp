@@ -110,8 +110,8 @@ public:
 
 	// backend = jmeno prave bezicího render backendu (Device::kBackendName).
 	// Platforma zadny Device nezna, proto prichazi jako retezec od volajiciho.
-	// V titulku je zamerne prvni: prepnuti backendu je makro v App.h, takze
-	// jinak neni z beziciho okna nijak poznat, ktery se opravdu prelozil.
+	// V titulku je zamerne prvni: backend se vybira pri startu (konfigurace,
+	// --backend, auto), takze jinak neni z beziciho okna poznat, ktery bezi.
 	// extra = text pripojeny za statistiky (napr. statistika trojuhelniku z
 	// rendereru); prazdny = nic.
 	void postMessageSetTitle(const char* backend, const Core::TimeManager& timer, long frameIndex,

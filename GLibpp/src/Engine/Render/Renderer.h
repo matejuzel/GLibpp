@@ -82,6 +82,11 @@ namespace GLibpp::Render {
         // (FrameStats.h). Vychozi vypnuto - na CUDA stoji maly kernel na
         // draw a jedno cteni z GPU za snimek, DIB skoro nic.
         bool triangleStats = false;
+
+        // Backend vybral Auto: titulek pak ukaze "[<backend> · auto]", aby bylo
+        // videt, ze nebyl vyzadan vyslovne. Nastavuje Host::runWithBackend;
+        // hra a klient volajici Host::run primo ho nechavaji false.
+        bool backendAutomatic = false;
     };
 
     // Kolik kompozic obrazovky pripada na jeden snimek, kdyz je zapnuty
@@ -205,6 +210,10 @@ namespace GLibpp::Render {
             // statistika trojuhelniku posledniho snimku (jen se zapnutou)
             FrameStats lastFrameStats;
 
+            // jmeno backendu do titulku; vybrany automaticky = s poznamkou
+            const std::string backendLabel = std::string(Device::kBackendName)
+                + (settings.backendAutomatic ? " \u00b7 auto" : "");
+
             Core::TimeManager timer(logicHz, true);
             Core::TimeManager timer1Hz(1.0); // pro výpočet FPS každou sekundu
             Core::TimeManager timerSyncV(logicHz); // fallback pacing, pouzije se jen kdyz selze DwmFlush()
@@ -249,7 +258,7 @@ namespace GLibpp::Render {
                 if (info.alphaRaw > 1.0) ++interpClampHi; else if (info.alphaRaw < 0.0) ++interpClampLo;
 
                 timer1Hz.tickAndDispatchAction([&](double dt) {
-                    device.getWindow().postMessageSetTitle(Device::kBackendName, timer, info.frameIndex,
+                    device.getWindow().postMessageSetTitle(backendLabel.c_str(), timer, info.frameIndex,
                         settings.triangleStats ? triangleStatsText(lastFrameStats) : std::string());
                     if (stalls) {
                         Core::Log::warning("Zaskub: %u snimku za posledni sekundu, nejvic t = %.3f",

@@ -152,6 +152,12 @@
     <ClInclude Include="src\Engine\Render\DrawListSubmit.h">
       <Filter>Zdrojové soubory\Engine\Render</Filter>
     </ClInclude>
+    <ClInclude Include="src\Engine\Host\BackendChoice.h">
+      <Filter>Zdrojové soubory\Engine\Host</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Engine\Host\HostBackends.h">
+      <Filter>Zdrojové soubory\Engine\Host</Filter>
+    </ClInclude>
     <ClInclude Include="src\Engine\Host\GameLogic.h">
       <Filter>Zdrojové soubory\Engine\Host</Filter>
     </ClInclude>

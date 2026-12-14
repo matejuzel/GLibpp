@@ -1,7 +1,7 @@
 ﻿#pragma once
 #include <iostream>
 
-#include "Host.h"
+#include "HostBackends.h"
 
 #include "Mathematics.h"
 #include "Quaternion.h"
@@ -10,29 +10,11 @@
 #include "WorldParams.h"
 #include "AppConfig.h"
 
-// volba render backendu - odkomentuj prave jeden RENDER_BACKEND_*.
-// CUDA vyzaduje CUDA Toolkit 13.1 (GLIB_HAS_CUDA definuje GLibpp.vcxproj jen kdyz toolkit na stroji existuje)
-#define RENDER_BACKEND_DIB
-//#define RENDER_BACKEND_CUDA
-
-#if defined(RENDER_BACKEND_CUDA) && !defined(GLIB_HAS_CUDA)
-#error "RENDER_BACKEND_CUDA vyzaduje CUDA Toolkit 13.1 - na tomto stroji neni (GLIB_HAS_CUDA nedefinovano), pouzij RENDER_BACKEND_DIB"
-#endif
-
-#if defined(RENDER_BACKEND_DIB)
-#include "DeviceDIB.h"
-using RenderDevice = GLibpp::Render::DeviceDIB;
-#elif defined(RENDER_BACKEND_CUDA)
-#include "DeviceCUDA.h"
-using RenderDevice = GLibpp::Render::DeviceCUDA;
-#else
-#error "Neni definovan backend!"
-#endif
-
 // Demo jako aplikace: z konfigurace (glibpp.ini, AppConfig) nastavi hru a
 // hostitele a preda rizeni enginu. Co demo DELA - scena, ovladani, auto,
 // kamera, stavba snimku - je v DemoGame; okno, vlakna a smycky jsou v enginu
-// (Host::run). Tady zbyva jen prevod configu a volba backendu (makro vyse).
+// (Host::run). Tady zbyva jen prevod configu; backend vybira pri startu
+// Host::runWithBackend podle [render] backend / --backend (backlog Engine-15).
 
 /*
 Implementovat nekdy v budoucnu:
@@ -49,6 +31,9 @@ private:
 
     // nastaveni okna a casovani pro hostitele
     GLibpp::Host::Settings settings;
+
+    // ktery backend si konfigurace preje (auto | dib | cuda)
+    GLibpp::Host::BackendRequest backend = GLibpp::Host::BackendRequest::Auto;
 
 public:
 
@@ -112,11 +97,13 @@ public:
         settings.render.triangleStats = config.triangleStats;
         settings.racingWheel = config.wheelEnabled;
         settings.racingWheelLog = config.wheelLog;
+
+        backend = config.backend;
     }
 
     // Spusti demo; vraci se az po ukonceni (ESC nebo zavreni okna).
     void run()
     {
-        GLibpp::Host::run<RenderDevice, DemoGame>(game, settings);
+        GLibpp::Host::runWithBackend(game, settings, backend);
     }
 };

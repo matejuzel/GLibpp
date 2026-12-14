@@ -13,7 +13,10 @@ param(
     [string]$Screenshot = "",
     [int]$MinLow = 52,
     [int]$Samples = 5,
-    [int]$WarmupSeconds = 6
+    [int]$WarmupSeconds = 6,
+    # auto | dib | cuda: preda se aplikaci jako --backend a titulek se pak
+    # musi s backendem shodovat (jinak FAIL); prazdne = co rika glibpp.ini
+    [ValidateSet("", "auto", "dib", "cuda")] [string]$Backend = ""
 )
 
 $ErrorActionPreference = "Stop"
@@ -57,7 +60,11 @@ if (-not (Test-Path $exe)) { Write-Output "FAIL: $exe neexistuje - nejdriv build
 # uklid pripadne bezici instance
 try { Stop-Process -Name $App -Force -ErrorAction Stop } catch {}
 
-$p = Start-Process -FilePath $exe -WorkingDirectory $repoRoot -PassThru
+if ($Backend) {
+    $p = Start-Process -FilePath $exe -WorkingDirectory $repoRoot -ArgumentList @("--backend", $Backend) -PassThru
+} else {
+    $p = Start-Process -FilePath $exe -WorkingDirectory $repoRoot -PassThru
+}
 $null = $p.Handle   # bez toho PowerShell 5.1 po skonceni procesu nezna ExitCode
 Start-Sleep -Seconds $WarmupSeconds
 $p.Refresh()        # okno vzniklo az po startu - nacist MainWindowHandle
@@ -292,6 +299,33 @@ for ($i = 0; $i -lt $Samples; $i++) {
 }
 
 $titles | ForEach-Object { Write-Output $_ }
+
+# Bezi opravdu pozadovany backend? Titulek zacina "[<BACKEND>" ("[CUDA]",
+# "[DIB]", s auto "[CUDA - auto]" s puntikem). Mereni jineho backendu, nez se
+# chtelo, je horsi nez zadne (backlog Engine-15).
+if ($Backend) {
+    if ($titles.Count -eq 0) {
+        # vyslovna volba, ktera nejde spustit: aplikace ukaze okno s chybou
+        # a titulek bez FPS - hlasit to jako nespusteny backend
+        $now = (Get-Process $App -ErrorAction SilentlyContinue | Select-Object -First 1).MainWindowTitle
+        Write-Output "FAIL: backend '$Backend' se nespustil (titulek okna: '$now')"
+        try { $p.Kill() } catch {}
+        exit 1
+    }
+    $auto = $titles[0] -match '^\[[A-Z]+ \S+ auto\]'
+    if ($Backend -eq "auto") {
+        if (-not $auto) { Write-Output "FAIL: pozadovano auto, titulek rika '$($titles[0])'"; try { $p.Kill() } catch {}; exit 1 }
+        Write-Output "backend OK: auto"
+    } else {
+        $want = $Backend.ToUpperInvariant()
+        if ($titles[0] -notmatch ("^\[" + $want + "[\] ]") -or $auto) {
+            Write-Output "FAIL: pozadovan backend $want (vyslovne), titulek rika '$($titles[0])'"
+            try { $p.Kill() } catch {}
+            exit 1
+        }
+        Write-Output "backend OK: bezi $want"
+    }
+}
 
 if ($TestClose) {
     # zavreni okna jako krizkem: WM_CLOSE do fronty okna. Nepotrebuje popredi.

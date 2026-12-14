@@ -13,7 +13,8 @@
 // ---------------------------------------------------------------------------
 // CO SLO POUZIT TAK, JAK TO JE
 // ---------------------------------------------------------------------------
-//   - hostitel (Host::run<Device, Game>): okno a jeho udalosti, vyber
+//   - hostitel (Host::runWithBackend - vybere backend, pak Host::run<Device,
+//     Game>): okno a jeho udalosti, vyber
 //     obrazovky, vlakna a jejich priority, smycka pevneho kroku,
 //     publikovani stavu s casem kroku, vykreslovaci smycka s interpolaci,
 //     poradi startu a ukonceni. Krychle k nemu doda typ hry a nastaveni okna
@@ -32,8 +33,11 @@
 //     sekundu pise statistiky pevnym formatem, ve kterem pro nej neni misto,
 //     takze "Krychle" je videt jen prvni sekundu. -> Engine-7.
 //
-//  2. Backend je napevno DIB. Demo ho voli makrem v App.h a cela cast buildu
-//     pro CUDA je v GLibpp.vcxproj; priklad by ji musel opsat. -> Build-9.
+//  2. Krychle bezi jen na DIB. Backend vybira pri startu engine
+//     (Host::runWithBackend, auto), ale cela cast buildu pro CUDA je jen
+//     v GLibpp.vcxproj, takze CUDA v teto binarce neni a auto vybere DIB
+//     (titulek "[DIB · auto]"). -> presunout CUDA cast buildu do sdileneho
+//     nastaveni (backlog, navazuje na Engine-15).
 //
 //  3. Ktere .cpp enginu je potreba prelozit (Mtx4, Vec4, Mesh, MeshFactory,
 //     WindowWin32, ControllerDirectInput), musi klient vedet a vypsat ve svem
@@ -55,8 +59,7 @@
 #include <iostream>
 #include <string>
 
-#include "DeviceDIB.h"
-#include "Host.h"
+#include "HostBackends.h"
 
 #include "DrawCommand.h"
 #include "DrawListSource.h"
@@ -78,9 +81,6 @@ namespace {
     namespace Geometry = GLibpp::Geometry;
     namespace Host = GLibpp::Host;
     namespace Render = GLibpp::Render;
-
-    // backend je dan pri prekladu (bod 2)
-    using Device = Render::DeviceDIB;
 
     // Stav sveta: natoceni krychle a to, jestli ji uz prevzala mys.
     // Kopiruje se pri kazdem publikovani i interpolaci, proto zadna halda.
@@ -232,7 +232,8 @@ int main()
         settings.height = 600;
         settings.title = "Krychle";
 
-        Host::run<Device, CubeGame>(game, settings);
+        // backend vybere engine (auto: nejlepsi, ktery je v binarce, bod 2)
+        Host::runWithBackend(game, settings, Host::BackendRequest::Auto);
     }
     catch (const std::exception& error)
     {

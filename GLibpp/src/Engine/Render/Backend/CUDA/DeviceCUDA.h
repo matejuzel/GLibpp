@@ -116,7 +116,8 @@ namespace GLibpp::Render {
     public:
 
         // jmeno backendu do titulku okna - jediny zpusob, jak z beziciho
-        // programu poznat, ktera vetev makra RENDER_BACKEND_* se prelozila
+        // programu poznat, ktery backend opravdu bezi (volba pri startu,
+        // Host::runWithBackend; musi souhlasit s Host::backendName)
         static constexpr const char* kBackendName = "CUDA";
 
 

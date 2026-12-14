@@ -95,7 +95,9 @@
     <ClInclude Include="src\Engine\Render\Backend\DIB\Shaders\ShaderUvDebug.h" />
     <ClInclude Include="src\Engine\Render\Color.h" />
     <ClInclude Include="src\Engine\Render\DrawCommand.h" />
+    <ClInclude Include="src\Engine\Host\BackendChoice.h" />
     <ClInclude Include="src\Engine\Host\GameLogic.h" />
+    <ClInclude Include="src\Engine\Host\HostBackends.h" />
     <ClInclude Include="src\Engine\Host\Host.h" />
     <ClInclude Include="src\Engine\Host\LogicPipeline.h" />
     <ClInclude Include="src\Engine\Host\MonitorSelect.h" />
@@ -229,7 +231,7 @@
       <AdditionalIncludeDirectories>$(GlibAppIncludeDirs);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
   </ItemDefinitionGroup>
-  <!-- CUDA nastaveni - plati jen s toolkitem; GLIB_HAS_CUDA vidi C++ kod (vyber backendu v App.h) -->
+  <!-- CUDA nastaveni - plati jen s toolkitem; GLIB_HAS_CUDA vidi C++ kod (Host::runWithBackend pak smi vybrat i CUDA) -->
   <ItemDefinitionGroup Condition="'$(GlibHasCuda)' == 'true' And '$(Configuration)|$(Platform)'=='Debug|x64'">
     <ClCompile>
       <PreprocessorDefinitions>GLIB_HAS_CUDA;%(PreprocessorDefinitions)</PreprocessorDefinitions>

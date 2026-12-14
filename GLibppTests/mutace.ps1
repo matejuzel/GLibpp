@@ -71,6 +71,8 @@ $meshFactory = "GLibpp\src\Engine\Geometry\MeshFactory.cpp"
 $lambert = "GLibpp\src\Engine\Render\Backend\DIB\Shaders\ShaderLambert.h"
 $deviceDib = "GLibpp\src\Engine\Render\Backend\DIB\DeviceDIB.h"
 $renderer = "GLibpp\src\Engine\Render\Renderer.h"
+$backendChoice = "GLibpp\src\Engine\Host\BackendChoice.h"
+$appConfig = "GLibpp\src\App\AppConfig.h"
 $deviceBase = "GLibpp\src\Engine\Render\Backend\Common\DeviceBase.h"
 $clip = "GLibpp\src\Engine\Render\Backend\Common\ClipTriangle.h"
 $log = "GLibpp\src\Engine\Core\Log.h"
@@ -553,6 +555,37 @@ $mutations = @(
     @{ Name = "statistika: prepnuti nezahodi nevyzvednuta cisla"; File = $deviceBase; Edits = @(
         @{ Old = '            static_cast<DerivedDevice*>(this)->frameStatsResetImpl();'
            New = '' }) },
+
+    @{ Name = "backend: vyslovna CUDA bez CUDA tise prejde na DIB"; File = $backendChoice; Edits = @(
+        @{ Old = 'return { false, Backend::CUDA, false, "pozadovany backend CUDA nejde spustit: " + cudaMissing };'
+           New = 'return { true, Backend::DIB, false, "nahradni DIB" };' }) },
+
+    @{ Name = "backend: auto se neoznaci jako automaticky"; File = $backendChoice; Edits = @(
+        @{ Old = 'return { true, Backend::DIB, true, "auto: DIB, protoze " + cudaMissing };'
+           New = 'return { true, Backend::DIB, false, "auto: DIB, protoze " + cudaMissing };' }) },
+
+    @{ Name = "backend: CUDA bez zarizeni se povazuje za dostupnou"; File = $backendChoice; Edits = @(
+        @{ Old = 'const bool cudaUsable = available.cudaCompiled && available.cudaDevice;'
+           New = 'const bool cudaUsable = available.cudaCompiled;' }) },
+
+    @{ Name = "backend: hodnota jen malymi pismeny"; File = $backendChoice; Edits = @(
+        @{ Old = "for (char& c : lower) if (c >= 'A' && c <= 'Z') c = char(c - 'A' + 'a');"
+           New = '' }) },
+
+    @{ Name = "backend: auto vybere DIB, i kdyz je CUDA dostupna"; File = $backendChoice; Edits = @(
+        @{ Old = 'if (cudaUsable) return { true, Backend::CUDA, true, "auto: CUDA je prelozena i dostupna" };'
+           New = '' }) },
+
+    @{ Name = "backend: neplatna hodnota v ini tise plati jako auto"; File = $appConfig; Edits = @(
+        @{ Old = '                backendInvalid = std::string(val);'
+           New = '' }) },
+
+    @{ Name = "backend: --backend konfiguraci neprebije"; File = $appConfig; Edits = @(
+        @{ Old = '            backend = *request;
+            backendInvalid.clear();
+        }'
+           New = '            (void)request;
+        }' }) },
 
     @{ Name = "statistika: titulek bez oddelovace tisicu"; File = $renderer; Edits = @(
         @{ Old = "if (i > 0 && (digits.size() - i) % 3 == 0) out += ' ';"

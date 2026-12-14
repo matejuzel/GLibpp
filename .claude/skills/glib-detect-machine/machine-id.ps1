@@ -53,14 +53,19 @@ $hasCuda    = $hasProps -and $hasEnv
 $fp.cudaVsProps = $cudaProps
 $fp.glibHasCuda = $hasCuda
 
-# ---- 3) ktery backend je VYBRANY ve zdrojacich (jina vec nez dostupnost) ----
+# ---- 3) ktery backend si VYBIRA konfigurace (jina vec nez dostupnost) ----
+# Od Engine-15 se backend voli pri startu: [render] backend v glibpp.ini
+# (auto | dib | cuda; chybi = auto), prikazova radka --backend ho prebije.
+# Demo spoustene z korene repa cte glibpp.ini v koreni.
 
-$appH = Join-Path $repoRoot "GLibpp/src/App/App.h"
-$selected = "?"
-if (Test-Path $appH) {
-    $lines = Get-Content $appH -TotalCount 60
-    $act = @($lines | Where-Object { $_ -match '^\s*#define\s+RENDER_BACKEND_(\w+)' })
-    if ($act.Count -ge 1 -and $act[0] -match 'RENDER_BACKEND_(\w+)') { $selected = $Matches[1] }
+$ini = Join-Path $repoRoot "glibpp.ini"
+$selected = "auto"
+if (Test-Path $ini) {
+    $section = ""
+    foreach ($line in Get-Content $ini) {
+        if ($line -match '^\s*\[(\w+)\]') { $section = $Matches[1]; continue }
+        if ($section -eq "render" -and $line -match '^\s*backend\s*=\s*(\w+)') { $selected = $Matches[1].ToLower() }
+    }
 }
 $fp.selectedBackend = $selected
 
@@ -141,11 +146,11 @@ if ($hasCuda) {
     if (-not $hasProps) { $why += "chybi 'CUDA 13.1.props' v BuildCustomizations" }
     if (-not $hasEnv)   { $why += "chybi env CUDA_PATH_V13_1" }
     Write-Output ("Backend      : DIB ONLY - GLIB_HAS_CUDA nebude definovano ({0})" -f ($why -join ", "))
-    Write-Output "               RENDER_BACKEND_CUDA v App.h zde skonci na #error"
+    Write-Output "               backend = cuda (nebo --backend cuda) zde skonci chybou pri startu; auto vybere DIB"
 }
-Write-Output ("Vybrano      : RENDER_BACKEND_{0} v GLibpp/src/App/App.h" -f $fp.selectedBackend)
-if ($fp.selectedBackend -eq "CUDA" -and -not $hasCuda) {
-    Write-Output "               !!! nesoulad: vybrany backend na tomto stroji NEPOSTAVI"
+Write-Output ("Vybrano      : backend = {0} ([render] v glibpp.ini v koreni repa; --backend ho prebije)" -f $fp.selectedBackend)
+if ($fp.selectedBackend -eq "cuda" -and -not $hasCuda) {
+    Write-Output "               !!! nesoulad: binarka tu CUDA nema - demo se se 'cuda' nespusti"
 }
 
 if ($hz -gt 0) {

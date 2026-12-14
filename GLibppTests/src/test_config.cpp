@@ -13,7 +13,11 @@
 #include "AppConfig.h"
 #include "WorldParams.h"
 
+#include <cstdio>
+#include <fstream>
 #include <sstream>
+#include <stdexcept>
+#include <vector>
 #include <string>
 
 namespace GLibppTests {
@@ -171,6 +175,58 @@ namespace GLibppTests {
 
             const AppConfig other = parseText("[window]\nenabled = true\nlog = true\n");
             check(!other.wheelEnabled && !other.wheelLog, "enabled a log v jine sekci volant nezapnou");
+        }
+
+        section("AppConfig - backend ([render], --backend)");
+        {
+            using Request = GLibpp::Host::BackendRequest;
+            const AppConfig def;
+            check(def.backend == Request::Auto && def.backendInvalid.empty(), "backend: vychozi je auto");
+
+            check(parseText("[render]\nbackend = cuda\n").backend == Request::CUDA
+                && parseText("[render]\nbackend = DIB\n").backend == Request::DIB,
+                "backend: [render] backend se nacte (bez ohledu na velikost pismen)");
+            check(parseText("[window]\nbackend = cuda\n").backend == Request::Auto,
+                "backend: klic backend v jine sekci se nepouzije");
+
+            // preklep ve vyslovne volbe nesmi tise pustit auto
+            AppConfig typo = parseText("[render]\nbackend = dbi\n");
+            bool threw = false;
+            try { typo.requireValidBackend(); } catch (const std::runtime_error&) { threw = true; }
+            check(typo.backendInvalid == "dbi" && threw, "backend: neplatna hodnota v ini je chyba pri startu");
+
+            // prikazova radka prebije ini - i neplatne
+            typo.applyArguments({ "--backend", "dib" });
+            threw = false;
+            try { typo.requireValidBackend(); } catch (const std::runtime_error&) { threw = true; }
+            check(typo.backend == Request::DIB && !threw, "backend: --backend prebije (i neplatnou) hodnotu z ini");
+
+            AppConfig eq = parseText("[render]\nbackend = dib\n");
+            eq.applyArguments({ "--backend=cuda" });
+            check(eq.backend == Request::CUDA, "backend: --backend=hodnota funguje taky");
+
+            auto rejects = [](std::vector<std::string> args) {
+                AppConfig c;
+                try { c.applyArguments(args); } catch (const std::runtime_error&) { return true; }
+                return false;
+            };
+            check(rejects({ "--backend" }) && rejects({ "--backend", "gl" }) && rejects({ "--fullscreen" }),
+                "backend: chybejici nebo neplatna hodnota a neznamy argument jsou chyba");
+            AppConfig none;
+            none.applyArguments({});
+            check(none.backend == Request::Auto, "backend: bez argumentu se nic nemeni");
+
+            // zapis a zpetne nacteni (vychozi soubor ma radek backend)
+            AppConfig saved;
+            saved.backend = Request::CUDA;
+            const std::string path = "work_test_backend.ini";
+            const bool wrote = saved.save(path);
+            std::ifstream in(path);
+            AppConfig loaded;
+            loaded.parse(in, path);
+            in.close();
+            std::remove(path.c_str());
+            check(wrote && loaded.backend == Request::CUDA, "backend: zapsany config se nacte zpet se stejnym backendem");
         }
 
         section("AppConfig - shadery podle jmena");

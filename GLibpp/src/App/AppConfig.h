@@ -8,17 +8,15 @@
 // klonu tedy funguje bez zásahu a uživatel hned vidí, co lze nastavit. Smazání
 // souboru = obnovení defaultů.
 //
-// Co v configu ZÁMĚRNĚ není:
-//  - volba render backendu. Je to compile-time rozhodnutí: makro
-//    RENDER_BACKEND_* v App.h vybírá typ, kterým se instancuje Renderer<Device>
-//    (CRTP, žádný vtable, žádné runtime přepínání - viz CLAUDE.md). Config ho
-//    proto jen VYPISUJE do vygenerovaného souboru jako komentář, aby bylo vidět,
-//    s čím je binárka přeložená.
+// Render backend ([render] backend = auto | dib | cuda) vybírá jen to, KTERÝ
+// z přeložených backendů poběží - volba proběhne jednou při startu
+// (Host::runWithBackend), pod ní zůstává všechno šablonové (žádný vtable).
 //
 // Parsování je záměrně bez závislostí (ruční INI) a locale-independentní přes
 // std::from_chars - std::stof by na české locale spadlo na desetinné tečce.
 
 #include "FragmentShaderId.h"
+#include "BackendChoice.h"
 #include "WorldParams.h"
 
 #include <charconv>
@@ -27,8 +25,20 @@
 #include <iostream>
 #include <string>
 #include <string_view>
+#include <stdexcept>
+#include <vector>
 
 struct AppConfig {
+
+    // ---- [render] ----
+    // auto | dib | cuda - ktery prelozeny backend pobezi (Host::runWithBackend);
+    // prikazova radka --backend ho pro jedno spusteni prebije (applyArguments)
+    GLibpp::Host::BackendRequest backend = GLibpp::Host::BackendRequest::Auto;
+    // Neplatna hodnota backend z ini (prazdne = zadna). Vyjimka z pravidla,
+    // ze config start nikdy nezastavi: preklep ve vyslovne volbe by jinak
+    // tise pustil auto a s nim treba CUDA misto chteneho DIB - presne to,
+    // cemu volba backendu brani. requireValidBackend z toho udela chybu.
+    std::string backendInvalid;
 
     // ---- [window] ----
     uint32_t width = 800;
@@ -89,17 +99,11 @@ struct AppConfig {
     bool wheelEnabled = false;
     bool wheelLog = false;
 
-    // Jméno přeloženého backendu - jen pro komentář ve vygenerovaném souboru.
-    // Předává se zvenčí (Device::kBackendName), aby AppConfig nezávisel na
-    // pořadí includů vůči makrům RENDER_BACKEND_* v App.h.
-    std::string backendLabel = "?";
-
     // Načte config; když neexistuje, vytvoří ho s defaulty a vrátí je.
     // Hledá se stejným fallbackem jako assety (spuštění z korene repa i z GLibpp/).
-    static AppConfig loadOrCreate(const char* backendLabel, const char* fileName = "glibpp.ini")
+    static AppConfig loadOrCreate(const char* fileName = "glibpp.ini")
     {
         AppConfig cfg;
-        cfg.backendLabel = backendLabel ? backendLabel : "?";
 
         std::string path = fileName;
         if (!std::ifstream(path).good()) {
@@ -122,6 +126,38 @@ struct AppConfig {
         return cfg;
     }
 
+    // Prikazova radka (bez jmena programu): --backend auto|dib|cuda nebo
+    // --backend=... prebije [render] backend pro toto spusteni (i neplatnou
+    // hodnotu z ini). Neznamy argument, chybejici nebo neplatna hodnota =
+    // std::runtime_error - aplikace se nespusti s necim, co nikdo nechtel.
+    void applyArguments(const std::vector<std::string>& args)
+    {
+        for (size_t i = 0; i < args.size(); ++i)
+        {
+            const std::string& arg = args[i];
+            std::string value;
+            if (arg == "--backend") {
+                if (i + 1 >= args.size()) throw std::runtime_error("--backend bez hodnoty (auto | dib | cuda)");
+                value = args[++i];
+            }
+            else if (arg.rfind("--backend=", 0) == 0) value = arg.substr(10);
+            else throw std::runtime_error("neznamy argument prikazove radky: '" + arg + "' (zna jen --backend auto|dib|cuda)");
+
+            const auto request = GLibpp::Host::parseBackendRequest(value);
+            if (!request) throw std::runtime_error("--backend '" + value + "' neni auto, dib ani cuda");
+            backend = *request;
+            backendInvalid.clear();
+        }
+    }
+
+    // Po nacteni a argumentech: neplatny backend z ini, ktery prikazova radka
+    // neprebila, je chyba pri startu (std::runtime_error).
+    void requireValidBackend() const
+    {
+        if (!backendInvalid.empty())
+            throw std::runtime_error("glibpp.ini: [render] backend = '" + backendInvalid + "' neni auto, dib ani cuda");
+    }
+
     // Zapíše aktuální hodnoty i s komentáři. Vrací false při chybě I/O
     // (spuštění pak jede na defaultech - config je pohodlí, ne podmínka běhu).
     bool save(const std::string& path) const
@@ -132,9 +168,12 @@ struct AppConfig {
         out << "# GLibpp - konfigurace spusteni. Soubor NENI v gitu.\n"
             << "# Smazani = obnoveni defaultu (pri dalsim spusteni se vytvori znovu).\n"
             << "#\n"
-            << "# Render backend v tomto souboru NENI: voli se makrem RENDER_BACKEND_*\n"
-            << "# v App.h pri prekladu (CRTP, zadne runtime prepinani).\n"
-            << "# Tato binarka je prelozena s backendem: " << backendLabel << "\n"
+            << "\n"
+            << "[render]\n"
+            << "# backend: auto (nejlepsi dostupny, titulek pak ukaze 'auto') | dib | cuda\n"
+            << "# cuda jen v binarce prelozene s CUDA Toolkitem; vyslovna volba, ktera\n"
+            << "# nejde spustit, skonci chybou. Prebije ji prepinac --backend.\n"
+            << "backend = " << backendText(backend) << "\n"
             << "\n"
             << "[window]\n"
             << "width = " << width << "\n"
@@ -250,6 +289,14 @@ private:
     // true = klíč rozpoznán (i když hodnota byla vadná - to hlásí parseXxx samo)
     bool apply(const std::string& section, std::string_view key, std::string_view val)
     {
+        if (section == "render") {
+            if (key == "backend") {
+                if (auto b = GLibpp::Host::parseBackendRequest(val)) { backend = *b; backendInvalid.clear(); return true; }
+                backendInvalid = std::string(val);
+                return true;
+            }
+            return false;
+        }
         if (section == "window") {
             if (key == "width")      return readUint(val, width, "width");
             if (key == "height")     return readUint(val, height, "height");
@@ -344,6 +391,15 @@ private:
         if (v == "TexturedLit")      { dst = Id::TexturedLit; return true; }
         std::cout << "config: " << name << " = '" << v << "' neni znamy shader, nechavam default" << std::endl;
         return true;
+    }
+
+    static const char* backendText(GLibpp::Host::BackendRequest b)
+    {
+        switch (b) {
+        case GLibpp::Host::BackendRequest::DIB:  return "dib";
+        case GLibpp::Host::BackendRequest::CUDA: return "cuda";
+        default:                                 return "auto";
+        }
     }
 
     static const char* shaderName(GLibpp::Render::FragmentShaderId id)

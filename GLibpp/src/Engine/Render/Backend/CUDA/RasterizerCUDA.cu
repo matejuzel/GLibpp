@@ -1181,4 +1181,20 @@ namespace GLibpp::Render {
         kDepthToGray<<<grid, kBlock, 0, stream>>>(src, dst, count);
     }
 
+    bool cudaKernelsUsable(const char** reason) noexcept
+    {
+        int count = 0;
+        cudaError_t e = cudaGetDeviceCount(&count);
+        if (e == cudaSuccess && count == 0) { if (reason) *reason = "zadne CUDA zarizeni"; return false; }
+        if (e == cudaSuccess)
+        {
+            cudaFuncAttributes attributes{};
+            e = cudaFuncGetAttributes(&attributes, kFill32);
+            if (e == cudaSuccess) return true;
+        }
+        if (reason) *reason = cudaGetErrorName(e);
+        (void)cudaGetLastError();   // chybu nenechat viset pro dalsi volani
+        return false;
+    }
+
 }

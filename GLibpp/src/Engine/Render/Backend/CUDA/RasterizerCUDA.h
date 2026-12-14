@@ -125,4 +125,13 @@ namespace GLibpp::Render {
     // v DIB; sqrtf je na device IEEE korektne zaokrouhlena)
     void cudaLaunchDepthToGray(cudaStream_t stream, const float* src, uint32_t* dst, size_t count) noexcept;
 
+    // Pobezi kernely tohoto backendu na zarizeni 0? Nestaci, ze CUDA
+    // zarizeni existuje: kernely jsou prelozene jen pro architekturu
+    // z vcxproj (dnes sm_120) a na jine GPU se nespusti
+    // (cudaErrorNoKernelImageForDevice). Proto se pta primo na jeden
+    // z kernelu (cudaFuncGetAttributes). Pri false vrati v reason
+    // staticky popis (jmeno chyby CUDA). Inicializuje CUDA runtime.
+    // Vola Host::probeBackends pred vyberem backendu (Engine-15).
+    bool cudaKernelsUsable(const char** reason) noexcept;
+
 }

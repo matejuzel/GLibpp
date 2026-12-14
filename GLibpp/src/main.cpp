@@ -6,6 +6,7 @@
 
 #include <iostream>
 #include <string>
+#include <vector>
 
 #if defined(GLIB_HAS_CUDA)
 #include "CudaDiag.h"
@@ -37,19 +38,21 @@ static int reportFatal(const char* what)
     return 1;
 }
 
-int main()
+int main(int argc, char** argv)
 {
 
     try
     {
-        // runtime konfigurace spusteni (rozliseni, monitor, world scale, ...).
-        // Kdyz soubor neexistuje, vytvori se s defaulty - viz AppConfig.h.
-        // Backend v configu neni, je to compile-time volba; jeho jmeno se do
-        // souboru jen zapise jako komentar (stejny string jde do titulku okna).
-        const AppConfig config = AppConfig::loadOrCreate(RenderDevice::kBackendName);
+        // runtime konfigurace spusteni (backend, rozliseni, monitor, world
+        // scale, ...). Kdyz soubor neexistuje, vytvori se s defaulty - viz
+        // AppConfig.h. Prikazova radka (--backend) ma prednost.
+        AppConfig config = AppConfig::loadOrCreate();
+        config.applyArguments(std::vector<std::string>(argv + 1, argv + argc));   // --backend
+        config.requireValidBackend();
 
 #if defined(GLIB_HAS_CUDA)
-        // smoke test CUDA prostredi - jen vypis, backend se voli makrem v App.h
+        // smoke test CUDA prostredi - jen vypis; ktery backend pobezi, vybira
+        // Host::runWithBackend
         if (config.cudaDiagnostics) {
             GLibpp::Render::cudaPrintDiagnostics();
         }

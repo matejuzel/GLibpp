@@ -32,6 +32,8 @@
 #include <thread>
 #include <vector>
 
+#include "BackendChoice.h"
+#include "DeviceDIB.h"
 #include "GameLogic.h"
 #include "LogicPipeline.h"
 #include "MonitorSelect.h"
@@ -767,6 +769,59 @@ namespace {
                 "vlakno: destruktor telo zastavi, pocka na vlakno a objekt je pryc");
         }
     }
+
+    // ---- volba backendu pri startu (BackendChoice.h, Engine-15) ----
+    void testBackendChoice()
+    {
+        using GLibpp::Host::Backend;
+        using GLibpp::Host::BackendAvailability;
+        using GLibpp::Host::BackendChoice;
+        using GLibpp::Host::BackendRequest;
+        using GLibpp::Host::chooseBackend;
+
+        const BackendAvailability none{ false, false };        // binarka bez CUDA
+        const BackendAvailability noDevice{ true, false };     // prelozena, ale bez GPU
+        const BackendAvailability cuda{ true, true };          // vsechno
+
+        auto is = [](const BackendChoice& c, bool ok, Backend b, bool automatic) {
+            return c.ok == ok && c.backend == b && c.automatic == automatic && !c.reason.empty();
+        };
+
+        // DIB je vzdy
+        check(is(chooseBackend(BackendRequest::DIB, none), true, Backend::DIB, false)
+            && is(chooseBackend(BackendRequest::DIB, cuda), true, Backend::DIB, false),
+            "backend: vyslovny DIB pobezi vzdy, i kdyz je CUDA dostupna");
+
+        // vyslovna CUDA bez CUDA nikdy neprepadne na DIB
+        check(is(chooseBackend(BackendRequest::CUDA, cuda), true, Backend::CUDA, false),
+            "backend: vyslovna CUDA pobezi, kdyz je prelozena i dostupna");
+        const BackendChoice notBuilt = chooseBackend(BackendRequest::CUDA, none);
+        const BackendChoice noGpu = chooseBackend(BackendRequest::CUDA, noDevice);
+        check(!notBuilt.ok && !noGpu.ok,
+            "backend: vyslovna CUDA, ktera nejde spustit, je chyba - zadny tichy prechod na DIB");
+        check(notBuilt.reason.find("prelozeny") != std::string::npos && noGpu.reason.find("zarizeni") != std::string::npos,
+            "backend: chyba rika proc (neprelozena / bez zarizeni)");
+
+        // auto: nejlepsi dostupny, vzdy oznaceny jako automaticky
+        check(is(chooseBackend(BackendRequest::Auto, cuda), true, Backend::CUDA, true),
+            "backend: auto vybere CUDA, kdyz je prelozena i dostupna");
+        check(is(chooseBackend(BackendRequest::Auto, none), true, Backend::DIB, true)
+            && is(chooseBackend(BackendRequest::Auto, noDevice), true, Backend::DIB, true),
+            "backend: auto bez CUDA (neprelozena nebo bez zarizeni) vybere DIB a oznaci ho jako automaticky");
+
+        // cteni z konfigurace a prikazove radky
+        using GLibpp::Host::parseBackendRequest;
+        check(parseBackendRequest("auto") == BackendRequest::Auto && parseBackendRequest("DIB") == BackendRequest::DIB
+            && parseBackendRequest("Cuda") == BackendRequest::CUDA,
+            "backend: auto / dib / cuda bez ohledu na velikost pismen");
+        check(!parseBackendRequest("gl") && !parseBackendRequest("") && !parseBackendRequest("cuda "),
+            "backend: neznama hodnota se neprecte");
+
+        // jmeno v titulku a v logu je totez, co rika zarizeni
+        check(std::string(GLibpp::Host::backendName(Backend::DIB)) == GLibpp::Render::DeviceDIB::kBackendName
+            && std::string(GLibpp::Host::backendName(Backend::CUDA)) == "CUDA",
+            "backend: jmeno backendu souhlasi s Device::kBackendName");
+    }
 }
 
 namespace GLibppTests {
@@ -790,6 +845,9 @@ namespace GLibppTests {
         testLogicInputFrozen();
         testLogicMouse();
         testLogicQuit();
+
+        section("Host: volba backendu");
+        testBackendChoice();
 
         section("Host: vyber obrazovky");
         testSelectMonitor();

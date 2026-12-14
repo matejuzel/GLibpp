@@ -1,8 +1,10 @@
-﻿// Kontrola prekladu dema s CUDA zarizenim, i kdyz je aktivni backend DIB:
-// explicitni instanciace Renderer<DeviceCUDA, DemoGame> prelozi stavbu draw
+﻿// Kontrola prekladu dema s CUDA zarizenim: explicitni instanciace Renderer<DeviceCUDA, DemoGame> prelozi stavbu draw
 // listu dema (DemoGame::buildDrawList) pro CUDA a instanciace
 // Host::run<DeviceCUDA, DemoGame> cely beh dema nad hostitelem enginu.
 // Soubor se kompiluje jen kdyz je na stroji CUDA toolkit (podminka v vcxproj).
+// S toolkitem tutez instanci vytvori i main.cpp (Host::runWithBackend); tady
+// zustava kvuli skillu glib-cuda-check, ktery tento soubor na stroji bez
+// toolkitu prelozi s DeviceDIB misto DeviceCUDA.
 //
 // Ze se s CUDA prelozi Renderer sam o sobe, hlida engine bez znalosti dema
 // (Engine/Render/Backend/CUDA/InstantiateCUDA.cpp).

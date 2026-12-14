@@ -1,6 +1,6 @@
 ﻿// Explicitni instanciace Renderer<DeviceCUDA, ...> - drzi CUDA vetev
-// Rendereru prubezne kompilovanou pod cl, i kdyz je aktivni backend DIB
-// (zadny tichy rot). Soubor se kompiluje jen kdyz je na stroji CUDA toolkit
+// Rendereru prubezne kompilovanou pod cl nezavisle na tom, co instancuje
+// aplikace (zadny tichy rot). Soubor se kompiluje jen kdyz je na stroji CUDA toolkit
 // (podminka v vcxproj).
 //
 // Renderer je sablona i nad typem hry. Engine zadnou hru nezna, proto se tu

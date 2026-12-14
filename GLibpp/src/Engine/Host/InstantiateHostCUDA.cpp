@@ -1,5 +1,6 @@
 ﻿// Explicitni instanciace Host::run<DeviceCUDA, ...> - drzi hostitele
-// prubezne kompilovaneho pro CUDA zarizeni, i kdyz je aktivni backend DIB.
+// prubezne kompilovaneho pro CUDA zarizeni nezavisle na tom, co instancuje
+// aplikace.
 // Soubor se kompiluje jen kdyz je na stroji CUDA toolkit (podminka v vcxproj).
 //
 // Hostitel je sablona i nad typem hry. Engine zadnou hru nezna, proto se tu
