@@ -79,6 +79,12 @@ namespace GLibpp::Render {
         // je kernely, viz DrawMeshParamsCUDA::largeItems) a jejich pocitadla
         CudaBuffer<uint32_t> dLargeItems;
         uint32_t* dLargeCount = nullptr;
+
+        // statistika trojuhelniku (FrameStats.h): pocitadlo na GPU, ktere
+        // pricita kCountVisible, a pinned kopie, do ktere ho present precte
+        unsigned long long* dTriDrawn = nullptr;
+        unsigned long long* hTriDrawn = nullptr;
+        FrameStats frameStats;
         // jediny nulovy offset na GPU - protejsek kSingleLevelOffset z DIB
         // (dynamicke textury bez urovni: sampler jede na urovni 0 bez vetveni)
         uint32_t* dSingleLevelOffset = nullptr;
@@ -139,6 +145,20 @@ namespace GLibpp::Render {
                 throw std::runtime_error("DeviceCUDA: alokace pocitadla velkych trojuhelniku selhala");
             dLargeCount = static_cast<uint32_t*>(lc);
 
+            void* td = nullptr;
+            // nulovani na pracovnim streamu (non-blocking stream se s legacy
+            // default streamem nesynchronizuje) a pockat na nej
+            if (cudaMalloc(&td, sizeof(unsigned long long)) != cudaSuccess
+                || cudaMemsetAsync(td, 0, sizeof(unsigned long long), stream) != cudaSuccess
+                || cudaStreamSynchronize(stream) != cudaSuccess)
+                throw std::runtime_error("DeviceCUDA: alokace pocitadla statistiky trojuhelniku selhala");
+            dTriDrawn = static_cast<unsigned long long*>(td);
+            void* th = nullptr;
+            if (cudaMallocHost(&th, sizeof(unsigned long long)) != cudaSuccess)
+                throw std::runtime_error("DeviceCUDA: alokace pinned pocitadla statistiky selhala");
+            hTriDrawn = static_cast<unsigned long long*>(th);
+            *hTriDrawn = 0;
+
             // areny per-instance dat - pevna velikost, alokace jen tady
             void* di = nullptr;
             if (cudaMalloc(&di, size_t(kInstanceArenaSlots) * sizeof(InstanceCUDA)) != cudaSuccess)
@@ -165,6 +185,8 @@ namespace GLibpp::Render {
             }
             if (dSingleLevelOffset) cudaFree(dSingleLevelOffset);
             if (dLargeCount) cudaFree(dLargeCount);
+            if (dTriDrawn) cudaFree(dTriDrawn);
+            if (hTriDrawn) cudaFreeHost(hTriDrawn);
             if (dInstances) cudaFree(dInstances);
             if (hInstances) cudaFreeHost(hInstances);
             // zadny cudaDeviceReset - primary context uvolni proces pri exitu
@@ -400,6 +422,14 @@ namespace GLibpp::Render {
 
             p.wireframe = wiredFlag;
 
+            // statistika: odeslane trojuhelniky zna hostitel, vykreslene
+            // spocita GPU (kCountVisible) a present je precte
+            if (frameStatsOn)
+            {
+                p.triDrawn = dTriDrawn;
+                frameStats.trianglesSubmitted += uint64_t(range.indexCount / 3) * count;
+            }
+
             // po chuncich: naplnit pinned staging, jednim H2D poslat na GPU
             // a spustit set launchu s instancni dimenzi
             for (uint32_t base = 0; base < count; base += chunk)
@@ -566,7 +596,18 @@ namespace GLibpp::Render {
             // a jako sber chyb ze vsech asynchronnich launchu
             if (!cudaCheck(cudaMemcpyAsync(target.h_present, target.d_pixels, bytes,
                 cudaMemcpyDeviceToHost, stream), "present memcpy D2H")) { deviceBroken = true; return; }
+            // pocitadlo vykreslenych trojuhelniku se precte a vynuluje v teze
+            // synchronizaci - zadne cekani navic
+            if (frameStatsOn)
+            {
+                if (!cudaCheck(cudaMemcpyAsync(hTriDrawn, dTriDrawn, sizeof(unsigned long long),
+                        cudaMemcpyDeviceToHost, stream), "statistika: cteni pocitadla")
+                    || !cudaCheck(cudaMemsetAsync(dTriDrawn, 0, sizeof(unsigned long long), stream),
+                        "statistika: nulovani pocitadla"))
+                { deviceBroken = true; return; }
+            }
             if (!cudaCheck(cudaStreamSynchronize(stream), "present sync")) { deviceBroken = true; return; }
+            if (frameStatsOn) frameStats.trianglesDrawn += *hTriDrawn;
 
             // Frame fence probehla, takze zadna kopie uz z pinned areny necte -
             // prstenec per-instance dat se muze bezpecne nulovat. Tenhle sync je
@@ -576,6 +617,24 @@ namespace GLibpp::Render {
             HDC targetDC = window.getHDC();
             SetDIBitsToDevice(targetDC, 0, 0, width, height, 0, 0, 0, height,
                 target.h_present, &target.bmi, DIB_RGB_COLORS);
+        }
+
+        FrameStats frameStatsTakeImpl() noexcept
+        {
+            const FrameStats taken = frameStats;
+            frameStats = {};
+            return taken;
+        }
+
+        // zmena zapnuti: zahodit host cast i to, co uz napocitalo GPU
+        // (present pocitadlo cte a nuluje jen se zapnutou statistikou)
+        void frameStatsResetImpl() noexcept
+        {
+            frameStats = FrameStats{};
+            if (deviceBroken || !dTriDrawn) return;
+            if (!cudaCheck(cudaMemsetAsync(dTriDrawn, 0, sizeof(unsigned long long), stream),
+                    "statistika: nulovani pocitadla pri prepnuti"))
+                deviceBroken = true;
         }
 
         Context createContextImpl() noexcept {

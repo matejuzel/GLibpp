@@ -79,6 +79,8 @@ struct AppConfig {
     GLibpp::Render::FragmentShaderId capturePanelShader = GLibpp::Render::FragmentShaderId::Textured;
     bool cudaDiagnostics = true;
     bool interpClampLog = true;
+    // statistika trojuhelniku v titulku okna (Render::RenderSettings::triangleStats)
+    bool triangleStats = false;
 
     // ---- [wheel] ----
     // herni volant (Logitech G27 / G29); vypis = hlaseni pro prvni zapojeni
@@ -180,6 +182,8 @@ struct AppConfig {
             << "capturePanelShader = " << shaderName(capturePanelShader) << "\n"
             << "cudaDiagnostics = " << boolText(cudaDiagnostics) << "\n"
             << "interpClampLog = " << boolText(interpClampLog) << "\n"
+            << "# pocet trojuhelniku v titulku: vykreslene (po orezu pohledem) / odeslane\n"
+            << "triangleStats = " << boolText(triangleStats) << "\n"
             << "\n"
             << "[wheel]\n"
             << "# herni volant (Logitech G27 / G29): hledat a cist ho\n"
@@ -283,6 +287,7 @@ private:
             if (key == "capturePanelShader") return readShader(val, capturePanelShader, "capturePanelShader");
             if (key == "cudaDiagnostics")    return readBool(val, cudaDiagnostics, "cudaDiagnostics");
             if (key == "interpClampLog")     return readBool(val, interpClampLog, "interpClampLog");
+            if (key == "triangleStats")      return readBool(val, triangleStats, "triangleStats");
             return false;
         }
         if (section == "wheel") {

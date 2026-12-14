@@ -4,6 +4,7 @@
 #include "WindowWin32.h"
 #include <cstdint>
 #include <iostream>
+#include <string>
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
@@ -75,6 +76,12 @@ namespace GLibpp::Render {
 
         // 1x/s vypis pocitadel clampu interpolacni alfy (zaseky logiky)
         bool interpClampLog = true;
+
+        // Statistika trojuhelniku v titulku okna: vykreslene (po orezu
+        // frustumem) / odeslane za posledni snimek pred obnovou titulku
+        // (FrameStats.h). Vychozi vypnuto - na CUDA stoji maly kernel na
+        // draw a jedno cteni z GPU za snimek, DIB skoro nic.
+        bool triangleStats = false;
     };
 
     // Kolik kompozic obrazovky pripada na jeden snimek, kdyz je zapnuty
@@ -85,6 +92,25 @@ namespace GLibpp::Render {
         if (refreshHz <= 0.0 || fpsLimit <= 0.0) return 1;
         const double n = refreshHz / fpsLimit + 0.5;
         return n < 1.0 ? 1u : static_cast<uint32_t>(n);
+    }
+
+    // Text statistiky trojuhelniku do titulku okna:
+    // "Tri: <vykreslene> / <odeslane>", cisla po tisicich oddelena mezerou
+    // (napr. "Tri: 23 410 / 165 628"). Bez okna a hodin, testovane.
+    inline std::string triangleStatsText(const FrameStats& stats)
+    {
+        auto grouped = [](uint64_t value) {
+            std::string digits = std::to_string(value);
+            std::string out;
+            out.reserve(digits.size() + digits.size() / 3);
+            for (size_t i = 0; i < digits.size(); ++i)
+            {
+                if (i > 0 && (digits.size() - i) % 3 == 0) out += ' ';
+                out += digits[i];
+            }
+            return out;
+        };
+        return "Tri: " + grouped(stats.trianglesDrawn) + " / " + grouped(stats.trianglesSubmitted);
     }
 
     // Obnovovaci frekvence, se kterou sklada obraz kompozitor; 0 = nezjisteno.
@@ -149,6 +175,7 @@ namespace GLibpp::Render {
             , logicHz(logicHz)
             , settings(settings)
         {
+            device.frameStatsEnable(settings.triangleStats);
             const FrameInfo targets = pipeline.frameInfo();
             Core::Log::debug("vykreslovani: barevny target %u, hloubkovy target %u",
                              static_cast<unsigned>(targets.framebuffer.index), static_cast<unsigned>(targets.depthbuffer.index));
@@ -174,6 +201,9 @@ namespace GLibpp::Render {
             // buffer hlaseni kazdy snimek
             uint32_t stalls = 0;
             double worstStall = 0.0;
+
+            // statistika trojuhelniku posledniho snimku (jen se zapnutou)
+            FrameStats lastFrameStats;
 
             Core::TimeManager timer(logicHz, true);
             Core::TimeManager timer1Hz(1.0); // pro výpočet FPS každou sekundu
@@ -207,6 +237,9 @@ namespace GLibpp::Render {
 
                 device.present(pipeline.frameInfo().framebuffer);
 
+                // statistika snimku je kompletni az po present (CUDA)
+                if (settings.triangleStats) lastFrameStats = device.frameStatsTake();
+
                 // logujeme jen skutecne zaseky logiky (chybejici stav > pul ticku);
                 // drobne pretece alfy se tise orizne
                 if (info.alphaRaw >= 1.5) {
@@ -216,7 +249,8 @@ namespace GLibpp::Render {
                 if (info.alphaRaw > 1.0) ++interpClampHi; else if (info.alphaRaw < 0.0) ++interpClampLo;
 
                 timer1Hz.tickAndDispatchAction([&](double dt) {
-                    device.getWindow().postMessageSetTitle(Device::kBackendName, timer, info.frameIndex);
+                    device.getWindow().postMessageSetTitle(Device::kBackendName, timer, info.frameIndex,
+                        settings.triangleStats ? triangleStatsText(lastFrameStats) : std::string());
                     if (stalls) {
                         Core::Log::warning("Zaskub: %u snimku za posledni sekundu, nejvic t = %.3f",
                                            static_cast<unsigned>(stalls), worstStall);

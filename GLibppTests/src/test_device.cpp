@@ -47,6 +47,9 @@
 #include "DeviceTargetBase.h"
 #include "ResourceManager.h"
 #include "DeviceDIB.h"
+#include "FrameStats.h"
+#include "IModelLoader.h"  // MeshAccess
+#include "Renderer.h"     // triangleStatsText
 #include "MeshFactory.h"
 #include "TextureFactory.h"
 
@@ -1092,6 +1095,111 @@ namespace {
             "referencni obrazky: ulozeni do PNG a nacteni zpet vrati stejne pixely");
     }
 
+
+    // ---- statistika trojuhelniku (FrameStats.h, DeviceBase::frameStatsTake) ----
+    // Projekce testu vidi ve vzdalenosti 6 rozsah |x| <= 4, |y| <= 3, near 1, far 33.
+    void testTriangleStats()
+    {
+        using GLibpp::Render::FrameStats;
+        Stage s;
+        const MeshHandle quad = s.add(MeshFactory::CreateQuad(1.0f));   // 2 trojuhelniky
+        const MeshHandle cube = s.add(MeshFactory::CreateCube(2.0f));   // 12 trojuhelniku
+
+        const Mtx4 inside   = Mtx4::Translation(0.0f, 0.0f, -6.0f);    // cely v zornem jehlanu
+        const Mtx4 leftOut  = Mtx4::Translation(-10.0f, 0.0f, -6.0f);  // cely za levou rovinou
+        const Mtx4 straddle = Mtx4::Translation(-4.0f, 0.0f, -6.0f);   // pres levy okraj
+        const Mtx4 behind   = Mtx4::Translation(0.0f, 0.0f, 6.0f);     // za kamerou
+        const Mtx4 tooFar   = Mtx4::Translation(0.0f, 0.0f, -50.0f);   // za vzdalenou rovinou
+
+        auto same = [](const FrameStats& f, uint64_t submitted, uint64_t drawn) {
+            return f.trianglesSubmitted == submitted && f.trianglesDrawn == drawn;
+        };
+        auto text = [](const FrameStats& f) {
+            return std::to_string(f.trianglesDrawn) + " / " + std::to_string(f.trianglesSubmitted);
+        };
+
+        // vychozi vypnuto: kresli se, ale nic se nepocita
+        check(!s.device.frameStatsEnabled(), "statistika trojuhelniku: vychozi je vypnuta");
+        s.draw(quad, inside, kOrange);
+        FrameStats f = s.device.frameStatsTake();
+        check(same(f, 0, 0), "statistika trojuhelniku: vypnuta vraci nuly (" + text(f) + ")");
+
+        s.device.frameStatsEnable(true);
+
+        s.draw(quad, inside, kOrange);
+        f = s.device.frameStatsTake();
+        check(same(f, 2, 2), "statistika trojuhelniku: ctverec uvnitr - 2 odeslane, 2 vykreslene (" + text(f) + ")");
+
+        f = s.device.frameStatsTake();
+        check(same(f, 0, 0), "statistika trojuhelniku: take vynuluje pocitadla (" + text(f) + ")");
+
+        s.draw(quad, leftOut, kOrange);
+        s.draw(quad, behind, kOrange);
+        s.draw(quad, tooFar, kOrange);
+        f = s.device.frameStatsTake();
+        check(same(f, 6, 0), "statistika trojuhelniku: mimo jehlan (vlevo, za kamerou, za far) se odesle, ale nevykresli (" + text(f) + ")");
+
+        s.draw(quad, straddle, kOrange);
+        f = s.device.frameStatsTake();
+        check(same(f, 2, 2), "statistika trojuhelniku: ctverec pres okraj jehlanu se pocita jako vykresleny, kazdy trojuhelnik jednou (" + text(f) + ")");
+
+        s.draw(quad, inside, kOrange, true);
+        s.draw(quad, leftOut, kOrange, true);
+        f = s.device.frameStatsTake();
+        check(same(f, 4, 2), "statistika trojuhelniku: draty uvnitr se pocitaji, mimo jehlan ne (" + text(f) + ")");
+
+        // drateny model se neorezava - obrys trojuhelniku pres okraj se nekresli, takze se nepocita
+        s.draw(quad, straddle, kOrange, true);
+        f = s.device.frameStatsTake();
+        check(same(f, 2, 0), "statistika trojuhelniku: drat pres okraj jehlanu se nekresli ani nepocita (" + text(f) + ")");
+
+        // trojuhelnik s indexem mimo mesh se v DIB nekresli ani nepocita
+        {
+            // stejnou cestou jako nacitani .obj (IModelLoader.h)
+            Mesh broken = GLibpp::Assets::MeshAccess::Create(
+                { Vec4(0.f, 0.f, 0.f, 1.f), Vec4(1.f, 0.f, 0.f, 1.f), Vec4(0.f, 1.f, 0.f, 1.f) },
+                { 0, 1, 2,   0, 1, 7 });
+            const MeshHandle bad = s.add(std::move(broken));
+            s.draw(bad, inside, kOrange);
+            f = s.device.frameStatsTake();
+            check(same(f, 1, 1), "statistika trojuhelniku: trojuhelnik s indexem mimo mesh se nepocita (" + text(f) + ")");
+        }
+
+        // prepnuti zahodi nevyzvednuta cisla - po zapnuti se pocita od nuly
+        s.draw(quad, inside, kOrange);
+        s.device.frameStatsEnable(false);
+        f = s.device.frameStatsTake();
+        check(same(f, 0, 0), "statistika trojuhelniku: vypnuti zahodi nevyzvednuta cisla (" + text(f) + ")");
+        s.device.frameStatsEnable(true);
+        f = s.device.frameStatsTake();
+        check(same(f, 0, 0), "statistika trojuhelniku: po zapnuti se pocita od nuly (" + text(f) + ")");
+
+        // davka: kazda instance zvlast
+        const MeshDrawItem items[3] = { { inside, kOrange }, { leftOut, kOrange }, { straddle, kOrange } };
+        s.device.drawMeshBatch(s.ctx, quad, items, 3, false);
+        f = s.device.frameStatsTake();
+        check(same(f, 6, 4), "statistika trojuhelniku: davka pocita kazdou instanci (" + text(f) + ")");
+
+        // vic draw callu se v jednom snimku secte
+        s.draw(cube, inside, kOrange);
+        s.draw(quad, inside, kOrange);
+        f = s.device.frameStatsTake();
+        check(same(f, 14, 14), "statistika trojuhelniku: draw cally snimku se sectou (" + text(f) + ")");
+
+        s.device.frameStatsEnable(false);
+        s.draw(cube, inside, kOrange);
+        f = s.device.frameStatsTake();
+        check(same(f, 0, 0), "statistika trojuhelniku: po vypnuti se uz nepocita (" + text(f) + ")");
+
+        // text do titulku okna
+        check(GLibpp::Render::triangleStatsText(FrameStats{ 165628, 23410 }) == "Tri: 23 410 / 165 628",
+            "statistika trojuhelniku: titulek oddeluje tisice mezerou (vykreslene / odeslane)");
+        check(GLibpp::Render::triangleStatsText(FrameStats{ 1000, 999 }) == "Tri: 999 / 1 000"
+            && GLibpp::Render::triangleStatsText(FrameStats{}) == "Tri: 0 / 0",
+            "statistika trojuhelniku: titulek bez zbytecnych oddelovacu");
+        check(GLibpp::Render::triangleStatsText(FrameStats{ 1234567, 0 }) == "Tri: 0 / 1 234 567",
+            "statistika trojuhelniku: titulek s miliony");
+    }
 }
 
 namespace GLibppTests {
@@ -1116,6 +1224,7 @@ namespace GLibppTests {
             testCapture();
             testBatching();
             testCaptureCommands();
+            testTriangleStats();
         }
         catch (const std::exception& e)
         {

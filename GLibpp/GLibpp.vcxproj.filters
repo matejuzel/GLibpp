@@ -167,6 +167,9 @@
     <ClInclude Include="src\Engine\Host\OwnedThread.h">
       <Filter>Zdrojové soubory\Engine\Host</Filter>
     </ClInclude>
+    <ClInclude Include="src\Engine\Render\FrameStats.h">
+      <Filter>Zdrojové soubory\Engine\Render</Filter>
+    </ClInclude>
     <ClInclude Include="src\Engine\Render\TargetHandle.h">
       <Filter>Zdrojové soubory\Engine\Render</Filter>
     </ClInclude>

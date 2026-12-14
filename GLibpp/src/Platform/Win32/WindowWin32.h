@@ -112,16 +112,21 @@ public:
 	// Platforma zadny Device nezna, proto prichazi jako retezec od volajiciho.
 	// V titulku je zamerne prvni: prepnuti backendu je makro v App.h, takze
 	// jinak neni z beziciho okna nijak poznat, ktery se opravdu prelozil.
-	void postMessageSetTitle(const char* backend, const Core::TimeManager& timer, long frameIndex)
+	// extra = text pripojeny za statistiky (napr. statistika trojuhelniku z
+	// rendereru); prazdny = nic.
+	void postMessageSetTitle(const char* backend, const Core::TimeManager& timer, long frameIndex,
+	                         const std::string& extra = std::string())
 	{
 		postMessageSetTitle(std::format(
-			"[{}] FPS: {:.0f} ||| 1% Low: {:.0f} ||| 0.1% Low: {:.0f} ||| Min/Max: {:.0f}/{:.0f} [Frame: {}]",
+			"[{}] FPS: {:.0f} ||| 1% Low: {:.0f} ||| 0.1% Low: {:.0f} ||| Min/Max: {:.0f}/{:.0f}{}{} [Frame: {}]",
 			backend,
 			timer.getFps(),
 			timer.getLow1Percent(),
 			timer.getLowPoint1Percent(),
 			timer.getMaxFrameTimeFps(),
 			timer.getMinFrameTimeFps(),
+			extra.empty() ? "" : " ||| ",
+			extra,
 			frameIndex
 		));
 	}

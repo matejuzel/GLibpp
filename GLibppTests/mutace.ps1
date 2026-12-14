@@ -70,6 +70,7 @@ $mesh = "GLibpp\src\Engine\Geometry\Mesh.h"
 $meshFactory = "GLibpp\src\Engine\Geometry\MeshFactory.cpp"
 $lambert = "GLibpp\src\Engine\Render\Backend\DIB\Shaders\ShaderLambert.h"
 $deviceDib = "GLibpp\src\Engine\Render\Backend\DIB\DeviceDIB.h"
+$renderer = "GLibpp\src\Engine\Render\Renderer.h"
 $deviceBase = "GLibpp\src\Engine\Render\Backend\Common\DeviceBase.h"
 $clip = "GLibpp\src\Engine\Render\Backend\Common\ClipTriangle.h"
 $log = "GLibpp\src\Engine\Core\Log.h"
@@ -512,6 +513,54 @@ $mutations = @(
     @{ Name = "zarizeni: pozice vsech meshu se ctou od zacatku pole backendu"; File = $deviceDib; Edits = @(
         @{ Old = 'registry.meshPositions.data() + range.vertexOffset, range.vertexCount,'
            New = 'registry.meshPositions.data(), range.vertexCount,' }) },
+
+    @{ Name = "statistika: vykreslene se pocitaji pred orezem frustumem"; File = $deviceDib; Edits = @(
+        @{ Old = '                ++statSubmitted;'
+           New = '                ++statSubmitted; ++statDrawn;' },
+        @{ Old = '                    ++statDrawn;'
+           New = '                    ;' }) },
+
+    @{ Name = "statistika: vykreslene se nepocitaji vubec"; File = $deviceDib; Edits = @(
+        @{ Old = '                    ++statDrawn;'
+           New = '                    ;' }) },
+
+    @{ Name = "statistika: take pocitadla nevynuluje"; File = $deviceDib; Edits = @(
+        @{ Old = '            frameStats = {};'
+           New = '' }) },
+
+    @{ Name = "statistika: pocita se i vypnuta"; File = $deviceDib; Edits = @(
+        @{ Old = '            if (frameStatsOn)'
+           New = '            if (true)' }) },
+
+    @{ Name = "statistika: odeslane se pocitaji pred kontrolou indexu"; File = $deviceDib; Edits = @(
+        @{ Old = 'uint32_t ia = indices[i];'
+           New = 'uint32_t ia = indices[i]; ++statSubmitted;' },
+        @{ Old = '                ++statSubmitted;
+'
+           New = '' }) },
+
+    @{ Name = "statistika: odeslane se pocitaji az po orezu frustumem"; File = $deviceDib; Edits = @(
+        @{ Old = '                ++statSubmitted;
+'
+           New = '' },
+        @{ Old = 'if (!wiredFlag || (ocA | ocB | ocC) == 0)'
+           New = '++statSubmitted; if (!wiredFlag || (ocA | ocB | ocC) == 0)' }) },
+
+    @{ Name = "statistika: drat pres okraj jehlanu se pocita"; File = $deviceDib; Edits = @(
+        @{ Old = 'if (!wiredFlag || (ocA | ocB | ocC) == 0)'
+           New = 'if (true)' }) },
+
+    @{ Name = "statistika: prepnuti nezahodi nevyzvednuta cisla"; File = $deviceBase; Edits = @(
+        @{ Old = '            static_cast<DerivedDevice*>(this)->frameStatsResetImpl();'
+           New = '' }) },
+
+    @{ Name = "statistika: titulek bez oddelovace tisicu"; File = $renderer; Edits = @(
+        @{ Old = "if (i > 0 && (digits.size() - i) % 3 == 0) out += ' ';"
+           New = '' }) },
+
+    @{ Name = "statistika: titulek prohodi vykreslene a odeslane"; File = $renderer; Edits = @(
+        @{ Old = 'return "Tri: " + grouped(stats.trianglesDrawn) + " / " + grouped(stats.trianglesSubmitted);'
+           New = 'return "Tri: " + grouped(stats.trianglesSubmitted) + " / " + grouped(stats.trianglesDrawn);' }) },
 
     @{ Name = "zarizeni: zastaraly handle meshe se kresli"; File = $deviceDib; Edits = @(
         @{ Old = 'const MeshRangeDIB& range = registry.meshRanges[h.index];

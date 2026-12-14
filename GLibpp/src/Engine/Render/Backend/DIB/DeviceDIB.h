@@ -392,6 +392,10 @@ namespace GLibpp::Render {
                 levelsV
             };
 
+            // statistika trojuhelniku (FrameStats.h): lokalne, do clenu jednou za draw
+            uint64_t statSubmitted = 0;
+            uint64_t statDrawn = 0;
+
             for (size_t i = 0; i + 2 < indexCount; i += 3)
             {
                 uint32_t ia = indices[i];
@@ -404,6 +408,8 @@ namespace GLibpp::Render {
                 if (ia >= vertexCount || ibb >= vertexCount || ic >= vertexCount)
                     continue;
 
+                ++statSubmitted;
+
                 // Cohen-Sutherland trivialni zamitnuti: vsechny tri vrcholy za
                 // TOUTEZ rovinou znamena cely trojuhelnik venku (frustum je
                 // konvexni). U terenu takhle odpadne drtiva vetsina prace.
@@ -413,6 +419,10 @@ namespace GLibpp::Render {
 
                 if ((ocA & ocB & ocC) != 0)
                     continue;
+
+                // drateny obrys se kresli jen cely uvnitr (viz orezavaci cesta)
+                if (!wiredFlag || (ocA | ocB | ocC) == 0)
+                    ++statDrawn;
 
                 // --- view-space pozice pro normálu ---
                 float axv = viewPosBuffer[3 * ia];
@@ -553,6 +563,12 @@ namespace GLibpp::Render {
 
                     rasterize(target, depth, tri, uniforms);
                 }
+            }
+
+            if (frameStatsOn)
+            {
+                frameStats.trianglesSubmitted += statSubmitted;
+                frameStats.trianglesDrawn += statDrawn;
             }
         }
 
@@ -875,6 +891,18 @@ namespace GLibpp::Render {
             Context ctx;
             return ctx;
         }
+
+        // pocitadla od posledniho frameStatsTake (pricita rasterizeMesh)
+        FrameStats frameStats;
+
+        FrameStats frameStatsTakeImpl() noexcept
+        {
+            const FrameStats taken = frameStats;
+            frameStats = {};
+            return taken;
+        }
+
+        void frameStatsResetImpl() noexcept { frameStats = FrameStats{}; }
 
     };
 

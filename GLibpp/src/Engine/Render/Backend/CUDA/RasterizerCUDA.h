@@ -90,6 +90,12 @@ namespace GLibpp::Render {
 
         // obrys misto vyplne (shade v centroidu + 3x Bresenham, bez hloubky)
         bool wireframe = false;
+
+        // Statistika trojuhelniku (FrameStats.h): kdyz neni nullptr, pricte
+        // sem draw pocet trojuhelniku vsech instanci, ktere neodpadly
+        // trivialnim testem frustumu (jeden maly kernel navic). Device
+        // pointer na jedno pocitadlo; nuluje a cte ho volajici.
+        unsigned long long* triDrawn = nullptr;
     };
 
     // trojuhelnikovy draw: vertex transform + podle wireframe bud

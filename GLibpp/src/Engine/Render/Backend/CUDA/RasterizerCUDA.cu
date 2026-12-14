@@ -616,6 +616,39 @@ namespace GLibpp::Render {
             p.fallbackItems[3 * f + 2] = (1u << 16);
         }
 
+        // ---- statistika trojuhelniku (FrameStats.h) ----
+        // Vlakno = trojuhelnik, instance = blockIdx.y. Spocita trojuhelniky,
+        // ktere neodpadly trivialnim testem frustumu - tentyz test jako
+        // classifyTriangle a obrysovy kernel, nad outcody z vrcholove faze.
+        // Spousti se jen se zapnutou statistikou, takze rasterizacni kernely
+        // zustavaji beze zmeny. Secte se po warpech: jedno atomicAdd na 32
+        // vlaken. Vsechna vlakna bloku dojdou k __ballot_sync (zadny return
+        // pred nim), blok je nasobek 32.
+        // Drateny model se neorezava: obrys (kWireframe) se kresli jen cely
+        // uvnitr jehlanu, proto se u nej pocita jen OR == 0.
+        __global__ void kCountVisible(const uint32_t* indices, const uint8_t* outcode,
+                                      uint32_t vertexCount, uint32_t triCount, bool wireframe,
+                                      unsigned long long* counter)
+        {
+            const uint32_t t = blockIdx.x * blockDim.x + threadIdx.x;
+            bool visible = false;
+            if (t < triCount)
+            {
+                const uint32_t base = blockIdx.y * vertexCount;
+                const uint32_t a = indices[3 * t];
+                const uint32_t b = indices[3 * t + 1];
+                const uint32_t c = indices[3 * t + 2];
+                if (a < vertexCount && b < vertexCount && c < vertexCount)
+                {
+                    const uint32_t oa = outcode[base + a], ob = outcode[base + b], oc = outcode[base + c];
+                    visible = wireframe ? (oa | ob | oc) == 0 : (oa & ob & oc) == 0;
+                }
+            }
+            const unsigned mask = __ballot_sync(0xffffffffu, visible);
+            if ((threadIdx.x & 31u) == 0u && mask != 0u)
+                atomicAdd(counter, static_cast<unsigned long long>(__popc(mask)));
+        }
+
         // ---- 3a) z-prepass malych trojuhelniku + stavba seznamu velkych ----
         // vlakno = trojuhelnik (blockIdx.x * blockDim.x + threadIdx.x), instance = blockIdx.y
 
@@ -1068,6 +1101,15 @@ namespace GLibpp::Render {
         constexpr int kVtxBlock = 256;
         const dim3 vtxGrid(uint32_t((p.vertexCount + kVtxBlock - 1) / kVtxBlock), p.instanceCount);
         kVertexTransform<<<vtxGrid, kVtxBlock, 0, stream>>>(vp);
+
+        // statistika: jen kdyz ji volajici chce (outcody uz jsou spocitane)
+        if (p.triDrawn)
+        {
+            constexpr int kCountBlock = 128;   // nasobek 32 (viz kCountVisible)
+            const uint32_t triCount = p.indexCount / 3;
+            const dim3 countGrid(uint32_t((triCount + kCountBlock - 1) / kCountBlock), p.instanceCount);
+            kCountVisible<<<countGrid, kCountBlock, 0, stream>>>(p.indices, p.outcode, p.vertexCount, triCount, p.wireframe, p.triDrawn);
+        }
 
         // 2) rasterizace
         RasterParams rp{};

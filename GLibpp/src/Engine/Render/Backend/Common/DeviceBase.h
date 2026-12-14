@@ -12,6 +12,7 @@
 #include "TargetHandle.h"
 #include "DeviceContext.h"
 #include "RenderTargetDescriptor.h"
+#include "FrameStats.h"
 
 #include <cstdint>
 #include <cstdio>
@@ -276,7 +277,39 @@ namespace GLibpp::Render {
             return static_cast<DerivedDevice*>(this)->createContextImpl();
         }
 
+        // ---- statistika trojuhelniku (diagnostika) ----
+        //
+        // frameStatsEnable(true) zapne pocitani trojuhelniku (co se pocita,
+        // rika FrameStats.h); vychozi je vypnuto. frameStatsTake() vrati, co
+        // se napocitalo od predchoziho volani, a pocitadla vynuluje - volany
+        // jednou za snimek PO present() dava cisla jednoho snimku (CUDA zna
+        // svuj pocet az po synchronizaci v present). Vypnute pocitani vraci
+        // nuly. Zmena zapnuti zahodi, co se napocitalo a jeste nevyzvedlo
+        // (i na GPU), takze po zapnuti se pocita od nuly. Backend, ktery
+        // pocitat neumi, vraci nuly vzdy.
+        // Cena: DIB pricita ve smycce, kde o orezu stejne rozhoduje; CUDA
+        // spousti na kazdy draw maly kernel navic a v present cte jedno cislo.
+        // Vola se z render vlakna.
+        void frameStatsEnable(bool on) noexcept
+        {
+            if (on == frameStatsOn) return;
+            frameStatsOn = on;
+            static_cast<DerivedDevice*>(this)->frameStatsResetImpl();
+        }
+        bool frameStatsEnabled() const noexcept { return frameStatsOn; }
+
+        FrameStats frameStatsTake() noexcept
+        {
+            return static_cast<DerivedDevice*>(this)->frameStatsTakeImpl();
+        }
+
     protected:
+
+        bool frameStatsOn = false;
+
+        // default: backend statistiku nepocita
+        FrameStats frameStatsTakeImpl() noexcept { return {}; }
+        void frameStatsResetImpl() noexcept {}
 
         // default no-op - backend, ktery zadnou vlastni residency nepotrebuje, nic neimplementuje
         void meshRegisterImpl(Assets::MeshHandle, const Geometry::Mesh&) noexcept {}
