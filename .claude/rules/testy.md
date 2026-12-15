@@ -11,7 +11,7 @@ The solution holds a second project, **`GLibppTests`** (`GLibppTests/`, x64 only
 ./x64/Debug/GLibppTests.exe
 ```
 
-It tests the **real** engine headers, not copies of the algorithms — `test_rasterizer.cpp` builds actual `DeviceTargetDIB` targets (a small 40×40 DIB section plus a depth target) and calls the shipping `RasterizerDIB`. The engine's few `.cpp` files it needs (`Mtx4`, `Vec4`, `Mesh`, `MeshFactory`) are compiled straight into the test project; there is no static library. Add new suites by declaring `runXxxTests()` in `TestRunner.h`, calling it from `main.cpp`, and adding the file to `GLibppTests.vcxproj` (+ `.filters`).
+It tests the **real** engine headers, not copies of the algorithms — `test_rasterizer.cpp` builds actual `DeviceTargetDIB` targets (a small 40×40 DIB section plus a depth target) and calls the shipping `RasterizerDIB`. The engine's few `.cpp` files are compiled straight into the test project through `GlibEngine.props` (core group only, `GlibEngineWindow` false); there is no static library. Add new suites by declaring `runXxxTests()` in `TestRunner.h`, calling it from `main.cpp`, and adding the file to `GLibppTests.vcxproj` (+ `.filters`).
 
 **The DIB backend runs without a window, and `test_device.cpp` uses that** to test the whole path mesh → pixels through the public `DeviceBase` interface (register a mesh and a texture, set up a context, `drawMesh` / `drawAxis` / `clear`, read the pixels back from the target). A `WindowWin32` object is handed to the device but never built — only `present` would touch it. This is how to render a picture from the backend with no application around it.
 

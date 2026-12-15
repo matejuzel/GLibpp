@@ -14,4 +14,4 @@ An example is the generality check from the separation rules below. It must buil
 
 **The comment at the top of each example's `main.cpp` lists what the example could use as it is and everything it still has to bypass.** That list is the working specification for the separation, so keep it true: when an engine change makes one of its points obsolete, delete the copied code from the example and the point from the list in the same change. When an engine interface the example uses changes, the example changes with it — the solution build fails otherwise. The end state is `Engine-6`: no example bypasses anything.
 
-The engine `.cpp` files an example needs are compiled straight into its project, as in the tests. A new engine `.cpp` that an example depends on must be added to its `.vcxproj` too.
+The engine `.cpp` files are compiled straight into the example's project, as in the tests — through `GlibEngine.props` (one import, backlog `Build-11`), so an example lists none of them itself.
