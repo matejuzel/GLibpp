@@ -539,6 +539,37 @@ namespace {
         check(!rig.read(seen), "logika: jeden krok = jedna publikace");
     }
 
+    // znacky casti kroku pro telemetrii logiky (Telemetrie-2): poradi
+    // Input, Streaming, Update, Publish; Update az po update hry, Publish az
+    // po publikaci; krok po zadosti o ukonceni nezavola nic
+    void testLogicStepPhases()
+    {
+        LogicRig rig;
+        rig.start();
+        Core::LogicSnapshot<RecState> seen;
+        rig.read(seen);
+
+        struct Mark { Core::LogicPhase phase; int updates; bool published; };
+        Mark marks[8] = {};
+        int count = 0;
+        rig.game.quitAtStep = 1;
+        rig.logic.step(0.25, 1.0, [&](Core::LogicPhase p) noexcept {
+            if (count < 8) {
+                Core::LogicSnapshot<RecState> s;
+                marks[count++] = Mark{ p, rig.game.updateCalls, rig.read(s) };
+            }
+        });
+        check(count == 4 && marks[0].phase == Core::LogicPhase::Input && marks[1].phase == Core::LogicPhase::Streaming
+              && marks[2].phase == Core::LogicPhase::Update && marks[3].phase == Core::LogicPhase::Publish,
+            "logika: znacky casti kroku prijdou v poradi vstup, streaming, update, publikace");
+        check(count == 4 && marks[1].updates == 0 && marks[2].updates == 1 && !marks[2].published && marks[3].published,
+            "logika: znacka update az po update hry, znacka publikace az po publikaci");
+
+        int after = 0;
+        rig.logic.step(0.25, 1.25, [&](Core::LogicPhase) noexcept { ++after; });
+        check(after == 0, "logika: krok po zadosti o ukonceni zadnou znacku nezavola");
+    }
+
     void testLogicInputFrozen()
     {
         LogicRig rig;
@@ -889,6 +920,7 @@ namespace GLibppTests {
         section("Host: logika jako kroky");
         testLogicStart();
         testLogicStep();
+        testLogicStepPhases();
         testLogicInputFrozen();
         testLogicMouse();
         testLogicQuit();

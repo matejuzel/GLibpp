@@ -47,6 +47,12 @@ namespace GLibpp::Render {
             // filtracni urovne (RIP-map) - prazdne u dynamickych textur,
             // ktere plni rendering; sampler pak jede jen na urovni 0
             RipLevels rip;
+
+            // streamovane misto (textureStream): jen RIP prevzaty z
+            // PreparedTexture, zadny target - zapojeni nic nealokuje ani
+            // nekopiruje (Chyba-23); rozmer je tady
+            bool streamed = false;
+            uint32_t width = 0, height = 0;
         };
         std::vector<TextureRef> textureRefs;
 
@@ -356,7 +362,17 @@ namespace GLibpp::Render {
             if (ctx.texture.index < registry.textureRefs.size())
             {
                 const auto& ref = registry.textureRefs[ctx.texture.index];
-                if (ref.valid && ref.generation == ctx.texture.generation
+                if (ref.valid && ref.generation == ctx.texture.generation && ref.streamed)
+                {
+                    // streamovane misto: jen RIP (Chyba-23)
+                    textureW = ref.width;
+                    textureH = ref.height;
+                    texturePixels = ref.rip.texels.data();
+                    levelOffsets = ref.rip.offsets.data();
+                    levelsU = ref.rip.levelsU;
+                    levelsV = ref.rip.levelsV;
+                }
+                else if (ref.valid && ref.generation == ctx.texture.generation
                     && registry.targets.isValid(ref.target))
                 {
                     Target& tex = registry.targets.get(ref.target);
@@ -841,42 +857,67 @@ namespace GLibpp::Render {
         }
 
         // ---- streamovane textury (DeviceBase::textureStream, Streaming-12) ----
-        // Obsah mista: novy ShaderResource target s pixely a uz postavenymi
-        // urovnemi (PreparedTexture), stary obsah se uvolni. Bez noexcept:
-        // alokace targetu muze hodit a chyti ji obal v DeviceBase.
-        bool textureStreamImpl(Assets::TextureHandle h, PreparedTexture&& texture)
+        // Obsah mista: jen uz postavene urovne z PreparedTexture, prevzate
+        // presunem (uroven 0 je obraz sam) - zadny target, kopie ani alokace;
+        // stary obsah jde do retired (bez nej se uvolni). Bez noexcept:
+        // misto neohlasene textureReserve zvetsi tabulku a to muze hodit
+        // (chyti obal v DeviceBase).
+        bool textureStreamImpl(Assets::TextureHandle h, PreparedTexture&& texture, PreparedTexture* retired)
         {
-            if (!texture.data.isValid()) return false;
-            textureEvictImpl(h);
+            if (!texture.data.isValid() || texture.levels.empty()) return false;
 
+            // misto ohlasene textureReserve ma radek uz pripraveny; jinak
+            // (misto bez uploadResources, testy) se tabulka zvetsi tady
             if (registry.textureRefs.size() <= h.index)
                 registry.textureRefs.resize(h.index + 1);
 
-            const TargetHandle t = targetCreateImpl(RenderTargetDescriptor::Texture(texture.data.width, texture.data.height));
-            Target& target = registry.targets.get(t);
-            std::copy(texture.data.pixels.begin(), texture.data.pixels.end(), target.framebuffer);
+            textureEvictImpl(h, retired);   // stary obsah do retired (nebo se uvolni)
 
             auto& ref = registry.textureRefs[h.index];
-            ref.target = t;
+            ref.target = TARGET_INVALID;
             ref.generation = h.generation;
             ref.valid = true;
-            ref.rip = std::move(texture.levels);
+            ref.streamed = true;
+            ref.width = texture.data.width;
+            ref.height = texture.data.height;
+            ref.rip = std::move(texture.levels);   // presun - zadna alokace ani kopie
             return true;
         }
 
-        void textureEvictImpl(Assets::TextureHandle h) noexcept
+        void textureReserveImpl(Assets::TextureHandle h)
+        {
+            if (registry.textureRefs.size() <= h.index)
+                registry.textureRefs.resize(h.index + 1);
+        }
+
+        void textureEvictImpl(Assets::TextureHandle h, PreparedTexture* retired = nullptr) noexcept
         {
             if (!textureResidentImpl(h)) return;
             auto& ref = registry.textureRefs[h.index];
-            registry.targets.remove(ref.target);
-            ref = {};
+            if (ref.streamed) {
+                if (retired) retired->levels = std::move(ref.rip);   // uvolni volajici jinde
+                else ref.rip = RipLevels{};
+            }
+            else {
+                registry.targets.remove(ref.target);
+                ref.rip = RipLevels{};
+            }
+            // po polozkach, ne `ref = {}`: docasny TextureRef by v Debugu
+            // alokoval pomocne objekty svych vektoru (Chyba-23)
+            ref.target = TARGET_INVALID;
+            ref.generation = 0;
+            ref.valid = false;
+            ref.streamed = false;
+            ref.width = ref.height = 0;
+            ref.rip.levelsU = ref.rip.levelsV = 0;
         }
 
         bool textureResidentImpl(Assets::TextureHandle h) const noexcept
         {
             if (h.index >= registry.textureRefs.size()) return false;
             const auto& ref = registry.textureRefs[h.index];
-            return ref.valid && ref.generation == h.generation && registry.targets.isValid(ref.target);
+            return ref.valid && ref.generation == h.generation
+                && (ref.streamed || registry.targets.isValid(ref.target));
         }
 
         // resolvuje TextureHandle na residency target (stejna validace jako

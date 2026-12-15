@@ -14,8 +14,12 @@ namespace GLibpp::Core {
 // vklad odmitne (false) a volajici to zkusi pozdeji, prazdna vrati false.
 //
 // Pamet: `capacity` mist se alokuje jednou v konstruktoru; vklad ani vyber
-// samy nealokuji (presun do existujiciho mista). Uvolneni pameti, kterou
-// prvek vlastni, probehne u toho, kdo ho vybral.
+// samy nealokuji ani neuvolnuji (presun do existujiciho mista, zadny docasny
+// prvek - ani v Debugu, kde kazdy novy std::vector / std::string alokuje
+// pomocny objekt; Chyba-23). Uvolneni pameti, kterou prvek vlastni, probehne
+// u toho, kdo ho vybral. Pozadavek na T: presun zdroj vyprazdni (jako
+// kontejnery std) - misto po vyberu drzi presunuty prvek, dokud ho dalsi
+// vklad neprepise.
 //
 // Vlakna: tryPush smi volat jen producent, tryPop a empty jen
 // konzument. Druhy producent nebo konzument je chyba (fronta to nepozna).
@@ -61,8 +65,7 @@ public:
     {
         const size_t h = head.load(std::memory_order_relaxed);
         if (h == tail.load(std::memory_order_acquire)) return false;      // prazdno
-        out = std::move(slots[h]);
-        slots[h] = T{};   // misto neprodluzuje zivot vlastnene pameti
+        out = std::move(slots[h]);   // misto zustane vyprazdnene presunem
         head.store((h + 1 == size) ? 0 : h + 1, std::memory_order_release);
         return true;
     }

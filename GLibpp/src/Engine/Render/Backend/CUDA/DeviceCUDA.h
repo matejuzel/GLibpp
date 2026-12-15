@@ -953,10 +953,18 @@ namespace GLibpp::Render {
             return true;
         }
 
+        // ohlasene streamovane misto: radek tabulky predem, aby zapojeni za
+        // behu nealokovalo (Chyba-23)
+        void textureReserveImpl(Assets::TextureHandle h)
+        {
+            if (registry.textureRefs.size() <= h.index)
+                registry.textureRefs.resize(h.index + 1);
+        }
+
         // Uvolni obsah mista. Streamovane: cudaFreeAsync na kreslicim streamu -
         // az po vsem, co uz je na nem zarazene (otevrena davka se nejdriv
-        // posle), a bez zastaveni zarizeni.
-        void textureEvictImpl(Assets::TextureHandle h) noexcept
+        // posle), a bez zastaveni zarizeni. retired nepouziva (obsah je na GPU).
+        void textureEvictImpl(Assets::TextureHandle h, PreparedTexture* /*retired*/ = nullptr) noexcept
         {
             if (!textureResidentImpl(h)) return;
             flushDraws();   // kontrakt odlozeni: zadna davka nesmi mirit do uvolnene pameti

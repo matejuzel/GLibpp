@@ -1,7 +1,7 @@
 ﻿#pragma once
 
 #include "FramePipeline.h"
-#include "FrameTelemetry.h"
+#include "Telemetry.h"
 #include "TextureStreaming.h"
 #include "WindowWin32.h"
 #include <cstdint>
@@ -106,13 +106,19 @@ namespace GLibpp::Render {
         // hra a klient volajici Host::run primo ho nechavaji false.
         bool backendAutomatic = false;
 
-        // Telemetrie snimku (Core::FrameTelemetry, backlog Telemetrie-1): 1x za
-        // sekundu souhrn useku smycky (prumer a maximum) a kazdy snimek delsi
-        // nez telemetrySpikeMs s rozpisem, kde stal (Core::Log). Vychozi
-        // vypnuto - vypnuta stoji jednu podminku na usek. telemetryCsv = soubor,
-        // kam se po skonceni smycky zapise kazdy snimek (prvnich ~75 s pri
-        // 200 FPS); prazdne = bez souboru. Kdyz smycku ukonci vyjimka, CSV se
-        // nezapise.
+        // Telemetrie (Core::Telemetry, backlog Telemetrie-1 a -2): 1x za
+        // sekundu souhrn useku (prumer a maximum) a kazdy zasek s rozpisem,
+        // kde stal (Core::Log) - pro snimky render smycky i pro kroky logiky
+        // (Host::run; ten prepinac zapina obe). Zasek snimku = delsi nez
+        // telemetrySpikeMs; zasek kroku logiky = delsi nez telemetrySpikeMs,
+        // nebo zacal pozdeji po svem logickem case, nez je interpolacni
+        // rezerva (FramePipeline::kInterpDelayTicks kroku - od te chvile obraz
+        // stoji). Vychozi vypnuto - vypnuta stoji jednu podminku na usek.
+        // telemetryCsv = soubor, kam se po skonceni smycky zapise kazdy snimek
+        // (prvnich ~75 s pri 200 FPS); kroky logiky jdou vedle do souboru
+        // s priponou "-logika" (prvnich ~250 s). Prazdne = bez souboru.
+        // Kdyz smycku ukonci vyjimka, CSV teto smycky se nezapise (CSV logiky
+        // se zapise i po vyjimce z vykreslovani, ne po vyjimce z logiky).
         bool telemetry = false;
         double telemetrySpikeMs = 25.0;
         std::string telemetryCsv;
@@ -433,46 +439,13 @@ namespace GLibpp::Render {
         // zaseky a souhrn okna do Core::Log (render vlakno, bez cekani)
         static void reportTelemetry(Core::FrameTelemetry& t) noexcept
         {
-            Core::FrameRecord spike;
-            while (t.takeSpike(spike)) {
-                Core::Log::warning("telemetrie: zasek snimku %u %.1f ms | streaming %.1f | zmena velikosti %.1f | krok %.1f | present %.1f | titulek %.1f | takt %.1f | jinde %.1f",
-                    static_cast<unsigned>(spike.frame), spike.totalMs,
-                    spike.phaseMs[0], spike.phaseMs[1], spike.phaseMs[2], spike.phaseMs[3], spike.phaseMs[4], spike.phaseMs[5],
-                    spike.otherMs());
-            }
-            Core::FrameSummary s;
-            if (t.takeSummary(s)) {
-                Core::Log::info("telemetrie: %u sn., snimek %.2f/%.1f ms | stream %.2f/%.1f | velikost %.2f/%.1f | krok %.2f/%.1f | present %.2f/%.1f | titulek %.2f/%.1f | takt %.2f/%.1f | jinde %.2f/%.1f | zaseky %u (nehl. %u)",
-                    static_cast<unsigned>(s.frames), s.avgTotalMs, s.maxTotalMs,
-                    s.avgPhaseMs[0], s.maxPhaseMs[0], s.avgPhaseMs[1], s.maxPhaseMs[1], s.avgPhaseMs[2], s.maxPhaseMs[2],
-                    s.avgPhaseMs[3], s.maxPhaseMs[3], s.avgPhaseMs[4], s.maxPhaseMs[4], s.avgPhaseMs[5], s.maxPhaseMs[5],
-                    s.avgOtherMs, s.maxOtherMs,
-                    static_cast<unsigned>(s.spikes), static_cast<unsigned>(s.spikesNotReported));
-            }
+            Core::reportTelemetry(t, "telemetrie", "zasek snimku", "snimku");
         }
 
-        // historie snimku do CSV na konci behu (render vlakno, smycka uz stoji);
-        // selhani zapisu je chyba prostredi za behu: nahlasi se, beh konci normalne
+        // historie snimku do CSV na konci behu (render vlakno, smycka uz stoji)
         void writeTelemetryCsv(const Core::FrameTelemetry& t) const noexcept
         {
-            try {
-                std::ofstream out(settings.telemetryCsv, std::ios::binary);
-                if (!out) {
-                    Core::Log::warning("telemetrie: soubor %s nejde otevrit - CSV se nezapise", settings.telemetryCsv.c_str());
-                    return;
-                }
-                Core::FrameTelemetry::writeCsv(out, t.historyFramesRecorded());
-                out.close();
-                if (out.fail()) {
-                    Core::Log::warning("telemetrie: zapis do %s selhal (plny disk?) - CSV muze byt neuplne", settings.telemetryCsv.c_str());
-                    return;
-                }
-                Core::Log::info("telemetrie: %zu snimku zapsano do %s%s", t.historyFramesRecorded().size(), settings.telemetryCsv.c_str(),
-                                t.droppedHistoryFrames() ? " (dalsi se nevesly)" : "");
-            }
-            catch (const std::exception& e) {
-                Core::Log::warning("telemetrie: zapis CSV selhal: %s", e.what());
-            }
+            Core::writeTelemetryCsvFile(t, settings.telemetryCsv, "telemetrie");
         }
 
     };

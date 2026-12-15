@@ -91,11 +91,12 @@ struct AppConfig {
     bool interpClampLog = true;
     // statistika trojuhelniku v titulku okna (Render::RenderSettings::triangleStats)
     bool triangleStats = false;
-    // telemetrie snimku (Render::RenderSettings::telemetry, telemetryCsv):
-    // souhrn 1x za sekundu a zaseky do vypisu; telemetryCsv = soubor CSV
-    // vsech snimku zapsany na konci behu (prazdne = bez souboru)
+    // telemetrie snimku a kroku logiky (Render::RenderSettings::telemetry,
+    // telemetryCsv): souhrn 1x za sekundu a zaseky do vypisu; telemetryCsv =
+    // soubor CSV snimku zapsany na konci behu, kroky logiky vedle s priponou
+    // "-logika" (prazdne = bez souboru)
     bool telemetry = false;
-    float telemetrySpikeMs = 25.0f;   // snimek delsi = zasek (DIB v Debugu ~30 ms - zvysit)
+    float telemetrySpikeMs = 25.0f;   // snimek / krok delsi = zasek (DIB v Debugu ~30 ms - zvysit)
     std::string telemetryCsv;
 
     // ---- [wheel] ----

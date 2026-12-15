@@ -202,6 +202,16 @@ namespace GLibpp::Assets {
             return textureIsStreamed(h) ? streamedSlots[h.index].fallback : TEXTURE_HANDLE_INVALID;
         }
 
+        // streamovana mista: f(TextureHandle) - upload walk je ohlasi zarizeni
+        // (DeviceBase::textureReserve), aby jejich pozdejsi zapojeni nealokovalo
+        template<typename F>
+        void textureStreamedForEach(F&& f) const
+        {
+            textures.forEach([&](TextureHandle h, const TextureData&) {
+                if (textureIsStreamed(h)) f(h);
+            });
+        }
+
         // textury s kanonickymi daty (upload walk); streamovana mista ne
         template<typename F>
         void textureForEach(F&& f) const

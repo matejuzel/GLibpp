@@ -50,7 +50,7 @@ $handle = "$core\Datastruct\Handle.h"
 $snapshot = "$core\SnapshotInterpolation.h"
 $submit = "GLibpp\src\Engine\Render\DrawListSubmit.h"
 $timeManager = "GLibpp\src\Engine\Core\TimeManager.h"
-$telemetry = "GLibpp\src\Engine\Core\FrameTelemetry.h"
+$telemetry = "GLibpp\src\Engine\Core\Telemetry.h"
 $bounds = "GLibpp\src\Engine\Geometry\Bounds.h"
 $resources = "GLibpp\src\Engine\Assets\ResourceManager.h"
 $shaderTexturedLit = "GLibpp\src\Engine\Render\Backend\DIB\Shaders\ShaderTexturedLit.h"
@@ -1064,7 +1064,7 @@ $mutations = @(
            New = 'catch (const std::exception& e) { r.kind = Result::Kind::Loaded; r.error = e.what(); }' }) },
 
     @{ Name = "streaming: selhani misto nevyprazdni"; File = $textureStreaming; Edits = @(
-        @{ Old = 'device.textureEvict(r.slot);
+        @{ Old = 'device.textureEvict(r.slot, &r.retiredContent);
             // plna fronta selhani'
            New = '// plna fronta selhani' }) },
 
@@ -1103,7 +1103,7 @@ $mutations = @(
            New = 'if (spikeCount < spikeQueue.size())' }) },
 
     @{ Name = "telemetrie: okno se po souhrnu nevynuluje"; File = $telemetry; Edits = @(
-        @{ Old = '                window = FrameSummary{};'
+        @{ Old = '                window = Summary{};'
            New = '' }) },
 
     @{ Name = "telemetrie: prumer deli spatnym poctem"; File = $telemetry; Edits = @(
@@ -1115,8 +1115,8 @@ $mutations = @(
            New = 'if (config.historyFrames > 0) history.push_back(current);' }) },
 
     @{ Name = "telemetrie: zasek uz pod prahem"; File = $telemetry; Edits = @(
-        @{ Old = 'if (current.totalMs > config.spikeMs) {'
-           New = 'if (current.totalMs > config.spikeMs * 0.1) {' }) },
+        @{ Old = 'if (current.totalMs > config.spikeMs || late) {'
+           New = 'if (current.totalMs > config.spikeMs * 0.1 || late) {' }) },
 
     @{ Name = "telemetrie: souhrn neuvolni frontu zaseku"; File = $telemetry; Edits = @(
         @{ Old = '            summaryReady = false;
@@ -1128,13 +1128,54 @@ $mutations = @(
            New = '' }) },
 
     @{ Name = "telemetrie: okno se neposune"; File = $telemetry; Edits = @(
-        @{ Old = '                sumOther = 0.0;
+        @{ Old = '                sumLate = 0.0;
                 windowStart = t;'
-           New = '                sumOther = 0.0;' }) },
+           New = '                sumLate = 0.0;' }) },
 
     @{ Name = "telemetrie: jinde je vzdy nula"; File = $telemetry; Edits = @(
         @{ Old = 'return rest > 0.0f ? rest : 0.0f;'
            New = 'return 0.0f;' }) },
+
+    @{ Name = "telemetrie: zpozdeni se nesoudi"; File = $telemetry; Edits = @(
+        @{ Old = 'if (current.totalMs > config.spikeMs || late) {'
+           New = 'if (current.totalMs > config.spikeMs) {' }) },
+
+    @{ Name = "telemetrie: zpozdeni se nezaznamena"; File = $telemetry; Edits = @(
+        @{ Old = '            current.lateMs = lateMs;'
+           New = '' }) },
+
+    @{ Name = "telemetrie: maximum zpozdeni se nesleduje"; File = $telemetry; Edits = @(
+        @{ Old = 'if (current.lateMs > window.maxLateMs) window.maxLateMs = current.lateMs;'
+           New = '' }) },
+
+    @{ Name = "telemetrie: prumer zpozdeni se nescita"; File = $telemetry; Edits = @(
+        @{ Old = 'sumLate += current.lateMs;'
+           New = '' }) },
+
+    @{ Name = "telemetrie: zpozdeni s prohozenym znamenkem"; File = $telemetry; Edits = @(
+        @{ Old = 'const double late = (startedAt - scheduledAt) * 1000.0;'
+           New = 'const double late = (scheduledAt - startedAt) * 1000.0;' }) },
+
+    @{ Name = "telemetrie: hlaseni uvadi zpozdeni vzdy"; File = $telemetry; Edits = @(
+        @{ Old = 'if (r.lateMs > 0.0f) add(" | zpozdeni %.1f", double(r.lateMs));'
+           New = 'add(" | zpozdeni %.1f", double(r.lateMs));' }) },
+
+    @{ Name = "telemetrie: CSV bez zpozdeni"; File = $telemetry; Edits = @(
+        @{ Old = 'std::snprintf(buf, sizeof(buf), ";%.3f;%.3f", r.totalMs, r.lateMs); out << buf;'
+           New = 'std::snprintf(buf, sizeof(buf), ";%.3f", r.totalMs); out << buf;' }) },
+
+    @{ Name = "telemetrie: tecka ve slozce je koncovka"; File = $telemetry; Edits = @(
+        @{ Old = 'const bool hasExt = dot != std::string::npos && dot > nameStart;'
+           New = 'const bool hasExt = dot != std::string::npos && dot > 0;' }) },
+
+    @{ Name = "logika: znacka update pred update hry"; File = $logicPipeline; Edits = @(
+        @{ Old = '            LogicStep logicStep(static_cast<float>(dt), input, textures);'
+           New = '            markPhase(Core::LogicPhase::Update);
+            LogicStep logicStep(static_cast<float>(dt), input, textures);' }) },
+
+    @{ Name = "logika: znacka publikace chybi"; File = $logicPipeline; Edits = @(
+        @{ Old = '            markPhase(Core::LogicPhase::Publish);'
+           New = '' }) },
 
     @{ Name = "cas: logicky cas kroku neroste"; File = $timeManager; Edits = @(
         @{ Old = '            m_logicalTime += m_fixedDelta;
@@ -1249,25 +1290,52 @@ $mutations = @(
         @{ Old = 'if (status == StagedStatus::Failed) {'
            New = 'if (false) {' }) },
 
-    @{ Name = "streaming: DIB vymena obsahu stary target neuvolni"; File = $deviceDib; Edits = @(
-        @{ Old = 'if (!texture.data.isValid()) return false;
-            textureEvictImpl(h);'
-           New = 'if (!texture.data.isValid()) return false;' }) },
+    @{ Name = "streaming: DIB vymena obsahu stary obsah volajicimu neda"; File = $deviceDib; Edits = @(
+        @{ Old = 'textureEvictImpl(h, retired);   // stary obsah do retired (nebo se uvolni)'
+           New = '' }) },
 
     @{ Name = "streaming: misto bez obsahu nekresli nahradni texturu"; File = $submit; Edits = @(
         @{ Old = 'while (r.resources.textureIsStreamed(t) && !r.device.textureResident(t)) [[unlikely]]'
            New = 'while (false)' }) },
 
-    @{ Name = "streaming: DIB evict obsah neuvolni"; File = $deviceDib; Edits = @(
-        @{ Old = 'registry.targets.remove(ref.target);
-            ref = {};'
+    @{ Name = "streaming: DIB evict obsah volajicimu neda"; File = $deviceDib; Edits = @(
+        @{ Old = 'if (retired) retired->levels = std::move(ref.rip);   // uvolni volajici jinde'
+           New = 'if (retired) {}' }) },
+
+    # render strana streamovani bez operaci haldy (Chyba-23)
+    @{ Name = "bez haldy: render strana uvolni vysledek sama"; File = $textureStreaming; Edits = @(
+        @{ Old = 'if (retired.tryPush(r)) { retiredAny = true; return; }'
+           New = 'if (false) { retiredAny = true; return; }' }) },
+
+    @{ Name = "bez haldy: vyber z fronty vytvori docasny prvek"; File = $spsc; Edits = @(
+        @{ Old = 'out = std::move(slots[h]);   // misto zustane vyprazdnene presunem'
+           New = 'out = std::move(slots[h]); slots[h] = T{};' }) },
+
+    @{ Name = "bez haldy: DIB evict docasnym TextureRef"; File = $deviceDib; Edits = @(
+        @{ Old = '// alokoval pomocne objekty svych vektoru (Chyba-23)'
+           New = '// alokoval pomocne objekty svych vektoru (Chyba-23)
+            ref = {};' }) },
+
+    @{ Name = "bez haldy: pracovni vlakno vracene vysledky neuvolni"; File = $textureStreaming; Edits = @(
+        @{ Old = 'while (retired.tryPop(done)) done = Result{};'
            New = '' }) },
 
+    @{ Name = "streaming: DIB misto vzorkuje s prohozenym rozmerem"; File = $deviceDib; Edits = @(
+        @{ Old = 'textureW = ref.width;
+                    textureH = ref.height;'
+           New = 'textureW = ref.height;
+                    textureH = ref.width;' }) },
+
+    @{ Name = "bez haldy: DIB textureReserve misto nepripravi"; File = $deviceDib; Edits = @(
+        @{ Old = 'void textureReserveImpl(Assets::TextureHandle h)
+        {'
+           New = 'void textureReserveImpl(Assets::TextureHandle h)
+        {
+            return;' }) },
+
     @{ Name = "streaming: DIB stream nevymeni stary obsah"; File = $deviceDib; Edits = @(
-        @{ Old = 'if (!texture.data.isValid()) return false;
-            textureEvictImpl(h);'
-           New = 'if (!texture.data.isValid()) return false;
-            if (textureResidentImpl(h)) return true;' }) },
+        @{ Old = 'textureEvictImpl(h, retired);   // stary obsah do retired (nebo se uvolni)'
+           New = 'if (textureResidentImpl(h)) return true;' }) },
 
     # binarni format siti .glmesh (Streaming-6)
     @{ Name = "glmesh: delsi soubor projde"; File = $glmesh; Edits = @(

@@ -204,6 +204,7 @@ namespace GLibpp::Render {
             resources.freeze();
             resources.meshForEach([&](Assets::MeshHandle h, const Geometry::Mesh& m) { device.meshRegister(h, m); });
             resources.textureForEach([&](Assets::TextureHandle h, const Assets::TextureData& t) { device.textureRegister(h, t); });
+            resources.textureStreamedForEach([&](Assets::TextureHandle h) { device.textureReserve(h); });
         }
 
         // Zmeni rozmer obou targetu i viewportu; handly zustavaji stejne.

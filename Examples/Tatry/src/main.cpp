@@ -685,7 +685,7 @@ int main(int argc, char** argv)
         bool farGiven = false;
 
         // --data <slozka>, --data-far <slozka>, --lod-blizko <m>, --den <1..365>,
-        // --stats (trojuhelniky v titulku), --telemetrie [soubor.csv] (telemetrie snimku),
+        // --stats (trojuhelniky v titulku), --telemetrie [soubor.csv] (telemetrie snimku a kroku logiky),
         // --lod-debug (pohled kvality textur),
         // --bez-vsync (mereni: snimky bez vazby na obrazovku),
         // --backend auto|dib|cuda (verifier-gui -Backend)

@@ -1,4 +1,4 @@
-﻿// Testy telemetrie snimku (Core::FrameTelemetry, backlog Telemetrie-1):
+﻿// Testy telemetrie (Core::Telemetry: snimky Telemetrie-1, kroky logiky Telemetrie-2):
 // usek trva od predchoziho mezniku, souhrn okna (prumer, maximum), zaseky
 // nad prahem se stropem hlaseni, historie pro CSV a jeho format. Casy jsou
 // vymyslene; porovnava se s toleranci 1 us (desetinne kroky nejsou presne).
@@ -6,10 +6,11 @@
 #define NOMINMAX
 #include <windows.h>
 #include "TestRunner.h"
-#include "FrameTelemetry.h"
+#include "Telemetry.h"
 #include "TimeManager.h"
 
 #include <cmath>
+#include <cstring>
 #include <sstream>
 #include <string>
 
@@ -132,10 +133,10 @@ namespace {
         std::ostringstream out;
         FrameTelemetry::writeCsv(out, t.historyFramesRecorded());
         const std::string csv = out.str();
-        check(csv.rfind("snimek;celkem_ms;streaming_ms;zmena_velikosti_ms;krok_ms;present_ms;titulek_ms;takt_ms;jinde_ms\n", 0) == 0,
-            "telemetrie: CSV ma hlavicku se vsemi useky");
-        check(csv.find("\n7;5.000;1.000;0.000;2.000;2.000;0.000;0.000;0.000\n") != std::string::npos,
-            "telemetrie: radek CSV = snimek a doby useku v ms, desetinna tecka");
+        check(csv.rfind("cislo;celkem_ms;zpozdeni_ms;streaming_ms;zmena_velikosti_ms;krok_ms;present_ms;titulek_ms;takt_ms;jinde_ms\n", 0) == 0,
+            "telemetrie: CSV ma hlavicku se zpozdenim a vsemi useky");
+        check(csv.find("\n7;5.000;0.000;1.000;0.000;2.000;2.000;0.000;0.000;0.000\n") != std::string::npos,
+            "telemetrie: radek CSV = cislo, celek, zpozdeni a doby useku v ms, desetinna tecka");
     }
 }
 
@@ -167,6 +168,109 @@ namespace {
     }
 }
 
+namespace {
+
+    using GLibpp::Core::LogicPhase;
+    using GLibpp::Core::LogicTelemetry;
+
+    // zpozdeni kroku (Telemetrie-2): zasek, kdyz krok zacal pozdeji nez
+    // lateSpikeMs, i kdyz sam trval kratce; 0 = zpozdeni se nesoudi;
+    // souhrn nese prumer a maximum zpozdeni
+    void testLateness()
+    {
+        LogicTelemetry::Config c;
+        c.spikeMs = 25.0;
+        c.lateSpikeMs = 25.0;
+        LogicTelemetry t(c);
+        double now = 0.0;
+        auto step = [&](uint32_t i, float lateMs, double ms) {
+            t.beginFrame(now, lateMs);
+            t.endPhase(LogicPhase::Input, now + 0.0001);
+            t.endPhase(LogicPhase::Update, now + ms / 1000.0);
+            now += ms / 1000.0;
+            t.endFrame(now, i);
+            now += 0.0166 - ms / 1000.0;
+        };
+        step(1, 1.0f, 2.0);
+        GLibpp::Core::LogicRecord r;
+        check(!t.takeSpike(r), "zpozdeni: kratky krok vcas neni zasek");
+        step(2, 40.0f, 2.0);
+        check(t.takeSpike(r) && r.frame == 2 && approx(r.lateMs, 40.0) && approx(r.totalMs, 2.0),
+            "zpozdeni: kratky krok zpozdeny nad prah je zasek a nese zpozdeni");
+        step(3, 20.0f, 2.0);
+        check(!t.takeSpike(r), "zpozdeni: zpozdeni pod prahem neni zasek");
+        for (uint32_t i = 4; i < 70; ++i) step(i, 1.0f, 2.0);
+        GLibpp::Core::LogicSummary s;
+        check(t.takeSummary(s) && approx(s.maxLateMs, 40.0) && s.avgLateMs > 1.0f && s.avgLateMs < 3.0f && s.spikes == 1,
+            "zpozdeni: souhrn nese maximum a prumer zpozdeni");
+
+        LogicTelemetry::Config off = c;
+        off.lateSpikeMs = 0.0;
+        LogicTelemetry u(off);
+        u.beginFrame(0.0, 500.0f);
+        u.endFrame(0.002, 1);
+        check(!u.takeSpike(r), "zpozdeni: s lateSpikeMs 0 se zpozdeni nesoudi");
+    }
+
+    // radky hlaseni: jmena useku dane sady, zpozdeni jen kdyz je, orez
+    void testReportFormat()
+    {
+        GLibpp::Core::LogicRecord r;
+        r.frame = 12; r.totalMs = 30.0f; r.lateMs = 45.5f;
+        r.phaseMs[size_t(LogicPhase::Update)] = 29.0f;
+        char buf[240];
+        GLibpp::Core::formatTelemetrySpike(buf, sizeof(buf), "zasek kroku", r);
+        const std::string line = buf;
+        check(line.rfind("zasek kroku 12 30.0 ms | zpozdeni 45.5 | vstup 0.0 | streaming 0.0 | update 29.0 | publikace 0.0 | jinde 1.0", 0) == 0,
+            "hlaseni: radek zaseku kroku nese cislo, zpozdeni a useky logiky");
+        FrameRecord f;
+        f.frame = 3; f.totalMs = 5.0f;
+        GLibpp::Core::formatTelemetrySpike(buf, sizeof(buf), "zasek snimku", f);
+        check(std::string(buf).find("zpozdeni") == std::string::npos && std::string(buf).find("| takt 0.0 |") != std::string::npos,
+            "hlaseni: snimek bez zpozdeni ho neuvadi, useky jsou render smycky");
+        char tiny[16];
+        const size_t n = GLibpp::Core::formatTelemetrySpike(tiny, sizeof(tiny), "zasek kroku", r);
+        check(n == sizeof(tiny) - 1 && tiny[sizeof(tiny) - 1] == '\0', "hlaseni: dlouhy radek se orizne a zustane ukonceny");
+    }
+
+    void testLatenessValueAndLength()
+    {
+        using GLibpp::Core::telemetryLateMs;
+        check(approx(telemetryLateMs(1.040, 1.0), 40.0) && telemetryLateMs(1.0, 1.040) == 0.0f,
+            "zpozdeni: skutecny cas minus planovany v ms, drive = 0");
+
+        // nejdelsi radky souhrnu (cisla v tisicich ms - DIB v Debugu kresli
+        // Tatry 2 s na snimek) se s predponou vejdou do zaznamu Core::Log;
+        // snimky zpozdeni nemaji (0 se nevypisuje), kroky logiky ano
+        auto fill = [](auto& sum) {
+            sum.frames = 1000; sum.avgTotalMs = 1000.0f; sum.maxTotalMs = 9999.0f;
+            sum.avgOtherMs = 1000.0f; sum.maxOtherMs = 9999.0f;
+            sum.avgPhaseMs.fill(1000.0f); sum.maxPhaseMs.fill(9999.0f);
+            sum.spikes = 1000; sum.spikesNotReported = 1000;
+        };
+        FrameSummary fs;
+        fill(fs);
+        GLibpp::Core::LogicSummary ls;
+        fill(ls);
+        ls.avgLateMs = 1000.0f; ls.maxLateMs = 9999.0f;
+        char buf[512];
+        const size_t nf = GLibpp::Core::formatTelemetrySummary(buf, sizeof(buf), "snimku", fs);
+        const size_t nl = GLibpp::Core::formatTelemetrySummary(buf, sizeof(buf), "kroku", ls);
+        check(nf + std::strlen("telemetrie: ") < GLibpp::Core::LogRecord::kTextSize
+              && nl + std::strlen("telemetrie logiky: ") < GLibpp::Core::LogRecord::kTextSize,
+            "hlaseni: nejdelsi souhrn snimku i kroku se vejde do zaznamu logu");
+    }
+
+    void testCsvPath()
+    {
+        using GLibpp::Core::telemetryCsvPathWithSuffix;
+        check(telemetryCsvPathWithSuffix("work/telemetrie.csv", "-logika") == "work/telemetrie-logika.csv"
+              && telemetryCsvPathWithSuffix("a.b/telemetrie", "-logika") == "a.b/telemetrie-logika"
+              && telemetryCsvPathWithSuffix("t.csv", "-logika") == "t-logika.csv",
+            "csv: pripona pred koncovku, tecka ve slozce neni koncovka");
+    }
+}
+
 namespace GLibppTests {
 
     void runTelemetryTests()
@@ -178,6 +282,11 @@ namespace GLibppTests {
         testSummary();
         testSpikeCap();
         testHistoryAndCsv();
+        section("Telemetrie logiky (Telemetrie-2)");
+        testLateness();
+        testReportFormat();
+        testCsvPath();
+        testLatenessValueAndLength();
     }
 
 }

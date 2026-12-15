@@ -85,6 +85,9 @@ namespace GLibpp::Host {
 
     namespace detail {
 
+        // kolik kroku logiky si telemetrie pamatuje pro CSV (~250 s pri 60 Hz, ~150 kB)
+        inline constexpr size_t kLogicTelemetryHistorySteps = 15000;
+
         // Pracovni vlakno streamovani textur (Render::TextureStreamer::workOne):
         // cte a dekoduje soubory a stavi filtracni urovne, takze logika ani
         // vykreslovani na disk necekaji. Nizka priorita. Vlakno vznikne s
@@ -459,6 +462,20 @@ namespace GLibpp::Host {
                 // spolecny pocatek s hodinami vykreslovani
                 Core::TimeManager timer(settings.logicHz, true);
 
+                // telemetrie logiky (Telemetrie-2) - zapina ji tentyz prepinac
+                // jako telemetrii snimku; zasek = krok delsi nez telemetrySpikeMs,
+                // nebo zacatek kroku pozdeji po jeho logickem case, nez je
+                // interpolacni rezerva vykreslovani (od te chvile obraz stoji)
+                std::optional<Core::LogicTelemetry> logicTelemetry;
+                uint32_t logicStepIndex = 0;
+                if (settings.render.telemetry) {
+                    Core::LogicTelemetry::Config tc;
+                    tc.spikeMs = settings.render.telemetrySpikeMs;
+                    tc.lateSpikeMs = Render::FramePipeline<Device, Game>::kInterpDelayTicks * 1000.0 / settings.logicHz;
+                    tc.historyFrames = settings.render.telemetryCsv.empty() ? 0 : detail::kLogicTelemetryHistorySteps;
+                    logicTelemetry.emplace(tc);
+                }
+
                 // po zavreni okna behem pripravy uz se smycka nerozbehne
                 running.start();
 
@@ -469,8 +486,18 @@ namespace GLibpp::Host {
                         // pevny krok: probehne tolikrat, kolik kroku od minula
                         // ubehlo; tickTime je logicky cas kroku (nasobek delky
                         // kroku), ne okamzik vypoctu
-                        timer.tickAndDispatchAction([&logic](double dt, double tickTime) {
-                            logic.step(dt, tickTime);
+                        timer.tickAndDispatchAction([&](double dt, double tickTime) {
+                            if (!logicTelemetry) [[likely]] {
+                                logic.step(dt, tickTime);
+                                return;
+                            }
+                            const double begin = timer.sinceStart();
+                            logicTelemetry->beginFrame(begin, Core::telemetryLateMs(begin, tickTime));
+                            logic.step(dt, tickTime, [&](Core::LogicPhase phase) noexcept {
+                                logicTelemetry->endPhase(phase, timer.sinceStart());
+                            });
+                            logicTelemetry->endFrame(timer.sinceStart(), logicStepIndex++);
+                            Core::reportTelemetry(*logicTelemetry, "telemetrie logiky", "zasek kroku", "kroku");
                         });
 
                         if (logic.quitRequested() || renderThread.failed()) running.stop();
@@ -495,6 +522,9 @@ namespace GLibpp::Host {
                 // zarizeni muze chvili trvat).
                 window.hide();
                 renderThread.stopAndJoin();
+
+                if (logicTelemetry && !settings.render.telemetryCsv.empty())
+                    Core::writeTelemetryCsvFile(*logicTelemetry, Core::telemetryCsvPathWithSuffix(settings.render.telemetryCsv, "-logika"), "telemetrie logiky");
 
                 // vyjimka z vykreslovani se preda dal az po uklidu jeho vlakna
                 renderThread.rethrowIfFailed();

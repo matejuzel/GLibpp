@@ -4,6 +4,8 @@
 // Testy vychazeji z kontraktu v komentarich u deklaraci.
 
 #include <atomic>
+#include <cstdlib>
+#include <new>
 #include <cstdint>
 #include <memory>
 #include <stdexcept>
@@ -17,10 +19,40 @@
 #include "DeviceDIB.h"
 #include "WindowWin32.h"
 #include "Contract.h"
+#include "MeshFactory.h"
+#include "FragmentShaderId.h"
 
 #include "TestRunner.h"
 
 using GLibppTests::check;
+
+// ---- pocitadlo operaci haldy na tomto vlakne (Chyba-23) ----
+// Nahrada globalniho operator new / delete pro cely testovaci exe: pocita
+// alokace i uvolneni na vlakne, ktere si pocitani zapnulo (HeapOpsScope).
+// Pole new[] / delete[] i sized delete jdou ve vychozi implementaci sem.
+namespace {
+    thread_local bool tCountHeap = false;
+    thread_local long tHeapOps = 0;
+
+    struct HeapOpsScope {
+        HeapOpsScope() { tHeapOps = 0; tCountHeap = true; }
+        ~HeapOpsScope() { tCountHeap = false; }
+        long ops() const { return tHeapOps; }
+    };
+}
+
+void* operator new(size_t n)
+{
+    if (tCountHeap) ++tHeapOps;
+    if (void* p = std::malloc(n ? n : 1)) return p;
+    throw std::bad_alloc();
+}
+
+void operator delete(void* p) noexcept
+{
+    if (p && tCountHeap) ++tHeapOps;
+    std::free(p);
+}
 namespace Assets = GLibpp::Assets;
 namespace Core = GLibpp::Core;
 namespace Render = GLibpp::Render;
@@ -123,12 +155,12 @@ namespace {
         struct Call { char kind; TextureHandle slot; uint32_t width; };
         std::vector<Call> calls;
         bool failStream = false;
-        bool textureStream(TextureHandle h, Render::PreparedTexture&& t) noexcept
+        bool textureStream(TextureHandle h, Render::PreparedTexture&& t, Render::PreparedTexture* = nullptr) noexcept
         {
             calls.push_back({ 's', h, t.data.width });
             return !failStream;
         }
-        void textureEvict(TextureHandle h) noexcept { calls.push_back({ 'e', h, 0 }); }
+        void textureEvict(TextureHandle h, Render::PreparedTexture* = nullptr) noexcept { calls.push_back({ 'e', h, 0 }); }
     };
 
     // Zarizeni s vlastnim nahravacem (Streaming-13): nahrani ridi test pres
@@ -302,6 +334,37 @@ namespace {
     }
 
     // ---- obsah mista v zarizeni DIB ----
+
+    // barva stredu obrazu, kdyz se pres cely viewport nakresli quad
+    // s texturou h (nearest - presna barva texelu)
+    uint32_t drawnPixel(Render::DeviceDIB& device, TextureHandle h, Assets::MeshHandle quad, uint32_t px, uint32_t py);
+
+    uint32_t drawnCenter(Render::DeviceDIB& device, TextureHandle h, Assets::MeshHandle quad)
+    {
+        return drawnPixel(device, h, quad, 8, 8);
+    }
+
+    // barva pixelu (px, py) obrazu 16 x 16 po nakresleni quadu s texturou h
+    uint32_t drawnPixel(Render::DeviceDIB& device, TextureHandle h, Assets::MeshHandle quad, uint32_t px, uint32_t py)
+    {
+        const auto color = device.targetCreate(Render::RenderTargetDescriptor::FramebufferRGBA32bit(16, 16));
+        const auto depth = device.targetCreate(Render::RenderTargetDescriptor::Depthbuffer32F(16, 16));
+        auto ctx = device.createContext();
+        ctx.framebufferHandle = color;
+        ctx.depthbufferHandle = depth;
+        ctx.setViewport({ 0, 0, 16, 16 });
+        ctx.setProjection(Mtx4::Identity());
+        ctx.setView(Mtx4::Identity());
+        ctx.clearColor = Render::Color{ 0, 0, 0, 255 };
+        device.clear(ctx);
+        ctx.fragmentShader = Render::FragmentShaderId::Textured;
+        ctx.texture = h;
+        device.drawMesh(ctx, quad, Mtx4::Identity(), Render::Color{ 255, 255, 255, 255 }, false);
+        // targety zaniknou se zarizenim (verejne API je neodebira)
+        const uint32_t c = device.targetGet(color).framebuffer[py * 16 + px] & 0x00FFFFFFu;
+        return c;
+    }
+
     void testDibResidency()
     {
         GLibpp::Platform::WindowWin32 window{ 16, 16, false };   // nestavi se, zarizeni na nej nesaha
@@ -309,20 +372,58 @@ namespace {
         Assets::ResourceManager res;
         const TextureHandle base = res.textureRegister(solid(2, 2, 0xFF0000FFu));
         const TextureHandle slot = res.textureRegisterStreamed(base);
+        const Assets::MeshHandle quad = res.meshRegister(GLibpp::Geometry::MeshFactory::CreateQuad(1.0f));
+        device.meshRegister(quad, res.meshGet(quad));
         res.textureForEach([&](TextureHandle h, const Assets::TextureData& t) { device.textureRegister(h, t); });
+        res.textureStreamedForEach([&](TextureHandle h) { device.textureReserve(h); });
 
         check(device.textureResident(base) && !device.textureResident(slot),
             "dib: bezna textura je po startu v zarizeni, misto ne");
         check(device.textureStream(slot, Render::prepareTexture(solid(3, 2, 0xFF00FF00u))) && device.textureResident(slot),
             "dib: textureStream da mistu obsah");
-        const auto target = device.textureTargetGet(slot);
-        check(target != Render::TARGET_INVALID && device.targetGet(target).descriptor.width == 3
-              && device.targetGet(target).framebuffer[0] == 0xFF00FF00u,
-            "dib: obsah mista ma rozmer a pixely nahrane textury");
-        check(device.textureStream(slot, Render::prepareTexture(solid(5, 5, 0xFFFF0000u)))
-              && device.targetGet(device.textureTargetGet(slot)).descriptor.width == 5,
+        check(drawnCenter(device, slot, quad) == 0x0000FF00u, "dib: z mista se kresli nahrana textura");
+
+        // nectvercova textura, leva a prava pulka jinak: rozmer mista ridi
+        // adresaci v urovnich (prohozena sirka a vyska by cetla jinde)
+        {
+            Assets::TextureData halves = solid(4, 2, 0xFFFF0000u);
+            for (uint32_t y = 0; y < 2; ++y)
+                for (uint32_t x = 2; x < 4; ++x) halves.pixels[y * 4 + x] = 0xFF0000FFu;
+            device.textureStream(slot, Render::prepareTexture(std::move(halves)));
+            check(drawnPixel(device, slot, quad, 6, 8) == 0x00FF0000u && drawnPixel(device, slot, quad, 10, 8) == 0x000000FFu,
+                "dib: nectvercove misto se vzorkuje podle sveho rozmeru (leva a prava pulka)");
+            device.textureStream(slot, Render::prepareTexture(solid(3, 2, 0xFF00FF00u)));
+        }
+
+        // zapojeni ohlaseneho mista nealokuje ani neuvolnuje; stary obsah
+        // dostane volajici (uvolni ho jinde - Chyba-23)
+        Render::PreparedTexture next = Render::prepareTexture(solid(5, 5, 0xFFFF0000u));
+        Render::PreparedTexture retired;
+        long ops = -1;
+        bool streamed = false;
+        {
+            HeapOpsScope heap;
+            streamed = device.textureStream(slot, std::move(next), &retired);
+            ops = heap.ops();
+        }
+        check(streamed && drawnCenter(device, slot, quad) == 0x00FF0000u,
             "dib: dalsi textureStream obsah vymeni (i jiny rozmer)");
-        check(!device.targetIsValid(target), "dib: vymena obsahu stary target uvolni (zadny unik)");
+        check(ops == 0, "dib: zapojeni ohlaseneho mista na halde nic nealokuje ani neuvolni");
+        check(!retired.levels.empty() && retired.levels.texels[0] == 0xFF00FF00u,
+            "dib: vymena obsahu preda stary obsah volajicimu (retired)");
+
+        Render::PreparedTexture evicted;
+        {
+            HeapOpsScope heap;
+            device.textureEvict(slot, &evicted);
+            ops = heap.ops();
+        }
+        check(ops == 0 && !evicted.levels.empty() && evicted.levels.texels[0] == 0xFFFF0000u,
+            "dib: textureEvict s retired preda obsah volajicimu, bez operace haldy");
+        check(!device.textureResident(slot) && drawnCenter(device, slot, quad) == 0x00FFFFFFu,
+            "dib: misto bez obsahu nema co vzorkovat - barva instance (nahradni texturu vaze az prehravani draw listu)");
+        check(device.textureStream(slot, Render::prepareTexture(solid(2, 2, 0xFF00FF00u))) && device.textureResident(slot),
+            "dib: bez retired zarizeni stary obsah uvolni samo");
         device.textureEvict(slot);
         check(!device.textureResident(slot) && device.textureTargetGet(slot) == Render::TARGET_INVALID && device.textureResident(base),
             "dib: textureEvict obsah mista uvolni, bezna textura zustane");
@@ -417,6 +518,57 @@ namespace GLibppTests {
         gUpload = nullptr;
     }
 
+    // Render strana streamovani nad skutecnym DIB (CpuTextureUploader):
+    // applyResults - zapojeni, vymena, pusteni - na halde nic nealokuje ani
+    // neuvolni; vysledky (dlouha cesta, zbytky textury, stary obsah) uvolni
+    // pracovni vlakno (Chyba-23).
+    void testRenderSideNoHeap()
+    {
+        GLibpp::Platform::WindowWin32 window{ 16, 16, false };
+        Render::DeviceDIB device{ window };
+        Assets::ResourceManager res;
+        const TextureHandle base = res.textureRegister(solid(1, 1, 0xFF000000u));
+        const TextureHandle slot = res.textureRegisterStreamed(base);
+        res.textureForEach([&](TextureHandle h, const Assets::TextureData& t) { device.textureRegister(h, t); });
+        res.textureStreamedForEach([&](TextureHandle h) { device.textureReserve(h); });
+        Render::TextureStreaming streaming(res, &fakeLoad);
+        Render::TextureStreamer<Render::DeviceDIB> streamer(streaming);
+
+        // pocitadlo samo musi pocitat, jinak by kontroly "0 operaci" nic nedokazovaly
+        long probe = 0;
+        { HeapOpsScope heap; std::string s(100, 'x'); s.clear(); s.shrink_to_fit(); probe = heap.ops(); }
+        check(probe >= 2, "bez haldy: pocitadlo operaci haldy pocita (alokace i uvolneni)");
+
+        // cesta delsi nez kratky retezec (SSO) - jeji uvolneni by byla operace haldy
+        const std::string longA = "w4/dlouha/cesta/k/souboru/aby/se/nevesla/do/sso.jpg";
+        const std::string longB = "w8/dlouha/cesta/k/souboru/aby/se/nevesla/do/sso.jpg";
+        long ops[3] = { -1, -1, -1 };
+        uint32_t applied[3] = {};
+
+        streaming.load(slot, longA);
+        streamer.workOne();
+        { HeapOpsScope heap; applied[0] = streamer.applyResults(device, 4); ops[0] = heap.ops(); }
+        streaming.load(slot, longB);
+        streamer.workOne();
+        { HeapOpsScope heap; applied[1] = streamer.applyResults(device, 4); ops[1] = heap.ops(); }
+        streaming.release(slot);
+        streamer.workOne();
+        { HeapOpsScope heap; applied[2] = streamer.applyResults(device, 4); ops[2] = heap.ops(); }
+
+        // vracene vysledky (dlouha cesta, obsah vyndany ze zarizeni) uvolni
+        // pracovni vlakno, i kdyz nema dalsi pozadavek
+        long workerOps = 0;
+        bool workerHadWork = true;
+        { HeapOpsScope heap; workerHadWork = streamer.workOne(); workerOps = heap.ops(); }
+        check(!workerHadWork && workerOps > 0, "bez haldy: pracovni vlakno vracene vysledky uvolni (i bez pozadavku)");
+
+        check(applied[0] == 1 && applied[1] == 1 && applied[2] == 0 && !device.textureResident(slot),
+            "bez haldy: nahrani, vymena a pusteni dorazi do zarizeni");
+        check(ops[0] == 0, "bez haldy: zapojeni prvni textury na render strane nic nealokuje ani neuvolni");
+        check(ops[1] == 0, "bez haldy: vymena obsahu na render strane nic neuvolni (stary obsah jde pracovnimu vlaknu)");
+        check(ops[2] == 0, "bez haldy: pusteni mista na render strane nic neuvolni");
+    }
+
     void runStreamingTests()
     {
         section("Streamovani textur (Streaming-12)");
@@ -425,6 +577,7 @@ namespace GLibppTests {
         testStreamingPath();
         testQueueFull();
         testDibResidency();
+        testRenderSideNoHeap();
         testAsyncUpload();
         testRetryBackoff();
 

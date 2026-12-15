@@ -3,6 +3,7 @@
 #include "GameLogic.h"
 #include "Input.h"
 #include "LogicSnapshot.h"
+#include "Telemetry.h"
 
 #include <cassert>
 #include <utility>
@@ -91,6 +92,16 @@ namespace GLibpp::Host {
         // Predpoklad: start() uz probehl (v Debug assert).
         void step(double dt, double tickTime)
         {
+            step(dt, tickTime, [](Core::LogicPhase) noexcept {});
+        }
+
+        // Totez; markPhase(LogicPhase) se zavola na konci kazde casti kroku
+        // v poradi Input, Streaming, Update, Publish (telemetrie logiky -
+        // hostitel tam cte hodiny, Telemetrie-2). Krok, ktery se po zadosti
+        // o ukonceni neprovede, nezavola nic.
+        template <typename MarkPhase>
+        void step(double dt, double tickTime, MarkPhase&& markPhase)
+        {
             assert(started && "step az po start");
 
             // po zadosti o ukonceni uz se nekrokuje (smycka muze v jednom
@@ -100,13 +111,17 @@ namespace GLibpp::Host {
             input.keyboard.update();
             input.mouse.update();
             input.wheel.update();
+            markPhase(Core::LogicPhase::Input);
             textures.beginStep();   // selhani streamovani z render vlakna, odstup pred dalsim pokusem
+            markPhase(Core::LogicPhase::Streaming);
 
             LogicStep logicStep(static_cast<float>(dt), input, textures);
             std::as_const(game).update(state, logicStep);
             if (logicStep.quitRequested()) quit = true;
+            markPhase(Core::LogicPhase::Update);
 
             publish(tickTime);
+            markPhase(Core::LogicPhase::Publish);
         }
 
         // Hra v nekterem z dosavadnich kroku pozadala o ukonceni. Jednou

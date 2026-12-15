@@ -51,3 +51,12 @@ glibpp.ini
 # Pracovni vystupy (screenshoty, logy a pomocne skripty z overovani na bezici
 # aplikaci). Docasne veci, do repa nepatri.
 /work/
+
+# Assety extrahovane z vlastni kopie hry Gothic - jen pro soukrome testovani
+# rendereru, autorsky chranene: nikdy do gitu
+/data/gothic/
+# vychozi slozka prohlizece sveta (Examples/Svet, data vyrobi tools/priprav_svet.py)
+/data/svet/
+
+# nastaveni VS Code (spousteci konfigurace odkazuji na soukroma data)
+.vscode/

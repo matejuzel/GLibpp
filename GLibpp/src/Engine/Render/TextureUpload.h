@@ -59,17 +59,19 @@ namespace GLibpp::Render {
         requires requires { typename Device::TextureUploader; }
     struct TextureUploaderOf<Device> { using type = typename Device::TextureUploader; };
 
-    // zapoji nahranou texturu do mista (render vlakno, mezi snimky)
+    // zapoji nahranou texturu do mista (render vlakno, mezi snimky); obsah,
+    // ktery zarizeni z mista vyndalo, da do retired (uvolni se mimo render
+    // vlakno, Chyba-23)
     template <typename Device, typename Staged>
-    bool attachStaged(Device& device, Assets::TextureHandle slot, Staged&& staged) noexcept
+    bool attachStaged(Device& device, Assets::TextureHandle slot, Staged&& staged, PreparedTexture* /*retired*/) noexcept
     {
         return device.textureAttach(slot, std::move(staged));
     }
 
     template <typename Device>
-    bool attachStaged(Device& device, Assets::TextureHandle slot, CpuStagedTexture&& staged) noexcept
+    bool attachStaged(Device& device, Assets::TextureHandle slot, CpuStagedTexture&& staged, PreparedTexture* retired) noexcept
     {
-        return device.textureStream(slot, std::move(staged.texture));
+        return device.textureStream(slot, std::move(staged.texture), retired);
     }
 
 }

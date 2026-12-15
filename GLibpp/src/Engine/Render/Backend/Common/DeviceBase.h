@@ -291,10 +291,17 @@ namespace GLibpp::Render {
         // selhani za behu (dosla pamet) vyjimku nevyhodi: nahlasi se
         // (Core::Log, opakovane jen poprve) a misto zustane bez obsahu - kresli
         // se nahradni textura.
-        bool textureStream(Assets::TextureHandle h, PreparedTexture&& texture) noexcept
+        //
+        // retired (nepovinne): zarizeni do nej presune obsah, ktery z mista
+        // vyndalo (predchozi obsah, u textureEvict ten uvolneny), aby ho
+        // volajici uvolnil jinde nez na render vlakne - velke bloky na halde
+        // by jinak cekaly na zamek haldy (Chyba-23). Bez retired ho zarizeni
+        // uvolni samo. Zarizeni, ktere obsah v pameti procesoru nedrzi (CUDA),
+        // retired nechava prazdne.
+        bool textureStream(Assets::TextureHandle h, PreparedTexture&& texture, PreparedTexture* retired = nullptr) noexcept
         {
             try {
-                if (static_cast<DerivedDevice*>(this)->textureStreamImpl(h, std::move(texture))) {
+                if (static_cast<DerivedDevice*>(this)->textureStreamImpl(h, std::move(texture), retired)) {
                     streamFailing = false;
                     return true;
                 }
@@ -326,10 +333,19 @@ namespace GLibpp::Render {
             return false;
         }
 
-        // uvolni obsah mista; misto bez obsahu se nemeni
-        void textureEvict(Assets::TextureHandle h) noexcept
+        // Ohlasi streamovane misto pri nahrani assetu (FramePipeline::
+        // uploadResources, pri startu): zarizeni si muze predem pripravit
+        // evidenci, aby pozdejsi textureStream / textureAttach za behu
+        // nealokovalo (Chyba-23). Selhani = vyjimka (start). Vychozi nic nedela.
+        void textureReserve(Assets::TextureHandle h)
         {
-            static_cast<DerivedDevice*>(this)->textureEvictImpl(h);
+            static_cast<DerivedDevice*>(this)->textureReserveImpl(h);
+        }
+
+        // uvolni obsah mista (retired viz textureStream); misto bez obsahu se nemeni
+        void textureEvict(Assets::TextureHandle h, PreparedTexture* retired = nullptr) noexcept
+        {
+            static_cast<DerivedDevice*>(this)->textureEvictImpl(h, retired);
         }
 
         // ma textura (bezna i streamovana) v zarizeni obsah, ze ktereho se kresli?
@@ -383,8 +399,9 @@ namespace GLibpp::Render {
         void textureRegisterImpl(Assets::TextureHandle, const Assets::TextureData&) noexcept {}
         TargetHandle textureTargetGetImpl(Assets::TextureHandle) noexcept { return TARGET_INVALID; }
         // default: backend streamovane textury nedrzi (kresli se nahradni)
-        bool textureStreamImpl(Assets::TextureHandle, PreparedTexture&&) noexcept { return false; }
-        void textureEvictImpl(Assets::TextureHandle) noexcept {}
+        bool textureStreamImpl(Assets::TextureHandle, PreparedTexture&&, PreparedTexture*) noexcept { return false; }
+        void textureEvictImpl(Assets::TextureHandle, PreparedTexture*) noexcept {}
+        void textureReserveImpl(Assets::TextureHandle) {}
         bool textureResidentImpl(Assets::TextureHandle) const noexcept { return false; }
         void targetCopyColorImpl(TargetHandle, TargetHandle) noexcept {}
         void targetCopyDepthGrayImpl(TargetHandle, TargetHandle) noexcept {}
