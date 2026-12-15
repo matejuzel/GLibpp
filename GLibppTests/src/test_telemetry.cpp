@@ -3,9 +3,13 @@
 // nad prahem se stropem hlaseni, historie pro CSV a jeho format. Casy jsou
 // vymyslene; porovnava se s toleranci 1 us (desetinne kroky nejsou presne).
 
+#define NOMINMAX
+#include <windows.h>
 #include "TestRunner.h"
 #include "FrameTelemetry.h"
+#include "TimeManager.h"
 
+#include <cmath>
 #include <sstream>
 #include <string>
 
@@ -29,7 +33,7 @@ namespace {
         t.endFrame(now, index);
     }
 
-    bool near(float a, double b) { return a > b - 1e-3 && a < b + 1e-3; }
+    bool approx(float a, double b) { return a > b - 1e-3 && a < b + 1e-3; }
 
     void testPhasesAndSpike()
     {
@@ -43,20 +47,20 @@ namespace {
 
         frame(t, now, 2, 40.0, 50.0);
         check(t.takeSpike(r), "telemetrie: snimek nad prahem je zasek");
-        check(r.frame == 2 && near(r.totalMs, 50.0), "telemetrie: zasek nese cislo snimku a celkovou dobu");
-        check(near(r.phaseMs[size_t(FramePhase::Streaming)], 1.0) && near(r.phaseMs[size_t(FramePhase::Step)], 40.0)
-              && near(r.phaseMs[size_t(FramePhase::Present)], 2.0) && near(r.phaseMs[size_t(FramePhase::Pacing)], 7.0),
+        check(r.frame == 2 && approx(r.totalMs, 50.0), "telemetrie: zasek nese cislo snimku a celkovou dobu");
+        check(approx(r.phaseMs[size_t(FramePhase::Streaming)], 1.0) && approx(r.phaseMs[size_t(FramePhase::Step)], 40.0)
+              && approx(r.phaseMs[size_t(FramePhase::Present)], 2.0) && approx(r.phaseMs[size_t(FramePhase::Pacing)], 7.0),
             "telemetrie: usek trva od predchoziho mezniku do sveho konce");
-        check(near(r.phaseMs[size_t(FramePhase::Resize)], 0.0) && near(r.phaseMs[size_t(FramePhase::Title)], 0.0),
+        check(approx(r.phaseMs[size_t(FramePhase::Resize)], 0.0) && approx(r.phaseMs[size_t(FramePhase::Title)], 0.0),
             "telemetrie: neukonceny usek ma 0");
-        check(near(r.otherMs(), 0.0), "telemetrie: cas mimo useky (jinde) je 0, kdyz useky pokryly celou iteraci");
+        check(approx(r.otherMs(), 0.0), "telemetrie: cas mimo useky (jinde) je 0, kdyz useky pokryly celou iteraci");
 
         // cas po poslednim useku (bez endPhase) je "jinde" - snimek i souhrn
         t.beginFrame(now);
         t.endPhase(FramePhase::Step, now + 0.002);
         now += 0.030;
         t.endFrame(now, 3);
-        check(t.takeSpike(r) && near(r.otherMs(), 28.0), "telemetrie: cas mimo merene useky se vykaze jako jinde");
+        check(t.takeSpike(r) && approx(r.otherMs(), 28.0), "telemetrie: cas mimo merene useky se vykaze jako jinde");
         check(!t.takeSpike(r), "telemetrie: kazdy zasek se vyzvedne jen jednou");
     }
 
@@ -73,17 +77,17 @@ namespace {
         frame(t, now, 99, 20.0, 30.0);   // 100. snimek prekroci 1 s
         check(t.takeSummary(s), "telemetrie: po uplynuti okna je souhrn");
         check(s.frames == 100, "telemetrie: souhrn pocita snimky okna");
-        check(near(s.avgTotalMs, (99 * 10.0 + 30.0) / 100.0) && near(s.maxTotalMs, 30.0),
+        check(approx(s.avgTotalMs, (99 * 10.0 + 30.0) / 100.0) && approx(s.maxTotalMs, 30.0),
             "telemetrie: souhrn ma prumer a maximum celku");
-        check(near(s.avgPhaseMs[size_t(FramePhase::Step)], (99 * 4.0 + 20.0) / 100.0)
-              && near(s.maxPhaseMs[size_t(FramePhase::Step)], 20.0),
+        check(approx(s.avgPhaseMs[size_t(FramePhase::Step)], (99 * 4.0 + 20.0) / 100.0)
+              && approx(s.maxPhaseMs[size_t(FramePhase::Step)], 20.0),
             "telemetrie: souhrn ma prumer a maximum kazdeho useku");
         check(s.spikes == 1, "telemetrie: souhrn pocita zaseky okna");
-        check(near(s.avgOtherMs, 0.0) && near(s.maxOtherMs, 0.0), "telemetrie: souhrn ma i cas mimo useky");
+        check(approx(s.avgOtherMs, 0.0) && approx(s.maxOtherMs, 0.0), "telemetrie: souhrn ma i cas mimo useky");
         check(!t.takeSummary(s), "telemetrie: souhrn se vyzvedne jen jednou");
         frame(t, now, 100, 1.0, 10.0);
         for (uint32_t i = 0; i < 99; ++i) frame(t, now, 101 + i, 1.0, 10.0);
-        check(t.takeSummary(s) && s.frames == 100 && near(s.maxTotalMs, 10.0) && s.spikes == 0,
+        check(t.takeSummary(s) && s.frames == 100 && approx(s.maxTotalMs, 10.0) && s.spikes == 0,
             "telemetrie: dalsi okno zacina od nuly");
     }
 
@@ -135,10 +139,40 @@ namespace {
     }
 }
 
+namespace {
+
+    // TimeManager::dispatchAction je sablona (zadne std::function, Chyba-22):
+    // callback(dt) i callback(dt, logickyCas) se zavola za kazdy cely krok
+    // v akumulatoru, logicky cas roste o presny krok.
+    void testDispatchAction()
+    {
+        GLibpp::Core::TimeManager timer(100.0);   // krok 10 ms
+        Sleep(35);
+        timer.tick();
+        int steps = 0;
+        double lastTick = -1.0, firstTick = -1.0;
+        bool dtOk = true, tickOk = true;
+        timer.dispatchAction([&](double dt, double tickTime) {
+            dtOk = dtOk && dt == 0.01;
+            if (firstTick < 0.0) firstTick = tickTime;
+            else tickOk = tickOk && std::abs((tickTime - lastTick) - 0.01) < 1e-9;
+            lastTick = tickTime;
+            ++steps;
+        });
+        check(steps >= 3, "cas: po 35 ms a kroku 10 ms se zavolaji aspon 3 kroky");
+        check(dtOk && tickOk, "cas: krok dostane presne dt a logicky cas roste o krok");
+        int again = 0;
+        timer.dispatchAction([&](double) { ++again; });
+        check(again == 0, "cas: zbytek mensi nez krok se nezavola (callback s jednim parametrem)");
+    }
+}
+
 namespace GLibppTests {
 
     void runTelemetryTests()
     {
+        section("Cas: dispatchAction bez std::function (Chyba-22)");
+        testDispatchAction();
         section("Telemetrie snimku (Telemetrie-1)");
         testPhasesAndSpike();
         testSummary();

@@ -8,7 +8,7 @@
 #include <fstream>
 #include <optional>
 #include <iostream>
-#include <format>
+#include <cstdio>
 #include <string>
 #include <string_view>
 #ifndef NOMINMAX
@@ -139,13 +139,21 @@ namespace GLibpp::Render {
     // Text titulku: "<aplikace> · [<backend>] FPS: ... [Frame: N]". Backend je
     // hned za jmenem aplikace zamerne - vybira se pri startu, takze jinak neni
     // z beziciho okna poznat, ktery bezi (backlog Engine-15); jmeno aplikace
-    // zustava videt (backlog Engine-7).
-    inline std::string frameTitle(const FrameTitleInput& in)
+    // zustava videt (backlog Engine-7). Bez alokace (pevne pole, UTF-8): render
+    // smycka za behu nealokuje - alokace cekala na zamek debugove haldy, kdyz
+    // pracovni vlakno streamovani alokovalo stovky MB (Chyba-22). Delsi text
+    // se orizne.
+    struct FrameTitleText { char text[256] = {}; };
+
+    inline FrameTitleText frameTitle(const FrameTitleInput& in) noexcept
     {
-        return std::format("{}{}[{}] FPS: {:.0f} ||| 1% Low: {:.0f} ||| 0.1% Low: {:.0f} ||| Min/Max: {:.0f}/{:.0f}{}{} [Frame: {}]",
-            in.appName, in.appName.empty() ? "" : " \u00b7 ",
-            in.backend, in.fps, in.low1, in.low01, in.minFps, in.maxFps,
-            in.extra.empty() ? "" : " ||| ", in.extra, in.frameIndex);
+        FrameTitleText t;
+        std::snprintf(t.text, sizeof(t.text), "%.*s%s[%.*s] FPS: %.0f ||| 1%% Low: %.0f ||| 0.1%% Low: %.0f ||| Min/Max: %.0f/%.0f%s%.*s [Frame: %ld]",
+            static_cast<int>(in.appName.size()), in.appName.data(), in.appName.empty() ? "" : " \u00b7 ",
+            static_cast<int>(in.backend.size()), in.backend.data(),
+            in.fps, in.low1, in.low01, in.minFps, in.maxFps,
+            in.extra.empty() ? "" : " ||| ", static_cast<int>(in.extra.size()), in.extra.data(), in.frameIndex);
+        return t;
     }
 
     // Kolik kompozic obrazovky pripada na jeden snimek, kdyz je zapnuty
@@ -160,21 +168,28 @@ namespace GLibpp::Render {
 
     // Text statistiky trojuhelniku do titulku okna:
     // "Tri: <vykreslene> / <odeslane>", cisla po tisicich oddelena mezerou
-    // (napr. "Tri: 23 410 / 165 628"). Bez okna a hodin, testovane.
-    inline std::string triangleStatsText(const FrameStats& stats)
+    // (napr. "Tri: 23 410 / 165 628"). Bez alokace (render vlakno, Chyba-22),
+    // bez okna a hodin, testovane; vejde se i UINT64_MAX.
+    struct TriangleStatsText { char text[64] = {}; };
+
+    inline TriangleStatsText triangleStatsText(const FrameStats& stats) noexcept
     {
-        auto grouped = [](uint64_t value) {
-            std::string digits = std::to_string(value);
-            std::string out;
-            out.reserve(digits.size() + digits.size() / 3);
-            for (size_t i = 0; i < digits.size(); ++i)
-            {
-                if (i > 0 && (digits.size() - i) % 3 == 0) out += ' ';
-                out += digits[i];
+        auto grouped = [](uint64_t value, char* out, size_t cap) {
+            char digits[24];
+            const int n = std::snprintf(digits, sizeof(digits), "%llu", static_cast<unsigned long long>(value));
+            size_t o = 0;
+            for (int i = 0; i < n && o + 1 < cap; ++i) {
+                if (i > 0 && (n - i) % 3 == 0 && o + 1 < cap) out[o++] = ' ';
+                if (o + 1 < cap) out[o++] = digits[i];
             }
-            return out;
+            out[o] = '\0';
         };
-        return "Tri: " + grouped(stats.trianglesDrawn) + " / " + grouped(stats.trianglesSubmitted);
+        char drawn[32], submitted[32];
+        grouped(stats.trianglesDrawn, drawn, sizeof(drawn));
+        grouped(stats.trianglesSubmitted, submitted, sizeof(submitted));
+        TriangleStatsText t;
+        std::snprintf(t.text, sizeof(t.text), "Tri: %s / %s", drawn, submitted);
+        return t;
     }
 
     // Obnovovaci frekvence, se kterou sklada obraz kompozitor; 0 = nezjisteno.
@@ -343,7 +358,7 @@ namespace GLibpp::Render {
                 if (info.alphaRaw > 1.0) ++interpClampHi; else if (info.alphaRaw < 0.0) ++interpClampLo;
 
                 timer1Hz.tickAndDispatchAction([&](double dt) {
-                    const std::string extra = settings.triangleStats ? triangleStatsText(lastFrameStats) : std::string();
+                    const TriangleStatsText extra = settings.triangleStats ? triangleStatsText(lastFrameStats) : TriangleStatsText{};
                     FrameTitleInput title;
                     title.appName = settings.appName;
                     title.backend = backendLabel;
@@ -352,9 +367,9 @@ namespace GLibpp::Render {
                     title.low01 = timer.getLowPoint1Percent();
                     title.minFps = timer.getMaxFrameTimeFps();
                     title.maxFps = timer.getMinFrameTimeFps();
-                    title.extra = extra;
+                    title.extra = extra.text;
                     title.frameIndex = info.frameIndex;
-                    device.getWindow().postMessageSetTitle(frameTitle(title));
+                    device.getWindow().postTitle(frameTitle(title).text);
                     if (stalls) {
                         Core::Log::warning("Zaskub: %u snimku za posledni sekundu, nejvic t = %.3f",
                                            static_cast<unsigned>(stalls), worstStall);

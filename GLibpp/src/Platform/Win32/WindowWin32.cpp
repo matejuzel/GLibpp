@@ -249,11 +249,11 @@ LRESULT WindowWin32::handleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
 
     case WM_CUSTOM_SET_TITLE:
     {
-        std::string* utf8 = reinterpret_cast<std::string*>(lParam);
-        std::wstring w = toWideString(*utf8);
-        delete utf8;
-
-        SetWindowTextW(hwnd, w.c_str());
+        // nejnovejsi text z postTitle (vic zprav za sebou nastavi tentyz text)
+        if (titleBuffer.update_reader()) {
+            const std::wstring w = toWideString(titleBuffer.get_read_buffer().utf8);
+            SetWindowTextW(hwnd, w.c_str());
+        }
         return 0;
     }
 
@@ -407,13 +407,13 @@ bool WindowWin32::RegisterWindowClass(HINSTANCE hInstance) {
 }
 
 
-void WindowWin32::postMessageSetTitle(const std::string& title)
+void WindowWin32::postTitle(const char* utf8)
 {
-    if (!hwnd) return;
-    // retezec prebira zpracovani zpravy; kdyz se zpravu nepodari zaradit
-    // (okno uz neexistuje, plna fronta), musi se uvolnit tady
-    std::string* text = new std::string(title);
-    if (!PostMessage(hwnd, WM_CUSTOM_SET_TITLE, 0, (LPARAM)text)) delete text;
+    if (!hwnd || !utf8) return;
+    TitleText& slot = titleBuffer.get_write_buffer();
+    strncpy_s(slot.utf8, sizeof(slot.utf8), utf8, _TRUNCATE);
+    titleBuffer.publish();
+    PostMessage(hwnd, WM_CUSTOM_SET_TITLE, 0, 0);   // zadny payload - text ceka ve schrance
 }
 
 void WindowWin32::setTitle(const std::string& title) {

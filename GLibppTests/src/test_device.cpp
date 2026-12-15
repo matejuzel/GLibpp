@@ -1309,12 +1309,12 @@ namespace {
         check(same(f, 0, 0), "statistika trojuhelniku: po vypnuti se uz nepocita (" + text(f) + ")");
 
         // text do titulku okna
-        check(GLibpp::Render::triangleStatsText(FrameStats{ 165628, 23410 }) == "Tri: 23 410 / 165 628",
+        check(std::string(GLibpp::Render::triangleStatsText(FrameStats{ 165628, 23410 }).text) == "Tri: 23 410 / 165 628",
             "statistika trojuhelniku: titulek oddeluje tisice mezerou (vykreslene / odeslane)");
-        check(GLibpp::Render::triangleStatsText(FrameStats{ 1000, 999 }) == "Tri: 999 / 1 000"
-            && GLibpp::Render::triangleStatsText(FrameStats{}) == "Tri: 0 / 0",
+        check(std::string(GLibpp::Render::triangleStatsText(FrameStats{ 1000, 999 }).text) == "Tri: 999 / 1 000"
+            && std::string(GLibpp::Render::triangleStatsText(FrameStats{}).text) == "Tri: 0 / 0",
             "statistika trojuhelniku: titulek bez zbytecnych oddelovacu");
-        check(GLibpp::Render::triangleStatsText(FrameStats{ 1234567, 0 }) == "Tri: 0 / 1 234 567",
+        check(std::string(GLibpp::Render::triangleStatsText(FrameStats{ 1234567, 0 }).text) == "Tri: 0 / 1 234 567",
             "statistika trojuhelniku: titulek s miliony");
 
         // radek titulku (Engine-7): jmeno aplikace zustava na zacatku, hned za
@@ -1324,13 +1324,21 @@ namespace {
         title.backend = "CUDA \u00b7 auto";
         title.fps = 100.4; title.low1 = 97.0; title.low01 = 95.0; title.minFps = 90.0; title.maxFps = 110.0;
         title.frameIndex = 42;
-        check(GLibpp::Render::frameTitle(title) == "Tatry \u00b7 [CUDA \u00b7 auto] FPS: 100 ||| 1% Low: 97 ||| 0.1% Low: 95 ||| Min/Max: 90/110 [Frame: 42]",
+        check(std::string(GLibpp::Render::frameTitle(title).text) == "Tatry \u00b7 [CUDA \u00b7 auto] FPS: 100 ||| 1% Low: 97 ||| 0.1% Low: 95 ||| Min/Max: 90/110 [Frame: 42]",
             "titulek: jmeno aplikace, pak backend a statistiky");
         title.extra = "Tri: 1 / 2";
-        check(GLibpp::Render::frameTitle(title).find("Min/Max: 90/110 ||| Tri: 1 / 2 [Frame: 42]") != std::string::npos,
+        check(std::string(GLibpp::Render::frameTitle(title).text).find("Min/Max: 90/110 ||| Tri: 1 / 2 [Frame: 42]") != std::string::npos,
             "titulek: pripojeny text za statistikami");
         title.appName = "";
-        check(GLibpp::Render::frameTitle(title).rfind("[CUDA", 0) == 0, "titulek: bez jmena aplikace zacina backendem");
+        check(std::string(GLibpp::Render::frameTitle(title).text).rfind("[CUDA", 0) == 0, "titulek: bez jmena aplikace zacina backendem");
+        const std::string longName(400, 'x');
+        title.appName = longName;
+        const GLibpp::Render::FrameTitleText cut = GLibpp::Render::frameTitle(title);
+        check(std::strlen(cut.text) == sizeof(cut.text) - 1 && cut.text[sizeof(cut.text) - 1] == '\0',
+            "titulek: dlouhy text se orizne na pevne pole a zustane ukonceny");
+        check(std::string(GLibpp::Render::triangleStatsText(FrameStats{ UINT64_MAX, UINT64_MAX }).text)
+              == "Tri: 18 446 744 073 709 551 615 / 18 446 744 073 709 551 615",
+            "statistika trojuhelniku: vejde se i nejvetsi cislo");
     }
 }
 

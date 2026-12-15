@@ -1,4 +1,5 @@
 ﻿#pragma once
+#include <type_traits>
 
 //#pragma comment(lib, "winmm.lib")
 
@@ -140,33 +141,27 @@ public:
         return frameTime;
     }
 
-    void dispatchAction(const std::function<void(double)>& stepCallback) 
+    // Zavola krok (callback(dt), nebo callback(dt, logickyCas)) za kazdy cely
+    // fixni krok v akumulatoru. Sablona nad libovolnou volatelnou hodnotou -
+    // zadne std::function: lambda se zachycenim by se do nej balila alokaci
+    // na halde v kazdem snimku (render smycka pak cekala na zamek debugove
+    // haldy, Chyba-22).
+    // Druhy parametr = logicky cas kroku (presne nasobky fixedDelta od
+    // epochy), ne wall-clock okamzik vypoctu - timestampy tak nenesou jitter
+    // scheduleru.
+    template <typename F>
+    void dispatchAction(F&& stepCallback)
     {
         while (m_accumulator >= m_fixedDelta) {
             m_accumulator -= m_fixedDelta;
             m_logicalTime += m_fixedDelta;
-            stepCallback(m_fixedDelta);
+            if constexpr (std::is_invocable_v<F&, double, double>) stepCallback(m_fixedDelta, m_logicalTime);
+            else stepCallback(m_fixedDelta);
         }
     }
 
-    void dispatchAction(const std::function<void(double, double)>& stepCallback)
-    {
-        while (m_accumulator >= m_fixedDelta) {
-            m_accumulator -= m_fixedDelta;
-            m_logicalTime += m_fixedDelta;
-            // druhy parametr = logicky cas kroku (presne nasobky fixedDelta od epochy),
-            // ne wall-clock okamzik vypoctu - timestampy tak nenesou jitter scheduleru
-            stepCallback(m_fixedDelta, m_logicalTime);
-        }
-    }
-
-    void tickAndDispatchAction(const std::function<void(double)>& stepCallback, double limit = 0.25) 
-    {
-        tick(limit);
-        dispatchAction(stepCallback);
-    }
-
-    void tickAndDispatchAction(const std::function<void(double, double)>& stepCallback, double limit = 0.25)
+    template <typename F>
+    void tickAndDispatchAction(F&& stepCallback, double limit = 0.25)
     {
         tick(limit);
         dispatchAction(stepCallback);

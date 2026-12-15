@@ -13,6 +13,7 @@
 #include "Keymap.h"
 #include "MouseButton.h"
 #include "Win32DC.h"
+#include "ZeroAllocTripleBuffer.h"
 
 namespace GLibpp::Platform {
 
@@ -54,6 +55,10 @@ private:
 	unsigned mouseButtonsDown = 0;
 
 	HWND hwnd = nullptr;
+
+	// titulek z jineho vlakna (postTitle): render zapisuje, vlakno okna cte
+	struct TitleText { char utf8[256]; };
+	GLibpp::Core::ZeroAllocTripleBuffer<TitleText> titleBuffer;
 	HDC hdc = nullptr;
 	int width;
 	int height;
@@ -127,7 +132,11 @@ public:
 		SetWindowTextW(hwnd, title.c_str());
 	}
 
-	void postMessageSetTitle(const std::string& title);
+	// Titulek z jineho vlakna (render): text (UTF-8, nejvys 255 bajtu, delsi
+	// se orizne) se zkopiruje do trojite vyrovnavaci pameti bez zamku a vlakno
+	// okna ho nastavi pri zprave - posledni vyhrava. Nealokuje (Chyba-22).
+	// Vola jedine vlakno (jeden zapisovatel).
+	void postTitle(const char* utf8);
 
 	static std::wstring toWideString(const std::string& str)
 	{

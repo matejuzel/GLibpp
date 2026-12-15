@@ -49,6 +49,7 @@ $registry = "$core\Datastruct\StableRegistry.h"
 $handle = "$core\Datastruct\Handle.h"
 $snapshot = "$core\SnapshotInterpolation.h"
 $submit = "GLibpp\src\Engine\Render\DrawListSubmit.h"
+$timeManager = "GLibpp\src\Engine\Core\TimeManager.h"
 $telemetry = "GLibpp\src\Engine\Core\FrameTelemetry.h"
 $bounds = "GLibpp\src\Engine\Geometry\Bounds.h"
 $resources = "GLibpp\src\Engine\Assets\ResourceManager.h"
@@ -603,12 +604,12 @@ $mutations = @(
         }' }) },
 
     @{ Name = "statistika: titulek bez oddelovace tisicu"; File = $renderer; Edits = @(
-        @{ Old = "if (i > 0 && (digits.size() - i) % 3 == 0) out += ' ';"
+        @{ Old = "if (i > 0 && (n - i) % 3 == 0 && o + 1 < cap) out[o++] = ' ';"
            New = '' }) },
 
     @{ Name = "statistika: titulek prohodi vykreslene a odeslane"; File = $renderer; Edits = @(
-        @{ Old = 'return "Tri: " + grouped(stats.trianglesDrawn) + " / " + grouped(stats.trianglesSubmitted);'
-           New = 'return "Tri: " + grouped(stats.trianglesSubmitted) + " / " + grouped(stats.trianglesDrawn);' }) },
+        @{ Old = 'std::snprintf(t.text, sizeof(t.text), "Tri: %s / %s", drawn, submitted);'
+           New = 'std::snprintf(t.text, sizeof(t.text), "Tri: %s / %s", submitted, drawn);' }) },
 
     @{ Name = "zarizeni: zastaraly handle meshe se kresli"; File = $deviceDib; Edits = @(
         @{ Old = 'const MeshRangeDIB& range = registry.meshRanges[h.index];
@@ -1135,6 +1136,11 @@ $mutations = @(
         @{ Old = 'return rest > 0.0f ? rest : 0.0f;'
            New = 'return 0.0f;' }) },
 
+    @{ Name = "cas: logicky cas kroku neroste"; File = $timeManager; Edits = @(
+        @{ Old = '            m_logicalTime += m_fixedDelta;
+            if constexpr'
+           New = '            if constexpr' }) },
+
     @{ Name = "odrezani: davka neodrezava"; File = $submit; Edits = @(
         @{ Old = 'if (Geometry::boundsOutsideClip(viewProjection * model, bounds)) continue;'
            New = '' }) },
@@ -1190,8 +1196,8 @@ $mutations = @(
            New = '' }) },
 
     @{ Name = "titulek: jmeno aplikace chybi"; File = $renderer; Edits = @(
-        @{ Old = 'in.appName, in.appName.empty() ? "" : " \u00b7 ",'
-           New = '"", "",' }) },
+        @{ Old = 'static_cast<int>(in.appName.size()), in.appName.data(), in.appName.empty() ? "" : " \u00b7 ",'
+           New = '0, "", "",' }) },
 
     @{ Name = "ambient: SetLight ho do kontextu neprenese"; File = $submit; Edits = @(
         @{ Old = 'r.ctx.lightAmbient = a >= 0.0f ? (a <= 1.0f ? a : 1.0f) : 0.0f;'
