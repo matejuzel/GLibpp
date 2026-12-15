@@ -35,9 +35,11 @@ namespace GLibpp::Render {
         // hloubka na GPU (jen DepthAttachment)
         float* d_depth = nullptr;
 
-        // pinned host mirror pro present (jen ColorAttachment) - cudaMemcpyAsync D2H
-        // potrebuje pinned pamet, aby byl prenos skutecne asynchronni a rychly
-        uint32_t* h_present = nullptr;
+        // dva pinned host mirrory pro present (jen ColorAttachment), stridane po
+        // snimcich: do jednoho jde kopie snimku N, z druheho se kresli snimek
+        // N-1 (presentImpl - soubeh CPU a GPU). cudaMemcpyAsync D2H potrebuje
+        // pinned pamet, aby byl prenos skutecne asynchronni a rychly.
+        uint32_t* h_present[2] = { nullptr, nullptr };
 
         // hlavicka pro SetDIBitsToDevice (top-down = zaporna vyska, 32bpp)
         BITMAPINFO bmi{};
@@ -69,9 +71,11 @@ namespace GLibpp::Render {
             if (desc.usage == TextureUsage::ShaderResource) return;
 
             // ColorAttachment: pinned host mirror + BITMAPINFO pro present
-            void* hp = nullptr;
-            if (!cudaCheck(cudaMallocHost(&hp, count * sizeof(uint32_t)), "target cudaMallocHost present")) { broken = true; return; }
-            h_present = static_cast<uint32_t*>(hp);
+            for (uint32_t*& mirror : h_present) {
+                void* hp = nullptr;
+                if (!cudaCheck(cudaMallocHost(&hp, count * sizeof(uint32_t)), "target cudaMallocHost present")) { broken = true; return; }
+                mirror = static_cast<uint32_t*>(hp);
+            }
 
             bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
             bmi.bmiHeader.biWidth = LONG(desc.width);
@@ -87,7 +91,7 @@ namespace GLibpp::Render {
             // cudaFree ma navic implicitni synchronizaci jako zachrannou sit
             if (d_pixels) cudaFree(d_pixels);
             if (d_depth) cudaFree(d_depth);
-            if (h_present) cudaFreeHost(h_present);
+            for (uint32_t* mirror : h_present) if (mirror) cudaFreeHost(mirror);
         }
 
         DeviceTargetCUDA(const DeviceTargetCUDA&) = delete;

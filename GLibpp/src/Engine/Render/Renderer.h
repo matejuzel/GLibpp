@@ -275,8 +275,8 @@ namespace GLibpp::Render {
             while (control.running.isRunning())
             {
                 // streamovane textury: obsah mist se meni jen tady, mezi
-                // snimky (predchozi skoncil v present) - kontrakt
-                // DeviceBase::textureStream
+                // snimky (predchozi snimek muze na GPU jeste bezet - zarizeni
+                // uvolnuje razene streamem) - kontrakt DeviceBase::textureStream
                 if (control.textureStreamer)
                     control.textureStreamer->applyResults(device, kStreamedUploadsPerFrame);
                 // budouci seam pro MESHE vznikle za behu (Streaming-2): stejny

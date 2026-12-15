@@ -49,6 +49,26 @@ namespace GLibpp::Render {
             return true;
         }
 
+        // Jako ensure, ale razene streamem (cudaFreeAsync / cudaMallocAsync na
+        // `stream`): stara pamet se uvolni az po vsem, co je na streamu
+        // zarazene pred tim, a nic necekana cele zarizeni - cudaFree by cekal
+        // i na praci jinych streamu (napr. nahravani velke textury). Buffer
+        // pouzivany timto zpusobem se jinak nez pres ensureOnStream nemeni.
+        bool ensureOnStream(size_t count, cudaStream_t stream) noexcept
+        {
+            if (count <= capacity) return true;
+            size_t newCapacity = capacity ? capacity : 64;
+            while (newCapacity < count) newCapacity *= 2;
+
+            if (ptr) { cudaFreeAsync(ptr, stream); ptr = nullptr; capacity = 0; }
+            void* p = nullptr;
+            if (!cudaCheck(cudaMallocAsync(&p, newCapacity * sizeof(T), stream), "CudaBuffer::ensureOnStream")) return false;
+            ptr = static_cast<T*>(p);
+            capacity = newCapacity;
+            return true;
+        }
+
+        // cudaFree smi uvolnit i pamet z cudaMallocAsync (synchronizuje)
         void release() noexcept
         {
             if (ptr) { cudaFree(ptr); ptr = nullptr; capacity = 0; }

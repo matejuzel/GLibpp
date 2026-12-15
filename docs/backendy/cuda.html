@@ -21,7 +21,7 @@
 <p class="meta"><a href="index.html">Backendy</a> › CUDA</p>
 <h1>Backend CUDA</h1>
 <p class="lead">Jak se data snímku dostanou na GPU a co tam spočítají kernely – od řádku tabulky vykreslení po obraz v okně. Pro toho, kdo CUDA backend mění nebo měří.</p>
-<p class="meta">Stav k 2026-12-15, commit <code>74f2219</code>. Položka backlogu: <code>Dokumentace-4</code>.</p>
+<p class="meta">Stav k 2026-12-15, commit <code>e545ee3</code>. Položka backlogu: <code>Dokumentace-4</code>.</p>
 
 <h2>Proč</h2>
 <p>CUDA backend kreslí stejnou scénu jako DIB, jen na GPU. Rozhodující pro rychlost není samotná rasterizace, ale <b>počet operací</b>: na Windows (WDDM) stojí každé spuštění kernelu nebo kopie ~10 µs nečinnosti GPU. Kreslení po jednotlivých instancích dávalo v Tatrách ~1 070 operací za snímek a GPU stálo 61 % času. Proto se instance skládají do <b>tabulky vykreslení</b> a celá dávka jde na GPU jednou kopií a jednou sadou kernelů (<code>Funkce-15</code>: 270 kusů 52 → 184 FPS v Release, ~10 operací za snímek).</p>
@@ -30,7 +30,7 @@
 </div>
 
 <h2>Jak to funguje</h2>
-<p>Schéma ukazuje jeden snímek zleva doprava: co dělá <span class="thr render">render</span> na CPU, co leží v paměti (pinned RAM a GPU) a které kernely běží na GPU. Kreslení jde jedním neblokujícím streamem, takže pořadí operací je pořadí příkazů a v ustáleném snímku je jediné tvrdé čekání v <code>present</code> (navíc se čeká jen při přetečení arény řádků a při růstu pracovní paměti dávky). Vlastní stream má nahrávač streamovaných textur; RIP-mapy statických textur se při startu kopírují synchronně.</p>
+<p>Schéma ukazuje jeden snímek zleva doprava: co dělá <span class="thr render">render</span> na CPU, co leží v paměti (pinned RAM a GPU) a které kernely běží na GPU. Kreslení jde jedním neblokujícím streamem, takže pořadí operací je pořadí příkazů. <code>present</code> nečeká na dokreslení aktuálního snímku, jen na snímek před ním (souběh CPU a GPU, <code>Present-1</code>): procesor připravuje snímek N+1, zatímco GPU kreslí snímek N, a obraz je o snímek zpožděný (navíc se čeká jen při přetečení poloviny arény řádků). Vlastní stream má nahrávač streamovaných textur; RIP-mapy statických textur se při startu kopírují synchronně.</p>
 <div style="overflow-x:auto">
 <svg viewBox="0 0 1060 945" width="100%" role="img" aria-label="Tok dat a kernely CUDA backendu" font-family="Segoe UI, sans-serif">
 <defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#444"/></marker></defs>
@@ -70,10 +70,11 @@
 <text x="440" y="351" font-size="11.5">dEntries – kopie na GPU</text>
 <text x="440" y="366" font-size="11.5">scratch dávky: obrazovka, clip, view,</text>
 <text x="440" y="381" font-size="11.5">1/w, outcode, seznam velkých</text>
+<text x="440" y="396" font-size="11.5">(aréna po polovinách na snímek)</text>
 <line x1="380" y1="316" x2="418" y2="316" stroke="#444" stroke-width="1.4" marker-end="url(#a)"/><text x="383.0" y="310.0" font-size="11" fill="#333">zápis</text>
 <rect x="20" y="410" width="360" height="74" rx="6" fill="#e8f0fb" stroke="#3d6fb5" stroke-width="1.4"/>
 <text x="30" y="429" font-weight="700" font-size="13">3 · flushDraws</text>
-<text x="30" y="447" font-size="11.5">zvětší scratch, jen když nestačí (pak sync),</text>
+<text x="30" y="447" font-size="11.5">zvětší scratch, jen když nestačí (řazeně streamem),</text>
 <text x="30" y="462" font-size="11.5">cudaMemcpyAsync řádků dávky H2D,</text>
 <text x="30" y="477" font-size="11.5">cudaLaunchDrawBatch – sada kernelů pro celou dávku</text>
 <line x1="200" y1="388" x2="200" y2="410" stroke="#444" stroke-width="1.4" marker-end="url(#a)"/>
@@ -114,12 +115,14 @@
 <line x1="720" y1="690" x2="670" y2="640" stroke="#444" stroke-width="1.4" marker-end="url(#a)"/><text x="665.0" y="679.0" font-size="11" fill="#333">barva</text>
 <rect x="20" y="840" width="360" height="92" rx="6" fill="#e8f0fb" stroke="#3d6fb5" stroke-width="1.4"/>
 <text x="30" y="859" font-weight="700" font-size="13">4 · present</text>
-<text x="30" y="877" font-size="11.5">flushDraws, pak cudaMemcpyAsync D2H do pinned RAM,</text>
-<text x="30" y="892" font-size="11.5">cudaStreamSynchronize – tvrdé čekání snímku,</text>
-<text x="30" y="907" font-size="11.5">SetDIBitsToDevice do okna (GDI)</text>
+<text x="30" y="877" font-size="11.5">flushDraws, D2H snímku N do zrcadla [N % 2] + událost,</text>
+<text x="30" y="892" font-size="11.5">čeká jen na snímek N−1 (cudaEventSynchronize),</text>
+<text x="30" y="907" font-size="11.5">jeho obraz SetDIBitsToDevice do okna (GDI)</text>
 <rect x="430" y="840" width="240" height="92" rx="6" fill="#fdf3e1" stroke="#b9822b" stroke-width="1.4"/>
-<text x="440" y="859" font-weight="700" font-size="13">h_present – pinned RAM</text>
-<text x="440" y="877" font-size="11.5">obraz snímku pro GDI</text>
+<text x="440" y="859" font-weight="700" font-size="13">h_present[2] – pinned RAM</text>
+<text x="440" y="877" font-size="11.5">dvě zrcadla po snímcích:</text>
+<text x="440" y="892" font-size="11.5">do jednoho jde snímek N,</text>
+<text x="440" y="907" font-size="11.5">z druhého se kreslí N−1</text>
 <line x1="550" y1="668" x2="550" y2="840" stroke="#444" stroke-width="1.4" marker-end="url(#a)"/><text x="558.0" y="754.0" font-size="11" fill="#333">D2H</text>
 <line x1="430" y1="900" x2="380" y2="900" stroke="#444" stroke-width="1.4" marker-end="url(#a)"/>
 <rect x="720" y="840" width="320" height="92" rx="6" fill="#e9f6ee" stroke="#2f8a55" stroke-width="1.4"/>
@@ -144,7 +147,7 @@
   <li><b>Přehrání draw listu:</b> každá instance se stane řádkem <code>DrawEntryCUDA</code> v pinned aréně: matice, barva, ukazatele do polí meshe, počty vrcholů a trojúhelníků, prefixy <code>vertexBase</code> / <code>triBase</code> v dávce, textura a světlo.</li>
   <li><b>Dávka:</b> řádky se stejným targetem, viewportem, shaderem a druhem výplně tvoří jednu dávku – slučují se jen plné výplně s hloubkovým bufferem (o viditelnosti pak rozhoduje hloubka). Každá jiná operace zařízení napřed dávku odešle (<code>flushDraws</code>, kontrakt odložení u tabulky v <code>DeviceCUDA.h</code>).</li>
   <li><b>Kernely dávky</b> (<code>cudaLaunchDrawBatch</code>): <code>kVertexTransform</code> – vlákno na vrchol, svůj řádek najde binárním vyhledáním v prefixech; pak hloubka ve dvou průchodech: <code>kSmallPrepass</code> / <code>kRasterPrepass</code> zapíší minimum hloubky (<code>atomicMinFloat</code>), <code>kSmallShade</code> / <code>kRasterShade</code> zapíší barvu jen tam, kde je hloubka bitově rovná uložené. Malý trojúhelník (do 16 × 16 px, celý v pohledu) kreslí jedno vlákno, velký nebo ořezávaný jde do seznamu, který kreslí bloky 16 × 8 vláken (jeden blok na 16 dlaždic obálky, nejvýš 64; ořezávaný dostane pevně 16 bloků, protože obálku zná až po ořezu). <code>kVertexTransform</code> ukládá i obrazovkovou pozici a z, se kterými rasterizace počítá. Drát (<code>kWireframe</code>) jde místo hloubkových průchodů; bez hloubkového bufferu se prepass vynechá.</li>
-  <li><b>Present:</b> obraz framebufferu se zkopíruje do pinned RAM, stream se synchronizuje a GDI ho vykreslí do okna.</li>
+  <li><b>Present:</b> obraz snímku N se zkopíruje do jednoho ze dvou pinned zrcadel a zapíše se událost; render vlákno počká jen na konec snímku N−1 a jeho obraz vykreslí GDI do okna. Aréna řádků se střídá po polovinách. Přenos sám stojí ~0,33 ms; souběh zvedl Tatry s vsync ze 100 na 200 FPS.</li>
 </ol>
 <div class="box why"><span class="t">Proč dvě cesty výplně (2026-12-09)</span>
   <p>Probuzený blok je drahý (ořez, příprava, tři <code>__syncthreads</code> pro 128 vláken) a dřívější „blok na každý trojúhelník“ ho platil i za trojúhelník o pár pixelech – čas GPU šel s počtem trojúhelníků terénu v záběru (0,95–3,3 ms jen terén při 1920 × 1000) a snímky míjely kompozici. Po rozdělení podle velikosti (Debug, měřítko 8, vsync, 50 s jízdy, 1920 × 1000): práce na snímek 3,64 ms průměr / 7,24 max → 2,33 / 3,92, minuté kompozice 584 z 9 900 → 1 z 10 500. Víc dílů na trojúhelník zpomalovalo úměrně; bloky musí sledovat plochu.</p>

@@ -279,8 +279,11 @@ namespace GLibpp::Render {
         // Obsah mista pro streamovanou texturu (ResourceManager::
         // textureRegisterStreamed) se za behu nahrava a uvolnuje. Vola je JEN
         // render vlakno a JEN mezi snimky - na zacatku iterace smycky, pred
-        // krokem snimku: zarizeni smi stary obsah uvolnit hned, protoze nic z
-        // predchozich snimku z nej uz necte (present je synchronizace snimku).
+        // krokem snimku. Predchozi snimek muze na zarizeni jeste bezet (CUDA
+        // present ceka jen na snimek pred nim - Present-1): zarizeni smi stary
+        // obsah uvolnit jen tak, aby ho uvolnilo az po vsem, co je zarazene
+        // pred tim (CUDA: cudaFreeAsync na kreslicim streamu; DIB kresli
+        // synchronne, takze hned).
         // Platny handle, ktery mistem neni, se nekontroluje - to hlida
         // hostitel, ktery mista zna.
         //
@@ -344,8 +347,8 @@ namespace GLibpp::Render {
         // frameStatsEnable(true) zapne pocitani trojuhelniku (co se pocita,
         // rika FrameStats.h); vychozi je vypnuto. frameStatsTake() vrati, co
         // se napocitalo od predchoziho volani, a pocitadla vynuluje - volany
-        // jednou za snimek PO present() dava cisla jednoho snimku (CUDA zna
-        // svuj pocet az po synchronizaci v present). Vypnute pocitani vraci
+        // jednou za snimek PO present() dava cisla jednoho snimku (CUDA s
+        // jednim snimkem zpozdeni, jako obraz - zna je az po udalosti snimku). Vypnute pocitani vraci
         // nuly. Zmena zapnuti zahodi, co se napocitalo a jeste nevyzvedlo
         // (i na GPU), takze po zapnuti se pocita od nuly. Backend, ktery
         // pocitat neumi, vraci nuly vzdy.
