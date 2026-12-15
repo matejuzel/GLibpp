@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GLibpp – Draw list</title>
+<link rel="stylesheet" href="../styl.css">
+</head>
+<body>
+<div class="wrap">
+
+<nav class="top"><b>GLibpp</b>
+  <a href="../index.html">Rozcestník</a>
+  <a class="here" href="index.html">API</a>
+  <a href="../engine/index.html">Jak engine funguje</a>
+  <a href="../backendy/index.html">Backendy</a>
+  <a href="../schema/aplikace.html">Schéma aplikace</a>
+  <a href="../pravidla-dokumentace.html">Jak psát dokumentaci</a>
+</nav>
+
+<p class="meta"><a href="index.html">API enginu</a> › Draw list</p>
+<h1>Draw list</h1>
+<p class="lead">Jak hra popíše snímek: příkazy stavu, kreslení, světla a zachycení obrazu – a co s nimi engine udělá (dávky, odřezání mimo pohled, ladicí odstín).</p>
+<p class="meta">Stav k 2026-12-15, commit <code>74f2219</code>. Položka backlogu: <code>Dokumentace-5</code>.</p>
+
+<h2>Proč</h2>
+<p>Hra zařízení nevidí. Snímek popíše seznamem příkazů (<code>Render::DrawList</code>) a engine ho na <span class="thr render">render</span> přehraje do zařízení. Stavba snímku je tak nezávislá na backendu a přehrávání se dá testovat s falešným zařízením. Seznam má pevnou kapacitu (<code>drawListCapacity</code>) – za snímek se nic nealokuje.</p>
+
+<h2>Jak to funguje</h2>
+<table>
+  <tr><th>Příkaz</th><th>Co dělá</th></tr>
+  <tr><td><code>setFramebuffer(t)</code>, <code>setDepthbuffer(t)</code>, <code>setViewport(v)</code></td><td>Kam se kreslí; pro okno z <code>FrameInfo</code>. Bez hloubkového bufferu se kreslí v pořadí příkazů.</td></tr>
+  <tr><td><code>setView(m)</code>, <code>setProjection(m)</code></td><td>Kamera (sloupcové vektory, <code>Mtx4::Perspective</code> mapuje hloubku na −1..1).</td></tr>
+  <tr><td><code>clear(color)</code></td><td>Vymaže barvu a hloubku nastavených targetů.</td></tr>
+  <tr><td><code>setShader(id)</code></td><td><code>Solid</code>, <code>Lambert</code>, <code>UvDebug</code>, <code>Textured</code>, <code>TexturedBilinear</code>, <code>TexturedAniso</code>, <code>TexturedLit</code> (anizotropní textura × Lambert – terén).</td></tr>
+  <tr><td><code>setTexture(h, debugTint = false)</code></td><td>Textura pro další kreslení (streamované místo bez obsahu nahradí jeho náhradní); <code>debugTint</code> = ladicí odstín kvality.</td></tr>
+  <tr><td><code>setLight(směr, ambient = 0,2)</code></td><td>Slunce: směr KE světlu ve světě a ambientní podlaha; bez příkazu svítí světlo od kamery.</td></tr>
+  <tr><td><code>drawMesh(world, instance)</code></td><td>Instance meshe (mesh + lokální transformace + barva) ve světové transformaci.</td></tr>
+  <tr><td><code>drawAxis(world)</code></td><td>Barevné osy (ladění); hloubku neřeší.</td></tr>
+  <tr><td><code>copyColor(tex)</code>, <code>copyDepthGray(tex)</code></td><td>Zachycení právě nastaveného framebufferu / hloubky do <b>dynamické</b> textury v místě příkazu; obraz má rozměr zdroje.</td></tr>
+</table>
+<p>Co engine při přehrání udělá sám:</p>
+<ul>
+  <li><b>Dávky:</b> souvislý úsek <code>drawMesh</code> se stejným meshem (plné, s hloubkovým bufferem) jde do zařízení jedním voláním; barva je údaj instance. Dávka nikdy nepřekročí jiný příkaz, takže pořadí stavu se nemění. Na CUDA se dávky dál slučují do tabulky vykreslení (Tatry: ~10 operací GPU za snímek, <a href="../backendy/cuda.html">Backend CUDA</a>).</li>
+  <li><b>Odřezání mimo pohled:</b> instance, jejíž obálka meshe leží po transformaci celá mimo pohledové těleso, se nekreslí (plná i drátěná). Obálku spočítá úložiště při registraci; mesh vydaný přes <code>meshGetDynamic</code> se neodřezává.</li>
+  <li><b>Chyby hry v seznamu</b> (cizí handle, shader mimo výčet, zachycení do statické textury) jsou chyby programátora – přesně je vyjmenovává kontrakt u <code>submitDrawList</code>.</li>
+</ul>
+
+<h2>Příklad</h2>
+<pre><code>// Examples/Tatry/src/main.cpp (zkraceno)
+out.setFramebuffer(frame.framebuffer);
+out.setDepthbuffer(frame.depthbuffer);
+out.setView(view);
+out.setProjection(proj);
+out.setViewport(frame.viewport);
+out.clear(skyColor(sun.elevation * 180.0 / 3.14159265358979));
+out.setShader(Render::FragmentShaderId::TexturedLit);
+out.setLight(sunDirection(sun), ambientLight(sun.elevation * 180.0 / 3.14159265358979));
+for (size_t i = 0; i &lt; blocks.size(); ++i) {        // kusy mimo pohled odrizne engine
+    const Block&amp; b = blocks[i];
+    const bool nearMesh = …;                           // uroven site podle vzdalenosti
+    out.setTexture(b.bestTexture(), s.qualityView);    // L: ladici odstin kvality
+    out.drawMesh(world, nearMesh ? b.instance : b.instanceFar);
+}</code></pre>
+
+<h2>Meze a odchylky</h2>
+<div class="box note"><span class="t">Co neslibuje</span>
+  <p>Pořadí instancí uvnitř dávky – na CUDA při bitově shodné hloubce dvou sloučených vykreslení rozhodne náhoda. Drátěný model se neslučuje a hloubku ignoruje. Cena odřezání na render vlákně v Debug není změřená. Úplný výčet slibů je u <code>submitDrawList</code>.</p>
+</div>
+
+<h2>Kde v kódu</h2>
+<table>
+  <tr><th>Soubor</th><th>Co v něm je</th></tr>
+  <tr><td><code>GLibpp/src/Engine/Render/DrawCommand.h</code></td><td><code>DrawList</code> – <a href="../schema/aplikace.html#p6-drawlist">6 · API</a>.</td></tr>
+  <tr><td><code>GLibpp/src/Engine/Render/DrawListSubmit.h</code></td><td>Přehrání a jeho kontrakt (<code>submitDrawList</code>) – <a href="../schema/aplikace.html#p6-submit">submit</a>.</td></tr>
+  <tr><td><code>GLibpp/src/Engine/Geometry/Bounds.h</code></td><td>Obálka meshe a test mimo pohled.</td></tr>
+</table>
+
+</div>
+</body>
+</html>

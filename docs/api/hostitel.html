@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GLibpp – Hostitel a nastavení</title>
+<link rel="stylesheet" href="../styl.css">
+</head>
+<body>
+<div class="wrap">
+
+<nav class="top"><b>GLibpp</b>
+  <a href="../index.html">Rozcestník</a>
+  <a class="here" href="index.html">API</a>
+  <a href="../engine/index.html">Jak engine funguje</a>
+  <a href="../backendy/index.html">Backendy</a>
+  <a href="../schema/aplikace.html">Schéma aplikace</a>
+  <a href="../pravidla-dokumentace.html">Jak psát dokumentaci</a>
+</nav>
+
+<p class="meta"><a href="index.html">API enginu</a> › Hostitel a nastavení</p>
+<h1>Hostitel a nastavení</h1>
+<p class="lead">Jak hostitel spustí aplikaci, co se dá nastavit (okno, obrazovka, takt, backend) a jak se hlásí chyby při startu a za běhu.</p>
+<p class="meta">Stav k 2026-12-15, commit <code>74f2219</code>. Položka backlogu: <code>Dokumentace-5</code>.</p>
+
+<h2>Proč</h2>
+<p>Okno, vlákna, pevný krok logiky, předávání stavu a pořadí ukončení jsou pro všechny aplikace stejné a právě v nich se nejsnáz udělá chyba (kreslení do zavřeného okna, zařízení zničené na jiném vlákně). Proto je dělá engine – <code>Host::run</code> – a aplikace dodá jen typ hry a nastavení.</p>
+
+<h2>Jak to funguje</h2>
+<p><code>Host::runWithBackend(game, settings, request)</code> jednou při startu vybere backend a zavolá <code>Host::run&lt;Device, Game&gt;</code>. Do exe jde každý backend, který stroj umí přeložit (DIB vždy, CUDA s toolkitem). <code>BackendRequest::Auto</code> vezme CUDA, když na stroji odpovídá zařízení, jinak DIB; výslovné <code>DIB</code> / <code>CUDA</code>, které nejde spustit, je chyba při startu – nikdy tichá záměna. Titulek okna začíná jménem aplikace a backendem, který opravdu běží: <code>Tatry · [CUDA · auto] FPS: …</code>.</p>
+<p>Start: okno (<span class="thr window">okno</span>) → <span class="thr logic">logika</span>: <code>setup</code> a první stav → <span class="thr render">render</span> vytvoří zařízení a nahraje assety → teprve pak se rozběhnou hodiny logiky (příprava se nepočítá do herního času). Konec: hra zavolá <code>requestQuit</code> nebo uživatel zavře okno; hostitel skryje okno, zastaví vykreslování, počká na vlákna a vrátí se.</p>
+<table>
+  <tr><th><code>Host::Settings</code></th><th>Výchozí</th><th>Význam</th></tr>
+  <tr><td><code>width</code>, <code>height</code></td><td>800 × 600</td><td>Klientská plocha okna v pixelech.</td></tr>
+  <tr><td><code>title</code></td><td>prázdné</td><td>Jméno aplikace: titulek při startu a začátek řádku se statistikami.</td></tr>
+  <tr><td><code>monitor</code></td><td><code>"smallest"</code></td><td>Na které obrazovce okno vznikne: <code>smallest</code>, <code>primary</code>, <code>secondary</code>, pořadí v seznamu (<code>"0"</code>, <code>"1"</code> …) nebo jméno zařízení – <a href="../schema/aplikace.html#p6-selectmonitor">selectMonitor</a>.</td></tr>
+  <tr><td><code>fullscreen</code>, <code>maximized</code>, <code>hideCursor</code></td><td>false</td><td>Okno bez rámu přes celou obrazovku, maximalizované, skrytý kurzor.</td></tr>
+  <tr><td><code>mouseLook</code></td><td>false</td><td>Rozhlížení myší: klik zamkne kurzor, hra čte relativní pohyb (<a href="vstup.html">Vstup</a>).</td></tr>
+  <tr><td><code>logicHz</code></td><td>60</td><td>Frekvence pevného kroku logiky.</td></tr>
+  <tr><td><code>render.vsync</code>, <code>render.fpsLimit</code></td><td>true, 0</td><td>Takt snímků: jeden na kompozici obrazovky, strop, nebo naplno (měření) – komentář u <code>RenderSettings</code>.</td></tr>
+  <tr><td><code>render.triangleStats</code></td><td>false</td><td>Vykreslené / odeslané trojúhelníky v titulku.</td></tr>
+  <tr><td><code>racingWheel</code>, <code>racingWheelLog</code></td><td>false</td><td>Spustit čtení volantu G27 / G29 (čtvrté vlákno) a jeho výpis.</td></tr>
+</table>
+
+<h3>Chyby</h3>
+<table>
+  <tr><th>Druh</th><th>Jak se projeví</th></tr>
+  <tr><td>Chyba programátora (porušený kontrakt API: registrace po startu, plný draw list, cizí handle)</td><td>Debug: assert, který hned zastaví. Release: na hranici API se volání přeskočí a jednou nahlásí. Nikdy výjimka.</td></tr>
+  <tr><td>Prostředí při startu (okno, zařízení, soubor v <code>setup</code>)</td><td><code>std::runtime_error</code> s popisem, co selhalo; hostitel uklidí a vyhodí ji znovu z <code>runWithBackend</code>. Aplikace ji vypíše a ukáže okno se zprávou.</td></tr>
+  <tr><td>Prostředí za běhu (GPU, soubor při streamování, paměť)</td><td>Žádná výjimka: nahlásí se, zůstane předchozí stav, zkusí se znovu nebo se funkce vypne – aplikace běží dál.</td></tr>
+  <tr><td>Výjimka z kódu hry (<code>setup</code>, <code>update</code>, <code>buildDrawList</code>)</td><td>Hostitel ukončí běh v pořádku a vyhodí ji znovu na vlákně volajícího.</td></tr>
+</table>
+
+<h2>Příklad</h2>
+<pre><code>// Examples/Tatry/src/main.cpp (zkraceno)
+Host::Settings settings;
+settings.width = 1280;
+settings.height = 720;
+settings.title = "Tatry";
+settings.mouseLook = true;
+Host::runWithBackend(game, settings, backend);   // z --backend auto|dib|cuda</code></pre>
+
+
+<p>Hlášení jdou přes <code>Core::Log</code> (<span class="thr any">libovolné</span>): chyby a varování na stderr, info a ladění na stdout; všechny úrovně i do okna výstupu Visual Studia. Zápis nikdy nečeká na konzoli – vypisuje je vlastní vlákno s nízkou prioritou.</p>
+
+<h2>Meze a odchylky</h2>
+<div class="box note"><span class="t">Co hostitel neumí</span>
+  <p>Přepnout backend za běhu, spustit dvě okna, ani registrovat meshe po startu (streamovat se dají jen textury). Když se zasekne logika nebo vykreslování, program po zavření okna neskončí (<code>Stabilita-8</code>). <code>Host::run</code> sám (okno, vlákna, skutečné hodiny) nemá automatický test (<code>Test-12</code>).</p>
+</div>
+
+<h2>Kde v kódu</h2>
+<table>
+  <tr><th>Soubor</th><th>Co v něm je</th></tr>
+  <tr><td><code>GLibpp/src/Engine/Host/Host.h</code></td><td><code>Host::run</code>, <code>Settings</code> – <a href="../schema/aplikace.html#p6-settings">6 · API</a>.</td></tr>
+  <tr><td><code>GLibpp/src/Engine/Host/HostBackends.h</code>, <code>BackendChoice.h</code></td><td>Výběr backendu při startu.</td></tr>
+  <tr><td><code>GLibpp/src/Engine/Core/Log.h</code></td><td>Hlášení – <a href="../schema/aplikace.html#p6-log">Log</a>.</td></tr>
+</table>
+
+</div>
+</body>
+</html>

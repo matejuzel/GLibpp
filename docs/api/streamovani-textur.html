@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GLibpp – Streamování textur</title>
+<link rel="stylesheet" href="../styl.css">
+</head>
+<body>
+<div class="wrap">
+
+<nav class="top"><b>GLibpp</b>
+  <a href="../index.html">Rozcestník</a>
+  <a class="here" href="index.html">API</a>
+  <a href="../engine/index.html">Jak engine funguje</a>
+  <a href="../backendy/index.html">Backendy</a>
+  <a href="../schema/aplikace.html">Schéma aplikace</a>
+  <a href="../pravidla-dokumentace.html">Jak psát dokumentaci</a>
+</nav>
+
+<p class="meta"><a href="index.html">API enginu</a> › Streamování textur</p>
+<h1>Streamování textur</h1>
+<p class="lead">Jak hra za běhu nahrává a uvolňuje kvalitnější textury: místa s náhradní texturou, řetěz kvalit a příkazy load / release v kroku logiky.</p>
+<p class="meta">Stav k 2026-12-15, commit <code>74f2219</code>. Položka backlogu: <code>Dokumentace-5</code>.</p>
+
+<h2>Proč</h2>
+<p>Kvalitní textury celého terénu se do paměti nevejdou (Tatry: 0,25 m/px je ~1,3 GB na kus i s filtračními úrovněmi). Hra proto drží v paměti jen základní kvalitu a lepší nahrává pro blízké kusy. Načtení souboru ani nahrání do zařízení přitom nesmí zastavit logiku ani snímek.</p>
+
+<h2>Jak to funguje</h2>
+<p>V <code>setup</code> hra zaregistruje <b>místo</b>: <code>textureRegisterStreamed(náhradní)</code>. Je to obyčejný <code>TextureHandle</code>, takže kreslení se nemění – dokud místo nemá obsah, engine kreslí jeho náhradní texturu. Náhradní může být zase místo, takže vznikne řetěz kvalit (0,25 → 0,5 → 1 → 2 → 4 m/px) a engine kreslí nejlepší, která už je v zařízení.</p>
+<p>V <code>update</code> hra říká, co chce: <code>step.textures.load(místo, cesta)</code> a <code>release(místo)</code>. Opakovaný <code>load</code> se stejnou cestou nic nestojí, takže ho hra smí volat každý krok. <code>false</code> znamená „zkus to příští krok“ (plná fronta o kapacitě 256 požadavků, odstup po selhání). <code>isLoadRequested(místo)</code> říká, jestli o obsah místa logika právě žádá – na tom staví hystereze a počítání aktivních míst; po selhání vrací <code>false</code>.</p>
+<p><b>Paměť hlídá hra:</b> engine počet míst s obsahem neomezuje – kolik jich má obsah naráz, určuje hra tím, co načítá (Tatry mají strop na každou úroveň kvality).</p>
+<p>Cesta jde přes tři vlákna jedním směrem a nikdo na nikoho nečeká: <span class="thr logic">logika</span> → fronta → pracovní vlákno (načte a dekóduje soubor, postaví filtrační úrovně a <b>nahraje je do zařízení</b> nahrávačem backendu – na CUDA vlastním streamem) → fronta → <span class="thr render">render</span> mezi snímky hotové zapojí – na CUDA jen převezme ukazatele (0,0 ms), DIB vlastní nahrávač nemá a kopíruje obraz na render vlákně. Selhání (soubor, zařízení) se nahlásí, místo se vyprázdní a logika ho přijme znovu po odstupu 120 kroků (2 s při 60 Hz); každé další selhání v řadě odstup zdvojnásobí až na ~1 min a <code>release</code> řadu ukončí.</p>
+
+<h2>Příklad</h2>
+<pre><code>// Examples/Tatry/src/main.cpp (zkraceno)
+// setup: zakladni textura + mista lepsich kvalit, kazde s predchozi jako nahradni
+b.texture = context.resources.textureRegister(Platform::ImageLoaderWin32::Load(basePath));
+Assets::TextureHandle previous = b.texture;
+for (size_t l = 0; l &lt; kDetailLevelCount; ++l) {
+    b.detail[l] = context.resources.textureRegisterStreamed(previous);
+    previous = b.detail[l];
+}
+
+// update: blizke kusy load, vzdalene release (s hysterezi)
+const bool on = textures.isLoadRequested(slot);
+const bool want = on ? (d &lt; level.leave) : (d &lt; level.enter &amp;&amp; active &lt; level.maxActive);
+if (want) textures.load(slot, b.detailPath[l]);
+else if (on) textures.release(slot);
+
+// buildDrawList: kresli se nejlepsi misto, engine vybere, co uz je v zarizeni
+out.setTexture(b.bestTexture());</code></pre>
+
+<h2>Meze a odchylky</h2>
+<div class="box note"><span class="t">Co neslibuje</span>
+  <p>Kdy obsah dorazí (záleží na disku a velikosti); požadavek, který pracovní vlákno už začalo, se dokončí, i když ho hra mezitím zrušila; ukončení programu počká na rozdělané dekódování velké textury (zbytky <code>Streaming-13</code>). Meshe se zatím streamovat nedají (<code>Streaming-2</code>).</p>
+</div>
+
+<h2>Kde v kódu</h2>
+<table>
+  <tr><th>Soubor</th><th>Co v něm je</th></tr>
+  <tr><td><code>GLibpp/src/Engine/Render/TextureStreaming.h</code></td><td><code>TextureStreaming</code> (strana logiky) a <code>TextureStreamer&lt;Device&gt;</code>; kontrakt u třídy.</td></tr>
+  <tr><td><code>GLibpp/src/Engine/Render/TextureUpload.h</code></td><td>Kontrakt nahrávače zařízení (co musí dodat nový backend).</td></tr>
+  <tr><td><code>GLibpp/src/Engine/Assets/ResourceManager.h</code></td><td><code>textureRegisterStreamed</code>, <code>textureFallback</code> – <a href="../schema/aplikace.html#p6-resources">ResourceManager</a>.</td></tr>
+</table>
+
+</div>
+</body>
+</html>

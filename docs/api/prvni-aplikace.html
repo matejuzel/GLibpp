@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GLibpp – První aplikace</title>
+<link rel="stylesheet" href="../styl.css">
+</head>
+<body>
+<div class="wrap">
+
+<nav class="top"><b>GLibpp</b>
+  <a href="../index.html">Rozcestník</a>
+  <a class="here" href="index.html">API</a>
+  <a href="../engine/index.html">Jak engine funguje</a>
+  <a href="../backendy/index.html">Backendy</a>
+  <a href="../schema/aplikace.html">Schéma aplikace</a>
+  <a href="../pravidla-dokumentace.html">Jak psát dokumentaci</a>
+</nav>
+
+<p class="meta"><a href="index.html">API enginu</a> › První aplikace</p>
+<h1>První aplikace</h1>
+<p class="lead">Celá aplikace nad enginem krok za krokem na příkladu rotující krychle (<code>Examples/Krychle</code>): typ hry, jedno volání hostitele a ukončení klávesou ESC.</p>
+<p class="meta">Stav k 2026-12-15, commit <code>74f2219</code>. Položka backlogu: <code>Dokumentace-5</code>.</p>
+
+<h2>Proč</h2>
+<p>Aplikace nad enginem nepíše okno, vlákna ani smyčku. To všechno má hostitel (<code>Host::run</code>). Aplikace dodá jediné: <b>typ hry</b> – strukturu, která říká, jaký má svět stav, jak se připraví, jak se posune o krok a jak se z něj nakreslí snímek. Typ se předává při překladu (šablona), takže engine nemá virtuální rozhraní a kompilátor zkontroluje, že hra má všechno, co má mít.</p>
+<div class="box why"><span class="t">Proč ne jinak</span>
+  <p>Virtuální rozhraní hry (rozhodnutí <code>Volba-1</code>) by šlo – od <code>Engine-1</code> nic, na co hra sahá, nezávisí na zařízení – ale dnes ho nikdo nepotřebuje a šablona dává chyby už při překladu.</p>
+</div>
+
+<h2>Jak to funguje</h2>
+<p>Hostitel rozdělí práci na tři vlákna. <span class="thr window">okno</span> jen čerpá zprávy Windows. <span class="thr logic">logika</span> zavolá jednou <code>setup</code> a pak 60× za sekundu <code>update</code>. <span class="thr render">render</span> vlastní zařízení, ze dvou posledních stavů interpoluje stav pro aktuální čas a nechá hru postavit draw list (<code>buildDrawList</code>). Stav světa jde z logiky do vykreslování trojitou vyrovnávací pamětí – nikdo na nikoho nečeká.</p>
+<p>Z toho plynou tři pravidla pro typ hry:</p>
+<ul>
+  <li>Všechno, co se v čase mění, patří do <b>stavu</b> (<code>State</code>), ne do členů hry. <code>update</code> je proto <code>const</code> – běží souběžně s <code>buildDrawList</code>, který čte tentýž objekt hry.</li>
+  <li>Stav se kopíruje při každém publikování a interpoluje se: musí být triviálně kopírovatelný a mít <code>Slerp(a, b, t)</code> jako skrytou spřátelenou funkci.</li>
+  <li>Assety (meshe, textury) se registrují jen v <code>setup</code>; pak se úložiště zmrazí.</li>
+</ul>
+
+<h2>Příklad</h2>
+<p>Stav krychle: natočení a příznak, jestli ji už převzala myš. <code>Slerp</code> interpoluje natočení, příznak bere z novějšího stavu.</p>
+<pre><code>// Examples/Krychle/src/main.cpp
+struct CubeState {
+    Quaternion orientation;
+    bool grabbed = false;
+
+    friend CubeState Slerp(const CubeState&amp; a, const CubeState&amp; b, float t)
+    {
+        CubeState r;
+        r.orientation = Slerp(a.orientation, b.orientation, t);
+        r.grabbed = b.grabbed;
+        return r;
+    }
+};</code></pre>
+<p>Hra: kapacita draw listu, registrace meshe v <code>setup</code>, krok logiky a stavba snímku (zkráceno – originál navíc otáčí krychlí myší a kreslí osy).</p>
+<pre><code>struct CubeGame {
+    using State = CubeState;
+
+    size_t drawListCapacity() const { return 16; }   // kapacita s rezervou
+
+    Assets::MeshInstanceHandle cube = Assets::MESH_INSTANCE_HANDLE_INVALID;
+
+    void setup(Host::SetupContext&amp; context, CubeState&amp; /*initial*/)
+    {
+        const Assets::MeshHandle mesh = context.resources.meshRegister(Geometry::MeshFactory::CreateCube(2.0f));
+        cube = context.resources.meshInstanceRegister(mesh, Mtx4::Identity(), Render::Color(200, 120, 40), false);
+    }
+
+    void update(CubeState&amp; state, Host::LogicStep&amp; step) const
+    {
+        if (step.input.keyboard.wasPressed(Core::KeyMap::KEY_ESC)) step.requestQuit();
+        state.orientation.rotateY(0.9f * step.dt);
+        state.orientation.normalize();
+    }
+
+    void buildDrawList(Render::DrawList&amp; out, const CubeState&amp; state, const Render::FrameInfo&amp; frame) const
+    {
+        const Geometry::Camera camera(Vec4(0, 1.8f, 6, 1), Vec4(0, 0, 0, 1), Vec4(0, 1, 0, 0),
+                                      GLibpp::Math::deg2rad(45.0f), 0.1f, 50.0f);
+        out.setFramebuffer(frame.framebuffer);
+        out.setDepthbuffer(frame.depthbuffer);
+        out.setView(camera.calculateViewMatrix());
+        out.setProjection(Mtx4::Perspective(camera.fovRad, frame.viewport.computeAspectRatio(), camera.nearZ, camera.farZ));
+        out.setViewport(frame.viewport);
+        out.clear(Render::Color(24, 28, 40));
+        out.setShader(Render::FragmentShaderId::Lambert);
+        out.drawMesh(state.orientation.toMatrix(), cube);
+    }
+};</code></pre>
+<p>A <code>main</code>: nastavení okna a jedno volání. Hostitel vybere backend (CUDA, když je v exe přeložená a na stroji odpoví CUDA zařízení, jinak DIB), běží až do konce a výjimku ze startu nebo z kódu hry vyhodí znovu tady – engine nemá UI, okno se zprávou je věc aplikace.</p>
+<pre><code>// zkraceno: originál chytá i catch (...), reportFatal ukáže MessageBox
+int main()
+{
+    try {
+        CubeGame game;
+        Host::Settings settings;
+        settings.width = 800;
+        settings.height = 600;
+        settings.title = "Krychle";
+        Host::runWithBackend(game, settings, Host::BackendRequest::Auto);
+    }
+    catch (const std::exception&amp; error) {
+        return reportFatal(error.what());   // vypis a MessageBox
+    }
+    return 0;
+}</code></pre>
+<p>Projekt nepotřebuje žádná vlastní nastavení překladu: sdílená přijdou z <code>Directory.Build.props</code>, přeložené soubory enginu jedním importem <code>GlibEngine.props</code> a CUDA backend importem <code>GlibCuda.props</code> / <code>.targets</code>. Jako vzor vlastního projektu poslouží <code>Examples/Krychle/Krychle.vcxproj</code>: leží ve stromu repa (pod <code>Directory.Build.props</code>) a kromě svého <code>main.cpp</code> obsahuje jen ty importy.</p>
+
+<h2>Meze a odchylky</h2>
+<div class="box note"><span class="t">Co hra nemá</span>
+  <p>Registraci meshů za běhu (streamovat se dají jen textury do předem zaregistrovaných míst – <a href="streamovani-textur.html">Streamování textur</a>), vlastní smyčku ani přístup k zařízení. Co klient obchází, píše do seznamu v hlavičce svého <code>main.cpp</code>; od <code>Engine-6</code> jsou seznamy Krychle i Tater prázdné.</p>
+</div>
+
+<h2>Kde v kódu</h2>
+<table>
+  <tr><th>Soubor</th><th>Co v něm je</th></tr>
+  <tr><td><code>Examples/Krychle/src/main.cpp</code></td><td>Celý příklad (s ovládáním myší).</td></tr>
+  <tr><td><code>Examples/Tatry/src/main.cpp</code></td><td>Plný příklad: terén z dat, rozhlížení myší, streamování textur, slunce.</td></tr>
+  <tr><td><code>GLibpp/src/Engine/Host/HostBackends.h</code></td><td><code>Host::runWithBackend</code> – <a href="../schema/aplikace.html#p6-run">záložka 6 · API</a>.</td></tr>
+</table>
+
+</div>
+</body>
+</html>

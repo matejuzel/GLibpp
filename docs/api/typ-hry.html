@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GLibpp – Typ hry</title>
+<link rel="stylesheet" href="../styl.css">
+</head>
+<body>
+<div class="wrap">
+
+<nav class="top"><b>GLibpp</b>
+  <a href="../index.html">Rozcestník</a>
+  <a class="here" href="index.html">API</a>
+  <a href="../engine/index.html">Jak engine funguje</a>
+  <a href="../backendy/index.html">Backendy</a>
+  <a href="../schema/aplikace.html">Schéma aplikace</a>
+  <a href="../pravidla-dokumentace.html">Jak psát dokumentaci</a>
+</nav>
+
+<p class="meta"><a href="index.html">API enginu</a> › Typ hry</p>
+<h1>Typ hry</h1>
+<p class="lead">Co musí mít typ hry, který se předává hostiteli: stav a jeho interpolace, příprava, krok logiky a stavba snímku – a co smí na kterém vlákně.</p>
+<p class="meta">Stav k 2026-12-15, commit <code>74f2219</code>. Položka backlogu: <code>Dokumentace-5</code>.</p>
+
+<h2>Proč</h2>
+<p>Engine o obsahu scény nic neví. Hra je typ, kterým se parametrizují hostitel i vykreslování; požadavky na něj jsou dva koncepty C++20 a kompilátor je ověří: <code>Host::GameLogic</code> (příprava a krok logiky) a <code>Render::DrawListSource</code> (stav a stavba snímku). Díky tomu jsou krok logiky i snímek testovatelné bez okna (<code>Host::LogicPipeline</code>, <code>Render::FramePipeline</code>).</p>
+
+<h2>Jak to funguje</h2>
+<table>
+  <tr><th>Člen</th><th>Vlákno</th><th>K čemu (závazný kontrakt je u deklarace)</th></tr>
+  <tr><td><code>using State = …</code></td><td>–</td><td>Stav světa, který logika publikuje a vykreslování interpoluje – proto triviálně kopírovatelný, bez haldy.</td></tr>
+  <tr><td><code>friend State Slerp(const State&amp;, const State&amp;, float t)</code></td><td><span class="thr render">render</span></td><td>Stav mezi dvěma kroky logiky. Pole, které se v čase mění a <code>Slerp</code> ho neinterpoluje, bude trhat.</td></tr>
+  <tr><td><code>void setup(Host::SetupContext&amp;, State&amp; initial)</code></td><td><span class="thr logic">logika</span></td><td>Jednou před startem vykreslování: registrace assetů a první stav.</td></tr>
+  <tr><td><code>void update(State&amp;, Host::LogicStep&amp;) const</code></td><td><span class="thr logic">logika</span></td><td>Jeden pevný krok: čte <code>step.input</code>, streamuje textury (<code>step.textures</code>), konec přes <code>step.requestQuit()</code>. <code>const</code> – viz níže.</td></tr>
+  <tr><td><code>size_t drawListCapacity() const</code></td><td><span class="thr render">render</span></td><td>Nejvíc commandů jednoho snímku; podle ní se draw list alokuje jednou na celý běh.</td></tr>
+  <tr><td><code>void buildDrawList(Render::DrawList&amp;, const State&amp;, const Render::FrameInfo&amp;) const</code></td><td><span class="thr render">render</span></td><td>Z interpolovaného stavu commandy snímku; <code>FrameInfo</code> dodá targety okna a viewport. <b>Nesmí alokovat ani blokovat</b> – běží v každém snímku na render vlákně – a čte jen své parametry a data, která se po startu nemění.</td></tr>
+</table>
+<div class="box why"><span class="t">Proč je update const</span>
+  <p>Logika a vykreslování čtou tentýž objekt hry ve dvou vláknech. Kdyby <code>update</code> zapisoval do členů, <code>buildDrawList</code> by četl napůl změněná data. Všechno měnitelné proto žije ve stavu, který se předává trojitou vyrovnávací pamětí – a <code>const</code> to vynutí při překladu.</p>
+</div>
+
+<h2>Příklad</h2>
+<p>Interpolace musí pokrýt každé pole, které se plynule mění; přepínače a masky se berou z novějšího stavu. Krychle (celý příklad na stránce <a href="prvni-aplikace.html">První aplikace</a>):</p>
+<pre><code>// Examples/Krychle/src/main.cpp
+friend CubeState Slerp(const CubeState&amp; a, const CubeState&amp; b, float t)
+{
+    CubeState r;
+    r.orientation = Slerp(a.orientation, b.orientation, t);   // plynule
+    r.grabbed = b.grabbed;                                     // prepinac: novejsi stav
+    return r;
+}</code></pre>
+
+<h2>Meze a odchylky</h2>
+<div class="box note"><span class="t">Co engine neslibuje</span>
+  <p>Kolikrát za sekundu se zavolá <code>buildDrawList</code> – podle obrazovky (vsync), stropu <code>fpsLimit</code> nebo naplno. Vykreslování kreslí stav o něco zpožděný proti logice (interpoluje mezi dvěma stavy kolem času snímku).</p>
+</div>
+
+<h2>Kde v kódu</h2>
+<table>
+  <tr><th>Soubor</th><th>Co v něm je</th></tr>
+  <tr><td colspan="2">Kontrakt každého členu: komentář u deklarace a záložka 6 · API (odkazy níže).</td></tr>
+  <tr><td><code>GLibpp/src/Engine/Host/GameLogic.h</code></td><td><code>GameLogic</code>, <code>SetupContext</code>, <code>LogicStep</code> – <a href="../schema/aplikace.html#p6-gamelogic">6 · API</a>, <a href="../schema/aplikace.html#p6-logicstep">LogicStep</a>.</td></tr>
+  <tr><td><code>GLibpp/src/Engine/Render/DrawListSource.h</code></td><td><code>DrawListSource</code>, <code>FrameInfo</code> – <a href="../schema/aplikace.html#p6-drawlistsource">6 · API</a>.</td></tr>
+</table>
+
+</div>
+</body>
+</html>

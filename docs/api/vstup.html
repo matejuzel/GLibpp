@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GLibpp – Vstup</title>
+<link rel="stylesheet" href="../styl.css">
+</head>
+<body>
+<div class="wrap">
+
+<nav class="top"><b>GLibpp</b>
+  <a href="../index.html">Rozcestník</a>
+  <a class="here" href="index.html">API</a>
+  <a href="../engine/index.html">Jak engine funguje</a>
+  <a href="../backendy/index.html">Backendy</a>
+  <a href="../schema/aplikace.html">Schéma aplikace</a>
+  <a href="../pravidla-dokumentace.html">Jak psát dokumentaci</a>
+</nav>
+
+<p class="meta"><a href="index.html">API enginu</a> › Vstup</p>
+<h1>Vstup</h1>
+<p class="lead">Jak hra čte klávesnici, myš (včetně rozhlížení se zamčeným kurzorem a kolečka) a herní volant G27 / G29.</p>
+<p class="meta">Stav k 2026-12-15, commit <code>74f2219</code>. Položka backlogu: <code>Dokumentace-5</code>.</p>
+
+<h2>Proč</h2>
+<p>Klávesy a myš zapisuje vlákno okna <span class="thr window">okno</span>, volant vlákno ovladače <span class="thr ctrl">ovladač</span>, hra je čte na logickém vlákně <span class="thr logic">logika</span>. Krok logiky proto dostane <b>zmrazený</b> snímek vstupu (<code>step.input</code>): během kroku se nemění a hrany („právě stisknuto“) se vztahují k předchozímu kroku. Mezi vlákny nejsou zámky – jen atomické příznaky.</p>
+
+<h2>Jak to funguje</h2>
+<table>
+  <tr><th>Co</th><th>Čtení v <code>update</code></th><th>Poznámka</th></tr>
+  <tr><td>Klávesnice</td><td><code>step.input.keyboard.isDown(k)</code>, <code>wasPressed(k)</code>, <code>wasReleased(k)</code></td><td>Klávesy jsou <code>Core::KeyMap</code> (<code>KEY_W</code>, <code>KEY_ESC</code>, <code>KEY_NUM4</code>, <code>KEY_PLUS</code> …), ne kódy Windows. Stisk a puštění mezi dvěma kroky se ještě ukáže jako stisk.</td></tr>
+  <tr><td>Myš – poloha a tlačítka</td><td><code>mouse.x()</code>, <code>y()</code>, <code>deltaX()</code>, <code>deltaY()</code>, <code>isDown(MouseButton::Left)</code>, <code>wasPressed</code></td><td>Pixely klientské plochy, počátek vlevo nahoře. Při drženém tlačítku okno myš zachytí, souřadnice mohou být mimo okno a záporné.</td></tr>
+  <tr><td>Myš – rozhlížení</td><td><code>mouse.motionX()</code>, <code>motionY()</code>, <code>isLocked()</code></td><td>Jen s <code>Settings::mouseLook</code>: klik zamkne a skryje kurzor, pohyb chodí v jednotkách myši bez zrychlení Windows (součet od minulého kroku). ESC zámek pustí a hra ten ESC nedostane; další ESC už ano.</td></tr>
+  <tr><td>Kolečko</td><td><code>mouse.wheel()</code></td><td>Zarážky od minulého kroku, dopředu kladně (120 jednotek Windows = 1,0).</td></tr>
+  <tr><td>Volant</td><td><code>wheel.isActive()</code>, <code>steering()</code>, <code>throttle()</code>, <code>brake()</code>, <code>clutch()</code>, <code>gear()</code>, <code>wasPressed(WheelButton::ShiftUp)</code></td><td>Jen s <code>Settings::racingWheel</code>. Rejd −1..1 (kladně vpravo), pedály 0..1, poloha kulisy −1 (zpátečka), 0 (neutrál), 1–6. Bez profilovaného zařízení nebo bez fokusu okna jsou hodnoty klidové a hra má řídit jinak.</td></tr>
+</table>
+
+<h2>Příklad</h2>
+<pre><code>// Examples/Tatry/src/main.cpp (zkraceno): rozhlizeni, rychlost, konec
+const Core::Mouse&amp; mouse = step.input.mouse;
+constexpr float kRadiansPerCount = 0.0022f;
+if (mouse.isLocked()) {
+    s.yaw += static_cast&lt;float&gt;(mouse.motionX()) * kRadiansPerCount;
+    s.pitch -= static_cast&lt;float&gt;(mouse.motionY()) * kRadiansPerCount;
+}
+float speedFactor = std::pow(1.25f, mouse.wheel());   // kolecko meni rychlost
+if (keys.wasPressed(Core::KeyMap::KEY_ESC)) step.requestQuit();   // prvni ESC pusti zamek, hra ho nevidi</code></pre>
+
+<h2>Meze a odchylky</h2>
+<div class="box note"><span class="t">Co vstup neumí</span>
+  <p>Rozlišit dva rychlé stisky mezi kroky od jednoho; vidět krátké puštění drženého tlačítka. Při ztrátě fokusu se všechno pustí. Profily volantu, DirectInput a připojení za běhu nejsou ověřené na skutečném zařízení (<code>Funkce-6</code>); zámek kurzoru nemá automatický test (<code>Test-14</code>).</p>
+</div>
+
+<h2>Kde v kódu</h2>
+<table>
+  <tr><th>Soubor</th><th>Co v něm je</th></tr>
+  <tr><td><code>GLibpp/src/Engine/Core/Input/Keyboard/Keyboard.h</code>, <code>Keymap.h</code></td><td><a href="../schema/aplikace.html#p6-keyboard">Keyboard</a></td></tr>
+  <tr><td><code>GLibpp/src/Engine/Core/Input/Mouse/Mouse.h</code></td><td><a href="../schema/aplikace.html#p6-mouse">Mouse</a> – kontrakt rozhlížení u <code>WindowWin32::enableMouseLook</code>.</td></tr>
+  <tr><td><code>GLibpp/src/Engine/Core/Input/Controller/RacingWheel.h</code></td><td><a href="../schema/aplikace.html#p6-racingwheel">RacingWheel</a>; návrh v <code>docs/analyzy/2026-12-10-volant-api.md</code>.</td></tr>
+</table>
+
+</div>
+</body>
+</html>

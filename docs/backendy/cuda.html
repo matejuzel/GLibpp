@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GLibpp – Backend CUDA</title>
+<link rel="stylesheet" href="../styl.css">
+</head>
+<body>
+<div class="wrap">
+
+<nav class="top"><b>GLibpp</b>
+  <a href="../index.html">Rozcestník</a>
+  <a href="../api/index.html">API</a>
+  <a href="../engine/index.html">Jak engine funguje</a>
+  <a class="here" href="index.html">Backendy</a>
+  <a href="../schema/aplikace.html">Schéma aplikace</a>
+  <a href="../pravidla-dokumentace.html">Jak psát dokumentaci</a>
+</nav>
+
+<p class="meta"><a href="index.html">Backendy</a> › CUDA</p>
+<h1>Backend CUDA</h1>
+<p class="lead">Jak se data snímku dostanou na GPU a co tam spočítají kernely – od řádku tabulky vykreslení po obraz v okně. Pro toho, kdo CUDA backend mění nebo měří.</p>
+<p class="meta">Stav k 2026-12-15, commit <code>74f2219</code>. Položka backlogu: <code>Dokumentace-4</code>.</p>
+
+<h2>Proč</h2>
+<p>CUDA backend kreslí stejnou scénu jako DIB, jen na GPU. Rozhodující pro rychlost není samotná rasterizace, ale <b>počet operací</b>: na Windows (WDDM) stojí každé spuštění kernelu nebo kopie ~10 µs nečinnosti GPU. Kreslení po jednotlivých instancích dávalo v Tatrách ~1 070 operací za snímek a GPU stálo 61 % času. Proto se instance skládají do <b>tabulky vykreslení</b> a celá dávka jde na GPU jednou kopií a jednou sadou kernelů (<code>Funkce-15</code>: 270 kusů 52 → 184 FPS v Release, ~10 operací za snímek).</p>
+<div class="box why"><span class="t">Proč ne jinak</span>
+  <p>Menší mřížka kernelu pro velké trojúhelníky ani vynechání kernelu nepomohly a Release byl stejně pomalý jako Debug – brzdila režie spouštění, ne výpočet (změřeno Nsight Systems, <code>backend-cuda.md</code>).</p>
+</div>
+
+<h2>Jak to funguje</h2>
+<p>Schéma ukazuje jeden snímek zleva doprava: co dělá <span class="thr render">render</span> na CPU, co leží v paměti (pinned RAM a GPU) a které kernely běží na GPU. Kreslení jde jedním neblokujícím streamem, takže pořadí operací je pořadí příkazů a v ustáleném snímku je jediné tvrdé čekání v <code>present</code> (navíc se čeká jen při přetečení arény řádků a při růstu pracovní paměti dávky). Vlastní stream má nahrávač streamovaných textur; RIP-mapy statických textur se při startu kopírují synchronně.</p>
+<div style="overflow-x:auto">
+<svg viewBox="0 0 1060 945" width="100%" role="img" aria-label="Tok dat a kernely CUDA backendu" font-family="Segoe UI, sans-serif">
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#444"/></marker></defs>
+<text x="20" y="24" font-size="14" font-weight="700" fill="#3d6fb5">Render vlákno (CPU)</text>
+<text x="430" y="24" font-size="14" font-weight="700" fill="#b9822b">Paměť</text>
+<text x="720" y="24" font-size="14" font-weight="700" fill="#2f8a55">GPU – jeden neblokující stream</text>
+<rect x="20" y="40" width="360" height="92" rx="6" fill="#e8f0fb" stroke="#3d6fb5" stroke-width="1.4"/>
+<text x="30" y="59" font-weight="700" font-size="13">0 · Nahrání assetů (start, meshUpdate)</text>
+<text x="30" y="77" font-size="11.5">meshRegister: vrcholy, UV, indexy do stagingu v RAM;</text>
+<text x="30" y="92" font-size="11.5">meshesFlush (líně, před prvním kreslením): do polí na GPU</text>
+<text x="30" y="107" font-size="11.5">textureRegister: target + RIP-mapa (cudaMalloc, kopie)</text>
+<text x="30" y="122" font-size="11.5">tabulka meshRanges[handle] = offsety v polích</text>
+<rect x="430" y="40" width="240" height="92" rx="6" fill="#fdf3e1" stroke="#b9822b" stroke-width="1.4"/>
+<text x="440" y="59" font-weight="700" font-size="13">Assety na GPU</text>
+<text x="440" y="77" font-size="11.5">dPositions (4 float/vrchol)</text>
+<text x="440" y="92" font-size="11.5">dUVs, dIndices</text>
+<text x="440" y="107" font-size="11.5">textury: RIP texely + offsety</text>
+<text x="440" y="122" font-size="11.5">streamovaná místa: jen RIP</text>
+<line x1="380" y1="86" x2="430" y2="86" stroke="#444" stroke-width="1.4" marker-end="url(#a)"/><text x="393.0" y="79.0" font-size="11" fill="#333">H2D</text>
+<rect x="20" y="160" width="360" height="104" rx="6" fill="#e8f0fb" stroke="#3d6fb5" stroke-width="1.4"/>
+<text x="30" y="179" font-weight="700" font-size="13">1 · Snímek: přehrání draw listu</text>
+<text x="30" y="197" font-size="11.5">submitDrawList → drawMesh / drawMeshBatch</text>
+<text x="30" y="212" font-size="11.5">každá instance = ŘÁDEK tabulky DrawEntryCUDA (224 B):</text>
+<text x="30" y="227" font-size="11.5">MVP a model-view, barva, ukazatele do polí meshe,</text>
+<text x="30" y="242" font-size="11.5">počty, vertexBase/triBase (prefixy), textura, světlo</text>
+<rect x="20" y="284" width="360" height="104" rx="6" fill="#e8f0fb" stroke="#3d6fb5" stroke-width="1.4"/>
+<text x="30" y="303" font-weight="700" font-size="13">2 · Otevřená dávka (PendingBatch)</text>
+<text x="30" y="321" font-size="11.5">řádky se stejným targetem, viewportem, shaderem a</text>
+<text x="30" y="336" font-size="11.5">druhem výplně se slučují (jen plné s hloubkou);</text>
+<text x="30" y="351" font-size="11.5">rozpočet 4 M vrcholů / 8 M trojúhelníků na dávku;</text>
+<text x="30" y="366" font-size="11.5">cokoli jiného (clear, osy, present…) → flushDraws</text>
+<line x1="200" y1="264" x2="200" y2="284" stroke="#444" stroke-width="1.4" marker-end="url(#a)"/>
+<rect x="430" y="284" width="240" height="104" rx="6" fill="#fdf3e1" stroke="#b9822b" stroke-width="1.4"/>
+<text x="440" y="303" font-weight="700" font-size="13">Aréna řádků</text>
+<text x="440" y="321" font-size="11.5">hEntries – pinned RAM</text>
+<text x="440" y="336" font-size="11.5">16 384 řádků (~3,5 MB)</text>
+<text x="440" y="351" font-size="11.5">dEntries – kopie na GPU</text>
+<text x="440" y="366" font-size="11.5">scratch dávky: obrazovka, clip, view,</text>
+<text x="440" y="381" font-size="11.5">1/w, outcode, seznam velkých</text>
+<line x1="380" y1="316" x2="418" y2="316" stroke="#444" stroke-width="1.4" marker-end="url(#a)"/><text x="383.0" y="310.0" font-size="11" fill="#333">zápis</text>
+<rect x="20" y="410" width="360" height="74" rx="6" fill="#e8f0fb" stroke="#3d6fb5" stroke-width="1.4"/>
+<text x="30" y="429" font-weight="700" font-size="13">3 · flushDraws</text>
+<text x="30" y="447" font-size="11.5">zvětší scratch, jen když nestačí (pak sync),</text>
+<text x="30" y="462" font-size="11.5">cudaMemcpyAsync řádků dávky H2D,</text>
+<text x="30" y="477" font-size="11.5">cudaLaunchDrawBatch – sada kernelů pro celou dávku</text>
+<line x1="200" y1="388" x2="200" y2="410" stroke="#444" stroke-width="1.4" marker-end="url(#a)"/>
+<line x1="380" y1="448" x2="720" y2="448" stroke="#444" stroke-width="1.4" marker-end="url(#a)"/><text x="430.0" y="442.0" font-size="11" fill="#333">řádky dávky + spuštění kernelů</text>
+<rect x="720" y="410" width="320" height="74" rx="6" fill="#e9f6ee" stroke="#2f8a55" stroke-width="1.4"/>
+<text x="730" y="429" font-weight="700" font-size="13">kVertexTransform</text>
+<text x="730" y="447" font-size="11.5">vlákno = vrchol dávky; řádek najde binárním</text>
+<text x="730" y="462" font-size="11.5">vyhledáním v prefixech vertexBase;</text>
+<text x="730" y="477" font-size="11.5">obrazovka (x, y, z), clip, view, 1/w, outcode</text>
+<rect x="720" y="502" width="320" height="44" rx="6" fill="#e9f6ee" stroke="#2f8a55" stroke-width="1.4"/>
+<text x="730" y="521" font-weight="700" font-size="13">kCountVisible (volitelně)</text>
+<text x="730" y="539" font-size="11.5">statistika: neodmítnuté trojúhelníky (warp + atomicAdd)</text>
+<rect x="720" y="564" width="320" height="74" rx="6" fill="#e9f6ee" stroke="#2f8a55" stroke-width="1.4"/>
+<text x="730" y="583" font-weight="700" font-size="13">kSmallPrepass → kRasterPrepass</text>
+<text x="730" y="601" font-size="11.5">vlákno/trojúhelník: malý (≤ 16×16 px, celý v pohledu)</text>
+<text x="730" y="616" font-size="11.5">zapíše hloubku sám (atomicMinFloat), velký nebo</text>
+<text x="730" y="631" font-size="11.5">ořezávaný → seznam; blok 16×8 kreslí seznam</text>
+<rect x="720" y="656" width="320" height="74" rx="6" fill="#e9f6ee" stroke="#2f8a55" stroke-width="1.4"/>
+<text x="730" y="675" font-weight="700" font-size="13">kSmallShade / kRasterShade&lt;Shader&gt;</text>
+<text x="730" y="693" font-size="11.5">tytéž dvě cesty; barva jen tam, kde se z</text>
+<text x="730" y="708" font-size="11.5">BITOVĚ rovná uložené hloubce; shader je</text>
+<text x="730" y="723" font-size="11.5">šablona (sdílený kód s DIB, GLIB_HD)</text>
+<rect x="720" y="748" width="320" height="60" rx="6" fill="#e9f6ee" stroke="#2f8a55" stroke-width="1.4"/>
+<text x="730" y="767" font-weight="700" font-size="13">Ostatní kernely</text>
+<text x="730" y="785" font-size="11.5">kWireframe (drát: místo prepass/shade v dávce),</text>
+<text x="730" y="800" font-size="11.5">kLines (osy), kFill32 (clear), kDepthToGray</text>
+<line x1="880" y1="484" x2="880" y2="502" stroke="#444" stroke-width="1.4" marker-end="url(#a)"/>
+<line x1="880" y1="546" x2="880" y2="564" stroke="#444" stroke-width="1.4" marker-end="url(#a)"/>
+<line x1="880" y1="638" x2="880" y2="656" stroke="#444" stroke-width="1.4" marker-end="url(#a)"/>
+<rect x="430" y="564" width="240" height="104" rx="6" fill="#fdf3e1" stroke="#b9822b" stroke-width="1.4"/>
+<text x="440" y="583" font-weight="700" font-size="13">Framebuffer + hloubka</text>
+<text x="440" y="601" font-size="11.5">target okna: d_pixels (ARGB)</text>
+<text x="440" y="616" font-size="11.5">hloubka: float, clear = +1,</text>
+<text x="440" y="631" font-size="11.5">menší vyhrává</text>
+<text x="440" y="646" font-size="11.5">seznam velkých: hlavní + záložní</text>
+<text x="440" y="661" font-size="11.5">(nic se nezahodí)</text>
+<line x1="720" y1="610" x2="670" y2="610" stroke="#444" stroke-width="1.4" marker-end="url(#a)"/><text x="701.0" y="606.0" font-size="11" fill="#333">z</text>
+<line x1="720" y1="690" x2="670" y2="640" stroke="#444" stroke-width="1.4" marker-end="url(#a)"/><text x="665.0" y="679.0" font-size="11" fill="#333">barva</text>
+<rect x="20" y="840" width="360" height="92" rx="6" fill="#e8f0fb" stroke="#3d6fb5" stroke-width="1.4"/>
+<text x="30" y="859" font-weight="700" font-size="13">4 · present</text>
+<text x="30" y="877" font-size="11.5">flushDraws, pak cudaMemcpyAsync D2H do pinned RAM,</text>
+<text x="30" y="892" font-size="11.5">cudaStreamSynchronize – tvrdé čekání snímku,</text>
+<text x="30" y="907" font-size="11.5">SetDIBitsToDevice do okna (GDI)</text>
+<rect x="430" y="840" width="240" height="92" rx="6" fill="#fdf3e1" stroke="#b9822b" stroke-width="1.4"/>
+<text x="440" y="859" font-weight="700" font-size="13">h_present – pinned RAM</text>
+<text x="440" y="877" font-size="11.5">obraz snímku pro GDI</text>
+<line x1="550" y1="668" x2="550" y2="840" stroke="#444" stroke-width="1.4" marker-end="url(#a)"/><text x="558.0" y="754.0" font-size="11" fill="#333">D2H</text>
+<line x1="430" y1="900" x2="380" y2="900" stroke="#444" stroke-width="1.4" marker-end="url(#a)"/>
+<rect x="720" y="840" width="320" height="92" rx="6" fill="#e9f6ee" stroke="#2f8a55" stroke-width="1.4"/>
+<text x="730" y="859" font-weight="700" font-size="13">Pořadí = pořadí na streamu</text>
+<text x="730" y="877" font-size="11.5">kreslení jede na jednom streamu, takže zachycení</text>
+<text x="730" y="892" font-size="11.5">čtené příštím snímkem nepotřebuje sync;</text>
+<text x="730" y="907" font-size="11.5">~10 operací GPU za snímek (Tatry, 270 kusů)</text>
+<rect x="20" y="520" width="360" height="120" rx="6" fill="#f1ecfa" stroke="#7553b0" stroke-width="1.4"/>
+<text x="30" y="539" font-weight="700" font-size="13">Streamování textur (pracovní vlákno)</text>
+<text x="30" y="557" font-size="11.5">TextureUploaderCUDA: vlastní neblokující stream,</text>
+<text x="30" y="572" font-size="11.5">cudaMallocAsync + cudaMemcpyAsync RIP úrovní,</text>
+<text x="30" y="587" font-size="11.5">cudaEventRecord „hotovo“;</text>
+<text x="30" y="602" font-size="11.5">render vlákno: status() = cudaEventQuery (bez čekání),</text>
+<text x="30" y="617" font-size="11.5">textureAttach převezme ukazatele (O(1)),</text>
+<text x="30" y="632" font-size="11.5">uvolnění cudaFreeAsync na kreslicím streamu</text>
+<polyline points="380,560 420,560 420,120 430,120" fill="none" stroke="#7553b0" stroke-width="1.4" stroke-dasharray="4 3" marker-end="url(#a)"/>
+<text x="424" y="150" font-size="11" fill="#7553b0">obsah místa</text>
+</svg>
+</div>
+<ol>
+  <li><b>Assety:</b> geometrie všech meshů se složí do velkých polí na GPU (nahrají se líně, před prvním kreslením po registraci) (<code>dPositions</code>, <code>dUVs</code>, <code>dIndices</code>); mesh je jen rozsah v nich (<code>meshRanges[handle]</code>). Statická textura dostane target a RIP-mapu (filtrační úrovně) na GPU.</li>
+  <li><b>Přehrání draw listu:</b> každá instance se stane řádkem <code>DrawEntryCUDA</code> v pinned aréně: matice, barva, ukazatele do polí meshe, počty vrcholů a trojúhelníků, prefixy <code>vertexBase</code> / <code>triBase</code> v dávce, textura a světlo.</li>
+  <li><b>Dávka:</b> řádky se stejným targetem, viewportem, shaderem a druhem výplně tvoří jednu dávku – slučují se jen plné výplně s hloubkovým bufferem (o viditelnosti pak rozhoduje hloubka). Každá jiná operace zařízení napřed dávku odešle (<code>flushDraws</code>, kontrakt odložení u tabulky v <code>DeviceCUDA.h</code>).</li>
+  <li><b>Kernely dávky</b> (<code>cudaLaunchDrawBatch</code>): <code>kVertexTransform</code> – vlákno na vrchol, svůj řádek najde binárním vyhledáním v prefixech; pak hloubka ve dvou průchodech: <code>kSmallPrepass</code> / <code>kRasterPrepass</code> zapíší minimum hloubky (<code>atomicMinFloat</code>), <code>kSmallShade</code> / <code>kRasterShade</code> zapíší barvu jen tam, kde je hloubka bitově rovná uložené. Malý trojúhelník (do 16 × 16 px, celý v pohledu) kreslí jedno vlákno, velký nebo ořezávaný jde do seznamu, který kreslí bloky 16 × 8 vláken (jeden blok na 16 dlaždic obálky, nejvýš 64; ořezávaný dostane pevně 16 bloků, protože obálku zná až po ořezu). <code>kVertexTransform</code> ukládá i obrazovkovou pozici a z, se kterými rasterizace počítá. Drát (<code>kWireframe</code>) jde místo hloubkových průchodů; bez hloubkového bufferu se prepass vynechá.</li>
+  <li><b>Present:</b> obraz framebufferu se zkopíruje do pinned RAM, stream se synchronizuje a GDI ho vykreslí do okna.</li>
+</ol>
+<div class="box why"><span class="t">Proč dvě cesty výplně (2026-12-09)</span>
+  <p>Probuzený blok je drahý (ořez, příprava, tři <code>__syncthreads</code> pro 128 vláken) a dřívější „blok na každý trojúhelník“ ho platil i za trojúhelník o pár pixelech – čas GPU šel s počtem trojúhelníků terénu v záběru (0,95–3,3 ms jen terén při 1920 × 1000) a snímky míjely kompozici. Po rozdělení podle velikosti (Debug, měřítko 8, vsync, 50 s jízdy, 1920 × 1000): práce na snímek 3,64 ms průměr / 7,24 max → 2,33 / 3,92, minuté kompozice 584 z 9 900 → 1 z 10 500. Víc dílů na trojúhelník zpomalovalo úměrně; bloky musí sledovat plochu.</p>
+  <p>Když hlavní seznam velkých (131 072 položek + jedna na každý trojúhelník dávky) přeteče, jde trojúhelník jednou položkou do záložního seznamu, který má místo pro každý trojúhelník dávky: kreslí se pomaleji, ale nic se nezahodí.</p>
+</div>
+
+<p>Streamované textury nahrává <b>pracovní vlákno</b> na vlastním streamu (alokace razená streamem, kopie, událost); render vlákno se jen bez čekání zeptá, jestli je kopie hotová, a převezme ukazatele (<a href="../api/streamovani-textur.html">Streamování textur</a>).</p>
+
+<h2>Meze a odchylky</h2>
+<div class="box note"><span class="t">Vědomé odchylky proti DIB</span>
+  <p>Rasterizace není bitově shodná s DIB (zaokrouhlení <code>__float2int_rn</code>, přímé vyhodnocení hran) – porovnává se vizuálně, ne po bitech. Barevné závody u drátu a u výplní bez hloubky v rámci jednoho vykreslení; shoda hloubky dvou sloučených vykreslení se rozhoduje náhodně. Nikdy <code>--use_fast_math</code> – rozbilo by bitovou rovnost hloubky (díry v obraze).</p>
+</div>
+<div class="box bad"><span class="t">Známé problémy</span>
+  <p>Selhání alokace targetu na GPU nechá target rozbitý místo zachování starého (<code>Chyba-14</code>); CUDA kód ještě hlásí přes <code>printf</code>, ne <code>Core::Log</code> (<code>Chyba-13</code>). Rasterizační cesty nemají automatický test (<code>Test-8</code>).</p>
+</div>
+
+<h2>Kde v kódu</h2>
+<table>
+  <tr><th>Soubor</th><th>Co v něm je</th></tr>
+  <tr><td><code>GLibpp/src/Engine/Render/Backend/CUDA/DeviceCUDA.h</code></td><td>Zařízení: residency, tabulka vykreslení a dávky (<code>PendingBatch</code>, <code>flushDraws</code>), present, streamované textury.</td></tr>
+  <tr><td><code>GLibpp/src/Engine/Render/Backend/CUDA/RasterizerCUDA.h</code>, <code>.cu</code></td><td><code>DrawEntryCUDA</code>, parametry dávky, všechny kernely a <code>cudaLaunchDrawBatch</code>.</td></tr>
+  <tr><td><code>GLibpp/src/Engine/Render/Backend/CUDA/TextureUploaderCUDA.h</code></td><td>Nahrávač streamovaných textur.</td></tr>
+  <tr><td><code>GLibpp/src/Engine/Render/Backend/DIB/Shaders/</code></td><td>Shadery sdílené s DIB (<code>GLIB_HD</code>).</td></tr>
+  <tr><td><code>.claude/rules/backend-cuda.md</code></td><td>Podrobnosti, měření a historie rozhodnutí.</td></tr>
+  <tr><td>Schéma aplikace</td><td>Rozhraní zařízení: <a href="../schema/aplikace.html#p6-devicebase">6 · API → DeviceBase</a>, <a href="../schema/aplikace.html#p6-cuda">DeviceCUDA</a>.</td></tr>
+</table>
+
+</div>
+</body>
+</html>
