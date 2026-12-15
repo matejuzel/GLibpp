@@ -8,9 +8,9 @@
 //   <kus>.glmesh     sit kusu s UV (osy enginu: X vychod, Y vyska, Z -sever,
 //                    metry); <kus>.obj totez textove, pouzije se bez .glmesh
 //   <kus>_r4.jpg     zakladni ortofoto kusu (4 m/px, vzdy v pameti; bez nej <kus>.jpg)
-//   <kus>.jpg,       kvalitnejsi ortofoto (2, 1 a 0,5 m/px, tools/ortho_detail.py)
-//   <kus>_r1.jpg,
-//   <kus>_r05.jpg    - streamuje se jen pro kusy blizko kamery (kDetailLevels)
+//   <kus>.jpg, <kus>_r1.jpg, <kus>_r05.jpg, <kus>_r025.jpg
+//                    kvalitnejsi ortofoto (2, 1, 0,5 a 0,25 m/px, tools/ortho_detail.py)
+//                    - streamuje se jen pro kusy blizko kamery (kDetailLevels)
 //   vysky.txt        hruba vyskova mrizka, aby kamera neprosla terenem
 // Urovne detailu: kus blizko kamery (nejblizsi bod kusu do 1,5 km, zpet nad
 // 2,1 km; --lod-blizko <m>) se kresli
@@ -40,7 +40,8 @@
 //   T                  zastavit / pustit cas
 //   L                  ladici pohled dokola: urovne site (vzdalene kusy cervene,
 //                      bez textury) -> kvalita textur (4 m/px modre, 2 m/px
-//                      tyrkysove, 1 m/px zelene, 0,5 m/px zlute - co je
+//                      tyrkysove, 1 m/px zelene, 0,5 m/px zlute, 0,25 m/px
+//                      oranzove - co je
 //                      opravdu nahrane) -> vypnuto
 //   num 4 / num 6      cas rucne zpet / dopredu (stisk 10 min, drzeni dele nez
 //                      0,3 s 2 h za sekundu) - zaroven cas zastavi, T ho zase pusti; bez
@@ -156,6 +157,7 @@ namespace {
         { "",     3000.0f, 3600.0f, 64 },   // 2 m/px (~25 MB na kus)
         { "_r1",  1000.0f, 1400.0f, 16 },   // 1 m/px
         { "_r05",  400.0f,  600.0f,  4 },   // 0,5 m/px
+        { "_r025", 150.0f,  250.0f,  2 },   // 0,25 m/px (~1,3 GB na kus i s urovnemi)
     };
     constexpr size_t kDetailLevelCount = sizeof(kDetailLevels) / sizeof(kDetailLevels[0]);
 
@@ -163,10 +165,10 @@ namespace {
 
     // Ladici odstiny kvalit textur (DebugView::Textures): zakladni 4 m/px
     // modra, pak podle kDetailLevels 2 m/px tyrkysova, 1 m/px zelena,
-    // 0,5 m/px zluta. Odstin
+    // 0,5 m/px zluta, 0,25 m/px oranzova. Odstin
     // dava engine podle textury, kterou opravdu kresli (ne podle pozadavku).
     constexpr uint32_t kBaseTint = 0xFF7090FFu;
-    constexpr uint32_t kDetailTints[] = { 0xFF60E0E0u, 0xFF70FF70u, 0xFFFFF050u };
+    constexpr uint32_t kDetailTints[] = { 0xFF60E0E0u, 0xFF70FF70u, 0xFFFFF050u, 0xFFFF9040u };
     static_assert(std::size(kDetailTints) == kDetailLevelCount, "odstin pro kazdou kvalitu");
 
     // Stav sveta: kamera a jeji rychlost. Kopiruje se pri publikovani i

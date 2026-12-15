@@ -326,6 +326,7 @@ Věci, které se zvažovaly a zatím se dělat nemají. Vrátit se k nim má smy
 | 2026-12-15 | Nálezy revize Streaming-12: selhání načtení se ohlásí logice (třetí fronta) a místo jde po odstupu znovu načíst; selhání vždy místo vyprázdní; Tatry říkají žádané stavy každý krok (bez vlastní masky); výkonové nálezy do Streaming-13 | Revize glib-reviewer |
 | 2026-12-15 | Tatry: základní textura 4 m/px, 2 m/px se streamuje (do 3 km); ladicí odstín kvality textur (L); přidána Streaming-14 (0,25 / 0,125 m/px nejblíž, menší kusy) | Vlastník: snížit nároky, vidět kvalitu, ještě lepší textury |
 | 2026-12-15 | Commit `735f4d1` – Streaming-13: nahrání streamované textury mimo render vlákno (nahrávač zařízení, CUDA vlastní stream); render vlákno 3–43 ms → 0,0 ms na texturu | Vlastník: časté mikroškuby; změřeno před a po |
+| 2026-12-15 | Tatry: pátá kvalita textur 0,25 m/px (pod 150 m, nejvýš 2 kusy, ~1,3 GB na kus na GPU); textury sady jsou hardlinky do pyramidy terrainviews (uvolněno ~9,5 GB) | Vlastník: ještě lepší textura nejblíž; šetřit místo |
 
 ## Jak backlog udržovat
 
