@@ -302,6 +302,27 @@ namespace GLibpp::Render {
             return false;
         }
 
+        // textureAttach zapoji do mista texturu, kterou uz nahral nahravac
+        // zarizeni mimo render vlakno (TextureUpload.h, Streaming-13) - bez
+        // kopirovani; stary obsah uvolni. Jen zarizeni s vlastnim nahravacem
+        // (Device::TextureUploader) ho implementuje (textureAttachImpl);
+        // zarizeni bez nej dostane obsah pres textureStream. Kontrakt a
+        // hlaseni selhani jako u textureStream.
+        template <typename Staged>
+        bool textureAttach(Assets::TextureHandle h, Staged&& staged) noexcept
+        {
+            try {
+                if (static_cast<DerivedDevice*>(this)->textureAttachImpl(h, std::move(staged))) {
+                    streamFailing = false;
+                    return true;
+                }
+                reportRuntimeFailure(streamFailing, "textureAttach", "zarizeni texturu nezapojilo");
+            }
+            catch (const std::exception& e) { reportRuntimeFailure(streamFailing, "textureAttach", e.what()); }
+            catch (...) { reportRuntimeFailure(streamFailing, "textureAttach", "neznama vyjimka"); }
+            return false;
+        }
+
         // uvolni obsah mista; misto bez obsahu se nemeni
         void textureEvict(Assets::TextureHandle h) noexcept
         {

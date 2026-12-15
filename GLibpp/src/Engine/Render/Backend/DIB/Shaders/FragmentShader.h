@@ -59,7 +59,7 @@ namespace GLibpp::Render {
         uint32_t textureWidth;
         uint32_t textureHeight;
 
-        // Filtracni urovne (RIP-map, viz RipMapDIB.h): tabulka offsetu do
+        // Filtracni urovne (RIP-map, viz RipMap.h): tabulka offsetu do
         // texture[] indexovana [j * levelsU + i], kde i puli sirku a j vysku.
         // Textura bez urovni (dynamicka - plni ji rendering) ma levelsU ==
         // levelsV == 1 a jediny nulovy offset, takze sampler nevetvi.
@@ -73,6 +73,10 @@ namespace GLibpp::Render {
         float lightX = 0.0f;
         float lightY = 0.0f;
         float lightZ = 1.0f;
+
+        // Ladici odstin textury (DeviceContext::textureTint): ARGB nasobic
+        // vysledne barvy; 0xFFFFFFFF = bez odstinu. Pouziva TexturedLit.
+        uint32_t tint = 0xFFFFFFFFu;
     };
 
     // ---- pomocna matematika samplovani (spolecna vic shaderum) ----

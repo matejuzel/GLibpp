@@ -343,6 +343,7 @@ namespace GLibpp::Render {
                 if (!(t == Assets::TEXTURE_HANDLE_INVALID) && !r.resources.textureIsValid(t)) [[unlikely]] {
                     r.misuse(SubmitMisuse::UnknownTexture, t);
                     r.ctx.texture = Assets::TEXTURE_HANDLE_INVALID;
+                    r.ctx.textureTint = 0xFFFFFFFFu;
                     return;
                 }
                 // streamovane misto, ktere v zarizeni jeste (nebo uz) nema
@@ -351,6 +352,7 @@ namespace GLibpp::Render {
                 while (r.resources.textureIsStreamed(t) && !r.device.textureResident(t)) [[unlikely]]
                     t = r.resources.textureFallback(t);
                 r.ctx.texture = t;
+                r.ctx.textureTint = c.texture.debugTint ? r.resources.textureDebugTint(t) : 0xFFFFFFFFu;
             }
 
             // Kam zachyceni kopiruje: obraz textury v zarizeni, dorovnany na

@@ -20,6 +20,7 @@
 #include "RasterizerCUDA.h"
 #include "RipMap.h"   // host buildRipMap - urovne se stavi na CPU a nahravaji
 #include "CudaUtil.h"
+#include "TextureUploaderCUDA.h"
 #include "WindowWin32.h"
 
 #include <cuda_runtime_api.h>
@@ -153,6 +154,9 @@ namespace GLibpp::Render {
         // programu poznat, ktery backend opravdu bezi (volba pri startu,
         // Host::runWithBackend; musi souhlasit s Host::backendName)
         static constexpr const char* kBackendName = "CUDA";
+
+        // nahravac streamovanych textur mimo render vlakno (TextureUpload.h)
+        using TextureUploader = TextureUploaderCUDA;
 
 
         DeviceCUDA(Platform::WindowWin32& window)
@@ -437,7 +441,17 @@ namespace GLibpp::Render {
             if (ctx.texture.index < registry.textureRefs.size())
             {
                 const auto& ref = registry.textureRefs[ctx.texture.index];
-                if (ref.valid && ref.generation == ctx.texture.generation
+                if (ref.valid && ref.generation == ctx.texture.generation && ref.streamed)
+                {
+                    // streamovane misto: jen RIP (Streaming-13)
+                    tmpl.textureW = ref.width;
+                    tmpl.textureH = ref.height;
+                    tmpl.texture = ref.dRipTexels;
+                    tmpl.levelOffsets = ref.dRipOffsets;
+                    tmpl.levelsU = ref.levelsU;
+                    tmpl.levelsV = ref.levelsV;
+                }
+                else if (ref.valid && ref.generation == ctx.texture.generation
                     && registry.targets.isValid(ref.target))
                 {
                     Target& tex = registry.targets.get(ref.target);
@@ -469,6 +483,7 @@ namespace GLibpp::Render {
 
             // smer ke svetlu ve view space (SetLight; jinak od kamery)
             ctx.lightDirectionView(tmpl.lightX, tmpl.lightY, tmpl.lightZ);
+            tmpl.tint = ctx.textureTint;
 
             // statistika: odeslane trojuhelniky zna hostitel, vykreslene
             // spocita GPU (kCountVisible) a present je precte
@@ -841,68 +856,52 @@ namespace GLibpp::Render {
             }
         }
 
-        // ---- streamovane textury (DeviceBase::textureStream, Streaming-12) ----
-        // Obsah mista: novy texture target + RIP urovne na GPU, stary obsah
-        // se uvolni. Vola se jen mezi snimky (po synchronizaci v present),
-        // takze nic na GPU uz stary obsah necte; cudaFree navic ceka na
-        // zarizeni. Kopie jsou synchronni - zdroj je docasny (PreparedTexture
-        // zanikne po navratu).
-        bool textureStreamImpl(Assets::TextureHandle h, PreparedTexture&& texture)
+        // ---- streamovane textury (DeviceBase::textureAttach, Streaming-13) ----
+        // Obsah mista nahral nahravac (TextureUploaderCUDA) na pracovnim
+        // vlakne; tady se jen prevezmou ukazatele - O(1), bez kopie a bez
+        // synchronizace. Vola se jen mezi snimky a az status() rekl Ready
+        // (kopie dobehla). Stary obsah se uvolni razene streamem.
+        bool textureAttachImpl(Assets::TextureHandle h, StagedTextureCUDA&& staged)
         {
-            if (deviceBroken || !texture.data.isValid()) return false;
+            if (deviceBroken) return false;
             if (!flushDraws()) return false;   // kontrakt odlozeni: pred zmenou residency
             textureEvictImpl(h);
 
             if (registry.textureRefs.size() <= h.index)
                 registry.textureRefs.resize(h.index + 1);
 
-            const TargetHandle t = targetCreateImpl(RenderTargetDescriptor::Texture(texture.data.width, texture.data.height));
-            Target& target = registry.targets.get(t);
-            if (target.broken || !target.d_pixels
-                || !cudaCheck(cudaMemcpy(target.d_pixels, texture.data.pixels.data(),
-                       texture.data.pixels.size() * sizeof(uint32_t), cudaMemcpyHostToDevice), "streamovana textura upload"))
-            {
-                registry.targets.remove(t);
-                return false;
-            }
-
             auto& ref = registry.textureRefs[h.index];
-            ref.target = t;
+            ref = {};
             ref.generation = h.generation;
             ref.valid = true;
-
-            const RipLevels& rip = texture.levels;
-            if (!rip.empty())
-            {
-                void* pt = nullptr;
-                void* po = nullptr;
-                const bool ok =
-                    cudaCheck(cudaMalloc(&pt, rip.texels.size() * sizeof(uint32_t)), "streamovana textura: RIP cudaMalloc")
-                    && cudaCheck(cudaMalloc(&po, rip.offsets.size() * sizeof(uint32_t)), "streamovana textura: RIP offsety cudaMalloc")
-                    && cudaCheck(cudaMemcpy(pt, rip.texels.data(), rip.texels.size() * sizeof(uint32_t), cudaMemcpyHostToDevice), "streamovana textura: RIP upload")
-                    && cudaCheck(cudaMemcpy(po, rip.offsets.data(), rip.offsets.size() * sizeof(uint32_t), cudaMemcpyHostToDevice), "streamovana textura: RIP offsety upload");
-                if (!ok) {
-                    // bez urovni - sampler pojede na urovni 0 targetu (jako pri startu)
-                    if (pt) cudaFree(pt);
-                    if (po) cudaFree(po);
-                    return true;
-                }
-                ref.dRipTexels = static_cast<uint32_t*>(pt);
-                ref.dRipOffsets = static_cast<uint32_t*>(po);
-                ref.levelsU = rip.levelsU;
-                ref.levelsV = rip.levelsV;
-            }
+            ref.streamed = true;
+            ref.width = staged.width;
+            ref.height = staged.height;
+            ref.dRipTexels = staged.texels;
+            ref.dRipOffsets = staged.offsets;
+            ref.levelsU = staged.levelsU;
+            ref.levelsV = staged.levelsV;
+            staged.disown();
             return true;
         }
 
+        // Uvolni obsah mista. Streamovane: cudaFreeAsync na kreslicim streamu -
+        // az po vsem, co uz je na nem zarazene (otevrena davka se nejdriv
+        // posle), a bez zastaveni zarizeni.
         void textureEvictImpl(Assets::TextureHandle h) noexcept
         {
             if (!textureResidentImpl(h)) return;
             flushDraws();   // kontrakt odlozeni: zadna davka nesmi mirit do uvolnene pameti
             auto& ref = registry.textureRefs[h.index];
-            if (ref.dRipTexels) cudaFree(ref.dRipTexels);
-            if (ref.dRipOffsets) cudaFree(ref.dRipOffsets);
-            registry.targets.remove(ref.target);
+            if (ref.streamed) {
+                if (ref.dRipTexels) cudaFreeAsync(ref.dRipTexels, stream);
+                if (ref.dRipOffsets) cudaFreeAsync(ref.dRipOffsets, stream);
+            }
+            else {
+                if (ref.dRipTexels) cudaFree(ref.dRipTexels);
+                if (ref.dRipOffsets) cudaFree(ref.dRipOffsets);
+                registry.targets.remove(ref.target);
+            }
             ref = {};
         }
 
@@ -910,7 +909,8 @@ namespace GLibpp::Render {
         {
             if (h.index >= registry.textureRefs.size()) return false;
             const auto& ref = registry.textureRefs[h.index];
-            return ref.valid && ref.generation == h.generation && registry.targets.isValid(ref.target);
+            return ref.valid && ref.generation == h.generation
+                && (ref.streamed || registry.targets.isValid(ref.target));
         }
 
         // resolvuje TextureHandle na residency target (protejsek DIB) -

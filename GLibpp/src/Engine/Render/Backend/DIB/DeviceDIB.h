@@ -394,6 +394,7 @@ namespace GLibpp::Render {
             };
             // smer ke svetlu ve view space (SetLight; jinak od kamery)
             ctx.lightDirectionView(uniforms.lightX, uniforms.lightY, uniforms.lightZ);
+            uniforms.tint = ctx.textureTint;
 
             // statistika trojuhelniku (FrameStats.h): lokalne, do clenu jednou za draw
             uint64_t statSubmitted = 0;
@@ -833,7 +834,7 @@ namespace GLibpp::Render {
 
             // filtracni urovne pro staticke assety; dynamicke textury (capture,
             // render-to-texture) je nemaji - po prvnim framu by lhaly.
-            // Pamet: cela tabulka je ~4x zdrojovy obrazek (viz RipMapDIB.h)
+            // Pamet: cela tabulka je ~4x zdrojovy obrazek (viz RipMap.h)
             if (!texture.dynamic)
                 ref.rip = buildRipMap(texture.pixels.data(), texture.width, texture.height);
         }

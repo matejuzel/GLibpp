@@ -1,17 +1,18 @@
 ﻿#pragma once
 
 #include "PreparedTexture.h"
+#include "TextureUpload.h"
 #include "ResourceManager.h"
 #include "ResourceHandles.h"
 #include "SpscQueue.h"
 #include "Contract.h"
 #include "Log.h"
 
-#include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <exception>
 #include <functional>
+#include <optional>
 #include <semaphore>
 #include <stdexcept>
 #include <string>
@@ -20,64 +21,112 @@
 
 namespace GLibpp::Render {
 
-    // Streamovani textur (backlog Streaming-12): obsah mist, ktera hra
-    // zaregistrovala v setup (ResourceManager::textureRegisterStreamed), se
-    // za behu nahrava a uvolnuje. Cela cesta je jeden smer pres tri vlakna:
+    // Streamovani textur (backlog Streaming-12, Streaming-13): obsah mist,
+    // ktera hra zaregistrovala v setup (ResourceManager::textureRegisterStreamed),
+    // se za behu nahrava a uvolnuje. Dve tridy: TextureStreaming je strana
+    // logiky (nezavisla na zarizeni - hra ji dostava v LogicStep), a
+    // TextureStreamer<Device> (nize) pracovni a render vlakno. Cesta vede pres
+    // tri vlakna jednim smerem:
     //
-    //   vlakno logiky   load / release        (hra, Host::LogicStep::textures)
+    //   vlakno logiky   beginStep, load, release   (hra, Host::LogicStep::textures)
     //        |  fronta pozadavku
-    //   pracovni vlakno workOne               (cteni a dekodovani souboru,
-    //        |  fronta vysledku                stavba filtracnich urovni)
-    //   render vlakno   applyResults(device)  (nahrani / uvolneni v zarizeni
-    //                                          mezi snimky, s rozpoctem)
+    //   pracovni vlakno TextureStreamer::workOne   (cteni a dekodovani souboru,
+    //        |  fronta vysledku                     filtracni urovne, nahrani do
+    //        |                                      zarizeni nahravacem - TextureUpload.h)
+    //   render vlakno   TextureStreamer::applyResults(device)
+    //        |  fronta selhani                     (zapojeni nahraneho / uvolneni
+    //        |                                      mezi snimky, bez cekani)
+    //   vlakno logiky   beginStep                  (selhani -> misto znovu nacitatelne)
     //
-    // Jedna cesta v jednom smeru drzi poradi: "nacti" a "pust" tehoz mista
-    // dorazi do zarizeni v poradi, v jakem je hra rekla. Zadne vlakno na
-    // jine neceka - logika ani vykreslovani nikdy (plna fronta = "zkus
-    // pristi krok"), pracovni vlakno jen samo na sebe (spi, kdyz neni prace).
+    // Pozadavky tehoz mista dorazi do zarizeni v poradi, v jakem je hra
+    // rekla. Zadne vlakno na jine neceka - logika ani vykreslovani nikdy
+    // (plna fronta = "zkus pristi krok"), pracovni vlakno jen samo na sebe
+    // (spi, kdyz neni prace).
     //
-    // Dokud misto obsah nema, kresli se jeho nahradni textura (vaze ji
-    // prehravani draw listu, DrawListSubmit.h) - hra se na pripravenost
-    // nepta. Kolik mist ma obsah naraz (pamet), urcuje hra tim, co nacita.
+    // Hra rika, co chce: load opakovane se stejnou cestou je zadarmo (nic se
+    // neposle), takze ho smi volat kazdy krok. Dokud misto obsah nema, kresli
+    // se jeho nahradni textura (vaze ji prehravani draw listu, DrawListSubmit.h)
+    // - na pripravenost se hra nepta. Kolik mist ma obsah naraz (pamet),
+    // urcuje hra tim, co nacita.
     //
-    // Chyby: soubor, ktery nejde nacist, je chyba prostredi za behu - nahlasi
-    // se (Core::Log, varovani) a misto zustane bez obsahu. Volani load /
-    // release s handlem, ktery neni streamovane misto, je chyba programatora
-    // (Core/Contract.h): nahlasi se jednou, Debug assert, Release ho preskoci.
+    // Chyby: soubor, ktery nejde nacist, nebo zarizeni, ktere texturu
+    // nenahraje, je chyba prostredi za behu - nahlasi se (Core::Log), misto
+    // zustane BEZ obsahu (kresli se nahradni, i kdyz predtim melo jiny obsah)
+    // a logika ho po kRetryDelaySteps krocich znovu prijme k nacteni (dalsi
+    // prilezitost; do te doby load vraci false). Volani load / release s
+    // handlem, ktery neni streamovane misto, je chyba programatora
+    // (Core/Contract.h): nahlasi se jednou, Debug assert, Release se preskoci.
+    //
+    // Neslibuje: pozadavek, ktery uz pracovni vlakno zacalo zpracovavat, se
+    // dokonci, i kdyz ho hra mezitim zrusila (nacte se a vzapeti uvolni);
+    // zastaveni programu pocka na rozdelane nacteni (backlog Streaming-13).
     class TextureStreaming {
+        template <typename Device> friend class TextureStreamer;
     public:
 
         // nacte soubor do kanonickych dat; selhani = vyjimka (std::exception)
         using Loader = std::function<Assets::TextureData(const std::string& path)>;
 
-        // kapacita obou front (pozadavky, vysledky)
+        // kapacita kazde ze tri front
         static constexpr size_t kQueueCapacity = 256;
+
+        // po selhani se misto nepujde nacist tolik kroku logiky (~2 s pri
+        // 60 Hz); kazde dalsi selhani v rade odstup zdvojnasobi, nejvys na
+        // kRetryDelaySteps << kRetryMaxDoublings (~1 min) - trvale selhani
+        // (rozbite zarizeni, chybejici soubor) tak nezahlti disk ani hlaseni.
+        // Rada konci, kdyz hra misto pusti (release).
+        static constexpr uint32_t kRetryDelaySteps = 120;
+        static constexpr uint32_t kRetryMaxDoublings = 5;
 
         // resources musi prezit streaming; cist se z nich smi jen
         // streamovana mista a jejich nahradni textury (po setup se nemeni)
         TextureStreaming(const Assets::ResourceManager& resources, Loader loader)
             : resources(resources), loader(std::move(loader)),
-              requests(kQueueCapacity), results(kQueueCapacity)
+              requests(kQueueCapacity), failures(kQueueCapacity)
         {
         }
 
         TextureStreaming(const TextureStreaming&) = delete;
         TextureStreaming& operator=(const TextureStreaming&) = delete;
 
-        // ---- vlakno logiky (hra) ----
+        // ---- vlakno logiky ----
 
-        // Misto ma dostat obsah ze souboru `path`. Opakovane volani se stejnou
-        // cestou, dokud misto nebylo pusteno, nedela nic; jina cesta obsah
-        // vymeni. false = fronta je plna a nic se nezmenilo - hra to zkusi
-        // v pristim kroku (stejne volani).
+        // Na zacatku kazdeho kroku logiky (vola LogicPipeline pred Game::update):
+        // prevezme hlaseni o selhani a odpocita odstup pred dalsim pokusem.
+        void beginStep()
+        {
+            // nejdriv odstup (nove selhani se v kroku, kdy prislo, neodecita)
+            for (Wanted& w : wantedSlots)
+                if (w.retryIn > 0) --w.retryIn;
+
+            Failure f;
+            while (failures.tryPop(f)) {
+                Wanted& w = wanted(f.slot);
+                // selhani starsiho pozadavku nerusi novejsi (hra mezitim rekla jinak)
+                if (w.loaded && w.seq == f.seq) {
+                    w.loaded = false;
+                    w.path.clear();
+                    w.retryIn = kRetryDelaySteps << (w.failStreak < kRetryMaxDoublings ? w.failStreak : kRetryMaxDoublings);
+                    ++w.failStreak;
+                }
+            }
+        }
+
+        // Misto ma dostat obsah ze souboru `path`. Stejne volani znovu (dokud
+        // misto nebylo pusteno a nacteni neselhalo) nic neposle a vrati true;
+        // jina cesta obsah vymeni. false = nic se nezmenilo - fronta je plna,
+        // nebo misto ceka na dalsi pokus po selhani; hra to zkusi v pristim
+        // kroku (stejne volani).
         bool load(Assets::TextureHandle slot, const std::string& path)
         {
             if (!checkSlot(slot, "load")) return false;
             Wanted& w = wanted(slot);
             if (w.loaded && w.path == path) return true;
+            if (w.retryIn > 0) return false;
 
-            Request rq{ slot, true, path };
+            Request rq{ slot, true, w.seq + 1, path };
             if (!requests.tryPush(rq)) return false;
+            w.seq += 1;
             w.loaded = true;
             w.path = path;
             workAvailable.release();
@@ -85,73 +134,35 @@ namespace GLibpp::Render {
         }
 
         // Misto ma obsah pustit (kresli se zase nahradni textura). Misto bez
-        // obsahu se nemeni. false = fronta je plna, zkusit v pristim kroku.
+        // obsahu se nemeni a vrati true. false = fronta je plna, nic se
+        // nezmenilo - zkusit v pristim kroku.
         bool release(Assets::TextureHandle slot)
         {
             if (!checkSlot(slot, "release")) return false;
             Wanted& w = wanted(slot);
+            w.failStreak = 0;   // hra misto pustila - rada selhani konci
             if (!w.loaded) return true;
 
-            Request rq{ slot, false, {} };
+            Request rq{ slot, false, w.seq + 1, {} };
             if (!requests.tryPush(rq)) return false;
+            w.seq += 1;
             w.loaded = false;
             w.path.clear();
             workAvailable.release();
             return true;
         }
 
-        // ma misto podle posledniho load / release obsah dostat? (pohled
-        // logiky - neznamena, ze uz je v zarizeni)
+        // ma misto podle posledniho load / release obsah mit? (pohled logiky -
+        // neznamena, ze uz je v zarizeni; po hlaseni o selhani false)
         bool isLoadRequested(Assets::TextureHandle slot) const
         {
-            if (slot.index >= wantedSlots.size()) return false;
-            const Wanted& w = wantedSlots[slot.index];
-            return w.generation == slot.generation && w.loaded;
+            return slot.index < wantedSlots.size() && wantedSlots[slot.index].loaded;
         }
 
-        // ---- pracovni vlakno ----
-
-        // Zpracuje jeden pozadavek: nacte a pripravi texturu (nebo preda
-        // pusteni) a vysledek posle render vlaknu. false = nebylo co delat
-        // nebo je fronta vysledku plna (vysledek se drzi a posle pristim
-        // volanim). Nikdy nevyhodi.
-        bool workOne() noexcept
-        {
-            if (pendingFull) {
-                if (!results.tryPush(pending)) return false;
-                pendingFull = false;
-            }
-
-            Request rq;
-            if (!requests.tryPop(rq)) return false;
-
-            Result r;
-            r.slot = rq.slot;
-            r.path = std::move(rq.path);
-            if (!rq.load) {
-                r.kind = Result::Kind::Released;
-            }
-            else {
-                try {
-                    Assets::TextureData data = loader ? loader(r.path) : Assets::TextureData{};
-                    if (!data.isValid()) throw std::runtime_error("soubor nedal platnou texturu");
-                    r.texture = prepareTexture(std::move(data));
-                    r.kind = Result::Kind::Loaded;
-                }
-                catch (const std::exception& e) { r.kind = Result::Kind::Failed; r.error = e.what(); }
-                catch (...) { r.kind = Result::Kind::Failed; r.error = "neznama vyjimka"; }
-            }
-
-            if (!results.tryPush(r)) {
-                pending = std::move(r);
-                pendingFull = true;
-            }
-            return true;
-        }
+        // ---- pracovni vlakno (pres TextureStreamer) ----
 
         // Pracovni vlakno spi, dokud logika neposle pozadavek (nebo nevyprsi
-        // timeout - kvuli zastaveni a odlozenemu vysledku). Vola se mezi
-        // workOne, kdyz workOne vratilo false.
+        // timeout - kvuli zastaveni a odlozenemu vysledku).
         void waitForWork(std::chrono::milliseconds timeout) noexcept
         {
             (void)workAvailable.try_acquire_for(timeout);
@@ -160,60 +171,27 @@ namespace GLibpp::Render {
         // Probudi pracovni vlakno (napr. pri zastavovani).
         void wake() noexcept { workAvailable.release(); }
 
-        // ---- render vlakno ----
-
-        // Prevezme hotove vysledky a provede je v zarizeni: nahraje nejvys
-        // `maxUploads` textur (rozpocet snimku), pusteni a chyby nepocita.
-        // Vola se JEN mezi snimky (na zacatku iterace smycky) - kontrakt
-        // DeviceBase::textureStream. Vrati pocet nahranych.
-        template <typename Device>
-        uint32_t applyResults(Device& device, uint32_t maxUploads) noexcept
-        {
-            uint32_t uploads = 0;
-            Result r;
-            while (uploads < maxUploads && results.tryPop(r)) {
-                switch (r.kind) {
-                case Result::Kind::Loaded:
-                    if (device.textureStream(r.slot, std::move(r.texture))) {
-                        ++uploads;
-                        Core::Log::debug("streaming textur: nahrano %s (misto %u)", r.path.c_str(), unsigned(r.slot.index));
-                    }
-                    break;
-                case Result::Kind::Released:
-                    device.textureEvict(r.slot);
-                    Core::Log::debug("streaming textur: uvolneno misto %u", unsigned(r.slot.index));
-                    break;
-                case Result::Kind::Failed:
-                    Core::Log::warning("streaming textur: %s se nenacetl (%s) - kresli se nahradni textura",
-                                       r.path.c_str(), r.error.c_str());
-                    break;
-                }
-                r = Result{};
-            }
-            return uploads;
-        }
-
     private:
 
         struct Request {
             Assets::TextureHandle slot = Assets::TEXTURE_HANDLE_INVALID;
             bool load = false;
+            uint32_t seq = 0;   // poradove cislo pozadavku mista
             std::string path;
         };
 
-        struct Result {
-            enum class Kind : uint8_t { Loaded, Released, Failed };
-            Kind kind = Kind::Released;
+        struct Failure {
             Assets::TextureHandle slot = Assets::TEXTURE_HANDLE_INVALID;
-            std::string path;
-            std::string error;
-            PreparedTexture texture;
+            uint32_t seq = 0;
         };
 
-        // co logika naposledy rekla o miste (jen vlakno logiky)
+        // co logika naposledy rekla o miste (jen vlakno logiky); handly mist
+        // se nikdy nepouziji znovu (textury se neodebiraji)
         struct Wanted {
-            uint32_t generation = 0;
+            uint32_t seq = 0;         // poradove cislo posledniho poslaneho pozadavku
             bool loaded = false;
+            uint32_t retryIn = 0;     // kroku do dalsiho pokusu po selhani
+            uint32_t failStreak = 0;  // selhani v rade (odstup roste), release ji ukonci
             std::string path;
         };
 
@@ -231,26 +209,189 @@ namespace GLibpp::Render {
         Wanted& wanted(Assets::TextureHandle slot)
         {
             if (wantedSlots.size() <= slot.index) wantedSlots.resize(size_t(slot.index) + 1);
-            Wanted& w = wantedSlots[slot.index];
-            if (w.generation != slot.generation) w = Wanted{ slot.generation, false, {} };
-            return w;
+            return wantedSlots[slot.index];
         }
 
         const Assets::ResourceManager& resources;
         Loader loader;
 
         Core::SpscQueue<Request> requests;   // logika -> pracovni vlakno
-        Core::SpscQueue<Result> results;     // pracovni vlakno -> render
+        Core::SpscQueue<Failure> failures;   // render -> logika
 
         // jen vlakno logiky
         std::vector<Wanted> wantedSlots;
         bool misuseReported = false;
 
-        // jen pracovni vlakno: vysledek, ktery se nevesel do plne fronty
-        Result pending;
+        std::counting_semaphore<> workAvailable{ 0 };
+    };
+
+    // Pracovni a render vlakno streamovani pro dane zarizeni. Vlastni ho
+    // hostitel; TextureStreaming i zarizeni (render vlakno) musi byt k
+    // dispozici po celou dobu volani. workOne vola jedine pracovni vlakno,
+    // applyResults jedine render vlakno. Nahravac vznika pri prvnim nahrani
+    // na pracovnim vlakne a zanika s timto objektem - na vlakne hostitele,
+    // az pracovni vlakno skoncilo (kontrakt TextureUpload.h).
+    template <typename Device>
+    class TextureStreamer {
+        using Uploader = typename TextureUploaderOf<Device>::type;
+        using Staged = decltype(std::declval<Uploader&>().stage(std::declval<PreparedTexture&&>()));
+
+    public:
+
+        explicit TextureStreamer(TextureStreaming& streaming)
+            : streaming(streaming), results(TextureStreaming::kQueueCapacity)
+        {
+        }
+
+        TextureStreamer(const TextureStreamer&) = delete;
+        TextureStreamer& operator=(const TextureStreamer&) = delete;
+
+        // ---- pracovni vlakno ----
+
+        // Zpracuje jeden pozadavek: nacte a pripravi texturu, nahraje ji
+        // nahravacem zarizeni (nebo preda pusteni) a vysledek posle render
+        // vlaknu. false = nebylo co delat nebo je fronta vysledku plna
+        // (vysledek se drzi a posle pristim volanim). Nikdy nevyhodi.
+        bool workOne() noexcept
+        {
+            if (pendingFull) {
+                if (!results.tryPush(pending)) return false;
+                pendingFull = false;
+                pending = Result{};
+                return true;   // prace byla odvedena; dalsi pozadavek pristim volanim
+            }
+
+            TextureStreaming::Request rq;
+            if (!streaming.requests.tryPop(rq)) return false;
+
+            Result r;
+            r.slot = rq.slot;
+            r.seq = rq.seq;
+            r.path = std::move(rq.path);
+            if (!rq.load) {
+                r.kind = Result::Kind::Released;
+            }
+            else {
+                try {
+                    Assets::TextureData data = streaming.loader ? streaming.loader(r.path) : Assets::TextureData{};
+                    if (!data.isValid()) throw std::runtime_error("soubor nedal platnou texturu");
+                    PreparedTexture prepared = prepareTexture(std::move(data));
+                    // nahravac vznika az tady, na pracovnim vlakne (kontrakt TextureUpload.h)
+                    if (!uploader) uploader.emplace();
+                    r.staged = uploader->stage(std::move(prepared));
+                    r.kind = Result::Kind::Loaded;
+                }
+                catch (const std::exception& e) { r.kind = Result::Kind::Failed; r.error = e.what(); }
+                catch (...) { r.kind = Result::Kind::Failed; r.error = "neznama vyjimka"; }
+            }
+
+            if (!results.tryPush(r)) {
+                pending = std::move(r);
+                pendingFull = true;
+            }
+            return true;
+        }
+
+        void waitForWork(std::chrono::milliseconds timeout) noexcept { streaming.waitForWork(timeout); }
+        void wake() noexcept { streaming.wake(); }
+
+        // ---- render vlakno ----
+
+        // Provede hotove vysledky v zarizeni v poradi, v jakem prisly: zapoji
+        // nejvys `maxUploads` nahranych textur (rozpocet snimku), pusteni a
+        // selhani se do rozpoctu nepocitaji. Textura, jejiz nahrani jeste
+        // bezi (status Pending), zastavi zpracovani do pristiho volani - na nic
+        // se neceka. Selhani (nenacteny soubor, nepovedene nahrani nebo
+        // zapojeni) misto vyprazdni a ohlasi logice. Vola se JEN mezi snimky
+        // (na zacatku iterace smycky) - kontrakt DeviceBase::textureStream /
+        // textureAttach. Vrati pocet zapojenych.
+        uint32_t applyResults(Device& device, uint32_t maxUploads) noexcept
+        {
+            uint32_t uploads = 0;
+            while (uploads < maxUploads) {
+                if (!heldValid) {
+                    if (!results.tryPop(held)) break;
+                    heldValid = true;
+                }
+                Result& r = held;
+                if (r.kind == Result::Kind::Loaded) {
+                    const StagedStatus status = r.staged.status();
+                    if (status == StagedStatus::Pending) break;   // nahrava se, pristi snimek
+                    if (status == StagedStatus::Failed) {
+                        Core::Log::warning("streaming textur: %s se nenahral do zarizeni (%s) - kresli se nahradni textura, zkusi se znovu",
+                                           r.path.c_str(), r.staged.error());
+                        reportFailure(device, r);
+                    }
+                    else {
+                        // zapojeni stoji render vlakno - hlaseni uvadi dobu
+                        const auto t0 = std::chrono::steady_clock::now();
+                        const bool ok = attachStaged(device, r.slot, std::move(r.staged));
+                        r.staged = Staged{};   // co po zapojeni zbylo, se uvolni taky tady
+                        const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+                        if (ok) {
+                            ++uploads;
+                            Core::Log::debug("streaming textur: zapojeno %s (misto %u) za %.1f ms", r.path.c_str(), unsigned(r.slot.index), ms);
+                        }
+                        else {
+                            // zarizeni selhani nahlasilo samo (DeviceBase)
+                            reportFailure(device, r);
+                        }
+                    }
+                }
+                else if (r.kind == Result::Kind::Released) {
+                    const auto t0 = std::chrono::steady_clock::now();
+                    device.textureEvict(r.slot);
+                    const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+                    Core::Log::debug("streaming textur: uvolneno misto %u za %.1f ms", unsigned(r.slot.index), ms);
+                }
+                else {
+                    Core::Log::warning("streaming textur: %s se nenacetl (%s) - kresli se nahradni textura, zkusi se znovu",
+                                       r.path.c_str(), r.error.c_str());
+                    reportFailure(device, r);
+                }
+                held = Result{};
+                heldValid = false;
+            }
+            return uploads;
+        }
+
+    private:
+
+        struct Result {
+            enum class Kind : uint8_t { Loaded, Released, Failed };
+            Kind kind = Kind::Released;
+            Assets::TextureHandle slot = Assets::TEXTURE_HANDLE_INVALID;
+            uint32_t seq = 0;
+            std::string path;
+            std::string error;
+            Staged staged;
+        };
+
+        // selhani: misto bez obsahu (i kdyby melo stary) a zprava logice
+        void reportFailure(Device& device, const Result& r) noexcept
+        {
+            device.textureEvict(r.slot);
+            // plna fronta selhani (logika nestiha): misto pak zustane bez
+            // obsahu, dokud ho hra nepusti a znovu nenacte - nahlasi se
+            if (!streaming.failures.tryPush(TextureStreaming::Failure{ r.slot, r.seq }) && !failureDropReported) {
+                failureDropReported = true;
+                Core::Log::error("streaming textur: fronta selhani je plna - misto %u zustane bez obsahu, dokud ho hra nepusti; dalsi se nehlasi",
+                                 unsigned(r.slot.index));
+            }
+        }
+
+        TextureStreaming& streaming;
+        Core::SpscQueue<Result> results;   // pracovni vlakno -> render
+
+        // jen pracovni vlakno
+        std::optional<Uploader> uploader;
+        Result pending;          // vysledek, ktery se nevesel do plne fronty
         bool pendingFull = false;
 
-        std::counting_semaphore<> workAvailable{ 0 };
+        // jen render vlakno: vysledek, jehoz nahrani jeste bezi
+        Result held;
+        bool heldValid = false;
+        bool failureDropReported = false;
     };
 
 }

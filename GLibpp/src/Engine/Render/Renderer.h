@@ -34,6 +34,7 @@ namespace GLibpp::Render {
     // smycku spousti (hostitel), a musi to prezit Renderer i jeho vlakno -
     // Renderer sam vznika a zanika na render vlakne, takze na nej jine vlakno
     // sahat nemuze.
+    template <typename Device>
     struct RenderLoopControl {
         // stop() z ridiciho vlakna smycku ukonci (i kdyz jeste nezacala);
         // smycka sama vola jen start() a isRunning()
@@ -43,14 +44,16 @@ namespace GLibpp::Render {
         // pozadavek vybere na zacatku dalsiho snimku, posledni vyhrava.
         Core::AtomicMailbox<ResizeRequest> resizeRequest;
 
-        // streamovane textury (Streaming-12): smycka na zacatku snimku
-        // provede hotove nahrani a pusteni (applyResults); nullptr = nic
-        TextureStreaming* textureStreaming = nullptr;
+        // streamovane textury (Streaming-12, -13): smycka na zacatku snimku
+        // zapoji hotove nahrane textury a provede pusteni (applyResults);
+        // nullptr = nic
+        TextureStreamer<Device>* textureStreamer = nullptr;
     };
 
-    // kolik streamovanych textur smi smycka nahrat za jeden snimek: velka
-    // textura je kopie desitek az stovek MB (0,5 m/px blok i s urovnemi
-    // ~320 MB), vic naraz by snimek protahlo
+    // kolik streamovanych textur smi smycka zapojit za jeden snimek. Se
+    // zarizenim, ktere nahrava mimo render vlakno (CUDA), je zapojeni
+    // levne; bez nej (DIB) je to kopie desitek az stovek MB (0,5 m/px blok
+    // ~80 MB), vic naraz by snimek protahlo
     constexpr uint32_t kStreamedUploadsPerFrame = 1;
 
     // Nastaveni vykreslovaci smycky. Plni je aplikace (demo z configu) a
@@ -165,7 +168,7 @@ namespace GLibpp::Render {
         Pipeline pipeline;
 
         // stav behu a pozadavek na zmenu velikosti - vlastni je ten, kdo smycku ridi
-        RenderLoopControl& control;
+        RenderLoopControl<Device>& control;
 
         float logicHz;
 
@@ -182,7 +185,7 @@ namespace GLibpp::Render {
         // vyjimku nehodi (backlog Chyba-14).
         Renderer(Platform::WindowWin32& window, Assets::ResourceManager& resources, const Game& game,
                  SnapshotBuffer& logicStateBuffered, float logicHz,
-                 const RenderSettings& settings, RenderLoopControl& control)
+                 const RenderSettings& settings, RenderLoopControl<Device>& control)
             : device(window)
             , pipeline(device, resources, game, logicStateBuffered, logicHz,
                     window.getClientWidth(), window.getClientHeight())
@@ -242,8 +245,8 @@ namespace GLibpp::Render {
                 // streamovane textury: obsah mist se meni jen tady, mezi
                 // snimky (predchozi skoncil v present) - kontrakt
                 // DeviceBase::textureStream
-                if (control.textureStreaming)
-                    control.textureStreaming->applyResults(device, kStreamedUploadsPerFrame);
+                if (control.textureStreamer)
+                    control.textureStreamer->applyResults(device, kStreamedUploadsPerFrame);
                 // budouci seam pro MESHE vznikle za behu (Streaming-2): stejny
                 // vzor - fronta z logiky (Core::SpscQueue), registrace a nahrani
                 // az tady na render vlakne, mezi snimky

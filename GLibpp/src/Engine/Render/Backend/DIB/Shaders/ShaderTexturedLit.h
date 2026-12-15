@@ -113,7 +113,18 @@ namespace GLibpp::Render {
             const uint32_t ag = ((((texel >> 8) & 0x00FF00FFu) * ctx.intensity8) >> 8) & 0x00FF00FFu;
             const uint32_t rb = (((texel & 0x00FF00FFu) * ctx.intensity8) >> 8) & 0x00FF00FFu;
 
-            return 0xFF000000u | ((ag << 8) & 0x0000FF00u) | (rb & 0x00FF00FFu);
+            const uint32_t lit = 0xFF000000u | ((ag << 8) & 0x0000FF00u) | (rb & 0x00FF00FFu);
+            if (uni.tint == 0xFFFFFFFFu) [[likely]] return lit;
+            return tintARGB(lit, uni.tint);
+        }
+
+        // ladici odstin: kanal * kanal odstinu / 256 (jen R, G, B; alfa 0xFF)
+        static GLIB_HD uint32_t tintARGB(uint32_t c, uint32_t tint) noexcept
+        {
+            const uint32_t r = (((c >> 16) & 0xFFu) * (((tint >> 16) & 0xFFu) + 1u)) >> 8;
+            const uint32_t g = (((c >> 8) & 0xFFu) * (((tint >> 8) & 0xFFu) + 1u)) >> 8;
+            const uint32_t b = ((c & 0xFFu) * ((tint & 0xFFu) + 1u)) >> 8;
+            return 0xFF000000u | (r << 16) | (g << 8) | b;
         }
     };
 

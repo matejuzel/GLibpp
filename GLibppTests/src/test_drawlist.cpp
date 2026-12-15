@@ -107,6 +107,7 @@ namespace {
             Mtx4 viewProjection = Mtx4::Identity();
             Color clearColor = Color::Black();
             float light[3] = { 0.0f, 0.0f, 0.0f };   // smer ke svetlu ve svete
+            uint32_t textureTint = 0xFFFFFFFFu;
         };
 
         struct Call {
@@ -209,6 +210,7 @@ namespace {
             s.viewProjection = ctx.getViewProjection();
             s.clearColor = ctx.clearColor;
             s.light[0] = ctx.lightX; s.light[1] = ctx.lightY; s.light[2] = ctx.lightZ;
+            s.textureTint = ctx.textureTint;
             return s;
         }
 
@@ -1358,6 +1360,26 @@ namespace GLibppTests {
         };
         check(boundTexture(false) == base, "streamovane misto bez obsahu: kresli se jeho nahradni textura");
         check(boundTexture(true) == slot, "streamovane misto s obsahem: kresli se misto samo");
+
+        // ladici odstin: textury, ktera se opravdu kresli (po retezu), jen s priznakem
+        res.textureSetDebugTint(base, 0xFF0000FFu);
+        res.textureSetDebugTint(slot, 0xFF00FF00u);
+        auto drawnTint = [&](bool resident, bool debugTint, TextureHandle bind) {
+            Render::DrawList l(8);
+            l.setTexture(bind, debugTint);
+            l.drawMesh(Mtx4::Identity(), inst);
+            FakeDevice device;
+            if (resident) device.resident.push_back(slot);
+            FakeDevice::Context ctx;
+            MeshDrawItem arena[8];
+            Render::SubmitState reports;
+            Render::submitDrawList(device, ctx, l.begin(), l.end(), res, arena, std::size(arena), reports);
+            for (const Call& c : device.calls) if (c.type == Call::Type::Mesh) return c.state.textureTint;
+            return 0u;
+        };
+        check(drawnTint(false, true, slot) == 0xFF0000FFu, "ladici odstin: misto bez obsahu ma odstin nahradni textury (co se kresli)");
+        check(drawnTint(true, true, slot) == 0xFF00FF00u, "ladici odstin: misto s obsahem ma svuj odstin");
+        check(drawnTint(true, false, slot) == 0xFFFFFFFFu, "ladici odstin: bez priznaku zadny odstin");
 
         // retez kvalit: lepsi misto -> misto -> bezna textura
         const TextureHandle better = res.textureRegisterStreamed(slot);

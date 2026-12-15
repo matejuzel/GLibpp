@@ -84,14 +84,15 @@ namespace GLibpp::Host {
 
     namespace detail {
 
-        // Pracovni vlakno streamovani textur (Render::TextureStreaming::workOne):
+        // Pracovni vlakno streamovani textur (Render::TextureStreamer::workOne):
         // cte a dekoduje soubory a stavi filtracni urovne, takze logika ani
         // vykreslovani na disk necekaji. Nizka priorita. Vlakno vznikne s
         // objektem a v destruktoru se zastavi a pripoji - i kdyz Host::run
         // opousti vyjimka. Spi, kdyz neni prace; workOne nikdy nevyhodi.
+        template <typename Device>
         class TextureStreamingWorker {
         public:
-            explicit TextureStreamingWorker(Render::TextureStreaming& streaming)
+            explicit TextureStreamingWorker(Render::TextureStreamer<Device>& streaming)
                 : streaming(streaming)
                 , thread([this]() {
                       SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
@@ -114,7 +115,7 @@ namespace GLibpp::Host {
             TextureStreamingWorker& operator=(const TextureStreamingWorker&) = delete;
 
         private:
-            Render::TextureStreaming& streaming;
+            Render::TextureStreamer<Device>& streaming;
             std::atomic<bool> stopRequested{ false };
             std::thread thread;   // posledni clen: vznika az po ostatnich
         };
@@ -286,7 +287,10 @@ namespace GLibpp::Host {
         // Pracovni vlakno zanikne (a pripoji se) pred streamingem i ulozistem.
         Render::TextureStreaming textureStreaming(resources,
             [](const std::string& path) { return Platform::ImageLoaderWin32::Load(path); });
-        detail::TextureStreamingWorker textureStreamingWorker(textureStreaming);
+        // pracovni a render strana pro toto zarizeni (nahravac zarizeni,
+        // Streaming-13); pracovni vlakno zanikne pred nimi
+        Render::TextureStreamer<Device> textureStreamer(textureStreaming);
+        detail::TextureStreamingWorker<Device> textureStreamingWorker(textureStreamer);
 
         // stav sveta: logika zapisuje, vykreslovani cte
         Core::LogicSnapshotBuffer<State> states;
@@ -301,8 +305,8 @@ namespace GLibpp::Host {
 
         // stav behu vykreslovaci smycky a pozadavek na zmenu velikosti:
         // jedine, cim ostatni vlakna do vykreslovani mluvi
-        Render::RenderLoopControl renderControl;
-        renderControl.textureStreaming = &textureStreaming;
+        Render::RenderLoopControl<Device> renderControl;
+        renderControl.textureStreamer = &textureStreamer;
 
         // vlakno logiky ji nastavi, kdyz konci - hlavni vlakno na ni ceka
         // spolu se zpravami okna

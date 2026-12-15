@@ -108,6 +108,10 @@ namespace GLibpp::Render {
         // INVALID = zadna - shadery pak vraci fallback (zakladni barvu instance)
         Assets::TextureHandle texture = Assets::TEXTURE_HANDLE_INVALID;
 
+        // ladici odstin navazane textury (SetTexture s debugTint a
+        // ResourceManager::textureSetDebugTint); 0xFFFFFFFF = zadny
+        uint32_t textureTint = 0xFFFFFFFFu;
+
         // smerove svetlo pruchodu (nastavuje command SetLight): smer KE svetlu
         // ve svete, delka libovolna; nula = svetlo od kamery (vychozi).
         // Shadery ho dostanou otocene do view space (lightDirectionView).

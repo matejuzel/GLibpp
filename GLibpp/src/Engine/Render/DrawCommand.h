@@ -61,7 +61,7 @@ namespace GLibpp::Render {
         struct TargetPayload   { TargetHandle target; };                  // SetFramebuffer i SetDepthbuffer
         struct ClearPayload    { Color color; };
         struct ShaderPayload   { FragmentShaderId shader; };
-        struct TexturePayload  { Assets::TextureHandle texture; };         // SetTexture, CopyColor i CopyDepthGray
+        struct TexturePayload  { Assets::TextureHandle texture; bool debugTint; };         // SetTexture, CopyColor i CopyDepthGray
         struct LightPayload    { float x, y, z; };                        // SetLight: smer KE svetlu ve svete
 
         Kind kind = Kind::DrawMesh;
@@ -158,8 +158,12 @@ namespace GLibpp::Render {
             if (Command* c = push(Kind::SetShader)) c->shader = { shader };
         }
 
-        void setTexture(Assets::TextureHandle texture) {
-            if (Command* c = push(Kind::SetTexture)) c->texture = { texture };
+        // debugTint = ladici rezim: navazana textura (po retezu streamovanych
+        // mist ta, ktera ma obsah) obarvi vysledek svym ladicim odstinem
+        // (ResourceManager::textureSetDebugTint) - je videt, ktera kvalita se
+        // opravdu kresli. Plati jen pro shader TexturedLit.
+        void setTexture(Assets::TextureHandle texture, bool debugTint = false) {
+            if (Command* c = push(Kind::SetTexture)) c->texture = { texture, debugTint };
         }
 
         // Zachyceni obrazu do textury: zkopiruje barevny obsah framebufferu,
@@ -169,14 +173,14 @@ namespace GLibpp::Render {
         // Textura MUSI byt oznacena jako dynamicka (TextureData::dynamic);
         // do jine se nezachyti nic. Presny kontrakt je u Render::submitDrawList.
         void copyColor(Assets::TextureHandle texture) {
-            if (Command* c = push(Kind::CopyColor)) c->texture = { texture };
+            if (Command* c = push(Kind::CopyColor)) c->texture = { texture, false };
         }
 
         // Totez pro hloubku: prevede prave nastaveny depth buffer
         // (SetDepthbuffer) do textury jako odstiny sedi - blizke svetle,
         // vzdalene a nepokryte cerne.
         void copyDepthGray(Assets::TextureHandle texture) {
-            if (Command* c = push(Kind::CopyDepthGray)) c->texture = { texture };
+            if (Command* c = push(Kind::CopyDepthGray)) c->texture = { texture, false };
         }
 
         // Smerove svetlo pruchodu (backlog Funkce-17): towardLight je smer OD

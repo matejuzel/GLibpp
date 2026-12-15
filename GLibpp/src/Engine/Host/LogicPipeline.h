@@ -100,6 +100,7 @@ namespace GLibpp::Host {
             input.keyboard.update();
             input.mouse.update();
             input.wheel.update();
+            textures.beginStep();   // selhani streamovani z render vlakna, odstup pred dalsim pokusem
 
             LogicStep logicStep(static_cast<float>(dt), input, textures);
             std::as_const(game).update(state, logicStep);

@@ -4,14 +4,19 @@
 // 2,5 x 2 km postavene z vyskove mapy (DMR CUZK / UGKK SR / GUGiK) a ortofoto
 // stejnych bloku. Data pripravuje nastroj tools/export_glibpp.py v projektu
 // terrainviews (mimo toto repo); priklad cte jeho vystup:
-//   scena.txt   seznam bloku (radky "block <jmeno> <vrcholy> <trojuhelniky>")
-//   <blok>.obj  sit bloku s UV (osy enginu: X vychod, Y vyska, Z -sever, metry)
-//   <blok>.jpg  ortofoto bloku
-//   vysky.txt   hruba vyskova mrizka, aby kamera neprosla terenem
+//   scena.txt        seznam kusu (radky "block <jmeno> <vrcholy> <trojuhelniky>")
+//   <kus>.glmesh     sit kusu s UV (osy enginu: X vychod, Y vyska, Z -sever,
+//                    metry); <kus>.obj totez textove, pouzije se bez .glmesh
+//   <kus>_r4.jpg     zakladni ortofoto kusu (4 m/px, vzdy v pameti; bez nej <kus>.jpg)
+//   <kus>.jpg,       kvalitnejsi ortofoto (2, 1 a 0,5 m/px, tools/ortho_detail.py)
+//   <kus>_r1.jpg,
+//   <kus>_r05.jpg    - streamuje se jen pro kusy blizko kamery (kDetailLevels)
+//   vysky.txt        hruba vyskova mrizka, aby kamera neprosla terenem
 // Urovne detailu: kus blizko kamery (nejblizsi bod kusu do 1,5 km, zpet nad
 // 2,1 km; --lod-blizko <m>) se kresli
-// blizkou, detailnejsi siti, vzdalenejsi hrubsi. Obe urovne se nactou pri
-// startu (zadny streaming); sukne na okrajich kusu zakryji spary mezi nimi.
+// blizkou, detailnejsi siti, vzdalenejsi hrubsi. Obe urovne SITE se nactou
+// pri startu; sukne na okrajich kusu zakryji spary mezi nimi. Textury
+// kvalitnejsi nez zakladni se streamuji (viz kDetailLevels).
 // Slozka s daty: --data <blizka> a --data-far <vzdalena>, jinak kDefaultData
 // a kDefaultDataFar; samotne --data = jedna uroven. --stats ukaze v titulku
 // vykreslene / odeslane trojuhelniky, --lod-debug zapne ladeni urovni (L).
@@ -33,7 +38,10 @@
 //                      plynule (x2 za sekundu); na ceske klavesnici spolehlive
 //                      numericke +/-
 //   T                  zastavit / pustit cas
-//   L                  ladeni urovni detailu: vzdalene kusy cervene (bez textury)
+//   L                  ladici pohled dokola: urovne site (vzdalene kusy cervene,
+//                      bez textury) -> kvalita textur (4 m/px modre, 2 m/px
+//                      tyrkysove, 1 m/px zelene, 0,5 m/px zlute - co je
+//                      opravdu nahrane) -> vypnuto
 //   num 4 / num 6      cas rucne zpet / dopredu (stisk 10 min, drzeni dele nez
 //                      0,3 s 2 h za sekundu) - zaroven cas zastavi, T ho zase pusti; bez
 //                      NumLocku posilaji num 4/6 kody sipek, proto i <- / ->
@@ -55,6 +63,9 @@
 //   - ModelImporter: binarni site .glmesh (GlmeshLoader, Streaming-6), jinak
 //     ObjLoader s texturovacimi souradnicemi (vt, Funkce-13)
 //   - ImageLoaderWin32 (JPEG), uloziste assetu, draw list, shader TexturedLit
+//   - streamovani textur (Streaming-12): mista textureRegisterStreamed s
+//     retezem nahradnich textur, step.textures.load / release; na
+//     pripravenost se hra nepta
 //
 // ---------------------------------------------------------------------------
 // CO TATRY MUSELY OBEJIT
@@ -138,11 +149,25 @@ namespace {
         float leave;
         uint32_t maxActive;
     };
+    // Zakladni textura (vzdy v pameti) je <kus>_r4.jpg (4 m/px); bez ni
+    // <kus>.jpg a uroven 2 m/px pak odpada. suffix = pripona souboru.
+    constexpr const char* kBaseSuffix = "_r4";
     constexpr DetailLevel kDetailLevels[] = {
-        { "r1",  1000.0f, 1400.0f, 16 },   // 1 m/px
-        { "r05",  400.0f,  600.0f,  4 },   // 0,5 m/px
+        { "",     3000.0f, 3600.0f, 64 },   // 2 m/px (~25 MB na kus)
+        { "_r1",  1000.0f, 1400.0f, 16 },   // 1 m/px
+        { "_r05",  400.0f,  600.0f,  4 },   // 0,5 m/px
     };
     constexpr size_t kDetailLevelCount = sizeof(kDetailLevels) / sizeof(kDetailLevels[0]);
+
+    enum class DebugView : uint8_t { Off, Lod, Textures, Count };
+
+    // Ladici odstiny kvalit textur (DebugView::Textures): zakladni 4 m/px
+    // modra, pak podle kDetailLevels 2 m/px tyrkysova, 1 m/px zelena,
+    // 0,5 m/px zluta. Odstin
+    // dava engine podle textury, kterou opravdu kresli (ne podle pozadavku).
+    constexpr uint32_t kBaseTint = 0xFF7090FFu;
+    constexpr uint32_t kDetailTints[] = { 0xFF60E0E0u, 0xFF70FF70u, 0xFFFFF050u };
+    static_assert(std::size(kDetailTints) == kDetailLevelCount, "odstin pro kazdou kvalitu");
 
     // Stav sveta: kamera a jeji rychlost. Kopiruje se pri publikovani i
     // interpolaci, proto zadna halda.
@@ -170,13 +195,9 @@ namespace {
         // na hranici neprepinal sem a tam; interpolace bere novejsi stav.
         std::array<uint64_t, kMaxBlocks / 64> nearMask{};
 
-        // Kvalitnejsi textury po kusech a urovnich (Streaming-12): bit = logika o ni pozadala
-        // (step.textures.load). Jestli uz je v zarizeni, logika nevi a nemusi -
-        // do te doby se kresli zakladni textura kusu (nahradni).
-        std::array<std::array<uint64_t, kMaxBlocks / 64>, kDetailLevelCount> detailMask{};
-
-        // ladeni urovni detailu: vzdalene kusy cervene misto ortofota
-        bool lodDebug = false;
+        // ladici pohled (klavesa L): vypnuto, urovne site (vzdalene kusy
+        // cervene), kvalita textur (kazda kvalita svym odstinem)
+        DebugView debugView = DebugView::Off;
 
         friend FlightState Slerp(const FlightState& a, const FlightState& b, float t)
         {
@@ -361,7 +382,7 @@ namespace {
         // den v roce pro polohu slunce (1..365)
         int dayOfYear = 172;
 
-        // --lod-debug: ladeni urovni zapnute od startu
+        // --lod-debug: ladeni urovni site zapnute od startu
         bool lodDebugAtStart = false;
 
         // ramec snimku (8 prikazu vcetne svetla, s rezervou 16) + na kazdy kus
@@ -411,16 +432,20 @@ namespace {
                 b.instance = loadLevel(dataDir, name, b);
                 // vzdalena uroven: tytez kusy (jmena), stejna textura i UV 0..1
                 if (!dataDirFar.empty()) b.instanceFar = loadLevel(dataDirFar, name, b, kFarDebugColor);
-                b.texture = context.resources.textureRegister(Platform::ImageLoaderWin32::Load(dataDir + "/" + name + ".jpg"));
+                std::string basePath = dataDir + "/" + name + kBaseSuffix + ".jpg";
+                if (!std::filesystem::exists(basePath)) basePath = dataDir + "/" + name + ".jpg";
+                b.texture = context.resources.textureRegister(Platform::ImageLoaderWin32::Load(basePath));
+                context.resources.textureSetDebugTint(b.texture, kBaseTint);
                 // kvalitnejsi textury (tools/ortho_detail.py v terrainviews):
                 // jen mista, kazde s predchozi urovni jako nahradni; nacitaji
                 // se az za letu
                 Assets::TextureHandle previous = b.texture;
                 for (size_t l = 0; l < kDetailLevelCount; ++l) {
-                    const std::string path = dataDir + "/" + name + "_" + kDetailLevels[l].suffix + ".jpg";
-                    if (!std::filesystem::exists(path)) continue;
+                    const std::string path = dataDir + "/" + name + kDetailLevels[l].suffix + ".jpg";
+                    if (path == basePath || !std::filesystem::exists(path)) continue;
                     b.detail[l] = context.resources.textureRegisterStreamed(previous);
                     b.detailPath[l] = path;
+                    context.resources.textureSetDebugTint(b.detail[l], kDetailTints[l]);
                     previous = b.detail[l];
                 }
                 blocks.push_back(b);
@@ -431,7 +456,7 @@ namespace {
 
             loadGround(dataDir + "/vysky.txt");
             initial = FlightState{};
-            initial.lodDebug = lodDebugAtStart;
+            initial.debugView = lodDebugAtStart ? DebugView::Lod : DebugView::Off;
             // uroven detailu uz pro prvni snimky (jinak by byly cele vzdalenou siti)
             clampAboveGround(initial.position);
             selectLod(initial);
@@ -478,30 +503,31 @@ namespace {
             return std::sqrt(dx * dx + dy * dy + dz * dz);
         }
 
-        // Kvalitnejsi textury po kusech a urovnich: blizke kusy pozadaji o
-        // nacteni, vzdalene je pusti (s hysterezi a stropem urovne). Kdyz
-        // streaming pozadavek neprijme (plna fronta), bit se nezmeni a zkusi
-        // se to pristi krok.
-        void selectDetail(FlightState& s, Render::TextureStreaming& textures) const
+        // Kvalitnejsi textury po kusech a urovnich: kazdy krok rekne
+        // streamingu, co chce - blizke kusy load, vzdalene release (s hysterezi
+        // podle toho, zda o texturu uz zada, a se stropem urovne). Opakovany
+        // load streaming odfiltruje; neprijaty pozadavek (plna fronta, odstup
+        // po selhani) se sam zopakuje v dalsim kroku. Co je v zarizeni, hra
+        // nevi a nemusi - do te doby engine kresli nahradni texturu.
+        void selectDetail(const FlightState& s, Render::TextureStreaming& textures) const
         {
             for (size_t l = 0; l < kDetailLevelCount; ++l) {
                 const DetailLevel& level = kDetailLevels[l];
-                auto& mask = s.detailMask[l];
                 uint32_t active = 0;
-                for (uint64_t word : mask) active += uint32_t(std::popcount(word));
+                for (const Block& b : blocks)
+                    if (b.detail[l] != Assets::TEXTURE_HANDLE_INVALID && textures.isLoadRequested(b.detail[l])) ++active;
 
-                for (size_t i = 0; i < blocks.size(); ++i) {
-                    const Block& b = blocks[i];
-                    if (b.detail[l] == Assets::TEXTURE_HANDLE_INVALID) continue;
-                    uint64_t& word = mask[i / 64];
-                    const uint64_t bit = uint64_t(1) << (i % 64);
-                    const bool on = (word & bit) != 0;
+                for (const Block& b : blocks) {
+                    const Assets::TextureHandle slot = b.detail[l];
+                    if (slot == Assets::TEXTURE_HANDLE_INVALID) continue;
+                    const bool on = textures.isLoadRequested(slot);
                     const float d = distanceTo(b, s.position);
                     const bool want = on ? (d < level.leave) : (d < level.enter && active < level.maxActive);
-                    if (want == on) continue;
-                    if (want ? textures.load(b.detail[l], b.detailPath[l]) : textures.release(b.detail[l])) {
-                        word ^= bit;
-                        active = want ? active + 1 : active - 1;
+                    if (want) {
+                        if (textures.load(slot, b.detailPath[l]) && !on) ++active;
+                    }
+                    else if (on && textures.release(slot)) {
+                        --active;
                     }
                 }
             }
@@ -530,7 +556,8 @@ namespace {
 
             // cas dne
             if (keys.wasPressed(Core::KeyMap::KEY_T)) s.timePaused = !s.timePaused;
-            if (keys.wasPressed(Core::KeyMap::KEY_L)) s.lodDebug = !s.lodDebug;
+            if (keys.wasPressed(Core::KeyMap::KEY_L))
+                s.debugView = DebugView((uint8_t(s.debugView) + 1) % uint8_t(DebugView::Count));
 
             // rucni posun casu: zaroven cas zastavi
             const double before = s.timeHours;
@@ -644,7 +671,8 @@ namespace {
             };
             for (int pass = 0; pass < 2; ++pass) {
                 const bool nearPass = pass == 0;
-                if (!nearPass && s.lodDebug) {
+                const bool lodDebug = s.debugView == DebugView::Lod;
+                if (!nearPass && lodDebug) {
                     out.setShader(Render::FragmentShaderId::Lambert);
                     out.setTexture(Assets::TEXTURE_HANDLE_INVALID);
                 }
@@ -654,8 +682,8 @@ namespace {
                     if (cullBlock(viewProj, b)) continue;
                     // streamovane misto: engine sam kresli zakladni texturu,
                     // dokud kvalitni neni v zarizeni
-                    if (!(!nearPass && s.lodDebug))
-                        out.setTexture(b.bestTexture());
+                    if (!(!nearPass && lodDebug))
+                        out.setTexture(b.bestTexture(), s.debugView == DebugView::Textures);
                     out.drawMesh(world, nearPass ? b.instance : b.instanceFar);
                 }
             }

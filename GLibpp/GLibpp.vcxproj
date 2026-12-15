@@ -84,6 +84,7 @@
     <ClInclude Include="src\Engine\Render\Backend\CUDA\DeviceTargetCUDA.h" />
     <ClInclude Include="src\Engine\Render\Backend\CUDA\RasterizerCUDA.h" />
     <ClInclude Include="src\Engine\Render\Backend\CUDA\RegistryCUDA.h" />
+    <ClInclude Include="src\Engine\Render\Backend\CUDA\TextureUploaderCUDA.h" />
     <ClInclude Include="src\Engine\Render\Backend\DIB\RasterizerDIB.h" />
     <ClInclude Include="src\Engine\Render\Backend\DIB\DeviceDIB.h" />
     <ClInclude Include="src\Engine\Render\Backend\DIB\DeviceTargetDIB.h" />
@@ -110,6 +111,7 @@
     <ClInclude Include="src\Engine\Render\FrameStats.h" />
     <ClInclude Include="src\Engine\Render\PreparedTexture.h" />
     <ClInclude Include="src\Engine\Render\TextureStreaming.h" />
+    <ClInclude Include="src\Engine\Render\TextureUpload.h" />
     <ClInclude Include="src\Engine\Render\FragmentShaderId.h" />
     <ClInclude Include="src\Engine\Render\FramePipeline.h" />
     <ClInclude Include="src\Engine\Render\Renderer.h" />

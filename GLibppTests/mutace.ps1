@@ -49,6 +49,7 @@ $registry = "$core\Datastruct\StableRegistry.h"
 $handle = "$core\Datastruct\Handle.h"
 $snapshot = "$core\SnapshotInterpolation.h"
 $submit = "GLibpp\src\Engine\Render\DrawListSubmit.h"
+$shaderTexturedLit = "GLibpp\src\Engine\Render\Backend\DIB\Shaders\ShaderTexturedLit.h"
 $source = "GLibpp\src\Engine\Render\DrawListSource.h"
 $drawCommand = "GLibpp\src\Engine\Render\DrawCommand.h"
 $demoGame = "GLibpp\src\App\DemoGame.h"
@@ -1016,11 +1017,9 @@ $mutations = @(
         @{ Old = 'head.store((h + 1 == size) ? 0 : h + 1, std::memory_order_release);'
            New = 'head.store(h, std::memory_order_release);' }) },
 
-    @{ Name = "spsc: vklad publikuje pred zapisem"; File = $spsc; Edits = @(
-        @{ Old = 'slots[t] = std::move(item);
-        tail.store(next, std::memory_order_release);'
-           New = 'tail.store(next, std::memory_order_release);
-        slots[t] = std::move(item);' }) },
+    # Pozn.: prohozeni zapisu prvku a publikovani tail (chyba pametoveho
+    # usporadani) tu mutaci neni - na x86 ji test dvou vlaken chyti jen
+    # nahodou, takze by davala falesnou jistotu (revize Streaming-12).
 
     @{ Name = "mista: upload walk neprekoci streamovane misto"; File = $resourceManager; Edits = @(
         @{ Old = 'if (!textureIsStreamed(h)) f(h, t);'
@@ -1039,9 +1038,9 @@ $mutations = @(
            New = '' }) },
 
     @{ Name = "streaming: plna fronta presto zmeni stav mista"; File = $textureStreaming; Edits = @(
-        @{ Old = 'Request rq{ slot, true, path };
+        @{ Old = 'Request rq{ slot, true, w.seq + 1, path };
             if (!requests.tryPush(rq)) return false;'
-           New = 'Request rq{ slot, true, path };
+           New = 'Request rq{ slot, true, w.seq + 1, path };
             if (!requests.tryPush(rq)) { w.loaded = true; w.path = path; return false; }' }) },
 
     @{ Name = "streaming: release mista bez obsahu jde do fronty"; File = $textureStreaming; Edits = @(
@@ -1049,12 +1048,71 @@ $mutations = @(
            New = '' }) },
 
     @{ Name = "streaming: rozpocet snimku se nehlida"; File = $textureStreaming; Edits = @(
-        @{ Old = 'while (uploads < maxUploads && results.tryPop(r)) {'
-           New = 'while (results.tryPop(r)) {' }) },
+        @{ Old = 'while (uploads < maxUploads) {'
+           New = 'while (true) {' }) },
 
     @{ Name = "streaming: chyba nacteni dojde do zarizeni"; File = $textureStreaming; Edits = @(
         @{ Old = 'catch (const std::exception& e) { r.kind = Result::Kind::Failed; r.error = e.what(); }'
            New = 'catch (const std::exception& e) { r.kind = Result::Kind::Loaded; r.error = e.what(); }' }) },
+
+    @{ Name = "streaming: selhani misto nevyprazdni"; File = $textureStreaming; Edits = @(
+        @{ Old = 'device.textureEvict(r.slot);
+            // plna fronta selhani'
+           New = '// plna fronta selhani' }) },
+
+    @{ Name = "streaming: selhani se logice neohlasi"; File = $textureStreaming; Edits = @(
+        @{ Old = 'if (!streaming.failures.tryPush(TextureStreaming::Failure{ r.slot, r.seq }) && !failureDropReported) {'
+           New = 'if (false) {' }) },
+
+    @{ Name = "streaming: selhani starsiho pozadavku zrusi novejsi"; File = $textureStreaming; Edits = @(
+        @{ Old = 'if (w.loaded && w.seq == f.seq) {'
+           New = 'if (w.loaded) {' }) },
+
+    @{ Name = "streaming: po selhani bez odstupu"; File = $textureStreaming; Edits = @(
+        @{ Old = 'if (w.retryIn > 0) return false;'
+           New = '' }) },
+
+    @{ Name = "streaming: podrzeny vysledek se ztrati"; File = $textureStreaming; Edits = @(
+        @{ Old = 'pending = std::move(r);
+                pendingFull = true;'
+           New = 'pending = std::move(r);' }) },
+
+    @{ Name = "streaming: pusteni se pocita do rozpoctu"; File = $textureStreaming; Edits = @(
+        @{ Old = 'Core::Log::debug("streaming textur: uvolneno misto %u za %.1f ms", unsigned(r.slot.index), ms);'
+           New = '++uploads; Core::Log::debug("streaming textur: uvolneno misto %u za %.1f ms", unsigned(r.slot.index), ms);' }) },
+
+    @{ Name = "odstin: podle zadane textury, ne te, ktera se kresli"; File = $submit; Edits = @(
+        @{ Old = 'r.resources.textureDebugTint(t)'
+           New = 'r.resources.textureDebugTint(c.texture.texture)' }) },
+
+    @{ Name = "odstin: i bez priznaku"; File = $submit; Edits = @(
+        @{ Old = 'c.texture.debugTint ? r.resources.textureDebugTint(t) : 0xFFFFFFFFu'
+           New = 'r.resources.textureDebugTint(t)' }) },
+
+    @{ Name = "odstin: kanal se nenasobi odstinem"; File = $shaderTexturedLit; Edits = @(
+        @{ Old = 'const uint32_t g = (((c >> 8) & 0xFFu) * (((tint >> 8) & 0xFFu) + 1u)) >> 8;'
+           New = 'const uint32_t g = (c >> 8) & 0xFFu;' }) },
+
+    @{ Name = "streaming: po opakovanem selhani odstup neroste"; File = $textureStreaming; Edits = @(
+        @{ Old = '++w.failStreak;'
+           New = '' }) },
+
+    @{ Name = "nahravani: nedokoncene nahrani se zapoji"; File = $textureStreaming; Edits = @(
+        @{ Old = 'if (status == StagedStatus::Pending) break;'
+           New = '' }) },
+
+    @{ Name = "nahravani: nedokoncene nahrani se preskoci (predbehne poradi)"; File = $textureStreaming; Edits = @(
+        @{ Old = 'if (status == StagedStatus::Pending) break;'
+           New = 'if (status == StagedStatus::Pending) { heldValid = false; held = Result{}; continue; }' }) },
+
+    @{ Name = "nahravani: nepovedene nahrani se zapoji"; File = $textureStreaming; Edits = @(
+        @{ Old = 'if (status == StagedStatus::Failed) {'
+           New = 'if (false) {' }) },
+
+    @{ Name = "streaming: DIB vymena obsahu stary target neuvolni"; File = $deviceDib; Edits = @(
+        @{ Old = 'if (!texture.data.isValid()) return false;
+            textureEvictImpl(h);'
+           New = 'if (!texture.data.isValid()) return false;' }) },
 
     @{ Name = "streaming: misto bez obsahu nekresli nahradni texturu"; File = $submit; Edits = @(
         @{ Old = 'while (r.resources.textureIsStreamed(t) && !r.device.textureResident(t)) [[unlikely]]'
@@ -1367,8 +1425,10 @@ $mutations = @(
            New = '                return TARGET_INVALID;' }) },
     @{ Name = "kontrakt: neznama textura necha navazanou predchozi"; File = $submit; Edits = @(
         @{ Old = '                    r.ctx.texture = Assets::TEXTURE_HANDLE_INVALID;
+                    r.ctx.textureTint = 0xFFFFFFFFu;
                     return;'
-           New = '                    return;' }) },
+           New = '                    r.ctx.textureTint = 0xFFFFFFFFu;
+                    return;' }) },
     @{ Name = "kontrakt: zachyceni do nezname textury se nenahlasi"; File = $submit; Edits = @(
         @{ Old = '                    misuse(SubmitMisuse::UnknownCaptureTexture, texture);'
            New = '' }) },

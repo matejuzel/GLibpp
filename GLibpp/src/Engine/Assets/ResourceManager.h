@@ -161,18 +161,26 @@ namespace GLibpp::Assets {
                 && h != TEXTURE_HANDLE_INVALID;
         }
 
+        // Ladici odstin textury (ARGB; 0xFFFFFFFF = zadny): v ladicim rezimu
+        // SetTexture (DrawList::setTexture(h, true)) jim shader obarvi, co
+        // textura kresli. Jen pred freeze; neplatny handle je chyba programatora.
+        void textureSetDebugTint(TextureHandle h, uint32_t argb)
+        {
+            if (rejected(isFrozen(), Misuse::AfterFreeze, "textureSetDebugTint")) return;
+            if (rejected(!textures.isValid(h), Misuse::InvalidTexture, "textureSetDebugTint")) return;
+            if (debugTints.size() <= h.index) debugTints.resize(size_t(h.index) + 1, 0xFFFFFFFFu);
+            debugTints[h.index] = argb;
+        }
+
+        uint32_t textureDebugTint(TextureHandle h) const noexcept
+        {
+            return h.index < debugTints.size() && textures.isValid(h) ? debugTints[h.index] : 0xFFFFFFFFu;
+        }
+
         // nahradni textura streamovaneho mista; jinak TEXTURE_HANDLE_INVALID
         TextureHandle textureFallback(TextureHandle h) const noexcept
         {
             return textureIsStreamed(h) ? streamedSlots[h.index].fallback : TEXTURE_HANDLE_INVALID;
-        }
-
-        // vsechna streamovana mista (pro hostitele, ktery streaming zapojuje)
-        template<typename F>
-        void textureStreamedForEach(F&& f) const
-        {
-            for (const StreamedSlot& slot : streamedSlots)
-                if (slot.self != TEXTURE_HANDLE_INVALID && textures.isValid(slot.self)) f(slot.self);
         }
 
         // textury s kanonickymi daty (upload walk); streamovana mista ne
@@ -192,7 +200,7 @@ namespace GLibpp::Assets {
 
     private:
 
-        enum class Misuse : uint32_t { AfterFreeze, InstanceOfInvalidMesh, InvalidTextureData, InvalidFallback };
+        enum class Misuse : uint32_t { AfterFreeze, InstanceOfInvalidMesh, InvalidTextureData, InvalidFallback, InvalidTexture };
 
         bool isFrozen() const noexcept
         {
@@ -210,6 +218,7 @@ namespace GLibpp::Assets {
                 "instance neplatneho meshe",
                 "neplatna data textury",
                 "nahradni textura streamovaneho mista neni platna nedynamicka textura",
+                "neplatny handle textury",
             };
             const uint32_t bit = 1u << static_cast<uint32_t>(kind);
             if ((reported.fetch_or(bit, std::memory_order_relaxed) & bit) == 0) {
@@ -230,6 +239,7 @@ namespace GLibpp::Assets {
             TextureHandle fallback = TEXTURE_HANDLE_INVALID;
         };
         std::vector<StreamedSlot> streamedSlots;
+        std::vector<uint32_t> debugTints;
         std::atomic<bool> frozen{ false };
         std::atomic<uint32_t> reported{ 0 };   // bit = Misuse, ktery uz byl nahlasen
     };

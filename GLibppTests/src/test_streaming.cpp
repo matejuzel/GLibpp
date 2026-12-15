@@ -97,10 +97,9 @@ namespace {
         check(res.textureFallback(slot) == base && res.textureFallback(base) == Assets::TEXTURE_HANDLE_INVALID,
             "mista: misto nese svou nahradni texturu, bezna textura zadnou");
 
-        uint32_t walked = 0, slotsSeen = 0;
+        uint32_t walked = 0;
         res.textureForEach([&](TextureHandle h, const Assets::TextureData&) { ++walked; check(h == base, "mista: upload walk vidi jen beznou texturu"); });
-        res.textureStreamedForEach([&](TextureHandle h) { ++slotsSeen; check(h == slot, "mista: vycet mist vidi prave to misto"); });
-        check(walked == 1 && slotsSeen == 1, "mista: upload walk misto preskoci, vycet mist ho vrati");
+        check(walked == 1, "mista: upload walk streamovane misto preskoci");
 
         // chyby programatora: preskoci se (Release cesta)
         Core::ScopedContractAssertsOff off;
@@ -132,6 +131,41 @@ namespace {
         void textureEvict(TextureHandle h) noexcept { calls.push_back({ 'e', h, 0 }); }
     };
 
+    // Zarizeni s vlastnim nahravacem (Streaming-13): nahrani ridi test pres
+    // sdileny stav - Pending dokud test nerekne, Failed na pozadani.
+    struct UploadControl {
+        Render::StagedStatus next = Render::StagedStatus::Ready;   // stav nove nahranych
+        std::vector<Render::StagedStatus*> live;                      // stavy jeste nezapojenych
+        uint32_t staged = 0;
+    };
+    UploadControl* gUpload = nullptr;
+
+    struct FakeStaged {
+        std::unique_ptr<Render::StagedStatus> state;
+        uint32_t width = 0;
+        Render::StagedStatus status() noexcept { return state ? *state : Render::StagedStatus::Failed; }
+        const char* error() const noexcept { return "test: nahrani selhalo"; }
+    };
+
+    struct FakeUploader {
+        FakeStaged stage(Render::PreparedTexture&& t) noexcept
+        {
+            FakeStaged s{ std::make_unique<Render::StagedStatus>(gUpload->next), t.data.width };
+            gUpload->live.push_back(s.state.get());
+            ++gUpload->staged;
+            return s;
+        }
+    };
+
+    struct AsyncDevice : RecordingDevice {
+        using TextureUploader = FakeUploader;
+        bool textureAttach(TextureHandle h, FakeStaged&& s) noexcept
+        {
+            calls.push_back({ 'a', h, s.width });
+            return true;
+        }
+    };
+
     // nacitani podle cesty: "w<N>" = textura N x N, "chyba" = vyjimka
     Assets::TextureData fakeLoad(const std::string& path)
     {
@@ -148,13 +182,14 @@ namespace {
         const TextureHandle a = res.textureRegisterStreamed(base);
         const TextureHandle b = res.textureRegisterStreamed(base);
         Render::TextureStreaming streaming(res, &fakeLoad);
+        Render::TextureStreamer<RecordingDevice> streamer(streaming);
         RecordingDevice dev;
 
         check(streaming.load(a, "w4") && streaming.isLoadRequested(a) && !streaming.isLoadRequested(b),
             "streaming: load si misto zapamatuje");
         check(streaming.load(a, "w4"), "streaming: stejny load znovu je uspech");
-        check(streaming.workOne() && !streaming.workOne(), "streaming: stejny load podruhe se do fronty nepridal (jeden pozadavek)");
-        check(streaming.applyResults(dev, 2) == 1 && dev.calls.size() == 1 && dev.calls[0].kind == 's'
+        check(streamer.workOne() && !streamer.workOne(), "streaming: stejny load podruhe se do fronty nepridal (jeden pozadavek)");
+        check(streamer.applyResults(dev, 2) == 1 && dev.calls.size() == 1 && dev.calls[0].kind == 's'
               && dev.calls[0].slot == a && dev.calls[0].width == 4,
             "streaming: nactena textura dojde do zarizeni pro sve misto");
 
@@ -162,33 +197,74 @@ namespace {
         dev.calls.clear();
         check(streaming.release(a) && !streaming.isLoadRequested(a), "streaming: release misto pusti");
         check(streaming.load(a, "w8") && streaming.release(a) && streaming.load(a, "w2"), "streaming: rychle prepinani se prijme");
-        while (streaming.workOne()) {}
-        streaming.applyResults(dev, 10);
+        while (streamer.workOne()) {}
+        streamer.applyResults(dev, 10);
         check(dev.calls.size() == 4 && dev.calls[0].kind == 'e' && dev.calls[1].kind == 's' && dev.calls[1].width == 8
               && dev.calls[2].kind == 'e' && dev.calls[3].kind == 's' && dev.calls[3].width == 2,
             "streaming: pusteni a nacteni dorazi do zarizeni v poradi, v jakem je hra rekla");
 
         // release mista bez obsahu nic neposle
         dev.calls.clear();
-        check(streaming.release(b) && !streaming.workOne(), "streaming: release mista bez obsahu nic neposle");
+        check(streaming.release(b) && !streamer.workOne(), "streaming: release mista bez obsahu nic neposle");
 
         // rozpocet snimku: nejvys N nahrani, zbytek pristi snimek
         check(streaming.load(a, "w3") && streaming.load(b, "w5"), "streaming: dve mista naraz");
-        while (streaming.workOne()) {}
+        while (streamer.workOne()) {}
         dev.calls.clear();
-        check(streaming.applyResults(dev, 1) == 1 && dev.calls.size() == 1 && dev.calls[0].slot == a,
+        check(streamer.applyResults(dev, 1) == 1 && dev.calls.size() == 1 && dev.calls[0].slot == a,
             "streaming: za snimek se nahraje nejvys rozpocet");
-        check(streaming.applyResults(dev, 1) == 1 && dev.calls.size() == 2 && dev.calls[1].slot == b,
+        check(streamer.applyResults(dev, 1) == 1 && dev.calls.size() == 2 && dev.calls[1].slot == b,
             "streaming: zbytek se nahraje pristi snimek");
 
-        // chyba nacteni: do zarizeni nic, hlasi se (misto zustane bez obsahu)
+        // chyba nacteni: misto se vyprazdni (i kdyz melo obsah) a logika ho po
+        // odstupu znovu prijme k nacteni
         dev.calls.clear();
-        check(streaming.load(b, "chyba") && streaming.workOne(), "streaming: nepovedene nacteni se zpracuje");
-        check(streaming.applyResults(dev, 2) == 0 && dev.calls.empty(), "streaming: nepovedene nacteni do zarizeni nic neposle");
+        check(streaming.load(b, "chyba") && streamer.workOne(), "streaming: nepovedene nacteni se zpracuje");
+        check(streamer.applyResults(dev, 2) == 0 && dev.calls.size() == 1 && dev.calls[0].kind == 'e' && dev.calls[0].slot == b,
+            "streaming: nepovedene nacteni misto vyprazdni (kresli se nahradni textura)");
+        check(streaming.isLoadRequested(b), "streaming: logika o selhani vi az na zacatku dalsiho kroku");
+        streaming.beginStep();
+        check(!streaming.isLoadRequested(b), "streaming: po hlaseni o selhani uz misto neni pozadovane");
+        check(!streaming.load(b, "w4"), "streaming: hned po selhani se misto nenacita (odstup)");
+        for (uint32_t i = 1; i < Render::TextureStreaming::kRetryDelaySteps; ++i) streaming.beginStep();
+        check(!streaming.load(b, "w4"), "streaming: odstup trva kRetryDelaySteps kroku");
+        streaming.beginStep();
+        check(streaming.load(b, "w4") && streaming.isLoadRequested(b), "streaming: po odstupu se misto zase nacita (dalsi pokus)");
+        while (streamer.workOne()) {}
+        streamer.applyResults(dev, 2);
+
+        // selhani starsiho pozadavku nezrusi novejsi, ktery hra mezitim rekla
+        check(streaming.release(a) && streaming.load(a, "chyba") && streamer.workOne() && streamer.workOne(),
+            "streaming: priprava selhani starsiho pozadavku");
+        check(streaming.load(a, "w6"), "streaming: novejsi load tehoz mista");
+        streamer.applyResults(dev, 2);   // selhani pozadavku "chyba" dojde logice
+        streaming.beginStep();
+        check(streaming.isLoadRequested(a), "streaming: selhani starsiho pozadavku nezrusi novejsi");
+        while (streamer.workOne()) {}
+        streamer.applyResults(dev, 2);
+
+        // zarizeni texturu nenahraje: misto se vyprazdni a logika se to dozvi
+        dev.calls.clear();
+        dev.failStream = true;
+        check(streaming.release(b) && streaming.load(b, "w7"), "streaming: priprava selhani zarizeni");
+        while (streamer.workOne()) {}
+        check(streamer.applyResults(dev, 4) == 0, "streaming: textura, kterou zarizeni nenahralo, se do rozpoctu nepocita");
+        check(dev.calls.size() == 3 && dev.calls[2].kind == 'e', "streaming: po selhani zarizeni se misto vyprazdni");
+        streaming.beginStep();
+        check(!streaming.isLoadRequested(b), "streaming: selhani zarizeni dojde logice");
+        dev.failStream = false;
+        for (uint32_t i = 0; i < Render::TextureStreaming::kRetryDelaySteps; ++i) streaming.beginStep();
+
+        // rozpocet snimku pocita jen nahrani - pusteni pred nim ho nevycerpa
+        dev.calls.clear();
+        check(streaming.release(a) && streaming.load(b, "w9"), "streaming: pusteni a nacteni za sebou");
+        while (streamer.workOne()) {}
+        check(streamer.applyResults(dev, 1) == 1 && dev.calls.size() == 2 && dev.calls[0].kind == 'e' && dev.calls[1].kind == 's',
+            "streaming: pusteni se do rozpoctu nepocita");
 
         // neplatny handle: chyba programatora, preskoci se
         Core::ScopedContractAssertsOff off;
-        check(!streaming.load(base, "w4") && !streaming.release(base) && !streaming.workOne(),
+        check(!streaming.load(base, "w4") && !streaming.release(base) && !streamer.workOne(),
             "streaming: bezna textura neni misto - load i release se preskoci");
     }
 
@@ -200,6 +276,7 @@ namespace {
         for (size_t i = 0; i < Render::TextureStreaming::kQueueCapacity + 1; ++i)
             slots.push_back(res.textureRegisterStreamed(base));
         Render::TextureStreaming streaming(res, &fakeLoad);
+        Render::TextureStreamer<RecordingDevice> streamer(streaming);
 
         bool allAccepted = true;
         for (size_t i = 0; i < Render::TextureStreaming::kQueueCapacity; ++i)
@@ -207,8 +284,21 @@ namespace {
         const TextureHandle last = slots.back();
         check(allAccepted && !streaming.load(last, "w1") && !streaming.isLoadRequested(last),
             "streaming: plna fronta load odmitne a misto se nezmeni (hra to zkusi znovu)");
-        check(streaming.workOne() && streaming.load(last, "w1") && streaming.isLoadRequested(last),
+        check(!streaming.release(slots[0]) && streaming.isLoadRequested(slots[0]),
+            "streaming: plna fronta release odmitne a misto se nezmeni");
+        check(streamer.workOne() && streaming.load(last, "w1") && streaming.isLoadRequested(last),
             "streaming: po uvolneni fronty tentyz load projde");
+
+        // plna fronta vysledku: pracovni vlakno vysledek podrzi a posle pozdeji
+        size_t worked = 0;
+        while (streamer.workOne()) ++worked;
+        check(worked == Render::TextureStreaming::kQueueCapacity,
+            "streaming: do plne fronty vysledku se vejde jeji kapacita, dalsi vysledek se drzi");
+        RecordingDevice dev;
+        check(streamer.applyResults(dev, 1000) == Render::TextureStreaming::kQueueCapacity && dev.calls.size() == worked,
+            "streaming: render vlakno prevezme vsechny vysledky z plne fronty");
+        check(streamer.workOne() && streamer.applyResults(dev, 10) == 1 && dev.calls.back().slot == last,
+            "streaming: podrzeny vysledek se posle, jakmile je ve fronte misto - nic se neztrati");
     }
 
     // ---- obsah mista v zarizeni DIB ----
@@ -232,6 +322,7 @@ namespace {
         check(device.textureStream(slot, Render::prepareTexture(solid(5, 5, 0xFFFF0000u)))
               && device.targetGet(device.textureTargetGet(slot)).descriptor.width == 5,
             "dib: dalsi textureStream obsah vymeni (i jiny rozmer)");
+        check(!device.targetIsValid(target), "dib: vymena obsahu stary target uvolni (zadny unik)");
         device.textureEvict(slot);
         check(!device.textureResident(slot) && device.textureTargetGet(slot) == Render::TARGET_INVALID && device.textureResident(base),
             "dib: textureEvict obsah mista uvolni, bezna textura zustane");
@@ -243,6 +334,89 @@ namespace {
 
 namespace GLibppTests {
 
+    // ---- opakovane selhani: odstup roste, release radu ukonci ----
+    void testRetryBackoff()
+    {
+        Assets::ResourceManager res;
+        const TextureHandle base = res.textureRegister(solid(1, 1, 0xFF000000u));
+        const TextureHandle a = res.textureRegisterStreamed(base);
+        Render::TextureStreaming streaming(res, &fakeLoad);
+        Render::TextureStreamer<RecordingDevice> streamer(streaming);
+        RecordingDevice dev;
+        constexpr uint32_t d = Render::TextureStreaming::kRetryDelaySteps;
+
+        // kolik kroku po hlaseni o selhani load zase projde
+        auto failAndMeasure = [&]() {
+            check(streaming.load(a, "chyba"), "odstup: load projde");
+            while (streamer.workOne()) {}
+            streamer.applyResults(dev, 4);
+            streaming.beginStep();
+            uint32_t steps = 0;
+            while (!streaming.load(a, "chyba") && steps < 100000) { streaming.beginStep(); ++steps; }
+            return steps;
+        };
+        const uint32_t first = failAndMeasure();
+        const uint32_t second = failAndMeasure();
+        check(first == d, "odstup: prvni selhani = kRetryDelaySteps kroku");
+        check(second == 2 * d, "odstup: druhe selhani v rade odstup zdvojnasobi");
+        while (streamer.workOne()) {}
+        streamer.applyResults(dev, 4);
+        streaming.beginStep();
+        for (uint32_t i = 0; i < 4 * d; ++i) streaming.beginStep();
+        check(streaming.release(a), "odstup: release");
+        const uint32_t afterRelease = failAndMeasure();
+        check(afterRelease == d, "odstup: release radu selhani ukonci");
+    }
+
+    // ---- nahravani mimo render vlakno (Streaming-13) ----
+    void testAsyncUpload()
+    {
+        static_assert(std::is_same_v<Render::TextureUploaderOf<RecordingDevice>::type, Render::CpuTextureUploader>,
+            "zarizeni bez nahravace dostane CpuTextureUploader");
+        static_assert(std::is_same_v<Render::TextureUploaderOf<AsyncDevice>::type, FakeUploader>,
+            "zarizeni s Device::TextureUploader ho pouzije");
+
+        UploadControl control;
+        gUpload = &control;
+        Assets::ResourceManager res;
+        const TextureHandle base = res.textureRegister(solid(1, 1, 0xFF000000u));
+        const TextureHandle a = res.textureRegisterStreamed(base);
+        const TextureHandle b = res.textureRegisterStreamed(base);
+        Render::TextureStreaming streaming(res, &fakeLoad);
+        Render::TextureStreamer<AsyncDevice> streamer(streaming);
+        AsyncDevice dev;
+
+        // nahrani bezi (Pending): render vlakno nic nezapoji a neceka
+        control.next = Render::StagedStatus::Pending;
+        check(streaming.load(a, "w2") && streaming.load(b, "w3"), "nahravani: dva pozadavky");
+        while (streamer.workOne()) {}
+        check(control.staged == 2, "nahravani: pracovni vlakno nahralo obe textury nahravacem zarizeni");
+        check(streamer.applyResults(dev, 4) == 0 && dev.calls.empty(),
+            "nahravani: dokud nahrani bezi, nic se nezapoji (a applyResults se vrati)");
+
+        // druha dobehla drive nez prvni: poradi se drzi, ceka se na prvni
+        *control.live[1] = Render::StagedStatus::Ready;
+        check(streamer.applyResults(dev, 4) == 0 && dev.calls.empty(),
+            "nahravani: pozdejsi vysledek nepredbehne drivejsi, ktery se jeste nahrava");
+        *control.live[0] = Render::StagedStatus::Ready;
+        check(streamer.applyResults(dev, 4) == 2 && dev.calls.size() == 2
+              && dev.calls[0].kind == 'a' && dev.calls[0].slot == a && dev.calls[0].width == 2
+              && dev.calls[1].slot == b && dev.calls[1].width == 3,
+            "nahravani: hotove nahrani se zapoji (textureAttach) v poradi pozadavku");
+
+        // nepovedene nahrani: misto se vyprazdni a logika se to dozvi
+        dev.calls.clear();
+        control.live.clear();
+        control.next = Render::StagedStatus::Failed;
+        check(streaming.release(a) && streaming.load(a, "w5"), "nahravani: priprava selhani");
+        while (streamer.workOne()) {}
+        check(streamer.applyResults(dev, 4) == 0 && dev.calls.size() == 2 && dev.calls[1].kind == 'e',
+            "nahravani: nepovedene nahrani se nezapoji a misto se vyprazdni");
+        streaming.beginStep();
+        check(!streaming.isLoadRequested(a), "nahravani: nepovedene nahrani dojde logice");
+        gUpload = nullptr;
+    }
+
     void runStreamingTests()
     {
         section("Streamovani textur (Streaming-12)");
@@ -251,6 +425,13 @@ namespace GLibppTests {
         testStreamingPath();
         testQueueFull();
         testDibResidency();
+        testAsyncUpload();
+        testRetryBackoff();
+
+        // ladici odstin v shaderu TexturedLit: bila nemeni nic, kanal se nasobi
+        check(Render::ShaderTexturedLit::tintARGB(0xFF8040C0u, 0xFFFFFFFFu) == 0xFF8040C0u, "odstin: bily odstin barvu nemeni");
+        check(Render::ShaderTexturedLit::tintARGB(0xFF808080u, 0xFF00FF00u) == 0xFF008000u, "odstin: kanaly se nasobi odstinem (zelena propusti jen G)");
+        check(Render::ShaderTexturedLit::tintARGB(0xFF808080u, 0xFF008000u) == 0xFF004000u, "odstin: polovicni odstin kanal zhruba puli");
     }
 
 }

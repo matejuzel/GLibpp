@@ -55,6 +55,11 @@ namespace GLibpp::Render {
             uint32_t* dRipOffsets = nullptr;
             uint32_t levelsU = 1;
             uint32_t levelsV = 1;
+
+            // streamovane misto (textureAttach, Streaming-13): jen RIP z
+            // cudaMallocAsync, zadny target; rozmer je tady
+            bool streamed = false;
+            uint32_t width = 0, height = 0;
         };
         std::vector<TextureRef> textureRefs;
 

@@ -1,0 +1,75 @@
+﻿#pragma once
+
+#include "PreparedTexture.h"
+#include "ResourceHandles.h"
+
+#include <utility>
+
+namespace GLibpp::Render {
+
+    // Nahravani streamovanych textur mimo render vlakno (backlog Streaming-13).
+    //
+    // Kazde zarizeni ma NAHRAVAC (TextureUploaderOf<Device>::type): objekt,
+    // ktery pouziva jedine vlakno - pracovni vlakno streamovani - a z pripravene
+    // textury (PreparedTexture, RAM) udela NAHRANOU texturu (Staged): obsah,
+    // ktery zarizeni pak jen zapoji. Render vlakno ji mezi snimky zapoji
+    // (attachStaged), az status() rekne Ready; do te doby kresli nahradni
+    // texturu a na nic neceka. Tak se nahrani na GPU (alokace, kopie stovek MB)
+    // nepocita do zadneho snimku.
+    //
+    // Co nahravac a nahrana textura musi umet:
+    //   Uploader() noexcept                      vznika na pracovnim vlakne
+    //   Staged Uploader::stage(PreparedTexture&&) noexcept
+    //                                            na pracovnim vlakne; selhani =
+    //                                            Staged se status Failed
+    //   StagedStatus Staged::status() noexcept   na render vlakne, bez cekani
+    //   const char* Staged::error() const        duvod pri Failed
+    //   Staged() a prirazeni presunem         (fronta, prazdny vysledek)
+    //   Staged je move-only a sam uvolni, co nezapojeny drzi (i pri konci behu,
+    //                                            na vlakne hostitele, po zaniku zarizeni)
+    //   ~Uploader()                              na vlakne hostitele, az pracovni
+    //                                            vlakno skoncilo - nahravac s
+    //                                            kontextem vazanym na vlakno
+    //                                            (OpenGL) si ho musi uklidit sam
+    //   bool Device::textureAttach(h, Staged&&)  render vlakno, mezi snimky
+    //
+    // Zarizeni bez vlastniho nahravace dostane CpuTextureUploader: textura zustane
+    // v RAM a zapojeni ji preda DeviceBase::textureStream (kopie na render
+    // vlakne, jako pred Streaming-13). Vlastni nahravac ma CUDA
+    // (TextureUploaderCUDA); OpenGL by mel sdileny kontext nebo PBO, DirectX 11
+    // muze texturu vytvorit primo na pracovnim vlakne.
+
+    enum class StagedStatus { Pending, Ready, Failed };
+
+    struct CpuStagedTexture {
+        PreparedTexture texture;
+        StagedStatus status() const noexcept { return StagedStatus::Ready; }
+        const char* error() const noexcept { return ""; }
+    };
+
+    struct CpuTextureUploader {
+        CpuStagedTexture stage(PreparedTexture&& texture) noexcept { return CpuStagedTexture{ std::move(texture) }; }
+    };
+
+    // nahravac zarizeni: Device::TextureUploader, jinak CpuTextureUploader
+    template <typename Device>
+    struct TextureUploaderOf { using type = CpuTextureUploader; };
+
+    template <typename Device>
+        requires requires { typename Device::TextureUploader; }
+    struct TextureUploaderOf<Device> { using type = typename Device::TextureUploader; };
+
+    // zapoji nahranou texturu do mista (render vlakno, mezi snimky)
+    template <typename Device, typename Staged>
+    bool attachStaged(Device& device, Assets::TextureHandle slot, Staged&& staged) noexcept
+    {
+        return device.textureAttach(slot, std::move(staged));
+    }
+
+    template <typename Device>
+    bool attachStaged(Device& device, Assets::TextureHandle slot, CpuStagedTexture&& staged) noexcept
+    {
+        return device.textureStream(slot, std::move(staged.texture));
+    }
+
+}

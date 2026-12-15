@@ -185,6 +185,9 @@
     <ClInclude Include="src\Engine\Render\TextureStreaming.h">
       <Filter>Zdrojové soubory\Engine\Render</Filter>
     </ClInclude>
+    <ClInclude Include="src\Engine\Render\TextureUpload.h">
+      <Filter>Zdrojové soubory\Engine\Render</Filter>
+    </ClInclude>
     <ClInclude Include="src\Engine\Render\TargetHandle.h">
       <Filter>Zdrojové soubory\Engine\Render</Filter>
     </ClInclude>
@@ -267,6 +270,9 @@
       <Filter>Zdrojové soubory\Engine\Render\Backend\CUDA</Filter>
     </ClInclude>
     <ClInclude Include="src\Engine\Render\Backend\CUDA\RegistryCUDA.h">
+      <Filter>Zdrojové soubory\Engine\Render\Backend\CUDA</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Engine\Render\Backend\CUDA\TextureUploaderCUDA.h">
       <Filter>Zdrojové soubory\Engine\Render\Backend\CUDA</Filter>
     </ClInclude>
     <ClInclude Include="src\Engine\Render\Backend\DIB\DeviceTargetDIB.h">
