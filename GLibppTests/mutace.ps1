@@ -49,6 +49,8 @@ $registry = "$core\Datastruct\StableRegistry.h"
 $handle = "$core\Datastruct\Handle.h"
 $snapshot = "$core\SnapshotInterpolation.h"
 $submit = "GLibpp\src\Engine\Render\DrawListSubmit.h"
+$bounds = "GLibpp\src\Engine\Geometry\Bounds.h"
+$resources = "GLibpp\src\Engine\Assets\ResourceManager.h"
 $shaderTexturedLit = "GLibpp\src\Engine\Render\Backend\DIB\Shaders\ShaderTexturedLit.h"
 $source = "GLibpp\src\Engine\Render\DrawListSource.h"
 $drawCommand = "GLibpp\src\Engine\Render\DrawCommand.h"
@@ -169,28 +171,32 @@ $mutations = @(
            New = 'if (head.wireframe || batchArenaCapacity == 0)' }) },
 
     @{ Name = "draw list: transformace v davce nasobena obracene"; File = $submit; Edits = @(
-        @{ Old = '{ it->drawMesh.world * inst.localTransform, inst.color };'
-           New = '{ inst.localTransform * it->drawMesh.world, inst.color };' }) },
+        @{ Old = 'const Mtx4 model = it->drawMesh.world * inst.localTransform;'
+           New = 'const Mtx4 model = inst.localTransform * it->drawMesh.world;' }) },
 
     @{ Name = "draw list: cela davka ma barvu prvni instance"; File = $submit; Edits = @(
-        @{ Old = '{ it->drawMesh.world * inst.localTransform, inst.color };'
-           New = '{ it->drawMesh.world * inst.localTransform, head.color };' }) },
+        @{ Old = 'batchArena[count++] = { model, inst.color };'
+           New = 'batchArena[count++] = { model, head.color };' }) },
 
     @{ Name = "draw list: po davce se pokracuje hned za jejim prvnim commandem"; File = $submit; Edits = @(
-        @{ Old = 'return it;'
-           New = 'return first + 1;' }) },
+        @{ Old = 'device.drawMeshBatch(ctx, head.mesh, batchArena, static_cast<uint32_t>(count), false);
+
+                return it;'
+           New = 'device.drawMeshBatch(ctx, head.mesh, batchArena, static_cast<uint32_t>(count), false);
+
+                return first + 1;' }) },
 
     @{ Name = "draw list: davka neresi velikost areny"; File = $submit; Edits = @(
         @{ Old = '&& count < batchArenaCapacity; ++it)'
            New = '; ++it)' }) },
 
     @{ Name = "draw list: jednotlivy draw nasobi transformaci obracene"; File = $submit; Edits = @(
-        @{ Old = 'r.device.drawMesh(r.ctx, inst.mesh, c.drawMesh.world * inst.localTransform, inst.color, inst.wireframe);'
-           New = 'r.device.drawMesh(r.ctx, inst.mesh, inst.localTransform * c.drawMesh.world, inst.color, inst.wireframe);' }) },
+        @{ Old = 'const Mtx4 model = c.drawMesh.world * inst.localTransform;'
+           New = 'const Mtx4 model = inst.localTransform * c.drawMesh.world;' }) },
 
     @{ Name = "draw list: drateny model se kresli jako plny"; File = $submit; Edits = @(
-        @{ Old = 'r.device.drawMesh(r.ctx, inst.mesh, c.drawMesh.world * inst.localTransform, inst.color, inst.wireframe);'
-           New = 'r.device.drawMesh(r.ctx, inst.mesh, c.drawMesh.world * inst.localTransform, inst.color, false);' }) },
+        @{ Old = 'r.device.drawMesh(r.ctx, inst.mesh, model, inst.color, inst.wireframe);'
+           New = 'r.device.drawMesh(r.ctx, inst.mesh, model, inst.color, false);' }) },
 
     @{ Name = "draw list: SetDepthbuffer prepise framebuffer"; File = $submit; Edits = @(
         @{ Old = 'r.ctx.depthbufferHandle = r.checkedTarget(c.target.target, SubmitMisuse::UnknownDepthbuffer);'
@@ -1080,6 +1086,64 @@ $mutations = @(
     @{ Name = "streaming: pusteni se pocita do rozpoctu"; File = $textureStreaming; Edits = @(
         @{ Old = 'Core::Log::debug("streaming textur: uvolneno misto %u za %.1f ms", unsigned(r.slot.index), ms);'
            New = '++uploads; Core::Log::debug("streaming textur: uvolneno misto %u za %.1f ms", unsigned(r.slot.index), ms);' }) },
+
+    @{ Name = "odrezani: davka neodrezava"; File = $submit; Edits = @(
+        @{ Old = 'if (Geometry::boundsOutsideClip(viewProjection * model, bounds)) continue;'
+           New = '' }) },
+
+    @{ Name = "odrezani: samostatny draw neodrezava"; File = $submit; Edits = @(
+        @{ Old = 'if (Geometry::boundsOutsideClip(r.ctx.getViewProjection() * model, r.resources.meshBounds(inst.mesh))) return;'
+           New = '' }) },
+
+    @{ Name = "odrezani: odrezana instance davku ukonci"; File = $submit; Edits = @(
+        @{ Old = 'if (Geometry::boundsOutsideClip(viewProjection * model, bounds)) continue;'
+           New = 'if (Geometry::boundsOutsideClip(viewProjection * model, bounds)) break;' }) },
+
+    @{ Name = "odrezani: davka odrezava podle sveta bez lokalni transformace"; File = $submit; Edits = @(
+        @{ Old = 'if (Geometry::boundsOutsideClip(viewProjection * model, bounds)) continue;'
+           New = 'if (Geometry::boundsOutsideClip(viewProjection * it->drawMesh.world, bounds)) continue;' }) },
+
+    @{ Name = "odrezani: samostatny draw odrezava podle sveta bez lokalni transformace"; File = $submit; Edits = @(
+        @{ Old = 'if (Geometry::boundsOutsideClip(r.ctx.getViewProjection() * model, r.resources.meshBounds(inst.mesh))) return;'
+           New = 'if (Geometry::boundsOutsideClip(r.ctx.getViewProjection() * c.drawMesh.world, r.resources.meshBounds(inst.mesh))) return;' }) },
+
+    @{ Name = "odrezani: porovnava po deleni w (NDC)"; File = $bounds; Edits = @(
+        @{ Old = 'if (c.x < -c.w) ++outside[0];'
+           New = 'if (c.w != 0.0f && c.x / c.w < -1.0f) ++outside[0];' },
+           @{ Old = 'if (c.x > c.w) ++outside[1];'
+           New = 'if (c.w != 0.0f && c.x / c.w > 1.0f) ++outside[1];' },
+           @{ Old = 'if (c.y < -c.w) ++outside[2];'
+           New = 'if (c.w != 0.0f && c.y / c.w < -1.0f) ++outside[2];' },
+           @{ Old = 'if (c.y > c.w) ++outside[3];'
+           New = 'if (c.w != 0.0f && c.y / c.w > 1.0f) ++outside[3];' },
+           @{ Old = 'if (c.z < -c.w) ++outside[4];'
+           New = 'if (c.w != 0.0f && c.z / c.w < -1.0f) ++outside[4];' },
+           @{ Old = 'if (c.z > c.w) ++outside[5];'
+           New = 'if (c.w != 0.0f && c.z / c.w > 1.0f) ++outside[5];' }) },
+
+    @{ Name = "odrezani: pohled se bere jednou pro cely seznam"; File = $submit; Edits = @(
+        @{ Old = 'const Mtx4 viewProjection = ctx.getViewProjection();'
+           New = 'static const Mtx4 viewProjection = ctx.getViewProjection();' }) },
+
+    @{ Name = "odrezani: staci jeden roh mimo"; File = $bounds; Edits = @(
+        @{ Old = 'for (int n : outside) if (n == 8) return true;'
+           New = 'for (int n : outside) if (n >= 1) return true;' }) },
+
+    @{ Name = "odrezani: chybi vzdalena rovina"; File = $bounds; Edits = @(
+        @{ Old = 'if (c.z > c.w) ++outside[5];'
+           New = '' }) },
+
+    @{ Name = "odrezani: obalka vynecha posledni vrchol"; File = $bounds; Edits = @(
+        @{ Old = 'for (const Vec4& v : vertices) {'
+           New = 'for (size_t k = 0; k + 1 < vertices.size(); ++k) { const Vec4& v = vertices[k];' }) },
+
+    @{ Name = "odrezani: dynamicky mesh si obalku necha"; File = $resources; Edits = @(
+        @{ Old = 'if (h.index < meshBoundsByIndex.size()) meshBoundsByIndex[h.index].bounded = false;'
+           New = '' }) },
+
+    @{ Name = "titulek: jmeno aplikace chybi"; File = $renderer; Edits = @(
+        @{ Old = 'in.appName, in.appName.empty() ? "" : " \u00b7 ",'
+           New = '"", "",' }) },
 
     @{ Name = "ambient: SetLight ho do kontextu neprenese"; File = $submit; Edits = @(
         @{ Old = 'r.ctx.lightAmbient = a >= 0.0f ? (a <= 1.0f ? a : 1.0f) : 0.0f;'

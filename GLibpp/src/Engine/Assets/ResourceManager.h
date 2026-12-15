@@ -2,6 +2,7 @@
 
 #include "Mesh.h"
 #include "MeshInstance.h"
+#include "Bounds.h"
 #include "ResourceHandles.h"
 #include "StableRegistry.h"
 #include "TextureData.h"
@@ -52,7 +53,21 @@ namespace GLibpp::Assets {
         MeshHandle meshRegister(Geometry::Mesh mesh)
         {
             if (rejected(isFrozen(), Misuse::AfterFreeze, "meshRegister")) return MESH_HANDLE_INVALID;
-            return meshes.add(std::move(mesh));
+            const Geometry::MeshBounds bounds = Geometry::computeBounds(mesh.getVertexBuffer());
+            const MeshHandle h = meshes.add(std::move(mesh));
+            if (meshBoundsByIndex.size() <= h.index) meshBoundsByIndex.resize(size_t(h.index) + 1);
+            meshBoundsByIndex[h.index] = bounds;
+            return h;
+        }
+
+        // Obalka meshe v jeho lokalnich souradnicich (spocitana pri registraci)
+        // pro odrezani instanci mimo pohled (DrawListSubmit, Funkce-16).
+        // Neplatny handle nebo mesh vydany pres meshGetDynamic = neohranicena
+        // obalka (nikdy se neodrezava).
+        const Geometry::MeshBounds& meshBounds(MeshHandle h) const noexcept
+        {
+            static const Geometry::MeshBounds kUnbounded{};
+            return h.index < meshBoundsByIndex.size() && meshes.isValid(h) ? meshBoundsByIndex[h.index] : kUnbounded;
         }
 
         const Geometry::Mesh& meshGet(MeshHandle h) const
@@ -62,8 +77,11 @@ namespace GLibpp::Assets {
 
         // mutable pristup pro dynamicke meshe (napr. GridWave) - jen render vlakno,
         // in-place mutace dat bez alokaci; po zmene je nutne notifikovat backend (device.meshUpdate)
+        // Obalka takoveho meshe prestane platit - mesh se od te chvile nikdy
+        // neodrezava (meshBounds).
         Geometry::Mesh& meshGetDynamic(MeshHandle h)
         {
+            if (h.index < meshBoundsByIndex.size()) meshBoundsByIndex[h.index].bounded = false;
             return meshes.get(h);
         }
 
@@ -76,6 +94,7 @@ namespace GLibpp::Assets {
         void meshRemove(MeshHandle h)
         {
             if (rejected(isFrozen(), Misuse::AfterFreeze, "meshRemove")) return;
+            if (meshes.isValid(h) && h.index < meshBoundsByIndex.size()) meshBoundsByIndex[h.index] = {};
             meshes.remove(h);
         }
 
@@ -230,6 +249,7 @@ namespace GLibpp::Assets {
         }
 
         Core::StableRegistry<Geometry::Mesh> meshes;
+        std::vector<Geometry::MeshBounds> meshBoundsByIndex;   // podle indexu handlu meshe
         Core::StableRegistry<Geometry::MeshInstance> instances;
         Core::StableRegistry<TextureData> textures;
 

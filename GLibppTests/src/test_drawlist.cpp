@@ -311,6 +311,13 @@ namespace {
             meshReused = res.meshRegister(Geometry::MeshFactory::CreateTriangle());
             reusedInst = res.meshInstanceRegister(meshReused, localOf(8), Color(80, 80, 80), false);
 
+            // Slucovani, poradi a stav se tu testuji BEZ odrezani mimo pohled:
+            // meshe vydane pres meshGetDynamic nemaji obalku, takze se podle
+            // kontraktu neodrezavaji nikdy. Odrezani testuje testCulling.
+            (void)res.meshGetDynamic(meshA);
+            (void)res.meshGetDynamic(meshB);
+            (void)res.meshGetDynamic(meshReused);
+
             for (int i = 0; i < 3; ++i)
                 a[i] = res.meshInstanceRegister(meshA, localOf(i), Color(static_cast<uint8_t>(10 + i), 20, 30), false);
             for (int i = 0; i < 2; ++i)
@@ -1333,6 +1340,112 @@ namespace {
 
 namespace GLibppTests {
 
+    // Odrezani instanci mimo pohled (Funkce-16, kontrakt u submitDrawList):
+    // instance, jejiz obalka je po transformaci cela mimo pohledove teleso,
+    // se nekresli; castecne viditelna ano; mesh bez obalky nikdy.
+    void testCulling()
+    {
+        using GLibppTests::check;
+        Assets::ResourceManager res;
+        // ctverec 2 x 2 kolem pocatku v rovine XY (z = 0)
+        const MeshHandle quad = res.meshRegister(Geometry::MeshFactory::CreateQuad(2.0f));
+        const MeshHandle dyn = res.meshRegister(Geometry::MeshFactory::CreateQuad(2.0f));
+        const MeshHandle cube = res.meshRegister(Geometry::MeshFactory::CreateCube());
+        const MeshInstanceHandle cubeInst = res.meshInstanceRegister(cube, Mtx4::Identity(), Color(6, 6, 6), false);
+        (void)res.meshGetDynamic(dyn);
+        const MeshInstanceHandle atOrigin = res.meshInstanceRegister(quad, Mtx4::Identity(), Color(1, 1, 1), false);
+        const MeshInstanceHandle shiftedLocal = res.meshInstanceRegister(quad, Mtx4::Translation(5.0f, 0.0f, 0.0f), Color(2, 2, 2), false);
+        const MeshInstanceHandle wire = res.meshInstanceRegister(quad, Mtx4::Identity(), Color(3, 3, 3), true);
+        const MeshInstanceHandle wireShifted = res.meshInstanceRegister(quad, Mtx4::Translation(5.0f, 0.0f, 0.0f), Color(5, 5, 5), true);
+        const MeshInstanceHandle dynInst = res.meshInstanceRegister(dyn, Mtx4::Identity(), Color(4, 4, 4), false);
+
+        // projekce a pohled jednotkove: viditelne je -1 <= x, y, z <= 1
+        struct Drawn { size_t calls = 0; size_t items = 0; };
+        auto play = [&](const Render::DrawList& l, const Mtx4& projection = Mtx4::Identity()) {
+            FakeDevice device;
+            FakeDevice::Context ctx;
+            ctx.setProjection(projection);
+            ctx.depthbufferHandle = kDepth;
+            device.addTarget(kDepth, 640, 480);
+            MeshDrawItem arena[8];
+            Render::SubmitState reports;
+            Render::submitDrawList(device, ctx, l.begin(), l.end(), res, arena, std::size(arena), reports);
+            Drawn d;
+            for (const Call& c : device.calls) if (c.type == Call::Type::Mesh) { ++d.calls; d.items += c.items.size(); }
+            return d;
+        };
+        auto one = [&](MeshInstanceHandle inst, const Mtx4& world, const Mtx4& projection = Mtx4::Identity()) {
+            Render::DrawList l(4);
+            l.drawMesh(world, inst);
+            return play(l, projection).items;
+        };
+
+        check(one(atOrigin, Mtx4::Identity()) == 1, "odrezani: instance v pohledu se kresli");
+        check(one(atOrigin, Mtx4::Translation(5.0f, 0.0f, 0.0f)) == 0, "odrezani: instance cela vpravo mimo pohled se nekresli");
+        check(one(atOrigin, Mtx4::Translation(0.0f, -5.0f, 0.0f)) == 0, "odrezani: instance cela dole mimo pohled se nekresli");
+        check(one(atOrigin, Mtx4::Translation(0.0f, 0.0f, 5.0f)) == 0, "odrezani: instance za zadni rovinou se nekresli");
+        check(one(atOrigin, Mtx4::Translation(1.5f, 0.0f, 0.0f)) == 1, "odrezani: castecne viditelna instance se kresli");
+        check(one(shiftedLocal, Mtx4::Identity()) == 0, "odrezani: pocita se i lokalni transformace instance");
+        check(one(shiftedLocal, Mtx4::Translation(-5.0f, 0.0f, 0.0f)) == 1, "odrezani: svet a lokalni transformace dohromady");
+        check(one(wire, Mtx4::Translation(5.0f, 0.0f, 0.0f)) == 0 && one(wire, Mtx4::Identity()) == 1, "odrezani: plati i pro drateny model");
+        check(one(wireShifted, Mtx4::Identity()) == 0 && one(wireShifted, Mtx4::Translation(-5.0f, 0.0f, 0.0f)) == 1,
+            "odrezani: samostatny draw (drat) pocita i lokalni transformaci");
+        check(one(atOrigin, Mtx4::Translation(-5.0f, 0.0f, 0.0f)) == 0 && one(atOrigin, Mtx4::Translation(0.0f, 5.0f, 0.0f)) == 0
+              && one(atOrigin, Mtx4::Translation(0.0f, 0.0f, -5.0f)) == 0,
+            "odrezani: leva, horni a predni (blizka) rovina");
+        check(one(dynInst, Mtx4::Translation(5.0f, 0.0f, 0.0f)) == 1, "odrezani: mesh bez obalky (dynamicky) se neodrezava");
+
+        // perspektiva: kamera v pocatku hledi po -Z; za kamerou nic
+        const Mtx4 persp = Mtx4::Perspective(1.2f, 1.0f, 0.1f, 100.0f);
+        check(one(atOrigin, Mtx4::Translation(0.0f, 0.0f, -5.0f), persp) == 1, "odrezani: pred kamerou se kresli");
+        check(one(atOrigin, Mtx4::Translation(0.0f, 0.0f, 5.0f), persp) == 0, "odrezani: za kamerou se nekresli");
+        check(one(atOrigin, Mtx4::Translation(0.0f, 0.0f, -500.0f), persp) == 0, "odrezani: za vzdalenou rovinou se nekresli");
+        // kamera stoji uvnitr velke obalky (teren pod letadlem): rohy pred i za
+        // kamerou - porovnava se v clip prostoru, bez deleni w
+        check(one(cubeInst, Mtx4::Scaling(100.0f), persp) == 1, "odrezani: obalka, ve ktere stoji kamera, se kresli");
+        // ... i kdyz sahá za vzdalenou rovinu: po deleni w by rohy pred i za
+        // kamerou vysly "za vzdalenou rovinou" a obalka by zmizela
+        check(one(cubeInst, Mtx4::Translation(0.0f, 0.0f, -200.0f) * Mtx4::Scaling(1000.0f), persp) == 1,
+            "odrezani: obalka kolem kamery presahujici vzdalenou rovinu se kresli (clip prostor, ne NDC)");
+
+        // pohled a projekce plati podle mista v seznamu: tataz instance se
+        // pred zmenou pohledu kresli, po ni ne
+        Render::DrawList views(8);
+        views.drawMesh(Mtx4::Identity(), atOrigin);
+        views.setView(Mtx4::Translation(10.0f, 0.0f, 0.0f));
+        views.drawMesh(Mtx4::Identity(), atOrigin);
+        views.setView(Mtx4::Identity());
+        views.setProjection(Mtx4::Scaling(0.01f));
+        views.drawMesh(Mtx4::Translation(50.0f, 0.0f, 0.0f), atOrigin);
+        check(play(views).items == 2, "odrezani: rozhoduje pohled a projekce platne v miste commandu");
+
+        // davka: odrezana instance uprostred useku ho nerozdeli, jen v nem chybi
+        Render::DrawList batch(8);
+        batch.drawMesh(Mtx4::Identity(), atOrigin);
+        batch.drawMesh(Mtx4::Translation(9.0f, 0.0f, 0.0f), atOrigin);
+        batch.drawMesh(Mtx4::Translation(0.5f, 0.0f, 0.0f), atOrigin);
+        const Drawn d = play(batch);
+        check(d.calls == 1 && d.items == 2, "odrezani: z davky tri instanci se odrezana vynecha, zbytek jde jednim volanim");
+        Render::DrawList allOut(8);
+        allOut.drawMesh(Mtx4::Translation(9.0f, 0.0f, 0.0f), atOrigin);
+        allOut.drawMesh(Mtx4::Translation(-9.0f, 0.0f, 0.0f), atOrigin);
+        check(play(allOut).calls == 0, "odrezani: davka cela mimo pohled zarizeni nic neposle");
+
+        // obalka meshe
+        const Geometry::MeshBounds& b = res.meshBounds(quad);
+        check(b.bounded && b.min.x == -1.0f && b.max.x == 1.0f && b.min.y == -1.0f && b.max.y == 1.0f && b.min.z == 0.0f && b.max.z == 0.0f,
+            "obalka: kvadr pres vsechny vrcholy meshe");
+        const Geometry::MeshBounds t = Geometry::computeBounds({ Vec4(0, 0, 0, 1), Vec4(1, -2, 0, 1), Vec4(-3, 5, 4, 1) });
+        check(t.bounded && t.min.x == -3.0f && t.max.x == 1.0f && t.min.y == -2.0f && t.max.y == 5.0f && t.min.z == 0.0f && t.max.z == 4.0f,
+            "obalka: pocita se kazdy vrchol vcetne prvniho a posledniho");
+        check(!Geometry::computeBounds({}).bounded, "obalka: prazdny mesh obalku nema");
+        check(!res.meshBounds(dyn).bounded && !res.meshBounds(Assets::MESH_HANDLE_INVALID).bounded,
+            "obalka: dynamicky mesh a neplatny handle obalku nemaji");
+        // kvadr, ktery pres roh telesa presahuje do vic rovin, mimo neni (konzervativni)
+        Geometry::MeshBounds big; big.min = Vec4(-3, -3, -3, 1); big.max = Vec4(3, 3, 3, 1); big.bounded = true;
+        check(!Geometry::boundsOutsideClip(Mtx4::Identity(), big), "obalka: kvadr pres cele teleso neni mimo");
+    }
+
     // Streamovane misto (Streaming-12): SetTexture na misto bez obsahu v
     // zarizeni navaze jeho nahradni texturu, misto s obsahem samo sebe.
     void testStreamedFallback()
@@ -1433,6 +1546,7 @@ namespace GLibppTests {
         testInvalidHandles();
         testState();
         testStreamedFallback();
+        testCulling();
         testCapture();
         testArena();
         testRandom();

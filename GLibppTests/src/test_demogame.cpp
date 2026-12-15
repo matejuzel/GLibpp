@@ -174,7 +174,7 @@ namespace {
     Scene makeScene(uint32_t columns, uint32_t scenery)
     {
         Scene s;
-        s.camera = Geometry::Camera::Demo();
+        s.camera = demoCamera();
 
         SceneRenderables& r = s.renderables;
         r.gridWave = inst(1);   r.carBody = inst(2);   r.wheel = inst(3);

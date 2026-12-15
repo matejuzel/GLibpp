@@ -1,4 +1,5 @@
 ﻿#pragma once
+#include <functional>
 
 #include "Mesh.h"
 
@@ -39,19 +40,17 @@ public:
 	// terenu ma nest textura, ne geometrie - hustá mrizka jen vyrobi statisice
 	// sub-pixelovych trojuhelniku, za ktere rasterizer plati plnou rezii.
 	//
-	// flatCorridorHalf > 0 nechava podel osy y rovny pruh sirky 2*flatCorridorHalf
-	// (po rotaci meshe do sveta z nej je vozovka): scena nema kolize terenu
-	// s autem, takze pod nim musi zustat rovina. Za nim se teren zvedne do plne
-	// vysky pres smoothstep pas siroky corridorFade - ten musi byt vyrazne sirsi
-	// nez rozestup vrcholu, jinak z nabehu vznikne kolma stena.
-	// Vse ve SVETOVYCH jednotkach, stejne jako amplitude a uvRepeat.
+	// heightScale(x, y) (nepovinne) nasobi vysku vrcholu v bode (x, y) mrizky
+	// (SVETOVE jednotky od rohu, 0..(size-1)*spacing) - tvarovani terenu
+	// klientem, napr. rovny pruh pod vozovkou dema (0 = rovina, 1 = plna vyska).
+	// Prazdna funkce = beze zmeny.
 	//
 	// uvRepeat = kolik svetovych jednotek pripada na jedno zopakovani textury;
 	// UV zamerne prerustaji pres 1 (samplery wrapuji, viz ShaderTextured),
 	// jinak by se jedna textura roztahla pres cely teren.
 	static Mesh CreateGridHeightmap(uint32_t size, float spacing, float amplitude, uint32_t seed,
-	                                float flatCorridorHalf = 0.0f, float corridorFade = 40.0f,
-	                                float uvRepeat = 16.0f);
+	                                float uvRepeat = 16.0f,
+	                                const std::function<float(float x, float y)>& heightScale = {});
 
 };
 

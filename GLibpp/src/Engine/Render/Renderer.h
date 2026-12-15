@@ -5,7 +5,9 @@
 #include "WindowWin32.h"
 #include <cstdint>
 #include <iostream>
+#include <format>
 #include <string>
+#include <string_view>
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
@@ -100,7 +102,37 @@ namespace GLibpp::Render {
         // videt, ze nebyl vyzadan vyslovne. Nastavuje Host::runWithBackend;
         // hra a klient volajici Host::run primo ho nechavaji false.
         bool backendAutomatic = false;
+
+        // Jmeno aplikace na zacatek titulku okna (frameTitle); prazdne = jen
+        // statistiky. Nastavuje hostitel z Host::Settings::title - hodnotu,
+        // kterou sem aplikace zapise sama, Host::run prepise.
+        std::string appName;
     };
+
+    // Co vykreslovaci smycka jednou za sekundu pise do titulku okna.
+    struct FrameTitleInput {
+        std::string_view appName;    // jmeno aplikace; prazdne = bez nej
+        std::string_view backend;    // backend, ktery opravdu bezi (vcetne "· auto")
+        double fps = 0.0;
+        double low1 = 0.0;           // 1% Low
+        double low01 = 0.0;          // 0.1% Low
+        double minFps = 0.0;         // nejpomalejsi snimek prevedeny na FPS
+        double maxFps = 0.0;         // nejrychlejsi snimek prevedeny na FPS
+        std::string_view extra;      // pripojeny text (statistika trojuhelniku); prazdny = nic
+        long frameIndex = 0;
+    };
+
+    // Text titulku: "<aplikace> · [<backend>] FPS: ... [Frame: N]". Backend je
+    // hned za jmenem aplikace zamerne - vybira se pri startu, takze jinak neni
+    // z beziciho okna poznat, ktery bezi (backlog Engine-15); jmeno aplikace
+    // zustava videt (backlog Engine-7).
+    inline std::string frameTitle(const FrameTitleInput& in)
+    {
+        return std::format("{}{}[{}] FPS: {:.0f} ||| 1% Low: {:.0f} ||| 0.1% Low: {:.0f} ||| Min/Max: {:.0f}/{:.0f}{}{} [Frame: {}]",
+            in.appName, in.appName.empty() ? "" : " \u00b7 ",
+            in.backend, in.fps, in.low1, in.low01, in.minFps, in.maxFps,
+            in.extra.empty() ? "" : " ||| ", in.extra, in.frameIndex);
+    }
 
     // Kolik kompozic obrazovky pripada na jeden snimek, kdyz je zapnuty
     // vsync i strop (viz RenderSettings). Neznama obnovovaci frekvence
@@ -278,8 +310,18 @@ namespace GLibpp::Render {
                 if (info.alphaRaw > 1.0) ++interpClampHi; else if (info.alphaRaw < 0.0) ++interpClampLo;
 
                 timer1Hz.tickAndDispatchAction([&](double dt) {
-                    device.getWindow().postMessageSetTitle(backendLabel.c_str(), timer, info.frameIndex,
-                        settings.triangleStats ? triangleStatsText(lastFrameStats) : std::string());
+                    const std::string extra = settings.triangleStats ? triangleStatsText(lastFrameStats) : std::string();
+                    FrameTitleInput title;
+                    title.appName = settings.appName;
+                    title.backend = backendLabel;
+                    title.fps = timer.getFps();
+                    title.low1 = timer.getLow1Percent();
+                    title.low01 = timer.getLowPoint1Percent();
+                    title.minFps = timer.getMaxFrameTimeFps();
+                    title.maxFps = timer.getMinFrameTimeFps();
+                    title.extra = extra;
+                    title.frameIndex = info.frameIndex;
+                    device.getWindow().postMessageSetTitle(frameTitle(title));
                     if (stalls) {
                         Core::Log::warning("Zaskub: %u snimku za posledni sekundu, nejvic t = %.3f",
                                            static_cast<unsigned>(stalls), worstStall);

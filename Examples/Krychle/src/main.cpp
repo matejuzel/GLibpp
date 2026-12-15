@@ -23,22 +23,18 @@
 //   - uloziste assetu (Assets::ResourceManager) a MeshFactory
 //   - draw list (Render::DrawList)
 //   - matematika (Mtx4, Vec4, Quaternion) a kamera (Geometry::Camera)
+//   - titulek okna: Host::Settings::title zustava na zacatku radku se
+//     statistikami (Engine-7)
+//   - prekladane jednotky enginu jednim importem GlibEngine.props (Build-11);
+//     preklada se i ControllerDirectInput (volant), i kdyz ho krychle
+//     nepouziva - Host.h drzi ovladani vlakna ovladace
 //   - nastaveni prekladu: projekt zadne vlastni nema (Directory.Build.props);
 //     CUDA backend importem GlibCuda.props / .targets (Build-12)
 //
 // ---------------------------------------------------------------------------
 // CO KRYCHLE MUSELA OBEJIT  (zadani pro dalsi polozky backlogu)
 // ---------------------------------------------------------------------------
-//  1. Titulek okna nema krychle v ruce. Jmeno aplikace jde zadat
-//     (Host::Settings::title), ale vykreslovaci smycka do titulku jednou za
-//     sekundu pise statistiky pevnym formatem, ve kterem pro nej neni misto,
-//     takze "Krychle" je videt jen prvni sekundu. -> Engine-7.
-//
-//  2. Ktere .cpp enginu je potreba prelozit (Mtx4, Vec4, Mesh, MeshFactory,
-//     WindowWin32, ControllerDirectInput), musi klient vedet a vypsat ve svem
-//     projektu. ControllerDirectInput (herni volant, s knihovnami dinput8 a
-//     dxguid) se preklada a linkuje, i kdyz ho krychle nepouziva - Host.h
-//     drzi ovladani vlakna ovladace. -> Build-11.
+//   (nic - od Engine-7, Funkce-16 a Build-11)
 //
 // Ovladani: krychle se toci sama, dokud se poprve neklikne levym tlacitkem
 // kamkoli do okna. Od te chvile ji otaci jen tazeni mysi s drzenym levym

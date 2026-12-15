@@ -23,7 +23,13 @@ namespace GLibpp::Render {
     //    SetDepthbuffer, SetShader, SetTexture, SetLight) meni ctx; kazde kresleni a
     //    kazdy Clear vidi presne ten stav, ktery byl nastaven pred nim.
     //  - Kazdy DrawMesh s platnou instanci se vykresli prave jednou, s
-    //    transformaci world * localTransform a s barvou sve instance.
+    //    transformaci world * localTransform a s barvou sve instance - krome
+    //    instance, jejiz obalka meshe (ResourceManager::meshBounds) lezi po
+    //    teto transformaci CELA mimo pohledove teleso aktualni projekce a
+    //    pohledu (Geometry::boundsOutsideClip, backlog Funkce-16): ta se
+    //    preskoci, zarizeni ji vubec nedostane. Plati pro plnene i dratene
+    //    modely; mesh bez obalky (prazdny, dynamicky) se neodrezava nikdy.
+    //    Cena: 8 rohu obalky na instanci (nasobeni maticemi), zadna alokace.
     //    DrawMesh s handlem MESH_INSTANCE_HANDLE_INVALID se tise preskoci
     //    (prvni snimky kresli vychozi stav hry).
     //  - Slucovani do davek: souvisly usek DrawMesh commandu se STEJNYM meshem
@@ -238,6 +244,8 @@ namespace GLibpp::Render {
 
                 // reference do StableRegistry je stabilni - instance jsou po freeze() zamrzle
                 const Geometry::MeshInstance& head = resources.meshInstanceGet(first->drawMesh.instance);
+                const Geometry::MeshBounds& bounds = resources.meshBounds(head.mesh);
+                const Mtx4 viewProjection = ctx.getViewProjection();
 
                 // Davkuje se jen tam, kde je poradi uvnitr davky nepodstatne: vyplnene
                 // trojuhelniky s bindnutou hloubkou (o viditelnosti rozhoduje depth
@@ -258,9 +266,12 @@ namespace GLibpp::Render {
                     const Geometry::MeshInstance& inst = resources.meshInstanceGet(it->drawMesh.instance);
                     if (!(inst.mesh == head.mesh) || inst.wireframe) break;
 
-                    batchArena[count++] = { it->drawMesh.world * inst.localTransform, inst.color };
+                    const Mtx4 model = it->drawMesh.world * inst.localTransform;
+                    if (Geometry::boundsOutsideClip(viewProjection * model, bounds)) continue;   // mimo pohled
+                    batchArena[count++] = { model, inst.color };
                 }
 
+                if (count == 0) return it;
                 if (count == 1)
                     device.drawMesh(ctx, head.mesh, batchArena[0].transform, batchArena[0].color, false);
                 else
@@ -278,7 +289,9 @@ namespace GLibpp::Render {
                 // hry nahlasil); kontrola zustava jako pojistka
                 if (!r.resources.meshInstanceIsValid(c.drawMesh.instance)) return;
                 const Geometry::MeshInstance& inst = r.resources.meshInstanceGet(c.drawMesh.instance);
-                r.device.drawMesh(r.ctx, inst.mesh, c.drawMesh.world * inst.localTransform, inst.color, inst.wireframe);
+                const Mtx4 model = c.drawMesh.world * inst.localTransform;
+                if (Geometry::boundsOutsideClip(r.ctx.getViewProjection() * model, r.resources.meshBounds(inst.mesh))) return;   // mimo pohled
+                r.device.drawMesh(r.ctx, inst.mesh, model, inst.color, inst.wireframe);
             }
 
             static void execDrawAxis(DrawListReplay& r, const Cmd& c)

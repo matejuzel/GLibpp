@@ -740,7 +740,12 @@ namespace {
 
         // 33 x 33 vrcholu po 2 jednotkach (rozloha 64 x 64), kopce do vysky 3,
         // uprostred rovny pruh vozovky sirky 6
-        const MeshHandle terrain = s.add(MeshFactory::CreateGridHeightmap(33, 2.0f, 3.0f, 7u, 3.0f, 6.0f, 16.0f));
+        // rovny pruh (sirka 6, nabeh 6) podel stredu x = 32 - tvar sceny testu
+        const auto strip = [](float x, float) {
+            const float t = (std::fabs(x - 32.0f) - 3.0f) / 6.0f;
+            return (t <= 0.0f) ? 0.0f : ((t >= 1.0f) ? 1.0f : t * t * (3.0f - 2.0f * t));
+        };
+        const MeshHandle terrain = s.add(MeshFactory::CreateGridHeightmap(33, 2.0f, 3.0f, 7u, 16.0f, strip));
         const TextureHandle tex = s.add(GLibpp::Assets::GenerateTerrainTexture(64, 64, 3u));
 
         // Kamera stoji 1.5 nad stredem vozovky a diva se podel ni, sklopena
@@ -1311,6 +1316,21 @@ namespace {
             "statistika trojuhelniku: titulek bez zbytecnych oddelovacu");
         check(GLibpp::Render::triangleStatsText(FrameStats{ 1234567, 0 }) == "Tri: 0 / 1 234 567",
             "statistika trojuhelniku: titulek s miliony");
+
+        // radek titulku (Engine-7): jmeno aplikace zustava na zacatku, hned za
+        // nim backend, ktery bezi
+        GLibpp::Render::FrameTitleInput title;
+        title.appName = "Tatry";
+        title.backend = "CUDA \u00b7 auto";
+        title.fps = 100.4; title.low1 = 97.0; title.low01 = 95.0; title.minFps = 90.0; title.maxFps = 110.0;
+        title.frameIndex = 42;
+        check(GLibpp::Render::frameTitle(title) == "Tatry \u00b7 [CUDA \u00b7 auto] FPS: 100 ||| 1% Low: 97 ||| 0.1% Low: 95 ||| Min/Max: 90/110 [Frame: 42]",
+            "titulek: jmeno aplikace, pak backend a statistiky");
+        title.extra = "Tri: 1 / 2";
+        check(GLibpp::Render::frameTitle(title).find("Min/Max: 90/110 ||| Tri: 1 / 2 [Frame: 42]") != std::string::npos,
+            "titulek: pripojeny text za statistikami");
+        title.appName = "";
+        check(GLibpp::Render::frameTitle(title).rfind("[CUDA", 0) == 0, "titulek: bez jmena aplikace zacina backendem");
     }
 }
 

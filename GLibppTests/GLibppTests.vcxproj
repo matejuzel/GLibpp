@@ -37,13 +37,6 @@
     <ClCompile Include="src\test_device_failures.cpp" />
     <ClCompile Include="src\test_contract.cpp" />
     <ClCompile Include="src\test_wheel.cpp" />
-    <!-- prekladane jednotky enginu, na kterych testy zavisi -->
-    <ClCompile Include="..\GLibpp\src\Math\Mtx4.cpp" />
-    <ClCompile Include="..\GLibpp\src\Math\Vec4.cpp" />
-    <ClCompile Include="..\GLibpp\src\Engine\Geometry\Mesh.cpp" />
-    <ClCompile Include="..\GLibpp\src\Engine\Geometry\MeshFactory.cpp" />
-    <ClCompile Include="..\GLibpp\src\Engine\Assets\ObjLoader.cpp" />
-    <ClCompile Include="..\GLibpp\src\Engine\Assets\GlmeshLoader.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="src\ReferenceImage.h" />
@@ -71,6 +64,11 @@
     <CharacterSet>Unicode</CharacterSet>
   </PropertyGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+  <PropertyGroup>
+    <GlibEngineWindow>false</GlibEngineWindow>
+  </PropertyGroup>
+  <!-- prekladane jednotky enginu (Build-11) -->
+  <Import Project="..\GlibEngine.props" />
   <ImportGroup Label="ExtensionSettings">
   </ImportGroup>
   <ImportGroup Label="Shared">

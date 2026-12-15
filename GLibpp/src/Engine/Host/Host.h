@@ -47,9 +47,10 @@ namespace GLibpp::Host {
         uint32_t width = 800;
         uint32_t height = 600;
 
-        // Text titulku pri startu; prazdny = vychozi text okna. Vykreslovaci
-        // smycka titulek jednou za sekundu prepise statistikami (backlog
-        // Engine-7), takze je videt jen chvili.
+        // Jmeno aplikace v titulku okna: pri startu samotne, pak jako zacatek
+        // radku se statistikami, ktery vykreslovaci smycka pise jednou za
+        // sekundu (Render::frameTitle). Prazdne = vychozi text okna, pak jen
+        // statistiky.
         std::string title;
 
         // na ktere obrazovce okno vznikne - zapis viz Host::selectMonitor
@@ -440,8 +441,10 @@ namespace GLibpp::Host {
 
                         // Renderer nese historii stavu hry (jejich velikost
                         // urcuje hra) - na haldu, ne na zasobnik vlakna
+                        Render::RenderSettings renderSettings = settings.render;
+                        renderSettings.appName = settings.title;
                         auto renderer = std::make_unique<RendererT>(window, resources, game, states,
-                                                                    settings.logicHz, settings.render, renderControl);
+                                                                    settings.logicHz, renderSettings, renderControl);
                         renderer->uploadResources();
                         return renderer;
                     },

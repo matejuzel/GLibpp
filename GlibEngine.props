@@ -1,0 +1,42 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Prekladane jednotky enginu na jednom miste (backlog Build-11). Engine je
+  skoro cely v hlavickach; tyhle .cpp si kazdy projekt, ktery engine pouziva,
+  preklada sam (zadna staticka knihovna). Projekt je dostane jednim radkem
+  za Microsoft.Cpp.props:
+
+    <Import Project="<cesta do korene repa>\GlibEngine.props" />
+
+  Dve skupiny:
+    - jadro (matematika, geometrie, nacitani modelu) - potrebuje kazdy klient
+      i testy;
+    - okno a hostitel (WindowWin32, ControllerDirectInput s knihovnami
+      dinput8 a dxguid) - potrebuje kazda okenni aplikace (Host::run). Testy
+      okno nestavi a vypnou ji: <GlibEngineWindow>false</GlibEngineWindow>
+      PRED importem.
+
+  Novy .cpp enginu = jeden radek tady (a ClCompile v GLibpp.vcxproj kvuli
+  strome souboru v IDE dema).
+-->
+<Project>
+
+  <PropertyGroup>
+    <GlibEngineSrc>$(MSBuildThisFileDirectory)GLibpp\src\</GlibEngineSrc>
+    <GlibEngineWindow Condition="'$(GlibEngineWindow)' == ''">true</GlibEngineWindow>
+  </PropertyGroup>
+
+  <ItemGroup Label="GlibEngineCore">
+    <ClCompile Include="$(GlibEngineSrc)Math\Mtx4.cpp" />
+    <ClCompile Include="$(GlibEngineSrc)Math\Vec4.cpp" />
+    <ClCompile Include="$(GlibEngineSrc)Engine\Geometry\Mesh.cpp" />
+    <ClCompile Include="$(GlibEngineSrc)Engine\Geometry\MeshFactory.cpp" />
+    <ClCompile Include="$(GlibEngineSrc)Engine\Assets\ObjLoader.cpp" />
+    <ClCompile Include="$(GlibEngineSrc)Engine\Assets\GlmeshLoader.cpp" />
+  </ItemGroup>
+
+  <ItemGroup Label="GlibEngineWindow" Condition="'$(GlibEngineWindow)' == 'true'">
+    <ClCompile Include="$(GlibEngineSrc)Platform\Win32\WindowWin32.cpp" />
+    <ClCompile Include="$(GlibEngineSrc)Platform\Win32\ControllerDirectInput.cpp" />
+  </ItemGroup>
+
+</Project>

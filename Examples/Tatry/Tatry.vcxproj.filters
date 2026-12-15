@@ -13,29 +13,5 @@
     <ClCompile Include="src\main.cpp">
       <Filter>Zdrojové soubory</Filter>
     </ClCompile>
-    <ClCompile Include="..\..\GLibpp\src\Math\Mtx4.cpp">
-      <Filter>Zdrojové soubory\Engine</Filter>
-    </ClCompile>
-    <ClCompile Include="..\..\GLibpp\src\Math\Vec4.cpp">
-      <Filter>Zdrojové soubory\Engine</Filter>
-    </ClCompile>
-    <ClCompile Include="..\..\GLibpp\src\Engine\Geometry\Mesh.cpp">
-      <Filter>Zdrojové soubory\Engine</Filter>
-    </ClCompile>
-    <ClCompile Include="..\..\GLibpp\src\Engine\Geometry\MeshFactory.cpp">
-      <Filter>Zdrojové soubory\Engine</Filter>
-    </ClCompile>
-    <ClCompile Include="..\..\GLibpp\src\Engine\Assets\GlmeshLoader.cpp">
-      <Filter>Zdrojové soubory\Engine</Filter>
-    </ClCompile>
-    <ClCompile Include="..\..\GLibpp\src\Engine\Assets\ObjLoader.cpp">
-      <Filter>Zdrojové soubory\Engine</Filter>
-    </ClCompile>
-    <ClCompile Include="..\..\GLibpp\src\Platform\Win32\ControllerDirectInput.cpp">
-      <Filter>Zdrojové soubory\Engine</Filter>
-    </ClCompile>
-    <ClCompile Include="..\..\GLibpp\src\Platform\Win32\WindowWin32.cpp">
-      <Filter>Zdrojové soubory\Engine</Filter>
-    </ClCompile>
   </ItemGroup>
 </Project>

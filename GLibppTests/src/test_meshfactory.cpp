@@ -138,7 +138,7 @@ namespace {
         checkFacesPlusZ(MeshFactory::CreateTriangle(1.0f), "CreateTriangle");
         checkFacesPlusZ(MeshFactory::CreateGrid(5, 0.0f), "CreateGrid(5)");
         checkFacesPlusZ(MeshFactory::CreateGridWave(6, 0.4f, 1.0f, 1.0f), "CreateGridWave(6)");
-        checkFacesPlusZ(MeshFactory::CreateGridHeightmap(9, 2.0f, 3.0f, 1234u, 0.0f, 0.0f, 1.0f),
+        checkFacesPlusZ(MeshFactory::CreateGridHeightmap(9, 2.0f, 3.0f, 1234u, 1.0f),
             "CreateGridHeightmap(9)");
 
         // co slibuji komentare u Mesh::applyTransformation a Mesh::flipFaces

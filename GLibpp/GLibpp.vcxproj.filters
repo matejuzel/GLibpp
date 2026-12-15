@@ -287,6 +287,9 @@
     <ClInclude Include="src\Engine\Geometry\Mesh.h">
       <Filter>Zdrojové soubory\Engine\Geometry</Filter>
     </ClInclude>
+    <ClInclude Include="src\Engine\Geometry\Bounds.h">
+      <Filter>Zdrojové soubory\Engine\Geometry</Filter>
+    </ClInclude>
     <ClInclude Include="src\Engine\Geometry\MeshInstance.h">
       <Filter>Zdrojové soubory\Engine\Geometry</Filter>
     </ClInclude>

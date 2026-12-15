@@ -99,19 +99,6 @@ public:
         yaw = std::atan2(dir.z, dir.x);
     }
 
-    // --- Statické továrny ---
-    static Camera Demo(float fovDegrees = 45.0f) {
-        Camera c;
-        c.position = Vec4(5.0f, 5.0f, 5.0f, 1.0f);
-        c.target = Vec4(0.0f, 0.0f, 0.0f, 1.0f);
-        c.up = Vec4(0.0f, 1.0f, 0.0f, 0.0f);
-        c.fovRad = fovDegrees * 3.14159265f / 180.0f;
-        c.nearZ = 0.01f;
-        c.farZ = 100.0f;
-        c.updateAnglesFromTarget();
-        return c;
-    }
-
     // --- Operátory a Interpolace (zůstávají stejné) ---
     Camera& operator=(const Camera& other) = default;
 

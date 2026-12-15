@@ -13,7 +13,6 @@
 #include "Keymap.h"
 #include "MouseButton.h"
 #include "Win32DC.h"
-#include "TimeManager.h"
 
 namespace GLibpp::Platform {
 
@@ -129,29 +128,6 @@ public:
 	}
 
 	void postMessageSetTitle(const std::string& title);
-
-	// backend = jmeno prave bezicího render backendu (Device::kBackendName).
-	// Platforma zadny Device nezna, proto prichazi jako retezec od volajiciho.
-	// V titulku je zamerne prvni: backend se vybira pri startu (konfigurace,
-	// --backend, auto), takze jinak neni z beziciho okna poznat, ktery bezi.
-	// extra = text pripojeny za statistiky (napr. statistika trojuhelniku z
-	// rendereru); prazdny = nic.
-	void postMessageSetTitle(const char* backend, const Core::TimeManager& timer, long frameIndex,
-	                         const std::string& extra = std::string())
-	{
-		postMessageSetTitle(std::format(
-			"[{}] FPS: {:.0f} ||| 1% Low: {:.0f} ||| 0.1% Low: {:.0f} ||| Min/Max: {:.0f}/{:.0f}{}{} [Frame: {}]",
-			backend,
-			timer.getFps(),
-			timer.getLow1Percent(),
-			timer.getLowPoint1Percent(),
-			timer.getMaxFrameTimeFps(),
-			timer.getMinFrameTimeFps(),
-			extra.empty() ? "" : " ||| ",
-			extra,
-			frameIndex
-		));
-	}
 
 	static std::wstring toWideString(const std::string& str)
 	{

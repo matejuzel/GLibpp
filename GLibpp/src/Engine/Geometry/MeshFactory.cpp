@@ -470,7 +470,7 @@ namespace {
 }
 
 Mesh MeshFactory::CreateGridHeightmap(uint32_t size, float spacing, float amplitude, uint32_t seed,
-                                      float flatCorridorHalf, float corridorFade, float uvRepeat)
+                                      float uvRepeat, const std::function<float(float x, float y)>& heightScale)
 {
     Mesh msh;
 
@@ -483,7 +483,6 @@ Mesh MeshFactory::CreateGridHeightmap(uint32_t size, float spacing, float amplit
     // vse ostatni pocitame ve SVETOVYCH jednotkach, aby tvar terenu nezavisel
     // na rozliseni mrizky (zjemneni mrizky ma pridat detail, ne zmenit kopce)
     const float extent = float(size - 1) * spacing;
-    const float cxWorld = extent * 0.5f;
 
     // meritko sumu vztazene k rozloze - pocet kopcu pres teren zustava stejny
     const float noiseScale = 8.0f / extent;
@@ -500,14 +499,8 @@ Mesh MeshFactory::CreateGridHeightmap(uint32_t size, float spacing, float amplit
             float h = fractalNoise(wx * noiseScale, wy * noiseScale, seed, 5);
             h = (h * 2.0f - 1.0f) * amplitude;
 
-            // rovny koridor vozovky: uvnitr pasu nulova vyska, za nim smoothstep
-            // nabeh pres corridorFade do plne vysky
-            if (flatCorridorHalf > 0.0f) {
-                const float fade = (corridorFade > 0.0f) ? corridorFade : flatCorridorHalf;
-                const float d = std::fabs(wx - cxWorld);
-                const float t = (d - flatCorridorHalf) / fade;
-                h *= (t <= 0.0f) ? 0.0f : ((t >= 1.0f) ? 1.0f : smoothstep01(t));
-            }
+            // tvarovani klientem (napr. rovny pruh vozovky dema)
+            if (heightScale) h *= heightScale(wx, wy);
 
             msh.vertexBuffer.emplace_back(wx, wy, h, 1.f);
 

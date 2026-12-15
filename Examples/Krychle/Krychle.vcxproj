@@ -20,13 +20,6 @@
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="src\main.cpp" />
-    <!-- prekladane jednotky enginu, ktere priklad potrebuje -->
-    <ClCompile Include="..\..\GLibpp\src\Math\Mtx4.cpp" />
-    <ClCompile Include="..\..\GLibpp\src\Math\Vec4.cpp" />
-    <ClCompile Include="..\..\GLibpp\src\Engine\Geometry\Mesh.cpp" />
-    <ClCompile Include="..\..\GLibpp\src\Engine\Geometry\MeshFactory.cpp" />
-    <ClCompile Include="..\..\GLibpp\src\Platform\Win32\ControllerDirectInput.cpp" />
-    <ClCompile Include="..\..\GLibpp\src\Platform\Win32\WindowWin32.cpp" />
   </ItemGroup>
   <PropertyGroup Label="Globals">
     <VCProjectVersion>17.0</VCProjectVersion>
@@ -50,6 +43,8 @@
     <CharacterSet>Unicode</CharacterSet>
   </PropertyGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+  <!-- prekladane jednotky enginu (Build-11) -->
+  <Import Project="..\..\GlibEngine.props" />
   <ImportGroup Label="ExtensionSettings">
     <!-- CUDA cast buildu (opt-in, Build-12): s toolkitem bezi krychle i na CUDA -->
     <Import Project="..\..\GlibCuda.props" />

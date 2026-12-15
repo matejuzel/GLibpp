@@ -65,15 +65,12 @@
 //   - streamovani textur (Streaming-12): mista textureRegisterStreamed s
 //     retezem nahradnich textur, step.textures.load / release; na
 //     pripravenost se hra nepta
+//   - odrezani kusu mimo pohled: dela engine podle obalky meshe (Funkce-16)
 //
 // ---------------------------------------------------------------------------
 // CO TATRY MUSELY OBEJIT
 // ---------------------------------------------------------------------------
-//  1. Engine neodrezava cele meshe mimo pohled: bez toho by se kazdy snimek
-//     transformovaly vsechny trojuhelniky vsech bloku. Priklad si proto bloky
-//     mimo pohledove teleso vyradi sam (cullBlock) - podle obalky bloku.
-//  2. Titulek okna prepisuje vykreslovaci smycka statistikami (Engine-7),
-//     "Tatry" je videt jen prvni sekundu.
+//   (nic - kusy mimo pohled odrezava engine sam, Funkce-16)
 
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -260,26 +257,6 @@ namespace {
         }
         Vec4 boundsMin{ 0, 0, 0, 1 }, boundsMax{ 0, 0, 0, 1 };
     };
-
-    // Je obalka cela mimo pohledove teleso? Rohy v clip prostoru; blok se
-    // vyradi, kdyz jsou vsechny rohy za jednou rovinou (x, y nebo za kamerou).
-    bool cullBlock(const Mtx4& viewProj, const Block& b)
-    {
-        int outside[5] = { 0, 0, 0, 0, 0 };
-        for (int i = 0; i < 8; ++i) {
-            const Vec4 p((i & 1) ? b.boundsMax.x : b.boundsMin.x,
-                         (i & 2) ? b.boundsMax.y : b.boundsMin.y,
-                         (i & 4) ? b.boundsMax.z : b.boundsMin.z, 1.0f);
-            const Vec4 c = viewProj * p;
-            if (c.x < -c.w) ++outside[0];
-            if (c.x > c.w) ++outside[1];
-            if (c.y < -c.w) ++outside[2];
-            if (c.y > c.w) ++outside[3];
-            if (c.w <= 0.0f) ++outside[4];
-        }
-        for (int n : outside) if (n == 8) return true;
-        return false;
-    }
 
     // Poloha slunce na obloze: vyska nad obzorem a azimut (od skutecneho
     // severu po smeru hodin), oboji v radianech. Zjednodusene vzorce
@@ -651,7 +628,6 @@ namespace {
 
             const Mtx4 view = camera.calculateViewMatrix();
             const Mtx4 proj = Mtx4::Perspective(camera.fovRad, frame.viewport.computeAspectRatio(), kNear, kFar);
-            const Mtx4 viewProj = proj * view;
 
             out.setFramebuffer(frame.framebuffer);
             out.setDepthbuffer(frame.depthbuffer);
@@ -667,7 +643,6 @@ namespace {
             const Mtx4 world = Mtx4::Identity();
             for (size_t i = 0; i < blocks.size(); ++i) {
                 const Block& b = blocks[i];
-                if (cullBlock(viewProj, b)) continue;
                 const bool nearMesh = b.instanceFar == Assets::MESH_INSTANCE_HANDLE_INVALID
                     || (s.nearMask[i / 64] & (uint64_t(1) << (i % 64))) != 0;
                 // streamovane misto: engine sam kresli nahradni texturu,

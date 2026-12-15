@@ -24,7 +24,32 @@
 #include <cstddef>
 #include <cstdint>
 #include <fstream>
+#include <functional>
 #include <stdexcept>
+
+// Pocatecni kamera dema: z (5, 5, 5) na pocatek, near 0,01, far 100
+// (prestehovano z enginu, Camera::Demo - backlog Engine-7).
+inline GLibpp::Geometry::Camera demoCamera(float fovDegrees = 45.0f)
+{
+    return GLibpp::Geometry::Camera(Vec4(5.0f, 5.0f, 5.0f, 1.0f), Vec4(0.0f, 0.0f, 0.0f, 1.0f),
+                                    Vec4(0.0f, 1.0f, 0.0f, 0.0f), fovDegrees * 3.14159265f / 180.0f, 0.01f, 100.0f);
+}
+
+// Rovny pruh terenu pod vozovkou (MeshFactory::CreateGridHeightmap,
+// heightScale): auto s terenem nekoliduje, jede po rovine y = 0, takze pod
+// nim musi zustat rovina. Pruh je podel osy y mrizky, sirky 2 * half kolem
+// x = centerX; za nim se teren zvedne do plne vysky pres smoothstep pas
+// siroky fade - ten musi byt vyrazne sirsi nez rozestup vrcholu, jinak z
+// nabehu vznikne kolma stena. half <= 0 = bez pruhu.
+inline std::function<float(float, float)> roadCorridor(float half, float fade, float centerX)
+{
+    if (half <= 0.0f) return {};
+    const float f = (fade > 0.0f) ? fade : half;
+    return [half, f, centerX](float x, float) {
+        const float t = (std::fabs(x - centerX) - half) / f;
+        return (t <= 0.0f) ? 0.0f : ((t >= 1.0f) ? 1.0f : t * t * (3.0f - 2.0f * t));
+    };
+}
 
 // Demo jako hra pro hostitele enginu: typ, ktery se preda Host::run
 // (pozadavky viz GameLogic.h a DrawListSource.h).
@@ -90,7 +115,7 @@ struct DemoGame {
     {
         GLibpp::Assets::ResourceManager& resources = context.resources;
 
-        scene.camera = Camera::Demo(cameraFovDeg);
+        scene.camera = demoCamera(cameraFovDeg);
         scene.camera.nearZ = cameraNearZ;
 
         // vetsi svet potrebuje dal polozenou far rovinu (default kamery je 100);
@@ -107,10 +132,11 @@ struct DemoGame {
         // zem: STATICKY teren podle meritka sveta ([world] scale v configu, viz
         // WorldParams.h). Generuje se jednou tady, ne kazdy frame - rovny pruh
         // sirky 2*kRoadHalf pod vozovkou, protoze auto s terenem nekoliduje
+        const float terrainExtent = float(world.terrainGrid - 1) * world.terrainSpacing;
         auto waveMesh = resources.meshRegister(MeshFactory::CreateGridHeightmap(
             world.terrainGrid, world.terrainSpacing,
-            world.terrainAmplitude, world.terrainSeed,
-            world.roadHalf, world.roadFade, world.terrainUvRepeat));
+            world.terrainAmplitude, world.terrainSeed, world.terrainUvRepeat,
+            roadCorridor(world.roadHalf, world.roadFade, terrainExtent * 0.5f)));
 
         // texturovany panel - maly demonstracni objekt pro samplovaci shadery
         // (Textured / TexturedAniso); zem je mezitim texturovana taky, viz teren vyse

@@ -463,7 +463,7 @@ void WindowWin32::build(std::wstring preferedMonitor)
     const HWND created = CreateWindowEx(
         0,
         GetClassName(),
-        L"Moje WinAPI okno",
+        L"GLibpp",
         WS_OVERLAPPEDWINDOW,
         xPos, yPos,
         winWidth, winHeight,
