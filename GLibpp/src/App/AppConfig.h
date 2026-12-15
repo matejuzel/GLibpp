@@ -91,6 +91,12 @@ struct AppConfig {
     bool interpClampLog = true;
     // statistika trojuhelniku v titulku okna (Render::RenderSettings::triangleStats)
     bool triangleStats = false;
+    // telemetrie snimku (Render::RenderSettings::telemetry, telemetryCsv):
+    // souhrn 1x za sekundu a zaseky do vypisu; telemetryCsv = soubor CSV
+    // vsech snimku zapsany na konci behu (prazdne = bez souboru)
+    bool telemetry = false;
+    float telemetrySpikeMs = 25.0f;   // snimek delsi = zasek (DIB v Debugu ~30 ms - zvysit)
+    std::string telemetryCsv;
 
     // ---- [wheel] ----
     // herni volant (Logitech G27 / G29); vypis = hlaseni pro prvni zapojeni
@@ -223,6 +229,12 @@ struct AppConfig {
             << "interpClampLog = " << boolText(interpClampLog) << "\n"
             << "# pocet trojuhelniku v titulku: vykreslene (po orezu pohledem) / odeslane\n"
             << "triangleStats = " << boolText(triangleStats) << "\n"
+            << "# telemetrie snimku: souhrn usek smycky 1x za s a zaseky do vypisu\n"
+            << "telemetry = " << boolText(telemetry) << "\n"
+            << "# snimek delsi nez tolik ms se hlasi jako zasek (DIB v Debugu bezi ~30 ms - zvysit)\n"
+            << "telemetrySpikeMs = " << telemetrySpikeMs << "\n"
+            << "# soubor CSV vsech snimku zapsany na konci behu (prazdne = zadny), napr. work/telemetrie.csv\n"
+            << "telemetryCsv = " << telemetryCsv << "\n"
             << "\n"
             << "[wheel]\n"
             << "# herni volant (Logitech G27 / G29): hledat a cist ho\n"
@@ -335,6 +347,9 @@ private:
             if (key == "cudaDiagnostics")    return readBool(val, cudaDiagnostics, "cudaDiagnostics");
             if (key == "interpClampLog")     return readBool(val, interpClampLog, "interpClampLog");
             if (key == "triangleStats")      return readBool(val, triangleStats, "triangleStats");
+            if (key == "telemetry")          return readBool(val, telemetry, "telemetry");
+            if (key == "telemetrySpikeMs")   return readFloat(val, telemetrySpikeMs, "telemetrySpikeMs");
+            if (key == "telemetryCsv")       { telemetryCsv = val; return true; }
             return false;
         }
         if (section == "wheel") {

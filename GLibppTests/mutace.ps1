@@ -49,6 +49,7 @@ $registry = "$core\Datastruct\StableRegistry.h"
 $handle = "$core\Datastruct\Handle.h"
 $snapshot = "$core\SnapshotInterpolation.h"
 $submit = "GLibpp\src\Engine\Render\DrawListSubmit.h"
+$telemetry = "GLibpp\src\Engine\Core\FrameTelemetry.h"
 $bounds = "GLibpp\src\Engine\Geometry\Bounds.h"
 $resources = "GLibpp\src\Engine\Assets\ResourceManager.h"
 $shaderTexturedLit = "GLibpp\src\Engine\Render\Backend\DIB\Shaders\ShaderTexturedLit.h"
@@ -1086,6 +1087,53 @@ $mutations = @(
     @{ Name = "streaming: pusteni se pocita do rozpoctu"; File = $textureStreaming; Edits = @(
         @{ Old = 'Core::Log::debug("streaming textur: uvolneno misto %u za %.1f ms", unsigned(r.slot.index), ms);'
            New = '++uploads; Core::Log::debug("streaming textur: uvolneno misto %u za %.1f ms", unsigned(r.slot.index), ms);' }) },
+
+    @{ Name = "telemetrie: usek se meri od zacatku snimku"; File = $telemetry; Edits = @(
+        @{ Old = 'current.phaseMs[static_cast<size_t>(p)] += float((t - lastMark) * 1000.0);'
+           New = 'current.phaseMs[static_cast<size_t>(p)] += float((t - frameStart) * 1000.0);' }) },
+
+    @{ Name = "telemetrie: meznik useku se neposune"; File = $telemetry; Edits = @(
+        @{ Old = 'current.phaseMs[static_cast<size_t>(p)] += float((t - lastMark) * 1000.0);
+            lastMark = t;'
+           New = 'current.phaseMs[static_cast<size_t>(p)] += float((t - lastMark) * 1000.0);' }) },
+
+    @{ Name = "telemetrie: strop hlaseni zaseku se ignoruje"; File = $telemetry; Edits = @(
+        @{ Old = 'if (spikeCount < config.maxSpikesPerWindow && spikeCount < spikeQueue.size())'
+           New = 'if (spikeCount < spikeQueue.size())' }) },
+
+    @{ Name = "telemetrie: okno se po souhrnu nevynuluje"; File = $telemetry; Edits = @(
+        @{ Old = '                window = FrameSummary{};'
+           New = '' }) },
+
+    @{ Name = "telemetrie: prumer deli spatnym poctem"; File = $telemetry; Edits = @(
+        @{ Old = 's.avgTotalMs = float(sumTotal / s.frames);'
+           New = 's.avgTotalMs = float(sumTotal / (s.frames + 1));' }) },
+
+    @{ Name = "telemetrie: historie roste pres kapacitu"; File = $telemetry; Edits = @(
+        @{ Old = 'if (history.size() < config.historyFrames) history.push_back(current);'
+           New = 'if (config.historyFrames > 0) history.push_back(current);' }) },
+
+    @{ Name = "telemetrie: zasek uz pod prahem"; File = $telemetry; Edits = @(
+        @{ Old = 'if (current.totalMs > config.spikeMs) {'
+           New = 'if (current.totalMs > config.spikeMs * 0.1) {' }) },
+
+    @{ Name = "telemetrie: souhrn neuvolni frontu zaseku"; File = $telemetry; Edits = @(
+        @{ Old = '            summaryReady = false;
+            spikeCount = 0;'
+           New = '            summaryReady = false;' }) },
+
+    @{ Name = "telemetrie: zahozena historie se nepocita"; File = $telemetry; Edits = @(
+        @{ Old = 'else if (config.historyFrames > 0) droppedHistory += 1;'
+           New = '' }) },
+
+    @{ Name = "telemetrie: okno se neposune"; File = $telemetry; Edits = @(
+        @{ Old = '                sumOther = 0.0;
+                windowStart = t;'
+           New = '                sumOther = 0.0;' }) },
+
+    @{ Name = "telemetrie: jinde je vzdy nula"; File = $telemetry; Edits = @(
+        @{ Old = 'return rest > 0.0f ? rest : 0.0f;'
+           New = 'return 0.0f;' }) },
 
     @{ Name = "odrezani: davka neodrezava"; File = $submit; Edits = @(
         @{ Old = 'if (Geometry::boundsOutsideClip(viewProjection * model, bounds)) continue;'

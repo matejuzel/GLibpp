@@ -1,9 +1,12 @@
 ﻿#pragma once
 
 #include "FramePipeline.h"
+#include "FrameTelemetry.h"
 #include "TextureStreaming.h"
 #include "WindowWin32.h"
 #include <cstdint>
+#include <fstream>
+#include <optional>
 #include <iostream>
 #include <format>
 #include <string>
@@ -102,6 +105,17 @@ namespace GLibpp::Render {
         // videt, ze nebyl vyzadan vyslovne. Nastavuje Host::runWithBackend;
         // hra a klient volajici Host::run primo ho nechavaji false.
         bool backendAutomatic = false;
+
+        // Telemetrie snimku (Core::FrameTelemetry, backlog Telemetrie-1): 1x za
+        // sekundu souhrn useku smycky (prumer a maximum) a kazdy snimek delsi
+        // nez telemetrySpikeMs s rozpisem, kde stal (Core::Log). Vychozi
+        // vypnuto - vypnuta stoji jednu podminku na usek. telemetryCsv = soubor,
+        // kam se po skonceni smycky zapise kazdy snimek (prvnich ~75 s pri
+        // 200 FPS); prazdne = bez souboru. Kdyz smycku ukonci vyjimka, CSV se
+        // nezapise.
+        bool telemetry = false;
+        double telemetrySpikeMs = 25.0;
+        std::string telemetryCsv;
 
         // Jmeno aplikace na zacatek titulku okna (frameTitle); prazdne = jen
         // statistiky. Nastavuje hostitel z Host::Settings::title - hodnotu,
@@ -270,15 +284,30 @@ namespace GLibpp::Render {
             // jednou pri startu smycky.
             const uint32_t syncEvery = compositionsPerFrame(compositionRefreshHz(), settings.fpsLimit);
 
+            // telemetrie snimku (jen zapnuta): meznik useku = cas z timeru
+            std::optional<Core::FrameTelemetry> telemetry;
+            if (settings.telemetry) {
+                Core::FrameTelemetry::Config tc;
+                tc.spikeMs = settings.telemetrySpikeMs;
+                tc.historyFrames = settings.telemetryCsv.empty() ? 0 : kTelemetryHistoryFrames;
+                telemetry.emplace(tc);
+            }
+            auto mark = [&](Core::FramePhase phase) {
+                if (telemetry) [[unlikely]] telemetry->endPhase(phase, timer.sinceStart());
+            };
+
             control.running.start();
 
             while (control.running.isRunning())
             {
+                if (telemetry) [[unlikely]] telemetry->beginFrame(timer.sinceStart());
+
                 // streamovane textury: obsah mist se meni jen tady, mezi
                 // snimky (predchozi snimek muze na GPU jeste bezet - zarizeni
                 // uvolnuje razene streamem) - kontrakt DeviceBase::textureStream
                 if (control.textureStreamer)
                     control.textureStreamer->applyResults(device, kStreamedUploadsPerFrame);
+                mark(Core::FramePhase::Streaming);
                 // budouci seam pro MESHE vznikle za behu (Streaming-2): stejny
                 // vzor - fronta z logiky (Core::SpscQueue), registrace a nahrani
                 // az tady na render vlakne, mezi snimky
@@ -291,15 +320,19 @@ namespace GLibpp::Render {
                         Core::Log::debug("okno: nova velikost %u x %u", static_cast<unsigned>(rq.width), static_cast<unsigned>(rq.height));
                 }
 
+                mark(Core::FramePhase::Resize);
+
                 timer.tickAndFlush();
 
                 // snimek pro tento okamzik; hodiny maji spolecny pocatek s hodinami logiky
                 const FrameStepInfo info = pipeline.step(timer.sinceStart());
+                mark(Core::FramePhase::Step);
 
                 device.present(pipeline.frameInfo().framebuffer);
 
                 // statistika snimku je kompletni az po present (CUDA)
                 if (settings.triangleStats) lastFrameStats = device.frameStatsTake();
+                mark(Core::FramePhase::Present);
 
                 // logujeme jen skutecne zaseky logiky (chybejici stav > pul ticku);
                 // drobne pretece alfy se tise orizne
@@ -335,6 +368,7 @@ namespace GLibpp::Render {
                         interpClampHi = 0; interpClampLo = 0;
                     }
                 });
+                mark(Core::FramePhase::Title);
 
                 // Takt snimku (viz RenderSettings).
                 //
@@ -367,8 +401,63 @@ namespace GLibpp::Render {
                     timerLimit.waitUntilNextStep();
                     timerLimit.dispatchAction([](double dt) {});
                 }
+                mark(Core::FramePhase::Pacing);
+
+                if (telemetry) [[unlikely]] {
+                    telemetry->endFrame(timer.sinceStart(), info.frameIndex);
+                    reportTelemetry(*telemetry);
+                }
             }
 
+            if (telemetry && !settings.telemetryCsv.empty()) writeTelemetryCsv(*telemetry);
+        }
+
+        // kolik snimku si telemetrie pamatuje pro CSV (~75 s pri 200 FPS, ~480 kB)
+        static constexpr size_t kTelemetryHistoryFrames = 15000;
+
+        // zaseky a souhrn okna do Core::Log (render vlakno, bez cekani)
+        static void reportTelemetry(Core::FrameTelemetry& t) noexcept
+        {
+            Core::FrameRecord spike;
+            while (t.takeSpike(spike)) {
+                Core::Log::warning("telemetrie: zasek snimku %u %.1f ms | streaming %.1f | zmena velikosti %.1f | krok %.1f | present %.1f | titulek %.1f | takt %.1f | jinde %.1f",
+                    static_cast<unsigned>(spike.frame), spike.totalMs,
+                    spike.phaseMs[0], spike.phaseMs[1], spike.phaseMs[2], spike.phaseMs[3], spike.phaseMs[4], spike.phaseMs[5],
+                    spike.otherMs());
+            }
+            Core::FrameSummary s;
+            if (t.takeSummary(s)) {
+                Core::Log::info("telemetrie: %u sn., snimek %.2f/%.1f ms | stream %.2f/%.1f | velikost %.2f/%.1f | krok %.2f/%.1f | present %.2f/%.1f | titulek %.2f/%.1f | takt %.2f/%.1f | jinde %.2f/%.1f | zaseky %u (nehl. %u)",
+                    static_cast<unsigned>(s.frames), s.avgTotalMs, s.maxTotalMs,
+                    s.avgPhaseMs[0], s.maxPhaseMs[0], s.avgPhaseMs[1], s.maxPhaseMs[1], s.avgPhaseMs[2], s.maxPhaseMs[2],
+                    s.avgPhaseMs[3], s.maxPhaseMs[3], s.avgPhaseMs[4], s.maxPhaseMs[4], s.avgPhaseMs[5], s.maxPhaseMs[5],
+                    s.avgOtherMs, s.maxOtherMs,
+                    static_cast<unsigned>(s.spikes), static_cast<unsigned>(s.spikesNotReported));
+            }
+        }
+
+        // historie snimku do CSV na konci behu (render vlakno, smycka uz stoji);
+        // selhani zapisu je chyba prostredi za behu: nahlasi se, beh konci normalne
+        void writeTelemetryCsv(const Core::FrameTelemetry& t) const noexcept
+        {
+            try {
+                std::ofstream out(settings.telemetryCsv, std::ios::binary);
+                if (!out) {
+                    Core::Log::warning("telemetrie: soubor %s nejde otevrit - CSV se nezapise", settings.telemetryCsv.c_str());
+                    return;
+                }
+                Core::FrameTelemetry::writeCsv(out, t.historyFramesRecorded());
+                out.close();
+                if (out.fail()) {
+                    Core::Log::warning("telemetrie: zapis do %s selhal (plny disk?) - CSV muze byt neuplne", settings.telemetryCsv.c_str());
+                    return;
+                }
+                Core::Log::info("telemetrie: %zu snimku zapsano do %s%s", t.historyFramesRecorded().size(), settings.telemetryCsv.c_str(),
+                                t.droppedHistoryFrames() ? " (dalsi se nevesly)" : "");
+            }
+            catch (const std::exception& e) {
+                Core::Log::warning("telemetrie: zapis CSV selhal: %s", e.what());
+            }
         }
 
     };

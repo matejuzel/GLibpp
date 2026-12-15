@@ -43,6 +43,7 @@ namespace GLibppTests {
     void runObjLoaderTests();
     void runGlmeshTests();
     void runStreamingTests();
+    void runTelemetryTests();
     void runShaderTests();
     void runTextureTests();
     void runClippingTests();

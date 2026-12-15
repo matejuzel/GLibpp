@@ -95,6 +95,9 @@ public:
         settings.render.fpsLimit = config.fpsLimit;
         settings.render.interpClampLog = config.interpClampLog;
         settings.render.triangleStats = config.triangleStats;
+        settings.render.telemetry = config.telemetry;
+        settings.render.telemetryCsv = config.telemetryCsv;
+        settings.render.telemetrySpikeMs = config.telemetrySpikeMs;
         settings.racingWheel = config.wheelEnabled;
         settings.racingWheelLog = config.wheelLog;
 

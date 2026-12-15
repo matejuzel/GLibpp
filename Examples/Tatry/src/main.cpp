@@ -685,12 +685,18 @@ int main(int argc, char** argv)
         bool farGiven = false;
 
         // --data <slozka>, --data-far <slozka>, --lod-blizko <m>, --den <1..365>,
-        // --stats (trojuhelniky v titulku), --lod-debug (pohled kvality textur),
+        // --stats (trojuhelniky v titulku), --telemetrie [soubor.csv] (telemetrie snimku),
+        // --lod-debug (pohled kvality textur),
         // --bez-vsync (mereni: snimky bez vazby na obrazovku),
         // --backend auto|dib|cuda (verifier-gui -Backend)
         for (int i = 1; i < argc; ++i) {
             const std::string arg = argv[i];
             if (arg == "--stats") { settings.render.triangleStats = true; continue; }
+            if (arg == "--telemetrie") {   // souhrn 1x za s a zaseky do vypisu; volitelne soubor CSV
+                settings.render.telemetry = true;
+                if (i + 1 < argc && argv[i + 1][0] != '-') settings.render.telemetryCsv = argv[++i];
+                continue;
+            }
             // mereni: snimky bez vazby na obrazovku a bez stropu (jinak FPS
             // skacou po celych podilech obnovovaci frekvence)
             if (arg == "--bez-vsync") { settings.render.vsync = false; settings.render.fpsLimit = 0; continue; }
@@ -719,7 +725,7 @@ int main(int argc, char** argv)
                 if (day < 1 || day > 365) throw std::runtime_error(std::string("--den: '") + argv[i] + "' neni den v roce 1..365");
                 game.dayOfYear = day;
             }
-            else throw std::runtime_error("neznamy prepinac: " + arg + " (znam --data, --data-far, --lod-blizko, --den, --stats, --lod-debug, --bez-vsync a --backend)");
+            else throw std::runtime_error("neznamy prepinac: " + arg + " (znam --data, --data-far, --lod-blizko, --den, --stats, --telemetrie, --lod-debug, --bez-vsync a --backend)");
         }
 
         settings.width = 1280;

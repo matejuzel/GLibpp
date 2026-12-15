@@ -314,6 +314,9 @@
     <ClInclude Include="src\Engine\Core\Contract.h">
       <Filter>Zdrojové soubory\Engine\Core</Filter>
     </ClInclude>
+    <ClInclude Include="src\Engine\Core\FrameTelemetry.h">
+      <Filter>Zdrojové soubory\Engine\Core</Filter>
+    </ClInclude>
     <ClInclude Include="src\Engine\Core\Log.h">
       <Filter>Zdrojové soubory\Engine\Core</Filter>
     </ClInclude>
