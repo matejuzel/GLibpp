@@ -345,6 +345,15 @@ namespace {
             [](uint32_t p) { return closeToScaled(p, kOrange, ShaderLambert::kAmbient, 1.0); },
             "krychle s obracenou orientaci (Lambert, jen ambient)");
 
+        // ambientni podlaha z kontextu (SetLight) dojde az do shaderu
+        s.ctx.lightAmbient = 0.5f;
+        s.clear();
+        s.draw(cubeInverted, atDistance6(), kOrange);
+        checkRect(s.grab(), face,
+            [](uint32_t p) { return closeToScaled(p, kOrange, 0.5f, 1.0); },
+            "krychle s obracenou orientaci (Lambert, ambient 0,5 z kontextu)");
+        s.ctx.lightAmbient = ShaderLambert::kAmbient;
+
         // TexturedLit: textura nasobena stejnou intenzitou. Krychle nema UV,
         // takze vzorkuje jediny bod textury - proto jednobarevna textura.
         const TextureHandle tex = s.add(uniformTexture(kBlue));
@@ -361,6 +370,14 @@ namespace {
         checkRect(s.grab(), face,
             [](uint32_t p) { return closeToScaled(p, kBlue, ShaderLambert::kAmbient, 2.0); },
             "krychle s obracenou orientaci (TexturedLit, jen ambient)");
+
+        s.ctx.lightAmbient = 0.5f;
+        s.clear();
+        s.draw(cubeInverted, atDistance6(), kOrange);
+        checkRect(s.grab(), face,
+            [](uint32_t p) { return closeToScaled(p, kBlue, 0.5f, 2.0); },
+            "krychle s obracenou orientaci (TexturedLit, ambient 0,5 z kontextu)");
+        s.ctx.lightAmbient = ShaderLambert::kAmbient;
     }
 
     // ---- 2) natocena krychle: tri steny, kazda jinak osvetlena ----

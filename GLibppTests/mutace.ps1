@@ -969,8 +969,8 @@ $mutations = @(
            New = '' }) },
 
     @{ Name = "svetlo: draw list prohodi slozky smeru"; File = $drawCommand; Edits = @(
-        @{ Old = 'c->light = { towardLight.x, towardLight.y, towardLight.z };'
-           New = 'c->light = { towardLight.x, towardLight.z, towardLight.y };' }) },
+        @{ Old = 'c->light = { towardLight.x, towardLight.y, towardLight.z, ambient };'
+           New = 'c->light = { towardLight.x, towardLight.z, towardLight.y, ambient };' }) },
 
     @{ Name = "svetlo: smer se neotoci do view space"; File = $deviceContext; Edits = @(
         @{ Old = 'const Vec4 v = view * Vec4(lightX, lightY, lightZ, 0.0f);'
@@ -1080,6 +1080,28 @@ $mutations = @(
     @{ Name = "streaming: pusteni se pocita do rozpoctu"; File = $textureStreaming; Edits = @(
         @{ Old = 'Core::Log::debug("streaming textur: uvolneno misto %u za %.1f ms", unsigned(r.slot.index), ms);'
            New = '++uploads; Core::Log::debug("streaming textur: uvolneno misto %u za %.1f ms", unsigned(r.slot.index), ms);' }) },
+
+    @{ Name = "ambient: SetLight ho do kontextu neprenese"; File = $submit; Edits = @(
+        @{ Old = 'r.ctx.lightAmbient = a >= 0.0f ? (a <= 1.0f ? a : 1.0f) : 0.0f;'
+           New = '' }) },
+
+    @{ Name = "ambient: neoreze se"; File = $submit; Edits = @(
+        @{ Old = 'r.ctx.lightAmbient = a >= 0.0f ? (a <= 1.0f ? a : 1.0f) : 0.0f;'
+           New = 'r.ctx.lightAmbient = a;' }) },
+
+    @{ Name = "ambient: DIB ho do uniformu nepreda"; File = $deviceDib; Edits = @(
+        @{ Old = 'uniforms.ambient = ctx.lightAmbient;'
+           New = '' }) },
+
+    @{ Name = "ambient: TexturedLit bere pevnou konstantu"; File = $shaderTexturedLit; Edits = @(
+        @{ Old = 'const float I = uni.ambient
+                          + dotNL * (ShaderLambert::kDiffuse - uni.ambient);'
+           New = 'const float I = ShaderLambert::kAmbient
+                          + dotNL * (ShaderLambert::kDiffuse - ShaderLambert::kAmbient);' }) },
+
+    @{ Name = "ambient: Lambert bere pevnou konstantu"; File = $lambert; Edits = @(
+        @{ Old = 'const float I = uni.ambient + dotNL * (kDiffuse - uni.ambient);'
+           New = 'const float I = kAmbient + dotNL * (kDiffuse - kAmbient);' }) },
 
     @{ Name = "odstin: podle zadane textury, ne te, ktera se kresli"; File = $submit; Edits = @(
         @{ Old = 'r.resources.textureDebugTint(t)'

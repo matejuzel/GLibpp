@@ -108,6 +108,7 @@ namespace {
             Color clearColor = Color::Black();
             float light[3] = { 0.0f, 0.0f, 0.0f };   // smer ke svetlu ve svete
             uint32_t textureTint = 0xFFFFFFFFu;
+            float ambient = Render::kDefaultAmbient;
         };
 
         struct Call {
@@ -211,6 +212,7 @@ namespace {
             s.clearColor = ctx.clearColor;
             s.light[0] = ctx.lightX; s.light[1] = ctx.lightY; s.light[2] = ctx.lightZ;
             s.textureTint = ctx.textureTint;
+            s.ambient = ctx.lightAmbient;
             return s;
         }
 
@@ -1380,6 +1382,23 @@ namespace GLibppTests {
         check(drawnTint(false, true, slot) == 0xFF0000FFu, "ladici odstin: misto bez obsahu ma odstin nahradni textury (co se kresli)");
         check(drawnTint(true, true, slot) == 0xFF00FF00u, "ladici odstin: misto s obsahem ma svuj odstin");
         check(drawnTint(true, false, slot) == 0xFFFFFFFFu, "ladici odstin: bez priznaku zadny odstin");
+
+        // ambientni podlaha ze SetLight: prejde do kontextu, orizne se na 0..1
+        auto drawnAmbient = [&](bool set, float ambient) {
+            Render::DrawList l(8);
+            if (set) l.setLight(Vec4(0.0f, 1.0f, 0.0f, 0.0f), ambient);
+            l.drawMesh(Mtx4::Identity(), inst);
+            FakeDevice device;
+            FakeDevice::Context ctx;
+            MeshDrawItem arena[8];
+            Render::SubmitState reports;
+            Render::submitDrawList(device, ctx, l.begin(), l.end(), res, arena, std::size(arena), reports);
+            for (const Call& c : device.calls) if (c.type == Call::Type::Mesh) return c.state.ambient;
+            return -1.0f;
+        };
+        check(drawnAmbient(false, 0.0f) == Render::kDefaultAmbient, "ambient: bez SetLight vychozi");
+        check(drawnAmbient(true, 0.45f) == 0.45f, "ambient: SetLight ho preda do kontextu");
+        check(drawnAmbient(true, 3.0f) == 1.0f && drawnAmbient(true, -1.0f) == 0.0f, "ambient: mimo 0..1 se orizne");
 
         // retez kvalit: lepsi misto -> misto -> bezna textura
         const TextureHandle better = res.textureRegisterStreamed(slot);

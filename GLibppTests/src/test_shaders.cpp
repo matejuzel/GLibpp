@@ -113,6 +113,20 @@ namespace GLibppTests {
             check(pixelAt(target, 5, 5) == expectedLambert(base, ShaderLambert::kAmbient),
                 "Lambert: plocha odvracena od kamery (normala -Z) ma jen ambient (I = 0.2)");
 
+            // --- Lambert: ambientni podlaha z uniformu (SetLight, ambient) ---
+            {
+                ShaderUniforms brighter = uni;
+                brighter.ambient = 0.5f;
+                clearColor(target, 0u);
+                lambertFn(target, nullptr, makeTri(base, 0.0f, 0.0f, -1.0f), brighter);
+                check(pixelAt(target, 5, 5) == expectedLambert(base, 0.5f),
+                    "Lambert: odvracena plocha ma ambient z uniformu (SetLight), ne pevnou konstantu");
+                clearColor(target, 0u);
+                lambertFn(target, nullptr, makeTri(base, 0.0f, 0.0f, 1.0f), brighter);
+                check(pixelAt(target, 5, 5) == expectedLambert(base, 1.0f),
+                    "Lambert: vyssi ambient plne osvetlenou plochu neprepali (I = 1.0)");
+            }
+
             // --- Lambert: normala kolmo na svetlo -> ambientni podlaha ---
             clearColor(target, 0u);
             lambertFn(target, nullptr, makeTri(base, 1.0f, 0.0f, 0.0f), uni);

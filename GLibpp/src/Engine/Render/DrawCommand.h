@@ -62,7 +62,7 @@ namespace GLibpp::Render {
         struct ClearPayload    { Color color; };
         struct ShaderPayload   { FragmentShaderId shader; };
         struct TexturePayload  { Assets::TextureHandle texture; bool debugTint; };         // SetTexture, CopyColor i CopyDepthGray
-        struct LightPayload    { float x, y, z; };                        // SetLight: smer KE svetlu ve svete
+        struct LightPayload    { float x, y, z, ambient; };               // SetLight: smer KE svetlu ve svete + ambient
 
         Kind kind = Kind::DrawMesh;
         union {
@@ -190,8 +190,11 @@ namespace GLibpp::Render {
         // "od kamery" (svitilna), ktere plati i bez tohoto commandu - kazdy
         // snimek zacina s nim (FramePipeline sklada kontext pruchodu pro kazdy
         // snimek znovu). Pouzivaji ho shadery Lambert a TexturedLit.
-        void setLight(const Vec4& towardLight) {
-            if (Command* c = push(Kind::SetLight)) c->light = { towardLight.x, towardLight.y, towardLight.z };
+        // ambient = ambientni podlaha 0..1 (cast plne barvy, kterou ma plocha
+        // odvracena od svetla); mimo rozsah se orizne, NaN = 0. Plati jako smer az do
+        // dalsiho SetLight.
+        void setLight(const Vec4& towardLight, float ambient = kDefaultAmbient) {
+            if (Command* c = push(Kind::SetLight)) c->light = { towardLight.x, towardLight.y, towardLight.z, ambient };
         }
 
         // ---- sprava listu / iterace (submit faze) ----

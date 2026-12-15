@@ -429,6 +429,8 @@ namespace GLibpp::Render {
                 r.ctx.lightX = c.light.x;
                 r.ctx.lightY = c.light.y;
                 r.ctx.lightZ = c.light.z;
+                const float a = c.light.ambient;
+                r.ctx.lightAmbient = a >= 0.0f ? (a <= 1.0f ? a : 1.0f) : 0.0f;   // orez 0..1, NaN -> 0
             }
 
             using ExecuteFn = void (*)(DrawListReplay&, const Cmd&);

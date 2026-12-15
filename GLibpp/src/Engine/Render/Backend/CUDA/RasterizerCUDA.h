@@ -48,7 +48,7 @@ namespace GLibpp::Render {
         // smer ke svetlu ve view space, jednotkovy (DeviceContext::lightDirectionView)
         float lightX, lightY, lightZ;
         uint32_t tint;            // ladici odstin (ShaderUniforms::tint)
-        uint32_t pad;
+        float ambient;            // ambientni podlaha (ShaderUniforms::ambient)
     };
     static_assert(sizeof(DrawEntryCUDA) % 16 == 0, "radek tabulky musi zustat 16B zarovnany");
 

@@ -43,8 +43,8 @@ namespace GLibpp::Render {
             if (dotNL < 0.0f) dotNL = 0.0f;
             if (dotNL > 1.0f) dotNL = 1.0f;
 
-            const float I = ShaderLambert::kAmbient
-                          + dotNL * (ShaderLambert::kDiffuse - ShaderLambert::kAmbient);
+            const float I = uni.ambient
+                          + dotNL * (ShaderLambert::kDiffuse - uni.ambient);
 
             TriCtx ctx{
                 Color(uint8_t(tri.color.r * I), uint8_t(tri.color.g * I),

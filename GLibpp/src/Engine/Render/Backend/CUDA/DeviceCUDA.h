@@ -484,6 +484,7 @@ namespace GLibpp::Render {
             // smer ke svetlu ve view space (SetLight; jinak od kamery)
             ctx.lightDirectionView(tmpl.lightX, tmpl.lightY, tmpl.lightZ);
             tmpl.tint = ctx.textureTint;
+            tmpl.ambient = ctx.lightAmbient;
 
             // statistika: odeslane trojuhelniky zna hostitel, vykreslene
             // spocita GPU (kCountVisible) a present je precte

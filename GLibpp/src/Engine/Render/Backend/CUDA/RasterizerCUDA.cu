@@ -273,7 +273,7 @@ namespace GLibpp::Render {
                 e.texture, e.textureW, e.textureH,
                 e.levelOffsets, e.levelsU, e.levelsV,
                 e.lightX, e.lightY, e.lightZ,
-                e.tint
+                e.tint, e.ambient
             };
         }
 

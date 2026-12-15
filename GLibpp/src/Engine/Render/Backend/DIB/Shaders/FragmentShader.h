@@ -2,6 +2,7 @@
 
 #include "Color.h"
 #include "HostDevice.h"
+#include "FragmentShaderId.h"
 #include <bit>
 #include <concepts>
 #include <cstdint>
@@ -77,6 +78,10 @@ namespace GLibpp::Render {
         // Ladici odstin textury (DeviceContext::textureTint): ARGB nasobic
         // vysledne barvy; 0xFFFFFFFF = bez odstinu. Pouziva TexturedLit.
         uint32_t tint = 0xFFFFFFFFu;
+
+        // ambientni podlaha osvetleni 0..1 (DeviceContext::lightAmbient,
+        // SetLight); vychozi kDefaultAmbient. Pouzivaji Lambert a TexturedLit.
+        float ambient = kDefaultAmbient;
     };
 
     // ---- pomocna matematika samplovani (spolecna vic shaderum) ----

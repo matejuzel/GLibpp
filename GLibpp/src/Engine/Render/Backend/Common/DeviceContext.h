@@ -117,6 +117,9 @@ namespace GLibpp::Render {
         // Shadery ho dostanou otocene do view space (lightDirectionView).
         float lightX = 0.0f, lightY = 0.0f, lightZ = 0.0f;
 
+        // ambientni podlaha osvetleni 0..1 (SetLight); vychozi kDefaultAmbient
+        float lightAmbient = kDefaultAmbient;
+
         TargetHandle framebufferHandle = TARGET_INVALID;
         TargetHandle depthbufferHandle = TARGET_INVALID;
     };

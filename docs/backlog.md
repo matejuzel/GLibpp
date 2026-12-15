@@ -3,7 +3,7 @@
 Evidence toho, co je potřeba udělat, aby se projekt posouval ke kvalitnímu enginu.
 Položky vycházejí z [analýzy z 8. 12. 2026](analyzy/2026-12-08-kvalita-a-architektura.md); sloupec *Zdroj* odkazuje na její nález nebo řádek tabulky chyb, kde je zdůvodnění.
 
-**Stav k:** 2026-12-15, commit `735f4d1`. Hotovo: Streaming-13, Streaming-12, Funkce-15, Streaming-6, Funkce-13, Funkce-14, Funkce-17, Dokumentace-1, Build-3, Build-12, Engine-15, Funkce-12, Chyba-1, Chyba-2, Chyba-3, Chyba-4, Chyba-5, Chyba-8, Chyba-15, Chyba-20, Build-1, Build-6, Engine-1, Engine-2, Engine-3, Engine-4, Engine-5, Engine-9, Engine-12, Dokumentace-7, Stabilita-1, Stabilita-2, Stabilita-3, Stabilita-4, Stabilita-5, Stabilita-6, Stabilita-7, Test-1, Test-2, Test-3, Test-6, Test-10. Rozpracováno: Build-7, Test-9, Funkce-6 (kód v `a11d155`, na zařízení neověřeno).
+**Stav k:** 2026-12-15, commit `e2582ed` + ambient (tento commit). Hotovo: Streaming-13, Streaming-12, Funkce-15, Streaming-6, Funkce-13, Funkce-14, Funkce-17, Dokumentace-1, Build-3, Build-12, Engine-15, Funkce-12, Chyba-1, Chyba-2, Chyba-3, Chyba-4, Chyba-5, Chyba-8, Chyba-15, Chyba-20, Build-1, Build-6, Engine-1, Engine-2, Engine-3, Engine-4, Engine-5, Engine-9, Engine-12, Dokumentace-7, Stabilita-1, Stabilita-2, Stabilita-3, Stabilita-4, Stabilita-5, Stabilita-6, Stabilita-7, Test-1, Test-2, Test-3, Test-6, Test-10. Rozpracováno: Build-7, Test-9, Funkce-6 (kód v `a11d155`, na zařízení neověřeno).
 
 ## Jak backlog číst
 
@@ -327,6 +327,7 @@ Věci, které se zvažovaly a zatím se dělat nemají. Vrátit se k nim má smy
 | 2026-12-15 | Tatry: základní textura 4 m/px, 2 m/px se streamuje (do 3 km); ladicí odstín kvality textur (L); přidána Streaming-14 (0,25 / 0,125 m/px nejblíž, menší kusy) | Vlastník: snížit nároky, vidět kvalitu, ještě lepší textury |
 | 2026-12-15 | Commit `735f4d1` – Streaming-13: nahrání streamované textury mimo render vlákno (nahrávač zařízení, CUDA vlastní stream); render vlákno 3–43 ms → 0,0 ms na texturu | Vlastník: časté mikroškuby; změřeno před a po |
 | 2026-12-15 | Tatry: pátá kvalita textur 0,25 m/px (pod 150 m, nejvýš 2 kusy, ~1,3 GB na kus na GPU); textury sady jsou hardlinky do pyramidy terrainviews (uvolněno ~9,5 GB) | Vlastník: ještě lepší textura nejblíž; šetřit místo |
+| 2026-12-15 | Ambientní podlaha osvětlení jako parametr `SetLight` (výchozí 0,2); Tatry ji ve dne zvedají na 0,45. Pohled L v Tatrách: jen zapnuto / vypnuto, kvalita textur odstíny červené (ladění úrovní sítě odstraněno) | Vlastník: stíny ve dne příliš tmavé, jednodušší ladicí pohled |
 
 ## Jak backlog udržovat
 

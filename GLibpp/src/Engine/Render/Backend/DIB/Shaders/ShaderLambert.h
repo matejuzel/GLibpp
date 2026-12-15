@@ -6,7 +6,8 @@
 namespace GLibpp::Render {
 
     // Ploche Lambertovo stinovani: smerove svetlo,
-    // intenzita = kAmbient + clamp(N.L, 0, 1) * (kDiffuse - kAmbient).
+    // intenzita = A + clamp(N.L, 0, 1) * (kDiffuse - A), A = ambientni podlaha
+    // z uniformu (ShaderUniforms::ambient, vychozi kAmbient).
     //
     // N je normala trojuhelniku (B - A) x (C - A) ve view space - podle
     // konvence orientace (viz Mesh.h) miri z lice plochy ven. L je smer OD
@@ -26,7 +27,7 @@ namespace GLibpp::Render {
         // demo to obchazelo obracenym vinutim meshu (backlog Chyba-8).
 
         // difuzni rozsah: ambientni podlaha az plna barva
-        static constexpr float kAmbient = 0.2f;
+        static constexpr float kAmbient = kDefaultAmbient;
         static constexpr float kDiffuse = 1.0f;
 
         struct TriCtx {
@@ -39,7 +40,7 @@ namespace GLibpp::Render {
             if (dotNL < 0.0f) dotNL = 0.0f;
             if (dotNL > 1.0f) dotNL = 1.0f;
 
-            const float I = kAmbient + dotNL * (kDiffuse - kAmbient);
+            const float I = uni.ambient + dotNL * (kDiffuse - uni.ambient);
 
             return { Color(
                 uint8_t(tri.color.r * I),

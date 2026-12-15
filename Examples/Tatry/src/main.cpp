@@ -19,7 +19,7 @@
 // kvalitnejsi nez zakladni se streamuji (viz kDetailLevels).
 // Slozka s daty: --data <blizka> a --data-far <vzdalena>, jinak kDefaultData
 // a kDefaultDataFar; samotne --data = jedna uroven. --stats ukaze v titulku
-// vykreslene / odeslane trojuhelniky, --lod-debug zapne ladeni urovni (L).
+// vykreslene / odeslane trojuhelniky, --lod-debug zapne pohled kvality textur (L).
 // Data nejsou v gitu
 // (stovky MB) a jsou jen na stroji s terrainviews; na kvalitu je dimenzovany
 // CUDA backend, DIB pobezi, ale pomalu.
@@ -38,11 +38,9 @@
 //                      plynule (x2 za sekundu); na ceske klavesnici spolehlive
 //                      numericke +/-
 //   T                  zastavit / pustit cas
-//   L                  ladici pohled dokola: urovne site (vzdalene kusy cervene,
-//                      bez textury) -> kvalita textur (4 m/px modre, 2 m/px
-//                      tyrkysove, 1 m/px zelene, 0,5 m/px zlute, 0,25 m/px
-//                      oranzove - co je
-//                      opravdu nahrane) -> vypnuto
+//   L                  ladici pohled kvality textur zapnout / vypnout: cim
+//                      kvalitnejsi textura se opravdu kresli, tim cervenejsi
+//                      (4 m/px skoro beze zmeny ... 0,25 m/px nejsytejsi)
 //   num 4 / num 6      cas rucne zpet / dopredu (stisk 10 min, drzeni dele nez
 //                      0,3 s 2 h za sekundu) - zaroven cas zastavi, T ho zase pusti; bez
 //                      NumLocku posilaji num 4/6 kody sipek, proto i <- / ->
@@ -161,14 +159,11 @@ namespace {
     };
     constexpr size_t kDetailLevelCount = sizeof(kDetailLevels) / sizeof(kDetailLevels[0]);
 
-    enum class DebugView : uint8_t { Off, Lod, Textures, Count };
-
-    // Ladici odstiny kvalit textur (DebugView::Textures): zakladni 4 m/px
-    // modra, pak podle kDetailLevels 2 m/px tyrkysova, 1 m/px zelena,
-    // 0,5 m/px zluta, 0,25 m/px oranzova. Odstin
-    // dava engine podle textury, kterou opravdu kresli (ne podle pozadavku).
-    constexpr uint32_t kBaseTint = 0xFF7090FFu;
-    constexpr uint32_t kDetailTints[] = { 0xFF60E0E0u, 0xFF70FF70u, 0xFFFFF050u, 0xFFFF9040u };
+    // Ladici pohled kvality textur (klavesa L): cim kvalitnejsi textura, tim
+    // sytejsi cervena - zakladni 4 m/px skoro beze zmeny, 0,25 m/px nejcervenejsi.
+    // Odstin dava engine podle textury, kterou opravdu kresli (ne podle pozadavku).
+    constexpr uint32_t kBaseTint = 0xFFFFE0E0u;
+    constexpr uint32_t kDetailTints[] = { 0xFFFFB4B4u, 0xFFFF8888u, 0xFFFF5C5Cu, 0xFFFF2828u };
     static_assert(std::size(kDetailTints) == kDetailLevelCount, "odstin pro kazdou kvalitu");
 
     // Stav sveta: kamera a jeji rychlost. Kopiruje se pri publikovani i
@@ -197,9 +192,8 @@ namespace {
         // na hranici neprepinal sem a tam; interpolace bere novejsi stav.
         std::array<uint64_t, kMaxBlocks / 64> nearMask{};
 
-        // ladici pohled (klavesa L): vypnuto, urovne site (vzdalene kusy
-        // cervene), kvalita textur (kazda kvalita svym odstinem)
-        DebugView debugView = DebugView::Off;
+        // ladici pohled kvality textur (klavesa L)
+        bool qualityView = false;
 
         friend FlightState Slerp(const FlightState& a, const FlightState& b, float t)
         {
@@ -330,6 +324,17 @@ namespace {
         return Vec4(float(x), float(std::sin(p.elevation)), float(z), 0.0f);
     }
 
+    // Ambientni svetlo podle vysky slunce (stupne): ve dne rozptylene svetlo z
+    // oblohy prosviti i stiny (0,45), v noci jen 0,2 (vychozi enginu);
+    // plynuly prechod mezi 0 a 20 stupni.
+    float ambientLight(double elevationDeg)
+    {
+        double t = elevationDeg / 20.0;
+        t = t < 0.0 ? 0.0 : (t > 1.0 ? 1.0 : t);
+        t = t * t * (3.0 - 2.0 * t);
+        return float(0.2 + t * (0.45 - 0.2));
+    }
+
     // Barva oblohy podle vysky slunce (stupne): den, zlata hodinka, soumrak, noc.
     Render::Color skyColor(double elevationDeg)
     {
@@ -369,8 +374,6 @@ namespace {
         float nearEnter = 1500.0f;
         float nearLeave = 2100.0f;
 
-        static constexpr Render::Color kFarDebugColor = Render::Color(230, 60, 50);
-
         // nastavi setup, pak se nemeni (cte je i render vlakno)
         std::vector<Block> blocks;
         HeightGrid ground;
@@ -384,7 +387,7 @@ namespace {
         // den v roce pro polohu slunce (1..365)
         int dayOfYear = 172;
 
-        // --lod-debug: ladeni urovni site zapnute od startu
+        // --lod-debug: ladici pohled kvality textur zapnuty od startu
         bool lodDebugAtStart = false;
 
         // ramec snimku (8 prikazu vcetne svetla, s rezervou 16) + na kazdy kus
@@ -407,17 +410,15 @@ namespace {
             };
 
             // nacte sit kusu, rozsiri obalku a zaregistruje instanci
-            auto loadLevel = [&](const std::string& dir, const std::string& name, Block& b,
-                                 Render::Color color = Render::Color(255, 255, 255)) {
+            auto loadLevel = [&](const std::string& dir, const std::string& name, Block& b) {
                 Geometry::Mesh mesh = importer.load(meshPath(dir, name)).mesh;
                 for (const Vec4& p : mesh.getVertexBuffer()) {
                     b.boundsMin = Vec4(std::min(b.boundsMin.x, p.x), std::min(b.boundsMin.y, p.y), std::min(b.boundsMin.z, p.z), 1.0f);
                     b.boundsMax = Vec4(std::max(b.boundsMax.x, p.x), std::max(b.boundsMax.y, p.y), std::max(b.boundsMax.z, p.z), 1.0f);
                 }
                 const Assets::MeshHandle mh = context.resources.meshRegister(std::move(mesh));
-                // barvu instance texturovany shader nepouziva; vidi ji jen
-                // ladeni urovni (Lambert bez textury)
-                return context.resources.meshInstanceRegister(mh, Mtx4::Identity(), color, false);
+                // barvu instance texturovany shader nepouziva (jen kdyby textura chybela)
+                return context.resources.meshInstanceRegister(mh, Mtx4::Identity(), Render::Color(255, 255, 255), false);
             };
 
             std::string line;
@@ -433,7 +434,7 @@ namespace {
                 b.boundsMax = Vec4(-1e30f, -1e30f, -1e30f, 1.0f);
                 b.instance = loadLevel(dataDir, name, b);
                 // vzdalena uroven: tytez kusy (jmena), stejna textura i UV 0..1
-                if (!dataDirFar.empty()) b.instanceFar = loadLevel(dataDirFar, name, b, kFarDebugColor);
+                if (!dataDirFar.empty()) b.instanceFar = loadLevel(dataDirFar, name, b);
                 std::string basePath = dataDir + "/" + name + kBaseSuffix + ".jpg";
                 if (!std::filesystem::exists(basePath)) basePath = dataDir + "/" + name + ".jpg";
                 b.texture = context.resources.textureRegister(Platform::ImageLoaderWin32::Load(basePath));
@@ -458,7 +459,7 @@ namespace {
 
             loadGround(dataDir + "/vysky.txt");
             initial = FlightState{};
-            initial.debugView = lodDebugAtStart ? DebugView::Lod : DebugView::Off;
+            initial.qualityView = lodDebugAtStart;
             // uroven detailu uz pro prvni snimky (jinak by byly cele vzdalenou siti)
             clampAboveGround(initial.position);
             selectLod(initial);
@@ -559,7 +560,7 @@ namespace {
             // cas dne
             if (keys.wasPressed(Core::KeyMap::KEY_T)) s.timePaused = !s.timePaused;
             if (keys.wasPressed(Core::KeyMap::KEY_L))
-                s.debugView = DebugView((uint8_t(s.debugView) + 1) % uint8_t(DebugView::Count));
+                s.qualityView = !s.qualityView;
 
             // rucni posun casu: zaroven cas zastavi
             const double before = s.timeHours;
@@ -661,33 +662,18 @@ namespace {
             out.clear(skyColor(sun.elevation * 180.0 / 3.14159265358979));
             out.setShader(Render::FragmentShaderId::TexturedLit);
             // slunce pod obzorem sviti zespodu - teren pak dostane jen ambient (noc)
-            out.setLight(sunDirection(sun));
+            out.setLight(sunDirection(sun), ambientLight(sun.elevation * 180.0 / 3.14159265358979));
 
             const Mtx4 world = Mtx4::Identity();
-            // nejdriv kusy kreslene detailni siti, pak vzdalene - v ladicim
-            // rezimu se vzdalene kresli jinym shaderem (cervene, bez textury),
-            // takze se shader prepne jen jednou za snimek
-            auto isNear = [&](size_t i) {
-                return blocks[i].instanceFar == Assets::MESH_INSTANCE_HANDLE_INVALID
+            for (size_t i = 0; i < blocks.size(); ++i) {
+                const Block& b = blocks[i];
+                if (cullBlock(viewProj, b)) continue;
+                const bool nearMesh = b.instanceFar == Assets::MESH_INSTANCE_HANDLE_INVALID
                     || (s.nearMask[i / 64] & (uint64_t(1) << (i % 64))) != 0;
-            };
-            for (int pass = 0; pass < 2; ++pass) {
-                const bool nearPass = pass == 0;
-                const bool lodDebug = s.debugView == DebugView::Lod;
-                if (!nearPass && lodDebug) {
-                    out.setShader(Render::FragmentShaderId::Lambert);
-                    out.setTexture(Assets::TEXTURE_HANDLE_INVALID);
-                }
-                for (size_t i = 0; i < blocks.size(); ++i) {
-                    if (isNear(i) != nearPass) continue;
-                    const Block& b = blocks[i];
-                    if (cullBlock(viewProj, b)) continue;
-                    // streamovane misto: engine sam kresli zakladni texturu,
-                    // dokud kvalitni neni v zarizeni
-                    if (!(!nearPass && lodDebug))
-                        out.setTexture(b.bestTexture(), s.debugView == DebugView::Textures);
-                    out.drawMesh(world, nearPass ? b.instance : b.instanceFar);
-                }
+                // streamovane misto: engine sam kresli nahradni texturu,
+                // dokud kvalitni neni v zarizeni
+                out.setTexture(b.bestTexture(), s.qualityView);
+                out.drawMesh(world, nearMesh ? b.instance : b.instanceFar);
             }
         }
     };
@@ -724,7 +710,7 @@ int main(int argc, char** argv)
         bool farGiven = false;
 
         // --data <slozka>, --data-far <slozka>, --lod-blizko <m>, --den <1..365>,
-        // --stats (trojuhelniky v titulku), --lod-debug (vzdalene kusy cervene),
+        // --stats (trojuhelniky v titulku), --lod-debug (pohled kvality textur),
         // --bez-vsync (mereni: snimky bez vazby na obrazovku),
         // --backend auto|dib|cuda (verifier-gui -Backend)
         for (int i = 1; i < argc; ++i) {

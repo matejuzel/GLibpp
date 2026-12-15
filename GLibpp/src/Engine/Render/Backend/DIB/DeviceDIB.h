@@ -395,6 +395,7 @@ namespace GLibpp::Render {
             // smer ke svetlu ve view space (SetLight; jinak od kamery)
             ctx.lightDirectionView(uniforms.lightX, uniforms.lightY, uniforms.lightZ);
             uniforms.tint = ctx.textureTint;
+            uniforms.ambient = ctx.lightAmbient;
 
             // statistika trojuhelniku (FrameStats.h): lokalne, do clenu jednou za draw
             uint64_t statSubmitted = 0;
