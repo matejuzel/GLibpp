@@ -17,16 +17,17 @@ namespace GLibpp::Render {
 
     // ---- draw commandy ----
     //
-    // Zaklad command streamu render vlakna (extract -> submit vzor):
-    // build faze prelozi interpolovanou Scene na linearni seznam commandu,
-    // submit faze ho prehraje do zarizeni pres dispatch tabulku (DrawListSubmit.h).
+    // Command jednoho snimku. Hra je vytvari v Game::buildDrawList pres
+    // DrawList (nize), Render::submitDrawList (DrawListSubmit.h) je hned potom
+    // na tomtez render vlakne prehraje do zarizeni pres dispatch tabulku.
+    // Kontrakt prehrani - poradi, stav, davky, chyby - je u submitDrawList.
     //
     // Tagged union s fixni velikosti (~80 B, dominuje Mtx4) - zadne pointery,
     // linearni prehravani je cache-friendly. Zarizeni command nezna: handle
     // targetu je spolecny typ vsech backendu (TargetHandle.h, backlog Engine-1).
     //
     // Vedome rozhodnuti: Set* commandy delaji stream stavovym - budouci razeni
-    // drawu (sort key, painter's algorithm misto chybejiciho Z-bufferu) smi
+    // drawu (sort key, napr. podle materialu) smi
     // prehazovat jen souvisle runy DrawMesh mezi state commandy.
     //
     // Otevrena dvirka:
@@ -121,27 +122,55 @@ namespace GLibpp::Render {
         DrawList& operator=(const DrawList&) = delete;
 
         // ---- emit API (build faze) ----
+        // Kazda metoda prida jeden command na konec seznamu. Stavove commandy
+        // (set*) plati pro vse, co v seznamu nasleduje, az do dalsi zmeny.
+        // Kazdy snimek zacina ve stejnem stavu, z minuleho se nic neprenasi:
+        // bez targetu, s jednotkovou matici pohledu i projekce, viewportem
+        // 800 x 600 (ne velikost okna - hra ho nastavuje sama, obvykle z
+        // FrameInfo), bez textury, se shaderem Lambert a se svetlem od kamery
+        // (ambient kDefaultAmbient).
+        // Handly se tu nekontroluji. *_INVALID chyba neni (drawMesh se tise
+        // preskoci, u set* znamena "zadny"). Handle, ktery neni *_INVALID a
+        // presto nicemu nepatri, je chyba hry, kterou odhali az prehrani: v
+        // Debug assert, v Release se jednou nahlasi. Neznamy target ani textura
+        // se nenavazou (kresleni az do dalsiho Set* se preskoci).
 
+        // Nakresli instanci meshe s transformaci world * localTransform a s
+        // barvou instance. MESH_INSTANCE_HANDLE_INVALID prehrani tise preskoci.
         void drawMesh(const Mtx4& world, Assets::MeshInstanceHandle instance) {
             if (Command* c = push(Kind::DrawMesh)) c->drawMesh = { world, instance };
         }
 
+        // Tri barevne osy jednotkove delky v prostoru world (X, Y, Z z pocatku).
+        // Cary hloubku nectou ani nepisi: kresli se pres vse, co bylo
+        // nakresleno drive, a co se nakresli po nich, je prekryje.
         void drawAxis(const Mtx4& world) {
             if (Command* c = push(Kind::DrawAxis)) c->drawAxis = { world };
         }
 
+        // Matice pohledu (svet -> kamera), napr. Camera::calculateViewMatrix.
         void setView(const Mtx4& matrix) {
             if (Command* c = push(Kind::SetView)) c->matrix = { matrix };
         }
 
+        // Projekce (kamera -> clip prostor), napr. Mtx4::Perspective. Vrchol se
+        // sklada projection * view * world * localTransform.
         void setProjection(const Mtx4& matrix) {
             if (Command* c = push(Kind::SetProjection)) c->matrix = { matrix };
         }
 
+        // Obdelnik targetu v pixelech, do ktereho se obraz mapuje; obvykle
+        // FrameInfo::viewport (cely framebuffer). Neorezava: co presahuje
+        // projekci, se nakresli i mimo obdelnik (az po okraj targetu); clear
+        // ho take ignoruje.
         void setViewport(const Viewport& viewport) {
             if (Command* c = push(Kind::SetViewport)) c->viewport = { viewport };
         }
 
+        // Kam se kresli barva (setFramebuffer) a hloubka (setDepthbuffer):
+        // handle z FrameInfo nebo TARGET_INVALID. Bez framebufferu se kresleni
+        // preskoci; bez depth bufferu se kresli bez hloubkoveho testu
+        // (rozhoduje poradi) a nic se neslucuje do davek.
         void setFramebuffer(TargetHandle target) {
             if (Command* c = push(Kind::SetFramebuffer)) c->target = { target };
         }
@@ -150,14 +179,21 @@ namespace GLibpp::Render {
             if (Command* c = push(Kind::SetDepthbuffer)) c->target = { target };
         }
 
+        // Smaze nastaveny framebuffer na color a nastaveny depth buffer na
+        // nejvzdalenejsi hloubku (co z nich nastavene je) - cele, viewport
+        // nebere v uvahu.
         void clear(const Color& color) {
             if (Command* c = push(Kind::Clear)) c->clear = { color };
         }
 
+        // Fragment shader dalsich DrawMesh (FragmentShaderId; id mimo vycet je
+        // chyba hry - prehrani ho odmitne a shader zustane predchozi).
         void setShader(FragmentShaderId shader) {
             if (Command* c = push(Kind::SetShader)) c->shader = { shader };
         }
 
+        // Textura pro texturovane shadery; TEXTURE_HANDLE_INVALID = zadna
+        // (shadery pak kresli zakladni barvou instance).
         // debugTint = ladici rezim: navazana textura (po retezu streamovanych
         // mist ta, ktera ma obsah) obarvi vysledek svym ladicim odstinem
         // (ResourceManager::textureSetDebugTint) - je videt, ktera kvalita se
@@ -199,6 +235,7 @@ namespace GLibpp::Render {
 
         // ---- sprava listu / iterace (submit faze) ----
 
+        // Vyprazdni seznam pred stavbou dalsiho snimku (vola FramePipeline).
         void reset() noexcept { count = 0; droppedCount = 0; }
 
         size_t size() const noexcept { return count; }

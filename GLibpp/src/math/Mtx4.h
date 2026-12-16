@@ -70,10 +70,15 @@ struct Mtx4 {
     static Mtx4 Translation(float x, float y, float z);
     static Mtx4 Scaling(float x, float y, float z);
     static Mtx4 Scaling(float factor);
+    // Otoceni o uhel a v RADIANECH kolem osy X / Y / Z (pravidlo prave ruky).
     static Mtx4 RotationX(float a);
     static Mtx4 RotationY(float a);
     static Mtx4 RotationZ(float a);
     static Mtx4 LookAt(const Vec4& eye, const Vec4& target, const Vec4& up);
+    // Perspektivni projekce kamery hledici po -Z: fov = svisly zorny uhel v
+    // RADIANECH, aspect = sirka / vyska, nearZ a farZ = vzdalenosti orezovych
+    // rovin (0 < nearZ < farZ). Hloubku [nearZ, farZ] mapuje na NDC z v
+    // [-1, +1] (konvence OpenGL); neplatne hodnoty se nekontroluji.
     static Mtx4 Perspective(float fov, float aspect, float nearZ, float farZ);
     static Mtx4 Orthographic(float left, float right, float bottom, float top, float nearZ, float farZ);
 
@@ -83,8 +88,13 @@ struct Mtx4 {
     std::string toStringDetail() const;
 
 
-    // skryty friend nalezeny pres ADL - viz konvence interpolace ve Vec4.h
-    // (zatim bez volajiciho - ozije, az world matice poputuji do Scene)
+    // Interpolace transformace bez zkoseni: osa Z po kouli (slerp), osa Y po
+    // kouli a pak dorovnana kolmo k Z, osa X dopoctena; poloha linearne.
+    // Meritko se zahodi - vysledek ma jednotkove, navzajem kolme osy; to
+    // neplati pro otoceni o ~180 stupnu mezi a a b (osa se pak interpoluje
+    // linearne a v polovine vyjde nulova). Skryty friend nalezeny pres ADL
+    // (konvence interpolace ve Vec4.h). Engine ho dnes nevola; ortonormalitu
+    // vysledku hlida test_math.
     friend Mtx4 Slerp(const Mtx4& a, const Mtx4& b, float t) {
 
         auto slerpVec = [](const Vec4& v1, const Vec4& v2, float t) -> Vec4 {
