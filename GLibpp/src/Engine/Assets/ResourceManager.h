@@ -46,7 +46,11 @@ namespace GLibpp::Assets {
     // instance pak kresli nic a tise (backlog Stabilita-9).
     //
     // Gettery (meshGet, meshInstanceGet, textureGet) predpokladaji platny
-    // handle (Debug assert); kdo si neni jisty, zepta se *IsValid.
+    // handle (Debug assert); kdo si neni jisty, zepta se *IsValid. V Release
+    // se handle u getteru NEKONTROLUJE - neplatny handle je nedefinovane
+    // chovani (cteni mimo registr nebo pres nullptr). Hranici API tu hlidaji
+    // volajici: prehravani draw listu (DrawListSubmit) overi handle od hry
+    // pres *IsValid driv, nez getter zavola.
     struct ResourceManager {
 
         // vraci handle okamzite; volajici nesmi predpokladat synchronni rezidenci dat v backendu
@@ -70,6 +74,8 @@ namespace GLibpp::Assets {
             return h.index < meshBoundsByIndex.size() && meshes.isValid(h) ? meshBoundsByIndex[h.index] : kUnbounded;
         }
 
+        // Kanonicka data meshe; handle musi byt platny (viz uvod tridy).
+        // Odkaz plati, dokud mesh nikdo neodebere (meshRemove pred freeze).
         const Geometry::Mesh& meshGet(MeshHandle h) const
         {
             return meshes.get(h);
@@ -85,6 +91,7 @@ namespace GLibpp::Assets {
             return meshes.get(h);
         }
 
+        // Patri handle zivemu meshi? MESH_HANDLE_INVALID, cizi i odebrany = false.
         bool meshIsValid(MeshHandle h) const
         {
             return meshes.isValid(h);
@@ -116,11 +123,15 @@ namespace GLibpp::Assets {
             return instances.add(Geometry::MeshInstance{ mesh, localTransform, color, wireframe });
         }
 
+        // Instance (mesh, lokalni transformace, barva, dratovy rezim); handle
+        // musi byt platny (viz uvod tridy). Mesh, na ktery instance ukazuje,
+        // uz platny byt nemusi (meshRemove, Stabilita-9).
         const Geometry::MeshInstance& meshInstanceGet(MeshInstanceHandle h) const
         {
             return instances.get(h);
         }
 
+        // Patri handle zive instanci? MESH_INSTANCE_HANDLE_INVALID i cizi = false.
         bool meshInstanceIsValid(MeshInstanceHandle h) const
         {
             return instances.isValid(h);
@@ -136,11 +147,16 @@ namespace GLibpp::Assets {
             return textures.add(std::move(texture));
         }
 
+        // Kanonicka data textury; handle musi byt platny (viz uvod tridy).
+        // U streamovaneho mista jsou prazdna (width = height = 0), u dynamicke
+        // textury (capture) zamerne zastarala - obsah zna jen zarizeni.
         const TextureData& textureGet(TextureHandle h) const
         {
             return textures.get(h);
         }
 
+        // Patri handle zive texture (bezne i streamovanemu mistu)?
+        // TEXTURE_HANDLE_INVALID i cizi = false.
         bool textureIsValid(TextureHandle h) const
         {
             return textures.isValid(h);

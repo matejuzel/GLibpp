@@ -22,10 +22,25 @@ namespace GLibpp::Platform {
 
     // Nacteni obrazku ze souboru do kanonickych ARGB dat pres GDI+.
     // GDI+ je soucast Windows (zadna externi zavislost - stejna filozofie jako
-    // DIB/DWM) a dekoduje JPEG, PNG, BMP i GIF. Bezi jen v setup fazi, takze
-    // startup/shutdown GDI+ per volani nevadi.
+    // DIB/DWM) a dekoduje JPEG, PNG, BMP i GIF. Kazde volani si GDI+ spusti
+    // a zase ukonci (cena se nemerila; vola se jen pri nacitani, nikdy ze
+    // snimku).
     struct ImageLoaderWin32 {
 
+        // Nacte obrazek do TextureData (ARGB 0xAARRGGBB, radky shora dolu,
+        // dynamic = false); vysledek splnuje TextureData::isValid. Cesta je v
+        // UTF-8. Pruhlednost zustane v alfe (u formatu bez ni 0xFF); u GIF se
+        // bere prvni snimek.
+        // Volaji ho hra v Game::setup (vlakno logiky) i pracovni vlakno
+        // streamovanych textur za behu (Host.h, TextureStreaming) - smi se
+        // volat z libovolneho vlakna. Soubezna volani se nezkousela: kazde
+        // volani spousti a ukoncuje GDI+, jehoz stav je pro proces spolecny
+        // (dnes soubezne nevola nikdo - setup skonci driv, nez hra muze o
+        // streaming pozadat, a pracovni vlakno je jedno).
+        // Selhani (soubor chybi, neni obrazek, nulovy rozmer, GDI+ se
+        // nespusti): std::runtime_error s cestou. Pri setup je to chyba
+        // prostredi pri startu; streaming ji chyta a hlasi jako selhani za
+        // behu (misto zustane na nahradni texture).
         static Assets::TextureData Load(const std::string& path)
         {
             struct GdiplusSession {

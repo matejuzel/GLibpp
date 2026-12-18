@@ -24,7 +24,32 @@ constexpr UINT WM_CUSTOM_SET_TITLE = WM_APP + 1;
 
 LRESULT CALLBACK WindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
 
-class WindowWin32 
+// Okno Windows pro engine: vznik na zvolene obrazovce (build), pumpovani
+// zprav (pollEvents) a prevod zprav na callbacky (klavesy pres raw input,
+// mys, fokus, zmena velikosti, zavreni). Vlastni DC okna (CS_OWNDC), do
+// ktereho backend kresli obraz (present).
+//
+// Zivotni cyklus: konstruktor jen ulozi pozadovany rozmer, okno vznikne
+// az build(). Destruktor okno zrusi (a pred tim odpoji callbacky a vrati
+// zamceny kurzor). Objekt nejde kopirovat a nesmi se presunout, dokud okno
+// existuje (Windows drzi ukazatel na nej).
+//
+// Vlakna: build, pollEvents a nastavovani callbacku patri vlaknu, ktere
+// okno vytvorilo (v hostiteli hlavni vlakno); callbacky bezi na nem,
+// uvnitr zpracovani zpravy. Z jinych vlaken jen to, co to u sebe rika
+// (postTitle, hide, getHDC, getClientWidth/Height) - a jen dokud objekt
+// existuje.
+//
+// Selhani: build a enableMouseLook pri odmitnuti Windows vyhodi
+// std::runtime_error (chyba prostredi pri startu); ostatni metody selhani
+// Windows vyjimkou nehlasi. Alokujici (setTitle, toWideString,
+// getMonitorInfoList) mohou hodit std::bad_alloc - u getMonitorInfoList
+// by prosla Win32 callbackem EnumDisplayMonitors.
+//
+// Nepouzivane (engine ani priklady je nevolaji, backlog Engine-16):
+// waitEvents, setFullscreenMode, moveToMonitor, releaseDeviceContext,
+// setTitle(wstring), getWidth/getHeight.
+class WindowWin32
 {
 
 	friend LRESULT CALLBACK WindowProc(HWND, UINT, WPARAM, LPARAM); // pouziva clenske metody tridy WindowWin32 -> proto friend
@@ -74,6 +99,8 @@ private:
 
 public:
 
+	// Jen ulozi pozadovany rozmer KLIENTSKE plochy (bez ramu a listy) a zda
+	// se ma okno po build() maximalizovat. Okno jeste neexistuje.
 	WindowWin32(int width, int height, bool maximized) :
 		hwnd(nullptr),
 		width(width),
@@ -123,10 +150,13 @@ public:
 	WindowWin32(const WindowWin32&) = delete;
 	WindowWin32& operator=(const WindowWin32&) = delete;
 
+	// jmeno tridy okna Windows (RegisterClass)
 	static const wchar_t* GetClassName() {
 		return L"EngineWindowClass";
 	}
-	
+
+	// Nastavi titulek hned (SetWindowText); jen vlakno okna. Text v UTF-8;
+	// pred build() nic. Z jineho vlakna patri postTitle.
 	void setTitle(const std::string& title);
 	void setTitle(const std::wstring& title) {
 		SetWindowTextW(hwnd, title.c_str());
@@ -138,6 +168,9 @@ public:
 	// Vola jedine vlakno (jeden zapisovatel).
 	void postTitle(const char* utf8);
 
+	// UTF-8 -> UTF-16 (pouziva ho zprava WM_CUSTOM_SET_TITLE z postTitle).
+	// Neplatne sekvence se nahradi U+FFFD - napr. znak rozseknuty orezem
+	// v postTitle; prazdny vystup jen pro prazdny vstup.
 	static std::wstring toWideString(const std::string& str)
 	{
 		if (str.empty()) return std::wstring();
@@ -155,6 +188,9 @@ public:
 		return wstr;
 	}
 
+	// true = bez ramu pres celou obrazovku a bez kurzoru; false jen vrati
+	// kurzor - puvodni ram ani rozmer neobnovi (@todo). Hostitel misto toho
+	// vola removeOverlapProperty + resizeWindowToFillScreen primo.
 	void setFullscreenMode(bool fullscreen)
 	{
 		if (fullscreen) {
@@ -174,10 +210,19 @@ public:
 	// toho odmitne, vyhodi std::runtime_error s nazvem volani a GetLastError;
 	// okno, ktere uz vzniklo, zrusi destruktor.
 	void build(std::wstring preferedMonitor = L"");
-	
+
+	// Zpracuje zpravy vlakna, ktere vytvorilo okno: waitEvents ceka a
+	// zpracovava, dokud neprijde WM_QUIT (blokuje); pollEvents zpracuje
+	// vsechny cekajici zpravy a hned se vrati (hostitel ho vola, kdyz ho
+	// MsgWaitForMultipleObjects vzbudi). Jen vlakno okna. Callbacky
+	// bezi uvnitr techto volani.
 	void waitEvents() const noexcept;
 	void pollEvents() const noexcept;
 
+	// Callback klavesy (KeyMap enginu, true = stisk; opakovani drzene
+	// klavesy chodi jako dalsi stisky). Klavesy prichazeji pres raw input
+	// jen oknu v popredi; ESC se zamcenym kurzorem okno spolkne
+	// (enableMouseLook). Vlakno okna, nesmi blokovat; nullptr = nic.
 	void setKeyCallback(std::function<void(Core::KeyMap, bool)> cb) noexcept;
 	// Callback pri zadosti o zavreni okna (krizek, Alt+F4). Kdyz je nastaven,
 	// okno se pri zadosti NEZRUSI - jen to oznami a existuje dal, dokud
@@ -186,6 +231,11 @@ public:
 	// vlaknu se posle WM_QUIT - takove okno proto nesmi pouzivat jine vlakno.
 	// Vola se na vlakne, ktere pumpuje zpravy okna, uvnitr zpracovani zpravy.
 	void setOnCloseCallback(std::function<void()> cb) noexcept;
+	// Callback zmeny velikosti (WM_SIZE): novy rozmer klientske plochy v
+	// pixelech. Pri minimalizaci prijde 0 x 0 - volajici ho ma ignorovat
+	// (FramePipeline::resize to dela). Behem tazeni okrajem chodi mnohokrat.
+	// Vlakno okna, nesmi blokovat - hostitel jen zapise zadost do schranky
+	// render vlakna (RenderLoopControl::resizeRequest).
 	void setOnResizeCallback(std::function<void(uint32_t, uint32_t)> cb) noexcept;
 
 	// Callback pri ztrate klavesnicoveho fokusu (WM_KILLFOCUS): prepnuti do
@@ -248,14 +298,28 @@ public:
 	void setMouseMotionCallback(std::function<void(int dx, int dy)> cb) noexcept;
 	void setMouseLockCallback(std::function<void(bool locked)> cb) noexcept;
 
+	// Rezim celé obrazovky pro Settings::fullscreen (vola je hostitel po
+	// build): removeOverlapProperty odebere ram a listu, resizeWindowToFill-
+	// Screen roztahne okno pres celou obrazovku, na ktere lezi. Vratit zpet
+	// nejde. Jen vlakno okna; selhani volani Windows se nehlasi.
 	void removeOverlapProperty();
 	void resizeWindowToFillScreen();
 
+	// handle okna; pred build() a po zniceni okna nullptr
 	HWND getHwnd() const noexcept;
+	// Rozmer z KONSTRUKTORU (pozadovany pri vzniku) - po zmene velikosti
+	// okna se NEMENI. Skutecny rozmer klientske plochy dava
+	// getClientWidth/Height.
 	uint32_t getWidth() const noexcept { return static_cast<uint32_t>(width); }
 	uint32_t getHeight() const noexcept { return static_cast<uint32_t>(height); }
+	// Aktualni rozmer klientske plochy v pixelech (GetClientRect); u
+	// minimalizovaneho okna 0. Smi se volat z libovolneho vlakna, dokud
+	// okno existuje (Renderer ho cte z render vlakna pri startu).
 	uint32_t getClientWidth() const noexcept;
 	uint32_t getClientHeight() const noexcept;
+	// Skryje / ukaze kurzor (citac ShowCursor se dotahne do zaporu / nuly,
+	// takze nezalezi na predchozich volanich). Kurzor patri vlaknu okna -
+	// volat z nej.
 	void hideCursor() const noexcept;
 
 	// Schova okno z obrazovky; okno dal existuje (handle i DC plati), jen neni
@@ -266,12 +330,20 @@ public:
 	void hide() const noexcept { if (hwnd) ShowWindowAsync(hwnd, SW_HIDE); }
 	void showCursor() const noexcept;
 
+	// DC klientske plochy (CS_OWNDC, plati od build() do zniceni okna;
+	// predtim nullptr). Kresli do nej present zarizeni z render vlakna -
+	// okno pri tom DC samo nepouziva a nezrusi ho driv, nez render vlakno
+	// skonci (hostitel drzi poradi).
 	HDC getHDC() const noexcept { return hdc; }
 
+	// ReleaseDC pro hdc tohoto okna. DC z getHDC uvolnuje destruktor -
+	// tohle volat nema.
 	void releaseDeviceContext(HDC hdc) const {
 		ReleaseDC(hwnd, hdc);
 	}
 
+	// Jedna obrazovka, jak ji hlasi Windows (aplikace neni DPI-aware, takze
+	// pri zvetseni zobrazeni jde o logicke rozmery, ne fyzicke pixely).
 	struct MonitorData {
 		HMONITOR handle;      // Unikátní identifikátor ve Win32
 		std::wstring name;    // Systémový název (např. pro ukládání do configu)
@@ -288,7 +360,11 @@ public:
 		}
 	};
 
-	std::vector<MonitorData> getMonitorInfoList() 
+	// Vsechny obrazovky v poradi EnumDisplayMonitors (jmeno zarizeni typu
+	// \\.\DISPLAY1, rozmer, poloha ve virtualni plose, isPrimary). Obrazovku,
+	// o ktere Windows nic nevrati, vynecha. Nepotrebuje okno - hostitel z
+	// ni vybira obrazovku pred build() (Host::selectMonitor). Alokuje.
+	std::vector<MonitorData> getMonitorInfoList()
 	{
 		std::vector<MonitorData> monitors;
 
@@ -317,6 +393,8 @@ public:
 		return monitors;
 	}
 
+	// presune okno hwnd (parametr, ne nutne toto) do leveho horniho rohu
+	// obrazovky, rozmer necha
 	void moveToMonitor(HWND hwnd, HMONITOR hMonitor) {
 		MONITORINFO mi;
 		mi.cbSize = sizeof(MONITORINFO);

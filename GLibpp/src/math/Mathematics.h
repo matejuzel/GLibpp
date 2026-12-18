@@ -1,13 +1,19 @@
 ﻿#pragma once
 #include <cmath>
-#include <iostream>
+#include <cstdint>
 #include <bit>
 
+// Volne matematicke funkce a konstanty enginu (GLibpp::Math). Typy Mtx4,
+// Vec4 a Quaternion jsou zamerne globalni (Mtx4.h, Vec4.h, Quaternion.h).
+// Vse je ciste: bez stavu, bez alokace, nic nehazi ani nekontroluje;
+// smi se volat z libovolneho vlakna.
 namespace GLibpp::Math {
 
+    // Ludolfovo cislo v double; pro float static_cast<float>(pi)
     constexpr double pi = 3.14159265358979323846;
 
-    constexpr float deg2rad(float deg) 
+    // prevod stupnu na radiany a zpet (float i double)
+    constexpr float deg2rad(float deg)
     {
         return deg * static_cast<float>(pi / 180.0);
     }
@@ -26,6 +32,10 @@ namespace GLibpp::Math {
         return rad * 180.0 / pi;
     }
 
+    // Priblizne 1 / x bez deleni: odhad z bitu floatu a dve Newtonovy
+    // iterace. Jen pro kladna normalni x; nula, zaporna, denormalni a
+    // nekonecna cisla daji nesmysl. Presnost se nemerila (ladici
+    // varianta s vypisem chyby je v App.h). Engine ji dnes nevola.
     inline float reciprocal(float x)
     {
         // rychlý odhad pomocí bit hacku
@@ -38,27 +48,7 @@ namespace GLibpp::Math {
         return y;
     }
 
-    inline float reciprocal_debug(float x, int steps, int magic = 0x7EF311C2)
-    {
-
-        uint32_t ix = std::bit_cast<uint32_t>(x);
-        uint32_t iy = magic - ix;
-
-        float y = std::bit_cast<float>(iy);
-
-        std::cout << "initial guess: " << y
-            << " (err = " << fabsf(y - 1.0f / x) << ")\n";
-
-        for (int i = 0; i < steps; ++i) {
-            y = y * (2.0f - x * y);
-            std::cout << "iteration " << i << ": " << y
-                << " (err = " << fabsf(y - 1.0f / x) << ")\n";
-        }
-
-        return y;
-    }
-
-
+    // std::abs pro float (engine ji dnes nevola)
     inline float abs(float x) {
         return std::abs(x);
     }

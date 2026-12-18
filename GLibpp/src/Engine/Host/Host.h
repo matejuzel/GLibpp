@@ -57,7 +57,11 @@ namespace GLibpp::Host {
         std::string monitor = "smallest";
 
         bool fullscreen = false;   // okno bez ramu pres celou obrazovku, bez kurzoru
+        // okno se po vzniku maximalizuje (s ramem a listou); s fullscreen
+        // nema smysl - kombinace se nezkousela
         bool maximized = false;
+        // kurzor nad oknem skryty po celou dobu behu (fullscreen ho skryva
+        // sam); rozhlizeni mysi (mouseLook) si kurzor ridi samo
         bool hideCursor = false;
 
         // Rozhlizeni mysi (backlog Funkce-14): kliknuti do okna kurzor zamkne

@@ -156,6 +156,11 @@ namespace GLibpp::Render {
         // Host::runWithBackend; musi souhlasit s Host::backendName)
         static constexpr const char* kBackendName = "DIB";
 
+        // Zarizeni pro okno, ktere ho musi prezit; zadne targety jeste nema
+        // (vytvari je FramePipeline pres targetCreate). Okno nemusi byt
+        // postavene (build) - present pak nema kam kreslit a nic neudela;
+        // testy tak kresli obrazky bez aplikace. Ve hostiteli ho vytvari
+        // render vlakno; nic neoveruje a neselze.
         DeviceDIB(Platform::WindowWin32& window)
             : Base(window)
         {

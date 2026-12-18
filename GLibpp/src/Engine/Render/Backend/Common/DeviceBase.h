@@ -27,14 +27,37 @@ namespace GLibpp::Platform { class WindowWin32; }
 
 namespace GLibpp::Render {
 
-    // trails - cpp koncept pro predavani informaci o typu (compile-time)
-    // potreba, aby DeviceBase mohl deklarovat VertexBuffer (a dalsi) jako sablonu a kazdy backend tyto typy musel poskytovat
+    // Typy bufferu backendu (traits). Oba backendy (i testovaci zarizeni)
+    // specializuji DeviceTraits<SvujDevice> s GpuBuffer3D, GpuBuffer2D a
+    // GpuIndexBuffer, ale NIKDO ty typy necte: DIB si z nich udela privatni
+    // aliasy, ktere nepouzije, CUDA pise CudaBuffer primo. Pozustatek;
+    // aliasy PositionBuffer / UVBuffer / IndexBuffer v DeviceBase byly
+    // odstraneny (Dokumentace-8), zbytek eviduje Engine-16.
     template<typename Device>
     struct DeviceTraits;
 
     /** CLASS DeviceBase
      * CRTP — Curiously Recurring Template Pattern (v podstate compile-time polymorfizmus)
      * Base trida definuje rozhrani, ktere kazdy backend "DerivedDevice" musi implementovat
+     *
+     * Backend (DeviceDIB, DeviceCUDA) z ni dedi jako
+     * DeviceBase<SvujDevice, SvujTarget>, deklaruje ji jako friend a dodava
+     * privatni *Impl funkce. Povinne: targetCreateImpl, targetResizeImpl,
+     * targetGetImpl, targetIsValidImpl, drawMeshImpl, drawAxisImpl,
+     * clearImpl, presentImpl, createContextImpl. Nepovinne (vychozi verze
+     * je nize v protected casti a nic nedela, resp. vrati "neumim"):
+     * meshRegisterImpl, meshUpdateImpl, textureRegisterImpl,
+     * textureTargetGetImpl, targetCopyColorImpl, targetCopyDepthGrayImpl,
+     * drawMeshBatchImpl (vychozi rozpadne davku na drawMeshImpl),
+     * textureStreamImpl, textureEvictImpl, textureReserveImpl,
+     * textureResidentImpl, frameStatsTakeImpl, frameStatsResetImpl;
+     * textureAttachImpl jen zarizeni s vlastnim nahravacem (TextureUpload.h).
+     * Target dedi z DeviceTargetBase<SvujDevice>.
+     *
+     * Vlakna: zarizeni vytvori, pouziva a znici render vlakno (Renderer);
+     * zadna metoda neni bezpecna pro volani z jineho vlakna. Nahravac
+     * zarizeni (TextureUpload.h), ktery bezi na pracovnim vlakne, je
+     * samostatny objekt s vlastnim kontraktem.
      *
      * Selhani (pravidla v CLAUDE.md, "Errors and reporting"; backlog Chyba-3):
      *  - Pri startu (targetCreate, meshRegister, textureRegister) zarizeni
@@ -102,15 +125,12 @@ namespace GLibpp::Render {
         static constexpr TargetHandle TARGET_INVALID = Render::TARGET_INVALID;
 
 
-        // typy pro buffery
-        using PositionBuffer = typename DeviceTraits<DerivedDevice>::GpuBuffer3D;
-        using VectorBuffer = typename DeviceTraits<DerivedDevice>::GpuBuffer3D;
-        using UVBuffer = typename DeviceTraits<DerivedDevice>::GpuBuffer2D;
-        using IndexBuffer = typename DeviceTraits<DerivedDevice>::GpuIndexBuffer;
-
+        // Okno, do ktereho zarizeni zobrazuje (present); musi zarizeni prezit.
+        // Zarizeni ho jen drzi odkazem, nevlastni ho.
         DeviceBase(Platform::WindowWin32& window) : window(window) {}
         ~DeviceBase() = default;
 
+		// okno z konstruktoru (Renderer do nej posila titulek, postTitle)
 		Platform::WindowWin32& getWindow() const noexcept { return window; }
 
         // Vytvori target podle popisu a vrati jeho handle. Jen pri startu.
@@ -163,6 +183,12 @@ namespace GLibpp::Render {
 
     public:
 
+        // Objekt targetu (popis, rozmer) pro handle tohoto zarizeni. Odkaz
+        // plati do pristi zmeny rozmeru nebo odebrani targetu (targetResize
+        // objekt prestavi). Neplatny handle: oba backendy vyhodi
+        // std::runtime_error - volajici v enginu (FramePipeline::resize,
+        // zachyceni v DrawListSubmit) proto pouzivaji jen handly, ktere si
+        // predem overily (targetIsValid) nebo samy vytvorily.
         Target& targetGet(TargetHandle targetHandle)
         {
             return static_cast<DerivedDevice*>(this)->targetGetImpl(targetHandle);
@@ -212,16 +238,28 @@ namespace GLibpp::Render {
             catch (...) { reportRuntimeFailure(drawFailing, "drawMeshBatch", "neznama vyjimka"); }
         }
 
+        // Ladici osy: tri usecky delky 1 z pocatku transform (X, Y, Z) do
+        // navazaneho framebufferu, bez hloubkoveho testu (prekryvaji vse
+        // nakreslene drive). Bez platneho framebufferu nic. Usecky si orezava
+        // samo. Backendy pri tom nealokuji a vyjimku nehazi, ale bez noexcept
+        // a bez obalu - vyjimka z budouciho backendu by vysla ven.
         void drawAxis(const Context& ctx, const Mtx4& transform)
         {
             static_cast<DerivedDevice*>(this)->drawAxisImpl(ctx, transform);
         }
 
+        // Vyplni navazany framebuffer barvou ctx.clearColor a navazany depth
+        // buffer hodnotou "nejdal" (kDepthFar) - vzdy CELY target, viewport
+        // se ignoruje. Neplatny nebo nenavazany target se preskoci.
         void clear(const Context& ctx) noexcept
         {
             static_cast<DerivedDevice*>(this)->clearImpl(ctx);
         }
 
+        // Posle obsah barevneho targetu do okna (DIB: BitBlt do DC okna od
+        // leveho horniho rohu; CUDA: kopie z GPU a BitBlt s jednim snimkem
+        // zpozdeni, Present-1). Neplatny handle, depth target nebo textura =
+        // nic. Na kompozici obrazovky neceka (DwmFlush dela smycka v Renderer).
         void present(TargetHandle targetHandle) noexcept
         {
             static_cast<DerivedDevice*>(this)->presentImpl(targetHandle);
@@ -354,6 +392,11 @@ namespace GLibpp::Render {
             return static_cast<const DerivedDevice*>(this)->textureResidentImpl(h);
         }
 
+        // Novy kontext pruchodu ve vychozim stavu (DeviceContext: jednotkove
+        // matice, viewport 800 x 600, shader Lambert, zadne targety ani
+        // textura, svetlo od kamery). FramePipeline si ho bere kazdy snimek
+        // znovu a plni ho podle FrameInfo a draw listu, takze nic nepretrva
+        // do dalsiho snimku.
         Context createContext() noexcept {
             return static_cast<DerivedDevice*>(this)->createContextImpl();
         }

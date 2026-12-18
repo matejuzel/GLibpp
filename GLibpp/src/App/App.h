@@ -23,6 +23,28 @@ Implementovat nekdy v budoucnu:
         Resenim je Origin Rebasing, ktery pravidelne posouva svet tak aby kamera byla co nejblize k originu.
 */
 
+// Ladici varianta GLibpp::Math::reciprocal pro sondu v App::initialize:
+// vypise odhad a chybu po kazde Newtonove iteraci. Patri sem, ne do enginu -
+// pise na std::cout (presunuto z Mathematics.h, Dokumentace-8).
+inline float reciprocal_debug(float x, int steps, int magic = 0x7EF311C2)
+{
+    uint32_t ix = std::bit_cast<uint32_t>(x);
+    uint32_t iy = magic - ix;
+
+    float y = std::bit_cast<float>(iy);
+
+    std::cout << "initial guess: " << y
+        << " (err = " << fabsf(y - 1.0f / x) << ")\n";
+
+    for (int i = 0; i < steps; ++i) {
+        y = y * (2.0f - x * y);
+        std::cout << "iteration " << i << ": " << y
+            << " (err = " << fabsf(y - 1.0f / x) << ")\n";
+    }
+
+    return y;
+}
+
 class App {
 private:
 
@@ -47,7 +69,7 @@ public:
 
             float num = 0.5f;
 
-            std::cout << GLibpp::Math::reciprocal_debug(num, 8) << std::endl;
+            std::cout << reciprocal_debug(num, 8) << std::endl;
             std::cout << 1.0f / num << std::endl;
 
             exit(0);

@@ -3,13 +3,25 @@
 #include "Vec4.h"
 #include "Mtx4.h"
 
+// Orientace (otoceni) jako kvaternion (x, y, z | w): vektorova cast x, y, z,
+// skalarni w. Otoceni o uhel a kolem jednotkove osy n je
+// (n * sin(a/2) | cos(a/2)). Uhly v radianech, pravidlo prave ruky - stejny
+// smysl jako Mtx4::RotationX/Y/Z (toMatrix z nich da tutez matici).
+//
+// Otaceni (operator* s Vec4, toMatrix) i Slerp predpokladaji JEDNOTKOVY
+// kvaternion; nejednotkovy vektor zaroven otoci i natahne. Po mnoha
+// skladanich se delka rozjede - obcas normalize() (isNormalized to pozna).
+//
+// Globalni typ (ne v GLibpp::Math) zamerne. Obycejna hodnota, nic nehazi
+// ani nealokuje; smi se pouzivat z libovolneho vlakna.
 struct Quaternion
 {
     float x, y, z, w;
 
-    // identity
+    // jednotkovy kvaternion = zadne otoceni
     Quaternion() : x(0), y(0), z(0), w(1) {}
 
+    // slozky primo, bez normalizace
     Quaternion(float x, float y, float z, float w)
         : x(x), y(y), z(z), w(w)
     {
@@ -20,6 +32,8 @@ struct Quaternion
         return Quaternion(0, 0, 0, 1);
     }
 
+    // Otoceni o angle kolem osy axis (pouzije se jen xyz). Osa se
+    // NENORMALIZUJE - musi byt jednotkova, jinak vysledek jednotkovy neni.
     static Quaternion FromAxisAngle(const Vec4& axis, float angle)
     {
         float half = angle * 0.5f;
@@ -28,6 +42,12 @@ struct Quaternion
         return Quaternion(axis.x * s, axis.y * s, axis.z * s, c);
     }
 
+    // Eulerovy uhly v letecke konvenci Z-Y-X: yaw kolem osy Z, pitch kolem
+    // Y, roll kolem X; vysledek = RotationZ(yaw) * RotationY(pitch) *
+    // RotationX(roll), tedy nejdriv roll. POZOR: svet enginu ma nahoru +Y
+    // (Camera, kola auta), takze "yaw" tady NENI otoceni kolem svisle osy
+    // a neodpovida Camera::yaw. Engine ho nevola (jen ladici blok v App.h);
+    // kolem svisle osy otaci RotationY nebo FromAxisAngle(Vec4(0, 1, 0, 0), a).
     static Quaternion FromEuler(float yaw, float pitch, float roll) noexcept
     {
         float cy = cosf(yaw * 0.5f);
@@ -45,6 +65,8 @@ struct Quaternion
         return q;
     }
 
+    // Normalizace na delku 1. Nulovy kvaternion se nahradi jednotkovym
+    // (zadne otoceni) - normalize() na miste, normalized() jako kopie.
     void normalize()
     {
         float len = length();
@@ -70,11 +92,14 @@ struct Quaternion
         return Quaternion(x * inv, y * inv, z * inv, w * inv);
     }
 
+    // |delka^2 - 1| < eps
     bool isNormalized(float eps = 1e-3f) const noexcept
     {
         return fabsf(lengthSquared() - 1.0f) < eps;
     }
 
+    // Skladani (Hamiltonuv soucin): (a * b) * v = a * (b * v) - nejdriv b,
+    // pak a; stejne poradi jako u Mtx4. Nekomutuje.
     Quaternion operator*(const Quaternion& q) const
     {
         return Quaternion(
@@ -85,6 +110,8 @@ struct Quaternion
         );
     }
 
+    // Otoci xyz vektoru v (kolem pocatku), w vektoru zustane - bod i smer
+    // se otaci stejne. Predpoklada jednotkovy kvaternion.
     Vec4 operator*(const Vec4& v) const noexcept
     {
         // q = (x, y, z, w)
@@ -126,6 +153,9 @@ struct Quaternion
         return x * x + y * y + z * z + w * w;
     }
 
+    // Opacne otoceni (inverze), objekt se nemeni. Skoro jednotkovy
+    // kvaternion (|delka^2 - 1| < 1e-3) jen konjuguje; jinak deli
+    // delkou^2; nulovy vrati jednotkovy.
     Quaternion invert() const
     {
         // spočítáme |q|^2
@@ -147,6 +177,10 @@ struct Quaternion
     }
 
     // skryty friend nalezeny pres ADL - viz konvence interpolace ve Vec4.h
+    // Sfericka interpolace orientaci nejkratsi cestou (q a -q jsou totez
+    // otoceni, b se pripadne otoci). Vstupy musi byt jednotkove, vysledek
+    // pak taky je. Skoro stejne orientace se interpoluji linearne s
+    // normalizaci (deleni malym sinem by ztratilo presnost).
     friend Quaternion Slerp(const Quaternion& a, const Quaternion& b, float t) noexcept
     {
         // dot product
@@ -190,6 +224,7 @@ struct Quaternion
         );
     }
 
+    // otoceni o angle kolem osy X / Y / Z (jednotkove)
     static Quaternion RotationX(float angle) {
         float h = angle * 0.5f;
         return Quaternion(sinf(h), 0, 0, cosf(h));
@@ -205,10 +240,15 @@ struct Quaternion
         return Quaternion(0, 0, sinf(h), cosf(h));
     }
 
+    // totez co FromAxisAngle (osa musi byt jednotkova)
     static Quaternion RotationAroundAxis(const Vec4& axis, float angle) {
         return FromAxisAngle(axis, angle);
     }
 
+    // Prida otoceni PO stavajicim: this = q * this, tedy otoceni ve
+    // SVETOVYCH osach (rotateY otoci kolem svisle osy sveta, at je objekt
+    // natoceny jakkoli). Pozor, Mtx4::rotateX/Y/Z nasobi naopak zprava
+    // (otoceni v lokalnich osach). Bez normalizace.
     void rotate(const Quaternion& q) {
         *this = q * (*this);
     }
@@ -226,7 +266,8 @@ struct Quaternion
     }
 
 
-    // převod na 4×4 matici
+    // Matice otoceni 4x4 (bez posunu, posledni radek 0 0 0 1); pro
+    // jednotkovy kvaternion q plati toMatrix() * v == q * v.
     Mtx4 toMatrix() const
     {
         float xx = x * x;

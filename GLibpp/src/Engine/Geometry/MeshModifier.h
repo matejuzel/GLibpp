@@ -7,9 +7,17 @@
 
 namespace GLibpp::Geometry {
 
+// Upravy hotoveho meshe na miste. Jen pri priprave assetu (alokuje).
 class MeshModifier {
 
 public:
+	// Rozdeli kazdy trojuhelnik na ctyri pres stredy jeho hran: pocet
+	// trojuhelniku x4, kazda hrana dostane jeden novy vrchol (sdileny se
+	// sousednim trojuhelnikem). Orientace se zachova. Nove vrcholy lezi na
+	// hranach - na kouli je posune az volajici (CreateIcosphere).
+	// UV NEDOPOCITAVA: mesh s UV ma po rozdeleni uvBuffer kratsi, nez je
+	// vrcholu (porusi konvenci Mesh::getUVBuffer) - pouzivat jen na meshe
+	// bez UV. Prazdny mesh necha beze zmeny.
 	static void Subdivide(Mesh& msh)
 	{
 

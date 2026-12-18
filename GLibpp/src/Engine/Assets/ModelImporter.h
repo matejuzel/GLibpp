@@ -10,12 +10,20 @@
 
 namespace GLibpp::Assets {
 
-	// vstupni bod nacitani modelu: drzi registrovane loadery a podle pripony
+	// Vstupni bod nacitani modelu: drzi registrovane loadery a podle pripony
 	// souboru vybira ten spravny; novy format = nova implementace IModelLoader
-	// + registerLoader() (nebo pridani mezi vestavene v konstruktoru)
+	// + registerLoader() (nebo pridani mezi vestavene v konstruktoru).
+	//
+	// Vestavene jsou dva: ObjLoader (.obj) a GlmeshLoader (.glmesh). Kontrakt
+	// formatu (UV, orientace, co je chyba) je u nich.
+	//
+	// Vlakna: nema sdileny stav krome seznamu loaderu - load() smi volat
+	// kdokoli, kdo importer vlastni; registerLoader soubezne s load ne.
+	// Pouziva se v Game::setup (nacitani je pomale, za behu se nevola).
 	class ModelImporter {
 	public:
 
+		// importer s obema vestavenymi loadery; pri nedostatku pameti vyhodi
 		ModelImporter()
 		{
 			// vestavene loadery
@@ -23,11 +31,20 @@ namespace GLibpp::Assets {
 			loaders.push_back(std::make_unique<GlmeshLoader>());
 		}
 
+		// Prida loader na KONEC seznamu. Loadery se zkousi v poradi
+		// registrace a vyhrava prvni, ktery priponu umi - vestavene jsou
+		// prvni, takze novy loader vestaveny format (.obj, .glmesh) nenahradi.
+		// nullptr je chyba volajiciho (load by ho dereferencoval).
 		void registerLoader(std::unique_ptr<IModelLoader> loader)
 		{
 			loaders.push_back(std::move(loader));
 		}
 
+		// Nacte model ze souboru. Loader vybira podle pripony od posledni
+		// tecky v poslednim useku cesty, bez ohledu na velikost pismen
+		// (".OBJ" = ".obj"). Nepodporovana nebo chybejici pripona vyhodi
+		// std::runtime_error se jmenem souboru; chyby cteni a formatu hlasi
+		// vybrany loader taky vyjimkou (selhani prostredi pri startu).
 		ModelData load(const std::string& path) const
 		{
 			std::string ext = lowercaseExtension(path);

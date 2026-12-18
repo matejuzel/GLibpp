@@ -53,10 +53,21 @@ public:
     }
 
 
+	// Vrcholy v souradnicich meshe; w je 1 (body) - MeshFactory a loadery
+	// jinak nevyrabi, ale applyTransformation s neafinni matici (posledni
+	// radek jiny nez 0 0 0 1) w zmeni a Mesh to nehlida.
 	const std::vector<Vec4>& getVertexBuffer() const;
 
+	// Indexy do getVertexBuffer po trojicich, jedna trojice = jeden
+	// trojuhelnik s orientaci podle konvence vyse. Mesh sam nehlida, ze
+	// indexy lezi ve vrcholech a ze jich je nasobek tri - zajistuji to
+	// MeshFactory a loadery (MeshAccess), ktere mesh plni.
 	const std::vector<uint32_t>& getIndexBuffer() const;
 
+	// UV per vrchol, prokladane [u0, v0, u1, v1, ...], v = 0 je horni radek
+	// textury. Prazdne = mesh bez UV (backend dosadi nuly); jinak ma
+	// 2 * getVertexBuffer().size() hodnot. Hodnoty mimo 0..1 jsou dovolene
+	// (samplery opakuji texturu).
 	const std::vector<float>& getUVBuffer() const;
 
 private:

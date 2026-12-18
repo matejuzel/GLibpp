@@ -19,6 +19,10 @@ namespace GLibpp::Core {
 
         // --- ZAPIS (vlakno okna) ---
 
+        // Okno hlasi stisk (true) nebo pusteni (false) klavesy. Logika ho
+        // uvidi az pri pristim update (kratky stisk se neztrati, pravidla v
+        // ButtonStates.h). Jediny zapisovatel je vlakno okna, nikdy neceka.
+        // key mimo KEY_COUNT se ignoruje (v Debug assert).
         void setKeyState(KeyMap key, bool isDown) {
             m_keys.set(static_cast<size_t>(key), isDown);
         }

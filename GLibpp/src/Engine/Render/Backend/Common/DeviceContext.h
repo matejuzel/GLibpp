@@ -16,21 +16,30 @@ namespace GLibpp::Render {
     // textura a navazane targety. Plni ho submitDrawList podle stavovych
     // commandu, zarizeni z nej cte pri kresleni. Zarizeni nezna - handly
     // targetu jsou spolecny typ vsech backendu (backlog Engine-1).
+    //
+    // Obycejna hodnota bez zdroju: vytvari ho DeviceBase::createContext
+    // (vychozi stav nize), jeden na snimek, a zije jen na render vlakne.
+    // Zadna metoda nehazi ani nic nekontroluje - platnost handlu a shaderu
+    // overuje prehravani draw listu driv, nez je sem zapise.
     class DeviceContext {
 
     public:
         DeviceContext() = default;
         ~DeviceContext() = default;
 
+        // Obdelnik kresleni (SetViewport); vychozi 0, 0, 800 x 600.
         inline void setViewport(Viewport viewport)
         {
             this->viewport = viewport;
         }
-        
+
+        // View matice (svet -> kamera, SetView) a projekce (kamera -> clip
+        // space, SetProjection); obe vychozi jednotkove. Kazda zmena hned
+        // prepocita soucin projection * view (getViewProjection).
         inline void setView(const Mtx4& mtx)
-        { 
+        {
             view = mtx;
-            updateViewProjection(); 
+            updateViewProjection();
         }
 
         inline void setProjection(const Mtx4& mtx)
@@ -40,21 +49,24 @@ namespace GLibpp::Render {
         }
 
 
+        // projection * view
         inline Mtx4 getViewProjection() const
-        { 
-            return viewProjection; 
+        {
+            return viewProjection;
         }
 
+        // view * model - poloha v prostoru kamery (normaly, osvetleni)
         inline Mtx4 getModelView(const Mtx4& model) const
         {
             return view * model;
         }
 
-		inline Mtx4 getModelViewProjection(const Mtx4& model) const 
+        // projection * view * model - vrchol do clip space
+		inline Mtx4 getModelViewProjection(const Mtx4& model) const
         {
             return viewProjection * model;
         }
-        
+
         inline Viewport getViewport() const
         {
             return viewport;
@@ -97,7 +109,11 @@ namespace GLibpp::Render {
 
     public:
 
+        // barva pro clear (command Clear); vychozi nepruhledna cerna
         Color clearColor = { 0,0,0,255 };
+
+        // poradove cislo snimku, ktery kontext kresli (FramePipeline ho
+        // nastavi pred prehranim draw listu; zarizeni z nej nic nevyvozuje)
         uint32_t frameIndex = 0;
 
         // fragment shader aktualniho pruchodu (nastavuje command SetShader);
@@ -120,6 +136,9 @@ namespace GLibpp::Render {
         // ambientni podlaha osvetleni 0..1 (SetLight); vychozi kDefaultAmbient
         float lightAmbient = kDefaultAmbient;
 
+        // navazane targety (SetFramebuffer, SetDepthbuffer). Bez framebufferu
+        // se kresleni preskoci; bez depth bufferu (nebo s depth bufferem
+        // jineho rozmeru nez framebuffer) se kresli bez hloubkoveho testu.
         TargetHandle framebufferHandle = TARGET_INVALID;
         TargetHandle depthbufferHandle = TARGET_INVALID;
     };

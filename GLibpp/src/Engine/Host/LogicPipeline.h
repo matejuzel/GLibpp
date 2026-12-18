@@ -17,8 +17,8 @@ namespace GLibpp::Host {
     // parametrem. Kolik kroku ma probehnout a kdy, urcuje ten, kdo ji vola
     // (smycka pevneho kroku v Host::run). Proto jde volat i z testu.
     //
-    // Vlakna: vsechny metody se volaji z vlakna logiky. Hra, vstup i buffer
-    // stavu musi LogicPipeline prezit.
+    // Vlakna: vsechny metody se volaji z vlakna logiky. Hra, vstup, logicka
+    // strana streamovanych textur i buffer stavu musi LogicPipeline prezit.
     template <typename Game>
         requires GameLogic<Game>
     class LogicPipeline {
@@ -52,6 +52,10 @@ namespace GLibpp::Host {
 
     public:
 
+        // Jen si zapamatuje, s cim pracuje (nic nevola, neselze); hra se
+        // spusti az start(). Vsechny ctyri objekty musi LogicPipeline prezit.
+        // published je buffer, do ktereho je LogicPipeline jedinym
+        // zapisovatelem (cte ho render vlakno).
         LogicPipeline(Game& game, Core::Input& input, Render::TextureStreaming& textures, SnapshotBuffer& published)
             : game(game)
             , input(input)

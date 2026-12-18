@@ -42,6 +42,8 @@ namespace GLibpp::Host {
         // Nikdy neceka; kontrakt u Render::TextureStreaming.
         Render::TextureStreaming& textures;
 
+        // Vytvari ho LogicPipeline pro kazdy krok (testy her ho stavi
+        // rucne); input a textures musi krok prezit. Hra ho jen dostava.
         LogicStep(float dt, const Core::Input& input, Render::TextureStreaming& textures) noexcept
             : dt(dt), input(input), textures(textures) {}
 
@@ -51,6 +53,8 @@ namespace GLibpp::Host {
         // Hra chce skoncit. Tento krok se jeste dokonci a publikuje, dalsi uz
         // neprobehne.
         void requestQuit() noexcept { quit = true; }
+        // Zazadala hra v tomto kroku o konec? Cte ho LogicPipeline po update;
+        // hra ho muze pouzit, kdyz zadost vznika v nekolika mistech.
         bool quitRequested() const noexcept { return quit; }
     };
 
