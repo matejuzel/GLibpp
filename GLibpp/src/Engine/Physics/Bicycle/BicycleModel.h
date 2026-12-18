@@ -7,13 +7,24 @@
 
 namespace GLibpp::Physics {
 
+    // Kinematicky model jizdy ("bicycle model"): auto jede bez smyku po
+    // kruznici kolem stredu otaceni (ICR), ktery lezi na prodlouzene zadni
+    // naprave. Poloha je stred zadni napravy, heading otoceni auta (zacina
+    // jednotkovy: dopredu +Z, nahoru +Y). Kladny rejd posune ICR na +X
+    // lokalne a pri jizde vpred otaci auto k +X. POZOR: soustava je
+    // pravotociva (Mtx4::LookAt), takze +X je pri pohledu podel +Z VLEVO -
+    // kladny rejd je zataceni doleva (demo: sipka vlevo). Promenna "right"
+    // v update a jmena Left/Right v getterech nize (Left = kolo na -X) jsou
+    // proti obrazovce prohozena (backlog Chyba-24). Jednotky: metry,
+    // sekundy, radiany. Obycejna hodnota bez vlakna a bez alokace - drzi ji
+    // stav hry a kopiruje se s nim.
     class BicycleModel {
 
     public:
         BicycleParams params;
 
-        Vec4 position;        // světová pozice
-        Quaternion heading;   // NEW – plná 3D orientace
+        Vec4 position;        // svetova poloha stredu zadni napravy (w = 1)
+        Quaternion heading;   // otoceni auta (jednotkovy)
 
     private:
         
@@ -35,10 +46,18 @@ namespace GLibpp::Physics {
             return BicycleModel(0.6f, 3.0f, 3.0f, Math::deg2rad(35.0f));
         }
 
+        // Vzdalenost ICR od stredu zadni napravy podel lokalni osy X:
+        // wheelBase / tan(rejd); znamenko podle strany (kladny rejd = +X).
+        // Pri nulovem rejdu NENI KONECNA (+-inf - ICR je v nekonecnu, auto
+        // jede rovne); volajici to musi osetrit (std::isfinite).
         float getIcr() const
         {
             return params.wheelBase / tan(steerAngle);
         }
+
+        // Getry nize: vzdalenost jednotlivych kol od ICR (kladna) a natoceni
+        // prednich kol podle Ackermanna - osa kazdeho predniho kola prochazi
+        // ICR. Pri nulovem rejdu jsou vzdalenosti nekonecne a natoceni nula.
 
         float getIcrBL() const
         {
@@ -75,6 +94,10 @@ namespace GLibpp::Physics {
         }
 
 
+        // Posune auto o dt sekund: pri rejdu pod 0,0001 rad rovne podel
+        // heading o speed * dt, jinak po kruznici kolem ICR o oblouk
+        // speed * dt (heading se otoci o stejny uhel). Vzdalenost od ICR se
+        // zachova.
         void update(float dt)
         {
             Vec4 forward = heading * Vec4(0, 0, 1, 0);
@@ -89,7 +112,8 @@ namespace GLibpp::Physics {
             float R = getIcr();
             float dtheta = (speed * dt) / R;
 
-            // ICR leží vpravo od zadní nápravy
+            // ICR leží na lokální ose X ve vzdálenosti R (kladný rejd = +X,
+            // tj. vlevo při pohledu dopředu - "right" je jméno, ne strana)
             Vec4 icr = position + right * R;
 
             // rotace kolem Y
@@ -104,11 +128,14 @@ namespace GLibpp::Physics {
             position = icr + rel;
         }
 
+        // Pricte dv k rychlosti (zaporne = zpomaluje, pres nulu do couvani).
+        // Zadna mrtva zona: i maly prirustek se projevi, takze auto se
+        // rozjede pri libovolne frekvenci logiky (drivejsi zona 0,01 m/s
+        // nad 300 Hz nepustila auto vpred a nad 200 Hz vzad - Chyba-7).
+        // Zastaveni presne na nule zarucuje brake.
         void accelerate(float dv)
         {
             speed += dv;
-            if (fabs(speed) < 0.01f)
-                speed = 0.0f;
         }
 
         // ubere absolutni prirustek rychlosti smerem k nule, bez prestreleni
@@ -123,6 +150,7 @@ namespace GLibpp::Physics {
                 speed -= copysign(decrement, speed);
         }
 
+        // Pricte dAngle k rejdu a omezi ho na +-params.maxSteerAngle.
         void steer(float dAngle)
         {
             steerAngle += dAngle;
@@ -134,6 +162,8 @@ namespace GLibpp::Physics {
                 steerAngle = -params.maxSteerAngle;
         }
 
+        // Vraci rejd k nule rychlosti 4 * maxSteerAngle za sekundu, bez
+        // prestreleni (posledni krok skonci presne na nule).
         void steerReset(float dt)
         {
             float delta = 4.0f * params.maxSteerAngle * dt;
@@ -144,15 +174,32 @@ namespace GLibpp::Physics {
                 steerAngle -= copysign(delta, steerAngle);
         }
 
-        float getSpeed() const { return speed; }
+        float getSpeed() const { return speed; }      // m/s, zaporna = couvani
+        float getSteerAngle() const { return steerAngle; } // rad, +-maxSteerAngle (cte ho test_car)
 
         Quaternion getHeading() const { return heading; }
 
         Vec4 getPosition() const { return position; }
 
+        // Matice auta (lokalni -> svet): posun do polohy krat otoceni.
         Mtx4 getTransformation() const
         {
             return Mtx4::Identity().translate(getPosition().x, getPosition().y, getPosition().z) * getHeading().toMatrix();
+        }
+
+        // Stav mezi dvema kroky logiky pro vykresleni (skryty friend, ADL):
+        // poloha linearne, heading sfericky, rejd a rychlost linearne;
+        // params z b. t = 0 da a, t = 1 da b. Interpoluje se i rejd, takze
+        // ICR a natoceni kol interpolovaneho stavu sedi k jeho poloze
+        // (Chyba-10).
+        friend BicycleModel Slerp(const BicycleModel& a, const BicycleModel& b, float t)
+        {
+            BicycleModel r = b;
+            r.position = Lerp(a.position, b.position, t);
+            r.heading = Slerp(a.heading, b.heading, t);
+            r.steerAngle = a.steerAngle + (b.steerAngle - a.steerAngle) * t;
+            r.speed = a.speed + (b.speed - a.speed) * t;
+            return r;
         }
 
     };

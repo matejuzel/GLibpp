@@ -57,6 +57,9 @@ $shaderTexturedLit = "GLibpp\src\Engine\Render\Backend\DIB\Shaders\ShaderTexture
 $source = "GLibpp\src\Engine\Render\DrawListSource.h"
 $drawCommand = "GLibpp\src\Engine\Render\DrawCommand.h"
 $demoGame = "GLibpp\src\App\DemoGame.h"
+$bicycle = "GLibpp\src\Engine\Physics\Bicycle\BicycleModel.h"
+$car = "GLibpp\src\App\Car.h"
+$camera = "GLibpp\src\Engine\Geometry\Camera.h"
 $framePipeline = "GLibpp\src\Engine\Render\FramePipeline.h"
 $buttonStates = "$core\Input\ButtonStates.h"
 $keyboard = "$core\Input\Keyboard\Keyboard.h"
@@ -305,6 +308,74 @@ $mutations = @(
     @{ Name = "demo: prave predni kolo se kresli na miste leveho"; File = $demoGame; Edits = @(
         @{ Old = 'out.drawMesh(wheelFR, scene.renderables.wheel);'
            New = 'out.drawMesh(wheelFL, scene.renderables.wheel);' }) },
+
+    @{ Name = "jizda: mrtva zona rychlosti v accelerate (Chyba-7)"; File = $bicycle; Edits = @(
+        @{ Old = 'speed += dv;'
+           New = 'speed += dv; if (fabs(speed) < 0.01f) speed = 0.0f;' }) },
+
+    @{ Name = "jizda: brzda prestreli pres nulu"; File = $bicycle; Edits = @(
+        @{ Old = 'if (fabs(speed) <= decrement)'
+           New = 'if (false)' }) },
+
+    @{ Name = "jizda: rejd bez dolni meze"; File = $bicycle; Edits = @(
+        @{ Old = 'if (steerAngle < -params.maxSteerAngle)'
+           New = 'if (false)' }) },
+
+    @{ Name = "jizda: navrat rejdu prestreli pres nulu"; File = $bicycle; Edits = @(
+        @{ Old = 'if (fabs(steerAngle) <= delta)'
+           New = 'if (false)' }) },
+
+    @{ Name = "jizda: ICR na opacne strane auta"; File = $bicycle; Edits = @(
+        @{ Old = 'Vec4 icr = position + right * R;'
+           New = 'Vec4 icr = position - right * R;' }) },
+
+    @{ Name = "jizda: heading se v zatacce neotaci"; File = $bicycle; Edits = @(
+        @{ Old = 'heading = (delta * heading).normalized();'
+           New = '' }) },
+
+    @{ Name = "jizda: interpolace modelu neinterpoluje rejd (Chyba-10)"; File = $bicycle; Edits = @(
+        @{ Old = 'r.steerAngle = a.steerAngle + (b.steerAngle - a.steerAngle) * t;'
+           New = 'r.steerAngle = a.steerAngle;' }) },
+
+    @{ Name = "jizda: paprsek ICR i pri rovne jizde (Chyba-6)"; File = $car; Edits = @(
+        @{ Old = 'if (!std::isfinite(icr)) return std::nullopt;'
+           New = '' }) },
+
+    @{ Name = "jizda: interpolace auta nedopocita natoceni prednich kol"; File = $car; Edits = @(
+        @{ Old = 'interpolated.wheelFrontLeft.steerAngle = interpolated.model.getSteerAngleLeft();'
+           New = '' }) },
+
+    @{ Name = "jizda: kola se v zatacce odvali jako na rovince"; File = $car; Edits = @(
+        @{ Old = 'if (!std::isfinite(icr)) {'
+           New = 'if (true) {' }) },
+
+    @{ Name = "jizda: otoceni kola se interpoluje bez zabaleni pres 2 pi"; File = $car; Edits = @(
+        @{ Old = 'float dRoll = std::remainder(b.rollAngle - a.rollAngle, kTwoPi);'
+           New = 'float dRoll = b.rollAngle - a.rollAngle;' }) },
+
+    @{ Name = "jizda: kola v zatacce na zapornou stranu se toci pozpatku"; File = $car; Edits = @(
+        @{ Old = 'float Omega = v / icr;'
+           New = 'float Omega = v / icr; turnSign = 1.0f;' }) },
+
+    @{ Name = "jizda: paprsek ICR na opacne strane auta"; File = $car; Edits = @(
+        @{ Old = 'm.translate(icr, 0.0f, 0.0f);'
+           New = 'm.translate(-icr, 0.0f, 0.0f);' }) },
+
+    @{ Name = "jizda: kamera bez meze pitch"; File = $camera; Edits = @(
+        @{ Old = 'pitch = std::clamp(pitch, -1.55f, 1.55f);'
+           New = '' }) },
+
+    @{ Name = "jizda: Lerp kamery vede yaw dlouhou cestou"; File = $camera; Edits = @(
+        @{ Old = 'float dYaw = std::remainder(b.yaw - a.yaw, kTwoPi);'
+           New = 'float dYaw = b.yaw - a.yaw;' }) },
+
+    @{ Name = "jizda: move kamery neposune cil"; File = $camera; Edits = @(
+        @{ Old = 'updateTargetFromAngles(); // Target se'
+           New = '// Target se' }) },
+
+    @{ Name = "demo: paprsek ICR se v zatacce nekresli"; File = $demoGame; Edits = @(
+        @{ Old = 'out.drawMesh(*icr, scene.renderables.icrBeam);'
+           New = ';' }) },
 
     @{ Name = "typ hry: stav nemusi mit interpolaci"; File = $source; Edits = @(
         @{ Old = '{ Slerp(state, state, t) } -> std::convertible_to<typename Game::State>;'

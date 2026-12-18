@@ -536,8 +536,9 @@ struct DemoGame {
         // sphere
         out.drawMesh(Mtx4::Identity(), scene.renderables.icosphere);
 
-        // ICR
-        out.drawMesh(scene.car.getIcrTransformation(), scene.renderables.icrBeam);
+        // ICR - jen v zatacce (pri rovne jizde je stred otaceni v nekonecnu)
+        if (const auto icr = scene.car.getIcrTransformation())
+            out.drawMesh(*icr, scene.renderables.icrBeam);
 
         // wheels - jedna sdilena instance kreslena 4x s ruznymi world maticemi
         out.drawMesh(wheelFL, scene.renderables.wheel);

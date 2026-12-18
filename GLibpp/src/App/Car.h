@@ -1,6 +1,7 @@
 ﻿#pragma once
 
 #include <cmath>
+#include <optional>
 
 #include "Vec4.h"
 #include "Mtx4.h"
@@ -109,10 +110,16 @@ struct Car
         return model.getTransformation();
     }
 
-    Mtx4 getIcrTransformation() const {
+    // Matice paprsku ICR: pocatek ve stredu otaceni auta (na prodlouzene
+    // zadni naprave), osy jako auto. Pri nulovem rejdu je ICR v nekonecnu a
+    // vraci se nic - drive se posilala matice z NaN (Chyba-6).
+    std::optional<Mtx4> getIcrTransformation() const {
+
+        const float icr = model.getIcr();
+        if (!std::isfinite(icr)) return std::nullopt;
 
         Mtx4 m = Mtx4::Identity();
-        m.translate(model.getIcr(), 0.0f, 0.0f);
+        m.translate(icr, 0.0f, 0.0f);
         return model.getTransformation() * m;
     }
 
@@ -167,18 +174,25 @@ struct Car
     Mtx4 getBackRight()  const { return getCarMatrix() * wheelBackRight.get(); }
 
 
+    // Stav auta mezi dvema kroky logiky pro vykresleni. Fyzikalni model se
+    // interpoluje cely (poloha, heading, rejd - viz Slerp(BicycleModel)),
+    // kola Lerp (otoceni po nejkratsi ceste). Natoceni prednich kol se pak
+    // dopocita z interpolovaneho rejdu, takze osy prednich kol prochazeji
+    // ICR i mezi kroky. Drive se vychazelo ze stavu a a rejd modelu (tedy
+    // ICR paprsek) se neinterpoloval (Chyba-10).
     friend Car Slerp(const Car& a, const Car& b, float t) {
 
-        Car interpolated = a;
+        Car interpolated = b;
 
         // nekvalifikovana volani - spravnou funkci vybere ADL podle typu argumentu
-        // (Slerp pro Quaternion, Lerp pro Vec4 i CarWheel)
-        interpolated.model.heading = Slerp(a.model.heading, b.model.heading, t);
-        interpolated.model.position = Lerp(a.model.position, b.model.position, t);
+        // (Slerp pro BicycleModel, Lerp pro CarWheel)
+        interpolated.model = Slerp(a.model, b.model, t);
         interpolated.wheelFrontLeft = Lerp(a.wheelFrontLeft, b.wheelFrontLeft, t);
         interpolated.wheelFrontRight = Lerp(a.wheelFrontRight, b.wheelFrontRight, t);
         interpolated.wheelBackLeft = Lerp(a.wheelBackLeft, b.wheelBackLeft, t);
         interpolated.wheelBackRight = Lerp(a.wheelBackRight, b.wheelBackRight, t);
+        interpolated.wheelFrontLeft.steerAngle = interpolated.model.getSteerAngleLeft();
+        interpolated.wheelFrontRight.steerAngle = interpolated.model.getSteerAngleRight();
 
         return interpolated;
     }

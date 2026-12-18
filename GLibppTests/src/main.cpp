@@ -70,6 +70,7 @@ int main(int argc, char** argv)
     runInterpolationTests();
     runDrawListTests();
     runDemoGameTests();
+    runCarTests();
     runMeshFactoryTests();
     runObjLoaderTests();
     runGlmeshTests();

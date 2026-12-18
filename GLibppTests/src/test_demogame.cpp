@@ -13,7 +13,10 @@
 //    sceny se nefixuje.
 // 3) Krok logiky dema (DemoGame::update). Od Engine-5 je to metoda hry, ne
 //    aplikace s oknem, takze jde zavolat primo: ESC pozada o ukonceni (vedle
-//    zavreni okna jedina cesta, jak demo ukoncit) a plyn zrychluje.
+//    zavreni okna jedina cesta, jak demo ukoncit) a plyn zrychluje - i pri
+//    1000 Hz logiky (Chyba-7).
+// Paprsek ICR (Chyba-6) se kresli jen v zatacce; fyzika auta a kamery je
+// v test_car.cpp.
 
 #include "TestRunner.h"
 
@@ -191,6 +194,10 @@ namespace {
         r.panelTexture = TextureHandle{ 2, 0 };
         r.fbTexture = TextureHandle{ 3, 0 };
         r.depthTexture = TextureHandle{ 4, 0 };
+
+        // auto v zatacce: nejvetsi snimek - kresli se i paprsek ICR, ktery
+        // pri rovne jizde chybi (pocty commandu a kapacita se meri na nem)
+        s.car.steerFrontWheels(0.2f);
         return s;
     }
 
@@ -455,6 +462,37 @@ namespace {
             "zachyceni dema: zachytava se az po vsem kresleni snimku");
     }
 
+    // Paprsek ICR: v zatacce jednou s matici stredu otaceni, pri rovne jizde
+    // vubec (stred je v nekonecnu; drive se posilala matice z NaN - Chyba-6)
+    void testIcrBeam()
+    {
+        const DemoGame game;
+        const Frame frame{ kFramebuffer, kDepthbuffer, Viewport{ 0, 0, 800, 600 } };
+
+        const Scene turning = makeScene(0, 0);
+        const auto icr = turning.car.getIcrTransformation();
+        auto list = listFor(game);
+        game.buildDrawList(*list, turning, frame);
+        const std::vector<Step> steps = stepsOf(*list);
+        int beams = 0;
+        bool matches = true;
+        for (const Step& s : steps)
+            if (s.cmd->kind == Kind::DrawMesh && s.cmd->drawMesh.instance == turning.renderables.icrBeam)
+            {
+                ++beams;
+                matches = matches && icr && sameMtx(s.cmd->drawMesh.world, *icr);
+            }
+        check(beams == 1 && matches, "paprsek ICR v demu: v zatacce se kresli jednou s matici stredu otaceni");
+
+        Scene straight = turning;
+        straight.car = Car{};
+        auto straightList = listFor(game);
+        game.buildDrawList(*straightList, straight, frame);
+        check(drawOf(stepsOf(*straightList), straight.renderables.icrBeam) == nullptr
+            && straightList->size() + 1 == list->size(),
+            "paprsek ICR v demu: pri rovne jizde se nekresli (snimek ma o ten jeden command mene)");
+    }
+
     // ---- 3) krok logiky dema ----
     void testUpdate()
     {
@@ -483,6 +521,24 @@ namespace {
         check(driven->car.model.getSpeed() > still->car.model.getSpeed(), "krok dema: sipka nahoru zrychluje");
         check(!throttleStep.quitRequested(), "krok dema: plyn o ukonceni nezada");
 
+        // Chyba-7: plyn i couvani se rozjedou pri kazde frekvenci logiky
+        // (config dovoli 1000 Hz; drive mrtva zona 0,01 m/s auto zastavila)
+        {
+            constexpr float fast = 1.0f / 1000.0f;
+            auto forward = std::make_unique<Scene>();
+            Host::LogicStep fastThrottle(fast, throttle, streaming);
+            game.update(*forward, fastThrottle);
+            check(forward->car.model.getSpeed() > 0.0f, "krok dema: plyn rozjede auto i pri 1000 Hz logiky");
+
+            Core::Input reverse;
+            reverse.keyboard.setKeyState(Core::KeyMap::KEY_DOWN, true);
+            reverse.keyboard.update();
+            auto backward = std::make_unique<Scene>();
+            Host::LogicStep fastReverse(fast, reverse, streaming);
+            game.update(*backward, fastReverse);
+            check(backward->car.model.getSpeed() < 0.0f, "krok dema: sipka dolu rozjede couvani i pri 1000 Hz logiky");
+        }
+
         Core::Input escape;
         escape.keyboard.setKeyState(Core::KeyMap::KEY_ESC, true);
         escape.keyboard.update();
@@ -503,6 +559,7 @@ namespace GLibppTests {
         testFrameSetup();
         testSceneryAndCapacity();
         testPassesAndCapture();
+        testIcrBeam();
 
         section("Demo: krok logiky");
         testUpdate();
