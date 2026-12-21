@@ -7,13 +7,22 @@
 // Proc to stoji za testy: config je jediny vstup, ktery prijde od uzivatele
 // a muze byt libovolne vadny. Kontrakt je "vadna hodnota nechá default a
 // spusteni nepadne" - to je presne to, co se tady pinuje.
+//
+// Zapis a zpetne nacteni (Test-9): save -> parse vrati vsechny hodnoty,
+// chybejici soubor loadOrCreate vytvori s defaulty. Prevod prikazove radky
+// do UTF-8 (Platform::commandLineToUtf8, Chyba-11) - z nej bere
+// applyArguments argumenty.
 
 #include "TestRunner.h"
 
 #include "AppConfig.h"
+#include "CommandLineWin32.h"
+#include "Utf8Path.h"
+#include "ReferenceImage.h"
 #include "WorldParams.h"
 
 #include <cstdio>
+#include <filesystem>
 #include <fstream>
 #include <sstream>
 #include <stdexcept>
@@ -30,6 +39,159 @@ namespace GLibppTests {
             std::istringstream in(text);
             cfg.parse(in, "<test>");
             return cfg;
+        }
+
+        // Vsechna pole, ktera save zapisuje, s hodnotami jinymi nez default.
+        // Floaty jsou presne binarni zlomky, aby je zapis na 6 platnych cislic
+        // neposunul.
+        AppConfig nonDefault()
+        {
+            using Id = GLibpp::Render::FragmentShaderId;
+            AppConfig c;
+            c.backend = GLibpp::Host::BackendRequest::DIB;
+            c.width = 1024; c.height = 768;
+            c.monitor = "\\\\.\\DISPLAY2";
+            c.fullscreen = true; c.maximized = true; c.hideCursor = true;
+            c.logicHz = 120.0f; c.vsync = false; c.fpsLimit = 72.5f;
+            c.worldScale = 3; c.terrainSeed = 12345u; c.terrainAmplitude = 2.5f; c.terrainUvRepeat = 8.0f;
+            c.fovDeg = 60.5f; c.nearZ = 0.125f; c.farZ = 300.0f;
+            c.clearGray = 0.75f;
+            c.panelShader = Id::Lambert; c.capturePanelShader = Id::UvDebug;
+            c.cudaDiagnostics = false; c.interpClampLog = false; c.triangleStats = true;
+            c.telemetry = true; c.telemetrySpikeMs = 40.0f; c.telemetryCsv = "work/telemetrie.csv";
+            c.wheelEnabled = true; c.wheelLog = true;
+            return c;
+        }
+
+        // jmena poli, ve kterych se a a b lisi (prazdne = shodne)
+        std::string differences(const AppConfig& a, const AppConfig& b)
+        {
+            std::string d;
+            auto field = [&d](bool same, const char* name) { if (!same) d += std::string(" ") + name; };
+            field(a.backend == b.backend, "backend");
+            field(a.width == b.width && a.height == b.height, "width/height");
+            field(a.monitor == b.monitor, "monitor");
+            field(a.fullscreen == b.fullscreen && a.maximized == b.maximized && a.hideCursor == b.hideCursor, "fullscreen/maximized/hideCursor");
+            field(a.logicHz == b.logicHz && a.vsync == b.vsync && a.fpsLimit == b.fpsLimit, "logicHz/vsync/fpsLimit");
+            field(a.worldScale == b.worldScale && a.terrainSeed == b.terrainSeed, "worldScale/terrainSeed");
+            field(a.terrainAmplitude == b.terrainAmplitude && a.terrainUvRepeat == b.terrainUvRepeat, "terrainAmplitude/terrainUvRepeat");
+            field(a.fovDeg == b.fovDeg && a.nearZ == b.nearZ && a.farZ == b.farZ, "fovDeg/nearZ/farZ");
+            field(a.clearGray == b.clearGray, "clearGray");
+            field(a.panelShader == b.panelShader && a.capturePanelShader == b.capturePanelShader, "shadery panelu");
+            field(a.cudaDiagnostics == b.cudaDiagnostics && a.interpClampLog == b.interpClampLog && a.triangleStats == b.triangleStats, "diag");
+            field(a.telemetry == b.telemetry && a.telemetrySpikeMs == b.telemetrySpikeMs && a.telemetryCsv == b.telemetryCsv, "telemetrie");
+            field(a.wheelEnabled == b.wheelEnabled && a.wheelLog == b.wheelLog, "volant");
+            field(a.backendInvalid == b.backendInvalid, "backendInvalid");
+            return d;
+        }
+
+        void testSaveAndLoad()
+        {
+            section("AppConfig - zapis a zpetne nacteni (Test-9)");
+            const std::filesystem::path dir = detail::repoRoot() / "work" / "test-config";
+            std::error_code ec;
+            std::filesystem::create_directories(dir, ec);
+
+            // save -> parse: vsechna pole se vrati
+            const std::filesystem::path written = dir / "zapis.ini";
+            const AppConfig original = nonDefault();
+            check(!differences(original, AppConfig{}).empty() && differences(original, AppConfig{}).find("backend") != std::string::npos,
+                "predpoklad: testovaci hodnoty se od defaultu lisi");
+            check(original.save(written.string()), "save zapise soubor");
+            AppConfig back;
+            {
+                std::ifstream in(written);
+                back.parse(in, written.string());
+            }
+            const std::string diff = differences(original, back);
+            check(diff.empty(), "save -> parse vrati vsechny hodnoty" + (diff.empty() ? std::string() : " (lisi se:" + diff + ")"));
+
+            // defaulty taky projdou tam a zpet (napr. prazdne telemetryCsv)
+            const std::filesystem::path defaults = dir / "defaulty.ini";
+            check(AppConfig{}.save(defaults.string()), "save zapise defaulty");
+            AppConfig backDefaults = nonDefault();
+            {
+                std::ifstream in(defaults);
+                backDefaults.parse(in, defaults.string());
+            }
+            const std::string diffDefaults = differences(AppConfig{}, backDefaults);
+            check(diffDefaults.empty(), "zapsane defaulty se nactou zpet jako defaulty"
+                + (diffDefaults.empty() ? std::string() : " (lisi se:" + diffDefaults + ")"));
+
+            // chybejici soubor: loadOrCreate vrati defaulty a soubor vytvori
+            const std::filesystem::path missing = dir / "chybi.ini";
+            std::filesystem::remove(missing, ec);
+            const AppConfig created = AppConfig::loadOrCreate(missing.string().c_str());
+            check(differences(created, AppConfig{}).empty(), "loadOrCreate bez souboru vrati defaulty");
+            check(std::filesystem::exists(missing), "loadOrCreate bez souboru ho vytvori");
+            AppConfig reread = nonDefault();
+            {
+                std::ifstream in(missing);
+                reread.parse(in, missing.string());
+            }
+            check(differences(reread, AppConfig{}).empty(), "vytvoreny soubor obsahuje defaulty");
+
+            // existujici soubor: loadOrCreate ho nacte a neprepise
+            const AppConfig loaded = AppConfig::loadOrCreate(written.string().c_str());
+            check(differences(loaded, original).empty(), "loadOrCreate existujici soubor nacte");
+        }
+
+        void testUtf8Path()
+        {
+            section("Cesty v UTF-8 (Chyba-11)");
+            using GLibpp::Core::pathFromUtf8;
+            using GLibpp::Core::pathToUtf8;
+            check(pathFromUtf8("C:/a\xC4\x8D\xC5\xBE").native() == L"C:/a\u010D\u017E", "pathFromUtf8: dvoubajtove znaky (c s hackem, z s hackem)");
+            check(pathFromUtf8("\xE2\x82\xAC").native() == L"\u20AC", "pathFromUtf8: tribajtovy znak (euro)");
+            check(pathFromUtf8("\xF0\x9F\x98\x80").native() == std::wstring{ wchar_t(0xD83D), wchar_t(0xDE00) },
+                "pathFromUtf8: znak mimo BMP se zapise jako dvojice nahradnich polovin");
+            const std::string samples[] = { "C:/a\xC4\x8D", "\xE2\x82\xAC/x", "\xF0\x9F\x98\x80.obj" };
+            bool roundTrip = true;
+            for (const std::string& s : samples) roundTrip = roundTrip && pathToUtf8(pathFromUtf8(s)) == s;
+            check(roundTrip, "pathToUtf8(pathFromUtf8(x)) == x pro platne UTF-8");
+
+            // neplatne UTF-8 nehazi, nahradi se U+FFFD
+            bool threw = false;
+            std::wstring bad, truncated, overlong, surrogate;
+            try {
+                bad = pathFromUtf8("\xE8x").native();             // bajt cp1250 (c s hackem)
+                truncated = pathFromUtf8("a\xC4").native();       // useknuty znak na konci
+                overlong = pathFromUtf8("\xC0\xAF").native();     // '/' zapsane dvema bajty
+                surrogate = pathFromUtf8("\xED\xA0\x80").native(); // nahradni polovina U+D800
+            }
+            catch (...) { threw = true; }
+            check(!threw && bad == L"\uFFFDx" && truncated == L"a\uFFFD", "pathFromUtf8: cizi bajt a useknuty znak = U+FFFD, bez vyjimky");
+            check(!threw && overlong == L"\uFFFD", "pathFromUtf8: zbytecne dlouhy zapis neprojde jako '/'");
+            check(!threw && surrogate == L"\uFFFD", "pathFromUtf8: nahradni polovina zapsana v UTF-8 = U+FFFD");
+
+            std::string lone;
+            try { lone = pathToUtf8(std::filesystem::path(std::wstring{ L'x', wchar_t(0xD800), L'y' })); }
+            catch (...) { lone = "vyjimka"; }
+            check(lone == "x\xEF\xBF\xBDy", "pathToUtf8: osamela nahradni polovina = U+FFFD, bez vyjimky");
+        }
+
+        void testCommandLine()
+        {
+            section("Prikazova radka v UTF-8 (Chyba-11)");
+            using GLibpp::Platform::commandLineToUtf8;
+            const std::vector<std::string> args =
+                commandLineToUtf8(L"C:\\x64\\Tatry.exe --data \"C:\\Data\\\u010Ctverec \u017Elut\u00FD\" --stats");
+            check(args.size() == 4, "commandLineToUtf8: program + 3 argumenty, uvozovky drzi mezery");
+            check(args.size() == 4 && args[0] == "C:\\x64\\Tatry.exe" && args[1] == "--data" && args[3] == "--stats",
+                "commandLineToUtf8: prvni je program, poradi zustane");
+            check(args.size() == 4 && args[2] == "C:\\Data\\\xC4\x8Ctverec \xC5\xBElut\xC3\xBD",
+                "commandLineToUtf8: diakritika prijde v UTF-8 (ne v ANSI kodove strance)");
+            check(commandLineToUtf8(nullptr).empty() && commandLineToUtf8(L"").empty(),
+                "commandLineToUtf8: prazdna radka = zadne argumenty");
+            const std::vector<std::string> empty = commandLineToUtf8(L"p.exe \"\" x");
+            check(empty.size() == 3 && empty[1].empty() && empty[2] == "x",
+                "commandLineToUtf8: prazdny argument v uvozovkach zustane prazdny (bez koncove nuly)");
+
+            // applyArguments dostane argumenty bez programu
+            AppConfig cfg;
+            const std::vector<std::string> cmd = commandLineToUtf8(L"GLibpp.exe --backend dib");
+            cfg.applyArguments(std::vector<std::string>(cmd.begin() + 1, cmd.end()));
+            check(cfg.backend == GLibpp::Host::BackendRequest::DIB, "applyArguments z prevedene prikazove radky");
         }
 
     }
@@ -271,6 +433,10 @@ namespace GLibppTests {
             check(WorldParams::ForScale(1000).scale == WorldParams::kScaleMax, "ForScale(1000) clampuje na kScaleMax");
             check(WorldParams::ForScale(1000).sceneryCount <= WorldParams::kSceneryCapacity,
                 "i po clampu zustava sceneryCount v kapacite");
+
+            testSaveAndLoad();
+            testUtf8Path();
+            testCommandLine();
         }
     }
 

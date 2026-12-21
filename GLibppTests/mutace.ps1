@@ -88,6 +88,8 @@ $deviceDib = "GLibpp\src\Engine\Render\Backend\DIB\DeviceDIB.h"
 $renderer = "GLibpp\src\Engine\Render\Renderer.h"
 $backendChoice = "GLibpp\src\Engine\Host\BackendChoice.h"
 $appConfig = "GLibpp\src\App\AppConfig.h"
+$utf8Path = "GLibpp\src\Engine\Core\Utf8Path.h"
+$commandLine = "GLibpp\src\Platform\Win32\CommandLineWin32.h"
 $deviceBase = "GLibpp\src\Engine\Render\Backend\Common\DeviceBase.h"
 $clip = "GLibpp\src\Engine\Render\Backend\Common\ClipTriangle.h"
 $log = "GLibpp\src\Engine\Core\Log.h"
@@ -326,8 +328,20 @@ $mutations = @(
            New = 'if (false)' }) },
 
     @{ Name = "jizda: ICR na opacne strane auta"; File = $bicycle; Edits = @(
-        @{ Old = 'Vec4 icr = position + right * R;'
-           New = 'Vec4 icr = position - right * R;' }) },
+        @{ Old = 'Vec4 icr = position + left * R;'
+           New = 'Vec4 icr = position - left * R;' }) },
+
+    @{ Name = "jizda: leva kola auta na -X, vpravo na obrazovce (Chyba-24)"; File = $car; Edits = @(
+        @{ Old = ', wheelFrontLeft(model.params.wheelBase, model.params.wheelTrack * 0.5f)'
+           New = ', wheelFrontLeft(model.params.wheelBase, -model.params.wheelTrack * 0.5f)' }) },
+
+    @{ Name = "jizda: natoceni leveho kola pocitane pro prave (Chyba-24)"; File = $bicycle; Edits = @(
+        @{ Old = 'return atan(params.wheelBase / (getIcr() - params.wheelTrack * 0.5f));'
+           New = 'return atan(params.wheelBase / (getIcr() + params.wheelTrack * 0.5f));' }) },
+
+    @{ Name = "jizda: vzdalenost zadniho leveho kola od ICR jako u praveho (Chyba-24)"; File = $bicycle; Edits = @(
+        @{ Old = 'return fabs(R - params.wheelTrack * 0.5f);'
+           New = 'return fabs(R + params.wheelTrack * 0.5f);' }) },
 
     @{ Name = "jizda: heading se v zatacce neotaci"; File = $bicycle; Edits = @(
         @{ Old = 'heading = (delta * heading).normalized();'
@@ -1473,6 +1487,89 @@ $mutations = @(
     @{ Name = "obj: fac s vt jen u nekterych rohu projde"; File = $objLoader; Edits = @(
         @{ Old = 'if (withUv != 0 && withUv != face.size()) fail("fac ma vt jen u nekterych rohu", lineNo);'
            New = '' }) },
+
+    @{ Name = "obj: BOM na zacatku souboru se neodstrani (Chyba-11)"; File = $objLoader; Edits = @(
+        @{ Old = 'if (rest.substr(0, 3) == "\xEF\xBB\xBF") rest.remove_prefix(3);'
+           New = '' }) },
+
+    @{ Name = "obj: zbytek tokenu za cislem projde (Chyba-11)"; File = $objLoader; Edits = @(
+        @{ Old = 'if (ec != std::errc() || ptr != token.data() + token.size() || !std::isfinite(value))'
+           New = 'if (ec != std::errc() || !std::isfinite(value))' }) },
+
+    @{ Name = "obj: nan a inf v souradnici projdou"; File = $objLoader; Edits = @(
+        @{ Old = 'if (ec != std::errc() || ptr != token.data() + token.size() || !std::isfinite(value))'
+           New = 'if (ec != std::errc() || ptr != token.data() + token.size())' }) },
+
+    @{ Name = "obj: cesta se otevre v ANSI kodove strance (Chyba-11)"; File = $objLoader; Edits = @(
+        @{ Old = 'std::ifstream file(Core::pathFromUtf8(path), std::ios::binary);'
+           New = 'std::ifstream file(path, std::ios::binary);' }) },
+
+    @{ Name = "glmesh: cesta se otevre v ANSI kodove strance (Chyba-11)"; File = $glmesh; Edits = @(
+        @{ Old = 'std::ifstream file(Core::pathFromUtf8(path), std::ios::binary | std::ios::ate);'
+           New = 'std::ifstream file(path, std::ios::binary | std::ios::ate);' }) },
+
+    @{ Name = "utf8: zbytecne dlouhy zapis projde (Chyba-11)"; File = $utf8Path; Edits = @(
+        @{ Old = 'if (k < length || code < minimum || code > 0x10FFFF'
+           New = 'if (k < length || code > 0x10FFFF' }) },
+
+    @{ Name = "utf8: nahradni polovina zapsana v UTF-8 projde"; File = $utf8Path; Edits = @(
+        @{ Old = 'code > 0x10FFFF || (code >= 0xD800 && code <= 0xDFFF)) {'
+           New = 'code > 0x10FFFF) {' }) },
+
+    @{ Name = "utf8: znak mimo BMP bez dvojice nahradnich polovin"; File = $utf8Path; Edits = @(
+        @{ Old = 'wide.push_back(static_cast<wchar_t>(0xDC00 + (code & 0x3FF)));'
+           New = '' }) },
+
+    @{ Name = "utf8: useknuta sekvence pohlti nasledujici znak"; File = $utf8Path; Edits = @(
+        @{ Old = 'i += k;   // useknuta sekvence'
+           New = 'i += length;   // useknuta sekvence' }) },
+
+    @{ Name = "utf8: pathToUtf8 nespoji dvojici nahradnich polovin"; File = $utf8Path; Edits = @(
+        @{ Old = 'code = 0x10000 + ((code - 0xD800) << 10) + (static_cast<char32_t>(wide[i + 1]) - 0xDC00);
+                ++i;'
+           New = 'code = 0xFFFD;' }) },
+
+    @{ Name = "utf8: pathToUtf8 zapise osamelou polovinu bez nahrady"; File = $utf8Path; Edits = @(
+        @{ Old = 'else if (code >= 0xD800 && code <= 0xDFFF) code = 0xFFFD;'
+           New = '' }) },
+
+    @{ Name = "prikazova radka: argumenty v ANSI misto UTF-8"; File = $commandLine; Edits = @(
+        @{ Old = 'WideCharToMultiByte(CP_UTF8, 0, arg, -1, nullptr, 0, nullptr, nullptr);'
+           New = 'WideCharToMultiByte(CP_ACP, 0, arg, -1, nullptr, 0, nullptr, nullptr);' },
+        @{ Old = 'WideCharToMultiByte(CP_UTF8, 0, arg, -1, utf8.data(), length, nullptr, nullptr);'
+           New = 'WideCharToMultiByte(CP_ACP, 0, arg, -1, utf8.data(), length, nullptr, nullptr);' }) },
+
+    @{ Name = "prikazova radka: prazdna radka vrati cestu k programu"; File = $commandLine; Edits = @(
+        @{ Old = 'if (commandLine == nullptr || commandLine[0] == L''\0'') return args;'
+           New = 'if (commandLine == nullptr) return args;' }) },
+
+    @{ Name = "prikazova radka: koncova nula zustane v argumentu"; File = $commandLine; Edits = @(
+        @{ Old = 'utf8.resize(static_cast<size_t>(length) - 1); // bez koncove nuly'
+           New = '' }) },
+
+    @{ Name = "telemetrie: CSV se otevre v ANSI kodove strance (Chyba-11)"; File = $telemetry; Edits = @(
+        @{ Old = 'std::ofstream out(pathFromUtf8(path), std::ios::binary);'
+           New = 'std::ofstream out(path, std::ios::binary);' }) },
+
+    @{ Name = "obj: dve znamenka (+-1) projdou"; File = $objLoader; Edits = @(
+        @{ Old = 'if (!token.empty() && (token.front() == ''-'' || token.front() == ''+'')) fail('
+           New = 'if (false) fail(' }) },
+
+    @{ Name = "jizda: natoceni praveho kola pocitane pro leve (Chyba-24)"; File = $bicycle; Edits = @(
+        @{ Old = 'return atan(params.wheelBase / (getIcr() + params.wheelTrack * 0.5f));'
+           New = 'return atan(params.wheelBase / (getIcr() - params.wheelTrack * 0.5f));' }) },
+
+    @{ Name = "jizda: vzdalenost zadniho praveho kola od ICR jako u leveho (Chyba-24)"; File = $bicycle; Edits = @(
+        @{ Old = 'return fabs(R + params.wheelTrack * 0.5f);'
+           New = 'return fabs(R - params.wheelTrack * 0.5f);' }) },
+
+    @{ Name = "config: save nezapise radek volantu (Test-9)"; File = $appConfig; Edits = @(
+        @{ Old = '<< "log = " << boolText(wheelLog) << "\n";'
+           New = '<< "\n";' }) },
+
+    @{ Name = "config: loadOrCreate chybejici soubor nevytvori (Test-9)"; File = $appConfig; Edits = @(
+        @{ Old = 'if (cfg.save(fileName))'
+           New = 'if (false)' }) },
 
     @{ Name = "mys: zaporna svisla poloha prepise vodorovnou"; File = $mouse; Edits = @(
         @{ Old = '| static_cast<uint32_t>(y);'

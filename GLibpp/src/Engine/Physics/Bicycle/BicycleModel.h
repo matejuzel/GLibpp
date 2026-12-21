@@ -10,12 +10,12 @@ namespace GLibpp::Physics {
     // Kinematicky model jizdy ("bicycle model"): auto jede bez smyku po
     // kruznici kolem stredu otaceni (ICR), ktery lezi na prodlouzene zadni
     // naprave. Poloha je stred zadni napravy, heading otoceni auta (zacina
-    // jednotkovy: dopredu +Z, nahoru +Y). Kladny rejd posune ICR na +X
-    // lokalne a pri jizde vpred otaci auto k +X. POZOR: soustava je
-    // pravotociva (Mtx4::LookAt), takze +X je pri pohledu podel +Z VLEVO -
-    // kladny rejd je zataceni doleva (demo: sipka vlevo). Promenna "right"
-    // v update a jmena Left/Right v getterech nize (Left = kolo na -X) jsou
-    // proti obrazovce prohozena (backlog Chyba-24). Jednotky: metry,
+    // jednotkovy: dopredu +Z, nahoru +Y). Soustava je pravotociva
+    // (Mtx4::LookAt), takze pri pohledu podel +Z (z kamery za autem) je
+    // lokalni +X VLEVO: Left v jmenech nize je kolo na +X, Right kolo na -X.
+    // Kladny rejd posune ICR na +X a pri jizde vpred otaci auto doleva
+    // (demo: sipka vlevo); vnitrnim kolem je pak to leve (do Chyba-24 se
+    // jmena stran pletla, chovani bylo stejne). Jednotky: metry,
     // sekundy, radiany. Obycejna hodnota bez vlakna a bez alokace - drzi ji
     // stav hry a kopiruje se s nim.
     class BicycleModel {
@@ -47,7 +47,8 @@ namespace GLibpp::Physics {
         }
 
         // Vzdalenost ICR od stredu zadni napravy podel lokalni osy X:
-        // wheelBase / tan(rejd); znamenko podle strany (kladny rejd = +X).
+        // wheelBase / tan(rejd); znamenko podle strany (kladny rejd = +X,
+        // vlevo).
         // Pri nulovem rejdu NENI KONECNA (+-inf - ICR je v nekonecnu, auto
         // jede rovne); volajici to musi osetrit (std::isfinite).
         float getIcr() const
@@ -57,18 +58,19 @@ namespace GLibpp::Physics {
 
         // Getry nize: vzdalenost jednotlivych kol od ICR (kladna) a natoceni
         // prednich kol podle Ackermanna - osa kazdeho predniho kola prochazi
-        // ICR. Pri nulovem rejdu jsou vzdalenosti nekonecne a natoceni nula.
+        // ICR. Leva kola lezi na +X (wheelTrack / 2), prava na -X. Pri
+        // nulovem rejdu jsou vzdalenosti nekonecne a natoceni nula.
 
         float getIcrBL() const
         {
             float R = getIcr();
-            return fabs(R + params.wheelTrack * 0.5f);
+            return fabs(R - params.wheelTrack * 0.5f);
         }
 
         float getIcrBR() const
         {
             float R = getIcr();
-            return fabs(R - params.wheelTrack * 0.5f);
+            return fabs(R + params.wheelTrack * 0.5f);
         }
 
         float getIcrFL() const
@@ -85,12 +87,12 @@ namespace GLibpp::Physics {
 
         float getSteerAngleLeft() const
         {
-            return atan(params.wheelBase / (getIcr() + params.wheelTrack * 0.5f));
+            return atan(params.wheelBase / (getIcr() - params.wheelTrack * 0.5f));
         }
 
         float getSteerAngleRight() const
         {
-            return atan(params.wheelBase / (getIcr() - params.wheelTrack * 0.5f));
+            return atan(params.wheelBase / (getIcr() + params.wheelTrack * 0.5f));
         }
 
 
@@ -101,7 +103,7 @@ namespace GLibpp::Physics {
         void update(float dt)
         {
             Vec4 forward = heading * Vec4(0, 0, 1, 0);
-            Vec4 right = heading * Vec4(1, 0, 0, 0);
+            Vec4 left = heading * Vec4(1, 0, 0, 0);   // lokalni +X = vlevo
 
             // rovná jízda
             if (fabs(steerAngle) < 0.0001f) {
@@ -112,9 +114,8 @@ namespace GLibpp::Physics {
             float R = getIcr();
             float dtheta = (speed * dt) / R;
 
-            // ICR leží na lokální ose X ve vzdálenosti R (kladný rejd = +X,
-            // tj. vlevo při pohledu dopředu - "right" je jméno, ne strana)
-            Vec4 icr = position + right * R;
+            // ICR leží na lokální ose X ve vzdálenosti R (kladný rejd = vlevo)
+            Vec4 icr = position + left * R;
 
             // rotace kolem Y
             Quaternion delta = Quaternion::FromAxisAngle(Vec4(0, 1, 0, 0), dtheta);

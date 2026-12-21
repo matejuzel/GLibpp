@@ -1,12 +1,15 @@
 ﻿#include "ObjLoader.h"
 
 #include <charconv>
+#include <cmath>
 #include <fstream>
 #include <iterator>
 #include <stdexcept>
 #include <string_view>
 #include <unordered_map>
 #include <vector>
+
+#include "Utf8Path.h"
 
 namespace {
 
@@ -35,13 +38,21 @@ namespace {
 		throw std::runtime_error("ObjLoader: " + what + " (radek " + std::to_string(lineNo) + ")");
 	}
 
-	// parsovani floatu pres from_chars - nezavisle na locale (ceska Windows!)
+	// parsovani floatu pres from_chars - nezavisle na locale (ceska Windows!).
+	// Cely token musi byt cislo ("1.0abc" je chyba, drive se vzalo 1.0) a
+	// konecne (nan, inf jsou poskozena data).
 	float parseFloat(std::string_view token, size_t lineNo) {
 		if (token.empty()) fail("chybi ciselna hodnota", lineNo);
-		if (token.front() == '+') token.remove_prefix(1); // from_chars '+' neakceptuje
+		const std::string_view original = token;
+		// from_chars '+' neakceptuje; za nim uz znamenko byt nesmi ("+-1")
+		if (token.front() == '+') {
+			token.remove_prefix(1);
+			if (!token.empty() && (token.front() == '-' || token.front() == '+')) fail("neplatne cislo '" + std::string(original) + "'", lineNo);
+		}
 		float value = 0.0f;
 		auto [ptr, ec] = std::from_chars(token.data(), token.data() + token.size(), value);
-		if (ec != std::errc()) fail("neplatne cislo '" + std::string(token) + "'", lineNo);
+		if (ec != std::errc() || ptr != token.data() + token.size() || !std::isfinite(value))
+			fail("neplatne cislo '" + std::string(original) + "'", lineNo);
 		return value;
 	}
 
@@ -101,6 +112,10 @@ namespace GLibpp::Assets {
 		size_t cornersWithUv = 0;
 
 		std::string_view rest(text);
+		// UTF-8 BOM na zacatku (soubor ulozeny v Notepadu): drive se s nim
+		// prvni radek tise zahodil jako neznamy keyword a indexy facu se
+		// posunuly
+		if (rest.substr(0, 3) == "\xEF\xBB\xBF") rest.remove_prefix(3);
 		size_t lineNo = 0;
 		std::vector<Corner> face; // scratch pro jeden fac, alokuje se jen jednou
 
@@ -200,7 +215,8 @@ namespace GLibpp::Assets {
 
 	ModelData ObjLoader::load(const std::string& path) const
 	{
-		std::ifstream file(path, std::ios::binary);
+		// cesta je UTF-8 (std::string by MSVC vykladal v ANSI kodove strance)
+		std::ifstream file(Core::pathFromUtf8(path), std::ios::binary);
 		if (!file) {
 			throw std::runtime_error("ObjLoader: nelze otevrit soubor: " + path);
 		}

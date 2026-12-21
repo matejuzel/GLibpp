@@ -11,6 +11,7 @@
 #include <string>
 #include <vector>
 
+#include "Utf8Path.h"
 #include "GlmeshLoader.h"
 #include "ModelImporter.h"
 
@@ -195,6 +196,16 @@ namespace {
         }
         catch (const std::exception&) {}
         check(loaded, "glmesh: soubor z disku se nacte pres ModelImporter");
+
+        // Chyba-11: cesta je UTF-8 - soubor s diakritikou ve jmene se najde
+        {
+            const std::string utf8Path = GLibpp::Core::pathToUtf8(dir) + "/\xC4\x8Dtverec.glmesh"; // "čtverec.glmesh"
+            std::filesystem::copy_file(good, GLibpp::Core::pathFromUtf8(utf8Path), std::filesystem::copy_options::overwrite_existing, ec);
+            bool utf8Loaded = false;
+            try { utf8Loaded = GLibpp::Assets::ModelImporter().load(utf8Path).mesh.getVertexBuffer().size() == 4; }
+            catch (const std::exception&) {}
+            check(utf8Loaded, "glmesh: soubor s diakritikou v ceste (UTF-8) se nacte");
+        }
 
         std::string message;
         try { (void)GLibpp::Assets::ModelImporter().load(bad.string()); }

@@ -40,7 +40,7 @@ namespace GLibpp::Assets {
 			loaders.push_back(std::move(loader));
 		}
 
-		// Nacte model ze souboru. Loader vybira podle pripony od posledni
+		// Nacte model ze souboru (cesta v UTF-8). Loader vybira podle pripony od posledni
 		// tecky v poslednim useku cesty, bez ohledu na velikost pismen
 		// (".OBJ" = ".obj"). Nepodporovana nebo chybejici pripona vyhodi
 		// std::runtime_error se jmenem souboru; chyby cteni a formatu hlasi

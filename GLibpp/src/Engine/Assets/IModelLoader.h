@@ -44,7 +44,8 @@ namespace GLibpp::Assets {
 		// umi loader danou priponu? (vcetne tecky, lowercase - napr. ".obj")
 		virtual bool supportsExtension(std::string_view ext) const = 0;
 
-		// nacte model ze souboru; chyby hlasi std::runtime_error
+		// nacte model ze souboru; cesta je v UTF-8 (jako vsude v enginu, viz
+		// ImageLoaderWin32::Load); chyby hlasi std::runtime_error
 		virtual ModelData load(const std::string& path) const = 0;
 	};
 

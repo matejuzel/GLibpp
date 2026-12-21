@@ -7,6 +7,8 @@
 #include <stdexcept>
 #include <vector>
 
+#include "Utf8Path.h"
+
 static_assert(std::endian::native == std::endian::little, "format .glmesh je little-endian a cte se bez prevodu");
 
 namespace {
@@ -120,7 +122,8 @@ namespace GLibpp::Assets {
 	ModelData GlmeshLoader::load(const std::string& path) const
 	{
 		try {
-			std::ifstream file(path, std::ios::binary | std::ios::ate);
+			// cesta je UTF-8 (std::string by MSVC vykladal v ANSI kodove strance)
+			std::ifstream file(Core::pathFromUtf8(path), std::ios::binary | std::ios::ate);
 			if (!file) fail("nelze otevrit soubor");
 
 			const std::streamoff length = file.tellg();

@@ -66,6 +66,8 @@
 //     retezem nahradnich textur, step.textures.load / release; na
 //     pripravenost se hra nepta
 //   - odrezani kusu mimo pohled: dela engine podle obalky meshe (Funkce-16)
+//   - argumenty v UTF-8 (Platform::commandLineArgumentsUtf8) a otevirani
+//     souboru s cestou v UTF-8 (Core::pathFromUtf8, Chyba-11)
 //
 // ---------------------------------------------------------------------------
 // CO TATRY MUSELY OBEJIT
@@ -109,6 +111,8 @@
 #include "Keymap.h"
 #include "Input.h"
 #include "Log.h"
+#include "CommandLineWin32.h"
+#include "Utf8Path.h"
 
 namespace {
 
@@ -374,7 +378,7 @@ namespace {
         void setup(Host::SetupContext& context, FlightState& initial)
         {
             const std::string listPath = dataDir + "/scena.txt";
-            std::ifstream list(listPath);
+            std::ifstream list(Core::pathFromUtf8(listPath));
             if (!list) throw std::runtime_error("Tatry: nelze otevrit " + listPath
                 + " (data pripravi terrainviews tools/export_glibpp.py; slozka se zada --data)");
 
@@ -383,7 +387,7 @@ namespace {
             const Assets::ModelImporter importer;
             auto meshPath = [](const std::string& dir, const std::string& name) {
                 const std::string binary = dir + "/" + name + ".glmesh";
-                return std::filesystem::exists(binary) ? binary : dir + "/" + name + ".obj";
+                return std::filesystem::exists(Core::pathFromUtf8(binary)) ? binary : dir + "/" + name + ".obj";
             };
 
             // nacte sit kusu, rozsiri obalku a zaregistruje instanci
@@ -413,7 +417,7 @@ namespace {
                 // vzdalena uroven: tytez kusy (jmena), stejna textura i UV 0..1
                 if (!dataDirFar.empty()) b.instanceFar = loadLevel(dataDirFar, name, b);
                 std::string basePath = dataDir + "/" + name + kBaseSuffix + ".jpg";
-                if (!std::filesystem::exists(basePath)) basePath = dataDir + "/" + name + ".jpg";
+                if (!std::filesystem::exists(Core::pathFromUtf8(basePath))) basePath = dataDir + "/" + name + ".jpg";
                 b.texture = context.resources.textureRegister(Platform::ImageLoaderWin32::Load(basePath));
                 context.resources.textureSetDebugTint(b.texture, kBaseTint);
                 // kvalitnejsi textury (tools/ortho_detail.py v terrainviews):
@@ -422,7 +426,7 @@ namespace {
                 Assets::TextureHandle previous = b.texture;
                 for (size_t l = 0; l < kDetailLevelCount; ++l) {
                     const std::string path = dataDir + "/" + name + kDetailLevels[l].suffix + ".jpg";
-                    if (path == basePath || !std::filesystem::exists(path)) continue;
+                    if (path == basePath || !std::filesystem::exists(Core::pathFromUtf8(path))) continue;
                     b.detail[l] = context.resources.textureRegisterStreamed(previous);
                     b.detailPath[l] = path;
                     context.resources.textureSetDebugTint(b.detail[l], kDetailTints[l]);
@@ -444,7 +448,7 @@ namespace {
 
         void loadGround(const std::string& path)
         {
-            std::ifstream f(path);
+            std::ifstream f(Core::pathFromUtf8(path));
             if (!f) {
                 Core::Log::warning("Tatry: chybi %s - kamera nebude hlidat teren", path.c_str());
                 return;
@@ -673,10 +677,15 @@ static int reportFatal(const char* what)
     return 1;
 }
 
-int main(int argc, char** argv)
+int main()
 {
     try
     {
+        // argumenty v UTF-8 - cesty v enginu jsou UTF-8, argv z main by byl
+        // v ANSI kodove strance a cesta s diakritikou by se nenasla
+        const std::vector<std::string> args = Platform::commandLineArgumentsUtf8();
+        const int argc = static_cast<int>(args.size());
+
         FlightGame game;
         game.dataDir = kDefaultData;
         game.dataDirFar = kDefaultDataFar;
@@ -690,11 +699,11 @@ int main(int argc, char** argv)
         // --bez-vsync (mereni: snimky bez vazby na obrazovku),
         // --backend auto|dib|cuda (verifier-gui -Backend)
         for (int i = 1; i < argc; ++i) {
-            const std::string arg = argv[i];
+            const std::string arg = args[i];
             if (arg == "--stats") { settings.render.triangleStats = true; continue; }
             if (arg == "--telemetrie") {   // souhrn 1x za s a zaseky do vypisu; volitelne soubor CSV
                 settings.render.telemetry = true;
-                if (i + 1 < argc && argv[i + 1][0] != '-') settings.render.telemetryCsv = argv[++i];
+                if (i + 1 < argc && args[i + 1][0] != '-') settings.render.telemetryCsv = args[++i];
                 continue;
             }
             // mereni: snimky bez vazby na obrazovku a bez stropu (jinak FPS
@@ -705,24 +714,24 @@ int main(int argc, char** argv)
                 throw std::runtime_error("prepinac " + arg + " potrebuje hodnotu");
             if (arg == "--data") {
                 // jen --data = jedna uroven (vzdalenou lze pridat --data-far)
-                game.dataDir = argv[++i];
+                game.dataDir = args[++i];
                 if (!farGiven) game.dataDirFar.clear();
             }
-            else if (arg == "--data-far") { game.dataDirFar = argv[++i]; farGiven = true; }
+            else if (arg == "--data-far") { game.dataDirFar = args[++i]; farGiven = true; }
             else if (arg == "--backend") {
-                const auto parsed = Host::parseBackendRequest(argv[++i]);
-                if (!parsed) throw std::runtime_error(std::string("--backend: '") + argv[i] + "' neni auto, dib ani cuda");
+                const auto parsed = Host::parseBackendRequest(args[++i]);
+                if (!parsed) throw std::runtime_error(std::string("--backend: '") + args[i] + "' neni auto, dib ani cuda");
                 backend = *parsed;
             }
             else if (arg == "--lod-blizko") {
-                const float meters = float(std::atof(argv[++i]));
-                if (!(meters > 0.0f)) throw std::runtime_error(std::string("--lod-blizko: '") + argv[i] + "' neni kladna vzdalenost v metrech");
+                const float meters = float(std::atof(args[++i].c_str()));
+                if (!(meters > 0.0f)) throw std::runtime_error(std::string("--lod-blizko: '") + args[i] + "' neni kladna vzdalenost v metrech");
                 game.nearEnter = meters;
                 game.nearLeave = meters * 1.4f;
             }
             else if (arg == "--den") {
-                const int day = std::atoi(argv[++i]);
-                if (day < 1 || day > 365) throw std::runtime_error(std::string("--den: '") + argv[i] + "' neni den v roce 1..365");
+                const int day = std::atoi(args[++i].c_str());
+                if (day < 1 || day > 365) throw std::runtime_error(std::string("--den: '") + args[i] + "' neni den v roce 1..365");
                 game.dayOfYear = day;
             }
             else throw std::runtime_error("neznamy prepinac: " + arg + " (znam --data, --data-far, --lod-blizko, --den, --stats, --telemetrie, --lod-debug, --bez-vsync a --backend)");

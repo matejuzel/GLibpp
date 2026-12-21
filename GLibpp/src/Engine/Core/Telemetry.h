@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "Log.h"
+#include "Utf8Path.h"
 
 namespace GLibpp::Core {
 
@@ -377,7 +378,7 @@ namespace GLibpp::Core {
     void writeTelemetryCsvFile(const Telemetry<Phase>& t, const std::string& path, const char* prefix) noexcept
     {
         try {
-            std::ofstream out(path, std::ios::binary);
+            std::ofstream out(pathFromUtf8(path), std::ios::binary);   // cesta je UTF-8
             if (!out) {
                 Log::warning("%s: soubor %s nejde otevrit - CSV se nezapise", prefix, path.c_str());
                 return;

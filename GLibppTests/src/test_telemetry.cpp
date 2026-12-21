@@ -8,9 +8,12 @@
 #include "TestRunner.h"
 #include "Telemetry.h"
 #include "TimeManager.h"
+#include "ReferenceImage.h"
+#include "Utf8Path.h"
 
 #include <cmath>
 #include <cstring>
+#include <filesystem>
 #include <sstream>
 #include <string>
 
@@ -268,6 +271,18 @@ namespace {
               && telemetryCsvPathWithSuffix("a.b/telemetrie", "-logika") == "a.b/telemetrie-logika"
               && telemetryCsvPathWithSuffix("t.csv", "-logika") == "t-logika.csv",
             "csv: pripona pred koncovku, tecka ve slozce neni koncovka");
+
+        // cesta je UTF-8 (Chyba-11): soubor s diakritikou ve jmene vznikne
+        const std::filesystem::path dir = GLibppTests::detail::repoRoot() / "work" / "test-telemetrie";
+        std::error_code ec;
+        std::filesystem::create_directories(dir, ec);
+        const std::string path = GLibpp::Core::pathToUtf8(dir) + "/m\xC4\x9B\xC5\x99" "en\xC3\xAD.csv"; // "měření.csv"
+        std::filesystem::remove(GLibpp::Core::pathFromUtf8(path), ec);
+        FrameTelemetry::Config c;
+        c.historyFrames = 1;
+        FrameTelemetry t(c);
+        GLibpp::Core::writeTelemetryCsvFile(t, path, "test");
+        check(std::filesystem::exists(GLibpp::Core::pathFromUtf8(path)), "csv: soubor s diakritikou v ceste (UTF-8) se zapise");
     }
 }
 

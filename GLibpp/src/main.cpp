@@ -3,6 +3,7 @@
 #endif
 #include <windows.h>
 #include "App.h"
+#include "CommandLineWin32.h"
 
 #include <iostream>
 #include <string>
@@ -38,7 +39,7 @@ static int reportFatal(const char* what)
     return 1;
 }
 
-int main(int argc, char** argv)
+int main()
 {
 
     try
@@ -47,7 +48,9 @@ int main(int argc, char** argv)
         // scale, ...). Kdyz soubor neexistuje, vytvori se s defaulty - viz
         // AppConfig.h. Prikazova radka (--backend) ma prednost.
         AppConfig config = AppConfig::loadOrCreate();
-        config.applyArguments(std::vector<std::string>(argv + 1, argv + argc));   // --backend
+        // argumenty v UTF-8 jako vsechny retezce enginu (argv by byl v ANSI)
+        const std::vector<std::string> args = GLibpp::Platform::commandLineArgumentsUtf8();
+        config.applyArguments(std::vector<std::string>(args.size() > 1 ? args.begin() + 1 : args.end(), args.end()));   // --backend
         config.requireValidBackend();
 
 #if defined(GLIB_HAS_CUDA)

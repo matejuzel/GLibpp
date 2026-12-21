@@ -26,14 +26,19 @@ namespace GLibpp::Assets {
 	// Materialy (mtllib/usemtl) se zatim ignoruji - dvirka jsou otevrena v parsovaci
 	// smycce: az ModelData dostane materialy, sesbiraji se tam jmeno .mtl a usemtl sub-range.
 	//
+	// Text: radky ukoncene LF i CRLF; UTF-8 BOM na zacatku se preskoci.
+	// Cisla nezavisle na locale; cely token musi byt cislo a konecne
+	// ("1.0abc", nan, inf jsou chyba). Index facu 0 je chyba.
+	//
 	// Chyby (soubor nejde otevrit, poskozeny format, zadna geometrie) hlasi
-	// std::runtime_error - loading je urceny pro setup fazi (pred resources.freeze()).
+	// std::runtime_error s cislem radku (load i s cestou) - loading je urceny
+	// pro setup fazi (pred resources.freeze()).
 	class ObjLoader final : public IModelLoader {
 	public:
 
 		bool supportsExtension(std::string_view ext) const override;
 
-		// nacte a naparsuje .obj soubor z disku
+		// nacte a naparsuje .obj soubor z disku; cesta v UTF-8
 		ModelData load(const std::string& path) const override;
 
 		// parsovani primo z textu (testy, generovana / embedded data)

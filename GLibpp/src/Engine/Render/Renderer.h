@@ -116,7 +116,8 @@ namespace GLibpp::Render {
         // stoji). Vychozi vypnuto - vypnuta stoji jednu podminku na usek.
         // telemetryCsv = soubor, kam se po skonceni smycky zapise kazdy snimek
         // (prvnich ~75 s pri 200 FPS); kroky logiky jdou vedle do souboru
-        // s priponou "-logika" (prvnich ~250 s). Prazdne = bez souboru.
+        // s priponou "-logika" (prvnich ~250 s). Cesta v UTF-8 (Utf8Path.h),
+        // prazdne = bez souboru.
         // Kdyz smycku ukonci vyjimka, CSV teto smycky se nezapise (CSV logiky
         // se zapise i po vyjimce z vykreslovani, ne po vyjimce z logiky).
         bool telemetry = false;

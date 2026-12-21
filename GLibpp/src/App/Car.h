@@ -75,10 +75,12 @@ struct Car
 
     Car()
         : model(GLibpp::Physics::BicycleModel::Basic())
-        , wheelFrontLeft(model.params.wheelBase, -model.params.wheelTrack * 0.5f)
-        , wheelFrontRight(model.params.wheelBase, model.params.wheelTrack * 0.5f)
-        , wheelBackLeft(0, -model.params.wheelTrack * 0.5f)
-        , wheelBackRight(0, model.params.wheelTrack * 0.5f)
+        // leva kola na +X: soustava je pravotociva, z kamery za autem je +X
+        // vlevo (BicycleModel; do Chyba-24 nesla jmena "Left" kola na -X)
+        , wheelFrontLeft(model.params.wheelBase, model.params.wheelTrack * 0.5f)
+        , wheelFrontRight(model.params.wheelBase, -model.params.wheelTrack * 0.5f)
+        , wheelBackLeft(0, model.params.wheelTrack * 0.5f)
+        , wheelBackRight(0, -model.params.wheelTrack * 0.5f)
     {}
 
     void speedUp(float dSpeed)

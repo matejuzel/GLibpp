@@ -35,6 +35,8 @@
 //   - ModelImporter (.glmesh), ImageLoaderWin32 (PNG), uloziste assetu,
 //     draw list, shader TexturedLit se smerovym svetlem (SetLight)
 //   - odrezani kusu mimo pohled: dela engine podle obalky meshe (Funkce-16)
+//   - argumenty v UTF-8 (Platform::commandLineArgumentsUtf8) a cesty v UTF-8
+//     (Core::pathFromUtf8 / pathToUtf8, Chyba-11)
 //
 // ---------------------------------------------------------------------------
 // CO SVET MUSEL OBEJIT
@@ -75,6 +77,8 @@
 #include "Keymap.h"
 #include "Input.h"
 #include "Log.h"
+#include "CommandLineWin32.h"
+#include "Utf8Path.h"
 
 namespace {
 
@@ -94,7 +98,7 @@ namespace {
     std::string resolveDataDir(const std::string& dir)
     {
         namespace fs = std::filesystem;
-        const fs::path p(dir);
+        const fs::path p = Core::pathFromUtf8(dir);   // dir je UTF-8
         if (p.is_absolute() || fs::exists(p / "scena.txt")) return dir;
         wchar_t exe[MAX_PATH] = {};
         const DWORD n = GetModuleFileNameW(nullptr, exe, MAX_PATH);
@@ -102,7 +106,7 @@ namespace {
         fs::path base = fs::path(exe).parent_path();
         for (int up = 0; up < 4 && !base.empty(); ++up, base = base.parent_path()) {
             const fs::path candidate = base / p;
-            if (fs::exists(candidate / "scena.txt")) return candidate.string();
+            if (fs::exists(candidate / "scena.txt")) return Core::pathToUtf8(candidate);
             if (base == base.parent_path()) break;
         }
         return dir;
@@ -167,7 +171,7 @@ namespace {
         void setup(Host::SetupContext& context, ViewerState& initial)
         {
             const std::string listPath = dataDir + "/scena.txt";
-            std::ifstream list(listPath);
+            std::ifstream list(Core::pathFromUtf8(listPath));
             if (!list) throw std::runtime_error("Svet: nelze otevrit " + listPath
                 + " (data pripravi Examples/Svet/tools/priprav_svet.py; slozka se zada --data)");
 
@@ -342,10 +346,15 @@ static int reportFatal(const char* what)
     return 1;
 }
 
-int main(int argc, char** argv)
+int main()
 {
     try
     {
+        // argumenty v UTF-8 - cesty v enginu jsou UTF-8, argv z main by byl
+        // v ANSI kodove strance a cesta s diakritikou by se nenasla
+        const std::vector<std::string> args = Platform::commandLineArgumentsUtf8();
+        const int argc = static_cast<int>(args.size());
+
         ViewerGame game;
         Host::BackendRequest backend = Host::BackendRequest::Auto;
         Host::Settings settings;
@@ -354,20 +363,20 @@ int main(int argc, char** argv)
         // --telemetrie [soubor.csv] (telemetrie snimku a kroku logiky),
         // --bez-vsync (mereni), --backend auto|dib|cuda (verifier-gui -Backend)
         for (int i = 1; i < argc; ++i) {
-            const std::string arg = argv[i];
+            const std::string arg = args[i];
             if (arg == "--stats") { settings.render.triangleStats = true; continue; }
             if (arg == "--telemetrie") {
                 settings.render.telemetry = true;
-                if (i + 1 < argc && argv[i + 1][0] != '-') settings.render.telemetryCsv = argv[++i];
+                if (i + 1 < argc && args[i + 1][0] != '-') settings.render.telemetryCsv = args[++i];
                 continue;
             }
             if (arg == "--bez-vsync") { settings.render.vsync = false; settings.render.fpsLimit = 0; continue; }
             if ((arg == "--data" || arg == "--backend") && i + 1 >= argc)
                 throw std::runtime_error("prepinac " + arg + " potrebuje hodnotu");
-            if (arg == "--data") game.dataDir = argv[++i];
+            if (arg == "--data") game.dataDir = args[++i];
             else if (arg == "--backend") {
-                const auto parsed = Host::parseBackendRequest(argv[++i]);
-                if (!parsed) throw std::runtime_error(std::string("--backend: '") + argv[i] + "' neni auto, dib ani cuda");
+                const auto parsed = Host::parseBackendRequest(args[++i]);
+                if (!parsed) throw std::runtime_error(std::string("--backend: '") + args[i] + "' neni auto, dib ani cuda");
                 backend = *parsed;
             }
             else throw std::runtime_error("neznamy prepinac: " + arg + " (znam --data, --stats, --telemetrie, --bez-vsync a --backend)");

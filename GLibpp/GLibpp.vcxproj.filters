@@ -233,6 +233,9 @@
     <ClInclude Include="src\Engine\Assets\TextureFactory.h">
       <Filter>Zdrojové soubory\Engine\Assets</Filter>
     </ClInclude>
+    <ClInclude Include="src\Platform\Win32\CommandLineWin32.h">
+      <Filter>Zdrojové soubory\Platform\Win32</Filter>
+    </ClInclude>
     <ClInclude Include="src\Platform\Win32\ImageLoaderWin32.h">
       <Filter>Zdrojové soubory\Platform\Win32</Filter>
     </ClInclude>
@@ -324,6 +327,9 @@
       <Filter>Zdrojové soubory\Engine\Core</Filter>
     </ClInclude>
     <ClInclude Include="src\Engine\Core\RunState.h">
+      <Filter>Zdrojové soubory\Engine\Core</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Engine\Core\Utf8Path.h">
       <Filter>Zdrojové soubory\Engine\Core</Filter>
     </ClInclude>
     <ClInclude Include="src\Engine\Core\SnapshotInterpolation.h">

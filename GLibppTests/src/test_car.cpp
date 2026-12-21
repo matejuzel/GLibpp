@@ -8,7 +8,9 @@
 // - Car: paprsek ICR pri rovne jizde neni (Chyba-6), jinak lezi ve stredu
 //   otaceni; osy prednich kol prochazeji ICR (Ackermann) i v interpolovanem
 //   stavu (Chyba-10); kazde kolo se odvali o svou drahu kolem ICR;
-//   interpolace otoceni kola pres hranici 0 / 2 pi.
+//   interpolace otoceni kola pres hranici 0 / 2 pi; leva kola jsou z kamery
+//   za autem vlevo a kladny rejd zataci doleva, vnitrni kolo se natoci vic
+//   a odvali min (Chyba-24).
 // - Camera: lookAtFrom, mez pitch, move ve svetovych osach, Lerp yaw po
 //   nejkratsi ceste pres hranici +-pi.
 //
@@ -146,8 +148,8 @@ namespace {
         t.steer(0.2f);
         t.accelerate(4.0f);
         const float R = t.getIcr();
-        const Vec4 right = t.getHeading() * Vec4(1.0f, 0.0f, 0.0f, 0.0f);
-        const Vec4 c = t.getPosition() + right * R;
+        const Vec4 left = t.getHeading() * Vec4(1.0f, 0.0f, 0.0f, 0.0f);
+        const Vec4 c = t.getPosition() + left * R;
         const Vec4 before = t.getPosition();
         const float dt = 0.25f;
         t.update(dt);
@@ -314,6 +316,48 @@ namespace {
         }
     }
 
+    // Chyba-24: jmena stran odpovidaji obrazovce - kamera za autem, pohled
+    // ve smeru jizdy; v prostoru kamery (hledi po -Z) je vlevo x < 0
+    void testSides()
+    {
+        const Mtx4 view = Mtx4::LookAt(Vec4(0.0f, 3.0f, -12.0f, 1.0f), Vec4(0.0f, 0.0f, 0.0f, 1.0f), Vec4(0.0f, 1.0f, 0.0f, 0.0f));
+        auto screenX = [&view](const Vec4& p) { return (view * p).x; };
+
+        const Car car;
+        check(screenX(originOf(car.getFrontLeft())) < 0.0f && screenX(originOf(car.getBackLeft())) < 0.0f
+            && screenX(originOf(car.getFrontRight())) > 0.0f && screenX(originOf(car.getBackRight())) > 0.0f,
+            "Car: leva kola jsou z kamery za autem vlevo, prava vpravo (Chyba-24)");
+
+        // kladny rejd (sipka vlevo) zataci doleva
+        Car turning;
+        turning.steerFrontWheels(0.3f);
+        turning.speedUp(5.0f);
+        for (int i = 0; i < 30; ++i) turning.run(1.0f / 60.0f);
+        check(screenX(turning.model.getPosition()) < -0.1f, "Car: kladny rejd zataci na obrazovce doleva (Chyba-24)");
+
+        // doleva je vnitrnim kolem leve: natoci se vic a je blize ICR
+        Car left;
+        left.steerFrontWheels(0.3f);
+        check(left.wheelFrontLeft.steerAngle > left.wheelFrontRight.steerAngle && left.wheelFrontRight.steerAngle > 0.0f,
+            "Car: pri zataceni doleva se vnitrni (leve) predni kolo natoci vic (Ackermann)");
+        check(left.model.getIcrBL() < left.model.getIcrBR() && left.model.getIcrFL() < left.model.getIcrFR(),
+            "BicycleModel: pri zataceni doleva jsou leva kola blize ICR");
+        Car right;
+        right.steerFrontWheels(-0.3f);
+        check(-right.wheelFrontRight.steerAngle > -right.wheelFrontLeft.steerAngle && right.wheelFrontLeft.steerAngle < 0.0f,
+            "Car: pri zataceni doprava se vnitrni (prave) predni kolo natoci vic");
+        check(right.model.getIcrBR() < right.model.getIcrBL(), "BicycleModel: pri zataceni doprava jsou prava kola blize ICR");
+
+        // vnitrni kolo ujede kratsi drahu, tedy se odvali o mensi uhel
+        // rollAngle je zabaleny do [0, 2 pi): porovnava se pootoceni za krok
+        left.speedUp(5.0f);
+        const float beforeL = left.wheelBackLeft.rollAngle, beforeR = left.wheelBackRight.rollAngle;
+        left.run(0.1f);
+        const float turnedL = std::fabs(std::remainder(left.wheelBackLeft.rollAngle - beforeL, 2.0f * kPi));
+        const float turnedR = std::fabs(std::remainder(left.wheelBackRight.rollAngle - beforeR, 2.0f * kPi));
+        check(turnedL > 0.0f && turnedL < turnedR, "Car: pri zataceni doleva se zadni leve kolo odvali min nez prave");
+    }
+
     void testWheelLerp()
     {
         CarWheel a(0.0f, 0.0f), b(0.0f, 0.0f);
@@ -396,6 +440,7 @@ namespace GLibppTests {
         testIcrBeam();
         testCarSlerp();
         testWheelRoll();
+        testSides();
         testWheelLerp();
 
         section("Jizda: Camera");
