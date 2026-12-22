@@ -21,7 +21,7 @@
 <p class="meta"><a href="index.html">API enginu</a> › První aplikace</p>
 <h1>První aplikace</h1>
 <p class="lead">Celá aplikace nad enginem krok za krokem na příkladu rotující krychle (<code>Examples/Krychle</code>): typ hry, jedno volání hostitele a ukončení klávesou ESC.</p>
-<p class="meta">Stav k 2026-12-15, commit <code>74f2219</code>. Položka backlogu: <code>Dokumentace-5</code>.</p>
+<p class="meta">Stav k 2026-12-22, commit <code>f0d7742</code>. Položky backlogu: <code>Dokumentace-5</code>, <code>Engine-17</code>.</p>
 
 <h2>Proč</h2>
 <p>Aplikace nad enginem nepíše okno, vlákna ani smyčku. To všechno má hostitel (<code>Host::run</code>). Aplikace dodá jediné: <b>typ hry</b> – strukturu, která říká, jaký má svět stav, jak se připraví, jak se posune o krok a jak se z něj nakreslí snímek. Typ se předává při překladu (šablona), takže engine nemá virtuální rozhraní a kompilátor zkontroluje, že hra má všechno, co má mít.</p>
@@ -87,8 +87,8 @@ struct CubeState {
         out.drawMesh(state.orientation.toMatrix(), cube);
     }
 };</code></pre>
-<p>A <code>main</code>: nastavení okna a jedno volání. Hostitel vybere backend (CUDA, když je v exe přeložená a na stroji odpoví CUDA zařízení, jinak DIB), běží až do konce a výjimku ze startu nebo z kódu hry vyhodí znovu tady – engine nemá UI, okno se zprávou je věc aplikace.</p>
-<pre><code>// zkraceno: originál chytá i catch (...), reportFatal ukáže MessageBox
+<p>A <code>main</code>: nastavení okna a jedno volání. Hostitel vybere backend (CUDA, když je v exe přeložená a na stroji odpoví CUDA zařízení, jinak DIB), běží až do konce a výjimku ze startu nebo z kódu hry vyhodí znovu tady – engine sám žádné okno se zprávou neukazuje, rozhodne o něm aplikace: zavolá <code>Platform::reportFatalError</code> (<code>FatalErrorWin32.h</code>).</p>
+<pre><code>// zkraceno: originál chytá i catch (...), plný tvar je v šabloně
 int main()
 {
     try {
@@ -100,11 +100,21 @@ int main()
         Host::runWithBackend(game, settings, Host::BackendRequest::Auto);
     }
     catch (const std::exception&amp; error) {
-        return reportFatal(error.what());   // vypis a MessageBox
+        return Platform::reportFatalError(error.what(), "Krychle");   // vypis a okno se zpravou
     }
     return 0;
 }</code></pre>
-<p>Projekt nepotřebuje žádná vlastní nastavení překladu: sdílená přijdou z <code>Directory.Build.props</code>, přeložené soubory enginu jedním importem <code>GlibEngine.props</code> a CUDA backend importem <code>GlibCuda.props</code> / <code>.targets</code>. Jako vzor vlastního projektu poslouží <code>Examples/Krychle/Krychle.vcxproj</code>: leží ve stromu repa (pod <code>Directory.Build.props</code>) a kromě svého <code>main.cpp</code> obsahuje jen ty importy.</p>
+<h2>Nový klient ze šablony</h2>
+<p>Vlastní aplikaci nezakládej ručně. Prázdný, ale spustitelný klient je v <code>Examples/Sablona</code> a skript z něj udělá nový projekt:</p>
+<pre><code>powershell -NoProfile -ExecutionPolicy Bypass -File Examples\novy_klient.ps1 -Jmeno MujKlient</code></pre>
+<p>Vznikne <code>Examples/MujKlient</code> s vlastním jménem a GUID, zapsaný v <code>GLibpp.sln</code>; přeloží se do <code>x64/Debug/MujKlient.exe</code>. Jméno smí mít písmena bez diakritiky, číslice a podtržítko. Skript nic nepřepisuje: obsazené jméno odmítne. Nový klient ukazuje osy světa, končí klávesou ESC a zná přepínač <code>--backend</code>. Dál se pokračuje v jeho <code>src/main.cpp</code>:</p>
+<ol>
+  <li><code>GameState</code> – co se v čase mění, a jeho <code>Slerp</code>;</li>
+  <li><code>setup</code> – meshe, textury, materiály a jejich instance; handly do členů <code>Game</code>;</li>
+  <li><code>update</code> – krok logiky a vstup;</li>
+  <li><code>buildDrawList</code> – kamera a kreslení; při větším počtu objektů zvednout <code>drawListCapacity</code>.</li>
+</ol>
+<p>Projekt nepotřebuje žádná vlastní nastavení překladu: sdílená přijdou z <code>Directory.Build.props</code>, přeložené soubory enginu jedním importem <code>GlibEngine.props</code> a CUDA backend importem <code>GlibCuda.props</code> / <code>.targets</code>. Projekt založený ze šablony je takový od začátku: leží ve stromu repa (pod <code>Directory.Build.props</code>) a kromě svého <code>main.cpp</code> obsahuje jen ty importy.</p>
 
 <h2>Meze a odchylky</h2>
 <div class="box note"><span class="t">Co hra nemá</span>
@@ -114,6 +124,7 @@ int main()
 <h2>Kde v kódu</h2>
 <table>
   <tr><th>Soubor</th><th>Co v něm je</th></tr>
+  <tr><td><code>Examples/Sablona/src/main.cpp</code></td><td>Šablona nového klienta; zakládá se skriptem <code>Examples/novy_klient.ps1</code>.</td></tr>
   <tr><td><code>Examples/Krychle/src/main.cpp</code></td><td>Celý příklad (s ovládáním myší).</td></tr>
   <tr><td><code>Examples/Tatry/src/main.cpp</code></td><td>Plný příklad: terén z dat, rozhlížení myší, streamování textur, slunce.</td></tr>
   <tr><td><code>GLibpp/src/Engine/Host/HostBackends.h</code></td><td><code>Host::runWithBackend</code> – <a href="../schema/aplikace.html#p6-run">záložka 6 · API</a>.</td></tr>

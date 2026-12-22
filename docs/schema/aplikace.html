@@ -202,7 +202,7 @@
 
 <h1>GLibpp – schéma aplikace</h1>
 <p class="lead">Jak je softwarový renderer poskládaný, co na čem závisí a kudy teče jeden snímek.
-Zachycuje <strong>současný stav</strong> kódu (commit <code>f1faba4</code>, 22. 12. 2026) a červeně vyznačuje místa,
+Zachycuje <strong>současný stav</strong> kódu (commit <code>f0d7742</code>, 22. 12. 2026) a červeně vyznačuje místa,
 která analýza označila za problém. Kliknutím na blok nebo buňku matice se pod schématem zobrazí podrobnosti.</p>
 
 <div class="tabs" role="tablist">
@@ -676,7 +676,7 @@ která analýza označila za problém. Kliknutím na blok nebo buňku matice se 
     physics: { t: 'Physics', d: 'Kinematický model jízdy (bicycle model): rychlost, rejd, střed otáčení, natočení jako kvaternion. Závisí jen na Math, používá ho Car v App.',
       f: ['Bicycle/BicycleModel.h', 'Bicycle/BicycleParams.h'], n: [['note', 'Testy: test_car.cpp (Test-5).']] },
     platform: { t: 'Platform / Win32', d: 'Vše, co mluví přímo s Windows: okno, smyčka zpráv, raw input, monitory, titulek, herní ovladače přes DirectInput 8, dekódování obrázků přes GDI+.',
-      f: ['WindowWin32.h/.cpp – okno, smyčka zpráv, klávesy (raw input) a myš (zprávy okna, zachycení při drženém tlačítku)', 'KeymapWin32.h – překlad kódů kláves Windows na klávesy enginu', 'ControllerDirectInput.h/.cpp – vlákno herního ovladače: DirectInput 8, čte jen na událost zařízení, hledá znovu po zapojení a po ztrátě; o volantech a profilech nic neví (co je preferované zařízení, mu řekne hostitel)', 'DirectInputJoyState.h – převod DIJOYSTATE2 na osy -1..1 a tlačítka (čistá funkce, s testem)', 'MouseLook.h – kdy se kurzor při rozhlížení myší zamkne a pustí a kdy hra nedostane ESC (bez okna, s testem)', 'ImageLoaderWin32.h', 'ExecutableDirWin32.h – složka exe', 'CommandLineWin32.h – argumenty příkazové řádky v UTF-8 (GetCommandLineW), Chyba-11', 'Win32DC.h – RAII obal HDC, nepoužitý'],
+      f: ['WindowWin32.h/.cpp – okno, smyčka zpráv, klávesy (raw input) a myš (zprávy okna, zachycení při drženém tlačítku)', 'KeymapWin32.h – překlad kódů kláves Windows na klávesy enginu', 'ControllerDirectInput.h/.cpp – vlákno herního ovladače: DirectInput 8, čte jen na událost zařízení, hledá znovu po zapojení a po ztrátě; o volantech a profilech nic neví (co je preferované zařízení, mu řekne hostitel)', 'DirectInputJoyState.h – převod DIJOYSTATE2 na osy -1..1 a tlačítka (čistá funkce, s testem)', 'MouseLook.h – kdy se kurzor při rozhlížení myší zamkne a pustí a kdy hra nedostane ESC (bez okna, s testem)', 'ImageLoaderWin32.h', 'ExecutableDirWin32.h – složka exe', 'CommandLineWin32.h – argumenty příkazové řádky v UTF-8 (GetCommandLineW), Chyba-11', 'FatalErrorWin32.h – hlášení fatální chyby pro main aplikace: chybový výstup a okno se zprávou, Engine-17', 'Win32DC.h – RAII obal HDC, nepoužitý'],
       n: [['note', 'Návratové hodnoty Win32 volání se většinou nekontrolují.']] },
     input: { t: 'Input', d: 'Vstup pro logiku s pevným krokem: klávesnice, myš a herní volant. Nezná Windows ani DirectInput – kódy kláves a čtení ovladače dodává platforma.',
       f: ['InputState.h (Keyboard, Mouse a RacingWheel pohromadě), ButtonStates.h – společný základ kláves a tlačítek myši: stav zmrazený pro krok logiky, hrany, krátký stisk se neztratí; zapisuje vlákno okna, čte vlákno logiky, atomické příznaky bez zámku', 'Keyboard/: Keyboard.h – klávesy podle KeyMap, Keymap.h', 'Mouse/: Mouse.h + MouseButton.h – poloha kurzoru v okně, posun mezi kroky, tlačítka', 'Controller/: RacingWheel.h – volant pro hru: rejd, plyn, brzda, spojka, H-kulisa, pádla; bez volantu klidové hodnoty. WheelProfiles.h – jediné místo se znalostí G27 a G29 (ID, osy, tlačítka). AxisMapping.h – normalizace os a pásma pedálů', 'Controller/: ControllerState.h – snímek ovladače (identita, osy, tlačítka, čítače stisků, session) přes trojitý buffer z vlákna ovladače do logiky; ControllerSession.h – životní cyklus zařízení (hledání, výběr, čitelnost, ztráta, zkušební čtení, výměna; při zániku nečitelný snímek) nad abstraktním backendem, testovaný s falešným zařízením'],
@@ -950,7 +950,7 @@ která analýza označila za problém. Kliknutím na blok nebo buňku matice se 
       'App>Input': ['DemoGame.h → Keymap.h'],
       'App>Math': ['App.h → Mathematics.h', 'App.h → Quaternion.h', 'Car.h → Mathematics.h', 'Car.h → Mtx4.h', 'Car.h → Quaternion.h', 'Car.h → Vec4.h', 'DemoGame.h → Mathematics.h', 'DemoGame.h → Mtx4.h', 'DemoGame.h → Vec4.h'],
       'App>Physics': ['Car.h → BicycleModel.h'],
-      'App>Platform': ['main.cpp → CommandLineWin32.h'],
+      'App>Platform': ['main.cpp → CommandLineWin32.h', 'main.cpp → FatalErrorWin32.h'],
       'App>Render': ['DemoGame.h → DrawCommand.h', 'DemoGame.h → DrawListSource.h'],
       'Assets>Core': ['AssetLoader.h → Utf8Path.h', 'GlmeshLoader.cpp → Utf8Path.h', 'MeshInstance.h → Color.h', 'ObjLoader.cpp → Utf8Path.h', 'ResourceHandles.h → StableRegistry.h', 'ResourceManager.h → Color.h', 'ResourceManager.h → Contract.h', 'ResourceManager.h → Log.h', 'ResourceManager.h → StableRegistry.h'],
       'Assets>Geometry': ['IModelLoader.h → MeshData.h', 'ResourceHandles.h → MeshData.h', 'ResourceManager.h → Bounds.h', 'ResourceManager.h → MeshData.h'],

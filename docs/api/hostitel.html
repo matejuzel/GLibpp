@@ -46,7 +46,7 @@
 <table>
   <tr><th>Druh</th><th>Jak se projeví</th></tr>
   <tr><td>Chyba programátora (porušený kontrakt API: registrace po startu, plný draw list, cizí handle)</td><td>Debug: assert, který hned zastaví. Release: na hranici API se volání přeskočí a jednou nahlásí. Nikdy výjimka.</td></tr>
-  <tr><td>Prostředí při startu (okno, zařízení, soubor v <code>setup</code>)</td><td><code>std::runtime_error</code> s popisem, co selhalo; hostitel uklidí a vyhodí ji znovu z <code>runWithBackend</code>. Aplikace ji vypíše a ukáže okno se zprávou.</td></tr>
+  <tr><td>Prostředí při startu (okno, zařízení, soubor v <code>setup</code>)</td><td><code>std::runtime_error</code> s popisem, co selhalo; hostitel uklidí a vyhodí ji znovu z <code>runWithBackend</code>. Aplikace ji vypíše a ukáže okno se zprávou (<code>Platform::reportFatalError</code>).</td></tr>
   <tr><td>Prostředí za běhu (GPU, soubor při streamování, paměť)</td><td>Žádná výjimka: nahlásí se, zůstane předchozí stav, zkusí se znovu nebo se funkce vypne – aplikace běží dál.</td></tr>
   <tr><td>Výjimka z kódu hry (<code>setup</code>, <code>update</code>, <code>buildDrawList</code>)</td><td>Hostitel ukončí běh v pořádku a vyhodí ji znovu na vlákně volajícího.</td></tr>
 </table>
