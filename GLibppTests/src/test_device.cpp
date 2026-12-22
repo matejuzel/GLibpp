@@ -48,6 +48,7 @@
 #include "DeviceTargetBase.h"
 #include "ResourceManager.h"
 #include "DeviceDIB.h"
+#include "MeshResidency.h"
 #include "FrameStats.h"
 #include "Renderer.h"     // triangleStatsText
 #include "MeshFactory.h"
@@ -1018,6 +1019,38 @@ namespace {
             "meshUpdate: mesh s jinym poctem vrcholu se preskoci a sousedni mesh zustane");
     }
 
+    // ---- 9c2) geometrie meshu spolecna backendum (MeshResidency, Registr-4) ----
+    // Rozlozeni poli je kontrakt: CUDA je kopiruje na GPU tak, jak jsou.
+    void testMeshResidency()
+    {
+        using GLibpp::Geometry::MeshData;
+        GLibpp::Render::MeshResidency r;
+        const MeshHandle a{ 0, 0 }, b{ 1, 3 };
+        const Vec4 p0(1, 0, 0, 1), p1(2, 0, 0, 1), p2(3, 0, 0, 1);
+
+        r.add(a, MeshData{ { p0, p1, p2, p2 }, { 0, 1, 2, 2, 1, 3 }, {} });   // ctverec: offsety vrcholu a indexu se lisi
+        r.add(b, MeshData{ { p2, p1, p0 }, { 2, 1, 0 }, { 1, 2, 3, 4, 5, 6 } });
+
+        const auto* rb = r.find(b);
+        check(rb && rb->vertexOffset == 4 && rb->vertexCount == 3 && rb->indexOffset == 6 && rb->indexCount == 3,
+            "geometrie meshu: druhy mesh lezi za prvnim");
+        check(r.uvs() == std::vector<float>{ 0, 0, 0, 0, 0, 0, 0, 0, 1, 2, 3, 4, 5, 6 },
+            "geometrie meshu: mesh bez UV dostane nuly, UV dalsiho lezi na dvojnasobku offsetu vrcholu");
+        check(r.indices() == std::vector<uint32_t>{ 0, 1, 2, 2, 1, 3, 2, 1, 0 },
+            "geometrie meshu: indexy zustavaji lokalni vuci meshi");
+        check(r.find(MeshHandle{ 1, 2 }) == nullptr && r.find(MeshHandle{}) == nullptr,
+            "geometrie meshu: zastaraly ani vychozi handle se nenajde");
+
+        const auto* updated = r.update(b, MeshData{ { p0, p0, p0 }, { 0, 0, 0 }, { 9, 9, 9, 9, 9, 9 } });
+        check(updated == r.find(b) && updated && r.positions()[4].x == 1.0f && r.positions()[6].x == 1.0f
+            && r.uvs()[8] == 9.0f && r.uvs()[13] == 9.0f && r.uvs()[7] == 0.0f && r.positions()[3].x == 3.0f,
+            "geometrie meshu: update prepise pozice a UV jen sveho meshe");
+        check(r.indices() == std::vector<uint32_t>{ 0, 1, 2, 2, 1, 3, 2, 1, 0 }, "geometrie meshu: update indexy nemeni");
+        check(r.update(MeshHandle{ 1, 2 }, MeshData{ { p2, p2, p2 }, {}, {} }) == nullptr
+            && r.update(b, MeshData{ { p2 }, {}, {} }) == nullptr && r.positions()[4].x == 1.0f,
+            "geometrie meshu: update se zastaralym handlem nebo jinym poctem vrcholu nic nezmeni");
+    }
+
     // ---- 9d) mesh rozbity mezi registraci a nahranim (Registr-1) ----
     void testInvalidMeshUpload()
     {
@@ -1448,6 +1481,7 @@ namespace GLibppTests {
             testHandles();
             testDepthTargetAsFramebuffer();
             testMeshUpdate();
+            testMeshResidency();
             testInvalidMeshUpload();
             testCapture();
             testBatching();

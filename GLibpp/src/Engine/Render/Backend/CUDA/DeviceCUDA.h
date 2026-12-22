@@ -25,10 +25,10 @@
 #include "WindowWin32.h"
 
 #include <cuda_runtime_api.h>
-#include <algorithm>   // std::copy (meshUpdate do stagingu)
 #include <bit>
 #include <cstring>     // memcpy (matice do kernel parametru)
 #include <stdexcept>
+#include <string>
 
 namespace GLibpp::Render {
 
@@ -262,10 +262,10 @@ namespace GLibpp::Render {
                 cudaStreamSynchronize(stream);
                 cudaStreamDestroy(stream);
             }
-            for (auto& ref : registry.textureRefs) {
+            registry.textureRefs.forEach([](auto& ref) {
                 if (ref.dRipTexels) cudaFree(ref.dRipTexels);
                 if (ref.dRipOffsets) cudaFree(ref.dRipOffsets);
-            }
+            });
             if (dSingleLevelOffset) cudaFree(dSingleLevelOffset);
             if (dLargeCount) cudaFree(dLargeCount);
             if (dTriDrawn) cudaFree(dTriDrawn);
@@ -336,10 +336,10 @@ namespace GLibpp::Render {
             // (a rust je i uvolni) - davka musi odejit drive
             if (!flushDraws()) return false;
 
-            const size_t posFloats = registry.stagePositions.size() * 4;
+            const size_t posFloats = registry.meshes.positions().size() * 4;
             if (!registry.dPositions.ensure(posFloats)
-                || !registry.dUVs.ensure(registry.stageUVs.size())
-                || !registry.dIndices.ensure(registry.stageIndices.size()))
+                || !registry.dUVs.ensure(registry.meshes.uvs().size())
+                || !registry.dIndices.ensure(registry.meshes.indices().size()))
             {
                 deviceBroken = true;
                 return false;
@@ -348,12 +348,12 @@ namespace GLibpp::Render {
             // Vec4 je {x, y, z, w} - layout kompatibilni se 4 floaty za sebou
             const bool ok =
                 cudaCheck(cudaMemcpyAsync(registry.dPositions.data(),
-                    reinterpret_cast<const float*>(registry.stagePositions.data()),
+                    reinterpret_cast<const float*>(registry.meshes.positions().data()),
                     posFloats * sizeof(float), cudaMemcpyHostToDevice, stream), "mesh flush pozice")
-                && cudaCheck(cudaMemcpyAsync(registry.dUVs.data(), registry.stageUVs.data(),
-                    registry.stageUVs.size() * sizeof(float), cudaMemcpyHostToDevice, stream), "mesh flush UV")
-                && cudaCheck(cudaMemcpyAsync(registry.dIndices.data(), registry.stageIndices.data(),
-                    registry.stageIndices.size() * sizeof(uint32_t), cudaMemcpyHostToDevice, stream), "mesh flush indexy");
+                && cudaCheck(cudaMemcpyAsync(registry.dUVs.data(), registry.meshes.uvs().data(),
+                    registry.meshes.uvs().size() * sizeof(float), cudaMemcpyHostToDevice, stream), "mesh flush UV")
+                && cudaCheck(cudaMemcpyAsync(registry.dIndices.data(), registry.meshes.indices().data(),
+                    registry.meshes.indices().size() * sizeof(uint32_t), cudaMemcpyHostToDevice, stream), "mesh flush indexy");
 
             if (!ok) { deviceBroken = true; return false; }
             registry.meshesDirty = false;
@@ -452,9 +452,9 @@ namespace GLibpp::Render {
         {
             if (deviceBroken || !items || count == 0) return;
 
-            if (h.index >= registry.meshRanges.size()) return;
-            const MeshRangeCUDA& range = registry.meshRanges[h.index];
-            if (!range.valid || range.generation != h.generation) return;
+            const MeshRange* found = registry.meshes.find(h);
+            if (!found) return;
+            const MeshRange& range = *found;
             if (range.vertexCount == 0 || range.indexCount < 3) return;
 
             if (!registry.targets.isValid(ctx.framebufferHandle)) return;
@@ -489,10 +489,10 @@ namespace GLibpp::Render {
             // bindnuta textura pruchodu (SetTexture) -> device pointery do
             // uniformu; stejna validace jako DIB rasterizeMesh (index +
             // generace + validni target), nevalidni = fallback barva
-            if (ctx.texture.index < registry.textureRefs.size())
+            if (const auto* foundTexture = registry.textureRefs.find(ctx.texture))
             {
-                const auto& ref = registry.textureRefs[ctx.texture.index];
-                if (ref.valid && ref.generation == ctx.texture.generation && ref.streamed)
+                const auto& ref = *foundTexture;
+                if (ref.streamed)
                 {
                     // streamovane misto: jen RIP (Streaming-13)
                     tmpl.textureW = ref.width;
@@ -502,8 +502,7 @@ namespace GLibpp::Render {
                     tmpl.levelsU = ref.levelsU;
                     tmpl.levelsV = ref.levelsV;
                 }
-                else if (ref.valid && ref.generation == ctx.texture.generation
-                    && registry.targets.isValid(ref.target))
+                else if (registry.targets.isValid(ref.target))
                 {
                     Target& tex = registry.targets.get(ref.target);
                     if (!tex.broken && tex.d_pixels)
@@ -792,31 +791,7 @@ namespace GLibpp::Render {
         // pri startu - kdyz dojde pamet, vyjimka projde ven
         void meshRegisterImpl(Assets::MeshHandle h, const Geometry::MeshData& mesh)
         {
-            const auto& vb = mesh.positions;
-            const auto& ib = mesh.indices;
-
-            if (registry.meshRanges.size() <= h.index)
-                registry.meshRanges.resize(h.index + 1);
-
-            MeshRangeCUDA range;
-            range.vertexOffset = static_cast<uint32_t>(registry.stagePositions.size());
-            range.vertexCount = static_cast<uint32_t>(vb.size());
-            range.indexOffset = static_cast<uint32_t>(registry.stageIndices.size());
-            range.indexCount = static_cast<uint32_t>(ib.size());
-            range.generation = h.generation;
-            range.valid = true;
-
-            registry.stagePositions.insert(registry.stagePositions.end(), vb.begin(), vb.end());
-            registry.stageIndices.insert(registry.stageIndices.end(), ib.begin(), ib.end());
-
-            // UV drzi stejne offsety jako pozice (2 floaty/vrchol, nuly bez UV)
-            const auto& uv = mesh.uvs;
-            if (uv.size() == vb.size() * 2)
-                registry.stageUVs.insert(registry.stageUVs.end(), uv.begin(), uv.end());
-            else
-                registry.stageUVs.insert(registry.stageUVs.end(), vb.size() * 2, 0.0f);
-
-            registry.meshRanges[h.index] = range;
+            registry.meshes.add(h, mesh);
             registry.meshesDirty = true;
         }
 
@@ -828,19 +803,9 @@ namespace GLibpp::Render {
         void meshUpdateImpl(Assets::MeshHandle h, const Geometry::MeshData& mesh) noexcept
         {
             if (!flushDraws()) return;   // radky davky ctou dnesni data meshe
-            if (h.index >= registry.meshRanges.size()) return;
-            const MeshRangeCUDA& range = registry.meshRanges[h.index];
-            if (!range.valid || range.generation != h.generation) return;
-
-            const auto& vb = mesh.positions;
-            if (vb.size() != range.vertexCount) return;
-
-            std::copy(vb.begin(), vb.end(), registry.stagePositions.begin() + range.vertexOffset);
-
-            const auto& uv = mesh.uvs;
-            const bool hasUV = uv.size() == vb.size() * 2;
-            if (hasUV)
-                std::copy(uv.begin(), uv.end(), registry.stageUVs.begin() + size_t(range.vertexOffset) * 2);
+            const MeshRange* updated = registry.meshes.update(h, mesh);
+            if (!updated) return;
+            const MeshRange& range = *updated;
 
             // pred prvnim flushem staci dirty staging; po nem per-range kopie
             if (registry.meshesDirty || !registry.dPositions.data()) {
@@ -851,12 +816,12 @@ namespace GLibpp::Render {
             const bool ok =
                 cudaCheck(cudaMemcpyAsync(
                     registry.dPositions.data() + size_t(range.vertexOffset) * 4,
-                    reinterpret_cast<const float*>(registry.stagePositions.data() + range.vertexOffset),
+                    reinterpret_cast<const float*>(registry.meshes.positions().data() + range.vertexOffset),
                     size_t(range.vertexCount) * 4 * sizeof(float), cudaMemcpyHostToDevice, stream), "meshUpdate pozice")
-                && (!hasUV || cudaCheck(cudaMemcpyAsync(
+                && cudaCheck(cudaMemcpyAsync(
                     registry.dUVs.data() + size_t(range.vertexOffset) * 2,
-                    registry.stageUVs.data() + size_t(range.vertexOffset) * 2,
-                    size_t(range.vertexCount) * 2 * sizeof(float), cudaMemcpyHostToDevice, stream), "meshUpdate UV"));
+                    registry.meshes.uvs().data() + size_t(range.vertexOffset) * 2,
+                    size_t(range.vertexCount) * 2 * sizeof(float), cudaMemcpyHostToDevice, stream), "meshUpdate UV");
 
             if (!ok) deviceBroken = true;
         }
@@ -870,8 +835,7 @@ namespace GLibpp::Render {
             if (deviceBroken) return;
             if (!texture.isValid()) return;
 
-            if (registry.textureRefs.size() <= h.index)
-                registry.textureRefs.resize(h.index + 1);
+            registry.textureRefs.reserve(h);
 
             TargetHandle t = targetCreateImpl(RenderTargetDescriptor::Texture(texture.width, texture.height));
             Target& target = registry.targets.get(t);
@@ -881,10 +845,9 @@ namespace GLibpp::Render {
                 texture.pixels.size() * sizeof(uint32_t), cudaMemcpyHostToDevice, stream),
                 "textura upload")) { deviceBroken = true; return; }
 
-            auto& ref = registry.textureRefs[h.index];
+            auto& ref = registry.textureRefs.put(h);
+            ref = {};   // put() hodnotu nenuluje (HandleMap)
             ref.target = t;
-            ref.generation = h.generation;
-            ref.valid = true;
 
             if (!texture.dynamic)
             {
@@ -929,13 +892,8 @@ namespace GLibpp::Render {
             if (!flushDraws()) return false;   // kontrakt odlozeni: pred zmenou residency
             textureEvictImpl(h);
 
-            if (registry.textureRefs.size() <= h.index)
-                registry.textureRefs.resize(h.index + 1);
-
-            auto& ref = registry.textureRefs[h.index];
+            auto& ref = registry.textureRefs.put(h);
             ref = {};
-            ref.generation = h.generation;
-            ref.valid = true;
             ref.streamed = true;
             ref.width = staged.width;
             ref.height = staged.height;
@@ -951,8 +909,7 @@ namespace GLibpp::Render {
         // behu nealokovalo (Chyba-23)
         void textureReserveImpl(Assets::TextureHandle h)
         {
-            if (registry.textureRefs.size() <= h.index)
-                registry.textureRefs.resize(h.index + 1);
+            registry.textureRefs.reserve(h);
         }
 
         // Uvolni obsah mista. Streamovane: cudaFreeAsync na kreslicim streamu -
@@ -962,7 +919,7 @@ namespace GLibpp::Render {
         {
             if (!textureResidentImpl(h)) return;
             flushDraws();   // kontrakt odlozeni: zadna davka nesmi mirit do uvolnene pameti
-            auto& ref = registry.textureRefs[h.index];
+            auto& ref = *registry.textureRefs.find(h);
             if (ref.streamed) {
                 if (ref.dRipTexels) cudaFreeAsync(ref.dRipTexels, stream);
                 if (ref.dRipOffsets) cudaFreeAsync(ref.dRipOffsets, stream);
@@ -973,24 +930,21 @@ namespace GLibpp::Render {
                 registry.targets.remove(ref.target);
             }
             ref = {};
+            registry.textureRefs.erase(h);
         }
 
         bool textureResidentImpl(Assets::TextureHandle h) const noexcept
         {
-            if (h.index >= registry.textureRefs.size()) return false;
-            const auto& ref = registry.textureRefs[h.index];
-            return ref.valid && ref.generation == h.generation
-                && (ref.streamed || registry.targets.isValid(ref.target));
+            const auto* ref = registry.textureRefs.find(h);
+            return ref && (ref->streamed || registry.targets.isValid(ref->target));
         }
 
         // resolvuje TextureHandle na residency target (protejsek DIB) -
         // umoznuje capture kopie a render-to-texture pres SetFramebuffer
         TargetHandle textureTargetGetImpl(Assets::TextureHandle h) noexcept
         {
-            if (h.index >= registry.textureRefs.size()) return TARGET_INVALID;
-            const auto& ref = registry.textureRefs[h.index];
-            if (!ref.valid || ref.generation != h.generation) return TARGET_INVALID;
-            return ref.target;
+            const auto* ref = registry.textureRefs.find(h);
+            return ref ? ref->target : TARGET_INVALID;
         }
 
         // kopie barvy target -> target (konec framu: framebuffer -> capture

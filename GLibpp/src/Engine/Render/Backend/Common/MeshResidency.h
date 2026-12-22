@@ -1,0 +1,87 @@
+﻿#pragma once
+
+#include "HandleMap.h"
+#include "MeshData.h"
+#include "ResourceHandles.h"
+#include "Vec4.h"
+
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <vector>
+
+namespace GLibpp::Render {
+
+    // Kde ve spolecnych polich lezi jeden mesh. Offsety jsou vnitrni vec
+    // backendu; ResourceManager zna jen handle.
+    struct MeshRange {
+        uint32_t vertexOffset = 0;
+        uint32_t vertexCount = 0;
+        uint32_t indexOffset = 0;
+        uint32_t indexCount = 0;
+    };
+
+    // Geometrie vsech meshu v jednech velkych polich na strane procesoru.
+    // DIB z nich primo kresli, CUDA je pouziva jako predlohu, kterou kopiruje
+    // na GPU - rozlozeni je proto v obou backendech stejne.
+    //
+    // Kontrakt:
+    //  - add() data jen prida na konec; predpoklada, ze jsou platna
+    //    (MeshData::isValid overil DeviceBase::meshRegister). Mesh bez UV
+    //    dostane nuly, takze UV lezi vzdy na dvojnasobku offsetu vrcholu
+    //  - indexy zustavaji lokalni vuci meshi (0 = jeho prvni vrchol)
+    //  - update() prepise pozice a UV, indexy ne (neoverene by pri kresleni
+    //    cetly mimo pole). Neznamy handle nebo jiny pocet vrcholu = nic se
+    //    nezmeni a vrati nullptr; UV jine delky nez 2 na vrchol zustanou
+    //    puvodni (hlaseni: Chyba-26)
+    //  - add() muze hodit pri nedostatku pameti, update() a find() nealokuji
+    class MeshResidency {
+    public:
+        void add(Assets::MeshHandle h, const Geometry::MeshData& mesh)
+        {
+            MeshRange range;
+            range.vertexOffset = static_cast<uint32_t>(positionData.size());
+            range.vertexCount = static_cast<uint32_t>(mesh.positions.size());
+            range.indexOffset = static_cast<uint32_t>(indexData.size());
+            range.indexCount = static_cast<uint32_t>(mesh.indices.size());
+
+            positionData.insert(positionData.end(), mesh.positions.begin(), mesh.positions.end());
+            indexData.insert(indexData.end(), mesh.indices.begin(), mesh.indices.end());
+            if (hasUVs(mesh))
+                uvData.insert(uvData.end(), mesh.uvs.begin(), mesh.uvs.end());
+            else
+                uvData.insert(uvData.end(), mesh.positions.size() * 2, 0.0f);
+
+            ranges.put(h) = range;
+        }
+
+        [[nodiscard]] const MeshRange* find(Assets::MeshHandle h) const noexcept { return ranges.find(h); }
+
+        const MeshRange* update(Assets::MeshHandle h, const Geometry::MeshData& mesh) noexcept
+        {
+            const MeshRange* range = ranges.find(h);
+            if (!range || mesh.positions.size() != range->vertexCount) return nullptr;
+
+            std::copy(mesh.positions.begin(), mesh.positions.end(), positionData.begin() + range->vertexOffset);
+            if (hasUVs(mesh))
+                std::copy(mesh.uvs.begin(), mesh.uvs.end(), uvData.begin() + size_t(range->vertexOffset) * 2);
+            return range;
+        }
+
+        const std::vector<Vec4>& positions() const noexcept { return positionData; }
+        const std::vector<float>& uvs() const noexcept { return uvData; }          // 2 floaty na vrchol
+        const std::vector<uint32_t>& indices() const noexcept { return indexData; }
+
+    private:
+        static bool hasUVs(const Geometry::MeshData& mesh) noexcept
+        {
+            return mesh.uvs.size() == mesh.positions.size() * 2;
+        }
+
+        std::vector<Vec4> positionData;
+        std::vector<float> uvData;
+        std::vector<uint32_t> indexData;
+        Core::HandleMap<MeshRange, Geometry::MeshData> ranges;
+    };
+
+}

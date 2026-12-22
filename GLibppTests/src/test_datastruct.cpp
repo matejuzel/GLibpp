@@ -18,6 +18,7 @@
 #include "RunState.h"
 #include "StableRegistry.h"
 #include "Handle.h"
+#include "HandleMap.h"
 
 #include <atomic>
 #include <concepts>
@@ -30,6 +31,7 @@
 
 using GLibpp::Core::AtomicMailbox;
 using GLibpp::Core::Handle;
+using GLibpp::Core::HandleMap;
 using GLibpp::Core::RunState;
 using GLibpp::Core::StableRegistry;
 using GLibpp::Core::ZeroAllocStateHistory;
@@ -601,6 +603,51 @@ namespace {
         check(Tracked::live == 0, "registr: po add() testech nezustal zadny objekt");
     }
 
+    // Kontrakt vedlejsi tabulky k registru (HandleMap.h, Registr-4)
+    void testHandleMap()
+    {
+        using GLibppTests::check;
+        struct Tag;
+        using H = Handle<Tag>;
+        HandleMap<int, Tag> map;
+
+        check(map.find(H{}) == nullptr && map.find(H{ 0, 0 }) == nullptr,
+            "tabulka handlu: prazdna nezna zadny handle, ani vychozi");
+
+        map.reserve(H{ 3, 0 });
+        check(map.find(H{ 3, 0 }) == nullptr, "tabulka handlu: reserve() radek nepripoji");
+
+        map.put(H{ 3, 1 }) = 30;
+        map.put(H{ 1, 0 }) = 10;
+        const auto& readOnly = map;
+        check(map.find(H{ 3, 1 }) && *map.find(H{ 3, 1 }) == 30
+            && readOnly.find(H{ 1, 0 }) && *readOnly.find(H{ 1, 0 }) == 10,
+            "tabulka handlu: find() vrati hodnotu pripojenou k handlu");
+        check(map.find(H{ 3, 0 }) == nullptr && map.find(H{ 3, 2 }) == nullptr
+            && map.find(H{ 2, 0 }) == nullptr && map.find(H{ 4, 0 }) == nullptr,
+            "tabulka handlu: jina generace, prazdny radek ani index za koncem se nenajdou");
+
+        map.erase(H{ 3, 0 });
+        check(map.find(H{ 3, 1 }) != nullptr, "tabulka handlu: erase() zastaralym handlem nic neodpoji");
+        map.erase(H{});
+        map.erase(H{ 9, 0 });
+
+        map.put(H{ 3, 2 }) = 32;
+        check(map.find(H{ 3, 1 }) == nullptr && map.find(H{ 3, 2 }) && *map.find(H{ 3, 2 }) == 32,
+            "tabulka handlu: nova generace nahradi stareho vlastnika radku");
+
+        int sum = 0, count = 0;
+        map.forEach([&](int& v) { sum += v; ++count; });
+        check(count == 2 && sum == 42, "tabulka handlu: forEach() projde prave pripojene hodnoty");
+
+        map.erase(H{ 3, 2 });
+        check(map.find(H{ 3, 2 }) == nullptr && map.find(H{ 1, 0 }) != nullptr,
+            "tabulka handlu: erase() odpoji jen svuj radek");
+        count = 0;
+        map.forEach([&](int&) { ++count; });
+        check(count == 1, "tabulka handlu: forEach() odpojeny radek preskoci");
+    }
+
 }
 
 namespace GLibppTests {
@@ -629,6 +676,9 @@ namespace GLibppTests {
         testRegistryBasics();
         testRegistryReset();
         testRegistryAddFailure();
+
+        section("HandleMap");
+        testHandleMap();
     }
 
 }

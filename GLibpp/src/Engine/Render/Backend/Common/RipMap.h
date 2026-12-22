@@ -32,7 +32,7 @@ namespace GLibpp::Render {
     //
     // Layout: vsechny urovne v jednom souvislem poli + tabulka offsetu
     // indexovana [j * levelsU + i] - stejny offsetovy idiom jako residency
-    // meshu (meshRanges). Rozmery urovni se neukladaji, dopocitavaji se
+    // meshu (MeshRange). Rozmery urovni se neukladaji, dopocitavaji se
     // z bazovych pres ripLevelSize.
 
     // rozmer urovne: pulení, ale nikdy pod 1 texel (NPOT textury)

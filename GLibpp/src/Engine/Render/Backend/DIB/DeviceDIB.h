@@ -5,6 +5,8 @@
 #include "Color.h"
 #include "ClipTriangle.h"
 #include "DeviceBase.h"
+#include "HandleMap.h"
+#include "MeshResidency.h"
 #include "WindowWin32.h"
 #include "Win32DC.h"
 
@@ -16,33 +18,16 @@
 
 namespace GLibpp::Render {
 
-    // range zaregistrovaneho meshe v residency polich backendu
-    // offsety urcuje VYHRADNE backend (jiny backend = jiny layout); ResourceManager zna jen identitu = handle
-    struct MeshRangeDIB {
-        uint32_t vertexOffset = 0;
-        uint32_t vertexCount = 0;
-        uint32_t indexOffset = 0;
-        uint32_t indexCount = 0;
-        uint32_t generation = 0;   // validace stale handlu
-        bool valid = false;
-    };
-
     template<typename Device>
     struct RegistryDIB
     {
-        // privatni residency DIB backendu: kopie geometrie vsech meshu v jednom velkem poli
-        // (stejny flow jako GL backend: upload pri startu, re-upload po mutaci; substrat pro budouci SoA/SIMD)
-        // pozn.: zisk cache lokality je dnes marginalni - primarni duvod je referencni GL-shaped architektura
-        std::vector<Vec4> meshPositions;
-        std::vector<float> meshUVs;           // texturovaci UV, 2 floaty na vrchol (nuly u meshu bez UV)
-        std::vector<uint32_t> meshIndices;    // indexy lokalni vuci meshi (rasterizace jde pres scratch buffer)
-        std::vector<MeshRangeDIB> meshRanges; // indexovano handle.index -> O(1) lookup bez hashovani
+        // privatni kopie geometrie, ze ktere se primo kresli (stejny postup jako
+        // u GPU backendu: nahrat pri startu, po zmene prepsat)
+        MeshResidency meshes;
 
-        // rezidence textur: handle.index -> ShaderResource target (+ validace generace)
+        // rezidence textur: ShaderResource target, nebo jen filtracni urovne
         struct TextureRef {
             typename Device::TargetHandle target = Device::TARGET_INVALID;
-            uint32_t generation = 0;
-            bool valid = false;
 
             // filtracni urovne (RIP-map) - prazdne u dynamickych textur,
             // ktere plni rendering; sampler pak jede jen na urovni 0
@@ -54,7 +39,7 @@ namespace GLibpp::Render {
             bool streamed = false;
             uint32_t width = 0, height = 0;
         };
-        std::vector<TextureRef> textureRefs;
+        Core::HandleMap<TextureRef, Assets::TextureData> textureRefs;
 
         typename Device::TargetRegistry targets;
     };
@@ -232,14 +217,13 @@ namespace GLibpp::Render {
         // pamet - vyjimku chyti DeviceBase::drawMesh / drawMeshBatch.
         void drawMeshImpl(const Context& ctx, Assets::MeshHandle h, const Mtx4& transform, const Color& color, bool wiredFlag)
         {
-            if (h.index >= registry.meshRanges.size()) return;
-            const MeshRangeDIB& range = registry.meshRanges[h.index];
-            if (!range.valid || range.generation != h.generation) return;
+            const MeshRange* range = registry.meshes.find(h);
+            if (!range) return;
 
             rasterizeMesh(ctx,
-                registry.meshPositions.data() + range.vertexOffset, range.vertexCount,
-                registry.meshUVs.data() + size_t(range.vertexOffset) * 2,
-                registry.meshIndices.data() + range.indexOffset, range.indexCount,
+                registry.meshes.positions().data() + range->vertexOffset, range->vertexCount,
+                registry.meshes.uvs().data() + size_t(range->vertexOffset) * 2,
+                registry.meshes.indices().data() + range->indexOffset, range->indexCount,
                 transform, color, wiredFlag);
         }
 
@@ -366,10 +350,10 @@ namespace GLibpp::Render {
             uint32_t levelsU = 1;
             uint32_t levelsV = 1;
 
-            if (ctx.texture.index < registry.textureRefs.size())
+            if (const auto* found = registry.textureRefs.find(ctx.texture))
             {
-                const auto& ref = registry.textureRefs[ctx.texture.index];
-                if (ref.valid && ref.generation == ctx.texture.generation && ref.streamed)
+                const auto& ref = *found;
+                if (ref.streamed)
                 {
                     // streamovane misto: jen RIP (Chyba-23)
                     textureW = ref.width;
@@ -379,8 +363,7 @@ namespace GLibpp::Render {
                     levelsU = ref.rip.levelsU;
                     levelsV = ref.rip.levelsV;
                 }
-                else if (ref.valid && ref.generation == ctx.texture.generation
-                    && registry.targets.isValid(ref.target))
+                else if (registry.targets.isValid(ref.target))
                 {
                     Target& tex = registry.targets.get(ref.target);
                     textureW = tex.descriptor.width;
@@ -785,50 +768,14 @@ namespace GLibpp::Render {
         // (pri startu; kdyz dojde pamet, vyjimka projde ven)
         void meshRegisterImpl(Assets::MeshHandle h, const Geometry::MeshData& mesh)
         {
-            const auto& vb = mesh.positions;
-            const auto& ib = mesh.indices;
-
-            if (registry.meshRanges.size() <= h.index)
-                registry.meshRanges.resize(h.index + 1);
-
-            MeshRangeDIB range;
-            range.vertexOffset = static_cast<uint32_t>(registry.meshPositions.size());
-            range.vertexCount = static_cast<uint32_t>(vb.size());
-            range.indexOffset = static_cast<uint32_t>(registry.meshIndices.size());
-            range.indexCount = static_cast<uint32_t>(ib.size());
-            range.generation = h.generation;
-            range.valid = true;
-
-            registry.meshPositions.insert(registry.meshPositions.end(), vb.begin(), vb.end());
-            registry.meshIndices.insert(registry.meshIndices.end(), ib.begin(), ib.end());
-
-            // UV residency drzi stejne offsety jako pozice (2 floaty na vrchol);
-            // mesh bez UV dostane nuly, aby rasterizace nemusela vetvit
-            const auto& uv = mesh.uvs;
-            if (uv.size() == vb.size() * 2)
-                registry.meshUVs.insert(registry.meshUVs.end(), uv.begin(), uv.end());
-            else
-                registry.meshUVs.insert(registry.meshUVs.end(), vb.size() * 2, 0.0f);
-
-            registry.meshRanges[h.index] = range;
+            registry.meshes.add(h, mesh);
         }
 
         // re-upload dat po mutaci kanonickeho meshe (dynamicke meshe - GridWave)
         // velikosti se menit nesmi - range je v polich pevne dany
         void meshUpdateImpl(Assets::MeshHandle h, const Geometry::MeshData& mesh) noexcept
         {
-            if (h.index >= registry.meshRanges.size()) return;
-            const MeshRangeDIB& range = registry.meshRanges[h.index];
-            if (!range.valid || range.generation != h.generation) return;
-
-            const auto& vb = mesh.positions;
-            if (vb.size() != range.vertexCount) return;
-
-            std::copy(vb.begin(), vb.end(), registry.meshPositions.begin() + range.vertexOffset);
-
-            const auto& uv = mesh.uvs;
-            if (uv.size() == vb.size() * 2)
-                std::copy(uv.begin(), uv.end(), registry.meshUVs.begin() + size_t(range.vertexOffset) * 2);
+            registry.meshes.update(h, mesh);
         }
 
         // vytvori ShaderResource target a nahraje do nej kanonicke texely
@@ -838,17 +785,16 @@ namespace GLibpp::Render {
         {
             if (!texture.isValid()) return;
 
-            if (registry.textureRefs.size() <= h.index)
-                registry.textureRefs.resize(h.index + 1);
+            registry.textureRefs.reserve(h);
 
             TargetHandle t = targetCreateImpl(RenderTargetDescriptor::Texture(texture.width, texture.height));
             Target& target = registry.targets.get(t);
             std::copy(texture.pixels.begin(), texture.pixels.end(), target.framebuffer);
 
-            auto& ref = registry.textureRefs[h.index];
+            auto& ref = registry.textureRefs.put(h);
             ref.target = t;
-            ref.generation = h.generation;
-            ref.valid = true;
+            ref.streamed = false;   // put() hodnotu nenuluje (HandleMap)
+            ref.width = ref.height = 0;
 
             // filtracni urovne pro staticke assety; dynamicke textury (capture,
             // render-to-texture) je nemaji - po prvnim framu by lhaly.
@@ -869,15 +815,12 @@ namespace GLibpp::Render {
 
             // misto ohlasene textureReserve ma radek uz pripraveny; jinak
             // (misto bez uploadResources, testy) se tabulka zvetsi tady
-            if (registry.textureRefs.size() <= h.index)
-                registry.textureRefs.resize(h.index + 1);
+            registry.textureRefs.reserve(h);
 
             textureEvictImpl(h, retired);   // stary obsah do retired (nebo se uvolni)
 
-            auto& ref = registry.textureRefs[h.index];
+            auto& ref = registry.textureRefs.put(h);
             ref.target = TARGET_INVALID;
-            ref.generation = h.generation;
-            ref.valid = true;
             ref.streamed = true;
             ref.width = texture.data.width;
             ref.height = texture.data.height;
@@ -887,14 +830,13 @@ namespace GLibpp::Render {
 
         void textureReserveImpl(Assets::TextureHandle h)
         {
-            if (registry.textureRefs.size() <= h.index)
-                registry.textureRefs.resize(h.index + 1);
+            registry.textureRefs.reserve(h);
         }
 
         void textureEvictImpl(Assets::TextureHandle h, PreparedTexture* retired = nullptr) noexcept
         {
             if (!textureResidentImpl(h)) return;
-            auto& ref = registry.textureRefs[h.index];
+            auto& ref = *registry.textureRefs.find(h);
             if (ref.streamed) {
                 if (retired) retired->levels = std::move(ref.rip);   // uvolni volajici jinde
                 else ref.rip = RipLevels{};
@@ -906,19 +848,16 @@ namespace GLibpp::Render {
             // po polozkach, ne `ref = {}`: docasny TextureRef by v Debugu
             // alokoval pomocne objekty svych vektoru (Chyba-23)
             ref.target = TARGET_INVALID;
-            ref.generation = 0;
-            ref.valid = false;
             ref.streamed = false;
             ref.width = ref.height = 0;
             ref.rip.levelsU = ref.rip.levelsV = 0;
+            registry.textureRefs.erase(h);
         }
 
         bool textureResidentImpl(Assets::TextureHandle h) const noexcept
         {
-            if (h.index >= registry.textureRefs.size()) return false;
-            const auto& ref = registry.textureRefs[h.index];
-            return ref.valid && ref.generation == h.generation
-                && (ref.streamed || registry.targets.isValid(ref.target));
+            const auto* ref = registry.textureRefs.find(h);
+            return ref && (ref->streamed || registry.targets.isValid(ref->target));
         }
 
         // resolvuje TextureHandle na residency target (stejna validace jako
@@ -928,10 +867,8 @@ namespace GLibpp::Render {
         // pruchod texturu ihned sampluje bez jakehokoli kopirovani
         TargetHandle textureTargetGetImpl(Assets::TextureHandle h) noexcept
         {
-            if (h.index >= registry.textureRefs.size()) return TARGET_INVALID;
-            const auto& ref = registry.textureRefs[h.index];
-            if (!ref.valid || ref.generation != h.generation) return TARGET_INVALID;
-            return ref.target;
+            const auto* ref = registry.textureRefs.find(h);
+            return ref ? ref->target : TARGET_INVALID;
         }
 
         // kopie barvy target -> target (konec framu: framebuffer -> capture

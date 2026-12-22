@@ -221,6 +221,9 @@
     <ClInclude Include="src\Engine\Render\Backend\DIB\Shaders\ShaderTexturedLit.h">
       <Filter>Zdrojové soubory\Engine\Render\Backend\DIB\Shaders</Filter>
     </ClInclude>
+    <ClInclude Include="src\Engine\Render\Backend\Common\MeshResidency.h">
+      <Filter>Zdrojové soubory\Engine\Render\Backend\Common</Filter>
+    </ClInclude>
     <ClInclude Include="src\Engine\Render\Backend\Common\RipMap.h">
       <Filter>Zdrojové soubory\Engine\Render\Backend\Common</Filter>
     </ClInclude>
@@ -300,6 +303,9 @@
       <Filter>Zdrojové soubory\Platform\Win32</Filter>
     </ClInclude>
     <ClInclude Include="src\Engine\Core\Datastruct\Handle.h">
+      <Filter>Hlavičkové soubory</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Engine\Core\Datastruct\HandleMap.h">
       <Filter>Hlavičkové soubory</Filter>
     </ClInclude>
     <ClInclude Include="src\Engine\Core\Datastruct\StableRegistry.h">

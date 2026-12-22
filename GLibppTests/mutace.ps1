@@ -88,6 +88,8 @@ $ownedThread = "GLibpp\src\Engine\Host\OwnedThread.h"
 $mesh = "GLibpp\src\Engine\Geometry\MeshData.h"
 $meshFactory = "GLibpp\src\Engine\Geometry\MeshFactory.cpp"
 $lambert = "GLibpp\src\Engine\Render\Backend\DIB\Shaders\ShaderLambert.h"
+$handleMap = "$core\Datastruct\HandleMap.h"
+$meshResidency = "GLibpp\src\Engine\Render\Backend\Common\MeshResidency.h"
 $deviceDib = "GLibpp\src\Engine\Render\Backend\DIB\DeviceDIB.h"
 $renderer = "GLibpp\src\Engine\Render\Renderer.h"
 $backendChoice = "GLibpp\src\Engine\Host\BackendChoice.h"
@@ -623,12 +625,12 @@ $mutations = @(
            New = 'invWBuffer[vi] = projectable ? 1.0f : 0.0f;' }) },
 
     @{ Name = "zarizeni: UV se ctou od spatneho mista v poli backendu"; File = $deviceDib; Edits = @(
-        @{ Old = 'registry.meshUVs.data() + size_t(range.vertexOffset) * 2,'
-           New = 'registry.meshUVs.data() + size_t(range.vertexOffset),' }) },
+        @{ Old = 'registry.meshes.uvs().data() + size_t(range->vertexOffset) * 2,'
+           New = 'registry.meshes.uvs().data() + size_t(range->vertexOffset),' }) },
 
     @{ Name = "zarizeni: pozice vsech meshu se ctou od zacatku pole backendu"; File = $deviceDib; Edits = @(
-        @{ Old = 'registry.meshPositions.data() + range.vertexOffset, range.vertexCount,'
-           New = 'registry.meshPositions.data(), range.vertexCount,' }) },
+        @{ Old = 'registry.meshes.positions().data() + range->vertexOffset, range->vertexCount,'
+           New = 'registry.meshes.positions().data(), range->vertexCount,' }) },
 
     @{ Name = "statistika: vykreslene se pocitaji pred orezem frustumem"; File = $deviceDib; Edits = @(
         @{ Old = '                ++statSubmitted;'
@@ -709,15 +711,35 @@ $mutations = @(
         @{ Old = 'std::snprintf(t.text, sizeof(t.text), "Tri: %s / %s", drawn, submitted);'
            New = 'std::snprintf(t.text, sizeof(t.text), "Tri: %s / %s", submitted, drawn);' }) },
 
-    @{ Name = "zarizeni: zastaraly handle meshe se kresli"; File = $deviceDib; Edits = @(
-        @{ Old = 'const MeshRangeDIB& range = registry.meshRanges[h.index];
-            if (!range.valid || range.generation != h.generation) return;
-
-            rasterizeMesh(ctx,'
-           New = 'const MeshRangeDIB& range = registry.meshRanges[h.index];
-            if (!range.valid) return;
-
-            rasterizeMesh(ctx,' }) },
+    @{ Name = "zarizeni: zastaraly handle meshe nebo textury se najde"; File = $handleMap; Edits = @(
+        @{ Old = 'return h.index < rows.size() && rows[h.index].used
+                && rows[h.index].generation == h.generation;'
+           New = 'return h.index < rows.size() && rows[h.index].used;' }) },
+    @{ Name = "tabulka handlu: jen rezervovany radek se najde"; File = $handleMap; Edits = @(
+        @{ Old = 'return h.index < rows.size() && rows[h.index].used
+                && rows[h.index].generation == h.generation;'
+           New = 'return h.index < rows.size() && rows[h.index].generation == h.generation;' }) },
+    @{ Name = "geometrie meshu: offset indexu podle vrcholu"; File = $meshResidency; Edits = @(
+        @{ Old = 'range.indexOffset = static_cast<uint32_t>(indexData.size());'
+           New = 'range.indexOffset = static_cast<uint32_t>(positionData.size());' }) },
+    @{ Name = "tabulka handlu: odpojeny radek se dal najde"; File = $handleMap; Edits = @(
+        @{ Old = 'if (owns(h)) rows[h.index].used = false;'
+           New = '' }) },
+    @{ Name = "tabulka handlu: erase nehlida vlastnika radku"; File = $handleMap; Edits = @(
+        @{ Old = 'if (owns(h)) rows[h.index].used = false;'
+           New = 'if (h.index < rows.size()) rows[h.index].used = false;' }) },
+    @{ Name = "tabulka handlu: put necha generaci stareho vlastnika"; File = $handleMap; Edits = @(
+        @{ Old = 'row.generation = h.generation;'
+           New = 'if (!row.used) row.generation = h.generation;' }) },
+    @{ Name = "tabulka handlu: forEach projde i odpojene radky"; File = $handleMap; Edits = @(
+        @{ Old = 'if (row.used) f(row.value);'
+           New = 'f(row.value);' }) },
+    @{ Name = "geometrie meshu: mesh bez UV nedostane nuly"; File = $meshResidency; Edits = @(
+        @{ Old = 'uvData.insert(uvData.end(), mesh.positions.size() * 2, 0.0f);'
+           New = '{}' }) },
+    @{ Name = "geometrie meshu: meshUpdate neprenese UV"; File = $meshResidency; Edits = @(
+        @{ Old = 'std::copy(mesh.uvs.begin(), mesh.uvs.end(), uvData.begin() + size_t(range->vertexOffset) * 2);'
+           New = '{}' }) },
 
     @{ Name = "zarizeni: osy maji prohozene barvy X a Y"; File = $deviceDib; Edits = @(
         @{ Old = '{ 0xFFFF0000, 0xFF00FF00, 0xFF0000FF }'
@@ -2217,24 +2239,24 @@ $mutations = @(
     @{ Name = "kontrakt: spatny pocet UV projde"; File = $mesh; Edits = @(
         @{ Old = 'if (!uvs.empty() && uvs.size() != positions.size() * 2) return false;'
            New = '' }) },
-    @{ Name = "zarizeni: meshUpdate neprenese pozice"; File = $deviceDib; Edits = @(
-        @{ Old = 'std::copy(vb.begin(), vb.end(), registry.meshPositions.begin() + range.vertexOffset);'
+    @{ Name = "zarizeni: meshUpdate neprenese pozice"; File = $meshResidency; Edits = @(
+        @{ Old = 'std::copy(mesh.positions.begin(), mesh.positions.end(), positionData.begin() + range->vertexOffset);'
            New = '' }) },
-    @{ Name = "zarizeni: meshUpdate prenese i neoverene indexy"; File = $deviceDib; Edits = @(
-        @{ Old = 'std::copy(vb.begin(), vb.end(), registry.meshPositions.begin() + range.vertexOffset);'
-           New = 'std::copy(vb.begin(), vb.end(), registry.meshPositions.begin() + range.vertexOffset); std::copy(mesh.indices.begin(), mesh.indices.end(), registry.meshIndices.begin() + range.indexOffset);' }) },
+    @{ Name = "zarizeni: meshUpdate prenese i neoverene indexy"; File = $meshResidency; Edits = @(
+        @{ Old = 'std::copy(mesh.positions.begin(), mesh.positions.end(), positionData.begin() + range->vertexOffset);'
+           New = 'std::copy(mesh.positions.begin(), mesh.positions.end(), positionData.begin() + range->vertexOffset); std::copy(mesh.indices.begin(), mesh.indices.end(), indexData.begin() + range->indexOffset);' }) },
     @{ Name = "zarizeni: neplatny mesh se nahraje (Registr-1)"; File = $deviceBase; Edits = @(
         @{ Old = 'if (!mesh.isValid()) [[unlikely]] {'
            New = 'if (false) {' }) },
-    @{ Name = "zarizeni: meshUpdate hlida jen vetsi pocet vrcholu"; File = $deviceDib; Edits = @(
-        @{ Old = 'if (vb.size() != range.vertexCount) return;'
-           New = 'if (vb.size() > range.vertexCount) return;' }) },
+    @{ Name = "zarizeni: meshUpdate hlida jen vetsi pocet vrcholu"; File = $meshResidency; Edits = @(
+        @{ Old = 'if (!range || mesh.positions.size() != range->vertexCount) return nullptr;'
+           New = 'if (!range || mesh.positions.size() > range->vertexCount) return nullptr;' }) },
     @{ Name = "zarizeni: neplatny mesh pri nahrani se nenahlasi"; File = $deviceBase; Edits = @(
         @{ Old = 'Core::Log::error("zarizeni: mesh %u/%u ma neplatna data'
            New = 'Core::Log::debug("zarizeni: mesh %u/%u ma neplatna data' }) },
-    @{ Name = "zarizeni: meshUpdate nehlida pocet vrcholu"; File = $deviceDib; Edits = @(
-        @{ Old = 'if (vb.size() != range.vertexCount) return;'
-           New = '' }) },
+    @{ Name = "zarizeni: meshUpdate nehlida pocet vrcholu"; File = $meshResidency; Edits = @(
+        @{ Old = 'if (!range || mesh.positions.size() != range->vertexCount) return nullptr;'
+           New = 'if (!range) return nullptr;' }) },
     @{ Name = "kontrakt: neplatna textura projde"; File = $resourceManager; Edits = @(
         @{ Old = 'if (rejected(!texture.isValid(), Misuse::InvalidTextureData, "textureRegister")) return TEXTURE_HANDLE_INVALID;'
            New = '' }) },

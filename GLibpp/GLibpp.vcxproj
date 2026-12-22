@@ -44,6 +44,7 @@
     <ClInclude Include="src\Engine\Core\Datastruct\AtomicMailbox.h" />
     <ClInclude Include="src\Engine\Core\Datastruct\SpscQueue.h" />
     <ClInclude Include="src\Engine\Core\Datastruct\Handle.h" />
+    <ClInclude Include="src\Engine\Core\Datastruct\HandleMap.h" />
     <ClInclude Include="src\Engine\Core\Datastruct\StableRegistry.h" />
     <ClInclude Include="src\Engine\Core\Datastruct\ZeroAllocStateHistory.h" />
     <ClInclude Include="src\Engine\Core\Datastruct\ZeroAllocTripleBuffer.h" />
@@ -97,6 +98,7 @@
     <ClInclude Include="src\Engine\Render\Backend\DIB\Shaders\ShaderTexturedBilinear.h" />
     <ClInclude Include="src\Engine\Render\Backend\DIB\Shaders\ShaderTexturedAniso.h" />
     <ClInclude Include="src\Engine\Render\Backend\DIB\Shaders\ShaderTexturedLit.h" />
+    <ClInclude Include="src\Engine\Render\Backend\Common\MeshResidency.h" />
     <ClInclude Include="src\Engine\Render\Backend\Common\RipMap.h" />
     <ClInclude Include="src\Engine\Render\Backend\DIB\Shaders\ShaderUvDebug.h" />
     <ClInclude Include="src\Engine\Render\Color.h" />
