@@ -26,7 +26,9 @@ function Get-Part([string]$relative) {
     $p = $relative.Replace('\', '/')
     if ($p -match '^Engine/Render/(Backend/[^/]+)/') { return $Matches[1] }
     if ($p -match '^Engine/([^/]+)/') { return $Matches[1] }
-    if ($p -match '^([^/]+)/') { return $Matches[1] }
+    # slozka Math je v gitu jako math: na disku ma podle stroje jedno nebo druhe
+    # a cisty klon (CI) by jinak dal jinou matici
+    if ($p -match '^([^/]+)/') { return $Matches[1].Substring(0, 1).ToUpperInvariant() + $Matches[1].Substring(1) }
     return 'App'   # main.cpp
 }
 
