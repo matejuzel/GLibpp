@@ -42,7 +42,7 @@
 <text x="30" y="77" font-size="11.5">meshRegister: vrcholy, UV, indexy do stagingu v RAM;</text>
 <text x="30" y="92" font-size="11.5">meshesFlush (líně, před prvním kreslením): do polí na GPU</text>
 <text x="30" y="107" font-size="11.5">textureRegister: target + RIP-mapa (cudaMalloc, kopie)</text>
-<text x="30" y="122" font-size="11.5">tabulka meshRanges[handle] = offsety v polích</text>
+<text x="30" y="122" font-size="11.5">MeshResidency: handle → offsety v polích</text>
 <rect x="430" y="40" width="240" height="92" rx="6" fill="#fdf3e1" stroke="#b9822b" stroke-width="1.4"/>
 <text x="440" y="59" font-weight="700" font-size="13">Assety na GPU</text>
 <text x="440" y="77" font-size="11.5">dPositions (4 float/vrchol)</text>
@@ -143,7 +143,7 @@
 </svg>
 </div>
 <ol>
-  <li><b>Assety:</b> geometrie všech meshů se složí do velkých polí na GPU (nahrají se líně, před prvním kreslením po registraci) (<code>dPositions</code>, <code>dUVs</code>, <code>dIndices</code>); mesh je jen rozsah v nich (<code>meshRanges[handle]</code>). Statická textura dostane target a RIP-mapu (filtrační úrovně) na GPU.</li>
+  <li><b>Assety:</b> geometrie všech meshů se složí do velkých polí na GPU (nahrají se líně, před prvním kreslením po registraci) (<code>dPositions</code>, <code>dUVs</code>, <code>dIndices</code>); mesh je jen rozsah v nich (<code>MeshRange</code>; předlohu na straně procesoru drží <code>MeshResidency</code>, stejná třída jako v DIB). Statická textura dostane target a RIP-mapu (filtrační úrovně) na GPU.</li>
   <li><b>Přehrání draw listu:</b> každá instance se stane řádkem <code>DrawEntryCUDA</code> v pinned aréně: matice, barva, ukazatele do polí meshe, počty vrcholů a trojúhelníků, prefixy <code>vertexBase</code> / <code>triBase</code> v dávce, textura a světlo.</li>
   <li><b>Dávka:</b> řádky se stejným targetem, viewportem, shaderem a druhem výplně tvoří jednu dávku – slučují se jen plné výplně s hloubkovým bufferem (o viditelnosti pak rozhoduje hloubka). Každá jiná operace zařízení napřed dávku odešle (<code>flushDraws</code>, kontrakt odložení u tabulky v <code>DeviceCUDA.h</code>).</li>
   <li><b>Kernely dávky</b> (<code>cudaLaunchDrawBatch</code>): <code>kVertexTransform</code> – vlákno na vrchol, svůj řádek najde binárním vyhledáním v prefixech; pak hloubka ve dvou průchodech: <code>kSmallPrepass</code> / <code>kRasterPrepass</code> zapíší minimum hloubky (<code>atomicMinFloat</code>), <code>kSmallShade</code> / <code>kRasterShade</code> zapíší barvu jen tam, kde je hloubka bitově rovná uložené. Malý trojúhelník (do 16 × 16 px, celý v pohledu) kreslí jedno vlákno, velký nebo ořezávaný jde do seznamu, který kreslí bloky 16 × 8 vláken (jeden blok na 16 dlaždic obálky, nejvýš 64; ořezávaný dostane pevně 16 bloků, protože obálku zná až po ořezu). <code>kVertexTransform</code> ukládá i obrazovkovou pozici a z, se kterými rasterizace počítá. Drát (<code>kWireframe</code>) jde místo hloubkových průchodů; bez hloubkového bufferu se prepass vynechá.</li>
