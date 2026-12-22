@@ -2,7 +2,7 @@
 
 #include "ZeroAllocTripleBuffer.h"
 
-namespace GLibpp::Core {
+namespace GLibpp::Render {
 
 // Stav sveta tak, jak ho logika predava vykreslovani: stav a cas kroku, ve
 // kterem vznikl. Vykreslovani si poslednich par snimku drzi v historii a
@@ -28,6 +28,6 @@ struct LogicSnapshot {
 // hry; aby k tomu nedoslo, publikuje se prvni stav jeste pred startem
 // render vlakna.
 template <typename State>
-using LogicSnapshotBuffer = ZeroAllocTripleBuffer<LogicSnapshot<State>>;
+using LogicSnapshotBuffer = Core::ZeroAllocTripleBuffer<LogicSnapshot<State>>;
 
 }

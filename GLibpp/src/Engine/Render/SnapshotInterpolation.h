@@ -6,7 +6,7 @@
 #include <cassert>
 #include <cstddef>
 
-namespace GLibpp::Core {
+namespace GLibpp::Render {
 
 // Vysledek vyberu pro snapshot interpolaci: dva SOUSEDNI stavy historie a
 // alfa mezi nimi. Stari je index do historie: 0 = nejnovejsi stav,
@@ -88,7 +88,7 @@ SnapshotPair selectSnapshotPair(size_t count, TimeOfAge&& timeOfAge, double visu
 // (history.size()), casovou znacku stavu vraci timeOf(const T&).
 // Predpoklad: history.size() >= 1.
 template <typename T, size_t N, typename TimeOf>
-SnapshotPair selectSnapshotPair(const ZeroAllocStateHistory<T, N>& history, TimeOf&& timeOf, double visualTime)
+SnapshotPair selectSnapshotPair(const Core::ZeroAllocStateHistory<T, N>& history, TimeOf&& timeOf, double visualTime)
 {
     const size_t count = history.size();
     return selectSnapshotPair(

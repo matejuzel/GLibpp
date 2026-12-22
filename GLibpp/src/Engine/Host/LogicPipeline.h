@@ -1,7 +1,7 @@
 ﻿#pragma once
 
 #include "GameLogic.h"
-#include "Input.h"
+#include "InputState.h"
 #include "LogicSnapshot.h"
 #include "Telemetry.h"
 
@@ -26,13 +26,13 @@ namespace GLibpp::Host {
     public:
 
         using State = typename Game::State;
-        using Snapshot = Core::LogicSnapshot<State>;
-        using SnapshotBuffer = Core::LogicSnapshotBuffer<State>;
+        using Snapshot = Render::LogicSnapshot<State>;
+        using SnapshotBuffer = Render::LogicSnapshotBuffer<State>;
 
     private:
 
         Game& game;
-        Core::Input& input;
+        Input::InputState& input;
         Render::TextureStreaming& textures;
         SnapshotBuffer& published;
 
@@ -56,7 +56,7 @@ namespace GLibpp::Host {
         // spusti az start(). Vsechny ctyri objekty musi LogicPipeline prezit.
         // published je buffer, do ktereho je LogicPipeline jedinym
         // zapisovatelem (cte ho render vlakno).
-        LogicPipeline(Game& game, Core::Input& input, Render::TextureStreaming& textures, SnapshotBuffer& published)
+        LogicPipeline(Game& game, Input::InputState& input, Render::TextureStreaming& textures, SnapshotBuffer& published)
             : game(game)
             , input(input)
             , textures(textures)

@@ -142,7 +142,7 @@ namespace {
         check(!Render::DrawListSource<MutatingBuildGame>,
             "typ hry: stavba draw listu, ktera neni const, nevyhovuje");
 
-        check(std::is_trivially_copyable_v<Core::LogicSnapshot<Scene>>,
+        check(std::is_trivially_copyable_v<Render::LogicSnapshot<Scene>>,
             "publikovany stav dema (scena + cas kroku) je trivialne kopirovatelny");
     }
 
@@ -507,14 +507,14 @@ namespace {
         Assets::ResourceManager noAssets;
         Render::TextureStreaming streaming(noAssets, {});
 
-        Core::Input idle;
+        Input::InputState idle;
         idle.keyboard.update();
         Host::LogicStep idleStep(dt, idle, streaming);
         game.update(*still, idleStep);
         check(!idleStep.quitRequested(), "krok dema: bez ESC o ukonceni nezada");
 
-        Core::Input throttle;
-        throttle.keyboard.setKeyState(Core::KeyMap::KEY_UP, true);
+        Input::InputState throttle;
+        throttle.keyboard.setKeyState(Input::KeyMap::KEY_UP, true);
         throttle.keyboard.update();
         Host::LogicStep throttleStep(dt, throttle, streaming);
         game.update(*driven, throttleStep);
@@ -530,8 +530,8 @@ namespace {
             game.update(*forward, fastThrottle);
             check(forward->car.model.getSpeed() > 0.0f, "krok dema: plyn rozjede auto i pri 1000 Hz logiky");
 
-            Core::Input reverse;
-            reverse.keyboard.setKeyState(Core::KeyMap::KEY_DOWN, true);
+            Input::InputState reverse;
+            reverse.keyboard.setKeyState(Input::KeyMap::KEY_DOWN, true);
             reverse.keyboard.update();
             auto backward = std::make_unique<Scene>();
             Host::LogicStep fastReverse(fast, reverse, streaming);
@@ -539,8 +539,8 @@ namespace {
             check(backward->car.model.getSpeed() < 0.0f, "krok dema: sipka dolu rozjede couvani i pri 1000 Hz logiky");
         }
 
-        Core::Input escape;
-        escape.keyboard.setKeyState(Core::KeyMap::KEY_ESC, true);
+        Input::InputState escape;
+        escape.keyboard.setKeyState(Input::KeyMap::KEY_ESC, true);
         escape.keyboard.update();
         Host::LogicStep escapeStep(dt, escape, streaming);
         game.update(*still, escapeStep);

@@ -62,8 +62,8 @@ namespace GLibpp::Platform {
     // Ctecka herniho ovladace pres DirectInput 8 - telo vlakna ovladace.
     // O konkretnich zarizenich nevi nic: zarizeni s prednosti urci predikat
     // od hostitele a osy a tlacitka predava jako obecna cisla
-    // (Core::ControllerState). Zivotni cyklus (hledani, otevreni, ztrata,
-    // popredi) ridi Core::ControllerSession; tady je jen DirectInput a cekani.
+    // (Input::ControllerState). Zivotni cyklus (hledani, otevreni, ztrata,
+    // popredi) ridi Input::ControllerSession; tady je jen DirectInput a cekani.
     //
     // Vlakna: objekt vznika, bezi (run) a zanika na JEDNOM vlakne - vlakne
     // ovladace (Host::OwnedThread). DirectInput i zarizeni tak maji jedine
@@ -81,8 +81,8 @@ namespace GLibpp::Platform {
     // objekt nezanikne.
     class ControllerReaderDirectInput {
     public:
-        ControllerReaderDirectInput(HWND window, ControllerControl& control, Core::ControllerState& out,
-                                    std::function<bool(Core::DeviceId)> preferred, bool verbose);
+        ControllerReaderDirectInput(HWND window, ControllerControl& control, Input::ControllerState& out,
+                                    std::function<bool(Input::DeviceId)> preferred, bool verbose);
         ~ControllerReaderDirectInput();
 
         ControllerReaderDirectInput(const ControllerReaderDirectInput&) = delete;

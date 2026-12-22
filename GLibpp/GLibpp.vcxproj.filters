@@ -1,6 +1,15 @@
 ﻿<?xml version="1.0" encoding="utf-8"?>
 <Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <ItemGroup>
+    <Filter Include="Zdrojové soubory\Platform\Win32\Image">
+      <UniqueIdentifier>{6b1f0c51-3a44-4a0e-9d0b-6b5a1f1e0a03}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Zdrojové soubory\Platform\Win32\Input">
+      <UniqueIdentifier>{6b1f0c51-3a44-4a0e-9d0b-6b5a1f1e0a02}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Zdrojové soubory\Platform\Win32\Window">
+      <UniqueIdentifier>{6b1f0c51-3a44-4a0e-9d0b-6b5a1f1e0a01}</UniqueIdentifier>
+    </Filter>
     <Filter Include="Zdrojové soubory">
       <UniqueIdentifier>{4FC737F1-C7A5-4376-A066-2A32D752A2FF}</UniqueIdentifier>
       <Extensions>cpp;c;cc;cxx;c++;cppm;ixx;def;odl;idl;hpj;bat;asm;asmx</Extensions>
@@ -52,16 +61,16 @@
     <Filter Include="Zdrojové soubory\Engine\Core\Datastruct">
       <UniqueIdentifier>{d5aded0e-7e65-428c-a8fd-d80979ee300c}</UniqueIdentifier>
     </Filter>
-    <Filter Include="Zdrojové soubory\Engine\Core\Input">
+    <Filter Include="Zdrojové soubory\Engine\Input">
       <UniqueIdentifier>{e2aec2fc-34ee-4ff9-a612-9223f6af98a9}</UniqueIdentifier>
     </Filter>
-    <Filter Include="Zdrojové soubory\Engine\Core\Input\Keyboard">
+    <Filter Include="Zdrojové soubory\Engine\Input\Keyboard">
       <UniqueIdentifier>{64ff2ef7-e3be-404d-a99e-f252c839a734}</UniqueIdentifier>
     </Filter>
-    <Filter Include="Zdrojové soubory\Engine\Core\Input\Mouse">
+    <Filter Include="Zdrojové soubory\Engine\Input\Mouse">
       <UniqueIdentifier>{2b619939-d49e-464f-a204-3c80573a4ca3}</UniqueIdentifier>
     </Filter>
-    <Filter Include="Zdrojové soubory\Engine\Core\Input\Controller">
+    <Filter Include="Zdrojové soubory\Engine\Input\Controller">
       <UniqueIdentifier>{15bd5763-680c-4be5-8068-91c7b185ed8a}</UniqueIdentifier>
     </Filter>
     <Filter Include="Zdrojové soubory\Engine\Geometry">
@@ -84,11 +93,11 @@
     <ClCompile Include="src\main.cpp">
       <Filter>Zdrojové soubory\App</Filter>
     </ClCompile>
-    <ClCompile Include="src\Platform\Win32\ControllerDirectInput.cpp">
-      <Filter>Zdrojové soubory\Platform\Win32</Filter>
+    <ClCompile Include="src\Platform\Win32\Input\ControllerDirectInput.cpp">
+      <Filter>Zdrojové soubory\Platform\Win32\Input</Filter>
     </ClCompile>
-    <ClCompile Include="src\Platform\Win32\WindowWin32.cpp">
-      <Filter>Zdrojové soubory\Platform\Win32</Filter>
+    <ClCompile Include="src\Platform\Win32\Window\WindowWin32.cpp">
+      <Filter>Zdrojové soubory\Platform\Win32\Window</Filter>
     </ClCompile>
     <ClCompile Include="src\Math\Mtx4.cpp">
       <Filter>Zdrojové soubory\Math</Filter>
@@ -110,17 +119,17 @@
     <ClInclude Include="src\App\App.h">
       <Filter>Zdrojové soubory\App</Filter>
     </ClInclude>
-    <ClInclude Include="src\Platform\Win32\ControllerDirectInput.h">
-      <Filter>Zdrojové soubory\Platform\Win32</Filter>
+    <ClInclude Include="src\Platform\Win32\Input\ControllerDirectInput.h">
+      <Filter>Zdrojové soubory\Platform\Win32\Input</Filter>
     </ClInclude>
-    <ClInclude Include="src\Platform\Win32\DirectInputJoyState.h">
-      <Filter>Zdrojové soubory\Platform\Win32</Filter>
+    <ClInclude Include="src\Platform\Win32\Input\DirectInputJoyState.h">
+      <Filter>Zdrojové soubory\Platform\Win32\Input</Filter>
     </ClInclude>
-    <ClInclude Include="src\Platform\Win32\KeymapWin32.h">
-      <Filter>Zdrojové soubory\Platform\Win32</Filter>
+    <ClInclude Include="src\Platform\Win32\Input\KeymapWin32.h">
+      <Filter>Zdrojové soubory\Platform\Win32\Input</Filter>
     </ClInclude>
-    <ClInclude Include="src\Platform\Win32\WindowWin32.h">
-      <Filter>Zdrojové soubory\Platform\Win32</Filter>
+    <ClInclude Include="src\Platform\Win32\Window\WindowWin32.h">
+      <Filter>Zdrojové soubory\Platform\Win32\Window</Filter>
     </ClInclude>
     <ClInclude Include="src\Engine\Render\Renderer.h">
       <Filter>Zdrojové soubory\Engine\Render</Filter>
@@ -236,14 +245,14 @@
     <ClInclude Include="src\Platform\Win32\ExecutableDirWin32.h">
       <Filter>Zdrojové soubory\Platform\Win32</Filter>
     </ClInclude>
-    <ClInclude Include="src\Platform\Win32\MouseLook.h">
-      <Filter>Zdrojové soubory\Platform\Win32</Filter>
+    <ClInclude Include="src\Platform\Win32\Window\MouseLook.h">
+      <Filter>Zdrojové soubory\Platform\Win32\Window</Filter>
     </ClInclude>
     <ClInclude Include="src\Platform\Win32\CommandLineWin32.h">
       <Filter>Zdrojové soubory\Platform\Win32</Filter>
     </ClInclude>
-    <ClInclude Include="src\Platform\Win32\ImageLoaderWin32.h">
-      <Filter>Zdrojové soubory\Platform\Win32</Filter>
+    <ClInclude Include="src\Platform\Win32\Image\ImageLoaderWin32.h">
+      <Filter>Zdrojové soubory\Platform\Win32\Image</Filter>
     </ClInclude>
     <ClInclude Include="src\Engine\Render\DeviceContext.h">
       <Filter>Zdrojové soubory\Engine\Render</Filter>
@@ -305,8 +314,8 @@
     <ClInclude Include="src\Engine\Assets\ResourceHandles.h">
       <Filter>Zdrojové soubory\Engine\Assets</Filter>
     </ClInclude>
-    <ClInclude Include="src\Platform\Win32\Win32DC.h">
-      <Filter>Zdrojové soubory\Platform\Win32</Filter>
+    <ClInclude Include="src\Platform\Win32\Window\Win32DC.h">
+      <Filter>Zdrojové soubory\Platform\Win32\Window</Filter>
     </ClInclude>
     <ClInclude Include="src\Engine\Core\Datastruct\Handle.h">
       <Filter>Hlavičkové soubory</Filter>
@@ -341,11 +350,11 @@
     <ClInclude Include="src\Engine\Core\Utf8Path.h">
       <Filter>Zdrojové soubory\Engine\Core</Filter>
     </ClInclude>
-    <ClInclude Include="src\Engine\Core\SnapshotInterpolation.h">
-      <Filter>Zdrojové soubory\Engine\Core</Filter>
+    <ClInclude Include="src\Engine\Render\SnapshotInterpolation.h">
+      <Filter>Zdrojové soubory\Engine\Render</Filter>
     </ClInclude>
-    <ClInclude Include="src\Engine\Core\LogicSnapshot.h">
-      <Filter>Zdrojové soubory\Engine\Core</Filter>
+    <ClInclude Include="src\Engine\Render\LogicSnapshot.h">
+      <Filter>Zdrojové soubory\Engine\Render</Filter>
     </ClInclude>
     <ClInclude Include="src\Engine\Core\TimeManager.h">
       <Filter>Zdrojové soubory\Engine\Core</Filter>
@@ -365,38 +374,38 @@
     <ClInclude Include="src\App\AppConfig.h">
       <Filter>Zdrojové soubory\App</Filter>
     </ClInclude>
-    <ClInclude Include="src\Engine\Core\Input\ButtonStates.h">
-      <Filter>Zdrojové soubory\Engine\Core\Input</Filter>
+    <ClInclude Include="src\Engine\Input\ButtonStates.h">
+      <Filter>Zdrojové soubory\Engine\Input</Filter>
     </ClInclude>
-    <ClInclude Include="src\Engine\Core\Input\Input.h">
-      <Filter>Zdrojové soubory\Engine\Core\Input</Filter>
+    <ClInclude Include="src\Engine\Input\InputState.h">
+      <Filter>Zdrojové soubory\Engine\Input</Filter>
     </ClInclude>
-    <ClInclude Include="src\Engine\Core\Input\Keyboard\Keyboard.h">
-      <Filter>Zdrojové soubory\Engine\Core\Input\Keyboard</Filter>
+    <ClInclude Include="src\Engine\Input\Keyboard\Keyboard.h">
+      <Filter>Zdrojové soubory\Engine\Input\Keyboard</Filter>
     </ClInclude>
-    <ClInclude Include="src\Engine\Core\Input\Keyboard\Keymap.h">
-      <Filter>Zdrojové soubory\Engine\Core\Input\Keyboard</Filter>
+    <ClInclude Include="src\Engine\Input\Keyboard\Keymap.h">
+      <Filter>Zdrojové soubory\Engine\Input\Keyboard</Filter>
     </ClInclude>
-    <ClInclude Include="src\Engine\Core\Input\Mouse\Mouse.h">
-      <Filter>Zdrojové soubory\Engine\Core\Input\Mouse</Filter>
+    <ClInclude Include="src\Engine\Input\Mouse\Mouse.h">
+      <Filter>Zdrojové soubory\Engine\Input\Mouse</Filter>
     </ClInclude>
-    <ClInclude Include="src\Engine\Core\Input\Mouse\MouseButton.h">
-      <Filter>Zdrojové soubory\Engine\Core\Input\Mouse</Filter>
+    <ClInclude Include="src\Engine\Input\Mouse\MouseButton.h">
+      <Filter>Zdrojové soubory\Engine\Input\Mouse</Filter>
     </ClInclude>
-    <ClInclude Include="src\Engine\Core\Input\Controller\AxisMapping.h">
-      <Filter>Zdrojové soubory\Engine\Core\Input\Controller</Filter>
+    <ClInclude Include="src\Engine\Input\Controller\AxisMapping.h">
+      <Filter>Zdrojové soubory\Engine\Input\Controller</Filter>
     </ClInclude>
-    <ClInclude Include="src\Engine\Core\Input\Controller\ControllerSession.h">
-      <Filter>Zdrojové soubory\Engine\Core\Input\Controller</Filter>
+    <ClInclude Include="src\Engine\Input\Controller\ControllerSession.h">
+      <Filter>Zdrojové soubory\Engine\Input\Controller</Filter>
     </ClInclude>
-    <ClInclude Include="src\Engine\Core\Input\Controller\ControllerState.h">
-      <Filter>Zdrojové soubory\Engine\Core\Input\Controller</Filter>
+    <ClInclude Include="src\Engine\Input\Controller\ControllerState.h">
+      <Filter>Zdrojové soubory\Engine\Input\Controller</Filter>
     </ClInclude>
-    <ClInclude Include="src\Engine\Core\Input\Controller\RacingWheel.h">
-      <Filter>Zdrojové soubory\Engine\Core\Input\Controller</Filter>
+    <ClInclude Include="src\Engine\Input\Controller\RacingWheel.h">
+      <Filter>Zdrojové soubory\Engine\Input\Controller</Filter>
     </ClInclude>
-    <ClInclude Include="src\Engine\Core\Input\Controller\WheelProfiles.h">
-      <Filter>Zdrojové soubory\Engine\Core\Input\Controller</Filter>
+    <ClInclude Include="src\Engine\Input\Controller\WheelProfiles.h">
+      <Filter>Zdrojové soubory\Engine\Input\Controller</Filter>
     </ClInclude>
     <ClInclude Include="src\Engine\Core\Datastruct\AtomicMailbox.h">
       <Filter>Zdrojové soubory\Engine\Core\Datastruct</Filter>

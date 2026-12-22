@@ -1,8 +1,8 @@
 ﻿#pragma once
 
-namespace GLibpp::Core {
+namespace GLibpp::Input {
 
-    // Tlačítka myši, která okno hlásí a Core::Mouse si pamatuje.
+    // Tlačítka myši, která okno hlásí a Input::Mouse si pamatuje.
     // Count není tlačítko - je to počet položek.
     enum class MouseButton : unsigned char {
         Left = 0,

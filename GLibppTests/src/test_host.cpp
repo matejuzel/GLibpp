@@ -1,8 +1,8 @@
 ﻿// Hostitel enginu (backlog Engine-5) - casti, ktere jdou overit bez okna:
 //
-// 0) Mys (Core::Mouse): poloha a jeji posun mezi kroky, tlacitka - stejna
+// 0) Mys (Input::Mouse): poloha a jeji posun mezi kroky, tlacitka - stejna
 //    pravidla zmrazeni jako u klavesnice.
-// 1) Klavesnice (Core::Keyboard): stav zmrazeny pro krok logiky, hrany, a ze
+// 1) Klavesnice (Input::Keyboard): stav zmrazeny pro krok logiky, hrany, a ze
 //    se kratky stisk mezi dvema kroky neztrati. Preklad kodu klaves Windows
 //    na klavesy enginu (Platform::KEYMAP).
 // 2) Pozadavky na typ hry z pohledu logiky (koncept Host::GameLogic).
@@ -39,7 +39,7 @@
 #include "MonitorSelect.h"
 #include "MouseLook.h"
 #include "OwnedThread.h"
-#include "Input.h"
+#include "InputState.h"
 #include "KeymapWin32.h"
 #include "LogicSnapshot.h"
 #include "ResourceManager.h"
@@ -53,14 +53,14 @@ using Host::SetupContext;
 
 namespace {
 
-    constexpr Core::KeyMap kKeyA = Core::KEY_LEFT;
-    constexpr Core::KeyMap kKeyB = Core::KEY_RIGHT;
+    constexpr Input::KeyMap kKeyA = Input::KEY_LEFT;
+    constexpr Input::KeyMap kKeyB = Input::KEY_RIGHT;
 
     // ---- 1) klavesnice ----
     void testKeyboard()
     {
         {
-            Core::Keyboard k;
+            Input::Keyboard k;
             k.setKeyState(kKeyA, true);
             check(!k.isDown(kKeyA), "klavesnice: stisk neni videt, dokud neprobehne update");
 
@@ -84,7 +84,7 @@ namespace {
         }
         {
             // stisk i pusteni mezi dvema kroky logiky
-            Core::Keyboard k;
+            Input::Keyboard k;
             k.update();
             k.setKeyState(kKeyA, true);
             k.setKeyState(kKeyA, false);
@@ -100,7 +100,7 @@ namespace {
         }
         {
             // ztrata fokusu: drzene klavesy se pusti (jejich uvolneni uz okno nedostane)
-            Core::Keyboard k;
+            Input::Keyboard k;
             k.setKeyState(kKeyA, true);
             k.update();
             k.update();
@@ -120,38 +120,38 @@ namespace {
         using Platform::KEYMAP;
 
         bool digits = true;
-        for (int i = 0; i < 10; ++i) digits = KEYMAP['0' + i] == Core::KeyMap(Core::KEY_0 + i) && digits;
+        for (int i = 0; i < 10; ++i) digits = KEYMAP['0' + i] == Input::KeyMap(Input::KEY_0 + i) && digits;
         check(digits, "klavesy: kody '0'..'9' jsou KEY_0..KEY_9");
 
         bool letters = true;
-        for (int i = 0; i < 26; ++i) letters = KEYMAP['A' + i] == Core::KeyMap(Core::KEY_A + i) && letters;
+        for (int i = 0; i < 26; ++i) letters = KEYMAP['A' + i] == Input::KeyMap(Input::KEY_A + i) && letters;
         check(letters, "klavesy: kody 'A'..'Z' jsou KEY_A..KEY_Z");
 
-        check(KEYMAP[VK_ESCAPE] == Core::KEY_ESC && KEYMAP[VK_RETURN] == Core::KEY_ENTER &&
-              KEYMAP[VK_SPACE] == Core::KEY_SPACE && KEYMAP[VK_SHIFT] == Core::KEY_SHIFT &&
-              KEYMAP[VK_CONTROL] == Core::KEY_CTRL && KEYMAP[VK_LEFT] == Core::KEY_LEFT &&
-              KEYMAP[VK_RIGHT] == Core::KEY_RIGHT && KEYMAP[VK_UP] == Core::KEY_UP && KEYMAP[VK_DOWN] == Core::KEY_DOWN,
+        check(KEYMAP[VK_ESCAPE] == Input::KEY_ESC && KEYMAP[VK_RETURN] == Input::KEY_ENTER &&
+              KEYMAP[VK_SPACE] == Input::KEY_SPACE && KEYMAP[VK_SHIFT] == Input::KEY_SHIFT &&
+              KEYMAP[VK_CONTROL] == Input::KEY_CTRL && KEYMAP[VK_LEFT] == Input::KEY_LEFT &&
+              KEYMAP[VK_RIGHT] == Input::KEY_RIGHT && KEYMAP[VK_UP] == Input::KEY_UP && KEYMAP[VK_DOWN] == Input::KEY_DOWN,
               "klavesy: ESC, Enter, mezernik, Shift, Ctrl a sipky maji sve kody");
-        check(KEYMAP[VK_ADD] == Core::KEY_PLUS && KEYMAP[VK_OEM_PLUS] == Core::KEY_PLUS &&
-              KEYMAP[VK_SUBTRACT] == Core::KEY_MINUS && KEYMAP[VK_OEM_MINUS] == Core::KEY_MINUS,
+        check(KEYMAP[VK_ADD] == Input::KEY_PLUS && KEYMAP[VK_OEM_PLUS] == Input::KEY_PLUS &&
+              KEYMAP[VK_SUBTRACT] == Input::KEY_MINUS && KEYMAP[VK_OEM_MINUS] == Input::KEY_MINUS,
               "klavesy: plus a minus z numerickeho bloku i hlavni casti");
         bool numpad = true;
-        for (int i = 0; i < 10; ++i) numpad = KEYMAP[VK_NUMPAD0 + i] == Core::KeyMap(Core::KEY_NUM0 + i) && numpad;
+        for (int i = 0; i < 10; ++i) numpad = KEYMAP[VK_NUMPAD0 + i] == Input::KeyMap(Input::KEY_NUM0 + i) && numpad;
         check(numpad, "klavesy: numericky blok VK_NUMPAD0..9 je KEY_NUM0..KEY_NUM9");
-        check(KEYMAP[VK_MULTIPLY] == Core::KEY_UNKNOWN && KEYMAP[VK_OEM_COMMA] == Core::KEY_UNKNOWN &&
-              KEYMAP[VK_DECIMAL] == Core::KEY_UNKNOWN,
+        check(KEYMAP[VK_MULTIPLY] == Input::KEY_UNKNOWN && KEYMAP[VK_OEM_COMMA] == Input::KEY_UNKNOWN &&
+              KEYMAP[VK_DECIMAL] == Input::KEY_UNKNOWN,
               "klavesy: sousedni kody (numericke *, carka, numericka tecka) zustavaji nezname");
 
         // zadny kod nevede mimo vycet a kazda klavesa enginu ma aspon jeden kod
         // (vic kodu na jednu klavesu je dovolene, napr. numericky blok)
-        int seen[Core::KEY_COUNT] = {};
+        int seen[Input::KEY_COUNT] = {};
         bool inRange = true;
         for (int vk = 0; vk < 256; ++vk) {
-            if (KEYMAP[vk] >= Core::KEY_COUNT) { inRange = false; continue; }
+            if (KEYMAP[vk] >= Input::KEY_COUNT) { inRange = false; continue; }
             ++seen[KEYMAP[vk]];
         }
         bool reachable = true;
-        for (size_t k = 1; k < Core::KEY_COUNT; ++k) reachable = seen[k] >= 1 && reachable;
+        for (size_t k = 1; k < Input::KEY_COUNT; ++k) reachable = seen[k] >= 1 && reachable;
         check(inRange, "klavesy: zadny kod Windows nevede mimo vycet klaves");
         check(reachable, "klavesy: kazda klavesa enginu ma aspon jeden kod Windows");
 
@@ -161,10 +161,10 @@ namespace {
         bool same = true;
         for (unsigned vk = 0; vk < 256; ++vk) same = Platform::keyFromVirtualKey(vk) == KEYMAP[vk] && same;
         check(same, "klavesy: kod v tabulce se preklada stejne jako KEYMAP");
-        check(Platform::keyFromVirtualKey(256) == Core::KEY_UNKNOWN &&
-              Platform::keyFromVirtualKey(0x141) == Core::KEY_UNKNOWN &&
-              Platform::keyFromVirtualKey(0x1FF) == Core::KEY_UNKNOWN &&
-              Platform::keyFromVirtualKey(0xFFFF) == Core::KEY_UNKNOWN,
+        check(Platform::keyFromVirtualKey(256) == Input::KEY_UNKNOWN &&
+              Platform::keyFromVirtualKey(0x141) == Input::KEY_UNKNOWN &&
+              Platform::keyFromVirtualKey(0x1FF) == Input::KEY_UNKNOWN &&
+              Platform::keyFromVirtualKey(0xFFFF) == Input::KEY_UNKNOWN,
               "klavesy: kod mimo tabulku je KEY_UNKNOWN");
     }
 
@@ -181,7 +181,7 @@ namespace {
     {
         constexpr int kTaps = 300;
 
-        Core::Keyboard k;
+        Input::Keyboard k;
         std::atomic<long long> updates{ 0 };
         std::atomic<bool> stop{ false };
         int pressesSeen = 0;
@@ -222,10 +222,10 @@ namespace {
     // ---- mys ----
     void testMouse()
     {
-        using Core::MouseButton;
+        using Input::MouseButton;
         {
             // poloha a posun
-            Core::Mouse m;
+            Input::Mouse m;
             m.update();
             check(m.x() == 0 && m.y() == 0 && m.deltaX() == 0 && m.deltaY() == 0,
                 "mys: dokud okno polohu neohlasilo, je poloha (0, 0) a posun nulovy");
@@ -261,7 +261,7 @@ namespace {
         }
         {
             // tlacitka: stejna pravidla jako klavesy
-            Core::Mouse m;
+            Input::Mouse m;
             m.setButtonState(MouseButton::Left, true);
             check(!m.isDown(MouseButton::Left), "mys: stisk tlacitka neni videt, dokud neprobehne update");
 
@@ -291,7 +291,7 @@ namespace {
         }
         {
             // ztrata fokusu: tlacitka se pusti, poloha zustava
-            Core::Mouse m;
+            Input::Mouse m;
             m.setPosition(7, 9);
             m.setButtonState(MouseButton::Middle, true);
             m.update();
@@ -303,7 +303,7 @@ namespace {
         }
         {
             // rozhlizeni: relativni pohyb, kolecko a zamceni (Funkce-14)
-            Core::Mouse m;
+            Input::Mouse m;
             m.update();
             check(m.motionX() == 0 && m.motionY() == 0 && m.wheel() == 0.0f && !m.isLocked(),
                 "mys: na zacatku zadny pohyb, kolecko ani zamceni");
@@ -340,7 +340,7 @@ namespace {
         }
         {
             // dotaz na tlacitko mimo rozsah neni chyba, jen neni nikdy stisknute
-            Core::ButtonStates<3> buttons;
+            Input::ButtonStates<3> buttons;
             buttons.set(2, true);
             buttons.update();
             check(buttons.isDown(2) && !buttons.isDown(3) && !buttons.wasPressed(3) && !buttons.wasReleased(100),
@@ -445,7 +445,7 @@ namespace {
         mutable float lastDt = 0.0f;
 
         int quitAtStep = -1;                    // ve kterem kroku hra pozada o ukonceni
-        Core::Keyboard* pressDuringUpdate = nullptr;   // klavesa A stisknuta BEHEM kroku
+        Input::Keyboard* pressDuringUpdate = nullptr;   // klavesa A stisknuta BEHEM kroku
 
         void setup(SetupContext& context, RecState& initial)
         {
@@ -466,7 +466,7 @@ namespace {
             state.keyPressed = step.input.keyboard.wasPressed(kKeyA);
             state.mouseX = step.input.mouse.x();
             state.mouseDeltaX = step.input.mouse.deltaX();
-            state.mouseDown = step.input.mouse.isDown(Core::MouseButton::Left);
+            state.mouseDown = step.input.mouse.isDown(Input::MouseButton::Left);
             if (pressDuringUpdate) pressDuringUpdate->setKeyState(kKeyA, true);
             if (state.steps == quitAtStep) step.requestQuit();
         }
@@ -528,8 +528,8 @@ namespace {
 
     struct LogicRig {
         Assets::ResourceManager resources;
-        Core::Input input;
-        Core::LogicSnapshotBuffer<RecState> states;
+        Input::InputState input;
+        Render::LogicSnapshotBuffer<RecState> states;
         RecGame game;
         Render::TextureStreaming streaming{ resources, {} };
         Host::LogicPipeline<RecGame> logic{ game, input, streaming, states };
@@ -542,7 +542,7 @@ namespace {
         }
 
         // co by ted precetlo vykreslovani; false = od minula nic noveho
-        bool read(Core::LogicSnapshot<RecState>& out)
+        bool read(Render::LogicSnapshot<RecState>& out)
         {
             if (!states.update_reader()) return false;
             out = states.get_read_buffer();
@@ -553,7 +553,7 @@ namespace {
     void testLogicStart()
     {
         LogicRig rig;
-        Core::LogicSnapshot<RecState> seen;
+        Render::LogicSnapshot<RecState> seen;
         check(!rig.read(seen), "logika: pred startem neni nic publikovano");
 
         rig.start();
@@ -571,7 +571,7 @@ namespace {
     {
         LogicRig rig;
         rig.start();
-        Core::LogicSnapshot<RecState> seen;
+        Render::LogicSnapshot<RecState> seen;
         rig.read(seen);
 
         // klavesa stisknuta pred krokem: krok ji vidi jako prave stisknutou
@@ -602,7 +602,7 @@ namespace {
     {
         LogicRig rig;
         rig.start();
-        Core::LogicSnapshot<RecState> seen;
+        Render::LogicSnapshot<RecState> seen;
         rig.read(seen);
 
         struct Mark { Core::LogicPhase phase; int updates; bool published; };
@@ -611,7 +611,7 @@ namespace {
         rig.game.quitAtStep = 1;
         rig.logic.step(0.25, 1.0, [&](Core::LogicPhase p) noexcept {
             if (count < 8) {
-                Core::LogicSnapshot<RecState> s;
+                Render::LogicSnapshot<RecState> s;
                 marks[count++] = Mark{ p, rig.game.updateCalls, rig.read(s) };
             }
         });
@@ -632,7 +632,7 @@ namespace {
         rig.start();
         rig.game.pressDuringUpdate = &rig.input.keyboard;   // stisk prijde uprostred kroku
 
-        Core::LogicSnapshot<RecState> seen;
+        Render::LogicSnapshot<RecState> seen;
         rig.logic.step(0.25, 0.25);
         rig.read(seen);
         check(!seen.state.keyDown, "logika: stisk behem kroku ten samy krok nevidi");
@@ -648,7 +648,7 @@ namespace {
     {
         LogicRig rig;
         rig.start();
-        Core::LogicSnapshot<RecState> seen;
+        Render::LogicSnapshot<RecState> seen;
 
         rig.input.mouse.setPosition(50, 10);
         rig.logic.step(0.25, 0.25);
@@ -657,7 +657,7 @@ namespace {
             "logika: krok zmrazi polohu mysi z doby pred krokem");
 
         rig.input.mouse.setPosition(80, 10);
-        rig.input.mouse.setButtonState(Core::MouseButton::Left, true);
+        rig.input.mouse.setButtonState(Input::MouseButton::Left, true);
         rig.logic.step(0.25, 0.5);
         rig.read(seen);
         check(seen.state.mouseX == 80 && seen.state.mouseDeltaX == 30 && seen.state.mouseDown,
@@ -673,7 +673,7 @@ namespace {
         LogicRig rig;
         rig.start();
         rig.game.quitAtStep = 2;
-        Core::LogicSnapshot<RecState> seen;
+        Render::LogicSnapshot<RecState> seen;
         rig.read(seen);
 
         rig.logic.step(0.25, 0.25);

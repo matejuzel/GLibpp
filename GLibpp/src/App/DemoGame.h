@@ -67,7 +67,7 @@ struct DemoGame {
 
     using Color = GLibpp::Core::Color;
     using FragmentShaderId = GLibpp::Render::FragmentShaderId;
-    using KeyMap = GLibpp::Core::KeyMap;
+    using KeyMap = GLibpp::Input::KeyMap;
     using Camera = GLibpp::Geometry::Camera;
     using MeshFactory = GLibpp::Geometry::MeshFactory;
 

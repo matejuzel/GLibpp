@@ -26,7 +26,7 @@ namespace GLibpp::Render {
     // Game musi mit:
     //
     //   Game::State
-    //     Stav sveta, ktery logika publikuje (Core::LogicSnapshot<State>).
+    //     Stav sveta, ktery logika publikuje (Render::LogicSnapshot<State>).
     //     Trivialne kopirovatelny, priraditelny a s vychozim konstruktorem;
     //     vychozi stav se kresli, dokud od logiky zadny neprisel. Mezi dvema stavy se
     //     interpoluje nekvalifikovanym volanim Slerp(starsi, novejsi, t) s

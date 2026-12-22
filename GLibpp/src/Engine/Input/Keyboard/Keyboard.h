@@ -5,10 +5,10 @@
 
 #include <cstddef>
 
-namespace GLibpp::Core {
+namespace GLibpp::Input {
 
     // Stav klavesnice pro logiku s pevnym krokem. Klavesy jsou hodnoty KeyMap
-    // (klavesy enginu, ne kody Windows - ty preklada okno, Platform/Win32/KeymapWin32.h).
+    // (klavesy enginu, ne kody Windows - ty preklada okno, Platform/Win32/Input/KeymapWin32.h).
     //
     // Okno hlasi stisky a pusteni (setKeyState, releaseAll), logika si jednou
     // na zacatku kazdeho kroku stav zmrazi (update) a pak cte (isDown,

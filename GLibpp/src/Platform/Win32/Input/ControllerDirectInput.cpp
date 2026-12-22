@@ -63,7 +63,7 @@ namespace {
         return out;
     }
 
-    // Backend pro Core::ControllerSession nad DirectInput 8. Vsechny metody
+    // Backend pro Input::ControllerSession nad DirectInput 8. Vsechny metody
     // na vlakne ovladace.
     class DirectInputBackend {
         HWND m_window;
@@ -74,7 +74,7 @@ namespace {
         IDirectInputDevice8W* m_device = nullptr;
 
         std::vector<GUID> m_found;   // instance z posledniho enumerate(), ve stejnem poradi
-        std::array<DirectInputAxisRange, Core::kControllerAxisCount> m_ranges{};
+        std::array<DirectInputAxisRange, Input::kControllerAxisCount> m_ranges{};
 
     public:
         DirectInputBackend(HWND window, bool verbose)
@@ -105,20 +105,20 @@ namespace {
 
         HANDLE deviceEvent() const noexcept { return m_deviceEvent; }
 
-        std::vector<Core::FoundController> enumerate()
+        std::vector<Input::FoundController> enumerate()
         {
             m_found.clear();
-            std::vector<Core::FoundController> result;
+            std::vector<Input::FoundController> result;
             if (!m_input) return result;
 
-            struct Context { std::vector<GUID>* guids; std::vector<Core::FoundController>* found; } context{ &m_found, &result };
+            struct Context { std::vector<GUID>* guids; std::vector<Input::FoundController>* found; } context{ &m_found, &result };
 
             auto callback = [](LPCDIDEVICEINSTANCEW instance, LPVOID data) -> BOOL {
                 auto* ctx = static_cast<Context*>(data);
                 // u HID zarizeni nese guidProduct.Data1 = MAKELONG(VID, PID)
                 const DWORD vidPid = instance->guidProduct.Data1;
-                Core::FoundController f;
-                f.id = Core::DeviceId{ static_cast<uint16_t>(LOWORD(vidPid)), static_cast<uint16_t>(HIWORD(vidPid)) };
+                Input::FoundController f;
+                f.id = Input::DeviceId{ static_cast<uint16_t>(LOWORD(vidPid)), static_cast<uint16_t>(HIWORD(vidPid)) };
                 f.name = toUtf8(instance->tszProductName);
                 ctx->guids->push_back(instance->guidInstance);
                 ctx->found->push_back(std::move(f));
@@ -172,7 +172,7 @@ namespace {
             return true;
         }
 
-        bool read(Core::ControllerReading& out)
+        bool read(Input::ControllerReading& out)
         {
             if (!m_device) return false;
 
@@ -213,7 +213,7 @@ namespace {
         {
             m_ranges = {};
 
-            for (size_t a = 0; a < Core::kControllerAxisCount; ++a) {
+            for (size_t a = 0; a < Input::kControllerAxisCount; ++a) {
                 DIDEVICEOBJECTINSTANCEW info{};
                 info.dwSize = sizeof(info);
                 if (FAILED(m_device->GetObjectInfo(&info, kJoyStateAxisOffsets[a], DIPH_BYOFFSET))) continue;
@@ -235,7 +235,7 @@ namespace {
 
         void logCapabilities()
         {
-            static constexpr const char* kAxisNames[Core::kControllerAxisCount] = { "X", "Y", "Z", "RX", "RY", "RZ", "Slider0", "Slider1" };
+            static constexpr const char* kAxisNames[Input::kControllerAxisCount] = { "X", "Y", "Z", "RX", "RY", "RZ", "Slider0", "Slider1" };
 
             DIDEVCAPS caps{};
             caps.dwSize = sizeof(caps);
@@ -243,7 +243,7 @@ namespace {
                 Core::Log::info("  os: %lu, tlacitek: %lu, POV: %lu", static_cast<unsigned long>(caps.dwAxes),
                                 static_cast<unsigned long>(caps.dwButtons), static_cast<unsigned long>(caps.dwPOVs));
             }
-            for (size_t a = 0; a < Core::kControllerAxisCount; ++a) {
+            for (size_t a = 0; a < Input::kControllerAxisCount; ++a) {
                 if (m_ranges[a].present)
                     Core::Log::info("  osa %s: rozsah %ld .. %ld", kAxisNames[a],
                                     static_cast<long>(m_ranges[a].min), static_cast<long>(m_ranges[a].max));
@@ -251,7 +251,7 @@ namespace {
         }
     };
 
-    static_assert(Core::ControllerBackend<DirectInputBackend>);
+    static_assert(Input::ControllerBackend<DirectInputBackend>);
 }
 
 // ---------------------------------------------------------------- ctecka
@@ -259,10 +259,10 @@ namespace {
 struct ControllerReaderDirectInput::Impl {
     ControllerControl& control;
     DirectInputBackend backend;
-    Core::ControllerSession<DirectInputBackend> session;
+    Input::ControllerSession<DirectInputBackend> session;
 
-    Impl(HWND window, ControllerControl& control, Core::ControllerState& out,
-         std::function<bool(Core::DeviceId)> preferred, bool verbose)
+    Impl(HWND window, ControllerControl& control, Input::ControllerState& out,
+         std::function<bool(Input::DeviceId)> preferred, bool verbose)
         : control(control)
         , backend(window, verbose)
         , session(backend, out, std::move(preferred), verbose)
@@ -270,8 +270,8 @@ struct ControllerReaderDirectInput::Impl {
     }
 };
 
-ControllerReaderDirectInput::ControllerReaderDirectInput(HWND window, ControllerControl& control, Core::ControllerState& out,
-                                                         std::function<bool(Core::DeviceId)> preferred, bool verbose)
+ControllerReaderDirectInput::ControllerReaderDirectInput(HWND window, ControllerControl& control, Input::ControllerState& out,
+                                                         std::function<bool(Input::DeviceId)> preferred, bool verbose)
     : m_impl(std::make_unique<Impl>(window, control, out, std::move(preferred), verbose))
 {
 }
@@ -285,7 +285,7 @@ void ControllerReaderDirectInput::run()
     auto now = [epoch]() { return std::chrono::duration<double>(Clock::now() - epoch).count(); };
 
     ControllerControl& control = m_impl->control;
-    using Session = Core::ControllerSession<DirectInputBackend>;
+    using Session = Input::ControllerSession<DirectInputBackend>;
 
     if (!control.wakeHandle()) throw std::runtime_error("ovladac: nepodarilo se vytvorit udalost pro probouzeni");
 
@@ -307,7 +307,7 @@ void ControllerReaderDirectInput::run()
 
         // Kdyz jsou nastavene obe udalosti, WaitForMultipleObjects vrati jen
         // prvni; udalost zarizeni je auto-reset a vybere se tady.
-        Core::ControllerEvents events;
+        Input::ControllerEvents events;
         events.deviceSignalled = (result == WAIT_OBJECT_0 + 1)
             || WaitForSingleObject(m_impl->backend.deviceEvent(), 0) == WAIT_OBJECT_0;
         events.devicesChanged = control.consumeDevicesChanged();

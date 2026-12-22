@@ -6,7 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 
-namespace GLibpp::Core {
+namespace GLibpp::Input {
 
     // Osy herniho ovladace podle HID: tri posuvne (X, Y, Z), tri otocne
     // (RX, RY, RZ) a dva posuvniky. Co ktera osa znamena (volant, plyn, ...),
@@ -166,7 +166,7 @@ namespace GLibpp::Core {
             return index < kControllerButtonCount && ((bits[index / 64] >> (index % 64)) & 1u) != 0;
         }
 
-        ZeroAllocTripleBuffer<ControllerSample> m_channel;
+        Core::ZeroAllocTripleBuffer<ControllerSample> m_channel;
 
         // jen vlakno logiky: snimek zmrazeny pro tento krok a tlacitka
         ControllerSample m_frozen;

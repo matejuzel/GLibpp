@@ -228,8 +228,8 @@ namespace {
         DeviceDIB device{ window };
         ResourceManager resources;
         SlideGame game;
-        GLibpp::Core::LogicSnapshotBuffer<SlideState> states;
-        GLibpp::Core::Input input;
+        GLibpp::Render::LogicSnapshotBuffer<SlideState> states;
+        GLibpp::Input::InputState input;
         GLibpp::Render::TextureStreaming streaming{ resources, {} };
         std::unique_ptr<GLibpp::Host::LogicPipeline<SlideGame>> logic;   // jen s withLogic
         std::unique_ptr<Pipeline> pipeline;

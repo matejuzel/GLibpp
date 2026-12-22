@@ -2,7 +2,7 @@
 
 #include <cstdint>
 
-namespace GLibpp::Core {
+namespace GLibpp::Input {
 
     // Prevody hodnot os herniho ovladace - ciste funkce bez stavu a bez
     // znalosti zarizeni.

@@ -1,7 +1,7 @@
 ﻿#pragma once
 
 #include "AssetLoader.h"
-#include "Input.h"
+#include "InputState.h"
 #include "ResourceManager.h"
 #include "TextureStreaming.h"
 
@@ -39,7 +39,7 @@ namespace GLibpp::Host {
 
         // stav vstupu zmrazeny pro tento krok: behem kroku se nemeni a hrany
         // (wasPressed, wasReleased) se vztahuji k predchozimu kroku
-        const Core::Input& input;
+        const Input::InputState& input;
 
         // streamovane textury (backlog Streaming-12): load / release obsahu
         // mist, ktera hra zaregistrovala v setup (textureRegisterStreamed).
@@ -48,7 +48,7 @@ namespace GLibpp::Host {
 
         // Vytvari ho LogicPipeline pro kazdy krok (testy her ho stavi
         // rucne); input a textures musi krok prezit. Hra ho jen dostava.
-        LogicStep(float dt, const Core::Input& input, Render::TextureStreaming& textures) noexcept
+        LogicStep(float dt, const Input::InputState& input, Render::TextureStreaming& textures) noexcept
             : dt(dt), input(input), textures(textures) {}
 
         LogicStep(const LogicStep&) = delete;

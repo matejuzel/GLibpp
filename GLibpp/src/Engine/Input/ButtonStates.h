@@ -5,7 +5,7 @@
 #include <cassert>
 #include <cstddef>
 
-namespace GLibpp::Core {
+namespace GLibpp::Input {
 
     // Stav N tlacitek pro logiku s pevnym krokem - spolecny zaklad klavesnice
     // (Keyboard) a tlacitek mysi (Mouse).

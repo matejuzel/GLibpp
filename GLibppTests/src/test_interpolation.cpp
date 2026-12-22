@@ -1,5 +1,5 @@
 ﻿// Snapshot interpolace (backlog Test-3): vyber dvojice stavu z historie a
-// vypocet alfy - Core::selectSnapshotPair, funkce vytazena z Renderer::runLoop.
+// vypocet alfy - Render::selectSnapshotPair, funkce vytazena z Renderer::runLoop.
 //
 // Testuje se KONTRAKT popsany u deklarace. Hlavni tvrzeni je jedno a da se
 // overit bez znalosti implementace: stav slozeny z vybrane dvojice a alfy
@@ -18,9 +18,9 @@
 #include <string>
 #include <vector>
 
-using GLibpp::Core::SnapshotPair;
+using GLibpp::Render::SnapshotPair;
 using GLibpp::Core::ZeroAllocStateHistory;
-using GLibpp::Core::selectSnapshotPair;
+using GLibpp::Render::selectSnapshotPair;
 
 namespace {
 

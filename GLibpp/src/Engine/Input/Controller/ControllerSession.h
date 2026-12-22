@@ -15,7 +15,7 @@
 #include <utility>
 #include <vector>
 
-namespace GLibpp::Core {
+namespace GLibpp::Input {
 
     // Herni ovladac, jak ho nasel backend pri hledani.
     struct FoundController {
@@ -172,7 +172,7 @@ namespace GLibpp::Core {
 
         void loseDevice(double now)
         {
-            Log::info("ovladac: %s ztracen", m_openName.c_str());
+            Core::Log::info("ovladac: %s ztracen", m_openName.c_str());
             closeDevice();
             m_scanAt = now + kLostRetrySeconds;
         }
@@ -204,9 +204,9 @@ namespace GLibpp::Core {
             const std::vector<FoundController> found = m_backend.enumerate();
 
             if (m_verbose) {
-                Log::info("ovladac: nalezeno zarizeni: %zu", found.size());
+                Core::Log::info("ovladac: nalezeno zarizeni: %zu", found.size());
                 for (const FoundController& f : found)
-                    Log::info("  %s %s%s", f.name.c_str(), idText(f.id).c_str(),
+                    Core::Log::info("  %s %s%s", f.name.c_str(), idText(f.id).c_str(),
                               m_preferred(f.id) ? " (ma profil)" : " (bez profilu)");
             }
 
@@ -231,11 +231,11 @@ namespace GLibpp::Core {
                     m_hasReading = false;
                     m_sample.down = {};
                     m_sample.axes = {};
-                    Log::info("ovladac: otevren %s %s%s", m_openName.c_str(), idText(m_openId).c_str(),
+                    Core::Log::info("ovladac: otevren %s %s%s", m_openName.c_str(), idText(m_openId).c_str(),
                               m_openPreferred ? "" : " (bez profilu - hra ho nepouzije)");
                     break;
                 }
-                Log::warning("ovladac: %s nejde otevrit", found[i].name.c_str());
+                Core::Log::warning("ovladac: %s nejde otevrit", found[i].name.c_str());
             }
 
             if (m_scanRetryPending) {
@@ -274,7 +274,7 @@ namespace GLibpp::Core {
 
             for (size_t a = 0; a < kControllerAxisCount; ++a) {
                 if (!m_hasReading || std::fabs(reading.axes[a] - m_loggedAxes[a]) > 0.1f) {
-                    Log::info("  osa %s: %.2f", kAxisNames[a], static_cast<double>(reading.axes[a]));
+                    Core::Log::info("  osa %s: %.2f", kAxisNames[a], static_cast<double>(reading.axes[a]));
                     m_loggedAxes[a] = reading.axes[a];
                 }
             }
@@ -282,7 +282,7 @@ namespace GLibpp::Core {
                 const uint64_t bit = uint64_t(1) << (b % 64);
                 const bool now = (reading.down[b / 64] & bit) != 0;
                 const bool before = m_hasReading && (m_sample.down[b / 64] & bit) != 0;
-                if (now != before) Log::info("  tlacitko %zu: %s", b, now ? "stisk" : "pusteni");
+                if (now != before) Core::Log::info("  tlacitko %zu: %s", b, now ? "stisk" : "pusteni");
             }
         }
 

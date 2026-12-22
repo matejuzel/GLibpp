@@ -14,7 +14,7 @@
 
 namespace GLibpp::Platform {
 
-void WindowWin32::setKeyCallback(std::function<void(Core::KeyMap, bool)> cb) noexcept
+void WindowWin32::setKeyCallback(std::function<void(Input::KeyMap, bool)> cb) noexcept
 {
     onKeyEvent = std::move(cb);
 }
@@ -44,7 +44,7 @@ void WindowWin32::setOnDevicesChangedCallback(std::function<void()> cb) noexcept
     onDevicesChanged = std::move(cb);
 }
 
-void WindowWin32::setMouseButtonCallback(std::function<void(Core::MouseButton, bool, int, int)> cb) noexcept
+void WindowWin32::setMouseButtonCallback(std::function<void(Input::MouseButton, bool, int, int)> cb) noexcept
 {
     onMouseButton = std::move(cb);
 }
@@ -127,7 +127,7 @@ void WindowWin32::freeCursor() noexcept
     if (onMouseLockChanged) onMouseLockChanged(false);
 }
 
-void WindowWin32::handleMouseButton(Core::MouseButton button, bool pressed, LPARAM lParam)
+void WindowWin32::handleMouseButton(Input::MouseButton button, bool pressed, LPARAM lParam)
 {
     const unsigned bit = 1u << static_cast<unsigned>(button);
     if (pressed)
@@ -196,13 +196,13 @@ LRESULT WindowWin32::handleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         if (raw.header.dwType == RIM_TYPEKEYBOARD)
         {
             // VKey je USHORT a zarizeni umi poslat i kod mimo tabulku (0xFF a vys)
-            const Core::KeyMap key = keyFromVirtualKey(raw.data.keyboard.VKey);
+            const Input::KeyMap key = keyFromVirtualKey(raw.data.keyboard.VKey);
             const bool isUp = (raw.data.keyboard.Flags & RI_KEY_BREAK) != 0;
 
             // ESC se zamcenym kurzorem kurzor pusti a hra ho nedostane - ani
             // jeho pusteni (enableMouseLook)
             bool swallow = false;
-            if (key == Core::KeyMap::KEY_ESC)
+            if (key == Input::KeyMap::KEY_ESC)
             {
                 const MouseLook::Escape escape = mouseLook.escape(!isUp);
                 if (escape.unlock) freeCursor();
@@ -253,13 +253,13 @@ LRESULT WindowWin32::handleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
             captureCursor();
             return 0;
         }
-        handleMouseButton(Core::MouseButton::Left, true, lParam);
+        handleMouseButton(Input::MouseButton::Left, true, lParam);
         return 0;
-    case WM_LBUTTONUP:   handleMouseButton(Core::MouseButton::Left, false, lParam); return 0;
-    case WM_RBUTTONDOWN: handleMouseButton(Core::MouseButton::Right, true, lParam); return 0;
-    case WM_RBUTTONUP:   handleMouseButton(Core::MouseButton::Right, false, lParam); return 0;
-    case WM_MBUTTONDOWN: handleMouseButton(Core::MouseButton::Middle, true, lParam); return 0;
-    case WM_MBUTTONUP:   handleMouseButton(Core::MouseButton::Middle, false, lParam); return 0;
+    case WM_LBUTTONUP:   handleMouseButton(Input::MouseButton::Left, false, lParam); return 0;
+    case WM_RBUTTONDOWN: handleMouseButton(Input::MouseButton::Right, true, lParam); return 0;
+    case WM_RBUTTONUP:   handleMouseButton(Input::MouseButton::Right, false, lParam); return 0;
+    case WM_MBUTTONDOWN: handleMouseButton(Input::MouseButton::Middle, true, lParam); return 0;
+    case WM_MBUTTONUP:   handleMouseButton(Input::MouseButton::Middle, false, lParam); return 0;
 
     case WM_MOUSEMOVE:
         if (onMouseMove) onMouseMove(mouseX(lParam), mouseY(lParam));
@@ -278,9 +278,9 @@ LRESULT WindowWin32::handleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
                 POINT cursor{};
                 GetCursorPos(&cursor);
                 ScreenToClient(hwnd, &cursor);
-                for (unsigned i = 0; i < static_cast<unsigned>(Core::MouseButton::Count); ++i)
+                for (unsigned i = 0; i < static_cast<unsigned>(Input::MouseButton::Count); ++i)
                 {
-                    if (held & (1u << i)) onMouseButton(static_cast<Core::MouseButton>(i), false, cursor.x, cursor.y);
+                    if (held & (1u << i)) onMouseButton(static_cast<Input::MouseButton>(i), false, cursor.x, cursor.y);
                 }
             }
         }

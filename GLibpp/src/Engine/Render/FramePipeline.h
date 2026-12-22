@@ -30,7 +30,7 @@ namespace GLibpp::Render {
         // poradi kroku od vytvoreni FramePipeline; prvni krok ma 1
         uint32_t frameIndex = 0;
 
-        // Neorezana alfa interpolace (Core::SnapshotPair::alphaRaw): > 1
+        // Neorezana alfa interpolace (Render::SnapshotPair::alphaRaw): > 1
         // znamena, ze dalsi stav od logiky neprisel vcas a snimek se opakuje,
         // < 0, ze vizualni cas lezi pred nejstarsim stavem v historii.
         // Dokud od logiky nic neprislo (kresli se vychozi stav hry) a s
@@ -58,8 +58,8 @@ namespace GLibpp::Render {
     public:
 
         using State = typename Game::State;
-        using Snapshot = Core::LogicSnapshot<State>;
-        using SnapshotBuffer = Core::LogicSnapshotBuffer<State>;
+        using Snapshot = Render::LogicSnapshot<State>;
+        using SnapshotBuffer = Render::LogicSnapshotBuffer<State>;
 
         // ---- ladeni snapshot interpolace ----
         // rezerva: o kolik logickych tiku se vizualni cas drzi za simulaci.
@@ -257,7 +257,7 @@ namespace GLibpp::Render {
         //     funguje triple buffer). Bez noveho stavu se historie nemeni.
         //  2. Vizualni cas = now - kInterpDelayTicks kroku logiky. Z historie
         //     vybere dva sousedni stavy kolem nej a slozi je pres Slerp
-        //     (Core::selectSnapshotPair, kontrakt je u ni): uvnitr okna
+        //     (Render::selectSnapshotPair, kontrakt je u ni): uvnitr okna
         //     historie stav odpovidajici vizualnimu casu, za nejnovejsim
         //     stavem presne nejnovejsi, pred nejstarsim presne nejstarsi.
         //     Michaji se jen stavy, ktere skutecne prisly; jediny stav se
@@ -288,7 +288,7 @@ namespace GLibpp::Render {
 
             if (history.size() > 0)
             {
-                const Core::SnapshotPair pick = Core::selectSnapshotPair(
+                const Render::SnapshotPair pick = Render::selectSnapshotPair(
                     history,
                     [](const Snapshot& s) { return s.tickTime; },
                     visualTime);

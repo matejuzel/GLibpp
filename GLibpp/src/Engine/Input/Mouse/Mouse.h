@@ -7,7 +7,7 @@
 #include <cstddef>
 #include <cstdint>
 
-namespace GLibpp::Core {
+namespace GLibpp::Input {
 
     // Stav mysi pro logiku s pevnym krokem: poloha kurzoru v okne a tlacitka.
     //

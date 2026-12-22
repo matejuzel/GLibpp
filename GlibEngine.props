@@ -34,8 +34,8 @@
   </ItemGroup>
 
   <ItemGroup Label="GlibEngineWindow" Condition="'$(GlibEngineWindow)' == 'true'">
-    <ClCompile Include="$(GlibEngineSrc)Platform\Win32\WindowWin32.cpp" />
-    <ClCompile Include="$(GlibEngineSrc)Platform\Win32\ControllerDirectInput.cpp" />
+    <ClCompile Include="$(GlibEngineSrc)Platform\Win32\Window\WindowWin32.cpp" />
+    <ClCompile Include="$(GlibEngineSrc)Platform\Win32\Input\ControllerDirectInput.cpp" />
   </ItemGroup>
 
 </Project>

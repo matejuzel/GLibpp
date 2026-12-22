@@ -7,7 +7,7 @@
 #include <cstddef>
 #include <cstdint>
 
-namespace GLibpp::Core {
+namespace GLibpp::Input {
 
     // Tlacitka volantu, ktera hra muze cist. Dalsi (D-pad, kolecko, tlacitka
     // na kulise) pribudou, az je nejaka hra bude potrebovat - kazde dostane

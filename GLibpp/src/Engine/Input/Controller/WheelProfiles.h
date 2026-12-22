@@ -5,12 +5,12 @@
 #include <array>
 #include <cstdint>
 
-namespace GLibpp::Core {
+namespace GLibpp::Input {
 
     // Profily volantu: JEDINE misto v enginu, ktere zna konkretni zarizeni.
     // Rika, ktera osa ovladace je volant a ktery pedal, kterym koncem osy je
     // pedal v klidu a ktera tlacitka jsou sloty radici paky a padla. Hra profily
-    // nevidi - cte Core::RacingWheel.
+    // nevidi - cte Input::RacingWheel.
     //
     // Hodnoty NEJSOU overene na zarizeni (backlog Funkce-6). Opravuji se tady,
     // podle vypisu pri prvnim zapojeni (Host::Settings::racingWheelLog).

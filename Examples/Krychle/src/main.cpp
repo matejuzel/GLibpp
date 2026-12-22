@@ -18,7 +18,7 @@
 //     obrazovky, vlakna a jejich priority, smycka pevneho kroku,
 //     publikovani stavu s casem kroku, vykreslovaci smycka s interpolaci,
 //     poradi startu a ukonceni. Krychle k nemu doda typ hry a nastaveni okna
-//   - stav klavesnice a mysi zmrazeny pro krok logiky (Core::Input):
+//   - stav klavesnice a mysi zmrazeny pro krok logiky (Input::InputState):
 //     klavesy, poloha kurzoru v okne a jeji posun mezi kroky, tlacitka
 //   - uloziste assetu (Assets::ResourceManager) a MeshFactory
 //   - draw list (Render::DrawList)
@@ -63,7 +63,7 @@
 #include "Vec4.h"
 #include "Quaternion.h"
 #include "Keymap.h"
-#include "Input.h"
+#include "InputState.h"
 
 namespace {
 
@@ -71,6 +71,7 @@ namespace {
     namespace Core = GLibpp::Core;
     namespace Geometry = GLibpp::Geometry;
     namespace Host = GLibpp::Host;
+    namespace Input = GLibpp::Input;
     namespace Render = GLibpp::Render;
 
     // Stav sveta: natoceni krychle a to, jestli ji uz prevzala mys.
@@ -124,10 +125,10 @@ namespace {
         // Bezi soubezne s buildDrawList, proto je const: meni jen stav.
         void update(CubeState& state, Host::LogicStep& step) const
         {
-            if (step.input.keyboard.wasPressed(Core::KeyMap::KEY_ESC)) step.requestQuit();
+            if (step.input.keyboard.wasPressed(Input::KeyMap::KEY_ESC)) step.requestQuit();
 
-            const Core::Mouse& mouse = step.input.mouse;
-            const bool pressedNow = mouse.wasPressed(Core::MouseButton::Left);
+            const Input::Mouse& mouse = step.input.mouse;
+            const bool pressedNow = mouse.wasPressed(Input::MouseButton::Left);
             if (pressedNow) state.grabbed = true;
 
             if (!state.grabbed)
@@ -138,7 +139,7 @@ namespace {
                 state.orientation.rotateY(kSpinY * step.dt);
                 state.orientation.rotateX(kSpinX * step.dt);
             }
-            else if (mouse.isDown(Core::MouseButton::Left) && !pressedNow)
+            else if (mouse.isDown(Input::MouseButton::Left) && !pressedNow)
             {
                 // V kroku, kdy tlacitko teprve stisklo, se posun nepocita:
                 // obsahuje i pohyb z doby pred stiskem. Tazeni tak na zacatku

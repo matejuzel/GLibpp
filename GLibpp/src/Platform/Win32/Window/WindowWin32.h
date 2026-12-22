@@ -56,13 +56,13 @@ class WindowWin32
 	friend LRESULT CALLBACK WindowProc(HWND, UINT, WPARAM, LPARAM); // pouziva clenske metody tridy WindowWin32 -> proto friend
 
 private:
-	std::function<void(Core::KeyMap, bool)> onKeyEvent;
+	std::function<void(Input::KeyMap, bool)> onKeyEvent;
 	std::function<void()> onClose;
 	std::function<void(uint32_t width, uint32_t height)> onResize;
 	std::function<void()> onFocusLost; // WM_KILLFOCUS - viz registerRawInputDevices
 	std::function<void()> onFocusGained; // WM_SETFOCUS
 	std::function<void()> onDevicesChanged; // WM_DEVICECHANGE (DBT_DEVNODES_CHANGED)
-	std::function<void(Core::MouseButton, bool pressed, int x, int y)> onMouseButton;
+	std::function<void(Input::MouseButton, bool pressed, int x, int y)> onMouseButton;
 	std::function<void(int x, int y)> onMouseMove;
 	std::function<void(int dx, int dy)> onMouseMotion;  // raw input, jen se zamcenym kurzorem
 	std::function<void(int delta)> onMouseWheel;        // WM_MOUSEWHEEL
@@ -73,7 +73,7 @@ private:
 	// Kdy se to stane, rozhoduje MouseLook; okno jen ovlada skutecny kurzor.
 	MouseLook mouseLook;
 
-	// tlacitka mysi, ktera okno prave drzi (bit = poradi v Core::MouseButton);
+	// tlacitka mysi, ktera okno prave drzi (bit = poradi v Input::MouseButton);
 	// dokud je nektere drzene, okno si mys "zachyti", aby pohyb a pusteni
 	// prisly i mimo jeho plochu
 	unsigned mouseButtonsDown = 0;
@@ -221,7 +221,7 @@ public:
 	// klavesy chodi jako dalsi stisky). Klavesy prichazeji pres raw input
 	// jen oknu v popredi; ESC se zamcenym kurzorem okno spolkne
 	// (enableMouseLook). Vlakno okna, nesmi blokovat; nullptr = nic.
-	void setKeyCallback(std::function<void(Core::KeyMap, bool)> cb) noexcept;
+	void setKeyCallback(std::function<void(Input::KeyMap, bool)> cb) noexcept;
 	// Callback pri zadosti o zavreni okna (krizek, Alt+F4). Kdyz je nastaven,
 	// okno se pri zadosti NEZRUSI - jen to oznami a existuje dal, dokud
 	// nezanikne objekt WindowWin32. Volany tak stihne zastavit vlakno, ktere
@@ -269,7 +269,7 @@ public:
 	// ohlasi vsechna drzena tlacitka jako pustena.
 	// Volaji se na vlakne, ktere pumpuje zpravy okna, uvnitr zpracovani zpravy -
 	// nesmi blokovat. Nastavuji se pred prvnim pollEvents; nullptr = nic.
-	void setMouseButtonCallback(std::function<void(Core::MouseButton, bool pressed, int x, int y)> cb) noexcept;
+	void setMouseButtonCallback(std::function<void(Input::MouseButton, bool pressed, int x, int y)> cb) noexcept;
 	void setMouseMoveCallback(std::function<void(int x, int y)> cb) noexcept;
 
 	// Otoceni kolecka mysi (WM_MOUSEWHEEL) v jednotkach Windows, WHEEL_DELTA
@@ -411,7 +411,7 @@ public:
 private:
 
 	bool RegisterWindowClass(HINSTANCE hInstance);
-	void handleMouseButton(Core::MouseButton button, bool pressed, LPARAM lParam);
+	void handleMouseButton(Input::MouseButton button, bool pressed, LPARAM lParam);
 	void captureCursor() noexcept;
 	void freeCursor() noexcept;
 	void clipCursorToClient() const noexcept;

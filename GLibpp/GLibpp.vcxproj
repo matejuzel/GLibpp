@@ -25,8 +25,8 @@
     <ClCompile Include="src\main.cpp" />
     <ClCompile Include="src\Math\Mtx4.cpp" />
     <ClCompile Include="src\Math\Vec4.cpp" />
-    <ClCompile Include="src\Platform\Win32\ControllerDirectInput.cpp" />
-    <ClCompile Include="src\Platform\Win32\WindowWin32.cpp" />
+    <ClCompile Include="src\Platform\Win32\Input\ControllerDirectInput.cpp" />
+    <ClCompile Include="src\Platform\Win32\Window\WindowWin32.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="src\App\App.h" />
@@ -49,25 +49,25 @@
     <ClInclude Include="src\Engine\Core\Datastruct\StableRegistry.h" />
     <ClInclude Include="src\Engine\Core\Datastruct\ZeroAllocStateHistory.h" />
     <ClInclude Include="src\Engine\Core\Datastruct\ZeroAllocTripleBuffer.h" />
-    <ClInclude Include="src\Engine\Core\Input\Controller\AxisMapping.h" />
-    <ClInclude Include="src\Engine\Core\Input\ButtonStates.h" />
-    <ClInclude Include="src\Engine\Core\Input\Controller\ControllerSession.h" />
-    <ClInclude Include="src\Engine\Core\Input\Controller\ControllerState.h" />
-    <ClInclude Include="src\Engine\Core\Input\Input.h" />
-    <ClInclude Include="src\Engine\Core\Input\Keyboard\Keyboard.h" />
-    <ClInclude Include="src\Engine\Core\Input\Keyboard\Keymap.h" />
-    <ClInclude Include="src\Engine\Core\Input\Mouse\Mouse.h" />
-    <ClInclude Include="src\Engine\Core\Input\Mouse\MouseButton.h" />
-    <ClInclude Include="src\Engine\Core\Input\Controller\RacingWheel.h" />
-    <ClInclude Include="src\Engine\Core\Input\Controller\WheelProfiles.h" />
-    <ClInclude Include="src\Engine\Core\LogicSnapshot.h" />
+    <ClInclude Include="src\Engine\Input\Controller\AxisMapping.h" />
+    <ClInclude Include="src\Engine\Input\ButtonStates.h" />
+    <ClInclude Include="src\Engine\Input\Controller\ControllerSession.h" />
+    <ClInclude Include="src\Engine\Input\Controller\ControllerState.h" />
+    <ClInclude Include="src\Engine\Input\InputState.h" />
+    <ClInclude Include="src\Engine\Input\Keyboard\Keyboard.h" />
+    <ClInclude Include="src\Engine\Input\Keyboard\Keymap.h" />
+    <ClInclude Include="src\Engine\Input\Mouse\Mouse.h" />
+    <ClInclude Include="src\Engine\Input\Mouse\MouseButton.h" />
+    <ClInclude Include="src\Engine\Input\Controller\RacingWheel.h" />
+    <ClInclude Include="src\Engine\Input\Controller\WheelProfiles.h" />
+    <ClInclude Include="src\Engine\Render\LogicSnapshot.h" />
     <ClInclude Include="src\Engine\Core\Contract.h" />
     <ClInclude Include="src\Engine\Core\Telemetry.h" />
     <ClInclude Include="src\Engine\Core\Log.h" />
     <ClInclude Include="src\Engine\Core\LogWriter.h" />
     <ClInclude Include="src\Engine\Core\RunState.h" />
     <ClInclude Include="src\Engine\Core\Utf8Path.h" />
-    <ClInclude Include="src\Engine\Core\SnapshotInterpolation.h" />
+    <ClInclude Include="src\Engine\Render\SnapshotInterpolation.h" />
     <ClInclude Include="src\Engine\Geometry\Camera.h" />
     <ClInclude Include="src\Engine\Geometry\MeshData.h" />
     <ClInclude Include="src\Engine\Geometry\MeshFactory.h" />
@@ -132,14 +132,14 @@
     <ClInclude Include="src\Math\Quaternion.h" />
     <ClInclude Include="src\Math\Vec4.h" />
     <ClInclude Include="src\Platform\Win32\ExecutableDirWin32.h" />
-    <ClInclude Include="src\Platform\Win32\MouseLook.h" />
+    <ClInclude Include="src\Platform\Win32\Window\MouseLook.h" />
     <ClInclude Include="src\Platform\Win32\CommandLineWin32.h" />
-    <ClInclude Include="src\Platform\Win32\ImageLoaderWin32.h" />
-    <ClInclude Include="src\Platform\Win32\Win32DC.h" />
-    <ClInclude Include="src\Platform\Win32\ControllerDirectInput.h" />
-    <ClInclude Include="src\Platform\Win32\DirectInputJoyState.h" />
-    <ClInclude Include="src\Platform\Win32\KeymapWin32.h" />
-    <ClInclude Include="src\Platform\Win32\WindowWin32.h" />
+    <ClInclude Include="src\Platform\Win32\Image\ImageLoaderWin32.h" />
+    <ClInclude Include="src\Platform\Win32\Window\Win32DC.h" />
+    <ClInclude Include="src\Platform\Win32\Input\ControllerDirectInput.h" />
+    <ClInclude Include="src\Platform\Win32\Input\DirectInputJoyState.h" />
+    <ClInclude Include="src\Platform\Win32\Input\KeymapWin32.h" />
+    <ClInclude Include="src\Platform\Win32\Window\WindowWin32.h" />
     <ClInclude Include="src\Engine\Core\TimeManager.h" />
   </ItemGroup>
   <!-- kontrola prekladu dema pro CUDA - jen s toolkitem. Kernely, kontroly

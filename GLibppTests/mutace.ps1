@@ -51,7 +51,7 @@ $mailbox = "$core\Datastruct\AtomicMailbox.h"
 $runState = "$core\RunState.h"
 $registry = "$core\Datastruct\StableRegistry.h"
 $handle = "$core\Datastruct\Handle.h"
-$snapshot = "$core\SnapshotInterpolation.h"
+$snapshot = "GLibpp\src\Engine\Render\SnapshotInterpolation.h"
 $submit = "GLibpp\src\Engine\Render\DrawListSubmit.h"
 $timeManager = "GLibpp\src\Engine\Core\TimeManager.h"
 $telemetry = "GLibpp\src\Engine\Core\Telemetry.h"
@@ -65,24 +65,24 @@ $bicycle = "GLibpp\src\Engine\Physics\Bicycle\BicycleModel.h"
 $car = "GLibpp\src\App\Car.h"
 $camera = "GLibpp\src\Engine\Geometry\Camera.h"
 $framePipeline = "GLibpp\src\Engine\Render\FramePipeline.h"
-$buttonStates = "$core\Input\ButtonStates.h"
-$keyboard = "$core\Input\Keyboard\Keyboard.h"
-$mouse = "$core\Input\Mouse\Mouse.h"
+$buttonStates = "GLibpp\src\Engine\Input\ButtonStates.h"
+$keyboard = "GLibpp\src\Engine\Input\Keyboard\Keyboard.h"
+$mouse = "GLibpp\src\Engine\Input\Mouse\Mouse.h"
 $objLoader = "GLibpp\src\Engine\Assets\ObjLoader.cpp"
 $glmesh = "GLibpp\src\Engine\Assets\GlmeshLoader.cpp"
 $assetLoader = "GLibpp\src\Engine\Assets\AssetLoader.h"
-$mouseLook = "GLibpp\src\Platform\Win32\MouseLook.h"
+$mouseLook = "GLibpp\src\Platform\Win32\Window\MouseLook.h"
 $spsc = "GLibpp\src\Engine\Core\Datastruct\SpscQueue.h"
 $textureStreaming = "GLibpp\src\Engine\Render\TextureStreaming.h"
 $deviceContext = "GLibpp\src\Engine\Render\DeviceContext.h"
 $texturedLit = "GLibpp\src\Engine\Render\Backend\Common\Shaders\ShaderTexturedLit.h"
 $fragmentShader = "GLibpp\src\Engine\Render\Backend\Common\Shaders\FragmentShader.h"
-$controllerState = "$core\Input\Controller\ControllerState.h"
-$axisMapping = "$core\Input\Controller\AxisMapping.h"
-$wheelProfiles = "$core\Input\Controller\WheelProfiles.h"
-$racingWheel = "$core\Input\Controller\RacingWheel.h"
-$controllerSession = "$core\Input\Controller\ControllerSession.h"
-$joyState = "GLibpp\src\Platform\Win32\DirectInputJoyState.h"
+$controllerState = "GLibpp\src\Engine\Input\Controller\ControllerState.h"
+$axisMapping = "GLibpp\src\Engine\Input\Controller\AxisMapping.h"
+$wheelProfiles = "GLibpp\src\Engine\Input\Controller\WheelProfiles.h"
+$racingWheel = "GLibpp\src\Engine\Input\Controller\RacingWheel.h"
+$controllerSession = "GLibpp\src\Engine\Input\Controller\ControllerSession.h"
+$joyState = "GLibpp\src\Platform\Win32\Input\DirectInputJoyState.h"
 $gameLogic = "GLibpp\src\Engine\Host\GameLogic.h"
 $logicPipeline = "GLibpp\src\Engine\Host\LogicPipeline.h"
 $monitorSelect = "GLibpp\src\Engine\Host\MonitorSelect.h"
@@ -111,7 +111,7 @@ $deviceBase = "GLibpp\src\Engine\Render\Backend\Common\DeviceBase.h"
 $clip = "GLibpp\src\Engine\Render\Backend\Common\ClipTriangle.h"
 $log = "GLibpp\src\Engine\Core\Log.h"
 $logWriter = "GLibpp\src\Engine\Core\LogWriter.h"
-$keymapWin32 = "GLibpp\src\Platform\Win32\KeymapWin32.h"
+$keymapWin32 = "GLibpp\src\Platform\Win32\Input\KeymapWin32.h"
 $contract = "GLibpp\src\Engine\Core\Contract.h"
 $resourceManager = "GLibpp\src\Engine\Assets\ResourceManager.h"
 
@@ -2159,7 +2159,7 @@ $mutations = @(
     @{ Name = "volant DIJOYSTATE2: chybejici osa se cte"; File = $joyState; Edits = @(
         @{ Old = ': 0.0f;
         }'
-           New = ': Core::normalizeAxis(static_cast<int32_t>(raw[a]), -32768, 32767);
+           New = ': Input::normalizeAxis(static_cast<int32_t>(raw[a]), -32768, 32767);
         }' }) },
     @{ Name = "logika: volant se pred krokem nezmrazi"; File = $logicPipeline; Edits = @(
         @{ Old = 'input.wheel.update();'
@@ -2221,22 +2221,22 @@ $mutations = @(
                 catch (...) { while (m_buffer.pop(record)) {} }
             }' }) },
     @{ Name = "klavesy: numericke plus vede na minus"; File = $keymapWin32; Edits = @(
-        @{ Old = '/* 0x6B */ Core::KEY_PLUS,'
-           New = '/* 0x6B */ Core::KEY_MINUS,' }) },
+        @{ Old = '/* 0x6B */ Input::KEY_PLUS,'
+           New = '/* 0x6B */ Input::KEY_MINUS,' }) },
 
     @{ Name = "klavesy: numericka 4 vede na 6"; File = $keymapWin32; Edits = @(
-        @{ Old = '/* 0x64 */ Core::KEY_NUM4,'
-           New = '/* 0x64 */ Core::KEY_NUM6,' }) },
+        @{ Old = '/* 0x64 */ Input::KEY_NUM4,'
+           New = '/* 0x64 */ Input::KEY_NUM6,' }) },
 
     @{ Name = "klavesy: minus z hlavni casti chybi"; File = $keymapWin32; Edits = @(
-        @{ Old = '/* 0xBD */ Core::KEY_MINUS,'
-           New = '/* 0xBD */ Core::KEY_UNKNOWN,' }) },
+        @{ Old = '/* 0xBD */ Input::KEY_MINUS,'
+           New = '/* 0xBD */ Input::KEY_UNKNOWN,' }) },
 
     @{ Name = "klavesy: Q vede na jinou klavesu"; File = $keymapWin32; Edits = @(
-        @{ Old = '/* 0x51 */ Core::KEY_Q,'
-           New = '/* 0x51 */ Core::KEY_P,' }) },
+        @{ Old = '/* 0x51 */ Input::KEY_Q,'
+           New = '/* 0x51 */ Input::KEY_P,' }) },
     @{ Name = "klavesy: kod mimo tabulku se orizne na dolni bajt"; File = $keymapWin32; Edits = @(
-        @{ Old = 'return vk < sizeof(KEYMAP) / sizeof(KEYMAP[0]) ? KEYMAP[vk] : Core::KEY_UNKNOWN;'
+        @{ Old = 'return vk < sizeof(KEYMAP) / sizeof(KEYMAP[0]) ? KEYMAP[vk] : Input::KEY_UNKNOWN;'
            New = 'return KEYMAP[vk & 0xFFu];' }) },
     # mez o jedna vedle (vk <= 256) tu mutaci nema: neprelozi se (static_assert
     # v KeymapWin32.h), takze ji hlida prekladac a skript by ji vykazal jako NEPLATNA

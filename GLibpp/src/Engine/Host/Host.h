@@ -14,7 +14,7 @@
 #include "AssetLoader.h"
 #include "ControllerDirectInput.h"
 #include "ExecutableDirWin32.h"
-#include "Input.h"
+#include "InputState.h"
 #include "Keymap.h"
 #include "Log.h"
 #include "LogWriter.h"
@@ -69,7 +69,7 @@ namespace GLibpp::Host {
         bool hideCursor = false;
 
         // Rozhlizeni mysi (backlog Funkce-14): kliknuti do okna kurzor zamkne
-        // a skryje, hra pak cte relativni pohyb mysi (Core::Mouse::motionX/Y,
+        // a skryje, hra pak cte relativni pohyb mysi (Input::Mouse::motionX/Y,
         // isLocked); ESC nebo prepnuti do jine aplikace ho pusti - ten ESC hra
         // nedostane, az dalsi. Pravidla podrobne u WindowWin32::enableMouseLook.
         bool mouseLook = false;
@@ -80,14 +80,14 @@ namespace GLibpp::Host {
         // nastaveni vykreslovaci smycky (vsync, vypisy)
         Render::RenderSettings render;
 
-        // Hra cte herni volant (Core::RacingWheel, LogicStep::input.wheel).
+        // Hra cte herni volant (Input::RacingWheel, LogicStep::input.wheel).
         // Jen tehdy hostitel spusti vlakno ovladace, ktere zarizeni hleda a
         // cte; bez nej je volant trvale neaktivni.
         bool racingWheel = false;
 
         // Vypis pro prvni zapojeni volantu: nalezena zarizeni, osy a jejich
         // rozsahy, kazda zmena tlacitka a pohyb osy (Core::Log, uroven info).
-        // Podle nej se opravuji profily (Core/Input/WheelProfiles.h).
+        // Podle nej se opravuji profily (Input/Controller/WheelProfiles.h).
         bool racingWheelLog = false;
     };
 
@@ -202,14 +202,14 @@ namespace GLibpp::Host {
     //  vlakno logiky a vlakno ovladace (Host::OwnedThread).
     //
     //  Co mezi vlakny tece:
-    //   - okno -> logika: stav klaves a mysi (Core::Keyboard, Core::Mouse) a
+    //   - okno -> logika: stav klaves a mysi (Input::Keyboard, Input::Mouse) a
     //     zadost o konec pri zavreni okna;
-    //   - ovladac -> logika: stav volantu jednim snimkem (Core::RacingWheel);
+    //   - ovladac -> logika: stav volantu jednim snimkem (Input::RacingWheel);
     //   - okno -> ovladac: popredi okna a zmena zarizeni v systemu
     //     (Platform::ControllerControl);
     //   - okno -> vykreslovani: pozadavek na zmenu velikosti;
     //   - logika -> vykreslovani: publikovany stav sveta
-    //     (Core::LogicSnapshotBuffer) a zadost o zastaveni;
+    //     (Render::LogicSnapshotBuffer) a zadost o zastaveni;
     //   - vykreslovani -> okno: obraz a zpravou text titulku;
     //   - logika -> okno: precte si jeho velikost pro Game::setup a na konci
     //     ho zadosti (bez cekani) schova.
@@ -255,7 +255,7 @@ namespace GLibpp::Host {
     // Vstup: klavesy prijima jen okno v popredi; pri ztrate fokusu se
     // vsechny "pusti", stejne jako tlacitka mysi. Mys hlasi polohu v
     // klientske plose okna; pri tazeni s drzenym tlacitkem i mimo okno.
-    // Volant je aktivni jen s oknem v popredi (Core::RacingWheel::isActive).
+    // Volant je aktivni jen s oknem v popredi (Input::RacingWheel::isActive).
     //
     // game musi prezit volani a po jeho zacatku s nim volajici nesmi hybat.
     // Game::setup a Game::update bezi na vlakne logiky, ne na volajicim.
@@ -305,11 +305,11 @@ namespace GLibpp::Host {
         detail::TextureStreamingWorker<Device> textureStreamingWorker(textureStreamer);
 
         // stav sveta: logika zapisuje, vykreslovani cte
-        Core::LogicSnapshotBuffer<State> states;
+        Render::LogicSnapshotBuffer<State> states;
 
         // vstup: klavesy a mys zapisuje vlakno okna, volant vlakno ovladace;
         // cte logika
-        Core::Input input;
+        Input::InputState input;
 
         // Smycka logiky a vykreslovani maji kazda svuj stav behu; logika
         // zastavuje vykreslovani, nikdy naopak.
@@ -340,12 +340,12 @@ namespace GLibpp::Host {
             running.stop();
         });
 
-        window.setKeyCallback([&input](Core::KeyMap key, bool pressed) {
+        window.setKeyCallback([&input](Input::KeyMap key, bool pressed) {
             input.keyboard.setKeyState(key, pressed);
         });
 
         // poloha kurzoru v klientske plose a tlacitka mysi
-        window.setMouseButtonCallback([&input](Core::MouseButton button, bool pressed, int x, int y) {
+        window.setMouseButtonCallback([&input](Input::MouseButton button, bool pressed, int x, int y) {
             input.mouse.setPosition(x, y);
             input.mouse.setButtonState(button, pressed);
         });
@@ -410,7 +410,7 @@ namespace GLibpp::Host {
                     try {
                         return std::make_unique<Platform::ControllerReaderDirectInput>(
                             window.getHwnd(), controllerControl, input.wheel.device(),
-                            [](Core::DeviceId id) { return Core::findWheelProfile(id) != nullptr; },
+                            [](Input::DeviceId id) { return Input::findWheelProfile(id) != nullptr; },
                             settings.racingWheelLog);
                     }
                     catch (const std::exception& error) { Core::Log::error("ovladac nejde spustit: %s", error.what()); throw; }

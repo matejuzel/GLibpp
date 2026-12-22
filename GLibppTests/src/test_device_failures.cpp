@@ -421,7 +421,7 @@ namespace DeviceFailuresTest {
         Bench b;
         Assets::ResourceManager resources;
         const EmptyGame game;
-        Core::LogicSnapshotBuffer<EmptyState> states;
+        Render::LogicSnapshotBuffer<EmptyState> states;
 
         fail.depthTarget = true;
         bool threw = false;
@@ -535,7 +535,7 @@ namespace DeviceFailuresTest {
         Bench b;
         Assets::ResourceManager resources;
         CountingGame game;
-        Core::LogicSnapshotBuffer<EmptyState> states;
+        Render::LogicSnapshotBuffer<EmptyState> states;
         CountingPipeline pipeline(b.device, resources, game, states, 60.0, 16, 16);
         pipeline.uploadResources();
         drainLog();

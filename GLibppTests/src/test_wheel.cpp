@@ -41,12 +41,12 @@ using GLibppTests::section;
 
 namespace {
 
-    using Core::ControllerAxis;
-    using Core::ControllerSample;
-    using Core::ControllerState;
-    using Core::DeviceId;
-    using Core::WheelButton;
-    using Core::WheelProfile;
+    using Input::ControllerAxis;
+    using Input::ControllerSample;
+    using Input::ControllerState;
+    using Input::DeviceId;
+    using Input::WheelButton;
+    using Input::WheelProfile;
 
     size_t axisIndex(ControllerAxis a) { return static_cast<size_t>(a); }
 
@@ -64,32 +64,32 @@ namespace {
     {
         section("volant: prevody os (normalizeAxis, pedalTravel)");
 
-        check(Core::normalizeAxis(-32768, -32768, 32767) == -1.0f, "normalizeAxis: minimum je -1");
-        check(Core::normalizeAxis(32767, -32768, 32767) == 1.0f, "normalizeAxis: maximum je +1");
-        check(nearlyEqual(Core::normalizeAxis(0, 0, 100), -1.0f) && nearlyEqual(Core::normalizeAxis(50, 0, 100), 0.0f)
-              && nearlyEqual(Core::normalizeAxis(75, 0, 100), 0.5f), "normalizeAxis: linearne mezi min a max (i pro rozsah 0..100)");
-        check(Core::normalizeAxis(-50000, -32768, 32767) == -1.0f && Core::normalizeAxis(50000, -32768, 32767) == 1.0f,
+        check(Input::normalizeAxis(-32768, -32768, 32767) == -1.0f, "normalizeAxis: minimum je -1");
+        check(Input::normalizeAxis(32767, -32768, 32767) == 1.0f, "normalizeAxis: maximum je +1");
+        check(nearlyEqual(Input::normalizeAxis(0, 0, 100), -1.0f) && nearlyEqual(Input::normalizeAxis(50, 0, 100), 0.0f)
+              && nearlyEqual(Input::normalizeAxis(75, 0, 100), 0.5f), "normalizeAxis: linearne mezi min a max (i pro rozsah 0..100)");
+        check(Input::normalizeAxis(-50000, -32768, 32767) == -1.0f && Input::normalizeAxis(50000, -32768, 32767) == 1.0f,
               "normalizeAxis: hodnota mimo rozsah se orizne");
-        check(Core::normalizeAxis(5, 10, 10) == 0.0f && Core::normalizeAxis(5, 20, 10) == 0.0f,
+        check(Input::normalizeAxis(5, 10, 10) == 0.0f && Input::normalizeAxis(5, 20, 10) == 0.0f,
               "normalizeAxis: neplatny rozsah (max <= min) dava 0");
 
         // pusteny pedal hlasi +1 (restAtMax)
-        check(Core::pedalTravel(1.0f, true) == 0.0f, "pedal (klid na +1): pusteny = 0");
-        check(Core::pedalTravel(-1.0f, true) == 1.0f, "pedal (klid na +1): seslapnuty = 1");
-        check(Core::pedalTravel(-1.0f, false) == 0.0f && Core::pedalTravel(1.0f, false) == 1.0f,
+        check(Input::pedalTravel(1.0f, true) == 0.0f, "pedal (klid na +1): pusteny = 0");
+        check(Input::pedalTravel(-1.0f, true) == 1.0f, "pedal (klid na +1): seslapnuty = 1");
+        check(Input::pedalTravel(-1.0f, false) == 0.0f && Input::pedalTravel(1.0f, false) == 1.0f,
               "pedal (klid na -1): pusteny = 0, seslapnuty = 1");
 
         // zdvih 2 % (pod pasmem 3 %) -> 0; zdvih 99 % (nad 98 %) -> 1
-        check(Core::pedalTravel(0.96f, true) == 0.0f, "pedal: chveni v klidovem pasmu (2 % zdvihu) dava presne 0");
-        check(Core::pedalTravel(-0.98f, true) == 1.0f, "pedal: posledni 2 % zdvihu davaji presne 1");
-        check(Core::pedalTravel(-0.94f, true) < 1.0f, "pedal: 97 % zdvihu jeste neni plne seslapnuti");
+        check(Input::pedalTravel(0.96f, true) == 0.0f, "pedal: chveni v klidovem pasmu (2 % zdvihu) dava presne 0");
+        check(Input::pedalTravel(-0.98f, true) == 1.0f, "pedal: posledni 2 % zdvihu davaji presne 1");
+        check(Input::pedalTravel(-0.94f, true) < 1.0f, "pedal: 97 % zdvihu jeste neni plne seslapnuti");
 
         // pul zdvihu: (0.5 - 0.03) / 0.95
-        check(nearlyEqual(Core::pedalTravel(0.0f, true), 0.47f / 0.95f), "pedal: mezi pasmy linearne roztazeno (pul zdvihu = 0,4947)");
-        check(nearlyEqual(Core::pedalTravel(0.0f, false), 0.47f / 0.95f), "pedal: totez pro klid na -1");
+        check(nearlyEqual(Input::pedalTravel(0.0f, true), 0.47f / 0.95f), "pedal: mezi pasmy linearne roztazeno (pul zdvihu = 0,4947)");
+        check(nearlyEqual(Input::pedalTravel(0.0f, false), 0.47f / 0.95f), "pedal: totez pro klid na -1");
 
-        check(Core::pedalTravel(3.0f, true) == 0.0f && Core::pedalTravel(-3.0f, true) == 1.0f, "pedal: osa mimo -1..1 se orizne");
-        check(Core::pedalTravel(std::numeric_limits<float>::quiet_NaN(), true) == 0.0f, "pedal: NaN je pusteny pedal");
+        check(Input::pedalTravel(3.0f, true) == 0.0f && Input::pedalTravel(-3.0f, true) == 1.0f, "pedal: osa mimo -1..1 se orizne");
+        check(Input::pedalTravel(std::numeric_limits<float>::quiet_NaN(), true) == 0.0f, "pedal: NaN je pusteny pedal");
     }
 
     // ---------------------------------------------------------------- 1) prenos
@@ -237,11 +237,11 @@ namespace {
         section("volant: profily zarizeni (data)");
 
         std::set<uint32_t> ids;
-        for (const WheelProfile& p : Core::kWheelProfiles) {
+        for (const WheelProfile& p : Input::kWheelProfiles) {
             const std::string name = p.name;
             ids.insert((uint32_t(p.id.vendor) << 16) | p.id.product);
 
-            check(Core::findWheelProfile(p.id) == &p, name + ": findWheelProfile najde tento profil");
+            check(Input::findWheelProfile(p.id) == &p, name + ": findWheelProfile najde tento profil");
 
             const std::set<ControllerAxis> axes = { p.steering, p.throttle.axis, p.brake.axis, p.clutch.axis };
             check(axes.size() == 4, name + ": volant a tri pedaly jsou ctyri ruzne osy");
@@ -250,17 +250,17 @@ namespace {
             buttons.insert(p.shiftUp);
             buttons.insert(p.shiftDown);
             check(buttons.size() == p.gearButtons.size() + 2, name + ": sloty kulisy a padla jsou ruzna tlacitka");
-            check(*buttons.rbegin() < Core::kControllerButtonCount, name + ": vsechna tlacitka jsou v rozsahu ovladace");
+            check(*buttons.rbegin() < Input::kControllerButtonCount, name + ": vsechna tlacitka jsou v rozsahu ovladace");
         }
-        check(ids.size() == Core::kWheelProfiles.size(), "profily: kazdy ma jine ID zarizeni");
-        check(Core::findWheelProfile(DeviceId{ 0x046D, 0xC294 }) == nullptr, "profily: rezim kompatibility (C294) profil nema");
-        check(Core::findWheelProfile(DeviceId{}) == nullptr, "profily: zadne zarizeni ({0,0}) profil nema");
+        check(ids.size() == Input::kWheelProfiles.size(), "profily: kazdy ma jine ID zarizeni");
+        check(Input::findWheelProfile(DeviceId{ 0x046D, 0xC294 }) == nullptr, "profily: rezim kompatibility (C294) profil nema");
+        check(Input::findWheelProfile(DeviceId{}) == nullptr, "profily: zadne zarizeni ({0,0}) profil nema");
     }
 
     // ---------------------------------------------------------------- 3) volant
 
     // osa pedalu pro zadany zdvih (0..1) podle profilu
-    float pedalAxisValue(const Core::PedalAxis& pedal, float travel)
+    float pedalAxisValue(const Input::PedalAxis& pedal, float travel)
     {
         return pedal.restAtMax ? 1.0f - 2.0f * travel : 2.0f * travel - 1.0f;
     }
@@ -275,7 +275,7 @@ namespace {
         return s;
     }
 
-    bool isNeutral(const Core::RacingWheel& w)
+    bool isNeutral(const Input::RacingWheel& w)
     {
         return !w.isActive() && w.steering() == 0.0f && w.throttle() == 0.0f && w.brake() == 0.0f
             && w.clutch() == 0.0f && w.gear() == 0
@@ -288,13 +288,13 @@ namespace {
         section("volant: RacingWheel pro hru");
 
         {
-            Core::RacingWheel w;
+            Input::RacingWheel w;
             w.update();
             check(isNeutral(w), "volant: bez zarizeni neaktivni a vsechny hodnoty klidove");
         }
         {
             // nezname zarizeni s pohnutymi osami a stisknutymi tlacitky
-            Core::RacingWheel w;
+            Input::RacingWheel w;
             ControllerSample s = readableSample(1, DeviceId{ 0x1234, 0x5678 });
             for (float& a : s.axes) a = -0.7f;
             std::array<uint64_t, 2> all{ ~uint64_t(0), ~uint64_t(0) };
@@ -304,10 +304,10 @@ namespace {
             check(isNeutral(w), "volant: zarizeni bez profilu je neaktivni a nic nehlasi");
         }
 
-        for (const WheelProfile& p : Core::kWheelProfiles) {
+        for (const WheelProfile& p : Input::kWheelProfiles) {
             const std::string name = std::string("volant (") + p.name + "): ";
 
-            Core::RacingWheel w;
+            Input::RacingWheel w;
             ControllerSample s = wheelAtRest(p, 1);
             w.device().publish(s);
             w.update();
@@ -371,7 +371,7 @@ namespace {
             }
             {
                 // padlo drzene ve chvili aktivace (navrat okna do popredi)
-                Core::RacingWheel v;
+                Input::RacingWheel v;
                 ControllerSample g = wheelAtRest(p, 5);
                 setButton(g, p.shiftUp, true);
                 v.device().publish(g);
@@ -400,8 +400,8 @@ namespace {
     const DeviceId kOtherWheelId{ 0x046D, 0xC29B };
 
     struct FakeBackend {
-        std::vector<Core::FoundController> attached;   // co je prave pripojeno
-        std::vector<Core::FoundController> lastFound;
+        std::vector<Input::FoundController> attached;   // co je prave pripojeno
+        std::vector<Input::FoundController> lastFound;
         std::set<uint32_t> unopenable;                 // ID, ktera nejde otevrit
         int enumerateCalls = 0;
         int openCount = 0;                             // kolik je prave otevreno
@@ -409,11 +409,11 @@ namespace {
         int opens = 0;                                 // kolikrat se otevrelo
         DeviceId openId;
         bool lose = false;                             // dalsi read selze
-        Core::ControllerReading next;
+        Input::ControllerReading next;
 
         static uint32_t key(DeviceId id) { return (uint32_t(id.vendor) << 16) | id.product; }
 
-        std::vector<Core::FoundController> enumerate() { ++enumerateCalls; lastFound = attached; return lastFound; }
+        std::vector<Input::FoundController> enumerate() { ++enumerateCalls; lastFound = attached; return lastFound; }
         bool open(size_t i) {
             if (i >= lastFound.size() || unopenable.count(key(lastFound[i].id))) return false;
             ++openCount;
@@ -422,11 +422,11 @@ namespace {
             openId = lastFound[i].id;
             return true;
         }
-        bool read(Core::ControllerReading& out) {
+        bool read(Input::ControllerReading& out) {
             if (openCount == 0) return false;
             if (lose) { lose = false; return false; }
             bool attachedNow = false;                  // odpojene zarizeni cteni odmitne
-            for (const Core::FoundController& f : attached) attachedNow = attachedNow || f.id == openId;
+            for (const Input::FoundController& f : attached) attachedNow = attachedNow || f.id == openId;
             if (!attachedNow) return false;
             out = next;
             return true;
@@ -434,22 +434,22 @@ namespace {
         void close() { if (openCount > 0) --openCount; openId = DeviceId{}; }
     };
 
-    static_assert(Core::ControllerBackend<FakeBackend>);
+    static_assert(Input::ControllerBackend<FakeBackend>);
 
     bool preferWheel(DeviceId id) { return id == kWheelId || id == kOtherWheelId; }
 
     struct SessionRig {
         FakeBackend backend;
         ControllerState out;
-        Core::ControllerSession<FakeBackend> session{ backend, out, preferWheel, true };
+        Input::ControllerSession<FakeBackend> session{ backend, out, preferWheel, true };
 
         // co by videla logika
         ControllerState& freeze() { out.update(); return out; }
     };
 
-    Core::ControllerEvents events(bool signalled, bool focused, bool changed = false)
+    Input::ControllerEvents events(bool signalled, bool focused, bool changed = false)
     {
-        Core::ControllerEvents e;
+        Input::ControllerEvents e;
         e.deviceSignalled = signalled;
         e.focused = focused;
         e.devicesChanged = changed;
@@ -459,7 +459,7 @@ namespace {
     void testSession()
     {
         section("volant: zivotni cyklus zarizeni (ControllerSession)");
-        using Session = Core::ControllerSession<FakeBackend>;
+        using Session = Input::ControllerSession<FakeBackend>;
 
         {
             SessionRig r;
@@ -586,7 +586,7 @@ namespace {
             SessionRig r;
             bool allLater = true;
             double t = 0.0;
-            auto step = [&](double at, Core::ControllerEvents e) {
+            auto step = [&](double at, Input::ControllerEvents e) {
                 t = at;
                 const double next = r.session.tick(t, e);
                 allLater = allLater && (next == Session::kNever || next > t);
@@ -648,7 +648,7 @@ namespace {
             backend.attached = { { kWheelId, "volant" } };
             ControllerState out;
             {
-                Core::ControllerSession<FakeBackend> session(backend, out, preferWheel, false);
+                Input::ControllerSession<FakeBackend> session(backend, out, preferWheel, false);
                 session.start(0.0, true);
                 session.tick(0.1, events(true, true));
                 out.update();
@@ -679,7 +679,7 @@ namespace {
     {
         section("volant: prevod DIJOYSTATE2 (platforma)");
 
-        std::array<Platform::DirectInputAxisRange, Core::kControllerAxisCount> ranges{};
+        std::array<Platform::DirectInputAxisRange, Input::kControllerAxisCount> ranges{};
         ranges[axisIndex(ControllerAxis::X)] = { true, -32768, 32767 };
         ranges[axisIndex(ControllerAxis::Z)] = { true, 0, 255 };
         ranges[axisIndex(ControllerAxis::Slider0)] = { true, 0, 1023 };
@@ -693,7 +693,7 @@ namespace {
         js.rgbButtons[5] = 0x7F; // bez horniho bitu = pustene
         js.rgbButtons[127] = 0xFF;
 
-        const Core::ControllerReading r = Platform::readingFromJoyState(js, ranges);
+        const Input::ControllerReading r = Platform::readingFromJoyState(js, ranges);
         check(r.axes[axisIndex(ControllerAxis::X)] == -1.0f && r.axes[axisIndex(ControllerAxis::Z)] == 1.0f
               && r.axes[axisIndex(ControllerAxis::Slider0)] == -1.0f, "DIJOYSTATE2: osy podle sveho rozsahu na -1..1 (X, Z, Slider0)");
         check(r.axes[axisIndex(ControllerAxis::Y)] == 0.0f, "DIJOYSTATE2: osa, kterou zarizeni nema, je 0");
@@ -719,8 +719,8 @@ namespace {
     {
         section("volant: krok logiky volant zmrazi");
 
-        Core::Input input;
-        Core::LogicSnapshotBuffer<WheelState> states;
+        Input::InputState input;
+        Render::LogicSnapshotBuffer<WheelState> states;
         WheelGame game;
         Assets::ResourceManager resources;
         Assets::AssetLoader assets(resources, {}, {});
@@ -729,7 +729,7 @@ namespace {
         Host::LogicPipeline<WheelGame> logic{ game, input, streaming, states };
         logic.start(context);
 
-        const WheelProfile& p = Core::kWheelProfiles[0];
+        const WheelProfile& p = Input::kWheelProfiles[0];
         ControllerSample s = wheelAtRest(p, 1);
         s.axes[axisIndex(p.steering)] = 0.25f;
         input.wheel.device().publish(s);

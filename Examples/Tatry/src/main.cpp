@@ -58,7 +58,7 @@
 // CO SLO POUZIT TAK, JAK TO JE
 // ---------------------------------------------------------------------------
 //   - hostitel (Host::runWithBackend) vcetne rozhlizeni mysi
-//     (Settings::mouseLook, Funkce-14) a kolecka (Core::Mouse)
+//     (Settings::mouseLook, Funkce-14) a kolecka (Input::Mouse)
 //   - nacitani ze souboru (SetupContext::assets, Registr-5): binarni site
 //     .glmesh (Streaming-6), jinak .obj s texturovacimi souradnicemi (vt,
 //     Funkce-13), a JPEG
@@ -108,7 +108,7 @@
 #include "Mtx4.h"
 #include "Vec4.h"
 #include "Keymap.h"
-#include "Input.h"
+#include "InputState.h"
 #include "Log.h"
 #include "CommandLineWin32.h"
 #include "Utf8Path.h"
@@ -119,6 +119,7 @@ namespace {
     namespace Core = GLibpp::Core;
     namespace Geometry = GLibpp::Geometry;
     namespace Host = GLibpp::Host;
+    namespace Input = GLibpp::Input;
     namespace Platform = GLibpp::Platform;
     namespace Render = GLibpp::Render;
 
@@ -540,21 +541,21 @@ namespace {
         // dojezdem, kolecko meni zakladni rychlost.
         void update(FlightState& s, Host::LogicStep& step) const
         {
-            const Core::Keyboard& keys = step.input.keyboard;
-            const Core::Mouse& mouse = step.input.mouse;
+            const Input::Keyboard& keys = step.input.keyboard;
+            const Input::Mouse& mouse = step.input.mouse;
 
-            if (keys.wasPressed(Core::KeyMap::KEY_ESC)) step.requestQuit();
+            if (keys.wasPressed(Input::KeyMap::KEY_ESC)) step.requestQuit();
 
             // cas dne
-            if (keys.wasPressed(Core::KeyMap::KEY_T)) s.timePaused = !s.timePaused;
-            if (keys.wasPressed(Core::KeyMap::KEY_L))
+            if (keys.wasPressed(Input::KeyMap::KEY_T)) s.timePaused = !s.timePaused;
+            if (keys.wasPressed(Input::KeyMap::KEY_L))
                 s.qualityView = !s.qualityView;
 
             // rucni posun casu: zaroven cas zastavi
             const double before = s.timeHours;
             bool timeKeyDown = false;
-            for (const auto& [a, b, sign] : { std::tuple{ Core::KeyMap::KEY_NUM4, Core::KeyMap::KEY_LEFT, -1.0 },
-                                              std::tuple{ Core::KeyMap::KEY_NUM6, Core::KeyMap::KEY_RIGHT, 1.0 } }) {
+            for (const auto& [a, b, sign] : { std::tuple{ Input::KeyMap::KEY_NUM4, Input::KeyMap::KEY_LEFT, -1.0 },
+                                              std::tuple{ Input::KeyMap::KEY_NUM6, Input::KeyMap::KEY_RIGHT, 1.0 } }) {
                 if (keys.wasPressed(a) || keys.wasPressed(b)) {
                     s.timeHours += sign * (10.0 / 60.0);               // stisk: 10 minut
                     s.timePaused = true;
@@ -566,8 +567,8 @@ namespace {
                 timeKeyDown = timeKeyDown || keys.isDown(a) || keys.isDown(b);
             }
             s.timeKeyHeld = timeKeyDown ? s.timeKeyHeld + step.dt : 0.0f;
-            if (keys.wasPressed(Core::KeyMap::KEY_O)) s.hoursPerSecond = std::max(s.hoursPerSecond * 0.5f, 1.0f / 3600.0f);
-            if (keys.wasPressed(Core::KeyMap::KEY_P)) s.hoursPerSecond = std::min(s.hoursPerSecond * 2.0f, 2.0f);
+            if (keys.wasPressed(Input::KeyMap::KEY_O)) s.hoursPerSecond = std::max(s.hoursPerSecond * 0.5f, 1.0f / 3600.0f);
+            if (keys.wasPressed(Input::KeyMap::KEY_P)) s.hoursPerSecond = std::min(s.hoursPerSecond * 2.0f, 2.0f);
             if (!s.timePaused) s.timeHours += double(s.hoursPerSecond) * double(step.dt);
             if (std::floor(s.timeHours) != std::floor(before)) {
                 const SunPosition sun = sunPosition(kLatitudeDeg, dayOfYear, s.timeHours);
@@ -587,7 +588,7 @@ namespace {
             // zakladni rychlost: kolecko, + a -
             float speedFactor = std::pow(1.25f, mouse.wheel());
             bool speedKeyDown = false;
-            for (const auto& [key, sign] : { std::pair{ Core::KeyMap::KEY_PLUS, 1.0f }, std::pair{ Core::KeyMap::KEY_MINUS, -1.0f } }) {
+            for (const auto& [key, sign] : { std::pair{ Input::KeyMap::KEY_PLUS, 1.0f }, std::pair{ Input::KeyMap::KEY_MINUS, -1.0f } }) {
                 if (keys.wasPressed(key)) {
                     speedFactor *= std::pow(1.25f, sign);                                   // stisk: o krok
                     s.speedKeyHeld = 0.0f;
@@ -603,16 +604,16 @@ namespace {
             const Vec4 fwd = forwardOf(s.yaw, s.pitch);
             const Vec4 right = rightOf(s.yaw);
             Vec4 dir(0.0f, 0.0f, 0.0f, 0.0f);
-            if (keys.isDown(Core::KeyMap::KEY_W)) dir = dir + fwd;
-            if (keys.isDown(Core::KeyMap::KEY_S)) dir = dir - fwd;
-            if (keys.isDown(Core::KeyMap::KEY_D)) dir = dir + right;
-            if (keys.isDown(Core::KeyMap::KEY_A)) dir = dir - right;
-            if (keys.isDown(Core::KeyMap::KEY_E) || keys.isDown(Core::KeyMap::KEY_SPACE)) dir = dir + Vec4(0.0f, 1.0f, 0.0f, 0.0f);
-            if (keys.isDown(Core::KeyMap::KEY_Q)) dir = dir - Vec4(0.0f, 1.0f, 0.0f, 0.0f);
+            if (keys.isDown(Input::KeyMap::KEY_W)) dir = dir + fwd;
+            if (keys.isDown(Input::KeyMap::KEY_S)) dir = dir - fwd;
+            if (keys.isDown(Input::KeyMap::KEY_D)) dir = dir + right;
+            if (keys.isDown(Input::KeyMap::KEY_A)) dir = dir - right;
+            if (keys.isDown(Input::KeyMap::KEY_E) || keys.isDown(Input::KeyMap::KEY_SPACE)) dir = dir + Vec4(0.0f, 1.0f, 0.0f, 0.0f);
+            if (keys.isDown(Input::KeyMap::KEY_Q)) dir = dir - Vec4(0.0f, 1.0f, 0.0f, 0.0f);
 
             float speed = s.baseSpeed;
-            if (keys.isDown(Core::KeyMap::KEY_SHIFT)) speed *= 4.0f;
-            if (keys.isDown(Core::KeyMap::KEY_CTRL)) speed *= 0.25f;
+            if (keys.isDown(Input::KeyMap::KEY_SHIFT)) speed *= 4.0f;
+            if (keys.isDown(Input::KeyMap::KEY_CTRL)) speed *= 0.25f;
 
             const float len = dir.length();
             const Vec4 target = (len > 1e-4f) ? dir * (speed / len) : Vec4(0.0f, 0.0f, 0.0f, 0.0f);
