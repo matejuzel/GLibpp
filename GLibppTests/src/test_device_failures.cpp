@@ -163,7 +163,7 @@ namespace DeviceFailuresTest {
 
         bool targetIsValidImpl(TargetHandle h) const noexcept { return targets.isValid(h); }
 
-        void drawMeshImpl(const Context&, Assets::MeshHandle, const Mtx4&, const Render::Color&, bool)
+        void drawMeshImpl(const Context&, Assets::MeshHandle, const Mtx4&, const Core::Color&, bool)
         {
             if (shouldFail(fail.draw, fail.drawsLeft)) throwFailure("testovaci selhani kresleni");
             ++drawnMeshes;
@@ -220,7 +220,7 @@ namespace DeviceFailuresTest {
         void buildDrawList(Render::DrawList& out, const EmptyState&, const Render::FrameInfo&) const
         {
             if (unknownTarget) out.setFramebuffer(FailingDevice::TargetHandle{ 40, 0 });
-            for (int i = 0; i < commands; ++i) out.clear(Render::Color::Black());
+            for (int i = 0; i < commands; ++i) out.clear(Core::Color::Black());
         }
     };
 
@@ -516,12 +516,12 @@ namespace DeviceFailuresTest {
         // CRT pri uvolneni (proces by skoncil).
         {
             Render::DrawList list{ 2 };
-            list.clear(Render::Color::Black());
+            list.clear(Core::Color::Black());
             list.setShader(Render::FragmentShaderId::Solid);
             list.drawAxis(Mtx4::Identity());
             check(list.size() == 2,
                 "draw list: prvni command navic se nezapise (velikost zustane)");
-            list.clear(Render::Color::White());
+            list.clear(Core::Color::White());
             const bool kept = list.size() == 2
                 && list.begin()[0].kind == Render::DrawList::Kind::Clear
                 && list.begin()[1].kind == Render::DrawList::Kind::SetShader;

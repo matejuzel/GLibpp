@@ -3,7 +3,7 @@
 #include <cstdint>
 #include <algorithm>
 
-namespace GLibpp::Render {
+namespace GLibpp::Core {
 
 // Barva RGBA po 8 bitech (0..255 na slozku), a = nepruhlednost (255 = plna).
 // Pruhlednost se zatim nepouziva: s obsahem targetu se nic nemicha.

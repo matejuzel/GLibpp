@@ -36,7 +36,7 @@ using namespace GLibpp;
 using Assets::MeshInstanceHandle;
 using Assets::TextureHandle;
 using GLibppTests::check;
-using Render::Color;
+using Core::Color;
 using Render::FragmentShaderId;
 using Render::Viewport;
 

@@ -120,18 +120,18 @@ namespace GLibpp::Assets {
         // instance musi ukazovat na platny mesh
         MeshInstanceHandle meshInstanceRegister(MeshHandle mesh,
                                                 const Mtx4& localTransform = Mtx4::Identity(),
-                                                Render::Color color = Render::Color::Grayscale(0.3f),
+                                                Core::Color color = Core::Color::Grayscale(0.3f),
                                                 bool wireframe = false)
         {
             if (rejected(isFrozen(), Misuse::AfterFreeze, "meshInstanceRegister")) return MESH_INSTANCE_HANDLE_INVALID;
             if (rejected(!meshes.isValid(mesh), Misuse::InstanceOfInvalidMesh, "meshInstanceRegister")) return MESH_INSTANCE_HANDLE_INVALID;
-            return instances.add(Geometry::MeshInstance{ mesh, localTransform, color, wireframe });
+            return instances.add(Assets::MeshInstance{ mesh, localTransform, color, wireframe });
         }
 
         // Instance (mesh, lokalni transformace, barva, dratovy rezim); handle
         // musi byt platny (viz uvod tridy). MeshData, na ktery instance ukazuje,
         // uz platny byt nemusi (meshRemove, Stabilita-9).
-        const Geometry::MeshInstance& meshInstanceGet(MeshInstanceHandle h) const
+        const Assets::MeshInstance& meshInstanceGet(MeshInstanceHandle h) const
         {
             return instances.get(h);
         }
@@ -282,7 +282,7 @@ namespace GLibpp::Assets {
 
         Core::StableRegistry<Geometry::MeshData> meshes;
         std::vector<Geometry::MeshBounds> meshBoundsByIndex;   // podle indexu handlu meshe
-        Core::StableRegistry<Geometry::MeshInstance> instances;
+        Core::StableRegistry<Assets::MeshInstance> instances;
         Core::StableRegistry<TextureData> textures;
 
         // streamovana mista, indexovana indexem handlu (self rozlisuje generaci)

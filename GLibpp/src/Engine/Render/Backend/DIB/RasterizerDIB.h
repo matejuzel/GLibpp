@@ -290,7 +290,7 @@ namespace GLibpp::Render {
                 0.0f, 0.0f, 1.0f,
                 0.0f, 0.0f, 1.0f,
                 0.0f, 0.0f, 0.0f,   // normala - ShaderSolid ji nepouziva
-                Color(color),
+                Core::Color(color),
                 wireframe
             };
             // uniformy z rozmeru targetu (descriptor garantuje >= 1), bez textury

@@ -18,7 +18,7 @@
 
 #include "TestRunner.h"
 
-using GLibpp::Render::Color;
+using GLibpp::Core::Color;
 using GLibpp::Render::DeviceTargetDIB;
 using GLibpp::Render::FragmentShaderId;
 using GLibpp::Render::PixelInput;

@@ -112,7 +112,7 @@ namespace {
         void setup(Host::SetupContext& context, CubeState& /*initial*/)
         {
             const Assets::MeshHandle mesh = context.resources.meshRegister(Geometry::MeshFactory::CreateCube(2.0f));
-            cube = context.resources.meshInstanceRegister(mesh, Mtx4::Identity(), Render::Color(200, 120, 40), false);
+            cube = context.resources.meshInstanceRegister(mesh, Mtx4::Identity(), Core::Color(200, 120, 40), false);
         }
 
         // Jeden krok logiky (pevny krok step.dt sekund).
@@ -172,7 +172,7 @@ namespace {
             out.setView(camera.calculateViewMatrix());
             out.setProjection(Mtx4::Perspective(camera.fovRad, frame.viewport.computeAspectRatio(), camera.nearZ, camera.farZ));
             out.setViewport(frame.viewport);
-            out.clear(Render::Color(24, 28, 40));
+            out.clear(Core::Color(24, 28, 40));
 
             const Mtx4 world = state.orientation.toMatrix();
 

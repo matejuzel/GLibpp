@@ -30,6 +30,9 @@ jobs:
       - name: Vzory umyslnych chyb odpovidaji kodu
         if: matrix.configuration == 'Debug'
         run: powershell -NoProfile -ExecutionPolicy Bypass -File GLibppTests\mutace.ps1 -Check
+      - name: Zavislosti casti enginu bez kruhu
+        if: matrix.configuration == 'Debug'
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File docs\schema\zavislosti.ps1
       - name: Skutecne a rozdilove obrazky po neuspechu
         if: failure()
         uses: actions/upload-artifact@v4

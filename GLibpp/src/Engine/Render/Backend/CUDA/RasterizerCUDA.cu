@@ -803,7 +803,7 @@ namespace GLibpp::Render {
                 s.u[1], s.v[1], s.iw[1],
                 s.u[2], s.v[2], s.iw[2],
                 s.nx, s.ny, s.nz,
-                Color(e.colorARGB),   // barva je udaj radku (instance)
+                Core::Color(e.colorARGB),   // barva je udaj radku (instance)
                 false
             };
             const ShaderUniforms uni = uniformsOf(p, e);
@@ -879,7 +879,7 @@ namespace GLibpp::Render {
                                 s.u[1], s.v[1], s.iw[1],
                                 s.u[2], s.v[2], s.iw[2],
                                 s.nx, s.ny, s.nz,
-                                Color(entry.colorARGB),   // barva je udaj radku (instance)
+                                Core::Color(entry.colorARGB),   // barva je udaj radku (instance)
                                 false
                             };
                             triCtx = Shader::setup(tri, uni);
@@ -987,7 +987,7 @@ namespace GLibpp::Render {
                     e.uvs[2 * ib], e.uvs[2 * ib + 1], p.invW[gb],
                     e.uvs[2 * ic], e.uvs[2 * ic + 1], p.invW[gc],
                     Nx, Ny, Nz,
-                    Color(drawColor),
+                    Core::Color(drawColor),
                     true
                 };
 

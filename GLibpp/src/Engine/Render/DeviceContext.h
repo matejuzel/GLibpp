@@ -110,7 +110,7 @@ namespace GLibpp::Render {
     public:
 
         // barva pro clear (command Clear); vychozi nepruhledna cerna
-        Color clearColor = { 0,0,0,255 };
+        Core::Color clearColor = { 0,0,0,255 };
 
         // poradove cislo snimku, ktery kontext kresli (FramePipeline ho
         // nastavi pred prehranim draw listu; zarizeni z nej nic nevyvozuje)

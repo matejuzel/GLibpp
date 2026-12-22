@@ -37,7 +37,7 @@ using namespace GLibpp;
 using Assets::MeshHandle;
 using Assets::MeshInstanceHandle;
 using Assets::TextureHandle;
-using Render::Color;
+using Core::Color;
 using Render::FragmentShaderId;
 using Render::MeshDrawItem;
 using Render::Viewport;
@@ -447,7 +447,7 @@ namespace {
 
             if (!world.res.meshInstanceIsValid(h)) { ++segment; return; }
 
-            const Geometry::MeshInstance& inst = world.res.meshInstanceGet(h);
+            const Assets::MeshInstance& inst = world.res.meshInstanceGet(h);
             Event e;
             e.type = Event::Type::Draw;
             e.mesh = inst.mesh; e.wired = inst.wireframe;

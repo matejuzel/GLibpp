@@ -42,7 +42,7 @@ namespace GLibpp::Render {
 
             const float I = uni.ambient + dotNL * (kDiffuse - uni.ambient);
 
-            return { Color(
+            return { Core::Color(
                 uint8_t(tri.color.r * I),
                 uint8_t(tri.color.g * I),
                 uint8_t(tri.color.b * I),

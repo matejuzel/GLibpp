@@ -1,6 +1,7 @@
 ﻿#pragma once
 
 #include "FramePipeline.h"
+#include "FrameStats.h"
 #include "Telemetry.h"
 #include "TextureStreaming.h"
 #include "WindowWin32.h"

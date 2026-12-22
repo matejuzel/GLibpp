@@ -191,7 +191,7 @@ namespace {
                 Piece p;
                 const Assets::MeshHandle mh = context.assets.mesh(meshName);
                 // barvu instance pouzije shader jen u kusu bez textury
-                p.instance = context.resources.meshInstanceRegister(mh, Mtx4::Identity(), Render::Color(180, 180, 180), false);
+                p.instance = context.resources.meshInstanceRegister(mh, Mtx4::Identity(), Core::Color(180, 180, 180), false);
                 if (textureName != "-") {
                     p.texture = context.assets.texture(textureName);   // kusy tutez texturu sdileji
                     textures.insert(textureName);
@@ -283,7 +283,7 @@ namespace {
             out.setView(camera.calculateViewMatrix());
             out.setProjection(Mtx4::Perspective(camera.fovRad, frame.viewport.computeAspectRatio(), kNear, kFar));
             out.setViewport(frame.viewport);
-            out.clear(Render::Color(150, 180, 215));
+            out.clear(Core::Color(150, 180, 215));
             out.setShader(Render::FragmentShaderId::TexturedLit);
             // pevne slunce: vysoko, z jihozapadu
             out.setLight(Vec4(-0.35f, 0.85f, 0.4f, 0.0f), 0.45f);

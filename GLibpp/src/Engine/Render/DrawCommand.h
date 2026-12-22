@@ -60,7 +60,7 @@ namespace GLibpp::Render {
         struct MatrixPayload   { Mtx4 matrix; };                          // SetView i SetProjection
         struct ViewportPayload { Viewport viewport; };
         struct TargetPayload   { TargetHandle target; };                  // SetFramebuffer i SetDepthbuffer
-        struct ClearPayload    { Color color; };
+        struct ClearPayload    { Core::Color color; };
         struct ShaderPayload   { FragmentShaderId shader; };
         struct TexturePayload  { Assets::TextureHandle texture; bool debugTint; };         // SetTexture, CopyColor i CopyDepthGray
         struct LightPayload    { float x, y, z, ambient; };               // SetLight: smer KE svetlu ve svete + ambient
@@ -184,7 +184,7 @@ namespace GLibpp::Render {
         // Smaze nastaveny framebuffer na color a nastaveny depth buffer na
         // nejvzdalenejsi hloubku (co z nich nastavene je) - cele, viewport
         // nebere v uvahu.
-        void clear(const Color& color) {
+        void clear(const Core::Color& color) {
             if (Command* c = push(Kind::Clear)) c->clear = { color };
         }
 

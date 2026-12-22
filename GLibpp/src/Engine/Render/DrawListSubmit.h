@@ -249,7 +249,7 @@ namespace GLibpp::Render {
                 }
 
                 // reference do StableRegistry je stabilni - instance jsou po freeze() zamrzle
-                const Geometry::MeshInstance& head = resources.meshInstanceGet(first->drawMesh.instance);
+                const Assets::MeshInstance& head = resources.meshInstanceGet(first->drawMesh.instance);
                 const Geometry::MeshBounds& bounds = resources.meshBounds(head.mesh);
                 const Mtx4 viewProjection = ctx.getViewProjection();
 
@@ -269,7 +269,7 @@ namespace GLibpp::Render {
                 {
                     if (!resources.meshInstanceIsValid(it->drawMesh.instance)) break;
 
-                    const Geometry::MeshInstance& inst = resources.meshInstanceGet(it->drawMesh.instance);
+                    const Assets::MeshInstance& inst = resources.meshInstanceGet(it->drawMesh.instance);
                     if (!(inst.mesh == head.mesh) || inst.wireframe) break;
 
                     const Mtx4 model = it->drawMesh.world * inst.localTransform;
@@ -294,7 +294,7 @@ namespace GLibpp::Render {
                 // vola ho jen submitMeshRun, ktery handle uz overil (a chybu
                 // hry nahlasil); kontrola zustava jako pojistka
                 if (!r.resources.meshInstanceIsValid(c.drawMesh.instance)) return;
-                const Geometry::MeshInstance& inst = r.resources.meshInstanceGet(c.drawMesh.instance);
+                const Assets::MeshInstance& inst = r.resources.meshInstanceGet(c.drawMesh.instance);
                 const Mtx4 model = c.drawMesh.world * inst.localTransform;
                 if (Geometry::boundsOutsideClip(r.ctx.getViewProjection() * model, r.resources.meshBounds(inst.mesh))) return;   // mimo pohled
                 r.device.drawMesh(r.ctx, inst.mesh, model, inst.color, inst.wireframe);

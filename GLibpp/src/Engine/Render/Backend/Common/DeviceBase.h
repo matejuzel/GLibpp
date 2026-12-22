@@ -206,7 +206,7 @@ namespace GLibpp::Render {
         // handle-based kresleni - backend cerpa z vlastni residency (identita = MeshHandle);
         // nevalidni/nezaregistrovany handle se tise preskoci; selhani backendu
         // (vyjimka) se nahlasi a kresleni se preskoci (viz uvod tridy)
-        void drawMesh(const Context& ctx, Assets::MeshHandle h, const Mtx4& transform, const Color& color = Color::Grayscale(0.3f), bool wiredFlag = false) noexcept
+        void drawMesh(const Context& ctx, Assets::MeshHandle h, const Mtx4& transform, const Core::Color& color = Core::Color::Grayscale(0.3f), bool wiredFlag = false) noexcept
         {
             try {
                 static_cast<DerivedDevice*>(this)->drawMeshImpl(ctx, h, transform, color, wiredFlag);

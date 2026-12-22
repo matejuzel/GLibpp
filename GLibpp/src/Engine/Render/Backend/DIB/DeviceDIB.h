@@ -215,7 +215,7 @@ namespace GLibpp::Render {
         // na kanonicka data v ResourceManageru uz nesaha.
         // Bez noexcept: rasterizeMesh zvetsuje pracovni pole a muze dojit
         // pamet - vyjimku chyti DeviceBase::drawMesh / drawMeshBatch.
-        void drawMeshImpl(const Context& ctx, Assets::MeshHandle h, const Mtx4& transform, const Color& color, bool wiredFlag)
+        void drawMeshImpl(const Context& ctx, Assets::MeshHandle h, const Mtx4& transform, const Core::Color& color, bool wiredFlag)
         {
             const MeshRange* range = registry.meshes.find(h);
             if (!range) return;
@@ -233,7 +233,7 @@ namespace GLibpp::Render {
         void rasterizeMesh(const Context& ctx, const Vec4* positions, size_t vertexCount,
                            const float* uvs,
                            const uint32_t* indices, size_t indexCount,
-                           const Mtx4& transform, const Color& color, bool wiredFlag)
+                           const Mtx4& transform, const Core::Color& color, bool wiredFlag)
         {
             // hloubkovy target navazany jako framebuffer se preskoci stejne jako
             // neplatny handle (Chyba-17) - nema kam zapsat barvu
@@ -333,7 +333,7 @@ namespace GLibpp::Render {
 
             // --- 4) Rasterizace trojúhelníků ---
             // Vyber fragment shaderu: JEDEN fetch z LUT na cely draw (stinovani
-            // se odstehovalo do Backend/DIB/Shaders - viz ShaderLambert); shade()
+            // se odstehovalo do Backend/Common/Shaders - viz ShaderLambert); shade()
             // uvnitr rasterizacni smycky uz je inlinovany, zadny per-pixel dispatch
             const RasterizerDIB::RasterizeFn rasterize = RasterizerDIB::fragmentFunction(ctx.fragmentShader);
 

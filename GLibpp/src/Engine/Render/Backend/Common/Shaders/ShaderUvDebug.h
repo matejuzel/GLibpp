@@ -29,7 +29,7 @@ namespace GLibpp::Render {
             const float u = (float(px.x) + 0.5f) * uni.invWidth;
             const float v = (float(px.y) + 0.5f) * uni.invHeight;
 
-            return Color(
+            return Core::Color(
                 uint8_t(u * 255.0f),
                 uint8_t(v * 255.0f),
                 0,

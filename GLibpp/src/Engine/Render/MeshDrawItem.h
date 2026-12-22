@@ -14,13 +14,13 @@ namespace GLibpp::Render {
     // Jeden prolozeny struct misto dvou paralelnich poli: dve pole by nesla
     // nevynutitelny invariant "obe maji count prvku", zatimco jeden ukazatel
     // a jeden pocet zadny takovy invariant nemaji. Odpovida to i zdejsimu
-    // zvyku (Geometry::MeshInstance, LinesParamsCUDA::segs[]).
+    // zvyku (Assets::MeshInstance, LinesParamsCUDA::segs[]).
     //
     // Vlastni hlavicka (ne DeviceBase.h), aby ji slo pouzit i bez backendu -
     // z prehravani draw listu (DrawListSubmit.h) a z jeho testu.
     struct MeshDrawItem {
         Mtx4 transform = Mtx4::Identity();
-        Color color = Color::Grayscale(0.3f);   // Color nema default ctor -> NSDMI nutne
+        Core::Color color = Core::Color::Grayscale(0.3f);   // Color nema default ctor -> NSDMI nutne
     };
 
     static_assert(std::is_trivially_copyable_v<MeshDrawItem>,

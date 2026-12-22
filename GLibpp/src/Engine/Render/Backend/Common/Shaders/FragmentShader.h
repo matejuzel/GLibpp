@@ -195,7 +195,7 @@ namespace GLibpp::Render {
         // faze v rasterizeMesh; per-vertex normaly prijdou az s atributem v MeshData)
         float nx, ny, nz;
 
-        Color color;        // zakladni barva instance
+        Core::Color color;        // zakladni barva instance
         bool wireframe;     // obrys misto vyplne (barvu bere ze shade() v centroidu)
     };
 

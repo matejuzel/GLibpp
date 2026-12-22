@@ -363,7 +363,7 @@ namespace GLibpp::Render {
         // Jediny draw je davka o jedne instanci -> JEDNA cesta kodu. Cely
         // resolve (mesh range, validace targetu, meshesFlush, scratch, depth
         // compat check, bind textury) tim existuje jednou misto N-krat.
-        void drawMeshImpl(const Context& ctx, Assets::MeshHandle h, const Mtx4& transform, const Color& color, bool wiredFlag) noexcept
+        void drawMeshImpl(const Context& ctx, Assets::MeshHandle h, const Mtx4& transform, const Core::Color& color, bool wiredFlag) noexcept
         {
             const MeshDrawItem item{ transform, color };
             drawMeshBatchImpl(ctx, h, &item, 1u, wiredFlag);

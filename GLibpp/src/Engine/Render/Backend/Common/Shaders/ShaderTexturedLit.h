@@ -47,7 +47,7 @@ namespace GLibpp::Render {
                           + dotNL * (ShaderLambert::kDiffuse - uni.ambient);
 
             TriCtx ctx{
-                Color(uint8_t(tri.color.r * I), uint8_t(tri.color.g * I),
+                Core::Color(uint8_t(tri.color.r * I), uint8_t(tri.color.g * I),
                       uint8_t(tri.color.b * I), tri.color.a).toRGBA(),
                 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
                 uint32_t(I * 256.0f)

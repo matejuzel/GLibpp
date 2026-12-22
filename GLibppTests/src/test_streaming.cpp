@@ -355,11 +355,11 @@ namespace {
         ctx.setViewport({ 0, 0, 16, 16 });
         ctx.setProjection(Mtx4::Identity());
         ctx.setView(Mtx4::Identity());
-        ctx.clearColor = Render::Color{ 0, 0, 0, 255 };
+        ctx.clearColor = Core::Color{ 0, 0, 0, 255 };
         device.clear(ctx);
         ctx.fragmentShader = Render::FragmentShaderId::Textured;
         ctx.texture = h;
-        device.drawMesh(ctx, quad, Mtx4::Identity(), Render::Color{ 255, 255, 255, 255 }, false);
+        device.drawMesh(ctx, quad, Mtx4::Identity(), Core::Color{ 255, 255, 255, 255 }, false);
         // targety zaniknou se zarizenim (verejne API je neodebira)
         const uint32_t c = device.targetGet(color).framebuffer[py * 16 + px] & 0x00FFFFFFu;
         return c;

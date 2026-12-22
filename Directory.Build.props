@@ -60,7 +60,7 @@
     <GlibEngineIncludeDirs>$(GlibEngineIncludeDirs);$(GlibSrc)\Engine\Render\Backend</GlibEngineIncludeDirs>
     <GlibEngineIncludeDirs>$(GlibEngineIncludeDirs);$(GlibSrc)\Engine\Render\Backend\Common</GlibEngineIncludeDirs>
     <GlibEngineIncludeDirs>$(GlibEngineIncludeDirs);$(GlibSrc)\Engine\Render\Backend\DIB</GlibEngineIncludeDirs>
-    <GlibEngineIncludeDirs>$(GlibEngineIncludeDirs);$(GlibSrc)\Engine\Render\Backend\DIB\Shaders</GlibEngineIncludeDirs>
+    <GlibEngineIncludeDirs>$(GlibEngineIncludeDirs);$(GlibSrc)\Engine\Render\Backend\Common\Shaders</GlibEngineIncludeDirs>
     <GlibEngineIncludeDirs>$(GlibEngineIncludeDirs);$(GlibSrc)\Engine\Render\Backend\CUDA</GlibEngineIncludeDirs>
     <GlibEngineIncludeDirs>$(GlibEngineIncludeDirs);$(GlibSrc)\Engine\Host</GlibEngineIncludeDirs>
 

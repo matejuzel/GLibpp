@@ -14,10 +14,7 @@
 #include <new>
 #include <stdexcept>
 #include <string>
-// Backend Common
 #include "DeviceContext.h"
-#include "DeviceBase.h"
-#include "DeviceTargetBase.h"
 
 #include "ResourceManager.h"
 #include "Log.h"

@@ -64,7 +64,7 @@ using GLibpp::Assets::TextureData;
 using GLibpp::Assets::TextureHandle;
 using GLibpp::Geometry::MeshData;
 using GLibpp::Geometry::MeshFactory;
-using GLibpp::Render::Color;
+using GLibpp::Core::Color;
 using GLibpp::Render::DeviceDIB;
 using GLibpp::Render::DrawList;
 using GLibpp::Render::FragmentShaderId;

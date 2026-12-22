@@ -23,7 +23,7 @@
 using GLibpp::Assets::ResourceManager;
 using GLibpp::Assets::TextureData;
 using GLibpp::Platform::ImageLoaderWin32;
-using GLibpp::Render::Color;
+using GLibpp::Core::Color;
 using GLibpp::Render::DeviceTargetDIB;
 using GLibpp::Render::FragmentShaderId;
 using GLibpp::Render::RasterizerDIB;

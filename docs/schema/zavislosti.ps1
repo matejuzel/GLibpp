@@ -1,100 +1,127 @@
-# Spocita zavislosti mezi moduly GLibpp z direktiv #include a vypise je ve tvaru,
-# ktery jde vlozit do docs/schema/aplikace.html (objekt E v <script>) - plus pocty
-# radku na modul pro stitky v blocich. Modul = adresar pod GLibpp/src (viz $rules).
+# Zavislosti casti enginu (backlog Engine-8): z #include "..." v GLibpp\src
+# sestavi, ktera cast na ktere zavisi, a overi, ze
+#   1) nikde neni kruh (ani pres vic casti),
+#   2) backendy na sobe navzajem nezavisi (sdileny kod patri do Backend/Common),
+#   3) matice zavislosti ve schematu (docs\schema\aplikace.html) odpovida kodu.
+# Dopredne deklarace nevidi - jen radky #include.
+# Nic nepreklada, trva sekundy; vidi i kod pro CUDA.
 #
 # Pouziti (z korene repa):
-#   & "docs\schema\zavislosti.ps1"
+#   powershell -NoProfile -ExecutionPolicy Bypass -File docs\schema\zavislosti.ps1
+#   ... -Update    matici ve schematu prepise podle kodu (ne kdyz nasel kruh)
+#   ... -List      vypise vsechny zavislosti a pocty radku casti (pro stitky v blocich)
+# Navratovy kod 0 = v poradku.
 #
-# Skript je zamerne cisty ASCII: Windows PowerShell 5.1 cte .ps1 bez BOM jako ANSI.
-param(
-    [string]$SrcRoot = (Join-Path $PSScriptRoot "..\..\GLibpp\src")
-)
+# Skript je cisty ASCII: Windows PowerShell 5.1 cte .ps1 bez BOM jako ANSI.
+param([switch]$Update, [switch]$List)
 
 $ErrorActionPreference = "Stop"
+$repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
+$src = Join-Path $repoRoot "GLibpp\src"
+$schema = Join-Path $repoRoot "docs\schema\aplikace.html"
+$failed = $false
 
-# vystup obsahuje sipku (U+2192); bez UTF-8 by se pri presmerovani do souboru
-# nebo roury zmenila v nesmyslny bajt a text by nesel vlozit do stranky
-try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch {}
-
-# poradi je dulezite: delsi (konkretnejsi) cesta musi byt pred svym prefixem
-$rules = @(
-    @("engine/render/backend/common", "Backend/Common"),
-    @("engine/render/backend/dib",    "Backend/DIB"),
-    @("engine/render/backend/cuda",   "Backend/CUDA"),
-    @("engine/render",                "Render"),
-    @("engine/host",                  "Host"),
-    @("engine/core",                  "Core"),
-    @("engine/geometry",              "Geometry"),
-    @("engine/assets",                "Assets"),
-    @("engine/physics",               "Physics"),
-    @("platform",                     "Platform"),
-    @("math",                         "Math"),
-    @("app",                          "App")
-)
-
-function Get-ModuleName([string]$relativePath) {
-    $p = $relativePath.Replace("\", "/").ToLowerInvariant()
-    foreach ($r in $rules) {
-        if ($p.StartsWith($r[0])) { return $r[1] }
-    }
-    return "main"
+# cast enginu, do ktere soubor patri
+function Get-Part([string]$relative) {
+    $p = $relative.Replace('\', '/')
+    if ($p -match '^Engine/Render/(Backend/[^/]+)/') { return $Matches[1] }
+    if ($p -match '^Engine/([^/]+)/') { return $Matches[1] }
+    if ($p -match '^([^/]+)/') { return $Matches[1] }
+    return 'App'   # main.cpp
 }
 
-$root = (Resolve-Path $SrcRoot).Path.TrimEnd("\")
-$files = Get-ChildItem -Path $root -Recurse -File |
-    Where-Object { $_.Extension -in ".h", ".cpp", ".cu" }
-
-# includy jsou ploche (#include "Mtx4.h"), takze cil hledame podle jmena souboru
-$byName = @{}
-foreach ($f in $files) { $byName[$f.Name.ToLowerInvariant()] = $f }
+# includy jsou ploche: jmeno souboru -> cast
+$files = @(Get-ChildItem $src -Recurse -File | Where-Object { $_.Extension -in '.h', '.cpp', '.cu' })
+$partOf = @{}
+foreach ($f in $files) {
+    if ($partOf.ContainsKey($f.Name)) { Write-Output "FAIL: dva soubory stejneho jmena: $($f.Name)"; $failed = $true }
+    $partOf[$f.Name] = Get-Part $f.FullName.Substring($src.Length + 1)
+}
+if ($files.Count -lt 50) { Write-Output "FAIL: v $src se nenasly zdrojaky"; exit 1 }
 
 $arrow = [string][char]0x2192
-$edges = New-Object "System.Collections.Generic.SortedDictionary[string,System.Collections.Generic.SortedSet[string]]" ([System.StringComparer]::Ordinal)
-$lineCount = @{}
-$fileCount = @{}
-
+$edges = @{}   # "A>B" -> seznam "soubor -> soubor"
+$next = @{}    # A -> mnozina B
 foreach ($f in $files) {
-    $module = Get-ModuleName $f.FullName.Substring($root.Length + 1)
-    $content = [System.IO.File]::ReadAllLines($f.FullName)
+    $from = $partOf[$f.Name]
+    foreach ($m in [regex]::Matches([System.IO.File]::ReadAllText($f.FullName), '(?m)^[ \t]*#[ \t]*include[ \t]+"([^"]+)"')) {
+        $name = ($m.Groups[1].Value -split '[/\\]')[-1]
+        $to = $partOf[$name]
+        if (-not $to -or $to -eq $from) { continue }
+        $key = "$from>$to"
+        if (-not $edges[$key]) { $edges[$key] = @() }
+        $edges[$key] += "$($f.Name) $arrow $name"
+        if (-not $next[$from]) { $next[$from] = @{} }
+        $next[$from][$to] = $true
+    }
+}
+$keys = [string[]]@($edges.Keys)
+[Array]::Sort($keys, [System.StringComparer]::Ordinal)
+foreach ($key in $keys) {
+    $items = [string[]]@($edges[$key] | Select-Object -Unique)
+    [Array]::Sort($items, [System.StringComparer]::Ordinal)
+    $edges[$key] = $items
+    if ($List) { Write-Output ("{0}: {1}" -f $key.Replace('>', ' -> '), ($items -join ', ').Replace($arrow, '->')) }
+}
 
-    $lineCount[$module] = [int]$lineCount[$module] + $content.Count
-    $fileCount[$module] = [int]$fileCount[$module] + 1
-
-    foreach ($line in $content) {
-        if ($line -notmatch '^\s*#include\s+"([^"]+)"') { continue }
-
-        $target = [System.IO.Path]::GetFileName($Matches[1]).ToLowerInvariant()
-        if (-not $byName.ContainsKey($target)) { continue }
-
-        $targetFile = $byName[$target]
-        $targetModule = Get-ModuleName $targetFile.FullName.Substring($root.Length + 1)
-        if ($targetModule -eq $module) { continue }
-
-        $key = "$module>$targetModule"
-        if (-not $edges.ContainsKey($key)) {
-            $edges[$key] = New-Object "System.Collections.Generic.SortedSet[string]" ([System.StringComparer]::Ordinal)
-        }
-        [void]$edges[$key].Add("$($f.Name) $arrow $($targetFile.Name)")
+if ($List) {
+    foreach ($g in ($files | Group-Object { $partOf[$_.Name] } | Sort-Object Name)) {
+        $lines = 0
+        foreach ($f in $g.Group) { $lines += [System.IO.File]::ReadAllLines($f.FullName).Count }
+        Write-Output ("{0,-16} {1,4} souboru {2,6} radku" -f $g.Name, $g.Count, $lines)
     }
 }
 
-# --- vystup 1: objekt E pro aplikace.html (main.cpp v matici neni) ---
-Write-Output "// vlozit do docs/schema/aplikace.html misto stavajiciho 'var E = { ... };'"
-Write-Output "var E = {"
-$keys = @($edges.Keys | Where-Object { -not $_.StartsWith("main>") })
-for ($i = 0; $i -lt $keys.Count; $i++) {
-    $k = $keys[$i]
-    $items = ($edges[$k] | ForEach-Object { "'" + $_ + "'" }) -join ", "
-    $comma = if ($i -lt $keys.Count - 1) { "," } else { "" }
-    Write-Output ("    '{0}': [{1}]{2}" -f $k, $items, $comma)
+# 1) kruh: odebirat casti, ktere uz na zadne zbyle nezavisi; co zbude, je v kruhu nebo nad nim
+$left = @{}
+foreach ($p in ($partOf.Values | Select-Object -Unique)) { $left[$p] = $true }
+do {
+    $free = @($left.Keys | Where-Object { $p = $_; -not $next[$p] -or -not @($next[$p].Keys | Where-Object { $left[$_] }).Count })
+    foreach ($p in $free) { $left.Remove($p) }
+} while ($free.Count -gt 0)
+# a to same shora: co nikdo ze zbylych nepouziva, v kruhu neni
+do {
+    $free = @($left.Keys | Where-Object { $p = $_; -not @($left.Keys | Where-Object { $next[$_] -and $next[$_][$p] }).Count })
+    foreach ($p in $free) { $left.Remove($p) }
+} while ($free.Count -gt 0)
+if ($left.Count -gt 0) {
+    $failed = $true
+    Write-Output "FAIL: kruh v zavislostech:"
+    foreach ($key in $keys) {
+        $a, $b = $key -split '>'
+        if ($left[$a] -and $left[$b]) { Write-Output ("  {0} -> {1}: {2}" -f $a, $b, ($edges[$key] -join ', ').Replace($arrow, '->')) }
+    }
 }
-Write-Output "};"
 
-# --- vystup 2: prehled pro kontrolu ---
-Write-Output ""
-Write-Output ("hran mezi moduly: {0} (z toho z main.cpp: {1})" -f $edges.Count, ($edges.Count - $keys.Count))
-Write-Output ""
-Write-Output "modul              souboru  radku"
-foreach ($m in ($lineCount.Keys | Sort-Object)) {
-    Write-Output ("{0,-18} {1,7} {2,6}" -f $m, $fileCount[$m], $lineCount[$m])
+# 2) backend na backendu
+foreach ($key in $keys) {
+    $a, $b = $key -split '>'
+    if ($a -like 'Backend/*' -and $b -like 'Backend/*' -and $b -ne 'Backend/Common') {
+        $failed = $true
+        Write-Output ("FAIL: {0} zavisi na {1}: {2}" -f $a, $b, ($edges[$key] -join ', ').Replace($arrow, '->'))
+    }
 }
+
+# 3) matice ve schematu
+$text = [System.IO.File]::ReadAllText($schema)
+$found = [regex]::Match($text, '(?s)(?<=\r?\n  var E = \{\r?\n).*?(?=\r?\n  \};)')
+if (-not $found.Success) { Write-Output "FAIL: ve schematu se nenasla matice (var E = {...})"; exit 1 }
+$rows = foreach ($key in $keys) { "      '$key': [" + (($edges[$key] | ForEach-Object { "'$_'" }) -join ', ') + "]" }
+$newline = if ($text.Contains("`r`n")) { "`r`n" } else { "`n" }
+$wanted = $rows -join ",$newline"
+if ($found.Value -cne $wanted) {
+    if ($Update -and -not $failed) {
+        $text = $text.Substring(0, $found.Index) + $wanted + $text.Substring($found.Index + $found.Length)
+        $bom = [System.IO.File]::ReadAllBytes($schema)[0] -eq 0xEF
+        [System.IO.File]::WriteAllText($schema, $text, (New-Object System.Text.UTF8Encoding $bom))
+        Write-Output "matice ve schematu prepsana podle kodu"
+    }
+    else {
+        $failed = $true
+        Write-Output "FAIL: matice zavislosti ve schematu neodpovida kodu - spust skript s -Update"
+    }
+}
+
+if ($failed) { exit 1 }
+Write-Output "PASS: $($files.Count) souboru, $($keys.Count) zavislosti mezi castmi, zadny kruh, matice ve schematu odpovida"
+exit 0

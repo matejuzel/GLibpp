@@ -4,7 +4,7 @@
 #include "Mtx4.h"
 #include "Color.h"
 
-namespace GLibpp::Geometry {
+namespace GLibpp::Assets {
 
 // instance = odkaz na mesh + "zapeceny" lokalni transform + vzhled
 // world transform se predava per-draw, protoze ho pocita logika kazdy tick (fyzika auta)
@@ -12,9 +12,9 @@ namespace GLibpp::Geometry {
 // (napr. 4 kola = 1 instance kreslena 4x s ruznymi world maticemi)
 // color je docasny zastupce - pozdeji se nahradi MaterialHandle bez zmeny volajicich
 struct MeshInstance {
-    Assets::MeshHandle mesh = Assets::MESH_HANDLE_INVALID;
+    MeshHandle mesh = MESH_HANDLE_INVALID;
     Mtx4 localTransform = Mtx4::Identity();
-    Render::Color color = Render::Color::Grayscale(0.3f);
+    Core::Color color = Core::Color::Grayscale(0.3f);
     bool wireframe = false;
 };
 

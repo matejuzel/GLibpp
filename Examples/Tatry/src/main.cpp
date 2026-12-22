@@ -316,7 +316,7 @@ namespace {
     }
 
     // Barva oblohy podle vysky slunce (stupne): den, zlata hodinka, soumrak, noc.
-    Render::Color skyColor(double elevationDeg)
+    Core::Color skyColor(double elevationDeg)
     {
         struct Key { double el; float r, g, b; };
         static constexpr Key kKeys[] = {
@@ -327,16 +327,16 @@ namespace {
             {  20.0, 150.0f, 185.0f, 225.0f },  // den
         };
         constexpr size_t n = sizeof(kKeys) / sizeof(kKeys[0]);
-        if (elevationDeg <= kKeys[0].el) return Render::Color(uint8_t(kKeys[0].r), uint8_t(kKeys[0].g), uint8_t(kKeys[0].b));
+        if (elevationDeg <= kKeys[0].el) return Core::Color(uint8_t(kKeys[0].r), uint8_t(kKeys[0].g), uint8_t(kKeys[0].b));
         for (size_t i = 1; i < n; ++i) {
             if (elevationDeg <= kKeys[i].el) {
                 const float t = float((elevationDeg - kKeys[i - 1].el) / (kKeys[i].el - kKeys[i - 1].el));
                 const Key& a = kKeys[i - 1];
                 const Key& b = kKeys[i];
-                return Render::Color(uint8_t(a.r + (b.r - a.r) * t), uint8_t(a.g + (b.g - a.g) * t), uint8_t(a.b + (b.b - a.b) * t));
+                return Core::Color(uint8_t(a.r + (b.r - a.r) * t), uint8_t(a.g + (b.g - a.g) * t), uint8_t(a.b + (b.b - a.b) * t));
             }
         }
-        return Render::Color(uint8_t(kKeys[n - 1].r), uint8_t(kKeys[n - 1].g), uint8_t(kKeys[n - 1].b));
+        return Core::Color(uint8_t(kKeys[n - 1].r), uint8_t(kKeys[n - 1].g), uint8_t(kKeys[n - 1].b));
     }
 
     constexpr double kLatitudeDeg = 49.22;
@@ -406,7 +406,7 @@ namespace {
                     b.boundsMax = Vec4(std::max(b.boundsMax.x, p.x), std::max(b.boundsMax.y, p.y), std::max(b.boundsMax.z, p.z), 1.0f);
                 }
                 // barvu instance texturovany shader nepouziva (jen kdyby textura chybela)
-                return context.resources.meshInstanceRegister(mh, Mtx4::Identity(), Render::Color(255, 255, 255), false);
+                return context.resources.meshInstanceRegister(mh, Mtx4::Identity(), Core::Color(255, 255, 255), false);
             };
 
             std::string line;

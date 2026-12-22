@@ -31,7 +31,7 @@
     <Filter Include="Zdrojové soubory\Engine\Render\Backend\DIB">
       <UniqueIdentifier>{aa4858c9-d7e0-4cdc-a58d-004bdd18c447}</UniqueIdentifier>
     </Filter>
-    <Filter Include="Zdrojové soubory\Engine\Render\Backend\DIB\Shaders">
+    <Filter Include="Zdrojové soubory\Engine\Render\Backend\Common\Shaders">
       <UniqueIdentifier>{3980f74d-0665-43ad-acf8-eb4a9132a046}</UniqueIdentifier>
     </Filter>
     <Filter Include="Zdrojové soubory\Engine\Render\Backend\CUDA">
@@ -143,8 +143,8 @@
     <ClInclude Include="src\Engine\Render\Viewport.h">
       <Filter>Zdrojové soubory\Engine\Render</Filter>
     </ClInclude>
-    <ClInclude Include="src\Engine\Render\Color.h">
-      <Filter>Zdrojové soubory\Engine\Render</Filter>
+    <ClInclude Include="src\Engine\Core\Color.h">
+      <Filter>Zdrojové soubory\Engine\Core</Filter>
     </ClInclude>
     <ClInclude Include="src\Engine\Render\DrawCommand.h">
       <Filter>Zdrojové soubory\Engine\Render</Filter>
@@ -197,35 +197,35 @@
     <ClInclude Include="src\Engine\Render\FramePipeline.h">
       <Filter>Zdrojové soubory\Engine\Render</Filter>
     </ClInclude>
-    <ClInclude Include="src\Engine\Render\Backend\DIB\Shaders\FragmentShader.h">
-      <Filter>Zdrojové soubory\Engine\Render\Backend\DIB\Shaders</Filter>
+    <ClInclude Include="src\Engine\Render\Backend\Common\Shaders\FragmentShader.h">
+      <Filter>Zdrojové soubory\Engine\Render\Backend\Common\Shaders</Filter>
     </ClInclude>
-    <ClInclude Include="src\Engine\Render\Backend\DIB\Shaders\ShaderLambert.h">
-      <Filter>Zdrojové soubory\Engine\Render\Backend\DIB\Shaders</Filter>
+    <ClInclude Include="src\Engine\Render\Backend\Common\Shaders\ShaderLambert.h">
+      <Filter>Zdrojové soubory\Engine\Render\Backend\Common\Shaders</Filter>
     </ClInclude>
-    <ClInclude Include="src\Engine\Render\Backend\DIB\Shaders\ShaderSolid.h">
-      <Filter>Zdrojové soubory\Engine\Render\Backend\DIB\Shaders</Filter>
+    <ClInclude Include="src\Engine\Render\Backend\Common\Shaders\ShaderSolid.h">
+      <Filter>Zdrojové soubory\Engine\Render\Backend\Common\Shaders</Filter>
     </ClInclude>
-    <ClInclude Include="src\Engine\Render\Backend\DIB\Shaders\ShaderUvDebug.h">
-      <Filter>Zdrojové soubory\Engine\Render\Backend\DIB\Shaders</Filter>
+    <ClInclude Include="src\Engine\Render\Backend\Common\Shaders\ShaderUvDebug.h">
+      <Filter>Zdrojové soubory\Engine\Render\Backend\Common\Shaders</Filter>
     </ClInclude>
-    <ClInclude Include="src\Engine\Render\Backend\DIB\Shaders\ShaderTextured.h">
-      <Filter>Zdrojové soubory\Engine\Render\Backend\DIB\Shaders</Filter>
+    <ClInclude Include="src\Engine\Render\Backend\Common\Shaders\ShaderTextured.h">
+      <Filter>Zdrojové soubory\Engine\Render\Backend\Common\Shaders</Filter>
     </ClInclude>
-    <ClInclude Include="src\Engine\Render\Backend\DIB\Shaders\ShaderTexturedBilinear.h">
-      <Filter>Zdrojové soubory\Engine\Render\Backend\DIB\Shaders</Filter>
+    <ClInclude Include="src\Engine\Render\Backend\Common\Shaders\ShaderTexturedBilinear.h">
+      <Filter>Zdrojové soubory\Engine\Render\Backend\Common\Shaders</Filter>
     </ClInclude>
-    <ClInclude Include="src\Engine\Render\Backend\DIB\Shaders\ShaderTexturedAniso.h">
-      <Filter>Zdrojové soubory\Engine\Render\Backend\DIB\Shaders</Filter>
+    <ClInclude Include="src\Engine\Render\Backend\Common\Shaders\ShaderTexturedAniso.h">
+      <Filter>Zdrojové soubory\Engine\Render\Backend\Common\Shaders</Filter>
     </ClInclude>
-    <ClInclude Include="src\Engine\Render\Backend\DIB\Shaders\ShaderTexturedLit.h">
-      <Filter>Zdrojové soubory\Engine\Render\Backend\DIB\Shaders</Filter>
+    <ClInclude Include="src\Engine\Render\Backend\Common\Shaders\ShaderTexturedLit.h">
+      <Filter>Zdrojové soubory\Engine\Render\Backend\Common\Shaders</Filter>
     </ClInclude>
     <ClInclude Include="src\Engine\Render\Backend\Common\MeshResidency.h">
       <Filter>Zdrojové soubory\Engine\Render\Backend\Common</Filter>
     </ClInclude>
-    <ClInclude Include="src\Engine\Render\Backend\Common\RipMap.h">
-      <Filter>Zdrojové soubory\Engine\Render\Backend\Common</Filter>
+    <ClInclude Include="src\Engine\Render\RipMap.h">
+      <Filter>Zdrojové soubory\Engine\Render</Filter>
     </ClInclude>
     <ClInclude Include="src\Engine\Assets\TextureData.h">
       <Filter>Zdrojové soubory\Engine\Assets</Filter>
@@ -245,8 +245,8 @@
     <ClInclude Include="src\Platform\Win32\ImageLoaderWin32.h">
       <Filter>Zdrojové soubory\Platform\Win32</Filter>
     </ClInclude>
-    <ClInclude Include="src\Engine\Render\Backend\Common\DeviceContext.h">
-      <Filter>Zdrojové soubory\Engine\Render\Backend\Common</Filter>
+    <ClInclude Include="src\Engine\Render\DeviceContext.h">
+      <Filter>Zdrojové soubory\Engine\Render</Filter>
     </ClInclude>
     <ClInclude Include="src\Engine\Render\Backend\Common\DeviceTargetBase.h">
       <Filter>Zdrojové soubory\Engine\Render\Backend\Common</Filter>
@@ -257,11 +257,11 @@
     <ClInclude Include="src\Engine\Render\Backend\Common\DeviceBase.h">
       <Filter>Zdrojové soubory\Engine\Render\Backend\Common</Filter>
     </ClInclude>
-    <ClInclude Include="src\Engine\Render\Backend\Common\MeshDrawItem.h">
-      <Filter>Zdrojové soubory\Engine\Render\Backend\Common</Filter>
+    <ClInclude Include="src\Engine\Render\MeshDrawItem.h">
+      <Filter>Zdrojové soubory\Engine\Render</Filter>
     </ClInclude>
-    <ClInclude Include="src\Engine\Render\Backend\Common\HostDevice.h">
-      <Filter>Zdrojové soubory\Engine\Render\Backend\Common</Filter>
+    <ClInclude Include="src\Engine\Core\HostDevice.h">
+      <Filter>Zdrojové soubory\Engine\Core</Filter>
     </ClInclude>
     <ClInclude Include="src\Engine\Render\Backend\CUDA\CudaDiag.h">
       <Filter>Zdrojové soubory\Engine\Render\Backend\CUDA</Filter>
@@ -299,8 +299,8 @@
     <ClInclude Include="src\Engine\Geometry\Bounds.h">
       <Filter>Zdrojové soubory\Engine\Geometry</Filter>
     </ClInclude>
-    <ClInclude Include="src\Engine\Geometry\MeshInstance.h">
-      <Filter>Zdrojové soubory\Engine\Geometry</Filter>
+    <ClInclude Include="src\Engine\Assets\MeshInstance.h">
+      <Filter>Zdrojové soubory\Engine\Assets</Filter>
     </ClInclude>
     <ClInclude Include="src\Engine\Assets\ResourceHandles.h">
       <Filter>Zdrojové soubory\Engine\Assets</Filter>
