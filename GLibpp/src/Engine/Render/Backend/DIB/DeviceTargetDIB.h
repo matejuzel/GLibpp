@@ -236,6 +236,10 @@ namespace GLibpp::Render {
         // true az kdyz je target skutecne pouzitelny jako depth buffer daneho rozliseni
         bool isDepthUsable() const noexcept { return isDepth() && depthbuffer.size() == pixelCount(); }
 
+        // da se do targetu kreslit barva? Hloubkovy target pole barev nema
+        // (framebuffer je nullptr), okno i textura ano
+        bool isColorUsable() const noexcept { return framebuffer != nullptr; }
+
         // textura pro sampling (ShaderResource) - nema DIB sekci ani DC
         bool isShaderResource() const noexcept { return descriptor.usage == TextureUsage::ShaderResource; }
 

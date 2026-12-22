@@ -251,7 +251,11 @@ namespace GLibpp::Render {
                            const uint32_t* indices, size_t indexCount,
                            const Mtx4& transform, const Color& color, bool wiredFlag)
         {
+            // hloubkovy target navazany jako framebuffer se preskoci stejne jako
+            // neplatny handle (Chyba-17) - nema kam zapsat barvu
             if (!registry.targets.isValid(ctx.framebufferHandle)) return;
+            Target& target = registry.targets.get(ctx.framebufferHandle);
+            if (!target.isColorUsable()) return;
 
             // --- 1) Matice ---
             Mtx4 mv = ctx.getModelView(transform);
@@ -329,8 +333,6 @@ namespace GLibpp::Render {
                 viewPosBuffer[offsetView++] = vView.y;
                 viewPosBuffer[offsetView++] = vView.z;
             }
-
-            Target& target = registry.targets.get(ctx.framebufferHandle);
 
             // depth target je volitelny: kdyz neni bindnuty (nebo nesedi rozliseni
             // s framebufferem), kresli se jako dosud bez Z-testu v poradi commandu
@@ -604,6 +606,8 @@ namespace GLibpp::Render {
         {
             if (!registry.targets.isValid(ctx.framebufferHandle))
                 return;
+            Target& target = registry.targets.get(ctx.framebufferHandle);
+            if (!target.isColorUsable()) return;   // hloubkovy target (Chyba-17)
 
             Mtx4 mvp = ctx.getModelViewProjection(transform);
 
@@ -648,8 +652,6 @@ namespace GLibpp::Render {
                 { 0.0f,  0.0f,  1.0f, 1.0f },  // z >= -w (near)
                 { 0.0f,  0.0f, -1.0f, 1.0f },  // z <=  w (far)
             };
-
-            Target& target = registry.targets.get(ctx.framebufferHandle);
 
             const uint32_t axisColors[3] = { 0xFFFF0000, 0xFF00FF00, 0xFF0000FF }; // X, Y, Z
 
@@ -738,6 +740,7 @@ namespace GLibpp::Render {
             if (!registry.targets.isValid(ctx.framebufferHandle)) return;
 
             Target& target = registry.targets.get(ctx.framebufferHandle);
+            if (!target.isColorUsable()) return;   // hloubkovy target (Chyba-17)
             clearFill(target.framebuffer, target.pixelCount(), ctx.clearColor.toRGBA());
         }
 

@@ -946,6 +946,35 @@ namespace {
         check(!untouched(), "handly: platny handle na temze slotu kresli");
     }
 
+    // ---- 9b) hloubkovy target navazany jako framebuffer (Chyba-17) ----
+    // Pojistka zarizeni pod kontrolou draw listu (submitDrawList takovy target
+    // nenavaze a nahlasi). Barvu nema kam zapsat: kresleni i clear barvy se preskoci jako u
+    // neplatneho handlu (drive zapis pres nulovy ukazatel).
+    void testDepthTargetAsFramebuffer()
+    {
+        Stage s;
+        const MeshHandle cube = s.add(MeshFactory::CreateCube(2.0f));
+        std::vector<float>& d = s.device.targetGet(s.depth).depthbuffer;
+        std::fill(d.begin(), d.end(), 0.25f);
+
+        s.ctx.framebufferHandle = s.depth;
+        s.ctx.depthbufferHandle = GLibpp::Render::TARGET_INVALID;
+        s.draw(cube, atDistance6(), kOrange);
+        s.draw(cube, atDistance6(), kOrange, true);
+        s.device.drawAxis(s.ctx, atDistance6());
+        s.clear();
+        check(std::all_of(d.begin(), d.end(), [](float z) { return z == 0.25f; }),
+            "hloubkovy target jako framebuffer: krychle, obrys, osy ani clear do nej nezapisou");
+
+        s.ctx.framebufferHandle = s.color;
+        s.ctx.depthbufferHandle = s.depth;
+        s.clear();
+        s.draw(cube, atDistance6(), kOrange);
+        const Image img = s.grab();
+        check(std::any_of(img.pixels.begin(), img.pixels.end(), [](uint32_t p) { return p != rgb(kBackground); }),
+            "hloubkovy target jako framebuffer: zarizeni potom kresli dal");
+    }
+
     // ---- 10) kopie na konci snimku: barva a hloubka jako odstiny sedi ----
     void testCapture()
     {
@@ -1362,6 +1391,7 @@ namespace GLibppTests {
             testViewport();
             testClearAndReuse();
             testHandles();
+            testDepthTargetAsFramebuffer();
             testCapture();
             testBatching();
             testCaptureCommands();

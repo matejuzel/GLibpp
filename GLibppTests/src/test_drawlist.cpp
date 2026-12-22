@@ -76,9 +76,10 @@ namespace {
 
     // ---- falesne zarizeni ----
 
-    // obraz v zarizeni: z targetu se cte jen rozmer
+    // obraz v zarizeni: z targetu se cte jen rozmer a druh (barva / hloubka)
     struct FakeTarget {
-        struct { uint32_t width = 0; uint32_t height = 0; } descriptor;
+        struct { uint32_t width = 0; uint32_t height = 0;
+                 Render::TextureFormat format = Render::TextureFormat::RGBA8; } descriptor;
     };
 
     struct FakeDevice {
@@ -379,6 +380,7 @@ namespace {
     {
         for (uint32_t i = 0; i < std::size(kInitialSizes); ++i)
             device.addTarget(TargetHandle{ i, 0 }, kInitialSizes[i].width, kInitialSizes[i].height);
+        device.targets[kDepth.index].descriptor.format = Render::TextureFormat::Depth32F;
         device.textureImages = { { w.texSame, kImageSame }, { w.texSmall, kImageSmall }, { w.texStatic, kImageStatic } };
     }
 
@@ -872,6 +874,29 @@ namespace {
             check(p.reports.wasReported(Render::SubmitMisuse::UnknownFramebuffer)
                   && p.reports.wasReported(Render::SubmitMisuse::UnknownDepthbuffer),
                 "neznamy target: framebuffer i depth buffer se nahlasi");
+        }
+        {
+            // target druheho druhu: hloubkovy jako framebuffer, barevny jako
+            // depth buffer (Chyba-17) - nenavaze se a kazdy druh se nahlasi
+            Script s(w);
+            s.beginPassWithDepth();
+            s.list.setFramebuffer(kDepth);
+            s.list.setDepthbuffer(kFb);
+            s.list.clear(Color(1, 2, 3));
+            const Played p = play(w, s);
+            check(p.device.calls.size() == 1
+                && p.device.calls[0].state.framebuffer == FakeDevice::TARGET_INVALID
+                && p.device.calls[0].state.depthbuffer == FakeDevice::TARGET_INVALID,
+                "target druheho druhu: nenavaze se jako framebuffer ani jako depth buffer");
+            check(p.reports.reported == ((1u << static_cast<uint32_t>(Render::SubmitMisuse::DepthAsFramebuffer))
+                                       | (1u << static_cast<uint32_t>(Render::SubmitMisuse::ColorAsDepthbuffer))),
+                "target druheho druhu: oba pripady se nahlasi jako chyba hry");
+
+            Script onlyDepth(w);
+            onlyDepth.beginPassWithDepth();
+            onlyDepth.list.setFramebuffer(kDepth);
+            check(play(w, onlyDepth).reports.reported == (1u << static_cast<uint32_t>(Render::SubmitMisuse::DepthAsFramebuffer)),
+                "target druheho druhu: hloubkovy ve SetFramebuffer se hlasi svym druhem");
         }
         {
             // SetTexture s texturou, ktera neni v ulozisti: nenavaze se

@@ -364,7 +364,7 @@ namespace GLibpp::Render {
                 }
                 if (info.alphaRaw > 1.0) ++interpClampHi; else if (info.alphaRaw < 0.0) ++interpClampLo;
 
-                timer1Hz.tickAndDispatchAction([&](double dt) {
+                timer1Hz.tickAndDispatchAction([&](double) {
                     const TriangleStatsText extra = settings.triangleStats ? triangleStatsText(lastFrameStats) : TriangleStatsText{};
                     FrameTitleInput title;
                     title.appName = settings.appName;
@@ -410,7 +410,7 @@ namespace GLibpp::Render {
                         Core::TimeManager& fallback = limited ? timerLimit : timerSyncV;
                         fallback.tick();
                         fallback.waitUntilNextStep();
-                        fallback.dispatchAction([](double dt) {});
+                        fallback.dispatchAction([](double) {});
                     }
                 }
                 // Strop bez vsync: pocka do zacatku dalsiho kroku 1 / fpsLimit
@@ -421,7 +421,7 @@ namespace GLibpp::Render {
                 {
                     timerLimit.tick();
                     timerLimit.waitUntilNextStep();
-                    timerLimit.dispatchAction([](double dt) {});
+                    timerLimit.dispatchAction([](double) {});
                 }
                 mark(Core::FramePhase::Pacing);
 

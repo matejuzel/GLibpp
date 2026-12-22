@@ -28,9 +28,9 @@ namespace GLibpp::Render {
         ~DeviceContext() = default;
 
         // Obdelnik kresleni (SetViewport); vychozi 0, 0, 800 x 600.
-        inline void setViewport(Viewport viewport)
+        inline void setViewport(Viewport value)
         {
-            this->viewport = viewport;
+            viewport = value;
         }
 
         // View matice (svet -> kamera, SetView) a projekce (kamera -> clip
@@ -137,7 +137,7 @@ namespace GLibpp::Render {
         float lightAmbient = kDefaultAmbient;
 
         // navazane targety (SetFramebuffer, SetDepthbuffer). Bez framebufferu
-        // se kresleni preskoci; bez depth bufferu (nebo s depth bufferem
+        // (nebo s hloubkovym targetem misto barevneho) se kresleni preskoci; bez depth bufferu (nebo s depth bufferem
         // jineho rozmeru nez framebuffer) se kresli bez hloubkoveho testu.
         TargetHandle framebufferHandle = TARGET_INVALID;
         TargetHandle depthbufferHandle = TARGET_INVALID;

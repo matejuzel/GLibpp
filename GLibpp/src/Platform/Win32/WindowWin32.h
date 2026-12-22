@@ -336,10 +336,10 @@ public:
 	// skonci (hostitel drzi poradi).
 	HDC getHDC() const noexcept { return hdc; }
 
-	// ReleaseDC pro hdc tohoto okna. DC z getHDC uvolnuje destruktor -
+	// ReleaseDC pro DC tohoto okna. DC z getHDC uvolnuje destruktor -
 	// tohle volat nema.
-	void releaseDeviceContext(HDC hdc) const {
-		ReleaseDC(hwnd, hdc);
+	void releaseDeviceContext(HDC dc) const {
+		ReleaseDC(hwnd, dc);
 	}
 
 	// Jedna obrazovka, jak ji hlasi Windows (aplikace neni DPI-aware, takze
@@ -368,7 +368,7 @@ public:
 	{
 		std::vector<MonitorData> monitors;
 
-		auto callback = [](HMONITOR hMonitor, HDC hdc, LPRECT lprc, LPARAM data) -> BOOL {
+		auto callback = [](HMONITOR hMonitor, HDC, LPRECT, LPARAM data) -> BOOL {
 			auto* list = reinterpret_cast<std::vector<MonitorData>*>(data);
 
 			MONITORINFOEXW mi;
@@ -393,16 +393,16 @@ public:
 		return monitors;
 	}
 
-	// presune okno hwnd (parametr, ne nutne toto) do leveho horniho rohu
+	// presune okno target (parametr, ne nutne toto) do leveho horniho rohu
 	// obrazovky, rozmer necha
-	void moveToMonitor(HWND hwnd, HMONITOR hMonitor) {
+	void moveToMonitor(HWND target, HMONITOR hMonitor) {
 		MONITORINFO mi;
 		mi.cbSize = sizeof(MONITORINFO);
 
 		// Získáme informace o monitoru na základě jeho identifikátoru (handle)
 		if (GetMonitorInfo(hMonitor, &mi)) {
 			// mi.rcMonitor obsahuje souřadnice celého monitoru ve virtuální ploše
-			SetWindowPos(hwnd, NULL,
+			SetWindowPos(target, NULL,
 				mi.rcMonitor.left,  // Toto definuje, na kterém monitoru okno skončí
 				mi.rcMonitor.top,
 				0, 0,
@@ -418,7 +418,7 @@ private:
 	void unlockMouse() noexcept;
 	void clipCursorToClient() const noexcept;
 	LRESULT handleMessage(UINT msg, WPARAM wParam, LPARAM lParam);
-	void setHwnd(HWND hwnd) { this->hwnd = hwnd; }
+	void setHwnd(HWND value) { hwnd = value; }
 };
 
 }

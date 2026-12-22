@@ -1,0 +1,39 @@
+# Build a testy backendu DIB pri kazdem pushi (backlog Build-4).
+# Runner nema CUDA Toolkit, takze cast pro CUDA se tu nepreklada - ta se
+# overuje jen na stroji s Nvidii. Okenni programy se jen prelozi, nespousti se.
+name: build
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  dib:
+    # windows-2022 = Visual Studio 2022 a toolset v143 jako na vyvojovych strojich
+    runs-on: windows-2022
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        configuration: [Debug, Release]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: microsoft/setup-msbuild@v2
+      - name: Preklad celeho reseni
+        run: msbuild GLibpp.sln -p:Configuration=${{ matrix.configuration }} -p:Platform=x64 -v:minimal -m
+      - name: Testy
+        run: .\x64\${{ matrix.configuration }}\GLibppTests.exe
+      - name: Vzory umyslnych chyb odpovidaji kodu
+        if: matrix.configuration == 'Debug'
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File GLibppTests\mutace.ps1 -Check
+      - name: Skutecne a rozdilove obrazky po neuspechu
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-obrazky-${{ matrix.configuration }}
+          path: work/test-obrazky
+          if-no-files-found: ignore

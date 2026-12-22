@@ -22,8 +22,8 @@ namespace GLibpp::Core {
 
     // UTF-8 retezec -> cesta. Neplatna sekvence (cizi bajt, useknuty znak,
     // zbytecne dlouhy zapis, nahradni polovina UTF-16, kod nad U+10FFFF) se
-    // nahradi znakem U+FFFD, jako to dela MultiByteToWideChar v
-    // ImageLoaderWin32::Load; takova cesta se pak jen nenajde.
+    // nahradi znakem U+FFFD; takova cesta se pak jen nenajde. (Kolik
+    // znaku U+FFFD vznikne, se muze lisit od MultiByteToWideChar.)
     inline std::filesystem::path pathFromUtf8(std::string_view utf8)
     {
         std::wstring wide;

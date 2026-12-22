@@ -72,8 +72,8 @@ foreach ($item in $files) {
     $standin = Join-Path $outDir "$name.cpp"
     [System.IO.File]::WriteAllText($standin, $source.Replace("DeviceCUDA", "DeviceDIB"), $utf8Bom)
 
-    # stejne volby jako sdilene nastaveni prekladu (C++20, /utf-8, W3, Debug)
-    $cmd = "`"$VcVars`" >nul 2>nul && cl /nologo /std:c++20 /utf-8 /W3 /EHsc /permissive- /D_DEBUG /D_CONSOLE /c $include /Fo`"$outDir\$name.obj`" `"$standin`" 2>&1"
+    # stejne volby jako sdilene nastaveni prekladu (C++20, /utf-8, W4, Debug)
+    $cmd = "`"$VcVars`" >nul 2>nul && cl /nologo /std:c++20 /utf-8 /W4 /wd4324 /EHsc /permissive- /D_DEBUG /D_CONSOLE /c $include /Fo`"$outDir\$name.obj`" `"$standin`" 2>&1"
     $output = cmd /c $cmd
     $code = $LASTEXITCODE
     $problems = @($output | Select-String -Pattern "error|warning")

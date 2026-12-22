@@ -11,6 +11,9 @@
 #   ... -Filter "a:|b: x"      vic textu oddelenych "|" = mutace, ktere obsahuji
 #                              kterykoli z nich (nazvy mutaci "|" neobsahuji)
 #   ... -List                  jen vypise seznam
+#   ... -Part 2/4              jen druha ctvrtina vybranych mutaci (kazda ctvrta);
+#                              casti smi bezet soubezne, ale kazda ve SVEM git
+#                              worktree - v jednom strome by si prepisovaly zdrojaky
 #   ... -Check                 jen overi vzory (kazdy Old v souboru presne
 #                              jednou), nic neprelozi ani nezmeni - trva sekundy
 #
@@ -30,6 +33,7 @@
 # Skript musi zustat cisty ASCII: Windows PowerShell 5.1 cte .ps1 bez BOM jako ANSI.
 param(
     [string[]]$Filter = @(),
+    [ValidatePattern("^[1-9][0-9]*/[1-9][0-9]*$")] [string]$Part = "1/1",
     [switch]$List,
     [switch]$Check,
     [ValidateSet("Debug", "Release")] [string]$Config = "Debug",
@@ -88,6 +92,15 @@ $deviceDib = "GLibpp\src\Engine\Render\Backend\DIB\DeviceDIB.h"
 $renderer = "GLibpp\src\Engine\Render\Renderer.h"
 $backendChoice = "GLibpp\src\Engine\Host\BackendChoice.h"
 $appConfig = "GLibpp\src\App\AppConfig.h"
+$rasterizer = "GLibpp\src\Engine\Render\Backend\DIB\RasterizerDIB.h"
+$deviceTargetDib = "GLibpp\src\Engine\Render\Backend\DIB\DeviceTargetDIB.h"
+$shaderTextured = "GLibpp\src\Engine\Render\Backend\DIB\Shaders\ShaderTextured.h"
+$shaderBilinear = "GLibpp\src\Engine\Render\Backend\DIB\Shaders\ShaderTexturedBilinear.h"
+$shaderAniso = "GLibpp\src\Engine\Render\Backend\DIB\Shaders\ShaderTexturedAniso.h"
+$ripMap = "GLibpp\src\Engine\Render\Backend\Common\RipMap.h"
+$mtx4 = "GLibpp\src\Math\Mtx4.cpp"
+$vec4 = "GLibpp\src\Math\Vec4.cpp"
+$quaternion = "GLibpp\src\Math\Quaternion.h"
 $utf8Path = "GLibpp\src\Engine\Core\Utf8Path.h"
 $commandLine = "GLibpp\src\Platform\Win32\CommandLineWin32.h"
 $deviceBase = "GLibpp\src\Engine\Render\Backend\Common\DeviceBase.h"
@@ -1571,6 +1584,341 @@ $mutations = @(
         @{ Old = 'if (cfg.save(fileName))'
            New = 'if (false)' }) },
 
+    @{ Name = "rasterizace: hranicni pixel patri obema trojuhelnikum"; File = $rasterizer; Edits = @(
+        @{ Old = 'const bool topLeft = (dy < 0) || (dy == 0 && dx > 0);'
+           New = 'const bool topLeft = true;' }) },
+
+    @{ Name = "rasterizace: hranicni pixel nepatri nikomu"; File = $rasterizer; Edits = @(
+        @{ Old = 'const bool topLeft = (dy < 0) || (dy == 0 && dx > 0);'
+           New = 'const bool topLeft = false;' }) },
+
+    @{ Name = "rasterizace: pravidlo dolni a prave hrany"; File = $rasterizer; Edits = @(
+        @{ Old = 'const bool topLeft = (dy < 0) || (dy == 0 && dx > 0);'
+           New = 'const bool topLeft = (dy > 0) || (dy == 0 && dx < 0);' }) },
+
+    @{ Name = "rasterizace: mrizka 1/16 px misto 1/256"; File = $rasterizer; Edits = @(
+        @{ Old = 'static constexpr int kSubBits = 8;'
+           New = 'static constexpr int kSubBits = 4;' }) },
+
+    @{ Name = "rasterizace: pokryti podle rohu pixelu misto stredu"; File = $rasterizer; Edits = @(
+        @{ Old = 'const int64_t originX = int64_t(bxMin) * kSubScale + kSubScale / 2;'
+           New = 'const int64_t originX = int64_t(bxMin) * kSubScale;' }) },
+
+    @{ Name = "rasterizace: obracene vinuti neprohodi hloubku"; File = $rasterizer; Edits = @(
+        @{ Old = 'std::swap(vz[1], vz[2]);'
+           New = '' }) },
+
+    @{ Name = "rasterizace: obracene vinuti se nekresli"; File = $rasterizer; Edits = @(
+        @{ Old = 'if (area2 == 0) return;'
+           New = 'if (area2 <= 0) return;' }) },
+
+    @{ Name = "rasterizace: stejna hloubka prekresli"; File = $rasterizer; Edits = @(
+        @{ Old = 'else if (z < depthRow[x])'
+           New = 'else if (z <= depthRow[x])' }) },
+
+    @{ Name = "rasterizace: hloubka se nezapise"; File = $rasterizer; Edits = @(
+        @{ Old = 'depthRow[x] = z;'
+           New = '' }) },
+
+    @{ Name = "rasterizace: hloubka z rohu pixelu misto ze stredu"; File = $rasterizer; Edits = @(
+        @{ Old = 'const float startDX = (float(bxMin) + 0.5f) - px[0];'
+           New = 'const float startDX = float(bxMin) - px[0];' }) },
+
+    @{ Name = "rasterizace: obalka o sloupec za pravy okraj"; File = $rasterizer; Edits = @(
+        @{ Old = 'std::min(static_cast<int>(target.descriptor.width) - 1,'
+           New = 'std::min(static_cast<int>(target.descriptor.width),' }) },
+
+    @{ Name = "rasterizace: drateny trojuhelnik bez treti hrany"; File = $rasterizer; Edits = @(
+        @{ Old = 'drawLine(target, lx2, ly2, lx0, ly0, color);'
+           New = '' }) },
+
+    @{ Name = "orezavani: prusecik bez kanonickeho poradi vrcholu"; File = $clip; Edits = @(
+        @{ Old = 'const bool swapped = b.key < a.key;'
+           New = 'const bool swapped = false;' }) },
+
+    @{ Name = "orezavani: NaN vyjde jako uvnitr"; File = $clip; Edits = @(
+        @{ Old = 'if (!(x >= -w)) oc |= kClipOutLeft;'
+           New = 'if (x < -w) oc |= kClipOutLeft;' }) },
+
+    @{ Name = "orezavani: prohozene bity Bottom a Top"; File = $clip; Edits = @(
+        @{ Old = 'if (!(y >= -w)) oc |= kClipOutBottom;'
+           New = 'if (!(y >= -w)) oc |= kClipOutTop;' }) },
+
+    @{ Name = "orezavani: ochranna rovina vpravo s opacnym znamenkem"; File = $clip; Edits = @(
+        @{ Old = 'case kClipPlaneRight:  return kClipGuard * p.w - p.x;'
+           New = 'case kClipPlaneRight:  return kClipGuard * p.w + p.x;' }) },
+
+    @{ Name = "orezavani: rovina minimalniho w pousti nulu"; File = $clip; Edits = @(
+        @{ Old = 'case kClipPlaneMinW:   return p.w - kClipMinW;'
+           New = 'case kClipPlaneMinW:   return p.w;' }) },
+
+    @{ Name = "orezavani: UV noveho vrcholu se neinterpoluje"; File = $clip; Edits = @(
+        @{ Old = 'r.u = a.u + (b.u - a.u) * t;'
+           New = 'r.u = a.u;' }) },
+
+    @{ Name = "orezavani: clipProjectable podle z >= 0"; File = $clip; Edits = @(
+        @{ Old = 'return w > kClipMinW && (z + w) >= 0.0f;'
+           New = 'return w > kClipMinW && z >= 0.0f;' }) },
+
+    @{ Name = "orezavani: vrchol z rezu nese klic puvodniho"; File = $clip; Edits = @(
+        @{ Old = 'r.key = kClipKeyGenerated;'
+           New = 'r.key = a.key;' }) },
+
+    @{ Name = "shadery: Textured bez perspektivni korekce"; File = $shaderTextured; Edits = @(
+        @{ Old = 'float u = px.uOverW * w;'
+           New = 'float u = px.uOverW;' }) },
+
+    @{ Name = "shadery: Textured neopakuje zaporne u"; File = $shaderTextured; Edits = @(
+        @{ Old = 'if (u < 0.0f) u += 1.0f;'
+           New = '' }) },
+
+    @{ Name = "shadery: Bilinear neopakuje zaporne v"; File = $shaderBilinear; Edits = @(
+        @{ Old = 'if (v < 0.0f) v += 1.0f;'
+           New = '' }) },
+
+    @{ Name = "shadery: Aniso neopakuje zaporne u"; File = $shaderAniso; Edits = @(
+        @{ Old = 'if (u < 0.0f) u += 1.0f;'
+           New = '' }) },
+
+    @{ Name = "shadery: TexturedLit neopakuje zaporne v"; File = $texturedLit; Edits = @(
+        @{ Old = 'if (v < 0.0f) v += 1.0f;'
+           New = '' }) },
+
+    @{ Name = "shadery: Aniso vybira jednu uroven pro obe osy"; File = $shaderAniso; Edits = @(
+        @{ Old = 'log2FloorClamped(footprintV, uni.levelsV - 1)'
+           New = 'log2FloorClamped(footprintU, uni.levelsV - 1)' }) },
+
+    @{ Name = "shadery: TexturedLit vybira jednu uroven pro obe osy"; File = $texturedLit; Edits = @(
+        @{ Old = 'log2FloorClamped(footprintV, uni.levelsV - 1)'
+           New = 'log2FloorClamped(footprintU, uni.levelsV - 1)' }) },
+
+    @{ Name = "shadery: Aniso pocita stopu bez derivace 1/w"; File = $shaderAniso; Edits = @(
+        @{ Old = 'const float dudx = w * (ctx.aGx - u * ctx.cGx);'
+           New = 'const float dudx = w * ctx.aGx;' }) },
+
+    @{ Name = "shadery: TexturedLit pocita stopu bez derivace 1/w"; File = $texturedLit; Edits = @(
+        @{ Old = 'const float dudx = w * (ctx.aGx - u * ctx.cGx);'
+           New = 'const float dudx = w * ctx.aGx;' }) },
+
+    @{ Name = "shadery: zvetsena textura vybere nejhrubsi uroven"; File = $fragmentShader; Edits = @(
+        @{ Old = 'if (e <= 0) return 0;'
+           New = '' }) },
+
+    @{ Name = "shadery: bilinear bez posunu na stred texelu"; File = $fragmentShader; Edits = @(
+        @{ Old = 'const float fx = u * float(levelWidth) - 0.5f;'
+           New = 'const float fx = u * float(levelWidth);' }) },
+
+    @{ Name = "shadery: bilinear na okraji natahuje misto opakovani"; File = $fragmentShader; Edits = @(
+        @{ Old = 'if (x1 >= levelWidth)  x1 = 0;'
+           New = 'if (x1 >= levelWidth)  x1 = levelWidth - 1;' }) },
+
+    @{ Name = "shadery: prohozene radky tabulky (Textured a Bilinear)"; File = $rasterizer; Edits = @(
+        @{ Old = '&rasterizeTriangleT<ShaderTextured>,
+                &rasterizeTriangleT<ShaderTexturedBilinear>,'
+           New = '&rasterizeTriangleT<ShaderTexturedBilinear>,
+                &rasterizeTriangleT<ShaderTextured>,' }) },
+
+    @{ Name = "textury: prumer texelu pretece do sousedniho kanalu"; File = $ripMap; Edits = @(
+        @{ Old = '(((a ^ b) & 0xFEFEFEFEu) >> 1)'
+           New = '((a ^ b) >> 1)' }) },
+
+    @{ Name = "textury: puleni sirky bere jen levy texel"; File = $ripMap; Edits = @(
+        @{ Old = 'd[x] = avgARGB(s[2 * x], s[2 * x + 1]);'
+           New = 'd[x] = s[2 * x];' }) },
+
+    @{ Name = "textury: puleni vysky bere jen horni radek"; File = $ripMap; Edits = @(
+        @{ Old = 'const uint32_t row1 = (srcHeight == 1) ? 0u : 2 * y + 1;'
+           New = 'const uint32_t row1 = (srcHeight == 1) ? 0u : 2 * y;' }) },
+
+    @{ Name = "textury: uroven muze mit nulovy rozmer"; File = $ripMap; Edits = @(
+        @{ Old = 'return s > 0 ? s : 1u;'
+           New = 'return s;' }) },
+
+    @{ Name = "textury: odstin hloubky v SSE2 zaokrouhluje jinak nez skalar"; File = $deviceTargetDib; Edits = @(
+        @{ Old = 'const __m128i v = _mm_cvttps_epi32(g);'
+           New = 'const __m128i v = _mm_cvtps_epi32(g);' }) },
+
+    @{ Name = "matematika: soucin matic v opacnem poradi"; File = $mtx4; Edits = @(
+        @{ Old = '        Mtx4 r;
+        mulInto(data, m.data, r.data);'
+           New = '        Mtx4 r;
+        mulInto(m.data, data, r.data);' }) },
+
+    @{ Name = "matematika: *= cte matici, kterou uz prepisuje"; File = $mtx4; Edits = @(
+        @{ Old = '        mulInto(data, m.data, r);
+        std::memcpy(data, r, sizeof(r));'
+           New = '        mulInto(data, m.data, data);
+        (void)r;' }) },
+
+    @{ Name = "matematika: Perspective mapuje near na 0 (Direct3D)"; File = $mtx4; Edits = @(
+        @{ Old = '0, 0, (farZ + nearZ) / (nearZ - farZ), (2 * farZ * nearZ) / (nearZ - farZ),'
+           New = '0, 0, farZ / (nearZ - farZ), (farZ * nearZ) / (nearZ - farZ),' }) },
+
+    @{ Name = "matematika: Perspective nasobi pomerem stran"; File = $mtx4; Edits = @(
+        @{ Old = 'f / aspect, 0, 0, 0,'
+           New = 'f * aspect, 0, 0, 0,' }) },
+
+    @{ Name = "matematika: Orthographic obraci hloubku"; File = $mtx4; Edits = @(
+        @{ Old = '0, 0, -2 / (farZ - nearZ), -(farZ + nearZ) / (farZ - nearZ),'
+           New = '0, 0, 2 / (farZ - nearZ), (farZ + nearZ) / (farZ - nearZ),' }) },
+
+    @{ Name = "matematika: Orthographic bez posunu stredu"; File = $mtx4; Edits = @(
+        @{ Old = '2 / (right - left), 0, 0, -(right + left) / (right - left),'
+           New = '2 / (right - left), 0, 0, 0,' }) },
+
+    @{ Name = "matematika: inverze s prehozenym znamenkem kofaktoru"; File = $mtx4; Edits = @(
+        @{ Old = '-m[4] * m[10] * m[15] +'
+           New = 'm[4] * m[10] * m[15] +' }) },
+
+    @{ Name = "matematika: inverseAffine neobraci posun"; File = $mtx4; Edits = @(
+        @{ Old = 'r.at(1, 3) = -(tx * r.at(1, 0)'
+           New = 'r.at(1, 3) = (tx * r.at(1, 0)' }) },
+
+    @{ Name = "matematika: RotationY na druhou stranu"; File = $mtx4; Edits = @(
+        @{ Old = '            c, 0, s, 0,
+            0, 1, 0, 0,
+            -s, 0, c, 0,'
+           New = '            c, 0, -s, 0,
+            0, 1, 0, 0,
+            s, 0, c, 0,' }) },
+
+    @{ Name = "matematika: LookAt se zrcadlenou osou X"; File = $mtx4; Edits = @(
+        @{ Old = 'Vec4 s = Vec4::normalize(Vec4::cross(f, up));'
+           New = 'Vec4 s = Vec4::normalize(Vec4::cross(up, f));' }) },
+
+    @{ Name = "matematika: transpose jen horni trojuhelnik prepise"; File = $mtx4; Edits = @(
+        @{ Old = 'std::swap(at(r, c), at(c, r));'
+           New = 'at(r, c) = at(c, r);' }) },
+
+    @{ Name = "matematika: vektorovy soucin opacne"; File = $vec4; Edits = @(
+        @{ Old = 'a.x * b.y - a.y * b.x,'
+           New = 'a.y * b.x - a.x * b.y,' }) },
+
+    @{ Name = "matematika: Slerp kvaternionu dlouhou cestou"; File = $quaternion; Edits = @(
+        @{ Old = 'if (dot < 0.0f) {'
+           New = 'if (false) {' }) },
+
+    @{ Name = "matematika: Slerp blizkych orientaci neinterpoluje slozku y"; File = $quaternion; Edits = @(
+        @{ Old = 'a.y + t * (bb.y - a.y),'
+           New = 'a.y,' }) },
+
+    @{ Name = "matematika: soucin kvaternionu v opacnem poradi"; File = $quaternion; Edits = @(
+        @{ Old = 'w * q.x + x * q.w + y * q.z - z * q.y,'
+           New = 'w * q.x + x * q.w - y * q.z + z * q.y,' }) },
+
+    @{ Name = "matematika: toMatrix transponovana"; File = $quaternion; Edits = @(
+        @{ Old = '2 * (xy + wz), 1 - 2 * (xx + zz), 2 * (yz - wx), 0,'
+           New = '2 * (xy - wz), 1 - 2 * (xx + zz), 2 * (yz + wx), 0,' }) },
+
+    @{ Name = "matematika: rotateY kvaternionu v lokalnich osach"; File = $quaternion; Edits = @(
+        @{ Old = '*this = RotationY(angle) * (*this);'
+           New = '*this = (*this) * RotationY(angle);' }) },
+
+    @{ Name = "config: zbytek za celym cislem projde"; File = $appConfig; Edits = @(
+        @{ Old = '        uint32_t out = 0;
+        const auto r = std::from_chars(v.data(), v.data() + v.size(), out);
+        if (r.ec != std::errc{} || r.ptr != v.data() + v.size()) {'
+           New = '        uint32_t out = 0;
+        const auto r = std::from_chars(v.data(), v.data() + v.size(), out);
+        if (r.ec != std::errc{}) {' }) },
+
+    @{ Name = "config: desetinna carka projde jako cele cislo"; File = $appConfig; Edits = @(
+        @{ Old = '        float out = 0.0f;
+        const auto r = std::from_chars(v.data(), v.data() + v.size(), out);
+        if (r.ec != std::errc{} || r.ptr != v.data() + v.size()) {'
+           New = '        float out = 0.0f;
+        const auto r = std::from_chars(v.data(), v.data() + v.size(), out);
+        if (r.ec != std::errc{}) {' }) },
+
+    @{ Name = "config: BOM na zacatku se neodstrani"; File = $appConfig; Edits = @(
+        @{ Old = 'line.erase(0, 3);'
+           New = '' }) },
+
+    @{ Name = "config: strednik neni komentar"; File = $appConfig; Edits = @(
+        @{ Old = 'line.find_first_of("#;")'
+           New = 'line.find_first_of("#")' }) },
+
+    @{ Name = "config: NaN projde orezem"; File = $appConfig; Edits = @(
+        @{ Old = 'if (!(v >= lo) || !(v <= hi)) {'
+           New = 'if (v < lo || v > hi) {' }) },
+
+    @{ Name = "config: farZ 0 se oreze"; File = $appConfig; Edits = @(
+        @{ Old = 'if (farZ != 0.0f) {'
+           New = 'if (true) {' }) },
+
+    @{ Name = "config: farZ se neoreze podle nearZ"; File = $appConfig; Edits = @(
+        @{ Old = 'clampFloat(farZ, nearZ * 2.0f, 1000000.0f, "farZ");'
+           New = 'clampFloat(farZ, 0.0f, 1000000.0f, "farZ");' }) },
+
+    @{ Name = "config: meritko sveta bez horni meze"; File = $appConfig; Edits = @(
+        @{ Old = 'clampUint(worldScale, 1u, WorldParams::kScaleMax, "world scale");'
+           New = 'clampUint(worldScale, 1u, 1000u, "world scale");' }) },
+
+    @{ Name = "config: loadOrCreate prepise existujici soubor"; File = $appConfig; Edits = @(
+        @{ Old = 'cfg.parse(in, path);'
+           New = 'cfg.parse(in, path); in.close(); cfg.save(path);' }) },
+
+    # na Windows s ANSI strankou 65001 (UTF-8) je tahle mutace totozna s puvodnim kodem
+    @{ Name = "config: soubor se otevre v ANSI kodove strance"; File = $appConfig; Edits = @(
+        @{ Old = 'std::ofstream out(GLibpp::Core::pathFromUtf8(path), std::ios::trunc);'
+           New = 'std::ofstream out(path, std::ios::trunc);' }) },
+
+    @{ Name = "zarizeni: mesh do hloubkoveho targetu (Chyba-17)"; File = $deviceDib; Edits = @(
+        @{ Old = '            if (!target.isColorUsable()) return;
+
+            // --- 1) Matice ---'
+           New = '
+            // --- 1) Matice ---' }) },
+
+    @{ Name = "zarizeni: osy do hloubkoveho targetu (Chyba-17)"; File = $deviceDib; Edits = @(
+        @{ Old = '            if (!target.isColorUsable()) return;   // hloubkovy target (Chyba-17)
+
+            Mtx4 mvp'
+           New = '
+            Mtx4 mvp' }) },
+
+    @{ Name = "zarizeni: clear hloubkoveho targetu jako barvy (Chyba-17)"; File = $deviceDib; Edits = @(
+        @{ Old = '            if (!target.isColorUsable()) return;   // hloubkovy target (Chyba-17)
+            clearFill('
+           New = '            clearFill(' }) },
+
+    @{ Name = "utf8: kod nad U+10FFFF projde"; File = $utf8Path; Edits = @(
+        @{ Old = 'code > 0x10FFFF'
+           New = 'false' }) },
+
+    @{ Name = "kontrakt: hloubkovy target se navaze jako framebuffer (Chyba-17)"; File = $submit; Edits = @(
+        @{ Old = 'if (isDepthFormat(device.targetGet(h).descriptor.format) == wantsDepth) [[likely]] return h;'
+           New = 'return h;' }) },
+
+    @{ Name = "kontrakt: prohozene hlaseni druhu targetu"; File = $submit; Edits = @(
+        @{ Old = 'wantsDepth ? SubmitMisuse::ColorAsDepthbuffer : SubmitMisuse::DepthAsFramebuffer'
+           New = 'wantsDepth ? SubmitMisuse::DepthAsFramebuffer : SubmitMisuse::ColorAsDepthbuffer' }) },
+
+    @{ Name = "rasterizace: obalka pred levy okraj"; File = $rasterizer; Edits = @(
+        @{ Old = 'const int bxMin = std::max(0, static_cast<int>(std::floor(minX - 0.5f)));'
+           New = 'const int bxMin = static_cast<int>(std::floor(minX - 0.5f));' }) },
+
+    @{ Name = "rasterizace: drateny trojuhelnik se i vyplni"; File = $rasterizer; Edits = @(
+        @{ Old = 'drawLine(target, lx2, ly2, lx0, ly0, color);
+                return;'
+           New = 'drawLine(target, lx2, ly2, lx0, ly0, color);' }) },
+
+    @{ Name = "shadery: uroven bez horni meze"; File = $fragmentShader; Edits = @(
+        @{ Old = 'return (uint32_t(e) < maxLevel) ? uint32_t(e) : maxLevel;'
+           New = 'return uint32_t(e);' }) },
+
+    @{ Name = "matematika: invert kvaternionu vraci puvodni otoceni"; File = $quaternion; Edits = @(
+        @{ Old = 'return Quaternion(-x, -y, -z, w);'
+           New = 'return Quaternion(x, y, z, w);' }) },
+
+    @{ Name = "matematika: FromEuler s opacnym poradim os"; File = $quaternion; Edits = @(
+        @{ Old = 'q.x = sr * cp * cy - cr * sp * sy;'
+           New = 'q.x = sr * cp * cy + cr * sp * sy;' }) },
+
+    @{ Name = "matematika: determinant s prehozenym znamenkem clenu"; File = $mtx4; Edits = @(
+        @{ Old = 'm[2] * (m[4] * (m[9] * m[15] - m[11] * m[13]) -'
+           New = 'm[2] * (m[4] * (m[9] * m[15] + m[11] * m[13]) -' }) },
+
     @{ Name = "mys: zaporna svisla poloha prepise vodorovnou"; File = $mouse; Edits = @(
         @{ Old = '| static_cast<uint32_t>(y);'
            New = '| static_cast<uint64_t>(y);' }) },
@@ -1818,8 +2166,8 @@ $mutations = @(
         @{ Old = '                    state.reported |= bit;'
            New = '' }) },
     @{ Name = "kontrakt: odpojeny target (INVALID) se hlasi jako chyba hry"; File = $submit; Edits = @(
-        @{ Old = 'if (h == TARGET_INVALID || device.targetIsValid(h)) [[likely]] return h;'
-           New = 'if (device.targetIsValid(h)) [[likely]] return h;' }) },
+        @{ Old = 'if (h == TARGET_INVALID) return h;'
+           New = '' }) },
     @{ Name = "kontrakt: odpojena textura (INVALID) se hlasi jako chyba hry"; File = $submit; Edits = @(
         @{ Old = 'if (!(t == Assets::TEXTURE_HANDLE_INVALID) && !r.resources.textureIsValid(t)) [[unlikely]] {'
            New = 'if (!r.resources.textureIsValid(t)) [[unlikely]] {' }) },
@@ -1989,7 +2337,6 @@ $mutations = @(
 
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 $exe = Join-Path $repoRoot "x64\$Config\GLibppTests.exe"
-$backupDir = Join-Path $env:TEMP "glibpp-mutace"
 $utf8 = New-Object System.Text.UTF8Encoding $false   # BOM zustava soucasti textu, bajty se nemeni
 
 # Zapis souboru, ktery chvili zkousi znovu, kdyz ho prave drzi jiny proces
@@ -2023,12 +2370,33 @@ function Get-Hash([byte[]]$bytes) {
     try { return [System.BitConverter]::ToString($sha.ComputeHash($bytes)) } finally { $sha.Dispose() }
 }
 
+# Zalohy ma kazdy pracovni strom vlastni: se spolecnou slozkou by beh v jednom
+# worktree pri startu "obnovil" soubor, ktery ma prave zmutovany beh v jinem.
+$treeId = (Get-Hash ([System.Text.Encoding]::UTF8.GetBytes($repoRoot.ToLowerInvariant()))).Replace("-", "").Substring(0, 12)
+$backupDir = Join-Path $env:TEMP "glibpp-mutace-$treeId"
+
+# Zalohy z doby spolecne slozky (do 2026-12-22) nikdo neobnovi - aspon na ne upozornit
+if (Test-Path (Join-Path $env:TEMP "glibpp-mutace\*.zaloha")) {
+    Write-Output "POZOR: ve stare slozce $(Join-Path $env:TEMP 'glibpp-mutace') zbyly zalohy po prerusenem behu - zkontroluj zdrojaky (git diff)"
+}
+
+# Dva behy v jednom strome by si prepisovaly zdrojaky i zalohy: zamek drzi
+# soubor otevreny bez sdileni, uvolni se s koncem procesu (i po padu).
+$lock = $null
+if (-not $Check) {
+    New-Item -ItemType Directory -Force $backupDir | Out-Null
+    try { $lock = [System.IO.File]::Open((Join-Path $backupDir "zamek"), "OpenOrCreate", "ReadWrite", "None") }
+    catch [System.IO.IOException] {
+        if (-not $List) { Write-Output "FAIL: v tomto pracovnim strome uz jeden beh mutaci bezi"; exit 1 }
+    }
+}
+
 # ---- zotaveni po prerusenem behu (pred cimkoli jinym, i pred -List) ----
 # Zaloha, ktera tu zbyla, je puvodni obsah souboru. Obnovi se JEN tehdy, kdyz
 # soubor porad obsahuje presne tu mutaci, kterou tam skript nechal - jinak by
 # se prepsaly zmeny, ktere nekdo mezitim udelal. S -Check se vynecha: ten nic
 # nemeni, a tak smi bezet i soubezne s plnym behem (zalohy patri jemu).
-if (-not $Check -and (Test-Path $backupDir)) {
+if ($lock) {
     foreach ($b in @(Get-ChildItem $backupDir -Filter "*.zaloha")) {
         $pathFile = $b.FullName + ".cesta"
         $hashFile = $b.FullName + ".mutovano"
@@ -2054,6 +2422,13 @@ if (-not $Check -and (Test-Path $backupDir)) {
 $Filter = @($Filter | ForEach-Object { $_ -split "\|" } | ForEach-Object { $_.Trim() } | Where-Object { $_ -ne "" })
 if ($Filter.Count -gt 0) {
     $mutations = @($mutations | Where-Object { $name = $_.Name; @($Filter | Where-Object { $name -like "*$_*" }).Count -gt 0 })
+}
+
+$partIndex, $partCount = @($Part -split "/" | ForEach-Object { [int]$_ })
+if ($partIndex -gt $partCount) { Write-Output "FAIL: -Part $Part - poradi casti je vetsi nez jejich pocet"; exit 1 }
+if ($partCount -gt 1) {
+    $all = $mutations
+    $mutations = @(for ($i = $partIndex - 1; $i -lt $all.Count; $i += $partCount) { $all[$i] })
 }
 
 if ($List) {
@@ -2122,7 +2497,7 @@ function Invoke-WithTimeout([string]$file, [string]$arguments, [string]$outFile,
 # 0 = prelozeno; cokoli jineho (i $null pri zaseku) = neprelozeno
 function Invoke-Build {
     $sln = Join-Path $repoRoot "GLibpp.sln"
-    $buildArgs = "`"$sln`" -t:GLibppTests -p:Configuration=$Config -p:Platform=x64 -v:quiet -nologo"
+    $buildArgs = "`"$sln`" -t:GLibppTests -p:Configuration=$Config -p:Platform=x64 -p:GlibWarningsAsErrors=false -v:quiet -nologo"
     $code = Invoke-WithTimeout $MSBuild $buildArgs (Join-Path $backupDir "build.out") $BuildTimeoutSeconds
     if ($null -eq $code) { return -1 }
     return $code

@@ -76,6 +76,12 @@ namespace GLibppTests {
               "x < -w nastavi bit Left");
         check((clipOutcode(2.0f, 0.0f, 0.0f, 1.0f) & kClipOutRight) != 0,
               "x > w nastavi bit Right");
+        check(clipOutcode(0.0f, -2.0f, 0.0f, 1.0f) == kClipOutBottom,
+              "y < -w nastavi prave bit Bottom");
+        check(clipOutcode(0.0f, 2.0f, 0.0f, 1.0f) == kClipOutTop,
+              "y > w nastavi prave bit Top");
+        check(clipProjectable(-1.0f, 1.0f) && !clipProjectable(-1.5f, 1.0f) && !clipProjectable(0.0f, 0.0f),
+              "clipProjectable: na near rovine ano, za ni a s w = 0 ne");
         check((clipOutcode(0.0f, 0.0f, -2.0f, 1.0f) & kClipOutNear) != 0,
               "z < -w nastavi bit Near");
         check((clipOutcode(0.0f, 0.0f, 2.0f, 1.0f) & kClipOutFar) != 0,
@@ -89,6 +95,11 @@ namespace GLibppTests {
             const float nan = std::numeric_limits<float>::quiet_NaN();
             check(clipOutcode(nan, 0.0f, 0.0f, 1.0f) != 0,
                   "NaN souradnice vyjde jako venku (ne jako uvnitr)");
+            // NaN nevyhovi zadne mezi sve osy, takze trojuhelnik s NaN vrcholem
+            // a zbytkem za jednou rovinou se zamitne cely (clipper NaN nesnese)
+            check((clipOutcode(nan, 0.0f, 0.0f, 1.0f) & (kClipOutLeft | kClipOutRight)) == (kClipOutLeft | kClipOutRight)
+                && (clipOutcode(0.0f, nan, 0.0f, 1.0f) & (kClipOutBottom | kClipOutTop)) == (kClipOutBottom | kClipOutTop),
+                  "NaN je venku vuci obema rovinam sve osy");
         }
 
         // trivialni zamitnuti pres AND - vsechny tri za toutez rovinou

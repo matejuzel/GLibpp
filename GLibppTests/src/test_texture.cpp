@@ -228,6 +228,47 @@ namespace GLibppTests {
             check(pixelAt(target, 7, 1) == texels[1],
                 "vzdaleny okraj dosahne na pravy sloupec textury (u -> 1)");
 
+            section("Textury - opakovani UV mimo [0, 1] a vyber shaderu");
+            {
+                const auto bilinearFn = RasterizerDIB::fragmentFunction(FragmentShaderId::TexturedBilinear);
+                struct { const char* name; RasterizerDIB::RasterizeFn fn; } shaders[] = {
+                    { "Textured", texturedFn },
+                    { "TexturedBilinear", bilinearFn },
+                    { "TexturedAniso", RasterizerDIB::fragmentFunction(FragmentShaderId::TexturedAniso) },
+                    { "TexturedLit", RasterizerDIB::fragmentFunction(FragmentShaderId::TexturedLit) },
+                };
+                // posun UV o cele cislo obraz nemeni (textura se opakuje)
+                auto image = [&](RasterizerDIB::RasterizeFn fn, float du, float dv) {
+                    TriangleInput t = quadTriA(base);
+                    t.u0 += du; t.u1 += du; t.u2 += du;
+                    t.v0 += dv; t.v1 += dv; t.v2 += dv;
+                    clearColor(target, 0u);
+                    fn(target, nullptr, t, uni);
+                    return std::vector<uint32_t>(target.framebuffer, target.framebuffer + size_t(W) * H);
+                };
+                for (const auto& s : shaders) {
+                    const std::vector<uint32_t> plain = image(s.fn, 0.0f, 0.0f);
+                    check(image(s.fn, -1.0f, 0.0f) == plain && image(s.fn, 0.0f, -1.0f) == plain
+                        && image(s.fn, 3.0f, 2.0f) == plain,
+                        std::string(s.name) + ": UV mimo [0, 1] texturu opakuje (i zaporne)");
+                }
+
+                // pixel (3, 1): u = 3.5/8, v = 1.5/8 - nejblizsi texel je cerveny,
+                // bilinearni vzorek uz micha sousedy
+                const std::vector<uint32_t> nearest = image(texturedFn, 0.0f, 0.0f);
+                const std::vector<uint32_t> smooth = image(bilinearFn, 0.0f, 0.0f);
+                // rucne: v texelech x = 0.375, y = -0.125, tedy vaha 0.375 k pravemu
+                // sloupci a 0.875 k radku 0 (zbytek je radek 1 z druheho okraje):
+                // R = 151, G = 95, B = 31 (+-2 na zaokrouhleni)
+                const uint32_t mixed = smooth[size_t(W) + 3];
+                auto near2 = [&](int shift, int expected) {
+                    const int c = int((mixed >> shift) & 0xFFu);
+                    return c >= expected - 2 && c <= expected + 2;
+                };
+                check(nearest[size_t(W) + 3] == texels[0], "Textured vraci nejblizsi texel, nemicha");
+                check(near2(16, 151) && near2(8, 95) && near2(0, 31), "TexturedBilinear micha sousedni texely");
+            }
+
             section("Textury - render-to-texture (ShaderResource target jako framebuffer)");
 
             // podstata render-to-texture na DIB: framebuffer ShaderResource targetu
@@ -361,6 +402,10 @@ namespace GLibppTests {
         const uint32_t* l01 = rip.texels.data() + rip.offsets[3];
         check(l01[0] == 0xFF000020u && l01[2] == 0xFF0000BFu, "uroven (0,1) puli vysku");
 
+        // uroven (1,1): pulena sirka i vyska -> 2x1
+        const uint32_t* l11 = rip.texels.data() + rip.offsets[4];
+        check(l11[0] == 0xFF000020u && l11[1] == 0xFF0000BFu, "uroven (1,1) puli obe osy");
+
         // NPOT: 6x3 -> urovne 3 x 2, posledni sloupec/radek vypada (floor pravidlo)
         std::vector<uint32_t> base63(18, 0xFF808080u);
         const RipLevels ripNpot = buildRipMap(base63.data(), 6, 3);
@@ -384,7 +429,23 @@ namespace GLibppTests {
         check(bilinearSampleARGB(quad, 2, 2, 0.5f, 0.25f) == lerpARGB(quad[0], quad[1], 128),
             "na hranici dvou texelu je vysledek jejich prumerem");
 
+        // okraj textury se opakuje: soused posledniho texelu je prvni
+        check(bilinearSampleARGB(quad, 2, 2, 0.875f, 0.25f) == lerpARGB(quad[1], quad[0], 64)
+            && bilinearSampleARGB(quad, 2, 2, 0.25f, 0.875f) == lerpARGB(quad[2], quad[0], 64),
+            "za poslednim texelem bilinear pokracuje prvnim (opakovani, ne natazeni okraje)");
+        check(bilinearSampleARGB(quad, 2, 2, 0.0f, 0.25f) == lerpARGB(quad[1], quad[0], 128)
+            && bilinearSampleARGB(quad, 2, 2, 0.25f, 0.0f) == lerpARGB(quad[2], quad[0], 128),
+            "pred prvnim texelem bilinear bere posledni");
+
         section("Filtrovani - vyber RIP urovne (anizotropie)");
+
+        {
+            using GLibpp::Render::log2FloorClamped;
+            check(log2FloorClamped(0.0f, 3) == 0 && log2FloorClamped(0.25f, 3) == 0 && log2FloorClamped(1.0f, 3) == 0,
+                "log2FloorClamped: stopa do 1 texelu (zvetseni) = nejjemnejsi uroven 0");
+            check(log2FloorClamped(3.9f, 3) == 1 && log2FloorClamped(4.0f, 3) == 2 && log2FloorClamped(1e9f, 3) == 3,
+                "log2FloorClamped: dolu na celou uroven, nejvys posledni");
+        }
 
         // Synteticka tabulka urovni pro 8x8: kazda uroven ma vlastni "markerovou"
         // barvu, takze z vysledneho pixelu je poznat, KTERA byla vybrana
@@ -420,34 +481,66 @@ namespace GLibppTests {
         try
         {
         DeviceTargetDIB anisoTarget(RenderTargetDescriptor::FramebufferRGBA32bit(W, H));
-        const auto anisoFn = RasterizerDIB::fragmentFunction(FragmentShaderId::TexturedAniso);
         const Color anyColor(10, 20, 30, 255);
+
+        // TexturedLit vybira uroven stejne (ma vlastni kopii vypoctu); s licem
+        // ke svetlu (I = 1) vraci texel beze zmeny
+        struct { const char* name; FragmentShaderId id; } const leveled[] = {
+            { "TexturedAniso", FragmentShaderId::TexturedAniso },
+            { "TexturedLit", FragmentShaderId::TexturedLit },
+        };
+        for (const auto& shader : leveled)
+        {
+        const std::string prefix = std::string(shader.name) + ": ";
+        const auto shadeFn = RasterizerDIB::fragmentFunction(shader.id);
+        const auto anisoFn = [&](DeviceTargetDIB& t, std::nullptr_t, TriangleInput tri, const ShaderUniforms& u) {
+            tri.nz = 1.0f;
+            shadeFn(t, nullptr, tri, u);
+        };
 
         // stopa 1 texel/pixel v obou osach (UV 0..1 na 8 pixelu, textura 8x8) -> (0,0)
         clearColor(anisoTarget, 0u);
         anisoFn(anisoTarget, nullptr, quadTriSpan(anyColor, 1.0f, 1.0f), anisoUni);
         check(pixelAt(anisoTarget, 3, 2) == markerColor(0, 0),
-            "stopa 1 texel/pixel vybere uroven (0,0)");
+            prefix + "stopa 1 texel/pixel vybere uroven (0,0)");
 
         // ctyrnasobna stopa jen v u -> uroven (2,0): to je presne ta anizotropie,
         // kterou izotropni mip neumi (zmensil by i v ose v)
         clearColor(anisoTarget, 0u);
         anisoFn(anisoTarget, nullptr, quadTriSpan(anyColor, 4.0f, 1.0f), anisoUni);
         check(pixelAt(anisoTarget, 3, 2) == markerColor(2, 0),
-            "ctyrnasobna stopa v u vybere uroven (2,0), v v zustava 0");
+            prefix + "ctyrnasobna stopa v u vybere uroven (2,0), v v zustava 0");
 
         // a symetricky jen ve v
         clearColor(anisoTarget, 0u);
         anisoFn(anisoTarget, nullptr, quadTriSpan(anyColor, 1.0f, 8.0f), anisoUni);
         check(pixelAt(anisoTarget, 3, 2) == markerColor(0, 3),
-            "osminasobna stopa v v vybere uroven (0,3)");
+            prefix + "osminasobna stopa v v vybere uroven (0,3)");
 
         // bez bindnute textury vraci aniso shader fallback barvu instance
         clearColor(anisoTarget, 0u);
         const ShaderUniforms anisoNoTex{ 1.0f / float(W), 1.0f / float(H), nullptr, 0, 0, nullptr, 0, 0 };
         anisoFn(anisoTarget, nullptr, quadTriSpan(anyColor, 1.0f, 1.0f), anisoNoTex);
         check(pixelAt(anisoTarget, 3, 2) == anyColor.toRGBA(),
-            "bez textury vraci aniso shader barvu instance");
+            prefix + "bez textury vraci barvu instance");
+
+        // zvetseni (stopa 1/4 texelu) zustava na nejjemnejsi urovni
+        clearColor(anisoTarget, 0u);
+        anisoFn(anisoTarget, nullptr, quadTriSpan(anyColor, 0.25f, 0.25f), anisoUni);
+        check(pixelAt(anisoTarget, 3, 2) == markerColor(0, 0), prefix + "zvetsena textura vybere uroven (0,0)");
+
+        // Perspektiva: pravy okraj 4x dal (1/w 1 -> 1/4), u 0 -> 4. Se
+        // s = (x + 0.5) / 8 je u(s) = s / (1 - 0.75 s), stopa v texelech
+        // du/ds = 1 / (1 - 0.75 s)^2: v pixelu x = 1 je 1.35 (uroven 0),
+        // v x = 6 uz 6.6 (uroven 2). Bez clenu s derivaci 1/w by v x = 6
+        // vysla jen 2.6 (uroven 1).
+        TriangleInput receding = quadTriSpan(anyColor, 4.0f, 1.0f);
+        receding.invW1 = receding.invW2 = 0.25f;
+        clearColor(anisoTarget, 0u);
+        anisoFn(anisoTarget, nullptr, receding, anisoUni);
+        check(pixelAt(anisoTarget, 1, 0) == markerColor(0, 0) && pixelAt(anisoTarget, 6, 2) == markerColor(2, 0),
+            prefix + "stopa roste se vzdalenosti (derivace s perspektivni korekci)");
+        }
         }
         catch (const std::exception& e)
         {

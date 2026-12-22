@@ -88,7 +88,7 @@ namespace GLibppTests {
         void testSaveAndLoad()
         {
             section("AppConfig - zapis a zpetne nacteni (Test-9)");
-            const std::filesystem::path dir = detail::repoRoot() / "work" / "test-config";
+            const std::filesystem::path dir = detail::repoRoot() / "work" / GLibpp::Core::pathFromUtf8("test-config-\xC4\x8D\xE2\x82\xAC");   // c s hackem a euro: cesty jsou v UTF-8
             std::error_code ec;
             std::filesystem::create_directories(dir, ec);
 
@@ -97,22 +97,22 @@ namespace GLibppTests {
             const AppConfig original = nonDefault();
             check(!differences(original, AppConfig{}).empty() && differences(original, AppConfig{}).find("backend") != std::string::npos,
                 "predpoklad: testovaci hodnoty se od defaultu lisi");
-            check(original.save(written.string()), "save zapise soubor");
+            check(original.save(GLibpp::Core::pathToUtf8(written)), "save zapise soubor");
             AppConfig back;
             {
                 std::ifstream in(written);
-                back.parse(in, written.string());
+                back.parse(in, GLibpp::Core::pathToUtf8(written));
             }
             const std::string diff = differences(original, back);
             check(diff.empty(), "save -> parse vrati vsechny hodnoty" + (diff.empty() ? std::string() : " (lisi se:" + diff + ")"));
 
             // defaulty taky projdou tam a zpet (napr. prazdne telemetryCsv)
             const std::filesystem::path defaults = dir / "defaulty.ini";
-            check(AppConfig{}.save(defaults.string()), "save zapise defaulty");
+            check(AppConfig{}.save(GLibpp::Core::pathToUtf8(defaults)), "save zapise defaulty");
             AppConfig backDefaults = nonDefault();
             {
                 std::ifstream in(defaults);
-                backDefaults.parse(in, defaults.string());
+                backDefaults.parse(in, GLibpp::Core::pathToUtf8(defaults));
             }
             const std::string diffDefaults = differences(AppConfig{}, backDefaults);
             check(diffDefaults.empty(), "zapsane defaulty se nactou zpet jako defaulty"
@@ -121,19 +121,26 @@ namespace GLibppTests {
             // chybejici soubor: loadOrCreate vrati defaulty a soubor vytvori
             const std::filesystem::path missing = dir / "chybi.ini";
             std::filesystem::remove(missing, ec);
-            const AppConfig created = AppConfig::loadOrCreate(missing.string().c_str());
+            const AppConfig created = AppConfig::loadOrCreate(GLibpp::Core::pathToUtf8(missing).c_str());
             check(differences(created, AppConfig{}).empty(), "loadOrCreate bez souboru vrati defaulty");
             check(std::filesystem::exists(missing), "loadOrCreate bez souboru ho vytvori");
             AppConfig reread = nonDefault();
             {
                 std::ifstream in(missing);
-                reread.parse(in, missing.string());
+                reread.parse(in, GLibpp::Core::pathToUtf8(missing));
             }
             check(differences(reread, AppConfig{}).empty(), "vytvoreny soubor obsahuje defaulty");
 
             // existujici soubor: loadOrCreate ho nacte a neprepise
-            const AppConfig loaded = AppConfig::loadOrCreate(written.string().c_str());
+            auto content = [](const std::filesystem::path& file) {
+                std::ifstream in(file, std::ios::binary);
+                return std::string(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+            };
+            { std::ofstream(written, std::ios::app) << "# vlastni poznamka\n"; }
+            const std::string before = content(written);
+            const AppConfig loaded = AppConfig::loadOrCreate(GLibpp::Core::pathToUtf8(written).c_str());
             check(differences(loaded, original).empty(), "loadOrCreate existujici soubor nacte");
+            check(!before.empty() && content(written) == before, "loadOrCreate existujici soubor neprepise");
         }
 
         void testUtf8Path()
@@ -163,6 +170,10 @@ namespace GLibppTests {
             check(!threw && bad == L"\uFFFDx" && truncated == L"a\uFFFD", "pathFromUtf8: cizi bajt a useknuty znak = U+FFFD, bez vyjimky");
             check(!threw && overlong == L"\uFFFD", "pathFromUtf8: zbytecne dlouhy zapis neprojde jako '/'");
             check(!threw && surrogate == L"\uFFFD", "pathFromUtf8: nahradni polovina zapsana v UTF-8 = U+FFFD");
+
+            check(pathFromUtf8("\xF4\x8F\xBF\xBF").native() == std::wstring{ wchar_t(0xDBFF), wchar_t(0xDFFF) }
+                && pathFromUtf8("\xF4\x90\x80\x80").native().find(wchar_t(0xFFFD)) == 0,
+                "pathFromUtf8: U+10FFFF je posledni platny kod, vyssi = U+FFFD");
 
             std::string lone;
             try { lone = pathToUtf8(std::filesystem::path(std::wstring{ L'x', wchar_t(0xD800), L'y' })); }
@@ -244,6 +255,8 @@ namespace GLibppTests {
                 "monitor = \\\\.\\DISPLAY2\n");
 
             check(cfg.width == 1024, "mezery kolem = a koncovy komentar neprekazi");
+            check(parseText("[window]\nwidth = 1024 ; koncovy komentar\n").width == 1024,
+                "strednik zacina komentar i za hodnotou");
             check(cfg.height == 480, "klic bez mezer kolem = funguje");
             check(cfg.monitor == "\\\\.\\DISPLAY2", "jmeno zarizeni se nacte i s zpetnymi lomitky");
 
@@ -296,6 +309,9 @@ namespace GLibppTests {
 
             const AppConfig g = parseText("[window]\nwidth 1234\n");
             check(g.width == def.width, "radek bez = se ignoruje");
+
+            const AppConfig h = parseText("[window]\nwidth = 1024px\n");
+            check(h.width == def.width, "zbytek za celym cislem hodnotu zneplatni, zustava default");
         }
 
         section("AppConfig - clamp do bezpecnych rozsahu");
@@ -325,6 +341,14 @@ namespace GLibppTests {
 
             const AppConfig h = parseText("[timing]\nfpsLimit = 99999\n");
             check(nearlyEqual(h.fpsLimit, 1000.0f), "fpsLimit se orizne shora");
+
+            const AppConfig i = parseText("[timing]\nlogicHz = nan\n");
+            check(nearlyEqual(i.logicHz, 1.0f), "NaN se orizne na dolni mez, dal neprojde");
+
+            const AppConfig j = parseText("[camera]\nnearZ = 1\nfarZ = 0\n");
+            check(j.farZ == 0.0f, "farZ 0 zustane 0 (dopocitat z meritka), neorezava se");
+            const AppConfig k = parseText("[camera]\nnearZ = 1\nfarZ = 0.5\n");
+            check(k.farZ > k.nearZ, "nenulove farZ se zvedne za nearZ");
         }
 
         section("AppConfig - volant");

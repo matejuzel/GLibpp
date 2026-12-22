@@ -74,7 +74,17 @@
   <!-- x64, obe konfigurace -->
   <ItemDefinitionGroup Condition="'$(GlibSharedBuild)' == 'true' And '$(Platform)' == 'x64'">
     <ClCompile>
-      <WarningLevel>Level3</WarningLevel>
+      <WarningLevel>Level4</WarningLevel>
+      <!-- C4324 (struktura doplnena kvuli alignas) je zamer: fronty a trojity buffer
+           oddeluji citace vlaken na vlastni cache line -->
+      <DisableSpecificWarnings>4324;%(DisableSpecificWarnings)</DisableSpecificWarnings>
+      <!-- Varovani = chyba (Build-2). Vyjimka je projekt s CUDA toolkitem: varovani kodu
+           pro CUDA jeste nikdo na urovni 4 nevycistil (GlibHasCuda nastavuje
+           GlibCuda.props az v projektu; MSBuild vyhodnoti vsechny vlastnosti
+           driv nez tuto skupinu, takze je tu uz znama). GlibWarningsAsErrors=false
+           pouziva mutace.ps1: umyslna chyba smi zpusobit varovani, ma ji
+           zachytit test, ne prekladac. -->
+      <TreatWarningAsError Condition="'$(GlibHasCuda)' != 'true' And '$(GlibWarningsAsErrors)' != 'false'">true</TreatWarningAsError>
       <SDLCheck>true</SDLCheck>
       <ConformanceMode>true</ConformanceMode>
       <LanguageStandard>stdcpp20</LanguageStandard>

@@ -14,7 +14,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .claude\skills\glib-check-he
 ```
 
 - Návratový kód 0 = všechny hlavičky se přeložily bez chyb a varování. Trvá asi půl minuty.
-- Volby překladu jako v buildu Debug|x64 (C++20, `/utf-8`, `/W3`, `/sdl`, `/permissive-`, `_DEBUG`, `UNICODE`). Release (`NDEBUG`) se nekontroluje – žádná hlavička enginu na něm dnes nevětví. S toolkitem se všem hlavičkám definuje `GLIB_HAS_CUDA`; hlavičky čtené i nvcc (`HostDevice.h`, `ClipTriangle.h`, `RasterizerCUDA.h`) kontroluje jen cl.
+- Volby překladu jako v buildu Debug|x64 (C++20, `/utf-8`, `/W4`, `/sdl`, `/permissive-`, `_DEBUG`, `UNICODE`). Release (`NDEBUG`) se nekontroluje – žádná hlavička enginu na něm dnes nevětví. S toolkitem se všem hlavičkám definuje `GLIB_HAS_CUDA`; hlavičky čtené i nvcc (`HostDevice.h`, `ClipTriangle.h`, `RasterizerCUDA.h`) kontroluje jen cl.
 - Hlavičky CUDA backendu (`Backend\CUDA`) se kontrolují jen na stroji s toolkitem (`CUDA_PATH`, pak i `GLIB_HAS_CUDA`); jinde se vypíšou jako `PRESKOCENO`.
 - Pracovní soubory a logy jednotlivých překladů jsou v `work\hlavicky\` (`h_<Hlavicka>.log`). Dvě hlavičky stejného jména (includy jsou ploché, jedna by zastínila druhou) jsou chyba.
 

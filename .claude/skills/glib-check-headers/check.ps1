@@ -41,7 +41,9 @@ $hasCuda = $cudaPath -and (Test-Path (Join-Path $cudaPath "include\cuda_runtime.
 $include = ($dirs | ForEach-Object { "/I `"$_`"" }) -join " "
 $defines = "/D_DEBUG /D_CONSOLE /DUNICODE /D_UNICODE"
 # volby jako sdilene nastaveni prekladu (Directory.Build.props, Debug|x64)
-$options = "/nologo /std:c++20 /utf-8 /W3 /sdl /EHsc /permissive-"
+$options = "/nologo /std:c++20 /utf-8 /W4 /wd4324 /sdl /EHsc /permissive-"
+# kod pro CUDA na urovni 4 jeste nikdo nevycistil (Build-2), kontroluje se na W3
+$optionsCuda = $options.Replace("/W4", "/W3")
 if ($hasCuda) {
     $include += " /I `"$cudaPath\include`""
     $defines += " /DGLIB_HAS_CUDA"
@@ -82,7 +84,8 @@ foreach ($h in $headers) {
           "// hlavicka nesmi zanechat makra min/max (<windows.h> bez NOMINMAX)`r`n" +
           "inline int glib_minmax_probe() { return std::max(1, 2) + std::min(1, 2); }`r`n"
     [System.IO.File]::WriteAllText($cpp, $tu, $utf8Bom)
-    [void]$bat.AppendLine("cl $options $defines /c $include /Fo`"$outDir\$stem.obj`" `"$cpp`" > `"$outDir\$stem.log`" 2>&1")
+    $level = if ($h.Dir -match 'Backend\\CUDA$') { $optionsCuda } else { $options }
+    [void]$bat.AppendLine("cl $level $defines /c $include /Fo`"$outDir\$stem.obj`" `"$cpp`" > `"$outDir\$stem.log`" 2>&1")
 }
 $batPath = Join-Path $outDir "preklad.bat"
 [System.IO.File]::WriteAllText($batPath, $bat.ToString(), (New-Object System.Text.ASCIIEncoding))

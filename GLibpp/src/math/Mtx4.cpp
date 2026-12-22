@@ -36,20 +36,6 @@
     float  Mtx4::at(int r, int c) const { return data[r * 4 + c]; }
 
 
-    static Mtx4 multiply(const Mtx4& a, const Mtx4& b) {
-        Mtx4 r;
-        for (int row = 0; row < 4; row++) {
-            for (int col = 0; col < 4; col++) {
-                r.at(row, col) =
-                    a.at(row, 0) * b.at(0, col) +
-                    a.at(row, 1) * b.at(1, col) +
-                    a.at(row, 2) * b.at(2, col) +
-                    a.at(row, 3) * b.at(3, col);
-            }
-        }
-        return r;
-    }
-
     // Soucin a * b primo nad poli, out nesmi byt a ani b.
     // Zamerne bez at(): to je funkce z tohoto souboru a v Debugu (/Od) se
     // nevklada, takze jeden soucin delal 48 volani. Nasobeni matic je pritom

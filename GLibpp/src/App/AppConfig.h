@@ -17,6 +17,7 @@
 
 #include "FragmentShaderId.h"
 #include "BackendChoice.h"
+#include "Utf8Path.h"
 #include "WorldParams.h"
 
 #include <charconv>
@@ -94,7 +95,7 @@ struct AppConfig {
     // telemetrie snimku a kroku logiky (Render::RenderSettings::telemetry,
     // telemetryCsv): souhrn 1x za sekundu a zaseky do vypisu; telemetryCsv =
     // soubor CSV snimku zapsany na konci behu, kroky logiky vedle s priponou
-    // "-logika" (prazdne = bez souboru)
+    // "-logika" (prazdne = bez souboru); cesta je v UTF-8 jako cely ini
     bool telemetry = false;
     float telemetrySpikeMs = 25.0f;   // snimek / krok delsi = zasek (DIB v Debugu ~30 ms - zvysit)
     std::string telemetryCsv;
@@ -108,17 +109,18 @@ struct AppConfig {
 
     // Načte config; když neexistuje, vytvoří ho s defaulty a vrátí je.
     // Hledá se stejným fallbackem jako assety (spuštění z korene repa i z GLibpp/).
+    // fileName je v UTF-8 (Utf8Path.h), stejně jako obsah souboru.
     static AppConfig loadOrCreate(const char* fileName = "glibpp.ini")
     {
         AppConfig cfg;
 
         std::string path = fileName;
-        if (!std::ifstream(path).good()) {
+        if (!std::ifstream(GLibpp::Core::pathFromUtf8(path)).good()) {
             const std::string up = std::string("../") + fileName;
-            if (std::ifstream(up).good()) path = up;
+            if (std::ifstream(GLibpp::Core::pathFromUtf8(up)).good()) path = up;
         }
 
-        std::ifstream in(path);
+        std::ifstream in(GLibpp::Core::pathFromUtf8(path));
         if (!in.good()) {
             // první spuštění (nebo uživatel config smazal) - vytvoř defaultní
             if (cfg.save(fileName))
@@ -165,11 +167,11 @@ struct AppConfig {
             throw std::runtime_error("glibpp.ini: [render] backend = '" + backendInvalid + "' neni auto, dib ani cuda");
     }
 
-    // Zapíše aktuální hodnoty i s komentáři. Vrací false při chybě I/O
+    // Zapíše aktuální hodnoty i s komentáři (path v UTF-8). Vrací false při chybě I/O
     // (spuštění pak jede na defaultech - config je pohodlí, ne podmínka běhu).
     bool save(const std::string& path) const
     {
-        std::ofstream out(path, std::ios::trunc);
+        std::ofstream out(GLibpp::Core::pathFromUtf8(path), std::ios::trunc);
         if (!out.good()) return false;
 
         out << "# GLibpp - konfigurace spusteni. Soubor NENI v gitu.\n"

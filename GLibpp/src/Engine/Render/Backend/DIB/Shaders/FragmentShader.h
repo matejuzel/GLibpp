@@ -138,7 +138,7 @@ namespace GLibpp::Render {
 
     // floor(log2(|x|)) z exponentu floatu, clampnute do [0, maxLevel].
     // Vyber filtracni urovne presnost nepotrebuje a log2 je v /Od CRT volani
-    // per pixel; x <= 0 i denormal daji 0, NaN/inf spadne na maxLevel.
+    // per pixel; 0 i denormal daji 0 (stopa zaporna nebyva), NaN/inf spadne na maxLevel.
     GLIB_HD uint32_t log2FloorClamped(float x, uint32_t maxLevel) noexcept
     {
 #if defined(__CUDA_ARCH__)

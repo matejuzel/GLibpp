@@ -7,6 +7,7 @@
 #include "DrawCommand.h"
 #include "DeviceContext.h"
 #include "TargetHandle.h"
+#include "TextureFormat.h"
 #include "MeshDrawItem.h"
 #include "MeshInstance.h"
 #include "ResourceManager.h"
@@ -74,7 +75,8 @@ namespace GLibpp::Render {
     //
     //  - Chyba hry v seznamu (chyba programatora, Core/Contract.h; backlog
     //    Stabilita-6): handle instance, targetu nebo textury, ktery neni
-    //    *_INVALID a presto nicemu nepatri; SetShader s id mimo
+    //    *_INVALID a presto nicemu nepatri; hloubkovy target v
+    //    SetFramebuffer nebo barevny v SetDepthbuffer; SetShader s id mimo
     //    FragmentShaderId; zachyceni do staticke textury nebo do sebe sama.
     //    V Debug zastavi assert. V Release se command preskoci - neplatny
     //    target ani textura se nenavazou (kresleni do dalsiho Set* jde do
@@ -82,7 +84,7 @@ namespace GLibpp::Render {
     //    predchozi - a kazdy druh se nahlasi jen poprve za beh (Core::Log; co
     //    uz bylo nahlaseno, drzi volajici v SubmitState).
     //    Cena: SetFramebuffer, SetDepthbuffer a SetTexture s platnym
-    //    handlem jedno vyhledani v registru, SetShader jedno porovnani;
+    //    handlem jedno az dve vyhledani v registru, SetShader jedno porovnani;
     //    na DrawMesh nic navic (platnost instance se overovala i drive).
     //    Hlaseni a assert jen pri chybe.
     //
@@ -98,9 +100,9 @@ namespace GLibpp::Render {
     // neslucuje.
     //
     // Od zarizeni potrebuje metody drawMesh, drawMeshBatch, drawAxis, clear a
-    // targetIsValid (kontext je DeviceContext, handly targetu
-    // Render::TargetHandle);
-    // pro zachyceni navic textureTargetGet, targetGet (a u targetu
+    // targetIsValid a targetGet s descriptor.format (kontext je DeviceContext,
+    // handly targetu Render::TargetHandle);
+    // pro zachyceni navic textureTargetGet (a u targetu
     // descriptor.width a descriptor.height), captureTargetResize, targetCopyColor
     // a targetCopyDepthGray.
     // Vola se z render vlakna; resources musi byt po freeze(). ctx musi
@@ -124,6 +126,8 @@ namespace GLibpp::Render {
         StaticCaptureTexture,  // zachyceni do staticke textury
         CaptureIntoItself,     // zachyceni do textury navazane jako zdroj
         UnknownShader,         // SetShader: id mimo FragmentShaderId
+        DepthAsFramebuffer,    // SetFramebuffer: hloubkovy target (nema barvu)
+        ColorAsDepthbuffer,    // SetDepthbuffer: barevny target (nema hloubku)
         Count
     };
 
@@ -202,6 +206,8 @@ namespace GLibpp::Render {
                     "zachyceni do staticke textury (jen dynamic)",
                     "zachyceni do textury, ktera je zaroven zdrojem",
                     "SetShader s id, ktere neni ve FragmentShaderId",
+                    "SetFramebuffer s hloubkovym targetem",
+                    "SetDepthbuffer s barevnym targetem",
                 };
                 static_assert(std::size(kWhat) == static_cast<size_t>(SubmitMisuse::Count));
 
@@ -315,10 +321,17 @@ namespace GLibpp::Render {
             }
 
             // Target od hry: TARGET_INVALID = nic nenavazat; neznamy handle je
-            // chyba hry a nenavaze se taky (kresleni do nej se pak preskoci)
+            // chyba hry a nenavaze se taky (kresleni do nej se pak preskoci).
+            // Totez target druheho druhu - hloubkovy na miste barevneho a naopak.
             TargetHandle checkedTarget(TargetHandle h, SubmitMisuse kind)
             {
-                if (h == TARGET_INVALID || device.targetIsValid(h)) [[likely]] return h;
+                if (h == TARGET_INVALID) return h;
+                if (device.targetIsValid(h)) [[likely]] {
+                    const bool wantsDepth = kind == SubmitMisuse::UnknownDepthbuffer;
+                    if (isDepthFormat(device.targetGet(h).descriptor.format) == wantsDepth) [[likely]] return h;
+                    misuse(wantsDepth ? SubmitMisuse::ColorAsDepthbuffer : SubmitMisuse::DepthAsFramebuffer, h);
+                    return TARGET_INVALID;
+                }
                 misuse(kind, h);
                 return TARGET_INVALID;
             }
