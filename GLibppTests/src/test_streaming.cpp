@@ -357,7 +357,7 @@ namespace {
         ctx.setView(Mtx4::Identity());
         ctx.clearColor = Core::Color{ 0, 0, 0, 255 };
         device.clear(ctx);
-        ctx.fragmentShader = Render::FragmentShaderId::Textured;
+        ctx.fragmentShader = Assets::FragmentShaderId::Textured;
         ctx.texture = h;
         device.drawMesh(ctx, quad, Mtx4::Identity(), Core::Color{ 255, 255, 255, 255 }, false);
         // targety zaniknou se zarizenim (verejne API je neodebira)

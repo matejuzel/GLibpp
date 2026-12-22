@@ -62,7 +62,7 @@
 //   - nacitani ze souboru (SetupContext::assets, Registr-5): binarni site
 //     .glmesh (Streaming-6), jinak .obj s texturovacimi souradnicemi (vt,
 //     Funkce-13), a JPEG
-//   - uloziste assetu, draw list, shader TexturedLit
+//   - uloziste assetu, materialy (Registr-2), draw list, shader TexturedLit
 //   - streamovani textur (Streaming-12): mista textureRegisterStreamed s
 //     retezem nahradnich textur, step.textures.load / release; na
 //     pripravenost se hra nepta
@@ -246,19 +246,11 @@ namespace {
     struct Block {
         Assets::MeshInstanceHandle instance = Assets::MESH_INSTANCE_HANDLE_INVALID;      // blizka (detailni) uroven
         Assets::MeshInstanceHandle instanceFar = Assets::MESH_INSTANCE_HANDLE_INVALID;   // vzdalena; INVALID = jen jedna uroven
-        Assets::TextureHandle texture = Assets::TEXTURE_HANDLE_INVALID;       // zakladni (r2), vzdy v zarizeni
         // streamovana mista kvalitnejsich textur (kDetailLevels); INVALID = kus
         // tu uroven nema
         std::array<Assets::TextureHandle, kDetailLevelCount> detail{};
         std::array<std::string, kDetailLevelCount> detailPath;
 
-        // nejlepsi textura, kterou kus ma (engine po retezu dosadi nahranou)
-        Assets::TextureHandle bestTexture() const
-        {
-            for (size_t l = kDetailLevelCount; l-- > 0; )
-                if (detail[l] != Assets::TEXTURE_HANDLE_INVALID) return detail[l];
-            return texture;
-        }
         Vec4 boundsMin{ 0, 0, 0, 1 }, boundsMax{ 0, 0, 0, 1 };
     };
 
@@ -372,8 +364,8 @@ namespace {
         bool lodDebugAtStart = false;
 
         // ramec snimku (8 prikazu vcetne svetla, s rezervou 16) + na kazdy kus
-        // textura a mesh
-        size_t drawListCapacity() const { return 16 + 2 * blocks.size(); } // + 2 prikazy ladeni urovni se vejdou do rezervy
+        // mesh
+        size_t drawListCapacity() const { return 16 + blocks.size(); }
 
         void setup(Host::SetupContext& context, FlightState& initial)
         {
@@ -398,7 +390,7 @@ namespace {
             };
 
             // nacte sit kusu, rozsiri obalku a zaregistruje instanci
-            auto loadLevel = [&](const std::string& path, Block& b) {
+            auto loadLevel = [&](const std::string& path, Block& b, Assets::MaterialHandle material) {
                 const Assets::MeshHandle mh = assets.mesh(meshFile(path));
                 const Geometry::MeshBounds& bounds = context.resources.meshBounds(mh);
                 // prazdna sit obalku nema (bounded == false) a kus nerozsiri
@@ -407,7 +399,7 @@ namespace {
                     b.boundsMax = Vec4(std::max(b.boundsMax.x, p.x), std::max(b.boundsMax.y, p.y), std::max(b.boundsMax.z, p.z), 1.0f);
                 }
                 // barvu instance texturovany shader nepouziva (jen kdyby textura chybela)
-                return context.resources.meshInstanceRegister(mh, Mtx4::Identity(), Core::Color(255, 255, 255), false);
+                return context.resources.meshInstanceRegister(mh, Mtx4::Identity(), Core::Color(255, 255, 255), material);
             };
 
             std::string line;
@@ -421,25 +413,30 @@ namespace {
                 Block b;
                 b.boundsMin = Vec4(1e30f, 1e30f, 1e30f, 1.0f);
                 b.boundsMax = Vec4(-1e30f, -1e30f, -1e30f, 1.0f);
-                b.instance = loadLevel(name, b);
-                // vzdalena uroven: tytez kusy (jmena), stejna textura i UV 0..1
-                if (!farDir.empty()) b.instanceFar = loadLevel(farDir + "/" + name, b);
                 std::string baseFile = name + kBaseSuffix + ".jpg";
                 if (!assets.exists(baseFile)) baseFile = name + ".jpg";
-                b.texture = assets.texture(baseFile);
-                context.resources.textureSetDebugTint(b.texture, kBaseTint);
+                const Assets::TextureHandle base = assets.texture(baseFile);   // vzdy v zarizeni
+                context.resources.textureSetDebugTint(base, kBaseTint);
                 // kvalitnejsi textury (tools/ortho_detail.py v terrainviews):
                 // jen mista, kazde s predchozi urovni jako nahradni; nacitaji
                 // se az za letu
-                Assets::TextureHandle previous = b.texture;
+                Assets::TextureHandle best = base;
                 for (size_t l = 0; l < kDetailLevelCount; ++l) {
                     const std::string file = name + kDetailLevels[l].suffix + ".jpg";
                     if (file == baseFile || !assets.exists(file)) continue;
-                    b.detail[l] = context.resources.textureRegisterStreamed(previous);
+                    b.detail[l] = context.resources.textureRegisterStreamed(best);
                     b.detailPath[l] = assets.path(file);
                     context.resources.textureSetDebugTint(b.detail[l], kDetailTints[l]);
-                    previous = b.detail[l];
+                    best = b.detail[l];
                 }
+
+                // material kusu ukazuje na nejlepsi texturu, kterou kus ma:
+                // dokud neni v zarizeni, kresli engine sam nahradni z retezu
+                const Assets::MaterialHandle material =
+                    context.resources.materialRegister({ Assets::FragmentShaderId::TexturedLit, best });
+                b.instance = loadLevel(name, b, material);
+                // vzdalena uroven: tytez kusy (jmena), stejny material i UV 0..1
+                if (!farDir.empty()) b.instanceFar = loadLevel(farDir + "/" + name, b, material);
                 blocks.push_back(b);
             }
             if (blocks.empty()) throw std::runtime_error("Tatry: " + listPath + " neobsahuje zadny blok");
@@ -648,7 +645,7 @@ namespace {
             out.setViewport(frame.viewport);
             const SunPosition sun = sunPosition(kLatitudeDeg, dayOfYear, s.timeHours);
             out.clear(skyColor(sun.elevation * 180.0 / 3.14159265358979));
-            out.setShader(Render::FragmentShaderId::TexturedLit);
+            out.setDebugTint(s.qualityView);
             // slunce pod obzorem sviti zespodu - teren pak dostane jen ambient (noc)
             out.setLight(sunDirection(sun), ambientLight(sun.elevation * 180.0 / 3.14159265358979));
 
@@ -657,9 +654,6 @@ namespace {
                 const Block& b = blocks[i];
                 const bool nearMesh = b.instanceFar == Assets::MESH_INSTANCE_HANDLE_INVALID
                     || (s.nearMask[i / 64] & (uint64_t(1) << (i % 64))) != 0;
-                // streamovane misto: engine sam kresli nahradni texturu,
-                // dokud kvalitni neni v zarizeni
-                out.setTexture(b.bestTexture(), s.qualityView);
                 out.drawMesh(world, nearMesh ? b.instance : b.instanceFar);
             }
         }

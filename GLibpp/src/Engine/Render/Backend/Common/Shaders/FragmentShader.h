@@ -2,7 +2,7 @@
 
 #include "Color.h"
 #include "HostDevice.h"
-#include "FragmentShaderId.h"
+#include "DefaultLight.h"
 #include <bit>
 #include <concepts>
 #include <cstdint>
@@ -29,7 +29,7 @@ namespace GLibpp::Render {
     // smycky u produkcnich SW rasterizeru (llvmpipe, SwiftShader), jen staticky.
     // Per-pixel ukazatel na funkci by inlining zabil, proto tudy ne.
     //
-    // Pridani shaderu = novy header v teto slozce + radek ve FragmentShaderId
+    // Pridani shaderu = novy header v teto slozce + radek v Assets::FragmentShaderId
     // + radek v kFragmentDispatch (poradi hlida static_assert na Count - stejny
     // vzor jako dispatch tabulka DrawCommandu v Rendereru).
     //
@@ -54,7 +54,7 @@ namespace GLibpp::Render {
         float invWidth;  // 1 / sirka viewportu v pixelech
         float invHeight; // 1 / vyska viewportu v pixelech
 
-        // bindnuta textura pruchodu (command SetTexture); nullptr = zadna.
+        // textura kresleni (z materialu instance); nullptr = zadna.
         // ARGB 0xAARRGGBB, radky shora dolu - resolvuje rasterizeMesh z residency
         const uint32_t* texture;
         uint32_t textureWidth;

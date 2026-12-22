@@ -197,6 +197,8 @@ namespace {
             { GLibppTests::detail::repoRoot() });
         Host::SetupContext context{ resources, 64, 48, loader };
         DemoGame game;
+        game.panelShader = Assets::FragmentShaderId::Solid;
+        game.capturePanelShader = Assets::FragmentShaderId::UvDebug;
         const auto scene = std::make_unique<Scene>();
 
         const std::string error = messageOf([&] { game.setup(context, *scene); });
@@ -204,8 +206,25 @@ namespace {
         if (!error.empty()) return;
 
         const auto& r = scene->renderables;
-        check(resources.textureIsValid(r.panelTexture) && resources.textureGet(r.panelTexture).width > 1
-            && resources.textureIsValid(r.terrainTexture), "demo: textura panelu i terenu je zaregistrovana");
+
+        // materialy (Registr-2): cim se co kresli
+        auto materialOf = [&](Assets::MeshInstanceHandle h) { return resources.materialGet(resources.meshInstanceGet(h).material); };
+        const Assets::Material terrain = materialOf(r.gridWave), panel = materialOf(r.texPanel);
+        const Assets::Material mirror = materialOf(r.fbPanel), depth = materialOf(r.depthPanel);
+        check(resources.textureIsValid(panel.texture) && resources.textureGet(panel.texture).width > 1
+            && resources.textureIsValid(terrain.texture) && !(panel.texture == terrain.texture),
+            "demo: panel s obrazkem i teren maji svou texturu");
+        check(terrain.shader == Assets::FragmentShaderId::TexturedLit && panel.shader == game.panelShader,
+            "demo: teren se kresli osvetlenym shaderem, panel s obrazkem shaderem panelu z nastaveni");
+        check(mirror.texture == r.fbTexture && mirror.shader == game.capturePanelShader && resources.textureIsValid(r.fbTexture),
+            "demo: zrcadlo pouziva texturu zachyceneho obrazu a shader capture panelu z nastaveni");
+        check(depth.texture == r.depthTexture && depth.shader == game.capturePanelShader && !(r.depthTexture == r.fbTexture),
+            "demo: panel hloubky pouziva texturu zachycene hloubky a shader capture panelu z nastaveni");
+        check(materialOf(r.fbPanelFrame).wireframe && !mirror.wireframe && !terrain.wireframe,
+            "demo: ram zrcadla je drateny, panely a teren plne");
+        const Assets::Material column = materialOf(r.columns[0]);
+        check(column.shader == Assets::FragmentShaderId::Lambert && !column.wireframe,
+            "demo: sloupy se kresli plne osvetlenym Lambertem");
 
         const size_t before = meshCount(resources);
         (void)loader.mesh("models/sloup.obj");

@@ -44,12 +44,6 @@ struct SceneRenderables {
 	std::array<GLibpp::Assets::MeshInstanceHandle, kSceneryCapacity> scenery{};
 	uint32_t sceneryCount = 0;
 
-	// textura terenu - binduje se commandem SetTexture pro pruchod zeme
-	GLibpp::Assets::TextureHandle terrainTexture = GLibpp::Assets::TEXTURE_HANDLE_INVALID;
-
-	// textura panelu - binduje se commandem SetTexture pro texturovany pass
-	GLibpp::Assets::TextureHandle panelTexture    = GLibpp::Assets::TEXTURE_HANDLE_INVALID;
-
 	// capture textury: na konci framu se do nich kopiruje hotovy framebuffer
 	// a grayscale vizualizace hloubky (commandy CopyColor a CopyDepthGray);
 	// panely je samplují s latenci 1 frame - zivy framebuffer samplovat

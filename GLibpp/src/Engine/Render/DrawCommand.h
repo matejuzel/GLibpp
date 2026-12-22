@@ -4,7 +4,7 @@
 #include "Vec4.h"
 #include "Color.h"
 #include "Viewport.h"
-#include "FragmentShaderId.h"
+#include "DefaultLight.h"
 #include "ResourceHandles.h"
 #include "Contract.h"
 #include "TargetHandle.h"
@@ -27,7 +27,7 @@ namespace GLibpp::Render {
     // targetu je spolecny typ vsech backendu (TargetHandle.h, backlog Engine-1).
     //
     // Vedome rozhodnuti: Set* commandy delaji stream stavovym - budouci razeni
-    // drawu (sort key, napr. podle materialu) smi
+    // drawu (sort key, napr. podle materialu instance) smi
     // prehazovat jen souvisle runy DrawMesh mezi state commandy.
     //
     // Otevrena dvirka:
@@ -47,8 +47,7 @@ namespace GLibpp::Render {
             SetFramebuffer,
             SetDepthbuffer,
             Clear,
-            SetShader,
-            SetTexture,
+            SetDebugTint,
             CopyColor,
             CopyDepthGray,
             SetLight,
@@ -61,8 +60,8 @@ namespace GLibpp::Render {
         struct ViewportPayload { Viewport viewport; };
         struct TargetPayload   { TargetHandle target; };                  // SetFramebuffer i SetDepthbuffer
         struct ClearPayload    { Core::Color color; };
-        struct ShaderPayload   { FragmentShaderId shader; };
-        struct TexturePayload  { Assets::TextureHandle texture; bool debugTint; };         // SetTexture, CopyColor i CopyDepthGray
+        struct FlagPayload     { bool enabled; };                         // SetDebugTint
+        struct TexturePayload  { Assets::TextureHandle texture; };        // CopyColor i CopyDepthGray
         struct LightPayload    { float x, y, z, ambient; };               // SetLight: smer KE svetlu ve svete + ambient
 
         Kind kind = Kind::DrawMesh;
@@ -73,7 +72,7 @@ namespace GLibpp::Render {
             ViewportPayload viewport;
             TargetPayload   target;
             ClearPayload    clear;
-            ShaderPayload   shader;
+            FlagPayload     flag;
             TexturePayload  texture;
             LightPayload    light;
         };
@@ -127,16 +126,17 @@ namespace GLibpp::Render {
         // Kazdy snimek zacina ve stejnem stavu, z minuleho se nic neprenasi:
         // bez targetu, s jednotkovou matici pohledu i projekce, viewportem
         // 800 x 600 (ne velikost okna - hra ho nastavuje sama, obvykle z
-        // FrameInfo), bez textury, se shaderem Lambert a se svetlem od kamery
-        // (ambient kDefaultAmbient).
+        // FrameInfo), se svetlem od kamery (ambient kDefaultAmbient) a bez
+        // ladiciho odstinu. Shader a textura stavem seznamu nejsou: patri
+        // materialu instance (Assets::Material, backlog Registr-2).
         // Handly se tu nekontroluji. *_INVALID chyba neni (drawMesh se tise
         // preskoci, u set* znamena "zadny"). Handle, ktery neni *_INVALID a
         // presto nicemu nepatri, je chyba hry, kterou odhali az prehrani: v
-        // Debug assert, v Release se jednou nahlasi. Neznamy target ani textura
-        // se nenavazou (kresleni az do dalsiho Set* se preskoci).
+        // Debug assert, v Release se jednou nahlasi. Neznamy target
+        // se nenavaze (kresleni az do dalsiho Set* se preskoci).
 
-        // Nakresli instanci meshe s transformaci world * localTransform a s
-        // barvou instance. MESH_INSTANCE_HANDLE_INVALID prehrani tise preskoci.
+        // Nakresli instanci meshe s transformaci world * localTransform, jejim
+        // materialem a odstinem. MESH_INSTANCE_HANDLE_INVALID prehrani tise preskoci.
         void drawMesh(const Mtx4& world, Assets::MeshInstanceHandle instance) {
             if (Command* c = push(Kind::DrawMesh)) c->drawMesh = { world, instance };
         }
@@ -188,20 +188,13 @@ namespace GLibpp::Render {
             if (Command* c = push(Kind::Clear)) c->clear = { color };
         }
 
-        // Fragment shader dalsich DrawMesh (FragmentShaderId; id mimo vycet je
-        // chyba hry - prehrani ho odmitne a shader zustane predchozi).
-        void setShader(FragmentShaderId shader) {
-            if (Command* c = push(Kind::SetShader)) c->shader = { shader };
-        }
-
-        // Textura pro texturovane shadery; TEXTURE_HANDLE_INVALID = zadna
-        // (shadery pak kresli zakladni barvou instance).
-        // debugTint = ladici rezim: navazana textura (po retezu streamovanych
-        // mist ta, ktera ma obsah) obarvi vysledek svym ladicim odstinem
-        // (ResourceManager::textureSetDebugTint) - je videt, ktera kvalita se
-        // opravdu kresli. Plati jen pro shader TexturedLit.
-        void setTexture(Assets::TextureHandle texture, bool debugTint = false) {
-            if (Command* c = push(Kind::SetTexture)) c->texture = { texture, debugTint };
+        // Ladici rezim dalsich DrawMesh: textura materialu (po retezu
+        // streamovanych mist ta, ktera ma obsah) obarvi vysledek svym ladicim
+        // odstinem (ResourceManager::textureSetDebugTint) - je videt, ktera
+        // kvalita se opravdu kresli. Plati jen pro shader TexturedLit. Neni v
+        // materialu, protoze se prepina za behu pro cely pohled.
+        void setDebugTint(bool enabled) {
+            if (Command* c = push(Kind::SetDebugTint)) c->flag = { enabled };
         }
 
         // Zachyceni obrazu do textury: zkopiruje barevny obsah framebufferu,
@@ -211,14 +204,14 @@ namespace GLibpp::Render {
         // Textura MUSI byt oznacena jako dynamicka (TextureData::dynamic);
         // do jine se nezachyti nic. Presny kontrakt je u Render::submitDrawList.
         void copyColor(Assets::TextureHandle texture) {
-            if (Command* c = push(Kind::CopyColor)) c->texture = { texture, false };
+            if (Command* c = push(Kind::CopyColor)) c->texture = { texture };
         }
 
         // Totez pro hloubku: prevede prave nastaveny depth buffer
         // (SetDepthbuffer) do textury jako odstiny sedi - blizke svetle,
         // vzdalene a nepokryte cerne.
         void copyDepthGray(Assets::TextureHandle texture) {
-            if (Command* c = push(Kind::CopyDepthGray)) c->texture = { texture, false };
+            if (Command* c = push(Kind::CopyDepthGray)) c->texture = { texture };
         }
 
         // Smerove svetlo pruchodu (backlog Funkce-17): towardLight je smer OD

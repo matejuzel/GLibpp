@@ -101,7 +101,7 @@ namespace {
 
         using State = CubeState;
 
-        // snimek krychle ma 9 commandu
+        // snimek krychle ma 8 commandu
         size_t drawListCapacity() const { return 16; }
 
         // Co se kresli. Nastavi se v setup, tedy pred startem vykreslovani, a
@@ -113,7 +113,8 @@ namespace {
         void setup(Host::SetupContext& context, CubeState& /*initial*/)
         {
             const Assets::MeshHandle mesh = context.resources.meshRegister(Geometry::MeshFactory::CreateCube(2.0f));
-            cube = context.resources.meshInstanceRegister(mesh, Mtx4::Identity(), Core::Color(200, 120, 40), false);
+            // bez materialu = vychozi: plny povrch osvetleny Lambertem
+            cube = context.resources.meshInstanceRegister(mesh, Mtx4::Identity(), Core::Color(200, 120, 40));
         }
 
         // Jeden krok logiky (pevny krok step.dt sekund).
@@ -177,7 +178,6 @@ namespace {
 
             const Mtx4 world = state.orientation.toMatrix();
 
-            out.setShader(Render::FragmentShaderId::Lambert);
             out.drawMesh(world, cube);
 
             // osy vlastniho prostoru krychle, o kus delsi nez pul hrany, aby

@@ -86,8 +86,8 @@ struct AppConfig {
     float clearGray = 0.4f;
 
     // ---- [diag] ----
-    GLibpp::Render::FragmentShaderId panelShader = GLibpp::Render::FragmentShaderId::TexturedAniso;
-    GLibpp::Render::FragmentShaderId capturePanelShader = GLibpp::Render::FragmentShaderId::Textured;
+    GLibpp::Assets::FragmentShaderId panelShader = GLibpp::Assets::FragmentShaderId::TexturedAniso;
+    GLibpp::Assets::FragmentShaderId capturePanelShader = GLibpp::Assets::FragmentShaderId::Textured;
     bool cudaDiagnostics = true;
     bool interpClampLog = true;
     // statistika trojuhelniku v titulku okna (Render::RenderSettings::triangleStats)
@@ -397,9 +397,9 @@ private:
         return true;
     }
 
-    static bool readShader(std::string_view v, GLibpp::Render::FragmentShaderId& dst, const char* name)
+    static bool readShader(std::string_view v, GLibpp::Assets::FragmentShaderId& dst, const char* name)
     {
-        using Id = GLibpp::Render::FragmentShaderId;
+        using Id = GLibpp::Assets::FragmentShaderId;
         if (v == "Solid")            { dst = Id::Solid; return true; }
         if (v == "Lambert")          { dst = Id::Lambert; return true; }
         if (v == "UvDebug")          { dst = Id::UvDebug; return true; }
@@ -420,9 +420,9 @@ private:
         }
     }
 
-    static const char* shaderName(GLibpp::Render::FragmentShaderId id)
+    static const char* shaderName(GLibpp::Assets::FragmentShaderId id)
     {
-        using Id = GLibpp::Render::FragmentShaderId;
+        using Id = GLibpp::Assets::FragmentShaderId;
         switch (id) {
         case Id::Solid:            return "Solid";
         case Id::Lambert:          return "Lambert";

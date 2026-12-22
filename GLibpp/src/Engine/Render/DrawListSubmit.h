@@ -10,6 +10,7 @@
 #include "TextureFormat.h"
 #include "MeshDrawItem.h"
 #include "MeshInstance.h"
+#include "Material.h"
 #include "ResourceManager.h"
 #include "Contract.h"
 #include "Log.h"
@@ -21,10 +22,12 @@ namespace GLibpp::Render {
     // Co slibuje:
     //  - Commandy se provadeji v poradi, v jakem jsou v seznamu. Stavove
     //    commandy (SetView, SetProjection, SetViewport, SetFramebuffer,
-    //    SetDepthbuffer, SetShader, SetTexture, SetLight) meni ctx; kazde kresleni a
-    //    kazdy Clear vidi presne ten stav, ktery byl nastaven pred nim.
+    //    SetDepthbuffer, SetDebugTint, SetLight) meni stav pruchodu; kazde
+    //    kresleni a kazdy Clear vidi presne ten, ktery byl nastaven pred nim.
     //  - Kazdy DrawMesh s platnou instanci se vykresli prave jednou, s
-    //    transformaci world * localTransform a s barvou sve instance - krome
+    //    transformaci world * localTransform, s odstinem sve instance a s
+    //    jejim materialem (shader, textura, priznaky; instance bez materialu
+    //    s vychozim) - krome
     //    instance, jejiz obalka meshe (ResourceManager::meshBounds) lezi po
     //    teto transformaci CELA mimo pohledove teleso aktualni projekce a
     //    pohledu (Geometry::boundsOutsideClip, backlog Funkce-16): ta se
@@ -34,19 +37,19 @@ namespace GLibpp::Render {
     //    DrawMesh s handlem MESH_INSTANCE_HANDLE_INVALID se tise preskoci
     //    (prvni snimky kresli vychozi stav hry).
     //  - Slucovani do davek: souvisly usek DrawMesh commandu se STEJNYM meshem
-    //    se preda zarizeni jednim volanim (drawMeshBatch), pokud jde o plnenou
+    //    a STEJNYM materialem (handlem) se preda zarizeni jednim volanim (drawMeshBatch), pokud jde o plnenou
     //    geometrii a je nastaveny depth buffer - o viditelnosti pak rozhoduje
     //    hloubka, takze poradi uvnitr davky je nepodstatne. Klicem davky je
-    //    jen mesh; barva je udaj instance.
+    //    {mesh, material}; odstin je udaj instance a davku nedeli.
     //  - Davka nikdy neprekroci jiny command nez DrawMesh, takze vsechny jeji
     //    instance sdili tentyz stav a poradi pruchodu se nemeni.
-    //  - Drateny model (instance.wireframe) se neslucuje nikdy a kresli se
+    //  - Drateny model (Material::wireframe) se neslucuje nikdy a kresli se
     //    presne na svem miste v poradi: hloubku ignoruje, plati "posledni emit
     //    vyhrava". Bez nastaveneho depth bufferu se neslucuje nic.
     //
     //  - Streamovana textura (ResourceManager::textureRegisterStreamed,
-    //    backlog Streaming-12): SetTexture s mistem, ktere v zarizeni nema
-    //    obsah (device.textureResident), navaze nahradni texturu mista; je-li
+    //    backlog Streaming-12): material s mistem, ktere v zarizeni nema
+    //    obsah (device.textureResident), kresli nahradni texturou mista; je-li
     //    i ta streamovana bez obsahu, jeji nahradni atd. (retez kvalit konci
     //    beznou texturou) - hra se na pripravenost neptá a nic nebliká.
     //  - Zachyceni obrazu: CopyColor zkopiruje barvu PRAVE NASTAVENEHO
@@ -74,19 +77,19 @@ namespace GLibpp::Render {
     //    neumi) nebo zmena rozmeru selhala (tu hlasi zarizeni).
     //
     //  - Chyba hry v seznamu (chyba programatora, Core/Contract.h; backlog
-    //    Stabilita-6): handle instance, targetu nebo textury, ktery neni
-    //    *_INVALID a presto nicemu nepatri; hloubkovy target v
-    //    SetFramebuffer nebo barevny v SetDepthbuffer; SetShader s id mimo
-    //    FragmentShaderId; zachyceni do staticke textury nebo do sebe sama.
+    //    Stabilita-6): handle instance, targetu nebo zachytavane textury,
+    //    ktery neni *_INVALID a presto nicemu nepatri; hloubkovy target v
+    //    SetFramebuffer nebo barevny v SetDepthbuffer; zachyceni do staticke
+    //    textury nebo do sebe sama.
     //    V Debug zastavi assert. V Release se command preskoci - neplatny
-    //    target ani textura se nenavazou (kresleni do dalsiho Set* jde do
-    //    niceho a preskoci se, textura se nepouzije), shader zustane
-    //    predchozi - a kazdy druh se nahlasi jen poprve za beh (Core::Log; co
-    //    uz bylo nahlaseno, drzi volajici v SubmitState).
-    //    Cena: SetFramebuffer, SetDepthbuffer a SetTexture s platnym
-    //    handlem jedno az dve vyhledani v registru, SetShader jedno porovnani;
-    //    na DrawMesh nic navic (platnost instance se overovala i drive).
-    //    Hlaseni a assert jen pri chybe.
+    //    target se nenavaze (kresleni do dalsiho Set* jde do niceho a
+    //    preskoci se) - a kazdy druh se nahlasi jen poprve za beh (Core::Log;
+    //    co uz bylo nahlaseno, drzi volajici v SubmitState).
+    //    Shader a texturu materialu overil ResourceManager pri registraci,
+    //    tady se uz nekontroluji.
+    //    Cena: SetFramebuffer a SetDepthbuffer s platnym handlem jedno az dve
+    //    vyhledani v registru; DrawMesh navic jedno porovnani materialu a na
+    //    kazdy usek (i samostatny draw) vyhledani materialu a jeho textury. Hlaseni a assert jen pri chybe.
     //
     // Co neslibuje: poradi instanci uvnitr jedne davky; zda se osamoceny draw
     // preda pres drawMesh, nebo jako davka o jedne polozce; ze neplatny handle
@@ -121,11 +124,9 @@ namespace GLibpp::Render {
         UnknownInstance,       // DrawMesh: handle instance nicemu nepatri
         UnknownFramebuffer,    // SetFramebuffer: target zarizeni nezna
         UnknownDepthbuffer,    // SetDepthbuffer: target zarizeni nezna
-        UnknownTexture,        // SetTexture: textura neni v ulozisti
         UnknownCaptureTexture, // CopyColor/CopyDepthGray: textura neni v ulozisti
         StaticCaptureTexture,  // zachyceni do staticke textury
         CaptureIntoItself,     // zachyceni do textury navazane jako zdroj
-        UnknownShader,         // SetShader: id mimo FragmentShaderId
         DepthAsFramebuffer,    // SetFramebuffer: hloubkovy target (nema barvu)
         ColorAsDepthbuffer,    // SetDepthbuffer: barevny target (nema hloubku)
         Count
@@ -185,27 +186,20 @@ namespace GLibpp::Render {
             MeshDrawItem* batchArena;
             size_t batchArenaCapacity;
             SubmitState& state;
+            bool debugTint = false;   // SetDebugTint; kazdy snimek zacina bez nej
 
             // Chyba hry v seznamu: poprve nahlasit, v Debug zastavit (assert
             // az po hlaseni). Jen cesta selhani - na bezne ceste se nevola.
             template <typename Handle>
             void misuse(SubmitMisuse kind, Handle h) noexcept
             {
-                misuse(kind, static_cast<uint32_t>(h.index), static_cast<uint32_t>(h.generation));
-            }
-
-            // totez pro hodnotu, ktera neni handle (id shaderu: generace 0)
-            void misuse(SubmitMisuse kind, uint32_t index, uint32_t generation) noexcept
-            {
                 static constexpr const char* kWhat[] = {
                     "DrawMesh s handlem instance, ktery nicemu nepatri",
                     "SetFramebuffer s targetem, ktery zarizeni nezna",
                     "SetDepthbuffer s targetem, ktery zarizeni nezna",
-                    "SetTexture s texturou, ktera neni v ulozisti",
                     "zachyceni do textury, ktera neni v ulozisti",
                     "zachyceni do staticke textury (jen dynamic)",
                     "zachyceni do textury, ktera je zaroven zdrojem",
-                    "SetShader s id, ktere neni ve FragmentShaderId",
                     "SetFramebuffer s hloubkovym targetem",
                     "SetDepthbuffer s barevnym targetem",
                 };
@@ -216,7 +210,7 @@ namespace GLibpp::Render {
                     state.reported |= bit;
                     Core::Log::error("draw list: %s (handle %u/%u) - command se preskoci; dalsi takove se nehlasi",
                                      kWhat[static_cast<uint32_t>(kind)],
-                                     static_cast<unsigned>(index), static_cast<unsigned>(generation));
+                                     static_cast<unsigned>(h.index), static_cast<unsigned>(h.generation));
                 }
                 GLIBPP_CONTRACT_ASSERT(false, "chyba hry v draw listu - viz hlaseni (Core::Log)");
             }
@@ -235,9 +229,9 @@ namespace GLibpp::Render {
             // Slouci co nejdelsi usek DrawMesh commandu se shodnym klicem davky do
             // jednoho volani backendu; vraci prvni command ZA zpracovanym usekem.
             //
-            // Klic je {mesh, wireframe} - barva se zamerne NEUCASTNI: kazda instance
-            // scenerie ma vlastni odstin, takze s barvou v klici by se neslouclo nic.
-            // Shader/textura/targety v klici byt nemusi, usek je nikdy neprekroci.
+            // Klic je {mesh, material} - odstin se zamerne NEUCASTNI: kazda instance
+            // scenerie ma vlastni, takze s barvou v klici by se neslouclo nic.
+            // Targety, pohled a svetlo v klici byt nemusi, usek je nikdy neprekroci.
             const Cmd* submitMeshRun(const Cmd* first, const Cmd* last)
             {
                 // INVALID se tise preskoci (prvni framy drzi default-konstruovany stav);
@@ -252,14 +246,16 @@ namespace GLibpp::Render {
                 const Assets::MeshInstance& head = resources.meshInstanceGet(first->drawMesh.instance);
                 const Geometry::MeshBounds& bounds = resources.meshBounds(head.mesh);
                 const Mtx4 viewProjection = ctx.getViewProjection();
+                const Assets::Material& material = resources.materialGet(head.material);
+                bindMaterial(material);
 
                 // Davkuje se jen tam, kde je poradi uvnitr davky nepodstatne: vyplnene
                 // trojuhelniky s bindnutou hloubkou (o viditelnosti rozhoduje depth
                 // buffer). Drateny model hloubku ignoruje - debug overlay, kde plati
                 // "posledni emit vyhrava" - takovy draw proto jde sam.
-                if (head.wireframe || ctx.depthbufferHandle == TARGET_INVALID || batchArenaCapacity == 0)
+                if (material.wireframe || ctx.depthbufferHandle == TARGET_INVALID || batchArenaCapacity == 0)
                 {
-                    execDrawMesh(*this, *first);
+                    drawSingle(*first, head, material.wireframe);
                     return first + 1;
                 }
 
@@ -270,7 +266,7 @@ namespace GLibpp::Render {
                     if (!resources.meshInstanceIsValid(it->drawMesh.instance)) break;
 
                     const Assets::MeshInstance& inst = resources.meshInstanceGet(it->drawMesh.instance);
-                    if (!(inst.mesh == head.mesh) || inst.wireframe) break;
+                    if (!(inst.mesh == head.mesh) || !(inst.material == head.material)) break;
 
                     const Mtx4 model = it->drawMesh.world * inst.localTransform;
                     if (Geometry::boundsOutsideClip(viewProjection * model, bounds)) continue;   // mimo pohled
@@ -286,18 +282,38 @@ namespace GLibpp::Render {
                 return it;
             }
 
+            // Shader a textura dalsiho kresleni podle materialu. Platnost obou
+            // overila registrace (ResourceManager::materialRegister).
+            void bindMaterial(const Assets::Material& material)
+            {
+                // streamovane misto, ktere v zarizeni jeste (nebo uz) nema
+                // obsah, kresli svou nahradni texturu - po retezu az k
+                // texture s obsahem (Streaming-12; retez konci beznou texturou)
+                Assets::TextureHandle t = material.texture;
+                while (resources.textureIsStreamed(t) && !device.textureResident(t)) [[unlikely]]
+                    t = resources.textureFallback(t);
+
+                ctx.fragmentShader = material.shader;
+                ctx.texture = t;
+                ctx.textureTint = debugTint ? resources.textureDebugTint(t) : 0xFFFFFFFFu;
+            }
+
             // ---- executory draw commandu ----
             // jednotna signatura (DrawListReplay&, command) kvuli dispatch tabulce
 
+            // Jeden draw mimo davku (drateny model, bez hloubky, bez areny);
+            // instanci overil a material navazal submitMeshRun.
+            void drawSingle(const Cmd& c, const Assets::MeshInstance& inst, bool wireframe)
+            {
+                const Mtx4 model = c.drawMesh.world * inst.localTransform;
+                if (Geometry::boundsOutsideClip(ctx.getViewProjection() * model, resources.meshBounds(inst.mesh))) return;   // mimo pohled
+                device.drawMesh(ctx, inst.mesh, model, inst.color, wireframe);
+            }
+
+            // Radek dispatch tabulky; run() posila DrawMesh rovnou do submitMeshRun.
             static void execDrawMesh(DrawListReplay& r, const Cmd& c)
             {
-                // vola ho jen submitMeshRun, ktery handle uz overil (a chybu
-                // hry nahlasil); kontrola zustava jako pojistka
-                if (!r.resources.meshInstanceIsValid(c.drawMesh.instance)) return;
-                const Assets::MeshInstance& inst = r.resources.meshInstanceGet(c.drawMesh.instance);
-                const Mtx4 model = c.drawMesh.world * inst.localTransform;
-                if (Geometry::boundsOutsideClip(r.ctx.getViewProjection() * model, r.resources.meshBounds(inst.mesh))) return;   // mimo pohled
-                r.device.drawMesh(r.ctx, inst.mesh, model, inst.color, inst.wireframe);
+                r.submitMeshRun(&c, &c + 1);
             }
 
             static void execDrawAxis(DrawListReplay& r, const Cmd& c)
@@ -352,33 +368,9 @@ namespace GLibpp::Render {
                 r.device.clear(r.ctx);
             }
 
-            static void execSetShader(DrawListReplay& r, const Cmd& c)
+            static void execSetDebugTint(DrawListReplay& r, const Cmd& c)
             {
-                // id mimo tabulku by backend precetl za jejim koncem
-                const FragmentShaderId id = c.shader.shader;
-                if (static_cast<uint32_t>(id) >= static_cast<uint32_t>(FragmentShaderId::Count)) [[unlikely]] {
-                    r.misuse(SubmitMisuse::UnknownShader, static_cast<uint32_t>(id), 0u);
-                    return;
-                }
-                r.ctx.fragmentShader = id;
-            }
-
-            static void execSetTexture(DrawListReplay& r, const Cmd& c)
-            {
-                Assets::TextureHandle t = c.texture.texture;
-                if (!(t == Assets::TEXTURE_HANDLE_INVALID) && !r.resources.textureIsValid(t)) [[unlikely]] {
-                    r.misuse(SubmitMisuse::UnknownTexture, t);
-                    r.ctx.texture = Assets::TEXTURE_HANDLE_INVALID;
-                    r.ctx.textureTint = 0xFFFFFFFFu;
-                    return;
-                }
-                // streamovane misto, ktere v zarizeni jeste (nebo uz) nema
-                // obsah, kresli svou nahradni texturu - po retezu az k
-                // texture s obsahem (Streaming-12; retez konci beznou texturou)
-                while (r.resources.textureIsStreamed(t) && !r.device.textureResident(t)) [[unlikely]]
-                    t = r.resources.textureFallback(t);
-                r.ctx.texture = t;
-                r.ctx.textureTint = c.texture.debugTint ? r.resources.textureDebugTint(t) : 0xFFFFFFFFu;
+                r.debugTint = c.flag.enabled;
             }
 
             // Kam zachyceni kopiruje: obraz textury v zarizeni, dorovnany na
@@ -471,8 +463,7 @@ namespace GLibpp::Render {
                 &DrawListReplay::execSetFramebuffer,
                 &DrawListReplay::execSetDepthbuffer,
                 &DrawListReplay::execClear,
-                &DrawListReplay::execSetShader,
-                &DrawListReplay::execSetTexture,
+                &DrawListReplay::execSetDebugTint,
                 &DrawListReplay::execCopyColor,
                 &DrawListReplay::execCopyDepthGray,
                 &DrawListReplay::execSetLight,

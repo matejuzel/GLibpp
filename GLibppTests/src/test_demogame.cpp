@@ -37,7 +37,6 @@ using Assets::MeshInstanceHandle;
 using Assets::TextureHandle;
 using GLibppTests::check;
 using Core::Color;
-using Render::FragmentShaderId;
 using Render::Viewport;
 
 namespace {
@@ -190,8 +189,6 @@ namespace {
         r.columnCount = columns;
         r.sceneryCount = scenery;
 
-        r.terrainTexture = TextureHandle{ 1, 0 };
-        r.panelTexture = TextureHandle{ 2, 0 };
         r.fbTexture = TextureHandle{ 3, 0 };
         r.depthTexture = TextureHandle{ 4, 0 };
 
@@ -208,25 +205,10 @@ namespace {
         return true;
     }
 
-    // command + shader a textura, ktere pro nej plati (nastavene pred nim)
-    struct Step {
-        const Cmd* cmd = nullptr;
-        FragmentShaderId shader = FragmentShaderId::Lambert;
-        TextureHandle texture = Assets::TEXTURE_HANDLE_INVALID;
-    };
-
-    std::vector<Step> stepsOf(const List& list)
+    std::vector<const Cmd*> stepsOf(const List& list)
     {
-        std::vector<Step> steps;
-        Step state;
-        for (const Cmd* c = list.begin(); c != list.end(); ++c)
-        {
-            if (c->kind == Kind::SetShader) state.shader = c->shader.shader;
-            if (c->kind == Kind::SetTexture) state.texture = c->texture.texture;
-            Step s = state;
-            s.cmd = c;
-            steps.push_back(s);
-        }
+        std::vector<const Cmd*> steps;
+        for (const Cmd* c = list.begin(); c != list.end(); ++c) steps.push_back(c);
         return steps;
     }
 
@@ -246,10 +228,10 @@ namespace {
     }
 
     // draw dane instance; nullptr = v seznamu neni
-    const Step* drawOf(const std::vector<Step>& steps, MeshInstanceHandle h)
+    const Cmd* drawOf(const std::vector<const Cmd*>& steps, MeshInstanceHandle h)
     {
-        for (const Step& s : steps)
-            if (s.cmd->kind == Kind::DrawMesh && s.cmd->drawMesh.instance == h) return &s;
+        for (const Cmd* s : steps)
+            if (s->kind == Kind::DrawMesh && s->drawMesh.instance == h) return s;
         return nullptr;
     }
 
@@ -384,30 +366,17 @@ namespace {
 
     void testPassesAndCapture()
     {
-        DemoGame game;
-        game.panelShader = FragmentShaderId::Solid;
-        game.capturePanelShader = FragmentShaderId::UvDebug;
-
+        const DemoGame game;
         const Scene scene = makeScene(3, 3);
         const SceneRenderables& r = scene.renderables;
 
         auto list = listFor(game);
         game.buildDrawList(*list, scene, Frame{ kFramebuffer, kDepthbuffer, Viewport{ 0, 0, 800, 600 } });
-        const std::vector<Step> steps = stepsOf(*list);
+        const std::vector<const Cmd*> steps = stepsOf(*list);
 
-        // panely: kazdy se kresli se svou texturou a shaderem z nastaveni hry
-        const Step* terrain = drawOf(steps, r.gridWave);
-        const Step* asset = drawOf(steps, r.texPanel);
-        const Step* mirror = drawOf(steps, r.fbPanel);
-        const Step* depth = drawOf(steps, r.depthPanel);
-        check(terrain && terrain->texture == r.terrainTexture && terrain->shader == FragmentShaderId::TexturedLit,
-            "pruchody dema: teren se kresli se svou texturou osvetlenym shaderem");
-        check(asset && asset->texture == r.panelTexture && asset->shader == FragmentShaderId::Solid,
-            "pruchody dema: panel s obrazkem pouziva svou texturu a shader panelu z nastaveni");
-        check(mirror && mirror->texture == r.fbTexture && mirror->shader == FragmentShaderId::UvDebug,
-            "pruchody dema: zrcadlo pouziva texturu zachyceneho obrazu a shader capture panelu z nastaveni");
-        check(depth && depth->texture == r.depthTexture && depth->shader == FragmentShaderId::UvDebug,
-            "pruchody dema: panel hloubky pouziva texturu zachycene hloubky a shader capture panelu z nastaveni");
+        // cim se kresli (material), overuje test setupu dema (test_assetloader.cpp)
+        check(drawOf(steps, r.gridWave) && drawOf(steps, r.texPanel) && drawOf(steps, r.fbPanel) && drawOf(steps, r.depthPanel),
+            "stavba snimku dema: teren, panel s obrazkem, zrcadlo i panel hloubky se kresli");
 
         // co jede s autem, kresli se s jeho matici; kola kazde se svou
         {
@@ -418,7 +387,7 @@ namespace {
 
             auto movingList = listFor(game);
             game.buildDrawList(*movingList, moving, Frame{ kFramebuffer, kDepthbuffer, Viewport{ 0, 0, 800, 600 } });
-            const std::vector<Step> m = stepsOf(*movingList);
+            const std::vector<const Cmd*> m = stepsOf(*movingList);
 
             const Mtx4 carM = moving.car.getCarMatrix();
             check(!sameMtx(carM, Mtx4::Identity()), "auto v demu: predpoklad testu - auto neni ve vychozi poloze");
@@ -426,8 +395,8 @@ namespace {
             bool withCar = true;
             for (const MeshInstanceHandle h : { r.carBody, r.fbPanel, r.depthPanel, r.fbPanelFrame })
             {
-                const Step* s = drawOf(m, h);
-                withCar = withCar && s && sameMtx(s->cmd->drawMesh.world, carM);
+                const Cmd* s = drawOf(m, h);
+                withCar = withCar && s && sameMtx(s->drawMesh.world, carM);
             }
             check(withCar, "auto v demu: karoserie, oba panely i ram zrcadla se kresli s matici auta");
 
@@ -436,11 +405,11 @@ namespace {
                                      moving.car.getBackLeft(), moving.car.getBackRight() };
             int hits[4] = { 0, 0, 0, 0 };
             int wheelDraws = 0;
-            for (const Step& s : m)
+            for (const Cmd* s : m)
             {
-                if (s.cmd->kind != Kind::DrawMesh || !(s.cmd->drawMesh.instance == r.wheel)) continue;
+                if (s->kind != Kind::DrawMesh || !(s->drawMesh.instance == r.wheel)) continue;
                 ++wheelDraws;
-                for (int k = 0; k < 4; ++k) if (sameMtx(s.cmd->drawMesh.world, wheels[k])) ++hits[k];
+                for (int k = 0; k < 4; ++k) if (sameMtx(s->drawMesh.world, wheels[k])) ++hits[k];
             }
             check(wheelDraws == 4 && hits[0] == 1 && hits[1] == 1 && hits[2] == 1 && hits[3] == 1,
                 "auto v demu: kolo se kresli ctyrikrat, kazde se svou matici");
@@ -449,7 +418,7 @@ namespace {
         // zachyceni: jednou barva a jednou hloubka, do spravnych textur, az po vsem kresleni
         size_t lastDraw = 0;
         for (size_t i = 0; i < steps.size(); ++i)
-            if (steps[i].cmd->kind == Kind::DrawMesh || steps[i].cmd->kind == Kind::DrawAxis || steps[i].cmd->kind == Kind::Clear)
+            if (steps[i]->kind == Kind::DrawMesh || steps[i]->kind == Kind::DrawAxis || steps[i]->kind == Kind::Clear)
                 lastDraw = i;
 
         const size_t color = firstOf(*list, Kind::CopyColor);
@@ -473,14 +442,14 @@ namespace {
         const auto icr = turning.car.getIcrTransformation();
         auto list = listFor(game);
         game.buildDrawList(*list, turning, frame);
-        const std::vector<Step> steps = stepsOf(*list);
+        const std::vector<const Cmd*> steps = stepsOf(*list);
         int beams = 0;
         bool matches = true;
-        for (const Step& s : steps)
-            if (s.cmd->kind == Kind::DrawMesh && s.cmd->drawMesh.instance == turning.renderables.icrBeam)
+        for (const Cmd* s : steps)
+            if (s->kind == Kind::DrawMesh && s->drawMesh.instance == turning.renderables.icrBeam)
             {
                 ++beams;
-                matches = matches && icr && sameMtx(s.cmd->drawMesh.world, *icr);
+                matches = matches && icr && sameMtx(s->drawMesh.world, *icr);
             }
         check(beams == 1 && matches, "paprsek ICR v demu: v zatacce se kresli jednou s matici stredu otaceni");
 

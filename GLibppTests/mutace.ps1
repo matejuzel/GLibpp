@@ -179,20 +179,20 @@ $mutations = @(
            New = 'const size_t count = history.capacity();' }) },
 
     @{ Name = "draw list: klic davky ignoruje mesh"; File = $submit; Edits = @(
-        @{ Old = 'if (!(inst.mesh == head.mesh) || inst.wireframe) break;'
-           New = 'if (inst.wireframe) break;' }) },
+        @{ Old = 'if (!(inst.mesh == head.mesh) || !(inst.material == head.material)) break;'
+           New = 'if (!(inst.material == head.material)) break;' }) },
 
     @{ Name = "draw list: klic davky porovnava jen index meshe, ne generaci"; File = $submit; Edits = @(
-        @{ Old = 'if (!(inst.mesh == head.mesh) || inst.wireframe) break;'
-           New = 'if (inst.mesh.index != head.mesh.index || inst.wireframe) break;' }) },
+        @{ Old = 'if (!(inst.mesh == head.mesh) || !(inst.material == head.material)) break;'
+           New = 'if (inst.mesh.index != head.mesh.index || !(inst.material == head.material)) break;' }) },
 
-    @{ Name = "draw list: drateny model uprostred useku se slouci s plnymi"; File = $submit; Edits = @(
-        @{ Old = 'if (!(inst.mesh == head.mesh) || inst.wireframe) break;'
+    @{ Name = "draw list: klic davky ignoruje material (i drat se slouci s plnymi)"; File = $submit; Edits = @(
+        @{ Old = 'if (!(inst.mesh == head.mesh) || !(inst.material == head.material)) break;'
            New = 'if (!(inst.mesh == head.mesh)) break;' }) },
 
     @{ Name = "draw list: slucuje se i bez depth bufferu"; File = $submit; Edits = @(
-        @{ Old = 'if (head.wireframe || ctx.depthbufferHandle == TARGET_INVALID || batchArenaCapacity == 0)'
-           New = 'if (head.wireframe || batchArenaCapacity == 0)' }) },
+        @{ Old = 'if (material.wireframe || ctx.depthbufferHandle == TARGET_INVALID || batchArenaCapacity == 0)'
+           New = 'if (material.wireframe || batchArenaCapacity == 0)' }) },
 
     @{ Name = "draw list: transformace v davce nasobena obracene"; File = $submit; Edits = @(
         @{ Old = 'const Mtx4 model = it->drawMesh.world * inst.localTransform;'
@@ -219,8 +219,8 @@ $mutations = @(
            New = 'const Mtx4 model = inst.localTransform * c.drawMesh.world;' }) },
 
     @{ Name = "draw list: drateny model se kresli jako plny"; File = $submit; Edits = @(
-        @{ Old = 'r.device.drawMesh(r.ctx, inst.mesh, model, inst.color, inst.wireframe);'
-           New = 'r.device.drawMesh(r.ctx, inst.mesh, model, inst.color, false);' }) },
+        @{ Old = 'device.drawMesh(ctx, inst.mesh, model, inst.color, wireframe);'
+           New = 'device.drawMesh(ctx, inst.mesh, model, inst.color, false);' }) },
 
     @{ Name = "draw list: SetDepthbuffer prepise framebuffer"; File = $submit; Edits = @(
         @{ Old = 'r.ctx.depthbufferHandle = r.checkedTarget(c.target.target, SubmitMisuse::UnknownDepthbuffer);'
@@ -230,11 +230,43 @@ $mutations = @(
         @{ Old = 'r.ctx.framebufferHandle = r.checkedTarget(c.target.target, SubmitMisuse::UnknownFramebuffer);'
            New = 'r.ctx.depthbufferHandle = r.checkedTarget(c.target.target, SubmitMisuse::UnknownFramebuffer);' }) },
 
-    @{ Name = "draw list: prohozene radky dispatch tabulky (SetShader a SetTexture)"; File = $submit; Edits = @(
-        @{ Old = '&DrawListReplay::execSetShader,
-                &DrawListReplay::execSetTexture,'
-           New = '&DrawListReplay::execSetTexture,
-                &DrawListReplay::execSetShader,' }) },
+    @{ Name = "material: shader se nenavaze"; File = $submit; Edits = @(
+        @{ Old = 'ctx.fragmentShader = material.shader;'
+           New = '' }) },
+
+    @{ Name = "material: textura se nenavaze"; File = $submit; Edits = @(
+        @{ Old = 'ctx.texture = t;'
+           New = '' }) },
+
+    @{ Name = "material: navaze se jen pri zmene handlu"; File = $submit; Edits = @(
+        @{ Old = 'bool debugTint = false;'
+           New = 'bool debugTint = false; Assets::MaterialHandle lastBound{ 12345, 0 };' },
+        @{ Old = 'bindMaterial(material);'
+           New = 'if (!(head.material == lastBound)) { lastBound = head.material; bindMaterial(material); }' }) },
+
+    @{ Name = "material: drat a kresleni bez hloubky material nenavazou"; File = $submit; Edits = @(
+        @{ Old = 'bindMaterial(material);'
+           New = 'if (!material.wireframe && ctx.depthbufferHandle != TARGET_INVALID) bindMaterial(material);' }) },
+
+    @{ Name = "material: teren dema se kresli Lambertem"; File = $demoGame; Edits = @(
+        @{ Old = '{ FragmentShaderId::TexturedLit, terrainTexture }'
+           New = '{ FragmentShaderId::Lambert, terrainTexture }' }) },
+
+    @{ Name = "material: teren dema ma texturu panelu"; File = $demoGame; Edits = @(
+        @{ Old = '{ FragmentShaderId::TexturedLit, terrainTexture }'
+           New = '{ FragmentShaderId::TexturedLit, panelTexture }' }) },
+
+    @{ Name = "material: ram zrcadla dema je plny"; File = $demoGame; Edits = @(
+        @{ Old = 'materialRegister({ .wireframe = true })'
+           New = 'materialRegister({ .wireframe = false })' }) },
+
+    @{ Name = "material: SetDebugTint nic nezapne"; File = $submit; Edits = @(
+        @{ Old = 'r.debugTint = c.flag.enabled;'
+           New = '' }) },
+
+    @{ Name = "material: SetDebugTint nejde vypnout"; File = $submit; Edits = @(
+        @{ Old = 'r.debugTint = c.flag.enabled;'
+           New = 'r.debugTint = true;' }) },
 
     @{ Name = "draw list: prohozene radky dispatch tabulky (SetView a SetProjection)"; File = $submit; Edits = @(
         @{ Old = '&DrawListReplay::execSetView,
@@ -453,12 +485,12 @@ $mutations = @(
            New = 'out.clear(Color::Grayscale(0.4f));' }) },
 
     @{ Name = "demo: panel s obrazkem pouziva shader capture panelu"; File = $demoGame; Edits = @(
-        @{ Old = 'out.setShader(panelShader);'
-           New = 'out.setShader(capturePanelShader);' }) },
+        @{ Old = 'materialRegister({ panelShader, panelTexture });'
+           New = 'materialRegister({ capturePanelShader, panelTexture });' }) },
 
     @{ Name = "demo: zrcadlo ukazuje texturu hloubky"; File = $demoGame; Edits = @(
-        @{ Old = 'out.setTexture(scene.renderables.fbTexture);'
-           New = 'out.setTexture(scene.renderables.depthTexture);' }) },
+        @{ Old = 'materialRegister({ capturePanelShader, scene.renderables.fbTexture });'
+           New = 'materialRegister({ capturePanelShader, scene.renderables.depthTexture });' }) },
 
     @{ Name = "demo: barva se zachytava do textury hloubky"; File = $demoGame; Edits = @(
         @{ Old = 'out.copyColor(scene.renderables.fbTexture);'
@@ -1246,8 +1278,8 @@ $mutations = @(
            New = 'const bool fallbackOk = textures.isValid(fallback);' }) },
 
     @{ Name = "streaming: retez nahradnich textur jen o jeden krok"; File = $submit; Edits = @(
-        @{ Old = 'while (r.resources.textureIsStreamed(t) && !r.device.textureResident(t)) [[unlikely]]'
-           New = 'if (r.resources.textureIsStreamed(t) && !r.device.textureResident(t)) [[unlikely]]' }) },
+        @{ Old = 'while (resources.textureIsStreamed(t) && !device.textureResident(t)) [[unlikely]]'
+           New = 'if (resources.textureIsStreamed(t) && !device.textureResident(t)) [[unlikely]]' }) },
 
     @{ Name = "streaming: opakovany load jde do fronty znovu"; File = $textureStreaming; Edits = @(
         @{ Old = 'if (w.loaded && w.path == path) return true;'
@@ -1395,7 +1427,7 @@ $mutations = @(
            New = '' }) },
 
     @{ Name = "odrezani: samostatny draw neodrezava"; File = $submit; Edits = @(
-        @{ Old = 'if (Geometry::boundsOutsideClip(r.ctx.getViewProjection() * model, r.resources.meshBounds(inst.mesh))) return;'
+        @{ Old = 'if (Geometry::boundsOutsideClip(ctx.getViewProjection() * model, resources.meshBounds(inst.mesh))) return;'
            New = '' }) },
 
     @{ Name = "odrezani: odrezana instance davku ukonci"; File = $submit; Edits = @(
@@ -1407,8 +1439,8 @@ $mutations = @(
            New = 'if (Geometry::boundsOutsideClip(viewProjection * it->drawMesh.world, bounds)) continue;' }) },
 
     @{ Name = "odrezani: samostatny draw odrezava podle sveta bez lokalni transformace"; File = $submit; Edits = @(
-        @{ Old = 'if (Geometry::boundsOutsideClip(r.ctx.getViewProjection() * model, r.resources.meshBounds(inst.mesh))) return;'
-           New = 'if (Geometry::boundsOutsideClip(r.ctx.getViewProjection() * c.drawMesh.world, r.resources.meshBounds(inst.mesh))) return;' }) },
+        @{ Old = 'if (Geometry::boundsOutsideClip(ctx.getViewProjection() * model, resources.meshBounds(inst.mesh))) return;'
+           New = 'if (Geometry::boundsOutsideClip(ctx.getViewProjection() * c.drawMesh.world, resources.meshBounds(inst.mesh))) return;' }) },
 
     @{ Name = "odrezani: porovnava po deleni w (NDC)"; File = $bounds; Edits = @(
         @{ Old = 'if (c.x < -c.w) ++outside[0];'
@@ -1471,12 +1503,12 @@ $mutations = @(
            New = 'const float I = kAmbient + dotNL * (kDiffuse - kAmbient);' }) },
 
     @{ Name = "odstin: podle zadane textury, ne te, ktera se kresli"; File = $submit; Edits = @(
-        @{ Old = 'r.resources.textureDebugTint(t)'
-           New = 'r.resources.textureDebugTint(c.texture.texture)' }) },
+        @{ Old = 'resources.textureDebugTint(t)'
+           New = 'resources.textureDebugTint(material.texture)' }) },
 
     @{ Name = "odstin: i bez priznaku"; File = $submit; Edits = @(
-        @{ Old = 'c.texture.debugTint ? r.resources.textureDebugTint(t) : 0xFFFFFFFFu'
-           New = 'r.resources.textureDebugTint(t)' }) },
+        @{ Old = 'debugTint ? resources.textureDebugTint(t) : 0xFFFFFFFFu'
+           New = 'resources.textureDebugTint(t)' }) },
 
     @{ Name = "odstin: kanal se nenasobi odstinem"; File = $shaderTexturedLit; Edits = @(
         @{ Old = 'const uint32_t g = (((c >> 8) & 0xFFu) * (((tint >> 8) & 0xFFu) + 1u)) >> 8;'
@@ -1503,7 +1535,7 @@ $mutations = @(
            New = '' }) },
 
     @{ Name = "streaming: misto bez obsahu nekresli nahradni texturu"; File = $submit; Edits = @(
-        @{ Old = 'while (r.resources.textureIsStreamed(t) && !r.device.textureResident(t)) [[unlikely]]'
+        @{ Old = 'while (resources.textureIsStreamed(t) && !device.textureResident(t)) [[unlikely]]'
            New = 'while (false)' }) },
 
     @{ Name = "streaming: DIB evict obsah volajicimu neda"; File = $deviceDib; Edits = @(
@@ -2257,12 +2289,9 @@ $mutations = @(
         @{ Old = '                misuse(kind, h);
                 return TARGET_INVALID;'
            New = '                return TARGET_INVALID;' }) },
-    @{ Name = "kontrakt: neznama textura necha navazanou predchozi"; File = $submit; Edits = @(
-        @{ Old = '                    r.ctx.texture = Assets::TEXTURE_HANDLE_INVALID;
-                    r.ctx.textureTint = 0xFFFFFFFFu;
-                    return;'
-           New = '                    r.ctx.textureTint = 0xFFFFFFFFu;
-                    return;' }) },
+    @{ Name = "kontrakt: material s cizi texturou projde"; File = $resourceManager; Edits = @(
+        @{ Old = 'material.texture == TEXTURE_HANDLE_INVALID || textures.isValid(material.texture);'
+           New = 'true;' }) },
     @{ Name = "kontrakt: zachyceni do nezname textury se nenahlasi"; File = $submit; Edits = @(
         @{ Old = '                    misuse(SubmitMisuse::UnknownCaptureTexture, texture);'
            New = '' }) },
@@ -2278,21 +2307,30 @@ $mutations = @(
     @{ Name = "kontrakt: odpojeny target (INVALID) se hlasi jako chyba hry"; File = $submit; Edits = @(
         @{ Old = 'if (h == TARGET_INVALID) return h;'
            New = '' }) },
-    @{ Name = "kontrakt: odpojena textura (INVALID) se hlasi jako chyba hry"; File = $submit; Edits = @(
-        @{ Old = 'if (!(t == Assets::TEXTURE_HANDLE_INVALID) && !r.resources.textureIsValid(t)) [[unlikely]] {'
-           New = 'if (!r.resources.textureIsValid(t)) [[unlikely]] {' }) },
+    @{ Name = "kontrakt: material bez textury se odmitne"; File = $resourceManager; Edits = @(
+        @{ Old = 'material.texture == TEXTURE_HANDLE_INVALID || textures.isValid(material.texture);'
+           New = 'textures.isValid(material.texture);' }) },
     @{ Name = "kontrakt: zachyceni do INVALID textury se hlasi jako chyba hry"; File = $submit; Edits = @(
         @{ Old = 'if (texture == Assets::TEXTURE_HANDLE_INVALID) return TARGET_INVALID;'
            New = '' }) },
     @{ Name = "kontrakt: neznamy depth buffer se hlasi jako framebuffer"; File = $submit; Edits = @(
         @{ Old = 'r.ctx.depthbufferHandle = r.checkedTarget(c.target.target, SubmitMisuse::UnknownDepthbuffer);'
            New = 'r.ctx.depthbufferHandle = r.checkedTarget(c.target.target, SubmitMisuse::UnknownFramebuffer);' }) },
-    @{ Name = "kontrakt: shader mimo rozsah se navaze"; File = $submit; Edits = @(
-        @{ Old = 'if (static_cast<uint32_t>(id) >= static_cast<uint32_t>(FragmentShaderId::Count)) [[unlikely]] {'
-           New = 'if (false) {' }) },
-    @{ Name = "kontrakt: kontrola shaderu pusti Count"; File = $submit; Edits = @(
-        @{ Old = 'if (static_cast<uint32_t>(id) >= static_cast<uint32_t>(FragmentShaderId::Count)) [[unlikely]] {'
-           New = 'if (static_cast<uint32_t>(id) > static_cast<uint32_t>(FragmentShaderId::Count)) [[unlikely]] {' }) },
+    @{ Name = "kontrakt: material se shaderem mimo vycet projde"; File = $resourceManager; Edits = @(
+        @{ Old = 'static_cast<uint32_t>(material.shader) < static_cast<uint32_t>(FragmentShaderId::Count);'
+           New = 'true;' }) },
+    @{ Name = "kontrakt: material se shaderem Count projde"; File = $resourceManager; Edits = @(
+        @{ Old = 'static_cast<uint32_t>(material.shader) < static_cast<uint32_t>(FragmentShaderId::Count);'
+           New = 'static_cast<uint32_t>(material.shader) <= static_cast<uint32_t>(FragmentShaderId::Count);' }) },
+    @{ Name = "kontrakt: registrace materialu po freeze projde"; File = $resourceManager; Edits = @(
+        @{ Old = 'if (rejected(isFrozen(), Misuse::AfterFreeze, "materialRegister")) return MATERIAL_HANDLE_INVALID;'
+           New = '' }) },
+    @{ Name = "kontrakt: instance ciziho materialu projde"; File = $resourceManager; Edits = @(
+        @{ Old = 'material == MATERIAL_HANDLE_INVALID || materials.isValid(material);'
+           New = 'true;' }) },
+    @{ Name = "kontrakt: instance zahodi material"; File = $resourceManager; Edits = @(
+        @{ Old = 'MeshInstance{ mesh, localTransform, color, material }'
+           New = 'MeshInstance{ mesh, localTransform, color }' }) },
     @{ Name = "kontrakt: vnorena straz po sobe assert zapne"; File = $contract; Edits = @(
         @{ Old = 'previous(detail::contractAssertsEnabled.exchange(false))'
            New = 'previous((detail::contractAssertsEnabled.store(false), true))' }) },

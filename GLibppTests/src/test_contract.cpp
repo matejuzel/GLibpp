@@ -90,10 +90,11 @@ namespace {
             const Assets::MeshHandle lateMesh = res.meshRegister(Geometry::MeshFactory::CreateTriangle());
             const Assets::MeshInstanceHandle lateInst = res.meshInstanceRegister(mesh);
             const Assets::TextureHandle lateTex = res.textureRegister(validTexture());
+            const Assets::MaterialHandle lateMaterial = res.materialRegister(Assets::Material{});
             res.meshRemove(mesh);
 
             check(lateMesh == Assets::MESH_HANDLE_INVALID && lateInst == Assets::MESH_INSTANCE_HANDLE_INVALID
-                  && lateTex == Assets::TEXTURE_HANDLE_INVALID,
+                  && lateTex == Assets::TEXTURE_HANDLE_INVALID && lateMaterial == Assets::MATERIAL_HANDLE_INVALID,
                 "assety: registrace po freeze vrati neplatny handle");
             check(res.meshIsValid(mesh), "assety: odebrani po freeze se neprovede (mesh dal plati)");
 
@@ -104,7 +105,7 @@ namespace {
             check(meshes == 1 && textures == 0, "assety: po odmitnutych volanich je uloziste beze zmeny");
 
             check(takeErrors("po startu vykreslovani") == 1,
-                "assety: pozdni registrace se nahlasi jednou za uloziste (ctyri volani, jedno hlaseni)");
+                "assety: pozdni registrace se nahlasi jednou za uloziste (pet volani, jedno hlaseni)");
         }
 
         // instance neplatneho meshe a neplatna textura: odmitnout i pred freeze
@@ -139,6 +140,44 @@ namespace {
             check(res.meshIsValid(res.meshRegister(good)) && res.meshIsValid(res.meshRegister(withoutUv))
                 && res.meshIsValid(res.meshRegister(Geometry::MeshData{})),
                 "assety: platny mesh, mesh bez UV i prazdny mesh se zaregistruji");
+        }
+        // Material (Registr-2): shader a textura se overi pri registraci -
+        // backend podle nich saha do svych tabulek a uz je nekontroluje
+        {
+            using Id = Assets::FragmentShaderId;
+            drainLog();
+            Assets::ResourceManager res;
+            const Assets::MeshHandle mesh = res.meshRegister(Geometry::MeshFactory::CreateTriangle());
+            const Assets::TextureHandle tex = res.textureRegister(validTexture());
+
+            const Assets::MaterialHandle plain = res.materialRegister({ Id::Solid });
+            const Assets::MaterialHandle full = res.materialRegister({ Id::TexturedLit, tex, true });
+            const Assets::MaterialHandle slot = res.materialRegister({ Id::Textured, res.textureRegisterStreamed(tex) });
+            const Assets::Material& m = res.materialGet(full);
+            check(res.materialIsValid(plain) && res.materialIsValid(slot) && res.materialIsValid(full)
+                  && m.shader == Id::TexturedLit && m.texture == tex && m.wireframe && takeErrors("") == 0,
+                "material: bez textury, s texturou i se streamovanym mistem se zaregistruje a drzi, co dostal");
+
+            const Assets::Material& fallback = res.materialGet(Assets::MATERIAL_HANDLE_INVALID);
+            check(!res.materialIsValid(Assets::MATERIAL_HANDLE_INVALID) && fallback.shader == Id::Lambert
+                  && fallback.texture == Assets::TEXTURE_HANDLE_INVALID && !fallback.wireframe,
+                "material: INVALID = vychozi material (plny Lambert bez textury)");
+
+            const Assets::MeshInstanceHandle with = res.meshInstanceRegister(mesh, Mtx4::Identity(), Core::Color::White(), full);
+            const Assets::MeshInstanceHandle without = res.meshInstanceRegister(mesh);
+            check(res.meshInstanceGet(with).material == full
+                  && res.meshInstanceGet(without).material == Assets::MATERIAL_HANDLE_INVALID && takeErrors("") == 0,
+                "material: instance drzi svuj material, bez nej ma vychozi");
+
+            check(res.materialRegister({ Id::Count }) == Assets::MATERIAL_HANDLE_INVALID
+                  && res.materialRegister({ static_cast<Id>(200) }) == Assets::MATERIAL_HANDLE_INVALID
+                  && res.materialRegister({ Id::Textured, Assets::TextureHandle{ 40, 0 } }) == Assets::MATERIAL_HANDLE_INVALID,
+                "material: shader mimo vycet ani cizi textura se nezaregistruji");
+            check(takeErrors("neplatny material") == 1, "material: neplatny material se nahlasi jednou");
+
+            check(res.meshInstanceRegister(mesh, Mtx4::Identity(), Core::Color::White(), Assets::MaterialHandle{ 40, 0 })
+                    == Assets::MESH_INSTANCE_HANDLE_INVALID && takeErrors("instance ciziho materialu") == 1,
+                "material: instance ciziho materialu se nezaregistruje a nahlasi se");
         }
         {
             drainLog();

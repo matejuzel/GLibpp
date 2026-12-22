@@ -20,7 +20,7 @@
 
 using GLibpp::Core::Color;
 using GLibpp::Render::DeviceTargetDIB;
-using GLibpp::Render::FragmentShaderId;
+using GLibpp::Assets::FragmentShaderId;
 using GLibpp::Render::PixelInput;
 using GLibpp::Render::RasterizerDIB;
 using GLibpp::Render::RenderTargetDescriptor;

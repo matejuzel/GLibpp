@@ -200,8 +200,8 @@
     <ClInclude Include="src\Engine\Render\DrawListSource.h">
       <Filter>Zdrojové soubory\Engine\Render</Filter>
     </ClInclude>
-    <ClInclude Include="src\Engine\Render\FragmentShaderId.h">
-      <Filter>Zdrojové soubory\Engine\Render</Filter>
+    <ClInclude Include="src\Engine\Assets\FragmentShaderId.h">
+      <Filter>Zdrojové soubory\Engine\Assets</Filter>
     </ClInclude>
     <ClInclude Include="src\Engine\Render\FramePipeline.h">
       <Filter>Zdrojové soubory\Engine\Render</Filter>
@@ -310,6 +310,12 @@
     </ClInclude>
     <ClInclude Include="src\Engine\Assets\MeshInstance.h">
       <Filter>Zdrojové soubory\Engine\Assets</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Engine\Assets\Material.h">
+      <Filter>Zdrojové soubory\Engine\Assets</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Engine\Render\DefaultLight.h">
+      <Filter>Zdrojové soubory\Engine\Render</Filter>
     </ClInclude>
     <ClInclude Include="src\Engine\Assets\ResourceHandles.h">
       <Filter>Zdrojové soubory\Engine\Assets</Filter>

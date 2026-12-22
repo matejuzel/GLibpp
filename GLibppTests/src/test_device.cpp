@@ -67,7 +67,7 @@ using GLibpp::Geometry::MeshFactory;
 using GLibpp::Core::Color;
 using GLibpp::Render::DeviceDIB;
 using GLibpp::Render::DrawList;
-using GLibpp::Render::FragmentShaderId;
+using GLibpp::Assets::FragmentShaderId;
 using GLibpp::Render::MeshDrawItem;
 using GLibpp::Render::RenderTargetDescriptor;
 using GLibpp::Render::ShaderLambert;
@@ -1172,7 +1172,7 @@ namespace {
         single.clear(kBackground);
         single.drawMesh(ballWorld, ballInstance);
         for (size_t i = std::size(items); i-- > 0;) {
-            single.setShader(FragmentShaderId::Lambert);
+            single.setLight(Vec4(0.0f, 0.0f, 0.0f, 0.0f));   // vychozi svetlo - obraz nemeni
             single.drawMesh(worlds[i], instances[i]);
         }
         const Image imgSingle = play(single);

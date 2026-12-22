@@ -310,7 +310,7 @@ namespace GLibpp::Render {
         // - stejny vzor jako dispatch tabulka DrawCommandu v Rendereru).
         // Fetch se dela jednou na draw (viz rasterizeMesh) -> jeden neprimy call
         // na trojuhelnik, per-pixel dispatch neexistuje (shade je inlinovany).
-        static RasterizeFn fragmentFunction(FragmentShaderId id) noexcept
+        static RasterizeFn fragmentFunction(Assets::FragmentShaderId id) noexcept
         {
             static constexpr RasterizeFn kFragmentDispatch[] = {
                 &rasterizeTriangleT<ShaderSolid>,
@@ -321,7 +321,7 @@ namespace GLibpp::Render {
                 &rasterizeTriangleT<ShaderTexturedAniso>,
                 &rasterizeTriangleT<ShaderTexturedLit>,
             };
-            static_assert(std::size(kFragmentDispatch) == static_cast<size_t>(FragmentShaderId::Count),
+            static_assert(std::size(kFragmentDispatch) == static_cast<size_t>(Assets::FragmentShaderId::Count),
                 "dispatch tabulka musi pokryvat vsechny druhy shaderu");
 
             return kFragmentDispatch[static_cast<size_t>(id)];

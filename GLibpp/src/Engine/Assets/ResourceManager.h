@@ -2,6 +2,7 @@
 
 #include "MeshData.h"
 #include "MeshInstance.h"
+#include "Material.h"
 #include "Bounds.h"
 #include "ResourceHandles.h"
 #include "StableRegistry.h"
@@ -18,7 +19,7 @@
 
 namespace GLibpp::Assets {
 
-    // Kanonicke uloziste assetu (meshe, instance) + jejich identita (handly).
+    // Kanonicke uloziste assetu (meshe, textury, materialy, instance) + jejich identita (handly).
     // Netemplatovana trida bez znalosti backendu - residency (kopie geometrie,
     // offsety, VBO, ...) je privatni vec konkretniho Device, klicovana handlem.
     //
@@ -34,7 +35,8 @@ namespace GLibpp::Assets {
     //
     // Porusene volani je chyba programatora (Core/Contract.h, backlog
     // Stabilita-6): registrace nebo odebrani po freeze(), instance neplatneho
-    // meshe, neplatna data meshe nebo textury. V Debug ji zastavi assert; v Release se
+    // meshe nebo ciziho materialu, neplatna data meshe, textury nebo
+    // materialu. V Debug ji zastavi assert; v Release se
     // volani preskoci (registrace vrati neplatny handle, uloziste se nezmeni)
     // a kazdy druh se jednou nahlasi (Core::Log). Priznak freeze je atomicky:
     // registrace, ktera uz freeze vidi, se odmitne bez souberu (registr se
@@ -117,18 +119,55 @@ namespace GLibpp::Assets {
             meshes.forEach(std::forward<F>(f));
         }
 
-        // instance musi ukazovat na platny mesh
+        // Material (shader, textura, priznaky). Shader musi byt z vyctu
+        // FragmentShaderId a textura platna nebo TEXTURE_HANDLE_INVALID -
+        // overi se tady, jednou, a vykreslovani na to spoleha. Neplatny
+        // material je chyba programatora (viz uvod): vrati
+        // MATERIAL_HANDLE_INVALID, se kterym instance dostane vychozi material.
+        // Dva handly se shodnym obsahem jsou dva ruzne materialy a jejich
+        // instance se do spolecne davky neslouci - co ma vypadat stejne, ma
+        // sdilet handle.
+        MaterialHandle materialRegister(const Material& material)
+        {
+            if (rejected(isFrozen(), Misuse::AfterFreeze, "materialRegister")) return MATERIAL_HANDLE_INVALID;
+            const bool shaderOk = static_cast<uint32_t>(material.shader) < static_cast<uint32_t>(FragmentShaderId::Count);
+            const bool textureOk = material.texture == TEXTURE_HANDLE_INVALID || textures.isValid(material.texture);
+            if (rejected(!shaderOk || !textureOk, Misuse::InvalidMaterial, "materialRegister")) return MATERIAL_HANDLE_INVALID;
+            return materials.add(Material(material));
+        }
+
+        // Material podle handlu; MATERIAL_HANDLE_INVALID = vychozi material
+        // (Material{}). Cizi handle je chyba programatora: Debug assert, v
+        // Release taky vychozi material. Odkaz plati po celou dobu uloziste.
+        const Material& materialGet(MaterialHandle h) const noexcept
+        {
+            static const Material kDefault{};
+            if (materials.isValid(h)) return materials.get(h);
+            GLIBPP_CONTRACT_ASSERT(h == MATERIAL_HANDLE_INVALID, "materialGet: cizi handle materialu");
+            return kDefault;
+        }
+
+        // Patri handle zivemu materialu? MATERIAL_HANDLE_INVALID i cizi = false.
+        bool materialIsValid(MaterialHandle h) const
+        {
+            return materials.isValid(h);
+        }
+
+        // Instance musi ukazovat na platny mesh a na platny material;
+        // MATERIAL_HANDLE_INVALID = vychozi material (plny Lambert bez textury).
         MeshInstanceHandle meshInstanceRegister(MeshHandle mesh,
                                                 const Mtx4& localTransform = Mtx4::Identity(),
                                                 Core::Color color = Core::Color::Grayscale(0.3f),
-                                                bool wireframe = false)
+                                                MaterialHandle material = MATERIAL_HANDLE_INVALID)
         {
             if (rejected(isFrozen(), Misuse::AfterFreeze, "meshInstanceRegister")) return MESH_INSTANCE_HANDLE_INVALID;
             if (rejected(!meshes.isValid(mesh), Misuse::InstanceOfInvalidMesh, "meshInstanceRegister")) return MESH_INSTANCE_HANDLE_INVALID;
-            return instances.add(Assets::MeshInstance{ mesh, localTransform, color, wireframe });
+            const bool materialOk = material == MATERIAL_HANDLE_INVALID || materials.isValid(material);
+            if (rejected(!materialOk, Misuse::InstanceOfInvalidMaterial, "meshInstanceRegister")) return MESH_INSTANCE_HANDLE_INVALID;
+            return instances.add(Assets::MeshInstance{ mesh, localTransform, color, material });
         }
 
-        // Instance (mesh, lokalni transformace, barva, dratovy rezim); handle
+        // Instance (mesh, lokalni transformace, odstin, material); handle
         // musi byt platny (viz uvod tridy). MeshData, na ktery instance ukazuje,
         // uz platny byt nemusi (meshRemove, Stabilita-9).
         const Assets::MeshInstance& meshInstanceGet(MeshInstanceHandle h) const
@@ -202,7 +241,7 @@ namespace GLibpp::Assets {
         }
 
         // Ladici odstin textury (ARGB; 0xFFFFFFFF = zadny): v ladicim rezimu
-        // SetTexture (DrawList::setTexture(h, true)) jim shader obarvi, co
+        // pruchodu (DrawList::setDebugTint(true)) jim shader obarvi, co
         // textura kresli. Jen pred freeze; neplatny handle je chyba programatora.
         void textureSetDebugTint(TextureHandle h, uint32_t argb)
         {
@@ -250,7 +289,7 @@ namespace GLibpp::Assets {
 
     private:
 
-        enum class Misuse : uint32_t { AfterFreeze, InstanceOfInvalidMesh, InvalidTextureData, InvalidFallback, InvalidTexture, InvalidMeshData };
+        enum class Misuse : uint32_t { AfterFreeze, InstanceOfInvalidMesh, InvalidTextureData, InvalidFallback, InvalidTexture, InvalidMeshData, InvalidMaterial, InstanceOfInvalidMaterial };
 
         bool isFrozen() const noexcept
         {
@@ -270,6 +309,8 @@ namespace GLibpp::Assets {
                 "nahradni textura streamovaneho mista neni platna nedynamicka textura",
                 "neplatny handle textury",
                 "neplatna data meshe (index mimo vrcholy, pocet indexu neni nasobek tri, nebo spatny pocet UV)",
+                "neplatny material (shader mimo FragmentShaderId nebo cizi textura)",
+                "instance ciziho materialu",
             };
             const uint32_t bit = 1u << static_cast<uint32_t>(kind);
             if ((reported.fetch_or(bit, std::memory_order_relaxed) & bit) == 0) {
@@ -284,6 +325,7 @@ namespace GLibpp::Assets {
         std::vector<Geometry::MeshBounds> meshBoundsByIndex;   // podle indexu handlu meshe
         Core::StableRegistry<Assets::MeshInstance> instances;
         Core::StableRegistry<TextureData> textures;
+        Core::StableRegistry<Material> materials;
 
         // streamovana mista, indexovana indexem handlu (self rozlisuje generaci)
         struct StreamedSlot {

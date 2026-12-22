@@ -6,7 +6,7 @@
 
 namespace GLibpp::Render {
 
-    // Texturovany povrch: nearest vzorkovani bindnute textury (SetTexture)
+    // Texturovany povrch: nearest vzorkovani textury materialu
     // na perspektivne korektnich UV - rasterizer interpoluje u/w, v/w, 1/w,
     // deleni probiha tady per pixel. UV mimo [0,1] se wrapuje (repeat).
     // Bez bindnute textury (nebo u degenerovaneho invW) vraci zakladni barvu

@@ -337,7 +337,7 @@ namespace GLibpp::Render {
             // uvnitr rasterizacni smycky uz je inlinovany, zadny per-pixel dispatch
             const RasterizerDIB::RasterizeFn rasterize = RasterizerDIB::fragmentFunction(ctx.fragmentShader);
 
-            // bindnuta textura pruchodu (command SetTexture) -> pointer + rozmery
+            // textura kresleni (ctx.texture, z materialu) -> pointer + rozmery
             // do uniformu; nevalidni/nezaregistrovany handle = zadna textura
             const uint32_t* texturePixels = nullptr;
             uint32_t textureW = 0;

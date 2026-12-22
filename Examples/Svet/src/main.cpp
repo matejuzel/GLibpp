@@ -34,7 +34,8 @@
 //   - hostitel (Host::runWithBackend) vcetne rozhlizeni mysi a kolecka
 //   - nacitani ze souboru (SetupContext::assets, Registr-5): najde slozku s
 //     daty, cte .glmesh i PNG a sdilenou texturu nacte jednou
-//   - uloziste assetu, draw list, shader TexturedLit se smerovym svetlem (SetLight)
+//   - uloziste assetu, materialy (Registr-2: kusy s toutez texturou sdili
+//     jeden), draw list, shader TexturedLit se smerovym svetlem (SetLight)
 //   - odrezani kusu mimo pohled: dela engine podle obalky meshe (Funkce-16)
 //   - argumenty v UTF-8 (Platform::commandLineArgumentsUtf8) a cesty v UTF-8
 //     (Core::pathFromUtf8 / pathToUtf8, Chyba-11)
@@ -55,7 +56,7 @@
 #include <exception>
 #include <fstream>
 #include <iostream>
-#include <set>
+#include <map>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -123,11 +124,6 @@ namespace {
         return Vec4(std::cos(yaw), 0.0f, std::sin(yaw), 0.0f);
     }
 
-    struct Piece {
-        Assets::MeshInstanceHandle instance = Assets::MESH_INSTANCE_HANDLE_INVALID;
-        Assets::TextureHandle texture = Assets::TEXTURE_HANDLE_INVALID;   // INVALID = bez textury (barva instance)
-    };
-
     struct ViewerGame {
 
         using State = ViewerState;
@@ -135,7 +131,7 @@ namespace {
         std::string dataDir = kDefaultData;
 
         // nastavi setup, pak se nemeni (cte je i render vlakno)
-        std::vector<Piece> pieces;
+        std::vector<Assets::MeshInstanceHandle> pieces;   // kusy sveta; texturu ma kazdy ve svem materialu
         Vec4 boundsMin{ 0, 0, 0, 1 }, boundsMax{ 0, 0, 0, 1 };
 
         static constexpr float kNear = 0.25f;
@@ -144,8 +140,8 @@ namespace {
         static constexpr float kHoldDelay = 0.3f;     // s drzeni, nez zacne plynula zmena rychlosti
         static constexpr float kStartHeight = 150.0f; // m nad pocatkem, odkud je videt cely svet
 
-        // ramec snimku (8 prikazu, s rezervou 16) + na kazdy kus textura a mesh
-        size_t drawListCapacity() const { return 16 + 2 * pieces.size(); }
+        // ramec snimku (7 prikazu, s rezervou 16) + na kazdy kus mesh
+        size_t drawListCapacity() const { return 16 + pieces.size(); }
 
         void setup(Host::SetupContext& context, ViewerState& initial)
         {
@@ -158,7 +154,9 @@ namespace {
             std::ifstream list(Core::pathFromUtf8(listPath));
             if (!list) throw std::runtime_error("Svet: nelze otevrit " + listPath);
 
-            std::set<std::string> textures;   // jen pro vypis poctu
+            // material podle jmena textury ("-" = bez textury): kusy s toutez
+            // texturou ho sdili
+            std::map<std::string, Assets::MaterialHandle> materials;
             bool haveBounds = false;
             bool haveStart = false;
             Vec4 start{ 0, 0, 0, 1 };
@@ -189,19 +187,19 @@ namespace {
                 if (meshName.empty() || textureName.empty())
                     throw std::runtime_error("Svet: " + listPath + " ma neplatny radek: " + line);
 
-                Piece p;
                 const Assets::MeshHandle mh = context.assets.mesh(meshName);
-                // barvu instance pouzije shader jen u kusu bez textury
-                p.instance = context.resources.meshInstanceRegister(mh, Mtx4::Identity(), Core::Color(180, 180, 180), false);
-                if (textureName != "-") {
-                    p.texture = context.assets.texture(textureName);   // kusy tutez texturu sdileji
-                    textures.insert(textureName);
+                const auto [material, added] = materials.try_emplace(textureName);
+                if (added) {
+                    const Assets::TextureHandle texture = textureName == "-"
+                        ? Assets::TEXTURE_HANDLE_INVALID : context.assets.texture(textureName);
+                    material->second = context.resources.materialRegister({ Assets::FragmentShaderId::TexturedLit, texture });
                 }
-                pieces.push_back(p);
+                // barvu instance pouzije shader jen u kusu bez textury
+                pieces.push_back(context.resources.meshInstanceRegister(mh, Mtx4::Identity(), Core::Color(180, 180, 180), material->second));
             }
             if (pieces.empty()) throw std::runtime_error("Svet: " + listPath + " neobsahuje zadny kus");
             if (!haveBounds) throw std::runtime_error("Svet: " + listPath + " nema radek bounds");
-            Core::Log::info("Svet: %zu kusu, %zu textur podle %s", pieces.size(), textures.size(), listPath.c_str());
+            Core::Log::info("Svet: %zu kusu, %zu textur podle %s", pieces.size(), materials.size() - materials.count("-"), listPath.c_str());
 
             // start nad stredem sveta (vyska pevne - obalku muze zkreslit
             // objekt daleko pod svetem), pohled sikmo dolu
@@ -285,22 +283,11 @@ namespace {
             out.setProjection(Mtx4::Perspective(camera.fovRad, frame.viewport.computeAspectRatio(), kNear, kFar));
             out.setViewport(frame.viewport);
             out.clear(Core::Color(150, 180, 215));
-            out.setShader(Render::FragmentShaderId::TexturedLit);
             // pevne slunce: vysoko, z jihozapadu
             out.setLight(Vec4(-0.35f, 0.85f, 0.4f, 0.0f), 0.45f);
 
-            // kusy jsou ve scena.txt po texturach - textura se meni jen na hranici
             const Mtx4 world = Mtx4::Identity();
-            Assets::TextureHandle bound = Assets::TEXTURE_HANDLE_INVALID;
-            bool first = true;
-            for (const Piece& p : pieces) {
-                if (first || p.texture != bound) {
-                    out.setTexture(p.texture);
-                    bound = p.texture;
-                    first = false;
-                }
-                out.drawMesh(world, p.instance);
-            }
+            for (const Assets::MeshInstanceHandle piece : pieces) out.drawMesh(world, piece);
         }
     };
 

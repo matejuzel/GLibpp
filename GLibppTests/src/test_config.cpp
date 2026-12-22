@@ -46,7 +46,7 @@ namespace GLibppTests {
         // neposunul.
         AppConfig nonDefault()
         {
-            using Id = GLibpp::Render::FragmentShaderId;
+            using Id = GLibpp::Assets::FragmentShaderId;
             AppConfig c;
             c.backend = GLibpp::Host::BackendRequest::DIB;
             c.width = 1024; c.height = 768;
@@ -209,7 +209,7 @@ namespace GLibppTests {
 
     void runConfigTests()
     {
-        using Id = GLibpp::Render::FragmentShaderId;
+        using Id = GLibpp::Assets::FragmentShaderId;
 
         section("AppConfig - defaulty a zakladni parsovani");
         {

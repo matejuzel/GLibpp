@@ -55,7 +55,7 @@ using GLibpp::Geometry::MeshFactory;
 using GLibpp::Core::Color;
 using GLibpp::Render::DeviceDIB;
 using GLibpp::Render::DrawList;
-using GLibpp::Render::FragmentShaderId;
+using GLibpp::Assets::FragmentShaderId;
 using GLibpp::Render::FrameInfo;
 using GLibpp::Render::FramePipeline;
 using GLibpp::Render::FrameStepInfo;
@@ -118,7 +118,7 @@ namespace {
 
         using State = SlideState;
 
-        // Snimek ma 11 commandu. Kapacita je schvalne mnohem vetsi: kdyby se
+        // Snimek ma 8 commandu. Kapacita je schvalne mnohem vetsi: kdyby se
         // seznam mezi snimky nemazal, nesmi to skoncit pretečenim (assert),
         // ale kontrolou "hra dostala prazdny seznam".
         static constexpr size_t kCapacity = 256;
@@ -134,7 +134,6 @@ namespace {
 
         MeshInstanceHandle square;
         MeshInstanceHandle marker;
-        TextureHandle markerTexture;
 
         // co hra pri poslednim volani dostala (jen pro kontroly v testu)
         mutable size_t seenListSize = 0;
@@ -144,14 +143,16 @@ namespace {
         void registerAssets(ResourceManager& resources)
         {
             const MeshHandle quad = resources.meshRegister(MeshFactory::CreateQuad(kSquareSize));
-            square = resources.meshInstanceRegister(quad, Mtx4::Identity(), kOrange, false);
-            marker = resources.meshInstanceRegister(quad, Mtx4::Identity(), kMagenta, false);
+            square = resources.meshInstanceRegister(quad, Mtx4::Identity(), kOrange,
+                resources.materialRegister({ FragmentShaderId::Solid }));
 
             TextureData texture;
             texture.width = 4;
             texture.height = 4;
             texture.pixels.assign(16, kGreen.toRGBA());
-            markerTexture = resources.textureRegister(std::move(texture));
+            const TextureHandle markerTexture = resources.textureRegister(std::move(texture));
+            marker = resources.meshInstanceRegister(quad, Mtx4::Identity(), kMagenta,
+                resources.materialRegister({ FragmentShaderId::Textured, markerTexture }));
         }
 
         // ---- logika (pro cast s Host::LogicPipeline) ----
@@ -183,11 +184,7 @@ namespace {
             out.setProjection(projection());
             out.clear(kBackground);
 
-            out.setShader(FragmentShaderId::Solid);
             out.drawMesh(Mtx4::Translation(state.x, 0.0f, -kDistance), square);
-
-            out.setShader(FragmentShaderId::Textured);
-            out.setTexture(markerTexture);
             out.drawMesh(Mtx4::Translation(kMarkerX, kMarkerY, -kDistance), marker);
         }
     };

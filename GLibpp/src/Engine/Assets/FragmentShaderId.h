@@ -2,7 +2,7 @@
 
 #include <cstdint>
 
-namespace GLibpp::Render {
+namespace GLibpp::Assets {
 
     // Identita fragment shaderu - backend-agnosticka, stejna filozofie jako
     // mesh handly: engine zna jen identitu, backend rozhoduje, co znamena
@@ -13,7 +13,8 @@ namespace GLibpp::Render {
     // rusit, generace by lhala). Enum + static_assert na Count dava uz pri
     // prekladu garanci, ze kazde id ma implementaci (viz kFragmentDispatch
     // v RasterizerDIB). Handle system se shadery potka az o vrstvu vys:
-    // budouci MaterialHandle = DATA (id shaderu + parametry) v registru.
+    // Material (Material.h) = DATA (id shaderu + textura + priznaky) v registru
+    // - proto je identita shaderu tady u assetu a ne ve vykreslovani.
     enum class FragmentShaderId : uint8_t {
         Solid,    // passthrough - zakladni barva instance
         Lambert,  // ploche Lambertovo stinovani (vychozi vzhled dema)
@@ -24,10 +25,5 @@ namespace GLibpp::Render {
         TexturedLit,      // anizotropni filtr NASOBENY Lambertem (zem/teren)
         Count     // pocet - neni to shader
     };
-
-    // Ambientni podlaha osvetleni (ShaderLambert, ShaderTexturedLit): plocha
-    // odvracena od svetla ma tuto cast plne barvy. Hra ji muze zmenit druhym
-    // parametrem DrawList::setLight (napr. podle denni doby).
-    inline constexpr float kDefaultAmbient = 0.2f;
 
 }

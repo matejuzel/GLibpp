@@ -66,7 +66,7 @@ struct DemoGame {
     using State = Scene;
 
     using Color = GLibpp::Core::Color;
-    using FragmentShaderId = GLibpp::Render::FragmentShaderId;
+    using FragmentShaderId = GLibpp::Assets::FragmentShaderId;
     using KeyMap = GLibpp::Input::KeyMap;
     using Camera = GLibpp::Geometry::Camera;
     using MeshFactory = GLibpp::Geometry::MeshFactory;
@@ -152,11 +152,11 @@ struct DemoGame {
         // apsida); 245 vrcholu / 214 facu, ktere ObjLoader rozpada fan triangulaci.
         auto churchMesh = context.assets.mesh("models/kostel.obj");
 
-        scene.renderables.panelTexture = context.assets.texture("textures/tex.jpg");
+        const GLibpp::Assets::TextureHandle panelTexture = context.assets.texture("textures/tex.jpg");
 
         // textura terenu: uzivatelsky asset ma prednost, jinak se vygeneruje
         // proceduralne (dlazdicovatelny sum)
-        scene.renderables.terrainTexture = context.assets.exists("textures/teren.jpg")
+        const GLibpp::Assets::TextureHandle terrainTexture = context.assets.exists("textures/teren.jpg")
             ? context.assets.texture("textures/teren.jpg")
             : resources.textureRegister(GLibpp::Assets::GenerateTerrainTexture(1024, 1024, world.terrainSeed));
 
@@ -223,19 +223,36 @@ struct DemoGame {
         Mtx4 fbPanelModel    = Mtx4::Identity().translate(-3.8f, 0.5f, 0.0f).rotateY(GLibpp::Math::deg2rad(180.0f)).scale(0.75f);
         Mtx4 depthPanelModel = Mtx4::Identity().translate(3.8f, 0.5f, 0.0f).rotateY(GLibpp::Math::deg2rad(180.0f)).scale(0.75f);
 
+        // --- materialy ---
+        // Teren: anizotropni filtrace pres RIP-mapy nasobena osvetlenim - zem
+        // se diva pod ostrym uhlem az k horizontu, izotropni mip by do dalky
+        // dal rozmazanou kasi.
+        const auto terrainMaterial = resources.materialRegister({ FragmentShaderId::TexturedLit, terrainTexture });
+        // Panel s obrazkem: staticky asset ma filtracni urovne (RIP-map),
+        // takze anizotropni filtr - drzi detail i kdyz je panel zkoseny.
+        const auto panelMaterial = resources.materialRegister({ panelShader, panelTexture });
+        // Capture panely zamerne ZUSTAVAJI na nearest: jsou diagnosticke,
+        // takze pixel-exaktni pohled na framebuffer je spravnejsi nez
+        // vyhlazeny (a filtrace tri panelu naraz je v Debugu nad rozpoctem
+        // framu - zmereno, 4 tapy na pixel stahly 60 -> 31 FPS)
+        const auto mirrorMaterial = resources.materialRegister({ capturePanelShader, scene.renderables.fbTexture });
+        const auto depthMaterial = resources.materialRegister({ capturePanelShader, scene.renderables.depthTexture });
+        const auto wireMaterial = resources.materialRegister({ .wireframe = true });
+        // vsechno ostatni nechava vychozi material (plochy Lambert)
+
         // teren je vyplneny a texturovany (drive drateny model vlny) - barva
         // instance slouzi uz jen jako fallback, kdyz se textura nebindne
-        scene.renderables.gridWave  = resources.meshInstanceRegister(waveMesh, gridWaveModel, Color::White(), false);
-        scene.renderables.texPanel   = resources.meshInstanceRegister(panelMesh, panelModel, Color::Grayscale(0.55f), false);
-        scene.renderables.fbPanel    = resources.meshInstanceRegister(panelMesh, fbPanelModel, Color::Grayscale(0.55f), false);
-        scene.renderables.depthPanel = resources.meshInstanceRegister(panelMesh, depthPanelModel, Color::Grayscale(0.55f), false);
+        scene.renderables.gridWave  = resources.meshInstanceRegister(waveMesh, gridWaveModel, Color::White(), terrainMaterial);
+        scene.renderables.texPanel   = resources.meshInstanceRegister(panelMesh, panelModel, Color::Grayscale(0.55f), panelMaterial);
+        scene.renderables.fbPanel    = resources.meshInstanceRegister(panelMesh, fbPanelModel, Color::Grayscale(0.55f), mirrorMaterial);
+        scene.renderables.depthPanel = resources.meshInstanceRegister(panelMesh, depthPanelModel, Color::Grayscale(0.55f), depthMaterial);
 
         // drateny ram zrcadla - sdili localTransform fbPanelu, takze sedi
         // presne kolem nej; wireframe cary ignoruji hloubku (debug overlay)
-        scene.renderables.fbPanelFrame = resources.meshInstanceRegister(panelFrameMesh, fbPanelModel, Color::Grayscale(0.85f), true);
+        scene.renderables.fbPanelFrame = resources.meshInstanceRegister(panelFrameMesh, fbPanelModel, Color::Grayscale(0.85f), wireMaterial);
         scene.renderables.carBody   = resources.meshInstanceRegister(bodyMesh);
         scene.renderables.wheel     = resources.meshInstanceRegister(wheelMesh);
-        scene.renderables.icosphere = resources.meshInstanceRegister(sphereMesh, Mtx4::Identity(), Color::Grayscale(0.7f), false);
+        scene.renderables.icosphere = resources.meshInstanceRegister(sphereMesh, Mtx4::Identity(), Color::Grayscale(0.7f));
         scene.renderables.icrBeam   = resources.meshInstanceRegister(icrMesh);
 
         // --- alej sloupu z .obj modelu, 10 instanci jedne geometrie ---
@@ -284,8 +301,7 @@ struct DemoGame {
             scene.renderables.church = resources.meshInstanceRegister(
                 churchMesh,
                 Mtx4::Identity().translate(churchX, -0.3f, churchZ),
-                Color(196, 188, 172),   // teply kamen - odlisi kostel od sedych sloupu
-                false);
+                Color(196, 188, 172));   // teply kamen - odlisi kostel od sedych sloupu
 
             // pole ma kapacitu na kScaleMax, plni se jen prvnich columnCount
             scene.renderables.columnCount = uint32_t(world.columnCount);
@@ -300,7 +316,7 @@ struct DemoGame {
                 if (leftSide) columnModel.rotateY(GLibpp::Math::deg2rad(180.0f));
 
                 scene.renderables.columns[i] =
-                    resources.meshInstanceRegister(columnMesh, columnModel, Color::Grayscale(0.55f), false);
+                    resources.meshInstanceRegister(columnMesh, columnModel, Color::Grayscale(0.55f));
             }
         }
 
@@ -353,7 +369,7 @@ struct DemoGame {
                 }
 
                 scene.renderables.scenery[i] = resources.meshInstanceRegister(
-                    ball ? sceneryBallMesh : sceneryBoxMesh, model, shade, false);
+                    ball ? sceneryBallMesh : sceneryBoxMesh, model, shade);
             }
         }
     }
@@ -454,41 +470,24 @@ struct DemoGame {
         const Mtx4 wheelBL = scene.car.getBackLeft();
         const Mtx4 wheelBR = scene.car.getBackRight();
 
-        // --- pass 1: teren - texturovany a osvetleny (TexturedLit) ---
-        // Anizotropni filtrace pres RIP-mapy: zem se dívá pod ostrym uhlem
-        // az k horizontu, izotropni mip by do dalky dal rozmazanou kasi.
-        // Kresli se prvni, ale poradi uz nerozhoduje - je to vyplnena
+        // Jak se co kresli (shader, textura, drat), rika material instance ze
+        // setup; tady se resi jen co a kde.
+
+        // teren: kresli se prvni, ale poradi uz nerozhoduje - je to vyplnena
         // geometrie s hloubkou (drive drateny model, ktery hloubku ignoroval)
-        out.setShader(FragmentShaderId::TexturedLit);
-        out.setTexture(scene.renderables.terrainTexture);
         out.drawMesh(Mtx4::Identity(), scene.renderables.gridWave);
 
-        // --- pass 2: texturovane panely (demonstrace SetShader + SetTexture) ---
-        // staticky asset ma filtracni urovne (RIP-map), takze anizotropni
-        // filtr - drzi detail i kdyz je panel v perspektive zkoseny
-        out.setShader(panelShader);
-        out.setTexture(scene.renderables.panelTexture);
+        // panel s obrazkem
         out.drawMesh(Mtx4::Identity(), scene.renderables.texPanel);
 
         // zrcadlo: framebuffer minuleho framu (kopie na konci framu, viz
         // zaver teto metody) - obsahuje i panel samotny, takze zrcadlo v zrcadle;
         // panely jedou s autem (world = carM, offset nad strechou je
         // v localTransform instance).
-        //
-        // Capture panely zamerne ZUSTAVAJI na nearest: jsou diagnosticke,
-        // takze pixel-exaktni pohled na framebuffer je spravnejsi nez
-        // vyhlazeny (a filtrace tri panelu naraz je v Debugu nad rozpoctem
-        // framu - zmereno, 4 tapy na pixel stahly 60 -> 31 FPS)
-        out.setShader(capturePanelShader);
-        out.setTexture(scene.renderables.fbTexture);
         out.drawMesh(carM, scene.renderables.fbPanel);
 
         // vizualizace hloubky minuleho framu (near svetla, far cerna)
-        out.setTexture(scene.renderables.depthTexture);
         out.drawMesh(carM, scene.renderables.depthPanel);
-
-        // --- pass 3: zbytek sceny plochym Lambertem ---
-        out.setShader(FragmentShaderId::Lambert);
 
         // drateny ram kolem zrcadla (jede s autem jako panel sam)
         out.drawMesh(carM, scene.renderables.fbPanelFrame);

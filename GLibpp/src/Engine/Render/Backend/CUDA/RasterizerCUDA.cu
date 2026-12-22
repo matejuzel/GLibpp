@@ -1065,7 +1065,7 @@ namespace GLibpp::Render {
             &launchShadeT<ShaderTexturedAniso>,
             &launchShadeT<ShaderTexturedLit>,
         };
-        static_assert(std::size(kShadeDispatch) == size_t(FragmentShaderId::Count),
+        static_assert(std::size(kShadeDispatch) == size_t(Assets::FragmentShaderId::Count),
             "dispatch tabulka musi pokryvat vsechny druhy shaderu");
 
         // dim3 - stejny tvar jako ShadeLaunchFn
@@ -1086,7 +1086,7 @@ namespace GLibpp::Render {
             &launchWireT<ShaderTexturedAniso>,
             &launchWireT<ShaderTexturedLit>,
         };
-        static_assert(std::size(kWireDispatch) == size_t(FragmentShaderId::Count),
+        static_assert(std::size(kWireDispatch) == size_t(Assets::FragmentShaderId::Count),
             "wireframe dispatch tabulka musi pokryvat vsechny druhy shaderu");
 
     }
@@ -1104,7 +1104,7 @@ namespace GLibpp::Render {
     void cudaLaunchDrawBatch(cudaStream_t stream, const DrawBatchParamsCUDA& p) noexcept
     {
         if (!p.colorPixels || !p.entries || p.entryCount == 0 || p.totalVertices == 0 || p.totalTris == 0) return;
-        if (p.shaderId >= uint8_t(FragmentShaderId::Count)) return;
+        if (p.shaderId >= uint8_t(Assets::FragmentShaderId::Count)) return;
         if (p.vpW == 0 || p.vpH == 0) return;
 
         // 1) vertex transform: vlakno = vrchol davky

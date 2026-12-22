@@ -6,6 +6,7 @@
 #include "Vec4.h"
 #include <cmath>
 #include "Color.h"
+#include "DefaultLight.h"
 #include "FragmentShaderId.h"
 #include "ResourceHandles.h"
 #include "TargetHandle.h"
@@ -116,15 +117,17 @@ namespace GLibpp::Render {
         // nastavi pred prehranim draw listu; zarizeni z nej nic nevyvozuje)
         uint32_t frameIndex = 0;
 
-        // fragment shader aktualniho pruchodu (nastavuje command SetShader);
-        // default Lambert = vzhled dema i bez explicitniho nastaveni
-        FragmentShaderId fragmentShader = FragmentShaderId::Lambert;
+        // fragment shader kresleni: prehrani draw listu ho pred kazdym
+        // kreslenim meshe nastavi z materialu instance (Assets::Material);
+        // default = vychozi material
+        Assets::FragmentShaderId fragmentShader = Assets::FragmentShaderId::Lambert;
 
-        // textura bindnuta pro aktualni pruchod (nastavuje command SetTexture);
+        // textura kresleni, taky z materialu (u streamovaneho mista uz ta,
+        // ktera ma v zarizeni obsah);
         // INVALID = zadna - shadery pak vraci fallback (zakladni barvu instance)
         Assets::TextureHandle texture = Assets::TEXTURE_HANDLE_INVALID;
 
-        // ladici odstin navazane textury (SetTexture s debugTint a
+        // ladici odstin te textury (command SetDebugTint a
         // ResourceManager::textureSetDebugTint); 0xFFFFFFFF = zadny
         uint32_t textureTint = 0xFFFFFFFFu;
 

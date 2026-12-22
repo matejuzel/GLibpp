@@ -517,14 +517,14 @@ namespace DeviceFailuresTest {
         {
             Render::DrawList list{ 2 };
             list.clear(Core::Color::Black());
-            list.setShader(Render::FragmentShaderId::Solid);
+            list.setDebugTint(true);
             list.drawAxis(Mtx4::Identity());
             check(list.size() == 2,
                 "draw list: prvni command navic se nezapise (velikost zustane)");
             list.clear(Core::Color::White());
             const bool kept = list.size() == 2
                 && list.begin()[0].kind == Render::DrawList::Kind::Clear
-                && list.begin()[1].kind == Render::DrawList::Kind::SetShader;
+                && list.begin()[1].kind == Render::DrawList::Kind::SetDebugTint;
             check(kept, "draw list: plny seznam si necha prvni commandy a dalsi nepridava");
             check(list.dropped() == 2, "draw list: zahozene commandy se zapocitaji");
             list.reset();
