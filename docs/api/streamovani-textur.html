@@ -35,7 +35,7 @@
 <h2>Příklad</h2>
 <pre><code>// Examples/Tatry/src/main.cpp (zkraceno)
 // setup: zakladni textura + mista lepsich kvalit, kazde s predchozi jako nahradni
-b.texture = context.resources.textureRegister(Platform::ImageLoaderWin32::Load(basePath));
+b.texture = context.assets.texture(baseFile);
 Assets::TextureHandle previous = b.texture;
 for (size_t l = 0; l &lt; kDetailLevelCount; ++l) {
     b.detail[l] = context.resources.textureRegisterStreamed(previous);

@@ -21,7 +21,7 @@
 <p class="meta"><a href="index.html">API enginu</a> › Assety</p>
 <h1>Assety</h1>
 <p class="lead">Meshe, instance a textury: odkud se berou (primitiva, .obj, .glmesh, obrázky), jak se registrují v setup a co znamenají handly.</p>
-<p class="meta">Stav k 2026-12-15, commit <code>74f2219</code>. Položka backlogu: <code>Dokumentace-5</code>.</p>
+<p class="meta">Stav k 2026-12-22, commit <code>0f7c887</code>. Položka backlogu: <code>Dokumentace-5</code>.</p>
 
 <h2>Proč</h2>
 <p>Data assetů žijí v enginu jednou – v úložišti <code>Assets::ResourceManager</code> – a každý backend si z nich při startu udělá vlastní kopii podle handlu (DIB velká pole v RAM, CUDA paměť GPU). Hra pracuje jen s handly; stav světa proto nevlastní žádnou geometrii a zůstává triviálně kopírovatelný.</p>
@@ -30,10 +30,11 @@
 <p>Registruje se jen v <code>setup</code> na logickém vlákně <span class="thr logic">logika</span>. Když se rozběhne render vlákno <span class="thr render">render</span>, úložiště se zmrazí a nahraje do zařízení; další registrace je chyba programátora (Debug assert, Release vrátí <code>*_INVALID</code> a jednou nahlásí).</p>
 <table>
   <tr><th>Co</th><th>Jak</th></tr>
-  <tr><td>Mesh</td><td><code>meshRegister(Geometry::MeshData)</code> → <code>MeshHandle</code>. Zdroje: <code>MeshFactory</code> (krychle, koule, icosphere, quad, mřížky, terén z šumu s volitelným tvarováním výšky), <code>Assets::ModelImporter</code> podle přípony – <code>.obj</code> (s <code>vt</code>) a binární <code>.glmesh</code> (načte se bez parsování, start Tater v Debug 147 → 11 s).</td></tr>
-  <tr><td>Cesty</td><td>Všechny cesty k souborům jsou <code>std::string</code> v UTF-8 (<code>ModelImporter</code>, <code>ImageLoaderWin32</code>, streamování). Hra, která soubor otevírá sama, převede cestu přes <code>Core::pathFromUtf8</code> (<code>Utf8Path.h</code>); argumenty příkazové řádky v UTF-8 dá <code>Platform::commandLineArgumentsUtf8()</code> (<code>CommandLineWin32.h</code>) – <code>argv</code> z <code>main</code> je v ANSI kódové stránce a cesta s diakritikou by se nenašla.</td></tr>
+  <tr><td>Ze souboru</td><td><code>context.assets</code> (<code>Assets::AssetLoader</code>): <code>setRoot(složka, značka)</code> najde složku s daty (pracovní složka, nad ní, složka exe a tři nad ní; značka je soubor, který v ní musí být), <code>mesh(soubor)</code> a <code>texture(soubor)</code> vrátí handle. Tentýž soubor se načte jen jednou. <code>exists</code> pozná nepovinný soubor, <code>path</code> dá celou cestu (pro streamované textury). Chybějící nebo vadný soubor = <code>std::runtime_error</code> s celou cestou.</td></tr>
+  <tr><td>Mesh</td><td><code>meshRegister(Geometry::MeshData)</code> → <code>MeshHandle</code>. Zdroje mimo soubory: <code>MeshFactory</code> (krychle, koule, icosphere, quad, mřížky, terén z šumu s volitelným tvarováním výšky). Soubory: <code>.obj</code> (s <code>vt</code>) a binární <code>.glmesh</code> (načte se bez parsování, start Tater v Debug 147 → 11 s).</td></tr>
+  <tr><td>Cesty</td><td>Všechny cesty k souborům jsou <code>std::string</code> v UTF-8 (<code>AssetLoader</code>, streamování). Hra, která soubor otevírá sama, převede cestu přes <code>Core::pathFromUtf8</code> (<code>Utf8Path.h</code>); argumenty příkazové řádky v UTF-8 dá <code>Platform::commandLineArgumentsUtf8()</code> (<code>CommandLineWin32.h</code>) – <code>argv</code> z <code>main</code> je v ANSI kódové stránce a cesta s diakritikou by se nenašla.</td></tr>
   <tr><td>Instance</td><td><code>meshInstanceRegister(mesh, lokální transformace, barva, drát)</code> → <code>MeshInstanceHandle</code>. Instance je „mesh + vzhled“; jedna se smí kreslit vícekrát s různou světovou transformací.</td></tr>
-  <tr><td>Textura</td><td><code>textureRegister(TextureData)</code> → <code>TextureHandle</code>. <code>Platform::ImageLoaderWin32::Load(cesta)</code> načte JPEG/PNG/BMP (GDI+, součást Windows). <code>TextureData::dynamic</code> = cíl zachycení nebo render-to-texture (bez filtračních úrovní).</td></tr>
+  <tr><td>Textura</td><td><code>textureRegister(TextureData)</code> → <code>TextureHandle</code>. Ze souboru JPEG/PNG/BMP přes <code>context.assets.texture</code> (dekóduje GDI+, součást Windows). <code>TextureData::dynamic</code> = cíl zachycení nebo render-to-texture (bez filtračních úrovní).</td></tr>
   <tr><td>Streamované místo</td><td><code>textureRegisterStreamed(náhradní)</code> – textura, jejíž obsah se nahraje za běhu (<a href="streamovani-textur.html">Streamování textur</a>).</td></tr>
   <tr><td>Ladicí odstín</td><td><code>textureSetDebugTint(h, argb)</code> – barva, kterou <code>setTexture(h, true)</code> obarví kreslení touto texturou.</td></tr>
 </table>
@@ -41,10 +42,9 @@
 
 <h2>Příklad</h2>
 <pre><code>// GLibpp/src/App/DemoGame.h (zkraceno)
-GLibpp::Assets::ModelImporter importer;
-auto columnMesh = resources.meshRegister(importer.load(objPath).mesh);
-scene.renderables.panelTexture =
-    resources.textureRegister(GLibpp::Platform::ImageLoaderWin32::Load(texPath));</code></pre>
+context.assets.setRoot("data", "models/sloup.obj");
+auto columnMesh = context.assets.mesh("models/sloup.obj");
+scene.renderables.panelTexture = context.assets.texture("textures/tex.jpg");</code></pre>
 
 <h2>Meze a odchylky</h2>
 <div class="box note"><span class="t">Co úložiště neumí</span>
@@ -55,6 +55,7 @@ scene.renderables.panelTexture =
 <table>
   <tr><th>Soubor</th><th>Co v něm je</th></tr>
   <tr><td><code>GLibpp/src/Engine/Assets/ResourceManager.h</code></td><td><a href="../schema/aplikace.html#p6-resources">ResourceManager</a></td></tr>
+  <tr><td><code>GLibpp/src/Engine/Assets/AssetLoader.h</code></td><td><a href="../schema/aplikace.html#p6-assetloader">AssetLoader</a></td></tr>
   <tr><td><code>GLibpp/src/Engine/Geometry/MeshFactory.h</code></td><td><a href="../schema/aplikace.html#p6-meshfactory">MeshFactory</a></td></tr>
   <tr><td><code>GLibpp/src/Engine/Assets/ModelImporter.h</code>, <code>ObjLoader.h</code>, <code>GlmeshLoader.h</code></td><td><a href="../schema/aplikace.html#p6-modelimporter">ModelImporter</a>; formát <code>.glmesh</code> u <code>GlmeshLoader</code>.</td></tr>
 </table>
