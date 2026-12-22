@@ -13,6 +13,8 @@ Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "Tatry", "Examples\Tatry\Tat
 EndProject
 Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "Svet", "Examples\Svet\Svet.vcxproj", "{F53EC547-CDB3-4A50-AD15-732F5AF1E755}"
 EndProject
+Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "Sablona", "Examples\Sablona\Sablona.vcxproj", "{A96F3B0E-6C1D-4D52-8B7A-E0C54D1F7A29}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|x64 = Debug|x64
@@ -53,6 +55,12 @@ Global
 		{F53EC547-CDB3-4A50-AD15-732F5AF1E755}.Release|x64.ActiveCfg = Release|x64
 		{F53EC547-CDB3-4A50-AD15-732F5AF1E755}.Release|x64.Build.0 = Release|x64
 		{F53EC547-CDB3-4A50-AD15-732F5AF1E755}.Release|x86.ActiveCfg = Release|x64
+		{A96F3B0E-6C1D-4D52-8B7A-E0C54D1F7A29}.Debug|x64.ActiveCfg = Debug|x64
+		{A96F3B0E-6C1D-4D52-8B7A-E0C54D1F7A29}.Debug|x64.Build.0 = Debug|x64
+		{A96F3B0E-6C1D-4D52-8B7A-E0C54D1F7A29}.Debug|x86.ActiveCfg = Debug|x64
+		{A96F3B0E-6C1D-4D52-8B7A-E0C54D1F7A29}.Release|x64.ActiveCfg = Release|x64
+		{A96F3B0E-6C1D-4D52-8B7A-E0C54D1F7A29}.Release|x64.Build.0 = Release|x64
+		{A96F3B0E-6C1D-4D52-8B7A-E0C54D1F7A29}.Release|x86.ActiveCfg = Release|x64
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

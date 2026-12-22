@@ -17,6 +17,7 @@
 
 #include "AppConfig.h"
 #include "CommandLineWin32.h"
+#include "FatalErrorWin32.h"
 #include "Utf8Path.h"
 #include "ReferenceImage.h"
 #include "WorldParams.h"
@@ -203,6 +204,20 @@ namespace GLibppTests {
             const std::vector<std::string> cmd = commandLineToUtf8(L"GLibpp.exe --backend dib");
             cfg.applyArguments(std::vector<std::string>(cmd.begin() + 1, cmd.end()));
             check(cfg.backend == GLibpp::Host::BackendRequest::DIB, "applyArguments z prevedene prikazove radky");
+        }
+
+        void testErrorText()
+        {
+            section("Text fatalni chyby pro Windows (Engine-17)");
+            using GLibpp::Platform::errorTextToWide;
+            check(errorTextToWide("soubor \xC5\xBElut\xC3\xBD chyb\xC3\xAD") == L"soubor \u017Elut\u00FD chyb\u00ED",
+                "errorTextToWide: text enginu je UTF-8, bez koncove nuly");
+            check(errorTextToWide(nullptr).empty() && errorTextToWide("").empty(), "errorTextToWide: zadny text = prazdny");
+            // 0xE9 samo neni platne UTF-8: hlaska Windows v ANSI. Znak zavisi na
+            // kodove strance stroje (cp1250 i cp1252: e s carkou), text se neztrati
+            const std::wstring ansi = errorTextToWide("chyba \xE9.");
+            check(ansi.size() == 8 && ansi.rfind(L"chyba ", 0) == 0 && ansi.back() == L'.' && ansi.find(L'\uFFFD') == std::wstring::npos,
+                "errorTextToWide: text mimo UTF-8 se prevede z ANSI, ne na nahradni znak");
         }
 
     }
@@ -461,6 +476,7 @@ namespace GLibppTests {
             testSaveAndLoad();
             testUtf8Path();
             testCommandLine();
+            testErrorText();
         }
     }
 

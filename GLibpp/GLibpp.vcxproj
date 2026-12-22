@@ -136,6 +136,7 @@
     <ClInclude Include="src\Platform\Win32\ExecutableDirWin32.h" />
     <ClInclude Include="src\Platform\Win32\Window\MouseLook.h" />
     <ClInclude Include="src\Platform\Win32\CommandLineWin32.h" />
+    <ClInclude Include="src\Platform\Win32\FatalErrorWin32.h" />
     <ClInclude Include="src\Platform\Win32\Image\ImageLoaderWin32.h" />
     <ClInclude Include="src\Platform\Win32\Window\Win32DC.h" />
     <ClInclude Include="src\Platform\Win32\Input\ControllerDirectInput.h" />

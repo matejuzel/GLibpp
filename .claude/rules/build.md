@@ -8,7 +8,7 @@ paths:
 
 # Build system and adding a file
 
-There is no lint config and no CMake — MSBuild, the three `.vcxproj` files (demo, tests, the `Krychle` example) and the shared `Directory.Build.props` in the repo root are the whole build system. The MSVC toolchain here is Czech-localized, so compiler diagnostics come back in Czech.
+There is no lint config and no CMake — MSBuild, the `.vcxproj` files (demo, tests, one per client in `Examples/`) and the shared `Directory.Build.props` in the repo root are the whole build system. The MSVC toolchain here is Czech-localized, so compiler diagnostics come back in Czech.
 
 New `.cpp`/`.h` files must be added to `GLibpp/GLibpp.vcxproj` by hand — MSBuild lists sources explicitly and will not glob. Includes are **flat**: code writes `#include "Mtx4.h"`, never a relative path, so a new engine directory must be on the include path — add **one line** to `GlibEngineIncludeDirs` in `Directory.Build.props` (repo root) and every project gets it.
 

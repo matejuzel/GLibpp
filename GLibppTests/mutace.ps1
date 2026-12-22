@@ -107,6 +107,7 @@ $vec4 = "GLibpp\src\Math\Vec4.cpp"
 $quaternion = "GLibpp\src\Math\Quaternion.h"
 $utf8Path = "GLibpp\src\Engine\Core\Utf8Path.h"
 $commandLine = "GLibpp\src\Platform\Win32\CommandLineWin32.h"
+$fatalError = "GLibpp\src\Platform\Win32\FatalErrorWin32.h"
 $deviceBase = "GLibpp\src\Engine\Render\Backend\Common\DeviceBase.h"
 $clip = "GLibpp\src\Engine\Render\Backend\Common\ClipTriangle.h"
 $log = "GLibpp\src\Engine\Core\Log.h"
@@ -1686,6 +1687,22 @@ $mutations = @(
 
     @{ Name = "utf8: pathToUtf8 zapise osamelou polovinu bez nahrady"; File = $utf8Path; Edits = @(
         @{ Old = 'else if (code >= 0xD800 && code <= 0xDFFF) code = 0xFFFD;'
+           New = '' }) },
+
+    @{ Name = "text chyby: UTF-8 se cte jako ANSI"; File = $fatalError; Edits = @(
+        @{ Old = 'std::wstring text = widen(CP_UTF8, MB_ERR_INVALID_CHARS);'
+           New = 'std::wstring text = widen(CP_ACP, 0);' }) },
+
+    @{ Name = "text chyby: text mimo UTF-8 zmizi"; File = $fatalError; Edits = @(
+        @{ Old = 'if (text.empty()) text = widen(CP_ACP, 0);'
+           New = '' }) },
+
+    @{ Name = "text chyby: neplatne UTF-8 se nahradi misto prevodu z ANSI"; File = $fatalError; Edits = @(
+        @{ Old = 'std::wstring text = widen(CP_UTF8, MB_ERR_INVALID_CHARS);'
+           New = 'std::wstring text = widen(CP_UTF8, 0);' }) },
+
+    @{ Name = "text chyby: koncova nula zustane v textu"; File = $fatalError; Edits = @(
+        @{ Old = 'wide.resize(std::wcslen(wide.c_str()));   // bez koncove nuly'
            New = '' }) },
 
     @{ Name = "prikazova radka: argumenty v ANSI misto UTF-8"; File = $commandLine; Edits = @(

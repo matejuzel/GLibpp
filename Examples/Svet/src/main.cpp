@@ -55,7 +55,6 @@
 #include <cstdlib>
 #include <exception>
 #include <fstream>
-#include <iostream>
 #include <map>
 #include <sstream>
 #include <stdexcept>
@@ -78,6 +77,7 @@
 #include "InputState.h"
 #include "Log.h"
 #include "CommandLineWin32.h"
+#include "FatalErrorWin32.h"
 #include "Utf8Path.h"
 
 namespace {
@@ -293,24 +293,6 @@ namespace {
 
 }
 
-static int reportFatal(const char* what)
-{
-    std::cerr << "chyba: " << what << std::endl;
-
-    // text vyjimky je UTF-8; neni-li, prevede se z ANSI (jako u Tater)
-    auto widen = [what](UINT codePage, DWORD flags) {
-        const int length = MultiByteToWideChar(codePage, flags, what, -1, nullptr, 0);
-        std::wstring wide(length > 0 ? static_cast<size_t>(length) : 1, L'\0');
-        if (length > 0) MultiByteToWideChar(codePage, flags, what, -1, wide.data(), length);
-        wide.resize(wcslen(wide.c_str()));
-        return wide;
-    };
-    std::wstring text = widen(CP_UTF8, MB_ERR_INVALID_CHARS);
-    if (text.empty() && what[0] != '\0') text = widen(CP_ACP, 0);
-    MessageBoxW(nullptr, text.c_str(), L"Svet - chyba", MB_OK | MB_ICONERROR);
-    return 1;
-}
-
 int main()
 {
     try
@@ -356,11 +338,11 @@ int main()
     }
     catch (const std::exception& error)
     {
-        return reportFatal(error.what());
+        return Platform::reportFatalError(error.what(), "Svet");
     }
     catch (...)
     {
-        return reportFatal("neznama chyba (vyjimka, ktera neni std::exception)");
+        return Platform::reportFatalError("neznama chyba (vyjimka, ktera neni std::exception)", "Svet");
     }
 
     return 0;
