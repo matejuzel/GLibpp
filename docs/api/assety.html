@@ -33,10 +33,11 @@
   <tr><td>Ze souboru</td><td><code>context.assets</code> (<code>Assets::AssetLoader</code>): <code>setRoot(složka, značka)</code> najde složku s daty (pracovní složka, nad ní, složka exe a tři nad ní; značka je soubor, který v ní musí být), <code>mesh(soubor)</code> a <code>texture(soubor)</code> vrátí handle. Tentýž soubor se načte jen jednou. <code>exists</code> pozná nepovinný soubor, <code>path</code> dá celou cestu (pro streamované textury). Chybějící nebo vadný soubor = <code>std::runtime_error</code> s celou cestou.</td></tr>
   <tr><td>Mesh</td><td><code>meshRegister(Geometry::MeshData)</code> → <code>MeshHandle</code>. Zdroje mimo soubory: <code>MeshFactory</code> (krychle, koule, icosphere, quad, mřížky, terén z šumu s volitelným tvarováním výšky). Soubory: <code>.obj</code> (s <code>vt</code>) a binární <code>.glmesh</code> (načte se bez parsování, start Tater v Debug 147 → 11 s).</td></tr>
   <tr><td>Cesty</td><td>Všechny cesty k souborům jsou <code>std::string</code> v UTF-8 (<code>AssetLoader</code>, streamování). Hra, která soubor otevírá sama, převede cestu přes <code>Core::pathFromUtf8</code> (<code>Utf8Path.h</code>); argumenty příkazové řádky v UTF-8 dá <code>Platform::commandLineArgumentsUtf8()</code> (<code>CommandLineWin32.h</code>) – <code>argv</code> z <code>main</code> je v ANSI kódové stránce a cesta s diakritikou by se nenašla.</td></tr>
-  <tr><td>Instance</td><td><code>meshInstanceRegister(mesh, lokální transformace, barva, drát)</code> → <code>MeshInstanceHandle</code>. Instance je „mesh + vzhled“; jedna se smí kreslit vícekrát s různou světovou transformací.</td></tr>
+  <tr><td>Materiál</td><td><code>materialRegister({ shader, textura, drát })</code> → <code>MaterialHandle</code>. Shader (<code>Assets::FragmentShaderId</code>): <code>Solid</code>, <code>Lambert</code>, <code>UvDebug</code>, <code>Textured</code>, <code>TexturedBilinear</code>, <code>TexturedAniso</code>, <code>TexturedLit</code> (anizotropní textura × Lambert – terén). Textura smí být i streamované místo. Co má vypadat stejně, ať sdílí handle: dva materiály se stejným obsahem se do jedné dávky nesloučí.</td></tr>
+  <tr><td>Instance</td><td><code>meshInstanceRegister(mesh, lokální transformace, odstín, materiál)</code> → <code>MeshInstanceHandle</code>; bez materiálu je plná, osvětlená Lambertem a bez textury. Odstín je u instance, ne v materiálu – objekty různých odstínů se tak kreslí jednou dávkou. jedna se smí kreslit vícekrát s různou světovou transformací.</td></tr>
   <tr><td>Textura</td><td><code>textureRegister(TextureData)</code> → <code>TextureHandle</code>. Ze souboru JPEG/PNG/BMP přes <code>context.assets.texture</code> (dekóduje GDI+, součást Windows). <code>TextureData::dynamic</code> = cíl zachycení nebo render-to-texture (bez filtračních úrovní).</td></tr>
   <tr><td>Streamované místo</td><td><code>textureRegisterStreamed(náhradní)</code> – textura, jejíž obsah se nahraje za běhu (<a href="streamovani-textur.html">Streamování textur</a>).</td></tr>
-  <tr><td>Ladicí odstín</td><td><code>textureSetDebugTint(h, argb)</code> – barva, kterou <code>setTexture(h, true)</code> obarví kreslení touto texturou.</td></tr>
+  <tr><td>Ladicí odstín</td><td><code>textureSetDebugTint(h, argb)</code> – barva, kterou <code>setDebugTint(true)</code> obarví kreslení touto texturou.</td></tr>
 </table>
 <p>Handle je index + generace: výchozí handle se rovná <code>*_INVALID</code>, odebraný slot dostane novou generaci, takže starý handle už nic nenajde. Drawy s <code>*_INVALID</code> se tiše přeskočí (první snímky kreslí výchozí stav).</p>
 
@@ -44,11 +45,11 @@
 <pre><code>// GLibpp/src/App/DemoGame.h (zkraceno)
 context.assets.setRoot("data", "models/sloup.obj");
 auto columnMesh = context.assets.mesh("models/sloup.obj");
-scene.renderables.panelTexture = context.assets.texture("textures/tex.jpg");</code></pre>
+const auto panelTexture = context.assets.texture("textures/tex.jpg");</code></pre>
 
 <h2>Meze a odchylky</h2>
 <div class="box note"><span class="t">Co úložiště neumí</span>
-  <p>Registrovat meshe za běhu (<code>Streaming-2</code>), materiály (barva je zatím údaj instance, <code>Registr-2</code>), normály ve vrcholech. <code>meshRemove</code> nekontroluje instance, které na mesh ukazují (<code>Stabilita-9</code>).</p>
+  <p>Registrovat meshe za běhu (<code>Streaming-2</code>), vytvořit za běhu instanci (<code>Registr-3</code>), normály ve vrcholech. <code>meshRemove</code> nekontroluje instance, které na mesh ukazují (<code>Stabilita-9</code>).</p>
 </div>
 
 <h2>Kde v kódu</h2>

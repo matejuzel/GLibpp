@@ -35,21 +35,19 @@
 <h2>Příklad</h2>
 <pre><code>// Examples/Tatry/src/main.cpp (zkraceno)
 // setup: zakladni textura + mista lepsich kvalit, kazde s predchozi jako nahradni
-b.texture = context.assets.texture(baseFile);
-Assets::TextureHandle previous = b.texture;
+Assets::TextureHandle best = context.assets.texture(baseFile);
 for (size_t l = 0; l &lt; kDetailLevelCount; ++l) {
-    b.detail[l] = context.resources.textureRegisterStreamed(previous);
-    previous = b.detail[l];
+    b.detail[l] = context.resources.textureRegisterStreamed(best);
+    best = b.detail[l];
 }
+// material ukazuje na nejlepsi misto; engine kresli nejlepsi, ktere uz je v zarizeni
+const auto material = context.resources.materialRegister({ Assets::FragmentShaderId::TexturedLit, best });
 
 // update: blizke kusy load, vzdalene release (s hysterezi)
 const bool on = textures.isLoadRequested(slot);
 const bool want = on ? (d &lt; level.leave) : (d &lt; level.enter &amp;&amp; active &lt; level.maxActive);
 if (want) textures.load(slot, b.detailPath[l]);
-else if (on) textures.release(slot);
-
-// buildDrawList: kresli se nejlepsi misto, engine vybere, co uz je v zarizeni
-out.setTexture(b.bestTexture());</code></pre>
+else if (on) textures.release(slot);</code></pre>
 
 <h2>Meze a odchylky</h2>
 <div class="box note"><span class="t">Co neslibuje</span>
