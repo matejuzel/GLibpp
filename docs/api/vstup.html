@@ -29,7 +29,7 @@
 <h2>Jak to funguje</h2>
 <table>
   <tr><th>Co</th><th>Čtení v <code>update</code></th><th>Poznámka</th></tr>
-  <tr><td>Klávesnice</td><td><code>step.input.keyboard.isDown(k)</code>, <code>wasPressed(k)</code>, <code>wasReleased(k)</code></td><td>Klávesy jsou <code>Core::KeyMap</code> (<code>KEY_W</code>, <code>KEY_ESC</code>, <code>KEY_NUM4</code>, <code>KEY_PLUS</code> …), ne kódy Windows. Stisk a puštění mezi dvěma kroky se ještě ukáže jako stisk.</td></tr>
+  <tr><td>Klávesnice</td><td><code>step.input.keyboard.isDown(k)</code>, <code>wasPressed(k)</code>, <code>wasReleased(k)</code></td><td>Klávesy jsou <code>Input::KeyMap</code> (<code>KEY_W</code>, <code>KEY_ESC</code>, <code>KEY_NUM4</code>, <code>KEY_PLUS</code> …), ne kódy Windows. Stisk a puštění mezi dvěma kroky se ještě ukáže jako stisk.</td></tr>
   <tr><td>Myš – poloha a tlačítka</td><td><code>mouse.x()</code>, <code>y()</code>, <code>deltaX()</code>, <code>deltaY()</code>, <code>isDown(MouseButton::Left)</code>, <code>wasPressed</code></td><td>Pixely klientské plochy, počátek vlevo nahoře. Při drženém tlačítku okno myš zachytí, souřadnice mohou být mimo okno a záporné.</td></tr>
   <tr><td>Myš – rozhlížení</td><td><code>mouse.motionX()</code>, <code>motionY()</code>, <code>isLocked()</code></td><td>Jen s <code>Settings::mouseLook</code>: klik zamkne a skryje kurzor, pohyb chodí v jednotkách myši bez zrychlení Windows (součet od minulého kroku). ESC zámek pustí a hra ten ESC nedostane; další ESC už ano.</td></tr>
   <tr><td>Kolečko</td><td><code>mouse.wheel()</code></td><td>Zarážky od minulého kroku, dopředu kladně (120 jednotek Windows = 1,0).</td></tr>
@@ -38,14 +38,14 @@
 
 <h2>Příklad</h2>
 <pre><code>// Examples/Tatry/src/main.cpp (zkraceno): rozhlizeni, rychlost, konec
-const Core::Mouse&amp; mouse = step.input.mouse;
+const Input::Mouse&amp; mouse = step.input.mouse;
 constexpr float kRadiansPerCount = 0.0022f;
 if (mouse.isLocked()) {
     s.yaw += static_cast&lt;float&gt;(mouse.motionX()) * kRadiansPerCount;
     s.pitch -= static_cast&lt;float&gt;(mouse.motionY()) * kRadiansPerCount;
 }
 float speedFactor = std::pow(1.25f, mouse.wheel());   // kolecko meni rychlost
-if (keys.wasPressed(Core::KeyMap::KEY_ESC)) step.requestQuit();   // prvni ESC pusti zamek, hra ho nevidi</code></pre>
+if (keys.wasPressed(Input::KeyMap::KEY_ESC)) step.requestQuit();   // prvni ESC pusti zamek, hra ho nevidi</code></pre>
 
 <h2>Meze a odchylky</h2>
 <div class="box note"><span class="t">Co vstup neumí</span>
@@ -55,9 +55,9 @@ if (keys.wasPressed(Core::KeyMap::KEY_ESC)) step.requestQuit();   // prvni ESC p
 <h2>Kde v kódu</h2>
 <table>
   <tr><th>Soubor</th><th>Co v něm je</th></tr>
-  <tr><td><code>GLibpp/src/Engine/Core/Input/Keyboard/Keyboard.h</code>, <code>Keymap.h</code></td><td><a href="../schema/aplikace.html#p6-keyboard">Keyboard</a></td></tr>
-  <tr><td><code>GLibpp/src/Engine/Core/Input/Mouse/Mouse.h</code></td><td><a href="../schema/aplikace.html#p6-mouse">Mouse</a> – kontrakt rozhlížení u <code>WindowWin32::enableMouseLook</code>.</td></tr>
-  <tr><td><code>GLibpp/src/Engine/Core/Input/Controller/RacingWheel.h</code></td><td><a href="../schema/aplikace.html#p6-racingwheel">RacingWheel</a>; návrh v <code>docs/analyzy/2026-12-10-volant-api.md</code>.</td></tr>
+  <tr><td><code>GLibpp/src/Engine/Input/Keyboard/Keyboard.h</code>, <code>Keymap.h</code></td><td><a href="../schema/aplikace.html#p6-keyboard">Keyboard</a></td></tr>
+  <tr><td><code>GLibpp/src/Engine/Input/Mouse/Mouse.h</code></td><td><a href="../schema/aplikace.html#p6-mouse">Mouse</a> – kontrakt rozhlížení u <code>WindowWin32::enableMouseLook</code>.</td></tr>
+  <tr><td><code>GLibpp/src/Engine/Input/Controller/RacingWheel.h</code></td><td><a href="../schema/aplikace.html#p6-racingwheel">RacingWheel</a>; návrh v <code>docs/analyzy/2026-12-10-volant-api.md</code>.</td></tr>
 </table>
 
 </div>

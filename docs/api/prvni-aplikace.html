@@ -69,7 +69,7 @@ struct CubeState {
 
     void update(CubeState&amp; state, Host::LogicStep&amp; step) const
     {
-        if (step.input.keyboard.wasPressed(Core::KeyMap::KEY_ESC)) step.requestQuit();
+        if (step.input.keyboard.wasPressed(Input::KeyMap::KEY_ESC)) step.requestQuit();
         state.orientation.rotateY(0.9f * step.dt);
         state.orientation.normalize();
     }

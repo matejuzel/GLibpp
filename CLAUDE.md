@@ -76,7 +76,7 @@ A change to the engine, the host or a backend is finished only when all of this 
 The details live in the rule files listed at the end; this is the map.
 
 - **Three threads.** The thread that calls `Host::run` owns the window and only pumps its messages. The logic thread runs the game's `setup` and then its `update` at a fixed 60 Hz. The render thread owns the device from creation to destruction and draws. With `Settings::racingWheel` a fourth, optional thread reads the game controller (DirectInput) and must never bring the app down. For the whole of `Host::run` a low-priority thread (`Core::LogWriter`) writes out what the others report through `Core::Log`.
-- **What crosses between them is explicit and lock-free**: key and mouse state (window → logic, `Core::Keyboard` and `Core::Mouse` — position, buttons, and with `Settings::mouseLook` relative motion, wheel and cursor lock), the wheel snapshot (controller thread → logic, `Core::ControllerState`; game reads `Core::RacingWheel`), the close request (window → logic), texture streaming requests, textures uploaded by the device's uploader and failure reports (logic → a low-priority worker thread → render → logic, three `Core::SpscQueue`s, `Render::TextureStreaming` / `TextureStreamer`), resize requests (window → render, a mailbox), world state (logic → render, `Core::LogicSnapshotBuffer`, a triple buffer with one writer and one reader), picture and title text (render → window). Do not add a second reader or writer anywhere.
+- **What crosses between them is explicit and lock-free**: key and mouse state (window → logic, `Input::Keyboard` and `Input::Mouse` — position, buttons, and with `Settings::mouseLook` relative motion, wheel and cursor lock), the wheel snapshot (controller thread → logic, `Input::ControllerState`; game reads `Input::RacingWheel`), the close request (window → logic), texture streaming requests, textures uploaded by the device's uploader and failure reports (logic → a low-priority worker thread → render → logic, three `Core::SpscQueue`s, `Render::TextureStreaming` / `TextureStreamer`), resize requests (window → render, a mailbox), world state (logic → render, `Render::LogicSnapshotBuffer`, a triple buffer with one writer and one reader), picture and title text (render → window). Do not add a second reader or writer anywhere.
 - **The application is a game type**, fixed at compile time: `Host::runWithBackend(game, settings, request)` picks the backend once and calls `Host::run<Device, Game>(game, settings)`. A game satisfies `Host::GameLogic` (`setup`, a const `update`) and `Render::DrawListSource` (`State`, `Slerp`, `drawListCapacity`, `buildDrawList`). The demo's is `DemoGame`, the cube's is `CubeGame`, the Tatras' is `FlightGame`, the world viewer's is `ViewerGame`.
 - **Logic and a frame are step objects without a clock or a window** — `Host::LogicPipeline` and `Render::FramePipeline` — so tests drive them with invented times. The loops around them (`Host::run`, `Renderer::runLoop`) need a window and have no automatic test.
 - **Render rate ≠ logic rate**: the frame step interpolates between two published states. A field of `Scene` that moves over time must be handled in `friend Scene Slerp(...)` in `src/App/Scene.h`, or it stutters.
@@ -96,7 +96,7 @@ Decided by the owner on 2026-12-10 (backlog `Stabilita-1`). Every failure is one
 
 ## Conventions
 
-- **Directory = namespace**, rooted at `GLibpp` (`GLibpp::Core`, `::Render`, `::Host`, …). Math types (`Mtx4`, `Vec4`, `Quaternion`) and the application layer (`src/App`) are global on purpose.
+- **Directory = namespace**, rooted at `GLibpp` (`GLibpp::Core`, `::Input`, `::Render`, `::Host`, …). Math types (`Mtx4`, `Vec4`, `Quaternion`) and the application layer (`src/App`) are global on purpose.
 - **Includes are flat** — `#include "Mtx4.h"`, never a relative path. A new file is added by hand to the `.vcxproj` and its `.filters`; a new engine folder gets one line in `Directory.Build.props`. Use the skill `glib-add-file`.
 - **Interpolation is a hidden friend found by ADL**: `Lerp(a, b, t)` / `Slerp(a, b, t)`, always unqualified, never `T::Lerp`. Name it `Slerp` only where something is really spherical.
 - **Math uses column vectors**: `M * v`, matrices compose right to left, translation in the last column.
@@ -120,7 +120,7 @@ Detailed rules load by themselves when a matching file is read or edited. Read t
 
 | Rule file (`.claude/rules/`) | Covers | Loads with |
 |---|---|---|
-| `vlakna-a-hostitel.md` | threads, host, frame and logic steps, shutdown | `Engine/Host`, `Engine/Core`, `Platform`, `Renderer.h`, `FramePipeline.h`, `src/App` |
+| `vlakna-a-hostitel.md` | threads, host, frame and logic steps, shutdown | `Engine/Host`, `Engine/Core`, `Engine/Input`, `Platform`, `Renderer.h`, `FramePipeline.h`, `src/App` |
 | `render-a-assety.md` | game type, device contract, assets, textures, capture, batching | `Engine/Render`, `Engine/Assets`, `Engine/Geometry` |
 | `rasterizace.md` | depth, fixed-point rasterization, shaders, clipping, resize failure | `Backend/DIB`, `Backend/Common` |
 | `backend-cuda.md` | CUDA build wiring, kernels, measurements | `Backend/CUDA` |
