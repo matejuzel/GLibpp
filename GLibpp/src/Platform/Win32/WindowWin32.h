@@ -12,6 +12,7 @@
 #include "Vec4.h"
 #include "Keymap.h"
 #include "MouseButton.h"
+#include "MouseLook.h"
 #include "Win32DC.h"
 #include "ZeroAllocTripleBuffer.h"
 
@@ -69,10 +70,8 @@ private:
 
 	// Rozhlizeni mysi (enableMouseLook): kliknuti do okna kurzor zamkne
 	// (skryty, sevreny do klientske plochy), ESC nebo ztrata fokusu ho pusti.
-	bool mouseLookEnabled = false;
-	bool mouseLocked = false;
-	// ESC, ktery kurzor pustil, hra nedostane - ani jeho pusteni
-	bool escapeSwallowed = false;
+	// Kdy se to stane, rozhoduje MouseLook; okno jen ovlada skutecny kurzor.
+	MouseLook mouseLook;
 
 	// tlacitka mysi, ktera okno prave drzi (bit = poradi v Core::MouseButton);
 	// dokud je nektere drzene, okno si mys "zachyti", aby pohyb a pusteni
@@ -127,9 +126,8 @@ public:
 
 		// zamceny kurzor vratit systemu (sevreni plati pro celou plochu, ne jen
 		// okno); callbacky uz nikoho nevolaji, staci uvolnit
-		if (mouseLocked)
+		if (mouseLook.release())
 		{
-			mouseLocked = false;
 			ClipCursor(nullptr);
 			ShowCursor(TRUE);
 		}
@@ -414,8 +412,8 @@ private:
 
 	bool RegisterWindowClass(HINSTANCE hInstance);
 	void handleMouseButton(Core::MouseButton button, bool pressed, LPARAM lParam);
-	void lockMouse() noexcept;
-	void unlockMouse() noexcept;
+	void captureCursor() noexcept;
+	void freeCursor() noexcept;
 	void clipCursorToClient() const noexcept;
 	LRESULT handleMessage(UINT msg, WPARAM wParam, LPARAM lParam);
 	void setHwnd(HWND value) { hwnd = value; }

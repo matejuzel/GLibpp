@@ -37,6 +37,7 @@
 #include "GameLogic.h"
 #include "LogicPipeline.h"
 #include "MonitorSelect.h"
+#include "MouseLook.h"
 #include "OwnedThread.h"
 #include "Input.h"
 #include "KeymapWin32.h"
@@ -471,6 +472,60 @@ namespace {
         }
     };
 
+    // Rozhodovani rozhlizeni mysi (Platform::MouseLook, Test-14)
+    void testMouseLook()
+    {
+        using Platform::MouseLook;
+        auto is = [](MouseLook::Escape e, bool unlock, bool swallow) { return e.unlock == unlock && e.swallow == swallow; };
+        {
+            MouseLook look;
+            check(!look.pressLeft() && !look.isLocked() && is(look.escape(true), false, false) && is(look.escape(false), false, false),
+                "rozhlizeni: dokud neni zapnute, kliknuti nezamyka a ESC dostane hra");
+        }
+        {
+            MouseLook look;
+            look.enable();
+            check(!look.isLocked() && is(look.escape(true), false, false) && is(look.escape(false), false, false),
+                "rozhlizeni: zapnuti samo nezamyka a ESC bez zamku dostane hra");
+            check(look.pressLeft() && look.isLocked(), "rozhlizeni: kliknuti kurzor zamkne");
+            check(!look.pressLeft() && look.isLocked(), "rozhlizeni: dalsi kliknuti uz patri hre");
+
+            check(is(look.escape(true), true, true) && !look.isLocked(), "rozhlizeni: ESC kurzor pusti a hra ho nedostane");
+            check(is(look.escape(true), false, true) && is(look.escape(true), false, true) && is(look.escape(false), false, true),
+                "rozhlizeni: hra nedostane ani opakovani drzeneho ESC a jeho pusteni");
+            check(is(look.escape(true), false, false) && is(look.escape(false), false, false), "rozhlizeni: dalsi ESC uz dostane hra");
+        }
+        {
+            MouseLook look;
+            look.enable();
+            look.pressLeft();
+            (void)look.escape(true);
+            check(look.pressLeft() && is(look.escape(false), false, true) && look.isLocked(),
+                "rozhlizeni: kliknuti s drzenym ESC zamkne znovu a pusteni ESC hra nedostane");
+            check(is(look.escape(true), true, true), "rozhlizeni: znovu zamceny kurzor dalsi ESC zase pusti");
+        }
+        {
+            MouseLook look;
+            look.enable();
+            look.pressLeft();
+            check(look.loseFocus() && !look.isLocked() && !look.loseFocus(), "rozhlizeni: ztrata fokusu kurzor pusti prave jednou");
+            check(is(look.escape(true), false, false), "rozhlizeni: ztrata fokusu neni ESC, pristi ESC dostane hra");
+
+            (void)look.escape(false);
+            look.pressLeft();
+            (void)look.escape(true);
+            check(!look.loseFocus() && is(look.escape(true), false, false),
+                "rozhlizeni: po ztrate fokusu s drzenym ESC patri pristi ESC hre");
+        }
+        {
+            MouseLook look;
+            look.enable();
+            look.pressLeft();
+            check(look.release() && !look.isLocked() && !look.release(), "rozhlizeni: minimalizace kurzor pusti prave jednou");
+            check(look.pressLeft() && look.isLocked(), "rozhlizeni: po pusteni jde kliknutim zamknout znovu");
+        }
+    }
+
     struct LogicRig {
         Assets::ResourceManager resources;
         Core::Input input;
@@ -481,7 +536,8 @@ namespace {
 
         void start()
         {
-            SetupContext context{ resources, 640, 360 };
+            Assets::AssetLoader assets(resources, {}, {});
+            SetupContext context{ resources, 640, 360, assets };
             logic.start(context);
         }
 
@@ -908,6 +964,9 @@ namespace GLibppTests {
     {
         section("Mys");
         testMouse();
+
+        section("Rozhlizeni mysi");
+        testMouseLook();
 
         section("Klavesnice");
         testKeyboard();

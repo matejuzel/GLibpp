@@ -35,6 +35,7 @@
     <ClInclude Include="src\App\DemoGame.h" />
     <ClInclude Include="src\App\WorldParams.h" />
     <ClInclude Include="src\Engine\Assets\IModelLoader.h" />
+    <ClInclude Include="src\Engine\Assets\AssetLoader.h" />
     <ClInclude Include="src\Engine\Assets\ModelImporter.h" />
     <ClInclude Include="src\Engine\Assets\GlmeshLoader.h" />
     <ClInclude Include="src\Engine\Assets\ObjLoader.h" />
@@ -130,6 +131,8 @@
     <ClInclude Include="src\Math\Mtx4.h" />
     <ClInclude Include="src\Math\Quaternion.h" />
     <ClInclude Include="src\Math\Vec4.h" />
+    <ClInclude Include="src\Platform\Win32\ExecutableDirWin32.h" />
+    <ClInclude Include="src\Platform\Win32\MouseLook.h" />
     <ClInclude Include="src\Platform\Win32\CommandLineWin32.h" />
     <ClInclude Include="src\Platform\Win32\ImageLoaderWin32.h" />
     <ClInclude Include="src\Platform\Win32\Win32DC.h" />

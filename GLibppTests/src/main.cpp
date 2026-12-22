@@ -74,6 +74,7 @@ int main(int argc, char** argv)
     runMeshFactoryTests();
     runObjLoaderTests();
     runGlmeshTests();
+    runAssetLoaderTests();
     runStreamingTests();
     runTelemetryTests();
     runDeviceTests();

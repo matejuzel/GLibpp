@@ -11,7 +11,7 @@
 //   volitelne radek "start x y z [yaw]" - kde kamera zacne (metry, yaw v
 //                    radianech, 0 = pohled do -Z); bez nej nad stredem sveta
 // Slozka se zada --data <slozka>, jinak kDefaultData; relativni cesta se
-// hleda vuci pracovni slozce, pak vuci slozce exe a jejim nadrazenym (koren
+// hleda vuci pracovni slozce a slozce nad ni, pak vuci slozce exe a jejim nadrazenym (koren
 // repa). Data nejsou v gitu.
 //
 // Ovladani (jako Tatry):
@@ -32,8 +32,9 @@
 // CO SLO POUZIT TAK, JAK TO JE
 // ---------------------------------------------------------------------------
 //   - hostitel (Host::runWithBackend) vcetne rozhlizeni mysi a kolecka
-//   - ModelImporter (.glmesh), ImageLoaderWin32 (PNG), uloziste assetu,
-//     draw list, shader TexturedLit se smerovym svetlem (SetLight)
+//   - nacitani ze souboru (SetupContext::assets, Registr-5): najde slozku s
+//     daty, cte .glmesh i PNG a sdilenou texturu nacte jednou
+//   - uloziste assetu, draw list, shader TexturedLit se smerovym svetlem (SetLight)
 //   - odrezani kusu mimo pohled: dela engine podle obalky meshe (Funkce-16)
 //   - argumenty v UTF-8 (Platform::commandLineArgumentsUtf8) a cesty v UTF-8
 //     (Core::pathFromUtf8 / pathToUtf8, Chyba-11)
@@ -52,10 +53,9 @@
 #include <cmath>
 #include <cstdlib>
 #include <exception>
-#include <filesystem>
 #include <fstream>
 #include <iostream>
-#include <map>
+#include <set>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -68,8 +68,7 @@
 #include "DrawListSource.h"
 #include "GameLogic.h"
 #include "ResourceManager.h"
-#include "ModelImporter.h"
-#include "ImageLoaderWin32.h"
+#include "AssetLoader.h"
 #include "Camera.h"
 #include "Mathematics.h"
 #include "Mtx4.h"
@@ -90,27 +89,6 @@ namespace {
     namespace Render = GLibpp::Render;
 
     const char* const kDefaultData = "data/svet";   // obecna vychozi slozka (vyrobi ji tools/priprav_svet.py); jina data --data
-
-    // Relativni slozka s daty: nejdriv vuci pracovni slozce, pak vuci slozce
-    // exe a jejim nadrazenym (exe lezi v <repo>/x64/<konfigurace>/, takze se
-    // vychozi data najdou, at se program spusti odkudkoli). Nenalezena =
-    // vrati cestu beze zmeny (chybu pak ohlasi setup).
-    std::string resolveDataDir(const std::string& dir)
-    {
-        namespace fs = std::filesystem;
-        const fs::path p = Core::pathFromUtf8(dir);   // dir je UTF-8
-        if (p.is_absolute() || fs::exists(p / "scena.txt")) return dir;
-        wchar_t exe[MAX_PATH] = {};
-        const DWORD n = GetModuleFileNameW(nullptr, exe, MAX_PATH);
-        if (n == 0 || n >= MAX_PATH) return dir;
-        fs::path base = fs::path(exe).parent_path();
-        for (int up = 0; up < 4 && !base.empty(); ++up, base = base.parent_path()) {
-            const fs::path candidate = base / p;
-            if (fs::exists(candidate / "scena.txt")) return Core::pathToUtf8(candidate);
-            if (base == base.parent_path()) break;
-        }
-        return dir;
-    }
 
     // Stav sveta: kamera a jeji rychlost. Kopiruje se pri publikovani i
     // interpolaci, proto zadna halda.
@@ -170,13 +148,16 @@ namespace {
 
         void setup(Host::SetupContext& context, ViewerState& initial)
         {
-            const std::string listPath = dataDir + "/scena.txt";
+            try { context.assets.setRoot(dataDir, "scena.txt"); }
+            catch (const std::runtime_error& error) {
+                throw std::runtime_error(std::string("Svet: ") + error.what()
+                    + "\n(data pripravi Examples/Svet/tools/priprav_svet.py; slozka se zada --data)");
+            }
+            const std::string listPath = context.assets.path("scena.txt");
             std::ifstream list(Core::pathFromUtf8(listPath));
-            if (!list) throw std::runtime_error("Svet: nelze otevrit " + listPath
-                + " (data pripravi Examples/Svet/tools/priprav_svet.py; slozka se zada --data)");
+            if (!list) throw std::runtime_error("Svet: nelze otevrit " + listPath);
 
-            const Assets::ModelImporter importer;
-            std::map<std::string, Assets::TextureHandle> textures;   // cesta -> handle (sdilene kusy)
+            std::set<std::string> textures;   // jen pro vypis poctu
             bool haveBounds = false;
             bool haveStart = false;
             Vec4 start{ 0, 0, 0, 1 };
@@ -208,22 +189,18 @@ namespace {
                     throw std::runtime_error("Svet: " + listPath + " ma neplatny radek: " + line);
 
                 Piece p;
-                Geometry::MeshData mesh = importer.load(dataDir + "/" + meshName).mesh;
-                const Assets::MeshHandle mh = context.resources.meshRegister(std::move(mesh));
+                const Assets::MeshHandle mh = context.assets.mesh(meshName);
                 // barvu instance pouzije shader jen u kusu bez textury
                 p.instance = context.resources.meshInstanceRegister(mh, Mtx4::Identity(), Render::Color(180, 180, 180), false);
                 if (textureName != "-") {
-                    const std::string path = dataDir + "/" + textureName;
-                    auto it = textures.find(path);
-                    if (it == textures.end())
-                        it = textures.emplace(path, context.resources.textureRegister(Platform::ImageLoaderWin32::Load(path))).first;
-                    p.texture = it->second;
+                    p.texture = context.assets.texture(textureName);   // kusy tutez texturu sdileji
+                    textures.insert(textureName);
                 }
                 pieces.push_back(p);
             }
             if (pieces.empty()) throw std::runtime_error("Svet: " + listPath + " neobsahuje zadny kus");
             if (!haveBounds) throw std::runtime_error("Svet: " + listPath + " nema radek bounds");
-            Core::Log::info("Svet: %zu kusu, %zu textur ze slozky %s", pieces.size(), textures.size(), dataDir.c_str());
+            Core::Log::info("Svet: %zu kusu, %zu textur podle %s", pieces.size(), textures.size(), listPath.c_str());
 
             // start nad stredem sveta (vyska pevne - obalku muze zkreslit
             // objekt daleko pod svetem), pohled sikmo dolu
@@ -381,8 +358,6 @@ int main()
             }
             else throw std::runtime_error("neznamy prepinac: " + arg + " (znam --data, --stats, --telemetrie, --bez-vsync a --backend)");
         }
-
-        game.dataDir = resolveDataDir(game.dataDir);
 
         settings.width = 1280;
         settings.height = 720;

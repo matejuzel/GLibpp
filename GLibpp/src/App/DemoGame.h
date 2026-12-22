@@ -14,8 +14,7 @@
 #include "Vec4.h"
 #include "MeshData.h"
 #include "MeshFactory.h"
-#include "ModelImporter.h"
-#include "ImageLoaderWin32.h"
+#include "AssetLoader.h"
 #include "ResourceManager.h"
 #include "TextureData.h"
 #include "TextureFactory.h"
@@ -23,7 +22,6 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
-#include <fstream>
 #include <functional>
 #include <stdexcept>
 
@@ -146,37 +144,21 @@ struct DemoGame {
         auto panelFrameMesh = resources.meshRegister(MeshFactory::CreateQuadFrame(4.3f, 0.15f));
         auto icrMesh = resources.meshRegister(MeshFactory::CreateCube(0.1f).applyTransformation(Mtx4::Scaling(0.01f, 8.0f, 0.01f)));
 
-        // model sloupu z .obj - cesta funguje pri spusteni z korene repa
-        // i z GLibpp/ (VS debugger ma working directory = ProjectDir)
-        const char* objPath = "data/models/sloup.obj";
-        if (!std::ifstream(objPath).good()) objPath = "../data/models/sloup.obj";
-
-        // importer vybere loader podle pripony (dnes jen .obj)
-        GLibpp::Assets::ModelImporter importer;
-        auto columnMesh = resources.meshRegister(importer.load(objPath).mesh);
+        // soubory dema: slozka data v koreni repa, at se program spusti odkudkoli
+        context.assets.setRoot("data", "models/sloup.obj");
+        auto columnMesh = context.assets.mesh("models/sloup.obj");
 
         // kostel - proceduralne vygenerovany model (krizovy pudorys, vez se spici,
         // apsida); 245 vrcholu / 214 facu, ktere ObjLoader rozpada fan triangulaci.
-        const char* churchPath = "data/models/kostel.obj";
-        if (!std::ifstream(churchPath).good()) churchPath = "../data/models/kostel.obj";
-        auto churchMesh = resources.meshRegister(importer.load(churchPath).mesh);
+        auto churchMesh = context.assets.mesh("models/kostel.obj");
 
-        // textura panelu - dekoduje ji Windows (GDI+), stejny fallback cesty jako model
-        const char* texPath = "data/textures/tex.jpg";
-        if (!std::ifstream(texPath).good()) texPath = "../data/textures/tex.jpg";
-        scene.renderables.panelTexture = resources.textureRegister(GLibpp::Platform::ImageLoaderWin32::Load(texPath));
+        scene.renderables.panelTexture = context.assets.texture("textures/tex.jpg");
 
         // textura terenu: uzivatelsky asset ma prednost, jinak se vygeneruje
-        // procedurálně (dlazdicovatelny sum) - stejny fallback cesty jako vyse
-        {
-            const char* terrainPath = "data/textures/teren.jpg";
-            if (!std::ifstream(terrainPath).good()) terrainPath = "../data/textures/teren.jpg";
-
-            scene.renderables.terrainTexture = resources.textureRegister(
-                std::ifstream(terrainPath).good()
-                    ? GLibpp::Platform::ImageLoaderWin32::Load(terrainPath)
-                    : GLibpp::Assets::GenerateTerrainTexture(1024, 1024, world.terrainSeed));
-        }
+        // proceduralne (dlazdicovatelny sum)
+        scene.renderables.terrainTexture = context.assets.exists("textures/teren.jpg")
+            ? context.assets.texture("textures/teren.jpg")
+            : resources.textureRegister(GLibpp::Assets::GenerateTerrainTexture(1024, 1024, world.terrainSeed));
 
         // capture textury (zrcadlo framebufferu + vizualizace hloubky) -
         // velikost = klientska plocha okna, obsah plni commandy CopyColor a

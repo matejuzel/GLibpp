@@ -59,9 +59,10 @@
 // ---------------------------------------------------------------------------
 //   - hostitel (Host::runWithBackend) vcetne rozhlizeni mysi
 //     (Settings::mouseLook, Funkce-14) a kolecka (Core::Mouse)
-//   - ModelImporter: binarni site .glmesh (GlmeshLoader, Streaming-6), jinak
-//     ObjLoader s texturovacimi souradnicemi (vt, Funkce-13)
-//   - ImageLoaderWin32 (JPEG), uloziste assetu, draw list, shader TexturedLit
+//   - nacitani ze souboru (SetupContext::assets, Registr-5): binarni site
+//     .glmesh (Streaming-6), jinak .obj s texturovacimi souradnicemi (vt,
+//     Funkce-13), a JPEG
+//   - uloziste assetu, draw list, shader TexturedLit
 //   - streamovani textur (Streaming-12): mista textureRegisterStreamed s
 //     retezem nahradnich textur, step.textures.load / release; na
 //     pripravenost se hra nepta
@@ -86,7 +87,6 @@
 #include <cmath>
 #include <cstddef>
 #include <exception>
-#include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <sstream>
@@ -102,8 +102,7 @@
 #include "DrawListSource.h"
 #include "GameLogic.h"
 #include "ResourceManager.h"
-#include "ModelImporter.h"
-#include "ImageLoaderWin32.h"
+#include "AssetLoader.h"
 #include "Camera.h"
 #include "Mathematics.h"
 #include "Mtx4.h"
@@ -377,27 +376,35 @@ namespace {
 
         void setup(Host::SetupContext& context, FlightState& initial)
         {
-            const std::string listPath = dataDir + "/scena.txt";
+            Assets::AssetLoader& assets = context.assets;
+            std::string farDir;   // cela cesta; prazdna = jedna uroven
+            try {
+                assets.setRoot(dataDir, "scena.txt");
+                if (!dataDirFar.empty()) farDir = assets.findDirectory(dataDirFar, "");
+            }
+            catch (const std::runtime_error& error) {
+                throw std::runtime_error(std::string("Tatry: ") + error.what()
+                    + "\n(data pripravi terrainviews tools/export_glibpp.py; slozka se zada --data)");
+            }
+            const std::string listPath = assets.path("scena.txt");
             std::ifstream list(Core::pathFromUtf8(listPath));
-            if (!list) throw std::runtime_error("Tatry: nelze otevrit " + listPath
-                + " (data pripravi terrainviews tools/export_glibpp.py; slozka se zada --data)");
+            if (!list) throw std::runtime_error("Tatry: nelze otevrit " + listPath);
 
             // .glmesh (binarni, jen se precte) ma prednost pred .obj (parsovani
-            // textu je v Debugu radove pomalejsi); vybira ModelImporter podle pripony
-            const Assets::ModelImporter importer;
-            auto meshPath = [](const std::string& dir, const std::string& name) {
-                const std::string binary = dir + "/" + name + ".glmesh";
-                return std::filesystem::exists(Core::pathFromUtf8(binary)) ? binary : dir + "/" + name + ".obj";
+            // textu je v Debugu radove pomalejsi). path = slozka a jmeno bez pripony
+            auto meshFile = [&assets](const std::string& path) {
+                return assets.exists(path + ".glmesh") ? path + ".glmesh" : path + ".obj";
             };
 
             // nacte sit kusu, rozsiri obalku a zaregistruje instanci
-            auto loadLevel = [&](const std::string& dir, const std::string& name, Block& b) {
-                Geometry::MeshData mesh = importer.load(meshPath(dir, name)).mesh;
-                for (const Vec4& p : mesh.positions) {
+            auto loadLevel = [&](const std::string& path, Block& b) {
+                const Assets::MeshHandle mh = assets.mesh(meshFile(path));
+                const Geometry::MeshBounds& bounds = context.resources.meshBounds(mh);
+                // prazdna sit obalku nema (bounded == false) a kus nerozsiri
+                if (bounds.bounded) for (const Vec4& p : { bounds.min, bounds.max }) {
                     b.boundsMin = Vec4(std::min(b.boundsMin.x, p.x), std::min(b.boundsMin.y, p.y), std::min(b.boundsMin.z, p.z), 1.0f);
                     b.boundsMax = Vec4(std::max(b.boundsMax.x, p.x), std::max(b.boundsMax.y, p.y), std::max(b.boundsMax.z, p.z), 1.0f);
                 }
-                const Assets::MeshHandle mh = context.resources.meshRegister(std::move(mesh));
                 // barvu instance texturovany shader nepouziva (jen kdyby textura chybela)
                 return context.resources.meshInstanceRegister(mh, Mtx4::Identity(), Render::Color(255, 255, 255), false);
             };
@@ -413,22 +420,22 @@ namespace {
                 Block b;
                 b.boundsMin = Vec4(1e30f, 1e30f, 1e30f, 1.0f);
                 b.boundsMax = Vec4(-1e30f, -1e30f, -1e30f, 1.0f);
-                b.instance = loadLevel(dataDir, name, b);
+                b.instance = loadLevel(name, b);
                 // vzdalena uroven: tytez kusy (jmena), stejna textura i UV 0..1
-                if (!dataDirFar.empty()) b.instanceFar = loadLevel(dataDirFar, name, b);
-                std::string basePath = dataDir + "/" + name + kBaseSuffix + ".jpg";
-                if (!std::filesystem::exists(Core::pathFromUtf8(basePath))) basePath = dataDir + "/" + name + ".jpg";
-                b.texture = context.resources.textureRegister(Platform::ImageLoaderWin32::Load(basePath));
+                if (!farDir.empty()) b.instanceFar = loadLevel(farDir + "/" + name, b);
+                std::string baseFile = name + kBaseSuffix + ".jpg";
+                if (!assets.exists(baseFile)) baseFile = name + ".jpg";
+                b.texture = assets.texture(baseFile);
                 context.resources.textureSetDebugTint(b.texture, kBaseTint);
                 // kvalitnejsi textury (tools/ortho_detail.py v terrainviews):
                 // jen mista, kazde s predchozi urovni jako nahradni; nacitaji
                 // se az za letu
                 Assets::TextureHandle previous = b.texture;
                 for (size_t l = 0; l < kDetailLevelCount; ++l) {
-                    const std::string path = dataDir + "/" + name + kDetailLevels[l].suffix + ".jpg";
-                    if (path == basePath || !std::filesystem::exists(Core::pathFromUtf8(path))) continue;
+                    const std::string file = name + kDetailLevels[l].suffix + ".jpg";
+                    if (file == baseFile || !assets.exists(file)) continue;
                     b.detail[l] = context.resources.textureRegisterStreamed(previous);
-                    b.detailPath[l] = path;
+                    b.detailPath[l] = assets.path(file);
                     context.resources.textureSetDebugTint(b.detail[l], kDetailTints[l]);
                     previous = b.detail[l];
                 }
@@ -438,7 +445,7 @@ namespace {
             if (blocks.size() > kMaxBlocks)
                 throw std::runtime_error("Tatry: " + listPath + " ma vic nez " + std::to_string(kMaxBlocks) + " kusu");
 
-            loadGround(dataDir + "/vysky.txt");
+            loadGround(assets.path("vysky.txt"));
             initial = FlightState{};
             initial.qualityView = lodDebugAtStart;
             // uroven detailu uz pro prvni snimky (jinak by byly cele vzdalenou siti)

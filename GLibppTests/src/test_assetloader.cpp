@@ -1,0 +1,232 @@
+﻿// Nacitani assetu ze souboru (Assets::AssetLoader, backlog Registr-5).
+//
+// 1) Kde se hleda slozka s daty: poradi prohledavanych slozek a findDirectory
+//    (prvni, ktera ma i znacku; absolutni; nenalezena rekne vsechna mista).
+// 2) Koren: relativni cesty podle nej, absolutni beze zmeny, exists jen soubor.
+// 3) mesh a texture: tentyz soubor = tentyz handle a jedno cteni, i kdyz je
+//    cesta zapsana jinak; po chybe se nic nezaregistruje a cte se znovu.
+// 4) DemoGame::setup se skutecnymi daty z repa a skutecnym dekoderem - cesta,
+//    kterou jinak projde jen spustene demo.
+//
+// Soubory testu vznikaji ve work/test-assety.
+
+#include "TestRunner.h"
+#include "ReferenceImage.h"
+
+#include "AssetLoader.h"
+#include "DemoGame.h"
+#include "ExecutableDirWin32.h"
+#include "ImageLoaderWin32.h"
+#include "ResourceManager.h"
+#include "Utf8Path.h"
+
+#include <filesystem>
+#include <fstream>
+#include <memory>
+#include <stdexcept>
+#include <string>
+#include <system_error>
+#include <vector>
+
+using namespace GLibpp;
+using GLibppTests::check;
+using Assets::AssetLoader;
+
+namespace {
+
+    namespace fs = std::filesystem;
+
+    const char* const kTriangle = "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n";
+
+    void write(const fs::path& file, const std::string& text)
+    {
+        fs::create_directories(file.parent_path());
+        std::ofstream(file, std::ios::binary) << text;
+    }
+
+    // Cista slozka testu: a/data (bez znacky), b/data a c/data se znackou.
+    fs::path prepareFiles()
+    {
+        const fs::path dir = GLibppTests::detail::repoRoot() / "work" / "test-assety";
+        std::error_code ignored;   // zamceny soubor z minuleho behu nema shodit vsechny testy
+        fs::remove_all(dir, ignored);
+        write(dir / "a" / "data" / "jine.txt", "");
+        write(dir / "b" / "data" / "scena.txt", "");
+        write(dir / "b" / "data" / "sub" / "m.obj", kTriangle);
+        write(dir / "b" / "data" / "sub" / "n.obj", kTriangle);
+        write(dir / "b" / "data" / "vadny.obj", "f 1 2 3\n");
+        write(dir / "c" / "data" / "scena.txt", "");
+        return dir;
+    }
+
+    std::string utf8(const fs::path& p) { return Core::pathToUtf8(p); }
+
+    // Dekoder bez disku: pocita volani, pamatuje si cestu, umi selhat.
+    struct FakeImages {
+        int calls = 0;
+        std::string lastPath;
+        bool fail = false;
+
+        AssetLoader::ImageLoad load()
+        {
+            return [this](const std::string& path) {
+                ++calls;
+                lastPath = path;
+                if (fail) throw std::runtime_error("vadny obrazek: " + path);
+                Assets::TextureData t;
+                t.width = t.height = 1;
+                t.pixels = { 0xFF112233u };
+                return t;
+            };
+        }
+    };
+
+    template <typename F>
+    std::string messageOf(F&& f)
+    {
+        try { f(); }
+        catch (const std::runtime_error& e) { return e.what(); }
+        return {};
+    }
+
+    size_t meshCount(const Assets::ResourceManager& resources)
+    {
+        size_t n = 0;
+        resources.meshForEach([&n](Assets::MeshHandle, const Geometry::MeshData&) { ++n; });
+        return n;
+    }
+
+    void testSearchDirectories()
+    {
+        const auto dirs = AssetLoader::defaultSearchDirectories("C:/repo/GLibpp", "C:/repo/x64/Debug");
+        const std::vector<fs::path> expected{ "C:/repo/GLibpp", "C:/repo", "C:/repo/x64/Debug", "C:/repo/x64", "C:/" };
+        check(dirs == expected, "nacitani: hleda se v pracovni slozce, nad ni, u exe a tri slozky nad nim; kazda jednou");
+
+        const auto noExe = AssetLoader::defaultSearchDirectories("C:/repo", {});
+        check(noExe == std::vector<fs::path>{ "C:/repo", "C:/" }, "nacitani: bez slozky exe zbude pracovni slozka a nadrazena");
+
+        check(fs::exists(Platform::executableDirectory() / "GLibppTests.exe"), "nacitani: slozka exe je ta, kde program lezi");
+    }
+
+    void testFindDirectory(const fs::path& dir)
+    {
+        Assets::ResourceManager resources;
+        AssetLoader loader(resources, {}, { dir / "a", dir / "b", dir / "c" });
+
+        check(loader.findDirectory("data", "scena.txt") == utf8(dir / "b" / "data"),
+            "nacitani: slozka bez znacky se preskoci a plati prvni, ktera ji ma");
+        check(loader.findDirectory("data", "") == utf8(dir / "a" / "data"), "nacitani: bez znacky staci, ze slozka existuje");
+        check(loader.findDirectory(utf8(dir / "c" / "data"), "scena.txt") == utf8(dir / "c" / "data"),
+            "nacitani: absolutni slozka se vezme, jak je");
+
+        const std::string missing = messageOf([&] { (void)loader.findDirectory("data", "neni.txt"); });
+        check(missing.find("neni.txt") != std::string::npos
+            && missing.find(utf8(dir / "a" / "data")) != std::string::npos
+            && missing.find(utf8(dir / "c" / "data")) != std::string::npos,
+            "nacitani: nenalezena slozka vyhodi vyjimku se znackou a vsemi prohledanymi misty");
+        check(!messageOf([&] { (void)loader.findDirectory(utf8(dir / "a" / "data"), "scena.txt"); }).empty(),
+            "nacitani: absolutni slozka bez znacky se odmitne");
+    }
+
+    void testRoot(const fs::path& dir)
+    {
+        Assets::ResourceManager resources;
+        AssetLoader loader(resources, {}, { dir / "a", dir / "b" });
+        check(loader.path("x.txt") == utf8(dir / "a" / "x.txt"), "nacitani: pred setRoot je korenem prvni prohledavana slozka");
+
+        loader.setRoot("data", "scena.txt");
+        check(loader.path("sub/m.obj") == utf8(dir / "b" / "data" / "sub" / "m.obj"), "nacitani: path je cela cesta od korene");
+        const std::string absolute = utf8(dir / "c" / "data" / "scena.txt");
+        check(loader.path(absolute) == absolute, "nacitani: absolutni cesta se ke koreni nepridava");
+        check(loader.exists("sub/m.obj") && !loader.exists("sub/x.obj") && !loader.exists("sub"),
+            "nacitani: exists rozlisi soubor, chybejici soubor a slozku");
+
+        check(!messageOf([&] { loader.setRoot("data", "neni.txt"); }).empty() && loader.exists("sub/m.obj"),
+            "nacitani: nepovedeny setRoot vyhodi vyjimku a koren zustane puvodni");
+    }
+
+    void testMesh(const fs::path& dir)
+    {
+        Assets::ResourceManager resources;
+        AssetLoader loader(resources, {}, { dir / "b" });
+        loader.setRoot("data", "scena.txt");
+
+        const Assets::MeshHandle m = loader.mesh("sub/m.obj");
+        check(resources.meshIsValid(m) && resources.meshGet(m).positions.size() == 3, "nacitani: mesh se nacte a zaregistruje");
+        check(loader.mesh("sub/../sub\\m.obj") == m && loader.mesh(utf8(dir / "b" / "data" / "sub" / "m.obj")) == m && meshCount(resources) == 1,
+            "nacitani: tentyz soubor (i jinak zapsany) vrati tentyz mesh a nezaregistruje dalsi");
+        check(loader.mesh("sub/n.obj") != m, "nacitani: jiny soubor je jiny mesh");
+
+        const std::string missing = messageOf([&] { (void)loader.mesh("sub/neni.obj"); });
+        const std::string broken = messageOf([&] { (void)loader.mesh("vadny.obj"); });
+        check(missing.find(utf8(dir / "b" / "data" / "sub" / "neni.obj")) != std::string::npos
+            && broken.find(utf8(dir / "b" / "data" / "vadny.obj")) != std::string::npos && meshCount(resources) == 2,
+            "nacitani: chybejici i vadny model hlasi celou cestu a nic nezaregistruji");
+
+        resources.meshRemove(m);
+        const Assets::MeshHandle again = loader.mesh("sub/m.obj");
+        check(resources.meshIsValid(again) && again != m, "nacitani: odebrany mesh se nacte znovu, stary handle se nevrati");
+    }
+
+    void testTexture(const fs::path& dir)
+    {
+        Assets::ResourceManager resources;
+        FakeImages images;
+        AssetLoader loader(resources, images.load(), { dir / "b" });
+        loader.setRoot("data", "scena.txt");
+
+        images.fail = true;
+        check(!messageOf([&] { (void)loader.texture("a.png"); }).empty(), "nacitani: chyba dekoderu projde ven");
+        images.fail = false;
+
+        const Assets::TextureHandle a = loader.texture("a.png");
+        check(resources.textureIsValid(a) && images.calls == 2, "nacitani: po chybe se obrazek cte znovu");
+        check(images.lastPath == utf8(dir / "b" / "data" / "a.png"), "nacitani: dekoder dostane celou cestu");
+        check(loader.texture("./a.png") == a && images.calls == 2, "nacitani: tataz textura se nacte jen jednou");
+
+        // diakritika v ceste (UTF-8, Chyba-11): "\u017elut\u00e1.png"
+        const std::string accented = "\xC5\xBElut\xC3\xA1.png";
+        const Assets::TextureHandle b = loader.texture(accented);
+        check(b != a && images.lastPath == utf8(dir / "b" / "data") + "\\" + accented, "nacitani: cesta s diakritikou zustane v UTF-8");
+    }
+
+    void testDemoSetup()
+    {
+        Assets::ResourceManager resources;
+        AssetLoader loader(resources, [](const std::string& path) { return Platform::ImageLoaderWin32::Load(path); },
+            { GLibppTests::detail::repoRoot() });
+        Host::SetupContext context{ resources, 64, 48, loader };
+        DemoGame game;
+        const auto scene = std::make_unique<Scene>();
+
+        const std::string error = messageOf([&] { game.setup(context, *scene); });
+        check(error.empty(), "demo: setup nacte data z repa " + error);
+        if (!error.empty()) return;
+
+        const auto& r = scene->renderables;
+        check(resources.textureIsValid(r.panelTexture) && resources.textureGet(r.panelTexture).width > 1
+            && resources.textureIsValid(r.terrainTexture), "demo: textura panelu i terenu je zaregistrovana");
+
+        const size_t before = meshCount(resources);
+        (void)loader.mesh("models/sloup.obj");
+        (void)loader.mesh("models/kostel.obj");
+        check(meshCount(resources) == before, "demo: sloup i kostel uz setup nacetl");
+    }
+
+}
+
+namespace GLibppTests {
+
+    void runAssetLoaderTests()
+    {
+        section("Nacitani assetu ze souboru");
+        const fs::path dir = prepareFiles();
+        testSearchDirectories();
+        testFindDirectory(dir);
+        testRoot(dir);
+        testMesh(dir);
+        testTexture(dir);
+        testDemoSetup();
+    }
+
+}

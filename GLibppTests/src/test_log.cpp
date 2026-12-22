@@ -10,12 +10,17 @@
 // 4) Log: urovne jdou do globalniho bufferu.
 // 5) LogWriter: vypise, co prislo pred nim i za behu, v poradi; pri zaniku
 //    vypise zbytek; zahozena hlaseni ohlasi jednim varovanim; ctenar je jeden.
+// 6) Diakritika (Chyba-25): konzole dostane UTF-16, soubor UTF-8, orez
+//    nerozsekne znak. Cast s konzoli se preskoci, kdyz ji proces nema.
 
 #include <atomic>
 #include <chrono>
 #include <cstdio>
 #include <cstring>
 #include <cstdlib>
+#include <fcntl.h>
+#include <io.h>
+#include <iterator>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -348,6 +353,94 @@ namespace {
     }
 }
 
+namespace {
+
+    // ---- 6) diakritika ----
+
+    const std::string kAccentedUtf8 = "\xC5\xBElut\xC3\xBD k\xC5\xAF\xC5\x88";   // "zluty kun" s hacky a carkami
+    const std::wstring kAccentedWide = L"\u017Elut\u00FD k\u016F\u0148";
+
+    // Posle radek do nove (nezobrazene) obrazovky konzole a precte jeji prvni
+    // radek. false = proces konzoli nema.
+    bool throughConsole(const std::string& line, std::wstring& shown)
+    {
+        const HANDLE screen = CreateConsoleScreenBuffer(GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                                                        nullptr, CONSOLE_TEXTMODE_BUFFER, nullptr);
+        if (screen == INVALID_HANDLE_VALUE) return false;
+        const int file = _open_osfhandle(reinterpret_cast<intptr_t>(screen), _O_TEXT);
+        if (file < 0) { CloseHandle(screen); return false; }
+        std::FILE* stream = _fdopen(file, "w");
+        if (!stream) { _close(file); return false; }
+
+        // jina kodova stranka nez UTF-8: v te by prosel i zapis bajtu UTF-8
+        const UINT codePage = GetConsoleOutputCP();
+        SetConsoleOutputCP(852);
+        Core::LogWriter::writeToStream(stream, line);
+        SetConsoleOutputCP(codePage);
+
+        wchar_t cells[64] = {};
+        DWORD read = 0;
+        ReadConsoleOutputCharacterW(screen, cells, 40, COORD{ 0, 0 }, &read);
+        shown.assign(cells, read);
+        while (!shown.empty() && shown.back() == L' ') shown.pop_back();
+        std::fclose(stream);   // zavre i obrazovku
+        return true;
+    }
+
+    void testUtf8()
+    {
+        {
+            wchar_t wide[Core::kLogLineSize + 3];
+            const size_t length = Core::LogWriter::toWideLine(kAccentedUtf8, L"\r\n", wide);
+            check(std::wstring(wide, length) == kAccentedWide + L"\r\n" && wide[length] == L'\0',
+                  "zapisovac: radek pro konzoli je v UTF-16 vcetne diakritiky a konce radku");
+            check(Core::LogWriter::toWideLine("", L"\n", wide) == 1 && std::wstring(wide) == L"\n", "zapisovac: prazdny radek je jen konec radku");
+
+            const std::string longest(Core::kLogLineSize + 50, 'x');
+            check(Core::LogWriter::toWideLine(longest, L"\r\n", wide) == Core::kLogLineSize + 2,
+                  "zapisovac: nejdelsi radek se i s koncem vejde, delsi se orizne");
+        }
+        {
+            std::FILE* file = nullptr;
+            const bool opened = tmpfile_s(&file) == 0 && file != nullptr;
+            check(opened, "zapisovac: docasny soubor testu jde vytvorit");
+            if (opened) {
+                Core::LogWriter::writeToStream(file, kAccentedUtf8);
+                std::rewind(file);
+                char bytes[64] = {};
+                const size_t n = std::fread(bytes, 1, sizeof(bytes), file);
+                std::fclose(file);
+                std::string text(bytes, n);
+                std::erase(text, '\r');   // docasny soubor je binarni, na tom ale nezalezi
+                check(text == kAccentedUtf8 + "\n", "zapisovac: vystup do souboru zustava v UTF-8");
+            }
+        }
+        {
+            std::wstring shown;
+            if (throughConsole(kAccentedUtf8, shown)) check(shown == kAccentedWide, "zapisovac: konzole ukaze diakritiku spravne");
+            else std::printf("       (preskoceno: proces nema konzoli)\n");
+        }
+        {
+            // orez: znak rozseknuty koncem zaznamu se vynecha cely, dokonceny zustane
+            auto length = [](const std::string& s) { return Core::completeUtf8Length(s.data(), s.size()); };
+            check(length("abc") == 3 && length("") == 0 && length("a\xC5\xBE") == 3 && length("a\xE2\x82\xAC") == 4
+                  && length("a\xF0\x9F\x98\x80") == 5, "radek: dokonceny posledni znak UTF-8 zustane");
+            check(length("a\xC5") == 1 && length("a\xE2\x82") == 1 && length("a\xE2") == 1 && length("a\xF0\x9F\x98") == 1,
+                  "radek: nedokonceny posledni znak UTF-8 se vynecha cely");
+
+            auto buffer = std::make_unique<Core::Log::Buffer>();
+            const std::string text = std::string(LogRecord::kTextSize - 2, 'x') + "\xC5\xBE" + "konec";
+            buffer->push(LogLevel::Info, "%s", text.c_str());
+            LogRecord record;
+            char line[Core::kLogLineSize + 1];
+            const bool got = buffer->pop(record);
+            const size_t n = got ? Core::formatLogLine(record, line) : 0;
+            check(std::string(line, n) == std::string(LogRecord::kTextSize - 2, 'x') + "...",
+                  "radek: oriznute hlaseni nekonci pulkou znaku");
+        }
+    }
+}
+
 namespace GLibppTests {
 
     void runLogTests()
@@ -367,5 +460,8 @@ namespace GLibppTests {
 
         section("Hlaseni: zapisovac");
         testWriter();
+
+        section("Hlaseni: diakritika");
+        testUtf8();
     }
 }

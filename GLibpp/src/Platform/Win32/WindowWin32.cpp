@@ -95,7 +95,7 @@ void WindowWin32::enableMouseLook()
     rid.dwFlags = 0;
     rid.hwndTarget = hwnd;
     if (!RegisterRawInputDevices(&rid, 1, sizeof(rid))) throwWindowFailure("RegisterRawInputDevices (mys)");
-    mouseLookEnabled = true;
+    mouseLook.enable();
 }
 
 void WindowWin32::clipCursorToClient() const noexcept
@@ -110,20 +110,18 @@ void WindowWin32::clipCursorToClient() const noexcept
     ClipCursor(&screen);
 }
 
-void WindowWin32::lockMouse() noexcept
+// kurzor prave zamkl MouseLook: sevrit, skryt a ohlasit
+void WindowWin32::captureCursor() noexcept
 {
-    if (mouseLocked || !hwnd) return;
-    mouseLocked = true;
     clipCursorToClient();
-    // ShowCursor je citac: jedno snizeni tady, jedno zvyseni v unlockMouse
+    // ShowCursor je citac: jedno snizeni tady, jedno zvyseni ve freeCursor
     ShowCursor(FALSE);
     if (onMouseLockChanged) onMouseLockChanged(true);
 }
 
-void WindowWin32::unlockMouse() noexcept
+// kurzor prave pustil MouseLook: vratit ho systemu a ohlasit
+void WindowWin32::freeCursor() noexcept
 {
-    if (!mouseLocked) return;
-    mouseLocked = false;
     ClipCursor(nullptr);
     ShowCursor(TRUE);
     if (onMouseLockChanged) onMouseLockChanged(false);
@@ -206,18 +204,9 @@ LRESULT WindowWin32::handleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
             bool swallow = false;
             if (key == Core::KeyMap::KEY_ESC)
             {
-                if (!isUp && mouseLocked)
-                {
-                    unlockMouse();
-                    escapeSwallowed = true;
-                    swallow = true;
-                }
-                else if (escapeSwallowed)
-                {
-                    // opakovani drzeneho ESC i jeho pusteni patri k temu stisku
-                    swallow = true;
-                    if (isUp) escapeSwallowed = false;
-                }
+                const MouseLook::Escape escape = mouseLook.escape(!isUp);
+                if (escape.unlock) freeCursor();
+                swallow = escape.swallow;
             }
             if (!swallow && onKeyEvent) onKeyEvent(key, !isUp);
         }
@@ -226,7 +215,7 @@ LRESULT WindowWin32::handleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
             // relativni pohyb snimace; absolutni souradnice (vzdalena plocha,
             // tablet) rozhlizeni nepodporuje
             const RAWMOUSE& m = raw.data.mouse;
-            if (mouseLocked && (m.usFlags & MOUSE_MOVE_ABSOLUTE) == 0 && (m.lLastX != 0 || m.lLastY != 0))
+            if (mouseLook.isLocked() && (m.usFlags & MOUSE_MOVE_ABSOLUTE) == 0 && (m.lLastX != 0 || m.lLastY != 0))
             {
                 if (onMouseMotion) onMouseMotion(static_cast<int>(m.lLastX), static_cast<int>(m.lLastY));
             }
@@ -244,7 +233,7 @@ LRESULT WindowWin32::handleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         return 0;
 
     case WM_MOVE:
-        if (mouseLocked && !IsIconic(hwnd)) clipCursorToClient();
+        if (mouseLook.isLocked() && !IsIconic(hwnd)) clipCursorToClient();
         break;
 
     case WM_CUSTOM_SET_TITLE:
@@ -259,9 +248,9 @@ LRESULT WindowWin32::handleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
 
     case WM_LBUTTONDOWN:
         // s rozhlizenim mysi prvni kliknuti kurzor zamkne a hre se nehlasi
-        if (mouseLookEnabled && !mouseLocked)
+        if (mouseLook.pressLeft())
         {
-            lockMouse();
+            captureCursor();
             return 0;
         }
         handleMouseButton(Core::MouseButton::Left, true, lParam);
@@ -309,14 +298,13 @@ LRESULT WindowWin32::handleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         }
         // zamceny kurzor se v jinem okne nesmi zamykat dal; pusteni ESC, ktery
         // zamek pustil, uz okno nedostane - jinak by polklo pristi ESC
-        unlockMouse();
-        escapeSwallowed = false;
+        if (mouseLook.loseFocus()) freeCursor();
         if (onFocusLost) onFocusLost();
         break; // dal do DefWindowProc
 
     case WM_SETFOCUS:
         // sevreni kurzoru mohl mezitim zrusit system (Ctrl+Alt+Del, UAC)
-        if (mouseLocked) clipCursorToClient();
+        if (mouseLook.isLocked()) clipCursorToClient();
         if (onFocusGained) onFocusGained();
         break; // dal do DefWindowProc
 
@@ -333,12 +321,12 @@ LRESULT WindowWin32::handleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
 
     case WM_SIZE:
     {
-        if (mouseLocked)
+        // minimalizovane okno nema kam kurzor sevrit
+        if (wParam == SIZE_MINIMIZED)
         {
-            // minimalizovane okno nema kam kurzor sevrit
-            if (wParam == SIZE_MINIMIZED) unlockMouse();
-            else clipCursorToClient();
+            if (mouseLook.release()) freeCursor();
         }
+        else if (mouseLook.isLocked()) clipCursorToClient();
         if (onResize)
         {
             uint32_t w = LOWORD(lParam);

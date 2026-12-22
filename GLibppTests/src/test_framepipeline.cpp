@@ -242,7 +242,8 @@ namespace {
             if (withLogic)
             {
                 logic = std::make_unique<GLibpp::Host::LogicPipeline<SlideGame>>(game, input, streaming, states);
-                GLibpp::Host::SetupContext context{ resources, W, H };
+                GLibpp::Assets::AssetLoader assets(resources, {}, {});
+                GLibpp::Host::SetupContext context{ resources, W, H, assets };
                 logic->start(context);
             }
             else

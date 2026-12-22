@@ -233,6 +233,12 @@
     <ClInclude Include="src\Engine\Assets\TextureFactory.h">
       <Filter>Zdrojové soubory\Engine\Assets</Filter>
     </ClInclude>
+    <ClInclude Include="src\Platform\Win32\ExecutableDirWin32.h">
+      <Filter>Zdrojové soubory\Platform\Win32</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Platform\Win32\MouseLook.h">
+      <Filter>Zdrojové soubory\Platform\Win32</Filter>
+    </ClInclude>
     <ClInclude Include="src\Platform\Win32\CommandLineWin32.h">
       <Filter>Zdrojové soubory\Platform\Win32</Filter>
     </ClInclude>
@@ -423,6 +429,9 @@
       <Filter>Zdrojové soubory\Engine\Geometry</Filter>
     </ClInclude>
     <ClInclude Include="src\Engine\Assets\IModelLoader.h">
+      <Filter>Zdrojové soubory\Engine\Assets</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Engine\Assets\AssetLoader.h">
       <Filter>Zdrojové soubory\Engine\Assets</Filter>
     </ClInclude>
     <ClInclude Include="src\Engine\Assets\ModelImporter.h">

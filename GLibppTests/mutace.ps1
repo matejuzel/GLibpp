@@ -70,6 +70,8 @@ $keyboard = "$core\Input\Keyboard\Keyboard.h"
 $mouse = "$core\Input\Mouse\Mouse.h"
 $objLoader = "GLibpp\src\Engine\Assets\ObjLoader.cpp"
 $glmesh = "GLibpp\src\Engine\Assets\GlmeshLoader.cpp"
+$assetLoader = "GLibpp\src\Engine\Assets\AssetLoader.h"
+$mouseLook = "GLibpp\src\Platform\Win32\MouseLook.h"
 $spsc = "GLibpp\src\Engine\Core\Datastruct\SpscQueue.h"
 $textureStreaming = "GLibpp\src\Engine\Render\TextureStreaming.h"
 $deviceContext = "GLibpp\src\Engine\Render\Backend\Common\DeviceContext.h"
@@ -1068,6 +1070,92 @@ $mutations = @(
 
     @{ Name = "mys: svisly posun se nepocita od predchoziho kroku"; File = $mouse; Edits = @(
         @{ Old = 'm_previousY = m_y;'
+           New = '' }) },
+
+    # nacitani ze souboru (Registr-5), zamek kurzoru (Test-14), diakritika v hlasenich (Chyba-25)
+    @{ Name = "nacitani: znacka slozky se nehlida"; File = $assetLoader; Edits = @(
+        @{ Old = 'is_regular_file(candidate / markerPath, ignored)'
+           New = 'is_directory(candidate, ignored)' }) },
+
+    @{ Name = "nacitani: hleda se jen v prvni slozce"; File = $assetLoader; Edits = @(
+        @{ Old = 'for (const auto& base : m_searchDirectories) candidates.push_back(base / wanted);'
+           New = 'candidates.push_back(m_searchDirectories.front() / wanted);' }) },
+
+    @{ Name = "nacitani: hlaska nerekne, kde se hledalo"; File = $assetLoader; Edits = @(
+        @{ Old = 'searched += "\n  " + text;'
+           New = '' }) },
+
+    @{ Name = "nacitani: slozky nad exe se neprohledaji"; File = $assetLoader; Edits = @(
+        @{ Old = 'level < 4 &&'
+           New = 'level < 1 &&' }) },
+
+    @{ Name = "nacitani: slozka nad pracovni se neprohleda"; File = $assetLoader; Edits = @(
+        @{ Old = 'add(workingDirectory.parent_path());'
+           New = '' }) },
+
+    @{ Name = "nacitani: exists prijme i slozku"; File = $assetLoader; Edits = @(
+        @{ Old = 'return std::filesystem::is_regular_file(resolve(file), ignored);'
+           New = 'return std::filesystem::exists(resolve(file), ignored);' }) },
+
+    @{ Name = "nacitani: tentyz soubor se nacte pokazde"; File = $assetLoader; Edits = @(
+        @{ Old = 'if (isValid(handle)) cache.insert_or_assign(path, handle);'
+           New = '' }) },
+
+    @{ Name = "nacitani: jinak zapsana cesta je jiny soubor"; File = $assetLoader; Edits = @(
+        @{ Old = 'return (m_root / Core::pathFromUtf8(file)).lexically_normal();'
+           New = 'return m_root / Core::pathFromUtf8(file);' }) },
+
+    @{ Name = "nacitani: vrati handle odebraneho meshe"; File = $assetLoader; Edits = @(
+        @{ Old = 'it != cache.end() && isValid(it->second)'
+           New = 'it != cache.end()' }) },
+
+    @{ Name = "nacitani: koren se nepouzije"; File = $assetLoader; Edits = @(
+        @{ Old = 'm_root = Core::pathFromUtf8(findDirectory(directory, marker));'
+           New = '(void)findDirectory(directory, marker);' }) },
+
+    @{ Name = "demo: kostel se nacte ze souboru sloupu"; File = $demoGame; Edits = @(
+        @{ Old = 'context.assets.mesh("models/kostel.obj")'
+           New = 'context.assets.mesh("models/sloup.obj")' }) },
+
+    @{ Name = "rozhlizeni: zamkne i bez zapnuti"; File = $mouseLook; Edits = @(
+        @{ Old = 'if (!m_enabled || m_locked) return false;'
+           New = 'if (m_locked) return false;' }) },
+
+    @{ Name = "rozhlizeni: kazde kliknuti se hre ztrati"; File = $mouseLook; Edits = @(
+        @{ Old = 'if (!m_enabled || m_locked) return false;'
+           New = 'if (!m_enabled) return false;' }) },
+
+    @{ Name = "rozhlizeni: hra dostane opakovani a pusteni ESC"; File = $mouseLook; Edits = @(
+        @{ Old = '                m_swallowing = true;'
+           New = '' }) },
+
+    @{ Name = "rozhlizeni: ESC se polyka i po pusteni"; File = $mouseLook; Edits = @(
+        @{ Old = 'if (!down) m_swallowing = false;'
+           New = '' }) },
+
+    @{ Name = "rozhlizeni: po ztrate fokusu se polkne pristi ESC"; File = $mouseLook; Edits = @(
+        @{ Old = '            m_swallowing = false;
+            return release();'
+           New = '            return release();' }) },
+
+    @{ Name = "rozhlizeni: ESC hru ukonci misto pusteni kurzoru"; File = $mouseLook; Edits = @(
+        @{ Old = 'if (down && m_locked) {'
+           New = 'if (!down && m_locked) {' }) },
+
+    @{ Name = "zapisovac: konzole dostane bajty UTF-8"; File = $logWriter; Edits = @(
+        @{ Old = 'if (WriteConsoleW(handle, wide, length, &written, nullptr)) return;'
+           New = '(void)wide; (void)length; (void)written;' }) },
+
+    @{ Name = "zapisovac: radek se prevadi z ANSI"; File = $logWriter; Edits = @(
+        @{ Old = 'CP_UTF8, 0, line.data()'
+           New = 'CP_ACP, 0, line.data()' }) },
+
+    @{ Name = "radek: orez vynecha i dokonceny znak UTF-8"; File = $logWriter; Edits = @(
+        @{ Old = 'return expected > length - start ? start : length;'
+           New = 'return expected >= length - start ? start : length;' }) },
+
+    @{ Name = "radek: orez rozsekne znak UTF-8"; File = $logWriter; Edits = @(
+        @{ Old = 'if (record.truncated) textLength = completeUtf8Length(record.text, textLength);'
            New = '' }) },
 
     # rozhlizeni mysi a kolecko (Funkce-14)

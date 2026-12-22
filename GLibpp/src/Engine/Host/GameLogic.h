@@ -1,5 +1,6 @@
 ﻿#pragma once
 
+#include "AssetLoader.h"
 #include "Input.h"
 #include "ResourceManager.h"
 #include "TextureStreaming.h"
@@ -9,8 +10,8 @@
 
 namespace GLibpp::Host {
 
-    // Co hra dostane, nez se rozbehne vykreslovani: kam registrovat assety a
-    // jak velke je okno. Plati jen behem Game::setup: po navratu z nej uz hra
+    // Co hra dostane, nez se rozbehne vykreslovani: kam registrovat assety,
+    // cim je nacist ze souboru a jak velke je okno. Plati jen behem Game::setup: po navratu z nej uz hra
     // do uloziste registrovat nesmi (prevezme ho vlakno vykreslovani a
     // zmrazi) a odkaz si nema schovavat.
     struct SetupContext {
@@ -19,6 +20,9 @@ namespace GLibpp::Host {
         // klientska plocha okna pri startu, v pixelech
         uint32_t width;
         uint32_t height;
+
+        // modely a textury ze souboru: cesta -> handle v resources
+        Assets::AssetLoader& assets;
     };
 
     // Jeden pevny krok logiky z pohledu hry.
@@ -68,7 +72,8 @@ namespace GLibpp::Host {
     //
     //   void setup(Host::SetupContext& context, State& initial)
     //     Jednou pred startem vykreslovani, na vlakne logiky: zaregistruje
-    //     assety (context.resources) a pripravi pocatecni stav. Ten se
+    //     assety (context.assets ze souboru, context.resources
+    //     vyrobene hrou) a pripravi pocatecni stav. Ten se
     //     publikuje jako prvni, s casem 0, jeste nez vykreslovani zacne
     //     cist - musi tedy uz nest platne handly.
     //

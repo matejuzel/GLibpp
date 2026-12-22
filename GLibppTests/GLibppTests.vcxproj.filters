@@ -35,6 +35,9 @@
     <ClCompile Include="src\test_objloader.cpp">
       <Filter>Zdrojové soubory</Filter>
     </ClCompile>
+    <ClCompile Include="src\test_assetloader.cpp">
+      <Filter>Zdrojové soubory</Filter>
+    </ClCompile>
     <ClCompile Include="src\test_glmesh.cpp">
       <Filter>Zdrojové soubory</Filter>
     </ClCompile>

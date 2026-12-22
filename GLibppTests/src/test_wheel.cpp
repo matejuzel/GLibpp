@@ -723,7 +723,8 @@ namespace {
         Core::LogicSnapshotBuffer<WheelState> states;
         WheelGame game;
         Assets::ResourceManager resources;
-        Host::SetupContext context{ resources, 1, 1 };
+        Assets::AssetLoader assets(resources, {}, {});
+        Host::SetupContext context{ resources, 1, 1, assets };
         Render::TextureStreaming streaming{ resources, {} };
         Host::LogicPipeline<WheelGame> logic{ game, input, streaming, states };
         logic.start(context);

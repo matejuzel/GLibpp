@@ -11,7 +11,9 @@
 #include "MonitorSelect.h"
 #include "OwnedThread.h"
 
+#include "AssetLoader.h"
 #include "ControllerDirectInput.h"
+#include "ExecutableDirWin32.h"
 #include "Input.h"
 #include "Keymap.h"
 #include "Log.h"
@@ -26,10 +28,12 @@
 
 #include <cstdint>
 #include <exception>
+#include <filesystem>
 #include <memory>
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <system_error>
 #include <thread>
 #include <atomic>
 #include <chrono>
@@ -435,8 +439,16 @@ namespace GLibpp::Host {
 
                 // hra pripravi assety a pocatecni stav; ten je venku driv,
                 // nez render vlakno zacne cist
-                SetupContext setupContext{ resources, window.getClientWidth(), window.getClientHeight() };
-                logic.start(setupContext);
+                {
+                    // nacitani ze souboru zije jen po dobu setup
+                    std::error_code ignored;   // nedostupna pracovni slozka start nezastavi (prazdna cesta), hleda se u exe
+                    const std::filesystem::path workingDirectory = std::filesystem::current_path(ignored);
+                    Assets::AssetLoader assetLoader(resources,
+                        [](const std::string& path) { return Platform::ImageLoaderWin32::Load(path); },
+                        Assets::AssetLoader::defaultSearchDirectories(workingDirectory, Platform::executableDirectory()));
+                    SetupContext setupContext{ resources, window.getClientWidth(), window.getClientHeight(), assetLoader };
+                    logic.start(setupContext);
+                }
 
                 // Vykreslovani zije cele na svem vlakne: Renderer (zarizeni,
                 // targety) tam vznikne, nahraje si assety, kresli a nakonec
