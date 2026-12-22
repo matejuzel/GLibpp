@@ -1,5 +1,5 @@
 ﻿// MeshFactory: degenerovane vstupy, integrita index bufferu a orientace
-// trojuhelniku (konvence z Mesh.h, backlog Chyba-8).
+// trojuhelniku (konvence z MeshData.h, backlog Chyba-8).
 //
 // Pozn.: chyba 7 z docs/analyzy/2026-08-07-codebase.md se nedala "nejdriv otestovat a pak opravit" -
 // pri size == 0 podteklo "size - 1" na 4 miliardy iteraci, takze test by se zasekl
@@ -13,16 +13,16 @@
 
 #include "TestRunner.h"
 
-using GLibpp::Geometry::Mesh;
+using GLibpp::Geometry::MeshData;
 using GLibpp::Geometry::MeshFactory;
 
 namespace {
 
     // Rasterizer smi predpokladat, ze indexy miri do vertex bufferu a jdou po trojicich
-    void checkMeshIntegrity(const Mesh& msh, const std::string& label)
+    void checkMeshIntegrity(const MeshData& msh, const std::string& label)
     {
-        const size_t vertexCount = msh.getVertexBuffer().size();
-        const auto& indices = msh.getIndexBuffer();
+        const size_t vertexCount = msh.positions.size();
+        const auto& indices = msh.indices;
 
         GLibppTests::check(indices.size() % 3 == 0,
             label + ": index buffer je nasobek 3 (ma " + std::to_string(indices.size()) + ")");
@@ -36,7 +36,7 @@ namespace {
     }
 
     // ---- orientace trojuhelniku ----
-    // Konvence (Mesh.h): lic je tam, kam miri normala (B - A) x (C - A).
+    // Konvence (MeshData.h): lic je tam, kam miri normala (B - A) x (C - A).
 
     struct Facing {
         size_t front = 0;       // normala miri pozadovanym smerem
@@ -45,11 +45,11 @@ namespace {
     };
 
     // Uzavrene konvexni teleso: lic kazdeho trojuhelniku ma mirit od stredu.
-    Facing facingAwayFrom(const Mesh& msh, float cx, float cy, float cz)
+    Facing facingAwayFrom(const MeshData& msh, float cx, float cy, float cz)
     {
         Facing f;
-        const auto& v = msh.getVertexBuffer();
-        const auto& idx = msh.getIndexBuffer();
+        const auto& v = msh.positions;
+        const auto& idx = msh.indices;
 
         for (size_t i = 0; i + 2 < idx.size(); i += 3)
         {
@@ -80,11 +80,11 @@ namespace {
     }
 
     // Plochy utvar v rovine XY (i vyskova mapa nad ni): lic ma mirit k +Z.
-    Facing facingPlusZ(const Mesh& msh)
+    Facing facingPlusZ(const MeshData& msh)
     {
         Facing f;
-        const auto& v = msh.getVertexBuffer();
-        const auto& idx = msh.getIndexBuffer();
+        const auto& v = msh.positions;
+        const auto& idx = msh.indices;
 
         for (size_t i = 0; i + 2 < idx.size(); i += 3)
         {
@@ -106,14 +106,14 @@ namespace {
             + ", degenerovanych " + std::to_string(f.degenerate);
     }
 
-    void checkOutward(const Mesh& msh, const std::string& label)
+    void checkOutward(const MeshData& msh, const std::string& label)
     {
         const Facing f = facingAwayFrom(msh, 0.0f, 0.0f, 0.0f);
         GLibppTests::check(f.front > 0 && f.back == 0,
             label + ": vsechny trojuhelniky maji lic ven (" + facingText(f) + ")");
     }
 
-    void checkFacesPlusZ(const Mesh& msh, const std::string& label)
+    void checkFacesPlusZ(const MeshData& msh, const std::string& label)
     {
         const Facing f = facingPlusZ(msh);
         GLibppTests::check(f.front > 0 && f.back == 0 && f.degenerate == 0,
@@ -141,23 +141,23 @@ namespace {
         checkFacesPlusZ(MeshFactory::CreateGridHeightmap(9, 2.0f, 3.0f, 1234u, 1.0f),
             "CreateGridHeightmap(9)");
 
-        // co slibuji komentare u Mesh::applyTransformation a Mesh::flipFaces
+        // co slibuji komentare u MeshData::applyTransformation a MeshData::flipFaces
         {
-            Mesh moved = MeshFactory::CreateCube(2.0f);
+            MeshData moved = MeshFactory::CreateCube(2.0f);
             moved.applyTransformation(Mtx4::Translation(5.0f, -3.0f, 2.0f) * Mtx4::RotationX(0.9f) * Mtx4::Scaling(2.0f, 0.5f, 3.0f));
             const Facing f = facingAwayFrom(moved, 5.0f, -3.0f, 2.0f);
             check(f.front == 12 && f.back == 0,
                 "orientace: rotace, posun a kladne meritko lic nemeni (" + facingText(f) + ")");
         }
         {
-            Mesh flipped = MeshFactory::CreateCube(2.0f);
+            MeshData flipped = MeshFactory::CreateCube(2.0f);
             flipped.flipFaces();
             const Facing f = facingAwayFrom(flipped, 0.0f, 0.0f, 0.0f);
             check(f.front == 0 && f.back == 12,
                 "orientace: flipFaces prohodi lic a rub vsech trojuhelniku (" + facingText(f) + ")");
         }
         {
-            Mesh mirrored = MeshFactory::CreateCube(2.0f);
+            MeshData mirrored = MeshFactory::CreateCube(2.0f);
             mirrored.applyTransformation(Mtx4::Scaling(-1.0f, 1.0f, 1.0f));
             const Facing f = facingAwayFrom(mirrored, 0.0f, 0.0f, 0.0f);
             check(f.front == 0 && f.back == 12,
@@ -177,30 +177,30 @@ namespace GLibppTests {
         section("MeshFactory - degenerovane vstupy");
 
         // Kdyby chybela ochrana, tyhle dva radky se nedobehnou (OOM smycka)
-        const Mesh emptyWave = MeshFactory::CreateGridWave(0, 0.2f, 0.0f, 0.05f);
-        check(emptyWave.getVertexBuffer().empty() && emptyWave.getIndexBuffer().empty(),
+        const MeshData emptyWave = MeshFactory::CreateGridWave(0, 0.2f, 0.0f, 0.05f);
+        check(emptyWave.positions.empty() && emptyWave.indices.empty(),
             "CreateGridWave(0) vraci prazdny mesh a nezasekne se");
 
-        const Mesh emptyGrid = MeshFactory::CreateGrid(0, 0.0f);
-        check(emptyGrid.getVertexBuffer().empty() && emptyGrid.getIndexBuffer().empty(),
+        const MeshData emptyGrid = MeshFactory::CreateGrid(0, 0.0f);
+        check(emptyGrid.positions.empty() && emptyGrid.indices.empty(),
             "CreateGrid(0) vraci prazdny mesh a nezasekne se");
 
-        const Mesh onePointGrid = MeshFactory::CreateGrid(1, 0.0f);
-        check(onePointGrid.getIndexBuffer().empty(),
+        const MeshData onePointGrid = MeshFactory::CreateGrid(1, 0.0f);
+        check(onePointGrid.indices.empty(),
             "CreateGrid(1) nema co triangulovat");
 
-        const Mesh degenerateCylinder = MeshFactory::CreateCylinder(1.0f, 1.0f, 0);
-        check(degenerateCylinder.getVertexBuffer().empty(),
+        const MeshData degenerateCylinder = MeshFactory::CreateCylinder(1.0f, 1.0f, 0);
+        check(degenerateCylinder.positions.empty(),
             "CreateCylinder(segments = 0) vraci prazdny mesh");
 
         section("MeshFactory - rozmery a integrita");
 
         // 4x4 vrcholy = 3x3 quadu = 18 trojuhelniku = 54 indexu
-        const Mesh wave4 = MeshFactory::CreateGridWave(4, 0.2f, 0.0f, 0.05f);
-        check(wave4.getVertexBuffer().size() == 16,
-            "CreateGridWave(4) ma 16 vrcholu (ma " + std::to_string(wave4.getVertexBuffer().size()) + ")");
-        check(wave4.getIndexBuffer().size() == 54,
-            "CreateGridWave(4) ma 54 indexu (ma " + std::to_string(wave4.getIndexBuffer().size()) + ")");
+        const MeshData wave4 = MeshFactory::CreateGridWave(4, 0.2f, 0.0f, 0.05f);
+        check(wave4.positions.size() == 16,
+            "CreateGridWave(4) ma 16 vrcholu (ma " + std::to_string(wave4.positions.size()) + ")");
+        check(wave4.indices.size() == 54,
+            "CreateGridWave(4) ma 54 indexu (ma " + std::to_string(wave4.indices.size()) + ")");
 
         checkMeshIntegrity(wave4, "CreateGridWave(4)");
         checkMeshIntegrity(MeshFactory::CreateCube(1.0f), "CreateCube");
@@ -211,19 +211,19 @@ namespace GLibppTests {
         section("MeshFactory - UpdateGridWave");
 
         // in-place update nesmi menit velikosti a pri nesouhlasnem size nesmi nic delat
-        Mesh wave = MeshFactory::CreateGridWave(8, 0.2f, 0.0f, 0.05f);
-        const size_t vertexCountBefore = wave.getVertexBuffer().size();
-        const float zBefore = wave.getVertexBuffer()[10].z;
+        MeshData wave = MeshFactory::CreateGridWave(8, 0.2f, 0.0f, 0.05f);
+        const size_t vertexCountBefore = wave.positions.size();
+        const float zBefore = wave.positions[10].z;
 
         MeshFactory::UpdateGridWave(wave, 8, 0.2f, 3.0f, 0.05f);
-        check(wave.getVertexBuffer().size() == vertexCountBefore,
+        check(wave.positions.size() == vertexCountBefore,
             "UpdateGridWave nemeni velikost vertex bufferu");
-        check(!nearlyEqual(wave.getVertexBuffer()[10].z, zBefore),
+        check(!nearlyEqual(wave.positions[10].z, zBefore),
             "UpdateGridWave se spravnym size zmeni vysku vlny");
 
-        const float zAfter = wave.getVertexBuffer()[10].z;
+        const float zAfter = wave.positions[10].z;
         MeshFactory::UpdateGridWave(wave, 9, 0.2f, 6.0f, 0.05f); // nesouhlasny size
-        check(nearlyEqual(wave.getVertexBuffer()[10].z, zAfter),
+        check(nearlyEqual(wave.positions[10].z, zAfter),
             "UpdateGridWave s nesouhlasnym size mesh nechava byt");
     }
 

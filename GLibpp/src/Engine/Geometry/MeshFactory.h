@@ -1,11 +1,11 @@
 ﻿#pragma once
 #include <functional>
 
-#include "Mesh.h"
+#include "MeshData.h"
 
 namespace GLibpp::Geometry {
 
-// Zakladni primitiva. Vsechna dodrzuji konvenci orientace z Mesh.h: uzavrena
+// Zakladni primitiva. Vsechna dodrzuji konvenci orientace z MeshData.h: uzavrena
 // telesa (krychle, koule, valec, icosan, icosphere) maji lic ven, ploche
 // utvary v rovine XY (quad, ram, trojuhelnik, mrizky, teren) licem k +Z.
 // Hlida to test_meshfactory.cpp.
@@ -23,57 +23,57 @@ public:
 
 	// Ctverec o strane size v rovine XY, licem k +Z, 4 vrcholy a 2
 	// trojuhelniky. UV pokryva celou texturu jednou, v = 0 nahore (+Y).
-	static Mesh CreateQuad(float size = 1.0f);
+	static MeshData CreateQuad(float size = 1.0f);
 
 	// ram kolem quadu: prstenec ze 4 tenkych pasu v XY rovine (8 vrcholu,
 	// 8 trojuhelniku); vnitrni hrana = size - 2*thickness, vnejsi = size
-	static Mesh CreateQuadFrame(float size = 1.0f, float thickness = 0.05f);
+	static MeshData CreateQuadFrame(float size = 1.0f, float thickness = 0.05f);
 
 	// Rovnostranny trojuhelnik o strane size v rovine XY, licem k +Z,
 	// teziste v pocatku, spicka nahore (+Y).
-	static Mesh CreateTriangle(float size = 1.0f);
+	static MeshData CreateTriangle(float size = 1.0f);
 
 	// Krychle o hrane side: 8 sdilenych vrcholu, 12 trojuhelniku.
-	static Mesh CreateCube(float side = 1.0f);
+	static MeshData CreateCube(float side = 1.0f);
 
 	// UV koule (poledniky a rovnobezky): segments rovnobezkovych pasu i
 	// poledniku, poly na +Y a -Y. Vrcholy na sevu a polech jsou zdvojene
 	// (u polu vznikaji degenerovane trojuhelniky). segments < 3 = prazdny mesh.
-	static Mesh CreateSphere(float radius = 1.0f, uint32_t segments = 16);
+	static MeshData CreateSphere(float radius = 1.0f, uint32_t segments = 16);
 
 	// Valec s osou Y od -height/2 do +height/2, s podstavami (stredovy
 	// vrchol kazde podstavy). Vrcholy hran jsou sdilene mezi plastem a
 	// podstavou. segments < 3 = prazdny mesh.
-	static Mesh CreateCylinder(float radius = 1.0f, float height = 1.0f, uint32_t segments = 16);
+	static MeshData CreateCylinder(float radius = 1.0f, float height = 1.0f, uint32_t segments = 16);
 
 	// Pravidelny dvacetisten (ikosaedr) vepsany do koule o polomeru radius:
 	// 12 vrcholu, 20 trojuhelniku.
-	static Mesh CreateIcosan(float radius = 1.0f);
+	static MeshData CreateIcosan(float radius = 1.0f);
 
 	// Ikosaedr subdivisions-krat rozdeleny (MeshModifier::Subdivide) a
 	// vrcholy posunute na kouli: 20 * 4^subdivisions trojuhelniku, pocet
 	// roste rychle (7 = 327 680). 0 = CreateIcosan.
-	static Mesh CreateIcosphere(float radius = 1.0f, uint32_t subdivisions = 1);
+	static MeshData CreateIcosphere(float radius = 1.0f, uint32_t subdivisions = 1);
 
 	// Mrizka size x size vrcholu s rozestupem 1 v rovine XY od (0, 0) do
 	// (size-1, size-1), licem k +Z, bez UV. distort > 0 nahodne posune
 	// vrcholy v X a Y az o +-distort/2 - z rand() volajiciho vlakna (v MSVC
 	// CRT ma kazde vlakno svuj stav, nove zacina se seedem 1), takze
 	// vysledek zavisi na tom, kdo a kdy vola. size < 2 = prazdny mesh.
-	static Mesh CreateGrid(uint32_t size = 1, float distort = 0.0f);
+	static MeshData CreateGrid(uint32_t size = 1, float distort = 0.0f);
 
 	// Mrizka jako CreateGrid (bez rozhozeni) s radialni vlnou ve vysce:
 	// z = waveHeight * sin(vzdalenost od stredu - time * speed). UV pokryva
 	// texturu jednou, ale v roste s +Y - proti CreateQuad je textura svisle
 	// prevracena. size < 2 = prazdny mesh.
-	static Mesh CreateGridWave(uint32_t size = 1, float waveHeight = 0.5f, float time = 0.0f, float speed = 1.0f);
+	static MeshData CreateGridWave(uint32_t size = 1, float waveHeight = 0.5f, float time = 0.0f, float speed = 1.0f);
 
 	// Prepocita na miste vysku vlny meshe z CreateGridWave, bez alokaci.
 	// size musi byt tataz jako pri vytvoreni; mesh s jinym poctem vrcholu
 	// nez size*size se tise nezmeni. Data sdileneho meshe meni jen
 	// vlastnik dat (u registrovaneho meshe render vlakno, viz
 	// ResourceManager::meshGetDynamic).
-	static void UpdateGridWave(Mesh& msh, uint32_t size, float waveHeight, float time, float speed);
+	static void UpdateGridWave(MeshData& msh, uint32_t size, float waveHeight, float time, float speed);
 
 	// Staticky teren: frakralni (hodnotovy) sum do vysky mrizky. size*size
 	// vrcholu v mesh prostoru (x, y = plocha, z = vyska), 6*(size-1)^2 indexu a UV.
@@ -91,7 +91,7 @@ public:
 	// uvRepeat = kolik svetovych jednotek pripada na jedno zopakovani textury;
 	// UV zamerne prerustaji pres 1 (samplery wrapuji, viz ShaderTextured),
 	// jinak by se jedna textura roztahla pres cely teren.
-	static Mesh CreateGridHeightmap(uint32_t size, float spacing, float amplitude, uint32_t seed,
+	static MeshData CreateGridHeightmap(uint32_t size, float spacing, float amplitude, uint32_t seed,
 	                                float uvRepeat = 16.0f,
 	                                const std::function<float(float x, float y)>& heightScale = {});
 

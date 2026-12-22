@@ -84,7 +84,8 @@ foreach ($h in $headers) {
           "// hlavicka nesmi zanechat makra min/max (<windows.h> bez NOMINMAX)`r`n" +
           "inline int glib_minmax_probe() { return std::max(1, 2) + std::min(1, 2); }`r`n"
     [System.IO.File]::WriteAllText($cpp, $tu, $utf8Bom)
-    $level = if ($h.Dir -match 'Backend\\CUDA$') { $optionsCuda } else { $options }
+    # HostBackends.h s toolkitem hlavicky CUDA vklada
+    $level = if ($h.Dir -match 'Backend\\CUDA$' -or ($hasCuda -and $h.Name -eq 'HostBackends.h')) { $optionsCuda } else { $options }
     [void]$bat.AppendLine("cl $level $defines /c $include /Fo`"$outDir\$stem.obj`" `"$cpp`" > `"$outDir\$stem.log`" 2>&1")
 }
 $batPath = Join-Path $outDir "preklad.bat"

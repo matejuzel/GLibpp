@@ -19,7 +19,7 @@
 #include "ReferenceImage.h"   // detail::repoRoot - pracovni soubory jdou do work/
 
 using GLibpp::Assets::GlmeshLoader;
-using GLibpp::Geometry::Mesh;
+using GLibpp::Geometry::MeshData;
 using GLibppTests::check;
 
 namespace {
@@ -74,10 +74,10 @@ namespace {
     void testValid()
     {
         const Builder b = quad(true);
-        const Mesh m = GlmeshLoader::LoadFromBytes(b.bytes.data(), b.bytes.size());
-        const auto& v = m.getVertexBuffer();
-        const auto& ix = m.getIndexBuffer();
-        const auto& uv = m.getUVBuffer();
+        const MeshData m = GlmeshLoader::LoadFromBytes(b.bytes.data(), b.bytes.size());
+        const auto& v = m.positions;
+        const auto& ix = m.indices;
+        const auto& uv = m.uvs;
         check(v.size() == 4 && ix.size() == 6 && uv.size() == 8, "glmesh: 4 vrcholy, 6 indexu, 8 hodnot UV");
         check(v[2].x == 2.0f && v[2].y == 3.0f && v[2].z == 0.0f && v[3].z == -1.5f && v[3].w == 1.0f,
             "glmesh: pozice presne ze souboru, w = 1");
@@ -87,8 +87,8 @@ namespace {
             "glmesh: UV beze zmeny (konvence Meshe, v se neotaci)");
 
         const Builder n = quad(false);
-        const Mesh m2 = GlmeshLoader::LoadFromBytes(n.bytes.data(), n.bytes.size());
-        check(m2.getVertexBuffer().size() == 4 && m2.getUVBuffer().empty(), "glmesh: bez priznaku UV je Mesh bez UV");
+        const MeshData m2 = GlmeshLoader::LoadFromBytes(n.bytes.data(), n.bytes.size());
+        check(m2.positions.size() == 4 && m2.uvs.empty(), "glmesh: bez priznaku UV je MeshData bez UV");
     }
 
     void testRejects()
@@ -190,9 +190,9 @@ namespace {
         }
         bool loaded = false;
         try {
-            const Mesh m = GLibpp::Assets::ModelImporter().load(good.string()).mesh;
-            loaded = m.getVertexBuffer().size() == 4 && m.getIndexBuffer().size() == 6 && m.getUVBuffer().size() == 8
-                && m.getVertexBuffer()[3].z == -1.5f;
+            const MeshData m = GLibpp::Assets::ModelImporter().load(good.string()).mesh;
+            loaded = m.positions.size() == 4 && m.indices.size() == 6 && m.uvs.size() == 8
+                && m.positions[3].z == -1.5f;
         }
         catch (const std::exception&) {}
         check(loaded, "glmesh: soubor z disku se nacte pres ModelImporter");
@@ -202,7 +202,7 @@ namespace {
             const std::string utf8Path = GLibpp::Core::pathToUtf8(dir) + "/\xC4\x8Dtverec.glmesh"; // "čtverec.glmesh"
             std::filesystem::copy_file(good, GLibpp::Core::pathFromUtf8(utf8Path), std::filesystem::copy_options::overwrite_existing, ec);
             bool utf8Loaded = false;
-            try { utf8Loaded = GLibpp::Assets::ModelImporter().load(utf8Path).mesh.getVertexBuffer().size() == 4; }
+            try { utf8Loaded = GLibpp::Assets::ModelImporter().load(utf8Path).mesh.positions.size() == 4; }
             catch (const std::exception&) {}
             check(utf8Loaded, "glmesh: soubor s diakritikou v ceste (UTF-8) se nacte");
         }

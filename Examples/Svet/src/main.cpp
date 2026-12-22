@@ -208,7 +208,7 @@ namespace {
                     throw std::runtime_error("Svet: " + listPath + " ma neplatny radek: " + line);
 
                 Piece p;
-                Geometry::Mesh mesh = importer.load(dataDir + "/" + meshName).mesh;
+                Geometry::MeshData mesh = importer.load(dataDir + "/" + meshName).mesh;
                 const Assets::MeshHandle mh = context.resources.meshRegister(std::move(mesh));
                 // barvu instance pouzije shader jen u kusu bez textury
                 p.instance = context.resources.meshInstanceRegister(mh, Mtx4::Identity(), Render::Color(180, 180, 180), false);

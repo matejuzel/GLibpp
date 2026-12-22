@@ -12,7 +12,7 @@
 #include "Mathematics.h"
 #include "Mtx4.h"
 #include "Vec4.h"
-#include "Mesh.h"
+#include "MeshData.h"
 #include "MeshFactory.h"
 #include "ModelImporter.h"
 #include "ImageLoaderWin32.h"

@@ -99,7 +99,7 @@ struct Mtx4 {
     static Mtx4 Identity();
     // posun o (x, y, z) - v poslednim sloupci
     static Mtx4 Translation(float x, float y, float z);
-    // meritko po osach; zaporne zrcadli (prohodi lic a rub, Mesh.h)
+    // meritko po osach; zaporne zrcadli (prohodi lic a rub, MeshData.h)
     static Mtx4 Scaling(float x, float y, float z);
     static Mtx4 Scaling(float factor);
     // Otoceni o uhel a v RADIANECH kolem osy X / Y / Z (pravidlo prave ruky).

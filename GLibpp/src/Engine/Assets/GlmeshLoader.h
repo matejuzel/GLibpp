@@ -24,7 +24,7 @@ namespace GLibpp::Assets {
 	//              uint32    indexy, I krat, po trojicich (trojuhelniky)
 	// Soubor konci presne za indexy.
 	//
-	// Kontrakt: Mesh ma presne V vrcholu (w = 1), I indexu v poradi ze
+	// Kontrakt: MeshData ma presne V vrcholu (w = 1), I indexu v poradi ze
 	// souboru a s priznakem UV i 2V hodnot UV. Odmitne (std::runtime_error s
 	// popisem a u load i s cestou - chyba prostredi pri startu, loading patri
 	// do setup): spatnou magii, jinou verzi, nezname priznaky, nulovy pocet
@@ -47,7 +47,7 @@ namespace GLibpp::Assets {
 		ModelData load(const std::string& path) const override;
 
 		// overeni a prevod primo z bajtu (testy)
-		static Geometry::Mesh LoadFromBytes(const uint8_t* data, size_t size);
+		static Geometry::MeshData LoadFromBytes(const uint8_t* data, size_t size);
 	};
 
 }

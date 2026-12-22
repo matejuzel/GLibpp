@@ -244,7 +244,7 @@ namespace GLibpp::Render {
         }
 
         // spolecne rasterizacni jadro - geometrie prichazi jako pointer + pocet
-        // (bud primo kanonicky Mesh, nebo range z residency poli);
+        // (range z residency poli, indexy overene pri nahrani);
         // uvs = 2 floaty na vrchol (nuly u meshu bez UV)
         void rasterizeMesh(const Context& ctx, const Vec4* positions, size_t vertexCount,
                            const float* uvs,
@@ -424,17 +424,12 @@ namespace GLibpp::Render {
             uint64_t statSubmitted = 0;
             uint64_t statDrawn = 0;
 
+            // indexy jsou platne: overene pri nahrani (DeviceBase::meshRegister)
             for (size_t i = 0; i + 2 < indexCount; i += 3)
             {
                 uint32_t ia = indices[i];
                 uint32_t ibb = indices[i + 1];
                 uint32_t ic = indices[i + 2];
-
-                // ochrana proti vadnym indexum (napr. z pokazeneho .obj):
-                // scratch buffery jen rostou, takze index mimo rozsah by cetl
-                // stale hodnoty drive kresleneho meshe = ticha vizualni korupce
-                if (ia >= vertexCount || ibb >= vertexCount || ic >= vertexCount)
-                    continue;
 
                 ++statSubmitted;
 
@@ -788,10 +783,10 @@ namespace GLibpp::Render {
 
         // upload geometrie do residency poli - vola se z upload walku na zacatku runLoop
         // (pri startu; kdyz dojde pamet, vyjimka projde ven)
-        void meshRegisterImpl(Assets::MeshHandle h, const Geometry::Mesh& mesh)
+        void meshRegisterImpl(Assets::MeshHandle h, const Geometry::MeshData& mesh)
         {
-            const auto& vb = mesh.getVertexBuffer();
-            const auto& ib = mesh.getIndexBuffer();
+            const auto& vb = mesh.positions;
+            const auto& ib = mesh.indices;
 
             if (registry.meshRanges.size() <= h.index)
                 registry.meshRanges.resize(h.index + 1);
@@ -809,7 +804,7 @@ namespace GLibpp::Render {
 
             // UV residency drzi stejne offsety jako pozice (2 floaty na vrchol);
             // mesh bez UV dostane nuly, aby rasterizace nemusela vetvit
-            const auto& uv = mesh.getUVBuffer();
+            const auto& uv = mesh.uvs;
             if (uv.size() == vb.size() * 2)
                 registry.meshUVs.insert(registry.meshUVs.end(), uv.begin(), uv.end());
             else
@@ -820,20 +815,18 @@ namespace GLibpp::Render {
 
         // re-upload dat po mutaci kanonickeho meshe (dynamicke meshe - GridWave)
         // velikosti se menit nesmi - range je v polich pevne dany
-        void meshUpdateImpl(Assets::MeshHandle h, const Geometry::Mesh& mesh) noexcept
+        void meshUpdateImpl(Assets::MeshHandle h, const Geometry::MeshData& mesh) noexcept
         {
             if (h.index >= registry.meshRanges.size()) return;
             const MeshRangeDIB& range = registry.meshRanges[h.index];
             if (!range.valid || range.generation != h.generation) return;
 
-            const auto& vb = mesh.getVertexBuffer();
-            const auto& ib = mesh.getIndexBuffer();
-            if (vb.size() != range.vertexCount || ib.size() != range.indexCount) return;
+            const auto& vb = mesh.positions;
+            if (vb.size() != range.vertexCount) return;
 
             std::copy(vb.begin(), vb.end(), registry.meshPositions.begin() + range.vertexOffset);
-            std::copy(ib.begin(), ib.end(), registry.meshIndices.begin() + range.indexOffset);
 
-            const auto& uv = mesh.getUVBuffer();
+            const auto& uv = mesh.uvs;
             if (uv.size() == vb.size() * 2)
                 std::copy(uv.begin(), uv.end(), registry.meshUVs.begin() + size_t(range.vertexOffset) * 2);
         }

@@ -192,7 +192,7 @@ namespace GLibpp::Render {
         float u2, v2, invW2;
 
         // plocha normala trojuhelniku ve view space (dodava ji geometricka
-        // faze v rasterizeMesh; per-vertex normaly prijdou az s atributem v Mesh)
+        // faze v rasterizeMesh; per-vertex normaly prijdou az s atributem v MeshData)
         float nx, ny, nz;
 
         Color color;        // zakladni barva instance

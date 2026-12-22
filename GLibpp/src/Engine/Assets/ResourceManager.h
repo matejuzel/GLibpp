@@ -1,6 +1,6 @@
 ﻿#pragma once
 
-#include "Mesh.h"
+#include "MeshData.h"
 #include "MeshInstance.h"
 #include "Bounds.h"
 #include "ResourceHandles.h"
@@ -34,7 +34,7 @@ namespace GLibpp::Assets {
     //
     // Porusene volani je chyba programatora (Core/Contract.h, backlog
     // Stabilita-6): registrace nebo odebrani po freeze(), instance neplatneho
-    // meshe, neplatna data textury. V Debug ji zastavi assert; v Release se
+    // meshe, neplatna data meshe nebo textury. V Debug ji zastavi assert; v Release se
     // volani preskoci (registrace vrati neplatny handle, uloziste se nezmeni)
     // a kazdy druh se jednou nahlasi (Core::Log). Priznak freeze je atomicky:
     // registrace, ktera uz freeze vidi, se odmitne bez souberu (registr se
@@ -53,11 +53,14 @@ namespace GLibpp::Assets {
     // pres *IsValid driv, nez getter zavola.
     struct ResourceManager {
 
+        // Data musi byt platna (MeshData::isValid) - overi se tady, jednou, a
+        // vykreslovani na to spoleha. Neplatna = chyba programatora (viz uvod).
         // vraci handle okamzite; volajici nesmi predpokladat synchronni rezidenci dat v backendu
-        MeshHandle meshRegister(Geometry::Mesh mesh)
+        MeshHandle meshRegister(Geometry::MeshData mesh)
         {
             if (rejected(isFrozen(), Misuse::AfterFreeze, "meshRegister")) return MESH_HANDLE_INVALID;
-            const Geometry::MeshBounds bounds = Geometry::computeBounds(mesh.getVertexBuffer());
+            if (rejected(!mesh.isValid(), Misuse::InvalidMeshData, "meshRegister")) return MESH_HANDLE_INVALID;
+            const Geometry::MeshBounds bounds = Geometry::computeBounds(mesh.positions);
             const MeshHandle h = meshes.add(std::move(mesh));
             if (meshBoundsByIndex.size() <= h.index) meshBoundsByIndex.resize(size_t(h.index) + 1);
             meshBoundsByIndex[h.index] = bounds;
@@ -76,16 +79,18 @@ namespace GLibpp::Assets {
 
         // Kanonicka data meshe; handle musi byt platny (viz uvod tridy).
         // Odkaz plati, dokud mesh nikdo neodebere (meshRemove pred freeze).
-        const Geometry::Mesh& meshGet(MeshHandle h) const
+        const Geometry::MeshData& meshGet(MeshHandle h) const
         {
             return meshes.get(h);
         }
 
         // mutable pristup pro dynamicke meshe (napr. GridWave) - jen render vlakno,
         // in-place mutace dat bez alokaci; po zmene je nutne notifikovat backend (device.meshUpdate)
+        // Menit se smi jen hodnoty vrcholu (positions, uvs), ne pocty ani indexy:
+        // ty se overily pri registraci a backend si je z meshUpdate nebere.
         // Obalka takoveho meshe prestane platit - mesh se od te chvile nikdy
         // neodrezava (meshBounds).
-        Geometry::Mesh& meshGetDynamic(MeshHandle h)
+        Geometry::MeshData& meshGetDynamic(MeshHandle h)
         {
             if (h.index < meshBoundsByIndex.size()) meshBoundsByIndex[h.index].bounded = false;
             return meshes.get(h);
@@ -124,7 +129,7 @@ namespace GLibpp::Assets {
         }
 
         // Instance (mesh, lokalni transformace, barva, dratovy rezim); handle
-        // musi byt platny (viz uvod tridy). Mesh, na ktery instance ukazuje,
+        // musi byt platny (viz uvod tridy). MeshData, na ktery instance ukazuje,
         // uz platny byt nemusi (meshRemove, Stabilita-9).
         const Geometry::MeshInstance& meshInstanceGet(MeshInstanceHandle h) const
         {
@@ -245,7 +250,7 @@ namespace GLibpp::Assets {
 
     private:
 
-        enum class Misuse : uint32_t { AfterFreeze, InstanceOfInvalidMesh, InvalidTextureData, InvalidFallback, InvalidTexture };
+        enum class Misuse : uint32_t { AfterFreeze, InstanceOfInvalidMesh, InvalidTextureData, InvalidFallback, InvalidTexture, InvalidMeshData };
 
         bool isFrozen() const noexcept
         {
@@ -264,6 +269,7 @@ namespace GLibpp::Assets {
                 "neplatna data textury",
                 "nahradni textura streamovaneho mista neni platna nedynamicka textura",
                 "neplatny handle textury",
+                "neplatna data meshe (index mimo vrcholy, pocet indexu neni nasobek tri, nebo spatny pocet UV)",
             };
             const uint32_t bit = 1u << static_cast<uint32_t>(kind);
             if ((reported.fetch_or(bit, std::memory_order_relaxed) & bit) == 0) {
@@ -274,7 +280,7 @@ namespace GLibpp::Assets {
             return true;
         }
 
-        Core::StableRegistry<Geometry::Mesh> meshes;
+        Core::StableRegistry<Geometry::MeshData> meshes;
         std::vector<Geometry::MeshBounds> meshBoundsByIndex;   // podle indexu handlu meshe
         Core::StableRegistry<Geometry::MeshInstance> instances;
         Core::StableRegistry<TextureData> textures;

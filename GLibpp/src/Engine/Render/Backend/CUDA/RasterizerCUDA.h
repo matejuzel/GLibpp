@@ -36,7 +36,7 @@ namespace GLibpp::Render {
         const uint32_t* texture;
         const uint32_t* levelOffsets;
 
-        uint32_t vertexCount;     // vrcholu meshe
+        uint32_t vertexCount;     // vrcholu meshe; kernely ho od Registr-1 nectou, drzi zarovnani radku
         uint32_t triCount;        // trojuhelniku meshe
         uint32_t vertexBase;      // prvni vrchol radku ve scratchi davky (prefix)
         uint32_t triBase;         // prvni trojuhelnik radku v davce (prefix)

@@ -95,7 +95,7 @@ namespace GLibpp::Render {
     }
 
     // Poloha vrcholu vuci skutecnemu frustumu. Testy jsou ZAMERNE pozitivni
-    // (ptaji se "je uvnitr?"), aby NaN vysel jako venku - stejna semantika
+    // (ptaji se "je uvnitr?"), aby NaN vysel jako venku (vuci obema rovinam sve osy) - stejna semantika
     // jako mel puvodni per-vertex test v rasterizeMesh.
     GLIB_HD uint32_t clipOutcode(float x, float y, float z, float w) noexcept
     {

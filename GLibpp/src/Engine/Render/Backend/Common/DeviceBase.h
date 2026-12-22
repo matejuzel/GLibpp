@@ -2,13 +2,14 @@
 
 
 #include "StableRegistry.h"
-#include "Mesh.h"
+#include "MeshData.h"
 #include "ResourceHandles.h"
 #include "TextureData.h"
 #include "Color.h"
 #include "Mtx4.h"
 #include "MeshDrawItem.h"
 #include "Log.h"
+#include "Contract.h"
 #include "TargetHandle.h"
 #include "DeviceContext.h"
 #include "RenderTargetDescriptor.h"
@@ -268,14 +269,28 @@ namespace GLibpp::Render {
         // registrace geometrie v backendu - identita = MeshHandle (razi ho ResourceManager)
         // backend si pod handlem uklada vlastni residency (kopie ve velkych polich, offsety, VBO, ...)
         // vola se z upload walku na zacatku runLoop (render vlakno - u GL tu bude aktivni context)
+        // Data musi byt platna (MeshData::isValid): vykreslovani uz indexy
+        // nekontroluje a neplatny by cetl mimo pole. Uloziste je overilo pri
+        // registraci, ale hra je mohla pred nahranim zmenit (meshGetDynamic
+        // v setup), proto se overi i tady - neplatny mesh se nahlasi,
+        // nenahraje a kresleni ho preskoci (v Debug zastavi assert).
         // Jen pri startu: kdyz backend kopii vytvorit nemuze (dosla pamet), vyhodi vyjimku.
-        void meshRegister(Assets::MeshHandle h, const Geometry::Mesh& mesh)
+        void meshRegister(Assets::MeshHandle h, const Geometry::MeshData& mesh)
         {
+            if (!mesh.isValid()) [[unlikely]] {
+                Core::Log::error("zarizeni: mesh %u/%u ma neplatna data (zmenena po registraci?) - nenahraje se a nebude se kreslit",
+                                 static_cast<unsigned>(h.index), static_cast<unsigned>(h.generation));
+                GLIBPP_CONTRACT_ASSERT(false, "neplatna data meshe pri nahrani do zarizeni - viz hlaseni (Core::Log)");
+                return;
+            }
             static_cast<DerivedDevice*>(this)->meshRegisterImpl(h, mesh);
         }
 
         // notifikace o zmene dat meshe (dynamicke meshe, napr. GridWave) - backend si obnovi svou kopii
-        void meshUpdate(Assets::MeshHandle h, const Geometry::Mesh& mesh) noexcept
+        // pozic a UV. Indexy se menit nesmi a nekopiruji se; mesh s jinym poctem
+        // vrcholu nez pri registraci se preskoci; UV jine delky nez 2 na vrchol
+        // zustanou puvodni. Oboji zatim bez hlaseni (Chyba-26).
+        void meshUpdate(Assets::MeshHandle h, const Geometry::MeshData& mesh) noexcept
         {
             static_cast<DerivedDevice*>(this)->meshUpdateImpl(h, mesh);
         }
@@ -437,8 +452,8 @@ namespace GLibpp::Render {
         void frameStatsResetImpl() noexcept {}
 
         // default no-op - backend, ktery zadnou vlastni residency nepotrebuje, nic neimplementuje
-        void meshRegisterImpl(Assets::MeshHandle, const Geometry::Mesh&) noexcept {}
-        void meshUpdateImpl(Assets::MeshHandle, const Geometry::Mesh&) noexcept {}
+        void meshRegisterImpl(Assets::MeshHandle, const Geometry::MeshData&) noexcept {}
+        void meshUpdateImpl(Assets::MeshHandle, const Geometry::MeshData&) noexcept {}
         void textureRegisterImpl(Assets::TextureHandle, const Assets::TextureData&) noexcept {}
         TargetHandle textureTargetGetImpl(Assets::TextureHandle) noexcept { return TARGET_INVALID; }
         // default: backend streamovane textury nedrzi (kresli se nahradni)

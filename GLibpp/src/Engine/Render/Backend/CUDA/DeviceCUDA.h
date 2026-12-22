@@ -790,10 +790,10 @@ namespace GLibpp::Render {
         // upload geometrie do host stagingu (stejny append-only layout jako DIB);
         // na GPU se flushuje lazy pri prvnim drawMesh (viz meshesFlush);
         // pri startu - kdyz dojde pamet, vyjimka projde ven
-        void meshRegisterImpl(Assets::MeshHandle h, const Geometry::Mesh& mesh)
+        void meshRegisterImpl(Assets::MeshHandle h, const Geometry::MeshData& mesh)
         {
-            const auto& vb = mesh.getVertexBuffer();
-            const auto& ib = mesh.getIndexBuffer();
+            const auto& vb = mesh.positions;
+            const auto& ib = mesh.indices;
 
             if (registry.meshRanges.size() <= h.index)
                 registry.meshRanges.resize(h.index + 1);
@@ -810,7 +810,7 @@ namespace GLibpp::Render {
             registry.stageIndices.insert(registry.stageIndices.end(), ib.begin(), ib.end());
 
             // UV drzi stejne offsety jako pozice (2 floaty/vrchol, nuly bez UV)
-            const auto& uv = mesh.getUVBuffer();
+            const auto& uv = mesh.uvs;
             if (uv.size() == vb.size() * 2)
                 registry.stageUVs.insert(registry.stageUVs.end(), uv.begin(), uv.end());
             else
@@ -825,21 +825,19 @@ namespace GLibpp::Render {
         // Aktualizuje se staging (host kopie zustava koherentni) a kdyz uz device
         // pole existuji, kopiruji se jen dotcene range (H2D z pageable pameti je
         // vuci hostu synchronni, staging lze hned dal mutovat)
-        void meshUpdateImpl(Assets::MeshHandle h, const Geometry::Mesh& mesh) noexcept
+        void meshUpdateImpl(Assets::MeshHandle h, const Geometry::MeshData& mesh) noexcept
         {
             if (!flushDraws()) return;   // radky davky ctou dnesni data meshe
             if (h.index >= registry.meshRanges.size()) return;
             const MeshRangeCUDA& range = registry.meshRanges[h.index];
             if (!range.valid || range.generation != h.generation) return;
 
-            const auto& vb = mesh.getVertexBuffer();
-            const auto& ib = mesh.getIndexBuffer();
-            if (vb.size() != range.vertexCount || ib.size() != range.indexCount) return;
+            const auto& vb = mesh.positions;
+            if (vb.size() != range.vertexCount) return;
 
             std::copy(vb.begin(), vb.end(), registry.stagePositions.begin() + range.vertexOffset);
-            std::copy(ib.begin(), ib.end(), registry.stageIndices.begin() + range.indexOffset);
 
-            const auto& uv = mesh.getUVBuffer();
+            const auto& uv = mesh.uvs;
             const bool hasUV = uv.size() == vb.size() * 2;
             if (hasUV)
                 std::copy(uv.begin(), uv.end(), registry.stageUVs.begin() + size_t(range.vertexOffset) * 2);
@@ -855,10 +853,6 @@ namespace GLibpp::Render {
                     registry.dPositions.data() + size_t(range.vertexOffset) * 4,
                     reinterpret_cast<const float*>(registry.stagePositions.data() + range.vertexOffset),
                     size_t(range.vertexCount) * 4 * sizeof(float), cudaMemcpyHostToDevice, stream), "meshUpdate pozice")
-                && cudaCheck(cudaMemcpyAsync(
-                    registry.dIndices.data() + range.indexOffset,
-                    registry.stageIndices.data() + range.indexOffset,
-                    size_t(range.indexCount) * sizeof(uint32_t), cudaMemcpyHostToDevice, stream), "meshUpdate indexy")
                 && (!hasUV || cudaCheck(cudaMemcpyAsync(
                     registry.dUVs.data() + size_t(range.vertexOffset) * 2,
                     registry.stageUVs.data() + size_t(range.vertexOffset) * 2,

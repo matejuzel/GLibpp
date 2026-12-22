@@ -28,7 +28,6 @@
   <ItemGroup Label="GlibEngineCore">
     <ClCompile Include="$(GlibEngineSrc)Math\Mtx4.cpp" />
     <ClCompile Include="$(GlibEngineSrc)Math\Vec4.cpp" />
-    <ClCompile Include="$(GlibEngineSrc)Engine\Geometry\Mesh.cpp" />
     <ClCompile Include="$(GlibEngineSrc)Engine\Geometry\MeshFactory.cpp" />
     <ClCompile Include="$(GlibEngineSrc)Engine\Assets\ObjLoader.cpp" />
     <ClCompile Include="$(GlibEngineSrc)Engine\Assets\GlmeshLoader.cpp" />

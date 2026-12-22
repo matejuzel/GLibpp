@@ -74,7 +74,7 @@ namespace GLibpp::Assets {
 		return ext == ".glmesh";
 	}
 
-	Geometry::Mesh GlmeshLoader::LoadFromBytes(const uint8_t* data, size_t size)
+	Geometry::MeshData GlmeshLoader::LoadFromBytes(const uint8_t* data, size_t size)
 	{
 		if (data == nullptr || size < kHeaderSize) fail("soubor je kratsi nez hlavicka");
 		const Header h = parseHeader(data);
@@ -115,8 +115,8 @@ namespace GLibpp::Assets {
 			}
 		}
 
-		if (hasUv) return MeshAccess::Create(std::move(positions), std::move(indices), std::move(uvs));
-		return MeshAccess::Create(std::move(positions), std::move(indices));
+		if (hasUv) return Geometry::MeshData{ std::move(positions), std::move(indices), std::move(uvs) };
+		return Geometry::MeshData{ std::move(positions), std::move(indices) };
 	}
 
 	ModelData GlmeshLoader::load(const std::string& path) const

@@ -9,11 +9,10 @@ namespace GLibpp::Render {
     //
     //  - trianglesSubmitted: trojuhelniky vsech kreslenych meshu (plnych
     //    i dratenych) krat pocet instanci - co se zarizeni dalo nakreslit.
-    //    DIB nepocita trojuhelnik s indexem mimo mesh ani draw, ktery se
-    //    vubec nespusti. CUDA odeslane pocita na hostiteli pred spustenim
-    //    kernelu bez cteni indexu, takze takovy trojuhelnik nebo draw
-    //    (prazdny mesh, neznamy shader, vycerpana arena instanci) zapocita
-    //    do odeslanych - do vykreslenych nikdy.
+    //    DIB nepocita draw, ktery se vubec nespusti. CUDA odeslane pocita
+    //    na hostiteli pred spustenim kernelu, takze takovy draw (prazdny
+    //    mesh, neznamy shader, vycerpana arena instanci) zapocita do
+    //    odeslanych - do vykreslenych nikdy.
     //  - trianglesDrawn: z nich ty, ktere neodpadly trivialnim testem
     //    frustumu, tj. nelezi cele za jednou rovinou zorneho jehlanu.
     //    Plny trojuhelnik, ktery jehlan protina a orizne se, se pocita

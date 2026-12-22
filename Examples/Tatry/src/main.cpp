@@ -392,8 +392,8 @@ namespace {
 
             // nacte sit kusu, rozsiri obalku a zaregistruje instanci
             auto loadLevel = [&](const std::string& dir, const std::string& name, Block& b) {
-                Geometry::Mesh mesh = importer.load(meshPath(dir, name)).mesh;
-                for (const Vec4& p : mesh.getVertexBuffer()) {
+                Geometry::MeshData mesh = importer.load(meshPath(dir, name)).mesh;
+                for (const Vec4& p : mesh.positions) {
                     b.boundsMin = Vec4(std::min(b.boundsMin.x, p.x), std::min(b.boundsMin.y, p.y), std::min(b.boundsMin.z, p.z), 1.0f);
                     b.boundsMax = Vec4(std::max(b.boundsMax.x, p.x), std::max(b.boundsMax.y, p.y), std::max(b.boundsMax.z, p.z), 1.0f);
                 }

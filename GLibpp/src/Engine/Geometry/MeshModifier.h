@@ -1,6 +1,6 @@
 ﻿#pragma once
 
-#include "Mesh.h"
+#include "MeshData.h"
 #include <unordered_map>
 #include <algorithm>
 #include <cstdint>
@@ -15,17 +15,17 @@ public:
 	// trojuhelniku x4, kazda hrana dostane jeden novy vrchol (sdileny se
 	// sousednim trojuhelnikem). Orientace se zachova. Nove vrcholy lezi na
 	// hranach - na kouli je posune az volajici (CreateIcosphere).
-	// UV NEDOPOCITAVA: mesh s UV ma po rozdeleni uvBuffer kratsi, nez je
-	// vrcholu (porusi konvenci Mesh::getUVBuffer) - pouzivat jen na meshe
+	// UV NEDOPOCITAVA: mesh s UV ma po rozdeleni uvs kratsi, nez je
+	// vrcholu (neni platny, MeshData::isValid) - pouzivat jen na meshe
 	// bez UV. Prazdny mesh necha beze zmeny.
-	static void Subdivide(Mesh& msh)
+	static void Subdivide(MeshData& msh)
 	{
 
-        if (msh.indexBuffer.empty() || msh.vertexBuffer.empty())
+        if (msh.indices.empty() || msh.positions.empty())
             return;
 
         std::unordered_map<uint64_t, uint32_t> midpointCache;
-        midpointCache.reserve(msh.indexBuffer.size());
+        midpointCache.reserve(msh.indices.size());
         auto midpoint = [&](uint32_t a, uint32_t b) -> uint32_t
             {
                 uint64_t key = (uint64_t)std::min(a, b) << 32 | std::max(a, b);
@@ -34,8 +34,8 @@ public:
                 if (it != midpointCache.end())
                     return it->second;
 
-                Vec4 va = msh.vertexBuffer[a];
-                Vec4 vb = msh.vertexBuffer[b];
+                Vec4 va = msh.positions[a];
+                Vec4 vb = msh.positions[b];
 
                 Vec4 m(
                     (va.x + vb.x) * 0.5f,
@@ -44,20 +44,20 @@ public:
                     1.0f
                 );
 
-                msh.vertexBuffer.push_back(m);
-                uint32_t idx = static_cast<uint32_t>(msh.vertexBuffer.size() - 1);
+                msh.positions.push_back(m);
+                uint32_t idx = static_cast<uint32_t>(msh.positions.size() - 1);
                 midpointCache[key] = idx;
                 return idx;
             };
 
         std::vector<uint32_t> newIdx;
-        newIdx.reserve(msh.indexBuffer.size() * 4);
+        newIdx.reserve(msh.indices.size() * 4);
 
-        for (size_t i = 0; i < msh.indexBuffer.size(); i += 3)
+        for (size_t i = 0; i < msh.indices.size(); i += 3)
         {
-            uint32_t a = msh.indexBuffer[i];
-            uint32_t b = msh.indexBuffer[i + 1];
-            uint32_t c = msh.indexBuffer[i + 2];
+            uint32_t a = msh.indices[i];
+            uint32_t b = msh.indices[i + 1];
+            uint32_t c = msh.indices[i + 2];
 
             uint32_t ab = midpoint(a, b);
             uint32_t bc = midpoint(b, c);
@@ -71,7 +71,7 @@ public:
                 });
         }
 
-        msh.indexBuffer.swap(newIdx);
+        msh.indices.swap(newIdx);
 	}
 
 

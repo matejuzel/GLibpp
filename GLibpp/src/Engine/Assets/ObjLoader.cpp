@@ -104,7 +104,7 @@ namespace GLibpp::Assets {
 		return ext == ".obj";
 	}
 
-	Geometry::Mesh ObjLoader::LoadFromString(const std::string& text)
+	Geometry::MeshData ObjLoader::LoadFromString(const std::string& text)
 	{
 		std::vector<Vec4> positions;
 		std::vector<float> uvs;              // [u0, v0, u1, v1, ...], v uz otocene (1 - v)
@@ -142,7 +142,7 @@ namespace GLibpp::Assets {
 				// v je podle specifikace volitelne (vychozi 0)
 				const std::string_view vToken = nextToken(line);
 				float v = vToken.empty() ? 0.0f : parseFloat(vToken, lineNo);
-				// OBJ: v = 0 dole; Mesh: v = 0 horni radek textury
+				// OBJ: v = 0 dole; MeshData: v = 0 horni radek textury
 				uvs.push_back(u);
 				uvs.push_back(1.0f - v);
 			}
@@ -183,7 +183,7 @@ namespace GLibpp::Assets {
 
 		if (cornersWithUv == 0) {
 			for (const Corner& c : corners) indices.push_back(c.position);
-			return MeshAccess::Create(std::move(positions), std::move(indices));
+			return Geometry::MeshData{ std::move(positions), std::move(indices) };
 		}
 
 		// rychla cesta: vt ke kazde pozici se stejnym indexem (tak pise
@@ -192,7 +192,7 @@ namespace GLibpp::Assets {
 		for (size_t i = 0; sameIndex && i < corners.size(); ++i) sameIndex = corners[i].position == corners[i].uv;
 		if (sameIndex) {
 			for (const Corner& c : corners) indices.push_back(c.position);
-			return MeshAccess::Create(std::move(positions), std::move(indices), std::move(uvs));
+			return Geometry::MeshData{ std::move(positions), std::move(indices), std::move(uvs) };
 		}
 
 		// obecne: kazda dvojice (pozice, vt) je jeden vrchol Meshe
@@ -210,7 +210,7 @@ namespace GLibpp::Assets {
 			}
 			indices.push_back(it->second);
 		}
-		return MeshAccess::Create(std::move(outPositions), std::move(indices), std::move(outUvs));
+		return Geometry::MeshData{ std::move(outPositions), std::move(indices), std::move(outUvs) };
 	}
 
 	ModelData ObjLoader::load(const std::string& path) const

@@ -10,7 +10,7 @@ namespace GLibpp::Render {
     // z uniformu (ShaderUniforms::ambient, vychozi kAmbient).
     //
     // N je normala trojuhelniku (B - A) x (C - A) ve view space - podle
-    // konvence orientace (viz Mesh.h) miri z lice plochy ven. L je smer OD
+    // konvence orientace (viz MeshData.h) miri z lice plochy ven. L je smer OD
     // POVRCHU KE SVETLU ve view space z uniformu (ShaderUniforms::lightX/Y/Z):
     // vychozi (0, 0, 1) sviti od kamery, command SetLight ho zada ve svete a
     // osvetleni pak na kamere nezavisi (backlog Funkce-17). Plocha natocena
@@ -18,7 +18,7 @@ namespace GLibpp::Render {
     //
     // Normala je zatim per trojuhelnik, takze cela prace probehne v setup()
     // a shade() vraci konstantu - per-pixel cena je stejna jako u ShaderSolid.
-    // Az Mesh dostane per-vertex normaly, vznikne SmoothLambert, ktery presune
+    // Az MeshData dostane per-vertex normaly, vznikne SmoothLambert, ktery presune
     // vyhodnoceni do shade() nad interpolovanou normalou.
     struct ShaderLambert {
 

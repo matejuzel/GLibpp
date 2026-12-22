@@ -178,7 +178,7 @@ namespace DeviceFailuresTest {
 
     private:
 
-        void meshRegisterImpl(Assets::MeshHandle, const Geometry::Mesh&)
+        void meshRegisterImpl(Assets::MeshHandle, const Geometry::MeshData&)
         {
             if (fail.upload) throw std::bad_alloc();
         }
@@ -277,7 +277,7 @@ namespace DeviceFailuresTest {
         check(threw, "start: targetCreate pri selhani vyhodi vyjimku");
         fail.reset();
 
-        Geometry::Mesh mesh = Geometry::MeshFactory::CreateQuad(1.0f);
+        Geometry::MeshData mesh = Geometry::MeshFactory::CreateQuad(1.0f);
         Assets::TextureData texture;
         texture.width = 2;
         texture.height = 2;

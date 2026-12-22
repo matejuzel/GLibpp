@@ -16,7 +16,7 @@
 #include "Utf8Path.h"
 
 using GLibpp::Assets::ObjLoader;
-using GLibpp::Geometry::Mesh;
+using GLibpp::Geometry::MeshData;
 using GLibppTests::check;
 
 namespace {
@@ -30,21 +30,21 @@ namespace {
         return false;
     }
 
-    // UV vrcholu i, jak ho Mesh nese
-    float u(const Mesh& m, size_t i) { return m.getUVBuffer()[2 * i]; }
-    float v(const Mesh& m, size_t i) { return m.getUVBuffer()[2 * i + 1]; }
+    // UV vrcholu i, jak ho MeshData nese
+    float u(const MeshData& m, size_t i) { return m.uvs[2 * i]; }
+    float v(const MeshData& m, size_t i) { return m.uvs[2 * i + 1]; }
 
     void testPositionsOnly()
     {
-        const Mesh m = ObjLoader::LoadFromString(
+        const MeshData m = ObjLoader::LoadFromString(
             "# ctverec\n"
             "v 0 0 0\nv 1 0 0\nv 1 1 0\nv 0 1 0\n"
             "vt 0.5 0.5\n"           // vt bez odkazu z facu se ignoruje
             "f 1 2 3 4\n");
-        check(m.getVertexBuffer().size() == 4, "obj: bez vt ve facech zustanou 4 vrcholy");
-        check(m.getIndexBuffer().size() == 6, "obj: ctyruhelnik se rozpadne na 2 trojuhelniky");
-        check(m.getUVBuffer().empty(), "obj: facy bez vt -> Mesh bez UV");
-        const auto& ix = m.getIndexBuffer();
+        check(m.positions.size() == 4, "obj: bez vt ve facech zustanou 4 vrcholy");
+        check(m.indices.size() == 6, "obj: ctyruhelnik se rozpadne na 2 trojuhelniky");
+        check(m.uvs.empty(), "obj: facy bez vt -> MeshData bez UV");
+        const auto& ix = m.indices;
         check(ix[0] == 0 && ix[1] == 1 && ix[2] == 2 && ix[3] == 0 && ix[4] == 2 && ix[5] == 3,
             "obj: fan triangulace z prvniho vrcholu");
     }
@@ -52,32 +52,32 @@ namespace {
     void testUvSameIndex()
     {
         // export terenu: vt k pozici se stejnym indexem
-        const Mesh m = ObjLoader::LoadFromString(
+        const MeshData m = ObjLoader::LoadFromString(
             "v 0 0 0\nv 1 0 0\nv 0 1 0\n"
             "vt 0 0\nvt 1 0.25\nvt 0 1\n"
             "f 1/1 2/2 3/3\n");
-        check(m.getVertexBuffer().size() == 3 && m.getUVBuffer().size() == 6,
+        check(m.positions.size() == 3 && m.uvs.size() == 6,
             "obj vt: stejne indexy v a vt -> 3 vrcholy, kazdy s UV");
-        const auto& ix = m.getIndexBuffer();
+        const auto& ix = m.indices;
         check(ix.size() == 3 && ix[0] == 0 && ix[1] == 1 && ix[2] == 2, "obj vt: stejne indexy -> poradi vrcholu jako v souboru");
-        check(closeTo(u(m, 1), 1.0f) && closeTo(v(m, 1), 0.75f), "obj vt: v se otoci (OBJ ma v = 0 dole, Mesh nahore)");
+        check(closeTo(u(m, 1), 1.0f) && closeTo(v(m, 1), 0.75f), "obj vt: v se otoci (OBJ ma v = 0 dole, MeshData nahore)");
         check(closeTo(v(m, 0), 1.0f) && closeTo(v(m, 2), 0.0f), "obj vt: v = 0 -> 1 a v = 1 -> 0");
     }
 
     void testUvSplit()
     {
         // jedna pozice se dvema ruznymi UV (sev textury) a vt v jinem poradi nez v
-        const Mesh m = ObjLoader::LoadFromString(
+        const MeshData m = ObjLoader::LoadFromString(
             "v 0 0 0\nv 1 0 0\nv 0 1 0\nv 1 1 0\n"
             "vt 0.1 0.1\nvt 0.2 0.2\nvt 0.3 0.3\nvt 0.4 0.4\n"
             "f 1/4 2/3 3/2\n"
             "f 2/1 4/3 3/2\n");
-        const auto& pos = m.getVertexBuffer();
-        const auto& ix = m.getIndexBuffer();
+        const auto& pos = m.positions;
+        const auto& ix = m.indices;
         check(ix.size() == 6, "obj vt: 2 trojuhelniky");
         check(pos.size() == 5, "obj vt: dvojice (v, vt) jsou vrcholy - 5 ruznych dvojic, ne 4 pozice (ma "
             + std::to_string(pos.size()) + ")");
-        check(m.getUVBuffer().size() == 2 * pos.size(), "obj vt: UV pro kazdy vrchol");
+        check(m.uvs.size() == 2 * pos.size(), "obj vt: UV pro kazdy vrchol");
 
         // kazdy roh musi nest presne svou pozici a svuj vt
         struct Want { float x, y, uu; };
@@ -96,18 +96,18 @@ namespace {
     void testUvForms()
     {
         // "v/vt/vn" a zaporne indexy
-        const Mesh m = ObjLoader::LoadFromString(
+        const MeshData m = ObjLoader::LoadFromString(
             "v 0 0 0\nv 1 0 0\nv 0 1 0\n"
             "vt 0 0\nvt 1 0\nvt 0 1\n"
             "vn 0 0 1\n"
             "f -3/-3/1 -2/-2/1 -1/-1/1\n");
-        check(m.getVertexBuffer().size() == 3 && m.getUVBuffer().size() == 6, "obj vt: tvar v/vt/vn a zaporne indexy");
+        check(m.positions.size() == 3 && m.uvs.size() == 6, "obj vt: tvar v/vt/vn a zaporne indexy");
 
-        const Mesh one = ObjLoader::LoadFromString("v 0 0 0\nv 1 0 0\nv 0 1 0\nvt 0.5\nvt 1\nvt 0\nf 1/1 2/2 3/3\n");
+        const MeshData one = ObjLoader::LoadFromString("v 0 0 0\nv 1 0 0\nv 0 1 0\nvt 0.5\nvt 1\nvt 0\nf 1/1 2/2 3/3\n");
         check(closeTo(u(one, 0), 0.5f) && closeTo(v(one, 0), 1.0f), "obj vt: chybejici v je 0 (po otoceni 1)");
 
-        const Mesh n = ObjLoader::LoadFromString("v 0 0 0\nv 1 0 0\nv 0 1 0\nvn 0 0 1\nf 1//1 2//1 3//1\n");
-        check(n.getUVBuffer().empty(), "obj: tvar v//vn je bez UV");
+        const MeshData n = ObjLoader::LoadFromString("v 0 0 0\nv 1 0 0\nv 0 1 0\nvn 0 0 1\nf 1//1 2//1 3//1\n");
+        check(n.uvs.empty(), "obj: tvar v//vn je bez UV");
     }
 
     // chybova hlaska pri parsovani (prazdna = nehodilo)
@@ -120,10 +120,10 @@ namespace {
 
     const char* const kTriangle = "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n";
 
-    bool isTriangle(const Mesh& m)
+    bool isTriangle(const MeshData& m)
     {
-        const auto& p = m.getVertexBuffer();
-        const auto& ix = m.getIndexBuffer();
+        const auto& p = m.positions;
+        const auto& ix = m.indices;
         return p.size() == 3 && ix.size() == 3 && ix[0] == 0 && ix[1] == 1 && ix[2] == 2
             && p[0].x == 0.0f && p[1].x == 1.0f && p[2].y == 1.0f;
     }
@@ -142,21 +142,21 @@ namespace {
         catch (const std::exception&) {}
         check(crlfOk, "obj: radky ukoncene CRLF");
 
-        const Mesh skipped = ObjLoader::LoadFromString(
+        const MeshData skipped = ObjLoader::LoadFromString(
             "mtllib a.mtl\no kus\ng skupina\ns 1\nv 0 0 0\nvn 0 0 1\nv 1 0 0\nvp 0.5\nv 0 1 0\n"
             "usemtl b\nl 1 2\n# komentar\n\n   \nf 1 2 3\n");
         check(isTriangle(skipped), "obj: vn, vp, s, o, g, l, mtllib, usemtl, komentare a prazdne radky se preskoci");
 
-        const Mesh negative = ObjLoader::LoadFromString("v 0 0 0\nv 1 0 0\nv 0 1 0\nf -3 -2 -1\n");
+        const MeshData negative = ObjLoader::LoadFromString("v 0 0 0\nv 1 0 0\nv 0 1 0\nf -3 -2 -1\n");
         check(isTriangle(negative), "obj: zaporne (relativni) indexy pozic");
 
-        const Mesh w = ObjLoader::LoadFromString("v +1 2 3 0.5\nv 1 0 0\nv 0 1 0\nf 1 2 3\n");
-        const Vec4 p0 = w.getVertexBuffer()[0];
+        const MeshData w = ObjLoader::LoadFromString("v +1 2 3 0.5\nv 1 0 0\nv 0 1 0\nf 1 2 3\n");
+        const Vec4 p0 = w.positions[0];
         check(p0.x == 1.0f && p0.y == 2.0f && p0.z == 3.0f && p0.w == 1.0f,
             "obj: znamenko + se prijme, 4. souradnice w se ignoruje (w = 1)");
 
-        const Mesh fan = ObjLoader::LoadFromString("v 0 0 0\nv 1 0 0\nv 1 1 0\nv 0.5 2 0\nv 0 1 0\nf 1 2 3 4 5\n");
-        check(fan.getIndexBuffer().size() == 9, "obj: petiuhelnik se rozpadne na 3 trojuhelniky (vejir)");
+        const MeshData fan = ObjLoader::LoadFromString("v 0 0 0\nv 1 0 0\nv 1 1 0\nv 0.5 2 0\nv 0 1 0\nf 1 2 3 4 5\n");
+        check(fan.indices.size() == 9, "obj: petiuhelnik se rozpadne na 3 trojuhelniky (vejir)");
     }
 
     void testErrors()

@@ -310,9 +310,7 @@ namespace GLibpp::Render {
 
             const uint32_t lv[3] = { e.indices[3 * triIdx], e.indices[3 * triIdx + 1], e.indices[3 * triIdx + 2] };
 
-            // ochrana proti vadnym indexum (proti MESH-LOKALNIMU poctu)
-            if (lv[0] >= e.vertexCount || lv[1] >= e.vertexCount || lv[2] >= e.vertexCount) return;
-
+            // indexy jsou platne: overene pri nahrani (DeviceBase::meshRegister)
             const uint32_t ocA = p.outcode[vertexBase + lv[0]];
             const uint32_t ocB = p.outcode[vertexBase + lv[1]];
             const uint32_t ocC = p.outcode[vertexBase + lv[2]];
@@ -575,7 +573,6 @@ namespace GLibpp::Render {
             const uint32_t vertexBase = e.vertexBase;
 
             const uint32_t lv[3] = { e.indices[3 * t], e.indices[3 * t + 1], e.indices[3 * t + 2] };
-            if (lv[0] >= e.vertexCount || lv[1] >= e.vertexCount || lv[2] >= e.vertexCount) return kTriNone;
 
             const uint32_t ocA = p.outcode[vertexBase + lv[0]];
             const uint32_t ocB = p.outcode[vertexBase + lv[1]];
@@ -663,11 +660,8 @@ namespace GLibpp::Render {
                 const uint32_t a = e.indices[3 * t];
                 const uint32_t b = e.indices[3 * t + 1];
                 const uint32_t c = e.indices[3 * t + 2];
-                if (a < e.vertexCount && b < e.vertexCount && c < e.vertexCount)
-                {
-                    const uint32_t oa = outcode[base + a], ob = outcode[base + b], oc = outcode[base + c];
-                    visible = wireframe ? (oa | ob | oc) == 0 : (oa & ob & oc) == 0;
-                }
+                const uint32_t oa = outcode[base + a], ob = outcode[base + b], oc = outcode[base + c];
+                visible = wireframe ? (oa | ob | oc) == 0 : (oa & ob & oc) == 0;
             }
             const unsigned mask = __ballot_sync(0xffffffffu, visible);
             if ((threadIdx.x & 31u) == 0u && mask != 0u)
@@ -962,7 +956,6 @@ namespace GLibpp::Render {
                 const uint32_t ia = e.indices[3 * t];
                 const uint32_t ib = e.indices[3 * t + 1];
                 const uint32_t ic = e.indices[3 * t + 2];
-                if (ia >= e.vertexCount || ib >= e.vertexCount || ic >= e.vertexCount) continue;
 
                 const uint32_t ga = vertexBase + ia;
                 const uint32_t gb = vertexBase + ib;

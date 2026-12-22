@@ -2,7 +2,7 @@
 #
 # Konvence: y nahoru, delka chramu podel z, fasada s vezi na -z. Vinuti je
 # standardni CCW pri pohledu ZVENKU (jako .obj z Blenderu), tedy lic ven -
-# presne podle konvence enginu (Mesh.h); model se nacita bez uprav.
+# presne podle konvence enginu (MeshData.h); model se nacita bez uprav.
 #
 # POZOR na locale: cislo se MUSI formatovat invariantne, jinak ceska Windows
 # napise desetinnou carku a ObjLoader (std::from_chars) to odmitne.
@@ -197,7 +197,7 @@ $header = @(
     "#",
     "# Konvence: y nahoru, delka chramu podel z, fasada s vezi na -z.",
     "# Vinuti je CCW zvenku (jako .obj z Blenderu), tedy lic ven - presne podle",
-    "# konvence enginu (Mesh.h). Nacita se bez uprav, stejne jako sloup.obj.",
+    "# konvence enginu (MeshData.h). Nacita se bez uprav, stejne jako sloup.obj.",
     "#",
     "# Bez vt/vn: ObjLoader je zahazuje a Mesh nese jen pozice, takze se model",
     "# kresli plochym Lambertem - stinovani dela jeho tvar.",

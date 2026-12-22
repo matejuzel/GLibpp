@@ -18,9 +18,9 @@
 #                              jednou), nic neprelozi ani nezmeni - trva sekundy
 #
 # Trva 5-20 s na mutaci (preklad testovaciho projektu; zmena sdilene hlavicky
-# prelozi vetsinu testu). Kdy co poustet, rika CLAUDE.md ("When a change is
-# done", bod 1): -Check u kazde polozky, nove a zmenene mutace v davce, plny
-# beh jen obcas.
+# prelozi vetsinu testu). Kdy co poustet, rika CLAUDE.md ("Mutations are
+# written always, run rarely"): -Check u kazde polozky, mutace jedne casti pred
+# jeji velkou prestavbou, vsechny po velkem updatu nebo pred milnikem.
 # Navratovy kod 0 = vsechny mutace zachyceny a puvodni kod prochazi
 # (s -Check: vsechny vzory plati).
 #
@@ -85,7 +85,7 @@ $gameLogic = "GLibpp\src\Engine\Host\GameLogic.h"
 $logicPipeline = "GLibpp\src\Engine\Host\LogicPipeline.h"
 $monitorSelect = "GLibpp\src\Engine\Host\MonitorSelect.h"
 $ownedThread = "GLibpp\src\Engine\Host\OwnedThread.h"
-$mesh = "GLibpp\src\Engine\Geometry\Mesh.h"
+$mesh = "GLibpp\src\Engine\Geometry\MeshData.h"
 $meshFactory = "GLibpp\src\Engine\Geometry\MeshFactory.cpp"
 $lambert = "GLibpp\src\Engine\Render\Backend\DIB\Shaders\ShaderLambert.h"
 $deviceDib = "GLibpp\src\Engine\Render\Backend\DIB\DeviceDIB.h"
@@ -468,23 +468,23 @@ $mutations = @(
 
     @{ Name = "orientace: koule rubem ven"; File = $meshFactory; Edits = @(
         @{ Old = '// prvni trojuhelnik pasu koule
-            msh.indexBuffer.push_back(i0);
-            msh.indexBuffer.push_back(i1);
-            msh.indexBuffer.push_back(i2);'
+            msh.indices.push_back(i0);
+            msh.indices.push_back(i1);
+            msh.indices.push_back(i2);'
            New = '// prvni trojuhelnik pasu koule
-            msh.indexBuffer.push_back(i0);
-            msh.indexBuffer.push_back(i2);
-            msh.indexBuffer.push_back(i1);' }) },
+            msh.indices.push_back(i0);
+            msh.indices.push_back(i2);
+            msh.indices.push_back(i1);' }) },
 
     @{ Name = "orientace: druhy trojuhelnik pasu koule rubem ven"; File = $meshFactory; Edits = @(
         @{ Old = '// druhy trojuhelnik pasu koule
-            msh.indexBuffer.push_back(i1);
-            msh.indexBuffer.push_back(i3);
-            msh.indexBuffer.push_back(i2);'
+            msh.indices.push_back(i1);
+            msh.indices.push_back(i3);
+            msh.indices.push_back(i2);'
            New = '// druhy trojuhelnik pasu koule
-            msh.indexBuffer.push_back(i1);
-            msh.indexBuffer.push_back(i2);
-            msh.indexBuffer.push_back(i3);' }) },
+            msh.indices.push_back(i1);
+            msh.indices.push_back(i2);
+            msh.indices.push_back(i3);' }) },
 
     @{ Name = "orientace: dolni podstava valce rubem ven"; File = $meshFactory; Edits = @(
         @{ Old = 'uint32_t b = baseIndex + 3 + (i * 2);
@@ -507,12 +507,12 @@ $mutations = @(
             uint32_t i1 = i0 + size;' }) },
 
     @{ Name = "orientace: plast valce rubem ven"; File = $meshFactory; Edits = @(
-        @{ Old = 'msh.indexBuffer.push_back(topA);
-        msh.indexBuffer.push_back(topB);
-        msh.indexBuffer.push_back(botA);'
-           New = 'msh.indexBuffer.push_back(topA);
-        msh.indexBuffer.push_back(botA);
-        msh.indexBuffer.push_back(topB);' }) },
+        @{ Old = 'msh.indices.push_back(topA);
+        msh.indices.push_back(topB);
+        msh.indices.push_back(botA);'
+           New = 'msh.indices.push_back(topA);
+        msh.indices.push_back(botA);
+        msh.indices.push_back(topB);' }) },
 
     @{ Name = "orientace: horni podstava valce rubem ven"; File = $meshFactory; Edits = @(
         @{ Old = 'uint32_t b = baseIndex + 2 + ((i * 2 + 2) % (segments * 2));
@@ -535,8 +535,8 @@ $mutations = @(
         2, 0, 3' }) },
 
     @{ Name = "orientace: flipFaces nic neprohodi"; File = $mesh; Edits = @(
-        @{ Old = 'std::swap(indexBuffer[i + 1], indexBuffer[i + 2]);'
-           New = 'std::swap(indexBuffer[i + 1], indexBuffer[i + 1]);' }) },
+        @{ Old = 'std::swap(indices[i + 1], indices[i + 2]);'
+           New = 'std::swap(indices[i + 1], indices[i + 1]);' }) },
 
     # puvodni chyba doslova: smer, kterym svetlo leti, misto smeru ke svetlu
     @{ Name = "Lambert: sviti se na odvracene plochy"; File = $lambert; Edits = @(
@@ -839,7 +839,7 @@ $mutations = @(
            New = '' }) },
 
     @{ Name = "snimek: meshe se do zarizeni nenahraji"; File = $framePipeline; Edits = @(
-        @{ Old = 'resources.meshForEach([&](Assets::MeshHandle h, const Geometry::Mesh& m) { device.meshRegister(h, m); });'
+        @{ Old = 'resources.meshForEach([&](Assets::MeshHandle h, const Geometry::MeshData& m) { device.meshRegister(h, m); });'
            New = '' }) },
 
     @{ Name = "snimek: textury se do zarizeni nenahraji"; File = $framePipeline; Edits = @(
@@ -1445,7 +1445,7 @@ $mutations = @(
            New = 'if (indices[i] > vertexCount) {' }) },
 
     @{ Name = "glmesh: UV se ignoruji"; File = $glmesh; Edits = @(
-        @{ Old = 'if (hasUv) return MeshAccess::Create(std::move(positions), std::move(indices), std::move(uvs));'
+        @{ Old = 'if (hasUv) return Geometry::MeshData{ std::move(positions), std::move(indices), std::move(uvs) };'
            New = '' }) },
 
     @{ Name = "glmesh: verze se nekontroluje"; File = $glmesh; Edits = @(
@@ -2204,6 +2204,36 @@ $mutations = @(
            New = '' }) },
     @{ Name = "kontrakt: instance neplatneho meshe projde"; File = $resourceManager; Edits = @(
         @{ Old = 'if (rejected(!meshes.isValid(mesh), Misuse::InstanceOfInvalidMesh, "meshInstanceRegister")) return MESH_INSTANCE_HANDLE_INVALID;'
+           New = '' }) },
+    @{ Name = "kontrakt: neplatny mesh se zaregistruje (Registr-1)"; File = $resourceManager; Edits = @(
+        @{ Old = 'if (rejected(!mesh.isValid(), Misuse::InvalidMeshData, "meshRegister")) return MESH_HANDLE_INVALID;'
+           New = '' }) },
+    @{ Name = "kontrakt: index rovny poctu vrcholu projde"; File = $mesh; Edits = @(
+        @{ Old = 'if (index[i] >= vertexCount) return false;'
+           New = 'if (index[i] > vertexCount) return false;' }) },
+    @{ Name = "kontrakt: neuplny trojuhelnik projde"; File = $mesh; Edits = @(
+        @{ Old = 'if (indices.size() % 3 != 0) return false;'
+           New = '' }) },
+    @{ Name = "kontrakt: spatny pocet UV projde"; File = $mesh; Edits = @(
+        @{ Old = 'if (!uvs.empty() && uvs.size() != positions.size() * 2) return false;'
+           New = '' }) },
+    @{ Name = "zarizeni: meshUpdate neprenese pozice"; File = $deviceDib; Edits = @(
+        @{ Old = 'std::copy(vb.begin(), vb.end(), registry.meshPositions.begin() + range.vertexOffset);'
+           New = '' }) },
+    @{ Name = "zarizeni: meshUpdate prenese i neoverene indexy"; File = $deviceDib; Edits = @(
+        @{ Old = 'std::copy(vb.begin(), vb.end(), registry.meshPositions.begin() + range.vertexOffset);'
+           New = 'std::copy(vb.begin(), vb.end(), registry.meshPositions.begin() + range.vertexOffset); std::copy(mesh.indices.begin(), mesh.indices.end(), registry.meshIndices.begin() + range.indexOffset);' }) },
+    @{ Name = "zarizeni: neplatny mesh se nahraje (Registr-1)"; File = $deviceBase; Edits = @(
+        @{ Old = 'if (!mesh.isValid()) [[unlikely]] {'
+           New = 'if (false) {' }) },
+    @{ Name = "zarizeni: meshUpdate hlida jen vetsi pocet vrcholu"; File = $deviceDib; Edits = @(
+        @{ Old = 'if (vb.size() != range.vertexCount) return;'
+           New = 'if (vb.size() > range.vertexCount) return;' }) },
+    @{ Name = "zarizeni: neplatny mesh pri nahrani se nenahlasi"; File = $deviceBase; Edits = @(
+        @{ Old = 'Core::Log::error("zarizeni: mesh %u/%u ma neplatna data'
+           New = 'Core::Log::debug("zarizeni: mesh %u/%u ma neplatna data' }) },
+    @{ Name = "zarizeni: meshUpdate nehlida pocet vrcholu"; File = $deviceDib; Edits = @(
+        @{ Old = 'if (vb.size() != range.vertexCount) return;'
            New = '' }) },
     @{ Name = "kontrakt: neplatna textura projde"; File = $resourceManager; Edits = @(
         @{ Old = 'if (rejected(!texture.isValid(), Misuse::InvalidTextureData, "textureRegister")) return TEXTURE_HANDLE_INVALID;'

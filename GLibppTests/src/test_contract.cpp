@@ -98,7 +98,7 @@ namespace {
             check(res.meshIsValid(mesh), "assety: odebrani po freeze se neprovede (mesh dal plati)");
 
             int meshes = 0;
-            res.meshForEach([&](Assets::MeshHandle, const Geometry::Mesh&) { ++meshes; });
+            res.meshForEach([&](Assets::MeshHandle, const Geometry::MeshData&) { ++meshes; });
             int textures = 0;
             res.textureForEach([&](Assets::TextureHandle, const Assets::TextureData&) { ++textures; });
             check(meshes == 1 && textures == 0, "assety: po odmitnutych volanich je uloziste beze zmeny");
@@ -108,6 +108,38 @@ namespace {
         }
 
         // instance neplatneho meshe a neplatna textura: odmitnout i pred freeze
+        {
+            // data meshe se overuji jednou, pri registraci (MeshData::isValid);
+            // vykreslovani na to spoleha a indexy uz nekontroluje
+            Core::ScopedContractAssertsOff off;
+            Assets::ResourceManager res;
+            drainLog();
+            const Geometry::MeshData good{
+                { Vec4(0.f, 0.f, 0.f, 1.f), Vec4(1.f, 0.f, 0.f, 1.f), Vec4(0.f, 1.f, 0.f, 1.f) },
+                { 0, 1, 2 }, { 0.f, 0.f, 1.f, 0.f, 0.f, 1.f } };
+            auto refused = [&](auto&& damage) {
+                Geometry::MeshData bad = good;
+                damage(bad);
+                return res.meshRegister(std::move(bad)) == Assets::MESH_HANDLE_INVALID;
+            };
+            check(refused([](Geometry::MeshData& m) { m.indices[2] = 3; })
+                && refused([](Geometry::MeshData& m) { m.indices[0] = 0xFFFFFFFFu; }),
+                "assety: mesh s indexem mimo vrcholy se nezaregistruje");
+            check(refused([](Geometry::MeshData& m) { m.indices.push_back(0); }),
+                "assety: mesh s poctem indexu mimo nasobek tri se nezaregistruje");
+            check(refused([](Geometry::MeshData& m) { m.uvs.pop_back(); }),
+                "assety: mesh se spatnym poctem UV se nezaregistruje");
+            int meshes = 0;
+            res.meshForEach([&](Assets::MeshHandle, const Geometry::MeshData&) { ++meshes; });
+            check(meshes == 0 && takeErrors("neplatna data meshe") == 1,
+                "assety: neplatny mesh v ulozisti nezustane a nahlasi se jednou");
+
+            Geometry::MeshData withoutUv = good;
+            withoutUv.uvs.clear();
+            check(res.meshIsValid(res.meshRegister(good)) && res.meshIsValid(res.meshRegister(withoutUv))
+                && res.meshIsValid(res.meshRegister(Geometry::MeshData{})),
+                "assety: platny mesh, mesh bez UV i prazdny mesh se zaregistruji");
+        }
         {
             drainLog();
             Assets::ResourceManager res;

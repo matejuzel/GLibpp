@@ -41,6 +41,7 @@
 #include "DrawCommand.h"
 #include "DrawListSubmit.h"
 #include "Contract.h"
+#include "Log.h"
 #include "WindowWin32.h"
 #include "DeviceContext.h"
 #include "DeviceBase.h"
@@ -48,7 +49,6 @@
 #include "ResourceManager.h"
 #include "DeviceDIB.h"
 #include "FrameStats.h"
-#include "IModelLoader.h"  // MeshAccess
 #include "Renderer.h"     // triangleStatsText
 #include "MeshFactory.h"
 #include "TextureFactory.h"
@@ -61,7 +61,7 @@ using GLibpp::Assets::MeshInstanceHandle;
 using GLibpp::Assets::ResourceManager;
 using GLibpp::Assets::TextureData;
 using GLibpp::Assets::TextureHandle;
-using GLibpp::Geometry::Mesh;
+using GLibpp::Geometry::MeshData;
 using GLibpp::Geometry::MeshFactory;
 using GLibpp::Render::Color;
 using GLibpp::Render::DeviceDIB;
@@ -201,7 +201,7 @@ namespace {
         }
 
         // registrace stejnou cestou jako upload walk v Renderer::runLoop
-        MeshHandle add(Mesh mesh)
+        MeshHandle add(MeshData mesh)
         {
             const MeshHandle h = resources.meshRegister(std::move(mesh));
             device.meshRegister(h, resources.meshGet(h));
@@ -322,7 +322,7 @@ namespace {
     {
         Stage s;
         const MeshHandle cube = s.add(MeshFactory::CreateCube(2.0f));
-        Mesh inverted = MeshFactory::CreateCube(2.0f);
+        MeshData inverted = MeshFactory::CreateCube(2.0f);
         inverted.flipFaces();
         const MeshHandle cubeInverted = s.add(std::move(inverted));
 
@@ -975,6 +975,73 @@ namespace {
             "hloubkovy target jako framebuffer: zarizeni potom kresli dal");
     }
 
+    // ---- 9c) zmena dat meshe za behu (meshUpdate) ----
+    // Prenesou se vrcholy; indexy ne - overily se pri registraci a vykreslovani
+    // je uz nekontroluje, takze neplatny index se k nemu nesmi dostat.
+    void testMeshUpdate()
+    {
+        Stage s;
+        const MeshHandle quad = s.add(MeshFactory::CreateQuad(2.0f));
+        s.draw(quad, atDistance6(), kOrange);
+        const std::vector<uint8_t> before = s.coverage();
+
+        MeshData& data = s.resources.meshGetDynamic(quad);
+        for (Vec4& p : data.positions) p.x += 1.0f;
+        data.indices[5] = data.indices[4];   // kdyby se prenesl, jeden trojuhelnik zmizi
+        s.device.meshUpdate(quad, data);
+        s.clear();
+        s.draw(quad, atDistance6(), kOrange);
+        const std::vector<uint8_t> after = s.coverage();
+
+        Stage reference;
+        const MeshHandle moved = reference.add(MeshFactory::CreateQuad(2.0f).applyTransformation(Mtx4::Translation(1.0f, 0.0f, 0.0f)));
+        reference.draw(moved, atDistance6(), kOrange);
+        check(after != before && after == reference.coverage(),
+            "meshUpdate: nove pozice se projevi, zmenene indexy ne");
+
+        // jiny pocet vrcholu: preskoci se (zapsal by pres sousedni mesh)
+        const MeshHandle neighbour = s.add(MeshFactory::CreateQuad(2.0f));
+        for (Vec4& p : data.positions) p.x += 1.0f;
+        data.positions.resize(8, Vec4(0.0f, 0.0f, 0.0f, 1.0f));
+        s.device.meshUpdate(quad, data);
+        s.clear();
+        s.draw(quad, atDistance6(), kOrange);
+        const std::vector<uint8_t> same = s.coverage();
+        data.positions.resize(3);
+        s.device.meshUpdate(quad, data);
+        s.clear();
+        s.draw(quad, atDistance6(), kOrange);
+        const std::vector<uint8_t> sameAfterSmaller = s.coverage();
+        s.clear();
+        s.draw(neighbour, atDistance6(), kOrange);
+        check(same == after && sameAfterSmaller == after && s.coverage() == before,
+            "meshUpdate: mesh s jinym poctem vrcholu se preskoci a sousedni mesh zustane");
+    }
+
+    // ---- 9d) mesh rozbity mezi registraci a nahranim (Registr-1) ----
+    void testInvalidMeshUpload()
+    {
+        GLibpp::Core::ScopedContractAssertsOff releaseBehaviour;
+        Stage s;
+        const MeshHandle h = s.resources.meshRegister(MeshFactory::CreateQuad(2.0f));
+        s.resources.meshGetDynamic(h).indices[5] = 4u;   // prvni index za vrcholy
+        GLibpp::Core::LogRecord r;
+        while (GLibpp::Core::Log::buffer().pop(r)) {}
+        s.device.meshRegister(h, s.resources.meshGet(h));
+        int reports = 0;
+        while (GLibpp::Core::Log::buffer().pop(r))
+            if (r.level == GLibpp::Core::LogLevel::Error && std::string(r.text).find("neplatna data") != std::string::npos) ++reports;
+        check(reports == 1, "mesh s neplatnymi daty se pri nahrani nahlasi");
+        s.draw(h, atDistance6(), kOrange);
+        const std::vector<uint8_t> m = s.coverage();
+        check(std::all_of(m.begin(), m.end(), [](uint8_t c) { return c == 0; }),
+            "mesh s neplatnymi daty se do zarizeni nenahraje a nekresli");
+
+        const MeshHandle good = s.add(MeshFactory::CreateQuad(2.0f));
+        s.draw(good, atDistance6(), kOrange);
+        check(s.coverage() != m, "po odmitnutem meshi se dalsi mesh nahraje a kresli");
+    }
+
     // ---- 10) kopie na konci snimku: barva a hloubka jako odstiny sedi ----
     void testCapture()
     {
@@ -1299,18 +1366,6 @@ namespace {
         f = s.device.frameStatsTake();
         check(same(f, 2, 0), "statistika trojuhelniku: drat pres okraj jehlanu se nekresli ani nepocita (" + text(f) + ")");
 
-        // trojuhelnik s indexem mimo mesh se v DIB nekresli ani nepocita
-        {
-            // stejnou cestou jako nacitani .obj (IModelLoader.h)
-            Mesh broken = GLibpp::Assets::MeshAccess::Create(
-                { Vec4(0.f, 0.f, 0.f, 1.f), Vec4(1.f, 0.f, 0.f, 1.f), Vec4(0.f, 1.f, 0.f, 1.f) },
-                { 0, 1, 2,   0, 1, 7 });
-            const MeshHandle bad = s.add(std::move(broken));
-            s.draw(bad, inside, kOrange);
-            f = s.device.frameStatsTake();
-            check(same(f, 1, 1), "statistika trojuhelniku: trojuhelnik s indexem mimo mesh se nepocita (" + text(f) + ")");
-        }
-
         // prepnuti zahodi nevyzvednuta cisla - po zapnuti se pocita od nuly
         s.draw(quad, inside, kOrange);
         s.device.frameStatsEnable(false);
@@ -1392,6 +1447,8 @@ namespace GLibppTests {
             testClearAndReuse();
             testHandles();
             testDepthTargetAsFramebuffer();
+            testMeshUpdate();
+            testInvalidMeshUpload();
             testCapture();
             testBatching();
             testCaptureCommands();
