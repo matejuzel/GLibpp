@@ -26,6 +26,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File GLibppTests\mutace.ps1 -Chec
 powershell -NoProfile -ExecutionPolicy Bypass -File .claude\skills\glib-cuda-check\check.ps1
 # every engine header compiles on its own, without src/App (~30 s; after adding or moving a header or changing #includes)
 powershell -NoProfile -ExecutionPolicy Bypass -File .claude\skills\glib-check-headers\check.ps1
+# no circle between the parts of the engine, dependency matrix in the schema matches the code (seconds;
+# after changing #includes or moving a file; -Update rewrites the matrix)
+powershell -NoProfile -ExecutionPolicy Bypass -File docs\schema\zavislosti.ps1
 # the schema page still renders; -Tab 5 -Screenshot work\p5.png saves a picture of a tab,
 # -Api racingwheel / -Mod input checks and pictures one interface or one unit
 powershell -NoProfile -ExecutionPolicy Bypass -File docs\schema\over.ps1

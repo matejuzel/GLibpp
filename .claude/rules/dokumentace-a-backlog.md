@@ -31,7 +31,7 @@ The owner wants the engine documented well, and written **together with the code
 `docs/schema/aplikace.html` is the diagram of how the app is put together (seven tabs: layers and dependencies, threads and shared data, the path of one frame, the asset lifecycle, the whole run as thread lanes with their loops and calls, the API by interface, and the engine by logical unit). **After every code change, check whether it still tells the truth, and if not, update it in the same change** — a diagram that lies is worse than none. Most changes need nothing (bug fixes, shader math, tuning, tests). Edit it when a change:
 
 - adds, removes, renames or moves a module, a key class or a file named in a block — tab 1 blocks and the `M` object in the page's `<script>` (per-module description, files, notes);
-- adds or removes an `#include` that crosses modules — tab 1 matrix. Regenerate it with `& "docs\schema\zavislosti.ps1"`, which prints the `E` object ready to paste plus line counts per module for the block labels;
+- adds or removes an `#include` that crosses modules — tab 1 matrix. Regenerate it with `& "docs\schema\zavislosti.ps1" -Update`; `-List` prints the line counts per module for the block labels. Without a switch the script checks the matrix (also in CI);
 - changes what crosses between the threads, who owns what, or the start-up / shutdown order — tab 2;
 - changes the steps of a logic tick or a rendered frame — tab 3;
 - changes how assets are loaded, registered, uploaded to a backend or drawn — tab 4;

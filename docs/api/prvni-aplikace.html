@@ -64,7 +64,7 @@ struct CubeState {
     void setup(Host::SetupContext&amp; context, CubeState&amp; /*initial*/)
     {
         const Assets::MeshHandle mesh = context.resources.meshRegister(Geometry::MeshFactory::CreateCube(2.0f));
-        cube = context.resources.meshInstanceRegister(mesh, Mtx4::Identity(), Render::Color(200, 120, 40), false);
+        cube = context.resources.meshInstanceRegister(mesh, Mtx4::Identity(), Core::Color(200, 120, 40), false);
     }
 
     void update(CubeState&amp; state, Host::LogicStep&amp; step) const
@@ -83,7 +83,7 @@ struct CubeState {
         out.setView(camera.calculateViewMatrix());
         out.setProjection(Mtx4::Perspective(camera.fovRad, frame.viewport.computeAspectRatio(), camera.nearZ, camera.farZ));
         out.setViewport(frame.viewport);
-        out.clear(Render::Color(24, 28, 40));
+        out.clear(Core::Color(24, 28, 40));
         out.setShader(Render::FragmentShaderId::Lambert);
         out.drawMesh(state.orientation.toMatrix(), cube);
     }

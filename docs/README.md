@@ -42,7 +42,7 @@ Dokumentace se píše zároveň s kódem jako ručně psané HTML stránky (rozh
 | Dokument | Obsah |
 |---|---|
 | [Schéma aplikace](schema/aplikace.html) | Vrstvy a závislosti modulů, vlákna a sdílená data, cesta jednoho snímku, životní cyklus assetů, průchod celým během po vláknech (smyčky, volání, co si vlákna předávají) přehled všech rozhraní s metodami (záložka 6 · API, konkrétní rozhraní adresou `#p6-`*zkratka*) a engine po logických celcích s jejich API, závislostmi a problémy (záložka 7 · Moduly, `#p7-`*zkratka*). Otevři v prohlížeči. |
-| [`zavislosti.ps1`](schema/zavislosti.ps1) | Skript, který z `#include` spočítá závislosti mezi moduly a vypíše data pro matici ve schématu. |
+| [`zavislosti.ps1`](schema/zavislosti.ps1) | Kontrola závislostí mezi moduly z `#include`: žádný kruh a matice ve schématu odpovídá kódu (`-Update` ji přepíše). Běží i v CI. |
 | [`over.ps1`](schema/over.ps1) | Skript, který ověří, že se schéma v prohlížeči opravdu vykreslí (matice závislostí má všechny buňky, mapa API všechna rozhraní, mapa modulů všechny celky), a umí uložit snímek zvolené záložky nebo detailu rozhraní či celku (`-Api`, `-Mod`). |
 
 Schéma se udržuje spolu s kódem: kdy a co v něm upravit, říká oddíl *Keep `docs/schema/aplikace.html` in step with the code* v `.claude/rules/dokumentace-a-backlog.md`. Že se stránka po úpravě vykreslí, ověří `docs/schema/over.ps1`.
