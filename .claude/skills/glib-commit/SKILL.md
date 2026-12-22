@@ -9,14 +9,13 @@ Commituje a pushuje se **jen na výslovný pokyn vlastníka** („commitni" znam
 
 ## 0. Je změna hotová?
 
-Pracuje se v dávkách po 3–4 položkách (`CLAUDE.md`, „Checks run in batches“). Úmyslné chyby, které dávka přidala nebo přepsala, `glib-cuda-check`, `over.ps1` a kontrola kódování se spouštějí jednou za dávku, těsně před jejími commity. Build, běh testů, revize, dokumentace a `mutace.ps1 -Check` (platnost vzorů, sekundy) se dělají u každé položky. Plný běh všech úmyslných chyb jen na pokyn vlastníka, před milníkem, nebo pro strukturu, jejíž logika se přepsala.
+Pracuje se v dávkách po 3–4 položkách (`CLAUDE.md`, „Checks run in batches“). `glib-cuda-check`, `over.ps1` a kontrola kódování se spouštějí jednou za dávku, těsně před jejími commity. Build, běh testů, revize, dokumentace a `mutace.ps1 -Check` (platnost vzorů, sekundy) se dělají u každé položky. Úmyslné chyby se píšou vždy, ale spouštějí jen před velkou přestavbou dané části a po velkém updatu (`CLAUDE.md`, „Mutations are written always, run rarely“); commit na ně nečeká a nespuštěné eviduje backlog v položce Test-15.
 
 Než začneš commitovat, projdi seznam „Kdy je změna hotová" v `CLAUDE.md`. Co z něj neplatí, buď dodělej, nebo to **napiš do zprávy commitu a do backlogu jako neověřené** — nikdy to nezamlč.
 
 - Nové chování má test psaný z kontraktu a úmyslnou chybu v `GLibppTests\mutace.ps1`.
-- Nové a přepsané úmyslné chyby jsou zachycené a všechny vzory platí:
+- Vzory všech úmyslných chyb platí:
   ```powershell
-  powershell -NoProfile -ExecutionPolicy Bypass -File GLibppTests\mutace.ps1 -Filter "<cast nazvu>|<dalsi>"
   powershell -NoProfile -ExecutionPolicy Bypass -File GLibppTests\mutace.ps1 -Check
   ```
 - Změnu enginu prošel nezávislý revizor (agent `glib-reviewer`) a jeho nálezy jsou zapracované nebo zapsané v backlogu.
@@ -52,7 +51,7 @@ Při selhání **necommituj**. Testy sahají na skutečné hlavičky enginu, tak
 
 ## 4. Commit
 
-- **Nejdřív `git fetch`** a porovnej `main` s `origin/main` (`git status -sb`). Když na `origin/main` přibylo něco z druhého stroje, necommituj nad starým stavem: s čistou pracovní kopií `git pull --ff-only`, jinak to řekni vlastníkovi a změny přenes až po jeho rozhodnutí – a po přenosu znovu build, testy a dotčené mutace (vlastník, 2026-12-14; jednou se to sešlo až při pushi).
+- **Nejdřív `git fetch`** a porovnej `main` s `origin/main` (`git status -sb`). Když na `origin/main` přibylo něco z druhého stroje, necommituj nad starým stavem: s čistou pracovní kopií `git pull --ff-only`, jinak to řekni vlastníkovi a změny přenes až po jeho rozhodnutí – a po přenosu znovu build, testy a `mutace.ps1 -Check` (vlastník, 2026-12-14; jednou se to sešlo až při pushi).
 - Zkontroluj `git status` + `git diff` — nikdy nestageuj `GLibpp/_old/` ani soubory, které do změny nepatří. Složka `work/` je v `.gitignore`.
 - Zpráva **česky**, subjekt ve stylu `vyvoj - <stručně co>` (viz `git log --oneline`), s ID položky backlogu, pokud nějaká je.
 - Tělo zprávy říká: co se změnilo, **co je ověřeno** (konfigurace, počet kontrol, co bylo spuštěno) a **co ověřeno není**.
