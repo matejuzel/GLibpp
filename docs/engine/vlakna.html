@@ -53,7 +53,7 @@
 
 <h3>Trojitý buffer</h3>
 <p>Buffer má tři místa: do jednoho píše logické vlákno, z jednoho bere render vlákno a třetí čeká uprostřed. Předání je výměna čísel, takže logické vlákno nikdy nečeká a render vlákno dostane vždy nejnovější stav; mezilehlé smí přeskočit.</p>
-<p>Mezi vlákny putují ukazatele, ne kopie. Render vlákno si převzatý snímek vymění do své historie a nejstarší vrátí do oběhu. Stav proto může obsahovat i pole objektů proměnné délky (příklad <code>Fontana</code>). Paměť pro ně zvětšuje jen logické vlákno, ve snímku, který render vlákno ještě nevidí.</p>
+<p>Mezi vlákny putují ukazatele, ne kopie. Render vlákno si převzatý snímek vymění do své historie a nejstarší vrátí do oběhu. Stav proto může obsahovat i pole objektů proměnné délky (příklad <code>Fontana</code>). Hra může mít i vlastní simulaci, která logické vlákno nikdy neopustí; do snímku se pak zapíše jen její obraz (<a href="../api/typ-hry.html">Typ hry</a>). Paměť zvětšuje jen logické vlákno, ve snímku, který render vlákno ještě nevidí.</p>
 <div class="box why"><span class="t">Proč ne zámek</span>
   <p>Se zámkem by render vlákno čekalo na dopsání stavu a logické na dočtení. Při 200 snímcích za sekundu je i krátké čekání vidět.</p>
 </div>

@@ -21,7 +21,7 @@
 <p class="meta"><a href="index.html">API enginu</a> › Typ hry</p>
 <h1>Typ hry</h1>
 <p class="lead">Co musí mít typ hry, který se předává hostiteli: stav a jeho interpolace, příprava, krok logiky a stavba snímku – a co smí na kterém vlákně.</p>
-<p class="meta">Stav k 2026-12-15, commit <code>74f2219</code>. Položka backlogu: <code>Dokumentace-5</code>.</p>
+<p class="meta">Stav k 2026-12-23, commit <code>2f77318</code>. Položka backlogu: <code>Dokumentace-5</code>.</p>
 
 <h2>Proč</h2>
 <p>Engine o obsahu scény nic neví. Hra je typ, kterým se parametrizují hostitel i vykreslování; požadavky na něj jsou dva koncepty C++20 a kompilátor je ověří: <code>Host::GameLogic</code> (příprava a krok logiky) a <code>Render::DrawListSource</code> (stav a stavba snímku). Díky tomu jsou krok logiky i snímek testovatelné bez okna (<code>Host::LogicPipeline</code>, <code>Render::FramePipeline</code>).</p>
@@ -46,7 +46,31 @@
   <li><code>void SlerpInto(State&amp; out, const State&amp; a, const State&amp; b, float t)</code> – <code>out</code> už je kopií <code>b</code>, přepiš jen to, co se hýbe. Objekty páruj podle čísla, ne podle indexu; velikost polí v <code>out</code> neměň a dočasný <code>State</code> nevytvářej.</li>
   <li><code>size_t drawListCapacity(const State&amp;) const</code> – kapacita podle stavu, volá se na <span class="thr logic">logice</span> při každém publikování.</li>
 </ul>
-<p>Paměť zvětšuje jen <span class="thr logic">logika</span>, a to ve snímku, který vykreslování ještě nevidí. Vlákna si pak vymění ukazatel, takže <span class="thr render">render</span> nealokuje ani nečeká. Příklad: <code>Examples/Fontana</code>.</p>
+<p>Paměť zvětšuje jen <span class="thr logic">logika</span>, a to ve snímku, který vykreslování ještě nevidí. Vlákna si pak vymění ukazatel, takže <span class="thr render">render</span> nealokuje ani nečeká. Příklady: <code>Examples/Fontana</code> a <code>Examples/Kulicky</code>.</p>
+
+<h2>Simulace oddělená od kreslení</h2>
+<p>Bez dalšího je <code>State</code> celý svět a engine ho po každém kroku zkopíruje pro vykreslování. Když si logika pamatuje víc, než je vidět – rychlosti, časovače, mřížku sousedů – dá se to oddělit. Hra přidá typ <code>Simulation</code> a funkci, která z něj udělá obraz:</p>
+<pre><code>// zkráceno podle Examples/Kulicky/src/main.cpp
+struct Game {
+    using Simulation = BallWorld;   // mění ji setup a update, nikam se nekopíruje
+    using State = BallsState;       // jen to, co je vidět
+
+    void setup(Host::SetupContext&amp;, BallWorld&amp;);
+    void update(BallWorld&amp;, Host::LogicStep&amp;) const;
+    void publishState(const BallWorld&amp; world, BallsState&amp; out) const
+    {
+        out.balls.clear();          // v out je starý obraz
+        for (const Ball&amp; b : world.balls)
+            out.balls.push_back({ b.position, colorFromSpeed(b.velocity) });
+    }
+    // drawListCapacity, SlerpInto a buildDrawList pracují dál se State
+};</code></pre>
+<ul>
+  <li><code>publishState</code> běží na <span class="thr logic">logice</span> po <code>setup</code> a po každém <code>update</code>.</li>
+  <li><b>V <code>out</code> je obraz z některého dřívějšího kroku</b>, aby šla znovu použít jeho paměť. Přepiš proto všechno; zapomenuté pole by drželo starou hodnotu.</li>
+  <li><code>Simulation</code> nemusí jít kopírovat ani přesouvat. Engine drží jedinou, po celý běh.</li>
+</ul>
+<p>Vyplatí se to, když je simulace výrazně větší než obraz, když se kreslí jen část světa, nebo když stav kopírovat nejde. U pár čísel stačí <code>State</code>.</p>
 
 <h2>Příklad</h2>
 <p>Interpolace musí pokrýt každé pole, které se plynule mění; přepínače a masky se berou z novějšího stavu. Krychle (celý příklad na stránce <a href="prvni-aplikace.html">První aplikace</a>):</p>
@@ -68,7 +92,7 @@ friend CubeState Slerp(const CubeState&amp; a, const CubeState&amp; b, float t)
 <table>
   <tr><th>Soubor</th><th>Co v něm je</th></tr>
   <tr><td colspan="2">Kontrakt každého členu: komentář u deklarace a záložka 6 · API (odkazy níže).</td></tr>
-  <tr><td><code>GLibpp/src/Engine/Host/GameLogic.h</code></td><td><code>GameLogic</code>, <code>SetupContext</code>, <code>LogicStep</code> – <a href="../schema/aplikace.html#p6-gamelogic">6 · API</a>, <a href="../schema/aplikace.html#p6-logicstep">LogicStep</a>.</td></tr>
+  <tr><td><code>GLibpp/src/Engine/Host/GameLogic.h</code></td><td><code>GameLogic</code>, <code>SimulationSource</code>, <code>SetupContext</code>, <code>LogicStep</code> – <a href="../schema/aplikace.html#p6-gamelogic">6 · API</a>, <a href="../schema/aplikace.html#p6-logicstep">LogicStep</a>.</td></tr>
   <tr><td><code>GLibpp/src/Engine/Render/DrawListSource.h</code></td><td><code>DrawListSource</code>, <code>FrameInfo</code> – <a href="../schema/aplikace.html#p6-drawlistsource">6 · API</a>.</td></tr>
 </table>
 
