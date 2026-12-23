@@ -877,6 +877,18 @@ $mutations = @(
         @{ Old = 'viewport.resize(width, height);'
            New = '' }) },
 
+    @{ Name = "snimek: stejny rozmer stavi targety znovu"; File = $framePipeline; Edits = @(
+        @{ Old = 'if (!needsResize(width, height)) return true;'
+           New = '' }) },
+
+    @{ Name = "snimek: stejny rozmer se pozna jen podle barvy"; File = $framePipeline; Edits = @(
+        @{ Old = '!(hasSize(framebufferHandle, width, height) && hasSize(depthbufferHandle, width, height));'
+           New = '!hasSize(framebufferHandle, width, height);' }) },
+
+    @{ Name = "snimek: stejny rozmer zakryje target bez pameti"; File = $framePipeline; Edits = @(
+        @{ Old = 'return t.isUsable() && t.descriptor.width == width'
+           New = 'return t.descriptor.width == width' }) },
+
     @{ Name = "snimek: zmena velikosti vynecha hloubkovy target"; File = $framePipeline; Edits = @(
         @{ Old = 'const bool depthOk = device.targetResize(depthbufferHandle, width, height) != TARGET_INVALID;'
            New = 'const bool depthOk = true;' }) },
@@ -1287,7 +1299,7 @@ $mutations = @(
 
     # streamovani textur (Streaming-12)
     @{ Name = "spsc: plna fronta se nepozna"; File = $spsc; Edits = @(
-        @{ Old = 'if (next == head.load(std::memory_order_acquire)) return false;   // plno'
+        @{ Old = 'if (full()) return false;'
            New = '' }) },
 
     @{ Name = "spsc: vyber nezvetsi zacatek"; File = $spsc; Edits = @(
@@ -1315,10 +1327,12 @@ $mutations = @(
            New = '' }) },
 
     @{ Name = "streaming: plna fronta presto zmeni stav mista"; File = $textureStreaming; Edits = @(
-        @{ Old = 'Request rq{ slot, true, w.seq + 1, path };
-            if (!requests.tryPush(rq)) return false;'
-           New = 'Request rq{ slot, true, w.seq + 1, path };
-            if (!requests.tryPush(rq)) { w.loaded = true; w.path = path; return false; }' }) },
+        @{ Old = 'if (requests.full()) return false;   // driv'
+           New = 'if (requests.full()) { w.loaded = true; w.path = path; return false; }   // driv' }) },
+
+    @{ Name = "streaming: odmitnuty load kopiruje cestu"; File = $textureStreaming; Edits = @(
+        @{ Old = 'if (requests.full()) return false;   // driv'
+           New = 'if (const std::string copy = path; requests.full()) return false;   // driv' }) },
 
     @{ Name = "streaming: release mista bez obsahu jde do fronty"; File = $textureStreaming; Edits = @(
         @{ Old = 'if (!w.loaded) return true;'
@@ -1383,6 +1397,18 @@ $mutations = @(
         @{ Old = 'if (history.size() < config.historyFrames) history.push_back(current);'
            New = 'if (config.historyFrames > 0) history.push_back(current);' }) },
 
+    @{ Name = "telemetrie: plna historie drzi prvni snimky"; File = $telemetry; Edits = @(
+        @{ Old = 'history[historyOldest] = current;'
+           New = '' }) },
+
+    @{ Name = "telemetrie: historie neni od nejstarsiho"; File = $telemetry; Edits = @(
+        @{ Old = 'history.begin(), history.begin() + historyOldest, history.end(), ordered.begin()'
+           New = 'history.begin(), history.begin(), history.end(), ordered.begin()' }) },
+
+    @{ Name = "telemetrie: prepis historie se nevrati na zacatek"; File = $telemetry; Edits = @(
+        @{ Old = '(historyOldest + 1 == history.size()) ? 0 : historyOldest + 1;'
+           New = '(historyOldest + 1 == history.size()) ? historyOldest : historyOldest + 1;' }) },
+
     @{ Name = "telemetrie: zasek uz pod prahem"; File = $telemetry; Edits = @(
         @{ Old = 'if (current.totalMs > config.spikeMs || late) {'
            New = 'if (current.totalMs > config.spikeMs * 0.1 || late) {' }) },
@@ -1393,7 +1419,7 @@ $mutations = @(
            New = '            summaryReady = false;' }) },
 
     @{ Name = "telemetrie: zahozena historie se nepocita"; File = $telemetry; Edits = @(
-        @{ Old = 'else if (config.historyFrames > 0) droppedHistory += 1;'
+        @{ Old = 'droppedHistory += 1;'
            New = '' }) },
 
     @{ Name = "telemetrie: okno se neposune"; File = $telemetry; Edits = @(
@@ -1586,6 +1612,10 @@ $mutations = @(
                 view.height = entry->height;'
            New = 'view.width = entry->height;
                 view.height = entry->width;' }) },
+
+    @{ Name = "bez haldy: DIB nahrani meshe nepripravi pracovni pole"; File = $deviceDib; Edits = @(
+        @{ Old = 'geometry.reserveVertices(mesh.positions.size());'
+           New = '' }) },
 
     @{ Name = "bez haldy: DIB textureReserve misto nepripravi"; File = $residencyDib; Edits = @(
         @{ Old = 'void textureReserve(Assets::TextureHandle h) { textures.reserve(h); }'
@@ -2038,9 +2068,9 @@ $mutations = @(
            New = '' }) },
 
     @{ Name = "smycka: rozpracovany snimek se vyzvedne kazdy snimek"; File = $renderer; Edits = @(
-        @{ Old = 'if (ResizeRequest rq; control.resizeRequest.consume(rq))'
+        @{ Old = 'if (ResizeRequest rq; control.resizeRequest.consume(rq) && '
            New = 'presenter.show(device.pendingFrame());
-                if (ResizeRequest rq; control.resizeRequest.consume(rq))' }) },
+                if (ResizeRequest rq; control.resizeRequest.consume(rq) && ' }) },
 
     @{ Name = "smycka: rozpracovany snimek az po zmene rozmeru"; File = $renderer; Edits = @(
         @{ Old = 'presenter.show(device.pendingFrame());'

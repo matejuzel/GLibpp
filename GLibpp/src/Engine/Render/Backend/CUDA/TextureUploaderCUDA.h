@@ -73,7 +73,7 @@ namespace GLibpp::Render {
         void release() noexcept
         {
             if (done) { cudaEventSynchronize(done); cudaEventDestroy(done); }
-            if (texels) cudaFree(texels);     // cudaFree smi uvolnit i pamet z cudaMallocAsync (synchronizuje)
+            if (texels) cudaFree(texels);     // pamet z cudaMallocAsync: cudaFree na nic neceka, kopie ale skoncila (udalost vyse)
             if (offsets) cudaFree(offsets);
             done = nullptr; texels = nullptr; offsets = nullptr;
         }
@@ -91,15 +91,6 @@ namespace GLibpp::Render {
         {
             const cudaError_t e = cudaStreamCreateWithFlags(&stream, cudaStreamNonBlocking);
             if (e != cudaSuccess) { stream = nullptr; broken = cudaGetErrorString(e); return; }
-
-            // Uvolnena pamet zustane v poolu do 2 GB (jinak by ji ovladac vracel
-            // pri kazde synchronizaci a dalsi alokace by ji zadala znovu).
-            int device = 0;
-            cudaMemPool_t pool = nullptr;
-            if (cudaGetDevice(&device) == cudaSuccess && cudaDeviceGetDefaultMemPool(&pool, device) == cudaSuccess) {
-                uint64_t threshold = 2ull << 30;
-                (void)cudaMemPoolSetAttribute(pool, cudaMemPoolAttrReleaseThreshold, &threshold);
-            }
         }
 
         ~TextureUploaderCUDA()

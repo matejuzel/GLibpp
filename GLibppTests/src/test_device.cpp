@@ -51,6 +51,7 @@
 #include "MeshFactory.h"
 #include "TextureFactory.h"
 
+#include "HeapOps.h"
 #include "ReferenceImage.h"
 #include "TestRunner.h"
 
@@ -1102,6 +1103,24 @@ namespace {
             "geometrie meshu: update se zastaralym handlem nebo jinym poctem vrcholu nic nezmeni");
     }
 
+    // ---- 9c3) pracovni pole vrcholu pripravi uz nahrani meshe (Chyba-29) ----
+    void testFirstDrawNoHeap()
+    {
+        Stage s;
+        const MeshHandle big = s.add(MeshFactory::CreateIcosphere(1.0f, 3));
+        const MeshHandle quad = s.add(MeshFactory::CreateQuad(2.0f));   // mensi mesh pole nezmensi
+        long ops = -1;
+        {
+            GLibppTests::HeapOpsScope heap;
+            s.draw(quad, atDistance6(), kOrange);
+            s.draw(big, atDistance6(), kOrange);
+            ops = heap.ops();
+        }
+        const std::vector<uint8_t> m = s.coverage();
+        check(ops == 0 && std::any_of(m.begin(), m.end(), [](uint8_t c) { return c != 0; }),
+            "prvni kresleni meshe na halde nic nealokuje");
+    }
+
     // ---- 9d) mesh rozbity mezi registraci a nahranim (Registr-1) ----
     void testInvalidMeshUpload()
     {
@@ -1535,6 +1554,7 @@ namespace GLibppTests {
             testDynamicTextureSampling();
             testMeshUpdate();
             testMeshResidency();
+            testFirstDrawNoHeap();
             testInvalidMeshUpload();
             testCapture();
             testBatching();

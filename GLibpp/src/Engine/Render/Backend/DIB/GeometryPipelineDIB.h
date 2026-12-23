@@ -24,7 +24,8 @@ namespace GLibpp::Render {
     //
     // Nezna handly, registry ani okno - dostane hotove pohledy a targety.
     // Drzi jen pracovni pole vrcholu, ktera se mezi kreslenimi znovu pouziji
-    // (rostou, nezmensuji se). Jen render vlakno.
+    // (rostou, nezmensuji se). Zarizeni je pripravi pri nahrani meshu
+    // (reserveVertices), takze kresleni samo nealokuje. Jen render vlakno.
     class GeometryPipelineDIB
     {
     public:
@@ -35,9 +36,21 @@ namespace GLibpp::Render {
             uint64_t drawn = 0;
         };
 
+        // Pripravi pracovni pole pro mesh s tolika vrcholy; mensi pocet nic
+        // nezmeni. Kdyz dojde pamet, vyjimka projde ven.
+        void reserveVertices(size_t count)
+        {
+            if (outcodeBuffer.size() >= count) return;
+            screenBuffer.resize(3 * count);
+            viewPosBuffer.resize(3 * count);
+            invWBuffer.resize(count);
+            outcodeBuffer.resize(count);   // posledni: podle nej se pozna, ze jsou pripravena vsechna
+        }
+
         // Nakresli mesh do color (musi mit barvu, isColorUsable). depth muze byt
         // nullptr = bez testu hloubky, v poradi prikazu; jinak musi mit rozmer
-        // color. Bez noexcept: zvetsuje pracovni pole a muze dojit pamet - pak
+        // color. Bez noexcept: na mesh, pro ktery nikdo nezavolal reserveVertices,
+        // pracovni pole zvetsi az tady a muze dojit pamet - pak
         // se nenakreslilo nic a pristi volani je v poradku.
         TriangleCounts drawMesh(const DeviceContext& ctx, DeviceTargetDIB& color, DeviceTargetDIB* depth,
                                 const MeshView& mesh, const TextureView& texture,
@@ -175,10 +188,7 @@ namespace GLibpp::Render {
         void transformVertices(const MeshView& mesh, const Mtx4& mv, const Mtx4& mvp,
                                const ViewportTransform& viewport)
         {
-            if (screenBuffer.size() < 3 * mesh.vertexCount) screenBuffer.resize(3 * mesh.vertexCount);
-            if (viewPosBuffer.size() < 3 * mesh.vertexCount) viewPosBuffer.resize(3 * mesh.vertexCount);
-            if (invWBuffer.size() < mesh.vertexCount) invWBuffer.resize(mesh.vertexCount);
-            if (outcodeBuffer.size() < mesh.vertexCount) outcodeBuffer.resize(mesh.vertexCount);
+            reserveVertices(mesh.vertexCount);
 
             // ukazatele misto vector[]: v Debugu je kazde [] volani s kontrolou
             float* screen = screenBuffer.data();

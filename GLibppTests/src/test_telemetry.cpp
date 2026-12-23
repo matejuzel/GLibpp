@@ -126,9 +126,18 @@ namespace {
         frame(t, now, 7, 2.0, 5.0);
         frame(t, now, 8, 3.0, 6.0);
         frame(t, now, 9, 3.0, 6.0);
-        check(t.historyFramesRecorded().size() == 2 && t.historyFramesRecorded()[0].frame == 7
-              && t.historyFramesRecorded()[1].frame == 8 && t.droppedHistoryFrames() == 1,
-            "telemetrie: historie drzi prvnich historyFrames snimku, dalsi spocita jako zahozene");
+        const auto numbers = [&t] {
+            std::vector<uint32_t> n;
+            for (const FrameRecord& r : t.historyFramesRecorded()) n.push_back(r.frame);
+            return n;
+        };
+        check(numbers() == std::vector<uint32_t>{ 8, 9 } && t.droppedHistoryFrames() == 1,
+            "telemetrie: historie drzi poslednich historyFrames snimku od nejstarsiho, vypadle spocita");
+        frame(t, now, 10, 3.0, 6.0);
+        frame(t, now, 11, 3.0, 6.0);
+        frame(t, now, 12, 2.0, 5.0);
+        check(numbers() == std::vector<uint32_t>{ 11, 12 } && t.droppedHistoryFrames() == 4,
+            "telemetrie: historie se prepisuje dokola a poradi snimku drzi");
 
         FrameTelemetry none(FrameTelemetry::Config{});
         frame(none, now, 1, 2.0, 5.0);
@@ -136,7 +145,10 @@ namespace {
             "telemetrie: bez historie se nic neuklada ani nepocita");
 
         std::ostringstream out;
-        FrameTelemetry::writeCsv(out, t.historyFramesRecorded());
+        FrameTelemetry single(c);
+        now = 0.0;
+        frame(single, now, 7, 2.0, 5.0);
+        FrameTelemetry::writeCsv(out, single.historyFramesRecorded());
         const std::string csv = out.str();
         check(csv.rfind("cislo;celkem_ms;zpozdeni_ms;streaming_ms;zmena_velikosti_ms;krok_ms;present_ms;titulek_ms;takt_ms;jinde_ms\n", 0) == 0,
             "telemetrie: CSV ma hlavicku se zpozdenim a vsemi useky");

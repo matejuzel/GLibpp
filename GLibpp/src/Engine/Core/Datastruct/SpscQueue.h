@@ -21,7 +21,7 @@ namespace GLibpp::Core {
 // kontejnery std) - misto po vyberu drzi presunuty prvek, dokud ho dalsi
 // vklad neprepise.
 //
-// Vlakna: tryPush smi volat jen producent, tryPop a empty jen
+// Vlakna: tryPush a full smi volat jen producent, tryPop a empty jen
 // konzument. Druhy producent nebo konzument je chyba (fronta to nepozna).
 // Mezi nimi jen dva atomicke indexy (release/acquire), zadny zamek.
 template <typename T>
@@ -48,15 +48,22 @@ public:
     // (presune se jen pri uspechu).
     bool tryPush(T& item) noexcept
     {
+        if (full()) return false;
         const size_t t = tail.load(std::memory_order_relaxed);
-        const size_t next = (t + 1 == size) ? 0 : t + 1;
-        if (next == head.load(std::memory_order_acquire)) return false;   // plno
         slots[t] = std::move(item);
-        tail.store(next, std::memory_order_release);
+        tail.store((t + 1 == size) ? 0 : t + 1, std::memory_order_release);
         return true;
     }
 
     bool tryPush(T&& item) noexcept { return tryPush(item); }
+
+    // Neni misto? false = nasledujici tryPush projde (misto jen pribyva) -
+    // producent tak prvek, ktery by se nevesel, nemusi vubec vyrabet.
+    bool full() const noexcept
+    {
+        const size_t t = tail.load(std::memory_order_relaxed);
+        return ((t + 1 == size) ? 0 : t + 1) == head.load(std::memory_order_acquire);
+    }
 
     // --- konzument ---
 

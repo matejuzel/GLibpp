@@ -68,7 +68,9 @@ namespace GLibpp::Render {
             return true;
         }
 
-        // cudaFree smi uvolnit i pamet z cudaMallocAsync (synchronizuje)
+        // Pred volanim nesmi pamet nikdo na GPU pouzivat: u pameti z
+        // cudaMallocAsync cudaFree na nic neceka (dokumentace CUDA, Stream
+        // Ordered Memory Allocator), jen u te z cudaMalloc ano.
         void release() noexcept
         {
             if (ptr) { cudaFree(ptr); ptr = nullptr; capacity = 0; }

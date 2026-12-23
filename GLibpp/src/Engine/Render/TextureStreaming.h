@@ -8,6 +8,7 @@
 #include "Contract.h"
 #include "Log.h"
 
+#include <cassert>
 #include <chrono>
 #include <cstdint>
 #include <exception>
@@ -120,16 +121,18 @@ namespace GLibpp::Render {
         // misto nebylo pusteno a nacteni neselhalo) nic neposle a vrati true;
         // jina cesta obsah vymeni. false = nic se nezmenilo - fronta je plna,
         // nebo misto ceka na dalsi pokus po selhani; hra to zkusi v pristim
-        // kroku (stejne volani).
+        // kroku (stejne volani). Alokuje jen pri prijeti pozadavku (kopie
+        // cesty) a pri prvnim volani pro misto; odmitnute a opakovane ne.
         bool load(Assets::TextureHandle slot, const std::string& path)
         {
             if (!checkSlot(slot, "load")) return false;
             Wanted& w = wanted(slot);
             if (w.loaded && w.path == path) return true;
             if (w.retryIn > 0) return false;
+            if (requests.full()) return false;   // driv nez kopie cesty: hra to zkousi kazdy krok
 
-            Request rq{ slot, true, w.seq + 1, path };
-            if (!requests.tryPush(rq)) return false;
+            [[maybe_unused]] const bool pushed = requests.tryPush(Request{ slot, true, w.seq + 1, path });
+            assert(pushed && "jediny producent: misto ve fronte jen pribyva");
             w.seq += 1;
             w.loaded = true;
             w.path = path;
@@ -147,8 +150,9 @@ namespace GLibpp::Render {
             w.failStreak = 0;   // hra misto pustila - rada selhani konci
             if (!w.loaded) return true;
 
-            Request rq{ slot, false, w.seq + 1, {} };
-            if (!requests.tryPush(rq)) return false;
+            if (requests.full()) return false;
+            [[maybe_unused]] const bool pushed = requests.tryPush(Request{ slot, false, w.seq + 1, {} });
+            assert(pushed && "jediny producent: misto ve fronte jen pribyva");
             w.seq += 1;
             w.loaded = false;
             w.path.clear();

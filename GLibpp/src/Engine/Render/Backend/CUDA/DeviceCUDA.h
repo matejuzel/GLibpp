@@ -197,6 +197,20 @@ namespace GLibpp::Render {
             if (cudaStreamCreateWithFlags(&stream, cudaStreamNonBlocking) != cudaSuccess)
                 throw std::runtime_error("DeviceCUDA: cudaStreamCreateWithFlags selhalo");
 
+            // Pamet uvolnena do poolu (cudaFreeAsync: pracovni buffery, streamovane
+            // textury) v nem zustane az do poloviny pameti GPU. Vychozi pool ji vraci
+            // systemu pri kazde synchronizaci - a tu dela kazdy snimek - a dalsi
+            // alokace by ji uprostred snimku zadala znovu (Chyba-28). Strop necha
+            // misto pro cudaMalloc mimo pool (targety okna, staticke assety).
+            // Kdyz to nejde nastavit, jede se dal s vychozim chovanim.
+            cudaMemPool_t pool = nullptr;
+            size_t freeBytes = 0, totalBytes = 0;
+            if (cudaMemGetInfo(&freeBytes, &totalBytes) == cudaSuccess
+                && cudaDeviceGetDefaultMemPool(&pool, 0) == cudaSuccess) {
+                uint64_t threshold = uint64_t(totalBytes) / 2;
+                (void)cudaMemPoolSetAttribute(pool, cudaMemPoolAttrReleaseThreshold, &threshold);
+            }
+
             // jediny nulovy offset pro dynamicke textury (viz dSingleLevelOffset)
             void* p = nullptr;
             if (cudaMalloc(&p, sizeof(uint32_t)) == cudaSuccess) {

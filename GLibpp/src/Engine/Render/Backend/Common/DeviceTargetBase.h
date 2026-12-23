@@ -21,6 +21,12 @@ namespace GLibpp::Render {
         // pameti nezmenilo.
         RenderTargetDescriptor descriptor;
 
+        // Ma target svou pamet? Backend, ktery pri nedostatku pameti nehazi
+        // vyjimku a target jen oznaci jako rozbity (CUDA, Chyba-14), ji
+        // prekryje vlastni - engine takovy target pri pristi zmene rozmeru
+        // postavi znovu, i kdyz rozmer uz ma.
+        bool isUsable() const noexcept { return true; }
+
         DeviceTargetBase() = default;
         DeviceTargetBase(const RenderTargetDescriptor& descriptor) :descriptor(descriptor) {}
         ~DeviceTargetBase() = default;

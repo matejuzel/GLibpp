@@ -100,6 +100,9 @@ namespace DeviceFailuresTest {
     // DeviceTargetDIB pri nemoznem rozmeru)
     class FailingTarget : public Render::DeviceTargetBase<FailingDevice> {
     public:
+        bool usable = true;   // false = target bez pameti (jako rozbity target CUDA)
+        bool isUsable() const noexcept { return usable; }
+
         explicit FailingTarget(const RenderTargetDescriptor& d)
             : DeviceTargetBase(d)
         {
@@ -455,8 +458,19 @@ namespace DeviceFailuresTest {
         check(!pipeline.resize(50, 120), "FramePipeline: resize vrati false, i kdyz selze vraceni (podruhe)");
         check(viewportIs(50, 80), "FramePipeline: viewport je cast spolecna obema targetum (kazdy rozmer zvlast)");
 
-        // obnova
+        // jen jeden target ma pozadovany rozmer: zmena se nesmi preskocit
         fail.reset();
+        check(pipeline.resize(50, 120) && b.hasSize(before.framebuffer, 50, 120) && b.hasSize(before.depthbuffer, 50, 120)
+            && viewportIs(50, 120), "FramePipeline: kdyz ma rozmer jen barva, hloubka se dorovna");
+
+        // target bez pameti se postavi znovu, i kdyz rozmer uz ma (Chyba-14)
+        check(!pipeline.needsResize(50, 120) && !pipeline.needsResize(0, 120) && pipeline.needsResize(50, 121),
+            "FramePipeline: needsResize jen pro jiny nenulovy rozmer");
+        b.device.targetGet(before.depthbuffer).usable = false;
+        check(pipeline.needsResize(50, 120) && pipeline.resize(50, 120) && b.device.targetGet(before.depthbuffer).usable,
+            "FramePipeline: target bez pameti se postavi znovu i ve stejnem rozmeru");
+
+        // obnova
         check(pipeline.resize(120, 90), "FramePipeline: resize po obnove vrati true");
         check(b.hasSize(before.framebuffer, 120, 90) && b.hasSize(before.depthbuffer, 120, 90) && viewportIs(120, 90),
             "FramePipeline: po obnove maji oba targety i viewport novy rozmer");

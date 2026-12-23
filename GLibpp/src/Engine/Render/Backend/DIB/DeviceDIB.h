@@ -105,8 +105,8 @@ namespace GLibpp::Render {
 
         bool targetIsValidImpl(TargetHandle h) const noexcept { return residency.target(h) != nullptr; }
 
-        // Bez noexcept: geometry zvetsuje pracovni pole a muze dojit
-        // pamet - vyjimku chyti DeviceBase::drawMesh / drawMeshBatch.
+        // Bez noexcept: geometry si nechava zalozni rust pracovnich poli
+        // (jinak je pripravi meshRegisterImpl) - vyjimku chyti DeviceBase::drawMesh / drawMeshBatch.
         void drawMeshImpl(const Context& ctx, Assets::MeshHandle h, const Mtx4& transform, const Core::Color& color, bool wiredFlag)
         {
             MeshView mesh;
@@ -164,7 +164,11 @@ namespace GLibpp::Render {
 
         // nahrani dat - vola se na zacatku smycky vykreslovani (pri startu;
         // kdyz dojde pamet, vyjimka projde ven)
-        void meshRegisterImpl(Assets::MeshHandle h, const Geometry::MeshData& mesh) { residency.meshAdd(h, mesh); }
+        void meshRegisterImpl(Assets::MeshHandle h, const Geometry::MeshData& mesh)
+        {
+            geometry.reserveVertices(mesh.positions.size());   // prvni kresleni velkeho meshe pak uprostred behu nealokuje
+            residency.meshAdd(h, mesh);
+        }
         void textureRegisterImpl(Assets::TextureHandle h, const Assets::TextureData& texture) { residency.textureAdd(h, texture); }
 
         void meshUpdateImpl(Assets::MeshHandle h, const Geometry::MeshData& mesh) noexcept { residency.meshUpdate(h, mesh); }

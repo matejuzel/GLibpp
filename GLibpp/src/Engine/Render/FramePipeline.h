@@ -80,6 +80,13 @@ namespace GLibpp::Render {
 
     private:
 
+        // target ma pamet a presne tenhle rozmer
+        bool hasSize(TargetHandle h, uint32_t width, uint32_t height)
+        {
+            const auto& t = device.targetGet(h);
+            return t.isUsable() && t.descriptor.width == width && t.descriptor.height == height;
+        }
+
         using LogicStateHistory = Core::ZeroAllocStateHistory<std::unique_ptr<Snapshot>, kInterpHistoryDepth>;
 
         Device& device;
@@ -180,8 +187,18 @@ namespace GLibpp::Render {
             resources.textureStreamedForEach([&](Assets::TextureHandle h) { device.textureReserve(h); });
         }
 
+        // Zmenilo by resize neco? Ne pro nulovy rozmer a pro rozmer, ktery uz
+        // oba targety maji (obnoveni minimalizovaneho okna).
+        bool needsResize(uint32_t width, uint32_t height)
+        {
+            return width != 0 && height != 0
+                && !(hasSize(framebufferHandle, width, height) && hasSize(depthbufferHandle, width, height));
+        }
+
         // Zmeni rozmer obou targetu i viewportu; handly zustavaji stejne.
         // Vrati true, kdyz maji oba targety novy rozmer.
+        // Kdyz ho oba uz maji (needsResize), targety se nestavi znovu - nic
+        // se nealokuje. Target, kteremu chybi pamet, se postavi vzdy.
         // Nulovy rozmer (minimalizovane okno) se ignoruje a vrati false.
         // Kdyz zarizeni nektery target zmenit nedokaze (selhani nahlasi samo),
         // zustane ten target s puvodnim rozmerem a handly se nemeni. Povedeny
@@ -194,6 +211,8 @@ namespace GLibpp::Render {
         bool resize(uint32_t width, uint32_t height)
         {
             if (width == 0 || height == 0) return false;
+            if (!needsResize(width, height)) return true;
+
             const bool colorOk = device.targetResize(framebufferHandle, width, height) != TARGET_INVALID;
             const bool depthOk = device.targetResize(depthbufferHandle, width, height) != TARGET_INVALID;
             if (colorOk && depthOk)

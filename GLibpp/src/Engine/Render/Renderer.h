@@ -123,8 +123,8 @@ namespace GLibpp::Render {
         // rezerva (FramePipeline::kInterpDelayTicks kroku - od te chvile obraz
         // stoji). Vychozi vypnuto - vypnuta stoji jednu podminku na usek.
         // telemetryCsv = soubor, kam se po skonceni smycky zapise kazdy snimek
-        // (prvnich ~75 s pri 200 FPS); kroky logiky jdou vedle do souboru
-        // s priponou "-logika" (prvnich ~250 s). Cesta v UTF-8 (Utf8Path.h),
+        // (poslednich ~75 s pri 200 FPS); kroky logiky jdou vedle do souboru
+        // s priponou "-logika" (poslednich ~250 s). Cesta v UTF-8 (Utf8Path.h),
         // prazdne = bez souboru.
         // Kdyz smycku ukonci vyjimka, CSV teto smycky se nezapise (CSV logiky
         // se zapise i po vyjimce z vykreslovani, ne po vyjimce z logiky).
@@ -348,7 +348,7 @@ namespace GLibpp::Render {
                 // vzor - fronta z logiky (Core::SpscQueue), registrace a nahrani
                 // az tady na render vlakne, mezi snimky
 
-                if (ResizeRequest rq; control.resizeRequest.consume(rq))
+                if (ResizeRequest rq; control.resizeRequest.consume(rq) && pipeline.needsResize(rq.width, rq.height))
                 {
                     // nejvys jednou za snimek, i kdyz se okraj okna tahne;
                     // selhani nahlasi zarizeni samo (DeviceBase::targetResize).

@@ -1,5 +1,6 @@
 ﻿#pragma once
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -120,7 +121,9 @@ namespace GLibpp::Core {
     // dostava od volajiciho, takze se testuje s vymyslenymi casy
     // (test_telemetry.cpp). Vola ji jedine vlakno (to, jehoz praci meri).
     // Nealokuje za behu: historie pro CSV se alokuje jednou v konstruktoru a
-    // kdyz se zaplni, dalsi jednotky se do ni jen nezapisuji (droppedHistory).
+    // kdyz se zaplni, nova jednotka prepise nejstarsi - historie tak drzi
+    // POSLEDNICH historyFrames jednotek (droppedHistoryFrames = kolik jich
+    // vypadlo). Zasek po delsi dobe behu tak v CSV nechybi.
     //
     // Pouziti pro jednu jednotku:
     //   beginFrame(t0[, zpozdeniMs]); ... endPhase(A, t1); ... endPhase(B, t2); ...
@@ -204,7 +207,11 @@ namespace GLibpp::Core {
             }
 
             if (history.size() < config.historyFrames) history.push_back(current);
-            else if (config.historyFrames > 0) droppedHistory += 1;
+            else if (config.historyFrames > 0) {
+                history[historyOldest] = current;
+                historyOldest = (historyOldest + 1 == history.size()) ? 0 : historyOldest + 1;
+                droppedHistory += 1;
+            }
 
             if (t - windowStart >= config.windowSeconds) {
                 Summary s = window;
@@ -245,7 +252,13 @@ namespace GLibpp::Core {
             return true;
         }
 
-        const std::vector<Record>& historyFramesRecorded() const noexcept { return history; }
+        // kopie historie od nejstarsi jednotky (alokuje - az po mereni)
+        std::vector<Record> historyFramesRecorded() const
+        {
+            std::vector<Record> ordered(history.size());
+            std::rotate_copy(history.begin(), history.begin() + historyOldest, history.end(), ordered.begin());
+            return ordered;
+        }
         size_t droppedHistoryFrames() const noexcept { return droppedHistory; }
 
         // CSV historie (oddelovac ';', desetinna tecka): hlavicka a radek na jednotku
@@ -286,6 +299,7 @@ namespace GLibpp::Core {
         uint32_t spikeCount = 0, spikeTaken = 0;
 
         std::vector<Record> history;
+        size_t historyOldest = 0;   // index nejstarsi, az je historie plna
         size_t droppedHistory = 0;
     };
 
@@ -383,14 +397,15 @@ namespace GLibpp::Core {
                 Log::warning("%s: soubor %s nejde otevrit - CSV se nezapise", prefix, path.c_str());
                 return;
             }
-            Telemetry<Phase>::writeCsv(out, t.historyFramesRecorded());
+            const auto records = t.historyFramesRecorded();
+            Telemetry<Phase>::writeCsv(out, records);
             out.close();
             if (out.fail()) {
                 Log::warning("%s: zapis do %s selhal (plny disk?) - CSV muze byt neuplne", prefix, path.c_str());
                 return;
             }
-            Log::info("%s: %zu zaznamu zapsano do %s%s", prefix, t.historyFramesRecorded().size(), path.c_str(),
-                      t.droppedHistoryFrames() ? " (dalsi se nevesly)" : "");
+            Log::info("%s: %zu zaznamu zapsano do %s%s", prefix, records.size(), path.c_str(),
+                      t.droppedHistoryFrames() ? " (jen posledni, starsi se nevesly)" : "");
         }
         catch (const std::exception& e) {
             Log::warning("%s: zapis CSV selhal: %s", prefix, e.what());

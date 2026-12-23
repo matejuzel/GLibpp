@@ -54,6 +54,7 @@ namespace {
 
             std::string a = "a", b = "b", c = "c", d = "d";
             check(q.tryPush(a) && q.tryPush(b) && q.tryPush(c), "spsc: do kapacity se vklada");
+            check(q.full(), "spsc: plna fronta to producentovi rekne");
             check(!q.tryPush(d) && d == "d", "spsc: plna fronta vklad odmitne a prvek necha volajicimu");
             check(q.tryPop(out) && out == "a" && q.tryPop(out) && out == "b", "spsc: vybira se v poradi vkladani");
             check(q.tryPush(d), "spsc: po vyberu je misto znovu");
@@ -292,6 +293,16 @@ namespace {
             "streaming: plna fronta load odmitne a misto se nezmeni (hra to zkusi znovu)");
         check(!streaming.release(slots[0]) && streaming.isLoadRequested(slots[0]),
             "streaming: plna fronta release odmitne a misto se nezmeni");
+        // hra odmitnute volani opakuje kazdy krok: nesmi kvuli nemu alokovat
+        const std::string longPath(100, 'w');
+        long refusedOps = -1;
+        bool refused = false;
+        {
+            HeapOpsScope heap;
+            refused = !streaming.load(last, longPath) && !streaming.release(slots[0]);
+            refusedOps = heap.ops();
+        }
+        check(refused && refusedOps == 0, "streaming: odmitnuty load a release na halde nic nealokuji");
         check(streamer.workOne() && streaming.load(last, "w1") && streaming.isLoadRequested(last),
             "streaming: po uvolneni fronty tentyz load projde");
 

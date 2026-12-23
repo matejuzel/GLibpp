@@ -88,6 +88,7 @@ namespace GLibpp::Render {
 
         bool isDepth() const noexcept { return isDepthFormat(descriptor.format); }
 
+        bool isUsable() const noexcept { return !broken; }   // DeviceTargetBase
         bool isDepthUsable() const noexcept { return isDepth() && d_depth != nullptr && !broken; }
 
         bool isShaderResource() const noexcept { return descriptor.usage == TextureUsage::ShaderResource; }

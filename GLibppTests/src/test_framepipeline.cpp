@@ -39,6 +39,7 @@
 #include "LogicPipeline.h"
 #include "MeshFactory.h"
 
+#include "HeapOps.h"
 #include "ReferenceImage.h"
 #include "TestRunner.h"
 
@@ -444,6 +445,16 @@ namespace {
         rig.stepAtVisual(1.0);
         expectPicture(rig, 1.0, "po zmene velikosti", W2, H2);
         expectGameInput(rig, "po zmene velikosti");
+
+        // stejny rozmer (obnoveni minimalizovaneho okna): nic se nestavi znovu
+        bool sameOk = false;
+        long sameOps = -1;
+        {
+            GLibppTests::HeapOpsScope heap;
+            sameOk = rig.pipeline->resize(W2, H2);
+            sameOps = heap.ops();
+        }
+        check(sameOk && sameOps == 0, "stejny rozmer: resize vrati true a na halde nic nealokuje ani neuvolni");
 
         // nulovy rozmer (minimalizovane okno) se ignoruje
         rig.pipeline->resize(0, H);
