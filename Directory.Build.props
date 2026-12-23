@@ -11,8 +11,8 @@
     - seznam slozek s hlavickami enginu (includy jsou ploche: #include "Mtx4.h")
     - spolecne volby prekladace a linkeru pro x64
     - toolset
-  Co zustava v projektech: seznam souboru, vlastni slozky s hlavickami (aplikace
-  si pridava src\App, testy svuj src), u GLibpp vlastni kontrola DemoGameCUDA.cpp.
+  Co zustava v projektech: seznam souboru, vlastni slozky s hlavickami (testy
+  si pridavaji svuj src a slozku dema Examples\Auto\src).
   CUDA cast buildu je opt-in v GlibCuda.props / GlibCuda.targets (Build-12) -
   projekt, ktery ji chce, je importuje sam.
 
@@ -66,11 +66,6 @@
     <GlibEngineIncludeDirs>$(GlibEngineIncludeDirs);$(GlibSrc)\Engine\Render\Backend\Common\Shaders</GlibEngineIncludeDirs>
     <GlibEngineIncludeDirs>$(GlibEngineIncludeDirs);$(GlibSrc)\Engine\Render\Backend\CUDA</GlibEngineIncludeDirs>
     <GlibEngineIncludeDirs>$(GlibEngineIncludeDirs);$(GlibSrc)\Engine\Host</GlibEngineIncludeDirs>
-
-    <!-- Slozka aplikace (demo) NENI soucasti enginu a spolecne se nepridava: projekt,
-         ktery ji potrebuje (demo a jeho testy), si ji prida sam. Engine z ni nic
-         nevklada a priklady v Examples ji mit nesmi. -->
-    <GlibAppIncludeDirs>$(GlibSrc)\App</GlibAppIncludeDirs>
 
   </PropertyGroup>
 

@@ -1,6 +1,6 @@
 ﻿# CLAUDE.md
 
-GLibpp is a from-scratch **software 3D renderer** in C++20 on bare Win32 — no GPU API and no external dependencies in the default build. Triangles are rasterized on the CPU into plain memory (backend `DeviceDIB`, the committed default) or on the GPU (optional backend `DeviceCUDA`, needs CUDA Toolkit 13.1). The engine (`GLibpp/src/Engine`, `Platform`, `Math`) has six clients and an empty template for a new one (`Examples/Sablona`, created by `Examples/novy_klient.ps1 -Jmeno <Jmeno>`): the demo (`GLibpp/src/App` — a car on a terrain, arrow keys; a click locks the cursor and the mouse then looks around the car, the first ESC releases it; ESC quits), the example `Examples/Krychle` (a spinning cube), the example `Examples/Fontana` (cubes that keep appearing and disappearing), the example `Examples/Kulicky` (colliding balls, the simulation kept apart from what is drawn), the example `Examples/Tatry` (a free flight over the High Tatras: WASD + mouse look, real terrain data prepared outside this repo) and the example `Examples/Svet` (the same free flight through a prepared 3D world — OBJ with materials converted by its `tools/priprav_svet.py`; the data, e.g. a world extracted from the owner's copy of a game, sit in the gitignored `data/gothic/`).
+GLibpp is a from-scratch **software 3D renderer** in C++20 on bare Win32 — no GPU API and no external dependencies in the default build. Triangles are rasterized on the CPU into plain memory (backend `DeviceDIB`, the committed default) or on the GPU (optional backend `DeviceCUDA`, needs CUDA Toolkit 13.1). The engine (`GLibpp/src/Engine`, `Platform`, `Math`) has six clients and an empty template for a new one (`Examples/Sablona`, created by `Examples/novy_klient.ps1 -Jmeno <Jmeno>`): the demo (`Examples/Auto/src` — a car on a terrain, arrow keys; a click locks the cursor and the mouse then looks around the car, the first ESC releases it; ESC quits), the example `Examples/Krychle` (a spinning cube), the example `Examples/Fontana` (cubes that keep appearing and disappearing), the example `Examples/Kulicky` (colliding balls, the simulation kept apart from what is drawn), the example `Examples/Tatry` (a free flight over the High Tatras: WASD + mouse look, real terrain data prepared outside this repo) and the example `Examples/Svet` (the same free flight through a prepared 3D world — OBJ with materials converted by its `tools/priprav_svet.py`; the data, e.g. a world extracted from the owner's copy of a game, sit in the gitignored `data/gothic/`).
 
 One owner works on it from two machines: a laptop without CUDA and a desktop with it. The skill `glib-detect-machine` tells which one a session is on. Everything a session needs must be in this repository — auto memory does not travel between the machines.
 
@@ -9,7 +9,7 @@ One owner works on it from two machines: a laptop without CUDA and a desktop wit
 Only **x64** builds; the `Win32`/`x86` configurations cannot compile, so never fix a build by switching platform. The MSVC toolchain is Czech-localized, diagnostics come back in Czech.
 
 ```sh
-# build everything (demo, tests, example)
+# build everything (engine, demo, tests, examples)
 "/c/Program Files/Microsoft Visual Studio/2022/Community/MSBuild/Current/Bin/MSBuild.exe" \
   GLibpp.sln -p:Configuration=Debug -p:Platform=x64 -v:minimal -m
 
@@ -24,7 +24,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File GLibppTests\mutace.ps1 -Filt
 powershell -NoProfile -ExecutionPolicy Bypass -File GLibppTests\mutace.ps1 -Check
 # CUDA compile checks with the DIB device substituted (machine without the toolkit)
 powershell -NoProfile -ExecutionPolicy Bypass -File .claude\skills\glib-cuda-check\check.ps1
-# every engine header compiles on its own, without src/App (~30 s; after adding or moving a header or changing #includes)
+# every engine header compiles on its own, without any client folder (~30 s; after adding or moving a header or changing #includes)
 powershell -NoProfile -ExecutionPolicy Bypass -File .claude\skills\glib-check-headers\check.ps1
 # no circle between the parts of the engine, dependency matrix in the schema matches the code (seconds;
 # after changing #includes or moving a file; -Update rewrites the matrix)
@@ -36,11 +36,11 @@ powershell -NoProfile -ExecutionPolicy Bypass -File docs\schema\over.ps1
 
 **Build and test Debug only.** The owner builds Release himself when he wants it (2026-12-10); do not spend time on it unless he asks. While iterating, building just the test project is enough (`-t:GLibppTests`); build the whole solution once before a commit.
 
-The windowed programs are `./x64/Debug/GLibpp.exe` (demo), `./x64/Debug/Krychle.exe`, `./x64/Debug/Fontana.exe`, `./x64/Debug/Kulicky.exe`, `./x64/Debug/Tatry.exe`, `./x64/Debug/Svet.exe` and `./x64/Debug/Sablona.exe`; run and measure them through the skill `verifier-gui` — after asking (next section).
+The windowed programs are `./x64/Debug/Auto.exe` (demo), `./x64/Debug/Krychle.exe`, `./x64/Debug/Fontana.exe`, `./x64/Debug/Kulicky.exe`, `./x64/Debug/Tatry.exe`, `./x64/Debug/Svet.exe` and `./x64/Debug/Sablona.exe`; run and measure them through the skill `verifier-gui` — after asking (next section).
 
 ## Rules that always apply
 
-- **Ask before launching a windowed program** — `GLibpp.exe`, `Krychle.exe`, `Fontana.exe`, `Kulicky.exe`, `Tatry.exe`, `Svet.exe`, `Sablona.exe`, any client made from it, or the `verifier-gui` script. Every launch needs its own yes from the owner; an earlier yes does not carry over. A delegated agent must not launch one, and whoever delegates passes this rule on in the brief. The console runner `GLibppTests.exe` needs no question.
+- **Ask before launching a windowed program** — `Auto.exe` (the demo, `GLibpp.exe` until `Engine-22`), `Krychle.exe`, `Fontana.exe`, `Kulicky.exe`, `Tatry.exe`, `Svet.exe`, `Sablona.exe`, any client made from it, or the `verifier-gui` script. Every launch needs its own yes from the owner; an earlier yes does not carry over. A delegated agent must not launch one, and whoever delegates passes this rule on in the brief. The console runner `GLibppTests.exe` needs no question.
 - **The window goes on the lower-resolution screen.** The demo takes it from `glibpp.ini` (`monitor`; never write `primary`), the examples from the host's default (`smallest`).
 - **Start every new piece of work with `git fetch`** (owner, 2026-12-14): the owner works from two machines, and work done on a stale `main` collides at push time. Compare `main` with `origin/main`: behind with a clean working tree — `git pull --ff-only` (never an automatic merge); behind with uncommitted changes — pull nothing, tell the owner and wait for the decision; ahead or diverged — just report it. `glib-commit` fetches again before committing.
 - **Commit and push only when the owner asks**; "commitni" means commit and push. Follow the skill `glib-commit`.
@@ -79,7 +79,7 @@ The details live in the rule files listed at the end; this is the map.
 - **What crosses between them is explicit and lock-free**: key and mouse state (window → logic, `Input::Keyboard` and `Input::Mouse` — position, buttons, and with `Settings::mouseLook` relative motion, wheel and cursor lock), the wheel snapshot (controller thread → logic, `Input::ControllerState`; game reads `Input::RacingWheel`), the close request (window → logic), texture streaming requests, textures uploaded by the device's uploader and failure reports (logic → a low-priority worker thread → render → logic, three `Core::SpscQueue`s, `Render::TextureStreaming` / `TextureStreamer`), resize requests (window → render, a mailbox), world state (logic → render, `Render::LogicSnapshotBuffer`, a triple buffer of snapshot pointers with one writer and one reader; only the logic thread ever grows them), picture and title text (render → window). Do not add a second reader or writer anywhere.
 - **The application is a game type**, fixed at compile time: `Host::runWithBackend(game, settings, request)` picks the backend once and calls `Host::run<Device, Game>(game, settings)`. A game satisfies `Host::GameLogic` (`setup`, a const `update`) and `Render::DrawListSource` (`State`, `Slerp` or `SlerpInto`, `drawListCapacity`, `buildDrawList`); optionally its simulation is a separate type (`Simulation` + `publishState`), never copied. The demo's is `DemoGame`, the cube's is `CubeGame`, the fountain's and the balls' are `Game`, the Tatras' is `FlightGame`, the world viewer's is `ViewerGame`.
 - **Logic and a frame are step objects without a clock or a window** — `Host::LogicPipeline` and `Render::FramePipeline` — so tests drive them with invented times. `Renderer::runLoop` knows no window either (a presenter shows the picture) and is tested; `Host::run` needs a window and has no automatic test.
-- **Render rate ≠ logic rate**: the frame step interpolates between two published states. A field of `Scene` that moves over time must be handled in `friend Scene Slerp(...)` in `src/App/Scene.h`, or it stutters.
+- **Render rate ≠ logic rate**: the frame step interpolates between two published states. A field of `Scene` that moves over time must be handled in `friend Scene Slerp(...)` in `Examples/Auto/src/Scene.h`, or it stutters.
 - **Backends are compile-time types too** (`DeviceBase<Device, Target>`, CRTP — no vtable). Assets live once in `Assets::ResourceManager` (filled in `setup`, frozen when the render thread starts); each backend keeps its own copy keyed by handle. A frame is a list of draw commands built by the game and replayed by `Render::submitDrawList`, which merges runs of the same mesh into batches.
 - **`Scene` owns no geometry** and stays trivially copyable — only what changes over time (camera, car). What to draw is a plain value, `Assets::MeshInstance`; unchanging ones are members of the game (`DemoGame::objects`), not state. Publishing and interpolating allocate nothing.
 
@@ -96,7 +96,7 @@ Decided by the owner on 2026-12-10 (backlog `Stabilita-1`). Every failure is one
 
 ## Conventions
 
-- **Directory = namespace**, rooted at `GLibpp` (`GLibpp::Core`, `::Input`, `::Render`, `::Host`, …). Math types (`Mtx4`, `Vec4`, `Quaternion`) and the application layer (`src/App`) are global on purpose.
+- **Directory = namespace**, rooted at `GLibpp` (`GLibpp::Core`, `::Input`, `::Render`, `::Host`, …). Math types (`Mtx4`, `Vec4`, `Quaternion`) and the application layer (`Examples/Auto/src`) are global on purpose.
 - **Includes are flat** — `#include "Mtx4.h"`, never a relative path. A new file is added by hand to the `.vcxproj` and its `.filters`; a new engine folder gets one line in `Directory.Build.props`. Use the skill `glib-add-file`.
 - **Interpolation is a hidden friend found by ADL**: `Lerp(a, b, t)` / `Slerp(a, b, t)`, always unqualified, never `T::Lerp`. Name it `Slerp` only where something is really spherical.
 - **Math uses column vectors**: `M * v`, matrices compose right to left, translation in the last column.
@@ -114,13 +114,13 @@ Decided by the owner on 2026-12-10 (backlog `Stabilita-1`). Every failure is one
 | The analysis the backlog grew from | `docs/analyzy/2026-12-08-kvalita-a-architektura.md` |
 | Index of documents and naming rules | `docs/README.md` |
 | Engine documentation (hub, API, how it works, backends) and how to write it | `docs/index.html`, `docs/pravidla-dokumentace.html`, template `docs/sablona.html` |
-| Run configuration of the demo | `glibpp.ini` (not in git; `src/App/AppConfig.h`) |
+| Run configuration of the demo | `glibpp.ini` (not in git; `Examples/Auto/src/AppConfig.h`) |
 
 Detailed rules load by themselves when a matching file is read or edited. Read the relevant one first when planning work in its area:
 
 | Rule file (`.claude/rules/`) | Covers | Loads with |
 |---|---|---|
-| `vlakna-a-hostitel.md` | threads, host, frame and logic steps, shutdown | `Engine/Host`, `Engine/Core`, `Engine/Input`, `Platform`, `Renderer.h`, `FramePipeline.h`, `src/App` |
+| `vlakna-a-hostitel.md` | threads, host, frame and logic steps, shutdown | `Engine/Host`, `Engine/Core`, `Engine/Input`, `Platform`, `Renderer.h`, `FramePipeline.h`, `Examples/Auto/src` |
 | `render-a-assety.md` | game type, device contract, assets, textures, capture, batching | `Engine/Render`, `Engine/Assets`, `Engine/Geometry` |
 | `rasterizace.md` | depth, fixed-point rasterization, shaders, clipping, resize failure | `Backend/DIB`, `Backend/Common` |
 | `backend-cuda.md` | CUDA build wiring, kernels, measurements | `Backend/CUDA` |
@@ -130,7 +130,7 @@ Detailed rules load by themselves when a matching file is read or edited. Read t
 | `priklady.md` | what an example may use, the list in its header | `Examples` |
 | `build.md` | `Directory.Build.props`, project files, adding a file | `*.vcxproj`, `Directory.Build.props` |
 | `beh-a-konfigurace.md` | launching, which screen, `glibpp.ini`, frame pacing settings | `AppConfig.h`, `App.h`, `verifier-gui` |
-| `oddeleni-enginu.md` | the four agreed rules for separating engine and demo | `Engine`, `src/App`, `Examples` |
+| `oddeleni-enginu.md` | the four agreed rules for separating engine and demo | `Engine`, `Examples/Auto/src`, `Examples` |
 | `dokumentace-a-backlog.md` | where documents go, backlog upkeep, when to edit the schema | `docs` |
 
 Skills (`.claude/skills/`): `glib-commit`, `glib-add-file`, `glib-check-encoding`, `glib-check-headers`, `glib-cuda-check`, `glib-detect-machine`, `verifier-gui`. Agent (`.claude/agents/`): `glib-reviewer`.

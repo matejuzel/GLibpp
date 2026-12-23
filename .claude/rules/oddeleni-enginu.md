@@ -1,13 +1,13 @@
 ---
 paths:
   - "GLibpp/src/Engine/**"
-  - "GLibpp/src/App/**"
+  - "Examples/Auto/src/**"
   - "Examples/**"
 ---
 
 # Separating the engine from the demo — agreed rules
 
-The engine and the demo were entangled both ways. One direction is gone: until `Engine-3` the engine knew the demo scene (`Renderer` built its draw list, included `Scene.h` and carried its look settings); now `Renderer<Device, Game>` takes the scene from a game type and no engine header includes anything from `src/App`. The other direction went with `Engine-5`: `App` used to double as the runtime the engine lacked (window wiring, render thread, fixed-step loop, publishing, shutdown order); that is now `Host::run` in the engine, and what the application supplies is a game type. The goal is a general engine with an API through which the demo is just one client; the inventory and the proposed shape are in `docs/analyzy/2026-12-08-kvalita-a-architektura.md` (finding 1). The project owner agreed to four rules for that work on 2026-12-08 — follow them, and raise it with the owner before departing from any of them:
+The engine and the demo were entangled both ways. One direction is gone: until `Engine-3` the engine knew the demo scene (`Renderer` built its draw list, included `Scene.h` and carried its look settings); now `Renderer<Device, Game>` takes the scene from a game type and no engine header includes anything from `Examples/Auto/src`. The other direction went with `Engine-5`: `App` used to double as the runtime the engine lacked (window wiring, render thread, fixed-step loop, publishing, shutdown order); that is now `Host::run` in the engine, and what the application supplies is a game type. Since `Engine-22` (2026-12-23) the demo is also a project of its own, `Examples/Auto`, and `GLibpp` is the engine alone. The goal is a general engine with an API through which the demo is just one client; the inventory and the proposed shape are in `docs/analyzy/2026-12-08-kvalita-a-architektura.md` (finding 1). The project owner agreed to four rules for that work on 2026-12-08 — follow them, and raise it with the owner before departing from any of them:
 
 1. **A second client is the generality check.** An API designed around one demo bends to fit it. The separation is not done until a second, trivial client (a spinning cube, or a windowless test scene) runs on the same public API.
 2. **Extract, don't design ahead.** The API contains only what the demo actually needs today. No speculative entry points.

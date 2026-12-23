@@ -6,7 +6,7 @@
 // Hostitel je sablona i nad typem hry. Engine zadnou hru nezna, proto se tu
 // instancuje s nejmensi moznou: nic nedela a slouzi jen tomuto prekladu.
 // Ze se pro CUDA prelozi beh konkretni aplikace, si hlida aplikace sama
-// (demo: src/App/DemoGameCUDA.cpp); Renderer sam o sobe hlida
+// (demo: Examples/Auto/src/DemoGameCUDA.cpp); Renderer sam o sobe hlida
 // Engine/Render/Backend/CUDA/InstantiateCUDA.cpp.
 
 #include "Host.h"

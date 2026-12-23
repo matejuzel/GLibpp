@@ -7,7 +7,7 @@
   Projekt tim dostane:
    - kernely CUDA backendu (RasterizerCUDA.cu, CudaDiag.cu) a kontrolni
      instanciace enginu pro CUDA (InstantiateCUDA.cpp, InstantiateHostCUDA.cpp);
-     jeho vlastni kontrolu (demo: DemoGameCUDA.cpp) si pridava sam,
+     jeho vlastni kontrolu (demo Examples\Auto: DemoGameCUDA.cpp) si pridava sam,
    - makro GLIB_HAS_CUDA pro cl i nvcc - podle nej Host::runWithBackend
      nabidne CUDA (Engine-15),
    - nastaveni nvcc (architektura, C++20, /utf-8, bez -G, -lineinfo, NDEBUG

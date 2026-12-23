@@ -19,7 +19,7 @@ Pro Release zaměň `Debug` za `Release`. Diagnostika chodí česky (českolokal
 
 ## 2. Runtime gate
 
-> **Před spuštěním se zeptej uživatele.** Skript spouští `GLibpp.exe` (okno na ploše uživatele, klávesový vstup). Pokaždé se nejdřív zeptej a počkej na souhlas; dřívější souhlas neplatí pro další spuštění. Platí i pro delegované agenty (viz `CLAUDE.md`, oddíl *Rules that always apply*).
+> **Před spuštěním se zeptej uživatele.** Skript spouští `Auto.exe` (okno na ploše uživatele, klávesový vstup). Pokaždé se nejdřív zeptej a počkej na souhlas; dřívější souhlas neplatí pro další spuštění. Platí i pro delegované agenty (viz `CLAUDE.md`, oddíl *Rules that always apply*).
 
 Spusť přibalený skript (samostatný, nese si vlastní Add-Type — stav shellu mezi voláními nepersistuje):
 
@@ -29,7 +29,7 @@ Spusť přibalený skript (samostatný, nese si vlastní Add-Type — stav shell
 
 Parametry:
 - `-Config Debug|Release` — který build spustit (default Debug)
-- `-App <jméno>` — který okenní program řešení spustit a měřit (default `GLibpp`); pro příklad `-App Krychle`. `-Drive` má smysl jen u dema, ostatní přepínače fungují u všech
+- `-App <jméno>` — který okenní program řešení spustit a měřit (default `Auto` = demo); pro příklad `-App Krychle`. `-Drive` má smysl jen u dema, ostatní přepínače fungují u všech
 - `-Drive` — před měřením podrží šipku nahoru 2 s + doleva 1 s (ověří fyziku/vstup; okno dostane focus)
 - `-Screenshot <cesta.png>` — uloží screenshot okna (pak ho přečti nástrojem Read a zkontroluj vizuál: vlnící se grid, auto, 4 kola, wireframe koule, barevné osy)
 - `-TestEsc` — na konci pošle ESC a ověří, že proces korektně skončil (hostitel počká na render vlákno)

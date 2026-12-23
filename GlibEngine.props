@@ -15,8 +15,7 @@
       okno nestavi a vypnou ji: <GlibEngineWindow>false</GlibEngineWindow>
       PRED importem.
 
-  Novy .cpp enginu = jeden radek tady (a ClCompile v GLibpp.vcxproj kvuli
-  strome souboru v IDE dema).
+  Novy .cpp enginu = jeden radek tady, nikam jinam.
 -->
 <Project>
 

@@ -1,0 +1,81 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <!-- Klient enginu GLibpp. Jen x64. Projekt nema ZADNE vlastni nastaveni prekladu:
+       C++20, /utf-8, varovani, slozky s hlavickami enginu i podsystem prichazeji z
+       Directory.Build.props v koreni repa, .cpp soubory enginu z GlibEngine.props a
+       CUDA cast (jen s toolkitem) z GlibCuda.props / .targets.
+       Klient smi pouzivat jen engine. Hlavni demo (do Engine-22 lezelo primo
+       v projektu GLibpp). Novy .cpp klienta se prida sem a do .filters. -->
+  <ItemGroup Label="ProjectConfigurations">
+    <ProjectConfiguration Include="Debug|x64">
+      <Configuration>Debug</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="Release|x64">
+      <Configuration>Release</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="src\main.cpp" />
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="src\App.h" />
+    <ClInclude Include="src\AppConfig.h" />
+    <ClInclude Include="src\Car.h" />
+    <ClInclude Include="src\DemoGame.h" />
+    <ClInclude Include="src\OrbitLook.h" />
+    <ClInclude Include="src\Scene.h" />
+    <ClInclude Include="src\WorldParams.h" />
+  </ItemGroup>
+  <!-- kontrola prekladu dema pro CUDA - jen s toolkitem. Kernely, kontroly
+       enginu a nastaveni CUDA prinasi GlibCuda.props/.targets (Build-12). -->
+  <ItemGroup Condition="'$(GlibHasCuda)' == 'true' And '$(Platform)' == 'x64'">
+    <ClCompile Include="src\DemoGameCUDA.cpp" />
+  </ItemGroup>
+  <PropertyGroup Label="Globals">
+    <VCProjectVersion>17.0</VCProjectVersion>
+    <Keyword>Win32Proj</Keyword>
+    <ProjectGuid>{379f4389-dd6e-4753-ae2b-c9fc1bb35642}</ProjectGuid>
+    <RootNamespace>Auto</RootNamespace>
+    <WindowsTargetPlatformVersion>10.0</WindowsTargetPlatformVersion>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'" Label="Configuration">
+    <ConfigurationType>Application</ConfigurationType>
+    <UseDebugLibraries>true</UseDebugLibraries>
+    <PlatformToolset>$(GlibPlatformToolset)</PlatformToolset>
+    <CharacterSet>Unicode</CharacterSet>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'" Label="Configuration">
+    <ConfigurationType>Application</ConfigurationType>
+    <UseDebugLibraries>false</UseDebugLibraries>
+    <PlatformToolset>$(GlibPlatformToolset)</PlatformToolset>
+    <WholeProgramOptimization>true</WholeProgramOptimization>
+    <CharacterSet>Unicode</CharacterSet>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+  <!-- prekladane jednotky enginu (Build-11) -->
+  <Import Project="..\..\GlibEngine.props" />
+  <ImportGroup Label="ExtensionSettings">
+    <!-- CUDA cast buildu (opt-in, Build-12): s toolkitem bezi klient i na CUDA -->
+    <Import Project="..\..\GlibCuda.props" />
+  </ImportGroup>
+  <ImportGroup Label="Shared">
+  </ImportGroup>
+  <ImportGroup Label="PropertySheets" Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
+    <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
+  </ImportGroup>
+  <ImportGroup Label="PropertySheets" Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
+    <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
+  </ImportGroup>
+  <PropertyGroup Label="UserMacros" />
+  <!-- spusteni z IDE v koreni repa: tam lezi glibpp.ini -->
+  <PropertyGroup>
+    <LocalDebuggerWorkingDirectory>$(GlibRepoRoot)</LocalDebuggerWorkingDirectory>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+  <ImportGroup Label="ExtensionTargets">
+    <Import Project="..\..\GlibCuda.targets" />
+  </ImportGroup>
+</Project>

@@ -1,14 +1,12 @@
 ﻿<?xml version="1.0" encoding="utf-8"?>
 <Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <!-- Engine GLibpp: jen prehled jeho souboru v IDE a kontrola, ze se engine prelozi
+       sam, bez aplikace. Nic nespousti. Vznikla knihovna se nikde nelinkuje - klienti
+       (Examples\*, hlavni demo je Examples\Auto) si .cpp enginu prekladaji sami
+       z GlibEngine.props. Jen x64, nastaveni prekladu je v Directory.Build.props.
+       Nova hlavicka enginu se prida sem a do .filters, novy .cpp jen do
+       GlibEngine.props. -->
   <ItemGroup Label="ProjectConfigurations">
-    <ProjectConfiguration Include="Debug|Win32">
-      <Configuration>Debug</Configuration>
-      <Platform>Win32</Platform>
-    </ProjectConfiguration>
-    <ProjectConfiguration Include="Release|Win32">
-      <Configuration>Release</Configuration>
-      <Platform>Win32</Platform>
-    </ProjectConfiguration>
     <ProjectConfiguration Include="Debug|x64">
       <Configuration>Debug</Configuration>
       <Platform>x64</Platform>
@@ -19,22 +17,6 @@
     </ProjectConfiguration>
   </ItemGroup>
   <ItemGroup>
-    <ClCompile Include="src\Engine\Assets\GlmeshLoader.cpp" />
-    <ClCompile Include="src\Engine\Assets\ObjLoader.cpp" />
-    <ClCompile Include="src\Engine\Geometry\MeshFactory.cpp" />
-    <ClCompile Include="src\main.cpp" />
-    <ClCompile Include="src\Math\Mtx4.cpp" />
-    <ClCompile Include="src\Math\Vec4.cpp" />
-    <ClCompile Include="src\Platform\Win32\Input\ControllerDirectInput.cpp" />
-    <ClCompile Include="src\Platform\Win32\Window\WindowWin32.cpp" />
-  </ItemGroup>
-  <ItemGroup>
-    <ClInclude Include="src\App\App.h" />
-    <ClInclude Include="src\App\AppConfig.h" />
-    <ClInclude Include="src\App\Car.h" />
-    <ClInclude Include="src\App\DemoGame.h" />
-    <ClInclude Include="src\App\WorldParams.h" />
-    <ClInclude Include="src\App\OrbitLook.h" />
     <ClInclude Include="src\Engine\Assets\IModelLoader.h" />
     <ClInclude Include="src\Engine\Assets\AssetLoader.h" />
     <ClInclude Include="src\Engine\Assets\ModelImporter.h" />
@@ -42,7 +24,6 @@
     <ClInclude Include="src\Engine\Assets\ObjLoader.h" />
     <ClInclude Include="src\Engine\Assets\TextureData.h" />
     <ClInclude Include="src\Engine\Assets\TextureFactory.h" />
-    <ClInclude Include="src\App\Scene.h" />
     <ClInclude Include="src\Engine\Core\Datastruct\AtomicMailbox.h" />
     <ClInclude Include="src\Engine\Core\Datastruct\SpscQueue.h" />
     <ClInclude Include="src\Engine\Core\Datastruct\Handle.h" />
@@ -155,10 +136,13 @@
     <ClInclude Include="src\Platform\Win32\Window\PresenterGDI.h" />
     <ClInclude Include="src\Engine\Core\TimeManager.h" />
   </ItemGroup>
-  <!-- kontrola prekladu dema pro CUDA - jen s toolkitem. Kernely, kontroly
-       enginu a nastaveni CUDA prinasi GlibCuda.props/.targets (Build-12). -->
-  <ItemGroup Condition="'$(GlibHasCuda)' == 'true' And '$(Platform)' == 'x64'">
-    <ClCompile Include="src\App\DemoGameCUDA.cpp" />
+  <!-- cast pro CUDA preklada kazdy klient sam (GlibCuda.targets), tady jen
+       aby byla videt v IDE -->
+  <ItemGroup>
+    <None Include="src\Engine\Render\Backend\CUDA\CudaDiag.cu" />
+    <None Include="src\Engine\Render\Backend\CUDA\RasterizerCUDA.cu" />
+    <None Include="src\Engine\Render\Backend\CUDA\InstantiateCUDA.cpp" />
+    <None Include="src\Engine\Host\InstantiateHostCUDA.cpp" />
   </ItemGroup>
   <PropertyGroup Label="Globals">
     <VCProjectVersion>17.0</VCProjectVersion>
@@ -168,44 +152,25 @@
     <WindowsTargetPlatformVersion>10.0</WindowsTargetPlatformVersion>
   </PropertyGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
-  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'" Label="Configuration">
-    <ConfigurationType>Application</ConfigurationType>
-    <UseDebugLibraries>true</UseDebugLibraries>
-    <PlatformToolset>v143</PlatformToolset>
-    <CharacterSet>Unicode</CharacterSet>
-  </PropertyGroup>
-  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|Win32'" Label="Configuration">
-    <ConfigurationType>Application</ConfigurationType>
-    <UseDebugLibraries>false</UseDebugLibraries>
-    <PlatformToolset>v143</PlatformToolset>
-    <WholeProgramOptimization>true</WholeProgramOptimization>
-    <CharacterSet>Unicode</CharacterSet>
-  </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'" Label="Configuration">
-    <ConfigurationType>Application</ConfigurationType>
+    <ConfigurationType>StaticLibrary</ConfigurationType>
     <UseDebugLibraries>true</UseDebugLibraries>
     <PlatformToolset>$(GlibPlatformToolset)</PlatformToolset>
     <CharacterSet>Unicode</CharacterSet>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'" Label="Configuration">
-    <ConfigurationType>Application</ConfigurationType>
+    <ConfigurationType>StaticLibrary</ConfigurationType>
     <UseDebugLibraries>false</UseDebugLibraries>
     <PlatformToolset>$(GlibPlatformToolset)</PlatformToolset>
     <WholeProgramOptimization>true</WholeProgramOptimization>
     <CharacterSet>Unicode</CharacterSet>
   </PropertyGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+  <!-- prekladane jednotky enginu (Build-11) -->
+  <Import Project="..\GlibEngine.props" />
   <ImportGroup Label="ExtensionSettings">
-    <!-- CUDA cast buildu (detekce toolkitu, integrace VS) - sdilena, opt-in (Build-12) -->
-    <Import Project="..\GlibCuda.props" />
   </ImportGroup>
   <ImportGroup Label="Shared">
-  </ImportGroup>
-  <ImportGroup Label="PropertySheets" Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">
-    <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
-  </ImportGroup>
-  <ImportGroup Label="PropertySheets" Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">
-    <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
   </ImportGroup>
   <ImportGroup Label="PropertySheets" Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
     <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
@@ -214,43 +179,7 @@
     <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
   </ImportGroup>
   <PropertyGroup Label="UserMacros" />
-  <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">
-    <ClCompile>
-      <WarningLevel>Level3</WarningLevel>
-      <SDLCheck>true</SDLCheck>
-      <PreprocessorDefinitions>WIN32;_DEBUG;_CONSOLE;%(PreprocessorDefinitions)</PreprocessorDefinitions>
-      <ConformanceMode>true</ConformanceMode>
-    </ClCompile>
-    <Link>
-      <SubSystem>Console</SubSystem>
-      <GenerateDebugInformation>true</GenerateDebugInformation>
-    </Link>
-  </ItemDefinitionGroup>
-  <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">
-    <ClCompile>
-      <WarningLevel>Level3</WarningLevel>
-      <FunctionLevelLinking>true</FunctionLevelLinking>
-      <IntrinsicFunctions>true</IntrinsicFunctions>
-      <SDLCheck>true</SDLCheck>
-      <PreprocessorDefinitions>WIN32;NDEBUG;_CONSOLE;%(PreprocessorDefinitions)</PreprocessorDefinitions>
-      <ConformanceMode>true</ConformanceMode>
-    </ClCompile>
-    <Link>
-      <SubSystem>Console</SubSystem>
-      <GenerateDebugInformation>true</GenerateDebugInformation>
-    </Link>
-  </ItemDefinitionGroup>
-  <!-- x64: spolecne nastaveni (C++20, /utf-8, varovani, slozky s hlavickami enginu,
-       podsystem) prichazi z Directory.Build.props v koreni repa. Tady je jen to,
-       co ma tento projekt navic: slozka aplikace (demo). -->
-  <ItemDefinitionGroup Condition="'$(Platform)'=='x64'">
-    <ClCompile>
-      <AdditionalIncludeDirectories>$(GlibAppIncludeDirs);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
-    </ClCompile>
-  </ItemDefinitionGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">
-    <!-- kernely, kontroly enginu, GLIB_HAS_CUDA, nastaveni nvcc (Build-12) -->
-    <Import Project="..\GlibCuda.targets" />
   </ImportGroup>
 </Project>

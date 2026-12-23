@@ -7,7 +7,7 @@
 // instancuje s nejmensi moznou: nic nekresli a slouzi jen tomuto prekladu
 // (stejne tak prezenter - o okne backend nevi).
 // Ze se pro CUDA prelozi i stavba sceny konkretni aplikace, si hlida
-// aplikace sama (demo: src/App/DemoGameCUDA.cpp).
+// aplikace sama (demo: Examples/Auto/src/DemoGameCUDA.cpp).
 
 #include "Renderer.h"
 #include "DeviceCUDA.h"

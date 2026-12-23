@@ -3,7 +3,7 @@ paths:
   - "GLibpp/src/Math/**"
   - "GLibpp/src/math/**"
   - "GLibpp/src/Engine/Geometry/**"
-  - "GLibpp/src/App/DemoGame.h"
+  - "Examples/Auto/src/DemoGame.h"
 ---
 
 # Math conventions and triangle orientation

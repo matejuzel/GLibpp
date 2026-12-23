@@ -1,5 +1,5 @@
 ﻿// Jizda dema: fyzikalni model (Physics::BicycleModel), auto nad nim (Car,
-// src/App) a kamera (Geometry::Camera) - backlog Test-5.
+// Examples/Auto/src) a kamera (Geometry::Camera) - backlog Test-5.
 //
 // Testy vychazeji z kontraktu u deklaraci, ne z toho, co kod dnes dela:
 // - BicycleModel: rychlost bez mrtve zony (Chyba-7), brzda bez prestreleni,

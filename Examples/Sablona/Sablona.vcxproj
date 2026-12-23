@@ -4,7 +4,7 @@
        C++20, /utf-8, varovani, slozky s hlavickami enginu i podsystem prichazeji z
        Directory.Build.props v koreni repa, .cpp soubory enginu z GlibEngine.props a
        CUDA cast (jen s toolkitem) z GlibCuda.props / .targets.
-       Slozka src\App (demo) tu zamerne neni - klient smi pouzivat jen engine.
+       Klient smi pouzivat jen engine.
        Novy .cpp klienta se prida sem a do .filters. -->
   <ItemGroup Label="ProjectConfigurations">
     <ProjectConfiguration Include="Debug|x64">

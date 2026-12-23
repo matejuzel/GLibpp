@@ -6,7 +6,7 @@
        Projekt nema ZADNE vlastni nastaveni prekladu: C++20, /utf-8, varovani, slozky
        s hlavickami enginu i podsystem prichazeji z Directory.Build.props v koreni repa;
        CUDA cast (s toolkitem) si zapina importem GlibCuda.props / .targets (Build-12).
-       Slozku aplikace (src\App) si zamerne nepridava - priklad smi pouzivat jen engine.
+       Priklad smi pouzivat jen engine.
        Engine je az na par .cpp v hlavickach; ty .cpp se sem prekladaji primo
        (zadna staticka knihovna, stejne jako u testu). -->
   <ItemGroup Label="ProjectConfigurations">

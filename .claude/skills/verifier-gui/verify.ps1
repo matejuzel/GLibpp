@@ -4,7 +4,7 @@
 # Samostatny skript - nese si vlastni Add-Type (stav shellu mezi volanimi nepersistuje).
 param(
     [ValidateSet("Debug", "Release")] [string]$Config = "Debug",
-    [ValidatePattern("^[A-Za-z0-9_]+$")] [string]$App = "GLibpp",
+    [ValidatePattern("^[A-Za-z0-9_]+$")] [string]$App = "Auto",
     [switch]$Drive,
     [switch]$TestEsc,
     [switch]$TestClose,
@@ -60,7 +60,8 @@ $exe = Join-Path $repoRoot "x64\$Config\$App.exe"
 if (-not (Test-Path $exe)) { Write-Output "FAIL: $exe neexistuje - nejdriv build"; exit 1 }
 
 # uklid pripadne bezici instance
-try { Stop-Process -Name $App -Force -ErrorAction Stop } catch {}
+# (jen nas exe podle cesty - jmeno "Auto" muze mit i cizi program)
+Get-Process $App -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe } | Stop-Process -Force -ErrorAction SilentlyContinue
 
 $launchArgs = @()
 if ($Backend) { $launchArgs += @("--backend", $Backend) }
@@ -293,7 +294,7 @@ if ($TestMouseDrag) {
 $titles = @()
 $lows = @()
 for ($i = 0; $i -lt $Samples; $i++) {
-    $proc = Get-Process $App -ErrorAction SilentlyContinue
+    $proc = Get-Process -Id $p.Id -ErrorAction SilentlyContinue
     if (-not $proc) { Write-Output "FAIL: proces behem mereni umrel"; exit 1 }
     $t = $proc.MainWindowTitle
     if ($t -match '1% Low: (\d+)') {
@@ -312,7 +313,7 @@ if ($Backend) {
     if ($titles.Count -eq 0) {
         # vyslovna volba, ktera nejde spustit: aplikace ukaze okno s chybou
         # a titulek bez FPS - hlasit to jako nespusteny backend
-        $now = (Get-Process $App -ErrorAction SilentlyContinue | Select-Object -First 1).MainWindowTitle
+        $now = (Get-Process -Id $p.Id -ErrorAction SilentlyContinue).MainWindowTitle
         Write-Output "FAIL: backend '$Backend' se nespustil (titulek okna: '$now')"
         try { $p.Kill() } catch {}
         exit 1
@@ -343,14 +344,14 @@ elseif ($TestEsc) {
         # bez popredi by ESC dostalo cizi okno a aplikace by bezela dal -
         # to neni selhani shutdownu, jen se test nedal provest
         Write-Output "FAIL: ESC test neproveden - okno aplikace se nepodarilo dostat do popredi"
-        try { Stop-Process -Name $App -Force -ErrorAction Stop } catch {}
+        try { Stop-Process -Id $p.Id -Force -ErrorAction Stop } catch {}
         exit 1
     }
     Start-Sleep -Milliseconds 100
     [void](Send-AppKey $hwnd 0x1B $false)
     Test-CleanExit "ESC shutdown"
 } else {
-    try { Stop-Process -Name $App -Force -ErrorAction Stop } catch {}
+    try { Stop-Process -Id $p.Id -Force -ErrorAction Stop } catch {}
 }
 
 if ($lows.Count -eq 0) { Write-Output "FAIL: nenamereno nic (titulek bez FPS stats)"; exit 1 }

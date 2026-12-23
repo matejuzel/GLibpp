@@ -42,11 +42,11 @@ int main()
     }
     catch (const std::exception& error)
     {
-        return GLibpp::Platform::reportFatalError(error.what(), "GLibpp");
+        return GLibpp::Platform::reportFatalError(error.what(), "Auto");
     }
     catch (...)
     {
-        return GLibpp::Platform::reportFatalError("neznama chyba (vyjimka, ktera neni std::exception)", "GLibpp");
+        return GLibpp::Platform::reportFatalError("neznama chyba (vyjimka, ktera neni std::exception)", "Auto");
     }
 
     return 0;

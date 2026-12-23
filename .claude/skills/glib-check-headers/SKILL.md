@@ -1,11 +1,11 @@
 ---
 name: glib-check-headers
-description: Check that every GLibpp engine header compiles on its own - as the only #include of a translation unit, with only the engine include directories (no src/App). Use after adding or moving an engine header, after changing #include lines in the engine, and as part of the checks for engine restructuring (Engine-8, Engine-14).
+description: Check that every GLibpp engine header compiles on its own - as the only #include of a translation unit, with only the engine include directories (no client folder). Use after adding or moving an engine header, after changing #include lines in the engine, and as part of the checks for engine restructuring (Engine-8, Engine-14).
 ---
 
 # Kontrolní překlad hlaviček enginu (GLibpp)
 
-Každá hlavička enginu se musí přeložit **sama** – jako jediný `#include` v překladové jednotce, jen se složkami enginu v cestách (`GlibEngineIncludeDirs` z `Directory.Build.props`, bez `src/App`). Hlavička, která spoléhá na to, že jí někdo něco vloží předem, neprojde. Za hlavičkou se v téže jednotce přeloží i `std::max(...)` a `std::min(...)`: hlavička, která po sobě nechá makra `min`/`max` (`<windows.h>` nebo jiná hlavička Windows bez `NOMINMAX`), neprojde také. Zavedeno backlogem `Build-3`; díky obojímu na pořadí `#include` hlaviček enginu nezáleží. Klient, který si `<windows.h>` vkládá sám, musí mít `NOMINMAX` definované dřív (všechny dnešní ho mají na prvním řádku).
+Každá hlavička enginu se musí přeložit **sama** – jako jediný `#include` v překladové jednotce, jen se složkami enginu v cestách (`GlibEngineIncludeDirs` z `Directory.Build.props`, bez složek klientů). Hlavička, která spoléhá na to, že jí někdo něco vloží předem, neprojde. Za hlavičkou se v téže jednotce přeloží i `std::max(...)` a `std::min(...)`: hlavička, která po sobě nechá makra `min`/`max` (`<windows.h>` nebo jiná hlavička Windows bez `NOMINMAX`), neprojde také. Zavedeno backlogem `Build-3`; díky obojímu na pořadí `#include` hlaviček enginu nezáleží. Klient, který si `<windows.h>` vkládá sám, musí mít `NOMINMAX` definované dřív (všechny dnešní ho mají na prvním řádku).
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File .claude\skills\glib-check-headers\check.ps1

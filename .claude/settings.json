@@ -2,10 +2,12 @@
   "permissions": {
     "ask": [
       "Bash(*GLibpp.exe*)",
+      "Bash(*Auto.exe*)",
       "Bash(*Krychle.exe*)",
       "Bash(*-File *verify.ps1*)",
       "Bash(*& *verify.ps1*)",
       "PowerShell(*GLibpp.exe*)",
+      "PowerShell(*Auto.exe*)",
       "PowerShell(*Krychle.exe*)",
       "PowerShell(*-File *verify.ps1*)",
       "PowerShell(*& *verify.ps1*)"

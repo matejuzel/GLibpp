@@ -1,6 +1,6 @@
 # Kontrolni preklad hlavicek enginu (backlog Build-3): kazda hlavicka enginu
 # se musi prelozit SAMA - jako jediny #include v prekladove jednotce - a jen
-# se slozkami enginu v cestach (bez src/App). Hlavicka, ktera spoleha na to,
+# se slozkami enginu v cestach (bez slozek klientu). Hlavicka, ktera spoleha na to,
 # ze ji nekdo neco vlozi predem, tu neprojde. Za hlavickou se v teze jednotce
 # prelozi i std::max(...) a std::min(...): hlavicka, ktera po sobe necha makra
 # min/max (<windows.h> nebo jina hlavicka Windows bez NOMINMAX), neprojde
@@ -33,7 +33,7 @@ foreach ($m in [regex]::Matches($props, '<GlibEngineIncludeDirs>[^<]*?\$\(GlibSr
     $dirs += ("GLibpp\src" + $m.Groups[1].Value)
 }
 if ($dirs.Count -lt 5) { Write-Output "FAIL: v Directory.Build.props se nenasel seznam slozek enginu"; exit 1 }
-if ($dirs | Where-Object { $_ -match '\\App$' }) { Write-Output "FAIL: seznam slozek enginu obsahuje src\App"; exit 1 }
+if ($props -match '<GlibEngineIncludeDirs>[^<]*Examples') { Write-Output "FAIL: seznam slozek enginu obsahuje slozku klienta z Examples"; exit 1 }
 
 $cudaPath = $env:CUDA_PATH
 $hasCuda = $cudaPath -and (Test-Path (Join-Path $cudaPath "include\cuda_runtime.h"))
@@ -116,5 +116,5 @@ foreach ($h in $headers) {
 
 foreach ($s in $skipped) { Write-Output "PRESKOCENO  $s (bez CUDA toolkitu)" }
 if ($failed -gt 0) { Write-Output "FAIL: $failed z $($headers.Count) hlavicek se samo neprelozilo (logy: work\hlavicky)"; exit 1 }
-Write-Output "PASS: vsech $($headers.Count) hlavicek enginu se prelozi samo, bez src\App v cestach"
+Write-Output "PASS: vsech $($headers.Count) hlavicek enginu se prelozi samo, bez slozek klientu v cestach"
 exit 0

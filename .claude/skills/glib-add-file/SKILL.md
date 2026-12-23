@@ -5,7 +5,7 @@ description: Add a new .cpp/.h source file to the GLibpp build correctly - vcxpr
 
 # Přidání nového souboru do buildu (GLibpp)
 
-MSBuild negloboje — každý soubor se přidává ručně na **čtyři** místa. Vynechání kteréhokoli = soubor se nekompiluje, nenajde v IDE, nebo rozbije diakritiku.
+MSBuild negloboje — každý soubor se přidává ručně. Kroky 2 a 3 platí pro engine; soubor klienta (i dema `Examples/Auto`) patří do `.vcxproj` a `.filters` toho klienta. Vynechání kteréhokoli = soubor se nekompiluje, nenajde v IDE, nebo rozbije diakritiku.
 
 ## Checklist
 
@@ -15,11 +15,11 @@ MSBuild negloboje — každý soubor se přidává ručně na **čtyři** místa
    ```
    Komentáře v souboru česky (bez diakritiky je v pořádku, většina kódu ji nepoužívá).
 
-2. **`GLibpp/GLibpp.vcxproj`** — přidej do správného ItemGroup (abecedně mezi sousedy):
-   - hlavička: `<ClInclude Include="src\...\NovySoubor.h" />`
-   - zdroják: `<ClCompile Include="src\...\NovySoubor.cpp" />`
+2. **Projekt**:
+   - hlavička: `GLibpp/GLibpp.vcxproj`, `<ClInclude Include="src\...\NovySoubor.h" />` mezi sousedy
+   - zdroják: jen `GlibEngine.props`, `<ClCompile Include="$(GlibEngineSrc)...\NovySoubor.cpp" />` – dostanou ho všechny projekty
 
-3. **`GLibpp/GLibpp.vcxproj.filters`** — přidej odpovídající entry s filtrem. Názvy filtrů jsou české (`Zdrojové soubory\Engine\Renderer` apod.) — okopíruj filtr od souseda ze stejného adresáře. Filters mají vliv jen na IDE, ale drž je konzistentní.
+3. **`GLibpp/GLibpp.vcxproj.filters`** — přidej hlavičce odpovídající entry s filtrem (zdrojáky z `GlibEngine.props` tam nejsou). Názvy filtrů jsou české (`Zdrojové soubory\Engine\Renderer` apod.) — okopíruj filtr od souseda ze stejného adresáře. Filters mají vliv jen na IDE, ale drž je konzistentní.
 
 4. **Nový adresář?** Přidej ho jedním řádkem do `GlibEngineIncludeDirs` v `Directory.Build.props` v kořeni repa — platí pak pro aplikaci, testy i příklady, do `.vcxproj` se nic nepíše. Includes jsou **ploché** — kód píše `#include "NovySoubor.h"`, nikdy relativní cestu; bez include diru se soubor nenajde.
 
