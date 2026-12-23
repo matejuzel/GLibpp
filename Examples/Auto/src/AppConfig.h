@@ -16,6 +16,7 @@
 // std::from_chars - std::stof by na české locale spadlo na desetinné tečce.
 
 #include "FragmentShaderId.h"
+#include "Scene.h"
 #include "BackendChoice.h"
 #include "Utf8Path.h"
 #include "WorldParams.h"
@@ -83,8 +84,11 @@ struct AppConfig {
 
     // ---- [scene] ----
     float clearGray = 0.4f;
-    float fogDensity = 0.0f;   // mlha v barve pozadi, na jednotku sveta; 0 = bez mlhy
-    float fogFalloff = 0.0f;   // o kolik vys je e-krat ridsi; 0 = vsude stejne husta
+    // mlha v barve pozadi; vyznam u DemoGame::fogAtStart
+    FogMode fog = FogMode::None;
+    float fogDensity = 0.02f;
+    float fogGroundDensity = 0.06f;
+    float fogGroundFalloff = 3.0f;
 
     // ---- [diag] ----
     GLibpp::Assets::FragmentShaderId panelShader = GLibpp::Assets::FragmentShaderId::TexturedAniso;
@@ -223,10 +227,13 @@ struct AppConfig {
             << "[scene]\n"
             << "# odstin pozadi (clear), 0..1\n"
             << "clearGray = " << clearGray << "\n"
-            << "# mlha v barve pozadi: hustota na jednotku sveta (0 = bez mlhy, zkus 0.02);\n"
-            << "# fogFalloff = o kolik vys je 2.7x ridsi (zkus 2), 0 = vsude stejne husta\n"
+            << "# mlha pri startu (klavesa F ji prepina): none | distance | ground\n"
+            << "fog = " << fogName(fog) << "\n"
+            << "# hustota oparu v dalce, na jednotku sveta\n"
             << "fogDensity = " << fogDensity << "\n"
-            << "fogFalloff = " << fogFalloff << "\n"
+            << "# hustota mlhy pri zemi a o kolik vys je 2.7x ridsi\n"
+            << "fogGroundDensity = " << fogGroundDensity << "\n"
+            << "fogGroundFalloff = " << fogGroundFalloff << "\n"
             << "\n"
             << "[diag]\n"
             << "# shader: Solid | Lambert | UvDebug | Textured | TexturedBilinear | TexturedAniso | TexturedLit | SmoothLambert\n"
@@ -348,7 +355,9 @@ private:
         if (section == "scene") {
             if (key == "clearGray") return readFloat(val, clearGray, "clearGray");
             if (key == "fogDensity") return readFloat(val, fogDensity, "fogDensity");
-            if (key == "fogFalloff") return readFloat(val, fogFalloff, "fogFalloff");
+            if (key == "fogGroundDensity") return readFloat(val, fogGroundDensity, "fogGroundDensity");
+            if (key == "fogGroundFalloff") return readFloat(val, fogGroundFalloff, "fogGroundFalloff");
+            if (key == "fog") return readFog(val);
             return false;
         }
         if (section == "diag") {
@@ -401,6 +410,23 @@ private:
         if (v == "true" || v == "1" || v == "yes" || v == "on") { dst = true; return true; }
         if (v == "false" || v == "0" || v == "no" || v == "off") { dst = false; return true; }
         std::cout << "config: " << name << " = '" << v << "' neni true/false, nechavam default" << std::endl;
+        return true;
+    }
+
+    static const char* fogName(FogMode mode)
+    {
+        switch (mode) {
+        case FogMode::Distance: return "distance";
+        case FogMode::Ground:   return "ground";
+        default:                return "none";
+        }
+    }
+
+    bool readFog(std::string_view v)
+    {
+        for (const FogMode mode : { FogMode::None, FogMode::Distance, FogMode::Ground })
+            if (v == fogName(mode)) { fog = mode; return true; }
+        std::cout << "config: fog = '" << v << "' neni none, distance ani ground, nechavam default" << std::endl;
         return true;
     }
 
@@ -459,7 +485,8 @@ private:
         clampFloat(nearZ, 0.0001f, 1000.0f, "nearZ");
         clampFloat(clearGray, 0.0f, 1.0f, "clearGray");
         clampFloat(fogDensity, 0.0f, 100.0f, "fogDensity");
-        clampFloat(fogFalloff, 0.0f, 10000.0f, "fogFalloff");
+        clampFloat(fogGroundDensity, 0.0f, 100.0f, "fogGroundDensity");
+        clampFloat(fogGroundFalloff, 0.001f, 10000.0f, "fogGroundFalloff");
         clampFloat(terrainAmplitude, 0.0f, 1000.0f, "terrainAmplitude");
         clampFloat(terrainUvRepeat, 0.01f, 10000.0f, "terrainUvRepeat");
 

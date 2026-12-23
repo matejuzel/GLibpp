@@ -1647,6 +1647,12 @@ $mutations = @(
     @{ Name = "mlha: skoro stejne vysky jen podle kamery"; File = $fog; Edits = @(
         @{ Old = '0.5f * (fog.cameraExp + pointExp)'
            New = '0.5f * fog.cameraExp' }) },
+    @{ Name = "mlha: klavesa F v demu prepina i pri drzeni"; File = $demoGame; Edits = @(
+        @{ Old = 'wasPressed(KeyMap::KEY_F)'
+           New = 'isDown(KeyMap::KEY_F)' }) },
+    @{ Name = "mlha: demo zapomene druh pri startu"; File = $demoGame; Edits = @(
+        @{ Old = 'scene.fog = fogAtStart;'
+           New = '' }) },
     # svetlo ve svete (SetLight, Funkce-17)
     @{ Name = "svetlo: prehrani SetLight ignoruje"; File = $submit; Edits = @(
         @{ Old = 'r.ctx.lightY = c.light.y;'

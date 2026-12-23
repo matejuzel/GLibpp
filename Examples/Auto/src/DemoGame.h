@@ -95,9 +95,12 @@ struct DemoGame {
     // odstin pozadi (clear)
     float clearGray = 0.4f;
 
-    // mlha v barve pozadi (0 = bez ni); s falloff > 0 lezi pri zemi a ridne s vyskou
-    float fogDensity = 0.0f;
-    float fogFalloff = 0.0f;
+    // mlha v barve pozadi: druh pri startu (prepina ho klavesa F) a hustoty
+    // na jednotku sveta; mlha pri zemi je o kazdych fogGroundFalloff vys 2,7x ridsi
+    FogMode fogAtStart = FogMode::None;
+    float fogDensity = 0.02f;
+    float fogGroundDensity = 0.06f;
+    float fogGroundFalloff = 3.0f;
 
     // shader assetoveho panelu a shader capture panelu (zrcadlo + hloubka).
     // Capture panely maji default nearest zamerne: u diagnostiky je
@@ -141,6 +144,8 @@ struct DemoGame {
     // vzhled drzi clen objects, Scene jen to, co se meni.
     void setup(GLibpp::Host::SetupContext& context, Scene& scene)
     {
+        scene.fog = fogAtStart;
+
         GLibpp::Assets::ResourceManager& resources = context.resources;
 
         objects = {};
@@ -417,6 +422,8 @@ struct DemoGame {
     void update(Scene& scene, GLibpp::Host::LogicStep& step) const
     {
         if (step.input.keyboard.wasPressed(KeyMap::KEY_ESC)) step.requestQuit();
+        if (step.input.keyboard.wasPressed(KeyMap::KEY_F))
+            scene.fog = static_cast<FogMode>((static_cast<int>(scene.fog) + 1) % static_cast<int>(FogMode::Count));
 
         // Zamerna zkouska chyby herniho kodu (Stabilita-1): Q vyhodi vyjimku z
         // kroku logiky, aby se dalo kdykoli videt, jak hostitel beh ukonci a
@@ -504,8 +511,8 @@ struct DemoGame {
         out.setProjection(Mtx4::Perspective(scene.camera.fovRad, frame.viewport.computeAspectRatio(), scene.camera.nearZ, scene.camera.farZ));
         out.setViewport(frame.viewport);
         out.clear(Color::Grayscale(clearGray));
-        if (fogFalloff > 0.0f) out.setHeightFog(Color::Grayscale(clearGray), fogDensity, 0.0f, fogFalloff);
-        else                   out.setFog(Color::Grayscale(clearGray), fogDensity);
+        if (scene.fog == FogMode::Distance) out.setFog(Color::Grayscale(clearGray), fogDensity);
+        if (scene.fog == FogMode::Ground) out.setHeightFog(Color::Grayscale(clearGray), fogGroundDensity, 0.0f, fogGroundFalloff);
 
         // world matice se pocitaji jednou a sdili je mesh i axis command
         const Mtx4 carM = scene.car.getCarMatrix();

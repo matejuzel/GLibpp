@@ -103,8 +103,10 @@ public:
         game.cameraFarZ = config.farZ;
 
         game.clearGray = config.clearGray;
+        game.fogAtStart = config.fog;
         game.fogDensity = config.fogDensity;
-        game.fogFalloff = config.fogFalloff;
+        game.fogGroundDensity = config.fogGroundDensity;
+        game.fogGroundFalloff = config.fogGroundFalloff;
         game.panelShader = config.panelShader;
         game.capturePanelShader = config.capturePanelShader;
 

@@ -236,26 +236,50 @@ namespace {
         return nullptr;
     }
 
-    // Mlha dema: v barve pozadi, pred kreslenim, druh podle nastaveni.
+    // Mlha dema: v barve pozadi, pred kreslenim, druh podle stavu sceny.
     void testFog()
     {
         DemoGame game;
         game.clearGray = 0.25f;
+        game.fogDensity = 0.5f; game.fogGroundDensity = 0.75f; game.fogGroundFalloff = 2.0f;
         fillObjects(game);
-        const Scene scene = makeScene();
-        const auto fogOf = [&](float density, float falloff) {
-            game.fogDensity = density; game.fogFalloff = falloff;
+        const auto listOf = [&game](FogMode mode) {
+            Scene scene = makeScene();
+            scene.fog = mode;
             auto list = listFor(game);
             game.buildDrawList(*list, scene, Frame{ kFramebuffer, kDepthbuffer, Viewport{ 0, 0, 800, 600 } });
-            const size_t i = firstOf(*list, Kind::SetFog);
-            const bool first = i < firstOf(*list, Kind::DrawMesh) && i < firstOf(*list, Kind::DrawStatic);
-            return first ? list->begin()[i].fog : Cmd::FogPayload{ Color(1, 2, 3), -1.0f, 0.0f, 0.0f };
+            return list;
         };
-        check(fogOf(0.0f, 0.0f).density == 0.0f && fogOf(0.0f, 2.0f).density == 0.0f, "mlha dema: vychozi nastaveni je bez mlhy");
-        const auto distance = fogOf(0.5f, 0.0f), height = fogOf(0.5f, 2.0f);
-        check(distance.density == 0.5f && distance.falloff == 0.0f && height.density == 0.5f && height.falloff == 2.0f && height.base == 0.0f,
-            "mlha dema: podle vzdalenosti, s fogFalloff podle vysky nad zemi");
-        check(distance.color.toRGBA() == Color::Grayscale(0.25f).toRGBA(), "mlha dema: ma barvu pozadi");
+        check(count(*listOf(FogMode::None), Kind::SetFog) == 0, "mlha dema: vypnuta se do seznamu nedostane");
+        for (const FogMode mode : { FogMode::Distance, FogMode::Ground })
+        {
+            const auto list = listOf(mode);
+            const size_t i = firstOf(*list, Kind::SetFog);
+            const bool before = i < firstOf(*list, Kind::DrawMesh) && i < firstOf(*list, Kind::DrawStatic);
+            const auto fog = before ? list->begin()[i].fog : Cmd::FogPayload{ Color(1, 2, 3), -1.0f, 0.0f, 0.0f };
+            const bool ground = mode == FogMode::Ground;
+            check(count(*list, Kind::SetFog) == 1 && fog.density == (ground ? 0.75f : 0.5f) && fog.falloff == (ground ? 2.0f : 0.0f) && fog.base == 0.0f
+                && fog.color.toRGBA() == Color::Grayscale(0.25f).toRGBA(),
+                std::string("mlha dema: ") + (ground ? "pri zemi" : "opar v dalce") + ", v barve pozadi a pred kreslenim");
+        }
+
+        // klavesa F: dokola pres vsechny druhy, jednou na stisk
+        Scene scene = makeScene();
+        const FogMode start = scene.fog;
+        Assets::ResourceManager noAssets;
+        Render::TextureStreaming streaming(noAssets, {});
+        Input::InputState input;
+        std::string seen;
+        for (int press = 0; press < 3; ++press)
+            for (const bool down : { true, true, false })
+            {
+                input.keyboard.setKeyState(Input::KeyMap::KEY_F, down);
+                input.keyboard.update();
+                Host::LogicStep step(1.0f / 60.0f, input, streaming);
+                game.update(scene, step);
+                if (!down) seen += std::to_string(int(scene.fog));
+            }
+        check(start == FogMode::None && seen == "120", "mlha dema: F prepina opar, mlhu pri zemi a bez mlhy, drzeni nepreskakuje (" + seen + ")");
     }
 
     void testFrameSetup()

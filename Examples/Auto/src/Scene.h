@@ -3,7 +3,12 @@
 #include "Camera.h"
 #include "Car.h"
 #include "OrbitLook.h"
+#include <cstdint>
 #include <type_traits>
+
+// Mlha dema: zadna, opar v dalce, nebo mlha lezici pri zemi. Klavesa F prepina
+// v tomto poradi dokola, [scene] fog v glibpp.ini urcuje, cim se zacne.
+enum class FogMode : uint8_t { None, Distance, Ground, Count };
 
 // Stav sveta dema: jen to, co se v case meni. Objekty scenerie a textury se
 // nemeni, takze je drzi hra (DemoGame::objects), ne stav.
@@ -17,6 +22,8 @@ struct Scene {
 	// ji hrac pootocil. Kresli se jen vysledna camera, proto se neinterpoluji.
 	Vec4 followPosition;
 	OrbitLook look;
+
+	FogMode fog = FogMode::None;
 
 	friend Scene Slerp(const Scene& a, const Scene& b, float t) {
 

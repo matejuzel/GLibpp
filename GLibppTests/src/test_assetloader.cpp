@@ -199,7 +199,9 @@ namespace {
         game.capturePanelShader = Assets::FragmentShaderId::UvDebug;
         const auto scene = std::make_unique<Scene>();
 
+        game.fogAtStart = FogMode::Ground;
         const std::string error = messageOf([&] { game.setup(context, *scene); });
+        check(scene->fog == FogMode::Ground, "demo: zacne s mlhou z nastaveni");
         check(error.empty(), "demo: setup nacte data z repa " + error);
         if (!error.empty()) return;
 
