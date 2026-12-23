@@ -29,7 +29,7 @@
 <h2>Jak to funguje</h2>
 <table>
   <tr><th>Člen</th><th>Vlákno</th><th>K čemu (závazný kontrakt je u deklarace)</th></tr>
-  <tr><td><code>using State = …</code></td><td>–</td><td>Stav světa, který logika publikuje a vykreslování interpoluje – proto triviálně kopírovatelný, bez haldy.</td></tr>
+  <tr><td><code>using State = …</code></td><td>–</td><td>Stav světa, který logika publikuje a vykreslování interpoluje – proto <b>pevný</b> (triviálně kopírovatelný, bez haldy), nebo <b>rostoucí</b> (se <code>std::vector</code>, když objekty přibývají a mizí – níže).</td></tr>
   <tr><td><code>friend State Slerp(const State&amp;, const State&amp;, float t)</code></td><td><span class="thr render">render</span></td><td>Stav mezi dvěma kroky logiky. Pole, které se v čase mění a <code>Slerp</code> ho neinterpoluje, bude trhat.</td></tr>
   <tr><td><code>void setup(Host::SetupContext&amp;, State&amp; initial)</code></td><td><span class="thr logic">logika</span></td><td>Jednou před startem vykreslování: registrace assetů a první stav.</td></tr>
   <tr><td><code>void update(State&amp;, Host::LogicStep&amp;) const</code></td><td><span class="thr logic">logika</span></td><td>Jeden pevný krok: čte <code>step.input</code>, streamuje textury (<code>step.textures</code>), konec přes <code>step.requestQuit()</code>. <code>const</code> – viz níže.</td></tr>
@@ -39,6 +39,14 @@
 <div class="box why"><span class="t">Proč je update const</span>
   <p>Logika a vykreslování čtou tentýž objekt hry ve dvou vláknech. Kdyby <code>update</code> zapisoval do členů, <code>buildDrawList</code> by četl napůl změněná data. Všechno měnitelné proto žije ve stavu, který se předává trojitou vyrovnávací pamětí – a <code>const</code> to vynutí při překladu.</p>
 </div>
+
+<h2>Stav s proměnným počtem objektů</h2>
+<p>Když stav obsahuje <code>std::vector</code>, hra má místo dvou funkcí jejich varianty:</p>
+<ul>
+  <li><code>void SlerpInto(State&amp; out, const State&amp; a, const State&amp; b, float t)</code> – <code>out</code> už je kopií <code>b</code>, přepiš jen to, co se hýbe. Objekty páruj podle čísla, ne podle indexu; velikost polí v <code>out</code> neměň a dočasný <code>State</code> nevytvářej.</li>
+  <li><code>size_t drawListCapacity(const State&amp;) const</code> – kapacita podle stavu, volá se na <span class="thr logic">logice</span> při každém publikování.</li>
+</ul>
+<p>Paměť zvětšuje jen <span class="thr logic">logika</span>, a to ve snímku, který vykreslování ještě nevidí. Vlákna si pak vymění ukazatel, takže <span class="thr render">render</span> nealokuje ani nečeká. Příklad: <code>Examples/Fontana</code>.</p>
 
 <h2>Příklad</h2>
 <p>Interpolace musí pokrýt každé pole, které se plynule mění; přepínače a masky se berou z novějšího stavu. Krychle (celý příklad na stránce <a href="prvni-aplikace.html">První aplikace</a>):</p>

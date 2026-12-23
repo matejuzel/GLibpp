@@ -34,7 +34,7 @@
 <p>Z toho plynou tři pravidla pro typ hry:</p>
 <ul>
   <li>Všechno, co se v čase mění, patří do <b>stavu</b> (<code>State</code>), ne do členů hry. <code>update</code> je proto <code>const</code> – běží souběžně s <code>buildDrawList</code>, který čte tentýž objekt hry.</li>
-  <li>Stav se kopíruje při každém publikování a interpoluje se: musí být triviálně kopírovatelný a mít <code>Slerp(a, b, t)</code> jako skrytou spřátelenou funkci.</li>
+  <li>Stav se kopíruje při každém publikování a interpoluje se: má být triviálně kopírovatelný a mít <code>Slerp(a, b, t)</code> jako skrytou spřátelenou funkci. Když objekty za běhu přibývají, viz <a href="typ-hry.html">Stav s proměnným počtem objektů</a>.</li>
   <li>Assety (meshe, textury) se registrují jen v <code>setup</code>; pak se úložiště zmrazí.</li>
 </ul>
 
