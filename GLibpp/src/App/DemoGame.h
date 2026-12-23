@@ -140,6 +140,7 @@ struct DemoGame {
         objects = {};
         std::vector<MeshInstance> staticObjects;   // na konci setup se zapecou do sady
         scene.camera = demoCamera(cameraFovDeg);
+        scene.followPosition = scene.camera.position;
         scene.camera.nearZ = cameraNearZ;
 
         // vetsi svet potrebuje dal polozenou far rovinu (default kamery je 100);
@@ -394,7 +395,8 @@ struct DemoGame {
     }
 
     // Jeden krok logiky (pevny krok step.dt sekund): ovladani auta sipkami,
-    // jizda a sledovaci kamera. ESC ukonci program, Q vyhodi testovaci vyjimku.
+    // jizda a sledovaci kamera, kolem ktere se jde rozhlizet mysi (kliknuti
+    // zamkne kurzor, prvni ESC ho pusti). ESC ukonci program, Q vyhodi testovaci vyjimku.
     // Bezi na vlakne logiky soubezne s buildDrawList na render vlakne - meni
     // jen stav sveta (scene), zadny clen hry (proto const).
     void update(Scene& scene, GLibpp::Host::LogicStep& step) const
@@ -442,6 +444,10 @@ struct DemoGame {
 
         if (flagResetSteer) scene.car.steerFrontWheelsReset(dt);
 
+        // bez zamceneho kurzoru (kliknuti do okna) se mysi nerozhlizi
+        const GLibpp::Input::Mouse& mouse = step.input.mouse;
+        scene.look.update(mouse.isLocked() ? mouse.motionX() : 0, mouse.isLocked() ? mouse.motionY() : 0, dt);
+
         updateFollowCamera(scene, dt);
     }
 
@@ -461,9 +467,11 @@ struct DemoGame {
         Vec4 desired = carPos - forward * followDistance + Vec4(0.0f, followHeight, 0.0f, 0.0f);
 
         float alpha = 1.0f - std::exp(-stiffness * dt);
-        Vec4 newPos = Lerp(scene.camera.position, desired, alpha);
+        scene.followPosition = Lerp(scene.followPosition, desired, alpha);
 
-        scene.camera.lookAtFrom(newPos, carPos + Vec4(0.0f, lookAtHeight, 0.0f, 0.0f));
+        // rozhlizeni mysi obehne kameru kolem auta; bez nej zustane, kde je
+        const Vec4 target = carPos + Vec4(0.0f, lookAtHeight, 0.0f, 0.0f);
+        scene.camera.lookAtFrom(scene.look.place(scene.followPosition, target), target);
     }
 
     // Stavba snimku: interpolovana Scene -> linearni command list.

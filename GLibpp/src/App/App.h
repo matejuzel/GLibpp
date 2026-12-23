@@ -113,6 +113,7 @@ public:
         settings.fullscreen = config.fullscreen;
         settings.maximized = config.maximized;
         settings.hideCursor = config.hideCursor;
+        settings.mouseLook = true;   // kliknuti zamkne kurzor, mysi se pak hrac rozhlizi kolem auta
         settings.logicHz = config.logicHz;
         settings.render.vsync = config.vsync;
         settings.render.fpsLimit = config.fpsLimit;

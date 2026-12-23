@@ -63,6 +63,7 @@ $logicSnapshot = "GLibpp\src\Engine\Render\LogicSnapshot.h"
 $source = "GLibpp\src\Engine\Render\DrawListSource.h"
 $drawCommand = "GLibpp\src\Engine\Render\DrawCommand.h"
 $demoGame = "GLibpp\src\App\DemoGame.h"
+$orbitLook = "GLibpp\src\App\OrbitLook.h"
 $bicycle = "GLibpp\src\Engine\Physics\Bicycle\BicycleModel.h"
 $car = "GLibpp\src\App\Car.h"
 $camera = "GLibpp\src\Engine\Geometry\Camera.h"
@@ -125,6 +126,67 @@ $resourceManager = "GLibpp\src\Engine\Assets\ResourceManager.h"
 $staticSet = "GLibpp\src\Engine\Assets\StaticSet.h"
 
 $mutations = @(
+    @{ Name = "kolem auta: mys otaci na druhou stranu"; File = $orbitLook; Edits = @(
+        @{ Old = 'const float c = std::cos(yaw), s = std::sin(yaw);'
+           New = 'const float c = std::cos(yaw), s = -std::sin(yaw);' }) },
+
+    @{ Name = "kolem auta: mys nahoru pohled sklopi"; File = $orbitLook; Edits = @(
+        @{ Old = 'pitch += static_cast<float>(motionY)'
+           New = 'pitch -= static_cast<float>(motionY)' }) },
+
+    @{ Name = "kolem auta: navrat se nespusti"; File = $orbitLook; Edits = @(
+        @{ Old = 'if (idle <= kReturnDelay) return;'
+           New = 'return;' }) },
+
+    @{ Name = "kolem auta: navrat zacne hned"; File = $orbitLook; Edits = @(
+        @{ Old = 'if (idle <= kReturnDelay) return;'
+           New = '' }) },
+
+    @{ Name = "kolem auta: navrat se rozjede naplno hned"; File = $orbitLook; Edits = @(
+        @{ Old = '(std::min)((idle - kReturnDelay) / kReturnRamp, 1.0f)'
+           New = '1.0f' }) },
+
+    @{ Name = "kolem auta: navrat jde delsi cestou"; File = $orbitLook; Edits = @(
+        @{ Old = 'yaw = std::remainder(yaw + static_cast<float>(motionX) * kRadiansPerCount, 2.0f * static_cast<float>(GLibpp::Math::pi));'
+           New = 'yaw += static_cast<float>(motionX) * kRadiansPerCount;' }) },
+
+    @{ Name = "kolem auta: pohyb mysi odpocet nevynuluje"; File = $orbitLook; Edits = @(
+        @{ Old = '            idle = 0.0f;
+            return;'
+           New = '            return;' }) },
+
+    @{ Name = "kolem auta: kamera klesne pod zem"; File = $orbitLook; Edits = @(
+        @{ Old = 'std::clamp(base + pitch, (std::min)(kMinElevation, base), (std::max)(kMaxElevation, base))'
+           New = '(std::min)(base + pitch, kMaxElevation)' }) },
+
+    @{ Name = "kolem auta: kamera prejede pres vrchol"; File = $orbitLook; Edits = @(
+        @{ Old = 'std::clamp(base + pitch, (std::min)(kMinElevation, base), (std::max)(kMaxElevation, base))'
+           New = '(std::max)(base + pitch, kMinElevation)' }) },
+
+    @{ Name = "kolem auta: za mezi se nabira dalsi pohyb"; File = $orbitLook; Edits = @(
+        @{ Old = 'pitch = elevation - base;'
+           New = '' }) },
+
+    @{ Name = "kolem auta: odchylka se nevynuluje"; File = $orbitLook; Edits = @(
+        @{ Old = 'if (std::fabs(yaw) < 1e-3f && std::fabs(pitch) < 1e-3f) yaw = pitch = 0.0f;'
+           New = '' }) },
+
+    @{ Name = "kolem auta: otaci se i bez zamceneho kurzoru"; File = $demoGame; Edits = @(
+        @{ Old = 'mouse.isLocked() ? mouse.motionX() : 0'
+           New = 'mouse.motionX()' }) },
+
+    @{ Name = "kolem auta: sledovani se dotahuje od pootocene kamery"; File = $demoGame; Edits = @(
+        @{ Old = 'scene.followPosition = Lerp(scene.followPosition, desired, alpha);'
+           New = 'scene.followPosition = Lerp(scene.camera.position, desired, alpha);' }) },
+
+    @{ Name = "kolem auta: kamera nad mezi poskoci"; File = $orbitLook; Edits = @(
+        @{ Old = 'std::clamp(base + pitch, (std::min)(kMinElevation, base), (std::max)(kMaxElevation, base))'
+           New = 'std::clamp(base + pitch, kMinElevation, kMaxElevation)' }) },
+
+    @{ Name = "kolem auta: sledovani po startu zacina v pocatku"; File = $demoGame; Edits = @(
+        @{ Old = 'scene.followPosition = scene.camera.position;'
+           New = '' }) },
+
     @{ Name = "sada: obalka bunky jen z prvniho objektu"; File = $staticSet; Edits = @(
         @{ Old = 'for (size_t i = first + 1; i < last; ++i) grow(box, entries[i].world.min, entries[i].world.max);'
            New = '' }) },

@@ -401,6 +401,9 @@
     <ClInclude Include="src\App\WorldParams.h">
       <Filter>Zdrojové soubory\App</Filter>
     </ClInclude>
+    <ClInclude Include="src\App\OrbitLook.h">
+      <Filter>Zdrojové soubory\App</Filter>
+    </ClInclude>
     <ClInclude Include="src\App\Car.h">
       <Filter>Zdrojové soubory\App</Filter>
     </ClInclude>

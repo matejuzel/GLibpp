@@ -34,6 +34,7 @@
     <ClInclude Include="src\App\Car.h" />
     <ClInclude Include="src\App\DemoGame.h" />
     <ClInclude Include="src\App\WorldParams.h" />
+    <ClInclude Include="src\App\OrbitLook.h" />
     <ClInclude Include="src\Engine\Assets\IModelLoader.h" />
     <ClInclude Include="src\Engine\Assets\AssetLoader.h" />
     <ClInclude Include="src\Engine\Assets\ModelImporter.h" />

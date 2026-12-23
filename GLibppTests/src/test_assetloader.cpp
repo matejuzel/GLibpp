@@ -20,6 +20,7 @@
 #include "ResourceManager.h"
 #include "Utf8Path.h"
 
+#include <cmath>
 #include <filesystem>
 #include <fstream>
 #include <memory>
@@ -201,6 +202,9 @@ namespace {
         const std::string error = messageOf([&] { game.setup(context, *scene); });
         check(error.empty(), "demo: setup nacte data z repa " + error);
         if (!error.empty()) return;
+
+        const Vec4 away = scene->followPosition - scene->camera.position;
+        check(std::fabs(away.x) + std::fabs(away.y) + std::fabs(away.z) == 0.0f, "demo: sledovani zacina tam, kde kamera po setup stoji");
 
         const DemoGame::Objects& r = game.objects;
 

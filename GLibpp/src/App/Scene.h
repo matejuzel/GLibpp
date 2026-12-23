@@ -2,6 +2,7 @@
 
 #include "Camera.h"
 #include "Car.h"
+#include "OrbitLook.h"
 #include <type_traits>
 
 // Stav sveta dema: jen to, co se v case meni. Objekty scenerie a textury se
@@ -11,6 +12,11 @@ struct Scene {
 	GLibpp::Geometry::Camera camera;
 
 	Car car;
+
+	// Kde by kamera stala bez rozhlizeni mysi (dotahuje se za autem) a o kolik
+	// ji hrac pootocil. Kresli se jen vysledna camera, proto se neinterpoluji.
+	Vec4 followPosition;
+	OrbitLook look;
 
 	friend Scene Slerp(const Scene& a, const Scene& b, float t) {
 

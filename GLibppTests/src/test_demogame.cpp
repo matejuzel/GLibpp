@@ -15,6 +15,8 @@
 //    aplikace s oknem, takze jde zavolat primo: ESC pozada o ukonceni (vedle
 //    zavreni okna jedina cesta, jak demo ukoncit) a plyn zrychluje - i pri
 //    1000 Hz logiky (Chyba-7).
+// 4) Rozhlizeni mysi kolem auta (OrbitLook, Funkce-21): bez mysi se pohled
+//    nemeni, mys kameru obehne kolem auta a po klidu se kamera vrati.
 // Paprsek ICR (Chyba-6) se kresli jen v zatacce; fyzika auta a kamery je
 // v test_car.cpp.
 
@@ -400,7 +402,128 @@ namespace {
             "paprsek ICR v demu: pri rovne jizde se nekresli (snimek ma o ten jeden command mene)");
     }
 
+    // ---- 4) rozhlizeni mysi ----
+
+    // Svet, kterym jde krokovat s mysi. Kurzor je zamceny, jak ho po kliknuti
+    // ohlasi okno.
+    struct LookRig {
+        DemoGame game;
+        std::unique_ptr<Scene> scene = std::make_unique<Scene>();
+        Input::InputState input;
+        Assets::ResourceManager noAssets;
+        Render::TextureStreaming streaming{ noAssets, {} };
+
+        explicit LookRig(bool locked = true)
+        {
+            input.mouse.setLocked(locked);
+            scene->camera = demoCamera();
+            scene->followPosition = scene->camera.position;
+            run(10.0f);   // kamera dojede za auto
+        }
+        void step(int motionX = 0, int motionY = 0)
+        {
+            input.mouse.addMotion(motionX, motionY);
+            input.keyboard.update();
+            input.mouse.update();
+            Host::LogicStep s(1.0f / 60.0f, input, streaming);
+            game.update(*scene, s);
+        }
+        void run(float seconds) { for (int i = 0; i < int(seconds * 60.0f + 0.5f); ++i) step(); }
+
+        // kamera proti autu (auto stoji v pocatku a miri na +z)
+        Vec4 offset() const { return scene->camera.position - scene->car.model.getPosition(); }
+        // vodorovny uhel mezi kamerou a mistem za autem, 0..180 stupnu
+        float degreesFromBehind() const { return static_cast<float>(GLibpp::Math::rad2deg(std::fabs(std::atan2(offset().x, -offset().z)))); }
+    };
+
+    int countsFor(float degrees) { return int(std::lround(GLibpp::Math::deg2rad(degrees) / OrbitLook::kRadiansPerCount)); }
+
+    void testMouseLook()
+    {
+        // bez mysi: presne za autem, a to i po dlouhe dobe
+        LookRig still;
+        const Vec4 behind = still.offset();
+        check(still.degreesFromBehind() < 0.1f && std::fabs(behind.z + 12.0f) < 0.01f && std::fabs(behind.y - 5.0f) < 0.01f,
+            "kolem auta: bez mysi stoji kamera 12 za autem ve vysce 5");
+
+        // doprava o 90 stupnu: auto miri na +z, vpravo od nej je -x, kamera
+        // tedy musi prejit na +x a divat se na -x
+        LookRig right;
+        right.step(countsFor(90.0f));
+        const Vec4 side = right.offset();
+        check(side.x > 11.9f && std::fabs(side.z) < 0.2f && std::fabs(side.y - 5.0f) < 0.01f,
+            "kolem auta: mys doprava otoci pohled doprava, vyska i vzdalenost zustanou");
+        const Vec4 seen = right.scene->camera.calculateViewMatrix() * (right.scene->car.model.getPosition() + Vec4(0.0f, 1.5f, 0.0f, 0.0f));
+        check(std::fabs(seen.x) < 0.01f && std::fabs(seen.y) < 0.01f && seen.z < -10.0f, "kolem auta: auto zustava uprostred zaberu");
+
+        // cela otacka po castech: kamera se vrati, odkud vysla
+        LookRig around;
+        for (int i = 0; i < 8; ++i) around.step(countsFor(45.0f));
+        check(around.degreesFromBehind() < 1.0f, "kolem auta: jde se otocit kolem dokola");
+
+        // nahoru a dolu: mys nahoru zveda pohled, kamera tedy klesne; vzdy nad zemi
+        LookRig vertical;
+        vertical.step(0, -countsFor(10.0f));
+        check(vertical.offset().y < 4.0f && vertical.offset().y > 0.5f, "kolem auta: mys nahoru zvedne pohled (kamera klesne)");
+        const auto heightAt = [](float elevation) { return 1.5f + std::hypot(12.0f, 3.5f) * std::sin(elevation); };
+        vertical.step(0, -countsFor(40.0f));
+        check(std::fabs(vertical.offset().y - heightAt(OrbitLook::kMinElevation)) < 0.02f, "kolem auta: kamera neklesne pod auto do zeme");
+        vertical.step(0, countsFor(20.0f));
+        check(vertical.offset().y > 5.0f, "kolem auta: za mezi se pohyb nenabira, mys zpatky zabere hned");
+        vertical.step(0, countsFor(120.0f));
+        check(vertical.offset().z < -1.0f && std::fabs(vertical.offset().y - heightAt(OrbitLook::kMaxElevation)) < 0.02f,
+            "kolem auta: kamera neprejede pres vrchol nad autem");
+
+        // kamera uz bez mysi nad mezi (rychle couvani): otoceni do stran s ni
+        // svisle nepohne a po navratu zustane, kde by byla bez rozhlizeni
+        OrbitLook steep;
+        const Vec4 high(0.0f, 12.0f, -1.0f, 1.0f), center(0.0f, 0.0f, 0.0f, 1.0f);
+        steep.update(countsFor(90.0f), 0, 1.0f / 60.0f);
+        check(std::fabs(steep.place(high, center).y - 12.0f) < 0.001f, "kolem auta: kamera nad mezi pri otoceni do stran neposkoci");
+        for (int i = 0; i < 20 * 60; ++i) { steep.update(0, 0, 1.0f / 60.0f); (void)steep.place(high, center); }
+        check(!steep.isActive(), "kolem auta: i z kamery nad mezi navrat skonci");
+
+        // navrat: 3 s klid drzi pohled, pak se pomalu a bez skoku vrati
+        LookRig back;
+        back.step(countsFor(150.0f), countsFor(15.0f));
+        back.run(2.9f);
+        check(std::fabs(back.degreesFromBehind() - 150.0f) < 0.5f, "kolem auta: necele 3 s bez mysi pohled drzi");
+        float fastest = 0.0f, previous = back.degreesFromBehind();
+        bool returning = true;
+        for (int i = 0; i < 8 * 60; ++i) {
+            back.step();
+            const float now = back.degreesFromBehind();
+            returning = returning && now <= previous + 0.01f;
+            fastest = (std::max)(fastest, previous - now);
+            previous = now;
+            if (i == 60) check(now > 100.0f, "kolem auta: navrat se rozjizdi pomalu");
+        }
+        check(returning && fastest < 2.0f, "kolem auta: navrat jde plynule jednim smerem (nejvic " + std::to_string(fastest) + " stupne za krok)");
+        check(sameMtx(back.scene->camera.calculateViewMatrix(), still.scene->camera.calculateViewMatrix()), "kolem auta: nakonec je pohled presne ten puvodni");
+
+        // kratsi cestou: 270 stupnu doprava je 90 doleva
+        LookRig shorter;
+        for (int i = 0; i < 3; ++i) shorter.step(countsFor(90.0f));
+        shorter.run(4.5f);
+        check(shorter.offset().x < 0.0f && shorter.degreesFromBehind() < 89.0f, "kolem auta: navrat jde kratsi cestou");
+
+        // pohyb mysi navrat prerusi a odpocet zacne znovu
+        LookRig interrupted;
+        interrupted.step(countsFor(150.0f));
+        interrupted.run(4.0f);
+        interrupted.step(1);
+        const float held = interrupted.degreesFromBehind();
+        interrupted.run(2.9f);
+        check(held < 149.0f && std::fabs(interrupted.degreesFromBehind() - held) < 0.1f, "kolem auta: pohyb mysi navrat prerusi na dalsi 3 s");
+
+        // bez zamceneho kurzoru se nic nedeje
+        LookRig unlocked(false);
+        unlocked.step(countsFor(90.0f));
+        check(unlocked.degreesFromBehind() < 0.1f, "kolem auta: bez zamceneho kurzoru mys kamerou nehybe");
+    }
+
     // ---- 3) krok logiky dema ----
+
     void testUpdate()
     {
         const DemoGame game;
@@ -470,6 +593,8 @@ namespace GLibppTests {
 
         section("Demo: krok logiky");
         testUpdate();
+        section("Rozhlizeni mysi kolem auta");
+        testMouseLook();
     }
 
 }
