@@ -25,7 +25,7 @@ namespace GLibpp::Render {
     // Hledani a uvolneni snesou jakykoli handle: neznamy, zastaraly i neplatny
     // = nullptr / prazdny pohled / nic se nestane. Vkladani (meshAdd, textureAdd,
     // textureStream, textureReserve) ceka platny handle z ResourceManageru. Funkce
-    // bez noexcept mohou hodit (dosla pamet, Windows odmitly DIB sekci); co uz
+    // bez noexcept mohou hodit (dosla pamet); co uz
     // bylo ulozene, zustane platne. Jen render vlakno.
     class ResidencyDIB
     {

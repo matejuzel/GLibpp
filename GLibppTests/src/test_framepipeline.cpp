@@ -4,8 +4,7 @@
 // Je to napojeni, ktere driv bezelo jen uvnitr Renderer::runLoop a dalo se
 // overit jedine pohledem na bezici aplikaci: prijem stavu od logiky, historie,
 // vyber dvojice stavu, Slerp, stavba draw listu hrou a jeho prehrani do
-// zarizeni. Tady bezi cele se skutecnym zarizenim DIB, bez okna (objekt okna
-// se zarizeni jen preda, nestavi se), bez hodin a bez cekani - cas kroku
+// zarizeni. Tady bezi cele se skutecnym zarizenim DIB, bez okna, bez hodin a bez cekani - cas kroku
 // urcuje test.
 //
 // Hra v testu je ctverec, ktery se posouva po ose X; jeho poloha je cely
@@ -23,10 +22,7 @@
 // Co z kontraktu kroku tento test NEHLIDA:
 //  - ze uploadResources uloziste assetu zmrazi - uloziste se na to neda
 //    zeptat (pozdni registraci hlida jen jeho assert v Debug);
-//  - ze krok nic neposila na obrazovku - s nepostavenym oknem by se
-//    zbytecny present neprojevil;
-//  - smycku kolem kroku (Renderer::runLoop: hodiny, prevzeti pozadavku na
-//    zmenu velikosti, present, cekani na obrazovku, titulek) - potrebuje okno.
+//  - smycku kolem kroku (Renderer::runLoop) - tu hlida test_renderer.cpp.
 
 #define NOMINMAX          // jinak makra min/max z windows.h rozbiji std::min/std::max
 #include <windows.h>
@@ -220,9 +216,7 @@ namespace {
 
     // ---- jeviste: zarizeni bez okna, hra, buffer stavu a krok snimku ----
     struct Rig {
-        // okno se nestavi (build() se nevola); krok snimku na nej nesaha
-        GLibpp::Platform::WindowWin32 window{ int(W), int(H), false };
-        DeviceDIB device{ window };
+        DeviceDIB device;
         ResourceManager resources;
         SlideGame game;
         GLibpp::Render::LogicSnapshotBuffer<SlideState> states;

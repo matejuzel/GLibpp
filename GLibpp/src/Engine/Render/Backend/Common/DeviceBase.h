@@ -15,16 +15,12 @@
 #include "RenderTargetDescriptor.h"
 #include "FrameStats.h"
 #include "PreparedTexture.h"
+#include "Presenter.h"
 
 #include <cstdint>
 #include <cstdio>
 #include <exception>
 #include <type_traits>
-
-// Zarizeni drzi okno jen odkazem (getWindow, present v backendu); plnou
-// definici si vklada backend, ktery okno opravdu pouziva. Kontrakt backendu
-// tak nezavisi na hlavicce okna (backlog Build-3).
-namespace GLibpp::Platform { class WindowWin32; }
 
 namespace GLibpp::Render {
 
@@ -36,13 +32,13 @@ namespace GLibpp::Render {
      * DeviceBase<SvujDevice, SvujTarget>, deklaruje ji jako friend a dodava
      * privatni *Impl funkce. Povinne: targetCreateImpl, targetResizeImpl,
      * targetGetImpl, targetIsValidImpl, drawMeshImpl, drawAxisImpl,
-     * clearImpl, presentImpl, createContextImpl. Nepovinne (vychozi verze
+     * clearImpl, finishFrameImpl, createContextImpl. Nepovinne (vychozi verze
      * je nize v protected casti a nic nedela, resp. vrati "neumim"):
      * meshRegisterImpl, meshUpdateImpl, textureRegisterImpl,
      * textureTargetGetImpl, targetCopyColorImpl, targetCopyDepthGrayImpl,
      * drawMeshBatchImpl (vychozi rozpadne davku na drawMeshImpl),
      * textureStreamImpl, textureEvictImpl, textureReserveImpl,
-     * textureResidentImpl, frameStatsTakeImpl, frameStatsResetImpl;
+     * textureResidentImpl, frameStatsTakeImpl, frameStatsResetImpl, pendingFrameImpl;
      * textureAttachImpl jen zarizeni s vlastnim nahravacem (TextureUpload.h).
      * Target dedi z DeviceTargetBase<SvujDevice>.
      *
@@ -58,7 +54,7 @@ namespace GLibpp::Render {
      *    vyhodi na volajicim vlakne.
      *  - Za behu (targetResize, captureTargetResize, drawMesh, drawMeshBatch)
      *    vyjimka ven nevyjde.
-     *    Kdyz ji backend vyhodi (dosla pamet, Windows odmitne DIB sekci),
+     *    Kdyz ji backend vyhodi (dosla pamet),
      *    chyti ji tady obal, nahlasi ji pres Core::Log a vrati neuspech:
      *    targetResize vrati TARGET_INVALID a target i handle zustanou
      *    nezmenene, kresleni se preskoci. Opakovane selhani se hlasi jen
@@ -72,9 +68,6 @@ namespace GLibpp::Render {
     template <typename DerivedDevice, typename DerivedTarget>
     class DeviceBase
     {
-
-    protected:
-        Platform::WindowWin32& window;
 
     private:
         // probiha rada selhani (hlasi se jen jeji zacatek) - zvlast pro
@@ -117,17 +110,11 @@ namespace GLibpp::Render {
         static constexpr TargetHandle TARGET_INVALID = Render::TARGET_INVALID;
 
 
-        // Okno, do ktereho zarizeni zobrazuje (present); musi zarizeni prezit.
-        // Zarizeni ho jen drzi odkazem, nevlastni ho.
-        DeviceBase(Platform::WindowWin32& window) : window(window) {}
+        DeviceBase() = default;
         ~DeviceBase() = default;
 
-		// okno z konstruktoru (Renderer do nej posila titulek, postTitle)
-		Platform::WindowWin32& getWindow() const noexcept { return window; }
-
         // Vytvori target podle popisu a vrati jeho handle. Jen pri startu.
-        // Kdyz target vzniknout nemuze (nulovy rozmer, dosla pamet, Windows
-        // odmitne DIB sekci), vyhodi vyjimku a registr targetu se nezmeni.
+        // Kdyz target vzniknout nemuze (nulovy rozmer, dosla pamet), vyhodi vyjimku a registr targetu se nezmeni.
         // (Vyjimka CUDA: target, kteremu nevyjde alokace na GPU, vznikne jako
         // rozbity a vyjimku nehodi, backlog Chyba-14.)
         TargetHandle targetCreate(const RenderTargetDescriptor& descriptor)
@@ -142,6 +129,9 @@ namespace GLibpp::Render {
         // target i jeho handle nezmenene - volajici si handle nesmi prepsat
         // navratovou hodnotou. (Vyjimka CUDA: target, kteremu nevyjde alokace
         // na GPU, se jen oznaci jako rozbity, backlog Chyba-14.)
+        // Zarizeni, ktere vydava obraz se zpozdenim (CUDA), zahodi snimek, ktery
+        // finishFrame jeste nevydal - kdo ho chce ukazat, vyzvedne ho predem
+        // (pendingFrame).
         TargetHandle targetResize(TargetHandle target_h, uint32_t width, uint32_t height) noexcept
         {
             return resizeReported(resizeFailing, "targetResize", target_h, width, height);
@@ -248,13 +238,25 @@ namespace GLibpp::Render {
             static_cast<DerivedDevice*>(this)->clearImpl(ctx);
         }
 
-        // Posle obsah barevneho targetu do okna (DIB: BitBlt do DC okna od
-        // leveho horniho rohu; CUDA: kopie z GPU a BitBlt s jednim snimkem
-        // zpozdeni, Present-1). Neplatny handle, depth target nebo textura =
-        // nic. Na kompozici obrazovky neceka (DwmFlush dela smycka v Renderer).
-        void present(TargetHandle targetHandle) noexcept
+        // Uzavre snimek nakresleny do barevneho targetu a vrati obraz, ktery se
+        // ma ted ukazat (posle ho prezenter, FramePresenter). Vola se jednou za
+        // snimek, po poslednim kresleni.
+        //  - DIB vrati prave nakresleny snimek, CUDA predchozi (soubeh CPU a
+        //    GPU, Present-1) - prvni snimek je tedy prazdny.
+        //  - Obraz plati do dalsiho volani zarizeni, pak ho muze prepsat.
+        //  - Neplatny handle, hloubka, textura nebo rozbite zarizeni: prazdny.
+        [[nodiscard]] PresentImage finishFrame(TargetHandle targetHandle) noexcept
         {
-            static_cast<DerivedDevice*>(this)->presentImpl(targetHandle);
+            return static_cast<DerivedDevice*>(this)->finishFrameImpl(targetHandle);
+        }
+
+        // Vrati uz uzavreny snimek, ktery finishFrame jeste nevydal, a dal ho
+        // nedrzi; pocka, az bude hotovy. Smycka si ho vyzvedne pred zmenou
+        // rozmeru targetu, ktera by ho zahodila - jinak by se pri tazeni okraje
+        // okna nekreslilo nic. Zarizeni bez zpozdeni (DIB) vraci vzdy prazdny.
+        [[nodiscard]] PresentImage pendingFrame() noexcept
+        {
+            return static_cast<DerivedDevice*>(this)->pendingFrameImpl();
         }
 
         // registrace geometrie v backendu - identita = MeshHandle (razi ho ResourceManager)
@@ -324,7 +326,7 @@ namespace GLibpp::Render {
         // textureRegisterStreamed) se za behu nahrava a uvolnuje. Vola je JEN
         // render vlakno a JEN mezi snimky - na zacatku iterace smycky, pred
         // krokem snimku. Predchozi snimek muze na zarizeni jeste bezet (CUDA
-        // present ceka jen na snimek pred nim - Present-1): zarizeni smi stary
+        // finishFrame ceka jen na snimek pred nim - Present-1): zarizeni smi stary
         // obsah uvolnit jen tak, aby ho uvolnilo az po vsem, co je zarazene
         // pred tim (CUDA: cudaFreeAsync na kreslicim streamu; DIB kresli
         // synchronne, takze hned).
@@ -412,13 +414,13 @@ namespace GLibpp::Render {
         // frameStatsEnable(true) zapne pocitani trojuhelniku (co se pocita,
         // rika FrameStats.h); vychozi je vypnuto. frameStatsTake() vrati, co
         // se napocitalo od predchoziho volani, a pocitadla vynuluje - volany
-        // jednou za snimek PO present() dava cisla jednoho snimku (CUDA s
+        // jednou za snimek PO finishFrame() dava cisla jednoho snimku (CUDA s
         // jednim snimkem zpozdeni, jako obraz - zna je az po udalosti snimku). Vypnute pocitani vraci
         // nuly. Zmena zapnuti zahodi, co se napocitalo a jeste nevyzvedlo
         // (i na GPU), takze po zapnuti se pocita od nuly. Backend, ktery
         // pocitat neumi, vraci nuly vzdy.
         // Cena: DIB pricita ve smycce, kde o orezu stejne rozhoduje; CUDA
-        // spousti na kazdou davku vykresleni maly kernel navic a v present
+        // spousti na kazdou davku vykresleni maly kernel navic a ve finishFrame
         // cte jedno cislo.
         // Vola se z render vlakna.
         void frameStatsEnable(bool on) noexcept
@@ -437,6 +439,9 @@ namespace GLibpp::Render {
     protected:
 
         bool frameStatsOn = false;
+
+        // default: backend vydava snimek hned, zadny mu nezbyva
+        PresentImage pendingFrameImpl() noexcept { return {}; }
 
         // default: backend statistiku nepocita
         FrameStats frameStatsTakeImpl() noexcept { return {}; }

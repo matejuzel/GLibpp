@@ -4,7 +4,8 @@
 // (podminka v vcxproj).
 //
 // Renderer je sablona i nad typem hry. Engine zadnou hru nezna, proto se tu
-// instancuje s nejmensi moznou: nic nekresli a slouzi jen tomuto prekladu.
+// instancuje s nejmensi moznou: nic nekresli a slouzi jen tomuto prekladu
+// (stejne tak prezenter - o okne backend nevi).
 // Ze se pro CUDA prelozi i stavba sceny konkretni aplikace, si hlida
 // aplikace sama (demo: src/App/DemoGameCUDA.cpp).
 
@@ -27,6 +28,10 @@ namespace {
         }
     };
 
+    struct ProbePresenter {
+        void show(const GLibpp::Render::PresentImage&) noexcept {}
+    };
+
 }
 
-template class GLibpp::Render::Renderer<GLibpp::Render::DeviceCUDA, ProbeGame>;
+template class GLibpp::Render::Renderer<GLibpp::Render::DeviceCUDA, ProbeGame, ProbePresenter>;

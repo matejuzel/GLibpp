@@ -1,9 +1,9 @@
 ﻿#pragma once
 
 // CUDA backend - CRTP protejsek DeviceDIB. Rasterizace bezi na GPU pres kernely
-// v RasterizerCUDA.cu (fasada RasterizerCUDA.h), present je D2H readback do
-// jednoho ze dvou pinned zrcadel + SetDIBitsToDevice predchoziho snimku do okna
-// (soubeh CPU a GPU, obraz o snimek zpozdeny - presentImpl). Vsechno kresleni
+// v RasterizerCUDA.cu (fasada RasterizerCUDA.h), konec snimku je D2H readback
+// do jednoho ze dvou pinned zrcadel; k zobrazeni se vyda predchozi snimek
+// (soubeh CPU a GPU, obraz o snimek zpozdeny - finishFrameImpl). Vsechno kresleni
 // jede na jednom non-blocking streamu -> poradi kernelu = poradi draw commandu.
 //
 // Vlaknovy kontrakt (zrcadli DIB): zarizeni patri jednomu vlaknu - vznik, vsechny
@@ -22,7 +22,6 @@
 #include "RipMap.h"   // host buildRipMap - urovne se stavi na CPU a nahravaji
 #include "CudaUtil.h"
 #include "TextureUploaderCUDA.h"
-#include "WindowWin32.h"
 
 #include <cuda_runtime_api.h>
 #include <bit>
@@ -96,7 +95,7 @@ namespace GLibpp::Render {
         // nahrani meshe, statistika, present) nebo pamet uvolnuje, nejdriv
         // vola flushDraws(). Uvolnovani assetu za behu (streamovane textury) je
         // po flushDraws() a razene streamem (cudaFreeAsync) - predchozi snimek
-        // muze na GPU jeste bezet (soubeh v presentImpl).
+        // muze na GPU jeste bezet (soubeh v finishFrameImpl).
         //
         // Do davky jde jen vypln s hloubkou (o viditelnosti rozhoduje hloubka,
         // poradi radku je jedno). Vykresleni bez hloubky a obrys zavisi na
@@ -110,7 +109,7 @@ namespace GLibpp::Render {
         // Obe pole areny se alokuji JEDNOU v konstruktoru: rust za behu by
         // znamenal cudaFree pod bezicimi kernely. Pinned strana se nesmi
         // prepsat, dokud jeji kopie nedobehla. Snimky se stridaji po polovinach
-        // areny: snimek N pise do jedne, a presentImpl snimku N pocka na konec
+        // areny: snimek N pise do jedne, a finishFrameImpl snimku N pocka na konec
         // snimku N-1 (jeho udalost), takze polovina, kterou pak dostane snimek
         // N+1, uz je volna - CPU pripravuje dalsi snimek, zatimco GPU kresli
         // tento. Pri preteceni poloviny v jednom snimku se fence vynuti
@@ -148,17 +147,14 @@ namespace GLibpp::Render {
         uint64_t statsPending[2] = { 0, 0 };
         bool statsRecorded[2] = { false, false };
 
-        // obraz snimku N-1 (pendingPresent) do okna - po jeho udalosti
-        void showPendingFrame() noexcept
+        // obraz snimku N-1 (pendingPresent) - volat az po jeho udalosti
+        PresentImage pendingPresentImage() const noexcept
         {
-            if (!pendingPresent.valid || !registry.targets.isValid(pendingPresent.target)) return;
-            Target& shownTarget = registry.targets.get(pendingPresent.target);
+            if (!pendingPresent.valid || !registry.targets.isValid(pendingPresent.target)) return {};
+            const Target& shownTarget = registry.targets.get(pendingPresent.target);
             if (shownTarget.descriptor.width != pendingPresent.width
-                || shownTarget.descriptor.height != pendingPresent.height
-                || !shownTarget.h_present[presentParity ^ 1u]) return;
-            HDC targetDC = window.getHDC();
-            SetDIBitsToDevice(targetDC, 0, 0, pendingPresent.width, pendingPresent.height, 0, 0, 0, pendingPresent.height,
-                shownTarget.h_present[presentParity ^ 1u], &shownTarget.bmi, DIB_RGB_COLORS);
+                || shownTarget.descriptor.height != pendingPresent.height) return {};
+            return { shownTarget.h_present[presentParity ^ 1u], pendingPresent.width, pendingPresent.height };
         }
 
         // otevrena (neodeslana) davka: radky [first, first + count) areny
@@ -190,8 +186,7 @@ namespace GLibpp::Render {
         using TextureUploader = TextureUploaderCUDA;
 
 
-        DeviceCUDA(Platform::WindowWin32& window)
-            : Base(window)
+        DeviceCUDA()
         {
             // fail fast pri startu: bez zarizeni/driveru nema CUDA backend smysl
             if (cudaSetDevice(0) != cudaSuccess)
@@ -290,14 +285,9 @@ namespace GLibpp::Render {
             // stary buffer muze byt jeste v letu (in-flight kernely/kopie) -
             // pred destrukci targetu (reset) musi byt stream idle
             cudaStreamSynchronize(stream);
-            // Obraz predchoziho snimku je po synchronizaci hotovy, ale lezi v
-            // pameti, ktera zanikne: ukaze se hned (ve stare velikosti), jinak
-            // by se pri tazeni okraje okna (zmena velikosti skoro kazdy snimek)
-            // nekreslilo nic.
-            if (pendingPresent.valid && pendingPresent.target == target_h) {
-                showPendingFrame();
-                pendingPresent.valid = false;
-            }
+            // Zrcadlo s obrazem predchoziho snimku zanikne; kdo ho chce jeste
+            // ukazat, vyzvedne si ho predem (pendingFrame).
+            if (pendingPresent.target == target_h) pendingPresent.valid = false;
 
             auto descriptor = registry.targets.get(target_h).descriptor;
             descriptor.width = width;
@@ -695,21 +685,21 @@ namespace GLibpp::Render {
             cudaLaunchFill32(stream, target.d_pixels, target.pixelCount(), ctx.clearColor.toRGBA());
         }
 
-        // Present se souběhem CPU a GPU: snimek N se na GPU dokresli a zkopiruje
-        // do pinned zrcadla, zatimco CPU uz pripravuje snimek N+1; na obrazovku
-        // jde snimek N-1, na jehoz konec (udalost) se ceka - typicky uz davno
-        // dobehl. Obraz je tak o jeden snimek zpozdeny. Udalost snimku slouzi
-        // zaroven jako fence poloviny areny tabulky vykresleni a sbira chyby
-        // asynchronnich launchu.
-        void presentImpl(TargetHandle targetHandle) noexcept
+        // Konec snimku se soubehem CPU a GPU: snimek N se na GPU dokresli a
+        // zkopiruje do pinned zrcadla, zatimco CPU uz pripravuje snimek N+1;
+        // vraci se obraz snimku N-1, na jehoz konec (udalost) se ceka - typicky
+        // uz davno dobehl. Obraz je tak o jeden snimek zpozdeny. Udalost snimku
+        // slouzi zaroven jako fence poloviny areny tabulky vykresleni a sbira
+        // chyby asynchronnich launchu.
+        PresentImage finishFrameImpl(TargetHandle targetHandle) noexcept
         {
-            if (!flushDraws()) return;
-            if (!registry.targets.isValid(targetHandle)) return;
+            if (!flushDraws()) return {};
+            if (!registry.targets.isValid(targetHandle)) return {};
 
             Target& target = registry.targets.get(targetHandle);
             // depth target ani textura nemaji present cestu
-            if (target.isDepth() || target.isShaderResource()) return;
-            if (target.broken || !target.d_pixels || !target.h_present[0] || !target.h_present[1]) return;
+            if (target.isDepth() || target.isShaderResource()) return {};
+            if (target.broken || !target.d_pixels || !target.h_present[0] || !target.h_present[1]) return {};
 
             const uint32_t width = target.descriptor.width;
             const uint32_t height = target.descriptor.height;
@@ -719,20 +709,20 @@ namespace GLibpp::Render {
 
             // snimek N: kopie do zrcadla a pocitadla, udalost konce snimku
             if (!cudaCheck(cudaMemcpyAsync(target.h_present[cur], target.d_pixels, bytes,
-                cudaMemcpyDeviceToHost, stream), "present memcpy D2H")) { deviceBroken = true; return; }
+                cudaMemcpyDeviceToHost, stream), "present memcpy D2H")) { deviceBroken = true; return {}; }
             if (frameStatsOn)
             {
                 if (!cudaCheck(cudaMemcpyAsync(hTriDrawn + cur, dTriDrawn, sizeof(unsigned long long),
                         cudaMemcpyDeviceToHost, stream), "statistika: cteni pocitadla")
                     || !cudaCheck(cudaMemsetAsync(dTriDrawn, 0, sizeof(unsigned long long), stream),
                         "statistika: nulovani pocitadla"))
-                { deviceBroken = true; return; }
+                { deviceBroken = true; return {}; }
             }
-            if (!cudaCheck(cudaEventRecord(frameDone[cur], stream), "present: udalost snimku")) { deviceBroken = true; return; }
+            if (!cudaCheck(cudaEventRecord(frameDone[cur], stream), "present: udalost snimku")) { deviceBroken = true; return {}; }
 
             // snimek N-1: jeho konec (a s nim polovina areny, kterou ted dostane
             // snimek N+1) - typicky uz hotovy, ceka se jen kdyz GPU nestiha
-            if (!cudaCheck(cudaEventSynchronize(frameDone[prev]), "present: konec predchoziho snimku")) { deviceBroken = true; return; }
+            if (!cudaCheck(cudaEventSynchronize(frameDone[prev]), "present: konec predchoziho snimku")) { deviceBroken = true; return {}; }
 
             // statistika snimku N-1 (obe cisla tehoz snimku), snimek N se odlozi
             if (statsRecorded[prev]) {
@@ -743,12 +733,24 @@ namespace GLibpp::Render {
             statsRecorded[cur] = frameStatsOn;
             statsSubmittedAccum = 0;
 
-            // obraz snimku N-1; pak se snimek N stane rozpracovanym
-            showPendingFrame();
+            // obraz snimku N-1; pak se snimek N stane rozpracovanym. Jeho
+            // zrcadlo prepise az dalsi snimek.
+            const PresentImage shown = pendingPresentImage();
             pendingPresent = PendingPresent{ true, targetHandle, width, height };
             presentParity = prev;
             entryArenaBase = prev * (kEntryArenaSlots / 2);
             entryArenaUsed = 0;
+            return shown;
+        }
+
+        // uzavreny a jeste nevydany snimek; pocka na jeho dokresleni
+        PresentImage pendingFrameImpl() noexcept
+        {
+            if (deviceBroken || !pendingPresent.valid) return {};
+            if (!cudaCheck(cudaEventSynchronize(frameDone[presentParity ^ 1u]), "present: konec rozpracovaneho snimku")) { deviceBroken = true; return {}; }
+            const PresentImage image = pendingPresentImage();
+            pendingPresent.valid = false;
+            return image;
         }
 
         FrameStats frameStatsTakeImpl() noexcept

@@ -131,7 +131,13 @@
     <ClInclude Include="src\Platform\Win32\Window\WindowWin32.h">
       <Filter>Zdrojové soubory\Platform\Win32\Window</Filter>
     </ClInclude>
+    <ClInclude Include="src\Platform\Win32\Window\PresenterGDI.h">
+      <Filter>Zdrojové soubory\Platform\Win32\Window</Filter>
+    </ClInclude>
     <ClInclude Include="src\Engine\Render\Renderer.h">
+      <Filter>Zdrojové soubory\Engine\Render</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Engine\Render\Presenter.h">
       <Filter>Zdrojové soubory\Engine\Render</Filter>
     </ClInclude>
     <ClInclude Include="src\Math\Mtx4.h">
@@ -302,16 +308,10 @@
     <ClInclude Include="src\Engine\Render\Backend\DIB\DepthToGray.h">
       <Filter>Zdrojové soubory\Engine\Render\Backend\DIB</Filter>
     </ClInclude>
-    <ClInclude Include="src\Engine\Render\Backend\DIB\DibSection.h">
-      <Filter>Zdrojové soubory\Engine\Render\Backend\DIB</Filter>
-    </ClInclude>
     <ClInclude Include="src\Engine\Render\Backend\DIB\GeometryInputDIB.h">
       <Filter>Zdrojové soubory\Engine\Render\Backend\DIB</Filter>
     </ClInclude>
     <ClInclude Include="src\Engine\Render\Backend\DIB\GeometryPipelineDIB.h">
-      <Filter>Zdrojové soubory\Engine\Render\Backend\DIB</Filter>
-    </ClInclude>
-    <ClInclude Include="src\Engine\Render\Backend\DIB\PresenterGDI.h">
       <Filter>Zdrojové soubory\Engine\Render\Backend\DIB</Filter>
     </ClInclude>
     <ClInclude Include="src\Engine\Render\Backend\DIB\ResidencyDIB.h">

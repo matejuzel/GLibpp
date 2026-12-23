@@ -30,7 +30,6 @@
 
 #include <cstdint>
 #include <cstring>
-#include <format>         // WindowWin32.h pouziva std::format a neincluduje ho
 #include <new>
 #include <stdexcept>
 #include <string>
@@ -42,7 +41,6 @@
 #include "Color.h"
 #include "DrawCommand.h"
 #include "DrawListSubmit.h"
-#include "WindowWin32.h"
 #include "DeviceContext.h"
 #include "DeviceBase.h"
 #include "DeviceTargetBase.h"
@@ -118,14 +116,10 @@ namespace DeviceFailuresTest {
         template<typename D, typename T>
         friend class Render::DeviceBase;
 
-        using Base = Render::DeviceBase<FailingDevice, FailingTarget>;
-
         TargetRegistry targets;
 
     public:
         int drawnMeshes = 0;   // kolik meshu se opravdu nakreslilo
-
-        explicit FailingDevice(Platform::WindowWin32& window) : Base(window) {}
 
     private:
         // stejne jako DIB: vznik i zmena rozmeru jdou pres StableRegistry
@@ -240,9 +234,7 @@ namespace DeviceFailuresTest {
     }
 
     struct Bench {
-        // okno se nestavi (build() se nevola); zarizeni na nej nesaha
-        Platform::WindowWin32 window{ 64, 64, false };
-        FailingDevice device{ window };
+        FailingDevice device;
 
         Bench() { fail.reset(); drainLog(); }
         ~Bench() { fail.reset(); }
@@ -564,13 +556,12 @@ namespace DeviceFailuresTest {
         fail.reset();
         drainLog();
 
-        Platform::WindowWin32 window{ 64, 64, false };
-        Render::DeviceDIB device{ window };
+        Render::DeviceDIB device;
         const auto color = device.targetCreate(RenderTargetDescriptor::FramebufferRGBA32bit(16, 16));
         const auto depth = device.targetCreate(RenderTargetDescriptor::Depthbuffer32F(16, 16));
         for (uint32_t i = 0; i < 16 * 16; ++i) device.targetGet(color).framebuffer[i] = i;
 
-        // rozmer, ktery nevznikne: DIB sekce se zapornou sirkou, pole hloubek
+        // rozmer, ktery nevznikne: pole pixelu i hloubek
         // delsi nez max_size
         constexpr uint32_t kImpossible = 0xFFFFFFFFu;
         const auto c = device.targetResize(color, kImpossible, kImpossible);

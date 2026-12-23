@@ -23,6 +23,7 @@
 #include "RunState.h"
 #include "TimeManager.h"
 #include "WindowWin32.h"
+#include "PresenterGDI.h"
 #include "ImageLoaderWin32.h"
 #include "TextureStreaming.h"
 
@@ -264,7 +265,7 @@ namespace GLibpp::Host {
     void run(Game& game, const Settings& settings)
     {
         using State = typename Game::State;
-        using RendererT = Render::Renderer<Device, Game>;
+        using RendererT = Render::Renderer<Device, Game, Platform::PresenterGDI>;
 
         // Poradi deklaraci je poradi vlastnictvi: co je deklarovano pozdeji,
         // zanika driv. Vlakno logiky (a pres nej render vlakno) saha na
@@ -395,6 +396,8 @@ namespace GLibpp::Host {
             renderControl.resizeRequest.set({ width, height });
         });
 
+        renderControl.postTitle = [&window](const char* title) { window.postTitle(title); };
+
         // Vlakno ovladace: ctecka volantu na nem vznikne, bezi a zanikne.
         // Prednost ma zarizeni, pro ktere engine zna profil. Na jeho
         // pripravenost se neceka - volant se ozve, az ho ctecka najde.
@@ -462,7 +465,9 @@ namespace GLibpp::Host {
                         // urcuje hra) - na haldu, ne na zasobnik vlakna
                         Render::RenderSettings renderSettings = settings.render;
                         renderSettings.appName = settings.title;
-                        auto renderer = std::make_unique<RendererT>(window, resources, game, states,
+                        auto renderer = std::make_unique<RendererT>(Platform::PresenterGDI(window),
+                                                                    window.getClientWidth(), window.getClientHeight(),
+                                                                    resources, game, states,
                                                                     settings.logicHz, renderSettings, renderControl);
                         renderer->uploadResources();
                         return renderer;

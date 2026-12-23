@@ -30,7 +30,7 @@ namespace GLibpp::Render {
         {
         }
 
-        // 32 bpp barva = 8 bitu na kanal (tak vypada DIB sekce);
+        // 32 bpp barva = 8 bitu na kanal (tak ji cte i GDI);
         // RGBA32F by byl 128 bpp float per pixel - drive tu bylo omylem prave to
         static RenderTargetDescriptor FramebufferRGBA32bit(uint32_t width, uint32_t height) {
             return RenderTargetDescriptor(

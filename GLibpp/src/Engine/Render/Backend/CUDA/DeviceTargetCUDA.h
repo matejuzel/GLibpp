@@ -4,7 +4,7 @@
 // (stejne cleneni jako DeviceTargetDIB):
 //   DepthAttachment -> d_depth (float na GPU; plain float, konvence DIB: clear +1.0f, mensi vyhrava)
 //   ShaderResource  -> d_pixels (texely na GPU; zapisovatelny jako framebuffer -> render-to-texture)
-//   ColorAttachment -> d_pixels + pinned host mirror h_present + BITMAPINFO pro present
+//   ColorAttachment -> d_pixels + pinned host mirror h_present pro zobrazeni
 // Selhani alokace nastavi broken (tichy skip, DIB filozofie) - vyjimku hazi jen
 // nevalidni rozmer, stejne jako DIB ctor.
 
@@ -15,11 +15,6 @@
 #include <cuda_runtime_api.h>
 #include <stdexcept>
 #include <string>
-
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#include <windows.h>
 
 namespace GLibpp::Render {
 
@@ -37,12 +32,9 @@ namespace GLibpp::Render {
 
         // dva pinned host mirrory pro present (jen ColorAttachment), stridane po
         // snimcich: do jednoho jde kopie snimku N, z druheho se kresli snimek
-        // N-1 (presentImpl - soubeh CPU a GPU). cudaMemcpyAsync D2H potrebuje
+        // N-1 (finishFrameImpl - soubeh CPU a GPU). cudaMemcpyAsync D2H potrebuje
         // pinned pamet, aby byl prenos skutecne asynchronni a rychly.
         uint32_t* h_present[2] = { nullptr, nullptr };
-
-        // hlavicka pro SetDIBitsToDevice (top-down = zaporna vyska, 32bpp)
-        BITMAPINFO bmi{};
 
         // alokace selhala -> target se pri kresleni/presentu tise preskakuje
         bool broken = false;
@@ -70,19 +62,12 @@ namespace GLibpp::Render {
 
             if (desc.usage == TextureUsage::ShaderResource) return;
 
-            // ColorAttachment: pinned host mirror + BITMAPINFO pro present
+            // ColorAttachment: pinned host mirror pro zobrazeni
             for (uint32_t*& mirror : h_present) {
                 void* hp = nullptr;
                 if (!cudaCheck(cudaMallocHost(&hp, count * sizeof(uint32_t)), "target cudaMallocHost present")) { broken = true; return; }
                 mirror = static_cast<uint32_t*>(hp);
             }
-
-            bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
-            bmi.bmiHeader.biWidth = LONG(desc.width);
-            bmi.bmiHeader.biHeight = -LONG(desc.height); // zaporna = radky shora (top-down)
-            bmi.bmiHeader.biPlanes = 1;
-            bmi.bmiHeader.biBitCount = 32;
-            bmi.bmiHeader.biCompression = BI_RGB;
         }
 
         ~DeviceTargetCUDA()

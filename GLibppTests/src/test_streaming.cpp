@@ -17,7 +17,6 @@
 #include "ResourceManager.h"
 #include "TextureStreaming.h"
 #include "DeviceDIB.h"
-#include "WindowWin32.h"
 #include "Contract.h"
 #include "MeshFactory.h"
 #include "FragmentShaderId.h"
@@ -367,8 +366,7 @@ namespace {
 
     void testDibResidency()
     {
-        GLibpp::Platform::WindowWin32 window{ 16, 16, false };   // nestavi se, zarizeni na nej nesaha
-        Render::DeviceDIB device{ window };
+        Render::DeviceDIB device;
         Assets::ResourceManager res;
         const TextureHandle base = res.textureRegister(solid(2, 2, 0xFF0000FFu));
         const TextureHandle slot = res.textureRegisterStreamed(base);
@@ -524,8 +522,7 @@ namespace GLibppTests {
     // pracovni vlakno (Chyba-23).
     void testRenderSideNoHeap()
     {
-        GLibpp::Platform::WindowWin32 window{ 16, 16, false };
-        Render::DeviceDIB device{ window };
+        Render::DeviceDIB device;
         Assets::ResourceManager res;
         const TextureHandle base = res.textureRegister(solid(1, 1, 0xFF000000u));
         const TextureHandle slot = res.textureRegisterStreamed(base);

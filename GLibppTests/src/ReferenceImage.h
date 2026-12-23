@@ -41,7 +41,7 @@
 namespace GLibppTests {
 
     // Obraz jako pole 0x00RRGGBB, radky shora dolu. Alfa se zahazuje: DIB
-    // framebuffer ji do okna neprenasi (BitBlt), takze neni soucasti obrazu.
+    // framebuffer ji do okna neprenasi (GDI), takze neni soucasti obrazu.
     struct Image {
         uint32_t width = 0;
         uint32_t height = 0;

@@ -13,6 +13,6 @@
 #include "DeviceCUDA.h"
 #include "DemoGame.h"
 
-template class GLibpp::Render::Renderer<GLibpp::Render::DeviceCUDA, DemoGame>;
+template class GLibpp::Render::Renderer<GLibpp::Render::DeviceCUDA, DemoGame, GLibpp::Platform::PresenterGDI>;
 
 template void GLibpp::Host::run<GLibpp::Render::DeviceCUDA, DemoGame>(DemoGame&, const GLibpp::Host::Settings&);

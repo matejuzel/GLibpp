@@ -1,8 +1,7 @@
 ﻿// Zarizeni DIB bez okna: cela cesta mesh -> pixely pres verejne rozhrani
 // DeviceBase (registrace meshe a textury, kontext, drawMesh/drawAxis, clear).
 //
-// Zadne okno pri tom nevznika: WindowWin32 se zarizeni jen preda a pouzil by
-// ho az present(); build() se tu nikdy nevola. Kresli se do barevneho a
+// Zarizeni o okne nevi (Present-2). Kresli se do barevneho a
 // hloubkoveho targetu v pameti a pixely se ctou primo z nich.
 //
 // Kazda scena ma dva druhy kontrol (viz ReferenceImage.h):
@@ -28,7 +27,6 @@
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
-#include <format>         // WindowWin32.h pouziva std::format a neincluduje ho
 #include <iterator>
 #include <stdexcept>
 #include <string>
@@ -42,7 +40,6 @@
 #include "DrawListSubmit.h"
 #include "Contract.h"
 #include "Log.h"
-#include "WindowWin32.h"
 #include "DeviceContext.h"
 #include "DeviceBase.h"
 #include "DeviceTargetBase.h"
@@ -179,9 +176,7 @@ namespace {
 
     // ---- jeviste: zarizeni bez okna + barevny a hloubkovy target ----
     struct Stage {
-        // okno se nestavi (build() se nevola) - objekt jen nese rozmery
-        GLibpp::Platform::WindowWin32 window{ int(W), int(H), false };
-        DeviceDIB device{ window };
+        DeviceDIB device;
         ResourceManager resources;
         DeviceDIB::TargetHandle color;
         DeviceDIB::TargetHandle depth;

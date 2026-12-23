@@ -25,7 +25,7 @@ namespace GLibpp::Core {
         Streaming,   // zapojeni streamovanych textur (TextureStreamer::applyResults)
         Resize,      // prevzeti zmeny velikosti okna
         Step,        // hodiny a krok snimku (stavba a prehrani draw listu)
-        Present,     // device.present (u CUDA cekani na predchozi snimek + GDI) a statistika
+        Present,     // finishFrame zarizeni a prezenter (u CUDA cekani na predchozi snimek + GDI) a statistika
         Title,       // 1x za sekundu titulek okna
         Pacing,      // takt: DwmFlush / strop fpsLimit
         Count

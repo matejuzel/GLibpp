@@ -97,6 +97,7 @@ $renderer = "GLibpp\src\Engine\Render\Renderer.h"
 $backendChoice = "GLibpp\src\Engine\Host\BackendChoice.h"
 $appConfig = "GLibpp\src\App\AppConfig.h"
 $rasterizer = "GLibpp\src\Engine\Render\Backend\DIB\RasterizerDIB.h"
+$presenterGdi = "GLibpp\src\Platform\Win32\Window\PresenterGDI.h"
 $geometryDib = "GLibpp\src\Engine\Render\Backend\DIB\GeometryPipelineDIB.h"
 $residencyDib = "GLibpp\src\Engine\Render\Backend\DIB\ResidencyDIB.h"
 $depthToGray = "GLibpp\src\Engine\Render\Backend\DIB\DepthToGray.h"
@@ -1965,6 +1966,47 @@ $mutations = @(
     @{ Name = "zarizeni: dynamicka textura se nevzorkuje"; File = $residencyDib; Edits = @(
         @{ Old = 'view.pixels = image->framebuffer;'
            New = '' }) },
+
+    @{ Name = "smycka: rozpracovany snimek se pred zmenou rozmeru neukaze"; File = $renderer; Edits = @(
+        @{ Old = 'presenter.show(device.pendingFrame());'
+           New = '' }) },
+
+    @{ Name = "smycka: rozpracovany snimek se vyzvedne kazdy snimek"; File = $renderer; Edits = @(
+        @{ Old = 'if (ResizeRequest rq; control.resizeRequest.consume(rq))'
+           New = 'presenter.show(device.pendingFrame());
+                if (ResizeRequest rq; control.resizeRequest.consume(rq))' }) },
+
+    @{ Name = "smycka: rozpracovany snimek az po zmene rozmeru"; File = $renderer; Edits = @(
+        @{ Old = 'presenter.show(device.pendingFrame());'
+           New = '' },
+        @{ Old = 'if (pipeline.resize(rq.width, rq.height))'
+           New = 'const bool resized = pipeline.resize(rq.width, rq.height);
+                    presenter.show(device.pendingFrame());
+                    if (resized)' }) },
+
+    @{ Name = "prezenter: neuspech GDI se nepozna"; File = $presenterGdi; Edits = @(
+        @{ Old = 'image.pixels, &info, DIB_RGB_COLORS) != 0;'
+           New = 'image.pixels, &info, DIB_RGB_COLORS) >= 0;' }) },
+
+    @{ Name = "smycka: hotovy snimek se neukaze"; File = $renderer; Edits = @(
+        @{ Old = 'presenter.show(device.finishFrame(pipeline.frameInfo().framebuffer));'
+           New = '(void)device.finishFrame(pipeline.frameInfo().framebuffer);' }) },
+
+    @{ Name = "smycka: titulek se neposle"; File = $renderer; Edits = @(
+        @{ Old = 'if (control.postTitle) control.postTitle(frameTitle(title).text);'
+           New = '(void)title;' }) },
+
+    @{ Name = "zarizeni: textura se vyda jako hotovy obraz"; File = $deviceDib; Edits = @(
+        @{ Old = 'if (!target || target->isShaderResource()) return {};'
+           New = 'if (!target) return {};' }) },
+
+    @{ Name = "zarizeni: hotovy obraz ma prohozeny rozmer"; File = $deviceDib; Edits = @(
+        @{ Old = 'return { target->framebuffer, target->descriptor.width, target->descriptor.height };'
+           New = 'return { target->framebuffer, target->descriptor.height, target->descriptor.width };' }) },
+
+    @{ Name = "prezenter: obraz je vzhuru nohama"; File = $presenterGdi; Edits = @(
+        @{ Old = 'biHeight = -static_cast<LONG>(image.height);'
+           New = 'biHeight = static_cast<LONG>(image.height);' }) },
 
     @{ Name = "zarizeni: hloubka jineho rozmeru se navaze"; File = $deviceDib; Edits = @(
         @{ Old = 'return d && d->isDepthUsable() && d->pixelCount() == color.pixelCount()

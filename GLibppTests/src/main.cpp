@@ -79,6 +79,7 @@ int main(int argc, char** argv)
     runTelemetryTests();
     runDeviceTests();
     runFramePipelineTests();
+    runRendererTests();
     runHostTests();
     runWheelTests();
     runLogTests();

@@ -43,7 +43,8 @@ namespace GLibpp::Render {
     // Vysledkem je obraz v barevnem targetu (frameInfo().framebuffer).
     //
     // Krok nema vlastni hodiny, na nic neceka a nesaha na okno: cas dostava
-    // parametrem a obraz na obrazovku posila az volajici (device.present).
+    // parametrem a obraz na obrazovku posila az volajici
+    // (Renderer pres FramePresenter).
     // Proto jde volat i z testu bez okna a s vymyslenym casem. Hodiny, cekani
     // na obrazovku, titulek okna a vypisy patri smycce (Renderer::runLoop).
     //
@@ -158,8 +159,7 @@ namespace GLibpp::Render {
     public:
 
         // Vytvori barevny a hloubkovy target o rozmeru width x height. Kdyz
-        // target vzniknout nemuze (nulovy rozmer, dosla pamet, Windows
-        // odmitne DIB sekci), vyhodi vyjimku - je to selhani pri startu.
+        // target vzniknout nemuze (nulovy rozmer, dosla pamet), vyhodi vyjimku - je to selhani pri startu.
         // logicHz je frekvence kroku logiky; casy stavu (LogicSnapshot::tickTime)
         // a cas predavany do step() musi mit spolecny pocatek.
         // Jednou se tu zepta hry na kapacitu draw listu (drawListCapacity)

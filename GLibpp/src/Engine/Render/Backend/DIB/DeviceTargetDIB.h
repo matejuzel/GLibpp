@@ -2,10 +2,8 @@
 
 #include "DeviceTargetBase.h"
 #include "RenderTargetDescriptor.h"
-#include "DibSection.h"
 
 #include <cstdint>
-#include <optional>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -19,14 +17,13 @@ namespace GLibpp::Render {
         using RenderTargetDIBBase = DeviceTargetBase<DeviceDIB>;
     };
 
-    // Obraz, do ktereho se kresli nebo ze ktereho se cte. Jeden typ (a jeden
-    // handle) pro tri podoby podle popisu:
-    //  - barva okna: DIB sekce, kterou presenter prenese do okna
-    //  - textura (TextureUsage::ShaderResource): pole pixelu bez GDI; da se
-    //    vzorkovat i do ni kreslit
-    //  - hloubka (isDepthFormat): pole floatu bez GDI, barvu nema
-    // Konstruktor hazi pri nulovem rozmeru, nedostatku pameti a kdyz Windows
-    // odmitnou obraz pro GDI (DibSection). Pouziva ho jen render vlakno.
+    // Obraz, do ktereho se kresli nebo ze ktereho se cte - obycejna pamet, o okne
+    // ani GDI nic nevi. Jeden typ (a jeden handle) pro dve podoby podle popisu:
+    //  - barva (okno i textura, TextureUsage::ShaderResource): pole pixelu;
+    //    da se do nej kreslit i z nej vzorkovat
+    //  - hloubka (isDepthFormat): pole floatu, barvu nema
+    // Konstruktor hazi pri nulovem rozmeru a nedostatku pameti. Pouziva ho jen
+    // render vlakno.
     class DeviceTargetDIB : public internal::RenderTargetDIBBase
     {
     private:
@@ -35,8 +32,7 @@ namespace GLibpp::Render {
 
     public:
 
-        // Pixely barvy (0xAARRGGBB, radky shora dolu): ukazuji do DIB sekce, nebo
-        // do texelStorage; hloubkovy target ma nullptr.
+        // pixely barvy (0xAARRGGBB, radky shora dolu); hloubkovy target ma nullptr
         uint32_t* framebuffer = nullptr;
 
         // hloubky (NDC z), jen hloubkovy target; jinak prazdne
@@ -54,34 +50,22 @@ namespace GLibpp::Render {
                 );
             }
 
-            // depth target: jen alokace pole, zadna DIB sekce
             if (isDepthFormat(descriptor.format)) {
                 depthbuffer.assign(pixelCount(), 0.0f);
                 return;
             }
 
-            // textura (ShaderResource): texely v pameti, zadna DIB sekce;
-            // pixely nahraje backend pri textureRegister (upload walk)
-            if (descriptor.usage == TextureUsage::ShaderResource) {
-                texelStorage.assign(pixelCount(), 0u);
-                framebuffer = texelStorage.data();
-                return;
-            }
-
-            section.emplace(descriptor.width, descriptor.height);
-            framebuffer = section->pixels();
+            pixels.assign(pixelCount(), 0u);
+            framebuffer = pixels.data();
         }
 
         // framebuffer ukazuje do vlastni pameti objektu
         DeviceTargetDIB(const DeviceTargetDIB&) = delete;
         DeviceTargetDIB& operator=(const DeviceTargetDIB&) = delete;
 
-        // DC s obrazem pro GDI (presenter); hloubka a textura ho nemaji (nullptr)
-        HDC getDC() const noexcept { return section ? section->dc() : nullptr; }
-
         size_t pixelCount() const noexcept { return size_t(descriptor.width) * descriptor.height; }
 
-        // hloubkovy target (bez DIB sekce) vs barevny - rozhoduje format v descriptoru
+        // hloubkovy target vs barevny - rozhoduje format v descriptoru
         bool isDepth() const noexcept { return isDepthFormat(descriptor.format); }
 
         // true az kdyz je target skutecne pouzitelny jako depth buffer daneho rozliseni
@@ -91,7 +75,7 @@ namespace GLibpp::Render {
         // (framebuffer je nullptr), okno i textura ano
         bool isColorUsable() const noexcept { return framebuffer != nullptr; }
 
-        // textura pro sampling (ShaderResource) - nema DIB sekci ani DC
+        // textura pro sampling (ShaderResource); do okna se neposila
         bool isShaderResource() const noexcept { return descriptor.usage == TextureUsage::ShaderResource; }
 
         void inline putPixel(uint32_t x, uint32_t y, uint32_t color) noexcept
@@ -108,8 +92,7 @@ namespace GLibpp::Render {
 
     private:
 
-        std::optional<DibSection> section;     // obraz okna
-        std::vector<uint32_t> texelStorage;    // textura - pamet bez GDI
+        std::vector<uint32_t> pixels;   // pamet barvy, ukazuje do ni framebuffer
 
     };
 

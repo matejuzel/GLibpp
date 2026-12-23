@@ -5,7 +5,6 @@
 #include "DeviceBase.h"
 #include "DeviceTargetDIB.h"
 #include "GeometryPipelineDIB.h"
-#include "PresenterGDI.h"
 #include "ResidencyDIB.h"
 
 #include <bit>
@@ -33,7 +32,6 @@ namespace GLibpp::Render {
     // targety a data a preda je dal:
     //  - ResidencyDIB        co je v pameti (targety, meshe, textury)
     //  - GeometryPipelineDIB  vrcholy, orez a trojuhelniky (vybarvi RasterizerDIB)
-    //  - PresenterGDI         hotovy obraz do okna
     // Vlastni ma to, co pracuje s celymi targety: clear a kopie pro zachyceni.
     class DeviceDIB : public internal::DeviceDIBBase
     {
@@ -46,7 +44,6 @@ namespace GLibpp::Render {
 
         ResidencyDIB residency;
         GeometryPipelineDIB geometry;
-        PresenterGDI presenter;
 
         // pocitadla od posledniho frameStatsTake
         FrameStats frameStats;
@@ -63,15 +60,9 @@ namespace GLibpp::Render {
         // Host::runWithBackend; musi souhlasit s Host::backendName)
         static constexpr const char* kBackendName = "DIB";
 
-        // Zarizeni pro okno, ktere ho musi prezit; zadne targety jeste nema
-        // (vytvari je FramePipeline pres targetCreate). Okno nemusi byt
-        // postavene (build) - present pak nema kam kreslit a nic neudela;
-        // testy tak kresli obrazky bez aplikace. Ve hostiteli ho vytvari
-        // render vlakno; nic neoveruje a neselze.
-        DeviceDIB(Platform::WindowWin32& window)
-            : Base(window), presenter(window)
-        {
-        }
+        // Zadne targety jeste nema (vytvari je FramePipeline pres targetCreate).
+        // V hostiteli ho vytvari render vlakno; nic neoveruje a neselze.
+        DeviceDIB() = default;
 
     private:
 
@@ -92,8 +83,8 @@ namespace GLibpp::Render {
                 && d->descriptor.width == color.descriptor.width ? d : nullptr;
         }
 
-        // Bez noexcept: konstruktor targetu hazi (nulovy rozmer, dosla pamet,
-        // DIB sekce). Pri startu vyjimka projde ven, za behu ji chyti
+        // Bez noexcept: konstruktor targetu hazi (nulovy rozmer, dosla pamet).
+        // Pri startu vyjimka projde ven, za behu ji chyti
         // DeviceBase::targetResize (nebo captureTargetResize).
         TargetHandle targetCreateImpl(const RenderTargetDescriptor& descriptor)
         {
@@ -163,9 +154,12 @@ namespace GLibpp::Render {
             for (; i < size; ++i) dst[i] = pattern;
         }
 
-        void presentImpl(TargetHandle h) noexcept
+        // kresli se synchronne, obraz snimku je hned hotovy
+        PresentImage finishFrameImpl(TargetHandle h) noexcept
         {
-            if (const Target* target = residency.target(h)) presenter.present(*target);
+            const Target* target = colorTarget(h);
+            if (!target || target->isShaderResource()) return {};
+            return { target->framebuffer, target->descriptor.width, target->descriptor.height };
         }
 
         // nahrani dat - vola se na zacatku smycky vykreslovani (pri startu;

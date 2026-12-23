@@ -14,7 +14,7 @@ namespace GLibpp::Render {
     };
 
     // Rozhoduje o residency targetu: hloubka je u DIB backendu souvisle pole floatu
-    // bez GDI, barva je DIB sekce s HBITMAP/HDC (viz DeviceTargetDIB).
+    // bez GDI, barva pole pixelu (viz DeviceTargetDIB).
     inline constexpr bool isDepthFormat(TextureFormat format) noexcept {
         return format == TextureFormat::Depth32F
             || format == TextureFormat::Depth24

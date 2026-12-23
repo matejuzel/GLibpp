@@ -256,8 +256,8 @@ namespace GLibppTests {
             DeviceTargetDIB depth(RenderTargetDescriptor::Depthbuffer32F(W, H));
 
             check(depth.isDepthUsable(), "depth target je alokovany a pouzitelny");
-            check(depth.framebuffer == nullptr, "depth target nema DIB sekci (zadne GDI)");
-            check(target.framebuffer != nullptr, "barevny target ma DIB sekci");
+            check(depth.framebuffer == nullptr, "depth target nema pixely barvy");
+            check(target.framebuffer != nullptr, "barevny target ma pixely");
 
             testQuadTiling(target, 2.0f, 2.0f, 12.0f, 12.0f, "ctverec na celych pixelech");
             testQuadTiling(target, 2.5f, 2.5f, 12.5f, 12.5f, "ctverec presne na stredech pixelu");

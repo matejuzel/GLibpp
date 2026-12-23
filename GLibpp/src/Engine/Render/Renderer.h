@@ -2,16 +2,18 @@
 
 #include "FramePipeline.h"
 #include "FrameStats.h"
+#include "Presenter.h"
 #include "Telemetry.h"
 #include "TextureStreaming.h"
-#include "WindowWin32.h"
 #include <cstdint>
 #include <fstream>
+#include <functional>
 #include <optional>
 #include <iostream>
 #include <cstdio>
 #include <string>
 #include <string_view>
+#include <utility>
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
@@ -54,6 +56,11 @@ namespace GLibpp::Render {
         // zapoji hotove nahrane textury a provede pusteni (applyResults);
         // nullptr = nic
         TextureStreamer<Device>* textureStreamer = nullptr;
+
+        // Kam smycka jednou za sekundu posle titulek (UTF-8, text plati jen po
+        // dobu volani); prazdne = nikam. Vola se z render vlakna, takze nesmi
+        // cekat ani hodit vyjimku. Nastavuje se pred startem smycky.
+        std::function<void(const char*)> postTitle;
     };
 
     // kolik streamovanych textur smi smycka zapojit za jeden snimek. Se
@@ -209,7 +216,12 @@ namespace GLibpp::Render {
         return static_cast<double>(ti.rateRefresh.uiNumerator) / ti.rateRefresh.uiDenominator;
     }
 
-    // Vykreslovaci smycka nad zarizenim Device pro hru Game.
+    // Vykreslovaci smycka nad zarizenim Device pro hru Game; hotove obrazy
+    // ukazuje Presenter (FramePresenter).
+    //
+    // O okne nevi: rozmer dostane pri vzniku a pak zpravou (resizeRequest),
+    // obraz preda prezenteru a titulek funkci postTitle. Bezi tedy i bez okna
+    // (test_renderer.cpp).
     //
     // O obsahu sceny nevi nic: stav sveta, jeho interpolaci, stavbu draw
     // listu i jeho kapacitu dodava typ Game (pozadavky viz DrawListSource).
@@ -223,8 +235,8 @@ namespace GLibpp::Render {
     // zarizeni a targetu), runLoop i destruktor (zanik zarizeni). Ostatni
     // vlakna s nim mluvi jen pres RenderLoopControl. Zarizeni tak ma jedine
     // vlakno, coz potrebuje backend s kontextem vazanym na vlakno (OpenGL).
-    template <typename Device, typename Game>
-        requires DrawListSource<Game>
+    template <typename Device, typename Game, typename Presenter>
+        requires DrawListSource<Game> && FramePresenter<Presenter>
     class Renderer {
 
     private:
@@ -235,6 +247,7 @@ namespace GLibpp::Render {
         // poradi clenu je poradi vzniku: pipeline si drzi odkaz na device
         Device device;
         Pipeline pipeline;
+        Presenter presenter;
 
         // stav behu a pozadavek na zmenu velikosti - vlastni je ten, kdo smycku ridi
         RenderLoopControl<Device>& control;
@@ -246,18 +259,18 @@ namespace GLibpp::Render {
 
     public:
 
-        // Vola se na render vlakne. Okno uz musi byt postavene; okno, game,
-        // resources, logicStateBuffered i control musi Renderer prezit.
+        // Vola se na render vlakne. width a height jsou pocatecni rozmer obrazu
+        // (klientska plocha okna). game, resources, logicStateBuffered i control
+        // musi Renderer prezit.
         // Kdyz se nepodari vytvorit zarizeni, targety okna nebo alokovat
         // draw list s kapacitou, kterou rekla hra, vyhodi vyjimku. Vyjimka:
         // CUDA target, kteremu nevyjde alokace na GPU, vznikne rozbity a
         // vyjimku nehodi (backlog Chyba-14).
-        Renderer(Platform::WindowWin32& window, Assets::ResourceManager& resources, const Game& game,
+        Renderer(Presenter framePresenter, uint32_t width, uint32_t height, Assets::ResourceManager& resources, const Game& game,
                  SnapshotBuffer& logicStateBuffered, float logicHz,
                  const RenderSettings& settings, RenderLoopControl<Device>& control)
-            : device(window)
-            , pipeline(device, resources, game, logicStateBuffered, logicHz,
-                    window.getClientWidth(), window.getClientHeight())
+            : pipeline(device, resources, game, logicStateBuffered, logicHz, width, height)
+            , presenter(std::move(framePresenter))
             , control(control)
             , logicHz(logicHz)
             , settings(settings)
@@ -338,7 +351,10 @@ namespace GLibpp::Render {
                 if (ResizeRequest rq; control.resizeRequest.consume(rq))
                 {
                     // nejvys jednou za snimek, i kdyz se okraj okna tahne;
-                    // selhani nahlasi zarizeni samo (DeviceBase::targetResize)
+                    // selhani nahlasi zarizeni samo (DeviceBase::targetResize).
+                    // Rozpracovany snimek by zmena rozmeru zahodila - ukaze se
+                    // jeste ve stare velikosti (DeviceBase::pendingFrame)
+                    presenter.show(device.pendingFrame());
                     if (pipeline.resize(rq.width, rq.height))
                         Core::Log::debug("okno: nova velikost %u x %u", static_cast<unsigned>(rq.width), static_cast<unsigned>(rq.height));
                 }
@@ -351,9 +367,9 @@ namespace GLibpp::Render {
                 const FrameStepInfo info = pipeline.step(timer.sinceStart());
                 mark(Core::FramePhase::Step);
 
-                device.present(pipeline.frameInfo().framebuffer);
+                presenter.show(device.finishFrame(pipeline.frameInfo().framebuffer));
 
-                // statistika snimku je kompletni az po present (CUDA)
+                // statistika snimku je kompletni az po finishFrame (CUDA)
                 if (settings.triangleStats) lastFrameStats = device.frameStatsTake();
                 mark(Core::FramePhase::Present);
 
@@ -377,7 +393,7 @@ namespace GLibpp::Render {
                     title.maxFps = timer.getMinFrameTimeFps();
                     title.extra = extra.text;
                     title.frameIndex = info.frameIndex;
-                    device.getWindow().postTitle(frameTitle(title).text);
+                    if (control.postTitle) control.postTitle(frameTitle(title).text);
                     if (stalls) {
                         Core::Log::warning("Zaskub: %u snimku za posledni sekundu, nejvic t = %.3f",
                                            static_cast<unsigned>(stalls), worstStall);
