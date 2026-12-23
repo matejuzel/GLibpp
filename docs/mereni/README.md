@@ -5,7 +5,7 @@ Skripty, kterými se 9. 12. 2026 hledala příčina propadů snímkové frekvenc
 
 | Soubor | Co dělá |
 |---|---|
-| [`run.ps1`](run.ps1) | Spustí demo, nechá ho běžet, vzorkuje titulek okna, volitelně ukládá snímky okna (bez popředí, přes `PrintWindow`) a nakonec okno zavře. Na dobu běhu upraví `GLibpp\glibpp.ini` (rozměr okna, vsync) a hned po startu ho vrátí. Výstupy píše do `work\trace\`. |
+| [`run.ps1`](run.ps1) | Spustí demo, nechá ho běžet, vzorkuje titulek okna, volitelně ukládá snímky okna (bez popředí, přes `PrintWindow`) a nakonec okno zavře. Na dobu běhu upraví `glibpp.ini` v kořeni repa (rozměr okna, vsync) a hned po startu ho vrátí. Výstupy píše do `work\trace\`. |
 | [`stat.py`](stat.py) | Vyhodnotí záznam časů po snímcích (CSV): průměr a percentily každé části snímku, histogram délky snímku, nejhorší snímky, průběh po sekundách a rozpad času GPU. |
 
 Spouští okenní program, takže platí pravidlo z `CLAUDE.md`: nejdřív se zeptat vlastníka.

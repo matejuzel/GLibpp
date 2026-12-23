@@ -1,4 +1,4 @@
-﻿# Mereni plynulosti dema: spusti GLibpp.exe, necha ho bezet, vzorkuje titulek
+﻿# Mereni plynulosti dema: spusti Auto.exe, necha ho bezet, vzorkuje titulek
 # okna, volitelne ulozi snimky okna a nakonec okno zavre.
 #
 # POZOR: zaznam casu po snimcich (CSV pro stat.py), rozpad casu GPU (-Split) a
@@ -7,7 +7,7 @@
 # demo a vypise titulky.
 #
 # Spousti okenni program: nejdriv se zeptej vlastnika (CLAUDE.md, "Ask before
-# launching the app"). Na dobu behu upravi GLibpp\glibpp.ini (rozmer okna,
+# launching the app"). Na dobu behu upravi glibpp.ini (rozmer okna,
 # vsync) a hned po startu ho vrati bajt po bajtu.
 #
 #   & "docs\mereni\run.ps1" -Name pokus -Seconds 50 -Drive -Width 1920 -Height 1000
@@ -46,7 +46,7 @@ if ($Drive) { $env:GLIB_AUTODRIVE = "1" } else { Remove-Item Env:GLIB_AUTODRIVE 
 if ($Split) { $env:GLIB_GPU_SPLIT = "1" } else { Remove-Item Env:GLIB_GPU_SPLIT -ErrorAction SilentlyContinue }
 
 # ini uzivatele se na dobu behu upravi (rozmer okna, vsync) a pak vrati bajt po bajtu
-$ini = Join-Path $root "GLibpp\glibpp.ini"
+$ini = Join-Path $root "glibpp.ini"
 $orig = [IO.File]::ReadAllBytes($ini)
 try {
     $t = [IO.File]::ReadAllText($ini)
@@ -54,7 +54,7 @@ try {
     if ($NoVsync) { $t = $t -replace '(?m)^vsync = true', 'vsync = false' }
     [IO.File]::WriteAllText($ini, $t)
 
-    $p = Start-Process -FilePath (Join-Path $root "x64\$Config\GLibpp.exe") -WorkingDirectory (Join-Path $root "GLibpp") `
+    $p = Start-Process -FilePath (Join-Path $root "x64\$Config\Auto.exe") -WorkingDirectory $root `
         -RedirectStandardOutput (Join-Path $outDir "$Name.stdout.txt") -PassThru
     $null = $p.Handle
     Start-Sleep -Seconds 5

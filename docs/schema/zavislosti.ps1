@@ -29,7 +29,7 @@ function Get-Part([string]$relative) {
     # slozka Math je v gitu jako math: na disku ma podle stroje jedno nebo druhe
     # a cisty klon (CI) by jinak dal jinou matici
     if ($p -match '^([^/]+)/') { return $Matches[1].Substring(0, 1).ToUpperInvariant() + $Matches[1].Substring(1) }
-    return 'App'   # main.cpp
+    throw "soubor primo v GLibpp\src nepatri do zadne casti: $relative"
 }
 
 # includy jsou ploche: jmeno souboru -> cast
