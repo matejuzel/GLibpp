@@ -136,8 +136,6 @@ namespace {
         checkFacesPlusZ(MeshFactory::CreateQuad(2.0f), "CreateQuad");
         checkFacesPlusZ(MeshFactory::CreateQuadFrame(2.0f, 0.2f), "CreateQuadFrame");
         checkFacesPlusZ(MeshFactory::CreateTriangle(1.0f), "CreateTriangle");
-        checkFacesPlusZ(MeshFactory::CreateGrid(5, 0.0f), "CreateGrid(5)");
-        checkFacesPlusZ(MeshFactory::CreateGridWave(6, 0.4f, 1.0f, 1.0f), "CreateGridWave(6)");
         checkFacesPlusZ(MeshFactory::CreateGridHeightmap(9, 2.0f, 3.0f, 1234u, 1.0f),
             "CreateGridHeightmap(9)");
 
@@ -176,18 +174,12 @@ namespace GLibppTests {
 
         section("MeshFactory - degenerovane vstupy");
 
-        // Kdyby chybela ochrana, tyhle dva radky se nedobehnou (OOM smycka)
-        const MeshData emptyWave = MeshFactory::CreateGridWave(0, 0.2f, 0.0f, 0.05f);
-        check(emptyWave.positions.empty() && emptyWave.indices.empty(),
-            "CreateGridWave(0) vraci prazdny mesh a nezasekne se");
-
-        const MeshData emptyGrid = MeshFactory::CreateGrid(0, 0.0f);
-        check(emptyGrid.positions.empty() && emptyGrid.indices.empty(),
-            "CreateGrid(0) vraci prazdny mesh a nezasekne se");
-
-        const MeshData onePointGrid = MeshFactory::CreateGrid(1, 0.0f);
-        check(onePointGrid.indices.empty(),
-            "CreateGrid(1) nema co triangulovat");
+        // Kdyby chybela ochrana, prvni radek se nedobehne (OOM smycka)
+        const MeshData emptyTerrain = MeshFactory::CreateGridHeightmap(0, 2.0f, 3.0f, 1234u, 1.0f);
+        check(emptyTerrain.positions.empty() && emptyTerrain.indices.empty(),
+            "CreateGridHeightmap(0) vraci prazdny mesh a nezasekne se");
+        check(MeshFactory::CreateGridHeightmap(1, 2.0f, 3.0f, 1234u, 1.0f).indices.empty(),
+            "CreateGridHeightmap(1) nema co triangulovat");
 
         const MeshData degenerateCylinder = MeshFactory::CreateCylinder(1.0f, 1.0f, 0);
         check(degenerateCylinder.positions.empty(),
@@ -196,35 +188,14 @@ namespace GLibppTests {
         section("MeshFactory - rozmery a integrita");
 
         // 4x4 vrcholy = 3x3 quadu = 18 trojuhelniku = 54 indexu
-        const MeshData wave4 = MeshFactory::CreateGridWave(4, 0.2f, 0.0f, 0.05f);
-        check(wave4.positions.size() == 16,
-            "CreateGridWave(4) ma 16 vrcholu (ma " + std::to_string(wave4.positions.size()) + ")");
-        check(wave4.indices.size() == 54,
-            "CreateGridWave(4) ma 54 indexu (ma " + std::to_string(wave4.indices.size()) + ")");
-
-        checkMeshIntegrity(wave4, "CreateGridWave(4)");
+        const MeshData terrain4 = MeshFactory::CreateGridHeightmap(4, 2.0f, 3.0f, 1234u, 1.0f);
+        check(terrain4.positions.size() == 16 && terrain4.indices.size() == 54 && terrain4.uvs.size() == 32,
+            "CreateGridHeightmap(4) ma 16 vrcholu, 54 indexu a UV pro kazdy vrchol");
+        checkMeshIntegrity(terrain4, "CreateGridHeightmap(4)");
         checkMeshIntegrity(MeshFactory::CreateCube(1.0f), "CreateCube");
         checkMeshIntegrity(MeshFactory::CreateCylinder(1.0f, 2.0f, 16), "CreateCylinder(16)");
         checkMeshIntegrity(MeshFactory::CreateSphere(1.0f, 16), "CreateSphere(16)");
         checkMeshIntegrity(MeshFactory::CreateIcosphere(1.0f, 2), "CreateIcosphere(2)");
-
-        section("MeshFactory - UpdateGridWave");
-
-        // in-place update nesmi menit velikosti a pri nesouhlasnem size nesmi nic delat
-        MeshData wave = MeshFactory::CreateGridWave(8, 0.2f, 0.0f, 0.05f);
-        const size_t vertexCountBefore = wave.positions.size();
-        const float zBefore = wave.positions[10].z;
-
-        MeshFactory::UpdateGridWave(wave, 8, 0.2f, 3.0f, 0.05f);
-        check(wave.positions.size() == vertexCountBefore,
-            "UpdateGridWave nemeni velikost vertex bufferu");
-        check(!nearlyEqual(wave.positions[10].z, zBefore),
-            "UpdateGridWave se spravnym size zmeni vysku vlny");
-
-        const float zAfter = wave.positions[10].z;
-        MeshFactory::UpdateGridWave(wave, 9, 0.2f, 6.0f, 0.05f); // nesouhlasny size
-        check(nearlyEqual(wave.positions[10].z, zAfter),
-            "UpdateGridWave s nesouhlasnym size mesh nechava byt");
     }
 
 }

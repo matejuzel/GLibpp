@@ -307,9 +307,9 @@ namespace {
         MeshInstance bTex;        // material aTex na meshi B
         MeshInstance aWireUv;     // drateny model se shaderem UvDebug a texturou
 
-        // dve instance, jejichz meshe sdili slot registru a lisi se jen generaci
-        MeshHandle meshStale, meshReused;
-        MeshInstance staleInst, reusedInst;
+        // platna instance a instance s handlem na tentyz slot, ale s jinou generaci
+        MeshHandle meshForeign, meshValid;
+        MeshInstance foreignInst, validInst;
 
         // textury pro zachyceni obrazu
         TextureHandle texSame, texSmall;    // dynamicke, zarizeni pro ne ma obraz
@@ -321,18 +321,17 @@ namespace {
             meshA = res.meshRegister(Geometry::MeshFactory::CreateTriangle());
             meshB = res.meshRegister(Geometry::MeshFactory::CreateQuad());
 
-            meshStale = res.meshRegister(Geometry::MeshFactory::CreateTriangle());
-            staleInst = MeshInstance{ meshStale, localOf(7), Color(70, 70, 70) };
-            res.meshRemove(meshStale);
-            meshReused = res.meshRegister(Geometry::MeshFactory::CreateTriangle());
-            reusedInst = MeshInstance{ meshReused, localOf(8), Color(80, 80, 80) };
+            meshValid = res.meshRegister(Geometry::MeshFactory::CreateTriangle());
+            validInst = MeshInstance{ meshValid, localOf(8), Color(80, 80, 80) };
+            meshForeign = MeshHandle{ meshValid.index, meshValid.generation + 1u };
+            foreignInst = MeshInstance{ meshForeign, localOf(7), Color(70, 70, 70) };
 
             // Slucovani, poradi a stav se tu testuji BEZ odrezani mimo pohled:
             // meshe vydane pres meshGetDynamic nemaji obalku, takze se podle
             // kontraktu neodrezavaji nikdy. Odrezani testuje testCulling.
             (void)res.meshGetDynamic(meshA);
             (void)res.meshGetDynamic(meshB);
-            (void)res.meshGetDynamic(meshReused);
+            (void)res.meshGetDynamic(meshValid);
 
             for (int i = 0; i < 3; ++i)
                 a[i] = MeshInstance{ meshA, localOf(i), Color(static_cast<uint8_t>(10 + i), 20, 30) };
@@ -746,19 +745,19 @@ namespace {
             check(sizesAre(p, { 2, 2, 1 }), "davky: zmena meshe davku ukonci " + sizesText(p));
         }
         {
-            // meshe ve stejnem slotu registru, lisi se jen generaci handlu
-            const bool precondition = w.meshStale.index == w.meshReused.index
-                && w.meshStale.generation != w.meshReused.generation;
-            // instance odebraneho meshe je chyba hry (v Debug assert)
+            // handly na tentyz slot registru, lisi se jen generaci
+            const bool precondition = w.meshForeign.index == w.meshValid.index
+                && w.meshForeign.generation != w.meshValid.generation;
+            // instance s neplatnym handlem je chyba hry (v Debug assert)
             Core::ScopedContractAssertsOff releaseBehaviour;
             Script s(w);
             s.beginPassWithDepth();
-            s.mesh(0, w.staleInst); s.mesh(1, w.reusedInst); s.mesh(2, w.staleInst);
+            s.mesh(0, w.foreignInst); s.mesh(1, w.validInst); s.mesh(2, w.foreignInst);
             const Played p = play(w, s);
-            check(precondition, "davky (generace): predpoklad testu - dva meshe sdili slot a lisi se generaci");
-            checkPlayed(p, "davky (generace): instance odebraneho meshe se nepripoji k meshi, ktery dostal jeho slot, a nekresli se");
+            check(precondition, "davky (generace): predpoklad testu - dva handly sdili slot a lisi se generaci");
+            checkPlayed(p, "davky (generace): instance s cizi generaci se nepripoji k meshi v tomtez slotu a nekresli se");
             check(p.reports.reported == (1u << static_cast<uint32_t>(Render::SubmitMisuse::UnknownMesh)),
-                "davky (generace): instance odebraneho meshe se nahlasi jako chyba hry");
+                "davky (generace): instance s cizi generaci se nahlasi jako chyba hry");
         }
     }
 

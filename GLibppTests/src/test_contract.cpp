@@ -79,7 +79,7 @@ namespace {
 
         Core::ScopedContractAssertsOff releaseBehaviour;
 
-        // po freeze: kazda registrace i odebrani se odmitne, uloziste se nezmeni
+        // po freeze: kazda registrace se odmitne, uloziste se nezmeni
         {
             drainLog();
             Assets::ResourceManager res;
@@ -89,12 +89,11 @@ namespace {
             const Assets::MeshHandle lateMesh = res.meshRegister(Geometry::MeshFactory::CreateTriangle());
             const Assets::TextureHandle lateTex = res.textureRegister(validTexture());
             const Assets::MaterialHandle lateMaterial = res.materialRegister(Assets::Material{});
-            res.meshRemove(mesh);
 
             check(lateMesh == Assets::MESH_HANDLE_INVALID
                   && lateTex == Assets::TEXTURE_HANDLE_INVALID && lateMaterial == Assets::MATERIAL_HANDLE_INVALID,
                 "assety: registrace po freeze vrati neplatny handle");
-            check(res.meshIsValid(mesh), "assety: odebrani po freeze se neprovede (mesh dal plati)");
+            check(res.meshIsValid(mesh), "assety: mesh registrovany pred freeze po odmitnutych volanich dal plati");
 
             int meshes = 0;
             res.meshForEach([&](Assets::MeshHandle, const Geometry::MeshData&) { ++meshes; });
@@ -103,7 +102,7 @@ namespace {
             check(meshes == 1 && textures == 0, "assety: po odmitnutych volanich je uloziste beze zmeny");
 
             check(takeErrors("po startu vykreslovani") == 1,
-                "assety: pozdni registrace se nahlasi jednou za uloziste (ctyri volani, jedno hlaseni)");
+                "assety: pozdni registrace se nahlasi jednou za uloziste (tri volani, jedno hlaseni)");
         }
 
         // neplatny mesh, material a textura: odmitnout i pred freeze

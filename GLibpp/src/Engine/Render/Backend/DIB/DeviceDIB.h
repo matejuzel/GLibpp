@@ -8,13 +8,12 @@
 #include "HandleMap.h"
 #include "MeshResidency.h"
 #include "WindowWin32.h"
-#include "Win32DC.h"
 
 #include <vector>
 #include <algorithm>
 #include <bit>
 #include <cstring>     // memcpy (targetCopyColor)
-#include <immintrin.h> // AVX2
+#include <immintrin.h> // SSE2 (clear)
 
 namespace GLibpp::Render {
 
@@ -45,12 +44,6 @@ namespace GLibpp::Render {
     };
 
 
-    enum class ClearMode {
-        Scalar,
-        SSE2,
-        AVX2
-    };
-
     struct CpuFeatures {
         bool sse2 = false;
         bool avx2 = false;
@@ -80,18 +73,6 @@ namespace GLibpp::Render {
     class DeviceDIB;
     class DeviceTargetDIB;
 
-    // Device traits
-    template<>
-    struct DeviceTraits<DeviceDIB>
-    {
-        template<typename T>
-        using GpuBuffer = std::vector<T>;
-
-        using GpuBuffer3D = GpuBuffer<float>;
-        using GpuBuffer2D = GpuBuffer<float>;
-        using GpuIndexBuffer = GpuBuffer<uint32_t>;
-    };
-
     // alias - schovame pred svetem - pouze pro interni zjednoduseni
     namespace internal {
         using DeviceDIBBase = DeviceBase<DeviceDIB, DeviceTargetDIB>;
@@ -110,7 +91,6 @@ namespace GLibpp::Render {
         RegistryDIB<Self> registry;
 
 
-		ClearMode clearMode = ClearMode::SSE2;
 		CpuFeatures cpuFeatures = detectCpuFeatures();
 
         std::vector<float> floatBuffer;
@@ -123,17 +103,6 @@ namespace GLibpp::Render {
         // a depth test je "mensi vyhrava" (viz RasterizerDIB::drawTriangle).
         static constexpr float kDepthFar = 1.0f;
 
-    public:
-
-        /* problem s nenapovidanim IDE to nevyresilo
-        // --- explicitní přepublikování aliasů z Base pro lepší viditelnost v IDE ---
-        using Context = typename Base::Context;
-        using Target = typename Base::Target;
-        using TargetHandle = typename Base::TargetHandle;
-        using TargetRegistry = typename Base::TargetRegistry;
-        static constexpr TargetHandle TARGET_INVALID = Base::TARGET_INVALID;
-        // ------------------------------------------------------------------------
-        */
     public:
 
         // jmeno backendu do titulku okna - jediny zpusob, jak z beziciho
@@ -152,10 +121,6 @@ namespace GLibpp::Render {
         }
 
     private:
-
-        using GpuBuffer3D = DeviceTraits<Self>::GpuBuffer3D;
-        using GpuBuffer2D = DeviceTraits<Self>::GpuBuffer2D;
-        using GpuIndexBuffer = DeviceTraits<Self>::GpuIndexBuffer;
 
         // Bez noexcept: konstruktor targetu hazi (nulovy rozmer, dosla pamet,
         // DIB sekce). Pri startu vyjimka projde ven, za behu ji chyti
@@ -661,43 +626,6 @@ namespace GLibpp::Render {
         }
 
 
-        inline void clearScalar(uint32_t* dst, size_t size, uint32_t color) noexcept
-        {
-            std::fill_n(dst, size, color);
-        }
-
-        inline void clearSSE2(uint32_t* dst, size_t size, uint32_t color) noexcept
-        {
-            __m128i fill = _mm_set1_epi32(color);
-
-            size_t i = 0;
-            size_t simdCount = size / 4;
-
-            for (size_t n = 0; n < simdCount; ++n) {
-                _mm_storeu_si128((__m128i*)(dst + i), fill);
-                i += 4;
-            }
-
-            for (; i < size; ++i)
-                dst[i] = color;
-        }
-
-        inline void clearAVX2(uint32_t* dst, size_t size, uint32_t color) noexcept
-        {
-            __m256i fill = _mm256_set1_epi32(color);
-
-            size_t i = 0;
-            size_t simdCount = size / 8;
-
-            for (size_t n = 0; n < simdCount; ++n) {
-                _mm256_storeu_si256((__m256i*)(dst + i), fill);
-                i += 8;
-            }
-
-            for (; i < size; ++i)
-                dst[i] = color;
-        }
-
         void clearImpl(const Context& ctx) noexcept
         {
             // hloubka (kdyz je bindnuta) - vsechny pixely na far.
@@ -722,31 +650,15 @@ namespace GLibpp::Render {
             clearFill(target.framebuffer, target.pixelCount(), ctx.clearColor.toRGBA());
         }
 
-        // vypln souvisleho pole 32bitovym vzorem podle zvoleneho clearMode
-        // (barva i hloubka - hloubka posila bitovou reprezentaci floatu)
+        // vypln souvisleho pole 32bitovym vzorem (barva i hloubka - hloubka
+        // posila bitovou reprezentaci floatu); SSE2 ma kazdy procesor x64
         void clearFill(uint32_t* dst, size_t size, uint32_t pattern) noexcept
         {
-            switch (clearMode)
-            {
-            case ClearMode::AVX2:
-                if (cpuFeatures.avx2) {
-                    clearAVX2(dst, size, pattern);
-                    return;
-                }
-                [[fallthrough]];
+            const __m128i fill = _mm_set1_epi32(static_cast<int>(pattern));
 
-            case ClearMode::SSE2:
-                if (cpuFeatures.sse2) {
-                    clearSSE2(dst, size, pattern);
-                    return;
-                }
-                [[fallthrough]];
-
-            case ClearMode::Scalar:
-            default:
-                clearScalar(dst, size, pattern);
-                return;
-            }
+            size_t i = 0;
+            for (; i + 4 <= size; i += 4) _mm_storeu_si128(reinterpret_cast<__m128i*>(dst + i), fill);
+            for (; i < size; ++i) dst[i] = pattern;
         }
 
         void presentImpl(TargetHandle targetHandle) noexcept
@@ -771,7 +683,7 @@ namespace GLibpp::Render {
             registry.meshes.add(h, mesh);
         }
 
-        // re-upload dat po mutaci kanonickeho meshe (dynamicke meshe - GridWave)
+        // re-upload dat po mutaci kanonickeho meshe (dynamicke meshe)
         // velikosti se menit nesmi - range je v polich pevne dany
         void meshUpdateImpl(Assets::MeshHandle h, const Geometry::MeshData& mesh) noexcept
         {

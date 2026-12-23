@@ -33,7 +33,7 @@ namespace GLibpp::Assets {
     // konzumovanou na render vlakne - verejne API se tim nezmeni.
     //
     // Porusene volani je chyba programatora (Core/Contract.h, backlog
-    // Stabilita-6): registrace nebo odebrani po freeze(), neplatna data meshe,
+    // Stabilita-6): registrace po freeze(), neplatna data meshe,
     // textury nebo materialu. V Debug ji zastavi assert; v Release se
     // volani preskoci (registrace vrati neplatny handle, uloziste se nezmeni)
     // a kazdy druh se jednou nahlasi (Core::Log). Priznak freeze je atomicky:
@@ -43,8 +43,8 @@ namespace GLibpp::Assets {
     // proto patri jen do Game::setup, ktery skonci pred startem render vlakna.
     //
     // Instance (MeshInstance: mesh + material + odstin) tu nejsou: jsou to
-    // hodnoty hry (Registr-3). Instance odebraneho meshe (meshRemove) se
-    // nekresli a prehrani draw listu ji nahlasi.
+    // hodnoty hry (Registr-3). Co je zaregistrovane, zustava az do konce behu;
+    // odebirani prijde s uvolnovanim za behu (Streaming-2, Streaming-3).
     //
     // Gettery (meshGet, textureGet) predpokladaji platny
     // handle (Debug assert); kdo si neni jisty, zepta se *IsValid. V Release
@@ -79,13 +79,13 @@ namespace GLibpp::Assets {
         }
 
         // Kanonicka data meshe; handle musi byt platny (viz uvod tridy).
-        // Odkaz plati, dokud mesh nikdo neodebere (meshRemove pred freeze).
+        // Odkaz plati po celou dobu uloziste.
         const Geometry::MeshData& meshGet(MeshHandle h) const
         {
             return meshes.get(h);
         }
 
-        // mutable pristup pro dynamicke meshe (napr. GridWave) - jen render vlakno,
+        // mutable pristup pro dynamicke meshe - jen render vlakno,
         // in-place mutace dat bez alokaci; po zmene je nutne notifikovat backend (device.meshUpdate)
         // Menit se smi jen hodnoty vrcholu (positions, uvs), ne pocty ani indexy:
         // ty se overily pri registraci a backend si je z meshUpdate nebere.
@@ -97,18 +97,10 @@ namespace GLibpp::Assets {
             return meshes.get(h);
         }
 
-        // Patri handle zivemu meshi? MESH_HANDLE_INVALID, cizi i odebrany = false.
+        // Patri handle zivemu meshi? MESH_HANDLE_INVALID, cizi = false.
         bool meshIsValid(MeshHandle h) const
         {
             return meshes.isValid(h);
-        }
-
-        // jen pred freeze - backend mesh jeste nevidel (upload probiha az pri freeze v runLoop)
-        void meshRemove(MeshHandle h)
-        {
-            if (rejected(isFrozen(), Misuse::AfterFreeze, "meshRemove")) return;
-            if (meshes.isValid(h) && h.index < meshBoundsByIndex.size()) meshBoundsByIndex[h.index] = {};
-            meshes.remove(h);
         }
 
         // iterace pres vsechny meshe (handle + data) - upload walk na zacatku runLoop
@@ -274,7 +266,7 @@ namespace GLibpp::Assets {
             if (!violated) [[likely]] return false;
 
             static constexpr const char* kWhat[] = {
-                "registrace nebo odebrani assetu po startu vykreslovani (freeze)",
+                "registrace assetu po startu vykreslovani (freeze)",
                 "neplatna data textury",
                 "nahradni textura streamovaneho mista neni platna nedynamicka textura",
                 "neplatny handle textury",

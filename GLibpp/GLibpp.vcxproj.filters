@@ -323,9 +323,6 @@
     <ClInclude Include="src\Engine\Assets\ResourceHandles.h">
       <Filter>Zdrojové soubory\Engine\Assets</Filter>
     </ClInclude>
-    <ClInclude Include="src\Platform\Win32\Window\Win32DC.h">
-      <Filter>Zdrojové soubory\Platform\Win32\Window</Filter>
-    </ClInclude>
     <ClInclude Include="src\Engine\Core\Datastruct\Handle.h">
       <Filter>Hlavičkové soubory</Filter>
     </ClInclude>
@@ -427,6 +424,9 @@
     </ClInclude>
     <ClInclude Include="src\Engine\Core\Datastruct\ZeroAllocStateHistory.h">
       <Filter>Zdrojové soubory\Engine\Core\Datastruct</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Math\ValueNoise.h">
+      <Filter>Zdrojové soubory\Math</Filter>
     </ClInclude>
     <ClInclude Include="src\Math\Mathematics.h">
       <Filter>Zdrojové soubory\Math</Filter>

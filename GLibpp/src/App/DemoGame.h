@@ -32,7 +32,7 @@
 inline GLibpp::Geometry::Camera demoCamera(float fovDegrees = 45.0f)
 {
     return GLibpp::Geometry::Camera(Vec4(5.0f, 5.0f, 5.0f, 1.0f), Vec4(0.0f, 0.0f, 0.0f, 1.0f),
-                                    Vec4(0.0f, 1.0f, 0.0f, 0.0f), fovDegrees * 3.14159265f / 180.0f, 0.01f, 100.0f);
+                                    Vec4(0.0f, 1.0f, 0.0f, 0.0f), GLibpp::Math::deg2rad(fovDegrees), 0.01f, 100.0f);
 }
 
 // Rovny pruh terenu pod vozovkou (MeshFactory::CreateGridHeightmap,
@@ -156,8 +156,8 @@ struct DemoGame {
         const auto& p = scene.car.model.params;
 
         // vsechna 4 kola jsou geometricky shodna -> jeden sdileny mesh + jedna instance
-        auto wheelMesh = resources.meshRegister(MeshFactory::CreateCylinder(p.wheelRadius, 0.4f, 12).applyTransformation(Mtx4::RotationZ(3.14159f / 2.0f)));
-        auto bodyMesh = resources.meshRegister(MeshFactory::CreateCylinder(1.0f, 6, 16).applyTransformation(Mtx4::RotationX(3.14159f / 2.0f) * Mtx4::Translation(0.0f, p.wheelBase * 0.5f, 0.0f)));
+        auto wheelMesh = resources.meshRegister(MeshFactory::CreateCylinder(p.wheelRadius, 0.4f, 12).applyTransformation(Mtx4::RotationZ(GLibpp::Math::deg2rad(90.0f))));
+        auto bodyMesh = resources.meshRegister(MeshFactory::CreateCylinder(1.0f, 6, 16).applyTransformation(Mtx4::RotationX(GLibpp::Math::deg2rad(90.0f)) * Mtx4::Translation(0.0f, p.wheelBase * 0.5f, 0.0f)));
         auto sphereMesh = resources.meshRegister(MeshFactory::CreateIcosphere(1.0f, 3).applyTransformation(Mtx4::Translation(0.0f, 0.5f, 0.0f) * Mtx4::Scaling(2.0f)));
 
         // zem: STATICKY teren podle meritka sveta ([world] scale v configu, viz

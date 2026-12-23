@@ -5,15 +5,14 @@
 #include <windows.h>
 #include <string>
 
-#include <iostream>
 #include <type_traits>
 #include <functional>
 #include <memory>
+#include <vector>
 #include "Vec4.h"
 #include "Keymap.h"
 #include "MouseButton.h"
 #include "MouseLook.h"
-#include "Win32DC.h"
 #include "ZeroAllocTripleBuffer.h"
 
 namespace GLibpp::Platform {
@@ -43,13 +42,9 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
 //
 // Selhani: build a enableMouseLook pri odmitnuti Windows vyhodi
 // std::runtime_error (chyba prostredi pri startu); ostatni metody selhani
-// Windows vyjimkou nehlasi. Alokujici (setTitle, toWideString,
+// Windows vyjimkou nehlasi. Alokujici (setTitle,
 // getMonitorInfoList) mohou hodit std::bad_alloc - u getMonitorInfoList
 // by prosla Win32 callbackem EnumDisplayMonitors.
-//
-// Nepouzivane (engine ani priklady je nevolaji, backlog Engine-16):
-// waitEvents, setFullscreenMode, moveToMonitor, releaseDeviceContext,
-// setTitle(wstring), getWidth/getHeight.
 class WindowWin32
 {
 
@@ -156,51 +151,12 @@ public:
 	// Nastavi titulek hned (SetWindowText); jen vlakno okna. Text v UTF-8;
 	// pred build() nic. Z jineho vlakna patri postTitle.
 	void setTitle(const std::string& title);
-	void setTitle(const std::wstring& title) {
-		SetWindowTextW(hwnd, title.c_str());
-	}
 
 	// Titulek z jineho vlakna (render): text (UTF-8, nejvys 255 bajtu, delsi
 	// se orizne) se zkopiruje do trojite vyrovnavaci pameti bez zamku a vlakno
 	// okna ho nastavi pri zprave - posledni vyhrava. Nealokuje (Chyba-22).
 	// Vola jedine vlakno (jeden zapisovatel).
 	void postTitle(const char* utf8);
-
-	// UTF-8 -> UTF-16 (pouziva ho zprava WM_CUSTOM_SET_TITLE z postTitle).
-	// Neplatne sekvence se nahradi U+FFFD - napr. znak rozseknuty orezem
-	// v postTitle; prazdny vystup jen pro prazdny vstup.
-	static std::wstring toWideString(const std::string& str)
-	{
-		if (str.empty()) return std::wstring();
-
-		int sizeNeeded = MultiByteToWideChar(CP_UTF8, 0, str.c_str(), -1, nullptr, 0);
-		if (sizeNeeded <= 0)
-			return std::wstring();
-
-		std::wstring wstr(sizeNeeded, 0);
-		MultiByteToWideChar(CP_UTF8, 0, str.c_str(), -1, &wstr[0], sizeNeeded);
-
-		// odstranit nulový terminátor, protože std::wstring ho nepotřebuje
-		if (!wstr.empty() && wstr.back() == L'\0') wstr.pop_back();
-
-		return wstr;
-	}
-
-	// true = bez ramu pres celou obrazovku a bez kurzoru; false jen vrati
-	// kurzor - puvodni ram ani rozmer neobnovi (@todo). Hostitel misto toho
-	// vola removeOverlapProperty + resizeWindowToFillScreen primo.
-	void setFullscreenMode(bool fullscreen)
-	{
-		if (fullscreen) {
-			removeOverlapProperty();
-			resizeWindowToFillScreen();
-			hideCursor();
-		}
-		else {
-			// @todo: restore previous window size and position
-			showCursor();
-		}
-	}
 
 	// Vytvori okno (na obrazovce preferedMonitor, jinak kde urci Windows),
 	// ziska jeho DC, zaregistruje klavesnici (raw input) a okno ukaze. Jen
@@ -209,12 +165,9 @@ public:
 	// okno, ktere uz vzniklo, zrusi destruktor.
 	void build(std::wstring preferedMonitor = L"");
 
-	// Zpracuje zpravy vlakna, ktere vytvorilo okno: waitEvents ceka a
-	// zpracovava, dokud neprijde WM_QUIT (blokuje); pollEvents zpracuje
-	// vsechny cekajici zpravy a hned se vrati (hostitel ho vola, kdyz ho
-	// MsgWaitForMultipleObjects vzbudi). Jen vlakno okna. Callbacky
-	// bezi uvnitr techto volani.
-	void waitEvents() const noexcept;
+	// Zpracuje zpravy vlakna, ktere vytvorilo okno: vsechny, ktere cekaji,
+	// a hned se vrati (hostitel ho vola, kdyz ho MsgWaitForMultipleObjects
+	// vzbudi). Jen vlakno okna. Callbacky bezi uvnitr tohoto volani.
 	void pollEvents() const noexcept;
 
 	// Callback klavesy (KeyMap enginu, true = stisk; opakovani drzene
@@ -305,11 +258,6 @@ public:
 
 	// handle okna; pred build() a po zniceni okna nullptr
 	HWND getHwnd() const noexcept;
-	// Rozmer z KONSTRUKTORU (pozadovany pri vzniku) - po zmene velikosti
-	// okna se NEMENI. Skutecny rozmer klientske plochy dava
-	// getClientWidth/Height.
-	uint32_t getWidth() const noexcept { return static_cast<uint32_t>(width); }
-	uint32_t getHeight() const noexcept { return static_cast<uint32_t>(height); }
 	// Aktualni rozmer klientske plochy v pixelech (GetClientRect); u
 	// minimalizovaneho okna 0. Smi se volat z libovolneho vlakna, dokud
 	// okno existuje (Renderer ho cte z render vlakna pri startu).
@@ -334,12 +282,6 @@ public:
 	// skonci (hostitel drzi poradi).
 	HDC getHDC() const noexcept { return hdc; }
 
-	// ReleaseDC pro DC tohoto okna. DC z getHDC uvolnuje destruktor -
-	// tohle volat nema.
-	void releaseDeviceContext(HDC dc) const {
-		ReleaseDC(hwnd, dc);
-	}
-
 	// Jedna obrazovka, jak ji hlasi Windows (aplikace neni DPI-aware, takze
 	// pri zvetseni zobrazeni jde o logicke rozmery, ne fyzicke pixely).
 	struct MonitorData {
@@ -350,12 +292,6 @@ public:
 		int x;                // Souřadnice v rámci virtuální plochy
 		int y;
 		bool isPrimary;
-
-		friend std::wostream& operator<<(std::wostream& os, const MonitorData& md) {
-			os << "Monitor: " << md.name.c_str() << " (" << md.width << "x" << md.height << ") at (" << md.x << "," << md.y << ")";
-			if (md.isPrimary) os << " [PRIMARY]";
-			return os;
-		}
 	};
 
 	// Vsechny obrazovky v poradi EnumDisplayMonitors (jmeno zarizeni typu
@@ -391,25 +327,11 @@ public:
 		return monitors;
 	}
 
-	// presune okno target (parametr, ne nutne toto) do leveho horniho rohu
-	// obrazovky, rozmer necha
-	void moveToMonitor(HWND target, HMONITOR hMonitor) {
-		MONITORINFO mi;
-		mi.cbSize = sizeof(MONITORINFO);
-
-		// Získáme informace o monitoru na základě jeho identifikátoru (handle)
-		if (GetMonitorInfo(hMonitor, &mi)) {
-			// mi.rcMonitor obsahuje souřadnice celého monitoru ve virtuální ploše
-			SetWindowPos(target, NULL,
-				mi.rcMonitor.left,  // Toto definuje, na kterém monitoru okno skončí
-				mi.rcMonitor.top,
-				0, 0,
-				SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
-		}
-	}
-
 private:
 
+	// UTF-8 -> UTF-16 pro titulek. Neplatne sekvence se nahradi U+FFFD - napr.
+	// znak rozseknuty orezem v postTitle; prazdny vystup jen pro prazdny vstup.
+	static std::wstring toWideString(const std::string& str);
 	bool RegisterWindowClass(HINSTANCE hInstance);
 	void handleMouseButton(Input::MouseButton button, bool pressed, LPARAM lParam);
 	void captureCursor() noexcept;

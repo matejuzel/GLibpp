@@ -144,16 +144,6 @@ void WindowWin32::handleMouseButton(Input::MouseButton button, bool pressed, LPA
     if (onMouseButton) onMouseButton(button, pressed, mouseX(lParam), mouseY(lParam));
 }
 
-void WindowWin32::waitEvents() const noexcept
-{
-    MSG msg;
-    while (GetMessage(&msg, nullptr, 0, 0) > 0)
-    {
-        TranslateMessage(&msg);
-        DispatchMessage(&msg);
-    }
-}
-
 void WindowWin32::pollEvents() const noexcept
 {
     MSG msg;
@@ -168,16 +158,6 @@ LRESULT WindowWin32::handleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
 {
     switch (msg)
     {
-
-        /*
-    case WM_KEYDOWN:
-        if (onKeyEvent) onKeyEvent(KEYMAP[wParam], true);
-        return 0;
-
-    case WM_KEYUP:
-        if (onKeyEvent) onKeyEvent(KEYMAP[wParam], false);
-        return 0;
-        */
 
     case WM_ERASEBKGND:
         return 1; // rikame systemu - nemaz pozadi pro rendering - resim to sam
@@ -404,16 +384,23 @@ void WindowWin32::postTitle(const char* utf8)
     PostMessage(hwnd, WM_CUSTOM_SET_TITLE, 0, 0);   // zadny payload - text ceka ve schrance
 }
 
+std::wstring WindowWin32::toWideString(const std::string& str)
+{
+    if (str.empty()) return std::wstring();
+
+    const int sizeNeeded = MultiByteToWideChar(CP_UTF8, 0, str.c_str(), -1, nullptr, 0);
+    if (sizeNeeded <= 0) return std::wstring();
+
+    std::wstring wide(sizeNeeded, 0);
+    MultiByteToWideChar(CP_UTF8, 0, str.c_str(), -1, wide.data(), sizeNeeded);
+    wide.pop_back();   // koncova nula, std::wstring ma svou
+    return wide;
+}
+
 void WindowWin32::setTitle(const std::string& title) {
     if (!hwnd) return;
 
-    int sizeNeeded = MultiByteToWideChar(CP_UTF8, 0, title.c_str(), -1, nullptr, 0);
-    if (sizeNeeded <= 0) return;
-
-    std::wstring wtitle(sizeNeeded, 0);
-    MultiByteToWideChar(CP_UTF8, 0, title.c_str(), -1, &wtitle[0], sizeNeeded);
-
-    SetWindowTextW(hwnd, wtitle.c_str());
+    SetWindowTextW(hwnd, toWideString(title).c_str());
 }
 
 

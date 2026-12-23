@@ -120,6 +120,7 @@ namespace {
     namespace Geometry = GLibpp::Geometry;
     namespace Host = GLibpp::Host;
     namespace Input = GLibpp::Input;
+    namespace Math = GLibpp::Math;
     namespace Platform = GLibpp::Platform;
     namespace Render = GLibpp::Render;
 
@@ -266,7 +267,7 @@ namespace {
 
     SunPosition sunPosition(double latitudeDeg, int dayOfYear, double solarHours)
     {
-        constexpr double kPi = 3.14159265358979323846;
+        constexpr double kPi = Math::pi;
         const double phi = latitudeDeg * kPi / 180.0;
         const double decl = -23.44 * kPi / 180.0 * std::cos(2.0 * kPi / 365.0 * (dayOfYear + 10));
         double h = std::fmod(solarHours, 24.0);
@@ -287,7 +288,7 @@ namespace {
     // sever lezi 3,58 st. od severu mrizky smerem na vychod.
     Vec4 sunDirection(const SunPosition& p)
     {
-        constexpr double kConvergence = 3.58 * 3.14159265358979323846 / 180.0;
+        constexpr double kConvergence = Math::deg2rad(3.58);
         const double c = std::cos(p.elevation);
         const double north = std::cos(p.azimuth) * c; // slozka ke skutecnemu severu
         const double east = std::sin(p.azimuth) * c;  // slozka ke skutecnemu vychodu
@@ -572,7 +573,7 @@ namespace {
                 double hour = std::fmod(std::floor(std::max(s.timeHours, before)), 24.0);
                 if (hour < 0.0) hour += 24.0;
                 Core::Log::info("Tatry: %02d:00, slunce %.0f st. nad obzorem, azimut %.0f st.",
-                    int(hour), sun.elevation * 180.0 / 3.14159265358979, sun.azimuth * 180.0 / 3.14159265358979);
+                    int(hour), Math::rad2deg(sun.elevation), Math::rad2deg(sun.azimuth));
             }
 
             constexpr float kRadiansPerCount = 0.0022f;
@@ -633,7 +634,7 @@ namespace {
         {
             const Vec4 target = s.position + forwardOf(s.yaw, s.pitch);
             const Geometry::Camera camera(s.position, target, Vec4(0.0f, 1.0f, 0.0f, 0.0f),
-                GLibpp::Math::deg2rad(kFovDeg), kNear, kFar);
+                Math::deg2rad(kFovDeg), kNear, kFar);
 
             const Mtx4 view = camera.calculateViewMatrix();
             const Mtx4 proj = Mtx4::Perspective(camera.fovRad, frame.viewport.computeAspectRatio(), kNear, kFar);
@@ -644,10 +645,10 @@ namespace {
             out.setProjection(proj);
             out.setViewport(frame.viewport);
             const SunPosition sun = sunPosition(kLatitudeDeg, dayOfYear, s.timeHours);
-            out.clear(skyColor(sun.elevation * 180.0 / 3.14159265358979));
+            out.clear(skyColor(Math::rad2deg(sun.elevation)));
             out.setDebugTint(s.qualityView);
             // slunce pod obzorem sviti zespodu - teren pak dostane jen ambient (noc)
-            out.setLight(sunDirection(sun), ambientLight(sun.elevation * 180.0 / 3.14159265358979));
+            out.setLight(sunDirection(sun), ambientLight(Math::rad2deg(sun.elevation)));
 
             const Mtx4 world = Mtx4::Identity();
             for (size_t i = 0; i < blocks.size(); ++i) {

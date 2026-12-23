@@ -2,8 +2,8 @@
 
 #include "Vec4.h"
 #include "Mtx4.h"
+#include "Mathematics.h"
 #include <cmath>
-#include <algorithm>
 
 namespace GLibpp::Geometry {
 
@@ -12,16 +12,10 @@ namespace GLibpp::Geometry {
 // nosi ve stavu hry a mezi kroky ji interpoluje pres Lerp, priklady ji
 // sestavi kazdy snimek konstruktorem).
 //
-// Pohled se zadava bud cilem (konstruktor, lookAtFrom), nebo uhly (rotate):
-// yaw je otoceni kolem svisle osy Y, meri se od +X k +Z (atan2(z, x); opacne
-// znamenko nez Mtx4::RotationY), pitch je naklon nahoru (kladny) a dolu,
-// oboji v radianech. Kamera drzi obe podoby a po kazde zmene pres
-// konstruktor, rotate, move, lookAtFrom nebo Lerp dopocita tu druhou. Prime
-// prirazeni do position cil neposune - posouva se pres move nebo
-// lookAtFrom. Vektor "nahoru" se po rotate, move, lookAtFrom a Lerp
-// dopocita ze svisle osy sveta, takze kamera nema naklon do strany; svisly
-// pohled (pitch +-pi/2) "nahoru" definovane nema - hlida to jen rotate
-// (omezi pitch na +-1,55).
+// Pohled se zadava cilem (konstruktor, lookAtFrom). Prime prirazeni do
+// position cil neposune - posouva se pres lookAtFrom. Vektor "nahoru" se po
+// lookAtFrom a Lerp dopocita ze svisle osy sveta, takze kamera nema naklon do
+// strany; svisly pohled "nahoru" definovane nema (nekontroluje se).
 //
 // Projekci kamera jen nese (fovRad = svisly zorny uhel v radianech, nearZ a
 // farZ > 0 ve svetovych jednotkach); matici si sklada volajici, napr.
@@ -40,11 +34,11 @@ private:
     Vec4 up;     // smer "nahoru" pro LookAt
 
 
-
-
-    // Vnitřní stav pro snadné ovládání
-    float yaw;   // Otáčení vlevo/vpravo (radiány)
-    float pitch; // Otáčení nahoru/dolů (radiány)
+    // Tyz pohled v uhlech (radiany), aby sel interpolovat: yaw kolem svisle osy Y
+    // od +X k +Z (atan2(z, x); opacne znamenko nez Mtx4::RotationY), pitch
+    // kladny nahoru. Kazda zmena pohledu dopocita druhou podobu.
+    float yaw;
+    float pitch;
 public:
 
     // --- Konstruktory ---
@@ -55,7 +49,7 @@ public:
 
     // Kamera v pos divajici se na tar s vektorem nahoru u (pohled je presne
     // LookAt(pos, tar, u), u se nedopocitava); fov je svisly zorny uhel v
-    // radianech. Uhly yaw/pitch se dopocitaji pro pozdejsi rotate a move.
+    // radianech. Uhly yaw/pitch se dopocitaji pro Lerp.
     // tar se nesmi rovnat pos (smer by nebyl definovany).
     Camera(const Vec4& pos, const Vec4& tar, const Vec4& u, float fov, float nZ, float fZ)
         : position(pos), target(tar), up(u), fovRad(fov), nearZ(nZ), farZ(fZ)
@@ -69,30 +63,6 @@ public:
         return Mtx4::LookAt(position, target, up);
     }
 
-    // --- Ovládání (pro Input systém) ---
-
-    // Pootoci pohled o deltaYaw a deltaPitch radianu (napr. z posunu mysi).
-    // Pitch se omezi na +-1,55 rad, aby se kamera nepreklopila pres svislici.
-    // Cil i "nahoru" se dopocitaji z uhlu.
-    void rotate(float deltaYaw, float deltaPitch) {
-        yaw += deltaYaw;
-        pitch += deltaPitch;
-
-        // Omezení pohledu nahoru/dolů (ochrana před gimbal lockem v LookAt)
-        pitch = std::clamp(pitch, -1.55f, 1.55f);
-
-        updateTargetFromAngles();
-    }
-
-    // Posune kameru o direction ve SVETOVYCH souradnicich - ne relativne k
-    // pohledu: (1, 0, 0) je vzdy +X sveta, at se kamera diva kamkoli. Smer
-    // pohledu se nemeni, cil se posune s kamerou a "nahoru" se dopocita ze
-    // svisle osy sveta (vlastni u z konstruktoru se tim zahodi).
-    void move(const Vec4& direction) {
-        position = position + direction;
-        updateTargetFromAngles(); // Target se musí posunout s námi
-    }
-
     // Postavi kameru do pos a natoci ji na tar (kamera za autem v demu).
     // Dopocita yaw/pitch a "nahoru" ze svisle osy sveta. tar se nesmi rovnat
     // pos.
@@ -103,10 +73,33 @@ public:
         updateTargetFromAngles();
     }
 
+    Camera& operator=(const Camera& other) = default;
+
+    // skryty friend nalezeny pres ADL - viz konvence interpolace ve Vec4.h.
+    // Kamera ma jen Lerp: interpoluje se pozice a uhly yaw/pitch, zadna
+    // orientacni baze se neslerpuje - drivejsi Slerp byl jen prejmenovany
+    // Lerp (dve jmena pro jedno chovani), takze zmizel.
+    friend Camera Lerp(const Camera& a, const Camera& b, float t) {
+        Camera res;
+        res.position = Lerp(a.position, b.position, t);
+
+        // yaw se točí dokola (atan2 skáče na hranici +-pi) -> interpolace po nejkratší
+        // cestě; jinak by kamera při přechodu hranice na jeden frame prosvištěla 2*pi
+        constexpr float kTwoPi = static_cast<float>(2.0 * GLibpp::Math::pi);
+        float dYaw = std::remainder(b.yaw - a.yaw, kTwoPi);
+        res.yaw = a.yaw + dYaw * t;
+
+        res.pitch = a.pitch + (b.pitch - a.pitch) * t;
+        res.fovRad = a.fovRad + (b.fovRad - a.fovRad) * t;
+        res.nearZ = a.nearZ + (b.nearZ - a.nearZ) * t;
+        res.farZ = a.farZ + (b.farZ - a.farZ) * t;
+        res.updateTargetFromAngles();
+        return res;
+    }
+
+private:
+
     // --- Prepocet mezi uhly a cilem ---
-    // Verejne jen proto, ze je tak kod napsany; volaji je ostatni cleny.
-    // Hra je volat nepotrebuje - po konstruktoru, rotate, move i lookAtFrom
-    // uz jsou obe podoby v souladu.
 
     // cil a "nahoru" z polohy a uhlu yaw/pitch
     void updateTargetFromAngles() {
@@ -133,30 +126,6 @@ public:
         Vec4 dir = (target - position).normalized();
         pitch = std::asin(dir.y);
         yaw = std::atan2(dir.z, dir.x);
-    }
-
-    Camera& operator=(const Camera& other) = default;
-
-    // skryty friend nalezeny pres ADL - viz konvence interpolace ve Vec4.h.
-    // Kamera ma jen Lerp: interpoluje se pozice a uhly yaw/pitch, zadna
-    // orientacni baze se neslerpuje - drivejsi Slerp byl jen prejmenovany
-    // Lerp (dve jmena pro jedno chovani), takze zmizel.
-    friend Camera Lerp(const Camera& a, const Camera& b, float t) {
-        Camera res;
-        res.position = Lerp(a.position, b.position, t);
-
-        // yaw se točí dokola (atan2 skáče na hranici +-pi) -> interpolace po nejkratší
-        // cestě; jinak by kamera při přechodu hranice na jeden frame prosvištěla 2*pi
-        constexpr float kTwoPi = 6.283185307179586f;
-        float dYaw = std::remainder(b.yaw - a.yaw, kTwoPi);
-        res.yaw = a.yaw + dYaw * t;
-
-        res.pitch = a.pitch + (b.pitch - a.pitch) * t;
-        res.fovRad = a.fovRad + (b.fovRad - a.fovRad) * t;
-        res.nearZ = a.nearZ + (b.nearZ - a.nearZ) * t;
-        res.farZ = a.farZ + (b.farZ - a.farZ) * t;
-        res.updateTargetFromAngles();
-        return res;
     }
 };
 

@@ -114,17 +114,6 @@ namespace DeviceFailuresTest {
         }
     };
 
-}
-
-template<>
-struct GLibpp::Render::DeviceTraits<DeviceFailuresTest::FailingDevice> {
-    using GpuBuffer3D = std::vector<float>;
-    using GpuBuffer2D = std::vector<float>;
-    using GpuIndexBuffer = std::vector<uint32_t>;
-};
-
-namespace DeviceFailuresTest {
-
     class FailingDevice : public Render::DeviceBase<FailingDevice, FailingTarget> {
         template<typename D, typename T>
         friend class Render::DeviceBase;

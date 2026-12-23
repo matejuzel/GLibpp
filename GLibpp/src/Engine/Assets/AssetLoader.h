@@ -132,7 +132,6 @@ namespace GLibpp::Assets {
         // Mesh ze souboru modelu (.obj, .glmesh - viz ModelImporter). Tentyz
         // soubor vraci tentyz handle, takze zmena meshe pres
         // ResourceManager::meshGetDynamic se projevi u vsech, kdo ho pouzivaji.
-        // Mesh mezitim odebrany (meshRemove) se nacte znovu.
         MeshHandle mesh(std::string_view file)
         {
             return cached(m_meshes, resolve(file),
@@ -164,7 +163,7 @@ namespace GLibpp::Assets {
         static HandleT cached(std::map<std::filesystem::path, HandleT>& cache, const std::filesystem::path& path,
                               IsValid&& isValid, Load&& load)
         {
-            if (const auto it = cache.find(path); it != cache.end() && isValid(it->second)) return it->second;
+            if (const auto it = cache.find(path); it != cache.end()) return it->second;
             const HandleT handle = load(Core::pathToUtf8(path));
             if (isValid(handle)) cache.insert_or_assign(path, handle);
             return handle;

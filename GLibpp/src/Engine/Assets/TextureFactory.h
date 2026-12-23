@@ -1,8 +1,8 @@
 ﻿#pragma once
 
 #include "TextureData.h"
+#include "ValueNoise.h"
 
-#include <cmath>
 #include <cstdint>
 
 namespace GLibpp::Assets {
@@ -17,41 +17,6 @@ namespace GLibpp::Assets {
 
     namespace detail {
 
-        // deterministicky pseudonahodny float [0,1) z mrizkovych souradnic
-        inline float texHash(uint32_t x, uint32_t y, uint32_t seed) noexcept
-        {
-            uint32_t h = seed + x * 0x9E3779B1u + y * 0x85EBCA77u;
-            h ^= h >> 15; h *= 0x2545F491u;
-            h ^= h >> 13; h *= 0x9E3779B1u;
-            h ^= h >> 16;
-            return float(h >> 8) * (1.0f / 16777216.0f);
-        }
-
-        inline float texSmoothstep(float t) noexcept { return t * t * (3.0f - 2.0f * t); }
-
-        // hodnotovy sum s mrizkou wrapovanou na periodu -> bezesva dlazdice
-        inline float texValueNoise(float x, float y, uint32_t period, uint32_t seed) noexcept
-        {
-            const float fx = std::floor(x);
-            const float fy = std::floor(y);
-            const uint32_t ix = uint32_t(int32_t(fx)) % period;
-            const uint32_t iy = uint32_t(int32_t(fy)) % period;
-            const uint32_t jx = (ix + 1u) % period;
-            const uint32_t jy = (iy + 1u) % period;
-
-            const float tx = texSmoothstep(x - fx);
-            const float ty = texSmoothstep(y - fy);
-
-            const float n00 = texHash(ix, iy, seed);
-            const float n10 = texHash(jx, iy, seed);
-            const float n01 = texHash(ix, jy, seed);
-            const float n11 = texHash(jx, jy, seed);
-
-            const float a = n00 + (n10 - n00) * tx;
-            const float b = n01 + (n11 - n01) * tx;
-            return a + (b - a) * ty;
-        }
-
         // frakralni sum; perioda se s kazdou oktavou zdvojnasobi spolu
         // s frekvenci, takze dlazdicovatelnost zustava zachovana
         inline float texFractal(float u, float v, uint32_t basePeriod, uint32_t seed, int octaves) noexcept
@@ -59,8 +24,8 @@ namespace GLibpp::Assets {
             float sum = 0.0f, amp = 1.0f, norm = 0.0f;
             uint32_t period = basePeriod;
             for (int o = 0; o < octaves; ++o) {
-                sum += texValueNoise(u * float(period), v * float(period), period,
-                                     seed + uint32_t(o) * 101u) * amp;
+                sum += Math::valueNoise(u * float(period), v * float(period),
+                                        seed + uint32_t(o) * 101u, period) * amp;
                 norm += amp;
                 amp *= 0.5f;
                 period *= 2u;

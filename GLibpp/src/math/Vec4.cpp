@@ -40,11 +40,6 @@ Vec4 Vec4::normalize(const Vec4& v) {
     return Vec4(v.x / len, v.y / len, v.z / len, v.w / len);
 }
 
-float Vec4::dot(const Vec4& v) const
-{   
-    return Vec4::dot(*this, v);
-}
-
 Vec4 Vec4::cross(const Vec4& v) const
 {
     return Vec4::cross(*this, v);
@@ -62,40 +57,3 @@ Vec4 Vec4::operator-(const Vec4& o) const {
 Vec4 Vec4::operator*(float s) const {
     return Vec4(x * s, y * s, z * s, w * s);
 }
-
-
-std::string Vec4::toString() const
-{
-    std::ostringstream ss;
-    ss << std::fixed << std::setprecision(3);
-
-    float values[4] = { x, y, z, w };
-
-    // 1) Najdi nejdelší řetězec (včetně znaménka)
-    int maxWidth = 0;
-    for (int i = 0; i < 4; i++) {
-        std::ostringstream tmp;
-        tmp << std::fixed << std::setprecision(3)
-            << (values[i] >= 0 ? "+" : "")  // přidej + pro kladná čísla
-            << values[i];
-        int len = (int)tmp.str().length();
-        if (len > maxWidth)
-            maxWidth = len;
-    }
-
-    // 2) Vypiš zarovnaně
-    std::ostringstream out;
-    out << std::fixed << std::setprecision(3);
-
-    out << "[ ";
-    for (int i = 0; i < 4; i++) {
-        out << std::setw(maxWidth)
-            << (values[i] >= 0 ? "+" : "")  // stejné pravidlo při výpisu
-            << values[i];
-        if (i < 3) out << ", ";
-    }
-    out << " ]";
-
-    return out.str();
-}
-

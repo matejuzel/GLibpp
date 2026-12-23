@@ -10,7 +10,7 @@
 //
 // Otaceni (operator* s Vec4, toMatrix) i Slerp predpokladaji JEDNOTKOVY
 // kvaternion; nejednotkovy vektor zaroven otoci i natahne. Po mnoha
-// skladanich se delka rozjede - obcas normalize() (isNormalized to pozna).
+// skladanich se delka rozjede - obcas normalize().
 //
 // Globalni typ (ne v GLibpp::Math) zamerne. Obycejna hodnota, nic nehazi
 // ani nealokuje; smi se pouzivat z libovolneho vlakna.
@@ -92,12 +92,6 @@ struct Quaternion
         return Quaternion(x * inv, y * inv, z * inv, w * inv);
     }
 
-    // |delka^2 - 1| < eps
-    bool isNormalized(float eps = 1e-3f) const noexcept
-    {
-        return fabsf(lengthSquared() - 1.0f) < eps;
-    }
-
     // Skladani (Hamiltonuv soucin): (a * b) * v = a * (b * v) - nejdriv b,
     // pak a; stejne poradi jako u Mtx4. Nekomutuje.
     Quaternion operator*(const Quaternion& q) const
@@ -128,52 +122,9 @@ struct Quaternion
     }
 
 
-    /* // zatim nemame Vec3
-    Vec3 operator*(const Vec3& v) const noexcept
-    {
-        // q = (x, y, z, w)
-        Vec3 qv(x, y, z);
-
-        // t = 2 * cross(q.xyz, v)
-        Vec3 t = 2.0f * cross(qv, v);
-
-        // v' = v + w * t + cross(q.xyz, t)
-        return v + w * t + cross(qv, t);
-    }
-    */
-
-
     float length() const noexcept
     {
         return sqrtf(x * x + y * y + z * z + w * w);
-    }
-
-    float lengthSquared() const noexcept
-    {
-        return x * x + y * y + z * z + w * w;
-    }
-
-    // Opacne otoceni (inverze), objekt se nemeni. Skoro jednotkovy
-    // kvaternion (|delka^2 - 1| < 1e-3) jen konjuguje; jinak deli
-    // delkou^2; nulovy vrati jednotkovy.
-    Quaternion invert() const
-    {
-        // spočítáme |q|^2
-        float len2 = lengthSquared();
-
-        // pokud je quaternion téměř normalizovaný
-        if (fabs(len2 - 1.0f) < 1e-3f)
-        {
-            // rychlá inverze = konjugace
-            return Quaternion(-x, -y, -z, w);
-        }
-
-        // jinak bezpečná inverze
-        if (len2 == 0.0f)
-            return Quaternion(0, 0, 0, 1); // fallback
-
-        float inv = 1.0f / len2;
-        return Quaternion(-x * inv, -y * inv, -z * inv, w * inv);
     }
 
     // skryty friend nalezeny pres ADL - viz konvence interpolace ve Vec4.h
@@ -240,19 +191,10 @@ struct Quaternion
         return Quaternion(0, 0, sinf(h), cosf(h));
     }
 
-    // totez co FromAxisAngle (osa musi byt jednotkova)
-    static Quaternion RotationAroundAxis(const Vec4& axis, float angle) {
-        return FromAxisAngle(axis, angle);
-    }
-
     // Prida otoceni PO stavajicim: this = q * this, tedy otoceni ve
     // SVETOVYCH osach (rotateY otoci kolem svisle osy sveta, at je objekt
-    // natoceny jakkoli). Pozor, Mtx4::rotateX/Y/Z nasobi naopak zprava
+    // natoceny jakkoli). Pozor, Mtx4::rotateX/Y nasobi naopak zprava
     // (otoceni v lokalnich osach). Bez normalizace.
-    void rotate(const Quaternion& q) {
-        *this = q * (*this);
-    }
-
     void rotateX(float angle) {
         *this = RotationX(angle) * (*this);
     }
@@ -260,11 +202,6 @@ struct Quaternion
     void rotateY(float angle) {
         *this = RotationY(angle) * (*this);
     }
-
-    void rotateZ(float angle) {
-        *this = RotationZ(angle) * (*this);
-    }
-
 
     // Matice otoceni 4x4 (bez posunu, posledni radek 0 0 0 1); pro
     // jednotkovy kvaternion q plati toMatrix() * v == q * v.

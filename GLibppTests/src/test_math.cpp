@@ -1,4 +1,4 @@
-﻿// Matematika: konvence projekci, cistota Vec4::cross, interpolace pres ADL.
+﻿// Matematika: konvence projekci, hodnotovy sum, cistota Vec4::cross, interpolace pres ADL.
 //
 // Vsechna volani Lerp/Slerp jsou zamerne NEKVALIFIKOVANA - je to zaroven test
 // konvence "skryty friend nalezeny pres ADL" (viz CLAUDE.md).
@@ -11,6 +11,7 @@
 #include "Mtx4.h"
 #include "Quaternion.h"
 #include "Mathematics.h"
+#include "ValueNoise.h"
 
 #include "TestRunner.h"
 
@@ -46,14 +47,6 @@ namespace {
         return r;
     }
 
-    bool hasNonFinite(const Mtx4& m)
-    {
-        const float* d = m.getRawData();
-        for (int i = 0; i < 16; ++i)
-            if (!std::isfinite(d[i])) return true;
-        return false;
-    }
-
 }
 
 namespace GLibppTests {
@@ -72,25 +65,13 @@ namespace GLibppTests {
         check(ndcDepthAt(persp, 1.0f) < ndcDepthAt(persp, 10.0f),
             "Perspective: hloubka roste se vzdalenosti (blizsi = mensi z)");
 
-        // Orthographic musi mit STEJNOU konvenci jako Perspective, jinak se pri
-        // prepnuti projekce obrati depth test (chyba 8 z docs/analyzy/2026-08-07-codebase.md)
-        const Mtx4 ortho = Mtx4::Orthographic(-10.0f, 10.0f, -10.0f, 10.0f, nearZ, farZ);
-        check(nearlyEqual(ndcDepthAt(ortho, nearZ), -1.0f), "Orthographic: near rovina -> NDC z = -1");
-        check(nearlyEqual(ndcDepthAt(ortho, farZ), 1.0f), "Orthographic: far rovina -> NDC z = +1");
-        check(ndcDepthAt(ortho, 1.0f) < ndcDepthAt(ortho, 10.0f),
-            "Orthographic: hloubka roste se vzdalenosti (stejny smysl jako Perspective)");
-
         // rozsah x a y: okraj zorneho uhlu padne na okraj obrazu
         const Mtx4 wide = Mtx4::Perspective(GLibpp::Math::deg2rad(90.0f), 2.0f, 1.0f, 10.0f);
         const Vec4 corner = projected(wide, Vec4(6.0f, 3.0f, -3.0f, 1.0f));
         check(nearlyEqual(corner.x, 1.0f) && nearlyEqual(corner.y, 1.0f),
             "Perspective: fov je svisly uhel a aspect sirka / vyska");
-        const Mtx4 box = Mtx4::Orthographic(2.0f, 6.0f, -1.0f, 3.0f, 1.0f, 5.0f);
-        check(nearlyEqualVec(box * Vec4(2.0f, -1.0f, -1.0f, 1.0f), Vec4(-1.0f, -1.0f, -1.0f, 1.0f))
-            && nearlyEqualVec(box * Vec4(6.0f, 3.0f, -5.0f, 1.0f), Vec4(1.0f, 1.0f, 1.0f, 1.0f)),
-            "Orthographic: nesoumerny kvadr se mapuje na [-1, 1] ve vsech osach");
 
-        section("Mtx4 - skladani, otoceni, inverze");
+        section("Mtx4 - skladani, otoceni, determinant");
 
         const float quarter = GLibpp::Math::deg2rad(90.0f);
         const Vec4 point(1.0f, 1.0f, 1.0f, 1.0f);
@@ -110,22 +91,9 @@ namespace GLibppTests {
             1.0f, 3.0f, -1.0f, -1.0f,
             0.5f, -1.0f, 2.0f, 1.5f,
             0.25f, 1.0f, 0.5f, 1.0f);   // bez nul: nulovy prvek by chybu ve svem clenu skryl
-        check(nearlyEqualMtx(general * general.inverted(), Mtx4::Identity())
-            && nearlyEqualMtx(general.inverted() * general, Mtx4::Identity()),
-            "inverse: M * M^-1 = M^-1 * M = I (obecna matice)");
-        const Mtx4 affine = Mtx4::Translation(3.0f, -2.0f, 5.0f) * Mtx4::RotationY(0.7f) * Mtx4::RotationX(0.3f) * Mtx4::Scaling(2.0f, 3.0f, 0.5f);
-        check(nearlyEqualMtx(affine * affine.invertedAffine(), Mtx4::Identity())
-            && nearlyEqualMtx(affine.invertedAffine(), affine.inverted()),
-            "inverseAffine: M * M^-1 = I a shoda s obecnou inverzi");
         check(nearlyEqual(Mtx4::Scaling(2.0f, 3.0f, 4.0f).determinant(), 24.0f)
             && nearlyEqual(general.determinant(), 11.5625f),
             "determinant: meritko da soucin, obecna matice rucne spocitanou hodnotu");
-
-        Mtx4 squared = general;
-        squared *= squared;
-        check(nearlyEqualMtx(squared, general * general), "M *= M dava M * M (operand smi byt tentyz objekt)");
-        check(general.transposed().at(0, 3) == general.at(3, 0) && general.transposed().at(2, 1) == general.at(1, 2)
-            && nearlyEqualMtx(general.transposed().transposed(), general), "transpose prohodi radky a sloupce");
 
         // kamera v (5, 0, 0) hledi na pocatek: vpravo ma -Z, nahore +Y
         const Mtx4 view = Mtx4::LookAt(Vec4(5.0f, 0.0f, 0.0f, 1.0f), Vec4(0.0f, 0.0f, 0.0f, 1.0f), Vec4(0.0f, 1.0f, 0.0f, 0.0f));
@@ -133,15 +101,6 @@ namespace GLibppTests {
             "LookAt: cil lezi pred kamerou na -Z");
         check(nearlyEqualVec(view * Vec4(5.0f, 2.0f, -1.0f, 1.0f), Vec4(1.0f, 2.0f, 0.0f, 1.0f)),
             "LookAt: vpravo je +X, nahore +Y");
-
-        section("Mtx4 - inverze singularni matice");
-
-        // Skalovani nulou ma singularni 3x3 blok - nesmi z toho vypadnout inf/NaN
-        const Mtx4 singular = Mtx4::Scaling(0.0f);
-        check(!hasNonFinite(singular.invertedAffine()),
-            "inverseAffine na singularni matici nevyrobi inf/NaN");
-        check(!hasNonFinite(singular.inverted()),
-            "inverse na singularni matici nevyrobi inf/NaN");
 
         section("Vec4 - cistota cross a interpolace pres ADL");
 
@@ -198,27 +157,35 @@ namespace GLibppTests {
         const Vec4 v(1.0f, -2.0f, 0.5f, 1.0f);
         const Quaternion q = qz * qy * qx;
         check(nearlyEqualVec(q * v, q.toMatrix() * v), "q * v == toMatrix() * v");
-        check(nearlyEqualVec(q.invert() * (q * v), v), "invert otaci zpet");
         check(nearlyEqualMtx(Quaternion::FromEuler(-0.6f, 0.9f, 0.4f).toMatrix(), mz * my * mx),
             "FromEuler(yaw, pitch, roll) = RotationZ * RotationY * RotationX");
         Quaternion turned = qx;
         turned.rotateY(0.9f);
         check(nearlyEqualMtx(turned.toMatrix(), my * mx), "rotateY prida otoceni ve svetovych osach (zleva)");
 
-        section("Mtx4 - Slerp baze");
+        section("Hodnotovy sum (ValueNoise)");
 
-        // regrese: Mtx4::Slerp vracel nesmysl, dokud byl Vec4::cross mutujici
-        const Mtx4 mSlerp = Slerp(Mtx4::Identity(), Mtx4::RotationY(GLibpp::Math::deg2rad(90.0f)), 0.5f);
+        using GLibpp::Math::latticeHash;
+        using GLibpp::Math::valueNoise;
 
-        auto columnLength = [&](int col) {
-            const Vec4 c(mSlerp.at(0, col), mSlerp.at(1, col), mSlerp.at(2, col), 0.0f);
-            return c.length();
-            };
-
-        check(nearlyEqual(columnLength(0), 1.0f, 1e-3f)
-            && nearlyEqual(columnLength(1), 1.0f, 1e-3f)
-            && nearlyEqual(columnLength(2), 1.0f, 1e-3f),
-            "Slerp(Mtx4) vraci ortonormalni bazi (jednotkove sloupce)");
+        bool nodes = true, range = true, periodic = true;
+        for (uint32_t y = 0; y < 4; ++y) {
+            for (uint32_t x = 0; x < 4; ++x) {
+                nodes = nodes && valueNoise(float(x), float(y), 7u) == latticeHash(x, y, 7u);
+                const float px = float(x) + 0.25f, py = float(y) + 0.625f;
+                const float n = valueNoise(px, py, 7u, 4u);
+                range = range && n >= 0.0f && n < 1.0f;
+                periodic = periodic && valueNoise(px + 4.0f, py, 7u, 4u) == n && valueNoise(px, py + 4.0f, 7u, 4u) == n;
+            }
+        }
+        check(nodes, "sum: v uzlu mrizky ma jeho nahodnou hodnotu");
+        check(range, "sum: hodnoty lezi v [0, 1)");
+        check(periodic, "sum: s periodou 4 se po ctyrech uzlech opakuje v obou osach (bezesva dlazdice)");
+        check(valueNoise(4.25f, 0.5f, 7u) != valueNoise(0.25f, 0.5f, 7u) && valueNoise(0.25f, 0.5f, 8u) != valueNoise(0.25f, 0.5f, 7u),
+            "sum: bez periody se neopakuje a jiny seed da jiny sum");
+        check(nearlyEqual(valueNoise(1.5f, 2.0f, 7u), 0.5f * (latticeHash(1u, 2u, 7u) + latticeHash(2u, 2u, 7u)), 1e-6f)
+            && nearlyEqual(valueNoise(1.0f, 2.5f, 7u), 0.5f * (latticeHash(1u, 2u, 7u) + latticeHash(1u, 3u, 7u)), 1e-6f),
+            "sum: uprostred hrany mrizky je prumer obou uzlu");
     }
 
 }

@@ -3,6 +3,7 @@
 #include "MeshFactory.h"
 #include "MeshModifier.h"
 #include "Mathematics.h"
+#include "ValueNoise.h"
 
 namespace GLibpp::Geometry {
 
@@ -200,7 +201,7 @@ MeshData MeshFactory::CreateCylinder(float radius, float height, uint32_t segmen
 
     // --- Ring vertices ---
     for (uint32_t i = 0; i < segments; i++) {
-        float angle = (float)i / segments * 2.0f * 3.1415926535f;
+        float angle = (float)i / segments * 2.0f * static_cast<float>(GLibpp::Math::pi);
         float x = std::cos(angle) * radius;
         float z = std::sin(angle) * radius;
 
@@ -307,151 +308,7 @@ MeshData MeshFactory::CreateIcosphere(float radius, uint32_t subdivisions)
     return msh;
 }
 
-MeshData MeshFactory::CreateGrid(uint32_t size, float distort) 
-{
-    MeshData msh;
-
-    // mrizka potrebuje aspon 2x2 vrcholy. Pri size == 0 by "size - 1" v triangulaci
-    // podteklo (unsigned) na 4 miliardy iteraci a snedlo pamet; size == 1 nema quad.
-    if (size < 2) return msh;
-
-    // Simple grid in XY plane
-    msh.positions.reserve(size_t(size) * size); // size_t: uint32 by pretekl nad 65535
-
-    for (uint32_t y = 0; y < size; ++y) {
-        for (uint32_t x = 0; x < size; ++x) {
-            msh.positions.emplace_back(
-                static_cast<float>(x) + distort * (static_cast<float>(rand()) / RAND_MAX - 0.5f),
-                static_cast<float>(y) + distort * (static_cast<float>(rand()) / RAND_MAX - 0.5f),
-                0.f,
-                1.f
-            );
-        }
-    }
-
-    // Triangulate grid
-    for (uint32_t y = 0; y < size - 1; ++y) {
-        for (uint32_t x = 0; x < size - 1; ++x) {
-            uint32_t i0 = y * size + x;
-            uint32_t i1 = i0 + 1;
-            uint32_t i2 = i0 + size;
-            uint32_t i3 = i2 + 1;
-
-            // two triangles
-            msh.indices.push_back(i0);
-            msh.indices.push_back(i1);
-            msh.indices.push_back(i2);
-
-            msh.indices.push_back(i1);
-            msh.indices.push_back(i3);
-            msh.indices.push_back(i2);
-        }
-    }
-
-    return msh;
-}
-
-MeshData MeshFactory::CreateGridWave(uint32_t size, float waveHeight, float time, float speed) 
-{
-    MeshData msh;
-
-    // viz CreateGrid: size < 2 nema co triangulovat a size == 0 by podteklo
-    if (size < 2) return msh;
-
-    msh.positions.reserve(size_t(size) * size); // size_t: uint32 by pretekl nad 65535
-    msh.uvs.reserve(size_t(size) * size * 2);
-
-    // Střed mřížky
-    const float cx = (size - 1) * 0.5f;
-    const float cy = (size - 1) * 0.5f;
-
-    // Frekvence vlny (můžeš si upravit)
-    const float frequency = 1.0f;
-
-    // --- Generování vertexů ---
-    for (uint32_t y = 0; y < size; ++y) {
-        for (uint32_t x = 0; x < size; ++x) {
-
-            float dx = float(x) - cx;
-            float dy = float(y) - cy;
-
-            // Vzdálenost od středu
-            float dist = std::sqrt(dx * dx + dy * dy);
-
-            // Radiální vlna
-            float wave = std::sin(dist * frequency - time * speed);
-
-            msh.positions.emplace_back(
-                float(x),
-                float(y),
-                waveHeight * wave,
-                1.f
-            );
-
-            // texturovaci UV: mrizka mapuje texturu 1:1 pres celou plochu
-            msh.uvs.push_back(float(x) / float(size - 1));
-            msh.uvs.push_back(float(y) / float(size - 1));
-        }
-    }
-
-    // --- Triangulace mřížky ---
-    for (uint32_t y = 0; y < size - 1; ++y) {
-        for (uint32_t x = 0; x < size - 1; ++x) {
-            uint32_t i0 = y * size + x;
-            uint32_t i1 = i0 + 1;
-            uint32_t i2 = i0 + size;
-            uint32_t i3 = i2 + 1;
-
-            msh.indices.push_back(i0);
-            msh.indices.push_back(i1);
-            msh.indices.push_back(i2);
-
-            msh.indices.push_back(i1);
-            msh.indices.push_back(i3);
-            msh.indices.push_back(i2);
-        }
-    }
-    return msh;
-}
-
 namespace {
-
-    // ---- hodnotovy sum pro staticky teren ----
-    // Zamerne bez <random> a bez tabulek: deterministicky z (x, y, seed), takze
-    // stejny svet pri kazdem startu a zadny stav k udrzovani. Stejny princip
-    // jako LCG u rozeseti scenerie, jen hashovany po souradnicich.
-
-    inline float terrainHash(int32_t x, int32_t y, uint32_t seed) noexcept
-    {
-        uint32_t h = seed + uint32_t(x) * 0x9E3779B1u + uint32_t(y) * 0x85EBCA77u;
-        h ^= h >> 15; h *= 0x2545F491u;
-        h ^= h >> 13; h *= 0x9E3779B1u;
-        h ^= h >> 16;
-        return float(h >> 8) * (1.0f / 16777216.0f); // [0, 1)
-    }
-
-    inline float smoothstep01(float t) noexcept { return t * t * (3.0f - 2.0f * t); }
-
-    // bilinearni interpolace mrizky nahodnych hodnot, smoothstep vahami
-    // (hermitovska hrana - linearni vahy by delaly viditelne kosociverce)
-    inline float valueNoise(float x, float y, uint32_t seed) noexcept
-    {
-        const float fx = std::floor(x);
-        const float fy = std::floor(y);
-        const int32_t ix = int32_t(fx);
-        const int32_t iy = int32_t(fy);
-        const float tx = smoothstep01(x - fx);
-        const float ty = smoothstep01(y - fy);
-
-        const float n00 = terrainHash(ix, iy, seed);
-        const float n10 = terrainHash(ix + 1, iy, seed);
-        const float n01 = terrainHash(ix, iy + 1, seed);
-        const float n11 = terrainHash(ix + 1, iy + 1, seed);
-
-        const float a = n00 + (n10 - n00) * tx;
-        const float b = n01 + (n11 - n01) * tx;
-        return a + (b - a) * ty;
-    }
 
     // frakralni sum: oktavy s dvojnasobnou frekvenci a polovicni amplitudou;
     // normalizace souctem amplitud drzi vysledek v [0, 1)
@@ -459,7 +316,7 @@ namespace {
     {
         float sum = 0.0f, amp = 1.0f, norm = 0.0f, freq = 1.0f;
         for (int o = 0; o < octaves; ++o) {
-            sum += valueNoise(x * freq, y * freq, seed + uint32_t(o) * 101u) * amp;
+            sum += GLibpp::Math::valueNoise(x * freq, y * freq, seed + uint32_t(o) * 101u) * amp;
             norm += amp;
             amp *= 0.5f;
             freq *= 2.0f;
@@ -474,7 +331,8 @@ MeshData MeshFactory::CreateGridHeightmap(uint32_t size, float spacing, float am
 {
     MeshData msh;
 
-    // viz CreateGrid: size < 2 nema co triangulovat a size == 0 by podteklo
+    // mrizka potrebuje aspon 2x2 vrcholy. Pri size == 0 by "size - 1" v triangulaci
+    // podteklo (unsigned) na 4 miliardy iteraci a snedlo pamet; size == 1 nema quad.
     if (size < 2) return msh;
 
     msh.positions.reserve(size_t(size) * size); // size_t: uint32 by pretekl nad 65535
@@ -511,7 +369,7 @@ MeshData MeshFactory::CreateGridHeightmap(uint32_t size, float spacing, float am
         }
     }
 
-    // --- Triangulace mrizky (shodna s CreateGridWave) ---
+    // --- Triangulace mrizky ---
     for (uint32_t y = 0; y < size - 1; ++y) {
         for (uint32_t x = 0; x < size - 1; ++x) {
             uint32_t i0 = y * size + x;
@@ -531,27 +389,4 @@ MeshData MeshFactory::CreateGridHeightmap(uint32_t size, float spacing, float am
     return msh;
 }
 
-void MeshFactory::UpdateGridWave(MeshData& msh, uint32_t size, float waveHeight, float time, float speed)
-{
-    if (msh.positions.size() != size_t(size) * size) return;
-
-    const float cx = (size - 1) * 0.5f;
-    const float cy = (size - 1) * 0.5f;
-    const float frequency = 1.0f;
-
-    size_t i = 0;
-    for (uint32_t y = 0; y < size; ++y) {
-        for (uint32_t x = 0; x < size; ++x, ++i) {
-
-            float dx = float(x) - cx;
-            float dy = float(y) - cy;
-            float dist = std::sqrt(dx * dx + dy * dy);
-
-            msh.positions[i].z = waveHeight * std::sin(dist * frequency - time * speed);
-        }
-    }
 }
-
-}
-
-

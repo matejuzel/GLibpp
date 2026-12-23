@@ -916,18 +916,11 @@ namespace {
     void testHandles()
     {
         Stage s;
-        const MeshHandle first = s.add(MeshFactory::CreateCube(2.0f));
-
-        // Zastaraly handle: mesh se odebere a na jeho misto prijde jiny (stejny
-        // index, nova generace). Odebrani meshe, ktery uz zarizeni videlo, neni
-        // podporovany postup za behu (ResourceManager::meshRemove plati jen pred
-        // startem smycky a zarizeni se o nem nedozvi) - tady slouzi jen k tomu,
-        // aby vznikl handle se starou generaci. Hlida se kontrola generace
-        // v zarizeni na znovu obsazenem slotu.
-        s.resources.meshRemove(first);
         const MeshHandle second = s.add(MeshFactory::CreateIcosphere(1.3f, 1));
-        check(second.index == first.index && second.generation != first.generation,
-            "handly: predpoklad - novy mesh obsadil uvolneny slot s novou generaci");
+
+        // Handle na tentyz slot s jinou generaci (dnes ho vyrobi jen chyba,
+        // meshe se neodebiraji): zarizeni musi porovnat i generaci.
+        const MeshHandle first{ second.index, second.generation + 1u };
 
         auto untouched = [&]() {
             const Image img = s.grab();
@@ -937,7 +930,7 @@ namespace {
 
         s.clear();
         s.draw(first, atDistance6(), kOrange);
-        check(untouched(), "handly: handle se starou generaci na znovu obsazenem slotu nic nenakresli");
+        check(untouched(), "handly: handle s cizi generaci na obsazenem slotu nic nenakresli");
 
         s.draw(GLibpp::Assets::MESH_HANDLE_INVALID, atDistance6(), kOrange);
         s.draw(MeshHandle{ second.index + 50u, 0u }, atDistance6(), kOrange);

@@ -28,15 +28,6 @@ namespace GLibpp::Platform { class WindowWin32; }
 
 namespace GLibpp::Render {
 
-    // Typy bufferu backendu (traits). Oba backendy (i testovaci zarizeni)
-    // specializuji DeviceTraits<SvujDevice> s GpuBuffer3D, GpuBuffer2D a
-    // GpuIndexBuffer, ale NIKDO ty typy necte: DIB si z nich udela privatni
-    // aliasy, ktere nepouzije, CUDA pise CudaBuffer primo. Pozustatek;
-    // aliasy PositionBuffer / UVBuffer / IndexBuffer v DeviceBase byly
-    // odstraneny (Dokumentace-8), zbytek eviduje Engine-16.
-    template<typename Device>
-    struct DeviceTraits;
-
     /** CLASS DeviceBase
      * CRTP — Curiously Recurring Template Pattern (v podstate compile-time polymorfizmus)
      * Base trida definuje rozhrani, ktere kazdy backend "DerivedDevice" musi implementovat
@@ -286,7 +277,7 @@ namespace GLibpp::Render {
             static_cast<DerivedDevice*>(this)->meshRegisterImpl(h, mesh);
         }
 
-        // notifikace o zmene dat meshe (dynamicke meshe, napr. GridWave) - backend si obnovi svou kopii
+        // notifikace o zmene dat meshe (dynamicke meshe) - backend si obnovi svou kopii
         // pozic a UV. Indexy se menit nesmi a nekopiruji se; mesh s jinym poctem
         // vrcholu nez pri registraci se preskoci; UV jine delky nez 2 na vrchol
         // zustanou puvodni. Oboji zatim bez hlaseni (Chyba-26).

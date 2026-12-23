@@ -1,4 +1,5 @@
 ﻿#pragma once
+#include <bit>
 #include <iostream>
 
 #include "HostBackends.h"
@@ -23,8 +24,8 @@ Implementovat nekdy v budoucnu:
         Resenim je Origin Rebasing, ktery pravidelne posouva svet tak aby kamera byla co nejblize k originu.
 */
 
-// Ladici varianta GLibpp::Math::reciprocal pro sondu v App::initialize:
-// vypise odhad a chybu po kazde Newtonove iteraci. Patri sem, ne do enginu -
+// Sonda pro App::initialize: priblizne 1 / x bez deleni (odhad z bitu floatu
+// a Newtonovy iterace); vypise odhad a chybu po kazde Newtonove iteraci. Patri sem, ne do enginu -
 // pise na std::cout (presunuto z Mathematics.h, Dokumentace-8).
 inline float reciprocal_debug(float x, int steps, int magic = 0x7EF311C2)
 {

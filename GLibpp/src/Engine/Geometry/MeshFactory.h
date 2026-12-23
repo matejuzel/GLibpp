@@ -7,16 +7,16 @@ namespace GLibpp::Geometry {
 
 // Zakladni primitiva. Vsechna dodrzuji konvenci orientace z MeshData.h: uzavrena
 // telesa (krychle, koule, valec, icosan, icosphere) maji lic ven, ploche
-// utvary v rovine XY (quad, ram, trojuhelnik, mrizky, teren) licem k +Z.
+// utvary v rovine XY (quad, ram, trojuhelnik, teren) licem k +Z.
 // Hlida to test_meshfactory.cpp.
 //
-// Vsechny utvary jsou vystredene v pocatku (krome mrizek, ty zacinaji v
-// pocatku a rostou do +X, +Y), osa teles je Y. UV maji jen quad a mrizky
-// (CreateGridWave, CreateGridHeightmap); ostatni maji UV prazdne.
+// Vsechny utvary jsou vystredene v pocatku (krome terenu, ten zacina v
+// pocatku a roste do +X, +Y), osa teles je Y. UV maji jen quad a teren
+// (CreateGridHeightmap); ostatni maji UV prazdne.
 // Rozmery se nekontroluji: zaporny nebo nulovy rozmer da zrcadleny nebo
 // degenerovany mesh. Funkce alokuji (pri nedostatku pameti vyhodi) - patri
 // do pripravy assetu, ne do snimku. Volat smi kterekoli vlakno (sdileny
-// stav nemaji; CreateGrid s rozhozenim viz nize).
+// stav nemaji).
 class MeshFactory {
 
 public:
@@ -55,28 +55,8 @@ public:
 	// roste rychle (7 = 327 680). 0 = CreateIcosan.
 	static MeshData CreateIcosphere(float radius = 1.0f, uint32_t subdivisions = 1);
 
-	// Mrizka size x size vrcholu s rozestupem 1 v rovine XY od (0, 0) do
-	// (size-1, size-1), licem k +Z, bez UV. distort > 0 nahodne posune
-	// vrcholy v X a Y az o +-distort/2 - z rand() volajiciho vlakna (v MSVC
-	// CRT ma kazde vlakno svuj stav, nove zacina se seedem 1), takze
-	// vysledek zavisi na tom, kdo a kdy vola. size < 2 = prazdny mesh.
-	static MeshData CreateGrid(uint32_t size = 1, float distort = 0.0f);
-
-	// Mrizka jako CreateGrid (bez rozhozeni) s radialni vlnou ve vysce:
-	// z = waveHeight * sin(vzdalenost od stredu - time * speed). UV pokryva
-	// texturu jednou, ale v roste s +Y - proti CreateQuad je textura svisle
-	// prevracena. size < 2 = prazdny mesh.
-	static MeshData CreateGridWave(uint32_t size = 1, float waveHeight = 0.5f, float time = 0.0f, float speed = 1.0f);
-
-	// Prepocita na miste vysku vlny meshe z CreateGridWave, bez alokaci.
-	// size musi byt tataz jako pri vytvoreni; mesh s jinym poctem vrcholu
-	// nez size*size se tise nezmeni. Data sdileneho meshe meni jen
-	// vlastnik dat (u registrovaneho meshe render vlakno, viz
-	// ResourceManager::meshGetDynamic).
-	static void UpdateGridWave(MeshData& msh, uint32_t size, float waveHeight, float time, float speed);
-
 	// Staticky teren: frakralni (hodnotovy) sum do vysky mrizky. size*size
-	// vrcholu v mesh prostoru (x, y = plocha, z = vyska), 6*(size-1)^2 indexu a UV.
+	// vrcholu v mesh prostoru (x, y = plocha, z = vyska), 6*(size-1)^2 indexu a UV; licem k +Z, size < 2 = prazdny mesh.
 	//
 	// spacing = rozestup vrcholu ve svetovych jednotkach, takze ROZLISENI mrizky
 	// je nezavisle na jeji ROZLOZE (size-1)*spacing. To je podstatne: detail

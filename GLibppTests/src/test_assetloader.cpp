@@ -162,10 +162,6 @@ namespace {
         check(missing.find(utf8(dir / "b" / "data" / "sub" / "neni.obj")) != std::string::npos
             && broken.find(utf8(dir / "b" / "data" / "vadny.obj")) != std::string::npos && meshCount(resources) == 2,
             "nacitani: chybejici i vadny model hlasi celou cestu a nic nezaregistruji");
-
-        resources.meshRemove(m);
-        const Assets::MeshHandle again = loader.mesh("sub/m.obj");
-        check(resources.meshIsValid(again) && again != m, "nacitani: odebrany mesh se nacte znovu, stary handle se nevrati");
     }
 
     void testTexture(const fs::path& dir)

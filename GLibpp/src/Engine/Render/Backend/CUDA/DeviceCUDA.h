@@ -38,15 +38,6 @@ namespace GLibpp::Render {
     class DeviceCUDA;
     class DeviceTargetCUDA;
 
-    // Device traits - RAII device buffery (protejsek std::vector v DIB)
-    template<>
-    struct DeviceTraits<DeviceCUDA>
-    {
-        using GpuBuffer3D = CudaBuffer<float>;
-        using GpuBuffer2D = CudaBuffer<float>;
-        using GpuIndexBuffer = CudaBuffer<uint32_t>;
-    };
-
     namespace internal {
         using DeviceCUDABase = DeviceBase<DeviceCUDA, DeviceTargetCUDA>;
     };
@@ -795,7 +786,7 @@ namespace GLibpp::Render {
             registry.meshesDirty = true;
         }
 
-        // re-upload dat po mutaci kanonickeho meshe (dynamicke meshe - GridWave);
+        // re-upload dat po mutaci kanonickeho meshe (dynamicke meshe);
         // velikosti se menit nesmi - range je v polich pevne dany (jako DIB).
         // Aktualizuje se staging (host kopie zustava koherentni) a kdyz uz device
         // pole existuji, kopiruji se jen dotcene range (H2D z pageable pameti je

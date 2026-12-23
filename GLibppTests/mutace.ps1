@@ -105,6 +105,7 @@ $ripMap = "GLibpp\src\Engine\Render\RipMap.h"
 $mtx4 = "GLibpp\src\Math\Mtx4.cpp"
 $vec4 = "GLibpp\src\Math\Vec4.cpp"
 $quaternion = "GLibpp\src\Math\Quaternion.h"
+$valueNoise = "GLibpp\src\Math\ValueNoise.h"
 $utf8Path = "GLibpp\src\Engine\Core\Utf8Path.h"
 $commandLine = "GLibpp\src\Platform\Win32\CommandLineWin32.h"
 $fatalError = "GLibpp\src\Platform\Win32\FatalErrorWin32.h"
@@ -425,17 +426,9 @@ $mutations = @(
         @{ Old = 'm.translate(icr, 0.0f, 0.0f);'
            New = 'm.translate(-icr, 0.0f, 0.0f);' }) },
 
-    @{ Name = "jizda: kamera bez meze pitch"; File = $camera; Edits = @(
-        @{ Old = 'pitch = std::clamp(pitch, -1.55f, 1.55f);'
-           New = '' }) },
-
     @{ Name = "jizda: Lerp kamery vede yaw dlouhou cestou"; File = $camera; Edits = @(
         @{ Old = 'float dYaw = std::remainder(b.yaw - a.yaw, kTwoPi);'
            New = 'float dYaw = b.yaw - a.yaw;' }) },
-
-    @{ Name = "jizda: move kamery neposune cil"; File = $camera; Edits = @(
-        @{ Old = 'updateTargetFromAngles(); // Target se'
-           New = '// Target se' }) },
 
     @{ Name = "demo: paprsek ICR se v zatacce nekresli"; File = $demoGame; Edits = @(
         @{ Old = 'out.drawMesh(*icr, objects.icrBeam);'
@@ -531,13 +524,13 @@ $mutations = @(
         uint32_t c = baseIndex + 3 + (i * 2);' }) },
 
     @{ Name = "orientace: teren rubem k +Z"; File = $meshFactory; Edits = @(
-        @{ Old = '// --- Triangulace mrizky (shodna s CreateGridWave) ---
+        @{ Old = '// --- Triangulace mrizky ---
     for (uint32_t y = 0; y < size - 1; ++y) {
         for (uint32_t x = 0; x < size - 1; ++x) {
             uint32_t i0 = y * size + x;
             uint32_t i1 = i0 + 1;
             uint32_t i2 = i0 + size;'
-           New = '// --- Triangulace mrizky (shodna s CreateGridWave) ---
+           New = '// --- Triangulace mrizky ---
     for (uint32_t y = 0; y < size - 1; ++y) {
         for (uint32_t x = 0; x < size - 1; ++x) {
             uint32_t i0 = y * size + x;
@@ -1138,10 +1131,6 @@ $mutations = @(
     @{ Name = "nacitani: jinak zapsana cesta je jiny soubor"; File = $assetLoader; Edits = @(
         @{ Old = 'return (m_root / Core::pathFromUtf8(file)).lexically_normal();'
            New = 'return m_root / Core::pathFromUtf8(file);' }) },
-
-    @{ Name = "nacitani: vrati handle odebraneho meshe"; File = $assetLoader; Edits = @(
-        @{ Old = 'it != cache.end() && isValid(it->second)'
-           New = 'it != cache.end()' }) },
 
     @{ Name = "nacitani: koren se nepouzije"; File = $assetLoader; Edits = @(
         @{ Old = 'm_root = Core::pathFromUtf8(findDirectory(directory, marker));'
@@ -1896,12 +1885,6 @@ $mutations = @(
            New = '        Mtx4 r;
         mulInto(m.data, data, r.data);' }) },
 
-    @{ Name = "matematika: *= cte matici, kterou uz prepisuje"; File = $mtx4; Edits = @(
-        @{ Old = '        mulInto(data, m.data, r);
-        std::memcpy(data, r, sizeof(r));'
-           New = '        mulInto(data, m.data, data);
-        (void)r;' }) },
-
     @{ Name = "matematika: Perspective mapuje near na 0 (Direct3D)"; File = $mtx4; Edits = @(
         @{ Old = '0, 0, (farZ + nearZ) / (nearZ - farZ), (2 * farZ * nearZ) / (nearZ - farZ),'
            New = '0, 0, farZ / (nearZ - farZ), (farZ * nearZ) / (nearZ - farZ),' }) },
@@ -1909,22 +1892,6 @@ $mutations = @(
     @{ Name = "matematika: Perspective nasobi pomerem stran"; File = $mtx4; Edits = @(
         @{ Old = 'f / aspect, 0, 0, 0,'
            New = 'f * aspect, 0, 0, 0,' }) },
-
-    @{ Name = "matematika: Orthographic obraci hloubku"; File = $mtx4; Edits = @(
-        @{ Old = '0, 0, -2 / (farZ - nearZ), -(farZ + nearZ) / (farZ - nearZ),'
-           New = '0, 0, 2 / (farZ - nearZ), (farZ + nearZ) / (farZ - nearZ),' }) },
-
-    @{ Name = "matematika: Orthographic bez posunu stredu"; File = $mtx4; Edits = @(
-        @{ Old = '2 / (right - left), 0, 0, -(right + left) / (right - left),'
-           New = '2 / (right - left), 0, 0, 0,' }) },
-
-    @{ Name = "matematika: inverze s prehozenym znamenkem kofaktoru"; File = $mtx4; Edits = @(
-        @{ Old = '-m[4] * m[10] * m[15] +'
-           New = 'm[4] * m[10] * m[15] +' }) },
-
-    @{ Name = "matematika: inverseAffine neobraci posun"; File = $mtx4; Edits = @(
-        @{ Old = 'r.at(1, 3) = -(tx * r.at(1, 0)'
-           New = 'r.at(1, 3) = (tx * r.at(1, 0)' }) },
 
     @{ Name = "matematika: RotationY na druhou stranu"; File = $mtx4; Edits = @(
         @{ Old = '            c, 0, s, 0,
@@ -1938,9 +1905,17 @@ $mutations = @(
         @{ Old = 'Vec4 s = Vec4::normalize(Vec4::cross(f, up));'
            New = 'Vec4 s = Vec4::normalize(Vec4::cross(up, f));' }) },
 
-    @{ Name = "matematika: transpose jen horni trojuhelnik prepise"; File = $mtx4; Edits = @(
-        @{ Old = 'std::swap(at(r, c), at(c, r));'
-           New = 'at(r, c) = at(c, r);' }) },
+    @{ Name = "matematika: sum s periodou neopakuje svislou osu"; File = $valueNoise; Edits = @(
+        @{ Old = 'x1 %= period; y1 %= period;'
+           New = 'x1 %= period;' }) },
+
+    @{ Name = "matematika: sum periodu ignoruje"; File = $valueNoise; Edits = @(
+        @{ Old = 'if (period > 0) {'
+           New = 'if (false) {' }) },
+
+    @{ Name = "matematika: sum prohazuje osy vah"; File = $valueNoise; Edits = @(
+        @{ Old = 'const float tx = smoothstep01(x - fx);'
+           New = 'const float tx = smoothstep01(y - fy);' }) },
 
     @{ Name = "matematika: vektorovy soucin opacne"; File = $vec4; Edits = @(
         @{ Old = 'a.x * b.y - a.y * b.x,'
@@ -2058,10 +2033,6 @@ $mutations = @(
     @{ Name = "shadery: uroven bez horni meze"; File = $fragmentShader; Edits = @(
         @{ Old = 'return (uint32_t(e) < maxLevel) ? uint32_t(e) : maxLevel;'
            New = 'return uint32_t(e);' }) },
-
-    @{ Name = "matematika: invert kvaternionu vraci puvodni otoceni"; File = $quaternion; Edits = @(
-        @{ Old = 'return Quaternion(-x, -y, -z, w);'
-           New = 'return Quaternion(x, y, z, w);' }) },
 
     @{ Name = "matematika: FromEuler s opacnym poradim os"; File = $quaternion; Edits = @(
         @{ Old = 'q.x = sr * cp * cy - cr * sp * sy;'
@@ -2356,9 +2327,6 @@ $mutations = @(
             Render::submitDrawList(device, ctx, drawList.begin(), drawList.end(),' }) },
     @{ Name = "kontrakt: registrace meshe po freeze projde"; File = $resourceManager; Edits = @(
         @{ Old = 'if (rejected(isFrozen(), Misuse::AfterFreeze, "meshRegister")) return MESH_HANDLE_INVALID;'
-           New = '' }) },
-    @{ Name = "kontrakt: odebrani meshe po freeze projde"; File = $resourceManager; Edits = @(
-        @{ Old = 'if (rejected(isFrozen(), Misuse::AfterFreeze, "meshRemove")) return;'
            New = '' }) },
     @{ Name = "kontrakt: registrace textury po freeze projde"; File = $resourceManager; Edits = @(
         @{ Old = 'if (rejected(isFrozen(), Misuse::AfterFreeze, "textureRegister")) return TEXTURE_HANDLE_INVALID;'

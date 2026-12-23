@@ -11,7 +11,7 @@
 //   interpolace otoceni kola pres hranici 0 / 2 pi; leva kola jsou z kamery
 //   za autem vlevo a kladny rejd zataci doleva, vnitrni kolo se natoci vic
 //   a odvali min (Chyba-24).
-// - Camera: lookAtFrom, mez pitch, move ve svetovych osach, Lerp yaw po
+// - Camera: lookAtFrom, Lerp yaw po
 //   nejkratsi ceste pres hranici +-pi.
 //
 // Volani Lerp/Slerp jsou zamerne nekvalifikovana (konvence ADL).
@@ -392,27 +392,6 @@ namespace {
             "Camera::lookAtFrom: cil lezi presne ve smeru pohledu");
         check(nearVec(toView(cam, Vec4(1.0f, 3.0f, 3.0f, 1.0f)), 0.0f, 1.0f, 0.0f),
             "Camera::lookAtFrom: nahoru ze svisle osy sveta");
-
-        // pitch se omezi na +-1,55: kamera se diva pod uhlem 1,55 nad vodorovnou
-        Camera up = cam;
-        up.rotate(0.0f, 5.0f);
-        check(nearVec(toView(up, Vec4(1.0f, 2.0f + std::sin(1.55f), 3.0f + std::cos(1.55f), 1.0f)), 0.0f, 0.0f, -1.0f, 1e-3f),
-            "Camera::rotate: pitch nahoru se omezi na 1,55");
-        Camera down = cam;
-        down.rotate(0.0f, -5.0f);
-        check(nearVec(toView(down, Vec4(1.0f, 2.0f - std::sin(1.55f), 3.0f + std::cos(1.55f), 1.0f)), 0.0f, 0.0f, -1.0f, 1e-3f),
-            "Camera::rotate: pitch dolu se omezi na -1,55");
-
-        // yaw se meri od +X k +Z: otoceni o +pi/2 z pohledu na +Z da pohled na -X
-        Camera turned = cam;
-        turned.rotate(kPi * 0.5f, 0.0f);
-        check(nearVec(toView(turned, Vec4(-4.0f, 2.0f, 3.0f, 1.0f)), 0.0f, 0.0f, -5.0f, 1e-3f),
-            "Camera::rotate: kladny yaw otaci od +X k +Z (z +Z na -X)");
-
-        Camera moved = cam;
-        moved.move(Vec4(2.0f, 0.0f, 0.0f, 0.0f));
-        check(nearlyEqual(moved.position.x, 3.0f) && nearVec(toView(moved, Vec4(3.0f, 2.0f, 8.0f, 1.0f)), 0.0f, 0.0f, -5.0f),
-            "Camera::move: posun ve svetovych osach, smer pohledu se nemeni");
 
         // Lerp: yaw pres hranici +-pi po nejkratsi ceste (pres pi, ne pres 0)
         Camera a, b;
