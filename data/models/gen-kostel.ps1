@@ -9,6 +9,11 @@
 
 param([string]$Out = "kostel.obj")
 
+# POZOR na typy: zaporne cislo v argumentu (AddBox -3.4 ...) preda PowerShell jako
+# text a soucet dvou takovych selze - stred pak vysel 0 a spice veze i cepicky
+# rohovych piliru se natahly k z = 0. Proto maji parametry [double] a chyba skript zastavi.
+$ErrorActionPreference = "Stop"
+
 $inv = [System.Globalization.CultureInfo]::InvariantCulture
 $verts = New-Object System.Collections.Generic.List[string]
 $faces = New-Object System.Collections.Generic.List[string]
@@ -27,7 +32,7 @@ function AddF([int[]]$idx) {
 function AddGroup($name) { $faces.Add("g $name") | Out-Null }
 
 # ---- kvadr ----
-function AddBox($x0, $y0, $z0, $x1, $y1, $z1) {
+function AddBox([double]$x0, [double]$y0, [double]$z0, [double]$x1, [double]$y1, [double]$z1) {
     $i1 = AddV $x0 $y0 $z0
     $i2 = AddV $x1 $y0 $z0
     $i3 = AddV $x1 $y0 $z1
@@ -49,7 +54,7 @@ function AddBox($x0, $y0, $z0, $x1, $y1, $z1) {
 # POZOR: pudorys se zadava jako (x0, z0, x1, z1) - stejne jako AddPyramid.
 # Prvni verze mela (x0, x1, z0, z1) a call sity to prohodily (x vyslo
 # -15.8..7 misto symetrickeho) - jednotny order je proti tomu obrana.
-function AddGableZ($x0, $z0, $x1, $z1, $yEave, $yRidge) {
+function AddGableZ([double]$x0, [double]$z0, [double]$x1, [double]$z1, [double]$yEave, [double]$yRidge) {
     $xc = ($x0 + $x1) * 0.5
     $i1 = AddV $x0 $yEave $z0
     $i2 = AddV $x1 $yEave $z0
@@ -67,7 +72,7 @@ function AddGableZ($x0, $z0, $x1, $z1, $yEave, $yRidge) {
 
 # ---- sedlova strecha, hreben podel X (transept) ----
 # pudorys opet (x0, z0, x1, z1)
-function AddGableX($x0, $z0, $x1, $z1, $yEave, $yRidge) {
+function AddGableX([double]$x0, [double]$z0, [double]$x1, [double]$z1, [double]$yEave, [double]$yRidge) {
     $zc = ($z0 + $z1) * 0.5
     $i1 = AddV $x0 $yEave $z0
     $i2 = AddV $x0 $yEave $z1
@@ -84,7 +89,7 @@ function AddGableX($x0, $z0, $x1, $z1, $yEave, $yRidge) {
 }
 
 # ---- jehlan (spice vezi, kryci cepicky piliru) ----
-function AddPyramid($x0, $z0, $x1, $z1, $yBase, $yApex) {
+function AddPyramid([double]$x0, [double]$z0, [double]$x1, [double]$z1, [double]$yBase, [double]$yApex) {
     $cx = ($x0 + $x1) * 0.5
     $cz = ($z0 + $z1) * 0.5
     $i1 = AddV $x0 $yBase $z0
@@ -101,7 +106,7 @@ function AddPyramid($x0, $z0, $x1, $z1, $yBase, $yApex) {
 }
 
 # ---- apsida: pulvalec + pulkuzelova strecha, vyklenuta k +z ----
-function AddApse($radius, $zc, $y0, $y1, $yApex, $segments) {
+function AddApse([double]$radius, [double]$zc, [double]$y0, [double]$y1, [double]$yApex, [int]$segments) {
     $bottom = @()
     $top = @()
     for ($i = 0; $i -le $segments; $i++) {
