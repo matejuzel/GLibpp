@@ -122,8 +122,94 @@ $logWriter = "GLibpp\src\Engine\Core\LogWriter.h"
 $keymapWin32 = "GLibpp\src\Platform\Win32\Input\KeymapWin32.h"
 $contract = "GLibpp\src\Engine\Core\Contract.h"
 $resourceManager = "GLibpp\src\Engine\Assets\ResourceManager.h"
+$staticSet = "GLibpp\src\Engine\Assets\StaticSet.h"
 
 $mutations = @(
+    @{ Name = "sada: obalka bunky jen z prvniho objektu"; File = $staticSet; Edits = @(
+        @{ Old = 'for (size_t i = first + 1; i < last; ++i) grow(box, entries[i].world.min, entries[i].world.max);'
+           New = '' }) },
+
+    @{ Name = "sada: obalka objektu bez jeho transformace"; File = $staticSet; Edits = @(
+        @{ Old = 'const Vec4 p = model * Vec4('
+           New = 'const Vec4 p = Vec4(' }) },
+
+    @{ Name = "sada: objekt s neplatnou polohou se zahazuje s bunkou"; File = $staticSet; Edits = @(
+        @{ Old = 'if (!std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z) || p.w != 1.0f) return {};'
+           New = '' }) },
+
+    @{ Name = "sada: neafinni model se pocita do obalky"; File = $staticSet; Edits = @(
+        @{ Old = ' || p.w != 1.0f) return {};'
+           New = ') return {};' }) },
+
+    @{ Name = "sada: sada se nerozdeli na bunky"; File = $staticSet; Edits = @(
+        @{ Old = 'if (last - first <= target) {'
+           New = 'if (last - first <= entries.size()) {' }) },
+
+    @{ Name = "sada: bunky se deli bez ohledu na polohu"; File = $staticSet; Edits = @(
+        @{ Old = 'return ca != cb ? ca < cb : a.source < b.source;'
+           New = '(void)ca; (void)cb; return a.source < b.source;' }) },
+
+    @{ Name = "sada: mesh a material se do useku neseskupi"; File = $staticSet; Edits = @(
+        @{ Old = 'return std::tie(a.run, a.cell, a.source) < std::tie(b.run, b.cell, b.source);'
+           New = 'return std::tie(a.cell, a.source) < std::tie(b.cell, b.source);' }) },
+
+    @{ Name = "sada: material neni soucasti useku"; File = $staticSet; Edits = @(
+        @{ Old = 'in.material.index, in.material.generation);'
+           New = '0u, 0u);' }) },
+
+    @{ Name = "sada: nejdelsi usek se nepocita"; File = $staticSet; Edits = @(
+        @{ Old = 'set.largestRun = (std::max)(set.largestRun, ++inRun);'
+           New = '++inRun;' }) },
+
+    @{ Name = "sada: instance bez meshe se nevynecha"; File = $staticSet; Edits = @(
+        @{ Old = 'if (in.mesh == MESH_HANDLE_INVALID) continue;'
+           New = '' }) },
+
+    @{ Name = "sada: viditelnost bunek je obracena"; File = $submit; Edits = @(
+        @{ Old = 'visible[c] = !Geometry::boundsOutsideClip(viewProjection, set.cells[c]);'
+           New = 'visible[c] = Geometry::boundsOutsideClip(viewProjection, set.cells[c]);' }) },
+
+    @{ Name = "sada: objekty viditelne bunky se neorezavaji"; File = $submit; Edits = @(
+        @{ Old = 'if (Geometry::boundsOutsideClip(viewProjection * item->model, bounds)) continue;'
+           New = '' }) },
+
+    @{ Name = "sada: usek kresli materialem predchoziho"; File = $submit; Edits = @(
+        @{ Old = 'bindMaterial(material);
+                    // kdy se nesmi davkovat'
+           New = '// kdy se nesmi davkovat' }) },
+
+    @{ Name = "sada: davkuje se i bez hloubky a dratene modely"; File = $submit; Edits = @(
+        @{ Old = 'const bool single = material.wireframe || ctx.depthbufferHandle == TARGET_INVALID || arenaCapacity == 0;'
+           New = 'const bool single = arenaCapacity == 0;' }) },
+
+    @{ Name = "sada: plna arena zahodi zbytek davky"; File = $submit; Edits = @(
+        @{ Old = 'if (count == arenaCapacity) { sendBatch(run.mesh, arena, count); count = 0; }'
+           New = 'if (count == arenaCapacity) count = 0;' }) },
+
+    @{ Name = "sada: pripravena arena se nepouzije"; File = $submit; Edits = @(
+        @{ Old = 'const bool ownArena = state.staticArenaCapacity > batchArenaCapacity;'
+           New = 'const bool ownArena = false;' }) },
+
+    @{ Name = "sada: cizi handle sady se nenahlasi"; File = $submit; Edits = @(
+        @{ Old = 'else if (!(set == Assets::STATIC_SET_HANDLE_INVALID)) r.misuse(SubmitMisuse::UnknownStaticSet, set);'
+           New = '' }) },
+
+    @{ Name = "sada: snimek nepripravi arenu pro sady"; File = $framePipeline; Edits = @(
+        @{ Old = 'submitState.reserveStaticArena(resources.staticSetLargestRun());'
+           New = '' }) },
+
+    @{ Name = "sada: registrace nekontroluje mesh a material"; File = $resourceManager; Edits = @(
+        @{ Old = 'if (rejected(!valid, Misuse::InvalidStaticInstance, "staticSetRegister")) return STATIC_SET_HANDLE_INVALID;'
+           New = '(void)valid;' }) },
+
+    @{ Name = "sada: registrace jde i po freeze"; File = $resourceManager; Edits = @(
+        @{ Old = 'if (rejected(isFrozen(), Misuse::AfterFreeze, "staticSetRegister")) return STATIC_SET_HANDLE_INVALID;'
+           New = '' }) },
+
+    @{ Name = "sada: zmena zapeceneho meshe se nehlasi"; File = $resourceManager; Edits = @(
+        @{ Old = '(void)rejected(h.index < meshInStaticSet.size() && meshInStaticSet[h.index] != 0, Misuse::BakedMeshChanged, "meshGetDynamic");'
+           New = '' }) },
+
     @{ Name = "simulace: publikuje se obraz s casem posledniho pouziti snimku"; File = $logicSnapshot; Edits = @(
         @{ Old = "    out.tickTime = tickTime;`n`n    if constexpr"
            New = "    if constexpr" }) },
@@ -251,11 +337,9 @@ $mutations = @(
            New = 'batchArena[count++] = { draw.model, head.color };' }) },
 
     @{ Name = "draw list: po davce se pokracuje hned za jejim prvnim commandem"; File = $submit; Edits = @(
-        @{ Old = 'device.drawMeshBatch(ctx, head.mesh, batchArena, static_cast<uint32_t>(count), false);
-
+        @{ Old = 'sendBatch(head.mesh, batchArena, count);
                 return it;'
-           New = 'device.drawMeshBatch(ctx, head.mesh, batchArena, static_cast<uint32_t>(count), false);
-
+           New = 'sendBatch(head.mesh, batchArena, count);
                 return first + 1;' }) },
 
     @{ Name = "draw list: davka neresi velikost areny"; File = $submit; Edits = @(
@@ -289,11 +373,11 @@ $mutations = @(
     @{ Name = "material: navaze se jen pri zmene handlu"; File = $submit; Edits = @(
         @{ Old = 'bool debugTint = false;'
            New = 'bool debugTint = false; Assets::MaterialHandle lastBound{ 12345, 0 };' },
-        @{ Old = 'bindMaterial(material);'
+        @{ Old = "bindMaterial(material);`n`n"
            New = 'if (!(head.material == lastBound)) { lastBound = head.material; bindMaterial(material); }' }) },
 
     @{ Name = "material: drat a kresleni bez hloubky material nenavazou"; File = $submit; Edits = @(
-        @{ Old = 'bindMaterial(material);'
+        @{ Old = "bindMaterial(material);`n`n"
            New = 'if (!material.wireframe && ctx.depthbufferHandle != TARGET_INVALID) bindMaterial(material);' }) },
 
     @{ Name = "material: teren dema se kresli Lambertem"; File = $demoGame; Edits = @(
@@ -490,26 +574,17 @@ $mutations = @(
            New = '&& requires(Game& game,
                     DrawList& out,' }) },
 
-    @{ Name = "demo: sloupy se nekresli"; File = $demoGame; Edits = @(
-        @{ Old = 'for (const MeshInstance& column : objects.columns)
-            out.drawMesh(Mtx4::Identity(), column);'
+    @{ Name = "demo: stojici objekty se nekresli"; File = $demoGame; Edits = @(
+        @{ Old = 'out.drawStatic(objects.staticObjects);'
            New = '' }) },
 
-    @{ Name = "demo: scenerie strida meshe (nic se neslouci)"; File = $demoGame; Edits = @(
-        @{ Old = 'const bool ball = i < (world.sceneryCount / 3);'
-           New = 'const bool ball = i % 3 == 0;' }) },
+    @{ Name = "demo: kostel v zapecene sade chybi"; File = $demoGame; Edits = @(
+        @{ Old = 'staticObjects.push_back(MeshInstance{ churchMesh,'
+           New = '(void)(MeshInstance{ churchMesh,' }) },
 
-    @{ Name = "demo: kapacita draw listu nepocita se scenerii"; File = $demoGame; Edits = @(
-        @{ Old = 'return kDrawListBaseCommands + objects.columns.size() + objects.scenery.size();'
-           New = 'return kDrawListBaseCommands + objects.columns.size();' }) },
-
-    @{ Name = "demo: kapacita draw listu podhodnoti zaklad snimku"; File = $demoGame; Edits = @(
-        @{ Old = 'static constexpr size_t kDrawListBaseCommands = 128;'
-           New = 'static constexpr size_t kDrawListBaseCommands = 8;' }) },
-
-    @{ Name = "demo: kapacita draw listu podle vychoziho meritka, ne skutecneho"; File = $demoGame; Edits = @(
-        @{ Old = 'return kDrawListBaseCommands + objects.columns.size() + objects.scenery.size();'
-           New = 'const WorldParams d = WorldParams::ForScale(WorldParams::kScaleDefault); return kDrawListBaseCommands + d.columnCount + d.sceneryCount;' }) },
+    @{ Name = "demo: kapacita draw listu podhodnoti snimek"; File = $demoGame; Edits = @(
+        @{ Old = 'static constexpr size_t kDrawListCommands = 128;'
+           New = 'static constexpr size_t kDrawListCommands = 8;' }) },
 
     @{ Name = "demo: projekce ma pevny pomer stran"; File = $demoGame; Edits = @(
         @{ Old = 'frame.viewport.computeAspectRatio()'
@@ -1581,8 +1656,8 @@ $mutations = @(
            New = 'if (c.w != 0.0f && c.z / c.w > 1.0f) ++outside[5];' }) },
 
     @{ Name = "odrezani: pohled se bere jednou pro cely seznam"; File = $submit; Edits = @(
-        @{ Old = 'const Mtx4 viewProjection = ctx.getViewProjection();'
-           New = 'static const Mtx4 viewProjection = ctx.getViewProjection();' }) },
+        @{ Old = "const Mtx4 viewProjection = ctx.getViewProjection();`n                const Assets::Material&"
+           New = "static const Mtx4 viewProjection = ctx.getViewProjection();`n                const Assets::Material&" }) },
 
     @{ Name = "odrezani: staci jeden roh mimo"; File = $bounds; Edits = @(
         @{ Old = 'for (int n : outside) if (n == 8) return true;'

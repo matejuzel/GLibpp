@@ -219,25 +219,30 @@ namespace {
             "demo: panel hloubky pouziva texturu zachycene hloubky a shader capture panelu z nastaveni");
         check(materialOf(r.fbPanelFrame).wireframe && !mirror.wireframe && !terrain.wireframe,
             "demo: ram zrcadla je drateny, panely a teren plne");
-        const Assets::Material column = materialOf(r.columns[0]);
-        check(column.shader == Assets::FragmentShaderId::Lambert && !column.wireframe,
-            "demo: sloupy se kresli plne osvetlenym Lambertem");
-
-        // objekty: kolik jich zada meritko sveta, vsechny s meshem z uloziste a
-        // tentyz mesh za sebou (jinak by se neslucovaly do davek)
-        check(r.columns.size() == game.world.columnCount && r.scenery.size() == game.world.sceneryCount && !r.scenery.empty(),
-            "demo: sloupu a objektu scenerie je podle meritka sveta");
         bool drawable = true;
         for (const Assets::MeshInstance& i : { r.gridWave, r.carBody, r.wheel, r.icosphere, r.icrBeam, r.texPanel,
-                                               r.fbPanel, r.depthPanel, r.fbPanelFrame, r.church })
+                                               r.fbPanel, r.depthPanel, r.fbPanelFrame })
             drawable = drawable && resources.meshIsValid(i.mesh);
-        for (const auto* group : { &r.columns, &r.scenery }) {
-            for (const Assets::MeshInstance& i : *group) drawable = drawable && resources.meshIsValid(i.mesh);
-        }
         check(drawable, "demo: kazdy objekt ma mesh z uloziste");
-        size_t changes = 0;
-        for (size_t i = 1; i < r.scenery.size(); ++i) changes += r.scenery[i].mesh == r.scenery[i - 1].mesh ? 0 : 1;
-        check(changes == 1, "demo: scenerie jsou dva souvisle bloky tehoz meshe");
+
+        // stojici objekty: kolik jich zada meritko sveta, podle meshe
+        check(resources.staticSetIsValid(r.staticObjects), "demo: sloupy, kostel a scenerie jsou zapecena sada");
+        if (!resources.staticSetIsValid(r.staticObjects)) return;
+        const Assets::StaticSet& set = resources.staticSetGet(r.staticObjects);
+        const Assets::MeshHandle columnMesh = loader.mesh("models/sloup.obj"), churchMesh = loader.mesh("models/kostel.obj");
+        size_t columns = 0, churches = 0, others = 0;
+        bool plain = true;
+        for (const Assets::StaticSet::Run& run : set.runs) {
+            size_t n = 0;
+            for (uint32_t p = 0; p < run.partCount; ++p) n += set.parts[run.firstPart + p].count;
+            (run.mesh == columnMesh ? columns : (run.mesh == churchMesh ? churches : others)) += n;
+            const Assets::Material material = resources.materialGet(run.material);
+            plain = plain && material.shader == Assets::FragmentShaderId::Lambert && !material.wireframe;
+        }
+        check(columns == game.world.columnCount && churches == 1 && others == game.world.sceneryCount && others > 0,
+            "demo: sloupu a objektu scenerie je podle meritka sveta, kostel jeden");
+        check(plain, "demo: stojici objekty se kresli plne osvetlenym Lambertem");
+        check(set.runs.size() == 4, "demo: stojici objekty jsou ctyri davky - sloupy, kostel, koule a kvadry");
 
         const size_t before = meshCount(resources);
         (void)loader.mesh("models/sloup.obj");

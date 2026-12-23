@@ -52,6 +52,7 @@ namespace GLibpp::Render {
             CopyColor,
             CopyDepthGray,
             SetLight,
+            DrawStatic,
             Count // pocet druhu - neni to command
         };
 
@@ -70,6 +71,8 @@ namespace GLibpp::Render {
         struct TexturePayload  { Assets::TextureHandle texture; };        // CopyColor i CopyDepthGray
         struct LightPayload    { float x, y, z, ambient; };               // SetLight: smer KE svetlu ve svete + ambient
 
+        struct StaticSetPayload { Assets::StaticSetHandle set; };         // DrawStatic
+
         Kind kind = Kind::DrawMesh;
         union {
             DrawMeshPayload drawMesh{}; // NSDMI -> union ma default ctor (pole v DrawListu)
@@ -81,6 +84,7 @@ namespace GLibpp::Render {
             FlagPayload     flag;
             TexturePayload  texture;
             LightPayload    light;
+            StaticSetPayload staticSet;
         };
     };
 
@@ -147,6 +151,16 @@ namespace GLibpp::Render {
         void drawMesh(const Mtx4& world, const Assets::MeshInstance& instance) {
             if (Command* c = push(Kind::DrawMesh))
                 c->drawMesh = { world * instance.localTransform, instance.mesh, instance.material, instance.color };
+        }
+
+        // Nakresli zapecenou sadu nemennych objektu
+        // (ResourceManager::staticSetRegister) - jeden command bez ohledu na
+        // pocet objektu. Obraz je stejny, jako by hra kreslila kazdy objekt
+        // sady pres drawMesh, jen v poradi, ktere sada nezarucuje: u plnych
+        // modelu s hloubkou na nem nezalezi. STATIC_SET_HANDLE_INVALID se
+        // tise preskoci.
+        void drawStatic(Assets::StaticSetHandle set) {
+            if (Command* c = push(Kind::DrawStatic)) c->staticSet = { set };
         }
 
         // Tri barevne osy jednotkove delky v prostoru world (X, Y, Z z pocatku).

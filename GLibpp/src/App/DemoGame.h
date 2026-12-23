@@ -74,9 +74,9 @@ struct DemoGame {
     using Camera = GLibpp::Geometry::Camera;
     using MeshFactory = GLibpp::Geometry::MeshFactory;
 
-    // Commandu bez sloupu a scenerie: zakladni scena jich emituje ~40,
-    // zbytek je rezerva.
-    static constexpr size_t kDrawListBaseCommands = 128;
+    // Commandu jednoho snimku: scena jich emituje ~40, zbytek je rezerva. Na
+    // velikosti sveta nezavisi, sloupy a scenerie jsou jeden command.
+    static constexpr size_t kDrawListCommands = 128;
 
     // ---- svet a kamera (plni App z configu) ----
 
@@ -113,13 +113,10 @@ struct DemoGame {
         MeshInstance fbPanel;        // zrcadlo a vizualizace hloubky, jedou s autem
         MeshInstance depthPanel;
         MeshInstance fbPanelFrame;   // drateny ram zrcadla, sdili jeho localTransform
-        MeshInstance church;         // kostel u vozovky, pozice v localTransform
 
-        // Staticka scenerie, pozice v localTransform (world je Identity):
-        // alej sloupu a rozesete koule a kvadry. Poradi = poradi kresleni;
-        // tentyz mesh za sebou, at se slucuje do davek.
-        std::vector<MeshInstance> columns;
-        std::vector<MeshInstance> scenery;
+        // Vse, co stoji na miste po cely beh: alej sloupu, kostel a rozesete
+        // koule a kvadry. Zapecena sada - jeden command a orez po skupinach.
+        GLibpp::Assets::StaticSetHandle staticObjects = GLibpp::Assets::STATIC_SET_HANDLE_INVALID;
 
         // capture textury: na konci framu se do nich kopiruje hotovy framebuffer
         // a grayscale vizualizace hloubky (commandy CopyColor a CopyDepthGray);
@@ -130,13 +127,8 @@ struct DemoGame {
     };
     Objects objects;
 
-    // Kapacita draw listu (DrawListSource.h): zaklad + sloupy + scenerie,
-    // ktere hra opravdu ma - kazda instance je jeden command. Vola se jednou
-    // pri startu vykreslovani, az po setup; objekty se pak uz nemeni.
-    size_t drawListCapacity() const
-    {
-        return kDrawListBaseCommands + objects.columns.size() + objects.scenery.size();
-    }
+    // Kapacita draw listu (DrawListSource.h).
+    size_t drawListCapacity() const { return kDrawListCommands; }
 
     // Jednou pred startem vykreslovani: pocatecni kamera a registrace assetu
     // dema do uloziste (po navratu se uloziste zmrazi). Objekty a jejich
@@ -146,6 +138,7 @@ struct DemoGame {
         GLibpp::Assets::ResourceManager& resources = context.resources;
 
         objects = {};
+        std::vector<MeshInstance> staticObjects;   // na konci setup se zapecou do sady
         scene.camera = demoCamera(cameraFovDeg);
         scene.camera.nearZ = cameraNearZ;
 
@@ -331,9 +324,9 @@ struct DemoGame {
             // Zapusteni o 0,3 j. skryva spaltu na zvlnenem terenu - auto ani
             // scenerie s terenem nekoliduji, vsechno stoji na rovine y=0
             // (stejne omezeni jako u rozesete scenerie).
-            objects.church = MeshInstance{ churchMesh,
+            staticObjects.push_back(MeshInstance{ churchMesh,
                 Mtx4::Identity().translate(churchX, -0.3f, churchZ),
-                Color(196, 188, 172) };   // teply kamen - odlisi kostel od sedych sloupu
+                Color(196, 188, 172) });   // teply kamen - odlisi kostel od sedych sloupu
 
             for (size_t i = 0; i < world.columnCount; ++i)
             {
@@ -344,7 +337,7 @@ struct DemoGame {
                 Mtx4 columnModel = Mtx4::Identity().translate(x, 0.0f, z);
                 if (leftSide) columnModel.rotateY(GLibpp::Math::deg2rad(180.0f));
 
-                objects.columns.push_back(MeshInstance{ columnMesh, columnModel, Color::Grayscale(0.55f) });
+                staticObjects.push_back(MeshInstance{ columnMesh, columnModel, Color::Grayscale(0.55f) });
             }
         }
 
@@ -393,9 +386,11 @@ struct DemoGame {
                     model = Mtx4::Identity().translate(x, h * 0.5f, z).scale(s, h, s);
                 }
 
-                objects.scenery.push_back(MeshInstance{ ball ? sceneryBallMesh : sceneryBoxMesh, model, shade });
+                staticObjects.push_back(MeshInstance{ ball ? sceneryBallMesh : sceneryBoxMesh, model, shade });
             }
         }
+
+        objects.staticObjects = resources.staticSetRegister(staticObjects);
     }
 
     // Jeden krok logiky (pevny krok step.dt sekund): ovladani auta sipkami,
@@ -516,21 +511,9 @@ struct DemoGame {
         // drateny ram kolem zrcadla (jede s autem jako panel sam)
         out.drawMesh(carM, objects.fbPanelFrame);
 
-        // alej sloupu z .obj (data/models) - jedna geometrie v residency
-        // kreslena vickrat, pozice nesou localTransform instanci; poradi
-        // vuci autu nehraje roli, vzajemne zakryti resi depth buffer.
-        //
-        // Vydavaji se za sebou, aby se sloucily do jedne davky.
-        for (const MeshInstance& column : objects.columns)
-            out.drawMesh(Mtx4::Identity(), column);
-
-        // kostel - dominanta u vozovky (pozice je v localTransform instance)
-        out.drawMesh(Mtx4::Identity(), objects.church);
-
-        // rozeseta scenerie rozsahleho sveta (koule + kvadry) - pri
-        // scale == 1 zadna neni
-        for (const MeshInstance& item : objects.scenery)
-            out.drawMesh(Mtx4::Identity(), item);
+        // sloupy, kostel a rozeseta scenerie; poradi vuci autu nehraje roli,
+        // vzajemne zakryti resi depth buffer
+        out.drawStatic(objects.staticObjects);
 
         // Car
         out.drawMesh(carM, objects.carBody);

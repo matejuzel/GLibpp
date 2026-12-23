@@ -234,6 +234,21 @@ namespace DeviceFailuresTest {
         }
     };
 
+    // ---- hra s malym draw listem a velkou statickou sadou ----
+    struct StaticSetGame {
+        using State = EmptyState;
+        static constexpr uint32_t kObjects = 50;
+        size_t drawListCapacity() const { return 2; }
+
+        Assets::StaticSetHandle set;
+
+        void buildDrawList(Render::DrawList& out, const EmptyState&, const Render::FrameInfo& frame) const
+        {
+            out.setDepthbuffer(frame.depthbuffer);
+            out.drawStatic(set);
+        }
+    };
+
     using CountingPipeline = Render::FramePipeline<FailingDevice, CountingGame>;
 
     // ---- hlaseni ----
@@ -605,6 +620,19 @@ namespace DeviceFailuresTest {
         pipeline.step(0.0);
         check(b.device.batches == std::vector<uint32_t>{ BatchGame::kDraws } && b.device.drawnMeshes == int(BatchGame::kDraws),
             "snimek: souvisly usek pres cely draw list jde zarizeni jednou davkou");
+
+        // staticka sada je jeden command, davka z ni ale muze byt vetsi nez cely draw list
+        Bench s;
+        Assets::ResourceManager baked;
+        StaticSetGame setGame;
+        const Assets::MeshInstance object{ .mesh = baked.meshRegister(Geometry::MeshFactory::CreateQuad(0.5f)) };
+        setGame.set = baked.staticSetRegister(std::vector<Assets::MeshInstance>(StaticSetGame::kObjects, object));
+        Render::LogicSnapshotBuffer<EmptyState> setStates;
+        Render::FramePipeline<FailingDevice, StaticSetGame> setPipeline(s.device, baked, setGame, setStates, 60.0, 16, 16);
+        setPipeline.uploadResources();
+        setPipeline.step(0.0);
+        check(s.device.batches == std::vector<uint32_t>{ StaticSetGame::kObjects },
+            "snimek: staticka sada jde zarizeni jednou davkou, i kdyz je draw list mensi");
     }
 
     // ---- 6) skutecne DIB zarizeni ----

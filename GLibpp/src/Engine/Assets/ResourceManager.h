@@ -5,6 +5,7 @@
 #include "Bounds.h"
 #include "ResourceHandles.h"
 #include "StableRegistry.h"
+#include "StaticSet.h"
 #include "TextureData.h"
 #include "Mtx4.h"
 #include "Color.h"
@@ -91,8 +92,12 @@ namespace GLibpp::Assets {
         // ty se overily pri registraci a backend si je z meshUpdate nebere.
         // Obalka takoveho meshe prestane platit - mesh se od te chvile nikdy
         // neodrezava (meshBounds).
+        // Mesh zapeceny ve staticke sade (staticSetRegister) se menit nesmi -
+        // obalky jejich bunek by prestaly platit. Je to chyba programatora:
+        // Debug assert, v Release se jednou nahlasi.
         Geometry::MeshData& meshGetDynamic(MeshHandle h)
         {
+            (void)rejected(h.index < meshInStaticSet.size() && meshInStaticSet[h.index] != 0, Misuse::BakedMeshChanged, "meshGetDynamic");
             if (h.index < meshBoundsByIndex.size()) meshBoundsByIndex[h.index].bounded = false;
             return meshes.get(h);
         }
@@ -143,6 +148,49 @@ namespace GLibpp::Assets {
         {
             return materials.isValid(h);
         }
+
+        // Zapece nemenne objekty do jedne sady (StaticSet, backlog Engine-21),
+        // kterou pak hra kresli jednim commandem DrawList::drawStatic. Vyplati
+        // se pro stovky a vic objektu, ktere stoji na miste po cely beh:
+        // prehrani je zahazuje mimo zaber po skupinach, ne po jednom.
+        // Instance se zkopiruji (misto ve svete = localTransform); menit,
+        // pridat ani skryt jednu z nich pak nejde. Vola se jen v setup, po
+        // registraci meshu a materialu. Instance bez meshe se vynechaji,
+        // prazdna sada je platna a nekresli nic. Instance s cizim meshem nebo
+        // materialem je chyba programatora: odmitne se cela sada.
+        StaticSetHandle staticSetRegister(const std::vector<MeshInstance>& instances)
+        {
+            if (rejected(isFrozen(), Misuse::AfterFreeze, "staticSetRegister")) return STATIC_SET_HANDLE_INVALID;
+            bool valid = true;
+            for (const MeshInstance& i : instances)
+                valid = valid && (i.mesh == MESH_HANDLE_INVALID || meshes.isValid(i.mesh))
+                    && (i.material == MATERIAL_HANDLE_INVALID || materials.isValid(i.material));
+            if (rejected(!valid, Misuse::InvalidStaticInstance, "staticSetRegister")) return STATIC_SET_HANDLE_INVALID;
+
+            StaticSet set = StaticSet::build(instances, [this](MeshHandle h) -> const Geometry::MeshBounds& { return meshBounds(h); });
+            for (const StaticSet::Run& run : set.runs) {
+                if (meshInStaticSet.size() <= run.mesh.index) meshInStaticSet.resize(size_t(run.mesh.index) + 1);
+                meshInStaticSet[run.mesh.index] = 1;
+            }
+            if (set.largestRun > largestRun) largestRun = set.largestRun;
+            return staticSets.add(std::move(set));
+        }
+
+        // Sada podle handlu; handle musi byt platny (viz uvod tridy).
+        const StaticSet& staticSetGet(StaticSetHandle h) const
+        {
+            return staticSets.get(h);
+        }
+
+        // Patri handle zive sade? STATIC_SET_HANDLE_INVALID i cizi = false.
+        bool staticSetIsValid(StaticSetHandle h) const
+        {
+            return staticSets.isValid(h);
+        }
+
+        // Nejvic instanci jednoho meshe a materialu ve vsech sadach: tak velka
+        // davka muze z drawStatic vzejit (FramePipeline podle toho pripravi pamet).
+        size_t staticSetLargestRun() const noexcept { return largestRun; }
 
         // textury - stejny kontrakt jako meshe: registrace jen pred freeze,
         // nahrani pres FramePipeline::uploadResources (textureForEach -> device.textureRegister);
@@ -252,7 +300,8 @@ namespace GLibpp::Assets {
 
     private:
 
-        enum class Misuse : uint32_t { AfterFreeze, InvalidTextureData, InvalidFallback, InvalidTexture, InvalidMeshData, InvalidMaterial };
+        enum class Misuse : uint32_t { AfterFreeze, InvalidTextureData, InvalidFallback, InvalidTexture, InvalidMeshData, InvalidMaterial,
+                                       InvalidStaticInstance, BakedMeshChanged };
 
         bool isFrozen() const noexcept
         {
@@ -272,6 +321,8 @@ namespace GLibpp::Assets {
                 "neplatny handle textury",
                 "neplatna data meshe (index mimo vrcholy, pocet indexu neni nasobek tri, nebo spatny pocet UV)",
                 "neplatny material (shader mimo FragmentShaderId nebo cizi textura)",
+                "instance staticke sady ma cizi mesh nebo material",
+                "zmena meshe zapeceneho ve staticke sade",
             };
             const uint32_t bit = 1u << static_cast<uint32_t>(kind);
             if ((reported.fetch_or(bit, std::memory_order_relaxed) & bit) == 0) {
@@ -286,6 +337,9 @@ namespace GLibpp::Assets {
         std::vector<Geometry::MeshBounds> meshBoundsByIndex;   // podle indexu handlu meshe
         Core::StableRegistry<TextureData> textures;
         Core::StableRegistry<Material> materials;
+        Core::StableRegistry<StaticSet> staticSets;
+        std::vector<uint8_t> meshInStaticSet;                  // podle indexu handlu meshe
+        size_t largestRun = 0;
 
         // streamovana mista, indexovana indexem handlu (self rozlisuje generaci)
         struct StreamedSlot {

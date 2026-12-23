@@ -175,6 +175,8 @@ namespace GLibpp::Render {
         // prvnim step(), na vlakne vykreslovani (u GL backendu tu bude aktivni
         // context); backend si z kanonickych dat postavi vlastni residency.
         // Druhe volani by assety nahralo podruhe - v Debug assert.
+        // Pripravi i pamet na nejvetsi davku ze statickych sad; kdyz na ni
+        // nestaci pamet, vyhodi std::runtime_error.
         // Kdyz zarizeni asset nahrat nemuze, vyhodi vyjimku (selhani pri startu).
         void uploadResources()
         {
@@ -185,6 +187,13 @@ namespace GLibpp::Render {
             resources.meshForEach([&](Assets::MeshHandle h, const Geometry::MeshData& m) { device.meshRegister(h, m); });
             resources.textureForEach([&](Assets::TextureHandle h, const Assets::TextureData& t) { device.textureRegister(h, t); });
             resources.textureStreamedForEach([&](Assets::TextureHandle h) { device.textureReserve(h); });
+
+            // nejvetsi davka ze statickych sad (DrawList::drawStatic) - at se za behu nealokuje
+            try { submitState.reserveStaticArena(resources.staticSetLargestRun()); }
+            catch (const std::bad_alloc&) {
+                throw std::runtime_error("vykreslovani: na davky statickych sad (" + std::to_string(resources.staticSetLargestRun())
+                                         + " objektu) nestaci pamet");
+            }
         }
 
         // Zmenilo by resize neco? Ne pro nulovy rozmer a pro rozmer, ktery uz

@@ -81,6 +81,7 @@ int main(int argc, char** argv)
     runFramePipelineTests();
     runGrowingStateTests();
     runSimulationStateTests();
+    runStaticSetTests();
     runRendererTests();
     runHostTests();
     runWheelTests();

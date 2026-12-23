@@ -131,7 +131,7 @@ namespace {
         std::string dataDir = kDefaultData;
 
         // nastavi setup, pak se nemeni (cte je i render vlakno)
-        std::vector<Assets::MeshInstance> pieces;   // kusy sveta; texturu ma kazdy ve svem materialu
+        Assets::StaticSetHandle pieces = Assets::STATIC_SET_HANDLE_INVALID;   // zapecene kusy sveta; texturu ma kazdy ve svem materialu
         Vec4 boundsMin{ 0, 0, 0, 1 }, boundsMax{ 0, 0, 0, 1 };
 
         static constexpr float kNear = 0.25f;
@@ -140,8 +140,8 @@ namespace {
         static constexpr float kHoldDelay = 0.3f;     // s drzeni, nez zacne plynula zmena rychlosti
         static constexpr float kStartHeight = 150.0f; // m nad pocatkem, odkud je videt cely svet
 
-        // ramec snimku (7 prikazu, s rezervou 16) + na kazdy kus mesh
-        size_t drawListCapacity() const { return 16 + pieces.size(); }
+        // ramec snimku (7 prikazu) a zapecena sada kusu, s rezervou
+        size_t drawListCapacity() const { return 16; }
 
         void setup(Host::SetupContext& context, ViewerState& initial)
         {
@@ -157,6 +157,7 @@ namespace {
             // material podle jmena textury ("-" = bez textury): kusy s toutez
             // texturou ho sdili
             std::map<std::string, Assets::MaterialHandle> materials;
+            std::vector<Assets::MeshInstance> instances;   // kusy sveta, na konci se zapecou do sady
             bool haveBounds = false;
             bool haveStart = false;
             Vec4 start{ 0, 0, 0, 1 };
@@ -195,11 +196,12 @@ namespace {
                     material->second = context.resources.materialRegister({ Assets::FragmentShaderId::TexturedLit, texture });
                 }
                 // barvu instance pouzije shader jen u kusu bez textury
-                pieces.push_back(Assets::MeshInstance{ mh, Mtx4::Identity(), Core::Color(180, 180, 180), material->second });
+                instances.push_back(Assets::MeshInstance{ mh, Mtx4::Identity(), Core::Color(180, 180, 180), material->second });
             }
-            if (pieces.empty()) throw std::runtime_error("Svet: " + listPath + " neobsahuje zadny kus");
+            if (instances.empty()) throw std::runtime_error("Svet: " + listPath + " neobsahuje zadny kus");
+            pieces = context.resources.staticSetRegister(instances);
             if (!haveBounds) throw std::runtime_error("Svet: " + listPath + " nema radek bounds");
-            Core::Log::info("Svet: %zu kusu, %zu textur podle %s", pieces.size(), materials.size() - materials.count("-"), listPath.c_str());
+            Core::Log::info("Svet: %zu kusu, %zu textur podle %s", instances.size(), materials.size() - materials.count("-"), listPath.c_str());
 
             // start nad stredem sveta (vyska pevne - obalku muze zkreslit
             // objekt daleko pod svetem), pohled sikmo dolu
@@ -286,8 +288,7 @@ namespace {
             // pevne slunce: vysoko, z jihozapadu
             out.setLight(Vec4(-0.35f, 0.85f, 0.4f, 0.0f), 0.45f);
 
-            const Mtx4 world = Mtx4::Identity();
-            for (const Assets::MeshInstance& piece : pieces) out.drawMesh(world, piece);
+            out.drawStatic(pieces);
         }
     };
 

@@ -25,6 +25,7 @@
     <ClCompile Include="src\HeapOps.cpp" />
     <ClCompile Include="src\test_growing_state.cpp" />
     <ClCompile Include="src\test_simulation_state.cpp" />
+    <ClCompile Include="src\test_static_set.cpp" />
     <ClCompile Include="src\test_framepipeline.cpp" />
     <ClCompile Include="src\test_renderer.cpp" />
     <ClCompile Include="src\test_host.cpp" />

@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <iterator>
+#include <memory>
 
 #include "DrawCommand.h"
 #include "DeviceContext.h"
@@ -46,6 +47,14 @@ namespace GLibpp::Render {
     //    presne na svem miste v poradi: hloubku ignoruje, plati "posledni emit
     //    vyhrava". Bez nastaveneho depth bufferu se neslucuje nic.
     //
+    //  - DrawStatic nakresli zapecenou sadu (Assets::StaticSet, Engine-21) se
+    //    stejnym vysledkem, jako by jeji objekty prisly v DrawMesh za sebou:
+    //    tytez materialy, orez i pravidla davek, jen poradi objektu sada
+    //    nezarucuje - obraz je tedy stejny pro plne modely s hloubkou. Bunky mimo pohledove teleso se zahodi cele, bez ohledu
+    //    na pocet objektu. Davka ma nejvys tolik polozek co vetsi z aren
+    //    (batchArena, SubmitState::staticArena). Se sousednimi DrawMesh se
+    //    neslucuje.
+    //
     //  - Streamovana textura (ResourceManager::textureRegisterStreamed,
     //    backlog Streaming-12): material s mistem, ktere v zarizeni nema
     //    obsah (device.textureResident), kresli nahradni texturou mista; je-li
@@ -76,7 +85,7 @@ namespace GLibpp::Render {
     //    neumi) nebo zmena rozmeru selhala (tu hlasi zarizeni).
     //
     //  - Chyba hry v seznamu (chyba programatora, Core/Contract.h; backlog
-    //    Stabilita-6): mesh nebo material instance, target nebo zachytavana textura,
+    //    Stabilita-6): mesh nebo material instance, staticka sada, target nebo zachytavana textura,
     //    ktery neni *_INVALID a presto nicemu nepatri; hloubkovy target v
     //    SetFramebuffer nebo barevny v SetDepthbuffer; zachyceni do staticke
     //    textury nebo do sebe sama.
@@ -129,16 +138,33 @@ namespace GLibpp::Render {
         CaptureIntoItself,     // zachyceni do textury navazane jako zdroj
         DepthAsFramebuffer,    // SetFramebuffer: hloubkovy target (nema barvu)
         ColorAsDepthbuffer,    // SetDepthbuffer: barevny target (nema hloubku)
+        UnknownStaticSet,      // DrawStatic: sada neni v ulozisti
         Count
     };
 
     // Co si prehrani pamatuje mezi snimky: co uz nahlasilo (chyba hry
     // opakovana kazdy snimek se nahlasi jen jednou) a ktera zachyceni se
     // nepovedla (nezkousi se znovu, dokud se nezmeni rozmer zdroje). Drzi ho
-    // volajici - FramePipeline po cely beh. Pevna velikost, zadna alokace.
+    // volajici - FramePipeline po cely beh. Prehrani nic nealokuje; jedina
+    // pamet navic je arena pro davky statickych sad, a tu pripravi
+    // reserveStaticArena pri startu.
     struct SubmitState {
         uint32_t reported = 0;   // bit = SubmitMisuse
         bool wasReported(SubmitMisuse m) const noexcept { return (reported >> static_cast<uint32_t>(m)) & 1u; }
+
+        // Pracovni pole pro davky z DrawStatic. Bez nej (nebo kdyz je mensi) se
+        // pouzije batchArena volajiciho a velke useky se rozdeli do vic davek.
+        std::unique_ptr<MeshDrawItem[]> staticArena;
+        size_t staticArenaCapacity = 0;
+
+        // Pripravi arenu pro capacity polozek (ResourceManager::
+        // staticSetLargestRun). Nepovedena alokace vyhodi std::bad_alloc.
+        void reserveStaticArena(size_t capacity)
+        {
+            if (capacity <= staticArenaCapacity) return;
+            staticArena = std::make_unique_for_overwrite<MeshDrawItem[]>(capacity);
+            staticArenaCapacity = capacity;
+        }
 
         // Textura, jejiz obraz se nepodarilo zmenit na rozmer zdroje (jeden
         // zaznam na texturu). Novy zaznam jde do prazdneho mista; kdyz zadne
@@ -203,6 +229,7 @@ namespace GLibpp::Render {
                     "zachyceni do textury, ktera je zaroven zdrojem",
                     "SetFramebuffer s hloubkovym targetem",
                     "SetDepthbuffer s barevnym targetem",
+                    "DrawStatic se sadou, ktera neni v ulozisti",
                 };
                 static_assert(std::size(kWhat) == static_cast<size_t>(SubmitMisuse::Count));
 
@@ -266,13 +293,61 @@ namespace GLibpp::Render {
                     batchArena[count++] = { draw.model, draw.color };
                 }
 
-                if (count == 0) return it;
-                if (count == 1)
-                    device.drawMesh(ctx, head.mesh, batchArena[0].transform, batchArena[0].color, false);
-                else
-                    device.drawMeshBatch(ctx, head.mesh, batchArena, static_cast<uint32_t>(count), false);
-
+                sendBatch(head.mesh, batchArena, count);
                 return it;
+            }
+
+            void sendBatch(Assets::MeshHandle mesh, const MeshDrawItem* batch, size_t count)
+            {
+                if (count == 0) return;
+                if (count == 1)
+                    device.drawMesh(ctx, mesh, batch[0].transform, batch[0].color, false);
+                else
+                    device.drawMeshBatch(ctx, mesh, batch, static_cast<uint32_t>(count), false);
+            }
+
+            // Zapecena sada: nejdriv viditelnost bunek, pak useky {mesh,
+            // material} a v nich jen polozky viditelnych bunek. Handly meshu a
+            // materialu overila registrace sady.
+            void submitStaticSet(const Assets::StaticSet& set)
+            {
+                const Mtx4 viewProjection = ctx.getViewProjection();
+                bool visible[Assets::StaticSet::kMaxCells];
+                for (size_t c = 0; c < set.cells.size(); ++c)
+                    visible[c] = !Geometry::boundsOutsideClip(viewProjection, set.cells[c]);
+
+                const bool ownArena = state.staticArenaCapacity > batchArenaCapacity;
+                MeshDrawItem* const arena = ownArena ? state.staticArena.get() : batchArena;
+                const size_t arenaCapacity = ownArena ? state.staticArenaCapacity : batchArenaCapacity;
+
+                for (const Assets::StaticSet::Run& run : set.runs)
+                {
+                    const Assets::StaticSet::Part* const parts = set.parts.data() + run.firstPart;
+                    uint32_t p = 0;
+                    while (p < run.partCount && !visible[parts[p].cell]) ++p;
+                    if (p == run.partCount) continue;   // z useku neni videt nic
+
+                    const Geometry::MeshBounds& bounds = resources.meshBounds(run.mesh);
+                    const Assets::Material& material = resources.materialGet(run.material);
+                    bindMaterial(material);
+                    // kdy se nesmi davkovat: viz submitMeshRun
+                    const bool single = material.wireframe || ctx.depthbufferHandle == TARGET_INVALID || arenaCapacity == 0;
+
+                    size_t count = 0;
+                    for (; p < run.partCount; ++p)
+                    {
+                        if (!visible[parts[p].cell]) continue;
+                        const Assets::StaticSet::Item* item = set.items.data() + parts[p].first;
+                        for (const Assets::StaticSet::Item* const end = item + parts[p].count; item != end; ++item)
+                        {
+                            if (Geometry::boundsOutsideClip(viewProjection * item->model, bounds)) continue;
+                            if (single) { device.drawMesh(ctx, run.mesh, item->model, item->color, material.wireframe); continue; }
+                            if (count == arenaCapacity) { sendBatch(run.mesh, arena, count); count = 0; }
+                            arena[count++] = { item->model, item->color };
+                        }
+                    }
+                    sendBatch(run.mesh, arena, count);
+                }
             }
 
             // Mesh a material od hry. Bez meshe (INVALID) se tise nekresli -
@@ -451,6 +526,13 @@ namespace GLibpp::Render {
                 r.ctx.lightAmbient = a >= 0.0f ? (a <= 1.0f ? a : 1.0f) : 0.0f;   // orez 0..1, NaN -> 0
             }
 
+            static void execDrawStatic(DrawListReplay& r, const Cmd& c)
+            {
+                const Assets::StaticSetHandle set = c.staticSet.set;
+                if (r.resources.staticSetIsValid(set)) [[likely]] r.submitStaticSet(r.resources.staticSetGet(set));
+                else if (!(set == Assets::STATIC_SET_HANDLE_INVALID)) r.misuse(SubmitMisuse::UnknownStaticSet, set);
+            }
+
             using ExecuteFn = void (*)(DrawListReplay&, const Cmd&);
 
             // dispatch tabulka: index = Cmd::Kind, poradi radku musi sedet s enumem
@@ -467,6 +549,7 @@ namespace GLibpp::Render {
                 &DrawListReplay::execCopyColor,
                 &DrawListReplay::execCopyDepthGray,
                 &DrawListReplay::execSetLight,
+                &DrawListReplay::execDrawStatic,
             };
             static_assert(std::size(kDispatch) == static_cast<size_t>(Cmd::Kind::Count),
                 "dispatch tabulka musi pokryvat vsechny druhy commandu");
