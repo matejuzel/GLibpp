@@ -35,18 +35,15 @@ namespace GLibpp::Render {
 
         TargetHandle targetCreate(const RenderTargetDescriptor& descriptor) { return targets.add(descriptor); }
 
-        // Postavi target znovu v novem rozmeru pod tymz handlem; kdyz to
-        // nejde (vyjimka), stary target zustane (Chyba-4).
+        // Zmeni rozmer targetu na miste, handle zustava; kdyz to nejde
+        // (vyjimka), target zustane, jaky byl (Chyba-4).
         TargetHandle targetResize(TargetHandle h, uint32_t width, uint32_t height)
         {
             if (width == 0 || height == 0) return TARGET_INVALID;
-            const DeviceTargetDIB* current = target(h);
+            DeviceTargetDIB* current = target(h);
             if (!current) return TARGET_INVALID;
 
-            RenderTargetDescriptor descriptor = current->descriptor;
-            descriptor.width = width;
-            descriptor.height = height;
-            targets.reset(h, descriptor);
+            current->resize(width, height);   // pri vyjimce zustane, jaky byl
             return h;
         }
 

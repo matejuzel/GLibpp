@@ -167,7 +167,7 @@ namespace GLibpp::Render {
 
         // Objekt targetu (popis, rozmer) pro handle tohoto zarizeni. Odkaz
         // plati do pristi zmeny rozmeru nebo odebrani targetu (targetResize
-        // objekt prestavi). Neplatny handle: oba backendy vyhodi
+        // muze objekt prestavet nebo premistit jeho pamet). Neplatny handle: oba backendy vyhodi
         // std::runtime_error - volajici v enginu (FramePipeline::resize,
         // zachyceni v DrawListSubmit) proto pouzivaji jen handly, ktere si
         // predem overily (targetIsValid) nebo samy vytvorily.

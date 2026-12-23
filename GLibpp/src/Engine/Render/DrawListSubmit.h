@@ -405,7 +405,7 @@ namespace GLibpp::Render {
 
                 // zdroj je platny: Set* neznamy target nenavaze
 
-                // rozmery zdroje bokem - zmena velikosti cile prestavi jeho objekt
+                // rozmery zdroje bokem - zmena velikosti cile muze prestavet jeho objekt
                 const uint32_t width = device.targetGet(source).descriptor.width;
                 const uint32_t height = device.targetGet(source).descriptor.height;
 

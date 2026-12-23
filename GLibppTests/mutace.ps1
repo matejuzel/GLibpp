@@ -101,6 +101,7 @@ $appConfig = "GLibpp\src\App\AppConfig.h"
 $rasterizer = "GLibpp\src\Engine\Render\Backend\DIB\RasterizerDIB.h"
 $presenterGdi = "GLibpp\src\Platform\Win32\Window\PresenterGDI.h"
 $geometryDib = "GLibpp\src\Engine\Render\Backend\DIB\GeometryPipelineDIB.h"
+$targetDib = "GLibpp\src\Engine\Render\Backend\DIB\DeviceTargetDIB.h"
 $residencyDib = "GLibpp\src\Engine\Render\Backend\DIB\ResidencyDIB.h"
 $depthToGray = "GLibpp\src\Engine\Render\Backend\DIB\DepthToGray.h"
 $shaderTextured = "GLibpp\src\Engine\Render\Backend\Common\Shaders\ShaderTextured.h"
@@ -888,6 +889,34 @@ $mutations = @(
     @{ Name = "snimek: stejny rozmer stavi targety znovu"; File = $framePipeline; Edits = @(
         @{ Old = 'if (!needsResize(width, height)) return true;'
            New = '' }) },
+
+    @{ Name = "zarizeni: DIB target pri zvetseni nema rezervu"; File = $targetDib; Edits = @(
+        @{ Old = 'std::max(count, data.capacity() + data.capacity() / 2)'
+           New = 'count' }) },
+
+    @{ Name = "zarizeni: DIB target uvolni starou pamet driv, nez ma novou"; File = $targetDib; Edits = @(
+        @{ Old = 'std::vector<T> bigger;'
+           New = 'std::vector<T> bigger; std::vector<T>().swap(data);' }) },
+
+    @{ Name = "zarizeni: DIB target bez pameti na rezervu to vzda"; File = $targetDib; Edits = @(
+        @{ Old = 'catch (const std::bad_alloc&) { bigger.reserve(count); }'
+           New = 'catch (const std::bad_alloc&) { throw; }' }) },
+
+    @{ Name = "zarizeni: DIB target po zvetseni kresli do stare pameti"; File = $targetDib; Edits = @(
+        @{ Old = 'framebuffer = pixels.data();'
+           New = 'if (!framebuffer) framebuffer = pixels.data();' }) },
+
+    @{ Name = "zarizeni: DIB target pri kazde zmene rozmeru alokuje"; File = $targetDib; Edits = @(
+        @{ Old = 'if (count > data.capacity()) {'
+           New = '{' }) },
+
+    @{ Name = "zarizeni: DIB target po zmene rozmeru drzi stary obsah"; File = $targetDib; Edits = @(
+        @{ Old = 'data.assign(count, value);'
+           New = 'data.resize(count, value);' }) },
+
+    @{ Name = "zarizeni: DIB target zmeni popis driv, nez ma pamet"; File = $targetDib; Edits = @(
+        @{ Old = 'const size_t count = size_t(width) * height;'
+           New = 'const size_t count = size_t(width) * height; descriptor.width = width; descriptor.height = height;' }) },
 
     @{ Name = "snimek: stejny rozmer se pozna jen podle barvy"; File = $framePipeline; Edits = @(
         @{ Old = '!(hasSize(framebufferHandle, width, height) && hasSize(depthbufferHandle, width, height));'

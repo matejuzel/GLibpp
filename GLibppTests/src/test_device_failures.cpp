@@ -35,6 +35,7 @@
 #include <string>
 #include <vector>
 
+#include "HeapOps.h"
 #include "RenderTargetDescriptor.h"
 #include "Viewport.h"
 #include "Color.h"
@@ -122,9 +123,10 @@ namespace DeviceFailuresTest {
 
     public:
         int drawnMeshes = 0;   // kolik meshu se opravdu nakreslilo
+        int resizes = 0;       // kolikrat engine chtel zmenit rozmer targetu
 
     private:
-        // stejne jako DIB: vznik i zmena rozmeru jdou pres StableRegistry
+        // stejne jako CUDA: vznik i zmena rozmeru jdou pres StableRegistry
         TargetHandle targetCreateImpl(const RenderTargetDescriptor& d)
         {
             return targets.add(d);
@@ -132,6 +134,7 @@ namespace DeviceFailuresTest {
 
         TargetHandle targetResizeImpl(TargetHandle h, uint32_t width, uint32_t height)
         {
+            ++resizes;
             if (!targets.isValid(h) || width == 0 || height == 0) return TARGET_INVALID;
             RenderTargetDescriptor d = targets.get(h).descriptor;
             d.width = width;
@@ -487,6 +490,9 @@ namespace DeviceFailuresTest {
         // target bez pameti se postavi znovu, i kdyz rozmer uz ma (Chyba-14)
         check(!pipeline.needsResize(50, 120) && !pipeline.needsResize(0, 120) && pipeline.needsResize(50, 121),
             "FramePipeline: needsResize jen pro jiny nenulovy rozmer");
+        const int resizesBefore = b.device.resizes;
+        check(pipeline.resize(50, 120) && b.device.resizes == resizesBefore,
+            "FramePipeline: stejny rozmer se do zarizeni vubec neposle");
         b.device.targetGet(before.depthbuffer).usable = false;
         check(pipeline.needsResize(50, 120) && pipeline.resize(50, 120) && b.device.targetGet(before.depthbuffer).usable,
             "FramePipeline: target bez pameti se postavi znovu i ve stejnem rozmeru");
@@ -634,6 +640,62 @@ namespace DeviceFailuresTest {
         const auto ok = device.targetResize(color, 32, 8);
         check(ok == color && device.targetGet(color).descriptor.width == 32,
             "DIB: po selhani se dalsi zmena rozmeru povede");
+
+        // tazeni okraje okna (Chyba-30): do uz pouzite velikosti bez haldy, a
+        // zvetsovani po krocich alokuje jen obcas
+        const auto cleared = [&](uint32_t w, uint32_t h) {
+            const auto& ct = device.targetGet(color);
+            const auto& dt = device.targetGet(depth);
+            bool ok = ct.descriptor.width == w && ct.descriptor.height == h && dt.descriptor.width == w && dt.descriptor.height == h
+                && dt.isDepthUsable() && ct.isColorUsable();
+            for (uint32_t i = 0; ok && i < w * h; ++i) ok = ct.framebuffer[i] == 0 && dt.depthbuffer[i] == 0.0f;
+            return ok;
+        };
+        const auto both = [&](uint32_t w, uint32_t h) { device.targetResize(color, w, h); device.targetResize(depth, w, h); };
+        both(64, 48);
+        for (uint32_t i = 0; i < 64 * 48; ++i) { device.targetGet(color).framebuffer[i] = 7; device.targetGet(depth).depthbuffer[i] = 7.0f; }
+        long ops = -1;
+        {
+            GLibppTests::HeapOpsScope heap;
+            both(40, 30);
+            both(48, 64);
+            ops = heap.ops();
+        }
+        check(ops == 0 && cleared(48, 64), "DIB: zmena rozmeru v ramci uz pouzite pameti nealokuje a obsah je vynulovany");
+
+        int grown = 0;
+        for (uint32_t w = 65; w <= 164; ++w) {
+            GLibppTests::HeapOpsScope heap;
+            both(w, 48);
+            if (heap.ops() != 0) ++grown;
+        }
+        check(grown > 0 && grown <= 4 && cleared(164, 48),
+            "DIB: zvetsovani po krocich alokuje jen obcas (" + std::to_string(grown) + " ze 100 kroku)");
+
+        // skutecny nedostatek pameti pri zvetseni: rozmer, obsah i ukazatel zustanou
+        const size_t used = 164 * 48;
+        for (uint32_t i = 0; i < used; ++i) { device.targetGet(color).framebuffer[i] = i; device.targetGet(depth).depthbuffer[i] = float(i); }
+        const uint32_t* memory = device.targetGet(color).framebuffer;
+        drainLog();
+        {
+            GLibppTests::HeapLimitScope noMemory(4096);
+            both(400, 100);
+        }
+        {
+            const auto& ct = device.targetGet(color);
+            const auto& dt = device.targetGet(depth);
+            bool kept = ct.descriptor.width == 164 && ct.descriptor.height == 48 && ct.framebuffer == memory
+                && dt.descriptor.width == 164 && dt.descriptor.height == 48 && dt.isDepthUsable();
+            for (uint32_t i = 0; kept && i < used; ++i) kept = ct.framebuffer[i] == i && dt.depthbuffer[i] == float(i);
+            check(kept && takeErrors("targetResize") == 1, "DIB: kdyz pri zvetseni dojde pamet, target zustane vcetne obsahu a nahlasi se to");
+        }
+
+        // na rezervu pamet neni, na presny rozmer ano (12000 hodnot; s rezervou pres 15000)
+        {
+            GLibppTests::HeapLimitScope tight(50000);
+            both(200, 60);
+        }
+        check(cleared(200, 60), "DIB: kdyz pamet nestaci na rezervu, zvetsi se na presny rozmer");
     }
 
 }

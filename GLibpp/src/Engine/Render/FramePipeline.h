@@ -223,7 +223,7 @@ namespace GLibpp::Render {
 
             if (colorOk != depthOk)
             {
-                // rozmer bokem - zmena rozmeru prestavi objekt targetu
+                // rozmer bokem - zmena rozmeru meni popis targetu, nebo cely objekt
                 const auto& failed = device.targetGet(colorOk ? depthbufferHandle : framebufferHandle).descriptor;
                 const uint32_t oldWidth = failed.width;
                 const uint32_t oldHeight = failed.height;
