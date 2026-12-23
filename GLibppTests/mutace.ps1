@@ -124,6 +124,46 @@ $contract = "GLibpp\src\Engine\Core\Contract.h"
 $resourceManager = "GLibpp\src\Engine\Assets\ResourceManager.h"
 
 $mutations = @(
+    @{ Name = "simulace: publikuje se obraz s casem posledniho pouziti snimku"; File = $logicSnapshot; Edits = @(
+        @{ Old = "    out.tickTime = tickTime;`n`n    if constexpr"
+           New = "    if constexpr" }) },
+
+    @{ Name = "simulace: obraz se nezapise"; File = $logicPipeline; Edits = @(
+        @{ Old = 'std::as_const(game).publishState(std::as_const(state), out.state);'
+           New = '' }) },
+
+    @{ Name = "simulace: snimek se po zapsani obrazu nedokonci"; File = $logicPipeline; Edits = @(
+        @{ Old = 'Render::prepareSnapshot(out, std::as_const(game), tickTime);'
+           New = '' }) },
+
+    @{ Name = "simulace: obraz se zapise do noveho stavu, pamet snimku se zahodi"; File = $logicPipeline; Edits = @(
+        @{ Old = 'std::as_const(game).publishState(std::as_const(state), out.state);'
+           New = 'State fresh{}; std::as_const(game).publishState(std::as_const(state), fresh); out.state = std::move(fresh);' }) },
+
+    @{ Name = "simulace: publishState se vola dvakrat"; File = $logicPipeline; Edits = @(
+        @{ Old = 'std::as_const(game).publishState(std::as_const(state), out.state);'
+           New = 'std::as_const(game).publishState(std::as_const(state), out.state); std::as_const(game).publishState(std::as_const(state), out.state);' }) },
+
+    @{ Name = "simulace: koncept nechce publishState"; File = $gameLogic; Edits = @(
+        @{ Old = '&& (!hasSimulation<Game> || SimulationSource<Game>)'
+           New = '' }) },
+
+    @{ Name = "simulace: koncept pusti publishState, ktery meni simulaci"; File = $gameLogic; Edits = @(
+        @{ Old = 'const SimulationOf<Game>& simulation, typename Game::State& out)'
+           New = 'SimulationOf<Game>& simulation, typename Game::State& out)' }) },
+
+    @{ Name = "simulace: koncept pusti publishState, ktery meni hru"; File = $gameLogic; Edits = @(
+        @{ Old = 'requires(const Game& constGame, const SimulationOf<Game>& simulation, typename Game::State& out)'
+           New = 'requires(Game& constGame, const SimulationOf<Game>& simulation, typename Game::State& out)' }) },
+
+    @{ Name = "simulace: koncept pusti publishState s navratovou hodnotou"; File = $gameLogic; Edits = @(
+        @{ Old = '{ constGame.publishState(simulation, out) } -> std::same_as<void>;'
+           New = 'constGame.publishState(simulation, out);' }) },
+
+    @{ Name = "simulace: koncept pusti publishState do kopie"; File = $gameLogic; Edits = @(
+        @{ Old = 'const typename Game::State& out)'
+           New = 'const typename Game::State& out, int)' }) },
+
     @{ Name = "triple buffer: publish bez priznaku cerstvosti"; File = $tripleBuffer; Edits = @(
         @{ Old = 'dirty_idx.exchange(withFresh(producer_idx), std::memory_order_acq_rel)'
            New = 'dirty_idx.exchange(producer_idx, std::memory_order_acq_rel)' }) },
@@ -947,12 +987,12 @@ $mutations = @(
            New = '{ game.update(state, step) } -> std::same_as<void>;' }) },
 
     @{ Name = "hra a logika: setup smi brat stav hodnotou nebo konstantni"; File = $gameLogic; Edits = @(
-        @{ Old = '&& !requires(Game& game, const typename Game::State& state, SetupContext& context)'
-           New = '&& requires(Game& game, typename Game::State& state, SetupContext& context)' }) },
+        @{ Old = '&& !requires(Game& game, const SimulationOf<Game>& state, SetupContext& context)'
+           New = '&& requires(Game& game, SimulationOf<Game>& state, SetupContext& context)' }) },
 
     @{ Name = "hra a logika: update smi brat stav hodnotou nebo konstantni"; File = $gameLogic; Edits = @(
-        @{ Old = '&& !requires(const Game& constGame, const typename Game::State& state, LogicStep& step)'
-           New = '&& requires(const Game& constGame, typename Game::State& state, LogicStep& step)' }) },
+        @{ Old = '&& !requires(const Game& constGame, const SimulationOf<Game>& state, LogicStep& step)'
+           New = '&& requires(const Game& constGame, SimulationOf<Game>& state, LogicStep& step)' }) },
 
     @{ Name = "hra a logika: krok logiky jde kopirovat"; File = $gameLogic; Edits = @(
         @{ Old = 'LogicStep(const LogicStep&) = delete;'
@@ -1002,7 +1042,7 @@ $mutations = @(
 
     # ---- rostouci stav hry (Engine-18) ----
     @{ Name = "roste: misto na slozeni neni kopie stavu"; File = $logicSnapshot; Edits = @(
-        @{ Old = 'out.work.blended = state;'
+        @{ Old = 'out.work.blended = out.state;'
            New = '' }) },
     @{ Name = "roste: draw list roste jen na pozadovanou velikost"; File = $logicSnapshot; Edits = @(
         @{ Old = '(std::max)(needed, have * 2)'

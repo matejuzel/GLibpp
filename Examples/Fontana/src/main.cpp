@@ -1,6 +1,8 @@
 ﻿// Fontana - kostky tryskaji ze zeme, padaji a mizi. Priklad hry, ve ktere se
 // pocet objektu za behu meni (backlog Engine-18): stav je ma ve std::vector.
 // Pamet zvetsuje jen vlakno logiky, vykreslovani se pri tom nezastavi.
+// Rychlosti, pocitadla a generator nahody zustavaji v simulaci; vykreslovani
+// dostane jen to, co je videt (backlog Engine-19).
 //
 // Ovladani: sipka nahoru / dolu = vic / min kostek, ESC nebo zavreni okna konec.
 // Prepinace: --backend auto|dib|cuda, --rate <kostek za sekundu>
@@ -58,14 +60,28 @@ namespace {
         Core::Color color;
     };
 
-    // Rostouci stav: kostek pribyva a ubyva, proto std::vector. Vsechno ostatni
-    // je stejne jako u pevneho stavu.
-    struct FountainState {
+    // Simulace: vsechno, co si logika pamatuje. Zustava na jejim vlakne a
+    // nikam se nekopiruje.
+    struct Fountain {
         std::vector<Cube> cubes;
         float rate = 200.0f;
         float pending = 0.0f;       // kolik kostek uz melo vzniknout (zlomek)
         uint32_t nextId = 1;
         uint32_t random = 12345;
+    };
+
+    // Kostka, jak ji potrebuje vykreslovani.
+    struct VisibleCube {
+        uint32_t id;       // parovani mezi dvema kroky
+        Vec4 position;
+        float angle;
+        Core::Color color;
+    };
+
+    // Rostouci stav: kostek pribyva a ubyva, proto std::vector. Vsechno ostatni
+    // je stejne jako u pevneho stavu.
+    struct FountainState {
+        std::vector<VisibleCube> cubes;
 
         // Stav mezi dvema kroky. out uz je kopii b, staci prepsat, co se
         // hybe. Kostky se paruji podle id: na zacatku i uprostred pole
@@ -75,10 +91,10 @@ namespace {
         {
             size_t j = 0;
             for (size_t i = 0; i < b.cubes.size(); ++i) {
-                const Cube& to = b.cubes[i];
+                const VisibleCube& to = b.cubes[i];
                 while (j < a.cubes.size() && a.cubes[j].id < to.id) ++j;
                 if (j == a.cubes.size()) break;
-                const Cube& from = a.cubes[j];
+                const VisibleCube& from = a.cubes[j];
                 if (from.id != to.id) continue;
                 out.cubes[i].position = Lerp(from.position, to.position, t);
                 out.cubes[i].angle = from.angle + (to.angle - from.angle) * t;
@@ -86,7 +102,7 @@ namespace {
         }
     };
 
-    // nahodne cislo <0, 1) (xorshift); stav generatoru patri do stavu sveta
+    // nahodne cislo <0, 1) (xorshift); stav generatoru patri do simulace
     float nextRandom(uint32_t& state)
     {
         state ^= state << 13;
@@ -97,7 +113,8 @@ namespace {
 
     struct Game {
 
-        using State = FountainState;
+        using Simulation = Fountain;   // meni ji update
+        using State = FountainState;   // plni ho publishState, kresli buildDrawList
 
         float startRate = 200.0f;
         Assets::MeshInstance cube;
@@ -107,7 +124,7 @@ namespace {
         // Vola se na vlakne logiky pri kazdem kroku.
         size_t drawListCapacity(const FountainState& state) const { return 16 + state.cubes.size(); }
 
-        void setup(Host::SetupContext& context, FountainState& initial)
+        void setup(Host::SetupContext& context, Fountain& initial)
         {
             cube = Assets::MeshInstance{ .mesh = context.resources.meshRegister(Geometry::MeshFactory::CreateCube(0.3f)) };
             ground = Assets::MeshInstance{
@@ -117,7 +134,7 @@ namespace {
             initial.rate = startRate;
         }
 
-        void update(FountainState& state, Host::LogicStep& step) const
+        void update(Fountain& state, Host::LogicStep& step) const
         {
             if (step.input.keyboard.wasPressed(Input::KeyMap::KEY_ESC)) step.requestQuit();
             if (step.input.keyboard.isDown(Input::KeyMap::KEY_UP)) state.rate *= 1.0f + step.dt;
@@ -150,6 +167,15 @@ namespace {
             }
         }
 
+        // Obraz simulace pro vykreslovani. V out je stary obraz, proto clear;
+        // pamet pole zustane, takze se alokuje jen pri rustu.
+        void publishState(const Fountain& fountain, FountainState& out) const
+        {
+            out.cubes.clear();
+            for (const Cube& c : fountain.cubes)
+                out.cubes.push_back(VisibleCube{ .id = c.id, .position = c.position, .angle = c.angle, .color = c.color });
+        }
+
         void buildDrawList(Render::DrawList& out, const FountainState& state, const Render::FrameInfo& frame) const
         {
             const Geometry::Camera camera(
@@ -170,7 +196,7 @@ namespace {
             // barva je v kazde kostce, mesh a material spolecne - engine je
             // nakresli jednou davkou
             Assets::MeshInstance instance = cube;
-            for (const Cube& c : state.cubes) {
+            for (const VisibleCube& c : state.cubes) {
                 instance.color = c.color;
                 out.drawMesh(Mtx4::Translation(c.position.x, c.position.y, c.position.z) * Mtx4::RotationY(c.angle), instance);
             }

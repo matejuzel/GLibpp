@@ -9,6 +9,7 @@
 #include <new>
 #include <stdexcept>
 #include <type_traits>
+#include <utility>
 
 namespace GLibpp::Render {
 
@@ -40,7 +41,7 @@ struct SnapshotWorkspace<State, true> {
 //            vypoctu. Casy po sobe publikovanych stavu musi rust. Hodiny
 //            logiky i vykreslovani musi mit spolecny pocatek
 //            (TimeManager(hz, true)), jinak casy nejdou porovnat.
-// state    - stav sveta; assety patri do uloziste a stav nese jen jejich
+// state    - stav hry pro kresleni (Game::State); assety patri do uloziste a stav nese jen jejich
 //            handly.
 template <typename State>
 struct LogicSnapshot {
@@ -57,8 +58,8 @@ std::unique_ptr<LogicSnapshot<State>> createSnapshotAtStart()
     catch (const std::bad_alloc&) { throw std::runtime_error("stav hry: na snimek pro vykreslovani nestaci pamet"); }
 }
 
-// Zapise do snimku kopii stavu a u rostouciho stavu pripravi i pamet, kterou
-// bude potrebovat vykreslovani. Vola logika; VSECHNO zvetsovani se deje tady,
+// Dokonci snimek, jehoz state uz je zapsany: prida cas a u rostouciho stavu
+// pripravi i pamet, kterou bude potrebovat vykreslovani. Vola logika; VSECHNO zvetsovani se deje tady,
 // na jejim vlakne a ve snimku, ktery vykreslovani jeste nevidi. Snimky obihaji,
 // takze se alokuje jen pri rustu: draw list aspon na dvojnasobek. Snimku je
 // sest a kazdy roste, az na nej dojde rada; pamet se behem hry nevraci. Kdo
@@ -68,21 +69,28 @@ std::unique_ptr<LogicSnapshot<State>> createSnapshotAtStart()
 // Vyhodi, co vyhodi kopie stavu nebo alokace; snimek pak neni pouzitelny,
 // dokud se nenaplni znovu.
 template <typename Game>
-void fillSnapshot(LogicSnapshot<typename Game::State>& out, const Game& game,
-                  const typename Game::State& state, double tickTime)
+void prepareSnapshot(LogicSnapshot<typename Game::State>& out, const Game& game, double tickTime)
 {
-    out.state = state;
     out.tickTime = tickTime;
 
     if constexpr (isGrowingState<typename Game::State>)
     {
-        out.work.blended = state;
+        out.work.blended = out.state;
 
-        const size_t needed = game.drawListCapacity(state);
+        const size_t needed = game.drawListCapacity(std::as_const(out.state));
         const size_t have = out.work.draw ? out.work.draw->list.capacity() : 0;
         if (needed > have || !out.work.draw)
             out.work.draw = std::make_unique<DrawStorage>((std::max)(needed, have * 2));
     }
+}
+
+// Zapise do snimku kopii stavu a dokonci ho (prepareSnapshot).
+template <typename Game>
+void fillSnapshot(LogicSnapshot<typename Game::State>& out, const Game& game,
+                  const typename Game::State& state, double tickTime)
+{
+    out.state = state;
+    prepareSnapshot(out, game, tickTime);
 }
 
 // Jediny sdileny stav mezi vlaknem logiky a vlaknem vykreslovani: logika je

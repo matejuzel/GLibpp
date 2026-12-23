@@ -15,7 +15,8 @@
 namespace GLibpp::Host {
 
     // Logika jako kroky: drzi stav sveta, v kazdem kroku ho necha hru posunout
-    // a kopii s casem kroku publikuje vykreslovani.
+    // a jeho kopii - nebo obraz simulace (Game::publishState) - s casem kroku
+    // publikuje vykreslovani.
     //
     // Nema vlastni hodiny a na nic neceka: delku kroku i jeho cas dostava
     // parametrem. Kolik kroku ma probehnout a kdy, urcuje ten, kdo ji vola
@@ -42,8 +43,9 @@ namespace GLibpp::Host {
         Render::TextureStreaming& textures;
         SnapshotBuffer& published;
 
-        // stav sveta; publikuje se jeho kopie
-        State state{};
+        // stav sveta (Game::Simulation, jinak Game::State); zije tady cely
+        // beh, Simulation se nikdy nekopiruje
+        SimulationOf<Game> state{};
 
         bool started = false;
         bool quit = false;
@@ -53,7 +55,14 @@ namespace GLibpp::Host {
 
         void publish(double tickTime)
         {
-            Render::fillSnapshot(published.get_write_buffer(), std::as_const(game), state, tickTime);
+            Snapshot& out = published.get_write_buffer();
+            if constexpr (hasSimulation<Game>) {
+                std::as_const(game).publishState(std::as_const(state), out.state);
+                Render::prepareSnapshot(out, std::as_const(game), tickTime);
+            }
+            else {
+                Render::fillSnapshot(out, std::as_const(game), state, tickTime);
+            }
             published.publish();
         }
 
@@ -96,8 +105,8 @@ namespace GLibpp::Host {
         //     ci volant pohne, uvidi az dalsi krok.
         //  2. Hra posune stav (Game::update, vola se na konstantnim objektu
         //     hry - viz GameLogic).
-        //  3. Kopie stavu se publikuje s casem tickTime. Dojde-li na ni
-        //     pamet, stav se nepublikuje (jednou se to nahlasi) a pristi krok
+        //  3. Kopie stavu (se Simulation jeji obraz, Game::publishState) se
+        //     publikuje s casem tickTime. Dojde-li na ni pamet, stav se nepublikuje (jednou se to nahlasi) a pristi krok
         //     to zkusi znovu; logika bezi dal.
         //
         // Kdyz hra v kroku pozada o ukonceni, krok se dokonci vcetne
@@ -143,7 +152,7 @@ namespace GLibpp::Host {
             }
             catch (const std::bad_alloc&) {
                 if (!publishFailing)
-                    Core::Log::error("logika: na kopii stavu pro vykreslovani nestaci pamet, obraz stoji "
+                    Core::Log::error("logika: na stav pro vykreslovani nestaci pamet, obraz stoji "
                                      "(dalsi selhani se nehlasi, dokud se to nepovede)");
                 publishFailing = true;
             }

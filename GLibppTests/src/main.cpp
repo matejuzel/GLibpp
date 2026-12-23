@@ -80,6 +80,7 @@ int main(int argc, char** argv)
     runDeviceTests();
     runFramePipelineTests();
     runGrowingStateTests();
+    runSimulationStateTests();
     runRendererTests();
     runHostTests();
     runWheelTests();

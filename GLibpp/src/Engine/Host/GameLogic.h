@@ -62,13 +62,69 @@ namespace GLibpp::Host {
         bool quitRequested() const noexcept { return quit; }
     };
 
+    namespace detail {
+        template <typename Game>
+        struct SimulationOf { using type = typename Game::State; };
+
+        template <typename Game>
+            requires requires { typename Game::Simulation; }
+        struct SimulationOf<Game> { using type = typename Game::Simulation; };
+    }
+
+    // Ma hra vlastni simulaci oddelenou od toho, co se kresli (Engine-19)?
+    template <typename Game>
+    inline constexpr bool hasSimulation = requires { typename Game::Simulation; };
+
+    // Stav, se kterym pracuje logika hry (parametr setup a update):
+    // Game::Simulation, kdyz ji hra ma, jinak Game::State.
+    template <typename Game>
+    using SimulationOf = typename detail::SimulationOf<Game>::type;
+
+    // Hra s vlastni simulaci musi umet zapsat jeji obraz do stavu pro
+    // kresleni. State se predava odkazem; typ, ktery by si ho vzal hodnotou
+    // nebo konstantnim odkazem, by obraz zahodil, a koncept ho odmitne.
+    template <typename Game>
+    concept SimulationSource =
+        hasSimulation<Game>
+        && requires(const Game& constGame, const SimulationOf<Game>& simulation, typename Game::State& out)
+        {
+            { constGame.publishState(simulation, out) } -> std::same_as<void>;
+        }
+        && !requires(const Game& constGame, const SimulationOf<Game>& simulation, const typename Game::State& out)
+        {
+            constGame.publishState(simulation, out);
+        };
+
     // Hra z pohledu logiky: co musi typ hry mit, aby ho hostitel umel
     // krokovat. (Co musi mit pro vykreslovani, rika Render::DrawListSource;
     // hostitel chce oboji.)
     //
     //   Game::State
-    //     Stav sveta. Hostitel drzi jeden, hra ho v kazdem kroku meni na
-    //     miste a hostitel jeho kopii publikuje vykreslovani.
+    //     Stav, ktery dostane vykreslovani. Bez Simulation je to zaroven cely
+    //     stav sveta: hostitel drzi jeden, hra ho v kazdem kroku meni na
+    //     miste a hostitel jeho kopii publikuje.
+    //
+    //   Game::Simulation   (nepovinne, backlog Engine-19)
+    //     Stav sveta oddeleny od toho, co se kresli: rychlosti, casovace,
+    //     mrizka sousedu, cokoli, co si logika pamatuje a obraz nepotrebuje.
+    //     Vyplati se, kdyz je simulace vyrazne vetsi nez obraz, nebo kdyz
+    //     nejde kopirovat. Hostitel drzi jednu, zije cely beh na vlakne
+    //     logiky a NIKDY se nekopiruje ani nepresouva - staci vychozi
+    //     konstruktor. Co je ve Simulation, vykreslovani nevidi; vsechno, co
+    //     buildDrawList potrebuje, musi prenest publishState. V setup a
+    //     update pak misto State stoji Simulation.
+    //
+    //   void publishState(const Simulation& simulation, State& out) const
+    //     Povinne prave se Simulation: zapise do out obraz simulace. Vola se
+    //     na vlakne logiky po setup a po kazdem update. out NENI prazdny:
+    //     drzi obraz z nektereho drivejsiho kroku (snimky obihaji), aby slo
+    //     znovu pouzit pamet jeho poli. Prepsat se proto musi VSECHNO; pole
+    //     nejdriv clear(), pak plnit. Nedostatek pameti (std::bad_alloc) za
+    //     behu znamena, ze se krok nepublikuje a dalsi to zkusi znovu; jina
+    //     vyjimka ukonci hru stejne jako vyjimka z update. Simulaci ber
+    //     konstantnim odkazem: hodnotou by se v kazdem kroku kopirovala a
+    //     koncept to u kopirovatelne simulace nepozna.
+    //     Muze i pocitat (barva z rychlosti) nebo vybirat (jen okoli kamery).
     //
     //   void setup(Host::SetupContext& context, State& initial)
     //     Jednou pred startem vykreslovani, na vlakne logiky: zaregistruje
@@ -82,26 +138,30 @@ namespace GLibpp::Host {
     //     na vlakne logiky, nikdy soubezne se setup ani sama se sebou.
     //     Je KONSTANTNI: vykreslovani bezi soubezne a cte tentyz objekt hry
     //     (buildDrawList), takze krok nesmi menit zadny jeho clen - vsechno,
-    //     co se v case meni, patri do State. Prekladac to tak hlida sam.
+    //     co se v case meni, patri do State (Simulation). Prekladac to tak
+    //     hlida sam.
     //
-    // State se musi predavat odkazem a jako konkretni typ, tedy presne
-    // (State&): typ, ktery by si ho vzal hodnotou nebo konstantnim odkazem,
-    // by menil kopii nebo nic, a koncept ho odmitne. Odmitne i parametr
-    // zapsany sablonou nebo pres auto& (ten by konstantni stav prijal take).
+    // Stav se musi predavat odkazem a jako konkretni typ, tedy presne
+    // (State&) nebo (Simulation&): typ, ktery by si ho vzal hodnotou nebo
+    // konstantnim odkazem, by menil kopii nebo nic, a koncept ho odmitne.
+    // Odmitne i parametr zapsany sablonou nebo pres auto& (ten by konstantni
+    // stav prijal take).
     template <typename Game>
     concept GameLogic =
         std::default_initializable<typename Game::State>
         && std::copyable<typename Game::State>
-        && requires(Game& game, const Game& constGame, typename Game::State& state, SetupContext& context, LogicStep& step)
+        && std::default_initializable<SimulationOf<Game>>
+        && (!hasSimulation<Game> || SimulationSource<Game>)
+        && requires(Game& game, const Game& constGame, SimulationOf<Game>& state, SetupContext& context, LogicStep& step)
         {
             { game.setup(context, state) } -> std::same_as<void>;
             { constGame.update(state, step) } -> std::same_as<void>;
         }
-        && !requires(Game& game, const typename Game::State& state, SetupContext& context)
+        && !requires(Game& game, const SimulationOf<Game>& state, SetupContext& context)
         {
             game.setup(context, state);
         }
-        && !requires(const Game& constGame, const typename Game::State& state, LogicStep& step)
+        && !requires(const Game& constGame, const SimulationOf<Game>& state, LogicStep& step)
         {
             constGame.update(state, step);
         };

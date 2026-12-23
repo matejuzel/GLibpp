@@ -26,7 +26,9 @@ namespace GLibpp::Render {
     // Game musi mit:
     //
     //   Game::State
-    //     Stav sveta, ktery logika publikuje (Render::LogicSnapshot<State>).
+    //     Stav, ktery logika publikuje (Render::LogicSnapshot<State>): cely
+    //     svet, nebo jen to, co je videt, kdyz ma hra oddelenou simulaci
+    //     (Game::Simulation, Host::GameLogic).
     //     Kopirovatelny a s vychozim konstruktorem; vychozi stav se kresli,
     //     dokud od logiky zadny neprisel. Je bud pevny, nebo rostouci - o tom,
     //     ktery to je, rozhoduje std::is_trivially_copyable:

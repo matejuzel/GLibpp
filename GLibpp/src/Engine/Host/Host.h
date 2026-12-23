@@ -259,7 +259,8 @@ namespace GLibpp::Host {
     // Volant je aktivni jen s oknem v popredi (Input::RacingWheel::isActive).
     //
     // game musi prezit volani a po jeho zacatku s nim volajici nesmi hybat.
-    // Game::setup a Game::update bezi na vlakne logiky, ne na volajicim.
+    // Game::setup, Game::update a Game::publishState bezi na vlakne logiky, ne
+    // na volajicim.
     template <typename Device, typename Game>
         requires Render::DrawListSource<Game> && GameLogic<Game>
     void run(Game& game, const Settings& settings)
