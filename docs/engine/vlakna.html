@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GLibpp – Vlákna a předávání stavu</title>
+<link rel="stylesheet" href="../styl.css">
+</head>
+<body>
+<div class="wrap">
+
+<nav class="top"><b>GLibpp</b>
+  <a href="../index.html">Rozcestník</a>
+  <a href="../api/index.html">API</a>
+  <a class="here" href="index.html">Jak engine funguje</a>
+  <a href="../backendy/index.html">Backendy</a>
+  <a href="../schema/aplikace.html">Schéma aplikace</a>
+  <a href="../pravidla-dokumentace.html">Jak psát dokumentaci</a>
+</nav>
+
+<p class="meta"><a href="index.html">Jak engine funguje</a> › Vlákna a předávání stavu</p>
+<h1>Vlákna a předávání stavu</h1>
+<p class="lead">Která vlákna běží, co si předávají a v jakém pořadí začínají a končí. Pro toho, kdo mění hostitele nebo přidává něco, co jde mezi vlákny.</p>
+<p class="meta">Stav k 2026-12-23, commit <code>74ed749</code>. Položka backlogu: <code>Dokumentace-2</code>.</p>
+
+<h2>Proč</h2>
+<p>Windows při tažení okna zdrží vlákno, které obsluhuje jeho zprávy. Kreslení zase trvá různě dlouho. Aby nic z toho nezpomalilo simulaci, má okno, logika i kreslení vlastní vlákno a žádné na jiné během práce nečeká.</p>
+
+<h2>Jak to funguje</h2>
+<table>
+  <tr><th>Vlákno</th><th>Co dělá</th></tr>
+  <tr><td><span class="thr window">okno</span></td><td>To, které zavolalo <code>Host::run</code>. Vytvoří okno, jen vyřizuje jeho zprávy a nakonec ho zruší.</td></tr>
+  <tr><td><span class="thr logic">logika</span></td><td>Zavolá <code>setup</code> hry a pak <code>update</code> pevným krokem 60× za sekundu. Spouští a ukončuje render vlákno.</td></tr>
+  <tr><td><span class="thr render">render</span></td><td>Vlastní zařízení od vzniku do zániku a kreslí.</td></tr>
+  <tr><td>pracovní vlákno streamování</td><td>Čte a připravuje streamované textury, na CUDA je rovnou nahraje na kartu; na DIB zůstanou v paměti a zapojí je render vlákno.</td></tr>
+  <tr><td>vlákno výpisu</td><td>Píše hlášení do konzole, aby na ni nikdo jiný nečekal.</td></tr>
+  <tr><td><span class="thr ctrl">ovladač</span></td><td>Volitelné: čte volant.</td></tr>
+</table>
+
+<h3>Co mezi nimi jde</h3>
+<table>
+  <tr><th>Co</th><th>Odkud kam</th><th>Čím</th></tr>
+  <tr><td>Stav hry</td><td><span class="thr logic">logika</span> → <span class="thr render">render</span></td><td><code>LogicSnapshotBuffer</code></td></tr>
+  <tr><td>Klávesy a myš</td><td><span class="thr window">okno</span> → <span class="thr logic">logika</span></td><td><code>Keyboard</code>, <code>Mouse</code> – atomické příznaky</td></tr>
+  <tr><td>Nová velikost okna</td><td><span class="thr window">okno</span> → <span class="thr render">render</span></td><td><code>resizeRequest</code> – schránka, platí poslední hodnota</td></tr>
+  <tr><td>Žádosti o textury a výsledky</td><td><span class="thr logic">logika</span> → pracovní → <span class="thr render">render</span> → <span class="thr logic">logika</span> a zpět k uvolnění</td><td>fronty <code>SpscQueue</code></td></tr>
+  <tr><td>Stav volantu</td><td><span class="thr ctrl">ovladač</span> → <span class="thr logic">logika</span></td><td><code>ControllerState</code> – trojitý buffer</td></tr>
+  <tr><td>Okno v popředí, změna zařízení</td><td><span class="thr window">okno</span> → <span class="thr ctrl">ovladač</span></td><td><code>ControllerControl</code></td></tr>
+  <tr><td>Text titulku</td><td><span class="thr render">render</span> → <span class="thr window">okno</span></td><td>trojitý buffer</td></tr>
+  <tr><td>Konec</td><td><span class="thr window">okno</span> → <span class="thr logic">logika</span> → <span class="thr render">render</span></td><td><code>RunState</code>, každá smyčka má svůj</td></tr>
+</table>
+<p>Stav hry, vstup, velikost okna, fronty textur i titulek mají každý právě jednoho zapisujícího a jednoho čtoucího. Druhého nepřidávej: buffer ani fronta ho nepoznají a data by se rozbila. Výjimkou je <code>RunState</code>: zastavit ho smí kdokoli a zastavení se už nevrátí.</p>
+
+<h3>Trojitý buffer</h3>
+<p>Buffer má tři místa: do jednoho píše logické vlákno, z jednoho bere render vlákno a třetí čeká uprostřed. Předání je výměna čísel, takže logické vlákno nikdy nečeká a render vlákno dostane vždy nejnovější stav; mezilehlé smí přeskočit.</p>
+<p>Mezi vlákny putují ukazatele, ne kopie. Render vlákno si převzatý snímek vymění do své historie a nejstarší vrátí do oběhu. Stav proto může obsahovat i pole objektů proměnné délky (příklad <code>Fontana</code>). Paměť pro ně zvětšuje jen logické vlákno, ve snímku, který render vlákno ještě nevidí.</p>
+<div class="box why"><span class="t">Proč ne zámek</span>
+  <p>Se zámkem by render vlákno čekalo na dopsání stavu a logické na dočtení. Při 200 snímcích za sekundu je i krátké čekání vidět.</p>
+</div>
+
+<h3>Start</h3>
+<ol>
+  <li>Vlákno okna vytvoří okno a spustí logické vlákno.</li>
+  <li>Logické vlákno zavolá <code>setup</code> a zveřejní první stav.</li>
+  <li>Render vlákno vytvoří zařízení a nahraje assety; logické vlákno na to počká.</li>
+  <li>Teprve teď se rozběhnou hodiny logiky, takže příprava se nepočítá do herního času (platí pro první <code>Host::run</code> v programu).</li>
+</ol>
+<h3>Konec</h3>
+<ol>
+  <li>Hra zavolá <code>requestQuit</code>, nebo uživatel zavře okno. Zavření jen požádá o konec, okno zatím zůstává.</li>
+  <li>Logické vlákno dokončí krok, schová okno a počká na render vlákno, které zničí zařízení.</li>
+  <li>Vlákno okna zastaví vlákno ovladače. Okno zanikne, až skončí všechna vlákna, která do něj kreslí nebo drží jeho handle. Po něm už jen vlákno výpisu dopíše zbytek hlášení.</li>
+</ol>
+<p>Výjimka z logického nebo render vlákna projde stejnou cestou a <code>Host::run</code> ji vyhodí volajícímu. Když selžou obě, vyhodí se ta z logického a druhá se jen nahlásí.</p>
+
+<h2>Meze a odchylky</h2>
+<div class="box note"><span class="t">Bez automatického testu</span>
+  <p><code>Host::run</code> potřebuje okno, takže ho testy nespouštějí (<code>Test-12</code>). Jeho části – kroky, vlákno s vlastnictvím, buffery – testované jsou.</p>
+</div>
+<div class="box bad"><span class="t">Známá chyba (Stabilita-8)</span>
+  <p>Když se logické nebo render vlákno zasekne, zavření okna program neukončí.</p>
+</div>
+
+<h2>Kde v kódu</h2>
+<table>
+  <tr><th>Soubor</th><th>Co v něm je</th></tr>
+  <tr><td><code>GLibpp/src/Engine/Host/Host.h</code></td><td>Start, konec a propojení vláken.</td></tr>
+  <tr><td><code>GLibpp/src/Engine/Host/OwnedThread.h</code></td><td>Vlákno, které vlastní svůj objekt.</td></tr>
+  <tr><td><code>GLibpp/src/Engine/Core/Datastruct/</code></td><td>Trojitý buffer, fronta, schránka.</td></tr>
+  <tr><td><code>GLibpp/src/Engine/Render/LogicSnapshot.h</code></td><td>Snímek stavu a jeho plnění.</td></tr>
+</table>
+
+</div>
+</body>
+</html>

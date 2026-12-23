@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GLibpp – Chyby a hlášení</title>
+<link rel="stylesheet" href="../styl.css">
+</head>
+<body>
+<div class="wrap">
+
+<nav class="top"><b>GLibpp</b>
+  <a href="../index.html">Rozcestník</a>
+  <a href="../api/index.html">API</a>
+  <a class="here" href="index.html">Jak engine funguje</a>
+  <a href="../backendy/index.html">Backendy</a>
+  <a href="../schema/aplikace.html">Schéma aplikace</a>
+  <a href="../pravidla-dokumentace.html">Jak psát dokumentaci</a>
+</nav>
+
+<p class="meta"><a href="index.html">Jak engine funguje</a> › Chyby a hlášení</p>
+<h1>Chyby a hlášení</h1>
+<p class="lead">Jak engine zachází s tím, co se nepovede. Pro toho, kdo píše kód, který může selhat.</p>
+<p class="meta">Stav k 2026-12-23, commit <code>74ed749</code>. Položka backlogu: <code>Dokumentace-2</code>.</p>
+
+<h2>Proč</h2>
+<p>Každé selhání se dřív řešilo jinak: něco spadlo, něco mlčky nekreslilo. Teď jsou tři druhy a každý má jedno řešení (<code>Stabilita-1</code>). Společné pravidlo: nic nezmizí potichu a v běžném snímku ošetření skoro nic nestojí.</p>
+
+<h2>Jak to funguje</h2>
+<table>
+  <tr><th>Druh</th><th>Příklad</th><th>Co se stane</th></tr>
+  <tr><td><b>Chyba programátora</b></td><td>registrace po startu, cizí handle, plný draw list</td><td>Debug zastaví na <code>assert</code>. Release volání přeskočí a jednou ho nahlásí. Nikdy výjimka.</td></tr>
+  <tr><td><b>Prostředí, při startu</b></td><td>chybí soubor, nejde vytvořit okno nebo zařízení</td><td><code>std::runtime_error</code> s popisem. Hostitel uklidí, aplikace ukáže okno s chybou.</td></tr>
+  <tr><td><b>Prostředí, za běhu</b></td><td>nevyšla změna velikosti, nejde načíst textura</td><td>Nahlásí se a program jede dál: zůstane předchozí stav (target svou velikost), nebo se funkce nahradí či vypne (náhradní textura, hra bez volantu). Kde to jde, zkusí se to znovu při další příležitosti. Nikdy výjimka ven.</td></tr>
+  <tr><td><b>Výjimka z kódu hry</b></td><td><code>setup</code>, <code>update</code>, <code>buildDrawList</code></td><td>Hostitel vše v pořádku ukončí a vyhodí ji volajícímu.</td></tr>
+</table>
+<p><code>noexcept</code> znamená „neselže výjimkou“. Funkce, která volá něco, co hází, si výjimku zachytí a vrátí neúspěch; jinak by program skončil bez hlášení.</p>
+
+<h3>Hlášení</h3>
+<p><code>Core::Log</code> smí volat <span class="thr any">libovolné</span> vlákno. Text se zapíše do záznamu pevné délky ve frontě a volající pokračuje; do konzole ho vypíše zvláštní vlákno. Když je fronta plná, záznam se zahodí a jejich počet se později ohlásí.</p>
+<div class="box why"><span class="t">Proč ne rovnou do konzole</span>
+  <p>Zápis do konzole trvá i milisekundy, a dokud v ní uživatel označuje text, stojí úplně. Snímek by stál s ní.</p>
+</div>
+<p>Co se může opakovat každý snímek, hlásí volající omezeně: jednou za sérii selhání (znovu až po úspěchu), jednou za běh, nebo souhrnem jednou za sekundu.</p>
+
+<h2>Příklad</h2>
+<pre><code>// zkráceno podle Engine/Render/TextureStreaming.h: nejdřív hlášení (jen poprvé), pak assert
+if (!misuseReported) Core::Log::error("streaming textur: %s s handlem, ktery neni streamovane misto", call);
+GLIBPP_CONTRACT_ASSERT(false, "TextureStreaming: handle neni streamovane misto");
+return false;                       // Release pokračuje tady</code></pre>
+<p>Test, který chce vidět chování Release, assert vypne přes <code>Core::ScopedContractAssertsOff</code>.</p>
+
+<h2>Meze a odchylky</h2>
+<div class="box note"><span class="t">Výjimky z pravidla</span>
+  <p>CUDA zatím hlásí přes <code>printf</code> (<code>Chyba-13</code>) a target bez paměti jen označí za rozbitý (<code>Chyba-14</code>). Při tvrdém pádu se poslední hlášení mohou ztratit.</p>
+</div>
+
+<h2>Kde v kódu</h2>
+<table>
+  <tr><th>Soubor</th><th>Co v něm je</th></tr>
+  <tr><td><code>GLibpp/src/Engine/Core/Contract.h</code></td><td>Assert porušeného kontraktu.</td></tr>
+  <tr><td><code>GLibpp/src/Engine/Core/Log.h</code>, <code>LogWriter.h</code></td><td>Hlášení, fronta a vlákno výpisu.</td></tr>
+  <tr><td><code>GLibpp/src/Engine/Render/Backend/Common/DeviceBase.h</code></td><td>Selhání zařízení za běhu.</td></tr>
+</table>
+<p>Závazné znění pravidel je v <code>CLAUDE.md</code>, oddíl <i>Errors and reporting</i>.</p>
+
+</div>
+</body>
+</html>

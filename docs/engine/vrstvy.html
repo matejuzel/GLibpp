@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GLibpp – Vrstvy a celky</title>
+<link rel="stylesheet" href="../styl.css">
+</head>
+<body>
+<div class="wrap">
+
+<nav class="top"><b>GLibpp</b>
+  <a href="../index.html">Rozcestník</a>
+  <a href="../api/index.html">API</a>
+  <a class="here" href="index.html">Jak engine funguje</a>
+  <a href="../backendy/index.html">Backendy</a>
+  <a href="../schema/aplikace.html">Schéma aplikace</a>
+  <a href="../pravidla-dokumentace.html">Jak psát dokumentaci</a>
+</nav>
+
+<p class="meta"><a href="index.html">Jak engine funguje</a> › Vrstvy a celky</p>
+<h1>Vrstvy a celky</h1>
+<p class="lead">Z čeho se engine skládá a kdo smí na koho sahat. Pro toho, kdo přidává soubor nebo novou závislost.</p>
+<p class="meta">Stav k 2026-12-23, commit <code>74ed749</code>. Položka backlogu: <code>Dokumentace-2</code>.</p>
+
+<h2>Proč</h2>
+<p>Engine má víc klientů a dva backendy. Kdyby jeho části závisely jedna na druhé dokola, nešla by žádná změnit ani otestovat samostatně. Proto závislosti míří jedním směrem a kruh mezi celky je chyba, kterou hlídá skript.</p>
+
+<h2>Jak to funguje</h2>
+<table>
+  <tr><th>Celek</th><th>Odpovědnost</th></tr>
+  <tr><td><code>Math</code></td><td>Matice, vektory, kvaterniony.</td></tr>
+  <tr><td><code>Engine/Core</code></td><td>Základ bez znalosti hry i obrazu: hodiny, hlášení, handly, fronty a předávání mezi vlákny.</td></tr>
+  <tr><td><code>Engine/Geometry</code></td><td>Data meshů, jejich výroba a obálky.</td></tr>
+  <tr><td><code>Engine/Assets</code></td><td>Úložiště meshů, textur a materiálů; načítání ze souborů.</td></tr>
+  <tr><td><code>Engine/Input</code></td><td>Klávesy, myš a volant jako neměnný snímek pro krok logiky.</td></tr>
+  <tr><td><code>Engine/Physics</code></td><td>Model jízdy auta; dnes ho používá jen demo.</td></tr>
+  <tr><td><code>Engine/Render</code></td><td>Draw list, interpolace, krok snímku, smyčka. Backendy pod ním v <code>Backend/</code>.</td></tr>
+  <tr><td><code>Platform</code></td><td>Služby Windows: okno, obrázky, DirectInput, obraz do okna.</td></tr>
+  <tr><td><code>Engine/Host</code></td><td>Nejvýš: spojí okno, vlákna, logiku a vykreslování.</td></tr>
+  <tr><td>Aplikace</td><td><code>src/App</code> a <code>Examples/*</code>. Engine o nich neví.</td></tr>
+</table>
+<p>Co přesně na čem závisí, ukazuje matice v <a href="../schema/aplikace.html">schématu</a>. Skript <code>docs/schema/zavislosti.ps1</code> ji počítá z <code>#include</code> a selže, když vznikne kruh nebo matice neodpovídá.</p>
+<p>Dvě hranice stojí za zapamatování:</p>
+<ul>
+  <li><b>Vykreslování neví o okně.</b> Zařízení vydá pohled na pixely a prezentér ho ukáže.</li>
+  <li><b>Vykreslování neví o scéně.</b> Dostane typ hry, který ze svého stavu postaví seznam příkazů.</li>
+</ul>
+<div class="box why"><span class="t">Proč typ hry a ne virtuální rozhraní</span>
+  <p>Hra i zařízení jsou typy známé při překladu. Chybu v rozhraní tak najde překladač a stav hry může mít libovolný tvar, aniž by ho engine musel znát (rozhodnutí <code>Volba-1</code>).</p>
+</div>
+
+<h2>Meze a odchylky</h2>
+<div class="box note"><span class="t">Zbytky</span>
+  <p><code>&lt;windows.h&gt;</code> vkládají mimo <code>Platform</code> i <code>TimeManager.h</code> (časovač), <code>LogWriter.h</code> (výpis do Visual Studia), <code>Renderer.h</code> (čekání na kompozici obrazovky) a <code>Host.h</code> (priority vláken, čekání se zprávami okna). Matematické typy a aplikace jsou záměrně mimo jmenný prostor <code>GLibpp</code>.</p>
+</div>
+
+<h2>Kde v kódu</h2>
+<table>
+  <tr><th>Soubor</th><th>Co v něm je</th></tr>
+  <tr><td><code>GLibpp/src/Engine/Host/HostBackends.h</code></td><td>Jediné místo, které zná všechny backendy.</td></tr>
+  <tr><td><code>Directory.Build.props</code></td><td>Seznam složek pro ploché <code>#include</code>.</td></tr>
+  <tr><td><code>.claude/rules/oddeleni-enginu.md</code></td><td>Dohodnutá pravidla pro oddělení enginu od aplikací.</td></tr>
+</table>
+
+</div>
+</body>
+</html>

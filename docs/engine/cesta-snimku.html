@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GLibpp – Cesta jednoho snímku</title>
+<link rel="stylesheet" href="../styl.css">
+</head>
+<body>
+<div class="wrap">
+
+<nav class="top"><b>GLibpp</b>
+  <a href="../index.html">Rozcestník</a>
+  <a href="../api/index.html">API</a>
+  <a class="here" href="index.html">Jak engine funguje</a>
+  <a href="../backendy/index.html">Backendy</a>
+  <a href="../schema/aplikace.html">Schéma aplikace</a>
+  <a href="../pravidla-dokumentace.html">Jak psát dokumentaci</a>
+</nav>
+
+<p class="meta"><a href="index.html">Jak engine funguje</a> › Cesta jednoho snímku</p>
+<h1>Cesta jednoho snímku</h1>
+<p class="lead">Co se stane od stavu hry po obraz v okně a proč se kreslí mírně do minulosti. Pro toho, kdo mění vykreslování nebo hledá, odkud se bere trhnutí.</p>
+<p class="meta">Stav k 2026-12-23, commit <code>74ed749</code>. Položka backlogu: <code>Dokumentace-2</code>.</p>
+
+<h2>Proč</h2>
+<p>Logika běží 60× za sekundu, obrazovka klidně 200×. Kdyby se kreslil vždy poslední stav, pohyb by poskakoval. Engine proto pro čas snímku dopočítá stav <b>mezi</b> dvěma kroky logiky.</p>
+
+<h2>Jak to funguje</h2>
+<h3>Smyčka a krok</h3>
+<p>Jsou to dvě třídy. <code>FramePipeline::step(čas)</code> udělá jeden snímek a neví nic o hodinách ani o okně, takže ho testy řídí vymyšleným časem. <code>Renderer::runLoop</code> kolem něj obstará skutečný čas, změnu velikosti, zobrazení a čekání.</p>
+<ol>
+  <li>Zapojí se hotové streamované textury (nejvýš jedna nová za snímek) a vyřídí se změna velikosti okna.</li>
+  <li>Krok převezme nový stav od logiky, pokud přišel, do krátké historie.</li>
+  <li>Vybere dva stavy kolem vizuálního času a složí je.</li>
+  <li>Hra z výsledku postaví draw list (<code>buildDrawList</code>).</li>
+  <li>Draw list se přehraje do zařízení (<code>submitDrawList</code>).</li>
+  <li>Zařízení vydá obraz, prezentér ho pošle do okna a smyčka počká podle nastaveného taktu, ve výchozím stavu na další kompozici obrazovky.</li>
+</ol>
+
+<h3 id="interpolace">Interpolace</h3>
+<p>Vizuální čas je o dva kroky logiky, asi 33 ms, pozadu. Díky té rezervě skoro vždy existuje stav před ním i za ním. Když logika zaostane víc, kreslí se poslední známý stav a obraz se na chvíli zastaví; nic se neodhaduje dopředu.</p>
+<p>Jak se dva stavy složí, ví jen hra: dodá <code>Slerp</code>, u rostoucího stavu (třeba se <code>std::vector</code>) <code>SlerpInto</code>. Hodnota, na kterou se tam zapomene, se pohybuje trhaně.</p>
+<div class="box why"><span class="t">Proč zpoždění místo předpovědi</span>
+  <p>Předpověď by se při každé změně směru spletla a opravovala by se skokem. Stálé zpoždění dvou kroků vidět není.</p>
+</div>
+
+<h3>Draw list a dávky</h3>
+<p>Draw list je obyčejné pole příkazů: nastav kameru, kresli mesh, zachyť obraz. Přehraje se v pořadí, v jakém vznikl. Dvě věci se cestou ušetří:</p>
+<ul>
+  <li><b>Co je mimo záběr, se nepošle</b> – podle obálky meshe.</li>
+  <li><b>Sousední kreslení stejného meshe se stejným materiálem</b> se spojí do jedné dávky, pokud jde o plnou plochu s hloubkovým bufferem, ne o drátěný model. Stačí je tedy v draw listu psát za sebou. Barva dávku nedělí.</li>
+</ul>
+
+<h3>Bez alokací</h3>
+<p>Ustálený snímek nesmí sáhnout na haldu: draw list i pracovní pole vzniknou předem. Test pouští celou smyčku a operace haldy počítá.</p>
+
+<h2>Příklad</h2>
+<p>Kdy a kde snímek vázne, ukáže telemetrie:</p>
+<pre><code>Tatry.exe --telemetrie work/tatry.csv</code></pre>
+<p>Do logu píše každý snímek nad nastaveným prahem s rozpisem po částech. CSV drží posledních 15 000 snímků; kroky logiky jsou vedle v souboru <code>tatry-logika.csv</code>.</p>
+
+<h2>Meze a odchylky</h2>
+<div class="box note"><span class="t">CUDA je o snímek pozadu</span>
+  <p>Zařízení CUDA vydává předchozí snímek, aby procesor nečekal na kartu (<a href="../backendy/cuda.html">Backend CUDA</a>).</p>
+</div>
+<div class="box bad"><span class="t">Známé chyby (Chyba-28 až Chyba-31)</span>
+  <p>Za běhu dál alokuje tažení okraje okna (<code>Chyba-30</code>) a růst pracovních bufferů CUDA (<code>Chyba-29</code>). Paměťový pool CUDA mohl paměť vracet během snímku (<code>Chyba-28</code>); oprava je hotová, ale na kartě neověřená. Pracovní vlákno streamování alokuje velké bloky pro každou texturu (<code>Chyba-31</code>).</p>
+</div>
+
+<h2>Kde v kódu</h2>
+<table>
+  <tr><th>Soubor</th><th>Co v něm je</th></tr>
+  <tr><td><code>GLibpp/src/Engine/Render/Renderer.h</code></td><td>Smyčka, titulek, telemetrie.</td></tr>
+  <tr><td><code>GLibpp/src/Engine/Render/FramePipeline.h</code></td><td>Krok snímku; přehled v <a href="../schema/aplikace.html#p6-framepipeline">6 · API → FramePipeline</a>.</td></tr>
+  <tr><td><code>GLibpp/src/Engine/Render/SnapshotInterpolation.h</code></td><td>Výběr dvojice stavů.</td></tr>
+  <tr><td><code>GLibpp/src/Engine/Render/DrawListSubmit.h</code></td><td>Přehrání, dávky, ořez podle obálky.</td></tr>
+</table>
+
+</div>
+</body>
+</html>

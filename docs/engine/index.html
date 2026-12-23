@@ -21,20 +21,15 @@
 <h1>Jak engine funguje</h1>
 <p class="lead">Výklad vnitřku enginu pro toho, kdo ho mění: proč je postavený tak, jak je, a co se nesmí rozbít.</p>
 
-<div class="box note"><span class="t">Zatím jen rozcestník</span>
-  <p>Stránky vzniknou v položce <code>Dokumentace-2</code>. Do té doby: obrazově záložky 1–5 a 7 <a href="../schema/aplikace.html">schématu aplikace</a>,
-  slovně (anglicky) <code>CLAUDE.md</code> a pravidla v <code>.claude/rules/</code>.</p>
-</div>
-
-<h2>Plánované stránky</h2>
+<h2>Stránky</h2>
 <table>
   <tr><th>Stránka</th><th>Obsah</th><th>Stav</th></tr>
-  <tr><td>Vrstvy a celky</td><td>Engine po logických celcích, kdo na kom stojí, co nesmí sahat nahoru.</td><td><span class="state plan">Dokumentace-2</span></td></tr>
-  <tr><td>Vlákna a předávání stavu</td><td>Vlákno okna, logické vlákno, render vlákno, vlákno ovladače a výpisu; triple buffer, schránky, ukončení.</td><td><span class="state plan">Dokumentace-2</span></td></tr>
-  <tr><td>Interpolace</td><td>Proč se vykresluje jinou frekvencí než logika a jak se skládá stav pro čas snímku.</td><td><span class="state plan">Dokumentace-2</span></td></tr>
-  <tr><td>Cesta jednoho snímku</td><td>Smyčka <code>Renderer</code> a krok <code>FramePipeline</code>, draw list, přehrání a dávky.</td><td><span class="state plan">Dokumentace-2</span></td></tr>
-  <tr><td>Assety</td><td>Kanonické úložiště, handly a generace, residency v backendu.</td><td><span class="state plan">Dokumentace-2</span></td></tr>
-  <tr><td>Chyby a hlášení</td><td>Tři druhy selhání a jejich ošetření, <code>Core::Log</code>.</td><td><span class="state plan">Dokumentace-2</span></td></tr>
+  <tr><td><a href="vrstvy.html">Vrstvy a celky</a></td><td>Engine po logických celcích, kdo na kom stojí, co nesmí sahat nahoru.</td><td><span class="state ready">hotovo</span></td></tr>
+  <tr><td><a href="vlakna.html">Vlákna a předávání stavu</a></td><td>Vlákno okna, logické vlákno, render vlákno, vlákno ovladače a výpisu; triple buffer, schránky, ukončení.</td><td><span class="state ready">hotovo</span></td></tr>
+  <tr><td><a href="cesta-snimku.html#interpolace">Interpolace</a></td><td>Proč se vykresluje jinou frekvencí než logika a jak se skládá stav pro čas snímku.</td><td><span class="state ready">hotovo</span></td></tr>
+  <tr><td><a href="cesta-snimku.html">Cesta jednoho snímku</a></td><td>Smyčka <code>Renderer</code> a krok <code>FramePipeline</code>, draw list, přehrání a dávky.</td><td><span class="state ready">hotovo</span></td></tr>
+  <tr><td><a href="assety.html">Životní cyklus assetů</a></td><td>Kanonické úložiště, handly a generace, residency v backendu.</td><td><span class="state ready">hotovo</span></td></tr>
+  <tr><td><a href="chyby.html">Chyby a hlášení</a></td><td>Tři druhy selhání a jejich ošetření, <code>Core::Log</code>.</td><td><span class="state ready">hotovo</span></td></tr>
 </table>
 
 <p class="foot">Struktura založena 14. 12. 2026 (Dokumentace-1).</p>

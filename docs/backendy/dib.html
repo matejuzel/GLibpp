@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GLibpp – Backend DIB</title>
+<link rel="stylesheet" href="../styl.css">
+</head>
+<body>
+<div class="wrap">
+
+<nav class="top"><b>GLibpp</b>
+  <a href="../index.html">Rozcestník</a>
+  <a href="../api/index.html">API</a>
+  <a href="../engine/index.html">Jak engine funguje</a>
+  <a class="here" href="index.html">Backendy</a>
+  <a href="../schema/aplikace.html">Schéma aplikace</a>
+  <a href="../pravidla-dokumentace.html">Jak psát dokumentaci</a>
+</nav>
+
+<p class="meta"><a href="index.html">Backendy</a> › DIB</p>
+<h1>Backend DIB</h1>
+<p class="lead">Jak procesor nakreslí mesh: od vrcholů po pixel v paměti a proč je to uděláno zrovna tak. Pro toho, kdo softwarové kreslení mění nebo hledá, kde se bere chyba v obraze.</p>
+<p class="meta">Stav k 2026-12-23, commit <code>74ed749</code>. Položka backlogu: <code>Dokumentace-3</code>.</p>
+
+<h2>Proč</h2>
+<p>DIB je výchozí backend: nepotřebuje žádný hardware ani knihovnu, takže běží všude, a výsledek je snadné prohlédnout pixel po pixelu. Proto je i měřítkem správnosti – referenční obrázky testů vznikly na něm. Není rychlý: vše počítá jedno jádro, pixel po pixelu.</p>
+
+<h2>Jak to funguje</h2>
+<p>Celý backend běží na <span class="thr render">render</span> vlákně a o okně neví. Je rozdělený podle odpovědnosti:</p>
+<table>
+  <tr><th>Část</th><th>Co dělá</th><th>Co nezná</th></tr>
+  <tr><td><code>DeviceDIB</code></td><td>Překládá handly na data a targety a spojuje ostatní části.</td><td>jak se kreslí</td></tr>
+  <tr><td><code>ResidencyDIB</code></td><td>Drží targety, meshe a textury; vydává na ně pohledy <code>MeshView</code> a <code>TextureView</code>.</td><td>kreslení</td></tr>
+  <tr><td><code>GeometryPipelineDIB</code></td><td>Vrcholy, ořez, smyčka trojúhelníků, osy.</td><td>handly a registry</td></tr>
+  <tr><td><code>RasterizerDIB</code></td><td>Trojúhelník na pixely.</td><td>meshe a matice</td></tr>
+</table>
+
+<h3>1 · Data</h3>
+<p>Při startu se všechny meshe zkopírují za sebe do velkých polí (<code>MeshResidency</code>, stejné rozložení jako u CUDA) a připraví se pracovní pole podle největšího z nich, takže kreslení nealokuje. Target je obyčejné pole v paměti: barva <code>uint32_t</code> ARGB, hloubka <code>float</code>. Běžná textura je také target, a proto se do ní dá kreslit; streamovaná target nemá a drží jen úrovně obrazu. Neměnná má navíc zmenšené úrovně (RIP-mapu).</p>
+
+<h3>2 · Vrcholy</h3>
+<p>Každý vrchol meshe se transformuje jednou a uloží se: poloha na obrazovce, poloha v prostoru kamery (pro normálu), <code>1/w</code> a <b>outcode</b> – bity, za kterými rovinami záběru vrchol leží.</p>
+
+<h3>3 · Tři cesty trojúhelníku</h3>
+<table>
+  <tr><th>Outcody vrcholů</th><th>Co se stane</th></tr>
+  <tr><td>všechny za jednou rovinou (AND ≠ 0)</td><td>Zahodí se. U terénu takhle skončí většina.</td></tr>
+  <tr><td>všechny uvnitř (OR = 0)</td><td>Rovnou se rasterizuje.</td></tr>
+  <tr><td>ostatní</td><td>Ořízne se na mnohoúhelník a nakreslí se jako vějíř trojúhelníků. Drátěný model se místo toho zahodí, aby nebyly vidět hrany řezu.</td></tr>
+</table>
+<p>Nutně se ořezává jen blízká rovina, protože za ní by dělení <code>w</code> nedávalo smysl. Strany obrazu řeší rasterizér sám. Pojistné roviny <code>kClipGuard</code> daleko za okrajem jen brání přetečení celých čísel. Trojúhelník s neplatnou souřadnicí (NaN, nekonečno) se zahodí celý.</p>
+<div class="box why"><span class="t">Proč mezi trojúhelníky nejsou praskliny</span>
+  <p>Průsečík s hranou se vždy počítá od vrcholu s menším indexem, takže oba sousedé dostanou stejné číslo na bit. Vrcholy, které ořez přežily, se znovu nepočítají, ale berou se z kroku 2.</p>
+</div>
+
+<h3>4 · Pixely</h3>
+<p>Vrcholy se zaokrouhlí na mřížku 1/256 pixelu a tři hranové funkce v celých číslech rozhodnou, jestli střed pixelu leží uvnitř. Pixel přesně na hraně patří podle pravidla „horní a levá hrana“ právě jednomu trojúhelníku.</p>
+<div class="box why"><span class="t">Proč celá čísla</span>
+  <p>Pro společnou hranu dvou trojúhelníků musí platit <code>E_AB = −E_BA</code> přesně. S <code>float</code> by zaokrouhlení občas dalo pixel oběma, nebo žádnému. Hlídá to <code>test_rasterizer.cpp</code>.</p>
+</div>
+<p>Hloubka je na obrazovce lineární, takže se jen přičítá. Vyhrává menší hodnota a barva se počítá až po testu hloubky. Souřadnice textury lineární nejsou: interpoluje se <code>u/w</code>, <code>v/w</code> a <code>1/w</code> a dělí se až v pixelu.</p>
+
+<h3>5 · Shader</h3>
+<p>Shader je struktura se dvěma funkcemi: <code>setup</code> jednou na trojúhelník, <code>shade</code> jednou na pixel. Smyčka rasterizéru je šablona nad shaderem, takže se <code>shade</code> vloží přímo do ní; který shader poběží, vybere tabulka jednou na kreslení. Zdrojový kód shaderů sdílí s CUDA. Nový shader: soubor v <code>Shaders/</code>, hodnota ve <code>FragmentShaderId</code>, řádek v tabulce – chybějící řádek nepustí překladač.</p>
+
+<h3>6 · Textury</h3>
+<p>RIP-mapa obsahuje zmenšeniny zvlášť v každém směru, takže podlaha viděná zešikma je ostrá za cenu jednoho čtení na pixel. Stojí čtyřnásobek paměti obrázku. Textury, které se za běhu přepisují, úrovně nemají a čtou se přímo.</p>
+
+<h3>7 · Obraz v okně</h3>
+<p><code>finishFrame</code> vydá pohled na právě nakreslený target a <code>Platform::PresenterGDI</code> ho pošle do okna přes <code>SetDIBitsToDevice</code>. Backend sám s GDI nepracuje; jméno DIB má z doby, kdy ano.</p>
+
+<h2>Příklad</h2>
+<p>Zařízení jde použít bez okna. Takhle s ním pracují testy:</p>
+<pre><code>// zkráceno podle GLibppTests/src/test_device.cpp (Stage)
+DeviceDIB device;
+const auto color = device.targetCreate(RenderTargetDescriptor::FramebufferRGBA32bit(W, H));
+const auto depth = device.targetCreate(RenderTargetDescriptor::Depthbuffer32F(W, H));
+
+auto ctx = device.createContext();
+ctx.framebufferHandle = color;
+ctx.depthbufferHandle = depth;
+ctx.setViewport({ 0, 0, W, H });
+ctx.setProjection(projection);
+ctx.setView(Mtx4::Identity());
+
+device.meshRegister(mesh, resources.meshGet(mesh));
+device.clear(ctx);
+device.drawMesh(ctx, mesh, model, tint);
+const uint32_t* pixels = device.targetGet(color).framebuffer;</code></pre>
+
+<h2>Meze a odchylky</h2>
+<div class="box note"><span class="t">Co DIB nedělá</span>
+  <p>Drátěný model a osy hloubku ignorují. Dávky instancí neurychluje, kreslí je po jedné. RIP-mapa pomáhá jen u protažení podél os textury, ne šikmo. Kreslí jedno vlákno: na notebooku má demo v Debugu při měřítku 8 asi 15 FPS.</p>
+</div>
+<div class="box note"><span class="t">Kde se liší od CUDA</span>
+  <p>Při přesné shodě hloubky dvou kreslení vyhraje u DIB první, u CUDA to v jedné dávce není dané. DIB vydává právě nakreslený snímek, CUDA předchozí. Podrobně <a href="cuda.html">Backend CUDA</a>.</p>
+</div>
+
+<h2>Kde v kódu</h2>
+<table>
+  <tr><th>Soubor</th><th>Co v něm je</th></tr>
+  <tr><td><code>GLibpp/src/Engine/Render/Backend/DIB/DeviceDIB.h</code></td><td>Zařízení; kontrakt je v <a href="kontrakt.html">Kontrakt backendu</a>, přehled v <a href="../schema/aplikace.html#p7-bdib">7 · Moduly → Backend DIB</a>.</td></tr>
+  <tr><td><code>…/DIB/ResidencyDIB.h</code>, <code>GeometryInputDIB.h</code>, <code>DeviceTargetDIB.h</code></td><td>Data, pohledy na ně a targety.</td></tr>
+  <tr><td><code>…/DIB/GeometryPipelineDIB.h</code></td><td>Vrcholy a trojúhelníky.</td></tr>
+  <tr><td><code>…/DIB/RasterizerDIB.h</code>, <code>DepthToGray.h</code></td><td>Pixely; převod hloubky na šedou.</td></tr>
+  <tr><td><code>…/Common/ClipTriangle.h</code>, <code>Shaders/</code>, <code>MeshResidency.h</code></td><td>Společné s CUDA.</td></tr>
+  <tr><td><code>GLibpp/src/Engine/Render/RipMap.h</code></td><td>Stavba úrovní textury.</td></tr>
+</table>
+<p>Závazná pravidla pro úpravy jsou v <code>.claude/rules/rasterizace.md</code>.</p>
+
+</div>
+</body>
+</html>

@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GLibpp – Životní cyklus assetů</title>
+<link rel="stylesheet" href="../styl.css">
+</head>
+<body>
+<div class="wrap">
+
+<nav class="top"><b>GLibpp</b>
+  <a href="../index.html">Rozcestník</a>
+  <a href="../api/index.html">API</a>
+  <a class="here" href="index.html">Jak engine funguje</a>
+  <a href="../backendy/index.html">Backendy</a>
+  <a href="../schema/aplikace.html">Schéma aplikace</a>
+  <a href="../pravidla-dokumentace.html">Jak psát dokumentaci</a>
+</nav>
+
+<p class="meta"><a href="index.html">Jak engine funguje</a> › Životní cyklus assetů</p>
+<h1>Životní cyklus assetů</h1>
+<p class="lead">Jak se mesh, textura a materiál dostanou ze souboru do zařízení a kdo je kde vlastní. Pro toho, kdo přidává druh dat nebo backend.</p>
+<p class="meta">Stav k 2026-12-23, commit <code>74ed749</code>. Položka backlogu: <code>Dokumentace-2</code>.</p>
+
+<h2>Proč</h2>
+<p>Stejná data potřebuje hra (popsat, co se kreslí) i backend (mít je tam, odkud kreslí – třeba na grafické kartě). Engine proto drží jeden originál a každý backend vlastní kopii. Spojuje je jen handle.</p>
+
+<h2>Jak to funguje</h2>
+<ol>
+  <li><b>Registrace</b> – <span class="thr logic">logika</span>, jen v <code>setup</code>. Hra načte soubor přes <code>context.assets</code> nebo data vyrobí a uloží do <code>ResourceManager</code>. Dostane handle. Data se tu ověří: indexy v mezích, délky polí.</li>
+  <li><b>Zmrazení a nahrání</b> – <span class="thr render">render</span>, jednou při startu. <code>uploadResources</code> zakáže další registraci a projde meshe a textury; zařízení si udělá kopii. Streamovaným místům jen připraví evidenci, materiály zůstávají v úložišti.</li>
+  <li><b>Kreslení</b> – hra dává do draw listu <code>MeshInstance</code>: handle meshe a materiálu, umístění a odstín. Instance se neregistruje, je to obyčejná hodnota.</li>
+  <li><b>Zánik</b> – zařízení uvolní svoje kopie na render vlákně, úložiště zanikne s hostitelem.</li>
+</ol>
+
+<h3>Handle</h3>
+<p>Handle je index a generace. Když se místo uvolní a použije znovu, generace se zvýší, takže starý handle přestane platit a neukáže na cizí data. Backend hledá svá data přes <code>Core::HandleMap</code>, který generaci kontroluje.</p>
+
+<h3>Materiál</h3>
+<p>Materiál říká, jak povrch vypadá: shader, textura, drátěný model. Instance se stejným meshem i materiálem, které jdou v draw listu za sebou, se kreslí v jedné dávce (ne drátěný model), proto se vyplatí materiál sdílet. Odstín je u instance.</p>
+
+<h3>Streamované textury</h3>
+<p>Jediný druh dat, jehož obsah za běhu určuje logika. V <code>setup</code> se zaregistruje jen <b>místo</b> s náhradní texturou. Hra pak v kroku logiky říká, který soubor v něm chce mít; dokud není nahraný, kreslí se náhradní. Podrobně <a href="../api/streamovani-textur.html">Streamování textur</a>.</p>
+
+<h2>Meze a odchylky</h2>
+<div class="box note"><span class="t">Po startu nic nového</span>
+  <p>Meshe, materiály a běžné textury za běhu přidat nejde; pokus je chyba programátora. Vznik a zánik za běhu řeší <code>Streaming-2</code>.</p>
+</div>
+
+<h2>Kde v kódu</h2>
+<table>
+  <tr><th>Soubor</th><th>Co v něm je</th></tr>
+  <tr><td><code>GLibpp/src/Engine/Assets/ResourceManager.h</code></td><td>Úložiště; pro uživatele enginu <a href="../api/assety.html">Assety</a>.</td></tr>
+  <tr><td><code>GLibpp/src/Engine/Core/Datastruct/</code></td><td><code>Handle.h</code>, <code>StableRegistry.h</code>, <code>HandleMap.h</code>.</td></tr>
+  <tr><td><code>GLibpp/src/Engine/Render/Backend/Common/MeshResidency.h</code></td><td>Kopie geometrie, společná backendům.</td></tr>
+</table>
+
+</div>
+</body>
+</html>
