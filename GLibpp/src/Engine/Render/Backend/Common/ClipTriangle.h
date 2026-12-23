@@ -59,6 +59,10 @@ namespace GLibpp::Render {
     inline constexpr uint32_t kClipMaxVerts = 3 + kClipPlaneCount;   // 9
     inline constexpr uint32_t kClipMaxTris = kClipMaxVerts - 2;      // 7
 
+    // Nejvetsi souradnice, se kterou se kresli: nasobek kClipGuard i rozdil
+    // dvou takovych se jeste s velkou rezervou vejdou do floatu.
+    inline constexpr float kClipMaxCoord = 1e30f;
+
     // bity outcode - poloha vrcholu vuci SKUTECNEMU frustumu (ne guard band).
     // Trivialni zamitnuti pres AND je nad skutecnymi rovinami korektni (frustum
     // je konvexni) a hlavne cenne: u terenu odpadne drtiva vetsina trojuhelniku
@@ -97,10 +101,13 @@ namespace GLibpp::Render {
     // Poloha vrcholu vuci skutecnemu frustumu. Testy jsou ZAMERNE pozitivni
     // (ptaji se "je uvnitr?"), aby NaN vysel jako venku (vuci obema rovinam sve osy) - stejna semantika
     // jako mel puvodni per-vertex test vrcholove faze.
+    // Outcode 0 zaroven zarucuje pouzitelne souradnice (clipUsable): w je
+    // nejvys kClipMaxCoord a ostatni jsou v absolutni hodnote nejvys w. Proto
+    // je rychla cesta, ktera clipper obchazi, overovat nemusi (Chyba-9).
     GLIB_HD uint32_t clipOutcode(float x, float y, float z, float w) noexcept
     {
         uint32_t oc = 0;
-        if (!(w > kClipMinW)) oc |= kClipOutDegenerate;
+        if (!(w > kClipMinW && w <= kClipMaxCoord)) oc |= kClipOutDegenerate;
         if (!(x >= -w)) oc |= kClipOutLeft;
         if (!(x <= w)) oc |= kClipOutRight;
         if (!(y >= -w)) oc |= kClipOutBottom;
@@ -174,14 +181,28 @@ namespace GLibpp::Render {
         float d[kClipMaxVerts];
     };
 
+    // Da se vrchol orezavat? NaN, nekonecno a hodnoty nad kClipMaxCoord ne -
+    // prusecik by vysel NaN a jeho prevod na pevnou carku neni definovany.
+    GLIB_HD bool clipUsable(const ClipVertex& p) noexcept
+    {
+        // pozitivni testy: NaN neprojde zadnym
+        return p.x >= -kClipMaxCoord && p.x <= kClipMaxCoord
+            && p.y >= -kClipMaxCoord && p.y <= kClipMaxCoord
+            && p.z >= -kClipMaxCoord && p.z <= kClipMaxCoord
+            && p.w >= -kClipMaxCoord && p.w <= kClipMaxCoord;
+    }
+
     // Orizne trojuhelnik proti vsem rovinam. Vraci pocet vrcholu vysledneho
     // konvexniho polygonu: 0 (nic k vykresleni) nebo 3..kClipMaxVerts.
+    // Trojuhelnik s nepouzitelnym vrcholem (clipUsable) se cely zahodi.
     GLIB_HD uint32_t clipTriangle(const ClipVertex in[3], ClipVertex out[kClipMaxVerts],
                                   ClipScratch& scratch) noexcept
     {
         ClipVertex* src = scratch.a;
         ClipVertex* dst = scratch.b;
         float* d = scratch.d;
+
+        if (!clipUsable(in[0]) || !clipUsable(in[1]) || !clipUsable(in[2])) return 0;
 
         uint32_t count = 3;
         src[0] = in[0]; src[1] = in[1]; src[2] = in[2];
@@ -209,6 +230,10 @@ namespace GLibpp::Render {
 
                 const bool inI = d[i] >= 0.0f;
                 const bool inJ = d[j] >= 0.0f;
+
+                // konvexni polygon prida na rovine nejvys jeden vrchol; kdyby ho
+                // zaokrouhleni pokrivilo, radsi nekreslit nez psat za pole
+                if (n + (inI ? 1u : 0u) + (inI != inJ ? 1u : 0u) > kClipMaxVerts) return 0;
 
                 if (inI) dst[n++] = src[i];
                 if (inI != inJ) dst[n++] = clipIntersect(src[i], src[j], d[i], d[j]);

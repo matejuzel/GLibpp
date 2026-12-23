@@ -6,10 +6,8 @@
 #include "Telemetry.h"
 #include "TextureStreaming.h"
 #include <cstdint>
-#include <fstream>
 #include <functional>
 #include <optional>
-#include <iostream>
 #include <cstdio>
 #include <string>
 #include <string_view>

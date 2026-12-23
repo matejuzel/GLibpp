@@ -261,7 +261,7 @@ namespace GLibpp::Render {
 
         // registrace geometrie v backendu - identita = MeshHandle (razi ho ResourceManager)
         // backend si pod handlem uklada vlastni residency (kopie ve velkych polich, offsety, VBO, ...)
-        // vola se z upload walku na zacatku runLoop (render vlakno - u GL tu bude aktivni context)
+        // vola se jednou pri startu z FramePipeline::uploadResources (render vlakno - u GL tu bude aktivni context)
         // Data musi byt platna (MeshData::isValid): vykreslovani uz indexy
         // nekontroluje a neplatny by cetl mimo pole. Uloziste je overilo pri
         // registraci, ale hra je mohla pred nahranim zmenit (meshGetDynamic
@@ -290,7 +290,7 @@ namespace GLibpp::Render {
 
         // registrace textury v backendu - identita = TextureHandle; backend si pod
         // handlem vytvori vlastni residency (DIB: ShaderResource target, GL: texturu)
-        // vola se z upload walku na zacatku runLoop, stejne jako meshRegister,
+        // vola se jednou pri startu z FramePipeline::uploadResources, stejne jako meshRegister,
         // a stejne jako on pri neuspechu vyhodi vyjimku
         void textureRegister(Assets::TextureHandle h, const Assets::TextureData& texture)
         {

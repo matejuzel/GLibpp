@@ -116,6 +116,34 @@ namespace GLibppTests {
         // ---------------------------------------------------------------
         section("Clipping - trivialni pripady");
 
+        // NaN, nekonecno a obrovske souradnice: trojuhelnik se zahodi (Chyba-9);
+        // velke, ale pouzitelne se oriznou a vysledek je konecny
+        {
+            const float bad[] = { std::numeric_limits<float>::quiet_NaN(), std::numeric_limits<float>::infinity(),
+                                  -std::numeric_limits<float>::infinity(), 1e31f, -1e31f };
+            int kept = 0;
+            for (float value : bad)
+                for (int vertex = 0; vertex < 3; ++vertex)
+                    for (float ClipVertex::* coord : { &ClipVertex::x, &ClipVertex::y, &ClipVertex::z, &ClipVertex::w }) {
+                        ClipVertex in[3] = { cv(0.0f, 0.0f, 0.0f, 1.0f, 0), cv(0.5f, 0.0f, 0.1f, 1.0f, 1), cv(0.0f, 0.5f, 0.2f, 1.0f, 2) };
+                        in[vertex].*coord = value;
+                        if (clipTriangle(in, poly) != 0) ++kept;
+                    }
+            // rychla cesta clipper obchazi: outcode 0 smi mit jen pouzitelny vrchol
+            const float inf = std::numeric_limits<float>::infinity();
+            check(clipOutcode(inf, 0.0f, 0.0f, inf) != 0 && clipOutcode(0.0f, 0.0f, 0.0f, 1e31f) != 0
+                && clipOutcode(0.0f, 0.0f, 0.0f, 1e30f) == 0,
+                "nekonecne nebo obrovske w neprojde rychlou cestou jako uvnitr");
+            check(kept == 0, "trojuhelnik s NaN, nekonecnem nebo obrovskou souradnici se zahodi (proslo " + std::to_string(kept) + ")");
+
+            const ClipVertex big[3] = { cv(0.0f, 0.0f, 0.0f, 1.0f, 0), cv(1e29f, 0.0f, 0.1f, 1.0f, 1), cv(0.0f, -1e29f, 0.2f, 1.0f, 2) };
+            const uint32_t n = clipTriangle(big, poly);
+            bool finite = n >= 3 && n <= kClipMaxVerts;
+            for (uint32_t i = 0; finite && i < n; ++i)
+                finite = std::isfinite(poly[i].x) && std::isfinite(poly[i].y) && std::isfinite(poly[i].z) && std::isfinite(poly[i].w);
+            check(finite, "velke, ale pouzitelne souradnice se oriznou na konecne vrcholy");
+        }
+
         {
             const ClipVertex in[3] = {
                 cv(0.0f, 0.0f, 0.0f, 1.0f, 0, 0.25f, 0.75f),

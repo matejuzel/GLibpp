@@ -103,7 +103,7 @@ namespace GLibpp::Assets {
             return meshes.isValid(h);
         }
 
-        // iterace pres vsechny meshe (handle + data) - upload walk na zacatku runLoop
+        // iterace pres vsechny meshe (handle + data) - nahrani do zarizeni (FramePipeline::uploadResources)
         template<typename F>
         void meshForEach(F&& f) const
         {
@@ -145,7 +145,7 @@ namespace GLibpp::Assets {
         }
 
         // textury - stejny kontrakt jako meshe: registrace jen pred freeze,
-        // upload walk na zacatku runLoop (textureForEach -> device.textureRegister);
+        // nahrani pres FramePipeline::uploadResources (textureForEach -> device.textureRegister);
         // data musi byt platna (TextureData::isValid)
         TextureHandle textureRegister(TextureData texture)
         {
@@ -244,7 +244,7 @@ namespace GLibpp::Assets {
             });
         }
 
-        // vola render vlakno na zacatku runLoop - od te chvile je registrace zakazana
+        // vola render vlakno (FramePipeline::uploadResources) - od te chvile je registrace zakazana
         void freeze() noexcept
         {
             frozen.store(true, std::memory_order_release);

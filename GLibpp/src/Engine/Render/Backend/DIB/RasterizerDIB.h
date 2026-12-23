@@ -307,7 +307,7 @@ namespace GLibpp::Render {
 
         // O(1) vyber shaderu: tabulka ukazatelu na instanciace rasterizeTriangleT,
         // index = FragmentShaderId, poradi radku = poradi enumu (hlida static_assert
-        // - stejny vzor jako dispatch tabulka DrawCommandu v Rendereru).
+        // - stejny vzor jako dispatch tabulka DrawCommandu v DrawListSubmit.h).
         // Fetch se dela jednou na draw (viz GeometryPipelineDIB::drawMesh) -> jeden neprimy call
         // na trojuhelnik, per-pixel dispatch neexistuje (shade je inlinovany).
         static RasterizeFn fragmentFunction(Assets::FragmentShaderId id) noexcept

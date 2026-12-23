@@ -14,19 +14,13 @@ namespace GLibpp::Render {
         TextureFormat format = TextureFormat::RGBA8;
         TextureUsage usage = TextureUsage::ColorAttachment;
 
-        uint8_t samples = 1; // MSAA samples, default 1 (no MSAA)
-        uint8_t mipLevels = 1; // number of mip levels, default 1 (no mipmaps)
-
         RenderTargetDescriptor() = default;
 
         RenderTargetDescriptor(uint32_t w, uint32_t h,
             TextureFormat fmt,
-            TextureUsage use,
-            uint8_t samples = 1,
-            uint8_t mipLevels = 1)
+            TextureUsage use)
             : width(w), height(h),
-            format(fmt), usage(use),
-            samples(samples), mipLevels(mipLevels)
+            format(fmt), usage(use)
         {
         }
 
@@ -36,8 +30,7 @@ namespace GLibpp::Render {
             return RenderTargetDescriptor(
                 width, height,
                 TextureFormat::RGBA8,
-                TextureUsage::ColorAttachment,
-                1, 1
+                TextureUsage::ColorAttachment
             );
         }
         // textura pro sampling ve fragment shaderu - u DIB backendu texely
@@ -46,8 +39,7 @@ namespace GLibpp::Render {
             return RenderTargetDescriptor(
                 width, height,
                 TextureFormat::RGBA8,
-                TextureUsage::ShaderResource,
-                1, 1
+                TextureUsage::ShaderResource
             );
         }
 
@@ -57,8 +49,7 @@ namespace GLibpp::Render {
             return RenderTargetDescriptor(
                 width, height,
                 TextureFormat::Depth32F,
-                TextureUsage::DepthAttachment,
-                1, 1
+                TextureUsage::DepthAttachment
             );
         }
     };

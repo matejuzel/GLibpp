@@ -873,6 +873,14 @@ $mutations = @(
         @{ Old = 'resources.textureForEach([&](Assets::TextureHandle h, const Assets::TextureData& t) { device.textureRegister(h, t); });'
            New = '' }) },
 
+    @{ Name = "snimek: prehrani dostane prazdnou arenu davek"; File = $framePipeline; Edits = @(
+        @{ Old = 'storage->arena.get(), drawList.capacity(), submitState'
+           New = 'storage->arena.get(), 0, submitState' }) },
+
+    @{ Name = "snimek: arena davek je mensi nez draw list"; File = $framePipeline; Edits = @(
+        @{ Old = 'storage->arena.get(), drawList.capacity(), submitState'
+           New = 'storage->arena.get(), drawList.capacity() / 2, submitState' }) },
+
     @{ Name = "snimek: zmena velikosti nezmeni viewport"; File = $framePipeline; Edits = @(
         @{ Old = 'viewport.resize(width, height);'
            New = '' }) },
@@ -1845,6 +1853,22 @@ $mutations = @(
     @{ Name = "orezavani: NaN vyjde jako uvnitr"; File = $clip; Edits = @(
         @{ Old = 'if (!(x >= -w)) oc |= kClipOutLeft;'
            New = 'if (x < -w) oc |= kClipOutLeft;' }) },
+
+    @{ Name = "orezavani: NaN a nekonecno projdou do clipperu"; File = $clip; Edits = @(
+        @{ Old = 'if (!clipUsable(in[0]) || !clipUsable(in[1]) || !clipUsable(in[2])) return 0;'
+           New = '' }) },
+
+    @{ Name = "orezavani: nekonecne w projde rychlou cestou"; File = $clip; Edits = @(
+        @{ Old = 'if (!(w > kClipMinW && w <= kClipMaxCoord)) oc |= kClipOutDegenerate;'
+           New = 'if (!(w > kClipMinW)) oc |= kClipOutDegenerate;' }) },
+
+    @{ Name = "orezavani: mez souradnice je na konci rozsahu floatu"; File = $clip; Edits = @(
+        @{ Old = 'inline constexpr float kClipMaxCoord = 1e30f;'
+           New = 'inline constexpr float kClipMaxCoord = 3.4e38f;' }) },
+
+    @{ Name = "orezavani: pouzitelnost se overi jen u prvniho vrcholu"; File = $clip; Edits = @(
+        @{ Old = 'if (!clipUsable(in[0]) || !clipUsable(in[1]) || !clipUsable(in[2])) return 0;'
+           New = 'if (!clipUsable(in[0])) return 0;' }) },
 
     @{ Name = "orezavani: prohozene bity Bottom a Top"; File = $clip; Edits = @(
         @{ Old = 'if (!(y >= -w)) oc |= kClipOutBottom;'

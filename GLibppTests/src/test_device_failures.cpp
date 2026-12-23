@@ -35,7 +35,6 @@
 #include <string>
 #include <vector>
 
-// Hlavicky backendu nejsou self-contained - poradi je stejne jako v Renderer.h
 #include "RenderTargetDescriptor.h"
 #include "Viewport.h"
 #include "Color.h"
@@ -155,12 +154,19 @@ namespace DeviceFailuresTest {
             ++drawnMeshes;
         }
 
+        void drawMeshBatchImpl(const Context& ctx, Assets::MeshHandle h, const Render::MeshDrawItem* items, uint32_t count, bool wired)
+        {
+            batches.push_back(count);
+            DeviceBase::drawMeshBatchImpl(ctx, h, items, count, wired);   // po jednom, jako vychozi
+        }
+
         void drawAxisImpl(const Context&, const Mtx4&) {}
         void clearImpl(const Context&) noexcept { ++clears; }
         Context createContextImpl() noexcept { return Context{}; }
 
     public:
         int clears = 0;        // kolik commandu Clear se prehralo
+        std::vector<uint32_t> batches;   // velikosti davek, jak prisly
 
     private:
 
@@ -207,6 +213,21 @@ namespace DeviceFailuresTest {
         {
             if (unknownTarget) out.setFramebuffer(FailingDevice::TargetHandle{ 40, 0 });
             for (int i = 0; i < commands; ++i) out.clear(Core::Color::Black());
+        }
+    };
+
+    // ---- hra, ktera zaplni cely draw list jednim souvislym usekem kresleni ----
+    struct BatchGame {
+        using State = EmptyState;
+        static constexpr uint32_t kDraws = 6;
+        size_t drawListCapacity() const { return kDraws + 1; }
+
+        Assets::MeshInstance instance;
+
+        void buildDrawList(Render::DrawList& out, const EmptyState&, const Render::FrameInfo& frame) const
+        {
+            out.setDepthbuffer(frame.depthbuffer);
+            for (uint32_t i = 0; i < kDraws; ++i) out.drawMesh(Mtx4::Identity(), instance);
         }
     };
 
@@ -564,6 +585,22 @@ namespace DeviceFailuresTest {
             "snimek: chyba hry opakovana kazdy snimek se nahlasi jednou za beh");
     }
 
+    // ---- 5b) krok snimku da prehrani arenu na cely draw list (Test-13) ----
+    // S mensi arenou by obraz vysel stejne, jen by se usek rozpadl na vic davek.
+    void testBatchArena()
+    {
+        Bench b;
+        Assets::ResourceManager resources;
+        BatchGame game;
+        game.instance.mesh = resources.meshRegister(Geometry::MeshFactory::CreateQuad(0.5f));
+        Render::LogicSnapshotBuffer<EmptyState> states;
+        Render::FramePipeline<FailingDevice, BatchGame> pipeline(b.device, resources, game, states, 60.0, 16, 16);
+        pipeline.uploadResources();
+        pipeline.step(0.0);
+        check(b.device.batches == std::vector<uint32_t>{ BatchGame::kDraws } && b.device.drawnMeshes == int(BatchGame::kDraws),
+            "snimek: souvisly usek pres cely draw list jde zarizeni jednou davkou");
+    }
+
     // ---- 6) skutecne DIB zarizeni ----
     void testDeviceDIB()
     {
@@ -615,6 +652,8 @@ namespace GLibppTests {
         DeviceFailuresTest::testFramePipeline();
         section("Plny draw list (chovani z Release)");
         DeviceFailuresTest::testDrawListOverflow();
+        section("Arena davek");
+        DeviceFailuresTest::testBatchArena();
         section("Selhani zarizeni: skutecne DIB");
         DeviceFailuresTest::testDeviceDIB();
     }

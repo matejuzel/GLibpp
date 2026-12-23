@@ -32,7 +32,6 @@
 #include <string>
 #include <vector>
 
-// Hlavicky backendu nejsou self-contained - poradi je stejne jako v Renderer.h
 #include "RenderTargetDescriptor.h"
 #include "Viewport.h"
 #include "Color.h"

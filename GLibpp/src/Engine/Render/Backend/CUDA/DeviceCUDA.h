@@ -589,7 +589,7 @@ namespace GLibpp::Render {
         }
 
         // orizne homogenni usecku AB rovinou v clip space (uvnitr = dot >= 0);
-        // stejna logika jako DeviceDIB::clipSegmentWithPlane
+        // stejna logika jako GeometryPipelineDIB::clipSegmentWithPlane
         static bool clipSegmentWithPlane(Vec4& A, Vec4& B, const Vec4& plane) noexcept
         {
             const float ra = plane.x * A.x + plane.y * A.y + plane.z * A.z + plane.w * A.w;
