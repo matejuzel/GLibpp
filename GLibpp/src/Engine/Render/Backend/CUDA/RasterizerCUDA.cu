@@ -80,7 +80,7 @@ namespace GLibpp::Render {
             ow = m[12] * x + m[13] * y + m[14] * z + m[15] * w;
         }
 
-        // ---- 1) vertex transform (zrcadli krok 3 v DeviceDIB::rasterizeMesh) ----
+        // ---- 1) vertex transform (zrcadli krok 3 v GeometryPipelineDIB::transformVertices) ----
 
         // Radek tabulky, do ktereho patri prvek `index` davky: posledni radek,
         // jehoz zacatek (vertexBase nebo triBase) je <= index. Radky jsou

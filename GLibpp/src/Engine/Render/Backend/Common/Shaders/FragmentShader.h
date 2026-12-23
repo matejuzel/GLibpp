@@ -43,7 +43,7 @@ namespace GLibpp::Render {
     //    (pozor pak na early-z: hloubka se dnes zapisuje pred shade)
 
     // Per-draw konstanty spolecne vsem shaderum (obdoba GPU uniformu) - plni je
-    // rasterizeMesh z kontextu, shader je NEVLASTNI (zustava bezstavovy kod).
+    // backend z kontextu, shader je NEVLASTNI (zustava bezstavovy kod).
     //
     // Normalizovane souradnice si shader odvozuje sam - pixel je primitiv
     // (presna celociselna identita, viz gl_FragCoord), konvence normalizace
@@ -55,7 +55,7 @@ namespace GLibpp::Render {
         float invHeight; // 1 / vyska viewportu v pixelech
 
         // textura kresleni (z materialu instance); nullptr = zadna.
-        // ARGB 0xAARRGGBB, radky shora dolu - resolvuje rasterizeMesh z residency
+        // ARGB 0xAARRGGBB, radky shora dolu - dodava ho residency backendu
         const uint32_t* texture;
         uint32_t textureWidth;
         uint32_t textureHeight;
@@ -192,7 +192,7 @@ namespace GLibpp::Render {
         float u2, v2, invW2;
 
         // plocha normala trojuhelniku ve view space (dodava ji geometricka
-        // faze v rasterizeMesh; per-vertex normaly prijdou az s atributem v MeshData)
+        // faze backendu; per-vertex normaly prijdou az s atributem v MeshData)
         float nx, ny, nz;
 
         Core::Color color;        // zakladni barva instance

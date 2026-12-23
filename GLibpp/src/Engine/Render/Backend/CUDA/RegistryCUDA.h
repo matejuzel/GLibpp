@@ -1,6 +1,6 @@
 ﻿#pragma once
 
-// Privatni residency CUDA backendu - protejsek RegistryDIB. Meshe drzi stejna
+// Privatni residency CUDA backendu - protejsek ResidencyDIB. Meshe drzi stejna
 // trida (MeshResidency), jen se z ni nekresli: je to predloha (host staging),
 // ktera se kopiruje do poli na GPU. Zustava v pameti kvuli pridavani pri
 // registraci a levnym zmenam jednoho rozsahu (meshUpdate).

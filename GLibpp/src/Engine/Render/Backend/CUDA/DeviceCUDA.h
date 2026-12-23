@@ -478,7 +478,7 @@ namespace GLibpp::Render {
             tmpl.levelsV = 1;
 
             // textura kresleni (ctx.texture, z materialu) -> device pointery do
-            // uniformu; stejna validace jako DIB rasterizeMesh (index +
+            // uniformu; stejna validace jako DIB textureView (index +
             // generace + validni target), nevalidni = fallback barva
             if (const auto* foundTexture = registry.textureRefs.find(ctx.texture))
             {

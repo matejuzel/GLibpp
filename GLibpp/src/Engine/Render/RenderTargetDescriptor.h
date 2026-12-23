@@ -41,7 +41,7 @@ namespace GLibpp::Render {
             );
         }
         // textura pro sampling ve fragment shaderu - u DIB backendu texely
-        // v pameti bez GDI (viz DeviceTargetDIB::texelStorage)
+        // v pameti bez GDI (viz DeviceTargetDIB)
         static RenderTargetDescriptor Texture(uint32_t width, uint32_t height) {
             return RenderTargetDescriptor(
                 width, height,

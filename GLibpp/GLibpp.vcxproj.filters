@@ -299,6 +299,24 @@
     <ClInclude Include="src\Engine\Render\Backend\DIB\DeviceTargetDIB.h">
       <Filter>Zdrojové soubory\Engine\Render\Backend\DIB</Filter>
     </ClInclude>
+    <ClInclude Include="src\Engine\Render\Backend\DIB\DepthToGray.h">
+      <Filter>Zdrojové soubory\Engine\Render\Backend\DIB</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Engine\Render\Backend\DIB\DibSection.h">
+      <Filter>Zdrojové soubory\Engine\Render\Backend\DIB</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Engine\Render\Backend\DIB\GeometryInputDIB.h">
+      <Filter>Zdrojové soubory\Engine\Render\Backend\DIB</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Engine\Render\Backend\DIB\GeometryPipelineDIB.h">
+      <Filter>Zdrojové soubory\Engine\Render\Backend\DIB</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Engine\Render\Backend\DIB\PresenterGDI.h">
+      <Filter>Zdrojové soubory\Engine\Render\Backend\DIB</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Engine\Render\Backend\DIB\ResidencyDIB.h">
+      <Filter>Zdrojové soubory\Engine\Render\Backend\DIB</Filter>
+    </ClInclude>
     <ClInclude Include="src\Engine\Render\Backend\DIB\RasterizerDIB.h">
       <Filter>Zdrojové soubory\Engine\Render\Backend\DIB</Filter>
     </ClInclude>

@@ -969,6 +969,69 @@ namespace {
             "hloubkovy target jako framebuffer: zarizeni potom kresli dal");
     }
 
+    // ---- 9b2) hloubka jineho rozmeru nez barva ----
+    // Kresli se, jako by navazana nebyla: test se nedela a nic se do ni nezapise.
+    // Cela je na nejblizsi hodnote, takze s testem by nebylo videt nic. Druhy
+    // rozmer ma stejny pocet pixelu, jen jinou sirku radku.
+    void testDepthOfOtherSize()
+    {
+        Stage s;
+        const MeshHandle cube = s.add(MeshFactory::CreateCube(2.0f));
+        s.ctx.depthbufferHandle = GLibpp::Render::TARGET_INVALID;
+        s.draw(cube, atDistance6(), kOrange);
+        const Image expected = s.grab();
+        check(std::any_of(expected.pixels.begin(), expected.pixels.end(), [](uint32_t p) { return p != rgb(kBackground); }),
+            "hloubka jineho rozmeru: predloha neni prazdna");
+
+        const uint32_t sizes[2][2] = { { 2 * W, H }, { W / 2, 2 * H } };
+        for (const auto& size : sizes)
+        {
+            s.clear();
+            const auto other = s.device.targetCreate(RenderTargetDescriptor::Depthbuffer32F(size[0], size[1]));
+            std::vector<float>& d = s.device.targetGet(other).depthbuffer;
+            std::fill(d.begin(), d.end(), -1.0f);
+
+            s.ctx.depthbufferHandle = other;
+            s.draw(cube, atDistance6(), kOrange);
+            check(s.grab().pixels == expected.pixels, "hloubka jineho rozmeru: kresli se bez testu hloubky");
+            check(std::all_of(d.begin(), d.end(), [](float z) { return z == -1.0f; }),
+                "hloubka jineho rozmeru: nic se do ni nezapise");
+            s.ctx.depthbufferHandle = GLibpp::Render::TARGET_INVALID;
+        }
+    }
+
+    // ---- 9b3) dynamicka textura se vzorkuje stejne jako staticka ----
+    // Nema filtracni urovne, cte se primo jeji obraz; nejblizsi vzorek
+    // (Textured) pouziva jen uroven 0, takze vysledek musi byt presne stejny.
+    void testDynamicTextureSampling()
+    {
+        TextureData t;
+        t.width = 8;
+        t.height = 4;
+        for (uint32_t i = 0; i < 32; ++i) t.pixels.push_back(0xFF000000u | (i * 0x070503u + 0x101010u));
+        TextureData dynamic = t;
+        dynamic.dynamic = true;
+
+        MeshData quad;
+        quad.positions = { Vec4(-2, -2, 0, 1), Vec4(2, -2, 0, 1), Vec4(2, 2, 0, 1), Vec4(-2, 2, 0, 1) };
+        quad.uvs = { 0, 1, 1, 1, 1, 0, 0, 0 };
+        quad.indices = { 0, 1, 2, 0, 2, 3 };
+
+        Stage s;
+        const MeshHandle h = s.add(std::move(quad));
+        s.ctx.fragmentShader = FragmentShaderId::Textured;
+        s.ctx.texture = s.add(std::move(t));
+        s.draw(h, atDistance6(), kOrange);
+        const Image expected = s.grab();
+        check(expected.at(W / 2, H / 2) != rgb(kBackground) && expected.at(W / 2, H / 2) != rgb(kOrange),
+            "dynamicka textura: predloha je otexturovana");
+
+        s.clear();
+        s.ctx.texture = s.add(std::move(dynamic));
+        s.draw(h, atDistance6(), kOrange);
+        check(s.grab().pixels == expected.pixels, "dynamicka textura: vzorkuje se stejne jako staticka");
+    }
+
     // ---- 9c) zmena dat meshe za behu (meshUpdate) ----
     // Prenesou se vrcholy; indexy ne - overily se pri registraci a vykreslovani
     // je uz nekontroluje, takze neplatny index se k nemu nesmi dostat.
@@ -1473,6 +1536,8 @@ namespace GLibppTests {
             testClearAndReuse();
             testHandles();
             testDepthTargetAsFramebuffer();
+            testDepthOfOtherSize();
+            testDynamicTextureSampling();
             testMeshUpdate();
             testMeshResidency();
             testInvalidMeshUpload();

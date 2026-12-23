@@ -97,7 +97,9 @@ $renderer = "GLibpp\src\Engine\Render\Renderer.h"
 $backendChoice = "GLibpp\src\Engine\Host\BackendChoice.h"
 $appConfig = "GLibpp\src\App\AppConfig.h"
 $rasterizer = "GLibpp\src\Engine\Render\Backend\DIB\RasterizerDIB.h"
-$deviceTargetDib = "GLibpp\src\Engine\Render\Backend\DIB\DeviceTargetDIB.h"
+$geometryDib = "GLibpp\src\Engine\Render\Backend\DIB\GeometryPipelineDIB.h"
+$residencyDib = "GLibpp\src\Engine\Render\Backend\DIB\ResidencyDIB.h"
+$depthToGray = "GLibpp\src\Engine\Render\Backend\DIB\DepthToGray.h"
 $shaderTextured = "GLibpp\src\Engine\Render\Backend\Common\Shaders\ShaderTextured.h"
 $shaderBilinear = "GLibpp\src\Engine\Render\Backend\Common\Shaders\ShaderTexturedBilinear.h"
 $shaderAniso = "GLibpp\src\Engine\Render\Backend\Common\Shaders\ShaderTexturedAniso.h"
@@ -576,61 +578,37 @@ $mutations = @(
 
     # ---- zarizeni DIB: cela cesta mesh -> pixely (test_device.cpp) ----
 
-    @{ Name = "zarizeni: plocha normala ma obracenou slozku Z"; File = $deviceDib; Edits = @(
+    @{ Name = "zarizeni: plocha normala ma obracenou slozku Z"; File = $geometryDib; Edits = @(
         @{ Old = 'float Nz = ABx * ACy - ABy * ACx;'
            New = 'float Nz = ABy * ACx - ABx * ACy;' }) },
 
-    @{ Name = "zarizeni: normala z promitnutych souradnic misto z view space"; File = $deviceDib; Edits = @(
+    @{ Name = "zarizeni: normala z promitnutych souradnic misto z view space"; File = $geometryDib; Edits = @(
         @{ Old = 'Vec4 vView = mv * vertex;'
            New = 'Vec4 vView = mvp * vertex;' }) },
 
-    @{ Name = "zarizeni: obraz vzhuru nohama (osa Y obrazovky neotocena)"; File = $deviceDib; Edits = @(
-        @{ Old = 'v.y = (-v.y * 0.5f + 0.5f) * height + y;
-                };
+    @{ Name = "zarizeni: obraz vzhuru nohama (osa Y obrazovky neotocena)"; File = $geometryDib; Edits = @(
+        @{ Old = 'v.y = (-v.y * 0.5f + 0.5f) * area.height + area.y;'
+           New = 'v.y = (v.y * 0.5f + 0.5f) * area.height + area.y;' }) },
 
-            // --- 2) Buffery ---'
-           New = 'v.y = (v.y * 0.5f + 0.5f) * height + y;
-                };
+    @{ Name = "zarizeni: viewport bez vodorovneho posunu"; File = $geometryDib; Edits = @(
+        @{ Old = '* area.width + area.x;'
+           New = '* area.width;' }) },
 
-            // --- 2) Buffery ---' }) },
+    @{ Name = "zarizeni: viewport bez svisleho posunu"; File = $geometryDib; Edits = @(
+        @{ Old = '* area.height + area.y;'
+           New = '* area.height;' }) },
 
-    @{ Name = "zarizeni: viewport bez vodorovneho posunu"; File = $deviceDib; Edits = @(
-        @{ Old = 'v.x = (v.x * 0.5f + 0.5f) * width + x;
-                v.y = (-v.y * 0.5f + 0.5f) * height + y;
-                };
-
-            // --- 2) Buffery ---'
-           New = 'v.x = (v.x * 0.5f + 0.5f) * width;
-                v.y = (-v.y * 0.5f + 0.5f) * height + y;
-                };
-
-            // --- 2) Buffery ---' }) },
-
-    @{ Name = "zarizeni: viewport bez svisleho posunu"; File = $deviceDib; Edits = @(
-        @{ Old = 'v.y = (-v.y * 0.5f + 0.5f) * height + y;
-                };
-
-            // --- 2) Buffery ---'
-           New = 'v.y = (-v.y * 0.5f + 0.5f) * height;
-                };
-
-            // --- 2) Buffery ---' }) },
-
-    @{ Name = "zarizeni: osy ignoruji posun viewportu"; File = $deviceDib; Edits = @(
-        @{ Old = 'v.x = (v.x * 0.5f + 0.5f) * width + x;
-                v.y = (-v.y * 0.5f + 0.5f) * height + y;
-                };
+    @{ Name = "zarizeni: osy ignoruji posun viewportu"; File = $geometryDib; Edits = @(
+        @{ Old = 'const ViewportTransform viewport{ ctx.getViewport() };
 
             // 3 osy:'
-           New = 'v.x = (v.x * 0.5f + 0.5f) * width;
-                v.y = (-v.y * 0.5f + 0.5f) * height;
-                };
+           New = 'const ViewportTransform viewport{ { 0, 0, ctx.getViewport().width, ctx.getViewport().height } };
 
             // 3 osy:' }) },
 
-    @{ Name = "zarizeni: normala jen z modelove matice, bez view"; File = $deviceDib; Edits = @(
-        @{ Old = 'Vec4 vView = mv * vertex;'
-           New = 'Vec4 vView = transform * vertex;' }) },
+    @{ Name = "zarizeni: normala jen z modelove matice, bez view"; File = $geometryDib; Edits = @(
+        @{ Old = 'transformVertices(mesh, ctx.getModelView(transform), mvp, viewport);'
+           New = 'transformVertices(mesh, transform, mvp, viewport);' }) },
 
     # near rovina podle konvence D3D (z >= 0) misto GL (z >= -w): rez se posune dal od kamery
     @{ Name = "zarizeni: orez near rovinou podle jine konvence (z >= 0)"; File = $clip; Edits = @(
@@ -638,37 +616,37 @@ $mutations = @(
            New = 'case kClipPlaneNear:   return p.z;' }) },
 
     @{ Name = "zarizeni: clear nemaze hloubku"; File = $deviceDib; Edits = @(
-        @{ Old = 'd.depthbuffer.size(), std::bit_cast<uint32_t>(kDepthFar));'
+        @{ Old = 'depth->depthbuffer.size(), std::bit_cast<uint32_t>(kDepthFar));'
            New = '0, std::bit_cast<uint32_t>(kDepthFar));' }) },
 
-    @{ Name = "zarizeni: trojuhelnik pres near rovinu se neorizne a zmizi"; File = $deviceDib; Edits = @(
+    @{ Name = "zarizeni: trojuhelnik pres near rovinu se neorizne a zmizi"; File = $geometryDib; Edits = @(
         @{ Old = 'const uint32_t polyCount = clipTriangle(clipIn, poly);'
            New = 'const uint32_t polyCount = 0;' }) },
 
-    @{ Name = "zarizeni: vrchol vznikly orezem bez perspektivni korekce"; File = $deviceDib; Edits = @(
+    @{ Name = "zarizeni: vrchol vznikly orezem bez perspektivni korekce"; File = $geometryDib; Edits = @(
         @{ Old = 'siw[k] = 1.0f / p.w;'
            New = 'siw[k] = 1.0f;' }) },
 
-    @{ Name = "zarizeni: vrcholova faze bez 1/w (UV bez perspektivni korekce)"; File = $deviceDib; Edits = @(
-        @{ Old = 'invWBuffer[vi] = projectable ? 1.0f / v.w : 0.0f;'
-           New = 'invWBuffer[vi] = projectable ? 1.0f : 0.0f;' }) },
+    @{ Name = "zarizeni: vrcholova faze bez 1/w (UV bez perspektivni korekce)"; File = $geometryDib; Edits = @(
+        @{ Old = 'invW[vi] = projectable ? 1.0f / v.w : 0.0f;'
+           New = 'invW[vi] = projectable ? 1.0f : 0.0f;' }) },
 
-    @{ Name = "zarizeni: UV se ctou od spatneho mista v poli backendu"; File = $deviceDib; Edits = @(
-        @{ Old = 'registry.meshes.uvs().data() + size_t(range->vertexOffset) * 2,'
-           New = 'registry.meshes.uvs().data() + size_t(range->vertexOffset),' }) },
+    @{ Name = "zarizeni: UV se ctou od spatneho mista v poli backendu"; File = $residencyDib; Edits = @(
+        @{ Old = 'meshes.uvs().data() + size_t(range->vertexOffset) * 2;'
+           New = 'meshes.uvs().data() + size_t(range->vertexOffset);' }) },
 
-    @{ Name = "zarizeni: pozice vsech meshu se ctou od zacatku pole backendu"; File = $deviceDib; Edits = @(
-        @{ Old = 'registry.meshes.positions().data() + range->vertexOffset, range->vertexCount,'
-           New = 'registry.meshes.positions().data(), range->vertexCount,' }) },
+    @{ Name = "zarizeni: pozice vsech meshu se ctou od zacatku pole backendu"; File = $residencyDib; Edits = @(
+        @{ Old = 'meshes.positions().data() + range->vertexOffset;'
+           New = 'meshes.positions().data();' }) },
 
-    @{ Name = "statistika: vykreslene se pocitaji pred orezem frustumem"; File = $deviceDib; Edits = @(
-        @{ Old = '                ++statSubmitted;'
-           New = '                ++statSubmitted; ++statDrawn;' },
-        @{ Old = '                    ++statDrawn;'
+    @{ Name = "statistika: vykreslene se pocitaji pred orezem frustumem"; File = $geometryDib; Edits = @(
+        @{ Old = '                ++counts.submitted;'
+           New = '                ++counts.submitted; ++counts.drawn;' },
+        @{ Old = '                    ++counts.drawn;'
            New = '                    ;' }) },
 
-    @{ Name = "statistika: vykreslene se nepocitaji vubec"; File = $deviceDib; Edits = @(
-        @{ Old = '                    ++statDrawn;'
+    @{ Name = "statistika: vykreslene se nepocitaji vubec"; File = $geometryDib; Edits = @(
+        @{ Old = '                    ++counts.drawn;'
            New = '                    ;' }) },
 
     @{ Name = "statistika: take pocitadla nevynuluje"; File = $deviceDib; Edits = @(
@@ -679,21 +657,14 @@ $mutations = @(
         @{ Old = '            if (frameStatsOn)'
            New = '            if (true)' }) },
 
-    @{ Name = "statistika: odeslane se pocitaji pred kontrolou indexu"; File = $deviceDib; Edits = @(
-        @{ Old = 'uint32_t ia = indices[i];'
-           New = 'uint32_t ia = indices[i]; ++statSubmitted;' },
-        @{ Old = '                ++statSubmitted;
-'
-           New = '' }) },
-
-    @{ Name = "statistika: odeslane se pocitaji az po orezu frustumem"; File = $deviceDib; Edits = @(
-        @{ Old = '                ++statSubmitted;
+    @{ Name = "statistika: odeslane se pocitaji az po orezu frustumem"; File = $geometryDib; Edits = @(
+        @{ Old = '                ++counts.submitted;
 '
            New = '' },
         @{ Old = 'if (!wiredFlag || (ocA | ocB | ocC) == 0)'
-           New = '++statSubmitted; if (!wiredFlag || (ocA | ocB | ocC) == 0)' }) },
+           New = '++counts.submitted; if (!wiredFlag || (ocA | ocB | ocC) == 0)' }) },
 
-    @{ Name = "statistika: drat pres okraj jehlanu se pocita"; File = $deviceDib; Edits = @(
+    @{ Name = "statistika: drat pres okraj jehlanu se pocita"; File = $geometryDib; Edits = @(
         @{ Old = 'if (!wiredFlag || (ocA | ocB | ocC) == 0)'
            New = 'if (true)' }) },
 
@@ -770,13 +741,13 @@ $mutations = @(
         @{ Old = 'std::copy(mesh.uvs.begin(), mesh.uvs.end(), uvData.begin() + size_t(range->vertexOffset) * 2);'
            New = '{}' }) },
 
-    @{ Name = "zarizeni: osy maji prohozene barvy X a Y"; File = $deviceDib; Edits = @(
+    @{ Name = "zarizeni: osy maji prohozene barvy X a Y"; File = $geometryDib; Edits = @(
         @{ Old = '{ 0xFFFF0000, 0xFF00FF00, 0xFF0000FF }'
            New = '{ 0xFF00FF00, 0xFFFF0000, 0xFF0000FF }' }) },
 
     @{ Name = "zarizeni: kopie barvy obracenym smerem"; File = $deviceDib; Edits = @(
-        @{ Old = 'std::memcpy(dst.framebuffer, src.framebuffer, src.pixelCount() * sizeof(uint32_t));'
-           New = 'std::memcpy(src.framebuffer, dst.framebuffer, src.pixelCount() * sizeof(uint32_t));' }) },
+        @{ Old = 'std::memcpy(dst->framebuffer, src->framebuffer, src->pixelCount() * sizeof(uint32_t));'
+           New = 'std::memcpy(src->framebuffer, dst->framebuffer, src->pixelCount() * sizeof(uint32_t));' }) },
 
     @{ Name = "zarizeni: davka kresli vsechny instance na miste prvni"; File = $deviceBase; Edits = @(
         @{ Old = 'ctx, h, items[i].transform, items[i].color, wiredFlag);'
@@ -1239,7 +1210,7 @@ $mutations = @(
         @{ Old = 'float dotNL = tri.nx * uni.lightX'
            New = 'float dotNL = 0.0f * uni.lightX' }) },
 
-    @{ Name = "svetlo: DIB svetlo do uniformu nepreda"; File = $deviceDib; Edits = @(
+    @{ Name = "svetlo: DIB svetlo do uniformu nepreda"; File = $geometryDib; Edits = @(
         @{ Old = 'ctx.lightDirectionView(uniforms.lightX, uniforms.lightY, uniforms.lightZ);'
            New = '' }) },
 
@@ -1471,7 +1442,7 @@ $mutations = @(
         @{ Old = 'r.ctx.lightAmbient = a >= 0.0f ? (a <= 1.0f ? a : 1.0f) : 0.0f;'
            New = 'r.ctx.lightAmbient = a;' }) },
 
-    @{ Name = "ambient: DIB ho do uniformu nepreda"; File = $deviceDib; Edits = @(
+    @{ Name = "ambient: DIB ho do uniformu nepreda"; File = $geometryDib; Edits = @(
         @{ Old = 'uniforms.ambient = ctx.lightAmbient;'
            New = '' }) },
 
@@ -1513,16 +1484,16 @@ $mutations = @(
         @{ Old = 'if (status == StagedStatus::Failed) {'
            New = 'if (false) {' }) },
 
-    @{ Name = "streaming: DIB vymena obsahu stary obsah volajicimu neda"; File = $deviceDib; Edits = @(
-        @{ Old = 'textureEvictImpl(h, retired);   // stary obsah do retired (nebo se uvolni)'
+    @{ Name = "streaming: DIB vymena obsahu stary obsah volajicimu neda"; File = $residencyDib; Edits = @(
+        @{ Old = 'textureEvict(h, retired);   // stary obsah do retired (nebo se uvolni)'
            New = '' }) },
 
     @{ Name = "streaming: misto bez obsahu nekresli nahradni texturu"; File = $submit; Edits = @(
         @{ Old = 'while (resources.textureIsStreamed(t) && !device.textureResident(t)) [[unlikely]]'
            New = 'while (false)' }) },
 
-    @{ Name = "streaming: DIB evict obsah volajicimu neda"; File = $deviceDib; Edits = @(
-        @{ Old = 'if (retired) retired->levels = std::move(ref.rip);   // uvolni volajici jinde'
+    @{ Name = "streaming: DIB evict obsah volajicimu neda"; File = $residencyDib; Edits = @(
+        @{ Old = 'if (retired) retired->levels = std::move(entry.rip);   // uvolni volajici jinde'
            New = 'if (retired) {}' }) },
 
     # render strana streamovani bez operaci haldy (Chyba-23)
@@ -1534,31 +1505,28 @@ $mutations = @(
         @{ Old = 'out = std::move(slots[h]);   // misto zustane vyprazdnene presunem'
            New = 'out = std::move(slots[h]); slots[h] = T{};' }) },
 
-    @{ Name = "bez haldy: DIB evict docasnym TextureRef"; File = $deviceDib; Edits = @(
-        @{ Old = '// alokoval pomocne objekty svych vektoru (Chyba-23)'
-           New = '// alokoval pomocne objekty svych vektoru (Chyba-23)
-            ref = {};' }) },
+    @{ Name = "bez haldy: DIB evict docasnym TextureRef"; File = $residencyDib; Edits = @(
+        @{ Old = '// alokovala pomocne objekty svych vektoru (Chyba-23)'
+           New = '// alokovala pomocne objekty svych vektoru (Chyba-23)
+            entry = {};' }) },
 
     @{ Name = "bez haldy: pracovni vlakno vracene vysledky neuvolni"; File = $textureStreaming; Edits = @(
         @{ Old = 'while (retired.tryPop(done)) done = Result{};'
            New = '' }) },
 
-    @{ Name = "streaming: DIB misto vzorkuje s prohozenym rozmerem"; File = $deviceDib; Edits = @(
-        @{ Old = 'textureW = ref.width;
-                    textureH = ref.height;'
-           New = 'textureW = ref.height;
-                    textureH = ref.width;' }) },
+    @{ Name = "streaming: DIB misto vzorkuje s prohozenym rozmerem"; File = $residencyDib; Edits = @(
+        @{ Old = 'view.width = entry->width;
+                view.height = entry->height;'
+           New = 'view.width = entry->height;
+                view.height = entry->width;' }) },
 
-    @{ Name = "bez haldy: DIB textureReserve misto nepripravi"; File = $deviceDib; Edits = @(
-        @{ Old = 'void textureReserveImpl(Assets::TextureHandle h)
-        {'
-           New = 'void textureReserveImpl(Assets::TextureHandle h)
-        {
-            return;' }) },
+    @{ Name = "bez haldy: DIB textureReserve misto nepripravi"; File = $residencyDib; Edits = @(
+        @{ Old = 'void textureReserve(Assets::TextureHandle h) { textures.reserve(h); }'
+           New = 'void textureReserve(Assets::TextureHandle) {}' }) },
 
-    @{ Name = "streaming: DIB stream nevymeni stary obsah"; File = $deviceDib; Edits = @(
-        @{ Old = 'textureEvictImpl(h, retired);   // stary obsah do retired (nebo se uvolni)'
-           New = 'if (textureResidentImpl(h)) return true;' }) },
+    @{ Name = "streaming: DIB stream nevymeni stary obsah"; File = $residencyDib; Edits = @(
+        @{ Old = 'textureEvict(h, retired);   // stary obsah do retired (nebo se uvolni)'
+           New = 'if (textureResident(h)) return true;' }) },
 
     # binarni format siti .glmesh (Streaming-6)
     @{ Name = "glmesh: delsi soubor projde"; File = $glmesh; Edits = @(
@@ -1875,7 +1843,7 @@ $mutations = @(
         @{ Old = 'return s > 0 ? s : 1u;'
            New = 'return s;' }) },
 
-    @{ Name = "textury: odstin hloubky v SSE2 zaokrouhluje jinak nez skalar"; File = $deviceTargetDib; Edits = @(
+    @{ Name = "textury: odstin hloubky v SSE2 zaokrouhluje jinak nez skalar"; File = $depthToGray; Edits = @(
         @{ Old = 'const __m128i v = _mm_cvttps_epi32(g);'
            New = 'const __m128i v = _mm_cvtps_epi32(g);' }) },
 
@@ -1990,24 +1958,23 @@ $mutations = @(
         @{ Old = 'std::ofstream out(GLibpp::Core::pathFromUtf8(path), std::ios::trunc);'
            New = 'std::ofstream out(path, std::ios::trunc);' }) },
 
-    @{ Name = "zarizeni: mesh do hloubkoveho targetu (Chyba-17)"; File = $deviceDib; Edits = @(
-        @{ Old = '            if (!target.isColorUsable()) return;
+    @{ Name = "zarizeni: kresli se i do hloubkoveho targetu (Chyba-17)"; File = $deviceDib; Edits = @(
+        @{ Old = 'return t && t->isColorUsable() ? t : nullptr;'
+           New = 'return t;' }) },
 
-            // --- 1) Matice ---'
-           New = '
-            // --- 1) Matice ---' }) },
+    @{ Name = "zarizeni: dynamicka textura se nevzorkuje"; File = $residencyDib; Edits = @(
+        @{ Old = 'view.pixels = image->framebuffer;'
+           New = '' }) },
 
-    @{ Name = "zarizeni: osy do hloubkoveho targetu (Chyba-17)"; File = $deviceDib; Edits = @(
-        @{ Old = '            if (!target.isColorUsable()) return;   // hloubkovy target (Chyba-17)
+    @{ Name = "zarizeni: hloubka jineho rozmeru se navaze"; File = $deviceDib; Edits = @(
+        @{ Old = 'return d && d->isDepthUsable() && d->pixelCount() == color.pixelCount()
+                && d->descriptor.width == color.descriptor.width ? d : nullptr;'
+           New = 'return d && d->isDepthUsable() ? d : nullptr;' }) },
 
-            Mtx4 mvp'
-           New = '
-            Mtx4 mvp' }) },
-
-    @{ Name = "zarizeni: clear hloubkoveho targetu jako barvy (Chyba-17)"; File = $deviceDib; Edits = @(
-        @{ Old = '            if (!target.isColorUsable()) return;   // hloubkovy target (Chyba-17)
-            clearFill('
-           New = '            clearFill(' }) },
+    @{ Name = "zarizeni: hloubka se srovna jen podle poctu pixelu"; File = $deviceDib; Edits = @(
+        @{ Old = '
+                && d->descriptor.width == color.descriptor.width ? d'
+           New = ' ? d' }) },
 
     @{ Name = "utf8: kod nad U+10FFFF projde"; File = $utf8Path; Edits = @(
         @{ Old = 'code > 0x10FFFF'

@@ -94,6 +94,12 @@
     <ClInclude Include="src\Engine\Render\Backend\DIB\RasterizerDIB.h" />
     <ClInclude Include="src\Engine\Render\Backend\DIB\DeviceDIB.h" />
     <ClInclude Include="src\Engine\Render\Backend\DIB\DeviceTargetDIB.h" />
+    <ClInclude Include="src\Engine\Render\Backend\DIB\DepthToGray.h" />
+    <ClInclude Include="src\Engine\Render\Backend\DIB\DibSection.h" />
+    <ClInclude Include="src\Engine\Render\Backend\DIB\GeometryInputDIB.h" />
+    <ClInclude Include="src\Engine\Render\Backend\DIB\GeometryPipelineDIB.h" />
+    <ClInclude Include="src\Engine\Render\Backend\DIB\PresenterGDI.h" />
+    <ClInclude Include="src\Engine\Render\Backend\DIB\ResidencyDIB.h" />
     <ClInclude Include="src\Engine\Render\Backend\Common\Shaders\FragmentShader.h" />
     <ClInclude Include="src\Engine\Render\Backend\Common\Shaders\ShaderLambert.h" />
     <ClInclude Include="src\Engine\Render\Backend\Common\Shaders\ShaderSolid.h" />
