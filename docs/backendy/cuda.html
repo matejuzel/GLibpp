@@ -30,7 +30,7 @@
 </div>
 
 <h2>Jak to funguje</h2>
-<p>Schéma ukazuje jeden snímek zleva doprava: co dělá <span class="thr render">render</span> na CPU, co leží v paměti (pinned RAM a GPU) a které kernely běží na GPU. Kreslení jde jedním neblokujícím streamem, takže pořadí operací je pořadí příkazů. <code>present</code> nečeká na dokreslení aktuálního snímku, jen na snímek před ním (souběh CPU a GPU, <code>Present-1</code>): procesor připravuje snímek N+1, zatímco GPU kreslí snímek N, a obraz je o snímek zpožděný (navíc se čeká jen při přetečení poloviny arény řádků). Vlastní stream má nahrávač streamovaných textur; RIP-mapy statických textur se při startu kopírují synchronně.</p>
+<p>Schéma ukazuje jeden snímek zleva doprava: co dělá <span class="thr render">render</span> na CPU, co leží v paměti (pinned RAM a GPU) a které kernely běží na GPU. Kreslení jde jedním neblokujícím streamem, takže pořadí operací je pořadí příkazů. <code>finishFrame</code> nečeká na dokreslení aktuálního snímku, jen na snímek před ním (souběh CPU a GPU, <code>Present-1</code>): procesor připravuje snímek N+1, zatímco GPU kreslí snímek N, a obraz je o snímek zpožděný (navíc se čeká jen při přetečení poloviny arény řádků). Vlastní stream má nahrávač streamovaných textur; RIP-mapy statických textur se při startu kopírují synchronně.</p>
 <div style="overflow-x:auto">
 <svg viewBox="0 0 1060 945" width="100%" role="img" aria-label="Tok dat a kernely CUDA backendu" font-family="Segoe UI, sans-serif">
 <defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#444"/></marker></defs>
@@ -61,7 +61,7 @@
 <text x="30" y="321" font-size="11.5">řádky se stejným targetem, viewportem, shaderem a</text>
 <text x="30" y="336" font-size="11.5">druhem výplně se slučují (jen plné s hloubkou);</text>
 <text x="30" y="351" font-size="11.5">rozpočet 4 M vrcholů / 8 M trojúhelníků na dávku;</text>
-<text x="30" y="366" font-size="11.5">cokoli jiného (clear, osy, present…) → flushDraws</text>
+<text x="30" y="366" font-size="11.5">cokoli jiného (clear, osy, konec snímku…) → flushDraws</text>
 <line x1="200" y1="264" x2="200" y2="284" stroke="#444" stroke-width="1.4" marker-end="url(#a)"/>
 <rect x="430" y="284" width="240" height="104" rx="6" fill="#fdf3e1" stroke="#b9822b" stroke-width="1.4"/>
 <text x="440" y="303" font-weight="700" font-size="13">Aréna řádků</text>
@@ -114,7 +114,7 @@
 <line x1="720" y1="610" x2="670" y2="610" stroke="#444" stroke-width="1.4" marker-end="url(#a)"/><text x="701.0" y="606.0" font-size="11" fill="#333">z</text>
 <line x1="720" y1="690" x2="670" y2="640" stroke="#444" stroke-width="1.4" marker-end="url(#a)"/><text x="665.0" y="679.0" font-size="11" fill="#333">barva</text>
 <rect x="20" y="840" width="360" height="92" rx="6" fill="#e8f0fb" stroke="#3d6fb5" stroke-width="1.4"/>
-<text x="30" y="859" font-weight="700" font-size="13">4 · present</text>
+<text x="30" y="859" font-weight="700" font-size="13">4 · konec snímku</text>
 <text x="30" y="877" font-size="11.5">flushDraws, D2H snímku N do zrcadla [N % 2] + událost,</text>
 <text x="30" y="892" font-size="11.5">čeká jen na snímek N−1 (cudaEventSynchronize),</text>
 <text x="30" y="907" font-size="11.5">jeho obraz SetDIBitsToDevice do okna (GDI)</text>
