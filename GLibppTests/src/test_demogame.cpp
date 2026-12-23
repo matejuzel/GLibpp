@@ -7,8 +7,8 @@
 //    soukromou metodou Rendereru a bez okna se neda zavolat; ted je to
 //    samostatna funkce, takze jde zkontrolovat, co demo do snimku vydava.
 //    Hlida se jen to, na cem neco stoji: ze se snimek ridi tim, co dostal od
-//    Rendereru (targety, rozmer), ze se scenerie vydava souvisle a jen do
-//    sveho poctu (jinak se neslouci do davek), ze se vejde do kapacity a ze
+//    Rendereru (targety, rozmer), ze se scenerie vydava cela a souvisle
+//    (jinak se neslouci do davek), ze se vejde do kapacity a ze
 //    zachyceni snimku prijde az po vsem kresleni. Poradi a vyber objektu
 //    sceny se nefixuje.
 // 3) Krok logiky dema (DemoGame::update). Od Engine-5 je to metoda hry, ne
@@ -33,7 +33,7 @@
 #include "StableRegistry.h"
 
 using namespace GLibpp;
-using Assets::MeshInstanceHandle;
+using Assets::MeshInstance;
 using Assets::TextureHandle;
 using GLibppTests::check;
 using Core::Color;
@@ -158,7 +158,7 @@ namespace {
         return std::make_unique<List>(game.drawListCapacity());
     }
 
-    // demo s nejvetsim svetem: jeho kapacita pokryje i plna pole scenerie
+    // demo s nejvetsim svetem (nejvic sloupu a scenerie)
     DemoGame largestWorld()
     {
         DemoGame game;
@@ -169,28 +169,31 @@ namespace {
     const uint32_t kColumnBase = 100;
     const uint32_t kSceneryBase = 1000;
 
-    MeshInstanceHandle inst(uint32_t i) { return MeshInstanceHandle{ i, 0 }; }
+    // objekt rozlisitelny podle meshe; lokalni transformace je Identity, takze
+    // command nese primo svetovou matici
+    MeshInstance inst(uint32_t i) { return MeshInstance{ .mesh = Assets::MeshHandle{ i, 0 } }; }
 
-    // Scena se vsemi handly vyplnenymi. Pole sloupu a scenerie jsou vyplnena
-    // CELA (i za poctem), aby bylo poznat, kdyby se kreslilo za pocet.
-    Scene makeScene(uint32_t columns, uint32_t scenery)
+    // Vyplni objekty hry, jako by je zalozil setup.
+    void fillObjects(DemoGame& game, uint32_t columns, uint32_t scenery)
     {
-        Scene s;
-        s.camera = demoCamera();
-
-        SceneRenderables& r = s.renderables;
+        DemoGame::Objects& r = game.objects;
+        r = {};
         r.gridWave = inst(1);   r.carBody = inst(2);   r.wheel = inst(3);
         r.icosphere = inst(4);  r.icrBeam = inst(5);   r.texPanel = inst(6);
         r.fbPanel = inst(7);    r.depthPanel = inst(8); r.fbPanelFrame = inst(9);
         r.church = inst(10);
 
-        for (uint32_t i = 0; i < SceneRenderables::kColumnCapacity; ++i) r.columns[i] = inst(kColumnBase + i);
-        for (uint32_t i = 0; i < SceneRenderables::kSceneryCapacity; ++i) r.scenery[i] = inst(kSceneryBase + i);
-        r.columnCount = columns;
-        r.sceneryCount = scenery;
+        for (uint32_t i = 0; i < columns; ++i) r.columns.push_back(inst(kColumnBase + i));
+        for (uint32_t i = 0; i < scenery; ++i) r.scenery.push_back(inst(kSceneryBase + i));
 
         r.fbTexture = TextureHandle{ 3, 0 };
         r.depthTexture = TextureHandle{ 4, 0 };
+    }
+
+    Scene makeScene()
+    {
+        Scene s;
+        s.camera = demoCamera();
 
         // auto v zatacce: nejvetsi snimek - kresli se i paprsek ICR, ktery
         // pri rovne jizde chybi (pocty commandu a kapacita se meri na nem)
@@ -228,10 +231,10 @@ namespace {
     }
 
     // draw dane instance; nullptr = v seznamu neni
-    const Cmd* drawOf(const std::vector<const Cmd*>& steps, MeshInstanceHandle h)
+    const Cmd* drawOf(const std::vector<const Cmd*>& steps, const MeshInstance& h)
     {
         for (const Cmd* s : steps)
-            if (s->kind == Kind::DrawMesh && s->drawMesh.instance == h) return s;
+            if (s->kind == Kind::DrawMesh && s->drawMesh.mesh == h.mesh) return s;
         return nullptr;
     }
 
@@ -245,7 +248,7 @@ namespace {
         for (const Cmd* c = list.begin(); c != list.end(); ++c, ++i)
         {
             if (c->kind != Kind::DrawMesh) continue;
-            const uint32_t index = c->drawMesh.instance.index;
+            const uint32_t index = c->drawMesh.mesh.index;
             if (index < base || index >= base + capacity) continue;
             ++seen[index - base];
             if (i < first) first = i;
@@ -265,7 +268,8 @@ namespace {
         DemoGame game;
         game.clearGray = 0.25f;
 
-        const Scene scene = makeScene(4, 6);
+        fillObjects(game, 4, 6);
+        const Scene scene = makeScene();
         const Mtx4 view = scene.camera.calculateViewMatrix();
 
         for (const Viewport viewport : { Viewport{ 0, 0, 800, 600 }, Viewport{ 0, 0, 300, 600 } })
@@ -311,35 +315,35 @@ namespace {
 
     void testSceneryAndCapacity()
     {
-        const DemoGame game = largestWorld();
+        DemoGame game = largestWorld();
+        const Scene scene = makeScene();
         const Frame frame{ kFramebuffer, kDepthbuffer, Viewport{ 0, 0, 800, 600 } };
-        const uint32_t columnCapacity = uint32_t(SceneRenderables::kColumnCapacity);
-        const uint32_t sceneryCapacity = uint32_t(SceneRenderables::kSceneryCapacity);
+        const uint32_t columnCapacity = uint32_t(game.world.columnCount);
+        const uint32_t sceneryCapacity = uint32_t(game.world.sceneryCount);
 
         // prazdna scenerie: kolik commandu ma snimek bez sloupu a scenerie
+        fillObjects(game, 0, 0);
         auto empty = listFor(game);
-        game.buildDrawList(*empty, makeScene(0, 0), frame);
+        game.buildDrawList(*empty, scene, frame);
         const size_t base = empty->size();
-        check(runProblem(*empty, kColumnBase, 0, columnCapacity).empty()
-            && runProblem(*empty, kSceneryBase, 0, sceneryCapacity).empty(),
-            "scenerie dema: s nulovym poctem se zadny sloup ani objekt scenerie nevyda");
 
-        // castecne obsazena pole: kresli se jen do poctu a souvisle
+        // vsechno, co hra ma, prave jednou a souvisle
         {
+            fillObjects(game, 5, 17);
             auto list = listFor(game);
-            game.buildDrawList(*list, makeScene(5, 17), frame);
+            game.buildDrawList(*list, scene, frame);
             const std::string columns = runProblem(*list, kColumnBase, 5, columnCapacity);
             const std::string scenery = runProblem(*list, kSceneryBase, 17, sceneryCapacity);
-            check(columns.empty(), "scenerie dema: sloupy se vydaji jen do sveho poctu, kazdy jednou a souvisle"
+            check(columns.empty(), "scenerie dema: kazdy sloup se vyda jednou a souvisle"
                 + (columns.empty() ? std::string() : " (" + columns + ")"));
-            check(scenery.empty(), "scenerie dema: objekty scenerie se vydaji jen do sveho poctu, kazdy jednou a souvisle"
+            check(scenery.empty(), "scenerie dema: kazdy objekt scenerie se vyda jednou a souvisle"
                 + (scenery.empty() ? std::string() : " (" + scenery + ")"));
             check(list->size() == base + 5 + 17, "scenerie dema: kazda instance je prave jeden command navic ("
                 + std::to_string(list->size()) + " proti " + std::to_string(base + 22) + ")");
         }
 
-        // Kapacita draw listu (drawListCapacity) se ridi skutecnym meritkem
-        // sveta. Pro kazde meritko se snimek se vsemi sloupy a celou
+        // Kapacita draw listu (drawListCapacity) se ridi objekty, ktere
+        // hra ma. Pro kazde meritko se snimek se vsemi sloupy a celou
         // scenerii toho meritka musi vejit a nic se nesmi zahodit.
         for (uint32_t scale = 1; scale <= WorldParams::kScaleMax; ++scale)
         {
@@ -347,6 +351,7 @@ namespace {
             sized.world = WorldParams::ForScale(scale);
             const uint32_t columns = uint32_t(sized.world.columnCount);
             const uint32_t scenery = uint32_t(sized.world.sceneryCount);
+            fillObjects(sized, columns, scenery);
             const std::string tag = "kapacita draw listu dema (meritko " + std::to_string(scale) + "): ";
 
             const size_t needed = base + columns + scenery;
@@ -356,7 +361,7 @@ namespace {
             if (!fits) continue; // plny seznam by v Debug skoncil assertem
 
             auto list = listFor(sized);
-            sized.buildDrawList(*list, makeScene(columns, scenery), frame);
+            sized.buildDrawList(*list, scene, frame);
             check(list->size() == needed
                 && runProblem(*list, kColumnBase, columns, columnCapacity).empty()
                 && runProblem(*list, kSceneryBase, scenery, sceneryCapacity).empty(),
@@ -366,9 +371,10 @@ namespace {
 
     void testPassesAndCapture()
     {
-        const DemoGame game;
-        const Scene scene = makeScene(3, 3);
-        const SceneRenderables& r = scene.renderables;
+        DemoGame game;
+        fillObjects(game, 3, 3);
+        const Scene scene = makeScene();
+        const DemoGame::Objects& r = game.objects;
 
         auto list = listFor(game);
         game.buildDrawList(*list, scene, Frame{ kFramebuffer, kDepthbuffer, Viewport{ 0, 0, 800, 600 } });
@@ -393,10 +399,10 @@ namespace {
             check(!sameMtx(carM, Mtx4::Identity()), "auto v demu: predpoklad testu - auto neni ve vychozi poloze");
 
             bool withCar = true;
-            for (const MeshInstanceHandle h : { r.carBody, r.fbPanel, r.depthPanel, r.fbPanelFrame })
+            for (const MeshInstance& h : { r.carBody, r.fbPanel, r.depthPanel, r.fbPanelFrame })
             {
                 const Cmd* s = drawOf(m, h);
-                withCar = withCar && s && sameMtx(s->drawMesh.world, carM);
+                withCar = withCar && s && sameMtx(s->drawMesh.model, carM);
             }
             check(withCar, "auto v demu: karoserie, oba panely i ram zrcadla se kresli s matici auta");
 
@@ -407,9 +413,9 @@ namespace {
             int wheelDraws = 0;
             for (const Cmd* s : m)
             {
-                if (s->kind != Kind::DrawMesh || !(s->drawMesh.instance == r.wheel)) continue;
+                if (s->kind != Kind::DrawMesh || !(s->drawMesh.mesh == r.wheel.mesh)) continue;
                 ++wheelDraws;
-                for (int k = 0; k < 4; ++k) if (sameMtx(s->drawMesh.world, wheels[k])) ++hits[k];
+                for (int k = 0; k < 4; ++k) if (sameMtx(s->drawMesh.model, wheels[k])) ++hits[k];
             }
             check(wheelDraws == 4 && hits[0] == 1 && hits[1] == 1 && hits[2] == 1 && hits[3] == 1,
                 "auto v demu: kolo se kresli ctyrikrat, kazde se svou matici");
@@ -435,10 +441,11 @@ namespace {
     // vubec (stred je v nekonecnu; drive se posilala matice z NaN - Chyba-6)
     void testIcrBeam()
     {
-        const DemoGame game;
+        DemoGame game;
+        fillObjects(game, 0, 0);
         const Frame frame{ kFramebuffer, kDepthbuffer, Viewport{ 0, 0, 800, 600 } };
 
-        const Scene turning = makeScene(0, 0);
+        const Scene turning = makeScene();
         const auto icr = turning.car.getIcrTransformation();
         auto list = listFor(game);
         game.buildDrawList(*list, turning, frame);
@@ -446,10 +453,10 @@ namespace {
         int beams = 0;
         bool matches = true;
         for (const Cmd* s : steps)
-            if (s->kind == Kind::DrawMesh && s->drawMesh.instance == turning.renderables.icrBeam)
+            if (s->kind == Kind::DrawMesh && s->drawMesh.mesh == game.objects.icrBeam.mesh)
             {
                 ++beams;
-                matches = matches && icr && sameMtx(s->drawMesh.world, *icr);
+                matches = matches && icr && sameMtx(s->drawMesh.model, *icr);
             }
         check(beams == 1 && matches, "paprsek ICR v demu: v zatacce se kresli jednou s matici stredu otaceni");
 
@@ -457,7 +464,7 @@ namespace {
         straight.car = Car{};
         auto straightList = listFor(game);
         game.buildDrawList(*straightList, straight, frame);
-        check(drawOf(stepsOf(*straightList), straight.renderables.icrBeam) == nullptr
+        check(drawOf(stepsOf(*straightList), game.objects.icrBeam) == nullptr
             && straightList->size() + 1 == list->size(),
             "paprsek ICR v demu: pri rovne jizde se nekresli (snimek ma o ten jeden command mene)");
     }

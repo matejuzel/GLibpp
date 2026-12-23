@@ -180,28 +180,28 @@ $mutations = @(
            New = 'const size_t count = history.capacity();' }) },
 
     @{ Name = "draw list: klic davky ignoruje mesh"; File = $submit; Edits = @(
-        @{ Old = 'if (!(inst.mesh == head.mesh) || !(inst.material == head.material)) break;'
-           New = 'if (!(inst.material == head.material)) break;' }) },
+        @{ Old = 'if (!(draw.mesh == head.mesh) || !(draw.material == head.material)) break;'
+           New = 'if (!(draw.material == head.material)) break;' }) },
 
     @{ Name = "draw list: klic davky porovnava jen index meshe, ne generaci"; File = $submit; Edits = @(
-        @{ Old = 'if (!(inst.mesh == head.mesh) || !(inst.material == head.material)) break;'
-           New = 'if (inst.mesh.index != head.mesh.index || !(inst.material == head.material)) break;' }) },
+        @{ Old = 'if (!(draw.mesh == head.mesh) || !(draw.material == head.material)) break;'
+           New = 'if (draw.mesh.index != head.mesh.index || !(draw.material == head.material)) break;' }) },
 
     @{ Name = "draw list: klic davky ignoruje material (i drat se slouci s plnymi)"; File = $submit; Edits = @(
-        @{ Old = 'if (!(inst.mesh == head.mesh) || !(inst.material == head.material)) break;'
-           New = 'if (!(inst.mesh == head.mesh)) break;' }) },
+        @{ Old = 'if (!(draw.mesh == head.mesh) || !(draw.material == head.material)) break;'
+           New = 'if (!(draw.mesh == head.mesh)) break;' }) },
 
     @{ Name = "draw list: slucuje se i bez depth bufferu"; File = $submit; Edits = @(
         @{ Old = 'if (material.wireframe || ctx.depthbufferHandle == TARGET_INVALID || batchArenaCapacity == 0)'
            New = 'if (material.wireframe || batchArenaCapacity == 0)' }) },
 
-    @{ Name = "draw list: transformace v davce nasobena obracene"; File = $submit; Edits = @(
-        @{ Old = 'const Mtx4 model = it->drawMesh.world * inst.localTransform;'
-           New = 'const Mtx4 model = inst.localTransform * it->drawMesh.world;' }) },
+    @{ Name = "draw list: transformace nasobena obracene"; File = $drawCommand; Edits = @(
+        @{ Old = 'c->drawMesh = { world * instance.localTransform,'
+           New = 'c->drawMesh = { instance.localTransform * world,' }) },
 
     @{ Name = "draw list: cela davka ma barvu prvni instance"; File = $submit; Edits = @(
-        @{ Old = 'batchArena[count++] = { model, inst.color };'
-           New = 'batchArena[count++] = { model, head.color };' }) },
+        @{ Old = 'batchArena[count++] = { draw.model, draw.color };'
+           New = 'batchArena[count++] = { draw.model, head.color };' }) },
 
     @{ Name = "draw list: po davce se pokracuje hned za jejim prvnim commandem"; File = $submit; Edits = @(
         @{ Old = 'device.drawMeshBatch(ctx, head.mesh, batchArena, static_cast<uint32_t>(count), false);
@@ -215,13 +215,13 @@ $mutations = @(
         @{ Old = '&& count < batchArenaCapacity; ++it)'
            New = '; ++it)' }) },
 
-    @{ Name = "draw list: jednotlivy draw nasobi transformaci obracene"; File = $submit; Edits = @(
-        @{ Old = 'const Mtx4 model = c.drawMesh.world * inst.localTransform;'
-           New = 'const Mtx4 model = inst.localTransform * c.drawMesh.world;' }) },
+    @{ Name = "draw list: lokalni transformace instance se nepouzije"; File = $drawCommand; Edits = @(
+        @{ Old = 'c->drawMesh = { world * instance.localTransform,'
+           New = 'c->drawMesh = { world,' }) },
 
     @{ Name = "draw list: drateny model se kresli jako plny"; File = $submit; Edits = @(
-        @{ Old = 'device.drawMesh(ctx, inst.mesh, model, inst.color, wireframe);'
-           New = 'device.drawMesh(ctx, inst.mesh, model, inst.color, false);' }) },
+        @{ Old = 'device.drawMesh(ctx, head.mesh, head.model, head.color, material.wireframe);'
+           New = 'device.drawMesh(ctx, head.mesh, head.model, head.color, false);' }) },
 
     @{ Name = "draw list: SetDepthbuffer prepise framebuffer"; File = $submit; Edits = @(
         @{ Old = 'r.ctx.depthbufferHandle = r.checkedTarget(c.target.target, SubmitMisuse::UnknownDepthbuffer);'
@@ -354,12 +354,12 @@ $mutations = @(
            New = 'DrawList(const DrawList& o) : DrawList(o.cap) {}' }) },
 
     @{ Name = "demo: panel zrcadla stoji na miste, nejede s autem"; File = $demoGame; Edits = @(
-        @{ Old = 'out.drawMesh(carM, scene.renderables.fbPanel);'
-           New = 'out.drawMesh(Mtx4::Identity(), scene.renderables.fbPanel);' }) },
+        @{ Old = 'out.drawMesh(carM, objects.fbPanel);'
+           New = 'out.drawMesh(Mtx4::Identity(), objects.fbPanel);' }) },
 
     @{ Name = "demo: prave predni kolo se kresli na miste leveho"; File = $demoGame; Edits = @(
-        @{ Old = 'out.drawMesh(wheelFR, scene.renderables.wheel);'
-           New = 'out.drawMesh(wheelFL, scene.renderables.wheel);' }) },
+        @{ Old = 'out.drawMesh(wheelFR, objects.wheel);'
+           New = 'out.drawMesh(wheelFL, objects.wheel);' }) },
 
     @{ Name = "jizda: mrtva zona rychlosti v accelerate (Chyba-7)"; File = $bicycle; Edits = @(
         @{ Old = 'speed += dv;'
@@ -438,7 +438,7 @@ $mutations = @(
            New = '// Target se' }) },
 
     @{ Name = "demo: paprsek ICR se v zatacce nekresli"; File = $demoGame; Edits = @(
-        @{ Old = 'out.drawMesh(*icr, scene.renderables.icrBeam);'
+        @{ Old = 'out.drawMesh(*icr, objects.icrBeam);'
            New = ';' }) },
 
     @{ Name = "typ hry: stav nemusi mit interpolaci"; File = $source; Edits = @(
@@ -449,24 +449,25 @@ $mutations = @(
         @{ Old = '&& requires(const Game& game,'
            New = '&& requires(Game& game,' }) },
 
-    @{ Name = "demo: sloupy se kresli pres cele pole, ne do poctu"; File = $demoGame; Edits = @(
-        @{ Old = 'for (uint32_t i = 0; i < scene.renderables.columnCount; ++i)'
-           New = 'for (uint32_t i = 0; i < SceneRenderables::kColumnCapacity; ++i)' }) },
+    @{ Name = "demo: sloupy se nekresli"; File = $demoGame; Edits = @(
+        @{ Old = 'for (const MeshInstance& column : objects.columns)
+            out.drawMesh(Mtx4::Identity(), column);'
+           New = '' }) },
 
-    @{ Name = "demo: scenerie se kresli pres cele pole, ne do poctu"; File = $demoGame; Edits = @(
-        @{ Old = 'for (uint32_t i = 0; i < scene.renderables.sceneryCount; ++i)'
-           New = 'for (uint32_t i = 0; i < SceneRenderables::kSceneryCapacity; ++i)' }) },
+    @{ Name = "demo: scenerie strida meshe (nic se neslouci)"; File = $demoGame; Edits = @(
+        @{ Old = 'const bool ball = i < (world.sceneryCount / 3);'
+           New = 'const bool ball = i % 3 == 0;' }) },
 
     @{ Name = "demo: kapacita draw listu nepocita se scenerii"; File = $demoGame; Edits = @(
-        @{ Old = 'return kDrawListBaseCommands + world.columnCount + world.sceneryCount;'
-           New = 'return kDrawListBaseCommands + world.columnCount;' }) },
+        @{ Old = 'return kDrawListBaseCommands + objects.columns.size() + objects.scenery.size();'
+           New = 'return kDrawListBaseCommands + objects.columns.size();' }) },
 
     @{ Name = "demo: kapacita draw listu podhodnoti zaklad snimku"; File = $demoGame; Edits = @(
         @{ Old = 'static constexpr size_t kDrawListBaseCommands = 128;'
-           New = 'static constexpr size_t kDrawListBaseCommands = 32;' }) },
+           New = 'static constexpr size_t kDrawListBaseCommands = 8;' }) },
 
     @{ Name = "demo: kapacita draw listu podle vychoziho meritka, ne skutecneho"; File = $demoGame; Edits = @(
-        @{ Old = 'return kDrawListBaseCommands + world.columnCount + world.sceneryCount;'
+        @{ Old = 'return kDrawListBaseCommands + objects.columns.size() + objects.scenery.size();'
            New = 'const WorldParams d = WorldParams::ForScale(WorldParams::kScaleDefault); return kDrawListBaseCommands + d.columnCount + d.sceneryCount;' }) },
 
     @{ Name = "demo: projekce ma pevny pomer stran"; File = $demoGame; Edits = @(
@@ -490,18 +491,18 @@ $mutations = @(
            New = 'materialRegister({ capturePanelShader, panelTexture });' }) },
 
     @{ Name = "demo: zrcadlo ukazuje texturu hloubky"; File = $demoGame; Edits = @(
-        @{ Old = 'materialRegister({ capturePanelShader, scene.renderables.fbTexture });'
-           New = 'materialRegister({ capturePanelShader, scene.renderables.depthTexture });' }) },
+        @{ Old = 'materialRegister({ capturePanelShader, objects.fbTexture });'
+           New = 'materialRegister({ capturePanelShader, objects.depthTexture });' }) },
 
     @{ Name = "demo: barva se zachytava do textury hloubky"; File = $demoGame; Edits = @(
-        @{ Old = 'out.copyColor(scene.renderables.fbTexture);'
-           New = 'out.copyColor(scene.renderables.depthTexture);' }) },
+        @{ Old = 'out.copyColor(objects.fbTexture);'
+           New = 'out.copyColor(objects.depthTexture);' }) },
 
     @{ Name = "demo: zachyceni pred kreslenim os"; File = $demoGame; Edits = @(
-        @{ Old = 'out.copyColor(scene.renderables.fbTexture);'
+        @{ Old = 'out.copyColor(objects.fbTexture);'
            New = '' },
         @{ Old = 'out.drawAxis(Mtx4(wheelBR).scale(wheelR));'
-           New = 'out.copyColor(scene.renderables.fbTexture); out.drawAxis(Mtx4(wheelBR).scale(wheelR));' }) },
+           New = 'out.copyColor(objects.fbTexture); out.drawAxis(Mtx4(wheelBR).scale(wheelR));' }) },
 
     @{ Name = "orientace: koule rubem ven"; File = $meshFactory; Edits = @(
         @{ Old = '// prvni trojuhelnik pasu koule
@@ -1424,24 +1425,16 @@ $mutations = @(
            New = '            if constexpr' }) },
 
     @{ Name = "odrezani: davka neodrezava"; File = $submit; Edits = @(
-        @{ Old = 'if (Geometry::boundsOutsideClip(viewProjection * model, bounds)) continue;'
+        @{ Old = 'if (Geometry::boundsOutsideClip(viewProjection * draw.model, bounds)) continue;'
            New = '' }) },
 
     @{ Name = "odrezani: samostatny draw neodrezava"; File = $submit; Edits = @(
-        @{ Old = 'if (Geometry::boundsOutsideClip(ctx.getViewProjection() * model, resources.meshBounds(inst.mesh))) return;'
+        @{ Old = 'if (!Geometry::boundsOutsideClip(viewProjection * head.model, bounds))'
            New = '' }) },
 
     @{ Name = "odrezani: odrezana instance davku ukonci"; File = $submit; Edits = @(
-        @{ Old = 'if (Geometry::boundsOutsideClip(viewProjection * model, bounds)) continue;'
-           New = 'if (Geometry::boundsOutsideClip(viewProjection * model, bounds)) break;' }) },
-
-    @{ Name = "odrezani: davka odrezava podle sveta bez lokalni transformace"; File = $submit; Edits = @(
-        @{ Old = 'if (Geometry::boundsOutsideClip(viewProjection * model, bounds)) continue;'
-           New = 'if (Geometry::boundsOutsideClip(viewProjection * it->drawMesh.world, bounds)) continue;' }) },
-
-    @{ Name = "odrezani: samostatny draw odrezava podle sveta bez lokalni transformace"; File = $submit; Edits = @(
-        @{ Old = 'if (Geometry::boundsOutsideClip(ctx.getViewProjection() * model, resources.meshBounds(inst.mesh))) return;'
-           New = 'if (Geometry::boundsOutsideClip(ctx.getViewProjection() * c.drawMesh.world, resources.meshBounds(inst.mesh))) return;' }) },
+        @{ Old = 'if (Geometry::boundsOutsideClip(viewProjection * draw.model, bounds)) continue;'
+           New = 'if (Geometry::boundsOutsideClip(viewProjection * draw.model, bounds)) break;' }) },
 
     @{ Name = "odrezani: porovnava po deleni w (NDC)"; File = $bounds; Edits = @(
         @{ Old = 'if (c.x < -c.w) ++outside[0];'
@@ -2291,12 +2284,21 @@ $mutations = @(
     # v KeymapWin32.h), takze ji hlida prekladac a skript by ji vykazal jako NEPLATNA
 
     # ---- chyby hry na hranici API (Stabilita-6): prehrani draw listu a uloziste ----
-    @{ Name = "kontrakt: cizi handle instance se nenahlasi"; File = $submit; Edits = @(
-        @{ Old = '                        misuse(SubmitMisuse::UnknownInstance, first->drawMesh.instance);'
+    @{ Name = "kontrakt: DrawMesh s cizim meshem se preda zarizeni"; File = $submit; Edits = @(
+        @{ Old = 'if (!resources.meshIsValid(draw.mesh)) [[unlikely]] {'
+           New = 'if (draw.mesh == Assets::MESH_HANDLE_INVALID) {' }) },
+    @{ Name = "draw list: command zahodi material instance"; File = $drawCommand; Edits = @(
+        @{ Old = 'instance.mesh, instance.material, instance.color };'
+           New = 'instance.mesh, Assets::MATERIAL_HANDLE_INVALID, instance.color };' }) },
+    @{ Name = "draw list: command zahodi odstin instance"; File = $drawCommand; Edits = @(
+        @{ Old = 'instance.mesh, instance.material, instance.color };'
+           New = 'instance.mesh, instance.material, Core::Color::Grayscale(0.3f) };' }) },
+    @{ Name = "kontrakt: cizi mesh v DrawMesh se nenahlasi"; File = $submit; Edits = @(
+        @{ Old = '                        misuse(SubmitMisuse::UnknownMesh, draw.mesh);'
            New = '                        ;' }) },
-    @{ Name = "kontrakt: hlasi se i INVALID instance"; File = $submit; Edits = @(
-        @{ Old = '                    if (!(first->drawMesh.instance == Assets::MESH_INSTANCE_HANDLE_INVALID))'
-           New = '                    if (true)' }) },
+    @{ Name = "kontrakt: hlasi se i DrawMesh bez meshe"; File = $submit; Edits = @(
+        @{ Old = 'if (!(draw.mesh == Assets::MESH_HANDLE_INVALID))'
+           New = 'if (true)' }) },
     @{ Name = "kontrakt: neznamy target se navaze"; File = $submit; Edits = @(
         @{ Old = '                misuse(kind, h);
                 return TARGET_INVALID;'
@@ -2342,12 +2344,9 @@ $mutations = @(
     @{ Name = "kontrakt: registrace materialu po freeze projde"; File = $resourceManager; Edits = @(
         @{ Old = 'if (rejected(isFrozen(), Misuse::AfterFreeze, "materialRegister")) return MATERIAL_HANDLE_INVALID;'
            New = '' }) },
-    @{ Name = "kontrakt: instance ciziho materialu projde"; File = $resourceManager; Edits = @(
-        @{ Old = 'material == MATERIAL_HANDLE_INVALID || materials.isValid(material);'
-           New = 'true;' }) },
-    @{ Name = "kontrakt: instance zahodi material"; File = $resourceManager; Edits = @(
-        @{ Old = 'MeshInstance{ mesh, localTransform, color, material }'
-           New = 'MeshInstance{ mesh, localTransform, color }' }) },
+    @{ Name = "kontrakt: DrawMesh s cizim materialem se nakresli vychozim"; File = $submit; Edits = @(
+        @{ Old = 'if (!(draw.material == Assets::MATERIAL_HANDLE_INVALID) && !resources.materialIsValid(draw.material)) [[unlikely]] {'
+           New = 'if (false) {' }) },
     @{ Name = "kontrakt: vnorena straz po sobe assert zapne"; File = $contract; Edits = @(
         @{ Old = 'previous(detail::contractAssertsEnabled.exchange(false))'
            New = 'previous((detail::contractAssertsEnabled.store(false), true))' }) },
@@ -2361,15 +2360,12 @@ $mutations = @(
     @{ Name = "kontrakt: odebrani meshe po freeze projde"; File = $resourceManager; Edits = @(
         @{ Old = 'if (rejected(isFrozen(), Misuse::AfterFreeze, "meshRemove")) return;'
            New = '' }) },
-    @{ Name = "kontrakt: registrace instance po freeze projde"; File = $resourceManager; Edits = @(
-        @{ Old = 'if (rejected(isFrozen(), Misuse::AfterFreeze, "meshInstanceRegister")) return MESH_INSTANCE_HANDLE_INVALID;'
-           New = '' }) },
     @{ Name = "kontrakt: registrace textury po freeze projde"; File = $resourceManager; Edits = @(
         @{ Old = 'if (rejected(isFrozen(), Misuse::AfterFreeze, "textureRegister")) return TEXTURE_HANDLE_INVALID;'
            New = '' }) },
-    @{ Name = "kontrakt: instance neplatneho meshe projde"; File = $resourceManager; Edits = @(
-        @{ Old = 'if (rejected(!meshes.isValid(mesh), Misuse::InstanceOfInvalidMesh, "meshInstanceRegister")) return MESH_INSTANCE_HANDLE_INVALID;'
-           New = '' }) },
+    @{ Name = "kontrakt: DrawMesh bez materialu se odmitne"; File = $submit; Edits = @(
+        @{ Old = 'if (!(draw.material == Assets::MATERIAL_HANDLE_INVALID) && !resources'
+           New = 'if (!resources' }) },
     @{ Name = "kontrakt: neplatny mesh se zaregistruje (Registr-1)"; File = $resourceManager; Edits = @(
         @{ Old = 'if (rejected(!mesh.isValid(), Misuse::InvalidMeshData, "meshRegister")) return MESH_HANDLE_INVALID;'
            New = '' }) },
@@ -2584,6 +2580,15 @@ if (-not $Check) {
     catch [System.IO.IOException] {
         if (-not $List) { Write-Output "FAIL: v tomto pracovnim strome uz jeden beh mutaci bezi"; exit 1 }
     }
+}
+
+# Testy pisou docasne soubory pod pevnym jmenem do TEMP; soubezne behy (-Part)
+# by si je prepisovaly a test by selhal bez chyby v kodu. Kazdy strom ma svou.
+if ($lock) {
+    $ownTemp = Join-Path $backupDir "temp"
+    New-Item -ItemType Directory -Force $ownTemp | Out-Null
+    $env:TEMP = $ownTemp
+    $env:TMP = $ownTemp
 }
 
 # ---- zotaveni po prerusenem behu (pred cimkoli jinym, i pred -List) ----

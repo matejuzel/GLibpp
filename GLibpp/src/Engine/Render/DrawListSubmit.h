@@ -9,7 +9,6 @@
 #include "TargetHandle.h"
 #include "TextureFormat.h"
 #include "MeshDrawItem.h"
-#include "MeshInstance.h"
 #include "Material.h"
 #include "ResourceManager.h"
 #include "Contract.h"
@@ -34,7 +33,7 @@ namespace GLibpp::Render {
     //    preskoci, zarizeni ji vubec nedostane. Plati pro plnene i dratene
     //    modely; mesh bez obalky (prazdny, dynamicky) se neodrezava nikdy.
     //    Cena: 8 rohu obalky na instanci (nasobeni maticemi), zadna alokace.
-    //    DrawMesh s handlem MESH_INSTANCE_HANDLE_INVALID se tise preskoci
+    //    DrawMesh bez meshe (MESH_HANDLE_INVALID) se tise preskoci
     //    (prvni snimky kresli vychozi stav hry).
     //  - Slucovani do davek: souvisly usek DrawMesh commandu se STEJNYM meshem
     //    a STEJNYM materialem (handlem) se preda zarizeni jednim volanim (drawMeshBatch), pokud jde o plnenou
@@ -77,7 +76,7 @@ namespace GLibpp::Render {
     //    neumi) nebo zmena rozmeru selhala (tu hlasi zarizeni).
     //
     //  - Chyba hry v seznamu (chyba programatora, Core/Contract.h; backlog
-    //    Stabilita-6): handle instance, targetu nebo zachytavane textury,
+    //    Stabilita-6): mesh nebo material instance, target nebo zachytavana textura,
     //    ktery neni *_INVALID a presto nicemu nepatri; hloubkovy target v
     //    SetFramebuffer nebo barevny v SetDepthbuffer; zachyceni do staticke
     //    textury nebo do sebe sama.
@@ -88,8 +87,8 @@ namespace GLibpp::Render {
     //    Shader a texturu materialu overil ResourceManager pri registraci,
     //    tady se uz nekontroluji.
     //    Cena: SetFramebuffer a SetDepthbuffer s platnym handlem jedno az dve
-    //    vyhledani v registru; DrawMesh navic jedno porovnani materialu a na
-    //    kazdy usek (i samostatny draw) vyhledani materialu a jeho textury. Hlaseni a assert jen pri chybe.
+    //    vyhledani v registru; DrawMesh porovnani meshe a materialu a na
+    //    kazdy usek (i samostatny draw) vyhledani meshe, materialu a jeho textury. Hlaseni a assert jen pri chybe.
     //
     // Co neslibuje: poradi instanci uvnitr jedne davky; zda se osamoceny draw
     // preda pres drawMesh, nebo jako davka o jedne polozce; ze neplatny handle
@@ -121,7 +120,8 @@ namespace GLibpp::Render {
 
     // Druhy chyb hry, ktere prehrani hlasi (kazdy jednou za beh).
     enum class SubmitMisuse : uint32_t {
-        UnknownInstance,       // DrawMesh: handle instance nicemu nepatri
+        UnknownMesh,           // DrawMesh: mesh instance neni v ulozisti
+        UnknownMaterial,       // DrawMesh: material instance neni v ulozisti
         UnknownFramebuffer,    // SetFramebuffer: target zarizeni nezna
         UnknownDepthbuffer,    // SetDepthbuffer: target zarizeni nezna
         UnknownCaptureTexture, // CopyColor/CopyDepthGray: textura neni v ulozisti
@@ -194,7 +194,8 @@ namespace GLibpp::Render {
             void misuse(SubmitMisuse kind, Handle h) noexcept
             {
                 static constexpr const char* kWhat[] = {
-                    "DrawMesh s handlem instance, ktery nicemu nepatri",
+                    "DrawMesh s meshem, ktery neni v ulozisti",
+                    "DrawMesh s materialem, ktery neni v ulozisti",
                     "SetFramebuffer s targetem, ktery zarizeni nezna",
                     "SetDepthbuffer s targetem, ktery zarizeni nezna",
                     "zachyceni do textury, ktera neni v ulozisti",
@@ -234,16 +235,9 @@ namespace GLibpp::Render {
             // Targety, pohled a svetlo v klici byt nemusi, usek je nikdy neprekroci.
             const Cmd* submitMeshRun(const Cmd* first, const Cmd* last)
             {
-                // INVALID se tise preskoci (prvni framy drzi default-konstruovany stav);
-                // jiny neplatny handle je chyba hry
-                if (!resources.meshInstanceIsValid(first->drawMesh.instance)) [[unlikely]] {
-                    if (!(first->drawMesh.instance == Assets::MESH_INSTANCE_HANDLE_INVALID))
-                        misuse(SubmitMisuse::UnknownInstance, first->drawMesh.instance);
-                    return first + 1;
-                }
+                const Cmd::DrawMeshPayload& head = first->drawMesh;
+                if (!checkDrawable(head)) [[unlikely]] return first + 1;
 
-                // reference do StableRegistry je stabilni - instance jsou po freeze() zamrzle
-                const Assets::MeshInstance& head = resources.meshInstanceGet(first->drawMesh.instance);
                 const Geometry::MeshBounds& bounds = resources.meshBounds(head.mesh);
                 const Mtx4 viewProjection = ctx.getViewProjection();
                 const Assets::Material& material = resources.materialGet(head.material);
@@ -255,7 +249,8 @@ namespace GLibpp::Render {
                 // "posledni emit vyhrava" - takovy draw proto jde sam.
                 if (material.wireframe || ctx.depthbufferHandle == TARGET_INVALID || batchArenaCapacity == 0)
                 {
-                    drawSingle(*first, head, material.wireframe);
+                    if (!Geometry::boundsOutsideClip(viewProjection * head.model, bounds))   // jinak mimo pohled
+                        device.drawMesh(ctx, head.mesh, head.model, head.color, material.wireframe);
                     return first + 1;
                 }
 
@@ -263,14 +258,12 @@ namespace GLibpp::Render {
                 const Cmd* it = first;
                 for (; it != last && it->kind == Cmd::Kind::DrawMesh && count < batchArenaCapacity; ++it)
                 {
-                    if (!resources.meshInstanceIsValid(it->drawMesh.instance)) break;
+                    // shodne handly = platne handly, overit stacilo prvni
+                    const Cmd::DrawMeshPayload& draw = it->drawMesh;
+                    if (!(draw.mesh == head.mesh) || !(draw.material == head.material)) break;
 
-                    const Assets::MeshInstance& inst = resources.meshInstanceGet(it->drawMesh.instance);
-                    if (!(inst.mesh == head.mesh) || !(inst.material == head.material)) break;
-
-                    const Mtx4 model = it->drawMesh.world * inst.localTransform;
-                    if (Geometry::boundsOutsideClip(viewProjection * model, bounds)) continue;   // mimo pohled
-                    batchArena[count++] = { model, inst.color };
+                    if (Geometry::boundsOutsideClip(viewProjection * draw.model, bounds)) continue;   // mimo pohled
+                    batchArena[count++] = { draw.model, draw.color };
                 }
 
                 if (count == 0) return it;
@@ -280,6 +273,22 @@ namespace GLibpp::Render {
                     device.drawMeshBatch(ctx, head.mesh, batchArena, static_cast<uint32_t>(count), false);
 
                 return it;
+            }
+
+            // Mesh a material od hry. Bez meshe (INVALID) se tise nekresli -
+            // vychozi instance; jiny neplatny handle je chyba hry.
+            bool checkDrawable(const Cmd::DrawMeshPayload& draw) noexcept
+            {
+                if (!resources.meshIsValid(draw.mesh)) [[unlikely]] {
+                    if (!(draw.mesh == Assets::MESH_HANDLE_INVALID))
+                        misuse(SubmitMisuse::UnknownMesh, draw.mesh);
+                    return false;
+                }
+                if (!(draw.material == Assets::MATERIAL_HANDLE_INVALID) && !resources.materialIsValid(draw.material)) [[unlikely]] {
+                    misuse(SubmitMisuse::UnknownMaterial, draw.material);
+                    return false;
+                }
+                return true;
             }
 
             // Shader a textura dalsiho kresleni podle materialu. Platnost obou
@@ -300,15 +309,6 @@ namespace GLibpp::Render {
 
             // ---- executory draw commandu ----
             // jednotna signatura (DrawListReplay&, command) kvuli dispatch tabulce
-
-            // Jeden draw mimo davku (drateny model, bez hloubky, bez areny);
-            // instanci overil a material navazal submitMeshRun.
-            void drawSingle(const Cmd& c, const Assets::MeshInstance& inst, bool wireframe)
-            {
-                const Mtx4 model = c.drawMesh.world * inst.localTransform;
-                if (Geometry::boundsOutsideClip(ctx.getViewProjection() * model, resources.meshBounds(inst.mesh))) return;   // mimo pohled
-                device.drawMesh(ctx, inst.mesh, model, inst.color, wireframe);
-            }
 
             // Radek dispatch tabulky; run() posila DrawMesh rovnou do submitMeshRun.
             static void execDrawMesh(DrawListReplay& r, const Cmd& c)

@@ -6,6 +6,7 @@
 #include "Viewport.h"
 #include "DefaultLight.h"
 #include "ResourceHandles.h"
+#include "MeshInstance.h"
 #include "Contract.h"
 #include "TargetHandle.h"
 #include <cstddef>
@@ -22,7 +23,7 @@ namespace GLibpp::Render {
     // na tomtez render vlakne prehraje do zarizeni pres dispatch tabulku.
     // Kontrakt prehrani - poradi, stav, davky, chyby - je u submitDrawList.
     //
-    // Tagged union s fixni velikosti (~80 B, dominuje Mtx4) - zadne pointery,
+    // Tagged union s fixni velikosti (~90 B, dominuje Mtx4) - zadne pointery,
     // linearni prehravani je cache-friendly. Zarizeni command nezna: handle
     // targetu je spolecny typ vsech backendu (TargetHandle.h, backlog Engine-1).
     //
@@ -54,7 +55,12 @@ namespace GLibpp::Render {
             Count // pocet druhu - neni to command
         };
 
-        struct DrawMeshPayload { Mtx4 world; Assets::MeshInstanceHandle instance; };
+        struct DrawMeshPayload {
+            Mtx4 model;                                                   // world * localTransform instance
+            Assets::MeshHandle mesh;
+            Assets::MaterialHandle material;
+            Core::Color color = Core::Color::Grayscale(0.3f);             // Color nema default ctor
+        };
         struct DrawAxisPayload { Mtx4 world; };
         struct MatrixPayload   { Mtx4 matrix; };                          // SetView i SetProjection
         struct ViewportPayload { Viewport viewport; };
@@ -113,7 +119,7 @@ namespace GLibpp::Render {
         {
         }
 
-        // Seznam se nekopiruje: je velky (kapacita x ~80 B) a plni se vzdy ten
+        // Seznam se nekopiruje: je velky (kapacita x ~90 B) a plni se vzdy ten
         // jeden, ktery se pak prehraje. Funkce, ktera by ho prevzala hodnotou,
         // by plnila kopii a puvodni seznam by zustal prazdny - takhle se
         // neprelozi.
@@ -135,10 +141,12 @@ namespace GLibpp::Render {
         // Debug assert, v Release se jednou nahlasi. Neznamy target
         // se nenavaze (kresleni az do dalsiho Set* se preskoci).
 
-        // Nakresli instanci meshe s transformaci world * localTransform, jejim
-        // materialem a odstinem. MESH_INSTANCE_HANDLE_INVALID prehrani tise preskoci.
-        void drawMesh(const Mtx4& world, Assets::MeshInstanceHandle instance) {
-            if (Command* c = push(Kind::DrawMesh)) c->drawMesh = { world, instance };
+        // Nakresli instanci s transformaci world * localTransform, jejim
+        // materialem a odstinem. Instance se zkopiruje - po navratu ji hra smi
+        // zmenit nebo zahodit. Bez meshe (MESH_HANDLE_INVALID) ji prehrani tise preskoci.
+        void drawMesh(const Mtx4& world, const Assets::MeshInstance& instance) {
+            if (Command* c = push(Kind::DrawMesh))
+                c->drawMesh = { world * instance.localTransform, instance.mesh, instance.material, instance.color };
         }
 
         // Tri barevne osy jednotkove delky v prostoru world (X, Y, Z z pocatku).

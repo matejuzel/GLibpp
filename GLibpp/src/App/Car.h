@@ -71,7 +71,7 @@ struct Car
     CarWheel wheelBackRight;
 
     // geometrie uz zde neni - meshe jsou v ResourceManageru (registruje je DemoGame::setup),
-    // Scene nese jen handly (SceneRenderables) a transformace -> kopie Scene nealokuji
+    // Scene nese jen kameru a auto (objekty scenerie drzi DemoGame) -> kopie Scene nealokuji
 
     Car()
         : model(GLibpp::Physics::BicycleModel::Basic())

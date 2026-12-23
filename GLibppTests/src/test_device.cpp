@@ -58,7 +58,7 @@
 #include "TestRunner.h"
 
 using GLibpp::Assets::MeshHandle;
-using GLibpp::Assets::MeshInstanceHandle;
+using GLibpp::Assets::MeshInstance;
 using GLibpp::Assets::ResourceManager;
 using GLibpp::Assets::TextureData;
 using GLibpp::Assets::TextureHandle;
@@ -1141,13 +1141,13 @@ namespace {
             { 0.0f, 0.0f, -9.0f, Color(180, 60, 160) },
         };
 
-        MeshInstanceHandle instances[std::size(items)];
+        MeshInstance instances[std::size(items)];
         Mtx4 worlds[std::size(items)];
         for (size_t i = 0; i < std::size(items); ++i) {
-            instances[i] = s.resources.meshInstanceRegister(cube, rotY(), items[i].color);
+            instances[i] = MeshInstance{ cube, rotY(), items[i].color };
             worlds[i] = Mtx4::Translation(items[i].x, items[i].y, items[i].z) * rotX();
         }
-        const MeshInstanceHandle ballInstance = s.resources.meshInstanceRegister(ball, Mtx4::Identity(), kBlue);
+        const MeshInstance ballInstance = MeshInstance{ ball, Mtx4::Identity(), kBlue };
         const Mtx4 ballWorld = Mtx4::Translation(0.3f, 0.1f, -6.2f);
 
         using List = DrawList;
@@ -1192,8 +1192,8 @@ namespace {
     {
         Stage s;
         const MeshHandle cube = s.add(MeshFactory::CreateCube(2.0f));
-        const MeshInstanceHandle nearCube = s.resources.meshInstanceRegister(cube, Mtx4::Identity(), kOrange);
-        const MeshInstanceHandle farCube = s.resources.meshInstanceRegister(cube, Mtx4::Identity(), kBlue);
+        const MeshInstance nearCube = MeshInstance{ cube, Mtx4::Identity(), kOrange };
+        const MeshInstance farCube = MeshInstance{ cube, Mtx4::Identity(), kBlue };
 
         auto smallTexture = [&]() {
             TextureData t;

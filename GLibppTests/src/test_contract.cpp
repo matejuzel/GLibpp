@@ -71,9 +71,8 @@ namespace {
             drainLog();
             Assets::ResourceManager res;
             const Assets::MeshHandle mesh = res.meshRegister(Geometry::MeshFactory::CreateTriangle());
-            const Assets::MeshInstanceHandle inst = res.meshInstanceRegister(mesh);
             const Assets::TextureHandle tex = res.textureRegister(validTexture());
-            check(res.meshIsValid(mesh) && res.meshInstanceIsValid(inst) && res.textureIsValid(tex)
+            check(res.meshIsValid(mesh) && res.textureIsValid(tex)
                   && takeErrors("assety") == 0,
                 "assety: pred freeze se registruje normalne a bez hlaseni");
         }
@@ -88,12 +87,11 @@ namespace {
             res.freeze();
 
             const Assets::MeshHandle lateMesh = res.meshRegister(Geometry::MeshFactory::CreateTriangle());
-            const Assets::MeshInstanceHandle lateInst = res.meshInstanceRegister(mesh);
             const Assets::TextureHandle lateTex = res.textureRegister(validTexture());
             const Assets::MaterialHandle lateMaterial = res.materialRegister(Assets::Material{});
             res.meshRemove(mesh);
 
-            check(lateMesh == Assets::MESH_HANDLE_INVALID && lateInst == Assets::MESH_INSTANCE_HANDLE_INVALID
+            check(lateMesh == Assets::MESH_HANDLE_INVALID
                   && lateTex == Assets::TEXTURE_HANDLE_INVALID && lateMaterial == Assets::MATERIAL_HANDLE_INVALID,
                 "assety: registrace po freeze vrati neplatny handle");
             check(res.meshIsValid(mesh), "assety: odebrani po freeze se neprovede (mesh dal plati)");
@@ -105,10 +103,10 @@ namespace {
             check(meshes == 1 && textures == 0, "assety: po odmitnutych volanich je uloziste beze zmeny");
 
             check(takeErrors("po startu vykreslovani") == 1,
-                "assety: pozdni registrace se nahlasi jednou za uloziste (pet volani, jedno hlaseni)");
+                "assety: pozdni registrace se nahlasi jednou za uloziste (ctyri volani, jedno hlaseni)");
         }
 
-        // instance neplatneho meshe a neplatna textura: odmitnout i pred freeze
+        // neplatny mesh, material a textura: odmitnout i pred freeze
         {
             // data meshe se overuji jednou, pri registraci (MeshData::isValid);
             // vykreslovani na to spoleha a indexy uz nekontroluje
@@ -147,7 +145,6 @@ namespace {
             using Id = Assets::FragmentShaderId;
             drainLog();
             Assets::ResourceManager res;
-            const Assets::MeshHandle mesh = res.meshRegister(Geometry::MeshFactory::CreateTriangle());
             const Assets::TextureHandle tex = res.textureRegister(validTexture());
 
             const Assets::MaterialHandle plain = res.materialRegister({ Id::Solid });
@@ -163,35 +160,15 @@ namespace {
                   && fallback.texture == Assets::TEXTURE_HANDLE_INVALID && !fallback.wireframe,
                 "material: INVALID = vychozi material (plny Lambert bez textury)");
 
-            const Assets::MeshInstanceHandle with = res.meshInstanceRegister(mesh, Mtx4::Identity(), Core::Color::White(), full);
-            const Assets::MeshInstanceHandle without = res.meshInstanceRegister(mesh);
-            check(res.meshInstanceGet(with).material == full
-                  && res.meshInstanceGet(without).material == Assets::MATERIAL_HANDLE_INVALID && takeErrors("") == 0,
-                "material: instance drzi svuj material, bez nej ma vychozi");
-
             check(res.materialRegister({ Id::Count }) == Assets::MATERIAL_HANDLE_INVALID
                   && res.materialRegister({ static_cast<Id>(200) }) == Assets::MATERIAL_HANDLE_INVALID
                   && res.materialRegister({ Id::Textured, Assets::TextureHandle{ 40, 0 } }) == Assets::MATERIAL_HANDLE_INVALID,
                 "material: shader mimo vycet ani cizi textura se nezaregistruji");
             check(takeErrors("neplatny material") == 1, "material: neplatny material se nahlasi jednou");
-
-            check(res.meshInstanceRegister(mesh, Mtx4::Identity(), Core::Color::White(), Assets::MaterialHandle{ 40, 0 })
-                    == Assets::MESH_INSTANCE_HANDLE_INVALID && takeErrors("instance ciziho materialu") == 1,
-                "material: instance ciziho materialu se nezaregistruje a nahlasi se");
         }
         {
             drainLog();
             Assets::ResourceManager res;
-            const Assets::MeshHandle mesh = res.meshRegister(Geometry::MeshFactory::CreateTriangle());
-            const Assets::MeshHandle stale = mesh;
-            res.meshRemove(mesh);
-
-            const Assets::MeshInstanceHandle a = res.meshInstanceRegister(stale);
-            const Assets::MeshInstanceHandle b = res.meshInstanceRegister(Assets::MESH_HANDLE_INVALID);
-            check(a == Assets::MESH_INSTANCE_HANDLE_INVALID && b == Assets::MESH_INSTANCE_HANDLE_INVALID,
-                "assety: instance neplatneho meshe se nezaregistruje");
-            check(takeErrors("instance neplatneho meshe") == 1, "assety: instance neplatneho meshe se nahlasi jednou");
-
             Assets::TextureData empty;
             Assets::TextureData mismatched = validTexture();
             mismatched.pixels.pop_back();

@@ -68,8 +68,7 @@ struct AppConfig {
 
     // ---- [world] ----
     // 1..WorldParams::kScaleMax; určuje rozlohu terénu, délku aleje sloupů
-    // a počet rozeseté scenérie. Pole handlů ve SceneRenderables jsou
-    // nadimenzovaná na kScaleMax, takže scale je runtime hodnota.
+    // a počet rozeseté scenérie.
     // Default je WorldParams::kScaleDefault (1 = původní malá scéna), aby se
     // čerstvý klon rozběhl svižně i na DIB backendu; 8 je zátěžový test.
     uint32_t worldScale = WorldParams::kScaleDefault;

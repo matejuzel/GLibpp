@@ -106,7 +106,7 @@ namespace {
 
         // Co se kresli. Nastavi se v setup, tedy pred startem vykreslovani, a
         // pak uz se nemeni - proto nemusi cestovat ve stavu.
-        Assets::MeshInstanceHandle cube = Assets::MESH_INSTANCE_HANDLE_INVALID;
+        Assets::MeshInstance cube;
 
         // Jednou pred startem vykreslovani: registrace assetu. Po navratu se
         // uloziste zmrazi a dalsi registraci neprijima.
@@ -114,7 +114,7 @@ namespace {
         {
             const Assets::MeshHandle mesh = context.resources.meshRegister(Geometry::MeshFactory::CreateCube(2.0f));
             // bez materialu = vychozi: plny povrch osvetleny Lambertem
-            cube = context.resources.meshInstanceRegister(mesh, Mtx4::Identity(), Core::Color(200, 120, 40));
+            cube = Assets::MeshInstance{ mesh, Mtx4::Identity(), Core::Color(200, 120, 40) };
         }
 
         // Jeden krok logiky (pevny krok step.dt sekund).

@@ -47,7 +47,7 @@
 #include "TestRunner.h"
 
 using GLibpp::Assets::MeshHandle;
-using GLibpp::Assets::MeshInstanceHandle;
+using GLibpp::Assets::MeshInstance;
 using GLibpp::Assets::ResourceManager;
 using GLibpp::Assets::TextureData;
 using GLibpp::Assets::TextureHandle;
@@ -132,8 +132,8 @@ namespace {
             return kCapacity;
         }
 
-        MeshInstanceHandle square;
-        MeshInstanceHandle marker;
+        MeshInstance square;
+        MeshInstance marker;
 
         // co hra pri poslednim volani dostala (jen pro kontroly v testu)
         mutable size_t seenListSize = 0;
@@ -143,16 +143,16 @@ namespace {
         void registerAssets(ResourceManager& resources)
         {
             const MeshHandle quad = resources.meshRegister(MeshFactory::CreateQuad(kSquareSize));
-            square = resources.meshInstanceRegister(quad, Mtx4::Identity(), kOrange,
-                resources.materialRegister({ FragmentShaderId::Solid }));
+            square = MeshInstance{ quad, Mtx4::Identity(), kOrange,
+                resources.materialRegister({ FragmentShaderId::Solid }) };
 
             TextureData texture;
             texture.width = 4;
             texture.height = 4;
             texture.pixels.assign(16, kGreen.toRGBA());
             const TextureHandle markerTexture = resources.textureRegister(std::move(texture));
-            marker = resources.meshInstanceRegister(quad, Mtx4::Identity(), kMagenta,
-                resources.materialRegister({ FragmentShaderId::Textured, markerTexture }));
+            marker = MeshInstance{ quad, Mtx4::Identity(), kMagenta,
+                resources.materialRegister({ FragmentShaderId::Textured, markerTexture }) };
         }
 
         // ---- logika (pro cast s Host::LogicPipeline) ----

@@ -14,6 +14,7 @@
 #include "Vec4.h"
 #include "MeshData.h"
 #include "MeshFactory.h"
+#include "MeshInstance.h"
 #include "AssetLoader.h"
 #include "ResourceManager.h"
 #include "TextureData.h"
@@ -24,6 +25,7 @@
 #include <cstdint>
 #include <functional>
 #include <stdexcept>
+#include <vector>
 
 // Pocatecni kamera dema: z (5, 5, 5) na pocatek, near 0,01, far 100
 // (prestehovano z enginu, Camera::Demo - backlog Engine-7).
@@ -67,6 +69,7 @@ struct DemoGame {
 
     using Color = GLibpp::Core::Color;
     using FragmentShaderId = GLibpp::Assets::FragmentShaderId;
+    using MeshInstance = GLibpp::Assets::MeshInstance;
     using KeyMap = GLibpp::Input::KeyMap;
     using Camera = GLibpp::Geometry::Camera;
     using MeshFactory = GLibpp::Geometry::MeshFactory;
@@ -78,8 +81,7 @@ struct DemoGame {
     // ---- svet a kamera (plni App z configu) ----
 
     // parametry sveta odvozene z meritka ([world] scale). Meritko je runtime;
-    // pri prekladu jsou dane jen kapacity poli ve SceneRenderables
-    // (WorldParams::kScaleMax).
+    // strop je WorldParams::kScaleMax.
     WorldParams world = WorldParams::ForScale(WorldParams::kScaleDefault);
 
     float cameraFovDeg = 45.0f;
@@ -97,22 +99,53 @@ struct DemoGame {
     FragmentShaderId panelShader = FragmentShaderId::TexturedAniso;
     FragmentShaderId capturePanelShader = FragmentShaderId::Textured;
 
-    // Kapacita draw listu (DrawListSource.h): zaklad + sloupy + scenerie
-    // podle SKUTECNEHO meritka sveta - kazda instance je jeden command.
-    // Vola se jednou pri startu vykreslovani, kdy uz je world nastaveny
-    // z configu a dal se nemeni.
+    // ---- objekty sceny (plni setup, pak se nemeni) ----
+
+    // Mesh + vzhled + misto v prostoru objektu (Assets::MeshInstance). Tady, ne
+    // ve stavu: nemeni se, a stav se kopiruje pri kazdem kroku i snimku.
+    struct Objects {
+        MeshInstance gridWave;       // teren
+        MeshInstance carBody;
+        MeshInstance wheel;          // spolecna vsem 4 kolum
+        MeshInstance icosphere;
+        MeshInstance icrBeam;
+        MeshInstance texPanel;
+        MeshInstance fbPanel;        // zrcadlo a vizualizace hloubky, jedou s autem
+        MeshInstance depthPanel;
+        MeshInstance fbPanelFrame;   // drateny ram zrcadla, sdili jeho localTransform
+        MeshInstance church;         // kostel u vozovky, pozice v localTransform
+
+        // Staticka scenerie, pozice v localTransform (world je Identity):
+        // alej sloupu a rozesete koule a kvadry. Poradi = poradi kresleni;
+        // tentyz mesh za sebou, at se slucuje do davek.
+        std::vector<MeshInstance> columns;
+        std::vector<MeshInstance> scenery;
+
+        // capture textury: na konci framu se do nich kopiruje hotovy framebuffer
+        // a grayscale vizualizace hloubky (commandy CopyColor a CopyDepthGray);
+        // panely je samplují s latenci 1 frame - zivy framebuffer samplovat
+        // nejde, clear na zacatku framu by predchozi obraz znicil
+        GLibpp::Assets::TextureHandle fbTexture    = GLibpp::Assets::TEXTURE_HANDLE_INVALID;
+        GLibpp::Assets::TextureHandle depthTexture = GLibpp::Assets::TEXTURE_HANDLE_INVALID;
+    };
+    Objects objects;
+
+    // Kapacita draw listu (DrawListSource.h): zaklad + sloupy + scenerie,
+    // ktere hra opravdu ma - kazda instance je jeden command. Vola se jednou
+    // pri startu vykreslovani, az po setup; objekty se pak uz nemeni.
     size_t drawListCapacity() const
     {
-        return kDrawListBaseCommands + world.columnCount + world.sceneryCount;
+        return kDrawListBaseCommands + objects.columns.size() + objects.scenery.size();
     }
 
     // Jednou pred startem vykreslovani: pocatecni kamera a registrace assetu
-    // dema do uloziste (po navratu se uloziste zmrazi). Scene dostane jen
-    // handly instanci.
+    // dema do uloziste (po navratu se uloziste zmrazi). Objekty a jejich
+    // vzhled drzi clen objects, Scene jen to, co se meni.
     void setup(GLibpp::Host::SetupContext& context, Scene& scene)
     {
         GLibpp::Assets::ResourceManager& resources = context.resources;
 
+        objects = {};
         scene.camera = demoCamera(cameraFovDeg);
         scene.camera.nearZ = cameraNearZ;
 
@@ -174,14 +207,14 @@ struct DemoGame {
             fbTex.height = h;
             fbTex.pixels.assign(size_t(w) * h, 0xFF303030u);
             fbTex.dynamic = true;  // plni ji zachyceni snimku -> zadne filtracni urovne
-            scene.renderables.fbTexture = resources.textureRegister(std::move(fbTex));
+            objects.fbTexture = resources.textureRegister(std::move(fbTex));
 
             GLibpp::Assets::TextureData depthTex;
             depthTex.width = w;
             depthTex.height = h;
             depthTex.pixels.assign(size_t(w) * h, 0xFF000000u);
             depthTex.dynamic = true;
-            scene.renderables.depthTexture = resources.textureRegister(std::move(depthTex));
+            objects.depthTexture = resources.textureRegister(std::move(depthTex));
         }
 
         // zem: mrizka ma v mesh prostoru souradnice 0..size-1, takze translate
@@ -235,25 +268,25 @@ struct DemoGame {
         // takze pixel-exaktni pohled na framebuffer je spravnejsi nez
         // vyhlazeny (a filtrace tri panelu naraz je v Debugu nad rozpoctem
         // framu - zmereno, 4 tapy na pixel stahly 60 -> 31 FPS)
-        const auto mirrorMaterial = resources.materialRegister({ capturePanelShader, scene.renderables.fbTexture });
-        const auto depthMaterial = resources.materialRegister({ capturePanelShader, scene.renderables.depthTexture });
+        const auto mirrorMaterial = resources.materialRegister({ capturePanelShader, objects.fbTexture });
+        const auto depthMaterial = resources.materialRegister({ capturePanelShader, objects.depthTexture });
         const auto wireMaterial = resources.materialRegister({ .wireframe = true });
         // vsechno ostatni nechava vychozi material (plochy Lambert)
 
         // teren je vyplneny a texturovany (drive drateny model vlny) - barva
         // instance slouzi uz jen jako fallback, kdyz se textura nebindne
-        scene.renderables.gridWave  = resources.meshInstanceRegister(waveMesh, gridWaveModel, Color::White(), terrainMaterial);
-        scene.renderables.texPanel   = resources.meshInstanceRegister(panelMesh, panelModel, Color::Grayscale(0.55f), panelMaterial);
-        scene.renderables.fbPanel    = resources.meshInstanceRegister(panelMesh, fbPanelModel, Color::Grayscale(0.55f), mirrorMaterial);
-        scene.renderables.depthPanel = resources.meshInstanceRegister(panelMesh, depthPanelModel, Color::Grayscale(0.55f), depthMaterial);
+        objects.gridWave  = MeshInstance{ waveMesh, gridWaveModel, Color::White(), terrainMaterial };
+        objects.texPanel   = MeshInstance{ panelMesh, panelModel, Color::Grayscale(0.55f), panelMaterial };
+        objects.fbPanel    = MeshInstance{ panelMesh, fbPanelModel, Color::Grayscale(0.55f), mirrorMaterial };
+        objects.depthPanel = MeshInstance{ panelMesh, depthPanelModel, Color::Grayscale(0.55f), depthMaterial };
 
         // drateny ram zrcadla - sdili localTransform fbPanelu, takze sedi
         // presne kolem nej; wireframe cary ignoruji hloubku (debug overlay)
-        scene.renderables.fbPanelFrame = resources.meshInstanceRegister(panelFrameMesh, fbPanelModel, Color::Grayscale(0.85f), wireMaterial);
-        scene.renderables.carBody   = resources.meshInstanceRegister(bodyMesh);
-        scene.renderables.wheel     = resources.meshInstanceRegister(wheelMesh);
-        scene.renderables.icosphere = resources.meshInstanceRegister(sphereMesh, Mtx4::Identity(), Color::Grayscale(0.7f));
-        scene.renderables.icrBeam   = resources.meshInstanceRegister(icrMesh);
+        objects.fbPanelFrame = MeshInstance{ panelFrameMesh, fbPanelModel, Color::Grayscale(0.85f), wireMaterial };
+        objects.carBody   = MeshInstance{ bodyMesh };
+        objects.wheel     = MeshInstance{ wheelMesh };
+        objects.icosphere = MeshInstance{ sphereMesh, Mtx4::Identity(), Color::Grayscale(0.7f) };
+        objects.icrBeam   = MeshInstance{ icrMesh };
 
         // --- alej sloupu z .obj modelu, 10 instanci jedne geometrie ---
         // Sloup stoji zakladnou na y = 0 a rameno trci do -x, takze leva rada
@@ -298,13 +331,9 @@ struct DemoGame {
             // Zapusteni o 0,3 j. skryva spaltu na zvlnenem terenu - auto ani
             // scenerie s terenem nekoliduji, vsechno stoji na rovine y=0
             // (stejne omezeni jako u rozesete scenerie).
-            scene.renderables.church = resources.meshInstanceRegister(
-                churchMesh,
+            objects.church = MeshInstance{ churchMesh,
                 Mtx4::Identity().translate(churchX, -0.3f, churchZ),
-                Color(196, 188, 172));   // teply kamen - odlisi kostel od sedych sloupu
-
-            // pole ma kapacitu na kScaleMax, plni se jen prvnich columnCount
-            scene.renderables.columnCount = uint32_t(world.columnCount);
+                Color(196, 188, 172) };   // teply kamen - odlisi kostel od sedych sloupu
 
             for (size_t i = 0; i < world.columnCount; ++i)
             {
@@ -315,8 +344,7 @@ struct DemoGame {
                 Mtx4 columnModel = Mtx4::Identity().translate(x, 0.0f, z);
                 if (leftSide) columnModel.rotateY(GLibpp::Math::deg2rad(180.0f));
 
-                scene.renderables.columns[i] =
-                    resources.meshInstanceRegister(columnMesh, columnModel, Color::Grayscale(0.55f));
+                objects.columns.push_back(MeshInstance{ columnMesh, columnModel, Color::Grayscale(0.55f) });
             }
         }
 
@@ -335,9 +363,6 @@ struct DemoGame {
             constexpr float margin = 5.0f;        // odstup od okraje zeme
             const float roadHalf = world.roadHalf; // volny pruh kolem vozovky
                                                    // (stejny, jaky teren nechava rovny)
-
-            // pole ma kapacitu na kScaleMax, plni se jen prvnich sceneryCount
-            scene.renderables.sceneryCount = uint32_t(world.sceneryCount);
 
             uint32_t rng = world.terrainSeed; // pevny seed - reprodukovatelny svet
             auto rand01 = [&rng]() {
@@ -368,8 +393,7 @@ struct DemoGame {
                     model = Mtx4::Identity().translate(x, h * 0.5f, z).scale(s, h, s);
                 }
 
-                scene.renderables.scenery[i] = resources.meshInstanceRegister(
-                    ball ? sceneryBallMesh : sceneryBoxMesh, model, shade);
+                objects.scenery.push_back(MeshInstance{ ball ? sceneryBallMesh : sceneryBoxMesh, model, shade });
             }
         }
     }
@@ -475,57 +499,54 @@ struct DemoGame {
 
         // teren: kresli se prvni, ale poradi uz nerozhoduje - je to vyplnena
         // geometrie s hloubkou (drive drateny model, ktery hloubku ignoroval)
-        out.drawMesh(Mtx4::Identity(), scene.renderables.gridWave);
+        out.drawMesh(Mtx4::Identity(), objects.gridWave);
 
         // panel s obrazkem
-        out.drawMesh(Mtx4::Identity(), scene.renderables.texPanel);
+        out.drawMesh(Mtx4::Identity(), objects.texPanel);
 
         // zrcadlo: framebuffer minuleho framu (kopie na konci framu, viz
         // zaver teto metody) - obsahuje i panel samotny, takze zrcadlo v zrcadle;
         // panely jedou s autem (world = carM, offset nad strechou je
         // v localTransform instance).
-        out.drawMesh(carM, scene.renderables.fbPanel);
+        out.drawMesh(carM, objects.fbPanel);
 
         // vizualizace hloubky minuleho framu (near svetla, far cerna)
-        out.drawMesh(carM, scene.renderables.depthPanel);
+        out.drawMesh(carM, objects.depthPanel);
 
         // drateny ram kolem zrcadla (jede s autem jako panel sam)
-        out.drawMesh(carM, scene.renderables.fbPanelFrame);
+        out.drawMesh(carM, objects.fbPanelFrame);
 
         // alej sloupu z .obj (data/models) - jedna geometrie v residency
         // kreslena vickrat, pozice nesou localTransform instanci; poradi
         // vuci autu nehraje roli, vzajemne zakryti resi depth buffer.
         //
-        // Iteruje se podle COUNTU, ne pres cele pole: meritko sveta je
-        // runtime, takze za countem jsou INVALID handly. Ty by sice
-        // drawInstance tise preskocil, ale kazdy by pritom prerusil
-        // slucovaci run v submitMeshRun a rozbil davkovani.
-        for (uint32_t i = 0; i < scene.renderables.columnCount; ++i)
-            out.drawMesh(Mtx4::Identity(), scene.renderables.columns[i]);
+        // Vydavaji se za sebou, aby se sloucily do jedne davky.
+        for (const MeshInstance& column : objects.columns)
+            out.drawMesh(Mtx4::Identity(), column);
 
         // kostel - dominanta u vozovky (pozice je v localTransform instance)
-        out.drawMesh(Mtx4::Identity(), scene.renderables.church);
+        out.drawMesh(Mtx4::Identity(), objects.church);
 
         // rozeseta scenerie rozsahleho sveta (koule + kvadry) - pri
-        // scale == 1 je sceneryCount nula a smycka se nevykona
-        for (uint32_t i = 0; i < scene.renderables.sceneryCount; ++i)
-            out.drawMesh(Mtx4::Identity(), scene.renderables.scenery[i]);
+        // scale == 1 zadna neni
+        for (const MeshInstance& item : objects.scenery)
+            out.drawMesh(Mtx4::Identity(), item);
 
         // Car
-        out.drawMesh(carM, scene.renderables.carBody);
+        out.drawMesh(carM, objects.carBody);
 
         // sphere
-        out.drawMesh(Mtx4::Identity(), scene.renderables.icosphere);
+        out.drawMesh(Mtx4::Identity(), objects.icosphere);
 
         // ICR - jen v zatacce (pri rovne jizde je stred otaceni v nekonecnu)
         if (const auto icr = scene.car.getIcrTransformation())
-            out.drawMesh(*icr, scene.renderables.icrBeam);
+            out.drawMesh(*icr, objects.icrBeam);
 
         // wheels - jedna sdilena instance kreslena 4x s ruznymi world maticemi
-        out.drawMesh(wheelFL, scene.renderables.wheel);
-        out.drawMesh(wheelFR, scene.renderables.wheel);
-        out.drawMesh(wheelBL, scene.renderables.wheel);
-        out.drawMesh(wheelBR, scene.renderables.wheel);
+        out.drawMesh(wheelFL, objects.wheel);
+        out.drawMesh(wheelFR, objects.wheel);
+        out.drawMesh(wheelBL, objects.wheel);
+        out.drawMesh(wheelBR, objects.wheel);
 
         // osy lokalnich prostoru objektu (Mtx4::scale je mutujici builder -> skaluje se kopie)
         const float wheelR = scene.car.model.params.wheelRadius;
@@ -545,7 +566,7 @@ struct DemoGame {
         // snimku by predchozi obraz znicil.
         // Rozmer textur po zmene velikosti okna dorovna prehrani commandu
         // (viz kontrakt u Render::submitDrawList).
-        out.copyColor(scene.renderables.fbTexture);
-        out.copyDepthGray(scene.renderables.depthTexture);
+        out.copyColor(objects.fbTexture);
+        out.copyDepthGray(objects.depthTexture);
     }
 };

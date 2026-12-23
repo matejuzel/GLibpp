@@ -35,7 +35,7 @@
 
 using namespace GLibpp;
 using Assets::MeshHandle;
-using Assets::MeshInstanceHandle;
+using Assets::MeshInstance;
 using Assets::TextureHandle;
 using Core::Color;
 using Assets::FragmentShaderId;
@@ -295,21 +295,21 @@ namespace {
         Assets::ResourceManager res;
 
         MeshHandle meshA, meshB;
-        MeshInstanceHandle a[3];        // plnene instance meshe A, kazda jine barvy
-        MeshInstanceHandle b[2];        // plnene instance meshe B
-        MeshInstanceHandle aWire;       // drateny model meshe A
-        MeshInstanceHandle bWire;
+        MeshInstance a[3];        // plnene instance meshe A, kazda jine barvy
+        MeshInstance b[2];        // plnene instance meshe B
+        MeshInstance aWire;       // drateny model meshe A
+        MeshInstance bWire;
 
         // plnene instance meshe A s jinym nez vychozim materialem
-        MeshInstanceHandle aSolid[2];   // spolecny material, shader Solid
-        MeshInstanceHandle aTex[2];     // spolecny material s texturou texStatic
-        MeshInstanceHandle aTexCopy;    // jiny material se stejnym obsahem jako aTex
-        MeshInstanceHandle bTex;        // material aTex na meshi B
-        MeshInstanceHandle aWireUv;     // drateny model se shaderem UvDebug a texturou
+        MeshInstance aSolid[2];   // spolecny material, shader Solid
+        MeshInstance aTex[2];     // spolecny material s texturou texStatic
+        MeshInstance aTexCopy;    // jiny material se stejnym obsahem jako aTex
+        MeshInstance bTex;        // material aTex na meshi B
+        MeshInstance aWireUv;     // drateny model se shaderem UvDebug a texturou
 
         // dve instance, jejichz meshe sdili slot registru a lisi se jen generaci
         MeshHandle meshStale, meshReused;
-        MeshInstanceHandle staleInst, reusedInst;
+        MeshInstance staleInst, reusedInst;
 
         // textury pro zachyceni obrazu
         TextureHandle texSame, texSmall;    // dynamicke, zarizeni pro ne ma obraz
@@ -322,10 +322,10 @@ namespace {
             meshB = res.meshRegister(Geometry::MeshFactory::CreateQuad());
 
             meshStale = res.meshRegister(Geometry::MeshFactory::CreateTriangle());
-            staleInst = res.meshInstanceRegister(meshStale, localOf(7), Color(70, 70, 70));
+            staleInst = MeshInstance{ meshStale, localOf(7), Color(70, 70, 70) };
             res.meshRemove(meshStale);
             meshReused = res.meshRegister(Geometry::MeshFactory::CreateTriangle());
-            reusedInst = res.meshInstanceRegister(meshReused, localOf(8), Color(80, 80, 80));
+            reusedInst = MeshInstance{ meshReused, localOf(8), Color(80, 80, 80) };
 
             // Slucovani, poradi a stav se tu testuji BEZ odrezani mimo pohled:
             // meshe vydane pres meshGetDynamic nemaji obalku, takze se podle
@@ -335,12 +335,12 @@ namespace {
             (void)res.meshGetDynamic(meshReused);
 
             for (int i = 0; i < 3; ++i)
-                a[i] = res.meshInstanceRegister(meshA, localOf(i), Color(static_cast<uint8_t>(10 + i), 20, 30));
+                a[i] = MeshInstance{ meshA, localOf(i), Color(static_cast<uint8_t>(10 + i), 20, 30) };
             for (int i = 0; i < 2; ++i)
-                b[i] = res.meshInstanceRegister(meshB, localOf(3 + i), Color(40, static_cast<uint8_t>(50 + i), 60));
+                b[i] = MeshInstance{ meshB, localOf(3 + i), Color(40, static_cast<uint8_t>(50 + i), 60) };
             const Assets::MaterialHandle wire = res.materialRegister({ .wireframe = true });
-            aWire = res.meshInstanceRegister(meshA, localOf(5), Color(200, 0, 0), wire);
-            bWire = res.meshInstanceRegister(meshB, localOf(6), Color(0, 200, 0), wire);
+            aWire = MeshInstance{ meshA, localOf(5), Color(200, 0, 0), wire };
+            bWire = MeshInstance{ meshB, localOf(6), Color(0, 200, 0), wire };
 
             auto texture = [&](bool dynamic) {
                 Assets::TextureData t;
@@ -360,12 +360,12 @@ namespace {
             const Assets::MaterialHandle texturedCopy = res.materialRegister({ FragmentShaderId::TexturedLit, texStatic });
             const Assets::MaterialHandle wireUv = res.materialRegister({ FragmentShaderId::UvDebug, texSame, true });
             for (int i = 0; i < 2; ++i) {
-                aSolid[i] = res.meshInstanceRegister(meshA, localOf(9 + i), Color(static_cast<uint8_t>(90 + i), 1, 1), solid);
-                aTex[i] = res.meshInstanceRegister(meshA, localOf(11 + i), Color(static_cast<uint8_t>(110 + i), 2, 2), textured);
+                aSolid[i] = MeshInstance{ meshA, localOf(9 + i), Color(static_cast<uint8_t>(90 + i), 1, 1), solid };
+                aTex[i] = MeshInstance{ meshA, localOf(11 + i), Color(static_cast<uint8_t>(110 + i), 2, 2), textured };
             }
-            aTexCopy = res.meshInstanceRegister(meshA, localOf(13), Color(130, 3, 3), texturedCopy);
-            bTex = res.meshInstanceRegister(meshB, localOf(14), Color(140, 4, 4), textured);
-            aWireUv = res.meshInstanceRegister(meshA, localOf(15), Color(150, 5, 5), wireUv);
+            aTexCopy = MeshInstance{ meshA, localOf(13), Color(130, 3, 3), texturedCopy };
+            bTex = MeshInstance{ meshB, localOf(14), Color(140, 4, 4), textured };
+            aWireUv = MeshInstance{ meshA, localOf(15), Color(150, 5, 5), wireUv };
 
             res.freeze();
         }
@@ -470,14 +470,14 @@ namespace {
             expectCapture(Event::Type::CopyDepthGray, state.depthbuffer, t);
         }
 
-        void mesh(int k, MeshInstanceHandle h)
+        void mesh(int k, const MeshInstance& inst)
         {
             const Mtx4 w = worldOf(k);
-            list.drawMesh(w, h);
+            list.drawMesh(w, inst);
 
-            if (!world.res.meshInstanceIsValid(h)) { ++segment; return; }
+            const bool known = inst.material == Assets::MATERIAL_HANDLE_INVALID || world.res.materialIsValid(inst.material);
+            if (!world.res.meshIsValid(inst.mesh) || !known) { ++segment; return; }
 
-            const Assets::MeshInstance& inst = world.res.meshInstanceGet(h);
             Event e;
             e.type = Event::Type::Draw;
             e.mesh = inst.mesh; e.material = inst.material;
@@ -749,12 +749,16 @@ namespace {
             // meshe ve stejnem slotu registru, lisi se jen generaci handlu
             const bool precondition = w.meshStale.index == w.meshReused.index
                 && w.meshStale.generation != w.meshReused.generation;
+            // instance odebraneho meshe je chyba hry (v Debug assert)
+            Core::ScopedContractAssertsOff releaseBehaviour;
             Script s(w);
             s.beginPassWithDepth();
-            s.mesh(0, w.staleInst); s.mesh(1, w.reusedInst);
+            s.mesh(0, w.staleInst); s.mesh(1, w.reusedInst); s.mesh(2, w.staleInst);
             const Played p = play(w, s);
             check(precondition, "davky (generace): predpoklad testu - dva meshe sdili slot a lisi se generaci");
-            checkPlayed(p, "davky (generace): instance meshu ze stejneho slotu se nespoji do jedne davky");
+            checkPlayed(p, "davky (generace): instance odebraneho meshe se nepripoji k meshi, ktery dostal jeho slot, a nekresli se");
+            check(p.reports.reported == (1u << static_cast<uint32_t>(Render::SubmitMisuse::UnknownMesh)),
+                "davky (generace): instance odebraneho meshe se nahlasi jako chyba hry");
         }
     }
 
@@ -788,6 +792,32 @@ namespace {
             checkPlayed(p, "hranice useku: SetDebugTint, DrawAxis a Clear zustavaji na svem miste v poradi");
             check(sizesAre(p, { 2, 2, 2, 2 }), "hranice useku: kazdy z nich davku rozdeli " + sizesText(p));
         }
+    }
+
+    // Instance je hodnota hry (Registr-3): vznika a meni se za behu, uloziste
+    // je pritom zmrazene.
+    void testInstanceAtRuntime()
+    {
+        using GLibppTests::check;
+        World w;   // uz po freeze()
+
+        Script s(w);
+        s.beginPassWithDepth();
+        {
+            MeshInstance fresh{ .mesh = w.meshA, .color = Color(1, 2, 3) };
+            s.mesh(0, fresh);
+            fresh.color = Color(200, 100, 50);       // zmena po vlozeni predchozi command nemeni
+            s.mesh(1, fresh);
+            fresh.localTransform = Mtx4::Scaling(2.0f);
+            s.mesh(2, fresh);
+        }                                            // a instance uz ani nemusi existovat
+        s.mesh(3, w.a[0]);
+        const Played p = play(w, s);
+        checkPlayed(p, "instance za behu: kazdy draw ma odstin a transformaci, jake mela v okamziku vlozeni");
+        check(sizesAre(p, { 4 }), "instance za behu: slucuje se s ostatnimi tehoz meshe a materialu " + sizesText(p));
+        // nezavisle na Scriptu
+        check(p.device.calls.size() == 1 && p.device.calls[0].items.size() == 4
+              && p.problem.empty() && p.reports.reported == 0, "instance za behu: nic se nehlasi jako chyba");
     }
 
     // Material instance (Registr-2): urcuje shader, texturu i dratovy rezim
@@ -938,8 +968,11 @@ namespace {
         using GLibppTests::check;
         World w;
 
-        const MeshInstanceHandle never{};                           // vychozi = neplatny
-        const MeshInstanceHandle wrongGen{ w.a[0].index, w.a[0].generation + 1 };
+        const MeshInstance never{};                           // vychozi = neplatny
+        MeshInstance wrongGen = w.a[0];                             // mesh, ktery uz neni
+        wrongGen.mesh.generation += 1;
+        MeshInstance wrongMaterial = w.a[0];
+        wrongMaterial.material = Assets::MaterialHandle{ 40, 0 };
 
         {
             // INVALID je bezny stav (prvni snimky): tise, bez hlaseni
@@ -961,16 +994,26 @@ namespace {
             const Played p = play(w, s);
             check(p.problem.empty() && p.device.calls.empty(),
                 "neplatny handle: cizi generace nevyvola zadne volani zarizeni");
-            check(p.reports.reported == (1u << static_cast<uint32_t>(Render::SubmitMisuse::UnknownInstance)),
+            check(p.reports.reported == (1u << static_cast<uint32_t>(Render::SubmitMisuse::UnknownMesh)),
                 "neplatny handle: cizi generace se nahlasi jako chyba hry (a nic jineho)");
+        }
+        {
+            // material, ktery v ulozisti neni: nekresli se ani vychozim
+            Script s(w);
+            s.beginPassWithDepth();
+            s.mesh(0, wrongMaterial);
+            const Played p = play(w, s);
+            check(p.problem.empty() && p.device.calls.empty()
+                  && p.reports.reported == (1u << static_cast<uint32_t>(Render::SubmitMisuse::UnknownMaterial)),
+                "neplatny handle: cizi material se nekresli a nahlasi se svym druhem");
         }
         {
             // na zacatku, uprostred i na konci useku
             Script s(w);
             s.beginPassWithDepth();
-            s.mesh(0, never); s.mesh(1, w.a[0]); s.mesh(2, wrongGen); s.mesh(3, w.a[1]); s.mesh(4, w.a[2]); s.mesh(5, never);
+            s.mesh(0, never); s.mesh(1, w.a[0]); s.mesh(2, wrongGen); s.mesh(3, w.a[1]); s.mesh(4, wrongMaterial); s.mesh(5, w.a[2]); s.mesh(6, never);
             s.setLight(0.0f, 1.0f, 0.0f);
-            s.mesh(6, w.aWire); s.mesh(7, wrongGen); s.mesh(8, w.aWire);
+            s.mesh(7, w.aWire); s.mesh(8, wrongGen); s.mesh(9, w.aWire);
             const Played p = play(w, s);
             checkPlayed(p, "neplatny handle: preskoci se a vsechny platne instance kolem nej se vykresli prave jednou");
         }
@@ -1044,7 +1087,7 @@ namespace {
                 FakeDevice::Context ctx;
                 Render::submitDrawList(device, ctx, s.list.begin(), s.list.end(), w.res, arena, std::size(arena), reports);
             }
-            check(takeErrors("DrawMesh s handlem instance") == 1,
+            check(takeErrors("DrawMesh s meshem") == 1,
                 "neplatny handle: hlaseni nese druh chyby a za tri snimky prijde jedno");
         }
     }
@@ -1389,12 +1432,12 @@ namespace {
         // tady jde o prehrani, ne o hlaseni - ta se na konci zahodi
         Core::ScopedContractAssertsOff releaseBehaviour;
 
-        const MeshInstanceHandle pool[] = {
+        const MeshInstance pool[] = {
             w.a[0], w.a[1], w.a[2], w.a[0], w.a[1],      // plnene A casteji, at vznikaji useky
             w.b[0], w.b[1], w.b[0],
             w.aWire, w.bWire,
             w.aSolid[0], w.aSolid[1], w.aTex[0], w.aTex[1], w.aTexCopy, w.bTex, w.aWireUv,
-            MeshInstanceHandle{},
+            MeshInstance{},
         };
         const size_t poolSize = sizeof(pool) / sizeof(pool[0]);
 
@@ -1466,14 +1509,14 @@ namespace GLibppTests {
         const MeshHandle quad = res.meshRegister(Geometry::MeshFactory::CreateQuad(2.0f));
         const MeshHandle dyn = res.meshRegister(Geometry::MeshFactory::CreateQuad(2.0f));
         const MeshHandle cube = res.meshRegister(Geometry::MeshFactory::CreateCube());
-        const MeshInstanceHandle cubeInst = res.meshInstanceRegister(cube, Mtx4::Identity(), Color(6, 6, 6));
+        const MeshInstance cubeInst = MeshInstance{ cube, Mtx4::Identity(), Color(6, 6, 6) };
         (void)res.meshGetDynamic(dyn);
-        const MeshInstanceHandle atOrigin = res.meshInstanceRegister(quad, Mtx4::Identity(), Color(1, 1, 1));
-        const MeshInstanceHandle shiftedLocal = res.meshInstanceRegister(quad, Mtx4::Translation(5.0f, 0.0f, 0.0f), Color(2, 2, 2));
+        const MeshInstance atOrigin = MeshInstance{ quad, Mtx4::Identity(), Color(1, 1, 1) };
+        const MeshInstance shiftedLocal = MeshInstance{ quad, Mtx4::Translation(5.0f, 0.0f, 0.0f), Color(2, 2, 2) };
         const Assets::MaterialHandle wired = res.materialRegister({ .wireframe = true });
-        const MeshInstanceHandle wire = res.meshInstanceRegister(quad, Mtx4::Identity(), Color(3, 3, 3), wired);
-        const MeshInstanceHandle wireShifted = res.meshInstanceRegister(quad, Mtx4::Translation(5.0f, 0.0f, 0.0f), Color(5, 5, 5), wired);
-        const MeshInstanceHandle dynInst = res.meshInstanceRegister(dyn, Mtx4::Identity(), Color(4, 4, 4));
+        const MeshInstance wire = MeshInstance{ quad, Mtx4::Identity(), Color(3, 3, 3), wired };
+        const MeshInstance wireShifted = MeshInstance{ quad, Mtx4::Translation(5.0f, 0.0f, 0.0f), Color(5, 5, 5), wired };
+        const MeshInstance dynInst = MeshInstance{ dyn, Mtx4::Identity(), Color(4, 4, 4) };
 
         // projekce a pohled jednotkove: viditelne je -1 <= x, y, z <= 1
         struct Drawn { size_t calls = 0; size_t items = 0; };
@@ -1490,7 +1533,7 @@ namespace GLibppTests {
             for (const Call& c : device.calls) if (c.type == Call::Type::Mesh) { ++d.calls; d.items += c.items.size(); }
             return d;
         };
-        auto one = [&](MeshInstanceHandle inst, const Mtx4& world, const Mtx4& projection = Mtx4::Identity()) {
+        auto one = [&](const MeshInstance& inst, const Mtx4& world, const Mtx4& projection = Mtx4::Identity()) {
             Render::DrawList l(4);
             l.drawMesh(world, inst);
             return play(l, projection).items;
@@ -1576,10 +1619,10 @@ namespace GLibppTests {
 
         // instance s materialem, ktery ma danou texturu
         auto withTexture = [&](TextureHandle t) {
-            return res.meshInstanceRegister(mesh, Mtx4::Identity(), Color(1, 2, 3),
-                res.materialRegister({ FragmentShaderId::TexturedLit, t }));
+            return MeshInstance{ mesh, Mtx4::Identity(), Color(1, 2, 3),
+                res.materialRegister({ FragmentShaderId::TexturedLit, t }) };
         };
-        const MeshInstanceHandle inst = withTexture(slot);
+        const MeshInstance inst = withTexture(slot);
 
         Render::DrawList list(8);
         list.drawMesh(Mtx4::Identity(), inst);
@@ -1660,6 +1703,7 @@ namespace GLibppTests {
         testMerging();
         testRunBoundaries();
         testMaterials();
+        testInstanceAtRuntime();
         testWireframe();
         testNoDepth();
 

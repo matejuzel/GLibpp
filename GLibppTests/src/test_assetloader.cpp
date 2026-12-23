@@ -197,6 +197,7 @@ namespace {
             { GLibppTests::detail::repoRoot() });
         Host::SetupContext context{ resources, 64, 48, loader };
         DemoGame game;
+        game.world = WorldParams::ForScale(2);   // vetsi svet: i rozeseta scenerie
         game.panelShader = Assets::FragmentShaderId::Solid;
         game.capturePanelShader = Assets::FragmentShaderId::UvDebug;
         const auto scene = std::make_unique<Scene>();
@@ -205,10 +206,10 @@ namespace {
         check(error.empty(), "demo: setup nacte data z repa " + error);
         if (!error.empty()) return;
 
-        const auto& r = scene->renderables;
+        const DemoGame::Objects& r = game.objects;
 
         // materialy (Registr-2): cim se co kresli
-        auto materialOf = [&](Assets::MeshInstanceHandle h) { return resources.materialGet(resources.meshInstanceGet(h).material); };
+        auto materialOf = [&](const Assets::MeshInstance& i) { return resources.materialGet(i.material); };
         const Assets::Material terrain = materialOf(r.gridWave), panel = materialOf(r.texPanel);
         const Assets::Material mirror = materialOf(r.fbPanel), depth = materialOf(r.depthPanel);
         check(resources.textureIsValid(panel.texture) && resources.textureGet(panel.texture).width > 1
@@ -225,6 +226,22 @@ namespace {
         const Assets::Material column = materialOf(r.columns[0]);
         check(column.shader == Assets::FragmentShaderId::Lambert && !column.wireframe,
             "demo: sloupy se kresli plne osvetlenym Lambertem");
+
+        // objekty: kolik jich zada meritko sveta, vsechny s meshem z uloziste a
+        // tentyz mesh za sebou (jinak by se neslucovaly do davek)
+        check(r.columns.size() == game.world.columnCount && r.scenery.size() == game.world.sceneryCount && !r.scenery.empty(),
+            "demo: sloupu a objektu scenerie je podle meritka sveta");
+        bool drawable = true;
+        for (const Assets::MeshInstance& i : { r.gridWave, r.carBody, r.wheel, r.icosphere, r.icrBeam, r.texPanel,
+                                               r.fbPanel, r.depthPanel, r.fbPanelFrame, r.church })
+            drawable = drawable && resources.meshIsValid(i.mesh);
+        for (const auto* group : { &r.columns, &r.scenery }) {
+            for (const Assets::MeshInstance& i : *group) drawable = drawable && resources.meshIsValid(i.mesh);
+        }
+        check(drawable, "demo: kazdy objekt ma mesh z uloziste");
+        size_t changes = 0;
+        for (size_t i = 1; i < r.scenery.size(); ++i) changes += r.scenery[i].mesh == r.scenery[i - 1].mesh ? 0 : 1;
+        check(changes == 1, "demo: scenerie jsou dva souvisle bloky tehoz meshe");
 
         const size_t before = meshCount(resources);
         (void)loader.mesh("models/sloup.obj");

@@ -81,7 +81,7 @@ The details live in the rule files listed at the end; this is the map.
 - **Logic and a frame are step objects without a clock or a window** — `Host::LogicPipeline` and `Render::FramePipeline` — so tests drive them with invented times. The loops around them (`Host::run`, `Renderer::runLoop`) need a window and have no automatic test.
 - **Render rate ≠ logic rate**: the frame step interpolates between two published states. A field of `Scene` that moves over time must be handled in `friend Scene Slerp(...)` in `src/App/Scene.h`, or it stutters.
 - **Backends are compile-time types too** (`DeviceBase<Device, Target>`, CRTP — no vtable). Assets live once in `Assets::ResourceManager` (filled in `setup`, frozen when the render thread starts); each backend keeps its own copy keyed by handle. A frame is a list of draw commands built by the game and replayed by `Render::submitDrawList`, which merges runs of the same mesh into batches.
-- **`Scene` owns no geometry** and stays trivially copyable — only handles and transforms; publishing and interpolating allocate nothing.
+- **`Scene` owns no geometry** and stays trivially copyable — only what changes over time (camera, car). What to draw is a plain value, `Assets::MeshInstance`; unchanging ones are members of the game (`DemoGame::objects`), not state. Publishing and interpolating allocate nothing.
 
 ## Errors and reporting
 

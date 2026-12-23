@@ -333,7 +333,7 @@ namespace GLibppTests {
         {
             const AppConfig a = parseText("[world]\nscale = 99\n");
             check(a.worldScale == WorldParams::kScaleMax,
-                "world scale nad strop se orizne na kScaleMax (jinak by pretekla pole ve SceneRenderables)");
+                "world scale nad strop se orizne na kScaleMax");
 
             const AppConfig b = parseText("[world]\nscale = 0\n");
             check(b.worldScale == 1, "world scale 0 se orizne na 1");
@@ -459,19 +459,9 @@ namespace GLibppTests {
             // rozestup musi odpovidat rozloze a mrizce, jinak by teren nesedel
             check(nearlyEqual(w8.terrainSpacing, 480.0f / 240.0f), "scale 8: rozestup = rozloha / (mrizka - 1)");
 
-            section("WorldParams - kapacity poli musi pokryt nejhorsi pripad");
-            const WorldParams wMax = WorldParams::ForScale(WorldParams::kScaleMax);
-            check(wMax.columnCount <= WorldParams::kColumnCapacity,
-                "columnCount pri kScaleMax se vejde do kColumnCapacity");
-            check(wMax.sceneryCount <= WorldParams::kSceneryCapacity,
-                "sceneryCount pri kScaleMax se vejde do kSceneryCapacity");
-
-            // ForScale musi clampovat i pri programovem volani - na tom stoji
-            // bezpecnost zapisu do poli ve SceneRenderables
+            // ForScale musi clampovat i pri programovem volani
             check(WorldParams::ForScale(0).scale == 1, "ForScale(0) clampuje na 1");
             check(WorldParams::ForScale(1000).scale == WorldParams::kScaleMax, "ForScale(1000) clampuje na kScaleMax");
-            check(WorldParams::ForScale(1000).sceneryCount <= WorldParams::kSceneryCapacity,
-                "i po clampu zustava sceneryCount v kapacite");
 
             testSaveAndLoad();
             testUtf8Path();

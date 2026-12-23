@@ -4,19 +4,26 @@
 #include "Mtx4.h"
 #include "Color.h"
 
+#include <type_traits>
+
 namespace GLibpp::Assets {
 
-// instance = odkaz na mesh + odkaz na material + "zapeceny" lokalni transform + odstin
-// world transform se predava per-draw, protoze ho pocita logika kazdy tick (fyzika auta)
-// instance je "mesh + vzhled", ne "vyskyt ve svete" - jedna instance se smi kreslit vicekrat
-// (napr. 4 kola = 1 instance kreslena 4x s ruznymi world maticemi)
-// color (odstin) je udaj instance, ne materialu: instance tehoz meshe a materialu
-// se slucuji do davky, i kdyz ma kazda jiny odstin (viz Material.h)
+// Co se ma nakreslit: mesh + material + odstin + lokalni transformace.
+// Obycejna hodnota, ktera patri hre (backlog Registr-3) - nikde se
+// neregistruje, jde vytvorit, zmenit i zahodit kdykoli, i za behu. Co se
+// nemeni, drzi hra ve svych clenech (nastavi v setup); co se meni, patri do
+// jejiho stavu. DrawList::drawMesh si ji zkopiruje.
+// Neni to "vyskyt ve svete": svetovou matici dostane az drawMesh, takze jedna
+// instance se smi kreslit vickrat (napr. ctyri kola).
+// Mesh a material musi byt z ResourceManageru; overi je az prehrani draw listu
+// (Render::submitDrawList).
 struct MeshInstance {
-    MeshHandle mesh = MESH_HANDLE_INVALID;
-    Mtx4 localTransform = Mtx4::Identity();
-    Core::Color color = Core::Color::Grayscale(0.3f);
-    MaterialHandle material = MATERIAL_HANDLE_INVALID;   // INVALID = vychozi material
+    MeshHandle mesh = MESH_HANDLE_INVALID;               // INVALID = nekresli se nic (tise)
+    Mtx4 localTransform = Mtx4::Identity();              // v prostoru objektu, pouzije se pred svetovou matici
+    Core::Color color = Core::Color::Grayscale(0.3f);    // odstin; neni v materialu, at jdou ruzne odstiny jednou davkou
+    MaterialHandle material = MATERIAL_HANDLE_INVALID;   // INVALID = vychozi material (plny Lambert)
 };
+
+static_assert(std::is_trivially_copyable_v<MeshInstance>, "instance smi byt ve stavu hry");
 
 }

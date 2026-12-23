@@ -131,7 +131,7 @@ namespace {
         std::string dataDir = kDefaultData;
 
         // nastavi setup, pak se nemeni (cte je i render vlakno)
-        std::vector<Assets::MeshInstanceHandle> pieces;   // kusy sveta; texturu ma kazdy ve svem materialu
+        std::vector<Assets::MeshInstance> pieces;   // kusy sveta; texturu ma kazdy ve svem materialu
         Vec4 boundsMin{ 0, 0, 0, 1 }, boundsMax{ 0, 0, 0, 1 };
 
         static constexpr float kNear = 0.25f;
@@ -195,7 +195,7 @@ namespace {
                     material->second = context.resources.materialRegister({ Assets::FragmentShaderId::TexturedLit, texture });
                 }
                 // barvu instance pouzije shader jen u kusu bez textury
-                pieces.push_back(context.resources.meshInstanceRegister(mh, Mtx4::Identity(), Core::Color(180, 180, 180), material->second));
+                pieces.push_back(Assets::MeshInstance{ mh, Mtx4::Identity(), Core::Color(180, 180, 180), material->second });
             }
             if (pieces.empty()) throw std::runtime_error("Svet: " + listPath + " neobsahuje zadny kus");
             if (!haveBounds) throw std::runtime_error("Svet: " + listPath + " nema radek bounds");
@@ -287,7 +287,7 @@ namespace {
             out.setLight(Vec4(-0.35f, 0.85f, 0.4f, 0.0f), 0.45f);
 
             const Mtx4 world = Mtx4::Identity();
-            for (const Assets::MeshInstanceHandle piece : pieces) out.drawMesh(world, piece);
+            for (const Assets::MeshInstance& piece : pieces) out.drawMesh(world, piece);
         }
     };
 

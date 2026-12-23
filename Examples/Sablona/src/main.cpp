@@ -33,6 +33,7 @@
 #include "DrawListSource.h"
 #include "GameLogic.h"
 #include "ResourceManager.h"
+#include "MeshInstance.h"
 #include "MeshFactory.h"
 #include "Camera.h"
 #include "Mathematics.h"
@@ -68,9 +69,9 @@ namespace {
 
         using State = GameState;
 
-        // Handly assetu patri sem, ne do stavu: nastavi je setup a pak uz se
-        // nemeni.
-        //   Assets::MeshInstanceHandle cube = Assets::MESH_INSTANCE_HANDLE_INVALID;
+        // Assety a objekty, ktere se nemeni, patri sem: nastavi je setup. Co
+        // za behu pribyva, mizi nebo meni barvu, patri do stavu.
+        //   Assets::MeshInstance cube;   // mesh + material + odstin
 
         // Nejvys tolik commandu ma jeden snimek (dnes 7; kazdy drawMesh je
         // jeden). Vola se jednou, po setup.
@@ -79,10 +80,11 @@ namespace {
         // Jednou pred startem vykreslovani: registrace assetu a pocatecni stav.
         // Po navratu se uloziste zmrazi. Chyba = vyjimka (std::runtime_error).
         //   const Assets::MeshHandle mesh = context.resources.meshRegister(Geometry::MeshFactory::CreateCube(1.0f));
-        //   cube = context.resources.meshInstanceRegister(mesh, Mtx4::Identity(), Core::Color(200, 120, 40));
+        //   cube = Assets::MeshInstance{ .mesh = mesh, .color = Core::Color(200, 120, 40) };
         // Ze souboru: context.assets.setRoot(slozka, soubor v ni), pak
         // context.assets.mesh("x.obj") a context.assets.texture("x.jpg").
-        // Shader a texturu urcuje material: context.resources.materialRegister.
+        // Shader a texturu urcuje material (MeshInstance::material):
+        // context.resources.materialRegister.
         void setup(Host::SetupContext& /*context*/, GameState& /*initial*/)
         {
         }

@@ -244,8 +244,8 @@ namespace {
     };
 
     struct Block {
-        Assets::MeshInstanceHandle instance = Assets::MESH_INSTANCE_HANDLE_INVALID;      // blizka (detailni) uroven
-        Assets::MeshInstanceHandle instanceFar = Assets::MESH_INSTANCE_HANDLE_INVALID;   // vzdalena; INVALID = jen jedna uroven
+        Assets::MeshInstance instance;      // blizka (detailni) uroven
+        Assets::MeshInstance instanceFar;   // vzdalena; bez meshe = jen jedna uroven
         // streamovana mista kvalitnejsich textur (kDetailLevels); INVALID = kus
         // tu uroven nema
         std::array<Assets::TextureHandle, kDetailLevelCount> detail{};
@@ -389,7 +389,7 @@ namespace {
                 return assets.exists(path + ".glmesh") ? path + ".glmesh" : path + ".obj";
             };
 
-            // nacte sit kusu, rozsiri obalku a zaregistruje instanci
+            // nacte sit kusu, rozsiri obalku a slozi instanci
             auto loadLevel = [&](const std::string& path, Block& b, Assets::MaterialHandle material) {
                 const Assets::MeshHandle mh = assets.mesh(meshFile(path));
                 const Geometry::MeshBounds& bounds = context.resources.meshBounds(mh);
@@ -399,7 +399,7 @@ namespace {
                     b.boundsMax = Vec4(std::max(b.boundsMax.x, p.x), std::max(b.boundsMax.y, p.y), std::max(b.boundsMax.z, p.z), 1.0f);
                 }
                 // barvu instance texturovany shader nepouziva (jen kdyby textura chybela)
-                return context.resources.meshInstanceRegister(mh, Mtx4::Identity(), Core::Color(255, 255, 255), material);
+                return Assets::MeshInstance{ mh, Mtx4::Identity(), Core::Color(255, 255, 255), material };
             };
 
             std::string line;
@@ -652,7 +652,7 @@ namespace {
             const Mtx4 world = Mtx4::Identity();
             for (size_t i = 0; i < blocks.size(); ++i) {
                 const Block& b = blocks[i];
-                const bool nearMesh = b.instanceFar == Assets::MESH_INSTANCE_HANDLE_INVALID
+                const bool nearMesh = b.instanceFar.mesh == Assets::MESH_HANDLE_INVALID
                     || (s.nearMask[i / 64] & (uint64_t(1) << (i % 64))) != 0;
                 out.drawMesh(world, nearMesh ? b.instance : b.instanceFar);
             }

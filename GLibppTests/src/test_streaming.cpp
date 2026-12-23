@@ -560,7 +560,11 @@ namespace GLibppTests {
         long workerOps = 0;
         bool workerHadWork = true;
         { HeapOpsScope heap; workerHadWork = streamer.workOne(); workerOps = heap.ops(); }
-        check(!workerHadWork && workerOps > 0, "bez haldy: pracovni vlakno vracene vysledky uvolni (i bez pozadavku)");
+        // prazdny pruchod: v Debug saha na haldu i prazdny retezec, takze
+        // "vic nez 0" by nedokazovalo, ze se neco uvolnilo
+        long idleOps = 0;
+        { HeapOpsScope heap; streamer.workOne(); idleOps = heap.ops(); }
+        check(!workerHadWork && workerOps > idleOps, "bez haldy: pracovni vlakno vracene vysledky uvolni (i bez pozadavku)");
 
         check(applied[0] == 1 && applied[1] == 1 && applied[2] == 0 && !device.textureResident(slot),
             "bez haldy: nahrani, vymena a pusteni dorazi do zarizeni");

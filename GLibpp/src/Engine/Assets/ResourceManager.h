@@ -1,7 +1,6 @@
 ﻿#pragma once
 
 #include "MeshData.h"
-#include "MeshInstance.h"
 #include "Material.h"
 #include "Bounds.h"
 #include "ResourceHandles.h"
@@ -19,7 +18,7 @@
 
 namespace GLibpp::Assets {
 
-    // Kanonicke uloziste assetu (meshe, textury, materialy, instance) + jejich identita (handly).
+    // Kanonicke uloziste assetu (meshe, textury, materialy) + jejich identita (handly).
     // Netemplatovana trida bez znalosti backendu - residency (kopie geometrie,
     // offsety, VBO, ...) je privatni vec konkretniho Device, klicovana handlem.
     //
@@ -34,9 +33,8 @@ namespace GLibpp::Assets {
     // konzumovanou na render vlakne - verejne API se tim nezmeni.
     //
     // Porusene volani je chyba programatora (Core/Contract.h, backlog
-    // Stabilita-6): registrace nebo odebrani po freeze(), instance neplatneho
-    // meshe nebo ciziho materialu, neplatna data meshe, textury nebo
-    // materialu. V Debug ji zastavi assert; v Release se
+    // Stabilita-6): registrace nebo odebrani po freeze(), neplatna data meshe,
+    // textury nebo materialu. V Debug ji zastavi assert; v Release se
     // volani preskoci (registrace vrati neplatny handle, uloziste se nezmeni)
     // a kazdy druh se jednou nahlasi (Core::Log). Priznak freeze je atomicky:
     // registrace, ktera uz freeze vidi, se odmitne bez souberu (registr se
@@ -44,10 +42,11 @@ namespace GLibpp::Assets {
     // "nezmrazeno" a zapise, zatimco render vlakno uz nahrava) - registrace
     // proto patri jen do Game::setup, ktery skonci pred startem render vlakna.
     //
-    // meshRemove nekontroluje, zda na mesh neukazuje instance; takova
-    // instance pak kresli nic a tise (backlog Stabilita-9).
+    // Instance (MeshInstance: mesh + material + odstin) tu nejsou: jsou to
+    // hodnoty hry (Registr-3). Instance odebraneho meshe (meshRemove) se
+    // nekresli a prehrani draw listu ji nahlasi.
     //
-    // Gettery (meshGet, meshInstanceGet, textureGet) predpokladaji platny
+    // Gettery (meshGet, textureGet) predpokladaji platny
     // handle (Debug assert); kdo si neni jisty, zepta se *IsValid. V Release
     // se handle u getteru NEKONTROLUJE - neplatny handle je nedefinovane
     // chovani (cteni mimo registr nebo pres nullptr). Hranici API tu hlidaji
@@ -151,34 +150,6 @@ namespace GLibpp::Assets {
         bool materialIsValid(MaterialHandle h) const
         {
             return materials.isValid(h);
-        }
-
-        // Instance musi ukazovat na platny mesh a na platny material;
-        // MATERIAL_HANDLE_INVALID = vychozi material (plny Lambert bez textury).
-        MeshInstanceHandle meshInstanceRegister(MeshHandle mesh,
-                                                const Mtx4& localTransform = Mtx4::Identity(),
-                                                Core::Color color = Core::Color::Grayscale(0.3f),
-                                                MaterialHandle material = MATERIAL_HANDLE_INVALID)
-        {
-            if (rejected(isFrozen(), Misuse::AfterFreeze, "meshInstanceRegister")) return MESH_INSTANCE_HANDLE_INVALID;
-            if (rejected(!meshes.isValid(mesh), Misuse::InstanceOfInvalidMesh, "meshInstanceRegister")) return MESH_INSTANCE_HANDLE_INVALID;
-            const bool materialOk = material == MATERIAL_HANDLE_INVALID || materials.isValid(material);
-            if (rejected(!materialOk, Misuse::InstanceOfInvalidMaterial, "meshInstanceRegister")) return MESH_INSTANCE_HANDLE_INVALID;
-            return instances.add(Assets::MeshInstance{ mesh, localTransform, color, material });
-        }
-
-        // Instance (mesh, lokalni transformace, odstin, material); handle
-        // musi byt platny (viz uvod tridy). MeshData, na ktery instance ukazuje,
-        // uz platny byt nemusi (meshRemove, Stabilita-9).
-        const Assets::MeshInstance& meshInstanceGet(MeshInstanceHandle h) const
-        {
-            return instances.get(h);
-        }
-
-        // Patri handle zive instanci? MESH_INSTANCE_HANDLE_INVALID i cizi = false.
-        bool meshInstanceIsValid(MeshInstanceHandle h) const
-        {
-            return instances.isValid(h);
         }
 
         // textury - stejny kontrakt jako meshe: registrace jen pred freeze,
@@ -289,7 +260,7 @@ namespace GLibpp::Assets {
 
     private:
 
-        enum class Misuse : uint32_t { AfterFreeze, InstanceOfInvalidMesh, InvalidTextureData, InvalidFallback, InvalidTexture, InvalidMeshData, InvalidMaterial, InstanceOfInvalidMaterial };
+        enum class Misuse : uint32_t { AfterFreeze, InvalidTextureData, InvalidFallback, InvalidTexture, InvalidMeshData, InvalidMaterial };
 
         bool isFrozen() const noexcept
         {
@@ -304,13 +275,11 @@ namespace GLibpp::Assets {
 
             static constexpr const char* kWhat[] = {
                 "registrace nebo odebrani assetu po startu vykreslovani (freeze)",
-                "instance neplatneho meshe",
                 "neplatna data textury",
                 "nahradni textura streamovaneho mista neni platna nedynamicka textura",
                 "neplatny handle textury",
                 "neplatna data meshe (index mimo vrcholy, pocet indexu neni nasobek tri, nebo spatny pocet UV)",
                 "neplatny material (shader mimo FragmentShaderId nebo cizi textura)",
-                "instance ciziho materialu",
             };
             const uint32_t bit = 1u << static_cast<uint32_t>(kind);
             if ((reported.fetch_or(bit, std::memory_order_relaxed) & bit) == 0) {
@@ -323,7 +292,6 @@ namespace GLibpp::Assets {
 
         Core::StableRegistry<Geometry::MeshData> meshes;
         std::vector<Geometry::MeshBounds> meshBoundsByIndex;   // podle indexu handlu meshe
-        Core::StableRegistry<Assets::MeshInstance> instances;
         Core::StableRegistry<TextureData> textures;
         Core::StableRegistry<Material> materials;
 

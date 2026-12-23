@@ -10,14 +10,8 @@
 //   8 = rozsáhlý svět: 64x větší zem, dlouhá alej sloupů, pole scenérie
 //
 // Hodnota je RUNTIME (z configu, viz AppConfig `[world] scale`). Compile-time
-// zůstává jen `kScaleMax`, protože ten dimenzuje pole handlů ve
-// `SceneRenderables` - `Scene` musí zůstat trivially copyable a bez alokací
-// při publish/Slerp. Pole jsou proto nadimenzovaná na nejhorší případ a
-// skutečný počet nese runtime `columnCount` / `sceneryCount`.
-//
-// Cena té kapacity: 80 + 384 handlů = ~3,7 kB na kopii Scene (~11 kB přes
-// triple buffer). Proti tomu, co Scene váží jinak, zanedbatelné - a odpadá
-// nutnost rekompilace pro změnu velikosti světa.
+// zůstává jen `kScaleMax`, strop měřítka. Počty sloupů a scenérie nesou
+// `columnCount` / `sceneryCount`; objekty podle nich založí DemoGame::setup.
 //
 // GLIB_WORLD_SCALE zůstává jako DEFAULT, kterým se předvyplní nově vytvořený
 // config - AppConfig::worldScale ho přebírá přes kScaleDefault (a lze ho posunout
@@ -29,17 +23,13 @@
 
 struct WorldParams {
 
-    // ---- compile-time: strop měřítka a z něj plynoucí kapacity polí ----
+    // ---- compile-time: strop měřítka ----
 
     static constexpr uint32_t kScaleMax = 8;
     static constexpr uint32_t kScaleDefault = GLIB_WORLD_SCALE;
 
     static_assert(kScaleDefault >= 1 && kScaleDefault <= kScaleMax,
         "GLIB_WORLD_SCALE mimo rozsah 1..kScaleMax");
-
-    // kapacity polí ve SceneRenderables - MUSÍ pokrýt kScaleMax
-    static constexpr size_t kColumnCapacity = size_t(10) * kScaleMax;                 // 80
-    static constexpr size_t kSceneryCapacity = size_t(6) * kScaleMax * kScaleMax;     // 384
 
     // ---- runtime: hodnoty odvozené od měřítka ----
 
@@ -86,8 +76,9 @@ struct WorldParams {
     float cameraFarZ = 100.0f;
 
     // Jediné místo, kde žijí formule závislé na měřítku. `scale` se ořezává do
-    // 1..kScaleMax, aby přepis polí nikdy nepřetekl kapacitu (AppConfig sice
-    // clampuje taky, ale invariant má držet i při programovém volání).
+    // 1..kScaleMax: nula by nedala žádný svět, víc než strop je neúnosné
+    // množství kreslení (AppConfig ořezává taky, ale má to platit i při
+    // programovém volání).
     static WorldParams ForScale(uint32_t scale) noexcept
     {
         if (scale < 1u) scale = 1u;
@@ -108,7 +99,3 @@ struct WorldParams {
         return w;
     }
 };
-
-// kapacity musí pokrýt to, co ForScale(kScaleMax) skutečně vygeneruje
-static_assert(WorldParams::kColumnCapacity >= size_t(10) * WorldParams::kScaleMax);
-static_assert(WorldParams::kSceneryCapacity >= size_t(6) * WorldParams::kScaleMax * WorldParams::kScaleMax);
