@@ -31,6 +31,7 @@
 #include <cmath>
 #include <cstring>
 #include <string>
+#include <algorithm>
 #include <vector>
 
 using namespace GLibpp;
@@ -111,6 +112,7 @@ namespace {
             uint32_t textureTint = 0xFFFFFFFFu;
             float ambient = Render::kDefaultAmbient;
             float earthBend = 0.0f;
+            float fog[4] = { 0.0f, 0.0f, 0.0f, 0.0f };   // cervena, hustota, zakladna, falloff
             Assets::VertexShaderId vertexShader = Assets::VertexShaderId::Transform;
         };
 
@@ -217,6 +219,7 @@ namespace {
             s.textureTint = ctx.textureTint;
             s.ambient = ctx.lightAmbient;
             s.earthBend = ctx.earthBend;
+            s.fog[0] = ctx.fogColor.r; s.fog[1] = ctx.fogDensity; s.fog[2] = ctx.fogBase; s.fog[3] = ctx.fogFalloff;
             s.vertexShader = ctx.vertexShader;
             return s;
         }
@@ -269,7 +272,8 @@ namespace {
             && sameMtx(a.viewProjection, b.viewProjection)
             && sameColor(a.clearColor, b.clearColor)
             && a.light[0] == b.light[0] && a.light[1] == b.light[1] && a.light[2] == b.light[2]
-            && a.earthBend == b.earthBend;
+            && a.earthBend == b.earthBend
+            && std::equal(a.fog, a.fog + 4, b.fog);
     }
 
     // co kresleni meshe dostane z materialu sve instance; osy a clear material
@@ -534,6 +538,14 @@ namespace {
         {
             ++segment; list.setEarthCurvature(radius, 0.0f);
             state.earthBend = radius > 0.0f ? 0.5f / radius : 0.0f;
+        }
+        void setFog(uint32_t k)
+        {
+            ++segment;
+            const Color color(uint8_t(10 * k), 0, 0);
+            const float height = k == 2 ? 3.0f : 0.0f;
+            if (height > 0.0f) list.setHeightFog(color, float(k), 7.0f, height); else list.setFog(color, float(k));
+            state.fog[0] = 10.0f * k; state.fog[1] = float(k); state.fog[2] = height > 0.0f ? 7.0f : 0.0f; state.fog[3] = height;
         }
         void setLight(float x, float y, float z)
         {
@@ -1468,8 +1480,9 @@ namespace {
             {
                 const uint32_t roll = rng.next(100);
                 if (roll < 78) s.mesh(k, pool[rng.next(static_cast<uint32_t>(poolSize))]);
-                else if (roll < 81) s.setDebugTint(rng.next(2) != 0);
-                else if (roll < 82) s.setLight(float(rng.next(5)) - 2.0f, float(rng.next(5)), float(rng.next(5)) - 2.0f);
+                else if (roll < 80) s.setDebugTint(rng.next(2) != 0);
+                else if (roll < 81) s.setLight(float(rng.next(5)) - 2.0f, float(rng.next(5)), float(rng.next(5)) - 2.0f);
+                else if (roll < 82) s.setFog(rng.next(3));
                 else if (roll < 83) s.setEarthCurvature(float(rng.next(3)) * 500.0f);
                 else if (roll < 85) s.axis(k);
                 else if (roll < 90) s.clear(Color(static_cast<uint8_t>(rng.next(255)), 0, 0));

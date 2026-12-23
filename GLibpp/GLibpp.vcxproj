@@ -61,6 +61,7 @@
     <ClInclude Include="src\Engine\Assets\Material.h" />
     <ClInclude Include="src\Engine\Assets\StaticSet.h" />
     <ClInclude Include="src\Engine\Render\DefaultLight.h" />
+    <ClInclude Include="src\Engine\Render\Fog.h" />
     <ClInclude Include="src\Engine\Geometry\MeshModifier.h" />
     <ClInclude Include="src\Engine\Physics\Bicycle\BicycleModel.h" />
     <ClInclude Include="src\Engine\Physics\Bicycle\BicycleParams.h" />
@@ -85,6 +86,7 @@
     <ClInclude Include="src\Engine\Render\Backend\DIB\GeometryPipelineDIB.h" />
     <ClInclude Include="src\Engine\Render\Backend\DIB\ResidencyDIB.h" />
     <ClInclude Include="src\Engine\Render\Backend\Common\Shaders\FragmentShader.h" />
+    <ClInclude Include="src\Engine\Render\Backend\Common\Shaders\Fogged.h" />
     <ClInclude Include="src\Engine\Render\Backend\Common\Shaders\ShaderLambert.h" />
     <ClInclude Include="src\Engine\Render\Backend\Common\Shaders\VertexEarthCurvature.h" />
     <ClInclude Include="src\Engine\Render\Backend\Common\Shaders\VertexTransform.h" />

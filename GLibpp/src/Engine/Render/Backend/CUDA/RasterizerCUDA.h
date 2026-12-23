@@ -5,6 +5,7 @@
 // jen POD parametry a deklarace launcheru. Definice ziji v RasterizerCUDA.cu.
 
 #include "EarthCurvature.h"
+#include "Fog.h"
 
 #include <cuda_runtime_api.h>
 #include <cstdint>
@@ -119,6 +120,7 @@ namespace GLibpp::Render {
 
         uint8_t shaderId = 0;               // FragmentShaderId, spolecny cele davce
         uint8_t vertexShaderId = 0;         // VertexShaderId, taky
+        Fog fog;                            // mlha, taky; density 0 = kernely bez ni
 
         // obrys misto vyplne (shade v centroidu + 3x Bresenham, bez hloubky)
         bool wireframe = false;

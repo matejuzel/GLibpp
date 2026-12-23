@@ -95,6 +95,10 @@ struct DemoGame {
     // odstin pozadi (clear)
     float clearGray = 0.4f;
 
+    // mlha v barve pozadi (0 = bez ni); s falloff > 0 lezi pri zemi a ridne s vyskou
+    float fogDensity = 0.0f;
+    float fogFalloff = 0.0f;
+
     // shader assetoveho panelu a shader capture panelu (zrcadlo + hloubka).
     // Capture panely maji default nearest zamerne: u diagnostiky je
     // pixel-exaktni pohled spravnejsi nez vyhlazeny.
@@ -500,6 +504,8 @@ struct DemoGame {
         out.setProjection(Mtx4::Perspective(scene.camera.fovRad, frame.viewport.computeAspectRatio(), scene.camera.nearZ, scene.camera.farZ));
         out.setViewport(frame.viewport);
         out.clear(Color::Grayscale(clearGray));
+        if (fogFalloff > 0.0f) out.setHeightFog(Color::Grayscale(clearGray), fogDensity, 0.0f, fogFalloff);
+        else                   out.setFog(Color::Grayscale(clearGray), fogDensity);
 
         // world matice se pocitaji jednou a sdili je mesh i axis command
         const Mtx4 carM = scene.car.getCarMatrix();

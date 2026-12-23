@@ -1,6 +1,7 @@
 ﻿#pragma once
 
 #include "Color.h"
+#include "Fog.h"
 #include "HostDevice.h"
 #include "DefaultLight.h"
 #include <bit>
@@ -22,7 +23,7 @@ namespace GLibpp::Render {
     //
     // Zadne dedeni ani CRTP - kontrakt vynucuje koncept FragmentShader nize.
     //
-    // Dispatch: RasterizerDIB::fragmentFunction(id) vraci z constexpr tabulky
+    // Dispatch: RasterizerDIB::fragmentFunction(id, mlha) vraci z constexpr tabulky
     // ukazatel na instanciaci rasterizeTriangleT<Shader>. Neprimy call je tedy
     // JEDEN na trojuhelnik (fetch tabulky dokonce jen jednou na draw) a shade()
     // se do vnitrni smycky inlinuje (Release) - stejny princip jako specializace
@@ -30,7 +31,7 @@ namespace GLibpp::Render {
     // Per-pixel ukazatel na funkci by inlining zabil, proto tudy ne.
     //
     // Pridani shaderu = novy header v teto slozce + radek v Assets::FragmentShaderId
-    // + radek v kFragmentDispatch (poradi hlida static_assert na Count - stejny
+    // + radek v tabulkach backendu (RasterizerDIB::dispatch, kShadeDispatch a kWireDispatch) (poradi hlida static_assert na Count - stejny
     // vzor jako dispatch tabulka DrawCommandu v DrawListSubmit.h).
     //
     // Otevrena dvirka (vedome evoluce kontraktu):
@@ -81,6 +82,9 @@ namespace GLibpp::Render {
         // ambientni podlaha osvetleni 0..1 (DeviceContext::lightAmbient,
         // SetLight); vychozi kDefaultAmbient. Pouzivaji Lambert, SmoothLambert a TexturedLit.
         float ambient = kDefaultAmbient;
+
+        // mlha (SetFog, SetHeightFog); cte ji jen obal Fogged
+        Fog fog;
     };
 
     // ---- pomocna matematika samplovani (spolecna vic shaderum) ----

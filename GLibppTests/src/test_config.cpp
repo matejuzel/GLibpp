@@ -56,7 +56,7 @@ namespace GLibppTests {
             c.logicHz = 120.0f; c.vsync = false; c.fpsLimit = 72.5f;
             c.worldScale = 3; c.terrainSeed = 12345u; c.terrainAmplitude = 2.5f; c.terrainUvRepeat = 8.0f;
             c.fovDeg = 60.5f; c.nearZ = 0.125f; c.farZ = 300.0f;
-            c.clearGray = 0.75f;
+            c.clearGray = 0.75f; c.fogDensity = 0.125f; c.fogFalloff = 2.5f;
             c.panelShader = Id::SmoothLambert; c.capturePanelShader = Id::UvDebug;
             c.cudaDiagnostics = false; c.interpClampLog = false; c.triangleStats = true;
             c.telemetry = true; c.telemetrySpikeMs = 40.0f; c.telemetryCsv = "work/telemetrie.csv";
@@ -78,6 +78,7 @@ namespace GLibppTests {
             field(a.terrainAmplitude == b.terrainAmplitude && a.terrainUvRepeat == b.terrainUvRepeat, "terrainAmplitude/terrainUvRepeat");
             field(a.fovDeg == b.fovDeg && a.nearZ == b.nearZ && a.farZ == b.farZ, "fovDeg/nearZ/farZ");
             field(a.clearGray == b.clearGray, "clearGray");
+            field(a.fogDensity == b.fogDensity && a.fogFalloff == b.fogFalloff, "fogDensity/fogFalloff");
             field(a.panelShader == b.panelShader && a.capturePanelShader == b.capturePanelShader, "shadery panelu");
             field(a.cudaDiagnostics == b.cudaDiagnostics && a.interpClampLog == b.interpClampLog && a.triangleStats == b.triangleStats, "diag");
             field(a.telemetry == b.telemetry && a.telemetrySpikeMs == b.telemetrySpikeMs && a.telemetryCsv == b.telemetryCsv, "telemetrie");
@@ -344,6 +345,8 @@ namespace GLibppTests {
 
             const AppConfig d = parseText("[scene]\nclearGray = 5.0\n");
             check(nearlyEqual(d.clearGray, 1.0f), "clearGray se orizne do 0..1");
+            const AppConfig fog = parseText("[scene]\nfogDensity = -1\nfogFalloff = -1\n");
+            check(fog.fogDensity == 0.0f && fog.fogFalloff == 0.0f, "zaporna mlha se orizne na nulu (bez mlhy)");
 
             const AppConfig e = parseText("[timing]\nlogicHz = 0\n");
             check(nearlyEqual(e.logicHz, 1.0f), "logicHz 0 se orizne (deleni nulou v TimeManageru)");

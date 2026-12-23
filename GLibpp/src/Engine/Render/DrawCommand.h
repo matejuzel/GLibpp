@@ -55,6 +55,7 @@ namespace GLibpp::Render {
             SetLight,
             DrawStatic,
             SetEarthCurvature,
+            SetFog,
             Count // pocet druhu - neni to command
         };
 
@@ -74,6 +75,7 @@ namespace GLibpp::Render {
         struct LightPayload    { float x, y, z, ambient; };               // SetLight: smer KE svetlu ve svete + ambient
 
         struct EarthPayload    { float bend; };                           // SetEarthCurvature: Geometry::EarthCurvature::bend
+        struct FogPayload      { Core::Color color; float density, base, falloff; }; // SetFog, SetHeightFog: DeviceContext::fog*
 
         struct StaticSetPayload { Assets::StaticSetHandle set; };         // DrawStatic
 
@@ -90,6 +92,7 @@ namespace GLibpp::Render {
             LightPayload    light;
             StaticSetPayload staticSet;
             EarthPayload    earth;
+            FogPayload      fog;
         };
     };
 
@@ -273,6 +276,27 @@ namespace GLibpp::Render {
             if (Command* c = push(Kind::SetEarthCurvature)) c->earth = { std::isfinite(bend) ? bend : 0.0f };
         }
 
+        // Mlha pro dalsi kresleni, vsude stejne husta (opar v dalce). density =
+        // hustota na jednotku sveta: ve vzdalenosti 1 / density zbyva z barvy
+        // povrchu 37 %, v trojnasobku 5 %. Nula nebo neplatna hodnota = bez mlhy.
+        // Osy (drawAxis) ani pozadi mlha nezahali: aby vzdalene objekty
+        // nekoncily hranou, at ma clear stejnou barvu. Potrebuje perspektivni
+        // projekci (Mtx4::Perspective), s jinou se nekresli. Kazdy snimek zacina bez mlhy.
+        void setFog(const Core::Color& color, float density) {
+            pushFog(color, density, 0.0f, 0.0f);
+        }
+
+        // Mlha, ktera s vyskou ridne (v udolich, stity nad ni). density plati ve
+        // svetove vysce base (osa +Y) a o kazdych falloff vys je e-krat (2,7x)
+        // ridsi, pod base hustne. Nekladny nebo neplatny parametr = bez mlhy.
+        // S vertex shaderem EarthCurvature sleduje zakriveny povrch
+        // (priblizne, viz Fog::earthBend). Nahradi
+        // setFog a naopak - plati posledni.
+        void setHeightFog(const Core::Color& color, float density, float base, float falloff) {
+            const bool valid = falloff > 0.0f && std::isfinite(falloff) && std::isfinite(base);
+            pushFog(color, valid ? density : 0.0f, valid ? base : 0.0f, valid ? falloff : 0.0f);
+        }
+
         // ---- sprava listu / iterace (submit faze) ----
 
         // Vyprazdni seznam pred stavbou dalsiho snimku (vola FramePipeline).
@@ -289,6 +313,11 @@ namespace GLibpp::Render {
         const Command* end() const noexcept { return commands.get() + count; }
 
     private:
+
+        void pushFog(const Core::Color& color, float density, float base, float falloff) {
+            const bool valid = density > 0.0f && std::isfinite(density);
+            if (Command* c = push(Kind::SetFog)) c->fog = { color, valid ? density : 0.0f, base, falloff };
+        }
 
         Command* push(Kind kind) noexcept {
             if (count >= cap) {

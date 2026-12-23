@@ -85,7 +85,7 @@ namespace GLibpp::Render {
         // ---- tabulka vykresleni (backlog Funkce-15) ----
         // Vykresleni se neodesilaji hned: kazda instance kazdeho drawMesh je
         // radek tabulky (DrawEntryCUDA) a radky se stejnym cilem, viewportem,
-        // shadery a druhem vyplne tvori davku. Davka jde na GPU jednou kopii
+        // shadery, mlhou a druhem vyplne tvori davku. Davka jde na GPU jednou kopii
         // tabulky a jednou sadou kernelu (flushDraws) - driv mel kazdy draw
         // vlastni kopii, nulovani a 5-6 kernelu a GPU vetsinu casu cekalo na
         // dalsi prikaz (profil Tater: 36 % prace, 61 % mezery).
@@ -171,6 +171,7 @@ namespace GLibpp::Render {
             uint8_t shaderId = 0;
             uint8_t vertexShaderId = 0;
             bool wireframe = false;
+            Fog fog;
             bool normals = false;    // neni klic: aspon jeden radek ma normaly vrcholu
         };
         PendingBatch batch;
@@ -444,6 +445,7 @@ namespace GLibpp::Render {
             p.shaderId = b.shaderId;
             p.vertexShaderId = b.vertexShaderId;
             p.wireframe = b.wireframe;
+            p.fog = b.fog;
             if (frameStatsOn) p.triDrawn = dTriDrawn;
 
             cudaLaunchDrawBatch(stream, p);
@@ -553,13 +555,15 @@ namespace GLibpp::Render {
             const Viewport vp = ctx.getViewport();
             const uint8_t shaderId = uint8_t(ctx.fragmentShader);
             const uint8_t vertexShaderId = uint8_t(ctx.vertexShader);
+            const Fog fog = ctx.fog();
             const bool mergeable = !wiredFlag && depthPtr != nullptr;
             const bool sameKey = batch.count != 0
                 && batch.colorPixels == target.d_pixels && batch.colorW == target.descriptor.width
                 && batch.colorH == target.descriptor.height && batch.depth == depthPtr
                 && batch.vpX == int32_t(vp.x) && batch.vpY == int32_t(vp.y)
                 && batch.vpW == vp.width && batch.vpH == vp.height
-                && batch.shaderId == shaderId && batch.vertexShaderId == vertexShaderId && batch.wireframe == wiredFlag;
+                && batch.shaderId == shaderId && batch.vertexShaderId == vertexShaderId && batch.wireframe == wiredFlag
+                && batch.fog == fog;
             if (batch.count != 0 && (!sameKey || !mergeable)) flushDraws();
 
             for (uint32_t i = 0; i < count; ++i)
@@ -583,6 +587,7 @@ namespace GLibpp::Render {
                     batch.shaderId = shaderId;
                     batch.vertexShaderId = vertexShaderId;
                     batch.wireframe = wiredFlag;
+                    batch.fog = fog;
                 }
 
                 DrawEntryCUDA& e = hEntries[slot];

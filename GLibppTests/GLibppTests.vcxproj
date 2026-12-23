@@ -27,6 +27,7 @@
     <ClCompile Include="src\test_simulation_state.cpp" />
     <ClCompile Include="src\test_static_set.cpp" />
     <ClCompile Include="src\test_vertex_shader.cpp" />
+    <ClCompile Include="src\test_fog.cpp" />
     <ClCompile Include="src\test_framepipeline.cpp" />
     <ClCompile Include="src\test_renderer.cpp" />
     <ClCompile Include="src\test_host.cpp" />

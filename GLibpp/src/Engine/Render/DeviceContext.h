@@ -8,6 +8,7 @@
 #include "Color.h"
 #include "DefaultLight.h"
 #include "EarthCurvature.h"
+#include "Fog.h"
 #include "FragmentShaderId.h"
 #include "ResourceHandles.h"
 #include "TargetHandle.h"
@@ -109,6 +110,37 @@ namespace GLibpp::Render {
             return e;
         }
 
+        // Mlha pro aktualni pohled, projekci, viewport a vertex shader. Potrebuje
+        // perspektivni projekci tvaru Mtx4::Perspective (w = hloubka); s jinou
+        // je bez mlhy. Vyska kamery se bere z pohledu bez meritka.
+        inline Fog fog() const
+        {
+            Fog f;
+            if (!(fogDensity > 0.0f) || projection.at(3, 2) != -1.0f || projection.at(3, 3) != 0.0f) return f;
+
+            f.color = fogColor.toRGBA();
+            f.density = fogDensity;
+            // stred pixelu x -> NDC -> smer ve view space
+            const float dx = 2.0f / float(viewport.width), dy = -2.0f / float(viewport.height);
+            f.rayDX = dx / projection.at(0, 0);
+            f.rayDY = dy / projection.at(1, 1);
+            f.rayX0 = ((0.5f - float(viewport.x)) * dx - 1.0f + projection.at(0, 2)) / projection.at(0, 0);
+            f.rayY0 = ((0.5f - float(viewport.y)) * dy + 1.0f + projection.at(1, 2)) / projection.at(1, 1);
+            if (!(fogFalloff > 0.0f)) return f;
+
+            // smer nahoru ve view space = sloupec Y rotace
+            const float upX = view.at(0, 1), upY = view.at(1, 1), upZ = view.at(2, 1);
+            const float cameraHeight = -(upX * view.at(0, 3) + upY * view.at(1, 3) + upZ * view.at(2, 3));
+            f.invFalloff = 1.0f / fogFalloff;
+            f.cameraLevel = (cameraHeight - fogBase) * f.invFalloff;
+            f.cameraExp = std::exp(-fogLevel(f.cameraLevel));
+            f.riseDX = upX * f.rayDX;
+            f.riseDY = upY * f.rayDY;
+            f.rise0 = upX * f.rayX0 + upY * f.rayY0 - upZ;
+            if (vertexShader == Assets::VertexShaderId::EarthCurvature) f.earthBend = earthBend;
+            return f;
+        }
+
 
     private:
 
@@ -146,6 +178,15 @@ namespace GLibpp::Render {
         // vzdalenosti (Geometry::EarthCurvature::bend), svet ma vysku v ose +Y;
         // 0 = rovna zem (vychozi)
         float earthBend = 0.0f;
+
+        // mlha (commandy SetFog a SetHeightFog), pro shadery ji sklada fog():
+        // hustota na jednotku sveta (0 = bez mlhy, vychozi), falloff = o kolik
+        // vys je e-krat ridsi (0 = vsude stejne husta), base = svetova vyska Y,
+        // kde ma hustotu fogDensity
+        Core::Color fogColor = { 0, 0, 0, 255 };
+        float fogDensity = 0.0f;
+        float fogBase = 0.0f;
+        float fogFalloff = 0.0f;
 
         // textura kresleni, taky z materialu (u streamovaneho mista uz ta,
         // ktera ma v zarizeni obsah);

@@ -19,6 +19,7 @@
 
 #include "FragmentShaderId.h"
 #include "FragmentShader.h"
+#include "Fogged.h"
 #include "ClipTriangle.h"
 #include "ShaderSolid.h"
 #include "ShaderLambert.h"
@@ -35,6 +36,7 @@
 #include <cuda_runtime.h>
 #include <device_launch_parameters.h>
 #include <iterator>
+#include <type_traits>
 
 namespace GLibpp::Render {
 
@@ -203,6 +205,7 @@ namespace GLibpp::Render {
             // 1 / rozmer viewportu (uniform shaderu; textura, svetlo a barva
             // jsou udaje radku, viz uniformsOf)
             float invVpW, invVpH;
+            Fog fog;                  // cte jen Fogged
 
             // Seznamy trojuhelniku pro blokovy kernel (velke a orezavane), viz
             // largeAppend: hlavni (kapacita largeCap polozek) a zalozni (misto
@@ -277,7 +280,8 @@ namespace GLibpp::Render {
                 e.texture, e.textureW, e.textureH,
                 e.levelOffsets, e.levelsU, e.levelsV,
                 e.lightX, e.lightY, e.lightZ,
-                e.tint, e.ambient
+                e.tint, e.ambient,
+                p.fog
             };
         }
 
@@ -1106,6 +1110,10 @@ namespace GLibpp::Render {
         static_assert(std::size(kVertexDispatch) == size_t(Assets::VertexShaderId::Count),
             "dispatch tabulka musi pokryvat vsechny vertex shadery");
 
+        // Kazdy shader je v tabulkach dvakrat, bez mlhy a s ni; radek se pise jednou.
+        template <bool kFog, FragmentShader Shader>
+        using MaybeFogged = std::conditional_t<kFog, Fogged<Shader>, Shader>;
+
         // shade = dva launche: male trojuhelniky (vlakno na trojuhelnik) a po nich
         // blokovy kernel nad seznamem velkych
         using ShadeLaunchFn = void (*)(cudaStream_t, dim3, dim3, dim3, const RasterParams&);
@@ -1117,17 +1125,18 @@ namespace GLibpp::Render {
             kRasterShade<Shader><<<largeGrid, largeBlock, 0, stream>>>(p);
         }
 
+        template <bool kFog>
         constexpr ShadeLaunchFn kShadeDispatch[] = {
-            &launchShadeT<ShaderSolid>,
-            &launchShadeT<ShaderLambert>,
-            &launchShadeT<ShaderUvDebug>,
-            &launchShadeT<ShaderTextured>,
-            &launchShadeT<ShaderTexturedBilinear>,
-            &launchShadeT<ShaderTexturedAniso>,
-            &launchShadeT<ShaderTexturedLit>,
-            &launchShadeT<ShaderSmoothLambert>,
+            &launchShadeT<MaybeFogged<kFog, ShaderSolid>>,
+            &launchShadeT<MaybeFogged<kFog, ShaderLambert>>,
+            &launchShadeT<MaybeFogged<kFog, ShaderUvDebug>>,
+            &launchShadeT<MaybeFogged<kFog, ShaderTextured>>,
+            &launchShadeT<MaybeFogged<kFog, ShaderTexturedBilinear>>,
+            &launchShadeT<MaybeFogged<kFog, ShaderTexturedAniso>>,
+            &launchShadeT<MaybeFogged<kFog, ShaderTexturedLit>>,
+            &launchShadeT<MaybeFogged<kFog, ShaderSmoothLambert>>,
         };
-        static_assert(std::size(kShadeDispatch) == size_t(Assets::FragmentShaderId::Count),
+        static_assert(std::size(kShadeDispatch<false>) == size_t(Assets::FragmentShaderId::Count),
             "dispatch tabulka musi pokryvat vsechny druhy shaderu");
 
         // dim3 - stejny tvar jako ShadeLaunchFn
@@ -1139,17 +1148,18 @@ namespace GLibpp::Render {
             kWireframe<Shader><<<grid, block, 0, stream>>>(p);
         }
 
+        template <bool kFog>
         constexpr WireLaunchFn kWireDispatch[] = {
-            &launchWireT<ShaderSolid>,
-            &launchWireT<ShaderLambert>,
-            &launchWireT<ShaderUvDebug>,
-            &launchWireT<ShaderTextured>,
-            &launchWireT<ShaderTexturedBilinear>,
-            &launchWireT<ShaderTexturedAniso>,
-            &launchWireT<ShaderTexturedLit>,
-            &launchWireT<ShaderSmoothLambert>,
+            &launchWireT<MaybeFogged<kFog, ShaderSolid>>,
+            &launchWireT<MaybeFogged<kFog, ShaderLambert>>,
+            &launchWireT<MaybeFogged<kFog, ShaderUvDebug>>,
+            &launchWireT<MaybeFogged<kFog, ShaderTextured>>,
+            &launchWireT<MaybeFogged<kFog, ShaderTexturedBilinear>>,
+            &launchWireT<MaybeFogged<kFog, ShaderTexturedAniso>>,
+            &launchWireT<MaybeFogged<kFog, ShaderTexturedLit>>,
+            &launchWireT<MaybeFogged<kFog, ShaderSmoothLambert>>,
         };
-        static_assert(std::size(kWireDispatch) == size_t(Assets::FragmentShaderId::Count),
+        static_assert(std::size(kWireDispatch<false>) == size_t(Assets::FragmentShaderId::Count),
             "wireframe dispatch tabulka musi pokryvat vsechny druhy shaderu");
 
     }
@@ -1195,6 +1205,8 @@ namespace GLibpp::Render {
         rp.scrPos = p.scrPos; rp.viewPos = p.viewPos; rp.invW = p.invW;
         rp.clipPos = p.clipPos; rp.outcode = p.outcode;
         rp.viewNormal = p.viewNormal;
+        rp.fog = p.fog;
+        const bool fogged = fogEnabled(p.fog);
         rp.entries = p.entries; rp.entryCount = p.entryCount; rp.totalTris = p.totalTris;
         rp.vpX = p.vpX; rp.vpY = p.vpY; rp.vpW = p.vpW; rp.vpH = p.vpH;
         rp.colorPixels = p.colorPixels; rp.colorW = p.colorW; rp.colorH = p.colorH;
@@ -1207,7 +1219,7 @@ namespace GLibpp::Render {
             // obrys: grid-stride pres trojuhelniky davky; hloubka se ignoruje
             constexpr int kWireBlock = 128;
             const uint32_t blocks = uint32_t((p.totalTris + kWireBlock - 1) / kWireBlock);
-            kWireDispatch[p.shaderId](stream, dim3(blocks < 65535u ? blocks : 65535u), dim3(kWireBlock), rp);
+            (fogged ? kWireDispatch<true> : kWireDispatch<false>)[p.shaderId](stream, dim3(blocks < 65535u ? blocks : 65535u), dim3(kWireBlock), rp);
             return;
         }
 
@@ -1237,7 +1249,7 @@ namespace GLibpp::Render {
             kRasterPrepass<<<largeGrid, block, 0, stream>>>(rp);
         }
 
-        kShadeDispatch[p.shaderId](stream, smallGrid, largeGrid, block, rp);
+        (fogged ? kShadeDispatch<true> : kShadeDispatch<false>)[p.shaderId](stream, smallGrid, largeGrid, block, rp);
     }
 
     void cudaLaunchLines(cudaStream_t stream, const LinesParamsCUDA& p) noexcept

@@ -8,6 +8,7 @@
 #include "DeviceTargetDIB.h"
 #include "FragmentShaderId.h"
 #include "FragmentShader.h"
+#include "Fogged.h"
 #include "ShaderSolid.h"
 #include "ShaderLambert.h"
 #include "ShaderUvDebug.h"
@@ -311,25 +312,36 @@ namespace GLibpp::Render {
         // - stejny vzor jako dispatch tabulka DrawCommandu v DrawListSubmit.h).
         // Fetch se dela jednou na draw (viz GeometryPipelineDIB::drawMesh) -> jeden neprimy call
         // na trojuhelnik, per-pixel dispatch neexistuje (shade je inlinovany).
-        static RasterizeFn fragmentFunction(Assets::FragmentShaderId id) noexcept
+        // fogged = totez s mlhou (ShaderUniforms::fog)
+        static RasterizeFn fragmentFunction(Assets::FragmentShaderId id, bool fogged = false) noexcept
         {
-            static constexpr RasterizeFn kFragmentDispatch[] = {
-                &rasterizeTriangleT<ShaderSolid>,
-                &rasterizeTriangleT<ShaderLambert>,
-                &rasterizeTriangleT<ShaderUvDebug>,
-                &rasterizeTriangleT<ShaderTextured>,
-                &rasterizeTriangleT<ShaderTexturedBilinear>,
-                &rasterizeTriangleT<ShaderTexturedAniso>,
-                &rasterizeTriangleT<ShaderTexturedLit>,
-                &rasterizeTriangleT<ShaderSmoothLambert>,
-            };
-            static_assert(std::size(kFragmentDispatch) == static_cast<size_t>(Assets::FragmentShaderId::Count),
-                "dispatch tabulka musi pokryvat vsechny druhy shaderu");
-
-            return kFragmentDispatch[static_cast<size_t>(id)];
+            return fogged ? dispatch<Fogged>(id) : dispatch<Plain>(id);
         }
 
     private:
+
+        template <FragmentShader Shader>
+        using Plain = Shader;
+
+        // Tabulka shaderu, kazdy obaleny Wrap; index = FragmentShaderId.
+        template <template <FragmentShader> typename Wrap>
+        static RasterizeFn dispatch(Assets::FragmentShaderId id) noexcept
+        {
+            static constexpr RasterizeFn kDispatch[] = {
+                &rasterizeTriangleT<Wrap<ShaderSolid>>,
+                &rasterizeTriangleT<Wrap<ShaderLambert>>,
+                &rasterizeTriangleT<Wrap<ShaderUvDebug>>,
+                &rasterizeTriangleT<Wrap<ShaderTextured>>,
+                &rasterizeTriangleT<Wrap<ShaderTexturedBilinear>>,
+                &rasterizeTriangleT<Wrap<ShaderTexturedAniso>>,
+                &rasterizeTriangleT<Wrap<ShaderTexturedLit>>,
+                &rasterizeTriangleT<Wrap<ShaderSmoothLambert>>,
+            };
+            static_assert(std::size(kDispatch) == static_cast<size_t>(Assets::FragmentShaderId::Count),
+                "dispatch tabulka musi pokryvat vsechny druhy shaderu");
+
+            return kDispatch[static_cast<size_t>(id)];
+        }
 
         // 1 pixel = kSubScale jednotek mrizky; 8 bitu (1/256 px) je stejna
         // presnost, jakou pro souradnice pouzivaji GPU pipeline

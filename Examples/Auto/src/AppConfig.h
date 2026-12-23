@@ -83,6 +83,8 @@ struct AppConfig {
 
     // ---- [scene] ----
     float clearGray = 0.4f;
+    float fogDensity = 0.0f;   // mlha v barve pozadi, na jednotku sveta; 0 = bez mlhy
+    float fogFalloff = 0.0f;   // o kolik vys je e-krat ridsi; 0 = vsude stejne husta
 
     // ---- [diag] ----
     GLibpp::Assets::FragmentShaderId panelShader = GLibpp::Assets::FragmentShaderId::TexturedAniso;
@@ -221,6 +223,10 @@ struct AppConfig {
             << "[scene]\n"
             << "# odstin pozadi (clear), 0..1\n"
             << "clearGray = " << clearGray << "\n"
+            << "# mlha v barve pozadi: hustota na jednotku sveta (0 = bez mlhy, zkus 0.02);\n"
+            << "# fogFalloff = o kolik vys je 2.7x ridsi (zkus 2), 0 = vsude stejne husta\n"
+            << "fogDensity = " << fogDensity << "\n"
+            << "fogFalloff = " << fogFalloff << "\n"
             << "\n"
             << "[diag]\n"
             << "# shader: Solid | Lambert | UvDebug | Textured | TexturedBilinear | TexturedAniso | TexturedLit | SmoothLambert\n"
@@ -341,6 +347,8 @@ private:
         }
         if (section == "scene") {
             if (key == "clearGray") return readFloat(val, clearGray, "clearGray");
+            if (key == "fogDensity") return readFloat(val, fogDensity, "fogDensity");
+            if (key == "fogFalloff") return readFloat(val, fogFalloff, "fogFalloff");
             return false;
         }
         if (section == "diag") {
@@ -450,6 +458,8 @@ private:
         clampFloat(fovDeg, 10.0f, 170.0f, "fovDeg");
         clampFloat(nearZ, 0.0001f, 1000.0f, "nearZ");
         clampFloat(clearGray, 0.0f, 1.0f, "clearGray");
+        clampFloat(fogDensity, 0.0f, 100.0f, "fogDensity");
+        clampFloat(fogFalloff, 0.0f, 10000.0f, "fogFalloff");
         clampFloat(terrainAmplitude, 0.0f, 1000.0f, "terrainAmplitude");
         clampFloat(terrainUvRepeat, 0.01f, 10000.0f, "terrainUvRepeat");
 

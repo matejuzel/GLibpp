@@ -58,6 +58,8 @@ $telemetry = "GLibpp\src\Engine\Core\Telemetry.h"
 $bounds = "GLibpp\src\Engine\Geometry\Bounds.h"
 $resources = "GLibpp\src\Engine\Assets\ResourceManager.h"
 $shaderTexturedLit = "GLibpp\src\Engine\Render\Backend\Common\Shaders\ShaderTexturedLit.h"
+$fog = "GLibpp\src\Engine\Render\Fog.h"
+$fogged = "GLibpp\src\Engine\Render\Backend\Common\Shaders\Fogged.h"
 $meshModifier = "GLibpp\src\Engine\Geometry\MeshModifier.h"
 $smoothLambert = "GLibpp\src\Engine\Render\Backend\Common\Shaders\ShaderSmoothLambert.h"
 $vertexShader = "GLibpp\src\Engine\Render\Backend\Common\Shaders\VertexShader.h"
@@ -1578,6 +1580,73 @@ $mutations = @(
     @{ Name = "zakriveni: polomer 0 neni rovna zem"; File = $drawCommand; Edits = @(
         @{ Old = 'std::isfinite(bend) ? bend : 0.0f'
            New = 'bend' }) },
+    # mlha (Funkce-25)
+    @{ Name = "mlha: hloubka misto skutecne vzdalenosti"; File = $fog; Edits = @(
+        @{ Old = 'fog.density * w * sqrtf(ray2)'
+           New = 'fog.density * w' }) },
+    @{ Name = "mlha: hustota podle vysky jen v miste kamery"; File = $fog; Edits = @(
+        @{ Old = '(fog.cameraExp - pointExp) / step'
+           New = 'fog.cameraExp' }) },
+    @{ Name = "mlha: skoro vodorovny paprsek deli nulou"; File = $fog; Edits = @(
+        @{ Old = '(step > -0.02f && step < 0.02f)'
+           New = '(false)' }) },
+    @{ Name = "mlha: hluboko pod zakladnou zmizi"; File = $fog; Edits = @(
+        @{ Old = 'const float step = pointLevel - fogLevel(fog.cameraLevel);'
+           New = 'const float step = rise * fog.invFalloff;' }) },
+    @{ Name = "mlha: exponent se neorizne"; File = $fog; Edits = @(
+        @{ Old = 'return level > -60.0f ? level : -60.0f;'
+           New = 'return level;' }) },
+    @{ Name = "mlha: vyska se zakrivenim od roviny"; File = $fog; Edits = @(
+        @{ Old = 'rise += fog.earthBend * (w * w * ray2 - rise * rise);'
+           New = '' }) },
+    @{ Name = "mlha: zakriveni i pro material bez nej"; File = $deviceContext; Edits = @(
+        @{ Old = 'if (vertexShader == Assets::VertexShaderId::EarthCurvature) f.earthBend'
+           New = 'f.earthBend' }) },
+    @{ Name = "mlha: nebere posun viewportu"; File = $deviceContext; Edits = @(
+        @{ Old = '(0.5f - float(viewport.x)) * dx'
+           New = '0.5f * dx' }) },
+    @{ Name = "mlha: nebere posunuty stred projekce"; File = $deviceContext; Edits = @(
+        @{ Old = ' + projection.at(1, 2)) /'
+           New = ') /' }) },
+    @{ Name = "mlha: vyska kamery bez pohledu"; File = $deviceContext; Edits = @(
+        @{ Old = 'f.cameraLevel = (cameraHeight - fogBase)'
+           New = 'f.cameraLevel = (0.0f - fogBase)' }) },
+    @{ Name = "mlha: smer nahoru z radku misto sloupce"; File = $deviceContext; Edits = @(
+        @{ Old = 'upZ = view.at(2, 1);'
+           New = 'upZ = view.at(1, 2);' }) },
+    @{ Name = "mlha: prepise alfu povrchu"; File = $fogged; Edits = @(
+        @{ Old = '(surface & 0xFF000000u) | (mixed & 0x00FFFFFFu)'
+           New = '(mixed & 0x00FFFFFFu)' }) },
+    @{ Name = "mlha: barvy prohozene"; File = $fogged; Edits = @(
+        @{ Old = 'lerpARGB(surface, uni.fog.color, weight)'
+           New = 'lerpARGB(uni.fog.color, surface, weight)' }) },
+    @{ Name = "mlha: shader s mlhou se nevybere"; File = $geometryDib; Edits = @(
+        @{ Old = 'RasterizerDIB::fragmentFunction(ctx.fragmentShader, fogEnabled(uniforms.fog))'
+           New = 'RasterizerDIB::fragmentFunction(ctx.fragmentShader)' }) },
+    @{ Name = "mlha: neplatna hustota projde"; File = $drawCommand; Edits = @(
+        @{ Old = 'const bool valid = density > 0.0f && std::isfinite(density);'
+           New = 'const bool valid = true;' }) },
+    @{ Name = "mlha: neplatny falloff projde"; File = $drawCommand; Edits = @(
+        @{ Old = 'const bool valid = falloff > 0.0f && std::isfinite(falloff) && std::isfinite(base);'
+           New = 'const bool valid = true;' }) },
+    @{ Name = "mlha: prehrani zapomene falloff"; File = $submit; Edits = @(
+        @{ Old = 'r.ctx.fogFalloff = c.fog.falloff;'
+           New = '' }) },
+    @{ Name = "mlha: demo ma jinou barvu mlhy nez pozadi"; File = $demoGame; Edits = @(
+        @{ Old = 'out.setFog(Color::Grayscale(clearGray), fogDensity);'
+           New = 'out.setFog(Color::Grayscale(1.0f), fogDensity);' }) },
+    @{ Name = "mlha: obal se vola i bez mlhy"; File = $fog; Edits = @(
+        @{ Old = 'return fog.density > 0.0f;'
+           New = 'return true;' }) },
+    @{ Name = "mlha: naklon kamery do strany nema vliv na vysku"; File = $deviceContext; Edits = @(
+        @{ Old = 'f.riseDX = upX * f.rayDX;'
+           New = 'f.riseDX = 0.0f;' }) },
+    @{ Name = "mlha: vyska kamery bez naklonu do strany"; File = $deviceContext; Edits = @(
+        @{ Old = '-(upX * view.at(0, 3) + '
+           New = '-(' }) },
+    @{ Name = "mlha: skoro stejne vysky jen podle kamery"; File = $fog; Edits = @(
+        @{ Old = '0.5f * (fog.cameraExp + pointExp)'
+           New = '0.5f * fog.cameraExp' }) },
     # svetlo ve svete (SetLight, Funkce-17)
     @{ Name = "svetlo: prehrani SetLight ignoruje"; File = $submit; Edits = @(
         @{ Old = 'r.ctx.lightY = c.light.y;'
@@ -2261,10 +2330,10 @@ $mutations = @(
            New = 'if (x1 >= levelWidth)  x1 = levelWidth - 1;' }) },
 
     @{ Name = "shadery: prohozene radky tabulky (Textured a Bilinear)"; File = $rasterizer; Edits = @(
-        @{ Old = '&rasterizeTriangleT<ShaderTextured>,
-                &rasterizeTriangleT<ShaderTexturedBilinear>,'
-           New = '&rasterizeTriangleT<ShaderTexturedBilinear>,
-                &rasterizeTriangleT<ShaderTextured>,' }) },
+        @{ Old = '&rasterizeTriangleT<Wrap<ShaderTextured>>,
+                &rasterizeTriangleT<Wrap<ShaderTexturedBilinear>>,'
+           New = '&rasterizeTriangleT<Wrap<ShaderTexturedBilinear>>,
+                &rasterizeTriangleT<Wrap<ShaderTextured>>,' }) },
 
     @{ Name = "textury: prumer texelu pretece do sousedniho kanalu"; File = $ripMap; Edits = @(
         @{ Old = '(((a ^ b) & 0xFEFEFEFEu) >> 1)'

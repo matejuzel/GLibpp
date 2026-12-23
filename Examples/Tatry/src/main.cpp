@@ -43,6 +43,8 @@
 //                      (4 m/px skoro beze zmeny ... 0,25 m/px nejsytejsi)
 //   K                  zakriveni Zeme s lomem svetla ve vzduchu zapnout / vypnout
 //                      (vychozi zapnuto): 30 km daleko klesne teren o 61 m
+//   F                  mlha: opar v dalce (vychozi) -> v udolich, ridne s
+//                      vyskou -> zadna; ma barvu oblohy
 //   N / M              lom svetla (koeficient refrakce, vychozi 0,13) mensi /
 //                      vetsi v rozsahu 0..1: stisk o 0,01, drzeni dele nez
 //                      0,3 s plynule (0,2 za sekundu); hodnota se vypise do konzole
@@ -73,6 +75,7 @@
 //     pripravenost se hra nepta
 //   - vertex shader EarthCurvature v materialu a DrawList::setEarthCurvature
 //     (zakriveni Zeme, Funkce-22)
+//   - DrawList::setFog a setHeightFog (mlha, Funkce-25)
 //   - odrezani kusu mimo pohled: dela engine podle obalky meshe (Funkce-16)
 //   - argumenty v UTF-8 (Platform::commandLineArgumentsUtf8) a otevirani
 //     souboru s cestou v UTF-8 (Core::pathFromUtf8, Chyba-11)
@@ -204,6 +207,8 @@ namespace {
         // ladici pohled kvality textur (klavesa L)
         bool qualityView = false;
         bool earthCurved = true;    // zakriveni Zeme (K)
+        enum class Fog : uint8_t { Distance, Valley, None, Count };
+        Fog fog = Fog::Distance;    // mlha (F)
         float refraction = Render::DrawList::kStandardRefraction;   // lom svetla (N, M)
         float refractionKeyHeld = 0.0f;
 
@@ -365,6 +370,13 @@ namespace {
 
         static constexpr float kNear = 5.0f;
         static constexpr float kFar = 90000.0f;
+
+        // Mlha: opar tak, aby ze svahu 60 km daleko zbylo 37 % barvy; mlha v
+        // udolich ma ve vysce 700 m dohled asi 3 km a o 250 m vys je 2,7x ridsi.
+        static constexpr float kHazeDensity = 1.0f / 60000.0f;
+        static constexpr float kValleyFogDensity = 1.0f / 1000.0f;
+        static constexpr float kValleyFogBase = 700.0f;
+        static constexpr float kValleyFogFalloff = 250.0f;
         static constexpr float kFovDeg = 60.0f;
         static constexpr float kClearance = 15.0f;  // m nad nejvyssim terenem v okoli
         static constexpr float kHoldDelay = 0.3f;   // s drzeni, nez zacne plynula zmena
@@ -375,7 +387,7 @@ namespace {
         // --lod-debug: ladici pohled kvality textur zapnuty od startu
         bool lodDebugAtStart = false;
 
-        // ramec snimku (9 prikazu vcetne svetla a zakriveni, s rezervou 16) + na kazdy kus
+        // ramec snimku (10 prikazu vcetne svetla, zakriveni a mlhy, s rezervou 16) + na kazdy kus
         // mesh
         size_t drawListCapacity() const { return 16 + blocks.size(); }
 
@@ -560,6 +572,8 @@ namespace {
             if (keys.wasPressed(Input::KeyMap::KEY_T)) s.timePaused = !s.timePaused;
             if (keys.wasPressed(Input::KeyMap::KEY_L))
                 s.qualityView = !s.qualityView;
+            if (keys.wasPressed(Input::KeyMap::KEY_F))
+                s.fog = static_cast<FlightState::Fog>((int(s.fog) + 1) % int(FlightState::Fog::Count));
             if (keys.wasPressed(Input::KeyMap::KEY_K)) s.earthCurved = !s.earthCurved;
 
             // lom svetla; vypise se az po pusteni klavesy, ne kazdy krok
@@ -677,7 +691,11 @@ namespace {
             out.setProjection(proj);
             out.setViewport(frame.viewport);
             const SunPosition sun = sunPosition(kLatitudeDeg, dayOfYear, s.timeHours);
-            out.clear(skyColor(Math::rad2deg(sun.elevation)));
+            const Core::Color sky = skyColor(Math::rad2deg(sun.elevation));
+            out.clear(sky);
+            // barva oblohy, jinak by vzdaleny teren koncil viditelnou hranou
+            if (s.fog == FlightState::Fog::Distance) out.setFog(sky, kHazeDensity);
+            if (s.fog == FlightState::Fog::Valley) out.setHeightFog(sky, kValleyFogDensity, kValleyFogBase, kValleyFogFalloff);
             out.setDebugTint(s.qualityView);
             // slunce pod obzorem sviti zespodu - teren pak dostane jen ambient (noc)
             out.setLight(sunDirection(sun), ambientLight(Math::rad2deg(sun.elevation)));

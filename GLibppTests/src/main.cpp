@@ -83,6 +83,7 @@ int main(int argc, char** argv)
     runSimulationStateTests();
     runStaticSetTests();
     runVertexShaderTests();
+    runFogTests();
     runRendererTests();
     runHostTests();
     runWheelTests();

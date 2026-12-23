@@ -236,6 +236,28 @@ namespace {
         return nullptr;
     }
 
+    // Mlha dema: v barve pozadi, pred kreslenim, druh podle nastaveni.
+    void testFog()
+    {
+        DemoGame game;
+        game.clearGray = 0.25f;
+        fillObjects(game);
+        const Scene scene = makeScene();
+        const auto fogOf = [&](float density, float falloff) {
+            game.fogDensity = density; game.fogFalloff = falloff;
+            auto list = listFor(game);
+            game.buildDrawList(*list, scene, Frame{ kFramebuffer, kDepthbuffer, Viewport{ 0, 0, 800, 600 } });
+            const size_t i = firstOf(*list, Kind::SetFog);
+            const bool first = i < firstOf(*list, Kind::DrawMesh) && i < firstOf(*list, Kind::DrawStatic);
+            return first ? list->begin()[i].fog : Cmd::FogPayload{ Color(1, 2, 3), -1.0f, 0.0f, 0.0f };
+        };
+        check(fogOf(0.0f, 0.0f).density == 0.0f && fogOf(0.0f, 2.0f).density == 0.0f, "mlha dema: vychozi nastaveni je bez mlhy");
+        const auto distance = fogOf(0.5f, 0.0f), height = fogOf(0.5f, 2.0f);
+        check(distance.density == 0.5f && distance.falloff == 0.0f && height.density == 0.5f && height.falloff == 2.0f && height.base == 0.0f,
+            "mlha dema: podle vzdalenosti, s fogFalloff podle vysky nad zemi");
+        check(distance.color.toRGBA() == Color::Grayscale(0.25f).toRGBA(), "mlha dema: ma barvu pozadi");
+    }
+
     void testFrameSetup()
     {
         DemoGame game;
@@ -587,6 +609,7 @@ namespace GLibppTests {
 
         section("Demo: stavba draw listu");
         testFrameSetup();
+        testFog();
         testStaticObjectsAndCapacity();
         testPassesAndCapture();
         testIcrBeam();

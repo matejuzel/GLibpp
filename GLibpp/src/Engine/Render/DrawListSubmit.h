@@ -22,7 +22,7 @@ namespace GLibpp::Render {
     // Co slibuje:
     //  - Commandy se provadeji v poradi, v jakem jsou v seznamu. Stavove
     //    commandy (SetView, SetProjection, SetViewport, SetFramebuffer,
-    //    SetDepthbuffer, SetDebugTint, SetLight, SetEarthCurvature) meni stav pruchodu; kazde
+    //    SetDepthbuffer, SetDebugTint, SetLight, SetEarthCurvature, SetFog) meni stav pruchodu; kazde
     //    kresleni a kazdy Clear vidi presne ten, ktery byl nastaven pred nim.
     //  - Kazdy DrawMesh s platnou instanci se vykresli prave jednou, s
     //    transformaci world * localTransform, s odstinem sve instance a s
@@ -580,6 +580,14 @@ namespace GLibpp::Render {
                 r.ctx.earthBend = c.earth.bend;
             }
 
+            static void execSetFog(DrawListReplay& r, const Cmd& c)
+            {
+                r.ctx.fogColor = c.fog.color;
+                r.ctx.fogDensity = c.fog.density;
+                r.ctx.fogBase = c.fog.base;
+                r.ctx.fogFalloff = c.fog.falloff;
+            }
+
             static void execDrawStatic(DrawListReplay& r, const Cmd& c)
             {
                 const Assets::StaticSetHandle set = c.staticSet.set;
@@ -605,6 +613,7 @@ namespace GLibpp::Render {
                 &DrawListReplay::execSetLight,
                 &DrawListReplay::execDrawStatic,
                 &DrawListReplay::execSetEarthCurvature,
+                &DrawListReplay::execSetFog,
             };
             static_assert(std::size(kDispatch) == static_cast<size_t>(Cmd::Kind::Count),
                 "dispatch tabulka musi pokryvat vsechny druhy commandu");

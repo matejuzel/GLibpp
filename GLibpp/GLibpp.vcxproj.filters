@@ -186,6 +186,9 @@
     <ClInclude Include="src\Engine\Render\Backend\Common\Shaders\FragmentShader.h">
       <Filter>Zdrojové soubory\Engine\Render\Backend\Common\Shaders</Filter>
     </ClInclude>
+    <ClInclude Include="src\Engine\Render\Backend\Common\Shaders\Fogged.h">
+      <Filter>Zdrojové soubory\Engine\Render\Backend\Common\Shaders</Filter>
+    </ClInclude>
     <ClInclude Include="src\Engine\Render\Backend\Common\Shaders\ShaderLambert.h">
       <Filter>Zdrojové soubory\Engine\Render\Backend\Common\Shaders</Filter>
     </ClInclude>
@@ -325,6 +328,9 @@
       <Filter>Zdrojové soubory\Engine\Assets</Filter>
     </ClInclude>
     <ClInclude Include="src\Engine\Render\DefaultLight.h">
+      <Filter>Zdrojové soubory\Engine\Render</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Engine\Render\Fog.h">
       <Filter>Zdrojové soubory\Engine\Render</Filter>
     </ClInclude>
     <ClInclude Include="src\Engine\Assets\ResourceHandles.h">

@@ -82,8 +82,9 @@ namespace GLibpp::Render {
             // Vyber fragment shaderu: JEDEN fetch z LUT na cely draw (stinovani
             // je v Backend/Common/Shaders - viz ShaderLambert); shade() uvnitr
             // rasterizacni smycky uz je inlinovany, zadny per-pixel dispatch
-            const Output out{ color, depth, RasterizerDIB::fragmentFunction(ctx.fragmentShader),
-                              makeUniforms(ctx, texture), stage.position, vertexUniforms,
+            const ShaderUniforms uniforms = makeUniforms(ctx, texture);
+            const Output out{ color, depth, RasterizerDIB::fragmentFunction(ctx.fragmentShader, fogEnabled(uniforms.fog)),
+                              uniforms, stage.position, vertexUniforms,
                               smooth ? viewNormalBuffer.data() : nullptr };
 
             return drawTriangles(mesh, viewport, tint, wiredFlag, out);
@@ -226,6 +227,7 @@ namespace GLibpp::Render {
             ctx.lightDirectionView(uniforms.lightX, uniforms.lightY, uniforms.lightZ);
             uniforms.tint = ctx.textureTint;
             uniforms.ambient = ctx.lightAmbient;
+            uniforms.fog = ctx.fog();
             return uniforms;
         }
 
