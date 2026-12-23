@@ -2,10 +2,14 @@
 
 #include "GameLogic.h"
 #include "InputState.h"
+#include "Log.h"
+#include "DrawListSource.h"
 #include "LogicSnapshot.h"
 #include "Telemetry.h"
 
 #include <cassert>
+#include <new>
+#include <stdexcept>
 #include <utility>
 
 namespace GLibpp::Host {
@@ -19,8 +23,10 @@ namespace GLibpp::Host {
     //
     // Vlakna: vsechny metody se volaji z vlakna logiky. Hra, vstup, logicka
     // strana streamovanych textur i buffer stavu musi LogicPipeline prezit.
+    // U rostouciho stavu musi hra umet i cast pro vykreslovani (kapacitu draw
+    // listu podle stavu) - pripravuje se pri publikovani.
     template <typename Game>
-        requires GameLogic<Game>
+        requires GameLogic<Game> && (!Render::isGrowingState<typename Game::State> || Render::GrowingStateSource<Game>)
     class LogicPipeline {
 
     public:
@@ -42,11 +48,12 @@ namespace GLibpp::Host {
         bool started = false;
         bool quit = false;
 
+        // posledni publikovani neslo - dosla pamet (hlasi se jen prvni z rady)
+        bool publishFailing = false;
+
         void publish(double tickTime)
         {
-            Snapshot& out = published.get_write_buffer();
-            out.state = state;
-            out.tickTime = tickTime;
+            Render::fillSnapshot(published.get_write_buffer(), std::as_const(game), state, tickTime);
             published.publish();
         }
 
@@ -77,7 +84,8 @@ namespace GLibpp::Host {
             started = true;
 
             game.setup(context, state);
-            publish(0.0);
+            try { publish(0.0); }
+            catch (const std::bad_alloc&) { throw std::runtime_error("logika: na pocatecni stav hry nestaci pamet"); }
         }
 
         // Jeden pevny krok delky dt sekund s logickym casem tickTime (sekundy
@@ -88,7 +96,9 @@ namespace GLibpp::Host {
         //     ci volant pohne, uvidi az dalsi krok.
         //  2. Hra posune stav (Game::update, vola se na konstantnim objektu
         //     hry - viz GameLogic).
-        //  3. Kopie stavu se publikuje s casem tickTime.
+        //  3. Kopie stavu se publikuje s casem tickTime. Dojde-li na ni
+        //     pamet, stav se nepublikuje (jednou se to nahlasi) a pristi krok
+        //     to zkusi znovu; logika bezi dal.
         //
         // Kdyz hra v kroku pozada o ukonceni, krok se dokonci vcetne
         // publikovani a quitRequested() pak vraci true; dalsi volani step()
@@ -124,7 +134,19 @@ namespace GLibpp::Host {
             if (logicStep.quitRequested()) quit = true;
             markPhase(Core::LogicPhase::Update);
 
-            publish(tickTime);
+            // Rostouci stav si pri publikovani muze rict o pamet. Kdyz neni,
+            // vykreslovani dal kresli posledni stav, ktery dostalo, a pristi
+            // krok to zkusi znovu (selhani prostredi za behu, CLAUDE.md).
+            try {
+                publish(tickTime);
+                publishFailing = false;
+            }
+            catch (const std::bad_alloc&) {
+                if (!publishFailing)
+                    Core::Log::error("logika: na kopii stavu pro vykreslovani nestaci pamet, obraz stoji "
+                                     "(dalsi selhani se nehlasi, dokud se to nepovede)");
+                publishFailing = true;
+            }
             markPhase(Core::LogicPhase::Publish);
         }
 

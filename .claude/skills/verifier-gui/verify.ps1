@@ -317,13 +317,13 @@ if ($Backend) {
         try { $p.Kill() } catch {}
         exit 1
     }
-    $auto = $titles[0] -match '^\[[A-Z]+ \S+ auto\]'
+    $auto = $titles[0] -match '^(\S.* \S+ )?\[[A-Z]+ \S+ auto\]'   # pred zavorkou muze byt jmeno aplikace
     if ($Backend -eq "auto") {
         if (-not $auto) { Write-Output "FAIL: pozadovano auto, titulek rika '$($titles[0])'"; try { $p.Kill() } catch {}; exit 1 }
         Write-Output "backend OK: auto"
     } else {
         $want = $Backend.ToUpperInvariant()
-        if ($titles[0] -notmatch ("^\[" + $want + "[\] ]") -or $auto) {
+        if ($titles[0] -notmatch ("^(\S.* \S+ )?\[" + $want + "[\] ]") -or $auto) {
             Write-Output "FAIL: pozadovan backend $want (vyslovne), titulek rika '$($titles[0])'"
             try { $p.Kill() } catch {}
             exit 1

@@ -12,6 +12,7 @@
 #include <windows.h>
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -22,6 +23,7 @@
 #include "ResourceManager.h"
 #include "PresenterGDI.h"
 
+#include "HeapOps.h"
 #include "TestRunner.h"
 
 using namespace GLibpp;
@@ -196,6 +198,42 @@ namespace RendererTest {
         check(title.starts_with("Zkouska \u00b7 [LATE] FPS: "), "smycka: titulek jde funkci postTitle a zacina jmenem aplikace a backendem");
     }
 
+    // ---- 3b) smycka za behu nesaha na haldu (Chyba-22, Chyba-27) ----
+    // Pocita se od 3. snimku po titulek vcetne: hodiny, krok snimku, statistika
+    // FPS i text titulku.
+    void testLoopNoHeap()
+    {
+        struct QuietPresenter {
+            Control* control;
+            std::optional<GLibppTests::HeapOpsScope>* heap;
+            uint32_t* shown;
+            void show(const PresentImage&) noexcept
+            {
+                if (++*shown == 3) heap->emplace();
+                if (*shown == 4000) control->running.stop();   // pojistka
+            }
+        };
+
+        Rig rig;
+        rig.settings.fpsLimit = 200.0;
+        std::optional<GLibppTests::HeapOpsScope> heap;
+        uint32_t shown = 0;
+        long ops = -1;
+        rig.control.postTitle = [&](const char*) {
+            if (heap) ops = heap->ops();
+            rig.control.running.stop();
+        };
+        {
+            Render::Renderer<LateDevice, EmptyGame, QuietPresenter> renderer(
+                QuietPresenter{ &rig.control, &heap, &shown }, 64, 48, rig.resources, rig.game, rig.states, 60.0f, rig.settings, rig.control);
+            renderer.uploadResources();
+            renderer.runLoop();
+            heap.reset();
+        }
+        check(shown > 20 && ops == 0, "smycka: za behu se nedotkne haldy (snimku " + std::to_string(shown)
+            + ", operaci haldy " + std::to_string(ops) + ")");
+    }
+
     // ---- 4) finishFrame zarizeni DIB ----
     void testFinishFrameDIB()
     {
@@ -265,6 +303,7 @@ namespace GLibppTests {
         RendererTest::testAfterResize();
         RendererTest::testStop();
         RendererTest::testTitle();
+        RendererTest::testLoopNoHeap();
         section("Hotovy obraz a prezenter");
         RendererTest::testFinishFrameDIB();
         RendererTest::testPresenterGDI();

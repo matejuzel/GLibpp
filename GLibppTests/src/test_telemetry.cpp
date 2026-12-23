@@ -8,6 +8,8 @@
 #include "TestRunner.h"
 #include "Telemetry.h"
 #include "TimeManager.h"
+#include "FrameRateWindow.h"
+#include "HeapOps.h"
 #include "ReferenceImage.h"
 #include "Utf8Path.h"
 
@@ -144,6 +146,57 @@ namespace {
 }
 
 namespace {
+
+    // Casy snimku a statistika z nich (Chyba-27); presne binarni zlomky
+    void testFrameRateWindow()
+    {
+        using GLibpp::Core::FrameRateWindow;
+        {
+            FrameRateWindow w(1.0, 16);
+            check(w.fps() == 0.0 && w.minFrameTime() == 0.0 && w.maxFrameTime() == 0.0 && w.lowPercentileFps(0.99) == 0.0,
+                "fps: bez snimku je vsechno 0");
+            w.push(0.0);
+            check(w.fps() == 0.0, "fps: jediny cas jeste neni snimek");
+            w.push(0.25); w.push(0.375); w.push(0.875);
+            check(w.fps() == 4.0, "fps: pocet snimku v okne deleny jeho delkou");
+            check(w.minFrameTime() == 0.125 && w.maxFrameTime() == 0.5, "fps: nejkratsi a nejdelsi snimek");
+            check(w.lowPercentileFps(1.0) == 2.0 && w.lowPercentileFps(0.0) == 8.0 && w.lowPercentileFps(0.5) == 4.0,
+                "fps: percentil se bere z dob serazenych od nejkratsi");
+            w.push(1.25);
+            check(w.size() == 4 && w.minFrameTime() == 0.125, "fps: cas presne na kraji okna zustava, starsi vypadne");
+            w.push(1.5);
+            check(w.size() == 3 && w.maxFrameTime() == 0.375, "fps: vypadle snimky statistiku neovlivni");
+            w.clear();
+            check(w.size() == 0 && w.fps() == 0.0, "fps: clear zapomene vsechno");
+        }
+        {
+            // plne pole, ale nejstarsi cas by z okna vypadl tak jako tak
+            FrameRateWindow w(1.0, 4);
+            for (double t : { 0.0, 0.25, 0.5, 0.75, 1.125 }) w.push(t);
+            check(w.size() == 4 && w.fps() == 4.0, "fps: plne pole, ktere okno pokryva cele, se pocita jako okno");
+        }
+        {
+            // vic snimku v okne, nez se vejde: FPS se pocita z useku, ktery zbyl
+            FrameRateWindow w(1.0, 8);
+            for (int i = 0; i < 100; ++i) w.push(i / 64.0);
+            check(w.size() == 8 && w.fps() == 64.0, "fps: pri plnem poli zustane FPS spravne");
+            check(w.minFrameTime() == 1.0 / 64.0 && w.maxFrameTime() == 1.0 / 64.0, "fps: pretoceni kruhu neplete poradi casu");
+            w.push(99 / 64.0 + 0.5);
+            w.push(99 / 64.0 + 1.0);
+            check(w.fps() == 3.0, "fps: po zpomaleni se pocita zase z celeho okna");
+        }
+        {
+            FrameRateWindow w(1.0, 64);
+            long ops = -1;
+            double sum = 0.0;
+            {
+                GLibppTests::HeapOpsScope heap;
+                for (int i = 0; i < 500; ++i) { w.push(i / 32.0); sum += w.fps() + w.lowPercentileFps(0.99) + w.maxFrameTime(); }
+                ops = heap.ops();
+            }
+            check(ops == 0 && sum > 0.0, "fps: zapis ani dotazy se nedotknou haldy");
+        }
+    }
 
     // TimeManager::dispatchAction je sablona (zadne std::function, Chyba-22):
     // callback(dt) i callback(dt, logickyCas) se zavola za kazdy cely krok
@@ -292,6 +345,7 @@ namespace GLibppTests {
     {
         section("Cas: dispatchAction bez std::function (Chyba-22)");
         testDispatchAction();
+        testFrameRateWindow();
         section("Telemetrie snimku (Telemetrie-1)");
         testPhasesAndSpike();
         testSummary();

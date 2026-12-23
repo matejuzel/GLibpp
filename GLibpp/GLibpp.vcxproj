@@ -60,8 +60,10 @@
     <ClInclude Include="src\Engine\Input\Mouse\MouseButton.h" />
     <ClInclude Include="src\Engine\Input\Controller\RacingWheel.h" />
     <ClInclude Include="src\Engine\Input\Controller\WheelProfiles.h" />
+    <ClInclude Include="src\Engine\Render\DrawStorage.h" />
     <ClInclude Include="src\Engine\Render\LogicSnapshot.h" />
     <ClInclude Include="src\Engine\Core\Contract.h" />
+    <ClInclude Include="src\Engine\Core\FrameRateWindow.h" />
     <ClInclude Include="src\Engine\Core\Telemetry.h" />
     <ClInclude Include="src\Engine\Core\Log.h" />
     <ClInclude Include="src\Engine\Core\LogWriter.h" />

@@ -22,6 +22,8 @@
     <ClCompile Include="src\test_demogame.cpp" />
     <ClCompile Include="src\test_device.cpp" />
     <ClCompile Include="src\test_drawlist.cpp" />
+    <ClCompile Include="src\HeapOps.cpp" />
+    <ClCompile Include="src\test_growing_state.cpp" />
     <ClCompile Include="src\test_framepipeline.cpp" />
     <ClCompile Include="src\test_renderer.cpp" />
     <ClCompile Include="src\test_host.cpp" />
@@ -44,6 +46,7 @@
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="src\ReferenceImage.h" />
+    <ClInclude Include="src\HeapOps.h" />
     <ClInclude Include="src\TestRunner.h" />
   </ItemGroup>
   <PropertyGroup Label="Globals">

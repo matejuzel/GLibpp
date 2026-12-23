@@ -58,6 +58,8 @@ $telemetry = "GLibpp\src\Engine\Core\Telemetry.h"
 $bounds = "GLibpp\src\Engine\Geometry\Bounds.h"
 $resources = "GLibpp\src\Engine\Assets\ResourceManager.h"
 $shaderTexturedLit = "GLibpp\src\Engine\Render\Backend\Common\Shaders\ShaderTexturedLit.h"
+$frameRate = "$core\FrameRateWindow.h"
+$logicSnapshot = "GLibpp\src\Engine\Render\LogicSnapshot.h"
 $source = "GLibpp\src\Engine\Render\DrawListSource.h"
 $drawCommand = "GLibpp\src\Engine\Render\DrawCommand.h"
 $demoGame = "GLibpp\src\App\DemoGame.h"
@@ -336,14 +338,14 @@ $mutations = @(
                 &DrawListReplay::execCopyColor,' }) },
 
     @{ Name = "typ hry: stav nemusi byt trivialne kopirovatelny"; File = $source; Edits = @(
-        @{ Old = 'std::is_trivially_copyable_v<typename Game::State>
-        && std::default_initializable<typename Game::State>'
-           New = 'std::default_initializable<typename Game::State>' }) },
+        @{ Old = '        std::is_trivially_copyable_v<typename Game::State>
+        && requires'
+           New = '        requires' }) },
 
     @{ Name = "typ hry: stav nemusi mit vychozi konstruktor"; File = $source; Edits = @(
-        @{ Old = 'std::is_trivially_copyable_v<typename Game::State>
-        && std::default_initializable<typename Game::State>'
-           New = 'std::is_trivially_copyable_v<typename Game::State>' }) },
+        @{ Old = 'std::default_initializable<typename Game::State>
+        && std::copyable<typename Game::State>'
+           New = 'std::copyable<typename Game::State>' }) },
 
     @{ Name = "typ hry: stav nemusi jit priradit"; File = $source; Edits = @(
         @{ Old = '&& std::copyable<typename Game::State>'
@@ -442,8 +444,10 @@ $mutations = @(
            New = '' }) },
 
     @{ Name = "typ hry: stavba draw listu nemusi byt const"; File = $source; Edits = @(
-        @{ Old = '&& requires(const Game& game,'
-           New = '&& requires(Game& game,' }) },
+        @{ Old = '&& requires(const Game& game,
+                    DrawList& out,'
+           New = '&& requires(Game& game,
+                    DrawList& out,' }) },
 
     @{ Name = "demo: sloupy se nekresli"; File = $demoGame; Edits = @(
         @{ Old = 'for (const MeshInstance& column : objects.columns)
@@ -830,8 +834,8 @@ $mutations = @(
            New = 'Slerp(newer.state, older.state, static_cast<float>(pick.alpha))' }) },
 
     @{ Name = "snimek: do Slerp jde neorezana alfa"; File = $framePipeline; Edits = @(
-        @{ Old = 'static_cast<float>(pick.alpha))'
-           New = 'static_cast<float>(pick.alphaRaw))' }) },
+        @{ Old = 'else stateInterpolated = Slerp(older.state, newer.state, static_cast<float>(pick.alpha));'
+           New = 'else stateInterpolated = Slerp(older.state, newer.state, static_cast<float>(pick.alphaRaw));' }) },
 
     @{ Name = "snimek: zmena velikosti hloubkoveho targetu pres handle barevneho"; File = $framePipeline; Edits = @(
         @{ Old = 'device.targetResize(depthbufferHandle, width, height)'
@@ -850,12 +854,12 @@ $mutations = @(
            New = 'info.frameIndex = frameIndex;' }) },
 
     @{ Name = "snimek: draw list ma pevnou kapacitu, hra ji neurci"; File = $framePipeline; Edits = @(
-        @{ Old = ', drawList(allocateDrawList(game.drawListCapacity()))'
-           New = ', drawList(allocateDrawList(16))' }) },
+        @{ Old = 'DrawStorage::createAtStart(startCapacity(game, stateInterpolated))'
+           New = 'DrawStorage::createAtStart(16)' }) },
 
     @{ Name = "snimek: na kapacitu se pta znovu kazdy snimek"; File = $framePipeline; Edits = @(
         @{ Old = 'drawList.reset();'
-           New = 'drawList.reset(); (void)game.drawListCapacity();' }) },
+           New = 'drawList.reset(); (void)startCapacity(game, *drawn);' }) },
 
     @{ Name = "snimek: draw list se mezi snimky nemaze"; File = $framePipeline; Edits = @(
         @{ Old = 'drawList.reset();'
@@ -939,13 +943,75 @@ $mutations = @(
         @{ Old = 'publish(tickTime);'
            New = 'publish(dt);' }) },
 
-    @{ Name = "logika: publikace nenese cas kroku"; File = $logicPipeline; Edits = @(
+    @{ Name = "logika: publikace nenese cas kroku"; File = $logicSnapshot; Edits = @(
         @{ Old = 'out.tickTime = tickTime;'
            New = '' }) },
 
-    @{ Name = "logika: do publikace se nezkopiruje stav sveta"; File = $logicPipeline; Edits = @(
+    @{ Name = "logika: do publikace se nezkopiruje stav sveta"; File = $logicSnapshot; Edits = @(
         @{ Old = 'out.state = state;'
            New = '' }) },
+
+    # ---- rostouci stav hry (Engine-18) ----
+    @{ Name = "roste: misto na slozeni neni kopie stavu"; File = $logicSnapshot; Edits = @(
+        @{ Old = 'out.work.blended = state;'
+           New = '' }) },
+    @{ Name = "roste: draw list roste jen na pozadovanou velikost"; File = $logicSnapshot; Edits = @(
+        @{ Old = '(std::max)(needed, have * 2)'
+           New = 'needed' }) },
+    @{ Name = "roste: draw list se vyrabi pri kazdem publikovani"; File = $logicSnapshot; Edits = @(
+        @{ Old = 'if (needed > have || !out.work.draw)'
+           New = '' }) },
+    @{ Name = "roste: draw list se nezvetsuje"; File = $logicSnapshot; Edits = @(
+        @{ Old = 'if (needed > have || !out.work.draw)'
+           New = 'if (!out.work.draw)' }) },
+    @{ Name = "roste: snimek pouzije draw list ze startu"; File = $framePipeline; Edits = @(
+        @{ Old = 'storage = newer.work.draw.get();'
+           New = '' }) },
+    @{ Name = "roste: kresli se novejsi stav misto slozeneho"; File = $framePipeline; Edits = @(
+        @{ Old = 'drawn = &newer.work.blended;'
+           New = 'drawn = &newer.state;' }) },
+    @{ Name = "roste: stav se do historie kopiruje"; File = $framePipeline; Edits = @(
+        @{ Old = 'logicStates.takeInto(history.advance_and_get_current());'
+           New = '*history.advance_and_get_current() = Snapshot{ logicStates.get_read_buffer().tickTime, logicStates.get_read_buffer().state };' }) },
+    @{ Name = "roste: prevzaty snimek zustane i v obehu"; File = $tripleBuffer; Edits = @(
+        @{ Old = 'std::swap(buffers[consumer_idx], other);'
+           New = 'std::swap(buffers[producer_idx], other);' }) },
+    @{ Name = "roste: nedostatek pameti shodi logiku"; File = $logicPipeline; Edits = @(
+        @{ Old = 'publishFailing = true;'
+           New = 'throw;' }) },
+
+    @{ Name = "roste: do SlerpInto jde neorezana alfa"; File = $framePipeline; Edits = @(
+        @{ Old = 'SlerpInto(newer.work.blended, older.state, newer.state, static_cast<float>(pick.alpha));'
+           New = 'SlerpInto(newer.work.blended, older.state, newer.state, static_cast<float>(pick.alphaRaw));' }) },
+    @{ Name = "roste: draw list je ze starsiho snimku"; File = $framePipeline; Edits = @(
+        @{ Old = 'storage = newer.work.draw.get();'
+           New = 'storage = older.work.draw.get();' }) },
+    @{ Name = "roste: SlerpInto se nevyzaduje"; File = $source; Edits = @(
+        @{ Old = '{ SlerpInto(out, state, state, t) } -> std::same_as<void>;'
+           New = '' }) },
+    @{ Name = "roste: kapacita podle stavu se nevyzaduje"; File = $source; Edits = @(
+        @{ Old = '{ game.drawListCapacity(state) } -> std::same_as<size_t>;'
+           New = '' }) },
+    @{ Name = "roste: nedostatek pameti pri startu bez popisu"; File = $logicPipeline; Edits = @(
+        @{ Old = 'catch (const std::bad_alloc&) { throw std::runtime_error("logika: na pocatecni stav hry nestaci pamet"); }'
+           New = 'catch (const std::bad_alloc&) { throw; }' }) },
+
+    # ---- casy snimku (Chyba-27) ----
+    @{ Name = "fps: plne pole prepise nejnovejsi cas"; File = $frameRate; Edits = @(
+        @{ Old = 'if (count == times.size()) { dropOldest(); overflowed = true; }'
+           New = 'if (count == times.size()) { --count; overflowed = true; }' }) },
+    @{ Name = "fps: pri plnem poli se deli celym oknem"; File = $frameRate; Edits = @(
+        @{ Old = 'if (overflowed) {'
+           New = 'if (false) {' }) },
+    @{ Name = "fps: cas na kraji okna vypadne"; File = $frameRate; Edits = @(
+        @{ Old = 'at(0) < time - window)'
+           New = 'at(0) <= time - window)' }) },
+    @{ Name = "fps: percentil bez razeni"; File = $frameRate; Edits = @(
+        @{ Old = 'std::sort(sorted.begin(), sorted.begin() + static_cast<std::ptrdiff_t>(frames));'
+           New = '' }) },
+    @{ Name = "fps: percentil alokuje"; File = $frameRate; Edits = @(
+        @{ Old = 'const size_t frames = count - 1;'
+           New = 'const size_t frames = count - 1; sorted = std::vector<double>(times.size());' }) },
 
     @{ Name = "logika: zadost o ukonceni se nezapamatuje"; File = $logicPipeline; Edits = @(
         @{ Old = 'if (logicStep.quitRequested()) quit = true;'

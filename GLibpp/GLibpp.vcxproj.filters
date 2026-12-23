@@ -359,6 +359,9 @@
     <ClInclude Include="src\Engine\Core\Contract.h">
       <Filter>Zdrojové soubory\Engine\Core</Filter>
     </ClInclude>
+    <ClInclude Include="src\Engine\Core\FrameRateWindow.h">
+      <Filter>Zdrojové soubory\Engine\Core</Filter>
+    </ClInclude>
     <ClInclude Include="src\Engine\Core\Telemetry.h">
       <Filter>Zdrojové soubory\Engine\Core</Filter>
     </ClInclude>
@@ -375,6 +378,9 @@
       <Filter>Zdrojové soubory\Engine\Core</Filter>
     </ClInclude>
     <ClInclude Include="src\Engine\Render\SnapshotInterpolation.h">
+      <Filter>Zdrojové soubory\Engine\Render</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Engine\Render\DrawStorage.h">
       <Filter>Zdrojové soubory\Engine\Render</Filter>
     </ClInclude>
     <ClInclude Include="src\Engine\Render\LogicSnapshot.h">

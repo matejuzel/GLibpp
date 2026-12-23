@@ -23,6 +23,12 @@
     <ClCompile Include="src\test_demogame.cpp">
       <Filter>Zdrojové soubory</Filter>
     </ClCompile>
+    <ClCompile Include="src\HeapOps.cpp">
+      <Filter>Zdrojové soubory</Filter>
+    </ClCompile>
+    <ClCompile Include="src\test_growing_state.cpp">
+      <Filter>Zdrojové soubory</Filter>
+    </ClCompile>
     <ClCompile Include="src\test_framepipeline.cpp">
       <Filter>Zdrojové soubory</Filter>
     </ClCompile>
@@ -95,6 +101,9 @@
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="src\ReferenceImage.h">
+      <Filter>Hlavičkové soubory</Filter>
+    </ClInclude>
+    <ClInclude Include="src\HeapOps.h">
       <Filter>Hlavičkové soubory</Filter>
     </ClInclude>
     <ClInclude Include="src\TestRunner.h">

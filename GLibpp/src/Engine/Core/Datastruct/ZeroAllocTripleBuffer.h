@@ -3,6 +3,7 @@
 #include <atomic>
 #include <array>
 #include <new>
+#include <utility>
 
 namespace GLibpp::Core {
 
@@ -17,6 +18,11 @@ public:
         // takže consumer před prvním publish() nic nevyzvedne.
         dirty_idx.store(1, std::memory_order_relaxed);
     }
+
+    // Totez, ale tri buffery vyrobi make() - pro T, ktere z vychozi hodnoty
+    // pouzit nejde (ukazatel na velky objekt).
+    template <typename Make>
+    static ZeroAllocTripleBuffer filledBy(Make&& make) { return ZeroAllocTripleBuffer(FilledTag{}, make); }
 
     // --- PRODUCER API ---
     T& get_write_buffer() {
@@ -51,7 +57,26 @@ public:
         return buffers[consumer_idx];
     }
 
+    // Vymeni obsah ctenarova bufferu za other: ctenar si precteny stav
+    // odnese bez kopie a misto nej vrati do obehu jiny - ten pristi
+    // update_reader preda producentovi k prepsani. get_read_buffer do te doby
+    // vraci ten vraceny, ne naposledy precteny.
+    void exchange_read_buffer(T& other) noexcept {
+        std::swap(buffers[consumer_idx], other);
+    }
+
 private:
+    struct FilledTag {};
+
+    template <typename Make>
+    ZeroAllocTripleBuffer(FilledTag, Make& make)
+        : buffers{ make(), make(), make() }
+        , producer_idx(0)
+        , consumer_idx(2)
+        , dirty_idx(1)
+    {
+    }
+
     // Příznak čerstvosti pakovaný přímo do dirty_idx: indexy 0-2 zabírají
     // bity 0-1, FRESH sedí v bitu 2. Jeden atomik = žádná ztracená notifikace.
     static constexpr int FRESH_BIT = 0b100;

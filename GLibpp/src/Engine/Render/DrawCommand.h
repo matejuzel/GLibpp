@@ -114,7 +114,7 @@ namespace GLibpp::Render {
         // std::bad_alloc (FramePipeline ho pri startu vykreslovani prevede
         // na std::runtime_error s popisem).
         explicit DrawList(size_t capacity)
-            : commands(std::make_unique<Command[]>(capacity))
+            : commands(std::make_unique_for_overwrite<Command[]>(capacity))   // cte se jen, co se emitovalo
             , cap(capacity)
         {
         }

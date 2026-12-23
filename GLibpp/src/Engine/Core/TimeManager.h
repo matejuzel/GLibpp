@@ -3,19 +3,14 @@
 
 //#pragma comment(lib, "winmm.lib")
 
+#include "FrameRateWindow.h"
 #include "Log.h"
 
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
 #include <windows.h>
-#include <functional>
 #include <cmath>
-#include <deque>
-#include <vector>
-#include <algorithm>
-#include <limits>
-#include <timeapi.h>
 #include <thread>
 
 #include <timeapi.h> // Potřeba pro timeBeginPeriod
@@ -50,56 +45,33 @@ public:
 
     // hz - frekvence fixního updatu
     // fpsWindowSeconds - jak dlouhé období se bere pro výpočet FPS (např. 1.0s)
-    TimeManager(double hz = 60.0, double fpsWindowSeconds = 1.0)
+    // pocatek hodin = okamzik vytvoreni
+    explicit TimeManager(double hz = 60.0, double fpsWindowSeconds = 1.0)
         : m_fixedDelta(1.0 / hz)
         , m_accumulator(0.0)
-        , m_fpsWindow(fpsWindowSeconds)
+        , m_frameRate(fpsWindowSeconds)
     {
         QueryPerformanceFrequency(&m_freq);
-        QueryPerformanceCounter(&m_start);
-        m_prev = m_start;
-        m_absoluteStart = m_start;
+        QueryPerformanceCounter(&m_absoluteStart);
+        m_prev = m_absoluteStart;
 
         timeBeginPeriod(1);
-
     }
 
-    TimeManager(double hz, LARGE_INTEGER absoluteStart, double fpsWindowSeconds = 1.0)
-        : m_fixedDelta(1.0 / hz)
-        , m_accumulator(0.0)
-        , m_fpsWindow(fpsWindowSeconds)
-    {
-        QueryPerformanceFrequency(&m_freq);
-
-        m_absoluteStart = absoluteStart;
-        m_prev = absoluteStart;
-        m_start = absoluteStart;
-
-        timeBeginPeriod(1);
-
-    }
-
+    // useGlobalStart = pocatek spolecny vsem hodinam procesu (getGlobalStart);
+    // casy logiky a vykreslovani jdou pak porovnat
     TimeManager(double hz, bool useGlobalStart, double fpsWindowSeconds = 1.0)
-        : m_fixedDelta(1.0 / hz)
-        , m_accumulator(0.0)
-        , m_fpsWindow(fpsWindowSeconds)
+        : TimeManager(hz, fpsWindowSeconds)
     {
-        QueryPerformanceFrequency(&m_freq);
         if (useGlobalStart) {
             m_absoluteStart.QuadPart = TimeManager::getGlobalStart();
-        } else {
-            QueryPerformanceCounter(&m_absoluteStart);
+            m_prev = m_absoluteStart;
         }
-        m_prev = m_absoluteStart;
-        m_start = m_absoluteStart;
-
-        timeBeginPeriod(1);
 
         Log::debug("hodiny: frekvence citace %lld, pocatek %lld, spolecny pocatek: %s",
                    static_cast<long long>(m_freq.QuadPart), static_cast<long long>(m_absoluteStart.QuadPart),
                    useGlobalStart ? "ano" : "ne");
     }
-
 
     ~TimeManager() {
         if (m_waitTimer) CloseHandle(m_waitTimer);
@@ -130,13 +102,7 @@ public:
         m_lastFrameTime = frameTime;
 
         // --- Aktualizace FPS historie ---
-        double currentTime = sinceStart();
-        m_frameTimestamps.push_back(currentTime);
-
-        double cutoff = currentTime - m_fpsWindow;
-        while (!m_frameTimestamps.empty() && m_frameTimestamps.front() < cutoff) {
-            m_frameTimestamps.pop_front();
-        }
+        m_frameRate.push(sinceStart());
 
         return frameTime;
     }
@@ -180,35 +146,13 @@ public:
 
     // --- FPS Metriky ---
 
-    double getFps() const {
-        if (m_frameTimestamps.size() < 2) return 0.0;
-        return static_cast<double>(m_frameTimestamps.size()) / m_fpsWindow;
-    }
+    double getFps() const noexcept { return m_frameRate.fps(); }
+    double getLow1Percent() noexcept { return m_frameRate.lowPercentileFps(0.99); }
+    double getLowPoint1Percent() noexcept { return m_frameRate.lowPercentileFps(0.999); }
 
-    // p = 0.99 pro 1% Low, p = 0.999 pro 0.1% Low
-    double getLowPercentile(double p) const {
-        if (m_frameTimestamps.size() < 3) return 0.0;
-
-        // Výpočet delta časů z historie timestampů
-        m_tmpFrameTimes.clear();
-        m_tmpFrameTimes.reserve(m_frameTimestamps.size() - 1);
-
-        for (size_t i = 1; i < m_frameTimestamps.size(); ++i) {
-            m_tmpFrameTimes.push_back(m_frameTimestamps[i] - m_frameTimestamps[i - 1]);
-        }
-
-        // Seřazení od nejrychlejších po nejpomalejší framy
-        std::sort(m_tmpFrameTimes.begin(), m_tmpFrameTimes.end());
-
-        // Vybereme index odpovídající percentilu (např. 99% nejhoršího času)
-        size_t idx = static_cast<size_t>(p * (m_tmpFrameTimes.size() - 1));
-        double percentileFrameTime = m_tmpFrameTimes[idx];
-
-        return (percentileFrameTime > 0) ? 1.0 / percentileFrameTime : 0.0;
-    }
-
-    double getLow1Percent() const { return getLowPercentile(0.99); }
-    double getLowPoint1Percent() const { return getLowPercentile(0.999); }
+    // nejkratsi snimek = nejvyssi FPS a naopak
+    double getMinFrameTimeFps() const noexcept { return inverse(m_frameRate.minFrameTime()); }
+    double getMaxFrameTimeFps() const noexcept { return inverse(m_frameRate.maxFrameTime()); }
 
     // --- Ostatní Gettery ---
 
@@ -228,7 +172,7 @@ public:
         QueryPerformanceCounter(&m_prev);
         m_accumulator = 0.0;
         m_logicalTime = sinceStart();
-        m_frameTimestamps.clear();
+        m_frameRate.clear();
     }
 
 	double getAccumulator() const
@@ -281,45 +225,9 @@ public:
         }
     }
 
-    double getMinFrameTime() const {
-        if (m_frameTimestamps.size() < 2) return 0.0;
-        double minDelta = (std::numeric_limits<double>::max)(); // zavorky: <windows.h> bez NOMINMAX ma makro max
-        for (size_t i = 1; i < m_frameTimestamps.size(); ++i) {
-            double delta = m_frameTimestamps[i] - m_frameTimestamps[i - 1];
-            if (delta < minDelta) {
-                minDelta = delta;
-            }
-        }
-        // Převod na FPS (pokud je minDelta 0, vrátíme 0, abychom se vyhnuli dělení nulou)
-        return minDelta;
-	}
-
-    double getMinFrameTimeFps() const {
-        double minFrameTime = getMinFrameTime();
-        return (minFrameTime > 0) ? 1.0 / minFrameTime : 0.0;
-	}
-
-    double getMaxFrameTime() const {
-        if (m_frameTimestamps.size() < 2) return 0.0;
-
-        double maxDelta = 0.0;
-        for (size_t i = 1; i < m_frameTimestamps.size(); ++i) {
-            double delta = m_frameTimestamps[i] - m_frameTimestamps[i - 1];
-            if (delta > maxDelta) {
-                maxDelta = delta;
-            }
-        }
-
-        // Převod na FPS (pokud je maxDelta 0, vrátíme 0, abychom se vyhnuli dělení nulou)
-        return maxDelta;
-    }
-
-    double getMaxFrameTimeFps() const {
-        double maxFrameTime = getMaxFrameTime();
-        return (maxFrameTime > 0) ? 1.0 / maxFrameTime : 0.0;
-    }
-
 private:
+
+    static double inverse(double seconds) noexcept { return seconds > 0.0 ? 1.0 / seconds : 0.0; }
 
     // high-res waitable timer pro presny pacing; nullptr (stare Windows nebo
     // GLIB_TIMER_HIGHRES=0) -> fallback na sleep_for ve waitUntilNextStep
@@ -331,7 +239,7 @@ private:
 #endif
     }
 
-    // NSDMI -> inicializuje se ve vsech trech konstruktorech
+    // NSDMI -> inicializuje se ve vsech konstruktorech
     HANDLE m_waitTimer = createHighResTimer();
 
     // Pomocná metoda pro aktualizaci vnitřního času bez ovlivnění FPS historie
@@ -345,7 +253,6 @@ private:
 
     LARGE_INTEGER m_freq;
     LARGE_INTEGER m_prev;
-    LARGE_INTEGER m_start;
     LARGE_INTEGER m_absoluteStart;
 
     double m_fixedDelta;
@@ -356,11 +263,8 @@ private:
     // po fixedDelta krocich; m_prev startuje na m_absoluteStart, takze 0 sedi
     double m_logicalTime = 0.0;
 
-    // FPS data
-    double m_fpsWindow;
-    std::deque<double> m_frameTimestamps;
-    // mutable umožňuje modifikaci tmp pole i v const metodách (pro výpočet percentilu)
-    mutable std::vector<double> m_tmpFrameTimes;
+    // casy poslednich snimku pro FPS
+    FrameRateWindow m_frameRate;
 };
 
 }

@@ -80,29 +80,7 @@ namespace GLibpp::Render {
 
     private:
 
-        // Alokace pri startu: nepovedena alokace je selhani prostredi, ktere
-        // ma rict, co a kde selhalo (CLAUDE.md) - holy std::bad_alloc by do
-        // hlaseni aplikace prinesl jen "bad allocation". DrawList se vraci
-        // jako prvalue (bez kopie i presunu - DrawList nejde kopirovat).
-        static DrawList allocateDrawList(size_t capacity)
-        {
-            try { return DrawList(capacity); }
-            catch (const std::bad_alloc&) {
-                throw std::runtime_error("vykreslovani: draw list pro " + std::to_string(capacity)
-                                         + " commandu se nepodarilo alokovat (drawListCapacity hry)");
-            }
-        }
-
-        static std::unique_ptr<MeshDrawItem[]> allocateArena(size_t capacity)
-        {
-            try { return std::make_unique<MeshDrawItem[]>(capacity); }
-            catch (const std::bad_alloc&) {
-                throw std::runtime_error("vykreslovani: arenu davek pro " + std::to_string(capacity)
-                                         + " instanci se nepodarilo alokovat");
-            }
-        }
-
-        using LogicStateHistory = Core::ZeroAllocStateHistory<Snapshot, kInterpHistoryDepth>;
+        using LogicStateHistory = Core::ZeroAllocStateHistory<std::unique_ptr<Snapshot>, kInterpHistoryDepth>;
 
         Device& device;
 
@@ -123,10 +101,12 @@ namespace GLibpp::Render {
         TargetHandle depthbufferHandle;
         Viewport viewport;
 
-        // poslednich par stavu od logiky (nejnovejsi ma stari 0)
-        LogicStateHistory history;
+        // poslednich par stavu od logiky (nejnovejsi ma stari 0); snimky se s
+        // bufferem logiky jen vymenuji, nic se nekopiruje
+        LogicStateHistory history{ typename LogicStateHistory::FilledBy{}, &createSnapshotAtStart<State> };
 
-        // stav, ktery se kresli; dokud od logiky nic neprislo, vychozi stav hry
+        // slozeny stav, ktery se kresli; dokud od logiky nic neprislo, vychozi
+        // stav hry (rostouci stav se sklada primo ve snimku, SnapshotWorkspace)
         State stateInterpolated{};
 
         uint32_t frameIndex = 0;
@@ -140,21 +120,17 @@ namespace GLibpp::Render {
         // (jednou za beh), a nepovedene zmeny rozmeru obrazu zachyceni
         SubmitState submitState;
 
-        // POZOR na poradi: batchArena se v konstruktoru alokuje podle
-        // drawList.capacity(), proto musi byt drawList deklarovany pred ni.
-        //
-        // command list - plni ho hra (buildDrawList), prehrava se do zarizeni.
-        // Kapacitu urcuje hra (drawListCapacity, nejhorsi pripad jejiho
-        // snimku) jednou v konstruktoru; za behu se nealokuje. Pri preteceni
-        // v Debug zastavi assert, v Release se commandy navic zahodi a step
-        // to jednou nahlasi.
-        DrawList drawList;
+        // Draw list (plni ho hra v buildDrawList) a arena davek. Kapacitu
+        // urcuje hra jednou pri startu; za behu se nealokuje. U rostouciho
+        // stavu slouzi, jen dokud od logiky nic neprislo - pak ma kazdy snimek
+        // vlastni, kterou pripravila logika.
+        std::unique_ptr<DrawStorage> startStorage;
 
-        // arena davky: souvisly run DrawMesh commandu se rozbali do instanci
-        // pro jedno volani backendu. Kapacita = kapacita command listu, takze
-        // se kazdy run vejde cely (delsi by submitDrawList rozdelil do vice
-        // davek). Alokuje se jednou s draw listem, za behu uz ne.
-        std::unique_ptr<MeshDrawItem[]> batchArena;
+        static size_t startCapacity(const Game& game, const State& initial)
+        {
+            if constexpr (isGrowingState<State>) return game.drawListCapacity(initial);
+            else return game.drawListCapacity();
+        }
 
     public:
 
@@ -163,8 +139,9 @@ namespace GLibpp::Render {
         // logicHz je frekvence kroku logiky; casy stavu (LogicSnapshot::tickTime)
         // a cas predavany do step() musi mit spolecny pocatek.
         // Jednou se tu zepta hry na kapacitu draw listu (drawListCapacity)
-        // a alokuje draw list i arenu davek; pozdeji uz nealokuje nic.
-        // Kdyz se alokace nepovede, vyhodi std::runtime_error s kapacitou
+        // a alokuje draw list, arenu davek a historii stavu; pozdeji uz
+        // nealokuje nic.
+        // Kdyz se alokace nepovede, vyhodi std::runtime_error s popisem
         // (selhani prostredi pri startu, viz CLAUDE.md).
         FramePipeline(Device& device, Assets::ResourceManager& resources, const Game& game,
                       SnapshotBuffer& logicStates, double logicHz, uint32_t width, uint32_t height)
@@ -174,10 +151,9 @@ namespace GLibpp::Render {
             , logicStates(logicStates)
             , fixedDelta(1.0 / logicHz)
             , viewport{ 0, 0, width, height }
-            , drawList(allocateDrawList(game.drawListCapacity()))
-            , batchArena(allocateArena(drawList.capacity()))
+            , startStorage(DrawStorage::createAtStart(startCapacity(game, stateInterpolated)))
         {
-            assert(drawList.capacity() > 0 && "hra musi mit drawListCapacity() aspon 1");
+            assert(startStorage->list.capacity() > 0 && "hra musi mit drawListCapacity() aspon 1");
 
             framebufferHandle = device.targetCreate(RenderTargetDescriptor::FramebufferRGBA32bit(width, height));
             depthbufferHandle = device.targetCreate(RenderTargetDescriptor::Depthbuffer32F(width, height));
@@ -262,6 +238,8 @@ namespace GLibpp::Render {
         //     stavem presne nejnovejsi, pred nejstarsim presne nejstarsi.
         //     Michaji se jen stavy, ktere skutecne prisly; jediny stav se
         //     pouzije tak, jak je, a bez stavu se kresli vychozi stav hry.
+        //     Rostouci stav (LogicSnapshot.h) se sklada pres SlerpInto primo v
+        //     novejsim snimku a kresli se s draw listem, ktery ten snimek nese.
         //  3. Hra ze stavu postavi draw list (dostane prazdny seznam a
         //     frameInfo()) a ten se prehraje do zarizeni. Commandy nad
         //     kapacitu (drawListCapacity hry) jsou chyba hry: v Debug
@@ -280,41 +258,52 @@ namespace GLibpp::Render {
 
             if (logicStates.update_reader())
             {
-                // z triple bufferu posledni neprecteny stav; nejstarsi z historie vypadne
-                history.advance_and_load_current(logicStates.get_read_buffer());
+                // z triple bufferu posledni neprecteny stav; nejstarsi z
+                // historie vypadne a vrati se logice k prepsani
+                logicStates.takeInto(history.advance_and_get_current());
             }
 
             const double visualTime = now - fixedDelta * kInterpDelayTicks;
+
+            const State* drawn = &stateInterpolated;
+            DrawStorage* storage = startStorage.get();
 
             if (history.size() > 0)
             {
                 const Render::SnapshotPair pick = Render::selectSnapshotPair(
                     history,
-                    [](const Snapshot& s) { return s.tickTime; },
+                    [](const std::unique_ptr<Snapshot>& s) { return s->tickTime; },
                     visualTime);
 
                 info.alphaRaw = pick.alphaRaw;
 
-                const Snapshot& older = history.get(pick.olderAge);
-                const Snapshot& newer = history.get(pick.newerAge);
+                const Snapshot& older = *history.get(pick.olderAge);
+                Snapshot& newer = *history.get(pick.newerAge);   // snimky v historii patri tomuhle vlaknu, smi do nich psat
 
-                if (pick.olderAge == pick.newerAge)
+                // interpolaci dodava typ stavu (skryty friend, ADL); jediny
+                // stav v historii se kresli tak, jak je
+                const bool single = pick.olderAge == pick.newerAge;
+                if constexpr (isGrowingState<State>)
                 {
-                    // jediny stav v historii - neni co interpolovat
-                    stateInterpolated = newer.state;
+                    if (single) drawn = &newer.state;
+                    else {
+                        SlerpInto(newer.work.blended, older.state, newer.state, static_cast<float>(pick.alpha));
+                        drawn = &newer.work.blended;
+                    }
+                    // slozeny stav ma tolik objektu co novejsi z dvojice
+                    storage = newer.work.draw.get();
                 }
-                else
-                {
-                    // interpolaci dodava typ stavu (skryty friend, ADL)
-                    stateInterpolated = Slerp(older.state, newer.state, static_cast<float>(pick.alpha));
-                }
+                else if (single) drawn = &newer.state;
+                else stateInterpolated = Slerp(older.state, newer.state, static_cast<float>(pick.alpha));
             }
+
+            DrawList& drawList = storage->list;
 
             auto ctx = device.createContext();
             ctx.frameIndex = info.frameIndex;
 
             drawList.reset();
-            game.buildDrawList(drawList, stateInterpolated, frameInfo());
+            game.buildDrawList(drawList, *drawn, frameInfo());
 
             // hra emitovala vic, nez se vejde: v Debug uz to zastavil assert,
             // v Release se prehraje, co se veslo, a nahlasi se to jednou za beh
@@ -330,7 +319,7 @@ namespace GLibpp::Render {
             // prehrani vcetne slucovani souvislych useku DrawMesh do davek
             // (DrawListSubmit.h, kontrakt je u deklarace)
             Render::submitDrawList(device, ctx, drawList.begin(), drawList.end(),
-                                   resources, batchArena.get(), drawList.capacity(), submitState);
+                                   resources, storage->arena.get(), drawList.capacity(), submitState);
 
             return info;
         }

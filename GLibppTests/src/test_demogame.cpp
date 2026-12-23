@@ -123,7 +123,7 @@ namespace {
         check(!Render::DrawListSource<GameOf<NoSlerpState>>,
             "typ hry: stav bez interpolace Slerp nevyhovuje");
         check(!Render::DrawListSource<GameOf<HeapState>>,
-            "typ hry: stav, ktery neni trivialne kopirovatelny, nevyhovuje");
+            "typ hry: stav s haldou, ktery ma jen Slerp a pevnou kapacitu, nevyhovuje");
         check(!Render::DrawListSource<GameOf<NoDefaultState>>,
             "typ hry: stav bez vychoziho konstruktoru nevyhovuje");
         check(!Render::DrawListSource<GameOf<NoAssignState>>,

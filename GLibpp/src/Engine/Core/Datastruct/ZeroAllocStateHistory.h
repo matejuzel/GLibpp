@@ -8,7 +8,7 @@ namespace GLibpp::Core {
 // Ring poslednich N stavu (bez alokaci) - historie pro snapshot interpolaci.
 // N = 2 je klasicky prev/curr par; vetsi N umoznuje vybrat par stavu, ktery
 // cilovy (vizualni) cas skutecne obklopuje, i kdyz se render drzi vic nez
-// jeden tick za simulaci (viz kInterpDelayTicks v Rendereru).
+// jeden tick za simulaci (viz kInterpDelayTicks ve FramePipeline).
 //
 // Vsech N slotu existuje od zacatku a nese vychozi hodnotu (nebo hodnotu z
 // konstruktoru); get() je proto platne pro kazde stari < N. Kolik stavu do
@@ -28,6 +28,13 @@ public:
 
     explicit ZeroAllocStateHistory(const T& initial_value) {
         for (size_t i = 0; i < N; ++i) history[i] = initial_value;
+    }
+
+    // Totez s hodnotami z make() - pro T, ktere jde jen presouvat (unique_ptr).
+    struct FilledBy {};
+    template <typename Make>
+    ZeroAllocStateHistory(FilledBy, Make&& make) {
+        for (size_t i = 0; i < N; ++i) history[i] = make();
     }
 
     // Zakážeme kopírování/přesouvání držáku historie

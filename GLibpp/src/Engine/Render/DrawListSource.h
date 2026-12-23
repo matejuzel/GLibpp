@@ -27,24 +27,45 @@ namespace GLibpp::Render {
     //
     //   Game::State
     //     Stav sveta, ktery logika publikuje (Render::LogicSnapshot<State>).
-    //     Trivialne kopirovatelny, priraditelny a s vychozim konstruktorem;
-    //     vychozi stav se kresli, dokud od logiky zadny neprisel. Mezi dvema stavy se
-    //     interpoluje nekvalifikovanym volanim Slerp(starsi, novejsi, t) s
-    //     t v <0, 1> - skryty friend typu State (konvence interpolace enginu,
-    //     viz Vec4.h).
+    //     Kopirovatelny a s vychozim konstruktorem; vychozi stav se kresli,
+    //     dokud od logiky zadny neprisel. Je bud pevny, nebo rostouci - o tom,
+    //     ktery to je, rozhoduje std::is_trivially_copyable:
     //
-    //   size_t drawListCapacity() const
-    //     Nejvetsi pocet commandu jednoho snimku, aspon 1. Typ navratu je
-    //     presne size_t, aby se chybny vypocet v int nezmenil potichu v obri
-    //     cislo. Vola se PRAVE JEDNOU, na render vlakne pri vytvareni kroku
-    //     snimku (FramePipeline), tedy az po setup hry - smi proto zaviset i
-    //     na nastaveni, ktere hra dostala za behu (demo: meritko sveta).
-    //     Podle ni se jednou alokuje draw list i pracovni pole pro davky;
-    //     za behu se kapacita nemeni.
-    //     Command nad kapacitu je chyba hry: v Debug assert, v Release se
-    //     zahodi a prvni takovy snimek se nahlasi (Core::Log). Kapacita 0 je
-    //     tataz chyba: v Debug assert uz pri vzniku kroku snimku, v Release
-    //     se zahodi vsechno a ohlasi se to jako preteceni.
+    //   PEVNY stav (trivialne kopirovatelny) - pocet objektu se nemeni:
+    //
+    //     State Slerp(const State& a, const State& b, float t)
+    //       Stav mezi starsim a a novejsim b, t v <0, 1>. Skryty friend typu
+    //       State, vola se nekvalifikovane (konvence interpolace, viz Vec4.h).
+    //
+    //     size_t drawListCapacity() const
+    //       Nejvetsi pocet commandu jednoho snimku, aspon 1. Typ navratu je
+    //       presne size_t, aby se chybny vypocet v int nezmenil potichu v obri
+    //       cislo. Vola se PRAVE JEDNOU, na render vlakne pri vytvareni kroku
+    //       snimku (FramePipeline), tedy az po setup hry - smi zaviset i na
+    //       nastaveni, ktere hra dostala za behu (demo: meritko sveta).
+    //
+    //   ROSTOUCI stav (napr. se std::vector) - objekty za behu pribyvaji a
+    //   mizi (backlog Engine-18). Vsechno zvetsovani pameti dela logika, kdyz
+    //   stav publikuje; vykreslovani nealokuje ani neuvolnuje nic:
+    //
+    //     void SlerpInto(State& out, const State& a, const State& b, float t)
+    //       Totez co Slerp, ale do hotoveho mista. out UZ JE kopii b (interpolovana
+    //       pole v nem mohou byt z drivejsiho volani se stejnym b), staci tedy
+    //       prepsat vsechno, co se interpoluje. Nesmi menit velikost poli v
+    //       out ani vytvaret docasny State - obojim by alokovala na render
+    //       vlakne. a a b mohou mit ruzny pocet objektu a tentyz objekt muze
+    //       lezet na jinem indexu: hra je musi parovat sama, typicky podle
+    //       cisla objektu; objekt, ktery v a neni, zustane jako v b.
+    //
+    //     size_t drawListCapacity(const State& state) const
+    //       Nejvetsi pocet commandu snimku kresleneho ze stavu state (nebo
+    //       slozeneho pres SlerpInto s b == state), aspon 1. Vola se na vlakne
+    //       logiky pri kazdem publikovani a jednou pri vytvareni kroku snimku.
+    //
+    //   Command nad kapacitu je chyba hry: v Debug assert, v Release se
+    //   zahodi a prvni takovy snimek se nahlasi (Core::Log). Kapacita 0 je
+    //   tataz chyba: v Debug assert, v Release se zahodi vsechno a ohlasi se
+    //   to jako preteceni.
     //
     //   void buildDrawList(DrawList& out, const State& state,
     //                      const FrameInfo& frame) const
@@ -62,19 +83,34 @@ namespace GLibpp::Render {
     // Objekt hry predany Rendereru musi prezit Renderer a po startu render
     // vlakna se nesmi menit.
     template <typename Game>
-    concept DrawListSource =
+    concept FixedStateSource =
         std::is_trivially_copyable_v<typename Game::State>
-        && std::default_initializable<typename Game::State>
+        && requires(const Game& game, const typename Game::State& state, float t)
+        {
+            { game.drawListCapacity() } -> std::same_as<size_t>;
+            { Slerp(state, state, t) } -> std::convertible_to<typename Game::State>;
+        };
+
+    template <typename Game>
+    concept GrowingStateSource =
+        !std::is_trivially_copyable_v<typename Game::State>
+        && requires(const Game& game, typename Game::State& out, const typename Game::State& state, float t)
+        {
+            { game.drawListCapacity(state) } -> std::same_as<size_t>;
+            { SlerpInto(out, state, state, t) } -> std::same_as<void>;
+        };
+
+    template <typename Game>
+    concept DrawListSource =
+        std::default_initializable<typename Game::State>
         && std::copyable<typename Game::State>
+        && (FixedStateSource<Game> || GrowingStateSource<Game>)
         && requires(const Game& game,
                     DrawList& out,
                     const typename Game::State& state,
-                    const FrameInfo& frame,
-                    float t)
+                    const FrameInfo& frame)
         {
-            { game.drawListCapacity() } -> std::same_as<size_t>;
             { game.buildDrawList(out, state, frame) } -> std::same_as<void>;
-            { Slerp(state, state, t) } -> std::convertible_to<typename Game::State>;
         };
 
 }

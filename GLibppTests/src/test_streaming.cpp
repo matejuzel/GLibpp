@@ -21,37 +21,12 @@
 #include "MeshFactory.h"
 #include "FragmentShaderId.h"
 
+#include "HeapOps.h"
 #include "TestRunner.h"
 
 using GLibppTests::check;
+using GLibppTests::HeapOpsScope;
 
-// ---- pocitadlo operaci haldy na tomto vlakne (Chyba-23) ----
-// Nahrada globalniho operator new / delete pro cely testovaci exe: pocita
-// alokace i uvolneni na vlakne, ktere si pocitani zapnulo (HeapOpsScope).
-// Pole new[] / delete[] i sized delete jdou ve vychozi implementaci sem.
-namespace {
-    thread_local bool tCountHeap = false;
-    thread_local long tHeapOps = 0;
-
-    struct HeapOpsScope {
-        HeapOpsScope() { tHeapOps = 0; tCountHeap = true; }
-        ~HeapOpsScope() { tCountHeap = false; }
-        long ops() const { return tHeapOps; }
-    };
-}
-
-void* operator new(size_t n)
-{
-    if (tCountHeap) ++tHeapOps;
-    if (void* p = std::malloc(n ? n : 1)) return p;
-    throw std::bad_alloc();
-}
-
-void operator delete(void* p) noexcept
-{
-    if (p && tCountHeap) ++tHeapOps;
-    std::free(p);
-}
 namespace Assets = GLibpp::Assets;
 namespace Core = GLibpp::Core;
 namespace Render = GLibpp::Render;
