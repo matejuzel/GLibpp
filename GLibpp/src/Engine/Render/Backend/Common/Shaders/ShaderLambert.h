@@ -16,10 +16,9 @@ namespace GLibpp::Render {
     // osvetleni pak na kamere nezavisi (backlog Funkce-17). Plocha natocena
     // licem ke svetlu je plne osvetlena, plocha odvracena dostane jen ambient.
     //
-    // Normala je zatim per trojuhelnik, takze cela prace probehne v setup()
-    // a shade() vraci konstantu - per-pixel cena je stejna jako u ShaderSolid.
-    // Az MeshData dostane per-vertex normaly, vznikne SmoothLambert, ktery presune
-    // vyhodnoceni do shade() nad interpolovanou normalou.
+    // Normala je per trojuhelnik, takze cela prace probehne v setup() a
+    // shade() vraci konstantu - per-pixel cena je stejna jako u ShaderSolid.
+    // Pro obla telesa je ShaderSmoothLambert (normala interpolovana na pixel).
     struct ShaderLambert {
 
         // Pozn.: L je smer KE svetlu, ne smer, kterym svetlo leti. Drive tu

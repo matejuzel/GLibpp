@@ -57,7 +57,7 @@ namespace GLibppTests {
             c.worldScale = 3; c.terrainSeed = 12345u; c.terrainAmplitude = 2.5f; c.terrainUvRepeat = 8.0f;
             c.fovDeg = 60.5f; c.nearZ = 0.125f; c.farZ = 300.0f;
             c.clearGray = 0.75f;
-            c.panelShader = Id::Lambert; c.capturePanelShader = Id::UvDebug;
+            c.panelShader = Id::SmoothLambert; c.capturePanelShader = Id::UvDebug;
             c.cudaDiagnostics = false; c.interpClampLog = false; c.triangleStats = true;
             c.telemetry = true; c.telemetrySpikeMs = 40.0f; c.telemetryCsv = "work/telemetrie.csv";
             c.wheelEnabled = true; c.wheelLog = true;

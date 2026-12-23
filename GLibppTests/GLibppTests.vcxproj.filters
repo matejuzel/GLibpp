@@ -35,6 +35,9 @@
     <ClCompile Include="src\test_static_set.cpp">
       <Filter>Zdrojové soubory</Filter>
     </ClCompile>
+    <ClCompile Include="src\test_vertex_shader.cpp">
+      <Filter>Zdrojové soubory</Filter>
+    </ClCompile>
     <ClCompile Include="src\test_framepipeline.cpp">
       <Filter>Zdrojové soubory</Filter>
     </ClCompile>

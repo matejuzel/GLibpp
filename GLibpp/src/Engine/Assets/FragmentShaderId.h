@@ -23,7 +23,15 @@ namespace GLibpp::Assets {
         TexturedBilinear, // bilinearni filtr urovne 0 (4 tapy)
         TexturedAniso,    // anizotropni filtr: vyber RIP-map urovne + bilinearne
         TexturedLit,      // anizotropni filtr NASOBENY Lambertem (zem/teren)
+        SmoothLambert,    // Lambert nad normalou interpolovanou mezi vrcholy (obla telesa)
         Count     // pocet - neni to shader
     };
+
+    // Cte shader normaly vrcholu (MeshData::normals)? Backend je jinak
+    // netransformuje.
+    constexpr bool usesVertexNormals(FragmentShaderId id) noexcept
+    {
+        return id == FragmentShaderId::SmoothLambert;
+    }
 
 }

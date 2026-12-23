@@ -26,6 +26,7 @@ namespace GLibpp::Render {
         // device big arrays (flushnuta kopie stagingu)
         CudaBuffer<float> dPositions;    // 4 floaty na vrchol (Vec4 layout)
         CudaBuffer<float> dUVs;          // 2 floaty na vrchol
+        CudaBuffer<float> dNormals;      // 3 floaty na vrchol, jen meshe s normalami
         CudaBuffer<uint32_t> dIndices;   // mesh-lokalni indexy
 
         // rezidence textur: ShaderResource target; RIP urovne na GPU jen

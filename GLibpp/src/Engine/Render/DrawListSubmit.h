@@ -22,7 +22,7 @@ namespace GLibpp::Render {
     // Co slibuje:
     //  - Commandy se provadeji v poradi, v jakem jsou v seznamu. Stavove
     //    commandy (SetView, SetProjection, SetViewport, SetFramebuffer,
-    //    SetDepthbuffer, SetDebugTint, SetLight) meni stav pruchodu; kazde
+    //    SetDepthbuffer, SetDebugTint, SetLight, SetEarthCurvature) meni stav pruchodu; kazde
     //    kresleni a kazdy Clear vidi presne ten, ktery byl nastaven pred nim.
     //  - Kazdy DrawMesh s platnou instanci se vykresli prave jednou, s
     //    transformaci world * localTransform, s odstinem sve instance a s
@@ -31,9 +31,10 @@ namespace GLibpp::Render {
     //    instance, jejiz obalka meshe (ResourceManager::meshBounds) lezi po
     //    teto transformaci CELA mimo pohledove teleso aktualni projekce a
     //    pohledu (Geometry::boundsOutsideClip, backlog Funkce-16): ta se
-    //    preskoci, zarizeni ji vubec nedostane. Plati pro plnene i dratene
+    //    preskoci, zarizeni ji vubec nedostane. Kdyz vertex shader materialu
+    //    vrcholy posouva, pocita se s obalkou zvetsenou o ten posun. Plati pro plnene i dratene
     //    modely; mesh bez obalky (prazdny, dynamicky) se neodrezava nikdy.
-    //    Cena: 8 rohu obalky na instanci (nasobeni maticemi), zadna alokace.
+    //    Cena: 8 rohu obalky na instanci (se zakrivenim 16) (nasobeni maticemi), zadna alokace.
     //    DrawMesh bez meshe (MESH_HANDLE_INVALID) se tise preskoci
     //    (prvni snimky kresli vychozi stav hry).
     //  - Slucovani do davek: souvisly usek DrawMesh commandu se STEJNYM meshem
@@ -254,6 +255,49 @@ namespace GLibpp::Render {
                 }
             }
 
+            // Je objekt cely mimo pohled? Pripravi se jednou na usek se stejnym
+            // materialem. Vertex shader, ktery vrcholy posouva, tu MUSI mit
+            // sve pravidlo; bez nej se neodrezava nic.
+            struct Culling {
+                enum class Rule { Plain, Curved, Never };
+                Mtx4 view;             // jen pro Curved
+                Mtx4 viewProjection;
+                Geometry::EarthCurvature earth;
+                Rule rule;
+
+                Culling(const Ctx& ctx, Assets::VertexShaderId shader)
+                    : viewProjection(ctx.getViewProjection()), rule(ruleOf(ctx, shader))
+                {
+                    if (rule != Rule::Curved) return;
+                    view = ctx.getModelView(Mtx4::Identity());
+                    earth = ctx.earthCurvature();
+                }
+
+                static Rule ruleOf(const Ctx& ctx, Assets::VertexShaderId shader) noexcept
+                {
+                    switch (shader) {
+                    case Assets::VertexShaderId::Transform:      return Rule::Plain;
+                    case Assets::VertexShaderId::EarthCurvature: return ctx.earthBend == 0.0f ? Rule::Plain : Rule::Curved;
+                    default:                                     return Rule::Never;
+                    }
+                }
+
+                bool outside(const Mtx4& model, const Geometry::MeshBounds& bounds) const
+                {
+                    if (rule == Rule::Plain) [[likely]] return Geometry::boundsOutsideClip(viewProjection * model, bounds);
+                    if (rule == Rule::Never) return false;
+                    return Geometry::boundsOutsideClip(viewProjection * model, view * model, bounds, earth);
+                }
+
+                // totez pro obalku uz ve svetovych souradnicich
+                bool outsideWorld(const Geometry::MeshBounds& bounds) const
+                {
+                    if (rule == Rule::Plain) [[likely]] return Geometry::boundsOutsideClip(viewProjection, bounds);
+                    if (rule == Rule::Never) return false;
+                    return Geometry::boundsOutsideClip(viewProjection, view, bounds, earth);
+                }
+            };
+
             // Slouci co nejdelsi usek DrawMesh commandu se shodnym klicem davky do
             // jednoho volani backendu; vraci prvni command ZA zpracovanym usekem.
             //
@@ -266,9 +310,9 @@ namespace GLibpp::Render {
                 if (!checkDrawable(head)) [[unlikely]] return first + 1;
 
                 const Geometry::MeshBounds& bounds = resources.meshBounds(head.mesh);
-                const Mtx4 viewProjection = ctx.getViewProjection();
                 const Assets::Material& material = resources.materialGet(head.material);
                 bindMaterial(material);
+                const Culling culling(ctx, material.vertexShader);
 
                 // Davkuje se jen tam, kde je poradi uvnitr davky nepodstatne: vyplnene
                 // trojuhelniky s bindnutou hloubkou (o viditelnosti rozhoduje depth
@@ -276,7 +320,7 @@ namespace GLibpp::Render {
                 // "posledni emit vyhrava" - takovy draw proto jde sam.
                 if (material.wireframe || ctx.depthbufferHandle == TARGET_INVALID || batchArenaCapacity == 0)
                 {
-                    if (!Geometry::boundsOutsideClip(viewProjection * head.model, bounds))   // jinak mimo pohled
+                    if (!culling.outside(head.model, bounds))   // jinak mimo pohled
                         device.drawMesh(ctx, head.mesh, head.model, head.color, material.wireframe);
                     return first + 1;
                 }
@@ -289,7 +333,7 @@ namespace GLibpp::Render {
                     const Cmd::DrawMeshPayload& draw = it->drawMesh;
                     if (!(draw.mesh == head.mesh) || !(draw.material == head.material)) break;
 
-                    if (Geometry::boundsOutsideClip(viewProjection * draw.model, bounds)) continue;   // mimo pohled
+                    if (culling.outside(draw.model, bounds)) continue;   // mimo pohled
                     batchArena[count++] = { draw.model, draw.color };
                 }
 
@@ -311,10 +355,13 @@ namespace GLibpp::Render {
             // materialu overila registrace sady.
             void submitStaticSet(const Assets::StaticSet& set)
             {
-                const Mtx4 viewProjection = ctx.getViewProjection();
+                // V bunce mohou byt objekty s ruznymi vertex shadery. Zvetsena
+                // obalka zakriveni obsahuje i tu puvodni, takze staci jedna; dalsi
+                // vertex shader, ktery posouva, ji bude muset zvetsit taky.
+                const Culling cells(ctx, Assets::VertexShaderId::EarthCurvature);
                 bool visible[Assets::StaticSet::kMaxCells];
                 for (size_t c = 0; c < set.cells.size(); ++c)
-                    visible[c] = !Geometry::boundsOutsideClip(viewProjection, set.cells[c]);
+                    visible[c] = !cells.outsideWorld(set.cells[c]);
 
                 const bool ownArena = state.staticArenaCapacity > batchArenaCapacity;
                 MeshDrawItem* const arena = ownArena ? state.staticArena.get() : batchArena;
@@ -330,6 +377,7 @@ namespace GLibpp::Render {
                     const Geometry::MeshBounds& bounds = resources.meshBounds(run.mesh);
                     const Assets::Material& material = resources.materialGet(run.material);
                     bindMaterial(material);
+                    const Culling culling(ctx, material.vertexShader);
                     // kdy se nesmi davkovat: viz submitMeshRun
                     const bool single = material.wireframe || ctx.depthbufferHandle == TARGET_INVALID || arenaCapacity == 0;
 
@@ -340,7 +388,7 @@ namespace GLibpp::Render {
                         const Assets::StaticSet::Item* item = set.items.data() + parts[p].first;
                         for (const Assets::StaticSet::Item* const end = item + parts[p].count; item != end; ++item)
                         {
-                            if (Geometry::boundsOutsideClip(viewProjection * item->model, bounds)) continue;
+                            if (culling.outside(item->model, bounds)) continue;
                             if (single) { device.drawMesh(ctx, run.mesh, item->model, item->color, material.wireframe); continue; }
                             if (count == arenaCapacity) { sendBatch(run.mesh, arena, count); count = 0; }
                             arena[count++] = { item->model, item->color };
@@ -378,6 +426,7 @@ namespace GLibpp::Render {
                     t = resources.textureFallback(t);
 
                 ctx.fragmentShader = material.shader;
+                ctx.vertexShader = material.vertexShader;
                 ctx.texture = t;
                 ctx.textureTint = debugTint ? resources.textureDebugTint(t) : 0xFFFFFFFFu;
             }
@@ -526,6 +575,11 @@ namespace GLibpp::Render {
                 r.ctx.lightAmbient = a >= 0.0f ? (a <= 1.0f ? a : 1.0f) : 0.0f;   // orez 0..1, NaN -> 0
             }
 
+            static void execSetEarthCurvature(DrawListReplay& r, const Cmd& c)
+            {
+                r.ctx.earthBend = c.earth.bend;
+            }
+
             static void execDrawStatic(DrawListReplay& r, const Cmd& c)
             {
                 const Assets::StaticSetHandle set = c.staticSet.set;
@@ -550,6 +604,7 @@ namespace GLibpp::Render {
                 &DrawListReplay::execCopyDepthGray,
                 &DrawListReplay::execSetLight,
                 &DrawListReplay::execDrawStatic,
+                &DrawListReplay::execSetEarthCurvature,
             };
             static_assert(std::size(kDispatch) == static_cast<size_t>(Cmd::Kind::Count),
                 "dispatch tabulka musi pokryvat vsechny druhy commandu");

@@ -41,6 +41,11 @@
 //   L                  ladici pohled kvality textur zapnout / vypnout: cim
 //                      kvalitnejsi textura se opravdu kresli, tim cervenejsi
 //                      (4 m/px skoro beze zmeny ... 0,25 m/px nejsytejsi)
+//   K                  zakriveni Zeme s lomem svetla ve vzduchu zapnout / vypnout
+//                      (vychozi zapnuto): 30 km daleko klesne teren o 61 m
+//   N / M              lom svetla (koeficient refrakce, vychozi 0,13) mensi /
+//                      vetsi v rozsahu 0..1: stisk o 0,01, drzeni dele nez
+//                      0,3 s plynule (0,2 za sekundu); hodnota se vypise do konzole
 //   num 4 / num 6      cas rucne zpet / dopredu (stisk 10 min, drzeni dele nez
 //                      0,3 s 2 h za sekundu) - zaroven cas zastavi, T ho zase pusti; bez
 //                      NumLocku posilaji num 4/6 kody sipek, proto i <- / ->
@@ -66,6 +71,8 @@
 //   - streamovani textur (Streaming-12): mista textureRegisterStreamed s
 //     retezem nahradnich textur, step.textures.load / release; na
 //     pripravenost se hra nepta
+//   - vertex shader EarthCurvature v materialu a DrawList::setEarthCurvature
+//     (zakriveni Zeme, Funkce-22)
 //   - odrezani kusu mimo pohled: dela engine podle obalky meshe (Funkce-16)
 //   - argumenty v UTF-8 (Platform::commandLineArgumentsUtf8) a otevirani
 //     souboru s cestou v UTF-8 (Core::pathFromUtf8, Chyba-11)
@@ -196,6 +203,9 @@ namespace {
 
         // ladici pohled kvality textur (klavesa L)
         bool qualityView = false;
+        bool earthCurved = true;    // zakriveni Zeme (K)
+        float refraction = Render::DrawList::kStandardRefraction;   // lom svetla (N, M)
+        float refractionKeyHeld = 0.0f;
 
         friend FlightState Slerp(const FlightState& a, const FlightState& b, float t)
         {
@@ -205,6 +215,7 @@ namespace {
             r.yaw = a.yaw + (b.yaw - a.yaw) * t;
             r.pitch = a.pitch + (b.pitch - a.pitch) * t;
             r.timeHours = a.timeHours + (b.timeHours - a.timeHours) * double(t);
+            r.refraction = a.refraction + (b.refraction - a.refraction) * t;
             // nearMask zustava z b (r = b)
             return r;
         }
@@ -364,7 +375,7 @@ namespace {
         // --lod-debug: ladici pohled kvality textur zapnuty od startu
         bool lodDebugAtStart = false;
 
-        // ramec snimku (8 prikazu vcetne svetla, s rezervou 16) + na kazdy kus
+        // ramec snimku (9 prikazu vcetne svetla a zakriveni, s rezervou 16) + na kazdy kus
         // mesh
         size_t drawListCapacity() const { return 16 + blocks.size(); }
 
@@ -434,7 +445,8 @@ namespace {
                 // material kusu ukazuje na nejlepsi texturu, kterou kus ma:
                 // dokud neni v zarizeni, kresli engine sam nahradni z retezu
                 const Assets::MaterialHandle material =
-                    context.resources.materialRegister({ Assets::FragmentShaderId::TexturedLit, best });
+                    context.resources.materialRegister({ .shader = Assets::FragmentShaderId::TexturedLit, .texture = best,
+                                                         .vertexShader = Assets::VertexShaderId::EarthCurvature });
                 b.instance = loadLevel(name, b, material);
                 // vzdalena uroven: tytez kusy (jmena), stejny material i UV 0..1
                 if (!farDir.empty()) b.instanceFar = loadLevel(farDir + "/" + name, b, material);
@@ -548,6 +560,26 @@ namespace {
             if (keys.wasPressed(Input::KeyMap::KEY_T)) s.timePaused = !s.timePaused;
             if (keys.wasPressed(Input::KeyMap::KEY_L))
                 s.qualityView = !s.qualityView;
+            if (keys.wasPressed(Input::KeyMap::KEY_K)) s.earthCurved = !s.earthCurved;
+
+            // lom svetla; vypise se az po pusteni klavesy, ne kazdy krok
+            bool refractionKeyDown = false;
+            for (const auto& [key, sign] : { std::pair{ Input::KeyMap::KEY_N, -1.0f }, std::pair{ Input::KeyMap::KEY_M, 1.0f } }) {
+                if (keys.wasPressed(key)) {
+                    s.refraction += sign * 0.01f;
+                    s.refractionKeyHeld = 0.0f;
+                }
+                else if (keys.isDown(key) && s.refractionKeyHeld >= kHoldDelay) {
+                    s.refraction += sign * 0.2f * step.dt;
+                }
+                s.refraction = std::clamp(s.refraction, 0.0f, 1.0f);
+                refractionKeyDown = refractionKeyDown || keys.isDown(key);
+                if (keys.wasReleased(key))
+                    Core::Log::info("Tatry: lom svetla %.2f - na 50 km klesne teren o %.0f m%s", double(s.refraction),
+                        (1.0 - double(s.refraction)) * 50000.0 * 50000.0 / (2.0 * double(Render::DrawList::kEarthRadiusMeters)),
+                        s.earthCurved ? "" : " (zakriveni je vypnute, K)");
+            }
+            s.refractionKeyHeld = refractionKeyDown ? s.refractionKeyHeld + step.dt : 0.0f;
 
             // rucni posun casu: zaroven cas zastavi
             const double before = s.timeHours;
@@ -649,6 +681,8 @@ namespace {
             out.setDebugTint(s.qualityView);
             // slunce pod obzorem sviti zespodu - teren pak dostane jen ambient (noc)
             out.setLight(sunDirection(sun), ambientLight(Math::rad2deg(sun.elevation)));
+
+            if (s.earthCurved) out.setEarthCurvature(Render::DrawList::kEarthRadiusMeters, s.refraction);   // svet je v metrech
 
             const Mtx4 world = Mtx4::Identity();
             for (size_t i = 0; i < blocks.size(); ++i) {

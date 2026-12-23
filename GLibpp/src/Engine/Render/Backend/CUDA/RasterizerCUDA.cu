@@ -27,6 +27,10 @@
 #include "ShaderTexturedBilinear.h"
 #include "ShaderTexturedAniso.h"
 #include "ShaderTexturedLit.h"
+#include "ShaderSmoothLambert.h"
+#include "VertexShaderId.h"
+#include "VertexTransform.h"
+#include "VertexEarthCurvature.h"
 
 #include <cuda_runtime.h>
 #include <device_launch_parameters.h>
@@ -67,19 +71,6 @@ namespace GLibpp::Render {
             return __fmaf_rn(dady, dy, __fmaf_rn(dadx, dx, a0));
         }
 
-        // nasobeni radkovou matici (konvence Mtx4: M*v = radky . v).
-        // Matice se cte z tabulky vykresleni v device pameti (DrawEntryCUDA) -
-        // vlakna tehoz radku ctou tychz 16 floatu (broadcast z cache).
-        __device__ __forceinline__ void mulMat4Vec4(const float* __restrict__ m,
-            float x, float y, float z, float w,
-            float& ox, float& oy, float& oz, float& ow)
-        {
-            ox = m[0] * x + m[1] * y + m[2] * z + m[3] * w;
-            oy = m[4] * x + m[5] * y + m[6] * z + m[7] * w;
-            oz = m[8] * x + m[9] * y + m[10] * z + m[11] * w;
-            ow = m[12] * x + m[13] * y + m[14] * z + m[15] * w;
-        }
-
         // ---- 1) vertex transform (zrcadli krok 3 v GeometryPipelineDIB::transformVertices) ----
 
         // Radek tabulky, do ktereho patri prvek `index` davky: posledni radek,
@@ -110,11 +101,15 @@ namespace GLibpp::Render {
             float* viewPos;           // out: 3 floaty/vrchol
             float* invW;              // out: 1/w
             float* clipPos;           // out: 4 floaty/vrchol (clip space, vstup clipperu)
+            float* viewNormal;        // out: 3 floaty/vrchol; nullptr = davka bez normal
             uint8_t* outcode;         // out: poloha vuci frustumu (viz clipOutcode; 7 bitu)
         };
 
         // Vlakno = vrchol davky gv (index do scratche). Radek tabulky najde
         // binarnim vyhledanim, mesh-lokalni vrchol je gv - vertexBase.
+        // Matice se ctou z tabulky v device pameti - vlakna tehoz radku ctou
+        // tytez floaty (broadcast z cache).
+        template <VertexShader Shader>
         __global__ void kVertexTransform(VertexParams p)
         {
             const uint32_t gv = blockIdx.x * blockDim.x + threadIdx.x;   // index do scratche
@@ -123,13 +118,11 @@ namespace GLibpp::Render {
             const DrawEntryCUDA& I = p.entries[findEntry<true>(p.entries, p.entryCount, gv)];
             const uint32_t vi = gv - I.vertexBase;
 
-            const float x = I.positions[4 * vi];
-            const float y = I.positions[4 * vi + 1];
-            const float z = I.positions[4 * vi + 2];
-            const float w = I.positions[4 * vi + 3];
-
-            float vx, vy, vz, vw;
-            mulMat4Vec4(I.mvp, x, y, z, w, vx, vy, vz, vw);
+            const VertexUniforms uni{ I.mvp, I.mv, &I.earth };
+            const VertexPosition out = Shader::position(
+                VertexInput{ I.positions[4 * vi], I.positions[4 * vi + 1], I.positions[4 * vi + 2], I.positions[4 * vi + 3] }, uni);
+            float vx = out.clipX, vy = out.clipY, vz = out.clipZ;
+            const float vw = out.clipW;
 
             // clip-space pozice si schovavame pro clipper (na rozdil od DIB,
             // kde se pro vzacny orezavany trojuhelnik levne prepocita, tady
@@ -164,12 +157,18 @@ namespace GLibpp::Render {
             p.scrPos[3 * gv + 2] = vz;   // NDC z v [-1, 1] pro platne vrcholy
 
             // view-space pozice pro vypocet ploche normaly
-            float ax, ay, az, aw;
-            mulMat4Vec4(I.mv, x, y, z, w, ax, ay, az, aw);
-            const float invA = 1.0f / aw;
-            p.viewPos[3 * gv] = ax * invA;
-            p.viewPos[3 * gv + 1] = ay * invA;
-            p.viewPos[3 * gv + 2] = az * invA;
+            p.viewPos[3 * gv] = out.viewX;
+            p.viewPos[3 * gv + 1] = out.viewY;
+            p.viewPos[3 * gv + 2] = out.viewZ;
+
+            // normala vrcholu: jen radky, ktere ji maji (ostatni ji nectou)
+            if (p.viewNormal && I.normals) {
+                const VertexNormal n = Shader::normal(
+                    VertexNormal{ I.normals[3 * vi], I.normals[3 * vi + 1], I.normals[3 * vi + 2] }, uni);
+                p.viewNormal[3 * gv] = n.x;
+                p.viewNormal[3 * gv + 1] = n.y;
+                p.viewNormal[3 * gv + 2] = n.z;
+            }
         }
 
         // ---- 2) spolecny setup trojuhelniku (prepass i shade) ----
@@ -183,6 +182,7 @@ namespace GLibpp::Render {
             const float* viewPos;
             const float* invW;
             const float* clipPos;     // clip space (vstup clipperu)
+            const float* viewNormal;  // normaly vrcholu; plati jen pro radky s normals
             const uint8_t* outcode;   // poloha vuci frustumu (viz clipOutcode)
 
             // tabulka vykresleni davky; vlakno "na trojuhelnik" = trojuhelnik
@@ -237,6 +237,8 @@ namespace GLibpp::Render {
             float sx[3], sy[3], sz[3];   // screen souradnice (nesnapnute)
             float u[3], v[3], iw[3];     // raw UV + 1/w per vrchol
             float nx, ny, nz;            // plocha view-space normala
+            float normals[9];            // normaly vrcholu (hladke osvetleni), kdyz smooth
+            bool smooth;
 
             bool ok;
         };
@@ -251,6 +253,8 @@ namespace GLibpp::Render {
             float sx[kClipMaxVerts], sy[kClipMaxVerts], sz[kClipMaxVerts];
             float u[kClipMaxVerts], v[kClipMaxVerts], iw[kClipMaxVerts];
             float nx, ny, nz;      // plocha normala je pro cely polygon spolecna
+            float normals[3 * kClipMaxVerts];   // normaly vrcholu, kdyz smooth
+            bool smooth;           // radek ma normaly vrcholu
             uint32_t subCount;     // 0 = nic k vykresleni, jinak vertCount - 2
         };
 
@@ -297,6 +301,14 @@ namespace GLibpp::Render {
             nx = Nx; ny = Ny; nz = Nz;
         }
 
+        // normala vrcholu gv (index do scratche davky) do out[0..2]
+        __device__ __forceinline__ void copyNormal(const RasterParams& p, uint32_t gv, float* out)
+        {
+            out[0] = p.viewNormal[3 * gv];
+            out[1] = p.viewNormal[3 * gv + 1];
+            out[2] = p.viewNormal[3 * gv + 2];
+        }
+
         // Orezani jednoho trojuhelniku (triIdx = mesh-lokalni trojuhelnik radku e).
         // POZOR na dve ruzne indexace: lokalni indexy plati pro e.indices a e.uvs
         // (mesh), zatimco scratch (scrPos/viewPos/invW/clipPos/outcode) je
@@ -306,6 +318,7 @@ namespace GLibpp::Render {
                                          ClipPolyCUDA& poly, ClipWorkCUDA& work)
         {
             poly.subCount = 0;
+            poly.smooth = p.viewNormal && e.normals;
             const uint32_t vertexBase = e.vertexBase;
 
             const uint32_t lv[3] = { e.indices[3 * triIdx], e.indices[3 * triIdx + 1], e.indices[3 * triIdx + 2] };
@@ -332,6 +345,7 @@ namespace GLibpp::Render {
                     poly.iw[k] = p.invW[gv];
                     poly.u[k] = e.uvs[2 * lv[k]];
                     poly.v[k] = e.uvs[2 * lv[k] + 1];
+                    if (poly.smooth) copyNormal(p, gv, poly.normals + 3 * k);
                 }
                 poly.subCount = 1;
                 return;
@@ -342,7 +356,13 @@ namespace GLibpp::Render {
                 const uint32_t gv = vertexBase + lv[k];
                 work.in[k] = ClipVertex{ p.clipPos[4 * gv], p.clipPos[4 * gv + 1],
                                          p.clipPos[4 * gv + 2], p.clipPos[4 * gv + 3],
-                                         e.uvs[2 * lv[k]], e.uvs[2 * lv[k] + 1], lv[k] };
+                                         e.uvs[2 * lv[k]], e.uvs[2 * lv[k] + 1], lv[k],
+                                         0.0f, 0.0f, 0.0f };
+                if (poly.smooth) {
+                    work.in[k].nx = p.viewNormal[3 * gv];
+                    work.in[k].ny = p.viewNormal[3 * gv + 1];
+                    work.in[k].nz = p.viewNormal[3 * gv + 2];
+                }
             }
 
             ClipVertex* out = work.out;
@@ -353,6 +373,11 @@ namespace GLibpp::Render {
             {
                 poly.u[k] = out[k].u;
                 poly.v[k] = out[k].v;
+                if (poly.smooth) {
+                    poly.normals[3 * k] = out[k].nx;
+                    poly.normals[3 * k + 1] = out[k].ny;
+                    poly.normals[3 * k + 2] = out[k].nz;
+                }
 
                 if (out[k].key != kClipKeyGenerated) {
                     // puvodni vrchol: souradnice bere z vrcholove faze, aby byly
@@ -388,6 +413,7 @@ namespace GLibpp::Render {
             uint32_t order[3] = { 0u, sub + 1u, sub + 2u };
 
             s.nx = poly.nx; s.ny = poly.ny; s.nz = poly.nz;
+            s.smooth = poly.smooth;
 
             // predbezny snap kvuli vinuti (guard band v clipperu drzi |souradnice|
             // hluboko pod mezi int32 i pod mezi soucinu v area2)
@@ -419,6 +445,8 @@ namespace GLibpp::Render {
                 s.iw[i] = poly.iw[k];
                 s.u[i] = poly.u[k];
                 s.v[i] = poly.v[k];
+                if (s.smooth)
+                    for (int c = 0; c < 3; ++c) s.normals[3 * i + c] = poly.normals[3 * k + c];
                 uw[i] = s.u[i] * s.iw[i];
                 vw[i] = s.v[i] * s.iw[i];
                 vx[i] = __float2int_rn(s.sx[i] * float(kSubScale));
@@ -559,6 +587,8 @@ namespace GLibpp::Render {
             float sx[3], sy[3], sz[3];
             float u[3], v[3], iw[3];
             float nx, ny, nz;
+            float normals[9];
+            bool smooth;
         };
 
         enum TriClass : int { kTriNone = 0, kTriSmall = 1, kTriLarge = 2 };
@@ -591,6 +621,9 @@ namespace GLibpp::Render {
                 tv.v[k] = e.uvs[2 * lv[k] + 1];
             }
             tv.nx = 0.0f; tv.ny = 0.0f; tv.nz = 0.0f;
+            tv.smooth = withNormal && p.viewNormal && e.normals;
+            if (tv.smooth)
+                for (uint32_t k = 0; k < 3; ++k) copyNormal(p, vertexBase + lv[k], tv.normals + 3 * k);
             if (withNormal)
                 flatViewNormal(p, vertexBase + lv[0], vertexBase + lv[1], vertexBase + lv[2], tv.nx, tv.ny, tv.nz);
 
@@ -804,7 +837,8 @@ namespace GLibpp::Render {
                 s.u[2], s.v[2], s.iw[2],
                 s.nx, s.ny, s.nz,
                 Core::Color(e.colorARGB),   // barva je udaj radku (instance)
-                false
+                false,
+                s.smooth ? s.normals : nullptr
             };
             const ShaderUniforms uni = uniformsOf(p, e);
             const auto triCtx = Shader::setup(tri, uni);
@@ -880,7 +914,8 @@ namespace GLibpp::Render {
                                 s.u[2], s.v[2], s.iw[2],
                                 s.nx, s.ny, s.nz,
                                 Core::Color(entry.colorARGB),   // barva je udaj radku (instance)
-                                false
+                                false,
+                                s.smooth ? s.normals : nullptr
                             };
                             triCtx = Shader::setup(tri, uni);
                         }
@@ -979,6 +1014,14 @@ namespace GLibpp::Render {
                 const float lenN = sqrtf(Nx * Nx + Ny * Ny + Nz * Nz);
                 if (lenN > 0.00001f) { Nx /= lenN; Ny /= lenN; Nz /= lenN; }
 
+                float normals[9];
+                const bool smooth = p.viewNormal && e.normals;
+                if (smooth) {
+                    copyNormal(p, ga, normals);
+                    copyNormal(p, gb, normals + 3);
+                    copyNormal(p, gc, normals + 6);
+                }
+
                 const TriangleInput tri{
                     p.scrPos[3 * ga], p.scrPos[3 * ga + 1], p.scrPos[3 * ga + 2],
                     p.scrPos[3 * gb], p.scrPos[3 * gb + 1], p.scrPos[3 * gb + 2],
@@ -988,7 +1031,8 @@ namespace GLibpp::Render {
                     e.uvs[2 * ic], e.uvs[2 * ic + 1], p.invW[gc],
                     Nx, Ny, Nz,
                     Core::Color(drawColor),
-                    true
+                    true,
+                    smooth ? normals : nullptr
                 };
 
                 const ShaderUniforms uni = uniformsOf(p, e);
@@ -1045,6 +1089,23 @@ namespace GLibpp::Render {
 
         // ---- dispatch: LUT launcheru dle FragmentShaderId (zrcadlo kFragmentDispatch) ----
 
+        // vertex shader davky (zrcadlo GeometryPipelineDIB::vertexStage)
+        using VertexLaunchFn = void (*)(cudaStream_t, const VertexParams&);
+
+        template <VertexShader Shader>
+        void launchVertexT(cudaStream_t stream, const VertexParams& p)
+        {
+            constexpr int kBlock = 256;
+            kVertexTransform<Shader><<<uint32_t((p.totalVertices + kBlock - 1) / kBlock), kBlock, 0, stream>>>(p);
+        }
+
+        constexpr VertexLaunchFn kVertexDispatch[] = {
+            &launchVertexT<VertexTransform>,
+            &launchVertexT<VertexEarthCurvature>,
+        };
+        static_assert(std::size(kVertexDispatch) == size_t(Assets::VertexShaderId::Count),
+            "dispatch tabulka musi pokryvat vsechny vertex shadery");
+
         // shade = dva launche: male trojuhelniky (vlakno na trojuhelnik) a po nich
         // blokovy kernel nad seznamem velkych
         using ShadeLaunchFn = void (*)(cudaStream_t, dim3, dim3, dim3, const RasterParams&);
@@ -1064,6 +1125,7 @@ namespace GLibpp::Render {
             &launchShadeT<ShaderTexturedBilinear>,
             &launchShadeT<ShaderTexturedAniso>,
             &launchShadeT<ShaderTexturedLit>,
+            &launchShadeT<ShaderSmoothLambert>,
         };
         static_assert(std::size(kShadeDispatch) == size_t(Assets::FragmentShaderId::Count),
             "dispatch tabulka musi pokryvat vsechny druhy shaderu");
@@ -1085,6 +1147,7 @@ namespace GLibpp::Render {
             &launchWireT<ShaderTexturedBilinear>,
             &launchWireT<ShaderTexturedAniso>,
             &launchWireT<ShaderTexturedLit>,
+            &launchWireT<ShaderSmoothLambert>,
         };
         static_assert(std::size(kWireDispatch) == size_t(Assets::FragmentShaderId::Count),
             "wireframe dispatch tabulka musi pokryvat vsechny druhy shaderu");
@@ -1105,6 +1168,7 @@ namespace GLibpp::Render {
     {
         if (!p.colorPixels || !p.entries || p.entryCount == 0 || p.totalVertices == 0 || p.totalTris == 0) return;
         if (p.shaderId >= uint8_t(Assets::FragmentShaderId::Count)) return;
+        if (p.vertexShaderId >= uint8_t(Assets::VertexShaderId::Count)) return;
         if (p.vpW == 0 || p.vpH == 0) return;
 
         // 1) vertex transform: vlakno = vrchol davky
@@ -1115,9 +1179,8 @@ namespace GLibpp::Render {
         vp.vpX = p.vpX; vp.vpY = p.vpY; vp.vpW = p.vpW; vp.vpH = p.vpH;
         vp.scrPos = p.scrPos; vp.viewPos = p.viewPos; vp.invW = p.invW;
         vp.clipPos = p.clipPos; vp.outcode = p.outcode;
-
-        constexpr int kVtxBlock = 256;
-        kVertexTransform<<<uint32_t((p.totalVertices + kVtxBlock - 1) / kVtxBlock), kVtxBlock, 0, stream>>>(vp);
+        vp.viewNormal = p.viewNormal;
+        kVertexDispatch[p.vertexShaderId](stream, vp);
 
         // statistika: jen kdyz ji volajici chce (outcody uz jsou spocitane)
         if (p.triDrawn)
@@ -1131,6 +1194,7 @@ namespace GLibpp::Render {
         RasterParams rp{};
         rp.scrPos = p.scrPos; rp.viewPos = p.viewPos; rp.invW = p.invW;
         rp.clipPos = p.clipPos; rp.outcode = p.outcode;
+        rp.viewNormal = p.viewNormal;
         rp.entries = p.entries; rp.entryCount = p.entryCount; rp.totalTris = p.totalTris;
         rp.vpX = p.vpX; rp.vpY = p.vpY; rp.vpW = p.vpW; rp.vpH = p.vpH;
         rp.colorPixels = p.colorPixels; rp.colorW = p.colorW; rp.colorH = p.colorH;

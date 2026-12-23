@@ -223,7 +223,7 @@ struct AppConfig {
             << "clearGray = " << clearGray << "\n"
             << "\n"
             << "[diag]\n"
-            << "# shader: Solid | Lambert | UvDebug | Textured | TexturedBilinear | TexturedAniso | TexturedLit\n"
+            << "# shader: Solid | Lambert | UvDebug | Textured | TexturedBilinear | TexturedAniso | TexturedLit | SmoothLambert\n"
             << "panelShader = " << shaderName(panelShader) << "\n"
             << "# capture panely (zrcadlo + hloubka) - nearest je u diagnostiky spravnejsi\n"
             << "capturePanelShader = " << shaderName(capturePanelShader) << "\n"
@@ -406,6 +406,7 @@ private:
         if (v == "TexturedBilinear") { dst = Id::TexturedBilinear; return true; }
         if (v == "TexturedAniso")    { dst = Id::TexturedAniso; return true; }
         if (v == "TexturedLit")      { dst = Id::TexturedLit; return true; }
+        if (v == "SmoothLambert")    { dst = Id::SmoothLambert; return true; }
         std::cout << "config: " << name << " = '" << v << "' neni znamy shader, nechavam default" << std::endl;
         return true;
     }
@@ -430,6 +431,7 @@ private:
         case Id::TexturedBilinear: return "TexturedBilinear";
         case Id::TexturedAniso:    return "TexturedAniso";
         case Id::TexturedLit:      return "TexturedLit";
+        case Id::SmoothLambert:    return "SmoothLambert";
         default:                   return "Lambert";
         }
     }

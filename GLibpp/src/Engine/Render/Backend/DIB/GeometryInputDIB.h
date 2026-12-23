@@ -16,6 +16,7 @@ namespace GLibpp::Render {
         const Vec4* positions = nullptr;
         size_t vertexCount = 0;
         const float* uvs = nullptr;        // 2 floaty na vrchol, nuly u meshu bez UV
+        const float* normals = nullptr;    // 3 floaty na vrchol; nullptr = mesh je nema
         const uint32_t* indices = nullptr;
         size_t indexCount = 0;
     };

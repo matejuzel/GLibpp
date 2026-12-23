@@ -177,6 +177,9 @@
     <ClInclude Include="src\Engine\Assets\FragmentShaderId.h">
       <Filter>Zdrojové soubory\Engine\Assets</Filter>
     </ClInclude>
+    <ClInclude Include="src\Engine\Assets\VertexShaderId.h">
+      <Filter>Zdrojové soubory\Engine\Assets</Filter>
+    </ClInclude>
     <ClInclude Include="src\Engine\Render\FramePipeline.h">
       <Filter>Zdrojové soubory\Engine\Render</Filter>
     </ClInclude>
@@ -184,6 +187,18 @@
       <Filter>Zdrojové soubory\Engine\Render\Backend\Common\Shaders</Filter>
     </ClInclude>
     <ClInclude Include="src\Engine\Render\Backend\Common\Shaders\ShaderLambert.h">
+      <Filter>Zdrojové soubory\Engine\Render\Backend\Common\Shaders</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Engine\Render\Backend\Common\Shaders\VertexEarthCurvature.h">
+      <Filter>Zdrojové soubory\Engine\Render\Backend\Common\Shaders</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Engine\Render\Backend\Common\Shaders\VertexTransform.h">
+      <Filter>Zdrojové soubory\Engine\Render\Backend\Common\Shaders</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Engine\Render\Backend\Common\Shaders\VertexShader.h">
+      <Filter>Zdrojové soubory\Engine\Render\Backend\Common\Shaders</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Engine\Render\Backend\Common\Shaders\ShaderSmoothLambert.h">
       <Filter>Zdrojové soubory\Engine\Render\Backend\Common\Shaders</Filter>
     </ClInclude>
     <ClInclude Include="src\Engine\Render\Backend\Common\Shaders\ShaderSolid.h">
@@ -295,6 +310,9 @@
       <Filter>Zdrojové soubory\Engine\Geometry</Filter>
     </ClInclude>
     <ClInclude Include="src\Engine\Geometry\Bounds.h">
+      <Filter>Zdrojové soubory\Engine\Geometry</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Engine\Geometry\EarthCurvature.h">
       <Filter>Zdrojové soubory\Engine\Geometry</Filter>
     </ClInclude>
     <ClInclude Include="src\Engine\Assets\MeshInstance.h">

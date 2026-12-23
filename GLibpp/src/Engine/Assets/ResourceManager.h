@@ -115,8 +115,8 @@ namespace GLibpp::Assets {
             meshes.forEach(std::forward<F>(f));
         }
 
-        // Material (shader, textura, priznaky). Shader musi byt z vyctu
-        // FragmentShaderId a textura platna nebo TEXTURE_HANDLE_INVALID -
+        // Material (shadery, textura, priznaky). Shadery musi byt z vyctu
+        // FragmentShaderId a VertexShaderId a textura platna nebo TEXTURE_HANDLE_INVALID -
         // overi se tady, jednou, a vykreslovani na to spoleha. Neplatny
         // material je chyba programatora (viz uvod): vrati
         // MATERIAL_HANDLE_INVALID, se kterym instance dostane vychozi material.
@@ -126,7 +126,8 @@ namespace GLibpp::Assets {
         MaterialHandle materialRegister(const Material& material)
         {
             if (rejected(isFrozen(), Misuse::AfterFreeze, "materialRegister")) return MATERIAL_HANDLE_INVALID;
-            const bool shaderOk = static_cast<uint32_t>(material.shader) < static_cast<uint32_t>(FragmentShaderId::Count);
+            const bool shaderOk = static_cast<uint32_t>(material.shader) < static_cast<uint32_t>(FragmentShaderId::Count)
+                               && static_cast<uint32_t>(material.vertexShader) < static_cast<uint32_t>(VertexShaderId::Count);
             const bool textureOk = material.texture == TEXTURE_HANDLE_INVALID || textures.isValid(material.texture);
             if (rejected(!shaderOk || !textureOk, Misuse::InvalidMaterial, "materialRegister")) return MATERIAL_HANDLE_INVALID;
             return materials.add(Material(material));

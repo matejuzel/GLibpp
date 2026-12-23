@@ -110,6 +110,8 @@ namespace {
             float light[3] = { 0.0f, 0.0f, 0.0f };   // smer ke svetlu ve svete
             uint32_t textureTint = 0xFFFFFFFFu;
             float ambient = Render::kDefaultAmbient;
+            float earthBend = 0.0f;
+            Assets::VertexShaderId vertexShader = Assets::VertexShaderId::Transform;
         };
 
         struct Call {
@@ -214,6 +216,8 @@ namespace {
             s.light[0] = ctx.lightX; s.light[1] = ctx.lightY; s.light[2] = ctx.lightZ;
             s.textureTint = ctx.textureTint;
             s.ambient = ctx.lightAmbient;
+            s.earthBend = ctx.earthBend;
+            s.vertexShader = ctx.vertexShader;
             return s;
         }
 
@@ -264,14 +268,16 @@ namespace {
             && a.viewport.width == b.viewport.width && a.viewport.height == b.viewport.height
             && sameMtx(a.viewProjection, b.viewProjection)
             && sameColor(a.clearColor, b.clearColor)
-            && a.light[0] == b.light[0] && a.light[1] == b.light[1] && a.light[2] == b.light[2];
+            && a.light[0] == b.light[0] && a.light[1] == b.light[1] && a.light[2] == b.light[2]
+            && a.earthBend == b.earthBend;
     }
 
     // co kresleni meshe dostane z materialu sve instance; osy a clear material
     // nemaji, takze se u nich neporovnava
     bool sameMaterial(const State& a, const State& b)
     {
-        return a.shader == b.shader && a.texture == b.texture && a.textureTint == b.textureTint;
+        return a.shader == b.shader && a.texture == b.texture && a.textureTint == b.textureTint
+            && a.vertexShader == b.vertexShader;
     }
 
     // ---- assety pro testy ----
@@ -354,7 +360,8 @@ namespace {
             texStatic = texture(false);
             res.textureSetDebugTint(texStatic, kStaticTint);
 
-            const Assets::MaterialHandle solid = res.materialRegister({ FragmentShaderId::Solid });
+            const Assets::MaterialHandle solid = res.materialRegister({ .shader = FragmentShaderId::Solid,
+                .vertexShader = Assets::VertexShaderId::EarthCurvature });
             const Assets::MaterialHandle textured = res.materialRegister({ FragmentShaderId::TexturedLit, texStatic });
             const Assets::MaterialHandle texturedCopy = res.materialRegister({ FragmentShaderId::TexturedLit, texStatic });
             const Assets::MaterialHandle wireUv = res.materialRegister({ FragmentShaderId::UvDebug, texSame, true });
@@ -490,6 +497,7 @@ namespace {
                 : Assets::Material{ FragmentShaderId::Lambert, Assets::TEXTURE_HANDLE_INVALID, false };
             e.wired = material.wireframe;
             e.state.shader = material.shader;
+            e.state.vertexShader = material.vertexShader;
             e.state.texture = material.texture;
             e.state.textureTint = (debugTint && material.texture == world.texStatic) ? kStaticTint : 0xFFFFFFFFu;
             events.push_back(e);
@@ -522,6 +530,11 @@ namespace {
         void setFramebuffer(TargetHandle t) { ++segment; list.setFramebuffer(t); state.framebuffer = t; }
         void setDepthbuffer(TargetHandle t) { ++segment; list.setDepthbuffer(t); state.depthbuffer = t; }
         void setDebugTint(bool enabled) { ++segment; list.setDebugTint(enabled); debugTint = enabled; }
+        void setEarthCurvature(float radius)
+        {
+            ++segment; list.setEarthCurvature(radius, 0.0f);
+            state.earthBend = radius > 0.0f ? 0.5f / radius : 0.0f;
+        }
         void setLight(float x, float y, float z)
         {
             ++segment; list.setLight(Vec4(x, y, z, 0.0f));
@@ -1457,6 +1470,7 @@ namespace {
                 if (roll < 78) s.mesh(k, pool[rng.next(static_cast<uint32_t>(poolSize))]);
                 else if (roll < 81) s.setDebugTint(rng.next(2) != 0);
                 else if (roll < 82) s.setLight(float(rng.next(5)) - 2.0f, float(rng.next(5)), float(rng.next(5)) - 2.0f);
+                else if (roll < 83) s.setEarthCurvature(float(rng.next(3)) * 500.0f);
                 else if (roll < 85) s.axis(k);
                 else if (roll < 90) s.clear(Color(static_cast<uint8_t>(rng.next(255)), 0, 0));
                 else if (roll < 93) s.setView(worldOf(static_cast<int>(rng.next(50))));

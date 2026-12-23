@@ -1,5 +1,6 @@
 ﻿#pragma once
 
+#include "EarthCurvature.h"
 #include "Mtx4.h"
 #include "Vec4.h"
 
@@ -58,6 +59,40 @@ inline bool boundsOutsideClip(const Mtx4& clipFromLocal, const MeshBounds& b) no
         if (c.z > c.w) ++outside[5];
     }
     for (int n : outside) if (n == 8) return true;
+    return false;
+}
+
+// Totez pro mesh, jehoz vrcholy jeste klesnou zakrivenim Zeme (vertex shader
+// EarthCurvature). viewFromLocal = pohled * svet * lokalni transformace.
+// Pokles je nejvetsi v nekterem rohu obalky (vzdalenost je konvexni), takze
+// vse, co z obalky muze vzniknout, lezi mezi ni a obalkou posunutou o nej;
+// mimo je mesh, kdyz jsou obe cele za touz rovinou.
+inline bool boundsOutsideClip(const Mtx4& clipFromLocal, const Mtx4& viewFromLocal, const MeshBounds& b,
+                              const EarthCurvature& earth) noexcept
+{
+    if (!b.bounded) return false;
+    Vec4 corners[8];
+    float drop = 0.0f;
+    for (int i = 0; i < 8; ++i) {
+        const Vec4 local((i & 1) ? b.max.x : b.min.x, (i & 2) ? b.max.y : b.min.y, (i & 4) ? b.max.z : b.min.z, 1.0f);
+        const Vec4 v = viewFromLocal * local;
+        const float d = earthDrop(earth, v.x, v.y, v.z);
+        if (d > drop) drop = d;
+        corners[i] = clipFromLocal * local;
+    }
+    int outside[6] = { 0, 0, 0, 0, 0, 0 };
+    for (const float shift : { 0.0f, drop })
+        for (const Vec4& c : corners) {
+            const float x = c.x - earth.clipUpX * shift, y = c.y - earth.clipUpY * shift;
+            const float z = c.z - earth.clipUpZ * shift, w = c.w - earth.clipUpW * shift;
+            if (x < -w) ++outside[0];
+            if (x > w) ++outside[1];
+            if (y < -w) ++outside[2];
+            if (y > w) ++outside[3];
+            if (z < -w) ++outside[4];
+            if (z > w) ++outside[5];
+        }
+    for (int n : outside) if (n == 16) return true;
     return false;
 }
 

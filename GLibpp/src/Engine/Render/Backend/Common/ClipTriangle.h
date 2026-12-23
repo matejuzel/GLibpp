@@ -85,6 +85,7 @@ namespace GLibpp::Render {
         float x, y, z, w;   // clip space (pred perspektivnim delenim)
         float u, v;         // UV jsou linearni v clip space, lerpuji se primo
         uint32_t key;       // stabilni identita vrcholu = mesh-lokalni index
+        float nx, ny, nz;   // normala vrcholu ve view space (hladke osvetleni), jinak nuly
     };
 
     // klic vrcholu, ktery vznikl rezem (puvodni vrchol zadny takovy nema)
@@ -140,6 +141,9 @@ namespace GLibpp::Render {
         r.u = a.u + (b.u - a.u) * t;
         r.v = a.v + (b.v - a.v) * t;
         r.key = kClipKeyGenerated;
+        r.nx = a.nx + (b.nx - a.nx) * t;
+        r.ny = a.ny + (b.ny - a.ny) * t;
+        r.nz = a.nz + (b.nz - a.nz) * t;
         return r;
     }
 

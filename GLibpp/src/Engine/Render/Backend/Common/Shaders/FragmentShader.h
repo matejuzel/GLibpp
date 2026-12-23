@@ -34,9 +34,8 @@ namespace GLibpp::Render {
     // vzor jako dispatch tabulka DrawCommandu v DrawListSubmit.h).
     //
     // Otevrena dvirka (vedome evoluce kontraktu):
-    //  - per-vertex normaly a dalsi varyingy: TriangleInput je struct, pridani
-    //    poli nic nerozbiji; barycentricke gradienty patri do setup()
-    //    (hranove funkce e0/e1/e2 ve smycce uz JSOU barycentricke vahy)
+    //  - dalsi varyingy: pole v TriangleInput a gradienty v setup(), jako
+    //    normaly u ShaderSmoothLambert - ostatni shadery za ne neplati
     //  - dalsi uniformy (cas, dalsi svetla, textury): pridani pole do ShaderUniforms
     //    je nerozbijeci zmena - struct uz tece do setup i shade
     //  - discard/alpha test: navratovy typ shade() -> maly struct {color, discard}
@@ -80,7 +79,7 @@ namespace GLibpp::Render {
         uint32_t tint = 0xFFFFFFFFu;
 
         // ambientni podlaha osvetleni 0..1 (DeviceContext::lightAmbient,
-        // SetLight); vychozi kDefaultAmbient. Pouzivaji Lambert a TexturedLit.
+        // SetLight); vychozi kDefaultAmbient. Pouzivaji Lambert, SmoothLambert a TexturedLit.
         float ambient = kDefaultAmbient;
     };
 
@@ -192,11 +191,16 @@ namespace GLibpp::Render {
         float u2, v2, invW2;
 
         // plocha normala trojuhelniku ve view space (dodava ji geometricka
-        // faze backendu; per-vertex normaly prijdou az s atributem v MeshData)
+        // faze backendu)
         float nx, ny, nz;
 
         Core::Color color;        // zakladni barva instance
         bool wireframe;     // obrys misto vyplne (barvu bere ze shade() v centroidu)
+
+        // Normaly vrcholu 0, 1, 2 ve view space (9 floatu za sebou), nulova =
+        // vrchol ji nema; nullptr = mesh je nema nebo je shader nechce
+        // (Assets::usesVertexNormals). Plati jen po dobu setup().
+        const float* normals = nullptr;
     };
 
     // per-pixel vstup

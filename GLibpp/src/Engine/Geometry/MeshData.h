@@ -1,4 +1,5 @@
 ﻿#pragma once
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <utility>
@@ -13,8 +14,8 @@ namespace GLibpp::Geometry {
 // (ResourceManager::meshRegister) ji overi jednou pri registraci a neplatna
 // data odmitne, takze vykreslovani uz indexy nekontroluje.
 //
-// Kazdy atribut vrcholu je vlastni pole ("proud"). Dalsi atribut (napr.
-// normaly pro hladke stinovani) = dalsi nepovinne pole tady, jeho delka v
+// Kazdy atribut vrcholu je vlastni pole ("proud"). Dalsi atribut
+// (napr. barva vrcholu) = dalsi nepovinne pole tady, jeho delka v
 // isValid a kopie v backendech; tvurci dat, kteri ho nemaji, se nemeni.
 //
 // KONVENCE ORIENTACE: trojuhelnik (A, B, C) ma LIC na te strane, kam miri
@@ -42,14 +43,23 @@ struct MeshData {
     // jsou dovolene (samplery opakuji texturu).
     std::vector<float> uvs;
 
+    // Normaly vrcholu pro hladke osvetleni (shader SmoothLambert), prokladane
+    // [x0, y0, z0, x1, ...], jednotkove, z lice ven. Prazdne = mesh bez normal
+    // (vychozi; tvary z MeshFactory je nemaji): kresli se s plochou normalou
+    // trojuhelniku. Nulova normala = totez pro jeden vrchol. Spocita je
+    // MeshModifier::SmoothNormals.
+    std::vector<float> normals;
+
     // Drzi data pohromade? Indexu je nasobek tri, kazdy ukazuje na existujici
-    // vrchol a UV jsou bud prazdna, nebo dve na vrchol. Prazdny mesh je
+    // vrchol, UV jsou bud prazdna, nebo dve na vrchol a normaly bud prazdne,
+    // nebo tri slozky na vrchol. Prazdny mesh je
     // platny (nic nekresli). Hodnoty souradnic nekontroluje. Projde vsechny
     // indexy - vola se pri priprave assetu, ne ve snimku.
     bool isValid() const noexcept
     {
         if (indices.size() % 3 != 0) return false;
         if (!uvs.empty() && uvs.size() != positions.size() * 2) return false;
+        if (!normals.empty() && normals.size() != positions.size() * 3) return false;
 
         const uint32_t* index = indices.data();
         const size_t indexCount = indices.size();
@@ -59,22 +69,39 @@ struct MeshData {
         return true;
     }
 
-    // Transformuje vrcholy na miste. Orientaci zachova rotace, posun a kladne
+    // Transformuje vrcholy i normaly na miste. Orientaci zachova rotace, posun a kladne
     // meritko; zrcadleni (zaporny determinant) lic a rub prohodi - po nem je
     // potreba zavolat flipFaces().
     MeshData& applyTransformation(const Mtx4& mtx)
     {
         for (Vec4& v : positions) v = mtx * v;
+
+        // Normaly matici kofaktoru (kolme zustanou i pri nestejnem meritku):
+        // jeji radky jsou vektorove souciny radku matice.
+        const Vec4 a(mtx.at(0, 0), mtx.at(0, 1), mtx.at(0, 2), 0.0f);
+        const Vec4 b(mtx.at(1, 0), mtx.at(1, 1), mtx.at(1, 2), 0.0f);
+        const Vec4 c(mtx.at(2, 0), mtx.at(2, 1), mtx.at(2, 2), 0.0f);
+        const auto row = [](const Vec4& p, const Vec4& q, const float* n) {
+            return (p.y * q.z - p.z * q.y) * n[0] + (p.z * q.x - p.x * q.z) * n[1] + (p.x * q.y - p.y * q.x) * n[2];
+        };
+        for (size_t i = 0; i + 2 < normals.size(); i += 3) {
+            float* n = normals.data() + i;
+            const float x = row(b, c, n), y = row(c, a, n), z = row(a, b, n);
+            const float length = std::sqrt(x * x + y * y + z * z);
+            const float inv = length > 0.0f ? 1.0f / length : 0.0f;
+            n[0] = x * inv; n[1] = y * inv; n[2] = z * inv;
+        }
         return *this;
     }
 
-    // Prohodi lic a rub vsech trojuhelniku. Je to nastroj pro data s opacnou
+    // Prohodi lic a rub vsech trojuhelniku a otoci normaly. Je to nastroj pro data s opacnou
     // orientaci, nez je konvence vyse (cizi model, zrcadlena geometrie) - pro
     // meshe z MeshFactory a pro bezne .obj se volat nema.
     MeshData& flipFaces()
     {
         for (size_t i = 0; i + 2 < indices.size(); i += 3)
             std::swap(indices[i + 1], indices[i + 2]);
+        for (float& n : normals) n = -n;
         return *this;
     }
 };

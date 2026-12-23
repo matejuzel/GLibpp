@@ -15,6 +15,7 @@
 #include "MeshData.h"
 #include "MeshFactory.h"
 #include "MeshInstance.h"
+#include "MeshModifier.h"
 #include "AssetLoader.h"
 #include "ResourceManager.h"
 #include "TextureData.h"
@@ -25,6 +26,7 @@
 #include <cstdint>
 #include <functional>
 #include <stdexcept>
+#include <utility>
 #include <vector>
 
 // Pocatecni kamera dema: z (5, 5, 5) na pocatek, near 0,01, far 100
@@ -149,10 +151,17 @@ struct DemoGame {
 
         const auto& p = scene.car.model.params;
 
+        // obla telesa maji normaly vrcholu (hladke osvetleni, Funkce-1);
+        // hrany podstav valcu zustanou ostre
+        auto smoothMesh = [&resources](GLibpp::Geometry::MeshData mesh) {
+            GLibpp::Geometry::MeshModifier::SmoothNormals(mesh);
+            return resources.meshRegister(std::move(mesh));
+        };
+
         // vsechna 4 kola jsou geometricky shodna -> jeden sdileny mesh + jedna instance
-        auto wheelMesh = resources.meshRegister(MeshFactory::CreateCylinder(p.wheelRadius, 0.4f, 12).applyTransformation(Mtx4::RotationZ(GLibpp::Math::deg2rad(90.0f))));
-        auto bodyMesh = resources.meshRegister(MeshFactory::CreateCylinder(1.0f, 6, 16).applyTransformation(Mtx4::RotationX(GLibpp::Math::deg2rad(90.0f)) * Mtx4::Translation(0.0f, p.wheelBase * 0.5f, 0.0f)));
-        auto sphereMesh = resources.meshRegister(MeshFactory::CreateIcosphere(1.0f, 3).applyTransformation(Mtx4::Translation(0.0f, 0.5f, 0.0f) * Mtx4::Scaling(2.0f)));
+        auto wheelMesh = smoothMesh(MeshFactory::CreateCylinder(p.wheelRadius, 0.4f, 12).applyTransformation(Mtx4::RotationZ(GLibpp::Math::deg2rad(90.0f))));
+        auto bodyMesh = smoothMesh(MeshFactory::CreateCylinder(1.0f, 6, 16).applyTransformation(Mtx4::RotationX(GLibpp::Math::deg2rad(90.0f)) * Mtx4::Translation(0.0f, p.wheelBase * 0.5f, 0.0f)));
+        auto sphereMesh = smoothMesh(MeshFactory::CreateIcosphere(1.0f, 3).applyTransformation(Mtx4::Translation(0.0f, 0.5f, 0.0f) * Mtx4::Scaling(2.0f)));
 
         // zem: STATICKY teren podle meritka sveta ([world] scale v configu, viz
         // WorldParams.h). Generuje se jednou tady, ne kazdy frame - rovny pruh
@@ -265,6 +274,7 @@ struct DemoGame {
         const auto mirrorMaterial = resources.materialRegister({ capturePanelShader, objects.fbTexture });
         const auto depthMaterial = resources.materialRegister({ capturePanelShader, objects.depthTexture });
         const auto wireMaterial = resources.materialRegister({ .wireframe = true });
+        const auto smoothMaterial = resources.materialRegister({ FragmentShaderId::SmoothLambert });
         // vsechno ostatni nechava vychozi material (plochy Lambert)
 
         // teren je vyplneny a texturovany (drive drateny model vlny) - barva
@@ -277,9 +287,9 @@ struct DemoGame {
         // drateny ram zrcadla - sdili localTransform fbPanelu, takze sedi
         // presne kolem nej; wireframe cary ignoruji hloubku (debug overlay)
         objects.fbPanelFrame = MeshInstance{ panelFrameMesh, fbPanelModel, Color::Grayscale(0.85f), wireMaterial };
-        objects.carBody   = MeshInstance{ bodyMesh };
-        objects.wheel     = MeshInstance{ wheelMesh };
-        objects.icosphere = MeshInstance{ sphereMesh, Mtx4::Identity(), Color::Grayscale(0.7f) };
+        objects.carBody   = MeshInstance{ .mesh = bodyMesh, .material = smoothMaterial };
+        objects.wheel     = MeshInstance{ .mesh = wheelMesh, .material = smoothMaterial };
+        objects.icosphere = MeshInstance{ sphereMesh, Mtx4::Identity(), Color::Grayscale(0.7f), smoothMaterial };
         objects.icrBeam   = MeshInstance{ icrMesh };
 
         // --- alej sloupu z .obj modelu, 10 instanci jedne geometrie ---
@@ -350,7 +360,7 @@ struct DemoGame {
         // zadna zavislost navic. Pruh vozovky |x| < 8 zustava volny.
         if (world.sceneryCount > 0)
         {
-            auto sceneryBallMesh = resources.meshRegister(MeshFactory::CreateIcosphere(1.0f, 2));
+            auto sceneryBallMesh = smoothMesh(MeshFactory::CreateIcosphere(1.0f, 2));
             auto sceneryBoxMesh = resources.meshRegister(MeshFactory::CreateCube(1.0f));
 
             const float halfExtent = world.terrainExtent * 0.5f;
@@ -387,7 +397,8 @@ struct DemoGame {
                     model = Mtx4::Identity().translate(x, h * 0.5f, z).scale(s, h, s);
                 }
 
-                staticObjects.push_back(MeshInstance{ ball ? sceneryBallMesh : sceneryBoxMesh, model, shade });
+                staticObjects.push_back(MeshInstance{ ball ? sceneryBallMesh : sceneryBoxMesh, model, shade,
+                                                      ball ? smoothMaterial : GLibpp::Assets::MATERIAL_HANDLE_INVALID });
             }
         }
 

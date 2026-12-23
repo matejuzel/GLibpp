@@ -8,18 +8,22 @@
 #include "Mtx4.h"
 #include "RasterizerDIB.h"
 #include "Vec4.h"
+#include "VertexEarthCurvature.h"
+#include "VertexShaderId.h"
+#include "VertexTransform.h"
 #include "Viewport.h"
 
 #include <cassert>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <iterator>
 #include <vector>
 
 namespace GLibpp::Render {
 
     // Geometricka cast backendu DIB: vrcholy meshe -> trojuhelniky na obrazovce,
-    // ktere vybarvi RasterizerDIB. Transformace, orez zornym jehlanem, plocha
+    // ktere vybarvi RasterizerDIB. Vertex shader materialu, orez zornym jehlanem, plocha
     // normala a sestaveni vstupu shaderu; k tomu ladici osy.
     //
     // Nezna handly, registry ani okno - dostane hotove pohledy a targety.
@@ -44,6 +48,7 @@ namespace GLibpp::Render {
             screenBuffer.resize(3 * count);
             viewPosBuffer.resize(3 * count);
             invWBuffer.resize(count);
+            viewNormalBuffer.resize(3 * count);
             outcodeBuffer.resize(count);   // posledni: podle nej se pozna, ze jsou pripravena vsechna
         }
 
@@ -63,15 +68,25 @@ namespace GLibpp::Render {
             const Mtx4 mvp = ctx.getModelViewProjection(transform);
             const ViewportTransform viewport{ ctx.getViewport() };
 
-            transformVertices(mesh, ctx.getModelView(transform), mvp, viewport);
+            const Mtx4 mv = ctx.getModelView(transform);
+            const Geometry::EarthCurvature earth = ctx.earthCurvature();
+            const VertexUniforms vertexUniforms{ mvp.getRawData(), mv.getRawData(), &earth };
+
+            // vertex shader: taky jeden fetch na kresleni, ve smycce je inlinovany
+            const VertexStage& stage = vertexStage(ctx.vertexShader);
+            reserveVertices(mesh.vertexCount);
+            (this->*stage.transform)(mesh, vertexUniforms, viewport);
+            const bool smooth = mesh.normals && Assets::usesVertexNormals(ctx.fragmentShader);
+            if (smooth) (this->*stage.normals)(mesh, vertexUniforms);
 
             // Vyber fragment shaderu: JEDEN fetch z LUT na cely draw (stinovani
             // je v Backend/Common/Shaders - viz ShaderLambert); shade() uvnitr
             // rasterizacni smycky uz je inlinovany, zadny per-pixel dispatch
             const Output out{ color, depth, RasterizerDIB::fragmentFunction(ctx.fragmentShader),
-                              makeUniforms(ctx, texture) };
+                              makeUniforms(ctx, texture), stage.position, vertexUniforms,
+                              smooth ? viewNormalBuffer.data() : nullptr };
 
-            return drawTriangles(mesh, mvp, viewport, tint, wiredFlag, out);
+            return drawTriangles(mesh, viewport, tint, wiredFlag, out);
         }
 
         // Osy X, Y, Z (cervena, zelena, modra) delky 1 v prostoru transform;
@@ -155,12 +170,42 @@ namespace GLibpp::Render {
             }
         };
 
+        // Vertex shader rozlozeny na smycky, ktere ho obsahuji (tabulka vertexStage).
+        using PositionFn = VertexPosition (*)(const VertexInput&, const VertexUniforms&) noexcept;
+        struct VertexStage {
+            void (GeometryPipelineDIB::*transform)(const MeshView&, const VertexUniforms&, const ViewportTransform&) noexcept;
+            void (GeometryPipelineDIB::*normals)(const MeshView&, const VertexUniforms&) noexcept;
+            PositionFn position;   // jeden vrchol znovu (orezavani)
+        };
+
+        template <VertexShader Shader>
+        static constexpr VertexStage stageOf() noexcept
+        {
+            return { &GeometryPipelineDIB::transformVertices<Shader>, &GeometryPipelineDIB::transformNormals<Shader>, &Shader::position };
+        }
+
+        // Index = VertexShaderId, poradi radku = poradi vyctu. Id overila
+        // registrace materialu.
+        static const VertexStage& vertexStage(Assets::VertexShaderId id) noexcept
+        {
+            static constexpr VertexStage kStages[] = {
+                stageOf<VertexTransform>(),
+                stageOf<VertexEarthCurvature>(),
+            };
+            static_assert(std::size(kStages) == static_cast<size_t>(Assets::VertexShaderId::Count),
+                "tabulka musi pokryvat vsechny vertex shadery");
+            return kStages[static_cast<size_t>(id)];
+        }
+
         // kam a cim se kresli - stejne pro vsechny trojuhelniky jednoho kresleni
         struct Output {
             DeviceTargetDIB& color;
             DeviceTargetDIB* depth;
             RasterizerDIB::RasterizeFn rasterize;
             ShaderUniforms uniforms;
+            PositionFn position;
+            VertexUniforms vertexUniforms;
+            const float* viewNormals;   // 3 floaty na vrchol; nullptr = shader je nechce nebo mesh nema
         };
 
         // per-draw konstanty pro shadery (obdoba GPU uniformu) - napr. pro
@@ -184,12 +229,12 @@ namespace GLibpp::Render {
             return uniforms;
         }
 
-        // Vrcholova faze: naplni pracovni pole pro vsechny vrcholy meshe.
-        void transformVertices(const MeshView& mesh, const Mtx4& mv, const Mtx4& mvp,
-                               const ViewportTransform& viewport)
+        // Vrcholova faze: naplni pracovni pole pro vsechny vrcholy meshe
+        // (musi byt pripravena, reserveVertices).
+        template <VertexShader Shader>
+        void transformVertices(const MeshView& mesh, const VertexUniforms& uniforms,
+                               const ViewportTransform& viewport) noexcept
         {
-            reserveVertices(mesh.vertexCount);
-
             // ukazatele misto vector[]: v Debugu je kazde [] volani s kontrolou
             float* screen = screenBuffer.data();
             float* view = viewPosBuffer.data();
@@ -199,8 +244,8 @@ namespace GLibpp::Render {
             for (size_t vi = 0; vi < mesh.vertexCount; ++vi)
             {
                 const Vec4& vertex = mesh.positions[vi];
-                // projekce + viewport
-                Vec4 v = mvp * vertex;
+                const VertexPosition out = Shader::position({ vertex.x, vertex.y, vertex.z, vertex.w }, uniforms);
+                Vec4 v(out.clipX, out.clipY, out.clipZ, out.clipW);
 
                 // Poloha vrcholu vuci frustumu jako outcode (vlastni pole: drive se
                 // neplatnost signalizovala pres v.z = 0, coz kolidovalo s legitimni
@@ -233,17 +278,27 @@ namespace GLibpp::Render {
                 *screen++ = v.z; // NDC z v [-1, 1] pro platne vrcholy
 
                 // view-space pozice (pro normály)
-                Vec4 vView = mv * vertex;
-                vView.divideW();
+                *view++ = out.viewX;
+                *view++ = out.viewY;
+                *view++ = out.viewZ;
+            }
+        }
 
-                *view++ = vView.x;
-                *view++ = vView.y;
-                *view++ = vView.z;
+        // Normaly vrcholu do view space; jen kdyz je mesh ma a shader je cte.
+        template <VertexShader Shader>
+        void transformNormals(const MeshView& mesh, const VertexUniforms& uniforms) noexcept
+        {
+            const float* in = mesh.normals;
+            float* out = viewNormalBuffer.data();
+            for (size_t vi = 0; vi < mesh.vertexCount; ++vi, in += 3, out += 3)
+            {
+                const VertexNormal n = Shader::normal({ in[0], in[1], in[2] }, uniforms);
+                out[0] = n.x; out[1] = n.y; out[2] = n.z;
             }
         }
 
         // Trojuhelnikova smycka nad pracovnimi poli z transformVertices.
-        TriangleCounts drawTriangles(const MeshView& mesh, const Mtx4& mvp, const ViewportTransform& viewport,
+        TriangleCounts drawTriangles(const MeshView& mesh, const ViewportTransform& viewport,
                                      const Core::Color& color, bool wiredFlag, const Output& out) const noexcept
         {
             const float* screen = screenBuffer.data();
@@ -324,6 +379,14 @@ namespace GLibpp::Render {
                     float cy = screen[3 * ic + 1];
                     float cz = screen[3 * ic + 2];
 
+                    float corners[9];
+                    const float* normals = nullptr;
+                    if (out.viewNormals) {
+                        const uint32_t corner[3] = { ia, ibb, ic };
+                        for (int k = 0; k < 9; ++k) corners[k] = out.viewNormals[3 * corner[k / 3] + k % 3];
+                        normals = corners;
+                    }
+
                     // vstup shaderu: geometrie + atributy (UV + 1/w pro perspektivni
                     // korekci, plocha normala, zakladni barva)
                     const TriangleInput tri{
@@ -335,7 +398,8 @@ namespace GLibpp::Render {
                         mesh.uvs[2 * ic],  mesh.uvs[2 * ic + 1],  invW[ic],
                         Nx, Ny, Nz,
                         color,
-                        wiredFlag
+                        wiredFlag,
+                        normals
                     };
 
                     out.rasterize(out.color, out.depth, tri, out.uniforms);
@@ -351,14 +415,14 @@ namespace GLibpp::Render {
                     continue;
 
                 const float normal[3] = { Nx, Ny, Nz };
-                drawClipped(mesh, mvp, viewport, color, ia, ibb, ic, normal, out);
+                drawClipped(mesh, viewport, color, ia, ibb, ic, normal, out);
             }
 
             return counts;
         }
 
         // Trojuhelnik protinajici zorny jehlan: orizne ho a nakresli vejir.
-        void drawClipped(const MeshView& mesh, const Mtx4& mvp, const ViewportTransform& viewport,
+        void drawClipped(const MeshView& mesh, const ViewportTransform& viewport,
                          const Core::Color& color, uint32_t ia, uint32_t ib, uint32_t ic,
                          const float (&normal)[3], const Output& out) const noexcept
         {
@@ -367,13 +431,16 @@ namespace GLibpp::Render {
                 const uint32_t idx[3] = { ia, ib, ic };
                 for (uint32_t k = 0; k < 3; ++k)
                 {
-                    // Clip-space pozice se PREPOCITA. Jsou to 3 mat-vec na
+                    // Clip-space pozice se PREPOCITA (vertex shaderem) - 3 vrcholy na
                     // vzacny trojuhelnik, zatimco vlastni buffer pro cely mesh
                     // by stal megabajty - rychla cesta tak neplati ani bajt.
-                    const Vec4 cp = mvp * mesh.positions[idx[k]];
-                    clipIn[k] = ClipVertex{ cp.x, cp.y, cp.z, cp.w,
+                    const Vec4& p = mesh.positions[idx[k]];
+                    const VertexPosition cp = out.position({ p.x, p.y, p.z, p.w }, out.vertexUniforms);
+                    const float* n = out.viewNormals ? out.viewNormals + 3 * size_t(idx[k]) : nullptr;
+                    clipIn[k] = ClipVertex{ cp.clipX, cp.clipY, cp.clipZ, cp.clipW,
                                             mesh.uvs[2 * idx[k]], mesh.uvs[2 * idx[k] + 1],
-                                            idx[k] };
+                                            idx[k],
+                                            n ? n[0] : 0.0f, n ? n[1] : 0.0f, n ? n[2] : 0.0f };
                 }
             }
 
@@ -412,6 +479,9 @@ namespace GLibpp::Render {
             {
                 const uint32_t i1 = k + 1;
                 const uint32_t i2 = k + 2;
+                const float corners[9] = { poly[0].nx,  poly[0].ny,  poly[0].nz,
+                                           poly[i1].nx, poly[i1].ny, poly[i1].nz,
+                                           poly[i2].nx, poly[i2].ny, poly[i2].nz };
 
                 const TriangleInput tri{
                     sx[0],  sy[0],  sz[0],
@@ -422,7 +492,8 @@ namespace GLibpp::Render {
                     poly[i2].u, poly[i2].v, siw[i2],
                     normal[0], normal[1], normal[2],
                     color,
-                    false
+                    false,
+                    out.viewNormals ? corners : nullptr
                 };
 
                 out.rasterize(out.color, out.depth, tri, out.uniforms);
@@ -450,6 +521,7 @@ namespace GLibpp::Render {
 
         std::vector<float> screenBuffer;      // x, y na obrazovce, NDC z
         std::vector<float> viewPosBuffer;     // view-space pozice (pro vypocet normal)
+        std::vector<float> viewNormalBuffer;  // view-space normaly vrcholu (jen hladke osvetleni)
         std::vector<float> invWBuffer;        // 1/w na vrchol (perspektivni korekce atributu)
         std::vector<uint32_t> outcodeBuffer;  // poloha vrcholu vuci frustumu (viz clipOutcode)
     };

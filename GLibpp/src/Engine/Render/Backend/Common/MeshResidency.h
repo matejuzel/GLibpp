@@ -19,6 +19,10 @@ namespace GLibpp::Render {
         uint32_t vertexCount = 0;
         uint32_t indexOffset = 0;
         uint32_t indexCount = 0;
+
+        // prvni normala (v normalach, ne floatech); mesh bez normal kNoNormals
+        static constexpr uint32_t kNoNormals = 0xFFFFFFFFu;
+        uint32_t normalOffset = kNoNormals;
     };
 
     // Geometrie vsech meshu v jednech velkych polich na strane procesoru.
@@ -29,10 +33,13 @@ namespace GLibpp::Render {
     //  - add() data jen prida na konec; predpoklada, ze jsou platna
     //    (MeshData::isValid overil DeviceBase::meshRegister). Mesh bez UV
     //    dostane nuly, takze UV lezi vzdy na dvojnasobku offsetu vrcholu
+    //  - normaly maji jen meshe, ktere s nimi prisly (MeshRange::normalOffset);
+    //    ostatni za ne neplati pamet
     //  - indexy zustavaji lokalni vuci meshi (0 = jeho prvni vrchol)
-    //  - update() prepise pozice a UV, indexy ne (neoverene by pri kresleni
+    //  - update() prepise pozice, UV a normaly, indexy ne (neoverene by pri kresleni
     //    cetly mimo pole). Neznamy handle nebo jiny pocet vrcholu = nic se
-    //    nezmeni a vrati nullptr; UV jine delky nez 2 na vrchol zustanou
+    //    nezmeni a vrati nullptr; UV jine delky nez 2 na vrchol a normaly
+    //    jine delky nez 3 (nebo mesh, ktery je pri add nemel) zustanou
     //    puvodni (hlaseni: Chyba-26)
     //  - add() muze hodit pri nedostatku pameti, update() a find() nealokuji
     class MeshResidency {
@@ -52,6 +59,11 @@ namespace GLibpp::Render {
             else
                 uvData.insert(uvData.end(), mesh.positions.size() * 2, 0.0f);
 
+            if (hasNormals(mesh)) {
+                range.normalOffset = static_cast<uint32_t>(normalData.size() / 3);
+                normalData.insert(normalData.end(), mesh.normals.begin(), mesh.normals.end());
+            }
+
             ranges.put(h) = range;
         }
 
@@ -65,11 +77,14 @@ namespace GLibpp::Render {
             std::copy(mesh.positions.begin(), mesh.positions.end(), positionData.begin() + range->vertexOffset);
             if (hasUVs(mesh))
                 std::copy(mesh.uvs.begin(), mesh.uvs.end(), uvData.begin() + size_t(range->vertexOffset) * 2);
+            if (hasNormals(mesh) && range->normalOffset != MeshRange::kNoNormals)
+                std::copy(mesh.normals.begin(), mesh.normals.end(), normalData.begin() + size_t(range->normalOffset) * 3);
             return range;
         }
 
         const std::vector<Vec4>& positions() const noexcept { return positionData; }
         const std::vector<float>& uvs() const noexcept { return uvData; }          // 2 floaty na vrchol
+        const std::vector<float>& normals() const noexcept { return normalData; }  // 3 floaty, jen meshe s normalami
         const std::vector<uint32_t>& indices() const noexcept { return indexData; }
 
     private:
@@ -78,8 +93,14 @@ namespace GLibpp::Render {
             return mesh.uvs.size() == mesh.positions.size() * 2;
         }
 
+        static bool hasNormals(const Geometry::MeshData& mesh) noexcept
+        {
+            return !mesh.normals.empty() && mesh.normals.size() == mesh.positions.size() * 3;
+        }
+
         std::vector<Vec4> positionData;
         std::vector<float> uvData;
+        std::vector<float> normalData;
         std::vector<uint32_t> indexData;
         Core::HandleMap<MeshRange, Geometry::MeshData> ranges;
     };

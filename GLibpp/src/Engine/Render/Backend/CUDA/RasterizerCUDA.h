@@ -4,6 +4,8 @@
 // Tento header je cl-friendly: zadna kernel syntaxe, zadne windows.h,
 // jen POD parametry a deklarace launcheru. Definice ziji v RasterizerCUDA.cu.
 
+#include "EarthCurvature.h"
+
 #include <cuda_runtime_api.h>
 #include <cstdint>
 #include <cstddef>
@@ -49,6 +51,14 @@ namespace GLibpp::Render {
         float lightX, lightY, lightZ;
         uint32_t tint;            // ladici odstin (ShaderUniforms::tint)
         float ambient;            // ambientni podlaha (ShaderUniforms::ambient)
+
+        // zakriveni Zeme (vertex shader EarthCurvature), jinak nevyuzite
+        Geometry::EarthCurvature earth;
+
+        // normaly meshe, 3 floaty na vrchol; nullptr = mesh je nema nebo je
+        // fragment shader necte
+        const float* normals;
+        uint32_t reserved[2];     // zarovnani radku
     };
     static_assert(sizeof(DrawEntryCUDA) % 16 == 0, "radek tabulky musi zustat 16B zarovnany");
 
@@ -97,6 +107,7 @@ namespace GLibpp::Render {
         float* viewPos = nullptr;           // 3 floaty/vrchol (view space, pro normaly)
         float* invW = nullptr;              // 1/w na vrchol
         float* clipPos = nullptr;           // 4 floaty/vrchol (clip space, vstup clipperu)
+        float* viewNormal = nullptr;        // 3 floaty/vrchol; nullptr = zadny radek nema normals
         uint8_t* outcode = nullptr;         // poloha vrcholu vuci frustumu (viz clipOutcode)
 
         // Seznamy velkych a orezavanych trojuhelniku, ktere si kernely stavi
@@ -107,6 +118,7 @@ namespace GLibpp::Render {
         uint32_t* largeItems = nullptr;
 
         uint8_t shaderId = 0;               // FragmentShaderId, spolecny cele davce
+        uint8_t vertexShaderId = 0;         // VertexShaderId, taky
 
         // obrys misto vyplne (shade v centroidu + 3x Bresenham, bez hloubky)
         bool wireframe = false;

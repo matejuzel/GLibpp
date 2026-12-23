@@ -9,6 +9,7 @@
 #include "MeshInstance.h"
 #include "Contract.h"
 #include "TargetHandle.h"
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -53,6 +54,7 @@ namespace GLibpp::Render {
             CopyDepthGray,
             SetLight,
             DrawStatic,
+            SetEarthCurvature,
             Count // pocet druhu - neni to command
         };
 
@@ -71,6 +73,8 @@ namespace GLibpp::Render {
         struct TexturePayload  { Assets::TextureHandle texture; };        // CopyColor i CopyDepthGray
         struct LightPayload    { float x, y, z, ambient; };               // SetLight: smer KE svetlu ve svete + ambient
 
+        struct EarthPayload    { float bend; };                           // SetEarthCurvature: Geometry::EarthCurvature::bend
+
         struct StaticSetPayload { Assets::StaticSetHandle set; };         // DrawStatic
 
         Kind kind = Kind::DrawMesh;
@@ -85,6 +89,7 @@ namespace GLibpp::Render {
             TexturePayload  texture;
             LightPayload    light;
             StaticSetPayload staticSet;
+            EarthPayload    earth;
         };
     };
 
@@ -242,12 +247,30 @@ namespace GLibpp::Render {
         // kamery. Nulovy nebo neplatny vektor (NaN, nekonecno) = vychozi svetlo
         // "od kamery" (svitilna), ktere plati i bez tohoto commandu - kazdy
         // snimek zacina s nim (FramePipeline sklada kontext pruchodu pro kazdy
-        // snimek znovu). Pouzivaji ho shadery Lambert a TexturedLit.
+        // snimek znovu). Pouzivaji ho shadery Lambert,
+        // SmoothLambert a TexturedLit.
         // ambient = ambientni podlaha 0..1 (cast plne barvy, kterou ma plocha
         // odvracena od svetla); mimo rozsah se orizne, NaN = 0. Plati jako smer az do
         // dalsiho SetLight.
         void setLight(const Vec4& towardLight, float ambient = kDefaultAmbient) {
             if (Command* c = push(Kind::SetLight)) c->light = { towardLight.x, towardLight.y, towardLight.z, ambient };
+        }
+
+        // Zakriveni Zeme pro dalsi kresleni s vertex shaderem EarthCurvature
+        // (Assets::Material::vertexShader); na ostatni materialy nema vliv.
+        // Vrcholy klesaji s druhou mocninou vodorovne vzdalenosti od kamery
+        // (vzorec u Geometry::EarthCurvature), svet musi mit vysku v ose +Y.
+        // radius = polomer Zeme v jednotkach sveta (kEarthRadiusMeters, je-li
+        // jednotkou metr), mensi zakriveni zesili; nula, zaporny nebo neplatny =
+        // rovna zem. refraction = koeficient lomu ve vzduchu, orizne se na 0..1
+        // (0 = bez vzduchu, 1 = lom zakriveni presne vyrovna). Kazdy snimek
+        // zacina s rovnou zemi.
+        static constexpr float kEarthRadiusMeters = 6371000.0f;
+        static constexpr float kStandardRefraction = 0.13f;
+        void setEarthCurvature(float radius = kEarthRadiusMeters, float refraction = kStandardRefraction) {
+            const float k = refraction > 0.0f ? (refraction < 1.0f ? refraction : 1.0f) : 0.0f;   // NaN -> 0
+            const float bend = radius > 0.0f ? (1.0f - k) / (2.0f * radius) : 0.0f;
+            if (Command* c = push(Kind::SetEarthCurvature)) c->earth = { std::isfinite(bend) ? bend : 0.0f };
         }
 
         // ---- sprava listu / iterace (submit faze) ----

@@ -236,16 +236,20 @@ namespace {
         const Assets::MeshHandle columnMesh = loader.mesh("models/sloup.obj"), churchMesh = loader.mesh("models/kostel.obj");
         size_t columns = 0, churches = 0, others = 0;
         bool plain = true;
+        int smoothRuns = 0;
         for (const Assets::StaticSet::Run& run : set.runs) {
             size_t n = 0;
             for (uint32_t p = 0; p < run.partCount; ++p) n += set.parts[run.firstPart + p].count;
             (run.mesh == columnMesh ? columns : (run.mesh == churchMesh ? churches : others)) += n;
             const Assets::Material material = resources.materialGet(run.material);
-            plain = plain && material.shader == Assets::FragmentShaderId::Lambert && !material.wireframe;
+            const bool smooth = !resources.meshGet(run.mesh).normals.empty();   // koule scenerie
+            smoothRuns += smooth;
+            plain = plain && !material.wireframe
+                && material.shader == (smooth ? Assets::FragmentShaderId::SmoothLambert : Assets::FragmentShaderId::Lambert);
         }
         check(columns == game.world.columnCount && churches == 1 && others == game.world.sceneryCount && others > 0,
             "demo: sloupu a objektu scenerie je podle meritka sveta, kostel jeden");
-        check(plain, "demo: stojici objekty se kresli plne osvetlenym Lambertem");
+        check(plain && smoothRuns == 1, "demo: stojici objekty se kresli plne osvetlenym Lambertem, koule hladkym");
         check(set.runs.size() == 4, "demo: stojici objekty jsou ctyri davky - sloupy, kostel, koule a kvadry");
 
         const size_t before = meshCount(resources);

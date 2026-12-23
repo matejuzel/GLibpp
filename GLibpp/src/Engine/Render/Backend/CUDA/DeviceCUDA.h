@@ -65,6 +65,7 @@ namespace GLibpp::Render {
         CudaBuffer<float> dViewPos;     // 3 floaty/vrchol
         CudaBuffer<float> dInvW;        // 1/w na vrchol
         CudaBuffer<float> dClipPos;     // 4 floaty/vrchol (clip space, vstup clipperu)
+        CudaBuffer<float> dViewNormal;  // 3 floaty/vrchol, jen davky s hladkym osvetlenim
         CudaBuffer<uint8_t> dOutcode;   // poloha vrcholu vuci frustumu (viz clipOutcode)
 
         // seznamy velkych a orezavanych trojuhelniku jedne davky (plni a ctou
@@ -84,7 +85,7 @@ namespace GLibpp::Render {
         // ---- tabulka vykresleni (backlog Funkce-15) ----
         // Vykresleni se neodesilaji hned: kazda instance kazdeho drawMesh je
         // radek tabulky (DrawEntryCUDA) a radky se stejnym cilem, viewportem,
-        // shaderem a druhem vyplne tvori davku. Davka jde na GPU jednou kopii
+        // shadery a druhem vyplne tvori davku. Davka jde na GPU jednou kopii
         // tabulky a jednou sadou kernelu (flushDraws) - driv mel kazdy draw
         // vlastni kopii, nulovani a 5-6 kernelu a GPU vetsinu casu cekalo na
         // dalsi prikaz (profil Tater: 36 % prace, 61 % mezery).
@@ -168,7 +169,9 @@ namespace GLibpp::Render {
             int32_t vpX = 0, vpY = 0;
             uint32_t vpW = 0, vpH = 0;
             uint8_t shaderId = 0;
+            uint8_t vertexShaderId = 0;
             bool wireframe = false;
+            bool normals = false;    // neni klic: aspon jeden radek ma normaly vrcholu
         };
         PendingBatch batch;
 
@@ -331,9 +334,11 @@ namespace GLibpp::Render {
             // (a rust je i uvolni) - davka musi odejit drive
             if (!flushDraws()) return false;
 
+            const size_t normalFloats = registry.meshes.normals().size();   // casto 0
             const size_t posFloats = registry.meshes.positions().size() * 4;
             if (!registry.dPositions.ensure(posFloats)
                 || !registry.dUVs.ensure(registry.meshes.uvs().size())
+                || (normalFloats && !registry.dNormals.ensure(normalFloats))
                 || !registry.dIndices.ensure(registry.meshes.indices().size()))
             {
                 deviceBroken = true;
@@ -347,6 +352,8 @@ namespace GLibpp::Render {
                     posFloats * sizeof(float), cudaMemcpyHostToDevice, stream), "mesh flush pozice")
                 && cudaCheck(cudaMemcpyAsync(registry.dUVs.data(), registry.meshes.uvs().data(),
                     registry.meshes.uvs().size() * sizeof(float), cudaMemcpyHostToDevice, stream), "mesh flush UV")
+                && (normalFloats == 0 || cudaCheck(cudaMemcpyAsync(registry.dNormals.data(), registry.meshes.normals().data(),
+                    normalFloats * sizeof(float), cudaMemcpyHostToDevice, stream), "mesh flush normaly"))
                 && cudaCheck(cudaMemcpyAsync(registry.dIndices.data(), registry.meshes.indices().data(),
                     registry.meshes.indices().size() * sizeof(uint32_t), cudaMemcpyHostToDevice, stream), "mesh flush indexy");
 
@@ -391,6 +398,7 @@ namespace GLibpp::Render {
             batch.count = 0;
             batch.vertices = 0;
             batch.tris = 0;
+            batch.normals = false;
             if (deviceBroken) return false;
 
             // scratch a seznam velkych pro celou davku. Rostou razene streamem
@@ -405,6 +413,7 @@ namespace GLibpp::Render {
             if (!dScrPos.ensureOnStream(verts * 3, stream) || !dViewPos.ensureOnStream(verts * 3, stream)
                 || !dInvW.ensureOnStream(verts, stream) || !dClipPos.ensureOnStream(verts * 4, stream)
                 || !dOutcode.ensureOnStream(verts, stream)
+                || (b.normals && !dViewNormal.ensureOnStream(verts * 3, stream))
                 || (largeNeed && !dLargeItems.ensureOnStream(largeNeed, stream)))
             {
                 deviceBroken = true;
@@ -431,7 +440,9 @@ namespace GLibpp::Render {
             p.clipPos = dClipPos.data(); p.outcode = dOutcode.data();
             p.largeCount = dLargeCount;
             p.largeItems = dLargeItems.data();
+            p.viewNormal = b.normals ? dViewNormal.data() : nullptr;
             p.shaderId = b.shaderId;
+            p.vertexShaderId = b.vertexShaderId;
             p.wireframe = b.wireframe;
             if (frameStatsOn) p.triDrawn = dTriDrawn;
 
@@ -475,6 +486,8 @@ namespace GLibpp::Render {
             DrawEntryCUDA tmpl{};
             tmpl.positions = registry.dPositions.data() + size_t(range.vertexOffset) * 4;
             tmpl.uvs = registry.dUVs.data() + size_t(range.vertexOffset) * 2;
+            if (range.normalOffset != MeshRange::kNoNormals && Assets::usesVertexNormals(ctx.fragmentShader))
+                tmpl.normals = registry.dNormals.data() + size_t(range.normalOffset) * 3;
             tmpl.indices = registry.dIndices.data() + range.indexOffset;
             tmpl.vertexCount = range.vertexCount;
             tmpl.triCount = range.indexCount / 3;
@@ -530,6 +543,7 @@ namespace GLibpp::Render {
             ctx.lightDirectionView(tmpl.lightX, tmpl.lightY, tmpl.lightZ);
             tmpl.tint = ctx.textureTint;
             tmpl.ambient = ctx.lightAmbient;
+            tmpl.earth = ctx.earthCurvature();
 
             // statistika: odeslane trojuhelniky zna hostitel, vykreslene
             // spocita GPU (kCountVisible) a present je precte
@@ -538,13 +552,14 @@ namespace GLibpp::Render {
             // klic davky; do davky s jinymi smi jen vypln s hloubkou
             const Viewport vp = ctx.getViewport();
             const uint8_t shaderId = uint8_t(ctx.fragmentShader);
+            const uint8_t vertexShaderId = uint8_t(ctx.vertexShader);
             const bool mergeable = !wiredFlag && depthPtr != nullptr;
             const bool sameKey = batch.count != 0
                 && batch.colorPixels == target.d_pixels && batch.colorW == target.descriptor.width
                 && batch.colorH == target.descriptor.height && batch.depth == depthPtr
                 && batch.vpX == int32_t(vp.x) && batch.vpY == int32_t(vp.y)
                 && batch.vpW == vp.width && batch.vpH == vp.height
-                && batch.shaderId == shaderId && batch.wireframe == wiredFlag;
+                && batch.shaderId == shaderId && batch.vertexShaderId == vertexShaderId && batch.wireframe == wiredFlag;
             if (batch.count != 0 && (!sameKey || !mergeable)) flushDraws();
 
             for (uint32_t i = 0; i < count; ++i)
@@ -566,6 +581,7 @@ namespace GLibpp::Render {
                     batch.vpX = int32_t(vp.x); batch.vpY = int32_t(vp.y);
                     batch.vpW = vp.width; batch.vpH = vp.height;
                     batch.shaderId = shaderId;
+                    batch.vertexShaderId = vertexShaderId;
                     batch.wireframe = wiredFlag;
                 }
 
@@ -580,6 +596,7 @@ namespace GLibpp::Render {
                 e.triBase = batch.tris;
 
                 batch.count += 1;
+                batch.normals = batch.normals || tmpl.normals != nullptr;
                 batch.vertices += range.vertexCount;
                 batch.tris += range.indexCount / 3;
             }
@@ -828,7 +845,11 @@ namespace GLibpp::Render {
                 && cudaCheck(cudaMemcpyAsync(
                     registry.dUVs.data() + size_t(range.vertexOffset) * 2,
                     registry.meshes.uvs().data() + size_t(range.vertexOffset) * 2,
-                    size_t(range.vertexCount) * 2 * sizeof(float), cudaMemcpyHostToDevice, stream), "meshUpdate UV");
+                    size_t(range.vertexCount) * 2 * sizeof(float), cudaMemcpyHostToDevice, stream), "meshUpdate UV")
+                && (range.normalOffset == MeshRange::kNoNormals || cudaCheck(cudaMemcpyAsync(
+                    registry.dNormals.data() + size_t(range.normalOffset) * 3,
+                    registry.meshes.normals().data() + size_t(range.normalOffset) * 3,
+                    size_t(range.vertexCount) * 3 * sizeof(float), cudaMemcpyHostToDevice, stream), "meshUpdate normaly"));
 
             if (!ok) deviceBroken = true;
         }

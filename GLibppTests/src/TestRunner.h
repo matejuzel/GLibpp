@@ -58,6 +58,7 @@ namespace GLibppTests {
     void runGrowingStateTests();
     void runSimulationStateTests();
     void runStaticSetTests();
+    void runVertexShaderTests();
     void runRendererTests();
     void runHostTests();
     void runWheelTests();

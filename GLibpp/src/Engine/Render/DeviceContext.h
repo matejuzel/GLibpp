@@ -7,9 +7,11 @@
 #include <cmath>
 #include "Color.h"
 #include "DefaultLight.h"
+#include "EarthCurvature.h"
 #include "FragmentShaderId.h"
 #include "ResourceHandles.h"
 #include "TargetHandle.h"
+#include "VertexShaderId.h"
 
 namespace GLibpp::Render {
 	
@@ -92,6 +94,21 @@ namespace GLibpp::Render {
             x = sx * inv; y = sy * inv; z = sz * inv;
         }
 
+        // Zakriveni Zeme pro aktualni pohled a projekci (vertex shader
+        // EarthCurvature a odrezani objektu mimo pohled). Smer nahoru se bere
+        // jen z rotace view matice - pohled bez meritka, jaky dela Camera.
+        inline Geometry::EarthCurvature earthCurvature() const
+        {
+            Geometry::EarthCurvature e;
+            if (earthBend == 0.0f) return e;
+            const Vec4 up = view * Vec4(0.0f, 1.0f, 0.0f, 0.0f);
+            const Vec4 clip = projection * Vec4(up.x, up.y, up.z, 0.0f);
+            e.bend = earthBend;
+            e.upX = up.x; e.upY = up.y; e.upZ = up.z;
+            e.clipUpX = clip.x; e.clipUpY = clip.y; e.clipUpZ = clip.z; e.clipUpW = clip.w;
+            return e;
+        }
+
 
     private:
 
@@ -121,6 +138,14 @@ namespace GLibpp::Render {
         // kreslenim meshe nastavi z materialu instance (Assets::Material);
         // default = vychozi material
         Assets::FragmentShaderId fragmentShader = Assets::FragmentShaderId::Lambert;
+
+        // vertex shader kresleni, taky z materialu
+        Assets::VertexShaderId vertexShader = Assets::VertexShaderId::Transform;
+
+        // zakriveni Zeme (command SetEarthCurvature): pokles na ctverec
+        // vzdalenosti (Geometry::EarthCurvature::bend), svet ma vysku v ose +Y;
+        // 0 = rovna zem (vychozi)
+        float earthBend = 0.0f;
 
         // textura kresleni, taky z materialu (u streamovaneho mista uz ta,
         // ktera ma v zarizeni obsah);

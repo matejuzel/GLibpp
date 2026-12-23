@@ -17,6 +17,7 @@
 #include <exception>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "HostBackends.h"
@@ -29,6 +30,7 @@
 #include "ResourceManager.h"
 #include "MeshInstance.h"
 #include "MeshFactory.h"
+#include "MeshModifier.h"
 #include "Camera.h"
 #include "Mathematics.h"
 #include "Mtx4.h"
@@ -199,7 +201,12 @@ namespace {
         void setup(Host::SetupContext& context, BallWorld& world)
         {
             const Assets::MaterialHandle lines = context.resources.materialRegister(Assets::Material{ .wireframe = true });
-            ball = Assets::MeshInstance{ .mesh = context.resources.meshRegister(Geometry::MeshFactory::CreateIcosphere(kRadius, 1)) };
+            // kulicka ma jen 80 trojuhelniku; obla vypada diky normalam vrcholu
+            Geometry::MeshData sphere = Geometry::MeshFactory::CreateIcosphere(kRadius, 1);
+            Geometry::MeshModifier::SmoothNormals(sphere);
+            ball = Assets::MeshInstance{
+                .mesh = context.resources.meshRegister(std::move(sphere)),
+                .material = context.resources.materialRegister({ .shader = Assets::FragmentShaderId::SmoothLambert }) };
             ground = Assets::MeshInstance{
                 .mesh = context.resources.meshRegister(Geometry::MeshFactory::CreateQuad(2.0f * kHalfBox)),
                 .localTransform = Mtx4::RotationX(-GLibpp::Math::deg2rad(90.0f)),
