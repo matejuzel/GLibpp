@@ -52,8 +52,8 @@ out.setDepthbuffer(frame.depthbuffer);
 out.setView(view);
 out.setProjection(proj);
 out.setViewport(frame.viewport);
-out.clear(skyColor(sun.elevation * 180.0 / 3.14159265358979));
-out.setLight(sunDirection(sun), ambientLight(sun.elevation * 180.0 / 3.14159265358979));
+out.clear(skyColor(Math::rad2deg(sun.elevation)));
+out.setLight(sunDirection(sun), ambientLight(Math::rad2deg(sun.elevation)));
 out.setDebugTint(s.qualityView);                       // L: ladici odstin kvality
 for (size_t i = 0; i &lt; blocks.size(); ++i) {        // kusy mimo pohled odrizne engine
     const Block&amp; b = blocks[i];
