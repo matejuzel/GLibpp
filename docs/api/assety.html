@@ -20,7 +20,7 @@
 
 <p class="meta"><a href="index.html">API enginu</a> › Assety</p>
 <h1>Assety</h1>
-<p class="lead">Meshe, instance a textury: odkud se berou (primitiva, .obj, .glmesh, obrázky), jak se registrují v setup a co znamenají handly.</p>
+<p class="lead">Meshe, textury a materiály: odkud se berou (primitiva, .obj, .glmesh, obrázky), jak se registrují v setup a co znamenají handly.</p>
 <p class="meta">Stav k 2026-12-22, commit <code>0f7c887</code>. Položka backlogu: <code>Dokumentace-5</code>.</p>
 
 <h2>Proč</h2>
@@ -34,7 +34,7 @@
   <tr><td>Mesh</td><td><code>meshRegister(Geometry::MeshData)</code> → <code>MeshHandle</code>. Zdroje mimo soubory: <code>MeshFactory</code> (krychle, koule, icosphere, quad, mřížky, terén z šumu s volitelným tvarováním výšky). Soubory: <code>.obj</code> (s <code>vt</code>) a binární <code>.glmesh</code> (načte se bez parsování, start Tater v Debug 147 → 11 s).</td></tr>
   <tr><td>Cesty</td><td>Všechny cesty k souborům jsou <code>std::string</code> v UTF-8 (<code>AssetLoader</code>, streamování). Hra, která soubor otevírá sama, převede cestu přes <code>Core::pathFromUtf8</code> (<code>Utf8Path.h</code>); argumenty příkazové řádky v UTF-8 dá <code>Platform::commandLineArgumentsUtf8()</code> (<code>CommandLineWin32.h</code>) – <code>argv</code> z <code>main</code> je v ANSI kódové stránce a cesta s diakritikou by se nenašla.</td></tr>
   <tr><td>Materiál</td><td><code>materialRegister({ shader, textura, drát })</code> → <code>MaterialHandle</code>. Shader (<code>Assets::FragmentShaderId</code>): <code>Solid</code>, <code>Lambert</code>, <code>UvDebug</code>, <code>Textured</code>, <code>TexturedBilinear</code>, <code>TexturedAniso</code>, <code>TexturedLit</code> (anizotropní textura × Lambert – terén). Textura smí být i streamované místo. Co má vypadat stejně, ať sdílí handle: dva materiály se stejným obsahem se do jedné dávky nesloučí.</td></tr>
-  <tr><td>Instance</td><td><code>meshInstanceRegister(mesh, lokální transformace, odstín, materiál)</code> → <code>MeshInstanceHandle</code>; bez materiálu je plná, osvětlená Lambertem a bez textury. Odstín je u instance, ne v materiálu – objekty různých odstínů se tak kreslí jednou dávkou. jedna se smí kreslit vícekrát s různou světovou transformací.</td></tr>
+  <tr><td>Instance</td><td><code>Assets::MeshInstance{ mesh, lokální transformace, odstín, materiál }</code> – obyčejná hodnota, která patří hře; neregistruje se a jde vytvořit, změnit i zahodit za běhu. Bez materiálu je plná, osvětlená Lambertem a bez textury. Odstín je u instance, ne v materiálu – objekty různých odstínů se tak kreslí jednou dávkou. Jedna se smí kreslit vícekrát s různou světovou transformací.</td></tr>
   <tr><td>Textura</td><td><code>textureRegister(TextureData)</code> → <code>TextureHandle</code>. Ze souboru JPEG/PNG/BMP přes <code>context.assets.texture</code> (dekóduje GDI+, součást Windows). <code>TextureData::dynamic</code> = cíl zachycení nebo render-to-texture (bez filtračních úrovní).</td></tr>
   <tr><td>Streamované místo</td><td><code>textureRegisterStreamed(náhradní)</code> – textura, jejíž obsah se nahraje za běhu (<a href="streamovani-textur.html">Streamování textur</a>).</td></tr>
   <tr><td>Ladicí odstín</td><td><code>textureSetDebugTint(h, argb)</code> – barva, kterou <code>setDebugTint(true)</code> obarví kreslení touto texturou.</td></tr>
@@ -49,7 +49,7 @@ const auto panelTexture = context.assets.texture("textures/tex.jpg");</code></pr
 
 <h2>Meze a odchylky</h2>
 <div class="box note"><span class="t">Co úložiště neumí</span>
-  <p>Registrovat meshe za běhu (<code>Streaming-2</code>), vytvořit za běhu instanci (<code>Registr-3</code>), normály ve vrcholech. <code>meshRemove</code> nekontroluje instance, které na mesh ukazují (<code>Stabilita-9</code>).</p>
+  <p>Registrovat meshe za běhu (<code>Streaming-2</code>), normály ve vrcholech. Instance odebraného meshe (<code>meshRemove</code>) se nekreslí a nahlásí se jako chyba hry až při kreslení.</p>
 </div>
 
 <h2>Kde v kódu</h2>

@@ -59,12 +59,12 @@ struct CubeState {
 
     size_t drawListCapacity() const { return 16; }   // kapacita s rezervou
 
-    Assets::MeshInstanceHandle cube = Assets::MESH_INSTANCE_HANDLE_INVALID;
+    Assets::MeshInstance cube;
 
     void setup(Host::SetupContext&amp; context, CubeState&amp; /*initial*/)
     {
         const Assets::MeshHandle mesh = context.resources.meshRegister(Geometry::MeshFactory::CreateCube(2.0f));
-        cube = context.resources.meshInstanceRegister(mesh, Mtx4::Identity(), Core::Color(200, 120, 40));
+        cube = Assets::MeshInstance{ mesh, Mtx4::Identity(), Core::Color(200, 120, 40) };
     }
 
     void update(CubeState&amp; state, Host::LogicStep&amp; step) const
@@ -110,7 +110,7 @@ int main()
 <p>Vznikne <code>Examples/MujKlient</code> s vlastním jménem a GUID, zapsaný v <code>GLibpp.sln</code>; přeloží se do <code>x64/Debug/MujKlient.exe</code>. Jméno smí mít písmena bez diakritiky, číslice a podtržítko. Skript nic nepřepisuje: obsazené jméno odmítne. Nový klient ukazuje osy světa, končí klávesou ESC a zná přepínač <code>--backend</code>. Dál se pokračuje v jeho <code>src/main.cpp</code>:</p>
 <ol>
   <li><code>GameState</code> – co se v čase mění, a jeho <code>Slerp</code>;</li>
-  <li><code>setup</code> – meshe, textury, materiály a jejich instance; handly do členů <code>Game</code>;</li>
+  <li><code>setup</code> – meshe, textury, materiály a z nich složené instance; ukládají se do členů <code>Game</code>;</li>
   <li><code>update</code> – krok logiky a vstup;</li>
   <li><code>buildDrawList</code> – kamera a kreslení; při větším počtu objektů zvednout <code>drawListCapacity</code>.</li>
 </ol>

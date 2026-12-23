@@ -34,7 +34,7 @@
   <tr><td><code>clear(color)</code></td><td>Vymaže barvu a hloubku nastavených targetů.</td></tr>
   <tr><td><code>setDebugTint(zapnuto)</code></td><td>Ladicí režim: textury obarví kreslení svým ladicím odstínem (Tatry: klávesa L ukáže, která kvalita se kreslí).</td></tr>
   <tr><td><code>setLight(směr, ambient = 0,2)</code></td><td>Slunce: směr KE světlu ve světě a ambientní podlaha; bez příkazu svítí světlo od kamery.</td></tr>
-  <tr><td><code>drawMesh(world, instance)</code></td><td>Instance (mesh + materiál + lokální transformace + odstín) ve světové transformaci. Shader a textura patří <a href="assety.html">materiálu</a>, ne seznamu.</td></tr>
+  <tr><td><code>drawMesh(world, instance)</code></td><td>Instance (mesh + materiál + lokální transformace + odstín) ve světové transformaci. Zkopíruje se, takže smí vzniknout až při stavbě seznamu. Shader a textura patří <a href="assety.html">materiálu</a>, ne seznamu.</td></tr>
   <tr><td><code>drawAxis(world)</code></td><td>Barevné osy (ladění); hloubku neřeší.</td></tr>
   <tr><td><code>copyColor(tex)</code>, <code>copyDepthGray(tex)</code></td><td>Zachycení právě nastaveného framebufferu / hloubky do <b>dynamické</b> textury v místě příkazu; obraz má rozměr zdroje.</td></tr>
 </table>
@@ -42,7 +42,7 @@
 <ul>
   <li><b>Dávky:</b> souvislý úsek <code>drawMesh</code> se stejným meshem a materiálem (plné, s hloubkovým bufferem) jde do zařízení jedním voláním; odstín je údaj instance a dávku nedělí. Dávka nikdy nepřekročí jiný příkaz, takže pořadí stavu se nemění. Na CUDA se dávky dál slučují do tabulky vykreslení (Tatry: ~10 operací GPU za snímek, <a href="../backendy/cuda.html">Backend CUDA</a>).</li>
   <li><b>Odřezání mimo pohled:</b> instance, jejíž obálka meshe leží po transformaci celá mimo pohledové těleso, se nekreslí (plná i drátěná). Obálku spočítá úložiště při registraci; mesh vydaný přes <code>meshGetDynamic</code> se neodřezává.</li>
-  <li><b>Chyby hry v seznamu</b> (cizí handle, hloubkový target místo barevného, zachycení do statické textury) jsou chyby programátora – přesně je vyjmenovává kontrakt u <code>submitDrawList</code>.</li>
+  <li><b>Chyby hry v seznamu</b> (mesh nebo materiál, který v úložišti není, hloubkový target místo barevného, zachycení do statické textury) jsou chyby programátora – přesně je vyjmenovává kontrakt u <code>submitDrawList</code>.</li>
 </ul>
 
 <h2>Příklad</h2>
