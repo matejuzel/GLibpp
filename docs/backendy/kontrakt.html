@@ -21,7 +21,7 @@
 <p class="meta"><a href="index.html">Backendy</a> › Kontrakt</p>
 <h1>Kontrakt backendu</h1>
 <p class="lead">Co musí splnit nový backend, aby ho engine uměl použít, a v jakém pořadí ho napsat. Pro toho, kdo přidává třetí backend (OpenGL, <code>Funkce-4</code>) nebo mění rozhraní zařízení (<code>Engine-11</code>).</p>
-<p class="meta">Stav k 2026-12-23, commit <code>74ed749</code>. Položka backlogu: <code>Dokumentace-6</code>.</p>
+<p class="meta">Stav k 2026-12-23, commit <code>18bcee7</code>. Položka backlogu: <code>Dokumentace-6</code>.</p>
 
 <h2>Proč</h2>
 <p>Hra ani vykreslovací smyčka nevědí, kdo kreslí. Hra postaví draw list, smyčka ho přehraje do <b>zařízení</b> (device) a hotový obraz předá prezentéru. Všechno, co se liší mezi procesorem, CUDA a budoucím OpenGL, je proto v jedné třídě a v typu targetu, který jí patří.</p>
@@ -44,7 +44,7 @@
 <p>Metody jsou soukromé, končí na <code>Impl</code> a <code>DeviceBase</code> je <code>friend</code>. Přesný kontrakt každé je u veřejné metody stejného jména v <code>DeviceBase.h</code>.</p>
 <table>
   <tr><th>Povinné</th><th>Na co nezapomenout</th></tr>
-  <tr><td><code>targetCreateImpl</code>, <code>targetResizeImpl</code>, <code>targetGetImpl</code>, <code>targetIsValidImpl</code></td><td>Targety drží <code>TargetRegistry</code>. Změna rozměru zachová handle; když se nepovede, starý target musí zůstat celý (<code>StableRegistry::reset</code> to zařídí, pokud konstruktor targetu při neúspěchu vyhodí výjimku).</td></tr>
+  <tr><td><code>targetCreateImpl</code>, <code>targetResizeImpl</code>, <code>targetGetImpl</code>, <code>targetIsValidImpl</code></td><td>Targety drží <code>TargetRegistry</code>. Změna rozměru zachová handle; když se nepovede, starý target musí zůstat celý (DIB mění rozměr na místě a paměť si nechává; <code>StableRegistry::reset</code> postaví nový target dřív, než zahodí starý, pokud konstruktor při neúspěchu vyhodí výjimku).</td></tr>
   <tr><td><code>createContextImpl</code>, <code>clearImpl</code></td><td><code>clear</code> maže celý target bez ohledu na viewport, hloubku na <code>+1</code>.</td></tr>
   <tr><td><code>drawMeshImpl</code></td><td>Kreslí podle handlu z vlastní kopie dat. Neznámý mesh tiše přeskočí. Hloubku připojí, jen když má rozměr barvy.</td></tr>
   <tr><td><code>drawAxisImpl</code></td><td>Tři úsečky bez testu hloubky, ořezané.</td></tr>

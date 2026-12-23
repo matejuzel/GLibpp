@@ -21,7 +21,7 @@
 <p class="meta"><a href="index.html">Jak engine funguje</a> › Cesta jednoho snímku</p>
 <h1>Cesta jednoho snímku</h1>
 <p class="lead">Co se stane od stavu hry po obraz v okně a proč se kreslí mírně do minulosti. Pro toho, kdo mění vykreslování nebo hledá, odkud se bere trhnutí.</p>
-<p class="meta">Stav k 2026-12-23, commit <code>74ed749</code>. Položka backlogu: <code>Dokumentace-2</code>.</p>
+<p class="meta">Stav k 2026-12-23, commit <code>18bcee7</code>. Položka backlogu: <code>Dokumentace-2</code>.</p>
 
 <h2>Proč</h2>
 <p>Logika běží 60× za sekundu, obrazovka klidně 200×. Kdyby se kreslil vždy poslední stav, pohyb by poskakoval. Engine proto pro čas snímku dopočítá stav <b>mezi</b> dvěma kroky logiky.</p>
@@ -65,7 +65,7 @@
   <p>Zařízení CUDA vydává předchozí snímek, aby procesor nečekal na kartu (<a href="../backendy/cuda.html">Backend CUDA</a>).</p>
 </div>
 <div class="box bad"><span class="t">Známé chyby (Chyba-28 až Chyba-31)</span>
-  <p>Za běhu dál alokuje tažení okraje okna (<code>Chyba-30</code>) a růst pracovních bufferů CUDA (<code>Chyba-29</code>). Paměťový pool CUDA mohl paměť vracet během snímku (<code>Chyba-28</code>); oprava je hotová, ale na kartě neověřená. Pracovní vlákno streamování alokuje velké bloky pro každou texturu (<code>Chyba-31</code>).</p>
+  <p>Na CUDA za běhu dál alokuje tažení okraje okna (<code>Chyba-30</code>; na DIB jen občas) a růst pracovních bufferů (<code>Chyba-29</code>). Paměťový pool CUDA mohl paměť vracet během snímku (<code>Chyba-28</code>); oprava je hotová, ale na kartě neověřená. Pracovní vlákno streamování alokuje velké bloky pro každou texturu (<code>Chyba-31</code>).</p>
 </div>
 
 <h2>Kde v kódu</h2>

@@ -21,7 +21,7 @@
 <p class="meta"><a href="index.html">Backendy</a> › DIB</p>
 <h1>Backend DIB</h1>
 <p class="lead">Jak procesor nakreslí mesh: od vrcholů po pixel v paměti a proč je to uděláno zrovna tak. Pro toho, kdo softwarové kreslení mění nebo hledá, kde se bere chyba v obraze.</p>
-<p class="meta">Stav k 2026-12-23, commit <code>74ed749</code>. Položka backlogu: <code>Dokumentace-3</code>.</p>
+<p class="meta">Stav k 2026-12-23, commit <code>18bcee7</code>. Položka backlogu: <code>Dokumentace-3</code>.</p>
 
 <h2>Proč</h2>
 <p>DIB je výchozí backend: nepotřebuje žádný hardware ani knihovnu, takže běží všude, a výsledek je snadné prohlédnout pixel po pixelu. Proto je i měřítkem správnosti – referenční obrázky testů vznikly na něm. Není rychlý: vše počítá jedno jádro, pixel po pixelu.</p>
@@ -37,7 +37,7 @@
 </table>
 
 <h3>1 · Data</h3>
-<p>Při startu se všechny meshe zkopírují za sebe do velkých polí (<code>MeshResidency</code>, stejné rozložení jako u CUDA) a připraví se pracovní pole podle největšího z nich, takže kreslení nealokuje. Target je obyčejné pole v paměti: barva <code>uint32_t</code> ARGB, hloubka <code>float</code>. Běžná textura je také target, a proto se do ní dá kreslit; streamovaná target nemá a drží jen úrovně obrazu. Neměnná má navíc zmenšené úrovně (RIP-mapu).</p>
+<p>Při startu se všechny meshe zkopírují za sebe do velkých polí (<code>MeshResidency</code>, stejné rozložení jako u CUDA) a připraví se pracovní pole podle největšího z nich, takže kreslení nealokuje. Target je obyčejné pole v paměti: barva <code>uint32_t</code> ARGB, hloubka <code>float</code>. Při změně velikosti okna si paměť nechává a zvětšuje ji s rezervou, takže tažení okraje alokuje jen občas. Totéž platí pro textury, do kterých se zachycuje obraz; paměť se uvolní až s targetem. Běžná textura je také target, a proto se do ní dá kreslit; streamovaná target nemá a drží jen úrovně obrazu. Neměnná má navíc zmenšené úrovně (RIP-mapu).</p>
 
 <h3>2 · Vrcholy</h3>
 <p>Každý vrchol meshe se transformuje jednou a uloží se: poloha na obrazovce, poloha v prostoru kamery (pro normálu), <code>1/w</code> a <b>outcode</b> – bity, za kterými rovinami záběru vrchol leží.</p>
