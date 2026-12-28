@@ -75,7 +75,7 @@
 
 <h2>Meze a odchylky</h2>
 <div class="box note"><span class="t">Bez automatického testu</span>
-  <p><code>Host::run</code> potřebuje okno, takže ho testy nespouštějí (<code>Test-12</code>). Jeho části – kroky, vlákno s vlastnictvím, buffery – testované jsou.</p>
+  <p>Skutečné okno Windows testy nespouštějí (<code>Test-12</code>). Celý <code>Host::run</code> ale testovaný je, s platformou bez okna (<code>test_host_run.cpp</code>).</p>
 </div>
 <div class="box bad"><span class="t">Známá chyba (Stabilita-8)</span>
   <p>Když se logické nebo render vlákno zasekne, zavření okna program neukončí.</p>

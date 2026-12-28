@@ -65,13 +65,13 @@ Host::runWithBackend(game, settings, backend);   // z --backend auto|dib|cuda</c
 
 <h2>Meze a odchylky</h2>
 <div class="box note"><span class="t">Co hostitel neumí</span>
-  <p>Přepnout backend za běhu, spustit dvě okna, ani registrovat meshe po startu (streamovat se dají jen textury). Když se zasekne logika nebo vykreslování, program po zavření okna neskončí (<code>Stabilita-8</code>). <code>Host::run</code> sám (okno, vlákna, skutečné hodiny) nemá automatický test (<code>Test-12</code>).</p>
+  <p>Přepnout backend za běhu, spustit dvě okna, ani registrovat meshe po startu (streamovat se dají jen textury). Když se zasekne logika nebo vykreslování, program po zavření okna neskončí (<code>Stabilita-8</code>). Skutečné okno Windows nemá automatický test (<code>Test-12</code>); běh hostitele ano, s platformou bez okna.</p>
 </div>
 
 <h2>Kde v kódu</h2>
 <table>
   <tr><th>Soubor</th><th>Co v něm je</th></tr>
-  <tr><td><code>GLibpp/src/Engine/Host/Host.h</code></td><td><code>Host::run</code>, <code>Settings</code> – <a href="../schema/aplikace.html#p6-settings">6 · API</a>.</td></tr>
+  <tr><td><code>GLibpp/src/Engine/Host/Host.h</code>, <code>HostSettings.h</code></td><td><code>Host::run</code>, <code>Settings</code> – <a href="../schema/aplikace.html#p6-settings">6 · API</a>.</td></tr>
   <tr><td><code>GLibpp/src/Engine/Host/HostBackends.h</code>, <code>BackendChoice.h</code></td><td>Výběr backendu při startu.</td></tr>
   <tr><td><code>GLibpp/src/Engine/Core/Log.h</code></td><td>Hlášení – <a href="../schema/aplikace.html#p6-log">Log</a>.</td></tr>
 </table>

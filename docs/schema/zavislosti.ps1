@@ -2,7 +2,8 @@
 # sestavi, ktera cast na ktere zavisi, a overi, ze
 #   1) nikde neni kruh (ani pres vic casti),
 #   2) backendy na sobe navzajem nezavisi (sdileny kod patri do Backend/Common),
-#   3) matice zavislosti ve schematu (docs\schema\aplikace.html) odpovida kodu.
+#   3) z hostitele zna platformu jen HostPlatformWin32.h (backlog Engine-23),
+#   4) matice zavislosti ve schematu (docs\schema\aplikace.html) odpovida kodu.
 # Dopredne deklarace nevidi - jen radky #include.
 # Nic nepreklada, trva sekundy; vidi i kod pro CUDA.
 #
@@ -104,7 +105,15 @@ foreach ($key in $keys) {
     }
 }
 
-# 3) matice ve schematu
+# 3) hostitel zna platformu jen v jednom souboru
+foreach ($item in @($edges['Host>Platform'])) {
+    if ($item -and $item -notlike 'HostPlatformWin32.h *') {
+        $failed = $true
+        Write-Output ("FAIL: platformu smi v hostiteli vkladat jen HostPlatformWin32.h: {0}" -f $item.Replace($arrow, '->'))
+    }
+}
+
+# 4) matice ve schematu
 $text = [System.IO.File]::ReadAllText($schema)
 $found = [regex]::Match($text, '(?s)(?<=\r?\n  var E = \{\r?\n).*?(?=\r?\n  \};)')
 if (-not $found.Success) { Write-Output "FAIL: ve schematu se nenasla matice (var E = {...})"; exit 1 }
