@@ -7,6 +7,12 @@
     <Filter Include="Zdrojové soubory\Platform\Win32\Input">
       <UniqueIdentifier>{6b1f0c51-3a44-4a0e-9d0b-6b5a1f1e0a02}</UniqueIdentifier>
     </Filter>
+    <Filter Include="Zdrojové soubory\Platform\Win32\OpenGL">
+      <UniqueIdentifier>{75e83c85-0b1e-4b3c-a773-07b76c585ee4}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Zdrojové soubory\Engine\Render\Backend\OpenGL">
+      <UniqueIdentifier>{27541381-ede8-46f5-9d6e-16b1762d884a}</UniqueIdentifier>
+    </Filter>
     <Filter Include="Zdrojové soubory\Platform\Win32\Window">
       <UniqueIdentifier>{6b1f0c51-3a44-4a0e-9d0b-6b5a1f1e0a01}</UniqueIdentifier>
     </Filter>
@@ -98,6 +104,18 @@
     </ClInclude>
     <ClInclude Include="src\Platform\Win32\Window\WindowWin32.h">
       <Filter>Zdrojové soubory\Platform\Win32\Window</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Engine\Render\Backend\OpenGL\DeviceGL.h">
+      <Filter>Zdrojové soubory\Engine\Render\Backend\OpenGL</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Engine\Render\Backend\OpenGL\DeviceTargetGL.h">
+      <Filter>Zdrojové soubory\Engine\Render\Backend\OpenGL</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Engine\Render\Backend\OpenGL\GLApi.h">
+      <Filter>Zdrojové soubory\Engine\Render\Backend\OpenGL</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Platform\Win32\OpenGL\ContextWGL.h">
+      <Filter>Zdrojové soubory\Platform\Win32\OpenGL</Filter>
     </ClInclude>
     <ClInclude Include="src\Platform\Win32\Window\PresenterGDI.h">
       <Filter>Zdrojové soubory\Platform\Win32\Window</Filter>

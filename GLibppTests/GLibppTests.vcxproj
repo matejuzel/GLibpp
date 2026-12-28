@@ -32,6 +32,7 @@
     <ClCompile Include="src\test_renderer.cpp" />
     <ClCompile Include="src\test_host.cpp" />
     <ClCompile Include="src\test_host_run.cpp" />
+    <ClCompile Include="src\test_opengl.cpp" />
     <ClCompile Include="src\test_interpolation.cpp" />
     <ClCompile Include="src\test_math.cpp" />
     <ClCompile Include="src\test_meshfactory.cpp" />

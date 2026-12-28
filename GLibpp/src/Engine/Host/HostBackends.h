@@ -5,14 +5,16 @@
 // v binarce prelozeny, ma vlastni instanci Host::run<Device, Game, HostPlatformWin32>, a
 // runWithBackend jednou na zacatku vybere, kterou zavolat. Vsechno pod tim
 // zustava sablonove (zadna vtable, zadne rozhodovani za snimek).
-// Novy backend = jeden #include, jeden radek v probeBackends a jedna vetev
-// ve switchi nize.
+// Novy backend = jeden #include, jedna vetev ve switchi nize a radek v
+// probeBackends, kdyz se jeho dostupnost ma zjistit pred volbou (OpenGL ne:
+// auto ho nevybira a vyslovnou volbu overi az vznik zarizeni).
 
 #include "BackendChoice.h"
 #include "Host.h"
 #include "HostPlatformWin32.h"
 #include "Log.h"
 #include "DeviceDIB.h"
+#include "DeviceGL.h"
 
 #if defined(GLIB_HAS_CUDA)
 #include "DeviceCUDA.h"
@@ -26,7 +28,7 @@ namespace GLibpp::Host {
 
     // Co tahle binarka a stroj umi. CUDA: zarizeni musi existovat a kernely
     // teto binarky na nem musi jit spustit (cudaKernelsUsable - inicializuje
-    // CUDA runtime a driver, proto se pro vyslovny DIB nevola).
+    // CUDA runtime a driver, proto se pro vyslovny DIB a OpenGL nevola).
     inline BackendAvailability probeBackends() noexcept
     {
         BackendAvailability available;
@@ -49,9 +51,9 @@ namespace GLibpp::Host {
         requires Render::DrawListSource<Game> && GameLogic<Game>
     void runWithBackend(Game& game, Settings settings, BackendRequest request)
     {
-        // vyslovny DIB nepotrebuje vedet nic o CUDA - driver se ani nenacte
+        // vyslovny DIB a OpenGL nepotrebuji vedet nic o CUDA - driver se ani nenacte
         const BackendChoice choice = chooseBackend(request,
-            request == BackendRequest::DIB ? BackendAvailability{} : probeBackends());
+            request == BackendRequest::DIB || request == BackendRequest::OpenGL ? BackendAvailability{} : probeBackends());
         if (!choice.ok) throw std::runtime_error(choice.reason);
 
         Core::Log::info("vykreslovani: backend %s (%s)", backendName(choice.backend), choice.reason.c_str());
@@ -61,6 +63,9 @@ namespace GLibpp::Host {
         {
         case Backend::DIB:
             run<Render::DeviceDIB, Game, HostPlatformWin32>(game, settings);
+            return;
+        case Backend::OpenGL:
+            run<Render::DeviceGL<HostPlatformWin32::GLContext>, Game, HostPlatformWin32>(game, settings);
             return;
         case Backend::CUDA:
 #if defined(GLIB_HAS_CUDA)

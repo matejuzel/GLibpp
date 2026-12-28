@@ -145,6 +145,10 @@
     <ClInclude Include="src\Platform\Win32\Input\KeymapWin32.h" />
     <ClInclude Include="src\Platform\Win32\Window\WindowWin32.h" />
     <ClInclude Include="src\Platform\Win32\Window\PresenterGDI.h" />
+    <ClInclude Include="src\Engine\Render\Backend\OpenGL\DeviceGL.h" />
+    <ClInclude Include="src\Engine\Render\Backend\OpenGL\DeviceTargetGL.h" />
+    <ClInclude Include="src\Engine\Render\Backend\OpenGL\GLApi.h" />
+    <ClInclude Include="src\Platform\Win32\OpenGL\ContextWGL.h" />
     <ClInclude Include="src\Engine\Core\TimeManager.h" />
   </ItemGroup>
   <!-- cast pro CUDA preklada kazdy klient sam (GlibCuda.targets), tady jen

@@ -426,16 +426,19 @@ namespace GLibppTests {
             check(none.backend == Request::Auto, "backend: bez argumentu se nic nemeni");
 
             // zapis a zpetne nacteni (vychozi soubor ma radek backend)
-            AppConfig saved;
-            saved.backend = Request::CUDA;
-            const std::string path = "work_test_backend.ini";
-            const bool wrote = saved.save(path);
-            std::ifstream in(path);
-            AppConfig loaded;
-            loaded.parse(in, path);
-            in.close();
-            std::remove(path.c_str());
-            check(wrote && loaded.backend == Request::CUDA, "backend: zapsany config se nacte zpet se stejnym backendem");
+            for (const Request request : { Request::CUDA, Request::OpenGL }) {
+                AppConfig saved;
+                saved.backend = request;
+                const std::string path = "work_test_backend.ini";
+                const bool wrote = saved.save(path);
+                std::ifstream in(path);
+                AppConfig loaded;
+                loaded.parse(in, path);
+                in.close();
+                std::remove(path.c_str());
+                check(wrote && loaded.backend == request,
+                    std::string("backend: zapsany config se nacte zpet se stejnym backendem ") + (request == Request::CUDA ? "cuda" : "opengl"));
+            }
         }
 
         section("AppConfig - shadery podle jmena");

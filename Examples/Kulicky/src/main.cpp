@@ -5,7 +5,7 @@
 //
 // Ovladani: mezernik kulicky vyhodi, sipky naklani krabici (smer tize),
 // ESC nebo zavreni okna konec.
-// Prepinace: --backend auto|dib|cuda, --pocet <10 az 600 kulicek>
+// Prepinace: --backend auto|dib|cuda|opengl, --pocet <10 az 600 kulicek>
 //
 // CO KLIENT MUSEL OBEJIT (zadani pro dalsi polozky backlogu)
 //   (nic)
@@ -334,7 +334,7 @@ int main()
                 continue;
             }
             const auto parsed = Host::parseBackendRequest(args[i]);
-            if (!parsed) throw std::runtime_error("--backend: '" + args[i] + "' neni auto, dib ani cuda");
+            if (!parsed) throw std::runtime_error("--backend: '" + args[i] + "' neni auto, dib, cuda ani opengl");
             backend = *parsed;
         }
 

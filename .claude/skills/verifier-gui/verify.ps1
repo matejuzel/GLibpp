@@ -16,7 +16,7 @@ param(
     [int]$WarmupSeconds = 6,
     # auto | dib | cuda: preda se aplikaci jako --backend a titulek se pak
     # musi s backendem shodovat (jinak FAIL); prazdne = co rika glibpp.ini
-    [ValidateSet("", "auto", "dib", "cuda")] [string]$Backend = "",
+    [ValidateSet("", "auto", "dib", "cuda", "opengl")] [string]$Backend = "",
     # dalsi argumenty programu, napr. -AppArgs "--data","E:/.../sada" (priklad Tatry)
     [string[]]$AppArgs = @()
 )

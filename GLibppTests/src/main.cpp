@@ -90,6 +90,7 @@ int main(int argc, char** argv)
     runWheelTests();
     runLogTests();
     runDeviceFailureTests();
+    runOpenGLTests();
     runContractTests();
 
     std::printf("\n%d kontrol, %d selhalo\n", g_checks, g_failed);

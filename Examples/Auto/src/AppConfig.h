@@ -8,7 +8,7 @@
 // klonu tedy funguje bez zásahu a uživatel hned vidí, co lze nastavit. Smazání
 // souboru = obnovení defaultů.
 //
-// Render backend ([render] backend = auto | dib | cuda) vybírá jen to, KTERÝ
+// Render backend ([render] backend = auto | dib | cuda | opengl) vybírá jen to, KTERÝ
 // z přeložených backendů poběží - volba proběhne jednou při startu
 // (Host::runWithBackend), pod ní zůstává všechno šablonové (žádný vtable).
 //
@@ -33,7 +33,7 @@
 struct AppConfig {
 
     // ---- [render] ----
-    // auto | dib | cuda - ktery prelozeny backend pobezi (Host::runWithBackend);
+    // auto | dib | cuda | opengl - ktery prelozeny backend pobezi (Host::runWithBackend);
     // prikazova radka --backend ho pro jedno spusteni prebije (applyArguments)
     GLibpp::Host::BackendRequest backend = GLibpp::Host::BackendRequest::Auto;
     // Neplatna hodnota backend z ini (prazdne = zadna). Vyjimka z pravidla,
@@ -140,7 +140,7 @@ struct AppConfig {
         return cfg;
     }
 
-    // Prikazova radka (bez jmena programu): --backend auto|dib|cuda nebo
+    // Prikazova radka (bez jmena programu): --backend auto|dib|cuda|opengl nebo
     // --backend=... prebije [render] backend pro toto spusteni (i neplatnou
     // hodnotu z ini). Neznamy argument, chybejici nebo neplatna hodnota =
     // std::runtime_error - aplikace se nespusti s necim, co nikdo nechtel.
@@ -151,14 +151,14 @@ struct AppConfig {
             const std::string& arg = args[i];
             std::string value;
             if (arg == "--backend") {
-                if (i + 1 >= args.size()) throw std::runtime_error("--backend bez hodnoty (auto | dib | cuda)");
+                if (i + 1 >= args.size()) throw std::runtime_error("--backend bez hodnoty (auto | dib | cuda | opengl)");
                 value = args[++i];
             }
             else if (arg.rfind("--backend=", 0) == 0) value = arg.substr(10);
-            else throw std::runtime_error("neznamy argument prikazove radky: '" + arg + "' (zna jen --backend auto|dib|cuda)");
+            else throw std::runtime_error("neznamy argument prikazove radky: '" + arg + "' (zna jen --backend auto|dib|cuda|opengl)");
 
             const auto request = GLibpp::Host::parseBackendRequest(value);
-            if (!request) throw std::runtime_error("--backend '" + value + "' neni auto, dib ani cuda");
+            if (!request) throw std::runtime_error("--backend '" + value + "' neni auto, dib, cuda ani opengl");
             backend = *request;
             backendInvalid.clear();
         }
@@ -169,7 +169,7 @@ struct AppConfig {
     void requireValidBackend() const
     {
         if (!backendInvalid.empty())
-            throw std::runtime_error("glibpp.ini: [render] backend = '" + backendInvalid + "' neni auto, dib ani cuda");
+            throw std::runtime_error("glibpp.ini: [render] backend = '" + backendInvalid + "' neni auto, dib, cuda ani opengl");
     }
 
     // Zapíše aktuální hodnoty i s komentáři (path v UTF-8). Vrací false při chybě I/O
@@ -184,7 +184,8 @@ struct AppConfig {
             << "#\n"
             << "\n"
             << "[render]\n"
-            << "# backend: auto (nejlepsi dostupny, titulek pak ukaze 'auto') | dib | cuda\n"
+            << "# backend: auto (nejlepsi dostupny, titulek pak ukaze 'auto') | dib | cuda | opengl\n"
+            << "# opengl je rozpracovany: zatim ukaze jen barvu pozadi.\n"
             << "# cuda jen v binarce prelozene s CUDA Toolkitem; vyslovna volba, ktera\n"
             << "# nejde spustit, skonci chybou. Prebije ji prepinac --backend.\n"
             << "backend = " << backendText(backend) << "\n"
@@ -450,6 +451,7 @@ private:
         switch (b) {
         case GLibpp::Host::BackendRequest::DIB:  return "dib";
         case GLibpp::Host::BackendRequest::CUDA: return "cuda";
+        case GLibpp::Host::BackendRequest::OpenGL: return "opengl";
         default:                                 return "auto";
         }
     }

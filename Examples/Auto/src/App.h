@@ -55,7 +55,7 @@ private:
     // nastaveni okna a casovani pro hostitele
     GLibpp::Host::Settings settings;
 
-    // ktery backend si konfigurace preje (auto | dib | cuda)
+    // ktery backend si konfigurace preje (auto | dib | cuda | opengl)
     GLibpp::Host::BackendRequest backend = GLibpp::Host::BackendRequest::Auto;
 
 public:

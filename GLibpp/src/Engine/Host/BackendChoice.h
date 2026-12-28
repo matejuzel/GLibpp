@@ -10,10 +10,10 @@ namespace GLibpp::Host {
     // urcuje preklad (CUDA jen s CUDA Toolkitem); ktery pobezi, se vybere pri
     // startu (backlog Engine-15). Pod volbou je vsechno sablonove jako drive
     // (Host::run<Device, Game, OS>) - rozhoduje se jednou, na zacatku.
-    enum class Backend { DIB, CUDA };
+    enum class Backend { DIB, CUDA, OpenGL };
 
     // co si aplikace preje (konfigurace, prikazova radka)
-    enum class BackendRequest { Auto, DIB, CUDA };
+    enum class BackendRequest { Auto, DIB, CUDA, OpenGL };
 
     // co binarka a stroj umi; zjisti hostitel (HostBackends.h)
     struct BackendAvailability {
@@ -36,13 +36,18 @@ namespace GLibpp::Host {
         std::string reason;
     };
 
-    // jmeno backendu - totez, co Device::kBackendName ("DIB", "CUDA")
+    // jmeno backendu - totez, co Device::kBackendName ("DIB", "CUDA", "OpenGL")
     inline const char* backendName(Backend backend) noexcept
     {
-        return backend == Backend::CUDA ? "CUDA" : "DIB";
+        switch (backend)
+        {
+        case Backend::CUDA:   return "CUDA";
+        case Backend::OpenGL: return "OpenGL";
+        default:              return "DIB";
+        }
     }
 
-    // "auto", "dib", "cuda" bez ohledu na velikost pismen; jinak nic
+    // "auto", "dib", "cuda", "opengl" bez ohledu na velikost pismen; jinak nic
     inline std::optional<BackendRequest> parseBackendRequest(std::string_view text)
     {
         std::string lower(text);
@@ -50,6 +55,7 @@ namespace GLibpp::Host {
         if (lower == "auto") return BackendRequest::Auto;
         if (lower == "dib")  return BackendRequest::DIB;
         if (lower == "cuda") return BackendRequest::CUDA;
+        if (lower == "opengl") return BackendRequest::OpenGL;
         return std::nullopt;
     }
 
@@ -58,6 +64,9 @@ namespace GLibpp::Host {
     //  - CUDA: jen kdyz je prelozena a stroj ma CUDA zarizeni; jinak ok ==
     //    false. Vyslovna volba NIKDY nepreskoci na jiny backend: mereni
     //    "CUDA", ktere by bylo ve skutecnosti DIB, je horsi nez chyba.
+    //  - OpenGL: vzdy, kdyz je vyslovne pozadovane; jestli ho ovladac umi, se
+    //    pozna az pri vzniku zarizeni (chyba pri startu). Auto ho nevybira,
+    //    dokud neni backend hotovy (Funkce-4).
     //  - Auto: nejlepsi dostupny - CUDA, kdyz jde, jinak DIB; automatic ==
     //    true a reason rika, proc. Rozhoduje se PRED vznikem zarizeni: kdyz
     //    vybrana CUDA projde zkouskou, ale jeji zarizeni pak pri vzniku
@@ -77,6 +86,8 @@ namespace GLibpp::Host {
         case BackendRequest::CUDA:
             if (cudaUsable) return { true, Backend::CUDA, false, "pozadovana CUDA" };
             return { false, Backend::CUDA, false, "pozadovany backend CUDA nejde spustit: " + cudaMissing };
+        case BackendRequest::OpenGL:
+            return { true, Backend::OpenGL, false, "pozadovano OpenGL" };
         case BackendRequest::Auto:
         default:
             if (cudaUsable) return { true, Backend::CUDA, true, "auto: CUDA je prelozena i dostupna" };

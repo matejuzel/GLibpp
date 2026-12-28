@@ -105,6 +105,10 @@ $lambert = "GLibpp\src\Engine\Render\Backend\Common\Shaders\ShaderLambert.h"
 $handleMap = "$core\Datastruct\HandleMap.h"
 $meshResidency = "GLibpp\src\Engine\Render\Backend\Common\MeshResidency.h"
 $deviceDib = "GLibpp\src\Engine\Render\Backend\DIB\DeviceDIB.h"
+$deviceGl = "GLibpp\src\Engine\Render\Backend\OpenGL\DeviceGL.h"
+$targetGl = "GLibpp\src\Engine\Render\Backend\OpenGL\DeviceTargetGL.h"
+$glApi = "GLibpp\src\Engine\Render\Backend\OpenGL\GLApi.h"
+$contextWgl = "GLibpp\src\Platform\Win32\OpenGL\ContextWGL.h"
 $renderer = "GLibpp\src\Engine\Render\Renderer.h"
 $backendChoice = "GLibpp\src\Engine\Host\BackendChoice.h"
 $appConfig = "Examples\Auto\src\AppConfig.h"
@@ -1342,6 +1346,91 @@ $mutations = @(
            New = '' }) },
     @{ Name = "beh: titulek bez jmena aplikace"; File = $hostRun; Edits = @(
         @{ Old = 'renderSettings.appName = settings.title;'
+           New = '' }) },
+    @{ Name = "opengl: chybejici funkce ovladace projde"; File = $glApi; Edits = @(
+        @{ Old = 'if (!function) throw std::runtime_error(std::string("OpenGL: ovladac nema funkci ") + name);'
+           New = '' }) },
+    @{ Name = "opengl: nepovedeny target po sobe neuklidi"; File = $targetGl; Edits = @(
+        @{ Old = '                release();
+                throw;'
+           New = '                throw;' }) },
+    @{ Name = "opengl: nedostatek pameti pro target projde"; File = $targetGl; Edits = @(
+        @{ Old = 'if (const uint32_t error = api.takeError(); error != gl::kNoError)'
+           New = 'if (const uint32_t error = api.takeError(); false)' }) },
+    @{ Name = "opengl: neuplny framebuffer projde"; File = $targetGl; Edits = @(
+        @{ Old = 'status != gl::kFramebufferComplete)'
+           New = 'false)' }) },
+    @{ Name = "opengl: stara chyba se pricte novemu targetu"; File = $deviceGl; Edits = @(
+        @{ Old = '            keepDrawError();
+            return targets.add(api, descriptor);'
+           New = '            return targets.add(api, descriptor);' }) },
+    @{ Name = "opengl: chyba kresleni pred vznikem targetu se ztrati"; File = $deviceGl; Edits = @(
+        @{ Old = 'if (drawError == gl::kNoError) drawError = error;'
+           New = 'drawError = error;' }) },
+    @{ Name = "opengl: hloubka se maze do barevneho targetu"; File = $deviceGl; Edits = @(
+        @{ Old = 'depth && depth->isDepth())'
+           New = 'depth)' }) },
+    @{ Name = "opengl: barva se maze do hloubky"; File = $deviceGl; Edits = @(
+        @{ Old = 'color && !color->isDepth())'
+           New = 'color)' }) },
+    @{ Name = "opengl: targety zanikaji az po kontextu"; File = $deviceGl; Edits = @(
+        @{ Old = '        Context context;
+        GLApi api;
+        typename Base::TargetRegistry targets;'
+           New = '        GLApi api;
+        typename Base::TargetRegistry targets;
+        Context context;' }) },
+    @{ Name = "opengl: streamovana textura se odmitne"; File = $deviceGl; Edits = @(
+        @{ Old = '            if (retired) *retired = std::move(texture);
+            return true;'
+           New = '            if (retired) *retired = std::move(texture);
+            return false;' }) },
+    @{ Name = "opengl: zanik kontextu vypne cizi"; File = $contextWgl; Edits = @(
+        @{ Old = 'if (wglGetCurrentContext() == context) wglMakeCurrent'
+           New = 'wglMakeCurrent' }) },
+    @{ Name = "opengl: target neuvolni texturu"; File = $targetGl; Edits = @(
+        @{ Old = '            if (texture) api.DeleteTextures(1, &texture);
+'
+           New = '' }) },
+    @{ Name = "opengl: cteni chyb bez konce"; File = $glApi; Edits = @(
+        @{ Old = 'i < 16 && first'
+           New = 'first' }) },
+    @{ Name = "opengl: nepovedeny snimek vyda obraz"; File = $deviceGl; Edits = @(
+        @{ Old = '                frameFailing = true;
+                return {};'
+           New = '                frameFailing = true;' }) },
+    @{ Name = "opengl: selhani snimku se hlasi porad"; File = $deviceGl; Edits = @(
+        @{ Old = '                if (!frameFailing)
+'
+           New = '' }) },
+    @{ Name = "opengl: po uspechu se dalsi selhani neohlasi"; File = $deviceGl; Edits = @(
+        @{ Old = '            frameFailing = false;
+            return'
+           New = '            return' }) },
+    @{ Name = "opengl: barva s prohozenou cervenou a modrou"; File = $deviceGl; Edits = @(
+        @{ Old = '{ float(c.r) / 255.0f, float(c.g) / 255.0f, float(c.b) / 255.0f,'
+           New = '{ float(c.b) / 255.0f, float(c.g) / 255.0f, float(c.r) / 255.0f,' }) },
+    @{ Name = "opengl: hloubka se nemaze"; File = $deviceGl; Edits = @(
+        @{ Old = '                api.ClearNamedFramebufferfv(depth->framebuffer, gl::kDepth, 0, &kDepthFar);'
+           New = '                {}' }) },
+    @{ Name = "opengl: hloubka se maze na nulu"; File = $deviceGl; Edits = @(
+        @{ Old = 'kDepthFar = 1.0f;'
+           New = 'kDepthFar = 0.0f;' }) },
+    @{ Name = "opengl: zmena rozmeru se neprovede"; File = $deviceGl; Edits = @(
+        @{ Old = '            targets.reset(h, api, descriptor);
+'
+           New = '' }) },
+    @{ Name = "opengl: textura se vyda jako snimek"; File = $targetGl; Edits = @(
+        @{ Old = 'if (!depth && !isShaderResource()) readback'
+           New = 'if (!depth) readback' }) },
+    @{ Name = "opengl: kontext po sobe na vlakne nic neaktivuje"; File = $contextWgl; Edits = @(
+        @{ Old = 'if (!wglMakeCurrent(dc, context)) fail("wglMakeCurrent (4.6)");'
+           New = '' }) },
+    @{ Name = "opengl: vyslovne OpenGL pusti DIB"; File = $backendChoice; Edits = @(
+        @{ Old = 'return { true, Backend::OpenGL, false, "pozadovano OpenGL" };'
+           New = 'return { true, Backend::DIB, false, "pozadovano OpenGL" };' }) },
+    @{ Name = "opengl: volba se neulozi do ini"; File = $appConfig; Edits = @(
+        @{ Old = 'case GLibpp::Host::BackendRequest::OpenGL: return "opengl";'
            New = '' }) },
     @{ Name = "vlakno: selhani vzniku objektu se neohlasi"; File = $ownedThread; Edits = @(
         @{ Old = 'readyPromise.set_exception(std::current_exception());'

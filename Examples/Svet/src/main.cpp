@@ -309,7 +309,7 @@ int main()
 
         // --data <slozka>, --stats (trojuhelniky v titulku),
         // --telemetrie [soubor.csv] (telemetrie snimku a kroku logiky),
-        // --bez-vsync (mereni), --backend auto|dib|cuda (verifier-gui -Backend)
+        // --bez-vsync (mereni), --backend auto|dib|cuda|opengl (verifier-gui -Backend)
         for (int i = 1; i < argc; ++i) {
             const std::string arg = args[i];
             if (arg == "--stats") { settings.render.triangleStats = true; continue; }
@@ -324,7 +324,7 @@ int main()
             if (arg == "--data") game.dataDir = args[++i];
             else if (arg == "--backend") {
                 const auto parsed = Host::parseBackendRequest(args[++i]);
-                if (!parsed) throw std::runtime_error(std::string("--backend: '") + args[i] + "' neni auto, dib ani cuda");
+                if (!parsed) throw std::runtime_error(std::string("--backend: '") + args[i] + "' neni auto, dib, cuda ani opengl");
                 backend = *parsed;
             }
             else throw std::runtime_error("neznamy prepinac: " + arg + " (znam --data, --stats, --telemetrie, --bez-vsync a --backend)");

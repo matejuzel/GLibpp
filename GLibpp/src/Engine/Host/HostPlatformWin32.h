@@ -7,6 +7,7 @@
 
 #include "HostPlatform.h"
 
+#include "ContextWGL.h"
 #include "ControllerDirectInput.h"
 #include "ExecutableDirWin32.h"
 #include "ImageLoaderWin32.h"
@@ -39,6 +40,10 @@ namespace GLibpp::Host {
 
         using Presenter = Platform::PresenterGDI;
         using Controller = Platform::ControllerReaderDirectInput;
+
+        // kontext pro backend OpenGL (Render::GLContext); hostitel ho nepotrebuje,
+        // bere si ho odtud HostBackends.h
+        using GLContext = Platform::ContextWGL;
 
         // Udalost Windows: jedno vlakno ji nastavi, vlakno okna na ni ceka
         // zaroven se zpravami (pumpUntil).
