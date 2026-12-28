@@ -95,7 +95,9 @@ $controllerSession = "GLibpp\src\Engine\Input\Controller\ControllerSession.h"
 $joyState = "GLibpp\src\Platform\Win32\Input\DirectInputJoyState.h"
 $gameLogic = "GLibpp\src\Engine\Host\GameLogic.h"
 $logicPipeline = "GLibpp\src\Engine\Host\LogicPipeline.h"
-$monitorSelect = "GLibpp\src\Engine\Host\MonitorSelect.h"
+$monitorSelect = "GLibpp\src\Platform\Win32\Window\MonitorSelect.h"
+$hostRun = "GLibpp\src\Engine\Host\Host.h"
+$hostPlatform = "GLibpp\src\Engine\Host\HostPlatform.h"
 $ownedThread = "GLibpp\src\Engine\Host\OwnedThread.h"
 $mesh = "GLibpp\src\Engine\Geometry\MeshData.h"
 $meshFactory = "GLibpp\src\Engine\Geometry\MeshFactory.cpp"
@@ -1291,6 +1293,56 @@ $mutations = @(
         @{ Old = 'scene.car.speedUp(3 * dt);'
            New = '' }) },
 
+    @{ Name = "beh: zadost hry o konec se nepreda"; File = $hostRun; Edits = @(
+        @{ Old = 'logic.quitRequested() || renderThread.failed()'
+           New = 'renderThread.failed()' }) },
+    @{ Name = "beh: selhani vykreslovani hru nezastavi"; File = $hostRun; Edits = @(
+        @{ Old = 'logic.quitRequested() || renderThread.failed()'
+           New = 'logic.quitRequested()' }) },
+    @{ Name = "beh: vyjimka z vykreslovani se ztrati"; File = $hostRun; Edits = @(
+        @{ Old = '                // vyjimka z vykreslovani se preda dal az po uklidu jeho vlakna
+                renderThread.rethrowIfFailed();'
+           New = '' }) },
+    @{ Name = "beh: vyjimka z logiky se ztrati"; File = $hostRun; Edits = @(
+        @{ Old = '        logicThread.rethrowIfFailed();'
+           New = '' }) },
+    @{ Name = "beh: na vznik zarizeni se neceka"; File = $hostRun; Edits = @(
+        @{ Old = '                renderThread.waitUntilReady();'
+           New = '' }) },
+    @{ Name = "beh: vlakno ovladace vznikne vzdy"; File = $hostRun; Edits = @(
+        @{ Old = 'if (settings.racingWheel)'
+           New = 'if (true)' }) },
+    @{ Name = "beh: okno se pri konci neschova"; File = $hostRun; Edits = @(
+        @{ Old = '                platform.hide();
+                renderThread.stopAndJoin();
+
+'
+           New = '                renderThread.stopAndJoin();
+
+' }) },
+    @{ Name = "beh: zavreni okna se nepreda"; File = $hostPlatform; Edits = @(
+        @{ Old = 'void closeRequested() noexcept { running.stop(); }'
+           New = 'void closeRequested() noexcept { }' }) },
+    @{ Name = "beh: ztrata fokusu nepusti klavesy"; File = $hostPlatform; Edits = @(
+        @{ Old = 'input.keyboard.releaseAll();'
+           New = '' }) },
+    @{ Name = "beh: ztrata fokusu nepusti mys"; File = $hostPlatform; Edits = @(
+        @{ Old = 'input.mouse.releaseAll();'
+           New = '' }) },
+    @{ Name = "beh: zmena velikosti okna se nepreda"; File = $hostPlatform; Edits = @(
+        @{ Old = 'resizeRequest.set({ width, height });'
+           New = '(void)width; (void)height;' }) },
+    @{ Name = "beh: na ovladac se ceka bez pumpovani"; File = $hostRun; Edits = @(
+        @{ Old = '            platform.pumpUntil(controllerFinished);
+'
+           New = '' }) },
+    @{ Name = "beh: logika bez priority"; File = $hostRun; Edits = @(
+        @{ Old = '                OS::setThreadPriority(ThreadPriority::Highest);
+'
+           New = '' }) },
+    @{ Name = "beh: titulek bez jmena aplikace"; File = $hostRun; Edits = @(
+        @{ Old = 'renderSettings.appName = settings.title;'
+           New = '' }) },
     @{ Name = "vlakno: selhani vzniku objektu se neohlasi"; File = $ownedThread; Edits = @(
         @{ Old = 'readyPromise.set_exception(std::current_exception());'
            New = 'readyPromise.set_value();' }) },

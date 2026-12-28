@@ -8,13 +8,13 @@
 // 2) Pozadavky na typ hry z pohledu logiky (koncept Host::GameLogic).
 // 3) Logika jako kroky (Host::LogicPipeline): priprava a prvni publikovani,
 //    poradi uvnitr kroku (vstup -> hra -> publikovani), cas kroku, ukonceni.
-// 4) Vyber obrazovky pro okno (Host::selectMonitor).
+// 4) Vyber obrazovky pro okno (Platform::selectMonitor).
 // 5) Vlakno, ktere vlastni svuj objekt (Host::OwnedThread): tak zije
 //    vykreslovani - objekt vznikne, bezi i zanikne na svem vlakne, ridici
 //    vlakno se dozvi, ze je pripraven nebo ze selhal, a vzdy na nej pocka.
 //
-// Samotny Host::run (okno, vlakna, skutecne hodiny) test nema - potrebuje
-// okno; overuje se spustenim dema a prikladu. Spojeni logiky s vykreslovanim
+// Cely Host::run (vlakna, poradi startu a konce) overuje s platformou bez okna
+// test_host_run.cpp. Spojeni logiky s vykreslovanim
 // pres skutecny buffer stavu hlida test_framepipeline.cpp.
 
 #define NOMINMAX          // jinak makra min/max z windows.h rozbiji std::min/std::max
@@ -709,7 +709,7 @@ namespace {
     // nevypisuje, zustanou v bufferu
     std::wstring pick(const std::vector<Monitor>& monitors, const std::string& spec)
     {
-        try { return Host::selectMonitor(monitors, spec); }
+        try { return Platform::selectMonitor(monitors, spec); }
         catch (const std::exception&) { return L"<vyjimka>"; }   // nastaveni nesmi beh shodit
     }
 

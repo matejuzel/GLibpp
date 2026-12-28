@@ -9,7 +9,7 @@ namespace GLibpp::Host {
     // Render backendy, ktere engine zna. Ktere z nich jsou v dane binarce,
     // urcuje preklad (CUDA jen s CUDA Toolkitem); ktery pobezi, se vybere pri
     // startu (backlog Engine-15). Pod volbou je vsechno sablonove jako drive
-    // (Host::run<Device, Game>) - rozhoduje se jednou, na zacatku.
+    // (Host::run<Device, Game, OS>) - rozhoduje se jednou, na zacatku.
     enum class Backend { DIB, CUDA };
 
     // co si aplikace preje (konfigurace, prikazova radka)

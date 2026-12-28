@@ -50,6 +50,9 @@
     <ClCompile Include="src\test_host.cpp">
       <Filter>Zdrojové soubory</Filter>
     </ClCompile>
+    <ClCompile Include="src\test_host_run.cpp">
+      <Filter>Zdrojové soubory</Filter>
+    </ClCompile>
     <ClCompile Include="src\test_meshfactory.cpp">
       <Filter>Zdrojové soubory</Filter>
     </ClCompile>

@@ -14,7 +14,7 @@
 // CO SLO POUZIT TAK, JAK TO JE
 // ---------------------------------------------------------------------------
 //   - hostitel (Host::runWithBackend - vybere backend, pak Host::run<Device,
-//     Game>): okno a jeho udalosti, vyber
+//     Game, HostPlatformWin32>): okno a jeho udalosti, vyber
 //     obrazovky, vlakna a jejich priority, smycka pevneho kroku,
 //     publikovani stavu s casem kroku, vykreslovaci smycka s interpolaci,
 //     poradi startu a ukonceni. Krychle k nemu doda typ hry a nastaveni okna
@@ -27,7 +27,7 @@
 //     statistikami (Engine-7)
 //   - prekladane jednotky enginu jednim importem GlibEngine.props (Build-11);
 //     preklada se i ControllerDirectInput (volant), i kdyz ho krychle
-//     nepouziva - Host.h drzi ovladani vlakna ovladace
+//     nepouziva - HostPlatformWin32.h drzi ovladani vlakna ovladace
 //   - nastaveni prekladu: projekt zadne vlastni nema (Directory.Build.props);
 //     CUDA backend importem GlibCuda.props / .targets (Build-12)
 //

@@ -1,0 +1,165 @@
+﻿#pragma once
+
+// Platforma hostitele pro Windows (backlog Engine-23): sklada okno, DirectInput,
+// GDI a GDI+ z GLibpp::Platform do tvaru, ktery ceka Host::run (koncept
+// HostPlatform, kontrakt metod je tam). Jediny soubor hostitele, ktery smi
+// GLibpp::Platform vkladat (hlida docs/schema/zavislosti.ps1).
+
+#include "HostPlatform.h"
+
+#include "ControllerDirectInput.h"
+#include "ExecutableDirWin32.h"
+#include "ImageLoaderWin32.h"
+#include "MonitorSelect.h"
+#include "PresenterGDI.h"
+#include "WheelProfiles.h"
+#include "WindowWin32.h"
+
+#include <filesystem>
+#include <memory>
+#include <stdexcept>
+#include <string>
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+
+namespace GLibpp::Host {
+
+    class HostPlatformWin32 {
+
+        // Vlakno ovladace se odtud dozvida o popredi okna a o zmenach zarizeni
+        // (zapisuji callbacky okna) a o konci. Pred oknem: to do nej zapisuje.
+        Platform::ControllerControl controllerControl;
+
+        Platform::WindowWin32 window;
+        bool mouseLook;
+
+    public:
+
+        using Presenter = Platform::PresenterGDI;
+        using Controller = Platform::ControllerReaderDirectInput;
+
+        // Udalost Windows: jedno vlakno ji nastavi, vlakno okna na ni ceka
+        // zaroven se zpravami (pumpUntil).
+        class Signal {
+            HANDLE handle;
+            friend class HostPlatformWin32;
+
+        public:
+            Signal() : handle(CreateEventW(nullptr, TRUE, FALSE, nullptr))
+            {
+                if (!handle) throw std::runtime_error("Failed to create event");
+            }
+            ~Signal() { CloseHandle(handle); }
+
+            Signal(const Signal&) = delete;
+            Signal& operator=(const Signal&) = delete;
+
+            void set() noexcept { SetEvent(handle); }
+        };
+
+        explicit HostPlatformWin32(const Settings& settings)
+            : window(static_cast<int>(settings.width), static_cast<int>(settings.height), settings.maximized)
+            , mouseLook(settings.mouseLook)
+        {
+            // pri selhani vyhodi, ktere volani Windows to bylo (WindowWin32::build)
+            window.build(Platform::selectMonitor(window.getMonitorInfoList(), settings.monitor));
+
+            if (!settings.title.empty()) window.setTitle(settings.title);
+
+            if (settings.fullscreen)
+            {
+                window.removeOverlapProperty();
+                window.resizeWindowToFillScreen();
+                window.hideCursor();
+            }
+            else if (settings.hideCursor)
+            {
+                // ve fullscreenu uz kurzor skryl blok vyse
+                window.hideCursor();
+            }
+        }
+
+        HostPlatformWin32(const HostPlatformWin32&) = delete;
+        HostPlatformWin32& operator=(const HostPlatformWin32&) = delete;
+
+        void connect(WindowEvents& events)
+        {
+            window.setOnCloseCallback([&events]() { events.closeRequested(); });
+            window.setKeyCallback([&events](Input::KeyMap key, bool pressed) { events.key(key, pressed); });
+            window.setMouseButtonCallback([&events](Input::MouseButton button, bool pressed, int x, int y) {
+                events.mouseButton(button, pressed, x, y);
+            });
+            window.setMouseMoveCallback([&events](int x, int y) { events.mouseMove(x, y); });
+            window.setMouseWheelCallback([&events](int delta) { events.mouseWheel(delta); });
+
+            if (mouseLook)
+            {
+                window.setMouseMotionCallback([&events](int dx, int dy) { events.mouseMotion(dx, dy); });
+                window.setMouseLockCallback([&events](bool locked) { events.mouseLocked(locked); });
+                // pri selhani vyhodi (chyba prostredi pri startu)
+                window.enableMouseLook();
+            }
+
+            window.setOnFocusLostCallback([this, &events]() {
+                events.focusLost();
+                controllerControl.setFocused(false);
+            });
+
+            // fokus, ktery okno dostalo uz pri vzniku, callback neohlasil
+            controllerControl.setFocused(window.hasFocus());
+
+            window.setOnFocusGainedCallback([this]() { controllerControl.setFocused(true); });
+            window.setOnDevicesChangedCallback([this]() { controllerControl.notifyDevicesChanged(); });
+            window.setOnResizeCallback([&events](uint32_t width, uint32_t height) { events.resized(width, height); });
+        }
+
+        // Vlakno spi, dokud neprijde zprava (i takova, o ktere uz vi -
+        // MWMO_INPUTAVAILABLE) nebo signal - nic neblokuje a nic netoci. Kdyz
+        // cekani selze, konci taky: jinak by se tocilo naprazdno a konec by se
+        // nikdy nepoznal.
+        void pumpUntil(Signal& signal)
+        {
+            for (;;)
+            {
+                const DWORD result = MsgWaitForMultipleObjectsEx(1, &signal.handle, INFINITE, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+                if (result == WAIT_OBJECT_0 || result == WAIT_FAILED) return;
+                window.pollEvents();
+            }
+        }
+
+        uint32_t clientWidth() const noexcept { return window.getClientWidth(); }
+        uint32_t clientHeight() const noexcept { return window.getClientHeight(); }
+        void hide() noexcept { window.hide(); }
+        void postTitle(const char* utf8) { window.postTitle(utf8); }
+        Presenter presenter() { return Presenter(window); }
+
+        // prednost ma zarizeni, pro ktere engine zna profil
+        std::unique_ptr<Controller> createController(Input::ControllerState& out, bool log)
+        {
+            return std::make_unique<Controller>(window.getHwnd(), controllerControl, out,
+                [](Input::DeviceId id) { return Input::findWheelProfile(id) != nullptr; }, log);
+        }
+
+        void stopController() noexcept { controllerControl.requestStop(); }
+
+        static Assets::TextureData loadImage(const std::string& path) { return Platform::ImageLoaderWin32::Load(path); }
+        static std::filesystem::path executableDirectory() { return Platform::executableDirectory(); }
+
+        static void setThreadPriority(ThreadPriority priority) noexcept
+        {
+            int value = THREAD_PRIORITY_NORMAL;
+            switch (priority)
+            {
+            case ThreadPriority::BelowNormal: value = THREAD_PRIORITY_BELOW_NORMAL; break;
+            case ThreadPriority::AboveNormal: value = THREAD_PRIORITY_ABOVE_NORMAL; break;
+            case ThreadPriority::Highest:     value = THREAD_PRIORITY_HIGHEST; break;
+            }
+            SetThreadPriority(GetCurrentThread(), value);
+        }
+    };
+
+    static_assert(HostPlatform<HostPlatformWin32>);
+
+}

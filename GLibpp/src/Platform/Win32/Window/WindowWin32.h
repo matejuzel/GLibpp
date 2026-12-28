@@ -297,7 +297,7 @@ public:
 	// Vsechny obrazovky v poradi EnumDisplayMonitors (jmeno zarizeni typu
 	// \\.\DISPLAY1, rozmer, poloha ve virtualni plose, isPrimary). Obrazovku,
 	// o ktere Windows nic nevrati, vynecha. Nepotrebuje okno - hostitel z
-	// ni vybira obrazovku pred build() (Host::selectMonitor). Alokuje.
+	// ni vybira obrazovku pred build() (Platform::selectMonitor). Alokuje.
 	std::vector<MonitorData> getMonitorInfoList()
 	{
 		std::vector<MonitorData> monitors;

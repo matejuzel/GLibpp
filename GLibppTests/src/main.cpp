@@ -86,6 +86,7 @@ int main(int argc, char** argv)
     runFogTests();
     runRendererTests();
     runHostTests();
+    runHostRunTests();
     runWheelTests();
     runLogTests();
     runDeviceFailureTests();

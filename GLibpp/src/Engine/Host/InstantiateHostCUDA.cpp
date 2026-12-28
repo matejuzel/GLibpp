@@ -10,6 +10,7 @@
 // Engine/Render/Backend/CUDA/InstantiateCUDA.cpp.
 
 #include "Host.h"
+#include "HostPlatformWin32.h"
 #include "DeviceCUDA.h"
 
 namespace {
@@ -33,4 +34,4 @@ namespace {
 
 }
 
-template void GLibpp::Host::run<GLibpp::Render::DeviceCUDA, ProbeGame>(ProbeGame&, const GLibpp::Host::Settings&);
+template void GLibpp::Host::run<GLibpp::Render::DeviceCUDA, ProbeGame, GLibpp::Host::HostPlatformWin32>(ProbeGame&, const GLibpp::Host::Settings&);

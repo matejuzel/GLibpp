@@ -8,12 +8,12 @@
 #include <string>
 #include <vector>
 
-namespace GLibpp::Host {
+namespace GLibpp::Platform {
 
     // Vybere obrazovku pro okno: ze seznamu obrazovek a zapisu volby vrati
     // systemove jmeno zarizeni, ktere ceka WindowWin32::build().
     //
-    // Zapis volby (Settings::monitor):
+    // Zapis volby (Host::Settings::monitor):
     //   "smallest"   obrazovka s nejmensi plochou; pri shode ma prednost ta,
     //                ktera neni hlavni. Okno tak nezabira hlavni, typicky
     //                vetsi obrazovku. Rozmery jsou takove, jak je system
@@ -30,7 +30,7 @@ namespace GLibpp::Host {
     // vypisi na standardni vystup).
     //
     // Cista funkce az na ten vypis: na okno ani na system nesaha.
-    inline std::wstring selectMonitor(const std::vector<Platform::WindowWin32::MonitorData>& monitors,
+    inline std::wstring selectMonitor(const std::vector<WindowWin32::MonitorData>& monitors,
                                       const std::string& spec)
     {
         if (monitors.empty() || spec.empty()) return L"";
