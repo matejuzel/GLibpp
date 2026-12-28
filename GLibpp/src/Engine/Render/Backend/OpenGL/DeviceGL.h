@@ -2,12 +2,16 @@
 
 #include "DeviceBase.h"
 #include "DeviceTargetGL.h"
+#include "GeometryPipelineGL.h"
 #include "GLApi.h"
+#include "HandleMap.h"
 #include "Log.h"
+#include "MeshGL.h"
 
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <memory>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -19,9 +23,9 @@ namespace GLibpp::Render {
     // ostatnich backendu. Cteni ceka na GPU - kopii odstrani az primy
     // prezenter (Present-2).
     //
-    // ROZPRACOVANE: umi targety, clear a vydani snimku. Meshe, osy, textury ani
-    // zachyceni zatim nekresli (tise preskoci), v okne je tedy jen barva
-    // pozadi. Proto ho volba auto nevybira (Host::chooseBackend).
+    // ROZPRACOVANE: kresli meshe a osy s hloubkou a plochym osvetlenim. Textury,
+    // hladke osvetleni a mlhu nahrazuje barvou instance, zachyceni a statistiku
+    // trojuhelniku neumi. Proto ho volba auto nevybira (Host::chooseBackend).
     //
     // Context (GLContext) vznika prvni a zanika posledni, na render vlakne;
     // backend sam Windows nezna.
@@ -46,16 +50,16 @@ namespace GLibpp::Render {
 
         // Vytvori kontext. Kdyz OpenGL 4.6 na stroji nejde, vyhodi std::runtime_error.
         DeviceGL()
-            : api(GLApi::load(&Context::proc))
+            : api(GLApi::load(&Context::proc)), geometry(api)
         {
-            api.Disable(gl::kDither);   // vychozi je zapnute; barva ma vyjit presne
+            api.GetInteger64v(gl::kMaxShaderStorageBlockSize, &maxBufferBytes);
 
             const auto text = [this](uint32_t name) {
                 const unsigned char* s = api.GetString(name);
                 return s ? reinterpret_cast<const char*>(s) : "?";
             };
             Core::Log::info("OpenGL: %s, verze %s", text(gl::kRenderer), text(gl::kVersion));
-            Core::Log::warning("OpenGL: backend je rozpracovany, zatim ukaze jen barvu pozadi");
+            Core::Log::warning("OpenGL: backend je rozpracovany, zatim kresli bez textur, hladkeho osvetleni a mlhy");
         }
 
         DeviceGL(const DeviceGL&) = delete;
@@ -63,10 +67,13 @@ namespace GLibpp::Render {
 
     private:
 
-        // poradi clenu = poradi vzniku; targety zanikaji driv nez kontext
+        // poradi clenu = poradi vzniku; vse na GPU zanika driv nez kontext
         Context context;
         GLApi api;
+        GeometryPipelineGL geometry;
         typename Base::TargetRegistry targets;
+        Core::HandleMap<std::unique_ptr<MeshGL>, Geometry::MeshData> meshes;
+        int64_t maxBufferBytes = 0;
 
         // chyba kresleni vyzvednuta uprostred snimku; ohlasi ji finishFrame
         uint32_t drawError = gl::kNoError;
@@ -97,6 +104,7 @@ namespace GLibpp::Render {
             descriptor.height = height;
             keepDrawError();
             targets.reset(h, api, descriptor);
+            geometry.forgetTargets();
             return h;
         }
 
@@ -110,9 +118,39 @@ namespace GLibpp::Render {
 
         DrawContext createContextImpl() noexcept { return DrawContext{}; }
 
-        // dalsi etapy Funkce-4
-        void drawMeshImpl(const DrawContext&, Assets::MeshHandle, const Mtx4&, const Core::Color&, bool) noexcept {}
-        void drawAxisImpl(const DrawContext&, const Mtx4&) noexcept {}
+        Target* colorTarget(TargetHandle h) noexcept
+        {
+            Target* t = target(h);
+            return t && !t->isDepth() ? t : nullptr;
+        }
+
+        // hloubka jineho rozmeru nez barva se nepripoji (jako DIB)
+        const Target* depthTargetFor(const Target& color, TargetHandle h) noexcept
+        {
+            const Target* d = target(h);
+            return d && d->isDepth() && d->descriptor.width == color.descriptor.width
+                && d->descriptor.height == color.descriptor.height ? d : nullptr;
+        }
+
+        // jen pri startu; vyjimka projde ven
+        void meshRegisterImpl(Assets::MeshHandle h, const Geometry::MeshData& mesh)
+        {
+            keepDrawError();
+            auto uploaded = std::make_unique<MeshGL>(api, mesh, maxBufferBytes);
+            meshes.put(h) = std::move(uploaded);
+        }
+
+        void drawMeshImpl(const DrawContext& ctx, Assets::MeshHandle h, const Mtx4& transform, const Core::Color& tint, bool wired) noexcept
+        {
+            const std::unique_ptr<MeshGL>* mesh = meshes.find(h);
+            const Target* color = colorTarget(ctx.framebufferHandle);
+            if (mesh && color) geometry.drawMesh(ctx, *color, depthTargetFor(*color, ctx.depthbufferHandle), **mesh, transform, tint, wired);
+        }
+
+        void drawAxisImpl(const DrawContext& ctx, const Mtx4& transform) noexcept
+        {
+            if (const Target* color = colorTarget(ctx.framebufferHandle)) geometry.drawAxis(ctx, *color, transform);
+        }
 
         // Streamovany obsah se zatim nekresli: prevezme se a hned preda k uvolneni.
         // Neuspech by streaming bral jako chvilkovy a tutez texturu by nacital
@@ -128,7 +166,7 @@ namespace GLibpp::Render {
             if (const Target* depth = target(ctx.depthbufferHandle); depth && depth->isDepth())
                 api.ClearNamedFramebufferfv(depth->framebuffer, gl::kDepth, 0, &kDepthFar);
 
-            if (const Target* color = target(ctx.framebufferHandle); color && !color->isDepth())
+            if (const Target* color = colorTarget(ctx.framebufferHandle))
             {
                 const Core::Color& c = ctx.clearColor;
                 const float value[4] = { float(c.r) / 255.0f, float(c.g) / 255.0f, float(c.b) / 255.0f, float(c.a) / 255.0f };
@@ -138,8 +176,7 @@ namespace GLibpp::Render {
 
         // Precte snimek z GPU (ceka na nej). Kdyz se to nepovede, vrati prazdny
         // obraz - na obrazovce zustane predchozi - a ohlasi prvni neuspech rady.
-        // Radky jsou v poradi textury: orientaci (radek 0 nahore) zaridi az
-        // kreslici stav geometrie; jednobarevny obraz ji nema.
+        // Radek 0 textury je nahore (GeometryPipelineGL), nic se neprevraci.
         PresentImage finishFrameImpl(TargetHandle h) noexcept
         {
             Target* color = target(h);

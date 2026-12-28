@@ -148,6 +148,9 @@
     <ClInclude Include="src\Engine\Render\Backend\OpenGL\DeviceGL.h" />
     <ClInclude Include="src\Engine\Render\Backend\OpenGL\DeviceTargetGL.h" />
     <ClInclude Include="src\Engine\Render\Backend\OpenGL\GLApi.h" />
+    <ClInclude Include="src\Engine\Render\Backend\OpenGL\ShaderSourceGL.h" />
+    <ClInclude Include="src\Engine\Render\Backend\OpenGL\MeshGL.h" />
+    <ClInclude Include="src\Engine\Render\Backend\OpenGL\GeometryPipelineGL.h" />
     <ClInclude Include="src\Platform\Win32\OpenGL\ContextWGL.h" />
     <ClInclude Include="src\Engine\Core\TimeManager.h" />
   </ItemGroup>

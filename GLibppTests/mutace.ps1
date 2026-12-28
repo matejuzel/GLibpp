@@ -106,6 +106,9 @@ $handleMap = "$core\Datastruct\HandleMap.h"
 $meshResidency = "GLibpp\src\Engine\Render\Backend\Common\MeshResidency.h"
 $deviceDib = "GLibpp\src\Engine\Render\Backend\DIB\DeviceDIB.h"
 $deviceGl = "GLibpp\src\Engine\Render\Backend\OpenGL\DeviceGL.h"
+$geometryGl = "GLibpp\src\Engine\Render\Backend\OpenGL\GeometryPipelineGL.h"
+$shaderGl = "GLibpp\src\Engine\Render\Backend\OpenGL\ShaderSourceGL.h"
+$meshGl = "GLibpp\src\Engine\Render\Backend\OpenGL\MeshGL.h"
 $targetGl = "GLibpp\src\Engine\Render\Backend\OpenGL\DeviceTargetGL.h"
 $glApi = "GLibpp\src\Engine\Render\Backend\OpenGL\GLApi.h"
 $contextWgl = "GLibpp\src\Platform\Win32\OpenGL\ContextWGL.h"
@@ -1371,15 +1374,17 @@ $mutations = @(
         @{ Old = 'depth && depth->isDepth())'
            New = 'depth)' }) },
     @{ Name = "opengl: barva se maze do hloubky"; File = $deviceGl; Edits = @(
-        @{ Old = 'color && !color->isDepth())'
-           New = 'color)' }) },
+        @{ Old = 'return t && !t->isDepth() ? t : nullptr;'
+           New = 'return t;' }) },
     @{ Name = "opengl: targety zanikaji az po kontextu"; File = $deviceGl; Edits = @(
         @{ Old = '        Context context;
         GLApi api;
+        GeometryPipelineGL geometry;
         typename Base::TargetRegistry targets;'
            New = '        GLApi api;
         typename Base::TargetRegistry targets;
-        Context context;' }) },
+        Context context;
+        GeometryPipelineGL geometry;' }) },
     @{ Name = "opengl: streamovana textura se odmitne"; File = $deviceGl; Edits = @(
         @{ Old = '            if (retired) *retired = std::move(texture);
             return true;'
@@ -1426,6 +1431,84 @@ $mutations = @(
     @{ Name = "opengl: kontext po sobe na vlakne nic neaktivuje"; File = $contextWgl; Edits = @(
         @{ Old = 'if (!wglMakeCurrent(dc, context)) fail("wglMakeCurrent (4.6)");'
            New = '' }) },
+    @{ Name = "opengl: obraz vzhuru nohama"; File = $geometryGl; Edits = @(
+        @{ Old = 'api.ClipControl(gl::kUpperLeft'
+           New = 'api.ClipControl(0x8CA1' }) },
+    @{ Name = "opengl: vzdalenejsi vyhrava"; File = $geometryGl; Edits = @(
+        @{ Old = 'api.DepthFunc(gl::kLess);'
+           New = 'api.DepthFunc(0x0204);' }) },
+    @{ Name = "opengl: hloubka se netestuje"; File = $geometryGl; Edits = @(
+        @{ Old = 'if (depth) api.Enable(gl::kDepthTest); else'
+           New = 'if (!depth)' }) },
+    @{ Name = "opengl: hloubka zustane pripojena"; File = $geometryGl; Edits = @(
+        @{ Old = 'if (attachedDepth != depthTexture || depthTexture == 0)'
+           New = 'if (depthTexture != 0)' }) },
+    @{ Name = "opengl: drat s hloubkou"; File = $geometryGl; Edits = @(
+        @{ Old = 'bindTargets(color, wired ? nullptr : depth);'
+           New = 'bindTargets(color, depth);' }) },
+    @{ Name = "opengl: po dratu se neplni"; File = $geometryGl; Edits = @(
+        @{ Old = 'if (wired) api.PolygonMode(gl::kFrontAndBack, gl::kFill);'
+           New = '' }) },
+    @{ Name = "opengl: orez os zustane zapnuty"; File = $geometryGl; Edits = @(
+        @{ Old = 'api.Disable(gl::kScissorTest);'
+           New = '' }) },
+    @{ Name = "opengl: osy mimo viewport"; File = $geometryGl; Edits = @(
+        @{ Old = 'api.Enable(gl::kScissorTest);'
+           New = '' }) },
+    @{ Name = "opengl: viewport posunuty svisle"; File = $geometryGl; Edits = @(
+        @{ Old = 'out[3] = 1.0f - (2.0f'
+           New = 'out[3] = -1.0f + (2.0f' }) },
+    @{ Name = "opengl: Lambert bez svetla"; File = $geometryGl; Edits = @(
+        @{ Old = 'return id == Id::Lambert || '
+           New = 'return ' }) },
+    @{ Name = "opengl: shader Solid se sviti"; File = $geometryGl; Edits = @(
+        @{ Old = 'return id == Id::Lambert || '
+           New = 'return id == Id::Solid || id == Id::Lambert || ' }) },
+    @{ Name = "opengl: zakriveni se nepouzije"; File = $geometryGl; Edits = @(
+        @{ Old = 'if (ctx.vertexShader == Assets::VertexShaderId::EarthCurvature) {'
+           New = 'if (false) {' }) },
+    @{ Name = "opengl: chyba prekladu shaderu bez textu"; File = $geometryGl; Edits = @(
+        @{ Old = 'log = std::string("preklad: ") + text;'
+           New = '' }) },
+    @{ Name = "opengl: nepovedena priprava kresleni neuklidi"; File = $geometryGl; Edits = @(
+        @{ Old = '            catch (...) { release(); throw; }'
+           New = '            catch (...) { throw; }' }) },
+    @{ Name = "opengl: ambient se nepricte"; File = $shaderGl; Edits = @(
+        @{ Old = 'intensity = u[9].w + clamp'
+           New = 'intensity = clamp' }) },
+    @{ Name = "opengl: normala obracene"; File = $shaderGl; Edits = @(
+        @{ Old = 'cross(b.view - a.view, c.view - a.view)'
+           New = 'cross(c.view - a.view, b.view - a.view)' }) },
+    @{ Name = "opengl: zakriveni jen ve svetle"; File = $shaderGl; Edits = @(
+        @{ Old = '        v.clip -= u[12] * drop;
+'
+           New = '' }) },
+    @{ Name = "opengl: drat trcici ze zaberu se kresli"; File = $shaderGl; Edits = @(
+        @{ Old = 'u[13].y != 0.0 && !('
+           New = 'false && !(' }) },
+    @{ Name = "opengl: trojuhelnik vedle viewportu se kresli"; File = $shaderGl; Edits = @(
+        @{ Old = 'return any(low) || any(high);'
+           New = 'return false;' }) },
+    @{ Name = "opengl: nedostatek pameti pro mesh projde"; File = $meshGl; Edits = @(
+        @{ Old = 'error != gl::kNoError) {'
+           New = 'false) {' }) },
+    @{ Name = "opengl: nepovedeny mesh po sobe neuklidi"; File = $meshGl; Edits = @(
+        @{ Old = 'catch (...) { release(); throw; }'
+           New = 'catch (...) { throw; }' }) },
+    @{ Name = "opengl: prilis velky mesh projde"; File = $meshGl; Edits = @(
+        @{ Old = 'if (bytes > maxBytes) fail'
+           New = 'if (false) fail' }) },
+    @{ Name = "opengl: po zmene rozmeru se kresli do stare textury"; File = $deviceGl; Edits = @(
+        @{ Old = '            geometry.forgetTargets();
+'
+           New = '' }) },
+    @{ Name = "opengl: hloubka jineho rozmeru se pripoji"; File = $deviceGl; Edits = @(
+        @{ Old = 'return d && d->isDepth() && d->descriptor.width == color.descriptor.width
+                && d->descriptor.height == color.descriptor.height ? d : nullptr;'
+           New = 'return d && d->isDepth() ? d : nullptr;' }) },
+    @{ Name = "opengl: ovladac bez bufferu ve vertex shaderu projde"; File = $geometryGl; Edits = @(
+        @{ Old = 'if (vertexBuffers < 2) throw'
+           New = 'if (false) throw' }) },
     @{ Name = "opengl: vyslovne OpenGL pusti DIB"; File = $backendChoice; Edits = @(
         @{ Old = 'return { true, Backend::OpenGL, false, "pozadovano OpenGL" };'
            New = 'return { true, Backend::DIB, false, "pozadovano OpenGL" };' }) },

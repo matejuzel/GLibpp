@@ -114,6 +114,15 @@
     <ClInclude Include="src\Engine\Render\Backend\OpenGL\GLApi.h">
       <Filter>Zdrojové soubory\Engine\Render\Backend\OpenGL</Filter>
     </ClInclude>
+    <ClInclude Include="src\Engine\Render\Backend\OpenGL\ShaderSourceGL.h">
+      <Filter>Zdrojové soubory\Engine\Render\Backend\OpenGL</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Engine\Render\Backend\OpenGL\MeshGL.h">
+      <Filter>Zdrojové soubory\Engine\Render\Backend\OpenGL</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Engine\Render\Backend\OpenGL\GeometryPipelineGL.h">
+      <Filter>Zdrojové soubory\Engine\Render\Backend\OpenGL</Filter>
+    </ClInclude>
     <ClInclude Include="src\Platform\Win32\OpenGL\ContextWGL.h">
       <Filter>Zdrojové soubory\Platform\Win32\OpenGL</Filter>
     </ClInclude>
