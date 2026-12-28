@@ -20,11 +20,11 @@
 
 <p class="meta"><a href="index.html">Backendy</a> › Kontrakt</p>
 <h1>Kontrakt backendu</h1>
-<p class="lead">Co musí splnit nový backend, aby ho engine uměl použít, a v jakém pořadí ho napsat. Pro toho, kdo přidává třetí backend (OpenGL, <code>Funkce-4</code>) nebo mění rozhraní zařízení (<code>Engine-11</code>).</p>
+<p class="lead">Co musí splnit nový backend, aby ho engine uměl použít, a v jakém pořadí ho napsat. Pro toho, kdo dodělává třetí backend (<a href="opengl.html">OpenGL</a>, <code>Funkce-4</code>) nebo mění rozhraní zařízení (<code>Engine-11</code>).</p>
 <p class="meta">Stav k 2026-12-23, commit <code>18bcee7</code>. Položka backlogu: <code>Dokumentace-6</code>.</p>
 
 <h2>Proč</h2>
-<p>Hra ani vykreslovací smyčka nevědí, kdo kreslí. Hra postaví draw list, smyčka ho přehraje do <b>zařízení</b> (device) a hotový obraz předá prezentéru. Všechno, co se liší mezi procesorem, CUDA a budoucím OpenGL, je proto v jedné třídě a v typu targetu, který jí patří.</p>
+<p>Hra ani vykreslovací smyčka nevědí, kdo kreslí. Hra postaví draw list, smyčka ho přehraje do <b>zařízení</b> (device) a hotový obraz předá prezentéru. Všechno, co se liší mezi procesorem, CUDA a OpenGL, je proto v jedné třídě a v typu targetu, který jí patří.</p>
 <div class="box why"><span class="t">Proč ne virtuální rozhraní</span>
   <p>Zařízení je typ známý při překladu: <code>DeviceBase&lt;Device, Target&gt;</code> volá metody backendu přímo (CRTP), bez tabulky virtuálních funkcí. Který backend poběží, se vybere jednou při startu (<code>Host::runWithBackend</code>) a pro každý existuje vlastní přeložená smyčka. Nahradit CRTP konceptem navrhuje <code>Engine-11</code>.</p>
 </div>

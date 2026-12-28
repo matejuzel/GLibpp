@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GLibpp – Backend OpenGL</title>
+<link rel="stylesheet" href="../styl.css">
+</head>
+<body>
+<div class="wrap">
+
+<nav class="top"><b>GLibpp</b>
+  <a href="../index.html">Rozcestník</a>
+  <a href="../api/index.html">API</a>
+  <a href="../engine/index.html">Jak engine funguje</a>
+  <a class="here" href="index.html">Backendy</a>
+  <a href="../schema/aplikace.html">Schéma aplikace</a>
+  <a href="../pravidla-dokumentace.html">Jak psát dokumentaci</a>
+</nav>
+
+<p class="meta"><a href="index.html">Backendy</a> › OpenGL</p>
+<h1>Backend OpenGL</h1>
+<p class="lead">Kreslení grafickou kartou přes OpenGL 4.6, i integrovanou. Rozpracovaný: zatím umí jen barvu pozadí. Pro toho, kdo na něm pokračuje.</p>
+<p class="meta">Stav k 2026-12-28, commit <code>44ba326</code>. Položka backlogu: <code>Funkce-4</code>.</p>
+
+<h2>Proč</h2>
+<p>DIB počítá každý pixel na procesoru a CUDA potřebuje kartu Nvidia. OpenGL umí i integrovaná Radeon v notebooku. Rasterizaci dělá hardware, takže obraz nebude s DIB shodný na bit; porovnává se s tolerancí.</p>
+
+<h2>Jak to funguje</h2>
+<p>Zařízení <code>Render::DeviceGL&lt;Context&gt;</code> vznikne na <span class="thr render">render</span> vlákně a tam i zanikne, protože kontext OpenGL je vázaný na vlákno. Windows nezná: kontext dostane jako typ (koncept <code>Render::GLContext</code>), skutečný je <code>Platform::ContextWGL</code>.</p>
+<table>
+  <tr><th>Část</th><th>Co dělá</th></tr>
+  <tr><td><code>ContextWGL</code></td><td>Kontext 4.6 (core) s vlastním neviditelným oknem jen pro zprávy. S oknem aplikace nesouvisí. Když stroj 4.6 neumí, vyhodí výjimku a program skončí chybou při startu.</td></tr>
+  <tr><td><code>GLApi</code></td><td>Tabulka funkcí ovladače a použité konstanty. Nahrazuje <code>&lt;GL/gl.h&gt;</code>, který zná jen verzi 1.1.</td></tr>
+  <tr><td><code>DeviceTargetGL</code></td><td>Textura na GPU a její framebuffer: barva RGBA8, nebo hloubka ve <code>float</code>.</td></tr>
+  <tr><td><code>DeviceGL</code></td><td>Targety, <code>clear</code> a vydání snímku.</td></tr>
+</table>
+<p>Snímek se kreslí do textury, <code>finishFrame</code> ho přečte do paměti a do okna ho pošle stejný prezentér jako u ostatních backendů. Čtení čeká na GPU.</p>
+<div class="box why"><span class="t">Proč zatím přes paměť</span>
+  <p>Celé zapojení jde díky tomu testovat bez okna a hostitel se nemusel měnit. Kopii odstraní přímé zobrazení (<code>Present-2</code>).</p>
+</div>
+
+<h3>Chyby</h3>
+<p>Target, který nejde vytvořit, vyhodí výjimku a nic po sobě nenechá; při změně velikosti zůstane původní. Chyby kreslení se čtou jednou za snímek ve <code>finishFrame</code>: nepovedený snímek je prázdný (na obrazovce zůstane předchozí) a ohlásí se jen první z řady.</p>
+
+<h2>Spuštění</h2>
+<p><code>--backend opengl</code>, nebo <code>[render] backend = opengl</code>. Volba <code>auto</code> ho nevybere, dokud nebude hotový.</p>
+
+<h2>Co zbývá</h2>
+<ol>
+  <li>Geometrie, hloubka a osvětlení Lambert; pořadí řádků obrazu (OpenGL má počátek dole).</li>
+  <li>Textury, hladké osvětlení, mlha, dávky.</li>
+  <li>Zachycení obrazu a streamování textur.</li>
+  <li>Přímé zobrazení bez kopie přes paměť; předtím <code>Chyba-19</code>.</li>
+</ol>
+
+<h2>Meze a odchylky</h2>
+<div class="box note"><span class="t">Dnešní stav</span>
+  <p>Meshe, osy, textury ani zachycení obrazu se nekreslí. Obsah streamovaných textur se převezme a zahodí, takže se nenačítá znovu. Při tažení okraje okna se targety stavějí pokaždé znovu.</p>
+</div>
+<div class="box note"><span class="t">Restart ovladače</span>
+  <p>Když Windows restartují grafický ovladač, kontext zanikne. Zařízení ho samo neobnoví a bez odolného kontextu (robustness) ovladač chybu ani nemusí ohlásit.</p>
+</div>
+<div class="box note"><span class="t">Testy</span>
+  <p><code>test_opengl.cpp</code> zkouší selhání na falešném ovladači a obraz na skutečném. Kde OpenGL 4.6 není (například v CI), druhou část přeskočí a vypíše to.</p>
+</div>
+
+<h2>Kde v kódu</h2>
+<table>
+  <tr><th>Soubor</th><th>Co v něm je</th></tr>
+  <tr><td><code>GLibpp/src/Engine/Render/Backend/OpenGL/DeviceGL.h</code></td><td>Zařízení; kontrakt je v <a href="kontrakt.html">Kontrakt backendu</a>.</td></tr>
+  <tr><td><code>…/OpenGL/DeviceTargetGL.h</code>, <code>GLApi.h</code></td><td>Targety; funkce ovladače a koncept kontextu.</td></tr>
+  <tr><td><code>GLibpp/src/Platform/Win32/OpenGL/ContextWGL.h</code></td><td>Kontext na Windows.</td></tr>
+</table>
+
+</div>
+</body>
+</html>

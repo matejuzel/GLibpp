@@ -115,6 +115,10 @@ foreach ($item in @($edges['Host>Platform'])) {
 
 # 4) matice ve schematu
 $text = [System.IO.File]::ReadAllText($schema)
+$order = [regex]::Match($text, "var ORDER = \[([^\]]*)\]").Groups[1].Value
+foreach ($p in ($partOf.Values | Select-Object -Unique)) {
+    if (-not $order.Contains("'$p'")) { $failed = $true; Write-Output "FAIL: cast $p chybi ve schematu v seznamu ORDER - matice by ji neukazala" }
+}
 $found = [regex]::Match($text, '(?s)(?<=\r?\n  var E = \{\r?\n).*?(?=\r?\n  \};)')
 if (-not $found.Success) { Write-Output "FAIL: ve schematu se nenasla matice (var E = {...})"; exit 1 }
 $rows = foreach ($key in $keys) { "      '$key': [" + (($edges[$key] | ForEach-Object { "'$_'" }) -join ', ') + "]" }
