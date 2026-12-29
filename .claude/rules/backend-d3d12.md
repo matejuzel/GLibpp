@@ -6,7 +6,7 @@ paths:
   - "GLibppTests/src/BackendScenes.h"
 ---
 
-# Direct3D 12 backend (backlog `Funkce-5`, stages 1 and 2 of 5)
+# Direct3D 12 backend (backlog `Funkce-5`, stages 1 to 3 of 5)
 
 How it works and what is left: `docs/backendy/direct3d12.html`. What must not be broken:
 
@@ -17,7 +17,10 @@ How it works and what is left: `docs/backendy/direct3d12.html`. What must not be
 - **Upload memory (constants, instances) is reused from the start after every submit** of the backend (`BackendD3D12::submitAndWait` resets it). A piece must not be kept across a submit. `MeshD3D12` submits on its own, but only at start-up, when no draw is recorded.
 - **A draw sets the whole state** (root signature, pipeline, targets, viewport, scissor): a command list starts with none. Root arguments follow the order of `MESH_ROOT` in `MeshCommon.hlsli`; the root signature is compiled into the vertex shader, so the C++ side has no copy of it.
 - **HLSL is compiled at build time** by `dxc` (`GlibShader.ps1`, `.claude/rules/build.md`). `u[]` has the same layout as in GLSL and is filled by `Backend/Common/DrawConstants.h` for both backends; change `MeshCommon.glsl` and `MeshCommon.hlsli` together. Clip z is remapped from -1..1 to 0..1 in the shader, after the vertex shader of the material.
-- **Textures, capture, `meshUpdate` and statistics are missing** (stages 3 and 4); a textured material draws as if it had no texture.
+- **One descriptor table for all textures** (`ResourceViewsD3D12`, 4096 slots; slot 0 = no texture): the card can have only one bound. A slot is owned by `ResourceViewsD3D12::Slot` and may be freed or rewritten only while the GPU is idle.
+- **Textures are RGBA8 holding B, G, R, A bytes**; the view swaps the channels. The mipmap compute shader writes them and typed writes to BGRA8 are optional in Direct3D 12.
+- **Uploading a texture or a mesh submits and waits**, so it also finishes whatever was recorded before it. Fine at start-up; streaming must not do it carelessly.
+- **Capture, drawing into textures, streamed textures, `meshUpdate` and statistics are missing** (stage 4). A dynamic texture is so far a plain one without mipmaps.
 - **Plain barriers, feature level 12_0**: the Radeon in the laptop has 12_1 and shader model 6.7, but no enhanced barriers, ray tracing or mesh shaders (probed 2026-12-29). WARP has all of them. Anything beyond 12_0 is checked with `CheckFeatureSupport`.
 - **A software adapter is never picked for the application** — it would be silently slow.
 - **`auto` must not choose it** (`Host::chooseBackend`) until the owner decides so.
