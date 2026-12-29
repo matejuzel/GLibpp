@@ -20,8 +20,8 @@
 
 <p class="meta"><a href="index.html">Backendy</a> › Direct3D 12</p>
 <h1>Backend Direct3D 12</h1>
-<p class="lead">Kreslení grafickou kartou přes Direct3D 12. Rozpracovaný: zatím nezachytává obraz a nestreamuje textury. Pro toho, kdo na něm pokračuje.</p>
-<p class="meta">Stav k 2026-12-29, commit <code>5f3eaab</code>. Položka backlogu: <code>Funkce-5</code>.</p>
+<p class="lead">Kreslení grafickou kartou přes Direct3D 12. Umí totéž co DIB; chybí přímé zobrazení z karty. Pro toho, kdo na něm pokračuje.</p>
+<p class="meta">Stav k 2026-12-29, commit <code>ead7f5c</code>. Položka backlogu: <code>Funkce-5</code>.</p>
 
 <h2>Proč</h2>
 <p>Direct3D 12 je dnešní rozhraní Windows pro karty. Otevírá cestu k ray tracingu a DLSS, které přes OpenGL nejdou. Cena: paměť, předávání práce kartě a čekání na ni řídíme sami.</p>
@@ -38,6 +38,7 @@
   <tr><td><code>MipmapsD3D12</code></td><td>Zmenšené úrovně počítá compute shader; Direct3D 12 na ně na rozdíl od OpenGL příkaz nemá.</td></tr>
   <tr><td><code>ResourceViewsD3D12</code></td><td>Tabulka, přes kterou shadery textury čtou. Jedna pro celý backend, 4096 míst.</td></tr>
   <tr><td><code>GeometryPipelineD3D12</code></td><td>Přeložené shadery se stavem karty a zápis kreslení do seznamu příkazů.</td></tr>
+  <tr><td><code>TriangleCounterD3D12</code></td><td>Statistika trojúhelníků: počítá ji compute shader ze stejných bufferů, ze kterých se kreslí.</td></tr>
   <tr><td><code>UploadMemoryD3D12</code></td><td>Paměť, kam procesor píše konstanty a instance a karta je čte. Po předání příkazů se používá od začátku znovu.</td></tr>
   <tr><td><code>BackendD3D12</code></td><td>Targety a meshe podle handlu, <code>clear</code> a vydání snímku.</td></tr>
 </table>
@@ -49,7 +50,7 @@
   <li>Řádky se přepíšou do souvislého obrazu a ten jde do okna stejným prezentérem jako u ostatních backendů.</li>
 </ol>
 <div class="box why"><span class="t">Proč se na kartu čeká</span>
-  <p>Mimo čekání karta nikdy nepracuje, takže target nebo buffer smí zaniknout hned po předání příkazů a nic se nehlídá. Víc rozpracovaných snímků najednou dává smysl až s přímým zobrazením (etapa 5).</p>
+  <p>Mimo čekání karta nikdy nepracuje, takže target nebo buffer smí zaniknout hned po předání příkazů. Co je potřeba dřív pustit z ruky (uvolněná textura, kopie nahrávaných pixelů), podrží do té doby fronta. Víc rozpracovaných snímků najednou dává smysl až s přímým zobrazením (etapa 5).</p>
 </div>
 
 <h3>Shadery</h3>
@@ -60,6 +61,10 @@
 <h3>Stavy textur</h3>
 <p>Direct3D 12 chce vědět, k čemu se textura právě používá (kreslení, kopie, čtení). Pravidlo backendu: mezi jeho voláními je každý target připravený ke kreslení. Kdo ho potřebuje jinak, ve stejném seznamu ho vrátí. Stav se proto nemusí nikde pamatovat a nepovedený snímek ho nerozbije.</p>
 
+<h3>Textury za běhu</h3>
+<p>Streamovaná textura se jen zapíše do příkazů snímku i s výrobou zmenšených úrovní; na kartu se kvůli ní nečeká. Dynamická textura je zároveň target: kreslí se do ní, zachytává se do ní obraz a materiál z ní čte. Číst texturu, do které se právě kreslí, nejde; nakreslí se bez ní.</p>
+<p>Anizotropní filtr je zapnutý u všech textur, i u těch bez zmenšených úrovní. Obraz se tam od DIB smí lišit, viz <a href="kontrakt.html">Kontrakt backendu</a>.</p>
+
 <h3>Když karta zmizí</h3>
 <p>Restart ovladače zničí všechno, co na kartě bylo. <code>finishFrame</code> pak vrací prázdný obraz, na obrazovce zůstane poslední a do logu jde jedno hlášení. Backend se sám neobnoví, program je potřeba spustit znovu.</p>
 
@@ -67,7 +72,7 @@
 <p><code>test_d3d12.cpp</code> kreslí na WARP, takže nepotřebuje kartu. Zapíná ladicí vrstvu Direct3D 12, která pozná i chyby, jež karta mlčky přejde, například čtení za koncem paměti nebo zánik používané textury. Je to volitelná součást Windows („Nástroje pro grafiku“); kde chybí, test vypíše <code>PRESKOCENO</code>. Scény jsou společné s OpenGL (<code>BackendScenes.h</code>), porovnávají se s DIB a nakonec se zopakují na skutečné kartě. Lišit se smí jen zaokrouhlením a o pixel na hranách a na drátech.</p>
 
 <h2>Co zbývá</h2>
-<p>Zachycení obrazu a kreslení do textury, streamované textury, <code>meshUpdate</code>, statistika trojúhelníků a přímé zobrazení; po etapách jsou v backlogu u <code>Funkce-5</code>. Volba <code>auto</code> tenhle backend nevybírá.</p>
+<p>Přímé zobrazení z karty a víc rozpracovaných snímků najednou (etapa 5, backlog <code>Funkce-5</code> a <code>Present-2</code>). Volba <code>auto</code> tenhle backend nevybírá.</p>
 
 <h2>Kde v kódu</h2>
 <table>
@@ -75,7 +80,7 @@
   <tr><td><code>GLibpp/src/Engine/Render/Backend/D3D12/GuardedBackendD3D12.h</code></td><td>Jméno pro hostitele a klienty: <code>BackendD3D12</code> v obalu <code>GuardedBackend</code>.</td></tr>
   <tr><td><code>…/D3D12/BackendD3D12.h</code></td><td>Backend; kontrakt je v <a href="kontrakt.html">Kontrakt backendu</a>.</td></tr>
   <tr><td><code>…/D3D12/CommandQueueD3D12.h</code>, <code>RenderTargetD3D12.h</code></td><td>Příkazy pro kartu a targety.</td></tr>
-  <tr><td><code>…/D3D12/GeometryPipelineD3D12.h</code>, <code>MeshD3D12.h</code>, <code>UploadMemoryD3D12.h</code>, <code>TextureD3D12.h</code>, <code>MipmapsD3D12.h</code>, <code>ResourceViewsD3D12.h</code>, <code>Shaders/</code></td><td>Kreslení, data meshů, kreslení a textur, shadery.</td></tr>
+  <tr><td><code>…/D3D12/GeometryPipelineD3D12.h</code>, <code>MeshD3D12.h</code>, <code>UploadMemoryD3D12.h</code>, <code>TextureD3D12.h</code>, <code>MipmapsD3D12.h</code>, <code>ResourceViewsD3D12.h</code>, <code>TriangleCounterD3D12.h</code>, <code>Shaders/</code></td><td>Kreslení, data meshů, kreslení a textur, shadery.</td></tr>
   <tr><td><code>…/D3D12/D3D12Api.h</code></td><td>Hlavičky Direct3D, koncept <code>D3D12Context</code>, texty chyb.</td></tr>
   <tr><td><code>GLibpp/src/Platform/Win32/D3D12/ContextD3D12.h</code></td><td>Výběr a otevření karty.</td></tr>
 </table>

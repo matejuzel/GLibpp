@@ -78,6 +78,7 @@
   <li><b>Viditelnost:</b> nic se nezahazuje podle orientace; ta rozhoduje jen o osvětlení. Plné trojúhelníky testují hloubku „menší vyhrává“, drátěný model a osy ji ignorují a kreslí se v pořadí příkazů.</li>
   <li><b>Pořadí:</b> uvnitř dávky je volné, mezi příkazy ne. Backend, který kreslení odkládá, musí před každou jinou operací odeslat, co má rozpracované.</li>
   <li><b>Shadery:</b> <code>Backend/Common/Shaders</code> sdílejí DIB i CUDA. Backend s vlastním jazykem shaderů (GLSL, HLSL) je musí přepsat a porovnat s referenčními obrázky s tolerancí.</li>
+  <li><b>Lepší obraz se nebrzdí:</b> co backend umí levně nakreslit kvalitněji (hlavně filtrování textur), kreslí po svém, i když se obraz od ostatních trochu liší. Shodovat se musí geometrie, viditelnost, osvětlení a mlha.</li>
   <li><b>Assety:</b> hledají se přes <code>Core::HandleMap</code>, nikdy podle samotného indexu – ten se používá znovu. Indexy meshe už jsou ověřené, kreslení je nekontroluje.</li>
 </ul>
 
