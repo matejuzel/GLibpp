@@ -38,7 +38,7 @@
   <tr><td><code>MeshGL</code></td><td>Polohy, indexy, UV a normály jednoho meshe na GPU; nahrají se při startu, vrcholy jde za běhu přepsat (<code>meshUpdate</code>).</td></tr>
   <tr><td><code>TextureGL</code></td><td>Textura, ze které se jen vzorkuje: statická nebo streamovaná. Zmenšené úrovně vyrobí karta. Dynamická textura je <code>DeviceTargetGL</code>.</td></tr>
   <tr><td><code>TriangleCounterGL</code></td><td>Statistika trojúhelníků.</td></tr>
-  <tr><td><code>ProgramGL.h</code></td><td>Překlad a sestavení programu se zprávou ovladače.</td></tr>
+  <tr><td><code>ProgramGL.h</code></td><td>Překlad a sestavení programu se zprávou ovladače; programy podle vertex shaderu.</td></tr>
   <tr><td><code>ShaderSourceGL.h</code></td><td>Shadery v GLSL, přepis společných shaderů z <code>Backend/Common/Shaders</code>.</td></tr>
 </table>
 <p>Snímek se kreslí do textury, <code>finishFrame</code> ho přečte do paměti a do okna ho pošle stejný prezentér jako u ostatních backendů. Čtení čeká na GPU.</p>
@@ -52,7 +52,7 @@
 <p>Řádek 0 je nahoře (<code>glClipControl</code>), takže se obraz nepřevrací. Viewport hry trojúhelníky neořezává, proto ho do targetu přepočítá shader a <code>glViewport</code> je vždy celý target.</p>
 
 <h3>Materiály, textury a mlha</h3>
-<p>Všechny fragment shadery i mlhu umí jeden program; který platí, říká uniform společný celému kreslení. Barvy se počítají v celých úrovních 0–255 jako na DIB. Přidání shaderu: funkce <code>surface()</code> v <code>ShaderSourceGL.h</code> a jeho číslo (hlídá ho <code>static_assert</code>).</p>
+<p>Všechny fragment shadery i mlhu umí jeden program na každý vertex shader (výchozí a vlastní shadery hry, překládají se při nahrání assetů; vlastní shader k tomu musí mít verzi v GLSL, jinak program skončí chybou při startu); který platí, říká uniform společný celému kreslení. Barvy se počítají v celých úrovních 0–255 jako na DIB. Přidání shaderu: funkce <code>surface()</code> v <code>ShaderSourceGL.h</code> a jeho číslo (hlídá ho <code>static_assert</code>).</p>
 <p>Zmenšenou texturu filtruje karta: trilineárně a anizotropně až 16×. Tabulka RIP-map se nestaví, takže textura zabere asi 1,33násobek svých dat místo čtyřnásobku.</p>
 
 <h3>Dávky</h3>
