@@ -30,7 +30,7 @@
 <p>Celý backend běží na <span class="thr render">render</span> vlákně a o okně neví. Je rozdělený podle odpovědnosti:</p>
 <table>
   <tr><th>Část</th><th>Co dělá</th><th>Co nezná</th></tr>
-  <tr><td><code>DeviceDIB</code></td><td>Překládá handly na data a targety a spojuje ostatní části.</td><td>jak se kreslí</td></tr>
+  <tr><td><code>BackendDIB</code></td><td>Překládá handly na data a targety a spojuje ostatní části.</td><td>jak se kreslí</td></tr>
   <tr><td><code>ResidencyDIB</code></td><td>Drží targety, meshe a textury; vydává na ně pohledy <code>MeshView</code> a <code>TextureView</code>.</td><td>kreslení</td></tr>
   <tr><td><code>GeometryPipelineDIB</code></td><td>Vrcholy, ořez, smyčka trojúhelníků, osy.</td><td>handly a registry</td></tr>
   <tr><td><code>RasterizerDIB</code></td><td>Trojúhelník na pixely.</td><td>meshe a matice</td></tr>
@@ -100,7 +100,8 @@ const uint32_t* pixels = device.targetGet(color).framebuffer;</code></pre>
 <h2>Kde v kódu</h2>
 <table>
   <tr><th>Soubor</th><th>Co v něm je</th></tr>
-  <tr><td><code>GLibpp/src/Engine/Render/Backend/DIB/DeviceDIB.h</code></td><td>Zařízení; kontrakt je v <a href="kontrakt.html">Kontrakt backendu</a>, přehled v <a href="../schema/aplikace.html#p7-bdib">7 · Moduly → Backend DIB</a>.</td></tr>
+  <tr><td><code>GLibpp/src/Engine/Render/Backend/DIB/DeviceDIB.h</code></td><td>Jméno pro hostitele a klienty: <code>BackendDIB</code> v obalu <code>RenderDevice</code>.</td></tr>
+  <tr><td><code>GLibpp/src/Engine/Render/Backend/DIB/BackendDIB.h</code></td><td>Backend; kontrakt je v <a href="kontrakt.html">Kontrakt backendu</a>, přehled v <a href="../schema/aplikace.html#p7-bdib">7 · Moduly → Backend DIB</a>.</td></tr>
   <tr><td><code>…/DIB/ResidencyDIB.h</code>, <code>GeometryInputDIB.h</code>, <code>DeviceTargetDIB.h</code></td><td>Data, pohledy na ně a targety.</td></tr>
   <tr><td><code>…/DIB/GeometryPipelineDIB.h</code></td><td>Vrcholy a trojúhelníky.</td></tr>
   <tr><td><code>…/DIB/RasterizerDIB.h</code>, <code>DepthToGray.h</code></td><td>Pixely; převod hloubky na šedou.</td></tr>

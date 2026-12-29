@@ -113,7 +113,7 @@ using MyDevice = Render::RenderDevice&lt;MyBackend&gt;;   // tohle dostane hosti
 
 <h3>Postup pro nový backend</h3>
 <ol>
-  <li>Složka <code>Engine/Render/Backend/&lt;Jméno&gt;</code>, target a zařízení s povinnými metodami; soubory přidat do projektu (skill <code>glib-add-file</code>).</li>
+  <li>Složka <code>Engine/Render/Backend/&lt;Jméno&gt;</code>, target a v <code>BackendX.h</code> třída <code>BackendX</code> s povinnými metodami (dědí z <code>BackendDefaults</code>); vedle krátké <code>DeviceX.h</code> jen se jménem pro hostitele, <code>using DeviceX = RenderDevice&lt;BackendX&gt;</code>. Soubory přidat do projektu (skill <code>glib-add-file</code>).</li>
   <li><code>clear</code> a <code>finishFrame</code> – v okně je barva pozadí.</li>
   <li><code>meshRegister</code> a <code>drawMesh</code> se shaderem <code>Lambert</code> a hloubkou. Rozložení polí lze převzít z <code>MeshResidency</code>.</li>
   <li>Textury, dávky, zachycení obrazu, streamování – v tomto pořadí, každé zvlášť.</li>
@@ -133,7 +133,8 @@ using MyDevice = Render::RenderDevice&lt;MyBackend&gt;;   // tohle dostane hosti
 <table>
   <tr><th>Soubor</th><th>Co v něm je</th></tr>
   <tr><td><code>GLibpp/src/Engine/Render/Backend/Common/RenderDevice.h</code></td><td>Metody zařízení s kontraktem a hlášení selhání; přehled v <a href="../schema/aplikace.html#p6-renderdevice">6 · API → RenderDevice</a>.</td></tr>
-  <tr><td><code>GLibpp/src/Engine/Render/Backend/Common/RenderBackend.h</code></td><td>Koncept backendu, výchozí chování nepovinných metod.</td></tr>
+  <tr><td><code>GLibpp/src/Engine/Render/Backend/Common/RenderBackend.h</code></td><td>Koncept backendu.</td></tr>
+  <tr><td><code>GLibpp/src/Engine/Render/Backend/Common/BackendDefaults.h</code></td><td>Výchozí chování nepovinných metod, dávka po jedné, registr targetů.</td></tr>
   <tr><td><code>GLibpp/src/Engine/Render/Backend/Common/DeviceTargetBase.h</code></td><td>Základ targetu.</td></tr>
   <tr><td><code>GLibpp/src/Engine/Render/DrawListSubmit.h</code></td><td>Přehrání draw listu: co přesně zařízení dostane a v jakém pořadí.</td></tr>
   <tr><td><code>GLibpp/src/Engine/Render/FramePipeline.h</code>, <code>Renderer.h</code></td><td>Start, snímek, změna velikosti; smyčka.</td></tr>
