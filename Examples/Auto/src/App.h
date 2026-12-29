@@ -129,6 +129,7 @@ public:
         settings.racingWheel = config.wheelEnabled;
         settings.racingWheelLog = config.wheelLog;
 
+        settings.presenter = config.present;
         backend = config.backend;
     }
 

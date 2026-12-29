@@ -60,7 +60,7 @@ namespace GLibpp::Render {
                 // norma dovoluje i nulu
                 int64_t vertexBuffers = 0;
                 api.GetInteger64v(gl::kMaxVertexShaderStorageBlocks, &vertexBuffers);
-                if (vertexBuffers < 5) throw std::runtime_error("OpenGL: ovladac neumi ve vertex shaderu cist dost bufferu");
+                if (vertexBuffers < 6) throw std::runtime_error("OpenGL: ovladac neumi ve vertex shaderu cist dost bufferu");
 
                 prepare(Assets::kVertexProgram<Assets::VertexTransform>);
                 axisProgram = buildProgramGL(api, { { gl::kVertexShader, shaderTextGL(Assets::Glsl::Axis_vert) }, { gl::kFragmentShader, shaderTextGL(Assets::Glsl::Axis_frag) } }, "osy");
@@ -75,6 +75,8 @@ namespace GLibpp::Render {
                 api.Disable(gl::kDither);   // vychozi je zapnute; barva ma vyjit presne
                 api.ClipControl(gl::kUpperLeft, gl::kNegativeOneToOne);
                 api.DepthFunc(gl::kLess);
+                // blendOver (Blended.h); alfa obrazu zustava
+                api.BlendFuncSeparate(gl::kSourceAlpha, gl::kOneMinusSourceAlpha, gl::kZero, gl::kOne);
                 api.BindVertexArray(vertexArray);
 
                 if (const uint32_t error = api.takeError(); error != gl::kNoError)
@@ -125,19 +127,27 @@ namespace GLibpp::Render {
             }
             bindTargets(color, wired ? nullptr : depth);
             const MeshConstants constants = meshConstants(drawingState, color.descriptor.width, color.descriptor.height,
-                                                          mesh.normals != 0, texture != 0, wired);
+                                                          mesh.normals != 0, mesh.colors != 0, texture != 0, wired);
             api.ProgramUniform4fv(meshProgram, 0, kMeshConstantRows, constants.u[0]);
             if (counter) counter->begin(*drawingState.vertexShader, constants.u[0]);
 
             api.UseProgram(meshProgram);
             // Kazdy blok shaderu musi mit buffer, i kdyz z nej nic necte (jinak je
-            // vysledek podle normy nedefinovany). Misto chybejicich normal polohy:
+            // vysledek podle normy nedefinovany). Misto chybejicich normal a barev polohy:
             // maji na vrchol vic bajtu, takze stacit budou vzdy.
             const uint32_t buffers[] = { mesh.positions, mesh.indices, mesh.uvs,
-                                         mesh.normals ? mesh.normals : mesh.positions, instanceBuffer };
-            for (uint32_t i = 0; i < 5; ++i) api.BindBufferBase(gl::kShaderStorageBuffer, i, buffers[i]);
+                                         mesh.normals ? mesh.normals : mesh.positions, instanceBuffer,
+                                         mesh.colors ? mesh.colors : mesh.positions };
+            for (uint32_t i = 0; i < 6; ++i) api.BindBufferBase(gl::kShaderStorageBuffer, i, buffers[i]);
             api.BindTextureUnit(0, texture);
 
+            // michani: hloubka "mensi nebo rovno" a nezapisuje se (Blended.h)
+            const bool blend = drawingState.blend && !wired;
+            if (blend) {
+                api.Enable(gl::kBlend);
+                api.DepthFunc(gl::kLessOrEqual);
+                api.DepthMask(0);
+            }
             if (wired) api.PolygonMode(gl::kFrontAndBack, gl::kLine);
             for (uint32_t first = 0; first < count; first += kInstancesPerDraw)
             {
@@ -151,6 +161,11 @@ namespace GLibpp::Render {
                 api.DrawArraysInstanced(gl::kTriangles, 0, mesh.indexCount, int32_t(part));
             }
             if (wired) api.PolygonMode(gl::kFrontAndBack, gl::kFill);
+            if (blend) {   // clear zakazany zapis hloubky dodrzuje
+                api.Disable(gl::kBlend);
+                api.DepthFunc(gl::kLess);
+                api.DepthMask(1);
+            }
         }
 
         // Osy X, Y, Z (cervena, zelena, modra) delky 1; bez hloubky, orezane viewportem.

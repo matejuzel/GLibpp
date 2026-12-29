@@ -1027,6 +1027,102 @@ namespace {
         check(s.grab().pixels == expected.pixels, "dynamicka textura: vzorkuje se stejne jako staticka");
     }
 
+    // ---- 9b4) alfa test (Material::alphaTest, AlphaTested.h) ----
+    // Ctverec s texturou 2x1: levy texel nepruhledny (cerveny), pravy s alfou
+    // 0 (zeleny). Za nim modra stena. S alfa testem musi byt v prave pulce
+    // videt stena a v hloubce zustat jeji hloubka; bez nej zeleny texel.
+    void testAlphaTest()
+    {
+        constexpr uint32_t kOpaqueRed = 0xFFE01010u;
+        constexpr uint32_t kClearGreen = 0x0010E010u;   // alfa 0
+        auto texture = [&] {
+            TextureData t;
+            t.width = 2;
+            t.height = 1;
+            t.pixels = { kOpaqueRed, kClearGreen };
+            return t;
+        };
+        auto quad = [](float half) {
+            MeshData q;
+            q.positions = { Vec4(-half, -half, 0.0f, 1.0f), Vec4(half, -half, 0.0f, 1.0f), Vec4(half, half, 0.0f, 1.0f), Vec4(-half, half, 0.0f, 1.0f) };
+            q.uvs = { 0, 1, 1, 1, 1, 0, 0, 0 };
+            q.indices = { 0, 1, 2, 0, 2, 3 };
+            return q;
+        };
+        const int left = int(W / 2 - W / 16), right = int(W / 2 + W / 16), y = int(H / 2);
+
+        for (int withAlpha = 0; withAlpha < 2; ++withAlpha)
+        {
+            Stage s;
+            const MeshHandle wall = s.add(quad(6.0f));
+            const MeshHandle front = s.add(quad(2.0f));
+            const TextureHandle tex = s.add(texture());
+
+            s.drawingState.fragmentShader = FragmentShaderId::Solid;
+            s.drawingState.alphaTest = false;
+            s.drawingState.texture = GLibpp::Assets::TEXTURE_HANDLE_INVALID;
+            s.draw(wall, Mtx4::Translation(0.0f, 0.0f, -10.0f), kBlue);
+            const float wallDepth = s.backend.targetGet(s.depth).depthbuffer[size_t(y) * W + right];
+
+            s.drawingState.fragmentShader = FragmentShaderId::Textured;   // nejblizsi texel, presne barvy
+            s.drawingState.texture = tex;
+            s.drawingState.alphaTest = withAlpha != 0;
+            s.draw(front, atDistance6(), kOrange);
+
+            const Image img = s.grab();
+            const float rightDepth = s.backend.targetGet(s.depth).depthbuffer[size_t(y) * W + right];
+            check(img.at(left, y) == (kOpaqueRed & kRgbMask),
+                withAlpha ? "alfa test: nepruhledny texel se nakresli" : "bez alfa testu: nepruhledny texel se nakresli");
+            if (withAlpha) {
+                check(img.at(right, y) == rgb(kBlue), "alfa test: pruhledny texel se zahodi - je videt stena za nim");
+                check(rightDepth == wallDepth, "alfa test: zahozeny pixel nezapise hloubku");
+            }
+            else {
+                check(img.at(right, y) == (kClearGreen & kRgbMask) && rightDepth < wallDepth,
+                    "bez alfa testu: pruhledny texel se kresli jako kazdy jiny (predpoklad testu)");
+            }
+        }
+
+        // s mlhou: alfa test plati dal a obraz je zahaleny (tabulka mlha x alfa test)
+        {
+            auto scene = [&](bool withFront) {
+                Stage s;
+                s.drawingState.fogDensity = 0.05f;
+                s.drawingState.fogColor = kWhite;
+                const MeshHandle wall = s.add(quad(6.0f));
+                const MeshHandle front = s.add(quad(2.0f));
+                const TextureHandle tex = s.add(texture());
+                s.drawingState.fragmentShader = FragmentShaderId::Solid;
+                s.drawingState.texture = GLibpp::Assets::TEXTURE_HANDLE_INVALID;
+                s.draw(wall, Mtx4::Translation(0.0f, 0.0f, -10.0f), kBlue);
+                if (withFront) {
+                    s.drawingState.fragmentShader = FragmentShaderId::Textured;
+                    s.drawingState.texture = tex;
+                    s.drawingState.alphaTest = true;
+                    s.draw(front, atDistance6(), kOrange);
+                }
+                return s.grab();
+            };
+            const Image wallOnly = scene(false), both = scene(true);
+            check(wallOnly.at(right, y) != rgb(kBlue), "alfa test s mlhou: predpoklad - mlha stenu zahali");
+            check(both.at(right, y) == wallOnly.at(right, y), "alfa test s mlhou: pruhledny texel se zahodi i s mlhou");
+            check(both.at(left, y) != (kOpaqueRed & kRgbMask) && both.at(left, y) != wallOnly.at(left, y),
+                "alfa test s mlhou: nepruhledny texel se nakresli a mlha ho zahali");
+        }
+
+        // bez textury alfa test nic nedela: plocha se kresli cela
+        {
+            Stage s;
+            const MeshHandle front = s.add(quad(2.0f));
+            s.drawingState.fragmentShader = FragmentShaderId::Solid;
+            s.drawingState.texture = GLibpp::Assets::TEXTURE_HANDLE_INVALID;
+            s.drawingState.alphaTest = true;
+            s.draw(front, atDistance6(), kOrange);
+            const Image img = s.grab();
+            check(img.at(left, y) == rgb(kOrange) && img.at(right, y) == rgb(kOrange), "alfa test bez textury: kresli se vse");
+        }
+    }
+
     // ---- 9c) zmena dat meshe za behu (meshUpdate) ----
     // Prenesou se vrcholy; indexy ne - overily se pri registraci a vykreslovani
     // je uz nekontroluje, takze neplatny index se k nemu nesmi dostat.
@@ -1551,6 +1647,7 @@ namespace GLibppTests {
             testDepthTargetAsFramebuffer();
             testDepthOfOtherSize();
             testDynamicTextureSampling();
+            testAlphaTest();
             testMeshUpdate();
             testMeshResidency();
             testFirstDrawNoHeap();

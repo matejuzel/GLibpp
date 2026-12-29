@@ -134,7 +134,7 @@ namespace GLibpp::Render {
     // Co vykreslovaci smycka jednou za sekundu pise do titulku okna.
     struct FrameTitleInput {
         std::string_view appName;    // jmeno aplikace; prazdne = bez nej
-        std::string_view backendName; // backend, ktery opravdu bezi (vcetne "· auto")
+        std::string_view backendName; // backend, ktery opravdu bezi (vcetne "· auto" a prezenteru)
         double fps = 0.0;
         double low1 = 0.0;           // 1% Low
         double low01 = 0.0;          // 0.1% Low
@@ -290,9 +290,12 @@ namespace GLibpp::Render {
             // statistika trojuhelniku posledniho snimku (jen se zapnutou)
             FrameStats lastFrameStats;
 
-            // jmeno backendu do titulku; vybrany automaticky = s poznamkou
+            // jmeno backendu do titulku; vybrany automaticky = s poznamkou,
+            // za nim prezenter, ma-li jmeno ("CUDA, auto, D3D11" s teckami)
+            constexpr std::string_view presenterLabel = presenterName<Presenter>();
             const std::string backendLabel = std::string(Backend::kBackendName)
-                + (settings.backendAutomatic ? " \u00b7 auto" : "");
+                + (settings.backendAutomatic ? " \u00b7 auto" : "")
+                + (presenterLabel.empty() ? std::string() : " \u00b7 " + std::string(presenterLabel));
 
             Sleeper sleeper;
             Core::TimeManager timer(logicHz, true);

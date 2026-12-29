@@ -167,6 +167,18 @@
     <ClInclude Include="src\Platform\Win32\Input\KeymapWin32.h">
       <Filter>Zdrojové soubory\Platform\Win32\Input</Filter>
     </ClInclude>
+    <ClInclude Include="src\Platform\Win32\Window\CompositorWin32.h">
+      <Filter>Zdrojové soubory\Platform\Win32\Window</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Platform\Win32\Window\PresenterD3D11.h">
+      <Filter>Zdrojové soubory\Platform\Win32\Window</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Platform\Win32\Window\PresenterD3D12.h">
+      <Filter>Zdrojové soubory\Platform\Win32\Window</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Platform\Win32\Window\PresentPacing.h">
+      <Filter>Zdrojové soubory\Platform\Win32\Window</Filter>
+    </ClInclude>
     <ClInclude Include="src\Platform\Win32\Window\WindowWin32.h">
       <Filter>Zdrojové soubory\Platform\Win32\Window</Filter>
     </ClInclude>
@@ -174,6 +186,9 @@
       <Filter>Zdrojové soubory\Engine\Render\Backend\D3D12</Filter>
     </ClInclude>
     <ClInclude Include="src\Engine\Render\Backend\D3D12\CommandQueueD3D12.h">
+      <Filter>Zdrojové soubory\Engine\Render\Backend\D3D12</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Engine\Render\Backend\D3D12\FrameD3D12.h">
       <Filter>Zdrojové soubory\Engine\Render\Backend\D3D12</Filter>
     </ClInclude>
     <ClInclude Include="src\Engine\Render\Backend\D3D12\GeometryPipelineD3D12.h">
@@ -311,6 +326,12 @@
     <ClInclude Include="src\Engine\Host\HostPlatform.h">
       <Filter>Zdrojové soubory\Engine\Host</Filter>
     </ClInclude>
+    <ClInclude Include="src\Engine\Host\HostOptions.h">
+      <Filter>Zdrojové soubory\Engine\Host</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Engine\Host\PresenterChoice.h">
+      <Filter>Zdrojové soubory\Engine\Host</Filter>
+    </ClInclude>
     <ClInclude Include="src\Engine\Host\HostPlatformWin32.h">
       <Filter>Zdrojové soubory\Engine\Host</Filter>
     </ClInclude>
@@ -402,6 +423,15 @@
       <Filter>Zdrojové soubory\Engine\Render\Backend\Common\Shaders</Filter>
     </ClInclude>
     <ClInclude Include="src\Engine\Render\Backend\Common\Shaders\ShaderTexturedLit.h">
+      <Filter>Zdrojové soubory\Engine\Render\Backend\Common\Shaders</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Engine\Render\Backend\Common\Shaders\ShaderTexturedLitColored.h">
+      <Filter>Zdrojové soubory\Engine\Render\Backend\Common\Shaders</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Engine\Render\Backend\Common\Shaders\Blended.h">
+      <Filter>Zdrojové soubory\Engine\Render\Backend\Common\Shaders</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Engine\Render\Backend\Common\Shaders\AlphaTested.h">
       <Filter>Zdrojové soubory\Engine\Render\Backend\Common\Shaders</Filter>
     </ClInclude>
     <ClInclude Include="src\Engine\Render\Backend\Common\MeshResidency.h">

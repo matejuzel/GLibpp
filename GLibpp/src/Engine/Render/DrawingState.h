@@ -177,6 +177,12 @@ namespace GLibpp::Render {
         // vertex shader kresleni, taky z materialu; nikdy nullptr
         const Assets::VertexProgram* vertexShader = &Assets::kVertexProgram<Assets::VertexTransform>;
 
+        // alfa test kresleni (Assets::Material::alphaTest), taky z materialu
+        bool alphaTest = false;
+
+        // pruhledne michani (Assets::Material::blend), taky z materialu
+        bool blend = false;
+
         // mlha (commandy SetFog a SetHeightFog), pro shadery ji sklada fog():
         // hustota na jednotku sveta (0 = bez mlhy, vychozi), falloff = o kolik
         // vys je e-krat ridsi (0 = vsude stejne husta), base = svetova vyska Y,

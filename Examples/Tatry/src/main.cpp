@@ -736,7 +736,7 @@ int main()
         // --stats (trojuhelniky v titulku), --telemetrie [soubor.csv] (telemetrie snimku a kroku logiky),
         // --lod-debug (pohled kvality textur),
         // --bez-vsync (mereni: snimky bez vazby na obrazovku),
-        // --backend auto|dib|cuda|opengl|d3d12 (verifier-gui -Backend)
+        // --backend auto|dib|cuda|opengl|d3d12 (verifier-gui -Backend), --present auto|gdi|d3d11|d3d12
         for (int i = 1; i < argc; ++i) {
             const std::string arg = args[i];
             if (arg == "--stats") { settings.render.triangleStats = true; continue; }
@@ -749,7 +749,7 @@ int main()
             // skacou po celych podilech obnovovaci frekvence)
             if (arg == "--bez-vsync") { settings.render.vsync = false; settings.render.fpsLimit = 0; continue; }
             if (arg == "--lod-debug") { game.lodDebugAtStart = true; continue; }
-            if ((arg == "--data" || arg == "--data-far" || arg == "--backend" || arg == "--den" || arg == "--lod-blizko") && i + 1 >= argc)
+            if ((arg == "--data" || arg == "--data-far" || arg == "--backend" || arg == "--present" || arg == "--den" || arg == "--lod-blizko") && i + 1 >= argc)
                 throw std::runtime_error("prepinac " + arg + " potrebuje hodnotu");
             if (arg == "--data") {
                 // jen --data = jedna uroven (vzdalenou lze pridat --data-far)
@@ -757,11 +757,7 @@ int main()
                 if (!farGiven) game.dataDirFar.clear();
             }
             else if (arg == "--data-far") { game.dataDirFar = args[++i]; farGiven = true; }
-            else if (arg == "--backend") {
-                const auto parsed = Host::parseBackendRequest(args[++i]);
-                if (!parsed) throw std::runtime_error(std::string("--backend: '") + args[i] + "' neni auto, dib, cuda, opengl ani d3d12");
-                backend = *parsed;
-            }
+            else if (arg == "--backend" || arg == "--present") Host::applyHostOption(arg, args[++i], backend, settings.presenter);
             else if (arg == "--lod-blizko") {
                 const float meters = float(std::atof(args[++i].c_str()));
                 if (!(meters > 0.0f)) throw std::runtime_error(std::string("--lod-blizko: '") + args[i] + "' neni kladna vzdalenost v metrech");
@@ -773,7 +769,8 @@ int main()
                 if (day < 1 || day > 365) throw std::runtime_error(std::string("--den: '") + args[i] + "' neni den v roce 1..365");
                 game.dayOfYear = day;
             }
-            else throw std::runtime_error("neznamy prepinac: " + arg + " (znam --data, --data-far, --lod-blizko, --den, --stats, --telemetrie, --lod-debug, --bez-vsync a --backend)");
+            else throw std::runtime_error("neznamy prepinac: " + arg + " (znam --data, --data-far, --lod-blizko, --den, --stats, --telemetrie, --lod-debug, --bez-vsync, "
+                                          + std::string(Host::kHostOptionsHelp) + ")");
         }
 
         settings.width = 1280;

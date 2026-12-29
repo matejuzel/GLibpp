@@ -5,7 +5,7 @@
 //
 // Ovladani: mezernik kulicky vyhodi, sipky naklani krabici (smer tize),
 // ESC nebo zavreni okna konec.
-// Prepinace: --backend auto|dib|cuda|opengl|d3d12, --pocet <10 az 600 kulicek>
+// Prepinace: --backend auto|dib|cuda|opengl|d3d12, --present auto|gdi|d3d11|d3d12, --pocet <10 az 600 kulicek>
 //
 // CO KLIENT MUSEL OBEJIT (zadani pro dalsi polozky backlogu)
 //   (nic)
@@ -324,8 +324,10 @@ int main()
         const std::vector<std::string> args = Platform::commandLineArgumentsUtf8();   // prvni je program
         for (size_t i = 1; i < args.size(); ++i) {
             const std::string name = args[i];
-            if (name != "--backend" && name != "--pocet") throw std::runtime_error("neznamy prepinac: " + name + " (znam --backend a --pocet)");
+            if (name != "--backend" && name != "--present" && name != "--pocet")
+                throw std::runtime_error("neznamy prepinac: " + name + " (znam " + std::string(Host::kHostOptionsHelp) + " a --pocet)");
             if (++i == args.size()) throw std::runtime_error("prepinac " + name + " potrebuje hodnotu");
+            if (Host::applyHostOption(name, args[i], backend, settings.presenter)) continue;
             if (name == "--pocet") {
                 const char* const end = args[i].data() + args[i].size();
                 const auto result = std::from_chars(args[i].data(), end, game.count);
@@ -333,9 +335,6 @@ int main()
                     throw std::runtime_error("--pocet: '" + args[i] + "' neni cele cislo od 10 do 600");
                 continue;
             }
-            const auto parsed = Host::parseBackendRequest(args[i]);
-            if (!parsed) throw std::runtime_error("--backend: '" + args[i] + "' neni auto, dib, cuda, opengl ani d3d12");
-            backend = *parsed;
         }
 
         Host::runWithBackend(game, settings, backend);

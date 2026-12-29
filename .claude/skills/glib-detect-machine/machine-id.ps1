@@ -93,15 +93,15 @@ $machines = @(
         id      = "DESKTOP-9700X"
         match   = '9700X'
         desc    = "stolni masina - Ryzen 7 9700X + RTX 5070 Ti 16GB, 64 GB DDR5, 2560x1080 @ 199 Hz"
-        verified= "CASTECNE - HW a prah z verifier-gui/SKILL.md (mereno 2026-08-08); COMPUTERNAME zatim neznamy"
+        verified= "2026-12-23 (COMPUTERNAME STOLAK, 8C/16T, 62 GB, 2560x1080 @ 199 Hz, RTX 5070 Ti, CUDA 13.1)"
         gpuNote = "NVIDIA RTX 5070 Ti - jediny stroj, kde ma smysl CUDA backend"
         # zmereny zdravy stav (Debug): FPS ~190-200, 1% Low ~95-105 -> prah 90
         minLow  = 90
         notes   = @(
             "Vsechna CUDA cisla v .claude/rules/backend-cuda.md pochazeji odsud (~200 Hz monitor).",
             "Zdrave (Debug, mereno 2026-08-08): FPS ~190-200, 1% Low ~95-105. Pod ~90 = vynechane kompozice.",
-            "DIB cisla z tohoto stroje nejsou srovnatelna s baseline notebookem.",
-            "Pri prvnim behu odsud doplnit COMPUTERNAME do pole verified."
+            "Mereno 2026-12-23 (Debug, CUDA): demo a priklady FPS 200, 1% Low 176-191; Tatry 1% Low ~100 (Chyba-28).",
+            "DIB cisla z tohoto stroje nejsou srovnatelna s baseline notebookem."
         )
     }
 )

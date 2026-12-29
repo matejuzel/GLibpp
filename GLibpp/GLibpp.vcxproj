@@ -124,6 +124,9 @@
     <ClInclude Include="src\Engine\Render\Backend\Common\Shaders\ShaderTexturedBilinear.h" />
     <ClInclude Include="src\Engine\Render\Backend\Common\Shaders\ShaderTexturedAniso.h" />
     <ClInclude Include="src\Engine\Render\Backend\Common\Shaders\ShaderTexturedLit.h" />
+    <ClInclude Include="src\Engine\Render\Backend\Common\Shaders\ShaderTexturedLitColored.h" />
+    <ClInclude Include="src\Engine\Render\Backend\Common\Shaders\Blended.h" />
+    <ClInclude Include="src\Engine\Render\Backend\Common\Shaders\AlphaTested.h" />
     <ClInclude Include="src\Engine\Render\Backend\Common\MeshResidency.h" />
     <ClInclude Include="src\Engine\Render\RipMap.h" />
     <ClInclude Include="src\Engine\Render\Backend\Common\Shaders\ShaderUvDebug.h" />
@@ -134,6 +137,8 @@
     <ClInclude Include="src\Engine\Host\HostBackends.h" />
     <ClInclude Include="src\Engine\Host\Host.h" />
     <ClInclude Include="src\Engine\Host\HostPlatform.h" />
+    <ClInclude Include="src\Engine\Host\HostOptions.h" />
+    <ClInclude Include="src\Engine\Host\PresenterChoice.h" />
     <ClInclude Include="src\Engine\Host\HostPlatformWin32.h" />
     <ClInclude Include="src\Engine\Host\HostSettings.h" />
     <ClInclude Include="src\Engine\Host\LogicPipeline.h" />
@@ -173,6 +178,10 @@
     <ClInclude Include="src\Platform\Win32\Input\ControllerDirectInput.h" />
     <ClInclude Include="src\Platform\Win32\Input\DirectInputJoyState.h" />
     <ClInclude Include="src\Platform\Win32\Input\KeymapWin32.h" />
+    <ClInclude Include="src\Platform\Win32\Window\CompositorWin32.h" />
+    <ClInclude Include="src\Platform\Win32\Window\PresenterD3D11.h" />
+    <ClInclude Include="src\Platform\Win32\Window\PresenterD3D12.h" />
+    <ClInclude Include="src\Platform\Win32\Window\PresentPacing.h" />
     <ClInclude Include="src\Platform\Win32\Window\WindowWin32.h" />
     <ClInclude Include="src\Platform\Win32\Window\PresenterGDI.h" />
     <ClInclude Include="src\Engine\Render\Backend\D3D12\D3D12Api.h" />
@@ -191,6 +200,7 @@
     <ClInclude Include="src\Engine\Render\Backend\D3D12\Shaders\MeshGeometry.hlsli" />
     <ClInclude Include="src\Engine\Render\Backend\D3D12\Shaders\TriangleCount.hlsli" />
     <ClInclude Include="src\Engine\Render\Backend\D3D12\CommandQueueD3D12.h" />
+    <ClInclude Include="src\Engine\Render\Backend\D3D12\FrameD3D12.h" />
     <ClInclude Include="src\Engine\Render\Backend\D3D12\BackendD3D12.h" />
     <ClInclude Include="src\Engine\Render\Backend\D3D12\GuardedBackendD3D12.h" />
     <ClInclude Include="src\Platform\Win32\D3D12\ContextD3D12.h" />

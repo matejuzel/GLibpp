@@ -1,5 +1,6 @@
 ﻿#pragma once
 
+#include "CompositorWin32.h"
 #include "Log.h"
 #include "Presenter.h"
 #include "WindowWin32.h"
@@ -8,8 +9,6 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
-#include <dwmapi.h>
-#pragma comment(lib, "dwmapi.lib")
 
 #include <cstdint>
 
@@ -23,6 +22,8 @@ namespace GLibpp::Platform {
     {
     public:
 
+        static constexpr const char* kName = "GDI";
+
         explicit PresenterGDI(const WindowWin32& window) noexcept : window(&window) {}
         explicit PresenterGDI(const WindowWin32&&) = delete;   // okno musi prezit prezenter
 
@@ -31,7 +32,7 @@ namespace GLibpp::Platform {
         void show(const Render::PresentImage& image) noexcept
         {
             const HDC dc = window->getHDC();
-            if (!dc || image.empty()) return;
+            if (!dc || !image.pixels) return;
 
             const bool ok = draw(dc, image);
             if (!ok && !failing)
@@ -40,21 +41,8 @@ namespace GLibpp::Platform {
             failing = !ok;
         }
 
-        double refreshHz() const noexcept
-        {
-            DWM_TIMING_INFO info{};
-            info.cbSize = sizeof(info);
-            if (FAILED(DwmGetCompositionTimingInfo(nullptr, &info)) || info.rateRefresh.uiDenominator == 0) return 0.0;
-            return static_cast<double>(info.rateRefresh.uiNumerator) / info.rateRefresh.uiDenominator;
-        }
-
-        // DwmFlush blokuje do dalsi kompozice (vblank).
-        bool waitForDisplay(uint32_t count) const noexcept
-        {
-            for (uint32_t i = 0; i < count; ++i)
-                if (FAILED(DwmFlush())) return false;
-            return true;
-        }
+        double refreshHz() const noexcept { return compositorRefreshHz(); }
+        bool waitForDisplay(uint32_t count) const noexcept { return waitForCompositor(count); }
 
         // Nakresli neprazdny obraz do dc od leveho horniho rohu, 1 : 1;
         // false = GDI ho odmitlo.

@@ -73,6 +73,8 @@ namespace GLibpp::Render {
             out.uvs = meshes.uvs().data() + size_t(range->vertexOffset) * 2;
             out.normals = range->normalOffset == MeshRange::kNoNormals
                 ? nullptr : meshes.normals().data() + size_t(range->normalOffset) * 3;
+            out.colors = range->colorOffset == MeshRange::kNoColors
+                ? nullptr : meshes.colors().data() + range->colorOffset;
             out.indices = meshes.indices().data() + range->indexOffset;
             out.indexCount = range->indexCount;
             return true;

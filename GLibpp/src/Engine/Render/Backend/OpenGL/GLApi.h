@@ -33,11 +33,17 @@ namespace GLibpp::Render {
         inline constexpr uint32_t kLines = 0x0001;
         inline constexpr uint32_t kTriangles = 0x0004;
         inline constexpr uint32_t kLess = 0x0201;
+        inline constexpr uint32_t kLessOrEqual = 0x0203;
+        inline constexpr uint32_t kZero = 0;
+        inline constexpr uint32_t kOne = 1;
+        inline constexpr uint32_t kSourceAlpha = 0x0302;
+        inline constexpr uint32_t kOneMinusSourceAlpha = 0x0303;
         inline constexpr uint32_t kFrontAndBack = 0x0408;
         inline constexpr uint32_t kDynamicStorageBit = 0x0100;
         inline constexpr uint32_t kBufferUpdateBarrierBit = 0x0200;
         inline constexpr uint32_t kDepthTest = 0x0B71;
         inline constexpr uint32_t kDither = 0x0BD0;
+        inline constexpr uint32_t kBlend = 0x0BE2;
         inline constexpr uint32_t kScissorTest = 0x0C11;
         inline constexpr uint32_t kMaxTextureSize = 0x0D33;
         inline constexpr uint32_t kTexture2D = 0x0DE1;
@@ -112,6 +118,8 @@ namespace GLibpp::Render {
         void (*GetInteger64v)(uint32_t name, int64_t* value) = nullptr;
         void (*ClipControl)(uint32_t origin, uint32_t depth) = nullptr;
         void (*DepthFunc)(uint32_t func) = nullptr;
+        void (*DepthMask)(unsigned char write) = nullptr;
+        void (*BlendFuncSeparate)(uint32_t source, uint32_t destination, uint32_t sourceAlpha, uint32_t destinationAlpha) = nullptr;
         void (*Viewport)(int32_t x, int32_t y, int32_t width, int32_t height) = nullptr;
         void (*Scissor)(int32_t x, int32_t y, int32_t width, int32_t height) = nullptr;
         void (*PolygonMode)(uint32_t face, uint32_t mode) = nullptr;
@@ -178,6 +186,8 @@ namespace GLibpp::Render {
             get(api.GetInteger64v, "glGetInteger64v");
             get(api.ClipControl, "glClipControl");
             get(api.DepthFunc, "glDepthFunc");
+            get(api.DepthMask, "glDepthMask");
+            get(api.BlendFuncSeparate, "glBlendFuncSeparate");
             get(api.Viewport, "glViewport");
             get(api.Scissor, "glScissor");
             get(api.PolygonMode, "glPolygonMode");

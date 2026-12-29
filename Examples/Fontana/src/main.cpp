@@ -5,7 +5,7 @@
 // dostane jen to, co je videt (backlog Engine-19).
 //
 // Ovladani: sipka nahoru / dolu = vic / min kostek, ESC nebo zavreni okna konec.
-// Prepinace: --backend auto|dib|cuda|opengl|d3d12, --rate <kostek za sekundu>
+// Prepinace: --backend auto|dib|cuda|opengl|d3d12, --present auto|gdi|d3d11|d3d12, --rate <kostek za sekundu>
 //
 // CO KLIENT MUSEL OBEJIT (zadani pro dalsi polozky backlogu)
 //   (nic)
@@ -223,8 +223,10 @@ int main()
         const std::vector<std::string> args = Platform::commandLineArgumentsUtf8();   // prvni je program
         for (size_t i = 1; i < args.size(); ++i) {
             const std::string name = args[i];
-            if (name != "--backend" && name != "--rate") throw std::runtime_error("neznamy prepinac: " + name + " (znam --backend a --rate)");
+            if (name != "--backend" && name != "--present" && name != "--rate")
+                throw std::runtime_error("neznamy prepinac: " + name + " (znam " + std::string(Host::kHostOptionsHelp) + " a --rate)");
             if (++i == args.size()) throw std::runtime_error("prepinac " + name + " potrebuje hodnotu");
+            if (Host::applyHostOption(name, args[i], backend, settings.presenter)) continue;
             if (name == "--rate") {
                 const char* const end = args[i].data() + args[i].size();
                 const auto result = std::from_chars(args[i].data(), end, game.startRate);
@@ -232,9 +234,6 @@ int main()
                     throw std::runtime_error("--rate: '" + args[i] + "' neni cislo od 10 do 3000");
                 continue;
             }
-            const auto parsed = Host::parseBackendRequest(args[i]);
-            if (!parsed) throw std::runtime_error("--backend: '" + args[i] + "' neni auto, dib, cuda, opengl ani d3d12");
-            backend = *parsed;
         }
 
         Host::runWithBackend(game, settings, backend);

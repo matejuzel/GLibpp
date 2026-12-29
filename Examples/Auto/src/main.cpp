@@ -22,12 +22,12 @@ int main()
     {
         // runtime konfigurace spusteni (backend, rozliseni, monitor, world
         // scale, ...). Kdyz soubor neexistuje, vytvori se s defaulty - viz
-        // AppConfig.h. Prikazova radka (--backend) ma prednost.
+        // AppConfig.h. Prikazova radka (--backend, --present) ma prednost.
         AppConfig config = AppConfig::loadOrCreate();
         // argumenty v UTF-8 jako vsechny retezce enginu (argv by byl v ANSI)
         const std::vector<std::string> args = GLibpp::Platform::commandLineArgumentsUtf8();
-        config.applyArguments(std::vector<std::string>(args.size() > 1 ? args.begin() + 1 : args.end(), args.end()));   // --backend
-        config.requireValidBackend();
+        config.applyArguments(std::vector<std::string>(args.size() > 1 ? args.begin() + 1 : args.end(), args.end()));   // --backend, --present
+        config.requireValidChoices();
 
 #if defined(GLIB_HAS_CUDA)
         // smoke test CUDA prostredi - jen vypis; ktery backend pobezi, vybira

@@ -177,7 +177,12 @@ namespace GLibpp::Assets {
                     && (i.material == MATERIAL_HANDLE_INVALID || materials.isValid(i.material));
             if (rejected(!valid, Misuse::InvalidStaticInstance, "staticSetRegister")) return STATIC_SET_HANDLE_INVALID;
 
-            StaticSet set = StaticSet::build(instances, [this](MeshHandle h) -> const Geometry::MeshBounds& { return meshBounds(h); });
+            StaticSet set = StaticSet::build(instances, [this](MeshHandle h) -> const Geometry::MeshBounds& { return meshBounds(h); },
+                [this](MaterialHandle m) { return materials.isValid(m) && materials.get(m).blend; });
+            for (const StaticSet::BlendedItem& b : set.blended) {
+                if (meshInStaticSet.size() <= b.mesh.index) meshInStaticSet.resize(size_t(b.mesh.index) + 1);
+                meshInStaticSet[b.mesh.index] = 1;
+            }
             for (const StaticSet::Run& run : set.runs) {
                 if (meshInStaticSet.size() <= run.mesh.index) meshInStaticSet.resize(size_t(run.mesh.index) + 1);
                 meshInStaticSet[run.mesh.index] = 1;

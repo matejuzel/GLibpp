@@ -30,7 +30,8 @@ namespace {
 		uint32_t vertexCount = 0;
 		uint32_t indexCount = 0;
 		bool hasUv = false;
-		uint64_t positionBytes = 0, uvBytes = 0, indexBytes = 0;
+		bool hasColors = false;
+		uint64_t positionBytes = 0, uvBytes = 0, colorBytes = 0, indexBytes = 0;
 		uint64_t totalSize = 0;
 	};
 
@@ -47,16 +48,18 @@ namespace {
 		h.indexCount = readU32(data + 20);
 
 		if (version != GlmeshLoader::kVersion) fail("nepodporovana verze " + std::to_string(version));
-		if ((flags & ~GlmeshLoader::kFlagUv) != 0) fail("nezname priznaky " + std::to_string(flags));
+		if ((flags & ~(GlmeshLoader::kFlagUv | GlmeshLoader::kFlagColors)) != 0) fail("nezname priznaky " + std::to_string(flags));
 		if (h.vertexCount == 0) fail("sit nema zadny vrchol");
 		if (h.indexCount == 0 || h.indexCount % 3 != 0) fail("pocet indexu " + std::to_string(h.indexCount) + " neni kladny nasobek 3");
 
 		h.hasUv = (flags & GlmeshLoader::kFlagUv) != 0;
+		h.hasColors = (flags & GlmeshLoader::kFlagColors) != 0;
 		// v 64 bitech: 32bitove pocty ani jejich nasobky nepretecou
 		h.positionBytes = uint64_t(h.vertexCount) * 12u;
 		h.uvBytes = h.hasUv ? uint64_t(h.vertexCount) * 8u : 0u;
+		h.colorBytes = h.hasColors ? uint64_t(h.vertexCount) * 4u : 0u;
 		h.indexBytes = uint64_t(h.indexCount) * 4u;
-		h.totalSize = uint64_t(GlmeshLoader::kHeaderSize) + h.positionBytes + h.uvBytes + h.indexBytes;
+		h.totalSize = uint64_t(GlmeshLoader::kHeaderSize) + h.positionBytes + h.uvBytes + h.colorBytes + h.indexBytes;
 		return h;
 	}
 
@@ -106,6 +109,13 @@ namespace GLibpp::Assets {
 			p += uvBytes;
 		}
 
+		std::vector<uint32_t> colors;
+		if (h.hasColors) {
+			colors.resize(vertexCount);
+			std::memcpy(colors.data(), p, size_t(h.colorBytes));
+			p += h.colorBytes;
+		}
+
 		std::vector<uint32_t> indices(indexCount);
 		std::memcpy(indices.data(), p, size_t(indexBytes));
 		for (uint32_t i = 0; i < indexCount; ++i) {
@@ -115,8 +125,9 @@ namespace GLibpp::Assets {
 			}
 		}
 
-		if (hasUv) return Geometry::MeshData{ std::move(positions), std::move(indices), std::move(uvs) };
-		return Geometry::MeshData{ std::move(positions), std::move(indices) };
+		Geometry::MeshData mesh{ std::move(positions), std::move(indices), std::move(uvs) };
+		mesh.colors = std::move(colors);
+		return mesh;
 	}
 
 	ModelData GlmeshLoader::load(const std::string& path) const

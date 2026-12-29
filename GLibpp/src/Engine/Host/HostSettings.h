@@ -1,5 +1,6 @@
 ﻿#pragma once
 
+#include "PresenterChoice.h"
 #include "Renderer.h"   // Render::RenderSettings
 
 #include <cstdint>
@@ -42,6 +43,11 @@ namespace GLibpp::Host {
 
         // nastaveni vykreslovaci smycky (vsync, vypisy)
         Render::RenderSettings render;
+
+        // Cim se obraz dostane do okna (backlog Present-2). Cte ho jen
+        // Host::runWithBackend, ktery podle nej vybere platformu s prezenterem;
+        // Host::run ho ignoruje (prezenter urcuje typ platformy).
+        PresenterRequest presenter = PresenterRequest::Auto;
 
         // Hra cte herni volant (Input::RacingWheel, LogicStep::input.wheel).
         // Jen tehdy hostitel spusti vlakno ovladace, ktere zarizeni hleda a

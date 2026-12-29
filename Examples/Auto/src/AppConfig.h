@@ -11,6 +11,7 @@
 // Render backend ([render] backend = auto | dib | cuda | opengl | d3d12) vybírá jen to, KTERÝ
 // z přeložených backendů poběží - volba proběhne jednou při startu
 // (Host::runWithBackend), pod ní zůstává všechno šablonové (žádný vtable).
+// Stejně tak prezentér ([render] present = auto | gdi | d3d11 | d3d12, Present-2).
 //
 // Parsování je záměrně bez závislostí (ruční INI) a locale-independentní přes
 // std::from_chars - std::stof by na české locale spadlo na desetinné tečce.
@@ -18,6 +19,8 @@
 #include "FragmentShaderId.h"
 #include "Scene.h"
 #include "BackendChoice.h"
+#include "HostOptions.h"
+#include "PresenterChoice.h"
 #include "Utf8Path.h"
 #include "WorldParams.h"
 
@@ -39,8 +42,12 @@ struct AppConfig {
     // Neplatna hodnota backend z ini (prazdne = zadna). Vyjimka z pravidla,
     // ze config start nikdy nezastavi: preklep ve vyslovne volbe by jinak
     // tise pustil auto a s nim treba CUDA misto chteneho DIB - presne to,
-    // cemu volba backendu brani. requireValidBackend z toho udela chybu.
+    // cemu volba backendu brani. requireValidChoices z toho udela chybu.
     std::string backendInvalid;
+    // auto | gdi | d3d11 | d3d12 - cim se obraz dostane do okna (Host::Settings::presenter,
+    // backlog Present-2); prebije ho --present. Neplatna hodnota stejne jako u backendu.
+    GLibpp::Host::PresenterRequest present = GLibpp::Host::PresenterRequest::Auto;
+    std::string presentInvalid;
 
     // ---- [window] ----
     uint32_t width = 800;
@@ -140,36 +147,42 @@ struct AppConfig {
         return cfg;
     }
 
-    // Prikazova radka (bez jmena programu): --backend auto|dib|cuda|opengl|d3d12 nebo
-    // --backend=... prebije [render] backend pro toto spusteni (i neplatnou
-    // hodnotu z ini). Neznamy argument, chybejici nebo neplatna hodnota =
-    // std::runtime_error - aplikace se nespusti s necim, co nikdo nechtel.
+    // Prikazova radka (bez jmena programu): prepinace hostitele --backend
+    // auto|dib|cuda|opengl|d3d12 a --present auto|gdi|d3d11|d3d12 (Host::applyHostOption), i ve
+    // tvaru --backend=... a --present=..., prebiji [render] backend a present
+    // pro toto spusteni (i neplatnou hodnotu z ini). Neznamy argument,
+    // chybejici nebo neplatna hodnota = std::runtime_error - aplikace se
+    // nespusti s necim, co nikdo nechtel.
     void applyArguments(const std::vector<std::string>& args)
     {
         for (size_t i = 0; i < args.size(); ++i)
         {
-            const std::string& arg = args[i];
+            std::string name = args[i];
             std::string value;
-            if (arg == "--backend") {
-                if (i + 1 >= args.size()) throw std::runtime_error("--backend bez hodnoty (auto | dib | cuda | opengl | d3d12)");
+            if (const size_t eq = name.find('='); eq != std::string::npos && name.rfind("--", 0) == 0) {
+                value = name.substr(eq + 1);
+                name = name.substr(0, eq);
+            }
+            else if (name == "--backend" || name == "--present") {
+                if (i + 1 >= args.size()) throw std::runtime_error(name + " bez hodnoty (" + std::string(GLibpp::Host::kHostOptionsHelp) + ")");
                 value = args[++i];
             }
-            else if (arg.rfind("--backend=", 0) == 0) value = arg.substr(10);
-            else throw std::runtime_error("neznamy argument prikazove radky: '" + arg + "' (zna jen --backend auto|dib|cuda|opengl|d3d12)");
-
-            const auto request = GLibpp::Host::parseBackendRequest(value);
-            if (!request) throw std::runtime_error("--backend '" + value + "' neni auto, dib, cuda, opengl ani d3d12");
-            backend = *request;
-            backendInvalid.clear();
+            if (!GLibpp::Host::applyHostOption(name, value, backend, present))
+                throw std::runtime_error("neznamy argument prikazove radky: '" + args[i] + "' (zna jen "
+                                         + std::string(GLibpp::Host::kHostOptionsHelp) + ")");
+            if (name == "--backend") backendInvalid.clear();
+            else presentInvalid.clear();
         }
     }
 
-    // Po nacteni a argumentech: neplatny backend z ini, ktery prikazova radka
-    // neprebila, je chyba pri startu (std::runtime_error).
-    void requireValidBackend() const
+    // Po nacteni a argumentech: neplatny backend nebo prezenter z ini, ktery
+    // prikazova radka neprebila, je chyba pri startu (std::runtime_error).
+    void requireValidChoices() const
     {
         if (!backendInvalid.empty())
             throw std::runtime_error("glibpp.ini: [render] backend = '" + backendInvalid + "' neni auto, dib, cuda, opengl ani d3d12");
+        if (!presentInvalid.empty())
+            throw std::runtime_error("glibpp.ini: [render] present = '" + presentInvalid + "' neni auto, gdi, d3d11 ani d3d12");
     }
 
     // Zapíše aktuální hodnoty i s komentáři (path v UTF-8). Vrací false při chybě I/O
@@ -190,6 +203,11 @@ struct AppConfig {
             << "# cuda jen v binarce prelozene s CUDA Toolkitem; vyslovna volba, ktera\n"
             << "# nejde spustit, skonci chybou. Prebije ji prepinac --backend.\n"
             << "backend = " << backendText(backend) << "\n"
+            << "# present: cim se obraz dostane do okna - auto (D3D11, kdyz jde, jinak GDI)\n"
+            << "# | gdi | d3d11 | d3d12 (d3d12 prave s backendem d3d12, d3d11 s ostatnimi).\n"
+            << "# D3D11 a D3D12 = swap chain flip, umi G-Sync / FreeSync (v ovladaci\n"
+            << "# zapnout i pro okno). Vyslovna volba, ktera nejde, skonci chybou. Prebije ji --present.\n"
+            << "present = " << presentText(present) << "\n"
             << "\n"
             << "[window]\n"
             << "width = " << width << "\n"
@@ -324,6 +342,11 @@ private:
                 backendInvalid = std::string(val);
                 return true;
             }
+            if (key == "present") {
+                if (auto p = GLibpp::Host::parsePresenterRequest(val)) { present = *p; presentInvalid.clear(); return true; }
+                presentInvalid = std::string(val);
+                return true;
+            }
             return false;
         }
         if (section == "window") {
@@ -455,6 +478,16 @@ private:
         case GLibpp::Host::BackendRequest::OpenGL: return "opengl";
         case GLibpp::Host::BackendRequest::D3D12: return "d3d12";
         default:                                 return "auto";
+        }
+    }
+
+    static const char* presentText(GLibpp::Host::PresenterRequest p)
+    {
+        switch (p) {
+        case GLibpp::Host::PresenterRequest::GDI:   return "gdi";
+        case GLibpp::Host::PresenterRequest::D3D11: return "d3d11";
+        case GLibpp::Host::PresenterRequest::D3D12: return "d3d12";
+        default:                                    return "auto";
         }
     }
 

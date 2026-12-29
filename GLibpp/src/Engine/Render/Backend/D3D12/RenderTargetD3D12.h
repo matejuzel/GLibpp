@@ -29,13 +29,14 @@ namespace GLibpp::Render {
         std::optional<ResourceViewsD3D12::Slot> sampled;   // misto v tabulce textur; barva okna ho nema
         D3D12_CPU_DESCRIPTOR_HANDLE view{};   // RTV barvy nebo DSV hloubky
 
-        // Jen barva okna: pamet, kam karta snimek zkopiruje a kterou procesor
+        // Jen barva okna, kterou bude cist procesor: pamet, kam karta snimek zkopiruje a kterou procesor
         // cte, jak v ni snimek lezi, a pixely z ni (0xAARRGGBB).
         ComPtr<ID3D12Resource> download;
         D3D12_PLACED_SUBRESOURCE_FOOTPRINT layout{};
         std::vector<uint32_t> readback;
 
-        RenderTargetD3D12(ID3D12Device& device, ResourceViewsD3D12& views, const RenderTargetDescriptor& descriptor)
+        // readable = barvu okna bude cist procesor
+        RenderTargetD3D12(ID3D12Device& device, ResourceViewsD3D12& views, const RenderTargetDescriptor& descriptor, bool readable)
             : RenderTargetBase(descriptor)
         {
             constexpr uint32_t kMaxSide = D3D12_REQ_TEXTURE2D_U_OR_V_DIMENSION;
@@ -78,6 +79,7 @@ namespace GLibpp::Render {
                 return;
             }
 
+            if (!readable) return;
             UINT64 bytes = 0;
             device.GetCopyableFootprints(&desc, 0, 1, 0, &layout, nullptr, nullptr, &bytes);
             verify(createBufferD3D12(device, D3D12_HEAP_TYPE_READBACK, bytes, download));

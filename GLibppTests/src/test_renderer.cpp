@@ -23,6 +23,7 @@
 #include "GuardedBackendDIB.h"
 #include "Renderer.h"
 #include "ResourceManager.h"
+#include "PresentPacing.h"
 #include "PresenterGDI.h"
 
 #include "HeapOps.h"
@@ -205,6 +206,26 @@ namespace RendererTest {
         check(title.starts_with("Zkouska \u00b7 [LATE] FPS: "), "smycka: titulek jde funkci postTitle a zacina jmenem aplikace a backendem");
     }
 
+    struct Named : NoDisplay {
+        static constexpr const char* kName = "POJMENOVANY";
+        void show(const PresentImage&) noexcept {}
+    };
+
+    // jmeno prezenteru stoji v titulku za backendem
+    void testTitlePresenter()
+    {
+        Rig rig;
+        rig.settings.fpsLimit = 100.0;
+        rig.settings.backendAutomatic = true;
+        std::string title;
+        rig.control.postTitle = [&](const char* text) { title = text; rig.control.running.stop(); };
+        Render::Renderer<GuardedLateBackend, EmptyGame, Named, Core::ThreadSleeper> renderer(
+            Named{}, 64, 48, rig.resources, rig.game, rig.states, 60.0f, rig.settings, rig.control);
+        renderer.uploadResources();
+        renderer.runLoop();
+        check(title.starts_with("[LATE \u00b7 auto \u00b7 POJMENOVANY] FPS: "), "titulek: za backendem a poznamkou auto stoji jmeno prezenteru");
+    }
+
     // ---- 3b) smycka za behu nesaha na haldu (Chyba-22, Chyba-27) ----
     // Pocita se od 3. snimku po titulek vcetne: hodiny, krok snimku, statistika
     // FPS i text titulku.
@@ -309,6 +330,28 @@ namespace RendererTest {
         check(byLogic > 0.4, "vsync, ktery nejde, bez stropu: takt drzi frekvence logiky (" + std::to_string(byLogic) + " s na 11 snimku)");
     }
 
+    // Prezenter, ktery na obrazovku ceka uz v show (Platform::PresentPacing).
+    void testPresentPacing()
+    {
+        Platform::PresentPacing pacing;
+        check(pacing.syncInterval() == 0 && pacing.mayTear(), "present: bez zadosti o cekani (bez vsync) se neceka a obraz se smi trhat");
+        pacing.presented(false);
+        check(!pacing.alreadyWaited(2), "present: prvni snimek s vsync v show necekal - pocka volajici");
+        check(pacing.syncInterval() == 2 && !pacing.mayTear(), "present: dalsi snimek ceka v show na zadany pocet obnoveni a netrha se");
+        pacing.presented(true);
+        check(pacing.alreadyWaited(2), "present: po cekani v show uz volajici neceka");
+        check(!pacing.alreadyWaited(2), "present: snimek bez obrazu (selhani) - pocka volajici, cekani z minula neplati");
+        pacing.presented(true);
+        pacing.presented(false);
+        check(pacing.alreadyWaited(2), "present: dva obrazy v jednom snimku - staci, ze se cekalo u jednoho");
+
+        constexpr uint32_t most = Platform::PresentPacing::kMaxSyncInterval;
+        pacing.alreadyWaited(most);
+        check(pacing.syncInterval() == most, "present: nejvyssi pocet obnoveni, ktery Present umi, se mu preda");
+        pacing.alreadyWaited(most + 1);
+        check(pacing.syncInterval() == 0 && !pacing.mayTear(), "present: vic obnoveni, nez Present umi - neceka, ale ani se netrha");
+    }
+
     void testNoVsync()
     {
         struct Counting : NoDisplay {
@@ -397,9 +440,11 @@ namespace GLibppTests {
         RendererTest::testAfterResize();
         RendererTest::testStop();
         RendererTest::testTitle();
+        RendererTest::testTitlePresenter();
         RendererTest::testLoopNoHeap();
         RendererTest::testDisplayPacing();
         RendererTest::testNoVsync();
+        RendererTest::testPresentPacing();
         section("Hotovy obraz a prezenter");
         RendererTest::testFinishFrameDIB();
         RendererTest::testPresenterGDI();

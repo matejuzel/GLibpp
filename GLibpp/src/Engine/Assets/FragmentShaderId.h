@@ -24,6 +24,7 @@ namespace GLibpp::Assets {
         TexturedAniso,    // anizotropni filtr: vyber RIP-map urovne + bilinearne
         TexturedLit,      // anizotropni filtr NASOBENY Lambertem (zem/teren)
         SmoothLambert,    // Lambert nad normalou interpolovanou mezi vrcholy (obla telesa)
+        TexturedLitColored, // TexturedLit nasobeny barvou vrcholu; alfa = textura x vrchol (vrstvy terenu)
         Count     // pocet - neni to shader
     };
 
@@ -32,6 +33,13 @@ namespace GLibpp::Assets {
     constexpr bool usesVertexNormals(FragmentShaderId id) noexcept
     {
         return id == FragmentShaderId::SmoothLambert;
+    }
+
+    // Cte shader barvy vrcholu (MeshData::colors)? Backend je jinak
+    // shaderu nepredava.
+    constexpr bool usesVertexColors(FragmentShaderId id) noexcept
+    {
+        return id == FragmentShaderId::TexturedLitColored;
     }
 
 }

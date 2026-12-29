@@ -37,7 +37,7 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
 // Vlakna: build, pollEvents a nastavovani callbacku patri vlaknu, ktere
 // okno vytvorilo (v hostiteli hlavni vlakno); callbacky bezi na nem,
 // uvnitr zpracovani zpravy. Z jinych vlaken jen to, co to u sebe rika
-// (postTitle, hide, getHDC, getClientWidth/Height) - a jen dokud objekt
+// (postTitle, hide, getHDC, getHwnd, getClientWidth/Height) - a jen dokud objekt
 // existuje.
 //
 // Selhani: build a enableMouseLook pri odmitnuti Windows vyhodi
@@ -256,7 +256,9 @@ public:
 	void removeOverlapProperty();
 	void resizeWindowToFillScreen();
 
-	// handle okna; pred build() a po zniceni okna nullptr
+	// handle okna; pred build() a po zniceni okna nullptr. Smi se volat
+	// z libovolneho vlakna, dokud objekt existuje (prezenter D3D11 ho cte
+	// z render vlakna; okno je postavene drive, nez render vlakno vznikne).
 	HWND getHwnd() const noexcept;
 	// Aktualni rozmer klientske plochy v pixelech (GetClientRect); u
 	// minimalizovaneho okna 0. Smi se volat z libovolneho vlakna, dokud

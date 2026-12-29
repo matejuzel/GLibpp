@@ -7,6 +7,7 @@
 
 StructuredBuffer<float2> uvs : register(t2);
 StructuredBuffer<float> normals : register(t3);
+StructuredBuffer<uint> colors : register(t6);   // ARGB
 
 // transformNormal (VertexShader.h): matice kofaktoru; nulova = vrchol normalu nema
 float3 normalAt(uint instance, uint corner)
@@ -50,6 +51,13 @@ Varyings main(uint id : SV_VertexID, uint instance : SV_InstanceID)
     {
         float3 own = normalAt(instance, id);
         if (any(own != 0.0)) v.normal = own;
+    }
+
+    v.tint = float4(1.0, 1.0, 1.0, 1.0);
+    if (shaderId() == kTexturedLitColored && u[5].w != 0.0)
+    {
+        uint c = colors[indices[id]];
+        v.tint = float4((c >> 16) & 255u, (c >> 8) & 255u, c & 255u, c >> 24) / 255.0;
     }
 
     // jedno misto v kodu pro vsechny rohy: sousedni trojuhelniky dostanou

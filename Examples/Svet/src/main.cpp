@@ -10,6 +10,13 @@
 //   <kus>.glmesh     sit kusu s UV (osy enginu: Y nahoru, pravotocive, metry)
 //   volitelne radek "start x y z [yaw]" - kde kamera zacne (metry, yaw v
 //                    radianech, 0 = pohled do -Z); bez nej nad stredem sveta
+//   volitelne radky "alpha <textura.png>" (pred radky mesh) - material s touto
+//                    texturou ma alfa test (listi, trava; Funkce-32)
+//   radky "range <metry> <textura>" (pred radky mesh) - dosah zobrazeni
+//                    kusu s touto texturou (Material::maxDistance; trava)
+//   radky "meshblend <kus>.glmesh <textura>" - kus s pruhlednym michanim
+//                    (vrstvy terenu; Funkce-34); vsechny kusy kresli shader
+//                    TexturedLitColored (barvy vrcholu z .glmesh, kdyz je ma)
 // Slozka se zada --data <slozka>, jinak kDefaultData; relativni cesta se
 // hleda vuci pracovni slozce a slozce nad ni, pak vuci slozce exe a jejim nadrazenym (koren
 // repa). Data nejsou v gitu.
@@ -36,6 +43,9 @@
 //     daty, cte .glmesh i PNG a sdilenou texturu nacte jednou
 //   - uloziste assetu, materialy (Registr-2: kusy s toutez texturou sdili
 //     jeden), draw list, shader TexturedLit se smerovym svetlem (SetLight)
+//   - alfa test v materialu (Material::alphaTest, Funkce-32) pro textury
+//     z radku "alpha" - listi, trava
+//   - prepinace hostitele --backend a --present (Host::applyHostOption)
 //   - odrezani kusu mimo pohled: dela engine podle obalky meshe (Funkce-16)
 //   - argumenty v UTF-8 (Platform::commandLineArgumentsUtf8) a cesty v UTF-8
 //     (Core::pathFromUtf8 / pathToUtf8, Chyba-11)
@@ -56,6 +66,7 @@
 #include <exception>
 #include <fstream>
 #include <map>
+#include <set>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -158,6 +169,9 @@ namespace {
             // texturou ho sdili
             std::map<std::string, Assets::MaterialHandle> materials;
             std::vector<Assets::MeshInstance> instances;   // kusy sveta, na konci se zapecou do sady
+            std::set<std::string> alphaTextures;             // textury s alfa testem (radky alpha)
+            std::map<std::string, Assets::TextureHandle> textures;   // textura podle jmena (sdili ji vic materialu)
+            std::map<std::string, float> textureRange;               // dosah zobrazeni podle textury (radky range)
             bool haveBounds = false;
             bool haveStart = false;
             Vec4 start{ 0, 0, 0, 1 };
@@ -179,7 +193,24 @@ namespace {
                     if (haveStart && !(in >> startYaw)) startYaw = 0.0f;
                     continue;
                 }
-                if (keyword != "mesh") continue;
+                if (keyword == "alpha") {
+                    std::string name;
+                    std::getline(in >> std::ws, name);
+                    while (!name.empty() && (name.back() == ' ' || name.back() == '\r')) name.pop_back();
+                    if (!name.empty()) alphaTextures.insert(name);
+                    continue;
+                }
+                if (keyword == "range") {
+                    float meters = 0.0f;
+                    std::string name;
+                    in >> meters;
+                    std::getline(in >> std::ws, name);
+                    while (!name.empty() && (name.back() == ' ' || name.back() == '\r')) name.pop_back();
+                    if (!name.empty() && meters > 0.0f) textureRange[name] = meters;
+                    continue;
+                }
+                if (keyword != "mesh" && keyword != "meshblend") continue;
+                const bool blend = keyword == "meshblend";
                 // textura = zbytek radku (jmeno souboru muze obsahovat mezeru)
                 std::string meshName, textureName;
                 in >> meshName;
@@ -189,19 +220,32 @@ namespace {
                     throw std::runtime_error("Svet: " + listPath + " ma neplatny radek: " + line);
 
                 const Assets::MeshHandle mh = context.assets.mesh(meshName);
-                const auto [material, added] = materials.try_emplace(textureName);
+                // material podle textury a michani; shader je pro vsechny kusy
+                // tyz (TexturedLitColored: kus bez barev vrcholu kresli jako
+                // TexturedLit), takze se kusy s barvami a bez nich na CUDA
+                // nerozdeli do ruznych davek (zmereno: 170 davek na snimek a
+                // 34 FPS proti 67 se dvema shadery)
+                const std::string key = textureName + (blend ? "|blend" : "");
+                const auto [material, added] = materials.try_emplace(key);
                 if (added) {
-                    const Assets::TextureHandle texture = textureName == "-"
+                    const auto [tex, newTexture] = textures.try_emplace(textureName);
+                    if (newTexture) tex->second = textureName == "-"
                         ? Assets::TEXTURE_HANDLE_INVALID : context.assets.texture(textureName);
-                    material->second = context.resources.materialRegister({ Assets::FragmentShaderId::TexturedLit, texture });
+                    material->second = context.resources.materialRegister({
+                        .shader = Assets::FragmentShaderId::TexturedLitColored,
+                        .texture = tex->second, .alphaTest = alphaTextures.count(textureName) != 0, .blend = blend,
+                        .maxDistance = textureRange.count(textureName) ? textureRange[textureName] : 0.0f });
                 }
                 // barvu instance pouzije shader jen u kusu bez textury
                 instances.push_back(Assets::MeshInstance{ mh, Mtx4::Identity(), Core::Color(180, 180, 180), material->second });
             }
             if (instances.empty()) throw std::runtime_error("Svet: " + listPath + " neobsahuje zadny kus");
+            for (const std::string& name : alphaTextures)   // radek alpha za radky mesh nebo s jinym jmenem
+                if (!textures.count(name))
+                    Core::Log::warning("Svet: radek 'alpha %s' nepouzila zadna textura (musi byt pred radky mesh)", name.c_str());
             pieces = context.resources.staticSetRegister(instances);
             if (!haveBounds) throw std::runtime_error("Svet: " + listPath + " nema radek bounds");
-            Core::Log::info("Svet: %zu kusu, %zu textur podle %s", instances.size(), materials.size() - materials.count("-"), listPath.c_str());
+            Core::Log::info("Svet: %zu kusu, %zu textur podle %s", instances.size(), textures.size() - textures.count("-"), listPath.c_str());
 
             // start nad stredem sveta (vyska pevne - obalku muze zkreslit
             // objekt daleko pod svetem), pohled sikmo dolu
@@ -309,7 +353,8 @@ int main()
 
         // --data <slozka>, --stats (trojuhelniky v titulku),
         // --telemetrie [soubor.csv] (telemetrie snimku a kroku logiky),
-        // --bez-vsync (mereni), --backend auto|dib|cuda|opengl|d3d12 (verifier-gui -Backend)
+        // --bez-vsync (mereni), --backend auto|dib|cuda|opengl|d3d12 (verifier-gui -Backend),
+        // --present auto|gdi|d3d11|d3d12
         for (int i = 1; i < argc; ++i) {
             const std::string arg = args[i];
             if (arg == "--stats") { settings.render.triangleStats = true; continue; }
@@ -319,15 +364,12 @@ int main()
                 continue;
             }
             if (arg == "--bez-vsync") { settings.render.vsync = false; settings.render.fpsLimit = 0; continue; }
-            if ((arg == "--data" || arg == "--backend") && i + 1 >= argc)
+            if ((arg == "--data" || arg == "--backend" || arg == "--present") && i + 1 >= argc)
                 throw std::runtime_error("prepinac " + arg + " potrebuje hodnotu");
             if (arg == "--data") game.dataDir = args[++i];
-            else if (arg == "--backend") {
-                const auto parsed = Host::parseBackendRequest(args[++i]);
-                if (!parsed) throw std::runtime_error(std::string("--backend: '") + args[i] + "' neni auto, dib, cuda, opengl ani d3d12");
-                backend = *parsed;
-            }
-            else throw std::runtime_error("neznamy prepinac: " + arg + " (znam --data, --stats, --telemetrie, --bez-vsync a --backend)");
+            else if (arg == "--backend" || arg == "--present") Host::applyHostOption(arg, args[++i], backend, settings.presenter);
+            else throw std::runtime_error("neznamy prepinac: " + arg + " (znam --data, --stats, --telemetrie, --bez-vsync, "
+                                          + std::string(Host::kHostOptionsHelp) + ")");
         }
 
         settings.width = 1280;

@@ -2,7 +2,8 @@
 
 // Platforma hostitele pro Windows (backlog Engine-23): sklada okno, DirectInput,
 // GDI a GDI+ z GLibpp::Platform do tvaru, ktery ceka Host::run (koncept
-// HostPlatform, kontrakt metod je tam). Jediny soubor hostitele, ktery smi
+// HostPlatform, kontrakt metod je tam). Cim se obraz dostane do okna, urcuje
+// parametr sablony (GDI, Direct3D 11 nebo Direct3D 12; backlog Present-2). Jediny soubor hostitele, ktery smi
 // GLibpp::Platform vkladat (hlida docs/schema/zavislosti.ps1).
 
 #include "HostPlatform.h"
@@ -14,11 +15,14 @@
 #include "ImageLoaderWin32.h"
 #include "LogConsoleWin32.h"
 #include "MonitorSelect.h"
+#include "PresenterD3D11.h"
+#include "PresenterD3D12.h"
 #include "PresenterGDI.h"
 #include "SleeperWin32.h"
 #include "WheelProfiles.h"
 #include "WindowWin32.h"
 
+#include <concepts>
 #include <filesystem>
 #include <memory>
 #include <stdexcept>
@@ -31,7 +35,10 @@
 
 namespace GLibpp::Host {
 
-    class HostPlatformWin32 {
+    // WindowPresenter: Render::FramePresenter, ktery vznikne z okna.
+    template <Render::FramePresenter WindowPresenter>
+        requires std::constructible_from<WindowPresenter, const Platform::WindowWin32&>
+    class BasicHostPlatformWin32 {
 
         // Vlakno ovladace se odtud dozvida o popredi okna a o zmenach zarizeni
         // (zapisuji callbacky okna) a o konci. Pred oknem: to do nej zapisuje.
@@ -42,7 +49,7 @@ namespace GLibpp::Host {
 
     public:
 
-        using Presenter = Platform::PresenterGDI;
+        using Presenter = WindowPresenter;
         using Sleeper = Platform::SleeperWin32;
         using Controller = Platform::ControllerReaderDirectInput;
 
@@ -56,7 +63,7 @@ namespace GLibpp::Host {
         // zaroven se zpravami (pumpUntil).
         class Signal {
             HANDLE handle;
-            friend class HostPlatformWin32;
+            friend class BasicHostPlatformWin32;
 
         public:
             Signal() : handle(CreateEventW(nullptr, TRUE, FALSE, nullptr))
@@ -71,7 +78,7 @@ namespace GLibpp::Host {
             void set() noexcept { SetEvent(handle); }
         };
 
-        explicit HostPlatformWin32(const Settings& settings)
+        explicit BasicHostPlatformWin32(const Settings& settings)
             : window(static_cast<int>(settings.width), static_cast<int>(settings.height), settings.maximized)
             , mouseLook(settings.mouseLook)
         {
@@ -93,8 +100,8 @@ namespace GLibpp::Host {
             }
         }
 
-        HostPlatformWin32(const HostPlatformWin32&) = delete;
-        HostPlatformWin32& operator=(const HostPlatformWin32&) = delete;
+        BasicHostPlatformWin32(const BasicHostPlatformWin32&) = delete;
+        BasicHostPlatformWin32& operator=(const BasicHostPlatformWin32&) = delete;
 
         void connect(WindowEvents& events)
         {
@@ -174,6 +181,12 @@ namespace GLibpp::Host {
         }
     };
 
+    using HostPlatformWin32 = BasicHostPlatformWin32<Platform::PresenterGDI>;
+    using HostPlatformWin32D3D11 = BasicHostPlatformWin32<Platform::PresenterD3D11>;
+    using HostPlatformWin32D3D12 = BasicHostPlatformWin32<Platform::PresenterD3D12>;   // jen s backendem D3D12, ktery necha snimek na karte
+
     static_assert(HostPlatform<HostPlatformWin32>);
+    static_assert(HostPlatform<HostPlatformWin32D3D11>);
+    static_assert(HostPlatform<HostPlatformWin32D3D12>);
 
 }

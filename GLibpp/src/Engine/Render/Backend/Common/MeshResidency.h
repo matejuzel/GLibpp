@@ -23,6 +23,10 @@ namespace GLibpp::Render {
         // prvni normala (v normalach, ne floatech); mesh bez normal kNoNormals
         static constexpr uint32_t kNoNormals = 0xFFFFFFFFu;
         uint32_t normalOffset = kNoNormals;
+
+        // prvni barva vrcholu (v barvach); mesh bez barev kNoColors
+        static constexpr uint32_t kNoColors = 0xFFFFFFFFu;
+        uint32_t colorOffset = kNoColors;
     };
 
     // Geometrie vsech meshu v jednech velkych polich na strane procesoru.
@@ -33,8 +37,8 @@ namespace GLibpp::Render {
     //  - add() data jen prida na konec; predpoklada, ze jsou platna
     //    (MeshData::isValid overil GuardedBackend::meshRegister). Mesh bez UV
     //    dostane nuly, takze UV lezi vzdy na dvojnasobku offsetu vrcholu
-    //  - normaly maji jen meshe, ktere s nimi prisly (MeshRange::normalOffset);
-    //    ostatni za ne neplati pamet
+    //  - normaly a barvy maji jen meshe, ktere s nimi prisly
+    //    (MeshRange::normalOffset, colorOffset); ostatni za ne neplati pamet
     //  - indexy zustavaji lokalni vuci meshi (0 = jeho prvni vrchol)
     //  - update() prepise pozice, UV a normaly, indexy ne (neoverene by pri kresleni
     //    cetly mimo pole). Neznamy handle nebo jiny pocet vrcholu = nic se
@@ -63,6 +67,10 @@ namespace GLibpp::Render {
                 range.normalOffset = static_cast<uint32_t>(normalData.size() / 3);
                 normalData.insert(normalData.end(), mesh.normals.begin(), mesh.normals.end());
             }
+            if (hasColors(mesh)) {
+                range.colorOffset = static_cast<uint32_t>(colorData.size());
+                colorData.insert(colorData.end(), mesh.colors.begin(), mesh.colors.end());
+            }
 
             ranges.put(h) = range;
         }
@@ -79,12 +87,15 @@ namespace GLibpp::Render {
                 std::copy(mesh.uvs.begin(), mesh.uvs.end(), uvData.begin() + size_t(range->vertexOffset) * 2);
             if (hasNormals(mesh) && range->normalOffset != MeshRange::kNoNormals)
                 std::copy(mesh.normals.begin(), mesh.normals.end(), normalData.begin() + size_t(range->normalOffset) * 3);
+            if (hasColors(mesh) && range->colorOffset != MeshRange::kNoColors)
+                std::copy(mesh.colors.begin(), mesh.colors.end(), colorData.begin() + range->colorOffset);
             return range;
         }
 
         const std::vector<Vec4>& positions() const noexcept { return positionData; }
         const std::vector<float>& uvs() const noexcept { return uvData; }          // 2 floaty na vrchol
         const std::vector<float>& normals() const noexcept { return normalData; }  // 3 floaty, jen meshe s normalami
+        const std::vector<uint32_t>& colors() const noexcept { return colorData; } // ARGB, jen meshe s barvami
         const std::vector<uint32_t>& indices() const noexcept { return indexData; }
 
     private:
@@ -98,9 +109,15 @@ namespace GLibpp::Render {
             return !mesh.normals.empty() && mesh.normals.size() == mesh.positions.size() * 3;
         }
 
+        static bool hasColors(const Geometry::MeshData& mesh) noexcept
+        {
+            return !mesh.colors.empty() && mesh.colors.size() == mesh.positions.size();
+        }
+
         std::vector<Vec4> positionData;
         std::vector<float> uvData;
         std::vector<float> normalData;
+        std::vector<uint32_t> colorData;
         std::vector<uint32_t> indexData;
         Core::HandleMap<MeshRange, Geometry::MeshData> ranges;
     };

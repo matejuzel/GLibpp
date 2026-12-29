@@ -9,6 +9,17 @@ SamplerState level0 : register(s1);
 
 int4 levels(float4 c) { return int4(c * 255.0 + 0.5); }
 
+// nejblizsi texel nejpodrobnejsi urovne
+int4 nearestTexel(float2 uv)
+{
+    int2 size;
+    image.GetDimensions(size.x, size.y);
+    return levels(image.Load(int3(min(int2(frac(uv) * float2(size)), size - 1), 0)));
+}
+
+// barva krat barva vrcholu, i alfa (ShaderTexturedLitColored.h)
+int4 tinted(int4 c, float4 tint) { return int4(float4(c) * saturate(tint) + 0.5); }
+
 int4 surface(Varyings v)
 {
     // derivace UV se musi vzit mimo vetveni
@@ -22,20 +33,23 @@ int4 surface(Varyings v)
         float len = length(v.normal);
         return int4(int3(v.color.rgb * lambert(len > 0.0 ? v.normal / len : float3(0.0, 0.0, 0.0))), base.a);
     }
-    if (u[5].z == 0.0) return id == kTexturedLit ? int4(int3(v.color.rgb * v.intensity), base.a) : base;
-
-    if (id == kTextured)
+    if (u[5].z == 0.0)
     {
-        int2 size;
-        image.GetDimensions(size.x, size.y);
-        return levels(image.Load(int3(min(int2(frac(v.uv) * float2(size)), size - 1), 0)));
+        int4 lit = int4(int3(v.color.rgb * v.intensity), base.a);
+        if (id == kTexturedLitColored) return tinted(lit, v.tint);
+        return id == kTexturedLit ? lit : base;
     }
+
+    if (id == kTextured) return nearestTexel(v.uv);
     if (id == kBilinear) return levels(image.SampleLevel(level0, v.uv, 0.0));
     if (id == kAniso) return levels(image.SampleGrad(filtered, v.uv, dx, dy));
-    if (id == kTexturedLit)
+    if (id == kTexturedLit || id == kTexturedLitColored)
     {
-        int3 lit = (levels(image.SampleGrad(filtered, v.uv, dx, dy)).rgb * int(v.intensity * 256.0)) >> 8;
-        return int4((lit * (int3(u[6].rgb) + 1)) >> 8, 255);
+        int4 texel = levels(image.SampleGrad(filtered, v.uv, dx, dy));
+        int3 lit = (texel.rgb * int(v.intensity * 256.0)) >> 8;
+        lit = (lit * (int3(u[6].rgb) + 1)) >> 8;
+        if (id == kTexturedLit) return int4(lit, 255);
+        return tinted(int4(lit, texel.a), v.tint);
     }
     return base;
 }
@@ -66,6 +80,8 @@ float fogAmount(float4 position)
 float4 main(Varyings v) : SV_Target
 {
     int4 c = surface(v);
+    // alfa test (AlphaTested.h)
+    if (u[4].z != 0.0 && u[5].z != 0.0 && nearestTexel(v.uv).a < 128) discard;
     if (u[7].w > 0.0)
     {
         int weight = int(fogAmount(v.position) * 256.0 + 0.5);

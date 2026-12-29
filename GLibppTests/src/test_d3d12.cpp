@@ -129,11 +129,12 @@ namespace D3D12Test {
         return std::vector<uint32_t>(image.pixels, image.pixels + size_t(image.width) * image.height);
     }
 
-    // obsah hloubky: backend ho sam necte, test si ho zkopiruje vlastni frontou
-    std::vector<float> readDepth(const Render::RenderTargetD3D12& target)
+    // obsah textury se 4 bajty na pixel: test si ho zkopiruje vlastni frontou
+    template <typename T>
+    std::vector<T> readTexture(ID3D12Resource& texture, D3D12_RESOURCE_STATES state)
     {
         ID3D12Device& device = Warp::last->device();
-        const D3D12_RESOURCE_DESC desc = target.texture->GetDesc();
+        const D3D12_RESOURCE_DESC desc = texture.GetDesc();
         D3D12_PLACED_SUBRESOURCE_FOOTPRINT layout{};
         UINT64 bytes = 0;
         device.GetCopyableFootprints(&desc, 0, 1, 0, &layout, nullptr, nullptr, &bytes);
@@ -145,9 +146,9 @@ namespace D3D12Test {
 
         Render::CommandQueueD3D12 commands(device);
         D3D12_RESOURCE_BARRIER barrier{ .Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION };
-        barrier.Transition = { target.texture.Get(), D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES, target.drawState(), D3D12_RESOURCE_STATE_COPY_SOURCE };
+        barrier.Transition = { &texture, D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES, state, D3D12_RESOURCE_STATE_COPY_SOURCE };
         commands.list()->ResourceBarrier(1, &barrier);
-        const D3D12_TEXTURE_COPY_LOCATION from{ .pResource = target.texture.Get(), .Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX };
+        const D3D12_TEXTURE_COPY_LOCATION from{ .pResource = &texture, .Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX };
         D3D12_TEXTURE_COPY_LOCATION to{ .pResource = buffer.Get(), .Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT };
         to.PlacedFootprint = layout;
         commands.list()->CopyTextureRegion(&to, 0, 0, 0, &from, nullptr);
@@ -156,11 +157,17 @@ namespace D3D12Test {
         void* mapped = nullptr;
         if (FAILED(commands.submitAndWait()) || FAILED(buffer->Map(0, nullptr, &mapped))) return {};
 
-        std::vector<float> depth(size_t(desc.Width) * desc.Height);
+        std::vector<T> out(size_t(desc.Width) * desc.Height);
         for (uint32_t y = 0; y < desc.Height; ++y)
-            std::memcpy(depth.data() + size_t(y) * desc.Width, static_cast<const uint8_t*>(mapped) + size_t(y) * layout.Footprint.RowPitch, size_t(desc.Width) * sizeof(float));
+            std::memcpy(out.data() + size_t(y) * desc.Width, static_cast<const uint8_t*>(mapped) + size_t(y) * layout.Footprint.RowPitch, size_t(desc.Width) * sizeof(T));
         buffer->Unmap(0, nullptr);
-        return depth;
+        return out;
+    }
+
+    // hloubka: backend ji sam necte
+    std::vector<float> readDepth(const Render::RenderTargetD3D12& target)
+    {
+        return readTexture<float>(*target.texture.Get(), target.drawState());
     }
 
     // pred prvnim zarizenim
@@ -225,6 +232,39 @@ namespace D3D12Test {
             && backend.finishFrame(GuardedBackendWarp::TARGET_INVALID).empty(),
             "d3d12 vydani snimku: hloubka, textura ani neplatny handle obraz nedaji");
         checkDebugLayer("clear a vydani snimku");
+    }
+
+    // Snimek, ktery zustava na karte (pro PresenterD3D12): tentyz obraz bez pixelu
+    // v pameti, i po zmene rozmeru a po dalsim snimku.
+    void testFrameOnCard()
+    {
+        {
+            Render::GuardedBackendD3D12<Warp, Render::FrameOutputD3D12::Card> backend;
+            const auto color = backend.targetCreate(RenderTargetDescriptor::FramebufferRGBA32bit(37, 21));
+            const auto depth = backend.targetCreate(RenderTargetDescriptor::Depthbuffer32F(37, 21));
+            const auto texture = backend.targetCreate(RenderTargetDescriptor::Texture(5, 7));
+            auto drawingState = backend.createDrawingState();
+            drawingState.framebufferHandle = color;
+
+            const auto shows = [&](uint32_t width, uint32_t height, const Core::Color& c) {
+                drawingState.clearColor = c;
+                backend.clear(drawingState);
+                const PresentImage image = backend.finishFrame(color);
+                if (image.empty() || image.pixels || !image.d3d12 || image.width != width || image.height != height
+                    || image.d3d12->device != &Warp::last->device()) return false;
+                const std::vector<uint32_t> pixels = readTexture<uint32_t>(*image.d3d12->texture, image.d3d12->state);
+                bool same = pixels.size() == size_t(width) * height;
+                for (const uint32_t p : pixels) same = same && p == c.toRGBA();
+                return same;
+            };
+            check(shows(37, 21, Core::Color(10, 200, 30)) && shows(37, 21, Core::Color(90, 20, 130)),
+                "d3d12 snimek na karte: obraz bez pixelu v pameti, kazdy snimek novy");
+            check(backend.targetResize(color, 50, 40) == color && shows(50, 40, Core::Color(1, 2, 3)),
+                "d3d12 snimek na karte: po zmene rozmeru plati novy");
+            check(backend.finishFrame(depth).empty() && backend.finishFrame(texture).empty()
+                && backend.finishFrame(Render::TARGET_INVALID).empty(), "d3d12 snimek na karte: hloubka, textura a neplatny handle nic");
+        }
+        checkDebugLayer("snimek na karte");
     }
 
     void testResize()
@@ -346,6 +386,7 @@ namespace D3D12Test {
         BackendScenes::compareMeshes<Backend>();
         BackendScenes::compareShading<Backend>();
         BackendScenes::compareTextures<Backend>();
+        BackendScenes::compareMaterials<Backend>();
         BackendScenes::compareMinified<Backend>();
         BackendScenes::compareCapture<Backend>(12);   // anizotropni filtr i bez zmensenych urovni
         BackendScenes::compareTriangleCounts<Backend>();
@@ -608,7 +649,7 @@ namespace D3D12Test {
     // pamet pro data kresleni po snimku slouzi dalsimu
     void testUploadMemoryReuse()
     {
-        BackendScenes::SceneStage<Render::BackendD3D12<Warp>> s;
+        BackendScenes::SceneStage<Render::BackendD3D12<Warp, Render::FrameOutputD3D12::Memory>> s;
         const auto cube = s.add(Geometry::MeshFactory::CreateCube(1.0f));
         const auto frame = [&] {
             for (int i = 0; i < 3000; ++i) s.draw(cube, Mtx4::Translation(0.0f, 0.0f, 50.0f), Core::Color(200, 120, 40));
@@ -680,6 +721,7 @@ void GLibppTests::runD3D12Tests()
     const std::string failed = D3D12Test::thrown([] {
         D3D12Test::testClear();
         D3D12Test::testResize();
+        D3D12Test::testFrameOnCard();
         D3D12Test::testUploadMemory();
         D3D12Test::testResourceViews();
         D3D12Test::testDrawing();

@@ -50,6 +50,7 @@ namespace GLibppTests {
             using Id = GLibpp::Assets::FragmentShaderId;
             AppConfig c;
             c.backend = GLibpp::Host::BackendRequest::DIB;
+            c.present = GLibpp::Host::PresenterRequest::GDI;
             c.width = 1024; c.height = 768;
             c.monitor = "\\\\.\\DISPLAY2";
             c.fullscreen = true; c.maximized = true; c.hideCursor = true;
@@ -86,6 +87,7 @@ namespace GLibppTests {
             field(a.telemetry == b.telemetry && a.telemetrySpikeMs == b.telemetrySpikeMs && a.telemetryCsv == b.telemetryCsv, "telemetrie");
             field(a.wheelEnabled == b.wheelEnabled && a.wheelLog == b.wheelLog, "volant");
             field(a.backendInvalid == b.backendInvalid, "backendInvalid");
+            field(a.present == b.present && a.presentInvalid == b.presentInvalid, "present");
             return d;
         }
 
@@ -401,13 +403,13 @@ namespace GLibppTests {
             // preklep ve vyslovne volbe nesmi tise pustit auto
             AppConfig typo = parseText("[render]\nbackend = dbi\n");
             bool threw = false;
-            try { typo.requireValidBackend(); } catch (const std::runtime_error&) { threw = true; }
+            try { typo.requireValidChoices(); } catch (const std::runtime_error&) { threw = true; }
             check(typo.backendInvalid == "dbi" && threw, "backend: neplatna hodnota v ini je chyba pri startu");
 
             // prikazova radka prebije ini - i neplatne
             typo.applyArguments({ "--backend", "dib" });
             threw = false;
-            try { typo.requireValidBackend(); } catch (const std::runtime_error&) { threw = true; }
+            try { typo.requireValidChoices(); } catch (const std::runtime_error&) { threw = true; }
             check(typo.backend == Request::DIB && !threw, "backend: --backend prebije (i neplatnou) hodnotu z ini");
 
             AppConfig eq = parseText("[render]\nbackend = dib\n");
@@ -439,6 +441,46 @@ namespace GLibppTests {
                 check(wrote && loaded.backend == request,
                     std::string("backend: zapsany config se nacte zpet se stejnym backendem ") + (request == Request::CUDA ? "cuda" : request == Request::OpenGL ? "opengl" : "d3d12"));
             }
+        }
+
+        section("AppConfig - prezenter ([render] present, --present)");
+        {
+            using Present = GLibpp::Host::PresenterRequest;
+            const AppConfig def;
+            check(def.present == Present::Auto && def.presentInvalid.empty(), "present: vychozi je auto");
+            check(parseText("[render]\npresent = d3d11\n").present == Present::D3D11
+                && parseText("[render]\npresent = d3d12\n").present == Present::D3D12
+                && parseText("[render]\npresent = GDI\n").present == Present::GDI,
+                "present: [render] present se nacte (bez ohledu na velikost pismen)");
+            check(parseText("[window]\npresent = gdi\n").present == Present::Auto,
+                "present: klic present v jine sekci se nepouzije");
+
+            // preklep ve vyslovne volbe nesmi tise pustit auto
+            AppConfig typo = parseText("[render]\npresent = d3d13\n");
+            bool threw = false;
+            try { typo.requireValidChoices(); } catch (const std::runtime_error&) { threw = true; }
+            check(typo.presentInvalid == "d3d13" && threw, "present: neplatna hodnota v ini je chyba pri startu");
+
+            // prikazova radka prebije ini - i neplatne; backend z ini zustane
+            typo.applyArguments({ "--present", "gdi" });
+            threw = false;
+            try { typo.requireValidChoices(); } catch (const std::runtime_error&) { threw = true; }
+            check(typo.present == Present::GDI && !threw, "present: --present prebije (i neplatnou) hodnotu z ini");
+
+            AppConfig both = parseText("[render]\nbackend = dbi\npresent = gdi\n");
+            both.applyArguments({ "--present=d3d11" });
+            threw = false;
+            try { both.requireValidChoices(); } catch (const std::runtime_error&) { threw = true; }
+            check(both.present == Present::D3D11 && threw,
+                "present: --present=hodnota funguje a neopravi neplatny backend z ini");
+
+            AppConfig rejected;
+            threw = false;
+            try { rejected.applyArguments({ "--present", "vulkan" }); } catch (const std::runtime_error&) { threw = true; }
+            check(threw && rejected.present == Present::Auto, "present: neplatna hodnota na prikazove radce je chyba");
+            threw = false;
+            try { rejected.applyArguments({ "--present" }); } catch (const std::runtime_error&) { threw = true; }
+            check(threw, "present: chybejici hodnota je chyba");
         }
 
         section("AppConfig - shadery podle jmena");

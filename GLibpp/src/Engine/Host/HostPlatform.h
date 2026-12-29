@@ -97,7 +97,7 @@ namespace GLibpp::Host {
     //   clientWidth/Height   rozmer klientske plochy; libovolne vlakno
     //   hide                 schova okno, neceka a nevyhazuje; libovolne vlakno
     //   postTitle(utf8)      titulek; jen render vlakno, neceka
-    //   presenter()          kam se posilaji hotove obrazy; render vlakno
+    //   presenter()          kam se posilaji hotove obrazy; render vlakno, selhani vyhodi
     //   createController(out, log)  ctecka volantu, ktera zapisuje do out; vola
     //                        se na vlakne ovladace, tam i bezi (run) a zanika.
     //                        Popredi okna a zmeny zarizeni ji hlasi platforma sama.

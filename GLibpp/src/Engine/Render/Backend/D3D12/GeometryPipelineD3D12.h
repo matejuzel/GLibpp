@@ -54,7 +54,7 @@ namespace GLibpp::Render {
         // Stav karty je soucasti pipeline, takze ma kazdy zpusob kresleni svou.
         struct MeshPipelines {
             const Assets::VertexProgram* shader = nullptr;
-            ComPtr<ID3D12PipelineState> filled, filledNoDepth, wired;
+            ComPtr<ID3D12PipelineState> filled, filledNoDepth, blended, blendedNoDepth, wired;
         };
 
         ComPtr<ID3D12RootSignature> meshRoot, axisRoot, fullscreenRoot;   // co shadery ctou a odkud
@@ -97,6 +97,8 @@ namespace GLibpp::Render {
             };
             fresh.filled = make({ .depth = true });
             fresh.filledNoDepth = make({});
+            fresh.blended = make({ .depth = true, .blend = true });
+            fresh.blendedNoDepth = make({ .blend = true });
             fresh.wired = make({ .wired = true });
             meshPipelines.push_back(std::move(fresh));
         }
@@ -123,11 +125,13 @@ namespace GLibpp::Render {
             if (wired) depth = nullptr;
 
             const MeshConstants constants = meshConstants(drawingState, color.descriptor.width, color.descriptor.height,
-                                                          mesh.normals != 0, texture != ResourceViewsD3D12::kNone, wired);
+                                                          mesh.normals != 0, mesh.colors != 0, texture != ResourceViewsD3D12::kNone, wired);
             const D3D12_GPU_VIRTUAL_ADDRESS constantsAt = upload(&constants, sizeof(constants));
             if (!constantsAt) return;
 
-            ID3D12PipelineState& state = *(wired ? pipelines->wired : depth ? pipelines->filled : pipelines->filledNoDepth).Get();
+            ID3D12PipelineState& state = *(wired ? pipelines->wired
+                : drawingState.blend ? (depth ? pipelines->blended : pipelines->blendedNoDepth)
+                : depth ? pipelines->filled : pipelines->filledNoDepth).Get();
             begin(list, *meshRoot.Get(), state, color, depth);
             const D3D12_RECT all{ 0, 0, LONG(color.descriptor.width), LONG(color.descriptor.height) };
             list.RSSetScissorRects(1, &all);
@@ -139,6 +143,7 @@ namespace GLibpp::Render {
             list.SetGraphicsRootShaderResourceView(3, mesh.uvs);
             // kdyz chybi, shader je nepouzije; precist je ale smi (podminku muze prekladac obejit), proto platna adresa
             list.SetGraphicsRootShaderResourceView(4, mesh.normals ? mesh.normals : mesh.positions);
+            list.SetGraphicsRootShaderResourceView(7, mesh.colors ? mesh.colors : mesh.positions);
 
             ID3D12DescriptorHeap* const heaps[] = { views.heap() };
             list.SetDescriptorHeaps(1, heaps);
@@ -238,7 +243,7 @@ namespace GLibpp::Render {
             return out;
         }
 
-        struct Mode { bool depth = false, wired = false, lines = false; };
+        struct Mode { bool depth = false, blend = false, wired = false, lines = false; };
 
         ComPtr<ID3D12PipelineState> pipeline(const char* name, ID3D12RootSignature& root, const Assets::DxilShader& vertex,
                                              const Assets::DxilShader& pixel, const Mode& mode) const
@@ -248,14 +253,24 @@ namespace GLibpp::Render {
             desc.VS = { vertex.bytes, vertex.size };
             desc.PS = { pixel.bytes, pixel.size };
             desc.BlendState.RenderTarget[0].RenderTargetWriteMask = D3D12_COLOR_WRITE_ENABLE_ALL;
+            if (mode.blend) {   // blendOver (Blended.h); alfa obrazu zustava
+                D3D12_RENDER_TARGET_BLEND_DESC& blend = desc.BlendState.RenderTarget[0];
+                blend.BlendEnable = TRUE;
+                blend.SrcBlend = D3D12_BLEND_SRC_ALPHA;
+                blend.DestBlend = D3D12_BLEND_INV_SRC_ALPHA;
+                blend.BlendOp = D3D12_BLEND_OP_ADD;
+                blend.SrcBlendAlpha = D3D12_BLEND_ZERO;
+                blend.DestBlendAlpha = D3D12_BLEND_ONE;
+                blend.BlendOpAlpha = D3D12_BLEND_OP_ADD;
+            }
             desc.SampleMask = UINT_MAX;
             desc.RasterizerState.FillMode = mode.wired ? D3D12_FILL_MODE_WIREFRAME : D3D12_FILL_MODE_SOLID;
             desc.RasterizerState.CullMode = D3D12_CULL_MODE_NONE;
             desc.RasterizerState.DepthClipEnable = TRUE;
             if (mode.depth) {
                 desc.DepthStencilState.DepthEnable = TRUE;
-                desc.DepthStencilState.DepthWriteMask = D3D12_DEPTH_WRITE_MASK_ALL;
-                desc.DepthStencilState.DepthFunc = D3D12_COMPARISON_FUNC_LESS;
+                desc.DepthStencilState.DepthWriteMask = mode.blend ? D3D12_DEPTH_WRITE_MASK_ZERO : D3D12_DEPTH_WRITE_MASK_ALL;
+                desc.DepthStencilState.DepthFunc = mode.blend ? D3D12_COMPARISON_FUNC_LESS_EQUAL : D3D12_COMPARISON_FUNC_LESS;
                 desc.DSVFormat = RenderTargetD3D12::kDepthFormat;
             }
             desc.PrimitiveTopologyType = mode.lines ? D3D12_PRIMITIVE_TOPOLOGY_TYPE_LINE : D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;

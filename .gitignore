@@ -55,6 +55,8 @@ glibpp.ini
 # Assety extrahovane z vlastni kopie hry Gothic - jen pro soukrome testovani
 # rendereru, autorsky chranene: nikdy do gitu
 /data/gothic/
+# totez pro vlastni kopii hry Risen
+/data/risen/
 # vychozi slozka prohlizece sveta (Examples/Svet, data vyrobi tools/priprav_svet.py)
 /data/svet/
 

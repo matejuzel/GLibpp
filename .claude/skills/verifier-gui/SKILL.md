@@ -19,7 +19,7 @@ Pro Release zaměň `Debug` za `Release`. Diagnostika chodí česky (českolokal
 
 ## 2. Runtime gate
 
-> **Před spuštěním se zeptej uživatele.** Skript spouští `Auto.exe` (okno na ploše uživatele, klávesový vstup). Pokaždé se nejdřív zeptej a počkej na souhlas; dřívější souhlas neplatí pro další spuštění. Platí i pro delegované agenty (viz `CLAUDE.md`, oddíl *Rules that always apply*).
+> **Před spuštěním se zeptej uživatele.** Skript spouští `Auto.exe` (okno na ploše uživatele, klávesový vstup). Pokaždé se nejdřív zeptej a počkej na souhlas; dřívější souhlas neplatí pro další spuštění. Platí i pro delegované agenty (viz `CLAUDE.md`, oddíl *Rules that always apply*). **Výjimka:** na stolním počítači s CUDA (`DESKTOP-9700X`, STOLAK) se nikdo neptá – vlastník tam spouštění povolil trvale (2026-12-23).
 
 Spusť přibalený skript (samostatný, nese si vlastní Add-Type — stav shellu mezi voláními nepersistuje):
 

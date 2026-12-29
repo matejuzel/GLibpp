@@ -14,18 +14,21 @@ namespace GLibpp::Assets {
 	// Format (little-endian, bez zarovnani; x64 je little-endian):
 	//   offset 0   char[8]   magie "GLMESH\0\0"
 	//          8   uint32    verze = 1
-	//         12   uint32    priznaky: bit 0 = UV; ostatni bity musi byt 0
+	//         12   uint32    priznaky: bit 0 = UV, bit 1 = barvy vrcholu;
+	//                        ostatni bity musi byt 0
 	//         16   uint32    pocet vrcholu V  (>= 1)
 	//         20   uint32    pocet indexu I   (>= 3, nasobek 3)
 	//         24   float32   pozice x y z, V krat
 	//              float32   UV u v, V krat - jen s priznakem UV; konvence
 	//                        Meshe: v = 0 je HORNI radek textury (na rozdil
 	//                        od OBJ se nic neotaci)
+	//              uint32    barva ARGB, V krat - jen s priznakem barev
+	//                        (MeshData::colors, Funkce-33)
 	//              uint32    indexy, I krat, po trojicich (trojuhelniky)
 	// Soubor konci presne za indexy.
 	//
 	// Kontrakt: MeshData ma presne V vrcholu (w = 1), I indexu v poradi ze
-	// souboru a s priznakem UV i 2V hodnot UV. Odmitne (std::runtime_error s
+	// souboru, s priznakem UV i 2V hodnot UV a s priznakem barev V barev. Odmitne (std::runtime_error s
 	// popisem a u load i s cestou - chyba prostredi pri startu, loading patri
 	// do setup): spatnou magii, jinou verzi, nezname priznaky, nulovy pocet
 	// vrcholu, pocet indexu mimo nasobek 3 nebo nulu, velikost dat jinou nez
@@ -39,6 +42,7 @@ namespace GLibpp::Assets {
 		static constexpr char kMagic[8] = { 'G', 'L', 'M', 'E', 'S', 'H', '\0', '\0' };
 		static constexpr uint32_t kVersion = 1;
 		static constexpr uint32_t kFlagUv = 1u;
+		static constexpr uint32_t kFlagColors = 2u;
 		static constexpr size_t kHeaderSize = 24;
 
 		bool supportsExtension(std::string_view ext) const override;

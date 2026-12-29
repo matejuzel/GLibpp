@@ -169,6 +169,9 @@ namespace GLibpp::Render {
             uint8_t shaderId = 0;
             const Assets::VertexProgram* vertexShader = nullptr;
             bool wireframe = false;
+            bool alphaTest = false;
+            bool blend = false;
+            const uint32_t* blendTexture = nullptr;   // u michani soucast klice: jedna vrstva = jedna textura
             Fog fog;
             bool normals = false;    // neni klic: aspon jeden radek ma normaly vrcholu
         };
@@ -188,10 +191,12 @@ namespace GLibpp::Render {
             if (!flushDraws()) return false;
 
             const size_t normalFloats = residency.meshes.normals().size();   // casto 0
+            const size_t colorCount = residency.meshes.colors().size();      // casto 0
             const size_t posFloats = residency.meshes.positions().size() * 4;
             if (!residency.dPositions.ensure(posFloats)
                 || !residency.dUVs.ensure(residency.meshes.uvs().size())
                 || (normalFloats && !residency.dNormals.ensure(normalFloats))
+                || (colorCount && !residency.dColors.ensure(colorCount))
                 || !residency.dIndices.ensure(residency.meshes.indices().size()))
             {
                 deviceBroken = true;
@@ -207,6 +212,8 @@ namespace GLibpp::Render {
                     residency.meshes.uvs().size() * sizeof(float), cudaMemcpyHostToDevice, stream), "mesh flush UV")
                 && (normalFloats == 0 || cudaCheck(cudaMemcpyAsync(residency.dNormals.data(), residency.meshes.normals().data(),
                     normalFloats * sizeof(float), cudaMemcpyHostToDevice, stream), "mesh flush normaly"))
+                && (colorCount == 0 || cudaCheck(cudaMemcpyAsync(residency.dColors.data(), residency.meshes.colors().data(),
+                    colorCount * sizeof(uint32_t), cudaMemcpyHostToDevice, stream), "mesh flush barvy"))
                 && cudaCheck(cudaMemcpyAsync(residency.dIndices.data(), residency.meshes.indices().data(),
                     residency.meshes.indices().size() * sizeof(uint32_t), cudaMemcpyHostToDevice, stream), "mesh flush indexy");
 
@@ -292,6 +299,8 @@ namespace GLibpp::Render {
                 missingKernelReported = true;
             }
             p.wireframe = b.wireframe;
+            p.alphaTest = b.alphaTest;
+            p.blend = b.blend;
             p.fog = b.fog;
             if (frameStatsOn) p.triDrawn = dTriDrawn;
 
@@ -481,6 +490,8 @@ namespace GLibpp::Render {
             tmpl.uvs = residency.dUVs.data() + size_t(range.vertexOffset) * 2;
             if (range.normalOffset != MeshRange::kNoNormals && Assets::usesVertexNormals(drawingState.fragmentShader))
                 tmpl.normals = residency.dNormals.data() + size_t(range.normalOffset) * 3;
+            if (range.colorOffset != MeshRange::kNoColors && Assets::usesVertexColors(drawingState.fragmentShader))
+                tmpl.colors = residency.dColors.data() + range.colorOffset;
             tmpl.indices = residency.dIndices.data() + range.indexOffset;
             tmpl.vertexCount = range.vertexCount;
             tmpl.triCount = range.indexCount / 3;
@@ -548,6 +559,9 @@ namespace GLibpp::Render {
             const Viewport vp = drawingState.getViewport();
             const uint8_t shaderId = uint8_t(drawingState.fragmentShader);
             const Fog fog = drawingState.fog();
+            // pruhledne kresleni (michani) jen se stejnou texturou: ruzne
+            // vrstvy se prekryvaji a v jedne davce by se pretahovaly o pixel;
+            // jedna vrstva sama sebe neprekryva (prekryv uvnitr vrstvy = zavod, akceptovano)
             const bool mergeable = !wiredFlag && depthPtr != nullptr;
             const bool sameKey = batch.count != 0
                 && batch.colorPixels == target.d_pixels && batch.colorW == target.descriptor.width
@@ -555,7 +569,8 @@ namespace GLibpp::Render {
                 && batch.vpX == int32_t(vp.x) && batch.vpY == int32_t(vp.y)
                 && batch.vpW == vp.width && batch.vpH == vp.height
                 && batch.shaderId == shaderId && batch.vertexShader == drawingState.vertexShader && batch.wireframe == wiredFlag
-                && batch.fog == fog;
+                && batch.alphaTest == drawingState.alphaTest && batch.blend == drawingState.blend
+                && (!drawingState.blend || batch.blendTexture == tmpl.texture) && batch.fog == fog;
             if (batch.count != 0 && (!sameKey || !mergeable)) flushDraws();
 
             for (uint32_t i = 0; i < count; ++i)
@@ -579,6 +594,9 @@ namespace GLibpp::Render {
                     batch.shaderId = shaderId;
                     batch.vertexShader = drawingState.vertexShader;
                     batch.wireframe = wiredFlag;
+                    batch.alphaTest = drawingState.alphaTest;
+                    batch.blend = drawingState.blend;
+                    batch.blendTexture = tmpl.texture;
                     batch.fog = fog;
                 }
 
@@ -781,7 +799,11 @@ namespace GLibpp::Render {
                 && (range.normalOffset == MeshRange::kNoNormals || cudaCheck(cudaMemcpyAsync(
                     residency.dNormals.data() + size_t(range.normalOffset) * 3,
                     residency.meshes.normals().data() + size_t(range.normalOffset) * 3,
-                    size_t(range.vertexCount) * 3 * sizeof(float), cudaMemcpyHostToDevice, stream), "meshUpdate normaly"));
+                    size_t(range.vertexCount) * 3 * sizeof(float), cudaMemcpyHostToDevice, stream), "meshUpdate normaly"))
+                && (range.colorOffset == MeshRange::kNoColors || cudaCheck(cudaMemcpyAsync(
+                    residency.dColors.data() + range.colorOffset,
+                    residency.meshes.colors().data() + range.colorOffset,
+                    size_t(range.vertexCount) * sizeof(uint32_t), cudaMemcpyHostToDevice, stream), "meshUpdate barvy"));
 
             if (!ok) deviceBroken = true;
         }

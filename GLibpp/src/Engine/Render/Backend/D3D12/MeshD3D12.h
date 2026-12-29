@@ -16,14 +16,14 @@
 namespace GLibpp::Render {
 
     // Mesh v pameti karty: jeden buffer, v nem za sebou polohy (float4), indexy,
-    // UV (2 floaty na vrchol; mesh bez nich ma nuly) a normaly (3 floaty, kdyz je
-    // ma). Jeden proto, ze kazdy zabere aspon 64 KB.
+    // UV (2 floaty na vrchol; mesh bez nich ma nuly) a kdyz je ma, normaly
+    // (3 floaty) a barvy (ARGB). Jeden proto, ze kazdy zabere aspon 64 KB.
     // Konstruktor data nahraje a pocka na kartu (jen pri startu); hazi, kdyz na
     // mesh nestaci pamet. Mesh bez trojuhelniku nema co drzet, indexCount je 0.
     class MeshD3D12
     {
         ComPtr<ID3D12Resource> buffer;
-        ComPtr<ID3D12Resource> newPositions, newUvs, newNormals;   // po update misto casti bufferu
+        ComPtr<ID3D12Resource> newPositions, newUvs, newNormals, newColors;   // po update misto casti bufferu
         size_t vertexCount = 0;
 
         static_assert(sizeof(Vec4) == 4 * sizeof(float));   // shader je cte jako float4
@@ -34,6 +34,7 @@ namespace GLibpp::Render {
         D3D12_GPU_VIRTUAL_ADDRESS indices = 0;
         D3D12_GPU_VIRTUAL_ADDRESS uvs = 0;
         D3D12_GPU_VIRTUAL_ADDRESS normals = 0;   // 0 = mesh je nema
+        D3D12_GPU_VIRTUAL_ADDRESS colors = 0;    // totez
         uint32_t indexCount = 0;
 
         MeshD3D12(ID3D12Device& device, CommandQueueD3D12& commands, const Geometry::MeshData& mesh)
@@ -48,6 +49,7 @@ namespace GLibpp::Render {
             const size_t indicesAt = reserve(bytes, mesh.indices);
             const size_t uvsAt = reserve(bytes, uvData);
             const size_t normalsAt = reserve(bytes, mesh.normals);
+            const size_t colorsAt = reserve(bytes, mesh.colors);
 
             const std::string what = "mesh o " + std::to_string(bytes) + " B nejde nahrat";
             ComPtr<ID3D12Resource> upload;
@@ -60,6 +62,7 @@ namespace GLibpp::Render {
             write(mapped, indicesAt, mesh.indices);
             write(mapped, uvsAt, uvData);
             write(mapped, normalsAt, mesh.normals);
+            write(mapped, colorsAt, mesh.colors);
             upload->Unmap(0, nullptr);
 
             // buffer si stav (kopie, cteni) meni sam, mezi seznamy prikazu se vraci
@@ -71,11 +74,12 @@ namespace GLibpp::Render {
             indices = start + indicesAt;
             uvs = start + uvsAt;
             if (!mesh.normals.empty()) normals = start + normalsAt;
+            if (!mesh.colors.empty()) colors = start + colorsAt;
             indexCount = uint32_t(mesh.indices.size());
             vertexCount = mesh.positions.size();
         }
 
-        // Nove polohy, UV a normaly; jine pocty nez pri vzniku se preskoci,
+        // Nove polohy, UV, normaly a barvy; jine pocty nez pri vzniku se preskoci,
         // indexy se nemeni. Data karta cte rovnou z pameti, kam je napsal
         // procesor: kopie do pameti karty by se vyplatila, az kdyby je cetla
         // vickrat. Co je uz zapsane ke kresleni, cte dal stara data. Hazi, kdyz
@@ -86,6 +90,7 @@ namespace GLibpp::Render {
             replace(device, commands, newPositions, positions, mesh.positions);
             if (mesh.uvs.size() == vertexCount * 2) replace(device, commands, newUvs, uvs, mesh.uvs);
             if (normals && mesh.normals.size() == vertexCount * 3) replace(device, commands, newNormals, normals, mesh.normals);
+            if (colors && mesh.colors.size() == vertexCount) replace(device, commands, newColors, colors, mesh.colors);
         }
 
         MeshD3D12(const MeshD3D12&) = delete;

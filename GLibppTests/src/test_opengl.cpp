@@ -126,6 +126,8 @@ namespace OpenGLTest {
         static inline int64_t maxTexture = 16384, maxBlock = 1 << 27, vertexBuffers = 8;
 
         static void capability(uint32_t) {}
+        static void depthMask(unsigned char) {}
+        static void four(uint32_t, uint32_t, uint32_t, uint32_t) {}
         static void getInteger64(uint32_t name, int64_t* v) { *v = name == gl::kMaxVertexShaderStorageBlocks ? vertexBuffers : name == gl::kMaxTextureSize ? maxTexture : maxBlock; }
         static void two(uint32_t, uint32_t) {}
         static void rectangle(int32_t, int32_t, int32_t, int32_t) {}
@@ -196,6 +198,8 @@ namespace OpenGLTest {
             if (is("glGetInteger64v")) return reinterpret_cast<void*>(&getInteger64);
             if (is("glClipControl")) return reinterpret_cast<void*>(&two);
             if (is("glDepthFunc")) return reinterpret_cast<void*>(&capability);
+            if (is("glDepthMask")) return reinterpret_cast<void*>(&depthMask);
+            if (is("glBlendFuncSeparate")) return reinterpret_cast<void*>(&four);
             if (is("glViewport")) return reinterpret_cast<void*>(&rectangle);
             if (is("glScissor")) return reinterpret_cast<void*>(&rectangle);
             if (is("glPolygonMode")) return reinterpret_cast<void*>(&two);
@@ -511,9 +515,9 @@ namespace OpenGLTest {
             drawingState.framebufferHandle = backend.targetCreate(RenderTargetDescriptor::FramebufferRGBA32bit(8, 6));
             FakeGL::blocks.clear();
             backend.drawMesh(drawingState, mesh, Mtx4::Identity(), Core::Color(1, 2, 3), false);
-            bool bound = FakeGL::blocks.size() == 5;
+            bool bound = FakeGL::blocks.size() == 6;
             for (const auto& [index, buffer] : FakeGL::blocks) bound = bound && FakeGL::buffers.contains(buffer);
-            check(bound, "mesh bez UV a normal: vsech pet bloku shaderu ma zivy buffer");
+            check(bound, "mesh bez UV, normal a barev: vsech sest bloku shaderu ma zivy buffer");
         }
 
         // davky
@@ -896,6 +900,7 @@ namespace OpenGLTest {
             BackendScenes::compareMeshes<GuardedBackendWGL>();
             BackendScenes::compareShading<GuardedBackendWGL>();
             BackendScenes::compareTextures<GuardedBackendWGL>();
+            BackendScenes::compareMaterials<GuardedBackendWGL>();
             BackendScenes::compareMinified<GuardedBackendWGL>();
             BackendScenes::compareCapture<GuardedBackendWGL>();
             BackendScenes::compareTriangleCounts<GuardedBackendWGL>();

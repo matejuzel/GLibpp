@@ -19,8 +19,8 @@ namespace GLibpp::Render {
 
     // u: 0 viewport -> target (meritko xy, posun zw), 1 smer ke svetlu + ambient,
     // 2 invFalloff, cameraLevel, cameraExp, groundBend, 3 rise0, riseDX, riseDY,
-    // 4 x = shader, y = drateny model, w = mesh ma normaly,
-    // 5 xy = 1 / rozmer viewportu, z = je textura,
+    // 4 x = shader, y = drateny model, z = alfa test, w = mesh ma normaly,
+    // 5 xy = 1 / rozmer viewportu, z = je textura, w = mesh ma barvy vrcholu,
     // 6 ladici odstin 0..255, 7 barva mlhy 0..255 + hustota,
     // 8 paprsek pixelu (rayX0, rayDX, rayY0, rayDY),
     // 9 az 11 Block vertex shaderu (Assets::VertexBlock).
@@ -47,7 +47,8 @@ namespace GLibpp::Render {
         && int(Assets::FragmentShaderId::UvDebug) == 2 && int(Assets::FragmentShaderId::Textured) == 3
         && int(Assets::FragmentShaderId::TexturedBilinear) == 4 && int(Assets::FragmentShaderId::TexturedAniso) == 5
         && int(Assets::FragmentShaderId::TexturedLit) == 6 && int(Assets::FragmentShaderId::SmoothLambert) == 7
-        && int(Assets::FragmentShaderId::Count) == 8, "novy shader: doplnit do MeshCommon a Mesh.frag / Mesh.ps.hlsl obou backendu");
+        && int(Assets::FragmentShaderId::TexturedLitColored) == 8
+        && int(Assets::FragmentShaderId::Count) == 9, "novy shader: doplnit do MeshCommon a Mesh.frag / Mesh.ps.hlsl obou backendu");
 
     namespace detail {
 
@@ -75,7 +76,7 @@ namespace GLibpp::Render {
 
     // Co maji vsechny instance kresleni spolecne; width a height = rozmer targetu.
     inline MeshConstants meshConstants(const DrawingState& drawingState, uint32_t width, uint32_t height,
-                                       bool normals, bool textured, bool wired) noexcept
+                                       bool normals, bool colors, bool textured, bool wired) noexcept
     {
         using detail::set;
         using detail::setRgb;
@@ -87,8 +88,9 @@ namespace GLibpp::Render {
         u[1][3] = drawingState.lightAmbient;
         const Assets::VertexBlock block = drawingState.vertexBlock(*drawingState.vertexShader);
         std::memcpy(u[kVertexBlockRow], block.data, sizeof(block.data));
-        set(u[4], float(drawingState.fragmentShader), wired ? 1.0f : 0.0f, 0.0f, normals ? 1.0f : 0.0f);
-        set(u[5], 1.0f / float(area.width), 1.0f / float(area.height), textured ? 1.0f : 0.0f, 0.0f);
+        set(u[4], float(drawingState.fragmentShader), wired ? 1.0f : 0.0f,
+            drawingState.alphaTest && !drawingState.blend && !wired ? 1.0f : 0.0f, normals ? 1.0f : 0.0f);
+        set(u[5], 1.0f / float(area.width), 1.0f / float(area.height), textured ? 1.0f : 0.0f, colors ? 1.0f : 0.0f);
         setRgb(u[6], drawingState.textureTint, 0.0f);
         if (const Fog fog = drawingState.fog(); fogEnabled(fog)) {
             setRgb(u[7], fog.color, fog.density);

@@ -114,6 +114,7 @@ namespace {
             float bend = 0.0f;           // co dostane VertexEarthCurvature
             float fog[5] = { 0.0f, 0.0f, 0.0f, 0.0f, 0.0f };   // cervena, hustota, zakladna, falloff, pokles zeme
             const Assets::VertexProgram* vertexShader = &Assets::kVertexProgram<Assets::VertexTransform>;
+            bool alphaTest = false;
         };
 
         struct Call {
@@ -221,6 +222,7 @@ namespace {
             s.bend = drawingState.vertexBlock(Assets::kVertexProgram<VertexEarthCurvature>).data[0];
             s.fog[0] = drawingState.fogColor.r; s.fog[1] = drawingState.fogDensity; s.fog[2] = drawingState.fogBase; s.fog[3] = drawingState.fogFalloff; s.fog[4] = drawingState.fogGroundBend;
             s.vertexShader = drawingState.vertexShader;
+            s.alphaTest = drawingState.alphaTest;
             return s;
         }
 
@@ -281,7 +283,7 @@ namespace {
     bool sameMaterial(const State& a, const State& b)
     {
         return a.shader == b.shader && a.texture == b.texture && a.textureTint == b.textureTint
-            && a.vertexShader == b.vertexShader;
+            && a.vertexShader == b.vertexShader && a.alphaTest == b.alphaTest;
     }
 
     // ---- assety pro testy ----
@@ -366,8 +368,11 @@ namespace {
 
             const Assets::MaterialHandle solid = res.materialRegister({ .shader = FragmentShaderId::Solid,
                 .vertexShader = &Assets::kVertexProgram<VertexEarthCurvature> });
-            const Assets::MaterialHandle textured = res.materialRegister({ FragmentShaderId::TexturedLit, texStatic });
-            const Assets::MaterialHandle texturedCopy = res.materialRegister({ FragmentShaderId::TexturedLit, texStatic });
+            // s alfa testem: prehrani ho musi predat zarizeni stejne jako shader
+            const Assets::MaterialHandle textured = res.materialRegister({ .shader = FragmentShaderId::TexturedLit,
+                .texture = texStatic, .alphaTest = true });
+            const Assets::MaterialHandle texturedCopy = res.materialRegister({ .shader = FragmentShaderId::TexturedLit,
+                .texture = texStatic, .alphaTest = true });
             const Assets::MaterialHandle wireUv = res.materialRegister({ FragmentShaderId::UvDebug, texSame, true });
             for (int i = 0; i < 2; ++i) {
                 aSolid[i] = MeshInstance{ meshA, localOf(9 + i), Color(static_cast<uint8_t>(90 + i), 1, 1), solid };
@@ -502,6 +507,7 @@ namespace {
             e.wired = material.wireframe;
             e.state.shader = material.shader;
             e.state.vertexShader = material.vertexShader;
+            e.state.alphaTest = material.alphaTest;
             e.state.texture = material.texture;
             e.state.textureTint = (debugTint && material.texture == world.texStatic) ? kStaticTint : 0xFFFFFFFFu;
             events.push_back(e);

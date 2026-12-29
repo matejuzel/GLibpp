@@ -80,9 +80,11 @@ namespace GLibpp::Render {
             // je v Backend/Common/Shaders - viz ShaderLambert); shade() uvnitr
             // rasterizacni smycky uz je inlinovany, zadny per-pixel dispatch
             const ShaderUniforms uniforms = makeUniforms(drawingState, texture);
-            const Output out{ color, depth, RasterizerDIB::fragmentFunction(drawingState.fragmentShader, fogEnabled(uniforms.fog)),
+            const Output out{ color, depth, RasterizerDIB::fragmentFunction(drawingState.fragmentShader, fogEnabled(uniforms.fog),
+                                                                         drawingState.alphaTest, drawingState.blend),
                               uniforms, vertex,
-                              smooth ? viewNormalBuffer.data() : nullptr };
+                              smooth ? viewNormalBuffer.data() : nullptr,
+                              Assets::usesVertexColors(drawingState.fragmentShader) ? mesh.colors : nullptr };
 
             return drawTriangles(mesh, area, tint, wiredFlag, out);
         }
@@ -119,6 +121,7 @@ namespace GLibpp::Render {
             ShaderUniforms uniforms;
             const VertexStage& vertex;
             const float* viewNormals;   // 3 floaty na vrchol; nullptr = shader je nechce nebo mesh nema
+            const uint32_t* colors;     // barvy vrcholu ARGB; nullptr = shader je nechce nebo mesh nema
         };
 
         // per-draw konstanty pro shadery (obdoba GPU uniformu) - napr. pro
@@ -251,6 +254,12 @@ namespace GLibpp::Render {
                         for (int k = 0; k < 9; ++k) corners[k] = out.viewNormals[3 * corner[k / 3] + k % 3];
                         normals = corners;
                     }
+                    float cornerColors[12];
+                    if (out.colors) {
+                        unpackVertexColor(out.colors[ia], cornerColors);
+                        unpackVertexColor(out.colors[ibb], cornerColors + 4);
+                        unpackVertexColor(out.colors[ic], cornerColors + 8);
+                    }
 
                     // vstup shaderu: geometrie + atributy (UV + 1/w pro perspektivni
                     // korekci, plocha normala, zakladni barva)
@@ -264,7 +273,8 @@ namespace GLibpp::Render {
                         normal.x, normal.y, normal.z,
                         color,
                         wiredFlag,
-                        normals
+                        normals,
+                        out.colors ? cornerColors : nullptr
                     };
 
                     out.rasterize(out.color, out.depth, tri, out.uniforms);
@@ -302,10 +312,13 @@ namespace GLibpp::Render {
                     Assets::VertexPosition cp;
                     out.vertex.positions(&p, 1, &cp);
                     const float* n = out.viewNormals ? out.viewNormals + 3 * size_t(idx[k]) : nullptr;
+                    float c[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+                    if (out.colors) unpackVertexColor(out.colors[idx[k]], c);
                     clipIn[k] = ClipVertex{ cp.clipX, cp.clipY, cp.clipZ, cp.clipW,
                                             mesh.uvs[2 * idx[k]], mesh.uvs[2 * idx[k] + 1],
                                             idx[k],
-                                            n ? n[0] : 0.0f, n ? n[1] : 0.0f, n ? n[2] : 0.0f };
+                                            n ? n[0] : 0.0f, n ? n[1] : 0.0f, n ? n[2] : 0.0f,
+                                            c[0], c[1], c[2], c[3] };
                 }
             }
 
@@ -346,6 +359,9 @@ namespace GLibpp::Render {
                 const float corners[9] = { poly[0].nx,  poly[0].ny,  poly[0].nz,
                                            poly[i1].nx, poly[i1].ny, poly[i1].nz,
                                            poly[i2].nx, poly[i2].ny, poly[i2].nz };
+                const float cornerColors[12] = { poly[0].r,  poly[0].g,  poly[0].b,  poly[0].a,
+                                                 poly[i1].r, poly[i1].g, poly[i1].b, poly[i1].a,
+                                                 poly[i2].r, poly[i2].g, poly[i2].b, poly[i2].a };
 
                 const TriangleInput tri{
                     sx[0],  sy[0],  sz[0],
@@ -357,7 +373,8 @@ namespace GLibpp::Render {
                     normal.x, normal.y, normal.z,
                     color,
                     false,
-                    out.viewNormals ? corners : nullptr
+                    out.viewNormals ? corners : nullptr,
+                    out.colors ? cornerColors : nullptr
                 };
 
                 out.rasterize(out.color, out.depth, tri, out.uniforms);

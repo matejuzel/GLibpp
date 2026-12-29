@@ -50,9 +50,16 @@ struct MeshData {
     // MeshModifier::SmoothNormals.
     std::vector<float> normals;
 
+    // Barvy vrcholu ARGB (0xAARRGGBB), jedna na vrchol. Prazdne = mesh bez
+    // barev (vychozi). Cte je jen shader, ktery o ne stoji
+    // (Assets::usesVertexColors, napr. TexturedLitColored: barva nasobi
+    // texturu, alfa je vaha pro michani - vrstvy terenu); ostatni kresleni
+    // za ne neplati. Backlog Funkce-33.
+    std::vector<uint32_t> colors;
+
     // Drzi data pohromade? Indexu je nasobek tri, kazdy ukazuje na existujici
-    // vrchol, UV jsou bud prazdna, nebo dve na vrchol a normaly bud prazdne,
-    // nebo tri slozky na vrchol. Prazdny mesh je
+    // vrchol, UV jsou bud prazdna, nebo dve na vrchol, normaly bud prazdne,
+    // nebo tri slozky na vrchol a barvy bud prazdne, nebo jedna na vrchol. Prazdny mesh je
     // platny (nic nekresli). Hodnoty souradnic nekontroluje. Projde vsechny
     // indexy - vola se pri priprave assetu, ne ve snimku.
     bool isValid() const noexcept
@@ -60,6 +67,7 @@ struct MeshData {
         if (indices.size() % 3 != 0) return false;
         if (!uvs.empty() && uvs.size() != positions.size() * 2) return false;
         if (!normals.empty() && normals.size() != positions.size() * 3) return false;
+        if (!colors.empty() && colors.size() != positions.size()) return false;
 
         const uint32_t* index = indices.data();
         const size_t indexCount = indices.size();

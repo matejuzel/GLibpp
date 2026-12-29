@@ -86,6 +86,7 @@ namespace GLibpp::Render {
         float u, v;         // UV jsou linearni v clip space, lerpuji se primo
         uint32_t key;       // stabilni identita vrcholu = mesh-lokalni index
         float nx, ny, nz;   // normala vrcholu ve view space (hladke osvetleni), jinak nuly
+        float r, g, b, a;   // barva vrcholu 0..1 (MeshData::colors), jinak nuly
     };
 
     // klic vrcholu, ktery vznikl rezem (puvodni vrchol zadny takovy nema)
@@ -144,6 +145,10 @@ namespace GLibpp::Render {
         r.nx = a.nx + (b.nx - a.nx) * t;
         r.ny = a.ny + (b.ny - a.ny) * t;
         r.nz = a.nz + (b.nz - a.nz) * t;
+        r.r = a.r + (b.r - a.r) * t;
+        r.g = a.g + (b.g - a.g) * t;
+        r.b = a.b + (b.b - a.b) * t;
+        r.a = a.a + (b.a - a.a) * t;
         return r;
     }
 

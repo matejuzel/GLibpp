@@ -25,6 +25,8 @@
 //   - matematika (Mtx4, Vec4, Quaternion) a kamera (Geometry::Camera)
 //   - titulek okna: Host::Settings::title zustava na zacatku radku se
 //     statistikami (Engine-7)
+//   - prepinace hostitele --backend a --present (Host::applyHostOption) a
+//     argumenty v UTF-8 (Platform::commandLineArgumentsUtf8)
 //   - prekladane jednotky enginu jednim importem GlibEngine.props (Build-11);
 //     preklada se i ControllerDirectInput (volant), i kdyz ho krychle
 //     nepouziva - HostPlatformWin32.h drzi ovladani vlakna ovladace
@@ -39,6 +41,8 @@
 // Ovladani: krychle se toci sama, dokud se poprve neklikne levym tlacitkem
 // kamkoli do okna. Od te chvile ji otaci jen tazeni mysi s drzenym levym
 // tlacitkem. ESC nebo zavreni okna ukonci program.
+//
+// Prepinace: --backend auto|dib|cuda|opengl|d3d12, --present auto|gdi|d3d11|d3d12
 
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -47,9 +51,12 @@
 
 #include <cstddef>
 #include <exception>
+#include <stdexcept>
 #include <string>
+#include <vector>
 
 #include "HostBackends.h"
+#include "CommandLineWin32.h"
 #include "FatalErrorWin32.h"
 
 #include "DrawCommand.h"
@@ -72,6 +79,7 @@ namespace {
     namespace Geometry = GLibpp::Geometry;
     namespace Host = GLibpp::Host;
     namespace Input = GLibpp::Input;
+    namespace Platform = GLibpp::Platform;
     namespace Render = GLibpp::Render;
 
     // Stav sveta: natoceni krychle a to, jestli ji uz prevzala mys.
@@ -200,16 +208,27 @@ int main()
         settings.height = 600;
         settings.title = "Krychle";
 
-        // backend vybere engine (auto: s CUDA toolkitem CUDA, jinak DIB)
-        Host::runWithBackend(game, settings, Host::BackendRequest::Auto);
+        // backend vybere engine (auto: s CUDA toolkitem CUDA, jinak DIB),
+        // prepinace prikazove radky ho prebiji
+        Host::BackendRequest backend = Host::BackendRequest::Auto;
+        const std::vector<std::string> args = Platform::commandLineArgumentsUtf8();   // prvni je program
+        for (size_t i = 1; i < args.size(); ++i) {
+            const std::string name = args[i];
+            if (name != "--backend" && name != "--present")
+                throw std::runtime_error("neznamy prepinac: " + name + " (znam " + std::string(Host::kHostOptionsHelp) + ")");
+            if (++i == args.size()) throw std::runtime_error("prepinac " + name + " potrebuje hodnotu");
+            Host::applyHostOption(name, args[i], backend, settings.presenter);
+        }
+
+        Host::runWithBackend(game, settings, backend);
     }
     catch (const std::exception& error)
     {
-        return GLibpp::Platform::reportFatalError(error.what(), "Krychle");
+        return Platform::reportFatalError(error.what(), "Krychle");
     }
     catch (...)
     {
-        return GLibpp::Platform::reportFatalError("neznama chyba (vyjimka, ktera neni std::exception)", "Krychle");
+        return Platform::reportFatalError("neznama chyba (vyjimka, ktera neni std::exception)", "Krychle");
     }
 
     return 0;

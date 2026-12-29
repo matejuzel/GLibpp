@@ -19,6 +19,8 @@
 
 #include "FragmentShaderId.h"
 #include "FragmentShader.h"
+#include "AlphaTested.h"
+#include "Blended.h"
 #include "Fogged.h"
 #include "ClipTriangle.h"
 #include "ProjectVertex.h"
@@ -30,6 +32,7 @@
 #include "ShaderTexturedBilinear.h"
 #include "ShaderTexturedAniso.h"
 #include "ShaderTexturedLit.h"
+#include "ShaderTexturedLitColored.h"
 #include "ShaderSmoothLambert.h"
 #include "VertexKernelCUDA.h"
 
@@ -145,6 +148,8 @@ namespace GLibpp::Render {
             float nx, ny, nz;            // plocha view-space normala
             float normals[9];            // normaly vrcholu (hladke osvetleni), kdyz smooth
             bool smooth;
+            float colors[12];            // barvy vrcholu RGBA 0..1, kdyz colored
+            bool colored;
 
             bool ok;
         };
@@ -161,6 +166,8 @@ namespace GLibpp::Render {
             float nx, ny, nz;      // plocha normala je pro cely polygon spolecna
             float normals[3 * kClipMaxVerts];   // normaly vrcholu, kdyz smooth
             bool smooth;           // radek ma normaly vrcholu
+            float colors[4 * kClipMaxVerts];    // barvy vrcholu, kdyz colored
+            bool colored;          // radek ma barvy vrcholu
             uint32_t subCount;     // 0 = nic k vykresleni, jinak vertCount - 2
         };
 
@@ -215,6 +222,7 @@ namespace GLibpp::Render {
         {
             poly.subCount = 0;
             poly.smooth = p.viewNormal && e.normals;
+            poly.colored = e.colors != nullptr;
             const uint32_t vertexBase = e.vertexBase;
 
             const uint32_t lv[3] = { e.indices[3 * triIdx], e.indices[3 * triIdx + 1], e.indices[3 * triIdx + 2] };
@@ -242,6 +250,7 @@ namespace GLibpp::Render {
                     poly.u[k] = e.uvs[2 * lv[k]];
                     poly.v[k] = e.uvs[2 * lv[k] + 1];
                     if (poly.smooth) copyNormal(p, gv, poly.normals + 3 * k);
+                    if (poly.colored) unpackVertexColor(e.colors[lv[k]], poly.colors + 4 * k);
                 }
                 poly.subCount = 1;
                 return;
@@ -259,6 +268,9 @@ namespace GLibpp::Render {
                     work.in[k].ny = p.viewNormal[3 * gv + 1];
                     work.in[k].nz = p.viewNormal[3 * gv + 2];
                 }
+                float c[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+                if (poly.colored) unpackVertexColor(e.colors[lv[k]], c);
+                work.in[k].r = c[0]; work.in[k].g = c[1]; work.in[k].b = c[2]; work.in[k].a = c[3];
             }
 
             ClipVertex* out = work.out;
@@ -273,6 +285,12 @@ namespace GLibpp::Render {
                     poly.normals[3 * k] = out[k].nx;
                     poly.normals[3 * k + 1] = out[k].ny;
                     poly.normals[3 * k + 2] = out[k].nz;
+                }
+                if (poly.colored) {
+                    poly.colors[4 * k] = out[k].r;
+                    poly.colors[4 * k + 1] = out[k].g;
+                    poly.colors[4 * k + 2] = out[k].b;
+                    poly.colors[4 * k + 3] = out[k].a;
                 }
 
                 if (out[k].key != kClipKeyGenerated) {
@@ -309,6 +327,7 @@ namespace GLibpp::Render {
 
             s.nx = poly.nx; s.ny = poly.ny; s.nz = poly.nz;
             s.smooth = poly.smooth;
+            s.colored = poly.colored;
 
             // predbezny snap kvuli vinuti (guard band v clipperu drzi |souradnice|
             // hluboko pod mezi int32 i pod mezi soucinu v area2)
@@ -342,6 +361,8 @@ namespace GLibpp::Render {
                 s.v[i] = poly.v[k];
                 if (s.smooth)
                     for (int c = 0; c < 3; ++c) s.normals[3 * i + c] = poly.normals[3 * k + c];
+                if (s.colored)
+                    for (int c = 0; c < 4; ++c) s.colors[4 * i + c] = poly.colors[4 * k + c];
                 uw[i] = s.u[i] * s.iw[i];
                 vw[i] = s.v[i] * s.iw[i];
                 vx[i] = __float2int_rn(s.sx[i] * float(kSubScale));
@@ -436,6 +457,16 @@ namespace GLibpp::Render {
             return (e0 | e1 | e2) >= 0;
         }
 
+        // alfa test v prepassu: tytez roviny atributu jako shade (u/w, v/w, 1/w)
+        __device__ __forceinline__ bool alphaCoversAt(const TriSetup& s, const ShaderUniforms& uni,
+                                                      int x, int y, float z, float dx, float dy)
+        {
+            const float uwv = evalPlane(s.uw0, s.duwdx, s.duwdy, dx, dy);
+            const float vwv = evalPlane(s.vw0, s.dvwdx, s.dvwdy, dx, dy);
+            const float iwv = evalPlane(s.iw0, s.diwdx, s.diwdy, dx, dy);
+            return alphaCovers(PixelInput{ x, y, z, uwv, vwv, iwv }, uni);
+        }
+
         // ---- 3) rozdeleni trojuhelniku podle velikosti ----
         //
         // Blok 16x8 vlaken na kazdy trojuhelnik je plytvani tam, kde trojuhelnik
@@ -484,6 +515,8 @@ namespace GLibpp::Render {
             float nx, ny, nz;
             float normals[9];
             bool smooth;
+            float colors[12];
+            bool colored;
         };
 
         enum TriClass : int { kTriNone = 0, kTriSmall = 1, kTriLarge = 2 };
@@ -517,6 +550,9 @@ namespace GLibpp::Render {
             }
             tv.nx = 0.0f; tv.ny = 0.0f; tv.nz = 0.0f;
             tv.smooth = withNormal && p.viewNormal && e.normals;
+            tv.colored = withNormal && e.colors != nullptr;   // barvy jen pro shade (withNormal)
+            if (tv.colored)
+                for (uint32_t k = 0; k < 3; ++k) unpackVertexColor(e.colors[lv[k]], tv.colors + 4 * k);
             if (tv.smooth)
                 for (uint32_t k = 0; k < 3; ++k) copyNormal(p, vertexBase + lv[k], tv.normals + 3 * k);
             if (withNormal)
@@ -599,6 +635,7 @@ namespace GLibpp::Render {
         // ---- 3a) z-prepass malych trojuhelniku + stavba seznamu velkych ----
         // vlakno = trojuhelnik davky (blockIdx.x * blockDim.x + threadIdx.x)
 
+        template <bool kAlpha>
         __global__ void kSmallPrepass(RasterParams p)
         {
             const uint32_t gt = blockIdx.x * blockDim.x + threadIdx.x;
@@ -624,6 +661,9 @@ namespace GLibpp::Render {
                     const float dy = (float(y) + 0.5f) - s.py0;
                     const float z = evalPlane(s.z0, s.dzdx, s.dzdy, dx, dy);
 
+                    if constexpr (kAlpha)
+                        if (!alphaCoversAt(s, uniformsOf(p, e), x, y, z, dx, dy)) continue;
+
                     atomicMinFloat(&p.depth[size_t(y) * p.colorW + x], z);
                 }
             }
@@ -635,6 +675,7 @@ namespace GLibpp::Render {
         // krokem gridDim.x, kdyz je seznam delsi nez grid. Projde hlavni i
         // zalozni seznam (viz largeAppend).
 
+        template <bool kAlpha>
         __global__ void kRasterPrepass(RasterParams p)
         {
             __shared__ ClipPolyCUDA poly;
@@ -687,6 +728,9 @@ namespace GLibpp::Render {
                                 const float dy = (float(y) + 0.5f) - s.py0;
                                 const float z = evalPlane(s.z0, s.dzdx, s.dzdy, dx, dy);
 
+                                if constexpr (kAlpha)
+                                    if (!alphaCoversAt(s, uniformsOf(p, p.entries[items[3 * e]]), x, y, z, dx, dy)) continue;
+
                                 atomicMinFloat(&p.depth[size_t(y) * p.colorW + x], z);
                             }
                         }
@@ -720,7 +764,8 @@ namespace GLibpp::Render {
             TriSetup s;
             uint32_t parts;
             const int cls = classifyTriangle(p, e, t, true, tv, s, parts);
-            if (cls == kTriLarge) { if (!p.depth) largeAppend(p, ei, t, parts); return; }
+            // seznam velkych stavi prepass; bez hloubky a pri michani prepass nebezi
+            if (cls == kTriLarge) { if (!p.depth || hasBlend<Shader>()) largeAppend(p, ei, t, parts); return; }
             if (cls != kTriSmall) return;
 
             const TriangleInput tri{
@@ -733,7 +778,8 @@ namespace GLibpp::Render {
                 s.nx, s.ny, s.nz,
                 Core::Color(e.colorARGB),   // barva je udaj radku (instance)
                 false,
-                s.smooth ? s.normals : nullptr
+                s.smooth ? s.normals : nullptr,
+                s.colored ? s.colors : nullptr
             };
             const ShaderUniforms uni = uniformsOf(p, e);
             const auto triCtx = Shader::setup(tri, uni);
@@ -749,15 +795,26 @@ namespace GLibpp::Render {
                     const float z = evalPlane(s.z0, s.dzdx, s.dzdy, dx, dy);
 
                     const size_t idx = size_t(y) * p.colorW + x;
-                    if (p.depth && __float_as_uint(z) != __float_as_uint(p.depth[idx]))
+                    if constexpr (hasBlend<Shader>()) {
+                        if (p.depth && z > p.depth[idx]) continue;   // michani: mensi nebo rovno
+                    }
+                    else if (p.depth && __float_as_uint(z) != __float_as_uint(p.depth[idx]))
                         continue;
 
                     const float uwv = evalPlane(s.uw0, s.duwdx, s.duwdy, dx, dy);
                     const float vwv = evalPlane(s.vw0, s.dvwdx, s.dvwdy, dx, dy);
                     const float iwv = evalPlane(s.iw0, s.diwdx, s.diwdy, dx, dy);
+                    const PixelInput px{ x, y, z, uwv, vwv, iwv };
 
-                    p.colorPixels[idx] = Shader::shade(triCtx,
-                        PixelInput{ x, y, z, uwv, vwv, iwv }, uni);
+                    // alfa test i tady: bez hloubky prepass nebezi a se shodnou
+                    // hloubkou jineho fragmentu by zahozeny pixel jinak vyhral
+                    if constexpr (hasAlphaTest<Shader>())
+                        if (!Shader::covers(px, uni)) continue;
+
+                    if constexpr (hasBlend<Shader>())
+                        p.colorPixels[idx] = blendOver(p.colorPixels[idx], Shader::shade(triCtx, px, uni));
+                    else
+                        p.colorPixels[idx] = Shader::shade(triCtx, px, uni);
                 }
             }
         }
@@ -810,7 +867,8 @@ namespace GLibpp::Render {
                                 s.nx, s.ny, s.nz,
                                 Core::Color(entry.colorARGB),   // barva je udaj radku (instance)
                                 false,
-                                s.smooth ? s.normals : nullptr
+                                s.smooth ? s.normals : nullptr,
+                                s.colored ? s.colors : nullptr
                             };
                             triCtx = Shader::setup(tri, uni);
                         }
@@ -843,15 +901,24 @@ namespace GLibpp::Render {
                                 // vlastnictvi pixelu = bitova rovnost s vysledkem prepassu;
                                 // bez depth targetu painter's order (poradi mezi draw cally
                                 // drzi stream, uvnitr jednoho draw je zavod - akceptovano)
-                                if (p.depth && __float_as_uint(z) != __float_as_uint(p.depth[idx]))
+                                if constexpr (hasBlend<Shader>()) {
+                                    if (p.depth && z > p.depth[idx]) continue;   // michani: mensi nebo rovno
+                                }
+                                else if (p.depth && __float_as_uint(z) != __float_as_uint(p.depth[idx]))
                                     continue;
 
                                 const float uwv = evalPlane(s.uw0, s.duwdx, s.duwdy, dx, dy);
                                 const float vwv = evalPlane(s.vw0, s.dvwdx, s.dvwdy, dx, dy);
                                 const float iwv = evalPlane(s.iw0, s.diwdx, s.diwdy, dx, dy);
+                                const PixelInput px{ x, y, z, uwv, vwv, iwv };
 
-                                p.colorPixels[idx] = Shader::shade(triCtx,
-                                    PixelInput{ x, y, z, uwv, vwv, iwv }, uni);
+                                if constexpr (hasAlphaTest<Shader>())
+                                    if (!Shader::covers(px, uni)) continue;
+
+                                if constexpr (hasBlend<Shader>())
+                                    p.colorPixels[idx] = blendOver(p.colorPixels[idx], Shader::shade(triCtx, px, uni));
+                                else
+                                    p.colorPixels[idx] = Shader::shade(triCtx, px, uni);
                             }
                         }
                     }
@@ -979,6 +1046,12 @@ namespace GLibpp::Render {
         template <bool kFog, FragmentShader Shader>
         using MaybeFogged = std::conditional_t<kFog, Fogged<Shader>, Shader>;
 
+        // a jeste s alfa testem (kMode 1) nebo s michanim (kMode 2) - vypln;
+        // obrys oboji ignoruje
+        template <bool kFog, int kMode, FragmentShader Shader>
+        using MaybeWrapped = std::conditional_t<kMode == 2, Blended<MaybeFogged<kFog, Shader>>,
+            std::conditional_t<kMode == 1, AlphaTested<MaybeFogged<kFog, Shader>>, MaybeFogged<kFog, Shader>>>;
+
         // shade = dva launche: male trojuhelniky (vlakno na trojuhelnik) a po nich
         // blokovy kernel nad seznamem velkych
         using ShadeLaunchFn = void (*)(cudaStream_t, dim3, dim3, dim3, const RasterParams&);
@@ -990,18 +1063,19 @@ namespace GLibpp::Render {
             kRasterShade<Shader><<<largeGrid, largeBlock, 0, stream>>>(p);
         }
 
-        template <bool kFog>
+        template <bool kFog, int kMode>
         constexpr ShadeLaunchFn kShadeDispatch[] = {
-            &launchShadeT<MaybeFogged<kFog, ShaderSolid>>,
-            &launchShadeT<MaybeFogged<kFog, ShaderLambert>>,
-            &launchShadeT<MaybeFogged<kFog, ShaderUvDebug>>,
-            &launchShadeT<MaybeFogged<kFog, ShaderTextured>>,
-            &launchShadeT<MaybeFogged<kFog, ShaderTexturedBilinear>>,
-            &launchShadeT<MaybeFogged<kFog, ShaderTexturedAniso>>,
-            &launchShadeT<MaybeFogged<kFog, ShaderTexturedLit>>,
-            &launchShadeT<MaybeFogged<kFog, ShaderSmoothLambert>>,
+            &launchShadeT<MaybeWrapped<kFog, kMode, ShaderSolid>>,
+            &launchShadeT<MaybeWrapped<kFog, kMode, ShaderLambert>>,
+            &launchShadeT<MaybeWrapped<kFog, kMode, ShaderUvDebug>>,
+            &launchShadeT<MaybeWrapped<kFog, kMode, ShaderTextured>>,
+            &launchShadeT<MaybeWrapped<kFog, kMode, ShaderTexturedBilinear>>,
+            &launchShadeT<MaybeWrapped<kFog, kMode, ShaderTexturedAniso>>,
+            &launchShadeT<MaybeWrapped<kFog, kMode, ShaderTexturedLit>>,
+            &launchShadeT<MaybeWrapped<kFog, kMode, ShaderSmoothLambert>>,
+            &launchShadeT<MaybeWrapped<kFog, kMode, ShaderTexturedLitColored>>,
         };
-        static_assert(std::size(kShadeDispatch<false>) == size_t(Assets::FragmentShaderId::Count),
+        static_assert(std::size(kShadeDispatch<false, 0>) == size_t(Assets::FragmentShaderId::Count),
             "dispatch tabulka musi pokryvat vsechny druhy shaderu");
 
         // dim3 - stejny tvar jako ShadeLaunchFn
@@ -1023,6 +1097,7 @@ namespace GLibpp::Render {
             &launchWireT<MaybeFogged<kFog, ShaderTexturedAniso>>,
             &launchWireT<MaybeFogged<kFog, ShaderTexturedLit>>,
             &launchWireT<MaybeFogged<kFog, ShaderSmoothLambert>>,
+            &launchWireT<MaybeFogged<kFog, ShaderTexturedLitColored>>,
         };
         static_assert(std::size(kWireDispatch<false>) == size_t(Assets::FragmentShaderId::Count),
             "wireframe dispatch tabulka musi pokryvat vsechny druhy shaderu");
@@ -1135,12 +1210,22 @@ namespace GLibpp::Render {
 
         if (cudaMemsetAsync(p.largeCount, 0, 2 * sizeof(uint32_t), stream) != cudaSuccess) return;
 
-        if (p.depth) {
-            kSmallPrepass<<<smallGrid, kSmallBlock, 0, stream>>>(rp);
-            kRasterPrepass<<<largeGrid, block, 0, stream>>>(rp);
+        if (p.depth && !p.blend) {   // michani hloubku nezapisuje - prepass nema co delat
+            if (p.alphaTest) {
+                kSmallPrepass<true><<<smallGrid, kSmallBlock, 0, stream>>>(rp);
+                kRasterPrepass<true><<<largeGrid, block, 0, stream>>>(rp);
+            }
+            else {
+                kSmallPrepass<false><<<smallGrid, kSmallBlock, 0, stream>>>(rp);
+                kRasterPrepass<false><<<largeGrid, block, 0, stream>>>(rp);
+            }
         }
 
-        (fogged ? kShadeDispatch<true> : kShadeDispatch<false>)[p.shaderId](stream, smallGrid, largeGrid, block, rp);
+        const ShadeLaunchFn* shade =
+              p.blend     ? (fogged ? kShadeDispatch<true, 2> : kShadeDispatch<false, 2>)
+            : p.alphaTest ? (fogged ? kShadeDispatch<true, 1> : kShadeDispatch<false, 1>)
+                          : (fogged ? kShadeDispatch<true, 0> : kShadeDispatch<false, 0>);
+        shade[p.shaderId](stream, smallGrid, largeGrid, block, rp);
     }
 
     void cudaLaunchLines(cudaStream_t stream, const LinesParamsCUDA& p) noexcept

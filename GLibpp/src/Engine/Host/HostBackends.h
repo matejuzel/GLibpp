@@ -1,8 +1,9 @@
 ﻿#pragma once
 
-// Spusteni hry na backendu vybranem pri startu (backlog Engine-15).
+// Spusteni hry na backendu a s prezenterem vybranymi pri startu (backlog
+// Engine-15, Present-2).
 // Tady - a jen tady - engine vyjmenovava sve backendy: kazdy, ktery je
-// v binarce prelozeny, ma vlastni instanci Host::run<Backend, Game, HostPlatformWin32>, a
+// v binarce prelozeny, ma s kazdym prezenterem, se kterym jde, vlastni instanci Host::run, a
 // runWithBackend jednou na zacatku vybere, kterou zavolat. Vsechno pod tim
 // zustava sablonove (zadna vtable, zadne rozhodovani za snimek).
 // Novy backend = jeden #include, jedna vetev ve switchi nize a radek v
@@ -11,8 +12,10 @@
 
 #include "BackendChoice.h"
 #include "Host.h"
+#include "HostOptions.h"
 #include "HostPlatformWin32.h"
 #include "Log.h"
+#include "PresenterChoice.h"
 #include "GuardedBackendD3D12.h"
 #include "GuardedBackendDIB.h"
 #include "GuardedBackendGL.h"
@@ -40,14 +43,44 @@ namespace GLibpp::Host {
         return available;
     }
 
-    // Vybere backend podle request a toho, co stroj umi (chooseBackend), a
-    // spusti na nem hru: Host::run<vybrany Backend, Game, HostPlatformWin32>(game, settings).
+    // Co stroj umi z prezenteru (GDI vzdy): D3D11 jen se zarizenim D3D11.
+    inline PresenterAvailability probePresenters() noexcept
+    {
+        PresenterAvailability available;
+        available.d3d11 = Platform::presenterD3D11Available(&available.d3d11Problem);
+        return available;
+    }
+
+    // Host::run na danem backendu s platformou, ktera ma vybrany prezenter;
+    // pro backendy, ktere vydavaji snimek v pameti (PresentImage::pixels).
+    template <typename Backend, typename Game>
+    void runWithPresenter(Game& game, const Settings& settings, PresenterKind presenter)
+    {
+        switch (presenter)
+        {
+        case PresenterKind::D3D11:
+            run<Backend, Game, HostPlatformWin32D3D11>(game, settings);
+            return;
+        case PresenterKind::GDI:
+            run<Backend, Game, HostPlatformWin32>(game, settings);
+            return;
+        case PresenterKind::D3D12:
+            break;   // choosePresenter ho k takovemu backendu nevybere
+        }
+        throw std::runtime_error(std::string("vykreslovani: prezenter ") + presenterName(presenter) + " k backendu nepatri");
+    }
+
+    // Vybere backend podle request a toho, co stroj umi (chooseBackend),
+    // prezenter podle settings.presenter (choosePresenter) a spusti hru
+    // (Host::run s vybranym backendem a platformou).
     // Vola se z hlavniho vlakna aplikace misto Host::run; vraci se az po
     // skonceni behu, vyjimky jako Host::run.
-    //  - Vyslovne pozadovany backend, ktery nejde spustit: std::runtime_error
-    //    s duvodem (selhani pri startu - nic jineho se misto nej nespusti).
-    //  - Auto: titulek okna ukaze "[<backend> · auto]" a log (info) duvod
-    //    volby; i vyslovna volba se zapise do logu.
+    //  - Vyslovne pozadovany backend nebo prezenter, ktery nejde spustit:
+    //    std::runtime_error s duvodem (selhani pri startu - nic jineho se
+    //    misto nej nespusti).
+    //  - Titulek okna ukaze "[<backend> · <prezenter>]", backend vybrany
+    //    automaticky "[<backend> · auto · <prezenter>]"; log (info) duvod
+    //    obou voleb.
     template <typename Game>
         requires Render::DrawListSource<Game> && GameLogic<Game>
     void runWithBackend(Game& game, Settings settings, BackendRequest request)
@@ -56,24 +89,33 @@ namespace GLibpp::Host {
         const BackendChoice choice = chooseBackend(request,
             request == BackendRequest::CUDA || request == BackendRequest::Auto ? probeBackends() : BackendAvailability{});
         if (!choice.ok) throw std::runtime_error(choice.reason);
+        // GDI ani backend D3D12 nepotrebuji D3D11 - zkouska zarizeni se vynecha
+        const bool mayNeedD3D11 = settings.presenter != PresenterRequest::GDI && choice.backend != BackendKind::D3D12;
+        const PresenterChoice presenter = choosePresenter(settings.presenter, choice.backend,
+            mayNeedD3D11 ? probePresenters() : PresenterAvailability{});
+        if (!presenter.ok) throw std::runtime_error(presenter.reason);
 
         Core::Log::info("vykreslovani: backend %s (%s)", backendName(choice.backend), choice.reason.c_str());
+        Core::Log::info("vykreslovani: prezenter %s (%s)", presenterName(presenter.kind), presenter.reason.c_str());
         settings.render.backendAutomatic = choice.automatic;
 
         switch (choice.backend)
         {
         case BackendKind::DIB:
-            run<Render::GuardedBackendDIB, Game, HostPlatformWin32>(game, settings);
+            runWithPresenter<Render::GuardedBackendDIB>(game, settings, presenter.kind);
             return;
         case BackendKind::OpenGL:
-            run<Render::GuardedBackendGL<HostPlatformWin32::GLContext>, Game, HostPlatformWin32>(game, settings);
+            runWithPresenter<Render::GuardedBackendGL<HostPlatformWin32::GLContext>>(game, settings, presenter.kind);
             return;
         case BackendKind::D3D12:
-            run<Render::GuardedBackendD3D12<HostPlatformWin32::D3D12Context>, Game, HostPlatformWin32>(game, settings);
+            if (presenter.kind == PresenterKind::D3D12)
+                run<Render::GuardedBackendD3D12<HostPlatformWin32::D3D12Context, Render::FrameOutputD3D12::Card>, Game, HostPlatformWin32D3D12>(game, settings);
+            else
+                run<Render::GuardedBackendD3D12<HostPlatformWin32::D3D12Context>, Game, HostPlatformWin32>(game, settings);
             return;
         case BackendKind::CUDA:
 #if defined(GLIB_HAS_CUDA)
-            run<Render::GuardedBackendCUDA, Game, HostPlatformWin32>(game, settings);
+            runWithPresenter<Render::GuardedBackendCUDA>(game, settings, presenter.kind);
             return;
 #else
             break;   // chooseBackend CUDA bez prekladu nevybere

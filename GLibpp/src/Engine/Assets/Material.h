@@ -27,6 +27,25 @@ struct Material {
     // Drateny model: jen hrany trojuhelniku, hloubku ignoruje (ladici cary).
     bool wireframe = false;
 
+    // Alfa test: pixel, kde ma textura alfu pod polovinou, se zahodi - ani
+    // barva, ani hloubka (listi, trava, ploty). Bez textury nic nedela;
+    // drateny model ho ignoruje. Cena jen pro kresleni s nim.
+    bool alphaTest = false;
+
+    // Pruhledne michani (Funkce-34): barva se smicha s obrazem podle alfy
+    // shaderu (textura, u TexturedLitColored krat alfa barvy vrcholu), hloubka
+    // se testuje "mensi nebo rovno" a nezapisuje. Kreslit po nepruhlednem;
+    // zapecena sada takove polozky kresli az po ostatnich, v poradi registrace.
+    // Prednost pred alphaTest. Drateny model ho ignoruje.
+    // CUDA: kresleni se stejnou texturou jdou v jedne davce, takze kde se
+    // prekryvaji, neni poradi michani mezi nimi zarucene.
+    bool blend = false;
+
+    // Dosah zobrazeni (jednotky sveta): polozka zapecene sady, jejiz obalka je
+    // cela dal od kamery, se nekresli (trava, kere - Risen). 0 = bez omezeni.
+    // Plati jen pro zapecenou sadu (DrawList::drawStatic), ne pro drawMesh.
+    float maxDistance = 0.0f;
+
     // Kam se dostanou vrcholy: vychozi jen maticemi. Vlastni shader klienta se
     // sem da jako &Assets::kVertexProgram<MujShader> (VertexShader.h), jeho
     // parametry nastavuje DrawList::setVertexParams. Nesmi byt nullptr.

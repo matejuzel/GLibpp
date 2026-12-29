@@ -15,7 +15,7 @@
 // hostitel v enginu. Zatim ukazuje jen osy sveta v pocatku.
 //
 // Ovladani: ESC nebo zavreni okna ukonci program.
-// Prepinace: --backend auto|dib|cuda|opengl|d3d12
+// Prepinace: --backend auto|dib|cuda|opengl|d3d12, --present auto|gdi|d3d11|d3d12
 //
 // CO KLIENT MUSEL OBEJIT (zadani pro dalsi polozky backlogu)
 //   (nic)
@@ -140,11 +140,11 @@ int main()
 
         const std::vector<std::string> args = Platform::commandLineArgumentsUtf8();   // prvni je program
         for (size_t i = 1; i < args.size(); ++i) {
-            if (args[i] != "--backend") throw std::runtime_error("neznamy prepinac: " + args[i] + " (znam --backend)");
-            if (++i == args.size()) throw std::runtime_error("prepinac --backend potrebuje hodnotu");
-            const auto parsed = Host::parseBackendRequest(args[i]);
-            if (!parsed) throw std::runtime_error("--backend: '" + args[i] + "' neni auto, dib, cuda, opengl ani d3d12");
-            backend = *parsed;
+            const std::string name = args[i];
+            if (name != "--backend" && name != "--present")
+                throw std::runtime_error("neznamy prepinac: " + name + " (znam " + std::string(Host::kHostOptionsHelp) + ")");
+            if (++i == args.size()) throw std::runtime_error("prepinac " + name + " potrebuje hodnotu");
+            Host::applyHostOption(name, args[i], backend, settings.presenter);
         }
 
         Host::runWithBackend(game, settings, backend);

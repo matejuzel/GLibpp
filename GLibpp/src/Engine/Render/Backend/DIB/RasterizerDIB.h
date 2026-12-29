@@ -8,6 +8,8 @@
 #include "RenderTargetDIB.h"
 #include "FragmentShaderId.h"
 #include "FragmentShader.h"
+#include "AlphaTested.h"
+#include "Blended.h"
 #include "Fogged.h"
 #include "ShaderSolid.h"
 #include "ShaderLambert.h"
@@ -16,6 +18,7 @@
 #include "ShaderTexturedBilinear.h"
 #include "ShaderTexturedAniso.h"
 #include "ShaderTexturedLit.h"
+#include "ShaderTexturedLitColored.h"
 #include "ShaderSmoothLambert.h"
 
 
@@ -247,7 +250,27 @@ namespace GLibpp::Render {
                     {
                         wasInside = true;
 
-                        if (!depthRow)
+                        if constexpr (hasBlend<Shader>())
+                        {
+                            // michani: hloubka "mensi nebo rovno", nezapisuje se
+                            if (!depthRow || z <= depthRow[x])
+                                row[x] = blendOver(row[x], Shader::shade(triCtx, PixelInput{ x, y, z, uwv, vwv, iwv }, uniforms));
+                        }
+                        else if constexpr (hasAlphaTest<Shader>())
+                        {
+                            // alfa test po testu hloubky, pred jejim zapisem:
+                            // zahozeny pixel nezapise ani hloubku; zakryty se
+                            // na texturu vubec neptá
+                            const PixelInput pxIn{ x, y, z, uwv, vwv, iwv };
+                            if (!depthRow) {
+                                if (Shader::covers(pxIn, uniforms)) row[x] = Shader::shade(triCtx, pxIn, uniforms);
+                            }
+                            else if (z < depthRow[x] && Shader::covers(pxIn, uniforms)) {
+                                depthRow[x] = pxIn.z;
+                                row[x] = Shader::shade(triCtx, pxIn, uniforms);
+                            }
+                        }
+                        else if (!depthRow)
                         {
                             row[x] = Shader::shade(triCtx, PixelInput{ x, y, z, uwv, vwv, iwv }, uniforms);
                         }
@@ -262,7 +285,6 @@ namespace GLibpp::Render {
                     {
                         break; // trojuhelnik je konvexni - uz jsme z nej vyjeli
                     }
-
                     e0 += stepX[0]; e1 += stepX[1]; e2 += stepX[2];
                     z += dzdx; uwv += duwdx; vwv += dvwdx; iwv += diwdx;
                 }
@@ -312,9 +334,13 @@ namespace GLibpp::Render {
         // - stejny vzor jako dispatch tabulka DrawCommandu v DrawListSubmit.h).
         // Fetch se dela jednou na draw (viz GeometryPipelineDIB::drawMesh) -> jeden neprimy call
         // na trojuhelnik, per-pixel dispatch neexistuje (shade je inlinovany).
-        // fogged = totez s mlhou (ShaderUniforms::fog)
-        static RasterizeFn fragmentFunction(Assets::FragmentShaderId id, bool fogged = false) noexcept
+        // fogged = totez s mlhou (ShaderUniforms::fog), alphaTest = s alfa
+        // testem (AlphaTested.h, Assets::Material::alphaTest)
+        static RasterizeFn fragmentFunction(Assets::FragmentShaderId id, bool fogged = false, bool alphaTest = false,
+                                            bool blend = false) noexcept
         {
+            if (blend) return fogged ? dispatch<FoggedBlended>(id) : dispatch<Blended>(id);
+            if (alphaTest) return fogged ? dispatch<FoggedAlphaTested>(id) : dispatch<AlphaTested>(id);
             return fogged ? dispatch<Fogged>(id) : dispatch<Plain>(id);
         }
 
@@ -322,6 +348,12 @@ namespace GLibpp::Render {
 
         template <FragmentShader Shader>
         using Plain = Shader;
+
+        template <FragmentShader Shader>
+        using FoggedAlphaTested = AlphaTested<Fogged<Shader>>;
+
+        template <FragmentShader Shader>
+        using FoggedBlended = Blended<Fogged<Shader>>;
 
         // Tabulka shaderu, kazdy obaleny Wrap; index = FragmentShaderId.
         template <template <FragmentShader> typename Wrap>
@@ -336,6 +368,7 @@ namespace GLibpp::Render {
                 &rasterizeTriangleT<Wrap<ShaderTexturedAniso>>,
                 &rasterizeTriangleT<Wrap<ShaderTexturedLit>>,
                 &rasterizeTriangleT<Wrap<ShaderSmoothLambert>>,
+                &rasterizeTriangleT<Wrap<ShaderTexturedLitColored>>,
             };
             static_assert(std::size(kDispatch) == static_cast<size_t>(Assets::FragmentShaderId::Count),
                 "dispatch tabulka musi pokryvat vsechny druhy shaderu");

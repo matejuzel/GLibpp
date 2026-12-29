@@ -33,6 +33,11 @@
 #include <vector>
 
 #include "BackendChoice.h"
+#include "HostOptions.h"
+#include "PresenterChoice.h"
+#include "PresenterD3D11.h"
+#include "PresenterD3D12.h"
+#include "PresenterGDI.h"
 #include "GuardedBackendDIB.h"
 #include "GameLogic.h"
 #include "LogicPipeline.h"
@@ -956,6 +961,94 @@ namespace {
             && std::string(GLibpp::Host::backendName(BackendKind::CUDA)) == "CUDA",
             "backend: jmeno backendu souhlasi s Backend::kBackendName");
     }
+
+    // ---- volba prezenteru pri startu (PresenterChoice.h, Present-2) ----
+    void testPresenterChoice()
+    {
+        using GLibpp::Host::BackendKind;
+        using GLibpp::Host::PresenterAvailability;
+        using GLibpp::Host::PresenterChoice;
+        using GLibpp::Host::PresenterKind;
+        using GLibpp::Host::PresenterRequest;
+        using GLibpp::Host::choosePresenter;
+
+        PresenterAvailability none;                       // stroj bez D3D11
+        none.d3d11Problem = "zadny adapter";
+        PresenterAvailability d3d11;
+        d3d11.d3d11 = true;
+
+        auto is = [](const PresenterChoice& c, bool ok, PresenterKind k, bool automatic) {
+            return c.ok == ok && c.kind == k && c.automatic == automatic && !c.reason.empty();
+        };
+
+        check(is(choosePresenter(PresenterRequest::GDI, BackendKind::DIB, none), true, PresenterKind::GDI, false)
+            && is(choosePresenter(PresenterRequest::GDI, BackendKind::DIB, d3d11), true, PresenterKind::GDI, false),
+            "prezenter: vyslovne GDI pobezi vzdy, i kdyz je D3D11 dostupne");
+        check(is(choosePresenter(PresenterRequest::D3D11, BackendKind::DIB, d3d11), true, PresenterKind::D3D11, false),
+            "prezenter: vyslovne D3D11 pobezi, kdyz je dostupne");
+        const PresenterChoice missing = choosePresenter(PresenterRequest::D3D11, BackendKind::DIB, none);
+        check(!missing.ok && missing.reason.find("zadny adapter") != std::string::npos,
+            "prezenter: vyslovne D3D11, ktere nejde, je chyba s duvodem - zadny tichy prechod na GDI");
+        check(is(choosePresenter(PresenterRequest::Auto, BackendKind::DIB, d3d11), true, PresenterKind::D3D11, true),
+            "prezenter: auto vybere D3D11, kdyz je dostupne");
+        const PresenterChoice fallback = choosePresenter(PresenterRequest::Auto, BackendKind::DIB, none);
+        check(is(fallback, true, PresenterKind::GDI, true) && fallback.reason.find("zadny adapter") != std::string::npos,
+            "prezenter: auto bez D3D11 vybere GDI, oznaci ho jako automaticky a rekne proc");
+
+        check(is(choosePresenter(PresenterRequest::Auto, BackendKind::D3D12, d3d11), true, PresenterKind::D3D12, true)
+            && is(choosePresenter(PresenterRequest::D3D12, BackendKind::D3D12, none), true, PresenterKind::D3D12, false),
+            "prezenter: backend D3D12 ma prezenter D3D12, i kdyz D3D11 jde nebo ne");
+        check(is(choosePresenter(PresenterRequest::GDI, BackendKind::D3D12, d3d11), true, PresenterKind::GDI, false),
+            "prezenter: vyslovne GDI jde i s backendem D3D12");
+        check(is(choosePresenter(PresenterRequest::D3D11, BackendKind::D3D12, d3d11), false, PresenterKind::D3D11, false),
+            "prezenter: D3D11 s backendem D3D12 je chyba, zadna ticha zamena");
+        bool refused = true;
+        for (const BackendKind other : { BackendKind::DIB, BackendKind::CUDA, BackendKind::OpenGL })
+            refused = refused && !choosePresenter(PresenterRequest::D3D12, other, d3d11).ok
+                && choosePresenter(PresenterRequest::Auto, other, d3d11).kind == PresenterKind::D3D11;
+        check(refused, "prezenter: D3D12 s jinym backendem je chyba a auto ho nevybere");
+
+        using GLibpp::Host::parsePresenterRequest;
+        check(parsePresenterRequest("auto") == PresenterRequest::Auto && parsePresenterRequest("GDI") == PresenterRequest::GDI
+            && parsePresenterRequest("D3d11") == PresenterRequest::D3D11
+            && parsePresenterRequest("D3D12") == PresenterRequest::D3D12,
+            "prezenter: auto / gdi / d3d11 / d3d12 bez ohledu na velikost pismen");
+        check(!parsePresenterRequest("d3d13") && !parsePresenterRequest("") && !parsePresenterRequest("gdi "),
+            "prezenter: neznama hodnota se neprecte");
+
+        check(std::string(GLibpp::Host::presenterName(PresenterKind::GDI)) == GLibpp::Platform::PresenterGDI::kName
+            && std::string(GLibpp::Host::presenterName(PresenterKind::D3D11)) == GLibpp::Platform::PresenterD3D11::kName
+            && std::string(GLibpp::Host::presenterName(PresenterKind::D3D12)) == GLibpp::Platform::PresenterD3D12::kName,
+            "prezenter: jmeno souhlasi s Presenter::kName");
+    }
+
+    // ---- prepinace hostitele na prikazove radce (HostOptions.h) ----
+    void testHostOptions()
+    {
+        using GLibpp::Host::BackendRequest;
+        using GLibpp::Host::PresenterRequest;
+        using GLibpp::Host::applyHostOption;
+
+        BackendRequest backend = BackendRequest::Auto;
+        PresenterRequest presenter = PresenterRequest::Auto;
+        check(applyHostOption("--backend", "dib", backend, presenter)
+            && backend == BackendRequest::DIB && presenter == PresenterRequest::Auto,
+            "prepinace: --backend zapise backend a prezenter necha");
+        check(applyHostOption("--present", "gdi", backend, presenter)
+            && presenter == PresenterRequest::GDI && backend == BackendRequest::DIB,
+            "prepinace: --present zapise prezenter a backend necha");
+        check(!applyHostOption("--rate", "100", backend, presenter)
+            && backend == BackendRequest::DIB && presenter == PresenterRequest::GDI,
+            "prepinace: cizi prepinac nepatri hostiteli a nic nezmeni");
+
+        auto throws = [&](const char* name, const char* value) {
+            try { applyHostOption(name, value, backend, presenter); } catch (const std::runtime_error&) { return true; }
+            return false;
+        };
+        check(throws("--backend", "gl") && throws("--present", "vulkan")
+            && backend == BackendRequest::DIB && presenter == PresenterRequest::GDI,
+            "prepinace: neplatna hodnota je chyba a nic nezmeni");
+    }
 }
 
 namespace GLibppTests {
@@ -986,6 +1079,10 @@ namespace GLibppTests {
 
         section("Host: volba backendu");
         testBackendChoice();
+
+        section("Host: volba prezenteru");
+        testPresenterChoice();
+        testHostOptions();
 
         section("Host: vyber obrazovky");
         testSelectMonitor();

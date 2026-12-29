@@ -39,8 +39,9 @@ namespace GLibpp::Render {
     //    normaly u ShaderSmoothLambert - ostatni shadery za ne neplati
     //  - dalsi uniformy (cas, dalsi svetla, textury): pridani pole do ShaderUniforms
     //    je nerozbijeci zmena - struct uz tece do setup i shade
-    //  - discard/alpha test: navratovy typ shade() -> maly struct {color, discard}
-    //    (pozor pak na early-z: hloubka se dnes zapisuje pred shade)
+    //  - zahozeni pixelu (alfa test) resi obal AlphaTested<Shader> (AlphaTested.h):
+    //    shade() zustava, shader navic ma covers(), na ktere se rasterizer zepta
+    //    PRED zapisem hloubky (hloubka se zapisuje pred shade - early-z)
 
     // Per-draw konstanty spolecne vsem shaderum (obdoba GPU uniformu) - plni je
     // backend ze stavu kresleni, shader je NEVLASTNI (zustava bezstavovy kod).
@@ -205,7 +206,21 @@ namespace GLibpp::Render {
         // vrchol ji nema; nullptr = mesh je nema nebo je shader nechce
         // (Assets::usesVertexNormals). Plati jen po dobu setup().
         const float* normals = nullptr;
+
+        // Barvy vrcholu 0, 1, 2 jako RGBA 0..1 (12 floatu za sebou); nullptr =
+        // mesh je nema nebo je shader nechce (Assets::usesVertexColors). Plati
+        // jen po dobu setup().
+        const float* colors = nullptr;
     };
+
+    // ARGB -> RGBA 0..1 do out[0..3] (barvy vrcholu pro TriangleInput::colors)
+    GLIB_HD void unpackVertexColor(uint32_t argb, float* out) noexcept
+    {
+        out[0] = float((argb >> 16) & 0xFFu) * (1.0f / 255.0f);
+        out[1] = float((argb >> 8) & 0xFFu) * (1.0f / 255.0f);
+        out[2] = float(argb & 0xFFu) * (1.0f / 255.0f);
+        out[3] = float(argb >> 24) * (1.0f / 255.0f);
+    }
 
     // per-pixel vstup
     struct PixelInput {

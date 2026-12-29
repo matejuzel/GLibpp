@@ -2,8 +2,17 @@
 
 Prevede jeden nebo vic OBJ s materialy (MTL, map_Kd) na slozku, kterou cte
 Svet.exe:
-  scena.txt          radky "mesh <soubor.glmesh> <textura | ->" a
+  scena.txt          radky "mesh <soubor.glmesh> <textura | ->",
                      "bounds minx miny minz maxx maxy maxz" (metry, osy enginu)
+                     "meshblend <soubor.glmesh> <textura>" pro kusy s pruhlednym
+                     michanim (material s "d" < 1 v MTL; Funkce-34) - az za
+                     ostatnimi, v poradi prvniho vyskytu (na poradi vrstev zalezi),
+                     "range <metry> <textura>" pro textury s dosahem zobrazeni
+                     (material s nestandardnim "range <metry>" v MTL - trava;
+                     jejich kusy maji bunku nejvys tretinu dosahu),
+                     a "alpha <textura>" pro textury s alfa testem (material
+                     s map_d v MTL: listi, trava, ploty - Funkce-32); rozhoduje
+                     alfa kanal textury z map_Kd, obsah map_d se necte
   kus_<n>.glmesh     sit jednoho kusu: trojuhelniky jedne textury v jedne
                      bunce mrizky (--bunka metru) - engine pak odrezava kusy
                      mimo pohled (Funkce-16) a kresli je po texturach
@@ -28,9 +37,17 @@ import sys
 import time
 
 
+ALPHA = set()   # absolutni cesty textur, jejichz material ma map_d (alfa test)
+BLEND = set()   # jmena materialu s d < 1 (pruhledne michani)
+RANGE = {}      # absolutni cesta textury -> dosah zobrazeni v metrech (MTL "range")
+
+
 def read_mtl(path):
-    """material -> absolutni cesta textury (map_Kd) nebo None"""
+    """material -> absolutni cesta textury (map_Kd) nebo None; textury materialu
+    s map_d (pruhlednost) pridava do ALPHA"""
     textures = {}
+    alpha = set()
+    ranges = {}
     current = None
     base = os.path.dirname(os.path.abspath(path))
     with open(path, encoding='utf-8', errors='replace') as f:
@@ -43,17 +60,33 @@ def read_mtl(path):
                 textures.setdefault(current, None)
             elif parts[0] == 'map_Kd' and len(parts) > 1 and current is not None:
                 textures[current] = os.path.normpath(os.path.join(base, parts[1].strip()))
+            elif parts[0] == 'map_d' and current is not None:
+                alpha.add(current)
+            elif parts[0] == 'range' and current is not None and len(parts) > 1:
+                try: ranges[current] = float(parts[1])
+                except ValueError: pass
+            elif parts[0] == 'd' and current is not None and len(parts) > 1:
+                try:
+                    if float(parts[1]) < 1.0: BLEND.add(current)
+                except ValueError:
+                    pass
+    ALPHA.update(textures[m] for m in alpha if textures.get(m))
+    RANGE.update((textures[m], r) for m, r in ranges.items() if textures.get(m))
     return textures
 
 
 class Chunk:
-    __slots__ = ('texture', 'remap', 'positions', 'uvs', 'indices')
+    __slots__ = ('texture', 'blend', 'order', 'remap', 'positions', 'uvs', 'colors', 'colored', 'indices')
 
-    def __init__(self, texture):
+    def __init__(self, texture, blend, order):
         self.texture = texture
+        self.blend = blend     # pruhledne michani (material s d < 1)
+        self.order = order     # poradi prvniho vyskytu (pruhledne kusy se kresli v nem)
         self.remap = {}        # (vi, ti) -> index v kusu
         self.positions = []    # x, y, z ploche
         self.uvs = []          # u, v ploche
+        self.colors = []       # ARGB na vrchol (jen kdyz colored)
+        self.colored = False
         self.indices = []
 
 
@@ -70,9 +103,11 @@ def convert(out_dir, inputs, scale, flip_z, cell):
 
     for obj in inputs:
         positions = []   # prevedene (x, y, z)
+        colors = []      # ARGB vrcholu, None = bez barvy ("v x y z r g b [a]", 0..1)
         uvs = []         # (u, v_engine)
         materials = {}
         texture = None
+        blend = False
         obj_dir = os.path.dirname(os.path.abspath(obj))
         with open(obj, encoding='utf-8', errors='replace') as f:
             for line in f:
@@ -80,9 +115,15 @@ def convert(out_dir, inputs, scale, flip_z, cell):
                     continue
                 tag, _, rest = line.partition(' ')
                 if tag == 'v':
-                    x, y, z = rest.split()[:3]
+                    vals = rest.split()
+                    x, y, z = vals[:3]
                     p = (float(x) * scale, float(y) * scale, float(z) * scale * zs)
                     positions.append(p)
+                    if len(vals) >= 6:
+                        c = [min(255, max(0, int(float(t) * 255.0 + 0.5))) for t in vals[3:7]] + [255]
+                        colors.append((c[3] << 24) | (c[0] << 16) | (c[1] << 8) | c[2])
+                    else:
+                        colors.append(None)
                     for i in range(3):
                         if p[i] < bmin[i]: bmin[i] = p[i]
                         if p[i] > bmax[i]: bmax[i] = p[i]
@@ -93,6 +134,7 @@ def convert(out_dir, inputs, scale, flip_z, cell):
                     materials.update(read_mtl(os.path.join(obj_dir, rest.strip())))
                 elif tag == 'usemtl':
                     texture = materials.get(rest.strip())
+                    blend = rest.strip() in BLEND
                 elif tag == 'f':
                     corners = []
                     for c in rest.split():
@@ -108,38 +150,56 @@ def convert(out_dir, inputs, scale, flip_z, cell):
                         tri = (corners[0], corners[k], corners[k + 1])
                         cx = sum(positions[c[0]][0] for c in tri) / 3.0
                         cz = sum(positions[c[0]][2] for c in tri) / 3.0
-                        key = (texture, math.floor(cx / cell), math.floor(cz / cell))
+                        c = min(cell, RANGE[texture] / 3.0) if texture in RANGE else cell
+                        key = (texture, blend, math.floor(cx / c), math.floor(cz / c))
                         ch = chunks.get(key)
                         if ch is None:
-                            ch = chunks[key] = Chunk(texture)
+                            ch = chunks[key] = Chunk(texture, blend, len(chunks))
                         for c in tri:
                             idx = ch.remap.get(c)
                             if idx is None:
                                 idx = ch.remap[c] = len(ch.positions) // 3
                                 ch.positions.extend(positions[c[0]])
                                 ch.uvs.extend(uvs[c[1]] if c[1] >= 0 else (0.0, 0.0))
+                                col = colors[c[0]]
+                                ch.colors.append(0xFFFFFFFF if col is None else col)
+                                ch.colored = ch.colored or col is not None
                             ch.indices.append(idx)
                         total_tris += 1
         print(f'{obj}: nacteno ({time.time() - t0:.0f} s, {total_tris} trojuhelniku celkem)')
 
     os.makedirs(out_dir)
     lines = []
-    # po texturach, aby prohlizec menil texturu co nejmene
-    ordered = sorted(chunks.items(), key=lambda kv: (kv[0][0] or '', kv[0][1], kv[0][2]))
+    # nepruhledne po texturach (prohlizec meni texturu co nejmene), pruhledne
+    # az za nimi v poradi prvniho vyskytu (vrstvy se michaji v poradi)
+    # (vrstva = textura, poradi vrstev podle jejiho prvniho vyskytu; uvnitr
+    # vrstvy po bunkach, aby sly kusy jedne vrstvy po sobe - jedna davka)
+    first = {}
+    for ch in chunks.values():
+        if ch.blend: first[ch.texture] = min(first.get(ch.texture, ch.order), ch.order)
+    ordered = sorted(chunks.items(), key=lambda kv: (1, first[kv[1].texture], kv[0][2], kv[0][3]) if kv[1].blend
+                     else (0, kv[0][0] or '', kv[1].colored, kv[0][2], kv[0][3]))   # s barvami jiny shader: po sobe
     for n, (key, ch) in enumerate(ordered):
         name = f'kus_{n}.glmesh'
         v = len(ch.positions) // 3
         with open(os.path.join(out_dir, name), 'wb') as f:
             f.write(b'GLMESH\0\0')
-            f.write(struct.pack('<IIII', 1, 1, v, len(ch.indices)))
+            f.write(struct.pack('<IIII', 1, 1 | (2 if ch.colored else 0), v, len(ch.indices)))
             f.write(struct.pack(f'<{len(ch.positions)}f', *ch.positions))
             f.write(struct.pack(f'<{len(ch.uvs)}f', *ch.uvs))
+            if ch.colored:
+                f.write(struct.pack(f'<{len(ch.colors)}I', *ch.colors))
             f.write(struct.pack(f'<{len(ch.indices)}I', *ch.indices))
         tex = os.path.relpath(ch.texture, out_dir).replace('\\', '/') if ch.texture else '-'
-        lines.append(f'mesh {name} {tex}')
+        lines.append(f'{"meshblend" if ch.blend else "mesh"} {name} {tex}')
     with open(os.path.join(out_dir, 'scena.txt'), 'w', encoding='utf-8') as f:
         f.write('# pripravil Examples/Svet/tools/priprav_svet.py: ' + ' '.join(os.path.basename(i) for i in inputs) + '\n')
         f.write('bounds ' + ' '.join(f'{x:.3f}' for x in bmin + bmax) + '\n')
+        used = {ch.texture for ch in chunks.values() if ch.texture}
+        for t in sorted(ALPHA & used):   # pred radky mesh: prohlizec je potrebuje pri registraci materialu
+            f.write('alpha ' + os.path.relpath(t, out_dir).replace('\\', '/') + '\n')
+        for t in sorted(set(RANGE) & used):
+            f.write(f'range {RANGE[t]:g} ' + os.path.relpath(t, out_dir).replace('\\', '/') + '\n')
         f.write('\n'.join(lines) + '\n')
     print(f'{out_dir}: {len(ordered)} kusu, {total_tris} trojuhelniku, '
           f'rozsah {bmax[0] - bmin[0]:.0f} x {bmax[1] - bmin[1]:.0f} x {bmax[2] - bmin[2]:.0f} m ({time.time() - t0:.0f} s)')

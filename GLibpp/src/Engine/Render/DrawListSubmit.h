@@ -1,5 +1,6 @@
 ﻿#pragma once
 
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <iterator>
@@ -363,6 +364,23 @@ namespace GLibpp::Render {
                         visible[c] = visible[c] || !cells.outsideWorld(set.cells[c]);
                 }
 
+                // dosah zobrazeni (Material::maxDistance): vzdalenost stredu
+                // obalky od kamery v prostoru kamery, mene polomer obalky
+                const Mtx4 view = drawingState.getModelView(Mtx4::Identity());
+                auto beyond = [&view](const Mtx4& model, const Geometry::MeshBounds& b, float maxDistance) {
+                    if (!(maxDistance > 0.0f) || !b.bounded) return false;
+                    const Vec4 center = view * (model * Vec4((b.min.x + b.max.x) * 0.5f, (b.min.y + b.max.y) * 0.5f,
+                                                             (b.min.z + b.max.z) * 0.5f, 1.0f));
+                    const float hx = (b.max.x - b.min.x) * 0.5f, hy = (b.max.y - b.min.y) * 0.5f, hz = (b.max.z - b.min.z) * 0.5f;
+                    float scale = 0.0f;   // nejvetsi meritko modelu (delka sloupce 3x3)
+                    for (int c = 0; c < 3; ++c) {
+                        const float l = model.at(0, c) * model.at(0, c) + model.at(1, c) * model.at(1, c) + model.at(2, c) * model.at(2, c);
+                        if (l > scale) scale = l;
+                    }
+                    const float reach = maxDistance + std::sqrt((hx * hx + hy * hy + hz * hz) * scale);
+                    return center.x * center.x + center.y * center.y + center.z * center.z > reach * reach;
+                };
+
                 const bool ownArena = state.staticArenaCapacity > batchArenaCapacity;
                 MeshDrawItem* const arena = ownArena ? state.staticArena.get() : batchArena;
                 const size_t arenaCapacity = ownArena ? state.staticArenaCapacity : batchArenaCapacity;
@@ -388,13 +406,24 @@ namespace GLibpp::Render {
                         const Assets::StaticSet::Item* item = set.items.data() + parts[p].first;
                         for (const Assets::StaticSet::Item* const end = item + parts[p].count; item != end; ++item)
                         {
-                            if (culling.outside(item->model, bounds)) continue;
+                            if (culling.outside(item->model, bounds) || beyond(item->model, bounds, material.maxDistance)) continue;
                             if (single) { backend.drawMesh(drawingState, run.mesh, item->model, item->color, material.wireframe); continue; }
                             if (count == arenaCapacity) { sendBatch(run.mesh, arena, count); count = 0; }
                             arena[count++] = { item->model, item->color };
                         }
                     }
                     sendBatch(run.mesh, arena, count);
+                }
+
+                // pruhledne polozky az po vsech ostatnich, v poradi registrace, kazda sama
+                for (const Assets::StaticSet::BlendedItem& item : set.blended)
+                {
+                    const Assets::Material& material = resources.materialGet(item.material);
+                    const Geometry::MeshBounds& itemBounds = resources.meshBounds(item.mesh);
+                    if (Culling(drawingState, *material.vertexShader).outside(item.model, itemBounds)
+                        || beyond(item.model, itemBounds, material.maxDistance)) continue;
+                    bindMaterial(material);
+                    backend.drawMesh(drawingState, item.mesh, item.model, item.color, material.wireframe);
                 }
             }
 
@@ -427,6 +456,8 @@ namespace GLibpp::Render {
 
                 drawingState.fragmentShader = material.shader;
                 drawingState.vertexShader = material.vertexShader;
+                drawingState.alphaTest = material.alphaTest;
+                drawingState.blend = material.blend;
                 drawingState.texture = t;
                 drawingState.textureTint = debugTint ? resources.textureDebugTint(t) : 0xFFFFFFFFu;
             }

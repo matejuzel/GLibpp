@@ -39,9 +39,7 @@ Skript nepotřebuje žádné moduly ani instalace — jen `Get-CimInstance` a pr
 | `LAPTOP-5825U` | Ryzen 7 5825U (8C/16T) | Radeon iGPU **gfx90c** (Vega 8, 8 CU) | ❌ | 2560×1440 @ **60 Hz** | každodenní vývoj, **měřicí baseline** |
 | `DESKTOP-9700X` | Ryzen 7 9700X | **RTX 5070 Ti** 16GB, 64 GB DDR5 | ✅ | 2560×1080 @ **199 Hz** | jediný stroj pro CUDA backend |
 
-`LAPTOP-5825U` je ověřený (2026-08-31). `DESKTOP-9700X` je ověřený **částečně**: HW a práh pochází z naměřené tabulky ve `verifier-gui/SKILL.md` (2026-08-08), ale jeho `COMPUTERNAME` zatím neznáme.
-
-**Při prvním běhu na desktopu:** doplň `COMPUTERNAME` do pole `verified` v tabulce `$machines`.
+`LAPTOP-5825U` je ověřený (2026-08-31), `DESKTOP-9700X` (`COMPUTERNAME` STOLAK) 2026-12-23. Práh 90 pro desktop pochází z měření 2026-08-08; 2026-12-23 měly demo a příklady na CUDA 1% Low 176–191, takže práh je volný – zvednout ho až po vyřešení pravidelných dlouhých snímků Tater (Chyba-28).
 
 ### Práh `-MinLow` neroste s refresh rate linearně
 

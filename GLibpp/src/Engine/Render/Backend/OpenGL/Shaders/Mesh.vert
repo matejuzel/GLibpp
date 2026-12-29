@@ -6,11 +6,13 @@
 
 layout(std430, binding = 2) readonly buffer Uvs { vec2 uvs[]; };
 layout(std430, binding = 3) readonly buffer Normals { float normals[]; };
+layout(std430, binding = 5) readonly buffer Colors { uint colors[]; };   // ARGB
 
 flat out vec4 vColor;
 flat out float vIntensity;   // ploche osvetleni
 out vec3 vNormal;            // jen SmoothLambert; delka neni jednotkova
 out vec2 vUv;
+out vec4 vTint;              // barva vrcholu 0..1 (TexturedLitColored)
 invariant gl_Position;
 
 // transformNormal (VertexShader.h): matice kofaktoru; nulova = vrchol normalu nema
@@ -57,6 +59,8 @@ void main()
         vec3 own = normalAt(id);
         if (own != vec3(0.0)) vNormal = own;
     }
+
+    vTint = shaderId() == kTexturedLitColored && u[5].w != 0.0 ? unpackUnorm4x8(colors[indices[id]]).bgra : vec4(1.0);
 
     // jedno misto v kodu pro vsechny rohy: sousedni trojuhelniky dostanou
     // tentyz vrchol na bit a nevznikne prasklina

@@ -147,7 +147,11 @@ $renderer = "GLibpp\src\Engine\Render\Renderer.h"
 $backendChoice = "GLibpp\src\Engine\Host\BackendChoice.h"
 $appConfig = "Examples\Auto\src\AppConfig.h"
 $rasterizer = "GLibpp\src\Engine\Render\Backend\DIB\RasterizerDIB.h"
+$alphaTested = "GLibpp\src\Engine\Render\Backend\Common\Shaders\AlphaTested.h"
 $presenterGdi = "GLibpp\src\Platform\Win32\Window\PresenterGDI.h"
+$presentPacing = "GLibpp\src\Platform\Win32\Window\PresentPacing.h"
+$presenterChoice = "GLibpp\src\Engine\Host\PresenterChoice.h"
+$hostOptions = "GLibpp\src\Engine\Host\HostOptions.h"
 $geometryDib = "GLibpp\src\Engine\Render\Backend\DIB\GeometryPipelineDIB.h"
 $targetDib = "GLibpp\src\Engine\Render\Backend\DIB\RenderTargetDIB.h"
 $residencyDib = "GLibpp\src\Engine\Render\Backend\DIB\ResidencyDIB.h"
@@ -283,8 +287,8 @@ $mutations = @(
            New = 'visible[c] || cells.outsideWorld(set.cells[c]);' }) },
 
     @{ Name = "sada: objekty viditelne bunky se neorezavaji"; File = $submit; Edits = @(
-        @{ Old = 'if (culling.outside(item->model, bounds)) continue;'
-           New = '' }) },
+        @{ Old = 'if (culling.outside(item->model, bounds) || beyond('
+           New = 'if (beyond(' }) },
 
     @{ Name = "sada: usek kresli materialem predchoziho"; File = $submit; Edits = @(
         @{ Old = 'bindMaterial(material);
@@ -873,6 +877,101 @@ $mutations = @(
 
     # ---- backend DIB: cela cesta mesh -> pixely (test_backend.cpp) ----
 
+    # ---- alfa test, barvy vrcholu a michani na karte (Funkce-32 az Funkce-34) ----
+    @{ Name = "material opengl: alfa test se nezepta"; File = $glslMeshFragment; Edits = @(
+        @{ Old = 'if (u[4].z != 0.0 && u[5].z != 0.0 && nearestTexel().a < 128) discard;'
+           New = '' }) },
+
+    @{ Name = "material opengl: po michani zustane zapis hloubky vypnuty"; File = $geometryGl; Edits = @(
+        @{ Old = 'api.DepthMask(1);'
+           New = '' }) },
+
+    @{ Name = "material opengl: michani zapise hloubku"; File = $geometryGl; Edits = @(
+        @{ Old = 'api.DepthMask(0);'
+           New = '' }) },
+
+    @{ Name = "material opengl: michani bez rovnosti hloubky"; File = $geometryGl; Edits = @(
+        @{ Old = 'api.DepthFunc(gl::kLessOrEqual);'
+           New = '' }) },
+
+    @{ Name = "material opengl: barva vrcholu se nepouzije"; File = $glslMeshFragment; Edits = @(
+        @{ Old = ': tinted(ivec4(lit, texel.a));'
+           New = ': ivec4(lit, texel.a);' }) },
+
+    @{ Name = "material d3d12: alfa test se nezepta"; File = $hlslMeshPixel; Edits = @(
+        @{ Old = 'if (u[4].z != 0.0 && u[5].z != 0.0 && nearestTexel(v.uv).a < 128) discard;'
+           New = '' }) },
+
+    @{ Name = "material d3d12: michani zapise hloubku"; File = $geometryD3D12; Edits = @(
+        @{ Old = 'mode.blend ? D3D12_DEPTH_WRITE_MASK_ZERO : D3D12_DEPTH_WRITE_MASK_ALL'
+           New = 'D3D12_DEPTH_WRITE_MASK_ALL' }) },
+
+    @{ Name = "material d3d12: michani bez rovnosti hloubky"; File = $geometryD3D12; Edits = @(
+        @{ Old = 'mode.blend ? D3D12_COMPARISON_FUNC_LESS_EQUAL : D3D12_COMPARISON_FUNC_LESS'
+           New = 'D3D12_COMPARISON_FUNC_LESS' }) },
+
+    @{ Name = "material d3d12: michani bez hloubky se nemicha"; File = $geometryD3D12; Edits = @(
+        @{ Old = '(depth ? pipelines->blended : pipelines->blendedNoDepth)'
+           New = '(depth ? pipelines->blended : pipelines->filledNoDepth)' }) },
+
+    @{ Name = "material karta: alfa test se do konstant nedostane"; File = $drawConstants; Edits = @(
+        @{ Old = 'drawingState.alphaTest && !drawingState.blend && !wired ? 1.0f : 0.0f'
+           New = '0.0f' }) },
+
+    @{ Name = "material karta: alfa test i pri michani"; File = $drawConstants; Edits = @(
+        @{ Old = 'drawingState.alphaTest && !drawingState.blend && !wired ? 1.0f : 0.0f'
+           New = 'drawingState.alphaTest && !wired ? 1.0f : 0.0f' }) },
+
+    @{ Name = "material opengl: michani zustane zapnute"; File = $geometryGl; Edits = @(
+        @{ Old = 'api.Disable(gl::kBlend);'
+           New = '' }) },
+
+    @{ Name = "material opengl: po michani plati dal rovnost hloubky"; File = $geometryGl; Edits = @(
+        @{ Old = 'api.DepthFunc(gl::kLess);
+                api.DepthMask(1);'
+           New = 'api.DepthMask(1);' }) },
+
+    @{ Name = "sada: pruhledna polozka se kresli mezi ostatnimi"; File = $staticSet; Edits = @(
+        @{ Old = 'if (isBlended(in.material)) {'
+           New = 'if (false && isBlended(in.material)) {' }) },
+
+    @{ Name = "sada: pruhledne polozky v opacnem poradi"; File = $staticSet; Edits = @(
+        @{ Old = 'set.blended.push_back(BlendedItem{'
+           New = 'set.blended.insert(set.blended.begin(), BlendedItem{' }) },
+
+    # ---- alfa test (Material::alphaTest, AlphaTested.h; Funkce-32) ----
+    @{ Name = "alfa test: prehrani neprenese priznak z materialu"; File = $submit; Edits = @(
+        @{ Old = '                drawingState.alphaTest = material.alphaTest;'
+           New = '' }) },
+
+    @{ Name = "alfa test: rasterizer DIB se pokryti nezepta"; File = $rasterizer; Edits = @(
+        @{ Old = '                            else if (z < depthRow[x] && Shader::covers(pxIn, uniforms)) {'
+           New = '                            else if (z < depthRow[x]) {' }) },
+
+    @{ Name = "alfa test: DIB vybere tabulku bez alfa testu"; File = $rasterizer; Edits = @(
+        @{ Old = '            if (alphaTest) return fogged ? dispatch<FoggedAlphaTested>(id) : dispatch<AlphaTested>(id);'
+           New = '' }) },
+
+    @{ Name = "alfa test: prah obracene"; File = $alphaTested; Edits = @(
+        @{ Old = 'return (level0[size_t(y) * uni.textureWidth + x] >> 24) >= kAlphaTestThreshold;'
+           New = 'return (level0[size_t(y) * uni.textureWidth + x] >> 24) < kAlphaTestThreshold;' }) },
+
+    @{ Name = "alfa test: zahozeny pixel zapise hloubku"; File = $rasterizer; Edits = @(
+        @{ Old = '                            else if (z < depthRow[x] && Shader::covers(pxIn, uniforms)) {'
+           New = '                            else if (z < depthRow[x] && ((depthRow[x] = z), Shader::covers(pxIn, uniforms))) {' }) },
+
+    @{ Name = "alfa test: s mlhou se alfa test ztrati"; File = $rasterizer; Edits = @(
+        @{ Old = 'if (alphaTest) return fogged ? dispatch<FoggedAlphaTested>(id) : dispatch<AlphaTested>(id);'
+           New = 'if (alphaTest) return fogged ? dispatch<Fogged>(id) : dispatch<AlphaTested>(id);' }) },
+
+    @{ Name = "alfa test: s alfa testem se mlha ztrati"; File = $rasterizer; Edits = @(
+        @{ Old = 'if (alphaTest) return fogged ? dispatch<FoggedAlphaTested>(id) : dispatch<AlphaTested>(id);'
+           New = 'if (alphaTest) return fogged ? dispatch<AlphaTested>(id) : dispatch<AlphaTested>(id);' }) },
+
+    @{ Name = "alfa test: bez textury se nekresli nic"; File = $alphaTested; Edits = @(
+        @{ Old = '            return true;'
+           New = '            return false;' }) },
+
     @{ Name = "backend: plocha normala ma obracenou slozku Z"; File = $vertexNormal; Edits = @(
         @{ Old = 'abX * acY - abY * acX };'
            New = 'abY * acX - abX * acY };' }) },
@@ -1015,12 +1114,91 @@ $mutations = @(
         @{ Old = '                backendInvalid = std::string(val);'
            New = '' }) },
 
-    @{ Name = "backend: --backend konfiguraci neprebije"; File = $appConfig; Edits = @(
-        @{ Old = '            backend = *request;
-            backendInvalid.clear();
-        }'
-           New = '            (void)request;
-        }' }) },
+    @{ Name = "backend: --backend neplatnou hodnotu z ini neprebije"; File = $appConfig; Edits = @(
+        @{ Old = '            if (name == "--backend") backendInvalid.clear();'
+           New = '' }) },
+
+    # ---- prezenter: volba pri startu, prepinace, konfigurace dema (Present-2) ----
+    @{ Name = "prezenter: vyslovne D3D11 bez D3D11 tise prejde na GDI"; File = $presenterChoice; Edits = @(
+        @{ Old = 'return { false, PresenterKind::D3D11, false, "pozadovany prezenter D3D11 nejde spustit: " + d3d11Missing };'
+           New = 'return { true, PresenterKind::GDI, false, "nahradni GDI" };' }) },
+
+    @{ Name = "prezenter: auto se neoznaci jako automaticky"; File = $presenterChoice; Edits = @(
+        @{ Old = 'return { true, PresenterKind::GDI, true, "auto: GDI, protoze " + d3d11Missing };'
+           New = 'return { true, PresenterKind::GDI, false, "auto: GDI, protoze " + d3d11Missing };' }) },
+
+    @{ Name = "prezenter: auto vybere GDI, i kdyz je D3D11 dostupne"; File = $presenterChoice; Edits = @(
+        @{ Old = 'if (available.d3d11) return { true, PresenterKind::D3D11, true, "auto: D3D11 je dostupne" };'
+           New = '' }) },
+
+    @{ Name = "prezenter: D3D12 projde s kazdym backendem"; File = $presenterChoice; Edits = @(
+        @{ Old = 'if (backend != BackendKind::D3D12 && request == PresenterRequest::D3D12)'
+           New = 'if (false)' }) },
+    @{ Name = "prezenter: backend D3D12 dostane D3D11"; File = $presenterChoice; Edits = @(
+        @{ Old = 'if (backend == BackendKind::D3D12 && request == PresenterRequest::Auto)'
+           New = 'if (false)' }) },
+    @{ Name = "prezenter: D3D11 s backendem D3D12 projde"; File = $presenterChoice; Edits = @(
+        @{ Old = 'if (backend == BackendKind::D3D12 && request == PresenterRequest::D3D11)'
+           New = 'if (false)' }) },
+    @{ Name = "d3d12: snimek na karte se vyda i pro texturu"; File = $backendD3D12; Edits = @(
+        @{ Old = 'if (!color || color->isDepth() || color->isShaderResource()) return {};'
+           New = 'if (!color || color->isDepth()) return {};' }) },
+    @{ Name = "d3d12: snimek na karte se nepreda karte"; File = $backendD3D12; Edits = @(
+        @{ Old = 'if (const HRESULT result = submitAndWait(); FAILED(result)) [[unlikely]]'
+           New = 'if (const HRESULT result = S_OK; FAILED(result)) [[unlikely]]' }) },
+
+    @{ Name = "prezenter: hodnota jen malymi pismeny"; File = $presenterChoice; Edits = @(
+        @{ Old = "for (char& c : lower) if (c >= 'A' && c <= 'Z') c = char(c - 'A' + 'a');"
+           New = '' }) },
+
+    @{ Name = "prezenter: jmeno nesouhlasi s Presenter::kName"; File = $presenterChoice; Edits = @(
+        @{ Old = 'case PresenterKind::D3D11: return "D3D11";'
+           New = 'case PresenterKind::D3D11: return "DX11";' }) },
+
+    @{ Name = "prepinace: --present prezenter nezapise"; File = $hostOptions; Edits = @(
+        @{ Old = '            presenter = *parsed;'
+           New = '            (void)parsed;' }) },
+
+    @{ Name = "prepinace: cizi prepinac se cte jako --backend"; File = $hostOptions; Edits = @(
+        @{ Old = '        if (name == "--backend") {'
+           New = '        if (name != "--present") {' }) },
+
+    @{ Name = "present: neplatna hodnota v ini tise plati jako auto"; File = $appConfig; Edits = @(
+        @{ Old = '                presentInvalid = std::string(val);'
+           New = '' }) },
+
+    @{ Name = "present: --present neplatnou hodnotu z ini neprebije"; File = $appConfig; Edits = @(
+        @{ Old = '            else presentInvalid.clear();'
+           New = '' }) },
+
+    # ---- cekani na obrazovku v prezenterech Direct3D (PresentPacing) ----
+    @{ Name = "present: pocet obnoveni se nezapamatuje"; File = $presentPacing; Edits = @(
+        @{ Old = '            wanted = count;'
+           New = '            (void)count;' }) },
+
+    @{ Name = "present: vic obnoveni, nez Present umi, se mu preda"; File = $presentPacing; Edits = @(
+        @{ Old = 'return wanted <= kMaxSyncInterval ? wanted : 0u;'
+           New = 'return wanted;' }) },
+
+    @{ Name = "present: nejvyssi dovoleny pocet obnoveni se nepouzije"; File = $presentPacing; Edits = @(
+        @{ Old = 'return wanted <= kMaxSyncInterval ? wanted : 0u;'
+           New = 'return wanted < kMaxSyncInterval ? wanted : 0u;' }) },
+
+    @{ Name = "present: s vsync se obraz smi trhat"; File = $presentPacing; Edits = @(
+        @{ Old = 'return wanted == 0;'
+           New = 'return syncInterval() == 0;' }) },
+
+    @{ Name = "present: cekani z minuleho snimku plati dal"; File = $presentPacing; Edits = @(
+        @{ Old = '            waitedInShow = false;'
+           New = '' }) },
+
+    @{ Name = "present: druhy obraz snimku zapomene cekani prvniho"; File = $presentPacing; Edits = @(
+        @{ Old = 'waitedInShow = waitedInShow || waited;'
+           New = 'waitedInShow = waited;' }) },
+
+    @{ Name = "present: titulek bez jmena prezenteru"; File = $renderer; Edits = @(
+        @{ Old = '(presenterLabel.empty() ? std::string() : " \u00b7 " + std::string(presenterLabel))'
+           New = 'std::string()' }) },
 
     @{ Name = "statistika: titulek bez oddelovace tisicu"; File = $renderer; Edits = @(
         @{ Old = "if (i > 0 && (n - i) % 3 == 0 && o + 1 < cap) out[o++] = ' ';"
@@ -1573,8 +1751,10 @@ $mutations = @(
         @{ Old = 'api.ClipControl(gl::kUpperLeft'
            New = 'api.ClipControl(0x8CA1' }) },
     @{ Name = "opengl: vzdalenejsi vyhrava"; File = $geometryGl; Edits = @(
-        @{ Old = 'api.DepthFunc(gl::kLess);'
-           New = 'api.DepthFunc(0x0204);' }) },
+        @{ Old = 'gl::kNegativeOneToOne);
+                api.DepthFunc(gl::kLess);'
+           New = 'gl::kNegativeOneToOne);
+                api.DepthFunc(0x0204);' }) },
     @{ Name = "opengl: hloubka se netestuje"; File = $geometryGl; Edits = @(
         @{ Old = 'if (depth) api.Enable(gl::kDepthTest); else'
            New = 'if (!depth)' }) },
@@ -1668,7 +1848,7 @@ $mutations = @(
                 && d->descriptor.height == color.descriptor.height ? d : nullptr;'
            New = 'return d && d->isDepth() ? d : nullptr;' }) },
     @{ Name = "opengl: ovladac bez bufferu ve vertex shaderu projde"; File = $geometryGl; Edits = @(
-        @{ Old = 'if (vertexBuffers < 5) throw'
+        @{ Old = 'if (vertexBuffers < 6) throw'
            New = 'if (false) throw' }) },
     @{ Name = "opengl: mesh nahrany bez normal"; File = $meshGl; Edits = @(
         @{ Old = 'if (!mesh.normals.empty()) normals = upload(mesh.normals, maxBufferBytes, gl::kDynamicStorageBit);'
@@ -1725,11 +1905,11 @@ $mutations = @(
         @{ Old = '(lit * (ivec3(u[6].rgb) + 1)) >> 8'
            New = 'lit' }) },
     @{ Name = "opengl: bez textury neni barva instance"; File = $glslMeshFragment; Edits = @(
-        @{ Old = 'if (u[5].z == 0.0) return'
-           New = 'if (false) return' }) },
+        @{ Old = 'if (u[5].z == 0.0) {'
+           New = 'if (false) {' }) },
     @{ Name = "opengl: bez textury chybi svetlo"; File = $glslMeshFragment; Edits = @(
-        @{ Old = 'return id == kTexturedLit ? ivec4(vColor.rgb * vIntensity, base.a) : base;'
-           New = 'return base;' }) },
+        @{ Old = 'return id == kTexturedLit ? lit : id'
+           New = 'return id' }) },
     @{ Name = "karta: UvDebug podle targetu"; File = $drawConstants; Edits = @(
         @{ Old = 'set(u[5], 1.0f / float(area.width), 1.0f / float(area.height),'
            New = 'set(u[5], 1.0f / float(width), 1.0f / float(height),' }) },
@@ -1913,10 +2093,9 @@ $mutations = @(
         @{ Old = ' || descriptor.width > kMaxSide || descriptor.height > kMaxSide'
            New = '' }) },
     @{ Name = "d3d12: po povedenem snimku se dalsi porucha nehlasi"; File = $backendD3D12; Edits = @(
-        @{ Old = 'frameFailing = false;
-'
-           New = '
-' }) },
+        @{ Old = 'color->download->Unmap(0, &written);
+            frameFailing = false;'
+           New = 'color->download->Unmap(0, &written);' }) },
     @{ Name = "d3d12: neotevreny seznam se vydava za uspech"; File = $queueD3D12; Edits = @(
         @{ Old = 'HRESULT result = E_FAIL;'
            New = 'HRESULT result = S_OK;' }) },
@@ -1979,7 +2158,7 @@ $mutations = @(
         @{ Old = 'missingShaderReported = true;'
            New = '' }) },
     @{ Name = "d3d12: bez textury chybi svetlo"; File = $hlslMeshPixel; Edits = @(
-        @{ Old = 'return id == kTexturedLit ? int4(int3(v.color.rgb * v.intensity), base.a) : base;'
+        @{ Old = 'return id == kTexturedLit ? lit : base;'
            New = 'return base;' }) },
     @{ Name = "d3d12: mesh bez dat na karte"; File = $meshD3D12; Edits = @(
         @{ Old = 'list->CopyBufferRegion(buffer.Get(), 0, upload.Get(), 0, bytes);'
@@ -2030,8 +2209,8 @@ $mutations = @(
         @{ Old = 'views.gpu(texture)'
            New = 'views.gpu(ResourceViewsD3D12::kNone)' }) },
     @{ Name = "d3d12: textura se neopakuje"; File = $hlslMeshPixel; Edits = @(
-        @{ Old = 'frac(v.uv)'
-           New = 'saturate(v.uv)' }) },
+        @{ Old = 'frac(uv)'
+           New = 'saturate(uv)' }) },
     @{ Name = "d3d12: bilinearni shader vybira uroven"; File = $hlslMeshPixel; Edits = @(
         @{ Old = 'image.SampleLevel(level0, v.uv, 0.0)'
            New = 'image.SampleLevel(level0, v.uv, 1.0)' }) },
@@ -2491,8 +2670,8 @@ $mutations = @(
         @{ Old = 'lerpARGB(surface, uni.fog.color, weight)'
            New = 'lerpARGB(uni.fog.color, surface, weight)' }) },
     @{ Name = "mlha: shader s mlhou se nevybere"; File = $geometryDib; Edits = @(
-        @{ Old = 'RasterizerDIB::fragmentFunction(drawingState.fragmentShader, fogEnabled(uniforms.fog))'
-           New = 'RasterizerDIB::fragmentFunction(drawingState.fragmentShader)' }) },
+        @{ Old = 'RasterizerDIB::fragmentFunction(drawingState.fragmentShader, fogEnabled(uniforms.fog),'
+           New = 'RasterizerDIB::fragmentFunction(drawingState.fragmentShader, false,' }) },
     @{ Name = "mlha: neplatna hustota projde"; File = $drawCommand; Edits = @(
         @{ Old = 'const bool valid = density > 0.0f && std::isfinite(density);'
            New = 'const bool valid = true;' }) },
@@ -2922,8 +3101,8 @@ $mutations = @(
            New = 'if (indices[i] > vertexCount) {' }) },
 
     @{ Name = "glmesh: UV se ignoruji"; File = $glmesh; Edits = @(
-        @{ Old = 'if (hasUv) return Geometry::MeshData{ std::move(positions), std::move(indices), std::move(uvs) };'
-           New = '' }) },
+        @{ Old = 'Geometry::MeshData mesh{ std::move(positions), std::move(indices), std::move(uvs) };'
+           New = 'Geometry::MeshData mesh{ std::move(positions), std::move(indices) };' }) },
 
     @{ Name = "glmesh: verze se nekontroluje"; File = $glmesh; Edits = @(
         @{ Old = 'if (version != GlmeshLoader::kVersion) fail'

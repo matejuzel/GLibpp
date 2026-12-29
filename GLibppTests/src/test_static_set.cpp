@@ -386,6 +386,33 @@ namespace StaticSetTest {
         return std::vector<uint32_t>(pixels, pixels + size_t(W) * H);
     }
 
+    // Pruhledne polozky (Material::blend) az po vsech ostatnich a v poradi
+    // registrace, at jsou v sade zamichane jakkoli a kazda ma jinou vzdalenost.
+    void testBlendedLast()
+    {
+        World w(60, false);
+        const auto glass = w.resources.materialRegister({ .shader = Assets::FragmentShaderId::Textured, .blend = true });
+        const auto water = w.resources.materialRegister({ .shader = Assets::FragmentShaderId::TexturedLit, .blend = true });
+        std::vector<uint32_t> expected;
+        for (size_t i = 0; i < w.objects.size(); ++i) {
+            w.objects[i].localTransform = Mtx4::Translation(0.0f, 2.0f, -10.0f - float(i * 7 % 60));   // vse v pohledu 0
+            if (i % 4 != 1) continue;
+            w.objects[i].material = i % 8 == 1 ? glass : water;
+            expected.push_back(w.objects[i].color.toRGBA());
+        }
+        const StaticSetHandle set = w.resources.staticSetRegister(w.objects);
+        Render::SubmitState state;
+        const Recorder got = drawSet(w, set, kViews[0], true, 1024, state);
+        bool order = got.drawn.size() == w.objects.size();
+        const size_t opaque = w.objects.size() - expected.size();
+        for (size_t i = 0; order && i < got.drawn.size(); ++i) {
+            const uint32_t shader = got.drawn[i].shader;
+            const bool blended = shader == uint32_t(Assets::FragmentShaderId::Textured) || shader == uint32_t(Assets::FragmentShaderId::TexturedLit);
+            order = blended == (i >= opaque) && (!blended || got.drawn[i].color == expected[i - opaque]);
+        }
+        check(order, "sada: pruhledne polozky jdou az po ostatnich a v poradi registrace");
+    }
+
     void testImage()
     {
         World w(600, false);
@@ -410,6 +437,7 @@ namespace GLibppTests {
         StaticSetTest::testBatches();
         StaticSetTest::testUnbounded();
         StaticSetTest::testMisuse();
+        StaticSetTest::testBlendedLast();
         StaticSetTest::testImage();
     }
 

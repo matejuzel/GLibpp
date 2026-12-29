@@ -3,6 +3,7 @@
 #include "BackendDefaults.h"
 #include "CommandQueueD3D12.h"
 #include "D3D12Api.h"
+#include "FrameD3D12.h"
 #include "GeometryPipelineD3D12.h"
 #include "HandleMap.h"
 #include "Log.h"
@@ -26,15 +27,14 @@
 namespace GLibpp::Render {
 
     // Backend na Direct3D 12 (backlog Funkce-5). Kresli do textur na karte, ne
-    // do okna; hotovy snimek precte do pameti a ukaze ho tentyz prezenter jako
-    // u ostatnich backendu. Cteni ceka na kartu - kopii odstrani az primy
-    // prezenter (Present-2).
+    // do okna. Hotovy snimek bud necha na karte a ukaze ho PresenterD3D12
+    // (Output = Card), nebo ho precte do pameti pro prezenter, ktery jinak
+    // neumi (Memory). Oboji ceka, az karta snimek dokresli.
     //
-    // Umi totez co DIB. Volba auto ho zatim nevybira (Host::chooseBackend):
-    // chybi prime zobrazeni z karty (etapa 5).
+    // Umi totez co DIB. Volba auto ho zatim nevybira (Host::chooseBackend).
     //
     // Context (D3D12Context) vznika prvni a zanika posledni.
-    template <D3D12Context Context>
+    template <D3D12Context Context, FrameOutputD3D12 Output>
     class BackendD3D12 : public BackendDefaults
     {
     public:
@@ -64,6 +64,8 @@ namespace GLibpp::Render {
         GeometryPipelineD3D12 geometry{ context.device(), memory, views };
         TriangleCounterD3D12 counter{ context.device() };
         TargetRegistry<RenderTargetD3D12> targets;
+        static constexpr bool kReadable = Output == FrameOutputD3D12::Memory;
+        FrameD3D12 finished;   // posledni vydany snimek (Card)
         Core::HandleMap<std::unique_ptr<MeshD3D12>, Geometry::MeshData> meshes;
 
         // Prave jedno z obojiho: image se jen vzorkuje, do target (dynamicka
@@ -104,7 +106,7 @@ namespace GLibpp::Render {
         // Dynamicka textura je target; naplni se daty a pocka na kartu.
         TargetHandle createTextureTarget(const Assets::TextureData& texture)
         {
-            const TargetHandle h = targets.add(context.device(), views, RenderTargetDescriptor::Texture(texture.width, texture.height));
+            const TargetHandle h = targets.add(context.device(), views, RenderTargetDescriptor::Texture(texture.width, texture.height), kReadable);
             try {
                 Target& t = targets.get(h);
                 const std::string what = textureUploadText(texture);
@@ -122,7 +124,7 @@ namespace GLibpp::Render {
 
     public:
 
-        TargetHandle targetCreate(const RenderTargetDescriptor& descriptor) { return targets.add(context.device(), views, descriptor); }
+        TargetHandle targetCreate(const RenderTargetDescriptor& descriptor) { return targets.add(context.device(), views, descriptor, kReadable); }
 
         // novy target vznikne driv, nez stary zanikne; vyjimka necha stary byt
         TargetHandle targetResize(TargetHandle h, uint32_t width, uint32_t height)
@@ -133,7 +135,7 @@ namespace GLibpp::Render {
             descriptor.height = height;
             // zapsane prikazy muzou kreslit do stareho: dokoncit, nez zanikne
             verifyD3D12(submitAndWait(), "zmena rozmeru targetu");
-            targets.reset(h, context.device(), views, descriptor);
+            targets.reset(h, context.device(), views, descriptor, kReadable);
             return h;
         }
 
@@ -324,14 +326,33 @@ namespace GLibpp::Render {
             }
         }
 
-        // Preda snimek karte, pocka na nej a precte ho. Kdyz se to nepovede,
+        // Preda snimek karte, pocka na nej a podle Output ho precte. Kdyz se to nepovede,
         // vrati prazdny obraz - na obrazovce zustane predchozi - a ohlasi prvni
         // neuspech rady. Ztracena karta se uz nevrati, prazdne budou i dalsi.
         // Radek 0 textury je nahore, nic se neprevraci.
         PresentImage finishFrame(TargetHandle h) noexcept
         {
             Target* const color = target(h);
-            if (!color || !color->download) return {};
+            if (!color || color->isDepth() || color->isShaderResource()) return {};
+            if constexpr (Output == FrameOutputD3D12::Card)
+            {
+                if (const HRESULT result = submitAndWait(); FAILED(result)) [[unlikely]]
+                {
+                    reportFailedFrame(result);
+                    return {};
+                }
+                frameFailing = false;
+                finished = { &context.device(), color->texture.Get(), color->drawState() };
+                return { nullptr, color->descriptor.width, color->descriptor.height, &finished };
+            }
+            else return readFrame(*color);
+        }
+
+    private:
+
+        PresentImage readFrame(Target& target) noexcept
+        {
+            Target* const color = &target;
 
             if (ID3D12GraphicsCommandList* const list = commands.list()) recordDownload(*list, *color);
             HRESULT result = submitAndWait();
@@ -353,8 +374,6 @@ namespace GLibpp::Render {
             frameFailing = false;
             return { color->readback.data(), d.width, d.height };
         }
-
-    private:
 
         static void recordDownload(ID3D12GraphicsCommandList& list, const Target& color) noexcept
         {

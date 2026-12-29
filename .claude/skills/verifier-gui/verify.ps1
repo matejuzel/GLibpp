@@ -17,6 +17,9 @@ param(
     # auto | dib | cuda: preda se aplikaci jako --backend a titulek se pak
     # musi s backendem shodovat (jinak FAIL); prazdne = co rika glibpp.ini
     [ValidateSet("", "auto", "dib", "cuda", "opengl", "d3d12")] [string]$Backend = "",
+    # auto | gdi | d3d11 | d3d12: preda se jako --present a titulek pak musi jmenovat
+    # tentyz prezenter za backendem (jinak FAIL); prazdne = co rika aplikace
+    [ValidateSet("", "auto", "gdi", "d3d11", "d3d12")] [string]$Present = "",
     # dalsi argumenty programu, napr. -AppArgs "--data","E:/.../sada" (priklad Tatry)
     [string[]]$AppArgs = @()
 )
@@ -65,7 +68,10 @@ Get-Process $App -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe
 
 $launchArgs = @()
 if ($Backend) { $launchArgs += @("--backend", $Backend) }
+if ($Present) { $launchArgs += @("--present", $Present) }
 $launchArgs += $AppArgs
+# Start-Process spoji argumenty mezerou bez uvozovek - cesta s mezerou by se rozpadla
+$launchArgs = @($launchArgs | ForEach-Object { if ($_ -match '\s' -and $_ -notmatch '^".*"$') { '"' + $_ + '"' } else { $_ } })
 if ($launchArgs.Count -gt 0) {
     $p = Start-Process -FilePath $exe -WorkingDirectory $repoRoot -ArgumentList $launchArgs -PassThru
 } else {
@@ -92,6 +98,12 @@ function Test-CleanExit([string]$what) {
 }
 
 function Save-WindowShot([System.Diagnostics.Process]$proc, [string]$path) {
+    # .NET bere relativni cestu od sve pracovni slozky (ne od slozky PowerShellu)
+    # a do neexistujici slozky neulozi ("obecna chyba GDI+") - skript by spadl
+    # a nechal program bezet
+    $path = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($path)
+    $dir = Split-Path -Parent $path
+    if ($dir -and -not (Test-Path $dir)) { New-Item -ItemType Directory -Force $dir | Out-Null }
     # Na obrazovce s meritkem (napr. 125 %) by se jinak vzal logicky rozmer okna,
     # ale snimaly by se fyzicke pixely - snimek by byl oriznuty. Per-monitor DPI
     # kontext (-4) zajisti, ze obdelnik okna i snimani jsou ve fyzickych pixelech.
@@ -318,7 +330,8 @@ if ($Backend) {
         try { $p.Kill() } catch {}
         exit 1
     }
-    $auto = $titles[0] -match '^(\S.* \S+ )?\[[A-Z]+ \S+ auto\]'   # pred zavorkou muze byt jmeno aplikace
+    # pred zavorkou muze byt jmeno aplikace, za "auto" jmeno prezenteru ("[CUDA · auto · D3D11]")
+    $auto = $titles[0] -match '^(\S.* \S+ )?\[[A-Z]+ \S+ auto[\] ]'
     if ($Backend -eq "auto") {
         if (-not $auto) { Write-Output "FAIL: pozadovano auto, titulek rika '$($titles[0])'"; try { $p.Kill() } catch {}; exit 1 }
         Write-Output "backend OK: auto"
@@ -331,6 +344,24 @@ if ($Backend) {
         }
         Write-Output "backend OK: bezi $want"
     }
+}
+
+# Bezi pozadovany prezenter? Jeho jmeno stoji v titulku posledni v hranate
+# zavorce ("[CUDA · D3D11]", "[DIB · auto · GDI]"). Auto se v titulku
+# neoznacuje (duvod volby je v logu) - overi se jen, ze nejaky prezenter bezi.
+if ($Present) {
+    if ($titles.Count -eq 0) {
+        Write-Output "FAIL: prezenter '$Present' se nespustil (titulek bez FPS)"
+        try { $p.Kill() } catch {}
+        exit 1
+    }
+    $want = if ($Present -eq "auto") { "(GDI|D3D11|D3D12)" } else { "(" + $Present.ToUpperInvariant() + ")" }
+    if ($titles[0] -notmatch ("^(\S.* \S+ )?\[[^\]]* " + $want + "\]")) {
+        Write-Output "FAIL: pozadovan prezenter $Present, titulek rika '$($titles[0])'"
+        try { $p.Kill() } catch {}
+        exit 1
+    }
+    Write-Output "prezenter OK: $($Matches[2])"
 }
 
 if ($TestClose) {

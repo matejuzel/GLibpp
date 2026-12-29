@@ -387,6 +387,77 @@ namespace BackendScenes {
         });
     }
 
+    // alfa test, barvy vrcholu a pruhledne michani (Funkce-32 az Funkce-34)
+    template <typename Hardware>
+    void compareMaterials()
+    {
+        const Core::Color orange(200, 120, 40), blue(40, 90, 220), green(60, 170, 80);
+        const Mtx4 tilted = Mtx4::Translation(0.0f, 0.0f, -5.0f) * Mtx4::RotationY(0.8f) * Mtx4::RotationX(-0.4f);
+        // alfa texelu od 0 do 255, i tesne kolem prahu alfa testu
+        const auto holes = [](uint32_t x, uint32_t y) {
+            constexpr uint32_t alpha[] = { 0, 127, 128, 255, 60 };
+            return (noise(x, y) & 0x00FFFFFFu) | (alpha[(x + 2 * y) % 5] << 24);
+        };
+        const auto colored = [](float size) {
+            Geometry::MeshData quad = MeshFactory::CreateQuad(size);
+            quad.colors = { 0xFFFF4020u, 0x40FFFFFFu, 0x0020FF80u, 0xC08060FFu };
+            return quad;
+        };
+
+        compareWithDib<Hardware>("alfa test", 200, [&](auto& s) {
+            const auto quad = s.add(MeshFactory::CreateQuad(4.0f));
+            s.drawingState.fogColor = Core::Color(180, 190, 210);
+            s.drawingState.fogDensity = 0.03f;
+            s.drawingState.fragmentShader = FragmentShaderId::Textured;
+            s.texture(5, 3, holes);
+            s.drawingState.alphaTest = true;
+            s.draw(quad, tilted, orange);
+            s.drawingState.alphaTest = false;   // za dirami: hloubka v nich zustala volna
+            s.drawingState.texture = Assets::TEXTURE_HANDLE_INVALID;
+            s.draw(quad, Mtx4::Translation(0.5f, 0.5f, -9.0f), blue);
+            s.drawingState.alphaTest = true;    // bez textury nic nezahodi
+            s.draw(quad, Mtx4::Translation(-2.5f, -2.0f, -10.0f), green);
+        });
+        compareWithDib<Hardware>("barvy vrcholu", 60, [&](auto& s) {
+            const auto quad = s.add(colored(4.0f)), plain = s.add(MeshFactory::CreateQuad(2.0f));
+            s.drawingState.fragmentShader = FragmentShaderId::TexturedLitColored;
+            s.draw(quad, Mtx4::Translation(-2.5f, 1.0f, -9.0f), orange);   // bez textury
+            s.texture(9, 6, holes);
+            s.draw(quad, tilted, orange);
+            s.draw(plain, Mtx4::Translation(2.4f, 1.4f, -7.0f), orange);
+            s.draw(quad, Mtx4::Translation(1.0f, -1.6f, -1.8f) * Mtx4::RotationX(-1.2f), orange);   // protina near rovinu
+        }, 1, 4);
+        compareWithDib<Hardware>("michani", 60, [&](auto& s) {
+            const auto quad = s.add(colored(4.0f)), base = s.add(MeshFactory::CreateQuad(4.0f));
+            s.drawingState.fogColor = Core::Color(180, 190, 210);
+            s.drawingState.fogDensity = 0.03f;
+            s.drawingState.fragmentShader = FragmentShaderId::Solid;
+            s.draw(base, tilted, blue);
+            s.draw(base, Mtx4::Translation(1.8f, 0.0f, -3.5f) * Mtx4::Scaling(0.3f, 0.3f, 1.0f), green);
+            s.drawingState.fragmentShader = FragmentShaderId::TexturedLitColored;
+            s.texture(2, 2, [](uint32_t x, uint32_t y) { return x == y ? 0xFFF0C080u : x ? 0xB0F0C080u : 0x50F0C080u; });
+            s.drawingState.blend = true;
+            s.drawingState.alphaTest = true;   // michani ma prednost: alfa 0x50 se smicha, nezahodi
+            s.draw(quad, tilted, orange);      // presne na plose pod ni, zakryta zelenou
+            s.draw(quad, Mtx4::Translation(-1.2f, -0.8f, -4.0f), orange);
+            s.drawingState.blend = false;
+            s.drawingState.alphaTest = false;
+            s.drawingState.fragmentShader = FragmentShaderId::Solid;
+            s.draw(base, Mtx4::Translation(-2.0f, -1.5f, -8.0f), green);   // michani hloubku nezapsalo
+            // stav po michani: stejna hloubka neprojde a barva se uz nemicha
+            s.draw(base, tilted, Core::Color(255, 0, 0));
+            s.draw(base, Mtx4::Translation(2.6f, -2.0f, -6.5f), Core::Color(60, 170, 80, 90));
+        }, 1, 4);
+        compareWithDib<Hardware>("michani bez hloubky", 60, [&](auto& s) {
+            const auto quad = s.add(colored(4.0f));
+            s.drawingState.depthbufferHandle = Render::TARGET_INVALID;
+            s.drawingState.fragmentShader = FragmentShaderId::TexturedLitColored;
+            s.drawingState.blend = true;
+            s.draw(quad, Mtx4::Translation(0.0f, 0.0f, -5.0f), orange);
+            s.draw(quad, Mtx4::Translation(1.0f, 0.5f, -6.0f), blue);
+        }, 1, 4);
+    }
+
     // materialy bez textury, mlha a davky
     template <typename Hardware>
     void compareShading()

@@ -30,6 +30,10 @@ namespace GLibpp::Assets {
     //  - useky: polozky se stejnym meshem a materialem lezi za sebou, takze se
     //    kresli spolecnou davkou i pres hranice bunek.
     // Usek se sklada z casti, cast = polozky jednoho useku v jedne bunce.
+    //
+    // Pruhledne polozky (material s blend, Funkce-34) do bunek ani useku
+    // nepatri: michani zavisi na poradi, takze lezi zvlast v poradi
+    // registrace (blended) a prehrani je kresli az po ostatnich, kazdou samu.
     struct StaticSet {
 
         struct Item {
@@ -62,12 +66,21 @@ namespace GLibpp::Assets {
         // bunka se smi zahodit, jen kdyz je mimo zaber se vsemi
         std::vector<const VertexProgram*> vertexShaders;
 
+        struct BlendedItem {
+            MeshHandle mesh;
+            MaterialHandle material;
+            Mtx4 model;
+            Core::Color color;
+        };
+        std::vector<BlendedItem> blended;          // pruhledne polozky v poradi registrace
+
         // Postavi sadu. boundsOf(mesh) vraci obalku meshe v jeho souradnicich.
         // Instance bez meshe (MESH_HANDLE_INVALID) se vynechaji. Objekt bez
         // obalky nebo s nekonecnou polohou patri do neohranicene bunky, ktera
-        // se nezahazuje nikdy. Stejny vstup da vzdy stejnou sadu.
-        template <typename BoundsOf>
-        static StaticSet build(const std::vector<MeshInstance>& instances, BoundsOf&& boundsOf)
+        // se nezahazuje nikdy. Stejny vstup da vzdy stejnou sadu. isBlended(material)
+        // = material michá (ty polozky jdou do blended).
+        template <typename BoundsOf, typename IsBlended>
+        static StaticSet build(const std::vector<MeshInstance>& instances, BoundsOf&& boundsOf, IsBlended&& isBlended)
         {
             struct Entry { uint32_t source, run, cell; Geometry::MeshBounds world; };
 
@@ -78,6 +91,10 @@ namespace GLibpp::Assets {
             for (uint32_t i = 0; i < instances.size(); ++i) {
                 const MeshInstance& in = instances[i];
                 if (in.mesh == MESH_HANDLE_INVALID) continue;
+                if (isBlended(in.material)) {
+                    set.blended.push_back(BlendedItem{ in.mesh, in.material, in.localTransform, in.color });
+                    continue;
+                }
                 const auto key = std::make_tuple(in.mesh.index, in.mesh.generation, in.material.index, in.material.generation);
                 const auto [run, added] = runOf.try_emplace(key, static_cast<uint32_t>(set.runs.size()));
                 if (added) set.runs.push_back(Run{ in.mesh, in.material, 0, 0 });

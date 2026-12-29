@@ -61,7 +61,10 @@ namespace GLibpp::Render {
         // normaly meshe, 3 floaty na vrchol; nullptr = mesh je nema nebo je
         // fragment shader necte
         const float* normals;
-        uint32_t reserved[2];     // zarovnani radku
+
+        // barvy vrcholu ARGB, jedna na vrchol; nullptr = mesh je nema nebo je
+        // fragment shader necte (Assets::usesVertexColors)
+        const uint32_t* colors;
     };
     static_assert(sizeof(DrawEntryCUDA) % 16 == 0, "radek tabulky musi zustat 16B zarovnany");
 
@@ -148,6 +151,15 @@ namespace GLibpp::Render {
 
         // obrys misto vyplne (shade v centroidu + 3x Bresenham, bez hloubky)
         bool wireframe = false;
+
+        // alfa test (Assets::Material::alphaTest, AlphaTested.h): prepass
+        // zahozeny pixel nezapise, shade ho nezabarvi; obrys ho ignoruje
+        bool alphaTest = false;
+
+        // pruhledne michani (Assets::Material::blend, Blended.h): bez prepassu,
+        // shade testuje hloubku "mensi nebo rovno" a barvu michá; do jedne
+        // davky jen kresleni se stejnou texturou (jedna vrstva)
+        bool blend = false;
 
         // Statistika trojuhelniku (FrameStats.h): kdyz neni nullptr, pricte
         // sem davka pocet trojuhelniku, ktere neodpadly trivialnim testem

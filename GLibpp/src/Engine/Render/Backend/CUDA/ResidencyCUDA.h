@@ -28,6 +28,7 @@ namespace GLibpp::Render {
         CudaBuffer<float> dPositions;    // 4 floaty na vrchol (Vec4 layout)
         CudaBuffer<float> dUVs;          // 2 floaty na vrchol
         CudaBuffer<float> dNormals;      // 3 floaty na vrchol, jen meshe s normalami
+        CudaBuffer<uint32_t> dColors;    // barva ARGB na vrchol, jen meshe s barvami
         CudaBuffer<uint32_t> dIndices;   // mesh-lokalni indexy
 
         // rezidence textur: ShaderResource target; RIP urovne na GPU jen

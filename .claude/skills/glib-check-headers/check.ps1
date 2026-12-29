@@ -60,6 +60,8 @@ foreach ($d in $dirs) {
     foreach ($h in Get-ChildItem -Path (Join-Path $repoRoot $d) -Filter *.h -File) {
         if ($Filter -and $h.Name -notlike "*$Filter*") { continue }
         if ($d -match 'Backend\\CUDA$' -and -not $hasCuda) { $skipped += $h.Name; continue }
+        # telo kernelu: patri jen do souboru .cu, prelozi ho nvcc (GlibCuda.targets), cl ne
+        if ($h.Name -eq 'VertexKernelCUDA.h') { Write-Output 'PRESKOCENO  VertexKernelCUDA.h (jen pro soubory .cu, preklada ji nvcc)'; continue }
         $headers += [pscustomobject]@{ Name = $h.Name; Dir = $d }
     }
 }

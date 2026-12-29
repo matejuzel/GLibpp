@@ -13,7 +13,7 @@
 namespace GLibpp::Render {
 
     // Mesh v pameti GPU: buffer poloh (vec4), indexu, UV (2 floaty na vrchol; mesh
-    // bez nich ma nuly) a - kdyz je ma - normal (3 floaty). Vrcholy jde prepsat
+    // bez nich ma nuly) a - kdyz je ma - normal (3 floaty) a barev (ARGB). Vrcholy jde prepsat
     // (update), pocty a indexy se nemeni.
     // Konstruktor hazi, kdyz na mesh nestaci pamet nebo je vetsi, nez shader
     // umi cist; nic po sobe nenecha. Mesh bez trojuhelniku nema co drzet a
@@ -31,6 +31,7 @@ namespace GLibpp::Render {
         uint32_t indices = 0;
         uint32_t uvs = 0;
         uint32_t normals = 0;   // 0 = mesh je nema
+        uint32_t colors = 0;    // totez
         int32_t indexCount = 0;
         size_t vertexCount = 0;
 
@@ -44,6 +45,7 @@ namespace GLibpp::Render {
                 indices = upload(mesh.indices, maxBufferBytes, 0);
                 uvs = upload(mesh.uvs.empty() ? std::vector<float>(mesh.positions.size() * 2, 0.0f) : mesh.uvs, maxBufferBytes, gl::kDynamicStorageBit);
                 if (!mesh.normals.empty()) normals = upload(mesh.normals, maxBufferBytes, gl::kDynamicStorageBit);
+                if (!mesh.colors.empty()) colors = upload(mesh.colors, maxBufferBytes, gl::kDynamicStorageBit);
                 indexCount = int32_t(mesh.indices.size());
                 vertexCount = mesh.positions.size();
             }
@@ -56,7 +58,7 @@ namespace GLibpp::Render {
         MeshGL& operator=(const MeshGL&) = delete;
 
         // Prepise vrcholy; pravidla jako MeshResidency::update: jiny pocet
-        // vrcholu = nic, UV a normaly nevhodne delky zustanou puvodni.
+        // vrcholu = nic, UV, normaly a barvy nevhodne delky zustanou puvodni.
         // Rozpracovane kresleni dobehne se starymi daty.
         void update(const Geometry::MeshData& mesh) noexcept
         {
@@ -64,6 +66,7 @@ namespace GLibpp::Render {
             write(positions, mesh.positions);
             if (mesh.uvs.size() == vertexCount * 2) write(uvs, mesh.uvs);
             if (normals && mesh.normals.size() == vertexCount * 3) write(normals, mesh.normals);
+            if (colors && mesh.colors.size() == vertexCount) write(colors, mesh.colors);
         }
 
     private:
@@ -92,7 +95,7 @@ namespace GLibpp::Render {
 
         void release() noexcept
         {
-            for (const uint32_t* buffer : { &positions, &indices, &uvs, &normals })
+            for (const uint32_t* buffer : { &positions, &indices, &uvs, &normals, &colors })
                 if (*buffer) api.DeleteBuffers(1, buffer);
         }
 

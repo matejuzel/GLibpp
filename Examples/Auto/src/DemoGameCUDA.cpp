@@ -17,3 +17,4 @@
 template class GLibpp::Render::Renderer<GLibpp::Render::GuardedBackendCUDA, DemoGame, GLibpp::Platform::PresenterGDI, GLibpp::Platform::SleeperWin32>;
 
 template void GLibpp::Host::run<GLibpp::Render::GuardedBackendCUDA, DemoGame, GLibpp::Host::HostPlatformWin32>(DemoGame&, const GLibpp::Host::Settings&);
+template void GLibpp::Host::run<GLibpp::Render::GuardedBackendCUDA, DemoGame, GLibpp::Host::HostPlatformWin32D3D11>(DemoGame&, const GLibpp::Host::Settings&);

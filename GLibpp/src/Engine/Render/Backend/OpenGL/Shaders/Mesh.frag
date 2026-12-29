@@ -11,9 +11,20 @@ flat in vec4 vColor;
 flat in float vIntensity;
 in vec3 vNormal;
 in vec2 vUv;
+in vec4 vTint;
 layout(location = 0) out vec4 color;
 
 ivec4 levels(vec4 c) { return ivec4(c * 255.0 + 0.5); }
+
+// nejblizsi texel nejpodrobnejsi urovne
+ivec4 nearestTexel()
+{
+    ivec2 size = textureSize(image, 0);
+    return levels(texelFetch(image, min(ivec2(fract(vUv) * vec2(size)), size - 1), 0));
+}
+
+// barva krat barva vrcholu, i alfa (ShaderTexturedLitColored.h)
+ivec4 tinted(ivec4 c) { return ivec4(vec4(c) * clamp(vTint, 0.0, 1.0) + 0.5); }
 
 ivec4 surface()
 {
@@ -25,17 +36,19 @@ ivec4 surface()
         float len = length(vNormal);
         return ivec4(vColor.rgb * lambert(len > 0.0 ? vNormal / len : vec3(0.0)), base.a);
     }
-    if (u[5].z == 0.0) return id == kTexturedLit ? ivec4(vColor.rgb * vIntensity, base.a) : base;
-
-    if (id == kTextured) {
-        ivec2 size = textureSize(image, 0);
-        return levels(texelFetch(image, min(ivec2(fract(vUv) * vec2(size)), size - 1), 0));
+    if (u[5].z == 0.0) {
+        ivec4 lit = ivec4(vColor.rgb * vIntensity, base.a);
+        return id == kTexturedLit ? lit : id == kTexturedLitColored ? tinted(lit) : base;
     }
+
+    if (id == kTextured) return nearestTexel();
     if (id == kBilinear) return levels(textureLod(image, vUv, 0.0));
     if (id == kAniso) return levels(texture(image, vUv));
-    if (id == kTexturedLit) {
-        ivec3 lit = (levels(texture(image, vUv)).rgb * int(vIntensity * 256.0)) >> 8;
-        return ivec4((lit * (ivec3(u[6].rgb) + 1)) >> 8, 255);
+    if (id == kTexturedLit || id == kTexturedLitColored) {
+        ivec4 texel = levels(texture(image, vUv));
+        ivec3 lit = (texel.rgb * int(vIntensity * 256.0)) >> 8;
+        lit = (lit * (ivec3(u[6].rgb) + 1)) >> 8;
+        return id == kTexturedLit ? ivec4(lit, 255) : tinted(ivec4(lit, texel.a));
     }
     return base;
 }
@@ -65,6 +78,8 @@ float fogAmount()
 void main()
 {
     ivec4 c = surface();
+    // alfa test (AlphaTested.h); az po surface, derivace UV musi byt drive
+    if (u[4].z != 0.0 && u[5].z != 0.0 && nearestTexel().a < 128) discard;
     if (u[7].w > 0.0) {
         int weight = int(fogAmount() * 256.0 + 0.5);
         c.rgb = (c.rgb * (256 - weight) + ivec3(u[7].rgb) * weight) >> 8;

@@ -40,6 +40,9 @@ namespace GLibpp::Render {
         CommandQueueD3D12(const CommandQueueD3D12&) = delete;
         CommandQueueD3D12& operator=(const CommandQueueD3D12&) = delete;
 
+        // fronta sama, pro swap chain (PresenterD3D12)
+        ID3D12CommandQueue& queueOnCard() noexcept { return *queue.Get(); }
+
         // Seznam, do ktereho se prave zapisuje; nullptr = predchozi submitAndWait
         // selhal a novy seznam neotevrel (ztracena karta) - kresleni se preskoci.
         ID3D12GraphicsCommandList* list() noexcept { return recording ? commands.Get() : nullptr; }
