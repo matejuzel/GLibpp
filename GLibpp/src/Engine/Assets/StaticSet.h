@@ -59,12 +59,15 @@ namespace GLibpp::Assets {
             Mtx4 model;          // localTransform instance = misto ve svete
             Core::Color color;
             Range range;
+            Vec4 center;         // koule kolem objektu ve svete; polomer neohraniceneho je nekonecny
+            float radius;
         };
         struct Part {
             uint32_t cell;       // index do cells
             uint32_t first;      // index do items
             uint32_t count;
             Range range;         // sjednoceni rozsahu polozek casti
+            float largest;       // nejvetsi polomer polozky (Item::radius)
         };
         // Koule kolem pocatku objektu bunky (od nich se meri vzdalenost, a do
         // obalky bunky patrit nemusi): cast, jejiz rozsah koule nikde neprotne,
@@ -155,13 +158,23 @@ namespace GLibpp::Assets {
                 const bool newRun = i == 0 || bounded[i - 1].run != e.run;
                 if (newRun) { set.runs[e.run].firstPart = static_cast<uint32_t>(set.parts.size()); inRun = 0; }
                 if (newRun || bounded[i - 1].cell != e.cell) {
-                    set.parts.push_back(Part{ e.cell, static_cast<uint32_t>(i), 0, Range::of(instances[e.source]) });
+                    set.parts.push_back(Part{ e.cell, static_cast<uint32_t>(i), 0, Range::of(instances[e.source]), 0.0f });
                     ++set.runs[e.run].partCount;
                 }
                 ++set.parts.back().count;
                 set.parts.back().range.join(Range::of(instances[e.source]));
                 set.largestRun = (std::max)(set.largestRun, ++inRun);
-                set.items.push_back(Item{ instances[e.source].localTransform, instances[e.source].color, Range::of(instances[e.source]) });
+                Item item{ instances[e.source].localTransform, instances[e.source].color, Range::of(instances[e.source]),
+                           Vec4(0.0f, 0.0f, 0.0f, 1.0f), std::numeric_limits<float>::infinity() };
+                if (e.world.bounded) {
+                    const Vec4& a = e.world.min;
+                    const Vec4& b = e.world.max;
+                    const float x = (b.x - a.x) * 0.5f, y = (b.y - a.y) * 0.5f, z = (b.z - a.z) * 0.5f;
+                    item.center = Vec4(a.x + x, a.y + y, a.z + z, 1.0f);
+                    item.radius = std::sqrt(x * x + y * y + z * z);
+                }
+                set.parts.back().largest = (std::max)(set.parts.back().largest, item.radius);
+                set.items.push_back(item);
             }
             set.measureOrigins();
             return set;

@@ -134,9 +134,11 @@ namespace GLibpp::Render {
             return 1;
         }
 
-        // stav, ve kterem se do textury kresli
+        // Stav textury mezi volanimi backendu: kresli se do ni. Jen mapa stinu
+        // (hloubka s ShaderResource) se cte a kresli se do ni od shadowMapBegin do shadowMapEnd.
         D3D12_RESOURCE_STATES drawState() const noexcept
         {
+            if (isDepth() && isShaderResource()) return D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
             return isDepth() ? D3D12_RESOURCE_STATE_DEPTH_WRITE : D3D12_RESOURCE_STATE_RENDER_TARGET;
         }
 

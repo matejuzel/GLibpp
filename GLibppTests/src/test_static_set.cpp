@@ -85,6 +85,9 @@ namespace StaticSetTest {
         Render::TargetHandle captureTargetResize(Render::TargetHandle, uint32_t, uint32_t) { return Render::TARGET_INVALID; }
         void targetCopyColor(Render::TargetHandle, Render::TargetHandle) {}
         void targetCopyDepthGray(Render::TargetHandle, Render::TargetHandle) {}
+        size_t shadowMaps = 0;   // kolikrat se zacala kreslit mapa stinu
+        void shadowMapBegin(Render::TargetHandle) { ++shadowMaps; }
+        void shadowMapEnd(Render::TargetHandle) {}
     };
 
     float nextRandom(uint32_t& state)

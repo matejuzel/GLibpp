@@ -56,6 +56,11 @@ namespace GLibpp::Render {
                 TextureUsage::DepthAttachment
             );
         }
+
+        // Hloubka, ktera se mezi kreslenim cte v shaderu (mapa stinu, ShadowMap.h)
+        static RenderTargetDescriptor ShadowMap32F(uint32_t size) {
+            return RenderTargetDescriptor(size, size, TextureFormat::Depth32F, TextureUsage::ShaderResource);
+        }
     };
 
 }

@@ -85,6 +85,11 @@ namespace GLibpp::Render {
             { b.targetCopyColor(target, target) } noexcept -> std::same_as<void>;
             { b.targetCopyDepthGray(target, target) } noexcept -> std::same_as<void>;
 
+            // stiny
+            { b.shadowMapCreate(number) } -> std::same_as<TargetHandle>;
+            { b.shadowMapBegin(target) } noexcept -> std::same_as<void>;
+            { b.shadowMapEnd(target) } noexcept -> std::same_as<void>;
+
             // statistika
             { b.frameStatsEnable(flag) } noexcept -> std::same_as<void>;
             { b.frameStatsTake() } noexcept -> std::same_as<FrameStats>;

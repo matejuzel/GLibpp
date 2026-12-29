@@ -85,6 +85,8 @@ namespace {
     };
 
     struct RecordingBackend {
+        void shadowMapBegin(Render::TargetHandle) {}
+        void shadowMapEnd(Render::TargetHandle) {}
 
         // stejne typy jako u skutecnych backendu (GuardedBackend)
         using TargetHandle = Render::TargetHandle;

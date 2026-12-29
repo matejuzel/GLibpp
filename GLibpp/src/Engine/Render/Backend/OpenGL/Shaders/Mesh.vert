@@ -12,6 +12,7 @@ flat out vec4 vColor;
 flat out vec3 vIntensity;   // ploche osvetleni
 out vec3 vNormal;            // jen SmoothLambert; delka neni jednotkova
 out vec2 vUv;
+out vec3 vView;              // poloha v prostoru kamery (stiny)
 out vec4 vTint;              // barva vrcholu 0..1 (TexturedLitColored)
 invariant gl_Position;
 
@@ -60,6 +61,7 @@ void main()
         if (own != vec3(0.0)) vNormal = own;
     }
 
+    vView = id == first ? a.view : id == first + 1u ? b.view : c.view;
     vTint = shaderId() == kTexturedLitColored && u[5].w != 0.0 ? unpackUnorm4x8(colors[indices[id]]).bgra : vec4(1.0);
 
     // jedno misto v kodu pro vsechny rohy: sousedni trojuhelniky dostanou

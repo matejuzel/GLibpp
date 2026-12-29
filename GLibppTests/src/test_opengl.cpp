@@ -160,7 +160,7 @@ namespace OpenGLTest {
         static void generateMipmap(uint32_t) { ++mipmaps; }
         static void parameterInt(uint32_t, uint32_t, int32_t) {}
         static void parameterFloat(uint32_t, uint32_t, float) {}
-        static void bindUnit(uint32_t, uint32_t t) { unit0 = t; }
+        static void bindUnit(uint32_t unit, uint32_t t) { if (unit == 0) { unit0 = t; } }
         static void createBuffers(int32_t, uint32_t* b) { used(); ++buffersMade; buffers.insert(*b = nextId++); }
         static void bufferStorage(uint32_t, int64_t, const void*, uint32_t) { if (bufferError && buffersMade >= bufferErrorAt) error = bufferError; }
         static inline std::map<uint32_t, uint32_t> blocks;   // co je v bloku shaderu
@@ -920,6 +920,7 @@ namespace OpenGLTest {
             BackendScenes::compareMinified<GuardedBackendWGL>();
             BackendScenes::compareCapture<GuardedBackendWGL>();
             BackendScenes::testAntialiasing<GuardedBackendWGL>();
+            BackendScenes::testShadows<GuardedBackendWGL>();
             BackendScenes::compareTriangleCounts<GuardedBackendWGL>();
             check(logged("selhal") == 0, "sceny: ovladac nenahlasil zadnou chybu");
         });

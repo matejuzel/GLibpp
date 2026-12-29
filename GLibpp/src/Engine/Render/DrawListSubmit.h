@@ -23,7 +23,7 @@ namespace GLibpp::Render {
     // Co slibuje:
     //  - Commandy se provadeji v poradi, v jakem jsou v seznamu. Stavove
     //    commandy (SetView, SetProjection, SetViewport, SetFramebuffer,
-    //    SetDepthbuffer, SetDebugTint, SetLight, SetVertexParams, SetFog, SetAnimationTime) meni stav pruchodu; kazde
+    //    SetDepthbuffer, SetDebugTint, SetLight, SetVertexParams, SetFog, SetAnimationTime, CastShadows) meni stav pruchodu; kazde
     //    kresleni a kazdy Clear vidi presne ten, ktery byl nastaven pred nim.
     //  - Kazdy DrawMesh s platnou instanci se vykresli prave jednou, s
     //    transformaci world * localTransform, s odstinem sve instance a s
@@ -60,6 +60,11 @@ namespace GLibpp::Render {
     //    na pocet objektu. Davka ma nejvys tolik polozek co vetsi z aren
     //    (batchArena, SubmitState::staticArena). Se sousednimi DrawMesh se
     //    neslucuje.
+    //
+    //  - CastShadows nakresli sadu z pohledu svetla do mapy stinu
+    //    (SubmitState::shadowMap) a dalsi kresleni ji ctou; ostatni stav
+    //    necha, jak byl. Rusi ho SetLight a dalsi CastShadows. Co stin
+    //    nevrha a kdy command nedela nic: DrawList::castShadows.
     //
     //  - Streamovana textura (ResourceManager::textureRegisterStreamed,
     //    backlog Streaming-12): material s mistem, ktere v backendu nema
@@ -121,7 +126,7 @@ namespace GLibpp::Render {
     // handly targetu Render::TargetHandle);
     // pro zachyceni navic textureTargetGet (a u targetu
     // descriptor.width a descriptor.height), captureTargetResize, targetCopyColor
-    // a targetCopyDepthGray.
+    // a targetCopyDepthGray; pro stiny shadowMapBegin a shadowMapEnd.
     // Vola se z render vlakna; resources musi byt po freeze(). drawingState musi
     // prijit s targety, ktere backend zna, nebo s TARGET_INVALID (jako z
     // createDrawingState): prehrani overuje jen targety nastavene commandem.
@@ -144,7 +149,7 @@ namespace GLibpp::Render {
         CaptureIntoItself,     // zachyceni do textury navazane jako zdroj
         DepthAsFramebuffer,    // SetFramebuffer: hloubkovy target (nema barvu)
         ColorAsDepthbuffer,    // SetDepthbuffer: barevny target (nema hloubku)
-        UnknownStaticSet,      // DrawStatic: sada neni v ulozisti
+        UnknownStaticSet,      // DrawStatic, CastShadows: sada neni v ulozisti
         Count
     };
 
@@ -162,6 +167,11 @@ namespace GLibpp::Render {
         // pouzije batchArena volajiciho a velke useky se rozdeli do vic davek.
         std::unique_ptr<MeshDrawItem[]> staticArena;
         size_t staticArenaCapacity = 0;
+
+        // Mapa stinu a jeji strana; vytvori ji FramePipeline pri startu, bez ni
+        // command CastShadows nedela nic.
+        TargetHandle shadowMap = TARGET_INVALID;
+        uint32_t shadowMapSize = 0;
 
         // Pripravi arenu pro capacity polozek (ResourceManager::
         // staticSetLargestRun). Nepovedena alokace vyhodi std::bad_alloc.
@@ -234,7 +244,7 @@ namespace GLibpp::Render {
                     "zachyceni do textury, ktera je zaroven zdrojem",
                     "SetFramebuffer s hloubkovym targetem",
                     "SetDepthbuffer s barevnym targetem",
-                    "DrawStatic se sadou, ktera neni v ulozisti",
+                    "DrawStatic nebo CastShadows se sadou, ktera neni v ulozisti",
                 };
                 static_assert(std::size(kWhat) == static_cast<size_t>(SubmitMisuse::Count));
 
@@ -356,21 +366,26 @@ namespace GLibpp::Render {
             // Zapecena sada: nejdriv viditelnost bunek, pak useky {mesh,
             // material} a v nich jen polozky viditelnych bunek. Handly meshu a
             // materialu overila registrace sady.
-            void submitStaticSet(const Assets::StaticSet& set)
+            // cameraView = pohled kamery, od ktere se meri vzdalenosti; pri
+            // kresleni stinu (shadows, pasmo cascade) je v drawingState pohled svetla.
+            void submitStaticSet(const Assets::StaticSet& set, const Mtx4& cameraView, const ShadowMap* shadows = nullptr, uint32_t cascade = 0)
             {
                 // V bunce mohou byt objekty s ruznymi vertex shadery: je videt,
                 // kdyz ji do zaberu dostane aspon jeden z nich.
                 bool visible[Assets::StaticSet::kMaxCells] = {};
+                bool whole[Assets::StaticSet::kMaxCells] = {};   // cela v zaberu: jeji polozky se neorezavaji (Rule::Plain)
                 for (const Assets::VertexProgram* shader : set.vertexShaders)
                 {
                     const Culling cells(drawingState, *shader);
                     for (size_t c = 0; c < set.cells.size(); ++c)
                         visible[c] = visible[c] || !cells.outsideWorld(set.cells[c]);
                 }
+                for (size_t c = 0; c < set.cells.size(); ++c)
+                    whole[c] = visible[c] && Geometry::boundsInsideClip(drawingState.getViewProjection(), set.cells[c]);
 
                 // dosah zobrazeni (Material::maxDistance): vzdalenost stredu
                 // obalky od kamery v prostoru kamery, mene polomer obalky
-                const Mtx4 view = drawingState.getModelView(Mtx4::Identity());
+                const Mtx4& view = cameraView;
                 auto beyond = [&view](const Mtx4& model, const Geometry::MeshBounds& b, float maxDistance) {
                     if (!(maxDistance > 0.0f) || !b.bounded) return false;
                     const Vec4 center = view * (model * Vec4((b.min.x + b.max.x) * 0.5f, (b.min.y + b.max.y) * 0.5f,
@@ -410,6 +425,7 @@ namespace GLibpp::Render {
                     reach[c] = { nearest * nearest, farthest * farthest };
                 }
                 auto skipped = [&](const Assets::StaticSet::Part& part) {
+                    if (shadows && !shadows->largeEnough(cascade, part.largest)) return true;
                     return !visible[part.cell] || reach[part.cell].nearest >= part.range.to || reach[part.cell].farthest < part.range.from;
                 };
 
@@ -426,7 +442,9 @@ namespace GLibpp::Render {
 
                     const Geometry::MeshBounds& bounds = resources.meshBounds(run.mesh);
                     const Assets::Material& material = resources.materialGet(run.material);
+                    if (shadows && (material.wireframe || material.vertexShader->moves)) continue;
                     bindMaterial(material);
+                    if (shadows) drawingState.fragmentShader = Assets::FragmentShaderId::Solid;   // barva se nepise
                     const Culling culling(drawingState, *material.vertexShader);
                     // kdy se nesmi davkovat: viz submitMeshRun
                     const bool single = material.wireframe || drawingState.depthbufferHandle == TARGET_INVALID || arenaCapacity == 0;
@@ -435,11 +453,13 @@ namespace GLibpp::Render {
                     for (; p < run.partCount; ++p)
                     {
                         if (skipped(parts[p])) continue;
+                        const bool cull = !(whole[parts[p].cell] && culling.rule == Culling::Rule::Plain);
                         const Assets::StaticSet::Item* item = set.items.data() + parts[p].first;
                         for (const Assets::StaticSet::Item* const end = item + parts[p].count; item != end; ++item)
                         {
+                            if (shadows && !shadows->casts(cascade, item->center, item->radius)) continue;
                             if (outOfRange(item->model, item->range)
-                                || culling.outside(item->model, bounds) || beyond(item->model, bounds, material.maxDistance)) continue;
+                                || (cull && !shadows && culling.outside(item->model, bounds)) || beyond(item->model, bounds, material.maxDistance)) continue;
                             if (single) { backend.drawMesh(drawingState, run.mesh, item->model, item->color, material.wireframe); continue; }
                             if (count == arenaCapacity) { sendBatch(run.mesh, arena, count); count = 0; }
                             arena[count++] = { item->model, item->color };
@@ -447,6 +467,8 @@ namespace GLibpp::Render {
                     }
                     sendBatch(run.mesh, arena, count);
                 }
+
+                if (shadows) return;   // pruhledne stin nevrhaji
 
                 // pruhledne polozky az po vsech ostatnich, v poradi registrace, kazda sama
                 for (const Assets::StaticSet::BlendedItem& item : set.blended)
@@ -639,6 +661,7 @@ namespace GLibpp::Render {
                 r.drawingState.lightZ = c.light.z;
                 r.drawingState.lightDiffuse = clampedLight(c.light.diffuse);
                 r.drawingState.lightAmbient = clampedLight(c.light.ambient);
+                r.drawingState.shadows = {};   // patrily predchozimu svetlu
             }
 
             static void execSetVertexParams(DrawListReplay& r, const Cmd& c)
@@ -663,8 +686,45 @@ namespace GLibpp::Render {
             static void execDrawStatic(DrawListReplay& r, const Cmd& c)
             {
                 const Assets::StaticSetHandle set = c.staticSet.set;
-                if (r.resources.staticSetIsValid(set)) [[likely]] r.submitStaticSet(r.resources.staticSetGet(set));
+                if (r.resources.staticSetIsValid(set)) [[likely]] r.submitStaticSet(r.resources.staticSetGet(set), r.drawingState.getModelView(Mtx4::Identity()));
                 else if (!(set == Assets::STATIC_SET_HANDLE_INVALID)) r.misuse(SubmitMisuse::UnknownStaticSet, set);
+            }
+
+            // Nakresli sadu do mapy stinu, jednou za kazde pasmo, a mapu nastavi
+            // dalsimu kresleni. Stav kresleni je pak jinak stejny jako predtim.
+            static void execCastShadows(DrawListReplay& r, const Cmd& c)
+            {
+                const Assets::StaticSetHandle set = c.shadows.set;
+                DrawingState& now = r.drawingState;
+                now.shadows = {};   // plati jen posledni command, i kdyz nic nenakresli
+                if (!r.resources.staticSetIsValid(set)) [[unlikely]] {
+                    if (!(set == Assets::STATIC_SET_HANDLE_INVALID)) r.misuse(SubmitMisuse::UnknownStaticSet, set);
+                    return;
+                }
+                const TargetHandle map = r.state.shadowMap;
+                if (map == TARGET_INVALID || !(now.lightDiffuse.r > 0.0f || now.lightDiffuse.g > 0.0f || now.lightDiffuse.b > 0.0f)) return;
+
+                const Mtx4 view = now.getModelView(Mtx4::Identity());
+                ShadowMap shadows;
+                shadows.map = map;
+                if (!ShadowMap::fit(shadows, view, now.getProjection(), Vec4(now.lightX, now.lightY, now.lightZ, 0.0f),
+                                    c.shadows.distance, r.state.shadowMapSize)) return;
+
+                const DrawingState before = now;
+                now.shadowPass = true;
+                now.depthbufferHandle = map;
+                now.framebufferHandle = TARGET_INVALID;
+                now.setView(shadows.lightView());
+                r.backend.shadowMapBegin(map);
+                for (uint32_t i = 0; i < ShadowMap::kCascades; ++i)
+                {
+                    now.setProjection(shadows.lightProjection(i));
+                    now.setViewport(shadows.tile(i));
+                    r.submitStaticSet(r.resources.staticSetGet(set), view, &shadows, i);
+                }
+                r.backend.shadowMapEnd(map);
+                now = before;
+                now.shadows = shadows;
             }
 
             using ExecuteFn = void (*)(DrawListReplay&, const Cmd&);
@@ -687,6 +747,7 @@ namespace GLibpp::Render {
                 &DrawListReplay::execSetVertexParams,
                 &DrawListReplay::execSetFog,
                 &DrawListReplay::execSetAnimationTime,
+                &DrawListReplay::execCastShadows,
             };
             static_assert(std::size(kDispatch) == static_cast<size_t>(Cmd::Kind::Count),
                 "dispatch tabulka musi pokryvat vsechny druhy commandu");

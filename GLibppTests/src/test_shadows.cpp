@@ -1,0 +1,301 @@
+﻿// Stiny smeroveho svetla (backlog Funkce-41): pasma zaberu v mape
+// (Render::ShadowMap) a prehrani commandu DrawList::castShadows. Obraz stinu
+// zkousi BackendScenes.h na OpenGL a Direct3D 12.
+
+#include "TestRunner.h"
+
+#include <cmath>
+#include <cstdint>
+#include <limits>
+#include <string>
+#include <vector>
+
+#include "Contract.h"
+#include "DrawCommand.h"
+#include "DrawListSubmit.h"
+#include "MeshFactory.h"
+#include "ResourceManager.h"
+#include "ShadowMap.h"
+
+using namespace GLibpp;
+using GLibppTests::check;
+using Render::ShadowMap;
+
+namespace ShadowTest {
+
+    constexpr float kFov = 1.0f, kAspect = 16.0f / 9.0f, kDistance = 160.0f;
+    const Mtx4 kProjection = Mtx4::Perspective(kFov, kAspect, 0.1f, 2000.0f);
+
+    Mtx4 viewFrom(const Vec4& eye, float yaw, float pitch)
+    {
+        const Vec4 ahead(std::sin(yaw) * std::cos(pitch), std::sin(pitch), -std::cos(yaw) * std::cos(pitch), 0.0f);
+        return Mtx4::LookAt(eye, Vec4(eye.x + ahead.x, eye.y + ahead.y, eye.z + ahead.z, 1.0f), Vec4(0.0f, 1.0f, 0.0f, 0.0f));
+    }
+
+    ShadowMap fitted(const Mtx4& view, const Vec4& light, float distance = kDistance, uint32_t size = 4096)
+    {
+        ShadowMap s;
+        s.map = Render::TargetHandle{ 1, 1 };
+        check(ShadowMap::fit(s, view, kProjection, light, distance, size), "stiny: pasma jdou spocitat");
+        return s;
+    }
+
+    // Kazdy bod zaberu do dosahu musi lezet uvnitr nektereho pasma, i s okrajem.
+    void testCoverage()
+    {
+        const float tanY = std::tan(kFov * 0.5f), tanX = tanY * kAspect;
+        int missing = 0, points = 0, badDepth = 0;
+        for (const Vec4& light : { Vec4(0.3f, 0.8f, 0.2f, 0.0f), Vec4(0.0f, 1.0f, 0.0f, 0.0f), Vec4(-5.0f, 0.3f, 2.0f, 0.0f), Vec4(0.0f, -1.0f, 0.0f, 0.0f) })
+            for (const float yaw : { 0.0f, 1.1f, 3.9f }) {
+                const Mtx4 view = viewFrom(Vec4(812.0f, 57.0f, -1430.0f, 1.0f), yaw, -0.4f);
+                const ShadowMap s = fitted(view, light);
+                const Mtx4 toWorld = [&] {   // kamera -> svet
+                    Mtx4 m = Mtx4::Identity();
+                    const Vec4 eye(812.0f, 57.0f, -1430.0f, 1.0f);
+                    for (int r = 0; r < 3; ++r) for (int c = 0; c < 3; ++c) m.at(r, c) = view.at(c, r);
+                    m.at(0, 3) = eye.x; m.at(1, 3) = eye.y; m.at(2, 3) = eye.z;
+                    return m;
+                }();
+                for (int d = 1; d <= 20; ++d) for (int x = -2; x <= 2; ++x) for (int y = -2; y <= 2; ++y) {
+                    const float z = kDistance * float(d) / 20.0f;
+                    const Vec4 p = toWorld * Vec4(tanX * z * float(x) * 0.5f, tanY * z * float(y) * 0.5f, -z, 1.0f);
+                    ++points;
+                    bool inside = false;
+                    for (uint32_t i = 0; i < ShadowMap::kCascades && !inside; ++i) {
+                        const Vec4 c = s.lightProjection(i) * (s.lightView() * p);
+                        const float edge = 1.0f - 2.0f * ShadowMap::kEdgeTexels / float(s.tileSize);
+                        inside = std::fabs(c.x) <= edge && std::fabs(c.y) <= edge;
+                        if (inside && !(std::fabs(c.z) < 1.0f)) ++badDepth;
+                    }
+                    missing += !inside;
+                }
+            }
+        check(missing == 0 && points > 5000 && badDepth == 0, "stiny: pasma kryji cely zaber do dosahu (chybi " + std::to_string(missing) + ")");
+    }
+
+    // Pohyb a otoceni kamery smi pasmo posunout jen o cele texely.
+    void testStable()
+    {
+        const Vec4 light(0.4f, 0.7f, -0.3f, 0.0f);
+        const ShadowMap a = fitted(viewFrom(Vec4(10.0f, 5.0f, 20.0f, 1.0f), 0.3f, -0.2f), light);
+        const ShadowMap b = fitted(viewFrom(Vec4(10.37f, 5.21f, 19.4f, 1.0f), 0.71f, 0.1f), light);
+        bool same = true, whole = true, moved = false;
+        for (uint32_t i = 0; i < ShadowMap::kCascades; ++i) {
+            const float texel = 2.0f * a.cascades[i].radius / float(a.tileSize);
+            same = same && a.cascades[i].radius == b.cascades[i].radius;
+            for (const float shift : { (b.cascades[i].x - a.cascades[i].x) / texel, (b.cascades[i].y - a.cascades[i].y) / texel }) {
+                whole = whole && std::fabs(shift - std::round(shift)) < 0.02f;
+                moved = moved || std::fabs(shift) > 0.5f;
+            }
+        }
+        check(same && whole && moved, "stiny: s kamerou se pasma posouvaji po celych texelech a nemeni velikost");
+        check(a.cascades[0].radius < 0.2f * a.cascades[3].radius, "stiny: blizke pasmo je mnohem podrobnejsi");
+    }
+
+    // Slunce se otaci porad. Daleko od pocatku sveta se poloha blizkeho bodu
+    // vuci texelum smi za snimek pohnout jen nepatrne, jinak stiny blikaji.
+    void testTurningLight()
+    {
+        const Mtx4 view = viewFrom(Vec4(2400.0f, 80.0f, -1900.0f, 1.0f), 0.3f, -0.2f);
+        const Vec4 p(2403.0f, 74.0f, -1908.0f, 1.0f);
+        float worst = 0.0f, before[2] = {};
+        for (int frame = 0; frame < 120; ++frame) {
+            const float angle = 0.9f + float(frame) * 7.3e-5f;   // den za 24 minut, 60 snimku za sekundu
+            const ShadowMap s = fitted(view, Vec4(std::cos(angle), std::sin(angle), 0.35f, 0.0f));
+            const Vec4 c = s.lightProjection(0) * (s.lightView() * p);
+            const float at[2] = { c.x * 0.5f * float(s.tileSize), c.y * 0.5f * float(s.tileSize) };
+            for (int k = 0; k < 2 && frame > 0; ++k) { const float d = at[k] - before[k]; worst = std::fmax(worst, std::fabs(d - std::round(d))); }
+            before[0] = at[0]; before[1] = at[1];
+        }
+        check(worst < 0.12f, "stiny: otaceni slunce texely nerozhazi (" + std::to_string(worst) + " texelu za snimek)");
+    }
+
+    // Zaber proti svetlu: i nejvzdalenejsi roh ma hloubku v mape. Za vrstvou
+    // by podle smazane mapy vysel ve stinu.
+    void testDepthReach()
+    {
+        const Vec4 eye(10.0f, 50.0f, 20.0f, 1.0f);
+        const Mtx4 view = viewFrom(eye, 0.4f, 0.0f);
+        const float reach = 2000.0f;
+        bool inside = true;
+        for (const float side : { -1.0f, 1.0f }) {
+            const ShadowMap s = fitted(view, Vec4(side * std::sin(0.4f), 0.02f, -side * std::cos(0.4f), 0.0f), reach);
+            for (int x = -1; x <= 1; ++x) for (int y = -1; y <= 1; ++y) for (const float z : { 0.1f, reach }) {
+                const float px = float(x) * z * std::tan(kFov * 0.5f) * kAspect, py = float(y) * z * std::tan(kFov * 0.5f);
+                const Vec4 p(eye.x + view.at(0, 0) * px + view.at(1, 0) * py - view.at(2, 0) * z, eye.y + view.at(0, 1) * px + view.at(1, 1) * py - view.at(2, 1) * z,
+                             eye.z + view.at(0, 2) * px + view.at(1, 2) * py - view.at(2, 2) * z, 1.0f);
+                for (const auto& c : s.cascades) inside = inside && std::fabs(s.toward.x * p.x + s.toward.y * p.y + s.toward.z * p.z - c.z) < s.depthHalf;
+            }
+        }
+        check(inside, "stiny: hloubka mapy pojme cely zaber i proti svetlu");
+    }
+
+    void testCasters()
+    {
+        const Vec4 eye(100.0f, 10.0f, 50.0f, 1.0f);
+        const ShadowMap s = fitted(viewFrom(eye, 0.0f, 0.0f), Vec4(0.2f, 1.0f, 0.1f, 0.0f));
+        const Vec4 ahead(100.0f, 5.0f, 45.0f, 1.0f), above(ahead.x + 300.0f * s.toward.x, ahead.y + 300.0f * s.toward.y, ahead.z + 300.0f * s.toward.z, 1.0f);
+        const Vec4 aside(100.0f + 3.0f * s.cascades[3].radius, 5.0f, 45.0f, 1.0f);
+        check(s.casts(0, ahead, 0.1f) && !s.casts(3, ahead, 0.1f) && s.casts(3, ahead, 5.0f), "stiny: drobnost vrha stin jen v blizkem pasmu");
+        check(s.casts(0, above, 1.0f) && !s.casts(3, aside, 5.0f) && s.casts(3, aside, 3.0f * s.cascades[3].radius), "stiny: vrha objekt nad pasmem, ne vedle nej");
+        check(s.casts(3, aside, std::numeric_limits<float>::infinity()), "stiny: neohraniceny objekt vrha vzdy");
+    }
+
+    // blize ke svetlu = mensi hloubka; konstanty shaderu rikaji totez co matice
+    void testDepthAndConstants()
+    {
+        const Mtx4 view = viewFrom(Vec4(300.0f, 40.0f, -500.0f, 1.0f), 2.0f, -0.3f);
+        const ShadowMap s = fitted(view, Vec4(0.5f, 0.6f, 0.1f, 0.0f));
+        const Vec4 p(290.0f, 35.0f, -490.0f, 1.0f), nearer(p.x + 5.0f * s.toward.x, p.y + 5.0f * s.toward.y, p.z + 5.0f * s.toward.z, 1.0f);
+        const Vec4 far = s.lightProjection(1) * (s.lightView() * p), near = s.lightProjection(1) * (s.lightView() * nearer);
+        check(near.z < far.z && std::fabs(near.x - far.x) < 1e-3f && std::fabs(near.y - far.y) < 1e-3f, "stiny: posun ke svetlu zmensi jen hloubku");
+
+        float rows[ShadowMap::kConstantRows][4];
+        s.constants(view, rows);
+        const Vec4 v = view * p;
+        bool agree = true;
+        for (uint32_t i = 0; i < ShadowMap::kCascades; ++i) {
+            const Vec4 c = s.lightProjection(i) * (s.lightView() * p);
+            const auto axis = [&](int r) { return rows[r][0] * v.x + rows[r][1] * v.y + rows[r][2] * v.z - rows[3 + i][r]; };
+            agree = agree && std::fabs(axis(0) / rows[3 + i][3] - c.x) < 1e-3f && std::fabs(axis(1) / rows[3 + i][3] - c.y) < 1e-3f
+                && std::fabs((0.5f - axis(2) * rows[7][1]) - (0.5f * c.z + 0.5f)) < 1e-4f;
+        }
+        check(agree && rows[7][0] == 4.0f && rows[7][2] == 2048.0f && rows[7][3] == kDistance, "stiny: konstanty shaderu odpovidaji maticim svetla");
+
+        bool tiles = true;
+        for (uint32_t i = 0; i < 4; ++i) { const Render::Viewport t = s.tile(i); tiles = tiles && t.width == 2048 && t.height == 2048 && t.x == (i % 2) * 2048 && t.y == (i / 2) * 2048; }
+        check(tiles, "stiny: kazde pasmo ma svou ctvrtinu mapy");
+    }
+
+    void testRefused()
+    {
+        const Mtx4 view = Mtx4::Identity();
+        const Vec4 up(0.0f, 1.0f, 0.0f, 0.0f);
+        const float nan = std::numeric_limits<float>::quiet_NaN(), inf = std::numeric_limits<float>::infinity();
+        ShadowMap s;
+        bool refused = true;
+        for (const float d : { 0.0f, -1.0f, nan, inf }) refused = refused && !ShadowMap::fit(s, view, kProjection, up, d, 4096);
+        for (const Vec4& l : { Vec4(0.0f, 0.0f, 0.0f, 0.0f), Vec4(inf, 0.0f, 0.0f, 0.0f), Vec4(nan, nan, nan, 0.0f) }) refused = refused && !ShadowMap::fit(s, view, kProjection, l, 10.0f, 4096);
+        refused = refused && !ShadowMap::fit(s, view, Mtx4::Identity(), up, 10.0f, 4096) && !ShadowMap::fit(s, view, kProjection, up, 10.0f, 128);
+        check(refused && s.tileSize == 0, "stiny: spatne zadani se odmitne a nic nezmeni");
+    }
+
+    // Zapisuje, s jakym stavem prehrani kresli.
+    struct Recorder {
+        struct Draw { bool shadowPass, reads; uint32_t mesh; Render::TargetHandle color, depth; uint32_t tileX, tileY; Assets::FragmentShaderId shader; };
+        struct { struct { uint32_t width = 0, height = 0; Render::TextureFormat format = Render::TextureFormat::RGBA8; } descriptor; } target;
+        std::vector<Draw> draws;
+        int begun = 0, ended = 0;
+        bool order = true;
+
+        void drawMesh(const Render::DrawingState& s, Assets::MeshHandle mesh, const Mtx4&, const Core::Color&, bool)
+        {
+            order = order && s.shadowPass == (begun > ended);
+            draws.push_back({ s.shadowPass, s.shadows.enabled(), mesh.index, s.framebufferHandle, s.depthbufferHandle, s.getViewport().x, s.getViewport().y, s.fragmentShader });
+        }
+        void drawMeshBatch(const Render::DrawingState& s, Assets::MeshHandle mesh, const Render::MeshDrawItem* items, uint32_t count, bool wired)
+        {
+            for (uint32_t i = 0; i < count; ++i) drawMesh(s, mesh, items[i].transform, items[i].color, wired);
+        }
+        void drawAxis(const Render::DrawingState&, const Mtx4&) {}
+        void clear(const Render::DrawingState&) {}
+        bool targetIsValid(Render::TargetHandle) const { return true; }
+        auto& targetGet(Render::TargetHandle) { return target; }
+        bool textureResident(Assets::TextureHandle) const { return true; }
+        Render::TargetHandle textureTargetGet(Assets::TextureHandle) const { return Render::TARGET_INVALID; }
+        Render::TargetHandle captureTargetResize(Render::TargetHandle, uint32_t, uint32_t) { return Render::TARGET_INVALID; }
+        void targetCopyColor(Render::TargetHandle, Render::TargetHandle) {}
+        void targetCopyDepthGray(Render::TargetHandle, Render::TargetHandle) {}
+        void shadowMapBegin(Render::TargetHandle) { ++begun; }
+        void shadowMapEnd(Render::TargetHandle) { ++ended; }
+    };
+
+    void testReplay()
+    {
+        Assets::ResourceManager resources;
+        const auto mesh = resources.meshRegister(Geometry::MeshFactory::CreateCube(1.0f));
+        const auto wire = resources.materialRegister({ .wireframe = true });
+        const auto lit = resources.materialRegister({ .shader = Assets::FragmentShaderId::Lambert });
+        const auto close = resources.materialRegister({ .shader = Assets::FragmentShaderId::Lambert, .maxDistance = 20.0f });
+        const auto object = [&](float x, float y, float z, Assets::MaterialHandle m) {
+            Assets::MeshInstance i;
+            i.mesh = mesh; i.material = m; i.localTransform = Mtx4::Translation(x, y, z);
+            return i;
+        };
+        const Render::TargetHandle color{ 1, 1 }, map{ 7, 1 };
+        const Vec4 sun(0.0f, 1.0f, 0.0f, 0.0f);
+
+        const auto replay = [&](const std::vector<Assets::MeshInstance>& objects, Render::TargetHandle shadowMap, bool camera = false, bool black = false, bool unknown = false) {
+            const auto set = resources.staticSetRegister(objects);
+            Render::DrawList list(8);
+            list.setFramebuffer(color);
+            list.setProjection(kProjection);
+            list.setViewport({ 3, 5, 640, 480 });
+            list.setLight(camera ? Vec4(0.0f, 0.0f, 0.0f, 0.0f) : sun, 0.3f);
+            if (black) list.setLight(sun, Render::LightColor{}, Render::lightGray(0.3f));
+            list.castShadows(set, 100.0f);
+            if (unknown) list.castShadows(Assets::StaticSetHandle{ 900, 3 }, 100.0f);
+            list.drawStatic(set);
+            Recorder backend;
+            Render::DrawingState state;
+            Render::SubmitState submit;
+            submit.shadowMap = shadowMap;
+            submit.shadowMapSize = 1024;
+            Render::MeshDrawItem arena[8];
+            Render::submitDrawList(backend, state, list.begin(), list.end(), resources, arena, 8, submit);
+            return backend;
+        };
+        const auto passes = [](const Recorder& r) { int n = 0; for (const auto& d : r.draws) n += d.shadowPass; return n; };
+
+        const Recorder one = replay({ object(0.0f, 0.0f, -5.0f, lit) }, map);
+        bool pass = passes(one) > 0, main = true;
+        int mains = 0;
+        for (const auto& d : one.draws) {
+            if (d.shadowPass) pass = pass && d.color == Render::TARGET_INVALID && d.depth == map && !d.reads && d.shader == Assets::FragmentShaderId::Solid && d.tileX % 512 == 0 && d.tileY % 512 == 0;
+            else { ++mains; main = main && d.color == color && d.depth == Render::TARGET_INVALID && d.reads && d.tileX == 3 && d.tileY == 5 && d.shader == Assets::FragmentShaderId::Lambert; }
+        }
+        check(pass && one.begun == 1 && one.ended == 1 && one.order, "castShadows: kresli jen do mapy a jen mezi Begin a End");
+        check(main && mains == 1, "castShadows: dalsi kresleni ma puvodni stav a cte mapu");
+
+        const Recorder off = replay({ object(0.0f, 0.0f, -5.0f, lit) }, Render::TARGET_INVALID);
+        const Recorder lamp = replay({ object(0.0f, 0.0f, -5.0f, lit) }, map, true);
+        check(off.begun == 0 && off.draws.size() == 1 && !off.draws[0].reads && lamp.begun == 0 && lamp.draws.size() == 1 && !lamp.draws[0].reads,
+              "castShadows: bez mapy nebo se svetlem od kamery nic");
+        const Recorder black = replay({ object(0.0f, 0.0f, -5.0f, lit) }, map, false, true);
+        check(black.begun == 0 && black.draws.size() == 1 && !black.draws[0].reads, "castShadows: s cernym svetlem se mapa nekresli");
+        {
+            const Core::ScopedContractAssertsOff quiet;
+            const Recorder unknown = replay({ object(0.0f, 0.0f, -5.0f, lit) }, map, false, false, true);
+            check(unknown.begun == 1 && !unknown.draws.back().shadowPass && !unknown.draws.back().reads, "castShadows: neznama sada se preskoci a drivejsi stiny skonci");
+        }
+        check(passes(replay({ object(0.0f, 0.0f, -5.0f, wire) }, map)) == 0, "castShadows: drateny model stin nevrha");
+
+        // objekt vysoko nad zaberem neni videt, stin ale do zaberu vrha
+        const Recorder above = replay({ object(0.0f, 60.0f, -30.0f, lit) }, map);
+        check(passes(above) > 0 && int(above.draws.size()) == passes(above), "castShadows: vrha i to, co kamera nevidi");
+        // vzdalenosti se meri od kamery, ne od svetla
+        check(passes(replay({ object(0.0f, 0.0f, -10.0f, close) }, map)) > 0 && passes(replay({ object(0.0f, 0.0f, -40.0f, close) }, map)) == 0,
+              "castShadows: dosah zobrazeni plati od kamery");
+        auto detail = object(0.0f, 0.0f, -10.0f, lit);
+        detail.visibleFrom = 30.0f;
+        check(passes(replay({ detail }, map)) == 0, "castShadows: uroven detailu se vybira podle kamery");
+    }
+
+}
+
+namespace GLibppTests {
+
+    void runShadowTests()
+    {
+        section("Stiny smeroveho svetla (Funkce-41)");
+        ShadowTest::testCoverage();
+        ShadowTest::testStable();
+        ShadowTest::testTurningLight();
+        ShadowTest::testCasters();
+        ShadowTest::testDepthReach();
+        ShadowTest::testDepthAndConstants();
+        ShadowTest::testRefused();
+        ShadowTest::testReplay();
+    }
+
+}

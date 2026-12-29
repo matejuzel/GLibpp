@@ -58,6 +58,7 @@ namespace GLibpp::Render {
             const Assets::VertexProgram* shader = nullptr;
             uint32_t samples = 1;
             ComPtr<ID3D12PipelineState> filled, filledNoDepth, blended, blendedNoDepth, wired;
+            ComPtr<ID3D12PipelineState> shadow, shadowTested;   // jen hloubka do mapy stinu, i s alfa testem; jen pro 1 vzorek
         };
 
         ComPtr<ID3D12RootSignature> meshRoot, axisRoot, fullscreenRoot;   // co shadery ctou a odkud
@@ -126,22 +127,30 @@ namespace GLibpp::Render {
             fresh.blended = make({ .depth = true, .blend = true });
             fresh.blendedNoDepth = make({ .blend = true });
             fresh.wired = make({ .wired = true });
+            if (samples == 1) {
+                fresh.shadow = make({ .depth = true, .color = false });
+                fresh.shadowTested = make({ .depth = true, .color = false, .alphaTest = true });
+            }
             return fresh;
         }
 
     public:
 
-        // Nakresli mesh jednou pro kazdou polozku. depth nullptr = bez testu
-        // hloubky, v poradi prikazu; jinak musi mit rozmer color. Drateny model
+        // Nakresli mesh jednou pro kazdou polozku. color nullptr = jen hloubka do
+        // mapy stinu, orezana viewportem (DrawingState::shadowPass). depth nullptr = bez testu
+        // hloubky, v poradi prikazu; jinak musi mit rozmer color. shadows = misto
+        // mapy stinu v tabulce textur. Drateny model
         // hloubku ignoruje. Vertex shader materialu musi byt pripraveny
         // (prepare), jinak se nekresli nic. texture = misto v tabulce textur,
         // kNone = material ji nema. counter nullptr = trojuhelniky se nepocitaji.
-        void drawMesh(ID3D12GraphicsCommandList& list, const DrawingState& drawingState, const RenderTargetD3D12& color,
-                      const RenderTargetD3D12* depth, const MeshD3D12& mesh, uint32_t texture, const MeshDrawItem* items, uint32_t count, bool wired,
+        void drawMesh(ID3D12GraphicsCommandList& list, const DrawingState& drawingState, const RenderTargetD3D12* color,
+                      const RenderTargetD3D12* depth, const MeshD3D12& mesh, uint32_t texture, uint32_t shadows, const MeshDrawItem* items, uint32_t count, bool wired,
                       TriangleCounterD3D12* counter) noexcept
         {
-            assert(!depth || (depth->descriptor.width == color.descriptor.width && depth->descriptor.height == color.descriptor.height));
-            const MeshPipelines* const pipelines = find(*drawingState.vertexShader, color.descriptor.samples);
+            assert(color || depth);
+            assert(!depth || !color || (depth->descriptor.width == color->descriptor.width && depth->descriptor.height == color->descriptor.height));
+            const RenderTargetDescriptor& area = (color ? color : depth)->descriptor;
+            const MeshPipelines* const pipelines = find(*drawingState.vertexShader, area.samples);
             if (mesh.indexCount == 0) return;
             if (!pipelines) [[unlikely]] {
                 if (!missingShaderReported)
@@ -150,18 +159,21 @@ namespace GLibpp::Render {
                 GLIBPP_CONTRACT_ASSERT(false, "kresleni s neohlasenym vertex shaderem");
                 return;
             }
-            if (wired) depth = nullptr;
+            if (wired && color) depth = nullptr;
 
-            const MeshConstants constants = meshConstants(drawingState, color.descriptor.width, color.descriptor.height,
-                                                          mesh.normals != 0, mesh.colors != 0, texture != ResourceViewsD3D12::kNone, wired, color.descriptor.samples);
+            const MeshConstants constants = meshConstants(drawingState, area.width, area.height,
+                                                          mesh.normals != 0, mesh.colors != 0, texture != ResourceViewsD3D12::kNone, wired, area.samples);
             const D3D12_GPU_VIRTUAL_ADDRESS constantsAt = upload(&constants, sizeof(constants));
             if (!constantsAt) return;
 
-            ID3D12PipelineState& state = *(wired ? pipelines->wired
+            ID3D12PipelineState& state = *(!color ? (drawingState.alphaTest && texture != ResourceViewsD3D12::kNone ? pipelines->shadowTested : pipelines->shadow)
+                : wired ? pipelines->wired
                 : drawingState.blend ? (depth ? pipelines->blended : pipelines->blendedNoDepth)
                 : depth ? pipelines->filled : pipelines->filledNoDepth).Get();
             begin(list, *meshRoot.Get(), state, color, depth);
-            const D3D12_RECT all{ 0, 0, LONG(color.descriptor.width), LONG(color.descriptor.height) };
+            const Viewport tile = drawingState.getViewport();
+            const D3D12_RECT all = color ? D3D12_RECT{ 0, 0, LONG(area.width), LONG(area.height) }
+                : D3D12_RECT{ LONG(tile.x), LONG(tile.y), LONG(tile.x + tile.width), LONG(tile.y + tile.height) };
             list.RSSetScissorRects(1, &all);
             list.IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
             // poradi podle MESH_ROOT (MeshCommon.hlsli)
@@ -176,6 +188,7 @@ namespace GLibpp::Render {
             ID3D12DescriptorHeap* const heaps[] = { views.heap() };
             list.SetDescriptorHeaps(1, heaps);
             list.SetGraphicsRootDescriptorTable(6, views.gpu(texture));
+            list.SetGraphicsRootDescriptorTable(8, views.gpu(shadows));
 
             for (uint32_t first = 0; first < count; first += kInstancesPerDraw)
             {
@@ -208,7 +221,7 @@ namespace GLibpp::Render {
             const auto prepared = std::find_if(axisPipelines.begin(), axisPipelines.end(),
                 [&](const AxisPipeline& p) { return p.samples == color.descriptor.samples; });
             if (prepared == axisPipelines.end()) return;   // kazdy target prosel prepareSamples
-            begin(list, *axisRoot.Get(), *prepared->state.Get(), color, nullptr);
+            begin(list, *axisRoot.Get(), *prepared->state.Get(), &color, nullptr);
             const D3D12_RECT area{ axis.left, axis.top, axis.right, axis.bottom };
             list.RSSetScissorRects(1, &area);
             list.IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_LINELIST);
@@ -222,7 +235,7 @@ namespace GLibpp::Render {
         void drawDepthGray(ID3D12GraphicsCommandList& list, const RenderTargetD3D12& depth, const RenderTargetD3D12& color) noexcept
         {
             if (color.isMultisampled()) return;
-            begin(list, *fullscreenRoot.Get(), *(depth.isMultisampled() ? depthGraySamplesPipeline : depthGrayPipeline).Get(), color, nullptr);
+            begin(list, *fullscreenRoot.Get(), *(depth.isMultisampled() ? depthGraySamplesPipeline : depthGrayPipeline).Get(), &color, nullptr);
             const D3D12_RECT all{ 0, 0, LONG(color.descriptor.width), LONG(color.descriptor.height) };
             list.RSSetScissorRects(1, &all);
             list.IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
@@ -242,12 +255,13 @@ namespace GLibpp::Render {
 
         // Stav karty nepretrva seznam prikazu, proto se nastavuje pri kazdem kresleni cely.
         static void begin(ID3D12GraphicsCommandList& list, ID3D12RootSignature& root, ID3D12PipelineState& state,
-                          const RenderTargetD3D12& color, const RenderTargetD3D12* depth) noexcept
+                          const RenderTargetD3D12* color, const RenderTargetD3D12* depth) noexcept
         {
+            const RenderTargetDescriptor& area = (color ? color : depth)->descriptor;
             list.SetGraphicsRootSignature(&root);
             list.SetPipelineState(&state);
-            list.OMSetRenderTargets(1, &color.view, FALSE, depth ? &depth->view : nullptr);
-            const D3D12_VIEWPORT whole{ 0.0f, 0.0f, float(color.descriptor.width), float(color.descriptor.height), 0.0f, 1.0f };
+            list.OMSetRenderTargets(color ? 1 : 0, color ? &color->view : nullptr, FALSE, depth ? &depth->view : nullptr);
+            const D3D12_VIEWPORT whole{ 0.0f, 0.0f, float(area.width), float(area.height), 0.0f, 1.0f };
             list.RSSetViewports(1, &whole);
         }
 
@@ -276,7 +290,7 @@ namespace GLibpp::Render {
             return out;
         }
 
-        struct Mode { bool depth = false, blend = false, wired = false, lines = false; uint32_t samples = 1; };
+        struct Mode { bool depth = false, blend = false, wired = false, lines = false; uint32_t samples = 1; bool color = true, alphaTest = false; };
 
         ComPtr<ID3D12PipelineState> pipeline(const char* name, ID3D12RootSignature& root, const Assets::DxilShader& vertex,
                                              const Assets::DxilShader& pixel, const Mode& mode) const
@@ -284,7 +298,7 @@ namespace GLibpp::Render {
             D3D12_GRAPHICS_PIPELINE_STATE_DESC desc{};
             desc.pRootSignature = &root;
             desc.VS = { vertex.bytes, vertex.size };
-            desc.PS = { pixel.bytes, pixel.size };
+            if (mode.color || mode.alphaTest) desc.PS = { pixel.bytes, pixel.size };   // samotna hloubka pixel shader nepotrebuje
             desc.BlendState.RenderTarget[0].RenderTargetWriteMask = D3D12_COLOR_WRITE_ENABLE_ALL;
             if (mode.blend) {   // blendOver (Blended.h); alfa obrazu zustava
                 D3D12_RENDER_TARGET_BLEND_DESC& blend = desc.BlendState.RenderTarget[0];
@@ -307,8 +321,8 @@ namespace GLibpp::Render {
                 desc.DSVFormat = RenderTargetD3D12::kDepthFormat;
             }
             desc.PrimitiveTopologyType = mode.lines ? D3D12_PRIMITIVE_TOPOLOGY_TYPE_LINE : D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
-            desc.NumRenderTargets = 1;
-            desc.RTVFormats[0] = RenderTargetD3D12::kColorFormat;
+            desc.NumRenderTargets = mode.color ? 1 : 0;
+            if (mode.color) desc.RTVFormats[0] = RenderTargetD3D12::kColorFormat;
             desc.SampleDesc.Count = mode.samples;
             desc.RasterizerState.MultisampleEnable = mode.samples > 1;
 

@@ -296,6 +296,9 @@
     <ClInclude Include="src\Math\Vec4.h">
       <Filter>Zdrojové soubory\Math</Filter>
     </ClInclude>
+    <ClInclude Include="src\Engine\Render\ShadowMap.h">
+      <Filter>Zdrojové soubory\Engine\Render</Filter>
+    </ClInclude>
     <ClInclude Include="src\Engine\Render\RenderTargetDescriptor.h">
       <Filter>Zdrojové soubory\Engine\Render</Filter>
     </ClInclude>

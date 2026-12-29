@@ -53,6 +53,8 @@ Varyings main(uint id : SV_VertexID, uint instance : SV_InstanceID)
         if (any(own != 0.0)) v.normal = own;
     }
 
+    v.view = id == first ? a.view : id == first + 1 ? b.view : c.view;
+
     v.tint = float4(1.0, 1.0, 1.0, 1.0);
     if (shaderId() == kTexturedLitColored && u[5].w != 0.0)
     {

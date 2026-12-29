@@ -100,6 +100,11 @@ namespace GLibpp::Render {
         // backendy na karte (OpenGL, Direct3D 12); vic, nez karta umi, se snizi.
         uint32_t samples = 4;
 
+        // Stiny (DrawList::castShadows): strana mapy v texelech, 0 = vypnute.
+        // Rozumne je sude cislo od 1024 (pod 256 se stiny nekresli). Umi je
+        // jen OpenGL a Direct3D 12; 4096 zabere na karte 64 MiB.
+        uint32_t shadowMapSize = 0;
+
         // Statistika trojuhelniku v titulku okna: vykreslene (po orezu
         // frustumem) / odeslane za posledni snimek pred obnovou titulku
         // (FrameStats.h). Vychozi vypnuto - na CUDA stoji maly kernel na
@@ -258,7 +263,7 @@ namespace GLibpp::Render {
         Renderer(Presenter framePresenter, uint32_t width, uint32_t height, Assets::ResourceManager& resources, const Game& game,
                  SnapshotBuffer& logicStateBuffered, float logicHz,
                  const RenderSettings& settings, RenderLoopControl<Backend>& control)
-            : pipeline(backend, resources, game, logicStateBuffered, logicHz, width, height, settings.samples)
+            : pipeline(backend, resources, game, logicStateBuffered, logicHz, width, height, settings.samples, settings.shadowMapSize)
             , presenter(std::move(framePresenter))
             , control(control)
             , logicHz(logicHz)

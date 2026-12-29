@@ -101,6 +101,12 @@ namespace GLibpp::Render {
             return t && !t->isDepth() ? t : nullptr;
         }
 
+        const Target* shadowMap(TargetHandle h) noexcept
+        {
+            const Target* t = target(h);
+            return t && t->isDepth() && t->isShaderResource() ? t : nullptr;
+        }
+
         // hloubka jineho rozmeru nebo poctu vzorku nez barva se nepripoji (jako DIB)
         const Target* depthTargetFor(const Target& color, TargetHandle h) noexcept
         {
@@ -141,6 +147,14 @@ namespace GLibpp::Render {
             descriptor.samples = descriptor.usage == TextureUsage::ShaderResource ? 1 : Target::supportedSamples(api, wanted.samples);
             return targets.add(api, descriptor);
         }
+
+        TargetHandle shadowMapCreate(uint32_t size) { return targetCreate(RenderTargetDescriptor::ShadowMap32F(size)); }
+
+        void shadowMapBegin(TargetHandle h) noexcept
+        {
+            if (const Target* map = shadowMap(h)) api.ClearNamedFramebufferfv(map->framebuffer, gl::kDepth, 0, &kDepthFar);
+        }
+        void shadowMapEnd(TargetHandle) noexcept {}   // cist se smi hned, poradi drzi ovladac
 
         // novy target vznikne driv, nez stary zanikne; vyjimka necha stary byt
         TargetHandle targetResize(TargetHandle h, uint32_t width, uint32_t height)
@@ -248,13 +262,17 @@ namespace GLibpp::Render {
         void drawMeshBatch(const DrawingState& drawingState, Assets::MeshHandle h, const MeshDrawItem* items, uint32_t count, bool wired) noexcept
         {
             const std::unique_ptr<MeshGL>* mesh = meshes.find(h);
-            const Target* color = colorTarget(drawingState.framebufferHandle);
-            if (!mesh || !color) return;
+            const bool shadowPass = drawingState.shadowPass;
+            const Target* color = shadowPass ? nullptr : colorTarget(drawingState.framebufferHandle);
+            const Target* depth = shadowPass ? shadowMap(drawingState.depthbufferHandle)
+                : color ? depthTargetFor(*color, drawingState.depthbufferHandle) : nullptr;
+            if (!mesh || !(shadowPass ? depth : color)) return;
+            const Target* shadows = shadowPass ? nullptr : shadowMap(drawingState.shadows.map);
             // cist texturu, do ktere se prave kresli, norma nedovoluje: bez textury
             uint32_t texture = sampledTexture(drawingState.texture);
-            if (texture == color->texture) texture = 0;
-            geometry.drawMesh(drawingState, *color, depthTargetFor(*color, drawingState.depthbufferHandle), **mesh,
-                              texture, items, count, wired, frameStatsOn ? &counter : nullptr);
+            if (color && texture == color->texture) texture = 0;
+            geometry.drawMesh(drawingState, color, depth, **mesh,
+                              texture, shadows ? shadows->texture : 0, items, count, wired, frameStatsOn && !shadowPass ? &counter : nullptr);
         }
 
         void drawAxis(const DrawingState& drawingState, const Mtx4& transform) noexcept

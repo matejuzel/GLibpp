@@ -278,6 +278,16 @@ namespace GLibpp::Render {
             return backend.pendingFrame();
         }
 
+        // Mapa stinu size x size (ShadowMap.h), jen pri startu. Backend, ktery
+        // stiny neumi, vrati TARGET_INVALID; kdyz nevznikne, vyhodi vyjimku.
+        TargetHandle shadowMapCreate(uint32_t size) { return backend.shadowMapCreate(size); }
+
+        // Mezi Begin a End se do mapy kresli (DrawingState::shadowPass, jen
+        // hloubka); Begin ji cely smaze. Mimo ne ji ostatni kresleni cte
+        // (DrawingState::shadows). Neplatny handle nedela nic.
+        void shadowMapBegin(TargetHandle map) noexcept { backend.shadowMapBegin(map); }
+        void shadowMapEnd(TargetHandle map) noexcept { backend.shadowMapEnd(map); }
+
         // registrace geometrie v backendu - identita = MeshHandle (razi ho ResourceManager)
         // backend si pod handlem uklada vlastni residency (kopie ve velkych polich, offsety, VBO, ...)
         // vola se jednou pri startu z FramePipeline::uploadResources (render vlakno - u GL tu bude aktivni context)

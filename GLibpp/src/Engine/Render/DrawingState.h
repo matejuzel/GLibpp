@@ -11,6 +11,7 @@
 #include "Fog.h"
 #include "FragmentShaderId.h"
 #include "ResourceHandles.h"
+#include "ShadowMap.h"
 #include "TargetHandle.h"
 #include "TextureMotion.h"
 #include "VertexProgram.h"
@@ -54,6 +55,8 @@ namespace GLibpp::Render {
             updateViewProjection();
         }
 
+
+        inline const Mtx4& getProjection() const { return projection; }
 
         // projection * view
         inline Mtx4 getViewProjection() const
@@ -219,6 +222,14 @@ namespace GLibpp::Render {
         // plocha licem ke svetlu ma jejich soucet, nejvys 1
         LightColor lightDiffuse = lightGray(1.0f - kDefaultAmbient);
         LightColor lightAmbient = lightGray(kDefaultAmbient);
+
+        // stiny smeroveho svetla (command CastShadows); plati do dalsiho SetLight
+        ShadowMap shadows;
+
+        // Kresli se jen hloubka do mapy stinu (depthbufferHandle, mezi
+        // shadowMapBegin a shadowMapEnd backendu): framebuffer se nepouzije a
+        // viewport i orezava. Nastavuje jen prehrani CastShadows.
+        bool shadowPass = false;
 
         // navazane targety (SetFramebuffer, SetDepthbuffer). Bez framebufferu
         // (nebo s hloubkovym targetem misto barevneho) se kresleni preskoci; bez depth bufferu (nebo s depth bufferem

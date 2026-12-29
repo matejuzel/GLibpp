@@ -5,6 +5,7 @@
 #include "FragmentShaderId.h"
 #include "MeshDrawItem.h"
 #include "Mtx4.h"
+#include "ShadowMap.h"
 #include "VertexProgram.h"
 #include "Viewport.h"
 
@@ -23,11 +24,13 @@ namespace GLibpp::Render {
     // 5 xy = 1 / rozmer viewportu, z = je textura, w = mesh ma barvy vrcholu,
     // 6 ladici odstin 0..255 + posun V, 7 barva mlhy 0..255 + hustota,
     // 8 paprsek pixelu (rayX0, rayDX, rayY0, rayDY),
-    // 9 barva svetla ze smeru + vzorku na pixel, 10 barva svetla odevsad (0..1),
-    // 11 az 13 Block vertex shaderu (Assets::VertexBlock).
+    // 9 barva svetla ze smeru + vzorku na pixel (0 = kresli se mapa stinu), 10 barva svetla odevsad (0..1),
+    // 11 az 13 Block vertex shaderu (Assets::VertexBlock),
+    // 14 az 21 stiny (ShadowMap::constants); u[21].x = 0 bez nich.
     inline constexpr int kVertexBlockRow = 11;
-    inline constexpr int kMeshConstantRows = 14;
-    static_assert(sizeof(Assets::VertexBlock) == (kMeshConstantRows - kVertexBlockRow) * 4 * sizeof(float));
+    inline constexpr int kShadowRow = 14;
+    inline constexpr int kMeshConstantRows = kShadowRow + ShadowMap::kConstantRows;
+    static_assert(sizeof(Assets::VertexBlock) == (kShadowRow - kVertexBlockRow) * 4 * sizeof(float));
 
     struct MeshConstants { float u[kMeshConstantRows][4] = {}; };
 
@@ -85,18 +88,23 @@ namespace GLibpp::Render {
         auto& u = out.u;
         const Viewport area = drawingState.getViewport();
         detail::viewportToTarget(area, float(width), float(height), u[0]);
+        set(u[4], float(drawingState.fragmentShader), wired ? 1.0f : 0.0f,
+            drawingState.alphaTest && !drawingState.blend && !wired ? 1.0f : 0.0f, normals ? 1.0f : 0.0f);
+        set(u[5], 1.0f / float(area.width), 1.0f / float(area.height), textured ? 1.0f : 0.0f, colors ? 1.0f : 0.0f);
+        u[3][3] = drawingState.uvOffset.u;
+        u[6][3] = drawingState.uvOffset.v;
+        const Assets::VertexBlock block = drawingState.vertexBlock(*drawingState.vertexShader);
+        std::memcpy(u[kVertexBlockRow], block.data, sizeof(block.data));
+        if (drawingState.shadowPass) return out;   // jen hloubka: svetlo, mlha ani stiny se nectou
+
         drawingState.lightDirectionView(u[1][0], u[1][1], u[1][2]);
         const LightColor& diffuse = drawingState.lightDiffuse;
         const LightColor& ambient = drawingState.lightAmbient;
         set(u[9], diffuse.r, diffuse.g, diffuse.b, float(samples));
         set(u[10], ambient.r, ambient.g, ambient.b, 0.0f);
-        const Assets::VertexBlock block = drawingState.vertexBlock(*drawingState.vertexShader);
-        std::memcpy(u[kVertexBlockRow], block.data, sizeof(block.data));
-        set(u[4], float(drawingState.fragmentShader), wired ? 1.0f : 0.0f,
-            drawingState.alphaTest && !drawingState.blend && !wired ? 1.0f : 0.0f, normals ? 1.0f : 0.0f);
-        set(u[5], 1.0f / float(area.width), 1.0f / float(area.height), textured ? 1.0f : 0.0f, colors ? 1.0f : 0.0f);
+        if (drawingState.shadows.enabled())
+            drawingState.shadows.constants(drawingState.getModelView(Mtx4::Identity()), u + kShadowRow);
         setRgb(u[6], drawingState.textureTint, drawingState.uvOffset.v);
-        u[3][3] = drawingState.uvOffset.u;
         if (const Fog fog = drawingState.fog(); fogEnabled(fog)) {
             setRgb(u[7], fog.color, fog.density);
             set(u[8], fog.rayX0, fog.rayDX, fog.rayY0, fog.rayDY);
@@ -109,7 +117,8 @@ namespace GLibpp::Render {
     inline void writeInstance(InstanceData& out, const DrawingState& drawingState, const MeshDrawItem& item) noexcept
     {
         std::memcpy(out.mvp, drawingState.getModelViewProjection(item.transform).getRawData(), sizeof(out.mvp));
-        std::memcpy(out.modelView, drawingState.getModelView(item.transform).getRawData(), sizeof(out.modelView));
+        if (drawingState.shadowPass) std::memset(out.modelView, 0, sizeof(out.modelView));   // osvetleni se nepocita
+        else std::memcpy(out.modelView, drawingState.getModelView(item.transform).getRawData(), sizeof(out.modelView));
         detail::set(out.color, float(item.color.r), float(item.color.g), float(item.color.b), float(item.color.a));
     }
 

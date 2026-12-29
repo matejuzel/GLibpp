@@ -16,6 +16,8 @@
 #include <vector>
 
 #include "FragmentShaderId.h"
+#include "DrawCommand.h"
+#include "DrawListSubmit.h"
 #include "GuardedBackendDIB.h"
 #include "MeshFactory.h"
 #include "MeshModifier.h"
@@ -513,6 +515,123 @@ namespace BackendScenes {
             check(samplesOf(many) >= 4 && samplesOf(many) <= 16 && samplesOf(three) <= 3 && samplesOf(none) == 1 && samplesOf(texture) == 1,
                   who + "neumi-li karta pozadovany pocet, snizi se; textura ma vzdy jeden");
         }
+    }
+
+    // Stiny (Funkce-41): deska nad podlahou, slunce presne shora, kamera sikmo.
+    // Stin desky je na podlaze primo pod ni; kde presne, spocita test sam.
+    enum class Caster { Solid, Cutout, Foliage, Blended, Moving };
+    struct ShadowScene {
+        bool shadows = true, lightAgain = false;
+        Caster caster = Caster::Solid;
+        uint32_t samples = 1;
+        FragmentShaderId floor = FragmentShaderId::Lambert;
+        Render::LightColor diffuse{ 0.6f, 0.6f, 0.6f };
+        float distance = 40.0f;
+    };
+
+    template <typename Hardware>
+    GLibppTests::Image shadowPicture(const ShadowScene& want, const Mtx4& view, bool castTwice = false)
+    {
+        return pictureOf<Hardware>([&](auto& s) {
+            // cernobila textura: prava pulka dira
+            Assets::TextureData data;
+            // listi: diry mensi nez texel mapy
+            const bool fine = want.caster == Caster::Foliage;
+            data.width = data.height = fine ? 512 : 8;
+            for (uint32_t i = 0; i < data.width * data.height; ++i)
+                data.pixels.push_back((fine ? (i + i / 512) % 2 == 0 : i % 8 < 4) ? 0xFFFFFFFFu : 0x00FFFFFFu);
+            const auto texture = s.resources.textureRegister(std::move(data));
+            s.backend.textureRegister(texture, s.resources.textureGet(texture));
+
+            Assets::Material material{ .shader = FragmentShaderId::Lambert };
+            if (want.caster == Caster::Cutout || want.caster == Caster::Foliage) { material.texture = texture; material.shader = FragmentShaderId::TexturedLit; material.alphaTest = true; }
+            if (want.caster == Caster::Blended) material.blend = true;
+            if (want.caster == Caster::Moving) { material.vertexShader = &Assets::kVertexProgram<VertexEarthCurvature>; s.backend.vertexShaderRegister(*material.vertexShader); }
+            Assets::MeshInstance plate, floor;
+            plate.mesh = s.add(MeshFactory::CreateQuad(4.0f));
+            plate.localTransform = Mtx4::Translation(0.0f, 3.0f, -12.0f) * Mtx4::RotationX(-1.5707963f);
+            plate.material = s.resources.materialRegister(material);
+            floor.mesh = s.add(MeshFactory::CreateQuad(60.0f));
+            floor.localTransform = Mtx4::RotationX(-1.5707963f);
+            floor.material = s.resources.materialRegister({ .shader = want.floor });
+            floor.color = Core::Color(200, 200, 200);
+            const auto set = s.resources.staticSetRegister({ plate, floor });
+
+            Render::DrawList list(8);
+            list.setView(view);
+            list.setLight(Vec4(0.0f, 1.0f, 0.0f, 0.0f), want.diffuse, Render::lightGray(0.3f));
+            if (castTwice) {   // jina deska vedle; v mape po ni nesmi nic zustat
+                plate.localTransform = Mtx4::Translation(4.0f, 0.0f, 0.0f) * plate.localTransform;
+                list.castShadows(s.resources.staticSetRegister({ plate, floor }), want.distance);
+            }
+            if (want.shadows) list.castShadows(set, want.distance);
+            if (want.lightAgain) list.setLight(Vec4(0.0f, 1.0f, 0.0f, 0.0f), want.diffuse, Render::lightGray(0.3f));
+            list.drawStatic(set);
+            Render::SubmitState state;
+            state.shadowMap = s.backend.shadowMapCreate(1024);
+            state.shadowMapSize = 1024;
+            Render::MeshDrawItem arena[4];
+            Render::submitDrawList(s.backend, s.drawingState, list.begin(), list.end(), s.resources, arena, 4, state);
+        }, want.samples);
+    }
+
+    template <typename Hardware>
+    void testShadows()
+    {
+        const std::string who = std::string(Hardware::kBackendName) + ", stiny: ";
+        const Mtx4 view = Mtx4::LookAt(Vec4(0.0f, 5.0f, 0.0f, 1.0f), Vec4(0.0f, 0.0f, -12.0f, 1.0f), Vec4(0.0f, 1.0f, 0.0f, 0.0f));
+        const Mtx4 clip = Mtx4::Perspective(0.9f, 4.0f / 3.0f, 0.5f, 60.0f) * view;
+        // jas podlahy ve svetovem bode (x, 0, z)
+        const auto floorAt = [&](const GLibppTests::Image& image, float x, float z) {
+            const Vec4 p = clip * Vec4(x, 0.0f, z, 1.0f);
+            return int(image.at(uint32_t((p.x / p.w * 0.5f + 0.5f) * kSceneW), uint32_t((0.5f - p.y / p.w * 0.5f) * kSceneH)) & 0xFF);
+        };
+        const auto is = [](int value, int expected) { return std::abs(value - expected) <= 2; };
+        const int lit = 180, dark = 60;   // 200 * (0,3 + 0,6) a 200 * 0,3
+        // body pod deskou (x -2..2, z -14..-10), ktere deska kamere nezakryva, a mimo ni
+        const auto expected = [&](const GLibppTests::Image& i, int under) {
+            return i.width && is(floorAt(i, -1.0f, -10.8f), under) && is(floorAt(i, 1.0f, -10.8f), under)
+                && is(floorAt(i, -3.0f, -11.0f), lit) && is(floorAt(i, 3.0f, -11.0f), lit) && is(floorAt(i, 0.0f, -9.0f), lit);
+        };
+        const auto render = [&](const ShadowScene& scene) { return shadowPicture<Hardware>(scene, view); };
+
+        const GLibppTests::Image without = render({ .shadows = false });
+        const GLibppTests::Image with = render({});
+        check(expected(without, lit), who + "bez commandu zadny stin");
+        check(expected(with, dark), who + "pod deskou jen svetlo odevsad, vedle plne svetlo");
+        // osvetlena podlaha a deska nesmi stinit samy sebe: krome okoli stinu beze zmeny
+        int changed = 0, darker = 0;
+        for (size_t i = 0; i < with.pixels.size() && with.sameSize(without); ++i) if (with.pixels[i] != without.pixels[i]) { ++changed; darker += (with.pixels[i] & 0xFF) < (without.pixels[i] & 0xFF); }
+        int outside = 0;
+        for (float x = -12.0f; x <= 12.0f; x += 0.5f) for (float z = -30.0f; z <= -7.0f; z += 0.5f) {
+            const Vec4 p = clip * Vec4(x, 0.0f, z, 1.0f);
+            if (std::fabs(p.x) >= p.w || std::fabs(p.y) >= p.w || (std::fabs(x) < 3.0f && z < -9.0f && z > -15.0f)) continue;
+            outside += floorAt(with, x, z) != floorAt(without, x, z);
+        }
+        check(changed > 300 && changed == darker && outside == 0, who + "mimo stin se nezmeni nic (" + std::to_string(outside) + ")");
+
+        const GLibppTests::Image cutout = render({ .caster = Caster::Cutout });
+        const int left = floorAt(cutout, -1.0f, -10.8f), right = floorAt(cutout, 1.0f, -10.8f);
+        check((is(left, dark) && is(right, lit)) || (is(left, lit) && is(right, dark)), who + "dirou z alfa testu svetlo projde");
+        const GLibppTests::Image foliage = render({ .caster = Caster::Foliage });
+        bool even = foliage.width != 0;
+        for (float x = -1.5f; x <= 1.5f; x += 0.1f) for (float z = -11.2f; z <= -10.6f; z += 0.1f) even = even && is(floorAt(foliage, x, z), dark);
+        check(even, who + "listi drobnejsi nez texel mapy vrha souvisly stin");
+        check(expected(render({ .caster = Caster::Blended }), lit), who + "pruhledny objekt stin nevrha");
+        check(expected(render({ .caster = Caster::Moving }), lit), who + "objekt s hybajicim vertex shaderem stin nevrha");
+        check(expected(render({ .lightAgain = true }), lit), who + "dalsi setLight stiny zrusi");
+        check(expected(render({ .distance = 6.0f }), lit), who + "za dosahem stiny nejsou");
+        check(expected(render({ .samples = 4 }), dark), who + "i s vyhlazovanim hran");
+        check(expected(render({ .floor = FragmentShaderId::SmoothLambert }), dark) && expected(render({ .floor = FragmentShaderId::TexturedLit }), dark),
+              who + "prijimaji je vsechny osvetlene shadery");
+        const GLibppTests::Image solid = render({ .floor = FragmentShaderId::Solid });
+        check(solid.width && floorAt(solid, 1.0f, -10.8f) == 200, who + "neosvetleny shader je neprijima");
+        const GLibppTests::Image unlit = render({ .diffuse = {} });
+        check(unlit.width && floorAt(unlit, 1.0f, -10.8f) == floorAt(unlit, 3.0f, -11.0f), who + "bez svetla ze smeru nic");
+        check(shadowPicture<Hardware>({}, view, true).pixels == with.pixels, who + "druhy command mapu nakresli znovu");
+
+        const GLibppTests::Image dib = shadowPicture<Render::GuardedBackendDIB>({}, view);
+        check(expected(dib, lit), who + "DIB command preskoci");
     }
 
     // alfa test, barvy vrcholu a pruhledne michani (Funkce-32 az Funkce-34)

@@ -144,6 +144,8 @@ namespace GLibpp::Render {
         // Vytvori barevny a hloubkovy target o rozmeru width x height. Kdyz
         // target vzniknout nemuze (nulovy rozmer, dosla pamet), vyhodi vyjimku - je to selhani pri startu.
         // samples = vzorku na pixel (RenderTargetDescriptor::samples).
+        // shadowMapSize = strana mapy stinu (DrawList::castShadows), 0 = bez stinu;
+        // backend, ktery stiny neumi, ji nevytvori.
         // logicHz je frekvence kroku logiky; casy stavu (LogicSnapshot::tickTime)
         // a cas predavany do step() musi mit spolecny pocatek.
         // Jednou se tu zepta hry na kapacitu draw listu (drawListCapacity)
@@ -152,7 +154,8 @@ namespace GLibpp::Render {
         // Kdyz se alokace nepovede, vyhodi std::runtime_error s popisem
         // (selhani prostredi pri startu, viz CLAUDE.md).
         FramePipeline(Backend& backend, Assets::ResourceManager& resources, const Game& game,
-                      SnapshotBuffer& logicStates, double logicHz, uint32_t width, uint32_t height, uint32_t samples = 1)
+                      SnapshotBuffer& logicStates, double logicHz, uint32_t width, uint32_t height, uint32_t samples = 1,
+                      uint32_t shadowMapSize = 0)
             : backend(backend)
             , resources(resources)
             , game(game)
@@ -168,6 +171,10 @@ namespace GLibpp::Render {
             color.samples = depth.samples = samples;
             framebufferHandle = backend.targetCreate(color);
             depthbufferHandle = backend.targetCreate(depth);
+            if (shadowMapSize > 0) {
+                submitState.shadowMap = backend.shadowMapCreate(shadowMapSize);
+                submitState.shadowMapSize = shadowMapSize;
+            }
         }
 
         // drzi odkazy a velka pole - kopie nedava smysl

@@ -87,6 +87,12 @@ namespace GLibpp::Render {
             return t && !t->isDepth() ? t : nullptr;
         }
 
+        const Target* shadowMap(TargetHandle h) noexcept
+        {
+            const Target* const t = target(h);
+            return t && t->isDepth() && t->isShaderResource() ? t : nullptr;
+        }
+
         // hloubka jineho rozmeru nebo poctu vzorku se nepouzije (jako na DIB)
         const Target* depthTargetFor(const Target& color, TargetHandle h) noexcept
         {
@@ -131,6 +137,24 @@ namespace GLibpp::Render {
             descriptor.samples = descriptor.usage == TextureUsage::ShaderResource ? 1 : Target::supportedSamples(context.device(), wanted.samples);
             geometry.prepareSamples(descriptor.samples);
             return targets.add(context.device(), views, descriptor, kReadable);
+        }
+
+        TargetHandle shadowMapCreate(uint32_t size) { return targetCreate(RenderTargetDescriptor::ShadowMap32F(size)); }
+
+        void shadowMapBegin(TargetHandle h) noexcept
+        {
+            ID3D12GraphicsCommandList* const list = commands.list();
+            const Target* const map = shadowMap(h);
+            if (!list || !map) return;
+            transitionD3D12(*list, *map->texture.Get(), map->drawState(), D3D12_RESOURCE_STATE_DEPTH_WRITE);
+            list->ClearDepthStencilView(map->view, D3D12_CLEAR_FLAG_DEPTH, Target::kDepthFar, 0, 0, nullptr);
+        }
+
+        void shadowMapEnd(TargetHandle h) noexcept
+        {
+            ID3D12GraphicsCommandList* const list = commands.list();
+            const Target* const map = shadowMap(h);
+            if (list && map) transitionD3D12(*list, *map->texture.Get(), D3D12_RESOURCE_STATE_DEPTH_WRITE, map->drawState());
         }
 
         // novy target vznikne driv, nez stary zanikne; vyjimka necha stary byt
@@ -251,8 +275,12 @@ namespace GLibpp::Render {
         {
             ID3D12GraphicsCommandList* const list = commands.list();
             const std::unique_ptr<MeshD3D12>* const mesh = meshes.find(h);
-            const Target* const color = colorTarget(drawingState.framebufferHandle);
-            if (!list || !mesh || !color) return;
+            const bool shadowPass = drawingState.shadowPass;
+            const Target* const color = shadowPass ? nullptr : colorTarget(drawingState.framebufferHandle);
+            const Target* const depth = shadowPass ? shadowMap(drawingState.depthbufferHandle)
+                : color ? depthTargetFor(*color, drawingState.depthbufferHandle) : nullptr;
+            if (!list || !mesh || !(shadowPass ? depth : color)) return;
+            const Target* const shadows = shadowPass ? nullptr : shadowMap(drawingState.shadows.map);
 
             uint32_t slot = ResourceViewsD3D12::kNone;
             const Target* sampled = nullptr;   // textura, do ktere se jindy kresli
@@ -262,8 +290,9 @@ namespace GLibpp::Render {
                 else if (const Target* const t = target(texture->target); t && t != color) { sampled = t; slot = t->sampled->index; }
             }
             if (sampled) transitionD3D12(*list, *sampled->texture.Get(), sampled->drawState(), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
-            geometry.drawMesh(*list, drawingState, *color, depthTargetFor(*color, drawingState.depthbufferHandle), **mesh,
-                              slot, items, count, wired, frameStatsOn ? &counter : nullptr);
+            geometry.drawMesh(*list, drawingState, color, depth, **mesh,
+                              slot, shadows ? shadows->sampled->index : ResourceViewsD3D12::kNone, items, count, wired,
+                              frameStatsOn && !shadowPass ? &counter : nullptr);
             if (sampled) transitionD3D12(*list, *sampled->texture.Get(), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, sampled->drawState());
         }
 

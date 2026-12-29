@@ -107,16 +107,19 @@ namespace GLibpp::Render {
         // muze dat jine. Volat po kazde zmene rozmeru a odebrani targetu.
         void forgetTargets() noexcept { attachedColor = attachedDepth = 0; }
 
-        // Nakresli mesh jednou pro kazdou polozku. depth nullptr = bez testu
-        // hloubky, v poradi prikazu; jinak musi mit rozmer color. Drateny model
+        // Nakresli mesh jednou pro kazdou polozku. color nullptr = jen hloubka do
+        // mapy stinu, orezana viewportem (DrawingState::shadowPass). depth nullptr = bez testu
+        // hloubky, v poradi prikazu; jinak musi mit rozmer color. shadows = mapa stinu, 0 = zadna. Drateny model
         // hloubku ignoruje. texture = cislo textury, 0 = zadna; nesmi to byt
         // textura targetu, do ktereho se kresli. counter nullptr = nepocitat trojuhelniky.
         // Vertex shader materialu musi byt pripraveny (prepare), i v counter; jinak se nekresli nic.
-        void drawMesh(const DrawingState& drawingState, const RenderTargetGL& color, const RenderTargetGL* depth,
-                      const MeshGL& mesh, uint32_t texture, const MeshDrawItem* items, uint32_t count, bool wired,
+        void drawMesh(const DrawingState& drawingState, const RenderTargetGL* color, const RenderTargetGL* depth,
+                      const MeshGL& mesh, uint32_t texture, uint32_t shadows, const MeshDrawItem* items, uint32_t count, bool wired,
                       TriangleCounterGL* counter) noexcept
         {
-            assert(!depth || (depth->descriptor.width == color.descriptor.width && depth->descriptor.height == color.descriptor.height));
+            assert(color || depth);
+            assert(!depth || !color || (depth->descriptor.width == color->descriptor.width && depth->descriptor.height == color->descriptor.height));
+            const RenderTargetDescriptor& area = (color ? color : depth)->descriptor;
             const uint32_t meshProgram = meshPrograms.find(*drawingState.vertexShader);
             if (mesh.indexCount == 0) return;
             if (meshProgram == 0) [[unlikely]] {
@@ -126,9 +129,10 @@ namespace GLibpp::Render {
                 GLIBPP_CONTRACT_ASSERT(false, "kresleni s neohlasenym vertex shaderem");
                 return;
             }
-            bindTargets(color, wired ? nullptr : depth);
-            const MeshConstants constants = meshConstants(drawingState, color.descriptor.width, color.descriptor.height,
-                                                          mesh.normals != 0, mesh.colors != 0, texture != 0, wired, color.descriptor.samples);
+            if (color) bindTargets(*color, wired ? nullptr : depth);
+            else bindShadowMap(*depth, drawingState.getViewport());
+            const MeshConstants constants = meshConstants(drawingState, area.width, area.height,
+                                                          mesh.normals != 0, mesh.colors != 0, texture != 0, wired, area.samples);
             api.ProgramUniform4fv(meshProgram, 0, kMeshConstantRows, constants.u[0]);
             if (counter) counter->begin(*drawingState.vertexShader, constants.u[0]);
 
@@ -141,6 +145,7 @@ namespace GLibpp::Render {
                                          mesh.colors ? mesh.colors : mesh.positions };
             for (uint32_t i = 0; i < 6; ++i) api.BindBufferBase(gl::kShaderStorageBuffer, i, buffers[i]);
             api.BindTextureUnit(0, texture);
+            api.BindTextureUnit(1, shadows);
 
             // michani: hloubka "mensi nebo rovno" a nezapisuje se (Blended.h)
             const bool blend = drawingState.blend && !wired;
@@ -162,6 +167,7 @@ namespace GLibpp::Render {
                 api.DrawArraysInstanced(gl::kTriangles, 0, mesh.indexCount, int32_t(part));
             }
             if (wired) api.PolygonMode(gl::kFrontAndBack, gl::kFill);
+            if (!color) api.Disable(gl::kScissorTest);
             if (blend) {   // clear zakazany zapis hloubky dodrzuje
                 api.Disable(gl::kBlend);
                 api.DepthFunc(gl::kLess);
@@ -209,6 +215,17 @@ namespace GLibpp::Render {
             api.BindFramebuffer(gl::kDrawFramebuffer, framebuffer);
             api.Viewport(0, 0, int32_t(color.descriptor.width), int32_t(color.descriptor.height));
             if (depth) api.Enable(gl::kDepthTest); else api.Disable(gl::kDepthTest);
+        }
+
+        // Do mapy stinu se kresli jen hloubka, v jejim vlastnim framebufferu
+        // bez barvy; viewport orezavaji nuzky, volajici je zase vypne.
+        void bindShadowMap(const RenderTargetGL& map, const Viewport& tile) noexcept
+        {
+            api.BindFramebuffer(gl::kDrawFramebuffer, map.framebuffer);
+            api.Viewport(0, 0, int32_t(map.descriptor.width), int32_t(map.descriptor.height));
+            api.Enable(gl::kDepthTest);
+            api.Enable(gl::kScissorTest);
+            api.Scissor(int32_t(tile.x), int32_t(tile.y), int32_t(tile.width), int32_t(tile.height));
         }
 
         void release() noexcept

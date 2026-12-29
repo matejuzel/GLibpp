@@ -44,6 +44,11 @@ namespace GLibpp::Render {
         void targetCopyColor(TargetHandle, TargetHandle) noexcept {}
         void targetCopyDepthGray(TargetHandle, TargetHandle) noexcept {}
 
+        // stiny neumi
+        TargetHandle shadowMapCreate(uint32_t) { return TARGET_INVALID; }
+        void shadowMapBegin(TargetHandle) noexcept {}
+        void shadowMapEnd(TargetHandle) noexcept {}
+
         // streamovane misto zustane prazdne, kresli se nahradni textura
         void textureReserve(Assets::TextureHandle) {}
         bool textureStream(Assets::TextureHandle, PreparedTexture&&, PreparedTexture*) { return false; }

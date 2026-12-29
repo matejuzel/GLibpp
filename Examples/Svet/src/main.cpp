@@ -49,10 +49,11 @@
 //   P                  dalsi pocasi, prejde plynule; zony (bazina, jeskyne)
 //                      maji svuj vzduch a mlhu vzdy
 // Prepinace --hodina <0..24> a --pocasi <jmeno> urci zacatek, --msaa <vzorku>
-// vyhlazeni hran (vychozi 4, 1 = bez; jen OpenGL a Direct3D 12).
+// vyhlazeni hran (vychozi 4, 1 = bez), --stiny <metru> dosah stinu slunce a
+// mesice (vychozi 160, 0 = bez); oboji jen OpenGL a Direct3D 12.
 //
 // Slozka s pocasi.txt ma denni dobu, pocasi, oblohu, mlhu, dest a blesky,
-// jina pevne slunce shora z boku s ambientem 0,45. Svet nevrha stiny a dest
+// jina pevne slunce shora z boku s ambientem 0,45. Dest
 // pada i pod strechou. Kolize s terenem nejsou (kamera prochazi vsim).
 //
 // ---------------------------------------------------------------------------
@@ -179,6 +180,7 @@ namespace {
         using State = ViewerState;
 
         std::string dataDir = kDefaultData;
+        float shadowDistance = 160.0f;   // --stiny; 0 = bez stinu
         float startHour = 9.5f;
         std::string startWeather;   // jmeno z pocasi.txt; prazdne = prvni
 
@@ -485,6 +487,7 @@ namespace {
                 out.clear(Core::Color(150, 180, 215));
                 // pevne slunce: vysoko, z jihozapadu
                 out.setLight(Vec4(-0.35f, 0.85f, 0.4f, 0.0f), 0.45f);
+                out.castShadows(pieces, shadowDistance);
                 out.drawStatic(pieces);
                 return;
             }
@@ -494,7 +497,12 @@ namespace {
             out.clear(Weather::color(light.sky));
             sky.draw(out, s.position, t, s.air, light);
             out.setFog(Weather::color(light.fog), light.fogDensity);
-            out.setLight(light.toward, light.diffuse, light.ambient);
+            // se stiny patri osmina slunce k okoli, at stin neni moc tmavy;
+            // plne osvetlene plochy zustanou stejne
+            const float spread = shadowDistance > 0.0f ? 0.125f : 0.0f;
+            using Weather::operator*, Weather::operator+;
+            out.setLight(light.toward, light.diffuse * (1.0f - spread), light.ambient + light.diffuse * spread);
+            out.castShadows(pieces, shadowDistance);
             out.drawStatic(pieces);
             sky.drawRain(out, s.position, s.seconds, s.air, light);
         }
@@ -534,7 +542,13 @@ int main()
                     throw std::runtime_error("--msaa chce pocet vzorku na pixel 1 az 16 (1 = bez vyhlazovani)");
                 continue;
             }
-            if ((arg == "--data" || arg == "--msaa" || arg == "--backend" || arg == "--present" || arg == "--hodina" || arg == "--pocasi") && i + 1 >= argc)
+            if (arg == "--stiny" && i + 1 < argc) {
+                std::istringstream value(args[++i]);
+                if (!(value >> game.shadowDistance) || !value.eof() || !(game.shadowDistance >= 0.0f && game.shadowDistance <= 2000.0f))
+                    throw std::runtime_error("--stiny chce dosah stinu v metrech 0 az 2000 (0 = bez stinu)");
+                continue;
+            }
+            if ((arg == "--data" || arg == "--stiny" || arg == "--msaa" || arg == "--backend" || arg == "--present" || arg == "--hodina" || arg == "--pocasi") && i + 1 >= argc)
                 throw std::runtime_error("prepinac " + arg + " potrebuje hodnotu");
             if (arg == "--data") game.dataDir = args[++i];
             else if (arg == "--pocasi") game.startWeather = args[++i];
@@ -544,10 +558,11 @@ int main()
                     throw std::runtime_error("--hodina chce cislo od 0 do 24 (treba 21.5)");
             }
             else if (arg == "--backend" || arg == "--present") Host::applyHostOption(arg, args[++i], backend, settings.presenter);
-            else throw std::runtime_error("neznamy prepinac: " + arg + " (znam --data, --stats, --telemetrie, --bez-vsync, --hodina, --pocasi, --msaa, "
+            else throw std::runtime_error("neznamy prepinac: " + arg + " (znam --data, --stats, --telemetrie, --bez-vsync, --hodina, --pocasi, --msaa, --stiny, "
                                           + std::string(Host::kHostOptionsHelp) + ")");
         }
 
+        settings.render.shadowMapSize = game.shadowDistance > 0.0f ? 4096 : 0;
         settings.width = 1280;
         settings.height = 720;
         settings.title = "Svet";

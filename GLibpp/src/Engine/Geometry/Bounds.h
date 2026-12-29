@@ -3,6 +3,7 @@
 #include "Mtx4.h"
 #include "Vec4.h"
 
+#include <cmath>
 #include <vector>
 
 namespace GLibpp::Geometry {
@@ -59,6 +60,18 @@ inline bool boundsOutsideClip(const Mtx4& clipFromLocal, const MeshBounds& b) no
     }
     for (int n : outside) if (n == 8) return true;
     return false;
+}
+
+// Lezi obalka CELA uvnitr pohledoveho telesa? Pak to plati i o vsem v ni a
+// neni treba to zkouset zvlast. Neohranicena nikdy.
+inline bool boundsInsideClip(const Mtx4& clipFromLocal, const MeshBounds& b) noexcept
+{
+    if (!b.bounded) return false;
+    for (int i = 0; i < 8; ++i) {
+        const Vec4 c = clipFromLocal * Vec4((i & 1) ? b.max.x : b.min.x, (i & 2) ? b.max.y : b.min.y, (i & 4) ? b.max.z : b.min.z, 1.0f);
+        if (!(std::fabs(c.x) <= c.w && std::fabs(c.y) <= c.w && std::fabs(c.z) <= c.w)) return false;
+    }
+    return true;
 }
 
 // Totez pro mesh, jehoz vrcholy vertex shader jeste posune. viewFromLocal =

@@ -60,6 +60,7 @@ namespace GLibpp::Render {
             SetVertexParams,
             SetFog,
             SetAnimationTime,
+            CastShadows,
             Count // pocet druhu - neni to command
         };
 
@@ -86,6 +87,8 @@ namespace GLibpp::Render {
 
         struct TimePayload     { double seconds; };                       // SetAnimationTime
 
+        struct ShadowsPayload  { Assets::StaticSetHandle set; float distance; };   // CastShadows
+
         struct StaticSetPayload { Assets::StaticSetHandle set; };         // DrawStatic
 
         Kind kind = Kind::DrawMesh;
@@ -101,6 +104,7 @@ namespace GLibpp::Render {
             LightPayload    light;
             TimePayload     time;
             StaticSetPayload staticSet;
+            ShadowsPayload  shadows;
             VertexParamsPayload vertexParams;
             FogPayload      fog;
         };
@@ -181,6 +185,23 @@ namespace GLibpp::Render {
         // tise preskoci.
         void drawStatic(Assets::StaticSetHandle set) {
             if (Command* c = push(Kind::DrawStatic)) c->staticSet = { set };
+        }
+
+        // Stiny smeroveho svetla (Funkce-41): sada je od tohoto mista vrha na
+        // vsechno, co se dal kresli osvetlenym shaderem, az do dalsiho setLight.
+        // Volat po setView, setProjection a setLight, s kterymi se bude kreslit.
+        // distance = kam az od kamery stiny sahaji; blizke jsou ostrejsi, ke
+        // konci dosahu se ztraceji. Stin zakryva jen svetlo ze smeru, svetlo
+        // odevsad zustava. Stin nevrhaji pruhledne ani dratene objekty a
+        // objekty s vertex shaderem, ktery hybe vrcholy; listi s alfa testem
+        // ho vrha podle tvaru. Drobnosti stin vrhaji jen blizko kamery.
+        // Tise nedela nic: kdyz jsou stiny vypnute (RenderSettings::
+        // shadowMapSize) nebo je backend neumi (DIB, CUDA), se svetlem od
+        // kamery nebo cernym, s jinou nez perspektivni projekci
+        // (Mtx4::Perspective) a s nekladnou vzdalenosti. Stiny z drivejsiho
+        // castShadows i tak skonci, plati vzdy jen posledni.
+        void castShadows(Assets::StaticSetHandle set, float distance) {
+            if (Command* c = push(Kind::CastShadows)) c->shadows = { set, distance };
         }
 
         // Tri barevne osy jednotkove delky v prostoru world (X, Y, Z z pocatku).

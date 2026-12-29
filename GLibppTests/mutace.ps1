@@ -287,8 +287,11 @@ $mutations = @(
            New = 'visible[c] || cells.outsideWorld(set.cells[c]);' }) },
 
     @{ Name = "sada: objekty viditelne bunky se neorezavaji"; File = $submit; Edits = @(
-        @{ Old = '|| culling.outside(item->model, bounds) || beyond('
+        @{ Old = '|| (cull && !shadows && culling.outside(item->model, bounds)) || beyond('
            New = '|| beyond(' }) },
+    @{ Name = "sada: bunka na kraji zaberu se neorezava"; File = $submit; Edits = @(
+        @{ Old = 'whole[c] = visible[c] && Geometry::boundsInsideClip(drawingState.getViewProjection(), set.cells[c]);'
+           New = 'whole[c] = visible[c];' }) },
 
     @{ Name = "sada: rozsah vzdalenosti polozky se ignoruje"; File = $submit; Edits = @(
         @{ Old = 'if (outOfRange(item->model, item->range)'
@@ -328,6 +331,7 @@ $mutations = @(
 
     @{ Name = "sada: usek kresli materialem predchoziho"; File = $submit; Edits = @(
         @{ Old = 'bindMaterial(material);
+                    if (shadows) drawingState.fragmentShader = Assets::FragmentShaderId::Solid;   // barva se nepise
                     const Culling culling(drawingState, *material.vertexShader);
                     // kdy se nesmi davkovat'
            New = 'const Culling culling(drawingState, *material.vertexShader); // kdy se nesmi davkovat' }) },
@@ -999,6 +1003,86 @@ $mutations = @(
     @{ Name = "vyhlazovani: opengl textura dostane vic vzorku"; File = $backendGl; Edits = @(
         @{ Old = 'descriptor.samples = descriptor.usage == TextureUsage::ShaderResource ? 1 :'
            New = 'descriptor.samples =' }) },
+    @{ Name = "stiny: kotva v pocatku sveta"; File = "GLibpp\src\Engine\Render\ShadowMap.h"; Edits = @(
+        @{ Old = 'std::round(eye.x / radius) * radius'
+           New = '0.0f' }) },
+    @{ Name = "stiny: stred pasma se nezaokrouhli"; File = "GLibpp\src\Engine\Render\ShadowMap.h"; Edits = @(
+        @{ Old = 'std::floor(dot(s.right, d) / texel + 0.5f) * texel'
+           New = 'dot(s.right, d)' }) },
+    @{ Name = "stiny: pasmo bez rezervy na okraj"; File = "GLibpp\src\Engine\Render\ShadowMap.h"; Edits = @(
+        @{ Old = 'r / (1.0f - 2.0f * (kEdgeTexels + 2.0f) / float(s.tileSize))'
+           New = 'r' }) },
+    @{ Name = "stiny: hloubka obracene"; File = "GLibpp\src\Engine\Render\ShadowMap.h"; Edits = @(
+        @{ Old = 'm.at(2, 2) = -1.0f / depthHalf; m.at(2, 3) = c.z / depthHalf;'
+           New = 'm.at(2, 2) = 1.0f / depthHalf; m.at(2, 3) = -c.z / depthHalf;' }) },
+    @{ Name = "stiny: opengl mapa se nemaze"; File = $backendGl; Edits = @(
+        @{ Old = 'if (const Target* map = shadowMap(h)) api.ClearNamedFramebufferfv(map->framebuffer, gl::kDepth, 0, &kDepthFar);'
+           New = '' }) },
+    @{ Name = "stiny: d3d12 mapa se nemaze"; File = $backendD3D12; Edits = @(
+        @{ Old = 'list->ClearDepthStencilView(map->view, D3D12_CLEAR_FLAG_DEPTH, Target::kDepthFar, 0, 0, nullptr);
+        }
+
+        void shadowMapEnd'
+           New = '}
+
+        void shadowMapEnd' }) },
+    @{ Name = "stiny: cerne svetlo je vrha"; File = $submit; Edits = @(
+        @{ Old = ' || !(now.lightDiffuse.r > 0.0f || now.lightDiffuse.g > 0.0f || now.lightDiffuse.b > 0.0f)) return;'
+           New = ') return;' }) },
+    @{ Name = "stiny: neznama sada necha drivejsi"; File = $submit; Edits = @(
+        @{ Old = 'now.shadows = {};   // plati jen posledni command, i kdyz nic nenakresli'
+           New = '' }) },
+    @{ Name = "stiny: vrha jen to, co saha stredem do pasma"; File = "GLibpp\src\Engine\Render\ShadowMap.h"; Edits = @(
+        @{ Old = 'const float reach = c.radius + r;'
+           New = 'const float reach = c.radius;' }) },
+    @{ Name = "stiny: vrstva mapy nepojme rohy zaberu"; File = "GLibpp\src\Engine\Render\ShadowMap.h"; Edits = @(
+        @{ Old = 's.depthHalf = 2.0f * largestRadius + kCasterReach;'
+           New = 's.depthHalf = largestRadius;' }) },
+    @{ Name = "stiny: drobnosti vrhaji vsude"; File = "GLibpp\src\Engine\Render\ShadowMap.h"; Edits = @(
+        @{ Old = 'return r * float(tileSize) >= kMinCasterTexels * cascades[i].radius;'
+           New = 'return true;' }) },
+    @{ Name = "stiny: setLight stiny necha"; File = $submit; Edits = @(
+        @{ Old = 'r.drawingState.shadows = {};   // patrily predchozimu svetlu'
+           New = '' }) },
+    @{ Name = "stiny: stav kresleni se nevrati"; File = $submit; Edits = @(
+        @{ Old = 'now = before;'
+           New = 'now.shadowPass = false;' }) },
+    @{ Name = "stiny: vzdalenost od svetla misto od kamery"; File = $submit; Edits = @(
+        @{ Old = 'r.submitStaticSet(r.resources.staticSetGet(set), view, &shadows, i);'
+           New = 'r.submitStaticSet(r.resources.staticSetGet(set), shadows.lightView(), &shadows, i);' }) },
+    @{ Name = "stiny: pruhledne vrhaji"; File = $submit; Edits = @(
+        @{ Old = 'if (shadows) return;   // pruhledne stin nevrhaji'
+           New = '' }) },
+    @{ Name = "stiny: hybajici se vrhaji"; File = $submit; Edits = @(
+        @{ Old = '(material.wireframe || material.vertexShader->moves)'
+           New = 'material.wireframe' }) },
+    @{ Name = "stiny: draty vrhaji"; File = $submit; Edits = @(
+        @{ Old = '(material.wireframe || material.vertexShader->moves)'
+           New = 'material.vertexShader->moves' }) },
+    @{ Name = "stiny: d3d12 bez posunu od plochy"; File = $hlslMeshPixel; Edits = @(
+        @{ Old = 'side * (1.5 * texel)'
+           New = 'side * 0.0' }) },
+    @{ Name = "stiny: opengl bez posunu od plochy"; File = $glslMeshFragment; Edits = @(
+        @{ Old = 'side * (1.5 * texel)'
+           New = 'side * 0.0' }) },
+    @{ Name = "stiny: d3d12 dosah se nehlida"; File = $hlslMeshPixel; Edits = @(
+        @{ Old = 'if (fade >= 1.0) return 1.0;'
+           New = 'fade = 0.0;' }) },
+    @{ Name = "stiny: opengl dosah se nehlida"; File = $glslMeshFragment; Edits = @(
+        @{ Old = 'if (fade >= 1.0) return 1.0;'
+           New = 'fade = 0.0;' }) },
+    @{ Name = "stiny: d3d12 listi podle nejblizsiho texelu"; File = $hlslMeshPixel; Edits = @(
+        @{ Old = 'if (image.Sample(filtered, v.uv).a < 0.4) discard;'
+           New = 'if (nearestTexel(v.uv).a < 128) discard;' }) },
+    @{ Name = "stiny: opengl listi podle nejblizsiho texelu"; File = $glslMeshFragment; Edits = @(
+        @{ Old = 'if (texture(image, vUv).a < 0.4) discard;'
+           New = 'if (nearestTexel().a < 128) discard;' }) },
+    @{ Name = "stiny: d3d12 bez alfa testu"; File = $geometryD3D12; Edits = @(
+        @{ Old = 'drawingState.alphaTest && texture != ResourceViewsD3D12::kNone ? pipelines->shadowTested : pipelines->shadow'
+           New = 'pipelines->shadow' }) },
+    @{ Name = "stiny: opengl nuzky zustanou"; File = $geometryGl; Edits = @(
+        @{ Old = 'if (!color) api.Disable(gl::kScissorTest);'
+           New = '' }) },
     @{ Name = "vyhlazovani: d3d12 pripoji hloubku s jinym poctem vzorku"; File = $backendD3D12; Edits = @(
         @{ Old = '&& t->descriptor.samples == color.descriptor.samples ? t'
            New = '? t' }) },
@@ -1015,8 +1099,8 @@ $mutations = @(
         @{ Old = 'if (source->isMultisampled()) { source->resolveTo(destination->framebuffer); return; }'
            New = '' }) },
     @{ Name = "vyhlazovani: smycka pocet vzorku z nastaveni nepreda"; File = $renderer; Edits = @(
-        @{ Old = 'width, height, settings.samples)'
-           New = 'width, height)' }) },
+        @{ Old = 'width, height, settings.samples, settings.shadowMapSize)'
+           New = 'width, height, 1, settings.shadowMapSize)' }) },
     @{ Name = "vyhlazovani: krok snimku pocet vzorku nepreda"; File = $framePipeline; Edits = @(
         @{ Old = 'color.samples = depth.samples = samples;'
            New = '' }) },
@@ -1839,22 +1923,23 @@ $mutations = @(
         @{ Old = 'if (attachedDepth != depthTexture || depthTexture == 0)'
            New = 'if (depthTexture != 0)' }) },
     @{ Name = "opengl: drat s hloubkou"; File = $geometryGl; Edits = @(
-        @{ Old = 'bindTargets(color, wired ? nullptr : depth);'
-           New = 'bindTargets(color, depth);' }) },
+        @{ Old = 'bindTargets(*color, wired ? nullptr : depth);'
+           New = 'bindTargets(*color, depth);' }) },
     @{ Name = "opengl: po dratu se neplni"; File = $geometryGl; Edits = @(
         @{ Old = 'if (wired) api.PolygonMode(gl::kFrontAndBack, gl::kFill);'
            New = '' }) },
     @{ Name = "opengl: orez os zustane zapnuty"; File = $geometryGl; Edits = @(
-        @{ Old = 'api.Disable(gl::kScissorTest);'
+        @{ Old = 'api.Disable(gl::kScissorTest);   // clear by'
            New = '' }) },
     @{ Name = "opengl: osy mimo viewport"; File = $geometryGl; Edits = @(
-        @{ Old = 'api.Enable(gl::kScissorTest);'
-           New = '' }) },
+        @{ Old = 'api.Enable(gl::kScissorTest);
+            api.Scissor(axis.left'
+           New = 'api.Scissor(axis.left' }) },
     @{ Name = "karta: viewport posunuty svisle"; File = $drawConstants; Edits = @(
         @{ Old = 'out[3] = 1.0f - (2.0f'
            New = 'out[3] = -1.0f + (2.0f' }) },
     @{ Name = "opengl: Lambert bez svetla"; File = $glslMeshFragment; Edits = @(
-        @{ Old = 'if (id == kLambert) return ivec4(vColor.rgb * vIntensity, base.a);'
+        @{ Old = 'if (id == kLambert) return ivec4(vColor.rgb * shaded(vIntensity, vView, vNormal), base.a);'
            New = 'if (id == kLambert) return base;' }) },
     @{ Name = "opengl: shader Solid se sviti"; File = $glslMeshFragment; Edits = @(
         @{ Old = 'if (id == kLambert) return'
@@ -1976,7 +2061,7 @@ $mutations = @(
         @{ Old = 'ivec2(fract(vUv) * vec2(size))'
            New = 'ivec2(max(vUv, 0.0) * vec2(size))' }) },
     @{ Name = "opengl: textura bez svetla"; File = $glslMeshFragment; Edits = @(
-        @{ Old = '.rgb * ivec3(vIntensity * 256.0)) >> 8;'
+        @{ Old = '.rgb * ivec3(shaded(vIntensity, vView, vNormal) * 256.0)) >> 8;'
            New = '.rgb * 256) >> 8;' }) },
     @{ Name = "opengl: ladici odstin textury chybi"; File = $glslMeshFragment; Edits = @(
         @{ Old = '(lit * (ivec3(u[6].rgb) + 1)) >> 8'
@@ -1985,8 +2070,8 @@ $mutations = @(
         @{ Old = 'if (u[5].z == 0.0) {'
            New = 'if (false) {' }) },
     @{ Name = "opengl: bez textury chybi svetlo"; File = $glslMeshFragment; Edits = @(
-        @{ Old = 'return id == kTexturedLit ? lit : id'
-           New = 'return id' }) },
+        @{ Old = 'if (id != kTexturedLit && id != kTexturedLitColored) return base;'
+           New = 'if (id != kTexturedLitColored) return base;' }) },
     @{ Name = "karta: UvDebug podle targetu"; File = $drawConstants; Edits = @(
         @{ Old = 'set(u[5], 1.0f / float(area.width), 1.0f / float(area.height),'
            New = 'set(u[5], 1.0f / float(width), 1.0f / float(height),' }) },
@@ -2044,7 +2129,7 @@ $mutations = @(
                 || depth->descriptor.height != color->descriptor.height) return;'
            New = 'if (!color || !depth || !depth->isDepth()) return;' }) },
     @{ Name = "opengl: textura se cte, i kdyz se do ni kresli"; File = $backendGl; Edits = @(
-        @{ Old = 'if (texture == color->texture) texture = 0;'
+        @{ Old = 'if (color && texture == color->texture) texture = 0;'
            New = '' }) },
     @{ Name = "opengl: dynamicka textura bez sveho obsahu"; File = $backendGl; Edits = @(
         @{ Old = '            uploadPixelsGL(api, targets.get(h).texture, texture);
@@ -2111,7 +2196,7 @@ $mutations = @(
         @{ Old = '            counter.reset();'
            New = '' }) },
     @{ Name = "opengl: statistika bezi i vypnuta"; File = $backendGl; Edits = @(
-        @{ Old = 'frameStatsOn ? &counter : nullptr'
+        @{ Old = 'frameStatsOn && !shadowPass ? &counter : nullptr'
            New = '&counter' }) },
     @{ Name = "opengl: po statistice se kresli jejim programem"; File = $geometryGl; Edits = @(
         @{ Old = '                    counter->count(mesh.indexCount, part);
@@ -2236,8 +2321,8 @@ $mutations = @(
         @{ Old = 'missingShaderReported = true;'
            New = '' }) },
     @{ Name = "d3d12: bez textury chybi svetlo"; File = $hlslMeshPixel; Edits = @(
-        @{ Old = 'return id == kTexturedLit ? lit : base;'
-           New = 'return base;' }) },
+        @{ Old = 'if (id != kTexturedLit && id != kTexturedLitColored) return base;'
+           New = 'if (id != kTexturedLitColored) return base;' }) },
     @{ Name = "d3d12: mesh bez dat na karte"; File = $meshD3D12; Edits = @(
         @{ Old = 'list->CopyBufferRegion(buffer.Get(), 0, upload.Get(), 0, bytes);'
            New = ';' }) },
