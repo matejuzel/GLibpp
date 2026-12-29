@@ -1,18 +1,41 @@
 // Barva pixelu meshe: vsechny shadery materialu a mlha, vybira konstanta
-// spolecna celemu kresleni. Textury zatim chybi (Funkce-5, etapa 3): jejich
-// shadery kresli to, co s materialem bez textury.
+// spolecna celemu kresleni. Uroven textury vybira a vzorkuje karta (na DIB
+// RIP-mapy).
 #include "MeshCommon.hlsli"
+
+Texture2D<float4> image : register(t5);
+SamplerState filtered : register(s0);
+SamplerState level0 : register(s1);
+
+int4 levels(float4 c) { return int4(c * 255.0 + 0.5); }
 
 int4 surface(Varyings v)
 {
+    // derivace UV se musi vzit mimo vetveni
+    float2 dx = ddx(v.uv), dy = ddy(v.uv);
     int id = shaderId();
     int4 base = int4(v.color);
     if (id == kUvDebug) return int4(int2(v.position.xy * u[5].xy * 255.0) & 255, 0, 255);
-    if (id == kLambert || id == kTexturedLit) return int4(int3(v.color.rgb * v.intensity), base.a);
+    if (id == kLambert) return int4(int3(v.color.rgb * v.intensity), base.a);
     if (id == kSmooth)
     {
         float len = length(v.normal);
         return int4(int3(v.color.rgb * lambert(len > 0.0 ? v.normal / len : float3(0.0, 0.0, 0.0))), base.a);
+    }
+    if (u[5].z == 0.0) return id == kTexturedLit ? int4(int3(v.color.rgb * v.intensity), base.a) : base;
+
+    if (id == kTextured)
+    {
+        int2 size;
+        image.GetDimensions(size.x, size.y);
+        return levels(image.Load(int3(min(int2(frac(v.uv) * float2(size)), size - 1), 0)));
+    }
+    if (id == kBilinear) return levels(image.SampleLevel(level0, v.uv, 0.0));
+    if (id == kAniso) return levels(image.SampleGrad(filtered, v.uv, dx, dy));
+    if (id == kTexturedLit)
+    {
+        int3 lit = (levels(image.SampleGrad(filtered, v.uv, dx, dy)).rgb * int(v.intensity * 256.0)) >> 8;
+        return int4((lit * (int3(u[6].rgb) + 1)) >> 8, 255);
     }
     return base;
 }

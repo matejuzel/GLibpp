@@ -344,6 +344,8 @@ namespace D3D12Test {
         logged("");
         BackendScenes::compareMeshes<Backend>();
         BackendScenes::compareShading<Backend>();
+        BackendScenes::compareTextures<Backend>();
+        BackendScenes::compareMinified<Backend>();
         check(logged("selhal") == 0, "d3d12 sceny: zadna ohlasena chyba");
     }
 
@@ -401,6 +403,91 @@ namespace D3D12Test {
         check(s.add(Geometry::MeshFactory::CreateCube(2.0f)).index != cube.index && picture() == drawn,
             "d3d12 mesh pridany mezi snimky obraz nezmeni");
         checkDebugLayer("vic bloku pameti");
+    }
+
+    Assets::TextureData plainTexture(uint32_t width, uint32_t height, uint32_t color)
+    {
+        Assets::TextureData data;
+        data.width = width; data.height = height;
+        data.pixels.assign(size_t(width) * height, color);
+        return data;
+    }
+
+    void testTextures()
+    {
+        BackendScenes::SceneStage<GuardedBackendWarp> s;
+        const auto quad = s.add(Geometry::MeshFactory::CreateQuad(20.0f));   // pres cely obraz
+        const auto picture = [&](Assets::TextureHandle h, Assets::FragmentShaderId shader) {
+            s.drawingState.texture = h;
+            s.drawingState.fragmentShader = shader;
+            s.backend.clear(s.drawingState);
+            s.draw(quad, Mtx4::Translation(0.0f, 0.0f, -5.0f), Core::Color(1, 2, 3));
+            const PresentImage image = s.backend.finishFrame(s.color);
+            return image.empty() ? std::vector<uint32_t>{} : std::vector<uint32_t>(image.pixels, image.pixels + size_t(image.width) * image.height);
+        };
+        const size_t count = size_t(BackendScenes::kSceneW) * BackendScenes::kSceneH;
+        const auto shows = [&](Assets::TextureHandle h, uint32_t color) {
+            return picture(h, Assets::FragmentShaderId::Textured) == std::vector<uint32_t>(count, color)
+                && picture(h, Assets::FragmentShaderId::TexturedAniso) == std::vector<uint32_t>(count, color);
+        };
+
+        const Assets::TextureHandle a{ 0, 0 }, b{ 1, 0 }, c{ 2, 0 };
+        s.backend.textureRegister(a, plainTexture(37, 5, 0xFF204080u));   // radek kratsi nez zarovnani karty
+        s.backend.textureRegister(b, plainTexture(1, 1, 0x40C01020u));
+        check(s.backend.textureResident(a) && s.backend.textureResident(b) && !s.backend.textureResident(c), "d3d12 textura: nahrana je jen zaregistrovana");
+        check(shows(a, 0xFF204080u) && shows(b, 0x40C01020u), "d3d12 textura: kazda ma sve barvy i alfu");
+        s.backend.textureRegister(a, plainTexture(8, 8, 0xFF11AA33u));
+        check(shows(a, 0xFF11AA33u) && shows(b, 0x40C01020u), "d3d12 textura: nova misto stare");
+
+        // v dalce se ctou nejmensi urovne; vsechny musi byt cele i u rozmeru, ktere nejsou nasobkem skupiny shaderu
+        Geometry::MeshData dense = Geometry::MeshFactory::CreateQuad(20.0f);
+        for (float& uv : dense.uvs) uv *= 300.0f;
+        const auto distant = s.add(std::move(dense));
+        s.backend.textureRegister(a, plainTexture(60, 44, 0xFFC0A080u));
+        s.backend.clear(s.drawingState);
+        s.drawingState.texture = a;
+        s.drawingState.fragmentShader = Assets::FragmentShaderId::TexturedAniso;
+        s.draw(distant, Mtx4::Translation(0.0f, 0.0f, -5.0f), Core::Color(1, 2, 3));
+        // nahrani textury uprostred snimku zapsane kresleni neztrati
+        s.backend.textureRegister(b, plainTexture(4, 4, 0xFF000000u));
+        const PresentImage image = s.backend.finishFrame(s.color);
+        check(!image.empty() && std::vector<uint32_t>(image.pixels, image.pixels + count) == std::vector<uint32_t>(count, 0xFFC0A080u),
+            "d3d12 textura: zmensene urovne jsou cele a nahrani uprostred snimku kresleni neztrati");
+        s.backend.textureRegister(a, plainTexture(8, 8, 0xFF11AA33u));
+        checkDebugLayer("textury");
+
+        check(contains(thrown([&] { s.backend.textureRegister(a, plainTexture(20000, 1, 0u)); }), "20000 x 1") && shows(a, 0xFF11AA33u),
+            "d3d12 textura: moc velka vyhodi vyjimku s rozmerem a puvodni zustane");
+        s.backend.textureRegister(c, Assets::TextureData{});
+        check(!s.backend.textureResident(c), "d3d12 textura: neplatna data se nenahraji");
+        checkDebugLayer("odmitnute textury");
+    }
+
+    // mista v tabulce textur
+    void testResourceViews()
+    {
+        const Platform::ContextD3D12Warp context;
+        Render::ResourceViewsD3D12 views(context.device());
+        using Slot = Render::ResourceViewsD3D12::Slot;
+        {
+            const Slot a(views), b(views);
+            check(a.index != 0 && b.index != 0 && a.index != b.index && views.cpu(a.index).ptr != views.cpu(b.index).ptr
+                && views.gpu(a.index).ptr != views.gpu(b.index).ptr, "d3d12 tabulka textur: kazdy ma sve misto a nulte je volne");
+        }
+        std::vector<std::unique_ptr<Slot>> all;
+        const std::string full = thrown([&] { for (uint32_t i = 0; i < Render::ResourceViewsD3D12::kSlots; ++i) all.push_back(std::make_unique<Slot>(views)); });
+        check(all.size() == Render::ResourceViewsD3D12::kSlots - 1 && contains(full, "vic textur"), "d3d12 tabulka textur: plna vyhodi vyjimku");
+        all.pop_back();
+        check(thrown([&] { const Slot again(views); }).empty(), "d3d12 tabulka textur: vracene misto jde pouzit znovu");
+
+        // textura, pro jejiz urovne uz neni misto, po sobe nic zapsaneho nenecha
+        Render::CommandQueueD3D12 commands(context.device());
+        Render::MipmapsD3D12 mipmaps(context.device());
+        all.resize(all.size() - 2);   // zbyvaji tri mista, je jich potreba 1 + 2 * 6
+        check(contains(thrown([&] { Render::TextureD3D12(context.device(), commands, views, mipmaps, plainTexture(64, 64, 0u)); }), "vic textur")
+            && SUCCEEDED(commands.submitAndWait()), "d3d12 textura bez mista pro urovne: vyjimka a prikazy jdou predat dal");
+        const std::string complaint = takeComplaint(context.device());
+        check(complaint.empty(), "d3d12 ladici vrstva nic nevytkla: textura bez mista pro urovne " + complaint);
     }
 
     // pamet pro data kresleni po snimku slouzi dalsimu
@@ -479,7 +566,9 @@ void GLibppTests::runD3D12Tests()
         D3D12Test::testClear();
         D3D12Test::testResize();
         D3D12Test::testUploadMemory();
+        D3D12Test::testResourceViews();
         D3D12Test::testDrawing();
+        D3D12Test::testTextures();
         D3D12Test::testUploadMemoryReuse();
         D3D12Test::testQueueRecovers();
         D3D12Test::testFailedFrame();

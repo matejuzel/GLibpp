@@ -8,7 +8,10 @@
 #include "Log.h"
 #include "MeshD3D12.h"
 #include "MeshDrawItem.h"
+#include "MipmapsD3D12.h"
 #include "RenderTargetD3D12.h"
+#include "ResourceViewsD3D12.h"
+#include "TextureD3D12.h"
 #include "UploadMemoryD3D12.h"
 
 #include <cstdint>
@@ -24,9 +27,9 @@ namespace GLibpp::Render {
     // u ostatnich backendu. Cteni ceka na kartu - kopii odstrani az primy
     // prezenter (Present-2).
     //
-    // Umi zatim vsechno krome textur, zachyceni, meshUpdate a statistiky (etapy 3 a 4);
-    // material s texturou kresli, jako by ji nemel. Pri vzniku to ohlasi a volba
-    // auto ho nevybira (Host::chooseBackend).
+    // Umi zatim vsechno krome zachyceni, kresleni do textury,
+    // streamovanych textur, meshUpdate a statistiky (etapa 4). Pri vzniku to
+    // ohlasi a volba auto ho nevybira (Host::chooseBackend).
     //
     // Context (D3D12Context) vznika prvni a zanika posledni.
     template <D3D12Context Context>
@@ -43,7 +46,7 @@ namespace GLibpp::Render {
         BackendD3D12()
         {
             Core::Log::info("Direct3D 12: %s", context.adapterName());
-            Core::Log::warning("Direct3D 12 je rozpracovany: zatim kresli bez textur a nezachytava obraz");
+            Core::Log::warning("Direct3D 12 je rozpracovany: zatim nezachytava obraz a nestreamuje textury");
         }
 
         BackendD3D12(const BackendD3D12&) = delete;
@@ -55,9 +58,12 @@ namespace GLibpp::Render {
         Context context;
         CommandQueueD3D12 commands{ context.device() };
         UploadMemoryD3D12 memory{ context.device() };
-        GeometryPipelineD3D12 geometry{ context.device(), memory };
+        ResourceViewsD3D12 views{ context.device() };
+        MipmapsD3D12 mipmaps{ context.device() };
+        GeometryPipelineD3D12 geometry{ context.device(), memory, views };
         TargetRegistry<RenderTargetD3D12> targets;
         Core::HandleMap<std::unique_ptr<MeshD3D12>, Geometry::MeshData> meshes;
+        Core::HandleMap<std::unique_ptr<TextureD3D12>, Assets::TextureData> textures;
         bool frameFailing = false;   // probiha rada nepovedenych snimku (hlasi se jen jeji zacatek)
 
         Target* target(TargetHandle h) noexcept { return targets.isValid(h) ? &targets.get(h) : nullptr; }
@@ -123,6 +129,17 @@ namespace GLibpp::Render {
         // jen pri startu; vyjimka projde ven
         void vertexShaderRegister(const Assets::VertexProgram& shader) { geometry.prepare(shader); }
 
+        // jen pri startu; vyjimka projde ven a puvodni obsah necha byt
+        void textureRegister(Assets::TextureHandle h, const Assets::TextureData& texture)
+        {
+            if (!texture.isValid()) return;
+            // nahrani dokonci i zapsane kresleni, takze stary obsah smi zaniknout
+            auto uploaded = std::make_unique<TextureD3D12>(context.device(), commands, views, mipmaps, texture);
+            textures.put(h) = std::move(uploaded);
+        }
+
+        bool textureResident(Assets::TextureHandle h) const noexcept { return textures.find(h) != nullptr; }
+
         void drawMesh(const DrawingState& drawingState, Assets::MeshHandle h, const Mtx4& transform, const Core::Color& tint, bool wired) noexcept
         {
             const MeshDrawItem item{ transform, tint };
@@ -133,9 +150,11 @@ namespace GLibpp::Render {
         {
             ID3D12GraphicsCommandList* const list = commands.list();
             const std::unique_ptr<MeshD3D12>* const mesh = meshes.find(h);
+            const std::unique_ptr<TextureD3D12>* const texture = textures.find(drawingState.texture);
             const Target* const color = colorTarget(drawingState.framebufferHandle);
             if (!list || !mesh || !color) return;
-            geometry.drawMesh(*list, drawingState, *color, depthTargetFor(*color, drawingState.depthbufferHandle), **mesh, items, count, wired);
+            geometry.drawMesh(*list, drawingState, *color, depthTargetFor(*color, drawingState.depthbufferHandle), **mesh,
+                              texture ? (*texture)->slot() : ResourceViewsD3D12::kNone, items, count, wired);
         }
 
         void drawAxis(const DrawingState& drawingState, const Mtx4& transform) noexcept
@@ -196,20 +215,12 @@ namespace GLibpp::Render {
 
         static void recordDownload(ID3D12GraphicsCommandList& list, const Target& color) noexcept
         {
-            transition(list, *color.texture.Get(), color.drawState(), D3D12_RESOURCE_STATE_COPY_SOURCE);
+            transitionD3D12(list, *color.texture.Get(), color.drawState(), D3D12_RESOURCE_STATE_COPY_SOURCE);
             D3D12_TEXTURE_COPY_LOCATION from{ .pResource = color.texture.Get(), .Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX };
             D3D12_TEXTURE_COPY_LOCATION to{ .pResource = color.download.Get(), .Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT };
             to.PlacedFootprint = color.layout;
             list.CopyTextureRegion(&to, 0, 0, 0, &from, nullptr);
-            transition(list, *color.texture.Get(), D3D12_RESOURCE_STATE_COPY_SOURCE, color.drawState());
-        }
-
-        // Karta si zmenu pouziti textury (kresleni, kopie, cteni) sama nehlida.
-        static void transition(ID3D12GraphicsCommandList& list, ID3D12Resource& resource, D3D12_RESOURCE_STATES from, D3D12_RESOURCE_STATES to) noexcept
-        {
-            D3D12_RESOURCE_BARRIER barrier{ .Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION };
-            barrier.Transition = { &resource, D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES, from, to };
-            list.ResourceBarrier(1, &barrier);
+            transitionD3D12(list, *color.texture.Get(), D3D12_RESOURCE_STATE_COPY_SOURCE, color.drawState());
         }
 
         void reportFailedFrame(HRESULT result) noexcept

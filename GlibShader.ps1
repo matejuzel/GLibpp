@@ -88,7 +88,7 @@ function Convert-Hlsl([string]$source, [string]$name, [string]$target) {
 
     $stage = "vs"
     $compiled = $source
-    if ($name -match '\.(vs|ps)\.hlsl$') { $stage = $Matches[1] }
+    if ($name -match '\.(vs|ps|cs)\.hlsl$') { $stage = $Matches[1] }
     else {
         $compiled = "$target.main.hlsl"
         Write-Header $compiled ("#include `"MeshVertex.hlsli`"`n#include `"$($source.Replace('\', '/'))`"`n")

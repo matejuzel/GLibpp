@@ -120,6 +120,9 @@
     <CustomBuild Include="src\Engine\Render\Backend\D3D12\Shaders\Mesh.ps.hlsl">
       <Filter>Zdrojové soubory\Engine\Render\Backend\D3D12\Shaders</Filter>
     </CustomBuild>
+    <CustomBuild Include="src\Engine\Render\Backend\D3D12\Shaders\Mipmap.cs.hlsl">
+      <Filter>Zdrojové soubory\Engine\Render\Backend\D3D12\Shaders</Filter>
+    </CustomBuild>
     <CustomBuild Include="src\Engine\Render\Backend\OpenGL\Shaders\Axis.frag">
       <Filter>Zdrojové soubory\Engine\Render\Backend\OpenGL\Shaders</Filter>
     </CustomBuild>
@@ -171,6 +174,15 @@
       <Filter>Zdrojové soubory\Engine\Render\Backend\D3D12</Filter>
     </ClInclude>
     <ClInclude Include="src\Engine\Render\Backend\D3D12\MeshD3D12.h">
+      <Filter>Zdrojové soubory\Engine\Render\Backend\D3D12</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Engine\Render\Backend\D3D12\MipmapsD3D12.h">
+      <Filter>Zdrojové soubory\Engine\Render\Backend\D3D12</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Engine\Render\Backend\D3D12\ResourceViewsD3D12.h">
+      <Filter>Zdrojové soubory\Engine\Render\Backend\D3D12</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Engine\Render\Backend\D3D12\TextureD3D12.h">
       <Filter>Zdrojové soubory\Engine\Render\Backend\D3D12</Filter>
     </ClInclude>
     <ClInclude Include="src\Engine\Render\Backend\D3D12\UploadMemoryD3D12.h">

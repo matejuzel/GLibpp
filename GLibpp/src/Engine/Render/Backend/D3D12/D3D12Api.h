@@ -72,6 +72,15 @@ namespace GLibpp::Render {
         return device.CreateCommittedResource(&properties, D3D12_HEAP_FLAG_NONE, &desc, state, nullptr, IID_PPV_ARGS(&out));
     }
 
+    // Karta si zmenu pouziti textury (kresleni, kopie, cteni) sama nehlida.
+    inline void transitionD3D12(ID3D12GraphicsCommandList& list, ID3D12Resource& resource, D3D12_RESOURCE_STATES from, D3D12_RESOURCE_STATES to,
+                                uint32_t level = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES) noexcept
+    {
+        D3D12_RESOURCE_BARRIER barrier{ .Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION };
+        barrier.Transition = { &resource, level, from, to };
+        list.ResourceBarrier(1, &barrier);
+    }
+
     // Neuspech pri vzniku: vyjimka, ve ktere je, co se nepovedlo.
     inline void verifyD3D12(HRESULT result, const std::string& what)
     {

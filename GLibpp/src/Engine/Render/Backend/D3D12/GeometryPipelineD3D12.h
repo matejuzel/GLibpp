@@ -12,6 +12,7 @@
 #include "MeshDrawItem.h"
 #include "Mtx4.h"
 #include "RenderTargetD3D12.h"
+#include "ResourceViewsD3D12.h"
 #include "UploadMemoryD3D12.h"
 #include "VertexProgram.h"
 #include "VertexTransform.h"
@@ -45,6 +46,7 @@ namespace GLibpp::Render {
     {
         ID3D12Device& device;
         UploadMemoryD3D12& memory;
+        const ResourceViewsD3D12& views;
 
         // Stav karty je soucasti pipeline, takze ma kazdy zpusob kresleni svou.
         struct MeshPipelines {
@@ -63,7 +65,8 @@ namespace GLibpp::Render {
 
     public:
 
-        GeometryPipelineD3D12(ID3D12Device& device, UploadMemoryD3D12& memory) : device(device), memory(memory)
+        GeometryPipelineD3D12(ID3D12Device& device, UploadMemoryD3D12& memory, const ResourceViewsD3D12& views)
+            : device(device), memory(memory), views(views)
         {
             meshRoot = rootSignature(Assets::Hlsl::VertexProgram_hlsl);
             axisRoot = rootSignature(Assets::Hlsl::Axis_vs_hlsl);
@@ -95,9 +98,10 @@ namespace GLibpp::Render {
         // Nakresli mesh jednou pro kazdou polozku. depth nullptr = bez testu
         // hloubky, v poradi prikazu; jinak musi mit rozmer color. Drateny model
         // hloubku ignoruje. Vertex shader materialu musi byt pripraveny
-        // (prepare), jinak se nekresli nic.
+        // (prepare), jinak se nekresli nic. texture = misto v tabulce textur,
+        // kNone = material ji nema.
         void drawMesh(ID3D12GraphicsCommandList& list, const DrawingState& drawingState, const RenderTargetD3D12& color,
-                      const RenderTargetD3D12* depth, const MeshD3D12& mesh, const MeshDrawItem* items, uint32_t count, bool wired) noexcept
+                      const RenderTargetD3D12* depth, const MeshD3D12& mesh, uint32_t texture, const MeshDrawItem* items, uint32_t count, bool wired) noexcept
         {
             assert(!depth || (depth->descriptor.width == color.descriptor.width && depth->descriptor.height == color.descriptor.height));
             const MeshPipelines* const pipelines = find(*drawingState.vertexShader);
@@ -112,7 +116,7 @@ namespace GLibpp::Render {
             if (wired) depth = nullptr;
 
             const MeshConstants constants = meshConstants(drawingState, color.descriptor.width, color.descriptor.height,
-                                                          mesh.normals != 0, false, wired);
+                                                          mesh.normals != 0, texture != ResourceViewsD3D12::kNone, wired);
             const D3D12_GPU_VIRTUAL_ADDRESS constantsAt = upload(&constants, sizeof(constants));
             if (!constantsAt) return;
 
@@ -127,6 +131,10 @@ namespace GLibpp::Render {
             list.SetGraphicsRootShaderResourceView(3, mesh.uvs);
             // kdyz chybi, shader je nepouzije; precist je ale smi (podminku muze prekladac obejit), proto platna adresa
             list.SetGraphicsRootShaderResourceView(4, mesh.normals ? mesh.normals : mesh.positions);
+
+            ID3D12DescriptorHeap* const heaps[] = { views.heap() };
+            list.SetDescriptorHeaps(1, heaps);
+            list.SetGraphicsRootDescriptorTable(6, views.gpu(texture));
 
             for (uint32_t first = 0; first < count; first += kInstancesPerDraw)
             {

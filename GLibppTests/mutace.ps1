@@ -129,6 +129,9 @@ $queueD3D12 = "GLibpp\src\Engine\Render\Backend\D3D12\CommandQueueD3D12.h"
 $geometryD3D12 = "GLibpp\src\Engine\Render\Backend\D3D12\GeometryPipelineD3D12.h"
 $meshD3D12 = "GLibpp\src\Engine\Render\Backend\D3D12\MeshD3D12.h"
 $memoryD3D12 = "GLibpp\src\Engine\Render\Backend\D3D12\UploadMemoryD3D12.h"
+$textureD3D12 = "GLibpp\src\Engine\Render\Backend\D3D12\TextureD3D12.h"
+$mipmapsD3D12 = "GLibpp\src\Engine\Render\Backend\D3D12\MipmapsD3D12.h"
+$viewsD3D12 = "GLibpp\src\Engine\Render\Backend\D3D12\ResourceViewsD3D12.h"
 $hlslMeshCommon = "GLibpp\src\Engine\Render\Backend\D3D12\Shaders\MeshCommon.hlsli"
 $hlslMeshVertex = "GLibpp\src\Engine\Render\Backend\D3D12\Shaders\MeshVertex.hlsli"
 $hlslMeshPixel = "GLibpp\src\Engine\Render\Backend\D3D12\Shaders\Mesh.ps.hlsl"
@@ -1882,7 +1885,7 @@ $mutations = @(
         @{ Old = 'rowPitch * (d.height - 1) + rowBytes'
            New = 'rowPitch * d.height' }) },
     @{ Name = "d3d12: textura se po precteni nevrati ke kresleni"; File = $backendD3D12; Edits = @(
-        @{ Old = 'transition(list, *color.texture.Get(), D3D12_RESOURCE_STATE_COPY_SOURCE, color.drawState());'
+        @{ Old = 'transitionD3D12(list, *color.texture.Get(), D3D12_RESOURCE_STATE_COPY_SOURCE, color.drawState());'
            New = '' }) },
     @{ Name = "d3d12: stary target zanikne pred dokoncenim prikazu"; File = $backendD3D12; Edits = @(
         @{ Old = 'verifyD3D12(submitAndWait(), "zmena rozmeru targetu");'
@@ -1972,8 +1975,8 @@ $mutations = @(
         @{ Old = 'missingShaderReported = true;'
            New = '' }) },
     @{ Name = "d3d12: bez textury chybi svetlo"; File = $hlslMeshPixel; Edits = @(
-        @{ Old = 'if (id == kLambert || id == kTexturedLit)'
-           New = 'if (id == kLambert)' }) },
+        @{ Old = 'return id == kTexturedLit ? int4(int3(v.color.rgb * v.intensity), base.a) : base;'
+           New = 'return base;' }) },
     @{ Name = "d3d12: mesh bez dat na karte"; File = $meshD3D12; Edits = @(
         @{ Old = 'list->CopyBufferRegion(buffer.Get(), 0, upload.Get(), 0, bytes);'
            New = ';' }) },
@@ -1997,6 +2000,50 @@ $mutations = @(
            New = 't && t->isDepth() ? t' }) },
     @{ Name = "d3d12: pamet kresleni se po snimku neuvolni"; File = $backendD3D12; Edits = @(
         @{ Old = 'memory.reset();'
+           New = '' }) },
+    @{ Name = "d3d12: zmensene urovne se nevyrobi"; File = $mipmapsD3D12; Edits = @(
+        @{ Old = 'list.Dispatch((size[0] + 7) / 8, (size[1] + 7) / 8, 1);'
+           New = '' }) },
+    @{ Name = "d3d12: zmensena uroven jen zcasti"; File = $mipmapsD3D12; Edits = @(
+        @{ Old = '(size[0] + 7) / 8'
+           New = 'size[0] / 8' }) },
+    @{ Name = "d3d12: textura s prohozenou cervenou a modrou"; File = $textureD3D12; Edits = @(
+        @{ Old = 'D3D12_ENCODE_SHADER_4_COMPONENT_MAPPING(2, 1, 0, 3)'
+           New = 'D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING' }) },
+    @{ Name = "d3d12: radky textury bez zarovnani"; File = $textureD3D12; Edits = @(
+        @{ Old = 'size_t(y) * layout.Footprint.RowPitch'
+           New = 'size_t(y) * data.width * sizeof(uint32_t)' }) },
+    @{ Name = "d3d12: zapsana kopie textury prezije vyjimku"; File = $textureD3D12; Edits = @(
+        @{ Old = '                inUse = MipmapsD3D12::reserve(views, levels);
+                list->CopyTextureRegion(&to, 0, 0, 0, &from, nullptr);'
+           New = '                list->CopyTextureRegion(&to, 0, 0, 0, &from, nullptr);
+                inUse = MipmapsD3D12::reserve(views, levels);' }) },
+    @{ Name = "d3d12: posledni uroven textury ve spatnem stavu"; File = $mipmapsD3D12; Edits = @(
+        @{ Old = 'level + 1 == levels ? kWrite : kRead'
+           New = 'kRead' }) },
+    @{ Name = "d3d12: textura jen v nejvetsi urovni"; File = $textureD3D12; Edits = @(
+        @{ Old = 'data.dynamic ? 1u : ripLevelCount(largest)'
+           New = '1u' }) },
+    @{ Name = "d3d12: misto v tabulce textur se nevraci"; File = $viewsD3D12; Edits = @(
+        @{ Old = '~Slot() { views.freeSlots.push_back(index); }'
+           New = '~Slot() = default;' }) },
+    @{ Name = "d3d12: plna tabulka textur se nepozna"; File = $viewsD3D12; Edits = @(
+        @{ Old = 'if (freeSlots.empty()) throw std::runtime_error("Direct3D 12: vic textur, nez kolik jich backend unese");'
+           New = 'if (freeSlots.empty()) return kNone;' }) },
+    @{ Name = "d3d12: textura se nenavaze"; File = $geometryD3D12; Edits = @(
+        @{ Old = 'views.gpu(texture)'
+           New = 'views.gpu(ResourceViewsD3D12::kNone)' }) },
+    @{ Name = "d3d12: textura se neopakuje"; File = $hlslMeshPixel; Edits = @(
+        @{ Old = 'frac(v.uv)'
+           New = 'saturate(v.uv)' }) },
+    @{ Name = "d3d12: bilinearni shader vybira uroven"; File = $hlslMeshPixel; Edits = @(
+        @{ Old = 'image.SampleLevel(level0, v.uv, 0.0)'
+           New = 'image.SampleLevel(level0, v.uv, 1.0)' }) },
+    @{ Name = "d3d12: ladici odstin se nepouzije"; File = $hlslMeshPixel; Edits = @(
+        @{ Old = '(lit * (int3(u[6].rgb) + 1)) >> 8'
+           New = 'lit' }) },
+    @{ Name = "d3d12: neplatna data textury se nahraji"; File = $backendD3D12; Edits = @(
+        @{ Old = 'if (!texture.isValid()) return;'
            New = '' }) },
     @{ Name = "d3d12: vyslovne Direct3D 12 pusti DIB"; File = $backendChoice; Edits = @(
         @{ Old = 'return { true, BackendKind::D3D12, false, "pozadovano Direct3D 12" };'

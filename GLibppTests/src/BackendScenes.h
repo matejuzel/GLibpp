@@ -344,6 +344,12 @@ namespace BackendScenes {
             s.drawingState.fragmentShader = FragmentShaderId::TexturedBilinear;
             s.draw(quad, tilted, orange);
         }, 1, 4);
+        compareWithDib<Hardware>("textura bilinearni se zmensenymi urovnemi", 60, [&](auto& s) {
+            const auto quad = s.add(repeated(-1.2f, 1.3f));
+            s.texture(5, 3, noise);
+            s.drawingState.fragmentShader = FragmentShaderId::TexturedBilinear;
+            s.draw(quad, tilted, orange);
+        }, 1, 4);
         // zvetsena textura: uroven 0 na obou backendech
         compareWithDib<Hardware>("textura s filtrem a svetlem", 60, [&](auto& s) {
             const auto quad = s.add(repeated(0.0f, 1.0f));
