@@ -17,4 +17,9 @@
       <Filter>Zdrojové soubory</Filter>
     </ClInclude>
   </ItemGroup>
+  <ItemGroup>
+    <CustomBuild Include="src\VertexEarthCurvature.glsl">
+      <Filter>Zdrojové soubory</Filter>
+    </CustomBuild>
+  </ItemGroup>
 </Project>

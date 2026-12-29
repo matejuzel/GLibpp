@@ -12,6 +12,7 @@
 //
 // NEHLIDA: obraz v okne.
 
+#include <algorithm>
 #include <cstdint>
 #include <cstdio>
 #include <cmath>
@@ -163,7 +164,8 @@ namespace OpenGLTest {
         static uint32_t createShader(uint32_t) { return nextId++; }
         static void shaderSource(uint32_t, int32_t, const char* const*, const int32_t*) {}
         static void getShader(uint32_t, uint32_t, int32_t* v) { *v = compiled; }
-        static void infoLog(uint32_t, int32_t size, int32_t*, char* text) { std::snprintf(text, size_t(size), "zprava prekladace"); }
+        static inline const char* message = "zprava prekladace";
+        static void infoLog(uint32_t, int32_t size, int32_t*, char* text) { std::snprintf(text, size_t(size), "%s", message); }
         static uint32_t createProgram() { programs.insert(nextId); return nextId++; }
         static void getProgram(uint32_t, uint32_t, int32_t* v) { *v = linksBeforeFailure-- > 0 ? linked : 0; }
         static void uniform(uint32_t, int32_t, int32_t, const float*) {}
@@ -252,10 +254,12 @@ namespace OpenGLTest {
 
     struct NoGlsl : Assets::VertexTransform {
         static constexpr const char* kName = "bez GLSL";
-        static constexpr const char* kGlsl = nullptr;
+        static constexpr const Assets::GlslFile* kGlsl = nullptr;
     };
     struct BadGlsl : Assets::VertexTransform {
         static constexpr const char* kName = "spatne GLSL";
+        static constexpr Assets::GlslFile kFile{ "Spatny.glsl", "Vertex vertexPosition(vec4 p, uint instance)\n{\n    return neznamy;\n}\n" };
+        static constexpr const Assets::GlslFile* kGlsl = &kFile;
     };
 
     // dalsi kresleni s vertex shaderem klienta (Tatry)
@@ -597,6 +601,13 @@ namespace OpenGLTest {
             check(contains(thrown([&] { device.vertexShaderRegister(Assets::kVertexProgram<NoGlsl>); }), "'bez GLSL' nema verzi")
                 && contains(thrown([&] { device.vertexShaderRegister(Assets::kVertexProgram<BadGlsl>); }), "mesh, spatne GLSL")
                 && FakeGL::programs.size() == own + 2, "vertex shader bez GLSL nebo s chybou: vyjimka se jmenem shaderu, nic nezbyde");
+            const auto files = Render::shaderTextGL(Assets::Glsl::Mesh_vert, BadGlsl::kFile).files;
+            const auto place = std::find(files.begin(), files.end(), std::string("Spatny.glsl")) - files.begin();
+            const std::string message = "ERROR: " + std::to_string(place) + ":7: chyba";
+            FakeGL::message = message.c_str();
+            check(contains(thrown([&] { device.vertexShaderRegister(Assets::kVertexProgram<BadGlsl>); }), "Spatny.glsl:7: chyba"),
+                "chyba ve vertex shaderu klienta: hlaseni ma jmeno jeho souboru a radek");
+            FakeGL::message = "zprava prekladace";
             FakeGL::compiled = FakeGL::linked = 1;
         }
         check(FakeGL::nothingLeft(), "programy vertex shaderu zaniknou se zarizenim");
@@ -632,6 +643,41 @@ namespace OpenGLTest {
             check(draws(false), "bez hloubky nezustane pripojena predchozi (zmensila by oblast kresleni)");
             ctx.depthbufferHandle = depth;
         }
+    }
+
+    void testShaderText()
+    {
+        section("OpenGL - skladani shaderu ze souboru");
+        using Assets::GlslFile;
+        const GlslFile inner{ "Vnitrni.glsl", "i1\ni2\n" };
+        const GlslFile outer{ "Vnejsi.glsl", "o1\n  #include \"i\"   // poznamka\no3\n" };
+        const GlslFile root{ "Hlavni.vert", "#version 460 core\n#extension GL_GOOGLE_include_directive : require\n#include \"o\"\nr4\n#include \"i\"\nr6" };
+        const Render::ShaderIncludeGL includes[] = { { "i", &inner }, { "o", &outer } };
+        const Render::ShaderTextGL text = Render::shaderTextGL(root, includes);
+        check(text.text == "#version 460 core\n\n"
+                "#line 1 1\no1\n#line 1 2\ni1\ni2\n#line 3 1\no3\n#line 4 0\nr4\n"
+                "#line 1 3\ni1\ni2\n#line 6 0\nr6\n",
+            "#include se dosadi i vnorene, #version zustane prvni, #line vraci puvodni radky a #extension pro nastroje zmizi");
+        check(text.files == std::vector<std::string>{ "Hlavni.vert", "Vnejsi.glsl", "Vnitrni.glsl", "Vnitrni.glsl" },
+            "cisla v #line odpovidaji jmenum souboru");
+
+        const GlslFile unknown{ "Hlavni.vert", "a\n#include \"neni\"\n" }, bare{ "Hlavni.vert", "#include <i>\n" };
+        check(contains(thrown([&] { (void)Render::shaderTextGL(unknown, includes); }), "Hlavni.vert(2): neznamy soubor 'neni'"),
+            "neznamy soubor: vyjimka se souborem, radkem a jmenem");
+        check(contains(thrown([&] { (void)Render::shaderTextGL(bare, includes); }), "Hlavni.vert(1)"), "#include bez uvozovek: vyjimka");
+
+        const GlslFile circle{ "Kruh.glsl", "#include \"kruh\"\n" };
+        const Render::ShaderIncludeGL round[] = { { "kruh", &circle } };
+        check(contains(thrown([&] { (void)Render::shaderTextGL(circle, round); }), "'Kruh.glsl' se vklada v kruhu"), "vkladani v kruhu: vyjimka");
+
+        const std::vector<std::string> files = { "A.vert", "B.glsl" };
+        const auto named = [&](const char* log) { return Render::shaderLogWithFilesGL(log, files); };
+        check(named("ERROR: 1:15: a\nWARNING: 0:2: b\n") == "ERROR: B.glsl:15: a\nWARNING: A.vert:2: b\n"
+            && named("1(15) : error C1: a\n0(2) : b") == "B.glsl(15) : error C1: a\nA.vert(2) : b"
+            && named("1:15(3): error: a") == "B.glsl:15(3): error: a",
+            "hlaseni ovladace: cislo souboru nahradi jeho jmeno v obou beznych tvarech, na kazdem radku");
+        const char* other = "ERROR: 2:15: a\n1: b\n12 chyb\nERROR: bez cisla\n99999999999999999999999:1: c\n\n0";
+        check(named(other) == other, "radek jineho tvaru nebo s neznamym cislem zustane, jak je");
     }
 
     void testFakeDriver()
@@ -1373,6 +1419,11 @@ namespace OpenGLTest {
             std::printf("PRESKOCENO: %s\n", missing.c_str());
             return;
         }
+        {
+            RealDevice device;
+            const std::string error = thrown([&] { device.vertexShaderRegister(Assets::kVertexProgram<BadGlsl>); });
+            check(contains(error, "Spatny.glsl:3") || contains(error, "Spatny.glsl(3"), "chyba v GLSL klienta: skutecny ovladac ukaze soubor a radek: " + error);
+        }
         const std::string failed = thrown([] {
             testClear();
             testResize();
@@ -1397,6 +1448,7 @@ namespace OpenGLTest {
 
 void GLibppTests::runOpenGLTests()
 {
+    OpenGLTest::testShaderText();
     OpenGLTest::testFakeDriver();
     OpenGLTest::testRealDriver();
     OpenGLTest::testChoice();

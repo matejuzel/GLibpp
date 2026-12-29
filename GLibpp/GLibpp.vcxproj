@@ -17,6 +17,18 @@
     </ProjectConfiguration>
   </ItemGroup>
   <ItemGroup>
+    <CustomBuild Include="src\Engine\Assets\VertexProgram.glsl" />
+    <CustomBuild Include="src\Engine\Render\Backend\OpenGL\Shaders\Axis.frag" />
+    <CustomBuild Include="src\Engine\Render\Backend\OpenGL\Shaders\Axis.vert" />
+    <CustomBuild Include="src\Engine\Render\Backend\OpenGL\Shaders\DepthGray.frag" />
+    <CustomBuild Include="src\Engine\Render\Backend\OpenGL\Shaders\Fullscreen.vert" />
+    <CustomBuild Include="src\Engine\Render\Backend\OpenGL\Shaders\Mesh.frag" />
+    <CustomBuild Include="src\Engine\Render\Backend\OpenGL\Shaders\Mesh.vert" />
+    <CustomBuild Include="src\Engine\Render\Backend\OpenGL\Shaders\MeshCommon.glsl" />
+    <CustomBuild Include="src\Engine\Render\Backend\OpenGL\Shaders\MeshGeometry.glsl" />
+    <CustomBuild Include="src\Engine\Render\Backend\OpenGL\Shaders\TriangleCount.comp" />
+  </ItemGroup>
+  <ItemGroup>
     <ClInclude Include="src\Engine\Assets\IModelLoader.h" />
     <ClInclude Include="src\Engine\Assets\AssetLoader.h" />
     <ClInclude Include="src\Engine\Assets\ModelImporter.h" />
@@ -127,6 +139,7 @@
     <ClInclude Include="src\Engine\Render\TextureStreaming.h" />
     <ClInclude Include="src\Engine\Render\TextureUpload.h" />
     <ClInclude Include="src\Engine\Assets\FragmentShaderId.h" />
+    <ClInclude Include="src\Engine\Assets\GlslFile.h" />
     <ClInclude Include="src\Engine\Assets\VertexProgram.h" />
     <ClInclude Include="src\Engine\Render\FramePipeline.h" />
     <ClInclude Include="src\Engine\Render\Renderer.h" />
@@ -199,6 +212,10 @@
   </PropertyGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
   <!-- prekladane jednotky enginu (Build-11) -->
+  <!-- shadery jsou vypsane vyse, aby mely slozky (.filters) -->
+  <PropertyGroup>
+    <GlibEngineShaders>false</GlibEngineShaders>
+  </PropertyGroup>
   <Import Project="..\GlibEngine.props" />
   <ImportGroup Label="ExtensionSettings">
   </ImportGroup>

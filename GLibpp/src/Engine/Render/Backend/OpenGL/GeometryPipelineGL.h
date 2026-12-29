@@ -52,7 +52,7 @@ namespace GLibpp::Render {
         uint32_t attachedColor = 0;   // textury v nem; 0 = zadna
         uint32_t attachedDepth = 0;
 
-        // struct Instance v ShaderSourceGL.h
+        // struct Instance v Shaders/MeshGeometry.glsl
         struct Instance { float mvp[16]; float modelView[16]; float color[4]; };
         static_assert(sizeof(Instance) == 36 * sizeof(float));
         static constexpr uint32_t kInstancesPerDraw = 256;   // delsi davka se rozdeli
@@ -69,8 +69,8 @@ namespace GLibpp::Render {
                 if (vertexBuffers < 5) throw std::runtime_error("OpenGL: ovladac neumi ve vertex shaderu cist dost bufferu");
 
                 prepare(Assets::kVertexProgram<Assets::VertexTransform>);
-                axisProgram = buildProgramGL(api, { { gl::kVertexShader, kAxisVertexShaderGL }, { gl::kFragmentShader, kAxisFragmentShaderGL } }, "osy");
-                depthGrayProgram = buildProgramGL(api, { { gl::kVertexShader, kFullscreenVertexShaderGL }, { gl::kFragmentShader, kDepthGrayFragmentShaderGL } }, "hloubka");
+                axisProgram = buildProgramGL(api, { { gl::kVertexShader, shaderTextGL(Assets::Glsl::Axis_vert) }, { gl::kFragmentShader, shaderTextGL(Assets::Glsl::Axis_frag) } }, "osy");
+                depthGrayProgram = buildProgramGL(api, { { gl::kVertexShader, shaderTextGL(Assets::Glsl::Fullscreen_vert) }, { gl::kFragmentShader, shaderTextGL(Assets::Glsl::DepthGray_frag) } }, "hloubka");
                 api.CreateBuffers(1, &instanceBuffer);
                 api.NamedBufferStorage(instanceBuffer, int64_t(kInstancesPerDraw * sizeof(Instance)), nullptr, gl::kDynamicStorageBit);
                 api.CreateVertexArrays(1, &vertexArray);
@@ -100,8 +100,8 @@ namespace GLibpp::Render {
         {
             if (!shader.glsl) throw std::runtime_error(std::string("OpenGL: vertex shader '") + shader.name + "' nema verzi v GLSL");
             meshPrograms.add(shader, [&] {
-                return buildProgramGL(api, { { gl::kVertexShader, meshGeometrySourceGL(shader) + kMeshVertexShaderGL },
-                                             { gl::kFragmentShader, std::string(kMeshCommonGL) + kMeshFragmentShaderGL } },
+                return buildProgramGL(api, { { gl::kVertexShader, shaderTextGL(Assets::Glsl::Mesh_vert, *shader.glsl) },
+                                             { gl::kFragmentShader, shaderTextGL(Assets::Glsl::Mesh_frag) } },
                                       (std::string("mesh, ") + shader.name).c_str());
             });
         }

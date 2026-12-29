@@ -16,12 +16,23 @@
       PRED importem.
 
   Novy .cpp enginu = jeden radek tady, nikam jinam.
+
+  Shadery v GLSL (Engine-26): kazdy je polozka CustomBuild. Pri zmene z nej
+  GlibShader.ps1 vygeneruje hlavicku <jmeno>.h do pomocne slozky projektu
+  ($(IntDir)Shaders), ktera je na ceste k hlavickam. Shader klienta se pridava
+  stejne, do jeho projektu: <CustomBuild Include="src\MujShader.glsl" />.
+  Jina polozka CustomBuild v projektu si proto musi nastavit vlastni Command
+  a Outputs. Novy shader enginu = radek tady a v GLibpp.vcxproj (+ .filters), ktery si
+  shadery vypisuje sam, aby byly ve Visual Studiu ve slozkach (shodu obou
+  seznamu hlida docs\schema\zavislosti.ps1).
 -->
 <Project>
 
   <PropertyGroup>
     <GlibEngineSrc>$(MSBuildThisFileDirectory)GLibpp\src\</GlibEngineSrc>
     <GlibEngineWindow Condition="'$(GlibEngineWindow)' == ''">true</GlibEngineWindow>
+    <GlibEngineShaders Condition="'$(GlibEngineShaders)' == ''">true</GlibEngineShaders>
+    <GlibShaderTool>$(MSBuildThisFileDirectory)GlibShader.ps1</GlibShaderTool>
   </PropertyGroup>
 
   <ItemGroup Label="GlibEngineCore">
@@ -30,6 +41,33 @@
     <ClCompile Include="$(GlibEngineSrc)Engine\Geometry\MeshFactory.cpp" />
     <ClCompile Include="$(GlibEngineSrc)Engine\Assets\ObjLoader.cpp" />
     <ClCompile Include="$(GlibEngineSrc)Engine\Assets\GlmeshLoader.cpp" />
+  </ItemGroup>
+
+  <ItemDefinitionGroup>
+    <CustomBuild>
+      <Command>powershell -NoProfile -ExecutionPolicy Bypass -File "$(GlibShaderTool)" -In "%(FullPath)" -Out "$(IntDir)Shaders\%(Filename)%(Extension).h"</Command>
+      <Outputs>$(IntDir)Shaders\%(Filename)%(Extension).h</Outputs>
+      <AdditionalInputs>$(GlibShaderTool)</AdditionalInputs>
+      <Message>Shader %(Filename)%(Extension)</Message>
+      <BuildInParallel>true</BuildInParallel>
+    </CustomBuild>
+    <ClCompile>
+      <!-- cela cesta: dedi ji i nvcc, a hlavicky enginu pro .cu vkladaji VertexProgram.glsl.h -->
+      <AdditionalIncludeDirectories>$([System.IO.Path]::Combine('$(MSBuildProjectDirectory)', '$(IntDir)Shaders'));%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ClCompile>
+  </ItemDefinitionGroup>
+
+  <ItemGroup Label="GlibEngineShaders" Condition="'$(GlibEngineShaders)' == 'true'">
+    <CustomBuild Include="$(GlibEngineSrc)Engine\Assets\VertexProgram.glsl" />
+    <CustomBuild Include="$(GlibEngineSrc)Engine\Render\Backend\OpenGL\Shaders\Axis.frag" />
+    <CustomBuild Include="$(GlibEngineSrc)Engine\Render\Backend\OpenGL\Shaders\Axis.vert" />
+    <CustomBuild Include="$(GlibEngineSrc)Engine\Render\Backend\OpenGL\Shaders\DepthGray.frag" />
+    <CustomBuild Include="$(GlibEngineSrc)Engine\Render\Backend\OpenGL\Shaders\Fullscreen.vert" />
+    <CustomBuild Include="$(GlibEngineSrc)Engine\Render\Backend\OpenGL\Shaders\Mesh.frag" />
+    <CustomBuild Include="$(GlibEngineSrc)Engine\Render\Backend\OpenGL\Shaders\Mesh.vert" />
+    <CustomBuild Include="$(GlibEngineSrc)Engine\Render\Backend\OpenGL\Shaders\MeshCommon.glsl" />
+    <CustomBuild Include="$(GlibEngineSrc)Engine\Render\Backend\OpenGL\Shaders\MeshGeometry.glsl" />
+    <CustomBuild Include="$(GlibEngineSrc)Engine\Render\Backend\OpenGL\Shaders\TriangleCount.comp" />
   </ItemGroup>
 
   <ItemGroup Label="GlibEngineWindow" Condition="'$(GlibEngineWindow)' == 'true'">

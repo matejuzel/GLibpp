@@ -13,6 +13,9 @@
     <Filter Include="Zdrojové soubory\Engine\Render\Backend\OpenGL">
       <UniqueIdentifier>{27541381-ede8-46f5-9d6e-16b1762d884a}</UniqueIdentifier>
     </Filter>
+    <Filter Include="Zdrojové soubory\Engine\Render\Backend\OpenGL\Shaders">
+      <UniqueIdentifier>{ad584a41-429c-4ecc-9ca8-0e63b9425f63}</UniqueIdentifier>
+    </Filter>
     <Filter Include="Zdrojové soubory\Platform\Win32\Window">
       <UniqueIdentifier>{6b1f0c51-3a44-4a0e-9d0b-6b5a1f1e0a01}</UniqueIdentifier>
     </Filter>
@@ -91,6 +94,38 @@
     <Filter Include="Zdrojové soubory\Engine\Host">
       <UniqueIdentifier>{a4956dd8-831d-4930-a73f-34d9d47e1f34}</UniqueIdentifier>
     </Filter>
+  </ItemGroup>
+  <ItemGroup>
+    <CustomBuild Include="src\Engine\Assets\VertexProgram.glsl">
+      <Filter>Zdrojové soubory\Engine\Assets</Filter>
+    </CustomBuild>
+    <CustomBuild Include="src\Engine\Render\Backend\OpenGL\Shaders\Axis.frag">
+      <Filter>Zdrojové soubory\Engine\Render\Backend\OpenGL\Shaders</Filter>
+    </CustomBuild>
+    <CustomBuild Include="src\Engine\Render\Backend\OpenGL\Shaders\Axis.vert">
+      <Filter>Zdrojové soubory\Engine\Render\Backend\OpenGL\Shaders</Filter>
+    </CustomBuild>
+    <CustomBuild Include="src\Engine\Render\Backend\OpenGL\Shaders\DepthGray.frag">
+      <Filter>Zdrojové soubory\Engine\Render\Backend\OpenGL\Shaders</Filter>
+    </CustomBuild>
+    <CustomBuild Include="src\Engine\Render\Backend\OpenGL\Shaders\Fullscreen.vert">
+      <Filter>Zdrojové soubory\Engine\Render\Backend\OpenGL\Shaders</Filter>
+    </CustomBuild>
+    <CustomBuild Include="src\Engine\Render\Backend\OpenGL\Shaders\Mesh.frag">
+      <Filter>Zdrojové soubory\Engine\Render\Backend\OpenGL\Shaders</Filter>
+    </CustomBuild>
+    <CustomBuild Include="src\Engine\Render\Backend\OpenGL\Shaders\Mesh.vert">
+      <Filter>Zdrojové soubory\Engine\Render\Backend\OpenGL\Shaders</Filter>
+    </CustomBuild>
+    <CustomBuild Include="src\Engine\Render\Backend\OpenGL\Shaders\MeshCommon.glsl">
+      <Filter>Zdrojové soubory\Engine\Render\Backend\OpenGL\Shaders</Filter>
+    </CustomBuild>
+    <CustomBuild Include="src\Engine\Render\Backend\OpenGL\Shaders\MeshGeometry.glsl">
+      <Filter>Zdrojové soubory\Engine\Render\Backend\OpenGL\Shaders</Filter>
+    </CustomBuild>
+    <CustomBuild Include="src\Engine\Render\Backend\OpenGL\Shaders\TriangleCount.comp">
+      <Filter>Zdrojové soubory\Engine\Render\Backend\OpenGL\Shaders</Filter>
+    </CustomBuild>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="src\Platform\Win32\Input\ControllerDirectInput.h">
@@ -223,6 +258,9 @@
       <Filter>Zdrojové soubory\Engine\Render</Filter>
     </ClInclude>
     <ClInclude Include="src\Engine\Assets\FragmentShaderId.h">
+      <Filter>Zdrojové soubory\Engine\Assets</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Engine\Assets\GlslFile.h">
       <Filter>Zdrojové soubory\Engine\Assets</Filter>
     </ClInclude>
     <ClInclude Include="src\Engine\Assets\VertexProgram.h">

@@ -39,6 +39,10 @@ $cudaPath = $env:CUDA_PATH
 $hasCuda = $cudaPath -and (Test-Path (Join-Path $cudaPath "include\cuda_runtime.h"))
 
 $include = ($dirs | ForEach-Object { "/I `"$_`"" }) -join " "
+$shaders = Join-Path $repoRoot "work\shadery-hlavicky"   # hlavicky vygenerovane z GLSL
+& (Join-Path $repoRoot "GlibShader.ps1") -OutDir $shaders
+if ($LASTEXITCODE -ne 0) { exit 1 }
+$include += " /I `"$shaders`""
 $defines = "/D_DEBUG /D_CONSOLE /DUNICODE /D_UNICODE"
 # volby jako sdilene nastaveni prekladu (Directory.Build.props, Debug|x64)
 $options = "/nologo /std:c++20 /utf-8 /W4 /wd4324 /sdl /EHsc /permissive-"

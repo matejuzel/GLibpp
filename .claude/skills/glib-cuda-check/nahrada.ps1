@@ -28,8 +28,11 @@ foreach ($f in $files + $headers) {
     [System.IO.File]::WriteAllText($copy, "#line 1 `"$($f.Replace('\', '/'))`"`r`n" + $text, $bom)
     if (-not $isHeader) { $sources += "`"$copy`"" }
 }
+$shaders = Join-Path $repoRoot "work\shadery-cuda"   # hlavicky vygenerovane z GLSL
+& (Join-Path $repoRoot "GlibShader.ps1") -OutDir $shaders
+if ($LASTEXITCODE -ne 0) { exit 1 }
 $own = @($files | ForEach-Object { Split-Path $_ } | Sort-Object -Unique)
-$include = ((@($outHeaders) + @(Join-Path $PSScriptRoot "nahrada") + $dirs + $own) | ForEach-Object { "/I `"$_`"" }) -join " "
+$include = ((@($outHeaders) + @(Join-Path $PSScriptRoot "nahrada") + $dirs + $own + @($shaders)) | ForEach-Object { "/I `"$_`"" }) -join " "
 $cmd = "`"$VcVars`" >nul 2>nul && cl /nologo /MP /std:c++20 /utf-8 /W4 /wd4324 /wd4505 /wd4100 /wd4189 /EHsc /permissive- /D_DEBUG /D_CONSOLE /c $include /Fo`"$out\\`" $($sources -join ' ') 2>&1"
 $output = cmd /c $cmd
 $code = $LASTEXITCODE

@@ -35,13 +35,21 @@ function Get-Part([string]$relative) {
 }
 
 # includy jsou ploche: jmeno souboru -> cast
-$files = @(Get-ChildItem $src -Recurse -File | Where-Object { $_.Extension -in '.h', '.cpp', '.cu' })
+$files = @(Get-ChildItem $src -Recurse -File | Where-Object { $_.Extension -in '.h', '.cpp', '.cu', '.glsl', '.vert', '.frag', '.comp' })
 $partOf = @{}
 foreach ($f in $files) {
     if ($partOf.ContainsKey($f.Name)) { Write-Output "FAIL: dva soubory stejneho jmena: $($f.Name)"; $failed = $true }
     $partOf[$f.Name] = Get-Part $f.FullName.Substring($src.Length + 1)
 }
 if ($files.Count -lt 50) { Write-Output "FAIL: v $src se nenasly zdrojaky"; exit 1 }
+
+# shadery enginu jsou ve dvou seznamech (Engine-26): GlibEngine.props pro klienty a testy, GLibpp.vcxproj (+ .filters) pro Visual Studio
+foreach ($project in "GlibEngine.props", "GLibpp\GLibpp.vcxproj", "GLibpp\GLibpp.vcxproj.filters") {
+    $text = [System.IO.File]::ReadAllText((Join-Path $repoRoot $project)) -replace '(?s)<!--.*?-->', ''
+    $listed = @([regex]::Matches($text, '<CustomBuild Include="(?:\$\(GlibEngineSrc\)|src\\)([^"]+)"') | ForEach-Object { $_.Groups[1].Value } | Sort-Object)
+    $real = @($files | Where-Object { $_.Extension -notin '.h', '.cpp', '.cu' } | ForEach-Object { $_.FullName.Substring($src.Length + 1) } | Sort-Object)
+    foreach ($d in Compare-Object $real $listed) { Write-Output "FAIL: seznam shaderu v $project nesouhlasi se slozkou: $($d.InputObject)"; $failed = $true }
+}
 
 $arrow = [string][char]0x2192
 $edges = @{}   # "A>B" -> seznam "soubor -> soubor"
@@ -50,6 +58,7 @@ foreach ($f in $files) {
     $from = $partOf[$f.Name]
     foreach ($m in [regex]::Matches([System.IO.File]::ReadAllText($f.FullName), '(?m)^[ \t]*#[ \t]*include[ \t]+"([^"]+)"')) {
         $name = ($m.Groups[1].Value -split '[/\\]')[-1]
+        if (-not $partOf[$name]) { $name = $name -replace '\.h$', '' }   # Mesh.vert.h je vygenerovana z Mesh.vert
         $to = $partOf[$name]
         if (-not $to -or $to -eq $from) { continue }
         $key = "$from>$to"

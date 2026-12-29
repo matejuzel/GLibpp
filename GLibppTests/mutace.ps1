@@ -110,6 +110,13 @@ $backendDib = "GLibpp\src\Engine\Render\Backend\DIB\BackendDIB.h"
 $backendGl = "GLibpp\src\Engine\Render\Backend\OpenGL\BackendGL.h"
 $geometryGl = "GLibpp\src\Engine\Render\Backend\OpenGL\GeometryPipelineGL.h"
 $shaderGl = "GLibpp\src\Engine\Render\Backend\OpenGL\ShaderSourceGL.h"
+$glslMeshCommon = "GLibpp\src\Engine\Render\Backend\OpenGL\Shaders\MeshCommon.glsl"
+$glslMeshGeometry = "GLibpp\src\Engine\Render\Backend\OpenGL\Shaders\MeshGeometry.glsl"
+$glslMeshVertex = "GLibpp\src\Engine\Render\Backend\OpenGL\Shaders\Mesh.vert"
+$glslMeshFragment = "GLibpp\src\Engine\Render\Backend\OpenGL\Shaders\Mesh.frag"
+$glslTriangleCount = "GLibpp\src\Engine\Render\Backend\OpenGL\Shaders\TriangleCount.comp"
+$glslDepthGrayFragment = "GLibpp\src\Engine\Render\Backend\OpenGL\Shaders\DepthGray.frag"
+$glslEarth = "Examples\Tatry\src\VertexEarthCurvature.glsl"
 $meshGl = "GLibpp\src\Engine\Render\Backend\OpenGL\MeshGL.h"
 $textureGl = "GLibpp\src\Engine\Render\Backend\OpenGL\TextureGL.h"
 $vertexProgramsGl = "GLibpp\src\Engine\Render\Backend\OpenGL\VertexProgramsGL.h"
@@ -1510,34 +1517,58 @@ $mutations = @(
     @{ Name = "opengl: viewport posunuty svisle"; File = $geometryGl; Edits = @(
         @{ Old = 'out[3] = 1.0f - (2.0f'
            New = 'out[3] = -1.0f + (2.0f' }) },
-    @{ Name = "opengl: Lambert bez svetla"; File = $shaderGl; Edits = @(
+    @{ Name = "opengl: Lambert bez svetla"; File = $glslMeshFragment; Edits = @(
         @{ Old = 'if (id == kLambert) return ivec4(vColor.rgb * vIntensity, base.a);'
            New = 'if (id == kLambert) return base;' }) },
-    @{ Name = "opengl: shader Solid se sviti"; File = $shaderGl; Edits = @(
+    @{ Name = "opengl: shader Solid se sviti"; File = $glslMeshFragment; Edits = @(
         @{ Old = 'if (id == kLambert) return'
            New = 'if (id == kLambert || id == 0) return' }) },
     @{ Name = "opengl: zakriveni se nepouzije"; File = $geometryGl; Edits = @(
         @{ Old = 'std::memcpy(u[kVertexBlockRowGL], block.data, sizeof(block.data));'
            New = '' }) },
     @{ Name = "opengl: chyba prekladu shaderu bez textu"; File = $vertexProgramsGl; Edits = @(
-        @{ Old = 'log = std::string("preklad: ") + text;'
+        @{ Old = 'log = "preklad: " + shaderLogWithFilesGL(text, stage.source.files);'
            New = '' }) },
     @{ Name = "opengl: nepovedena priprava kresleni neuklidi"; File = $geometryGl; Edits = @(
         @{ Old = '            catch (...) { release(); throw; }'
            New = '            catch (...) { throw; }' }) },
-    @{ Name = "opengl: ambient se nepricte"; File = $shaderGl; Edits = @(
+    @{ Name = "opengl: ambient se nepricte"; File = $glslMeshCommon; Edits = @(
         @{ Old = 'return u[1].w + clamp'
            New = 'return clamp' }) },
-    @{ Name = "opengl: normala obracene"; File = $shaderGl; Edits = @(
+    @{ Name = "opengl: normala obracene"; File = $glslMeshVertex; Edits = @(
         @{ Old = 'cross(b.view - a.view, c.view - a.view)'
            New = 'cross(c.view - a.view, b.view - a.view)' }) },
-    @{ Name = "opengl: zakriveni jen ve svetle"; File = $vertexEarth; Edits = @(
+    @{ Name = "opengl: po vlozenem souboru nesedi radky"; File = $shaderGl; Edits = @(
+        @{ Old = '"#line " + std::to_string(line + 1)'
+           New = '"#line " + std::to_string(line)' }) },
+    @{ Name = "opengl: po vlozenem souboru nesedi soubor"; File = $shaderGl; Edits = @(
+        @{ Old = 'std::to_string(line + 1) + " " + number'
+           New = 'std::to_string(line + 1) + " 0"' }) },
+    @{ Name = "opengl: neznamy vlozeny soubor se tise vynecha"; File = $shaderGl; Edits = @(
+        @{ Old = 'if (!found) throw std::runtime_error("OpenGL: " + std::string(file.name) + "(" + std::to_string(line) + "): neznamy soubor ''" + std::string(name) + "''");'
+           New = 'if (!found) continue;' }) },
+    @{ Name = "opengl: vkladani v kruhu se nepozna"; File = $shaderGl; Edits = @(
+        @{ Old = 'if (depth > kMaxDepth) throw'
+           New = 'if (false) throw' }) },
+    @{ Name = "opengl: rozsireni pro nastroje dostane i ovladac"; File = $shaderGl; Edits = @(
+        @{ Old = 'if (!code.starts_with("#extension GL_GOOGLE_include_directive")) out.text += row;'
+           New = 'out.text += row;' }) },
+    @{ Name = "opengl: misto vertex shaderu klienta se vlozi vychozi"; File = $shaderGl; Edits = @(
+        @{ Old = '{ "VertexProgram.glsl", &vertexProgram }'
+           New = '{ "VertexProgram.glsl", &Assets::Glsl::VertexProgram_glsl }' }) },
+    @{ Name = "opengl: hlaseni ovladace jen v jednom tvaru"; File = $shaderGl; Edits = @(
+        @{ Old = '(log[after] == '':'' || log[after] == ''('')'
+           New = 'log[after] == '':''' }) },
+    @{ Name = "opengl: neznamy soubor v hlaseni ovladace"; File = $shaderGl; Edits = @(
+        @{ Old = 'after > at && number < files.size()'
+           New = 'after > at' }) },
+    @{ Name = "opengl: zakriveni jen ve svetle"; File = $glslEarth; Edits = @(
         @{ Old = 'v.clip -= block(1) * drop;'
            New = '' }) },
-    @{ Name = "opengl: drat trcici ze zaberu se kresli"; File = $shaderGl; Edits = @(
+    @{ Name = "opengl: drat trcici ze zaberu se kresli"; File = $glslMeshVertex; Edits = @(
         @{ Old = 'u[4].y != 0.0 && !('
            New = 'false && !(' }) },
-    @{ Name = "opengl: trojuhelnik vedle viewportu se kresli"; File = $shaderGl; Edits = @(
+    @{ Name = "opengl: trojuhelnik vedle viewportu se kresli"; File = $glslMeshVertex; Edits = @(
         @{ Old = 'return any(low) || any(high);'
            New = 'return false;' }) },
     @{ Name = "opengl: nedostatek pameti pro mesh projde"; File = $meshGl; Edits = @(
@@ -1602,43 +1633,43 @@ $mutations = @(
     @{ Name = "opengl: dalsi cast davky opakuje prvni"; File = $geometryGl; Edits = @(
         @{ Old = 'items[first + i]'
            New = 'items[i]' }) },
-    @{ Name = "opengl: bez filtru se vzorkuje s filtrem"; File = $shaderGl; Edits = @(
+    @{ Name = "opengl: bez filtru se vzorkuje s filtrem"; File = $glslMeshFragment; Edits = @(
         @{ Old = 'return levels(texelFetch(image, min(ivec2(fract(vUv) * vec2(size)), size - 1), 0));'
            New = 'return levels(textureLod(image, vUv, 0.0));' }) },
-    @{ Name = "opengl: zaporne UV se neopakuje"; File = $shaderGl; Edits = @(
+    @{ Name = "opengl: zaporne UV se neopakuje"; File = $glslMeshFragment; Edits = @(
         @{ Old = 'ivec2(fract(vUv) * vec2(size))'
            New = 'ivec2(max(vUv, 0.0) * vec2(size))' }) },
-    @{ Name = "opengl: textura bez svetla"; File = $shaderGl; Edits = @(
+    @{ Name = "opengl: textura bez svetla"; File = $glslMeshFragment; Edits = @(
         @{ Old = '.rgb * int(vIntensity * 256.0)) >> 8;'
            New = '.rgb * 256) >> 8;' }) },
-    @{ Name = "opengl: ladici odstin textury chybi"; File = $shaderGl; Edits = @(
+    @{ Name = "opengl: ladici odstin textury chybi"; File = $glslMeshFragment; Edits = @(
         @{ Old = '(lit * (ivec3(u[6].rgb) + 1)) >> 8'
            New = 'lit' }) },
-    @{ Name = "opengl: bez textury neni barva instance"; File = $shaderGl; Edits = @(
+    @{ Name = "opengl: bez textury neni barva instance"; File = $glslMeshFragment; Edits = @(
         @{ Old = 'if (u[5].z == 0.0) return'
            New = 'if (false) return' }) },
-    @{ Name = "opengl: bez textury chybi svetlo"; File = $shaderGl; Edits = @(
+    @{ Name = "opengl: bez textury chybi svetlo"; File = $glslMeshFragment; Edits = @(
         @{ Old = 'return id == kTexturedLit ? ivec4(vColor.rgb * vIntensity, base.a) : base;'
            New = 'return base;' }) },
     @{ Name = "opengl: UvDebug podle targetu"; File = $geometryGl; Edits = @(
         @{ Old = 'set(u[5], 1.0f / float(area.width), 1.0f / float(area.height),'
            New = 'set(u[5], 1.0f / float(color.descriptor.width), 1.0f / float(color.descriptor.height),' }) },
-    @{ Name = "opengl: hladka normala se nenormalizuje"; File = $shaderGl; Edits = @(
+    @{ Name = "opengl: hladka normala se nenormalizuje"; File = $glslMeshFragment; Edits = @(
         @{ Old = 'vNormal / len :'
            New = 'vNormal :' }) },
-    @{ Name = "opengl: nulova normala nema nahradu"; File = $shaderGl; Edits = @(
+    @{ Name = "opengl: nulova normala nema nahradu"; File = $glslMeshVertex; Edits = @(
         @{ Old = 'if (own != vec3(0.0)) vNormal = own;'
            New = 'vNormal = own;' }) },
-    @{ Name = "opengl: normala primo matici modelu"; File = $shaderGl; Edits = @(
+    @{ Name = "opengl: normala primo matici modelu"; File = $glslMeshVertex; Edits = @(
         @{ Old = 'n = vec3(dot(cross(b, c), n), dot(cross(c, a), n), dot(cross(a, b), n));'
            New = 'n = vec3(dot(a, n), dot(b, n), dot(c, n));' }) },
-    @{ Name = "opengl: mlha podle hloubky misto vzdalenosti"; File = $shaderGl; Edits = @(
+    @{ Name = "opengl: mlha podle hloubky misto vzdalenosti"; File = $glslMeshFragment; Edits = @(
         @{ Old = 'u[7].w * w * sqrt(ray2);'
            New = 'u[7].w * w;' }) },
-    @{ Name = "opengl: mlha bez vysky"; File = $shaderGl; Edits = @(
+    @{ Name = "opengl: mlha bez vysky"; File = $glslMeshFragment; Edits = @(
         @{ Old = 'if (u[2].x > 0.0) {'
            New = 'if (false) {' }) },
-    @{ Name = "opengl: mlha bez zakriveni"; File = $shaderGl; Edits = @(
+    @{ Name = "opengl: mlha bez zakriveni"; File = $glslMeshFragment; Edits = @(
         @{ Old = '        rise += u[2].w * (w * w * ray2 - rise * rise);
 '
            New = '' }) },
@@ -1648,10 +1679,10 @@ $mutations = @(
     @{ Name = "opengl: blok shaderu bez bufferu"; File = $geometryGl; Edits = @(
         @{ Old = 'mesh.normals ? mesh.normals : mesh.positions,'
            New = 'mesh.normals,' }) },
-    @{ Name = "opengl: matice instance prohozene"; File = $shaderGl; Edits = @(
+    @{ Name = "opengl: matice instance prohozene"; File = $glslMeshGeometry; Edits = @(
         @{ Old = 'struct Instance { vec4 mvp[4]; vec4 modelView[4];'
            New = 'struct Instance { vec4 modelView[4]; vec4 mvp[4];' }) },
-    @{ Name = "opengl: mlha zmeni alfu"; File = $shaderGl; Edits = @(
+    @{ Name = "opengl: mlha zmeni alfu"; File = $glslMeshFragment; Edits = @(
         @{ Old = 'c.rgb = (c.rgb * (256 - weight) + ivec3(u[7].rgb) * weight) >> 8;'
            New = 'c = (c * (256 - weight) + ivec4(u[7].rgb, 0) * weight) >> 8;' }) },
     @{ Name = "opengl: prilis velka textura projde ke karte"; File = $textureGl; Edits = @(
@@ -1666,10 +1697,10 @@ $mutations = @(
     @{ Name = "opengl: zachyceni sam do sebe projde"; File = $backendGl; Edits = @(
         @{ Old = '|| source == destination) return;'
            New = ') return;' }) },
-    @{ Name = "opengl: zachycena hloubka obracene"; File = $shaderGl; Edits = @(
+    @{ Name = "opengl: zachycena hloubka obracene"; File = $glslDepthGrayFragment; Edits = @(
         @{ Old = 'clamp(1.0 - texelFetch'
            New = 'clamp(texelFetch' }) },
-    @{ Name = "opengl: zachycena hloubka bez zesvetleni"; File = $shaderGl; Edits = @(
+    @{ Name = "opengl: zachycena hloubka bez zesvetleni"; File = $glslDepthGrayFragment; Edits = @(
         @{ Old = 'floor(sqrt(sqrt(t)) * 255.0)'
            New = 'floor(t * 255.0)' }) },
     @{ Name = "opengl: zachycena hloubka jineho rozmeru projde"; File = $backendGl; Edits = @(
@@ -1720,16 +1751,16 @@ $mutations = @(
     @{ Name = "opengl: zmena meshe bez normal"; File = $meshGl; Edits = @(
         @{ Old = 'if (normals && mesh.normals.size() == vertexCount * 3) write(normals, mesh.normals);'
            New = '' }) },
-    @{ Name = "opengl: statistika pocita i zahozene"; File = $shaderGl; Edits = @(
+    @{ Name = "opengl: statistika pocita i zahozene"; File = $glslTriangleCount; Edits = @(
         @{ Old = 'if ((a & b & c) == 0u && ('
            New = 'if ((' }) },
-    @{ Name = "opengl: statistika pocita drat pres okraj"; File = $shaderGl; Edits = @(
+    @{ Name = "opengl: statistika pocita drat pres okraj"; File = $glslTriangleCount; Edits = @(
         @{ Old = '(u[4].y == 0.0 || (a | b | c) == 0u)'
            New = 'true' }) },
-    @{ Name = "opengl: statistika bez vzdalenych rovin"; File = $shaderGl; Edits = @(
+    @{ Name = "opengl: statistika bez vzdalenych rovin"; File = $glslTriangleCount; Edits = @(
         @{ Old = 'for (int i = 0; i < 3; ++i) {'
            New = 'for (int i = 0; i < 2; ++i) {' }) },
-    @{ Name = "opengl: statistika jen z prvni instance"; File = $shaderGl; Edits = @(
+    @{ Name = "opengl: statistika jen z prvni instance"; File = $glslTriangleCount; Edits = @(
         @{ Old = 'uint instance = gl_WorkGroupID.y;'
            New = 'uint instance = 0u;' }) },
     @{ Name = "opengl: statistika bez posledni skupiny"; File = $counterGl; Edits = @(

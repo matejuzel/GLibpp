@@ -1,5 +1,6 @@
 ﻿#pragma once
 
+#include "GlslFile.h"
 #include "VertexShader.h"
 #include "VertexTransform.h"
 
@@ -20,7 +21,7 @@ namespace GLibpp::Assets {
     // k nemu pri startu pripravi svou verzi (RenderDevice::vertexShaderRegister).
     struct VertexProgram {
         const char* name;
-        const char* glsl;   // nullptr = shader verzi pro OpenGL nema
+        const GlslFile* glsl;   // nullptr = shader verzi pro OpenGL nema
 
         // meni polohu? false jen u VertexTransform
         bool moves;

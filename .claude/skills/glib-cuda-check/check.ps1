@@ -33,8 +33,11 @@ if ($dirs.Count -lt 5) { Write-Output "FAIL: v Directory.Build.props se nenasel 
 # kontroly enginu (sdilene - preklada je kazdy klient)
 # jen se slozkami enginu; kontrola dema i se slozkou aplikace
 $engineDirs = @($dirs | Where-Object { $_ -notmatch 'Backend\\CUDA$' })
-$includeEngine = ($engineDirs | ForEach-Object { "/I `"$_`"" }) -join " "
-$includeApp = (($engineDirs + "Examples\Auto\src") | ForEach-Object { "/I `"$_`"" }) -join " "
+$shaders = Join-Path $repoRoot "work\shadery-cuda"   # hlavicky vygenerovane z GLSL
+& (Join-Path $repoRoot "GlibShader.ps1") -OutDir $shaders
+if ($LASTEXITCODE -ne 0) { exit 1 }
+$includeEngine = "/I `"$shaders`" " + ($engineDirs | ForEach-Object { "/I `"$_`"" }) -join " "
+$includeApp = "/I `"$shaders`" " + (($engineDirs + "Examples\Auto\src") | ForEach-Object { "/I `"$_`"" }) -join " "
 
 # soubory, ktere s toolkitem preklada cl (ne nvcc): kontroly enginu ze
 # sdileneho GlibCuda.targets a kontrola dema z podmineneho ItemGroup

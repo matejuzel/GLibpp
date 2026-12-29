@@ -25,6 +25,9 @@
   <ItemGroup>
     <ClInclude Include="src\VertexEarthCurvature.h" />
   </ItemGroup>
+  <ItemGroup>
+    <CustomBuild Include="src\VertexEarthCurvature.glsl" />
+  </ItemGroup>
   <!-- kernel vlastniho vertex shaderu - jen s toolkitem -->
   <ItemGroup Condition="'$(GlibHasCuda)' == 'true' And '$(Platform)' == 'x64'">
     <CudaCompile Include="src\VertexEarthCurvatureCUDA.cu" />

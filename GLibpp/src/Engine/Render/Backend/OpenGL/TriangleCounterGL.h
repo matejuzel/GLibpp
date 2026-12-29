@@ -52,7 +52,7 @@ namespace GLibpp::Render {
         void prepare(const Assets::VertexProgram& shader)
         {
             programs.add(shader, [&] {
-                return buildProgramGL(api, { { gl::kComputeShader, meshGeometrySourceGL(shader) + kTriangleCountShaderGL } },
+                return buildProgramGL(api, { { gl::kComputeShader, shaderTextGL(Assets::Glsl::TriangleCount_comp, *shader.glsl) } },
                                       (std::string("statistika, ") + shader.name).c_str());
             });
         }

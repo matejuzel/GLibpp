@@ -1,5 +1,6 @@
 ﻿#pragma once
 
+#include "VertexProgram.glsl.h"
 #include "VertexShader.h"
 
 namespace GLibpp::Assets {
@@ -31,7 +32,7 @@ namespace GLibpp::Assets {
         }
 
         static constexpr const char* kName = "jen matice";
-        static constexpr const char* kGlsl = "Vertex vertexPosition(vec4 p, uint instance) { return transformed(p, instance); }\n";
+        static constexpr const GlslFile* kGlsl = &Glsl::VertexProgram_glsl;
     };
 
 }

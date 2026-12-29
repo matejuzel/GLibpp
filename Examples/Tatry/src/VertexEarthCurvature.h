@@ -3,6 +3,7 @@
 #include "HostDevice.h"
 #include "Mtx4.h"
 #include "Vec4.h"
+#include "VertexEarthCurvature.glsl.h"
 #include "VertexShader.h"
 #include "VertexTransform.h"
 
@@ -91,16 +92,5 @@ struct VertexEarthCurvature {
     }
 
     static constexpr const char* kName = "zakriveni Zeme";
-    static constexpr const char* kGlsl = R"glsl(
-Vertex vertexPosition(vec4 p, uint instance)
-{
-    Vertex v = transformed(p, instance);
-    vec3 up = block(0).yzw;
-    float height = dot(v.view, up);
-    float drop = block(0).x * (dot(v.view, v.view) - height * height);
-    v.view -= up * drop;
-    v.clip -= block(1) * drop;
-    return v;
-}
-)glsl";
+    static constexpr const GLibpp::Assets::GlslFile* kGlsl = &GLibpp::Assets::Glsl::VertexEarthCurvature_glsl;
 };

@@ -1,5 +1,6 @@
 # Kontrola kodovani zdrojaku GLibpp: BOM, validni UTF-8, absence U+FFFD.
-# Bez parametru kontroluje zmenene/nove .h/.cpp/.cu podle gitu (proti HEAD).
+# Bez parametru kontroluje zmenene/nove .h/.cpp/.cu a shadery GLSL podle gitu
+# (proti HEAD). Shadery museji byt naopak cisty ASCII bez BOM.
 param([string[]]$Paths)
 
 $ErrorActionPreference = "Stop"
@@ -8,7 +9,7 @@ Set-Location $repoRoot
 
 if (-not $Paths) {
     $changed = @(git diff --name-only HEAD) + @(git ls-files --others --exclude-standard)
-    $Paths = $changed | Where-Object { $_ -match '\.(h|cpp|cu)$' -and $_ -notmatch '_old/' } | Sort-Object -Unique
+    $Paths = $changed | Where-Object { $_ -match '\.(h|cpp|cu|glsl|vert|frag|comp)$' -and $_ -notmatch '_old/' } | Sort-Object -Unique
 }
 
 if (-not $Paths -or $Paths.Count -eq 0) { Write-Output "OK: zadne soubory ke kontrole"; exit 0 }
@@ -20,6 +21,12 @@ foreach ($rel in $Paths) {
     if (-not (Test-Path $p)) { continue }   # smazany soubor
 
     $bytes = [System.IO.File]::ReadAllBytes($p)
+
+    # shader GLSL: cisty ASCII bez BOM (GlibShader.ps1)
+    if ($rel -match '\.(glsl|vert|frag|comp)$') {
+        if (@($bytes | Where-Object { $_ -gt 126 }).Count -gt 0) { Write-Output "NENI ASCII: $rel"; $fail = $true }
+        continue
+    }
 
     # 1) BOM
     if ($bytes.Length -lt 3 -or $bytes[0] -ne 0xEF -or $bytes[1] -ne 0xBB -or $bytes[2] -ne 0xBF) {

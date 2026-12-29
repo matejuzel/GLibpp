@@ -1,5 +1,6 @@
 ﻿#pragma once
 
+#include "GlslFile.h"
 #include "HostDevice.h"
 #include "Mtx4.h"
 #include "Vec4.h"
@@ -26,7 +27,7 @@ namespace GLibpp::Assets {
     //         static Vec4 sweep(const Vec4* viewCorners, const Block&) noexcept;   // nepovinne
     //
     //         static constexpr const char* kName = "muj shader";   // do hlaseni
-    //         static constexpr const char* kGlsl = "...";          // nullptr = na OpenGL nepujde
+    //         static constexpr const GlslFile* kGlsl = &Glsl::MujShader_glsl;   // nullptr = na OpenGL nepujde
     //     };
     //
     // Params nastavuje DrawList::setVertexParams, i kazdy snimek jinak. Drzi se
@@ -50,7 +51,10 @@ namespace GLibpp::Assets {
     // Normaly vrcholu shader nemeni: jdou jen maticemi. Plocha normala se
     // pocita z posunutych vrcholu.
     //
-    // kGlsl je tyz vypocet pro OpenGL: funkce
+    // kGlsl je tyz vypocet pro OpenGL, soubor MujShader.glsl vedle hlavicky (v
+    // projektu jako CustomBuild) a #include "MujShader.glsl.h"; konstanta je v
+    // GLibpp::Assets::Glsl. Soubor je ASCII bez BOM a bez #version, jmeno nesmi
+    // mit stejne jako shader enginu. Je v nem funkce presne s touhle hlavickou
     //     Vertex vertexPosition(vec4 p, uint instance)
     // K dispozici ma transformed(p, instance) = VertexTransform a block(i) =
     // i-tou ctverici floatu z Block. Shodu s position musi hlidat test.
@@ -84,7 +88,7 @@ namespace GLibpp::Assets {
         { S::prepare(params, m, m) } noexcept -> std::same_as<typename S::Block>;
         { S::position(in, uni, block) } noexcept -> std::same_as<VertexPosition>;
         { S::kName } -> std::convertible_to<const char*>;
-        { S::kGlsl } -> std::convertible_to<const char*>;
+        { S::kGlsl } -> std::convertible_to<const GlslFile*>;
     }
         && std::is_default_constructible_v<typename S::Params>
         && std::is_trivially_copyable_v<typename S::Params> && sizeof(typename S::Params) <= kMaxVertexParams

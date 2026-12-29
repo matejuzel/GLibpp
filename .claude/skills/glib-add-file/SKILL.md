@@ -27,6 +27,13 @@ MSBuild negloboje — každý soubor se přidává ručně. Kroky 2 a 3 platí p
 
 6. **Nová hlavička enginu se musí přeložit sama** — skill `glib-check-headers` (`-Filter <jméno>`). Vlož do ní všechno, co sama používá; nespoléhej na to, co vloží někdo před ní (backlog `Build-3`).
 
+## Shadery OpenGL (.vert, .frag, .comp, .glsl)
+
+- Čisté GLSL v ASCII **bez BOM** (na rozdíl od C++), v `Backend/OpenGL/Shaders`. Hlavičku `<jméno>.h` z něj při sestavení vygeneruje `GlibShader.ps1`; do gitu nepatří.
+- Shader enginu: řádek `<CustomBuild Include="..." />` v `GlibEngine.props` **i** v `GLibpp.vcxproj` + `.filters`. Část vkládaná přes `#include` i do tabulky v `ShaderSourceGL.h`.
+- Shader klienta: `<CustomBuild Include="src\MujShader.glsl" />` v jeho projektu (a v testech, když ho testují).
+- Kontrola: `powershell -NoProfile -ExecutionPolicy Bypass -File GlibShader.ps1 -Check`.
+
 ## CUDA soubory (.cu)
 
 - `.cu` enginu patří do **sdíleného `GlibCuda.targets`** v kořeni repa (podmíněný ItemGroup, cesta přes `$(GlibCudaSrc)`) jako `<CudaCompile Include="..." />` — nikdy jako `ClCompile`; dostane ho tak každý projekt, který CUDA zapíná (demo, krychle; backlog `Build-12`). Stejně tam patří cl-kompilované kontroly enginu závislé na CUDA (viz `InstantiateCUDA.cpp`). Kontrola, která patří jen jednomu projektu (`DemoGameCUDA.cpp`), zůstává v jeho podmíněném ItemGroup.
