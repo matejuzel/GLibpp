@@ -31,7 +31,7 @@ namespace GLibpp::Render {
 
     // Textura v pameti GPU, ze ktere se jen vzorkuje (staticka nebo
     // streamovana): ma vsechny zmensene urovne, vyrobi je karta. Textura, do
-    // ktere se i kresli, je DeviceTargetGL.
+    // ktere se i kresli, je RenderTargetGL.
     // Konstruktor hazi, kdyz na texturu nestaci pamet nebo je pro kartu moc
     // velka; nic po sobe nenecha. Data musi byt platna (isValid). Zbylou chybu
     // kontextu musi volajici vyzvednout predem (jako u MeshGL); api musi

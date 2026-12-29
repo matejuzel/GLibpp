@@ -14,15 +14,13 @@
 #include <stdexcept>
 #include <string>
 
-// DeviceTargetBase.h neni self-contained (pouziva RenderTargetDescriptor, ale
-// neincluduje ho) - v aplikaci to projde diky poradi includu v Renderer.h
 #include "RenderTargetDescriptor.h"
 #include "RasterizerDIB.h"
 
 #include "TestRunner.h"
 
 using GLibpp::Render::RasterizerDIB;
-using GLibpp::Render::DeviceTargetDIB;
+using GLibpp::Render::RenderTargetDIB;
 using GLibpp::Render::RenderTargetDescriptor;
 
 namespace {
@@ -32,13 +30,13 @@ namespace {
 
     struct Tri { float x0, y0, z0, x1, y1, z1, x2, y2, z2; };
 
-    void clearColor(DeviceTargetDIB& t, uint32_t c)
+    void clearColor(RenderTargetDIB& t, uint32_t c)
     {
         std::fill_n(t.framebuffer, size_t(W) * H, c);
     }
 
     // vykresli jeden trojuhelnik do cisteho targetu a vrati masku zasazenych pixelu
-    std::vector<uint8_t> coverage(DeviceTargetDIB& t, const Tri& tr)
+    std::vector<uint8_t> coverage(RenderTargetDIB& t, const Tri& tr)
     {
         clearColor(t, 0u);
         RasterizerDIB::drawTriangle(t, nullptr,
@@ -54,7 +52,7 @@ namespace {
     // pokryt PRESNE ty pixely, jejichz stred lezi ve ctverci - zadny dvakrat,
     // zadny vynechany. Ocekavany rozsah: px od ceil(x0-0.5) do ceil(x1-0.5)-1
     // (leva/horni hrana patri dovnitr, prava/dolni ne = top-left fill rule).
-    void testQuadTiling(DeviceTargetDIB& t, float x0, float y0, float x1, float y1, const std::string& label)
+    void testQuadTiling(RenderTargetDIB& t, float x0, float y0, float x1, float y1, const std::string& label)
     {
         const Tri a{ x0, y0, 0.0f,  x1, y0, 0.0f,  x1, y1, 0.0f };
         const Tri b{ x0, y0, 0.0f,  x1, y1, 0.0f,  x0, y1, 0.0f };
@@ -94,7 +92,7 @@ namespace {
 
     // Vejir trojuhelniku kolem stredu (jako vicko valce) - vsechny sdilene hrany
     // pod libovolnymi uhly, nic se nesmi kreslit dvakrat.
-    void testFanNoOverlap(DeviceTargetDIB& t)
+    void testFanNoOverlap(RenderTargetDIB& t)
     {
         const int segments = 12;
         const float cx = 20.0f, cy = 20.0f, r = 15.0f;
@@ -127,7 +125,7 @@ namespace {
 
     // Subpixelovy posun musi menit pokryti - kdyby se vrcholy zaokrouhlovaly na
     // cele pixely, oba posuny by daly totozny vysledek.
-    void testSubpixelShift(DeviceTargetDIB& t)
+    void testSubpixelShift(RenderTargetDIB& t)
     {
         const Tri base{ 5.0f, 5.0f, 0.0f, 25.0f, 5.0f, 0.0f, 5.0f, 25.0f, 0.0f };
         const Tri shifted{ 5.3f, 5.0f, 0.0f, 25.3f, 5.0f, 0.0f, 5.3f, 25.0f, 0.0f };
@@ -141,7 +139,7 @@ namespace {
 
     // Mrizka ma krok 1/256 px: hrana presne na stredu pixelu ho jeste pokryva
     // (leva hrana patri dovnitr), posunuta o jediny krok uz ne.
-    void testSubpixelStep(DeviceTargetDIB& t)
+    void testSubpixelStep(RenderTargetDIB& t)
     {
         auto coversPixel5 = [&](float left) {
             return coverage(t, { left, 5.0f, 0.0f, 30.0f, 5.0f, 0.0f, left, 30.0f, 0.0f })[size_t(10) * W + 5] != 0;
@@ -152,7 +150,7 @@ namespace {
 
     // Poradi vrcholu nerozhoduje: obracene vinuti da stejne pokryti i hloubku.
     // Hloubka je rovina vrcholu vzorkovana ve STREDU pixelu.
-    void testWindingAndDepthPlane(DeviceTargetDIB& t, DeviceTargetDIB& depth)
+    void testWindingAndDepthPlane(RenderTargetDIB& t, RenderTargetDIB& depth)
     {
         auto planeZ = [](float x, float y) { return x / 128.0f + y / 64.0f - 0.5f; };
         struct P { float x, y; };
@@ -187,7 +185,7 @@ namespace {
 
     // Trojuhelnik pres okraj targetu: kresli se jen uvnitr, nic nepretece do
     // sousedniho radku.
-    void testTargetEdges(DeviceTargetDIB& t)
+    void testTargetEdges(RenderTargetDIB& t)
     {
         auto columnsUsed = [&](const Tri& tr, int from, int to) {
             const std::vector<uint8_t> m = coverage(t, tr);
@@ -203,7 +201,7 @@ namespace {
             "trojuhelnik pres levy okraj se nakresli jen v targetu");
     }
 
-    void testWireframe(DeviceTargetDIB& t)
+    void testWireframe(RenderTargetDIB& t)
     {
         clearColor(t, 0u);
         RasterizerDIB::drawTriangle(t, nullptr, 5.0f, 5.0f, 0.0f, 25.0f, 5.0f, 0.0f, 5.0f, 25.0f, 0.0f, 0xFFFFFFFF, true);
@@ -213,7 +211,7 @@ namespace {
     }
 
     // Depth test: blizsi trojuhelnik vyhrava nezavisle na poradi kresleni.
-    void testDepthOrder(DeviceTargetDIB& t, DeviceTargetDIB& depth)
+    void testDepthOrder(RenderTargetDIB& t, RenderTargetDIB& depth)
     {
         const Tri nearTri{ 5.0f, 5.0f, -0.5f, 30.0f, 5.0f, -0.5f, 5.0f, 30.0f, -0.5f };
         const Tri farTri { 5.0f, 5.0f,  0.5f, 30.0f, 5.0f,  0.5f, 5.0f, 30.0f,  0.5f };
@@ -252,8 +250,8 @@ namespace GLibppTests {
 
         try
         {
-            DeviceTargetDIB target(RenderTargetDescriptor::FramebufferRGBA32bit(W, H));
-            DeviceTargetDIB depth(RenderTargetDescriptor::Depthbuffer32F(W, H));
+            RenderTargetDIB target(RenderTargetDescriptor::FramebufferRGBA32bit(W, H));
+            RenderTargetDIB depth(RenderTargetDescriptor::Depthbuffer32F(W, H));
 
             check(depth.isDepthUsable(), "depth target je alokovany a pouzitelny");
             check(depth.framebuffer == nullptr, "depth target nema pixely barvy");

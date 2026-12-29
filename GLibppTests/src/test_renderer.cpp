@@ -18,7 +18,7 @@
 #include <vector>
 
 #include "RenderDevice.h"
-#include "DeviceTargetBase.h"
+#include "RenderTargetBase.h"
 #include "BackendDefaults.h"
 #include "DeviceDIB.h"
 #include "Renderer.h"
@@ -44,9 +44,9 @@ namespace RendererTest {
     // co se delo, v poradi: "ukaz <cislo> <sirka>", "ukaz nic", "rozmer <sirka>"
     std::vector<std::string> events;
 
-    class LateTarget : public Render::DeviceTargetBase {
+    class LateTarget : public Render::RenderTargetBase {
     public:
-        explicit LateTarget(const RenderTargetDescriptor& d) : DeviceTargetBase(d) {}
+        explicit LateTarget(const RenderTargetDescriptor& d) : RenderTargetBase(d) {}
     };
 
     class LateBackend : public Render::BackendDefaults {
@@ -76,11 +76,11 @@ namespace RendererTest {
 
         Target& targetGet(TargetHandle h) { return targets.get(h); }
         bool targetIsValid(TargetHandle h) const noexcept { return targets.isValid(h); }
-        void drawMesh(const Context&, Assets::MeshHandle, const Mtx4&, const Core::Color&, bool) {}
-        void drawMeshBatch(const Context&, Assets::MeshHandle, const Render::MeshDrawItem*, uint32_t, bool) {}
-        void drawAxis(const Context&, const Mtx4&) {}
-        void clear(const Context&) noexcept {}
-        Context createContext() noexcept { return Context{}; }
+        void drawMesh(const Render::DrawingState&, Assets::MeshHandle, const Mtx4&, const Core::Color&, bool) {}
+        void drawMeshBatch(const Render::DrawingState&, Assets::MeshHandle, const Render::MeshDrawItem*, uint32_t, bool) {}
+        void drawAxis(const Render::DrawingState&, const Mtx4&) {}
+        void clear(const Render::DrawingState&) noexcept {}
+        Render::DrawingState createDrawingState() noexcept { return Render::DrawingState{}; }
 
         PresentImage finishFrame(TargetHandle h) noexcept
         {

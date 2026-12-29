@@ -6,7 +6,7 @@
 #include <memory>
 
 #include "DrawCommand.h"
-#include "DeviceContext.h"
+#include "DrawingState.h"
 #include "TargetHandle.h"
 #include "TextureFormat.h"
 #include "MeshDrawItem.h"
@@ -65,7 +65,7 @@ namespace GLibpp::Render {
     //    framebufferu do textury, CopyDepthGray prevede prave nastaveny depth
     //    buffer do textury jako odstiny sedi. Provedou se na svem miste v
     //    poradi, takze textura dostane obraz se vsim, co se nakreslilo pred
-    //    commandem, a s nicim, co prijde po nem. Stav (ctx) nemeni.
+    //    commandem, a s nicim, co prijde po nem. Stav (drawingState) nemeni.
     //  - Obraz textury v zarizeni ma po zachyceni rozmer zdroje: kdyz se lisi
     //    (typicky po zmene velikosti okna), pred kopii se na nej zmeni
     //    (captureTargetResize - selhani hlasi zarizeni ve vlastni rade, ktera
@@ -112,17 +112,17 @@ namespace GLibpp::Render {
     // neslucuje.
     //
     // Od zarizeni potrebuje metody drawMesh, drawMeshBatch, drawAxis, clear a
-    // targetIsValid a targetGet s descriptor.format (kontext je DeviceContext,
+    // targetIsValid a targetGet s descriptor.format (stav kresleni je DrawingState,
     // handly targetu Render::TargetHandle);
     // pro zachyceni navic textureTargetGet (a u targetu
     // descriptor.width a descriptor.height), captureTargetResize, targetCopyColor
     // a targetCopyDepthGray.
-    // Vola se z render vlakna; resources musi byt po freeze(). ctx musi
+    // Vola se z render vlakna; resources musi byt po freeze(). drawingState musi
     // prijit s targety, ktere zarizeni zna, nebo s TARGET_INVALID (jako z
-    // createContext): prehrani overuje jen targety nastavene commandem.
+    // createDrawingState): prehrani overuje jen targety nastavene commandem.
     struct SubmitState;
     template <typename Device>
-    void submitDrawList(Device& device, DeviceContext& ctx,
+    void submitDrawList(Device& device, DrawingState& drawingState,
                         const DrawCommand* first, const DrawCommand* last,
                         const Assets::ResourceManager& resources,
                         MeshDrawItem* batchArena, size_t batchArenaCapacity,
@@ -205,10 +205,9 @@ namespace GLibpp::Render {
         struct DrawListReplay {
 
             using Cmd = DrawCommand;
-            using Ctx = DeviceContext;
 
             Device& device;
-            Ctx& ctx;
+            DrawingState& drawingState;
             const Assets::ResourceManager& resources;
             MeshDrawItem* batchArena;
             size_t batchArenaCapacity;
@@ -266,13 +265,13 @@ namespace GLibpp::Render {
                 Mtx4 view;                    // jen pro Moved
                 Assets::VertexBlock block;
 
-                Culling(const Ctx& ctx, const Assets::VertexProgram& shader)
-                    : viewProjection(ctx.getViewProjection())
+                Culling(const DrawingState& drawingState, const Assets::VertexProgram& shader)
+                    : viewProjection(drawingState.getViewProjection())
                     , rule(!shader.moves ? Rule::Plain : shader.sweep ? Rule::Moved : Rule::Never), shader(shader)
                 {
                     if (rule != Rule::Moved) return;
-                    view = ctx.getModelView(Mtx4::Identity());
-                    block = ctx.vertexBlock(shader);
+                    view = drawingState.getModelView(Mtx4::Identity());
+                    block = drawingState.vertexBlock(shader);
                 }
 
                 bool outside(const Mtx4& model, const Geometry::MeshBounds& bounds) const
@@ -311,16 +310,16 @@ namespace GLibpp::Render {
                 const Geometry::MeshBounds& bounds = resources.meshBounds(head.mesh);
                 const Assets::Material& material = resources.materialGet(head.material);
                 bindMaterial(material);
-                const Culling culling(ctx, *material.vertexShader);
+                const Culling culling(drawingState, *material.vertexShader);
 
                 // Davkuje se jen tam, kde je poradi uvnitr davky nepodstatne: vyplnene
                 // trojuhelniky s bindnutou hloubkou (o viditelnosti rozhoduje depth
                 // buffer). Drateny model hloubku ignoruje - debug overlay, kde plati
                 // "posledni emit vyhrava" - takovy draw proto jde sam.
-                if (material.wireframe || ctx.depthbufferHandle == TARGET_INVALID || batchArenaCapacity == 0)
+                if (material.wireframe || drawingState.depthbufferHandle == TARGET_INVALID || batchArenaCapacity == 0)
                 {
                     if (!culling.outside(head.model, bounds))   // jinak mimo pohled
-                        device.drawMesh(ctx, head.mesh, head.model, head.color, material.wireframe);
+                        device.drawMesh(drawingState, head.mesh, head.model, head.color, material.wireframe);
                     return first + 1;
                 }
 
@@ -344,9 +343,9 @@ namespace GLibpp::Render {
             {
                 if (count == 0) return;
                 if (count == 1)
-                    device.drawMesh(ctx, mesh, batch[0].transform, batch[0].color, false);
+                    device.drawMesh(drawingState, mesh, batch[0].transform, batch[0].color, false);
                 else
-                    device.drawMeshBatch(ctx, mesh, batch, static_cast<uint32_t>(count), false);
+                    device.drawMeshBatch(drawingState, mesh, batch, static_cast<uint32_t>(count), false);
             }
 
             // Zapecena sada: nejdriv viditelnost bunek, pak useky {mesh,
@@ -359,7 +358,7 @@ namespace GLibpp::Render {
                 bool visible[Assets::StaticSet::kMaxCells] = {};
                 for (const Assets::VertexProgram* shader : set.vertexShaders)
                 {
-                    const Culling cells(ctx, *shader);
+                    const Culling cells(drawingState, *shader);
                     for (size_t c = 0; c < set.cells.size(); ++c)
                         visible[c] = visible[c] || !cells.outsideWorld(set.cells[c]);
                 }
@@ -378,9 +377,9 @@ namespace GLibpp::Render {
                     const Geometry::MeshBounds& bounds = resources.meshBounds(run.mesh);
                     const Assets::Material& material = resources.materialGet(run.material);
                     bindMaterial(material);
-                    const Culling culling(ctx, *material.vertexShader);
+                    const Culling culling(drawingState, *material.vertexShader);
                     // kdy se nesmi davkovat: viz submitMeshRun
-                    const bool single = material.wireframe || ctx.depthbufferHandle == TARGET_INVALID || arenaCapacity == 0;
+                    const bool single = material.wireframe || drawingState.depthbufferHandle == TARGET_INVALID || arenaCapacity == 0;
 
                     size_t count = 0;
                     for (; p < run.partCount; ++p)
@@ -390,7 +389,7 @@ namespace GLibpp::Render {
                         for (const Assets::StaticSet::Item* const end = item + parts[p].count; item != end; ++item)
                         {
                             if (culling.outside(item->model, bounds)) continue;
-                            if (single) { device.drawMesh(ctx, run.mesh, item->model, item->color, material.wireframe); continue; }
+                            if (single) { device.drawMesh(drawingState, run.mesh, item->model, item->color, material.wireframe); continue; }
                             if (count == arenaCapacity) { sendBatch(run.mesh, arena, count); count = 0; }
                             arena[count++] = { item->model, item->color };
                         }
@@ -426,10 +425,10 @@ namespace GLibpp::Render {
                 while (resources.textureIsStreamed(t) && !device.textureResident(t)) [[unlikely]]
                     t = resources.textureFallback(t);
 
-                ctx.fragmentShader = material.shader;
-                ctx.vertexShader = material.vertexShader;
-                ctx.texture = t;
-                ctx.textureTint = debugTint ? resources.textureDebugTint(t) : 0xFFFFFFFFu;
+                drawingState.fragmentShader = material.shader;
+                drawingState.vertexShader = material.vertexShader;
+                drawingState.texture = t;
+                drawingState.textureTint = debugTint ? resources.textureDebugTint(t) : 0xFFFFFFFFu;
             }
 
             // ---- executory draw commandu ----
@@ -443,22 +442,22 @@ namespace GLibpp::Render {
 
             static void execDrawAxis(DrawListReplay& r, const Cmd& c)
             {
-                r.device.drawAxis(r.ctx, c.drawAxis.world);
+                r.device.drawAxis(r.drawingState, c.drawAxis.world);
             }
 
             static void execSetView(DrawListReplay& r, const Cmd& c)
             {
-                r.ctx.setView(c.matrix.matrix);
+                r.drawingState.setView(c.matrix.matrix);
             }
 
             static void execSetProjection(DrawListReplay& r, const Cmd& c)
             {
-                r.ctx.setProjection(c.matrix.matrix);
+                r.drawingState.setProjection(c.matrix.matrix);
             }
 
             static void execSetViewport(DrawListReplay& r, const Cmd& c)
             {
-                r.ctx.setViewport(c.viewport.viewport);
+                r.drawingState.setViewport(c.viewport.viewport);
             }
 
             // Target od hry: TARGET_INVALID = nic nenavazat; neznamy handle je
@@ -479,18 +478,18 @@ namespace GLibpp::Render {
 
             static void execSetFramebuffer(DrawListReplay& r, const Cmd& c)
             {
-                r.ctx.framebufferHandle = r.checkedTarget(c.target.target, SubmitMisuse::UnknownFramebuffer);
+                r.drawingState.framebufferHandle = r.checkedTarget(c.target.target, SubmitMisuse::UnknownFramebuffer);
             }
 
             static void execSetDepthbuffer(DrawListReplay& r, const Cmd& c)
             {
-                r.ctx.depthbufferHandle = r.checkedTarget(c.target.target, SubmitMisuse::UnknownDepthbuffer);
+                r.drawingState.depthbufferHandle = r.checkedTarget(c.target.target, SubmitMisuse::UnknownDepthbuffer);
             }
 
             static void execClear(DrawListReplay& r, const Cmd& c)
             {
-                r.ctx.clearColor = c.clear.color;
-                r.device.clear(r.ctx);
+                r.drawingState.clearColor = c.clear.color;
+                r.device.clear(r.drawingState);
             }
 
             static void execSetDebugTint(DrawListReplay& r, const Cmd& c)
@@ -555,39 +554,39 @@ namespace GLibpp::Render {
 
             static void execCopyColor(DrawListReplay& r, const Cmd& c)
             {
-                const TargetHandle source = r.ctx.framebufferHandle;
+                const TargetHandle source = r.drawingState.framebufferHandle;
                 const TargetHandle destination = r.captureDestination(source, c.texture.texture);
                 if (destination != TARGET_INVALID) r.device.targetCopyColor(source, destination);
             }
 
             static void execCopyDepthGray(DrawListReplay& r, const Cmd& c)
             {
-                const TargetHandle source = r.ctx.depthbufferHandle;
+                const TargetHandle source = r.drawingState.depthbufferHandle;
                 const TargetHandle destination = r.captureDestination(source, c.texture.texture);
                 if (destination != TARGET_INVALID) r.device.targetCopyDepthGray(source, destination);
             }
 
             static void execSetLight(DrawListReplay& r, const Cmd& c)
             {
-                r.ctx.lightX = c.light.x;
-                r.ctx.lightY = c.light.y;
-                r.ctx.lightZ = c.light.z;
+                r.drawingState.lightX = c.light.x;
+                r.drawingState.lightY = c.light.y;
+                r.drawingState.lightZ = c.light.z;
                 const float a = c.light.ambient;
-                r.ctx.lightAmbient = a >= 0.0f ? (a <= 1.0f ? a : 1.0f) : 0.0f;   // orez 0..1, NaN -> 0
+                r.drawingState.lightAmbient = a >= 0.0f ? (a <= 1.0f ? a : 1.0f) : 0.0f;   // orez 0..1, NaN -> 0
             }
 
             static void execSetVertexParams(DrawListReplay& r, const Cmd& c)
             {
-                r.ctx.setVertexParams(c.vertexParams.shader, c.vertexParams.data);
+                r.drawingState.setVertexParams(c.vertexParams.shader, c.vertexParams.data);
             }
 
             static void execSetFog(DrawListReplay& r, const Cmd& c)
             {
-                r.ctx.fogColor = c.fog.color;
-                r.ctx.fogDensity = c.fog.density;
-                r.ctx.fogBase = c.fog.base;
-                r.ctx.fogFalloff = c.fog.falloff;
-                r.ctx.fogGroundBend = c.fog.groundBend;
+                r.drawingState.fogColor = c.fog.color;
+                r.drawingState.fogDensity = c.fog.density;
+                r.drawingState.fogBase = c.fog.base;
+                r.drawingState.fogFalloff = c.fog.falloff;
+                r.drawingState.fogGroundBend = c.fog.groundBend;
             }
 
             static void execDrawStatic(DrawListReplay& r, const Cmd& c)
@@ -623,13 +622,13 @@ namespace GLibpp::Render {
     }
 
     template <typename Device>
-    void submitDrawList(Device& device, DeviceContext& ctx,
+    void submitDrawList(Device& device, DrawingState& drawingState,
                         const DrawCommand* first, const DrawCommand* last,
                         const Assets::ResourceManager& resources,
                         MeshDrawItem* batchArena, size_t batchArenaCapacity,
                         SubmitState& state)
     {
-        detail::DrawListReplay<Device> replay{ device, ctx, resources, batchArena, batchArenaCapacity, state };
+        detail::DrawListReplay<Device> replay{ device, drawingState, resources, batchArena, batchArenaCapacity, state };
         replay.run(first, last);
     }
 

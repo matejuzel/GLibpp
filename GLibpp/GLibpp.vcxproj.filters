@@ -146,7 +146,7 @@
     <ClInclude Include="src\Engine\Render\Backend\OpenGL\DeviceGL.h">
       <Filter>Zdrojové soubory\Engine\Render\Backend\OpenGL</Filter>
     </ClInclude>
-    <ClInclude Include="src\Engine\Render\Backend\OpenGL\DeviceTargetGL.h">
+    <ClInclude Include="src\Engine\Render\Backend\OpenGL\RenderTargetGL.h">
       <Filter>Zdrojové soubory\Engine\Render\Backend\OpenGL</Filter>
     </ClInclude>
     <ClInclude Include="src\Engine\Render\Backend\OpenGL\GLApi.h">
@@ -350,10 +350,10 @@
     <ClInclude Include="src\Platform\Win32\Image\ImageLoaderWin32.h">
       <Filter>Zdrojové soubory\Platform\Win32\Image</Filter>
     </ClInclude>
-    <ClInclude Include="src\Engine\Render\DeviceContext.h">
+    <ClInclude Include="src\Engine\Render\DrawingState.h">
       <Filter>Zdrojové soubory\Engine\Render</Filter>
     </ClInclude>
-    <ClInclude Include="src\Engine\Render\Backend\Common\DeviceTargetBase.h">
+    <ClInclude Include="src\Engine\Render\Backend\Common\RenderTargetBase.h">
       <Filter>Zdrojové soubory\Engine\Render\Backend\Common</Filter>
     </ClInclude>
     <ClInclude Include="src\Engine\Render\Backend\Common\ClipTriangle.h">
@@ -386,7 +386,7 @@
     <ClInclude Include="src\Engine\Render\Backend\CUDA\DeviceCUDA.h">
       <Filter>Zdrojové soubory\Engine\Render\Backend\CUDA</Filter>
     </ClInclude>
-    <ClInclude Include="src\Engine\Render\Backend\CUDA\DeviceTargetCUDA.h">
+    <ClInclude Include="src\Engine\Render\Backend\CUDA\RenderTargetCUDA.h">
       <Filter>Zdrojové soubory\Engine\Render\Backend\CUDA</Filter>
     </ClInclude>
     <ClInclude Include="src\Engine\Render\Backend\CUDA\RasterizerCUDA.h">
@@ -398,7 +398,7 @@
     <ClInclude Include="src\Engine\Render\Backend\CUDA\TextureUploaderCUDA.h">
       <Filter>Zdrojové soubory\Engine\Render\Backend\CUDA</Filter>
     </ClInclude>
-    <ClInclude Include="src\Engine\Render\Backend\DIB\DeviceTargetDIB.h">
+    <ClInclude Include="src\Engine\Render\Backend\DIB\RenderTargetDIB.h">
       <Filter>Zdrojové soubory\Engine\Render\Backend\DIB</Filter>
     </ClInclude>
     <ClInclude Include="src\Engine\Render\Backend\DIB\DepthToGray.h">

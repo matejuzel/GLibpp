@@ -61,23 +61,23 @@ namespace StaticSetTest {
         std::vector<size_t> batches;   // jen volani drawMeshBatch
         size_t calls = 0;
 
-        void add(const Render::DeviceContext& ctx, Assets::MeshHandle mesh, const Mtx4& m, Color c, bool wired)
+        void add(const Render::DrawingState& drawingState, Assets::MeshHandle mesh, const Mtx4& m, Color c, bool wired)
         {
-            Drawn d{ mesh.index, uint32_t(ctx.fragmentShader), wired, c.toRGBA() };
+            Drawn d{ mesh.index, uint32_t(drawingState.fragmentShader), wired, c.toRGBA() };
             const bool finite = std::all_of(m.data, m.data + 16, [](float v) { return std::isfinite(v); });
             if (finite) std::copy(m.data, m.data + 16, d.model);
             else std::fill(d.model, d.model + 16, 12345.0f);
             drawn.push_back(d);
         }
-        void drawMesh(Render::DeviceContext& ctx, Assets::MeshHandle mesh, const Mtx4& m, Color c, bool wired) { ++calls; add(ctx, mesh, m, c, wired); }
-        void drawMeshBatch(Render::DeviceContext& ctx, Assets::MeshHandle mesh, const MeshDrawItem* items, uint32_t count, bool wired)
+        void drawMesh(Render::DrawingState& drawingState, Assets::MeshHandle mesh, const Mtx4& m, Color c, bool wired) { ++calls; add(drawingState, mesh, m, c, wired); }
+        void drawMeshBatch(Render::DrawingState& drawingState, Assets::MeshHandle mesh, const MeshDrawItem* items, uint32_t count, bool wired)
         {
             ++calls;
             batches.push_back(count);
-            for (uint32_t i = 0; i < count; ++i) add(ctx, mesh, items[i].transform, items[i].color, wired);
+            for (uint32_t i = 0; i < count; ++i) add(drawingState, mesh, items[i].transform, items[i].color, wired);
         }
-        void drawAxis(Render::DeviceContext&, const Mtx4&) {}
-        void clear(Render::DeviceContext&) {}
+        void drawAxis(Render::DrawingState&, const Mtx4&) {}
+        void clear(Render::DrawingState&) {}
         bool targetIsValid(Render::TargetHandle) const { return true; }
         auto& targetGet(Render::TargetHandle) { return target; }
         bool textureResident(Assets::TextureHandle) const { return true; }
@@ -134,15 +134,15 @@ namespace StaticSetTest {
         list.setProjection(Mtx4::Perspective(0.8f, 1.5f, 0.1f, 400.0f));
     }
 
-    // depth = kresli se s hloubkou? Target se nastavi primo v kontextu.
+    // depth = kresli se s hloubkou? Target se nastavi primo ve stavu kresleni.
     Recorder replay(const Assets::ResourceManager& resources, const Render::DrawList& list, bool depth,
                     size_t arenaCapacity, Render::SubmitState& state)
     {
         Recorder device;
-        Render::DeviceContext ctx;
-        if (depth) ctx.depthbufferHandle = Render::TargetHandle{ 2, 0 };
+        Render::DrawingState drawingState;
+        if (depth) drawingState.depthbufferHandle = Render::TargetHandle{ 2, 0 };
         std::vector<MeshDrawItem> arena(arenaCapacity + 1);
-        Render::submitDrawList(device, ctx, list.begin(), list.end(), resources, arena.data(), arenaCapacity, state);
+        Render::submitDrawList(device, drawingState, list.begin(), list.end(), resources, arena.data(), arenaCapacity, state);
         return device;
     }
 
@@ -264,13 +264,13 @@ namespace StaticSetTest {
         Recorder device;
         device.drawn.reserve(3000);
         device.batches.reserve(3000);
-        Render::DeviceContext ctx;
-        ctx.depthbufferHandle = Render::TargetHandle{ 2, 0 };
+        Render::DrawingState drawingState;
+        drawingState.depthbufferHandle = Render::TargetHandle{ 2, 0 };
         MeshDrawItem small[16];
         long ops = -1;
         {
             HeapOpsScope heap;
-            Render::submitDrawList(device, ctx, list.begin(), list.end(), w.resources, small, 16, state);
+            Render::submitDrawList(device, drawingState, list.begin(), list.end(), w.resources, small, 16, state);
             ops = heap.ops();
         }
         check(device.calls == large.calls && sameDraws(large, device), "sada: s pripravenou arenou se nedeli, i kdyz je arena seznamu mala");
@@ -379,9 +379,9 @@ namespace StaticSetTest {
         else list.drawStatic(set);
 
         std::vector<MeshDrawItem> arena(256);
-        auto ctx = device.createContext();
+        auto drawingState = device.createDrawingState();
         Render::SubmitState state;
-        Render::submitDrawList(device, ctx, list.begin(), list.end(), w.resources, arena.data(), arena.size(), state);
+        Render::submitDrawList(device, drawingState, list.begin(), list.end(), w.resources, arena.data(), arena.size(), state);
         const uint32_t* pixels = device.targetGet(color).framebuffer;
         return std::vector<uint32_t>(pixels, pixels + size_t(W) * H);
     }

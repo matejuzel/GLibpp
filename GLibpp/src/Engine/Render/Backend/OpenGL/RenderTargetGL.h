@@ -1,6 +1,6 @@
 ﻿#pragma once
 
-#include "DeviceTargetBase.h"
+#include "RenderTargetBase.h"
 #include "GLApi.h"
 #include "RenderTargetDescriptor.h"
 
@@ -22,7 +22,7 @@ namespace GLibpp::Render {
     // kontextem, jehoz tabulka funkci (api) ho musi prezit. Chybu, ktera na
     // kontextu zbyla odjinud, musi volajici vyzvednout predem - jinak by se
     // pricetla tomuhle targetu.
-    class DeviceTargetGL : public DeviceTargetBase
+    class RenderTargetGL : public RenderTargetBase
     {
         const GLApi& api;
 
@@ -34,8 +34,8 @@ namespace GLibpp::Render {
         // barva okna: sem se snimek cte z GPU (0xAARRGGBB); jinak prazdne
         std::vector<uint32_t> readback;
 
-        DeviceTargetGL(const GLApi& api, const RenderTargetDescriptor& descriptor)
-            : DeviceTargetBase(descriptor), api(api)
+        RenderTargetGL(const GLApi& api, const RenderTargetDescriptor& descriptor)
+            : RenderTargetBase(descriptor), api(api)
         {
             constexpr uint32_t kMax = uint32_t(std::numeric_limits<int32_t>::max());
             if (descriptor.width < 1 || descriptor.height < 1 || descriptor.width > kMax || descriptor.height > kMax)
@@ -50,10 +50,10 @@ namespace GLibpp::Render {
             }
         }
 
-        ~DeviceTargetGL() { release(); }
+        ~RenderTargetGL() { release(); }
 
-        DeviceTargetGL(const DeviceTargetGL&) = delete;
-        DeviceTargetGL& operator=(const DeviceTargetGL&) = delete;
+        RenderTargetGL(const RenderTargetGL&) = delete;
+        RenderTargetGL& operator=(const RenderTargetGL&) = delete;
 
         bool isDepth() const noexcept { return isDepthFormat(descriptor.format); }
 

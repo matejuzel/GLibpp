@@ -7,7 +7,7 @@
 
 namespace GLibpp::Render {
 
-    // Mlha pripravena pro jedno kresleni; sklada ji DeviceContext::fog z prikazu
+    // Mlha pripravena pro jedno kresleni; sklada ji DrawingState::fog z prikazu
     // DrawList::setFog a setHeightFog. Vychozi hodnota (density = 0) = bez mlhy.
     //
     // Pocita se se SKUTECNOU vzdalenosti bodu od kamery, ne s hloubkou w:

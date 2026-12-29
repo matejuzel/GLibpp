@@ -50,7 +50,7 @@ namespace GLibpp::Render {
         uint32_t textureW, textureH;
         uint32_t levelsU, levelsV;
 
-        // smer ke svetlu ve view space, jednotkovy (DeviceContext::lightDirectionView)
+        // smer ke svetlu ve view space, jednotkovy (DrawingState::lightDirectionView)
         float lightX, lightY, lightZ;
         uint32_t tint;            // ladici odstin (ShaderUniforms::tint)
         float ambient;            // ambientni podlaha (ShaderUniforms::ambient)

@@ -2,8 +2,8 @@
 
 #include "Color.h"
 #include "Contract.h"
-#include "DeviceContext.h"
-#include "DeviceTargetGL.h"
+#include "DrawingState.h"
+#include "RenderTargetGL.h"
 #include "Fog.h"
 #include "GLApi.h"
 #include "Log.h"
@@ -115,22 +115,22 @@ namespace GLibpp::Render {
         // hloubku ignoruje. texture = cislo textury, 0 = zadna; nesmi to byt
         // textura targetu, do ktereho se kresli. counter nullptr = nepocitat trojuhelniky.
         // Vertex shader materialu musi byt pripraveny (prepare), i v counter; jinak se nekresli nic.
-        void drawMesh(const DeviceContext& ctx, const DeviceTargetGL& color, const DeviceTargetGL* depth,
+        void drawMesh(const DrawingState& drawingState, const RenderTargetGL& color, const RenderTargetGL* depth,
                       const MeshGL& mesh, uint32_t texture, const MeshDrawItem* items, uint32_t count, bool wired,
                       TriangleCounterGL* counter) noexcept
         {
             assert(!depth || (depth->descriptor.width == color.descriptor.width && depth->descriptor.height == color.descriptor.height));
-            const uint32_t meshProgram = meshPrograms.find(*ctx.vertexShader);
+            const uint32_t meshProgram = meshPrograms.find(*drawingState.vertexShader);
             if (mesh.indexCount == 0) return;
             if (meshProgram == 0) [[unlikely]] {
                 if (!missingShaderReported)
-                    Core::Log::error("OpenGL: vertex shader '%s' nebyl ohlasen pri startu - nekresli se", ctx.vertexShader->name);
+                    Core::Log::error("OpenGL: vertex shader '%s' nebyl ohlasen pri startu - nekresli se", drawingState.vertexShader->name);
                 missingShaderReported = true;
                 GLIBPP_CONTRACT_ASSERT(false, "kresleni s neohlasenym vertex shaderem");
                 return;
             }
             bindTargets(color, wired ? nullptr : depth);
-            setMeshUniforms(meshProgram, ctx, color, mesh, texture != 0, wired, counter);
+            setMeshUniforms(meshProgram, drawingState, color, mesh, texture != 0, wired, counter);
 
             api.UseProgram(meshProgram);
             // Kazdy blok shaderu musi mit buffer, i kdyz z nej nic necte (jinak je
@@ -149,8 +149,8 @@ namespace GLibpp::Render {
                 for (uint32_t i = 0; i < part; ++i, ++out)
                 {
                     const MeshDrawItem& item = items[first + i];
-                    std::memcpy(out->mvp, ctx.getModelViewProjection(item.transform).getRawData(), sizeof(out->mvp));
-                    std::memcpy(out->modelView, ctx.getModelView(item.transform).getRawData(), sizeof(out->modelView));
+                    std::memcpy(out->mvp, drawingState.getModelViewProjection(item.transform).getRawData(), sizeof(out->mvp));
+                    std::memcpy(out->modelView, drawingState.getModelView(item.transform).getRawData(), sizeof(out->modelView));
                     set(out->color, float(item.color.r), float(item.color.g), float(item.color.b), float(item.color.a));
                 }
                 api.NamedBufferSubData(instanceBuffer, 0, int64_t(part * sizeof(Instance)), instances.data());
@@ -164,13 +164,13 @@ namespace GLibpp::Render {
         }
 
         // Osy X, Y, Z (cervena, zelena, modra) delky 1; bez hloubky, orezane viewportem.
-        void drawAxis(const DeviceContext& ctx, const DeviceTargetGL& color, const Mtx4& transform) noexcept
+        void drawAxis(const DrawingState& drawingState, const RenderTargetGL& color, const Mtx4& transform) noexcept
         {
             bindTargets(color, nullptr);
 
             float u[kAxisUniformCountGL][4];
-            std::memcpy(u[0], ctx.getModelViewProjection(transform).getRawData(), 16 * sizeof(float));
-            const Viewport area = ctx.getViewport();
+            std::memcpy(u[0], drawingState.getModelViewProjection(transform).getRawData(), 16 * sizeof(float));
+            const Viewport area = drawingState.getViewport();
             viewportToTarget(area, color, u[4]);
 
             // obdelnik viewportu uvnitr targetu
@@ -188,7 +188,7 @@ namespace GLibpp::Render {
         }
 
         // Nakresli hloubku do barvy v odstinech sede (DepthToGray.h). Rozmer stejny.
-        void drawDepthGray(const DeviceTargetGL& depth, const DeviceTargetGL& color) noexcept
+        void drawDepthGray(const RenderTargetGL& depth, const RenderTargetGL& color) noexcept
         {
             bindTargets(color, nullptr);
             api.UseProgram(depthGrayProgram);
@@ -199,27 +199,27 @@ namespace GLibpp::Render {
     private:
 
         // co maji vsechny instance spolecne; rozlozeni viz ShaderSourceGL.h
-        void setMeshUniforms(uint32_t meshProgram, const DeviceContext& ctx, const DeviceTargetGL& color, const MeshGL& mesh,
+        void setMeshUniforms(uint32_t meshProgram, const DrawingState& drawingState, const RenderTargetGL& color, const MeshGL& mesh,
                              bool textured, bool wired, TriangleCounterGL* counter) const noexcept
         {
-            const Viewport area = ctx.getViewport();
+            const Viewport area = drawingState.getViewport();
             float u[kMeshUniformCountGL][4] = {};
             viewportToTarget(area, color, u[0]);
-            ctx.lightDirectionView(u[1][0], u[1][1], u[1][2]);
-            u[1][3] = ctx.lightAmbient;
-            const Assets::VertexBlock block = ctx.vertexBlock(*ctx.vertexShader);
+            drawingState.lightDirectionView(u[1][0], u[1][1], u[1][2]);
+            u[1][3] = drawingState.lightAmbient;
+            const Assets::VertexBlock block = drawingState.vertexBlock(*drawingState.vertexShader);
             std::memcpy(u[kVertexBlockRowGL], block.data, sizeof(block.data));
-            set(u[4], float(ctx.fragmentShader), wired ? 1.0f : 0.0f, 0.0f, mesh.normals ? 1.0f : 0.0f);
+            set(u[4], float(drawingState.fragmentShader), wired ? 1.0f : 0.0f, 0.0f, mesh.normals ? 1.0f : 0.0f);
             set(u[5], 1.0f / float(area.width), 1.0f / float(area.height), textured ? 1.0f : 0.0f, 0.0f);
-            setRgb(u[6], ctx.textureTint, 0.0f);
-            if (const Fog fog = ctx.fog(); fogEnabled(fog)) {
+            setRgb(u[6], drawingState.textureTint, 0.0f);
+            if (const Fog fog = drawingState.fog(); fogEnabled(fog)) {
                 setRgb(u[7], fog.color, fog.density);
                 set(u[8], fog.rayX0, fog.rayDX, fog.rayY0, fog.rayDY);
                 set(u[2], fog.invFalloff, fog.cameraLevel, fog.cameraExp, fog.groundBend);
                 set(u[3], fog.rise0, fog.riseDX, fog.riseDY, 0.0f);
             }
             api.ProgramUniform4fv(meshProgram, 0, kMeshUniformCountGL, u[0]);
-            if (counter) counter->begin(*ctx.vertexShader, u[0]);
+            if (counter) counter->begin(*drawingState.vertexShader, u[0]);
         }
 
         static void set(float (&row)[4], float x, float y, float z, float w) noexcept
@@ -234,7 +234,7 @@ namespace GLibpp::Render {
         }
 
         // NDC viewportu -> NDC celeho targetu: meritko x, y a posun x, y
-        static void viewportToTarget(const Viewport& v, const DeviceTargetGL& target, float (&out)[4]) noexcept
+        static void viewportToTarget(const Viewport& v, const RenderTargetGL& target, float (&out)[4]) noexcept
         {
             const float width = float(target.descriptor.width), height = float(target.descriptor.height);
             out[0] = float(v.width) / width;
@@ -243,7 +243,7 @@ namespace GLibpp::Render {
             out[3] = 1.0f - (2.0f * float(v.y) + float(v.height)) / height;   // y viewportu roste dolu
         }
 
-        void bindTargets(const DeviceTargetGL& color, const DeviceTargetGL* depth) noexcept
+        void bindTargets(const RenderTargetGL& color, const RenderTargetGL* depth) noexcept
         {
             if (attachedColor != color.texture)
                 api.NamedFramebufferTexture(framebuffer, gl::kColorAttachment0, attachedColor = color.texture, 0);

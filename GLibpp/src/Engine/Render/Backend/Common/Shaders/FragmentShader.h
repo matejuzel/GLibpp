@@ -43,7 +43,7 @@ namespace GLibpp::Render {
     //    (pozor pak na early-z: hloubka se dnes zapisuje pred shade)
 
     // Per-draw konstanty spolecne vsem shaderum (obdoba GPU uniformu) - plni je
-    // backend z kontextu, shader je NEVLASTNI (zustava bezstavovy kod).
+    // backend ze stavu kresleni, shader je NEVLASTNI (zustava bezstavovy kod).
     //
     // Normalizovane souradnice si shader odvozuje sam - pixel je primitiv
     // (presna celociselna identita, viz gl_FragCoord), konvence normalizace
@@ -69,17 +69,17 @@ namespace GLibpp::Render {
         uint32_t levelsU;
         uint32_t levelsV;
 
-        // Smer OD POVRCHU KE SVETLU ve view space, jednotkovy (DeviceContext::
+        // Smer OD POVRCHU KE SVETLU ve view space, jednotkovy (DrawingState::
         // lightDirectionView); vychozi (0, 0, 1) = svetlo od kamery.
         float lightX = 0.0f;
         float lightY = 0.0f;
         float lightZ = 1.0f;
 
-        // Ladici odstin textury (DeviceContext::textureTint): ARGB nasobic
+        // Ladici odstin textury (DrawingState::textureTint): ARGB nasobic
         // vysledne barvy; 0xFFFFFFFF = bez odstinu. Pouziva TexturedLit.
         uint32_t tint = 0xFFFFFFFFu;
 
-        // ambientni podlaha osvetleni 0..1 (DeviceContext::lightAmbient,
+        // ambientni podlaha osvetleni 0..1 (DrawingState::lightAmbient,
         // SetLight); vychozi kDefaultAmbient. Pouzivaji Lambert, SmoothLambert a TexturedLit.
         float ambient = kDefaultAmbient;
 

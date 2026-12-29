@@ -2,8 +2,8 @@
 
 #include "ClipTriangle.h"
 #include "Color.h"
-#include "DeviceContext.h"
-#include "DeviceTargetDIB.h"
+#include "DrawingState.h"
+#include "RenderTargetDIB.h"
 #include "GeometryInputDIB.h"
 #include "Mtx4.h"
 #include "ProjectAxes.h"
@@ -57,7 +57,7 @@ namespace GLibpp::Render {
         // color. Bez noexcept: na mesh, pro ktery nikdo nezavolal reserveVertices,
         // pracovni pole zvetsi az tady a muze dojit pamet - pak
         // se nenakreslilo nic a pristi volani je v poradku.
-        TriangleCounts drawMesh(const DeviceContext& ctx, DeviceTargetDIB& color, DeviceTargetDIB* depth,
+        TriangleCounts drawMesh(const DrawingState& drawingState, RenderTargetDIB& color, RenderTargetDIB* depth,
                                 const MeshView& mesh, const TextureView& texture,
                                 const Mtx4& transform, const Core::Color& tint, bool wiredFlag)
         {
@@ -65,22 +65,22 @@ namespace GLibpp::Render {
             assert(!depth || (depth->isDepthUsable() && depth->pixelCount() == color.pixelCount()
                               && depth->descriptor.width == color.descriptor.width));
 
-            const Mtx4 mvp = ctx.getModelViewProjection(transform);
-            const ScreenArea area = screenArea(ctx.getViewport());
+            const Mtx4 mvp = drawingState.getModelViewProjection(transform);
+            const ScreenArea area = screenArea(drawingState.getViewport());
 
-            const Mtx4 mv = ctx.getModelView(transform);
-            const VertexStage vertex{ *ctx.vertexShader, { mvp.getRawData(), mv.getRawData() }, ctx.vertexBlock(*ctx.vertexShader) };
+            const Mtx4 mv = drawingState.getModelView(transform);
+            const VertexStage vertex{ *drawingState.vertexShader, { mvp.getRawData(), mv.getRawData() }, drawingState.vertexBlock(*drawingState.vertexShader) };
 
             reserveVertices(mesh.vertexCount);
             transformVertices(mesh, vertex, area);
-            const bool smooth = mesh.normals && Assets::usesVertexNormals(ctx.fragmentShader);
+            const bool smooth = mesh.normals && Assets::usesVertexNormals(drawingState.fragmentShader);
             if (smooth) transformNormals(mesh, mv);
 
             // Vyber fragment shaderu: JEDEN fetch z LUT na cely draw (stinovani
             // je v Backend/Common/Shaders - viz ShaderLambert); shade() uvnitr
             // rasterizacni smycky uz je inlinovany, zadny per-pixel dispatch
-            const ShaderUniforms uniforms = makeUniforms(ctx, texture);
-            const Output out{ color, depth, RasterizerDIB::fragmentFunction(ctx.fragmentShader, fogEnabled(uniforms.fog)),
+            const ShaderUniforms uniforms = makeUniforms(drawingState, texture);
+            const Output out{ color, depth, RasterizerDIB::fragmentFunction(drawingState.fragmentShader, fogEnabled(uniforms.fog)),
                               uniforms, vertex,
                               smooth ? viewNormalBuffer.data() : nullptr };
 
@@ -89,10 +89,10 @@ namespace GLibpp::Render {
 
         // Osy X, Y, Z (cervena, zelena, modra) delky 1 v prostoru transform;
         // hloubku ignoruji (ladici pomucka). color musi mit barvu.
-        static void drawAxis(const DeviceContext& ctx, DeviceTargetDIB& color, const Mtx4& transform) noexcept
+        static void drawAxis(const DrawingState& drawingState, RenderTargetDIB& color, const Mtx4& transform) noexcept
         {
             AxisLine lines[kMaxAxisLines];
-            const uint32_t count = projectAxes(ctx, transform, lines);
+            const uint32_t count = projectAxes(drawingState, transform, lines);
             for (uint32_t i = 0; i < count; ++i)
                 RasterizerDIB::drawLine(color, lines[i].x0, lines[i].y0, lines[i].x1, lines[i].y1, lines[i].color);
         }
@@ -113,8 +113,8 @@ namespace GLibpp::Render {
 
         // kam a cim se kresli - stejne pro vsechny trojuhelniky jednoho kresleni
         struct Output {
-            DeviceTargetDIB& color;
-            DeviceTargetDIB* depth;
+            RenderTargetDIB& color;
+            RenderTargetDIB* depth;
             RasterizerDIB::RasterizeFn rasterize;
             ShaderUniforms uniforms;
             const VertexStage& vertex;
@@ -123,11 +123,11 @@ namespace GLibpp::Render {
 
         // per-draw konstanty pro shadery (obdoba GPU uniformu) - napr. pro
         // odvozeni normalizovanych souradnic obrazovky ze stredu pixelu
-        static ShaderUniforms makeUniforms(const DeviceContext& ctx, const TextureView& texture) noexcept
+        static ShaderUniforms makeUniforms(const DrawingState& drawingState, const TextureView& texture) noexcept
         {
             ShaderUniforms uniforms{
-                1.0f / float(ctx.getViewport().width),
-                1.0f / float(ctx.getViewport().height),
+                1.0f / float(drawingState.getViewport().width),
+                1.0f / float(drawingState.getViewport().height),
                 texture.pixels,
                 texture.width,
                 texture.height,
@@ -136,10 +136,10 @@ namespace GLibpp::Render {
                 texture.levelsV
             };
             // smer ke svetlu ve view space (SetLight; jinak od kamery)
-            ctx.lightDirectionView(uniforms.lightX, uniforms.lightY, uniforms.lightZ);
-            uniforms.tint = ctx.textureTint;
-            uniforms.ambient = ctx.lightAmbient;
-            uniforms.fog = ctx.fog();
+            drawingState.lightDirectionView(uniforms.lightX, uniforms.lightY, uniforms.lightZ);
+            uniforms.tint = drawingState.textureTint;
+            uniforms.ambient = drawingState.lightAmbient;
+            uniforms.fog = drawingState.fog();
             return uniforms;
         }
 

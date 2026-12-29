@@ -907,7 +907,7 @@ namespace {
     // ---- volba backendu pri startu (BackendChoice.h, Engine-15) ----
     void testBackendChoice()
     {
-        using GLibpp::Host::Backend;
+        using GLibpp::Host::BackendKind;
         using GLibpp::Host::BackendAvailability;
         using GLibpp::Host::BackendChoice;
         using GLibpp::Host::BackendRequest;
@@ -917,17 +917,17 @@ namespace {
         const BackendAvailability noDevice{ true, false };     // prelozena, ale bez GPU
         const BackendAvailability cuda{ true, true };          // vsechno
 
-        auto is = [](const BackendChoice& c, bool ok, Backend b, bool automatic) {
+        auto is = [](const BackendChoice& c, bool ok, BackendKind b, bool automatic) {
             return c.ok == ok && c.backend == b && c.automatic == automatic && !c.reason.empty();
         };
 
         // DIB je vzdy
-        check(is(chooseBackend(BackendRequest::DIB, none), true, Backend::DIB, false)
-            && is(chooseBackend(BackendRequest::DIB, cuda), true, Backend::DIB, false),
+        check(is(chooseBackend(BackendRequest::DIB, none), true, BackendKind::DIB, false)
+            && is(chooseBackend(BackendRequest::DIB, cuda), true, BackendKind::DIB, false),
             "backend: vyslovny DIB pobezi vzdy, i kdyz je CUDA dostupna");
 
         // vyslovna CUDA bez CUDA nikdy neprepadne na DIB
-        check(is(chooseBackend(BackendRequest::CUDA, cuda), true, Backend::CUDA, false),
+        check(is(chooseBackend(BackendRequest::CUDA, cuda), true, BackendKind::CUDA, false),
             "backend: vyslovna CUDA pobezi, kdyz je prelozena i dostupna");
         const BackendChoice notBuilt = chooseBackend(BackendRequest::CUDA, none);
         const BackendChoice noGpu = chooseBackend(BackendRequest::CUDA, noDevice);
@@ -937,10 +937,10 @@ namespace {
             "backend: chyba rika proc (neprelozena / bez zarizeni)");
 
         // auto: nejlepsi dostupny, vzdy oznaceny jako automaticky
-        check(is(chooseBackend(BackendRequest::Auto, cuda), true, Backend::CUDA, true),
+        check(is(chooseBackend(BackendRequest::Auto, cuda), true, BackendKind::CUDA, true),
             "backend: auto vybere CUDA, kdyz je prelozena i dostupna");
-        check(is(chooseBackend(BackendRequest::Auto, none), true, Backend::DIB, true)
-            && is(chooseBackend(BackendRequest::Auto, noDevice), true, Backend::DIB, true),
+        check(is(chooseBackend(BackendRequest::Auto, none), true, BackendKind::DIB, true)
+            && is(chooseBackend(BackendRequest::Auto, noDevice), true, BackendKind::DIB, true),
             "backend: auto bez CUDA (neprelozena nebo bez zarizeni) vybere DIB a oznaci ho jako automaticky");
 
         // cteni z konfigurace a prikazove radky
@@ -952,8 +952,8 @@ namespace {
             "backend: neznama hodnota se neprecte");
 
         // jmeno v titulku a v logu je totez, co rika zarizeni
-        check(std::string(GLibpp::Host::backendName(Backend::DIB)) == GLibpp::Render::DeviceDIB::kBackendName
-            && std::string(GLibpp::Host::backendName(Backend::CUDA)) == "CUDA",
+        check(std::string(GLibpp::Host::backendName(BackendKind::DIB)) == GLibpp::Render::DeviceDIB::kBackendName
+            && std::string(GLibpp::Host::backendName(BackendKind::CUDA)) == "CUDA",
             "backend: jmeno backendu souhlasi s Device::kBackendName");
     }
 }

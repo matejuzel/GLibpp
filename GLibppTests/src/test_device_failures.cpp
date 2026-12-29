@@ -42,10 +42,10 @@
 #include "Color.h"
 #include "DrawCommand.h"
 #include "DrawListSubmit.h"
-#include "DeviceContext.h"
+#include "DrawingState.h"
 #include "RenderDevice.h"
 #include "TextureUpload.h"
-#include "DeviceTargetBase.h"
+#include "RenderTargetBase.h"
 #include "ResourceManager.h"
 #include "BackendDefaults.h"
 #include "DeviceDIB.h"
@@ -98,14 +98,14 @@ namespace DeviceFailuresTest {
     }
 
     // target nese jen popis; kdyz ma selhat, konstruktor hodi (stejne jako
-    // DeviceTargetDIB pri nemoznem rozmeru)
-    class FailingTarget : public Render::DeviceTargetBase {
+    // RenderTargetDIB pri nemoznem rozmeru)
+    class FailingTarget : public Render::RenderTargetBase {
     public:
         bool usable = true;   // false = target bez pameti (jako rozbity target CUDA)
         bool isUsable() const noexcept { return usable; }
 
         explicit FailingTarget(const RenderTargetDescriptor& d)
-            : DeviceTargetBase(d)
+            : RenderTargetBase(d)
         {
             if (Render::isDepthFormat(d.format)) {
                 if (fail.depthTarget) throwFailure("testovaci selhani hloubkoveho targetu");
@@ -160,21 +160,21 @@ namespace DeviceFailuresTest {
 
         bool targetIsValid(TargetHandle h) const noexcept { return targets.isValid(h); }
 
-        void drawMesh(const Context&, Assets::MeshHandle, const Mtx4&, const Core::Color&, bool)
+        void drawMesh(const Render::DrawingState&, Assets::MeshHandle, const Mtx4&, const Core::Color&, bool)
         {
             if (shouldFail(fail.draw, fail.drawsLeft)) throwFailure("testovaci selhani kresleni");
             ++drawnMeshes;
         }
 
-        void drawMeshBatch(const Context& ctx, Assets::MeshHandle h, const Render::MeshDrawItem* items, uint32_t count, bool wired)
+        void drawMeshBatch(const Render::DrawingState& drawingState, Assets::MeshHandle h, const Render::MeshDrawItem* items, uint32_t count, bool wired)
         {
             batches.push_back(count);
-            Render::drawMeshesOneByOne(*this, ctx, h, items, count, wired);
+            Render::drawMeshesOneByOne(*this, drawingState, h, items, count, wired);
         }
 
-        void drawAxis(const Context&, const Mtx4&) {}
-        void clear(const Context&) noexcept { ++clears; }
-        Context createContext() noexcept { return Context{}; }
+        void drawAxis(const Render::DrawingState&, const Mtx4&) {}
+        void clear(const Render::DrawingState&) noexcept { ++clears; }
+        Render::DrawingState createDrawingState() noexcept { return Render::DrawingState{}; }
 
         Render::PresentImage finishFrame(TargetHandle) noexcept { return {}; }
 
@@ -193,8 +193,8 @@ namespace DeviceFailuresTest {
 
     // ---- kontrakt backendu (koncept RenderBackend, Engine-11) ----
     // Jen povinne metody; zbytek vychozi z BackendDefaults.
-    struct SmallTarget : Render::DeviceTargetBase {
-        explicit SmallTarget(const RenderTargetDescriptor& d) : DeviceTargetBase(d) {}
+    struct SmallTarget : Render::RenderTargetBase {
+        explicit SmallTarget(const RenderTargetDescriptor& d) : RenderTargetBase(d) {}
     };
     struct SmallBackend : Render::BackendDefaults {
         using Target = SmallTarget;
@@ -210,23 +210,23 @@ namespace DeviceFailuresTest {
         TargetHandle targetResize(TargetHandle, uint32_t, uint32_t) { return TARGET_INVALID; }
         Target& targetGet(TargetHandle h) { return targets.get(h); }
         bool targetIsValid(TargetHandle h) const noexcept { return targets.isValid(h); }
-        Context createContext() noexcept { return {}; }
-        void clear(const Context&) noexcept {}
-        void drawMesh(const Context&, Assets::MeshHandle, const Mtx4& m, const Core::Color& c, bool wired)
+        Render::DrawingState createDrawingState() noexcept { return {}; }
+        void clear(const Render::DrawingState&) noexcept {}
+        void drawMesh(const Render::DrawingState&, Assets::MeshHandle, const Mtx4& m, const Core::Color& c, bool wired)
         {
             drawn.push_back(std::to_string(int(m.data[3])) + "/" + std::to_string(c.r) + (wired ? " drat" : ""));
         }
-        void drawMeshBatch(const Context& ctx, Assets::MeshHandle h, const Render::MeshDrawItem* items, uint32_t count, bool wired)
+        void drawMeshBatch(const Render::DrawingState& drawingState, Assets::MeshHandle h, const Render::MeshDrawItem* items, uint32_t count, bool wired)
         {
-            Render::drawMeshesOneByOne(*this, ctx, h, items, count, wired);
+            Render::drawMeshesOneByOne(*this, drawingState, h, items, count, wired);
         }
-        void drawAxis(const Context&, const Mtx4&) {}
+        void drawAxis(const Render::DrawingState&, const Mtx4&) {}
         Render::PresentImage finishFrame(TargetHandle) noexcept { return {}; }
         void frameStatsEnable(bool on) noexcept { stats.push_back(on); }
     };
     // tri chyby, ktere ma koncept odmitnout
     struct WithoutDraw : SmallBackend { void drawMesh() = delete; };
-    struct ThrowingClear : SmallBackend { void clear(const Context&) {} };
+    struct ThrowingClear : SmallBackend { void clear(const Render::DrawingState&) {} };
     struct WrongOptional : SmallBackend { void textureEvict(Assets::TextureHandle) noexcept {} };   // chybi retired
     // jmeno, ktere neni zname pri prekladu
     struct RuntimeName : SmallBackend { static inline const char* kBackendName = "ZA BEHU"; };
@@ -433,60 +433,60 @@ namespace DeviceFailuresTest {
     void testDraw()
     {
         Bench b;
-        const FailingDevice::Context ctx{};
+        const Render::DrawingState drawingState{};
         const Assets::MeshHandle mesh{ 0, 1 };
         const Render::MeshDrawItem items[3] = {};
 
         fail.draw = true;
-        b.device.drawMesh(ctx, mesh, Mtx4::Identity());
+        b.device.drawMesh(drawingState, mesh, Mtx4::Identity());
         check(takeErrors("drawMesh", "testovaci selhani kresleni") == 1, "kresleni: selhani drawMesh se nahlasi i s duvodem");
 
-        b.device.drawMeshBatch(ctx, mesh, items, 3);
+        b.device.drawMeshBatch(drawingState, mesh, items, 3);
         check(takeErrors("") == 0, "kresleni: dalsi selhani v rade (i davky) se nehlasi");
 
         fail.draw = false;
-        b.device.drawMesh(ctx, mesh, Mtx4::Identity());
+        b.device.drawMesh(drawingState, mesh, Mtx4::Identity());
         check(FailingBackend::drawnMeshes == 1, "kresleni: po selhani se dalsi kresleni provede");
 
         fail.draw = true;
-        b.device.drawMeshBatch(ctx, mesh, items, 3);
+        b.device.drawMeshBatch(drawingState, mesh, items, 3);
         check(takeErrors("drawMeshBatch") == 1, "kresleni: selhani davky po uspechu se nahlasi");
 
         // uspesna davka radu selhani ukonci take
         fail.draw = false;
-        b.device.drawMeshBatch(ctx, mesh, items, 3);
+        b.device.drawMeshBatch(drawingState, mesh, items, 3);
         check(FailingBackend::drawnMeshes == 4, "kresleni: po selhani se davka nakresli cela");
         fail.draw = true;
-        b.device.drawMesh(ctx, mesh, Mtx4::Identity());
+        b.device.drawMesh(drawingState, mesh, Mtx4::Identity());
         check(takeErrors("drawMesh") == 1, "kresleni: selhani po uspesne davce se nahlasi");
 
         // selhani uprostred davky: co se nakreslilo, zustane, zbytek se preskoci
         fail.draw = false;
-        b.device.drawMesh(ctx, mesh, Mtx4::Identity());
+        b.device.drawMesh(drawingState, mesh, Mtx4::Identity());
         drainLog();
         const int drawnBefore = FailingBackend::drawnMeshes;
         fail.drawsLeft = 2;
-        b.device.drawMeshBatch(ctx, mesh, items, 3);
+        b.device.drawMeshBatch(drawingState, mesh, items, 3);
         check(FailingBackend::drawnMeshes == drawnBefore + 2, "kresleni: pri selhani uprostred davky zustane, co uz se nakreslilo");
         check(takeErrors("drawMeshBatch") == 1, "kresleni: selhani uprostred davky se nahlasi");
 
         // jina nez std vyjimka
         fail.reset();
-        b.device.drawMesh(ctx, mesh, Mtx4::Identity());
+        b.device.drawMesh(drawingState, mesh, Mtx4::Identity());
         fail.draw = true;
         fail.nonStd = true;
-        b.device.drawMesh(ctx, mesh, Mtx4::Identity());
+        b.device.drawMesh(drawingState, mesh, Mtx4::Identity());
         check(takeErrors("drawMesh", "neznama vyjimka") == 1, "kresleni: jina nez std vyjimka z drawMesh se nahlasi");
         fail.draw = false;
-        b.device.drawMesh(ctx, mesh, Mtx4::Identity());
+        b.device.drawMesh(drawingState, mesh, Mtx4::Identity());
         fail.draw = true;
-        b.device.drawMeshBatch(ctx, mesh, items, 3);
+        b.device.drawMeshBatch(drawingState, mesh, items, 3);
         check(takeErrors("drawMeshBatch", "neznama vyjimka") == 1, "kresleni: jina nez std vyjimka z davky se nahlasi");
         fail.reset();
 
         // rada selhani kresleni nesmi spolknout hlaseni o zmene rozmeru
         fail.draw = true;
-        b.device.drawMesh(ctx, mesh, Mtx4::Identity());
+        b.device.drawMesh(drawingState, mesh, Mtx4::Identity());
         drainLog();
         const auto color = b.device.targetCreate(RenderTargetDescriptor::FramebufferRGBA32bit(8, 8));
         fail.colorTarget = true;
@@ -529,7 +529,7 @@ namespace DeviceFailuresTest {
         const Render::MeshDrawItem items[3] = { { Mtx4::Translation(1, 0, 0), Core::Color(10, 0, 0) },
                                                 { Mtx4::Translation(2, 0, 0), Core::Color(20, 0, 0) },
                                                 { Mtx4::Translation(3, 0, 0), Core::Color(30, 0, 0) } };
-        device.drawMeshBatch(device.createContext(), { 0, 0 }, items, 3, true);
+        device.drawMeshBatch(device.createDrawingState(), { 0, 0 }, items, 3, true);
         check(SmallBackend::drawn == std::vector<std::string>{ "1/10 drat", "2/20 drat", "3/30 drat" },
             "davka po jedne: kazda instance jednou, se svym mistem i barvou");
 

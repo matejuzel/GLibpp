@@ -10,7 +10,7 @@ namespace GLibpp::Host {
     // urcuje preklad (CUDA jen s CUDA Toolkitem); ktery pobezi, se vybere pri
     // startu (backlog Engine-15). Pod volbou je vsechno sablonove jako drive
     // (Host::run<Device, Game, OS>) - rozhoduje se jednou, na zacatku.
-    enum class Backend { DIB, CUDA, OpenGL };
+    enum class BackendKind { DIB, CUDA, OpenGL };
 
     // co si aplikace preje (konfigurace, prikazova radka)
     enum class BackendRequest { Auto, DIB, CUDA, OpenGL };
@@ -31,18 +31,18 @@ namespace GLibpp::Host {
     // (ukazuje se v titulku okna); reason = proc zrovna tenhle (do logu).
     struct BackendChoice {
         bool ok = false;
-        Backend backend = Backend::DIB;
+        BackendKind backend = BackendKind::DIB;
         bool automatic = false;
         std::string reason;
     };
 
     // jmeno backendu - totez, co Device::kBackendName ("DIB", "CUDA", "OpenGL")
-    inline const char* backendName(Backend backend) noexcept
+    inline const char* backendName(BackendKind kind) noexcept
     {
-        switch (backend)
+        switch (kind)
         {
-        case Backend::CUDA:   return "CUDA";
-        case Backend::OpenGL: return "OpenGL";
+        case BackendKind::CUDA:   return "CUDA";
+        case BackendKind::OpenGL: return "OpenGL";
         default:              return "DIB";
         }
     }
@@ -82,16 +82,16 @@ namespace GLibpp::Host {
         switch (request)
         {
         case BackendRequest::DIB:
-            return { true, Backend::DIB, false, "pozadovan DIB" };
+            return { true, BackendKind::DIB, false, "pozadovan DIB" };
         case BackendRequest::CUDA:
-            if (cudaUsable) return { true, Backend::CUDA, false, "pozadovana CUDA" };
-            return { false, Backend::CUDA, false, "pozadovany backend CUDA nejde spustit: " + cudaMissing };
+            if (cudaUsable) return { true, BackendKind::CUDA, false, "pozadovana CUDA" };
+            return { false, BackendKind::CUDA, false, "pozadovany backend CUDA nejde spustit: " + cudaMissing };
         case BackendRequest::OpenGL:
-            return { true, Backend::OpenGL, false, "pozadovano OpenGL" };
+            return { true, BackendKind::OpenGL, false, "pozadovano OpenGL" };
         case BackendRequest::Auto:
         default:
-            if (cudaUsable) return { true, Backend::CUDA, true, "auto: CUDA je prelozena i dostupna" };
-            return { true, Backend::DIB, true, "auto: DIB, protoze " + cudaMissing };
+            if (cudaUsable) return { true, BackendKind::CUDA, true, "auto: CUDA je prelozena i dostupna" };
+            return { true, BackendKind::DIB, true, "auto: DIB, protoze " + cudaMissing };
         }
     }
 

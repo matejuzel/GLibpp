@@ -39,11 +39,11 @@ namespace {
     constexpr const VertexProgram* kTransform = &Assets::kVertexProgram<Assets::VertexTransform>;
     constexpr const VertexProgram* kEarth = &Assets::kVertexProgram<VertexEarthCurvature>;
 
-    void setBend(Render::DeviceContext& ctx, float bend)
+    void setBend(Render::DrawingState& drawingState, float bend)
     {
         unsigned char params[Assets::kMaxVertexParams] = {};
         std::memcpy(params, &bend, sizeof(bend));
-        ctx.setVertexParams(kEarth, params);
+        drawingState.setVertexParams(kEarth, params);
     }
 
     // shader, ktery nerekne, kam az posouva: objekt pod zaberem zvedne o 40
@@ -94,15 +94,15 @@ namespace {
     struct Stage {
         Render::DeviceDIB device;
         Assets::ResourceManager resources;
-        Render::DeviceContext ctx;
+        Render::DrawingState drawingState;
 
         Stage()
         {
-            ctx = device.createContext();
-            ctx.framebufferHandle = device.targetCreate(Render::RenderTargetDescriptor::FramebufferRGBA32bit(W, H));
-            ctx.depthbufferHandle = device.targetCreate(Render::RenderTargetDescriptor::Depthbuffer32F(W, H));
-            ctx.setViewport({ 0, 0, W, H });
-            ctx.setProjection(projection());
+            drawingState = device.createDrawingState();
+            drawingState.framebufferHandle = device.targetCreate(Render::RenderTargetDescriptor::FramebufferRGBA32bit(W, H));
+            drawingState.depthbufferHandle = device.targetCreate(Render::RenderTargetDescriptor::Depthbuffer32F(W, H));
+            drawingState.setViewport({ 0, 0, W, H });
+            drawingState.setProjection(projection());
         }
 
         // obraz jednoho meshe; 0 = pozadi
@@ -111,12 +111,12 @@ namespace {
         {
             const Assets::MeshHandle h = resources.meshRegister(MeshData(mesh));
             device.meshRegister(h, resources.meshGet(h));
-            ctx.clearColor = Core::Color(0, 0, 0, 0);
-            device.clear(ctx);
-            ctx.fragmentShader = shader;
-            ctx.vertexShader = vertexShader;
-            device.drawMesh(ctx, h, model, kGray, false);
-            const uint32_t* fb = device.targetGet(ctx.framebufferHandle).framebuffer;
+            drawingState.clearColor = Core::Color(0, 0, 0, 0);
+            device.clear(drawingState);
+            drawingState.fragmentShader = shader;
+            drawingState.vertexShader = vertexShader;
+            device.drawMesh(drawingState, h, model, kGray, false);
+            const uint32_t* fb = device.targetGet(drawingState.framebufferHandle).framebuffer;
             return std::vector<uint32_t>(fb, fb + size_t(W) * H);
         }
     };
@@ -366,11 +366,11 @@ namespace {
         for (const FragmentShaderId shader : { FragmentShaderId::Lambert, FragmentShaderId::SmoothLambert })
         {
             Stage s;
-            s.ctx.setView(tilted() * Mtx4::Translation(-eye.x, -eye.y, -eye.z));
+            s.drawingState.setView(tilted() * Mtx4::Translation(-eye.x, -eye.y, -eye.z));
             const auto flatEarth = s.draw(grid, Mtx4::Identity(), shader);
             const auto noCommand = s.draw(grid, Mtx4::Identity(), shader, kEarth);
             const auto expected = s.draw(bent, Mtx4::Identity(), shader);
-            setBend(s.ctx, kBend);
+            setBend(s.drawingState, kBend);
             const auto ignored = s.draw(grid, Mtx4::Identity(), shader);
             const auto curved = s.draw(grid, Mtx4::Identity(), shader, kEarth);
             const auto different = [](const std::vector<uint32_t>& a, const std::vector<uint32_t>& b) {
@@ -406,11 +406,11 @@ namespace {
 
         constexpr float kBend = 12.0f / 400.0f;   // pokles 12 na vzdalenosti 20
         const auto pixels = [&](float bend, auto&& emit) {
-            s.ctx.setView(Mtx4::Identity());
-            setBend(s.ctx, 0.0f);
+            s.drawingState.setView(Mtx4::Identity());
+            setBend(s.drawingState, 0.0f);
             Render::DrawList list(8);
-            list.setFramebuffer(s.ctx.framebufferHandle);
-            list.setDepthbuffer(s.ctx.depthbufferHandle);
+            list.setFramebuffer(s.drawingState.framebufferHandle);
+            list.setDepthbuffer(s.drawingState.depthbufferHandle);
             list.clear(Core::Color(0, 0, 0, 0));
             list.setVertexParams<VertexEarthCurvature>({ bend });
             emit(list);
@@ -418,8 +418,8 @@ namespace {
             Render::SubmitState state;
             s.device.frameStatsEnable(true);
             (void)s.device.frameStatsTake();
-            Render::submitDrawList(s.device, s.ctx, list.begin(), list.end(), res, arena, 8, state);
-            const uint32_t* fb = s.device.targetGet(s.ctx.framebufferHandle).framebuffer;
+            Render::submitDrawList(s.device, s.drawingState, list.begin(), list.end(), res, arena, 8, state);
+            const uint32_t* fb = s.device.targetGet(s.drawingState.framebufferHandle).framebuffer;
             return std::pair<size_t, uint64_t>(size_t(W) * H - std::count(fb, fb + size_t(W) * H, 0u),
                                                s.device.frameStatsTake().trianglesSubmitted);
         };
@@ -464,25 +464,25 @@ namespace {
     // Parametry shaderu: plati jen pro ten, komu je hra dala, a jen do konce snimku.
     void testVertexParams()
     {
-        Render::DeviceContext ctx;
-        ctx.setView(tilted());
-        ctx.setProjection(projection());
-        const auto bendOf = [&ctx] { return ctx.vertexBlock(*kEarth).data[0]; };
+        Render::DrawingState drawingState;
+        drawingState.setView(tilted());
+        drawingState.setProjection(projection());
+        const auto bendOf = [&drawingState] { return drawingState.vertexBlock(*kEarth).data[0]; };
         check(bendOf() == 0.0f, "parametry shaderu: bez prikazu vychozi");
 
         Render::DrawList list(4);
         list.setVertexParams<VertexEarthCurvature>({ 0.25f });
         list.setVertexParams<VertexLift>({});
         const auto* c = list.begin();
-        ctx.setVertexParams(c[0].vertexParams.shader, c[0].vertexParams.data);
+        drawingState.setVertexParams(c[0].vertexParams.shader, c[0].vertexParams.data);
         check(bendOf() == 0.25f, "parametry shaderu: dojdou do prepare");
         check(VertexEarthCurvature::prepare({ -0.25f }, tilted(), projection()).bend == 0.0f
             && VertexEarthCurvature::prepare({ std::nanf("") }, tilted(), projection()).bend == 0.0f,
             "zakriveni: zaporny nebo neplatny pokles = rovna zem (jinak by sweep nerekl pravdu)");
         // smer nahoru je druhy sloupec pohledu
-        const Assets::VertexBlock b = ctx.vertexBlock(*kEarth);
+        const Assets::VertexBlock b = drawingState.vertexBlock(*kEarth);
         check(b.data[1] == 0.0f && b.data[2] == 0.8f && b.data[3] == 0.6f, "parametry shaderu: prepare dostane pohled");
-        ctx.setVertexParams(c[1].vertexParams.shader, c[1].vertexParams.data);
+        drawingState.setVertexParams(c[1].vertexParams.shader, c[1].vertexParams.data);
         check(bendOf() == 0.0f, "parametry shaderu: po nastaveni jineho shaderu plati vychozi");
     }
 

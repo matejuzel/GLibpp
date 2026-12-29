@@ -11,15 +11,13 @@
 #include <algorithm>
 #include <string>
 
-// DeviceTargetBase.h neni self-contained (pouziva RenderTargetDescriptor, ale
-// neincluduje ho) - v aplikaci to projde diky poradi includu v Renderer.h
 #include "RenderTargetDescriptor.h"
 #include "RasterizerDIB.h"
 
 #include "TestRunner.h"
 
 using GLibpp::Core::Color;
-using GLibpp::Render::DeviceTargetDIB;
+using GLibpp::Render::RenderTargetDIB;
 using GLibpp::Assets::FragmentShaderId;
 using GLibpp::Render::PixelInput;
 using GLibpp::Render::RasterizerDIB;
@@ -51,12 +49,12 @@ namespace {
         };
     }
 
-    void clearColor(DeviceTargetDIB& t, uint32_t c)
+    void clearColor(RenderTargetDIB& t, uint32_t c)
     {
         std::fill_n(t.framebuffer, size_t(W) * H, c);
     }
 
-    uint32_t pixelAt(const DeviceTargetDIB& t, int x, int y)
+    uint32_t pixelAt(const RenderTargetDIB& t, int x, int y)
     {
         return t.framebuffer[size_t(y) * W + x];
     }
@@ -82,8 +80,8 @@ namespace GLibppTests {
 
         try
         {
-            DeviceTargetDIB target(RenderTargetDescriptor::FramebufferRGBA32bit(W, H));
-            DeviceTargetDIB depth(RenderTargetDescriptor::Depthbuffer32F(W, H));
+            RenderTargetDIB target(RenderTargetDescriptor::FramebufferRGBA32bit(W, H));
+            RenderTargetDIB depth(RenderTargetDescriptor::Depthbuffer32F(W, H));
 
             const Color base(10, 200, 60, 255);
             const ShaderUniforms uni{ 1.0f / float(W), 1.0f / float(H) };

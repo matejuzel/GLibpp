@@ -86,7 +86,7 @@ $assetLoader = "GLibpp\src\Engine\Assets\AssetLoader.h"
 $mouseLook = "GLibpp\src\Platform\Win32\Window\MouseLook.h"
 $spsc = "GLibpp\src\Engine\Core\Datastruct\SpscQueue.h"
 $textureStreaming = "GLibpp\src\Engine\Render\TextureStreaming.h"
-$deviceContext = "GLibpp\src\Engine\Render\DeviceContext.h"
+$drawingState = "GLibpp\src\Engine\Render\DrawingState.h"
 $texturedLit = "GLibpp\src\Engine\Render\Backend\Common\Shaders\ShaderTexturedLit.h"
 $fragmentShader = "GLibpp\src\Engine\Render\Backend\Common\Shaders\FragmentShader.h"
 $controllerState = "GLibpp\src\Engine\Input\Controller\ControllerState.h"
@@ -121,7 +121,7 @@ $meshGl = "GLibpp\src\Engine\Render\Backend\OpenGL\MeshGL.h"
 $textureGl = "GLibpp\src\Engine\Render\Backend\OpenGL\TextureGL.h"
 $vertexProgramsGl = "GLibpp\src\Engine\Render\Backend\OpenGL\VertexProgramsGL.h"
 $counterGl = "GLibpp\src\Engine\Render\Backend\OpenGL\TriangleCounterGL.h"
-$targetGl = "GLibpp\src\Engine\Render\Backend\OpenGL\DeviceTargetGL.h"
+$targetGl = "GLibpp\src\Engine\Render\Backend\OpenGL\RenderTargetGL.h"
 $glApi = "GLibpp\src\Engine\Render\Backend\OpenGL\GLApi.h"
 $contextWgl = "GLibpp\src\Platform\Win32\OpenGL\ContextWGL.h"
 $renderer = "GLibpp\src\Engine\Render\Renderer.h"
@@ -130,7 +130,7 @@ $appConfig = "Examples\Auto\src\AppConfig.h"
 $rasterizer = "GLibpp\src\Engine\Render\Backend\DIB\RasterizerDIB.h"
 $presenterGdi = "GLibpp\src\Platform\Win32\Window\PresenterGDI.h"
 $geometryDib = "GLibpp\src\Engine\Render\Backend\DIB\GeometryPipelineDIB.h"
-$targetDib = "GLibpp\src\Engine\Render\Backend\DIB\DeviceTargetDIB.h"
+$targetDib = "GLibpp\src\Engine\Render\Backend\DIB\RenderTargetDIB.h"
 $residencyDib = "GLibpp\src\Engine\Render\Backend\DIB\ResidencyDIB.h"
 $depthToGray = "GLibpp\src\Engine\Render\Backend\DIB\DepthToGray.h"
 $shaderTextured = "GLibpp\src\Engine\Render\Backend\Common\Shaders\ShaderTextured.h"
@@ -269,12 +269,12 @@ $mutations = @(
 
     @{ Name = "sada: usek kresli materialem predchoziho"; File = $submit; Edits = @(
         @{ Old = 'bindMaterial(material);
-                    const Culling culling(ctx, *material.vertexShader);
+                    const Culling culling(drawingState, *material.vertexShader);
                     // kdy se nesmi davkovat'
-           New = 'const Culling culling(ctx, *material.vertexShader); // kdy se nesmi davkovat' }) },
+           New = 'const Culling culling(drawingState, *material.vertexShader); // kdy se nesmi davkovat' }) },
 
     @{ Name = "sada: davkuje se i bez hloubky a dratene modely"; File = $submit; Edits = @(
-        @{ Old = 'const bool single = material.wireframe || ctx.depthbufferHandle == TARGET_INVALID || arenaCapacity == 0;'
+        @{ Old = 'const bool single = material.wireframe || drawingState.depthbufferHandle == TARGET_INVALID || arenaCapacity == 0;'
            New = 'const bool single = arenaCapacity == 0;' }) },
 
     @{ Name = "sada: plna arena zahodi zbytek davky"; File = $submit; Edits = @(
@@ -420,7 +420,7 @@ $mutations = @(
            New = 'if (!(draw.mesh == head.mesh)) break;' }) },
 
     @{ Name = "draw list: slucuje se i bez depth bufferu"; File = $submit; Edits = @(
-        @{ Old = 'if (material.wireframe || ctx.depthbufferHandle == TARGET_INVALID || batchArenaCapacity == 0)'
+        @{ Old = 'if (material.wireframe || drawingState.depthbufferHandle == TARGET_INVALID || batchArenaCapacity == 0)'
            New = 'if (material.wireframe || batchArenaCapacity == 0)' }) },
 
     @{ Name = "draw list: transformace nasobena obracene"; File = $drawCommand; Edits = @(
@@ -446,34 +446,34 @@ $mutations = @(
            New = 'c->drawMesh = { world,' }) },
 
     @{ Name = "draw list: drateny model se kresli jako plny"; File = $submit; Edits = @(
-        @{ Old = 'device.drawMesh(ctx, head.mesh, head.model, head.color, material.wireframe);'
-           New = 'device.drawMesh(ctx, head.mesh, head.model, head.color, false);' }) },
+        @{ Old = 'device.drawMesh(drawingState, head.mesh, head.model, head.color, material.wireframe);'
+           New = 'device.drawMesh(drawingState, head.mesh, head.model, head.color, false);' }) },
 
     @{ Name = "draw list: SetDepthbuffer prepise framebuffer"; File = $submit; Edits = @(
-        @{ Old = 'r.ctx.depthbufferHandle = r.checkedTarget(c.target.target, SubmitMisuse::UnknownDepthbuffer);'
-           New = 'r.ctx.framebufferHandle = r.checkedTarget(c.target.target, SubmitMisuse::UnknownDepthbuffer);' }) },
+        @{ Old = 'r.drawingState.depthbufferHandle = r.checkedTarget(c.target.target, SubmitMisuse::UnknownDepthbuffer);'
+           New = 'r.drawingState.framebufferHandle = r.checkedTarget(c.target.target, SubmitMisuse::UnknownDepthbuffer);' }) },
 
     @{ Name = "draw list: SetFramebuffer prepise depth buffer"; File = $submit; Edits = @(
-        @{ Old = 'r.ctx.framebufferHandle = r.checkedTarget(c.target.target, SubmitMisuse::UnknownFramebuffer);'
-           New = 'r.ctx.depthbufferHandle = r.checkedTarget(c.target.target, SubmitMisuse::UnknownFramebuffer);' }) },
+        @{ Old = 'r.drawingState.framebufferHandle = r.checkedTarget(c.target.target, SubmitMisuse::UnknownFramebuffer);'
+           New = 'r.drawingState.depthbufferHandle = r.checkedTarget(c.target.target, SubmitMisuse::UnknownFramebuffer);' }) },
 
     @{ Name = "material: shader se nenavaze"; File = $submit; Edits = @(
-        @{ Old = 'ctx.fragmentShader = material.shader;'
+        @{ Old = 'drawingState.fragmentShader = material.shader;'
            New = '' }) },
 
     @{ Name = "material: textura se nenavaze"; File = $submit; Edits = @(
-        @{ Old = 'ctx.texture = t;'
+        @{ Old = 'drawingState.texture = t;'
            New = '' }) },
 
     @{ Name = "material: navaze se jen pri zmene handlu"; File = $submit; Edits = @(
         @{ Old = 'bool debugTint = false;'
            New = 'bool debugTint = false; Assets::MaterialHandle lastBound{ 12345, 0 };' },
-        @{ Old = "bindMaterial(material);`n                const Culling culling(ctx, *material.vertexShader);`n`n"
-           New = 'if (!(head.material == lastBound)) { lastBound = head.material; bindMaterial(material); } const Culling culling(ctx, *material.vertexShader);' }) },
+        @{ Old = "bindMaterial(material);`n                const Culling culling(drawingState, *material.vertexShader);`n`n"
+           New = 'if (!(head.material == lastBound)) { lastBound = head.material; bindMaterial(material); } const Culling culling(drawingState, *material.vertexShader);' }) },
 
     @{ Name = "material: drat a kresleni bez hloubky material nenavazou"; File = $submit; Edits = @(
-        @{ Old = "bindMaterial(material);`n                const Culling culling(ctx, *material.vertexShader);`n`n"
-           New = 'if (!material.wireframe && ctx.depthbufferHandle != TARGET_INVALID) bindMaterial(material); const Culling culling(ctx, *material.vertexShader);' }) },
+        @{ Old = "bindMaterial(material);`n                const Culling culling(drawingState, *material.vertexShader);`n`n"
+           New = 'if (!material.wireframe && drawingState.depthbufferHandle != TARGET_INVALID) bindMaterial(material); const Culling culling(drawingState, *material.vertexShader);' }) },
 
     @{ Name = "material: teren dema se kresli Lambertem"; File = $demoGame; Edits = @(
         @{ Old = '{ FragmentShaderId::TexturedLit, terrainTexture }'
@@ -502,18 +502,18 @@ $mutations = @(
                 &DrawListReplay::execSetView,' }) },
 
     @{ Name = "draw list: Clear maze jeste starou barvou"; File = $submit; Edits = @(
-        @{ Old = 'r.ctx.clearColor = c.clear.color;
-                r.device.clear(r.ctx);'
-           New = 'r.device.clear(r.ctx);
-                r.ctx.clearColor = c.clear.color;' }) },
+        @{ Old = 'r.drawingState.clearColor = c.clear.color;
+                r.device.clear(r.drawingState);'
+           New = 'r.device.clear(r.drawingState);
+                r.drawingState.clearColor = c.clear.color;' }) },
 
     @{ Name = "draw list: zachyceni barvy bere depth buffer"; File = $submit; Edits = @(
-        @{ Old = 'const TargetHandle source = r.ctx.framebufferHandle;'
-           New = 'const TargetHandle source = r.ctx.depthbufferHandle;' }) },
+        @{ Old = 'const TargetHandle source = r.drawingState.framebufferHandle;'
+           New = 'const TargetHandle source = r.drawingState.depthbufferHandle;' }) },
 
     @{ Name = "draw list: zachyceni hloubky bere framebuffer"; File = $submit; Edits = @(
-        @{ Old = 'const TargetHandle source = r.ctx.depthbufferHandle;'
-           New = 'const TargetHandle source = r.ctx.framebufferHandle;' }) },
+        @{ Old = 'const TargetHandle source = r.drawingState.depthbufferHandle;'
+           New = 'const TargetHandle source = r.drawingState.framebufferHandle;' }) },
 
     @{ Name = "draw list: zachyceni nedorovna rozmer obrazu textury"; File = $submit; Edits = @(
         @{ Old = 'if (current.width == width && current.height == height) return destination;'
@@ -819,11 +819,11 @@ $mutations = @(
            New = '* area.height' }) },
 
     @{ Name = "zarizeni: osy ignoruji posun viewportu"; File = $projectAxes; Edits = @(
-        @{ Old = 'const ScreenArea area = screenArea(ctx.getViewport());'
-           New = 'ScreenArea area = screenArea(ctx.getViewport()); area.x = area.y = 0.0f;' }) },
+        @{ Old = 'const ScreenArea area = screenArea(drawingState.getViewport());'
+           New = 'ScreenArea area = screenArea(drawingState.getViewport()); area.x = area.y = 0.0f;' }) },
 
     @{ Name = "zarizeni: normala jen z modelove matice, bez view"; File = $geometryDib; Edits = @(
-        @{ Old = 'const Mtx4 mv = ctx.getModelView(transform);'
+        @{ Old = 'const Mtx4 mv = drawingState.getModelView(transform);'
            New = 'const Mtx4 mv = transform;' }) },
 
     # near rovina podle konvence D3D (z >= 0) misto GL (z >= -w): rez se posune dal od kamery
@@ -891,11 +891,11 @@ $mutations = @(
         @{ Old = 'if (on == frameStatsOn) return;'
            New = '' }) },
     @{ Name = "backend: koncept nechce drawMesh"; File = $renderBackend; Edits = @(
-        @{ Old = '            { b.drawMesh(ctx, mesh, transform, color, flag) } -> std::same_as<void>;'
+        @{ Old = '            { b.drawMesh(drawingState, mesh, transform, color, flag) } -> std::same_as<void>;'
            New = '' }) },
     @{ Name = "backend: koncept dovoli hazejici clear"; File = $renderBackend; Edits = @(
-        @{ Old = '{ b.clear(ctx) } noexcept'
-           New = '{ b.clear(ctx) }' }) },
+        @{ Old = '{ b.clear(drawingState) } noexcept'
+           New = '{ b.clear(drawingState) }' }) },
     @{ Name = "backend: koncept nehlida textureEvict"; File = $renderBackend; Edits = @(
         @{ Old = '            { b.textureEvict(texture, retired) } noexcept -> std::same_as<void>;'
            New = '' }) },
@@ -913,12 +913,12 @@ $mutations = @(
            New = 'PreparedTexture&&, PreparedTexture*) { return true; }' }) },
 
     @{ Name = "backend: vyslovna CUDA bez CUDA tise prejde na DIB"; File = $backendChoice; Edits = @(
-        @{ Old = 'return { false, Backend::CUDA, false, "pozadovany backend CUDA nejde spustit: " + cudaMissing };'
-           New = 'return { true, Backend::DIB, false, "nahradni DIB" };' }) },
+        @{ Old = 'return { false, BackendKind::CUDA, false, "pozadovany backend CUDA nejde spustit: " + cudaMissing };'
+           New = 'return { true, BackendKind::DIB, false, "nahradni DIB" };' }) },
 
     @{ Name = "backend: auto se neoznaci jako automaticky"; File = $backendChoice; Edits = @(
-        @{ Old = 'return { true, Backend::DIB, true, "auto: DIB, protoze " + cudaMissing };'
-           New = 'return { true, Backend::DIB, false, "auto: DIB, protoze " + cudaMissing };' }) },
+        @{ Old = 'return { true, BackendKind::DIB, true, "auto: DIB, protoze " + cudaMissing };'
+           New = 'return { true, BackendKind::DIB, false, "auto: DIB, protoze " + cudaMissing };' }) },
 
     @{ Name = "backend: CUDA bez zarizeni se povazuje za dostupnou"; File = $backendChoice; Edits = @(
         @{ Old = 'const bool cudaUsable = available.cudaCompiled && available.cudaDevice;'
@@ -929,7 +929,7 @@ $mutations = @(
            New = '' }) },
 
     @{ Name = "backend: auto vybere DIB, i kdyz je CUDA dostupna"; File = $backendChoice; Edits = @(
-        @{ Old = 'if (cudaUsable) return { true, Backend::CUDA, true, "auto: CUDA je prelozena i dostupna" };'
+        @{ Old = 'if (cudaUsable) return { true, BackendKind::CUDA, true, "auto: CUDA je prelozena i dostupna" };'
            New = '' }) },
 
     @{ Name = "backend: neplatna hodnota v ini tise plati jako auto"; File = $appConfig; Edits = @(
@@ -1011,8 +1011,8 @@ $mutations = @(
            New = 'std::memcpy(src->framebuffer, dst->framebuffer, src->pixelCount() * sizeof(uint32_t));' }) },
 
     @{ Name = "zarizeni: davka kresli vsechny instance na miste prvni"; File = $backendDefaults; Edits = @(
-        @{ Old = 'ctx, h, items[i].transform, items[i].color, wired);'
-           New = 'ctx, h, items[0].transform, items[i].color, wired);' }) },
+        @{ Old = 'drawingState, h, items[i].transform, items[i].color, wired);'
+           New = 'drawingState, h, items[0].transform, items[i].color, wired);' }) },
 
     @{ Name = "mailbox: consume schranku nevyprazdni"; File = $mailbox; Edits = @(
         @{ Old = 'uint64_t bits = slot.exchange(0, std::memory_order_acquire);'
@@ -1098,8 +1098,8 @@ $mutations = @(
            New = 'device.targetResize(framebufferHandle, width, height)' }) },
 
     @{ Name = "snimek: bez stavu se nic nenakresli"; File = $framePipeline; Edits = @(
-        @{ Old = 'auto ctx = device.createContext();'
-           New = 'if (history.size() == 0) return info; auto ctx = device.createContext();' }) },
+        @{ Old = 'auto drawingState = device.createDrawingState();'
+           New = 'if (history.size() == 0) return info; auto drawingState = device.createDrawingState();' }) },
 
     @{ Name = "snimek: krok hlasi orezanou alfu"; File = $framePipeline; Edits = @(
         @{ Old = 'info.alphaRaw = pick.alphaRaw;'
@@ -1438,9 +1438,9 @@ $mutations = @(
         GLApi api;
         GeometryPipelineGL geometry;
         TriangleCounterGL counter;
-        TargetRegistry<DeviceTargetGL> targets;'
+        TargetRegistry<RenderTargetGL> targets;'
            New = '        GLApi api;
-        TargetRegistry<DeviceTargetGL> targets;
+        TargetRegistry<RenderTargetGL> targets;
         GlContext context;
         GeometryPipelineGL geometry;
         TriangleCounterGL counter;' }) },
@@ -1781,8 +1781,8 @@ $mutations = @(
                     api.UseProgram(meshProgram);'
            New = '                    counter->count(mesh.indexCount, part);' }) },
     @{ Name = "opengl: statistika bez uniforem"; File = $geometryGl; Edits = @(
-        @{ Old = 'if (counter) counter->begin(*ctx.vertexShader, u[0]);'
-           New = '{ const float none[kMeshUniformCountGL * 4] = {}; if (counter) counter->begin(*ctx.vertexShader, none); }' }) },
+        @{ Old = 'if (counter) counter->begin(*drawingState.vertexShader, u[0]);'
+           New = '{ const float none[kMeshUniformCountGL * 4] = {}; if (counter) counter->begin(*drawingState.vertexShader, none); }' }) },
     @{ Name = "opengl: statistika cte bez bariery"; File = $counterGl; Edits = @(
         @{ Old = '            uint32_t drawn = 0;
             api.Barrier(gl::kBufferUpdateBarrierBit);'
@@ -1795,8 +1795,8 @@ $mutations = @(
 '
            New = '' }) },
     @{ Name = "opengl: vyslovne OpenGL pusti DIB"; File = $backendChoice; Edits = @(
-        @{ Old = 'return { true, Backend::OpenGL, false, "pozadovano OpenGL" };'
-           New = 'return { true, Backend::DIB, false, "pozadovano OpenGL" };' }) },
+        @{ Old = 'return { true, BackendKind::OpenGL, false, "pozadovano OpenGL" };'
+           New = 'return { true, BackendKind::DIB, false, "pozadovano OpenGL" };' }) },
     @{ Name = "opengl: volba se neulozi do ini"; File = $appConfig; Edits = @(
         @{ Old = 'case GLibpp::Host::BackendRequest::OpenGL: return "opengl";'
            New = '' }) },
@@ -2056,17 +2056,17 @@ $mutations = @(
         @{ Old = '(1.0f - k) / (2.0f * radius)'
            New = '(1.0f + k) / (2.0f * radius)' }) },
     @{ Name = "zakriveni: prehrani command ignoruje"; File = $submit; Edits = @(
-        @{ Old = 'r.ctx.setVertexParams(c.vertexParams.shader, c.vertexParams.data);'
+        @{ Old = 'r.drawingState.setVertexParams(c.vertexParams.shader, c.vertexParams.data);'
            New = '' }) },
     @{ Name = "zakriveni: vertex shader materialu se nenastavi"; File = $submit; Edits = @(
-        @{ Old = 'ctx.vertexShader = material.vertexShader;'
+        @{ Old = 'drawingState.vertexShader = material.vertexShader;'
            New = '' }) },
     @{ Name = "zakriveni: odrezani o poklesu nevi"; File = $submit; Edits = @(
         @{ Old = 'rule(!shader.moves ? Rule::Plain :'
            New = 'rule(shader.moves ? Rule::Plain :' }) },
     @{ Name = "zakriveni: bunky sady o poklesu nevedi"; File = $submit; Edits = @(
-        @{ Old = 'const Culling cells(ctx, *shader);'
-           New = 'const Culling cells(ctx, Assets::kVertexProgram<Assets::VertexTransform>); (void)shader;' }) },
+        @{ Old = 'const Culling cells(drawingState, *shader);'
+           New = 'const Culling cells(drawingState, Assets::kVertexProgram<Assets::VertexTransform>); (void)shader;' }) },
     @{ Name = "zakriveni: odrezani neodreze nic"; File = $submit; Edits = @(
         @{ Old = 'return Geometry::boundsOutsideClip(viewProjection * model, view * model, bounds, sweep());'
            New = 'return false;' }) },
@@ -2080,9 +2080,9 @@ $mutations = @(
         @{ Old = 'if (d > most) most = d;'
            New = 'if (i == 0) most = d;' }) },
     @{ Name = "zakriveni: objekty sady se rezou bez poklesu"; File = $submit; Edits = @(
-        @{ Old = 'const Culling culling(ctx, *material.vertexShader);
+        @{ Old = 'const Culling culling(drawingState, *material.vertexShader);
                     // kdy'
-           New = 'const Culling culling(ctx, Assets::kVertexProgram<Assets::VertexTransform>);
+           New = 'const Culling culling(drawingState, Assets::kVertexProgram<Assets::VertexTransform>);
                     // kdy' }) },
     @{ Name = "normaly: rohy trojuhelniku prohozene"; File = $geometryDib; Edits = @(
         @{ Old = 'out.viewNormals[3 * corner[k / 3] + k % 3]'
@@ -2099,7 +2099,7 @@ $mutations = @(
     @{ Name = "vertex shader: posledni usek vrcholu se nespocita"; File = $geometryDib; Edits = @(
         @{ Old = '(std::min)(kChunk, mesh.vertexCount - vi)'
            New = '(mesh.vertexCount - vi < kChunk && vi ? size_t(0) : (std::min)(kChunk, mesh.vertexCount - vi))' }) },
-    @{ Name = "parametry shaderu: dostane je i jiny shader"; File = $deviceContext; Edits = @(
+    @{ Name = "parametry shaderu: dostane je i jiny shader"; File = $drawingState; Edits = @(
         @{ Old = '&shader == vertexParamsOf ? vertexParams : nullptr'
            New = 'vertexParamsOf ? vertexParams : nullptr' }) },
     @{ Name = "parametry shaderu: prepare dostane vychozi"; File = $vertexProgram; Edits = @(
@@ -2112,7 +2112,7 @@ $mutations = @(
         @{ Old = 'visible[c] = visible[c] || !cells'
            New = 'visible[c] = !cells' }) },
     @{ Name = "mlha: pokles zeme se z prikazu ztrati"; File = $submit; Edits = @(
-        @{ Old = 'r.ctx.fogGroundBend = c.fog.groundBend;'
+        @{ Old = 'r.drawingState.fogGroundBend = c.fog.groundBend;'
            New = '' }) },
     @{ Name = "nahrani: vertex shadery se neohlasi"; File = $framePipeline; Edits = @(
         @{ Old = 'resources.materialForEach([&](const Assets::Material& m) { device.vertexShaderRegister(*m.vertexShader); });'
@@ -2157,19 +2157,19 @@ $mutations = @(
     @{ Name = "mlha: vyska se zakrivenim od roviny"; File = $fog; Edits = @(
         @{ Old = 'rise += fog.groundBend * (w * w * ray2 - rise * rise);'
            New = '' }) },
-    @{ Name = "mlha: pokles zeme se nepreda"; File = $deviceContext; Edits = @(
+    @{ Name = "mlha: pokles zeme se nepreda"; File = $drawingState; Edits = @(
         @{ Old = 'f.groundBend = fogGroundBend;'
            New = '' }) },
-    @{ Name = "mlha: nebere posun viewportu"; File = $deviceContext; Edits = @(
+    @{ Name = "mlha: nebere posun viewportu"; File = $drawingState; Edits = @(
         @{ Old = '(0.5f - float(viewport.x)) * dx'
            New = '0.5f * dx' }) },
-    @{ Name = "mlha: nebere posunuty stred projekce"; File = $deviceContext; Edits = @(
+    @{ Name = "mlha: nebere posunuty stred projekce"; File = $drawingState; Edits = @(
         @{ Old = ' + projection.at(1, 2)) /'
            New = ') /' }) },
-    @{ Name = "mlha: vyska kamery bez pohledu"; File = $deviceContext; Edits = @(
+    @{ Name = "mlha: vyska kamery bez pohledu"; File = $drawingState; Edits = @(
         @{ Old = 'f.cameraLevel = (cameraHeight - fogBase)'
            New = 'f.cameraLevel = (0.0f - fogBase)' }) },
-    @{ Name = "mlha: smer nahoru z radku misto sloupce"; File = $deviceContext; Edits = @(
+    @{ Name = "mlha: smer nahoru z radku misto sloupce"; File = $drawingState; Edits = @(
         @{ Old = 'upZ = view.at(2, 1);'
            New = 'upZ = view.at(1, 2);' }) },
     @{ Name = "mlha: prepise alfu povrchu"; File = $fogged; Edits = @(
@@ -2179,8 +2179,8 @@ $mutations = @(
         @{ Old = 'lerpARGB(surface, uni.fog.color, weight)'
            New = 'lerpARGB(uni.fog.color, surface, weight)' }) },
     @{ Name = "mlha: shader s mlhou se nevybere"; File = $geometryDib; Edits = @(
-        @{ Old = 'RasterizerDIB::fragmentFunction(ctx.fragmentShader, fogEnabled(uniforms.fog))'
-           New = 'RasterizerDIB::fragmentFunction(ctx.fragmentShader)' }) },
+        @{ Old = 'RasterizerDIB::fragmentFunction(drawingState.fragmentShader, fogEnabled(uniforms.fog))'
+           New = 'RasterizerDIB::fragmentFunction(drawingState.fragmentShader)' }) },
     @{ Name = "mlha: neplatna hustota projde"; File = $drawCommand; Edits = @(
         @{ Old = 'const bool valid = density > 0.0f && std::isfinite(density);'
            New = 'const bool valid = true;' }) },
@@ -2188,7 +2188,7 @@ $mutations = @(
         @{ Old = 'const bool valid = falloff > 0.0f && std::isfinite(falloff) && std::isfinite(base) && std::isfinite(groundBend);'
            New = 'const bool valid = true;' }) },
     @{ Name = "mlha: prehrani zapomene falloff"; File = $submit; Edits = @(
-        @{ Old = 'r.ctx.fogFalloff = c.fog.falloff;'
+        @{ Old = 'r.drawingState.fogFalloff = c.fog.falloff;'
            New = '' }) },
     @{ Name = "mlha: demo ma jinou barvu mlhy nez pozadi"; File = $demoGame; Edits = @(
         @{ Old = 'out.setFog(Color::Grayscale(clearGray), fogDensity);'
@@ -2196,10 +2196,10 @@ $mutations = @(
     @{ Name = "mlha: obal se vola i bez mlhy"; File = $fog; Edits = @(
         @{ Old = 'return fog.density > 0.0f;'
            New = 'return true;' }) },
-    @{ Name = "mlha: naklon kamery do strany nema vliv na vysku"; File = $deviceContext; Edits = @(
+    @{ Name = "mlha: naklon kamery do strany nema vliv na vysku"; File = $drawingState; Edits = @(
         @{ Old = 'f.riseDX = upX * f.rayDX;'
            New = 'f.riseDX = 0.0f;' }) },
-    @{ Name = "mlha: vyska kamery bez naklonu do strany"; File = $deviceContext; Edits = @(
+    @{ Name = "mlha: vyska kamery bez naklonu do strany"; File = $drawingState; Edits = @(
         @{ Old = '-(upX * view.at(0, 3) + '
            New = '-(' }) },
     @{ Name = "mlha: skoro stejne vysky jen podle kamery"; File = $fog; Edits = @(
@@ -2213,30 +2213,30 @@ $mutations = @(
            New = '' }) },
     # svetlo ve svete (SetLight, Funkce-17)
     @{ Name = "svetlo: prehrani SetLight ignoruje"; File = $submit; Edits = @(
-        @{ Old = 'r.ctx.lightY = c.light.y;'
+        @{ Old = 'r.drawingState.lightY = c.light.y;'
            New = '' }) },
 
     @{ Name = "svetlo: draw list prohodi slozky smeru"; File = $drawCommand; Edits = @(
         @{ Old = 'c->light = { towardLight.x, towardLight.y, towardLight.z, ambient };'
            New = 'c->light = { towardLight.x, towardLight.z, towardLight.y, ambient };' }) },
 
-    @{ Name = "svetlo: smer se neotoci do view space"; File = $deviceContext; Edits = @(
+    @{ Name = "svetlo: smer se neotoci do view space"; File = $drawingState; Edits = @(
         @{ Old = 'const Vec4 v = view * Vec4(lightX, lightY, lightZ, 0.0f);'
            New = 'const Vec4 v = Vec4(lightX, lightY, lightZ, 0.0f);' }) },
 
-    @{ Name = "svetlo: posun kamery meni smer svetla"; File = $deviceContext; Edits = @(
+    @{ Name = "svetlo: posun kamery meni smer svetla"; File = $drawingState; Edits = @(
         @{ Old = 'const Vec4 v = view * Vec4(lightX, lightY, lightZ, 0.0f);'
            New = 'const Vec4 v = view * Vec4(lightX, lightY, lightZ, 1.0f);' }) },
 
-    @{ Name = "svetlo: smer se nenormalizuje"; File = $deviceContext; Edits = @(
+    @{ Name = "svetlo: smer se nenormalizuje"; File = $drawingState; Edits = @(
         @{ Old = 'const float inv = 1.0f / std::sqrt(sx * sx + sy * sy + sz * sz);'
            New = 'const float inv = 1.0f;' }) },
 
-    @{ Name = "svetlo: NaN projde do shaderu"; File = $deviceContext; Edits = @(
+    @{ Name = "svetlo: NaN projde do shaderu"; File = $drawingState; Edits = @(
         @{ Old = 'if (!(std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z))) return;'
            New = '' }) },
 
-    @{ Name = "svetlo: dlouhy vektor se pred kvadratem neskaluje"; File = $deviceContext; Edits = @(
+    @{ Name = "svetlo: dlouhy vektor se pred kvadratem neskaluje"; File = $drawingState; Edits = @(
         @{ Old = 'const float sx = v.x / m, sy = v.y / m, sz = v.z / m;'
            New = 'const float sx = v.x, sy = v.y, sz = v.z;' }) },
 
@@ -2249,7 +2249,7 @@ $mutations = @(
            New = 'float dotNL = 0.0f * uni.lightX' }) },
 
     @{ Name = "svetlo: DIB svetlo do uniformu nepreda"; File = $geometryDib; Edits = @(
-        @{ Old = 'ctx.lightDirectionView(uniforms.lightX, uniforms.lightY, uniforms.lightZ);'
+        @{ Old = 'drawingState.lightDirectionView(uniforms.lightX, uniforms.lightY, uniforms.lightZ);'
            New = '' }) },
 
     @{ Name = "svetlo: vychozi uniform nesviti od kamery"; File = $fragmentShader; Edits = @(
@@ -2479,8 +2479,8 @@ $mutations = @(
            New = 'if (c.w != 0.0f && c.z / c.w > 1.0f) ++outside[5];' }) },
 
     @{ Name = "odrezani: pohled se bere jednou pro cely seznam"; File = $submit; Edits = @(
-        @{ Old = "const Culling culling(ctx, *material.vertexShader);`n`n"
-           New = "static const Culling culling(ctx, *material.vertexShader);`n`n" }) },
+        @{ Old = "const Culling culling(drawingState, *material.vertexShader);`n`n"
+           New = "static const Culling culling(drawingState, *material.vertexShader);`n`n" }) },
 
     @{ Name = "odrezani: staci jeden roh mimo"; File = $bounds; Edits = @(
         @{ Old = 'for (int n : outside) if (n == 8) return true;'
@@ -2502,16 +2502,16 @@ $mutations = @(
         @{ Old = 'static_cast<int>(in.appName.size()), in.appName.data(), in.appName.empty() ? "" : " \u00b7 ",'
            New = '0, "", "",' }) },
 
-    @{ Name = "ambient: SetLight ho do kontextu neprenese"; File = $submit; Edits = @(
-        @{ Old = 'r.ctx.lightAmbient = a >= 0.0f ? (a <= 1.0f ? a : 1.0f) : 0.0f;'
+    @{ Name = "ambient: SetLight ho do stavu kresleni neprenese"; File = $submit; Edits = @(
+        @{ Old = 'r.drawingState.lightAmbient = a >= 0.0f ? (a <= 1.0f ? a : 1.0f) : 0.0f;'
            New = '' }) },
 
     @{ Name = "ambient: neoreze se"; File = $submit; Edits = @(
-        @{ Old = 'r.ctx.lightAmbient = a >= 0.0f ? (a <= 1.0f ? a : 1.0f) : 0.0f;'
-           New = 'r.ctx.lightAmbient = a;' }) },
+        @{ Old = 'r.drawingState.lightAmbient = a >= 0.0f ? (a <= 1.0f ? a : 1.0f) : 0.0f;'
+           New = 'r.drawingState.lightAmbient = a;' }) },
 
     @{ Name = "ambient: DIB ho do uniformu nepreda"; File = $geometryDib; Edits = @(
-        @{ Old = 'uniforms.ambient = ctx.lightAmbient;'
+        @{ Old = 'uniforms.ambient = drawingState.lightAmbient;'
            New = '' }) },
 
     @{ Name = "ambient: TexturedLit bere pevnou konstantu"; File = $shaderTexturedLit; Edits = @(
@@ -3420,8 +3420,8 @@ $mutations = @(
         @{ Old = 'if (texture == Assets::TEXTURE_HANDLE_INVALID) return TARGET_INVALID;'
            New = '' }) },
     @{ Name = "kontrakt: neznamy depth buffer se hlasi jako framebuffer"; File = $submit; Edits = @(
-        @{ Old = 'r.ctx.depthbufferHandle = r.checkedTarget(c.target.target, SubmitMisuse::UnknownDepthbuffer);'
-           New = 'r.ctx.depthbufferHandle = r.checkedTarget(c.target.target, SubmitMisuse::UnknownFramebuffer);' }) },
+        @{ Old = 'r.drawingState.depthbufferHandle = r.checkedTarget(c.target.target, SubmitMisuse::UnknownDepthbuffer);'
+           New = 'r.drawingState.depthbufferHandle = r.checkedTarget(c.target.target, SubmitMisuse::UnknownFramebuffer);' }) },
     @{ Name = "kontrakt: material se shaderem mimo vycet projde"; File = $resourceManager; Edits = @(
         @{ Old = 'static_cast<uint32_t>(material.shader) < static_cast<uint32_t>(FragmentShaderId::Count)'
            New = 'true' }) },
@@ -3438,9 +3438,9 @@ $mutations = @(
         @{ Old = 'previous(detail::contractAssertsEnabled.exchange(false))'
            New = 'previous((detail::contractAssertsEnabled.store(false), true))' }) },
     @{ Name = "kontrakt: snimek nedrzi hlaseni pres snimky"; File = $framePipeline; Edits = @(
-        @{ Old = '            Render::submitDrawList(device, ctx, drawList.begin(), drawList.end(),'
+        @{ Old = '            Render::submitDrawList(device, drawingState, drawList.begin(), drawList.end(),'
            New = '            submitState = {};
-            Render::submitDrawList(device, ctx, drawList.begin(), drawList.end(),' }) },
+            Render::submitDrawList(device, drawingState, drawList.begin(), drawList.end(),' }) },
     @{ Name = "kontrakt: registrace meshe po freeze projde"; File = $resourceManager; Edits = @(
         @{ Old = 'if (rejected(isFrozen(), Misuse::AfterFreeze, "meshRegister")) return MESH_HANDLE_INVALID;'
            New = '' }) },
@@ -3545,13 +3545,13 @@ $mutations = @(
         @{ Old = 'catch (...) { reportRuntimeFailure(drawFailing, "drawMeshBatch", "neznama vyjimka"); }'
            New = '' }) },
     @{ Name = "selhani: uspesne drawMesh neukonci radu selhani"; File = $renderDevice; Edits = @(
-        @{ Old = '                backend.drawMesh(ctx, h, transform, color, wiredFlag);
+        @{ Old = '                backend.drawMesh(drawingState, h, transform, color, wiredFlag);
                 if (drawFailing) [[unlikely]] drawFailing = false;   // bezna cesta jen cte, nezapisuje'
-           New = '                backend.drawMesh(ctx, h, transform, color, wiredFlag);' }) },
+           New = '                backend.drawMesh(drawingState, h, transform, color, wiredFlag);' }) },
     @{ Name = "selhani: uspesna davka neukonci radu selhani"; File = $renderDevice; Edits = @(
-        @{ Old = '                backend.drawMeshBatch(ctx, h, items, count, wiredFlag);
+        @{ Old = '                backend.drawMeshBatch(drawingState, h, items, count, wiredFlag);
                 if (drawFailing) [[unlikely]] drawFailing = false;'
-           New = '                backend.drawMeshBatch(ctx, h, items, count, wiredFlag);' }) },
+           New = '                backend.drawMeshBatch(drawingState, h, items, count, wiredFlag);' }) },
     @{ Name = "selhani: snimek nevrati povedeny target na rozmer nepovedeneho"; File = $framePipeline; Edits = @(
         @{ Old = 'device.targetResize(colorOk ? framebufferHandle : depthbufferHandle, oldWidth, oldHeight);'
            New = '' }) },

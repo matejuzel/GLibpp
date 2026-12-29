@@ -3,7 +3,7 @@
 #include "BackendDefaults.h"
 #include "Color.h"
 #include "DepthToGray.h"
-#include "DeviceTargetDIB.h"
+#include "RenderTargetDIB.h"
 #include "GeometryPipelineDIB.h"
 #include "ResidencyDIB.h"
 
@@ -25,7 +25,7 @@ namespace GLibpp::Render {
     {
     public:
 
-        using Target = DeviceTargetDIB;
+        using Target = RenderTargetDIB;
 
         // do titulku okna; musi souhlasit s Host::backendName
         static constexpr const char* kBackendName = "DIB";
@@ -98,15 +98,15 @@ namespace GLibpp::Render {
 
         // Bez noexcept: geometry si nechava zalozni rust pracovnich poli
         // (jinak je pripravi meshRegister) - vyjimku chyti RenderDevice::drawMesh / drawMeshBatch.
-        void drawMesh(const Context& ctx, Assets::MeshHandle h, const Mtx4& transform, const Core::Color& color, bool wiredFlag)
+        void drawMesh(const DrawingState& drawingState, Assets::MeshHandle h, const Mtx4& transform, const Core::Color& color, bool wiredFlag)
         {
             MeshView mesh;
             if (!residency.meshView(h, mesh)) return;
-            Target* target = colorTarget(ctx.framebufferHandle);
+            Target* target = colorTarget(drawingState.framebufferHandle);
             if (!target) return;
 
-            const auto counts = geometry.drawMesh(ctx, *target, depthTargetFor(*target, ctx.depthbufferHandle),
-                                                  mesh, residency.textureView(ctx.texture), transform, color, wiredFlag);
+            const auto counts = geometry.drawMesh(drawingState, *target, depthTargetFor(*target, drawingState.depthbufferHandle),
+                                                  mesh, residency.textureView(drawingState.texture), transform, color, wiredFlag);
             if (frameStatsOn)
             {
                 frameStats.trianglesSubmitted += counts.submitted;
@@ -114,24 +114,24 @@ namespace GLibpp::Render {
             }
         }
 
-        void drawAxis(const Context& ctx, const Mtx4& transform)
+        void drawAxis(const DrawingState& drawingState, const Mtx4& transform)
         {
-            if (Target* target = colorTarget(ctx.framebufferHandle)) geometry.drawAxis(ctx, *target, transform);
+            if (Target* target = colorTarget(drawingState.framebufferHandle)) geometry.drawAxis(drawingState, *target, transform);
         }
 
-        void clear(const Context& ctx) noexcept
+        void clear(const DrawingState& drawingState) noexcept
         {
             // Hloubka (kdyz je navazana) jede pres tentyz SIMD fill jako barva:
             // je to jen vypln 32bitovym vzorem, takze se posila bitova
             // reprezentace floatu. V Debugu je to podstatne - std::fill_n nad pul
             // milionem floatu je tam skalarni smycka a stalo to ~10 FPS na 1% Low.
-            Target* depth = residency.target(ctx.depthbufferHandle);
+            Target* depth = residency.target(drawingState.depthbufferHandle);
             if (depth && depth->isDepthUsable())
                 clearFill(reinterpret_cast<uint32_t*>(depth->depthbuffer.data()),
                     depth->depthbuffer.size(), std::bit_cast<uint32_t>(kDepthFar));
 
-            if (Target* color = colorTarget(ctx.framebufferHandle))
-                clearFill(color->framebuffer, color->pixelCount(), ctx.clearColor.toRGBA());
+            if (Target* color = colorTarget(drawingState.framebufferHandle))
+                clearFill(color->framebuffer, color->pixelCount(), drawingState.clearColor.toRGBA());
         }
 
         // kresli se synchronne, obraz snimku je hned hotovy
@@ -191,12 +191,12 @@ namespace GLibpp::Render {
             convertDepthToGray(src->depthbuffer.data(), dst->framebuffer, src->pixelCount());
         }
 
-        void drawMeshBatch(const Context& ctx, Assets::MeshHandle h, const MeshDrawItem* items, uint32_t count, bool wiredFlag)
+        void drawMeshBatch(const DrawingState& drawingState, Assets::MeshHandle h, const MeshDrawItem* items, uint32_t count, bool wiredFlag)
         {
-            drawMeshesOneByOne(*this, ctx, h, items, count, wiredFlag);
+            drawMeshesOneByOne(*this, drawingState, h, items, count, wiredFlag);
         }
 
-        Context createContext() noexcept { return Context{}; }
+        DrawingState createDrawingState() noexcept { return DrawingState{}; }
 
         FrameStats frameStatsTake() noexcept
         {

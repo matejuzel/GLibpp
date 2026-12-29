@@ -20,7 +20,7 @@
 
 #include <cstdint>
 #include "Viewport.h"
-#include "DeviceContext.h"
+#include "DrawingState.h"
 #include "DrawCommand.h"
 #include "DrawListSubmit.h"
 #include "MeshFactory.h"
@@ -89,7 +89,6 @@ namespace {
         // stejne typy jako u skutecnych zarizeni (RenderDevice)
         using TargetHandle = Render::TargetHandle;
         static constexpr TargetHandle TARGET_INVALID = Render::TARGET_INVALID;
-        using Context = Render::DeviceContext;
 
         // textury, ktere maji v zarizeni obsah (streamovana mista; bezne
         // textury test neresi - prehravani se na ne nepta)
@@ -206,56 +205,56 @@ namespace {
         void targetCopyColor(TargetHandle source, TargetHandle destination) { copy(Call::Type::CopyColor, source, destination); }
         void targetCopyDepthGray(TargetHandle source, TargetHandle destination) { copy(Call::Type::CopyDepthGray, source, destination); }
 
-        static State snapshot(const Context& ctx)
+        static State snapshot(const Render::DrawingState& drawingState)
         {
             State s;
-            s.shader = ctx.fragmentShader;
-            s.texture = ctx.texture;
-            s.framebuffer = ctx.framebufferHandle;
-            s.depthbuffer = ctx.depthbufferHandle;
-            s.viewport = ctx.getViewport();
-            s.viewProjection = ctx.getViewProjection();
-            s.clearColor = ctx.clearColor;
-            s.light[0] = ctx.lightX; s.light[1] = ctx.lightY; s.light[2] = ctx.lightZ;
-            s.textureTint = ctx.textureTint;
-            s.ambient = ctx.lightAmbient;
-            s.bend = ctx.vertexBlock(Assets::kVertexProgram<VertexEarthCurvature>).data[0];
-            s.fog[0] = ctx.fogColor.r; s.fog[1] = ctx.fogDensity; s.fog[2] = ctx.fogBase; s.fog[3] = ctx.fogFalloff; s.fog[4] = ctx.fogGroundBend;
-            s.vertexShader = ctx.vertexShader;
+            s.shader = drawingState.fragmentShader;
+            s.texture = drawingState.texture;
+            s.framebuffer = drawingState.framebufferHandle;
+            s.depthbuffer = drawingState.depthbufferHandle;
+            s.viewport = drawingState.getViewport();
+            s.viewProjection = drawingState.getViewProjection();
+            s.clearColor = drawingState.clearColor;
+            s.light[0] = drawingState.lightX; s.light[1] = drawingState.lightY; s.light[2] = drawingState.lightZ;
+            s.textureTint = drawingState.textureTint;
+            s.ambient = drawingState.lightAmbient;
+            s.bend = drawingState.vertexBlock(Assets::kVertexProgram<VertexEarthCurvature>).data[0];
+            s.fog[0] = drawingState.fogColor.r; s.fog[1] = drawingState.fogDensity; s.fog[2] = drawingState.fogBase; s.fog[3] = drawingState.fogFalloff; s.fog[4] = drawingState.fogGroundBend;
+            s.vertexShader = drawingState.vertexShader;
             return s;
         }
 
-        void drawMesh(const Context& ctx, MeshHandle h, const Mtx4& transform, const Color& color, bool wired)
+        void drawMesh(const Render::DrawingState& drawingState, MeshHandle h, const Mtx4& transform, const Color& color, bool wired)
         {
             Call c;
             c.type = Call::Type::Mesh; c.mesh = h; c.wired = wired;
             c.items.push_back(MeshDrawItem{ transform, color });
-            c.state = snapshot(ctx);
+            c.state = snapshot(drawingState);
             calls.push_back(c);
         }
 
-        void drawMeshBatch(const Context& ctx, MeshHandle h, const MeshDrawItem* items, uint32_t count, bool wired)
+        void drawMeshBatch(const Render::DrawingState& drawingState, MeshHandle h, const MeshDrawItem* items, uint32_t count, bool wired)
         {
             Call c;
             c.type = Call::Type::Mesh; c.mesh = h; c.wired = wired;
             c.items.assign(items, items + count);
-            c.state = snapshot(ctx);
+            c.state = snapshot(drawingState);
             calls.push_back(c);
         }
 
-        void drawAxis(const Context& ctx, const Mtx4& world)
+        void drawAxis(const Render::DrawingState& drawingState, const Mtx4& world)
         {
             Call c;
             c.type = Call::Type::Axis; c.axisWorld = world;
-            c.state = snapshot(ctx);
+            c.state = snapshot(drawingState);
             calls.push_back(c);
         }
 
-        void clear(const Context& ctx)
+        void clear(const Render::DrawingState& drawingState)
         {
             Call c;
             c.type = Call::Type::Clear;
-            c.state = snapshot(ctx);
+            c.state = snapshot(drawingState);
             calls.push_back(c);
         }
     };
@@ -460,8 +459,8 @@ namespace {
 
         explicit Script(const World& world) : world(world)
         {
-            // vychozi stav cisteho kontextu, se kterym se scenar prehrava
-            state = FakeDevice::snapshot(FakeDevice::Context{});
+            // vychozi stav kresleni, se kterym se scenar prehrava
+            state = FakeDevice::snapshot(Render::DrawingState{});
             sizes.assign(std::begin(kInitialSizes), std::end(kInitialSizes));
         }
 
@@ -713,8 +712,8 @@ namespace {
         Played p;
         setupImages(world, p.device);
         p.device.resizeFails = script.resizeFails;
-        FakeDevice::Context ctx;
-        Render::submitDrawList(p.device, ctx, script.list.begin(), script.list.end(),
+        Render::DrawingState drawingState;
+        Render::submitDrawList(p.device, drawingState, script.list.begin(), script.list.end(),
                                world.res, arena.data(), arenaCapacity, p.reports);
 
         p.problem = compare(script.events, p.device);
@@ -915,10 +914,10 @@ namespace {
             next.drawMesh(Mtx4::Identity(), w.aTex[0]);
             FakeDevice device;
             Render::SubmitState state;
-            FakeDevice::Context ctx;
+            Render::DrawingState drawingState;
             MeshDrawItem arena[4];
             for (const Render::DrawList* l : { &on, &next })
-                Render::submitDrawList(device, ctx, l->begin(), l->end(), w.res, arena, std::size(arena), state);
+                Render::submitDrawList(device, drawingState, l->begin(), l->end(), w.res, arena, std::size(arena), state);
             check(device.calls.size() == 2 && device.calls[0].state.textureTint == kStaticTint
                   && device.calls[1].state.textureTint == 0xFFFFFFFFu,
                 "ladici odstin: dalsi snimek zacina bez nej, i kdyz ho predchozi nevypnul");
@@ -1109,8 +1108,8 @@ namespace {
             setupImages(w, device);
             MeshDrawItem arena[Script::kCapacity];
             for (int frame = 0; frame < 3; ++frame) {
-                FakeDevice::Context ctx;
-                Render::submitDrawList(device, ctx, s.list.begin(), s.list.end(), w.res, arena, std::size(arena), reports);
+                Render::DrawingState drawingState;
+                Render::submitDrawList(device, drawingState, s.list.begin(), s.list.end(), w.res, arena, std::size(arena), reports);
             }
             check(takeErrors("DrawMesh s meshem") == 1,
                 "neplatny handle: hlaseni nese druh chyby a za tri snimky prijde jedno");
@@ -1346,8 +1345,8 @@ namespace {
             Render::SubmitState state;
             MeshDrawItem arena[Script::kCapacity];
             auto frame = [&]() {
-                FakeDevice::Context ctx;
-                Render::submitDrawList(device, ctx, s.list.begin(), s.list.end(), w.res, arena, std::size(arena), state);
+                Render::DrawingState drawingState;
+                Render::submitDrawList(device, drawingState, s.list.begin(), s.list.end(), w.res, arena, std::size(arena), state);
             };
 
             device.resizeFails = true;
@@ -1382,8 +1381,8 @@ namespace {
             Render::SubmitState state;
             MeshDrawItem arena[Script::kCapacity];
             auto frame = [&]() {
-                FakeDevice::Context ctx;
-                Render::submitDrawList(device, ctx, s.list.begin(), s.list.end(), w.res, arena, std::size(arena), state);
+                Render::DrawingState drawingState;
+                Render::submitDrawList(device, drawingState, s.list.begin(), s.list.end(), w.res, arena, std::size(arena), state);
             };
 
             device.resizeFails = true;
@@ -1549,13 +1548,13 @@ namespace GLibppTests {
         struct Drawn { size_t calls = 0; size_t items = 0; };
         auto play = [&](const Render::DrawList& l, const Mtx4& projection = Mtx4::Identity()) {
             FakeDevice device;
-            FakeDevice::Context ctx;
-            ctx.setProjection(projection);
-            ctx.depthbufferHandle = kDepth;
+            Render::DrawingState drawingState;
+            drawingState.setProjection(projection);
+            drawingState.depthbufferHandle = kDepth;
             device.addTarget(kDepth, 640, 480);
             MeshDrawItem arena[8];
             Render::SubmitState reports;
-            Render::submitDrawList(device, ctx, l.begin(), l.end(), res, arena, std::size(arena), reports);
+            Render::submitDrawList(device, drawingState, l.begin(), l.end(), res, arena, std::size(arena), reports);
             Drawn d;
             for (const Call& c : device.calls) if (c.type == Call::Type::Mesh) { ++d.calls; d.items += c.items.size(); }
             return d;
@@ -1657,10 +1656,10 @@ namespace GLibppTests {
         auto boundTexture = [&](bool resident) {
             FakeDevice device;
             if (resident) device.resident.push_back(slot);
-            FakeDevice::Context ctx;
+            Render::DrawingState drawingState;
             MeshDrawItem arena[8];
             Render::SubmitState reports;
-            Render::submitDrawList(device, ctx, list.begin(), list.end(), res, arena, std::size(arena), reports);
+            Render::submitDrawList(device, drawingState, list.begin(), list.end(), res, arena, std::size(arena), reports);
             for (const Call& c : device.calls) if (c.type == Call::Type::Mesh) return c.state.texture;
             return Assets::TEXTURE_HANDLE_INVALID;
         };
@@ -1676,10 +1675,10 @@ namespace GLibppTests {
             l.drawMesh(Mtx4::Identity(), inst);
             FakeDevice device;
             if (resident) device.resident.push_back(slot);
-            FakeDevice::Context ctx;
+            Render::DrawingState drawingState;
             MeshDrawItem arena[8];
             Render::SubmitState reports;
-            Render::submitDrawList(device, ctx, l.begin(), l.end(), res, arena, std::size(arena), reports);
+            Render::submitDrawList(device, drawingState, l.begin(), l.end(), res, arena, std::size(arena), reports);
             for (const Call& c : device.calls) if (c.type == Call::Type::Mesh) return c.state.textureTint;
             return 0u;
         };
@@ -1687,21 +1686,21 @@ namespace GLibppTests {
         check(drawnTint(true, true) == 0xFF00FF00u, "ladici odstin: misto s obsahem ma svuj odstin");
         check(drawnTint(true, false) == 0xFFFFFFFFu, "ladici odstin: bez priznaku zadny odstin");
 
-        // ambientni podlaha ze SetLight: prejde do kontextu, orizne se na 0..1
+        // ambientni podlaha ze SetLight: prejde do stavu kresleni, orizne se na 0..1
         auto drawnAmbient = [&](bool set, float ambient) {
             Render::DrawList l(8);
             if (set) l.setLight(Vec4(0.0f, 1.0f, 0.0f, 0.0f), ambient);
             l.drawMesh(Mtx4::Identity(), inst);
             FakeDevice device;
-            FakeDevice::Context ctx;
+            Render::DrawingState drawingState;
             MeshDrawItem arena[8];
             Render::SubmitState reports;
-            Render::submitDrawList(device, ctx, l.begin(), l.end(), res, arena, std::size(arena), reports);
+            Render::submitDrawList(device, drawingState, l.begin(), l.end(), res, arena, std::size(arena), reports);
             for (const Call& c : device.calls) if (c.type == Call::Type::Mesh) return c.state.ambient;
             return -1.0f;
         };
         check(drawnAmbient(false, 0.0f) == Render::kDefaultAmbient, "ambient: bez SetLight vychozi");
-        check(drawnAmbient(true, 0.45f) == 0.45f, "ambient: SetLight ho preda do kontextu");
+        check(drawnAmbient(true, 0.45f) == 0.45f, "ambient: SetLight ho preda do stavu kresleni");
         check(drawnAmbient(true, 3.0f) == 1.0f && drawnAmbient(true, -1.0f) == 0.0f, "ambient: mimo 0..1 se orizne");
 
         // retez kvalit: lepsi misto -> misto -> bezna textura
@@ -1711,10 +1710,10 @@ namespace GLibppTests {
         auto boundChain = [&](std::initializer_list<TextureHandle> resident) {
             FakeDevice device;
             device.resident.assign(resident.begin(), resident.end());
-            FakeDevice::Context ctx;
+            Render::DrawingState drawingState;
             MeshDrawItem arena[8];
             Render::SubmitState reports;
-            Render::submitDrawList(device, ctx, chain.begin(), chain.end(), res, arena, std::size(arena), reports);
+            Render::submitDrawList(device, drawingState, chain.begin(), chain.end(), res, arena, std::size(arena), reports);
             for (const Call& c : device.calls) if (c.type == Call::Type::Mesh) return c.state.texture;
             return Assets::TEXTURE_HANDLE_INVALID;
         };

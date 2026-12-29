@@ -1,7 +1,7 @@
 ﻿#pragma once
 
 #include "AxisLine.h"
-#include "DeviceContext.h"
+#include "DrawingState.h"
 #include "Mtx4.h"
 #include "ProjectVertex.h"
 #include "Vec4.h"
@@ -31,7 +31,7 @@ namespace GLibpp::Render {
     // Osy X, Y, Z (cervena, zelena, modra) delky 1 v prostoru transform,
     // oriznute zornym jehlanem. Vrati, kolik jich je videt; zapise je v poradi
     // X, Y, Z od zacatku out.
-    inline uint32_t projectAxes(const DeviceContext& ctx, const Mtx4& transform, AxisLine (&out)[kMaxAxisLines]) noexcept
+    inline uint32_t projectAxes(const DrawingState& drawingState, const Mtx4& transform, AxisLine (&out)[kMaxAxisLines]) noexcept
     {
         // Vsech sest rovin jehlanu: blizka zaruci w > 0 pred delenim a bocni
         // drzi konce uvnitr viewportu, takze kresleni usecky nejde mimo target.
@@ -46,8 +46,8 @@ namespace GLibpp::Render {
         const Vec4 ends[kMaxAxisLines] = { { 1, 0, 0, 1 }, { 0, 1, 0, 1 }, { 0, 0, 1, 1 } };
         const uint32_t colors[kMaxAxisLines] = { 0xFFFF0000, 0xFF00FF00, 0xFF0000FF };
 
-        const Mtx4 mvp = ctx.getModelViewProjection(transform);
-        const ScreenArea area = screenArea(ctx.getViewport());
+        const Mtx4 mvp = drawingState.getModelViewProjection(transform);
+        const ScreenArea area = screenArea(drawingState.getViewport());
         const Vec4 origin = mvp * Vec4(0, 0, 0, 1);
 
         uint32_t count = 0;

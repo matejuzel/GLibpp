@@ -334,17 +334,17 @@ namespace {
     {
         const auto color = device.targetCreate(Render::RenderTargetDescriptor::FramebufferRGBA32bit(16, 16));
         const auto depth = device.targetCreate(Render::RenderTargetDescriptor::Depthbuffer32F(16, 16));
-        auto ctx = device.createContext();
-        ctx.framebufferHandle = color;
-        ctx.depthbufferHandle = depth;
-        ctx.setViewport({ 0, 0, 16, 16 });
-        ctx.setProjection(Mtx4::Identity());
-        ctx.setView(Mtx4::Identity());
-        ctx.clearColor = Core::Color{ 0, 0, 0, 255 };
-        device.clear(ctx);
-        ctx.fragmentShader = Assets::FragmentShaderId::Textured;
-        ctx.texture = h;
-        device.drawMesh(ctx, quad, Mtx4::Identity(), Core::Color{ 255, 255, 255, 255 }, false);
+        auto drawingState = device.createDrawingState();
+        drawingState.framebufferHandle = color;
+        drawingState.depthbufferHandle = depth;
+        drawingState.setViewport({ 0, 0, 16, 16 });
+        drawingState.setProjection(Mtx4::Identity());
+        drawingState.setView(Mtx4::Identity());
+        drawingState.clearColor = Core::Color{ 0, 0, 0, 255 };
+        device.clear(drawingState);
+        drawingState.fragmentShader = Assets::FragmentShaderId::Textured;
+        drawingState.texture = h;
+        device.drawMesh(drawingState, quad, Mtx4::Identity(), Core::Color{ 255, 255, 255, 255 }, false);
         // targety zaniknou se zarizenim (verejne API je neodebira)
         const uint32_t c = device.targetGet(color).framebuffer[py * 16 + px] & 0x00FFFFFFu;
         return c;

@@ -1,5 +1,5 @@
 ﻿// Zarizeni DIB bez okna: cela cesta mesh -> pixely pres verejne rozhrani
-// RenderDevice (registrace meshe a textury, kontext, drawMesh/drawAxis, clear).
+// RenderDevice (registrace meshe a textury, stav kresleni, drawMesh/drawAxis, clear).
 //
 // Zarizeni o okne nevi (Present-2). Kresli se do barevneho a
 // hloubkoveho targetu v pameti a pixely se ctou primo z nich.
@@ -39,9 +39,9 @@
 #include "DrawListSubmit.h"
 #include "Contract.h"
 #include "Log.h"
-#include "DeviceContext.h"
+#include "DrawingState.h"
 #include "RenderDevice.h"
-#include "DeviceTargetBase.h"
+#include "RenderTargetBase.h"
 #include "ResourceManager.h"
 #include "DeviceDIB.h"
 #include "MeshResidency.h"
@@ -180,20 +180,20 @@ namespace {
         ResourceManager resources;
         DeviceDIB::TargetHandle color;
         DeviceDIB::TargetHandle depth;
-        DeviceDIB::Context ctx;
+        GLibpp::Render::DrawingState drawingState;
 
         Stage()
         {
             color = device.targetCreate(RenderTargetDescriptor::FramebufferRGBA32bit(W, H));
             depth = device.targetCreate(RenderTargetDescriptor::Depthbuffer32F(W, H));
-            ctx = device.createContext();
-            ctx.framebufferHandle = color;
-            ctx.depthbufferHandle = depth;
-            ctx.setViewport({ 0, 0, W, H });
-            ctx.setProjection(projection());
-            ctx.setView(Mtx4::Identity());
-            ctx.clearColor = kBackground;
-            device.clear(ctx);
+            drawingState = device.createDrawingState();
+            drawingState.framebufferHandle = color;
+            drawingState.depthbufferHandle = depth;
+            drawingState.setViewport({ 0, 0, W, H });
+            drawingState.setProjection(projection());
+            drawingState.setView(Mtx4::Identity());
+            drawingState.clearColor = kBackground;
+            device.clear(drawingState);
         }
 
         // registrace stejnou cestou jako upload walk v Renderer::runLoop
@@ -211,11 +211,11 @@ namespace {
             return h;
         }
 
-        void clear() { device.clear(ctx); }
+        void clear() { device.clear(drawingState); }
 
         void draw(MeshHandle h, const Mtx4& model, const Color& c, bool wire = false)
         {
-            device.drawMesh(ctx, h, model, c, wire);
+            device.drawMesh(drawingState, h, model, c, wire);
         }
 
         Image grab()
@@ -341,20 +341,20 @@ namespace {
             [](uint32_t p) { return closeToScaled(p, kOrange, ShaderLambert::kAmbient, 1.0); },
             "krychle s obracenou orientaci (Lambert, jen ambient)");
 
-        // ambientni podlaha z kontextu (SetLight) dojde az do shaderu
-        s.ctx.lightAmbient = 0.5f;
+        // ambientni podlaha ze stavu kresleni (SetLight) dojde az do shaderu
+        s.drawingState.lightAmbient = 0.5f;
         s.clear();
         s.draw(cubeInverted, atDistance6(), kOrange);
         checkRect(s.grab(), face,
             [](uint32_t p) { return closeToScaled(p, kOrange, 0.5f, 1.0); },
-            "krychle s obracenou orientaci (Lambert, ambient 0,5 z kontextu)");
-        s.ctx.lightAmbient = ShaderLambert::kAmbient;
+            "krychle s obracenou orientaci (Lambert, ambient 0,5 ze stavu kresleni)");
+        s.drawingState.lightAmbient = ShaderLambert::kAmbient;
 
         // TexturedLit: textura nasobena stejnou intenzitou. Krychle nema UV,
         // takze vzorkuje jediny bod textury - proto jednobarevna textura.
         const TextureHandle tex = s.add(uniformTexture(kBlue));
-        s.ctx.fragmentShader = FragmentShaderId::TexturedLit;
-        s.ctx.texture = tex;
+        s.drawingState.fragmentShader = FragmentShaderId::TexturedLit;
+        s.drawingState.texture = tex;
 
         s.clear();
         s.draw(cube, atDistance6(), kOrange);
@@ -367,13 +367,13 @@ namespace {
             [](uint32_t p) { return closeToScaled(p, kBlue, ShaderLambert::kAmbient, 2.0); },
             "krychle s obracenou orientaci (TexturedLit, jen ambient)");
 
-        s.ctx.lightAmbient = 0.5f;
+        s.drawingState.lightAmbient = 0.5f;
         s.clear();
         s.draw(cubeInverted, atDistance6(), kOrange);
         checkRect(s.grab(), face,
             [](uint32_t p) { return closeToScaled(p, kBlue, 0.5f, 2.0); },
-            "krychle s obracenou orientaci (TexturedLit, ambient 0,5 z kontextu)");
-        s.ctx.lightAmbient = ShaderLambert::kAmbient;
+            "krychle s obracenou orientaci (TexturedLit, ambient 0,5 ze stavu kresleni)");
+        s.drawingState.lightAmbient = ShaderLambert::kAmbient;
     }
 
     // ---- 2) natocena krychle: tri steny, kazda jinak osvetlena ----
@@ -385,11 +385,11 @@ namespace {
     // v tomto poradi. Vysledna transformace je stejna jako rotatedCubeModel().
     Image renderRotatedCube(Stage& s, MeshHandle cube)
     {
-        s.ctx.fragmentShader = FragmentShaderId::Lambert;
-        s.ctx.setView(atDistance6() * rotX());
+        s.drawingState.fragmentShader = FragmentShaderId::Lambert;
+        s.drawingState.setView(atDistance6() * rotX());
         s.clear();
         s.draw(cube, rotY(), kOrange);
-        s.ctx.setView(Mtx4::Identity());
+        s.drawingState.setView(Mtx4::Identity());
         return s.grab();
     }
 
@@ -437,7 +437,7 @@ namespace {
     {
         {
             // prevod do view space: vychozi stav, rotace, posun, nula a NaN
-            GLibpp::Render::DeviceContext c;
+            GLibpp::Render::DrawingState c;
             float x = 0, y = 0, z = 0;
             c.lightDirectionView(x, y, z);
             check(x == 0.0f && y == 0.0f && z == 1.0f, "svetlo: bez SetLight sviti od kamery (0, 0, 1)");
@@ -478,8 +478,8 @@ namespace {
 
         Stage s;
         const MeshHandle cube = s.add(MeshFactory::CreateCube(2.0f));
-        s.ctx.fragmentShader = FragmentShaderId::Lambert;
-        s.ctx.lightX = 0.6f; s.ctx.lightY = 0.8f; s.ctx.lightZ = 0.0f;   // ke svetlu ve svete
+        s.drawingState.fragmentShader = FragmentShaderId::Lambert;
+        s.drawingState.lightX = 0.6f; s.drawingState.lightY = 0.8f; s.drawingState.lightZ = 0.0f;   // ke svetlu ve svete
 
         // svetova normala steny +Z po rotY a jeji intenzita
         const P3 n = rotYOnly({ 0.0, 0.0, 1.0 });
@@ -487,7 +487,7 @@ namespace {
             + std::max(0.0, n.x * 0.6 + n.y * 0.8) * (ShaderLambert::kDiffuse - ShaderLambert::kAmbient);
 
         // kamera s rotX
-        s.ctx.setView(atDistance6() * rotX());
+        s.drawingState.setView(atDistance6() * rotX());
         s.clear();
         s.draw(cube, rotY(), kOrange);
         const P3 nv = rotXY({ 0.0, 0.0, 1.0 });
@@ -495,7 +495,7 @@ namespace {
         const uint32_t p1 = s.grab().at(pixelOf(c1.x), pixelOf(c1.y));
 
         // kamera bez rotX
-        s.ctx.setView(atDistance6());
+        s.drawingState.setView(atDistance6());
         s.clear();
         s.draw(cube, rotY(), kOrange);
         const P2 c2 = project({ n.x, n.y, n.z - 6.0 });
@@ -509,15 +509,15 @@ namespace {
 
         // TexturedLit pouziva totez svetlo
         const TextureHandle tex = s.add(uniformTexture(kBlue));
-        s.ctx.fragmentShader = FragmentShaderId::TexturedLit;
-        s.ctx.texture = tex;
-        s.ctx.setView(atDistance6() * rotX());
+        s.drawingState.fragmentShader = FragmentShaderId::TexturedLit;
+        s.drawingState.texture = tex;
+        s.drawingState.setView(atDistance6() * rotX());
         s.clear();
         s.draw(cube, rotY(), kOrange);
         const uint32_t p3 = s.grab().at(pixelOf(c1.x), pixelOf(c1.y));
         check(closeToScaled(p3, kBlue, expected, 2.0), "svetlo ve svete: TexturedLit sviti stejnym svetlem");
 
-        s.ctx.setView(Mtx4::Identity());
+        s.drawingState.setView(Mtx4::Identity());
     }
 
     // ---- 3) hloubka: o viditelnosti rozhoduje vzdalenost, ne poradi kresleni ----
@@ -535,7 +535,7 @@ namespace {
         const int cx = pixelOf(corner.x), cy = pixelOf(corner.y);
         const int mx = int(W) / 2, my = int(H) / 2;
 
-        s.ctx.fragmentShader = FragmentShaderId::Solid;
+        s.drawingState.fragmentShader = FragmentShaderId::Solid;
 
         s.clear();
         s.draw(cube, atDistance6(), kOrange);
@@ -555,8 +555,8 @@ namespace {
             "hloubka: obraz nezavisi na poradi kresleni (pevna barva)");
 
         // bez hloubkoveho bufferu rozhoduje poradi: posledni kresleny vyhrava
-        const DeviceDIB::TargetHandle keptDepth = s.ctx.depthbufferHandle;
-        s.ctx.depthbufferHandle = DeviceDIB::TARGET_INVALID;
+        const DeviceDIB::TargetHandle keptDepth = s.drawingState.depthbufferHandle;
+        s.drawingState.depthbufferHandle = DeviceDIB::TARGET_INVALID;
 
         s.clear();
         s.draw(ball, atDistance6(), kBlue);
@@ -570,11 +570,11 @@ namespace {
         check(s.grab().at(mx, my) == rgb(kBlue),
             "bez hloubkoveho bufferu: pozdeji kreslena koule prekryje krychli");
 
-        s.ctx.depthbufferHandle = keptDepth;
+        s.drawingState.depthbufferHandle = keptDepth;
 
         // referencni scena: tataz dvojice natocena a osvetlena, v obou poradich
         const Mtx4 model = rotatedCubeModel();
-        s.ctx.fragmentShader = FragmentShaderId::Lambert;
+        s.drawingState.fragmentShader = FragmentShaderId::Lambert;
 
         s.clear();
         s.draw(cube, model, kOrange);
@@ -634,9 +634,9 @@ namespace {
         const TextureHandle tex = s.add(codedTexture());
         const Mtx4 floorModel = Mtx4::Translation(0.0f, -1.0f, 0.0f) * layFlat();
 
-        s.ctx.setProjection(projectionNearHalf());
-        s.ctx.fragmentShader = FragmentShaderId::Textured;   // nearest: presne barvy texelu
-        s.ctx.texture = tex;
+        s.drawingState.setProjection(projectionNearHalf());
+        s.drawingState.fragmentShader = FragmentShaderId::Textured;   // nearest: presne barvy texelu
+        s.drawingState.texture = tex;
         s.clear();
         s.draw(floor, floorModel, kWhite);
         const Image img = s.grab();
@@ -691,7 +691,7 @@ namespace {
             "ktery tam podle perspektivy patri (spatne " + std::to_string(wrongTexels) + ")");
 
         // referencni obraz: na podlahu se postavi osvetlena krychle
-        s.ctx.fragmentShader = FragmentShaderId::Lambert;
+        s.drawingState.fragmentShader = FragmentShaderId::Lambert;
         s.draw(cube, Mtx4::Translation(-2.5f, 0.0f, -8.0f) * rotY(), kOrange);
         GLibppTests::checkReference("podlaha", s.grab());
     }
@@ -714,8 +714,8 @@ namespace {
             -1.0f, 0.0f, 0.0f, 0.0f,
             0.0f, 0.0f, 0.0f, 1.0f);
 
-        s.ctx.setProjection(projectionNearHalf());
-        s.ctx.fragmentShader = FragmentShaderId::Solid;
+        s.drawingState.setProjection(projectionNearHalf());
+        s.drawingState.fragmentShader = FragmentShaderId::Solid;
         s.clear();
         s.draw(wall, Mtx4::Translation(-0.3f, 0.0f, -7.5f) * stand, kGreen);
 
@@ -746,14 +746,14 @@ namespace {
 
         // Kamera stoji 1.5 nad stredem vozovky a diva se podel ni, sklopena
         // o ~16 stupnu dolu (cos 0.96, sin 0.28). Teren saha 8 jednotek za ni.
-        s.ctx.setView(Mtx4(
+        s.drawingState.setView(Mtx4(
             1.0f, 0.0f, 0.0f, 0.0f,
             0.0f, 0.96f, -0.28f, 0.0f,
             0.0f, 0.28f, 0.96f, 0.0f,
             0.0f, 0.0f, 0.0f, 1.0f));
-        s.ctx.setProjection(projectionNearHalf());
-        s.ctx.fragmentShader = FragmentShaderId::TexturedLit;
-        s.ctx.texture = tex;
+        s.drawingState.setProjection(projectionNearHalf());
+        s.drawingState.fragmentShader = FragmentShaderId::TexturedLit;
+        s.drawingState.texture = tex;
 
         s.clear();
         s.draw(terrain, Mtx4::Translation(-32.0f, -1.5f, 8.0f) * layFlat(), kWhite);
@@ -806,7 +806,7 @@ namespace {
         const MeshHandle quad = s.add(MeshFactory::CreateQuad(2.0f));
         const MeshHandle ball = s.add(MeshFactory::CreateIcosphere(1.9f, 1));
 
-        s.ctx.fragmentShader = FragmentShaderId::Solid;
+        s.drawingState.fragmentShader = FragmentShaderId::Solid;
 
         // Osy lezi ZA krychli (pocatek v z = -8, krychle konci v z = -7), a
         // presto maji byt videt. Delka os 2: X (cervena) konci na (220, 120),
@@ -814,7 +814,7 @@ namespace {
         // jedineho bodu (160, 120).
         s.clear();
         s.draw(cube, atDistance6(), kOrange);
-        s.device.drawAxis(s.ctx, Mtx4::Translation(0.0f, 0.0f, -8.0f) * Mtx4::Scaling(2.0f));
+        s.device.drawAxis(s.drawingState, Mtx4::Translation(0.0f, 0.0f, -8.0f) * Mtx4::Scaling(2.0f));
         Image img = s.grab();
 
         check(img.at(190, 120) == 0xFF0000u, "osy: osa X je cervena a je videt i za krychli");
@@ -842,11 +842,11 @@ namespace {
 
         // referencni scena: osvetlena krychle, kolem ni dratena koule a osy
         const Mtx4 model = rotatedCubeModel();
-        s.ctx.fragmentShader = FragmentShaderId::Lambert;
+        s.drawingState.fragmentShader = FragmentShaderId::Lambert;
         s.clear();
         s.draw(cube, model, kOrange);
         s.draw(ball, model, kWhite, true);
-        s.device.drawAxis(s.ctx, model * Mtx4::Scaling(2.4f));
+        s.device.drawAxis(s.drawingState, model * Mtx4::Scaling(2.4f));
         GLibppTests::checkReference("draty-a-osy", s.grab());
     }
 
@@ -858,7 +858,7 @@ namespace {
 
         // pravy dolni ctvrtobraz: posun v obou osach, polovicni rozmery
         const double vx = W * 0.5, vy = H * 0.5, vw = W * 0.5, vh = H * 0.5;
-        s.ctx.setViewport({ W / 2, H / 2, W / 2, H / 2 });
+        s.drawingState.setViewport({ W / 2, H / 2, W / 2, H / 2 });
         s.clear();
         s.draw(cube, atDistance6(), kOrange);
 
@@ -872,7 +872,7 @@ namespace {
 
         // Osy maji vlastni prepocet na obrazovku. Pocatek je ve stredu
         // viewportu (240, 180), X konci na (270, 180), Y na (240, 150).
-        s.device.drawAxis(s.ctx, Mtx4::Translation(0.0f, 0.0f, -8.0f) * Mtx4::Scaling(2.0f));
+        s.device.drawAxis(s.drawingState, Mtx4::Translation(0.0f, 0.0f, -8.0f) * Mtx4::Scaling(2.0f));
         const Image img = s.grab();
         check(img.at(255, 180) == 0xFF0000u && img.at(240, 165) == 0x00FF00u,
             "viewport v pravem dolnim ctvrtobrazu: osy se kresli do nej");
@@ -888,7 +888,7 @@ namespace {
         const MeshHandle cube = used.add(MeshFactory::CreateCube(2.0f));
 
         // nejdriv neco velkeho tesne pred kamerou: zaplni barvu i hloubku
-        used.ctx.fragmentShader = FragmentShaderId::Solid;
+        used.drawingState.fragmentShader = FragmentShaderId::Solid;
         used.draw(cube, Mtx4::Translation(0.0f, 0.0f, -2.5f), kGreen);
         const Image full = used.grab();
         check(std::all_of(full.pixels.begin(), full.pixels.end(), [](uint32_t p) { return p == rgb(kGreen); }),
@@ -946,17 +946,17 @@ namespace {
         std::vector<float>& d = s.device.targetGet(s.depth).depthbuffer;
         std::fill(d.begin(), d.end(), 0.25f);
 
-        s.ctx.framebufferHandle = s.depth;
-        s.ctx.depthbufferHandle = GLibpp::Render::TARGET_INVALID;
+        s.drawingState.framebufferHandle = s.depth;
+        s.drawingState.depthbufferHandle = GLibpp::Render::TARGET_INVALID;
         s.draw(cube, atDistance6(), kOrange);
         s.draw(cube, atDistance6(), kOrange, true);
-        s.device.drawAxis(s.ctx, atDistance6());
+        s.device.drawAxis(s.drawingState, atDistance6());
         s.clear();
         check(std::all_of(d.begin(), d.end(), [](float z) { return z == 0.25f; }),
             "hloubkovy target jako framebuffer: krychle, obrys, osy ani clear do nej nezapisou");
 
-        s.ctx.framebufferHandle = s.color;
-        s.ctx.depthbufferHandle = s.depth;
+        s.drawingState.framebufferHandle = s.color;
+        s.drawingState.depthbufferHandle = s.depth;
         s.clear();
         s.draw(cube, atDistance6(), kOrange);
         const Image img = s.grab();
@@ -972,7 +972,7 @@ namespace {
     {
         Stage s;
         const MeshHandle cube = s.add(MeshFactory::CreateCube(2.0f));
-        s.ctx.depthbufferHandle = GLibpp::Render::TARGET_INVALID;
+        s.drawingState.depthbufferHandle = GLibpp::Render::TARGET_INVALID;
         s.draw(cube, atDistance6(), kOrange);
         const Image expected = s.grab();
         check(std::any_of(expected.pixels.begin(), expected.pixels.end(), [](uint32_t p) { return p != rgb(kBackground); }),
@@ -986,12 +986,12 @@ namespace {
             std::vector<float>& d = s.device.targetGet(other).depthbuffer;
             std::fill(d.begin(), d.end(), -1.0f);
 
-            s.ctx.depthbufferHandle = other;
+            s.drawingState.depthbufferHandle = other;
             s.draw(cube, atDistance6(), kOrange);
             check(s.grab().pixels == expected.pixels, "hloubka jineho rozmeru: kresli se bez testu hloubky");
             check(std::all_of(d.begin(), d.end(), [](float z) { return z == -1.0f; }),
                 "hloubka jineho rozmeru: nic se do ni nezapise");
-            s.ctx.depthbufferHandle = GLibpp::Render::TARGET_INVALID;
+            s.drawingState.depthbufferHandle = GLibpp::Render::TARGET_INVALID;
         }
     }
 
@@ -1014,15 +1014,15 @@ namespace {
 
         Stage s;
         const MeshHandle h = s.add(std::move(quad));
-        s.ctx.fragmentShader = FragmentShaderId::Textured;
-        s.ctx.texture = s.add(std::move(t));
+        s.drawingState.fragmentShader = FragmentShaderId::Textured;
+        s.drawingState.texture = s.add(std::move(t));
         s.draw(h, atDistance6(), kOrange);
         const Image expected = s.grab();
         check(expected.at(W / 2, H / 2) != rgb(kBackground) && expected.at(W / 2, H / 2) != rgb(kOrange),
             "dynamicka textura: predloha je otexturovana");
 
         s.clear();
-        s.ctx.texture = s.add(std::move(dynamic));
+        s.drawingState.texture = s.add(std::move(dynamic));
         s.draw(h, atDistance6(), kOrange);
         check(s.grab().pixels == expected.pixels, "dynamicka textura: vzorkuje se stejne jako staticka");
     }
@@ -1224,7 +1224,7 @@ namespace {
 
         GLibpp::Render::SubmitState reports;
         auto play = [&](const List& list) {
-            GLibpp::Render::submitDrawList(s.device, s.ctx, list.begin(), list.end(),
+            GLibpp::Render::submitDrawList(s.device, s.drawingState, list.begin(), list.end(),
                                            s.resources, arena, std::size(arena), reports);
             return s.grab();
         };
@@ -1291,7 +1291,7 @@ namespace {
         };
         GLibpp::Render::SubmitState reports;
         auto play = [&](const List& list) {
-            GLibpp::Render::submitDrawList(s.device, s.ctx, list.begin(), list.end(),
+            GLibpp::Render::submitDrawList(s.device, s.drawingState, list.begin(), list.end(),
                                            s.resources, arena, std::size(arena), reports);
         };
         auto imageOf = [&](TextureHandle texture) {
@@ -1479,7 +1479,7 @@ namespace {
 
         // davka: kazda instance zvlast
         const MeshDrawItem items[3] = { { inside, kOrange }, { leftOut, kOrange }, { straddle, kOrange } };
-        s.device.drawMeshBatch(s.ctx, quad, items, 3, false);
+        s.device.drawMeshBatch(s.drawingState, quad, items, 3, false);
         f = s.device.frameStatsTake();
         check(same(f, 6, 4), "statistika trojuhelniku: davka pocita kazdou instanci (" + text(f) + ")");
 
@@ -1507,7 +1507,7 @@ namespace {
         // nim backend, ktery bezi
         GLibpp::Render::FrameTitleInput title;
         title.appName = "Tatry";
-        title.backend = "CUDA \u00b7 auto";
+        title.backendName = "CUDA \u00b7 auto";
         title.fps = 100.4; title.low1 = 97.0; title.low01 = 95.0; title.minFps = 90.0; title.maxFps = 110.0;
         title.frameIndex = 42;
         check(std::string(GLibpp::Render::frameTitle(title).text) == "Tatry \u00b7 [CUDA \u00b7 auto] FPS: 100 ||| 1% Low: 97 ||| 0.1% Low: 95 ||| Min/Max: 90/110 [Frame: 42]",

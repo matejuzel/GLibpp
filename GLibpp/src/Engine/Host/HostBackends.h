@@ -61,13 +61,13 @@ namespace GLibpp::Host {
 
         switch (choice.backend)
         {
-        case Backend::DIB:
+        case BackendKind::DIB:
             run<Render::DeviceDIB, Game, HostPlatformWin32>(game, settings);
             return;
-        case Backend::OpenGL:
+        case BackendKind::OpenGL:
             run<Render::DeviceGL<HostPlatformWin32::GLContext>, Game, HostPlatformWin32>(game, settings);
             return;
-        case Backend::CUDA:
+        case BackendKind::CUDA:
 #if defined(GLIB_HAS_CUDA)
             run<Render::DeviceCUDA, Game, HostPlatformWin32>(game, settings);
             return;

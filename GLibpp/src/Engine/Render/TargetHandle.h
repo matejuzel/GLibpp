@@ -5,7 +5,7 @@
 namespace GLibpp::Render {
 
     // Znacka handlu render targetu. Jen deklarace - handle nenese typ targetu
-    // zadneho backendu, takze DrawCommand, DrawList, DeviceContext a
+    // zadneho backendu, takze DrawCommand, DrawList, DrawingState a
     // FrameInfo nemusi znat zarizeni (backlog Engine-1).
     struct RenderTargetTag;
 

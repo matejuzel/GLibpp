@@ -1,6 +1,6 @@
 ﻿#pragma once
 
-#include "DeviceTargetDIB.h"
+#include "RenderTargetDIB.h"
 #include "GeometryInputDIB.h"
 #include "HandleMap.h"
 #include "MeshResidency.h"
@@ -40,18 +40,18 @@ namespace GLibpp::Render {
         TargetHandle targetResize(TargetHandle h, uint32_t width, uint32_t height)
         {
             if (width == 0 || height == 0) return TARGET_INVALID;
-            DeviceTargetDIB* current = target(h);
+            RenderTargetDIB* current = target(h);
             if (!current) return TARGET_INVALID;
 
             current->resize(width, height);   // pri vyjimce zustane, jaky byl
             return h;
         }
 
-        [[nodiscard]] DeviceTargetDIB* target(TargetHandle h) noexcept
+        [[nodiscard]] RenderTargetDIB* target(TargetHandle h) noexcept
         {
             return targets.isValid(h) ? &targets.get(h) : nullptr;
         }
-        [[nodiscard]] const DeviceTargetDIB* target(TargetHandle h) const noexcept
+        [[nodiscard]] const RenderTargetDIB* target(TargetHandle h) const noexcept
         {
             return targets.isValid(h) ? &targets.get(h) : nullptr;
         }
@@ -180,7 +180,7 @@ namespace GLibpp::Render {
             }
             else
             {
-                const DeviceTargetDIB* image = target(entry->target);
+                const RenderTargetDIB* image = target(entry->target);
                 if (!image) return view;
                 view.width = image->descriptor.width;
                 view.height = image->descriptor.height;
@@ -218,7 +218,7 @@ namespace GLibpp::Render {
             uint32_t width = 0, height = 0;
         };
 
-        Core::StableRegistry<DeviceTargetDIB, RenderTargetTag> targets;
+        Core::StableRegistry<RenderTargetDIB, RenderTargetTag> targets;
         MeshResidency meshes;
         Core::HandleMap<Texture, Assets::TextureData> textures;
     };

@@ -1,7 +1,7 @@
 ﻿#pragma once
 
 #include "BackendDefaults.h"
-#include "DeviceTargetGL.h"
+#include "RenderTargetGL.h"
 #include "GeometryPipelineGL.h"
 #include "GLApi.h"
 #include "HandleMap.h"
@@ -43,7 +43,7 @@ namespace GLibpp::Render {
         // jmeno do titulku okna (musi souhlasit s Host::backendName)
         static constexpr const char* kBackendName = "OpenGL";
 
-        using Target = DeviceTargetGL;
+        using Target = RenderTargetGL;
 
         // Vytvori kontext. Kdyz OpenGL 4.6 na stroji nejde, vyhodi std::runtime_error.
         BackendGL()
@@ -68,7 +68,7 @@ namespace GLibpp::Render {
         GLApi api;
         GeometryPipelineGL geometry;
         TriangleCounterGL counter;
-        TargetRegistry<DeviceTargetGL> targets;
+        TargetRegistry<RenderTargetGL> targets;
         Core::HandleMap<std::unique_ptr<MeshGL>, Geometry::MeshData> meshes;
 
         // Prave jedno z obojiho: image se jen vzorkuje, do target (dynamicka
@@ -161,7 +161,7 @@ namespace GLibpp::Render {
 
         bool targetIsValid(TargetHandle h) const noexcept { return targets.isValid(h); }
 
-        Context createContext() noexcept { return Context{}; }
+        DrawingState createDrawingState() noexcept { return DrawingState{}; }
 
         // jen pri startu; vyjimka projde ven
         void meshRegister(Assets::MeshHandle h, const Geometry::MeshData& mesh)
@@ -237,27 +237,27 @@ namespace GLibpp::Render {
             return texture ? texture->target : TARGET_INVALID;
         }
 
-        void drawMesh(const Context& ctx, Assets::MeshHandle h, const Mtx4& transform, const Core::Color& tint, bool wired) noexcept
+        void drawMesh(const DrawingState& drawingState, Assets::MeshHandle h, const Mtx4& transform, const Core::Color& tint, bool wired) noexcept
         {
             const MeshDrawItem item{ transform, tint };
-            drawMeshBatch(ctx, h, &item, 1, wired);
+            drawMeshBatch(drawingState, h, &item, 1, wired);
         }
 
-        void drawMeshBatch(const Context& ctx, Assets::MeshHandle h, const MeshDrawItem* items, uint32_t count, bool wired) noexcept
+        void drawMeshBatch(const DrawingState& drawingState, Assets::MeshHandle h, const MeshDrawItem* items, uint32_t count, bool wired) noexcept
         {
             const std::unique_ptr<MeshGL>* mesh = meshes.find(h);
-            const Target* color = colorTarget(ctx.framebufferHandle);
+            const Target* color = colorTarget(drawingState.framebufferHandle);
             if (!mesh || !color) return;
             // cist texturu, do ktere se prave kresli, norma nedovoluje: bez textury
-            uint32_t texture = sampledTexture(ctx.texture);
+            uint32_t texture = sampledTexture(drawingState.texture);
             if (texture == color->texture) texture = 0;
-            geometry.drawMesh(ctx, *color, depthTargetFor(*color, ctx.depthbufferHandle), **mesh,
+            geometry.drawMesh(drawingState, *color, depthTargetFor(*color, drawingState.depthbufferHandle), **mesh,
                               texture, items, count, wired, frameStatsOn ? &counter : nullptr);
         }
 
-        void drawAxis(const Context& ctx, const Mtx4& transform) noexcept
+        void drawAxis(const DrawingState& drawingState, const Mtx4& transform) noexcept
         {
-            if (const Target* color = colorTarget(ctx.framebufferHandle)) geometry.drawAxis(ctx, *color, transform);
+            if (const Target* color = colorTarget(drawingState.framebufferHandle)) geometry.drawAxis(drawingState, *color, transform);
         }
 
         // kopie na GPU; jiny rozmer nebo druh targetu se preskoci
@@ -286,14 +286,14 @@ namespace GLibpp::Render {
             counter.reset();
         }
 
-        void clear(const Context& ctx) noexcept
+        void clear(const DrawingState& drawingState) noexcept
         {
-            if (const Target* depth = target(ctx.depthbufferHandle); depth && depth->isDepth())
+            if (const Target* depth = target(drawingState.depthbufferHandle); depth && depth->isDepth())
                 api.ClearNamedFramebufferfv(depth->framebuffer, gl::kDepth, 0, &kDepthFar);
 
-            if (const Target* color = colorTarget(ctx.framebufferHandle))
+            if (const Target* color = colorTarget(drawingState.framebufferHandle))
             {
-                const Core::Color& c = ctx.clearColor;
+                const Core::Color& c = drawingState.clearColor;
                 const float value[4] = { float(c.r) / 255.0f, float(c.g) / 255.0f, float(c.b) / 255.0f, float(c.a) / 255.0f };
                 api.ClearNamedFramebufferfv(color->framebuffer, gl::kColor, 0, value);
             }

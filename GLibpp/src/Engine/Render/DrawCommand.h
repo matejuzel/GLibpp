@@ -81,7 +81,7 @@ namespace GLibpp::Render {
             const Assets::VertexProgram* shader;
             unsigned char data[Assets::kMaxVertexParams];
         };
-        struct FogPayload      { Core::Color color; float density, base, falloff, groundBend; }; // SetFog, SetHeightFog: DeviceContext::fog*
+        struct FogPayload      { Core::Color color; float density, base, falloff, groundBend; }; // SetFog, SetHeightFog: DrawingState::fog*
 
         struct StaticSetPayload { Assets::StaticSetHandle set; };         // DrawStatic
 
@@ -255,7 +255,7 @@ namespace GLibpp::Render {
         // nehraje roli; w se ignoruje. Osvetleni pak nezavisi na natoceni
         // kamery. Nulovy nebo neplatny vektor (NaN, nekonecno) = vychozi svetlo
         // "od kamery" (svitilna), ktere plati i bez tohoto commandu - kazdy
-        // snimek zacina s nim (FramePipeline sklada kontext pruchodu pro kazdy
+        // snimek zacina s nim (FramePipeline sklada stav kresleni pro kazdy
         // snimek znovu). Pouzivaji ho shadery Lambert,
         // SmoothLambert a TexturedLit.
         // ambient = ambientni podlaha 0..1 (cast plne barvy, kterou ma plocha

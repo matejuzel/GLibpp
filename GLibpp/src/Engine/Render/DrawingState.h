@@ -16,20 +16,21 @@
 
 namespace GLibpp::Render {
 	
-    // Stav pruchodu pri prehravani draw listu: matice, viewport, shader,
-    // textura a navazane targety. Plni ho submitDrawList podle stavovych
-    // commandu, zarizeni z nej cte pri kresleni. Zarizeni nezna - handly
-    // targetu jsou spolecny typ vsech backendu (backlog Engine-1).
+    // S cim probehne dalsi kresleni pri prehravani draw listu: matice,
+    // viewport, shader, textura a navazane targety. Plni ho
+    // submitDrawList podle stavovych commandu, backend z nej cte. Na
+    // backendu nezavisi - handly targetu jsou spolecny typ vsech backendu (Engine-1).
+    // Nejmenuje se DrawState: to je makro z <windows.h>.
     //
-    // Obycejna hodnota bez zdroju: vytvari ho RenderDevice::createContext
+    // Obycejna hodnota bez zdroju: vytvari ho RenderDevice::createDrawingState
     // (vychozi stav nize), jeden na snimek, a zije jen na render vlakne.
     // Zadna metoda nehazi ani nic nekontroluje - platnost handlu a shaderu
     // overuje prehravani draw listu driv, nez je sem zapise.
-    class DeviceContext {
+    class DrawingState {
 
     public:
-        DeviceContext() = default;
-        ~DeviceContext() = default;
+        DrawingState() = default;
+        ~DrawingState() = default;
 
         // Obdelnik kresleni (SetViewport); vychozi 0, 0, 800 x 600.
         inline void setViewport(Viewport value)
@@ -164,7 +165,7 @@ namespace GLibpp::Render {
         // barva pro clear (command Clear); vychozi nepruhledna cerna
         Core::Color clearColor = { 0,0,0,255 };
 
-        // poradove cislo snimku, ktery kontext kresli (FramePipeline ho
+        // poradove cislo snimku, ktery se kresli (FramePipeline ho
         // nastavi pred prehranim draw listu; zarizeni z nej nic nevyvozuje)
         uint32_t frameIndex = 0;
 

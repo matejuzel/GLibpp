@@ -1,6 +1,6 @@
 ﻿#pragma once
 
-#include "DeviceContext.h"
+#include "DrawingState.h"
 #include "FrameStats.h"
 #include "MeshData.h"
 #include "MeshDrawItem.h"
@@ -25,7 +25,6 @@ namespace GLibpp::Render {
     // pouzila vychozi.
     struct BackendDefaults
     {
-        using Context = DeviceContext;
         using TargetHandle = Render::TargetHandle;
         static constexpr TargetHandle TARGET_INVALID = Render::TARGET_INVALID;
 
@@ -55,10 +54,10 @@ namespace GLibpp::Render {
     // Davka pro backend, ktery instance kreslit najednou neumi: po jedne.
     // Vyjimku z drawMesh pusti ven, zbytek davky se nenakresli.
     template <typename Backend>
-    void drawMeshesOneByOne(Backend& backend, const DeviceContext& ctx, Assets::MeshHandle h,
+    void drawMeshesOneByOne(Backend& backend, const DrawingState& drawingState, Assets::MeshHandle h,
                             const MeshDrawItem* items, uint32_t count, bool wired)
     {
-        for (uint32_t i = 0; i < count; ++i) backend.drawMesh(ctx, h, items[i].transform, items[i].color, wired);
+        for (uint32_t i = 0; i < count; ++i) backend.drawMesh(drawingState, h, items[i].transform, items[i].color, wired);
     }
 
     // Registr targetu, ktery backend drzi: handly ma stejne jako zbytek enginu.

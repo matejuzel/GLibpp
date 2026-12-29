@@ -1,6 +1,6 @@
 ﻿#pragma once
 
-#include "DeviceTargetBase.h"
+#include "RenderTargetBase.h"
 #include "RenderTargetDescriptor.h"
 
 #include <algorithm>
@@ -19,10 +19,10 @@ namespace GLibpp::Render {
     //  - hloubka (isDepthFormat): pole floatu, barvu nema
     // Konstruktor hazi pri nulovem rozmeru a nedostatku pameti. Rozmer meni
     // resize - pamet si pritom drzi. Pouziva ho jen render vlakno.
-    class DeviceTargetDIB : public DeviceTargetBase
+    class RenderTargetDIB : public RenderTargetBase
     {
     private:
-        using Self = DeviceTargetDIB;
+        using Self = RenderTargetDIB;
 
     public:
 
@@ -32,8 +32,8 @@ namespace GLibpp::Render {
         // hloubky (NDC z), jen hloubkovy target; jinak prazdne
         std::vector<float> depthbuffer;
 
-        DeviceTargetDIB(const RenderTargetDescriptor& descriptor)
-            : DeviceTargetBase(descriptor)
+        RenderTargetDIB(const RenderTargetDescriptor& descriptor)
+            : RenderTargetBase(descriptor)
         {
             resize(descriptor.width, descriptor.height);
         }
@@ -67,8 +67,8 @@ namespace GLibpp::Render {
         }
 
         // framebuffer ukazuje do vlastni pameti objektu
-        DeviceTargetDIB(const DeviceTargetDIB&) = delete;
-        DeviceTargetDIB& operator=(const DeviceTargetDIB&) = delete;
+        RenderTargetDIB(const RenderTargetDIB&) = delete;
+        RenderTargetDIB& operator=(const RenderTargetDIB&) = delete;
 
         size_t pixelCount() const noexcept { return size_t(descriptor.width) * descriptor.height; }
 

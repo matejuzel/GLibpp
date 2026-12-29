@@ -1,7 +1,7 @@
 ﻿#pragma once
 
 // Render target CUDA backendu - tri vzajemne vylucne rezidence podle deskriptoru
-// (stejne cleneni jako DeviceTargetDIB):
+// (stejne cleneni jako RenderTargetDIB):
 //   DepthAttachment -> d_depth (float na GPU; plain float, konvence DIB: clear +1.0f, mensi vyhrava)
 //   ShaderResource  -> d_pixels (texely na GPU; zapisovatelny jako framebuffer -> render-to-texture)
 //   ColorAttachment -> d_pixels + pinned host mirror h_present pro zobrazeni
@@ -9,7 +9,7 @@
 // nevalidni rozmer, stejne jako DIB ctor.
 
 #include "RenderTargetDescriptor.h"
-#include "DeviceTargetBase.h"
+#include "RenderTargetBase.h"
 #include "CudaUtil.h"
 
 #include <cuda_runtime_api.h>
@@ -18,7 +18,7 @@
 
 namespace GLibpp::Render {
 
-    class DeviceTargetCUDA : public DeviceTargetBase
+    class RenderTargetCUDA : public RenderTargetBase
     {
     public:
 
@@ -37,11 +37,11 @@ namespace GLibpp::Render {
         // alokace selhala -> target se pri kresleni/presentu tise preskakuje
         bool broken = false;
 
-        DeviceTargetCUDA(const RenderTargetDescriptor& desc)
-            : DeviceTargetBase(desc)
+        RenderTargetCUDA(const RenderTargetDescriptor& desc)
+            : RenderTargetBase(desc)
         {
             if (desc.width < 1 || desc.height < 1)
-                throw std::runtime_error("DeviceTargetCUDA: nevalidni rozmer "
+                throw std::runtime_error("RenderTargetCUDA: nevalidni rozmer "
                     + std::to_string(desc.width) + "x" + std::to_string(desc.height));
 
             const size_t count = pixelCount();
@@ -68,7 +68,7 @@ namespace GLibpp::Render {
             }
         }
 
-        ~DeviceTargetCUDA()
+        ~RenderTargetCUDA()
         {
             // volajici (targetResize/dtor DeviceCUDA) garantuje idle stream pred destrukci;
             // cudaFree ma navic implicitni synchronizaci jako zachrannou sit
@@ -77,16 +77,16 @@ namespace GLibpp::Render {
             for (uint32_t* mirror : h_present) if (mirror) cudaFreeHost(mirror);
         }
 
-        DeviceTargetCUDA(const DeviceTargetCUDA&) = delete;
-        DeviceTargetCUDA& operator=(const DeviceTargetCUDA&) = delete;
-        DeviceTargetCUDA(DeviceTargetCUDA&&) = delete;
-        DeviceTargetCUDA& operator=(DeviceTargetCUDA&&) = delete;
+        RenderTargetCUDA(const RenderTargetCUDA&) = delete;
+        RenderTargetCUDA& operator=(const RenderTargetCUDA&) = delete;
+        RenderTargetCUDA(RenderTargetCUDA&&) = delete;
+        RenderTargetCUDA& operator=(RenderTargetCUDA&&) = delete;
 
         size_t pixelCount() const noexcept { return size_t(descriptor.width) * descriptor.height; }
 
         bool isDepth() const noexcept { return isDepthFormat(descriptor.format); }
 
-        bool isUsable() const noexcept { return !broken; }   // DeviceTargetBase
+        bool isUsable() const noexcept { return !broken; }   // RenderTargetBase
         bool isDepthUsable() const noexcept { return isDepth() && d_depth != nullptr && !broken; }
 
         bool isShaderResource() const noexcept { return descriptor.usage == TextureUsage::ShaderResource; }

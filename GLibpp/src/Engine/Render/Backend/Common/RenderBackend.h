@@ -1,7 +1,7 @@
 ﻿#pragma once
 
 #include "Color.h"
-#include "DeviceContext.h"
+#include "DrawingState.h"
 #include "FrameStats.h"
 #include "MeshData.h"
 #include "MeshDrawItem.h"
@@ -48,7 +48,7 @@ namespace GLibpp::Render {
             { target.descriptor } -> std::same_as<RenderTargetDescriptor&>;
             { target.isUsable() } noexcept -> std::same_as<bool>;
         }
-        && requires(B& b, const B& constB, const DeviceContext& ctx, const RenderTargetDescriptor& descriptor,
+        && requires(B& b, const B& constB, const DrawingState& drawingState, const RenderTargetDescriptor& descriptor,
                     TargetHandle target, Assets::MeshHandle mesh, Assets::TextureHandle texture,
                     const Geometry::MeshData& meshData, const Assets::TextureData& textureData,
                     const Assets::VertexProgram& shader, const MeshDrawItem* items, const Mtx4& transform,
@@ -72,11 +72,11 @@ namespace GLibpp::Render {
             { constB.textureResident(texture) } noexcept -> std::same_as<bool>;
 
             // snimek
-            { b.createContext() } noexcept -> std::same_as<DeviceContext>;
-            { b.clear(ctx) } noexcept -> std::same_as<void>;
-            { b.drawMesh(ctx, mesh, transform, color, flag) } -> std::same_as<void>;
-            { b.drawMeshBatch(ctx, mesh, items, number, flag) } -> std::same_as<void>;
-            { b.drawAxis(ctx, transform) } -> std::same_as<void>;
+            { b.createDrawingState() } noexcept -> std::same_as<DrawingState>;
+            { b.clear(drawingState) } noexcept -> std::same_as<void>;
+            { b.drawMesh(drawingState, mesh, transform, color, flag) } -> std::same_as<void>;
+            { b.drawMeshBatch(drawingState, mesh, items, number, flag) } -> std::same_as<void>;
+            { b.drawAxis(drawingState, transform) } -> std::same_as<void>;
             { b.finishFrame(target) } noexcept -> std::same_as<PresentImage>;
             { b.pendingFrame() } noexcept -> std::same_as<PresentImage>;
 

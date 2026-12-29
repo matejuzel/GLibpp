@@ -4,13 +4,13 @@
 
 namespace GLibpp::Render {
 
-    // Spolecny zaklad targetu kazdeho backendu (DeviceTargetDIB,
-    // DeviceTargetCUDA): nese jeho popis. Backend z ni dedi a pridava vlastni
+    // Spolecny zaklad targetu kazdeho backendu (RenderTargetDIB,
+    // RenderTargetCUDA): nese jeho popis. Backend z ni dedi a pridava vlastni
     // pamet (pole pixelu, hloubka, buffery na GPU). Target vznika
     // konstruktorem z RenderTargetDescriptor (targetCreate). Pri targetResize ho
     // backend postavi znovu (StableRegistry::reset, CUDA), nebo mu jen zmeni
     // rozmer (DIB). Pouziva ho jen render vlakno.
-    class DeviceTargetBase
+    class RenderTargetBase
     {
     public:
 
@@ -26,9 +26,9 @@ namespace GLibpp::Render {
         // postavi znovu, i kdyz rozmer uz ma.
         bool isUsable() const noexcept { return true; }
 
-        DeviceTargetBase() = default;
-        DeviceTargetBase(const RenderTargetDescriptor& descriptor) :descriptor(descriptor) {}
-        ~DeviceTargetBase() = default;
+        RenderTargetBase() = default;
+        RenderTargetBase(const RenderTargetDescriptor& descriptor) :descriptor(descriptor) {}
+        ~RenderTargetBase() = default;
     };
 
 }

@@ -134,7 +134,7 @@ namespace GLibpp::Render {
     // Co vykreslovaci smycka jednou za sekundu pise do titulku okna.
     struct FrameTitleInput {
         std::string_view appName;    // jmeno aplikace; prazdne = bez nej
-        std::string_view backend;    // backend, ktery opravdu bezi (vcetne "· auto")
+        std::string_view backendName; // backend, ktery opravdu bezi (vcetne "· auto")
         double fps = 0.0;
         double low1 = 0.0;           // 1% Low
         double low01 = 0.0;          // 0.1% Low
@@ -158,7 +158,7 @@ namespace GLibpp::Render {
         FrameTitleText t;
         std::snprintf(t.text, sizeof(t.text), "%.*s%s[%.*s] FPS: %.0f ||| 1%% Low: %.0f ||| 0.1%% Low: %.0f ||| Min/Max: %.0f/%.0f%s%.*s [Frame: %ld]",
             static_cast<int>(in.appName.size()), in.appName.data(), in.appName.empty() ? "" : " \u00b7 ",
-            static_cast<int>(in.backend.size()), in.backend.data(),
+            static_cast<int>(in.backendName.size()), in.backendName.data(),
             in.fps, in.low1, in.low01, in.minFps, in.maxFps,
             in.extra.empty() ? "" : " ||| ", static_cast<int>(in.extra.size()), in.extra.data(), in.frameIndex);
         return t;
@@ -371,7 +371,7 @@ namespace GLibpp::Render {
                     const TriangleStatsText extra = settings.triangleStats ? triangleStatsText(lastFrameStats) : TriangleStatsText{};
                     FrameTitleInput title;
                     title.appName = settings.appName;
-                    title.backend = backendLabel;
+                    title.backendName = backendLabel;
                     title.fps = timer.getFps();
                     title.low1 = timer.getLow1Percent();
                     title.low01 = timer.getLowPoint1Percent();

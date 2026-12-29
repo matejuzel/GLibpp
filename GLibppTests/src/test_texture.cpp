@@ -25,7 +25,7 @@ using GLibpp::Assets::ResourceManager;
 using GLibpp::Assets::TextureData;
 using GLibpp::Platform::ImageLoaderWin32;
 using GLibpp::Core::Color;
-using GLibpp::Render::DeviceTargetDIB;
+using GLibpp::Render::RenderTargetDIB;
 using GLibpp::Assets::FragmentShaderId;
 using GLibpp::Render::RasterizerDIB;
 using GLibpp::Render::RenderTargetDescriptor;
@@ -75,12 +75,12 @@ namespace {
         return path;
     }
 
-    void clearColor(DeviceTargetDIB& t, uint32_t c)
+    void clearColor(RenderTargetDIB& t, uint32_t c)
     {
         std::fill_n(t.framebuffer, size_t(W) * H, c);
     }
 
-    uint32_t pixelAt(const DeviceTargetDIB& t, int x, int y)
+    uint32_t pixelAt(const RenderTargetDIB& t, int x, int y)
     {
         return t.framebuffer[size_t(y) * W + x];
     }
@@ -175,7 +175,7 @@ namespace GLibppTests {
 
         try
         {
-            DeviceTargetDIB target(RenderTargetDescriptor::FramebufferRGBA32bit(W, H));
+            RenderTargetDIB target(RenderTargetDescriptor::FramebufferRGBA32bit(W, H));
 
             // 2x2 textura primo v pameti: R G / B W (radky shora)
             const uint32_t texels[4] = {
@@ -275,7 +275,7 @@ namespace GLibppTests {
             // podstata render-to-texture na DIB: framebuffer ShaderResource targetu
             // ukazuje do texelStorage, takze rasterizer do nej umi kreslit a dalsi
             // draw ho ihned sampluje bez jakehokoli kopirovani
-            DeviceTargetDIB rt(RenderTargetDescriptor::Texture(W, H));
+            RenderTargetDIB rt(RenderTargetDescriptor::Texture(W, H));
             check(rt.isShaderResource() && rt.framebuffer != nullptr,
                 "ShaderResource target ma zapisovatelny framebuffer v pameti");
 
@@ -481,7 +481,7 @@ namespace GLibppTests {
 
         try
         {
-        DeviceTargetDIB anisoTarget(RenderTargetDescriptor::FramebufferRGBA32bit(W, H));
+        RenderTargetDIB anisoTarget(RenderTargetDescriptor::FramebufferRGBA32bit(W, H));
         const Color anyColor(10, 20, 30, 255);
 
         // TexturedLit vybira uroven stejne (ma vlastni kopii vypoctu); s licem
@@ -494,7 +494,7 @@ namespace GLibppTests {
         {
         const std::string prefix = std::string(shader.name) + ": ";
         const auto shadeFn = RasterizerDIB::fragmentFunction(shader.id);
-        const auto anisoFn = [&](DeviceTargetDIB& t, std::nullptr_t, TriangleInput tri, const ShaderUniforms& u) {
+        const auto anisoFn = [&](RenderTargetDIB& t, std::nullptr_t, TriangleInput tri, const ShaderUniforms& u) {
             tri.nz = 1.0f;
             shadeFn(t, nullptr, tri, u);
         };

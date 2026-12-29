@@ -14,7 +14,7 @@
 #include <new>
 #include <stdexcept>
 #include <string>
-#include "DeviceContext.h"
+#include "DrawingState.h"
 
 #include "ResourceManager.h"
 #include "Log.h"
@@ -328,8 +328,8 @@ namespace GLibpp::Render {
 
             DrawList& drawList = storage->list;
 
-            auto ctx = device.createContext();
-            ctx.frameIndex = info.frameIndex;
+            auto drawingState = device.createDrawingState();
+            drawingState.frameIndex = info.frameIndex;
 
             drawList.reset();
             game.buildDrawList(drawList, *drawn, frameInfo());
@@ -347,7 +347,7 @@ namespace GLibpp::Render {
 
             // prehrani vcetne slucovani souvislych useku DrawMesh do davek
             // (DrawListSubmit.h, kontrakt je u deklarace)
-            Render::submitDrawList(device, ctx, drawList.begin(), drawList.end(),
+            Render::submitDrawList(device, drawingState, drawList.begin(), drawList.end(),
                                    resources, storage->arena.get(), drawList.capacity(), submitState);
 
             return info;

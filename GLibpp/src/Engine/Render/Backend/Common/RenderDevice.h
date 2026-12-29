@@ -3,7 +3,7 @@
 
 #include "Color.h"
 #include "Contract.h"
-#include "DeviceContext.h"
+#include "DrawingState.h"
 #include "FrameStats.h"
 #include "Log.h"
 #include "MeshData.h"
@@ -42,6 +42,14 @@ namespace GLibpp::Render {
      * kontrola dat od hry a zapinani statistiky. Backend je clen, ne predek:
      * nic o obalu nevi a mimo nej ho nikdo nevola. Vse je znamo pri prekladu,
      * zadna tabulka virtualnich funkci.
+     *
+     * Slova v nazvech (docs/backendy/kontrakt.html):
+     *  - Render = vykreslovani jako celek (snimek, smycka, cil kresleni),
+     *    Draw = jedno kresleni v nem;
+     *  - backend = trida, ktera kresli; RenderDevice je jeji obal, ne karta
+     *    (prejmenovani obalu: backlog Engine-28);
+     *  - kontext = zive spojeni s ovladacem (GLContext); nastaveni kresleni je
+     *    obycejna hodnota DrawingState.
      *
      * Jmena pro hostitele: DeviceDIB, DeviceCUDA, DeviceGL<Context> - kazde je
      * RenderDevice nad svym backendem.
@@ -106,12 +114,11 @@ namespace GLibpp::Render {
 
     public:
 
-        using Context = DeviceContext;
         using Target = typename Backend::Target;
 
         // Targety kazdeho backendu vydavaji tentyz typ handlu
         // (Render::TargetHandle, znacka RenderTargetTag), takze ho mohou
-        // drzet i typy, ktere zarizeni neznaji - draw command, kontext
+        // drzet i typy, ktere zarizeni neznaji - draw command, stav kresleni
         // pruchodu, FrameInfo (backlog Engine-1).
         using TargetHandle = Render::TargetHandle;
         static constexpr TargetHandle TARGET_INVALID = Render::TARGET_INVALID;
@@ -197,10 +204,10 @@ namespace GLibpp::Render {
         // handle-based kresleni - backend cerpa z vlastni residency (identita = MeshHandle);
         // nevalidni/nezaregistrovany handle se tise preskoci; selhani backendu
         // (vyjimka) se nahlasi a kresleni se preskoci (viz uvod tridy)
-        void drawMesh(const Context& ctx, Assets::MeshHandle h, const Mtx4& transform, const Core::Color& color = Core::Color::Grayscale(0.3f), bool wiredFlag = false) noexcept
+        void drawMesh(const DrawingState& drawingState, Assets::MeshHandle h, const Mtx4& transform, const Core::Color& color = Core::Color::Grayscale(0.3f), bool wiredFlag = false) noexcept
         {
             try {
-                backend.drawMesh(ctx, h, transform, color, wiredFlag);
+                backend.drawMesh(drawingState, h, transform, color, wiredFlag);
                 if (drawFailing) [[unlikely]] drawFailing = false;   // bezna cesta jen cte, nezapisuje
             }
             catch (const std::exception& e) { reportRuntimeFailure(drawFailing, "drawMesh", e.what()); }
@@ -218,12 +225,12 @@ namespace GLibpp::Render {
         //
         // Selhani backendu se nahlasi a zbytek davky se preskoci (viz uvod
         // tridy); co uz se nakreslilo, zustane.
-        void drawMeshBatch(const Context& ctx, Assets::MeshHandle h,
+        void drawMeshBatch(const DrawingState& drawingState, Assets::MeshHandle h,
                            const MeshDrawItem* items, uint32_t count,
                            bool wiredFlag = false) noexcept
         {
             try {
-                backend.drawMeshBatch(ctx, h, items, count, wiredFlag);
+                backend.drawMeshBatch(drawingState, h, items, count, wiredFlag);
                 if (drawFailing) [[unlikely]] drawFailing = false;
             }
             catch (const std::exception& e) { reportRuntimeFailure(drawFailing, "drawMeshBatch", e.what()); }
@@ -235,17 +242,17 @@ namespace GLibpp::Render {
         // nakreslene drive). Bez platneho framebufferu nic. Usecky si orezava
         // samo. Backendy pri tom nealokuji a vyjimku nehazi, ale bez noexcept
         // a bez obalu - vyjimka z budouciho backendu by vysla ven.
-        void drawAxis(const Context& ctx, const Mtx4& transform)
+        void drawAxis(const DrawingState& drawingState, const Mtx4& transform)
         {
-            backend.drawAxis(ctx, transform);
+            backend.drawAxis(drawingState, transform);
         }
 
-        // Vyplni navazany framebuffer barvou ctx.clearColor a navazany depth
+        // Vyplni navazany framebuffer barvou drawingState.clearColor a navazany depth
         // buffer hodnotou "nejdal" (kDepthFar) - vzdy CELY target, viewport
         // se ignoruje. Neplatny nebo nenavazany target se preskoci.
-        void clear(const Context& ctx) noexcept
+        void clear(const DrawingState& drawingState) noexcept
         {
-            backend.clear(ctx);
+            backend.clear(drawingState);
         }
 
         // Uzavre snimek nakresleny do barevneho targetu a vrati obraz, ktery se
@@ -423,13 +430,13 @@ namespace GLibpp::Render {
             return backend.textureResident(h);
         }
 
-        // Novy kontext pruchodu ve vychozim stavu (DeviceContext: jednotkove
+        // Novy stav kresleni s vychozimi hodnotami (DrawingState: jednotkove
         // matice, viewport 800 x 600, shader Lambert, zadne targety ani
         // textura, svetlo od kamery). FramePipeline si ho bere kazdy snimek
         // znovu a plni ho podle FrameInfo a draw listu, takze nic nepretrva
         // do dalsiho snimku.
-        Context createContext() noexcept {
-            return backend.createContext();
+        DrawingState createDrawingState() noexcept {
+            return backend.createDrawingState();
         }
 
         // ---- statistika trojuhelniku (diagnostika) ----

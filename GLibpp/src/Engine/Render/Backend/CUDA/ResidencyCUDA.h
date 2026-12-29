@@ -7,7 +7,7 @@
 
 #include "BackendDefaults.h"
 #include "CudaUtil.h"
-#include "DeviceTargetCUDA.h"
+#include "RenderTargetCUDA.h"
 #include "HandleMap.h"
 #include "MeshResidency.h"
 #include "ResourceHandles.h"
@@ -49,7 +49,7 @@ namespace GLibpp::Render {
         };
         Core::HandleMap<TextureRef, Assets::TextureData> textureRefs;
 
-        TargetRegistry<DeviceTargetCUDA> targets;
+        TargetRegistry<RenderTargetCUDA> targets;
     };
 
 }

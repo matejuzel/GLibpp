@@ -267,10 +267,10 @@ namespace OpenGLTest {
     void useEarth(Stage& s, float bend)
     {
         s.device.vertexShaderRegister(Assets::kVertexProgram<VertexEarthCurvature>);
-        s.ctx.vertexShader = &Assets::kVertexProgram<VertexEarthCurvature>;
+        s.drawingState.vertexShader = &Assets::kVertexProgram<VertexEarthCurvature>;
         unsigned char params[Assets::kMaxVertexParams] = {};
         std::memcpy(params, &bend, sizeof(bend));
-        s.ctx.setVertexParams(s.ctx.vertexShader, params);
+        s.drawingState.setVertexParams(s.drawingState.vertexShader, params);
     }
     using RealDevice = Render::DeviceGL<Platform::ContextWGL>;
 
@@ -317,18 +317,18 @@ namespace OpenGLTest {
         const auto little = device.targetCreate(RenderTargetDescriptor::Texture(4, 4));
         const auto image = device.textureTargetGet(a);
 
-        auto ctx = device.createContext();
-        ctx.framebufferHandle = image;
-        ctx.texture = a;
+        auto drawingState = device.createDrawingState();
+        drawingState.framebufferHandle = image;
+        drawingState.texture = a;
         FakeGL::unit0 = 77;
-        device.drawMesh(ctx, cube, Mtx4::Identity(), Core::Color(1, 2, 3), false);
+        device.drawMesh(drawingState, cube, Mtx4::Identity(), Core::Color(1, 2, 3), false);
         check(FakeGL::drawColor == device.targetGet(image).texture && FakeGL::unit0 == 0,
             "textura, do ktere se prave kresli, se zaroven necte");
-        ctx.framebufferHandle = window;
-        device.drawMesh(ctx, cube, Mtx4::Identity(), Core::Color(1, 2, 3), false);
+        drawingState.framebufferHandle = window;
+        device.drawMesh(drawingState, cube, Mtx4::Identity(), Core::Color(1, 2, 3), false);
         check(FakeGL::unit0 == device.targetGet(image).texture, "textura, do ktere se kreslilo, se v dalsim pruchodu cte primo");
-        ctx.texture = still;
-        device.drawMesh(ctx, cube, Mtx4::Identity(), Core::Color(1, 2, 3), false);
+        drawingState.texture = still;
+        device.drawMesh(drawingState, cube, Mtx4::Identity(), Core::Color(1, 2, 3), false);
         check(FakeGL::unit0 != 0 && FakeGL::unit0 != device.targetGet(image).texture, "staticka textura se cte ze sveho obrazu");
 
         FakeGL::copies = 0;
@@ -349,18 +349,18 @@ namespace OpenGLTest {
             "zachyceni hloubky: kresli se do textury a hloubka se jen cte");
 
         // textura zanikne a nova dostane jeji cislo
-        ctx.framebufferHandle = image;
-        device.drawMesh(ctx, cube, Mtx4::Identity(), Core::Color(1, 2, 3), false);
+        drawingState.framebufferHandle = image;
+        device.drawMesh(drawingState, cube, Mtx4::Identity(), Core::Color(1, 2, 3), false);
         const uint32_t before = device.targetGet(image).texture;
-        ctx.framebufferHandle = window;
+        drawingState.framebufferHandle = window;
         device.textureEvict(a);
         check(!device.textureResident(a) && device.textureTargetGet(a) == FakeDevice::TARGET_INVALID && !device.targetIsValid(image),
             "uvolnena textura nema obsah ani target");
         device.textureRegister(a, plainTexture(8, 6, true));
-        ctx.framebufferHandle = device.textureTargetGet(a);
+        drawingState.framebufferHandle = device.textureTargetGet(a);
         FakeGL::attached.clear();   // co ovladac odpoji s texturou
-        device.drawMesh(ctx, cube, Mtx4::Identity(), Core::Color(1, 2, 3), false);
-        check(device.targetGet(ctx.framebufferHandle).texture == before && FakeGL::drawColor == before,
+        device.drawMesh(drawingState, cube, Mtx4::Identity(), Core::Color(1, 2, 3), false);
+        check(device.targetGet(drawingState.framebufferHandle).texture == before && FakeGL::drawColor == before,
             "nova textura s cislem stare se do kresleni znovu pripoji");
     }
 
@@ -401,15 +401,15 @@ namespace OpenGLTest {
         const auto ball = resources.meshRegister(Geometry::MeshFactory::CreateIcosphere(1.0f, 3));   // 1280 trojuhelniku
         FakeDevice device;
         device.meshRegister(ball, resources.meshGet(ball));
-        auto ctx = device.createContext();
-        ctx.framebufferHandle = device.targetCreate(RenderTargetDescriptor::FramebufferRGBA32bit(8, 6));
+        auto drawingState = device.createDrawingState();
+        drawingState.framebufferHandle = device.targetCreate(RenderTargetDescriptor::FramebufferRGBA32bit(8, 6));
         const std::vector<Render::MeshDrawItem> items(300);
         FakeGL::dispatched.clear(); FakeGL::counterReads = 0;
-        device.drawMeshBatch(ctx, ball, items.data(), 300);
+        device.drawMeshBatch(drawingState, ball, items.data(), 300);
         check(device.frameStatsTake().trianglesSubmitted == 0 && FakeGL::dispatched.empty() && FakeGL::counterReads == 0,
             "statistika vypnuta: nic se nepocita ani necte");
         device.frameStatsEnable(true);
-        device.drawMeshBatch(ctx, ball, items.data(), 300);
+        device.drawMeshBatch(drawingState, ball, items.data(), 300);
         const Render::FrameStats stats = device.frameStatsTake();
         using Dispatched = std::vector<std::vector<uint32_t>>;
         check(FakeGL::dispatched == Dispatched{ { 20, 256, 1 }, { 20, 44, 1 } } && stats.trianglesSubmitted == 300 * 1280 && stats.trianglesDrawn == 5,
@@ -516,10 +516,10 @@ namespace OpenGLTest {
             const auto mesh = resources.meshRegister(std::move(bare));
             FakeDevice device;
             device.meshRegister(mesh, resources.meshGet(mesh));
-            auto ctx = device.createContext();
-            ctx.framebufferHandle = device.targetCreate(RenderTargetDescriptor::FramebufferRGBA32bit(8, 6));
+            auto drawingState = device.createDrawingState();
+            drawingState.framebufferHandle = device.targetCreate(RenderTargetDescriptor::FramebufferRGBA32bit(8, 6));
             FakeGL::blocks.clear();
-            device.drawMesh(ctx, mesh, Mtx4::Identity(), Core::Color(1, 2, 3), false);
+            device.drawMesh(drawingState, mesh, Mtx4::Identity(), Core::Color(1, 2, 3), false);
             bool bound = FakeGL::blocks.size() == 5;
             for (const auto& [index, buffer] : FakeGL::blocks) bound = bound && FakeGL::buffers.contains(buffer);
             check(bound, "mesh bez UV a normal: vsech pet bloku shaderu ma zivy buffer");
@@ -531,16 +531,16 @@ namespace OpenGLTest {
             const auto cube = resources.meshRegister(Geometry::MeshFactory::CreateCube(1.0f));
             FakeDevice device;
             device.meshRegister(cube, resources.meshGet(cube));
-            auto ctx = device.createContext();
-            ctx.framebufferHandle = device.targetCreate(RenderTargetDescriptor::FramebufferRGBA32bit(8, 6));
+            auto drawingState = device.createDrawingState();
+            drawingState.framebufferHandle = device.targetCreate(RenderTargetDescriptor::FramebufferRGBA32bit(8, 6));
             const std::vector<Render::MeshDrawItem> items(600);
             FakeGL::drawn.clear();
-            device.drawMeshBatch(ctx, cube, items.data(), 600);
+            device.drawMeshBatch(drawingState, cube, items.data(), 600);
             using Drawn = std::vector<std::pair<int64_t, int32_t>>;
             check(FakeGL::drawn == Drawn{ { 256 * 144, 256 }, { 256 * 144, 256 }, { 88 * 144, 88 } },
                 "davka: jedno kresleni na 256 instanci, nahraje se jen to, co se kresli");
             FakeGL::drawn.clear();
-            device.drawMeshBatch(ctx, cube, items.data(), 0);
+            device.drawMeshBatch(drawingState, cube, items.data(), 0);
             check(FakeGL::drawn.empty(), "prazdna davka nic nekresli");
         }
 
@@ -577,16 +577,16 @@ namespace OpenGLTest {
             Render::LogicSnapshotBuffer<ClearState> states;
             Render::FramePipeline<FakeDevice, ClearGame> pipeline(device, resources, game, states, 60.0, 8, 6);
 
-            auto ctx = device.createContext();
-            ctx.framebufferHandle = pipeline.frameInfo().framebuffer;
-            ctx.vertexShader = &Assets::kVertexProgram<VertexEarthCurvature>;
+            auto drawingState = device.createDrawingState();
+            drawingState.framebufferHandle = pipeline.frameInfo().framebuffer;
+            drawingState.vertexShader = &Assets::kVertexProgram<VertexEarthCurvature>;
             device.meshRegister(cube, resources.meshGet(cube));
             FakeGL::drawn.clear();
             {
                 Core::ScopedContractAssertsOff releaseBehaviour;
                 Core::LogRecord r;
                 while (Core::Log::buffer().pop(r)) {}
-                for (int i = 0; i < 2; ++i) device.drawMesh(ctx, cube, Mtx4::Identity(), Core::Color(1, 2, 3), false);
+                for (int i = 0; i < 2; ++i) device.drawMesh(drawingState, cube, Mtx4::Identity(), Core::Color(1, 2, 3), false);
                 int reports = 0;
                 while (Core::Log::buffer().pop(r)) reports += r.level == Core::LogLevel::Error;
                 check(FakeGL::drawn.empty() && reports == 1, "neohlaseny vertex shader: kresleni se preskoci a ohlasi, jen jednou");
@@ -594,7 +594,7 @@ namespace OpenGLTest {
 
             pipeline.uploadResources();
             check(FakeGL::programs.size() == own + 2, "vertex shadery materialu se pripravi pri nahrani assetu, kazdy jednou");
-            device.drawMesh(ctx, cube, Mtx4::Identity(), Core::Color(1, 2, 3), false);
+            device.drawMesh(drawingState, cube, Mtx4::Identity(), Core::Color(1, 2, 3), false);
             check(FakeGL::drawn.size() == 1, "ohlasenym vertex shaderem se kresli");
 
             FakeGL::compiled = FakeGL::linked = 0;
@@ -618,30 +618,30 @@ namespace OpenGLTest {
             const auto cube = resources.meshRegister(Geometry::MeshFactory::CreateCube(1.0f));
             FakeDevice device;
             device.meshRegister(cube, resources.meshGet(cube));
-            auto ctx = device.createContext();
-            ctx.framebufferHandle = device.targetCreate(RenderTargetDescriptor::FramebufferRGBA32bit(8, 6));
-            ctx.depthbufferHandle = device.targetCreate(RenderTargetDescriptor::Depthbuffer32F(8, 6));
+            auto drawingState = device.createDrawingState();
+            drawingState.framebufferHandle = device.targetCreate(RenderTargetDescriptor::FramebufferRGBA32bit(8, 6));
+            drawingState.depthbufferHandle = device.targetCreate(RenderTargetDescriptor::Depthbuffer32F(8, 6));
             const auto draws = [&](bool withDepth) {
-                device.drawMesh(ctx, cube, Mtx4::Identity(), Core::Color(1, 2, 3), false);
-                return FakeGL::drawColor == device.targetGet(ctx.framebufferHandle).texture
-                    && FakeGL::drawDepth == (withDepth ? device.targetGet(ctx.depthbufferHandle).texture : 0);
+                device.drawMesh(drawingState, cube, Mtx4::Identity(), Core::Color(1, 2, 3), false);
+                return FakeGL::drawColor == device.targetGet(drawingState.framebufferHandle).texture
+                    && FakeGL::drawDepth == (withDepth ? device.targetGet(drawingState.depthbufferHandle).texture : 0);
             };
             check(draws(true), "kresli se do bindnute barvy a hloubky");
 
             // dve zmeny bez kresleni mezi nimi: druha textura dostane cislo prvni
-            const uint32_t before = device.targetGet(ctx.framebufferHandle).texture;
+            const uint32_t before = device.targetGet(drawingState.framebufferHandle).texture;
             for (const uint32_t size : { 20u, 30u }) {
-                device.targetResize(ctx.framebufferHandle, size, size);
+                device.targetResize(drawingState.framebufferHandle, size, size);
             }
-            check(device.targetGet(ctx.framebufferHandle).texture == before && draws(false),
+            check(device.targetGet(drawingState.framebufferHandle).texture == before && draws(false),
                 "po dvou zmenach rozmeru se kresli do nove textury, i kdyz ma cislo stare; hloubka jineho rozmeru se odpoji");
-            device.targetResize(ctx.depthbufferHandle, 30, 30);
+            device.targetResize(drawingState.depthbufferHandle, 30, 30);
             check(draws(true), "hloubka stejneho rozmeru se zase pripoji");
-            const auto depth = ctx.depthbufferHandle;
-            ctx.depthbufferHandle = FakeDevice::TARGET_INVALID;
-            ctx.framebufferHandle = device.targetCreate(RenderTargetDescriptor::Texture(5, 4));
+            const auto depth = drawingState.depthbufferHandle;
+            drawingState.depthbufferHandle = FakeDevice::TARGET_INVALID;
+            drawingState.framebufferHandle = device.targetCreate(RenderTargetDescriptor::Texture(5, 4));
             check(draws(false), "bez hloubky nezustane pripojena predchozi (zmensila by oblast kresleni)");
-            ctx.depthbufferHandle = depth;
+            drawingState.depthbufferHandle = depth;
         }
     }
 
@@ -727,17 +727,17 @@ namespace OpenGLTest {
                 "chyba kresleni pred zmenou rozmeru zmene nevadi a neztrati se");
 
             // clear: kazdy target jen tim, co je
-            auto ctx = device.createContext();
-            ctx.framebufferHandle = color;
-            ctx.depthbufferHandle = depth;
+            auto drawingState = device.createDrawingState();
+            drawingState.framebufferHandle = color;
+            drawingState.depthbufferHandle = depth;
             const uint32_t colorFbo = device.targetGet(color).framebuffer, depthFbo = device.targetGet(depth).framebuffer;
             FakeGL::clears.clear();
-            device.clear(ctx);
+            device.clear(drawingState);
             using Clears = std::vector<std::pair<uint32_t, uint32_t>>;
             check(FakeGL::clears == Clears{ { depthFbo, gl::kDepth }, { colorFbo, gl::kColor } }, "clear smaze hloubku i barvu, kazdou jednou");
-            std::swap(ctx.framebufferHandle, ctx.depthbufferHandle);
+            std::swap(drawingState.framebufferHandle, drawingState.depthbufferHandle);
             FakeGL::clears.clear();
-            device.clear(ctx);
+            device.clear(drawingState);
             check(FakeGL::clears.empty(), "clear: target spatneho druhu se preskoci");
 
             // snimek: chyba = prazdny obraz, hlasi se jen zacatek rady
@@ -794,16 +794,16 @@ namespace OpenGLTest {
         const auto depth = device.targetCreate(RenderTargetDescriptor::Depthbuffer32F(37, 21));
         const auto texture = device.targetCreate(RenderTargetDescriptor::Texture(5, 7));
 
-        auto ctx = device.createContext();
-        ctx.framebufferHandle = color;
-        ctx.depthbufferHandle = depth;
-        ctx.setViewport({ 3, 3, 4, 4 });   // clear maze cely target, ne viewport
+        auto drawingState = device.createDrawingState();
+        drawingState.framebufferHandle = color;
+        drawingState.depthbufferHandle = depth;
+        drawingState.setViewport({ 3, 3, 4, 4 });   // clear maze cely target, ne viewport
 
         bool exact = true;
         for (int v = 0; v < 256; ++v) {
-            ctx.clearColor = Core::Color(uint8_t(v), uint8_t(255 - v), uint8_t(v * 7), uint8_t(v * 3));
-            device.clear(ctx);
-            exact = exact && allPixels(device.finishFrame(color), 37, 21, ctx.clearColor.toRGBA());
+            drawingState.clearColor = Core::Color(uint8_t(v), uint8_t(255 - v), uint8_t(v * 7), uint8_t(v * 3));
+            device.clear(drawingState);
+            exact = exact && allPixels(device.finishFrame(color), 37, 21, drawingState.clearColor.toRGBA());
         }
         check(exact, "clear a vydani snimku: vsech 256 hodnot kazde slozky presne, cely target bez ohledu na viewport");
 
@@ -812,7 +812,7 @@ namespace OpenGLTest {
         for (const float z : values) farthest = farthest && z == 1.0f;
         check(farthest && values.size() == 37 * 21, "clear: hloubka je vsude +1 (nejdal)");
 
-        device.clear(device.createContext());
+        device.clear(device.createDrawingState());
         check(!device.finishFrame(color).empty(), "clear: bez targetu nic a zadna chyba");
         check(device.finishFrame(depth).empty() && device.finishFrame(texture).empty()
             && device.finishFrame(RealDevice::TARGET_INVALID).empty(),
@@ -823,18 +823,18 @@ namespace OpenGLTest {
     {
         RealDevice device;
         const auto color = device.targetCreate(RenderTargetDescriptor::FramebufferRGBA32bit(16, 8));
-        auto ctx = device.createContext();
-        ctx.framebufferHandle = color;
-        ctx.clearColor = Core::Color(10, 20, 30);
+        auto drawingState = device.createDrawingState();
+        drawingState.framebufferHandle = color;
+        drawingState.clearColor = Core::Color(10, 20, 30);
 
         check(device.targetResize(color, 40, 30) == color && device.targetIsValid(color), "zmena rozmeru: handle zustava");
-        device.clear(ctx);
-        check(allPixels(device.finishFrame(color), 40, 30, ctx.clearColor.toRGBA()), "zmena rozmeru: kresli se v novem");
+        device.clear(drawingState);
+        check(allPixels(device.finishFrame(color), 40, 30, drawingState.clearColor.toRGBA()), "zmena rozmeru: kresli se v novem");
 
         // vic, nez kterykoli ovladac dovoli
         check(device.targetResize(color, 1u << 30, 4) == RealDevice::TARGET_INVALID
             && device.targetResize(color, 0, 4) == RealDevice::TARGET_INVALID
-            && allPixels(device.finishFrame(color), 40, 30, ctx.clearColor.toRGBA()),
+            && allPixels(device.finishFrame(color), 40, 30, drawingState.clearColor.toRGBA()),
             "zmena rozmeru: nemozny rozmer selze a target i s obsahem zustane");
         check(!thrown([&] { (void)device.targetCreate(RenderTargetDescriptor::Texture(0, 4)); }).empty(),
             "vznik targetu: nulovy rozmer vyhodi vyjimku");
@@ -869,11 +869,11 @@ namespace OpenGLTest {
         const auto color = here->targetCreate(RenderTargetDescriptor::FramebufferRGBA32bit(9, 9));
         std::vector<uint32_t> there;
         std::thread([&] { try { there = frameOf<RealDevice>(); } catch (...) {} }).join();
-        auto ctx = here->createContext();
-        ctx.framebufferHandle = color;
-        ctx.clearColor = Core::Color(7, 8, 9);
-        here->clear(ctx);
-        check(there == expected && allPixels(here->finishFrame(color), 9, 9, ctx.clearColor.toRGBA()),
+        auto drawingState = here->createDrawingState();
+        drawingState.framebufferHandle = color;
+        drawingState.clearColor = Core::Color(7, 8, 9);
+        here->clear(drawingState);
+        check(there == expected && allPixels(here->finishFrame(color), 9, 9, drawingState.clearColor.toRGBA()),
             "zarizeni na jinem vlakne funguje a nerusi zarizeni na tomhle");
     }
 
@@ -889,17 +889,17 @@ namespace OpenGLTest {
         Assets::ResourceManager resources;
         Render::TargetHandle color = device.targetCreate(RenderTargetDescriptor::FramebufferRGBA32bit(kSceneW, kSceneH));
         Render::TargetHandle depth = device.targetCreate(RenderTargetDescriptor::Depthbuffer32F(kSceneW, kSceneH));
-        Render::DeviceContext ctx = device.createContext();
+        Render::DrawingState drawingState = device.createDrawingState();
 
         SceneStage()
         {
-            ctx.framebufferHandle = color;
-            ctx.depthbufferHandle = depth;
-            ctx.setViewport({ 0, 0, kSceneW, kSceneH });
-            ctx.setProjection(Mtx4::Perspective(0.9f, 4.0f / 3.0f, 0.5f, 60.0f));
-            ctx.setView(Mtx4::Identity());
-            ctx.clearColor = Core::Color(16, 24, 64);
-            device.clear(ctx);
+            drawingState.framebufferHandle = color;
+            drawingState.depthbufferHandle = depth;
+            drawingState.setViewport({ 0, 0, kSceneW, kSceneH });
+            drawingState.setProjection(Mtx4::Perspective(0.9f, 4.0f / 3.0f, 0.5f, 60.0f));
+            drawingState.setView(Mtx4::Identity());
+            drawingState.clearColor = Core::Color(16, 24, 64);
+            device.clear(drawingState);
         }
 
         Assets::MeshHandle add(Geometry::MeshData mesh)
@@ -916,13 +916,13 @@ namespace OpenGLTest {
             Assets::TextureData data;
             data.width = width; data.height = height; data.dynamic = dynamic;
             for (uint32_t y = 0; y < height; ++y) for (uint32_t x = 0; x < width; ++x) data.pixels.push_back(pixel(x, y));
-            ctx.texture = resources.textureRegister(std::move(data));
-            device.textureRegister(ctx.texture, resources.textureGet(ctx.texture));
+            drawingState.texture = resources.textureRegister(std::move(data));
+            device.textureRegister(drawingState.texture, resources.textureGet(drawingState.texture));
         }
 
         void draw(Assets::MeshHandle h, const Mtx4& model, const Core::Color& c, bool wired = false)
         {
-            device.drawMesh(ctx, h, model, c, wired);
+            device.drawMesh(drawingState, h, model, c, wired);
         }
     };
 
@@ -990,25 +990,25 @@ namespace OpenGLTest {
         return 0xFF000000u | ((h ^ (h >> 16)) & 0x00FFFFFFu);
     }
 
-    // Ulozi do s.ctx.texture prazdnou dynamickou texturu velikosti sceny.
+    // Ulozi do s.drawingState.texture prazdnou dynamickou texturu velikosti sceny.
     template <typename Stage>
     Render::TargetHandle captureTexture(Stage& s)
     {
         s.texture(4, 4, noise, true);
-        const Render::TargetHandle h = s.device.textureTargetGet(s.ctx.texture);
+        const Render::TargetHandle h = s.device.textureTargetGet(s.drawingState.texture);
         return s.device.captureTargetResize(h, kSceneW, kSceneH);
     }
 
-    // Ukaze s.ctx.texture pres cely obraz, texel na pixel.
+    // Ukaze s.drawingState.texture pres cely obraz, texel na pixel.
     template <typename Stage>
     void showTexture(Stage& s)
     {
-        s.ctx.framebufferHandle = s.color;
-        s.ctx.depthbufferHandle = s.depth;
-        s.ctx.setView(Mtx4::Identity());
-        s.ctx.setProjection(Mtx4::Identity());
-        s.ctx.fragmentShader = FragmentShaderId::Textured;
-        s.device.clear(s.ctx);
+        s.drawingState.framebufferHandle = s.color;
+        s.drawingState.depthbufferHandle = s.depth;
+        s.drawingState.setView(Mtx4::Identity());
+        s.drawingState.setProjection(Mtx4::Identity());
+        s.drawingState.fragmentShader = FragmentShaderId::Textured;
+        s.device.clear(s.drawingState);
         s.draw(s.add(MeshFactory::CreateQuad(2.0f)), Mtx4::Identity(), Core::Color(1, 2, 3));
     }
 
@@ -1040,19 +1040,19 @@ namespace OpenGLTest {
             const auto cube = s.add(MeshFactory::CreateCube(2.0f));
             const auto quad = s.add(MeshFactory::CreateQuad(4.0f));
             s.texture(200, 150, noise, true);
-            const auto image = s.device.textureTargetGet(s.ctx.texture);
-            s.ctx.framebufferHandle = image;
-            s.ctx.depthbufferHandle = s.device.targetCreate(RenderTargetDescriptor::Depthbuffer32F(200, 150));
-            s.ctx.setViewport({ 0, 0, 200, 150 });
-            s.device.clear(s.ctx);
+            const auto image = s.device.textureTargetGet(s.drawingState.texture);
+            s.drawingState.framebufferHandle = image;
+            s.drawingState.depthbufferHandle = s.device.targetCreate(RenderTargetDescriptor::Depthbuffer32F(200, 150));
+            s.drawingState.setViewport({ 0, 0, 200, 150 });
+            s.device.clear(s.drawingState);
             s.draw(cube, model, orange);
             s.draw(cube, Mtx4::Translation(1.0f, 0.0f, -7.0f), blue);
-            s.ctx.framebufferHandle = s.color;
-            s.ctx.depthbufferHandle = s.depth;
-            s.ctx.setViewport({ 0, 0, kSceneW, kSceneH });
-            s.ctx.fragmentShader = FragmentShaderId::TexturedBilinear;
+            s.drawingState.framebufferHandle = s.color;
+            s.drawingState.depthbufferHandle = s.depth;
+            s.drawingState.setViewport({ 0, 0, kSceneW, kSceneH });
+            s.drawingState.fragmentShader = FragmentShaderId::TexturedBilinear;
             s.draw(quad, Mtx4::Translation(-1.0f, 0.0f, -6.0f) * Mtx4::RotationY(0.5f), orange);
-            s.ctx.fragmentShader = FragmentShaderId::TexturedAniso;   // sikmo a zmensene: porad jen uroven 0
+            s.drawingState.fragmentShader = FragmentShaderId::TexturedAniso;   // sikmo a zmensene: porad jen uroven 0
             s.draw(quad, Mtx4::Translation(2.6f, 0.0f, -9.0f) * Mtx4::RotationY(-1.1f), orange);
         }, 1, 4);
         compareWithDib("streamovana textura", 60, [&](auto& s) {
@@ -1060,15 +1060,15 @@ namespace OpenGLTest {
             Assets::TextureData data;
             data.width = 5; data.height = 3;
             for (uint32_t i = 0; i < 15; ++i) data.pixels.push_back(noise(i, 4));
-            s.ctx.texture = Assets::TextureHandle{ 6, 0 };
-            s.device.textureReserve(s.ctx.texture);
-            s.ctx.fragmentShader = FragmentShaderId::Textured;
-            s.device.textureStream(s.ctx.texture, Render::prepareTexture(data));
+            s.drawingState.texture = Assets::TextureHandle{ 6, 0 };
+            s.device.textureReserve(s.drawingState.texture);
+            s.drawingState.fragmentShader = FragmentShaderId::Textured;
+            s.device.textureStream(s.drawingState.texture, Render::prepareTexture(data));
             s.draw(quad, Mtx4::Translation(-1.5f, 0.0f, -7.0f), blue);
             data.pixels[7] = 0xFFFFFFFFu;
-            s.device.textureStream(s.ctx.texture, Render::prepareTexture(data));   // nakreslene uz se nezmeni
+            s.device.textureStream(s.drawingState.texture, Render::prepareTexture(data));   // nakreslene uz se nezmeni
             s.draw(quad, Mtx4::Translation(1.8f, 1.0f, -9.0f), blue);
-            s.device.textureEvict(s.ctx.texture);
+            s.device.textureEvict(s.drawingState.texture);
             s.draw(quad, Mtx4::Translation(1.8f, -2.5f, -12.0f), blue);            // bez obsahu barva instance
         });
         compareWithDib("zmena meshe", 60, [&](auto& s) {
@@ -1080,8 +1080,8 @@ namespace OpenGLTest {
             const std::vector<float> uvs = bare.uvs;
             bare.uvs.clear();
             const auto noUv = s.add(bare);
-            s.ctx.lightX = 0.6f; s.ctx.lightY = 0.7f; s.ctx.lightZ = 0.4f;
-            s.ctx.fragmentShader = FragmentShaderId::SmoothLambert;
+            s.drawingState.lightX = 0.6f; s.drawingState.lightY = 0.7f; s.drawingState.lightZ = 0.4f;
+            s.drawingState.fragmentShader = FragmentShaderId::SmoothLambert;
             s.draw(h, Mtx4::Translation(-2.0f, 1.0f, -7.0f), orange);
             for (Vec4& p : ball.positions) p.x *= 1.8f;
             for (float& n : ball.normals) n = -n;
@@ -1095,7 +1095,7 @@ namespace OpenGLTest {
             s.draw(h, Mtx4::Translation(2.0f, -1.5f, -8.0f), blue);
 
             s.texture(5, 3, noise);
-            s.ctx.fragmentShader = FragmentShaderId::Textured;
+            s.drawingState.fragmentShader = FragmentShaderId::Textured;
             Geometry::MeshData moved = MeshFactory::CreateQuad(2.0f);
             for (float& uv : moved.uvs) uv *= 2.0f;
             s.device.meshUpdate(quad, moved);
@@ -1129,11 +1129,11 @@ namespace OpenGLTest {
         useEarth(s, 0.01f);
         s.draw(terrain, ground, Core::Color(1, 2, 3));
         take();
-        s.ctx.vertexShader = &Assets::kVertexProgram<Assets::VertexTransform>;
+        s.drawingState.vertexShader = &Assets::kVertexProgram<Assets::VertexTransform>;
         std::vector<Render::MeshDrawItem> items;
         for (int i = 0; i < 300; ++i)   // vlevo i vpravo venku, za kamerou, za far rovinou
             items.push_back({ Mtx4::Translation(-30.0f + 0.21f * float(i), 0.13f, 9.0f - 0.37f * float(i % 200)), Core::Color(1, 2, 3) });
-        s.device.drawMeshBatch(s.ctx, cube, items.data(), 300);
+        s.device.drawMeshBatch(s.drawingState, cube, items.data(), 300);
         take();
         s.draw(cube, Mtx4::Translation(0.0f, 0.0f, -6.0f), Core::Color(1, 2, 3));
         s.draw(cube, Mtx4::Translation(0.0f, 0.0f, -6.0f), Core::Color(1, 2, 3), true);
@@ -1172,25 +1172,25 @@ namespace OpenGLTest {
         compareWithDib("textura bez filtru", 200, [&](auto& s) {
             const auto quad = s.add(repeated(-1.2f, 1.3f));
             s.texture(5, 3, noise);
-            s.ctx.fragmentShader = FragmentShaderId::Textured;
+            s.drawingState.fragmentShader = FragmentShaderId::Textured;
             s.draw(quad, tilted, orange);
         });
         compareWithDib("textura bilinearni", 60, [&](auto& s) {
             const auto quad = s.add(repeated(-1.2f, 1.3f));
             s.texture(5, 3, noise, true);
-            s.ctx.fragmentShader = FragmentShaderId::TexturedBilinear;
+            s.drawingState.fragmentShader = FragmentShaderId::TexturedBilinear;
             s.draw(quad, tilted, orange);
         }, 1, 4);
         // zvetsena textura: uroven 0 na obou backendech
         compareWithDib("textura s filtrem a svetlem", 60, [&](auto& s) {
             const auto quad = s.add(repeated(0.0f, 1.0f));
             s.texture(9, 6, noise);
-            s.ctx.lightX = 0.4f; s.ctx.lightY = 0.3f; s.ctx.lightZ = 0.8f; s.ctx.lightAmbient = 0.3f;
-            s.ctx.fragmentShader = FragmentShaderId::TexturedAniso;
+            s.drawingState.lightX = 0.4f; s.drawingState.lightY = 0.3f; s.drawingState.lightZ = 0.8f; s.drawingState.lightAmbient = 0.3f;
+            s.drawingState.fragmentShader = FragmentShaderId::TexturedAniso;
             s.draw(quad, Mtx4::Translation(-1.6f, 1.0f, -7.0f) * Mtx4::RotationY(0.3f), orange);
-            s.ctx.fragmentShader = FragmentShaderId::TexturedLit;
+            s.drawingState.fragmentShader = FragmentShaderId::TexturedLit;
             s.draw(quad, Mtx4::Translation(2.4f, 1.0f, -8.0f) * Mtx4::RotationY(-0.7f), orange);
-            s.ctx.textureTint = 0xFF80FF20u;
+            s.drawingState.textureTint = 0xFF80FF20u;
             s.draw(quad, Mtx4::Translation(0.0f, -2.6f, -8.0f) * Mtx4::RotationX(-0.6f), orange);
         }, 1, 4);
         compareWithDib("bez textury a bez UV", 60, [&](auto& s) {
@@ -1201,11 +1201,11 @@ namespace OpenGLTest {
             const FragmentShaderId ids[] = { FragmentShaderId::Textured, FragmentShaderId::TexturedBilinear,
                                              FragmentShaderId::TexturedAniso, FragmentShaderId::TexturedLit };
             for (int i = 0; i < 4; ++i) {
-                s.ctx.fragmentShader = ids[i];
+                s.drawingState.fragmentShader = ids[i];
                 s.draw(quad, Mtx4::Translation(-3.3f + 2.2f * float(i), 1.2f, -8.0f) * Mtx4::RotationY(0.9f), i % 2 ? blue : orange);
             }
             s.texture(4, 4, noise);
-            s.ctx.fragmentShader = FragmentShaderId::Textured;
+            s.drawingState.fragmentShader = FragmentShaderId::Textured;
             s.draw(noUv, Mtx4::Translation(0.0f, -1.2f, -6.0f), green);
         });
 
@@ -1217,9 +1217,9 @@ namespace OpenGLTest {
             const auto smooth = s.add(ball);
             for (size_t i = 0; i < partial.normals.size() / 2; ++i) partial.normals[i] = 0.0f;   // pulka vrcholu bez normaly
             const auto some = s.add(std::move(partial));
-            s.ctx.setView(Mtx4::RotationX(0.2f));
-            s.ctx.lightX = 0.6f; s.ctx.lightY = 0.7f; s.ctx.lightZ = 0.4f; s.ctx.lightAmbient = 0.15f;
-            s.ctx.fragmentShader = FragmentShaderId::SmoothLambert;
+            s.drawingState.setView(Mtx4::RotationX(0.2f));
+            s.drawingState.lightX = 0.6f; s.drawingState.lightY = 0.7f; s.drawingState.lightZ = 0.4f; s.drawingState.lightAmbient = 0.15f;
+            s.drawingState.fragmentShader = FragmentShaderId::SmoothLambert;
             const Mtx4 squeezed = Mtx4::RotationY(0.7f) * Mtx4::Scaling(1.8f, 0.7f, 1.0f);   // normala neni jen otocena
             s.draw(smooth, Mtx4::Translation(-1.5f, 1.2f, -6.0f) * squeezed, orange);
             s.draw(flat, Mtx4::Translation(2.0f, 1.2f, -6.0f), blue);
@@ -1234,28 +1234,28 @@ namespace OpenGLTest {
         compareWithDib("mlha", 60, [&](auto& s) {
             const auto floor = s.add(MeshFactory::CreateQuad(80.0f));
             const auto cube = s.add(MeshFactory::CreateCube(2.0f));
-            s.ctx.setView(Mtx4::RotationX(0.15f));
-            s.ctx.fogColor = Core::Color(180, 190, 210);
-            s.ctx.fogDensity = 0.06f;
+            s.drawingState.setView(Mtx4::RotationX(0.15f));
+            s.drawingState.fogColor = Core::Color(180, 190, 210);
+            s.drawingState.fogDensity = 0.06f;
             s.draw(floor, Mtx4::Translation(0.0f, -1.5f, 0.0f) * lying, green);
             s.draw(cube, Mtx4::Translation(-2.0f, 0.0f, -9.0f), orange);
             s.draw(cube, Mtx4::Translation(-5.0f, 1.0f, -14.0f), Core::Color(200, 40, 90, 60));   // alfa povrchu zustava
             const auto quad = s.add(MeshFactory::CreateQuad(3.0f));
             s.texture(5, 3, noise);
-            s.ctx.fragmentShader = FragmentShaderId::Textured;
+            s.drawingState.fragmentShader = FragmentShaderId::Textured;
             s.draw(quad, Mtx4::Translation(-0.5f, 2.5f, -11.0f), orange);
-            s.ctx.fragmentShader = FragmentShaderId::Lambert;
-            s.ctx.fogDensity = 0.0f;
+            s.drawingState.fragmentShader = FragmentShaderId::Lambert;
+            s.drawingState.fogDensity = 0.0f;
             s.draw(cube, Mtx4::Translation(2.0f, 0.5f, -9.0f), blue);   // bez mlhy
         });
         compareWithDib("mlha podle vysky, zakriveni a viewport", 60, [&](auto& s) {
             const auto terrain = s.add(MeshFactory::CreateGridHeightmap(33, 2.0f, 6.0f, 7u, 16.0f));
             const auto wall = s.add(MeshFactory::CreateQuad(30.0f));
-            s.ctx.setViewport({ 30, 20, 260, 200 });
-            s.ctx.setView(Mtx4::RotationX(0.2f) * Mtx4::Translation(0.0f, -1.0f, 0.0f));
-            s.ctx.fogColor = Core::Color(220, 200, 170);
-            s.ctx.fogDensity = 0.12f; s.ctx.fogBase = -3.0f; s.ctx.fogFalloff = 2.5f;
-            s.ctx.fogGroundBend = 0.004f;
+            s.drawingState.setViewport({ 30, 20, 260, 200 });
+            s.drawingState.setView(Mtx4::RotationX(0.2f) * Mtx4::Translation(0.0f, -1.0f, 0.0f));
+            s.drawingState.fogColor = Core::Color(220, 200, 170);
+            s.drawingState.fogDensity = 0.12f; s.drawingState.fogBase = -3.0f; s.drawingState.fogFalloff = 2.5f;
+            s.drawingState.fogGroundBend = 0.004f;
             s.draw(wall, Mtx4::Translation(0.0f, 4.0f, -40.0f), blue);
             useEarth(s, 0.004f);
             s.draw(terrain, Mtx4::Translation(-32.0f, -4.0f, 8.0f) * lying, green);
@@ -1263,8 +1263,8 @@ namespace OpenGLTest {
 
         compareWithDib("UvDebug", 20, [&](auto& s) {
             const auto cube = s.add(MeshFactory::CreateCube(2.0f));
-            s.ctx.setViewport({ 40, 30, 200, 150 });
-            s.ctx.fragmentShader = FragmentShaderId::UvDebug;
+            s.drawingState.setViewport({ 40, 30, 200, 150 });
+            s.drawingState.fragmentShader = FragmentShaderId::UvDebug;
             s.draw(cube, Mtx4::Translation(0.0f, 0.0f, -5.0f) * Mtx4::RotationY(0.6f), orange);
         });
 
@@ -1274,7 +1274,7 @@ namespace OpenGLTest {
             for (int i = 0; i < 300; ++i)
                 items.push_back({ Mtx4::Translation(-3.8f + 0.4f * float(i % 20), -2.8f + 0.4f * float(i / 20), -8.0f) * Mtx4::RotationY(0.1f * float(i)),
                                   Core::Color(uint8_t(i * 7), uint8_t(255 - i % 200), uint8_t(i * 3)) });
-            s.device.drawMeshBatch(s.ctx, cube, items.data(), uint32_t(items.size()));
+            s.device.drawMeshBatch(s.drawingState, cube, items.data(), uint32_t(items.size()));
         });
     }
 
@@ -1287,7 +1287,7 @@ namespace OpenGLTest {
             for (float& uv : floor.uvs) uv *= 40.0f;
             const auto h = s.add(std::move(floor));
             s.texture(64, 64, [](uint32_t x, uint32_t y) { return ((x / 2 + y / 2) & 1u) ? 0xFFF0C020u : 0xFF102060u; });
-            s.ctx.fragmentShader = FragmentShaderId::TexturedAniso;
+            s.drawingState.fragmentShader = FragmentShaderId::TexturedAniso;
             s.draw(h, Mtx4::Translation(0.0f, -2.0f, -20.0f) * Mtx4::RotationX(-1.5707963f), Core::Color(1, 2, 3));
         };
         const GLibppTests::Image gl = pictureOf<RealDevice>(scene), dib = pictureOf<Render::DeviceDIB>(scene);
@@ -1321,12 +1321,12 @@ namespace OpenGLTest {
         compareWithDib("osvetleni", 20, [&](auto& s) {
             const auto cube = s.add(MeshFactory::CreateCube(2.0f));
             const auto ball = s.add(MeshFactory::CreateIcosphere(1.0f, 2));
-            s.ctx.setView(Mtx4::RotationY(0.3f) * Mtx4::RotationX(0.4f));
+            s.drawingState.setView(Mtx4::RotationY(0.3f) * Mtx4::RotationX(0.4f));
             s.draw(cube, Mtx4::Translation(-2.5f, 1.5f, -7.0f) * Mtx4::RotationY(0.7f), orange);   // svetlo od kamery
-            s.ctx.lightX = 0.3f; s.ctx.lightY = 0.9f; s.ctx.lightZ = 0.2f;
-            s.ctx.lightAmbient = 0.35f;
+            s.drawingState.lightX = 0.3f; s.drawingState.lightY = 0.9f; s.drawingState.lightZ = 0.2f;
+            s.drawingState.lightAmbient = 0.35f;
             s.draw(ball, Mtx4::Translation(1.0f, 0.5f, -6.0f) * Mtx4::Scaling(1.3f), blue);
-            s.ctx.fragmentShader = FragmentShaderId::Solid;
+            s.drawingState.fragmentShader = FragmentShaderId::Solid;
             s.draw(cube, Mtx4::Translation(1.5f, -2.0f, -8.0f) * Mtx4::RotationX(0.5f), green);
         });
 
@@ -1340,14 +1340,14 @@ namespace OpenGLTest {
 
         compareWithDib("bez hloubky", 20, [&](auto& s) {
             const auto cube = s.add(MeshFactory::CreateCube(2.0f));
-            s.ctx.fragmentShader = FragmentShaderId::Solid;
+            s.drawingState.fragmentShader = FragmentShaderId::Solid;
             s.draw(cube, Mtx4::Translation(-1.0f, 0.0f, -6.0f), orange);
-            s.ctx.depthbufferHandle = RealDevice::TARGET_INVALID;
+            s.drawingState.depthbufferHandle = RealDevice::TARGET_INVALID;
             s.draw(cube, Mtx4::Translation(0.0f, 0.0f, -8.0f), blue);   // dal, a presto pres
             // hloubka jineho rozmeru se nepouzije a obraz nezmensi
-            s.ctx.depthbufferHandle = s.device.targetCreate(RenderTargetDescriptor::Depthbuffer32F(64, 48));
+            s.drawingState.depthbufferHandle = s.device.targetCreate(RenderTargetDescriptor::Depthbuffer32F(64, 48));
             s.draw(cube, Mtx4::Translation(1.0f, 1.0f, -9.0f), green);
-            s.ctx.depthbufferHandle = s.depth;
+            s.drawingState.depthbufferHandle = s.depth;
             s.draw(cube, Mtx4::Translation(0.0f, -1.0f, -7.0f), white);
         });
 
@@ -1359,19 +1359,19 @@ namespace OpenGLTest {
 
         compareWithDib("teren se zakrivenim", 60, [&](auto& s) {
             const auto terrain = s.add(MeshFactory::CreateGridHeightmap(33, 2.0f, 3.0f, 7u, 16.0f));
-            s.ctx.setView(Mtx4::RotationX(0.2f));
-            s.ctx.lightX = 0.5f; s.ctx.lightY = 0.6f; s.ctx.lightZ = 0.3f;
+            s.drawingState.setView(Mtx4::RotationX(0.2f));
+            s.drawingState.lightX = 0.5f; s.drawingState.lightY = 0.6f; s.drawingState.lightZ = 0.3f;
             useEarth(s, 0.004f);
             s.draw(terrain, Mtx4::Translation(-32.0f, -4.0f, 8.0f) * lying, green);
         });
 
         compareWithDib("viewport", 60, [&](auto& s) {
             const auto cube = s.add(MeshFactory::CreateCube(2.0f));
-            s.ctx.setViewport({ 150, 20, 120, 90 });
+            s.drawingState.setViewport({ 150, 20, 120, 90 });
             s.draw(cube, Mtx4::Translation(2.3f, 0.5f, -5.0f) * Mtx4::RotationY(0.4f), orange);   // presahuje viewport
             s.draw(cube, Mtx4::Translation(-6.0f, 0.0f, -5.0f), blue);                          // cela vedle: nekresli se
-            s.device.drawAxis(s.ctx, Mtx4::Translation(-0.5f, -0.5f, -4.0f) * Mtx4::Scaling(9.0f));   // orizne se viewportem
-            s.ctx.setViewport({ 0, 0, kSceneW, kSceneH });
+            s.device.drawAxis(s.drawingState, Mtx4::Translation(-0.5f, -0.5f, -4.0f) * Mtx4::Scaling(9.0f));   // orizne se viewportem
+            s.drawingState.setViewport({ 0, 0, kSceneW, kSceneH });
             s.draw(cube, Mtx4::Translation(-2.5f, -1.5f, -7.0f), green);
         });
 
@@ -1380,9 +1380,9 @@ namespace OpenGLTest {
             const auto ball = s.add(MeshFactory::CreateIcosphere(1.0f, 1));
             const Mtx4 model = Mtx4::Translation(0.0f, 0.0f, -6.0f) * Mtx4::RotationY(0.5f) * Mtx4::RotationX(0.3f);
             s.draw(cube, model, orange);
-            s.ctx.fragmentShader = FragmentShaderId::Solid;
+            s.drawingState.fragmentShader = FragmentShaderId::Solid;
             s.draw(ball, model * Mtx4::Scaling(0.8f), white, true);          // uvnitr krychle, a presto je videt
-            s.device.drawAxis(s.ctx, model * Mtx4::Scaling(2.4f));
+            s.device.drawAxis(s.drawingState, model * Mtx4::Scaling(2.4f));
             s.draw(cube, Mtx4::Translation(4.0f, 0.0f, -6.0f), blue, true);  // trci ze zaberu
             s.draw(cube, Mtx4::Translation(-3.0f, 1.0f, -8.0f), green);      // po dratech se zase plni
         }, 2);
@@ -1392,8 +1392,8 @@ namespace OpenGLTest {
             s.draw(cube, Mtx4::Translation(0.0f, 0.0f, -5.0f), orange);
             s.device.targetResize(s.color, 200, 160);
             s.device.targetResize(s.depth, 200, 160);
-            s.ctx.setViewport({ 0, 0, 200, 160 });
-            s.device.clear(s.ctx);
+            s.drawingState.setViewport({ 0, 0, 200, 160 });
+            s.device.clear(s.drawingState);
             s.draw(cube, Mtx4::Translation(1.0f, 0.5f, -6.0f), blue);
             s.draw(Assets::MeshHandle{ 77, 0 }, Mtx4::Identity(), white);    // neznamy mesh se preskoci
         });
@@ -1440,9 +1440,9 @@ namespace OpenGLTest {
         using namespace GLibpp::Host;
         check(parseBackendRequest("OpenGL") == BackendRequest::OpenGL, "backend: opengl se precte bez ohledu na velikost pismen");
         const BackendChoice choice = chooseBackend(BackendRequest::OpenGL, BackendAvailability{});
-        check(choice.ok && choice.backend == Backend::OpenGL && !choice.automatic && !choice.reason.empty(),
+        check(choice.ok && choice.backend == BackendKind::OpenGL && !choice.automatic && !choice.reason.empty(),
             "backend: vyslovne OpenGL se vybere (jestli na stroji jde, rekne az vznik zarizeni)");
-        check(std::string(backendName(Backend::OpenGL)) == RealDevice::kBackendName, "backend: jmeno OpenGL souhlasi se zarizenim");
+        check(std::string(backendName(BackendKind::OpenGL)) == RealDevice::kBackendName, "backend: jmeno OpenGL souhlasi se zarizenim");
     }
 }
 

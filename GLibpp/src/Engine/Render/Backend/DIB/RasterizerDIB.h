@@ -4,8 +4,8 @@
 #include <algorithm>
 #include <cmath>
 #include <iterator>
-#include "DeviceTargetBase.h"
-#include "DeviceTargetDIB.h"
+#include "RenderTargetBase.h"
+#include "RenderTargetDIB.h"
 #include "FragmentShaderId.h"
 #include "FragmentShader.h"
 #include "Fogged.h"
@@ -25,7 +25,7 @@ namespace GLibpp::Render {
 
     public:
 
-        static void inline drawLine(DeviceTargetDIB& target, int x0, int y0, int x1, int y1, uint32_t color) noexcept
+        static void inline drawLine(RenderTargetDIB& target, int x0, int y0, int x1, int y1, uint32_t color) noexcept
         {
             int dx = abs(x1 - x0);
             int sx = x0 < x1 ? 1 : -1;
@@ -89,8 +89,8 @@ namespace GLibpp::Render {
         // stinovany dratovy model vlny); cary hloubku ignoruji - debug overlay.
         template <FragmentShader Shader>
         static void rasterizeTriangleT(
-            DeviceTargetDIB& target,
-            DeviceTargetDIB* depth,
+            RenderTargetDIB& target,
+            RenderTargetDIB* depth,
             const TriangleInput& tri,
             const ShaderUniforms& uniforms
         ) noexcept
@@ -275,8 +275,8 @@ namespace GLibpp::Render {
         // Drzi presne hodnoty barev - stoji na tom testy rasterizace.
         // Roundtrip uint32 -> Color -> toRGBA je bezztratovy (oboji 0xAARRGGBB).
         static void inline drawTriangle(
-            DeviceTargetDIB& target,
-            DeviceTargetDIB* depth,
+            RenderTargetDIB& target,
+            RenderTargetDIB* depth,
             float x0, float y0, float z0,
             float x1, float y1, float z1,
             float x2, float y2, float z2,
@@ -305,7 +305,7 @@ namespace GLibpp::Render {
         }
 
         // typ radku dispatch tabulky: rasterizace trojuhelniku konkretnim shaderem
-        using RasterizeFn = void (*)(DeviceTargetDIB&, DeviceTargetDIB*, const TriangleInput&, const ShaderUniforms&) noexcept;
+        using RasterizeFn = void (*)(RenderTargetDIB&, RenderTargetDIB*, const TriangleInput&, const ShaderUniforms&) noexcept;
 
         // O(1) vyber shaderu: tabulka ukazatelu na instanciace rasterizeTriangleT,
         // index = FragmentShaderId, poradi radku = poradi enumu (hlida static_assert

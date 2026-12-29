@@ -64,14 +64,14 @@ namespace {
         return { r.x, r.y, r.z, -0.2688 * r.x + 0.9216 * r.y + 0.28 * r.z };   // svetova Y = druhy sloupec rotace
     }
 
-    Render::DeviceContext context()
+    Render::DrawingState fogDrawingState()
     {
-        Render::DeviceContext ctx;
-        ctx.setViewport({ 0, 0, W, H });
-        ctx.setProjection(projection());
-        ctx.setView(tilted() * Mtx4::Translation(-3.0f, float(-kEyeHeight), 7.0f));
-        ctx.fogColor = kFog;
-        return ctx;
+        Render::DrawingState drawingState;
+        drawingState.setViewport({ 0, 0, W, H });
+        drawingState.setProjection(projection());
+        drawingState.setView(tilted() * Mtx4::Translation(-3.0f, float(-kEyeHeight), 7.0f));
+        drawingState.fogColor = kFog;
+        return drawingState;
     }
 
     // mnozstvi mlhy podel usecky delky length ze stredu kamery, vyska roste o
@@ -90,7 +90,7 @@ namespace {
 
     void testFogAmount()
     {
-        Render::DeviceContext ctx = context();
+        Render::DrawingState drawingState = fogDrawingState();
         double worst = 0.0, worstHeight = 0.0;
         double least = 1.0, most = 0.0;
         for (const int x : { 0, 100, 319 })
@@ -99,13 +99,13 @@ namespace {
                 {
                     const Ray r = rayOf(x, y, 0, 0, W, H);
                     const double length = depth * std::sqrt(r.x * r.x + r.y * r.y + 1.0);
-                    ctx.fogDensity = 0.05f; ctx.fogFalloff = 0.0f; ctx.fogBase = 0.0f;
-                    worst = std::max(worst, std::fabs(Render::fogAmount(ctx.fog(), x, y, float(1.0 / depth)) - (1.0 - std::exp(-0.05 * length))));
+                    drawingState.fogDensity = 0.05f; drawingState.fogFalloff = 0.0f; drawingState.fogBase = 0.0f;
+                    worst = std::max(worst, std::fabs(Render::fogAmount(drawingState.fog(), x, y, float(1.0 / depth)) - (1.0 - std::exp(-0.05 * length))));
                     for (const double falloff : { 0.8, 4.0, 5000.0 })
                         for (const double base : { -2.0, 5.0, 9.0 })
                         {
-                            ctx.fogFalloff = float(falloff); ctx.fogBase = float(base);
-                            const double amount = Render::fogAmount(ctx.fog(), x, y, float(1.0 / depth));
+                            drawingState.fogFalloff = float(falloff); drawingState.fogBase = float(base);
+                            const double amount = Render::fogAmount(drawingState.fog(), x, y, float(1.0 / depth));
                             worstHeight = std::max(worstHeight, std::fabs(amount - integrated(0.05, base, falloff, length, depth * r.worldY)));
                             least = std::min(least, amount); most = std::max(most, amount);
                         }
@@ -122,65 +122,65 @@ namespace {
 
         // kamera i bod hluboko pod zakladnou nebo vysoko nad ni: v rozsahu
         bool finite = true;
-        ctx.fogFalloff = 0.01f;
+        drawingState.fogFalloff = 0.01f;
         for (const float base : { -1e6f, 1e6f, 5.0f })
             for (const float depth : { 0.01f, 1.0f, 1e6f }) {
-                ctx.fogBase = base;
-                const float amount = Render::fogAmount(ctx.fog(), 10, 200, 1.0f / depth);
+                drawingState.fogBase = base;
+                const float amount = Render::fogAmount(drawingState.fog(), 10, 200, 1.0f / depth);
                 finite = finite && amount >= 0.0f && amount <= 1.0f;
             }
         check(finite, "mlha podle vysky: extremni vysky daji porad 0..1");
-        ctx.fogBase = 1e6f;
-        check(Render::fogAmount(ctx.fog(), 10, 200, 1.0f) == 1.0f, "mlha podle vysky: hluboko pod zakladnou neni videt nic");
+        drawingState.fogBase = 1e6f;
+        check(Render::fogAmount(drawingState.fog(), 10, 200, 1.0f) == 1.0f, "mlha podle vysky: hluboko pod zakladnou neni videt nic");
 
         // Zakriveny povrch: bod lezici na nem ma vysku 0, i kdyz je pod rovinou.
         // Paprsek dolu protne povrch y = -bend * vodorovna^2.
-        ctx = context();
-        ctx.fogDensity = 0.05f; ctx.fogFalloff = 4.0f;
+        drawingState = fogDrawingState();
+        drawingState.fogDensity = 0.05f; drawingState.fogFalloff = 4.0f;
         constexpr double kBend = 0.005;
-        ctx.fogGroundBend = float(kBend);
+        drawingState.fogGroundBend = float(kBend);
         const Ray r = rayOf(160, 150, 0, 0, W, H);
         const double length1 = std::sqrt(r.x * r.x + r.y * r.y + 1.0);
         const double flat2 = length1 * length1 - r.worldY * r.worldY;
         const double q = r.worldY * r.worldY - 4.0 * kBend * flat2 * kEyeHeight;   // 5 + t Y + bend t^2 flat2 = 0
         const double depth = (-r.worldY - std::sqrt(q)) / (2.0 * kBend * flat2);
-        const double onSurface = Render::fogAmount(ctx.fog(), 160, 150, float(1.0 / depth));
+        const double onSurface = Render::fogAmount(drawingState.fog(), 160, 150, float(1.0 / depth));
         check(q > 0.0 && std::fabs(onSurface - integrated(0.05, 0.0, 4.0, depth * length1, depth * r.worldY, kBend * depth * depth * flat2)) < 0.01,
             "mlha podle vysky: se zakrivenou zemi se vyska meri od jejiho povrchu");
-        ctx.fogGroundBend = 0.0f;
-        check(std::fabs(Render::fogAmount(ctx.fog(), 160, 150, float(1.0 / depth))
+        drawingState.fogGroundBend = 0.0f;
+        check(std::fabs(Render::fogAmount(drawingState.fog(), 160, 150, float(1.0 / depth))
             - integrated(0.05, 0.0, 4.0, depth * length1, depth * r.worldY)) < 2e-3, "mlha podle vysky: bez poklesu zeme se meri od roviny");
 
-        ctx.setProjection(Mtx4::Identity());
-        check(ctx.fog().density == 0.0f, "mlha: s neperspektivni projekci se nekresli");
-        check(Render::DeviceContext{}.fog() == Render::Fog{}, "mlha: vychozi stav je bez mlhy");
+        drawingState.setProjection(Mtx4::Identity());
+        check(drawingState.fog().density == 0.0f, "mlha: s neperspektivni projekci se nekresli");
+        check(Render::DrawingState{}.fog() == Render::Fog{}, "mlha: vychozi stav je bez mlhy");
     }
 
     void testFogPixels()
     {
         Render::DeviceDIB device;
         Assets::ResourceManager resources;
-        Render::DeviceContext ctx = device.createContext();
-        ctx.framebufferHandle = device.targetCreate(Render::RenderTargetDescriptor::FramebufferRGBA32bit(W, H));
-        ctx.depthbufferHandle = device.targetCreate(Render::RenderTargetDescriptor::Depthbuffer32F(W, H));
+        Render::DrawingState drawingState = device.createDrawingState();
+        drawingState.framebufferHandle = device.targetCreate(Render::RenderTargetDescriptor::FramebufferRGBA32bit(W, H));
+        drawingState.depthbufferHandle = device.targetCreate(Render::RenderTargetDescriptor::Depthbuffer32F(W, H));
         const Assets::MeshHandle wall = resources.meshRegister(Geometry::MeshFactory::CreateQuad(200.0f));
         const Assets::MeshHandle ball = resources.meshRegister(Geometry::MeshFactory::CreateSphere(2.0f, 12));
         for (const auto h : { wall, ball }) device.meshRegister(h, resources.meshGet(h));
 
         const auto draw = [&](Assets::MeshHandle mesh, float z, FragmentShaderId shader, bool wired) {
-            ctx.clearColor = Core::Color(0, 0, 0, 0);
-            device.clear(ctx);
-            ctx.fragmentShader = shader;
-            device.drawMesh(ctx, mesh, Mtx4::Translation(0.0f, 0.0f, z), kSurface, wired);
-            const uint32_t* fb = device.targetGet(ctx.framebufferHandle).framebuffer;
+            drawingState.clearColor = Core::Color(0, 0, 0, 0);
+            device.clear(drawingState);
+            drawingState.fragmentShader = shader;
+            device.drawMesh(drawingState, mesh, Mtx4::Translation(0.0f, 0.0f, z), kSurface, wired);
+            const uint32_t* fb = device.targetGet(drawingState.framebufferHandle).framebuffer;
             return std::vector<uint32_t>(fb, fb + size_t(W) * H);
         };
 
         // stena kolma k pohledu v hloubce 20 v posunutem viewportu
-        ctx.setProjection(projection());
-        ctx.setViewport({ 40, 30, 240, 160 });
-        ctx.fogColor = kFog;
-        ctx.fogDensity = 0.03f;
+        drawingState.setProjection(projection());
+        drawingState.setViewport({ 40, 30, 240, 160 });
+        drawingState.fogColor = kFog;
+        drawingState.fogDensity = 0.03f;
         const std::vector<uint32_t> image = draw(wall, -20.0f, FragmentShaderId::Solid, false);
         double worst = 0.0;
         int center = 0, corner = 0;
@@ -200,16 +200,16 @@ namespace {
 
         // Kazdy shader ma v tabulce s mlhou sve misto: skoro nulova mlha
         // obraz nezmeni, husta ho cely prekryje. Vypln i obrys.
-        ctx.setViewport({ 0, 0, W, H });
+        drawingState.setViewport({ 0, 0, W, H });
         for (uint32_t id = 0; id < uint32_t(FragmentShaderId::Count); ++id)
             for (const bool wired : { false, true })
             {
                 const auto shader = static_cast<FragmentShaderId>(id);
-                ctx.fogDensity = 0.0f;
+                drawingState.fogDensity = 0.0f;
                 const auto plain = draw(ball, -6.0f, shader, wired);
-                ctx.fogDensity = 1e-9f;
+                drawingState.fogDensity = 1e-9f;
                 const auto thin = draw(ball, -6.0f, shader, wired);
-                ctx.fogDensity = 1e3f;
+                drawingState.fogDensity = 1e3f;
                 const auto dense = draw(ball, -6.0f, shader, wired);
                 size_t covered = 0, hidden = 0;
                 for (size_t i = 0; i < plain.size(); ++i) {
@@ -225,10 +225,10 @@ namespace {
     // Kresleni bez mlhy nesmi jit pres obal Fogged: obraz by byl stejny, jen pomalejsi.
     void testFogChoice()
     {
-        Render::DeviceContext ctx = context();
-        check(!Render::fogEnabled(ctx.fog()), "mlha: bez prikazu se kresli shadery bez obalu");
-        ctx.fogDensity = 0.01f;
-        check(Render::fogEnabled(ctx.fog()), "mlha: s hustotou se kresli shadery s mlhou");
+        Render::DrawingState drawingState = fogDrawingState();
+        check(!Render::fogEnabled(drawingState.fog()), "mlha: bez prikazu se kresli shadery bez obalu");
+        drawingState.fogDensity = 0.01f;
+        check(Render::fogEnabled(drawingState.fog()), "mlha: s hustotou se kresli shadery s mlhou");
         bool distinct = true;
         for (uint32_t id = 0; id < uint32_t(FragmentShaderId::Count); ++id) {
             const auto shader = static_cast<FragmentShaderId>(id);

@@ -18,7 +18,7 @@ namespace GLibpp::Render {
     // Konstruktor hazi, kdyz na mesh nestaci pamet nebo je vetsi, nez shader
     // umi cist; nic po sobe nenecha. Mesh bez trojuhelniku nema co drzet a
     // indexCount je 0. Zbylou chybu kontextu musi volajici vyzvednout predem
-    // (jako u DeviceTargetGL); api musi mesh prezit.
+    // (jako u RenderTargetGL); api musi mesh prezit.
     class MeshGL
     {
         const GLApi& api;
