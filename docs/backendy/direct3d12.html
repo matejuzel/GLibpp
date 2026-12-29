@@ -56,7 +56,10 @@
 <h3>Shadery</h3>
 <p>Jsou v čistém HLSL ve složce <code>Shaders/</code>: <code>.vs.hlsl</code> a <code>.ps.hlsl</code> jsou celé shadery, <code>.hlsli</code> vkládané části. Při sestavení je <code>GlibShader.ps1</code> přeloží nástrojem <code>dxc</code> z Windows SDK a hotový kód vloží do exe, takže chyba v shaderu zastaví už sestavení, ne až běh programu.</p>
 <p>Vrcholy si vertex shader čte z bufferů sám, stejně jako v OpenGL backendu. Konstanty mají v obou stejné rozložení a plní je společný <code>Backend/Common/DrawConstants.h</code>. Vertex shader klienta je soubor <code>.hlsl</code> vedle jeho hlavičky, v projektu jako <code>CustomBuild</code>; bez něj program s tímto backendem skončí chybou při startu.</p>
-<p>Stav karty (test hloubky, drát, výplň) je v Direct3D 12 součástí přeloženého shaderu. Na každý vertex shader proto připadají tři varianty: s hloubkou, bez hloubky a drát. Připraví se při startu.</p>
+<p>Stav karty (test hloubky, drát, výplň) je v Direct3D 12 součástí přeloženého shaderu. Na každý vertex shader proto připadá pět variant: s hloubkou a bez ní, obojí i s mícháním, a drát, každá pro každý použitý počet vzorků na pixel. Připraví se při startu.</p>
+
+<h3>Vyhlazování hran</h3>
+<p>Hrany vyhlazuje karta (MSAA): každý pixel má několik vzorků (<code>RenderSettings::samples</code>, výchozí 4) a hotový obraz je jejich průměr. Tvar z alfa testu (listí, tráva) se rozhoduje v místě každého vzorku zvlášť, takže má hladký okraj taky; s jedním vzorkem platí nejbližší texel jako na DIB. Textury mají vždy jeden vzorek. Sloučení dělá <code>ResolveSubresource</code> na konci snímku a při zachycení barvy; zachycená hloubka je z prvního vzorku.</p>
 
 <h3>Stavy textur</h3>
 <p>Direct3D 12 chce vědět, k čemu se textura právě používá (kreslení, kopie, čtení). Pravidlo backendu: mezi jeho voláními je každý target připravený ke kreslení. Kdo ho potřebuje jinak, ve stejném seznamu ho vrátí. Stav se proto nemusí nikde pamatovat a nepovedený snímek ho nerozbije.</p>
