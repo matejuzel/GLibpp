@@ -23,6 +23,14 @@ Two deliberate exceptions to the rule: **math types** (`Mtx4`, `Vec4`, `Quaterni
 
 Project skills in `.claude/skills/` use the **`glib-` prefix** (`glib-add-file`, `glib-check-encoding`, `glib-commit`, `glib-detect-machine`) so they never collide with built-in skill names (`run`, `review`, `init`, ...). Names that are an upstream protocol contract are the deliberate exception and stay canonical: `verifier-gui` follows the bundled `/verify` protocol's `verifier-*` convention (checked first as the repo's evidence-capture recipe); the same would apply to future `run-*` skills or a persisted `verify` recipe.
 
+## Words with a fixed meaning in names (backlog `Engine-27`)
+
+- **Render** = rendering as a whole: the frame, its loop, what is drawn into (`Renderer`, `RenderTargetDIB`); **Draw** = one draw in it (`DrawCommand`, `drawMesh`).
+- **Backend** = an implementation behind a common interface; for rendering, the class that draws (`BackendDIB`). The choice between them is `Host::BackendKind`.
+- **Device** = real hardware only (card, wheel). `RenderDevice` and `DeviceX` still break this; renaming them is `Engine-28` and waits for the owner.
+- **Context** = a live connection to a system or a driver (`GLContext`, `ContextWGL`); a plain value is not called that — what the next draw uses is `DrawingState`. Exceptions: `SetupContext`, `TriCtx` in the shaders, and a local helper handed through a C callback or an error message (`ControllerDirectInput.cpp`, `CudaUtil.h`).
+- **Check a new global-looking name against `<windows.h>`**: its function names are macros (`DrawState` → `DrawStateW`), so a type of that name breaks in whichever file includes Windows, namespace or not.
+
 ## Interpolation: hidden friends found by ADL, never static members
 
 Every interpolatable type exposes its interpolation as a **`friend` function defined inline in the class** — `friend T Lerp(const T& a, const T& b, float t)` and/or `Slerp` — so **every call site is unqualified**: `Lerp(a, b, t)`, `Slerp(a, b, t)`, never `T::Lerp(a, b, t)`. Overload resolution picks the right one by argument type (ADL). Types following this today: `Vec4` (Lerp), `Quaternion` (Slerp), `CarWheel` (Lerp), `Camera` (Lerp), `Physics::BicycleModel` (Slerp — heading spherically, position, steering angle and speed linearly), `Car` (Slerp), `Scene` (Slerp). The canonical explanation lives at the top of the interpolation block in `src/Math/Vec4.h`.

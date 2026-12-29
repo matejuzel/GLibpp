@@ -32,11 +32,11 @@
   <tr><th>Část</th><th>Co dělá</th></tr>
   <tr><td><code>ContextWGL</code></td><td>Kontext 4.6 (core) s vlastním neviditelným oknem jen pro zprávy. S oknem aplikace nesouvisí. Když stroj 4.6 neumí, vyhodí výjimku a program skončí chybou při startu.</td></tr>
   <tr><td><code>GLApi</code></td><td>Tabulka funkcí ovladače a použité konstanty. Nahrazuje <code>&lt;GL/gl.h&gt;</code>, který zná jen verzi 1.1.</td></tr>
-  <tr><td><code>DeviceTargetGL</code></td><td>Textura na GPU a její framebuffer: barva RGBA8, nebo hloubka ve <code>float</code>.</td></tr>
+  <tr><td><code>RenderTargetGL</code></td><td>Textura na GPU a její framebuffer: barva RGBA8, nebo hloubka ve <code>float</code>.</td></tr>
   <tr><td><code>BackendGL</code></td><td>Targety, <code>clear</code>, meshe a textury podle handlu a vydání snímku.</td></tr>
   <tr><td><code>GeometryPipelineGL</code></td><td>Programy, stav a uniformy; do hotových targetů kreslí dávku instancí meshe, osy a hloubku v odstínech šedé.</td></tr>
   <tr><td><code>MeshGL</code></td><td>Polohy, indexy, UV a normály jednoho meshe na GPU; nahrají se při startu, vrcholy jde za běhu přepsat (<code>meshUpdate</code>).</td></tr>
-  <tr><td><code>TextureGL</code></td><td>Textura, ze které se jen vzorkuje: statická nebo streamovaná. Zmenšené úrovně vyrobí karta. Dynamická textura je <code>DeviceTargetGL</code>.</td></tr>
+  <tr><td><code>TextureGL</code></td><td>Textura, ze které se jen vzorkuje: statická nebo streamovaná. Zmenšené úrovně vyrobí karta. Dynamická textura je <code>RenderTargetGL</code>.</td></tr>
   <tr><td><code>TriangleCounterGL</code></td><td>Statistika trojúhelníků.</td></tr>
   <tr><td><code>VertexProgramsGL.h</code></td><td>Překlad a sestavení programu se zprávou ovladače; programy podle vertex shaderu.</td></tr>
   <tr><td><code>Shaders/</code></td><td>Shadery v čistém GLSL, přepis společných shaderů z <code>Backend/Common/Shaders</code>: <code>.vert</code>, <code>.frag</code> a <code>.comp</code> jsou celé shadery, <code>.glsl</code> části vkládané přes <code>#include</code>. Při sestavení je <code>GlibShader.ps1</code> převede na hlavičky, exe je nepotřebuje.</td></tr>
@@ -103,7 +103,7 @@
   <tr><th>Soubor</th><th>Co v něm je</th></tr>
   <tr><td><code>GLibpp/src/Engine/Render/Backend/OpenGL/DeviceGL.h</code></td><td>Jméno pro hostitele a klienty: <code>BackendGL</code> v obalu <code>RenderDevice</code>.</td></tr>
   <tr><td><code>GLibpp/src/Engine/Render/Backend/OpenGL/BackendGL.h</code></td><td>Backend; kontrakt je v <a href="kontrakt.html">Kontrakt backendu</a>.</td></tr>
-  <tr><td><code>…/OpenGL/DeviceTargetGL.h</code>, <code>GLApi.h</code></td><td>Targety; funkce ovladače a koncept kontextu.</td></tr>
+  <tr><td><code>…/OpenGL/RenderTargetGL.h</code>, <code>GLApi.h</code></td><td>Targety; funkce ovladače a koncept kontextu.</td></tr>
   <tr><td><code>…/OpenGL/GeometryPipelineGL.h</code>, <code>MeshGL.h</code>, <code>TextureGL.h</code>, <code>TriangleCounterGL.h</code>, <code>VertexProgramsGL.h</code>, <code>ShaderSourceGL.h</code>, <code>Shaders/</code></td><td>Kreslení, meshe, textury, statistika a shadery.</td></tr>
   <tr><td><code>GLibpp/src/Platform/Win32/OpenGL/ContextWGL.h</code></td><td>Kontext na Windows.</td></tr>
 </table>

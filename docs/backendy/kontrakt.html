@@ -31,11 +31,18 @@
 
 <h2>Jak to funguje</h2>
 <h3>Život zařízení</h3>
+<p>Pojmy, které se v názvech drží:</p>
+<ul>
+  <li><b>Render</b> je vykreslování jako celek: snímek, smyčka, cíl kreslení (<code>Renderer</code>, <code>RenderTargetDIB</code>). <b>Draw</b> je jedno kreslení v něm (<code>DrawCommand</code>, <code>drawMesh</code>).</li>
+  <li><b><code>DrawingState</code></b> je nastavení, se kterým proběhne další kreslení: obyčejná hodnota na jeden snímek, nic nevlastní. Příkazy <code>Set*</code> draw listu ho mění.</li>
+  <li><b>Backend</b> je třída, která kreslí (<code>BackendDIB</code>). <code>RenderDevice</code> je její obal – hlídá data od hry a výjimky – ne grafická karta.</li>
+  <li><b>Kontext</b> je skutečné spojení s ovladačem grafiky a má ho jen OpenGL (<code>GLContext</code>, <code>ContextWGL</code>).</li>
+</ul>
 <p>Zařízení vytvoří, používá i zničí <span class="thr render">render</span> vlákno; žádná metoda nesmí počítat s voláním odjinud. Backend s kontextem vázaným na vlákno (OpenGL) si ho tedy může vytvořit v konstruktoru.</p>
 <ol>
   <li><b>Vznik:</b> konstruktor bez parametrů. Když na stroji nejde spustit, vyhodí <code>std::runtime_error</code>.</li>
   <li><b>Start:</b> <code>targetCreate</code> pro barvu a hloubku okna, pak pro každý asset <code>meshRegister</code> a <code>textureRegister</code>, pro streamovaná místa <code>textureReserve</code>.</li>
-  <li><b>Každý snímek:</b> nový kontext (<code>createContext</code>), přehrání draw listu (<code>clear</code>, <code>drawMesh</code>, <code>drawMeshBatch</code>, <code>drawAxis</code>, zachycení obrazu) a <code>finishFrame</code>, které vydá obraz k zobrazení.</li>
+  <li><b>Každý snímek:</b> nový stav kreslení (<code>createDrawingState</code>), přehrání draw listu (<code>clear</code>, <code>drawMesh</code>, <code>drawMeshBatch</code>, <code>drawAxis</code>, zachycení obrazu) a <code>finishFrame</code>, které vydá obraz k zobrazení.</li>
   <li><b>Mezi snímky:</b> změna velikosti (<code>pendingFrame</code>, pak <code>targetResize</code>) a výměna streamovaných textur.</li>
   <li><b>Zánik:</b> destruktor. Assety v <code>ResourceManager</code> zůstávají, backend uvolňuje jen svoje kopie.</li>
 </ol>
@@ -45,7 +52,7 @@
 <table>
   <tr><th>Povinné</th><th>Na co nezapomenout</th></tr>
   <tr><td><code>targetCreate</code>, <code>targetResize</code>, <code>targetGet</code>, <code>targetIsValid</code></td><td>Targety drží <code>TargetRegistry</code>. Změna rozměru zachová handle; když se nepovede, starý target musí zůstat celý (DIB mění rozměr na místě a paměť si nechává; <code>StableRegistry::reset</code> postaví nový target dřív, než zahodí starý, pokud konstruktor při neúspěchu vyhodí výjimku).</td></tr>
-  <tr><td><code>createContext</code>, <code>clear</code></td><td><code>clear</code> maže celý target bez ohledu na viewport, hloubku na <code>+1</code>.</td></tr>
+  <tr><td><code>createDrawingState</code>, <code>clear</code></td><td><code>clear</code> maže celý target bez ohledu na viewport, hloubku na <code>+1</code>.</td></tr>
   <tr><td><code>drawMesh</code></td><td>Kreslí podle handlu z vlastní kopie dat. Neznámý mesh tiše přeskočí. Hloubku připojí, jen když má rozměr barvy.</td></tr>
   <tr><td><code>drawMeshBatch</code></td><td>Dávka instancí jednoho meshe. Kdo je najednou kreslit neumí, zavolá <code>drawMeshesOneByOne</code> (tak to dělá DIB).</td></tr>
   <tr><td><code>drawAxis</code></td><td>Tři úsečky bez testu hloubky, ořezané.</td></tr>
@@ -60,7 +67,7 @@
   <tr><td><code>textureStream</code> nebo vlastní nahrávač a <code>textureAttach</code>; <code>textureEvict</code>, <code>textureReserve</code>, <code>textureResident</code></td><td>Streamovaná místa kreslí náhradní texturu.</td></tr>
   <tr><td><code>frameStatsTake</code>, <code>frameStatsEnable</code></td><td>Statistika trojúhelníků ukazuje nuly.</td></tr>
 </table>
-<p>Target dědí z <code>DeviceTargetBase</code>, vzniká z <code>RenderTargetDescriptor</code> a jeho <code>descriptor</code> musí odpovídat skutečnému rozměru: engine z něj čte rozměr i formát.</p>
+<p>Target dědí z <code>RenderTargetBase</code>, vzniká z <code>RenderTargetDescriptor</code> a jeho <code>descriptor</code> musí odpovídat skutečnému rozměru: engine z něj čte rozměr i formát.</p>
 
 <h3>Co musí vyjít stejně jako u DIB</h3>
 <ul>
@@ -84,9 +91,9 @@
 <h2>Příklad</h2>
 <p>Malé zařízení, které projde krokem snímku (<code>FramePipeline</code>), je v testech. Nic nekreslí, jen eviduje targety. Nepovinné metody zdědí:</p>
 <pre><code>// zkráceno podle GLibppTests/src/test_device_failures.cpp (FailingBackend)
-class MyTarget : public Render::DeviceTargetBase {
+class MyTarget : public Render::RenderTargetBase {
 public:
-    explicit MyTarget(const RenderTargetDescriptor&amp; d) : DeviceTargetBase(d) {}
+    explicit MyTarget(const RenderTargetDescriptor&amp; d) : RenderTargetBase(d) {}
 };
 
 class MyBackend : public Render::BackendDefaults {
@@ -107,7 +114,7 @@ public:
         return h;
     }
     // ... targetGet, targetIsValid, drawMesh, drawAxis,
-    //     drawMeshBatch, clear, createContext, finishFrame
+    //     drawMeshBatch, clear, createDrawingState, finishFrame
 };
 using MyDevice = Render::RenderDevice&lt;MyBackend&gt;;   // tohle dostane hostitel</code></pre>
 
@@ -117,7 +124,7 @@ using MyDevice = Render::RenderDevice&lt;MyBackend&gt;;   // tohle dostane hosti
   <li><code>clear</code> a <code>finishFrame</code> – v okně je barva pozadí.</li>
   <li><code>meshRegister</code> a <code>drawMesh</code> se shaderem <code>Lambert</code> a hloubkou. Rozložení polí lze převzít z <code>MeshResidency</code>.</li>
   <li>Textury, dávky, zachycení obrazu, streamování – v tomto pořadí, každé zvlášť.</li>
-  <li>Volba při startu. V <code>BackendChoice.h</code>: hodnota v <code>Backend</code> a <code>BackendRequest</code>, jméno v <code>backendName</code> a <code>parseBackendRequest</code>, pole v <code>BackendAvailability</code>, rozhodnutí v <code>chooseBackend</code>. V <code>HostBackends.h</code>: <code>#include</code>, řádek v <code>probeBackends</code> a větev v <code>runWithBackend</code>.</li>
+  <li>Volba při startu. V <code>BackendChoice.h</code>: hodnota v <code>BackendKind</code> a <code>BackendRequest</code>, jméno v <code>backendName</code> a <code>parseBackendRequest</code>, pole v <code>BackendAvailability</code>, rozhodnutí v <code>chooseBackend</code>. V <code>HostBackends.h</code>: <code>#include</code>, řádek v <code>probeBackends</code> a větev v <code>runWithBackend</code>.</li>
   <li>Testy: scény z <code>test_device.cpp</code> pustit i na novém zařízení. Dnes běží jen na DIB (<code>Test-8</code>).</li>
 </ol>
 
@@ -135,7 +142,7 @@ using MyDevice = Render::RenderDevice&lt;MyBackend&gt;;   // tohle dostane hosti
   <tr><td><code>GLibpp/src/Engine/Render/Backend/Common/RenderDevice.h</code></td><td>Metody zařízení s kontraktem a hlášení selhání; přehled v <a href="../schema/aplikace.html#p6-renderdevice">6 · API → RenderDevice</a>.</td></tr>
   <tr><td><code>GLibpp/src/Engine/Render/Backend/Common/RenderBackend.h</code></td><td>Koncept backendu.</td></tr>
   <tr><td><code>GLibpp/src/Engine/Render/Backend/Common/BackendDefaults.h</code></td><td>Výchozí chování nepovinných metod, dávka po jedné, registr targetů.</td></tr>
-  <tr><td><code>GLibpp/src/Engine/Render/Backend/Common/DeviceTargetBase.h</code></td><td>Základ targetu.</td></tr>
+  <tr><td><code>GLibpp/src/Engine/Render/Backend/Common/RenderTargetBase.h</code></td><td>Základ targetu.</td></tr>
   <tr><td><code>GLibpp/src/Engine/Render/DrawListSubmit.h</code></td><td>Přehrání draw listu: co přesně zařízení dostane a v jakém pořadí.</td></tr>
   <tr><td><code>GLibpp/src/Engine/Render/FramePipeline.h</code>, <code>Renderer.h</code></td><td>Start, snímek, změna velikosti; smyčka.</td></tr>
   <tr><td><code>GLibpp/src/Engine/Render/TextureUpload.h</code></td><td>Kontrakt nahrávače textur mimo render vlákno.</td></tr>
