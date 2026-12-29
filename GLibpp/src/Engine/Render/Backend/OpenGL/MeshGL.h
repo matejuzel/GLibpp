@@ -12,7 +12,8 @@
 
 namespace GLibpp::Render {
 
-    // Mesh v pameti GPU: buffer poloh (vec4) a buffer indexu. Obsah se nemeni.
+    // Mesh v pameti GPU: buffer poloh (vec4), indexu a - kdyz je mesh ma - UV
+    // (2 floaty na vrchol) a normal (3 floaty). Obsah se nemeni.
     // Konstruktor hazi, kdyz na mesh nestaci pamet nebo je vetsi, nez shader
     // umi cist; nic po sobe nenecha. Mesh bez trojuhelniku nema co drzet a
     // indexCount je 0. Zbylou chybu kontextu musi volajici vyzvednout predem
@@ -27,6 +28,8 @@ namespace GLibpp::Render {
 
         uint32_t positions = 0;
         uint32_t indices = 0;
+        uint32_t uvs = 0;       // 0 = mesh je nema
+        uint32_t normals = 0;
         int32_t indexCount = 0;
 
         MeshGL(const GLApi& api, const Geometry::MeshData& mesh, int64_t maxBufferBytes)
@@ -37,6 +40,8 @@ namespace GLibpp::Render {
             try {
                 positions = upload(mesh.positions, maxBufferBytes);
                 indices = upload(mesh.indices, maxBufferBytes);
+                if (!mesh.uvs.empty()) uvs = upload(mesh.uvs, maxBufferBytes);
+                if (!mesh.normals.empty()) normals = upload(mesh.normals, maxBufferBytes);
                 indexCount = int32_t(mesh.indices.size());
             }
             catch (...) { release(); throw; }
@@ -67,8 +72,8 @@ namespace GLibpp::Render {
 
         void release() noexcept
         {
-            if (positions) api.DeleteBuffers(1, &positions);
-            if (indices) api.DeleteBuffers(1, &indices);
+            for (const uint32_t* buffer : { &positions, &indices, &uvs, &normals })
+                if (*buffer) api.DeleteBuffers(1, buffer);
         }
 
         [[noreturn]] static void fail(const char* reason, int64_t bytes, uint32_t code)

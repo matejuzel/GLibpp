@@ -1,5 +1,5 @@
-﻿// Backend OpenGL (backlog Funkce-4), etapa 1: kontext, targety, clear a
-// vydani snimku.
+﻿// Backend OpenGL (backlog Funkce-4): kontext, targety, clear, vydani snimku,
+// meshe, textury, osvetleni, mlha a davky.
 //
 //  1) Falesny ovladac (FakeGL): misto OpenGL nahradni funkce, ktere si vedou
 //     zive objekty a umi selhat na povel. Bezi vsude, i bez grafiky (CI).
@@ -13,6 +13,7 @@
 
 #include <cstdint>
 #include <cstdio>
+#include <cmath>
 #include <cstring>
 #include <map>
 #include <memory>
@@ -30,6 +31,7 @@
 #include "HostBackends.h"
 #include "Log.h"
 #include "MeshFactory.h"
+#include "MeshModifier.h"
 #include "ReferenceImage.h"
 #include "ResourceManager.h"
 
@@ -72,7 +74,7 @@ namespace OpenGLTest {
             deadCall = false;
             buffers.clear(); programs.clear(); arrays.clear();
             bufferError = 0; bufferErrorAt = buffersMade = 0;
-            attached.clear(); bound = 0;
+            attached.clear(); bound = 0; mipmaps = 0; drawn.clear(); unit0 = 0;
             compiled = linked = 1; linksBeforeFailure = 1 << 20; vertexBuffers = 8;
             maxBlock = 1 << 27;
         }
@@ -116,10 +118,10 @@ namespace OpenGLTest {
         static inline int bufferErrorAt = 0, buffersMade = 0;
         static inline int32_t compiled = 1, linked = 1;
         static inline int linksBeforeFailure = 1 << 20;   // kolik programu se jeste sestavi
-        static inline int64_t maxBlock = 1 << 27, vertexBuffers = 8;
+        static inline int64_t maxTexture = 16384, maxBlock = 1 << 27, vertexBuffers = 8;
 
         static void capability(uint32_t) {}
-        static void getInteger64(uint32_t name, int64_t* v) { *v = name == gl::kMaxVertexShaderStorageBlocks ? vertexBuffers : maxBlock; }
+        static void getInteger64(uint32_t name, int64_t* v) { *v = name == gl::kMaxVertexShaderStorageBlocks ? vertexBuffers : name == gl::kMaxTextureSize ? maxTexture : maxBlock; }
         static void two(uint32_t, uint32_t) {}
         static void rectangle(int32_t, int32_t, int32_t, int32_t) {}
         static void drawArrays(uint32_t, int32_t, int32_t)
@@ -128,9 +130,21 @@ namespace OpenGLTest {
             drawColor = attached[{ bound, gl::kColorAttachment0 }];
             drawDepth = attached[{ bound, gl::kDepthAttachment }];
         }
+        static inline std::vector<std::pair<int64_t, int32_t>> drawn;   // bajty instanci, pocet instanci
+        static inline int64_t uploaded = 0;
+        static void bufferSubData(uint32_t, int64_t, int64_t size, const void*) { uploaded = size; }
+        static void drawInstanced(uint32_t mode, int32_t first, int32_t count, int32_t n) { drawArrays(mode, first, count); drawn.push_back({ uploaded, n }); }
+        static inline int mipmaps = 0;
+        static inline uint32_t unit0 = 0;
+        static void subImage(uint32_t, int32_t, int32_t, int32_t, int32_t, int32_t, uint32_t, uint32_t, const void*) {}
+        static void generateMipmap(uint32_t) { ++mipmaps; }
+        static void parameterInt(uint32_t, uint32_t, int32_t) {}
+        static void parameterFloat(uint32_t, uint32_t, float) {}
+        static void bindUnit(uint32_t, uint32_t t) { unit0 = t; }
         static void createBuffers(int32_t, uint32_t* b) { used(); ++buffersMade; buffers.insert(*b = nextId++); }
         static void bufferStorage(uint32_t, int64_t, const void*, uint32_t) { if (bufferError && buffersMade >= bufferErrorAt) error = bufferError; }
-        static void three(uint32_t, uint32_t, uint32_t) {}
+        static inline std::map<uint32_t, uint32_t> blocks;   // co je v bloku shaderu
+        static void three(uint32_t, uint32_t index, uint32_t b) { blocks[index] = b; }
         static void deleteBuffers(int32_t, const uint32_t* b) { used(); buffers.erase(*b); }
         static void createArrays(int32_t, uint32_t* a) { arrays.insert(*a = nextId++); }
         static void deleteArrays(int32_t, const uint32_t* a) { used(); arrays.erase(*a); }
@@ -171,6 +185,13 @@ namespace OpenGLTest {
             if (is("glScissor")) return reinterpret_cast<void*>(&rectangle);
             if (is("glPolygonMode")) return reinterpret_cast<void*>(&two);
             if (is("glDrawArrays")) return reinterpret_cast<void*>(&drawArrays);
+            if (is("glDrawArraysInstanced")) return reinterpret_cast<void*>(&drawInstanced);
+            if (is("glNamedBufferSubData")) return reinterpret_cast<void*>(&bufferSubData);
+            if (is("glTextureSubImage2D")) return reinterpret_cast<void*>(&subImage);
+            if (is("glGenerateTextureMipmap")) return reinterpret_cast<void*>(&generateMipmap);
+            if (is("glTextureParameteri")) return reinterpret_cast<void*>(&parameterInt);
+            if (is("glTextureParameterf")) return reinterpret_cast<void*>(&parameterFloat);
+            if (is("glBindTextureUnit")) return reinterpret_cast<void*>(&bindUnit);
             if (is("glCreateBuffers")) return reinterpret_cast<void*>(&createBuffers);
             if (is("glNamedBufferStorage")) return reinterpret_cast<void*>(&bufferStorage);
             if (is("glBindBufferBase")) return reinterpret_cast<void*>(&three);
@@ -224,16 +245,27 @@ namespace OpenGLTest {
         {
             Assets::ResourceManager resources;
             const auto cube = resources.meshRegister(Geometry::MeshFactory::CreateCube(1.0f));
+            Geometry::MeshData full = Geometry::MeshFactory::CreateQuad(1.0f);
+            full.normals.assign(full.positions.size() * 3, 1.0f);
+            const auto quad = resources.meshRegister(std::move(full));
             const auto empty = resources.meshRegister(Geometry::MeshData{});
             FakeDevice device;
+            const size_t own = FakeGL::buffers.size();   // buffery kresleni
+            const size_t cubeBuffers = resources.meshGet(cube).uvs.empty() ? 2 : 3;
             device.meshRegister(cube, resources.meshGet(cube));
-            check(FakeGL::buffers.size() == 2, "mesh ma na GPU polohy a indexy");
-            if (resources.meshIsValid(empty)) device.meshRegister(empty, resources.meshGet(empty));
-            check(FakeGL::buffers.size() == 2, "mesh bez trojuhelniku se nenahrava a neni to chyba");
+            check(FakeGL::buffers.size() == own + cubeBuffers, "mesh ma na GPU polohy a indexy, UV jen kdyz je ma");
+            device.meshRegister(empty, resources.meshGet(empty));
+            check(FakeGL::buffers.size() == own + cubeBuffers, "mesh bez trojuhelniku se nenahrava a neni to chyba");
+            device.meshRegister(quad, resources.meshGet(quad));
+            const size_t all = own + cubeBuffers + 4;
+            check(FakeGL::buffers.size() == all, "mesh s UV a normalami ma i jejich buffery");
 
-            FakeGL::buffersMade = 0; FakeGL::bufferErrorAt = 2; FakeGL::bufferError = gl::kOutOfMemory;   // polohy projdou, indexy ne
-            check(contains(thrown([&] { device.meshRegister(cube, resources.meshGet(cube)); }), "pamet") && FakeGL::buffers.size() == 2,
-                "mesh, na ktery nestaci pamet: vyjimka, nic nezustane a puvodni plati dal");
+            bool clean = true;
+            for (int at = 1; at <= 4; ++at) {   // dojde pamet na kterykoli z bufferu
+                FakeGL::buffersMade = 0; FakeGL::bufferErrorAt = at; FakeGL::bufferError = gl::kOutOfMemory;
+                clean = clean && contains(thrown([&] { device.meshRegister(quad, resources.meshGet(quad)); }), "pamet") && FakeGL::buffers.size() == all;
+            }
+            check(clean, "mesh, na ktery nestaci pamet: vyjimka, nic nezustane a puvodni plati dal");
             FakeGL::bufferError = 0;
         }
         {
@@ -241,9 +273,76 @@ namespace OpenGLTest {
             Assets::ResourceManager resources;
             const auto cube = resources.meshRegister(Geometry::MeshFactory::CreateCube(1.0f));
             FakeDevice device;
-            check(contains(thrown([&] { device.meshRegister(cube, resources.meshGet(cube)); }), "vetsi") && FakeGL::buffers.empty(),
+            const size_t own = FakeGL::buffers.size();
+            check(contains(thrown([&] { device.meshRegister(cube, resources.meshGet(cube)); }), "vetsi") && FakeGL::buffers.size() == own,
                 "mesh vetsi, nez shader umi cist, je chyba pri startu");
             FakeGL::maxBlock = 1 << 27;
+        }
+
+        // textury
+        {
+            FakeDevice device;
+            const Assets::TextureHandle a{ 0, 0 }, b{ 1, 0 }, c{ 2, 0 };
+            Assets::TextureData data;
+            data.width = 3; data.height = 2; data.pixels.assign(6, 0xFF112233u);
+            device.textureRegister(a, data);
+            check(FakeGL::textures.size() == 1 && FakeGL::mipmaps == 1 && device.textureResident(a) && !device.textureResident(b),
+                "textura: staticka ma zmensene urovne a je k dispozici, neznama ne");
+            data.dynamic = true;
+            device.textureRegister(b, data);
+            check(FakeGL::textures.size() == 2 && FakeGL::mipmaps == 1, "textura: dynamicka zmensene urovne nema");
+            FakeGL::storageError = gl::kOutOfMemory;
+            const std::string failed = thrown([&] { device.textureRegister(a, data); });
+            check(contains(failed, "3 x 2") && contains(failed, "pamet") && FakeGL::textures.size() == 2 && device.textureResident(a),
+                "textura, na kterou nestaci pamet: vyjimka s rozmerem, nic nezustane a puvodni plati dal");
+            FakeGL::storageError = 0;
+            FakeGL::maxTexture = 2;
+            check(contains(thrown([&] { device.textureRegister(a, data); }), "nejvetsi strana je 2") && FakeGL::textures.size() == 2,
+                "textura vetsi, nez karta umi: vyjimka s jejim limitem");
+            FakeGL::maxTexture = 16384;
+            data.pixels.clear();
+            device.textureRegister(c, data);
+            check(!device.textureResident(c) && FakeGL::textures.size() == 2, "textura s neplatnymi daty se nenahraje");
+            FakeGL::error = 0x0502;
+            data.pixels.assign(6, 0u);
+            check(thrown([&] { device.textureRegister(c, data); }).empty(), "chyba, ktera zbyla od jineho volani, se nepricte nove texture");
+            FakeGL::error = 0;
+        }
+
+        // kazdy blok shaderu ma buffer, i kdyz mesh UV a normaly nema
+        {
+            Assets::ResourceManager resources;
+            Geometry::MeshData bare = Geometry::MeshFactory::CreateQuad(1.0f);
+            bare.uvs.clear();
+            const auto mesh = resources.meshRegister(std::move(bare));
+            FakeDevice device;
+            device.meshRegister(mesh, resources.meshGet(mesh));
+            auto ctx = device.createContext();
+            ctx.framebufferHandle = device.targetCreate(RenderTargetDescriptor::FramebufferRGBA32bit(8, 6));
+            FakeGL::blocks.clear();
+            device.drawMesh(ctx, mesh, Mtx4::Identity(), Core::Color(1, 2, 3), false);
+            bool bound = FakeGL::blocks.size() == 5;
+            for (const auto& [index, buffer] : FakeGL::blocks) bound = bound && FakeGL::buffers.contains(buffer);
+            check(bound, "mesh bez UV a normal: vsech pet bloku shaderu ma zivy buffer");
+        }
+
+        // davky
+        {
+            Assets::ResourceManager resources;
+            const auto cube = resources.meshRegister(Geometry::MeshFactory::CreateCube(1.0f));
+            FakeDevice device;
+            device.meshRegister(cube, resources.meshGet(cube));
+            auto ctx = device.createContext();
+            ctx.framebufferHandle = device.targetCreate(RenderTargetDescriptor::FramebufferRGBA32bit(8, 6));
+            const std::vector<Render::MeshDrawItem> items(600);
+            FakeGL::drawn.clear();
+            device.drawMeshBatch(ctx, cube, items.data(), 600);
+            using Drawn = std::vector<std::pair<int64_t, int32_t>>;
+            check(FakeGL::drawn == Drawn{ { 256 * 144, 256 }, { 256 * 144, 256 }, { 88 * 144, 88 } },
+                "davka: jedno kresleni na 256 instanci, nahraje se jen to, co se kresli");
+            FakeGL::drawn.clear();
+            device.drawMeshBatch(ctx, cube, items.data(), 0);
+            check(FakeGL::drawn.empty(), "prazdna davka nic nekresli");
         }
 
         FakeGL::compiled = FakeGL::linked = 0;
@@ -258,8 +357,8 @@ namespace OpenGLTest {
         FakeGL::linksBeforeFailure = 1 << 20;
         FakeGL::error = 0x0502;
         check(contains(thrown([] { FakeDevice device; }), "priprava kresleni") && FakeGL::nothingLeft(), "chyba pri priprave stavu: vyjimka a uklid");
-        FakeGL::vertexBuffers = 0;
-        check(contains(thrown([] { FakeDevice device; }), "vertex shaderu") && FakeGL::nothingLeft(), "ovladac bez bufferu ve vertex shaderu: srozumitelna vyjimka");
+        FakeGL::vertexBuffers = 4;
+        check(contains(thrown([] { FakeDevice device; }), "vertex shaderu") && FakeGL::nothingLeft(), "ovladac bez dostatku bufferu ve vertex shaderu: srozumitelna vyjimka");
         FakeGL::vertexBuffers = 8;
 
         // do ceho se kresli
@@ -546,6 +645,17 @@ namespace OpenGLTest {
             return h;
         }
 
+        // zapne texturu width x height pro dalsi kresleni; barvy podle color(x, y)
+        template <typename ColorFn>
+        void texture(uint32_t width, uint32_t height, ColorFn&& pixel, bool dynamic = false)
+        {
+            Assets::TextureData data;
+            data.width = width; data.height = height; data.dynamic = dynamic;
+            for (uint32_t y = 0; y < height; ++y) for (uint32_t x = 0; x < width; ++x) data.pixels.push_back(pixel(x, y));
+            ctx.texture = resources.textureRegister(std::move(data));
+            device.textureRegister(ctx.texture, resources.textureGet(ctx.texture));
+        }
+
         void draw(Assets::MeshHandle h, const Mtx4& model, const Core::Color& c, bool wired = false)
         {
             device.drawMesh(ctx, h, model, c, wired);
@@ -562,33 +672,32 @@ namespace OpenGLTest {
         if (image.empty()) return out;
         out.width = image.width; out.height = image.height;
         out.pixels.assign(image.pixels, image.pixels + size_t(image.width) * image.height);
-        for (uint32_t& p : out.pixels) p &= GLibppTests::kRgbMask;
         return out;
     }
 
-    bool similar(uint32_t a, uint32_t b)
+    bool similar(uint32_t a, uint32_t b, int levels)
     {
-        for (int shift = 0; shift <= 16; shift += 8)
-            if (std::abs(int((a >> shift) & 0xFF) - int((b >> shift) & 0xFF)) > 1) return false;
+        for (int shift = 0; shift <= 24; shift += 8)   // i alfa
+            if (std::abs(int((a >> shift) & 0xFF) - int((b >> shift) & 0xFF)) > levels) return false;
         return true;
     }
 
     // Je barva p nekde nejvys radius pixelu od (x, y)?
-    bool nearby(const GLibppTests::Image& image, int x, int y, uint32_t p, int radius)
+    bool nearby(const GLibppTests::Image& image, int x, int y, uint32_t p, int radius, int levels)
     {
         for (int dy = -radius; dy <= radius; ++dy)
             for (int dx = -radius; dx <= radius; ++dx) {
                 const int nx = x + dx, ny = y + dy;
-                if (nx >= 0 && ny >= 0 && nx < int(image.width) && ny < int(image.height) && similar(image.at(nx, ny), p)) return true;
+                if (nx >= 0 && ny >= 0 && nx < int(image.width) && ny < int(image.height) && similar(image.at(nx, ny), p, levels)) return true;
             }
         return false;
     }
 
-    // Obrazy se smi lisit o jednu uroven kanalu (zaokrouhleni) a na hrane
+    // Obrazy se smi lisit o levels urovni kanalu (zaokrouhleni) a na hrane
     // o radius vedle (jina pravidla ovladace); takovych pixelu nejvys maxEdge.
     // Cary maji radius 2: kde se krizi dve, scitaji se posuny obou.
     template <typename SceneFn>
-    void compareWithDib(const char* name, int maxEdge, SceneFn scene, int radius = 1)
+    void compareWithDib(const char* name, int maxEdge, SceneFn scene, int radius = 1, int levels = 1)
     {
         const GLibppTests::Image gl = pictureOf<RealDevice>(scene), dib = pictureOf<Render::DeviceDIB>(scene);
         if (!gl.width || !gl.sameSize(dib)) { check(false, std::string(name) + ": obraz vznikl"); return; }
@@ -597,8 +706,8 @@ namespace OpenGLTest {
         for (int y = 0; y < int(dib.height); ++y)
             for (int x = 0; x < int(dib.width); ++x) {
                 colors.insert(dib.at(x, y));
-                if (similar(gl.at(x, y), dib.at(x, y))) continue;
-                if (nearby(dib, x, y, gl.at(x, y), radius) && nearby(gl, x, y, dib.at(x, y), radius)) ++edge; else ++wrong;
+                if (similar(gl.at(x, y), dib.at(x, y), levels)) continue;
+                if (nearby(dib, x, y, gl.at(x, y), radius, levels) && nearby(gl, x, y, dib.at(x, y), radius, levels)) ++edge; else ++wrong;
             }
         const bool ok = wrong == 0 && edge <= maxEdge && colors.size() > 1;
         if (!ok) {
@@ -607,6 +716,170 @@ namespace OpenGLTest {
         }
         check(ok, std::string("scena '") + name + "' je jako na DIB (na hrane jinak " + std::to_string(edge)
             + ", spatne " + std::to_string(wrong) + ")");
+    }
+
+    // barvy bez vzoru, aby se poznal kazdy prohozeny texel
+    uint32_t noise(uint32_t x, uint32_t y)
+    {
+        uint32_t h = (x * 374761393u + y * 668265263u) ^ 0x5bf03635u;
+        h = (h ^ (h >> 13)) * 1274126177u;
+        return 0xFF000000u | ((h ^ (h >> 16)) & 0x00FFFFFFu);
+    }
+
+    void testMaterials()
+    {
+        const Core::Color orange(200, 120, 40), blue(40, 90, 220), green(60, 170, 80), white(235, 235, 235);
+        const Mtx4 lying = Mtx4::RotationX(-1.5707963f);
+        const Mtx4 tilted = Mtx4::Translation(0.0f, 0.0f, -5.0f) * Mtx4::RotationY(0.8f) * Mtx4::RotationX(-0.4f);
+
+        // rozmer jiny nez mocnina dvou a jiny v obou osach; UV az do 2.5 a zaporne (opakovani)
+        const auto repeated = [](float from, float to) {
+            Geometry::MeshData quad = MeshFactory::CreateQuad(4.0f);
+            for (float& uv : quad.uvs) uv = from + uv * (to - from);
+            return quad;
+        };
+
+        compareWithDib("textura bez filtru", 200, [&](auto& s) {
+            const auto quad = s.add(repeated(-1.2f, 1.3f));
+            s.texture(5, 3, noise);
+            s.ctx.fragmentShader = FragmentShaderId::Textured;
+            s.draw(quad, tilted, orange);
+        });
+        compareWithDib("textura bilinearni", 60, [&](auto& s) {
+            const auto quad = s.add(repeated(-1.2f, 1.3f));
+            s.texture(5, 3, noise, true);
+            s.ctx.fragmentShader = FragmentShaderId::TexturedBilinear;
+            s.draw(quad, tilted, orange);
+        }, 1, 4);
+        // zvetsena textura: uroven 0 na obou backendech
+        compareWithDib("textura s filtrem a svetlem", 60, [&](auto& s) {
+            const auto quad = s.add(repeated(0.0f, 1.0f));
+            s.texture(9, 6, noise);
+            s.ctx.lightX = 0.4f; s.ctx.lightY = 0.3f; s.ctx.lightZ = 0.8f; s.ctx.lightAmbient = 0.3f;
+            s.ctx.fragmentShader = FragmentShaderId::TexturedAniso;
+            s.draw(quad, Mtx4::Translation(-1.6f, 1.0f, -7.0f) * Mtx4::RotationY(0.3f), orange);
+            s.ctx.fragmentShader = FragmentShaderId::TexturedLit;
+            s.draw(quad, Mtx4::Translation(2.4f, 1.0f, -8.0f) * Mtx4::RotationY(-0.7f), orange);
+            s.ctx.textureTint = 0xFF80FF20u;
+            s.draw(quad, Mtx4::Translation(0.0f, -2.6f, -8.0f) * Mtx4::RotationX(-0.6f), orange);
+        }, 1, 4);
+        compareWithDib("bez textury a bez UV", 60, [&](auto& s) {
+            const auto quad = s.add(MeshFactory::CreateQuad(2.0f));
+            Geometry::MeshData bare = MeshFactory::CreateQuad(2.0f);
+            bare.uvs.clear();
+            const auto noUv = s.add(std::move(bare));
+            const FragmentShaderId ids[] = { FragmentShaderId::Textured, FragmentShaderId::TexturedBilinear,
+                                             FragmentShaderId::TexturedAniso, FragmentShaderId::TexturedLit };
+            for (int i = 0; i < 4; ++i) {
+                s.ctx.fragmentShader = ids[i];
+                s.draw(quad, Mtx4::Translation(-3.3f + 2.2f * float(i), 1.2f, -8.0f) * Mtx4::RotationY(0.9f), i % 2 ? blue : orange);
+            }
+            s.texture(4, 4, noise);
+            s.ctx.fragmentShader = FragmentShaderId::Textured;
+            s.draw(noUv, Mtx4::Translation(0.0f, -1.2f, -6.0f), green);
+        });
+
+        compareWithDib("hladke osvetleni", 60, [&](auto& s) {
+            Geometry::MeshData ball = MeshFactory::CreateIcosphere(1.0f, 1);
+            const auto flat = s.add(ball);
+            Geometry::MeshModifier::SmoothNormals(ball, 180.0f);
+            Geometry::MeshData partial = ball;
+            const auto smooth = s.add(ball);
+            for (size_t i = 0; i < partial.normals.size() / 2; ++i) partial.normals[i] = 0.0f;   // pulka vrcholu bez normaly
+            const auto some = s.add(std::move(partial));
+            s.ctx.setView(Mtx4::RotationX(0.2f));
+            s.ctx.lightX = 0.6f; s.ctx.lightY = 0.7f; s.ctx.lightZ = 0.4f; s.ctx.lightAmbient = 0.15f;
+            s.ctx.fragmentShader = FragmentShaderId::SmoothLambert;
+            const Mtx4 squeezed = Mtx4::RotationY(0.7f) * Mtx4::Scaling(1.8f, 0.7f, 1.0f);   // normala neni jen otocena
+            s.draw(smooth, Mtx4::Translation(-1.5f, 1.2f, -6.0f) * squeezed, orange);
+            s.draw(flat, Mtx4::Translation(2.0f, 1.2f, -6.0f), blue);
+            s.draw(some, Mtx4::Translation(0.0f, -1.6f, -6.0f) * Mtx4::RotationX(0.9f), green);
+            s.draw(smooth, Mtx4::Translation(-2.6f, -1.4f, -7.0f) * Mtx4::Scaling(-1.0f, 1.2f, 0.8f), Core::Color(90, 200, 210, 70));   // zrcadlo, pruhledna barva
+            Mtx4 skewed = Mtx4::Identity();
+            skewed.at(3, 0) = 0.3f;   // neafinni model: w vrcholu neni 1
+            s.draw(smooth, Mtx4::Translation(2.6f, -1.0f, -8.0f) * skewed, orange);
+            s.draw(smooth, Mtx4::Translation(1.7f, -1.4f, -1.6f), white);   // protina near rovinu
+        });
+
+        compareWithDib("mlha", 60, [&](auto& s) {
+            const auto floor = s.add(MeshFactory::CreateQuad(80.0f));
+            const auto cube = s.add(MeshFactory::CreateCube(2.0f));
+            s.ctx.setView(Mtx4::RotationX(0.15f));
+            s.ctx.fogColor = Core::Color(180, 190, 210);
+            s.ctx.fogDensity = 0.06f;
+            s.draw(floor, Mtx4::Translation(0.0f, -1.5f, 0.0f) * lying, green);
+            s.draw(cube, Mtx4::Translation(-2.0f, 0.0f, -9.0f), orange);
+            s.draw(cube, Mtx4::Translation(-5.0f, 1.0f, -14.0f), Core::Color(200, 40, 90, 60));   // alfa povrchu zustava
+            const auto quad = s.add(MeshFactory::CreateQuad(3.0f));
+            s.texture(5, 3, noise);
+            s.ctx.fragmentShader = FragmentShaderId::Textured;
+            s.draw(quad, Mtx4::Translation(-0.5f, 2.5f, -11.0f), orange);
+            s.ctx.fragmentShader = FragmentShaderId::Lambert;
+            s.ctx.fogDensity = 0.0f;
+            s.draw(cube, Mtx4::Translation(2.0f, 0.5f, -9.0f), blue);   // bez mlhy
+        });
+        compareWithDib("mlha podle vysky, zakriveni a viewport", 60, [&](auto& s) {
+            const auto terrain = s.add(MeshFactory::CreateGridHeightmap(33, 2.0f, 6.0f, 7u, 16.0f));
+            const auto wall = s.add(MeshFactory::CreateQuad(30.0f));
+            s.ctx.setViewport({ 30, 20, 260, 200 });
+            s.ctx.setView(Mtx4::RotationX(0.2f) * Mtx4::Translation(0.0f, -1.0f, 0.0f));
+            s.ctx.fogColor = Core::Color(220, 200, 170);
+            s.ctx.fogDensity = 0.12f; s.ctx.fogBase = -3.0f; s.ctx.fogFalloff = 2.5f;
+            s.ctx.earthBend = 0.004f;
+            s.draw(wall, Mtx4::Translation(0.0f, 4.0f, -40.0f), blue);
+            s.ctx.vertexShader = Assets::VertexShaderId::EarthCurvature;
+            s.draw(terrain, Mtx4::Translation(-32.0f, -4.0f, 8.0f) * lying, green);
+        });
+
+        compareWithDib("UvDebug", 20, [&](auto& s) {
+            const auto cube = s.add(MeshFactory::CreateCube(2.0f));
+            s.ctx.setViewport({ 40, 30, 200, 150 });
+            s.ctx.fragmentShader = FragmentShaderId::UvDebug;
+            s.draw(cube, Mtx4::Translation(0.0f, 0.0f, -5.0f) * Mtx4::RotationY(0.6f), orange);
+        });
+
+        compareWithDib("davka", 150, [&](auto& s) {
+            const auto cube = s.add(MeshFactory::CreateCube(0.3f));
+            std::vector<Render::MeshDrawItem> items;   // vic nez jedno kresleni
+            for (int i = 0; i < 300; ++i)
+                items.push_back({ Mtx4::Translation(-3.8f + 0.4f * float(i % 20), -2.8f + 0.4f * float(i / 20), -8.0f) * Mtx4::RotationY(0.1f * float(i)),
+                                  Core::Color(uint8_t(i * 7), uint8_t(255 - i % 200), uint8_t(i * 3)) });
+            s.device.drawMeshBatch(s.ctx, cube, items.data(), uint32_t(items.size()));
+        });
+    }
+
+    // Zmensena textura: karta filtruje jinak nez RIP-mapy, proto se srovnavaji
+    // jen prumery bloku. Bez zmensenych urovni by v dalce zbyl sum.
+    void testMinified()
+    {
+        const auto scene = [](auto& s) {
+            Geometry::MeshData floor = MeshFactory::CreateQuad(60.0f);
+            for (float& uv : floor.uvs) uv *= 40.0f;
+            const auto h = s.add(std::move(floor));
+            s.texture(64, 64, [](uint32_t x, uint32_t y) { return ((x / 2 + y / 2) & 1u) ? 0xFFF0C020u : 0xFF102060u; });
+            s.ctx.fragmentShader = FragmentShaderId::TexturedAniso;
+            s.draw(h, Mtx4::Translation(0.0f, -2.0f, -20.0f) * Mtx4::RotationX(-1.5707963f), Core::Color(1, 2, 3));
+        };
+        const GLibppTests::Image gl = pictureOf<RealDevice>(scene), dib = pictureOf<Render::DeviceDIB>(scene);
+        if (!gl.width || !gl.sameSize(dib)) { check(false, "zmensena textura: obraz vznikl"); return; }
+        double worst = 0.0;
+        for (uint32_t by = 0; by + 16 <= gl.height; by += 16)
+            for (uint32_t bx = 0; bx + 16 <= gl.width; bx += 16)
+                for (int shift = 0; shift <= 16; shift += 8) {
+                    double difference = 0.0;
+                    for (uint32_t y = by; y < by + 16; ++y) for (uint32_t x = bx; x < bx + 16; ++x)
+                        difference += double((gl.at(int(x), int(y)) >> shift) & 0xFF) - double((dib.at(int(x), int(y)) >> shift) & 0xFF);
+                    worst = std::fmax(worst, std::fabs(difference) / 256.0);
+                }
+        // v dalce maji sousedni pixely skoro stejnou barvu (prumer textury)
+        int noisy = 0;
+        for (int y = 130; y < 145; ++y) for (int x = 100; x < 220; ++x) if (!similar(gl.at(x, y), gl.at(x + 1, y), 12)) ++noisy;
+        const bool ok = worst < 12.0 && noisy == 0;
+        if (!ok) {
+            GLibppTests::savePng(GLibppTests::failureDir() / "opengl-zmensena.png", gl);
+            GLibppTests::savePng(GLibppTests::failureDir() / "opengl-zmensena-dib.png", dib);
+        }
+        check(ok, "zmensena textura: prumer bloku je jako na DIB (nejvic o " + std::to_string(worst) + ") a v dalce neni sum (" + std::to_string(noisy) + ")");
     }
 
     void testScenes()
@@ -695,6 +968,8 @@ namespace OpenGLTest {
             s.draw(cube, Mtx4::Translation(1.0f, 0.5f, -6.0f), blue);
             s.draw(Assets::MeshHandle{ 77, 0 }, Mtx4::Identity(), white);    // neznamy mesh se preskoci
         });
+        testMaterials();
+        testMinified();
         check(logged("selhal") == 0, "sceny: ovladac nenahlasil zadnou chybu");
     }
 

@@ -6,7 +6,9 @@
 #include "GLApi.h"
 #include "HandleMap.h"
 #include "Log.h"
+#include "MeshDrawItem.h"
 #include "MeshGL.h"
+#include "TextureGL.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -23,9 +25,9 @@ namespace GLibpp::Render {
     // ostatnich backendu. Cteni ceka na GPU - kopii odstrani az primy
     // prezenter (Present-2).
     //
-    // ROZPRACOVANE: kresli meshe a osy s hloubkou a plochym osvetlenim. Textury,
-    // hladke osvetleni a mlhu nahrazuje barvou instance, zachyceni a statistiku
-    // trojuhelniku neumi. Proto ho volba auto nevybira (Host::chooseBackend).
+    // ROZPRACOVANE: kresli vse z materialu (textury, osvetleni, mlhu) i osy.
+    // Neumi zachyceni a kresleni do textury, streamovane textury (plati za ne
+    // nahradni), zmenu meshe za behu a statistiku trojuhelniku. Proto ho volba auto nevybira (Host::chooseBackend).
     //
     // Context (GLContext) vznika prvni a zanika posledni, na render vlakne;
     // backend sam Windows nezna.
@@ -59,7 +61,7 @@ namespace GLibpp::Render {
                 return s ? reinterpret_cast<const char*>(s) : "?";
             };
             Core::Log::info("OpenGL: %s, verze %s", text(gl::kRenderer), text(gl::kVersion));
-            Core::Log::warning("OpenGL: backend je rozpracovany, zatim kresli bez textur, hladkeho osvetleni a mlhy");
+            Core::Log::warning("OpenGL: backend je rozpracovany, zatim bez zachyceni obrazu, kresleni do textury a streamovanych textur");
         }
 
         DeviceGL(const DeviceGL&) = delete;
@@ -73,6 +75,7 @@ namespace GLibpp::Render {
         GeometryPipelineGL geometry;
         typename Base::TargetRegistry targets;
         Core::HandleMap<std::unique_ptr<MeshGL>, Geometry::MeshData> meshes;
+        Core::HandleMap<std::unique_ptr<TextureGL>, Assets::TextureData> textures;
         int64_t maxBufferBytes = 0;
 
         // chyba kresleni vyzvednuta uprostred snimku; ohlasi ji finishFrame
@@ -140,11 +143,31 @@ namespace GLibpp::Render {
             meshes.put(h) = std::move(uploaded);
         }
 
+        // jen pri startu; vyjimka projde ven
+        void textureRegisterImpl(Assets::TextureHandle h, const Assets::TextureData& texture)
+        {
+            if (!texture.isValid()) return;
+            keepDrawError();
+            auto uploaded = std::make_unique<TextureGL>(api, texture);
+            textures.put(h) = std::move(uploaded);
+        }
+
+        bool textureResidentImpl(Assets::TextureHandle h) const noexcept { return textures.find(h) != nullptr; }
+
         void drawMeshImpl(const DrawContext& ctx, Assets::MeshHandle h, const Mtx4& transform, const Core::Color& tint, bool wired) noexcept
+        {
+            const MeshDrawItem item{ transform, tint };
+            drawMeshBatchImpl(ctx, h, &item, 1, wired);
+        }
+
+        void drawMeshBatchImpl(const DrawContext& ctx, Assets::MeshHandle h, const MeshDrawItem* items, uint32_t count, bool wired) noexcept
         {
             const std::unique_ptr<MeshGL>* mesh = meshes.find(h);
             const Target* color = colorTarget(ctx.framebufferHandle);
-            if (mesh && color) geometry.drawMesh(ctx, *color, depthTargetFor(*color, ctx.depthbufferHandle), **mesh, transform, tint, wired);
+            if (!mesh || !color) return;
+            const std::unique_ptr<TextureGL>* texture = textures.find(ctx.texture);
+            geometry.drawMesh(ctx, *color, depthTargetFor(*color, ctx.depthbufferHandle), **mesh,
+                              texture ? texture->get() : nullptr, items, count, wired);
         }
 
         void drawAxisImpl(const DrawContext& ctx, const Mtx4& transform) noexcept

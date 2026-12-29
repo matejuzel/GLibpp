@@ -3,11 +3,13 @@
 #include "Color.h"
 #include "DeviceContext.h"
 #include "DeviceTargetGL.h"
-#include "FragmentShaderId.h"
+#include "Fog.h"
 #include "GLApi.h"
+#include "MeshDrawItem.h"
 #include "MeshGL.h"
 #include "Mtx4.h"
 #include "ShaderSourceGL.h"
+#include "TextureGL.h"
 #include "VertexShaderId.h"
 #include "Viewport.h"
 
@@ -18,6 +20,7 @@
 #include <stdexcept>
 #include <string>
 #include <utility>
+#include <vector>
 
 namespace GLibpp::Render {
 
@@ -39,23 +42,33 @@ namespace GLibpp::Render {
 
         uint32_t meshProgram = 0;
         uint32_t axisProgram = 0;
+        uint32_t instanceBuffer = 0;
         uint32_t vertexArray = 0;     // prazdny; core profil bez nej nekresli
         uint32_t framebuffer = 0;     // barva a hloubka, do kterych se prave kresli
         uint32_t attachedColor = 0;   // textury v nem; 0 = zadna
         uint32_t attachedDepth = 0;
 
+        // struct Instance v ShaderSourceGL.h
+        struct Instance { float mvp[16]; float modelView[16]; float color[4]; };
+        static_assert(sizeof(Instance) == 36 * sizeof(float));
+        static constexpr uint32_t kInstancesPerDraw = 256;   // delsi davka se rozdeli
+        std::vector<Instance> instances;                     // priprava pro buffer; pevna delka
+
     public:
 
-        explicit GeometryPipelineGL(const GLApi& api) : api(api)
+        explicit GeometryPipelineGL(const GLApi& api) : api(api), instances(kInstancesPerDraw)
         {
             try {
                 // norma dovoluje i nulu
                 int64_t vertexBuffers = 0;
                 api.GetInteger64v(gl::kMaxVertexShaderStorageBlocks, &vertexBuffers);
-                if (vertexBuffers < 2) throw std::runtime_error("OpenGL: ovladac neumi cist buffery ve vertex shaderu");
+                if (vertexBuffers < 5) throw std::runtime_error("OpenGL: ovladac neumi ve vertex shaderu cist dost bufferu");
 
-                meshProgram = buildProgram(kMeshVertexShaderGL, "mesh");
-                axisProgram = buildProgram(kAxisVertexShaderGL, "osy");
+                meshProgram = buildProgram(std::string(kMeshCommonGL) + kMeshVertexShaderGL,
+                                           std::string(kMeshCommonGL) + kMeshFragmentShaderGL, "mesh");
+                axisProgram = buildProgram(kAxisVertexShaderGL, kAxisFragmentShaderGL, "osy");
+                api.CreateBuffers(1, &instanceBuffer);
+                api.NamedBufferStorage(instanceBuffer, int64_t(kInstancesPerDraw * sizeof(Instance)), nullptr, gl::kDynamicStorageBit);
                 api.CreateVertexArrays(1, &vertexArray);
                 api.CreateFramebuffers(1, &framebuffer);
                 api.NamedFramebufferDrawBuffer(framebuffer, gl::kColorAttachment0);
@@ -81,36 +94,41 @@ namespace GLibpp::Render {
         // muze dat jine. Volat po kazde zmene rozmeru.
         void forgetTargets() noexcept { attachedColor = attachedDepth = 0; }
 
-        // depth nullptr = bez testu hloubky, v poradi prikazu; jinak musi mit
-        // rozmer color. Drateny model hloubku ignoruje.
+        // Nakresli mesh jednou pro kazdou polozku. depth nullptr = bez testu
+        // hloubky, v poradi prikazu; jinak musi mit rozmer color. Drateny model
+        // hloubku ignoruje. texture nullptr = zadna.
         void drawMesh(const DeviceContext& ctx, const DeviceTargetGL& color, const DeviceTargetGL* depth,
-                      const MeshGL& mesh, const Mtx4& transform, const Core::Color& tint, bool wired) noexcept
+                      const MeshGL& mesh, const TextureGL* texture, const MeshDrawItem* items, uint32_t count, bool wired) noexcept
         {
             assert(!depth || (depth->descriptor.width == color.descriptor.width && depth->descriptor.height == color.descriptor.height));
             if (mesh.indexCount == 0) return;
             bindTargets(color, wired ? nullptr : depth);
+            setMeshUniforms(ctx, color, mesh, texture, wired);
 
-            float u[kMeshUniformCountGL][4] = {};
-            std::memcpy(u[0], ctx.getModelViewProjection(transform).getRawData(), 16 * sizeof(float));
-            std::memcpy(u[4], ctx.getModelView(transform).getRawData(), 16 * sizeof(float));
-            viewportToTarget(ctx.getViewport(), color, u[8]);
-            ctx.lightDirectionView(u[9][0], u[9][1], u[9][2]);
-            u[9][3] = ctx.lightAmbient;
-            set(u[10], float(tint.r), float(tint.g), float(tint.b), float(tint.a));
-            if (ctx.vertexShader == Assets::VertexShaderId::EarthCurvature) {
-                const Geometry::EarthCurvature e = ctx.earthCurvature();
-                set(u[11], e.upX, e.upY, e.upZ, e.bend);
-                set(u[12], e.clipUpX, e.clipUpY, e.clipUpZ, e.clipUpW);
-            }
-            u[13][0] = isLit(ctx.fragmentShader) ? 1.0f : 0.0f;
-            u[13][1] = wired ? 1.0f : 0.0f;
-
-            api.ProgramUniform4fv(meshProgram, 0, kMeshUniformCountGL, u[0]);
             api.UseProgram(meshProgram);
-            api.BindBufferBase(gl::kShaderStorageBuffer, 0, mesh.positions);
-            api.BindBufferBase(gl::kShaderStorageBuffer, 1, mesh.indices);
+            // Kazdy blok shaderu musi mit buffer, i kdyz z nej nic necte (jinak je
+            // vysledek podle normy nedefinovany). Misto chybejicich UV a normal
+            // polohy: maji na vrchol vic bajtu, takze stacit budou vzdy.
+            const uint32_t buffers[] = { mesh.positions, mesh.indices, mesh.uvs ? mesh.uvs : mesh.positions,
+                                         mesh.normals ? mesh.normals : mesh.positions, instanceBuffer };
+            for (uint32_t i = 0; i < 5; ++i) api.BindBufferBase(gl::kShaderStorageBuffer, i, buffers[i]);
+            api.BindTextureUnit(0, texture ? texture->texture : 0);
+
             if (wired) api.PolygonMode(gl::kFrontAndBack, gl::kLine);
-            api.DrawArrays(gl::kTriangles, 0, mesh.indexCount);
+            for (uint32_t first = 0; first < count; first += kInstancesPerDraw)
+            {
+                const uint32_t part = std::min(count - first, kInstancesPerDraw);
+                Instance* out = instances.data();
+                for (uint32_t i = 0; i < part; ++i, ++out)
+                {
+                    const MeshDrawItem& item = items[first + i];
+                    std::memcpy(out->mvp, ctx.getModelViewProjection(item.transform).getRawData(), sizeof(out->mvp));
+                    std::memcpy(out->modelView, ctx.getModelView(item.transform).getRawData(), sizeof(out->modelView));
+                    set(out->color, float(item.color.r), float(item.color.g), float(item.color.b), float(item.color.a));
+                }
+                api.NamedBufferSubData(instanceBuffer, 0, int64_t(part * sizeof(Instance)), instances.data());
+                api.DrawArraysInstanced(gl::kTriangles, 0, mesh.indexCount, int32_t(part));
+            }
             if (wired) api.PolygonMode(gl::kFrontAndBack, gl::kFill);
         }
 
@@ -140,18 +158,41 @@ namespace GLibpp::Render {
 
     private:
 
-        // Co shader udela bez textury. Textury, hladke osvetleni a UvDebug
-        // prijdou v dalsi etape; zatim je to barva instance, osvetlena plose
-        // tam, kde shader svetlo pouziva.
-        static constexpr bool isLit(Assets::FragmentShaderId id) noexcept
+        // co maji vsechny instance spolecne; rozlozeni viz ShaderSourceGL.h
+        void setMeshUniforms(const DeviceContext& ctx, const DeviceTargetGL& color, const MeshGL& mesh,
+                             const TextureGL* texture, bool wired) const noexcept
         {
-            using Id = Assets::FragmentShaderId;
-            return id == Id::Lambert || id == Id::TexturedLit || id == Id::SmoothLambert;
+            const Viewport area = ctx.getViewport();
+            float u[kMeshUniformCountGL][4] = {};
+            viewportToTarget(area, color, u[0]);
+            ctx.lightDirectionView(u[1][0], u[1][1], u[1][2]);
+            u[1][3] = ctx.lightAmbient;
+            if (ctx.vertexShader == Assets::VertexShaderId::EarthCurvature) {
+                const Geometry::EarthCurvature e = ctx.earthCurvature();
+                set(u[2], e.upX, e.upY, e.upZ, e.bend);
+                set(u[3], e.clipUpX, e.clipUpY, e.clipUpZ, e.clipUpW);
+            }
+            set(u[4], float(ctx.fragmentShader), wired ? 1.0f : 0.0f, mesh.uvs ? 1.0f : 0.0f, mesh.normals ? 1.0f : 0.0f);
+            set(u[5], 1.0f / float(area.width), 1.0f / float(area.height), texture ? 1.0f : 0.0f, 0.0f);
+            setRgb(u[6], ctx.textureTint, 0.0f);
+            if (const Fog fog = ctx.fog(); fogEnabled(fog)) {
+                setRgb(u[7], fog.color, fog.density);
+                set(u[8], fog.rayX0, fog.rayDX, fog.rayY0, fog.rayDY);
+                set(u[9], fog.invFalloff, fog.cameraLevel, fog.cameraExp, fog.earthBend);
+                set(u[10], fog.rise0, fog.riseDX, fog.riseDY, 0.0f);
+            }
+            api.ProgramUniform4fv(meshProgram, 0, kMeshUniformCountGL, u[0]);
         }
 
         static void set(float (&row)[4], float x, float y, float z, float w) noexcept
         {
             row[0] = x; row[1] = y; row[2] = z; row[3] = w;
+        }
+
+        // slozky ARGB barvy 0..255
+        static void setRgb(float (&row)[4], uint32_t argb, float w) noexcept
+        {
+            set(row, float((argb >> 16) & 0xFFu), float((argb >> 8) & 0xFFu), float(argb & 0xFFu), w);
         }
 
         // NDC viewportu -> NDC celeho targetu: meritko x, y a posun x, y
@@ -179,12 +220,12 @@ namespace GLibpp::Render {
             if (depth) api.Enable(gl::kDepthTest); else api.Disable(gl::kDepthTest);
         }
 
-        uint32_t buildProgram(const char* vertexSource, const char* name) const
+        uint32_t buildProgram(const std::string& vertexSource, const std::string& fragmentSource, const char* name) const
         {
             const uint32_t program = api.CreateProgram();
             std::string log;
-            for (const auto& [kind, source] : { std::pair{ gl::kVertexShader, vertexSource },
-                                                std::pair{ gl::kFragmentShader, kColorFragmentShaderGL } })
+            for (const auto& [kind, source] : { std::pair{ gl::kVertexShader, vertexSource.c_str() },
+                                                std::pair{ gl::kFragmentShader, fragmentSource.c_str() } })
             {
                 const uint32_t shader = api.CreateShader(kind);
                 api.ShaderSource(shader, 1, &source, nullptr);
@@ -216,6 +257,7 @@ namespace GLibpp::Render {
         void release() noexcept
         {
             if (framebuffer) api.DeleteFramebuffers(1, &framebuffer);
+            if (instanceBuffer) api.DeleteBuffers(1, &instanceBuffer);
             if (vertexArray) api.DeleteVertexArrays(1, &vertexArray);
             if (axisProgram) api.DeleteProgram(axisProgram);
             if (meshProgram) api.DeleteProgram(meshProgram);

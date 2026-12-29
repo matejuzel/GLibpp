@@ -1,47 +1,93 @@
 ﻿#pragma once
 
+#include "FragmentShaderId.h"
+
 namespace GLibpp::Render {
 
     // Shadery backendu OpenGL (GLSL 4.60). Prepis spolecnych shaderu z
-    // Backend/Common/Shaders - pri zmene tam se musi zmenit i tady; shodu
-    // s DIB hlida test_opengl.cpp.
+    // Backend/Common/Shaders a mlhy z Fog.h - pri zmene tam se musi zmenit i
+    // tady; shodu s DIB hlida test_opengl.cpp.
+    //
+    // Jeden program umi vsechny shadery materialu a mlhu; vybira uniform, ktery
+    // je pro cele kresleni stejny, takze vetveni nic nestoji.
     //
     // Vrcholy se ctou z bufferu podle gl_VertexID, bez vertex array: kazdy roh
     // vidi cely trojuhelnik, takze plocha normala i osvetleni vyjdou jednou na
     // trojuhelnik jako v ShaderLambert::setup, bez derivaci a geometry shaderu.
-    //
-    // u: 0-3 mvp a 4-7 model-view po radcich, 8 viewport -> target (meritko xy,
-    // posun zw), 9 smer ke svetlu + ambient, 10 barva 0..255, 11 smer nahoru ve
-    // view + zakriveni Zeme (bend), 12 smer nahoru v clip space,
-    // 13 x = osvetlit, y = drateny model.
-    inline constexpr int kMeshUniformCountGL = 14;
 
-    inline constexpr const char* kMeshVertexShaderGL = R"glsl(#version 460 core
+    // u: 0 viewport -> target (meritko xy, posun zw), 1 smer ke svetlu + ambient,
+    // 2 smer nahoru ve view + zakriveni Zeme (bend), 3 smer nahoru v clip space,
+    // 4 x = shader, y = drateny model, z = mesh ma UV, w = mesh ma normaly,
+    // 5 xy = 1 / rozmer viewportu, z = je textura,
+    // 6 ladici odstin 0..255, 7 barva mlhy 0..255 + hustota,
+    // 8 paprsek pixelu (rayX0, rayDX, rayY0, rayDY),
+    // 9 invFalloff, cameraLevel, cameraExp, earthBend, 10 rise0, riseDX, riseDY.
+    inline constexpr int kMeshUniformCountGL = 11;
+
+    // cisla shaderu v kMeshCommonGL
+    static_assert(int(Assets::FragmentShaderId::Solid) == 0 && int(Assets::FragmentShaderId::Lambert) == 1
+        && int(Assets::FragmentShaderId::UvDebug) == 2 && int(Assets::FragmentShaderId::Textured) == 3
+        && int(Assets::FragmentShaderId::TexturedBilinear) == 4 && int(Assets::FragmentShaderId::TexturedAniso) == 5
+        && int(Assets::FragmentShaderId::TexturedLit) == 6 && int(Assets::FragmentShaderId::SmoothLambert) == 7
+        && int(Assets::FragmentShaderId::Count) == 8, "novy shader: doplnit do GLSL");
+
+    // zacatek obou shaderu meshe
+    inline constexpr const char* kMeshCommonGL = R"glsl(#version 460 core
+layout(location = 0) uniform vec4 u[11];
+
+const int kLambert = 1, kUvDebug = 2, kTextured = 3, kBilinear = 4, kAniso = 5, kTexturedLit = 6, kSmooth = 7;
+int shaderId() { return int(u[4].x); }
+
+float lambert(vec3 n) { return u[1].w + clamp(dot(n, u[1].xyz), 0.0, 1.0) * (1.0 - u[1].w); }
+)glsl";
+
+    inline constexpr const char* kMeshVertexShaderGL = R"glsl(
+struct Instance { vec4 mvp[4]; vec4 modelView[4]; vec4 color; };   // matice po radcich, barva 0..255
+
 layout(std430, binding = 0) readonly buffer Positions { vec4 positions[]; };
 layout(std430, binding = 1) readonly buffer Indices { uint indices[]; };
-layout(location = 0) uniform vec4 u[14];
+layout(std430, binding = 2) readonly buffer Uvs { vec2 uvs[]; };
+layout(std430, binding = 3) readonly buffer Normals { float normals[]; };
+layout(std430, binding = 4) readonly buffer Instances { Instance instances[]; };
 
 flat out vec4 vColor;
+flat out float vIntensity;   // ploche osvetleni
+out vec3 vNormal;            // jen SmoothLambert; delka neni jednotkova
+out vec2 vUv;
 invariant gl_Position;
 
 struct Vertex { vec4 clip; vec3 view; };
+
+vec4 transform(vec4 m[4], vec4 p) { return vec4(dot(m[0], p), dot(m[1], p), dot(m[2], p), dot(m[3], p)); }
 
 // VertexTransform + VertexEarthCurvature (bend 0 = beze zmeny)
 Vertex vertexAt(uint corner)
 {
     vec4 p = positions[indices[corner]];
     Vertex v;
-    v.clip = vec4(dot(u[0], p), dot(u[1], p), dot(u[2], p), dot(u[3], p));
-    v.view = vec3(dot(u[4], p), dot(u[5], p), dot(u[6], p));
-    float w = dot(u[7], p);
-    if (w != 1.0) v.view /= w;
-    if (u[11].w != 0.0) {
-        float height = dot(v.view, u[11].xyz);
-        float drop = u[11].w * (dot(v.view, v.view) - height * height);
-        v.view -= u[11].xyz * drop;
-        v.clip -= u[12] * drop;
+    v.clip = transform(instances[gl_InstanceID].mvp, p);
+    vec4 view = transform(instances[gl_InstanceID].modelView, p);
+    v.view = view.w != 1.0 ? view.xyz / view.w : view.xyz;
+    if (u[2].w != 0.0) {
+        float height = dot(v.view, u[2].xyz);
+        float drop = u[2].w * (dot(v.view, v.view) - height * height);
+        v.view -= u[2].xyz * drop;
+        v.clip -= u[3] * drop;
     }
     return v;
+}
+
+// transformNormal (VertexShader.h): matice kofaktoru; nulova = vrchol normalu nema
+vec3 normalAt(uint corner)
+{
+    uint i = 3u * indices[corner];
+    vec3 n = vec3(normals[i], normals[i + 1u], normals[i + 2u]);
+    vec3 a = instances[gl_InstanceID].modelView[0].xyz;
+    vec3 b = instances[gl_InstanceID].modelView[1].xyz;
+    vec3 c = instances[gl_InstanceID].modelView[2].xyz;
+    n = vec3(dot(cross(b, c), n), dot(cross(c, a), n), dot(cross(a, b), n));
+    float length2 = dot(n, n);
+    return length2 > 0.0 ? n / sqrt(length2) : vec3(0.0);
 }
 
 // cely trojuhelnik za jednou bocni rovinou zaberu (jako outcode v DIB); jinak by
@@ -62,25 +108,100 @@ void main()
     uint first = id - id % 3u;
     Vertex a = vertexAt(first), b = vertexAt(first + 1u), c = vertexAt(first + 2u);
 
-    float intensity = 1.0;
-    if (u[13].x != 0.0) {
-        vec3 n = cross(b.view - a.view, c.view - a.view);
-        float len = length(n);
-        if (len > 0.00001) n /= len;
-        intensity = u[9].w + clamp(dot(n, u[9].xyz), 0.0, 1.0) * (1.0 - u[9].w);
+    vec3 n = cross(b.view - a.view, c.view - a.view);
+    float len = length(n);
+    if (len > 0.00001) n /= len;
+
+    vColor = instances[gl_InstanceID].color;
+    vIntensity = lambert(n);
+    vUv = u[4].z != 0.0 ? uvs[indices[id]] : vec2(0.0);
+    vNormal = n;
+    if (shaderId() == kSmooth && u[4].w != 0.0) {
+        vec3 own = normalAt(id);
+        if (own != vec3(0.0)) vNormal = own;
     }
-    vColor = vec4(floor(u[10].rgb * intensity), u[10].a) / 255.0;
 
     // jedno misto v kodu pro vsechny rohy: sousedni trojuhelniky dostanou
     // tentyz vrchol na bit a nevznikne prasklina
     vec4 clip = vertexAt(id).clip;
-    clip.xy = clip.xy * u[8].xy + clip.w * u[8].zw;
+    clip.xy = clip.xy * u[0].xy + clip.w * u[0].zw;
     // co se kreslit nema, jde cele za far rovinu; drat trcici ze zaberu se
     // nekresli vubec (jako DIB)
     if (outside(a.clip, b.clip, c.clip)
-        || (u[13].y != 0.0 && !(inside(a.clip) && inside(b.clip) && inside(c.clip))))
+        || (u[4].y != 0.0 && !(inside(a.clip) && inside(b.clip) && inside(c.clip))))
         clip = vec4(0.0, 0.0, 2.0, 1.0);
     gl_Position = clip;
+}
+)glsl";
+
+    // Barvy se pocitaji v celych urovnich 0..255 jako na DIB. Rozdil je jen ve
+    // filtraci: misto RIP-map vybira uroven a vzorkuje sama karta.
+    inline constexpr const char* kMeshFragmentShaderGL = R"glsl(
+layout(binding = 0) uniform sampler2D image;
+
+flat in vec4 vColor;
+flat in float vIntensity;
+in vec3 vNormal;
+in vec2 vUv;
+layout(location = 0) out vec4 color;
+
+ivec4 levels(vec4 c) { return ivec4(c * 255.0 + 0.5); }
+
+ivec4 surface()
+{
+    int id = shaderId();
+    ivec4 base = ivec4(vColor);
+    if (id == kUvDebug) return ivec4(ivec2(gl_FragCoord.xy * u[5].xy * 255.0) & 255, 0, 255);
+    if (id == kLambert) return ivec4(vColor.rgb * vIntensity, base.a);
+    if (id == kSmooth) {
+        float len = length(vNormal);
+        return ivec4(vColor.rgb * lambert(len > 0.0 ? vNormal / len : vec3(0.0)), base.a);
+    }
+    if (u[5].z == 0.0) return id == kTexturedLit ? ivec4(vColor.rgb * vIntensity, base.a) : base;
+
+    if (id == kTextured) {
+        ivec2 size = textureSize(image, 0);
+        return levels(texelFetch(image, min(ivec2(fract(vUv) * vec2(size)), size - 1), 0));
+    }
+    if (id == kBilinear) return levels(textureLod(image, vUv, 0.0));
+    if (id == kAniso) return levels(texture(image, vUv));
+    if (id == kTexturedLit) {
+        ivec3 lit = (levels(texture(image, vUv)).rgb * int(vIntensity * 256.0)) >> 8;
+        return ivec4((lit * (ivec3(u[6].rgb) + 1)) >> 8, 255);
+    }
+    return base;
+}
+
+float fogLevel(float level) { return max(level, -60.0); }
+
+// fogAmount (Fog.h)
+float fogAmount()
+{
+    vec2 p = floor(gl_FragCoord.xy);
+    vec2 ray = u[8].xz + p * u[8].yw;
+    float w = 1.0 / gl_FragCoord.w;
+    float ray2 = 1.0 + dot(ray, ray);
+    float thickness = u[7].w * w * sqrt(ray2);
+    if (u[9].x > 0.0) {
+        float rise = w * (u[10].x + dot(p, u[10].yz));
+        rise += u[9].w * (w * w * ray2 - rise * rise);
+        float pointLevel = fogLevel(u[9].y + rise * u[9].x);
+        float stepLevel = pointLevel - fogLevel(u[9].y);
+        float pointExp = exp(-pointLevel);
+        thickness *= abs(stepLevel) < 0.02 ? 0.5 * (u[9].z + pointExp) : (u[9].z - pointExp) / stepLevel;
+    }
+    float amount = 1.0 - exp(-thickness);
+    return amount > 0.0 ? amount : 0.0;   // NaN = bez mlhy, jako Fog.h
+}
+
+void main()
+{
+    ivec4 c = surface();
+    if (u[7].w > 0.0) {
+        int weight = int(fogAmount() * 256.0 + 0.5);
+        c.rgb = (c.rgb * (256 - weight) + ivec3(u[7].rgb) * weight) >> 8;
+    }
+    color = vec4(c) / 255.0;
 }
 )glsl";
 
@@ -101,7 +222,7 @@ void main()
 }
 )glsl";
 
-    inline constexpr const char* kColorFragmentShaderGL = R"glsl(#version 460 core
+    inline constexpr const char* kAxisFragmentShaderGL = R"glsl(#version 460 core
 flat in vec4 vColor;
 layout(location = 0) out vec4 color;
 void main() { color = vColor; }

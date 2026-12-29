@@ -109,6 +109,7 @@ $deviceGl = "GLibpp\src\Engine\Render\Backend\OpenGL\DeviceGL.h"
 $geometryGl = "GLibpp\src\Engine\Render\Backend\OpenGL\GeometryPipelineGL.h"
 $shaderGl = "GLibpp\src\Engine\Render\Backend\OpenGL\ShaderSourceGL.h"
 $meshGl = "GLibpp\src\Engine\Render\Backend\OpenGL\MeshGL.h"
+$textureGl = "GLibpp\src\Engine\Render\Backend\OpenGL\TextureGL.h"
 $targetGl = "GLibpp\src\Engine\Render\Backend\OpenGL\DeviceTargetGL.h"
 $glApi = "GLibpp\src\Engine\Render\Backend\OpenGL\GLApi.h"
 $contextWgl = "GLibpp\src\Platform\Win32\OpenGL\ContextWGL.h"
@@ -1458,12 +1459,12 @@ $mutations = @(
     @{ Name = "opengl: viewport posunuty svisle"; File = $geometryGl; Edits = @(
         @{ Old = 'out[3] = 1.0f - (2.0f'
            New = 'out[3] = -1.0f + (2.0f' }) },
-    @{ Name = "opengl: Lambert bez svetla"; File = $geometryGl; Edits = @(
-        @{ Old = 'return id == Id::Lambert || '
-           New = 'return ' }) },
-    @{ Name = "opengl: shader Solid se sviti"; File = $geometryGl; Edits = @(
-        @{ Old = 'return id == Id::Lambert || '
-           New = 'return id == Id::Solid || id == Id::Lambert || ' }) },
+    @{ Name = "opengl: Lambert bez svetla"; File = $shaderGl; Edits = @(
+        @{ Old = 'if (id == kLambert) return ivec4(vColor.rgb * vIntensity, base.a);'
+           New = 'if (id == kLambert) return base;' }) },
+    @{ Name = "opengl: shader Solid se sviti"; File = $shaderGl; Edits = @(
+        @{ Old = 'if (id == kLambert) return'
+           New = 'if (id == kLambert || id == 0) return' }) },
     @{ Name = "opengl: zakriveni se nepouzije"; File = $geometryGl; Edits = @(
         @{ Old = 'if (ctx.vertexShader == Assets::VertexShaderId::EarthCurvature) {'
            New = 'if (false) {' }) },
@@ -1474,17 +1475,17 @@ $mutations = @(
         @{ Old = '            catch (...) { release(); throw; }'
            New = '            catch (...) { throw; }' }) },
     @{ Name = "opengl: ambient se nepricte"; File = $shaderGl; Edits = @(
-        @{ Old = 'intensity = u[9].w + clamp'
-           New = 'intensity = clamp' }) },
+        @{ Old = 'return u[1].w + clamp'
+           New = 'return clamp' }) },
     @{ Name = "opengl: normala obracene"; File = $shaderGl; Edits = @(
         @{ Old = 'cross(b.view - a.view, c.view - a.view)'
            New = 'cross(c.view - a.view, b.view - a.view)' }) },
     @{ Name = "opengl: zakriveni jen ve svetle"; File = $shaderGl; Edits = @(
-        @{ Old = '        v.clip -= u[12] * drop;
+        @{ Old = '        v.clip -= u[3] * drop;
 '
            New = '' }) },
     @{ Name = "opengl: drat trcici ze zaberu se kresli"; File = $shaderGl; Edits = @(
-        @{ Old = 'u[13].y != 0.0 && !('
+        @{ Old = 'u[4].y != 0.0 && !('
            New = 'false && !(' }) },
     @{ Name = "opengl: trojuhelnik vedle viewportu se kresli"; File = $shaderGl; Edits = @(
         @{ Old = 'return any(low) || any(high);'
@@ -1507,8 +1508,105 @@ $mutations = @(
                 && d->descriptor.height == color.descriptor.height ? d : nullptr;'
            New = 'return d && d->isDepth() ? d : nullptr;' }) },
     @{ Name = "opengl: ovladac bez bufferu ve vertex shaderu projde"; File = $geometryGl; Edits = @(
-        @{ Old = 'if (vertexBuffers < 2) throw'
+        @{ Old = 'if (vertexBuffers < 5) throw'
            New = 'if (false) throw' }) },
+    @{ Name = "opengl: mesh nahrany bez normal"; File = $meshGl; Edits = @(
+        @{ Old = 'if (!mesh.normals.empty()) normals = upload(mesh.normals, maxBufferBytes);'
+           New = '' }) },
+    @{ Name = "opengl: mesh nahrany bez UV"; File = $meshGl; Edits = @(
+        @{ Old = 'if (!mesh.uvs.empty()) uvs = upload(mesh.uvs, maxBufferBytes);'
+           New = '' }) },
+    @{ Name = "opengl: textura s prohozenou cervenou a modrou"; File = $textureGl; Edits = @(
+        @{ Old = 'gl::kBgra, gl::kUnsignedInt8888Rev'
+           New = '0x1908, gl::kUnsignedInt8888Rev' }) },
+    @{ Name = "opengl: staticka textura bez zmensenych urovni"; File = $textureGl; Edits = @(
+        @{ Old = 'if (levels > 1) api.GenerateTextureMipmap(texture);'
+           New = '' }) },
+    @{ Name = "opengl: zmensena textura bez vyberu urovne"; File = $textureGl; Edits = @(
+        @{ Old = 'int32_t(gl::kLinearMipmapLinear)'
+           New = '0x2601' }) },
+    @{ Name = "opengl: dynamicka textura se zmensenymi urovnemi"; File = $textureGl; Edits = @(
+        @{ Old = 'data.dynamic ? 1 : int32_t'
+           New = 'false ? 1 : int32_t' }) },
+    @{ Name = "opengl: nedostatek pameti pro texturu projde"; File = $textureGl; Edits = @(
+        @{ Old = 'error != gl::kNoError) {'
+           New = 'false) {' }) },
+    @{ Name = "opengl: nepovedena textura po sobe neuklidi"; File = $textureGl; Edits = @(
+        @{ Old = '                api.DeleteTextures(1, &texture);
+                fail'
+           New = '                fail' }) },
+    @{ Name = "opengl: stara chyba se pricte nove texture"; File = $deviceGl; Edits = @(
+        @{ Old = '            keepDrawError();
+            auto uploaded = std::make_unique<TextureGL>'
+           New = '            auto uploaded = std::make_unique<TextureGL>' }) },
+    @{ Name = "opengl: neplatna textura se nahraje"; File = $deviceGl; Edits = @(
+        @{ Old = '            if (!texture.isValid()) return;
+'
+           New = '' }) },
+    @{ Name = "opengl: textura se tvari jako nenahrana"; File = $deviceGl; Edits = @(
+        @{ Old = 'return textures.find(h) != nullptr;'
+           New = 'return false;' }) },
+    @{ Name = "opengl: z dlouhe davky se nakresli jen zacatek"; File = $geometryGl; Edits = @(
+        @{ Old = 'first < count; first += kInstancesPerDraw'
+           New = 'first < count && first == 0; first += kInstancesPerDraw' }) },
+    @{ Name = "opengl: dalsi cast davky opakuje prvni"; File = $geometryGl; Edits = @(
+        @{ Old = 'items[first + i]'
+           New = 'items[i]' }) },
+    @{ Name = "opengl: bez filtru se vzorkuje s filtrem"; File = $shaderGl; Edits = @(
+        @{ Old = 'return levels(texelFetch(image, min(ivec2(fract(vUv) * vec2(size)), size - 1), 0));'
+           New = 'return levels(textureLod(image, vUv, 0.0));' }) },
+    @{ Name = "opengl: zaporne UV se neopakuje"; File = $shaderGl; Edits = @(
+        @{ Old = 'ivec2(fract(vUv) * vec2(size))'
+           New = 'ivec2(max(vUv, 0.0) * vec2(size))' }) },
+    @{ Name = "opengl: textura bez svetla"; File = $shaderGl; Edits = @(
+        @{ Old = '.rgb * int(vIntensity * 256.0)) >> 8;'
+           New = '.rgb * 256) >> 8;' }) },
+    @{ Name = "opengl: ladici odstin textury chybi"; File = $shaderGl; Edits = @(
+        @{ Old = '(lit * (ivec3(u[6].rgb) + 1)) >> 8'
+           New = 'lit' }) },
+    @{ Name = "opengl: bez textury neni barva instance"; File = $shaderGl; Edits = @(
+        @{ Old = 'if (u[5].z == 0.0) return'
+           New = 'if (false) return' }) },
+    @{ Name = "opengl: bez textury chybi svetlo"; File = $shaderGl; Edits = @(
+        @{ Old = 'return id == kTexturedLit ? ivec4(vColor.rgb * vIntensity, base.a) : base;'
+           New = 'return base;' }) },
+    @{ Name = "opengl: UvDebug podle targetu"; File = $geometryGl; Edits = @(
+        @{ Old = 'set(u[5], 1.0f / float(area.width), 1.0f / float(area.height),'
+           New = 'set(u[5], 1.0f / float(color.descriptor.width), 1.0f / float(color.descriptor.height),' }) },
+    @{ Name = "opengl: hladka normala se nenormalizuje"; File = $shaderGl; Edits = @(
+        @{ Old = 'vNormal / len :'
+           New = 'vNormal :' }) },
+    @{ Name = "opengl: nulova normala nema nahradu"; File = $shaderGl; Edits = @(
+        @{ Old = 'if (own != vec3(0.0)) vNormal = own;'
+           New = 'vNormal = own;' }) },
+    @{ Name = "opengl: normala primo matici modelu"; File = $shaderGl; Edits = @(
+        @{ Old = 'n = vec3(dot(cross(b, c), n), dot(cross(c, a), n), dot(cross(a, b), n));'
+           New = 'n = vec3(dot(a, n), dot(b, n), dot(c, n));' }) },
+    @{ Name = "opengl: mlha podle hloubky misto vzdalenosti"; File = $shaderGl; Edits = @(
+        @{ Old = 'u[7].w * w * sqrt(ray2);'
+           New = 'u[7].w * w;' }) },
+    @{ Name = "opengl: mlha bez vysky"; File = $shaderGl; Edits = @(
+        @{ Old = 'if (u[9].x > 0.0) {'
+           New = 'if (false) {' }) },
+    @{ Name = "opengl: mlha bez zakriveni"; File = $shaderGl; Edits = @(
+        @{ Old = '        rise += u[9].w * (w * w * ray2 - rise * rise);
+'
+           New = '' }) },
+    @{ Name = "opengl: mlha se nepouzije"; File = $geometryGl; Edits = @(
+        @{ Old = 'fogEnabled(fog)) {'
+           New = 'false) {' }) },
+    @{ Name = "opengl: blok shaderu bez bufferu"; File = $geometryGl; Edits = @(
+        @{ Old = 'mesh.uvs ? mesh.uvs : mesh.positions,'
+           New = 'mesh.uvs,' }) },
+    @{ Name = "opengl: matice instance prohozene"; File = $shaderGl; Edits = @(
+        @{ Old = 'struct Instance { vec4 mvp[4]; vec4 modelView[4];'
+           New = 'struct Instance { vec4 modelView[4]; vec4 mvp[4];' }) },
+    @{ Name = "opengl: mlha zmeni alfu"; File = $shaderGl; Edits = @(
+        @{ Old = 'c.rgb = (c.rgb * (256 - weight) + ivec3(u[7].rgb) * weight) >> 8;'
+           New = 'c = (c * (256 - weight) + ivec4(u[7].rgb, 0) * weight) >> 8;' }) },
+    @{ Name = "opengl: prilis velka textura projde ke karte"; File = $textureGl; Edits = @(
+        @{ Old = 'data.height)) > maxSize) fail'
+           New = 'data.height)) < 0) fail' }) },
     @{ Name = "opengl: vyslovne OpenGL pusti DIB"; File = $backendChoice; Edits = @(
         @{ Old = 'return { true, Backend::OpenGL, false, "pozadovano OpenGL" };'
            New = 'return { true, Backend::DIB, false, "pozadovano OpenGL" };' }) },

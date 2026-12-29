@@ -34,9 +34,11 @@ namespace GLibpp::Render {
         inline constexpr uint32_t kTriangles = 0x0004;
         inline constexpr uint32_t kLess = 0x0201;
         inline constexpr uint32_t kFrontAndBack = 0x0408;
+        inline constexpr uint32_t kDynamicStorageBit = 0x0100;
         inline constexpr uint32_t kDepthTest = 0x0B71;
         inline constexpr uint32_t kDither = 0x0BD0;
         inline constexpr uint32_t kScissorTest = 0x0C11;
+        inline constexpr uint32_t kMaxTextureSize = 0x0D33;
         inline constexpr uint32_t kTexture2D = 0x0DE1;
         inline constexpr uint32_t kUnsignedInt8888Rev = 0x8367;
         inline constexpr uint32_t kFloat = 0x1406;
@@ -47,6 +49,9 @@ namespace GLibpp::Render {
         inline constexpr uint32_t kFill = 0x1B02;
         inline constexpr uint32_t kRenderer = 0x1F01;
         inline constexpr uint32_t kVersion = 0x1F02;
+        inline constexpr uint32_t kLinearMipmapLinear = 0x2703;
+        inline constexpr uint32_t kTextureMinFilter = 0x2801;
+        inline constexpr uint32_t kTextureMaxAnisotropy = 0x84FE;
         inline constexpr uint32_t kRgba8 = 0x8058;
         inline constexpr uint32_t kBgra = 0x80E1;
         inline constexpr uint32_t kDepthComponent32F = 0x8CAC;
@@ -78,6 +83,12 @@ namespace GLibpp::Render {
 
         void (*CreateTextures)(uint32_t target, int32_t n, uint32_t* textures) = nullptr;
         void (*TextureStorage2D)(uint32_t texture, int32_t levels, uint32_t format, int32_t width, int32_t height) = nullptr;
+        void (*TextureSubImage2D)(uint32_t texture, int32_t level, int32_t x, int32_t y, int32_t width, int32_t height,
+                                  uint32_t format, uint32_t type, const void* pixels) = nullptr;
+        void (*GenerateTextureMipmap)(uint32_t texture) = nullptr;
+        void (*TextureParameteri)(uint32_t texture, uint32_t name, int32_t value) = nullptr;
+        void (*TextureParameterf)(uint32_t texture, uint32_t name, float value) = nullptr;
+        void (*BindTextureUnit)(uint32_t unit, uint32_t texture) = nullptr;
         void (*DeleteTextures)(int32_t n, const uint32_t* textures) = nullptr;
 
         void (*CreateFramebuffers)(int32_t n, uint32_t* framebuffers) = nullptr;
@@ -99,8 +110,10 @@ namespace GLibpp::Render {
         void (*Scissor)(int32_t x, int32_t y, int32_t width, int32_t height) = nullptr;
         void (*PolygonMode)(uint32_t face, uint32_t mode) = nullptr;
         void (*DrawArrays)(uint32_t mode, int32_t first, int32_t count) = nullptr;
+        void (*DrawArraysInstanced)(uint32_t mode, int32_t first, int32_t count, int32_t instances) = nullptr;
         void (*CreateBuffers)(int32_t n, uint32_t* buffers) = nullptr;
         void (*NamedBufferStorage)(uint32_t buffer, int64_t size, const void* data, uint32_t flags) = nullptr;
+        void (*NamedBufferSubData)(uint32_t buffer, int64_t offset, int64_t size, const void* data) = nullptr;
         void (*BindBufferBase)(uint32_t target, uint32_t index, uint32_t buffer) = nullptr;
         void (*DeleteBuffers)(int32_t n, const uint32_t* buffers) = nullptr;
         void (*CreateVertexArrays)(int32_t n, uint32_t* arrays) = nullptr;
@@ -136,6 +149,11 @@ namespace GLibpp::Render {
             get(api.Disable, "glDisable");
             get(api.CreateTextures, "glCreateTextures");
             get(api.TextureStorage2D, "glTextureStorage2D");
+            get(api.TextureSubImage2D, "glTextureSubImage2D");
+            get(api.GenerateTextureMipmap, "glGenerateTextureMipmap");
+            get(api.TextureParameteri, "glTextureParameteri");
+            get(api.TextureParameterf, "glTextureParameterf");
+            get(api.BindTextureUnit, "glBindTextureUnit");
             get(api.DeleteTextures, "glDeleteTextures");
             get(api.CreateFramebuffers, "glCreateFramebuffers");
             get(api.NamedFramebufferTexture, "glNamedFramebufferTexture");
@@ -154,8 +172,10 @@ namespace GLibpp::Render {
             get(api.Scissor, "glScissor");
             get(api.PolygonMode, "glPolygonMode");
             get(api.DrawArrays, "glDrawArrays");
+            get(api.DrawArraysInstanced, "glDrawArraysInstanced");
             get(api.CreateBuffers, "glCreateBuffers");
             get(api.NamedBufferStorage, "glNamedBufferStorage");
+            get(api.NamedBufferSubData, "glNamedBufferSubData");
             get(api.BindBufferBase, "glBindBufferBase");
             get(api.DeleteBuffers, "glDeleteBuffers");
             get(api.CreateVertexArrays, "glCreateVertexArrays");
