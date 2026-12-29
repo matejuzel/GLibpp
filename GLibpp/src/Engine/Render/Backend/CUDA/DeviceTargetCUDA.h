@@ -18,9 +18,7 @@
 
 namespace GLibpp::Render {
 
-    class DeviceCUDA;
-
-    class DeviceTargetCUDA : public DeviceTargetBase<DeviceCUDA>
+    class DeviceTargetCUDA : public DeviceTargetBase
     {
     public:
 
@@ -32,7 +30,7 @@ namespace GLibpp::Render {
 
         // dva pinned host mirrory pro present (jen ColorAttachment), stridane po
         // snimcich: do jednoho jde kopie snimku N, z druheho se kresli snimek
-        // N-1 (finishFrameImpl - soubeh CPU a GPU). cudaMemcpyAsync D2H potrebuje
+        // N-1 (finishFrame - soubeh CPU a GPU). cudaMemcpyAsync D2H potrebuje
         // pinned pamet, aby byl prenos skutecne asynchronni a rychly.
         uint32_t* h_present[2] = { nullptr, nullptr };
 
@@ -40,7 +38,7 @@ namespace GLibpp::Render {
         bool broken = false;
 
         DeviceTargetCUDA(const RenderTargetDescriptor& desc)
-            : DeviceTargetBase<DeviceCUDA>(desc)
+            : DeviceTargetBase(desc)
         {
             if (desc.width < 1 || desc.height < 1)
                 throw std::runtime_error("DeviceTargetCUDA: nevalidni rozmer "

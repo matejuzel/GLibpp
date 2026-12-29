@@ -86,7 +86,7 @@ namespace {
 
     struct FakeDevice {
 
-        // stejne typy jako u skutecnych backendu (DeviceBase)
+        // stejne typy jako u skutecnych zarizeni (RenderDevice)
         using TargetHandle = Render::TargetHandle;
         static constexpr TargetHandle TARGET_INVALID = Render::TARGET_INVALID;
         using Context = Render::DeviceContext;

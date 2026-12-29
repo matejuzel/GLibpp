@@ -12,13 +12,6 @@
 
 namespace GLibpp::Render {
 
-    class DeviceDIB; // forward
-    class DeviceTargetDIB; // forward
-
-    namespace internal {
-        using RenderTargetDIBBase = DeviceTargetBase<DeviceDIB>;
-    };
-
     // Obraz, do ktereho se kresli nebo ze ktereho se cte - obycejna pamet, o okne
     // ani GDI nic nevi. Jeden typ (a jeden handle) pro dve podoby podle popisu:
     //  - barva (okno i textura, TextureUsage::ShaderResource): pole pixelu;
@@ -26,11 +19,10 @@ namespace GLibpp::Render {
     //  - hloubka (isDepthFormat): pole floatu, barvu nema
     // Konstruktor hazi pri nulovem rozmeru a nedostatku pameti. Rozmer meni
     // resize - pamet si pritom drzi. Pouziva ho jen render vlakno.
-    class DeviceTargetDIB : public internal::RenderTargetDIBBase
+    class DeviceTargetDIB : public DeviceTargetBase
     {
     private:
         using Self = DeviceTargetDIB;
-        using Base = internal::RenderTargetDIBBase;
 
     public:
 
@@ -41,7 +33,7 @@ namespace GLibpp::Render {
         std::vector<float> depthbuffer;
 
         DeviceTargetDIB(const RenderTargetDescriptor& descriptor)
-            : Base(descriptor)
+            : DeviceTargetBase(descriptor)
         {
             resize(descriptor.width, descriptor.height);
         }
@@ -51,7 +43,7 @@ namespace GLibpp::Render {
         // navrat k uz pouzitemu rozmeru vubec. Uvolni se az s targetem.
         // Hazi pri nulovem rozmeru a nedostatku pameti - target pak zustane,
         // jaky byl, vcetne obsahu. Vola ho jen ResidencyDIB::targetResize;
-        // engine meni rozmer pres DeviceBase::targetResize, ktere selhani hlasi.
+        // engine meni rozmer pres RenderDevice::targetResize, ktere selhani hlasi.
         void resize(uint32_t width, uint32_t height)
         {
             if (width < 1 || height < 1) {

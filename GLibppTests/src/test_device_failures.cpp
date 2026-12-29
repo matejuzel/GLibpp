@@ -1,5 +1,5 @@
 ﻿// Selhani zarizeni (backlog Chyba-3, pravidla v CLAUDE.md "Errors and
-// reporting"): co slibuje DeviceBase a FramePipeline, kdyz backend nemuze
+// reporting"): co slibuje RenderDevice a FramePipeline, kdyz backend nemuze
 // vytvorit target, zmenit jeho rozmer nebo nakreslit.
 //
 //  - Pri startu (targetCreate, meshRegister, textureRegister) projde
@@ -12,7 +12,7 @@
 //    cast spolecnou obema targetum.
 //
 // Vetsina se testuje na FALESNEM zarizeni postavenem na skutecnem
-// DeviceBase: jeho target hodi vyjimku, kdyz se to testu hodi, takze jde
+// RenderDevice: jeho target hodi vyjimku, kdyz se to testu hodi, takze jde
 // vyvolat i selhani jen jednoho ze dvou targetu. Ze skutecne DIB zarizeni
 // pri nemoznem rozmeru opravdu hodi a puvodni target necha byt, overuje
 // posledni cast.
@@ -33,6 +33,7 @@
 #include <new>
 #include <stdexcept>
 #include <string>
+#include <type_traits>
 #include <vector>
 
 #include "HeapOps.h"
@@ -42,7 +43,8 @@
 #include "DrawCommand.h"
 #include "DrawListSubmit.h"
 #include "DeviceContext.h"
-#include "DeviceBase.h"
+#include "RenderDevice.h"
+#include "TextureUpload.h"
 #include "DeviceTargetBase.h"
 #include "ResourceManager.h"
 #include "DeviceDIB.h"
@@ -94,11 +96,9 @@ namespace DeviceFailuresTest {
         return false;
     }
 
-    class FailingDevice;
-
     // target nese jen popis; kdyz ma selhat, konstruktor hodi (stejne jako
     // DeviceTargetDIB pri nemoznem rozmeru)
-    class FailingTarget : public Render::DeviceTargetBase<FailingDevice> {
+    class FailingTarget : public Render::DeviceTargetBase {
     public:
         bool usable = true;   // false = target bez pameti (jako rozbity target CUDA)
         bool isUsable() const noexcept { return usable; }
@@ -115,24 +115,32 @@ namespace DeviceFailuresTest {
         }
     };
 
-    class FailingDevice : public Render::DeviceBase<FailingDevice, FailingTarget> {
-        template<typename D, typename T>
-        friend class Render::DeviceBase;
-
-        TargetRegistry targets;
+    class FailingBackend : public Render::BackendDefaults {
+        Render::TargetRegistry<FailingTarget> targets;
 
     public:
-        int drawnMeshes = 0;   // kolik meshu se opravdu nakreslilo
-        int resizes = 0;       // kolikrat engine chtel zmenit rozmer targetu
+        using Target = FailingTarget;
+        static constexpr const char* kBackendName = "SELHAVAJICI";
 
-    private:
+        // co backend udelal; nuluje se se vznikem dalsiho
+        static inline int drawnMeshes = 0;   // kolik meshu se opravdu nakreslilo
+        static inline int resizes = 0;       // kolikrat engine chtel zmenit rozmer targetu
+        static inline int clears = 0;        // kolik commandu Clear se prehralo
+        static inline std::vector<uint32_t> batches;   // velikosti davek, jak prisly
+
+        FailingBackend()
+        {
+            drawnMeshes = resizes = clears = 0;
+            batches.clear();
+        }
+
         // stejne jako CUDA: vznik i zmena rozmeru jdou pres StableRegistry
-        TargetHandle targetCreateImpl(const RenderTargetDescriptor& d)
+        TargetHandle targetCreate(const RenderTargetDescriptor& d)
         {
             return targets.add(d);
         }
 
-        TargetHandle targetResizeImpl(TargetHandle h, uint32_t width, uint32_t height)
+        TargetHandle targetResize(TargetHandle h, uint32_t width, uint32_t height)
         {
             ++resizes;
             if (!targets.isValid(h) || width == 0 || height == 0) return TARGET_INVALID;
@@ -143,45 +151,92 @@ namespace DeviceFailuresTest {
             return h;
         }
 
-        Target& targetGetImpl(TargetHandle h)
+        Target& targetGet(TargetHandle h)
         {
             if (!targets.isValid(h)) throw std::runtime_error("neplatny handle");
             return targets.get(h);
         }
 
-        bool targetIsValidImpl(TargetHandle h) const noexcept { return targets.isValid(h); }
+        bool targetIsValid(TargetHandle h) const noexcept { return targets.isValid(h); }
 
-        void drawMeshImpl(const Context&, Assets::MeshHandle, const Mtx4&, const Core::Color&, bool)
+        void drawMesh(const Context&, Assets::MeshHandle, const Mtx4&, const Core::Color&, bool)
         {
             if (shouldFail(fail.draw, fail.drawsLeft)) throwFailure("testovaci selhani kresleni");
             ++drawnMeshes;
         }
 
-        void drawMeshBatchImpl(const Context& ctx, Assets::MeshHandle h, const Render::MeshDrawItem* items, uint32_t count, bool wired)
+        void drawMeshBatch(const Context& ctx, Assets::MeshHandle h, const Render::MeshDrawItem* items, uint32_t count, bool wired)
         {
             batches.push_back(count);
-            DeviceBase::drawMeshBatchImpl(ctx, h, items, count, wired);   // po jednom, jako vychozi
+            Render::drawMeshesOneByOne(*this, ctx, h, items, count, wired);
         }
 
-        void drawAxisImpl(const Context&, const Mtx4&) {}
-        void clearImpl(const Context&) noexcept { ++clears; }
-        Context createContextImpl() noexcept { return Context{}; }
+        void drawAxis(const Context&, const Mtx4&) {}
+        void clear(const Context&) noexcept { ++clears; }
+        Context createContext() noexcept { return Context{}; }
 
-    public:
-        int clears = 0;        // kolik commandu Clear se prehralo
-        std::vector<uint32_t> batches;   // velikosti davek, jak prisly
+        Render::PresentImage finishFrame(TargetHandle) noexcept { return {}; }
 
-    private:
-
-        void meshRegisterImpl(Assets::MeshHandle, const Geometry::MeshData&)
+        void meshRegister(Assets::MeshHandle, const Geometry::MeshData&)
         {
             if (fail.upload) throw std::bad_alloc();
         }
 
-        void textureRegisterImpl(Assets::TextureHandle, const Assets::TextureData&)
+        void textureRegister(Assets::TextureHandle, const Assets::TextureData&)
         {
             if (fail.upload) throw std::bad_alloc();
         }
+    };
+
+    using FailingDevice = Render::RenderDevice<FailingBackend>;
+
+    // ---- kontrakt backendu (koncept RenderBackend, Engine-11) ----
+    // Jen povinne metody; zbytek vychozi z BackendDefaults.
+    struct SmallTarget : Render::DeviceTargetBase {
+        explicit SmallTarget(const RenderTargetDescriptor& d) : DeviceTargetBase(d) {}
+    };
+    struct SmallBackend : Render::BackendDefaults {
+        using Target = SmallTarget;
+        static constexpr const char* kBackendName = "MALY";
+
+        Render::TargetRegistry<SmallTarget> targets;
+        static inline std::vector<bool> stats;               // volani frameStatsEnable
+        static inline std::vector<std::string> drawn;        // "<cervena barvy>"
+
+        SmallBackend() { stats.clear(); drawn.clear(); }
+
+        TargetHandle targetCreate(const RenderTargetDescriptor& d) { return targets.add(d); }
+        TargetHandle targetResize(TargetHandle, uint32_t, uint32_t) { return TARGET_INVALID; }
+        Target& targetGet(TargetHandle h) { return targets.get(h); }
+        bool targetIsValid(TargetHandle h) const noexcept { return targets.isValid(h); }
+        Context createContext() noexcept { return {}; }
+        void clear(const Context&) noexcept {}
+        void drawMesh(const Context&, Assets::MeshHandle, const Mtx4& m, const Core::Color& c, bool wired)
+        {
+            drawn.push_back(std::to_string(int(m.data[3])) + "/" + std::to_string(c.r) + (wired ? " drat" : ""));
+        }
+        void drawMeshBatch(const Context& ctx, Assets::MeshHandle h, const Render::MeshDrawItem* items, uint32_t count, bool wired)
+        {
+            Render::drawMeshesOneByOne(*this, ctx, h, items, count, wired);
+        }
+        void drawAxis(const Context&, const Mtx4&) {}
+        Render::PresentImage finishFrame(TargetHandle) noexcept { return {}; }
+        void frameStatsEnable(bool on) noexcept { stats.push_back(on); }
+    };
+    // tri chyby, ktere ma koncept odmitnout
+    struct WithoutDraw : SmallBackend { void drawMesh() = delete; };
+    struct ThrowingClear : SmallBackend { void clear(const Context&) {} };
+    struct WrongOptional : SmallBackend { void textureEvict(Assets::TextureHandle) noexcept {} };   // chybi retired
+    // jmeno, ktere neni zname pri prekladu
+    struct RuntimeName : SmallBackend { static inline const char* kBackendName = "ZA BEHU"; };
+
+    // backend s vlastnim nahravacem textur: zapojit musi umet, co nahravac vyrobi
+    struct SmallStaged { int id = 0; };
+    struct SmallUploader { SmallStaged stage(Render::PreparedTexture&&) noexcept { return { 7 }; } };
+    struct WithoutAttach : SmallBackend { using TextureUploader = SmallUploader; };
+    struct UploadingBackend : WithoutAttach {
+        static inline int attached = 0;
+        bool textureAttach(Assets::TextureHandle, SmallStaged&& s) { attached = s.id; return true; }
     };
 
 }
@@ -390,7 +445,7 @@ namespace DeviceFailuresTest {
 
         fail.draw = false;
         b.device.drawMesh(ctx, mesh, Mtx4::Identity());
-        check(b.device.drawnMeshes == 1, "kresleni: po selhani se dalsi kresleni provede");
+        check(FailingBackend::drawnMeshes == 1, "kresleni: po selhani se dalsi kresleni provede");
 
         fail.draw = true;
         b.device.drawMeshBatch(ctx, mesh, items, 3);
@@ -399,7 +454,7 @@ namespace DeviceFailuresTest {
         // uspesna davka radu selhani ukonci take
         fail.draw = false;
         b.device.drawMeshBatch(ctx, mesh, items, 3);
-        check(b.device.drawnMeshes == 4, "kresleni: po selhani se davka nakresli cela");
+        check(FailingBackend::drawnMeshes == 4, "kresleni: po selhani se davka nakresli cela");
         fail.draw = true;
         b.device.drawMesh(ctx, mesh, Mtx4::Identity());
         check(takeErrors("drawMesh") == 1, "kresleni: selhani po uspesne davce se nahlasi");
@@ -408,10 +463,10 @@ namespace DeviceFailuresTest {
         fail.draw = false;
         b.device.drawMesh(ctx, mesh, Mtx4::Identity());
         drainLog();
-        const int drawnBefore = b.device.drawnMeshes;
+        const int drawnBefore = FailingBackend::drawnMeshes;
         fail.drawsLeft = 2;
         b.device.drawMeshBatch(ctx, mesh, items, 3);
-        check(b.device.drawnMeshes == drawnBefore + 2, "kresleni: pri selhani uprostred davky zustane, co uz se nakreslilo");
+        check(FailingBackend::drawnMeshes == drawnBefore + 2, "kresleni: pri selhani uprostred davky zustane, co uz se nakreslilo");
         check(takeErrors("drawMeshBatch") == 1, "kresleni: selhani uprostred davky se nahlasi");
 
         // jina nez std vyjimka
@@ -436,6 +491,53 @@ namespace DeviceFailuresTest {
         fail.colorTarget = true;
         b.device.targetResize(color, 16, 16);
         check(takeErrors("targetResize") == 1, "kresleni a zmena rozmeru: kazda rada selhani se hlasi zvlast");
+    }
+
+    // ---- kontrakt backendu ----
+    void testBackendContract()
+    {
+        constexpr bool minimal = Render::RenderBackend<SmallBackend>, noDraw = Render::RenderBackend<WithoutDraw>,
+                       throwing = Render::RenderBackend<ThrowingClear>, wrong = Render::RenderBackend<WrongOptional>;
+        check(minimal, "koncept backendu: staci povinne metody, zbytek je vychozi");
+        check(!noDraw, "koncept backendu: bez povinne metody neprojde");
+        check(!throwing, "koncept backendu: metoda, ktera nesmi hazet, musi byt noexcept");
+        check(!wrong, "koncept backendu: nepovinna metoda se spatnymi parametry neprojde (nepouzije se tise vychozi)");
+
+        constexpr bool runtimeName = Render::RenderBackend<RuntimeName>, noAttach = Render::RenderBackend<WithoutAttach>,
+                       uploading = Render::RenderBackend<UploadingBackend>;
+        check(!runtimeName, "koncept backendu: jmeno musi byt zname pri prekladu");
+        check(!noAttach && uploading, "koncept backendu: kdo ma nahravac textur, musi umet nahranou texturu zapojit");
+
+        // zarizeni ma nahravac sveho backendu; bez nej se nahrava pres RAM
+        constexpr bool own = std::is_same_v<Render::TextureUploaderOf<Render::RenderDevice<UploadingBackend>>::type, SmallUploader>,
+                       cpu = std::is_same_v<Render::TextureUploaderOf<Render::RenderDevice<SmallBackend>>::type, Render::CpuTextureUploader>;
+        check(own && cpu, "nahravac textur: zarizeni pouzije ten, ktery ma jeho backend");
+        Render::RenderDevice<UploadingBackend> uploader;
+        check(uploader.textureAttach({ 3, 0 }, SmallStaged{ 9 }) && UploadingBackend::attached == 9,
+            "nahravac textur: nahranou texturu dostane backend");
+
+        Render::RenderDevice<SmallBackend> device;
+        const auto target = device.targetCreate(RenderTargetDescriptor::FramebufferRGBA32bit(4, 4));
+        const Assets::TextureHandle slot{ 3, 0 };
+        check(device.targetIsValid(target) && device.pendingFrame().empty() && device.textureTargetGet(slot) == Render::TARGET_INVALID
+            && !device.textureResident(slot) && device.frameStatsTake().trianglesSubmitted == 0,
+            "vychozi chovani: nic nezbyva, nic nedrzi, nic nepocita");
+        drainLog();
+        check(!device.textureStream(slot, {}) && takeErrors("textureStream") == 1, "vychozi chovani: streamovani odmitne a ohlasi se to");
+
+        const Render::MeshDrawItem items[3] = { { Mtx4::Translation(1, 0, 0), Core::Color(10, 0, 0) },
+                                                { Mtx4::Translation(2, 0, 0), Core::Color(20, 0, 0) },
+                                                { Mtx4::Translation(3, 0, 0), Core::Color(30, 0, 0) } };
+        device.drawMeshBatch(device.createContext(), { 0, 0 }, items, 3, true);
+        check(SmallBackend::drawn == std::vector<std::string>{ "1/10 drat", "2/20 drat", "3/30 drat" },
+            "davka po jedne: kazda instance jednou, se svym mistem i barvou");
+
+        device.frameStatsEnable(false);
+        device.frameStatsEnable(true);
+        device.frameStatsEnable(true);
+        device.frameStatsEnable(false);
+        check(SmallBackend::stats == std::vector<bool>{ true, false } && !device.frameStatsEnabled(),
+            "statistika: backend se dozvi jen skutecnou zmenu");
     }
 
     // ---- 4) FramePipeline ----
@@ -505,8 +607,8 @@ namespace DeviceFailuresTest {
         // target bez pameti se postavi znovu, i kdyz rozmer uz ma (Chyba-14)
         check(!pipeline.needsResize(50, 120) && !pipeline.needsResize(0, 120) && pipeline.needsResize(50, 121),
             "FramePipeline: needsResize jen pro jiny nenulovy rozmer");
-        const int resizesBefore = b.device.resizes;
-        check(pipeline.resize(50, 120) && b.device.resizes == resizesBefore,
+        const int resizesBefore = FailingBackend::resizes;
+        check(pipeline.resize(50, 120) && FailingBackend::resizes == resizesBefore,
             "FramePipeline: stejny rozmer se do zarizeni vubec neposle");
         b.device.targetGet(before.depthbuffer).usable = false;
         check(pipeline.needsResize(50, 120) && pipeline.resize(50, 120) && b.device.targetGet(before.depthbuffer).usable,
@@ -579,12 +681,12 @@ namespace DeviceFailuresTest {
 
         game.commands = int(CountingGame::kCapacity);
         pipeline.step(0.0);
-        check(b.device.clears == 4 && takeErrors("") == 0, "snimek: plny, ale nepreteceny draw list se nehlasi");
+        check(FailingBackend::clears == 4 && takeErrors("") == 0, "snimek: plny, ale nepreteceny draw list se nehlasi");
 
-        b.device.clears = 0;
+        FailingBackend::clears = 0;
         game.commands = int(CountingGame::kCapacity) + 3;
         pipeline.step(0.0);
-        check(b.device.clears == 4, "snimek: z precteneho draw listu se prehraje, co se veslo");
+        check(FailingBackend::clears == 4, "snimek: z precteneho draw listu se prehraje, co se veslo");
         check(takeErrors("snimek 2", "kapacita 4, zahozeno 3") == 1,
             "snimek: preteceni se nahlasi i s cislem snimku, kapacitou a poctem zahozenych");
 
@@ -592,9 +694,9 @@ namespace DeviceFailuresTest {
         check(takeErrors("") == 0, "snimek: dalsi preteceni se uz nehlasi");
 
         game.commands = 1;
-        b.device.clears = 0;
+        FailingBackend::clears = 0;
         pipeline.step(0.0);
-        check(b.device.clears == 1, "snimek: po preteceni se dalsi snimek prehraje cely (seznam se vyprazdni)");
+        check(FailingBackend::clears == 1, "snimek: po preteceni se dalsi snimek prehraje cely (seznam se vyprazdni)");
 
         // chyba hry v draw listu (Stabilita-6), ktera se opakuje kazdy snimek,
         // se za beh nahlasi jednou: krok si pamatuje, co uz prehrani nahlasilo
@@ -618,7 +720,7 @@ namespace DeviceFailuresTest {
         Render::FramePipeline<FailingDevice, BatchGame> pipeline(b.device, resources, game, states, 60.0, 16, 16);
         pipeline.uploadResources();
         pipeline.step(0.0);
-        check(b.device.batches == std::vector<uint32_t>{ BatchGame::kDraws } && b.device.drawnMeshes == int(BatchGame::kDraws),
+        check(FailingBackend::batches == std::vector<uint32_t>{ BatchGame::kDraws } && FailingBackend::drawnMeshes == int(BatchGame::kDraws),
             "snimek: souvisly usek pres cely draw list jde zarizeni jednou davkou");
 
         // staticka sada je jeden command, davka z ni ale muze byt vetsi nez cely draw list
@@ -631,7 +733,7 @@ namespace DeviceFailuresTest {
         Render::FramePipeline<FailingDevice, StaticSetGame> setPipeline(s.device, baked, setGame, setStates, 60.0, 16, 16);
         setPipeline.uploadResources();
         setPipeline.step(0.0);
-        check(s.device.batches == std::vector<uint32_t>{ StaticSetGame::kObjects },
+        check(FailingBackend::batches == std::vector<uint32_t>{ StaticSetGame::kObjects },
             "snimek: staticka sada jde zarizeni jednou davkou, i kdyz je draw list mensi");
     }
 
@@ -738,6 +840,8 @@ namespace GLibppTests {
         DeviceFailuresTest::testResize();
         section("Selhani zarizeni: kresleni za behu");
         DeviceFailuresTest::testDraw();
+        section("Kontrakt backendu (Engine-11)");
+        DeviceFailuresTest::testBackendContract();
         section("Selhani zarizeni: FramePipeline");
         DeviceFailuresTest::testFramePipeline();
         section("Plny draw list (chovani z Release)");

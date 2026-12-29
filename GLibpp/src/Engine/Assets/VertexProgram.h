@@ -17,7 +17,7 @@ namespace GLibpp::Assets {
     // Popis vertex shaderu pro ty, kdo jeho typ neznaji: material, draw list a
     // zarizeni. Vznika prekladem, jeden na shader (kVertexProgram nize); jeho
     // adresa je zaroven identita shaderu. Klic davky ho porovnava, zarizeni si
-    // k nemu pri startu pripravi svou verzi (DeviceBase::vertexShaderRegister).
+    // k nemu pri startu pripravi svou verzi (RenderDevice::vertexShaderRegister).
     struct VertexProgram {
         const char* name;
         const char* glsl;   // nullptr = shader verzi pro OpenGL nema

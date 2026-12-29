@@ -17,7 +17,7 @@
 #include <string>
 #include <vector>
 
-#include "DeviceBase.h"
+#include "RenderDevice.h"
 #include "DeviceTargetBase.h"
 #include "DeviceDIB.h"
 #include "Renderer.h"
@@ -43,29 +43,24 @@ namespace RendererTest {
     // co se delo, v poradi: "ukaz <cislo> <sirka>", "ukaz nic", "rozmer <sirka>"
     std::vector<std::string> events;
 
-    class LateDevice;
-
-    class LateTarget : public Render::DeviceTargetBase<LateDevice> {
+    class LateTarget : public Render::DeviceTargetBase {
     public:
         explicit LateTarget(const RenderTargetDescriptor& d) : DeviceTargetBase(d) {}
     };
 
-    class LateDevice : public Render::DeviceBase<LateDevice, LateTarget> {
-        template<typename D, typename T>
-        friend class Render::DeviceBase;
-
-        TargetRegistry targets;
+    class LateBackend : public Render::BackendDefaults {
+        Render::TargetRegistry<LateTarget> targets;
         uint32_t frames = 0;        // kolik snimku uz skoncilo
         uint32_t number[2] = {};    // "pixely" obrazu: cislo snimku
         PresentImage held;          // uzavreny, jeste nevydany snimek
 
     public:
+        using Target = LateTarget;
         static constexpr const char* kBackendName = "LATE";
 
-    private:
-        TargetHandle targetCreateImpl(const RenderTargetDescriptor& d) { return targets.add(d); }
+        TargetHandle targetCreate(const RenderTargetDescriptor& d) { return targets.add(d); }
 
-        TargetHandle targetResizeImpl(TargetHandle h, uint32_t width, uint32_t height)
+        TargetHandle targetResize(TargetHandle h, uint32_t width, uint32_t height)
         {
             RenderTargetDescriptor d = targets.get(h).descriptor;
             d.width = width;
@@ -78,14 +73,15 @@ namespace RendererTest {
             return h;
         }
 
-        Target& targetGetImpl(TargetHandle h) { return targets.get(h); }
-        bool targetIsValidImpl(TargetHandle h) const noexcept { return targets.isValid(h); }
-        void drawMeshImpl(const Context&, Assets::MeshHandle, const Mtx4&, const Core::Color&, bool) {}
-        void drawAxisImpl(const Context&, const Mtx4&) {}
-        void clearImpl(const Context&) noexcept {}
-        Context createContextImpl() noexcept { return Context{}; }
+        Target& targetGet(TargetHandle h) { return targets.get(h); }
+        bool targetIsValid(TargetHandle h) const noexcept { return targets.isValid(h); }
+        void drawMesh(const Context&, Assets::MeshHandle, const Mtx4&, const Core::Color&, bool) {}
+        void drawMeshBatch(const Context&, Assets::MeshHandle, const Render::MeshDrawItem*, uint32_t, bool) {}
+        void drawAxis(const Context&, const Mtx4&) {}
+        void clear(const Context&) noexcept {}
+        Context createContext() noexcept { return Context{}; }
 
-        PresentImage finishFrameImpl(TargetHandle h) noexcept
+        PresentImage finishFrame(TargetHandle h) noexcept
         {
             const PresentImage previous = held;
             ++frames;
@@ -95,13 +91,14 @@ namespace RendererTest {
             return previous;
         }
 
-        PresentImage pendingFrameImpl() noexcept
+        PresentImage pendingFrame() noexcept
         {
             const PresentImage image = held;
             held = {};
             return image;
         }
     };
+    using LateDevice = Render::RenderDevice<LateBackend>;
 
     struct EmptyState {
         int value = 0;

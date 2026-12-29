@@ -1,9 +1,9 @@
 ﻿#pragma once
 
-// CUDA backend - CRTP protejsek DeviceDIB. Rasterizace bezi na GPU pres kernely
+// CUDA backend - protejsek DeviceDIB. Rasterizace bezi na GPU pres kernely
 // v RasterizerCUDA.cu (fasada RasterizerCUDA.h), konec snimku je D2H readback
 // do jednoho ze dvou pinned zrcadel; k zobrazeni se vyda predchozi snimek
-// (soubeh CPU a GPU, obraz o snimek zpozdeny - finishFrameImpl). Vsechno kresleni
+// (soubeh CPU a GPU, obraz o snimek zpozdeny - finishFrame). Vsechno kresleni
 // jede na jednom non-blocking streamu -> poradi kernelu = poradi draw commandu.
 //
 // Vlaknovy kontrakt (zrcadli DIB): zarizeni patri jednomu vlaknu - vznik, vsechny
@@ -11,14 +11,14 @@
 // driv vznikalo a zanikalo na hlavnim). CUDA runtime primary context je per-proces.
 //
 // Chybova politika: ctor hazi (fail fast pri startu - chytne try/catch v main.cpp);
-// za behu chyba launch/memcpy nastavi deviceBroken a vsechny ...Impl se tise
+// za behu chyba launch/memcpy nastavi deviceBroken a vsechny metody se tise
 // preskakuji (okno zamrzne na poslednim dobrem framu, ESC funguje dal).
 
 #include "Color.h"
-#include "DeviceBase.h"
 #include "DeviceTargetCUDA.h"
 #include "Log.h"
 #include "RegistryCUDA.h"
+#include "RenderDevice.h"
 #include "RasterizerCUDA.h"
 #include "RipMap.h"   // host buildRipMap - urovne se stavi na CPU a nahravaji
 #include "CudaUtil.h"
@@ -32,33 +32,27 @@
 
 namespace GLibpp::Render {
 
-    // forward - kvuli pouziti friend
-    template<typename D, typename T> class DeviceBase;
-
-    class DeviceCUDA;
-    class DeviceTargetCUDA;
-
-    namespace internal {
-        using DeviceCUDABase = DeviceBase<DeviceCUDA, DeviceTargetCUDA>;
-    };
-
-    class DeviceCUDA : public internal::DeviceCUDABase
+    class BackendCUDA : public BackendDefaults
     {
-        template<typename D, typename T>
-        friend class DeviceBase;   // Base ma pristup do private ...Impl()
+    public:
+
+        using Target = DeviceTargetCUDA;
+
+        // do titulku okna; musi souhlasit s Host::backendName
+        static constexpr const char* kBackendName = "CUDA";
+
+        // nahravac streamovanych textur mimo render vlakno (TextureUpload.h)
+        using TextureUploader = TextureUploaderCUDA;
 
     private:
 
-        using Self = DeviceCUDA;
-        using Base = internal::DeviceCUDABase;
-
-        RegistryCUDA<Self> registry;
+        RegistryCUDA registry;
 
         // jeden stream pro vsechnu praci backendu - same-stream launche bezi
         // v poradi vydani, coz samo o sobe zachovava poradi draw commandu
         cudaStream_t stream = nullptr;
 
-        // sticky chybovy stav - true => vsechny ...Impl jsou tiche no-opy
+        // sticky chybovy stav - true => vsechny metody jsou tiche no-opy
         bool deviceBroken = false;
 
         // per-draw scratch na GPU (vystup vertex transformu) - roste, nezmensuje se
@@ -80,6 +74,7 @@ namespace GLibpp::Render {
         unsigned long long* hTriDrawn = nullptr;
         FrameStats frameStats;
         bool missingKernelReported = false;
+        bool frameStatsOn = false;
         // jediny nulovy offset na GPU - protejsek kSingleLevelOffset z DIB
         // (dynamicke textury bez urovni: sampler jede na urovni 0 bez vetveni)
         uint32_t* dSingleLevelOffset = nullptr;
@@ -98,7 +93,7 @@ namespace GLibpp::Render {
         // nahrani meshe, statistika, present) nebo pamet uvolnuje, nejdriv
         // vola flushDraws(). Uvolnovani assetu za behu (streamovane textury) je
         // po flushDraws() a razene streamem (cudaFreeAsync) - predchozi snimek
-        // muze na GPU jeste bezet (soubeh v finishFrameImpl).
+        // muze na GPU jeste bezet (soubeh v finishFrame).
         //
         // Do davky jde jen vypln s hloubkou (o viditelnosti rozhoduje hloubka,
         // poradi radku je jedno). Vykresleni bez hloubky a obrys zavisi na
@@ -112,7 +107,7 @@ namespace GLibpp::Render {
         // Obe pole areny se alokuji JEDNOU v konstruktoru: rust za behu by
         // znamenal cudaFree pod bezicimi kernely. Pinned strana se nesmi
         // prepsat, dokud jeji kopie nedobehla. Snimky se stridaji po polovinach
-        // areny: snimek N pise do jedne, a finishFrameImpl snimku N pocka na konec
+        // areny: snimek N pise do jedne, a finishFrame snimku N pocka na konec
         // snimku N-1 (jeho udalost), takze polovina, kterou pak dostane snimek
         // N+1, uz je volna - CPU pripravuje dalsi snimek, zatimco GPU kresli
         // tento. Pri preteceni poloviny v jednom snimku se fence vynuti
@@ -181,152 +176,6 @@ namespace GLibpp::Render {
         // stejna konvence jako DIB: NDC z v [-1,1] (GL), far = +1, mensi vyhrava
         static constexpr float kDepthFar = 1.0f;
 
-    public:
-
-        // jmeno backendu do titulku okna - jediny zpusob, jak z beziciho
-        // programu poznat, ktery backend opravdu bezi (volba pri startu,
-        // Host::runWithBackend; musi souhlasit s Host::backendName)
-        static constexpr const char* kBackendName = "CUDA";
-
-        // nahravac streamovanych textur mimo render vlakno (TextureUpload.h)
-        using TextureUploader = TextureUploaderCUDA;
-
-
-        DeviceCUDA()
-        {
-            // fail fast pri startu: bez zarizeni/driveru nema CUDA backend smysl
-            if (cudaSetDevice(0) != cudaSuccess)
-                throw std::runtime_error("DeviceCUDA: cudaSetDevice(0) selhalo - chybi CUDA zarizeni nebo driver");
-            // vynuti inicializaci primary contextu hned pri vzniku zarizeni
-            if (cudaFree(nullptr) != cudaSuccess)
-                throw std::runtime_error("DeviceCUDA: inicializace CUDA runtime selhala");
-            if (cudaStreamCreateWithFlags(&stream, cudaStreamNonBlocking) != cudaSuccess)
-                throw std::runtime_error("DeviceCUDA: cudaStreamCreateWithFlags selhalo");
-
-            // Pamet uvolnena do poolu (cudaFreeAsync: pracovni buffery, streamovane
-            // textury) v nem zustane az do poloviny pameti GPU. Vychozi pool ji vraci
-            // systemu pri kazde synchronizaci - a tu dela kazdy snimek - a dalsi
-            // alokace by ji uprostred snimku zadala znovu (Chyba-28). Strop necha
-            // misto pro cudaMalloc mimo pool (targety okna, staticke assety).
-            // Kdyz to nejde nastavit, jede se dal s vychozim chovanim.
-            cudaMemPool_t pool = nullptr;
-            size_t freeBytes = 0, totalBytes = 0;
-            if (cudaMemGetInfo(&freeBytes, &totalBytes) == cudaSuccess
-                && cudaDeviceGetDefaultMemPool(&pool, 0) == cudaSuccess) {
-                uint64_t threshold = uint64_t(totalBytes) / 2;
-                (void)cudaMemPoolSetAttribute(pool, cudaMemPoolAttrReleaseThreshold, &threshold);
-            }
-
-            // jediny nulovy offset pro dynamicke textury (viz dSingleLevelOffset)
-            void* p = nullptr;
-            if (cudaMalloc(&p, sizeof(uint32_t)) == cudaSuccess) {
-                dSingleLevelOffset = static_cast<uint32_t*>(p);
-                const uint32_t zero = 0;
-                cudaMemcpy(dSingleLevelOffset, &zero, sizeof(uint32_t), cudaMemcpyHostToDevice);
-            }
-
-            void* lc = nullptr;
-            if (cudaMalloc(&lc, 2 * sizeof(uint32_t)) != cudaSuccess)   // hlavni + zalozni seznam
-                throw std::runtime_error("DeviceCUDA: alokace pocitadla velkych trojuhelniku selhala");
-            dLargeCount = static_cast<uint32_t*>(lc);
-
-            void* td = nullptr;
-            // nulovani na pracovnim streamu (non-blocking stream se s legacy
-            // default streamem nesynchronizuje) a pockat na nej
-            if (cudaMalloc(&td, sizeof(unsigned long long)) != cudaSuccess
-                || cudaMemsetAsync(td, 0, sizeof(unsigned long long), stream) != cudaSuccess
-                || cudaStreamSynchronize(stream) != cudaSuccess)
-                throw std::runtime_error("DeviceCUDA: alokace pocitadla statistiky trojuhelniku selhala");
-            dTriDrawn = static_cast<unsigned long long*>(td);
-            void* th = nullptr;
-            if (cudaMallocHost(&th, 2 * sizeof(unsigned long long)) != cudaSuccess)
-                throw std::runtime_error("DeviceCUDA: alokace pinned pocitadla statistiky selhala");
-            hTriDrawn = static_cast<unsigned long long*>(th);   // [2]: po snimcich jako h_present
-            hTriDrawn[0] = hTriDrawn[1] = 0;
-
-            for (cudaEvent_t& e : frameDone)
-                if (cudaEventCreateWithFlags(&e, cudaEventDisableTiming) != cudaSuccess)
-                    throw std::runtime_error("DeviceCUDA: vytvoreni udalosti konce snimku selhalo");
-
-            // arena tabulky vykresleni - pevna velikost, alokace jen tady
-            void* de = nullptr;
-            if (cudaMalloc(&de, size_t(kEntryArenaSlots) * sizeof(DrawEntryCUDA)) != cudaSuccess)
-                throw std::runtime_error("DeviceCUDA: alokace device tabulky vykresleni selhala");
-            dEntries = static_cast<DrawEntryCUDA*>(de);
-
-            void* he = nullptr;
-            if (cudaMallocHost(&he, size_t(kEntryArenaSlots) * sizeof(DrawEntryCUDA)) != cudaSuccess)
-                throw std::runtime_error("DeviceCUDA: alokace pinned tabulky vykresleni selhala");
-            hEntries = static_cast<DrawEntryCUDA*>(he);
-        }
-
-        ~DeviceCUDA()
-        {
-            // bezi na render vlakne po skonceni vykreslovaci smycky; pred uvolnenim
-            // bufferu (dtory targetu v registry) musi byt stream idle
-            if (stream) {
-                cudaStreamSynchronize(stream);
-                cudaStreamDestroy(stream);
-            }
-            registry.textureRefs.forEach([](auto& ref) {
-                if (ref.dRipTexels) cudaFree(ref.dRipTexels);
-                if (ref.dRipOffsets) cudaFree(ref.dRipOffsets);
-            });
-            if (dSingleLevelOffset) cudaFree(dSingleLevelOffset);
-            if (dLargeCount) cudaFree(dLargeCount);
-            if (dTriDrawn) cudaFree(dTriDrawn);
-            if (hTriDrawn) cudaFreeHost(hTriDrawn);
-            for (cudaEvent_t e : frameDone) if (e) cudaEventDestroy(e);
-            if (dEntries) cudaFree(dEntries);
-            if (hEntries) cudaFreeHost(hEntries);
-            // zadny cudaDeviceReset - primary context uvolni proces pri exitu
-        }
-
-        DeviceCUDA(const DeviceCUDA&) = delete;
-        DeviceCUDA& operator=(const DeviceCUDA&) = delete;
-
-    private:
-
-        // Bez noexcept: konstruktor targetu hazi pri neplatnem rozmeru a registr
-        // pri nedostatku pameti. Pri startu vyjimka projde ven, za behu ji
-        // chyti DeviceBase::targetResize (nebo captureTargetResize). Nepovedena alokace na GPU vyjimku
-        // nehazi, target se jen oznaci jako rozbity (backlog Chyba-14).
-        TargetHandle targetCreateImpl(const RenderTargetDescriptor& descriptor)
-        {
-            return registry.targets.add(descriptor);
-        }
-
-        TargetHandle targetResizeImpl(TargetHandle target_h, uint32_t width, uint32_t height)
-        {
-            flushDraws();   // radky davky muzou mirit do targetu, ktery se rusi
-            if (!registry.targets.isValid(target_h)) return TARGET_INVALID;
-            if (width == 0 || height == 0) return TARGET_INVALID;
-
-            // stary buffer muze byt jeste v letu (in-flight kernely/kopie) -
-            // pred destrukci targetu (reset) musi byt stream idle
-            cudaStreamSynchronize(stream);
-            // Zrcadlo s obrazem predchoziho snimku zanikne; kdo ho chce jeste
-            // ukazat, vyzvedne si ho predem (pendingFrame).
-            if (pendingPresent.target == target_h) pendingPresent.valid = false;
-
-            auto descriptor = registry.targets.get(target_h).descriptor;
-            descriptor.width = width;
-            descriptor.height = height;
-            registry.targets.reset(target_h, descriptor);
-            return target_h;
-        }
-
-        Target& targetGetImpl(TargetHandle targetHandle)
-        {
-            if (!registry.targets.isValid(targetHandle)) throw std::runtime_error("Invalid TargetHandle: " + std::to_string(targetHandle.index) + ", " + std::to_string(targetHandle.generation));
-            return registry.targets.get(targetHandle);
-        }
-
-        bool targetIsValidImpl(TargetHandle targetHandle) const noexcept
-        {
-            return registry.targets.isValid(targetHandle);
-        }
-
         // flush host stagingu do device big arrays - vola se lazy pri prvnim
         // draw po registraci/updatu; jeden souvisly H2D memcpy na pole
         bool meshesFlush() noexcept
@@ -363,15 +212,6 @@ namespace GLibpp::Render {
             if (!ok) { deviceBroken = true; return false; }
             registry.meshesDirty = false;
             return true;
-        }
-
-        // Jediny draw je davka o jedne instanci -> JEDNA cesta kodu. Cely
-        // resolve (mesh range, validace targetu, meshesFlush, scratch, depth
-        // compat check, bind textury) tim existuje jednou misto N-krat.
-        void drawMeshImpl(const Context& ctx, Assets::MeshHandle h, const Mtx4& transform, const Core::Color& color, bool wiredFlag) noexcept
-        {
-            const MeshDrawItem item{ transform, color };
-            drawMeshBatchImpl(ctx, h, &item, 1u, wiredFlag);
         }
 
         // rezervace jednoho radku areny tabulky; kInvalidSlot pri chybe.
@@ -458,10 +298,170 @@ namespace GLibpp::Render {
             return true;
         }
 
+        // orizne homogenni usecku AB rovinou v clip space (uvnitr = dot >= 0);
+        // stejna logika jako GeometryPipelineDIB::clipSegmentWithPlane
+        static bool clipSegmentWithPlane(Vec4& A, Vec4& B, const Vec4& plane) noexcept
+        {
+            const float ra = plane.x * A.x + plane.y * A.y + plane.z * A.z + plane.w * A.w;
+            const float rb = plane.x * B.x + plane.y * B.y + plane.z * B.z + plane.w * B.w;
+
+            if (ra < 0.0f && rb < 0.0f) return false;
+            if (ra >= 0.0f && rb >= 0.0f) return true;
+
+            const float t = ra / (ra - rb);
+            const Vec4 P = A + (B - A) * t;
+            if (ra < 0.0f) A = P; else B = P;
+            return true;
+        }
+
+    public:
+
+        BackendCUDA()
+        {
+            // fail fast pri startu: bez zarizeni/driveru nema CUDA backend smysl
+            if (cudaSetDevice(0) != cudaSuccess)
+                throw std::runtime_error("DeviceCUDA: cudaSetDevice(0) selhalo - chybi CUDA zarizeni nebo driver");
+            // vynuti inicializaci primary contextu hned pri vzniku zarizeni
+            if (cudaFree(nullptr) != cudaSuccess)
+                throw std::runtime_error("DeviceCUDA: inicializace CUDA runtime selhala");
+            if (cudaStreamCreateWithFlags(&stream, cudaStreamNonBlocking) != cudaSuccess)
+                throw std::runtime_error("DeviceCUDA: cudaStreamCreateWithFlags selhalo");
+
+            // Pamet uvolnena do poolu (cudaFreeAsync: pracovni buffery, streamovane
+            // textury) v nem zustane az do poloviny pameti GPU. Vychozi pool ji vraci
+            // systemu pri kazde synchronizaci - a tu dela kazdy snimek - a dalsi
+            // alokace by ji uprostred snimku zadala znovu (Chyba-28). Strop necha
+            // misto pro cudaMalloc mimo pool (targety okna, staticke assety).
+            // Kdyz to nejde nastavit, jede se dal s vychozim chovanim.
+            cudaMemPool_t pool = nullptr;
+            size_t freeBytes = 0, totalBytes = 0;
+            if (cudaMemGetInfo(&freeBytes, &totalBytes) == cudaSuccess
+                && cudaDeviceGetDefaultMemPool(&pool, 0) == cudaSuccess) {
+                uint64_t threshold = uint64_t(totalBytes) / 2;
+                (void)cudaMemPoolSetAttribute(pool, cudaMemPoolAttrReleaseThreshold, &threshold);
+            }
+
+            // jediny nulovy offset pro dynamicke textury (viz dSingleLevelOffset)
+            void* p = nullptr;
+            if (cudaMalloc(&p, sizeof(uint32_t)) == cudaSuccess) {
+                dSingleLevelOffset = static_cast<uint32_t*>(p);
+                const uint32_t zero = 0;
+                cudaMemcpy(dSingleLevelOffset, &zero, sizeof(uint32_t), cudaMemcpyHostToDevice);
+            }
+
+            void* lc = nullptr;
+            if (cudaMalloc(&lc, 2 * sizeof(uint32_t)) != cudaSuccess)   // hlavni + zalozni seznam
+                throw std::runtime_error("DeviceCUDA: alokace pocitadla velkych trojuhelniku selhala");
+            dLargeCount = static_cast<uint32_t*>(lc);
+
+            void* td = nullptr;
+            // nulovani na pracovnim streamu (non-blocking stream se s legacy
+            // default streamem nesynchronizuje) a pockat na nej
+            if (cudaMalloc(&td, sizeof(unsigned long long)) != cudaSuccess
+                || cudaMemsetAsync(td, 0, sizeof(unsigned long long), stream) != cudaSuccess
+                || cudaStreamSynchronize(stream) != cudaSuccess)
+                throw std::runtime_error("DeviceCUDA: alokace pocitadla statistiky trojuhelniku selhala");
+            dTriDrawn = static_cast<unsigned long long*>(td);
+            void* th = nullptr;
+            if (cudaMallocHost(&th, 2 * sizeof(unsigned long long)) != cudaSuccess)
+                throw std::runtime_error("DeviceCUDA: alokace pinned pocitadla statistiky selhala");
+            hTriDrawn = static_cast<unsigned long long*>(th);   // [2]: po snimcich jako h_present
+            hTriDrawn[0] = hTriDrawn[1] = 0;
+
+            for (cudaEvent_t& e : frameDone)
+                if (cudaEventCreateWithFlags(&e, cudaEventDisableTiming) != cudaSuccess)
+                    throw std::runtime_error("DeviceCUDA: vytvoreni udalosti konce snimku selhalo");
+
+            // arena tabulky vykresleni - pevna velikost, alokace jen tady
+            void* de = nullptr;
+            if (cudaMalloc(&de, size_t(kEntryArenaSlots) * sizeof(DrawEntryCUDA)) != cudaSuccess)
+                throw std::runtime_error("DeviceCUDA: alokace device tabulky vykresleni selhala");
+            dEntries = static_cast<DrawEntryCUDA*>(de);
+
+            void* he = nullptr;
+            if (cudaMallocHost(&he, size_t(kEntryArenaSlots) * sizeof(DrawEntryCUDA)) != cudaSuccess)
+                throw std::runtime_error("DeviceCUDA: alokace pinned tabulky vykresleni selhala");
+            hEntries = static_cast<DrawEntryCUDA*>(he);
+        }
+
+        ~BackendCUDA()
+        {
+            // bezi na render vlakne po skonceni vykreslovaci smycky; pred uvolnenim
+            // bufferu (dtory targetu v registry) musi byt stream idle
+            if (stream) {
+                cudaStreamSynchronize(stream);
+                cudaStreamDestroy(stream);
+            }
+            registry.textureRefs.forEach([](auto& ref) {
+                if (ref.dRipTexels) cudaFree(ref.dRipTexels);
+                if (ref.dRipOffsets) cudaFree(ref.dRipOffsets);
+            });
+            if (dSingleLevelOffset) cudaFree(dSingleLevelOffset);
+            if (dLargeCount) cudaFree(dLargeCount);
+            if (dTriDrawn) cudaFree(dTriDrawn);
+            if (hTriDrawn) cudaFreeHost(hTriDrawn);
+            for (cudaEvent_t e : frameDone) if (e) cudaEventDestroy(e);
+            if (dEntries) cudaFree(dEntries);
+            if (hEntries) cudaFreeHost(hEntries);
+            // zadny cudaDeviceReset - primary context uvolni proces pri exitu
+        }
+
+        BackendCUDA(const BackendCUDA&) = delete;
+        BackendCUDA& operator=(const BackendCUDA&) = delete;
+
+        // Bez noexcept: konstruktor targetu hazi pri neplatnem rozmeru a registr
+        // pri nedostatku pameti. Pri startu vyjimka projde ven, za behu ji
+        // chyti RenderDevice::targetResize (nebo captureTargetResize). Nepovedena alokace na GPU vyjimku
+        // nehazi, target se jen oznaci jako rozbity (backlog Chyba-14).
+        TargetHandle targetCreate(const RenderTargetDescriptor& descriptor)
+        {
+            return registry.targets.add(descriptor);
+        }
+
+        TargetHandle targetResize(TargetHandle target_h, uint32_t width, uint32_t height)
+        {
+            flushDraws();   // radky davky muzou mirit do targetu, ktery se rusi
+            if (!registry.targets.isValid(target_h)) return TARGET_INVALID;
+            if (width == 0 || height == 0) return TARGET_INVALID;
+
+            // stary buffer muze byt jeste v letu (in-flight kernely/kopie) -
+            // pred destrukci targetu (reset) musi byt stream idle
+            cudaStreamSynchronize(stream);
+            // Zrcadlo s obrazem predchoziho snimku zanikne; kdo ho chce jeste
+            // ukazat, vyzvedne si ho predem (pendingFrame).
+            if (pendingPresent.target == target_h) pendingPresent.valid = false;
+
+            auto descriptor = registry.targets.get(target_h).descriptor;
+            descriptor.width = width;
+            descriptor.height = height;
+            registry.targets.reset(target_h, descriptor);
+            return target_h;
+        }
+
+        Target& targetGet(TargetHandle targetHandle)
+        {
+            if (!registry.targets.isValid(targetHandle)) throw std::runtime_error("Invalid TargetHandle: " + std::to_string(targetHandle.index) + ", " + std::to_string(targetHandle.generation));
+            return registry.targets.get(targetHandle);
+        }
+
+        bool targetIsValid(TargetHandle targetHandle) const noexcept
+        {
+            return registry.targets.isValid(targetHandle);
+        }
+
+        // Jediny draw je davka o jedne instanci -> JEDNA cesta kodu. Cely
+        // resolve (mesh range, validace targetu, meshesFlush, scratch, depth
+        // compat check, bind textury) tim existuje jednou misto N-krat.
+        void drawMesh(const Context& ctx, Assets::MeshHandle h, const Mtx4& transform, const Core::Color& color, bool wiredFlag) noexcept
+        {
+            const MeshDrawItem item{ transform, color };
+            drawMeshBatch(ctx, h, &item, 1u, wiredFlag);
+        }
+
         // Davkove kresleni z vlastni residency: kazda instance je radek
         // tabulky. Neodesila se hned - viz "tabulka vykresleni" u clenu;
         // odejde s davkou, az se zmeni klic davky nebo prijde jina operace.
-        void drawMeshBatchImpl(const Context& ctx, Assets::MeshHandle h,
+        void drawMeshBatch(const Context& ctx, Assets::MeshHandle h,
                                const MeshDrawItem* items, uint32_t count, bool wiredFlag) noexcept
         {
             if (deviceBroken || !items || count == 0) return;
@@ -617,25 +617,9 @@ namespace GLibpp::Render {
             if (!mergeable) flushDraws();
         }
 
-        // orizne homogenni usecku AB rovinou v clip space (uvnitr = dot >= 0);
-        // stejna logika jako GeometryPipelineDIB::clipSegmentWithPlane
-        static bool clipSegmentWithPlane(Vec4& A, Vec4& B, const Vec4& plane) noexcept
-        {
-            const float ra = plane.x * A.x + plane.y * A.y + plane.z * A.z + plane.w * A.w;
-            const float rb = plane.x * B.x + plane.y * B.y + plane.z * B.z + plane.w * B.w;
-
-            if (ra < 0.0f && rb < 0.0f) return false;
-            if (ra >= 0.0f && rb >= 0.0f) return true;
-
-            const float t = ra / (ra - rb);
-            const Vec4 P = A + (B - A) * t;
-            if (ra < 0.0f) A = P; else B = P;
-            return true;
-        }
-
         // osy: host dela MVP + clip v clip space + viewport (stejne jako DIB),
         // kernel jen Bresenham; cary hloubku ignoruji (debug overlay)
-        void drawAxisImpl(const Context& ctx, const Mtx4& transform)
+        void drawAxis(const Context& ctx, const Mtx4& transform)
         {
             if (!flushDraws()) return;   // osy se kresli az po tom, co bylo pred nimi
             if (!registry.targets.isValid(ctx.framebufferHandle)) return;
@@ -706,7 +690,7 @@ namespace GLibpp::Render {
             cudaLaunchLines(stream, lines);
         }
 
-        void clearImpl(const Context& ctx) noexcept
+        void clear(const Context& ctx) noexcept
         {
             if (!flushDraws()) return;
 
@@ -734,7 +718,7 @@ namespace GLibpp::Render {
         // uz davno dobehl. Obraz je tak o jeden snimek zpozdeny. Udalost snimku
         // slouzi zaroven jako fence poloviny areny tabulky vykresleni a sbira
         // chyby asynchronnich launchu.
-        PresentImage finishFrameImpl(TargetHandle targetHandle) noexcept
+        PresentImage finishFrame(TargetHandle targetHandle) noexcept
         {
             if (!flushDraws()) return {};
             if (!registry.targets.isValid(targetHandle)) return {};
@@ -787,7 +771,7 @@ namespace GLibpp::Render {
         }
 
         // uzavreny a jeste nevydany snimek; pocka na jeho dokresleni
-        PresentImage pendingFrameImpl() noexcept
+        PresentImage pendingFrame() noexcept
         {
             if (deviceBroken || !pendingPresent.valid) return {};
             if (!cudaCheck(cudaEventSynchronize(frameDone[presentParity ^ 1u]), "present: konec rozpracovaneho snimku")) { deviceBroken = true; return {}; }
@@ -796,7 +780,7 @@ namespace GLibpp::Render {
             return image;
         }
 
-        FrameStats frameStatsTakeImpl() noexcept
+        FrameStats frameStatsTake() noexcept
         {
             const FrameStats taken = frameStats;
             frameStats = {};
@@ -805,8 +789,9 @@ namespace GLibpp::Render {
 
         // zmena zapnuti: zahodit host cast i to, co uz napocitalo GPU
         // (present pocitadlo cte a nuluje jen se zapnutou statistikou)
-        void frameStatsResetImpl() noexcept
+        void frameStatsEnable(bool on) noexcept
         {
+            frameStatsOn = on;
             flushDraws();   // odeslat, at reset vynuluje i jeji pocitadlo na GPU
             frameStats = FrameStats{};
             statsSubmittedAccum = 0;
@@ -817,7 +802,7 @@ namespace GLibpp::Render {
                 deviceBroken = true;
         }
 
-        Context createContextImpl() noexcept {
+        Context createContext() noexcept {
             Context ctx;
             return ctx;
         }
@@ -825,14 +810,14 @@ namespace GLibpp::Render {
         // upload geometrie do host stagingu (stejny append-only layout jako DIB);
         // na GPU se flushuje lazy pri prvnim drawMesh (viz meshesFlush);
         // pri startu - kdyz dojde pamet, vyjimka projde ven
-        void meshRegisterImpl(Assets::MeshHandle h, const Geometry::MeshData& mesh)
+        void meshRegister(Assets::MeshHandle h, const Geometry::MeshData& mesh)
         {
             registry.meshes.add(h, mesh);
             registry.meshesDirty = true;
         }
 
         // Jen overi, ze kernel shaderu nekdo prelozil a prihlasil.
-        void vertexShaderRegisterImpl(const Assets::VertexProgram& shader)
+        void vertexShaderRegister(const Assets::VertexProgram& shader)
         {
             if (!cudaVertexKernel(shader))
                 throw std::runtime_error(std::string("CUDA: vertex shader '") + shader.name + "' nema kernel (VertexKernelCUDA.h)");
@@ -843,7 +828,7 @@ namespace GLibpp::Render {
         // Aktualizuje se staging (host kopie zustava koherentni) a kdyz uz device
         // pole existuji, kopiruji se jen dotcene range (H2D z pageable pameti je
         // vuci hostu synchronni, staging lze hned dal mutovat)
-        void meshUpdateImpl(Assets::MeshHandle h, const Geometry::MeshData& mesh) noexcept
+        void meshUpdate(Assets::MeshHandle h, const Geometry::MeshData& mesh) noexcept
         {
             if (!flushDraws()) return;   // radky davky ctou dnesni data meshe
             const MeshRange* updated = registry.meshes.update(h, mesh);
@@ -877,14 +862,14 @@ namespace GLibpp::Render {
         // staticke textury dostanou RIP urovne (host buildRipMap + upload),
         // dynamicke ne - po prvnim framu by lhaly (stejne pravidlo jako DIB).
         // Pri startu - kdyz dojde pamet, vyjimka projde ven.
-        void textureRegisterImpl(Assets::TextureHandle h, const Assets::TextureData& texture)
+        void textureRegister(Assets::TextureHandle h, const Assets::TextureData& texture)
         {
             if (deviceBroken) return;
             if (!texture.isValid()) return;
 
             registry.textureRefs.reserve(h);
 
-            TargetHandle t = targetCreateImpl(RenderTargetDescriptor::Texture(texture.width, texture.height));
+            TargetHandle t = targetCreate(RenderTargetDescriptor::Texture(texture.width, texture.height));
             Target& target = registry.targets.get(t);
             if (target.broken || !target.d_pixels) return;
 
@@ -928,16 +913,16 @@ namespace GLibpp::Render {
             }
         }
 
-        // ---- streamovane textury (DeviceBase::textureAttach, Streaming-13) ----
+        // ---- streamovane textury (RenderDevice::textureAttach, Streaming-13) ----
         // Obsah mista nahral nahravac (TextureUploaderCUDA) na pracovnim
         // vlakne; tady se jen prevezmou ukazatele - O(1), bez kopie a bez
         // synchronizace. Vola se jen mezi snimky a az status() rekl Ready
         // (kopie dobehla). Stary obsah se uvolni razene streamem.
-        bool textureAttachImpl(Assets::TextureHandle h, StagedTextureCUDA&& staged)
+        bool textureAttach(Assets::TextureHandle h, StagedTextureCUDA&& staged)
         {
             if (deviceBroken) return false;
             if (!flushDraws()) return false;   // kontrakt odlozeni: pred zmenou residency
-            textureEvictImpl(h);
+            textureEvict(h);
 
             auto& ref = registry.textureRefs.put(h);
             ref = {};
@@ -954,7 +939,7 @@ namespace GLibpp::Render {
 
         // ohlasene streamovane misto: radek tabulky predem, aby zapojeni za
         // behu nealokovalo (Chyba-23)
-        void textureReserveImpl(Assets::TextureHandle h)
+        void textureReserve(Assets::TextureHandle h)
         {
             registry.textureRefs.reserve(h);
         }
@@ -962,9 +947,9 @@ namespace GLibpp::Render {
         // Uvolni obsah mista. Streamovane: cudaFreeAsync na kreslicim streamu -
         // az po vsem, co uz je na nem zarazene (otevrena davka se nejdriv
         // posle), a bez zastaveni zarizeni. retired nepouziva (obsah je na GPU).
-        void textureEvictImpl(Assets::TextureHandle h, PreparedTexture* /*retired*/ = nullptr) noexcept
+        void textureEvict(Assets::TextureHandle h, PreparedTexture* /*retired*/ = nullptr) noexcept
         {
-            if (!textureResidentImpl(h)) return;
+            if (!textureResident(h)) return;
             flushDraws();   // kontrakt odlozeni: zadna davka nesmi mirit do uvolnene pameti
             auto& ref = *registry.textureRefs.find(h);
             if (ref.streamed) {
@@ -980,7 +965,7 @@ namespace GLibpp::Render {
             registry.textureRefs.erase(h);
         }
 
-        bool textureResidentImpl(Assets::TextureHandle h) const noexcept
+        bool textureResident(Assets::TextureHandle h) const noexcept
         {
             const auto* ref = registry.textureRefs.find(h);
             return ref && (ref->streamed || registry.targets.isValid(ref->target));
@@ -988,7 +973,7 @@ namespace GLibpp::Render {
 
         // resolvuje TextureHandle na residency target (protejsek DIB) -
         // umoznuje capture kopie a render-to-texture pres SetFramebuffer
-        TargetHandle textureTargetGetImpl(Assets::TextureHandle h) noexcept
+        TargetHandle textureTargetGet(Assets::TextureHandle h) noexcept
         {
             const auto* ref = registry.textureRefs.find(h);
             return ref ? ref->target : TARGET_INVALID;
@@ -997,7 +982,7 @@ namespace GLibpp::Render {
         // kopie barvy target -> target (konec framu: framebuffer -> capture
         // textura); stejne guardy jako DIB, kopie je D2D na streamu -
         // sampling pristiho framu je stream-ordered, zadny sync neni potreba
-        void targetCopyColorImpl(TargetHandle src_h, TargetHandle dst_h) noexcept
+        void targetCopyColor(TargetHandle src_h, TargetHandle dst_h) noexcept
         {
             if (!flushDraws()) return;   // zachyti se vse nakreslene pred prikazem
             if (!registry.targets.isValid(src_h) || !registry.targets.isValid(dst_h)) return;
@@ -1015,7 +1000,7 @@ namespace GLibpp::Render {
 
         // vizualizace hloubky: float NDC z -> grayscale ARGB kernelem
         // kDepthToGray (stejny vzorec jako convertDepthToGray* v DIB)
-        void targetCopyDepthGrayImpl(TargetHandle src_h, TargetHandle dst_h) noexcept
+        void targetCopyDepthGray(TargetHandle src_h, TargetHandle dst_h) noexcept
         {
             if (!flushDraws()) return;   // zachyti se vse nakreslene pred prikazem
             if (!registry.targets.isValid(src_h) || !registry.targets.isValid(dst_h)) return;
@@ -1030,5 +1015,7 @@ namespace GLibpp::Render {
         }
 
     };
+
+    using DeviceCUDA = RenderDevice<BackendCUDA>;
 
 }

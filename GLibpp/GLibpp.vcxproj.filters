@@ -309,7 +309,10 @@
     <ClInclude Include="src\Engine\Render\Backend\Common\ClipTriangle.h">
       <Filter>Zdrojové soubory\Engine\Render\Backend\Common</Filter>
     </ClInclude>
-    <ClInclude Include="src\Engine\Render\Backend\Common\DeviceBase.h">
+    <ClInclude Include="src\Engine\Render\Backend\Common\RenderBackend.h">
+      <Filter>Zdrojové soubory\Engine\Render\Backend\Common</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Engine\Render\Backend\Common\RenderDevice.h">
       <Filter>Zdrojové soubory\Engine\Render\Backend\Common</Filter>
     </ClInclude>
     <ClInclude Include="src\Engine\Render\MeshDrawItem.h">

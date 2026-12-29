@@ -9,9 +9,7 @@ namespace GLibpp::Render {
     // pamet (pole pixelu, hloubka, buffery na GPU). Target vznika
     // konstruktorem z RenderTargetDescriptor (targetCreate). Pri targetResize ho
     // backend postavi znovu (StableRegistry::reset, CUDA), nebo mu jen zmeni
-    // rozmer (DIB). Parametr Device jen odlisi
-    // typy ruznych backendu. Pouziva ho jen render vlakno (DeviceBase).
-    template<typename Device>
+    // rozmer (DIB). Pouziva ho jen render vlakno.
     class DeviceTargetBase
     {
     public:

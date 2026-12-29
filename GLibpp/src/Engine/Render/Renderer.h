@@ -326,7 +326,7 @@ namespace GLibpp::Render {
 
                 // streamovane textury: obsah mist se meni jen tady, mezi
                 // snimky (predchozi snimek muze na GPU jeste bezet - zarizeni
-                // uvolnuje razene streamem) - kontrakt DeviceBase::textureStream
+                // uvolnuje razene streamem) - kontrakt RenderDevice::textureStream
                 if (control.textureStreamer)
                     control.textureStreamer->applyResults(device, kStreamedUploadsPerFrame);
                 mark(Core::FramePhase::Streaming);
@@ -337,9 +337,9 @@ namespace GLibpp::Render {
                 if (ResizeRequest rq; control.resizeRequest.consume(rq) && pipeline.needsResize(rq.width, rq.height))
                 {
                     // nejvys jednou za snimek, i kdyz se okraj okna tahne;
-                    // selhani nahlasi zarizeni samo (DeviceBase::targetResize).
+                    // selhani nahlasi zarizeni samo (RenderDevice::targetResize).
                     // Rozpracovany snimek by zmena rozmeru zahodila - ukaze se
-                    // jeste ve stare velikosti (DeviceBase::pendingFrame)
+                    // jeste ve stare velikosti (RenderDevice::pendingFrame)
                     presenter.show(device.pendingFrame());
                     if (pipeline.resize(rq.width, rq.height))
                         Core::Log::debug("okno: nova velikost %u x %u", static_cast<unsigned>(rq.width), static_cast<unsigned>(rq.height));

@@ -294,7 +294,7 @@ namespace GLibpp::Render {
 
             TriangleCounts counts;
 
-            // indexy jsou platne: overene pri nahrani (DeviceBase::meshRegister)
+            // indexy jsou platne: overene pri nahrani (RenderDevice::meshRegister)
             for (size_t i = 0; i + 2 < mesh.indexCount; i += 3)
             {
                 uint32_t ia = mesh.indices[i];

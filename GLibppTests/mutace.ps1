@@ -135,7 +135,8 @@ $valueNoise = "GLibpp\src\Math\ValueNoise.h"
 $utf8Path = "GLibpp\src\Engine\Core\Utf8Path.h"
 $commandLine = "GLibpp\src\Platform\Win32\CommandLineWin32.h"
 $fatalError = "GLibpp\src\Platform\Win32\FatalErrorWin32.h"
-$deviceBase = "GLibpp\src\Engine\Render\Backend\Common\DeviceBase.h"
+$renderDevice = "GLibpp\src\Engine\Render\Backend\Common\RenderDevice.h"
+$renderBackend = "GLibpp\src\Engine\Render\Backend\Common\RenderBackend.h"
 $clip = "GLibpp\src\Engine\Render\Backend\Common\ClipTriangle.h"
 $log = "GLibpp\src\Engine\Core\Log.h"
 $logWriter = "GLibpp\src\Engine\Core\LogWriter.h"
@@ -877,9 +878,33 @@ $mutations = @(
         @{ Old = 'if (!wiredFlag || (ocA | ocB | ocC) == 0)'
            New = 'if (true)' }) },
 
-    @{ Name = "statistika: prepnuti nezahodi nevyzvednuta cisla"; File = $deviceBase; Edits = @(
-        @{ Old = '            static_cast<DerivedDevice*>(this)->frameStatsResetImpl();'
+    @{ Name = "statistika: prepnuti nezahodi nevyzvednuta cisla"; File = $renderDevice; Edits = @(
+        @{ Old = '            backend.frameStatsEnable(on);'
            New = '' }) },
+    @{ Name = "backend: statistika se zapina i beze zmeny"; File = $renderDevice; Edits = @(
+        @{ Old = 'if (on == frameStatsOn) return;'
+           New = '' }) },
+    @{ Name = "backend: koncept nechce drawMesh"; File = $renderBackend; Edits = @(
+        @{ Old = '            { b.drawMesh(ctx, mesh, transform, color, flag) } -> std::same_as<void>;'
+           New = '' }) },
+    @{ Name = "backend: koncept dovoli hazejici clear"; File = $renderBackend; Edits = @(
+        @{ Old = '{ b.clear(ctx) } noexcept'
+           New = '{ b.clear(ctx) }' }) },
+    @{ Name = "backend: koncept nehlida textureEvict"; File = $renderBackend; Edits = @(
+        @{ Old = '            { b.textureEvict(texture, retired) } noexcept -> std::same_as<void>;'
+           New = '' }) },
+    @{ Name = "backend: koncept nehlida zapojeni nahrane textury"; File = $renderBackend; Edits = @(
+        @{ Old = '        && UploaderComplete<B>'
+           New = '' }) },
+    @{ Name = "backend: koncept dovoli jmeno za behu"; File = $renderBackend; Edits = @(
+        @{ Old = ' typename std::bool_constant<(B::kBackendName != nullptr)>;'
+           New = '' }) },
+    @{ Name = "backend: zarizeni nahravac backendu neprevezme"; File = $renderDevice; Edits = @(
+        @{ Old = 'class RenderDevice : public internal::UploaderOfBackend<Backend>'
+           New = 'class RenderDevice' }) },
+    @{ Name = "backend: vychozi streamovani predstira uspech"; File = $renderBackend; Edits = @(
+        @{ Old = 'PreparedTexture&&, PreparedTexture*) { return false; }'
+           New = 'PreparedTexture&&, PreparedTexture*) { return true; }' }) },
 
     @{ Name = "backend: vyslovna CUDA bez CUDA tise prejde na DIB"; File = $backendChoice; Edits = @(
         @{ Old = 'return { false, Backend::CUDA, false, "pozadovany backend CUDA nejde spustit: " + cudaMissing };'
@@ -958,9 +983,9 @@ $mutations = @(
         @{ Old = 'std::memcpy(dst->framebuffer, src->framebuffer, src->pixelCount() * sizeof(uint32_t));'
            New = 'std::memcpy(src->framebuffer, dst->framebuffer, src->pixelCount() * sizeof(uint32_t));' }) },
 
-    @{ Name = "zarizeni: davka kresli vsechny instance na miste prvni"; File = $deviceBase; Edits = @(
-        @{ Old = 'ctx, h, items[i].transform, items[i].color, wiredFlag);'
-           New = 'ctx, h, items[0].transform, items[i].color, wiredFlag);' }) },
+    @{ Name = "zarizeni: davka kresli vsechny instance na miste prvni"; File = $renderBackend; Edits = @(
+        @{ Old = 'ctx, h, items[i].transform, items[i].color, wired);'
+           New = 'ctx, h, items[0].transform, items[i].color, wired);' }) },
 
     @{ Name = "mailbox: consume schranku nevyprazdni"; File = $mailbox; Edits = @(
         @{ Old = 'uint64_t bits = slot.exchange(0, std::memory_order_acquire);'
@@ -1382,14 +1407,14 @@ $mutations = @(
         @{ Old = 'return t && !t->isDepth() ? t : nullptr;'
            New = 'return t;' }) },
     @{ Name = "opengl: targety zanikaji az po kontextu"; File = $deviceGl; Edits = @(
-        @{ Old = '        Context context;
+        @{ Old = '        GlContext context;
         GLApi api;
         GeometryPipelineGL geometry;
         TriangleCounterGL counter;
-        typename Base::TargetRegistry targets;'
+        TargetRegistry<DeviceTargetGL> targets;'
            New = '        GLApi api;
-        typename Base::TargetRegistry targets;
-        Context context;
+        TargetRegistry<DeviceTargetGL> targets;
+        GlContext context;
         GeometryPipelineGL geometry;
         TriangleCounterGL counter;' }) },
     @{ Name = "opengl: streamovana textura se odmitne"; File = $deviceGl; Edits = @(
@@ -1649,7 +1674,7 @@ $mutations = @(
         @{ Old = 'if (!depth && isShaderResource()) api.TextureParameteri'
            New = 'if (false) api.TextureParameteri' }) },
     @{ Name = "opengl: streamovany obsah zustane po selhani stary"; File = $deviceGl; Edits = @(
-        @{ Old = '            textureEvictImpl(h, nullptr);
+        @{ Old = '            textureEvict(h, nullptr);
             keepDrawError();'
            New = '            keepDrawError();' }) },
     @{ Name = "opengl: stara chyba shodi streamovani"; File = $deviceGl; Edits = @(
@@ -1695,10 +1720,10 @@ $mutations = @(
             zero();'
            New = '            out.trianglesDrawn = drawn;' }) },
     @{ Name = "opengl: statistika se prepnutim nezahodi"; File = $deviceGl; Edits = @(
-        @{ Old = '{ counter.reset(); }'
-           New = '{}' }) },
+        @{ Old = '            counter.reset();'
+           New = '' }) },
     @{ Name = "opengl: statistika bezi i vypnuta"; File = $deviceGl; Edits = @(
-        @{ Old = 'this->frameStatsOn ? &counter : nullptr'
+        @{ Old = 'frameStatsOn ? &counter : nullptr'
            New = '&counter' }) },
     @{ Name = "opengl: po statistice se kresli jejim programem"; File = $geometryGl; Edits = @(
         @{ Old = '                    counter->count(mesh.indexCount, part);
@@ -3392,13 +3417,13 @@ $mutations = @(
     @{ Name = "zarizeni: meshUpdate prenese i neoverene indexy"; File = $meshResidency; Edits = @(
         @{ Old = 'std::copy(mesh.positions.begin(), mesh.positions.end(), positionData.begin() + range->vertexOffset);'
            New = 'std::copy(mesh.positions.begin(), mesh.positions.end(), positionData.begin() + range->vertexOffset); std::copy(mesh.indices.begin(), mesh.indices.end(), indexData.begin() + range->indexOffset);' }) },
-    @{ Name = "zarizeni: neplatny mesh se nahraje (Registr-1)"; File = $deviceBase; Edits = @(
+    @{ Name = "zarizeni: neplatny mesh se nahraje (Registr-1)"; File = $renderDevice; Edits = @(
         @{ Old = 'if (!mesh.isValid()) [[unlikely]] {'
            New = 'if (false) {' }) },
     @{ Name = "zarizeni: meshUpdate hlida jen vetsi pocet vrcholu"; File = $meshResidency; Edits = @(
         @{ Old = 'if (!range || mesh.positions.size() != range->vertexCount) return nullptr;'
            New = 'if (!range || mesh.positions.size() > range->vertexCount) return nullptr;' }) },
-    @{ Name = "zarizeni: neplatny mesh pri nahrani se nenahlasi"; File = $deviceBase; Edits = @(
+    @{ Name = "zarizeni: neplatny mesh pri nahrani se nenahlasi"; File = $renderDevice; Edits = @(
         @{ Old = 'Core::Log::error("zarizeni: mesh %u/%u ma neplatna data'
            New = 'Core::Log::debug("zarizeni: mesh %u/%u ma neplatna data' }) },
     @{ Name = "zarizeni: meshUpdate nehlida pocet vrcholu"; File = $meshResidency; Edits = @(
@@ -3446,36 +3471,36 @@ $mutations = @(
         @{ Old = 'if (drawList.dropped() > 0 && !overflowReported)'
            New = 'if (drawList.size() >= drawList.capacity() && !overflowReported)' }) },
 
-    # ---- selhani zarizeni (Chyba-3): DeviceBase a FramePipeline ----
-    @{ Name = "selhani: targetCreate vyjimku spolkne"; File = $deviceBase; Edits = @(
-        @{ Old = 'return static_cast<DerivedDevice*>(this)->targetCreateImpl(descriptor);'
-           New = 'try { return static_cast<DerivedDevice*>(this)->targetCreateImpl(descriptor); } catch (...) { return TARGET_INVALID; }' }) },
-    @{ Name = "selhani: targetResize pusti vyjimku ven"; File = $deviceBase; Edits = @(
+    # ---- selhani zarizeni (Chyba-3): RenderDevice a FramePipeline ----
+    @{ Name = "selhani: targetCreate vyjimku spolkne"; File = $renderDevice; Edits = @(
+        @{ Old = 'return backend.targetCreate(descriptor);'
+           New = 'try { return backend.targetCreate(descriptor); } catch (...) { return TARGET_INVALID; }' }) },
+    @{ Name = "selhani: targetResize pusti vyjimku ven"; File = $renderDevice; Edits = @(
         @{ Old = 'catch (const std::exception& e) { reportRuntimeFailure(failing, resizeOperation(operation, width, height).text, e.what()); }'
            New = 'catch (const std::exception&) { throw; }' }) },
-    @{ Name = "selhani: targetResize selhani nenahlasi"; File = $deviceBase; Edits = @(
+    @{ Name = "selhani: targetResize selhani nenahlasi"; File = $renderDevice; Edits = @(
         @{ Old = 'catch (const std::exception& e) { reportRuntimeFailure(failing, resizeOperation(operation, width, height).text, e.what()); }'
            New = 'catch (const std::exception&) {}' }) },
-    @{ Name = "selhani: targetResize pusti jinou nez std vyjimku ven"; File = $deviceBase; Edits = @(
+    @{ Name = "selhani: targetResize pusti jinou nez std vyjimku ven"; File = $renderDevice; Edits = @(
         @{ Old = 'catch (...) { reportRuntimeFailure(failing, resizeOperation(operation, width, height).text, "neznama vyjimka"); }'
            New = '' }) },
-    @{ Name = "selhani: hlaseni o zmene rozmeru bez rozmeru"; File = $deviceBase; Edits = @(
+    @{ Name = "selhani: hlaseni o zmene rozmeru bez rozmeru"; File = $renderDevice; Edits = @(
         @{ Old = '"%s na %u x %u"'
            New = '"%s"' }) },
-    @{ Name = "selhani: drawMesh pusti jinou nez std vyjimku ven"; File = $deviceBase; Edits = @(
+    @{ Name = "selhani: drawMesh pusti jinou nez std vyjimku ven"; File = $renderDevice; Edits = @(
         @{ Old = 'catch (...) { reportRuntimeFailure(drawFailing, "drawMesh", "neznama vyjimka"); }'
            New = '' }) },
-    @{ Name = "selhani: drawMeshBatch pusti jinou nez std vyjimku ven"; File = $deviceBase; Edits = @(
+    @{ Name = "selhani: drawMeshBatch pusti jinou nez std vyjimku ven"; File = $renderDevice; Edits = @(
         @{ Old = 'catch (...) { reportRuntimeFailure(drawFailing, "drawMeshBatch", "neznama vyjimka"); }'
            New = '' }) },
-    @{ Name = "selhani: uspesne drawMesh neukonci radu selhani"; File = $deviceBase; Edits = @(
-        @{ Old = '                static_cast<DerivedDevice*>(this)->drawMeshImpl(ctx, h, transform, color, wiredFlag);
+    @{ Name = "selhani: uspesne drawMesh neukonci radu selhani"; File = $renderDevice; Edits = @(
+        @{ Old = '                backend.drawMesh(ctx, h, transform, color, wiredFlag);
                 if (drawFailing) [[unlikely]] drawFailing = false;   // bezna cesta jen cte, nezapisuje'
-           New = '                static_cast<DerivedDevice*>(this)->drawMeshImpl(ctx, h, transform, color, wiredFlag);' }) },
-    @{ Name = "selhani: uspesna davka neukonci radu selhani"; File = $deviceBase; Edits = @(
-        @{ Old = '                static_cast<DerivedDevice*>(this)->drawMeshBatchImpl(ctx, h, items, count, wiredFlag);
+           New = '                backend.drawMesh(ctx, h, transform, color, wiredFlag);' }) },
+    @{ Name = "selhani: uspesna davka neukonci radu selhani"; File = $renderDevice; Edits = @(
+        @{ Old = '                backend.drawMeshBatch(ctx, h, items, count, wiredFlag);
                 if (drawFailing) [[unlikely]] drawFailing = false;'
-           New = '                static_cast<DerivedDevice*>(this)->drawMeshBatchImpl(ctx, h, items, count, wiredFlag);' }) },
+           New = '                backend.drawMeshBatch(ctx, h, items, count, wiredFlag);' }) },
     @{ Name = "selhani: snimek nevrati povedeny target na rozmer nepovedeneho"; File = $framePipeline; Edits = @(
         @{ Old = 'device.targetResize(colorOk ? framebufferHandle : depthbufferHandle, oldWidth, oldHeight);'
            New = '' }) },
@@ -3485,21 +3510,21 @@ $mutations = @(
     @{ Name = "selhani: snimek pri selhani bere vysku viewportu jen z barevneho targetu"; File = $framePipeline; Edits = @(
         @{ Old = 'color.height < depth.height ? color.height : depth.height);'
            New = 'color.height);' }) },
-    @{ Name = "selhani: uspech zmeny rozmeru neukonci radu selhani"; File = $deviceBase; Edits = @(
+    @{ Name = "selhani: uspech zmeny rozmeru neukonci radu selhani"; File = $renderDevice; Edits = @(
         @{ Old = 'if (result != TARGET_INVALID) failing = false;'
            New = 'if (false) failing = false;' }) },
-    @{ Name = "selhani: rada selhani se hlasi pokazde"; File = $deviceBase; Edits = @(
+    @{ Name = "selhani: rada selhani se hlasi pokazde"; File = $renderDevice; Edits = @(
         @{ Old = '            if (!failing)
                 Core::Log::error('
            New = '            if (true)
                 Core::Log::error(' }) },
-    @{ Name = "selhani: drawMesh pusti vyjimku ven"; File = $deviceBase; Edits = @(
+    @{ Name = "selhani: drawMesh pusti vyjimku ven"; File = $renderDevice; Edits = @(
         @{ Old = 'catch (const std::exception& e) { reportRuntimeFailure(drawFailing, "drawMesh", e.what()); }'
            New = 'catch (const std::exception&) { throw; }' }) },
-    @{ Name = "selhani: drawMeshBatch pusti vyjimku ven"; File = $deviceBase; Edits = @(
+    @{ Name = "selhani: drawMeshBatch pusti vyjimku ven"; File = $renderDevice; Edits = @(
         @{ Old = 'catch (const std::exception& e) { reportRuntimeFailure(drawFailing, "drawMeshBatch", e.what()); }'
            New = 'catch (const std::exception&) { throw; }' }) },
-    @{ Name = "selhani: zachyceni sdili radu hlaseni s oknem"; File = $deviceBase; Edits = @(
+    @{ Name = "selhani: zachyceni sdili radu hlaseni s oknem"; File = $renderDevice; Edits = @(
         @{ Old = 'return resizeReported(captureResizeFailing, "zachyceni: targetResize", target_h, width, height);'
            New = 'return resizeReported(resizeFailing, "zachyceni: targetResize", target_h, width, height);' }) },
     @{ Name = "zachyceni: nepovedena zmena rozmeru se zkousi kazdy snimek"; File = $submit; Edits = @(
@@ -3519,7 +3544,7 @@ $mutations = @(
     @{ Name = "zachyceni: novy zaznam vzdy do prvniho mista"; File = $submit; Edits = @(
         @{ Old = '            if (CaptureFailure* empty = findCaptureFailure(Assets::TEXTURE_HANDLE_INVALID)) return *empty;'
            New = '            return captureFailures[0];' }) },
-    @{ Name = "selhani: kresleni a zmena rozmeru sdileji radu"; File = $deviceBase; Edits = @(
+    @{ Name = "selhani: kresleni a zmena rozmeru sdileji radu"; File = $renderDevice; Edits = @(
         @{ Old = 'reportRuntimeFailure(drawFailing, "drawMesh", e.what());'
            New = 'reportRuntimeFailure(resizeFailing, "drawMesh", e.what());' }) },
     @{ Name = "selhani: snimek si prepise handle navratovou hodnotou"; File = $framePipeline; Edits = @(

@@ -320,7 +320,7 @@ namespace GLibpp::Render {
         // bezi (status Pending), zastavi zpracovani do pristiho volani - na nic
         // se neceka. Selhani (nenacteny soubor, nepovedene nahrani nebo
         // zapojeni) misto vyprazdni a ohlasi logice. Vola se JEN mezi snimky
-        // (na zacatku iterace smycky) - kontrakt DeviceBase::textureStream /
+        // (na zacatku iterace smycky) - kontrakt RenderDevice::textureStream /
         // textureAttach. Zpracovane vysledky i obsah, ktery zarizeni z mist
         // vyndalo, posle zpet pracovnimu vlaknu (a vzbudi ho) - samo na halde
         // nic nealokuje ani neuvolni (Chyba-23). Vrati pocet zapojenych.
@@ -351,7 +351,7 @@ namespace GLibpp::Render {
                             Core::Log::debug("streaming textur: zapojeno %s (misto %u) za %.1f ms", r.path.c_str(), unsigned(r.slot.index), ms);
                         }
                         else {
-                            // zarizeni selhani nahlasilo samo (DeviceBase)
+                            // zarizeni selhani nahlasilo samo (RenderDevice)
                             reportFailure(device, r);
                         }
                     }

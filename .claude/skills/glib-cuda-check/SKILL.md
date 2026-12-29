@@ -1,6 +1,6 @@
 ---
 name: glib-cuda-check
-description: Stand-in compile check of the CUDA build branch on a machine without the CUDA toolkit - compiles the compile-check files of the shared GlibCuda.targets and Auto.vcxproj's conditional CUDA group with DeviceDIB substituted for DeviceCUDA. Use after changing Renderer, FramePipeline, Host::run, DemoGame or the device interface on the laptop, before committing.
+description: Stand-in compile check of the CUDA build branch on a machine without the CUDA toolkit - compiles the compile-check files of the shared GlibCuda.targets and Auto.vcxproj's conditional CUDA group with DeviceDIB substituted for DeviceCUDA, then the real CUDA code (.cu kernels, DeviceCUDA.h) with stub CUDA headers. Use after changing Renderer, FramePipeline, Host::run, DemoGame or the device interface on the laptop, before committing.
 ---
 
 # Náhradní kontrola překladu pro CUDA (GLibpp)
@@ -13,6 +13,8 @@ Skript ty soubory přeloží s `DeviceDIB` dosazeným místo `DeviceCUDA`:
 powershell -NoProfile -ExecutionPolicy Bypass -File .claude\skills\glib-cuda-check\check.ps1
 ```
 
+Potom `nahrada.ps1` přeloží skutečný kód CUDA (`DeviceCUDA.h`, všechny `.cu`, hostitele i hru dema nad `DeviceCUDA`) překladačem `cl` s náhradními hlavičkami ze složky `nahrada/`: klíčová slova `nvcc` se smažou a kernel je obyčejná funkce. Když kód začne používat další funkci CUDA, přidej její deklaraci podle dokumentace do `nahrada/`.
+
 - Soubory si bere z `GlibCuda.targets` a `Auto.vcxproj`, složky s hlavičkami z `Directory.Build.props`, nic se neudržuje ručně.
 - Meziprodukty jdou do `work/cuda-nahrada/`.
 - Návratový kód 0 a `PASS` = všechny soubory se přeložily bez chyb a varování.
@@ -20,6 +22,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .claude\skills\glib-cuda-che
 ## Co to dokazuje a co ne
 
 - **Dokazuje:** šablony enginu a hra dema se přeloží proti rozhraní zařízení (stejnému pro oba backendy).
-- **Nedokazuje:** že se přeloží kód CUDA backendu (`DeviceCUDA.h`, `.cu` soubory) ani že běží. To jde jen na stroji s toolkitem (skill `glib-detect-machine` řekne, na kterém jsi).
+- **Dokazuje:** v kódu CUDA nejsou překlepy, chybějící jména ani špatné typy.
+- **Nedokazuje:** že kód přijme `nvcc` (co smí na GPU, `__shared__`, argumenty `<<<…>>>`) ani že běží a kreslí správně. To jde jen na stroji s toolkitem (skill `glib-detect-machine` řekne, na kterém jsi).
 
-Do zprávy commitu a do backlogu proto piš „přeloženo s DIB jako náhradou", ne „ověřeno s CUDA".
+Do zprávy commitu a do backlogu proto piš „přeloženo s náhradou za CUDA", ne „ověřeno s CUDA".

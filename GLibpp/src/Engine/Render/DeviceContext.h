@@ -21,7 +21,7 @@ namespace GLibpp::Render {
     // commandu, zarizeni z nej cte pri kresleni. Zarizeni nezna - handly
     // targetu jsou spolecny typ vsech backendu (backlog Engine-1).
     //
-    // Obycejna hodnota bez zdroju: vytvari ho DeviceBase::createContext
+    // Obycejna hodnota bez zdroju: vytvari ho RenderDevice::createContext
     // (vychozi stav nize), jeden na snimek, a zije jen na render vlakne.
     // Zadna metoda nehazi ani nic nekontroluje - platnost handlu a shaderu
     // overuje prehravani draw listu driv, nez je sem zapise.

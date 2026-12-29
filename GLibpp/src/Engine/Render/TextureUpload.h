@@ -34,7 +34,7 @@ namespace GLibpp::Render {
     //   bool Device::textureAttach(h, Staged&&)  render vlakno, mezi snimky
     //
     // Zarizeni bez vlastniho nahravace dostane CpuTextureUploader: textura zustane
-    // v RAM a zapojeni ji preda DeviceBase::textureStream (kopie na render
+    // v RAM a zapojeni ji preda RenderDevice::textureStream (kopie na render
     // vlakne, jako pred Streaming-13). Vlastni nahravac ma CUDA
     // (TextureUploaderCUDA); OpenGL by mel sdileny kontext nebo PBO, DirectX 11
     // muze texturu vytvorit primo na pracovnim vlakne.

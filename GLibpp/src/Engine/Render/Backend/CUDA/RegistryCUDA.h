@@ -6,15 +6,16 @@
 // registraci a levnym zmenam jednoho rozsahu (meshUpdate).
 
 #include "CudaUtil.h"
+#include "DeviceTargetCUDA.h"
 #include "HandleMap.h"
 #include "MeshResidency.h"
+#include "RenderBackend.h"
 #include "ResourceHandles.h"
 
 #include <cstdint>
 
 namespace GLibpp::Render {
 
-    template<typename Device>
     struct RegistryCUDA
     {
         // predloha na strane procesoru - plni ji upload walk
@@ -33,7 +34,7 @@ namespace GLibpp::Render {
         // u statickych textur (dynamicke - capture/RTT - sampluji primo
         // target s jedinou urovni)
         struct TextureRef {
-            typename Device::TargetHandle target = Device::TARGET_INVALID;
+            TargetHandle target = TARGET_INVALID;
 
             // packed RIP tabulka na GPU (viz buildRipMap); nullptr u dynamickych
             uint32_t* dRipTexels = nullptr;
@@ -48,7 +49,7 @@ namespace GLibpp::Render {
         };
         Core::HandleMap<TextureRef, Assets::TextureData> textureRefs;
 
-        typename Device::TargetRegistry targets;
+        TargetRegistry<DeviceTargetCUDA> targets;
     };
 
 }

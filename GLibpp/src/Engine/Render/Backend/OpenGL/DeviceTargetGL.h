@@ -22,7 +22,7 @@ namespace GLibpp::Render {
     // kontextem, jehoz tabulka funkci (api) ho musi prezit. Chybu, ktera na
     // kontextu zbyla odjinud, musi volajici vyzvednout predem - jinak by se
     // pricetla tomuhle targetu.
-    class DeviceTargetGL : public DeviceTargetBase<DeviceTargetGL>
+    class DeviceTargetGL : public DeviceTargetBase
     {
         const GLApi& api;
 

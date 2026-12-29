@@ -68,7 +68,8 @@
     <ClInclude Include="src\Engine\Physics\Bicycle\BicycleParams.h" />
     <ClInclude Include="src\Engine\Render\Backend\Common\ClipTriangle.h" />
     <ClInclude Include="src\Engine\Render\DeviceContext.h" />
-    <ClInclude Include="src\Engine\Render\Backend\Common\DeviceBase.h" />
+    <ClInclude Include="src\Engine\Render\Backend\Common\RenderBackend.h" />
+    <ClInclude Include="src\Engine\Render\Backend\Common\RenderDevice.h" />
     <ClInclude Include="src\Engine\Render\MeshDrawItem.h" />
     <ClInclude Include="src\Engine\Render\Backend\Common\DeviceTargetBase.h" />
     <ClInclude Include="src\Engine\Core\HostDevice.h" />

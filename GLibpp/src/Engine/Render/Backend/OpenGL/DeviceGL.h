@@ -1,6 +1,5 @@
 ﻿#pragma once
 
-#include "DeviceBase.h"
 #include "DeviceTargetGL.h"
 #include "GeometryPipelineGL.h"
 #include "GLApi.h"
@@ -8,6 +7,7 @@
 #include "Log.h"
 #include "MeshDrawItem.h"
 #include "MeshGL.h"
+#include "RenderDevice.h"
 #include "TextureGL.h"
 #include "TriangleCounterGL.h"
 
@@ -31,15 +31,11 @@ namespace GLibpp::Render {
     //
     // Streamovane textury nahrava render vlakno mezi snimky (vychozi nahravac).
     //
-    // Context (GLContext) vznika prvni a zanika posledni, na render vlakne;
+    // GlContext (GLContext) vznika prvni a zanika posledni, na render vlakne;
     // backend sam Windows nezna.
-    template <GLContext Context>
-    class DeviceGL : public DeviceBase<DeviceGL<Context>, DeviceTargetGL>
+    template <GLContext GlContext>
+    class BackendGL : public BackendDefaults
     {
-        using Base = DeviceBase<DeviceGL<Context>, DeviceTargetGL>;
-        template<typename D, typename T>
-        friend class DeviceBase;
-
         static constexpr float kDepthFar = 1.0f;   // stejne jako DIB: NDC z, mensi vyhrava
 
     public:
@@ -47,14 +43,11 @@ namespace GLibpp::Render {
         // jmeno do titulku okna (musi souhlasit s Host::backendName)
         static constexpr const char* kBackendName = "OpenGL";
 
-        using typename Base::Target;
-        using typename Base::TargetHandle;
-        using DrawContext = typename Base::Context;
-        using Base::TARGET_INVALID;
+        using Target = DeviceTargetGL;
 
         // Vytvori kontext. Kdyz OpenGL 4.6 na stroji nejde, vyhodi std::runtime_error.
-        DeviceGL()
-            : api(GLApi::load(&Context::proc)), geometry(api), counter(api)
+        BackendGL()
+            : api(GLApi::load(&GlContext::proc)), geometry(api), counter(api)
         {
             api.GetInteger64v(gl::kMaxShaderStorageBlockSize, &maxBufferBytes);
 
@@ -65,17 +58,17 @@ namespace GLibpp::Render {
             Core::Log::info("OpenGL: %s, verze %s", text(gl::kRenderer), text(gl::kVersion));
         }
 
-        DeviceGL(const DeviceGL&) = delete;
-        DeviceGL& operator=(const DeviceGL&) = delete;
+        BackendGL(const BackendGL&) = delete;
+        BackendGL& operator=(const BackendGL&) = delete;
 
     private:
 
         // poradi clenu = poradi vzniku; vse na GPU zanika driv nez kontext
-        Context context;
+        GlContext context;
         GLApi api;
         GeometryPipelineGL geometry;
         TriangleCounterGL counter;
-        typename Base::TargetRegistry targets;
+        TargetRegistry<DeviceTargetGL> targets;
         Core::HandleMap<std::unique_ptr<MeshGL>, Geometry::MeshData> meshes;
 
         // Prave jedno z obojiho: image se jen vzorkuje, do target (dynamicka
@@ -86,6 +79,7 @@ namespace GLibpp::Render {
         };
         Core::HandleMap<Texture, Assets::TextureData> textures;
         int64_t maxBufferBytes = 0;
+        bool frameStatsOn = false;
 
         // chyba kresleni vyzvednuta uprostred snimku; ohlasi ji finishFrame
         uint32_t drawError = gl::kNoError;
@@ -101,35 +95,6 @@ namespace GLibpp::Render {
             if (drawError == gl::kNoError) drawError = error;
         }
 
-        TargetHandle targetCreateImpl(const RenderTargetDescriptor& descriptor)
-        {
-            keepDrawError();
-            return targets.add(api, descriptor);
-        }
-
-        // novy target vznikne driv, nez stary zanikne; vyjimka necha stary byt
-        TargetHandle targetResizeImpl(TargetHandle h, uint32_t width, uint32_t height)
-        {
-            if (!targets.isValid(h) || width == 0 || height == 0) return TARGET_INVALID;
-            RenderTargetDescriptor descriptor = targets.get(h).descriptor;
-            descriptor.width = width;
-            descriptor.height = height;
-            keepDrawError();
-            targets.reset(h, api, descriptor);
-            geometry.forgetTargets();
-            return h;
-        }
-
-        Target& targetGetImpl(TargetHandle h)
-        {
-            if (!targets.isValid(h)) throw std::runtime_error("Invalid TargetHandle: " + std::to_string(h.index) + ", " + std::to_string(h.generation));
-            return targets.get(h);
-        }
-
-        bool targetIsValidImpl(TargetHandle h) const noexcept { return targets.isValid(h); }
-
-        DrawContext createContextImpl() noexcept { return DrawContext{}; }
-
         Target* colorTarget(TargetHandle h) noexcept
         {
             Target* t = target(h);
@@ -142,40 +107,6 @@ namespace GLibpp::Render {
             const Target* d = target(h);
             return d && d->isDepth() && d->descriptor.width == color.descriptor.width
                 && d->descriptor.height == color.descriptor.height ? d : nullptr;
-        }
-
-        // jen pri startu; vyjimka projde ven
-        void meshRegisterImpl(Assets::MeshHandle h, const Geometry::MeshData& mesh)
-        {
-            keepDrawError();
-            auto uploaded = std::make_unique<MeshGL>(api, mesh, maxBufferBytes);
-            meshes.put(h) = std::move(uploaded);
-        }
-
-        // pocet vrcholu se menit nesmi (MeshGL::update)
-        void meshUpdateImpl(Assets::MeshHandle h, const Geometry::MeshData& mesh) noexcept
-        {
-            if (const std::unique_ptr<MeshGL>* stored = meshes.find(h)) (*stored)->update(mesh);
-        }
-
-        // jen pri startu; vyjimka projde ven
-        void vertexShaderRegisterImpl(const Assets::VertexProgram& shader)
-        {
-            geometry.prepare(shader);
-            counter.prepare(shader);
-        }
-
-        // jen pri startu; vyjimka projde ven a puvodni obsah necha byt
-        void textureRegisterImpl(Assets::TextureHandle h, const Assets::TextureData& texture)
-        {
-            if (!texture.isValid()) return;
-            textures.reserve(h);
-            keepDrawError();
-            Texture fresh;
-            if (texture.dynamic) fresh.target = createTextureTarget(texture);
-            else fresh.image = std::make_unique<TextureGL>(api, texture);
-            textureEvictImpl(h, nullptr);
-            textures.put(h) = std::move(fresh);
         }
 
         TargetHandle createTextureTarget(const Assets::TextureData& texture)
@@ -191,16 +122,91 @@ namespace GLibpp::Render {
             return h;
         }
 
-        void textureReserveImpl(Assets::TextureHandle h) { textures.reserve(h); }
+        // cislo textury ke vzorkovani, 0 = zadna
+        uint32_t sampledTexture(Assets::TextureHandle h) noexcept
+        {
+            const Texture* texture = textures.find(h);
+            if (!texture) return 0;
+            if (texture->image) return texture->image->texture;
+            const Target* t = target(texture->target);
+            return t ? t->texture : 0;
+        }
+
+    public:
+
+        TargetHandle targetCreate(const RenderTargetDescriptor& descriptor)
+        {
+            keepDrawError();
+            return targets.add(api, descriptor);
+        }
+
+        // novy target vznikne driv, nez stary zanikne; vyjimka necha stary byt
+        TargetHandle targetResize(TargetHandle h, uint32_t width, uint32_t height)
+        {
+            if (!targets.isValid(h) || width == 0 || height == 0) return TARGET_INVALID;
+            RenderTargetDescriptor descriptor = targets.get(h).descriptor;
+            descriptor.width = width;
+            descriptor.height = height;
+            keepDrawError();
+            targets.reset(h, api, descriptor);
+            geometry.forgetTargets();
+            return h;
+        }
+
+        Target& targetGet(TargetHandle h)
+        {
+            if (!targets.isValid(h)) throw std::runtime_error("Invalid TargetHandle: " + std::to_string(h.index) + ", " + std::to_string(h.generation));
+            return targets.get(h);
+        }
+
+        bool targetIsValid(TargetHandle h) const noexcept { return targets.isValid(h); }
+
+        Context createContext() noexcept { return Context{}; }
+
+        // jen pri startu; vyjimka projde ven
+        void meshRegister(Assets::MeshHandle h, const Geometry::MeshData& mesh)
+        {
+            keepDrawError();
+            auto uploaded = std::make_unique<MeshGL>(api, mesh, maxBufferBytes);
+            meshes.put(h) = std::move(uploaded);
+        }
+
+        // pocet vrcholu se menit nesmi (MeshGL::update)
+        void meshUpdate(Assets::MeshHandle h, const Geometry::MeshData& mesh) noexcept
+        {
+            if (const std::unique_ptr<MeshGL>* stored = meshes.find(h)) (*stored)->update(mesh);
+        }
+
+        // jen pri startu; vyjimka projde ven
+        void vertexShaderRegister(const Assets::VertexProgram& shader)
+        {
+            geometry.prepare(shader);
+            counter.prepare(shader);
+        }
+
+        // jen pri startu; vyjimka projde ven a puvodni obsah necha byt
+        void textureRegister(Assets::TextureHandle h, const Assets::TextureData& texture)
+        {
+            if (!texture.isValid()) return;
+            textures.reserve(h);
+            keepDrawError();
+            Texture fresh;
+            if (texture.dynamic) fresh.target = createTextureTarget(texture);
+            else fresh.image = std::make_unique<TextureGL>(api, texture);
+            textureEvict(h, nullptr);
+            textures.put(h) = std::move(fresh);
+        }
+
+        void textureReserve(Assets::TextureHandle h) { textures.reserve(h); }
 
         // Nahraje obsah mista. Stary uvolni predem, aby v pameti karty nebyly oba;
         // kdyz pak novy nevyjde, vyjimku chyti obal a misto zustane prazdne.
         // Pixely po nahrani preda k uvolneni jinam (retired).
-        bool textureStreamImpl(Assets::TextureHandle h, PreparedTexture&& texture, PreparedTexture* retired)
+        bool textureStream(Assets::TextureHandle h, PreparedTexture&& texture, PreparedTexture* retired)
         {
             if (!texture.data.isValid()) return false;
             textures.reserve(h);
-            textureEvictImpl(h, nullptr);
+            textureEvict(h, nullptr);
             keepDrawError();
             auto image = std::make_unique<TextureGL>(api, texture.data);
             textures.put(h).image = std::move(image);
@@ -210,7 +216,7 @@ namespace GLibpp::Render {
 
         // Obsah je na GPU, k uvolneni jinde neni nic. Rozpracovane kresleni
         // si texturu podrzi ovladac.
-        void textureEvictImpl(Assets::TextureHandle h, PreparedTexture*) noexcept
+        void textureEvict(Assets::TextureHandle h, PreparedTexture*) noexcept
         {
             Texture* texture = textures.find(h);
             if (!texture) return;
@@ -222,32 +228,22 @@ namespace GLibpp::Render {
             textures.erase(h);
         }
 
-        bool textureResidentImpl(Assets::TextureHandle h) const noexcept { return textures.find(h) != nullptr; }
+        bool textureResident(Assets::TextureHandle h) const noexcept { return textures.find(h) != nullptr; }
 
         // Jen dynamicka textura; do staticke se nekresli (vzorkuji se jeji zmensene urovne).
-        TargetHandle textureTargetGetImpl(Assets::TextureHandle h) noexcept
+        TargetHandle textureTargetGet(Assets::TextureHandle h) noexcept
         {
             const Texture* texture = textures.find(h);
             return texture ? texture->target : TARGET_INVALID;
         }
 
-        // cislo textury ke vzorkovani, 0 = zadna
-        uint32_t sampledTexture(Assets::TextureHandle h) noexcept
-        {
-            const Texture* texture = textures.find(h);
-            if (!texture) return 0;
-            if (texture->image) return texture->image->texture;
-            const Target* t = target(texture->target);
-            return t ? t->texture : 0;
-        }
-
-        void drawMeshImpl(const DrawContext& ctx, Assets::MeshHandle h, const Mtx4& transform, const Core::Color& tint, bool wired) noexcept
+        void drawMesh(const Context& ctx, Assets::MeshHandle h, const Mtx4& transform, const Core::Color& tint, bool wired) noexcept
         {
             const MeshDrawItem item{ transform, tint };
-            drawMeshBatchImpl(ctx, h, &item, 1, wired);
+            drawMeshBatch(ctx, h, &item, 1, wired);
         }
 
-        void drawMeshBatchImpl(const DrawContext& ctx, Assets::MeshHandle h, const MeshDrawItem* items, uint32_t count, bool wired) noexcept
+        void drawMeshBatch(const Context& ctx, Assets::MeshHandle h, const MeshDrawItem* items, uint32_t count, bool wired) noexcept
         {
             const std::unique_ptr<MeshGL>* mesh = meshes.find(h);
             const Target* color = colorTarget(ctx.framebufferHandle);
@@ -256,16 +252,16 @@ namespace GLibpp::Render {
             uint32_t texture = sampledTexture(ctx.texture);
             if (texture == color->texture) texture = 0;
             geometry.drawMesh(ctx, *color, depthTargetFor(*color, ctx.depthbufferHandle), **mesh,
-                              texture, items, count, wired, this->frameStatsOn ? &counter : nullptr);
+                              texture, items, count, wired, frameStatsOn ? &counter : nullptr);
         }
 
-        void drawAxisImpl(const DrawContext& ctx, const Mtx4& transform) noexcept
+        void drawAxis(const Context& ctx, const Mtx4& transform) noexcept
         {
             if (const Target* color = colorTarget(ctx.framebufferHandle)) geometry.drawAxis(ctx, *color, transform);
         }
 
         // kopie na GPU; jiny rozmer nebo druh targetu se preskoci
-        void targetCopyColorImpl(TargetHandle from, TargetHandle to) noexcept
+        void targetCopyColor(TargetHandle from, TargetHandle to) noexcept
         {
             const Target* source = colorTarget(from);
             const Target* destination = colorTarget(to);
@@ -276,17 +272,21 @@ namespace GLibpp::Render {
                                  int32_t(d.width), int32_t(d.height), 1);
         }
 
-        void targetCopyDepthGrayImpl(TargetHandle from, TargetHandle to) noexcept
+        void targetCopyDepthGray(TargetHandle from, TargetHandle to) noexcept
         {
             const Target* color = colorTarget(to);
             if (!color) return;
             if (const Target* depth = depthTargetFor(*color, from)) geometry.drawDepthGray(*depth, *color);
         }
 
-        FrameStats frameStatsTakeImpl() noexcept { return this->frameStatsOn ? counter.take() : FrameStats{}; }
-        void frameStatsResetImpl() noexcept { counter.reset(); }
+        FrameStats frameStatsTake() noexcept { return frameStatsOn ? counter.take() : FrameStats{}; }
+        void frameStatsEnable(bool on) noexcept
+        {
+            frameStatsOn = on;
+            counter.reset();
+        }
 
-        void clearImpl(const DrawContext& ctx) noexcept
+        void clear(const Context& ctx) noexcept
         {
             if (const Target* depth = target(ctx.depthbufferHandle); depth && depth->isDepth())
                 api.ClearNamedFramebufferfv(depth->framebuffer, gl::kDepth, 0, &kDepthFar);
@@ -302,7 +302,7 @@ namespace GLibpp::Render {
         // Precte snimek z GPU (ceka na nej). Kdyz se to nepovede, vrati prazdny
         // obraz - na obrazovce zustane predchozi - a ohlasi prvni neuspech rady.
         // Radek 0 textury je nahore (GeometryPipelineGL), nic se neprevraci.
-        PresentImage finishFrameImpl(TargetHandle h) noexcept
+        PresentImage finishFrame(TargetHandle h) noexcept
         {
             Target* color = target(h);
             if (!color || color->readback.empty()) return {};
@@ -328,5 +328,8 @@ namespace GLibpp::Render {
             return { color->readback.data(), d.width, d.height };
         }
     };
+
+    template <GLContext GlContext>
+    using DeviceGL = RenderDevice<BackendGL<GlContext>>;
 
 }

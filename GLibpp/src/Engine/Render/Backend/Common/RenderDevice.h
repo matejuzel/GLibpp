@@ -1,46 +1,50 @@
 ﻿#pragma once
 
 
-#include "StableRegistry.h"
-#include "MeshData.h"
-#include "ResourceHandles.h"
-#include "TextureData.h"
 #include "Color.h"
-#include "Mtx4.h"
-#include "MeshDrawItem.h"
-#include "Log.h"
 #include "Contract.h"
-#include "TargetHandle.h"
 #include "DeviceContext.h"
-#include "RenderTargetDescriptor.h"
 #include "FrameStats.h"
+#include "Log.h"
+#include "MeshData.h"
+#include "MeshDrawItem.h"
+#include "Mtx4.h"
 #include "PreparedTexture.h"
 #include "Presenter.h"
+#include "RenderBackend.h"
+#include "RenderTargetDescriptor.h"
+#include "ResourceHandles.h"
+#include "TargetHandle.h"
+#include "TextureData.h"
+#include "VertexProgram.h"
 
 #include <cstdint>
 #include <cstdio>
 #include <exception>
-#include <type_traits>
+#include <utility>
 
 namespace GLibpp::Render {
 
-    /** CLASS DeviceBase
-     * CRTP — Curiously Recurring Template Pattern (v podstate compile-time polymorfizmus)
-     * Base trida definuje rozhrani, ktere kazdy backend "DerivedDevice" musi implementovat
+    namespace internal {
+        // Nahravac textur backendu (TextureUpload.h) jako typ zarizeni; backend
+        // bez nej ho nema ani na zarizeni.
+        template <typename Backend>
+        struct UploaderOfBackend {};
+        template <typename Backend>
+            requires requires { typename Backend::TextureUploader; }
+        struct UploaderOfBackend<Backend> { using TextureUploader = typename Backend::TextureUploader; };
+    }
+
+
+    /** CLASS RenderDevice
+     * Zarizeni, jak ho vidi engine: backend (RenderBackend.h - co musi umet)
+     * a kolem nej to, co maji vsechny stejne - hlaseni selhani za behu,
+     * kontrola dat od hry a zapinani statistiky. Backend je clen, ne predek:
+     * nic o obalu nevi a mimo nej ho nikdo nevola. Vse je znamo pri prekladu,
+     * zadna tabulka virtualnich funkci.
      *
-     * Backend (DeviceDIB, DeviceCUDA) z ni dedi jako
-     * DeviceBase<SvujDevice, SvujTarget>, deklaruje ji jako friend a dodava
-     * privatni *Impl funkce. Povinne: targetCreateImpl, targetResizeImpl,
-     * targetGetImpl, targetIsValidImpl, drawMeshImpl, drawAxisImpl,
-     * clearImpl, finishFrameImpl, createContextImpl. Nepovinne (vychozi verze
-     * je nize v protected casti a nic nedela, resp. vrati "neumim"):
-     * meshRegisterImpl, meshUpdateImpl, vertexShaderRegisterImpl, textureRegisterImpl,
-     * textureTargetGetImpl, targetCopyColorImpl, targetCopyDepthGrayImpl,
-     * drawMeshBatchImpl (vychozi rozpadne davku na drawMeshImpl),
-     * textureStreamImpl, textureEvictImpl, textureReserveImpl,
-     * textureResidentImpl, frameStatsTakeImpl, frameStatsResetImpl, pendingFrameImpl;
-     * textureAttachImpl jen zarizeni s vlastnim nahravacem (TextureUpload.h).
-     * Target dedi z DeviceTargetBase<SvujDevice>.
+     * Jmena pro hostitele: DeviceDIB, DeviceCUDA, DeviceGL<Context> - kazde je
+     * RenderDevice nad svym backendem.
      *
      * Vlakna: zarizeni vytvori, pouziva a znici render vlakno (Renderer);
      * zadna metoda neni bezpecna pro volani z jineho vlakna. Nahravac
@@ -62,14 +66,18 @@ namespace GLibpp::Render {
      *    Rady jsou tri: zmena rozmeru targetu okna, zmena rozmeru obrazu
      *    zachyceni a kresleni - jedna nezakryje druhou (Chyba-20).
      *  - Ostatni funkce s noexcept vyjimku nehazi vubec.
-     * Backend proto *Impl funkce, ktere muzou hodit, neoznacuje noexcept -
-     * vyjimka by jinak ukoncila proces driv, nez ji obal chyti.
+     * Backend proto funkce, ktere muzou hodit, neoznacuje noexcept - vyjimka by
+     * jinak ukoncila proces driv, nez ji obal chyti.
      */
-    template <typename DerivedDevice, typename DerivedTarget>
-    class DeviceBase
+    template <RenderBackend Backend>
+    class RenderDevice : public internal::UploaderOfBackend<Backend>
     {
 
     private:
+
+        Backend backend;
+        bool frameStatsOn = false;
+
         // probiha rada selhani (hlasi se jen jeji zacatek) - zvlast pro
         // zmenu rozmeru, zmenu rozmeru obrazu zachyceni a kresleni; jen render vlakno
         bool resizeFailing = false;
@@ -99,19 +107,21 @@ namespace GLibpp::Render {
     public:
 
         using Context = DeviceContext;
-        using Target = DerivedTarget;
+        using Target = typename Backend::Target;
 
         // Targety kazdeho backendu vydavaji tentyz typ handlu
         // (Render::TargetHandle, znacka RenderTargetTag), takze ho mohou
         // drzet i typy, ktere zarizeni neznaji - draw command, kontext
         // pruchodu, FrameInfo (backlog Engine-1).
-        using TargetRegistry = Core::StableRegistry<Target, RenderTargetTag>;
         using TargetHandle = Render::TargetHandle;
         static constexpr TargetHandle TARGET_INVALID = Render::TARGET_INVALID;
 
+        // jmeno backendu do titulku okna - jediny zpusob, jak z beziciho
+        // programu poznat, ktery backend opravdu bezi
+        static constexpr const char* kBackendName = Backend::kBackendName;
 
-        DeviceBase() = default;
-        ~DeviceBase() = default;
+        // Vytvori backend. Kdyz na tomhle stroji nejde, vyhodi std::runtime_error.
+        RenderDevice() = default;
 
         // Vytvori target podle popisu a vrati jeho handle. Jen pri startu.
         // Kdyz target vzniknout nemuze (nulovy rozmer, dosla pamet), vyhodi vyjimku a registr targetu se nezmeni.
@@ -119,7 +129,7 @@ namespace GLibpp::Render {
         // rozbity a vyjimku nehodi, backlog Chyba-14.)
         TargetHandle targetCreate(const RenderTargetDescriptor& descriptor)
         {
-            return static_cast<DerivedDevice*>(this)->targetCreateImpl(descriptor);
+            return backend.targetCreate(descriptor);
 		}
 
         // Zmeni rozmer targetu; handle zustava stejny (generace se nemeni).
@@ -148,13 +158,13 @@ namespace GLibpp::Render {
 
     private:
 
-        // targetResizeImpl s obalem pro chyby za behu (viz uvod tridy);
+        // zmena rozmeru s obalem pro chyby za behu (viz uvod tridy);
         // failing = rada, do ktere selhani patri, operation = co se nahlasi
         TargetHandle resizeReported(bool& failing, const char* operation,
                                     TargetHandle target_h, uint32_t width, uint32_t height) noexcept
         {
             try {
-                const TargetHandle result = static_cast<DerivedDevice*>(this)->targetResizeImpl(target_h, width, height);
+                const TargetHandle result = backend.targetResize(target_h, width, height);
                 if (result != TARGET_INVALID) failing = false;
                 return result;
             }
@@ -173,7 +183,7 @@ namespace GLibpp::Render {
         // predem overily (targetIsValid) nebo samy vytvorily.
         Target& targetGet(TargetHandle targetHandle)
         {
-            return static_cast<DerivedDevice*>(this)->targetGetImpl(targetHandle);
+            return backend.targetGet(targetHandle);
 		}
 
         // Patri handle zivemu targetu tohoto zarizeni? Prehrani draw listu
@@ -181,7 +191,7 @@ namespace GLibpp::Render {
         // nez ho pouzije (Stabilita-6). Jedno vyhledani v registru, nehazi.
         bool targetIsValid(TargetHandle targetHandle) const noexcept
         {
-            return static_cast<const DerivedDevice*>(this)->targetIsValidImpl(targetHandle);
+            return backend.targetIsValid(targetHandle);
         }
         
         // handle-based kresleni - backend cerpa z vlastni residency (identita = MeshHandle);
@@ -190,7 +200,7 @@ namespace GLibpp::Render {
         void drawMesh(const Context& ctx, Assets::MeshHandle h, const Mtx4& transform, const Core::Color& color = Core::Color::Grayscale(0.3f), bool wiredFlag = false) noexcept
         {
             try {
-                static_cast<DerivedDevice*>(this)->drawMeshImpl(ctx, h, transform, color, wiredFlag);
+                backend.drawMesh(ctx, h, transform, color, wiredFlag);
                 if (drawFailing) [[unlikely]] drawFailing = false;   // bezna cesta jen cte, nezapisuje
             }
             catch (const std::exception& e) { reportRuntimeFailure(drawFailing, "drawMesh", e.what()); }
@@ -213,7 +223,7 @@ namespace GLibpp::Render {
                            bool wiredFlag = false) noexcept
         {
             try {
-                static_cast<DerivedDevice*>(this)->drawMeshBatchImpl(ctx, h, items, count, wiredFlag);
+                backend.drawMeshBatch(ctx, h, items, count, wiredFlag);
                 if (drawFailing) [[unlikely]] drawFailing = false;
             }
             catch (const std::exception& e) { reportRuntimeFailure(drawFailing, "drawMeshBatch", e.what()); }
@@ -227,7 +237,7 @@ namespace GLibpp::Render {
         // a bez obalu - vyjimka z budouciho backendu by vysla ven.
         void drawAxis(const Context& ctx, const Mtx4& transform)
         {
-            static_cast<DerivedDevice*>(this)->drawAxisImpl(ctx, transform);
+            backend.drawAxis(ctx, transform);
         }
 
         // Vyplni navazany framebuffer barvou ctx.clearColor a navazany depth
@@ -235,7 +245,7 @@ namespace GLibpp::Render {
         // se ignoruje. Neplatny nebo nenavazany target se preskoci.
         void clear(const Context& ctx) noexcept
         {
-            static_cast<DerivedDevice*>(this)->clearImpl(ctx);
+            backend.clear(ctx);
         }
 
         // Uzavre snimek nakresleny do barevneho targetu a vrati obraz, ktery se
@@ -247,7 +257,7 @@ namespace GLibpp::Render {
         //  - Neplatny handle, hloubka, textura nebo rozbite zarizeni: prazdny.
         [[nodiscard]] PresentImage finishFrame(TargetHandle targetHandle) noexcept
         {
-            return static_cast<DerivedDevice*>(this)->finishFrameImpl(targetHandle);
+            return backend.finishFrame(targetHandle);
         }
 
         // Vrati uz uzavreny snimek, ktery finishFrame jeste nevydal, a dal ho
@@ -256,7 +266,7 @@ namespace GLibpp::Render {
         // okna nekreslilo nic. Zarizeni bez zpozdeni (DIB) vraci vzdy prazdny.
         [[nodiscard]] PresentImage pendingFrame() noexcept
         {
-            return static_cast<DerivedDevice*>(this)->pendingFrameImpl();
+            return backend.pendingFrame();
         }
 
         // registrace geometrie v backendu - identita = MeshHandle (razi ho ResourceManager)
@@ -276,7 +286,7 @@ namespace GLibpp::Render {
                 GLIBPP_CONTRACT_ASSERT(false, "neplatna data meshe pri nahrani do zarizeni - viz hlaseni (Core::Log)");
                 return;
             }
-            static_cast<DerivedDevice*>(this)->meshRegisterImpl(h, mesh);
+            backend.meshRegister(h, mesh);
         }
 
         // notifikace o zmene dat meshe (dynamicke meshe) - backend si obnovi svou kopii
@@ -285,7 +295,7 @@ namespace GLibpp::Render {
         // zustanou puvodni. Oboji zatim bez hlaseni (Chyba-26).
         void meshUpdate(Assets::MeshHandle h, const Geometry::MeshData& mesh) noexcept
         {
-            static_cast<DerivedDevice*>(this)->meshUpdateImpl(h, mesh);
+            backend.meshUpdate(h, mesh);
         }
 
         // Ohlasi vertex shader, kterym se bude kreslit (jen pri startu, z
@@ -295,7 +305,7 @@ namespace GLibpp::Render {
         // neohlasenym shaderem se preskoci a jednou ohlasi (DIB ho nakresli).
         void vertexShaderRegister(const Assets::VertexProgram& shader)
         {
-            static_cast<DerivedDevice*>(this)->vertexShaderRegisterImpl(shader);
+            backend.vertexShaderRegister(shader);
         }
 
         // registrace textury v backendu - identita = TextureHandle; backend si pod
@@ -304,7 +314,7 @@ namespace GLibpp::Render {
         // a stejne jako on pri neuspechu vyhodi vyjimku
         void textureRegister(Assets::TextureHandle h, const Assets::TextureData& texture)
         {
-            static_cast<DerivedDevice*>(this)->textureRegisterImpl(h, texture);
+            backend.textureRegister(h, texture);
         }
 
         // residency target textury (DIB: ShaderResource target, GL: textura FBO
@@ -315,7 +325,7 @@ namespace GLibpp::Render {
         // urovni, takze ji OpenGL target nevyda vubec
         TargetHandle textureTargetGet(Assets::TextureHandle h) noexcept
         {
-            return static_cast<DerivedDevice*>(this)->textureTargetGetImpl(h);
+            return backend.textureTargetGet(h);
         }
 
         // kopie barevneho obsahu targetu (napr. framebuffer -> capture textura
@@ -323,14 +333,14 @@ namespace GLibpp::Render {
         // nebo nevalidni handly se tise preskoci
         void targetCopyColor(TargetHandle src, TargetHandle dst) noexcept
         {
-            static_cast<DerivedDevice*>(this)->targetCopyColorImpl(src, dst);
+            backend.targetCopyColor(src, dst);
         }
 
         // vizualizace hloubky: depth target (float) -> barevny target jako
         // grayscale (near svetla, far cerna); konverzi formatu dela backend
         void targetCopyDepthGray(TargetHandle src, TargetHandle dst) noexcept
         {
-            static_cast<DerivedDevice*>(this)->targetCopyDepthGrayImpl(src, dst);
+            backend.targetCopyDepthGray(src, dst);
         }
 
         // ---- streamovane textury (backlog Streaming-12) ----
@@ -360,7 +370,7 @@ namespace GLibpp::Render {
         bool textureStream(Assets::TextureHandle h, PreparedTexture&& texture, PreparedTexture* retired = nullptr) noexcept
         {
             try {
-                if (static_cast<DerivedDevice*>(this)->textureStreamImpl(h, std::move(texture), retired)) {
+                if (backend.textureStream(h, std::move(texture), retired)) {
                     streamFailing = false;
                     return true;
                 }
@@ -374,14 +384,14 @@ namespace GLibpp::Render {
         // textureAttach zapoji do mista texturu, kterou uz nahral nahravac
         // zarizeni mimo render vlakno (TextureUpload.h, Streaming-13) - bez
         // kopirovani; stary obsah uvolni. Jen zarizeni s vlastnim nahravacem
-        // (Device::TextureUploader) ho implementuje (textureAttachImpl);
+        // (Backend::TextureUploader) ho implementuje;
         // zarizeni bez nej dostane obsah pres textureStream. Kontrakt a
         // hlaseni selhani jako u textureStream.
         template <typename Staged>
         bool textureAttach(Assets::TextureHandle h, Staged&& staged) noexcept
         {
             try {
-                if (static_cast<DerivedDevice*>(this)->textureAttachImpl(h, std::move(staged))) {
+                if (backend.textureAttach(h, std::move(staged))) {
                     streamFailing = false;
                     return true;
                 }
@@ -398,19 +408,19 @@ namespace GLibpp::Render {
         // nealokovalo (Chyba-23). Selhani = vyjimka (start). Vychozi nic nedela.
         void textureReserve(Assets::TextureHandle h)
         {
-            static_cast<DerivedDevice*>(this)->textureReserveImpl(h);
+            backend.textureReserve(h);
         }
 
         // uvolni obsah mista (retired viz textureStream); misto bez obsahu se nemeni
         void textureEvict(Assets::TextureHandle h, PreparedTexture* retired = nullptr) noexcept
         {
-            static_cast<DerivedDevice*>(this)->textureEvictImpl(h, retired);
+            backend.textureEvict(h, retired);
         }
 
         // ma textura (bezna i streamovana) v zarizeni obsah, ze ktereho se kresli?
         bool textureResident(Assets::TextureHandle h) const noexcept
         {
-            return static_cast<const DerivedDevice*>(this)->textureResidentImpl(h);
+            return backend.textureResident(h);
         }
 
         // Novy kontext pruchodu ve vychozim stavu (DeviceContext: jednotkove
@@ -419,7 +429,7 @@ namespace GLibpp::Render {
         // znovu a plni ho podle FrameInfo a draw listu, takze nic nepretrva
         // do dalsiho snimku.
         Context createContext() noexcept {
-            return static_cast<DerivedDevice*>(this)->createContextImpl();
+            return backend.createContext();
         }
 
         // ---- statistika trojuhelniku (diagnostika) ----
@@ -441,60 +451,15 @@ namespace GLibpp::Render {
         {
             if (on == frameStatsOn) return;
             frameStatsOn = on;
-            static_cast<DerivedDevice*>(this)->frameStatsResetImpl();
+            backend.frameStatsEnable(on);
         }
         bool frameStatsEnabled() const noexcept { return frameStatsOn; }
 
         FrameStats frameStatsTake() noexcept
         {
-            return static_cast<DerivedDevice*>(this)->frameStatsTakeImpl();
-        }
-
-    protected:
-
-        bool frameStatsOn = false;
-
-        // default: backend vydava snimek hned, zadny mu nezbyva
-        PresentImage pendingFrameImpl() noexcept { return {}; }
-
-        // default: backend statistiku nepocita
-        FrameStats frameStatsTakeImpl() noexcept { return {}; }
-        void frameStatsResetImpl() noexcept {}
-
-        // default no-op - backend, ktery zadnou vlastni residency nepotrebuje, nic neimplementuje
-        void meshRegisterImpl(Assets::MeshHandle, const Geometry::MeshData&) noexcept {}
-        void meshUpdateImpl(Assets::MeshHandle, const Geometry::MeshData&) noexcept {}
-        void vertexShaderRegisterImpl(const Assets::VertexProgram&) noexcept {}
-        void textureRegisterImpl(Assets::TextureHandle, const Assets::TextureData&) noexcept {}
-        TargetHandle textureTargetGetImpl(Assets::TextureHandle) noexcept { return TARGET_INVALID; }
-        // default: backend streamovane textury nedrzi (kresli se nahradni)
-        bool textureStreamImpl(Assets::TextureHandle, PreparedTexture&&, PreparedTexture*) noexcept { return false; }
-        void textureEvictImpl(Assets::TextureHandle, PreparedTexture*) noexcept {}
-        void textureReserveImpl(Assets::TextureHandle) {}
-        bool textureResidentImpl(Assets::TextureHandle) const noexcept { return false; }
-        void targetCopyColorImpl(TargetHandle, TargetHandle) noexcept {}
-        void targetCopyDepthGrayImpl(TargetHandle, TargetHandle) noexcept {}
-
-        // default: davka se rozpadne na N samostatnych drawMeshImpl volani.
-        // Backend, ktery instancovani neumi (DIB), tim nepotrebuje ZADNOU
-        // zmenu a chova se presne jako drive - stejny vzor jako no-op
-        // meshRegisterImpl vyse. Volani privatniho drawMeshImpl je legalni,
-        // protoze oba backendy deklaruji DeviceBase jako friend.
-        // Bez noexcept: drawMeshImpl smi hodit a chyta to az drawMeshBatch.
-        void drawMeshBatchImpl(const Context& ctx, Assets::MeshHandle h,
-                               const MeshDrawItem* items, uint32_t count,
-                               bool wiredFlag)
-        {
-            for (uint32_t i = 0; i < count; ++i)
-                static_cast<DerivedDevice*>(this)->drawMeshImpl(
-                    ctx, h, items[i].transform, items[i].color, wiredFlag);
+            return backend.frameStatsTake();
         }
 
     };
 
-
 }
-
-
-
-

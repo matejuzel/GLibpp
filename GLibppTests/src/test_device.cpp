@@ -1,5 +1,5 @@
 ﻿// Zarizeni DIB bez okna: cela cesta mesh -> pixely pres verejne rozhrani
-// DeviceBase (registrace meshe a textury, kontext, drawMesh/drawAxis, clear).
+// RenderDevice (registrace meshe a textury, kontext, drawMesh/drawAxis, clear).
 //
 // Zarizeni o okne nevi (Present-2). Kresli se do barevneho a
 // hloubkoveho targetu v pameti a pixely se ctou primo z nich.
@@ -40,7 +40,7 @@
 #include "Contract.h"
 #include "Log.h"
 #include "DeviceContext.h"
-#include "DeviceBase.h"
+#include "RenderDevice.h"
 #include "DeviceTargetBase.h"
 #include "ResourceManager.h"
 #include "DeviceDIB.h"
@@ -1411,7 +1411,7 @@ namespace {
     }
 
 
-    // ---- statistika trojuhelniku (FrameStats.h, DeviceBase::frameStatsTake) ----
+    // ---- statistika trojuhelniku (FrameStats.h, RenderDevice::frameStatsTake) ----
     // Projekce testu vidi ve vzdalenosti 6 rozsah |x| <= 4, |y| <= 3, near 1, far 33.
     void testTriangleStats()
     {

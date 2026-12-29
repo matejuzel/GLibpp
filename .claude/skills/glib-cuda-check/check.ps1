@@ -89,4 +89,7 @@ foreach ($item in $files) {
 
 if ($failed -gt 0) { Write-Output "FAIL: $failed z $($files.Count) souboru se s DIB zarizenim neprelozilo"; exit 1 }
 Write-Output "PASS: $($files.Count) souboru prelozeno s DeviceDIB misto DeviceCUDA (skutecny preklad s CUDA to nenahrazuje)"
-exit 0
+
+# skutecny kod CUDA s nahradnimi hlavickami
+& (Join-Path $PSScriptRoot "nahrada.ps1") -VcVars $VcVars
+exit $LASTEXITCODE

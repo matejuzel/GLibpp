@@ -287,7 +287,7 @@ namespace GLibpp::Assets {
         }
 
         // streamovana mista: f(TextureHandle) - upload walk je ohlasi zarizeni
-        // (DeviceBase::textureReserve), aby jejich pozdejsi zapojeni nealokovalo
+        // (RenderDevice::textureReserve), aby jejich pozdejsi zapojeni nealokovalo
         template<typename F>
         void textureStreamedForEach(F&& f) const
         {

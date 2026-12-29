@@ -6,7 +6,7 @@
 namespace GLibpp::Render {
 
     // Hotovy obraz k zobrazeni: 0xAARRGGBB, radky shora dolu, bez mezer mezi
-    // nimi. Jen pohled bez vlastnictvi - vydava ho zarizeni (DeviceBase::finishFrame,
+    // nimi. Jen pohled bez vlastnictvi - vydava ho zarizeni (RenderDevice::finishFrame,
     // pendingFrame) a plati do jeho dalsiho volani. Prazdny (vychozi) = neni co ukazat.
     struct PresentImage {
         const uint32_t* pixels = nullptr;

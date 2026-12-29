@@ -103,7 +103,7 @@ namespace GLibpp::Render {
                 entry.rip = buildRipMap(texture.pixels.data(), texture.width, texture.height);
         }
 
-        // Obsah streamovaneho mista (DeviceBase::textureStream, Streaming-12):
+        // Obsah streamovaneho mista (RenderDevice::textureStream, Streaming-12):
         // jen uz postavene urovne z PreparedTexture, prevzate presunem (uroven 0
         // je obraz sam) - zadny target, kopie ani alokace; stary obsah jde do
         // retired (bez nej se uvolni). Bez noexcept: misto neohlasene

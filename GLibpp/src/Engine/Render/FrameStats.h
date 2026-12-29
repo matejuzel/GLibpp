@@ -5,7 +5,7 @@
 namespace GLibpp::Render {
 
     // Statistika trojuhelniku za snimky (diagnostika, RenderSettings::triangleStats).
-    // Vraci ji zarizeni z frameStatsTake() (DeviceBase).
+    // Vraci ji zarizeni z frameStatsTake() (RenderDevice).
     //
     //  - trianglesSubmitted: trojuhelniky vsech kreslenych meshu (plnych
     //    i dratenych) krat pocet instanci - co se zarizeni dalo nakreslit.
