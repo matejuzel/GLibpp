@@ -47,7 +47,7 @@
 <ol>
   <li>Volání backendu (<code>clear</code>, kreslení) se jen zapisují do seznamu příkazů. Karta zatím nic nedělá.</li>
   <li><code>finishFrame</code> připíše kopii obrazu do paměti pro procesor, seznam předá kartě a počká, až ho dokončí.</li>
-  <li>Řádky se přepíšou do souvislého obrazu a ten jde do okna stejným prezentérem jako u ostatních backendů.</li>
+  <li>S prezentérem D3D12 (výchozí) se krok čtení vynechá: hotová textura zůstane na kartě (<code>FrameD3D12</code>) a <code>PresenterD3D12</code> ji zkopíruje do zadního bufferu swap chainu. S prezentérem GDI se řádky přepíšou do souvislého obrazu v paměti a ten jde do okna.</li>
 </ol>
 <div class="box why"><span class="t">Proč se na kartu čeká</span>
   <p>Mimo čekání karta nikdy nepracuje, takže target nebo buffer smí zaniknout hned po předání příkazů. Co je potřeba dřív pustit z ruky (uvolněná textura, kopie nahrávaných pixelů), podrží do té doby fronta. Víc rozpracovaných snímků najednou dává smysl až s přímým zobrazením (etapa 5).</p>
@@ -72,7 +72,7 @@
 <p><code>test_d3d12.cpp</code> kreslí na WARP, takže nepotřebuje kartu. Zapíná ladicí vrstvu Direct3D 12, která pozná i chyby, jež karta mlčky přejde, například čtení za koncem paměti nebo zánik používané textury. Je to volitelná součást Windows („Nástroje pro grafiku“); kde chybí, test vypíše <code>PRESKOCENO</code>. Scény jsou společné s OpenGL (<code>BackendScenes.h</code>), porovnávají se s DIB a nakonec se zopakují na skutečné kartě. Lišit se smí jen zaokrouhlením a o pixel na hranách a na drátech.</p>
 
 <h2>Co zbývá</h2>
-<p>Přímé zobrazení z karty a víc rozpracovaných snímků najednou (etapa 5, backlog <code>Funkce-5</code> a <code>Present-2</code>). Volba <code>auto</code> tenhle backend nevybírá.</p>
+<p>Víc rozpracovaných snímků najednou (zbytek etapy 5, backlog <code>Funkce-5</code>): procesor dnes na dokreslení každého snímku čeká. Volba <code>auto</code> tenhle backend nevybírá.</p>
 
 <h2>Kde v kódu</h2>
 <table>

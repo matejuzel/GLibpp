@@ -68,7 +68,7 @@
 <p>RIP-mapa obsahuje zmenšeniny zvlášť v každém směru, takže podlaha viděná zešikma je ostrá za cenu jednoho čtení na pixel. Stojí čtyřnásobek paměti obrázku. Textury, které se za běhu přepisují, úrovně nemají a čtou se přímo.</p>
 
 <h3>7 · Obraz v okně</h3>
-<p><code>finishFrame</code> vydá pohled na právě nakreslený target a <code>Platform::PresenterGDI</code> ho pošle do okna přes <code>SetDIBitsToDevice</code>. Backend sám s GDI nepracuje; jméno DIB má z doby, kdy ano.</p>
+<p><code>finishFrame</code> vydá pohled na právě nakreslený target a prezentér ho pošle do okna – <code>Platform::PresenterGDI</code> přes <code>SetDIBitsToDevice</code>, nebo <code>Platform::PresenterD3D11</code> přes swap chain D3D11 (Present-2). Backend sám s GDI nepracuje; jméno DIB má z doby, kdy ano.</p>
 
 <h2>Příklad</h2>
 <p>Backend jde použít bez okna. Takhle s ním pracují testy:</p>

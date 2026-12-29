@@ -59,7 +59,7 @@
   <tr><td><code>drawMesh</code></td><td>Kreslí podle handlu z vlastní kopie dat. Neznámý mesh tiše přeskočí. Hloubku připojí, jen když má rozměr barvy.</td></tr>
   <tr><td><code>drawMeshBatch</code></td><td>Dávka instancí jednoho meshe. Kdo je najednou kreslit neumí, zavolá <code>drawMeshesOneByOne</code> (tak to dělá DIB).</td></tr>
   <tr><td><code>drawAxis</code></td><td>Tři úsečky bez testu hloubky, ořezané.</td></tr>
-  <tr><td><code>finishFrame</code></td><td>Vrátí pohled na pixely ARGB shora dolů (<code>PresentImage</code>), platný do dalšího volání backendu. Smí vydat předchozí snímek – pak je potřeba i <code>pendingFrame</code>.</td></tr>
+  <tr><td><code>finishFrame</code></td><td>Vrátí pohled na pixely ARGB shora dolů (<code>PresentImage</code>), platný do dalšího volání backendu; s prezentérem, který to umí, smí snímek nechat na kartě (<code>PresentImage::d3d12</code>). Smí vydat předchozí snímek – pak je potřeba i <code>pendingFrame</code>.</td></tr>
   <tr><td><code>kBackendName</code></td><td>Veřejná konstanta: jméno do titulku okna.</td></tr>
 </table>
 <table>
@@ -134,7 +134,7 @@ using GuardedMyBackend = Render::GuardedBackend&lt;MyBackend&gt;;   // tohle dos
 
 <h2>Meze a odchylky</h2>
 <div class="box note"><span class="t">Co koncept nehlídá</span>
-  <p>Koncept ověří metody, typy a <code>noexcept</code>, ne chování – to musí hlídat testy. Nepozná ani překlep ve jméně nepovinné metody (použije se výchozí, která nic nedělá) a <code>noexcept</code> navíc u metody, která smí házet: výjimka by pak ukončila proces dřív, než ji obal chytí. Obraz navíc musí skončit v paměti procesoru, protože jediný prezentér je GDI; předání obrazu přímo na GPU řeší <code>Present-2</code>.</p>
+  <p>Koncept ověří metody, typy a <code>noexcept</code>, ne chování – to musí hlídat testy. Nepozná ani překlep ve jméně nepovinné metody (použije se výchozí, která nic nedělá) a <code>noexcept</code> navíc u metody, která smí házet: výjimka by pak ukončila proces dřív, než ji obal chytí. Obraz musí skončit v paměti procesoru, protože odtud ho berou prezentéry GDI a D3D11; přímo z karty umí ukazovat jen dvojice backend a prezentér Direct3D 12 (<code>Present-2</code>).</p>
 </div>
 <div class="box bad"><span class="t">Známá chyba (Chyba-14)</span>
   <p>CUDA target při nedostatku paměti GPU nevyhodí výjimku, jen se označí za rozbitý, a při změně velikosti tak nahradí funkční. Nový backend to má dělat podle kontraktu: vyhodit.</p>

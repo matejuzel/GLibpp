@@ -6,7 +6,7 @@ paths:
   - "GLibppTests/src/BackendScenes.h"
 ---
 
-# Direct3D 12 backend (backlog `Funkce-5`, stages 1 to 4 of 5)
+# Direct3D 12 backend (backlog `Funkce-5`, stages 1 to 4 of 5 and direct display from stage 5)
 
 How it works and what is left: `docs/backendy/direct3d12.html`. What must not be broken:
 
@@ -23,6 +23,8 @@ How it works and what is left: `docs/backendy/direct3d12.html`. What must not be
 - **A dynamic texture is a target** (`RenderTargetD3D12`, one level). It is sampled by switching its state around the one draw and back, and never while it is being drawn into. Targets that can be read (textures, depth) have a slot in the descriptor table; the window colour has none.
 - **Anisotropic filtering stays on for every texture**, also those without mipmaps (owner, 2026-12-29: a backend is not held back to match DIB). The test scene for it has a wider tolerance on Direct3D 12.
 - **`meshUpdate` puts new data into upload memory and the shader reads them from there**; a copy would need the state of a buffer that changes by itself.
+- **Where the finished frame goes is a type parameter** (`FrameOutputD3D12`): `Memory` reads it back for the GDI presenter and the tests, `Card` hands out the target itself (`PresentImage::d3d12`, `FrameD3D12.h`) and `HostBackends.h` pairs it with `Platform::PresenterD3D12` only. The presenter has its own queue on the backend's device, copies the frame into the back buffer, puts the texture back into its state and waits for the card before it returns, so "the GPU is idle outside" still holds. It creates the swap chain with the first frame, because the backend picks the card, and builds everything again after a failure. It is a member of `Renderer` after the backend, so it dies first, and it waits for its last `Present` before it drops the swap chain.
+- **Material switches** (`Funkce-32` to `Funkce-34`): the alpha test asks the nearest texel of level 0; vertex colours are root parameter 7; blending is two more pipelines (with and without depth), less-or-equal and no depth write.
 - **Triangle statistics**: a compute shader compiled together with each vertex shader (`TriangleCount.hlsli` + the material's `.hlsl` = `DxilVertexProgram::count`). The counter on the card is never cleared, the difference is reported. It changes the pipeline, so the draw sets its own again.
 - **Plain barriers, feature level 12_0**: the Radeon in the laptop has 12_1 and shader model 6.7, but no enhanced barriers, ray tracing or mesh shaders (probed 2026-12-29). WARP has all of them. Anything beyond 12_0 is checked with `CheckFeatureSupport`.
 - **A software adapter is never picked for the application** — it would be silently slow.

@@ -107,7 +107,7 @@ int main()
 <h2>Nový klient ze šablony</h2>
 <p>Vlastní aplikaci nezakládej ručně. Prázdný, ale spustitelný klient je v <code>Examples/Sablona</code> a skript z něj udělá nový projekt:</p>
 <pre><code>powershell -NoProfile -ExecutionPolicy Bypass -File Examples\novy_klient.ps1 -Jmeno MujKlient</code></pre>
-<p>Vznikne <code>Examples/MujKlient</code> s vlastním jménem a GUID, zapsaný v <code>GLibpp.sln</code>; přeloží se do <code>x64/Debug/MujKlient.exe</code>. Jméno smí mít písmena bez diakritiky, číslice a podtržítko. Skript nic nepřepisuje: obsazené jméno odmítne. Nový klient ukazuje osy světa, končí klávesou ESC a zná přepínač <code>--backend</code>. Dál se pokračuje v jeho <code>src/main.cpp</code>:</p>
+<p>Vznikne <code>Examples/MujKlient</code> s vlastním jménem a GUID, zapsaný v <code>GLibpp.sln</code>; přeloží se do <code>x64/Debug/MujKlient.exe</code>. Jméno smí mít písmena bez diakritiky, číslice a podtržítko. Skript nic nepřepisuje: obsazené jméno odmítne. Nový klient ukazuje osy světa, končí klávesou ESC a zná přepínače <code>--backend</code> a <code>--present</code>. Dál se pokračuje v jeho <code>src/main.cpp</code>:</p>
 <ol>
   <li><code>GameState</code> – co se v čase mění, a jeho <code>Slerp</code>;</li>
   <li><code>setup</code> – meshe, textury, materiály a z nich složené instance; ukládají se do členů <code>Game</code>;</li>
