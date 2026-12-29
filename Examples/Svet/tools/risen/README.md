@@ -1,0 +1,68 @@
+# Svět z hry Risen pro `Svet.exe`
+
+Skripty čtou archivy vlastní kopie hry Risen (2009) a připraví z nich složku se scénou pro `Examples/Svet`.
+**Výstupy jsou data hry: jen pro soukromé zkoušení rendereru, nikdy do gitu ani jinam.** Patří do
+`data/risen/`, kterou git ignoruje. Archivy hry se jen čtou.
+
+Potřebuje Python 3 s `numpy` a `Pillow` (na stolním počítači `data/gothic/_venv/Scripts/python.exe`).
+
+## Postup (z kořene repozitáře, dohromady asi 3 minuty)
+
+```sh
+P=data/gothic/_venv/Scripts/python.exe; HRA=E:/SteamLibrary/steamapps/common/Risen/data; T=Examples/Svet/tools; O=data/risen
+
+# 1. terén, stavby, voda, tráva a textury -> OBJ + MTL + PNG
+$P -B $T/risen/export_risen.py $HRA $O/risen_obj
+# 2. OBJ -> kusy .glmesh a scena.txt
+$P -B $T/priprav_svet.py $O/risen_teren $O/risen_obj/svet.obj --meritko 0.01 --z-ven
+# místo startu kamery: x y z [natočení v radiánech]
+echo "start 240.0 80.0 -60.0 -2.3" >> $O/risen_teren/scena.txt
+# 3. stromy, objekty, dveře, truhly a ohně -> nová scéna, která na kusy z kroku 2 jen ukazuje
+$P -B $T/risen/export_objekty.py $HRA $O/risen_teren $O/risen_svet --textury $O/risen_obj/textures
+```
+
+```bat
+x64\Debug\Svet.exe --data data\risen\risen_svet --backend d3d12
+```
+
+Kroky 2 a 3 píšou jen do složky, která ještě neexistuje. Složky z kroků 1 a 2 se nesmí smazat, scéna z nich čte
+textury a kusy. Po úpravě objektů, stromů nebo ohňů stačí zopakovat krok 3 s jiným jménem (asi minuta).
+
+Užitečné přepínače: `export_risen.py --bez-vegetace`, `--dosah-vegetace 120`, `--bez-michani`;
+`export_objekty.py --dosah-stromu 120` (do kolika metrů je strom celý), `--dosah-kere 60`,
+`--dosah-min 40`, `--dosah-max 400`, `--dosah-nasobek 60` (dosah objektu = úhlopříčka × násobek),
+`--bez-slozek` (co vynechat). Úplný seznam dá `-h`.
+
+## Soubory
+
+| Soubor | Co dělá |
+|---|---|
+| `export_risen.py` | krok 1; tabulka `WATER` určuje krytí a rychlost toku každého druhu vody |
+| `export_objekty.py` | krok 3 |
+| `risenpak.py` | archivy `.pak` (G3V0, verze 1): seznam a rozbalení souborů |
+| `risenmesh.py` | statické modely `._xmsh` |
+| `risenxac.py` | pohyblivé objekty `._xmac` (EMotionFX XAC): truhly, páky, sarkofágy v klidové poloze |
+| `risenlrent.py` | rozmístění věcí ve světě (`World/**.lrent`) |
+| `risenveg.py` | rozmístění trávy a keřů |
+| `risenspt.py` | předpisy stromů SpeedTree `._xspt` |
+| `risentrees.py` | vypěstuje strom z předpisu; `billboard` = dva obdélníky pro dálku |
+| `risenfire.py` | textura plamene a svíčky a tabulka `FLAMES`: který model hoří a kde |
+| `nahled_stromu.py` | obrázek všech stromů vedle siluet ze hry, bez okna |
+
+## Jak to funguje
+
+- **Souřadnice:** hra má centimetry a levotočivou soustavu, engine metry a pravotočivou – násobí se 0,01 a zrcadlí Z.
+- **Stromy:** hra má jen předpis (kolik větví, jak dlouhých, jak ohnutých) a strom z něj dělala placená knihovna.
+  `risentrees.py` je vlastní generátor podle stejných čísel. Stromy druhem a tvarem odpovídají, větev po větvi ne.
+- **Voda:** hra míchá několik pohyblivých vrstev, odraz a lom. Tady je jedna poloprůhledná textura, která teče rychlostí
+  z materiálu hry, a na hladinách navíc vrstva vlnek. Pěnu hra k obrazu přičítá (černá = nic), engine přičítat
+  neumí, proto dostane průhlednost podle jasu.
+- **Oheň:** hra ho skládá z částic. Tady se smyčka 16 snímků spočítá předem z obrázků hry a engine je střídá.
+- **Dosah a úrovně detailu** jsou v `scena.txt` u každého dílu; formát popisuje začátek `Examples/Svet/src/main.cpp`.
+
+## Známá omezení
+
+- Tři malé banyány a mořské rostliny zůstávají jako siluety i zblízka.
+- Truhly, dveře a páky se nehýbou (animace objektů je backlog `Funkce-38`).
+- Oheň nesvítí na okolí, voda neodráží. Kouř, mlha a ostatní částice chybí.
+- Uhlí kovárny v klášteře a oheň v kamnech nehoří – místo plamene v modelu není určené.

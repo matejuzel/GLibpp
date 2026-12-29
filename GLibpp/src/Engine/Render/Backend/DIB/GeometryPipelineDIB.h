@@ -84,7 +84,8 @@ namespace GLibpp::Render {
                                                                          drawingState.alphaTest, drawingState.blend),
                               uniforms, vertex,
                               smooth ? viewNormalBuffer.data() : nullptr,
-                              Assets::usesVertexColors(drawingState.fragmentShader) ? mesh.colors : nullptr };
+                              Assets::usesVertexColors(drawingState.fragmentShader) ? mesh.colors : nullptr,
+                              drawingState.uvOffset };
 
             return drawTriangles(mesh, area, tint, wiredFlag, out);
         }
@@ -122,6 +123,7 @@ namespace GLibpp::Render {
             const VertexStage& vertex;
             const float* viewNormals;   // 3 floaty na vrchol; nullptr = shader je nechce nebo mesh nema
             const uint32_t* colors;     // barvy vrcholu ARGB; nullptr = shader je nechce nebo mesh nema
+            Assets::UvOffset uvOffset;  // pricte se k UV kazdeho vrcholu (pohyb textury)
         };
 
         // per-draw konstanty pro shadery (obdoba GPU uniformu) - napr. pro
@@ -267,9 +269,9 @@ namespace GLibpp::Render {
                         ax, ay, az,
                         bx, by, bz,
                         cx, cy, cz,
-                        mesh.uvs[2 * ia],  mesh.uvs[2 * ia + 1],  invW[ia],
-                        mesh.uvs[2 * ibb], mesh.uvs[2 * ibb + 1], invW[ibb],
-                        mesh.uvs[2 * ic],  mesh.uvs[2 * ic + 1],  invW[ic],
+                        mesh.uvs[2 * ia] + out.uvOffset.u,  mesh.uvs[2 * ia + 1] + out.uvOffset.v,  invW[ia],
+                        mesh.uvs[2 * ibb] + out.uvOffset.u, mesh.uvs[2 * ibb + 1] + out.uvOffset.v, invW[ibb],
+                        mesh.uvs[2 * ic] + out.uvOffset.u,  mesh.uvs[2 * ic + 1] + out.uvOffset.v,  invW[ic],
                         normal.x, normal.y, normal.z,
                         color,
                         wiredFlag,
@@ -315,7 +317,7 @@ namespace GLibpp::Render {
                     float c[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
                     if (out.colors) unpackVertexColor(out.colors[idx[k]], c);
                     clipIn[k] = ClipVertex{ cp.clipX, cp.clipY, cp.clipZ, cp.clipW,
-                                            mesh.uvs[2 * idx[k]], mesh.uvs[2 * idx[k] + 1],
+                                            mesh.uvs[2 * idx[k]] + out.uvOffset.u, mesh.uvs[2 * idx[k] + 1] + out.uvOffset.v,
                                             idx[k],
                                             n ? n[0] : 0.0f, n ? n[1] : 0.0f, n ? n[2] : 0.0f,
                                             c[0], c[1], c[2], c[3] };

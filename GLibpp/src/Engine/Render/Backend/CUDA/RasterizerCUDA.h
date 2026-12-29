@@ -65,6 +65,10 @@ namespace GLibpp::Render {
         // barvy vrcholu ARGB, jedna na vrchol; nullptr = mesh je nema nebo je
         // fragment shader necte (Assets::usesVertexColors)
         const uint32_t* colors;
+
+        // posun UV (Assets::UvOffset, pohyb textury v case); reserved drzi zarovnani
+        float offsetU, offsetV;
+        float reserved[2];
     };
     static_assert(sizeof(DrawEntryCUDA) % 16 == 0, "radek tabulky musi zustat 16B zarovnany");
 

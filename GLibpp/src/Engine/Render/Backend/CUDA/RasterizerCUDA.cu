@@ -247,8 +247,8 @@ namespace GLibpp::Render {
                     poly.sy[k] = p.scrPos[3 * gv + 1];
                     poly.sz[k] = p.scrPos[3 * gv + 2];
                     poly.iw[k] = p.invW[gv];
-                    poly.u[k] = e.uvs[2 * lv[k]];
-                    poly.v[k] = e.uvs[2 * lv[k] + 1];
+                    poly.u[k] = e.uvs[2 * lv[k]] + e.offsetU;
+                    poly.v[k] = e.uvs[2 * lv[k] + 1] + e.offsetV;
                     if (poly.smooth) copyNormal(p, gv, poly.normals + 3 * k);
                     if (poly.colored) unpackVertexColor(e.colors[lv[k]], poly.colors + 4 * k);
                 }
@@ -261,7 +261,7 @@ namespace GLibpp::Render {
                 const uint32_t gv = vertexBase + lv[k];
                 work.in[k] = ClipVertex{ p.clipPos[4 * gv], p.clipPos[4 * gv + 1],
                                          p.clipPos[4 * gv + 2], p.clipPos[4 * gv + 3],
-                                         e.uvs[2 * lv[k]], e.uvs[2 * lv[k] + 1], lv[k],
+                                         e.uvs[2 * lv[k]] + e.offsetU, e.uvs[2 * lv[k] + 1] + e.offsetV, lv[k],
                                          0.0f, 0.0f, 0.0f };
                 if (poly.smooth) {
                     work.in[k].nx = p.viewNormal[3 * gv];
@@ -545,8 +545,8 @@ namespace GLibpp::Render {
                 tv.sy[k] = p.scrPos[3 * gv + 1];
                 tv.sz[k] = p.scrPos[3 * gv + 2];
                 tv.iw[k] = p.invW[gv];
-                tv.u[k] = e.uvs[2 * lv[k]];
-                tv.v[k] = e.uvs[2 * lv[k] + 1];
+                tv.u[k] = e.uvs[2 * lv[k]] + e.offsetU;
+                tv.v[k] = e.uvs[2 * lv[k] + 1] + e.offsetV;
             }
             tv.nx = 0.0f; tv.ny = 0.0f; tv.nz = 0.0f;
             tv.smooth = withNormal && p.viewNormal && e.normals;
@@ -979,9 +979,9 @@ namespace GLibpp::Render {
                     p.scrPos[3 * ga], p.scrPos[3 * ga + 1], p.scrPos[3 * ga + 2],
                     p.scrPos[3 * gb], p.scrPos[3 * gb + 1], p.scrPos[3 * gb + 2],
                     p.scrPos[3 * gc], p.scrPos[3 * gc + 1], p.scrPos[3 * gc + 2],
-                    e.uvs[2 * ia], e.uvs[2 * ia + 1], p.invW[ga],
-                    e.uvs[2 * ib], e.uvs[2 * ib + 1], p.invW[gb],
-                    e.uvs[2 * ic], e.uvs[2 * ic + 1], p.invW[gc],
+                    e.uvs[2 * ia] + e.offsetU, e.uvs[2 * ia + 1] + e.offsetV, p.invW[ga],
+                    e.uvs[2 * ib] + e.offsetU, e.uvs[2 * ib + 1] + e.offsetV, p.invW[gb],
+                    e.uvs[2 * ic] + e.offsetU, e.uvs[2 * ic + 1] + e.offsetV, p.invW[gc],
                     Nx, Ny, Nz,
                     Core::Color(drawColor),
                     true,

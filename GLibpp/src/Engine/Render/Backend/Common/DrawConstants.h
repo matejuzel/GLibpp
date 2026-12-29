@@ -18,10 +18,10 @@ namespace GLibpp::Render {
     // 12). Shadery obou je ctou jako pole ctveric u[] se stejnym rozlozenim.
 
     // u: 0 viewport -> target (meritko xy, posun zw), 1 smer ke svetlu + ambient,
-    // 2 invFalloff, cameraLevel, cameraExp, groundBend, 3 rise0, riseDX, riseDY,
+    // 2 invFalloff, cameraLevel, cameraExp, groundBend, 3 rise0, riseDX, riseDY, posun U,
     // 4 x = shader, y = drateny model, z = alfa test, w = mesh ma normaly,
     // 5 xy = 1 / rozmer viewportu, z = je textura, w = mesh ma barvy vrcholu,
-    // 6 ladici odstin 0..255, 7 barva mlhy 0..255 + hustota,
+    // 6 ladici odstin 0..255 + posun V, 7 barva mlhy 0..255 + hustota,
     // 8 paprsek pixelu (rayX0, rayDX, rayY0, rayDY),
     // 9 az 11 Block vertex shaderu (Assets::VertexBlock).
     inline constexpr int kVertexBlockRow = 9;
@@ -91,12 +91,13 @@ namespace GLibpp::Render {
         set(u[4], float(drawingState.fragmentShader), wired ? 1.0f : 0.0f,
             drawingState.alphaTest && !drawingState.blend && !wired ? 1.0f : 0.0f, normals ? 1.0f : 0.0f);
         set(u[5], 1.0f / float(area.width), 1.0f / float(area.height), textured ? 1.0f : 0.0f, colors ? 1.0f : 0.0f);
-        setRgb(u[6], drawingState.textureTint, 0.0f);
+        setRgb(u[6], drawingState.textureTint, drawingState.uvOffset.v);
+        u[3][3] = drawingState.uvOffset.u;
         if (const Fog fog = drawingState.fog(); fogEnabled(fog)) {
             setRgb(u[7], fog.color, fog.density);
             set(u[8], fog.rayX0, fog.rayDX, fog.rayY0, fog.rayDY);
             set(u[2], fog.invFalloff, fog.cameraLevel, fog.cameraExp, fog.groundBend);
-            set(u[3], fog.rise0, fog.riseDX, fog.riseDY, 0.0f);
+            set(u[3], fog.rise0, fog.riseDX, fog.riseDY, drawingState.uvOffset.u);
         }
         return out;
     }

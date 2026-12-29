@@ -547,6 +547,8 @@ namespace GLibpp::Render {
             drawingState.lightDirectionView(tmpl.lightX, tmpl.lightY, tmpl.lightZ);
             tmpl.tint = drawingState.textureTint;
             tmpl.ambient = drawingState.lightAmbient;
+            tmpl.offsetU = drawingState.uvOffset.u;
+            tmpl.offsetV = drawingState.uvOffset.v;
             const Assets::VertexBlock vertexBlock = drawingState.vertexBlock(*drawingState.vertexShader);
             static_assert(sizeof(tmpl.vertexBlock) == sizeof(vertexBlock.data));
             std::memcpy(tmpl.vertexBlock, vertexBlock.data, sizeof(tmpl.vertexBlock));

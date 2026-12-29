@@ -39,6 +39,9 @@ Makefile
 # Claude Code worktrees (samostatne working trees, nepatri do main)
 .claude/worktrees/
 
+# Python
+__pycache__/
+
 # Others
 *.tmp
 *.bak

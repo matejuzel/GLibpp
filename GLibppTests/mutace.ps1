@@ -287,8 +287,44 @@ $mutations = @(
            New = 'visible[c] || cells.outsideWorld(set.cells[c]);' }) },
 
     @{ Name = "sada: objekty viditelne bunky se neorezavaji"; File = $submit; Edits = @(
-        @{ Old = 'if (culling.outside(item->model, bounds) || beyond('
-           New = 'if (beyond(' }) },
+        @{ Old = '|| culling.outside(item->model, bounds) || beyond('
+           New = '|| beyond(' }) },
+
+    @{ Name = "sada: rozsah vzdalenosti polozky se ignoruje"; File = $submit; Edits = @(
+        @{ Old = 'if (outOfRange(item->model, item->range)'
+           New = 'if (false' }) },
+
+    @{ Name = "sada: rozsah vzdalenosti pruhledne polozky se ignoruje"; File = $submit; Edits = @(
+        @{ Old = 'if (outOfRange(item.model, item.range)'
+           New = 'if (false' }) },
+
+    @{ Name = "sada: rozsah vzdalenosti nepatri dolni hranice"; File = "GLibpp\src\Engine\Assets\StaticSet.h"; Edits = @(
+        @{ Old = 'return distanceSquared >= from &&'
+           New = 'return distanceSquared > from &&' }) },
+
+    @{ Name = "sada: rozsah vzdalenosti casti je jen z prvni polozky"; File = "GLibpp\src\Engine\Assets\StaticSet.h"; Edits = @(
+        @{ Old = 'from = (std::min)(from, o.from); to = (std::max)(to, o.to);'
+           New = '' }) },
+
+    @{ Name = "sada: rozsah vzdalenosti casti bez polomeru pocatku"; File = $submit; Edits = @(
+        @{ Old = 'const float radius = origins.radius + slack;'
+           New = 'const float radius = slack;' }) },
+
+    @{ Name = "sada: rozsah vzdalenosti casti ma prohozene meze"; File = $submit; Edits = @(
+        @{ Old = 'reach[part.cell].nearest >= part.range.to'
+           New = 'reach[part.cell].nearest >= part.range.from' }) },
+
+    @{ Name = "pohyb textury: cas z draw listu se nepouzije"; File = $submit; Edits = @(
+        @{ Old = 'material.motion.at(drawingState.animationTime)'
+           New = 'material.motion.at(0.0)' }) },
+
+    @{ Name = "pohyb textury: obrazky jen z prvniho radku"; File = "GLibpp\src\Engine\Assets\TextureMotion.h"; Edits = @(
+        @{ Old = 'v += row / rows;'
+           New = '' }) },
+
+    @{ Name = "pohyb textury: DIB neposouva V orezaneho trojuhelnika"; File = "GLibpp\src\Engine\Render\Backend\DIB\GeometryPipelineDIB.h"; Edits = @(
+        @{ Old = 'mesh.uvs[2 * idx[k] + 1] + out.uvOffset.v'
+           New = 'mesh.uvs[2 * idx[k] + 1]' }) },
 
     @{ Name = "sada: usek kresli materialem predchoziho"; File = $submit; Edits = @(
         @{ Old = 'bindMaterial(material);

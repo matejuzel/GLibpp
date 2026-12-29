@@ -17,6 +17,18 @@
 //   radky "meshblend <kus>.glmesh <textura>" - kus s pruhlednym michanim
 //                    (vrstvy terenu; Funkce-34); vsechny kusy kresli shader
 //                    TexturedLitColored (barvy vrcholu z .glmesh, kdyz je ma)
+//   radky "model <jmeno>" a za nim "part <od> <do> <kus>.glmesh <textura>" -
+//                    model z vice dilu; dil se kresli jen ve vzdalenosti
+//                    od..do metru (do 0 = bez omezeni). Navazujici rozsahy
+//                    jsou urovne detailu (LOD, Funkce-36): strom zblizka cely,
+//                    z dalky dva obdelniky. "partblend" = dil s michanim (pavuciny)
+//   radky "place <jmeno> <12 cisel>" - umisteni modelu, matice 3x4 po radcich
+//   radky "scroll <u> <v> <textura>" (pred radky mesh) - textura tece: posun v
+//                    opakovanich za sekundu (voda, lava; Material::motion)
+//   radky "frames <sloupcu> <radku> <za sekundu> <textura>" (pred radky mesh) -
+//                    textura je mrizka stridajicich se obrazku (ohen)
+//   radky "unlit <textura>" (pred radky mesh) - textura sviti sama, bez svetla
+//                    a stinu (ohen, lava)
 // Slozka se zada --data <slozka>, jinak kDefaultData; relativni cesta se
 // hleda vuci pracovni slozce a slozce nad ni, pak vuci slozce exe a jejim nadrazenym (koren
 // repa). Data nejsou v gitu.
@@ -32,8 +44,7 @@
 //                      drzeni + / - dele nez 0,3 s plynule x2 za sekundu)
 //
 // Svetlo je pevne slunce shora z boku s ambientem 0,45; kolize s terenem
-// nejsou (kamera prochazi vsim). Pruhledne casti textur (listi, ploty) engine
-// zatim nekresli pruhledne - alfa kanal se ignoruje (Funkce-18, omezeni).
+// nejsou (kamera prochazi vsim).
 //
 // ---------------------------------------------------------------------------
 // CO SLO POUZIT TAK, JAK TO JE
@@ -112,6 +123,7 @@ namespace {
         float pitch = -0.35f;     // kladny nahoru
         float baseSpeed = 12.0f;  // m/s
         float speedKeyHeld = 0.0f;
+        double seconds = 0.0;     // cas behu: tekouci voda, ohen
 
         friend ViewerState Slerp(const ViewerState& a, const ViewerState& b, float t)
         {
@@ -120,6 +132,7 @@ namespace {
             // uhly se meni po malych krocich a yaw se nezalamuje (zadny skok o 2 pi)
             r.yaw = a.yaw + (b.yaw - a.yaw) * t;
             r.pitch = a.pitch + (b.pitch - a.pitch) * t;
+            r.seconds = a.seconds + (b.seconds - a.seconds) * t;
             return r;
         }
     };
@@ -151,7 +164,7 @@ namespace {
         static constexpr float kHoldDelay = 0.3f;     // s drzeni, nez zacne plynula zmena rychlosti
         static constexpr float kStartHeight = 150.0f; // m nad pocatkem, odkud je videt cely svet
 
-        // ramec snimku (7 prikazu) a zapecena sada kusu, s rezervou
+        // ramec snimku (8 prikazu) a zapecena sada kusu, s rezervou
         size_t drawListCapacity() const { return 16; }
 
         void setup(Host::SetupContext& context, ViewerState& initial)
@@ -170,12 +183,55 @@ namespace {
             std::map<std::string, Assets::MaterialHandle> materials;
             std::vector<Assets::MeshInstance> instances;   // kusy sveta, na konci se zapecou do sady
             std::set<std::string> alphaTextures;             // textury s alfa testem (radky alpha)
+            std::set<std::string> unlitTextures;             // textury, ktere sviti samy (radky unlit)
             std::map<std::string, Assets::TextureHandle> textures;   // textura podle jmena (sdili ji vic materialu)
             std::map<std::string, float> textureRange;               // dosah zobrazeni podle textury (radky range)
+            std::map<std::string, Assets::TextureMotion> motions;                   // pohyb textury (radky scroll, frames)
             bool haveBounds = false;
             bool haveStart = false;
             Vec4 start{ 0, 0, 0, 1 };
             float startYaw = 0.0f;
+
+            // material podle textury a michani; shader je pro vsechny kusy
+            // tyz (TexturedLitColored: kus bez barev vrcholu kresli jako
+            // TexturedLit), takze se kusy s barvami a bez nich na CUDA
+            // nerozdeli do ruznych davek (zmereno: 170 davek na snimek a
+            // 34 FPS proti 67 se dvema shadery)
+            const auto materialFor = [&](const std::string& textureName, bool blend) {
+                const std::string key = textureName + (blend ? "|blend" : "");
+                const auto [material, added] = materials.try_emplace(key);
+                if (added) {
+                    const auto [tex, newTexture] = textures.try_emplace(textureName);
+                    if (newTexture) tex->second = textureName == "-"
+                        ? Assets::TEXTURE_HANDLE_INVALID : context.assets.texture(textureName);
+                    const auto moving = motions.find(textureName);
+                    material->second = context.resources.materialRegister({
+                        .shader = unlitTextures.count(textureName) ? Assets::FragmentShaderId::TexturedAniso : Assets::FragmentShaderId::TexturedLitColored,
+                        .texture = tex->second, .alphaTest = alphaTextures.count(textureName) != 0, .blend = blend,
+                        .maxDistance = textureRange.count(textureName) ? textureRange[textureName] : 0.0f,
+                        .motion = moving == motions.end() ? Assets::TextureMotion{} : moving->second });
+                }
+                return material->second;
+            };
+            const auto warnIfLate = [&](const std::string& name, const char* keyword) {
+                if (textures.count(name))
+                    Core::Log::warning("Svet: radek '%s' pro %s je az za jejim kusem a nema vliv", keyword, name.c_str());
+            };
+            // jmeno souboru .glmesh a textura = zbytek radku (muze obsahovat mezeru)
+            const auto readPiece = [&](std::istringstream& in, const std::string& line, bool blend) {
+                std::string meshName, textureName;
+                in >> meshName;
+                std::getline(in >> std::ws, textureName);
+                while (!textureName.empty() && (textureName.back() == ' ' || textureName.back() == '\r')) textureName.pop_back();
+                if (meshName.empty() || textureName.empty())
+                    throw std::runtime_error("Svet: " + listPath + " ma neplatny radek: " + line);
+                // barvu instance pouzije shader jen u kusu bez textury
+                return Assets::MeshInstance{ context.assets.mesh(meshName), Mtx4::Identity(), Core::Color(180, 180, 180),
+                                             materialFor(textureName, blend) };
+            };
+            std::map<std::string, std::vector<Assets::MeshInstance>> models;   // dily modelu (radky model, part)
+            std::vector<Assets::MeshInstance>* currentModel = nullptr;
+            size_t placed = 0;
 
             std::string line;
             while (std::getline(list, line)) {
@@ -200,6 +256,14 @@ namespace {
                     if (!name.empty()) alphaTextures.insert(name);
                     continue;
                 }
+                if (keyword == "unlit") {
+                    std::string name;
+                    std::getline(in >> std::ws, name);
+                    while (!name.empty() && (name.back() == ' ' || name.back() == '\r')) name.pop_back();
+                    if (!name.empty()) unlitTextures.insert(name);
+                    warnIfLate(name, "unlit");
+                    continue;
+                }
                 if (keyword == "range") {
                     float meters = 0.0f;
                     std::string name;
@@ -209,35 +273,52 @@ namespace {
                     if (!name.empty() && meters > 0.0f) textureRange[name] = meters;
                     continue;
                 }
-                if (keyword != "mesh" && keyword != "meshblend") continue;
-                const bool blend = keyword == "meshblend";
-                // textura = zbytek radku (jmeno souboru muze obsahovat mezeru)
-                std::string meshName, textureName;
-                in >> meshName;
-                std::getline(in >> std::ws, textureName);
-                while (!textureName.empty() && (textureName.back() == ' ' || textureName.back() == '\r')) textureName.pop_back();
-                if (meshName.empty() || textureName.empty())
-                    throw std::runtime_error("Svet: " + listPath + " ma neplatny radek: " + line);
-
-                const Assets::MeshHandle mh = context.assets.mesh(meshName);
-                // material podle textury a michani; shader je pro vsechny kusy
-                // tyz (TexturedLitColored: kus bez barev vrcholu kresli jako
-                // TexturedLit), takze se kusy s barvami a bez nich na CUDA
-                // nerozdeli do ruznych davek (zmereno: 170 davek na snimek a
-                // 34 FPS proti 67 se dvema shadery)
-                const std::string key = textureName + (blend ? "|blend" : "");
-                const auto [material, added] = materials.try_emplace(key);
-                if (added) {
-                    const auto [tex, newTexture] = textures.try_emplace(textureName);
-                    if (newTexture) tex->second = textureName == "-"
-                        ? Assets::TEXTURE_HANDLE_INVALID : context.assets.texture(textureName);
-                    material->second = context.resources.materialRegister({
-                        .shader = Assets::FragmentShaderId::TexturedLitColored,
-                        .texture = tex->second, .alphaTest = alphaTextures.count(textureName) != 0, .blend = blend,
-                        .maxDistance = textureRange.count(textureName) ? textureRange[textureName] : 0.0f });
+                if (keyword == "scroll" || keyword == "frames") {
+                    Assets::TextureMotion m;   // scroll a frames teze textury se scitaji
+                    if (keyword == "scroll") in >> m.scrollU >> m.scrollV;
+                    else in >> m.columns >> m.rows >> m.frameRate;
+                    std::string name;
+                    std::getline(in >> std::ws, name);
+                    while (!name.empty() && (name.back() == ' ' || name.back() == '\r')) name.pop_back();
+                    if (in.fail() || name.empty() || m.columns < 1 || m.rows < 1)
+                        throw std::runtime_error("Svet: " + listPath + " ma neplatny radek: " + line);
+                    Assets::TextureMotion& all = motions[name];
+                    if (keyword == "scroll") { all.scrollU = m.scrollU; all.scrollV = m.scrollV; }
+                    else { all.columns = m.columns; all.rows = m.rows; all.frameRate = m.frameRate; }
+                    warnIfLate(name, keyword.c_str());
+                    continue;
                 }
-                // barvu instance pouzije shader jen u kusu bez textury
-                instances.push_back(Assets::MeshInstance{ mh, Mtx4::Identity(), Core::Color(180, 180, 180), material->second });
+                if (keyword == "model") {
+                    std::string name;
+                    in >> name;
+                    currentModel = &models[name];
+                    continue;
+                }
+                if (keyword == "part" || keyword == "partblend") {
+                    float from = 0.0f, to = 0.0f;
+                    in >> from >> to;
+                    if (in.fail() || !currentModel) throw std::runtime_error("Svet: " + listPath + " ma neplatny radek: " + line);
+                    currentModel->push_back(readPiece(in, line, keyword == "partblend"));
+                    currentModel->back().visibleFrom = from;
+                    currentModel->back().visibleTo = to;
+                    continue;
+                }
+                if (keyword == "place") {
+                    std::string name;
+                    in >> name;
+                    Mtx4 m = Mtx4::Identity();
+                    for (int r = 0; r < 3; ++r) for (int c = 0; c < 4; ++c) in >> m.at(r, c);
+                    const auto model = models.find(name);
+                    if (in.fail() || model == models.end()) throw std::runtime_error("Svet: " + listPath + " ma neplatny radek: " + line);
+                    for (Assets::MeshInstance part : model->second) {
+                        part.localTransform = m;
+                        instances.push_back(part);
+                    }
+                    ++placed;
+                    continue;
+                }
+                if (keyword != "mesh" && keyword != "meshblend") continue;
+                instances.push_back(readPiece(in, line, keyword == "meshblend"));
             }
             if (instances.empty()) throw std::runtime_error("Svet: " + listPath + " neobsahuje zadny kus");
             for (const std::string& name : alphaTextures)   // radek alpha za radky mesh nebo s jinym jmenem
@@ -245,7 +326,7 @@ namespace {
                     Core::Log::warning("Svet: radek 'alpha %s' nepouzila zadna textura (musi byt pred radky mesh)", name.c_str());
             pieces = context.resources.staticSetRegister(instances);
             if (!haveBounds) throw std::runtime_error("Svet: " + listPath + " nema radek bounds");
-            Core::Log::info("Svet: %zu kusu, %zu textur podle %s", instances.size(), textures.size() - textures.count("-"), listPath.c_str());
+            Core::Log::info("Svet: %zu kusu (z toho %zu umistenych modelu), %zu textur podle %s", instances.size(), placed, textures.size() - textures.count("-"), listPath.c_str());
 
             // start nad stredem sveta (vyska pevne - obalku muze zkreslit
             // objekt daleko pod svetem), pohled sikmo dolu
@@ -267,6 +348,8 @@ namespace {
             const Input::Mouse& mouse = step.input.mouse;
 
             if (keys.wasPressed(Input::KeyMap::KEY_ESC)) step.requestQuit();
+
+            s.seconds += step.dt;
 
             constexpr float kRadiansPerCount = 0.0022f;
             if (mouse.isLocked()) {
@@ -332,6 +415,7 @@ namespace {
             // pevne slunce: vysoko, z jihozapadu
             out.setLight(Vec4(-0.35f, 0.85f, 0.4f, 0.0f), 0.45f);
 
+            out.setAnimationTime(s.seconds);
             out.drawStatic(pieces);
         }
     };

@@ -448,6 +448,20 @@ namespace BackendScenes {
             s.draw(base, tilted, Core::Color(255, 0, 0));
             s.draw(base, Mtx4::Translation(2.6f, -2.0f, -6.5f), Core::Color(60, 170, 80, 90));
         }, 1, 4);
+        // posun textury v case (Funkce-37), i na plose orezane blizkou rovinou a s mlhou
+        compareWithDib<Hardware>("posun textury", 200, [&](auto& s) {
+            const auto quad = s.add(MeshFactory::CreateQuad(4.0f));
+            s.drawingState.fragmentShader = FragmentShaderId::Textured;
+            s.texture(7, 5, [](uint32_t x, uint32_t y) { return 0xFF000000u | noise(x, y); });
+            s.drawingState.uvOffset = { 0.3f, 0.0f };
+            s.draw(quad, tilted, orange);
+            s.drawingState.uvOffset = { 0.0f, 0.45f };
+            s.draw(quad, Mtx4::Translation(1.0f, -1.6f, -1.8f) * Mtx4::RotationX(-1.2f), orange);
+            s.drawingState.fogColor = Core::Color(180, 190, 210);
+            s.drawingState.fogDensity = 0.03f;
+            s.drawingState.uvOffset = { 0.6f, 0.2f };
+            s.draw(quad, Mtx4::Translation(-2.5f, 2.0f, -9.0f), blue);
+        });
         compareWithDib<Hardware>("michani bez hloubky", 60, [&](auto& s) {
             const auto quad = s.add(colored(4.0f));
             s.drawingState.depthbufferHandle = Render::TARGET_INVALID;

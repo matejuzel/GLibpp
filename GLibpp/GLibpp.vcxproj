@@ -79,6 +79,7 @@
     <ClInclude Include="src\Engine\Render\Backend\CUDA\VertexKernelCUDA.h" />
     <ClInclude Include="src\Engine\Assets\MeshInstance.h" />
     <ClInclude Include="src\Engine\Assets\Material.h" />
+    <ClInclude Include="src\Engine\Assets\TextureMotion.h" />
     <ClInclude Include="src\Engine\Assets\StaticSet.h" />
     <ClInclude Include="src\Engine\Render\DefaultLight.h" />
     <ClInclude Include="src\Engine\Render\Fog.h" />

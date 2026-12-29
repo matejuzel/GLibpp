@@ -23,7 +23,7 @@ namespace GLibpp::Render {
     // Co slibuje:
     //  - Commandy se provadeji v poradi, v jakem jsou v seznamu. Stavove
     //    commandy (SetView, SetProjection, SetViewport, SetFramebuffer,
-    //    SetDepthbuffer, SetDebugTint, SetLight, SetVertexParams, SetFog) meni stav pruchodu; kazde
+    //    SetDepthbuffer, SetDebugTint, SetLight, SetVertexParams, SetFog, SetAnimationTime) meni stav pruchodu; kazde
     //    kresleni a kazdy Clear vidi presne ten, ktery byl nastaven pred nim.
     //  - Kazdy DrawMesh s platnou instanci se vykresli prave jednou, s
     //    transformaci world * localTransform, s odstinem sve instance a s
@@ -52,7 +52,11 @@ namespace GLibpp::Render {
     //  - DrawStatic nakresli zapecenou sadu (Assets::StaticSet, Engine-21) se
     //    stejnym vysledkem, jako by jeji objekty prisly v DrawMesh za sebou:
     //    tytez materialy, orez i pravidla davek, jen poradi objektu sada
-    //    nezarucuje - obraz je tedy stejny pro plne modely s hloubkou. Bunky mimo pohledove teleso se zahodi cele, bez ohledu
+    //    nezarucuje - obraz je tedy stejny pro plne modely s hloubkou.
+    //    Vyjimka: vynecha objekty mimo jejich rozsah vzdalenosti
+    //    (MeshInstance::visibleFrom, visibleTo; meri se k pocatku objektu) a
+    //    mimo dosah materialu (Material::maxDistance), DrawMesh kresli vzdy.
+    //    Bunky mimo pohledove teleso se zahodi cele, bez ohledu
     //    na pocet objektu. Davka ma nejvys tolik polozek co vetsi z aren
     //    (batchArena, SubmitState::staticArena). Se sousednimi DrawMesh se
     //    neslucuje.
@@ -381,6 +385,34 @@ namespace GLibpp::Render {
                     return center.x * center.x + center.y * center.y + center.z * center.z > reach * reach;
                 };
 
+                // rozsah vzdalenosti instance (LOD): podle pocatku objektu, ne podle
+                // obalky - urovne tehoz objektu maji ruzne obalky a jen spolecny
+                // bod zaruci, ze se vystridaji bez mezery a bez prekryti
+                auto outOfRange = [&view](const Mtx4& model, const Assets::StaticSet::Range& range) {
+                    if (!range.limited()) return false;
+                    const Vec4 p = view * Vec4(model.at(0, 3), model.at(1, 3), model.at(2, 3), 1.0f);
+                    return !range.contains(p.x * p.x + p.y * p.y + p.z * p.z);
+                };
+
+                // nejblizsi a nejvzdalenejsi pocatek objektu bunky od kamery (mocniny)
+                struct { float nearest, farthest; } reach[Assets::StaticSet::kMaxCells];
+                for (size_t c = 0; c < set.cells.size(); ++c)
+                {
+                    if (!visible[c]) continue;
+                    const Assets::StaticSet::Origins& origins = set.cellOrigins[c];
+                    const Vec4 p = view * origins.center;
+                    const float d = std::sqrt(p.x * p.x + p.y * p.y + p.z * p.z);
+                    // poloha objektu v prostoru kamery se zaokrouhluje umerne vzdalenosti
+                    // kamery od pocatku sveta, odmocnina a mocnina umerne d
+                    const float slack = 1e-5f * (d + std::fabs(view.at(0, 3)) + std::fabs(view.at(1, 3)) + std::fabs(view.at(2, 3)));
+                    const float radius = origins.radius + slack;
+                    const float nearest = d > radius ? d - radius : 0.0f, farthest = d + radius;
+                    reach[c] = { nearest * nearest, farthest * farthest };
+                }
+                auto skipped = [&](const Assets::StaticSet::Part& part) {
+                    return !visible[part.cell] || reach[part.cell].nearest >= part.range.to || reach[part.cell].farthest < part.range.from;
+                };
+
                 const bool ownArena = state.staticArenaCapacity > batchArenaCapacity;
                 MeshDrawItem* const arena = ownArena ? state.staticArena.get() : batchArena;
                 const size_t arenaCapacity = ownArena ? state.staticArenaCapacity : batchArenaCapacity;
@@ -389,7 +421,7 @@ namespace GLibpp::Render {
                 {
                     const Assets::StaticSet::Part* const parts = set.parts.data() + run.firstPart;
                     uint32_t p = 0;
-                    while (p < run.partCount && !visible[parts[p].cell]) ++p;
+                    while (p < run.partCount && skipped(parts[p])) ++p;
                     if (p == run.partCount) continue;   // z useku neni videt nic
 
                     const Geometry::MeshBounds& bounds = resources.meshBounds(run.mesh);
@@ -402,11 +434,12 @@ namespace GLibpp::Render {
                     size_t count = 0;
                     for (; p < run.partCount; ++p)
                     {
-                        if (!visible[parts[p].cell]) continue;
+                        if (skipped(parts[p])) continue;
                         const Assets::StaticSet::Item* item = set.items.data() + parts[p].first;
                         for (const Assets::StaticSet::Item* const end = item + parts[p].count; item != end; ++item)
                         {
-                            if (culling.outside(item->model, bounds) || beyond(item->model, bounds, material.maxDistance)) continue;
+                            if (outOfRange(item->model, item->range)
+                                || culling.outside(item->model, bounds) || beyond(item->model, bounds, material.maxDistance)) continue;
                             if (single) { backend.drawMesh(drawingState, run.mesh, item->model, item->color, material.wireframe); continue; }
                             if (count == arenaCapacity) { sendBatch(run.mesh, arena, count); count = 0; }
                             arena[count++] = { item->model, item->color };
@@ -420,7 +453,8 @@ namespace GLibpp::Render {
                 {
                     const Assets::Material& material = resources.materialGet(item.material);
                     const Geometry::MeshBounds& itemBounds = resources.meshBounds(item.mesh);
-                    if (Culling(drawingState, *material.vertexShader).outside(item.model, itemBounds)
+                    if (outOfRange(item.model, item.range)
+                        || Culling(drawingState, *material.vertexShader).outside(item.model, itemBounds)
                         || beyond(item.model, itemBounds, material.maxDistance)) continue;
                     bindMaterial(material);
                     backend.drawMesh(drawingState, item.mesh, item.model, item.color, material.wireframe);
@@ -458,6 +492,7 @@ namespace GLibpp::Render {
                 drawingState.vertexShader = material.vertexShader;
                 drawingState.alphaTest = material.alphaTest;
                 drawingState.blend = material.blend;
+                drawingState.uvOffset = material.motion.at(drawingState.animationTime);
                 drawingState.texture = t;
                 drawingState.textureTint = debugTint ? resources.textureDebugTint(t) : 0xFFFFFFFFu;
             }
@@ -620,6 +655,11 @@ namespace GLibpp::Render {
                 r.drawingState.fogGroundBend = c.fog.groundBend;
             }
 
+            static void execSetAnimationTime(DrawListReplay& r, const Cmd& c)
+            {
+                r.drawingState.animationTime = c.time.seconds;
+            }
+
             static void execDrawStatic(DrawListReplay& r, const Cmd& c)
             {
                 const Assets::StaticSetHandle set = c.staticSet.set;
@@ -646,6 +686,7 @@ namespace GLibpp::Render {
                 &DrawListReplay::execDrawStatic,
                 &DrawListReplay::execSetVertexParams,
                 &DrawListReplay::execSetFog,
+                &DrawListReplay::execSetAnimationTime,
             };
             static_assert(std::size(kDispatch) == static_cast<size_t>(Cmd::Kind::Count),
                 "dispatch tabulka musi pokryvat vsechny druhy commandu");

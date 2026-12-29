@@ -59,6 +59,7 @@ namespace GLibpp::Render {
             DrawStatic,
             SetVertexParams,
             SetFog,
+            SetAnimationTime,
             Count // pocet druhu - neni to command
         };
 
@@ -83,6 +84,8 @@ namespace GLibpp::Render {
         };
         struct FogPayload      { Core::Color color; float density, base, falloff, groundBend; }; // SetFog, SetHeightFog: DrawingState::fog*
 
+        struct TimePayload     { double seconds; };                       // SetAnimationTime
+
         struct StaticSetPayload { Assets::StaticSetHandle set; };         // DrawStatic
 
         Kind kind = Kind::DrawMesh;
@@ -96,6 +99,7 @@ namespace GLibpp::Render {
             FlagPayload     flag;
             TexturePayload  texture;
             LightPayload    light;
+            TimePayload     time;
             StaticSetPayload staticSet;
             VertexParamsPayload vertexParams;
             FogPayload      fog;
@@ -171,7 +175,9 @@ namespace GLibpp::Render {
         // (ResourceManager::staticSetRegister) - jeden command bez ohledu na
         // pocet objektu. Obraz je stejny, jako by hra kreslila kazdy objekt
         // sady pres drawMesh, jen v poradi, ktere sada nezarucuje: u plnych
-        // modelu s hloubkou na nem nezalezi. STATIC_SET_HANDLE_INVALID se
+        // modelu s hloubkou na nem nezalezi. Navic sada vynecha objekty mimo
+        // rozsah vzdalenosti (MeshInstance::visibleFrom, visibleTo) a mimo
+        // dosah materialu (Material::maxDistance). STATIC_SET_HANDLE_INVALID se
         // tise preskoci.
         void drawStatic(Assets::StaticSetHandle set) {
             if (Command* c = push(Kind::DrawStatic)) c->staticSet = { set };
@@ -278,6 +284,14 @@ namespace GLibpp::Render {
                 c->vertexParams = { &Assets::kVertexProgram<Shader>, {} };
                 std::memcpy(c->vertexParams.data, &params, sizeof(params));
             }
+        }
+
+        // Cas pro pohyb textur v dalsim kresleni (Material::motion),
+        // sekundy od libovolneho pocatku; bez nej 0 = textury stoji. Hra ho ma
+        // vzit ze sveho stavu (interpolovany cas logiky), at pohyb necuka a pri
+        // pozastaveni stoji. Neplatny (NaN, nekonecno) se chova jako 0.
+        void setAnimationTime(double seconds) {
+            if (Command* c = push(Kind::SetAnimationTime)) c->time = { seconds };
         }
 
         // Mlha pro dalsi kresleni, vsude stejne husta (opar v dalce). density =

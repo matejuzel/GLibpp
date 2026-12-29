@@ -45,7 +45,7 @@ Varyings main(uint id : SV_VertexID, uint instance : SV_InstanceID)
     Varyings v;
     v.color = instances[instance].color;
     v.intensity = lambert(n);
-    v.uv = uvs[indices[id]];
+    v.uv = uvs[indices[id]] + float2(u[3].w, u[6].w);   // posun textury v case
     v.normal = n;
     if (shaderId() == kSmooth && u[4].w != 0.0)
     {

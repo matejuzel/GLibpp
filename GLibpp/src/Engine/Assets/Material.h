@@ -2,6 +2,7 @@
 
 #include "FragmentShaderId.h"
 #include "ResourceHandles.h"
+#include "TextureMotion.h"
 #include "VertexProgram.h"
 
 namespace GLibpp::Assets {
@@ -45,6 +46,9 @@ struct Material {
     // cela dal od kamery, se nekresli (trava, kere - Risen). 0 = bez omezeni.
     // Plati jen pro zapecenou sadu (DrawList::drawStatic), ne pro drawMesh.
     float maxDistance = 0.0f;
+
+    // Pohyb textury v case (tekouci voda, ohen; Funkce-37), vychozi zadny.
+    TextureMotion motion;
 
     // Kam se dostanou vrcholy: vychozi jen maticemi. Vlastni shader klienta se
     // sem da jako &Assets::kVertexProgram<MujShader> (VertexShader.h), jeho

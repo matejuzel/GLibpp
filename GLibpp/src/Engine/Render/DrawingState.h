@@ -12,6 +12,7 @@
 #include "FragmentShaderId.h"
 #include "ResourceHandles.h"
 #include "TargetHandle.h"
+#include "TextureMotion.h"
 #include "VertexProgram.h"
 
 namespace GLibpp::Render {
@@ -182,6 +183,12 @@ namespace GLibpp::Render {
 
         // pruhledne michani (Assets::Material::blend), taky z materialu
         bool blend = false;
+
+        // posun UV kresleni (Assets::TextureMotion::at), z materialu a casu; 0..1
+        Assets::UvOffset uvOffset;
+
+        // cas pohybu textur v sekundach (command SetAnimationTime); backend ho necte
+        double animationTime = 0.0;
 
         // mlha (commandy SetFog a SetHeightFog), pro shadery ji sklada fog():
         // hustota na jednotku sveta (0 = bez mlhy, vychozi), falloff = o kolik

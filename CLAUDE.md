@@ -62,7 +62,7 @@ The windowed programs are `./x64/Debug/Auto.exe` (demo), `./x64/Debug/Krychle.ex
 
 A change to the engine, the host or a backend is finished only when all of this holds. What does not hold is stated plainly in the commit message and in the backlog as "neověřeno" — never left out.
 
-1. **Tests come from the contract**, not from what the code happens to do, and never pin a bug. Every new invariant has a deliberate mistake in `GLibppTests\mutace.ps1`, written with the test, and `mutace.ps1 -Check` passes (every pattern still matches the code). Running the mutations is not part of finishing a change (below).
+1. **Tests come from the contract**, not from what the code happens to do, and never pin a bug. Every new invariant has a deliberate mistake in `GLibppTests\mutace.ps1`, written with the test, and `mutace.ps1 -Check` passes (every pattern still matches the code). Running the mutations is not part of finishing a change (below). **Tests are written for the engine only** (owner, 2026-12-29): features of the engine, the host and the backends get tests; the applications (the demo, the examples, their data tools) need none for now. Their existing tests stay and must pass.
 2. **An independent reviewer has read it before the commit**: the agent `glib-reviewer` (Opus 5.5, medium effort; "review", "code review" and "CR" all mean this). Its findings are fixed or recorded in the backlog.
 3. **The whole solution builds in Debug without warnings and all tests pass.** Release is the owner's to build.
 4. **What shows in a window was run** through `verifier-gui` (after asking; on the desktop with CUDA without asking) and the screenshots were looked at.

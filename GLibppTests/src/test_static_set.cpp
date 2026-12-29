@@ -413,6 +413,106 @@ namespace StaticSetTest {
         check(order, "sada: pruhledne polozky jdou az po ostatnich a v poradi registrace");
     }
 
+    // LOD (MeshInstance::visibleFrom, visibleTo): dve urovne na tomze miste s
+    // navazujicim rozsahem - kde by se kreslila jedna instance bez rozsahu, kresli
+    // se prave jedna uroven, a to podle vzdalenosti pocatku objektu od kamery.
+    // Uroven se pozna podle modre slozky odstinu.
+    void testDetailLevels()
+    {
+        constexpr float kSwitch = 60.0f;
+        World w(600, false);
+        const auto glass = w.resources.materialRegister({ .blend = true });
+        std::vector<MeshInstance> levels, plain;
+        for (size_t i = 0; i < w.objects.size(); ++i) {
+            MeshInstance m = w.objects[i];
+            if (i % 5 == 0) m.material = glass;
+            m.color = Color(uint8_t(i), uint8_t(i >> 8), 7);
+            plain.push_back(m);
+            m.visibleTo = kSwitch; levels.push_back(m);
+            m.color = Color(uint8_t(i), uint8_t(i >> 8), 8);
+            m.visibleFrom = kSwitch; m.visibleTo = 0.0f; levels.push_back(m);
+        }
+        const StaticSetHandle set = w.resources.staticSetRegister(levels);
+        const StaticSetHandle reference = w.resources.staticSetRegister(plain);
+        const uint32_t farMark = Color(0, 0, 8).toRGBA() ^ Color(0, 0, 7).toRGBA();
+        const uint32_t blueMask = Color(0, 0, 255).toRGBA() ^ Color(0, 0, 0).toRGBA();
+        const uint32_t farBlue = Color(0, 0, 8).toRGBA() & blueMask;
+        bool same = true, byDistance = true;
+        size_t closeCount = 0, farCount = 0;
+        for (const View& view : kViews) {
+            Render::SubmitState state;
+            Recorder got = drawSet(w, set, view, true, 1024, state);
+            for (Drawn& d : got.drawn) {
+                const bool isFar = (d.color & blueMask) == farBlue;
+                const float x = d.model[3] - view.eye.x, y = d.model[7] - view.eye.y, z = d.model[11] - view.eye.z;
+                const float distance = std::sqrt(x * x + y * y + z * z);
+                if (std::fabs(distance - kSwitch) > 0.01f) byDistance = byDistance && isFar == (distance > kSwitch);
+                (isFar ? farCount : closeCount) += 1;
+                if (isFar) d.color ^= farMark;
+            }
+            same = same && sameDraws(got, drawSet(w, reference, view, true, 1024, state));
+        }
+        check(same, "sada: z urovni detailu na jednom miste se kresli vzdy prave jedna");
+        check(byDistance && closeCount > 50 && farCount > 50, "sada: uroven detailu se vybira podle vzdalenosti od kamery");
+
+        // presne na hranici: visibleFrom <= d < visibleTo, kresli se jen vzdalena
+        // uroven; objekt je sam v bunce, takze plati i pro zahozeni cele casti
+        const auto drawnAt = [&](float from, float to) {
+            World one(1, false);
+            MeshInstance m = one.objects[0];
+            m.localTransform = Mtx4::Translation(0.0f, 0.0f, -kSwitch);
+            m.visibleFrom = from; m.visibleTo = to;
+            const std::vector<MeshInstance> only = { m };
+            const StaticSetHandle single = one.resources.staticSetRegister(only);
+            Render::SubmitState state;
+            return drawSet(one, single, View{ Vec4(0, 0, 0, 1), Vec4(0, 0, -1, 1) }, true, 16, state).drawn.size();
+        };
+        const float nan = std::numeric_limits<float>::quiet_NaN();
+        check(drawnAt(0.0f, kSwitch) == 0 && drawnAt(kSwitch, 0.0f) == 1, "sada: presne na hranici rozsahu se kresli jen vzdalena uroven");
+        check(drawnAt(-5.0f, -5.0f) == 1 && drawnAt(nan, nan) == 1 && drawnAt(70.0f, 50.0f) == 0,
+              "sada: neplatny rozsah nic neomezuje, obraceny nekresli nic");
+    }
+
+    // Pohyb textury (Funkce-37): slib TextureMotion::at a cesta casu od hry do kresleni.
+    void testTextureMotion()
+    {
+        using Assets::TextureMotion;
+        const auto is = [](Assets::UvOffset o, float u, float v) { return std::fabs(o.u - u) < 1e-5f && std::fabs(o.v - v) < 1e-5f; };
+        const auto zero = [](Assets::UvOffset o) { return o.u == 0.0f && o.v == 0.0f; };
+        const float inf = std::numeric_limits<float>::infinity();
+        const TextureMotion flow{ .scrollU = 0.25f, .scrollV = -0.5f }, fire{ .columns = 4, .rows = 2, .frameRate = 10.0f };
+        check(zero(TextureMotion{}.at(1234.5)) && zero(flow.at(0.0)), "pohyb textury: bez pohybu a v case 0 je posun presne nula");
+        check(is(flow.at(1.0), 0.25f, 0.5f) && is(flow.at(4.0), 0.0f, 0.0f) && is(flow.at(-1.0), 0.75f, 0.5f)
+              && is(flow.at(400001.0), 0.25f, 0.5f), "pohyb textury: tece rychlosti za sekundu a zustava v <0, 1)");
+        check(is(fire.at(0.05), 0.0f, 0.0f) && is(fire.at(0.35), 0.75f, 0.0f) && is(fire.at(0.45), 0.0f, 0.5f)
+              && is(fire.at(0.75), 0.75f, 0.5f) && is(fire.at(0.85), 0.0f, 0.0f) && is(fire.at(-0.05), 0.75f, 0.5f),
+              "pohyb textury: obrazky se stridaji po radcich a dokola");
+        check(zero(flow.at(std::numeric_limits<double>::quiet_NaN())) && zero(TextureMotion{ .scrollU = inf }.at(1.0))
+              && zero(TextureMotion{ .columns = 0, .frameRate = 5.0f }.at(1.0)), "pohyb textury: neplatna rychlost, cas i mrizka = stoji");
+        check(is(TextureMotion{ .scrollU = inf, .scrollV = 0.5f }.at(1.0), 0.0f, 0.5f)
+              && is(TextureMotion{ .scrollU = 0.25f, .columns = 4, .frameRate = inf }.at(1.0), 0.25f, 0.0f),
+              "pohyb textury: neplatna rychlost zastavi jen svou slozku");
+
+        World w(1, false);
+        const auto material = w.resources.materialRegister({ .motion = flow });
+        Render::DrawList list(4);
+        list.setAnimationTime(1.0);
+        MeshInstance m = w.objects[0];
+        m.material = material;
+        list.drawMesh(Mtx4::Identity(), m);
+        Recorder got;
+        Render::DrawingState state;
+        Render::SubmitState submit;
+        MeshDrawItem arena[4];
+        Render::submitDrawList(got, state, list.begin(), list.end(), w.resources, arena, 4, submit);
+        check(is(state.uvOffset, 0.25f, 0.5f), "pohyb textury: cas z draw listu dojde do kresleni");
+
+        m.material = w.resources.materialRegister({ .shader = Assets::FragmentShaderId::Textured });
+        list.drawMesh(Mtx4::Identity(), m);
+        Render::submitDrawList(got, state, list.begin(), list.end(), w.resources, arena, 4, submit);
+        check(zero(state.uvOffset), "pohyb textury: material bez pohybu nezdedi posun predchoziho");
+    }
+
     void testImage()
     {
         World w(600, false);
@@ -438,6 +538,8 @@ namespace GLibppTests {
         StaticSetTest::testUnbounded();
         StaticSetTest::testMisuse();
         StaticSetTest::testBlendedLast();
+        StaticSetTest::testDetailLevels();
+        StaticSetTest::testTextureMotion();
         StaticSetTest::testImage();
     }
 

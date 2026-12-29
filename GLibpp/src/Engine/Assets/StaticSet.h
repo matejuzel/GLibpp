@@ -12,6 +12,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <map>
 #include <tuple>
 #include <vector>
@@ -36,14 +37,41 @@ namespace GLibpp::Assets {
     // registrace (blended) a prehrani je kresli az po ostatnich, kazdou samu.
     struct StaticSet {
 
+        // Rozsah vzdalenosti instance (MeshInstance::visibleFrom, visibleTo)
+        // v druhych mocninach, at prehravac nepocita odmocninu.
+        struct Range {
+            float from = 0.0f;
+            float to = std::numeric_limits<float>::infinity();
+
+            static Range of(const MeshInstance& in)
+            {
+                Range r;
+                if (in.visibleFrom > 0.0f) r.from = in.visibleFrom * in.visibleFrom;
+                if (in.visibleTo > 0.0f) r.to = in.visibleTo * in.visibleTo;
+                return r;
+            }
+            bool limited() const { return from > 0.0f || to < std::numeric_limits<float>::infinity(); }
+            void join(const Range& o) { from = (std::min)(from, o.from); to = (std::max)(to, o.to); }
+            bool contains(float distanceSquared) const { return distanceSquared >= from && distanceSquared < to; }
+        };
+
         struct Item {
             Mtx4 model;          // localTransform instance = misto ve svete
             Core::Color color;
+            Range range;
         };
         struct Part {
             uint32_t cell;       // index do cells
             uint32_t first;      // index do items
             uint32_t count;
+            Range range;         // sjednoceni rozsahu polozek casti
+        };
+        // Koule kolem pocatku objektu bunky (od nich se meri vzdalenost, a do
+        // obalky bunky patrit nemusi): cast, jejiz rozsah koule nikde neprotne,
+        // se zahodi jednim testem.
+        struct Origins {
+            Vec4 center;
+            float radius;
         };
         struct Run {
             MeshHandle mesh;
@@ -60,6 +88,7 @@ namespace GLibpp::Assets {
         std::vector<Part> parts;
         std::vector<Run> runs;
         std::vector<Geometry::MeshBounds> cells;   // ve svetovych souradnicich
+        std::vector<Origins> cellOrigins;          // ke kazde bunce z cells
         size_t largestRun = 0;                     // nejvic polozek v jednom useku
 
         // vertex shadery materialu sady, kazdy jednou (doplni ResourceManager):
@@ -71,6 +100,7 @@ namespace GLibpp::Assets {
             MaterialHandle material;
             Mtx4 model;
             Core::Color color;
+            Range range;
         };
         std::vector<BlendedItem> blended;          // pruhledne polozky v poradi registrace
 
@@ -92,7 +122,7 @@ namespace GLibpp::Assets {
                 const MeshInstance& in = instances[i];
                 if (in.mesh == MESH_HANDLE_INVALID) continue;
                 if (isBlended(in.material)) {
-                    set.blended.push_back(BlendedItem{ in.mesh, in.material, in.localTransform, in.color });
+                    set.blended.push_back(BlendedItem{ in.mesh, in.material, in.localTransform, in.color, Range::of(in) });
                     continue;
                 }
                 const auto key = std::make_tuple(in.mesh.index, in.mesh.generation, in.material.index, in.material.generation);
@@ -125,17 +155,41 @@ namespace GLibpp::Assets {
                 const bool newRun = i == 0 || bounded[i - 1].run != e.run;
                 if (newRun) { set.runs[e.run].firstPart = static_cast<uint32_t>(set.parts.size()); inRun = 0; }
                 if (newRun || bounded[i - 1].cell != e.cell) {
-                    set.parts.push_back(Part{ e.cell, static_cast<uint32_t>(i), 0 });
+                    set.parts.push_back(Part{ e.cell, static_cast<uint32_t>(i), 0, Range::of(instances[e.source]) });
                     ++set.runs[e.run].partCount;
                 }
                 ++set.parts.back().count;
+                set.parts.back().range.join(Range::of(instances[e.source]));
                 set.largestRun = (std::max)(set.largestRun, ++inRun);
-                set.items.push_back(Item{ instances[e.source].localTransform, instances[e.source].color });
+                set.items.push_back(Item{ instances[e.source].localTransform, instances[e.source].color, Range::of(instances[e.source]) });
             }
+            set.measureOrigins();
             return set;
         }
 
     private:
+
+        void measureOrigins()
+        {
+            std::vector<Geometry::MeshBounds> boxes(cells.size());
+            for (const Part& part : parts)
+                for (uint32_t i = part.first; i < part.first + part.count; ++i) {
+                    const Mtx4& m = items[i].model;
+                    const Vec4 p(m.at(0, 3), m.at(1, 3), m.at(2, 3), 1.0f);
+                    Geometry::MeshBounds& box = boxes[part.cell];
+                    if (!box.bounded) { box.min = p; box.max = p; box.bounded = true; }
+                    else grow(box, p, p);
+                }
+            for (const Geometry::MeshBounds& b : boxes) {
+                const float x = (b.max.x - b.min.x) * 0.5f, y = (b.max.y - b.min.y) * 0.5f, z = (b.max.z - b.min.z) * 0.5f;
+                Origins o{ Vec4(b.min.x + x, b.min.y + y, b.min.z + z, 1.0f), std::sqrt(x * x + y * y + z * z) };
+                // rezerva na zaokrouhleni jako v padded; nekonecna poloha = bez omezeni
+                o.radius += 1e-4f * (o.radius + std::fabs(o.center.x) + std::fabs(o.center.y) + std::fabs(o.center.z));
+                if (!std::isfinite(o.radius)) o = { Vec4(0.0f, 0.0f, 0.0f, 1.0f), std::numeric_limits<float>::infinity() };
+                cellOrigins.push_back(o);
+            }
+        }
+
 
         // obalka ve svete: osovy kvadr kolem vsech osmi premistenych rohu
         static Geometry::MeshBounds worldBounds(const Mtx4& model, const Geometry::MeshBounds& local)

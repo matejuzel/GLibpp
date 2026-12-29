@@ -40,6 +40,8 @@ import time
 ALPHA = set()   # absolutni cesty textur, jejichz material ma map_d (alfa test)
 BLEND = set()   # jmena materialu s d < 1 (pruhledne michani)
 RANGE = {}      # absolutni cesta textury -> dosah zobrazeni v metrech (MTL "range")
+SCROLL = {}     # absolutni cesta textury -> (u, v) posun textury za sekundu (MTL "scroll")
+LAYER = {}      # absolutni cesta textury -> poradi michani (MTL "vrstva"; vychozi 0, vyssi pozdeji)
 
 
 def read_mtl(path):
@@ -48,6 +50,8 @@ def read_mtl(path):
     textures = {}
     alpha = set()
     ranges = {}
+    scrolls = {}
+    layers = {}
     current = None
     base = os.path.dirname(os.path.abspath(path))
     with open(path, encoding='utf-8', errors='replace') as f:
@@ -65,6 +69,14 @@ def read_mtl(path):
             elif parts[0] == 'range' and current is not None and len(parts) > 1:
                 try: ranges[current] = float(parts[1])
                 except ValueError: pass
+            elif parts[0] == 'scroll' and current is not None and len(parts) > 1:
+                try:
+                    u, v = (float(x) for x in (parts[1].split() + ['0'])[:2])
+                    scrolls[current] = (u, v)
+                except ValueError: pass
+            elif parts[0] == 'vrstva' and current is not None and len(parts) > 1:
+                try: layers[current] = int(parts[1])
+                except ValueError: pass
             elif parts[0] == 'd' and current is not None and len(parts) > 1:
                 try:
                     if float(parts[1]) < 1.0: BLEND.add(current)
@@ -72,6 +84,8 @@ def read_mtl(path):
                     pass
     ALPHA.update(textures[m] for m in alpha if textures.get(m))
     RANGE.update((textures[m], r) for m, r in ranges.items() if textures.get(m))
+    SCROLL.update((textures[m], r) for m, r in scrolls.items() if textures.get(m))
+    LAYER.update((textures[m], r) for m, r in layers.items() if textures.get(m))
     return textures
 
 
@@ -177,7 +191,7 @@ def convert(out_dir, inputs, scale, flip_z, cell):
     first = {}
     for ch in chunks.values():
         if ch.blend: first[ch.texture] = min(first.get(ch.texture, ch.order), ch.order)
-    ordered = sorted(chunks.items(), key=lambda kv: (1, first[kv[1].texture], kv[0][2], kv[0][3]) if kv[1].blend
+    ordered = sorted(chunks.items(), key=lambda kv: (1, LAYER.get(kv[1].texture, 0), first[kv[1].texture], kv[0][2], kv[0][3]) if kv[1].blend
                      else (0, kv[0][0] or '', kv[1].colored, kv[0][2], kv[0][3]))   # s barvami jiny shader: po sobe
     for n, (key, ch) in enumerate(ordered):
         name = f'kus_{n}.glmesh'
@@ -200,6 +214,8 @@ def convert(out_dir, inputs, scale, flip_z, cell):
             f.write('alpha ' + os.path.relpath(t, out_dir).replace('\\', '/') + '\n')
         for t in sorted(set(RANGE) & used):
             f.write(f'range {RANGE[t]:g} ' + os.path.relpath(t, out_dir).replace('\\', '/') + '\n')
+        for t in sorted(set(SCROLL) & used):
+            f.write('scroll %g %g ' % SCROLL[t] + os.path.relpath(t, out_dir).replace('\\', '/') + '\n')
         f.write('\n'.join(lines) + '\n')
     print(f'{out_dir}: {len(ordered)} kusu, {total_tris} trojuhelniku, '
           f'rozsah {bmax[0] - bmin[0]:.0f} x {bmax[1] - bmin[1]:.0f} x {bmax[2] - bmin[2]:.0f} m ({time.time() - t0:.0f} s)')
