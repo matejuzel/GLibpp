@@ -1,47 +1,28 @@
 ﻿#pragma once
-#include <type_traits>
-
-//#pragma comment(lib, "winmm.lib")
 
 #include "FrameRateWindow.h"
 #include "Log.h"
+#include "Sleeper.h"
 
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#include <windows.h>
-#include <cmath>
-#include <thread>
-
-#include <timeapi.h> // Potřeba pro timeBeginPeriod
 #include <chrono>
-#include <immintrin.h> // _mm_pause() ve waitUntilNextStep
-
-#pragma comment(lib, "winmm.lib")
-
-// Presny pacing pres high-resolution waitable timer (Windows 10 1803+): spanek
-// prestreluje jen o desitky mikrosekund, takze staci maly dorovnavaci spin.
-// Vypnout lze definici GLIB_TIMER_HIGHRES 0 pred includem; na starsich Windows
-// selze vytvoreni timeru za behu a automaticky se pouzije fallback
-// (sleep_for + vetsi slack = puvodni chovani).
-#ifndef GLIB_TIMER_HIGHRES
-#define GLIB_TIMER_HIGHRES 1
-#endif
+#include <immintrin.h>   // _mm_pause ve waitUntilNextStep
+#include <type_traits>
 
 namespace GLibpp::Core {
 
+// Hodiny jednoho vlakna: pevny krok, statistika FPS a cekani na dalsi krok.
+// Cas bere ze steady_clock; uspani vlakna dodava volajici (Core::Sleeper),
+// takze na operacnim systemu nezavisi.
 class TimeManager {
 public:
 
-    static LONGLONG getGlobalStart() {
-        static LONGLONG globalStart = []() {
-            LARGE_INTEGER freq, start;
-            QueryPerformanceFrequency(&freq);
-            QueryPerformanceCounter(&start);
-            return start.QuadPart;
-        }();
+    using Clock = std::chrono::steady_clock;
+
+    // Pocatek spolecny vsem hodinam procesu: prvni volani.
+    static Clock::time_point getGlobalStart() {
+        static const Clock::time_point globalStart = Clock::now();
         return globalStart;
-	}
+    }
 
     // hz - frekvence fixního updatu
     // fpsWindowSeconds - jak dlouhé období se bere pro výpočet FPS (např. 1.0s)
@@ -51,11 +32,6 @@ public:
         , m_accumulator(0.0)
         , m_frameRate(fpsWindowSeconds)
     {
-        QueryPerformanceFrequency(&m_freq);
-        QueryPerformanceCounter(&m_absoluteStart);
-        m_prev = m_absoluteStart;
-
-        timeBeginPeriod(1);
     }
 
     // useGlobalStart = pocatek spolecny vsem hodinam procesu (getGlobalStart);
@@ -64,30 +40,18 @@ public:
         : TimeManager(hz, fpsWindowSeconds)
     {
         if (useGlobalStart) {
-            m_absoluteStart.QuadPart = TimeManager::getGlobalStart();
+            m_absoluteStart = TimeManager::getGlobalStart();
             m_prev = m_absoluteStart;
         }
-
-        Log::debug("hodiny: frekvence citace %lld, pocatek %lld, spolecny pocatek: %s",
-                   static_cast<long long>(m_freq.QuadPart), static_cast<long long>(m_absoluteStart.QuadPart),
-                   useGlobalStart ? "ano" : "ne");
     }
 
-    ~TimeManager() {
-        if (m_waitTimer) CloseHandle(m_waitTimer);
-        timeEndPeriod(1);
-	}
-
-    // instance vlastni HANDLE -> kopie by vedla na double-close
     TimeManager(const TimeManager&) = delete;
     TimeManager& operator=(const TimeManager&) = delete;
 
     // Změří čas a aktualizuje historii pro FPS
     double tick(double limit = 0.25) {
-        LARGE_INTEGER now;
-        QueryPerformanceCounter(&now);
-
-        double frameTime = double(now.QuadPart - m_prev.QuadPart) / double(m_freq.QuadPart);
+        const Clock::time_point now = Clock::now();
+        double frameTime = seconds(now - m_prev);
         m_prev = now;
 
         // Ochrana proti spirále smrti
@@ -163,13 +127,11 @@ public:
 	double getLastFrameTime() const { return m_lastFrameTime; }
 
     double sinceStart() const {
-        LARGE_INTEGER now;
-        QueryPerformanceCounter(&now);
-        return double(now.QuadPart - m_absoluteStart.QuadPart) / double(m_freq.QuadPart);
+        return seconds(Clock::now() - m_absoluteStart);
     }
 
     void reset() {
-        QueryPerformanceCounter(&m_prev);
+        m_prev = Clock::now();
         m_accumulator = 0.0;
         m_logicalTime = sinceStart();
         m_frameRate.clear();
@@ -182,33 +144,16 @@ public:
 
     // Uspí vlákno do začátku dalšího kroku: nejdřív OS spánek s rezervou (slack),
     // zbytek dorovná krátký spin pro mikrosekundovou přesnost.
-    void waitUntilNextStep() {
+    // Čas od posledního tick() se přičte do akumulátoru.
+    template <Sleeper S>
+    void waitUntilNextStep(S& sleeper) {
 
-        // high-res timer přestřeluje o desítky µs -> stačí malá rezerva;
-        // sleep_for s timeBeginPeriod(1) umí přestřelit až ~1,5 ms -> 2 ms
-        const double slack = m_waitTimer ? 0.0005 : 0.002;
-
-        double timeToWait = m_fixedDelta - m_accumulator;
+        const double slack = sleeper.slack();
+        const double timeToWait = m_fixedDelta - m_accumulator;
 
         // 1. FÁZE: OS spánek (uvolnění CPU pro ostatní procesy)
         if (timeToWait > slack) {
-            double sleepTime = timeToWait - slack;
-
-            bool slept = false;
-            if (m_waitTimer) {
-                LARGE_INTEGER due;
-                due.QuadPart = -static_cast<LONGLONG>(sleepTime * 1.0e7); // záporné = relativní čas, jednotky 100 ns
-                if (SetWaitableTimer(m_waitTimer, &due, 0, nullptr, nullptr, FALSE)) {
-                    // timeout = pojistka, kdyby timer nevystřelil (nemělo by nastat)
-                    WaitForSingleObject(m_waitTimer, static_cast<DWORD>(sleepTime * 1000.0) + 5);
-                    slept = true;
-                }
-            }
-            if (!slept) {
-                std::this_thread::sleep_for(
-                    std::chrono::microseconds(static_cast<long long>(sleepTime * 1000000.0))
-                );
-            }
+            sleeper.sleep(timeToWait - slack);
 
             // Po probuzení zjistíme, kde přesně jsme
             updateAccumulatorOnly();
@@ -229,31 +174,17 @@ private:
 
     static double inverse(double seconds) noexcept { return seconds > 0.0 ? 1.0 / seconds : 0.0; }
 
-    // high-res waitable timer pro presny pacing; nullptr (stare Windows nebo
-    // GLIB_TIMER_HIGHRES=0) -> fallback na sleep_for ve waitUntilNextStep
-    static HANDLE createHighResTimer() noexcept {
-#if GLIB_TIMER_HIGHRES && defined(CREATE_WAITABLE_TIMER_HIGH_RESOLUTION)
-        return CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
-#else
-        return nullptr;
-#endif
-    }
-
-    // NSDMI -> inicializuje se ve vsech konstruktorech
-    HANDLE m_waitTimer = createHighResTimer();
+    static double seconds(Clock::duration d) noexcept { return std::chrono::duration<double>(d).count(); }
 
     // Pomocná metoda pro aktualizaci vnitřního času bez ovlivnění FPS historie
     void updateAccumulatorOnly() {
-        LARGE_INTEGER now;
-        QueryPerformanceCounter(&now);
-        double dt = double(now.QuadPart - m_prev.QuadPart) / double(m_freq.QuadPart);
+        const Clock::time_point now = Clock::now();
+        m_accumulator += seconds(now - m_prev);
         m_prev = now;
-        m_accumulator += dt;
     }
 
-    LARGE_INTEGER m_freq;
-    LARGE_INTEGER m_prev;
-    LARGE_INTEGER m_absoluteStart;
+    Clock::time_point m_absoluteStart = Clock::now();
+    Clock::time_point m_prev = m_absoluteStart;
 
     double m_fixedDelta;
     double m_accumulator;

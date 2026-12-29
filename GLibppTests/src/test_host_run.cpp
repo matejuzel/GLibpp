@@ -85,6 +85,8 @@ namespace HostRunTest {
         }
 
         std::string title;   // posledni postTitle
+        std::vector<std::string> log;      // vypsana hlaseni
+        std::thread::id logThread;         // kdo je vypsal
         bool hasTitle() { std::lock_guard lock(mutex); return !title.empty(); }
 
         std::atomic<int> steps{ 0 };
@@ -112,6 +114,8 @@ namespace HostRunTest {
         std::atomic<bool> pumpedAfterStop{ false };   // vlakno okna po stopController jeste pumpovalo
 
     public:
+        using Sleeper = Core::ThreadSleeper;
+
         class Signal {
             std::mutex mutex;
             std::condition_variable changed;
@@ -133,6 +137,8 @@ namespace HostRunTest {
 
         struct Presenter {
             void show(const Render::PresentImage& image) noexcept { if (!image.empty()) world->shownWidth = image.width; }
+            double refreshHz() const noexcept { return 0.0; }
+            bool waitForDisplay(uint32_t) const noexcept { return false; }   // bez obrazovky
         };
 
         // Skonci, az vlakno okna po zadosti o konec pumpuje zpravy - jako
@@ -187,6 +193,12 @@ namespace HostRunTest {
             throw std::runtime_error("test obrazky nema");
         }
         static std::filesystem::path executableDirectory() { world->once("slozka programu"); return {}; }
+        static void writeLog(Core::LogLevel, std::string_view line) noexcept
+        {
+            std::lock_guard lock(world->mutex);
+            world->log.emplace_back(line);
+            world->logThread = std::this_thread::get_id();
+        }
         static void setThreadPriority(Host::ThreadPriority value) noexcept
         {
             std::lock_guard lock(world->mutex);
@@ -300,9 +312,12 @@ namespace HostRunTest {
             "Host::run: zarizeni zije cele na render vlakne");
         check(w.shownWidth == 32, "Host::run: prezenter dostava obraz v rozmeru okna");
         check(w.hasPriority(logic, Host::ThreadPriority::Highest) && w.hasPriority(render, Host::ThreadPriority::AboveNormal)
-            && std::count_if(w.priorities.begin(), w.priorities.end(), [](const World::Priority& p) { return p.value == Host::ThreadPriority::BelowNormal; }) == 1
-            && w.priorities.size() == 3,
-            "Host::run: priority - logika nejvyssi, vykreslovani nad beznou, streamovani pod beznou");
+            && std::count_if(w.priorities.begin(), w.priorities.end(), [](const World::Priority& p) { return p.value == Host::ThreadPriority::BelowNormal; }) == 2
+            && w.priorities.size() == 4,
+            "Host::run: priority - logika nejvyssi, vykreslovani nad beznou, streamovani a vypis pod beznou");
+        check(!w.log.empty() && w.hasPriority(w.logThread, Host::ThreadPriority::BelowNormal)
+            && w.logThread != r.caller && w.logThread != logic && w.logThread != render,
+            "Host::run: hlaseni vypisuje platforma na vlastnim vlakne s nizkou prioritou");
         check(w.at("vlakno ovladace") < 0, "Host::run: bez racingWheel vlakno ovladace nevznikne");
     }
 

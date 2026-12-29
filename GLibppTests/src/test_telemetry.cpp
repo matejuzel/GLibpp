@@ -8,16 +8,20 @@
 #include "TestRunner.h"
 #include "Telemetry.h"
 #include "TimeManager.h"
+#include "SleeperWin32.h"
 #include "FrameRateWindow.h"
 #include "HeapOps.h"
 #include "ReferenceImage.h"
 #include "Utf8Path.h"
 
+#include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstring>
 #include <filesystem>
 #include <sstream>
 #include <string>
+#include <vector>
 
 namespace {
 
@@ -234,6 +238,53 @@ namespace {
         timer.dispatchAction([&](double) { ++again; });
         check(again == 0, "cas: zbytek mensi nez krok se nezavola (callback s jednim parametrem)");
     }
+
+    // cekani na dalsi krok: spi o slack mene, nez zbyva, a zbytek dotoci
+    void testWaitForStep()
+    {
+        struct Recording {
+            std::vector<double> slept;
+            double slackSeconds = 0.0;
+            void sleep(double seconds) noexcept { slept.push_back(seconds); }   // hned se vrati
+            double slack() const noexcept { return slackSeconds; }
+        };
+
+        const auto created = std::chrono::steady_clock::now();   // pred casovacem: pauza vlakna test nezkazi
+        GLibpp::Core::TimeManager timer(50.0);   // krok 20 ms
+        Recording sleeper;
+        sleeper.slackSeconds = 0.005;
+        timer.waitUntilNextStep(sleeper);
+        const double waited = std::chrono::duration<double>(std::chrono::steady_clock::now() - created).count();
+        check(sleeper.slept.size() == 1 && sleeper.slept[0] > 0.0 && sleeper.slept[0] <= 0.015 + 1e-9, "cas: do dalsiho kroku se spi o rezervu mene");
+        check(waited >= 0.02, "cas: zbytek do kroku se dotoci, i kdyz uspani skonci hned");
+        int steps = 0;
+        timer.dispatchAction([&](double) { ++steps; });
+        check(steps >= 1, "cas: po cekani je na rade dalsi krok");
+
+        GLibpp::Core::TimeManager soon(50.0);
+        Recording careful;
+        careful.slackSeconds = 0.030;   // vic, nez zbyva
+        soon.waitUntilNextStep(careful);
+        check(careful.slept.empty(), "cas: kdyz zbyva mene nez rezerva, uz se nespi");
+    }
+
+    // skutecne uspani: nikdy ne min nez zadano o vic nez rozliseni hodin a bez
+    // velkeho prestreleni (staci jednou z mnoha - pocitac muze byt vytizeny)
+    void testSleeperWin32()
+    {
+        GLibpp::Platform::SleeperWin32 sleeper;
+        double shortest = 1.0;
+        double best = 1.0;
+        for (int i = 0; i < 20; ++i) {
+            const auto start = std::chrono::steady_clock::now();
+            sleeper.sleep(0.004);
+            const double slept = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+            shortest = std::min(shortest, slept);
+            best = std::min(best, std::abs(slept - 0.004));
+        }
+        check(shortest > 0.0035, "uspani: nevzbudi se driv (nejkratsi " + std::to_string(shortest * 1000.0) + " ms ze 4)");
+        check(best <= sleeper.slack(), "uspani: umi se trefit do ohlasene rezervy");
+    }
 }
 
 namespace {
@@ -357,6 +408,9 @@ namespace GLibppTests {
     {
         section("Cas: dispatchAction bez std::function (Chyba-22)");
         testDispatchAction();
+        section("Cas: cekani na dalsi krok");
+        testWaitForStep();
+        testSleeperWin32();
         testFrameRateWindow();
         section("Telemetrie snimku (Telemetrie-1)");
         testPhasesAndSpike();

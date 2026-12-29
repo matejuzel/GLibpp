@@ -181,14 +181,15 @@ namespace GLibpp::Host {
     void run(Game& game, const Settings& settings)
     {
         using State = typename Game::State;
-        using RendererT = Render::Renderer<Device, Game, typename OS::Presenter>;
+        using RendererT = Render::Renderer<Device, Game, typename OS::Presenter, typename OS::Sleeper>;
 
         // Poradi deklaraci je poradi vlastnictvi: co je deklarovano pozdeji,
         // zanika driv. Vlakno logiky (a pres nej render vlakno) saha na
         // vsechno deklarovane pred nim - vsechno to musi prezit jeho join.
 
         // vypis hlaseni: prvni, aby zanikl posledni a vypsal i hlaseni z uklidu
-        Core::LogWriter logWriter;
+        Core::LogWriter logWriter(Core::Log::buffer(), &OS::writeLog,
+                                  []() { OS::setThreadPriority(ThreadPriority::BelowNormal); });
 
         // okno: vznikne tady, vyhodi pri selhani
         OS platform(settings);
@@ -314,6 +315,7 @@ namespace GLibpp::Host {
                 renderThread.waitUntilReady();
 
                 // spolecny pocatek s hodinami vykreslovani
+                typename OS::Sleeper sleeper;
                 Core::TimeManager timer(settings.logicHz, true);
 
                 // telemetrie logiky (Telemetrie-2) - zapina ji tentyz prepinac
@@ -356,7 +358,7 @@ namespace GLibpp::Host {
 
                         if (logic.quitRequested() || renderThread.failed()) running.stop();
 
-                        timer.waitUntilNextStep();
+                        timer.waitUntilNextStep(sleeper);
                     }
                 }
                 catch (...)

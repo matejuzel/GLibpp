@@ -7,14 +7,9 @@
 #include <cstdio>
 #include <cstring>
 #include <functional>
-#include <io.h>
 #include <string_view>
 #include <thread>
 #include <utility>
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#include <windows.h>
 
 namespace GLibpp::Core {
 
@@ -74,13 +69,9 @@ namespace GLibpp::Core {
     // bufferu zverejneno pred nim (i kdyz objekt zanika pri vyjimce).
     // Hostitel ho drzi po celou dobu Host::run.
     //
-    // Vlakno ma nizkou prioritu a spi, dokud neprijde hlaseni. Kazdy radek
-    // preda vystupu (sink); vychozi vystup pise chyby a varovani na stderr,
-    // info a ladeni na stdout a vse i do okna Output ve Visual Studiu
-    // (OutputDebugString). Hlaseni jsou v UTF-8: konzole a okno Output je
-    // dostanou v UTF-16, takze diakritika nezavisi na kodove strance;
-    // vystup presmerovany do souboru nebo roury zustava v UTF-8. Zahozena hlaseni (plny buffer) ohlasi jednim
-    // varovanim s jejich poctem.
+    // Vlakno spi, dokud neprijde hlaseni. Kazdy radek (UTF-8) preda vystupu
+    // (sink) - kam se pise, je vec platformy (Platform::writeLogLine). Zahozena
+    // hlaseni (plny buffer) ohlasi jednim varovanim s jejich poctem.
     //
     // Ctenar bufferu je nejvys jeden: dva LogWriter nad stejnym bufferem
     // zaroven jsou chyba programatora - v Debug assert, v Release druhy
@@ -95,14 +86,12 @@ namespace GLibpp::Core {
         // LogWriter, postupne; vyjimku z nej LogWriter spolkne.
         using Sink = std::function<void(LogLevel, std::string_view line)>;
 
-        explicit LogWriter(Log::Buffer& buffer = Log::buffer())
-            : LogWriter(buffer, &writeToConsole)
-        {
-        }
-
-        LogWriter(Log::Buffer& buffer, Sink sink)
+        // onThreadStart se zavola na vlakne LogWriter driv, nez neco vypise
+        // (hostitel tu vlaknu snizi prioritu); vyjimku nehazi, prazdne = nic.
+        LogWriter(Log::Buffer& buffer, Sink sink, std::function<void()> onThreadStart = {})
             : m_buffer(buffer)
             , m_sink(std::move(sink))
+            , m_onThreadStart(std::move(onThreadStart))
         {
             m_attached = m_buffer.attachReader();
             assert(m_attached && "nad bufferem hlaseni uz bezi jiny LogWriter");
@@ -131,60 +120,11 @@ namespace GLibpp::Core {
         LogWriter(const LogWriter&) = delete;
         LogWriter& operator=(const LogWriter&) = delete;
 
-        // Vychozi vystup: stderr / stdout podle urovne a okno Output ve VS.
-        static void writeToConsole(LogLevel level, std::string_view line) noexcept
-        {
-            const bool toError = level == LogLevel::Error || level == LogLevel::Warning;
-            writeToStream(toError ? stderr : stdout, line);
-
-            wchar_t wide[kLogLineSize + 3];
-            toWideLine(line, L"\n", wide);
-            OutputDebugStringW(wide);
-        }
-
-        // Vypise radek (UTF-8, bez konce radku) a konec radku. Do konzole
-        // primo v UTF-16, jinam bajty beze zmeny. Radek delsi nez
-        // kLogLineSize se orizne.
-        static void writeToStream(std::FILE* stream, std::string_view line) noexcept
-        {
-            std::fflush(stream);   // poradi vuci tomu, co do proudu napsal nekdo jiny
-
-            // program bez konzole a bez presmerovani nema pod proudem soubor (zaporne cislo)
-            const int file = _fileno(stream);
-            const HANDLE handle = file >= 0 ? reinterpret_cast<HANDLE>(_get_osfhandle(file)) : INVALID_HANDLE_VALUE;
-            DWORD mode = 0;
-            if (handle != INVALID_HANDLE_VALUE && GetConsoleMode(handle, &mode)) {
-                wchar_t wide[kLogLineSize + 3];
-                const DWORD length = static_cast<DWORD>(toWideLine(line, L"\r\n", wide));
-                DWORD written = 0;
-                if (WriteConsoleW(handle, wide, length, &written, nullptr)) return;
-            }
-
-            char text[kLogLineSize + 2];
-            size_t length = line.size() < kLogLineSize ? line.size() : kLogLineSize;
-            std::memcpy(text, line.data(), length);
-            text[length++] = '\n';
-            std::fwrite(text, 1, length, stream);
-            std::fflush(stream);
-        }
-
-        // Radek v UTF-16 s koncem radku ending (nejvys 2 znaky) a koncovou
-        // nulou; vraci delku bez ni. Neplatne UTF-8 nahradi U+FFFD. Znaku
-        // UTF-16 nikdy neni vic nez bajtu UTF-8, takze kLogLineSize + 3 staci.
-        static size_t toWideLine(std::string_view line, const wchar_t* ending, wchar_t (&out)[kLogLineSize + 3]) noexcept
-        {
-            const size_t bytes = line.size() < kLogLineSize ? line.size() : kLogLineSize;
-            size_t length = bytes == 0 ? 0 : static_cast<size_t>(MultiByteToWideChar(
-                CP_UTF8, 0, line.data(), static_cast<int>(bytes), out, static_cast<int>(kLogLineSize)));
-            for (size_t i = 0; i < 2 && ending[i] != L'\0'; ++i) out[length++] = ending[i];
-            out[length] = L'\0';
-            return length;
-        }
-
     private:
         void run() noexcept
         {
-            SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+            try { if (m_onThreadStart) m_onThreadStart(); }
+            catch (...) { m_buffer.push(LogLevel::Error, "LogWriter: priprava vlakna vypisu selhala - hlaseni se vypisuji dal"); }
 
             for (;;) {
                 const uint32_t seen = m_buffer.wakeCount();
@@ -219,6 +159,7 @@ namespace GLibpp::Core {
 
         Log::Buffer& m_buffer;
         Sink m_sink;
+        std::function<void()> m_onThreadStart;
         bool m_attached = false;
         std::atomic<bool> m_stop{ false };
         std::thread m_thread;   // posledni: vlakno startuje, az je vse ostatni pripravene

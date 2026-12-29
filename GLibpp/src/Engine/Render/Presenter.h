@@ -16,16 +16,25 @@ namespace GLibpp::Render {
         bool empty() const noexcept { return pixels == nullptr; }
     };
 
-    // Kam vykreslovaci smycka (Renderer) posila hotove obrazy. Diky nemu o okne
-    // nevi smycka ani zarizeni.
+    // Kam vykreslovaci smycka (Renderer) posila hotove obrazy a podle ceho drzi
+    // takt. Diky nemu o okne ani o obrazovce nevi smycka ani zarizeni. Vola se
+    // jen z render vlakna; vyjimku nehazi.
     //
     // show: ukaze obraz a do navratu si ho cely precte; prazdny preskoci.
-    // Vola se jen z render vlakna, nejvyse nekolikrat za snimek. Na kompozici
-    // obrazovky neceka a vyjimku nehazi - neuspech znamena, ze na obrazovce
-    // zustane predchozi obraz.
+    // Nejvyse nekolikrat za snimek. Na obrazovku neceka; neuspech znamena, ze
+    // na ni zustane predchozi obraz.
+    //
+    // refreshHz: obnovovaci frekvence obrazovky, 0 = neznama. Smycka se pta
+    // jednou pri startu.
+    //
+    // waitForDisplay: pocka, az obrazovka prevezme obraz count-krat (count >= 1);
+    // vola se se zapnutym vsync na konci kazdeho snimku. false = cekat nejde
+    // (nebo ne celou dobu) a takt si pro tenhle snimek urci smycka sama.
     template <typename T>
-    concept FramePresenter = std::move_constructible<T> && requires(T& presenter, const PresentImage& image) {
+    concept FramePresenter = std::move_constructible<T> && requires(T& presenter, const PresentImage& image, uint32_t count) {
         { presenter.show(image) } noexcept;
+        { presenter.refreshHz() } noexcept -> std::same_as<double>;
+        { presenter.waitForDisplay(count) } noexcept -> std::same_as<bool>;
     };
 
 }

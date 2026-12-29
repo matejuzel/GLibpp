@@ -30,8 +30,10 @@ namespace {
 
     struct ProbePresenter {
         void show(const GLibpp::Render::PresentImage&) noexcept {}
+        double refreshHz() const noexcept { return 0.0; }
+        bool waitForDisplay(uint32_t) const noexcept { return false; }
     };
 
 }
 
-template class GLibpp::Render::Renderer<GLibpp::Render::DeviceCUDA, ProbeGame, ProbePresenter>;
+template class GLibpp::Render::Renderer<GLibpp::Render::DeviceCUDA, ProbeGame, ProbePresenter, GLibpp::Core::ThreadSleeper>;

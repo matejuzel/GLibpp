@@ -8,11 +8,16 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
+#include <dwmapi.h>
+#pragma comment(lib, "dwmapi.lib")
+
+#include <cstdint>
 
 namespace GLibpp::Platform {
 
     // Ukazuje obrazy v okne pres GDI (Render::FramePresenter), stejne pro vsechny
-    // backendy. Okno jen pouziva - musi prezit prezenter. Okno, ktere jeste
+    // backendy. Takt bere z kompozitoru Windows (DWM), ktery obraz okna sklada
+    // na obrazovku. Okno jen pouziva - musi prezit prezenter. Okno, ktere jeste
     // neni postavene, nema kam kreslit a nic se nestane.
     class PresenterGDI
     {
@@ -33,6 +38,22 @@ namespace GLibpp::Platform {
                 Core::Log::warning("okno: obraz %u x %u se nepodarilo nakreslit (dalsi selhani se nehlasi, dokud se to nepovede)",
                                    static_cast<unsigned>(image.width), static_cast<unsigned>(image.height));
             failing = !ok;
+        }
+
+        double refreshHz() const noexcept
+        {
+            DWM_TIMING_INFO info{};
+            info.cbSize = sizeof(info);
+            if (FAILED(DwmGetCompositionTimingInfo(nullptr, &info)) || info.rateRefresh.uiDenominator == 0) return 0.0;
+            return static_cast<double>(info.rateRefresh.uiNumerator) / info.rateRefresh.uiDenominator;
+        }
+
+        // DwmFlush blokuje do dalsi kompozice (vblank).
+        bool waitForDisplay(uint32_t count) const noexcept
+        {
+            for (uint32_t i = 0; i < count; ++i)
+                if (FAILED(DwmFlush())) return false;
+            return true;
         }
 
         // Nakresli neprazdny obraz do dc od leveho horniho rohu, 1 : 1;

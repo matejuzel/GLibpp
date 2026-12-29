@@ -6,11 +6,12 @@
 // obraz s cislem PREDCHOZIHO snimku - stejne zpozdeni jako CUDA (Present-1),
 // na kterem je videt, ze smycka pred zmenou rozmeru rozpracovany snimek ukaze.
 //
-// Co tento test NEHLIDA: cekani na obrazovku (vsync) a skutecne okno.
+// Co tento test NEHLIDA: skutecne okno a jestli DWM opravdu ceka na obrazovku.
 
 #define NOMINMAX          // jinak makra min/max z windows.h rozbiji std::min/std::max
 #include <windows.h>
 
+#include <chrono>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -32,6 +33,12 @@ using Render::PresentImage;
 using Render::RenderTargetDescriptor;
 
 namespace RendererTest {
+
+    // Prezenter bez obrazovky: cekat neumi (smycka v testech jede bez vsync).
+    struct NoDisplay {
+        double refreshHz() const noexcept { return 0.0; }
+        bool waitForDisplay(uint32_t) const noexcept { return false; }
+    };
 
     // co se delo, v poradi: "ukaz <cislo> <sirka>", "ukaz nic", "rozmer <sirka>"
     std::vector<std::string> events;
@@ -110,11 +117,13 @@ namespace RendererTest {
     using Control = Render::RenderLoopControl<LateDevice>;
 
     // zapise, co ma ukazat; pri zadanem snimku pozada o zmenu rozmeru nebo o konec
-    struct RecordingPresenter {
+    struct RecordingPresenter : NoDisplay {
         Control* control;
         uint32_t resizeAt = 0;   // po ukazani tohoto poctu obrazu (i prazdnych), 0 = nikdy
         uint32_t stopAt = 0;
         uint32_t shown = 0;
+
+        RecordingPresenter(Control* control, uint32_t resizeAt, uint32_t stopAt) : control(control), resizeAt(resizeAt), stopAt(stopAt) {}
 
         void show(const PresentImage& image) noexcept
         {
@@ -141,7 +150,7 @@ namespace RendererTest {
 
         void run(uint32_t resizeAt, uint32_t stopAt)
         {
-            Render::Renderer<LateDevice, EmptyGame, RecordingPresenter> renderer(
+            Render::Renderer<LateDevice, EmptyGame, RecordingPresenter, Core::ThreadSleeper> renderer(
                 RecordingPresenter{ &control, resizeAt, stopAt }, 64, 48, resources, game, states, 60.0f, settings, control);
             renderer.uploadResources();
             renderer.runLoop();
@@ -203,10 +212,11 @@ namespace RendererTest {
     // FPS i text titulku.
     void testLoopNoHeap()
     {
-        struct QuietPresenter {
+        struct QuietPresenter : NoDisplay {
             Control* control;
             std::optional<GLibppTests::HeapOpsScope>* heap;
             uint32_t* shown;
+            QuietPresenter(Control* control, std::optional<GLibppTests::HeapOpsScope>* heap, uint32_t* shown) : control(control), heap(heap), shown(shown) {}
             void show(const PresentImage&) noexcept
             {
                 if (++*shown == 3) heap->emplace();
@@ -224,7 +234,7 @@ namespace RendererTest {
             rig.control.running.stop();
         };
         {
-            Render::Renderer<LateDevice, EmptyGame, QuietPresenter> renderer(
+            Render::Renderer<LateDevice, EmptyGame, QuietPresenter, Core::ThreadSleeper> renderer(
                 QuietPresenter{ &rig.control, &heap, &shown }, 64, 48, rig.resources, rig.game, rig.states, 60.0f, rig.settings, rig.control);
             renderer.uploadResources();
             renderer.runLoop();
@@ -232,6 +242,92 @@ namespace RendererTest {
         }
         check(shown > 20 && ops == 0, "smycka: za behu se nedotkne haldy (snimku " + std::to_string(shown)
             + ", operaci haldy " + std::to_string(ops) + ")");
+    }
+
+    // ---- 3c) takt podle obrazovky ----
+    // Prezenter s obrazovkou refresh Hz; zapisuje, o co smycka zada.
+    struct Display {
+        double refresh = 0.0;
+        bool works = true;
+        uint32_t stopAt = 5;
+        std::vector<uint32_t> waits;   // count kazdeho volani
+        std::vector<std::string> order;
+        uint32_t asked = 0;            // kolikrat se smycka ptala na frekvenci
+        Control* control = nullptr;
+    };
+
+    struct DisplayPresenter {
+        Display* display;
+        void show(const PresentImage&) noexcept { display->order.push_back("ukaz"); }
+        double refreshHz() const noexcept { ++display->asked; return display->refresh; }
+        bool waitForDisplay(uint32_t count) noexcept
+        {
+            display->waits.push_back(count);
+            display->order.push_back("cekej");
+            if (display->waits.size() == display->stopAt) display->control->running.stop();
+            return display->works;
+        }
+    };
+
+    // jak dlouho smycka bezela (s)
+    double runWithDisplay(Display& display, bool vsync, double fpsLimit, float logicHz = 60.0f)
+    {
+        Rig rig;
+        rig.settings.vsync = vsync;
+        rig.settings.fpsLimit = fpsLimit;
+        display.control = &rig.control;
+        Render::Renderer<LateDevice, EmptyGame, DisplayPresenter, Core::ThreadSleeper> renderer(
+            DisplayPresenter{ &display }, 64, 48, rig.resources, rig.game, rig.states, logicHz, rig.settings, rig.control);
+        renderer.uploadResources();
+        const auto start = std::chrono::steady_clock::now();
+        renderer.runLoop();
+        return std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+    }
+
+    void testDisplayPacing()
+    {
+        using Counts = std::vector<uint32_t>;
+        Display plain{ .refresh = 200.0 };
+        runWithDisplay(plain, true, 0.0);
+        check(plain.waits == Counts(5, 1) && plain.asked == 1, "vsync: na konci kazdeho snimku se ceka na jedno obnoveni obrazovky");
+        check(plain.order == std::vector<std::string>{ "ukaz", "cekej", "ukaz", "cekej", "ukaz", "cekej", "ukaz", "cekej", "ukaz", "cekej" },
+            "vsync: ceka se az po ukazani obrazu");
+
+        Display limited{ .refresh = 200.0 };
+        const double limitedTime = runWithDisplay(limited, true, 70.0);
+        check(limited.waits == Counts(5, 3) && limitedTime < 0.06,
+            "vsync se stropem: ceka se na cely pocet obnoveni (200 Hz, strop 70 = kazde treti) a strop uz nic nepridava");
+        Display unknown;
+        runWithDisplay(unknown, true, 70.0);
+        check(unknown.waits == Counts(5, 1), "vsync se stropem a neznamou frekvenci: kazde obnoveni");
+
+        // bez obrazovky drzi takt smycka sama: strop, jinak frekvence logiky
+        // (frekvence daleko od sebe a od vychozich 60 Hz, aby se zamena poznala)
+        Display broken{ .refresh = 200.0, .works = false, .stopAt = 11 };
+        const double byLimit = runWithDisplay(broken, true, 100.0, 10.0f);
+        check(byLimit > 0.08 && byLimit < 0.5 && broken.waits.size() == 11, "vsync, ktery nejde: takt drzi strop (" + std::to_string(byLimit) + " s na 11 snimku)");
+        broken.waits.clear();
+        const double byLogic = runWithDisplay(broken, true, 0.0, 20.0f);
+        check(byLogic > 0.4, "vsync, ktery nejde, bez stropu: takt drzi frekvence logiky (" + std::to_string(byLogic) + " s na 11 snimku)");
+    }
+
+    void testNoVsync()
+    {
+        struct Counting : NoDisplay {
+            Control* control;
+            uint32_t* waits;
+            uint32_t shown = 0;
+            Counting(Control* control, uint32_t* waits) : control(control), waits(waits) {}
+            void show(const PresentImage&) noexcept { if (++shown == 5) control->running.stop(); }
+            bool waitForDisplay(uint32_t) noexcept { ++*waits; return true; }
+        };
+        Rig rig;
+        uint32_t waits = 0;
+        Render::Renderer<LateDevice, EmptyGame, Counting, Core::ThreadSleeper> renderer(
+            Counting{ &rig.control, &waits }, 64, 48, rig.resources, rig.game, rig.states, 60.0f, rig.settings, rig.control);
+        renderer.uploadResources();
+        renderer.runLoop();
+        check(waits == 0, "bez vsync se na obrazovku neceka");
     }
 
     // ---- 4) finishFrame zarizeni DIB ----
@@ -304,6 +400,8 @@ namespace GLibppTests {
         RendererTest::testStop();
         RendererTest::testTitle();
         RendererTest::testLoopNoHeap();
+        RendererTest::testDisplayPacing();
+        RendererTest::testNoVsync();
         section("Hotovy obraz a prezenter");
         RendererTest::testFinishFrameDIB();
         RendererTest::testPresenterGDI();

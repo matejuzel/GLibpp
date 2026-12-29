@@ -30,6 +30,7 @@
 
 #include "Log.h"
 #include "LogWriter.h"
+#include "LogConsoleWin32.h"
 
 #include "TestRunner.h"
 
@@ -337,6 +338,20 @@ namespace {
             buffer->detachReader();
         }
         {
+            // priprava vlakna (hostitel mu tu snizi prioritu)
+            auto buffer = std::make_unique<Core::Log::Buffer>();
+            buffer->push(LogLevel::Info, "radek");
+            std::vector<std::pair<std::string, std::thread::id>> order;
+            {
+                Core::LogWriter writer(*buffer,
+                    [&order](LogLevel, std::string_view line) { order.emplace_back(line, std::this_thread::get_id()); },
+                    [&order]() { order.emplace_back("start", std::this_thread::get_id()); });
+            }
+            check(order.size() == 2 && order[0].first == "start" && order[1].first == "radek"
+                  && order[0].second == order[1].second && order[0].second != std::this_thread::get_id(),
+                  "zapisovac: priprava vlakna probehne jednou, na nem a pred prvnim radkem");
+        }
+        {
             // vyjimka z vystupu vlakno neshodi a dalsi radky jdou dal
             auto buffer = std::make_unique<Core::Log::Buffer>();
             std::vector<std::string> lines;
@@ -375,7 +390,7 @@ namespace {
         // jina kodova stranka nez UTF-8: v te by prosel i zapis bajtu UTF-8
         const UINT codePage = GetConsoleOutputCP();
         SetConsoleOutputCP(852);
-        Core::LogWriter::writeToStream(stream, line);
+        Platform::writeLogToStream(stream, line);
         SetConsoleOutputCP(codePage);
 
         wchar_t cells[64] = {};
@@ -391,13 +406,13 @@ namespace {
     {
         {
             wchar_t wide[Core::kLogLineSize + 3];
-            const size_t length = Core::LogWriter::toWideLine(kAccentedUtf8, L"\r\n", wide);
+            const size_t length = Platform::toWideLogLine(kAccentedUtf8, L"\r\n", wide);
             check(std::wstring(wide, length) == kAccentedWide + L"\r\n" && wide[length] == L'\0',
                   "zapisovac: radek pro konzoli je v UTF-16 vcetne diakritiky a konce radku");
-            check(Core::LogWriter::toWideLine("", L"\n", wide) == 1 && std::wstring(wide) == L"\n", "zapisovac: prazdny radek je jen konec radku");
+            check(Platform::toWideLogLine("", L"\n", wide) == 1 && std::wstring(wide) == L"\n", "zapisovac: prazdny radek je jen konec radku");
 
             const std::string longest(Core::kLogLineSize + 50, 'x');
-            check(Core::LogWriter::toWideLine(longest, L"\r\n", wide) == Core::kLogLineSize + 2,
+            check(Platform::toWideLogLine(longest, L"\r\n", wide) == Core::kLogLineSize + 2,
                   "zapisovac: nejdelsi radek se i s koncem vejde, delsi se orizne");
         }
         {
@@ -405,7 +420,7 @@ namespace {
             const bool opened = tmpfile_s(&file) == 0 && file != nullptr;
             check(opened, "zapisovac: docasny soubor testu jde vytvorit");
             if (opened) {
-                Core::LogWriter::writeToStream(file, kAccentedUtf8);
+                Platform::writeLogToStream(file, kAccentedUtf8);
                 std::rewind(file);
                 char bytes[64] = {};
                 const size_t n = std::fread(bytes, 1, sizeof(bytes), file);

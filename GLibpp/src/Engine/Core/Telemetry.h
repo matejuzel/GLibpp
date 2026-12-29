@@ -28,7 +28,7 @@ namespace GLibpp::Core {
         Step,        // hodiny a krok snimku (stavba a prehrani draw listu)
         Present,     // finishFrame zarizeni a prezenter (u CUDA cekani na predchozi snimek + GDI) a statistika
         Title,       // 1x za sekundu titulek okna
-        Pacing,      // takt: DwmFlush / strop fpsLimit
+        Pacing,      // takt: cekani na obrazovku / strop fpsLimit
         Count
     };
 

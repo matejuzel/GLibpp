@@ -11,8 +11,10 @@
 #include "ControllerDirectInput.h"
 #include "ExecutableDirWin32.h"
 #include "ImageLoaderWin32.h"
+#include "LogConsoleWin32.h"
 #include "MonitorSelect.h"
 #include "PresenterGDI.h"
+#include "SleeperWin32.h"
 #include "WheelProfiles.h"
 #include "WindowWin32.h"
 
@@ -20,6 +22,7 @@
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
@@ -39,6 +42,7 @@ namespace GLibpp::Host {
     public:
 
         using Presenter = Platform::PresenterGDI;
+        using Sleeper = Platform::SleeperWin32;
         using Controller = Platform::ControllerReaderDirectInput;
 
         // kontext pro backend OpenGL (Render::GLContext); hostitel ho nepotrebuje,
@@ -151,6 +155,8 @@ namespace GLibpp::Host {
 
         static Assets::TextureData loadImage(const std::string& path) { return Platform::ImageLoaderWin32::Load(path); }
         static std::filesystem::path executableDirectory() { return Platform::executableDirectory(); }
+
+        static void writeLog(Core::LogLevel level, std::string_view line) noexcept { Platform::writeLogLine(level, line); }
 
         static void setThreadPriority(ThreadPriority priority) noexcept
         {

@@ -12,16 +12,11 @@
 #include <string>
 #include <string_view>
 #include <utility>
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#include <windows.h>
-#include <dwmapi.h>
-#pragma comment(lib, "dwmapi.lib")
 
 #include "AtomicMailbox.h"
 #include "Log.h"
 #include "RunState.h"
+#include "Sleeper.h"
 #include "TimeManager.h"
 
 namespace GLibpp::Render {
@@ -74,7 +69,7 @@ namespace GLibpp::Render {
     struct RenderSettings {
         // Takt snimku urcuji fpsLimit a vsync dohromady:
         //  - vsync a fpsLimit == 0: jeden snimek na kompozici obrazovky
-        //    (DwmFlush), tedy obnovovaci frekvence monitoru;
+        //    (ceka prezenter), tedy obnovovaci frekvence monitoru;
         //  - vsync a fpsLimit > 0: jeden snimek na kazdou N-tou kompozici,
         //    N = obnovovaci frekvence / fpsLimit zaokrouhleno (nejmene 1).
         //    Snimkova frekvence je tedy nejblizsi podil obnovovaci frekvence,
@@ -205,20 +200,12 @@ namespace GLibpp::Render {
         return t;
     }
 
-    // Obnovovaci frekvence, se kterou sklada obraz kompozitor; 0 = nezjisteno.
-    inline double compositionRefreshHz() noexcept
-    {
-        DWM_TIMING_INFO ti{};
-        ti.cbSize = sizeof(ti);
-        if (FAILED(DwmGetCompositionTimingInfo(nullptr, &ti)) || ti.rateRefresh.uiDenominator == 0) return 0.0;
-        return static_cast<double>(ti.rateRefresh.uiNumerator) / ti.rateRefresh.uiDenominator;
-    }
-
     // Vykreslovaci smycka nad zarizenim Device pro hru Game; hotove obrazy
-    // ukazuje Presenter (FramePresenter).
+    // ukazuje Presenter (FramePresenter) a na strop FPS ceka Sleeper (Core::Sleeper).
     //
-    // O okne nevi: rozmer dostane pri vzniku a pak zpravou (resizeRequest),
-    // obraz preda prezenteru a titulek funkci postTitle. Bezi tedy i bez okna
+    // O okne ani o obrazovce nevi: rozmer dostane pri vzniku a pak zpravou
+    // (resizeRequest), obraz preda prezenteru, ktery za ni i ceka na obrazovku,
+    // a titulek funkci postTitle. Bezi tedy i bez okna
     // (test_renderer.cpp).
     //
     // O obsahu sceny nevi nic: stav sveta, jeho interpolaci, stavbu draw
@@ -233,8 +220,8 @@ namespace GLibpp::Render {
     // zarizeni a targetu), runLoop i destruktor (zanik zarizeni). Ostatni
     // vlakna s nim mluvi jen pres RenderLoopControl. Zarizeni tak ma jedine
     // vlakno, coz potrebuje backend s kontextem vazanym na vlakno (OpenGL).
-    template <typename Device, typename Game, typename Presenter>
-        requires DrawListSource<Game> && FramePresenter<Presenter>
+    template <typename Device, typename Game, typename Presenter, typename Sleeper>
+        requires DrawListSource<Game> && FramePresenter<Presenter> && Core::Sleeper<Sleeper>
     class Renderer {
 
     private:
@@ -307,16 +294,17 @@ namespace GLibpp::Render {
             const std::string backendLabel = std::string(Device::kBackendName)
                 + (settings.backendAutomatic ? " \u00b7 auto" : "");
 
+            Sleeper sleeper;
             Core::TimeManager timer(logicHz, true);
             Core::TimeManager timer1Hz(1.0); // pro výpočet FPS každou sekundu
-            Core::TimeManager timerSyncV(logicHz); // fallback pacing, pouzije se jen kdyz selze DwmFlush()
+            Core::TimeManager timerSyncV(logicHz); // fallback pacing, jen kdyz prezenter na obrazovku cekat neumi
 
             // strop snimkove frekvence (jen kdyz je zapnuty)
             const bool limited = settings.fpsLimit > 0.0;
             Core::TimeManager timerLimit(limited ? settings.fpsLimit : 60.0);
             // vsync + strop: snimek na kazdou N-tou kompozici. Frekvence se cte
             // jednou pri startu smycky.
-            const uint32_t syncEvery = compositionsPerFrame(compositionRefreshHz(), settings.fpsLimit);
+            const uint32_t syncEvery = compositionsPerFrame(presenter.refreshHz(), settings.fpsLimit);
 
             // telemetrie snimku (jen zapnuta): meznik useku = cas z timeru
             std::optional<Core::FrameTelemetry> telemetry;
@@ -409,7 +397,7 @@ namespace GLibpp::Render {
 
                 // Takt snimku (viz RenderSettings).
                 //
-                // Synchronizace s kompozitorem: DwmFlush() blokuje do dalsi kompozice (vblank),
+                // Synchronizace s obrazovkou: prezenter blokuje do dalsi kompozice (vblank),
                 // takze snimky jdou na obrazovku v pravidelnem rytmu refresh rate monitoru.
                 // Se stropem se ceka na syncEvery kompozic, takze kazdy snimek je
                 // na obrazovce stejny pocet obnoveni. Plati, dokud se prace na
@@ -417,14 +405,12 @@ namespace GLibpp::Render {
                 // o kompozici vic.
                 if (settings.vsync)
                 {
-                    bool synced = true;
-                    for (uint32_t i = 0; i < syncEvery && synced; ++i) synced = SUCCEEDED(DwmFlush());
-                    if (!synced)
+                    if (!presenter.waitForDisplay(syncEvery))
                     {
-                        // fallback kdyz DWM neni k dispozici: pevny pacing na strop, jinak na logicHz
+                        // fallback, kdyz cekat nejde: pevny pacing na strop, jinak na logicHz
                         Core::TimeManager& fallback = limited ? timerLimit : timerSyncV;
                         fallback.tick();
-                        fallback.waitUntilNextStep();
+                        fallback.waitUntilNextStep(sleeper);
                         fallback.dispatchAction([](double) {});
                     }
                 }
@@ -435,7 +421,7 @@ namespace GLibpp::Render {
                 else if (limited)
                 {
                     timerLimit.tick();
-                    timerLimit.waitUntilNextStep();
+                    timerLimit.waitUntilNextStep(sleeper);
                     timerLimit.dispatchAction([](double) {});
                 }
                 mark(Core::FramePhase::Pacing);

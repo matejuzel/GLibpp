@@ -12,10 +12,12 @@
 #include "ControllerState.h"
 #include "InputState.h"
 #include "Keymap.h"
+#include "Log.h"
 #include "MouseButton.h"
 #include "Presenter.h"
 #include "Renderer.h"   // Render::ResizeRequest
 #include "RunState.h"
+#include "Sleeper.h"
 #include "TextureData.h"
 
 #include <concepts>
@@ -23,6 +25,7 @@
 #include <filesystem>
 #include <memory>
 #include <string>
+#include <string_view>
 
 namespace GLibpp::Host {
 
@@ -103,7 +106,13 @@ namespace GLibpp::Host {
     //   loadImage(cesta)     dekoduje obrazek (cesta v UTF-8), selhani vyhodi;
     //                        libovolne vlakno
     //   executableDirectory  slozka programu
-    //   setThreadPriority    priorita volajiciho vlakna; neuspech se nehlasi
+    //   setThreadPriority    priorita volajiciho vlakna; neuspech se nehlasi. I driv,
+    //                        nez platforma vznikne, a po jejim zaniku
+    //   writeLog(uroven, radek)  vypise jedno hlaseni enginu (UTF-8, bez konce
+    //                        radku); vlakno vypisu, i driv nez platforma
+    //                        vznikne a po jejim zaniku
+    //   Sleeper              presne uspani vlakna (Core::Sleeper); vlakno logiky
+    //                        i vykreslovani si vytvori svuj
     //
     // Signal: jednou nastaveny uz zustava; set() z libovolneho vlakna.
     // Vsechno krome objektu z createController (ten zanika driv) musi platit,
@@ -113,6 +122,8 @@ namespace GLibpp::Host {
         std::constructible_from<P, const Settings&>
         && std::default_initializable<typename P::Signal>
         && Render::FramePresenter<typename P::Presenter>
+        && std::default_initializable<typename P::Sleeper>
+        && Core::Sleeper<typename P::Sleeper>
         && requires(P& platform, const P& view, WindowEvents& events, typename P::Signal& signal,
                     typename P::Controller& controller, Input::ControllerState& wheel, const std::string& path) {
             platform.connect(events);
@@ -129,6 +140,7 @@ namespace GLibpp::Host {
             { P::loadImage(path) } -> std::same_as<Assets::TextureData>;
             { P::executableDirectory() } -> std::same_as<std::filesystem::path>;
             { P::setThreadPriority(ThreadPriority::Highest) } noexcept;
+            { P::writeLog(Core::LogLevel::Info, std::string_view()) } noexcept;
         };
 
 }

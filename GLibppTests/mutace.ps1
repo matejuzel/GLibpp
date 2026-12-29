@@ -139,6 +139,8 @@ $deviceBase = "GLibpp\src\Engine\Render\Backend\Common\DeviceBase.h"
 $clip = "GLibpp\src\Engine\Render\Backend\Common\ClipTriangle.h"
 $log = "GLibpp\src\Engine\Core\Log.h"
 $logWriter = "GLibpp\src\Engine\Core\LogWriter.h"
+$logConsole = "GLibpp\src\Platform\Win32\LogConsoleWin32.h"
+$sleeperWin32 = "GLibpp\src\Platform\Win32\SleeperWin32.h"
 $keymapWin32 = "GLibpp\src\Platform\Win32\Input\KeymapWin32.h"
 $contract = "GLibpp\src\Engine\Core\Contract.h"
 $resourceManager = "GLibpp\src\Engine\Assets\ResourceManager.h"
@@ -1873,13 +1875,17 @@ $mutations = @(
         @{ Old = 'if (down && m_locked) {'
            New = 'if (!down && m_locked) {' }) },
 
-    @{ Name = "zapisovac: konzole dostane bajty UTF-8"; File = $logWriter; Edits = @(
+    @{ Name = "zapisovac: konzole dostane bajty UTF-8"; File = $logConsole; Edits = @(
         @{ Old = 'if (WriteConsoleW(handle, wide, length, &written, nullptr)) return;'
            New = '(void)wide; (void)length; (void)written;' }) },
 
-    @{ Name = "zapisovac: radek se prevadi z ANSI"; File = $logWriter; Edits = @(
+    @{ Name = "zapisovac: radek se prevadi z ANSI"; File = $logConsole; Edits = @(
         @{ Old = 'CP_UTF8, 0, line.data()'
            New = 'CP_ACP, 0, line.data()' }) },
+
+    @{ Name = "zapisovac: vlakno se nepripravi (priorita)"; File = $logWriter; Edits = @(
+        @{ Old = 'if (m_onThreadStart) m_onThreadStart();'
+           New = '' }) },
 
     @{ Name = "radek: orez vynecha i dokonceny znak UTF-8"; File = $logWriter; Edits = @(
         @{ Old = 'return expected > length - start ? start : length;'
@@ -2309,6 +2315,22 @@ $mutations = @(
         @{ Old = '            m_logicalTime += m_fixedDelta;
             if constexpr'
            New = '            if constexpr' }) },
+
+    @{ Name = "cas: pred krokem se nenecha rezerva"; File = $timeManager; Edits = @(
+        @{ Old = 'sleeper.sleep(timeToWait - slack);'
+           New = 'sleeper.sleep(timeToWait);' }) },
+
+    @{ Name = "cas: zbytek do kroku se nedotoci"; File = $timeManager; Edits = @(
+        @{ Old = 'while (m_accumulator < m_fixedDelta) {'
+           New = 'while (false) {' }) },
+
+    @{ Name = "cas: spi se i uvnitr rezervy"; File = $timeManager; Edits = @(
+        @{ Old = 'if (timeToWait > slack) {'
+           New = 'if (true) {' }) },
+
+    @{ Name = "uspani: casovac ma spatne jednotky"; File = $sleeperWin32; Edits = @(
+        @{ Old = 'seconds * 1.0e7'
+           New = 'seconds * 1.0e6' }) },
 
     @{ Name = "odrezani: davka neodrezava"; File = $submit; Edits = @(
         @{ Old = 'if (culling.outside(draw.model, bounds)) continue;'
@@ -2936,6 +2958,26 @@ $mutations = @(
     @{ Name = "smycka: hotovy snimek se neukaze"; File = $renderer; Edits = @(
         @{ Old = 'presenter.show(device.finishFrame(pipeline.frameInfo().framebuffer));'
            New = '(void)device.finishFrame(pipeline.frameInfo().framebuffer);' }) },
+
+    @{ Name = "smycka: se stropem se ceka jen na jedno obnoveni obrazovky"; File = $renderer; Edits = @(
+        @{ Old = 'if (!presenter.waitForDisplay(syncEvery))'
+           New = 'if (!presenter.waitForDisplay(1))' }) },
+
+    @{ Name = "smycka: frekvence obrazovky se nezjisti"; File = $renderer; Edits = @(
+        @{ Old = 'compositionsPerFrame(presenter.refreshHz(), settings.fpsLimit)'
+           New = 'compositionsPerFrame(0.0, settings.fpsLimit)' }) },
+
+    @{ Name = "smycka: bez obrazovky se takt nedrzi"; File = $renderer; Edits = @(
+        @{ Old = 'if (!presenter.waitForDisplay(syncEvery))'
+           New = 'if (presenter.waitForDisplay(syncEvery) && false)' }) },
+
+    @{ Name = "smycka: bez obrazovky se strop nahradi frekvenci logiky"; File = $renderer; Edits = @(
+        @{ Old = 'limited ? timerLimit : timerSyncV'
+           New = 'timerSyncV' }) },
+
+    @{ Name = "smycka: na obrazovku se ceka i bez vsync"; File = $renderer; Edits = @(
+        @{ Old = 'if (settings.vsync)'
+           New = 'if (true)' }) },
 
     @{ Name = "smycka: titulek se neposle"; File = $renderer; Edits = @(
         @{ Old = 'if (control.postTitle) control.postTitle(frameTitle(title).text);'
