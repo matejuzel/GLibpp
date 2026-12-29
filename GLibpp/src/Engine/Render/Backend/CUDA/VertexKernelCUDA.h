@@ -9,7 +9,7 @@
 //     static const GLibpp::Render::VertexKernelCUDA<MujShader> kMujKernel;
 //
 // Bez nej zarizeni pri startu ohlasi, ze shader nema kernel
-// (DeviceCUDA::vertexShaderRegister).
+// (BackendCUDA::vertexShaderRegister).
 
 #include "RasterizerCUDA.h"
 

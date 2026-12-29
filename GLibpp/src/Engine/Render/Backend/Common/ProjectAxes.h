@@ -31,7 +31,7 @@ namespace GLibpp::Render {
     // Osy X, Y, Z (cervena, zelena, modra) delky 1 v prostoru transform,
     // oriznute zornym jehlanem. Vrati, kolik jich je videt; zapise je v poradi
     // X, Y, Z od zacatku out.
-    inline uint32_t axisLines(const DeviceContext& ctx, const Mtx4& transform, AxisLine (&out)[kMaxAxisLines]) noexcept
+    inline uint32_t projectAxes(const DeviceContext& ctx, const Mtx4& transform, AxisLine (&out)[kMaxAxisLines]) noexcept
     {
         // Vsech sest rovin jehlanu: blizka zaruci w > 0 pred delenim a bocni
         // drzi konce uvnitr viewportu, takze kresleni usecky nejde mimo target.

@@ -2,7 +2,7 @@
 
 #include "FrameStats.h"
 #include "GLApi.h"
-#include "ProgramGL.h"
+#include "VertexProgramsGL.h"
 #include "ShaderSourceGL.h"
 
 #include <algorithm>

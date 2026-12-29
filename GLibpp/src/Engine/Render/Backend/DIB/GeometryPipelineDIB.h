@@ -1,12 +1,12 @@
 ﻿#pragma once
 
-#include "AxisLines.h"
 #include "ClipTriangle.h"
 #include "Color.h"
 #include "DeviceContext.h"
 #include "DeviceTargetDIB.h"
 #include "GeometryInputDIB.h"
 #include "Mtx4.h"
+#include "ProjectAxes.h"
 #include "ProjectVertex.h"
 #include "RasterizerDIB.h"
 #include "Vec4.h"
@@ -92,7 +92,7 @@ namespace GLibpp::Render {
         static void drawAxis(const DeviceContext& ctx, DeviceTargetDIB& color, const Mtx4& transform) noexcept
         {
             AxisLine lines[kMaxAxisLines];
-            const uint32_t count = axisLines(ctx, transform, lines);
+            const uint32_t count = projectAxes(ctx, transform, lines);
             for (uint32_t i = 0; i < count; ++i)
                 RasterizerDIB::drawLine(color, lines[i].x0, lines[i].y0, lines[i].x1, lines[i].y1, lines[i].color);
         }

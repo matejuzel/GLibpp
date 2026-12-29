@@ -1,4 +1,4 @@
-# Preklad skutecneho kodu CUDA (DeviceCUDA.h a vsechny .cu) prekladacem cl s
+# Preklad skutecneho kodu CUDA (BackendCUDA.h a vsechny .cu) prekladacem cl s
 # nahradnimi hlavickami ze slozky nahrada. Najde preklepy, chybejici jmena a
 # spatne typy i na stroji bez toolkitu. Nenajde nic o GPU: co smi na zarizeni,
 # pamet, vysledek ani rychlost; vynechane jsou i argumenty <<<...>>>. Konec 0 = vse se prelozilo bez varovani.

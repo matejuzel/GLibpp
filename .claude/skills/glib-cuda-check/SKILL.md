@@ -1,6 +1,6 @@
 ---
 name: glib-cuda-check
-description: Stand-in compile check of the CUDA build branch on a machine without the CUDA toolkit - compiles the compile-check files of the shared GlibCuda.targets and Auto.vcxproj's conditional CUDA group with DeviceDIB substituted for DeviceCUDA, then the real CUDA code (.cu kernels, DeviceCUDA.h) with stub CUDA headers. Use after changing Renderer, FramePipeline, Host::run, DemoGame or the device interface on the laptop, before committing.
+description: Stand-in compile check of the CUDA build branch on a machine without the CUDA toolkit - compiles the compile-check files of the shared GlibCuda.targets and Auto.vcxproj's conditional CUDA group with DeviceDIB substituted for DeviceCUDA, then the real CUDA code (.cu kernels, BackendCUDA.h) with stub CUDA headers. Use after changing Renderer, FramePipeline, Host::run, DemoGame or the device interface on the laptop, before committing.
 ---
 
 # Náhradní kontrola překladu pro CUDA (GLibpp)
@@ -13,7 +13,7 @@ Skript ty soubory přeloží s `DeviceDIB` dosazeným místo `DeviceCUDA`:
 powershell -NoProfile -ExecutionPolicy Bypass -File .claude\skills\glib-cuda-check\check.ps1
 ```
 
-Potom `nahrada.ps1` přeloží skutečný kód CUDA (`DeviceCUDA.h`, všechny `.cu`, hostitele i hru dema nad `DeviceCUDA`) překladačem `cl` s náhradními hlavičkami ze složky `nahrada/`: klíčová slova `nvcc` se smažou a kernel je obyčejná funkce. Když kód začne používat další funkci CUDA, přidej její deklaraci podle dokumentace do `nahrada/`.
+Potom `nahrada.ps1` přeloží skutečný kód CUDA (`BackendCUDA.h`, všechny `.cu`, hostitele i hru dema nad `DeviceCUDA`) překladačem `cl` s náhradními hlavičkami ze složky `nahrada/`: klíčová slova `nvcc` se smažou a kernel je obyčejná funkce. Když kód začne používat další funkci CUDA, přidej její deklaraci podle dokumentace do `nahrada/`.
 
 - Soubory si bere z `GlibCuda.targets` a `Auto.vcxproj`, složky s hlavičkami z `Directory.Build.props`, nic se neudržuje ručně.
 - Meziprodukty jdou do `work/cuda-nahrada/`.

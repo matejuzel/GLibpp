@@ -47,6 +47,7 @@
 #include "TextureUpload.h"
 #include "DeviceTargetBase.h"
 #include "ResourceManager.h"
+#include "BackendDefaults.h"
 #include "DeviceDIB.h"
 #include "FramePipeline.h"
 #include "LogicSnapshot.h"

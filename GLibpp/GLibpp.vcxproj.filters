@@ -105,6 +105,9 @@
     <ClInclude Include="src\Platform\Win32\Window\WindowWin32.h">
       <Filter>Zdrojové soubory\Platform\Win32\Window</Filter>
     </ClInclude>
+    <ClInclude Include="src\Engine\Render\Backend\OpenGL\BackendGL.h">
+      <Filter>Zdrojové soubory\Engine\Render\Backend\OpenGL</Filter>
+    </ClInclude>
     <ClInclude Include="src\Engine\Render\Backend\OpenGL\DeviceGL.h">
       <Filter>Zdrojové soubory\Engine\Render\Backend\OpenGL</Filter>
     </ClInclude>
@@ -120,7 +123,7 @@
     <ClInclude Include="src\Engine\Render\Backend\OpenGL\MeshGL.h">
       <Filter>Zdrojové soubory\Engine\Render\Backend\OpenGL</Filter>
     </ClInclude>
-    <ClInclude Include="src\Engine\Render\Backend\OpenGL\ProgramGL.h">
+    <ClInclude Include="src\Engine\Render\Backend\OpenGL\VertexProgramsGL.h">
       <Filter>Zdrojové soubory\Engine\Render\Backend\OpenGL</Filter>
     </ClInclude>
     <ClInclude Include="src\Engine\Render\Backend\OpenGL\TextureGL.h">
@@ -240,7 +243,7 @@
     <ClInclude Include="src\Engine\Render\Backend\Common\AxisLine.h">
       <Filter>Zdrojové soubory\Engine\Render\Backend\Common</Filter>
     </ClInclude>
-    <ClInclude Include="src\Engine\Render\Backend\Common\AxisLines.h">
+    <ClInclude Include="src\Engine\Render\Backend\Common\ProjectAxes.h">
       <Filter>Zdrojové soubory\Engine\Render\Backend\Common</Filter>
     </ClInclude>
     <ClInclude Include="src\Engine\Render\Backend\Common\ProjectVertex.h">
@@ -318,6 +321,9 @@
     <ClInclude Include="src\Engine\Render\Backend\Common\ClipTriangle.h">
       <Filter>Zdrojové soubory\Engine\Render\Backend\Common</Filter>
     </ClInclude>
+    <ClInclude Include="src\Engine\Render\Backend\Common\BackendDefaults.h">
+      <Filter>Zdrojové soubory\Engine\Render\Backend\Common</Filter>
+    </ClInclude>
     <ClInclude Include="src\Engine\Render\Backend\Common\RenderBackend.h">
       <Filter>Zdrojové soubory\Engine\Render\Backend\Common</Filter>
     </ClInclude>
@@ -336,6 +342,9 @@
     <ClInclude Include="src\Engine\Render\Backend\CUDA\CudaUtil.h">
       <Filter>Zdrojové soubory\Engine\Render\Backend\CUDA</Filter>
     </ClInclude>
+    <ClInclude Include="src\Engine\Render\Backend\CUDA\BackendCUDA.h">
+      <Filter>Zdrojové soubory\Engine\Render\Backend\CUDA</Filter>
+    </ClInclude>
     <ClInclude Include="src\Engine\Render\Backend\CUDA\DeviceCUDA.h">
       <Filter>Zdrojové soubory\Engine\Render\Backend\CUDA</Filter>
     </ClInclude>
@@ -345,7 +354,7 @@
     <ClInclude Include="src\Engine\Render\Backend\CUDA\RasterizerCUDA.h">
       <Filter>Zdrojové soubory\Engine\Render\Backend\CUDA</Filter>
     </ClInclude>
-    <ClInclude Include="src\Engine\Render\Backend\CUDA\RegistryCUDA.h">
+    <ClInclude Include="src\Engine\Render\Backend\CUDA\ResidencyCUDA.h">
       <Filter>Zdrojové soubory\Engine\Render\Backend\CUDA</Filter>
     </ClInclude>
     <ClInclude Include="src\Engine\Render\Backend\CUDA\TextureUploaderCUDA.h">
@@ -367,6 +376,9 @@
       <Filter>Zdrojové soubory\Engine\Render\Backend\DIB</Filter>
     </ClInclude>
     <ClInclude Include="src\Engine\Render\Backend\DIB\RasterizerDIB.h">
+      <Filter>Zdrojové soubory\Engine\Render\Backend\DIB</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Engine\Render\Backend\DIB\BackendDIB.h">
       <Filter>Zdrojové soubory\Engine\Render\Backend\DIB</Filter>
     </ClInclude>
     <ClInclude Include="src\Engine\Render\Backend\DIB\DeviceDIB.h">

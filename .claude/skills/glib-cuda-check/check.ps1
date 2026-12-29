@@ -5,7 +5,7 @@
 # instanciaci), se tu prelozi
 # s DeviceDIB dosazenym misto DeviceCUDA. Overi to sablony enginu (Renderer,
 # FramePipeline, Host::run) a hru dema proti rozhrani zarizeni - NE kod CUDA
-# backendu samotneho (DeviceCUDA.h, .cu). Skutecny preklad jde jen na stroji
+# backendu samotneho (BackendCUDA.h, .cu). Skutecny preklad jde jen na stroji
 # s toolkitem.
 #
 # Pouziti (z korene repa):

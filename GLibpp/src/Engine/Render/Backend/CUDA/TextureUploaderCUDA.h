@@ -17,7 +17,7 @@ namespace GLibpp::Render {
     //
     // Pamet je z alokatoru razeneho streamem (cudaMallocAsync), takze
     // alokace ani uvolneni nezastavi zarizeni. Dokud texturu nezapoji
-    // DeviceCUDA::textureAttach, uvolni ji tento objekt sam (konec behu,
+    // BackendCUDA::textureAttach, uvolni ji tento objekt sam (konec behu,
     // selhani) - po dobehnuti kopie a se synchronizaci, to je jen vyjimecna cesta.
     struct StagedTextureCUDA {
         uint32_t* texels = nullptr;

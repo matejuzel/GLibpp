@@ -1,0 +1,68 @@
+﻿#pragma once
+
+#include "DeviceContext.h"
+#include "FrameStats.h"
+#include "MeshData.h"
+#include "MeshDrawItem.h"
+#include "PreparedTexture.h"
+#include "Presenter.h"
+#include "ResourceHandles.h"
+#include "StableRegistry.h"
+#include "TargetHandle.h"
+#include "TextureData.h"
+#include "VertexProgram.h"
+
+#include <cstdint>
+
+namespace GLibpp::Render {
+
+    // Z ceho se backend sklada (backlog Engine-11); co musi umet, rika koncept
+    // v RenderBackend.h.
+
+    // Vychozi chovani toho, co backend umet nemusi: nic nedela, nebo rekne
+    // "neumim". Backend z ni dedi a prekryje, co umi. Metoda se spatnymi
+    // parametry vychozi zakryje, takze ji nahlasi koncept, misto aby se tise
+    // pouzila vychozi.
+    struct BackendDefaults
+    {
+        using Context = DeviceContext;
+        using TargetHandle = Render::TargetHandle;
+        static constexpr TargetHandle TARGET_INVALID = Render::TARGET_INVALID;
+
+        // snimek se vydava hned, zadny nezbyva
+        PresentImage pendingFrame() noexcept { return {}; }
+
+        // on = nove zapnuti; co se napocitalo a nevyzvedlo, se zahodi
+        void frameStatsEnable(bool /*on*/) noexcept {}
+        FrameStats frameStatsTake() noexcept { return {}; }
+
+        void meshRegister(Assets::MeshHandle, const Geometry::MeshData&) {}
+        void meshUpdate(Assets::MeshHandle, const Geometry::MeshData&) noexcept {}
+        void vertexShaderRegister(const Assets::VertexProgram&) {}
+
+        void textureRegister(Assets::TextureHandle, const Assets::TextureData&) {}
+        TargetHandle textureTargetGet(Assets::TextureHandle) noexcept { return TARGET_INVALID; }
+        void targetCopyColor(TargetHandle, TargetHandle) noexcept {}
+        void targetCopyDepthGray(TargetHandle, TargetHandle) noexcept {}
+
+        // streamovane misto zustane prazdne, kresli se nahradni textura
+        void textureReserve(Assets::TextureHandle) {}
+        bool textureStream(Assets::TextureHandle, PreparedTexture&&, PreparedTexture*) { return false; }
+        void textureEvict(Assets::TextureHandle, PreparedTexture*) noexcept {}
+        bool textureResident(Assets::TextureHandle) const noexcept { return false; }
+    };
+
+    // Davka pro backend, ktery instance kreslit najednou neumi: po jedne.
+    // Vyjimku z drawMesh pusti ven, zbytek davky se nenakresli.
+    template <typename Backend>
+    void drawMeshesOneByOne(Backend& backend, const DeviceContext& ctx, Assets::MeshHandle h,
+                            const MeshDrawItem* items, uint32_t count, bool wired)
+    {
+        for (uint32_t i = 0; i < count; ++i) backend.drawMesh(ctx, h, items[i].transform, items[i].color, wired);
+    }
+
+    // Registr targetu, ktery backend drzi: handly ma stejne jako zbytek enginu.
+    template <typename Target>
+    using TargetRegistry = Core::StableRegistry<Target, RenderTargetTag>;
+
+}

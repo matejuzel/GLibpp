@@ -33,7 +33,6 @@
 #include <string>
 #include <vector>
 
-// FramePipeline.h musi byt pred DeviceDIB.h (hlavicky backendu nejsou self-contained)
 #include "FramePipeline.h"
 #include "DeviceDIB.h"
 #include "LogicPipeline.h"

@@ -68,6 +68,7 @@
     <ClInclude Include="src\Engine\Physics\Bicycle\BicycleParams.h" />
     <ClInclude Include="src\Engine\Render\Backend\Common\ClipTriangle.h" />
     <ClInclude Include="src\Engine\Render\DeviceContext.h" />
+    <ClInclude Include="src\Engine\Render\Backend\Common\BackendDefaults.h" />
     <ClInclude Include="src\Engine\Render\Backend\Common\RenderBackend.h" />
     <ClInclude Include="src\Engine\Render\Backend\Common\RenderDevice.h" />
     <ClInclude Include="src\Engine\Render\MeshDrawItem.h" />
@@ -75,12 +76,14 @@
     <ClInclude Include="src\Engine\Core\HostDevice.h" />
     <ClInclude Include="src\Engine\Render\Backend\CUDA\CudaDiag.h" />
     <ClInclude Include="src\Engine\Render\Backend\CUDA\CudaUtil.h" />
+    <ClInclude Include="src\Engine\Render\Backend\CUDA\BackendCUDA.h" />
     <ClInclude Include="src\Engine\Render\Backend\CUDA\DeviceCUDA.h" />
     <ClInclude Include="src\Engine\Render\Backend\CUDA\DeviceTargetCUDA.h" />
     <ClInclude Include="src\Engine\Render\Backend\CUDA\RasterizerCUDA.h" />
-    <ClInclude Include="src\Engine\Render\Backend\CUDA\RegistryCUDA.h" />
+    <ClInclude Include="src\Engine\Render\Backend\CUDA\ResidencyCUDA.h" />
     <ClInclude Include="src\Engine\Render\Backend\CUDA\TextureUploaderCUDA.h" />
     <ClInclude Include="src\Engine\Render\Backend\DIB\RasterizerDIB.h" />
+    <ClInclude Include="src\Engine\Render\Backend\DIB\BackendDIB.h" />
     <ClInclude Include="src\Engine\Render\Backend\DIB\DeviceDIB.h" />
     <ClInclude Include="src\Engine\Render\Backend\DIB\DeviceTargetDIB.h" />
     <ClInclude Include="src\Engine\Render\Backend\DIB\DepthToGray.h" />
@@ -91,7 +94,7 @@
     <ClInclude Include="src\Engine\Render\Backend\Common\Shaders\Fogged.h" />
     <ClInclude Include="src\Engine\Render\Backend\Common\Shaders\ShaderLambert.h" />
     <ClInclude Include="src\Engine\Render\Backend\Common\AxisLine.h" />
-    <ClInclude Include="src\Engine\Render\Backend\Common\AxisLines.h" />
+    <ClInclude Include="src\Engine\Render\Backend\Common\ProjectAxes.h" />
     <ClInclude Include="src\Engine\Render\Backend\Common\ProjectVertex.h" />
     <ClInclude Include="src\Engine\Render\Backend\Common\VertexNormal.h" />
     <ClInclude Include="src\Engine\Assets\VertexTransform.h" />
@@ -152,12 +155,13 @@
     <ClInclude Include="src\Platform\Win32\Input\KeymapWin32.h" />
     <ClInclude Include="src\Platform\Win32\Window\WindowWin32.h" />
     <ClInclude Include="src\Platform\Win32\Window\PresenterGDI.h" />
+    <ClInclude Include="src\Engine\Render\Backend\OpenGL\BackendGL.h" />
     <ClInclude Include="src\Engine\Render\Backend\OpenGL\DeviceGL.h" />
     <ClInclude Include="src\Engine\Render\Backend\OpenGL\DeviceTargetGL.h" />
     <ClInclude Include="src\Engine\Render\Backend\OpenGL\GLApi.h" />
     <ClInclude Include="src\Engine\Render\Backend\OpenGL\ShaderSourceGL.h" />
     <ClInclude Include="src\Engine\Render\Backend\OpenGL\MeshGL.h" />
-    <ClInclude Include="src\Engine\Render\Backend\OpenGL\ProgramGL.h" />
+    <ClInclude Include="src\Engine\Render\Backend\OpenGL\VertexProgramsGL.h" />
     <ClInclude Include="src\Engine\Render\Backend\OpenGL\TextureGL.h" />
     <ClInclude Include="src\Engine\Render\Backend\OpenGL\TriangleCounterGL.h" />
     <ClInclude Include="src\Engine\Render\Backend\OpenGL\GeometryPipelineGL.h" />

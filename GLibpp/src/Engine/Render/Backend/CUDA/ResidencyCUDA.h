@@ -5,18 +5,18 @@
 // ktera se kopiruje do poli na GPU. Zustava v pameti kvuli pridavani pri
 // registraci a levnym zmenam jednoho rozsahu (meshUpdate).
 
+#include "BackendDefaults.h"
 #include "CudaUtil.h"
 #include "DeviceTargetCUDA.h"
 #include "HandleMap.h"
 #include "MeshResidency.h"
-#include "RenderBackend.h"
 #include "ResourceHandles.h"
 
 #include <cstdint>
 
 namespace GLibpp::Render {
 
-    struct RegistryCUDA
+    struct ResidencyCUDA
     {
         // predloha na strane procesoru - plni ji upload walk
         MeshResidency meshes;

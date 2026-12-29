@@ -19,6 +19,7 @@
 
 #include "RenderDevice.h"
 #include "DeviceTargetBase.h"
+#include "BackendDefaults.h"
 #include "DeviceDIB.h"
 #include "Renderer.h"
 #include "ResourceManager.h"

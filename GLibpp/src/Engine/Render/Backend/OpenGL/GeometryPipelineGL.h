@@ -10,7 +10,7 @@
 #include "MeshDrawItem.h"
 #include "MeshGL.h"
 #include "Mtx4.h"
-#include "ProgramGL.h"
+#include "VertexProgramsGL.h"
 #include "ShaderSourceGL.h"
 #include "TriangleCounterGL.h"
 #include "VertexProgram.h"

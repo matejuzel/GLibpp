@@ -5,8 +5,8 @@
 // vubec overena. Testy proto pracuji primo v clip space, bez kamery a projekce.
 
 #include "TestRunner.h"
-#include "AxisLines.h"
 #include "ClipTriangle.h"
+#include "ProjectAxes.h"
 #include "ProjectVertex.h"
 #include "VertexNormal.h"
 
@@ -95,19 +95,19 @@ namespace {
         const auto is = [](const AxisLine& l, int x0, int y0, int x1, int y1, uint32_t color) {
             return l.x0 == x0 && l.y0 == y0 && l.x1 == x1 && l.y1 == y1 && l.color == color;
         };
-        check(axisLines(ctx, Mtx4::Scaling(0.5f), lines) == 3 && is(lines[0], 42, 36, 58, 36, 0xFFFF0000)
+        check(projectAxes(ctx, Mtx4::Scaling(0.5f), lines) == 3 && is(lines[0], 42, 36, 58, 36, 0xFFFF0000)
             && is(lines[1], 42, 36, 42, 28, 0xFF00FF00) && is(lines[2], 42, 36, 42, 36, 0xFF0000FF),
             "osy: X, Y, Z z pocatku transformace, kazda svou barvou");
-        check(axisLines(ctx, Mtx4::Translation(0.5f, 0.0f, 0.0f), lines) == 3 && is(lines[0], 58, 36, 74, 36, 0xFFFF0000),
+        check(projectAxes(ctx, Mtx4::Translation(0.5f, 0.0f, 0.0f), lines) == 3 && is(lines[0], 58, 36, 74, 36, 0xFFFF0000),
             "osy: co presahuje pres okraj, se na nem usekne");
-        check(axisLines(ctx, Mtx4::Translation(-1.5f, 0.0f, 0.0f), lines) == 1 && is(lines[0], 10, 36, 26, 36, 0xFFFF0000),
+        check(projectAxes(ctx, Mtx4::Translation(-1.5f, 0.0f, 0.0f), lines) == 1 && is(lines[0], 10, 36, 26, 36, 0xFFFF0000),
             "osy: neviditelne se vynechaji, z castecne videne zbyde konec uvnitr");
-        check(axisLines(ctx, Mtx4::Translation(0.0f, 0.0f, 5.0f), lines) == 0, "osy: mimo hloubku zaberu nezbyde zadna");
+        check(projectAxes(ctx, Mtx4::Translation(0.0f, 0.0f, 5.0f), lines) == 0, "osy: mimo hloubku zaberu nezbyde zadna");
 
         // perspektiva: za okem je w zaporne (90 stupnu, pomer 1, blizka rovina 1)
         ctx.setProjection(Mtx4::Perspective(1.57079633f, 1.0f, 1.0f, 100.0f));
-        check(axisLines(ctx, Mtx4::Translation(0.0f, 0.0f, 5.0f), lines) == 0, "osy: za okem nezbyde zadna");
-        const uint32_t seen = axisLines(ctx, Mtx4::Translation(0.0f, 0.5f, -2.0f) * Mtx4::Scaling(4.0f), lines);
+        check(projectAxes(ctx, Mtx4::Translation(0.0f, 0.0f, 5.0f), lines) == 0, "osy: za okem nezbyde zadna");
+        const uint32_t seen = projectAxes(ctx, Mtx4::Translation(0.0f, 0.5f, -2.0f) * Mtx4::Scaling(4.0f), lines);
         const auto near1 = [](int value, int expected) { return std::abs(value - expected) <= 1; };
         check(seen == 3 && lines[2].color == 0xFF0000FF && near1(lines[2].x0, 42) && near1(lines[2].y0, 32)
             && near1(lines[2].x1, 42) && near1(lines[2].y1, 28), "osy: osa vedouci za oko konci na blizke rovine");
