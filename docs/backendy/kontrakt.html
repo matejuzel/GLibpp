@@ -24,7 +24,7 @@
 <p class="meta">Stav k 2026-12-29. Položka backlogu: <code>Dokumentace-6</code>.</p>
 
 <h2>Proč</h2>
-<p>Hra ani vykreslovací smyčka nevědí, kdo kreslí. Hra postaví draw list, smyčka ho přehraje do <b>backendu</b> a hotový obraz předá prezentéru. Všechno, co se liší mezi procesorem, CUDA a OpenGL, je proto v jedné třídě a v typu targetu, který jí patří.</p>
+<p>Hra ani vykreslovací smyčka nevědí, kdo kreslí. Hra postaví draw list, smyčka ho přehraje do <b>backendu</b> a hotový obraz předá prezentéru. Všechno, co se liší mezi procesorem, CUDA, OpenGL a Direct3D, je proto v jedné třídě a v typu targetu, který jí patří.</p>
 <div class="box why"><span class="t">Proč ne virtuální rozhraní</span>
   <p>Backend je typ známý při překladu, takže se volá přímo, bez tabulky virtuálních funkcí. Který backend poběží, se vybere jednou při startu (<code>Host::runWithBackend</code>) a pro každý existuje vlastní přeložená smyčka.</p>
 </div>
@@ -36,7 +36,7 @@
   <li><b><code>DrawingState</code></b> je nastavení, se kterým proběhne další kreslení: obyčejná hodnota na jeden snímek, nic nevlastní. Příkazy <code>Set*</code> draw listu ho mění.</li>
   <li><b>Backend</b> je třída, která kreslí (<code>BackendDIB</code>). <b>Hlídaný backend</b> (<code>GuardedBackend&lt;BackendDIB&gt;</code>, zkráceně <code>GuardedBackendDIB</code>) je tatáž třída v obalu, který chytá výjimky za běhu a kontroluje data od hry. Engine, hostitel i klient používají jen hlídaný a v šablonách mu říkají prostě <code>Backend</code>.</li>
   <li><b>Zařízení</b> (device) je jen skutečný hardware: grafická karta, volant, monitor.</li>
-  <li><b>Kontext</b> je skutečné spojení s ovladačem grafiky a má ho jen OpenGL (<code>GLContext</code>, <code>ContextWGL</code>).</li>
+  <li><b>Kontext</b> je skutečné spojení s ovladačem grafiky; mají ho OpenGL (<code>GLContext</code>, <code>ContextWGL</code>) a Direct3D 12 (<code>D3D12Context</code>, <code>ContextD3D12</code>).</li>
 </ul>
 
 <h2>Jak to funguje</h2>
