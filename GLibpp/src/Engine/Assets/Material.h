@@ -30,7 +30,10 @@ struct Material {
 
     // Alfa test: pixel, kde ma textura alfu pod polovinou, se zahodi - ani
     // barva, ani hloubka (listi, trava, ploty). Bez textury nic nedela;
-    // drateny model ho ignoruje. Cena jen pro kresleni s nim.
+    // drateny model ho ignoruje. Cena jen pro kresleni s nim. Bez vyhlazovani
+    // hran rozhoduje nejblizsi texel, s nim (RenderTargetDescriptor::samples)
+    // alfa prolozena mezi texely, takze obrys je hladky a detail uzky jeden
+    // texel vyjde tenci.
     bool alphaTest = false;
 
     // Pruhledne michani (Funkce-34): barva se smicha s obrazem podle alfy

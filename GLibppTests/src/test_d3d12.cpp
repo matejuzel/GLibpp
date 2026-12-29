@@ -120,7 +120,11 @@ namespace D3D12Test {
         Assets::ResourceManager resources;
         BackgroundGame game;
         Render::LogicSnapshotBuffer<BackgroundState> states;
-        Render::FramePipeline<Backend, BackgroundGame> pipeline(backend, resources, game, states, 60.0, 64, 48);
+        Render::FramePipeline<Backend, BackgroundGame> pipeline(backend, resources, game, states, 60.0, 64, 48, 4);
+        const auto samplesOf = [&](Render::TargetHandle h) { return backend.targetGet(h).descriptor.samples; };
+        const uint32_t expected = std::is_same_v<Backend, Render::GuardedBackendDIB> ? 1 : 4;   // DIB vyhlazovat neumi
+        check(samplesOf(pipeline.frameInfo().framebuffer) == expected && samplesOf(pipeline.frameInfo().depthbuffer) == expected,
+              std::string(Backend::kBackendName) + ": krok snimku da obema targetum pozadovany pocet vzorku");
         pipeline.uploadResources();
         if (!pipeline.resize(50, 40)) return {};
         pipeline.step(0.0);
@@ -236,11 +240,13 @@ namespace D3D12Test {
 
     // Snimek, ktery zustava na karte (pro PresenterD3D12): tentyz obraz bez pixelu
     // v pameti, i po zmene rozmeru a po dalsim snimku.
-    void testFrameOnCard()
+    void testFrameOnCard(uint32_t samples)
     {
         {
             Render::GuardedBackendD3D12<Warp, Render::FrameOutputD3D12::Card> backend;
-            const auto color = backend.targetCreate(RenderTargetDescriptor::FramebufferRGBA32bit(37, 21));
+            RenderTargetDescriptor window = RenderTargetDescriptor::FramebufferRGBA32bit(37, 21);
+            window.samples = samples;   // na obrazovku jde i s vyhlazenim obraz s jednim vzorkem
+            const auto color = backend.targetCreate(window);
             const auto depth = backend.targetCreate(RenderTargetDescriptor::Depthbuffer32F(37, 21));
             const auto texture = backend.targetCreate(RenderTargetDescriptor::Texture(5, 7));
             auto drawingState = backend.createDrawingState();
@@ -252,6 +258,7 @@ namespace D3D12Test {
                 const PresentImage image = backend.finishFrame(color);
                 if (image.empty() || image.pixels || !image.d3d12 || image.width != width || image.height != height
                     || image.d3d12->device != &Warp::last->device()) return false;
+                if (image.d3d12->texture->GetDesc().SampleDesc.Count != 1) return false;
                 const std::vector<uint32_t> pixels = readTexture<uint32_t>(*image.d3d12->texture, image.d3d12->state);
                 bool same = pixels.size() == size_t(width) * height;
                 for (const uint32_t p : pixels) same = same && p == c.toRGBA();
@@ -389,6 +396,7 @@ namespace D3D12Test {
         BackendScenes::compareMaterials<Backend>();
         BackendScenes::compareMinified<Backend>();
         BackendScenes::compareCapture<Backend>(12);   // anizotropni filtr i bez zmensenych urovni
+        BackendScenes::testAntialiasing<Backend>();
         BackendScenes::compareTriangleCounts<Backend>();
         check(logged("selhal") == 0, "d3d12 sceny: zadna ohlasena chyba");
     }
@@ -721,7 +729,8 @@ void GLibppTests::runD3D12Tests()
     const std::string failed = D3D12Test::thrown([] {
         D3D12Test::testClear();
         D3D12Test::testResize();
-        D3D12Test::testFrameOnCard();
+        D3D12Test::testFrameOnCard(1);
+        D3D12Test::testFrameOnCard(4);
         D3D12Test::testUploadMemory();
         D3D12Test::testResourceViews();
         D3D12Test::testDrawing();

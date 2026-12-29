@@ -48,6 +48,8 @@ struct AppConfig {
     // backlog Present-2); prebije ho --present. Neplatna hodnota stejne jako u backendu.
     GLibpp::Host::PresenterRequest present = GLibpp::Host::PresenterRequest::Auto;
     std::string presentInvalid;
+    // vyhlazovani hran: vzorku na pixel (Render::RenderSettings::samples)
+    uint32_t msaa = 4;
 
     // ---- [window] ----
     uint32_t width = 800;
@@ -208,6 +210,8 @@ struct AppConfig {
             << "# D3D11 a D3D12 = swap chain flip, umi G-Sync / FreeSync (v ovladaci\n"
             << "# zapnout i pro okno). Vyslovna volba, ktera nejde, skonci chybou. Prebije ji --present.\n"
             << "present = " << presentText(present) << "\n"
+            << "# msaa: vyhlazeni hran, vzorku na pixel (1 = bez, 2, 4, 8); jen opengl a d3d12\n"
+            << "msaa = " << msaa << "\n"
             << "\n"
             << "[window]\n"
             << "width = " << width << "\n"
@@ -347,6 +351,7 @@ private:
                 presentInvalid = std::string(val);
                 return true;
             }
+            if (key == "msaa") return readUint(val, msaa, "msaa");
             return false;
         }
         if (section == "window") {
@@ -513,6 +518,7 @@ private:
     {
         clampUint(width, 64u, 16384u, "width");
         clampUint(height, 64u, 16384u, "height");
+        clampUint(msaa, 1u, 16u, "msaa");
         clampUint(worldScale, 1u, WorldParams::kScaleMax, "world scale");
         clampFloat(logicHz, 1.0f, 1000.0f, "logicHz");
         clampFloat(fpsLimit, 0.0f, 1000.0f, "fpsLimit");

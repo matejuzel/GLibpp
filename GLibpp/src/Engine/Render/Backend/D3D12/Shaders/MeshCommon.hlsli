@@ -13,6 +13,7 @@ cbuffer Mesh : register(b0) { float4 u[14]; };
 
 static const int kLambert = 1, kUvDebug = 2, kTextured = 3, kBilinear = 4, kAniso = 5, kTexturedLit = 6, kSmooth = 7,
           kTexturedLitColored = 8;
+int samples() { return int(u[9].w); }   // vzorku na pixel
 int shaderId() { return int(u[4].x); }
 
 // osvetleni po slozkach (lightOn ve FragmentShader.h)

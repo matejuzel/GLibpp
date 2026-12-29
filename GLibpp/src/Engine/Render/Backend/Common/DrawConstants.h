@@ -23,7 +23,7 @@ namespace GLibpp::Render {
     // 5 xy = 1 / rozmer viewportu, z = je textura, w = mesh ma barvy vrcholu,
     // 6 ladici odstin 0..255 + posun V, 7 barva mlhy 0..255 + hustota,
     // 8 paprsek pixelu (rayX0, rayDX, rayY0, rayDY),
-    // 9 barva svetla ze smeru, 10 barva svetla odevsad (0..1),
+    // 9 barva svetla ze smeru + vzorku na pixel, 10 barva svetla odevsad (0..1),
     // 11 az 13 Block vertex shaderu (Assets::VertexBlock).
     inline constexpr int kVertexBlockRow = 11;
     inline constexpr int kMeshConstantRows = 14;
@@ -77,7 +77,7 @@ namespace GLibpp::Render {
 
     // Co maji vsechny instance kresleni spolecne; width a height = rozmer targetu.
     inline MeshConstants meshConstants(const DrawingState& drawingState, uint32_t width, uint32_t height,
-                                       bool normals, bool colors, bool textured, bool wired) noexcept
+                                       bool normals, bool colors, bool textured, bool wired, uint32_t samples) noexcept
     {
         using detail::set;
         using detail::setRgb;
@@ -88,7 +88,7 @@ namespace GLibpp::Render {
         drawingState.lightDirectionView(u[1][0], u[1][1], u[1][2]);
         const LightColor& diffuse = drawingState.lightDiffuse;
         const LightColor& ambient = drawingState.lightAmbient;
-        set(u[9], diffuse.r, diffuse.g, diffuse.b, 0.0f);
+        set(u[9], diffuse.r, diffuse.g, diffuse.b, float(samples));
         set(u[10], ambient.r, ambient.g, ambient.b, 0.0f);
         const Assets::VertexBlock block = drawingState.vertexBlock(*drawingState.vertexShader);
         std::memcpy(u[kVertexBlockRow], block.data, sizeof(block.data));

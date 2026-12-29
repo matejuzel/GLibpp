@@ -60,7 +60,9 @@ namespace RendererTest {
         using Target = LateTarget;
         static constexpr const char* kBackendName = "LATE";
 
-        TargetHandle targetCreate(const RenderTargetDescriptor& d) { return targets.add(d); }
+        static inline std::vector<uint32_t> samples;   // o kolik vzorku si kdo rekl
+
+        TargetHandle targetCreate(const RenderTargetDescriptor& d) { samples.push_back(d.samples); return targets.add(d); }
 
         TargetHandle targetResize(TargetHandle h, uint32_t width, uint32_t height)
         {
@@ -179,6 +181,16 @@ namespace RendererTest {
         rig.run(1, 5);   // 1: nic, 2: rozpracovany 1, rozmer, 3: nic, 4 a 5: obrazy v novem rozmeru
         check(!events.empty() && events.back() == "ukaz 3 32", "smycka: po zmene rozmeru se kresli v novem");
         check(events.size() == 6, "smycka: kazdy snimek ukaze prave jeden obraz, zmena rozmeru jeden navic");
+    }
+
+    // vyhlazovani hran dojde z nastaveni az k obema targetum
+    void testSamples()
+    {
+        Rig rig;
+        rig.settings.samples = 8;
+        LateBackend::samples.clear();
+        rig.run(0, 1);
+        check(LateBackend::samples == std::vector<uint32_t>{ 8, 8 }, "smycka: pocet vzorku na pixel z nastaveni dostane barva i hloubka");
     }
 
     // ---- 2) konec ----
@@ -438,6 +450,7 @@ namespace GLibppTests {
         section("Vykreslovaci smycka bez okna");
         RendererTest::testOrder();
         RendererTest::testAfterResize();
+        RendererTest::testSamples();
         RendererTest::testStop();
         RendererTest::testTitle();
         RendererTest::testTitlePresenter();

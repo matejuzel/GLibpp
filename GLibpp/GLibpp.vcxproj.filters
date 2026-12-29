@@ -126,6 +126,9 @@
     <CustomBuild Include="src\Engine\Render\Backend\D3D12\Shaders\DepthGray.ps.hlsl">
       <Filter>Zdrojové soubory\Engine\Render\Backend\D3D12\Shaders</Filter>
     </CustomBuild>
+    <CustomBuild Include="src\Engine\Render\Backend\D3D12\Shaders\DepthGraySamples.ps.hlsl">
+      <Filter>Zdrojové soubory\Engine\Render\Backend\D3D12\Shaders</Filter>
+    </CustomBuild>
     <CustomBuild Include="src\Engine\Render\Backend\D3D12\Shaders\Fullscreen.vs.hlsl">
       <Filter>Zdrojové soubory\Engine\Render\Backend\D3D12\Shaders</Filter>
     </CustomBuild>
@@ -136,6 +139,9 @@
       <Filter>Zdrojové soubory\Engine\Render\Backend\OpenGL\Shaders</Filter>
     </CustomBuild>
     <CustomBuild Include="src\Engine\Render\Backend\OpenGL\Shaders\DepthGray.frag">
+      <Filter>Zdrojové soubory\Engine\Render\Backend\OpenGL\Shaders</Filter>
+    </CustomBuild>
+    <CustomBuild Include="src\Engine\Render\Backend\OpenGL\Shaders\DepthGraySamples.frag">
       <Filter>Zdrojové soubory\Engine\Render\Backend\OpenGL\Shaders</Filter>
     </CustomBuild>
     <CustomBuild Include="src\Engine\Render\Backend\OpenGL\Shaders\Fullscreen.vert">

@@ -143,6 +143,7 @@ namespace GLibpp::Render {
 
         // Vytvori barevny a hloubkovy target o rozmeru width x height. Kdyz
         // target vzniknout nemuze (nulovy rozmer, dosla pamet), vyhodi vyjimku - je to selhani pri startu.
+        // samples = vzorku na pixel (RenderTargetDescriptor::samples).
         // logicHz je frekvence kroku logiky; casy stavu (LogicSnapshot::tickTime)
         // a cas predavany do step() musi mit spolecny pocatek.
         // Jednou se tu zepta hry na kapacitu draw listu (drawListCapacity)
@@ -151,7 +152,7 @@ namespace GLibpp::Render {
         // Kdyz se alokace nepovede, vyhodi std::runtime_error s popisem
         // (selhani prostredi pri startu, viz CLAUDE.md).
         FramePipeline(Backend& backend, Assets::ResourceManager& resources, const Game& game,
-                      SnapshotBuffer& logicStates, double logicHz, uint32_t width, uint32_t height)
+                      SnapshotBuffer& logicStates, double logicHz, uint32_t width, uint32_t height, uint32_t samples = 1)
             : backend(backend)
             , resources(resources)
             , game(game)
@@ -162,8 +163,11 @@ namespace GLibpp::Render {
         {
             assert(startStorage->list.capacity() > 0 && "hra musi mit drawListCapacity() aspon 1");
 
-            framebufferHandle = backend.targetCreate(RenderTargetDescriptor::FramebufferRGBA32bit(width, height));
-            depthbufferHandle = backend.targetCreate(RenderTargetDescriptor::Depthbuffer32F(width, height));
+            RenderTargetDescriptor color = RenderTargetDescriptor::FramebufferRGBA32bit(width, height);
+            RenderTargetDescriptor depth = RenderTargetDescriptor::Depthbuffer32F(width, height);
+            color.samples = depth.samples = samples;
+            framebufferHandle = backend.targetCreate(color);
+            depthbufferHandle = backend.targetCreate(depth);
         }
 
         // drzi odkazy a velka pole - kopie nedava smysl

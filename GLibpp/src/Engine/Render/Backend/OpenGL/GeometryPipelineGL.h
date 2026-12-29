@@ -42,7 +42,7 @@ namespace GLibpp::Render {
         VertexProgramsGL meshPrograms;   // jeden na vertex shader
         bool missingShaderReported = false;   // hlasi se jednou
         uint32_t axisProgram = 0;
-        uint32_t depthGrayProgram = 0;
+        uint32_t depthGrayProgram = 0, depthGraySamplesProgram = 0;   // zdroj s jednim a s vic vzorky
         uint32_t instanceBuffer = 0;
         uint32_t vertexArray = 0;     // prazdny; core profil bez nej nekresli
         uint32_t framebuffer = 0;     // barva a hloubka, do kterych se prave kresli
@@ -65,6 +65,7 @@ namespace GLibpp::Render {
                 prepare(Assets::kVertexProgram<Assets::VertexTransform>);
                 axisProgram = buildProgramGL(api, { { gl::kVertexShader, shaderTextGL(Assets::Glsl::Axis_vert) }, { gl::kFragmentShader, shaderTextGL(Assets::Glsl::Axis_frag) } }, "osy");
                 depthGrayProgram = buildProgramGL(api, { { gl::kVertexShader, shaderTextGL(Assets::Glsl::Fullscreen_vert) }, { gl::kFragmentShader, shaderTextGL(Assets::Glsl::DepthGray_frag) } }, "hloubka");
+                depthGraySamplesProgram = buildProgramGL(api, { { gl::kVertexShader, shaderTextGL(Assets::Glsl::Fullscreen_vert) }, { gl::kFragmentShader, shaderTextGL(Assets::Glsl::DepthGraySamples_frag) } }, "hloubka s vic vzorky");
                 api.CreateBuffers(1, &instanceBuffer);
                 api.NamedBufferStorage(instanceBuffer, int64_t(kInstancesPerDraw * sizeof(InstanceData)), nullptr, gl::kDynamicStorageBit);
                 api.CreateVertexArrays(1, &vertexArray);
@@ -127,7 +128,7 @@ namespace GLibpp::Render {
             }
             bindTargets(color, wired ? nullptr : depth);
             const MeshConstants constants = meshConstants(drawingState, color.descriptor.width, color.descriptor.height,
-                                                          mesh.normals != 0, mesh.colors != 0, texture != 0, wired);
+                                                          mesh.normals != 0, mesh.colors != 0, texture != 0, wired, color.descriptor.samples);
             api.ProgramUniform4fv(meshProgram, 0, kMeshConstantRows, constants.u[0]);
             if (counter) counter->begin(*drawingState.vertexShader, constants.u[0]);
 
@@ -182,11 +183,13 @@ namespace GLibpp::Render {
             api.Disable(gl::kScissorTest);   // clear by se jinak orezal taky
         }
 
-        // Nakresli hloubku do barvy v odstinech sede (DepthToGray.h). Rozmer stejny.
+        // Nakresli hloubku do barvy v odstinech sede (DepthToGray.h; z vic vzorku
+        // prvni). Rozmer stejny, color jen s jednim vzorkem.
         void drawDepthGray(const RenderTargetGL& depth, const RenderTargetGL& color) noexcept
         {
+            if (color.isMultisampled()) return;
             bindTargets(color, nullptr);
-            api.UseProgram(depthGrayProgram);
+            api.UseProgram(depth.isMultisampled() ? depthGraySamplesProgram : depthGrayProgram);
             api.BindTextureUnit(0, depth.texture);
             api.DrawArrays(gl::kTriangles, 0, 3);
         }
@@ -213,6 +216,7 @@ namespace GLibpp::Render {
             if (framebuffer) api.DeleteFramebuffers(1, &framebuffer);
             if (instanceBuffer) api.DeleteBuffers(1, &instanceBuffer);
             if (vertexArray) api.DeleteVertexArrays(1, &vertexArray);
+            if (depthGraySamplesProgram) api.DeleteProgram(depthGraySamplesProgram);
             if (depthGrayProgram) api.DeleteProgram(depthGrayProgram);
             if (axisProgram) api.DeleteProgram(axisProgram);
         }

@@ -79,7 +79,9 @@ namespace GLibpp::Render {
         // GuardedBackend::targetResize (nebo captureTargetResize).
         TargetHandle targetCreate(const RenderTargetDescriptor& descriptor)
         {
-            return residency.targetCreate(descriptor);
+            RenderTargetDescriptor single = descriptor;
+            single.samples = 1;   // vyhlazovani hran neumi
+            return residency.targetCreate(single);
         }
 
         TargetHandle targetResize(TargetHandle h, uint32_t width, uint32_t height)

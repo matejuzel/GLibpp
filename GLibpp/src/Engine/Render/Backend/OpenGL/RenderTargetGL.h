@@ -31,6 +31,10 @@ namespace GLibpp::Render {
         uint32_t texture = 0;
         uint32_t framebuffer = 0;
 
+        // hotovy obraz barvy s vic vzorky (resolve); jinak 0
+        uint32_t resolvedTexture = 0;
+        uint32_t resolvedFramebuffer = 0;
+
         // barva okna: sem se snimek cte z GPU (0xAARRGGBB); jinak prazdne
         std::vector<uint32_t> readback;
 
@@ -60,6 +64,28 @@ namespace GLibpp::Render {
         // textura pro sampling; do okna se neposila
         bool isShaderResource() const noexcept { return descriptor.usage == TextureUsage::ShaderResource; }
 
+        bool isMultisampled() const noexcept { return descriptor.samples > 1; }
+
+        // Slouci vzorky barvy do framebufferu tehoz rozmeru s jednim vzorkem.
+        void resolveTo(uint32_t to) const noexcept
+        {
+            const int32_t w = int32_t(descriptor.width), h = int32_t(descriptor.height);
+            api.BlitNamedFramebuffer(framebuffer, to, 0, 0, w, h, 0, 0, w, h, gl::kColorBufferBit, gl::kNearest);
+        }
+
+        // Nejvetsi mocnina dvou do wanted, kterou ovladac umi pro barvu i
+        // hloubku; aspon 1.
+        static uint32_t supportedSamples(const GLApi& api, uint32_t wanted) noexcept
+        {
+            if (wanted <= 1) return 1;
+            int64_t color = 1, depth = 1;
+            api.GetInteger64v(gl::kMaxColorTextureSamples, &color);
+            api.GetInteger64v(gl::kMaxDepthTextureSamples, &depth);
+            uint32_t count = 16;
+            while (count > 1 && (count > wanted || int64_t(count) > color || int64_t(count) > depth)) count /= 2;
+            return count;
+        }
+
     private:
 
         void create()
@@ -67,8 +93,16 @@ namespace GLibpp::Render {
             const int32_t width = int32_t(descriptor.width), height = int32_t(descriptor.height);
             const bool depth = isDepth();
 
-            api.CreateTextures(gl::kTexture2D, 1, &texture);
-            api.TextureStorage2D(texture, 1, depth ? gl::kDepthComponent32F : gl::kRgba8, width, height);
+            const uint32_t format = depth ? gl::kDepthComponent32F : gl::kRgba8;
+            api.CreateTextures(isMultisampled() ? gl::kTexture2DMultisample : gl::kTexture2D, 1, &texture);
+            if (isMultisampled()) {
+                api.TextureStorage2DMultisample(texture, int32_t(descriptor.samples), format, width, height, 1);
+                // ovladac smi dat vic, nez se zadalo; shader musi znat skutecny pocet
+                int32_t samples = 0;
+                api.GetTextureLevelParameteriv(texture, 0, gl::kTextureSamples, &samples);
+                if (samples > 1) descriptor.samples = uint32_t(samples);
+            }
+            else api.TextureStorage2D(texture, 1, format, width, height);
             // vzorkuje se jen uroven 0, linearne jako na DIB; vychozi filtr by bral nejblizsi texel
             if (!depth && isShaderResource()) api.TextureParameteri(texture, gl::kTextureMinFilter, int32_t(gl::kLinear));
 
@@ -77,6 +111,15 @@ namespace GLibpp::Render {
             const uint32_t buffer = depth ? gl::kNone : gl::kColorAttachment0;
             api.NamedFramebufferDrawBuffer(framebuffer, buffer);
             api.NamedFramebufferReadBuffer(framebuffer, buffer);
+
+            if (isMultisampled() && !depth) {
+                api.CreateTextures(gl::kTexture2D, 1, &resolvedTexture);
+                api.TextureStorage2D(resolvedTexture, 1, format, width, height);
+                api.CreateFramebuffers(1, &resolvedFramebuffer);
+                api.NamedFramebufferTexture(resolvedFramebuffer, gl::kColorAttachment0, resolvedTexture, 0);
+                api.NamedFramebufferDrawBuffer(resolvedFramebuffer, buffer);
+                api.NamedFramebufferReadBuffer(resolvedFramebuffer, buffer);
+            }
 
             if (const uint32_t error = api.takeError(); error != gl::kNoError)
                 fail(error == gl::kOutOfMemory ? "nedostatek pameti" : "ovladac ho odmitl", error);
@@ -88,6 +131,8 @@ namespace GLibpp::Render {
 
         void release() noexcept
         {
+            if (resolvedFramebuffer) api.DeleteFramebuffers(1, &resolvedFramebuffer);
+            if (resolvedTexture) api.DeleteTextures(1, &resolvedTexture);
             if (framebuffer) api.DeleteFramebuffers(1, &framebuffer);
             if (texture) api.DeleteTextures(1, &texture);
         }

@@ -46,13 +46,16 @@ namespace BackendScenes {
     }
     template <typename Backend>
     struct SceneStage {
+        static RenderTargetDescriptor with(uint32_t samples, RenderTargetDescriptor d) { d.samples = samples; return d; }
+
+        uint32_t samples;   // vzorku na pixel, o ktere se zada
         Backend backend;
         Assets::ResourceManager resources;
-        Render::TargetHandle color = backend.targetCreate(RenderTargetDescriptor::FramebufferRGBA32bit(kSceneW, kSceneH));
-        Render::TargetHandle depth = backend.targetCreate(RenderTargetDescriptor::Depthbuffer32F(kSceneW, kSceneH));
+        Render::TargetHandle color = backend.targetCreate(with(samples, RenderTargetDescriptor::FramebufferRGBA32bit(kSceneW, kSceneH)));
+        Render::TargetHandle depth = backend.targetCreate(with(samples, RenderTargetDescriptor::Depthbuffer32F(kSceneW, kSceneH)));
         Render::DrawingState drawingState = backend.createDrawingState();
 
-        SceneStage()
+        explicit SceneStage(uint32_t samples = 1) : samples(samples)
         {
             drawingState.framebufferHandle = color;
             drawingState.depthbufferHandle = depth;
@@ -88,9 +91,9 @@ namespace BackendScenes {
     };
 
     template <typename Backend, typename SceneFn>
-    GLibppTests::Image pictureOf(SceneFn scene)
+    GLibppTests::Image pictureOf(SceneFn scene, uint32_t samples = 1)
     {
-        SceneStage<Backend> s;
+        SceneStage<Backend> s(samples);
         scene(s);
         GLibppTests::Image out;
         const PresentImage image = s.backend.finishFrame(s.color);
@@ -385,6 +388,131 @@ namespace BackendScenes {
             s.drawingState.fragmentShader = FragmentShaderId::Textured;
             s.draw(noUv, Mtx4::Translation(0.0f, -1.2f, -6.0f), green);
         });
+    }
+
+    // Vyhlazovani hran (Funkce-40). Sceny maji jen dve ciste barvy, takze
+    // kazda jina muze vzniknout jen sloucenim vzorku na hrane.
+    template <typename Hardware>
+    void testAntialiasing()
+    {
+        const std::string who = std::string(Hardware::kBackendName) + ", vyhlazovani: ";
+        const Core::Color white(255, 255, 255), black(0, 0, 0);
+        const auto between = [](const GLibppTests::Image& image) {
+            int n = 0;
+            for (const uint32_t p : image.pixels) if (((p >> 8) & 0xFF) != 0 && ((p >> 8) & 0xFF) != 255) ++n;
+            return n;
+        };
+        // pixely, kolem kterych je v obrazu bez vyhlazeni jedina barva, musi zustat;
+        // dva smi byt jine: skvira uzsi nez pixel je videt az s vyhlazenim
+        const auto inside = [](const GLibppTests::Image& plain, const GLibppTests::Image& smooth, int levels) {
+            int wrong = 0, compared = 0;
+            for (int y = 1; y + 1 < int(plain.height); ++y) for (int x = 1; x + 1 < int(plain.width); ++x) {
+                bool same = true;
+                for (int i = 0; i < 9; ++i) same = same && similar(plain.at(x + i % 3 - 1, y + i / 3 - 1), plain.at(x, y), levels);
+                if (!same) continue;
+                ++compared;
+                if (!similar(plain.at(x, y), smooth.at(x, y), levels)) ++wrong;
+            }
+            return wrong <= 2 && compared > int(kSceneW * kSceneH / 2);
+        };
+        const auto start = [&](auto& s) {
+            s.drawingState.clearColor = black;
+            s.backend.clear(s.drawingState);
+            s.drawingState.fragmentShader = FragmentShaderId::Solid;
+        };
+
+        // sikme hrany a prunik dvou teles (o tom rozhoduje hloubka)
+        const auto edges = [&](auto& s) {
+            start(s);
+            const auto cube = s.add(MeshFactory::CreateCube(2.0f));
+            s.draw(cube, Mtx4::Translation(-0.6f, 0.3f, -6.0f) * Mtx4::RotationY(0.6f) * Mtx4::RotationX(0.4f), white);
+            s.draw(cube, Mtx4::Translation(0.5f, -0.2f, -6.3f) * Mtx4::RotationY(0.2f) * Mtx4::RotationX(0.9f), black);
+        };
+        const GLibppTests::Image plain = pictureOf<Hardware>(edges), smooth = pictureOf<Hardware>(edges, 4);
+        check(plain.sameSize(smooth) && between(plain) == 0 && between(smooth) > 150, who + "hrany maji mezistupne, bez nej zadny ("
+              + std::to_string(between(smooth)) + ")");
+        check(plain.sameSize(smooth) && inside(plain, smooth, 0), who + "plochy a prekryti jsou stejne jako bez nej");
+
+        // tvar z alfa testu: ctverec z peti pruhu, kazdy druhy je dira
+        const auto cutout = [&](auto& s) {
+            start(s);
+            s.drawingState.fragmentShader = FragmentShaderId::Textured;
+            s.drawingState.alphaTest = true;
+            s.texture(4, 4, [](uint32_t x, uint32_t) { return x < 2 ? 0x00FFFFFFu : 0xFFFFFFFFu; });
+            s.draw(s.add(MeshFactory::CreateQuad(4.0f)), Mtx4::Translation(0.0f, 0.0f, -5.0f) * Mtx4::RotationZ(0.3f), white);
+            // za dirou: zahozeny vzorek nesmel zapsat hloubku
+            s.drawingState.texture = Assets::TEXTURE_HANDLE_INVALID;
+            s.drawingState.fragmentShader = FragmentShaderId::Solid;
+            s.draw(s.add(MeshFactory::CreateQuad(1.5f)), Mtx4::Translation(-1.0f, -0.4f, -5.5f), white);
+        };
+        const GLibppTests::Image cut = pictureOf<Hardware>(cutout), cutSmooth = pictureOf<Hardware>(cutout, 4);
+        const auto alphaEdge = [&](const GLibppTests::Image& image) {   // jen okraj diry uprostred ctverce
+            int n = 0;
+            for (int y = 60; y < 180; ++y) for (int x = 130; x < 190; ++x) { const uint32_t g = (image.at(x, y) >> 8) & 0xFF; n += g != 0 && g != 255; }
+            return n;
+        };
+        check(cut.sameSize(cutSmooth) && alphaEdge(cut) == 0 && alphaEdge(cutSmooth) > 40, who + "okraj alfa testu ma mezistupne ("
+              + std::to_string(cutSmooth.width ? alphaEdge(cutSmooth) : 0) + ")");
+        check(cut.sameSize(cutSmooth) && inside(cut, cutSmooth, 0), who + "alfa test necha tvar, kde byl");
+
+        // zachycena barva = hotovy obraz; hloubka jako bez vyhlazeni
+        const auto captured = [&](auto& s) {
+            const auto capture = captureTexture(s);
+            const auto texture = s.drawingState.texture;
+            s.drawingState.texture = Assets::TEXTURE_HANDLE_INVALID;
+            edges(s);
+            s.backend.targetCopyColor(s.color, capture);
+            s.drawingState.texture = texture;
+            showTexture(s);
+        };
+        const GLibppTests::Image shown = pictureOf<Hardware>(captured, 4);
+        check(shown.sameSize(smooth) && shown.pixels == smooth.pixels, who + "zachycena barva je slouceny obraz");
+        const auto capturedDepth = [&](auto& s) {
+            const auto capture = captureTexture(s);
+            const auto quad = s.add(MeshFactory::CreateQuad(3.0f));
+            s.draw(quad, Mtx4::Translation(-0.5f, 0.0f, -5.0f), white);
+            s.draw(quad, Mtx4::Translation(0.5f, 0.5f, -9.0f), white);
+            s.backend.targetCopyDepthGray(s.depth, capture);
+            showTexture(s);
+        };
+        const GLibppTests::Image gray = pictureOf<Hardware>(capturedDepth), graySmooth = pictureOf<Hardware>(capturedDepth, 4);
+        check(gray.sameSize(graySmooth) && gray.pixels[0] != gray.at(kSceneW / 2, kSceneH / 2) && inside(gray, graySmooth, 1),
+              who + "zachycena hloubka je jako bez nej");
+
+        // osy a dratovy model se do vic vzorku nakresli taky
+        const GLibppTests::Image lines = pictureOf<Hardware>([&](auto& s) {
+            start(s);
+            s.backend.drawAxis(s.drawingState, Mtx4::Translation(0.3f, 0.2f, -4.0f) * Mtx4::RotationY(0.5f));
+            s.draw(s.add(MeshFactory::CreateCube(2.0f)), Mtx4::Translation(-1.0f, 0.0f, -6.0f), white, true);
+        }, 4);
+        int red = 0, whites = 0;
+        for (const uint32_t p : lines.pixels) { red += ((p >> 16) & 0xFF) > 100 && ((p >> 8) & 0xFF) < 30; whites += (p & 0xFF) > 100 && ((p >> 16) & 0xFF) > 100; }
+        check(red > 10 && whites > 100, who + "osy i draty se kresli");
+
+        // hloubka s jinym poctem vzorku se nepripoji: rozhoduje poradi, zadna chyba
+        const GLibppTests::Image unmatched = pictureOf<Hardware>([&](auto& s) {
+            start(s);
+            s.drawingState.depthbufferHandle = s.backend.targetCreate(std::remove_reference_t<decltype(s)>::with(4, RenderTargetDescriptor::Depthbuffer32F(kSceneW, kSceneH)));
+            s.backend.clear(s.drawingState);
+            const auto quad = s.add(MeshFactory::CreateQuad(2.0f));
+            s.draw(quad, Mtx4::Translation(0.0f, 0.0f, -4.0f), black);
+            s.draw(quad, Mtx4::Translation(0.0f, 0.0f, -6.0f), white);   // dal, ale pozdeji
+        });
+        check(unmatched.width && unmatched.at(kSceneW / 2, kSceneH / 2) == white.toRGBA(), who + "hloubka s jinym poctem vzorku se nepouzije");
+
+        // pocet vzorku: skutecny v popisu, drzi pres zmenu rozmeru, textura ma jeden
+        {
+            SceneStage<Hardware> s(4);
+            const auto samplesOf = [&](Render::TargetHandle h) { return s.backend.targetGet(h).descriptor.samples; };
+            check(samplesOf(s.color) == 4 && samplesOf(s.depth) == 4, who + "4 vzorky karta umi");
+            check(s.backend.targetResize(s.color, 100, 80) != Render::TARGET_INVALID && samplesOf(s.color) == 4, who + "zmena rozmeru pocet vzorku necha");
+            const auto many = s.backend.targetCreate(SceneStage<Hardware>::with(1000, RenderTargetDescriptor::FramebufferRGBA32bit(8, 8)));
+            const auto three = s.backend.targetCreate(SceneStage<Hardware>::with(3, RenderTargetDescriptor::Depthbuffer32F(8, 8)));
+            const auto none = s.backend.targetCreate(SceneStage<Hardware>::with(0, RenderTargetDescriptor::FramebufferRGBA32bit(8, 8)));
+            const auto texture = s.backend.targetCreate(SceneStage<Hardware>::with(4, RenderTargetDescriptor::Texture(8, 8)));
+            check(samplesOf(many) >= 4 && samplesOf(many) <= 16 && samplesOf(three) <= 3 && samplesOf(none) == 1 && samplesOf(texture) == 1,
+                  who + "neumi-li karta pozadovany pocet, snizi se; textura ma vzdy jeden");
+        }
     }
 
     // alfa test, barvy vrcholu a pruhledne michani (Funkce-32 az Funkce-34)

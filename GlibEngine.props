@@ -66,10 +66,12 @@
     <CustomBuild Include="$(GlibEngineSrc)Engine\Render\Backend\D3D12\Shaders\Mesh.ps.hlsl" />
     <CustomBuild Include="$(GlibEngineSrc)Engine\Render\Backend\D3D12\Shaders\Mipmap.cs.hlsl" />
     <CustomBuild Include="$(GlibEngineSrc)Engine\Render\Backend\D3D12\Shaders\DepthGray.ps.hlsl" />
+    <CustomBuild Include="$(GlibEngineSrc)Engine\Render\Backend\D3D12\Shaders\DepthGraySamples.ps.hlsl" />
     <CustomBuild Include="$(GlibEngineSrc)Engine\Render\Backend\D3D12\Shaders\Fullscreen.vs.hlsl" />
     <CustomBuild Include="$(GlibEngineSrc)Engine\Render\Backend\OpenGL\Shaders\Axis.frag" />
     <CustomBuild Include="$(GlibEngineSrc)Engine\Render\Backend\OpenGL\Shaders\Axis.vert" />
     <CustomBuild Include="$(GlibEngineSrc)Engine\Render\Backend\OpenGL\Shaders\DepthGray.frag" />
+    <CustomBuild Include="$(GlibEngineSrc)Engine\Render\Backend\OpenGL\Shaders\DepthGraySamples.frag" />
     <CustomBuild Include="$(GlibEngineSrc)Engine\Render\Backend\OpenGL\Shaders\Fullscreen.vert" />
     <CustomBuild Include="$(GlibEngineSrc)Engine\Render\Backend\OpenGL\Shaders\Mesh.frag" />
     <CustomBuild Include="$(GlibEngineSrc)Engine\Render\Backend\OpenGL\Shaders\Mesh.vert" />

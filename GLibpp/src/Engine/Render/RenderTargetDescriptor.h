@@ -13,6 +13,10 @@ namespace GLibpp::Render {
         uint32_t height = 0;
         TextureFormat format = TextureFormat::RGBA8;
         TextureUsage usage = TextureUsage::ColorAttachment;
+        // Vzorku na pixel (vyhlazovani hran, Funkce-40): pozadavek, ne slib.
+        // Backend da nejvetsi mocninu dvou, kterou umi a ktera ho nepresahuje
+        // (ovladac OpenGL smi i vic); tady je pak skutecny. DIB a CUDA kresli vzdy s jednim, textury taky.
+        uint32_t samples = 1;
 
         RenderTargetDescriptor() = default;
 

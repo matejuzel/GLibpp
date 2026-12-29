@@ -409,7 +409,9 @@ namespace GLibpp::Render {
         // nehazi, target se jen oznaci jako rozbity (backlog Chyba-14).
         TargetHandle targetCreate(const RenderTargetDescriptor& descriptor)
         {
-            return residency.targets.add(descriptor);
+            RenderTargetDescriptor single = descriptor;
+            single.samples = 1;   // vyhlazovani hran neumi
+            return residency.targets.add(single);
         }
 
         TargetHandle targetResize(TargetHandle target_h, uint32_t width, uint32_t height)

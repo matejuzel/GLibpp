@@ -48,7 +48,8 @@
 //   T                  dalsi cast dne: rano, poledne, vecer, pulnoc
 //   P                  dalsi pocasi, prejde plynule; zony (bazina, jeskyne)
 //                      maji svuj vzduch a mlhu vzdy
-// Prepinace --hodina <0..24> a --pocasi <jmeno> urci zacatek.
+// Prepinace --hodina <0..24> a --pocasi <jmeno> urci zacatek, --msaa <vzorku>
+// vyhlazeni hran (vychozi 4, 1 = bez; jen OpenGL a Direct3D 12).
 //
 // Slozka s pocasi.txt ma denni dobu, pocasi, oblohu, mlhu, dest a blesky,
 // jina pevne slunce shora z boku s ambientem 0,45. Svet nevrha stiny a dest
@@ -527,7 +528,13 @@ int main()
                 continue;
             }
             if (arg == "--bez-vsync") { settings.render.vsync = false; settings.render.fpsLimit = 0; continue; }
-            if ((arg == "--data" || arg == "--backend" || arg == "--present" || arg == "--hodina" || arg == "--pocasi") && i + 1 >= argc)
+            if (arg == "--msaa" && i + 1 < argc) {
+                std::istringstream value(args[++i]);
+                if (!(value >> settings.render.samples) || !value.eof() || settings.render.samples < 1 || settings.render.samples > 16)
+                    throw std::runtime_error("--msaa chce pocet vzorku na pixel 1 az 16 (1 = bez vyhlazovani)");
+                continue;
+            }
+            if ((arg == "--data" || arg == "--msaa" || arg == "--backend" || arg == "--present" || arg == "--hodina" || arg == "--pocasi") && i + 1 >= argc)
                 throw std::runtime_error("prepinac " + arg + " potrebuje hodnotu");
             if (arg == "--data") game.dataDir = args[++i];
             else if (arg == "--pocasi") game.startWeather = args[++i];
@@ -537,7 +544,7 @@ int main()
                     throw std::runtime_error("--hodina chce cislo od 0 do 24 (treba 21.5)");
             }
             else if (arg == "--backend" || arg == "--present") Host::applyHostOption(arg, args[++i], backend, settings.presenter);
-            else throw std::runtime_error("neznamy prepinac: " + arg + " (znam --data, --stats, --telemetrie, --bez-vsync, --hodina, --pocasi, "
+            else throw std::runtime_error("neznamy prepinac: " + arg + " (znam --data, --stats, --telemetrie, --bez-vsync, --hodina, --pocasi, --msaa, "
                                           + std::string(Host::kHostOptionsHelp) + ")");
         }
 

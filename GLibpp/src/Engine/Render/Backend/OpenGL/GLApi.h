@@ -47,6 +47,12 @@ namespace GLibpp::Render {
         inline constexpr uint32_t kScissorTest = 0x0C11;
         inline constexpr uint32_t kMaxTextureSize = 0x0D33;
         inline constexpr uint32_t kTexture2D = 0x0DE1;
+        inline constexpr uint32_t kTexture2DMultisample = 0x9100;
+        inline constexpr uint32_t kMaxColorTextureSamples = 0x910E;
+        inline constexpr uint32_t kMaxDepthTextureSamples = 0x910F;
+        inline constexpr uint32_t kTextureSamples = 0x9106;
+        inline constexpr uint32_t kNearest = 0x2600;
+        inline constexpr uint32_t kColorBufferBit = 0x4000;
         inline constexpr uint32_t kUnsignedInt8888Rev = 0x8367;
         inline constexpr uint32_t kFloat = 0x1406;
         inline constexpr uint32_t kColor = 0x1800;
@@ -92,6 +98,8 @@ namespace GLibpp::Render {
 
         void (*CreateTextures)(uint32_t target, int32_t n, uint32_t* textures) = nullptr;
         void (*TextureStorage2D)(uint32_t texture, int32_t levels, uint32_t format, int32_t width, int32_t height) = nullptr;
+        void (*TextureStorage2DMultisample)(uint32_t texture, int32_t samples, uint32_t format, int32_t width, int32_t height, unsigned char fixedLocations) = nullptr;
+        void (*GetTextureLevelParameteriv)(uint32_t texture, int32_t level, uint32_t name, int32_t* value) = nullptr;
         void (*TextureSubImage2D)(uint32_t texture, int32_t level, int32_t x, int32_t y, int32_t width, int32_t height,
                                   uint32_t format, uint32_t type, const void* pixels) = nullptr;
         void (*GenerateTextureMipmap)(uint32_t texture) = nullptr;
@@ -109,6 +117,8 @@ namespace GLibpp::Render {
         void (*NamedFramebufferReadBuffer)(uint32_t framebuffer, uint32_t buffer) = nullptr;
         uint32_t (*CheckNamedFramebufferStatus)(uint32_t framebuffer, uint32_t target) = nullptr;
         void (*ClearNamedFramebufferfv)(uint32_t framebuffer, uint32_t buffer, int32_t drawBuffer, const float* value) = nullptr;
+        void (*BlitNamedFramebuffer)(uint32_t from, uint32_t to, int32_t fromX0, int32_t fromY0, int32_t fromX1, int32_t fromY1,
+                                     int32_t toX0, int32_t toY0, int32_t toX1, int32_t toY1, uint32_t mask, uint32_t filter) = nullptr;
         void (*DeleteFramebuffers)(int32_t n, const uint32_t* framebuffers) = nullptr;
         void (*BindFramebuffer)(uint32_t target, uint32_t framebuffer) = nullptr;
         void (*ReadnPixels)(int32_t x, int32_t y, int32_t width, int32_t height,
@@ -166,6 +176,8 @@ namespace GLibpp::Render {
             get(api.Disable, "glDisable");
             get(api.CreateTextures, "glCreateTextures");
             get(api.TextureStorage2D, "glTextureStorage2D");
+            get(api.TextureStorage2DMultisample, "glTextureStorage2DMultisample");
+            get(api.GetTextureLevelParameteriv, "glGetTextureLevelParameteriv");
             get(api.TextureSubImage2D, "glTextureSubImage2D");
             get(api.GenerateTextureMipmap, "glGenerateTextureMipmap");
             get(api.TextureParameteri, "glTextureParameteri");
@@ -179,6 +191,7 @@ namespace GLibpp::Render {
             get(api.NamedFramebufferReadBuffer, "glNamedFramebufferReadBuffer");
             get(api.CheckNamedFramebufferStatus, "glCheckNamedFramebufferStatus");
             get(api.ClearNamedFramebufferfv, "glClearNamedFramebufferfv");
+            get(api.BlitNamedFramebuffer, "glBlitNamedFramebuffer");
             get(api.DeleteFramebuffers, "glDeleteFramebuffers");
             get(api.BindFramebuffer, "glBindFramebuffer");
             get(api.ReadnPixels, "glReadnPixels");

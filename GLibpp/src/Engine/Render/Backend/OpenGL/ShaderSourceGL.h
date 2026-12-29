@@ -3,6 +3,7 @@
 #include "Axis.frag.h"
 #include "Axis.vert.h"
 #include "DepthGray.frag.h"
+#include "DepthGraySamples.frag.h"
 #include "Fullscreen.vert.h"
 #include "GlslFile.h"
 #include "Mesh.frag.h"

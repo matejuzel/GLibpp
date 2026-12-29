@@ -101,12 +101,12 @@ namespace GLibpp::Render {
             return t && !t->isDepth() ? t : nullptr;
         }
 
-        // hloubka jineho rozmeru nez barva se nepripoji (jako DIB)
+        // hloubka jineho rozmeru nebo poctu vzorku nez barva se nepripoji (jako DIB)
         const Target* depthTargetFor(const Target& color, TargetHandle h) noexcept
         {
             const Target* d = target(h);
             return d && d->isDepth() && d->descriptor.width == color.descriptor.width
-                && d->descriptor.height == color.descriptor.height ? d : nullptr;
+                && d->descriptor.height == color.descriptor.height && d->descriptor.samples == color.descriptor.samples ? d : nullptr;
         }
 
         TargetHandle createTextureTarget(const Assets::TextureData& texture)
@@ -134,9 +134,11 @@ namespace GLibpp::Render {
 
     public:
 
-        TargetHandle targetCreate(const RenderTargetDescriptor& descriptor)
+        TargetHandle targetCreate(const RenderTargetDescriptor& wanted)
         {
             keepDrawError();
+            RenderTargetDescriptor descriptor = wanted;
+            descriptor.samples = descriptor.usage == TextureUsage::ShaderResource ? 1 : Target::supportedSamples(api, wanted.samples);
             return targets.add(api, descriptor);
         }
 
@@ -268,6 +270,8 @@ namespace GLibpp::Render {
             if (!source || !destination || source == destination) return;
             const RenderTargetDescriptor& d = source->descriptor;
             if (d.width != destination->descriptor.width || d.height != destination->descriptor.height) return;
+            if (destination->isMultisampled()) return;   // zachycuje se jen do textur
+            if (source->isMultisampled()) { source->resolveTo(destination->framebuffer); return; }
             api.CopyImageSubData(source->texture, gl::kTexture2D, 0, 0, 0, 0, destination->texture, gl::kTexture2D, 0, 0, 0, 0,
                                  int32_t(d.width), int32_t(d.height), 1);
         }
@@ -275,8 +279,10 @@ namespace GLibpp::Render {
         void targetCopyDepthGray(TargetHandle from, TargetHandle to) noexcept
         {
             const Target* color = colorTarget(to);
-            if (!color) return;
-            if (const Target* depth = depthTargetFor(*color, from)) geometry.drawDepthGray(*depth, *color);
+            const Target* depth = target(from);
+            if (!color || !depth || !depth->isDepth() || depth->descriptor.width != color->descriptor.width
+                || depth->descriptor.height != color->descriptor.height) return;
+            geometry.drawDepthGray(*depth, *color);
         }
 
         FrameStats frameStatsTake() noexcept { return frameStatsOn ? counter.take() : FrameStats{}; }
@@ -308,7 +314,8 @@ namespace GLibpp::Render {
             if (!color || color->readback.empty()) return {};
             const RenderTargetDescriptor& d = color->descriptor;
 
-            api.BindFramebuffer(gl::kReadFramebuffer, color->framebuffer);
+            if (color->isMultisampled()) color->resolveTo(color->resolvedFramebuffer);
+            api.BindFramebuffer(gl::kReadFramebuffer, color->isMultisampled() ? color->resolvedFramebuffer : color->framebuffer);
             const size_t bytes = color->readback.size() * sizeof(uint32_t);
             api.ReadnPixels(0, 0, int32_t(d.width), int32_t(d.height), gl::kBgra, gl::kUnsignedInt8888Rev,
                             bytes > size_t(std::numeric_limits<int32_t>::max()) ? std::numeric_limits<int32_t>::max() : int32_t(bytes),

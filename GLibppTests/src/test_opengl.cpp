@@ -102,6 +102,10 @@ namespace OpenGLTest {
             textures.insert(*t);
         }
         static void textureStorage(uint32_t, int32_t, uint32_t, int32_t, int32_t) { if (storageError) error = storageError; }
+        static void storageSamples(uint32_t, int32_t, uint32_t, int32_t, int32_t, unsigned char) { if (storageError) error = storageError; }
+        static inline int32_t givenSamples = 4;      // kolik vzorku ovladac opravdu dal
+        static void textureLevel(uint32_t, int32_t, uint32_t, int32_t* v) { *v = givenSamples; }
+        static void blit(uint32_t, uint32_t, int32_t, int32_t, int32_t, int32_t, int32_t, int32_t, int32_t, int32_t, uint32_t, uint32_t) {}
         static void deleteTextures(int32_t, const uint32_t* t) 
         {
             used();
@@ -185,6 +189,9 @@ namespace OpenGLTest {
             if (is("glDisable")) return reinterpret_cast<void*>(&disable);
             if (is("glCreateTextures")) return reinterpret_cast<void*>(&createTextures);
             if (is("glTextureStorage2D")) return reinterpret_cast<void*>(&textureStorage);
+            if (is("glTextureStorage2DMultisample")) return reinterpret_cast<void*>(&storageSamples);
+            if (is("glGetTextureLevelParameteriv")) return reinterpret_cast<void*>(&textureLevel);
+            if (is("glBlitNamedFramebuffer")) return reinterpret_cast<void*>(&blit);
             if (is("glDeleteTextures")) return reinterpret_cast<void*>(&deleteTextures);
             if (is("glCreateFramebuffers")) return reinterpret_cast<void*>(&createFramebuffers);
             if (is("glNamedFramebufferTexture")) return reinterpret_cast<void*>(&framebufferTexture);
@@ -539,6 +546,15 @@ namespace OpenGLTest {
             check(FakeGL::drawn.empty(), "prazdna davka nic nekresli");
         }
 
+        {
+            GuardedBackendFakeGL backend;
+            FakeGL::givenSamples = 8;
+            RenderTargetDescriptor wanted = RenderTargetDescriptor::FramebufferRGBA32bit(8, 6);
+            wanted.samples = 4;
+            check(backend.targetGet(backend.targetCreate(wanted)).descriptor.samples == 8, "ovladac dal vic vzorku, nez se zadalo: popis targetu rika skutecny pocet");
+            FakeGL::givenSamples = 4;
+        }
+
         FakeGL::compiled = FakeGL::linked = 0;
         check(contains(thrown([] { GuardedBackendFakeGL backend; }), "preklad: zprava prekladace") && FakeGL::nothingLeft(),
             "shader, ktery nejde prelozit: vyjimka se zpravou ovladace a uklid");
@@ -548,9 +564,9 @@ namespace OpenGLTest {
         FakeGL::linked = 1;
         FakeGL::linksBeforeFailure = 1;
         check(contains(thrown([] { GuardedBackendFakeGL backend; }), "'osy'") && FakeGL::nothingLeft(), "druhy program nejde sestavit: uklidi se i prvni");
-        for (int at = 2; at <= 3; ++at) {
+        for (int at = 2; at <= 4; ++at) {
             FakeGL::linksBeforeFailure = at;
-            check(contains(thrown([] { GuardedBackendFakeGL backend; }), at == 2 ? "'hloubka'" : "'statistika") && FakeGL::nothingLeft(),
+            check(contains(thrown([] { GuardedBackendFakeGL backend; }), at == 2 ? "'hloubka'" : at == 3 ? "'hloubka s vic vzorky'" : "'statistika") && FakeGL::nothingLeft(),
                 "dalsi program nejde sestavit: uklidi se vsechny predchozi");
         }
         FakeGL::linksBeforeFailure = 1 << 20;
@@ -903,6 +919,7 @@ namespace OpenGLTest {
             BackendScenes::compareMaterials<GuardedBackendWGL>();
             BackendScenes::compareMinified<GuardedBackendWGL>();
             BackendScenes::compareCapture<GuardedBackendWGL>();
+            BackendScenes::testAntialiasing<GuardedBackendWGL>();
             BackendScenes::compareTriangleCounts<GuardedBackendWGL>();
             check(logged("selhal") == 0, "sceny: ovladac nenahlasil zadnou chybu");
         });

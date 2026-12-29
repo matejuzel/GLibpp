@@ -915,7 +915,7 @@ $mutations = @(
 
     # ---- alfa test, barvy vrcholu a michani na karte (Funkce-32 az Funkce-34) ----
     @{ Name = "material opengl: alfa test se nezepta"; File = $glslMeshFragment; Edits = @(
-        @{ Old = 'if (u[4].z != 0.0 && u[5].z != 0.0 && nearestTexel().a < 128) discard;'
+        @{ Old = 'else if (nearestTexel().a < 128) discard;'
            New = '' }) },
 
     @{ Name = "material opengl: po michani zustane zapis hloubky vypnuty"; File = $geometryGl; Edits = @(
@@ -935,7 +935,7 @@ $mutations = @(
            New = ': ivec4(lit, texel.a);' }) },
 
     @{ Name = "material d3d12: alfa test se nezepta"; File = $hlslMeshPixel; Edits = @(
-        @{ Old = 'if (u[4].z != 0.0 && u[5].z != 0.0 && nearestTexel(v.uv).a < 128) discard;'
+        @{ Old = 'else if (nearestTexel(v.uv).a < 128) discard;'
            New = '' }) },
 
     @{ Name = "material d3d12: michani zapise hloubku"; File = $geometryD3D12; Edits = @(
@@ -978,6 +978,47 @@ $mutations = @(
     # ---- alfa test (Material::alphaTest, AlphaTested.h; Funkce-32) ----
     @{ Name = "alfa test: prehrani neprenese priznak z materialu"; File = $submit; Edits = @(
         @{ Old = '                drawingState.alphaTest = material.alphaTest;'
+           New = '' }) },
+
+    # ---- vyhlazovani hran (Funkce-40) ----
+    @{ Name = "vyhlazovani: d3d12 alfa test bez vzorku"; File = $hlslMeshPixel; Edits = @(
+        @{ Old = 'coverage = alphaCoverage(v);'
+           New = 'coverage = nearestTexel(v.uv).a < 128 ? 0u : ~0u;' }) },
+    @{ Name = "vyhlazovani: opengl alfa test bez vzorku"; File = $glslMeshFragment; Edits = @(
+        @{ Old = 'gl_SampleMask[0] = alphaCoverage();'
+           New = 'gl_SampleMask[0] = nearestTexel().a < 128 ? 0 : ~0;' }) },
+    @{ Name = "vyhlazovani: d3d12 hotovy obraz se neslouci"; File = $backendD3D12; Edits = @(
+        @{ Old = 'color->resolveTo(*list, *color->resolved.Get());'
+           New = '(void)list;' }) },
+    @{ Name = "vyhlazovani: opengl hotovy obraz se neslouci"; File = $backendGl; Edits = @(
+        @{ Old = 'if (color->isMultisampled()) color->resolveTo(color->resolvedFramebuffer);'
+           New = '' }) },
+    @{ Name = "vyhlazovani: d3d12 hloubka s jinym poctem vzorku"; File = $backendD3D12; Edits = @(
+        @{ Old = 'descriptor.samples = descriptor.usage == TextureUsage::ShaderResource ? 1 :'
+           New = 'descriptor.samples = descriptor.usage != TextureUsage::ColorAttachment ? 1 :' }) },
+    @{ Name = "vyhlazovani: opengl textura dostane vic vzorku"; File = $backendGl; Edits = @(
+        @{ Old = 'descriptor.samples = descriptor.usage == TextureUsage::ShaderResource ? 1 :'
+           New = 'descriptor.samples =' }) },
+    @{ Name = "vyhlazovani: d3d12 pripoji hloubku s jinym poctem vzorku"; File = $backendD3D12; Edits = @(
+        @{ Old = '&& t->descriptor.samples == color.descriptor.samples ? t'
+           New = '? t' }) },
+    @{ Name = "vyhlazovani: opengl pripoji hloubku s jinym poctem vzorku"; File = $backendGl; Edits = @(
+        @{ Old = '&& d->descriptor.samples == color.descriptor.samples ? d'
+           New = '? d' }) },
+    @{ Name = "vyhlazovani: d3d12 vyda obraz s vic vzorky"; File = $targetD3D12; Edits = @(
+        @{ Old = 'return resolved ? *resolved.Get() : *texture.Get();'
+           New = 'return *texture.Get();' }) },
+    @{ Name = "vyhlazovani: opengl veri pozadovanemu poctu vzorku"; File = $targetGl; Edits = @(
+        @{ Old = 'if (samples > 1) descriptor.samples = uint32_t(samples);'
+           New = '' }) },
+    @{ Name = "vyhlazovani: opengl zachyceni barvy bez slouceni"; File = $backendGl; Edits = @(
+        @{ Old = 'if (source->isMultisampled()) { source->resolveTo(destination->framebuffer); return; }'
+           New = '' }) },
+    @{ Name = "vyhlazovani: smycka pocet vzorku z nastaveni nepreda"; File = $renderer; Edits = @(
+        @{ Old = 'width, height, settings.samples)'
+           New = 'width, height)' }) },
+    @{ Name = "vyhlazovani: krok snimku pocet vzorku nepreda"; File = $framePipeline; Edits = @(
+        @{ Old = 'color.samples = depth.samples = samples;'
            New = '' }) },
 
     @{ Name = "alfa test: rasterizer DIB se pokryti nezepta"; File = $rasterizer; Edits = @(
@@ -1715,8 +1756,8 @@ $mutations = @(
            New = 'false)' }) },
     @{ Name = "opengl: stara chyba se pricte novemu targetu"; File = $backendGl; Edits = @(
         @{ Old = '            keepDrawError();
-            return targets.add(api, descriptor);'
-           New = '            return targets.add(api, descriptor);' }) },
+            RenderTargetDescriptor descriptor = wanted;'
+           New = '            RenderTargetDescriptor descriptor = wanted;' }) },
     @{ Name = "opengl: chyba kresleni pred vznikem targetu se ztrati"; File = $backendGl; Edits = @(
         @{ Old = 'if (drawError == gl::kNoError) drawError = error;'
            New = 'drawError = error;' }) },
@@ -1881,7 +1922,7 @@ $mutations = @(
            New = '            targets.reset(h, api, descriptor);' }) },
     @{ Name = "opengl: hloubka jineho rozmeru se pripoji"; File = $backendGl; Edits = @(
         @{ Old = 'return d && d->isDepth() && d->descriptor.width == color.descriptor.width
-                && d->descriptor.height == color.descriptor.height ? d : nullptr;'
+                && d->descriptor.height == color.descriptor.height && d->descriptor.samples == color.descriptor.samples ? d : nullptr;'
            New = 'return d && d->isDepth() ? d : nullptr;' }) },
     @{ Name = "opengl: ovladac bez bufferu ve vertex shaderu projde"; File = $geometryGl; Edits = @(
         @{ Old = 'if (vertexBuffers < 6) throw'
@@ -1999,8 +2040,9 @@ $mutations = @(
         @{ Old = 'floor(sqrt(sqrt(t)) * 255.0)'
            New = 'floor(t * 255.0)' }) },
     @{ Name = "opengl: zachycena hloubka jineho rozmeru projde"; File = $backendGl; Edits = @(
-        @{ Old = 'if (const Target* depth = depthTargetFor(*color, from)) geometry'
-           New = 'if (const Target* depth = target(from)) geometry' }) },
+        @{ Old = 'if (!color || !depth || !depth->isDepth() || depth->descriptor.width != color->descriptor.width
+                || depth->descriptor.height != color->descriptor.height) return;'
+           New = 'if (!color || !depth || !depth->isDepth()) return;' }) },
     @{ Name = "opengl: textura se cte, i kdyz se do ni kresli"; File = $backendGl; Edits = @(
         @{ Old = 'if (texture == color->texture) texture = 0;'
            New = '' }) },
@@ -2105,7 +2147,7 @@ $mutations = @(
         @{ Old = 'rowPitch * (d.height - 1) + rowBytes'
            New = 'rowPitch * d.height' }) },
     @{ Name = "d3d12: textura se po precteni nevrati ke kresleni"; File = $backendD3D12; Edits = @(
-        @{ Old = 'transitionD3D12(list, *color.texture.Get(), D3D12_RESOURCE_STATE_COPY_SOURCE, color.drawState());'
+        @{ Old = 'transitionD3D12(list, color.picture(), D3D12_RESOURCE_STATE_COPY_SOURCE, color.drawState());'
            New = '' }) },
     @{ Name = "d3d12: stary target zanikne pred dokoncenim prikazu"; File = $backendD3D12; Edits = @(
         @{ Old = 'verifyD3D12(submitAndWait(), "zmena rozmeru targetu");'
@@ -2215,7 +2257,8 @@ $mutations = @(
         @{ Old = 'bytes = (bytes + kAlign - 1) / kAlign * kAlign;'
            New = '' }) },
     @{ Name = "d3d12: hloubka jineho rozmeru se pouzije"; File = $backendD3D12; Edits = @(
-        @{ Old = 't && t->isDepth() && t->descriptor.width == color.descriptor.width && t->descriptor.height == color.descriptor.height ? t'
+        @{ Old = 't && t->isDepth() && t->descriptor.width == color.descriptor.width && t->descriptor.height == color.descriptor.height
+                && t->descriptor.samples == color.descriptor.samples ? t'
            New = 't && t->isDepth() ? t' }) },
     @{ Name = "d3d12: pamet kresleni se po snimku neuvolni"; File = $backendD3D12; Edits = @(
         @{ Old = 'memory.reset();'
@@ -3058,8 +3101,8 @@ $mutations = @(
            New = '' }) },
 
     @{ Name = "barevne svetlo: karta dostane jen bile"; File = $drawConstants; Edits = @(
-        @{ Old = 'set(u[9], diffuse.r, diffuse.g, diffuse.b, 0.0f);'
-           New = 'set(u[9], diffuse.r, diffuse.r, diffuse.r, 0.0f);' }) },
+        @{ Old = 'set(u[9], diffuse.r, diffuse.g, diffuse.b, float(samples));'
+           New = 'set(u[9], diffuse.r, diffuse.r, diffuse.r, float(samples));' }) },
 
     @{ Name = "odstin: podle zadane textury, ne te, ktera se kresli"; File = $submit; Edits = @(
         @{ Old = 'resources.textureDebugTint(t)'
@@ -3660,7 +3703,7 @@ $mutations = @(
     @{ Name = "backend: hloubka se srovna jen podle poctu pixelu"; File = $backendDib; Edits = @(
         @{ Old = '
                 && d->descriptor.width == color.descriptor.width ? d'
-           New = ' ? d' }) },
+           New = '? d' }) },
 
     @{ Name = "utf8: kod nad U+10FFFF projde"; File = $utf8Path; Edits = @(
         @{ Old = 'code > 0x10FFFF'

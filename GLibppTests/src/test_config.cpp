@@ -60,7 +60,7 @@ namespace GLibppTests {
             c.clearGray = 0.75f; c.fog = FogMode::Ground; c.fogDensity = 0.125f;
             c.fogGroundDensity = 0.25f; c.fogGroundFalloff = 2.5f;
             c.panelShader = Id::SmoothLambert; c.capturePanelShader = Id::UvDebug;
-            c.cudaDiagnostics = false; c.interpClampLog = false; c.triangleStats = true;
+            c.cudaDiagnostics = false; c.interpClampLog = false; c.triangleStats = true; c.msaa = 8;
             c.telemetry = true; c.telemetrySpikeMs = 40.0f; c.telemetryCsv = "work/telemetrie.csv";
             c.wheelEnabled = true; c.wheelLog = true;
             return c;
@@ -86,6 +86,7 @@ namespace GLibppTests {
             field(a.cudaDiagnostics == b.cudaDiagnostics && a.interpClampLog == b.interpClampLog && a.triangleStats == b.triangleStats, "diag");
             field(a.telemetry == b.telemetry && a.telemetrySpikeMs == b.telemetrySpikeMs && a.telemetryCsv == b.telemetryCsv, "telemetrie");
             field(a.wheelEnabled == b.wheelEnabled && a.wheelLog == b.wheelLog, "volant");
+            field(a.msaa == b.msaa, "msaa");
             field(a.backendInvalid == b.backendInvalid, "backendInvalid");
             field(a.present == b.present && a.presentInvalid == b.presentInvalid, "present");
             return d;

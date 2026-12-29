@@ -502,17 +502,20 @@ namespace Weather {
             return m;
         }
 
+        // Kapky jedne kostky: tenke trojuhelniky, ktere se nahoru zuzuji a
+        // rozplyvaji. Hustsi a jemnejsi nez ve hre (vlastnik, 2026-12-29).
         static MeshData rain()
         {
             MeshData m;
             Dice dice;
-            for (uint32_t i = 0; i < 260; ++i) {
+            for (uint32_t i = 0; i < 1400; ++i) {
                 const float x = dice() * kRainBox, y = dice() * kRainBox, z = dice() * kRainBox, a = dice() * 3.14159265f;
-                const float length = 0.35f + 0.3f * dice(), dx = std::cos(a) * 0.006f, dz = std::sin(a) * 0.006f;
+                const float length = 0.3f + 0.45f * dice(), dx = std::cos(a) * 0.003f, dz = std::sin(a) * 0.003f;
+                const float bright = 0.35f + 0.4f * dice();
                 for (const Vec4& p : { Vec4(x - dx, y, z - dz, 1.0f), Vec4(x + dx, y, z + dz, 1.0f), Vec4(x + 0.03f, y + length, z, 1.0f) }) {
                     m.indices.push_back(uint32_t(m.positions.size()));
                     m.positions.push_back(p);
-                    m.colors.push_back(white(0.8f));
+                    m.colors.push_back(white(p.y > y ? 0.0f : bright));
                 }
             }
             return m;

@@ -212,7 +212,9 @@ namespace GLibpp::Render {
         // Kam se kresli barva (setFramebuffer) a hloubka (setDepthbuffer):
         // handle z FrameInfo nebo TARGET_INVALID. Bez framebufferu se
         // kresleni preskoci; bez depth bufferu se kresli bez hloubkoveho
-        // testu (rozhoduje poradi) a nic se neslucuje do davek. Hloubkovy
+        // testu (rozhoduje poradi) a nic se neslucuje do davek. Totez kdyz ma
+        // depth buffer jiny rozmer nebo pocet vzorku na pixel nez framebuffer:
+        // k texture se tedy hloubka okna s vyhlazenim nepripoji. Hloubkovy
         // target jako framebuffer nebo barevny jako depth buffer je chyba hry
         // (submitDrawList ji nahlasi a target nenavaze).
         void setFramebuffer(TargetHandle target) {

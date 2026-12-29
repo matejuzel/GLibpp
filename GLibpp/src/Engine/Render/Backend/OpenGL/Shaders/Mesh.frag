@@ -75,11 +75,28 @@ float fogAmount()
     return amount > 0.0 ? amount : 0.0;   // NaN = bez mlhy, jako Fog.h
 }
 
+// Alfa test s vic vzorky na pixel: tvar z textury (uroven 0) se rozhodne v miste
+// kazdeho vzorku zvlast (prah tesne nad pulkou: na kraji opakovane textury se primicha protejsi), okraj listu je pak vyhlazeny jako hrana trojuhelniku.
+int alphaCoverage()
+{
+    int mask = 0;
+    for (int i = 0; i < samples(); ++i)
+        if (textureLod(image, interpolateAtSample(vUv, i), 0.0).a > 0.51) mask |= 1 << i;
+    return mask;
+}
+
 void main()
 {
     ivec4 c = surface();
-    // alfa test (AlphaTested.h); az po surface, derivace UV musi byt drive
-    if (u[4].z != 0.0 && u[5].z != 0.0 && nearestTexel().a < 128) discard;
+    gl_SampleMask[0] = ~0;
+    // alfa test az po surface, derivace UV musi byt drive
+    if (u[4].z != 0.0 && u[5].z != 0.0) {
+        if (samples() > 1) {
+            gl_SampleMask[0] = alphaCoverage();
+            if (gl_SampleMask[0] == 0) discard;
+        }
+        else if (nearestTexel().a < 128) discard;   // AlphaTested.h
+    }
     if (u[7].w > 0.0) {
         int weight = int(fogAmount() * 256.0 + 0.5);
         c.rgb = (c.rgb * (256 - weight) + ivec3(u[7].rgb) * weight) >> 8;

@@ -77,11 +77,29 @@ float fogAmount(float4 position)
     return amount > 0.0 ? amount : 0.0;   // NaN = bez mlhy, jako Fog.h
 }
 
-float4 main(Varyings v) : SV_Target
+// Alfa test s vic vzorky na pixel: tvar z textury (uroven 0) se rozhodne v miste
+// kazdeho vzorku zvlast (prah tesne nad pulkou: na kraji opakovane textury se primicha protejsi), okraj listu je pak vyhlazeny jako hrana trojuhelniku.
+uint alphaCoverage(Varyings v)
+{
+    uint mask = 0;
+    for (int i = 0; i < samples(); ++i)
+        if (image.SampleLevel(level0, EvaluateAttributeAtSample(v.uv, i), 0.0).a > 0.51) mask |= 1u << i;
+    return mask;
+}
+
+float4 main(Varyings v, out uint coverage : SV_Coverage) : SV_Target
 {
     int4 c = surface(v);
-    // alfa test (AlphaTested.h)
-    if (u[4].z != 0.0 && u[5].z != 0.0 && nearestTexel(v.uv).a < 128) discard;
+    coverage = ~0u;
+    if (u[4].z != 0.0 && u[5].z != 0.0)
+    {
+        if (samples() > 1)
+        {
+            coverage = alphaCoverage(v);
+            if (coverage == 0) discard;
+        }
+        else if (nearestTexel(v.uv).a < 128) discard;   // AlphaTested.h
+    }
     if (u[7].w > 0.0)
     {
         int weight = int(fogAmount(v.position) * 256.0 + 0.5);

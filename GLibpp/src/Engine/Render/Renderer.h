@@ -96,6 +96,10 @@ namespace GLibpp::Render {
         // 1x/s vypis pocitadel clampu interpolacni alfy (zaseky logiky)
         bool interpClampLog = true;
 
+        // Vyhlazovani hran (MSAA): vzorku na pixel, 1 = bez nej. Umi ho jen
+        // backendy na karte (OpenGL, Direct3D 12); vic, nez karta umi, se snizi.
+        uint32_t samples = 4;
+
         // Statistika trojuhelniku v titulku okna: vykreslene (po orezu
         // frustumem) / odeslane za posledni snimek pred obnovou titulku
         // (FrameStats.h). Vychozi vypnuto - na CUDA stoji maly kernel na
@@ -254,7 +258,7 @@ namespace GLibpp::Render {
         Renderer(Presenter framePresenter, uint32_t width, uint32_t height, Assets::ResourceManager& resources, const Game& game,
                  SnapshotBuffer& logicStateBuffered, float logicHz,
                  const RenderSettings& settings, RenderLoopControl<Backend>& control)
-            : pipeline(backend, resources, game, logicStateBuffered, logicHz, width, height)
+            : pipeline(backend, resources, game, logicStateBuffered, logicHz, width, height, settings.samples)
             , presenter(std::move(framePresenter))
             , control(control)
             , logicHz(logicHz)

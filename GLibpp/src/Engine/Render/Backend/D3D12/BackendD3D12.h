@@ -87,11 +87,12 @@ namespace GLibpp::Render {
             return t && !t->isDepth() ? t : nullptr;
         }
 
-        // hloubka jineho rozmeru se nepouzije (jako na DIB)
+        // hloubka jineho rozmeru nebo poctu vzorku se nepouzije (jako na DIB)
         const Target* depthTargetFor(const Target& color, TargetHandle h) noexcept
         {
             const Target* const t = target(h);
-            return t && t->isDepth() && t->descriptor.width == color.descriptor.width && t->descriptor.height == color.descriptor.height ? t : nullptr;
+            return t && t->isDepth() && t->descriptor.width == color.descriptor.width && t->descriptor.height == color.descriptor.height
+                && t->descriptor.samples == color.descriptor.samples ? t : nullptr;
         }
 
         // Po navratu karta nic nedela a data kresleni uz nikdo necte.
@@ -124,7 +125,13 @@ namespace GLibpp::Render {
 
     public:
 
-        TargetHandle targetCreate(const RenderTargetDescriptor& descriptor) { return targets.add(context.device(), views, descriptor, kReadable); }
+        TargetHandle targetCreate(const RenderTargetDescriptor& wanted)
+        {
+            RenderTargetDescriptor descriptor = wanted;
+            descriptor.samples = descriptor.usage == TextureUsage::ShaderResource ? 1 : Target::supportedSamples(context.device(), wanted.samples);
+            geometry.prepareSamples(descriptor.samples);
+            return targets.add(context.device(), views, descriptor, kReadable);
+        }
 
         // novy target vznikne driv, nez stary zanikne; vyjimka necha stary byt
         TargetHandle targetResize(TargetHandle h, uint32_t width, uint32_t height)
@@ -276,6 +283,8 @@ namespace GLibpp::Render {
             if (!list || !source || !destination || source == destination) return;
             const RenderTargetDescriptor& d = source->descriptor;
             if (d.width != destination->descriptor.width || d.height != destination->descriptor.height) return;
+            if (destination->isMultisampled()) return;   // zachycuje se jen do textur
+            if (source->isMultisampled()) { source->resolveTo(*list, *destination->texture.Get()); return; }
             transitionD3D12(*list, *source->texture.Get(), source->drawState(), D3D12_RESOURCE_STATE_COPY_SOURCE);
             transitionD3D12(*list, *destination->texture.Get(), destination->drawState(), D3D12_RESOURCE_STATE_COPY_DEST);
             list->CopyResource(destination->texture.Get(), source->texture.Get());
@@ -287,8 +296,9 @@ namespace GLibpp::Render {
         {
             ID3D12GraphicsCommandList* const list = commands.list();
             const Target* const color = colorTarget(to);
-            const Target* const depth = color ? depthTargetFor(*color, from) : nullptr;
-            if (!list || !depth) return;
+            const Target* const depth = target(from);
+            if (!list || !color || !depth || !depth->isDepth() || depth->descriptor.width != color->descriptor.width
+                || depth->descriptor.height != color->descriptor.height) return;
             transitionD3D12(*list, *depth->texture.Get(), depth->drawState(), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
             geometry.drawDepthGray(*list, *depth, *color);
             transitionD3D12(*list, *depth->texture.Get(), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, depth->drawState());
@@ -334,6 +344,8 @@ namespace GLibpp::Render {
         {
             Target* const color = target(h);
             if (!color || color->isDepth() || color->isShaderResource()) return {};
+            if (color->resolved)
+                if (ID3D12GraphicsCommandList* const list = commands.list()) color->resolveTo(*list, *color->resolved.Get());
             if constexpr (Output == FrameOutputD3D12::Card)
             {
                 if (const HRESULT result = submitAndWait(); FAILED(result)) [[unlikely]]
@@ -342,7 +354,7 @@ namespace GLibpp::Render {
                     return {};
                 }
                 frameFailing = false;
-                finished = { &context.device(), color->texture.Get(), color->drawState() };
+                finished = { &context.device(), &color->picture(), color->drawState() };
                 return { nullptr, color->descriptor.width, color->descriptor.height, &finished };
             }
             else return readFrame(*color);
@@ -377,12 +389,12 @@ namespace GLibpp::Render {
 
         static void recordDownload(ID3D12GraphicsCommandList& list, const Target& color) noexcept
         {
-            transitionD3D12(list, *color.texture.Get(), color.drawState(), D3D12_RESOURCE_STATE_COPY_SOURCE);
-            D3D12_TEXTURE_COPY_LOCATION from{ .pResource = color.texture.Get(), .Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX };
+            transitionD3D12(list, color.picture(), color.drawState(), D3D12_RESOURCE_STATE_COPY_SOURCE);
+            D3D12_TEXTURE_COPY_LOCATION from{ .pResource = &color.picture(), .Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX };
             D3D12_TEXTURE_COPY_LOCATION to{ .pResource = color.download.Get(), .Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT };
             to.PlacedFootprint = color.layout;
             list.CopyTextureRegion(&to, 0, 0, 0, &from, nullptr);
-            transitionD3D12(list, *color.texture.Get(), D3D12_RESOURCE_STATE_COPY_SOURCE, color.drawState());
+            transitionD3D12(list, color.picture(), D3D12_RESOURCE_STATE_COPY_SOURCE, color.drawState());
         }
 
         void reportFailedFrame(HRESULT result) noexcept
