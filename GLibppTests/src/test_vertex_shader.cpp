@@ -343,8 +343,9 @@ namespace {
         check(std::fabs(dropAt(earthBend(), 18000.0f, -2500.0f, -24000.0f) - 61.4f) < 0.2f, "zakriveni: 30 km daleko klesne o 61 m");
         check(std::fabs(dropAt(earthBend(6371000.0f, 0.0f), 0.0f, 0.0f, -30000.0f) - 70.6f) < 0.2f, "zakriveni: bez refrakce o 71 m");
         const float nan = std::numeric_limits<float>::quiet_NaN(), inf = std::numeric_limits<float>::infinity();
+        const volatile float tiny = 1e-44f;   // volatile: v Release by prekladac preteceni spocital predem a varoval (C4756)
         check(earthBend(0.0f, 0.0f) == 0.0f && earthBend(-5.0f, 0.0f) == 0.0f && earthBend(nan, 0.0f) == 0.0f && earthBend(inf, 0.0f) == 0.0f
-            && earthBend(1e-44f, 0.0f) == 0.0f, "zakriveni: neplatny polomer = rovna zem");
+            && earthBend(tiny, 0.0f) == 0.0f, "zakriveni: neplatny polomer = rovna zem");
         check(earthBend(10.0f, nan) == earthBend(10.0f, 0.0f) && earthBend(10.0f, -3.0f) == earthBend(10.0f, 0.0f) && earthBend(10.0f, 7.0f) == 0.0f,
             "zakriveni: refrakce se orizne na 0..1");
 
