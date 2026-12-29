@@ -1,11 +1,13 @@
 ﻿#pragma once
 
+#include "AxisLines.h"
 #include "ClipTriangle.h"
 #include "Color.h"
 #include "DeviceContext.h"
 #include "DeviceTargetDIB.h"
 #include "GeometryInputDIB.h"
 #include "Mtx4.h"
+#include "ProjectVertex.h"
 #include "RasterizerDIB.h"
 #include "Vec4.h"
 #include "VertexNormal.h"
@@ -14,7 +16,6 @@
 
 #include <algorithm>
 #include <cassert>
-#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <vector>
@@ -65,13 +66,13 @@ namespace GLibpp::Render {
                               && depth->descriptor.width == color.descriptor.width));
 
             const Mtx4 mvp = ctx.getModelViewProjection(transform);
-            const ViewportTransform viewport{ ctx.getViewport() };
+            const ScreenArea area = screenArea(ctx.getViewport());
 
             const Mtx4 mv = ctx.getModelView(transform);
             const VertexStage vertex{ *ctx.vertexShader, { mvp.getRawData(), mv.getRawData() }, ctx.vertexBlock(*ctx.vertexShader) };
 
             reserveVertices(mesh.vertexCount);
-            transformVertices(mesh, vertex, viewport);
+            transformVertices(mesh, vertex, area);
             const bool smooth = mesh.normals && Assets::usesVertexNormals(ctx.fragmentShader);
             if (smooth) transformNormals(mesh, mv);
 
@@ -83,89 +84,20 @@ namespace GLibpp::Render {
                               uniforms, vertex,
                               smooth ? viewNormalBuffer.data() : nullptr };
 
-            return drawTriangles(mesh, viewport, tint, wiredFlag, out);
+            return drawTriangles(mesh, area, tint, wiredFlag, out);
         }
 
         // Osy X, Y, Z (cervena, zelena, modra) delky 1 v prostoru transform;
         // hloubku ignoruji (ladici pomucka). color musi mit barvu.
         static void drawAxis(const DeviceContext& ctx, DeviceTargetDIB& color, const Mtx4& transform) noexcept
         {
-            const Mtx4 mvp = ctx.getModelViewProjection(transform);
-            const ViewportTransform viewport{ ctx.getViewport() };
-
-            // 3 osy: každá má dva body
-            Vec4 axisVerts[6] = {
-                // X axis
-                {0,0,0,1}, {1,0,0,1},
-                // Y axis
-                {0,0,0,1}, {0,1,0,1},
-                // Z axis
-                {0,0,0,1}, {0,0,1,1}
-            };
-
-            // 1) MVP transform
-            for (int i = 0; i < 6; i++)
-            {
-                axisVerts[i] = mvp * axisVerts[i];
-            }
-
-            // 2) Clipping proti vsem 6 rovinam frustumu v clip space (GL konvence
-            //    -w <= x,y,z <= w; stejny test jako outcode vrcholu).
-            //    Dela dve veci najednou:
-            //    - near rovina {0,0,1,1} zaruci w >= nearZ > 0 pro vse, co prezije
-            //      -> divideW nikdy nedeli nulou (drivejsi cesta k NaN -> (int)NaN = UB)
-            //    - x/y roviny omezi NDC na [-1,1] -> Bresenham dostane souradnice
-            //      uvnitr viewportu (drive dostaval garbage a stalloval na obrich usecich)
-            const Vec4 frustumPlanes[6] = {
-                { 1.0f,  0.0f,  0.0f, 1.0f },  // x >= -w (leva)
-                {-1.0f,  0.0f,  0.0f, 1.0f },  // x <=  w (prava)
-                { 0.0f,  1.0f,  0.0f, 1.0f },  // y >= -w (spodni)
-                { 0.0f, -1.0f,  0.0f, 1.0f },  // y <=  w (horni)
-                { 0.0f,  0.0f,  1.0f, 1.0f },  // z >= -w (near)
-                { 0.0f,  0.0f, -1.0f, 1.0f },  // z <=  w (far)
-            };
-
-            const uint32_t axisColors[3] = { 0xFFFF0000, 0xFF00FF00, 0xFF0000FF }; // X, Y, Z
-
-            for (int seg = 0; seg < 3; ++seg)
-            {
-                Vec4 A = axisVerts[2 * seg];
-                Vec4 B = axisVerts[2 * seg + 1];
-
-                bool visible = true;
-                for (const Vec4& plane : frustumPlanes)
-                {
-                    if (!clipSegmentWithPlane(A, B, plane)) { visible = false; break; }
-                }
-                if (!visible) continue;
-
-                // 3) Divide W + viewport - po oriznuti je w >= nearZ a NDC v [-1,1]
-                A.divideW();
-                B.divideW();
-                viewport.apply(A);
-                viewport.apply(B);
-
-                RasterizerDIB::drawLine(
-                    color,
-                    (int)A.x, (int)A.y,
-                    (int)B.x, (int)B.y,
-                    axisColors[seg]
-                );
-            }
+            AxisLine lines[kMaxAxisLines];
+            const uint32_t count = axisLines(ctx, transform, lines);
+            for (uint32_t i = 0; i < count; ++i)
+                RasterizerDIB::drawLine(color, lines[i].x0, lines[i].y0, lines[i].x1, lines[i].y1, lines[i].color);
         }
 
     private:
-
-        // NDC [-1, 1] -> pixely viewportu (y dolu)
-        struct ViewportTransform {
-            Viewport area;
-
-            void apply(Vec4& v) const noexcept
-            {
-                v.x = (v.x * 0.5f + 0.5f) * area.width + area.x;
-                v.y = (-v.y * 0.5f + 0.5f) * area.height + area.y;
-            }
-        };
 
         // vertex shader jednoho kresleni s jeho konstantami
         struct VertexStage {
@@ -215,7 +147,7 @@ namespace GLibpp::Render {
         // (musi byt pripravena, reserveVertices). Shader se vola po usecich:
         // jeden neprimy skok na usek, ne na vrchol, a vysledky zustanou v cache.
         void transformVertices(const MeshView& mesh, const VertexStage& vertex,
-                               const ViewportTransform& viewport) noexcept
+                               const ScreenArea& area) noexcept
         {
             // ukazatele misto vector[]: v Debugu je kazde [] volani s kontrolou
             float* screen = screenBuffer.data();
@@ -231,37 +163,12 @@ namespace GLibpp::Render {
                 if (vi % kChunk == 0)
                     vertex.positions(mesh.positions + vi, (std::min)(kChunk, mesh.vertexCount - vi), chunk);
                 const Assets::VertexPosition& out = chunk[vi % kChunk];
-                Vec4 v(out.clipX, out.clipY, out.clipZ, out.clipW);
-
-                // Poloha vrcholu vuci frustumu jako outcode (vlastni pole: drive se
-                // neplatnost signalizovala pres v.z = 0, coz kolidovalo s legitimni
-                // NDC hloubkou 0 - a depth buffer takovy sentinel neunese vubec).
-                // Trojuhelnikova smycka z nej urci rychlou cestu (oc == 0 u vsech
-                // tri), trivialni zamitnuti (AND != 0) a jinak orezani.
-                const uint32_t oc = clipOutcode(v.x, v.y, v.z, v.w);
-
-                // PROJEKTUJEME VZDY, kdyz to jde - ne jen pro vrcholy uvnitr
-                // frustumu. Orezavaci cesta si tyto souradnice cte pro PUVODNI
-                // vrcholy polygonu, takze jsou bitove shodne s tim, co pro tyz
-                // vrchol spocital sousedni NEorezany trojuhelnik. Kdyby si je
-                // prepocitala sama, lisily by se v poslednim bitu a po snapnuti
-                // na mrizku 1/256 px by mezi trojuhelniky obcas zustala prasklina.
-                const bool projectable = clipProjectable(v.z, v.w);
-
-                // 1/w pro perspektivni korekci atributu - projektovatelny vrchol
-                // ma w > 0 (garantuje near rovina), takze invW je vzdy kladne
-                invW[vi] = projectable ? 1.0f / v.w : 0.0f;
-
-                if (projectable) {
-                    v.divideW();
-                    viewport.apply(v);
-                }
-
-                outcodes[vi] = oc;
+                const ScreenVertex v = projectVertex(out, area, outcodes[vi]);
 
                 *screen++ = v.x;
                 *screen++ = v.y;
-                *screen++ = v.z; // NDC z v [-1, 1] pro platne vrcholy
+                *screen++ = v.z;
+                invW[vi] = v.invW;
 
                 // view-space pozice (pro normály)
                 *view++ = out.viewX;
@@ -284,7 +191,7 @@ namespace GLibpp::Render {
         }
 
         // Trojuhelnikova smycka nad pracovnimi poli z transformVertices.
-        TriangleCounts drawTriangles(const MeshView& mesh, const ViewportTransform& viewport,
+        TriangleCounts drawTriangles(const MeshView& mesh, const ScreenArea& area,
                                      const Core::Color& color, bool wiredFlag, const Output& out) const noexcept
         {
             const float* screen = screenBuffer.data();
@@ -317,36 +224,8 @@ namespace GLibpp::Render {
                 if (!wiredFlag || (ocA | ocB | ocC) == 0)
                     ++counts.drawn;
 
-                // --- view-space pozice pro normálu ---
-                float axv = view[3 * ia];
-                float ayv = view[3 * ia + 1];
-                float azv = view[3 * ia + 2];
-
-                float bxv = view[3 * ibb];
-                float byv = view[3 * ibb + 1];
-                float bzv = view[3 * ibb + 2];
-
-                float cxv = view[3 * ic];
-                float cyv = view[3 * ic + 1];
-                float czv = view[3 * ic + 2];
-
-                // --- normála ve view space ---
-                float ABx = bxv - axv;
-                float ABy = byv - ayv;
-                float ABz = bzv - azv;
-
-                float ACx = cxv - axv;
-                float ACy = cyv - ayv;
-                float ACz = czv - azv;
-
-                float Nx = ABy * ACz - ABz * ACy;
-                float Ny = ABz * ACx - ABx * ACz;
-                float Nz = ABx * ACy - ABy * ACx;
-
-                float lenN = std::sqrt(Nx * Nx + Ny * Ny + Nz * Nz);
-                if (lenN > 0.00001f) {
-                    Nx /= lenN; Ny /= lenN; Nz /= lenN;
-                }
+                // plocha normala ve view space
+                const VertexNormal normal = flatNormal(view + 3 * size_t(ia), view + 3 * size_t(ibb), view + 3 * size_t(ic));
 
                 // --- rychla cesta: cely trojuhelnik uvnitr frustumu ---
                 // Bez jedine zmeny oproti stavu pred clippingem - screen
@@ -382,7 +261,7 @@ namespace GLibpp::Render {
                         mesh.uvs[2 * ia],  mesh.uvs[2 * ia + 1],  invW[ia],
                         mesh.uvs[2 * ibb], mesh.uvs[2 * ibb + 1], invW[ibb],
                         mesh.uvs[2 * ic],  mesh.uvs[2 * ic + 1],  invW[ic],
-                        Nx, Ny, Nz,
+                        normal.x, normal.y, normal.z,
                         color,
                         wiredFlag,
                         normals
@@ -400,17 +279,16 @@ namespace GLibpp::Render {
                 if (wiredFlag)
                     continue;
 
-                const float normal[3] = { Nx, Ny, Nz };
-                drawClipped(mesh, viewport, color, ia, ibb, ic, normal, out);
+                drawClipped(mesh, area, color, ia, ibb, ic, normal, out);
             }
 
             return counts;
         }
 
         // Trojuhelnik protinajici zorny jehlan: orizne ho a nakresli vejir.
-        void drawClipped(const MeshView& mesh, const ViewportTransform& viewport,
+        void drawClipped(const MeshView& mesh, const ScreenArea& area,
                          const Core::Color& color, uint32_t ia, uint32_t ib, uint32_t ic,
-                         const float (&normal)[3], const Output& out) const noexcept
+                         const VertexNormal& normal, const Output& out) const noexcept
         {
             ClipVertex clipIn[3];
             {
@@ -452,11 +330,10 @@ namespace GLibpp::Render {
                 }
                 else
                 {
-                    Vec4 p(poly[k].x, poly[k].y, poly[k].z, poly[k].w);
-                    siw[k] = 1.0f / p.w;   // clipper garantuje w > kClipMinW
-                    p.divideW();
-                    viewport.apply(p);
-                    sx[k] = p.x; sy[k] = p.y; sz[k] = p.z;
+                    // orezavani zarucuje w > kClipMinW
+                    const ScreenVertex v = projectToScreen(poly[k].x, poly[k].y, poly[k].z, poly[k].w, area);
+                    sx[k] = v.x; sy[k] = v.y; sz[k] = v.z;
+                    siw[k] = v.invW;
                 }
             }
 
@@ -477,7 +354,7 @@ namespace GLibpp::Render {
                     poly[0].u,  poly[0].v,  siw[0],
                     poly[i1].u, poly[i1].v, siw[i1],
                     poly[i2].u, poly[i2].v, siw[i2],
-                    normal[0], normal[1], normal[2],
+                    normal.x, normal.y, normal.z,
                     color,
                     false,
                     out.viewNormals ? corners : nullptr
@@ -485,25 +362,6 @@ namespace GLibpp::Render {
 
                 out.rasterize(out.color, out.depth, tri, out.uniforms);
             }
-        }
-
-        // orizne homogenni usecku AB rovinou v clip space (uvnitr = dot(plane, P) >= 0);
-        // vraci false, kdyz je usecka cela venku - volajici ji pak nesmi kreslit.
-        // Deleni je bezpecne: do vypoctu t se jde jen kdyz maji ra/rb opacna znamenka,
-        // takze jmenovatel neni nikdy nula (zadna NaN cesta jako u drivejsi verze,
-        // ktera pri "cela venku" vracela degenerovany bod {0,0,0,0}).
-        static bool clipSegmentWithPlane(Vec4& A, Vec4& B, const Vec4& plane) noexcept
-        {
-            float ra = plane.x * A.x + plane.y * A.y + plane.z * A.z + plane.w * A.w;
-            float rb = plane.x * B.x + plane.y * B.y + plane.z * B.z + plane.w * B.w;
-
-            if (ra < 0.0f && rb < 0.0f) return false; // cela venku
-            if (ra >= 0.0f && rb >= 0.0f) return true; // cela uvnitr
-
-            float t = ra / (ra - rb); // parametr pruseciku s rovinou
-            Vec4 P = A + (B - A) * t;
-            if (ra < 0.0f) A = P; else B = P;
-            return true;
         }
 
         std::vector<float> screenBuffer;      // x, y na obrazovce, NDC z

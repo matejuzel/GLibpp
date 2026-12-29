@@ -62,6 +62,8 @@ $fog = "GLibpp\src\Engine\Render\Fog.h"
 $fogged = "GLibpp\src\Engine\Render\Backend\Common\Shaders\Fogged.h"
 $meshModifier = "GLibpp\src\Engine\Geometry\MeshModifier.h"
 $smoothLambert = "GLibpp\src\Engine\Render\Backend\Common\Shaders\ShaderSmoothLambert.h"
+$projectVertex = "GLibpp\src\Engine\Render\Backend\Common\ProjectVertex.h"
+$axisLines = "GLibpp\src\Engine\Render\Backend\Common\AxisLines.h"
 $vertexNormal = "GLibpp\src\Engine\Render\Backend\Common\VertexNormal.h"
 $vertexProgram = "GLibpp\src\Engine\Assets\VertexProgram.h"
 $vertexEarth = "Examples\Tatry\src\VertexEarthCurvature.h"
@@ -784,9 +786,9 @@ $mutations = @(
 
     # ---- zarizeni DIB: cela cesta mesh -> pixely (test_device.cpp) ----
 
-    @{ Name = "zarizeni: plocha normala ma obracenou slozku Z"; File = $geometryDib; Edits = @(
-        @{ Old = 'float Nz = ABx * ACy - ABy * ACx;'
-           New = 'float Nz = ABy * ACx - ABx * ACy;' }) },
+    @{ Name = "zarizeni: plocha normala ma obracenou slozku Z"; File = $vertexNormal; Edits = @(
+        @{ Old = 'abX * acY - abY * acX };'
+           New = 'abY * acX - abX * acY };' }) },
 
     @{ Name = "zarizeni: normala z promitnutych souradnic misto z view space"; File = $geometryDib; Edits = @(
         @{ Old = '*view++ = out.viewX;'
@@ -796,25 +798,21 @@ $mutations = @(
         @{ Old = '*view++ = out.viewZ;'
            New = '*view++ = out.clipZ;' }) },
 
-    @{ Name = "zarizeni: obraz vzhuru nohama (osa Y obrazovky neotocena)"; File = $geometryDib; Edits = @(
-        @{ Old = 'v.y = (-v.y * 0.5f + 0.5f) * area.height + area.y;'
-           New = 'v.y = (v.y * 0.5f + 0.5f) * area.height + area.y;' }) },
+    @{ Name = "zarizeni: obraz vzhuru nohama (osa Y obrazovky neotocena)"; File = $projectVertex; Edits = @(
+        @{ Old = '(-(y / w) * 0.5f'
+           New = '(y / w * 0.5f' }) },
 
-    @{ Name = "zarizeni: viewport bez vodorovneho posunu"; File = $geometryDib; Edits = @(
-        @{ Old = '* area.width + area.x;'
-           New = '* area.width;' }) },
+    @{ Name = "zarizeni: viewport bez vodorovneho posunu"; File = $projectVertex; Edits = @(
+        @{ Old = '* area.width + area.x'
+           New = '* area.width' }) },
 
-    @{ Name = "zarizeni: viewport bez svisleho posunu"; File = $geometryDib; Edits = @(
-        @{ Old = '* area.height + area.y;'
-           New = '* area.height;' }) },
+    @{ Name = "zarizeni: viewport bez svisleho posunu"; File = $projectVertex; Edits = @(
+        @{ Old = '* area.height + area.y'
+           New = '* area.height' }) },
 
-    @{ Name = "zarizeni: osy ignoruji posun viewportu"; File = $geometryDib; Edits = @(
-        @{ Old = 'const ViewportTransform viewport{ ctx.getViewport() };
-
-            // 3 osy:'
-           New = 'const ViewportTransform viewport{ { 0, 0, ctx.getViewport().width, ctx.getViewport().height } };
-
-            // 3 osy:' }) },
+    @{ Name = "zarizeni: osy ignoruji posun viewportu"; File = $axisLines; Edits = @(
+        @{ Old = 'const ScreenArea area = screenArea(ctx.getViewport());'
+           New = 'ScreenArea area = screenArea(ctx.getViewport()); area.x = area.y = 0.0f;' }) },
 
     @{ Name = "zarizeni: normala jen z modelove matice, bez view"; File = $geometryDib; Edits = @(
         @{ Old = 'const Mtx4 mv = ctx.getModelView(transform);'
@@ -834,12 +832,12 @@ $mutations = @(
            New = 'const uint32_t polyCount = 0;' }) },
 
     @{ Name = "zarizeni: vrchol vznikly orezem bez perspektivni korekce"; File = $geometryDib; Edits = @(
-        @{ Old = 'siw[k] = 1.0f / p.w;'
+        @{ Old = 'siw[k] = v.invW;'
            New = 'siw[k] = 1.0f;' }) },
 
     @{ Name = "zarizeni: vrcholova faze bez 1/w (UV bez perspektivni korekce)"; File = $geometryDib; Edits = @(
-        @{ Old = 'invW[vi] = projectable ? 1.0f / v.w : 0.0f;'
-           New = 'invW[vi] = projectable ? 1.0f : 0.0f;' }) },
+        @{ Old = 'invW[vi] = v.invW;'
+           New = 'invW[vi] = v.invW > 0.0f ? 1.0f : 0.0f;' }) },
 
     @{ Name = "zarizeni: UV se ctou od spatneho mista v poli backendu"; File = $residencyDib; Edits = @(
         @{ Old = 'meshes.uvs().data() + size_t(range->vertexOffset) * 2;'
@@ -975,10 +973,31 @@ $mutations = @(
         @{ Old = 'std::copy(mesh.uvs.begin(), mesh.uvs.end(), uvData.begin() + size_t(range->vertexOffset) * 2);'
            New = '{}' }) },
 
-    @{ Name = "zarizeni: osy maji prohozene barvy X a Y"; File = $geometryDib; Edits = @(
+    @{ Name = "zarizeni: osy maji prohozene barvy X a Y"; File = $axisLines; Edits = @(
         @{ Old = '{ 0xFFFF0000, 0xFF00FF00, 0xFF0000FF }'
            New = '{ 0xFF00FF00, 0xFFFF0000, 0xFF0000FF }' }) },
 
+    @{ Name = "osy: osa za okem se nakresli"; File = $axisLines; Edits = @(
+        @{ Old = 'if (ra < 0.0f && rb < 0.0f) return false;'
+           New = '' }) },
+    @{ Name = "osy: orizne se spatny konec"; File = $axisLines; Edits = @(
+        @{ Old = 'if (ra < 0.0f) A = P; else B = P;'
+           New = 'if (ra < 0.0f) B = P; else A = P;' }) },
+    @{ Name = "projekce: vrchol za okem se promitne"; File = $projectVertex; Edits = @(
+        @{ Old = 'if (!clipProjectable(v.clipZ, v.clipW)) return'
+           New = 'if (false) return' }) },
+    @{ Name = "projekce: vrchol mimo jehlan se nepromitne"; File = $projectVertex; Edits = @(
+        @{ Old = 'if (!clipProjectable(v.clipZ, v.clipW)) return'
+           New = 'if (outcode != 0) return' }) },
+    @{ Name = "projekce: hloubka se nedeli w"; File = $projectVertex; Edits = @(
+        @{ Old = 'z / w, 1.0f / w };'
+           New = 'z, 1.0f / w };' }) },
+    @{ Name = "plocha normala: zdegenerovany trojuhelnik deli nulou"; File = $vertexNormal; Edits = @(
+        @{ Old = 'if (length > 0.00001f) {'
+           New = 'if (true) {' }) },
+    @{ Name = "plocha normala: delka se nesrovna"; File = $vertexNormal; Edits = @(
+        @{ Old = 'if (length > 0.00001f) {'
+           New = 'if (false) {' }) },
     @{ Name = "zarizeni: kopie barvy obracenym smerem"; File = $deviceDib; Edits = @(
         @{ Old = 'std::memcpy(dst->framebuffer, src->framebuffer, src->pixelCount() * sizeof(uint32_t));'
            New = 'std::memcpy(src->framebuffer, dst->framebuffer, src->pixelCount() * sizeof(uint32_t));' }) },

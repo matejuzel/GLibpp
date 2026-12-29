@@ -27,4 +27,18 @@ namespace GLibpp::Render {
         return { x * inv, y * inv, z * inv };
     }
 
+    // Plocha normala trojuhelniku (a, b, c - tri floaty, view space): jednotkova,
+    // na strane, odkud jdou vrcholy proti smeru hodin. Poradi vrcholu je
+    // puvodni, z meshe. Trojuhelnik s |AB x AC| do 1e-5 (zdegenerovany
+    // nebo nepatrny) ji nema jednotkovou, ale skoro nulovou.
+    GLIB_HD VertexNormal flatNormal(const float* a, const float* b, const float* c) noexcept
+    {
+        const float abX = b[0] - a[0], abY = b[1] - a[1], abZ = b[2] - a[2];
+        const float acX = c[0] - a[0], acY = c[1] - a[1], acZ = c[2] - a[2];
+        VertexNormal n{ abY * acZ - abZ * acY, abZ * acX - abX * acZ, abX * acY - abY * acX };
+        const float length = sqrtf(n.x * n.x + n.y * n.y + n.z * n.z);
+        if (length > 0.00001f) { n.x /= length; n.y /= length; n.z /= length; }
+        return n;
+    }
+
 }

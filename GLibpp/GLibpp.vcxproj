@@ -90,6 +90,9 @@
     <ClInclude Include="src\Engine\Render\Backend\Common\Shaders\FragmentShader.h" />
     <ClInclude Include="src\Engine\Render\Backend\Common\Shaders\Fogged.h" />
     <ClInclude Include="src\Engine\Render\Backend\Common\Shaders\ShaderLambert.h" />
+    <ClInclude Include="src\Engine\Render\Backend\Common\AxisLine.h" />
+    <ClInclude Include="src\Engine\Render\Backend\Common\AxisLines.h" />
+    <ClInclude Include="src\Engine\Render\Backend\Common\ProjectVertex.h" />
     <ClInclude Include="src\Engine\Render\Backend\Common\VertexNormal.h" />
     <ClInclude Include="src\Engine\Assets\VertexTransform.h" />
     <ClInclude Include="src\Engine\Assets\VertexShader.h" />

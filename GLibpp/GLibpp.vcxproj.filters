@@ -237,6 +237,15 @@
     <ClInclude Include="src\Engine\Render\Backend\Common\Shaders\ShaderLambert.h">
       <Filter>Zdrojové soubory\Engine\Render\Backend\Common\Shaders</Filter>
     </ClInclude>
+    <ClInclude Include="src\Engine\Render\Backend\Common\AxisLine.h">
+      <Filter>Zdrojové soubory\Engine\Render\Backend\Common</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Engine\Render\Backend\Common\AxisLines.h">
+      <Filter>Zdrojové soubory\Engine\Render\Backend\Common</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Engine\Render\Backend\Common\ProjectVertex.h">
+      <Filter>Zdrojové soubory\Engine\Render\Backend\Common</Filter>
+    </ClInclude>
     <ClInclude Include="src\Engine\Render\Backend\Common\VertexNormal.h">
       <Filter>Zdrojové soubory\Engine\Render\Backend\Common</Filter>
     </ClInclude>

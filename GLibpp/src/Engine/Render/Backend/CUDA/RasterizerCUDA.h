@@ -4,6 +4,7 @@
 // Tento header je cl-friendly: zadna kernel syntaxe, zadne windows.h,
 // jen POD parametry a deklarace launcheru. Definice ziji v RasterizerCUDA.cu.
 
+#include "AxisLine.h"
 #include "Fog.h"
 
 #include <cuda_runtime_api.h>
@@ -164,14 +165,9 @@ namespace GLibpp::Render {
 
     // davka predclipnutych usecek v pixelovych souradnicich (drawAxis);
     // clip v clip space dela host - kernel jen Bresenham s clampem na target
-    struct LineSegCUDA {
-        int32_t x0 = 0, y0 = 0, x1 = 0, y1 = 0;
-        uint32_t color = 0;
-    };
-
     struct LinesParamsCUDA {
-        static constexpr uint32_t kMaxSegs = 8;
-        LineSegCUDA segs[kMaxSegs];
+        static constexpr uint32_t kMaxSegs = kMaxAxisLines;
+        AxisLine segs[kMaxSegs];
         uint32_t count = 0;
         uint32_t* colorPixels = nullptr;
         uint32_t w = 0, h = 0;

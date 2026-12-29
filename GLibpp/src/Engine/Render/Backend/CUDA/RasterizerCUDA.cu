@@ -21,6 +21,8 @@
 #include "FragmentShader.h"
 #include "Fogged.h"
 #include "ClipTriangle.h"
+#include "ProjectVertex.h"
+#include "VertexNormal.h"
 #include "ShaderSolid.h"
 #include "ShaderLambert.h"
 #include "ShaderUvDebug.h"
@@ -186,24 +188,13 @@ namespace GLibpp::Render {
             };
         }
 
-        // plocha normala ve view space z PUVODNIHO poradi indexu (DIB pocita
-        // normalu pred winding swapem, cross AB x AC + normalizace);
+        // plocha normala z PUVODNIHO poradi indexu (pred srovnanim vinuti);
         // ga/gb/gc jsou indexy do scratche davky (per radek)
         __device__ __forceinline__ void flatViewNormal(const RasterParams& p,
             uint32_t ga, uint32_t gb, uint32_t gc, float& nx, float& ny, float& nz)
         {
-            const float axv = p.viewPos[3 * ga], ayv = p.viewPos[3 * ga + 1], azv = p.viewPos[3 * ga + 2];
-            const float bxv = p.viewPos[3 * gb], byv = p.viewPos[3 * gb + 1], bzv = p.viewPos[3 * gb + 2];
-            const float cxv = p.viewPos[3 * gc], cyv = p.viewPos[3 * gc + 1], czv = p.viewPos[3 * gc + 2];
-
-            const float ABx = bxv - axv, ABy = byv - ayv, ABz = bzv - azv;
-            const float ACx = cxv - axv, ACy = cyv - ayv, ACz = czv - azv;
-            float Nx = ABy * ACz - ABz * ACy;
-            float Ny = ABz * ACx - ABx * ACz;
-            float Nz = ABx * ACy - ABy * ACx;
-            const float lenN = sqrtf(Nx * Nx + Ny * Ny + Nz * Nz);
-            if (lenN > 0.00001f) { Nx /= lenN; Ny /= lenN; Nz /= lenN; }
-            nx = Nx; ny = Ny; nz = Nz;
+            const VertexNormal n = flatNormal(p.viewPos + 3 * ga, p.viewPos + 3 * gb, p.viewPos + 3 * gc);
+            nx = n.x; ny = n.y; nz = n.z;
         }
 
         // normala vrcholu gv (index do scratche davky) do out[0..2]
@@ -294,12 +285,11 @@ namespace GLibpp::Render {
                     poly.iw[k] = p.invW[gv];
                 }
                 else {
-                    // vrchol vzniknuty rezem - stejny tvar vypoctu jako kVertexTransform
-                    const float inv = 1.0f / out[k].w;   // clipper garantuje w > kClipMinW
-                    poly.sx[k] = (out[k].x * inv * 0.5f + 0.5f) * float(p.vpW) + float(p.vpX);
-                    poly.sy[k] = (-(out[k].y * inv) * 0.5f + 0.5f) * float(p.vpH) + float(p.vpY);
-                    poly.sz[k] = out[k].z * inv;
-                    poly.iw[k] = inv;
+                    // vrchol vzniknuty rezem; orezavani zarucuje w > kClipMinW
+                    const ScreenVertex v = projectToScreen(out[k].x, out[k].y, out[k].z, out[k].w,
+                        ScreenArea{ float(p.vpX), float(p.vpY), float(p.vpW), float(p.vpH) });
+                    poly.sx[k] = v.x; poly.sy[k] = v.y; poly.sz[k] = v.z;
+                    poly.iw[k] = v.invW;
                 }
             }
 
@@ -907,17 +897,8 @@ namespace GLibpp::Render {
                 if (p.outcode[ga] != 0 || p.outcode[gb] != 0 || p.outcode[gc] != 0) continue;
 
                 // plocha normala ve view space (jako fill path)
-                const float ABx = p.viewPos[3 * gb] - p.viewPos[3 * ga];
-                const float ABy = p.viewPos[3 * gb + 1] - p.viewPos[3 * ga + 1];
-                const float ABz = p.viewPos[3 * gb + 2] - p.viewPos[3 * ga + 2];
-                const float ACx = p.viewPos[3 * gc] - p.viewPos[3 * ga];
-                const float ACy = p.viewPos[3 * gc + 1] - p.viewPos[3 * ga + 1];
-                const float ACz = p.viewPos[3 * gc + 2] - p.viewPos[3 * ga + 2];
-                float Nx = ABy * ACz - ABz * ACy;
-                float Ny = ABz * ACx - ABx * ACz;
-                float Nz = ABx * ACy - ABy * ACx;
-                const float lenN = sqrtf(Nx * Nx + Ny * Ny + Nz * Nz);
-                if (lenN > 0.00001f) { Nx /= lenN; Ny /= lenN; Nz /= lenN; }
+                float Nx, Ny, Nz;
+                flatViewNormal(p, ga, gb, gc, Nx, Ny, Nz);
 
                 float normals[9];
                 const bool smooth = p.viewNormal && e.normals;
@@ -988,7 +969,7 @@ namespace GLibpp::Render {
         {
             const uint32_t i = threadIdx.x;
             if (i >= p.count) return;
-            const LineSegCUDA& s = p.segs[i];
+            const AxisLine& s = p.segs[i];
             deviceDrawLine(p.colorPixels, p.w, p.h, s.x0, s.y0, s.x1, s.y1, s.color);
         }
 

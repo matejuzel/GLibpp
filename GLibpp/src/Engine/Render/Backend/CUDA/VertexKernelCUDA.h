@@ -13,7 +13,7 @@
 
 #include "RasterizerCUDA.h"
 
-#include "ClipTriangle.h"
+#include "ProjectVertex.h"
 #include "VertexNormal.h"
 #include "VertexProgram.h"
 
@@ -58,40 +58,22 @@ namespace GLibpp::Render {
         const Assets::VertexPosition out = Shader::position(
             Assets::VertexInput{ I.positions[4 * vi], I.positions[4 * vi + 1], I.positions[4 * vi + 2], I.positions[4 * vi + 3] }, uni,
             *reinterpret_cast<const typename Shader::Block*>(I.vertexBlock));
-        float vx = out.clipX, vy = out.clipY, vz = out.clipZ;
-        const float vw = out.clipW;
 
         // clip-space pozice si schovavame pro clipper (na rozdil od DIB,
         // kde se pro vzacny orezavany trojuhelnik levne prepocita, tady
         // by prepocet znamenal cist matice a pozice znovu v kazdem bloku)
-        p.clipPos[4 * gv] = vx;
-        p.clipPos[4 * gv + 1] = vy;
-        p.clipPos[4 * gv + 2] = vz;
-        p.clipPos[4 * gv + 3] = vw;
+        p.clipPos[4 * gv] = out.clipX;
+        p.clipPos[4 * gv + 1] = out.clipY;
+        p.clipPos[4 * gv + 2] = out.clipZ;
+        p.clipPos[4 * gv + 3] = out.clipW;
 
-        const uint32_t oc = clipOutcode(vx, vy, vz, vw);
-
-        // PROJEKTUJEME VZDY, kdyz to jde - ne jen pro vrcholy uvnitr
-        // frustumu. Orezavaci cesta si tyto souradnice cte pro PUVODNI
-        // vrcholy polygonu, takze jsou bitove shodne s tim, co pro tyz
-        // vrchol pouzije sousedni NEorezany trojuhelnik (jinak praskliny).
-        const bool projectable = clipProjectable(vz, vw);
-
-        p.invW[gv] = projectable ? 1.0f / vw : 0.0f;
-
-        if (projectable) {
-            const float inv = 1.0f / vw;
-            vx *= inv; vy *= inv; vz *= inv;
-            // viewport transform (Y flip) - stejny vzorec jako DIB
-            vx = (vx * 0.5f + 0.5f) * float(p.vpW) + float(p.vpX);
-            vy = (-vy * 0.5f + 0.5f) * float(p.vpH) + float(p.vpY);
-        }
-
-        p.outcode[gv] = uint8_t(oc);
-
-        p.scrPos[3 * gv] = vx;
-        p.scrPos[3 * gv + 1] = vy;
-        p.scrPos[3 * gv + 2] = vz;   // NDC z v [-1, 1] pro platne vrcholy
+        uint32_t outcode = 0;
+        const ScreenVertex v = projectVertex(out, ScreenArea{ float(p.vpX), float(p.vpY), float(p.vpW), float(p.vpH) }, outcode);
+        p.outcode[gv] = uint8_t(outcode);
+        p.invW[gv] = v.invW;
+        p.scrPos[3 * gv] = v.x;
+        p.scrPos[3 * gv + 1] = v.y;
+        p.scrPos[3 * gv + 2] = v.z;
 
         // view-space pozice pro vypocet ploche normaly
         p.viewPos[3 * gv] = out.viewX;

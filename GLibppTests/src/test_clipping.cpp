@@ -5,10 +5,14 @@
 // vubec overena. Testy proto pracuji primo v clip space, bez kamery a projekce.
 
 #include "TestRunner.h"
+#include "AxisLines.h"
 #include "ClipTriangle.h"
+#include "ProjectVertex.h"
+#include "VertexNormal.h"
 
 #include <bit>
 #include <cmath>
+#include <cstdlib>
 #include <limits>
 #include <string>
 
@@ -56,6 +60,57 @@ namespace {
         for (uint32_t i = 0; i < n; ++i)
             if (bitEqualVertex(poly[i], q)) return true;
         return false;
+    }
+
+    // Spolecna matematika obou backendu (Registr-7). Cisla jsou presne dvojkove zlomky.
+    void testSharedGeometry()
+    {
+        using GLibppTests::check;
+        const ScreenArea area{ 10.0f, 20.0f, 64.0f, 32.0f };
+        const auto project = [&area](float x, float y, float z, float w, uint32_t& oc) {
+            return projectVertex({ x, y, z, w, 0.0f, 0.0f, 0.0f }, area, oc);
+        };
+        uint32_t oc = 1;
+        const ScreenVertex inside = project(1.0f, 1.0f, -1.0f, 2.0f, oc);
+        check(oc == 0 && inside.x == 58.0f && inside.y == 28.0f && inside.z == -0.5f && inside.invW == 0.5f,
+            "promitnuti: deleni w, y dolu, posun viewportu, 1/w");
+        const ScreenVertex left = project(-4.0f, 0.0f, 0.0f, 2.0f, oc);
+        check(oc == kClipOutLeft && left.x == -22.0f && left.invW == 0.5f, "promitnuti: vrchol vedle jehlanu se promitne taky");
+        const ScreenVertex behind = project(3.0f, 5.0f, -7.0f, -2.0f, oc);
+        check(oc != 0 && behind.x == 3.0f && behind.y == 5.0f && behind.z == -7.0f && behind.invW == 0.0f,
+            "promitnuti: vrchol za okem zustane v clip space a ma invW 0");
+
+        const float a[3] = { 1.0f, 1.0f, 1.0f }, b[3] = { 5.0f, 1.0f, 1.0f }, c[3] = { 1.0f, 3.0f, 1.0f };
+        const VertexNormal front = flatNormal(a, b, c), back = flatNormal(a, c, b), none = flatNormal(a, a, c);
+        check(front.x == 0.0f && front.y == 0.0f && front.z == 1.0f && back.z == -1.0f,
+            "plocha normala: jednotkova, na strane, odkud jdou vrcholy proti smeru hodin");
+        check(none.x == 0.0f && none.y == 0.0f && none.z == 0.0f, "plocha normala zdegenerovaneho trojuhelniku je nulova");
+
+        // osy: jednotkova projekce, viewport 64 x 32 na (10, 20)
+        DeviceContext ctx;
+        ctx.setView(Mtx4::Identity());
+        ctx.setProjection(Mtx4::Identity());
+        ctx.setViewport({ 10, 20, 64, 32 });
+        AxisLine lines[kMaxAxisLines];
+        const auto is = [](const AxisLine& l, int x0, int y0, int x1, int y1, uint32_t color) {
+            return l.x0 == x0 && l.y0 == y0 && l.x1 == x1 && l.y1 == y1 && l.color == color;
+        };
+        check(axisLines(ctx, Mtx4::Scaling(0.5f), lines) == 3 && is(lines[0], 42, 36, 58, 36, 0xFFFF0000)
+            && is(lines[1], 42, 36, 42, 28, 0xFF00FF00) && is(lines[2], 42, 36, 42, 36, 0xFF0000FF),
+            "osy: X, Y, Z z pocatku transformace, kazda svou barvou");
+        check(axisLines(ctx, Mtx4::Translation(0.5f, 0.0f, 0.0f), lines) == 3 && is(lines[0], 58, 36, 74, 36, 0xFFFF0000),
+            "osy: co presahuje pres okraj, se na nem usekne");
+        check(axisLines(ctx, Mtx4::Translation(-1.5f, 0.0f, 0.0f), lines) == 1 && is(lines[0], 10, 36, 26, 36, 0xFFFF0000),
+            "osy: neviditelne se vynechaji, z castecne videne zbyde konec uvnitr");
+        check(axisLines(ctx, Mtx4::Translation(0.0f, 0.0f, 5.0f), lines) == 0, "osy: mimo hloubku zaberu nezbyde zadna");
+
+        // perspektiva: za okem je w zaporne (90 stupnu, pomer 1, blizka rovina 1)
+        ctx.setProjection(Mtx4::Perspective(1.57079633f, 1.0f, 1.0f, 100.0f));
+        check(axisLines(ctx, Mtx4::Translation(0.0f, 0.0f, 5.0f), lines) == 0, "osy: za okem nezbyde zadna");
+        const uint32_t seen = axisLines(ctx, Mtx4::Translation(0.0f, 0.5f, -2.0f) * Mtx4::Scaling(4.0f), lines);
+        const auto near1 = [](int value, int expected) { return std::abs(value - expected) <= 1; };
+        check(seen == 3 && lines[2].color == 0xFF0000FF && near1(lines[2].x0, 42) && near1(lines[2].y0, 32)
+            && near1(lines[2].x1, 42) && near1(lines[2].y1, 28), "osy: osa vedouci za oko konci na blizke rovine");
     }
 
 }
@@ -384,6 +439,9 @@ namespace GLibppTests {
             check(fastPathOk, "trojuhelnik uvnitr vsech rovin projde bitove nezmeneny");
             check(clipped > 0, "sada opravdu obsahovala orezavane pripady (" + std::to_string(clipped) + ")");
         }
+
+        section("Promitani, plocha normala a osy (sdilene DIB a CUDA)");
+        testSharedGeometry();
     }
 
 }

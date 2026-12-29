@@ -14,6 +14,7 @@
 // za behu chyba launch/memcpy nastavi deviceBroken a vsechny metody se tise
 // preskakuji (okno zamrzne na poslednim dobrem framu, ESC funguje dal).
 
+#include "AxisLines.h"
 #include "Color.h"
 #include "DeviceTargetCUDA.h"
 #include "Log.h"
@@ -295,22 +296,6 @@ namespace GLibpp::Render {
             if (frameStatsOn) p.triDrawn = dTriDrawn;
 
             cudaLaunchDrawBatch(stream, p);
-            return true;
-        }
-
-        // orizne homogenni usecku AB rovinou v clip space (uvnitr = dot >= 0);
-        // stejna logika jako GeometryPipelineDIB::clipSegmentWithPlane
-        static bool clipSegmentWithPlane(Vec4& A, Vec4& B, const Vec4& plane) noexcept
-        {
-            const float ra = plane.x * A.x + plane.y * A.y + plane.z * A.z + plane.w * A.w;
-            const float rb = plane.x * B.x + plane.y * B.y + plane.z * B.z + plane.w * B.w;
-
-            if (ra < 0.0f && rb < 0.0f) return false;
-            if (ra >= 0.0f && rb >= 0.0f) return true;
-
-            const float t = ra / (ra - rb);
-            const Vec4 P = A + (B - A) * t;
-            if (ra < 0.0f) A = P; else B = P;
             return true;
         }
 
@@ -626,67 +611,11 @@ namespace GLibpp::Render {
             Target& target = registry.targets.get(ctx.framebufferHandle);
             if (target.broken || !target.d_pixels) return;
 
-            const Mtx4 mvp = ctx.getModelViewProjection(transform);
-
-            const uint32_t x = ctx.getViewport().x;
-            const uint32_t y = ctx.getViewport().y;
-            const uint32_t width = ctx.getViewport().width;
-            const uint32_t height = ctx.getViewport().height;
-
-            auto viewportTransform = [&](Vec4& v) {
-                v.x = (v.x * 0.5f + 0.5f) * width + x;
-                v.y = (-v.y * 0.5f + 0.5f) * height + y;
-            };
-
-            Vec4 axisVerts[6] = {
-                {0,0,0,1}, {1,0,0,1},   // osa X
-                {0,0,0,1}, {0,1,0,1},   // osa Y
-                {0,0,0,1}, {0,0,1,1}    // osa Z
-            };
-            for (int i = 0; i < 6; i++)
-                axisVerts[i] = mvp * axisVerts[i];
-
-            // clip proti vsem 6 rovinam frustumu (near garantuje w > 0 pred
-            // divideW, x/y roviny drzi Bresenham uvnitr viewportu - jako DIB)
-            const Vec4 frustumPlanes[6] = {
-                { 1.0f,  0.0f,  0.0f, 1.0f },
-                {-1.0f,  0.0f,  0.0f, 1.0f },
-                { 0.0f,  1.0f,  0.0f, 1.0f },
-                { 0.0f, -1.0f,  0.0f, 1.0f },
-                { 0.0f,  0.0f,  1.0f, 1.0f },
-                { 0.0f,  0.0f, -1.0f, 1.0f },
-            };
-
-            const uint32_t axisColors[3] = { 0xFFFF0000, 0xFF00FF00, 0xFF0000FF }; // X, Y, Z
-
             LinesParamsCUDA lines{};
             lines.colorPixels = target.d_pixels;
             lines.w = target.descriptor.width;
             lines.h = target.descriptor.height;
-
-            for (int seg = 0; seg < 3; ++seg)
-            {
-                Vec4 A = axisVerts[2 * seg];
-                Vec4 B = axisVerts[2 * seg + 1];
-
-                bool visible = true;
-                for (const Vec4& plane : frustumPlanes)
-                {
-                    if (!clipSegmentWithPlane(A, B, plane)) { visible = false; break; }
-                }
-                if (!visible) continue;
-
-                A.divideW();
-                B.divideW();
-                viewportTransform(A);
-                viewportTransform(B);
-
-                LineSegCUDA& s = lines.segs[lines.count++];
-                s.x0 = int(A.x); s.y0 = int(A.y);
-                s.x1 = int(B.x); s.y1 = int(B.y);
-                s.color = axisColors[seg];
-            }
-
+            lines.count = axisLines(ctx, transform, lines.segs);
             cudaLaunchLines(stream, lines);
         }
 
