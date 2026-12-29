@@ -32,11 +32,11 @@ namespace GLibpp::Render {
         float cameraExp = 0.0f;    // e^(-fogLevel(cameraLevel))
         // vyska bodu nad kamerou na jednotku w: riseX0 + x * riseDX + y * riseDY
         float rise0 = 0.0f, riseDX = 0.0f, riseDY = 0.0f;
-        // zakriveni Zeme (EarthCurvature::bend), kdyz jim vrcholy prosly: vyska
-        // se pak meri od zakriveneho povrchu, mlha tedy lezi v udolich i v dalce.
+        // Zem, ktera s vodorovnou vzdalenosti d od kamery klesa o groundBend * d^2:
+        // vyska se meri od ni, takze mlha lezi v udolich i v dalce.
         // Presne plati v obou koncich useku; mezi nimi se vyska bere jako
-        // primka, uprostred je tak o bend * d^2 / 4 vys (15 m na 30 km)
-        float earthBend = 0.0f;
+        // primka, uprostred je tak o groundBend * d^2 / 4 vys (15 m na 30 km)
+        float groundBend = 0.0f;
 
         bool operator==(const Fog&) const = default;
     };
@@ -66,7 +66,7 @@ namespace GLibpp::Render {
         if (fog.invFalloff > 0.0f)
         {
             float rise = w * (fog.rise0 + px * fog.riseDX + py * fog.riseDY);
-            rise += fog.earthBend * (w * w * ray2 - rise * rise);
+            rise += fog.groundBend * (w * w * ray2 - rise * rise);
 
             // prumer e^(-h) mezi obema vyskami; pro skoro stejne vysky by
             // rozdil exponenciel ztratil presnost, staci jejich prumer

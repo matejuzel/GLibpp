@@ -5,14 +5,14 @@
 #include "Mtx4.h"
 #include "Vec4.h"
 #include <cmath>
+#include <cstring>
 #include "Color.h"
 #include "DefaultLight.h"
-#include "EarthCurvature.h"
 #include "Fog.h"
 #include "FragmentShaderId.h"
 #include "ResourceHandles.h"
 #include "TargetHandle.h"
-#include "VertexShaderId.h"
+#include "VertexProgram.h"
 
 namespace GLibpp::Render {
 	
@@ -95,22 +95,21 @@ namespace GLibpp::Render {
             x = sx * inv; y = sy * inv; z = sz * inv;
         }
 
-        // Zakriveni Zeme pro aktualni pohled a projekci (vertex shader
-        // EarthCurvature a odrezani objektu mimo pohled). Smer nahoru se bere
-        // jen z rotace view matice - pohled bez meritka, jaky dela Camera.
-        inline Geometry::EarthCurvature earthCurvature() const
+        // Parametry vertex shaderu (command SetVertexParams): kMaxVertexParams bajtu.
+        inline void setVertexParams(const Assets::VertexProgram* shader, const void* params) noexcept
         {
-            Geometry::EarthCurvature e;
-            if (earthBend == 0.0f) return e;
-            const Vec4 up = view * Vec4(0.0f, 1.0f, 0.0f, 0.0f);
-            const Vec4 clip = projection * Vec4(up.x, up.y, up.z, 0.0f);
-            e.bend = earthBend;
-            e.upX = up.x; e.upY = up.y; e.upZ = up.z;
-            e.clipUpX = clip.x; e.clipUpY = clip.y; e.clipUpZ = clip.z; e.clipUpW = clip.w;
-            return e;
+            vertexParamsOf = shader;
+            std::memcpy(vertexParams, params, sizeof(vertexParams));
         }
 
-        // Mlha pro aktualni pohled, projekci, viewport a vertex shader. Potrebuje
+        // Konstanty shaderu pro aktualni pohled a projekci, s parametry od hry;
+        // shader, pro ktery hra naposled nic nenastavila, dostane vychozi.
+        inline Assets::VertexBlock vertexBlock(const Assets::VertexProgram& shader) const noexcept
+        {
+            return shader.prepare(&shader == vertexParamsOf ? vertexParams : nullptr, view, projection);
+        }
+
+        // Mlha pro aktualni pohled, projekci a viewport. Potrebuje
         // perspektivni projekci tvaru Mtx4::Perspective (w = hloubka); s jinou
         // je bez mlhy. Vyska kamery se bere z pohledu bez meritka.
         inline Fog fog() const
@@ -137,7 +136,7 @@ namespace GLibpp::Render {
             f.riseDX = upX * f.rayDX;
             f.riseDY = upY * f.rayDY;
             f.rise0 = upX * f.rayX0 + upY * f.rayY0 - upZ;
-            if (vertexShader == Assets::VertexShaderId::EarthCurvature) f.earthBend = earthBend;
+            f.groundBend = fogGroundBend;
             return f;
         }
 
@@ -156,6 +155,9 @@ namespace GLibpp::Render {
         // spocitane
         Mtx4 viewProjection = Mtx4::Identity();
 
+        const Assets::VertexProgram* vertexParamsOf = nullptr;   // komu patri vertexParams
+        unsigned char vertexParams[Assets::kMaxVertexParams] = {};
+
 
     public:
 
@@ -171,22 +173,19 @@ namespace GLibpp::Render {
         // default = vychozi material
         Assets::FragmentShaderId fragmentShader = Assets::FragmentShaderId::Lambert;
 
-        // vertex shader kresleni, taky z materialu
-        Assets::VertexShaderId vertexShader = Assets::VertexShaderId::Transform;
-
-        // zakriveni Zeme (command SetEarthCurvature): pokles na ctverec
-        // vzdalenosti (Geometry::EarthCurvature::bend), svet ma vysku v ose +Y;
-        // 0 = rovna zem (vychozi)
-        float earthBend = 0.0f;
+        // vertex shader kresleni, taky z materialu; nikdy nullptr
+        const Assets::VertexProgram* vertexShader = &Assets::kVertexProgram<Assets::VertexTransform>;
 
         // mlha (commandy SetFog a SetHeightFog), pro shadery ji sklada fog():
         // hustota na jednotku sveta (0 = bez mlhy, vychozi), falloff = o kolik
         // vys je e-krat ridsi (0 = vsude stejne husta), base = svetova vyska Y,
-        // kde ma hustotu fogDensity
+        // kde ma hustotu fogDensity, groundBend = o kolik klesa zem na ctverec
+        // vodorovne vzdalenosti od kamery (Fog::groundBend)
         Core::Color fogColor = { 0, 0, 0, 255 };
         float fogDensity = 0.0f;
         float fogBase = 0.0f;
         float fogFalloff = 0.0f;
+        float fogGroundBend = 0.0f;
 
         // textura kresleni, taky z materialu (u streamovaneho mista uz ta,
         // ktera ma v zarizeni obsah);

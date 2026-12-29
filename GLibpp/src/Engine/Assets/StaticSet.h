@@ -5,6 +5,7 @@
 #include "MeshInstance.h"
 #include "Mtx4.h"
 #include "ResourceHandles.h"
+#include "VertexProgram.h"
 
 #include <algorithm>
 #include <cassert>
@@ -56,6 +57,10 @@ namespace GLibpp::Assets {
         std::vector<Run> runs;
         std::vector<Geometry::MeshBounds> cells;   // ve svetovych souradnicich
         size_t largestRun = 0;                     // nejvic polozek v jednom useku
+
+        // vertex shadery materialu sady, kazdy jednou (doplni ResourceManager):
+        // bunka se smi zahodit, jen kdyz je mimo zaber se vsemi
+        std::vector<const VertexProgram*> vertexShaders;
 
         // Postavi sadu. boundsOf(mesh) vraci obalku meshe v jeho souradnicich.
         // Instance bez meshe (MESH_HANDLE_INVALID) se vynechaji. Objekt bez

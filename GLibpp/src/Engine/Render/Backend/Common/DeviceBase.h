@@ -34,7 +34,7 @@ namespace GLibpp::Render {
      * targetGetImpl, targetIsValidImpl, drawMeshImpl, drawAxisImpl,
      * clearImpl, finishFrameImpl, createContextImpl. Nepovinne (vychozi verze
      * je nize v protected casti a nic nedela, resp. vrati "neumim"):
-     * meshRegisterImpl, meshUpdateImpl, textureRegisterImpl,
+     * meshRegisterImpl, meshUpdateImpl, vertexShaderRegisterImpl, textureRegisterImpl,
      * textureTargetGetImpl, targetCopyColorImpl, targetCopyDepthGrayImpl,
      * drawMeshBatchImpl (vychozi rozpadne davku na drawMeshImpl),
      * textureStreamImpl, textureEvictImpl, textureReserveImpl,
@@ -48,7 +48,7 @@ namespace GLibpp::Render {
      * samostatny objekt s vlastnim kontraktem.
      *
      * Selhani (pravidla v CLAUDE.md, "Errors and reporting"; backlog Chyba-3):
-     *  - Pri startu (targetCreate, meshRegister, textureRegister) zarizeni
+     *  - Pri startu (targetCreate, meshRegister, vertexShaderRegister, textureRegister) zarizeni
      *    pri neuspechu vyhodi vyjimku. Vola je jen FramePipeline pred prvnim
      *    snimkem na render vlakne; hostitel vyjimku prevezme a po uklidu ji
      *    vyhodi na volajicim vlakne.
@@ -288,6 +288,16 @@ namespace GLibpp::Render {
             static_cast<DerivedDevice*>(this)->meshUpdateImpl(h, mesh);
         }
 
+        // Ohlasi vertex shader, kterym se bude kreslit (jen pri startu, z
+        // FramePipeline::uploadResources pro kazdy material; opakovane volani
+        // nic nedela). Zarizeni si k nemu pripravi svou verzi. Kdyz ji shader
+        // nema nebo ji ovladac neprijme, vyhodi vyjimku. Kresleni s
+        // neohlasenym shaderem se preskoci a jednou ohlasi (DIB ho nakresli).
+        void vertexShaderRegister(const Assets::VertexProgram& shader)
+        {
+            static_cast<DerivedDevice*>(this)->vertexShaderRegisterImpl(shader);
+        }
+
         // registrace textury v backendu - identita = TextureHandle; backend si pod
         // handlem vytvori vlastni residency (DIB: ShaderResource target, GL: texturu)
         // vola se jednou pri startu z FramePipeline::uploadResources, stejne jako meshRegister,
@@ -454,6 +464,7 @@ namespace GLibpp::Render {
         // default no-op - backend, ktery zadnou vlastni residency nepotrebuje, nic neimplementuje
         void meshRegisterImpl(Assets::MeshHandle, const Geometry::MeshData&) noexcept {}
         void meshUpdateImpl(Assets::MeshHandle, const Geometry::MeshData&) noexcept {}
+        void vertexShaderRegisterImpl(const Assets::VertexProgram&) noexcept {}
         void textureRegisterImpl(Assets::TextureHandle, const Assets::TextureData&) noexcept {}
         TargetHandle textureTargetGetImpl(Assets::TextureHandle) noexcept { return TARGET_INVALID; }
         // default: backend streamovane textury nedrzi (kresli se nahradni)

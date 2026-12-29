@@ -22,7 +22,7 @@ namespace GLibpp::Render {
     // Co slibuje:
     //  - Commandy se provadeji v poradi, v jakem jsou v seznamu. Stavove
     //    commandy (SetView, SetProjection, SetViewport, SetFramebuffer,
-    //    SetDepthbuffer, SetDebugTint, SetLight, SetEarthCurvature, SetFog) meni stav pruchodu; kazde
+    //    SetDepthbuffer, SetDebugTint, SetLight, SetVertexParams, SetFog) meni stav pruchodu; kazde
     //    kresleni a kazdy Clear vidi presne ten, ktery byl nastaven pred nim.
     //  - Kazdy DrawMesh s platnou instanci se vykresli prave jednou, s
     //    transformaci world * localTransform, s odstinem sve instance a s
@@ -34,7 +34,7 @@ namespace GLibpp::Render {
     //    preskoci, zarizeni ji vubec nedostane. Kdyz vertex shader materialu
     //    vrcholy posouva, pocita se s obalkou zvetsenou o ten posun. Plati pro plnene i dratene
     //    modely; mesh bez obalky (prazdny, dynamicky) se neodrezava nikdy.
-    //    Cena: 8 rohu obalky na instanci (se zakrivenim 16) (nasobeni maticemi), zadna alokace.
+    //    Cena: 8 rohu obalky na instanci (s posunem 16) (nasobeni maticemi), zadna alokace.
     //    DrawMesh bez meshe (MESH_HANDLE_INVALID) se tise preskoci
     //    (prvni snimky kresli vychozi stav hry).
     //  - Slucovani do davek: souvisly usek DrawMesh commandu se STEJNYM meshem
@@ -256,37 +256,30 @@ namespace GLibpp::Render {
             }
 
             // Je objekt cely mimo pohled? Pripravi se jednou na usek se stejnym
-            // materialem. Vertex shader, ktery vrcholy posouva, tu MUSI mit
-            // sve pravidlo; bez nej se neodrezava nic.
+            // materialem. Kam vertex shader vrcholy posouva, rika jeho sweep; bez
+            // nej se neodrezava nic.
             struct Culling {
-                enum class Rule { Plain, Curved, Never };
-                Mtx4 view;             // jen pro Curved
+                enum class Rule { Plain, Moved, Never };
                 Mtx4 viewProjection;
-                Geometry::EarthCurvature earth;
                 Rule rule;
+                const Assets::VertexProgram& shader;
+                Mtx4 view;                    // jen pro Moved
+                Assets::VertexBlock block;
 
-                Culling(const Ctx& ctx, Assets::VertexShaderId shader)
-                    : viewProjection(ctx.getViewProjection()), rule(ruleOf(ctx, shader))
+                Culling(const Ctx& ctx, const Assets::VertexProgram& shader)
+                    : viewProjection(ctx.getViewProjection())
+                    , rule(!shader.moves ? Rule::Plain : shader.sweep ? Rule::Moved : Rule::Never), shader(shader)
                 {
-                    if (rule != Rule::Curved) return;
+                    if (rule != Rule::Moved) return;
                     view = ctx.getModelView(Mtx4::Identity());
-                    earth = ctx.earthCurvature();
-                }
-
-                static Rule ruleOf(const Ctx& ctx, Assets::VertexShaderId shader) noexcept
-                {
-                    switch (shader) {
-                    case Assets::VertexShaderId::Transform:      return Rule::Plain;
-                    case Assets::VertexShaderId::EarthCurvature: return ctx.earthBend == 0.0f ? Rule::Plain : Rule::Curved;
-                    default:                                     return Rule::Never;
-                    }
+                    block = ctx.vertexBlock(shader);
                 }
 
                 bool outside(const Mtx4& model, const Geometry::MeshBounds& bounds) const
                 {
                     if (rule == Rule::Plain) [[likely]] return Geometry::boundsOutsideClip(viewProjection * model, bounds);
                     if (rule == Rule::Never) return false;
-                    return Geometry::boundsOutsideClip(viewProjection * model, view * model, bounds, earth);
+                    return Geometry::boundsOutsideClip(viewProjection * model, view * model, bounds, sweep());
                 }
 
                 // totez pro obalku uz ve svetovych souradnicich
@@ -294,7 +287,13 @@ namespace GLibpp::Render {
                 {
                     if (rule == Rule::Plain) [[likely]] return Geometry::boundsOutsideClip(viewProjection, bounds);
                     if (rule == Rule::Never) return false;
-                    return Geometry::boundsOutsideClip(viewProjection, view, bounds, earth);
+                    return Geometry::boundsOutsideClip(viewProjection, view, bounds, sweep());
+                }
+
+            private:
+                auto sweep() const noexcept
+                {
+                    return [this](const Vec4* corners) noexcept { return shader.sweep(corners, block); };
                 }
             };
 
@@ -312,7 +311,7 @@ namespace GLibpp::Render {
                 const Geometry::MeshBounds& bounds = resources.meshBounds(head.mesh);
                 const Assets::Material& material = resources.materialGet(head.material);
                 bindMaterial(material);
-                const Culling culling(ctx, material.vertexShader);
+                const Culling culling(ctx, *material.vertexShader);
 
                 // Davkuje se jen tam, kde je poradi uvnitr davky nepodstatne: vyplnene
                 // trojuhelniky s bindnutou hloubkou (o viditelnosti rozhoduje depth
@@ -355,13 +354,15 @@ namespace GLibpp::Render {
             // materialu overila registrace sady.
             void submitStaticSet(const Assets::StaticSet& set)
             {
-                // V bunce mohou byt objekty s ruznymi vertex shadery. Zvetsena
-                // obalka zakriveni obsahuje i tu puvodni, takze staci jedna; dalsi
-                // vertex shader, ktery posouva, ji bude muset zvetsit taky.
-                const Culling cells(ctx, Assets::VertexShaderId::EarthCurvature);
-                bool visible[Assets::StaticSet::kMaxCells];
-                for (size_t c = 0; c < set.cells.size(); ++c)
-                    visible[c] = !cells.outsideWorld(set.cells[c]);
+                // V bunce mohou byt objekty s ruznymi vertex shadery: je videt,
+                // kdyz ji do zaberu dostane aspon jeden z nich.
+                bool visible[Assets::StaticSet::kMaxCells] = {};
+                for (const Assets::VertexProgram* shader : set.vertexShaders)
+                {
+                    const Culling cells(ctx, *shader);
+                    for (size_t c = 0; c < set.cells.size(); ++c)
+                        visible[c] = visible[c] || !cells.outsideWorld(set.cells[c]);
+                }
 
                 const bool ownArena = state.staticArenaCapacity > batchArenaCapacity;
                 MeshDrawItem* const arena = ownArena ? state.staticArena.get() : batchArena;
@@ -377,7 +378,7 @@ namespace GLibpp::Render {
                     const Geometry::MeshBounds& bounds = resources.meshBounds(run.mesh);
                     const Assets::Material& material = resources.materialGet(run.material);
                     bindMaterial(material);
-                    const Culling culling(ctx, material.vertexShader);
+                    const Culling culling(ctx, *material.vertexShader);
                     // kdy se nesmi davkovat: viz submitMeshRun
                     const bool single = material.wireframe || ctx.depthbufferHandle == TARGET_INVALID || arenaCapacity == 0;
 
@@ -575,9 +576,9 @@ namespace GLibpp::Render {
                 r.ctx.lightAmbient = a >= 0.0f ? (a <= 1.0f ? a : 1.0f) : 0.0f;   // orez 0..1, NaN -> 0
             }
 
-            static void execSetEarthCurvature(DrawListReplay& r, const Cmd& c)
+            static void execSetVertexParams(DrawListReplay& r, const Cmd& c)
             {
-                r.ctx.earthBend = c.earth.bend;
+                r.ctx.setVertexParams(c.vertexParams.shader, c.vertexParams.data);
             }
 
             static void execSetFog(DrawListReplay& r, const Cmd& c)
@@ -586,6 +587,7 @@ namespace GLibpp::Render {
                 r.ctx.fogDensity = c.fog.density;
                 r.ctx.fogBase = c.fog.base;
                 r.ctx.fogFalloff = c.fog.falloff;
+                r.ctx.fogGroundBend = c.fog.groundBend;
             }
 
             static void execDrawStatic(DrawListReplay& r, const Cmd& c)
@@ -612,7 +614,7 @@ namespace GLibpp::Render {
                 &DrawListReplay::execCopyDepthGray,
                 &DrawListReplay::execSetLight,
                 &DrawListReplay::execDrawStatic,
-                &DrawListReplay::execSetEarthCurvature,
+                &DrawListReplay::execSetVertexParams,
                 &DrawListReplay::execSetFog,
             };
             static_assert(std::size(kDispatch) == static_cast<size_t>(Cmd::Kind::Count),

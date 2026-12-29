@@ -138,19 +138,18 @@ namespace {
         ctx = context();
         ctx.fogDensity = 0.05f; ctx.fogFalloff = 4.0f;
         constexpr double kBend = 0.005;
-        ctx.earthBend = float(kBend);
+        ctx.fogGroundBend = float(kBend);
         const Ray r = rayOf(160, 150, 0, 0, W, H);
         const double length1 = std::sqrt(r.x * r.x + r.y * r.y + 1.0);
         const double flat2 = length1 * length1 - r.worldY * r.worldY;
         const double q = r.worldY * r.worldY - 4.0 * kBend * flat2 * kEyeHeight;   // 5 + t Y + bend t^2 flat2 = 0
         const double depth = (-r.worldY - std::sqrt(q)) / (2.0 * kBend * flat2);
-        ctx.vertexShader = Assets::VertexShaderId::EarthCurvature;
         const double onSurface = Render::fogAmount(ctx.fog(), 160, 150, float(1.0 / depth));
         check(q > 0.0 && std::fabs(onSurface - integrated(0.05, 0.0, 4.0, depth * length1, depth * r.worldY, kBend * depth * depth * flat2)) < 0.01,
-            "mlha podle vysky: se zakrivenim se vyska meri od povrchu Zeme");
-        ctx.vertexShader = Assets::VertexShaderId::Transform;
+            "mlha podle vysky: se zakrivenou zemi se vyska meri od jejiho povrchu");
+        ctx.fogGroundBend = 0.0f;
         check(std::fabs(Render::fogAmount(ctx.fog(), 160, 150, float(1.0 / depth))
-            - integrated(0.05, 0.0, 4.0, depth * length1, depth * r.worldY)) < 2e-3, "mlha podle vysky: material bez zakriveni meri od roviny");
+            - integrated(0.05, 0.0, 4.0, depth * length1, depth * r.worldY)) < 2e-3, "mlha podle vysky: bez poklesu zeme se meri od roviny");
 
         ctx.setProjection(Mtx4::Identity());
         check(ctx.fog().density == 0.0f, "mlha: s neperspektivni projekci se nekresli");
@@ -247,9 +246,9 @@ namespace {
         list.setFog(kFog, 0.25f);
         const auto plain = last();
         check(plain.density == 0.25f && plain.falloff == 0.0f && plain.color.toRGBA() == kFog.toRGBA(), "setFog: hustota a barva, bez vysky");
-        list.setHeightFog(kFog, 0.25f, -3.0f, 8.0f);
+        list.setHeightFog(kFog, 0.25f, -3.0f, 8.0f, 0.125f);
         const auto height = last();
-        check(height.density == 0.25f && height.base == -3.0f && height.falloff == 8.0f, "setHeightFog: hustota, zakladna a pokles s vyskou");
+        check(height.density == 0.25f && height.base == -3.0f && height.falloff == 8.0f && height.groundBend == 0.125f, "setHeightFog: hustota, zakladna, pokles s vyskou a pokles zeme");
 
         bool off = true;
         for (const float bad : { nan, inf, -inf, -1.0f, 0.0f }) {
@@ -257,7 +256,10 @@ namespace {
             list.setHeightFog(kFog, bad, 0.0f, 1.0f); off = off && last().density == 0.0f;
             list.setHeightFog(kFog, 1.0f, 0.0f, bad); off = off && last().density == 0.0f;
         }
-        for (const float bad : { nan, inf }) { list.setHeightFog(kFog, 1.0f, bad, 1.0f); off = off && last().density == 0.0f; }
+        for (const float bad : { nan, inf }) {
+            list.setHeightFog(kFog, 1.0f, bad, 1.0f); off = off && last().density == 0.0f;
+            list.setHeightFog(kFog, 1.0f, 0.0f, 1.0f, bad); off = off && last().density == 0.0f;
+        }
         check(off, "mlha: neplatny parametr = bez mlhy");
     }
 

@@ -1,6 +1,9 @@
 ﻿#pragma once
 
 #include "FragmentShaderId.h"
+#include "VertexProgram.h"
+
+#include <string>
 
 namespace GLibpp::Render {
 
@@ -16,13 +19,15 @@ namespace GLibpp::Render {
     // trojuhelnik jako v ShaderLambert::setup, bez derivaci a geometry shaderu.
 
     // u: 0 viewport -> target (meritko xy, posun zw), 1 smer ke svetlu + ambient,
-    // 2 smer nahoru ve view + zakriveni Zeme (bend), 3 smer nahoru v clip space,
+    // 2 invFalloff, cameraLevel, cameraExp, groundBend, 3 rise0, riseDX, riseDY,
     // 4 x = shader, y = drateny model, w = mesh ma normaly,
     // 5 xy = 1 / rozmer viewportu, z = je textura,
     // 6 ladici odstin 0..255, 7 barva mlhy 0..255 + hustota,
     // 8 paprsek pixelu (rayX0, rayDX, rayY0, rayDY),
-    // 9 invFalloff, cameraLevel, cameraExp, earthBend, 10 rise0, riseDX, riseDY.
-    inline constexpr int kMeshUniformCountGL = 11;
+    // 9 az 11 Block vertex shaderu (Assets::VertexBlock).
+    inline constexpr int kVertexBlockRowGL = 9;
+    inline constexpr int kMeshUniformCountGL = 12;
+    static_assert(sizeof(Assets::VertexBlock) == (kMeshUniformCountGL - kVertexBlockRowGL) * 4 * sizeof(float));
 
     // cisla shaderu v kMeshCommonGL
     static_assert(int(Assets::FragmentShaderId::Solid) == 0 && int(Assets::FragmentShaderId::Lambert) == 1
@@ -33,7 +38,7 @@ namespace GLibpp::Render {
 
     // zacatek vsech shaderu meshe
     inline constexpr const char* kMeshCommonGL = R"glsl(#version 460 core
-layout(location = 0) uniform vec4 u[11];
+layout(location = 0) uniform vec4 u[12];
 
 const int kLambert = 1, kUvDebug = 2, kTextured = 3, kBilinear = 4, kAniso = 5, kTexturedLit = 6, kSmooth = 7;
 int shaderId() { return int(u[4].x); }
@@ -53,23 +58,29 @@ struct Vertex { vec4 clip; vec3 view; };
 
 vec4 transform(vec4 m[4], vec4 p) { return vec4(dot(m[0], p), dot(m[1], p), dot(m[2], p), dot(m[3], p)); }
 
-// VertexTransform + VertexEarthCurvature (bend 0 = beze zmeny)
-Vertex vertexAt(uint instance, uint corner)
+// pro vertex shader materialu (Assets/VertexShader.h); ten nasleduje
+vec4 block(int i) { return u[9 + i]; }
+
+Vertex transformed(vec4 p, uint instance)
 {
-    vec4 p = positions[indices[corner]];
     Vertex v;
     v.clip = transform(instances[instance].mvp, p);
     vec4 view = transform(instances[instance].modelView, p);
     v.view = view.w != 1.0 ? view.xyz / view.w : view.xyz;
-    if (u[2].w != 0.0) {
-        float height = dot(v.view, u[2].xyz);
-        float drop = u[2].w * (dot(v.view, v.view) - height * height);
-        v.view -= u[2].xyz * drop;
-        v.clip -= u[3] * drop;
-    }
     return v;
 }
 )glsl";
+
+    // za vertex shaderem materialu (Vertex vertexPosition(vec4 p, uint instance))
+    inline constexpr const char* kMeshVertexAtGL = R"glsl(
+Vertex vertexAt(uint instance, uint corner) { return vertexPosition(positions[indices[corner]], instance); }
+)glsl";
+
+    // spolecny zacatek vertex shaderu meshe a pocitani trojuhelniku; shader musi mit kGlsl
+    inline std::string meshGeometrySourceGL(const Assets::VertexProgram& shader)
+    {
+        return std::string(kMeshCommonGL) + kMeshGeometryGL + shader.glsl + kMeshVertexAtGL;
+    }
 
     inline constexpr const char* kMeshVertexShaderGL = R"glsl(
 layout(std430, binding = 2) readonly buffer Uvs { vec2 uvs[]; };
@@ -187,13 +198,13 @@ float fogAmount()
     float w = 1.0 / gl_FragCoord.w;
     float ray2 = 1.0 + dot(ray, ray);
     float thickness = u[7].w * w * sqrt(ray2);
-    if (u[9].x > 0.0) {
-        float rise = w * (u[10].x + dot(p, u[10].yz));
-        rise += u[9].w * (w * w * ray2 - rise * rise);
-        float pointLevel = fogLevel(u[9].y + rise * u[9].x);
-        float stepLevel = pointLevel - fogLevel(u[9].y);
+    if (u[2].x > 0.0) {
+        float rise = w * (u[3].x + dot(p, u[3].yz));
+        rise += u[2].w * (w * w * ray2 - rise * rise);
+        float pointLevel = fogLevel(u[2].y + rise * u[2].x);
+        float stepLevel = pointLevel - fogLevel(u[2].y);
         float pointExp = exp(-pointLevel);
-        thickness *= abs(stepLevel) < 0.02 ? 0.5 * (u[9].z + pointExp) : (u[9].z - pointExp) / stepLevel;
+        thickness *= abs(stepLevel) < 0.02 ? 0.5 * (u[2].z + pointExp) : (u[2].z - pointExp) / stepLevel;
     }
     float amount = 1.0 - exp(-thickness);
     return amount > 0.0 ? amount : 0.0;   // NaN = bez mlhy, jako Fog.h

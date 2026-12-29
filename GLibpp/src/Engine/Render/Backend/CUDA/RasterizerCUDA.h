@@ -4,12 +4,13 @@
 // Tento header je cl-friendly: zadna kernel syntaxe, zadne windows.h,
 // jen POD parametry a deklarace launcheru. Definice ziji v RasterizerCUDA.cu.
 
-#include "EarthCurvature.h"
 #include "Fog.h"
 
 #include <cuda_runtime_api.h>
 #include <cstdint>
 #include <cstddef>
+
+namespace GLibpp::Assets { struct VertexProgram; }
 
 namespace GLibpp::Render {
 
@@ -53,8 +54,8 @@ namespace GLibpp::Render {
         uint32_t tint;            // ladici odstin (ShaderUniforms::tint)
         float ambient;            // ambientni podlaha (ShaderUniforms::ambient)
 
-        // zakriveni Zeme (vertex shader EarthCurvature), jinak nevyuzite
-        Geometry::EarthCurvature earth;
+        // konstanty vertex shaderu (Assets::VertexBlock)
+        float vertexBlock[12];
 
         // normaly meshe, 3 floaty na vrchol; nullptr = mesh je nema nebo je
         // fragment shader necte
@@ -82,6 +83,28 @@ namespace GLibpp::Render {
     {
         return size_t(3) * (largeListPrimaryCap(triCount) + size_t(triCount));
     }
+
+    // Vrcholova faze davky: tabulka, viewport a scratch (vyznam poli viz
+    // DrawBatchParamsCUDA).
+    struct VertexParamsCUDA {
+        const DrawEntryCUDA* entries = nullptr;
+        uint32_t entryCount = 0;
+        uint32_t totalVertices = 0;
+        int32_t vpX = 0, vpY = 0;
+        uint32_t vpW = 0, vpH = 0;
+        float* scrPos = nullptr;
+        float* viewPos = nullptr;
+        float* invW = nullptr;
+        float* clipPos = nullptr;
+        float* viewNormal = nullptr;   // nullptr = davka bez normal
+        uint8_t* outcode = nullptr;
+    };
+
+    // Spusteni kernelu jednoho vertex shaderu. Kernel shaderu klienta preklada
+    // klient a prihlasi ho jeste pred main (VertexKernelCUDA.h).
+    using VertexKernelFnCUDA = void (*)(cudaStream_t, const VertexParamsCUDA&);
+    void cudaVertexKernelAdd(const Assets::VertexProgram& shader, VertexKernelFnCUDA launch);
+    VertexKernelFnCUDA cudaVertexKernel(const Assets::VertexProgram& shader) noexcept;   // nullptr = neprihlaseny
 
     // Parametry jedne davky vykresleni: radky tabulky a to, co maji vsechny
     // spolecne (cil, viewport, shader, druh vyplne). Hodnotou nebo device
@@ -119,7 +142,7 @@ namespace GLibpp::Render {
         uint32_t* largeItems = nullptr;
 
         uint8_t shaderId = 0;               // FragmentShaderId, spolecny cele davce
-        uint8_t vertexShaderId = 0;         // VertexShaderId, taky
+        VertexKernelFnCUDA vertexKernel = nullptr;   // vertex shader, taky; nullptr = davka se nekresli
         Fog fog;                            // mlha, taky; density 0 = kernely bez ni
 
         // obrys misto vyplne (shade v centroidu + 3x Bresenham, bez hloubky)

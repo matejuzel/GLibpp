@@ -1,11 +1,13 @@
 ﻿#pragma once
 
 #include "GLApi.h"
+#include "VertexProgram.h"
 
 #include <cstdint>
 #include <initializer_list>
 #include <stdexcept>
 #include <string>
+#include <vector>
 
 namespace GLibpp::Render {
 
@@ -49,5 +51,37 @@ namespace GLibpp::Render {
         api.DeleteProgram(program);
         throw std::runtime_error(std::string("OpenGL: shader '") + name + "' ovladac neprijal, " + log);
     }
+
+    // Programy, ktere se lisi jen vertex shaderem materialu. Je jich par, hleda
+    // se prochazenim. Programy vlastni.
+    class VertexProgramsGL
+    {
+        struct Entry { const Assets::VertexProgram* shader; uint32_t program; };
+        const GLApi& api;
+        std::vector<Entry> entries;
+
+    public:
+
+        explicit VertexProgramsGL(const GLApi& api) noexcept : api(api) {}
+        ~VertexProgramsGL() { for (const Entry& e : entries) api.DeleteProgram(e.program); }
+        VertexProgramsGL(const VertexProgramsGL&) = delete;
+        VertexProgramsGL& operator=(const VertexProgramsGL&) = delete;
+
+        // 0 = nepripraveny
+        uint32_t find(const Assets::VertexProgram& shader) const noexcept
+        {
+            for (const Entry& e : entries) if (e.shader == &shader) return e.program;
+            return 0;
+        }
+
+        // build() vrati novy program nebo hodi; pak se nezmeni nic
+        template <typename Build>
+        void add(const Assets::VertexProgram& shader, Build&& build)
+        {
+            if (find(shader) != 0) return;
+            entries.reserve(entries.size() + 1);
+            entries.push_back({ &shader, build() });
+        }
+    };
 
 }

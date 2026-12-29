@@ -2,12 +2,17 @@
 
 #include "VertexShader.h"
 
-namespace GLibpp::Render {
+namespace GLibpp::Assets {
 
     // Vychozi vertex shader: vrchol jen projde maticemi.
     struct VertexTransform {
 
-        static GLIB_HD VertexPosition position(const VertexInput& in, const VertexUniforms& uni) noexcept
+        struct Params {};
+        struct Block {};
+
+        static Block prepare(const Params&, const Mtx4&, const Mtx4&) noexcept { return {}; }
+
+        static GLIB_HD VertexPosition position(const VertexInput& in, const VertexUniforms& uni, const Block&) noexcept
         {
             const float* p = uni.mvp;
             const float* m = uni.mv;
@@ -25,10 +30,8 @@ namespace GLibpp::Render {
             return out;
         }
 
-        static GLIB_HD VertexNormal normal(const VertexNormal& in, const VertexUniforms& uni) noexcept
-        {
-            return transformNormal(uni.mv, in);
-        }
+        static constexpr const char* kName = "jen matice";
+        static constexpr const char* kGlsl = "Vertex vertexPosition(vec4 p, uint instance) { return transformed(p, instance); }\n";
     };
 
 }

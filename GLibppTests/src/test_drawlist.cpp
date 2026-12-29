@@ -15,6 +15,7 @@
 // ktery obraz, a zapisuje zmeny rozmeru a kopie. Ze se pri tom opravdu
 // zkopiruji spravne pixely, hlida test_device.cpp na skutecnem zarizeni.
 
+#include "VertexEarthCurvature.h"
 #include "TestRunner.h"
 
 #include <cstdint>
@@ -111,9 +112,9 @@ namespace {
             float light[3] = { 0.0f, 0.0f, 0.0f };   // smer ke svetlu ve svete
             uint32_t textureTint = 0xFFFFFFFFu;
             float ambient = Render::kDefaultAmbient;
-            float earthBend = 0.0f;
-            float fog[4] = { 0.0f, 0.0f, 0.0f, 0.0f };   // cervena, hustota, zakladna, falloff
-            Assets::VertexShaderId vertexShader = Assets::VertexShaderId::Transform;
+            float bend = 0.0f;           // co dostane VertexEarthCurvature
+            float fog[5] = { 0.0f, 0.0f, 0.0f, 0.0f, 0.0f };   // cervena, hustota, zakladna, falloff, pokles zeme
+            const Assets::VertexProgram* vertexShader = &Assets::kVertexProgram<Assets::VertexTransform>;
         };
 
         struct Call {
@@ -218,8 +219,8 @@ namespace {
             s.light[0] = ctx.lightX; s.light[1] = ctx.lightY; s.light[2] = ctx.lightZ;
             s.textureTint = ctx.textureTint;
             s.ambient = ctx.lightAmbient;
-            s.earthBend = ctx.earthBend;
-            s.fog[0] = ctx.fogColor.r; s.fog[1] = ctx.fogDensity; s.fog[2] = ctx.fogBase; s.fog[3] = ctx.fogFalloff;
+            s.bend = ctx.vertexBlock(Assets::kVertexProgram<VertexEarthCurvature>).data[0];
+            s.fog[0] = ctx.fogColor.r; s.fog[1] = ctx.fogDensity; s.fog[2] = ctx.fogBase; s.fog[3] = ctx.fogFalloff; s.fog[4] = ctx.fogGroundBend;
             s.vertexShader = ctx.vertexShader;
             return s;
         }
@@ -272,8 +273,8 @@ namespace {
             && sameMtx(a.viewProjection, b.viewProjection)
             && sameColor(a.clearColor, b.clearColor)
             && a.light[0] == b.light[0] && a.light[1] == b.light[1] && a.light[2] == b.light[2]
-            && a.earthBend == b.earthBend
-            && std::equal(a.fog, a.fog + 4, b.fog);
+            && a.bend == b.bend
+            && std::equal(a.fog, a.fog + 5, b.fog);
     }
 
     // co kresleni meshe dostane z materialu sve instance; osy a clear material
@@ -365,7 +366,7 @@ namespace {
             res.textureSetDebugTint(texStatic, kStaticTint);
 
             const Assets::MaterialHandle solid = res.materialRegister({ .shader = FragmentShaderId::Solid,
-                .vertexShader = Assets::VertexShaderId::EarthCurvature });
+                .vertexShader = &Assets::kVertexProgram<VertexEarthCurvature> });
             const Assets::MaterialHandle textured = res.materialRegister({ FragmentShaderId::TexturedLit, texStatic });
             const Assets::MaterialHandle texturedCopy = res.materialRegister({ FragmentShaderId::TexturedLit, texStatic });
             const Assets::MaterialHandle wireUv = res.materialRegister({ FragmentShaderId::UvDebug, texSame, true });
@@ -534,18 +535,18 @@ namespace {
         void setFramebuffer(TargetHandle t) { ++segment; list.setFramebuffer(t); state.framebuffer = t; }
         void setDepthbuffer(TargetHandle t) { ++segment; list.setDepthbuffer(t); state.depthbuffer = t; }
         void setDebugTint(bool enabled) { ++segment; list.setDebugTint(enabled); debugTint = enabled; }
-        void setEarthCurvature(float radius)
+        void setBend(float bend)
         {
-            ++segment; list.setEarthCurvature(radius, 0.0f);
-            state.earthBend = radius > 0.0f ? 0.5f / radius : 0.0f;
+            ++segment; list.setVertexParams<VertexEarthCurvature>({ bend });
+            state.bend = bend;
         }
         void setFog(uint32_t k)
         {
             ++segment;
             const Color color(uint8_t(10 * k), 0, 0);
             const float height = k == 2 ? 3.0f : 0.0f;
-            if (height > 0.0f) list.setHeightFog(color, float(k), 7.0f, height); else list.setFog(color, float(k));
-            state.fog[0] = 10.0f * k; state.fog[1] = float(k); state.fog[2] = height > 0.0f ? 7.0f : 0.0f; state.fog[3] = height;
+            if (height > 0.0f) list.setHeightFog(color, float(k), 7.0f, height, 0.5f); else list.setFog(color, float(k));
+            state.fog[0] = 10.0f * k; state.fog[1] = float(k); state.fog[2] = height > 0.0f ? 7.0f : 0.0f; state.fog[3] = height; state.fog[4] = height > 0.0f ? 0.5f : 0.0f;
         }
         void setLight(float x, float y, float z)
         {
@@ -1483,7 +1484,7 @@ namespace {
                 else if (roll < 80) s.setDebugTint(rng.next(2) != 0);
                 else if (roll < 81) s.setLight(float(rng.next(5)) - 2.0f, float(rng.next(5)), float(rng.next(5)) - 2.0f);
                 else if (roll < 82) s.setFog(rng.next(3));
-                else if (roll < 83) s.setEarthCurvature(float(rng.next(3)) * 500.0f);
+                else if (roll < 83) s.setBend(float(rng.next(3)) * 0.5f);
                 else if (roll < 85) s.axis(k);
                 else if (roll < 90) s.clear(Color(static_cast<uint8_t>(rng.next(255)), 0, 0));
                 else if (roll < 93) s.setView(worldOf(static_cast<int>(rng.next(50))));

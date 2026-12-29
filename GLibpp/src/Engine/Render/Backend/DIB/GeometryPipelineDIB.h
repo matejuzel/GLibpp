@@ -8,16 +8,15 @@
 #include "Mtx4.h"
 #include "RasterizerDIB.h"
 #include "Vec4.h"
-#include "VertexEarthCurvature.h"
-#include "VertexShaderId.h"
-#include "VertexTransform.h"
+#include "VertexNormal.h"
+#include "VertexProgram.h"
 #include "Viewport.h"
 
+#include <algorithm>
 #include <cassert>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
-#include <iterator>
 #include <vector>
 
 namespace GLibpp::Render {
@@ -69,22 +68,19 @@ namespace GLibpp::Render {
             const ViewportTransform viewport{ ctx.getViewport() };
 
             const Mtx4 mv = ctx.getModelView(transform);
-            const Geometry::EarthCurvature earth = ctx.earthCurvature();
-            const VertexUniforms vertexUniforms{ mvp.getRawData(), mv.getRawData(), &earth };
+            const VertexStage vertex{ *ctx.vertexShader, { mvp.getRawData(), mv.getRawData() }, ctx.vertexBlock(*ctx.vertexShader) };
 
-            // vertex shader: taky jeden fetch na kresleni, ve smycce je inlinovany
-            const VertexStage& stage = vertexStage(ctx.vertexShader);
             reserveVertices(mesh.vertexCount);
-            (this->*stage.transform)(mesh, vertexUniforms, viewport);
+            transformVertices(mesh, vertex, viewport);
             const bool smooth = mesh.normals && Assets::usesVertexNormals(ctx.fragmentShader);
-            if (smooth) (this->*stage.normals)(mesh, vertexUniforms);
+            if (smooth) transformNormals(mesh, mv);
 
             // Vyber fragment shaderu: JEDEN fetch z LUT na cely draw (stinovani
             // je v Backend/Common/Shaders - viz ShaderLambert); shade() uvnitr
             // rasterizacni smycky uz je inlinovany, zadny per-pixel dispatch
             const ShaderUniforms uniforms = makeUniforms(ctx, texture);
             const Output out{ color, depth, RasterizerDIB::fragmentFunction(ctx.fragmentShader, fogEnabled(uniforms.fog)),
-                              uniforms, stage.position, vertexUniforms,
+                              uniforms, vertex,
                               smooth ? viewNormalBuffer.data() : nullptr };
 
             return drawTriangles(mesh, viewport, tint, wiredFlag, out);
@@ -171,32 +167,17 @@ namespace GLibpp::Render {
             }
         };
 
-        // Vertex shader rozlozeny na smycky, ktere ho obsahuji (tabulka vertexStage).
-        using PositionFn = VertexPosition (*)(const VertexInput&, const VertexUniforms&) noexcept;
+        // vertex shader jednoho kresleni s jeho konstantami
         struct VertexStage {
-            void (GeometryPipelineDIB::*transform)(const MeshView&, const VertexUniforms&, const ViewportTransform&) noexcept;
-            void (GeometryPipelineDIB::*normals)(const MeshView&, const VertexUniforms&) noexcept;
-            PositionFn position;   // jeden vrchol znovu (orezavani)
+            const Assets::VertexProgram& shader;
+            Assets::VertexUniforms uniforms;
+            Assets::VertexBlock block;
+
+            void positions(const Vec4* in, size_t count, Assets::VertexPosition* out) const noexcept
+            {
+                shader.positions(in, count, uniforms, block, out);
+            }
         };
-
-        template <VertexShader Shader>
-        static constexpr VertexStage stageOf() noexcept
-        {
-            return { &GeometryPipelineDIB::transformVertices<Shader>, &GeometryPipelineDIB::transformNormals<Shader>, &Shader::position };
-        }
-
-        // Index = VertexShaderId, poradi radku = poradi vyctu. Id overila
-        // registrace materialu.
-        static const VertexStage& vertexStage(Assets::VertexShaderId id) noexcept
-        {
-            static constexpr VertexStage kStages[] = {
-                stageOf<VertexTransform>(),
-                stageOf<VertexEarthCurvature>(),
-            };
-            static_assert(std::size(kStages) == static_cast<size_t>(Assets::VertexShaderId::Count),
-                "tabulka musi pokryvat vsechny vertex shadery");
-            return kStages[static_cast<size_t>(id)];
-        }
 
         // kam a cim se kresli - stejne pro vsechny trojuhelniky jednoho kresleni
         struct Output {
@@ -204,8 +185,7 @@ namespace GLibpp::Render {
             DeviceTargetDIB* depth;
             RasterizerDIB::RasterizeFn rasterize;
             ShaderUniforms uniforms;
-            PositionFn position;
-            VertexUniforms vertexUniforms;
+            const VertexStage& vertex;
             const float* viewNormals;   // 3 floaty na vrchol; nullptr = shader je nechce nebo mesh nema
         };
 
@@ -232,9 +212,9 @@ namespace GLibpp::Render {
         }
 
         // Vrcholova faze: naplni pracovni pole pro vsechny vrcholy meshe
-        // (musi byt pripravena, reserveVertices).
-        template <VertexShader Shader>
-        void transformVertices(const MeshView& mesh, const VertexUniforms& uniforms,
+        // (musi byt pripravena, reserveVertices). Shader se vola po usecich:
+        // jeden neprimy skok na usek, ne na vrchol, a vysledky zustanou v cache.
+        void transformVertices(const MeshView& mesh, const VertexStage& vertex,
                                const ViewportTransform& viewport) noexcept
         {
             // ukazatele misto vector[]: v Debugu je kazde [] volani s kontrolou
@@ -243,10 +223,14 @@ namespace GLibpp::Render {
             float* invW = invWBuffer.data();
             uint32_t* outcodes = outcodeBuffer.data();
 
+            constexpr size_t kChunk = 256;
+            Assets::VertexPosition chunk[kChunk];
+
             for (size_t vi = 0; vi < mesh.vertexCount; ++vi)
             {
-                const Vec4& vertex = mesh.positions[vi];
-                const VertexPosition out = Shader::position({ vertex.x, vertex.y, vertex.z, vertex.w }, uniforms);
+                if (vi % kChunk == 0)
+                    vertex.positions(mesh.positions + vi, (std::min)(kChunk, mesh.vertexCount - vi), chunk);
+                const Assets::VertexPosition& out = chunk[vi % kChunk];
                 Vec4 v(out.clipX, out.clipY, out.clipZ, out.clipW);
 
                 // Poloha vrcholu vuci frustumu jako outcode (vlastni pole: drive se
@@ -287,14 +271,14 @@ namespace GLibpp::Render {
         }
 
         // Normaly vrcholu do view space; jen kdyz je mesh ma a shader je cte.
-        template <VertexShader Shader>
-        void transformNormals(const MeshView& mesh, const VertexUniforms& uniforms) noexcept
+        void transformNormals(const MeshView& mesh, const Mtx4& modelView) noexcept
         {
+            const float* matrix = modelView.getRawData();
             const float* in = mesh.normals;
             float* out = viewNormalBuffer.data();
             for (size_t vi = 0; vi < mesh.vertexCount; ++vi, in += 3, out += 3)
             {
-                const VertexNormal n = Shader::normal({ in[0], in[1], in[2] }, uniforms);
+                const VertexNormal n = transformNormal(matrix, { in[0], in[1], in[2] });
                 out[0] = n.x; out[1] = n.y; out[2] = n.z;
             }
         }
@@ -437,7 +421,8 @@ namespace GLibpp::Render {
                     // vzacny trojuhelnik, zatimco vlastni buffer pro cely mesh
                     // by stal megabajty - rychla cesta tak neplati ani bajt.
                     const Vec4& p = mesh.positions[idx[k]];
-                    const VertexPosition cp = out.position({ p.x, p.y, p.z, p.w }, out.vertexUniforms);
+                    Assets::VertexPosition cp;
+                    out.vertex.positions(&p, 1, &cp);
                     const float* n = out.viewNormals ? out.viewNormals + 3 * size_t(idx[k]) : nullptr;
                     clipIn[k] = ClipVertex{ cp.clipX, cp.clipY, cp.clipZ, cp.clipW,
                                             mesh.uvs[2 * idx[k]], mesh.uvs[2 * idx[k] + 1],

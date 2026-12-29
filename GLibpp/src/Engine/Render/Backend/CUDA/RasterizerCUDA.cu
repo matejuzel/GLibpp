@@ -29,13 +29,12 @@
 #include "ShaderTexturedAniso.h"
 #include "ShaderTexturedLit.h"
 #include "ShaderSmoothLambert.h"
-#include "VertexShaderId.h"
-#include "VertexTransform.h"
-#include "VertexEarthCurvature.h"
+#include "VertexKernelCUDA.h"
 
 #include <cuda_runtime.h>
 #include <device_launch_parameters.h>
 #include <iterator>
+#include <vector>
 #include <type_traits>
 
 namespace GLibpp::Render {
@@ -73,105 +72,7 @@ namespace GLibpp::Render {
             return __fmaf_rn(dady, dy, __fmaf_rn(dadx, dx, a0));
         }
 
-        // ---- 1) vertex transform (zrcadli krok 3 v GeometryPipelineDIB::transformVertices) ----
-
-        // Radek tabulky, do ktereho patri prvek `index` davky: posledni radek,
-        // jehoz zacatek (vertexBase nebo triBase) je <= index. Radky jsou
-        // serazene podle obou prefixu; radek s nulovym poctem se preskoci
-        // tim, ze ho nasledujici radek se stejnym zacatkem prebije.
-        template <bool ByVertex>
-        __device__ __forceinline__ uint32_t findEntry(const DrawEntryCUDA* __restrict__ entries,
-                                                      uint32_t count, uint32_t index)
-        {
-            uint32_t lo = 0, hi = count;   // hledame prvni radek se zacatkem > index
-            while (lo < hi) {
-                const uint32_t mid = (lo + hi) >> 1;
-                const uint32_t start = ByVertex ? entries[mid].vertexBase : entries[mid].triBase;
-                if (start <= index) lo = mid + 1; else hi = mid;
-            }
-            return lo - 1u;   // index < soucet, takze lo >= 1
-        }
-
-        struct VertexParams {
-            // tabulka vykresleni davky; vlakno = vrchol davky (prefix vertexBase)
-            const DrawEntryCUDA* __restrict__ entries;
-            uint32_t entryCount;
-            uint32_t totalVertices;
-            int32_t vpX, vpY;
-            uint32_t vpW, vpH;
-            float* scrPos;            // out: 3 floaty/vrchol (screen x, y, NDC z)
-            float* viewPos;           // out: 3 floaty/vrchol
-            float* invW;              // out: 1/w
-            float* clipPos;           // out: 4 floaty/vrchol (clip space, vstup clipperu)
-            float* viewNormal;        // out: 3 floaty/vrchol; nullptr = davka bez normal
-            uint8_t* outcode;         // out: poloha vuci frustumu (viz clipOutcode; 7 bitu)
-        };
-
-        // Vlakno = vrchol davky gv (index do scratche). Radek tabulky najde
-        // binarnim vyhledanim, mesh-lokalni vrchol je gv - vertexBase.
-        // Matice se ctou z tabulky v device pameti - vlakna tehoz radku ctou
-        // tytez floaty (broadcast z cache).
-        template <VertexShader Shader>
-        __global__ void kVertexTransform(VertexParams p)
-        {
-            const uint32_t gv = blockIdx.x * blockDim.x + threadIdx.x;   // index do scratche
-            if (gv >= p.totalVertices) return;
-
-            const DrawEntryCUDA& I = p.entries[findEntry<true>(p.entries, p.entryCount, gv)];
-            const uint32_t vi = gv - I.vertexBase;
-
-            const VertexUniforms uni{ I.mvp, I.mv, &I.earth };
-            const VertexPosition out = Shader::position(
-                VertexInput{ I.positions[4 * vi], I.positions[4 * vi + 1], I.positions[4 * vi + 2], I.positions[4 * vi + 3] }, uni);
-            float vx = out.clipX, vy = out.clipY, vz = out.clipZ;
-            const float vw = out.clipW;
-
-            // clip-space pozice si schovavame pro clipper (na rozdil od DIB,
-            // kde se pro vzacny orezavany trojuhelnik levne prepocita, tady
-            // by prepocet znamenal cist matice a pozice znovu v kazdem bloku)
-            p.clipPos[4 * gv] = vx;
-            p.clipPos[4 * gv + 1] = vy;
-            p.clipPos[4 * gv + 2] = vz;
-            p.clipPos[4 * gv + 3] = vw;
-
-            const uint32_t oc = clipOutcode(vx, vy, vz, vw);
-
-            // PROJEKTUJEME VZDY, kdyz to jde - ne jen pro vrcholy uvnitr
-            // frustumu. Orezavaci cesta si tyto souradnice cte pro PUVODNI
-            // vrcholy polygonu, takze jsou bitove shodne s tim, co pro tyz
-            // vrchol pouzije sousedni NEorezany trojuhelnik (jinak praskliny).
-            const bool projectable = clipProjectable(vz, vw);
-
-            p.invW[gv] = projectable ? 1.0f / vw : 0.0f;
-
-            if (projectable) {
-                const float inv = 1.0f / vw;
-                vx *= inv; vy *= inv; vz *= inv;
-                // viewport transform (Y flip) - stejny vzorec jako DIB
-                vx = (vx * 0.5f + 0.5f) * float(p.vpW) + float(p.vpX);
-                vy = (-vy * 0.5f + 0.5f) * float(p.vpH) + float(p.vpY);
-            }
-
-            p.outcode[gv] = uint8_t(oc);
-
-            p.scrPos[3 * gv] = vx;
-            p.scrPos[3 * gv + 1] = vy;
-            p.scrPos[3 * gv + 2] = vz;   // NDC z v [-1, 1] pro platne vrcholy
-
-            // view-space pozice pro vypocet ploche normaly
-            p.viewPos[3 * gv] = out.viewX;
-            p.viewPos[3 * gv + 1] = out.viewY;
-            p.viewPos[3 * gv + 2] = out.viewZ;
-
-            // normala vrcholu: jen radky, ktere ji maji (ostatni ji nectou)
-            if (p.viewNormal && I.normals) {
-                const VertexNormal n = Shader::normal(
-                    VertexNormal{ I.normals[3 * vi], I.normals[3 * vi + 1], I.normals[3 * vi + 2] }, uni);
-                p.viewNormal[3 * gv] = n.x;
-                p.viewNormal[3 * gv + 1] = n.y;
-                p.viewNormal[3 * gv + 2] = n.z;
-            }
-        }
+        // 1) vertex transform je v VertexKernelCUDA.h
 
         // ---- 2) spolecny setup trojuhelniku (prepass i shade) ----
 
@@ -1093,23 +994,6 @@ namespace GLibpp::Render {
 
         // ---- dispatch: LUT launcheru dle FragmentShaderId (zrcadlo kFragmentDispatch) ----
 
-        // vertex shader davky (zrcadlo GeometryPipelineDIB::vertexStage)
-        using VertexLaunchFn = void (*)(cudaStream_t, const VertexParams&);
-
-        template <VertexShader Shader>
-        void launchVertexT(cudaStream_t stream, const VertexParams& p)
-        {
-            constexpr int kBlock = 256;
-            kVertexTransform<Shader><<<uint32_t((p.totalVertices + kBlock - 1) / kBlock), kBlock, 0, stream>>>(p);
-        }
-
-        constexpr VertexLaunchFn kVertexDispatch[] = {
-            &launchVertexT<VertexTransform>,
-            &launchVertexT<VertexEarthCurvature>,
-        };
-        static_assert(std::size(kVertexDispatch) == size_t(Assets::VertexShaderId::Count),
-            "dispatch tabulka musi pokryvat vsechny vertex shadery");
-
         // Kazdy shader je v tabulkach dvakrat, bez mlhy a s ni; radek se pise jednou.
         template <bool kFog, FragmentShader Shader>
         using MaybeFogged = std::conditional_t<kFog, Fogged<Shader>, Shader>;
@@ -1164,6 +1048,32 @@ namespace GLibpp::Render {
 
     }
 
+    // ---- vertex shadery ----
+
+    namespace {
+        struct VertexKernelEntry { const Assets::VertexProgram* shader; VertexKernelFnCUDA launch; };
+
+        // uvnitr funkce: prihlasuje se uz pri inicializaci globalnich promennych
+        std::vector<VertexKernelEntry>& vertexKernels()
+        {
+            static std::vector<VertexKernelEntry> kernels;
+            return kernels;
+        }
+
+        const VertexKernelCUDA<Assets::VertexTransform> kTransformKernel;
+    }
+
+    void cudaVertexKernelAdd(const Assets::VertexProgram& shader, VertexKernelFnCUDA launch)
+    {
+        vertexKernels().push_back({ &shader, launch });
+    }
+
+    VertexKernelFnCUDA cudaVertexKernel(const Assets::VertexProgram& shader) noexcept
+    {
+        for (const VertexKernelEntry& k : vertexKernels()) if (k.shader == &shader) return k.launch;
+        return nullptr;
+    }
+
     // ---- host launchery (fasada) ----
 
     void cudaLaunchFill32(cudaStream_t stream, uint32_t* dst, size_t count, uint32_t pattern) noexcept
@@ -1178,11 +1088,11 @@ namespace GLibpp::Render {
     {
         if (!p.colorPixels || !p.entries || p.entryCount == 0 || p.totalVertices == 0 || p.totalTris == 0) return;
         if (p.shaderId >= uint8_t(Assets::FragmentShaderId::Count)) return;
-        if (p.vertexShaderId >= uint8_t(Assets::VertexShaderId::Count)) return;
+        if (!p.vertexKernel) return;
         if (p.vpW == 0 || p.vpH == 0) return;
 
         // 1) vertex transform: vlakno = vrchol davky
-        VertexParams vp{};
+        VertexParamsCUDA vp{};
         vp.entries = p.entries;
         vp.entryCount = p.entryCount;
         vp.totalVertices = p.totalVertices;
@@ -1190,7 +1100,7 @@ namespace GLibpp::Render {
         vp.scrPos = p.scrPos; vp.viewPos = p.viewPos; vp.invW = p.invW;
         vp.clipPos = p.clipPos; vp.outcode = p.outcode;
         vp.viewNormal = p.viewNormal;
-        kVertexDispatch[p.vertexShaderId](stream, vp);
+        p.vertexKernel(stream, vp);
 
         // statistika: jen kdyz ji volajici chce (outcody uz jsou spocitane)
         if (p.triDrawn)

@@ -222,7 +222,7 @@
     <ClInclude Include="src\Engine\Assets\FragmentShaderId.h">
       <Filter>Zdrojové soubory\Engine\Assets</Filter>
     </ClInclude>
-    <ClInclude Include="src\Engine\Assets\VertexShaderId.h">
+    <ClInclude Include="src\Engine\Assets\VertexProgram.h">
       <Filter>Zdrojové soubory\Engine\Assets</Filter>
     </ClInclude>
     <ClInclude Include="src\Engine\Render\FramePipeline.h">
@@ -237,14 +237,14 @@
     <ClInclude Include="src\Engine\Render\Backend\Common\Shaders\ShaderLambert.h">
       <Filter>Zdrojové soubory\Engine\Render\Backend\Common\Shaders</Filter>
     </ClInclude>
-    <ClInclude Include="src\Engine\Render\Backend\Common\Shaders\VertexEarthCurvature.h">
-      <Filter>Zdrojové soubory\Engine\Render\Backend\Common\Shaders</Filter>
+    <ClInclude Include="src\Engine\Render\Backend\Common\VertexNormal.h">
+      <Filter>Zdrojové soubory\Engine\Render\Backend\Common</Filter>
     </ClInclude>
-    <ClInclude Include="src\Engine\Render\Backend\Common\Shaders\VertexTransform.h">
-      <Filter>Zdrojové soubory\Engine\Render\Backend\Common\Shaders</Filter>
+    <ClInclude Include="src\Engine\Assets\VertexTransform.h">
+      <Filter>Zdrojové soubory\Engine\Assets</Filter>
     </ClInclude>
-    <ClInclude Include="src\Engine\Render\Backend\Common\Shaders\VertexShader.h">
-      <Filter>Zdrojové soubory\Engine\Render\Backend\Common\Shaders</Filter>
+    <ClInclude Include="src\Engine\Assets\VertexShader.h">
+      <Filter>Zdrojové soubory\Engine\Assets</Filter>
     </ClInclude>
     <ClInclude Include="src\Engine\Render\Backend\Common\Shaders\ShaderSmoothLambert.h">
       <Filter>Zdrojové soubory\Engine\Render\Backend\Common\Shaders</Filter>
@@ -366,8 +366,8 @@
     <ClInclude Include="src\Engine\Geometry\Bounds.h">
       <Filter>Zdrojové soubory\Engine\Geometry</Filter>
     </ClInclude>
-    <ClInclude Include="src\Engine\Geometry\EarthCurvature.h">
-      <Filter>Zdrojové soubory\Engine\Geometry</Filter>
+    <ClInclude Include="src\Engine\Render\Backend\CUDA\VertexKernelCUDA.h">
+      <Filter>Zdrojové soubory\Engine\Render\Backend\CUDA</Filter>
     </ClInclude>
     <ClInclude Include="src\Engine\Assets\MeshInstance.h">
       <Filter>Zdrojové soubory\Engine\Assets</Filter>

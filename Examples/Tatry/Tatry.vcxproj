@@ -22,6 +22,13 @@
   <ItemGroup>
     <ClCompile Include="src\main.cpp" />
   </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="src\VertexEarthCurvature.h" />
+  </ItemGroup>
+  <!-- kernel vlastniho vertex shaderu - jen s toolkitem -->
+  <ItemGroup Condition="'$(GlibHasCuda)' == 'true' And '$(Platform)' == 'x64'">
+    <CudaCompile Include="src\VertexEarthCurvatureCUDA.cu" />
+  </ItemGroup>
   <PropertyGroup Label="Globals">
     <VCProjectVersion>17.0</VCProjectVersion>
     <Keyword>Win32Proj</Keyword>

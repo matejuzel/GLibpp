@@ -9,9 +9,11 @@
 #include "MeshInstance.h"
 #include "Contract.h"
 #include "TargetHandle.h"
+#include "VertexProgram.h"
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <memory>
 #include <type_traits>
 
@@ -24,7 +26,8 @@ namespace GLibpp::Render {
     // na tomtez render vlakne prehraje do zarizeni pres dispatch tabulku.
     // Kontrakt prehrani - poradi, stav, davky, chyby - je u submitDrawList.
     //
-    // Tagged union s fixni velikosti (~90 B, dominuje Mtx4) - zadne pointery,
+    // Tagged union s fixni velikosti (~100 B, dominuje Mtx4), bez vlastnictvi
+    // (jediny ukazatel je na popis shaderu, ktery zije po celou dobu programu);
     // linearni prehravani je cache-friendly. Zarizeni command nezna: handle
     // targetu je spolecny typ vsech backendu (TargetHandle.h, backlog Engine-1).
     //
@@ -54,7 +57,7 @@ namespace GLibpp::Render {
             CopyDepthGray,
             SetLight,
             DrawStatic,
-            SetEarthCurvature,
+            SetVertexParams,
             SetFog,
             Count // pocet druhu - neni to command
         };
@@ -74,8 +77,11 @@ namespace GLibpp::Render {
         struct TexturePayload  { Assets::TextureHandle texture; };        // CopyColor i CopyDepthGray
         struct LightPayload    { float x, y, z, ambient; };               // SetLight: smer KE svetlu ve svete + ambient
 
-        struct EarthPayload    { float bend; };                           // SetEarthCurvature: Geometry::EarthCurvature::bend
-        struct FogPayload      { Core::Color color; float density, base, falloff; }; // SetFog, SetHeightFog: DeviceContext::fog*
+        struct VertexParamsPayload {                                      // SetVertexParams: bajty Shader::Params
+            const Assets::VertexProgram* shader;
+            unsigned char data[Assets::kMaxVertexParams];
+        };
+        struct FogPayload      { Core::Color color; float density, base, falloff, groundBend; }; // SetFog, SetHeightFog: DeviceContext::fog*
 
         struct StaticSetPayload { Assets::StaticSetHandle set; };         // DrawStatic
 
@@ -91,13 +97,13 @@ namespace GLibpp::Render {
             TexturePayload  texture;
             LightPayload    light;
             StaticSetPayload staticSet;
-            EarthPayload    earth;
+            VertexParamsPayload vertexParams;
             FogPayload      fog;
         };
     };
 
     static_assert(std::is_trivially_copyable_v<DrawCommand>,
-        "command musi zustat trivialne kopirovatelny - zadne pointery/vlastnictvi");
+        "command musi zustat trivialne kopirovatelny - nic nevlastni");
 
     // Linearni seznam commandu jednoho snimku ("retained scene, immediate
     // draw list" - kazdy snimek se resetuje a plni znovu).
@@ -131,7 +137,7 @@ namespace GLibpp::Render {
         {
         }
 
-        // Seznam se nekopiruje: je velky (kapacita x ~90 B) a plni se vzdy ten
+        // Seznam se nekopiruje: je velky (kapacita x ~100 B) a plni se vzdy ten
         // jeden, ktery se pak prehraje. Funkce, ktera by ho prevzala hodnotou,
         // by plnila kopii a puvodni seznam by zustal prazdny - takhle se
         // neprelozi.
@@ -259,21 +265,19 @@ namespace GLibpp::Render {
             if (Command* c = push(Kind::SetLight)) c->light = { towardLight.x, towardLight.y, towardLight.z, ambient };
         }
 
-        // Zakriveni Zeme pro dalsi kresleni s vertex shaderem EarthCurvature
-        // (Assets::Material::vertexShader); na ostatni materialy nema vliv.
-        // Vrcholy klesaji s druhou mocninou vodorovne vzdalenosti od kamery
-        // (vzorec u Geometry::EarthCurvature), svet musi mit vysku v ose +Y.
-        // radius = polomer Zeme v jednotkach sveta (kEarthRadiusMeters, je-li
-        // jednotkou metr), mensi zakriveni zesili; nula, zaporny nebo neplatny =
-        // rovna zem. refraction = koeficient lomu ve vzduchu, orizne se na 0..1
-        // (0 = bez vzduchu, 1 = lom zakriveni presne vyrovna). Kazdy snimek
-        // zacina s rovnou zemi.
-        static constexpr float kEarthRadiusMeters = 6371000.0f;
-        static constexpr float kStandardRefraction = 0.13f;
-        void setEarthCurvature(float radius = kEarthRadiusMeters, float refraction = kStandardRefraction) {
-            const float k = refraction > 0.0f ? (refraction < 1.0f ? refraction : 1.0f) : 0.0f;   // NaN -> 0
-            const float bend = radius > 0.0f ? (1.0f - k) / (2.0f * radius) : 0.0f;
-            if (Command* c = push(Kind::SetEarthCurvature)) c->earth = { std::isfinite(bend) ? bend : 0.0f };
+        // Parametry vertex shaderu klienta pro dalsi kresleni s materialem,
+        // ktery ho pouziva (Assets::Material::vertexShader):
+        //     list.setVertexParams<MujShader>({ .sila = 0.5f });
+        // Zkopiruji se. Plati jen posledni volani: kdo ve snimku kresli dvema
+        // shadery s parametry, nastavi je pred kazdym z nich. Shader, pro ktery
+        // naposled nic nastaveno nebylo, dostane vychozi Params - a s nimi
+        // zacina kazdy snimek.
+        template <Assets::VertexShader Shader>
+        void setVertexParams(const typename Shader::Params& params) {
+            if (Command* c = push(Kind::SetVertexParams)) {
+                c->vertexParams = { &Assets::kVertexProgram<Shader>, {} };
+                std::memcpy(c->vertexParams.data, &params, sizeof(params));
+            }
         }
 
         // Mlha pro dalsi kresleni, vsude stejne husta (opar v dalce). density =
@@ -283,18 +287,18 @@ namespace GLibpp::Render {
         // nekoncily hranou, at ma clear stejnou barvu. Potrebuje perspektivni
         // projekci (Mtx4::Perspective), s jinou se nekresli. Kazdy snimek zacina bez mlhy.
         void setFog(const Core::Color& color, float density) {
-            pushFog(color, density, 0.0f, 0.0f);
+            pushFog(color, density, 0.0f, 0.0f, 0.0f);
         }
 
         // Mlha, ktera s vyskou ridne (v udolich, stity nad ni). density plati ve
         // svetove vysce base (osa +Y) a o kazdych falloff vys je e-krat (2,7x)
         // ridsi, pod base hustne. Nekladny nebo neplatny parametr = bez mlhy.
-        // S vertex shaderem EarthCurvature sleduje zakriveny povrch
-        // (priblizne, viz Fog::earthBend). Nahradi
-        // setFog a naopak - plati posledni.
-        void setHeightFog(const Core::Color& color, float density, float base, float falloff) {
-            const bool valid = falloff > 0.0f && std::isfinite(falloff) && std::isfinite(base);
-            pushFog(color, valid ? density : 0.0f, valid ? base : 0.0f, valid ? falloff : 0.0f);
+        // groundBend: zem klesa o groundBend * d^2 se vzdalenosti d od kamery a
+        // vyska se meri od ni (priblizne, viz Fog::groundBend); 0 = rovna zem.
+        // Nahradi setFog a naopak - plati posledni.
+        void setHeightFog(const Core::Color& color, float density, float base, float falloff, float groundBend = 0.0f) {
+            const bool valid = falloff > 0.0f && std::isfinite(falloff) && std::isfinite(base) && std::isfinite(groundBend);
+            pushFog(color, valid ? density : 0.0f, valid ? base : 0.0f, valid ? falloff : 0.0f, valid ? groundBend : 0.0f);
         }
 
         // ---- sprava listu / iterace (submit faze) ----
@@ -314,9 +318,9 @@ namespace GLibpp::Render {
 
     private:
 
-        void pushFog(const Core::Color& color, float density, float base, float falloff) {
+        void pushFog(const Core::Color& color, float density, float base, float falloff, float groundBend) {
             const bool valid = density > 0.0f && std::isfinite(density);
-            if (Command* c = push(Kind::SetFog)) c->fog = { color, valid ? density : 0.0f, base, falloff };
+            if (Command* c = push(Kind::SetFog)) c->fog = { color, valid ? density : 0.0f, base, falloff, groundBend };
         }
 
         Command* push(Kind kind) noexcept {

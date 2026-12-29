@@ -36,6 +36,7 @@
 #include "ReferenceImage.h"
 #include "ResourceManager.h"
 
+#include "VertexEarthCurvature.h"
 #include "TestRunner.h"
 
 using namespace GLibpp;
@@ -233,6 +234,40 @@ namespace OpenGLTest {
     };
 
     using FakeDevice = Render::DeviceGL<FakeGL>;
+
+    struct ClearState {
+        int value = 0;
+        friend ClearState Slerp(const ClearState& a, const ClearState&, float) { return a; }
+    };
+    struct ClearGame {
+        using State = ClearState;
+        size_t drawListCapacity() const { return 4; }
+        void buildDrawList(Render::DrawList& out, const ClearState&, const Render::FrameInfo& frame) const
+        {
+            out.setFramebuffer(frame.framebuffer);
+            out.setDepthbuffer(frame.depthbuffer);
+            out.clear(Core::Color(90, 120, 200));
+        }
+    };
+
+    struct NoGlsl : Assets::VertexTransform {
+        static constexpr const char* kName = "bez GLSL";
+        static constexpr const char* kGlsl = nullptr;
+    };
+    struct BadGlsl : Assets::VertexTransform {
+        static constexpr const char* kName = "spatne GLSL";
+    };
+
+    // dalsi kresleni s vertex shaderem klienta (Tatry)
+    template <typename Stage>
+    void useEarth(Stage& s, float bend)
+    {
+        s.device.vertexShaderRegister(Assets::kVertexProgram<VertexEarthCurvature>);
+        s.ctx.vertexShader = &Assets::kVertexProgram<VertexEarthCurvature>;
+        unsigned char params[Assets::kMaxVertexParams] = {};
+        std::memcpy(params, &bend, sizeof(bend));
+        s.ctx.setVertexParams(s.ctx.vertexShader, params);
+    }
     using RealDevice = Render::DeviceGL<Platform::ContextWGL>;
 
     // co zatim prislo do logu; kolikrat je v tom text
@@ -516,7 +551,7 @@ namespace OpenGLTest {
         check(contains(thrown([] { FakeDevice device; }), "'osy'") && FakeGL::nothingLeft(), "druhy program nejde sestavit: uklidi se i prvni");
         for (int at = 2; at <= 3; ++at) {
             FakeGL::linksBeforeFailure = at;
-            check(contains(thrown([] { FakeDevice device; }), at == 2 ? "'hloubka'" : "'statistika'") && FakeGL::nothingLeft(),
+            check(contains(thrown([] { FakeDevice device; }), at == 2 ? "'hloubka'" : "'statistika") && FakeGL::nothingLeft(),
                 "dalsi program nejde sestavit: uklidi se vsechny predchozi");
         }
         FakeGL::linksBeforeFailure = 1 << 20;
@@ -525,6 +560,46 @@ namespace OpenGLTest {
         FakeGL::vertexBuffers = 4;
         check(contains(thrown([] { FakeDevice device; }), "vertex shaderu") && FakeGL::nothingLeft(), "ovladac bez dostatku bufferu ve vertex shaderu: srozumitelna vyjimka");
         FakeGL::vertexBuffers = 8;
+
+        // vertex shader klienta: vlastni program kresleni i statistiky
+        {
+            Assets::ResourceManager resources;
+            const auto cube = resources.meshRegister(Geometry::MeshFactory::CreateCube(1.0f));
+            (void)resources.materialRegister({ .vertexShader = &Assets::kVertexProgram<VertexEarthCurvature> });
+            (void)resources.materialRegister({ .wireframe = true, .vertexShader = &Assets::kVertexProgram<VertexEarthCurvature> });
+            FakeDevice device;
+            const size_t own = FakeGL::programs.size();
+            ClearGame game;
+            Render::LogicSnapshotBuffer<ClearState> states;
+            Render::FramePipeline<FakeDevice, ClearGame> pipeline(device, resources, game, states, 60.0, 8, 6);
+
+            auto ctx = device.createContext();
+            ctx.framebufferHandle = pipeline.frameInfo().framebuffer;
+            ctx.vertexShader = &Assets::kVertexProgram<VertexEarthCurvature>;
+            device.meshRegister(cube, resources.meshGet(cube));
+            FakeGL::drawn.clear();
+            {
+                Core::ScopedContractAssertsOff releaseBehaviour;
+                Core::LogRecord r;
+                while (Core::Log::buffer().pop(r)) {}
+                for (int i = 0; i < 2; ++i) device.drawMesh(ctx, cube, Mtx4::Identity(), Core::Color(1, 2, 3), false);
+                int reports = 0;
+                while (Core::Log::buffer().pop(r)) reports += r.level == Core::LogLevel::Error;
+                check(FakeGL::drawn.empty() && reports == 1, "neohlaseny vertex shader: kresleni se preskoci a ohlasi, jen jednou");
+            }
+
+            pipeline.uploadResources();
+            check(FakeGL::programs.size() == own + 2, "vertex shadery materialu se pripravi pri nahrani assetu, kazdy jednou");
+            device.drawMesh(ctx, cube, Mtx4::Identity(), Core::Color(1, 2, 3), false);
+            check(FakeGL::drawn.size() == 1, "ohlasenym vertex shaderem se kresli");
+
+            FakeGL::compiled = FakeGL::linked = 0;
+            check(contains(thrown([&] { device.vertexShaderRegister(Assets::kVertexProgram<NoGlsl>); }), "'bez GLSL' nema verzi")
+                && contains(thrown([&] { device.vertexShaderRegister(Assets::kVertexProgram<BadGlsl>); }), "mesh, spatne GLSL")
+                && FakeGL::programs.size() == own + 2, "vertex shader bez GLSL nebo s chybou: vyjimka se jmenem shaderu, nic nezbyde");
+            FakeGL::compiled = FakeGL::linked = 1;
+        }
+        check(FakeGL::nothingLeft(), "programy vertex shaderu zaniknou se zarizenim");
 
         // do ceho se kresli
         {
@@ -721,21 +796,6 @@ namespace OpenGLTest {
     }
 
     // tataz hra na obou backendech
-    struct ClearState {
-        int value = 0;
-        friend ClearState Slerp(const ClearState& a, const ClearState&, float) { return a; }
-    };
-    struct ClearGame {
-        using State = ClearState;
-        size_t drawListCapacity() const { return 4; }
-        void buildDrawList(Render::DrawList& out, const ClearState&, const Render::FrameInfo& frame) const
-        {
-            out.setFramebuffer(frame.framebuffer);
-            out.setDepthbuffer(frame.depthbuffer);
-            out.clear(Core::Color(90, 120, 200));
-        }
-    };
-
     template <typename Device>
     std::vector<uint32_t> frameOf()
     {
@@ -1020,11 +1080,10 @@ namespace OpenGLTest {
         };
         const Mtx4 ground = Mtx4::Translation(-64.3f, -4.0f, 20.7f) * Mtx4::RotationX(-1.5707963f);
         for (const bool wired : { false, true }) { s.draw(terrain, ground, Core::Color(1, 2, 3), wired); take(); }
-        s.ctx.vertexShader = Assets::VertexShaderId::EarthCurvature;
-        s.ctx.earthBend = 0.01f;
+        useEarth(s, 0.01f);
         s.draw(terrain, ground, Core::Color(1, 2, 3));
         take();
-        s.ctx.vertexShader = Assets::VertexShaderId::Transform;
+        s.ctx.vertexShader = &Assets::kVertexProgram<Assets::VertexTransform>;
         std::vector<Render::MeshDrawItem> items;
         for (int i = 0; i < 300; ++i)   // vlevo i vpravo venku, za kamerou, za far rovinou
             items.push_back({ Mtx4::Translation(-30.0f + 0.21f * float(i), 0.13f, 9.0f - 0.37f * float(i % 200)), Core::Color(1, 2, 3) });
@@ -1150,9 +1209,9 @@ namespace OpenGLTest {
             s.ctx.setView(Mtx4::RotationX(0.2f) * Mtx4::Translation(0.0f, -1.0f, 0.0f));
             s.ctx.fogColor = Core::Color(220, 200, 170);
             s.ctx.fogDensity = 0.12f; s.ctx.fogBase = -3.0f; s.ctx.fogFalloff = 2.5f;
-            s.ctx.earthBend = 0.004f;
+            s.ctx.fogGroundBend = 0.004f;
             s.draw(wall, Mtx4::Translation(0.0f, 4.0f, -40.0f), blue);
-            s.ctx.vertexShader = Assets::VertexShaderId::EarthCurvature;
+            useEarth(s, 0.004f);
             s.draw(terrain, Mtx4::Translation(-32.0f, -4.0f, 8.0f) * lying, green);
         });
 
@@ -1256,8 +1315,7 @@ namespace OpenGLTest {
             const auto terrain = s.add(MeshFactory::CreateGridHeightmap(33, 2.0f, 3.0f, 7u, 16.0f));
             s.ctx.setView(Mtx4::RotationX(0.2f));
             s.ctx.lightX = 0.5f; s.ctx.lightY = 0.6f; s.ctx.lightZ = 0.3f;
-            s.ctx.earthBend = 0.004f;
-            s.ctx.vertexShader = Assets::VertexShaderId::EarthCurvature;
+            useEarth(s, 0.004f);
             s.draw(terrain, Mtx4::Translation(-32.0f, -4.0f, 8.0f) * lying, green);
         });
 

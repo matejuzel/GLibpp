@@ -2,7 +2,7 @@
 
 #include "FragmentShaderId.h"
 #include "ResourceHandles.h"
-#include "VertexShaderId.h"
+#include "VertexProgram.h"
 
 namespace GLibpp::Assets {
 
@@ -27,9 +27,10 @@ struct Material {
     // Drateny model: jen hrany trojuhelniku, hloubku ignoruje (ladici cary).
     bool wireframe = false;
 
-    // Co se deje s vrcholy: jen matice, nebo navic posun (zakriveni Zeme -
-    // parametry nastavuje DrawList::setEarthCurvature pro cely pohled).
-    VertexShaderId vertexShader = VertexShaderId::Transform;
+    // Kam se dostanou vrcholy: vychozi jen maticemi. Vlastni shader klienta se
+    // sem da jako &Assets::kVertexProgram<MujShader> (VertexShader.h), jeho
+    // parametry nastavuje DrawList::setVertexParams. Nesmi byt nullptr.
+    const VertexProgram* vertexShader = &kVertexProgram<VertexTransform>;
 };
 
 }

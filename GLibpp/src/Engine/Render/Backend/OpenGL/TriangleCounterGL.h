@@ -24,15 +24,16 @@ namespace GLibpp::Render {
     {
         const GLApi& api;
 
-        uint32_t program = 0;
+        VertexProgramsGL programs;
+        uint32_t program = 0;      // pro prave kresleny vertex shader
         uint32_t counter = 0;      // jedno cislo uint
         uint64_t submitted = 0;    // od posledniho take / reset
 
     public:
 
-        explicit TriangleCounterGL(const GLApi& api) : api(api)
+        explicit TriangleCounterGL(const GLApi& api) : api(api), programs(api)
         {
-            program = buildProgramGL(api, { { gl::kComputeShader, std::string(kMeshCommonGL) + kMeshGeometryGL + kTriangleCountShaderGL } }, "statistika");
+            prepare(Assets::kVertexProgram<Assets::VertexTransform>);
             api.CreateBuffers(1, &counter);
             const uint32_t zero = 0;
             api.NamedBufferStorage(counter, sizeof(zero), &zero, gl::kDynamicStorageBit);
@@ -47,8 +48,22 @@ namespace GLibpp::Render {
         TriangleCounterGL(const TriangleCounterGL&) = delete;
         TriangleCounterGL& operator=(const TriangleCounterGL&) = delete;
 
-        // uniformy kresleni, stejne jako dostane program meshe
-        void setUniforms(const float* u) const noexcept { api.ProgramUniform4fv(program, 0, kMeshUniformCountGL, u); }
+        // Pripravi pocitani pro vertex shader s kGlsl; hazi jako konstruktor.
+        void prepare(const Assets::VertexProgram& shader)
+        {
+            programs.add(shader, [&] {
+                return buildProgramGL(api, { { gl::kComputeShader, meshGeometrySourceGL(shader) + kTriangleCountShaderGL } },
+                                      (std::string("statistika, ") + shader.name).c_str());
+            });
+        }
+
+        // Vertex shader (pripraveny) a uniformy dalsiho kresleni, tytez jako
+        // dostane program meshe.
+        void begin(const Assets::VertexProgram& shader, const float* u) noexcept
+        {
+            program = programs.find(shader);
+            api.ProgramUniform4fv(program, 0, kMeshUniformCountGL, u);
+        }
 
         // Pricte instances instanci meshe, jehoz buffery (a buffer instanci)
         // jsou navazane. Zmeni aktivni program.
@@ -94,7 +109,6 @@ namespace GLibpp::Render {
         void release() noexcept
         {
             if (counter) api.DeleteBuffers(1, &counter);
-            if (program) api.DeleteProgram(program);
         }
     };
 

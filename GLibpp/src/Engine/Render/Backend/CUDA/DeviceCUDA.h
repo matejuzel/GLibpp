@@ -17,6 +17,7 @@
 #include "Color.h"
 #include "DeviceBase.h"
 #include "DeviceTargetCUDA.h"
+#include "Log.h"
 #include "RegistryCUDA.h"
 #include "RasterizerCUDA.h"
 #include "RipMap.h"   // host buildRipMap - urovne se stavi na CPU a nahravaji
@@ -78,6 +79,7 @@ namespace GLibpp::Render {
         unsigned long long* dTriDrawn = nullptr;
         unsigned long long* hTriDrawn = nullptr;
         FrameStats frameStats;
+        bool missingKernelReported = false;
         // jediny nulovy offset na GPU - protejsek kSingleLevelOffset z DIB
         // (dynamicke textury bez urovni: sampler jede na urovni 0 bez vetveni)
         uint32_t* dSingleLevelOffset = nullptr;
@@ -169,7 +171,7 @@ namespace GLibpp::Render {
             int32_t vpX = 0, vpY = 0;
             uint32_t vpW = 0, vpH = 0;
             uint8_t shaderId = 0;
-            uint8_t vertexShaderId = 0;
+            const Assets::VertexProgram* vertexShader = nullptr;
             bool wireframe = false;
             Fog fog;
             bool normals = false;    // neni klic: aspon jeden radek ma normaly vrcholu
@@ -443,7 +445,11 @@ namespace GLibpp::Render {
             p.largeItems = dLargeItems.data();
             p.viewNormal = b.normals ? dViewNormal.data() : nullptr;
             p.shaderId = b.shaderId;
-            p.vertexShaderId = b.vertexShaderId;
+            p.vertexKernel = cudaVertexKernel(*b.vertexShader);
+            if (!p.vertexKernel && !missingKernelReported) {   // start to hlida (vertexShaderRegister)
+                Core::Log::error("CUDA: vertex shader '%s' nema kernel - nekresli se", b.vertexShader->name);
+                missingKernelReported = true;
+            }
             p.wireframe = b.wireframe;
             p.fog = b.fog;
             if (frameStatsOn) p.triDrawn = dTriDrawn;
@@ -545,7 +551,9 @@ namespace GLibpp::Render {
             ctx.lightDirectionView(tmpl.lightX, tmpl.lightY, tmpl.lightZ);
             tmpl.tint = ctx.textureTint;
             tmpl.ambient = ctx.lightAmbient;
-            tmpl.earth = ctx.earthCurvature();
+            const Assets::VertexBlock vertexBlock = ctx.vertexBlock(*ctx.vertexShader);
+            static_assert(sizeof(tmpl.vertexBlock) == sizeof(vertexBlock.data));
+            std::memcpy(tmpl.vertexBlock, vertexBlock.data, sizeof(tmpl.vertexBlock));
 
             // statistika: odeslane trojuhelniky zna hostitel, vykreslene
             // spocita GPU (kCountVisible) a present je precte
@@ -554,7 +562,6 @@ namespace GLibpp::Render {
             // klic davky; do davky s jinymi smi jen vypln s hloubkou
             const Viewport vp = ctx.getViewport();
             const uint8_t shaderId = uint8_t(ctx.fragmentShader);
-            const uint8_t vertexShaderId = uint8_t(ctx.vertexShader);
             const Fog fog = ctx.fog();
             const bool mergeable = !wiredFlag && depthPtr != nullptr;
             const bool sameKey = batch.count != 0
@@ -562,7 +569,7 @@ namespace GLibpp::Render {
                 && batch.colorH == target.descriptor.height && batch.depth == depthPtr
                 && batch.vpX == int32_t(vp.x) && batch.vpY == int32_t(vp.y)
                 && batch.vpW == vp.width && batch.vpH == vp.height
-                && batch.shaderId == shaderId && batch.vertexShaderId == vertexShaderId && batch.wireframe == wiredFlag
+                && batch.shaderId == shaderId && batch.vertexShader == ctx.vertexShader && batch.wireframe == wiredFlag
                 && batch.fog == fog;
             if (batch.count != 0 && (!sameKey || !mergeable)) flushDraws();
 
@@ -585,7 +592,7 @@ namespace GLibpp::Render {
                     batch.vpX = int32_t(vp.x); batch.vpY = int32_t(vp.y);
                     batch.vpW = vp.width; batch.vpH = vp.height;
                     batch.shaderId = shaderId;
-                    batch.vertexShaderId = vertexShaderId;
+                    batch.vertexShader = ctx.vertexShader;
                     batch.wireframe = wiredFlag;
                     batch.fog = fog;
                 }
@@ -822,6 +829,13 @@ namespace GLibpp::Render {
         {
             registry.meshes.add(h, mesh);
             registry.meshesDirty = true;
+        }
+
+        // Jen overi, ze kernel shaderu nekdo prelozil a prihlasil.
+        void vertexShaderRegisterImpl(const Assets::VertexProgram& shader)
+        {
+            if (!cudaVertexKernel(shader))
+                throw std::runtime_error(std::string("CUDA: vertex shader '") + shader.name + "' nema kernel (VertexKernelCUDA.h)");
         }
 
         // re-upload dat po mutaci kanonickeho meshe (dynamicke meshe);

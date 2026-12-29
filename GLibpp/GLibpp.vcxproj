@@ -57,7 +57,7 @@
     <ClInclude Include="src\Engine\Geometry\MeshData.h" />
     <ClInclude Include="src\Engine\Geometry\MeshFactory.h" />
     <ClInclude Include="src\Engine\Geometry\Bounds.h" />
-    <ClInclude Include="src\Engine\Geometry\EarthCurvature.h" />
+    <ClInclude Include="src\Engine\Render\Backend\CUDA\VertexKernelCUDA.h" />
     <ClInclude Include="src\Engine\Assets\MeshInstance.h" />
     <ClInclude Include="src\Engine\Assets\Material.h" />
     <ClInclude Include="src\Engine\Assets\StaticSet.h" />
@@ -89,9 +89,9 @@
     <ClInclude Include="src\Engine\Render\Backend\Common\Shaders\FragmentShader.h" />
     <ClInclude Include="src\Engine\Render\Backend\Common\Shaders\Fogged.h" />
     <ClInclude Include="src\Engine\Render\Backend\Common\Shaders\ShaderLambert.h" />
-    <ClInclude Include="src\Engine\Render\Backend\Common\Shaders\VertexEarthCurvature.h" />
-    <ClInclude Include="src\Engine\Render\Backend\Common\Shaders\VertexTransform.h" />
-    <ClInclude Include="src\Engine\Render\Backend\Common\Shaders\VertexShader.h" />
+    <ClInclude Include="src\Engine\Render\Backend\Common\VertexNormal.h" />
+    <ClInclude Include="src\Engine\Assets\VertexTransform.h" />
+    <ClInclude Include="src\Engine\Assets\VertexShader.h" />
     <ClInclude Include="src\Engine\Render\Backend\Common\Shaders\ShaderSmoothLambert.h" />
     <ClInclude Include="src\Engine\Render\Backend\Common\Shaders\ShaderSolid.h" />
     <ClInclude Include="src\Engine\Render\Backend\Common\Shaders\ShaderTextured.h" />
@@ -120,7 +120,7 @@
     <ClInclude Include="src\Engine\Render\TextureStreaming.h" />
     <ClInclude Include="src\Engine\Render\TextureUpload.h" />
     <ClInclude Include="src\Engine\Assets\FragmentShaderId.h" />
-    <ClInclude Include="src\Engine\Assets\VertexShaderId.h" />
+    <ClInclude Include="src\Engine\Assets\VertexProgram.h" />
     <ClInclude Include="src\Engine\Render\FramePipeline.h" />
     <ClInclude Include="src\Engine\Render\Renderer.h" />
     <ClInclude Include="src\Engine\Render\Presenter.h" />

@@ -73,8 +73,8 @@
 //   - streamovani textur (Streaming-12): mista textureRegisterStreamed s
 //     retezem nahradnich textur, step.textures.load / release; na
 //     pripravenost se hra nepta
-//   - vertex shader EarthCurvature v materialu a DrawList::setEarthCurvature
-//     (zakriveni Zeme, Funkce-22)
+//   - vlastni vertex shader (zakriveni Zeme, VertexEarthCurvature.h) v materialu
+//     a jeho parametry pres DrawList::setVertexParams (Funkce-26)
 //   - DrawList::setFog a setHeightFog (mlha, Funkce-25)
 //   - odrezani kusu mimo pohled: dela engine podle obalky meshe (Funkce-16)
 //   - argumenty v UTF-8 (Platform::commandLineArgumentsUtf8) a otevirani
@@ -118,6 +118,7 @@
 #include "Vec4.h"
 #include "Keymap.h"
 #include "InputState.h"
+#include "VertexEarthCurvature.h"
 #include "Log.h"
 #include "CommandLineWin32.h"
 #include "FatalErrorWin32.h"
@@ -209,7 +210,7 @@ namespace {
         bool earthCurved = true;    // zakriveni Zeme (K)
         enum class Fog : uint8_t { Distance, Valley, None, Count };
         Fog fog = Fog::Distance;    // mlha (F)
-        float refraction = Render::DrawList::kStandardRefraction;   // lom svetla (N, M)
+        float refraction = kStandardRefraction;   // lom svetla (N, M)
         float refractionKeyHeld = 0.0f;
 
         friend FlightState Slerp(const FlightState& a, const FlightState& b, float t)
@@ -458,7 +459,7 @@ namespace {
                 // dokud neni v zarizeni, kresli engine sam nahradni z retezu
                 const Assets::MaterialHandle material =
                     context.resources.materialRegister({ .shader = Assets::FragmentShaderId::TexturedLit, .texture = best,
-                                                         .vertexShader = Assets::VertexShaderId::EarthCurvature });
+                                                         .vertexShader = &Assets::kVertexProgram<VertexEarthCurvature> });
                 b.instance = loadLevel(name, b, material);
                 // vzdalena uroven: tytez kusy (jmena), stejny material i UV 0..1
                 if (!farDir.empty()) b.instanceFar = loadLevel(farDir + "/" + name, b, material);
@@ -590,7 +591,7 @@ namespace {
                 refractionKeyDown = refractionKeyDown || keys.isDown(key);
                 if (keys.wasReleased(key))
                     Core::Log::info("Tatry: lom svetla %.2f - na 50 km klesne teren o %.0f m%s", double(s.refraction),
-                        (1.0 - double(s.refraction)) * 50000.0 * 50000.0 / (2.0 * double(Render::DrawList::kEarthRadiusMeters)),
+                        double(earthBend(kEarthRadiusMeters, s.refraction)) * 50000.0 * 50000.0,
                         s.earthCurved ? "" : " (zakriveni je vypnute, K)");
             }
             s.refractionKeyHeld = refractionKeyDown ? s.refractionKeyHeld + step.dt : 0.0f;
@@ -693,14 +694,15 @@ namespace {
             const SunPosition sun = sunPosition(kLatitudeDeg, dayOfYear, s.timeHours);
             const Core::Color sky = skyColor(Math::rad2deg(sun.elevation));
             out.clear(sky);
+            // zakriveni Zeme (svet je v metrech) pro vrcholy i vysku mlhy
+            const float bend = s.earthCurved ? earthBend(kEarthRadiusMeters, s.refraction) : 0.0f;
+            out.setVertexParams<VertexEarthCurvature>({ bend });
             // barva oblohy, jinak by vzdaleny teren koncil viditelnou hranou
             if (s.fog == FlightState::Fog::Distance) out.setFog(sky, kHazeDensity);
-            if (s.fog == FlightState::Fog::Valley) out.setHeightFog(sky, kValleyFogDensity, kValleyFogBase, kValleyFogFalloff);
+            if (s.fog == FlightState::Fog::Valley) out.setHeightFog(sky, kValleyFogDensity, kValleyFogBase, kValleyFogFalloff, bend);
             out.setDebugTint(s.qualityView);
             // slunce pod obzorem sviti zespodu - teren pak dostane jen ambient (noc)
             out.setLight(sunDirection(sun), ambientLight(Math::rad2deg(sun.elevation)));
-
-            if (s.earthCurved) out.setEarthCurvature(Render::DrawList::kEarthRadiusMeters, s.refraction);   // svet je v metrech
 
             const Mtx4 world = Mtx4::Identity();
             for (size_t i = 0; i < blocks.size(); ++i) {

@@ -12,6 +12,7 @@
 #include "Contract.h"
 #include "Log.h"
 
+#include <algorithm>
 #include <atomic>
 #include <cstdint>
 #include <utility>
@@ -115,8 +116,8 @@ namespace GLibpp::Assets {
             meshes.forEach(std::forward<F>(f));
         }
 
-        // Material (shadery, textura, priznaky). Shadery musi byt z vyctu
-        // FragmentShaderId a VertexShaderId a textura platna nebo TEXTURE_HANDLE_INVALID -
+        // Material (shadery, textura, priznaky). Fragment shader musi byt z vyctu
+        // FragmentShaderId, vertex shader uvedeny a textura platna nebo TEXTURE_HANDLE_INVALID -
         // overi se tady, jednou, a vykreslovani na to spoleha. Neplatny
         // material je chyba programatora (viz uvod): vrati
         // MATERIAL_HANDLE_INVALID, se kterym instance dostane vychozi material.
@@ -127,7 +128,7 @@ namespace GLibpp::Assets {
         {
             if (rejected(isFrozen(), Misuse::AfterFreeze, "materialRegister")) return MATERIAL_HANDLE_INVALID;
             const bool shaderOk = static_cast<uint32_t>(material.shader) < static_cast<uint32_t>(FragmentShaderId::Count)
-                               && static_cast<uint32_t>(material.vertexShader) < static_cast<uint32_t>(VertexShaderId::Count);
+                               && material.vertexShader != nullptr;
             const bool textureOk = material.texture == TEXTURE_HANDLE_INVALID || textures.isValid(material.texture);
             if (rejected(!shaderOk || !textureOk, Misuse::InvalidMaterial, "materialRegister")) return MATERIAL_HANDLE_INVALID;
             return materials.add(Material(material));
@@ -148,6 +149,14 @@ namespace GLibpp::Assets {
         bool materialIsValid(MaterialHandle h) const
         {
             return materials.isValid(h);
+        }
+
+        // iterace pres vsechny materialy: f(const Material&) - zarizeni si podle
+        // nich pripravi vertex shadery (FramePipeline::uploadResources)
+        template<typename F>
+        void materialForEach(F&& f) const
+        {
+            materials.forEach([&](MaterialHandle, const Material& m) { f(m); });
         }
 
         // Zapece nemenne objekty do jedne sady (StaticSet, backlog Engine-21),
@@ -172,6 +181,9 @@ namespace GLibpp::Assets {
             for (const StaticSet::Run& run : set.runs) {
                 if (meshInStaticSet.size() <= run.mesh.index) meshInStaticSet.resize(size_t(run.mesh.index) + 1);
                 meshInStaticSet[run.mesh.index] = 1;
+                const VertexProgram* const shader = materialGet(run.material).vertexShader;
+                if (std::find(set.vertexShaders.begin(), set.vertexShaders.end(), shader) == set.vertexShaders.end())
+                    set.vertexShaders.push_back(shader);
             }
             if (set.largestRun > largestRun) largestRun = set.largestRun;
             return staticSets.add(std::move(set));
@@ -321,7 +333,7 @@ namespace GLibpp::Assets {
                 "nahradni textura streamovaneho mista neni platna nedynamicka textura",
                 "neplatny handle textury",
                 "neplatna data meshe (index mimo vrcholy, pocet indexu neni nasobek tri, nebo spatny pocet UV)",
-                "neplatny material (shader mimo FragmentShaderId nebo cizi textura)",
+                "neplatny material (shader mimo FragmentShaderId, chybejici vertex shader nebo cizi textura)",
                 "instance staticke sady ma cizi mesh nebo material",
                 "zmena meshe zapeceneho ve staticke sade",
             };

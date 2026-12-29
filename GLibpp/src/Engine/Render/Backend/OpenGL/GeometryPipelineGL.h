@@ -1,17 +1,19 @@
 ﻿#pragma once
 
 #include "Color.h"
+#include "Contract.h"
 #include "DeviceContext.h"
 #include "DeviceTargetGL.h"
 #include "Fog.h"
 #include "GLApi.h"
+#include "Log.h"
 #include "MeshDrawItem.h"
 #include "MeshGL.h"
 #include "Mtx4.h"
 #include "ProgramGL.h"
 #include "ShaderSourceGL.h"
 #include "TriangleCounterGL.h"
-#include "VertexShaderId.h"
+#include "VertexProgram.h"
 #include "Viewport.h"
 
 #include <algorithm>
@@ -40,7 +42,8 @@ namespace GLibpp::Render {
     {
         const GLApi& api;
 
-        uint32_t meshProgram = 0;
+        VertexProgramsGL meshPrograms;   // jeden na vertex shader
+        bool missingShaderReported = false;   // hlasi se jednou
         uint32_t axisProgram = 0;
         uint32_t depthGrayProgram = 0;
         uint32_t instanceBuffer = 0;
@@ -57,7 +60,7 @@ namespace GLibpp::Render {
 
     public:
 
-        explicit GeometryPipelineGL(const GLApi& api) : api(api), instances(kInstancesPerDraw)
+        explicit GeometryPipelineGL(const GLApi& api) : api(api), meshPrograms(api), instances(kInstancesPerDraw)
         {
             try {
                 // norma dovoluje i nulu
@@ -65,8 +68,7 @@ namespace GLibpp::Render {
                 api.GetInteger64v(gl::kMaxVertexShaderStorageBlocks, &vertexBuffers);
                 if (vertexBuffers < 5) throw std::runtime_error("OpenGL: ovladac neumi ve vertex shaderu cist dost bufferu");
 
-                meshProgram = buildProgramGL(api, { { gl::kVertexShader, std::string(kMeshCommonGL) + kMeshGeometryGL + kMeshVertexShaderGL },
-                                                    { gl::kFragmentShader, std::string(kMeshCommonGL) + kMeshFragmentShaderGL } }, "mesh");
+                prepare(Assets::kVertexProgram<Assets::VertexTransform>);
                 axisProgram = buildProgramGL(api, { { gl::kVertexShader, kAxisVertexShaderGL }, { gl::kFragmentShader, kAxisFragmentShaderGL } }, "osy");
                 depthGrayProgram = buildProgramGL(api, { { gl::kVertexShader, kFullscreenVertexShaderGL }, { gl::kFragmentShader, kDepthGrayFragmentShaderGL } }, "hloubka");
                 api.CreateBuffers(1, &instanceBuffer);
@@ -92,6 +94,18 @@ namespace GLibpp::Render {
         GeometryPipelineGL(const GeometryPipelineGL&) = delete;
         GeometryPipelineGL& operator=(const GeometryPipelineGL&) = delete;
 
+        // Pripravi program pro vertex shader; kdyz verzi pro OpenGL nema nebo ji
+        // ovladac neprijme, vyhodi vyjimku. Znovu pro tentyz nic nedela.
+        void prepare(const Assets::VertexProgram& shader)
+        {
+            if (!shader.glsl) throw std::runtime_error(std::string("OpenGL: vertex shader '") + shader.name + "' nema verzi v GLSL");
+            meshPrograms.add(shader, [&] {
+                return buildProgramGL(api, { { gl::kVertexShader, meshGeometrySourceGL(shader) + kMeshVertexShaderGL },
+                                             { gl::kFragmentShader, std::string(kMeshCommonGL) + kMeshFragmentShaderGL } },
+                                      (std::string("mesh, ") + shader.name).c_str());
+            });
+        }
+
         // Nektery target zanikl: jeho textura uz neplati a ovladac jeji cislo
         // muze dat jine. Volat po kazde zmene rozmeru a odebrani targetu.
         void forgetTargets() noexcept { attachedColor = attachedDepth = 0; }
@@ -100,14 +114,23 @@ namespace GLibpp::Render {
         // hloubky, v poradi prikazu; jinak musi mit rozmer color. Drateny model
         // hloubku ignoruje. texture = cislo textury, 0 = zadna; nesmi to byt
         // textura targetu, do ktereho se kresli. counter nullptr = nepocitat trojuhelniky.
+        // Vertex shader materialu musi byt pripraveny (prepare), i v counter; jinak se nekresli nic.
         void drawMesh(const DeviceContext& ctx, const DeviceTargetGL& color, const DeviceTargetGL* depth,
                       const MeshGL& mesh, uint32_t texture, const MeshDrawItem* items, uint32_t count, bool wired,
                       TriangleCounterGL* counter) noexcept
         {
             assert(!depth || (depth->descriptor.width == color.descriptor.width && depth->descriptor.height == color.descriptor.height));
+            const uint32_t meshProgram = meshPrograms.find(*ctx.vertexShader);
             if (mesh.indexCount == 0) return;
+            if (meshProgram == 0) [[unlikely]] {
+                if (!missingShaderReported)
+                    Core::Log::error("OpenGL: vertex shader '%s' nebyl ohlasen pri startu - nekresli se", ctx.vertexShader->name);
+                missingShaderReported = true;
+                GLIBPP_CONTRACT_ASSERT(false, "kresleni s neohlasenym vertex shaderem");
+                return;
+            }
             bindTargets(color, wired ? nullptr : depth);
-            setMeshUniforms(ctx, color, mesh, texture != 0, wired, counter);
+            setMeshUniforms(meshProgram, ctx, color, mesh, texture != 0, wired, counter);
 
             api.UseProgram(meshProgram);
             // Kazdy blok shaderu musi mit buffer, i kdyz z nej nic necte (jinak je
@@ -176,30 +199,27 @@ namespace GLibpp::Render {
     private:
 
         // co maji vsechny instance spolecne; rozlozeni viz ShaderSourceGL.h
-        void setMeshUniforms(const DeviceContext& ctx, const DeviceTargetGL& color, const MeshGL& mesh,
-                             bool textured, bool wired, const TriangleCounterGL* counter) const noexcept
+        void setMeshUniforms(uint32_t meshProgram, const DeviceContext& ctx, const DeviceTargetGL& color, const MeshGL& mesh,
+                             bool textured, bool wired, TriangleCounterGL* counter) const noexcept
         {
             const Viewport area = ctx.getViewport();
             float u[kMeshUniformCountGL][4] = {};
             viewportToTarget(area, color, u[0]);
             ctx.lightDirectionView(u[1][0], u[1][1], u[1][2]);
             u[1][3] = ctx.lightAmbient;
-            if (ctx.vertexShader == Assets::VertexShaderId::EarthCurvature) {
-                const Geometry::EarthCurvature e = ctx.earthCurvature();
-                set(u[2], e.upX, e.upY, e.upZ, e.bend);
-                set(u[3], e.clipUpX, e.clipUpY, e.clipUpZ, e.clipUpW);
-            }
+            const Assets::VertexBlock block = ctx.vertexBlock(*ctx.vertexShader);
+            std::memcpy(u[kVertexBlockRowGL], block.data, sizeof(block.data));
             set(u[4], float(ctx.fragmentShader), wired ? 1.0f : 0.0f, 0.0f, mesh.normals ? 1.0f : 0.0f);
             set(u[5], 1.0f / float(area.width), 1.0f / float(area.height), textured ? 1.0f : 0.0f, 0.0f);
             setRgb(u[6], ctx.textureTint, 0.0f);
             if (const Fog fog = ctx.fog(); fogEnabled(fog)) {
                 setRgb(u[7], fog.color, fog.density);
                 set(u[8], fog.rayX0, fog.rayDX, fog.rayY0, fog.rayDY);
-                set(u[9], fog.invFalloff, fog.cameraLevel, fog.cameraExp, fog.earthBend);
-                set(u[10], fog.rise0, fog.riseDX, fog.riseDY, 0.0f);
+                set(u[2], fog.invFalloff, fog.cameraLevel, fog.cameraExp, fog.groundBend);
+                set(u[3], fog.rise0, fog.riseDX, fog.riseDY, 0.0f);
             }
             api.ProgramUniform4fv(meshProgram, 0, kMeshUniformCountGL, u[0]);
-            if (counter) counter->setUniforms(u[0]);
+            if (counter) counter->begin(*ctx.vertexShader, u[0]);
         }
 
         static void set(float (&row)[4], float x, float y, float z, float w) noexcept
@@ -245,7 +265,6 @@ namespace GLibpp::Render {
             if (vertexArray) api.DeleteVertexArrays(1, &vertexArray);
             if (depthGrayProgram) api.DeleteProgram(depthGrayProgram);
             if (axisProgram) api.DeleteProgram(axisProgram);
-            if (meshProgram) api.DeleteProgram(meshProgram);
         }
     };
 

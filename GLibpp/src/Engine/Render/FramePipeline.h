@@ -171,7 +171,7 @@ namespace GLibpp::Render {
         FramePipeline& operator=(const FramePipeline&) = delete;
 
         // Zmrazi uloziste assetu (dalsi registrace uz neni dovolena) a nahraje
-        // vsechny meshe a textury do zarizeni. Vola se prave jednou, pred
+        // vsechny meshe, vertex shadery materialu a textury do zarizeni. Vola se prave jednou, pred
         // prvnim step(), na vlakne vykreslovani (u GL backendu tu bude aktivni
         // context); backend si z kanonickych dat postavi vlastni residency.
         // Druhe volani by assety nahralo podruhe - v Debug assert.
@@ -185,6 +185,7 @@ namespace GLibpp::Render {
 
             resources.freeze();
             resources.meshForEach([&](Assets::MeshHandle h, const Geometry::MeshData& m) { device.meshRegister(h, m); });
+            resources.materialForEach([&](const Assets::Material& m) { device.vertexShaderRegister(*m.vertexShader); });
             resources.textureForEach([&](Assets::TextureHandle h, const Assets::TextureData& t) { device.textureRegister(h, t); });
             resources.textureStreamedForEach([&](Assets::TextureHandle h) { device.textureReserve(h); });
 

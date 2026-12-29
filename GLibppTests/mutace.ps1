@@ -62,9 +62,9 @@ $fog = "GLibpp\src\Engine\Render\Fog.h"
 $fogged = "GLibpp\src\Engine\Render\Backend\Common\Shaders\Fogged.h"
 $meshModifier = "GLibpp\src\Engine\Geometry\MeshModifier.h"
 $smoothLambert = "GLibpp\src\Engine\Render\Backend\Common\Shaders\ShaderSmoothLambert.h"
-$vertexShader = "GLibpp\src\Engine\Render\Backend\Common\Shaders\VertexShader.h"
-$vertexEarth = "GLibpp\src\Engine\Render\Backend\Common\Shaders\VertexEarthCurvature.h"
-$earthCurvature = "GLibpp\src\Engine\Geometry\EarthCurvature.h"
+$vertexNormal = "GLibpp\src\Engine\Render\Backend\Common\VertexNormal.h"
+$vertexProgram = "GLibpp\src\Engine\Assets\VertexProgram.h"
+$vertexEarth = "Examples\Tatry\src\VertexEarthCurvature.h"
 $frameRate = "$core\FrameRateWindow.h"
 $logicSnapshot = "GLibpp\src\Engine\Render\LogicSnapshot.h"
 $source = "GLibpp\src\Engine\Render\DrawListSource.h"
@@ -249,8 +249,8 @@ $mutations = @(
            New = '' }) },
 
     @{ Name = "sada: viditelnost bunek je obracena"; File = $submit; Edits = @(
-        @{ Old = 'visible[c] = !cells.outsideWorld(set.cells[c]);'
-           New = 'visible[c] = cells.outsideWorld(set.cells[c]);' }) },
+        @{ Old = 'visible[c] || !cells.outsideWorld(set.cells[c]);'
+           New = 'visible[c] || cells.outsideWorld(set.cells[c]);' }) },
 
     @{ Name = "sada: objekty viditelne bunky se neorezavaji"; File = $submit; Edits = @(
         @{ Old = 'if (culling.outside(item->model, bounds)) continue;'
@@ -258,9 +258,9 @@ $mutations = @(
 
     @{ Name = "sada: usek kresli materialem predchoziho"; File = $submit; Edits = @(
         @{ Old = 'bindMaterial(material);
-                    const Culling culling(ctx, material.vertexShader);
+                    const Culling culling(ctx, *material.vertexShader);
                     // kdy se nesmi davkovat'
-           New = 'const Culling culling(ctx, material.vertexShader); // kdy se nesmi davkovat' }) },
+           New = 'const Culling culling(ctx, *material.vertexShader); // kdy se nesmi davkovat' }) },
 
     @{ Name = "sada: davkuje se i bez hloubky a dratene modely"; File = $submit; Edits = @(
         @{ Old = 'const bool single = material.wireframe || ctx.depthbufferHandle == TARGET_INVALID || arenaCapacity == 0;'
@@ -457,12 +457,12 @@ $mutations = @(
     @{ Name = "material: navaze se jen pri zmene handlu"; File = $submit; Edits = @(
         @{ Old = 'bool debugTint = false;'
            New = 'bool debugTint = false; Assets::MaterialHandle lastBound{ 12345, 0 };' },
-        @{ Old = "bindMaterial(material);`n                const Culling culling(ctx, material.vertexShader);`n`n"
-           New = 'if (!(head.material == lastBound)) { lastBound = head.material; bindMaterial(material); } const Culling culling(ctx, material.vertexShader);' }) },
+        @{ Old = "bindMaterial(material);`n                const Culling culling(ctx, *material.vertexShader);`n`n"
+           New = 'if (!(head.material == lastBound)) { lastBound = head.material; bindMaterial(material); } const Culling culling(ctx, *material.vertexShader);' }) },
 
     @{ Name = "material: drat a kresleni bez hloubky material nenavazou"; File = $submit; Edits = @(
-        @{ Old = "bindMaterial(material);`n                const Culling culling(ctx, material.vertexShader);`n`n"
-           New = 'if (!material.wireframe && ctx.depthbufferHandle != TARGET_INVALID) bindMaterial(material); const Culling culling(ctx, material.vertexShader);' }) },
+        @{ Old = "bindMaterial(material);`n                const Culling culling(ctx, *material.vertexShader);`n`n"
+           New = 'if (!material.wireframe && ctx.depthbufferHandle != TARGET_INVALID) bindMaterial(material); const Culling culling(ctx, *material.vertexShader);' }) },
 
     @{ Name = "material: teren dema se kresli Lambertem"; File = $demoGame; Edits = @(
         @{ Old = '{ FragmentShaderId::TexturedLit, terrainTexture }'
@@ -1472,8 +1472,8 @@ $mutations = @(
         @{ Old = 'if (id == kLambert) return'
            New = 'if (id == kLambert || id == 0) return' }) },
     @{ Name = "opengl: zakriveni se nepouzije"; File = $geometryGl; Edits = @(
-        @{ Old = 'if (ctx.vertexShader == Assets::VertexShaderId::EarthCurvature) {'
-           New = 'if (false) {' }) },
+        @{ Old = 'std::memcpy(u[kVertexBlockRowGL], block.data, sizeof(block.data));'
+           New = '' }) },
     @{ Name = "opengl: chyba prekladu shaderu bez textu"; File = $programGl; Edits = @(
         @{ Old = 'log = std::string("preklad: ") + text;'
            New = '' }) },
@@ -1486,9 +1486,8 @@ $mutations = @(
     @{ Name = "opengl: normala obracene"; File = $shaderGl; Edits = @(
         @{ Old = 'cross(b.view - a.view, c.view - a.view)'
            New = 'cross(c.view - a.view, b.view - a.view)' }) },
-    @{ Name = "opengl: zakriveni jen ve svetle"; File = $shaderGl; Edits = @(
-        @{ Old = '        v.clip -= u[3] * drop;
-'
+    @{ Name = "opengl: zakriveni jen ve svetle"; File = $vertexEarth; Edits = @(
+        @{ Old = 'v.clip -= block(1) * drop;'
            New = '' }) },
     @{ Name = "opengl: drat trcici ze zaberu se kresli"; File = $shaderGl; Edits = @(
         @{ Old = 'u[4].y != 0.0 && !('
@@ -1592,10 +1591,10 @@ $mutations = @(
         @{ Old = 'u[7].w * w * sqrt(ray2);'
            New = 'u[7].w * w;' }) },
     @{ Name = "opengl: mlha bez vysky"; File = $shaderGl; Edits = @(
-        @{ Old = 'if (u[9].x > 0.0) {'
+        @{ Old = 'if (u[2].x > 0.0) {'
            New = 'if (false) {' }) },
     @{ Name = "opengl: mlha bez zakriveni"; File = $shaderGl; Edits = @(
-        @{ Old = '        rise += u[9].w * (w * w * ray2 - rise * rise);
+        @{ Old = '        rise += u[2].w * (w * w * ray2 - rise * rise);
 '
            New = '' }) },
     @{ Name = "opengl: mlha se nepouzije"; File = $geometryGl; Edits = @(
@@ -1706,8 +1705,8 @@ $mutations = @(
                     api.UseProgram(meshProgram);'
            New = '                    counter->count(mesh.indexCount, part);' }) },
     @{ Name = "opengl: statistika bez uniforem"; File = $geometryGl; Edits = @(
-        @{ Old = 'if (counter) counter->setUniforms(u[0]);'
-           New = '' }) },
+        @{ Old = 'if (counter) counter->begin(*ctx.vertexShader, u[0]);'
+           New = '{ const float none[kMeshUniformCountGL * 4] = {}; if (counter) counter->begin(*ctx.vertexShader, none); }' }) },
     @{ Name = "opengl: statistika cte bez bariery"; File = $counterGl; Edits = @(
         @{ Old = '            uint32_t drawn = 0;
             api.Barrier(gl::kBufferUpdateBarrierBit);'
@@ -1959,65 +1958,110 @@ $mutations = @(
     @{ Name = "hladke osvetleni: zmena dolu a doprava prohozena"; File = $smoothLambert; Edits = @(
         @{ Old = 'ctx.dxX = x.dx; ctx.dxY = y.dx; ctx.dxZ = z.dx;'
            New = 'ctx.dxX = x.dy; ctx.dxY = y.dy; ctx.dxZ = z.dy;' }) },
-    @{ Name = "vertex shader: normala matici modelu misto kofaktoru"; File = $vertexShader; Edits = @(
+    @{ Name = "vertex shader: normala matici modelu misto kofaktoru"; File = $vertexNormal; Edits = @(
         @{ Old = 'if (!(length2 > 0.0f)) return { 0.0f, 0.0f, 0.0f };'
            New = 'if (length2 > 0.0f) { const float a = m[0] * n.x + m[1] * n.y + m[2] * n.z, b = m[4] * n.x + m[5] * n.y + m[6] * n.z, c = m[8] * n.x + m[9] * n.y + m[10] * n.z, i = 1.0f / sqrtf(a * a + b * b + c * c); return { a * i, b * i, c * i }; }' }) },
     @{ Name = "vertex shader: orez pocita polohu vychozim shaderem"; File = $geometryDib; Edits = @(
-        @{ Old = '&Shader::position };'
-           New = '&VertexTransform::position };' }) },
+        @{ Old = 'out.vertex.positions(&p, 1, &cp);'
+           New = 'cp = Assets::VertexTransform::position({ p.x, p.y, p.z, p.w }, out.vertex.uniforms, {});' }) },
     @{ Name = "vertex shader: zakriveni neposune polohu pro normaly"; File = $vertexEarth; Edits = @(
-        @{ Old = 'out.viewY -= e.upY * drop;'
+        @{ Old = 'out.viewY -= b.upY * d;'
            New = '' }) },
     @{ Name = "vertex shader: zakriveni neposune hloubku"; File = $vertexEarth; Edits = @(
-        @{ Old = 'out.clipZ -= e.clipUpZ * drop;'
+        @{ Old = 'out.clipZ -= b.clipUpZ * d;'
            New = '' }) },
-    @{ Name = "zakriveni: vzdalenost i s vyskou"; File = $earthCurvature; Edits = @(
-        @{ Old = ' - height * height);'
-           New = ');' }) },
-    @{ Name = "zakriveni: smer nahoru v prostoru kamery misto sveta"; File = $deviceContext; Edits = @(
+    @{ Name = "zakriveni: vzdalenost i s vyskou"; File = $vertexEarth; Edits = @(
+        @{ Old = 'z * z - height * height);'
+           New = 'z * z);' }) },
+    @{ Name = "zakriveni: smer nahoru v prostoru kamery misto sveta"; File = $vertexEarth; Edits = @(
         @{ Old = 'const Vec4 up = view * Vec4(0.0f, 1.0f, 0.0f, 0.0f);'
            New = 'const Vec4 up(0.0f, 1.0f, 0.0f, 0.0f);' }) },
-    @{ Name = "zakriveni: refrakce opacne"; File = $drawCommand; Edits = @(
+    @{ Name = "zakriveni: refrakce opacne"; File = $vertexEarth; Edits = @(
         @{ Old = '(1.0f - k) / (2.0f * radius)'
            New = '(1.0f + k) / (2.0f * radius)' }) },
     @{ Name = "zakriveni: prehrani command ignoruje"; File = $submit; Edits = @(
-        @{ Old = 'r.ctx.earthBend = c.earth.bend;'
+        @{ Old = 'r.ctx.setVertexParams(c.vertexParams.shader, c.vertexParams.data);'
            New = '' }) },
     @{ Name = "zakriveni: vertex shader materialu se nenastavi"; File = $submit; Edits = @(
         @{ Old = 'ctx.vertexShader = material.vertexShader;'
            New = '' }) },
     @{ Name = "zakriveni: odrezani o poklesu nevi"; File = $submit; Edits = @(
-        @{ Old = 'return ctx.earthBend == 0.0f ? Rule::Plain : Rule::Curved;'
-           New = 'return Rule::Plain;' }) },
+        @{ Old = 'rule(!shader.moves ? Rule::Plain :'
+           New = 'rule(shader.moves ? Rule::Plain :' }) },
     @{ Name = "zakriveni: bunky sady o poklesu nevedi"; File = $submit; Edits = @(
-        @{ Old = 'const Culling cells(ctx, Assets::VertexShaderId::EarthCurvature);'
-           New = 'const Culling cells(ctx, Assets::VertexShaderId::Transform);' }) },
+        @{ Old = 'const Culling cells(ctx, *shader);'
+           New = 'const Culling cells(ctx, Assets::kVertexProgram<Assets::VertexTransform>); (void)shader;' }) },
     @{ Name = "zakriveni: odrezani neodreze nic"; File = $submit; Edits = @(
-        @{ Old = 'return Geometry::boundsOutsideClip(viewProjection * model, view * model, bounds, earth);'
+        @{ Old = 'return Geometry::boundsOutsideClip(viewProjection * model, view * model, bounds, sweep());'
            New = 'return false;' }) },
-    @{ Name = "zakriveni: pokles jen podle posledniho rohu obalky"; File = $bounds; Edits = @(
-        @{ Old = 'if (d > drop) drop = d;'
-           New = 'if (i == 7) drop = d;' }) },
-    @{ Name = "material: neznamy vertex shader projde"; File = $resources; Edits = @(
-        @{ Old = 'static_cast<uint32_t>(material.vertexShader) < static_cast<uint32_t>(VertexShaderId::Count)'
-           New = 'true' }) },
-    @{ Name = "zakriveni: pokles jen podle prvniho rohu obalky"; File = $bounds; Edits = @(
-        @{ Old = 'if (d > drop) drop = d;'
-           New = 'if (i == 0) drop = d;' }) },
+    @{ Name = "zakriveni: pokles jen podle posledniho rohu obalky"; File = $vertexEarth; Edits = @(
+        @{ Old = 'if (d > most) most = d;'
+           New = 'if (i == 7) most = d;' }) },
+    @{ Name = "material: chybejici vertex shader projde"; File = $resources; Edits = @(
+        @{ Old = '&& material.vertexShader != nullptr;'
+           New = '&& true;' }) },
+    @{ Name = "zakriveni: pokles jen podle prvniho rohu obalky"; File = $vertexEarth; Edits = @(
+        @{ Old = 'if (d > most) most = d;'
+           New = 'if (i == 0) most = d;' }) },
     @{ Name = "zakriveni: objekty sady se rezou bez poklesu"; File = $submit; Edits = @(
-        @{ Old = 'const Culling culling(ctx, material.vertexShader);
+        @{ Old = 'const Culling culling(ctx, *material.vertexShader);
                     // kdy'
-           New = 'const Culling culling(ctx, Assets::VertexShaderId::Transform);
+           New = 'const Culling culling(ctx, Assets::kVertexProgram<Assets::VertexTransform>);
                     // kdy' }) },
     @{ Name = "normaly: rohy trojuhelniku prohozene"; File = $geometryDib; Edits = @(
         @{ Old = 'out.viewNormals[3 * corner[k / 3] + k % 3]'
            New = 'out.viewNormals[3 * corner[2 - k / 3] + k % 3]' }) },
     @{ Name = "vertex shader: zakriveni neposune w"; File = $vertexEarth; Edits = @(
-        @{ Old = 'out.clipW -= e.clipUpW * drop;'
+        @{ Old = 'out.clipW -= b.clipUpW * d;'
            New = '' }) },
-    @{ Name = "zakriveni: polomer 0 neni rovna zem"; File = $drawCommand; Edits = @(
+    @{ Name = "zakriveni: polomer 0 neni rovna zem"; File = $vertexEarth; Edits = @(
         @{ Old = 'std::isfinite(bend) ? bend : 0.0f'
            New = 'bend' }) },
+    @{ Name = "vertex shader: material ukaze jen vychozi polohy"; File = $geometryDib; Edits = @(
+        @{ Old = 'vertex.positions(mesh.positions + vi, '
+           New = 'vertex.positions(mesh.positions, ' }) },
+    @{ Name = "vertex shader: posledni usek vrcholu se nespocita"; File = $geometryDib; Edits = @(
+        @{ Old = '(std::min)(kChunk, mesh.vertexCount - vi)'
+           New = '(mesh.vertexCount - vi < kChunk && vi ? size_t(0) : (std::min)(kChunk, mesh.vertexCount - vi))' }) },
+    @{ Name = "parametry shaderu: dostane je i jiny shader"; File = $deviceContext; Edits = @(
+        @{ Old = '&shader == vertexParamsOf ? vertexParams : nullptr'
+           New = 'vertexParamsOf ? vertexParams : nullptr' }) },
+    @{ Name = "parametry shaderu: prepare dostane vychozi"; File = $vertexProgram; Edits = @(
+        @{ Old = 'if (params) std::memcpy(&p, params, sizeof(p));'
+           New = '' }) },
+    @{ Name = "odrezani: shader bez sweep se bere jako nehybny"; File = $submit; Edits = @(
+        @{ Old = 'shader.sweep ? Rule::Moved : Rule::Never'
+           New = 'shader.sweep ? Rule::Moved : Rule::Plain' }) },
+    @{ Name = "odrezani: ve smisene sade rozhodne posledni shader"; File = $submit; Edits = @(
+        @{ Old = 'visible[c] = visible[c] || !cells'
+           New = 'visible[c] = !cells' }) },
+    @{ Name = "mlha: pokles zeme se z prikazu ztrati"; File = $submit; Edits = @(
+        @{ Old = 'r.ctx.fogGroundBend = c.fog.groundBend;'
+           New = '' }) },
+    @{ Name = "nahrani: vertex shadery se neohlasi"; File = $framePipeline; Edits = @(
+        @{ Old = 'resources.materialForEach([&](const Assets::Material& m) { device.vertexShaderRegister(*m.vertexShader); });'
+           New = '' }) },
+    @{ Name = "opengl: vertex shader bez GLSL projde"; File = $geometryGl; Edits = @(
+        @{ Old = 'if (!shader.glsl) throw'
+           New = 'if (false) throw' }) },
+    @{ Name = "opengl: kazde ohlaseni prelozi program znovu"; File = $programGl; Edits = @(
+        @{ Old = 'if (find(shader) != 0) return;'
+           New = '' }) },
+    @{ Name = "opengl: programy vertex shaderu nezaniknou"; File = $programGl; Edits = @(
+        @{ Old = '~VertexProgramsGL() { for (const Entry& e : entries) api.DeleteProgram(e.program); }'
+           New = '~VertexProgramsGL() {}' }) },
+    @{ Name = "zakriveni: zaporny pokles projde"; File = $vertexEarth; Edits = @(
+        @{ Old = 'params.bend > 0.0f ? params.bend : 0.0f'
+           New = 'params.bend' }) },
+    @{ Name = "opengl: neohlaseny shader se hlasi porad"; File = $geometryGl; Edits = @(
+        @{ Old = 'missingShaderReported = true;'
+           New = '' }) },
+    @{ Name = "opengl: neohlasenym shaderem se kresli"; File = $geometryGl; Edits = @(
+        @{ Old = 'if (meshProgram == 0) [[unlikely]] {'
+           New = 'if (false) {' }) },
+    @{ Name = "opengl: statistika pocita vychozim shaderem"; File = $counterGl; Edits = @(
+        @{ Old = 'program = programs.find(shader);'
+           New = 'program = programs.find(Assets::kVertexProgram<Assets::VertexTransform>); (void)shader;' }) },
     # mlha (Funkce-25)
     @{ Name = "mlha: hloubka misto skutecne vzdalenosti"; File = $fog; Edits = @(
         @{ Old = 'fog.density * w * sqrtf(ray2)'
@@ -2035,11 +2079,11 @@ $mutations = @(
         @{ Old = 'return level > -60.0f ? level : -60.0f;'
            New = 'return level;' }) },
     @{ Name = "mlha: vyska se zakrivenim od roviny"; File = $fog; Edits = @(
-        @{ Old = 'rise += fog.earthBend * (w * w * ray2 - rise * rise);'
+        @{ Old = 'rise += fog.groundBend * (w * w * ray2 - rise * rise);'
            New = '' }) },
-    @{ Name = "mlha: zakriveni i pro material bez nej"; File = $deviceContext; Edits = @(
-        @{ Old = 'if (vertexShader == Assets::VertexShaderId::EarthCurvature) f.earthBend'
-           New = 'f.earthBend' }) },
+    @{ Name = "mlha: pokles zeme se nepreda"; File = $deviceContext; Edits = @(
+        @{ Old = 'f.groundBend = fogGroundBend;'
+           New = '' }) },
     @{ Name = "mlha: nebere posun viewportu"; File = $deviceContext; Edits = @(
         @{ Old = '(0.5f - float(viewport.x)) * dx'
            New = '0.5f * dx' }) },
@@ -2065,7 +2109,7 @@ $mutations = @(
         @{ Old = 'const bool valid = density > 0.0f && std::isfinite(density);'
            New = 'const bool valid = true;' }) },
     @{ Name = "mlha: neplatny falloff projde"; File = $drawCommand; Edits = @(
-        @{ Old = 'const bool valid = falloff > 0.0f && std::isfinite(falloff) && std::isfinite(base);'
+        @{ Old = 'const bool valid = falloff > 0.0f && std::isfinite(falloff) && std::isfinite(base) && std::isfinite(groundBend);'
            New = 'const bool valid = true;' }) },
     @{ Name = "mlha: prehrani zapomene falloff"; File = $submit; Edits = @(
         @{ Old = 'r.ctx.fogFalloff = c.fog.falloff;'
@@ -2359,8 +2403,8 @@ $mutations = @(
            New = 'if (c.w != 0.0f && c.z / c.w > 1.0f) ++outside[5];' }) },
 
     @{ Name = "odrezani: pohled se bere jednou pro cely seznam"; File = $submit; Edits = @(
-        @{ Old = "const Culling culling(ctx, material.vertexShader);`n`n"
-           New = "static const Culling culling(ctx, material.vertexShader);`n`n" }) },
+        @{ Old = "const Culling culling(ctx, *material.vertexShader);`n`n"
+           New = "static const Culling culling(ctx, *material.vertexShader);`n`n" }) },
 
     @{ Name = "odrezani: staci jeden roh mimo"; File = $bounds; Edits = @(
         @{ Old = 'for (int n : outside) if (n == 8) return true;'

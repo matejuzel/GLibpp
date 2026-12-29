@@ -158,6 +158,13 @@ namespace GLibpp::Render {
             if (const std::unique_ptr<MeshGL>* stored = meshes.find(h)) (*stored)->update(mesh);
         }
 
+        // jen pri startu; vyjimka projde ven
+        void vertexShaderRegisterImpl(const Assets::VertexProgram& shader)
+        {
+            geometry.prepare(shader);
+            counter.prepare(shader);
+        }
+
         // jen pri startu; vyjimka projde ven a puvodni obsah necha byt
         void textureRegisterImpl(Assets::TextureHandle h, const Assets::TextureData& texture)
         {
