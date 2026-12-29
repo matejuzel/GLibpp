@@ -69,6 +69,8 @@ namespace GLibpp::Render {
 
             api.CreateTextures(gl::kTexture2D, 1, &texture);
             api.TextureStorage2D(texture, 1, depth ? gl::kDepthComponent32F : gl::kRgba8, width, height);
+            // vzorkuje se jen uroven 0, linearne jako na DIB; vychozi filtr by bral nejblizsi texel
+            if (!depth && isShaderResource()) api.TextureParameteri(texture, gl::kTextureMinFilter, int32_t(gl::kLinear));
 
             api.CreateFramebuffers(1, &framebuffer);
             api.NamedFramebufferTexture(framebuffer, depth ? gl::kDepthAttachment : gl::kColorAttachment0, texture, 0);

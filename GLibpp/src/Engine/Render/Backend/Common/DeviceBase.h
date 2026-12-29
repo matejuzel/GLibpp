@@ -300,14 +300,16 @@ namespace GLibpp::Render {
         // residency target textury (DIB: ShaderResource target, GL: textura FBO
         // attachmentu) - umoznuje bindnout texturu jako framebuffer commandem
         // SetFramebuffer a kreslit do ni (render-to-texture);
-        // INVALID = textura nezaregistrovana / backend render-to-texture neumi
+        // INVALID = textura nezaregistrovana / backend render-to-texture neumi.
+        // Smysl ma jen u dynamicke textury: staticka se vzorkuje ze zmensenych
+        // urovni, takze ji OpenGL target nevyda vubec
         TargetHandle textureTargetGet(Assets::TextureHandle h) noexcept
         {
             return static_cast<DerivedDevice*>(this)->textureTargetGetImpl(h);
         }
 
         // kopie barevneho obsahu targetu (napr. framebuffer -> capture textura
-        // na konci framu; GL: glCopyTexSubImage/blit); nekompatibilni rozmery
+        // na konci framu; GL: glCopyImageSubData); nekompatibilni rozmery
         // nebo nevalidni handly se tise preskoci
         void targetCopyColor(TargetHandle src, TargetHandle dst) noexcept
         {
@@ -343,7 +345,8 @@ namespace GLibpp::Render {
         // volajici uvolnil jinde nez na render vlakne - velke bloky na halde
         // by jinak cekaly na zamek haldy (Chyba-23). Bez retired ho zarizeni
         // uvolni samo. Zarizeni, ktere obsah v pameti procesoru nedrzi (CUDA),
-        // retired nechava prazdne.
+        // retired nechava prazdne;
+        // OpenGL do nej da prave nahrane pixely, ktere uz nepotrebuje.
         bool textureStream(Assets::TextureHandle h, PreparedTexture&& texture, PreparedTexture* retired = nullptr) noexcept
         {
             try {
@@ -421,7 +424,8 @@ namespace GLibpp::Render {
         // pocitat neumi, vraci nuly vzdy.
         // Cena: DIB pricita ve smycce, kde o orezu stejne rozhoduje; CUDA
         // spousti na kazdou davku vykresleni maly kernel navic a ve finishFrame
-        // cte jedno cislo.
+        // cte jedno cislo; OpenGL spousti compute shader na kazdou cast davky a cte
+        // cislo ve frameStatsTake.
         // Vola se z render vlakna.
         void frameStatsEnable(bool on) noexcept
         {

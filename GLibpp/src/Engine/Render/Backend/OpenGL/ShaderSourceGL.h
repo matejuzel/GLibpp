@@ -17,7 +17,7 @@ namespace GLibpp::Render {
 
     // u: 0 viewport -> target (meritko xy, posun zw), 1 smer ke svetlu + ambient,
     // 2 smer nahoru ve view + zakriveni Zeme (bend), 3 smer nahoru v clip space,
-    // 4 x = shader, y = drateny model, z = mesh ma UV, w = mesh ma normaly,
+    // 4 x = shader, y = drateny model, w = mesh ma normaly,
     // 5 xy = 1 / rozmer viewportu, z = je textura,
     // 6 ladici odstin 0..255, 7 barva mlhy 0..255 + hustota,
     // 8 paprsek pixelu (rayX0, rayDX, rayY0, rayDY),
@@ -31,7 +31,7 @@ namespace GLibpp::Render {
         && int(Assets::FragmentShaderId::TexturedLit) == 6 && int(Assets::FragmentShaderId::SmoothLambert) == 7
         && int(Assets::FragmentShaderId::Count) == 8, "novy shader: doplnit do GLSL");
 
-    // zacatek obou shaderu meshe
+    // zacatek vsech shaderu meshe
     inline constexpr const char* kMeshCommonGL = R"glsl(#version 460 core
 layout(location = 0) uniform vec4 u[11];
 
@@ -41,32 +41,25 @@ int shaderId() { return int(u[4].x); }
 float lambert(vec3 n) { return u[1].w + clamp(dot(n, u[1].xyz), 0.0, 1.0) * (1.0 - u[1].w); }
 )glsl";
 
-    inline constexpr const char* kMeshVertexShaderGL = R"glsl(
+    // vrcholy meshe: vertex shader a pocitani trojuhelniku
+    inline constexpr const char* kMeshGeometryGL = R"glsl(
 struct Instance { vec4 mvp[4]; vec4 modelView[4]; vec4 color; };   // matice po radcich, barva 0..255
 
 layout(std430, binding = 0) readonly buffer Positions { vec4 positions[]; };
 layout(std430, binding = 1) readonly buffer Indices { uint indices[]; };
-layout(std430, binding = 2) readonly buffer Uvs { vec2 uvs[]; };
-layout(std430, binding = 3) readonly buffer Normals { float normals[]; };
 layout(std430, binding = 4) readonly buffer Instances { Instance instances[]; };
-
-flat out vec4 vColor;
-flat out float vIntensity;   // ploche osvetleni
-out vec3 vNormal;            // jen SmoothLambert; delka neni jednotkova
-out vec2 vUv;
-invariant gl_Position;
 
 struct Vertex { vec4 clip; vec3 view; };
 
 vec4 transform(vec4 m[4], vec4 p) { return vec4(dot(m[0], p), dot(m[1], p), dot(m[2], p), dot(m[3], p)); }
 
 // VertexTransform + VertexEarthCurvature (bend 0 = beze zmeny)
-Vertex vertexAt(uint corner)
+Vertex vertexAt(uint instance, uint corner)
 {
     vec4 p = positions[indices[corner]];
     Vertex v;
-    v.clip = transform(instances[gl_InstanceID].mvp, p);
-    vec4 view = transform(instances[gl_InstanceID].modelView, p);
+    v.clip = transform(instances[instance].mvp, p);
+    vec4 view = transform(instances[instance].modelView, p);
     v.view = view.w != 1.0 ? view.xyz / view.w : view.xyz;
     if (u[2].w != 0.0) {
         float height = dot(v.view, u[2].xyz);
@@ -76,6 +69,17 @@ Vertex vertexAt(uint corner)
     }
     return v;
 }
+)glsl";
+
+    inline constexpr const char* kMeshVertexShaderGL = R"glsl(
+layout(std430, binding = 2) readonly buffer Uvs { vec2 uvs[]; };
+layout(std430, binding = 3) readonly buffer Normals { float normals[]; };
+
+flat out vec4 vColor;
+flat out float vIntensity;   // ploche osvetleni
+out vec3 vNormal;            // jen SmoothLambert; delka neni jednotkova
+out vec2 vUv;
+invariant gl_Position;
 
 // transformNormal (VertexShader.h): matice kofaktoru; nulova = vrchol normalu nema
 vec3 normalAt(uint corner)
@@ -106,7 +110,8 @@ void main()
 {
     uint id = uint(gl_VertexID);
     uint first = id - id % 3u;
-    Vertex a = vertexAt(first), b = vertexAt(first + 1u), c = vertexAt(first + 2u);
+    uint instance = uint(gl_InstanceID);
+    Vertex a = vertexAt(instance, first), b = vertexAt(instance, first + 1u), c = vertexAt(instance, first + 2u);
 
     vec3 n = cross(b.view - a.view, c.view - a.view);
     float len = length(n);
@@ -114,7 +119,7 @@ void main()
 
     vColor = instances[gl_InstanceID].color;
     vIntensity = lambert(n);
-    vUv = u[4].z != 0.0 ? uvs[indices[id]] : vec2(0.0);
+    vUv = uvs[indices[id]];
     vNormal = n;
     if (shaderId() == kSmooth && u[4].w != 0.0) {
         vec3 own = normalAt(id);
@@ -123,7 +128,7 @@ void main()
 
     // jedno misto v kodu pro vsechny rohy: sousedni trojuhelniky dostanou
     // tentyz vrchol na bit a nevznikne prasklina
-    vec4 clip = vertexAt(id).clip;
+    vec4 clip = vertexAt(instance, id).clip;
     clip.xy = clip.xy * u[0].xy + clip.w * u[0].zw;
     // co se kreslit nema, jde cele za far rovinu; drat trcici ze zaberu se
     // nekresli vubec (jako DIB)
@@ -226,6 +231,56 @@ void main()
 flat in vec4 vColor;
 layout(location = 0) out vec4 color;
 void main() { color = vColor; }
+)glsl";
+
+    // Statistika trojuhelniku: kolik jich neodpadne testem zaberu (outcode a
+    // pravidla ve FrameStats.h). Skupina = instance (y) a cast trojuhelniku (x);
+    // z = dalsi serie skupin meshe, ktery se do jedne nevejde.
+    inline constexpr uint32_t kTrianglesPerGroupGL = 64;
+    inline constexpr uint32_t kMaxGroupsGL = 65535;   // tolik zarucuje norma
+
+    inline constexpr const char* kTriangleCountShaderGL = R"glsl(
+layout(local_size_x = 64) in;
+layout(std430, binding = 5) buffer Counter { uint drawn; };
+
+// clipOutcode (ClipTriangle.h)
+uint outcode(vec4 c)
+{
+    uint o = c.w > 1e-5 && c.w <= 1e30 ? 0u : 64u;
+    for (int i = 0; i < 3; ++i) {
+        if (!(c[i] >= -c.w)) o |= 1u << (2 * i);
+        if (!(c[i] <= c.w)) o |= 2u << (2 * i);
+    }
+    return o;
+}
+
+void main()
+{
+    uint first = 3u * (gl_GlobalInvocationID.x + gl_WorkGroupID.z * 65535u * 64u);
+    if (first >= uint(indices.length())) return;
+    uint instance = gl_WorkGroupID.y;
+    uint a = outcode(vertexAt(instance, first).clip);
+    uint b = outcode(vertexAt(instance, first + 1u).clip);
+    uint c = outcode(vertexAt(instance, first + 2u).clip);
+    if ((a & b & c) == 0u && (u[4].y == 0.0 || (a | b | c) == 0u)) atomicAdd(drawn, 1u);
+}
+)glsl";
+
+    // jeden trojuhelnik pres cely target
+    inline constexpr const char* kFullscreenVertexShaderGL = R"glsl(#version 460 core
+void main() { gl_Position = vec4(gl_VertexID == 1 ? 3.0 : -1.0, gl_VertexID == 2 ? 3.0 : -1.0, 0.0, 1.0); }
+)glsl";
+
+    // convertDepthToGrayScalar (DepthToGray.h); karta uklada hloubku 0..1 misto
+    // NDC -1..1, takze (1 - z) / 2 je tady 1 - hloubka
+    inline constexpr const char* kDepthGrayFragmentShaderGL = R"glsl(#version 460 core
+layout(binding = 0) uniform sampler2D depth;
+layout(location = 0) out vec4 color;
+void main()
+{
+    float t = clamp(1.0 - texelFetch(depth, ivec2(gl_FragCoord.xy), 0).r, 0.0, 1.0);
+    color = vec4(vec3(floor(sqrt(sqrt(t)) * 255.0)) / 255.0, 1.0);
+}
 )glsl";
 
 }

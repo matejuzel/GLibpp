@@ -185,7 +185,7 @@ struct AppConfig {
             << "\n"
             << "[render]\n"
             << "# backend: auto (nejlepsi dostupny, titulek pak ukaze 'auto') | dib | cuda | opengl\n"
-            << "# opengl je rozpracovany: zatim bez zachyceni obrazu, kresleni do textury a streamovanych textur.\n"
+            << "# opengl kresli grafickou kartou (OpenGL 4.6); auto ho zatim nevybira.\n"
             << "# cuda jen v binarce prelozene s CUDA Toolkitem; vyslovna volba, ktera\n"
             << "# nejde spustit, skonci chybou. Prebije ji prepinac --backend.\n"
             << "backend = " << backendText(backend) << "\n"

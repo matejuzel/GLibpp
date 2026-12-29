@@ -1,5 +1,6 @@
 ﻿// Backend OpenGL (backlog Funkce-4): kontext, targety, clear, vydani snimku,
-// meshe, textury, osvetleni, mlha a davky.
+// meshe, textury, osvetleni, mlha, davky, zachyceni, kresleni do textury,
+// streamovane textury, zmena meshe a statistika trojuhelniku.
 //
 //  1) Falesny ovladac (FakeGL): misto OpenGL nahradni funkce, ktere si vedou
 //     zive objekty a umi selhat na povel. Bezi vsude, i bez grafiky (CI).
@@ -75,6 +76,7 @@ namespace OpenGLTest {
             buffers.clear(); programs.clear(); arrays.clear();
             bufferError = 0; bufferErrorAt = buffersMade = 0;
             attached.clear(); bound = 0; mipmaps = 0; drawn.clear(); unit0 = 0;
+            unsafeRead = false; barriers = 0; subImageError = 0; copies = counterReads = 0; dispatched.clear();
             compiled = linked = 1; linksBeforeFailure = 1 << 20; vertexBuffers = 8;
             maxBlock = 1 << 27;
         }
@@ -136,7 +138,16 @@ namespace OpenGLTest {
         static void drawInstanced(uint32_t mode, int32_t first, int32_t count, int32_t n) { drawArrays(mode, first, count); drawn.push_back({ uploaded, n }); }
         static inline int mipmaps = 0;
         static inline uint32_t unit0 = 0;
-        static void subImage(uint32_t, int32_t, int32_t, int32_t, int32_t, int32_t, uint32_t, uint32_t, const void*) {}
+        static inline uint32_t subImageError = 0;    // nastavi TextureSubImage2D
+        static void subImage(uint32_t, int32_t, int32_t, int32_t, int32_t, int32_t, uint32_t, uint32_t, const void*) { if (subImageError) error = subImageError; }
+        static inline int copies = 0, counterReads = 0;
+        static void copyImage(uint32_t, uint32_t, int32_t, int32_t, int32_t, int32_t, uint32_t, uint32_t, int32_t, int32_t, int32_t, int32_t, int32_t, int32_t, int32_t) { ++copies; }
+        static inline uint32_t barriers = 0;      // od posledniho compute shaderu
+        static inline bool unsafeRead = false;    // cteni bufferu bez bariery
+        static void barrier(uint32_t bits) { barriers |= bits; }
+        static void getBufferSubData(uint32_t, int64_t, int64_t, void* v) { ++counterReads; if (!(barriers & gl::kBufferUpdateBarrierBit)) unsafeRead = true; *static_cast<uint32_t*>(v) = 5; }
+        static inline std::vector<std::vector<uint32_t>> dispatched;
+        static void dispatch(uint32_t x, uint32_t y, uint32_t z) { barriers = 0; dispatched.push_back({ x, y, z }); }
         static void generateMipmap(uint32_t) { ++mipmaps; }
         static void parameterInt(uint32_t, uint32_t, int32_t) {}
         static void parameterFloat(uint32_t, uint32_t, float) {}
@@ -188,6 +199,10 @@ namespace OpenGLTest {
             if (is("glDrawArraysInstanced")) return reinterpret_cast<void*>(&drawInstanced);
             if (is("glNamedBufferSubData")) return reinterpret_cast<void*>(&bufferSubData);
             if (is("glTextureSubImage2D")) return reinterpret_cast<void*>(&subImage);
+            if (is("glCopyImageSubData")) return reinterpret_cast<void*>(&copyImage);
+            if (is("glGetNamedBufferSubData")) return reinterpret_cast<void*>(&getBufferSubData);
+            if (is("glDispatchCompute")) return reinterpret_cast<void*>(&dispatch);
+            if (is("glMemoryBarrier")) return reinterpret_cast<void*>(&barrier);
             if (is("glGenerateTextureMipmap")) return reinterpret_cast<void*>(&generateMipmap);
             if (is("glTextureParameteri")) return reinterpret_cast<void*>(&parameterInt);
             if (is("glTextureParameterf")) return reinterpret_cast<void*>(&parameterFloat);
@@ -240,6 +255,139 @@ namespace OpenGLTest {
 
     bool contains(const std::string& text, const char* part) { return text.find(part) != std::string::npos; }
 
+    Assets::TextureData plainTexture(uint32_t width, uint32_t height, bool dynamic)
+    {
+        Assets::TextureData data;
+        data.width = width; data.height = height; data.dynamic = dynamic;
+        data.pixels.assign(size_t(width) * height, 0xFF112233u);
+        return data;
+    }
+
+    // Kresli, zachytava a cte jen to, co jde.
+    void testFakeTextureTargets()
+    {
+        Assets::ResourceManager resources;
+        const auto cube = resources.meshRegister(Geometry::MeshFactory::CreateCube(1.0f));
+        FakeDevice device;
+        device.meshRegister(cube, resources.meshGet(cube));
+        const Assets::TextureHandle a{ 0, 0 }, still{ 1, 0 };
+        device.textureRegister(a, plainTexture(8, 6, true));
+        device.textureRegister(still, plainTexture(8, 6, false));
+        const auto window = device.targetCreate(RenderTargetDescriptor::FramebufferRGBA32bit(8, 6));
+        const auto depth = device.targetCreate(RenderTargetDescriptor::Depthbuffer32F(8, 6));
+        const auto little = device.targetCreate(RenderTargetDescriptor::Texture(4, 4));
+        const auto image = device.textureTargetGet(a);
+
+        auto ctx = device.createContext();
+        ctx.framebufferHandle = image;
+        ctx.texture = a;
+        FakeGL::unit0 = 77;
+        device.drawMesh(ctx, cube, Mtx4::Identity(), Core::Color(1, 2, 3), false);
+        check(FakeGL::drawColor == device.targetGet(image).texture && FakeGL::unit0 == 0,
+            "textura, do ktere se prave kresli, se zaroven necte");
+        ctx.framebufferHandle = window;
+        device.drawMesh(ctx, cube, Mtx4::Identity(), Core::Color(1, 2, 3), false);
+        check(FakeGL::unit0 == device.targetGet(image).texture, "textura, do ktere se kreslilo, se v dalsim pruchodu cte primo");
+        ctx.texture = still;
+        device.drawMesh(ctx, cube, Mtx4::Identity(), Core::Color(1, 2, 3), false);
+        check(FakeGL::unit0 != 0 && FakeGL::unit0 != device.targetGet(image).texture, "staticka textura se cte ze sveho obrazu");
+
+        FakeGL::copies = 0;
+        for (const auto& [from, to] : { std::pair{ window, window }, { window, little }, { depth, image }, { window, depth },
+                                        { window, FakeDevice::TARGET_INVALID }, { FakeDevice::TARGET_INVALID, image } })
+            device.targetCopyColor(from, to);
+        check(FakeGL::copies == 0, "zachyceni: sam do sebe, jiny rozmer, hloubka a neplatny handle se preskoci");
+        device.targetCopyColor(window, image);
+        check(FakeGL::copies == 1, "zachyceni: stejne velka barva se zkopiruje");
+
+        FakeGL::drawColor = 0;
+        device.targetCopyDepthGray(window, image);
+        device.targetCopyDepthGray(depth, little);
+        device.targetCopyDepthGray(depth, depth);
+        check(FakeGL::drawColor == 0, "zachyceni hloubky: barva misto hloubky, jiny rozmer a hloubka jako cil se preskoci");
+        device.targetCopyDepthGray(depth, image);
+        check(FakeGL::drawColor == device.targetGet(image).texture && FakeGL::drawDepth == 0 && FakeGL::unit0 == device.targetGet(depth).texture,
+            "zachyceni hloubky: kresli se do textury a hloubka se jen cte");
+
+        // textura zanikne a nova dostane jeji cislo
+        ctx.framebufferHandle = image;
+        device.drawMesh(ctx, cube, Mtx4::Identity(), Core::Color(1, 2, 3), false);
+        const uint32_t before = device.targetGet(image).texture;
+        ctx.framebufferHandle = window;
+        device.textureEvict(a);
+        check(!device.textureResident(a) && device.textureTargetGet(a) == FakeDevice::TARGET_INVALID && !device.targetIsValid(image),
+            "uvolnena textura nema obsah ani target");
+        device.textureRegister(a, plainTexture(8, 6, true));
+        ctx.framebufferHandle = device.textureTargetGet(a);
+        FakeGL::attached.clear();   // co ovladac odpoji s texturou
+        device.drawMesh(ctx, cube, Mtx4::Identity(), Core::Color(1, 2, 3), false);
+        check(device.targetGet(ctx.framebufferHandle).texture == before && FakeGL::drawColor == before,
+            "nova textura s cislem stare se do kresleni znovu pripoji");
+    }
+
+    void testFakeStreaming()
+    {
+        FakeDevice device;
+        const Assets::TextureHandle slot{ 3, 0 };
+        device.textureReserve(slot);
+        check(!device.textureResident(slot), "streamovane misto je na zacatku prazdne");
+
+        Render::PreparedTexture incoming = Render::prepareTexture(plainTexture(4, 4, false)), retired;
+        FakeGL::error = 0x0502;   // zbyla od kresleni
+        check(device.textureStream(slot, std::move(incoming), &retired) && device.textureResident(slot) && FakeGL::textures.size() == 1
+            && device.textureTargetGet(slot) == FakeDevice::TARGET_INVALID && retired.data.pixels.size() == 16,
+            "streamovani: obsah je na GPU a pixely se predaji k uvolneni jinam");
+        FakeGL::error = 0;
+        check(device.textureStream(slot, Render::prepareTexture(plainTexture(8, 2, false))) && FakeGL::textures.size() == 1,
+            "streamovani: novy obsah nahradi stary, i jineho rozmeru");
+
+        logged("");
+        FakeGL::storageError = gl::kOutOfMemory;
+        const bool first = device.textureStream(slot, Render::prepareTexture(plainTexture(4, 4, false)));
+        const bool second = device.textureStream(slot, Render::prepareTexture(plainTexture(4, 4, false)));
+        check(!first && !second && !device.textureResident(slot) && FakeGL::textures.empty() && logged("textureStream selhalo") == 1,
+            "streamovani bez pameti: misto zustane prazdne a rada selhani se ohlasi jednou");
+        FakeGL::storageError = 0;
+        check(!device.textureStream(slot, Render::PreparedTexture{}) && !device.textureResident(slot), "streamovani neplatnych dat selze");
+        check(device.textureStream(slot, Render::prepareTexture(plainTexture(4, 4, false))), "streamovani: po selhani to jde znovu");
+        device.textureEvict(slot);
+        device.textureEvict(slot);
+        check(!device.textureResident(slot) && FakeGL::textures.empty(), "uvolneni mista (i opakovane) obsah smaze");
+        logged("");
+    }
+
+    void testFakeStats()
+    {
+        Assets::ResourceManager resources;
+        const auto ball = resources.meshRegister(Geometry::MeshFactory::CreateIcosphere(1.0f, 3));   // 1280 trojuhelniku
+        FakeDevice device;
+        device.meshRegister(ball, resources.meshGet(ball));
+        auto ctx = device.createContext();
+        ctx.framebufferHandle = device.targetCreate(RenderTargetDescriptor::FramebufferRGBA32bit(8, 6));
+        const std::vector<Render::MeshDrawItem> items(300);
+        FakeGL::dispatched.clear(); FakeGL::counterReads = 0;
+        device.drawMeshBatch(ctx, ball, items.data(), 300);
+        check(device.frameStatsTake().trianglesSubmitted == 0 && FakeGL::dispatched.empty() && FakeGL::counterReads == 0,
+            "statistika vypnuta: nic se nepocita ani necte");
+        device.frameStatsEnable(true);
+        device.drawMeshBatch(ctx, ball, items.data(), 300);
+        const Render::FrameStats stats = device.frameStatsTake();
+        using Dispatched = std::vector<std::vector<uint32_t>>;
+        check(FakeGL::dispatched == Dispatched{ { 20, 256, 1 }, { 20, 44, 1 } } && stats.trianglesSubmitted == 300 * 1280 && stats.trianglesDrawn == 5,
+            "statistika zapnuta: spocita se kazda cast davky cela");
+        (void)device.frameStatsTake();
+        check(FakeGL::counterReads == 1, "statistika: bez kresleni se na GPU neceka");
+        check(!FakeGL::unsafeRead, "statistika: pred ctenim je bariera (bez ni norma stary vysledek dovoluje)");
+
+        // mesh o trojuhelnik vetsi, nez spocita jedna serie skupin
+        const auto api = Render::GLApi::load(&FakeGL::proc);
+        Render::TriangleCounterGL counter(api);
+        FakeGL::dispatched.clear();
+        counter.count(3 * (65535 * 64 + 1), 2);
+        check(FakeGL::dispatched == Dispatched{ { 65535, 2, 2 } } && counter.take().trianglesSubmitted == 2 * (65535 * 64 + 1),
+            "statistika: obri mesh se rozdeli, aby neprekrocil mez karty");
+    }
+
     void testFakeGeometry()
     {
         {
@@ -251,14 +399,14 @@ namespace OpenGLTest {
             const auto empty = resources.meshRegister(Geometry::MeshData{});
             FakeDevice device;
             const size_t own = FakeGL::buffers.size();   // buffery kresleni
-            const size_t cubeBuffers = resources.meshGet(cube).uvs.empty() ? 2 : 3;
+            const size_t cubeBuffers = 3;
             device.meshRegister(cube, resources.meshGet(cube));
-            check(FakeGL::buffers.size() == own + cubeBuffers, "mesh ma na GPU polohy a indexy, UV jen kdyz je ma");
+            check(FakeGL::buffers.size() == own + cubeBuffers, "mesh ma na GPU polohy, indexy a UV, normaly jen kdyz je ma");
             device.meshRegister(empty, resources.meshGet(empty));
             check(FakeGL::buffers.size() == own + cubeBuffers, "mesh bez trojuhelniku se nenahrava a neni to chyba");
             device.meshRegister(quad, resources.meshGet(quad));
             const size_t all = own + cubeBuffers + 4;
-            check(FakeGL::buffers.size() == all, "mesh s UV a normalami ma i jejich buffery");
+            check(FakeGL::buffers.size() == all, "mesh s normalami ma i jejich buffer");
 
             bool clean = true;
             for (int at = 1; at <= 4; ++at) {   // dojde pamet na kterykoli z bufferu
@@ -290,7 +438,15 @@ namespace OpenGLTest {
                 "textura: staticka ma zmensene urovne a je k dispozici, neznama ne");
             data.dynamic = true;
             device.textureRegister(b, data);
-            check(FakeGL::textures.size() == 2 && FakeGL::mipmaps == 1, "textura: dynamicka zmensene urovne nema");
+            check(FakeGL::textures.size() == 2 && FakeGL::mipmaps == 1 && device.textureTargetGet(b) != FakeDevice::TARGET_INVALID
+                && device.textureTargetGet(a) == FakeDevice::TARGET_INVALID,
+                "textura: dynamicka zmensene urovne nema a jde do ni kreslit, do staticke ne");
+            FakeGL::subImageError = gl::kOutOfMemory;
+            const size_t framebuffers = FakeGL::framebuffers.size();
+            check(!thrown([&] { device.textureRegister(c, data); }).empty() && FakeGL::textures.size() == 2
+                && FakeGL::framebuffers.size() == framebuffers && !device.textureResident(c),
+                "dynamicka textura, jejiz obsah nejde nahrat: vyjimka a nic nezustane");
+            FakeGL::subImageError = 0;
             FakeGL::storageError = gl::kOutOfMemory;
             const std::string failed = thrown([&] { device.textureRegister(a, data); });
             check(contains(failed, "3 x 2") && contains(failed, "pamet") && FakeGL::textures.size() == 2 && device.textureResident(a),
@@ -308,6 +464,10 @@ namespace OpenGLTest {
             check(thrown([&] { device.textureRegister(c, data); }).empty(), "chyba, ktera zbyla od jineho volani, se nepricte nove texture");
             FakeGL::error = 0;
         }
+
+        testFakeTextureTargets();
+        testFakeStreaming();
+        testFakeStats();
 
         // kazdy blok shaderu ma buffer, i kdyz mesh UV a normaly nema
         {
@@ -354,6 +514,11 @@ namespace OpenGLTest {
         FakeGL::linked = 1;
         FakeGL::linksBeforeFailure = 1;
         check(contains(thrown([] { FakeDevice device; }), "'osy'") && FakeGL::nothingLeft(), "druhy program nejde sestavit: uklidi se i prvni");
+        for (int at = 2; at <= 3; ++at) {
+            FakeGL::linksBeforeFailure = at;
+            check(contains(thrown([] { FakeDevice device; }), at == 2 ? "'hloubka'" : "'statistika'") && FakeGL::nothingLeft(),
+                "dalsi program nejde sestavit: uklidi se vsechny predchozi");
+        }
         FakeGL::linksBeforeFailure = 1 << 20;
         FakeGL::error = 0x0502;
         check(contains(thrown([] { FakeDevice device; }), "priprava kresleni") && FakeGL::nothingLeft(), "chyba pri priprave stavu: vyjimka a uklid");
@@ -453,13 +618,6 @@ namespace OpenGLTest {
             FakeGL::clears.clear();
             device.clear(ctx);
             check(FakeGL::clears.empty(), "clear: target spatneho druhu se preskoci");
-
-            // streamovana textura: prevzata (jinak by se nacitala porad znovu), ale nekresli se
-            Render::PreparedTexture incoming, retired;
-            incoming.data.width = 3;
-            check(device.textureStream(Assets::TextureHandle{ 0, 0 }, std::move(incoming), &retired)
-                && retired.data.width == 3 && !device.textureResident(Assets::TextureHandle{ 0, 0 }),
-                "streamovany obsah se prevezme a preda k uvolneni, kresli se dal nahradni");
 
             // snimek: chyba = prazdny obraz, hlasi se jen zacatek rady
             check(!device.finishFrame(color).empty(), "snimek bez chyby vyda obraz");
@@ -726,6 +884,173 @@ namespace OpenGLTest {
         return 0xFF000000u | ((h ^ (h >> 16)) & 0x00FFFFFFu);
     }
 
+    // Ulozi do s.ctx.texture prazdnou dynamickou texturu velikosti sceny.
+    template <typename Stage>
+    Render::TargetHandle captureTexture(Stage& s)
+    {
+        s.texture(4, 4, noise, true);
+        const Render::TargetHandle h = s.device.textureTargetGet(s.ctx.texture);
+        return s.device.captureTargetResize(h, kSceneW, kSceneH);
+    }
+
+    // Ukaze s.ctx.texture pres cely obraz, texel na pixel.
+    template <typename Stage>
+    void showTexture(Stage& s)
+    {
+        s.ctx.framebufferHandle = s.color;
+        s.ctx.depthbufferHandle = s.depth;
+        s.ctx.setView(Mtx4::Identity());
+        s.ctx.setProjection(Mtx4::Identity());
+        s.ctx.fragmentShader = FragmentShaderId::Textured;
+        s.device.clear(s.ctx);
+        s.draw(s.add(MeshFactory::CreateQuad(2.0f)), Mtx4::Identity(), Core::Color(1, 2, 3));
+    }
+
+    void testCapture()
+    {
+        const Core::Color orange(200, 120, 40, 90), blue(40, 90, 220);
+        const Mtx4 model = Mtx4::Translation(-1.2f, 0.7f, -5.0f) * Mtx4::RotationY(0.6f) * Mtx4::RotationX(0.4f);
+
+        compareWithDib("zachyceni barvy", 20, [&](auto& s) {
+            const auto capture = captureTexture(s);
+            const auto cube = s.add(MeshFactory::CreateCube(2.0f));
+            s.draw(cube, model, orange);
+            s.device.targetCopyColor(s.color, capture);
+            s.draw(cube, Mtx4::Translation(0.0f, 0.0f, -4.0f), blue);   // az po zachyceni
+            showTexture(s);
+        });
+        compareWithDib("zachyceni hloubky", 40, [&](auto& s) {
+            const auto capture = captureTexture(s);
+            const auto cube = s.add(MeshFactory::CreateCube(2.0f));
+            const auto floor = s.add(MeshFactory::CreateQuad(80.0f));
+            s.draw(cube, model, orange);
+            s.draw(floor, Mtx4::Translation(0.0f, -1.5f, 0.0f) * Mtx4::RotationX(-1.5707963f), blue);
+            s.draw(cube, Mtx4::Translation(0.0f, 0.0f, -7.0f), blue, true);   // po dratech
+            s.device.targetCopyDepthGray(s.depth, capture);
+            s.draw(cube, Mtx4::Translation(1.5f, 0.0f, -5.0f), blue);         // hloubka dal funguje
+            showTexture(s);
+        });
+        compareWithDib("kresleni do textury", 60, [&](auto& s) {
+            const auto cube = s.add(MeshFactory::CreateCube(2.0f));
+            const auto quad = s.add(MeshFactory::CreateQuad(4.0f));
+            s.texture(200, 150, noise, true);
+            const auto image = s.device.textureTargetGet(s.ctx.texture);
+            s.ctx.framebufferHandle = image;
+            s.ctx.depthbufferHandle = s.device.targetCreate(RenderTargetDescriptor::Depthbuffer32F(200, 150));
+            s.ctx.setViewport({ 0, 0, 200, 150 });
+            s.device.clear(s.ctx);
+            s.draw(cube, model, orange);
+            s.draw(cube, Mtx4::Translation(1.0f, 0.0f, -7.0f), blue);
+            s.ctx.framebufferHandle = s.color;
+            s.ctx.depthbufferHandle = s.depth;
+            s.ctx.setViewport({ 0, 0, kSceneW, kSceneH });
+            s.ctx.fragmentShader = FragmentShaderId::TexturedBilinear;
+            s.draw(quad, Mtx4::Translation(-1.0f, 0.0f, -6.0f) * Mtx4::RotationY(0.5f), orange);
+            s.ctx.fragmentShader = FragmentShaderId::TexturedAniso;   // sikmo a zmensene: porad jen uroven 0
+            s.draw(quad, Mtx4::Translation(2.6f, 0.0f, -9.0f) * Mtx4::RotationY(-1.1f), orange);
+        }, 1, 4);
+        compareWithDib("streamovana textura", 60, [&](auto& s) {
+            const auto quad = s.add(MeshFactory::CreateQuad(4.0f));
+            Assets::TextureData data;
+            data.width = 5; data.height = 3;
+            for (uint32_t i = 0; i < 15; ++i) data.pixels.push_back(noise(i, 4));
+            s.ctx.texture = Assets::TextureHandle{ 6, 0 };
+            s.device.textureReserve(s.ctx.texture);
+            s.ctx.fragmentShader = FragmentShaderId::Textured;
+            s.device.textureStream(s.ctx.texture, Render::prepareTexture(data));
+            s.draw(quad, Mtx4::Translation(-1.5f, 0.0f, -7.0f), blue);
+            data.pixels[7] = 0xFFFFFFFFu;
+            s.device.textureStream(s.ctx.texture, Render::prepareTexture(data));   // nakreslene uz se nezmeni
+            s.draw(quad, Mtx4::Translation(1.8f, 1.0f, -9.0f), blue);
+            s.device.textureEvict(s.ctx.texture);
+            s.draw(quad, Mtx4::Translation(1.8f, -2.5f, -12.0f), blue);            // bez obsahu barva instance
+        });
+        compareWithDib("zmena meshe", 60, [&](auto& s) {
+            Geometry::MeshData ball = MeshFactory::CreateIcosphere(1.0f, 1);
+            Geometry::MeshModifier::SmoothNormals(ball, 180.0f);
+            const auto h = s.add(ball);
+            const auto quad = s.add(MeshFactory::CreateQuad(2.0f));
+            Geometry::MeshData bare = MeshFactory::CreateQuad(2.0f);
+            const std::vector<float> uvs = bare.uvs;
+            bare.uvs.clear();
+            const auto noUv = s.add(bare);
+            s.ctx.lightX = 0.6f; s.ctx.lightY = 0.7f; s.ctx.lightZ = 0.4f;
+            s.ctx.fragmentShader = FragmentShaderId::SmoothLambert;
+            s.draw(h, Mtx4::Translation(-2.0f, 1.0f, -7.0f), orange);
+            for (Vec4& p : ball.positions) p.x *= 1.8f;
+            for (float& n : ball.normals) n = -n;
+            ball.indices[4] = ball.indices[3];                       // indexy se neprenesou
+            s.device.meshUpdate(h, ball);
+            s.draw(h, Mtx4::Translation(2.0f, 1.0f, -7.0f), orange);
+            ball.positions.pop_back();
+            for (Vec4& p : ball.positions) p.y *= 5.0f;
+            s.device.meshUpdate(h, ball);                            // jiny pocet vrcholu: preskoci se
+            s.device.meshUpdate(Assets::MeshHandle{ 99, 0 }, ball);  // neznamy taky
+            s.draw(h, Mtx4::Translation(2.0f, -1.5f, -8.0f), blue);
+
+            s.texture(5, 3, noise);
+            s.ctx.fragmentShader = FragmentShaderId::Textured;
+            Geometry::MeshData moved = MeshFactory::CreateQuad(2.0f);
+            for (float& uv : moved.uvs) uv *= 2.0f;
+            s.device.meshUpdate(quad, moved);
+            s.draw(quad, Mtx4::Translation(-2.5f, -1.5f, -8.0f), orange);
+            moved.uvs.pop_back();
+            for (float& uv : moved.uvs) uv = 0.0f;
+            s.device.meshUpdate(quad, moved);                        // UV spatne delky zustanou puvodni
+            s.draw(quad, Mtx4::Translation(-0.3f, -1.5f, -8.0f), orange);
+            bare.uvs = uvs;
+            s.device.meshUpdate(noUv, bare);                         // mesh, ktery UV nemel, je dostane
+            s.draw(noUv, Mtx4::Translation(0.0f, 2.2f, -9.0f), orange);
+        });
+    }
+
+    // tytez pocty jako DIB, i na hranicich zaberu a se zakrivenim
+    template <typename Device>
+    std::vector<uint64_t> triangleCounts()
+    {
+        SceneStage<Device> s;
+        s.device.frameStatsEnable(true);
+        const auto terrain = s.add(MeshFactory::CreateGridHeightmap(65, 2.0f, 5.0f, 7u, 16.0f));   // 8192 trojuhelniku
+        const auto cube = s.add(MeshFactory::CreateCube(2.0f));
+        std::vector<uint64_t> counts;
+        const auto take = [&] {
+            const Render::FrameStats f = s.device.frameStatsTake();
+            counts.push_back(f.trianglesSubmitted);
+            counts.push_back(f.trianglesDrawn);
+        };
+        const Mtx4 ground = Mtx4::Translation(-64.3f, -4.0f, 20.7f) * Mtx4::RotationX(-1.5707963f);
+        for (const bool wired : { false, true }) { s.draw(terrain, ground, Core::Color(1, 2, 3), wired); take(); }
+        s.ctx.vertexShader = Assets::VertexShaderId::EarthCurvature;
+        s.ctx.earthBend = 0.01f;
+        s.draw(terrain, ground, Core::Color(1, 2, 3));
+        take();
+        s.ctx.vertexShader = Assets::VertexShaderId::Transform;
+        std::vector<Render::MeshDrawItem> items;
+        for (int i = 0; i < 300; ++i)   // vlevo i vpravo venku, za kamerou, za far rovinou
+            items.push_back({ Mtx4::Translation(-30.0f + 0.21f * float(i), 0.13f, 9.0f - 0.37f * float(i % 200)), Core::Color(1, 2, 3) });
+        s.device.drawMeshBatch(s.ctx, cube, items.data(), 300);
+        take();
+        s.draw(cube, Mtx4::Translation(0.0f, 0.0f, -6.0f), Core::Color(1, 2, 3));
+        s.draw(cube, Mtx4::Translation(0.0f, 0.0f, -6.0f), Core::Color(1, 2, 3), true);
+        take();
+        take();                                    // nic noveho
+        s.draw(cube, Mtx4::Translation(0.0f, 0.0f, -6.0f), Core::Color(1, 2, 3));
+        s.device.frameStatsEnable(false);
+        s.device.frameStatsEnable(true);           // nevyzvednute se zahodi
+        s.draw(cube, Mtx4::Translation(0.0f, 0.0f, -6.0f), Core::Color(1, 2, 3));
+        take();
+        check(!s.device.finishFrame(s.color).empty(), "statistika trojuhelniku: snimek je bez chyby");
+        return counts;
+    }
+
+    void testTriangleCounts()
+    {
+        const std::vector<uint64_t> gl = triangleCounts<RealDevice>(), dib = triangleCounts<Render::DeviceDIB>();
+        std::string text;
+        for (size_t i = 0; i < gl.size() && i < dib.size(); ++i) text += " " + std::to_string(gl[i]) + "/" + std::to_string(dib[i]);
+        check(gl == dib && dib[1] > 0 && dib[1] < dib[0] && dib[3] < dib[1], "statistika trojuhelniku: stejna cisla jako DIB (" + text + " )");
+    }
+
     void testMaterials()
     {
         const Core::Color orange(200, 120, 40), blue(40, 90, 220), green(60, 170, 80), white(235, 235, 235);
@@ -970,6 +1295,8 @@ namespace OpenGLTest {
         });
         testMaterials();
         testMinified();
+        testCapture();
+        testTriangleCounts();
         check(logged("selhal") == 0, "sceny: ovladac nenahlasil zadnou chybu");
     }
 

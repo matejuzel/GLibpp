@@ -120,7 +120,13 @@
     <ClInclude Include="src\Engine\Render\Backend\OpenGL\MeshGL.h">
       <Filter>Zdrojové soubory\Engine\Render\Backend\OpenGL</Filter>
     </ClInclude>
+    <ClInclude Include="src\Engine\Render\Backend\OpenGL\ProgramGL.h">
+      <Filter>Zdrojové soubory\Engine\Render\Backend\OpenGL</Filter>
+    </ClInclude>
     <ClInclude Include="src\Engine\Render\Backend\OpenGL\TextureGL.h">
+      <Filter>Zdrojové soubory\Engine\Render\Backend\OpenGL</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Engine\Render\Backend\OpenGL\TriangleCounterGL.h">
       <Filter>Zdrojové soubory\Engine\Render\Backend\OpenGL</Filter>
     </ClInclude>
     <ClInclude Include="src\Engine\Render\Backend\OpenGL\GeometryPipelineGL.h">

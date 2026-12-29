@@ -12,8 +12,9 @@
 
 namespace GLibpp::Render {
 
-    // Mesh v pameti GPU: buffer poloh (vec4), indexu a - kdyz je mesh ma - UV
-    // (2 floaty na vrchol) a normal (3 floaty). Obsah se nemeni.
+    // Mesh v pameti GPU: buffer poloh (vec4), indexu, UV (2 floaty na vrchol; mesh
+    // bez nich ma nuly) a - kdyz je ma - normal (3 floaty). Vrcholy jde prepsat
+    // (update), pocty a indexy se nemeni.
     // Konstruktor hazi, kdyz na mesh nestaci pamet nebo je vetsi, nez shader
     // umi cist; nic po sobe nenecha. Mesh bez trojuhelniku nema co drzet a
     // indexCount je 0. Zbylou chybu kontextu musi volajici vyzvednout predem
@@ -28,9 +29,10 @@ namespace GLibpp::Render {
 
         uint32_t positions = 0;
         uint32_t indices = 0;
-        uint32_t uvs = 0;       // 0 = mesh je nema
-        uint32_t normals = 0;
+        uint32_t uvs = 0;
+        uint32_t normals = 0;   // 0 = mesh je nema
         int32_t indexCount = 0;
+        size_t vertexCount = 0;
 
         MeshGL(const GLApi& api, const Geometry::MeshData& mesh, int64_t maxBufferBytes)
             : api(api)
@@ -38,11 +40,12 @@ namespace GLibpp::Render {
             if (mesh.indices.empty()) return;
             maxBufferBytes = std::min(maxBufferBytes, int64_t(INT32_MAX) * int64_t(sizeof(uint32_t)));   // pocet indexu je int32
             try {
-                positions = upload(mesh.positions, maxBufferBytes);
-                indices = upload(mesh.indices, maxBufferBytes);
-                if (!mesh.uvs.empty()) uvs = upload(mesh.uvs, maxBufferBytes);
-                if (!mesh.normals.empty()) normals = upload(mesh.normals, maxBufferBytes);
+                positions = upload(mesh.positions, maxBufferBytes, gl::kDynamicStorageBit);
+                indices = upload(mesh.indices, maxBufferBytes, 0);
+                uvs = upload(mesh.uvs.empty() ? std::vector<float>(mesh.positions.size() * 2, 0.0f) : mesh.uvs, maxBufferBytes, gl::kDynamicStorageBit);
+                if (!mesh.normals.empty()) normals = upload(mesh.normals, maxBufferBytes, gl::kDynamicStorageBit);
                 indexCount = int32_t(mesh.indices.size());
+                vertexCount = mesh.positions.size();
             }
             catch (...) { release(); throw; }
         }
@@ -52,17 +55,34 @@ namespace GLibpp::Render {
         MeshGL(const MeshGL&) = delete;
         MeshGL& operator=(const MeshGL&) = delete;
 
+        // Prepise vrcholy; pravidla jako MeshResidency::update: jiny pocet
+        // vrcholu = nic, UV a normaly nevhodne delky zustanou puvodni.
+        // Rozpracovane kresleni dobehne se starymi daty.
+        void update(const Geometry::MeshData& mesh) noexcept
+        {
+            if (vertexCount == 0 || mesh.positions.size() != vertexCount) return;
+            write(positions, mesh.positions);
+            if (mesh.uvs.size() == vertexCount * 2) write(uvs, mesh.uvs);
+            if (normals && mesh.normals.size() == vertexCount * 3) write(normals, mesh.normals);
+        }
+
     private:
 
         template <typename T>
-        uint32_t upload(const std::vector<T>& data, int64_t maxBytes)
+        void write(uint32_t buffer, const std::vector<T>& data) noexcept
+        {
+            api.NamedBufferSubData(buffer, 0, int64_t(data.size() * sizeof(T)), data.data());
+        }
+
+        template <typename T>
+        uint32_t upload(const std::vector<T>& data, int64_t maxBytes, uint32_t flags)
         {
             const int64_t bytes = int64_t(data.size() * sizeof(T));
             if (bytes > maxBytes) fail("je vetsi, nez ovladac dovoli", bytes, 0);
 
             uint32_t buffer = 0;
             api.CreateBuffers(1, &buffer);
-            api.NamedBufferStorage(buffer, bytes, data.data(), 0);
+            api.NamedBufferStorage(buffer, bytes, data.data(), flags);
             if (const uint32_t error = api.takeError(); error != gl::kNoError) {
                 api.DeleteBuffers(1, &buffer);
                 fail(error == gl::kOutOfMemory ? "nestaci pamet" : "ovladac odmitl", bytes, error);

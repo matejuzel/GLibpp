@@ -35,6 +35,7 @@ namespace GLibpp::Render {
         inline constexpr uint32_t kLess = 0x0201;
         inline constexpr uint32_t kFrontAndBack = 0x0408;
         inline constexpr uint32_t kDynamicStorageBit = 0x0100;
+        inline constexpr uint32_t kBufferUpdateBarrierBit = 0x0200;
         inline constexpr uint32_t kDepthTest = 0x0B71;
         inline constexpr uint32_t kDither = 0x0BD0;
         inline constexpr uint32_t kScissorTest = 0x0C11;
@@ -49,6 +50,7 @@ namespace GLibpp::Render {
         inline constexpr uint32_t kFill = 0x1B02;
         inline constexpr uint32_t kRenderer = 0x1F01;
         inline constexpr uint32_t kVersion = 0x1F02;
+        inline constexpr uint32_t kLinear = 0x2601;
         inline constexpr uint32_t kLinearMipmapLinear = 0x2703;
         inline constexpr uint32_t kTextureMinFilter = 0x2801;
         inline constexpr uint32_t kTextureMaxAnisotropy = 0x84FE;
@@ -59,6 +61,7 @@ namespace GLibpp::Render {
         inline constexpr uint32_t kFramebuffer = 0x8D40;
         inline constexpr uint32_t kFragmentShader = 0x8B30;
         inline constexpr uint32_t kVertexShader = 0x8B31;
+        inline constexpr uint32_t kComputeShader = 0x91B9;
         inline constexpr uint32_t kCompileStatus = 0x8B81;
         inline constexpr uint32_t kLinkStatus = 0x8B82;
         inline constexpr uint32_t kUpperLeft = 0x8CA2;
@@ -89,6 +92,9 @@ namespace GLibpp::Render {
         void (*TextureParameteri)(uint32_t texture, uint32_t name, int32_t value) = nullptr;
         void (*TextureParameterf)(uint32_t texture, uint32_t name, float value) = nullptr;
         void (*BindTextureUnit)(uint32_t unit, uint32_t texture) = nullptr;
+        void (*CopyImageSubData)(uint32_t source, uint32_t sourceTarget, int32_t sourceLevel, int32_t sourceX, int32_t sourceY, int32_t sourceZ,
+                                 uint32_t destination, uint32_t destinationTarget, int32_t destinationLevel, int32_t destinationX, int32_t destinationY, int32_t destinationZ,
+                                 int32_t width, int32_t height, int32_t depth) = nullptr;
         void (*DeleteTextures)(int32_t n, const uint32_t* textures) = nullptr;
 
         void (*CreateFramebuffers)(int32_t n, uint32_t* framebuffers) = nullptr;
@@ -114,6 +120,9 @@ namespace GLibpp::Render {
         void (*CreateBuffers)(int32_t n, uint32_t* buffers) = nullptr;
         void (*NamedBufferStorage)(uint32_t buffer, int64_t size, const void* data, uint32_t flags) = nullptr;
         void (*NamedBufferSubData)(uint32_t buffer, int64_t offset, int64_t size, const void* data) = nullptr;
+        void (*GetNamedBufferSubData)(uint32_t buffer, int64_t offset, int64_t size, void* data) = nullptr;
+        void (*DispatchCompute)(uint32_t groupsX, uint32_t groupsY, uint32_t groupsZ) = nullptr;
+        void (*Barrier)(uint32_t bits) = nullptr;   // glMemoryBarrier; plne jmeno je makro ve <windows.h>
         void (*BindBufferBase)(uint32_t target, uint32_t index, uint32_t buffer) = nullptr;
         void (*DeleteBuffers)(int32_t n, const uint32_t* buffers) = nullptr;
         void (*CreateVertexArrays)(int32_t n, uint32_t* arrays) = nullptr;
@@ -154,6 +163,7 @@ namespace GLibpp::Render {
             get(api.TextureParameteri, "glTextureParameteri");
             get(api.TextureParameterf, "glTextureParameterf");
             get(api.BindTextureUnit, "glBindTextureUnit");
+            get(api.CopyImageSubData, "glCopyImageSubData");
             get(api.DeleteTextures, "glDeleteTextures");
             get(api.CreateFramebuffers, "glCreateFramebuffers");
             get(api.NamedFramebufferTexture, "glNamedFramebufferTexture");
@@ -176,6 +186,9 @@ namespace GLibpp::Render {
             get(api.CreateBuffers, "glCreateBuffers");
             get(api.NamedBufferStorage, "glNamedBufferStorage");
             get(api.NamedBufferSubData, "glNamedBufferSubData");
+            get(api.GetNamedBufferSubData, "glGetNamedBufferSubData");
+            get(api.DispatchCompute, "glDispatchCompute");
+            get(api.Barrier, "glMemoryBarrier");
             get(api.BindBufferBase, "glBindBufferBase");
             get(api.DeleteBuffers, "glDeleteBuffers");
             get(api.CreateVertexArrays, "glCreateVertexArrays");
