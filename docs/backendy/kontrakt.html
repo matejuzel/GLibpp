@@ -20,13 +20,13 @@
 
 <p class="meta"><a href="index.html">Backendy</a> › Kontrakt</p>
 <h1>Kontrakt backendu</h1>
-<p class="lead">Co musí splnit nový backend, aby ho engine uměl použít, a v jakém pořadí ho napsat. Pro toho, kdo dodělává třetí backend (<a href="opengl.html">OpenGL</a>, <code>Funkce-4</code>) nebo mění rozhraní zařízení (<code>Engine-11</code>).</p>
-<p class="meta">Stav k 2026-12-23, commit <code>18bcee7</code>. Položka backlogu: <code>Dokumentace-6</code>.</p>
+<p class="lead">Co musí splnit nový backend, aby ho engine uměl použít, a v jakém pořadí ho napsat. Pro toho, kdo dodělává třetí backend (<a href="opengl.html">OpenGL</a>, <code>Funkce-4</code>) nebo mění rozhraní zařízení.</p>
+<p class="meta">Stav k 2026-12-29. Položka backlogu: <code>Dokumentace-6</code>.</p>
 
 <h2>Proč</h2>
 <p>Hra ani vykreslovací smyčka nevědí, kdo kreslí. Hra postaví draw list, smyčka ho přehraje do <b>zařízení</b> (device) a hotový obraz předá prezentéru. Všechno, co se liší mezi procesorem, CUDA a OpenGL, je proto v jedné třídě a v typu targetu, který jí patří.</p>
 <div class="box why"><span class="t">Proč ne virtuální rozhraní</span>
-  <p>Zařízení je typ známý při překladu: <code>DeviceBase&lt;Device, Target&gt;</code> volá metody backendu přímo (CRTP), bez tabulky virtuálních funkcí. Který backend poběží, se vybere jednou při startu (<code>Host::runWithBackend</code>) a pro každý existuje vlastní přeložená smyčka. Nahradit CRTP konceptem navrhuje <code>Engine-11</code>.</p>
+  <p>Zařízení je typ známý při překladu, takže se backend volá přímo, bez tabulky virtuálních funkcí. Který backend poběží, se vybere jednou při startu (<code>Host::runWithBackend</code>) a pro každý existuje vlastní přeložená smyčka.</p>
 </div>
 
 <h2>Jak to funguje</h2>
@@ -41,26 +41,26 @@
 </ol>
 
 <h3>Co backend dodá</h3>
-<p>Metody jsou soukromé, končí na <code>Impl</code> a <code>DeviceBase</code> je <code>friend</code>. Přesný kontrakt každé je u veřejné metody stejného jména v <code>DeviceBase.h</code>.</p>
+<p>Backend je obyčejná třída s veřejnými metodami. Které musí mít, vyjmenuje koncept <code>RenderBackend</code>; když něco chybí nebo nesedí typ, překlad skončí s jeho jménem. Engine s backendem nemluví přímo: <code>RenderDevice&lt;Backend&gt;</code> ho drží jako člena a přidává, co mají všechny stejné – zachytí a nahlásí selhání, ověří data meshe. Přesný kontrakt každé metody je u stejného jména v <code>RenderDevice.h</code>.</p>
 <table>
   <tr><th>Povinné</th><th>Na co nezapomenout</th></tr>
-  <tr><td><code>targetCreateImpl</code>, <code>targetResizeImpl</code>, <code>targetGetImpl</code>, <code>targetIsValidImpl</code></td><td>Targety drží <code>TargetRegistry</code>. Změna rozměru zachová handle; když se nepovede, starý target musí zůstat celý (DIB mění rozměr na místě a paměť si nechává; <code>StableRegistry::reset</code> postaví nový target dřív, než zahodí starý, pokud konstruktor při neúspěchu vyhodí výjimku).</td></tr>
-  <tr><td><code>createContextImpl</code>, <code>clearImpl</code></td><td><code>clear</code> maže celý target bez ohledu na viewport, hloubku na <code>+1</code>.</td></tr>
-  <tr><td><code>drawMeshImpl</code></td><td>Kreslí podle handlu z vlastní kopie dat. Neznámý mesh tiše přeskočí. Hloubku připojí, jen když má rozměr barvy.</td></tr>
-  <tr><td><code>drawAxisImpl</code></td><td>Tři úsečky bez testu hloubky, ořezané.</td></tr>
-  <tr><td><code>finishFrameImpl</code></td><td>Vrátí pohled na pixely ARGB shora dolů (<code>PresentImage</code>), platný do dalšího volání zařízení. Smí vydat předchozí snímek – pak je potřeba i <code>pendingFrameImpl</code>.</td></tr>
+  <tr><td><code>targetCreate</code>, <code>targetResize</code>, <code>targetGet</code>, <code>targetIsValid</code></td><td>Targety drží <code>TargetRegistry</code>. Změna rozměru zachová handle; když se nepovede, starý target musí zůstat celý (DIB mění rozměr na místě a paměť si nechává; <code>StableRegistry::reset</code> postaví nový target dřív, než zahodí starý, pokud konstruktor při neúspěchu vyhodí výjimku).</td></tr>
+  <tr><td><code>createContext</code>, <code>clear</code></td><td><code>clear</code> maže celý target bez ohledu na viewport, hloubku na <code>+1</code>.</td></tr>
+  <tr><td><code>drawMesh</code></td><td>Kreslí podle handlu z vlastní kopie dat. Neznámý mesh tiše přeskočí. Hloubku připojí, jen když má rozměr barvy.</td></tr>
+  <tr><td><code>drawMeshBatch</code></td><td>Dávka instancí jednoho meshe. Kdo je najednou kreslit neumí, zavolá <code>drawMeshesOneByOne</code> (tak to dělá DIB).</td></tr>
+  <tr><td><code>drawAxis</code></td><td>Tři úsečky bez testu hloubky, ořezané.</td></tr>
+  <tr><td><code>finishFrame</code></td><td>Vrátí pohled na pixely ARGB shora dolů (<code>PresentImage</code>), platný do dalšího volání zařízení. Smí vydat předchozí snímek – pak je potřeba i <code>pendingFrame</code>.</td></tr>
   <tr><td><code>kBackendName</code></td><td>Veřejná konstanta: jméno do titulku okna.</td></tr>
 </table>
 <table>
-  <tr><th>Nepovinné</th><th>Bez nich</th></tr>
-  <tr><td><code>meshRegisterImpl</code>, <code>textureRegisterImpl</code></td><td>Data se nikam nezkopírují. Skutečný backend je potřebuje.</td></tr>
-  <tr><td><code>drawMeshBatchImpl</code></td><td>Dávka se rozpadne na jednotlivá <code>drawMeshImpl</code>. Tak to dělá DIB.</td></tr>
-  <tr><td><code>meshUpdateImpl</code></td><td>Změna vrcholů za běhu se neprojeví (dnes ji nikdo nevolá).</td></tr>
-  <tr><td><code>textureTargetGetImpl</code>, <code>targetCopyColorImpl</code>, <code>targetCopyDepthGrayImpl</code></td><td>Nefunguje zachycení obrazu do textury.</td></tr>
-  <tr><td><code>textureStreamImpl</code> nebo vlastní nahrávač a <code>textureAttachImpl</code>; <code>textureEvictImpl</code>, <code>textureReserveImpl</code>, <code>textureResidentImpl</code></td><td>Streamovaná místa kreslí náhradní texturu.</td></tr>
-  <tr><td><code>frameStatsTakeImpl</code>, <code>frameStatsResetImpl</code></td><td>Statistika trojúhelníků ukazuje nuly.</td></tr>
+  <tr><th>Nepovinné (zdědí se z <code>BackendDefaults</code>)</th><th>Bez nich</th></tr>
+  <tr><td><code>meshRegister</code>, <code>textureRegister</code></td><td>Data se nikam nezkopírují. Skutečný backend je potřebuje.</td></tr>
+  <tr><td><code>meshUpdate</code></td><td>Změna vrcholů za běhu se neprojeví (dnes ji nikdo nevolá).</td></tr>
+  <tr><td><code>textureTargetGet</code>, <code>targetCopyColor</code>, <code>targetCopyDepthGray</code></td><td>Nefunguje zachycení obrazu do textury.</td></tr>
+  <tr><td><code>textureStream</code> nebo vlastní nahrávač a <code>textureAttach</code>; <code>textureEvict</code>, <code>textureReserve</code>, <code>textureResident</code></td><td>Streamovaná místa kreslí náhradní texturu.</td></tr>
+  <tr><td><code>frameStatsTake</code>, <code>frameStatsEnable</code></td><td>Statistika trojúhelníků ukazuje nuly.</td></tr>
 </table>
-<p>Target dědí z <code>DeviceTargetBase&lt;Device&gt;</code>, vzniká z <code>RenderTargetDescriptor</code> a jeho <code>descriptor</code> musí odpovídat skutečnému rozměru: engine z něj čte rozměr i formát.</p>
+<p>Target dědí z <code>DeviceTargetBase</code>, vzniká z <code>RenderTargetDescriptor</code> a jeho <code>descriptor</code> musí odpovídat skutečnému rozměru: engine z něj čte rozměr i formát.</p>
 
 <h3>Co musí vyjít stejně jako u DIB</h3>
 <ul>
@@ -75,27 +75,29 @@
 <table>
   <tr><th>Kdy</th><th>Co udělá backend</th><th>Co z toho bude</th></tr>
   <tr><td>Start: konstruktor, <code>targetCreate</code>, <code>meshRegister</code>, <code>textureRegister</code>, <code>textureReserve</code></td><td>Vyhodí výjimku s popisem.</td><td>Engine se v pořádku ukončí a aplikace ukáže hlášení.</td></tr>
-  <tr><td>Běh: <code>targetResize</code>, <code>captureTargetResize</code> (stejná <code>Impl</code>), <code>drawMesh</code>, <code>drawMeshBatch</code>, <code>textureStream</code>, <code>textureAttach</code></td><td>Smí vyhodit výjimku – <code>Impl</code> metoda proto nesmí být <code>noexcept</code>, pokud volá něco, co hází.</td><td><code>DeviceBase</code> ji zachytí, nahlásí první z řady a vrátí neúspěch.</td></tr>
+  <tr><td>Běh: <code>targetResize</code>, <code>captureTargetResize</code> (u backendu stejná metoda), <code>drawMesh</code>, <code>drawMeshBatch</code>, <code>textureStream</code>, <code>textureAttach</code></td><td>Smí vyhodit výjimku – metoda backendu proto nesmí být <code>noexcept</code>, pokud volá něco, co hází.</td><td><code>RenderDevice</code> ji zachytí, nahlásí první z řady a vrátí neúspěch.</td></tr>
   <tr><td>Běh: ostatní</td><td>Nehází. Neplatný vstup přeskočí.</td><td>Snímek pokračuje.</td></tr>
   <tr><td><code>targetGet</code> s neplatným handlem</td><td>Vyhodí výjimku.</td><td>Nemá nastat: engine ho volá jen s ověřeným handlem.</td></tr>
 </table>
 <p>V běžném snímku backend nesmí alokovat na haldě: paměť si připraví při nahrání assetů (DIB: <code>reserveVertices</code> při <code>meshRegister</code>). Záseky z alokací popisují <code>Chyba-27</code> až <code>Chyba-31</code>.</p>
 
 <h2>Příklad</h2>
-<p>Malé zařízení, které projde krokem snímku (<code>FramePipeline</code>), je v testech. Nic nekreslí, jen eviduje targety. Smyčka a hostitel by navíc chtěly <code>finishFrameImpl</code> a <code>kBackendName</code>, které nemá:</p>
-<pre><code>// zkráceno podle GLibppTests/src/test_device_failures.cpp (FailingDevice)
-class MyTarget : public Render::DeviceTargetBase&lt;MyDevice&gt; {
+<p>Malé zařízení, které projde krokem snímku (<code>FramePipeline</code>), je v testech. Nic nekreslí, jen eviduje targety. Nepovinné metody zdědí:</p>
+<pre><code>// zkráceno podle GLibppTests/src/test_device_failures.cpp (FailingBackend)
+class MyTarget : public Render::DeviceTargetBase {
 public:
     explicit MyTarget(const RenderTargetDescriptor&amp; d) : DeviceTargetBase(d) {}
 };
 
-class MyDevice : public Render::DeviceBase&lt;MyDevice, MyTarget&gt; {
-    template&lt;typename D, typename T&gt; friend class Render::DeviceBase;
+class MyBackend : public Render::BackendDefaults {
+    Render::TargetRegistry&lt;MyTarget&gt; targets;
 
-    TargetRegistry targets;
+public:
+    using Target = MyTarget;
+    static constexpr const char* kBackendName = "MŮJ";
 
-    TargetHandle targetCreateImpl(const RenderTargetDescriptor&amp; d) { return targets.add(d); }
-    TargetHandle targetResizeImpl(TargetHandle h, uint32_t width, uint32_t height)
+    TargetHandle targetCreate(const RenderTargetDescriptor&amp; d) { return targets.add(d); }
+    TargetHandle targetResize(TargetHandle h, uint32_t width, uint32_t height)
     {
         if (!targets.isValid(h) || width == 0 || height == 0) return TARGET_INVALID;
         RenderTargetDescriptor d = targets.get(h).descriptor;
@@ -104,9 +106,10 @@ class MyDevice : public Render::DeviceBase&lt;MyDevice, MyTarget&gt; {
         targets.reset(h, d);          // výjimka z konstruktoru nechá starý target být
         return h;
     }
-    // ... targetGetImpl, targetIsValidImpl, drawMeshImpl, drawAxisImpl,
-    //     clearImpl, createContextImpl
-};</code></pre>
+    // ... targetGet, targetIsValid, drawMesh, drawAxis,
+    //     drawMeshBatch, clear, createContext, finishFrame
+};
+using MyDevice = Render::RenderDevice&lt;MyBackend&gt;;   // tohle dostane hostitel</code></pre>
 
 <h3>Postup pro nový backend</h3>
 <ol>
@@ -119,8 +122,8 @@ class MyDevice : public Render::DeviceBase&lt;MyDevice, MyTarget&gt; {
 </ol>
 
 <h2>Meze a odchylky</h2>
-<div class="box note"><span class="t">Kontrakt nehlídá překladač celý</span>
-  <p>Chybějící povinnou metodu odhalí až chyba uvnitř <code>DeviceBase</code>, ne srozumitelná hláška; to má změnit <code>Engine-11</code>. Obraz navíc musí skončit v paměti procesoru, protože jediný prezentér je GDI; předání obrazu přímo na GPU řeší <code>Present-2</code>.</p>
+<div class="box note"><span class="t">Co koncept nehlídá</span>
+  <p>Koncept ověří metody, typy a <code>noexcept</code>, ne chování – to musí hlídat testy. Nepozná ani překlep ve jméně nepovinné metody (použije se výchozí, která nic nedělá) a <code>noexcept</code> navíc u metody, která smí házet: výjimka by pak ukončila proces dřív, než ji obal chytí. Obraz navíc musí skončit v paměti procesoru, protože jediný prezentér je GDI; předání obrazu přímo na GPU řeší <code>Present-2</code>.</p>
 </div>
 <div class="box bad"><span class="t">Známá chyba (Chyba-14)</span>
   <p>CUDA target při nedostatku paměti GPU nevyhodí výjimku, jen se označí za rozbitý, a při změně velikosti tak nahradí funkční. Nový backend to má dělat podle kontraktu: vyhodit.</p>
@@ -129,7 +132,8 @@ class MyDevice : public Render::DeviceBase&lt;MyDevice, MyTarget&gt; {
 <h2>Kde v kódu</h2>
 <table>
   <tr><th>Soubor</th><th>Co v něm je</th></tr>
-  <tr><td><code>GLibpp/src/Engine/Render/Backend/Common/DeviceBase.h</code></td><td>Veřejné metody s kontraktem, výchozí verze nepovinných; přehled v <a href="../schema/aplikace.html#p6-devicebase">6 · API → DeviceBase</a>.</td></tr>
+  <tr><td><code>GLibpp/src/Engine/Render/Backend/Common/RenderDevice.h</code></td><td>Metody zařízení s kontraktem a hlášení selhání; přehled v <a href="../schema/aplikace.html#p6-renderdevice">6 · API → RenderDevice</a>.</td></tr>
+  <tr><td><code>GLibpp/src/Engine/Render/Backend/Common/RenderBackend.h</code></td><td>Koncept backendu, výchozí chování nepovinných metod.</td></tr>
   <tr><td><code>GLibpp/src/Engine/Render/Backend/Common/DeviceTargetBase.h</code></td><td>Základ targetu.</td></tr>
   <tr><td><code>GLibpp/src/Engine/Render/DrawListSubmit.h</code></td><td>Přehrání draw listu: co přesně zařízení dostane a v jakém pořadí.</td></tr>
   <tr><td><code>GLibpp/src/Engine/Render/FramePipeline.h</code>, <code>Renderer.h</code></td><td>Start, snímek, změna velikosti; smyčka.</td></tr>
