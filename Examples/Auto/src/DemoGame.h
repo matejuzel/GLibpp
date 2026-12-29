@@ -21,6 +21,8 @@
 #include "TextureData.h"
 #include "TextureFactory.h"
 
+#include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -114,14 +116,15 @@ struct DemoGame {
     // ve stavu: nemeni se, a stav se kopiruje pri kazdem kroku i snimku.
     struct Objects {
         MeshInstance gridWave;       // teren
-        MeshInstance carBody;
-        MeshInstance wheel;          // spolecna vsem 4 kolum
+        std::array<MeshInstance, 5> carBody;      // jeden dil = jedna barva
+        std::array<MeshInstance, 2> wheelLeft;    // pneumatika a rafek; spolecne obema levym kolum
+        std::array<MeshInstance, 2> wheelRight;   // tytez meshe otocene vnejsi stranou ven
         MeshInstance icosphere;
         MeshInstance icrBeam;
         MeshInstance texPanel;
-        MeshInstance fbPanel;        // zrcadlo a vizualizace hloubky, jedou s autem
+        MeshInstance fbPanel;        // zrcadlo a vizualizace hloubky, v rozich obrazu
         MeshInstance depthPanel;
-        MeshInstance fbPanelFrame;   // drateny ram zrcadla, sdili jeho localTransform
+        MeshInstance fbPanelFrame;   // drateny ram zrcadla, kresli se s jeho matici
 
         // Vse, co stoji na miste po cely beh: alej sloupu, kostel a rozesete
         // koule a kvadry. Zapecena sada - jeden command a orez po skupinach.
@@ -158,18 +161,12 @@ struct DemoGame {
         // cameraFarZ == 0 znamena "dopocitej z meritka sveta"
         scene.camera.farZ = (cameraFarZ > 0.0f) ? cameraFarZ : world.cameraFarZ;
 
-        const auto& p = scene.car.model.params;
-
-        // obla telesa maji normaly vrcholu (hladke osvetleni, Funkce-1);
-        // hrany podstav valcu zustanou ostre
+        // koule ma normaly vrcholu (hladke osvetleni, Funkce-1)
         auto smoothMesh = [&resources](GLibpp::Geometry::MeshData mesh) {
             GLibpp::Geometry::MeshModifier::SmoothNormals(mesh);
             return resources.meshRegister(std::move(mesh));
         };
 
-        // vsechna 4 kola jsou geometricky shodna -> jeden sdileny mesh + jedna instance
-        auto wheelMesh = smoothMesh(MeshFactory::CreateCylinder(p.wheelRadius, 0.4f, 12).applyTransformation(Mtx4::RotationZ(GLibpp::Math::deg2rad(90.0f))));
-        auto bodyMesh = smoothMesh(MeshFactory::CreateCylinder(1.0f, 6, 16).applyTransformation(Mtx4::RotationX(GLibpp::Math::deg2rad(90.0f)) * Mtx4::Translation(0.0f, p.wheelBase * 0.5f, 0.0f)));
         auto sphereMesh = smoothMesh(MeshFactory::CreateIcosphere(1.0f, 3).applyTransformation(Mtx4::Translation(0.0f, 0.5f, 0.0f) * Mtx4::Scaling(2.0f)));
 
         // zem: STATICKY teren podle meritka sveta ([world] scale v configu, viz
@@ -183,7 +180,7 @@ struct DemoGame {
 
         // texturovany panel - maly demonstracni objekt pro samplovaci shadery
         // (Textured / TexturedAniso); zem je mezitim texturovana taky, viz teren vyse
-        auto panelMesh = resources.meshRegister(MeshFactory::CreateQuad(4.0f));
+        auto panelMesh = resources.meshRegister(MeshFactory::CreateQuad(kPanelMeshSize));
 
         // ram zrcadla: vnitrni hrana liciuje s okrajem panelu (4.3 - 2*0.15 = 4.0)
         auto panelFrameMesh = resources.meshRegister(MeshFactory::CreateQuadFrame(4.3f, 0.15f));
@@ -254,20 +251,6 @@ struct DemoGame {
         // fotka na nem byla zrcadlove prevracena.
         Mtx4 panelModel = Mtx4::Identity().translate(4.0f, 2.0f, 4.0f).rotateY(GLibpp::Math::deg2rad(180.0f));
 
-        // panely s produkty renderu (zrcadlo framebufferu + vizualizace hloubky)
-        // jedou s autem: localTransform je offset v PROSTORU AUTA (+z = dopredu,
-        // kamera jede za autem, takze XY quad na ni miri celem) a world matici
-        // dodava buildDrawList per frame (carM, stejne jako kola); vedle sebe
-        // nad strechou jako dva displeje. Sdileji quad s UV 0..1, obraz okna
-        // je na ctverci mirne natazeny podle aspectu (dvirka: fit/letterbox =
-        // UV z aspectu s presahem [0,1] v kratsim smeru + border-black shader).
-        // Otoceni 180 st. kolem Y: quad ma u = 0 na -x, ale kamera se na panel
-        // diva od -z, takze bez otoceni by byl obraz vodorovne preklopeny -
-        // panely jsou displeje, ne zrcatka. Pozor na retezeni: transformace
-        // se aplikuji v mesh prostoru zprava (scale -> rotace -> translate)
-        Mtx4 fbPanelModel    = Mtx4::Identity().translate(-3.8f, 0.5f, 0.0f).rotateY(GLibpp::Math::deg2rad(180.0f)).scale(0.75f);
-        Mtx4 depthPanelModel = Mtx4::Identity().translate(3.8f, 0.5f, 0.0f).rotateY(GLibpp::Math::deg2rad(180.0f)).scale(0.75f);
-
         // --- materialy ---
         // Teren: anizotropni filtrace pres RIP-mapy nasobena osvetlenim - zem
         // se diva pod ostrym uhlem az k horizontu, izotropni mip by do dalky
@@ -290,14 +273,33 @@ struct DemoGame {
         // instance slouzi uz jen jako fallback, kdyz se textura nebindne
         objects.gridWave  = MeshInstance{ waveMesh, gridWaveModel, Color::White(), terrainMaterial };
         objects.texPanel   = MeshInstance{ panelMesh, panelModel, Color::Grayscale(0.55f), panelMaterial };
-        objects.fbPanel    = MeshInstance{ panelMesh, fbPanelModel, Color::Grayscale(0.55f), mirrorMaterial };
-        objects.depthPanel = MeshInstance{ panelMesh, depthPanelModel, Color::Grayscale(0.55f), depthMaterial };
+        objects.fbPanel    = MeshInstance{ panelMesh, Mtx4::Identity(), Color::Grayscale(0.55f), mirrorMaterial };
+        objects.depthPanel = MeshInstance{ panelMesh, Mtx4::Identity(), Color::Grayscale(0.55f), depthMaterial };
 
-        // drateny ram zrcadla - sdili localTransform fbPanelu, takze sedi
+        // drateny ram zrcadla - kresli se s matici fbPanelu, takze sedi
         // presne kolem nej; wireframe cary ignoruji hloubku (debug overlay)
-        objects.fbPanelFrame = MeshInstance{ panelFrameMesh, fbPanelModel, Color::Grayscale(0.85f), wireMaterial };
-        objects.carBody   = MeshInstance{ .mesh = bodyMesh, .material = smoothMaterial };
-        objects.wheel     = MeshInstance{ .mesh = wheelMesh, .material = smoothMaterial };
+        objects.fbPanelFrame = MeshInstance{ panelFrameMesh, Mtx4::Identity(), Color::Grayscale(0.85f), wireMaterial };
+
+        // auto (priprav-auto.py): karoserie ma pocatek ve stredu zadni napravy,
+        // kolo ve svem stredu. Meshe jsou jen pozice, normaly se dopocitaji.
+        // (Neupraveny mesh zustane v ulozisti taky; je maly a nekresli se.)
+        auto carPart = [&](const char* file, const Color& color, const Mtx4& local = Mtx4::Identity()) {
+            GLibpp::Geometry::MeshData mesh = resources.meshGet(context.assets.mesh(file));
+            return MeshInstance{ smoothMesh(std::move(mesh)), local, color, smoothMaterial };
+        };
+        objects.carBody = {
+            carPart("models/auto-lak.obj", Color(200, 25, 25)),
+            carPart("models/auto-tmave.obj", Color(55, 55, 60)),
+            carPart("models/auto-skla.obj", Color(35, 50, 65)),
+            carPart("models/auto-svetla-predni.obj", Color(240, 240, 220)),
+            carPart("models/auto-svetla-zadni.obj", Color(255, 60, 40)) };
+        objects.wheelLeft = {
+            carPart("models/auto-kolo-pneumatika.obj", Color(40, 40, 40)),
+            carPart("models/auto-kolo-rafek.obj", Color(150, 150, 155)) };
+        objects.wheelRight = objects.wheelLeft;
+        for (MeshInstance& part : objects.wheelRight)
+            part.localTransform = Mtx4::RotationY(GLibpp::Math::deg2rad(180.0f));
+
         objects.icosphere = MeshInstance{ sphereMesh, Mtx4::Identity(), Color::Grayscale(0.7f), smoothMaterial };
         objects.icrBeam   = MeshInstance{ icrMesh };
 
@@ -416,7 +418,9 @@ struct DemoGame {
 
     // Jeden krok logiky (pevny krok step.dt sekund): ovladani auta sipkami,
     // jizda a sledovaci kamera, kolem ktere se jde rozhlizet mysi (kliknuti
-    // zamkne kurzor, prvni ESC ho pusti). ESC ukonci program, Q vyhodi testovaci vyjimku.
+    // zamkne kurzor, prvni ESC ho pusti). Kolecko mysi meni
+    // vzdalenost kamery, F prepina mlhu, P panely v rozich.
+    // ESC ukonci program, Q vyhodi testovaci vyjimku.
     // Bezi na vlakne logiky soubezne s buildDrawList na render vlakne - meni
     // jen stav sveta (scene), zadny clen hry (proto const).
     void update(Scene& scene, GLibpp::Host::LogicStep& step) const
@@ -424,6 +428,8 @@ struct DemoGame {
         if (step.input.keyboard.wasPressed(KeyMap::KEY_ESC)) step.requestQuit();
         if (step.input.keyboard.wasPressed(KeyMap::KEY_F))
             scene.fog = static_cast<FogMode>((static_cast<int>(scene.fog) + 1) % static_cast<int>(FogMode::Count));
+
+        if (step.input.keyboard.wasPressed(KeyMap::KEY_P)) scene.panels = !scene.panels;
 
         // Zamerna zkouska chyby herniho kodu (Stabilita-1): Q vyhodi vyjimku z
         // kroku logiky, aby se dalo kdykoli videt, jak hostitel beh ukonci a
@@ -470,23 +476,29 @@ struct DemoGame {
         const GLibpp::Input::Mouse& mouse = step.input.mouse;
         scene.look.update(mouse.isLocked() ? mouse.motionX() : 0, mouse.isLocked() ? mouse.motionY() : 0, dt);
 
+        // kolecko k sobe / od sebe: kazdy zoubek o desetinu dal / bliz
+        if (mouse.wheel() != 0.0f)
+            scene.followDistance = std::clamp(scene.followDistance * std::pow(0.9f, mouse.wheel()), kMinFollowDistance, kMaxFollowDistance);
+
         updateFollowCamera(scene, dt);
     }
+
+    static constexpr float kMinFollowDistance = 4.0f;   // zad auta je 0,63 m za napravou
+    static constexpr float kMaxFollowDistance = 25.0f;
 
     // follow kamera - drzi se za autem podle jeho headingu a kouka na nej;
     // pozice se dotahuje exponencialnim tlumenim (frame-rate nezavisle),
     // takze se kamera v zatacce prijemne opozdi; cil je rigidni - auto je vzdy v zaberu
     void updateFollowCamera(Scene& scene, float dt) const
     {
-        constexpr float followDistance = 12.0f; // za autem (podel -forward)
-        constexpr float followHeight   = 5.0f;  // vyska kamery nad pozici auta
-        constexpr float lookAtHeight   = 1.5f;  // cil mirne nad podvozkem
-        constexpr float stiffness      = 2.0f;  // rychlost dotahovani pozice [1/s]
+        constexpr float heightPart   = 0.3f;  // vyska kamery nad autem, dil vzdalenosti
+        constexpr float lookAtHeight = 0.6f;  // cil nad stredem kol
+        constexpr float stiffness    = 5.0f;  // dotahovani [1/s]: pri rychlosti v zaostava kamera o v / 5
 
         Vec4 carPos = scene.car.model.getPosition();
         Vec4 forward = scene.car.model.getHeading() * Vec4(0.0f, 0.0f, 1.0f, 0.0f);
 
-        Vec4 desired = carPos - forward * followDistance + Vec4(0.0f, followHeight, 0.0f, 0.0f);
+        Vec4 desired = carPos - forward * scene.followDistance + Vec4(0.0f, scene.followDistance * heightPart, 0.0f, 0.0f);
 
         float alpha = 1.0f - std::exp(-stiffness * dt);
         scene.followPosition = Lerp(scene.followPosition, desired, alpha);
@@ -494,6 +506,24 @@ struct DemoGame {
         // rozhlizeni mysi obehne kameru kolem auta; bez nej zustane, kde je
         const Vec4 target = carPos + Vec4(0.0f, lookAtHeight, 0.0f, 0.0f);
         scene.camera.lookAtFrom(scene.look.place(scene.followPosition, target), target);
+    }
+
+    // Matice panelu (quad o strane kPanelMeshSize) v hornim rohu obrazu, v
+    // prostoru kamery: side +1 vpravo, -1 vlevo. Panel ma pomer stran obrazu a
+    // zabira kPanelPart jeho vysky i sirky. Stoji hned za near rovinou
+    // (ve dvojnasobku nearZ): zakryje ho jen to, co je kamere jeste bliz.
+    static constexpr float kPanelMeshSize = 4.0f;
+    static constexpr float kPanelPart = 0.26f;
+    static constexpr float kPanelMargin = 0.03f;   // mezera od okraju, dil vysky obrazu
+    static Mtx4 cornerPanel(const Camera& camera, float aspect, float side)
+    {
+        const float distance = 2.0f * camera.nearZ;
+        const float imageH = 2.0f * distance * std::tan(camera.fovRad * 0.5f);
+        const float imageW = imageH * aspect;
+        const float x = 0.5f * imageW * (1.0f - kPanelPart) - kPanelMargin * imageH;
+        const float y = 0.5f * imageH * (1.0f - kPanelPart) - kPanelMargin * imageH;
+        return Mtx4::Translation(side * x, y, -distance)
+            * Mtx4::Scaling(kPanelPart * imageW / kPanelMeshSize, kPanelPart * imageH / kPanelMeshSize, 1.0f);
     }
 
     // Stavba snimku: interpolovana Scene -> linearni command list.
@@ -531,24 +561,12 @@ struct DemoGame {
         // panel s obrazkem
         out.drawMesh(Mtx4::Identity(), objects.texPanel);
 
-        // zrcadlo: framebuffer minuleho framu (kopie na konci framu, viz
-        // zaver teto metody) - obsahuje i panel samotny, takze zrcadlo v zrcadle;
-        // panely jedou s autem (world = carM, offset nad strechou je
-        // v localTransform instance).
-        out.drawMesh(carM, objects.fbPanel);
-
-        // vizualizace hloubky minuleho framu (near svetla, far cerna)
-        out.drawMesh(carM, objects.depthPanel);
-
-        // drateny ram kolem zrcadla (jede s autem jako panel sam)
-        out.drawMesh(carM, objects.fbPanelFrame);
-
         // sloupy, kostel a rozeseta scenerie; poradi vuci autu nehraje roli,
         // vzajemne zakryti resi depth buffer
         out.drawStatic(objects.staticObjects);
 
         // Car
-        out.drawMesh(carM, objects.carBody);
+        for (const MeshInstance& part : objects.carBody) out.drawMesh(carM, part);
 
         // sphere
         out.drawMesh(Mtx4::Identity(), objects.icosphere);
@@ -557,11 +575,14 @@ struct DemoGame {
         if (const auto icr = scene.car.getIcrTransformation())
             out.drawMesh(*icr, objects.icrBeam);
 
-        // wheels - jedna sdilena instance kreslena 4x s ruznymi world maticemi
-        out.drawMesh(wheelFL, objects.wheel);
-        out.drawMesh(wheelFR, objects.wheel);
-        out.drawMesh(wheelBL, objects.wheel);
-        out.drawMesh(wheelBR, objects.wheel);
+        // kola - tytez meshe 4x, prava jsou otocena vnejsi stranou ven; po
+        // dilech, at jde kazdy dil jednou davkou
+        for (size_t part = 0; part < objects.wheelLeft.size(); ++part) {
+            out.drawMesh(wheelFL, objects.wheelLeft[part]);
+            out.drawMesh(wheelBL, objects.wheelLeft[part]);
+            out.drawMesh(wheelFR, objects.wheelRight[part]);
+            out.drawMesh(wheelBR, objects.wheelRight[part]);
+        }
 
         // osy lokalnich prostoru objektu (Mtx4::scale je mutujici builder -> skaluje se kopie)
         const float wheelR = scene.car.model.params.wheelRadius;
@@ -571,6 +592,23 @@ struct DemoGame {
         out.drawAxis(Mtx4(wheelFR).scale(wheelR));
         out.drawAxis(Mtx4(wheelBL).scale(wheelR));
         out.drawAxis(Mtx4(wheelBR).scale(wheelR));
+
+        // --- panely v rozich obrazu ---
+        // Skryte panely (klavesa P) nestoji nic: nekresli se a obraz se pro ne
+        // ani nezachytava. Prvni snimek po ukazani ma proto v panelech jeste
+        // obraz z doby, kdy zmizely.
+        if (!scene.panels) return;
+
+        // Kresli se v prostoru kamery (view = Identity), takze na pohybu auta
+        // ani kamery nezavisi. Vpravo zrcadlo: obraz minuleho snimku vcetne
+        // panelu samotneho. Vlevo jeho hloubka (near svetla, far cerna).
+        const float aspect = frame.viewport.computeAspectRatio();
+        const Mtx4 rightCorner = cornerPanel(scene.camera, aspect, 1.0f);
+        if (scene.fog != FogMode::None) out.setFog(Color::Grayscale(clearGray), 0.0f);   // displeje mlha nezahali
+        out.setView(Mtx4::Identity());
+        out.drawMesh(rightCorner, objects.fbPanel);
+        out.drawMesh(cornerPanel(scene.camera, aspect, -1.0f), objects.depthPanel);
+        out.drawMesh(rightCorner, objects.fbPanelFrame);
 
         // --- zaver snimku: zachyceni hotoveho obrazu do capture textur ---
         // Barva framebufferu 1:1 (zrcadlo vcetne panelu samotneho - Droste

@@ -1,4 +1,4 @@
-﻿# Mutacni kontrola testu: jsou testy PRUKAZNE?
+# Mutacni kontrola testu: jsou testy PRUKAZNE?
 #
 # Kazda polozka seznamu nize je jedna umyslna chyba v kodu enginu. Skript ji
 # docasne zanese do zdrojaku, postavi testy a overi, ze aspon jedna kontrola
@@ -579,13 +579,73 @@ $mutations = @(
         @{ Old = 'DrawList(const DrawList&) = delete;'
            New = 'DrawList(const DrawList& o) : DrawList(o.cap) {}' }) },
 
-    @{ Name = "demo: panel zrcadla stoji na miste, nejede s autem"; File = $demoGame; Edits = @(
-        @{ Old = 'out.drawMesh(carM, objects.fbPanel);'
-           New = 'out.drawMesh(Mtx4::Identity(), objects.fbPanel);' }) },
+    @{ Name = "demo: panely v rozich se kresli v prostoru sveta"; File = $demoGame; Edits = @(
+        @{ Old = 'out.setView(Mtx4::Identity());'
+           New = '' }) },
+
+    @{ Name = "demo: skryte panely se dal zachytavaji a kresli"; File = $demoGame; Edits = @(
+        @{ Old = 'if (!scene.panels) return;'
+           New = '' }) },
+
+    @{ Name = "demo: vzdalenost kamery bez mezi"; File = $demoGame; Edits = @(
+        @{ Old = 'scene.followDistance = std::clamp(scene.followDistance * std::pow(0.9f, mouse.wheel()), kMinFollowDistance, kMaxFollowDistance);'
+           New = 'scene.followDistance *= std::pow(0.9f, mouse.wheel());' }) },
+
+    @{ Name = "demo: kolecko vzdalenost kamery nemeni"; File = $demoGame; Edits = @(
+        @{ Old = 'forward * scene.followDistance'
+           New = 'forward * 7.0f' }) },
+
+    @{ Name = "demo: panely v rozich zahali mlha"; File = $demoGame; Edits = @(
+        @{ Old = 'if (scene.fog != FogMode::None) out.setFog(Color::Grayscale(clearGray), 0.0f);'
+           New = '' }) },
+
+    @{ Name = "demo: panely v rozich - ram je na panelu hloubky"; File = $demoGame; Edits = @(
+        @{ Old = 'out.drawMesh(rightCorner, objects.fbPanelFrame);'
+           New = 'out.drawMesh(cornerPanel(scene.camera, aspect, -1.0f), objects.fbPanelFrame);' }) },
+
+    @{ Name = "demo: kolecko pracuje obracene"; File = $demoGame; Edits = @(
+        @{ Old = 'std::pow(0.9f, mouse.wheel())'
+           New = 'std::pow(1.0f / 0.9f, mouse.wheel())' }) },
+
+    @{ Name = "demo: skryte panely uz nejde ukazat"; File = $demoGame; Edits = @(
+        @{ Old = 'scene.panels = !scene.panels;'
+           New = 'scene.panels = false;' }) },
+
+    @{ Name = "demo: zrcadlo a hloubka jsou v tomtez rohu"; File = $demoGame; Edits = @(
+        @{ Old = 'out.drawMesh(cornerPanel(scene.camera, aspect, -1.0f), objects.depthPanel);'
+           New = 'out.drawMesh(rightCorner, objects.depthPanel);' }) },
+
+    @{ Name = "demo: panely v rozich stoji daleko, scena je zakryje"; File = $demoGame; Edits = @(
+        @{ Old = 'const float distance = 2.0f * camera.nearZ;'
+           New = 'const float distance = 1.0f;' }) },
+
+    @{ Name = "demo: panely v rozich nemaji pomer stran obrazu"; File = $demoGame; Edits = @(
+        @{ Old = 'Mtx4::Scaling(kPanelPart * imageW / kPanelMeshSize,'
+           New = 'Mtx4::Scaling(kPanelPart * imageH / kPanelMeshSize,' }) },
 
     @{ Name = "demo: prave predni kolo se kresli na miste leveho"; File = $demoGame; Edits = @(
-        @{ Old = 'out.drawMesh(wheelFR, objects.wheel);'
-           New = 'out.drawMesh(wheelFL, objects.wheel);' }) },
+        @{ Old = 'out.drawMesh(wheelFR, objects.wheelRight[part]);'
+           New = 'out.drawMesh(wheelFL, objects.wheelRight[part]);' }) },
+
+    @{ Name = "demo: prave zadni kolo je leve kolo"; File = $demoGame; Edits = @(
+        @{ Old = 'out.drawMesh(wheelBR, objects.wheelRight[part]);'
+           New = 'out.drawMesh(wheelBR, objects.wheelLeft[part]);' }) },
+
+    @{ Name = "demo: prave kolo neni otocene ven"; File = $demoGame; Edits = @(
+        @{ Old = 'part.localTransform = Mtx4::RotationY(GLibpp::Math::deg2rad(180.0f));'
+           New = 'part.localTransform = Mtx4::Identity();' }) },
+
+    @{ Name = "demo: polomer kola nesedi s modelem auta"; File = $car; Edits = @(
+        @{ Old = 'model(0.384f, 2.800f, 1.965f,'
+           New = 'model(0.6f, 2.800f, 1.965f,' }) },
+
+    @{ Name = "demo: rozvor nesedi s modelem auta"; File = $car; Edits = @(
+        @{ Old = 'model(0.384f, 2.800f, 1.965f,'
+           New = 'model(0.384f, 3.0f, 1.965f,' }) },
+
+    @{ Name = "demo: rozchod nesedi s modelem auta"; File = $car; Edits = @(
+        @{ Old = 'model(0.384f, 2.800f, 1.965f,'
+           New = 'model(0.384f, 2.800f, 1.7f,' }) },
 
     @{ Name = "jizda: mrtva zona rychlosti v accelerate (Chyba-7)"; File = $bicycle; Edits = @(
         @{ Old = 'speed += dv;'
@@ -682,8 +742,8 @@ $mutations = @(
            New = 'static constexpr size_t kDrawListCommands = 8;' }) },
 
     @{ Name = "demo: projekce ma pevny pomer stran"; File = $demoGame; Edits = @(
-        @{ Old = 'frame.viewport.computeAspectRatio()'
-           New = '(4.0f / 3.0f)' }) },
+        @{ Old = 'fovRad, frame.viewport.computeAspectRatio()'
+           New = 'fovRad, (4.0f / 3.0f)' }) },
 
     @{ Name = "demo: snimek nenastavi viewport"; File = $demoGame; Edits = @(
         @{ Old = 'out.setViewport(frame.viewport);'

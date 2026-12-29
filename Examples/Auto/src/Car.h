@@ -73,8 +73,10 @@ struct Car
     // geometrie uz zde neni - meshe jsou v ResourceManageru (registruje je DemoGame::setup),
     // Scene nese jen kameru a auto (objekty scenerie drzi DemoGame) -> kopie Scene nealokuji
 
+    // Polomer kola, rozvor a rozchod (metry) jsou z modelu data/models/auto-*.obj
+    // (radek "kola:" v jejich hlavicce); nejvetsi rejd 35 st. je volba dema.
     Car()
-        : model(GLibpp::Physics::BicycleModel::Basic())
+        : model(0.384f, 2.800f, 1.965f, GLibpp::Math::deg2rad(35.0f))
         // leva kola na +X: soustava je pravotociva, z kamery za autem je +X
         // vlevo (BicycleModel; do Chyba-24 nesla jmena "Left" kola na -X)
         , wheelFrontLeft(model.params.wheelBase, model.params.wheelTrack * 0.5f)

@@ -22,8 +22,10 @@ struct Scene {
 	// ji hrac pootocil. Kresli se jen vysledna camera, proto se neinterpoluji.
 	Vec4 followPosition;
 	OrbitLook look;
+	float followDistance = 7.0f;   // jak daleko za autem (zadni napravou) kamera jede, m; meni ji kolecko mysi
 
 	FogMode fog = FogMode::None;
+	bool panels = true;   // panely v rozich obrazu (zrcadlo a hloubka), prepina klavesa P
 
 	friend Scene Slerp(const Scene& a, const Scene& b, float t) {
 

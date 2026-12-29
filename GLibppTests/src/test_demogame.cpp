@@ -179,9 +179,11 @@ namespace {
     {
         DemoGame::Objects& r = game.objects;
         r = {};
-        r.gridWave = inst(1);   r.carBody = inst(2);   r.wheel = inst(3);
+        r.gridWave = inst(1);   r.carBody = { inst(2), inst(11), inst(12), inst(13), inst(14) };
+        r.wheelLeft = { inst(3), inst(15) };
         r.icosphere = inst(4);  r.icrBeam = inst(5);   r.texPanel = inst(6);
         r.fbPanel = inst(7);    r.depthPanel = inst(8); r.fbPanelFrame = inst(9);
+        r.wheelRight = { inst(10), inst(16) };
         r.staticObjects = kStaticObjects;
 
         r.fbTexture = TextureHandle{ 3, 0 };
@@ -258,7 +260,15 @@ namespace {
             const bool before = i < firstOf(*list, Kind::DrawMesh) && i < firstOf(*list, Kind::DrawStatic);
             const auto fog = before ? list->begin()[i].fog : Cmd::FogPayload{ Color(1, 2, 3), -1.0f, 0.0f, 0.0f };
             const bool ground = mode == FogMode::Ground;
-            check(count(*list, Kind::SetFog) == 1 && fog.density == (ground ? 0.75f : 0.5f) && fog.falloff == (ground ? 2.0f : 0.0f) && fog.base == 0.0f
+            
+            // panely v rozich uz jsou bez mlhy
+            float atPanel = -1.0f, current = 0.0f;
+            for (const Cmd* c = list->begin(); c != list->end(); ++c) {
+                if (c->kind == Kind::SetFog) current = c->fog.density;
+                if (c->kind == Kind::DrawMesh && c->drawMesh.mesh == game.objects.fbPanel.mesh) atPanel = current;
+            }
+            check(atPanel == 0.0f, "mlha dema: panely v rozich nezahali");
+            check(fog.density == (ground ? 0.75f : 0.5f) && fog.falloff == (ground ? 2.0f : 0.0f) && fog.base == 0.0f
                 && fog.color.toRGBA() == Color::Grayscale(0.25f).toRGBA(),
                 std::string("mlha dema: ") + (ground ? "pri zemi" : "opar v dalce") + ", v barve pozadi a pred kreslenim");
         }
@@ -378,26 +388,32 @@ namespace {
             check(!sameMtx(carM, Mtx4::Identity()), "auto v demu: predpoklad testu - auto neni ve vychozi poloze");
 
             bool withCar = true;
-            for (const MeshInstance& h : { r.carBody, r.fbPanel, r.depthPanel, r.fbPanelFrame })
+            for (const MeshInstance& h : r.carBody)
             {
                 const Cmd* s = drawOf(m, h);
                 withCar = withCar && s && sameMtx(s->drawMesh.model, carM);
             }
-            check(withCar, "auto v demu: karoserie, oba panely i ram zrcadla se kresli s matici auta");
+            check(withCar, "auto v demu: vsechny dily karoserie se kresli s matici auta");
 
-            // ctyri kola: jedna instance kreslena ctyrikrat, kazda matice kola prave jednou
+            // ctyri kola: leva a prava maji svou instanci, kazda matice kola prave jednou
             const Mtx4 wheels[4] = { moving.car.getFrontLeft(), moving.car.getFrontRight(),
                                      moving.car.getBackLeft(), moving.car.getBackRight() };
-            int hits[4] = { 0, 0, 0, 0 };
-            int wheelDraws = 0;
-            for (const Cmd* s : m)
+            bool eachOnce = true;
+            for (size_t part = 0; part < r.wheelLeft.size(); ++part)
             {
-                if (s->kind != Kind::DrawMesh || !(s->drawMesh.mesh == r.wheel.mesh)) continue;
-                ++wheelDraws;
-                for (int k = 0; k < 4; ++k) if (sameMtx(s->drawMesh.model, wheels[k])) ++hits[k];
+                int hits[4] = { 0, 0, 0, 0 };
+                int draws = 0;
+                for (const Cmd* s : m)
+                {
+                    if (s->kind != Kind::DrawMesh) continue;
+                    const bool left = s->drawMesh.mesh == r.wheelLeft[part].mesh;
+                    if (!left && !(s->drawMesh.mesh == r.wheelRight[part].mesh)) continue;
+                    ++draws;
+                    for (int k = left ? 0 : 1; k < 4; k += 2) if (sameMtx(s->drawMesh.model, wheels[k])) ++hits[k];
+                }
+                eachOnce = eachOnce && draws == 4 && hits[0] == 1 && hits[1] == 1 && hits[2] == 1 && hits[3] == 1;
             }
-            check(wheelDraws == 4 && hits[0] == 1 && hits[1] == 1 && hits[2] == 1 && hits[3] == 1,
-                "auto v demu: kolo se kresli ctyrikrat, kazde se svou matici");
+            check(eachOnce, "auto v demu: kazdy dil kola se kresli ctyrikrat, s matici kazdeho kola a na sve strane");
         }
 
         // zachyceni: jednou barva a jednou hloubka, do spravnych textur, az po vsem kresleni
@@ -414,6 +430,105 @@ namespace {
             "zachyceni dema: barva jde do textury zrcadla a hloubka do textury panelu hloubky, kazda jednou");
         check(once && color > lastDraw && gray > lastDraw,
             "zachyceni dema: zachytava se az po vsem kresleni snimku");
+    }
+
+    // Klavesa P: panely zmizi i se zachytavanim obrazu a dalsim stiskem se
+    // vrati; zbytek snimku zustane.
+    void testPanelsToggle()
+    {
+        DemoGame game;
+        fillObjects(game);
+        const DemoGame::Objects& r = game.objects;
+        Scene scene;   // auto stoji rovne, takze se snimek mezi kroky jinak nemeni
+        scene.camera = demoCamera();
+        Assets::ResourceManager noAssets;
+        Render::TextureStreaming streaming(noAssets, {});
+        Input::InputState input;
+        size_t shownSize = 0;
+        std::string seen;
+        bool complete = true;
+        for (int press = 0; press < 3; ++press)
+        {
+            auto list = listFor(game);
+            game.buildDrawList(*list, scene, Frame{ kFramebuffer, kDepthbuffer, Viewport{ 0, 0, 800, 600 } });
+            const std::vector<const Cmd*> steps = stepsOf(*list);
+            const int drawn = (drawOf(steps, r.fbPanel) != nullptr) + (drawOf(steps, r.depthPanel) != nullptr)
+                + (drawOf(steps, r.fbPanelFrame) != nullptr) + (count(*list, Kind::CopyColor) == 1) + (count(*list, Kind::CopyDepthGray) == 1);
+            seen += std::to_string(drawn);
+            if (press == 0) shownSize = list->size();
+            // tri panely, dve zachyceni a nastaveni pohledu
+            complete = complete && list->size() == (drawn == 5 ? shownSize : shownSize - 6);
+
+            for (const bool down : { true, true, false })   // drzeni nepreskakuje
+            {
+                input.keyboard.setKeyState(Input::KeyMap::KEY_P, down);
+                input.keyboard.update();
+                Host::LogicStep step(1.0f / 60.0f, input, streaming);
+                game.update(scene, step);
+            }
+        }
+        check(seen == "505", "panely dema: P je skryje i se zachytavanim obrazu a zase ukaze (" + seen + ")");
+        check(complete, "panely dema: zbytek snimku se skrytim nezmeni");
+    }
+
+    // Panely v rozich: v obraze jsou porad na stejnem miste (zrcadlo vpravo,
+    // hloubka vlevo), at kamera stoji kdekoli, maji pomer stran obrazu a jsou
+    // tak blizko, ze je nic ve scene nezakryje.
+    void testCornerPanels()
+    {
+        DemoGame game;
+        fillObjects(game);
+        const DemoGame::Objects& r = game.objects;
+        for (const Viewport viewport : { Viewport{ 0, 0, 800, 600 }, Viewport{ 0, 0, 300, 600 } })
+        {
+            const std::string tag = "panely dema (" + std::to_string(viewport.width) + "x" + std::to_string(viewport.height) + "): ";
+            const auto nearlyEqual = [](float a, float b, float eps) { return std::fabs(a - b) <= eps; };
+            bool placed = true, frameFits = true, inFront = true, last = true;
+            for (const bool moved : { false, true })
+            {
+                Scene scene = makeScene();
+                if (moved) scene.camera.lookAtFrom(Vec4(300.0f, 40.0f, -500.0f, 1.0f), Vec4(280.0f, 10.0f, -450.0f, 1.0f));
+                auto list = listFor(game);
+                game.buildDrawList(*list, scene, Frame{ kFramebuffer, kDepthbuffer, viewport });
+
+                // prostor kamery plati do konce snimku: po panelech uz se nesmi kreslit svet
+                bool panels = false;
+                Mtx4 view, projection, mirror, depth, frame;
+                for (const Cmd* c = list->begin(); c != list->end(); ++c)
+                {
+                    if (c->kind == Kind::SetView) view = c->matrix.matrix;
+                    if (c->kind == Kind::SetProjection) projection = c->matrix.matrix;
+                    if (c->kind == Kind::DrawStatic || c->kind == Kind::DrawAxis) last = last && !panels;
+                    if (c->kind != Kind::DrawMesh) continue;
+                    const bool isPanel = c->drawMesh.mesh == r.fbPanel.mesh || c->drawMesh.mesh == r.depthPanel.mesh || c->drawMesh.mesh == r.fbPanelFrame.mesh;
+                    last = last && (isPanel || !panels);
+                    panels = panels || isPanel;
+                    if (c->drawMesh.mesh == r.fbPanel.mesh) mirror = view * c->drawMesh.model;
+                    if (c->drawMesh.mesh == r.depthPanel.mesh) depth = view * c->drawMesh.model;
+                    if (c->drawMesh.mesh == r.fbPanelFrame.mesh) frame = view * c->drawMesh.model;
+                }
+                frameFits = frameFits && sameMtx(frame, mirror);
+
+                // rohy quadu 4 x 4 v obraze (NDC: x doprava, y nahoru, -1 az 1)
+                for (const float side : { 1.0f, -1.0f })
+                {
+                    const Mtx4& model = side > 0.0f ? mirror : depth;
+                    const Vec4 a = model * Vec4(-2.0f, -2.0f, 0.0f, 1.0f), b = model * Vec4(2.0f, 2.0f, 0.0f, 1.0f);
+                    inFront = inFront && -a.z > scene.camera.nearZ && -b.z < 3.0f * scene.camera.nearZ;
+                    const Vec4 p = projection * a, q = projection * b;
+                    const float left = p.x / p.w, bottom = p.y / p.w, right = q.x / q.w, top = q.y / q.w;
+                    const float outer = side > 0.0f ? right : -left;   // okraj blize kraji obrazu
+                    placed = placed && right > left && top > bottom
+                        && nearlyEqual(right - left, 0.52f, 1e-3f) && nearlyEqual(top - bottom, 0.52f, 1e-3f)
+                        && nearlyEqual(top, 0.94f, 1e-3f)
+                        && nearlyEqual(outer, 1.0f - 0.06f * float(viewport.height) / float(viewport.width), 1e-3f);
+                }
+            }
+            check(placed, tag + "zrcadlo vpravo nahore a hloubka vlevo nahore, na poloze kamery nezavisi");
+            check(frameFits, tag + "ram je na zrcadle");
+            check(last, tag + "kresli se az po celem svete");
+            check(inFront, tag + "stoji hned za near rovinou");
+        }
     }
 
     // Paprsek ICR: v zatacce jednou s matici stredu otaceni, pri rovne jizde
@@ -489,18 +604,18 @@ namespace {
         // bez mysi: presne za autem, a to i po dlouhe dobe
         LookRig still;
         const Vec4 behind = still.offset();
-        check(still.degreesFromBehind() < 0.1f && std::fabs(behind.z + 12.0f) < 0.01f && std::fabs(behind.y - 5.0f) < 0.01f,
-            "kolem auta: bez mysi stoji kamera 12 za autem ve vysce 5");
+        check(still.degreesFromBehind() < 0.1f && std::fabs(behind.z + 7.0f) < 0.01f && std::fabs(behind.y - 2.1f) < 0.01f,
+            "kolem auta: bez mysi stoji kamera 7 za autem ve vysce 2,1");
 
         // doprava o 90 stupnu: auto miri na +z, vpravo od nej je -x, kamera
         // tedy musi prejit na +x a divat se na -x
         LookRig right;
         right.step(countsFor(90.0f));
         const Vec4 side = right.offset();
-        check(side.x > 11.9f && std::fabs(side.z) < 0.2f && std::fabs(side.y - 5.0f) < 0.01f,
+        check(side.x > 6.9f && std::fabs(side.z) < 0.2f && std::fabs(side.y - 2.1f) < 0.01f,
             "kolem auta: mys doprava otoci pohled doprava, vyska i vzdalenost zustanou");
-        const Vec4 seen = right.scene->camera.calculateViewMatrix() * (right.scene->car.model.getPosition() + Vec4(0.0f, 1.5f, 0.0f, 0.0f));
-        check(std::fabs(seen.x) < 0.01f && std::fabs(seen.y) < 0.01f && seen.z < -10.0f, "kolem auta: auto zustava uprostred zaberu");
+        const Vec4 seen = right.scene->camera.calculateViewMatrix() * (right.scene->car.model.getPosition() + Vec4(0.0f, 0.6f, 0.0f, 0.0f));
+        check(std::fabs(seen.x) < 0.01f && std::fabs(seen.y) < 0.01f && seen.z < -6.0f, "kolem auta: auto zustava uprostred zaberu");
 
         // cela otacka po castech: kamera se vrati, odkud vysla
         LookRig around;
@@ -510,12 +625,12 @@ namespace {
         // nahoru a dolu: mys nahoru zveda pohled, kamera tedy klesne; vzdy nad zemi
         LookRig vertical;
         vertical.step(0, -countsFor(10.0f));
-        check(vertical.offset().y < 4.0f && vertical.offset().y > 0.5f, "kolem auta: mys nahoru zvedne pohled (kamera klesne)");
-        const auto heightAt = [](float elevation) { return 1.5f + std::hypot(12.0f, 3.5f) * std::sin(elevation); };
+        check(vertical.offset().y < 1.5f && vertical.offset().y > 0.6f, "kolem auta: mys nahoru zvedne pohled (kamera klesne)");
+        const auto heightAt = [](float elevation) { return 0.6f + std::hypot(7.0f, 1.5f) * std::sin(elevation); };
         vertical.step(0, -countsFor(40.0f));
         check(std::fabs(vertical.offset().y - heightAt(OrbitLook::kMinElevation)) < 0.02f, "kolem auta: kamera neklesne pod auto do zeme");
         vertical.step(0, countsFor(20.0f));
-        check(vertical.offset().y > 5.0f, "kolem auta: za mezi se pohyb nenabira, mys zpatky zabere hned");
+        check(vertical.offset().y > 2.5f, "kolem auta: za mezi se pohyb nenabira, mys zpatky zabere hned");
         vertical.step(0, countsFor(120.0f));
         check(vertical.offset().z < -1.0f && std::fabs(vertical.offset().y - heightAt(OrbitLook::kMaxElevation)) < 0.02f,
             "kolem auta: kamera neprejede pres vrchol nad autem");
@@ -566,6 +681,23 @@ namespace {
         LookRig unlocked(false);
         unlocked.step(countsFor(90.0f));
         check(unlocked.degreesFromBehind() < 0.1f, "kolem auta: bez zamceneho kurzoru mys kamerou nehybe");
+    }
+
+    // Kolecko mysi: k autu a od auta v mezich, i bez zamceneho kurzoru.
+    void testCameraDistance()
+    {
+        LookRig rig(false);
+        const auto turn = [&rig](int notches) {
+            rig.input.mouse.addWheel(120 * notches);
+            rig.run(5.0f);   // kamera dojede
+            return -rig.offset().z;
+        };
+        const float start = turn(0);
+        const float closer = turn(1), back = turn(-1);
+        check(std::fabs(closer - 0.9f * start) < 0.01f && std::fabs(back - start) < 0.01f,
+            "vzdalenost kamery: zoubek kolecka od sebe priblizi o desetinu, zpatky vrati");
+        check(std::fabs(turn(50) - 4.0f) < 0.01f, "vzdalenost kamery: bliz nez 4 m nejede");
+        check(std::fabs(turn(-50) - 25.0f) < 0.01f, "vzdalenost kamery: dal nez 25 m nejede");
     }
 
     // ---- 3) krok logiky dema ----
@@ -637,11 +769,14 @@ namespace GLibppTests {
         testStaticObjectsAndCapacity();
         testPassesAndCapture();
         testIcrBeam();
+        testCornerPanels();
+        testPanelsToggle();
 
         section("Demo: krok logiky");
         testUpdate();
         section("Rozhlizeni mysi kolem auta");
         testMouseLook();
+        testCameraDistance();
     }
 
 }

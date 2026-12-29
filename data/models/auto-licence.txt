@@ -1,0 +1,10 @@
+auto-*.obj
+Zdroj: Car Concept, Khronos glTF Sample Assets
+  https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/CarConcept (stazeno 2026-12-29)
+Autor: (c) 2024 Eric Chadwick, Darmstadt Graphics Group GmbH; podle modelu
+  "Free Concept Car 004" od Unity Fan (public domain, CC0)
+Licence: Creative Commons Attribution 4.0 International (CC BY 4.0)
+  https://creativecommons.org/licenses/by/4.0/
+Zmeny: skript priprav-auto.py vynechal interier, sterace, brzdove celisti,
+  registracni znacku a textury (i s logy Khronos, na ktera se licence
+  nevztahuje), rozdelil dily podle barvy, zjednodusil site a posunul pocatek.

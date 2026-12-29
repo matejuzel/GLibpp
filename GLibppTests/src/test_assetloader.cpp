@@ -226,10 +226,59 @@ namespace {
         check(materialOf(r.fbPanelFrame).wireframe && !mirror.wireframe && !terrain.wireframe,
             "demo: ram zrcadla je drateny, panely a teren plne");
         bool drawable = true;
-        for (const Assets::MeshInstance& i : { r.gridWave, r.carBody, r.wheel, r.icosphere, r.icrBeam, r.texPanel,
+        for (const Assets::MeshInstance& i : { r.gridWave, r.icosphere, r.icrBeam, r.texPanel,
                                                r.fbPanel, r.depthPanel, r.fbPanelFrame })
             drawable = drawable && resources.meshIsValid(i.mesh);
         check(drawable, "demo: kazdy objekt ma mesh z uloziste");
+
+        // auto: model musi sedet s rozmery, podle kterych jezdi (Car.h) - jinak
+        // by se kolo valilo jinou rychlosti, nez jede auto, nebo by nesedelo
+        // v podbehu
+        {
+            const Car car;
+            const auto& p = car.model.params;
+            const auto close = [](float a, float b) { return std::fabs(a - b) < 2e-3f; };
+
+            float radius = 0.0f, base = 0.0f, track = 0.0f;
+            std::ifstream file(Core::pathFromUtf8(loader.findDirectory("data", "models/auto-lak.obj") + "/models/auto-lak.obj"));
+            for (std::string line; std::getline(file, line) && line.starts_with('#');)
+                (void)sscanf_s(line.c_str(), "# kola: polomer %f rozvor %f rozchod %f", &radius, &base, &track);
+            check(close(radius, p.wheelRadius) && close(base, p.wheelBase) && close(track, p.wheelTrack),
+                "demo: polomer kola, rozvor a rozchod jsou z modelu auta");
+
+            // meze vsech dilu dohromady a prumerne x vrcholu
+            struct Bounds { Vec4 low{ 1e9f, 1e9f, 1e9f, 1.0f }, high{ -1e9f, -1e9f, -1e9f, 1.0f }; float meanX = 0.0f; };
+            bool painted = true;
+            const auto bounds = [&](const auto& parts) {
+                Bounds b;
+                size_t n = 0;
+                for (const Assets::MeshInstance& i : parts) {
+                    if (!resources.meshIsValid(i.mesh)) { painted = false; continue; }
+                    painted = painted && resources.materialGet(i.material).shader == Assets::FragmentShaderId::SmoothLambert
+                        && !resources.meshGet(i.mesh).normals.empty();
+                    for (const Vec4& v : resources.meshGet(i.mesh).positions) {
+                        const Vec4 q = i.localTransform * v;
+                        b.low = Vec4((std::min)(b.low.x, q.x), (std::min)(b.low.y, q.y), (std::min)(b.low.z, q.z), 1.0f);
+                        b.high = Vec4((std::max)(b.high.x, q.x), (std::max)(b.high.y, q.y), (std::max)(b.high.z, q.z), 1.0f);
+                        b.meanX += q.x; ++n;
+                    }
+                }
+                b.meanX /= float((std::max)(n, size_t(1)));
+                return b;
+            };
+            const Bounds left = bounds(r.wheelLeft), right = bounds(r.wheelRight), body = bounds(r.carBody);
+            check(painted, "demo: dily auta maji mesh s normalami a hladke osvetleni");
+            // zjednoduseni site smi obvod kola posunout nejvys o par milimetru
+            bool round = true;
+            for (const Bounds& w : { left, right })
+                for (const float extent : { -w.low.y, w.high.y, -w.low.z, w.high.z })
+                    round = round && std::fabs(extent - p.wheelRadius) < 0.01f;
+            check(round, "demo: kolo ma stred v pocatku a polomer, se kterym pocita jizda");
+            check(left.meanX > 0.01f && right.meanX < -0.01f, "demo: kola maji vnejsi stranu ven, leva i prava");
+            check(body.low.y > -p.wheelRadius && body.low.z < -p.wheelRadius && body.high.z > p.wheelBase + p.wheelRadius
+                && std::fabs(body.low.x + body.high.x) < 0.01f && body.high.x > p.wheelTrack * 0.5f + left.high.x,
+                "demo: karoserie stoji nad zemi, saha pred i za kola a kola z ni netrci");
+        }
 
         // stojici objekty: kolik jich zada meritko sveta, podle meshe
         check(resources.staticSetIsValid(r.staticObjects), "demo: sloupy, kostel a scenerie jsou zapecena sada");
