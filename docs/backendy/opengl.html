@@ -39,7 +39,8 @@
   <tr><td><code>TextureGL</code></td><td>Textura, ze které se jen vzorkuje: statická nebo streamovaná. Zmenšené úrovně vyrobí karta. Dynamická textura je <code>DeviceTargetGL</code>.</td></tr>
   <tr><td><code>TriangleCounterGL</code></td><td>Statistika trojúhelníků.</td></tr>
   <tr><td><code>VertexProgramsGL.h</code></td><td>Překlad a sestavení programu se zprávou ovladače; programy podle vertex shaderu.</td></tr>
-  <tr><td><code>ShaderSourceGL.h</code></td><td>Shadery v GLSL, přepis společných shaderů z <code>Backend/Common/Shaders</code>.</td></tr>
+  <tr><td><code>Shaders/</code></td><td>Shadery v čistém GLSL, přepis společných shaderů z <code>Backend/Common/Shaders</code>: <code>.vert</code>, <code>.frag</code> a <code>.comp</code> jsou celé shadery, <code>.glsl</code> části vkládané přes <code>#include</code>. Při sestavení je <code>GlibShader.ps1</code> převede na hlavičky, exe je nepotřebuje.</td></tr>
+  <tr><td><code>ShaderSourceGL.h</code></td><td>Dosadí <code>#include</code> (GLSL ho neumí), místo <code>VertexProgram.glsl</code> vloží vertex shader materiálu, do hlášení ovladače doplní jméno souboru a drží čísla společná s C++.</td></tr>
 </table>
 <p>Snímek se kreslí do textury, <code>finishFrame</code> ho přečte do paměti a do okna ho pošle stejný prezentér jako u ostatních backendů. Čtení čeká na GPU.</p>
 <div class="box why"><span class="t">Proč zatím přes paměť</span>
@@ -52,7 +53,8 @@
 <p>Řádek 0 je nahoře (<code>glClipControl</code>), takže se obraz nepřevrací. Viewport hry trojúhelníky neořezává, proto ho do targetu přepočítá shader a <code>glViewport</code> je vždy celý target.</p>
 
 <h3>Materiály, textury a mlha</h3>
-<p>Všechny fragment shadery i mlhu umí jeden program na každý vertex shader (výchozí a vlastní shadery hry, překládají se při nahrání assetů; vlastní shader k tomu musí mít verzi v GLSL, jinak program skončí chybou při startu); který platí, říká uniform společný celému kreslení. Barvy se počítají v celých úrovních 0–255 jako na DIB. Přidání shaderu: funkce <code>surface()</code> v <code>ShaderSourceGL.h</code> a jeho číslo (hlídá ho <code>static_assert</code>).</p>
+<p>Shadery jde zkontrolovat i bez spuštění programu: <code>GlibShader.ps1 -Check</code> je pustí nástrojem <code>glslangValidator</code> z Vulkan SDK (bez něj kontrolu přeskočí). Vertex shader klienta je soubor <code>.glsl</code> vedle jeho hlavičky, v projektu jako <code>CustomBuild</code>.</p>
+<p>Všechny fragment shadery i mlhu umí jeden program na každý vertex shader (výchozí a vlastní shadery hry, překládají se při nahrání assetů; vlastní shader k tomu musí mít verzi v GLSL, jinak program skončí chybou při startu); který platí, říká uniform společný celému kreslení. Barvy se počítají v celých úrovních 0–255 jako na DIB. Přidání shaderu: funkce <code>surface()</code> v <code>Shaders/Mesh.frag</code> a jeho číslo v <code>Shaders/MeshCommon.glsl</code> (hlídá ho <code>static_assert</code> v <code>ShaderSourceGL.h</code>).</p>
 <p>Zmenšenou texturu filtruje karta: trilineárně a anizotropně až 16×. Tabulka RIP-map se nestaví, takže textura zabere asi 1,33násobek svých dat místo čtyřnásobku.</p>
 
 <h3>Dávky</h3>
@@ -102,7 +104,7 @@
   <tr><td><code>GLibpp/src/Engine/Render/Backend/OpenGL/DeviceGL.h</code></td><td>Jméno pro hostitele a klienty: <code>BackendGL</code> v obalu <code>RenderDevice</code>.</td></tr>
   <tr><td><code>GLibpp/src/Engine/Render/Backend/OpenGL/BackendGL.h</code></td><td>Backend; kontrakt je v <a href="kontrakt.html">Kontrakt backendu</a>.</td></tr>
   <tr><td><code>…/OpenGL/DeviceTargetGL.h</code>, <code>GLApi.h</code></td><td>Targety; funkce ovladače a koncept kontextu.</td></tr>
-  <tr><td><code>…/OpenGL/GeometryPipelineGL.h</code>, <code>MeshGL.h</code>, <code>TextureGL.h</code>, <code>TriangleCounterGL.h</code>, <code>VertexProgramsGL.h</code>, <code>ShaderSourceGL.h</code></td><td>Kreslení, meshe, textury, statistika a shadery.</td></tr>
+  <tr><td><code>…/OpenGL/GeometryPipelineGL.h</code>, <code>MeshGL.h</code>, <code>TextureGL.h</code>, <code>TriangleCounterGL.h</code>, <code>VertexProgramsGL.h</code>, <code>ShaderSourceGL.h</code>, <code>Shaders/</code></td><td>Kreslení, meshe, textury, statistika a shadery.</td></tr>
   <tr><td><code>GLibpp/src/Platform/Win32/OpenGL/ContextWGL.h</code></td><td>Kontext na Windows.</td></tr>
 </table>
 

@@ -29,6 +29,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .claude\skills\glib-check-he
 # no circle between the parts of the engine, dependency matrix in the schema matches the code (seconds;
 # after changing #includes or moving a file; -Update rewrites the matrix)
 powershell -NoProfile -ExecutionPolicy Bypass -File docs\schema\zavislosti.ps1
+# GLSL of the OpenGL backend checked by glslangValidator (Vulkan SDK; skipped without it), after changing a shader
+powershell -NoProfile -ExecutionPolicy Bypass -File GlibShader.ps1 -Check
 # the schema page still renders; -Tab 5 -Screenshot work\p5.png saves a picture of a tab,
 # -Api racingwheel / -Mod input checks and pictures one interface or one unit
 powershell -NoProfile -ExecutionPolicy Bypass -File docs\schema\over.ps1
@@ -44,7 +46,7 @@ The windowed programs are `./x64/Debug/Auto.exe` (demo), `./x64/Debug/Krychle.ex
 - **The window goes on the lower-resolution screen.** The demo takes it from `glibpp.ini` (`monitor`; never write `primary`), the examples from the host's default (`smallest`).
 - **Start every new piece of work with `git fetch`** (owner, 2026-12-14): the owner works from two machines, and work done on a stale `main` collides at push time. Compare `main` with `origin/main`: behind with a clean working tree — `git pull --ff-only` (never an automatic merge); behind with uncommitted changes — pull nothing, tell the owner and wait for the decision; ahead or diverged — just report it. `glib-commit` fetches again before committing.
 - **Commit and push only when the owner asks**; "commitni" means commit and push. Follow the skill `glib-commit`.
-- **Source files are UTF-8 with BOM** (`GLibpp/src`, `GLibppTests/src`, `Examples/*/src`). Keep the BOM. If a file shows `U+FFFD`, do not edit it — recover the text from git first (skill `glib-check-encoding`).
+- **Source files are UTF-8 with BOM** (`GLibpp/src`, `GLibppTests/src`, `Examples/*/src`). Keep the BOM. GLSL files are the exception: plain ASCII without BOM. If a file shows `U+FFFD`, do not edit it — recover the text from git first (skill `glib-check-encoding`).
 - **Never edit `GLibpp/_old/`** and never copy patterns from it; it is an old iteration kept for reference.
 - **Comments, commit messages, documentation and reports to the owner are in Czech.** Commit subjects follow `vyvoj - <co>`.
 - **Answer in the chat.** Analyses and reports go inline in the reply, not into artifacts or new documents; what should outlive the conversation goes under `docs/` (indexed in `docs/README.md`).
