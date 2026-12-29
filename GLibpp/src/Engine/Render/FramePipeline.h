@@ -39,7 +39,7 @@ namespace GLibpp::Render {
     };
 
     // Jeden snimek jako krok: prijme od logiky novy stav, vybere a slozi stav
-    // pro zadany cas, necha hru postavit draw list a prehraje ho do zarizeni.
+    // pro zadany cas, necha hru postavit draw list a prehraje ho do backendu.
     // Vysledkem je obraz v barevnem targetu (frameInfo().framebuffer).
     //
     // Krok nema vlastni hodiny, na nic neceka a nesaha na okno: cas dostava
@@ -49,10 +49,10 @@ namespace GLibpp::Render {
     // na obrazovku, titulek okna a vypisy patri smycce (Renderer::runLoop).
     //
     // Vlakna: cely objekt patri vlaknu vykreslovani - konstruktor (vytvari
-    // targety v zarizeni), uploadResources, resize, step i frameInfo. Za behu
+    // targety v backendu), uploadResources, resize, step i frameInfo. Za behu
     // ho tak vytvari Renderer na render vlakne; v testu je vsechno na jednom.
-    // Zarizeni, uloziste assetu, hra i buffer stavu musi FramePipeline prezit.
-    template <typename Device, typename Game>
+    // Backend, uloziste assetu, hra i buffer stavu musi FramePipeline prezit.
+    template <typename Backend, typename Game>
         requires DrawListSource<Game>
     class FramePipeline {
 
@@ -83,13 +83,13 @@ namespace GLibpp::Render {
         // target ma pamet a presne tenhle rozmer
         bool hasSize(TargetHandle h, uint32_t width, uint32_t height)
         {
-            const auto& t = device.targetGet(h);
+            const auto& t = backend.targetGet(h);
             return t.isUsable() && t.descriptor.width == width && t.descriptor.height == height;
         }
 
         using LogicStateHistory = Core::ZeroAllocStateHistory<std::unique_ptr<Snapshot>, kInterpHistoryDepth>;
 
-        Device& device;
+        Backend& backend;
 
         // kanonicke uloziste assetu - vlastni ho hostitel, plni hra; tady se z nej cte
         // a uploadResources ho zmrazi
@@ -150,9 +150,9 @@ namespace GLibpp::Render {
         // nealokuje nic.
         // Kdyz se alokace nepovede, vyhodi std::runtime_error s popisem
         // (selhani prostredi pri startu, viz CLAUDE.md).
-        FramePipeline(Device& device, Assets::ResourceManager& resources, const Game& game,
+        FramePipeline(Backend& backend, Assets::ResourceManager& resources, const Game& game,
                       SnapshotBuffer& logicStates, double logicHz, uint32_t width, uint32_t height)
-            : device(device)
+            : backend(backend)
             , resources(resources)
             , game(game)
             , logicStates(logicStates)
@@ -162,8 +162,8 @@ namespace GLibpp::Render {
         {
             assert(startStorage->list.capacity() > 0 && "hra musi mit drawListCapacity() aspon 1");
 
-            framebufferHandle = device.targetCreate(RenderTargetDescriptor::FramebufferRGBA32bit(width, height));
-            depthbufferHandle = device.targetCreate(RenderTargetDescriptor::Depthbuffer32F(width, height));
+            framebufferHandle = backend.targetCreate(RenderTargetDescriptor::FramebufferRGBA32bit(width, height));
+            depthbufferHandle = backend.targetCreate(RenderTargetDescriptor::Depthbuffer32F(width, height));
         }
 
         // drzi odkazy a velka pole - kopie nedava smysl
@@ -171,23 +171,23 @@ namespace GLibpp::Render {
         FramePipeline& operator=(const FramePipeline&) = delete;
 
         // Zmrazi uloziste assetu (dalsi registrace uz neni dovolena) a nahraje
-        // vsechny meshe, vertex shadery materialu a textury do zarizeni. Vola se prave jednou, pred
+        // vsechny meshe, vertex shadery materialu a textury do backendu. Vola se prave jednou, pred
         // prvnim step(), na vlakne vykreslovani (u GL backendu tu bude aktivni
         // context); backend si z kanonickych dat postavi vlastni residency.
         // Druhe volani by assety nahralo podruhe - v Debug assert.
         // Pripravi i pamet na nejvetsi davku ze statickych sad; kdyz na ni
         // nestaci pamet, vyhodi std::runtime_error.
-        // Kdyz zarizeni asset nahrat nemuze, vyhodi vyjimku (selhani pri startu).
+        // Kdyz backend asset nahrat nemuze, vyhodi vyjimku (selhani pri startu).
         void uploadResources()
         {
             assert(!uploaded && "uploadResources se vola prave jednou");
             uploaded = true;
 
             resources.freeze();
-            resources.meshForEach([&](Assets::MeshHandle h, const Geometry::MeshData& m) { device.meshRegister(h, m); });
-            resources.materialForEach([&](const Assets::Material& m) { device.vertexShaderRegister(*m.vertexShader); });
-            resources.textureForEach([&](Assets::TextureHandle h, const Assets::TextureData& t) { device.textureRegister(h, t); });
-            resources.textureStreamedForEach([&](Assets::TextureHandle h) { device.textureReserve(h); });
+            resources.meshForEach([&](Assets::MeshHandle h, const Geometry::MeshData& m) { backend.meshRegister(h, m); });
+            resources.materialForEach([&](const Assets::Material& m) { backend.vertexShaderRegister(*m.vertexShader); });
+            resources.textureForEach([&](Assets::TextureHandle h, const Assets::TextureData& t) { backend.textureRegister(h, t); });
+            resources.textureStreamedForEach([&](Assets::TextureHandle h) { backend.textureReserve(h); });
 
             // nejvetsi davka ze statickych sad (DrawList::drawStatic) - at se za behu nealokuje
             try { submitState.reserveStaticArena(resources.staticSetLargestRun()); }
@@ -210,9 +210,9 @@ namespace GLibpp::Render {
         // Kdyz ho oba uz maji (needsResize), targety se nestavi znovu - nic
         // se nealokuje. Target, kteremu chybi pamet, se postavi vzdy.
         // Nulovy rozmer (minimalizovane okno) se ignoruje a vrati false.
-        // Kdyz zarizeni nektery target zmenit nedokaze (selhani nahlasi samo),
+        // Kdyz backend nektery target zmenit nedokaze (selhani nahlasi sam),
         // zustane ten target s puvodnim rozmerem a handly se nemeni. Povedeny
-        // target se pak vrati na rozmer nepovedeneho: zarizeni hloubku
+        // target se pak vrati na rozmer nepovedeneho: backend hloubku
         // nesouhlasneho rozmeru nepripoji, takze by se kreslilo bez depth
         // testu. Oba targety i viewport tak zustanou ve stare velikosti a
         // znovu se to zkusi az pri dalsi zmene velikosti okna. Kdyby selhalo
@@ -223,8 +223,8 @@ namespace GLibpp::Render {
             if (width == 0 || height == 0) return false;
             if (!needsResize(width, height)) return true;
 
-            const bool colorOk = device.targetResize(framebufferHandle, width, height) != TARGET_INVALID;
-            const bool depthOk = device.targetResize(depthbufferHandle, width, height) != TARGET_INVALID;
+            const bool colorOk = backend.targetResize(framebufferHandle, width, height) != TARGET_INVALID;
+            const bool depthOk = backend.targetResize(depthbufferHandle, width, height) != TARGET_INVALID;
             if (colorOk && depthOk)
             {
                 viewport.resize(width, height);
@@ -234,14 +234,14 @@ namespace GLibpp::Render {
             if (colorOk != depthOk)
             {
                 // rozmer bokem - zmena rozmeru meni popis targetu, nebo cely objekt
-                const auto& failed = device.targetGet(colorOk ? depthbufferHandle : framebufferHandle).descriptor;
+                const auto& failed = backend.targetGet(colorOk ? depthbufferHandle : framebufferHandle).descriptor;
                 const uint32_t oldWidth = failed.width;
                 const uint32_t oldHeight = failed.height;
-                device.targetResize(colorOk ? framebufferHandle : depthbufferHandle, oldWidth, oldHeight);
+                backend.targetResize(colorOk ? framebufferHandle : depthbufferHandle, oldWidth, oldHeight);
             }
 
-            const auto& color = device.targetGet(framebufferHandle).descriptor;
-            const auto& depth = device.targetGet(depthbufferHandle).descriptor;
+            const auto& color = backend.targetGet(framebufferHandle).descriptor;
+            const auto& depth = backend.targetGet(depthbufferHandle).descriptor;
             viewport.resize(color.width < depth.width ? color.width : depth.width,
                             color.height < depth.height ? color.height : depth.height);
             return false;
@@ -270,14 +270,14 @@ namespace GLibpp::Render {
         //     Rostouci stav (LogicSnapshot.h) se sklada pres SlerpInto primo v
         //     novejsim snimku a kresli se s draw listem, ktery ten snimek nese.
         //  3. Hra ze stavu postavi draw list (dostane prazdny seznam a
-        //     frameInfo()) a ten se prehraje do zarizeni. Commandy nad
+        //     frameInfo()) a ten se prehraje do backendu. Commandy nad
         //     kapacitu (drawListCapacity hry) jsou chyba hry: v Debug
         //     assert, v Release se zahodi, prehraje se, co se veslo, a prvni
         //     takovy snimek se nahlasi (Core::Log).
         //
         // Na obrazovku nic neposila a neceka. Vraci, co zjistil.
         // Predpoklad: uploadResources uz probehlo (v Debug assert) - bez nej
-        // zarizeni assety nezna a kresleni se tise preskoci.
+        // backend assety nezna a kresleni se tise preskoci.
         FrameStepInfo step(double now)
         {
             assert(uploaded && "step az po uploadResources");
@@ -328,7 +328,7 @@ namespace GLibpp::Render {
 
             DrawList& drawList = storage->list;
 
-            auto drawingState = device.createDrawingState();
+            auto drawingState = backend.createDrawingState();
             drawingState.frameIndex = info.frameIndex;
 
             drawList.reset();
@@ -347,7 +347,7 @@ namespace GLibpp::Render {
 
             // prehrani vcetne slucovani souvislych useku DrawMesh do davek
             // (DrawListSubmit.h, kontrakt je u deklarace)
-            Render::submitDrawList(device, drawingState, drawList.begin(), drawList.end(),
+            Render::submitDrawList(backend, drawingState, drawList.begin(), drawList.end(),
                                    resources, storage->arena.get(), drawList.capacity(), submitState);
 
             return info;

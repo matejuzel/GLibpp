@@ -10,7 +10,7 @@ Každá hlavička enginu se musí přeložit **sama** – jako jediný `#include
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File .claude\skills\glib-check-headers\check.ps1
 # jen některé hlavičky (část jména)
-powershell -NoProfile -ExecutionPolicy Bypass -File .claude\skills\glib-check-headers\check.ps1 -Filter Device
+powershell -NoProfile -ExecutionPolicy Bypass -File .claude\skills\glib-check-headers\check.ps1 -Filter Backend
 ```
 
 - Návratový kód 0 = všechny hlavičky se přeložily bez chyb a varování. Trvá asi půl minuty.
@@ -21,6 +21,6 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .claude\skills\glib-check-he
 ## Když hlavička neprojde
 
 - Doplň do ní `#include` toho, co sama používá – ne do místa, odkud se vkládá.
-- Na typ, který se jen drží odkazem nebo ukazatelem, stačí dopředná deklarace (tak `RenderDevice.h` drží `Platform::WindowWin32`); plnou hlavičku vkládá ten, kdo typ opravdu používá.
+- Na typ, který se jen drží odkazem nebo ukazatelem, stačí dopředná deklarace (tak `GuardedBackend.h` drží `Platform::WindowWin32`); plnou hlavičku vkládá ten, kdo typ opravdu používá.
 - `<windows.h>` vždy s `#define NOMINMAX` před ním (`#ifndef NOMINMAX` … `#endif`), jinak makra `min`/`max` rozbijí `std::min`/`std::max`; v hlavičce, kde by to nešlo zaručit, piš `(std::max)(...)`.
-- Nevkládej hlavičku jen proto, že ji potřebuje jiná hlavička – to byla přesně chyba, kterou `Build-3` uklidil (`FramePipeline.h` vkládal okno kvůli `RenderDevice.h`).
+- Nevkládej hlavičku jen proto, že ji potřebuje jiná hlavička – to byla přesně chyba, kterou `Build-3` uklidil (`FramePipeline.h` vkládal okno kvůli `GuardedBackend.h`).

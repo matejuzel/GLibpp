@@ -21,9 +21,9 @@
 namespace GLibpp::Render {
 
     // Kontrakt backendu (backlog Engine-11): co musi umet trida, ze ktere
-    // RenderDevice<Backend> udela zarizeni. Je to obycejna trida s verejnymi
+    // GuardedBackend<Backend> udela hlidany backend. Je to obycejna trida s verejnymi
     // metodami; co presne ktera slibuje, je u metody stejneho jmena v
-    // RenderDevice.h, jak backend napsat v docs/backendy/kontrakt.html.
+    // GuardedBackend.h, jak backend napsat v docs/backendy/kontrakt.html.
     //
     // Backend vola jen obal, a to z render vlakna. Obal za nej chyta vyjimky za
     // behu (targetResize, drawMesh, drawMeshBatch, textureStream), kontroluje

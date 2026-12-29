@@ -22,7 +22,7 @@ namespace GLibpp::Render {
     // backendu nezavisi - handly targetu jsou spolecny typ vsech backendu (Engine-1).
     // Nejmenuje se DrawState: to je makro z <windows.h>.
     //
-    // Obycejna hodnota bez zdroju: vytvari ho RenderDevice::createDrawingState
+    // Obycejna hodnota bez zdroju: vytvari ho GuardedBackend::createDrawingState
     // (vychozi stav nize), jeden na snimek, a zije jen na render vlakne.
     // Zadna metoda nehazi ani nic nekontroluje - platnost handlu a shaderu
     // overuje prehravani draw listu driv, nez je sem zapise.
@@ -166,7 +166,7 @@ namespace GLibpp::Render {
         Core::Color clearColor = { 0,0,0,255 };
 
         // poradove cislo snimku, ktery se kresli (FramePipeline ho
-        // nastavi pred prehranim draw listu; zarizeni z nej nic nevyvozuje)
+        // nastavi pred prehranim draw listu; backend z nej nic nevyvozuje)
         uint32_t frameIndex = 0;
 
         // fragment shader kresleni: prehrani draw listu ho pred kazdym
@@ -189,7 +189,7 @@ namespace GLibpp::Render {
         float fogGroundBend = 0.0f;
 
         // textura kresleni, taky z materialu (u streamovaneho mista uz ta,
-        // ktera ma v zarizeni obsah);
+        // ktera ma v backendu obsah);
         // INVALID = zadna - shadery pak vraci fallback (zakladni barvu instance)
         Assets::TextureHandle texture = Assets::TEXTURE_HANDLE_INVALID;
 

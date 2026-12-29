@@ -31,7 +31,7 @@ namespace GLibpp::Assets {
     // Cesty jsou v UTF-8. Relativni se vztahuji ke korenu assetu (setRoot),
     // absolutni plati tak, jak jsou.
     //
-    // Handle znamena "asset je zaregistrovany", ne "data uz jsou v zarizeni".
+    // Handle znamena "asset je zaregistrovany", ne "data uz jsou v backendu".
     //
     // Selhani prostredi (slozka nebo soubor chybi, spatny format) hlasi
     // std::runtime_error s celou cestou; nic se pri tom nezaregistruje a dalsi

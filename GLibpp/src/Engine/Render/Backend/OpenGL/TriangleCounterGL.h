@@ -19,7 +19,7 @@ namespace GLibpp::Render {
     // kdyz je statistika zapnuta.
     //
     // Konstruktor hazi, kdyz ovladac program neprijme. Zbytek nehazi a chyby GL
-    // necha zarizeni.
+    // necha backendu.
     class TriangleCounterGL
     {
         const GLApi& api;

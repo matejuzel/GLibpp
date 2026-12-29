@@ -8,7 +8,7 @@
 #
 # Pouziti (z korene repa):
 #   powershell -NoProfile -ExecutionPolicy Bypass -File .claude\skills\glib-check-headers\check.ps1
-#   ... -Filter Device     jen hlavicky, jejichz jmeno obsahuje text
+#   ... -Filter Backend    jen hlavicky, jejichz jmeno obsahuje text
 # Navratovy kod 0 = vsechny hlavicky se prelozily bez chyb a varovani.
 #
 # Hlavicky CUDA backendu (Backend\CUDA) se prekladaji jen s CUDA toolkitem

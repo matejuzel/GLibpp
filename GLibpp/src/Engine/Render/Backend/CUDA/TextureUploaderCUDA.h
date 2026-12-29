@@ -11,12 +11,12 @@ namespace GLibpp::Render {
 
     // Streamovana textura nahrana na GPU mimo render vlakno (Streaming-13,
     // kontrakt v TextureUpload.h): filtracni urovne (RIP) a jejich tabulka
-    // offsetu v pameti zarizeni a udalost, ktera se splni, az kopie dobehne.
+    // offsetu v pameti karty a udalost, ktera se splni, az kopie dobehne.
     // Uroven 0 se zvlast nekopiruje - sampler jede z RIP a do streamovaneho
     // mista se nekresli ani nezachytava.
     //
     // Pamet je z alokatoru razeneho streamem (cudaMallocAsync), takze
-    // alokace ani uvolneni nezastavi zarizeni. Dokud texturu nezapoji
+    // alokace ani uvolneni nezastavi kartu. Dokud texturu nezapoji
     // BackendCUDA::textureAttach, uvolni ji tento objekt sam (konec behu,
     // selhani) - po dobehnuti kopie a se synchronizaci, to je jen vyjimecna cesta.
     struct StagedTextureCUDA {
@@ -52,7 +52,7 @@ namespace GLibpp::Render {
 
         const char* error() const noexcept { return failure ? failure : ""; }
 
-        // Pamet prebira zarizeni (po Ready): objekt ji pak neuvolni.
+        // Pamet prebira backend (po Ready): objekt ji pak neuvolni.
         void disown() noexcept
         {
             if (done) cudaEventDestroy(done);
@@ -79,11 +79,11 @@ namespace GLibpp::Render {
         }
     };
 
-    // Nahravac DeviceCUDA (Streaming-13): vlastni neblokujici stream, na
+    // Nahravac GuardedBackendCUDA (Streaming-13): vlastni neblokujici stream, na
     // kterem pracovni vlakno alokuje a kopiruje. Kopie z obycejne (ne pripnute)
     // pameti vrati rizeni, az je zdroj prekopirovany do mezipameti ovladace,
     // takze zdroj smi zaniknout hned; cekani na ni nese pracovni vlakno, ne
-    // render. Kreslici stream zarizeni na nahravani neceka - render vlakno se
+    // render. Kreslici stream backendu na nahravani neceka - render vlakno se
     // na konec kopie jen pta (StagedTextureCUDA::status).
     class TextureUploaderCUDA {
     public:

@@ -9,10 +9,10 @@ namespace GLibpp::Render {
 
     // Nahravani streamovanych textur mimo render vlakno (backlog Streaming-13).
     //
-    // Kazde zarizeni ma NAHRAVAC (TextureUploaderOf<Device>::type): objekt,
+    // Kazdy backend ma NAHRAVAC (TextureUploaderOf<Backend>::type): objekt,
     // ktery pouziva jedine vlakno - pracovni vlakno streamovani - a z pripravene
     // textury (PreparedTexture, RAM) udela NAHRANOU texturu (Staged): obsah,
-    // ktery zarizeni pak jen zapoji. Render vlakno ji mezi snimky zapoji
+    // ktery backend pak jen zapoji. Render vlakno ji mezi snimky zapoji
     // (attachStaged), az status() rekne Ready; do te doby kresli nahradni
     // texturu a na nic neceka. Tak se nahrani na GPU (alokace, kopie stovek MB)
     // nepocita do zadneho snimku.
@@ -26,15 +26,15 @@ namespace GLibpp::Render {
     //   const char* Staged::error() const        duvod pri Failed
     //   Staged() a prirazeni presunem         (fronta, prazdny vysledek)
     //   Staged je move-only a sam uvolni, co nezapojeny drzi (i pri konci behu,
-    //                                            na vlakne hostitele, po zaniku zarizeni)
+    //                                            na vlakne hostitele, po zaniku backendu)
     //   ~Uploader()                              na vlakne hostitele, az pracovni
     //                                            vlakno skoncilo - nahravac s
     //                                            kontextem vazanym na vlakno
     //                                            (OpenGL) si ho musi uklidit sam
-    //   bool Device::textureAttach(h, Staged&&)  render vlakno, mezi snimky
+    //   bool Backend::textureAttach(h, Staged&&)  render vlakno, mezi snimky
     //
-    // Zarizeni bez vlastniho nahravace dostane CpuTextureUploader: textura zustane
-    // v RAM a zapojeni ji preda RenderDevice::textureStream (kopie na render
+    // Backend bez vlastniho nahravace dostane CpuTextureUploader: textura zustane
+    // v RAM a zapojeni ji preda GuardedBackend::textureStream (kopie na render
     // vlakne, jako pred Streaming-13). Vlastni nahravac ma CUDA
     // (TextureUploaderCUDA); OpenGL by mel sdileny kontext nebo PBO, DirectX 11
     // muze texturu vytvorit primo na pracovnim vlakne.
@@ -51,27 +51,27 @@ namespace GLibpp::Render {
         CpuStagedTexture stage(PreparedTexture&& texture) noexcept { return CpuStagedTexture{ std::move(texture) }; }
     };
 
-    // nahravac zarizeni: Device::TextureUploader, jinak CpuTextureUploader
-    template <typename Device>
+    // nahravac backendu: Backend::TextureUploader, jinak CpuTextureUploader
+    template <typename Backend>
     struct TextureUploaderOf { using type = CpuTextureUploader; };
 
-    template <typename Device>
-        requires requires { typename Device::TextureUploader; }
-    struct TextureUploaderOf<Device> { using type = typename Device::TextureUploader; };
+    template <typename Backend>
+        requires requires { typename Backend::TextureUploader; }
+    struct TextureUploaderOf<Backend> { using type = typename Backend::TextureUploader; };
 
     // zapoji nahranou texturu do mista (render vlakno, mezi snimky); obsah,
-    // ktery zarizeni z mista vyndalo, da do retired (uvolni se mimo render
+    // ktery backend z mista vyndal, da do retired (uvolni se mimo render
     // vlakno, Chyba-23)
-    template <typename Device, typename Staged>
-    bool attachStaged(Device& device, Assets::TextureHandle slot, Staged&& staged, PreparedTexture* /*retired*/) noexcept
+    template <typename Backend, typename Staged>
+    bool attachStaged(Backend& backend, Assets::TextureHandle slot, Staged&& staged, PreparedTexture* /*retired*/) noexcept
     {
-        return device.textureAttach(slot, std::move(staged));
+        return backend.textureAttach(slot, std::move(staged));
     }
 
-    template <typename Device>
-    bool attachStaged(Device& device, Assets::TextureHandle slot, CpuStagedTexture&& staged, PreparedTexture* retired) noexcept
+    template <typename Backend>
+    bool attachStaged(Backend& backend, Assets::TextureHandle slot, CpuStagedTexture&& staged, PreparedTexture* retired) noexcept
     {
-        return device.textureStream(slot, std::move(staged.texture), retired);
+        return backend.textureStream(slot, std::move(staged.texture), retired);
     }
 
 }

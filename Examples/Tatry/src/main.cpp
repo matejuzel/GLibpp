@@ -151,7 +151,7 @@ namespace {
     // uroven je soubor kus_<i>_<j>_<pripona>.jpg vedle zakladni textury
     // (terrainviews tools/ortho_detail.py) a streamovane misto, jehoz
     // nahradni texturou je predchozi uroven - engine tak kresli nejlepsi
-    // uroven, ktera uz je v zarizeni (retez az k zakladni). Kus dostane misto
+    // uroven, ktera uz je v backendu (retez az k zakladni). Kus dostane misto
     // jen pro urovne, ke kterym soubor existuje. Nacita se, kdyz je kamera
     // blize nez `enter`, pousti nad `leave`; naraz nejvys `maxActive` kusu
     // (pamet i s filtracnimi urovnemi: 1 m/px ~80 MB, 0,5 m/px ~320 MB na kus).
@@ -440,7 +440,7 @@ namespace {
                 b.boundsMax = Vec4(-1e30f, -1e30f, -1e30f, 1.0f);
                 std::string baseFile = name + kBaseSuffix + ".jpg";
                 if (!assets.exists(baseFile)) baseFile = name + ".jpg";
-                const Assets::TextureHandle base = assets.texture(baseFile);   // vzdy v zarizeni
+                const Assets::TextureHandle base = assets.texture(baseFile);   // vzdy v backendu
                 context.resources.textureSetDebugTint(base, kBaseTint);
                 // kvalitnejsi textury (tools/ortho_detail.py v terrainviews):
                 // jen mista, kazde s predchozi urovni jako nahradni; nacitaji
@@ -456,7 +456,7 @@ namespace {
                 }
 
                 // material kusu ukazuje na nejlepsi texturu, kterou kus ma:
-                // dokud neni v zarizeni, kresli engine sam nahradni z retezu
+                // dokud neni v backendu, kresli engine sam nahradni z retezu
                 const Assets::MaterialHandle material =
                     context.resources.materialRegister({ .shader = Assets::FragmentShaderId::TexturedLit, .texture = best,
                                                          .vertexShader = &Assets::kVertexProgram<VertexEarthCurvature> });
@@ -522,7 +522,7 @@ namespace {
         // streamingu, co chce - blizke kusy load, vzdalene release (s hysterezi
         // podle toho, zda o texturu uz zada, a se stropem urovne). Opakovany
         // load streaming odfiltruje; neprijaty pozadavek (plna fronta, odstup
-        // po selhani) se sam zopakuje v dalsim kroku. Co je v zarizeni, hra
+        // po selhani) se sam zopakuje v dalsim kroku. Co je v backendu, hra
         // nevi a nemusi - do te doby engine kresli nahradni texturu.
         void selectDetail(const FlightState& s, Render::TextureStreaming& textures) const
         {

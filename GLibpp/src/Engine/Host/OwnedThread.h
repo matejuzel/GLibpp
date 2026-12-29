@@ -12,7 +12,7 @@ namespace GLibpp::Host {
 
     // Vlakno, ktere vlastni svuj objekt: objekt na nem vznikne, bezi na nem
     // a take na nem zanikne. Zadne jine vlakno na nej nesaha - smi mu jen
-    // rict, aby skoncil. Tak zije vykreslovani: zarizeni (budouci OpenGL
+    // rict, aby skoncil. Tak zije vykreslovani: backend (budouci OpenGL
     // kontext) ma jedine vlakno od vzniku po zanik.
     //
     // Co se deje na novem vlakne:

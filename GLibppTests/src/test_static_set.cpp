@@ -4,7 +4,7 @@
 // Hlida se hlavne slib z DrawListSubmit.h: sada nakresli presne totez, co by
 // nakreslily jeji objekty vydane po jednom pres drawMesh - stejne instance
 // stejnym meshem a materialem, jen v jinem poradi. Porovnava se proti
-// zarizeni, ktere jen zapisuje, i proti skutecnemu DIB (obraz bod po bodu).
+// backendu, ktery jen zapisuje, i proti skutecnemu DIB (obraz bod po bodu).
 
 #include "TestRunner.h"
 
@@ -17,7 +17,7 @@
 #include <vector>
 
 #include "Contract.h"
-#include "DeviceDIB.h"
+#include "GuardedBackendDIB.h"
 #include "DrawCommand.h"
 #include "DrawListSubmit.h"
 #include "HeapOps.h"
@@ -54,7 +54,7 @@ namespace StaticSetTest {
         bool operator==(const Drawn& o) const { return key() == o.key() && std::equal(model, model + 16, o.model); }
     };
 
-    // zarizeni, ktere nic nekresli a jen zapisuje
+    // backend, ktery nic nekresli a jen zapisuje
     struct Recorder {
         struct { struct { uint32_t width = 0, height = 0; Render::TextureFormat format = Render::TextureFormat::RGBA8; } descriptor; } target;
         std::vector<Drawn> drawn;
@@ -138,12 +138,12 @@ namespace StaticSetTest {
     Recorder replay(const Assets::ResourceManager& resources, const Render::DrawList& list, bool depth,
                     size_t arenaCapacity, Render::SubmitState& state)
     {
-        Recorder device;
+        Recorder backend;
         Render::DrawingState drawingState;
         if (depth) drawingState.depthbufferHandle = Render::TargetHandle{ 2, 0 };
         std::vector<MeshDrawItem> arena(arenaCapacity + 1);
-        Render::submitDrawList(device, drawingState, list.begin(), list.end(), resources, arena.data(), arenaCapacity, state);
-        return device;
+        Render::submitDrawList(backend, drawingState, list.begin(), list.end(), resources, arena.data(), arenaCapacity, state);
+        return backend;
     }
 
     Recorder drawSet(const World& w, StaticSetHandle set, const View& view, bool depth, size_t arenaCapacity, Render::SubmitState& state)
@@ -261,19 +261,19 @@ namespace StaticSetTest {
         Render::DrawList list(16);
         frame(list, view);
         list.drawStatic(set);
-        Recorder device;
-        device.drawn.reserve(3000);
-        device.batches.reserve(3000);
+        Recorder backend;
+        backend.drawn.reserve(3000);
+        backend.batches.reserve(3000);
         Render::DrawingState drawingState;
         drawingState.depthbufferHandle = Render::TargetHandle{ 2, 0 };
         MeshDrawItem small[16];
         long ops = -1;
         {
             HeapOpsScope heap;
-            Render::submitDrawList(device, drawingState, list.begin(), list.end(), w.resources, small, 16, state);
+            Render::submitDrawList(backend, drawingState, list.begin(), list.end(), w.resources, small, 16, state);
             ops = heap.ops();
         }
-        check(device.calls == large.calls && sameDraws(large, device), "sada: s pripravenou arenou se nedeli, i kdyz je arena seznamu mala");
+        check(backend.calls == large.calls && sameDraws(large, backend), "sada: s pripravenou arenou se nedeli, i kdyz je arena seznamu mala");
         check(ops == 0, "sada: prehrani nesahne na haldu (operaci " + std::to_string(ops) + ")");
     }
 
@@ -364,10 +364,10 @@ namespace StaticSetTest {
     std::vector<uint32_t> image(const World& w, StaticSetHandle set, const View& view)
     {
         constexpr uint32_t W = 160, H = 120;
-        Render::DeviceDIB device;
-        w.resources.meshForEach([&](Assets::MeshHandle h, const Geometry::MeshData& m) { device.meshRegister(h, m); });
-        const auto color = device.targetCreate(Render::RenderTargetDescriptor::FramebufferRGBA32bit(W, H));
-        const auto depth = device.targetCreate(Render::RenderTargetDescriptor::Depthbuffer32F(W, H));
+        Render::GuardedBackendDIB backend;
+        w.resources.meshForEach([&](Assets::MeshHandle h, const Geometry::MeshData& m) { backend.meshRegister(h, m); });
+        const auto color = backend.targetCreate(Render::RenderTargetDescriptor::FramebufferRGBA32bit(W, H));
+        const auto depth = backend.targetCreate(Render::RenderTargetDescriptor::Depthbuffer32F(W, H));
 
         Render::DrawList list(16 + w.objects.size());
         frame(list, view);
@@ -379,10 +379,10 @@ namespace StaticSetTest {
         else list.drawStatic(set);
 
         std::vector<MeshDrawItem> arena(256);
-        auto drawingState = device.createDrawingState();
+        auto drawingState = backend.createDrawingState();
         Render::SubmitState state;
-        Render::submitDrawList(device, drawingState, list.begin(), list.end(), w.resources, arena.data(), arena.size(), state);
-        const uint32_t* pixels = device.targetGet(color).framebuffer;
+        Render::submitDrawList(backend, drawingState, list.begin(), list.end(), w.resources, arena.data(), arena.size(), state);
+        const uint32_t* pixels = backend.targetGet(color).framebuffer;
         return std::vector<uint32_t>(pixels, pixels + size_t(W) * H);
     }
 

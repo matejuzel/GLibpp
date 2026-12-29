@@ -31,7 +31,7 @@ namespace GLibpp::Render {
     //
     // Kontrakt:
     //  - add() data jen prida na konec; predpoklada, ze jsou platna
-    //    (MeshData::isValid overil RenderDevice::meshRegister). Mesh bez UV
+    //    (MeshData::isValid overil GuardedBackend::meshRegister). Mesh bez UV
     //    dostane nuly, takze UV lezi vzdy na dvojnasobku offsetu vrcholu
     //  - normaly maji jen meshe, ktere s nimi prisly (MeshRange::normalOffset);
     //    ostatni za ne neplati pamet

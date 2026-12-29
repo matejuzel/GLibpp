@@ -2,22 +2,22 @@
 
 // Spusteni hry na backendu vybranem pri startu (backlog Engine-15).
 // Tady - a jen tady - engine vyjmenovava sve backendy: kazdy, ktery je
-// v binarce prelozeny, ma vlastni instanci Host::run<Device, Game, HostPlatformWin32>, a
+// v binarce prelozeny, ma vlastni instanci Host::run<Backend, Game, HostPlatformWin32>, a
 // runWithBackend jednou na zacatku vybere, kterou zavolat. Vsechno pod tim
 // zustava sablonove (zadna vtable, zadne rozhodovani za snimek).
 // Novy backend = jeden #include, jedna vetev ve switchi nize a radek v
 // probeBackends, kdyz se jeho dostupnost ma zjistit pred volbou (OpenGL ne:
-// auto ho nevybira a vyslovnou volbu overi az vznik zarizeni).
+// auto ho nevybira a vyslovnou volbu overi az vznik backendu).
 
 #include "BackendChoice.h"
 #include "Host.h"
 #include "HostPlatformWin32.h"
 #include "Log.h"
-#include "DeviceDIB.h"
-#include "DeviceGL.h"
+#include "GuardedBackendDIB.h"
+#include "GuardedBackendGL.h"
 
 #if defined(GLIB_HAS_CUDA)
-#include "DeviceCUDA.h"
+#include "GuardedBackendCUDA.h"
 #include "RasterizerCUDA.h"   // cudaKernelsUsable
 #endif
 
@@ -40,7 +40,7 @@ namespace GLibpp::Host {
     }
 
     // Vybere backend podle request a toho, co stroj umi (chooseBackend), a
-    // spusti na nem hru: Host::run<vybrany Device, Game, HostPlatformWin32>(game, settings).
+    // spusti na nem hru: Host::run<vybrany Backend, Game, HostPlatformWin32>(game, settings).
     // Vola se z hlavniho vlakna aplikace misto Host::run; vraci se az po
     // skonceni behu, vyjimky jako Host::run.
     //  - Vyslovne pozadovany backend, ktery nejde spustit: std::runtime_error
@@ -62,14 +62,14 @@ namespace GLibpp::Host {
         switch (choice.backend)
         {
         case BackendKind::DIB:
-            run<Render::DeviceDIB, Game, HostPlatformWin32>(game, settings);
+            run<Render::GuardedBackendDIB, Game, HostPlatformWin32>(game, settings);
             return;
         case BackendKind::OpenGL:
-            run<Render::DeviceGL<HostPlatformWin32::GLContext>, Game, HostPlatformWin32>(game, settings);
+            run<Render::GuardedBackendGL<HostPlatformWin32::GLContext>, Game, HostPlatformWin32>(game, settings);
             return;
         case BackendKind::CUDA:
 #if defined(GLIB_HAS_CUDA)
-            run<Render::DeviceCUDA, Game, HostPlatformWin32>(game, settings);
+            run<Render::GuardedBackendCUDA, Game, HostPlatformWin32>(game, settings);
             return;
 #else
             break;   // chooseBackend CUDA bez prekladu nevybere

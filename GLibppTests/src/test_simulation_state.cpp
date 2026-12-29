@@ -16,7 +16,7 @@
 #include <vector>
 
 #include "FramePipeline.h"
-#include "DeviceDIB.h"
+#include "GuardedBackendDIB.h"
 #include "LogicPipeline.h"
 #include "MeshFactory.h"
 
@@ -151,7 +151,7 @@ namespace SimulationTest {
     }
 
     struct Rig {
-        Render::DeviceDIB device;
+        Render::GuardedBackendDIB backend;
         Assets::ResourceManager resources;
         ParticleGame game;
         Render::LogicSnapshotBuffer<Picture> states;
@@ -261,8 +261,8 @@ namespace SimulationTest {
     {
         Rig rig;
         rig.start();
-        using Pipeline = Render::FramePipeline<Render::DeviceDIB, ParticleGame>;
-        Pipeline pipeline(rig.device, rig.resources, rig.game, rig.states, 1.0 / kTick, 32, 32);
+        using Pipeline = Render::FramePipeline<Render::GuardedBackendDIB, ParticleGame>;
+        Pipeline pipeline(rig.backend, rig.resources, rig.game, rig.states, 1.0 / kTick, 32, 32);
         pipeline.uploadResources();
         const auto frame = [&](double visual) { pipeline.step(visual + Pipeline::kInterpDelayTicks * kTick); };
         frame(0.0);

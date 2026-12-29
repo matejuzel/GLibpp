@@ -13,7 +13,7 @@ namespace GLibpp::Render {
 
     // Pamet na stavbu a prehrani jednoho snimku: draw list a arena davek
     // (souvisly run DrawMesh commandu se v ni rozbali do instanci pro jedno
-    // volani zarizeni). Obe maji stejnou kapacitu, takze se kazdy run vejde
+    // volani backendu). Obe maji stejnou kapacitu, takze se kazdy run vejde
     // cely. Alokuje se jen pri vzniku; vetsi snimek = nova DrawStorage, a tu
     // vyrabi vlakno logiky (LogicSnapshot.h), nikdy ne vykreslovani za behu.
     struct DrawStorage {

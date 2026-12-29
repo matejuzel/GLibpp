@@ -13,8 +13,8 @@ if (-not ($dirs -match 'CUDA$')) { $dirs += "GLibpp\src\Engine\Render\Backend\CU
 $files = @(Get-ChildItem "GLibpp\src", "Examples" -Recurse -Include *.cu | ForEach-Object { $_.FullName })
 $headers = @(Get-ChildItem "GLibpp\src\Engine\Render\Backend\CUDA" -Filter *.h | ForEach-Object { $_.FullName })
 $files += (Join-Path $repoRoot "GLibpp\src\Engine\Render\Backend\CUDA\InstantiateCUDA.cpp")
-$files += (Join-Path $repoRoot "GLibpp\src\Engine\Host\InstantiateHostCUDA.cpp")   # hostitel nad DeviceCUDA
-$files += (Join-Path $repoRoot "Examples\Auto\src\DemoGameCUDA.cpp")               # hra nad DeviceCUDA
+$files += (Join-Path $repoRoot "GLibpp\src\Engine\Host\InstantiateHostCUDA.cpp")   # hostitel nad GuardedBackendCUDA
+$files += (Join-Path $repoRoot "Examples\Auto\src\DemoGameCUDA.cpp")               # hra nad GuardedBackendCUDA
 $out = Join-Path $repoRoot "work\cuda-nahrada"
 $outHeaders = Join-Path $out "hlavicky"   # kopie bez volani na GPU, na ceste pred originaly
 New-Item -ItemType Directory -Force $outHeaders | Out-Null

@@ -1,7 +1,7 @@
 ﻿// Hra jako typ pro Renderer (backlog Engine-3).
 //
 // 1) Pozadavky na typ hry (koncept Render::DrawListSource): co musi typ mit,
-//    aby s nim sel Renderer<Device, Game> prelozit, a ze typ, kteremu neco
+//    aby s nim sel Renderer<Backend, Game> prelozit, a ze typ, kteremu neco
 //    chybi, koncept odmitne.
 // 2) Stavba draw listu dema (DemoGame::buildDrawList). Do Engine-3 byla
 //    soukromou metodou Rendereru a bez okna se neda zavolat; ted je to

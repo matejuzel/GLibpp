@@ -9,7 +9,7 @@ namespace GLibpp::Host {
     // Render backendy, ktere engine zna. Ktere z nich jsou v dane binarce,
     // urcuje preklad (CUDA jen s CUDA Toolkitem); ktery pobezi, se vybere pri
     // startu (backlog Engine-15). Pod volbou je vsechno sablonove jako drive
-    // (Host::run<Device, Game, OS>) - rozhoduje se jednou, na zacatku.
+    // (Host::run<Backend, Game, OS>) - rozhoduje se jednou, na zacatku.
     enum class BackendKind { DIB, CUDA, OpenGL };
 
     // co si aplikace preje (konfigurace, prikazova radka)
@@ -36,7 +36,7 @@ namespace GLibpp::Host {
         std::string reason;
     };
 
-    // jmeno backendu - totez, co Device::kBackendName ("DIB", "CUDA", "OpenGL")
+    // jmeno backendu - totez, co Backend::kBackendName ("DIB", "CUDA", "OpenGL")
     inline const char* backendName(BackendKind kind) noexcept
     {
         switch (kind)
@@ -65,11 +65,11 @@ namespace GLibpp::Host {
     //    false. Vyslovna volba NIKDY nepreskoci na jiny backend: mereni
     //    "CUDA", ktere by bylo ve skutecnosti DIB, je horsi nez chyba.
     //  - OpenGL: vzdy, kdyz je vyslovne pozadovane; jestli ho ovladac umi, se
-    //    pozna az pri vzniku zarizeni (chyba pri startu). Auto ho nevybira,
+    //    pozna az pri vzniku backendu (chyba pri startu). Auto ho nevybira,
     //    dokud neni backend hotovy (Funkce-4).
     //  - Auto: nejlepsi dostupny - CUDA, kdyz jde, jinak DIB; automatic ==
-    //    true a reason rika, proc. Rozhoduje se PRED vznikem zarizeni: kdyz
-    //    vybrana CUDA projde zkouskou, ale jeji zarizeni pak pri vzniku
+    //    true a reason rika, proc. Rozhoduje se PRED vznikem backendu: kdyz
+    //    vybrana CUDA projde zkouskou, ale backend CUDA pak pri vzniku
     //    selze, je to chyba pri startu - na DIB se uz nepreskakuje.
     inline BackendChoice chooseBackend(BackendRequest request, const BackendAvailability& available)
     {

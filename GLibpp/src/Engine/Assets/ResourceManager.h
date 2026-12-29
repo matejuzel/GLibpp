@@ -22,12 +22,12 @@ namespace GLibpp::Assets {
 
     // Kanonicke uloziste assetu (meshe, textury, materialy) + jejich identita (handly).
     // Netemplatovana trida bez znalosti backendu - residency (kopie geometrie,
-    // offsety, VBO, ...) je privatni vec konkretniho Device, klicovana handlem.
+    // offsety, VBO, ...) je privatni vec konkretniho Backend, klicovana handlem.
     //
     // Vytvari ho hostitel (Host::run) a plni hra v Game::setup (assety = obsah aplikace);
     // vykreslovani dostava referenci a orchestruje: na zacatku Renderer::runLoop
     // (FramePipeline::uploadResources) zavola freeze() a upload walk
-    // (meshForEach -> device.meshRegister).
+    // (meshForEach -> backend.meshRegister).
     //
     // Vlaknovy kontrakt: registrace POUZE pred startem render vlakna (registry neni
     // thread-safe); po freeze() na data saha vyhradne render vlakno (vc. meshGetDynamic).
@@ -88,7 +88,7 @@ namespace GLibpp::Assets {
         }
 
         // mutable pristup pro dynamicke meshe - jen render vlakno,
-        // in-place mutace dat bez alokaci; po zmene je nutne notifikovat backend (device.meshUpdate)
+        // in-place mutace dat bez alokaci; po zmene je nutne notifikovat backend (backend.meshUpdate)
         // Menit se smi jen hodnoty vrcholu (positions, uvs), ne pocty ani indexy:
         // ty se overily pri registraci a backend si je z meshUpdate nebere.
         // Obalka takoveho meshe prestane platit - mesh se od te chvile nikdy
@@ -109,7 +109,7 @@ namespace GLibpp::Assets {
             return meshes.isValid(h);
         }
 
-        // iterace pres vsechny meshe (handle + data) - nahrani do zarizeni (FramePipeline::uploadResources)
+        // iterace pres vsechny meshe (handle + data) - nahrani do backendu (FramePipeline::uploadResources)
         template<typename F>
         void meshForEach(F&& f) const
         {
@@ -151,7 +151,7 @@ namespace GLibpp::Assets {
             return materials.isValid(h);
         }
 
-        // iterace pres vsechny materialy: f(const Material&) - zarizeni si podle
+        // iterace pres vsechny materialy: f(const Material&) - backend si podle
         // nich pripravi vertex shadery (FramePipeline::uploadResources)
         template<typename F>
         void materialForEach(F&& f) const
@@ -206,7 +206,7 @@ namespace GLibpp::Assets {
         size_t staticSetLargestRun() const noexcept { return largestRun; }
 
         // textury - stejny kontrakt jako meshe: registrace jen pred freeze,
-        // nahrani pres FramePipeline::uploadResources (textureForEach -> device.textureRegister);
+        // nahrani pres FramePipeline::uploadResources (textureForEach -> backend.textureRegister);
         // data musi byt platna (TextureData::isValid)
         TextureHandle textureRegister(TextureData texture)
         {
@@ -217,7 +217,7 @@ namespace GLibpp::Assets {
 
         // Kanonicka data textury; handle musi byt platny (viz uvod tridy).
         // U streamovaneho mista jsou prazdna (width = height = 0), u dynamicke
-        // textury (capture) zamerne zastarala - obsah zna jen zarizeni.
+        // textury (capture) zamerne zastarala - obsah zna jen backend.
         const TextureData& textureGet(TextureHandle h) const
         {
             return textures.get(h);
@@ -234,7 +234,7 @@ namespace GLibpp::Assets {
         // obsah se za behu nahrava a uvolnuje (Host::TextureStreaming - hra
         // rekne load / release v kroku logiky). Registruje se jako ostatni
         // assety jen pred freeze; za behu se meni jen obsah, ne handly.
-        // Dokud obsah neni v zarizeni (jeste se nenacetl, nepovedl se, nebo
+        // Dokud obsah neni v backendu (jeste se nenacetl, nepovedl se, nebo
         // byl uvolnen), kresli se misto nej `fallback` - textura zaregistrovana
         // drive, ne dynamicka. Muze to byt i jine streamovane misto: vznikne
         // retez kvalit (napr. 0,5 m -> 1 m -> 2 m/px) a prehravani draw listu
@@ -286,8 +286,8 @@ namespace GLibpp::Assets {
             return textureIsStreamed(h) ? streamedSlots[h.index].fallback : TEXTURE_HANDLE_INVALID;
         }
 
-        // streamovana mista: f(TextureHandle) - upload walk je ohlasi zarizeni
-        // (RenderDevice::textureReserve), aby jejich pozdejsi zapojeni nealokovalo
+        // streamovana mista: f(TextureHandle) - upload walk je ohlasi backendu
+        // (GuardedBackend::textureReserve), aby jejich pozdejsi zapojeni nealokovalo
         template<typename F>
         void textureStreamedForEach(F&& f) const
         {

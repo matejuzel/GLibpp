@@ -4,7 +4,7 @@
 // Je to napojeni, ktere driv bezelo jen uvnitr Renderer::runLoop a dalo se
 // overit jedine pohledem na bezici aplikaci: prijem stavu od logiky, historie,
 // vyber dvojice stavu, Slerp, stavba draw listu hrou a jeho prehrani do
-// zarizeni. Tady bezi cele se skutecnym zarizenim DIB, bez okna, bez hodin a bez cekani - cas kroku
+// backendu. Tady bezi cele se skutecnym backendem DIB, bez okna, bez hodin a bez cekani - cas kroku
 // urcuje test.
 //
 // Hra v testu je ctverec, ktery se posouva po ose X; jeho poloha je cely
@@ -14,7 +14,7 @@
 // Kde ma ctverec na obrazovce lezet, pocita test vlastnim modelem
 // promitani z kontraktu kroku (vizualni cas = cas kroku - rezerva; mezi dvema
 // stavy linearne podle casu), ne kodem enginu. Druhy, nehybny ctverec s
-// texturou hlida, ze se do zarizeni nahraly i textury.
+// texturou hlida, ze se do backendu nahraly i textury.
 //
 // Vsechny polohy, casy i alfy jsou zvolene jako presne zobrazitelna cisla a
 // hrany ctvercu padaji na hranice pixelu, takze se obraz kontroluje presne.
@@ -34,7 +34,7 @@
 #include <vector>
 
 #include "FramePipeline.h"
-#include "DeviceDIB.h"
+#include "GuardedBackendDIB.h"
 #include "LogicPipeline.h"
 #include "MeshFactory.h"
 
@@ -49,7 +49,7 @@ using GLibpp::Assets::TextureData;
 using GLibpp::Assets::TextureHandle;
 using GLibpp::Geometry::MeshFactory;
 using GLibpp::Core::Color;
-using GLibpp::Render::DeviceDIB;
+using GLibpp::Render::GuardedBackendDIB;
 using GLibpp::Render::DrawList;
 using GLibpp::Assets::FragmentShaderId;
 using GLibpp::Render::FrameInfo;
@@ -185,7 +185,7 @@ namespace {
         }
     };
 
-    using Pipeline = FramePipeline<DeviceDIB, SlideGame>;
+    using Pipeline = FramePipeline<GuardedBackendDIB, SlideGame>;
 
     // ---- cas ----
     // 4 kroky logiky za sekundu: krok 0.25 s je presne zobrazitelny, stejne
@@ -214,9 +214,9 @@ namespace {
                  int(std::ceil(right - 0.5)) - 1, int(std::ceil(bottom - 0.5)) - 1 };
     }
 
-    // ---- jeviste: zarizeni bez okna, hra, buffer stavu a krok snimku ----
+    // ---- jeviste: backend bez okna, hra, buffer stavu a krok snimku ----
     struct Rig {
-        DeviceDIB device;
+        GuardedBackendDIB backend;
         ResourceManager resources;
         SlideGame game;
         GLibpp::Render::LogicSnapshotBuffer<SlideState> states;
@@ -242,7 +242,7 @@ namespace {
                 game.registerAssets(resources);
             }
 
-            pipeline = std::make_unique<Pipeline>(device, resources, game, states, kLogicHz, W, H);
+            pipeline = std::make_unique<Pipeline>(backend, resources, game, states, kLogicHz, W, H);
             pipeline->uploadResources();
         }
 
@@ -264,7 +264,7 @@ namespace {
         Image grab()
         {
             const FrameInfo info = pipeline->frameInfo();
-            const auto& target = device.targetGet(info.framebuffer);
+            const auto& target = backend.targetGet(info.framebuffer);
             Image img;
             img.width = target.descriptor.width;
             img.height = target.descriptor.height;
@@ -434,8 +434,8 @@ namespace {
             && after.viewport.width == W2 && after.viewport.height == H2,
             "zmena velikosti: viewport je cely novy obraz");
 
-        const auto& color = rig.device.targetGet(after.framebuffer);
-        const auto& depth = rig.device.targetGet(after.depthbuffer);
+        const auto& color = rig.backend.targetGet(after.framebuffer);
+        const auto& depth = rig.backend.targetGet(after.depthbuffer);
         const bool targetsOk = color.descriptor.width == W2 && color.descriptor.height == H2
             && depth.descriptor.width == W2 && depth.descriptor.height == H2;
         check(targetsOk, "zmena velikosti: barevny i hloubkovy target maji novy rozmer");
@@ -467,8 +467,8 @@ namespace {
         rig.stepAtVisual(1.0);
         expectPicture(rig, 1.0, "po ignorovane zmene velikosti", W2, H2);
 
-        // rozmer, ktery zarizeni nevytvori: nic se nezmeni a kresli se dal
-        // (podrobne viz test_device_failures.cpp)
+        // rozmer, ktery backend nevytvori: nic se nezmeni a kresli se dal
+        // (podrobne viz test_backend_failures.cpp)
         check(!rig.pipeline->resize(0xFFFFFFFFu, 0xFFFFFFFFu), "nemozny rozmer: resize vrati false");
         const FrameInfo survived = rig.pipeline->frameInfo();
         const bool survivedOk = survived.framebuffer == after.framebuffer && survived.depthbuffer == after.depthbuffer

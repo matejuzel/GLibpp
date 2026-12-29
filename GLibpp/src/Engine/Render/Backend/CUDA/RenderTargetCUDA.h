@@ -70,7 +70,7 @@ namespace GLibpp::Render {
 
         ~RenderTargetCUDA()
         {
-            // volajici (targetResize/dtor DeviceCUDA) garantuje idle stream pred destrukci;
+            // volajici (targetResize/dtor GuardedBackendCUDA) garantuje idle stream pred destrukci;
             // cudaFree ma navic implicitni synchronizaci jako zachrannou sit
             if (d_pixels) cudaFree(d_pixels);
             if (d_depth) cudaFree(d_depth);

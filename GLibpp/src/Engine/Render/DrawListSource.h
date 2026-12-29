@@ -19,7 +19,7 @@ namespace GLibpp::Render {
         Viewport viewport;         // cely framebuffer: { 0, 0, sirka, vyska }
     };
 
-    // Hra z pohledu vykreslovani: typ, kterym se Renderer<Device, Game>
+    // Hra z pohledu vykreslovani: typ, kterym se Renderer<Backend, Game>
     // parametrizuje. Renderer o obsahu sceny nic nevi - co se v kazdem
     // snimku nakresli, urcuje hra.
     //
@@ -79,7 +79,7 @@ namespace GLibpp::Render {
     //     na logickem vlakne: smi cist jen svuj parametr state a to, co se po
     //     startu render vlakna nemeni. Nema alokovat ani blokovat.
     //
-    // Typ zarizeni hra nezna a nepotrebuje: draw list, command i FrameInfo
+    // Typ backendu hra nezna a nepotrebuje: draw list, command i FrameInfo
     // jsou na nem nezavisle (backlog Engine-1).
     //
     // Objekt hry predany Rendereru musi prezit Renderer a po startu render

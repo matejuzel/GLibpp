@@ -17,7 +17,7 @@
 
 namespace GLibpp::Render {
 
-    // Submit faze: prehraje linearni seznam draw commandu do zarizeni.
+    // Submit faze: prehraje linearni seznam draw commandu do backendu.
     //
     // Co slibuje:
     //  - Commandy se provadeji v poradi, v jakem jsou v seznamu. Stavove
@@ -31,14 +31,14 @@ namespace GLibpp::Render {
     //    instance, jejiz obalka meshe (ResourceManager::meshBounds) lezi po
     //    teto transformaci CELA mimo pohledove teleso aktualni projekce a
     //    pohledu (Geometry::boundsOutsideClip, backlog Funkce-16): ta se
-    //    preskoci, zarizeni ji vubec nedostane. Kdyz vertex shader materialu
+    //    preskoci, backend ji vubec nedostane. Kdyz vertex shader materialu
     //    vrcholy posouva, pocita se s obalkou zvetsenou o ten posun. Plati pro plnene i dratene
     //    modely; mesh bez obalky (prazdny, dynamicky) se neodrezava nikdy.
     //    Cena: 8 rohu obalky na instanci (s posunem 16) (nasobeni maticemi), zadna alokace.
     //    DrawMesh bez meshe (MESH_HANDLE_INVALID) se tise preskoci
     //    (prvni snimky kresli vychozi stav hry).
     //  - Slucovani do davek: souvisly usek DrawMesh commandu se STEJNYM meshem
-    //    a STEJNYM materialem (handlem) se preda zarizeni jednim volanim (drawMeshBatch), pokud jde o plnenou
+    //    a STEJNYM materialem (handlem) se preda backendu jednim volanim (drawMeshBatch), pokud jde o plnenou
     //    geometrii a je nastaveny depth buffer - o viditelnosti pak rozhoduje
     //    hloubka, takze poradi uvnitr davky je nepodstatne. Klicem davky je
     //    {mesh, material}; odstin je udaj instance a davku nedeli.
@@ -57,8 +57,8 @@ namespace GLibpp::Render {
     //    neslucuje.
     //
     //  - Streamovana textura (ResourceManager::textureRegisterStreamed,
-    //    backlog Streaming-12): material s mistem, ktere v zarizeni nema
-    //    obsah (device.textureResident), kresli nahradni texturou mista; je-li
+    //    backlog Streaming-12): material s mistem, ktere v backendu nema
+    //    obsah (backend.textureResident), kresli nahradni texturou mista; je-li
     //    i ta streamovana bez obsahu, jeji nahradni atd. (retez kvalit konci
     //    beznou texturou) - hra se na pripravenost neptá a nic nebliká.
     //  - Zachyceni obrazu: CopyColor zkopiruje barvu PRAVE NASTAVENEHO
@@ -66,9 +66,9 @@ namespace GLibpp::Render {
     //    buffer do textury jako odstiny sedi. Provedou se na svem miste v
     //    poradi, takze textura dostane obraz se vsim, co se nakreslilo pred
     //    commandem, a s nicim, co prijde po nem. Stav (drawingState) nemeni.
-    //  - Obraz textury v zarizeni ma po zachyceni rozmer zdroje: kdyz se lisi
+    //  - Obraz textury v backendu ma po zachyceni rozmer zdroje: kdyz se lisi
     //    (typicky po zmene velikosti okna), pred kopii se na nej zmeni
-    //    (captureTargetResize - selhani hlasi zarizeni ve vlastni rade, ktera
+    //    (captureTargetResize - selhani hlasi backend ve vlastni rade, ktera
     //    nezakryje selhani okna). Kdyz se zmena nepovede, zachyceni se
     //    preskoci a pri tomze rozmeru zdroje se uz znovu nezkousi - dalsi
     //    pokus az po zmene rozmeru zdroje (SubmitState; Chyba-20). I
@@ -77,13 +77,13 @@ namespace GLibpp::Render {
     //    obraz textury mezitim zustane posledni povedeny.
     //    Kanonicka TextureData v ulozisti zustava, jak byla.
     //  - Zachytava se jen do DYNAMICKE textury (TextureData::dynamic). Staticka
-    //    ma v zarizeni filtracni urovne postavene z puvodniho obrazu a sampler
+    //    ma v backendu filtracni urovne postavene z puvodniho obrazu a sampler
     //    cte je; zachyceny obraz by nikdo nevidel a zmena rozmeru by vedla ke
     //    cteni mimo ne. Do staticke textury se proto nezachyti nic.
     //  - Zachyceni se tise preskoci, kdyz neni odkud nebo kam kopirovat:
     //    zdroj neni nastaveny (TARGET_INVALID), textura je
-    //    TEXTURE_HANDLE_INVALID, nema v zarizeni obraz (backend zachyceni
-    //    neumi) nebo zmena rozmeru selhala (tu hlasi zarizeni).
+    //    TEXTURE_HANDLE_INVALID, nema v backendu obraz (backend zachyceni
+    //    neumi) nebo zmena rozmeru selhala (tu hlasi backend).
     //
     //  - Chyba hry v seznamu (chyba programatora, Core/Contract.h; backlog
     //    Stabilita-6): mesh nebo material instance, staticka sada, target nebo zachytavana textura,
@@ -111,18 +111,18 @@ namespace GLibpp::Render {
     // delsi nez arena se rozdeli do vice davek; s prazdnou arenou se
     // neslucuje.
     //
-    // Od zarizeni potrebuje metody drawMesh, drawMeshBatch, drawAxis, clear a
+    // Od backendu potrebuje metody drawMesh, drawMeshBatch, drawAxis, clear a
     // targetIsValid a targetGet s descriptor.format (stav kresleni je DrawingState,
     // handly targetu Render::TargetHandle);
     // pro zachyceni navic textureTargetGet (a u targetu
     // descriptor.width a descriptor.height), captureTargetResize, targetCopyColor
     // a targetCopyDepthGray.
     // Vola se z render vlakna; resources musi byt po freeze(). drawingState musi
-    // prijit s targety, ktere zarizeni zna, nebo s TARGET_INVALID (jako z
+    // prijit s targety, ktere backend zna, nebo s TARGET_INVALID (jako z
     // createDrawingState): prehrani overuje jen targety nastavene commandem.
     struct SubmitState;
-    template <typename Device>
-    void submitDrawList(Device& device, DrawingState& drawingState,
+    template <typename Backend>
+    void submitDrawList(Backend& backend, DrawingState& drawingState,
                         const DrawCommand* first, const DrawCommand* last,
                         const Assets::ResourceManager& resources,
                         MeshDrawItem* batchArena, size_t batchArenaCapacity,
@@ -132,8 +132,8 @@ namespace GLibpp::Render {
     enum class SubmitMisuse : uint32_t {
         UnknownMesh,           // DrawMesh: mesh instance neni v ulozisti
         UnknownMaterial,       // DrawMesh: material instance neni v ulozisti
-        UnknownFramebuffer,    // SetFramebuffer: target zarizeni nezna
-        UnknownDepthbuffer,    // SetDepthbuffer: target zarizeni nezna
+        UnknownFramebuffer,    // SetFramebuffer: target backend nezna
+        UnknownDepthbuffer,    // SetDepthbuffer: target backend nezna
         UnknownCaptureTexture, // CopyColor/CopyDepthGray: textura neni v ulozisti
         StaticCaptureTexture,  // zachyceni do staticke textury
         CaptureIntoItself,     // zachyceni do textury navazane jako zdroj
@@ -201,12 +201,12 @@ namespace GLibpp::Render {
     namespace detail {
 
         // Stav jednoho prehrani + executory jednotlivych commandu.
-        template <typename Device>
+        template <typename Backend>
         struct DrawListReplay {
 
             using Cmd = DrawCommand;
 
-            Device& device;
+            Backend& backend;
             DrawingState& drawingState;
             const Assets::ResourceManager& resources;
             MeshDrawItem* batchArena;
@@ -222,8 +222,8 @@ namespace GLibpp::Render {
                 static constexpr const char* kWhat[] = {
                     "DrawMesh s meshem, ktery neni v ulozisti",
                     "DrawMesh s materialem, ktery neni v ulozisti",
-                    "SetFramebuffer s targetem, ktery zarizeni nezna",
-                    "SetDepthbuffer s targetem, ktery zarizeni nezna",
+                    "SetFramebuffer s targetem, ktery backend nezna",
+                    "SetDepthbuffer s targetem, ktery backend nezna",
                     "zachyceni do textury, ktera neni v ulozisti",
                     "zachyceni do staticke textury (jen dynamic)",
                     "zachyceni do textury, ktera je zaroven zdrojem",
@@ -319,7 +319,7 @@ namespace GLibpp::Render {
                 if (material.wireframe || drawingState.depthbufferHandle == TARGET_INVALID || batchArenaCapacity == 0)
                 {
                     if (!culling.outside(head.model, bounds))   // jinak mimo pohled
-                        device.drawMesh(drawingState, head.mesh, head.model, head.color, material.wireframe);
+                        backend.drawMesh(drawingState, head.mesh, head.model, head.color, material.wireframe);
                     return first + 1;
                 }
 
@@ -343,9 +343,9 @@ namespace GLibpp::Render {
             {
                 if (count == 0) return;
                 if (count == 1)
-                    device.drawMesh(drawingState, mesh, batch[0].transform, batch[0].color, false);
+                    backend.drawMesh(drawingState, mesh, batch[0].transform, batch[0].color, false);
                 else
-                    device.drawMeshBatch(drawingState, mesh, batch, static_cast<uint32_t>(count), false);
+                    backend.drawMeshBatch(drawingState, mesh, batch, static_cast<uint32_t>(count), false);
             }
 
             // Zapecena sada: nejdriv viditelnost bunek, pak useky {mesh,
@@ -389,7 +389,7 @@ namespace GLibpp::Render {
                         for (const Assets::StaticSet::Item* const end = item + parts[p].count; item != end; ++item)
                         {
                             if (culling.outside(item->model, bounds)) continue;
-                            if (single) { device.drawMesh(drawingState, run.mesh, item->model, item->color, material.wireframe); continue; }
+                            if (single) { backend.drawMesh(drawingState, run.mesh, item->model, item->color, material.wireframe); continue; }
                             if (count == arenaCapacity) { sendBatch(run.mesh, arena, count); count = 0; }
                             arena[count++] = { item->model, item->color };
                         }
@@ -418,11 +418,11 @@ namespace GLibpp::Render {
             // overila registrace (ResourceManager::materialRegister).
             void bindMaterial(const Assets::Material& material)
             {
-                // streamovane misto, ktere v zarizeni jeste (nebo uz) nema
+                // streamovane misto, ktere v backendu jeste (nebo uz) nema
                 // obsah, kresli svou nahradni texturu - po retezu az k
                 // texture s obsahem (Streaming-12; retez konci beznou texturou)
                 Assets::TextureHandle t = material.texture;
-                while (resources.textureIsStreamed(t) && !device.textureResident(t)) [[unlikely]]
+                while (resources.textureIsStreamed(t) && !backend.textureResident(t)) [[unlikely]]
                     t = resources.textureFallback(t);
 
                 drawingState.fragmentShader = material.shader;
@@ -442,7 +442,7 @@ namespace GLibpp::Render {
 
             static void execDrawAxis(DrawListReplay& r, const Cmd& c)
             {
-                r.device.drawAxis(r.drawingState, c.drawAxis.world);
+                r.backend.drawAxis(r.drawingState, c.drawAxis.world);
             }
 
             static void execSetView(DrawListReplay& r, const Cmd& c)
@@ -466,9 +466,9 @@ namespace GLibpp::Render {
             TargetHandle checkedTarget(TargetHandle h, SubmitMisuse kind)
             {
                 if (h == TARGET_INVALID) return h;
-                if (device.targetIsValid(h)) [[likely]] {
+                if (backend.targetIsValid(h)) [[likely]] {
                     const bool wantsDepth = kind == SubmitMisuse::UnknownDepthbuffer;
-                    if (isDepthFormat(device.targetGet(h).descriptor.format) == wantsDepth) [[likely]] return h;
+                    if (isDepthFormat(backend.targetGet(h).descriptor.format) == wantsDepth) [[likely]] return h;
                     misuse(wantsDepth ? SubmitMisuse::ColorAsDepthbuffer : SubmitMisuse::DepthAsFramebuffer, h);
                     return TARGET_INVALID;
                 }
@@ -489,7 +489,7 @@ namespace GLibpp::Render {
             static void execClear(DrawListReplay& r, const Cmd& c)
             {
                 r.drawingState.clearColor = c.clear.color;
-                r.device.clear(r.drawingState);
+                r.backend.clear(r.drawingState);
             }
 
             static void execSetDebugTint(DrawListReplay& r, const Cmd& c)
@@ -497,7 +497,7 @@ namespace GLibpp::Render {
                 r.debugTint = c.flag.enabled;
             }
 
-            // Kam zachyceni kopiruje: obraz textury v zarizeni, dorovnany na
+            // Kam zachyceni kopiruje: obraz textury v backendu, dorovnany na
             // rozmer zdroje. TARGET_INVALID = neni odkud nebo kam kopirovat.
             TargetHandle captureDestination(TargetHandle source,
                                                              Assets::TextureHandle texture)
@@ -518,7 +518,7 @@ namespace GLibpp::Render {
                 }
 
                 // backend zachyceni neumi (zadny obraz textury) - neni chyba hry
-                const TargetHandle destination = device.textureTargetGet(texture);
+                const TargetHandle destination = backend.textureTargetGet(texture);
                 if (destination == TARGET_INVALID) return TARGET_INVALID;
 
                 // textura navazana jako framebuffer a zachytavana sama do sebe
@@ -530,18 +530,18 @@ namespace GLibpp::Render {
                 // zdroj je platny: Set* neznamy target nenavaze
 
                 // rozmery zdroje bokem - zmena velikosti cile muze prestavet jeho objekt
-                const uint32_t width = device.targetGet(source).descriptor.width;
-                const uint32_t height = device.targetGet(source).descriptor.height;
+                const uint32_t width = backend.targetGet(source).descriptor.width;
+                const uint32_t height = backend.targetGet(source).descriptor.height;
 
-                const auto& current = device.targetGet(destination).descriptor;
+                const auto& current = backend.targetGet(destination).descriptor;
                 if (current.width == width && current.height == height) return destination;
 
                 // pri tomto rozmeru zdroje uz se to nepovedlo: znovu az po jeho zmene
                 SubmitState::CaptureFailure* failed = state.findCaptureFailure(texture);
                 if (failed && failed->width == width && failed->height == height) return TARGET_INVALID;
 
-                // pri neuspechu vraci TARGET_INVALID (zarizeni ho nahlasi) a zachyceni se preskoci
-                const TargetHandle resized = device.captureTargetResize(destination, width, height);
+                // pri neuspechu vraci TARGET_INVALID (backend ho nahlasi) a zachyceni se preskoci
+                const TargetHandle resized = backend.captureTargetResize(destination, width, height);
                 if (resized == TARGET_INVALID) {
                     if (!failed) failed = &state.newCaptureFailure();
                     *failed = { texture, width, height };
@@ -556,14 +556,14 @@ namespace GLibpp::Render {
             {
                 const TargetHandle source = r.drawingState.framebufferHandle;
                 const TargetHandle destination = r.captureDestination(source, c.texture.texture);
-                if (destination != TARGET_INVALID) r.device.targetCopyColor(source, destination);
+                if (destination != TARGET_INVALID) r.backend.targetCopyColor(source, destination);
             }
 
             static void execCopyDepthGray(DrawListReplay& r, const Cmd& c)
             {
                 const TargetHandle source = r.drawingState.depthbufferHandle;
                 const TargetHandle destination = r.captureDestination(source, c.texture.texture);
-                if (destination != TARGET_INVALID) r.device.targetCopyDepthGray(source, destination);
+                if (destination != TARGET_INVALID) r.backend.targetCopyDepthGray(source, destination);
             }
 
             static void execSetLight(DrawListReplay& r, const Cmd& c)
@@ -621,14 +621,14 @@ namespace GLibpp::Render {
         };
     }
 
-    template <typename Device>
-    void submitDrawList(Device& device, DrawingState& drawingState,
+    template <typename Backend>
+    void submitDrawList(Backend& backend, DrawingState& drawingState,
                         const DrawCommand* first, const DrawCommand* last,
                         const Assets::ResourceManager& resources,
                         MeshDrawItem* batchArena, size_t batchArenaCapacity,
                         SubmitState& state)
     {
-        detail::DrawListReplay<Device> replay{ device, drawingState, resources, batchArena, batchArenaCapacity, state };
+        detail::DrawListReplay<Backend> replay{ backend, drawingState, resources, batchArena, batchArenaCapacity, state };
         replay.run(first, last);
     }
 

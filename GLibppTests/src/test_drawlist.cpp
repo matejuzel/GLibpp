@@ -1,7 +1,7 @@
 ﻿// Prehrani draw listu a slucovani do davek (backlog Test-6):
 // Render::submitDrawList, funkce vytazena z Rendereru.
 //
-// Testuje se proti FALESNEMU zarizeni, ktere nic nekresli a jen zapisuje, co
+// Testuje se proti FALESNEMU backendu, ktery nic nekresli a jen zapisuje, co
 // po nem kdo chtel a jaky stav pri tom videlo. Ocekavani se stavi nezavisle
 // (trida Script), ne kopii testovane funkce.
 //
@@ -11,9 +11,9 @@
 // useku davku rozdeli.
 //
 // Zachyceni obrazu (CopyColor, CopyDepthGray; backlog Engine-2) se tu testuje
-// stejne: falesne zarizeni ma "obrazy" s rozmerem a vi, ktera textura ma
+// stejne: falesny backend ma "obrazy" s rozmerem a vi, ktera textura ma
 // ktery obraz, a zapisuje zmeny rozmeru a kopie. Ze se pri tom opravdu
-// zkopiruji spravne pixely, hlida test_device.cpp na skutecnem zarizeni.
+// zkopiruji spravne pixely, hlida test_backend.cpp na skutecnem backendu.
 
 #include "VertexEarthCurvature.h"
 #include "TestRunner.h"
@@ -76,21 +76,21 @@ namespace {
         return count;
     }
 
-    // ---- falesne zarizeni ----
+    // ---- falesny backend ----
 
-    // obraz v zarizeni: z targetu se cte jen rozmer a druh (barva / hloubka)
+    // obraz v backendu: z targetu se cte jen rozmer a druh (barva / hloubka)
     struct FakeTarget {
         struct { uint32_t width = 0; uint32_t height = 0;
                  Render::TextureFormat format = Render::TextureFormat::RGBA8; } descriptor;
     };
 
-    struct FakeDevice {
+    struct RecordingBackend {
 
-        // stejne typy jako u skutecnych zarizeni (RenderDevice)
+        // stejne typy jako u skutecnych backendu (GuardedBackend)
         using TargetHandle = Render::TargetHandle;
         static constexpr TargetHandle TARGET_INVALID = Render::TARGET_INVALID;
 
-        // textury, ktere maji v zarizeni obsah (streamovana mista; bezne
+        // textury, ktere maji v backendu obsah (streamovana mista; bezne
         // textury test neresi - prehravani se na ne nepta)
         std::vector<TextureHandle> resident;
         bool textureResident(TextureHandle t) const
@@ -99,7 +99,7 @@ namespace {
             return false;
         }
 
-        // stav pruchodu, jak ho zarizeni videlo v okamziku volani
+        // stav pruchodu, jak ho backend videl v okamziku volani
         struct State {
             FragmentShaderId shader = FragmentShaderId::Lambert;
             TextureHandle texture = Assets::TEXTURE_HANDLE_INVALID;
@@ -136,7 +136,7 @@ namespace {
 
         std::vector<Call> calls;
 
-        // ---- obrazy v zarizeni (jen pro zachyceni) ----
+        // ---- obrazy v backendu (jen pro zachyceni) ----
 
         std::vector<FakeTarget> targets;            // index = index handlu
         struct TextureImage { TextureHandle texture; TargetHandle target; };
@@ -144,7 +144,7 @@ namespace {
         bool resizeFails = false;                   // zmena rozmeru se nepovede
 
         // Nekdo se zeptal na obraz, ktery neexistuje (napr. TARGET_INVALID).
-        // Skutecne zarizeni by vyhodilo vyjimku; tady se to jen zapise a
+        // Skutecny backend by vyhodil vyjimku; tady se to jen zapise a
         // porovnani to ohlasi jako chybu.
         bool unknownTargetUsed = false;
         FakeTarget noTarget;
@@ -259,9 +259,9 @@ namespace {
         }
     };
 
-    using State = FakeDevice::State;
-    using Call = FakeDevice::Call;
-    using TargetHandle = FakeDevice::TargetHandle;
+    using State = RecordingBackend::State;
+    using Call = RecordingBackend::Call;
+    using TargetHandle = RecordingBackend::TargetHandle;
 
     bool sameState(const State& a, const State& b)
     {
@@ -322,9 +322,9 @@ namespace {
         MeshInstance foreignInst, validInst;
 
         // textury pro zachyceni obrazu
-        TextureHandle texSame, texSmall;    // dynamicke, zarizeni pro ne ma obraz
-        TextureHandle texNoImage;           // dynamicka, ale zarizeni ji nezna
-        TextureHandle texStatic;            // NEdynamicka, zarizeni pro ni obraz ma
+        TextureHandle texSame, texSmall;    // dynamicke, backend pro ne ma obraz
+        TextureHandle texNoImage;           // dynamicka, ale backend ji nezna
+        TextureHandle texStatic;            // NEdynamicka, backend pro ni obraz ma
 
         World()
         {
@@ -385,7 +385,7 @@ namespace {
     const TargetHandle kDepth{ 1, 0 };
     const TargetHandle kOtherFb{ 2, 0 };
 
-    // obrazy textur v zarizeni a textury, ktere je maji
+    // obrazy textur v backendu a textury, ktere je maji
     const TargetHandle kImageSame{ 3, 0 };      // stejny rozmer jako kFb a kDepth
     const TargetHandle kImageSmall{ 4, 0 };     // jiny rozmer nez kterykoli zdroj (lisi se jen vyskou od kFb)
     const TargetHandle kImageStatic{ 5, 0 };    // obraz staticke textury, take jineho rozmeru
@@ -406,21 +406,21 @@ namespace {
         { 640, 16 },    // kImageStatic
     };
 
-    // ktery obraz v zarizeni patri ktere texture (texNoImage zadny nema)
+    // ktery obraz v backendu patri ktere texture (texNoImage zadny nema)
     TargetHandle imageOf(const World& w, TextureHandle t)
     {
         if (t == w.texSame) return kImageSame;
         if (t == w.texSmall) return kImageSmall;
         if (t == w.texStatic) return kImageStatic;
-        return FakeDevice::TARGET_INVALID;
+        return RecordingBackend::TARGET_INVALID;
     }
 
-    void setupImages(const World& w, FakeDevice& device)
+    void setupImages(const World& w, RecordingBackend& backend)
     {
         for (uint32_t i = 0; i < std::size(kInitialSizes); ++i)
-            device.addTarget(TargetHandle{ i, 0 }, kInitialSizes[i].width, kInitialSizes[i].height);
-        device.targets[kDepth.index].descriptor.format = Render::TextureFormat::Depth32F;
-        device.textureImages = { { w.texSame, kImageSame }, { w.texSmall, kImageSmall }, { w.texStatic, kImageStatic } };
+            backend.addTarget(TargetHandle{ i, 0 }, kInitialSizes[i].width, kInitialSizes[i].height);
+        backend.targets[kDepth.index].descriptor.format = Render::TextureFormat::Depth32F;
+        backend.textureImages = { { w.texSame, kImageSame }, { w.texSmall, kImageSmall }, { w.texStatic, kImageStatic } };
     }
 
     // ---- scenar: plni skutecny DrawList a soucasne stavi ocekavani ----
@@ -436,8 +436,8 @@ namespace {
         State state;                         // stav nastaveny PRED timto commandem
 
         // Resize: ktery obraz a na jaky rozmer; kopie: odkud a kam
-        TargetHandle source = FakeDevice::TARGET_INVALID;
-        TargetHandle destination = FakeDevice::TARGET_INVALID;
+        TargetHandle source = RecordingBackend::TARGET_INVALID;
+        TargetHandle destination = RecordingBackend::TARGET_INVALID;
         Size size = { 0, 0 };
 
         // Cislo useku: zvysi se s kazdym commandem, ktery neni DrawMesh, a s
@@ -454,13 +454,13 @@ namespace {
         Render::DrawList list{ kCapacity };
         std::vector<Event> events;
 
-        // scenar pocita s tim, ze se zarizeni zmena rozmeru obrazu nepovede
+        // scenar pocita s tim, ze se backendu zmena rozmeru obrazu nepovede
         bool resizeFails = false;
 
         explicit Script(const World& world) : world(world)
         {
             // vychozi stav kresleni, se kterym se scenar prehrava
-            state = FakeDevice::snapshot(Render::DrawingState{});
+            state = RecordingBackend::snapshot(Render::DrawingState{});
             sizes.assign(std::begin(kInitialSizes), std::end(kInitialSizes));
         }
 
@@ -562,18 +562,18 @@ namespace {
 
     private:
 
-        // Co ma zarizeni po zachyceni dostat, podle kontraktu: nic, kdyz neni
+        // Co ma backend po zachyceni dostat, podle kontraktu: nic, kdyz neni
         // odkud nebo kam kopirovat nebo textura neni dynamicka; jinak nejdriv zmenu rozmeru cile (jen kdyz
         // se lisi od zdroje) a potom kopii.
         void expectCapture(Event::Type type, TargetHandle source, TextureHandle texture)
         {
-            if (source == FakeDevice::TARGET_INVALID) return;
+            if (source == RecordingBackend::TARGET_INVALID) return;
 
             // zachytava se jen do dynamicke textury z uloziste
             if (!world.res.textureIsValid(texture) || !world.res.textureGet(texture).dynamic) return;
 
             const TargetHandle destination = imageOf(world, texture);
-            if (destination == FakeDevice::TARGET_INVALID || destination == source) return;
+            if (destination == RecordingBackend::TARGET_INVALID || destination == source) return;
 
             if (!(sizes[destination.index] == sizes[source.index]))
             {
@@ -606,23 +606,23 @@ namespace {
     // ---- prehrani a porovnani ----
 
     struct Played {
-        FakeDevice device;
-        std::string problem;            // prazdne = zarizeni dostalo presne to, co melo
+        RecordingBackend backend;
+        std::string problem;            // prazdne = backend dostal presne to, co mel
         std::vector<size_t> meshCalls;  // pocty instanci v jednotlivych volanich kresleni meshe
         Render::SubmitState reports;  // ktere chyby hry prehrani nahlasilo
     };
 
-    // Projde zaznam zarizeni proti ocekavani. Volani kresleni meshe s n
+    // Projde zaznam backendu proti ocekavani. Volani kresleni meshe s n
     // instancemi musi pokryt n PO SOBE JDOUCICH ocekavanych drawu; uvnitr
     // volani se instance paruji bez ohledu na poradi.
-    std::string compare(const std::vector<Event>& events, const FakeDevice& device)
+    std::string compare(const std::vector<Event>& events, const RecordingBackend& backend)
     {
-        if (device.unknownTargetUsed) return "zarizeni dostalo handle obrazu, ktery neexistuje";
+        if (backend.unknownTargetUsed) return "backend dostal handle obrazu, ktery neexistuje";
 
         size_t e = 0;
-        for (size_t c = 0; c < device.calls.size(); ++c)
+        for (size_t c = 0; c < backend.calls.size(); ++c)
         {
-            const Call& call = device.calls[c];
+            const Call& call = backend.calls[c];
             const std::string where = "volani " + std::to_string(c) + ": ";
 
             if (call.type == Call::Type::Mesh)
@@ -631,7 +631,7 @@ namespace {
                 if (n == 0) return where + "davka bez instanci";
                 if (e + n > events.size()) return where + "vic instanci, nez bylo commandu";
                 if (call.wired && n != 1) return where + "drateny model v davce";
-                if (n > 1 && call.state.depthbuffer == FakeDevice::TARGET_INVALID)
+                if (n > 1 && call.state.depthbuffer == RecordingBackend::TARGET_INVALID)
                     return where + "davka bez nastaveneho depth bufferu";
 
                 std::vector<bool> used(n, false);
@@ -710,17 +710,17 @@ namespace {
         std::vector<MeshDrawItem> arena(arenaCapacity + kGuard, sentinel);
 
         Played p;
-        setupImages(world, p.device);
-        p.device.resizeFails = script.resizeFails;
+        setupImages(world, p.backend);
+        p.backend.resizeFails = script.resizeFails;
         Render::DrawingState drawingState;
-        Render::submitDrawList(p.device, drawingState, script.list.begin(), script.list.end(),
+        Render::submitDrawList(p.backend, drawingState, script.list.begin(), script.list.end(),
                                world.res, arena.data(), arenaCapacity, p.reports);
 
-        p.problem = compare(script.events, p.device);
+        p.problem = compare(script.events, p.backend);
         for (size_t i = arenaCapacity; i < arena.size(); ++i)
             if (!sameColor(arena[i].color, sentinel.color)) { p.problem = "zapis za konec areny davky"; break; }
 
-        for (const Call& c : p.device.calls)
+        for (const Call& c : p.backend.calls)
             if (c.type == Call::Type::Mesh) p.meshCalls.push_back(c.items.size());
         return p;
     }
@@ -737,7 +737,7 @@ namespace {
         return s + "]";
     }
 
-    // ok = zarizeni dostalo presne to, co scenar predepsal
+    // ok = backend dostal presne to, co scenar predepsal
     void checkPlayed(const Played& p, const std::string& what)
     {
         GLibppTests::check(p.problem.empty(), what + (p.problem.empty() ? "" : " (" + p.problem + ")"));
@@ -756,7 +756,7 @@ namespace {
             s.mesh(0, w.a[0]); s.mesh(1, w.a[1]); s.mesh(2, w.a[2]); s.mesh(3, w.a[0]);
             const Played p = play(w, s);
             checkPlayed(p, "davky: ctyri plnene instance tehoz meshe se vykresli spravne");
-            check(sizesAre(p, { 4 }), "davky: ... a to jednim volanim zarizeni " + sizesText(p));
+            check(sizesAre(p, { 4 }), "davky: ... a to jednim volanim backendu " + sizesText(p));
         }
         {
             // ruzne barvy a ruzne lokalni transformace davku nedeli - klicem je jen mesh
@@ -840,7 +840,7 @@ namespace {
         checkPlayed(p, "instance za behu: kazdy draw ma odstin a transformaci, jake mela v okamziku vlozeni");
         check(sizesAre(p, { 4 }), "instance za behu: slucuje se s ostatnimi tehoz meshe a materialu " + sizesText(p));
         // nezavisle na Scriptu
-        check(p.device.calls.size() == 1 && p.device.calls[0].items.size() == 4
+        check(p.backend.calls.size() == 1 && p.backend.calls[0].items.size() == 4
               && p.problem.empty() && p.reports.reported == 0, "instance za behu: nic se nehlasi jako chyba");
     }
 
@@ -870,10 +870,10 @@ namespace {
             checkPlayed(p, "material: textura ani shader nezustanou navazane pro dalsi instanci bez materialu");
             check(sizesAre(p, { 2, 1 }), "material: instance ruzneho odstinu se spolecnym materialem jdou v jedne davce " + sizesText(p));
             // nezavisle na Scriptu
-            const bool direct = p.device.calls.size() == 2
-                && p.device.calls[0].state.shader == FragmentShaderId::TexturedLit && p.device.calls[0].state.texture == w.texStatic
-                && p.device.calls[1].state.shader == FragmentShaderId::Lambert
-                && p.device.calls[1].state.texture == Assets::TEXTURE_HANDLE_INVALID && !p.device.calls[1].wired;
+            const bool direct = p.backend.calls.size() == 2
+                && p.backend.calls[0].state.shader == FragmentShaderId::TexturedLit && p.backend.calls[0].state.texture == w.texStatic
+                && p.backend.calls[1].state.shader == FragmentShaderId::Lambert
+                && p.backend.calls[1].state.texture == Assets::TEXTURE_HANDLE_INVALID && !p.backend.calls[1].wired;
             check(direct, "material: instance bez materialu = plny Lambert bez textury");
         }
         {
@@ -912,14 +912,14 @@ namespace {
             on.setDebugTint(true);
             on.drawMesh(Mtx4::Identity(), w.aTex[0]);
             next.drawMesh(Mtx4::Identity(), w.aTex[0]);
-            FakeDevice device;
+            RecordingBackend backend;
             Render::SubmitState state;
             Render::DrawingState drawingState;
             MeshDrawItem arena[4];
             for (const Render::DrawList* l : { &on, &next })
-                Render::submitDrawList(device, drawingState, l->begin(), l->end(), w.res, arena, std::size(arena), state);
-            check(device.calls.size() == 2 && device.calls[0].state.textureTint == kStaticTint
-                  && device.calls[1].state.textureTint == 0xFFFFFFFFu,
+                Render::submitDrawList(backend, drawingState, l->begin(), l->end(), w.res, arena, std::size(arena), state);
+            check(backend.calls.size() == 2 && backend.calls[0].state.textureTint == kStaticTint
+                  && backend.calls[1].state.textureTint == 0xFFFFFFFFu,
                 "ladici odstin: dalsi snimek zacina bez nej, i kdyz ho predchozi nevypnul");
         }
     }
@@ -976,7 +976,7 @@ namespace {
             Script s(w);
             s.beginPassWithDepth();
             s.mesh(0, w.a[0]); s.mesh(1, w.a[1]);
-            s.setDepthbuffer(FakeDevice::TARGET_INVALID);
+            s.setDepthbuffer(RecordingBackend::TARGET_INVALID);
             s.mesh(2, w.a[0]); s.mesh(3, w.a[1]);
             s.setDepthbuffer(kDepth);
             s.mesh(4, w.a[0]); s.mesh(5, w.a[1]);
@@ -1004,8 +1004,8 @@ namespace {
             s.beginPassWithDepth();
             s.mesh(0, never); s.mesh(1, never);
             const Played p = play(w, s);
-            check(p.problem.empty() && p.device.calls.empty() && p.reports.reported == 0,
-                "neplatny handle: INVALID nevyvola zadne volani zarizeni ani hlaseni");
+            check(p.problem.empty() && p.backend.calls.empty() && p.reports.reported == 0,
+                "neplatny handle: INVALID nevyvola zadne volani backendu ani hlaseni");
         }
 
         // handle, ktery neni INVALID a nicemu nepatri, je chyba hry: v Debug
@@ -1016,8 +1016,8 @@ namespace {
             s.beginPassWithDepth();
             s.mesh(0, wrongGen);
             const Played p = play(w, s);
-            check(p.problem.empty() && p.device.calls.empty(),
-                "neplatny handle: cizi generace nevyvola zadne volani zarizeni");
+            check(p.problem.empty() && p.backend.calls.empty(),
+                "neplatny handle: cizi generace nevyvola zadne volani backendu");
             check(p.reports.reported == (1u << static_cast<uint32_t>(Render::SubmitMisuse::UnknownMesh)),
                 "neplatny handle: cizi generace se nahlasi jako chyba hry (a nic jineho)");
         }
@@ -1027,7 +1027,7 @@ namespace {
             s.beginPassWithDepth();
             s.mesh(0, wrongMaterial);
             const Played p = play(w, s);
-            check(p.problem.empty() && p.device.calls.empty()
+            check(p.problem.empty() && p.backend.calls.empty()
                   && p.reports.reported == (1u << static_cast<uint32_t>(Render::SubmitMisuse::UnknownMaterial)),
                 "neplatny handle: cizi material se nekresli a nahlasi se svym druhem");
         }
@@ -1043,7 +1043,7 @@ namespace {
         }
         {
             // Set* s neznamym targetem: nenavaze se, kresleni az do dalsiho
-            // Set* jde do nicim (zarizeni vidi TARGET_INVALID), pak normalne
+            // Set* jde do nicim (backend vidi TARGET_INVALID), pak normalne
             const TargetHandle unknown{ 40, 0 };
             Script s(w);
             s.beginPassWithDepth();
@@ -1053,12 +1053,12 @@ namespace {
             s.list.setFramebuffer(kFb);
             s.list.clear(Color(4, 5, 6));
             Played p = play(w, s);
-            const bool unbound = p.device.calls.size() == 2
-                && p.device.calls[0].state.framebuffer == FakeDevice::TARGET_INVALID
-                && p.device.calls[0].state.depthbuffer == FakeDevice::TARGET_INVALID
-                && p.device.calls[1].state.framebuffer == kFb;
-            check(unbound && !p.device.unknownTargetUsed,
-                "neznamy target: nenavaze se (zarizeni vidi TARGET_INVALID) a dalsi Set* plati normalne");
+            const bool unbound = p.backend.calls.size() == 2
+                && p.backend.calls[0].state.framebuffer == RecordingBackend::TARGET_INVALID
+                && p.backend.calls[0].state.depthbuffer == RecordingBackend::TARGET_INVALID
+                && p.backend.calls[1].state.framebuffer == kFb;
+            check(unbound && !p.backend.unknownTargetUsed,
+                "neznamy target: nenavaze se (backend vidi TARGET_INVALID) a dalsi Set* plati normalne");
             check(p.reports.wasReported(Render::SubmitMisuse::UnknownFramebuffer)
                   && p.reports.wasReported(Render::SubmitMisuse::UnknownDepthbuffer),
                 "neznamy target: framebuffer i depth buffer se nahlasi");
@@ -1072,9 +1072,9 @@ namespace {
             s.list.setDepthbuffer(kFb);
             s.list.clear(Color(1, 2, 3));
             const Played p = play(w, s);
-            check(p.device.calls.size() == 1
-                && p.device.calls[0].state.framebuffer == FakeDevice::TARGET_INVALID
-                && p.device.calls[0].state.depthbuffer == FakeDevice::TARGET_INVALID,
+            check(p.backend.calls.size() == 1
+                && p.backend.calls[0].state.framebuffer == RecordingBackend::TARGET_INVALID
+                && p.backend.calls[0].state.depthbuffer == RecordingBackend::TARGET_INVALID,
                 "target druheho druhu: nenavaze se jako framebuffer ani jako depth buffer");
             check(p.reports.reported == ((1u << static_cast<uint32_t>(Render::SubmitMisuse::DepthAsFramebuffer))
                                        | (1u << static_cast<uint32_t>(Render::SubmitMisuse::ColorAsDepthbuffer))),
@@ -1092,7 +1092,7 @@ namespace {
             s.beginPassWithDepth();
             s.list.copyColor(TextureHandle{ 40, 0 });
             const Played p = play(w, s);
-            check(p.device.calls.empty()
+            check(p.backend.calls.empty()
                   && p.reports.reported == (1u << static_cast<uint32_t>(Render::SubmitMisuse::UnknownCaptureTexture)),
                 "zachyceni do nezname textury: nic se nekopiruje a nahlasi se jako chyba hry");
         }
@@ -1104,12 +1104,12 @@ namespace {
             s.beginPassWithDepth();
             s.mesh(0, wrongGen); s.mesh(1, wrongGen);
             Render::SubmitState reports;
-            FakeDevice device;
-            setupImages(w, device);
+            RecordingBackend backend;
+            setupImages(w, backend);
             MeshDrawItem arena[Script::kCapacity];
             for (int frame = 0; frame < 3; ++frame) {
                 Render::DrawingState drawingState;
-                Render::submitDrawList(device, drawingState, s.list.begin(), s.list.end(), w.res, arena, std::size(arena), reports);
+                Render::submitDrawList(backend, drawingState, s.list.begin(), s.list.end(), w.res, arena, std::size(arena), reports);
             }
             check(takeErrors("DrawMesh s meshem") == 1,
                 "neplatny handle: hlaseni nese druh chyby a za tri snimky prijde jedno");
@@ -1141,7 +1141,7 @@ namespace {
         s.setViewport(Viewport{ 8, 16, 320, 200 }); s.mesh(3, w.b[0]);
         s.setFramebuffer(kOtherFb);                s.mesh(4, w.a[1]);
         s.setDebugTint(true);                      s.mesh(5, w.aTex[1]);
-        s.setDepthbuffer(FakeDevice::TARGET_INVALID); s.mesh(6, w.b[1]);
+        s.setDepthbuffer(RecordingBackend::TARGET_INVALID); s.mesh(6, w.b[1]);
         s.setLight(-0.4f, 0.6f, 0.7f);             s.mesh(8, w.a[0]);
         s.clear(Color(200, 100, 50));              s.axis(7);
 
@@ -1151,12 +1151,12 @@ namespace {
 
         // nezavisle na Scriptu: projekce * view, ne naopak
         bool vpOk = false;
-        for (const Call& c : p.device.calls)
+        for (const Call& c : p.backend.calls)
             if (c.type == Call::Type::Mesh) { vpOk = sameMtx(c.state.viewProjection, projection * view); break; }
         check(vpOk, "stav: prvni draw vidi matici projection * view");
 
         bool clearOk = false;
-        for (const Call& c : p.device.calls)
+        for (const Call& c : p.backend.calls)
             if (c.type == Call::Type::Clear) { clearOk = sameColor(c.state.clearColor, Color(10, 20, 30)); break; }
         check(clearOk, "stav: Clear maze barvou ze sveho commandu");
     }
@@ -1185,18 +1185,18 @@ namespace {
     }
 
     // pocet volani daneho druhu a index prvniho z nich
-    size_t countCalls(const FakeDevice& device, Call::Type type)
+    size_t countCalls(const RecordingBackend& backend, Call::Type type)
     {
         size_t n = 0;
-        for (const Call& c : device.calls) if (c.type == type) ++n;
+        for (const Call& c : backend.calls) if (c.type == type) ++n;
         return n;
     }
 
-    size_t firstCall(const FakeDevice& device, Call::Type type)
+    size_t firstCall(const RecordingBackend& backend, Call::Type type)
     {
-        for (size_t i = 0; i < device.calls.size(); ++i)
-            if (device.calls[i].type == type) return i;
-        return device.calls.size();
+        for (size_t i = 0; i < backend.calls.size(); ++i)
+            if (backend.calls[i].type == type) return i;
+        return backend.calls.size();
     }
 
     void testCapture()
@@ -1217,16 +1217,16 @@ namespace {
             check(sizesAre(p, { 2, 1 }), "zachyceni: davka zachyceni neprekroci " + sizesText(p));
 
             // nezavisle na Scriptu: kdo, odkud, kam a kdy
-            const size_t color = firstCall(p.device, Call::Type::CopyColor);
-            const size_t depth = firstCall(p.device, Call::Type::CopyDepthGray);
-            const bool found = color < p.device.calls.size() && depth < p.device.calls.size();
-            check(found && p.device.calls.size() == 4 && color == 1 && depth == 3,
+            const size_t color = firstCall(p.backend, Call::Type::CopyColor);
+            const size_t depth = firstCall(p.backend, Call::Type::CopyDepthGray);
+            const bool found = color < p.backend.calls.size() && depth < p.backend.calls.size();
+            check(found && p.backend.calls.size() == 4 && color == 1 && depth == 3,
                 "zachyceni: barva prijde po prvnich dvou drawech a pred tretim, hloubka az po nem");
-            check(found && p.device.calls[color].source == kFb && p.device.calls[color].destination == kImageSame,
+            check(found && p.backend.calls[color].source == kFb && p.backend.calls[color].destination == kImageSame,
                 "zachyceni barvy: z nastaveneho framebufferu do obrazu textury");
-            check(found && p.device.calls[depth].source == kDepth && p.device.calls[depth].destination == kImageSame,
+            check(found && p.backend.calls[depth].source == kDepth && p.backend.calls[depth].destination == kImageSame,
                 "zachyceni hloubky: z nastaveneho depth bufferu do obrazu textury");
-            check(countCalls(p.device, Call::Type::Resize) == 0,
+            check(countCalls(p.backend, Call::Type::Resize) == 0,
                 "zachyceni: obraz stejneho rozmeru jako zdroj se nemeni");
         }
         {
@@ -1240,7 +1240,7 @@ namespace {
             checkPlayed(p, "zachyceni: zdrojem je framebuffer nastaveny pred commandem");
 
             std::vector<TargetHandle> sources;
-            for (const Call& c : p.device.calls) if (c.type == Call::Type::CopyColor) sources.push_back(c.source);
+            for (const Call& c : p.backend.calls) if (c.type == Call::Type::CopyColor) sources.push_back(c.source);
             check(sources.size() == 2 && sources[0] == kFb && sources[1] == kOtherFb,
                 "zachyceni: prvni kopie je z prvniho framebufferu, druha z druheho");
         }
@@ -1253,12 +1253,12 @@ namespace {
             const Played p = play(w, s);
             checkPlayed(p, "zachyceni (rozmer): obraz textury se pred kopii zmeni na rozmer zdroje");
 
-            const size_t resize = firstCall(p.device, Call::Type::Resize);
-            const bool one = countCalls(p.device, Call::Type::Resize) == 1 && resize == 0;
-            check(one && p.device.calls[0].destination == kImageSmall
-                && p.device.calls[0].width == 640 && p.device.calls[0].height == 480,
+            const size_t resize = firstCall(p.backend, Call::Type::Resize);
+            const bool one = countCalls(p.backend, Call::Type::Resize) == 1 && resize == 0;
+            check(one && p.backend.calls[0].destination == kImageSmall
+                && p.backend.calls[0].width == 640 && p.backend.calls[0].height == 480,
                 "zachyceni (rozmer): meni se obraz textury, a to na rozmer framebufferu 640x480");
-            check(one && countCalls(p.device, Call::Type::CopyColor) == 2,
+            check(one && countCalls(p.backend, Call::Type::CopyColor) == 2,
                 "zachyceni (rozmer): druhe zachyceni uz rozmer nemeni a kopiruje take");
         }
         {
@@ -1269,8 +1269,8 @@ namespace {
             s.copyDepthGray(w.texSmall);
             const Played p = play(w, s);
             checkPlayed(p, "zachyceni hloubky (rozmer): obraz textury dostane rozmer depth bufferu");
-            check(!p.device.calls.empty() && p.device.calls[0].type == Call::Type::Resize
-                && p.device.calls[0].width == 640 && p.device.calls[0].height == 480,
+            check(!p.backend.calls.empty() && p.backend.calls[0].type == Call::Type::Resize
+                && p.backend.calls[0].width == 640 && p.backend.calls[0].height == 480,
                 "zachyceni hloubky (rozmer): 640x480 podle depth bufferu, ne 320x480 podle framebufferu");
         }
         {
@@ -1279,24 +1279,24 @@ namespace {
             s.copyColor(w.texSame);
             s.copyDepthGray(w.texSame);
             const Played p = play(w, s);
-            check(p.problem.empty() && p.device.calls.empty(),
+            check(p.problem.empty() && p.backend.calls.empty(),
                 "zachyceni: bez nastaveneho zdroje se nic nekopiruje ani nemeni");
         }
         {
-            // neni kam: textura bez obrazu v zarizeni, neplatny handle
+            // neni kam: textura bez obrazu v backendu, neplatny handle
             Script s(w);
             s.beginPassWithDepth();
             s.copyColor(w.texNoImage);
             s.copyDepthGray(w.texNoImage);
             s.copyColor(Assets::TEXTURE_HANDLE_INVALID);
             const Played p = play(w, s);
-            check(p.problem.empty() && p.device.calls.empty(),
-                "zachyceni: do textury, kterou zarizeni nezna, se nic nekopiruje ani nemeni");
+            check(p.problem.empty() && p.backend.calls.empty(),
+                "zachyceni: do textury, kterou backend nezna, se nic nekopiruje ani nemeni");
             check(p.reports.reported == 0,
-                "zachyceni: textura bez obrazu v zarizeni a INVALID nejsou chyba hry (bez hlaseni)");
+                "zachyceni: textura bez obrazu v backendu a INVALID nejsou chyba hry (bez hlaseni)");
         }
         {
-            // staticka textura: zarizeni pro ni obraz ma (a jineho rozmeru nez
+            // staticka textura: backend pro ni obraz ma (a jineho rozmeru nez
             // zdroj), presto se do ni nezachytava a jeji obraz se nemeni
             Script s(w);
             s.beginPassWithDepth();
@@ -1304,7 +1304,7 @@ namespace {
             s.copyDepthGray(w.texStatic);
             Core::ScopedContractAssertsOff releaseBehaviour;   // chyba hry: v Debug assert
             const Played p = play(w, s);
-            check(p.problem.empty() && p.device.calls.empty(),
+            check(p.problem.empty() && p.backend.calls.empty(),
                 "zachyceni: do staticke textury se nic nekopiruje a jeji obraz se nemeni");
             check(p.reports.reported == (1u << static_cast<uint32_t>(Render::SubmitMisuse::StaticCaptureTexture)),
                 "zachyceni: do staticke textury se nahlasi jako chyba hry");
@@ -1316,7 +1316,7 @@ namespace {
             s.copyColor(w.texSame);
             Core::ScopedContractAssertsOff releaseBehaviour;   // chyba hry: v Debug assert
             const Played p = play(w, s);
-            check(p.problem.empty() && p.device.calls.empty(),
+            check(p.problem.empty() && p.backend.calls.empty(),
                 "zachyceni: obraz textury se sam do sebe nekopiruje");
             check(p.reports.reported == (1u << static_cast<uint32_t>(Render::SubmitMisuse::CaptureIntoItself)),
                 "zachyceni: do sebe sama se nahlasi jako chyba hry");
@@ -1329,8 +1329,8 @@ namespace {
             s.copyColor(w.texSmall);
             const Played p = play(w, s);
             checkPlayed(p, "zachyceni: kdyz zmena rozmeru selze, nekopiruje se");
-            check(countCalls(p.device, Call::Type::CopyColor) == 0 && countCalls(p.device, Call::Type::Resize) == 1,
-                "zachyceni: ... zarizeni dostalo jen pokus o zmenu rozmeru");
+            check(countCalls(p.backend, Call::Type::CopyColor) == 0 && countCalls(p.backend, Call::Type::Resize) == 1,
+                "zachyceni: ... backend dostal jen pokus o zmenu rozmeru");
         }
         {
             // Chyba-20: nepovedena zmena rozmeru se pri tomze rozmeru zdroje
@@ -1340,31 +1340,31 @@ namespace {
             s.beginPassWithDepth();
             s.copyColor(w.texSmall);                  // zdroj kFb 640x480, obraz 640x16
 
-            FakeDevice device;
-            setupImages(w, device);
+            RecordingBackend backend;
+            setupImages(w, backend);
             Render::SubmitState state;
             MeshDrawItem arena[Script::kCapacity];
             auto frame = [&]() {
                 Render::DrawingState drawingState;
-                Render::submitDrawList(device, drawingState, s.list.begin(), s.list.end(), w.res, arena, std::size(arena), state);
+                Render::submitDrawList(backend, drawingState, s.list.begin(), s.list.end(), w.res, arena, std::size(arena), state);
             };
 
-            device.resizeFails = true;
+            backend.resizeFails = true;
             frame(); frame(); frame();
-            check(countCalls(device, Call::Type::Resize) == 1 && countCalls(device, Call::Type::CopyColor) == 0,
+            check(countCalls(backend, Call::Type::Resize) == 1 && countCalls(backend, Call::Type::CopyColor) == 0,
                 "zachyceni: nepovedena zmena rozmeru se ve dalsich snimcich se stejnym zdrojem nezkousi");
 
-            device.addTarget(kFb, 320, 240);         // okno zmenilo velikost
+            backend.addTarget(kFb, 320, 240);         // okno zmenilo velikost
             frame();
-            check(countCalls(device, Call::Type::Resize) == 2 && device.calls.back().width == 320,
+            check(countCalls(backend, Call::Type::Resize) == 2 && backend.calls.back().width == 320,
                 "zachyceni: po zmene rozmeru zdroje se zkusi znovu");
 
-            device.resizeFails = false;
-            device.addTarget(kFb, 640, 480);
+            backend.resizeFails = false;
+            backend.addTarget(kFb, 640, 480);
             frame();                                 // 3. pokus se povede: zaznam o selhani se zapomene
-            device.addTarget(kFb, 320, 240);         // zpet na rozmer, pri kterem uz jednou selhal
+            backend.addTarget(kFb, 320, 240);         // zpet na rozmer, pri kterem uz jednou selhal
             frame();                                 // 4. pokus: zapomenuty zaznam nesmi blokovat
-            check(countCalls(device, Call::Type::Resize) == 4 && countCalls(device, Call::Type::CopyColor) == 2,
+            check(countCalls(backend, Call::Type::Resize) == 4 && countCalls(backend, Call::Type::CopyColor) == 2,
                 "zachyceni: po uspechu se nepovedeny pokus zapomene");
         }
         {
@@ -1375,22 +1375,22 @@ namespace {
             s.copyColor(w.texSame);
             s.copyColor(w.texSmall);
 
-            FakeDevice device;
-            setupImages(w, device);
-            device.addTarget(kImageSame, 10, 10);    // obe textury se lisi od zdroje kFb
+            RecordingBackend backend;
+            setupImages(w, backend);
+            backend.addTarget(kImageSame, 10, 10);    // obe textury se lisi od zdroje kFb
             Render::SubmitState state;
             MeshDrawItem arena[Script::kCapacity];
             auto frame = [&]() {
                 Render::DrawingState drawingState;
-                Render::submitDrawList(device, drawingState, s.list.begin(), s.list.end(), w.res, arena, std::size(arena), state);
+                Render::submitDrawList(backend, drawingState, s.list.begin(), s.list.end(), w.res, arena, std::size(arena), state);
             };
 
-            device.resizeFails = true;
+            backend.resizeFails = true;
             frame();
-            check(countCalls(device, Call::Type::Resize) == 2,
+            check(countCalls(backend, Call::Type::Resize) == 2,
                 "zachyceni: selhani jedne textury neblokuje pokus druhe se stejnym zdrojem");
             frame(); frame();
-            check(countCalls(device, Call::Type::Resize) == 2,
+            check(countCalls(backend, Call::Type::Resize) == 2,
                 "zachyceni: dve selhavajici textury si pamatuji kazda svuj nepovedeny pokus");
         }
         {
@@ -1410,7 +1410,7 @@ namespace {
         }
     }
 
-    // Nahodne scenare: cokoli se da poskladat z commandu, musi zarizeni dostat
+    // Nahodne scenare: cokoli se da poskladat z commandu, musi backend dostat
     // spravne - a plnene instance tehoz meshe, ktere nic nedeli, slouceny.
     struct Lcg {
         uint32_t state;
@@ -1418,14 +1418,14 @@ namespace {
     };
 
     // dve po sobe jdouci volani, ktera mela byt jednou davkou
-    int missedMerges(const std::vector<Event>& events, const FakeDevice& device)
+    int missedMerges(const std::vector<Event>& events, const RecordingBackend& backend)
     {
         int missed = 0;
         size_t e = 0;
         const Call* prev = nullptr;
         size_t prevLast = 0;
 
-        for (const Call& call : device.calls)
+        for (const Call& call : backend.calls)
         {
             const size_t n = (call.type == Call::Type::Mesh) ? call.items.size() : 1;
             if (e + n > events.size()) return -1;
@@ -1434,7 +1434,7 @@ namespace {
                 && !call.wired && !prev->wired
                 && call.mesh == prev->mesh
                 && events[prevLast].material == events[e].material
-                && !(call.state.depthbuffer == FakeDevice::TARGET_INVALID)
+                && !(call.state.depthbuffer == RecordingBackend::TARGET_INVALID)
                 && events[prevLast].segment == events[e].segment)
             {
                 ++missed;
@@ -1495,7 +1495,7 @@ namespace {
                     else s.copyDepthGray(captureInto[rng.next(4)]);
                 }
                 else if (roll < 98) s.setFramebuffer(rng.next(2) ? kFb : kOtherFb);
-                else s.setDepthbuffer(rng.next(3) ? kDepth : FakeDevice::TARGET_INVALID);
+                else s.setDepthbuffer(rng.next(3) ? kDepth : RecordingBackend::TARGET_INVALID);
             }
 
             const Played p = play(w, s);
@@ -1505,13 +1505,13 @@ namespace {
                 if (firstProblem.empty()) firstProblem = "seed " + std::to_string(seed) + ": " + p.problem;
             }
             else {
-                const int m = missedMerges(s.events, p.device);
+                const int m = missedMerges(s.events, p.backend);
                 if (m != 0) ++missed;
             }
             for (const size_t n : p.meshCalls) if (n > 1) ++batches;
         }
 
-        check(wrong == 0, "nahodne scenare (300): zarizeni dostalo vzdy presne to, co seznam predepsal"
+        check(wrong == 0, "nahodne scenare (300): backend dostal vzdy presne to, co seznam predepsal"
             + (firstProblem.empty() ? std::string() : " (" + firstProblem + ")"));
         check(missed == 0, "nahodne scenare: zadne dva sousedni drawy tehoz meshe nezustaly zbytecne zvlast (scenaru: "
             + std::to_string(missed) + ")");
@@ -1547,16 +1547,16 @@ namespace GLibppTests {
         // projekce a pohled jednotkove: viditelne je -1 <= x, y, z <= 1
         struct Drawn { size_t calls = 0; size_t items = 0; };
         auto play = [&](const Render::DrawList& l, const Mtx4& projection = Mtx4::Identity()) {
-            FakeDevice device;
+            RecordingBackend backend;
             Render::DrawingState drawingState;
             drawingState.setProjection(projection);
             drawingState.depthbufferHandle = kDepth;
-            device.addTarget(kDepth, 640, 480);
+            backend.addTarget(kDepth, 640, 480);
             MeshDrawItem arena[8];
             Render::SubmitState reports;
-            Render::submitDrawList(device, drawingState, l.begin(), l.end(), res, arena, std::size(arena), reports);
+            Render::submitDrawList(backend, drawingState, l.begin(), l.end(), res, arena, std::size(arena), reports);
             Drawn d;
-            for (const Call& c : device.calls) if (c.type == Call::Type::Mesh) { ++d.calls; d.items += c.items.size(); }
+            for (const Call& c : backend.calls) if (c.type == Call::Type::Mesh) { ++d.calls; d.items += c.items.size(); }
             return d;
         };
         auto one = [&](const MeshInstance& inst, const Mtx4& world, const Mtx4& projection = Mtx4::Identity()) {
@@ -1614,7 +1614,7 @@ namespace GLibppTests {
         Render::DrawList allOut(8);
         allOut.drawMesh(Mtx4::Translation(9.0f, 0.0f, 0.0f), atOrigin);
         allOut.drawMesh(Mtx4::Translation(-9.0f, 0.0f, 0.0f), atOrigin);
-        check(play(allOut).calls == 0, "odrezani: davka cela mimo pohled zarizeni nic neposle");
+        check(play(allOut).calls == 0, "odrezani: davka cela mimo pohled backendu nic neposle");
 
         // obalka meshe
         const Geometry::MeshBounds& b = res.meshBounds(quad);
@@ -1632,7 +1632,7 @@ namespace GLibppTests {
     }
 
     // Streamovane misto (Streaming-12): material s mistem bez obsahu v
-    // zarizeni kresli jeho nahradni texturou, misto s obsahem samo sebe.
+    // backendu kresli jeho nahradni texturou, misto s obsahem samo sebe.
     void testStreamedFallback()
     {
         using GLibppTests::check;
@@ -1654,13 +1654,13 @@ namespace GLibppTests {
         list.drawMesh(Mtx4::Identity(), inst);
 
         auto boundTexture = [&](bool resident) {
-            FakeDevice device;
-            if (resident) device.resident.push_back(slot);
+            RecordingBackend backend;
+            if (resident) backend.resident.push_back(slot);
             Render::DrawingState drawingState;
             MeshDrawItem arena[8];
             Render::SubmitState reports;
-            Render::submitDrawList(device, drawingState, list.begin(), list.end(), res, arena, std::size(arena), reports);
-            for (const Call& c : device.calls) if (c.type == Call::Type::Mesh) return c.state.texture;
+            Render::submitDrawList(backend, drawingState, list.begin(), list.end(), res, arena, std::size(arena), reports);
+            for (const Call& c : backend.calls) if (c.type == Call::Type::Mesh) return c.state.texture;
             return Assets::TEXTURE_HANDLE_INVALID;
         };
         check(boundTexture(false) == base, "streamovane misto bez obsahu: kresli se jeho nahradni textura");
@@ -1673,13 +1673,13 @@ namespace GLibppTests {
             Render::DrawList l(8);
             l.setDebugTint(debugTint);
             l.drawMesh(Mtx4::Identity(), inst);
-            FakeDevice device;
-            if (resident) device.resident.push_back(slot);
+            RecordingBackend backend;
+            if (resident) backend.resident.push_back(slot);
             Render::DrawingState drawingState;
             MeshDrawItem arena[8];
             Render::SubmitState reports;
-            Render::submitDrawList(device, drawingState, l.begin(), l.end(), res, arena, std::size(arena), reports);
-            for (const Call& c : device.calls) if (c.type == Call::Type::Mesh) return c.state.textureTint;
+            Render::submitDrawList(backend, drawingState, l.begin(), l.end(), res, arena, std::size(arena), reports);
+            for (const Call& c : backend.calls) if (c.type == Call::Type::Mesh) return c.state.textureTint;
             return 0u;
         };
         check(drawnTint(false, true) == 0xFF0000FFu, "ladici odstin: misto bez obsahu ma odstin nahradni textury (co se kresli)");
@@ -1691,12 +1691,12 @@ namespace GLibppTests {
             Render::DrawList l(8);
             if (set) l.setLight(Vec4(0.0f, 1.0f, 0.0f, 0.0f), ambient);
             l.drawMesh(Mtx4::Identity(), inst);
-            FakeDevice device;
+            RecordingBackend backend;
             Render::DrawingState drawingState;
             MeshDrawItem arena[8];
             Render::SubmitState reports;
-            Render::submitDrawList(device, drawingState, l.begin(), l.end(), res, arena, std::size(arena), reports);
-            for (const Call& c : device.calls) if (c.type == Call::Type::Mesh) return c.state.ambient;
+            Render::submitDrawList(backend, drawingState, l.begin(), l.end(), res, arena, std::size(arena), reports);
+            for (const Call& c : backend.calls) if (c.type == Call::Type::Mesh) return c.state.ambient;
             return -1.0f;
         };
         check(drawnAmbient(false, 0.0f) == Render::kDefaultAmbient, "ambient: bez SetLight vychozi");
@@ -1708,13 +1708,13 @@ namespace GLibppTests {
         Render::DrawList chain(8);
         chain.drawMesh(Mtx4::Identity(), withTexture(better));
         auto boundChain = [&](std::initializer_list<TextureHandle> resident) {
-            FakeDevice device;
-            device.resident.assign(resident.begin(), resident.end());
+            RecordingBackend backend;
+            backend.resident.assign(resident.begin(), resident.end());
             Render::DrawingState drawingState;
             MeshDrawItem arena[8];
             Render::SubmitState reports;
-            Render::submitDrawList(device, drawingState, chain.begin(), chain.end(), res, arena, std::size(arena), reports);
-            for (const Call& c : device.calls) if (c.type == Call::Type::Mesh) return c.state.texture;
+            Render::submitDrawList(backend, drawingState, chain.begin(), chain.end(), res, arena, std::size(arena), reports);
+            for (const Call& c : backend.calls) if (c.type == Call::Type::Mesh) return c.state.texture;
             return Assets::TEXTURE_HANDLE_INVALID;
         };
         check(boundChain({}) == base, "retez kvalit: nic nenahrano - kresli se bezna textura na konci retezu");

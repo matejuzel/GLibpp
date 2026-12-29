@@ -25,25 +25,25 @@ namespace GLibpp::Render {
     // Streamovani textur (backlog Streaming-12, Streaming-13): obsah mist,
     // ktera hra zaregistrovala v setup (ResourceManager::textureRegisterStreamed),
     // se za behu nahrava a uvolnuje. Dve tridy: TextureStreaming je strana
-    // logiky (nezavisla na zarizeni - hra ji dostava v LogicStep), a
-    // TextureStreamer<Device> (nize) pracovni a render vlakno. Cesta vede pres
+    // logiky (nezavisla na backendu - hra ji dostava v LogicStep), a
+    // TextureStreamer<Backend> (nize) pracovni a render vlakno. Cesta vede pres
     // tri vlakna jednim smerem:
     //
     //   vlakno logiky   beginStep, load, release   (hra, Host::LogicStep::textures)
     //        |  fronta pozadavku
     //   pracovni vlakno TextureStreamer::workOne   (cteni a dekodovani souboru,
     //        |  fronta vysledku                     filtracni urovne, nahrani do
-    //        |                                      zarizeni nahravacem - TextureUpload.h)
-    //   render vlakno   TextureStreamer::applyResults(device)
+    //        |                                      backendu - TextureUpload.h)
+    //   render vlakno   TextureStreamer::applyResults(backend)
     //        |  fronta selhani                     (zapojeni nahraneho / uvolneni
     //        |                                      mezi snimky, bez cekani)
     //   vlakno logiky   beginStep                  (selhani -> misto znovu nacitatelne)
     //
     // Ctvrta fronta vede zpet: render vlakno posila zpracovane vysledky (cesta,
-    // zbytky nahrani, obsah vyndany ze zarizeni) pracovnimu vlaknu, ktere je
+    // zbytky nahrani, obsah vyndany z backendu) pracovnimu vlaknu, ktere je
     // uvolni - render strana tak na halde nic nealokuje ani neuvolnuje (Chyba-23).
     //
-    // Pozadavky tehoz mista dorazi do zarizeni v poradi, v jakem je hra
+    // Pozadavky tehoz mista dorazi do backendu v poradi, v jakem je hra
     // rekla. Zadne vlakno na jine neceka - logika ani vykreslovani nikdy
     // (plna fronta = "zkus pristi krok"), pracovni vlakno jen samo na sebe
     // (spi, kdyz neni prace).
@@ -54,7 +54,7 @@ namespace GLibpp::Render {
     // - na pripravenost se hra nepta. Kolik mist ma obsah naraz (pamet),
     // urcuje hra tim, co nacita.
     //
-    // Chyby: soubor, ktery nejde nacist, nebo zarizeni, ktere texturu
+    // Chyby: soubor, ktery nejde nacist, nebo backend, ktery texturu
     // nenahraje, je chyba prostredi za behu - nahlasi se (Core::Log), misto
     // zustane BEZ obsahu (kresli se nahradni, i kdyz predtim melo jiny obsah)
     // a logika ho po kRetryDelaySteps krocich znovu prijme k nacteni (dalsi
@@ -66,7 +66,7 @@ namespace GLibpp::Render {
     // dokonci, i kdyz ho hra mezitim zrusila (nacte se a vzapeti uvolni);
     // zastaveni programu pocka na rozdelane nacteni (backlog Streaming-13).
     class TextureStreaming {
-        template <typename Device> friend class TextureStreamer;
+        template <typename Backend> friend class TextureStreamer;
     public:
 
         // nacte soubor do kanonickych dat; selhani = vyjimka (std::exception)
@@ -78,7 +78,7 @@ namespace GLibpp::Render {
         // po selhani se misto nepujde nacist tolik kroku logiky (~2 s pri
         // 60 Hz); kazde dalsi selhani v rade odstup zdvojnasobi, nejvys na
         // kRetryDelaySteps << kRetryMaxDoublings (~1 min) - trvale selhani
-        // (rozbite zarizeni, chybejici soubor) tak nezahlti disk ani hlaseni.
+        // (rozbity backend, chybejici soubor) tak nezahlti disk ani hlaseni.
         // Rada konci, kdyz hra misto pusti (release).
         static constexpr uint32_t kRetryDelaySteps = 120;
         static constexpr uint32_t kRetryMaxDoublings = 5;
@@ -161,7 +161,7 @@ namespace GLibpp::Render {
         }
 
         // ma misto podle posledniho load / release obsah mit? (pohled logiky -
-        // neznamena, ze uz je v zarizeni; po hlaseni o selhani false)
+        // neznamena, ze uz je v backendu; po hlaseni o selhani false)
         bool isLoadRequested(Assets::TextureHandle slot) const
         {
             return slot.index < wantedSlots.size() && wantedSlots[slot.index].loaded;
@@ -233,15 +233,15 @@ namespace GLibpp::Render {
         std::counting_semaphore<> workAvailable{ 0 };
     };
 
-    // Pracovni a render vlakno streamovani pro dane zarizeni. Vlastni ho
-    // hostitel; TextureStreaming i zarizeni (render vlakno) musi byt k
+    // Pracovni a render vlakno streamovani pro dany backend. Vlastni ho
+    // hostitel; TextureStreaming i backend (render vlakno) musi byt k
     // dispozici po celou dobu volani. workOne vola jedine pracovni vlakno,
     // applyResults jedine render vlakno. Nahravac vznika pri prvnim nahrani
     // na pracovnim vlakne a zanika s timto objektem - na vlakne hostitele,
     // az pracovni vlakno skoncilo (kontrakt TextureUpload.h).
-    template <typename Device>
+    template <typename Backend>
     class TextureStreamer {
-        using Uploader = typename TextureUploaderOf<Device>::type;
+        using Uploader = typename TextureUploaderOf<Backend>::type;
         using Staged = decltype(std::declval<Uploader&>().stage(std::declval<PreparedTexture&&>()));
 
     public:
@@ -258,14 +258,14 @@ namespace GLibpp::Render {
         // ---- pracovni vlakno ----
 
         // Zpracuje jeden pozadavek: nacte a pripravi texturu, nahraje ji
-        // nahravacem zarizeni (nebo preda pusteni) a vysledek posle render
+        // nahravacem backendu (nebo preda pusteni) a vysledek posle render
         // vlaknu. Nejdriv uvolni vysledky, ktere render vlakno vratilo (i
         // kdyz pak neni co delat). false = nebylo co delat nebo je fronta
         // vysledku plna (vysledek se drzi a posle pristim volanim). Nikdy nevyhodi.
         bool workOne() noexcept
         {
             // vysledky, ktere render vlakno zpracovalo: uvolni se tady, ne tam
-            // (retezce, zbytky textury, obsah vyndany ze zarizeni - Chyba-23)
+            // (retezce, zbytky textury, obsah vyndany z backendu - Chyba-23)
             {
                 Result done;
                 while (retired.tryPop(done)) done = Result{};
@@ -314,17 +314,17 @@ namespace GLibpp::Render {
 
         // ---- render vlakno ----
 
-        // Provede hotove vysledky v zarizeni v poradi, v jakem prisly: zapoji
+        // Provede hotove vysledky v backendu v poradi, v jakem prisly: zapoji
         // nejvys `maxUploads` nahranych textur (rozpocet snimku), pusteni a
         // selhani se do rozpoctu nepocitaji. Textura, jejiz nahrani jeste
         // bezi (status Pending), zastavi zpracovani do pristiho volani - na nic
         // se neceka. Selhani (nenacteny soubor, nepovedene nahrani nebo
         // zapojeni) misto vyprazdni a ohlasi logice. Vola se JEN mezi snimky
-        // (na zacatku iterace smycky) - kontrakt RenderDevice::textureStream /
-        // textureAttach. Zpracovane vysledky i obsah, ktery zarizeni z mist
-        // vyndalo, posle zpet pracovnimu vlaknu (a vzbudi ho) - samo na halde
+        // (na zacatku iterace smycky) - kontrakt GuardedBackend::textureStream /
+        // textureAttach. Zpracovane vysledky i obsah, ktery backend z mist
+        // vyndal, posle zpet pracovnimu vlaknu (a vzbudi ho) - samo na halde
         // nic nealokuje ani neuvolni (Chyba-23). Vrati pocet zapojenych.
-        uint32_t applyResults(Device& device, uint32_t maxUploads) noexcept
+        uint32_t applyResults(Backend& backend, uint32_t maxUploads) noexcept
         {
             uint32_t uploads = 0;
             while (uploads < maxUploads) {
@@ -337,35 +337,35 @@ namespace GLibpp::Render {
                     const StagedStatus status = r.staged.status();
                     if (status == StagedStatus::Pending) break;   // nahrava se, pristi snimek
                     if (status == StagedStatus::Failed) {
-                        Core::Log::warning("streaming textur: %s se nenahral do zarizeni (%s) - kresli se nahradni textura, zkusi se znovu",
+                        Core::Log::warning("streaming textur: %s se nenahral do backendu (%s) - kresli se nahradni textura, zkusi se znovu",
                                            r.path.c_str(), r.staged.error());
-                        reportFailure(device, r);
+                        reportFailure(backend, r);
                     }
                     else {
                         // zapojeni stoji render vlakno - hlaseni uvadi dobu
                         const auto t0 = std::chrono::steady_clock::now();
-                        const bool ok = attachStaged(device, r.slot, std::move(r.staged), &r.retiredContent);
+                        const bool ok = attachStaged(backend, r.slot, std::move(r.staged), &r.retiredContent);
                         const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
                         if (ok) {
                             ++uploads;
                             Core::Log::debug("streaming textur: zapojeno %s (misto %u) za %.1f ms", r.path.c_str(), unsigned(r.slot.index), ms);
                         }
                         else {
-                            // zarizeni selhani nahlasilo samo (RenderDevice)
-                            reportFailure(device, r);
+                            // backend selhani nahlasil sam (GuardedBackend)
+                            reportFailure(backend, r);
                         }
                     }
                 }
                 else if (r.kind == Result::Kind::Released) {
                     const auto t0 = std::chrono::steady_clock::now();
-                    device.textureEvict(r.slot, &r.retiredContent);
+                    backend.textureEvict(r.slot, &r.retiredContent);
                     const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
                     Core::Log::debug("streaming textur: uvolneno misto %u za %.1f ms", unsigned(r.slot.index), ms);
                 }
                 else {
                     Core::Log::warning("streaming textur: %s se nenacetl (%s) - kresli se nahradni textura, zkusi se znovu",
                                        r.path.c_str(), r.error.c_str());
-                    reportFailure(device, r);
+                    reportFailure(backend, r);
                 }
                 retire(held);
                 heldValid = false;
@@ -387,7 +387,7 @@ namespace GLibpp::Render {
             std::string path;
             std::string error;
             Staged staged;
-            PreparedTexture retiredContent;   // co zarizeni z mista vyndalo
+            PreparedTexture retiredContent;   // co backend z mista vyndal
         };
 
         // zpracovany vysledek (i co nese) pujde k uvolneni pracovnimu vlaknu;
@@ -407,9 +407,9 @@ namespace GLibpp::Render {
         static constexpr size_t kRetiredCapacity = 2 * TextureStreaming::kQueueCapacity;
 
         // selhani: misto bez obsahu (i kdyby melo stary) a zprava logice
-        void reportFailure(Device& device, Result& r) noexcept
+        void reportFailure(Backend& backend, Result& r) noexcept
         {
-            device.textureEvict(r.slot, &r.retiredContent);
+            backend.textureEvict(r.slot, &r.retiredContent);
             // plna fronta selhani (logika nestiha): misto pak zustane bez
             // obsahu, dokud ho hra nepusti a znovu nenacte - nahlasi se
             if (!streaming.failures.tryPush(TextureStreaming::Failure{ r.slot, r.seq }) && !failureDropReported) {

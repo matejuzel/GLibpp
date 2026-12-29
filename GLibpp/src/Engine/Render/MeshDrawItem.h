@@ -16,7 +16,7 @@ namespace GLibpp::Render {
     // a jeden pocet zadny takovy invariant nemaji. Odpovida to i zdejsimu
     // zvyku (Assets::MeshInstance, LinesParamsCUDA::segs[]).
     //
-    // Vlastni hlavicka (ne RenderDevice.h), aby ji slo pouzit i bez backendu -
+    // Vlastni hlavicka (ne GuardedBackend.h), aby ji slo pouzit i bez backendu -
     // z prehravani draw listu (DrawListSubmit.h) a z jeho testu.
     struct MeshDrawItem {
         Mtx4 transform = Mtx4::Identity();

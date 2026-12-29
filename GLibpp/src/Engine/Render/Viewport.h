@@ -6,7 +6,7 @@ namespace GLibpp::Render {
 
 	// Obdelnik v targetu, do ktereho se kresli, v pixelech: (x, y) je levy
 	// horni roh (pocatek targetu vlevo nahore, y dolu), width a height rozmer.
-	// Zarizeni do nej mapuje NDC: x = -1 na levy okraj, y = +1 na horni.
+	// Backend do nej mapuje NDC: x = -1 na levy okraj, y = +1 na horni.
 	// Hra ho dostava ve FrameInfo (cely framebuffer okna) a muze ho zmenit
 	// commandem SetViewport (DrawList::setViewport). Trojuhelniky NEOREZAVA:
 	// co presahuje projekci, se nakresli i mimo obdelnik az po okraj targetu

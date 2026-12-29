@@ -7,14 +7,14 @@
 //   - je to hlidac ZMENY: kdyz se obraz sceny zmeni, test selze a clovek se
 //     podiva na rozdil. Zachyti i to, na co zadna vypoctena kontrola nemyslela.
 //   - neni to dukaz SPRAVNOSTI. Ulozeny obrazek jen rika "takhle to vypadalo,
-//     kdyz to nekdo schvalil". Proto ma kazda scena v test_device.cpp vedle
+//     kdyz to nekdo schvalil". Proto ma kazda scena v test_backend.cpp vedle
 //     reference i kontroly spocitane z kontraktu (kde ma byt ktera plocha,
 //     jakou ma mit barvu) - teprve ty rikaji, ze obraz je dobre.
 //
 // Reference lezi v GLibppTests/reference/<nazev>.png a jsou soucasti repa.
 // Porovnava se PRESNE (barva kazdeho pixelu, bez alfy): DIB backend je
 // deterministicky a sceny v testech se vyhybaji vsemu, co by zaviselo na
-// stroji nebo verzi knihovny (sin/cos/tan z CRT) - viz test_device.cpp.
+// stroji nebo verzi knihovny (sin/cos/tan z CRT) - viz test_backend.cpp.
 //
 // Kdyz porovnani selze, zapise se skutecny obraz a obraz rozdilu do
 // work/test-obrazky/ (slozka je v .gitignore). Zmenena reference se prijima

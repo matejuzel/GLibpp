@@ -13,7 +13,7 @@
 // ---------------------------------------------------------------------------
 // CO SLO POUZIT TAK, JAK TO JE
 // ---------------------------------------------------------------------------
-//   - hostitel (Host::runWithBackend - vybere backend, pak Host::run<Device,
+//   - hostitel (Host::runWithBackend - vybere backend, pak Host::run<Backend,
 //     Game, HostPlatformWin32>): okno a jeho udalosti, vyber
 //     obrazovky, vlakna a jejich priority, smycka pevneho kroku,
 //     publikovani stavu s casem kroku, vykreslovaci smycka s interpolaci,

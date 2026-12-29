@@ -1,7 +1,7 @@
 ﻿#pragma once
 
 // Co hostitel (Host::run) potrebuje od operacniho systemu (backlog Engine-23).
-// Typ platformy se dosazuje pri prekladu jako zarizeni a hra; Host.h proto
+// Typ platformy se dosazuje pri prekladu jako backend a hra; Host.h proto
 // nezna okno Windows, DirectInput ani GDI a jeho poradi startu a konce overuje
 // test s platformou bez okna (test_host_run.cpp). Platforma pro Windows je
 // HostPlatformWin32.h.

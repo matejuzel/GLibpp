@@ -53,7 +53,7 @@ namespace GLibppTests {
     void runInterpolationTests();
     void runDrawListTests();
     void runDemoGameTests();
-    void runDeviceTests();
+    void runBackendTests();
     void runFramePipelineTests();
     void runGrowingStateTests();
     void runSimulationStateTests();
@@ -65,7 +65,7 @@ namespace GLibppTests {
     void runHostRunTests();
     void runWheelTests();
     void runLogTests();
-    void runDeviceFailureTests();
+    void runBackendFailureTests();
     void runOpenGLTests();
     void runContractTests();
     void runCarTests();

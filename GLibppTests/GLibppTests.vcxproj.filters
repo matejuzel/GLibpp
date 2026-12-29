@@ -89,7 +89,7 @@
     <ClCompile Include="src\test_datastruct.cpp">
       <Filter>Zdrojové soubory</Filter>
     </ClCompile>
-    <ClCompile Include="src\test_device.cpp">
+    <ClCompile Include="src\test_backend.cpp">
       <Filter>Zdrojové soubory</Filter>
     </ClCompile>
     <ClCompile Include="src\test_drawlist.cpp">
@@ -104,7 +104,7 @@
     <ClCompile Include="src\test_log.cpp">
       <Filter>Zdrojové soubory</Filter>
     </ClCompile>
-    <ClCompile Include="src\test_device_failures.cpp">
+    <ClCompile Include="src\test_backend_failures.cpp">
       <Filter>Zdrojové soubory</Filter>
     </ClCompile>
     <ClCompile Include="src\test_contract.cpp">

@@ -77,7 +77,7 @@ int main(int argc, char** argv)
     runAssetLoaderTests();
     runStreamingTests();
     runTelemetryTests();
-    runDeviceTests();
+    runBackendTests();
     runFramePipelineTests();
     runGrowingStateTests();
     runSimulationStateTests();
@@ -89,7 +89,7 @@ int main(int argc, char** argv)
     runHostRunTests();
     runWheelTests();
     runLogTests();
-    runDeviceFailureTests();
+    runBackendFailureTests();
     runOpenGLTests();
     runContractTests();
 

@@ -28,7 +28,7 @@ namespace GLibpp::Render {
     //
     // Nezna handly, registry ani okno - dostane hotove pohledy a targety.
     // Drzi jen pracovni pole vrcholu, ktera se mezi kreslenimi znovu pouziji
-    // (rostou, nezmensuji se). Zarizeni je pripravi pri nahrani meshu
+    // (rostou, nezmensuji se). Backend je pripravi pri nahrani meshu
     // (reserveVertices), takze kresleni samo nealokuje. Jen render vlakno.
     class GeometryPipelineDIB
     {
@@ -201,7 +201,7 @@ namespace GLibpp::Render {
 
             TriangleCounts counts;
 
-            // indexy jsou platne: overene pri nahrani (RenderDevice::meshRegister)
+            // indexy jsou platne: overene pri nahrani (GuardedBackend::meshRegister)
             for (size_t i = 0; i + 2 < mesh.indexCount; i += 3)
             {
                 uint32_t ia = mesh.indices[i];

@@ -14,7 +14,7 @@ namespace GLibpp::Render {
     // tak nezna Windows; skutecny kontext je Platform::ContextWGL.
     //
     // Konstruktor vyhodi std::runtime_error, kdyz stroj OpenGL 4.6 neumi.
-    // Zanika na temze vlakne. Zarizeni pocita s tim, ze je na vlakne jediny:
+    // Zanika na temze vlakne. Backend pocita s tim, ze je na vlakne jediny:
     // samo ho pred volanimi neaktivuje. proc: adresa funkce, nullptr = ovladac ji nema.
     template <typename T>
     concept GLContext = std::default_initializable<T> && !std::copyable<T>

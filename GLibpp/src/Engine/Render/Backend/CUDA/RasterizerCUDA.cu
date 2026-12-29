@@ -219,7 +219,7 @@ namespace GLibpp::Render {
 
             const uint32_t lv[3] = { e.indices[3 * triIdx], e.indices[3 * triIdx + 1], e.indices[3 * triIdx + 2] };
 
-            // indexy jsou platne: overene pri nahrani (RenderDevice::meshRegister)
+            // indexy jsou platne: overene pri nahrani (GuardedBackend::meshRegister)
             const uint32_t ocA = p.outcode[vertexBase + lv[0]];
             const uint32_t ocB = p.outcode[vertexBase + lv[1]];
             const uint32_t ocC = p.outcode[vertexBase + lv[2]];

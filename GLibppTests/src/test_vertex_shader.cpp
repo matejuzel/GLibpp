@@ -17,7 +17,7 @@
 #include <vector>
 
 #include "Contract.h"
-#include "DeviceDIB.h"
+#include "GuardedBackendDIB.h"
 #include "DrawCommand.h"
 #include "DrawListSubmit.h"
 #include "MeshFactory.h"
@@ -92,15 +92,15 @@ namespace {
     }
 
     struct Stage {
-        Render::DeviceDIB device;
+        Render::GuardedBackendDIB backend;
         Assets::ResourceManager resources;
         Render::DrawingState drawingState;
 
         Stage()
         {
-            drawingState = device.createDrawingState();
-            drawingState.framebufferHandle = device.targetCreate(Render::RenderTargetDescriptor::FramebufferRGBA32bit(W, H));
-            drawingState.depthbufferHandle = device.targetCreate(Render::RenderTargetDescriptor::Depthbuffer32F(W, H));
+            drawingState = backend.createDrawingState();
+            drawingState.framebufferHandle = backend.targetCreate(Render::RenderTargetDescriptor::FramebufferRGBA32bit(W, H));
+            drawingState.depthbufferHandle = backend.targetCreate(Render::RenderTargetDescriptor::Depthbuffer32F(W, H));
             drawingState.setViewport({ 0, 0, W, H });
             drawingState.setProjection(projection());
         }
@@ -110,13 +110,13 @@ namespace {
                                    const VertexProgram* vertexShader = kTransform)
         {
             const Assets::MeshHandle h = resources.meshRegister(MeshData(mesh));
-            device.meshRegister(h, resources.meshGet(h));
+            backend.meshRegister(h, resources.meshGet(h));
             drawingState.clearColor = Core::Color(0, 0, 0, 0);
-            device.clear(drawingState);
+            backend.clear(drawingState);
             drawingState.fragmentShader = shader;
             drawingState.vertexShader = vertexShader;
-            device.drawMesh(drawingState, h, model, kGray, false);
-            const uint32_t* fb = device.targetGet(drawingState.framebufferHandle).framebuffer;
+            backend.drawMesh(drawingState, h, model, kGray, false);
+            const uint32_t* fb = backend.targetGet(drawingState.framebufferHandle).framebuffer;
             return std::vector<uint32_t>(fb, fb + size_t(W) * H);
         }
     };
@@ -393,7 +393,7 @@ namespace {
         Stage s;
         Assets::ResourceManager& res = s.resources;
         const Assets::MeshHandle cube = res.meshRegister(MeshFactory::CreateCube(1.0f));
-        s.device.meshRegister(cube, res.meshGet(cube));
+        s.backend.meshRegister(cube, res.meshGet(cube));
         const Assets::MaterialHandle curved = res.materialRegister({ .vertexShader = kEarth });
         const Assets::MaterialHandle plain = res.materialRegister({ .shader = FragmentShaderId::Lambert });
 
@@ -416,12 +416,12 @@ namespace {
             emit(list);
             Render::MeshDrawItem arena[8];
             Render::SubmitState state;
-            s.device.frameStatsEnable(true);
-            (void)s.device.frameStatsTake();
-            Render::submitDrawList(s.device, s.drawingState, list.begin(), list.end(), res, arena, 8, state);
-            const uint32_t* fb = s.device.targetGet(s.drawingState.framebufferHandle).framebuffer;
+            s.backend.frameStatsEnable(true);
+            (void)s.backend.frameStatsTake();
+            Render::submitDrawList(s.backend, s.drawingState, list.begin(), list.end(), res, arena, 8, state);
+            const uint32_t* fb = s.backend.targetGet(s.drawingState.framebufferHandle).framebuffer;
             return std::pair<size_t, uint64_t>(size_t(W) * H - std::count(fb, fb + size_t(W) * H, 0u),
-                                               s.device.frameStatsTake().trianglesSubmitted);
+                                               s.backend.frameStatsTake().trianglesSubmitted);
         };
         const auto one = [](const Assets::MeshInstance& i) { return [i](Render::DrawList& l) { l.drawMesh(Mtx4::Identity(), i); }; };
         const auto baked = [set](Render::DrawList& l) { l.drawStatic(set); };

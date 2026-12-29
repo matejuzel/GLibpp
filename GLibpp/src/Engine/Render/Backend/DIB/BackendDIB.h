@@ -76,7 +76,7 @@ namespace GLibpp::Render {
 
         // Bez noexcept: konstruktor targetu hazi (nulovy rozmer, dosla pamet).
         // Pri startu vyjimka projde ven, za behu ji chyti
-        // RenderDevice::targetResize (nebo captureTargetResize).
+        // GuardedBackend::targetResize (nebo captureTargetResize).
         TargetHandle targetCreate(const RenderTargetDescriptor& descriptor)
         {
             return residency.targetCreate(descriptor);
@@ -97,7 +97,7 @@ namespace GLibpp::Render {
         bool targetIsValid(TargetHandle h) const noexcept { return residency.target(h) != nullptr; }
 
         // Bez noexcept: geometry si nechava zalozni rust pracovnich poli
-        // (jinak je pripravi meshRegister) - vyjimku chyti RenderDevice::drawMesh / drawMeshBatch.
+        // (jinak je pripravi meshRegister) - vyjimku chyti GuardedBackend::drawMesh / drawMeshBatch.
         void drawMesh(const DrawingState& drawingState, Assets::MeshHandle h, const Mtx4& transform, const Core::Color& color, bool wiredFlag)
         {
             MeshView mesh;
@@ -153,7 +153,7 @@ namespace GLibpp::Render {
 
         void meshUpdate(Assets::MeshHandle h, const Geometry::MeshData& mesh) noexcept { residency.meshUpdate(h, mesh); }
 
-        // streamovane textury (Streaming-12); vyjimku chyti obal v RenderDevice
+        // streamovane textury (Streaming-12); vyjimku chyti obal v GuardedBackend
         bool textureStream(Assets::TextureHandle h, PreparedTexture&& texture, PreparedTexture* retired)
         {
             return residency.textureStream(h, std::move(texture), retired);

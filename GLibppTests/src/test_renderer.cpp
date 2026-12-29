@@ -2,7 +2,7 @@
 // Present-2): Renderer o okne nevi, takze ho jde rozbehnout s prezenterem,
 // ktery obrazy jen zapisuje.
 //
-// Zarizeni v testu nekresli. Kazdy snimek dostane cislo a finishFrame vraci
+// Backend v testu nekresli. Kazdy snimek dostane cislo a finishFrame vraci
 // obraz s cislem PREDCHOZIHO snimku - stejne zpozdeni jako CUDA (Present-1),
 // na kterem je videt, ze smycka pred zmenou rozmeru rozpracovany snimek ukaze.
 //
@@ -17,10 +17,10 @@
 #include <string>
 #include <vector>
 
-#include "RenderDevice.h"
+#include "GuardedBackend.h"
 #include "RenderTargetBase.h"
 #include "BackendDefaults.h"
-#include "DeviceDIB.h"
+#include "GuardedBackendDIB.h"
 #include "Renderer.h"
 #include "ResourceManager.h"
 #include "PresenterGDI.h"
@@ -99,7 +99,7 @@ namespace RendererTest {
             return image;
         }
     };
-    using LateDevice = Render::RenderDevice<LateBackend>;
+    using GuardedLateBackend = Render::GuardedBackend<LateBackend>;
 
     struct EmptyState {
         int value = 0;
@@ -112,7 +112,7 @@ namespace RendererTest {
         void buildDrawList(Render::DrawList&, const EmptyState&, const Render::FrameInfo&) const {}
     };
 
-    using Control = Render::RenderLoopControl<LateDevice>;
+    using Control = Render::RenderLoopControl<GuardedLateBackend>;
 
     // zapise, co ma ukazat; pri zadanem snimku pozada o zmenu rozmeru nebo o konec
     struct RecordingPresenter : NoDisplay {
@@ -148,7 +148,7 @@ namespace RendererTest {
 
         void run(uint32_t resizeAt, uint32_t stopAt)
         {
-            Render::Renderer<LateDevice, EmptyGame, RecordingPresenter, Core::ThreadSleeper> renderer(
+            Render::Renderer<GuardedLateBackend, EmptyGame, RecordingPresenter, Core::ThreadSleeper> renderer(
                 RecordingPresenter{ &control, resizeAt, stopAt }, 64, 48, resources, game, states, 60.0f, settings, control);
             renderer.uploadResources();
             renderer.runLoop();
@@ -232,7 +232,7 @@ namespace RendererTest {
             rig.control.running.stop();
         };
         {
-            Render::Renderer<LateDevice, EmptyGame, QuietPresenter, Core::ThreadSleeper> renderer(
+            Render::Renderer<GuardedLateBackend, EmptyGame, QuietPresenter, Core::ThreadSleeper> renderer(
                 QuietPresenter{ &rig.control, &heap, &shown }, 64, 48, rig.resources, rig.game, rig.states, 60.0f, rig.settings, rig.control);
             renderer.uploadResources();
             renderer.runLoop();
@@ -274,7 +274,7 @@ namespace RendererTest {
         rig.settings.vsync = vsync;
         rig.settings.fpsLimit = fpsLimit;
         display.control = &rig.control;
-        Render::Renderer<LateDevice, EmptyGame, DisplayPresenter, Core::ThreadSleeper> renderer(
+        Render::Renderer<GuardedLateBackend, EmptyGame, DisplayPresenter, Core::ThreadSleeper> renderer(
             DisplayPresenter{ &display }, 64, 48, rig.resources, rig.game, rig.states, logicHz, rig.settings, rig.control);
         renderer.uploadResources();
         const auto start = std::chrono::steady_clock::now();
@@ -321,27 +321,27 @@ namespace RendererTest {
         };
         Rig rig;
         uint32_t waits = 0;
-        Render::Renderer<LateDevice, EmptyGame, Counting, Core::ThreadSleeper> renderer(
+        Render::Renderer<GuardedLateBackend, EmptyGame, Counting, Core::ThreadSleeper> renderer(
             Counting{ &rig.control, &waits }, 64, 48, rig.resources, rig.game, rig.states, 60.0f, rig.settings, rig.control);
         renderer.uploadResources();
         renderer.runLoop();
         check(waits == 0, "bez vsync se na obrazovku neceka");
     }
 
-    // ---- 4) finishFrame zarizeni DIB ----
+    // ---- 4) finishFrame backendu DIB ----
     void testFinishFrameDIB()
     {
-        Render::DeviceDIB device;
-        const auto color = device.targetCreate(RenderTargetDescriptor::FramebufferRGBA32bit(8, 4));
-        const auto depth = device.targetCreate(RenderTargetDescriptor::Depthbuffer32F(8, 4));
-        const auto texture = device.targetCreate(RenderTargetDescriptor::Texture(8, 4));
+        Render::GuardedBackendDIB backend;
+        const auto color = backend.targetCreate(RenderTargetDescriptor::FramebufferRGBA32bit(8, 4));
+        const auto depth = backend.targetCreate(RenderTargetDescriptor::Depthbuffer32F(8, 4));
+        const auto texture = backend.targetCreate(RenderTargetDescriptor::Texture(8, 4));
 
-        const PresentImage image = device.finishFrame(color);
-        check(image.pixels == device.targetGet(color).framebuffer && image.width == 8 && image.height == 4,
+        const PresentImage image = backend.finishFrame(color);
+        check(image.pixels == backend.targetGet(color).framebuffer && image.width == 8 && image.height == 4,
             "DIB: finishFrame vrati prave nakresleny obraz");
-        check(device.pendingFrame().empty(), "DIB: zadny snimek nezustava rozpracovany");
-        check(device.finishFrame(depth).empty() && device.finishFrame(texture).empty()
-            && device.finishFrame(Render::TARGET_INVALID).empty(),
+        check(backend.pendingFrame().empty(), "DIB: zadny snimek nezustava rozpracovany");
+        check(backend.finishFrame(depth).empty() && backend.finishFrame(texture).empty()
+            && backend.finishFrame(Render::TARGET_INVALID).empty(),
             "DIB: hloubka, textura ani neplatny handle se neukazuji");
     }
 

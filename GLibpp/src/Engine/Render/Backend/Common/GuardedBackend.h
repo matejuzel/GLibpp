@@ -26,8 +26,8 @@
 namespace GLibpp::Render {
 
     namespace internal {
-        // Nahravac textur backendu (TextureUpload.h) jako typ zarizeni; backend
-        // bez nej ho nema ani na zarizeni.
+        // Nahravac textur backendu (TextureUpload.h) jako typ obalu; kdyz ho
+        // backend nema, nema ho ani obal.
         template <typename Backend>
         struct UploaderOfBackend {};
         template <typename Backend>
@@ -36,31 +36,32 @@ namespace GLibpp::Render {
     }
 
 
-    /** CLASS RenderDevice
-     * Zarizeni, jak ho vidi engine: backend (RenderBackend.h - co musi umet)
-     * a kolem nej to, co maji vsechny stejne - hlaseni selhani za behu,
-     * kontrola dat od hry a zapinani statistiky. Backend je clen, ne predek:
-     * nic o obalu nevi a mimo nej ho nikdo nevola. Vse je znamo pri prekladu,
+    /** CLASS GuardedBackend
+     * Hlidany backend - backend, jak ho vidi engine: trida, ktera kresli
+     * (RenderBackend.h - co musi umet), a kolem ni to, co maji vsechny stejne - hlaseni selhani za behu,
+     * kontrola dat od hry a zapinani statistiky. Kreslici trida je clen,
+     * ne predek: nic o obalu nevi a mimo nej ho nikdo nevola. Vse je znamo pri prekladu,
      * zadna tabulka virtualnich funkci.
      *
      * Slova v nazvech (docs/backendy/kontrakt.html):
      *  - Render = vykreslovani jako celek (snimek, smycka, cil kresleni),
      *    Draw = jedno kresleni v nem;
-     *  - backend = trida, ktera kresli; RenderDevice je jeji obal, ne karta
-     *    (prejmenovani obalu: backlog Engine-28);
+     *  - backend = trida, ktera kresli, a pro engine i jeji hlidany obal;
+     *    device (zarizeni) = jen skutecny hardware (karta, volant,
+     *    monitor);
      *  - kontext = zive spojeni s ovladacem (GLContext); nastaveni kresleni je
      *    obycejna hodnota DrawingState.
      *
-     * Jmena pro hostitele: DeviceDIB, DeviceCUDA, DeviceGL<Context> - kazde je
-     * RenderDevice nad svym backendem.
+     * Jmena pro hostitele: GuardedBackendDIB, GuardedBackendCUDA,
+     * GuardedBackendGL<Context> - kazde je GuardedBackend nad svou kreslici tridou.
      *
-     * Vlakna: zarizeni vytvori, pouziva a znici render vlakno (Renderer);
+     * Vlakna: backend vytvori, pouziva a znici render vlakno (Renderer);
      * zadna metoda neni bezpecna pro volani z jineho vlakna. Nahravac
-     * zarizeni (TextureUpload.h), ktery bezi na pracovnim vlakne, je
+     * backendu (TextureUpload.h), ktery bezi na pracovnim vlakne, je
      * samostatny objekt s vlastnim kontraktem.
      *
      * Selhani (pravidla v CLAUDE.md, "Errors and reporting"; backlog Chyba-3):
-     *  - Pri startu (targetCreate, meshRegister, vertexShaderRegister, textureRegister) zarizeni
+     *  - Pri startu (targetCreate, meshRegister, vertexShaderRegister, textureRegister) backend
      *    pri neuspechu vyhodi vyjimku. Vola je jen FramePipeline pred prvnim
      *    snimkem na render vlakne; hostitel vyjimku prevezme a po uklidu ji
      *    vyhodi na volajicim vlakne.
@@ -78,7 +79,7 @@ namespace GLibpp::Render {
      * jinak ukoncila proces driv, nez ji obal chyti.
      */
     template <RenderBackend Backend>
-    class RenderDevice : public internal::UploaderOfBackend<Backend>
+    class GuardedBackend : public internal::UploaderOfBackend<Backend>
     {
 
     private:
@@ -97,7 +98,7 @@ namespace GLibpp::Render {
         static void reportRuntimeFailure(bool& failing, const char* operation, const char* reason) noexcept
         {
             if (!failing)
-                Core::Log::error("zarizeni: %s selhalo: %s (dalsi selhani se nehlasi, dokud se to nepovede)",
+                Core::Log::error("backend: %s selhalo: %s (dalsi selhani se nehlasi, dokud se to nepovede)",
                                  operation, reason);
             failing = true;
         }
@@ -118,7 +119,7 @@ namespace GLibpp::Render {
 
         // Targety kazdeho backendu vydavaji tentyz typ handlu
         // (Render::TargetHandle, znacka RenderTargetTag), takze ho mohou
-        // drzet i typy, ktere zarizeni neznaji - draw command, stav kresleni
+        // drzet i typy, ktere backend neznaji - draw command, stav kresleni
         // pruchodu, FrameInfo (backlog Engine-1).
         using TargetHandle = Render::TargetHandle;
         static constexpr TargetHandle TARGET_INVALID = Render::TARGET_INVALID;
@@ -128,7 +129,7 @@ namespace GLibpp::Render {
         static constexpr const char* kBackendName = Backend::kBackendName;
 
         // Vytvori backend. Kdyz na tomhle stroji nejde, vyhodi std::runtime_error.
-        RenderDevice() = default;
+        GuardedBackend() = default;
 
         // Vytvori target podle popisu a vrati jeho handle. Jen pri startu.
         // Kdyz target vzniknout nemuze (nulovy rozmer, dosla pamet), vyhodi vyjimku a registr targetu se nezmeni.
@@ -146,7 +147,7 @@ namespace GLibpp::Render {
         // target i jeho handle nezmenene - volajici si handle nesmi prepsat
         // navratovou hodnotou. (Vyjimka CUDA: target, kteremu nevyjde alokace
         // na GPU, se jen oznaci jako rozbity, backlog Chyba-14.)
-        // Zarizeni, ktere vydava obraz se zpozdenim (CUDA), zahodi snimek, ktery
+        // Backend, ktery vydava obraz se zpozdenim (CUDA), zahodi snimek, ktery
         // finishFrame jeste nevydal - kdo ho chce ukazat, vyzvedne ho predem
         // (pendingFrame).
         TargetHandle targetResize(TargetHandle target_h, uint32_t width, uint32_t height) noexcept
@@ -182,7 +183,7 @@ namespace GLibpp::Render {
 
     public:
 
-        // Objekt targetu (popis, rozmer) pro handle tohoto zarizeni. Odkaz
+        // Objekt targetu (popis, rozmer) pro handle tohoto backendu. Odkaz
         // plati do pristi zmeny rozmeru nebo odebrani targetu (targetResize
         // muze objekt prestavet nebo premistit jeho pamet). Neplatny handle: oba backendy vyhodi
         // std::runtime_error - volajici v enginu (FramePipeline::resize,
@@ -193,7 +194,7 @@ namespace GLibpp::Render {
             return backend.targetGet(targetHandle);
 		}
 
-        // Patri handle zivemu targetu tohoto zarizeni? Prehrani draw listu
+        // Patri handle zivemu targetu tohoto backendu? Prehrani draw listu
         // timhle overi target od hry (SetFramebuffer, SetDepthbuffer) driv,
         // nez ho pouzije (Stabilita-6). Jedno vyhledani v registru, nehazi.
         bool targetIsValid(TargetHandle targetHandle) const noexcept
@@ -240,7 +241,7 @@ namespace GLibpp::Render {
         // Ladici osy: tri usecky delky 1 z pocatku transform (X, Y, Z) do
         // navazaneho framebufferu, bez hloubkoveho testu (prekryvaji vse
         // nakreslene drive). Bez platneho framebufferu nic. Usecky si orezava
-        // samo. Backendy pri tom nealokuji a vyjimku nehazi, ale bez noexcept
+        // backend sam. Backendy pri tom nealokuji a vyjimku nehazi, ale bez noexcept
         // a bez obalu - vyjimka z budouciho backendu by vysla ven.
         void drawAxis(const DrawingState& drawingState, const Mtx4& transform)
         {
@@ -260,8 +261,8 @@ namespace GLibpp::Render {
         // snimek, po poslednim kresleni.
         //  - DIB vrati prave nakresleny snimek, CUDA predchozi (soubeh CPU a
         //    GPU, Present-1) - prvni snimek je tedy prazdny.
-        //  - Obraz plati do dalsiho volani zarizeni, pak ho muze prepsat.
-        //  - Neplatny handle, hloubka, textura nebo rozbite zarizeni: prazdny.
+        //  - Obraz plati do dalsiho volani backendu, pak ho muze prepsat.
+        //  - Neplatny handle, hloubka, textura nebo rozbity backend: prazdny.
         [[nodiscard]] PresentImage finishFrame(TargetHandle targetHandle) noexcept
         {
             return backend.finishFrame(targetHandle);
@@ -270,7 +271,7 @@ namespace GLibpp::Render {
         // Vrati uz uzavreny snimek, ktery finishFrame jeste nevydal, a dal ho
         // nedrzi; pocka, az bude hotovy. Smycka si ho vyzvedne pred zmenou
         // rozmeru targetu, ktera by ho zahodila - jinak by se pri tazeni okraje
-        // okna nekreslilo nic. Zarizeni bez zpozdeni (DIB) vraci vzdy prazdny.
+        // okna nekreslilo nic. Backend bez zpozdeni (DIB) vraci vzdy prazdny.
         [[nodiscard]] PresentImage pendingFrame() noexcept
         {
             return backend.pendingFrame();
@@ -288,9 +289,9 @@ namespace GLibpp::Render {
         void meshRegister(Assets::MeshHandle h, const Geometry::MeshData& mesh)
         {
             if (!mesh.isValid()) [[unlikely]] {
-                Core::Log::error("zarizeni: mesh %u/%u ma neplatna data (zmenena po registraci?) - nenahraje se a nebude se kreslit",
+                Core::Log::error("backend: mesh %u/%u ma neplatna data (zmenena po registraci?) - nenahraje se a nebude se kreslit",
                                  static_cast<unsigned>(h.index), static_cast<unsigned>(h.generation));
-                GLIBPP_CONTRACT_ASSERT(false, "neplatna data meshe pri nahrani do zarizeni - viz hlaseni (Core::Log)");
+                GLIBPP_CONTRACT_ASSERT(false, "neplatna data meshe pri nahrani do backendu - viz hlaseni (Core::Log)");
                 return;
             }
             backend.meshRegister(h, mesh);
@@ -307,7 +308,7 @@ namespace GLibpp::Render {
 
         // Ohlasi vertex shader, kterym se bude kreslit (jen pri startu, z
         // FramePipeline::uploadResources pro kazdy material; opakovane volani
-        // nic nedela). Zarizeni si k nemu pripravi svou verzi. Kdyz ji shader
+        // nic nedela). Backend si k nemu pripravi svou verzi. Kdyz ji shader
         // nema nebo ji ovladac neprijme, vyhodi vyjimku. Kresleni s
         // neohlasenym shaderem se preskoci a jednou ohlasi (DIB ho nakresli).
         void vertexShaderRegister(const Assets::VertexProgram& shader)
@@ -354,9 +355,9 @@ namespace GLibpp::Render {
         // Obsah mista pro streamovanou texturu (ResourceManager::
         // textureRegisterStreamed) se za behu nahrava a uvolnuje. Vola je JEN
         // render vlakno a JEN mezi snimky - na zacatku iterace smycky, pred
-        // krokem snimku. Predchozi snimek muze na zarizeni jeste bezet (CUDA
-        // finishFrame ceka jen na snimek pred nim - Present-1): zarizeni smi stary
-        // obsah uvolnit jen tak, aby ho uvolnilo az po vsem, co je zarazene
+        // krokem snimku. Predchozi snimek muze na backendu jeste bezet (CUDA
+        // finishFrame ceka jen na snimek pred nim - Present-1): backend smi stary
+        // obsah uvolnit jen tak, aby ho uvolnil az po vsem, co je zarazene
         // pred tim (CUDA: cudaFreeAsync na kreslicim streamu; DIB kresli
         // synchronne, takze hned).
         // Platny handle, ktery mistem neni, se nekontroluje - to hlida
@@ -367,11 +368,11 @@ namespace GLibpp::Render {
         // (Core::Log, opakovane jen poprve) a misto zustane bez obsahu - kresli
         // se nahradni textura.
         //
-        // retired (nepovinne): zarizeni do nej presune obsah, ktery z mista
-        // vyndalo (predchozi obsah, u textureEvict ten uvolneny), aby ho
+        // retired (nepovinne): backend do nej presune obsah, ktery z mista
+        // vyndal (predchozi obsah, u textureEvict ten uvolneny), aby ho
         // volajici uvolnil jinde nez na render vlakne - velke bloky na halde
-        // by jinak cekaly na zamek haldy (Chyba-23). Bez retired ho zarizeni
-        // uvolni samo. Zarizeni, ktere obsah v pameti procesoru nedrzi (CUDA),
+        // by jinak cekaly na zamek haldy (Chyba-23). Bez retired ho backend
+        // uvolni sam. Backend, ktery obsah v pameti procesoru nedrzi (CUDA),
         // retired nechava prazdne;
         // OpenGL do nej da prave nahrane pixely, ktere uz nepotrebuje.
         bool textureStream(Assets::TextureHandle h, PreparedTexture&& texture, PreparedTexture* retired = nullptr) noexcept
@@ -381,7 +382,7 @@ namespace GLibpp::Render {
                     streamFailing = false;
                     return true;
                 }
-                reportRuntimeFailure(streamFailing, "textureStream", "zarizeni texturu nenahralo");
+                reportRuntimeFailure(streamFailing, "textureStream", "backend texturu nenahral");
             }
             catch (const std::exception& e) { reportRuntimeFailure(streamFailing, "textureStream", e.what()); }
             catch (...) { reportRuntimeFailure(streamFailing, "textureStream", "neznama vyjimka"); }
@@ -389,10 +390,10 @@ namespace GLibpp::Render {
         }
 
         // textureAttach zapoji do mista texturu, kterou uz nahral nahravac
-        // zarizeni mimo render vlakno (TextureUpload.h, Streaming-13) - bez
-        // kopirovani; stary obsah uvolni. Jen zarizeni s vlastnim nahravacem
+        // backendu mimo render vlakno (TextureUpload.h, Streaming-13) - bez
+        // kopirovani; stary obsah uvolni. Jen backend s vlastnim nahravacem
         // (Backend::TextureUploader) ho implementuje;
-        // zarizeni bez nej dostane obsah pres textureStream. Kontrakt a
+        // backend bez nej dostane obsah pres textureStream. Kontrakt a
         // hlaseni selhani jako u textureStream.
         template <typename Staged>
         bool textureAttach(Assets::TextureHandle h, Staged&& staged) noexcept
@@ -402,7 +403,7 @@ namespace GLibpp::Render {
                     streamFailing = false;
                     return true;
                 }
-                reportRuntimeFailure(streamFailing, "textureAttach", "zarizeni texturu nezapojilo");
+                reportRuntimeFailure(streamFailing, "textureAttach", "backend texturu nezapojil");
             }
             catch (const std::exception& e) { reportRuntimeFailure(streamFailing, "textureAttach", e.what()); }
             catch (...) { reportRuntimeFailure(streamFailing, "textureAttach", "neznama vyjimka"); }
@@ -410,7 +411,7 @@ namespace GLibpp::Render {
         }
 
         // Ohlasi streamovane misto pri nahrani assetu (FramePipeline::
-        // uploadResources, pri startu): zarizeni si muze predem pripravit
+        // uploadResources, pri startu): backend si muze predem pripravit
         // evidenci, aby pozdejsi textureStream / textureAttach za behu
         // nealokovalo (Chyba-23). Selhani = vyjimka (start). Vychozi nic nedela.
         void textureReserve(Assets::TextureHandle h)
@@ -424,7 +425,7 @@ namespace GLibpp::Render {
             backend.textureEvict(h, retired);
         }
 
-        // ma textura (bezna i streamovana) v zarizeni obsah, ze ktereho se kresli?
+        // ma textura (bezna i streamovana) v backendu obsah, ze ktereho se kresli?
         bool textureResident(Assets::TextureHandle h) const noexcept
         {
             return backend.textureResident(h);

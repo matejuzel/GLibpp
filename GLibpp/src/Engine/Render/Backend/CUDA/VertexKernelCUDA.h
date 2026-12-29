@@ -8,7 +8,7 @@
 //     #include "MujShader.h"
 //     static const GLibpp::Render::VertexKernelCUDA<MujShader> kMujKernel;
 //
-// Bez nej zarizeni pri startu ohlasi, ze shader nema kernel
+// Bez nej backend pri startu ohlasi, ze shader nema kernel
 // (BackendCUDA::vertexShaderRegister).
 
 #include "RasterizerCUDA.h"

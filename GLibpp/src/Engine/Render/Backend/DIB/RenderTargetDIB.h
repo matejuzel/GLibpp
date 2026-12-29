@@ -43,7 +43,7 @@ namespace GLibpp::Render {
         // navrat k uz pouzitemu rozmeru vubec. Uvolni se az s targetem.
         // Hazi pri nulovem rozmeru a nedostatku pameti - target pak zustane,
         // jaky byl, vcetne obsahu. Vola ho jen ResidencyDIB::targetResize;
-        // engine meni rozmer pres RenderDevice::targetResize, ktere selhani hlasi.
+        // engine meni rozmer pres GuardedBackend::targetResize, ktere selhani hlasi.
         void resize(uint32_t width, uint32_t height)
         {
             if (width < 1 || height < 1) {

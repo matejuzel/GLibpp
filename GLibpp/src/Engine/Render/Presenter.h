@@ -6,7 +6,7 @@
 namespace GLibpp::Render {
 
     // Hotovy obraz k zobrazeni: 0xAARRGGBB, radky shora dolu, bez mezer mezi
-    // nimi. Jen pohled bez vlastnictvi - vydava ho zarizeni (RenderDevice::finishFrame,
+    // nimi. Jen pohled bez vlastnictvi - vydava ho backend (GuardedBackend::finishFrame,
     // pendingFrame) a plati do jeho dalsiho volani. Prazdny (vychozi) = neni co ukazat.
     struct PresentImage {
         const uint32_t* pixels = nullptr;
@@ -17,7 +17,7 @@ namespace GLibpp::Render {
     };
 
     // Kam vykreslovaci smycka (Renderer) posila hotove obrazy a podle ceho drzi
-    // takt. Diky nemu o okne ani o obrazovce nevi smycka ani zarizeni. Vola se
+    // takt. Diky nemu o okne ani o obrazovce nevi smycka ani backend. Vola se
     // jen z render vlakna; vyjimku nehazi.
     //
     // show: ukaze obraz a do navratu si ho cely precte; prazdny preskoci.

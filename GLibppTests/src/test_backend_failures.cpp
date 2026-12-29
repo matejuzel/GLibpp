@@ -1,5 +1,5 @@
-﻿// Selhani zarizeni (backlog Chyba-3, pravidla v CLAUDE.md "Errors and
-// reporting"): co slibuje RenderDevice a FramePipeline, kdyz backend nemuze
+﻿// Selhani backendu (backlog Chyba-3, pravidla v CLAUDE.md "Errors and
+// reporting"): co slibuje GuardedBackend a FramePipeline, kdyz backend nemuze
 // vytvorit target, zmenit jeho rozmer nebo nakreslit.
 //
 //  - Pri startu (targetCreate, meshRegister, textureRegister) projde
@@ -11,13 +11,13 @@
 //    vrati na rozmer nepovedeneho, a kdyz selze i to, zmensi viewport na
 //    cast spolecnou obema targetum.
 //
-// Vetsina se testuje na FALESNEM zarizeni postavenem na skutecnem
-// RenderDevice: jeho target hodi vyjimku, kdyz se to testu hodi, takze jde
-// vyvolat i selhani jen jednoho ze dvou targetu. Ze skutecne DIB zarizeni
+// Vetsina se testuje na FALESNEM backendu postavenem na skutecnem
+// GuardedBackend: jeho target hodi vyjimku, kdyz se to testu hodi, takze jde
+// vyvolat i selhani jen jednoho ze dvou targetu. Ze skutecneho DIB backendu
 // pri nemoznem rozmeru opravdu hodi a puvodni target necha byt, overuje
 // posledni cast.
 //
-// Stejne zarizeni slouzi i pro plny draw list (Stabilita-5): test si assert
+// Stejny backend slouzi i pro plny draw list (Stabilita-5): test si assert
 // porusenych kontraktu vypne (ScopedContractAssertsOff), takze vidi chovani
 // z Release - commandy navic se zahodi a zapocitaji a FramePipeline to
 // jednou nahlasi.
@@ -43,12 +43,12 @@
 #include "DrawCommand.h"
 #include "DrawListSubmit.h"
 #include "DrawingState.h"
-#include "RenderDevice.h"
+#include "GuardedBackend.h"
 #include "TextureUpload.h"
 #include "RenderTargetBase.h"
 #include "ResourceManager.h"
 #include "BackendDefaults.h"
-#include "DeviceDIB.h"
+#include "GuardedBackendDIB.h"
 #include "FramePipeline.h"
 #include "LogicSnapshot.h"
 #include "Log.h"
@@ -61,8 +61,8 @@ using namespace GLibpp;
 using GLibppTests::check;
 using Render::RenderTargetDescriptor;
 
-// ---- falesne zarizeni: selze, kdyz mu to test nakaze ----
-namespace DeviceFailuresTest {
+// ---- falesny backend: selze, kdyz mu to test nakaze ----
+namespace BackendFailuresTest {
 
     // co ma selhat (nastavuje test, nuluje reset())
     struct FailSwitches {
@@ -189,7 +189,7 @@ namespace DeviceFailuresTest {
         }
     };
 
-    using FailingDevice = Render::RenderDevice<FailingBackend>;
+    using GuardedFailingBackend = Render::GuardedBackend<FailingBackend>;
 
     // ---- kontrakt backendu (koncept RenderBackend, Engine-11) ----
     // Jen povinne metody; zbytek vychozi z BackendDefaults.
@@ -242,7 +242,7 @@ namespace DeviceFailuresTest {
 
 }
 
-namespace DeviceFailuresTest {
+namespace BackendFailuresTest {
 
     // ---- hra pro FramePipeline: nic nekresli ----
     struct EmptyState {
@@ -257,7 +257,7 @@ namespace DeviceFailuresTest {
         void buildDrawList(Render::DrawList&, const EmptyState&, const Render::FrameInfo&) const {}
     };
 
-    using FailingPipeline = Render::FramePipeline<FailingDevice, EmptyGame>;
+    using FailingPipeline = Render::FramePipeline<GuardedFailingBackend, EmptyGame>;
 
     // ---- hra, ktera vytvori zadany pocet commandu (Clear) ----
     struct CountingGame {
@@ -266,11 +266,11 @@ namespace DeviceFailuresTest {
         size_t drawListCapacity() const { return kCapacity; }
 
         int commands = 0;             // kolik commandu vytvori pristi snimek (meni test)
-        bool unknownTarget = false;   // snimek navaze target, ktery zarizeni nezna (chyba hry)
+        bool unknownTarget = false;   // snimek navaze target, ktery backend nezna (chyba hry)
 
         void buildDrawList(Render::DrawList& out, const EmptyState&, const Render::FrameInfo&) const
         {
-            if (unknownTarget) out.setFramebuffer(FailingDevice::TargetHandle{ 40, 0 });
+            if (unknownTarget) out.setFramebuffer(GuardedFailingBackend::TargetHandle{ 40, 0 });
             for (int i = 0; i < commands; ++i) out.clear(Core::Color::Black());
         }
     };
@@ -305,7 +305,7 @@ namespace DeviceFailuresTest {
         }
     };
 
-    using CountingPipeline = Render::FramePipeline<FailingDevice, CountingGame>;
+    using CountingPipeline = Render::FramePipeline<GuardedFailingBackend, CountingGame>;
 
     // ---- hlaseni ----
 
@@ -332,14 +332,14 @@ namespace DeviceFailuresTest {
     }
 
     struct Bench {
-        FailingDevice device;
+        GuardedFailingBackend backend;
 
         Bench() { fail.reset(); drainLog(); }
         ~Bench() { fail.reset(); }
 
-        bool hasSize(FailingDevice::TargetHandle h, uint32_t width, uint32_t height)
+        bool hasSize(GuardedFailingBackend::TargetHandle h, uint32_t width, uint32_t height)
         {
-            const auto& d = device.targetGet(h).descriptor;
+            const auto& d = backend.targetGet(h).descriptor;
             return d.width == width && d.height == height;
         }
     };
@@ -351,7 +351,7 @@ namespace DeviceFailuresTest {
 
         fail.colorTarget = true;
         bool threw = false;
-        try { b.device.targetCreate(RenderTargetDescriptor::FramebufferRGBA32bit(8, 8)); }
+        try { b.backend.targetCreate(RenderTargetDescriptor::FramebufferRGBA32bit(8, 8)); }
         catch (const std::runtime_error&) { threw = true; }
         check(threw, "start: targetCreate pri selhani vyhodi vyjimku");
         fail.reset();
@@ -364,9 +364,9 @@ namespace DeviceFailuresTest {
 
         fail.upload = true;
         bool meshThrew = false, textureThrew = false;
-        try { b.device.meshRegister(Assets::MeshHandle{ 0, 1 }, mesh); }
+        try { b.backend.meshRegister(Assets::MeshHandle{ 0, 1 }, mesh); }
         catch (const std::bad_alloc&) { meshThrew = true; }
-        try { b.device.textureRegister(Assets::TextureHandle{ 0, 1 }, texture); }
+        try { b.backend.textureRegister(Assets::TextureHandle{ 0, 1 }, texture); }
         catch (const std::bad_alloc&) { textureThrew = true; }
         check(meshThrew, "start: meshRegister pri selhani vyhodi vyjimku");
         check(textureThrew, "start: textureRegister pri selhani vyhodi vyjimku");
@@ -376,36 +376,36 @@ namespace DeviceFailuresTest {
     void testResize()
     {
         Bench b;
-        const auto color = b.device.targetCreate(RenderTargetDescriptor::FramebufferRGBA32bit(8, 8));
+        const auto color = b.backend.targetCreate(RenderTargetDescriptor::FramebufferRGBA32bit(8, 8));
 
         fail.colorTarget = true;
-        const auto failed = b.device.targetResize(color, 16, 16);
-        check(failed == FailingDevice::TARGET_INVALID, "zmena rozmeru: pri selhani vrati TARGET_INVALID");
+        const auto failed = b.backend.targetResize(color, 16, 16);
+        check(failed == GuardedFailingBackend::TARGET_INVALID, "zmena rozmeru: pri selhani vrati TARGET_INVALID");
         check(b.hasSize(color, 8, 8), "zmena rozmeru: pri selhani zustane puvodni target se svym handlem a rozmerem");
         check(takeErrors("targetResize na 16 x 16", "testovaci selhani barevneho targetu") == 1,
             "zmena rozmeru: selhani se nahlasi jako chyba i s rozmerem a duvodem");
 
-        b.device.targetResize(color, 24, 24);
+        b.backend.targetResize(color, 24, 24);
         check(takeErrors("") == 0, "zmena rozmeru: opakovane selhani se znovu nehlasi");
 
         fail.colorTarget = false;
-        const auto ok = b.device.targetResize(color, 16, 16);
+        const auto ok = b.backend.targetResize(color, 16, 16);
         check(ok == color && b.hasSize(color, 16, 16), "zmena rozmeru: po selhani se dalsi pokus povede");
         check(takeErrors("") == 0, "zmena rozmeru: uspech se nehlasi");
 
         fail.colorTarget = true;
-        b.device.targetResize(color, 32, 32);
+        b.backend.targetResize(color, 32, 32);
         check(takeErrors("targetResize") == 1, "zmena rozmeru: selhani po uspechu se zase nahlasi");
         check(b.hasSize(color, 16, 16), "zmena rozmeru: druhe selhani necha posledni dobry rozmer");
 
         // vyjimka, ktera neni std::exception, take nesmi ven
         fail.colorTarget = false;
-        b.device.targetResize(color, 8, 8);
+        b.backend.targetResize(color, 8, 8);
         drainLog();
         fail.colorTarget = true;
         fail.nonStd = true;
-        const auto unknown = b.device.targetResize(color, 64, 64);
-        check(unknown == FailingDevice::TARGET_INVALID && b.hasSize(color, 8, 8),
+        const auto unknown = b.backend.targetResize(color, 64, 64);
+        check(unknown == GuardedFailingBackend::TARGET_INVALID && b.hasSize(color, 8, 8),
             "zmena rozmeru: i jina nez std vyjimka vrati TARGET_INVALID a target zustane");
         check(takeErrors("targetResize", "neznama vyjimka") == 1, "zmena rozmeru: jina nez std vyjimka se nahlasi");
 
@@ -413,19 +413,19 @@ namespace DeviceFailuresTest {
         // selhavajici zachyceni nezakryje selhani okna a naopak
         fail.nonStd = false;
         fail.colorTarget = false;
-        b.device.targetResize(color, 8, 8);
+        b.backend.targetResize(color, 8, 8);
         drainLog();
         fail.colorTarget = true;
-        const auto captured = b.device.captureTargetResize(color, 40, 40);
-        check(captured == FailingDevice::TARGET_INVALID && b.hasSize(color, 8, 8),
+        const auto captured = b.backend.captureTargetResize(color, 40, 40);
+        check(captured == GuardedFailingBackend::TARGET_INVALID && b.hasSize(color, 8, 8),
             "zachyceni: nepovedena zmena rozmeru obrazu vrati TARGET_INVALID a target zustane");
         check(takeErrors("zachyceni: targetResize na 40 x 40", "testovaci selhani") == 1,
             "zachyceni: selhani zmeny rozmeru obrazu se nahlasi jako zachyceni i s rozmerem");
-        b.device.targetResize(color, 48, 48);
+        b.backend.targetResize(color, 48, 48);
         check(takeErrors("targetResize na 48 x 48") == 1,
             "zachyceni: selhani zmeny velikosti okna se nahlasi i behem rady selhani zachyceni");
-        b.device.captureTargetResize(color, 56, 56);
-        b.device.targetResize(color, 64, 64);
+        b.backend.captureTargetResize(color, 56, 56);
+        b.backend.targetResize(color, 64, 64);
         check(takeErrors("") == 0, "zachyceni: opakovana selhani v obou radach se znovu nehlasi");
     }
 
@@ -438,59 +438,59 @@ namespace DeviceFailuresTest {
         const Render::MeshDrawItem items[3] = {};
 
         fail.draw = true;
-        b.device.drawMesh(drawingState, mesh, Mtx4::Identity());
+        b.backend.drawMesh(drawingState, mesh, Mtx4::Identity());
         check(takeErrors("drawMesh", "testovaci selhani kresleni") == 1, "kresleni: selhani drawMesh se nahlasi i s duvodem");
 
-        b.device.drawMeshBatch(drawingState, mesh, items, 3);
+        b.backend.drawMeshBatch(drawingState, mesh, items, 3);
         check(takeErrors("") == 0, "kresleni: dalsi selhani v rade (i davky) se nehlasi");
 
         fail.draw = false;
-        b.device.drawMesh(drawingState, mesh, Mtx4::Identity());
+        b.backend.drawMesh(drawingState, mesh, Mtx4::Identity());
         check(FailingBackend::drawnMeshes == 1, "kresleni: po selhani se dalsi kresleni provede");
 
         fail.draw = true;
-        b.device.drawMeshBatch(drawingState, mesh, items, 3);
+        b.backend.drawMeshBatch(drawingState, mesh, items, 3);
         check(takeErrors("drawMeshBatch") == 1, "kresleni: selhani davky po uspechu se nahlasi");
 
         // uspesna davka radu selhani ukonci take
         fail.draw = false;
-        b.device.drawMeshBatch(drawingState, mesh, items, 3);
+        b.backend.drawMeshBatch(drawingState, mesh, items, 3);
         check(FailingBackend::drawnMeshes == 4, "kresleni: po selhani se davka nakresli cela");
         fail.draw = true;
-        b.device.drawMesh(drawingState, mesh, Mtx4::Identity());
+        b.backend.drawMesh(drawingState, mesh, Mtx4::Identity());
         check(takeErrors("drawMesh") == 1, "kresleni: selhani po uspesne davce se nahlasi");
 
         // selhani uprostred davky: co se nakreslilo, zustane, zbytek se preskoci
         fail.draw = false;
-        b.device.drawMesh(drawingState, mesh, Mtx4::Identity());
+        b.backend.drawMesh(drawingState, mesh, Mtx4::Identity());
         drainLog();
         const int drawnBefore = FailingBackend::drawnMeshes;
         fail.drawsLeft = 2;
-        b.device.drawMeshBatch(drawingState, mesh, items, 3);
+        b.backend.drawMeshBatch(drawingState, mesh, items, 3);
         check(FailingBackend::drawnMeshes == drawnBefore + 2, "kresleni: pri selhani uprostred davky zustane, co uz se nakreslilo");
         check(takeErrors("drawMeshBatch") == 1, "kresleni: selhani uprostred davky se nahlasi");
 
         // jina nez std vyjimka
         fail.reset();
-        b.device.drawMesh(drawingState, mesh, Mtx4::Identity());
+        b.backend.drawMesh(drawingState, mesh, Mtx4::Identity());
         fail.draw = true;
         fail.nonStd = true;
-        b.device.drawMesh(drawingState, mesh, Mtx4::Identity());
+        b.backend.drawMesh(drawingState, mesh, Mtx4::Identity());
         check(takeErrors("drawMesh", "neznama vyjimka") == 1, "kresleni: jina nez std vyjimka z drawMesh se nahlasi");
         fail.draw = false;
-        b.device.drawMesh(drawingState, mesh, Mtx4::Identity());
+        b.backend.drawMesh(drawingState, mesh, Mtx4::Identity());
         fail.draw = true;
-        b.device.drawMeshBatch(drawingState, mesh, items, 3);
+        b.backend.drawMeshBatch(drawingState, mesh, items, 3);
         check(takeErrors("drawMeshBatch", "neznama vyjimka") == 1, "kresleni: jina nez std vyjimka z davky se nahlasi");
         fail.reset();
 
         // rada selhani kresleni nesmi spolknout hlaseni o zmene rozmeru
         fail.draw = true;
-        b.device.drawMesh(drawingState, mesh, Mtx4::Identity());
+        b.backend.drawMesh(drawingState, mesh, Mtx4::Identity());
         drainLog();
-        const auto color = b.device.targetCreate(RenderTargetDescriptor::FramebufferRGBA32bit(8, 8));
+        const auto color = b.backend.targetCreate(RenderTargetDescriptor::FramebufferRGBA32bit(8, 8));
         fail.colorTarget = true;
-        b.device.targetResize(color, 16, 16);
+        b.backend.targetResize(color, 16, 16);
         check(takeErrors("targetResize") == 1, "kresleni a zmena rozmeru: kazda rada selhani se hlasi zvlast");
     }
 
@@ -509,35 +509,35 @@ namespace DeviceFailuresTest {
         check(!runtimeName, "koncept backendu: jmeno musi byt zname pri prekladu");
         check(!noAttach && uploading, "koncept backendu: kdo ma nahravac textur, musi umet nahranou texturu zapojit");
 
-        // zarizeni ma nahravac sveho backendu; bez nej se nahrava pres RAM
-        constexpr bool own = std::is_same_v<Render::TextureUploaderOf<Render::RenderDevice<UploadingBackend>>::type, SmallUploader>,
-                       cpu = std::is_same_v<Render::TextureUploaderOf<Render::RenderDevice<SmallBackend>>::type, Render::CpuTextureUploader>;
-        check(own && cpu, "nahravac textur: zarizeni pouzije ten, ktery ma jeho backend");
-        Render::RenderDevice<UploadingBackend> uploader;
+        // obal ma nahravac sveho backendu; bez nej se nahrava pres RAM
+        constexpr bool own = std::is_same_v<Render::TextureUploaderOf<Render::GuardedBackend<UploadingBackend>>::type, SmallUploader>,
+                       cpu = std::is_same_v<Render::TextureUploaderOf<Render::GuardedBackend<SmallBackend>>::type, Render::CpuTextureUploader>;
+        check(own && cpu, "nahravac textur: obal pouzije ten, ktery ma jeho backend");
+        Render::GuardedBackend<UploadingBackend> uploader;
         check(uploader.textureAttach({ 3, 0 }, SmallStaged{ 9 }) && UploadingBackend::attached == 9,
             "nahravac textur: nahranou texturu dostane backend");
 
-        Render::RenderDevice<SmallBackend> device;
-        const auto target = device.targetCreate(RenderTargetDescriptor::FramebufferRGBA32bit(4, 4));
+        Render::GuardedBackend<SmallBackend> backend;
+        const auto target = backend.targetCreate(RenderTargetDescriptor::FramebufferRGBA32bit(4, 4));
         const Assets::TextureHandle slot{ 3, 0 };
-        check(device.targetIsValid(target) && device.pendingFrame().empty() && device.textureTargetGet(slot) == Render::TARGET_INVALID
-            && !device.textureResident(slot) && device.frameStatsTake().trianglesSubmitted == 0,
+        check(backend.targetIsValid(target) && backend.pendingFrame().empty() && backend.textureTargetGet(slot) == Render::TARGET_INVALID
+            && !backend.textureResident(slot) && backend.frameStatsTake().trianglesSubmitted == 0,
             "vychozi chovani: nic nezbyva, nic nedrzi, nic nepocita");
         drainLog();
-        check(!device.textureStream(slot, {}) && takeErrors("textureStream") == 1, "vychozi chovani: streamovani odmitne a ohlasi se to");
+        check(!backend.textureStream(slot, {}) && takeErrors("textureStream") == 1, "vychozi chovani: streamovani odmitne a ohlasi se to");
 
         const Render::MeshDrawItem items[3] = { { Mtx4::Translation(1, 0, 0), Core::Color(10, 0, 0) },
                                                 { Mtx4::Translation(2, 0, 0), Core::Color(20, 0, 0) },
                                                 { Mtx4::Translation(3, 0, 0), Core::Color(30, 0, 0) } };
-        device.drawMeshBatch(device.createDrawingState(), { 0, 0 }, items, 3, true);
+        backend.drawMeshBatch(backend.createDrawingState(), { 0, 0 }, items, 3, true);
         check(SmallBackend::drawn == std::vector<std::string>{ "1/10 drat", "2/20 drat", "3/30 drat" },
             "davka po jedne: kazda instance jednou, se svym mistem i barvou");
 
-        device.frameStatsEnable(false);
-        device.frameStatsEnable(true);
-        device.frameStatsEnable(true);
-        device.frameStatsEnable(false);
-        check(SmallBackend::stats == std::vector<bool>{ true, false } && !device.frameStatsEnabled(),
+        backend.frameStatsEnable(false);
+        backend.frameStatsEnable(true);
+        backend.frameStatsEnable(true);
+        backend.frameStatsEnable(false);
+        check(SmallBackend::stats == std::vector<bool>{ true, false } && !backend.frameStatsEnabled(),
             "statistika: backend se dozvi jen skutecnou zmenu");
     }
 
@@ -551,12 +551,12 @@ namespace DeviceFailuresTest {
 
         fail.depthTarget = true;
         bool threw = false;
-        try { FailingPipeline p(b.device, resources, game, states, 60.0, 100, 80); }
+        try { FailingPipeline p(b.backend, resources, game, states, 60.0, 100, 80); }
         catch (const std::runtime_error&) { threw = true; }
         check(threw, "FramePipeline: kdyz target pri startu nevznikne, konstruktor vyhodi vyjimku");
         fail.reset();
 
-        FailingPipeline pipeline(b.device, resources, game, states, 60.0, 100, 80);
+        FailingPipeline pipeline(b.backend, resources, game, states, 60.0, 100, 80);
         pipeline.uploadResources();
         const auto before = pipeline.frameInfo();
         drainLog();
@@ -578,7 +578,7 @@ namespace DeviceFailuresTest {
         check(b.hasSize(before.framebuffer, 100, 80) && b.hasSize(before.depthbuffer, 100, 80),
             "FramePipeline: kdyz selze hloubka, barva se vrati na jeji rozmer");
         check(viewportIs(100, 80), "FramePipeline: po selhani hloubky zustane viewport ve stare velikosti");
-        check(takeErrors("targetResize") == 1, "FramePipeline: selhani nahlasi zarizeni");
+        check(takeErrors("targetResize") == 1, "FramePipeline: selhani nahlasi backend");
 
         // barva selze: hloubka se vrati na rozmer barvy
         fail.reset();
@@ -610,9 +610,9 @@ namespace DeviceFailuresTest {
             "FramePipeline: needsResize jen pro jiny nenulovy rozmer");
         const int resizesBefore = FailingBackend::resizes;
         check(pipeline.resize(50, 120) && FailingBackend::resizes == resizesBefore,
-            "FramePipeline: stejny rozmer se do zarizeni vubec neposle");
-        b.device.targetGet(before.depthbuffer).usable = false;
-        check(pipeline.needsResize(50, 120) && pipeline.resize(50, 120) && b.device.targetGet(before.depthbuffer).usable,
+            "FramePipeline: stejny rozmer se do backendu vubec neposle");
+        b.backend.targetGet(before.depthbuffer).usable = false;
+        check(pipeline.needsResize(50, 120) && pipeline.resize(50, 120) && b.backend.targetGet(before.depthbuffer).usable,
             "FramePipeline: target bez pameti se postavi znovu i ve stejnem rozmeru");
 
         // obnova
@@ -633,15 +633,15 @@ namespace DeviceFailuresTest {
         check(!pipeline.resize(0, 90), "FramePipeline: nulovy rozmer vrati false");
         check(viewportIs(120, 90) && takeErrors("") == 0, "FramePipeline: nulovy rozmer nic nezmeni ani nehlasi");
 
-        // nahrani assetu pri startu: vyjimka ze zarizeni projde ven
+        // nahrani assetu pri startu: vyjimka z backendu projde ven
         Assets::ResourceManager withMesh;
         withMesh.meshRegister(Geometry::MeshFactory::CreateQuad(1.0f));
-        FailingPipeline second(b.device, withMesh, game, states, 60.0, 100, 80);
+        FailingPipeline second(b.backend, withMesh, game, states, 60.0, 100, 80);
         fail.upload = true;
         bool uploadThrew = false;
         try { second.uploadResources(); }
         catch (const std::bad_alloc&) { uploadThrew = true; }
-        check(uploadThrew, "FramePipeline: kdyz zarizeni asset nenahraje, uploadResources vyhodi vyjimku");
+        check(uploadThrew, "FramePipeline: kdyz backend asset nenahraje, uploadResources vyhodi vyjimku");
     }
 
     // ---- 5) plny draw list (chovani z Release, Stabilita-5) ----
@@ -676,7 +676,7 @@ namespace DeviceFailuresTest {
         Assets::ResourceManager resources;
         CountingGame game;
         Render::LogicSnapshotBuffer<EmptyState> states;
-        CountingPipeline pipeline(b.device, resources, game, states, 60.0, 16, 16);
+        CountingPipeline pipeline(b.backend, resources, game, states, 60.0, 16, 16);
         pipeline.uploadResources();
         drainLog();
 
@@ -718,11 +718,11 @@ namespace DeviceFailuresTest {
         BatchGame game;
         game.instance.mesh = resources.meshRegister(Geometry::MeshFactory::CreateQuad(0.5f));
         Render::LogicSnapshotBuffer<EmptyState> states;
-        Render::FramePipeline<FailingDevice, BatchGame> pipeline(b.device, resources, game, states, 60.0, 16, 16);
+        Render::FramePipeline<GuardedFailingBackend, BatchGame> pipeline(b.backend, resources, game, states, 60.0, 16, 16);
         pipeline.uploadResources();
         pipeline.step(0.0);
         check(FailingBackend::batches == std::vector<uint32_t>{ BatchGame::kDraws } && FailingBackend::drawnMeshes == int(BatchGame::kDraws),
-            "snimek: souvisly usek pres cely draw list jde zarizeni jednou davkou");
+            "snimek: souvisly usek pres cely draw list jde backendu jednou davkou");
 
         // staticka sada je jeden command, davka z ni ale muze byt vetsi nez cely draw list
         Bench s;
@@ -731,34 +731,34 @@ namespace DeviceFailuresTest {
         const Assets::MeshInstance object{ .mesh = baked.meshRegister(Geometry::MeshFactory::CreateQuad(0.5f)) };
         setGame.set = baked.staticSetRegister(std::vector<Assets::MeshInstance>(StaticSetGame::kObjects, object));
         Render::LogicSnapshotBuffer<EmptyState> setStates;
-        Render::FramePipeline<FailingDevice, StaticSetGame> setPipeline(s.device, baked, setGame, setStates, 60.0, 16, 16);
+        Render::FramePipeline<GuardedFailingBackend, StaticSetGame> setPipeline(s.backend, baked, setGame, setStates, 60.0, 16, 16);
         setPipeline.uploadResources();
         setPipeline.step(0.0);
         check(FailingBackend::batches == std::vector<uint32_t>{ StaticSetGame::kObjects },
-            "snimek: staticka sada jde zarizeni jednou davkou, i kdyz je draw list mensi");
+            "snimek: staticka sada jde backendu jednou davkou, i kdyz je draw list mensi");
     }
 
-    // ---- 6) skutecne DIB zarizeni ----
-    void testDeviceDIB()
+    // ---- 6) skutecny DIB backend ----
+    void testGuardedBackendDIB()
     {
         fail.reset();
         drainLog();
 
-        Render::DeviceDIB device;
-        const auto color = device.targetCreate(RenderTargetDescriptor::FramebufferRGBA32bit(16, 16));
-        const auto depth = device.targetCreate(RenderTargetDescriptor::Depthbuffer32F(16, 16));
-        for (uint32_t i = 0; i < 16 * 16; ++i) device.targetGet(color).framebuffer[i] = i;
+        Render::GuardedBackendDIB backend;
+        const auto color = backend.targetCreate(RenderTargetDescriptor::FramebufferRGBA32bit(16, 16));
+        const auto depth = backend.targetCreate(RenderTargetDescriptor::Depthbuffer32F(16, 16));
+        for (uint32_t i = 0; i < 16 * 16; ++i) backend.targetGet(color).framebuffer[i] = i;
 
         // rozmer, ktery nevznikne: pole pixelu i hloubek
         // delsi nez max_size
         constexpr uint32_t kImpossible = 0xFFFFFFFFu;
-        const auto c = device.targetResize(color, kImpossible, kImpossible);
-        const auto d = device.targetResize(depth, kImpossible, kImpossible);
-        check(c == Render::DeviceDIB::TARGET_INVALID && d == Render::DeviceDIB::TARGET_INVALID,
+        const auto c = backend.targetResize(color, kImpossible, kImpossible);
+        const auto d = backend.targetResize(depth, kImpossible, kImpossible);
+        check(c == Render::GuardedBackendDIB::TARGET_INVALID && d == Render::GuardedBackendDIB::TARGET_INVALID,
             "DIB: nemozny rozmer vrati TARGET_INVALID");
 
-        const auto& colorTarget = device.targetGet(color);
-        const auto& depthTarget = device.targetGet(depth);
+        const auto& colorTarget = backend.targetGet(color);
+        const auto& depthTarget = backend.targetGet(depth);
         bool pixelsKept = colorTarget.framebuffer != nullptr;
         for (uint32_t i = 0; pixelsKept && i < 16 * 16; ++i) pixelsKept = colorTarget.framebuffer[i] == i;
         check(colorTarget.descriptor.width == 16 && colorTarget.descriptor.height == 16 && pixelsKept,
@@ -768,23 +768,23 @@ namespace DeviceFailuresTest {
             "DIB: hloubkovy target zustane s puvodnim rozmerem");
         check(takeErrors("targetResize") == 1, "DIB: selhani se nahlasi (jednou za radu)");
 
-        const auto ok = device.targetResize(color, 32, 8);
-        check(ok == color && device.targetGet(color).descriptor.width == 32,
+        const auto ok = backend.targetResize(color, 32, 8);
+        check(ok == color && backend.targetGet(color).descriptor.width == 32,
             "DIB: po selhani se dalsi zmena rozmeru povede");
 
         // tazeni okraje okna (Chyba-30): do uz pouzite velikosti bez haldy, a
         // zvetsovani po krocich alokuje jen obcas
         const auto cleared = [&](uint32_t w, uint32_t h) {
-            const auto& ct = device.targetGet(color);
-            const auto& dt = device.targetGet(depth);
+            const auto& ct = backend.targetGet(color);
+            const auto& dt = backend.targetGet(depth);
             bool ok = ct.descriptor.width == w && ct.descriptor.height == h && dt.descriptor.width == w && dt.descriptor.height == h
                 && dt.isDepthUsable() && ct.isColorUsable();
             for (uint32_t i = 0; ok && i < w * h; ++i) ok = ct.framebuffer[i] == 0 && dt.depthbuffer[i] == 0.0f;
             return ok;
         };
-        const auto both = [&](uint32_t w, uint32_t h) { device.targetResize(color, w, h); device.targetResize(depth, w, h); };
+        const auto both = [&](uint32_t w, uint32_t h) { backend.targetResize(color, w, h); backend.targetResize(depth, w, h); };
         both(64, 48);
-        for (uint32_t i = 0; i < 64 * 48; ++i) { device.targetGet(color).framebuffer[i] = 7; device.targetGet(depth).depthbuffer[i] = 7.0f; }
+        for (uint32_t i = 0; i < 64 * 48; ++i) { backend.targetGet(color).framebuffer[i] = 7; backend.targetGet(depth).depthbuffer[i] = 7.0f; }
         long ops = -1;
         {
             GLibppTests::HeapOpsScope heap;
@@ -805,16 +805,16 @@ namespace DeviceFailuresTest {
 
         // skutecny nedostatek pameti pri zvetseni: rozmer, obsah i ukazatel zustanou
         const size_t used = 164 * 48;
-        for (uint32_t i = 0; i < used; ++i) { device.targetGet(color).framebuffer[i] = i; device.targetGet(depth).depthbuffer[i] = float(i); }
-        const uint32_t* memory = device.targetGet(color).framebuffer;
+        for (uint32_t i = 0; i < used; ++i) { backend.targetGet(color).framebuffer[i] = i; backend.targetGet(depth).depthbuffer[i] = float(i); }
+        const uint32_t* memory = backend.targetGet(color).framebuffer;
         drainLog();
         {
             GLibppTests::HeapLimitScope noMemory(4096);
             both(400, 100);
         }
         {
-            const auto& ct = device.targetGet(color);
-            const auto& dt = device.targetGet(depth);
+            const auto& ct = backend.targetGet(color);
+            const auto& dt = backend.targetGet(depth);
             bool kept = ct.descriptor.width == 164 && ct.descriptor.height == 48 && ct.framebuffer == memory
                 && dt.descriptor.width == 164 && dt.descriptor.height == 48 && dt.isDepthUsable();
             for (uint32_t i = 0; kept && i < used; ++i) kept = ct.framebuffer[i] == i && dt.depthbuffer[i] == float(i);
@@ -833,24 +833,24 @@ namespace DeviceFailuresTest {
 
 namespace GLibppTests {
 
-    void runDeviceFailureTests()
+    void runBackendFailureTests()
     {
-        section("Selhani zarizeni: start");
-        DeviceFailuresTest::testStartup();
-        section("Selhani zarizeni: zmena rozmeru za behu");
-        DeviceFailuresTest::testResize();
-        section("Selhani zarizeni: kresleni za behu");
-        DeviceFailuresTest::testDraw();
+        section("Selhani backendu: start");
+        BackendFailuresTest::testStartup();
+        section("Selhani backendu: zmena rozmeru za behu");
+        BackendFailuresTest::testResize();
+        section("Selhani backendu: kresleni za behu");
+        BackendFailuresTest::testDraw();
         section("Kontrakt backendu (Engine-11)");
-        DeviceFailuresTest::testBackendContract();
-        section("Selhani zarizeni: FramePipeline");
-        DeviceFailuresTest::testFramePipeline();
+        BackendFailuresTest::testBackendContract();
+        section("Selhani backendu: FramePipeline");
+        BackendFailuresTest::testFramePipeline();
         section("Plny draw list (chovani z Release)");
-        DeviceFailuresTest::testDrawListOverflow();
+        BackendFailuresTest::testDrawListOverflow();
         section("Arena davek");
-        DeviceFailuresTest::testBatchArena();
-        section("Selhani zarizeni: skutecne DIB");
-        DeviceFailuresTest::testDeviceDIB();
+        BackendFailuresTest::testBatchArena();
+        section("Selhani backendu: skutecne DIB");
+        BackendFailuresTest::testGuardedBackendDIB();
     }
 
 }

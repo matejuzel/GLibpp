@@ -3,8 +3,8 @@
 # Soubory, ktere se prekladaji jen s toolkitem (ClCompile z GlibCuda.targets
 # a z podmineneho ItemGroup v Auto.vcxproj - dnes tri kontroly explicitni
 # instanciaci), se tu prelozi
-# s DeviceDIB dosazenym misto DeviceCUDA. Overi to sablony enginu (Renderer,
-# FramePipeline, Host::run) a hru dema proti rozhrani zarizeni - NE kod CUDA
+# s GuardedBackendDIB dosazenym misto GuardedBackendCUDA. Overi to sablony enginu (Renderer,
+# FramePipeline, Host::run) a hru dema proti rozhrani backendu - NE kod CUDA
 # backendu samotneho (BackendCUDA.h, .cu). Skutecny preklad jde jen na stroji
 # s toolkitem.
 #
@@ -71,9 +71,9 @@ foreach ($item in $files) {
     $fullPath = Join-Path $repoRoot $f
     if (-not (Test-Path $fullPath)) { $failed++; Write-Output "FAIL  $f neexistuje"; continue }
     $source = [System.IO.File]::ReadAllText($fullPath)
-    if ($source -notmatch "DeviceCUDA") { Write-Output "POZOR: $f neobsahuje DeviceCUDA - neni co dosazovat"; }
+    if ($source -notmatch "GuardedBackendCUDA") { Write-Output "POZOR: $f neobsahuje GuardedBackendCUDA - neni co dosazovat"; }
     $standin = Join-Path $outDir "$name.cpp"
-    [System.IO.File]::WriteAllText($standin, $source.Replace("DeviceCUDA", "DeviceDIB"), $utf8Bom)
+    [System.IO.File]::WriteAllText($standin, $source.Replace("GuardedBackendCUDA", "GuardedBackendDIB"), $utf8Bom)
 
     # stejne volby jako sdilene nastaveni prekladu (C++20, /utf-8, W4, Debug)
     $cmd = "`"$VcVars`" >nul 2>nul && cl /nologo /std:c++20 /utf-8 /W4 /wd4324 /EHsc /permissive- /D_DEBUG /D_CONSOLE /c $include /Fo`"$outDir\$name.obj`" `"$standin`" 2>&1"
@@ -90,8 +90,8 @@ foreach ($item in $files) {
     }
 }
 
-if ($failed -gt 0) { Write-Output "FAIL: $failed z $($files.Count) souboru se s DIB zarizenim neprelozilo"; exit 1 }
-Write-Output "PASS: $($files.Count) souboru prelozeno s DeviceDIB misto DeviceCUDA (skutecny preklad s CUDA to nenahrazuje)"
+if ($failed -gt 0) { Write-Output "FAIL: $failed z $($files.Count) souboru se s DIB backendem neprelozilo"; exit 1 }
+Write-Output "PASS: $($files.Count) souboru prelozeno s GuardedBackendDIB misto GuardedBackendCUDA (skutecny preklad s CUDA to nenahrazuje)"
 
 # skutecny kod CUDA s nahradnimi hlavickami
 & (Join-Path $PSScriptRoot "nahrada.ps1") -VcVars $VcVars

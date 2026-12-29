@@ -1,6 +1,6 @@
 ﻿#pragma once
 
-// Hlavicku zarizeni (DeviceDIB.h, DeviceCUDA.h) a platformy
+// Hlavicku backendu (GuardedBackendDIB.h, GuardedBackendCUDA.h) a platformy
 // (HostPlatformWin32.h) si vklada, kdo Host::run vola - obvykle
 // HostBackends.h. Tady se nic z GLibpp::Platform objevit nesmi (backlog
 // Engine-23, hlida docs/schema/zavislosti.ps1). Poradi
@@ -48,10 +48,10 @@ namespace GLibpp::Host {
         // vykreslovani na disk necekaji. Nizka priorita. Vlakno vznikne s
         // objektem a v destruktoru se zastavi a pripoji - i kdyz Host::run
         // opousti vyjimka. Spi, kdyz neni prace; workOne nikdy nevyhodi.
-        template <typename Device, typename OS>
+        template <typename Backend, typename OS>
         class TextureStreamingWorker {
         public:
-            explicit TextureStreamingWorker(Render::TextureStreamer<Device>& streaming)
+            explicit TextureStreamingWorker(Render::TextureStreamer<Backend>& streaming)
                 : streaming(streaming)
                 , thread([this]() {
                       OS::setThreadPriority(ThreadPriority::BelowNormal);
@@ -74,7 +74,7 @@ namespace GLibpp::Host {
             TextureStreamingWorker& operator=(const TextureStreamingWorker&) = delete;
 
         private:
-            Render::TextureStreamer<Device>& streaming;
+            Render::TextureStreamer<Backend>& streaming;
             std::atomic<bool> stopRequested{ false };
             std::thread thread;   // posledni clen: vznika az po ostatnich
         };
@@ -102,7 +102,7 @@ namespace GLibpp::Host {
     //    settings.logicHz. Priorita ThreadPriority::Highest. Na zpravach okna
     //    nezavisi - bezi dal, i kdyz uzivatel okno tahne nebo meni jeho
     //    velikost (Windows v tu chvili drzi vlakno okna ve vlastni smycce).
-    //  - RENDER vlakno vlastni zarizeni Device od vzniku po zanik: vytvori ho
+    //  - RENDER vlakno vlastni backend (typ Backend) od vzniku po zanik: vytvori ho
     //    i s targety okna, nahraje do nej assety, kresli tak rychle, jak staci
     //    (Renderer::runLoop, takt dava obrazovka; vola Game::buildDrawList), a
     //    na konci ho zrusi. Priorita ThreadPriority::AboveNormal.
@@ -133,25 +133,25 @@ namespace GLibpp::Host {
     //  vykreslovani do nej zapisuje logika, potom ho cte jen vykreslovani).
     //
     // Poradi startu: okno -> start vlakna logiky: Game::setup -> prvni stav
-    // publikovan s casem 0 -> start render vlakna: zarizeni a targety,
-    // zmrazeni uloziste assetu a jejich nahrani do zarizeni -> logika pocka,
+    // publikovan s casem 0 -> start render vlakna: backend a targety,
+    // zmrazeni uloziste assetu a jejich nahrani do backendu -> logika pocka,
     // az je tohle hotove -> smycka pevneho kroku. Hodiny logiky se spousti
-    // az tady, takze priprava assetu, vznik zarizeni ani nahrani assetu se
+    // az tady, takze priprava assetu, vznik backendu ani nahrani assetu se
     // do casu hry nepocitaji (jen pri prvnim behu v procesu: pocatek hodin
     // je spolecny, dalsi beh zacne davkou dohanejicich kroku). Hlavni vlakno po celou dobu pumpuje zpravy.
     //
     // Konec: zavreni okna, nebo hra v kroku zavola LogicStep::requestQuit.
     // Smycka logiky dobehne, okno se schova, vykreslovani se zastavi a pocka
-    // se na jeho vlakno (to pred koncem zrusi zarizeni), vlakno logiky skonci
+    // se na jeho vlakno (to pred koncem zrusi backend), vlakno logiky skonci
     // a hlavni vlakno zrusi uloziste assetu a okno. Zavreni okna ho samo
     // nezrusi - okno existuje, dokud do nej render vlakno muze kreslit. Kdyz
     // uzivatel v tu chvili okno tahne, ukonceni se dokonci, az ho pusti.
-    // Zavreni behem pripravy (Game::setup, vznik zarizeni) se projevi az po
+    // Zavreni behem pripravy (Game::setup, vznik backendu) se projevi az po
     // ni. Zname omezeni: kdyz se logika nebo vykreslovani zasekne, okno po
     // zavreni zustane otevrene a program neskonci (backlog Stabilita-8).
     //
     // Chyby (std::exception i cokoli jineho): kdyz se nepodari vytvorit okno
-    // (vyjimka rekne, ktere volani systemu selhalo) nebo zarizeni, kdyz
+    // (vyjimka rekne, ktere volani systemu selhalo) nebo backend, kdyz
     // vyhodi Game::setup nebo Game::update, nebo kdyz vyhodi vykreslovani
     // na svem vlakne (napr. Game::buildDrawList), beh se
     // ukonci stejnym poradim jako vyse a vyjimka se vyhodi znovu na volajicim
@@ -164,7 +164,7 @@ namespace GLibpp::Host {
     // text (vypis do ni stoji), run se nevrati.
     // Target okna, ktery pri startu nevznikne, jde stejnou cestou (vyjimka
     // z vykreslovani). Nepovedena zmena velikosti okna za behu nic nezastavi:
-    // zarizeni ji nahlasi a kresli se dal v puvodni velikosti (Chyba-3). U CUDA
+    // backend ji nahlasi a kresli se dal v puvodni velikosti (Chyba-3). U CUDA
     // nepovedena alokace na GPU vyjimku nehodi, target zustane rozbity
     // (Chyba-14).
     //
@@ -176,12 +176,12 @@ namespace GLibpp::Host {
     // game musi prezit volani a po jeho zacatku s nim volajici nesmi hybat.
     // Game::setup, Game::update a Game::publishState bezi na vlakne logiky, ne
     // na volajicim.
-    template <typename Device, typename Game, typename OS>
+    template <typename Backend, typename Game, typename OS>
         requires Render::DrawListSource<Game> && GameLogic<Game> && HostPlatform<OS>
     void run(Game& game, const Settings& settings)
     {
         using State = typename Game::State;
-        using RendererT = Render::Renderer<Device, Game, typename OS::Presenter, typename OS::Sleeper>;
+        using RendererT = Render::Renderer<Backend, Game, typename OS::Presenter, typename OS::Sleeper>;
 
         // Poradi deklaraci je poradi vlastnictvi: co je deklarovano pozdeji,
         // zanika driv. Vlakno logiky (a pres nej render vlakno) saha na
@@ -201,10 +201,10 @@ namespace GLibpp::Host {
         // Pracovni vlakno zanikne (a pripoji se) pred streamingem i ulozistem.
         Render::TextureStreaming textureStreaming(resources,
             [](const std::string& path) { return OS::loadImage(path); });
-        // pracovni a render strana pro toto zarizeni (nahravac zarizeni,
+        // pracovni a render strana pro tento backend (nahravac backendu,
         // Streaming-13); pracovni vlakno zanikne pred nimi
-        Render::TextureStreamer<Device> textureStreamer(textureStreaming);
-        detail::TextureStreamingWorker<Device, OS> textureStreamingWorker(textureStreamer);
+        Render::TextureStreamer<Backend> textureStreamer(textureStreaming);
+        detail::TextureStreamingWorker<Backend, OS> textureStreamingWorker(textureStreamer);
 
         // stav sveta: logika zapisuje, vykreslovani cte
         Render::LogicSnapshotBuffer<State> states;
@@ -219,7 +219,7 @@ namespace GLibpp::Host {
 
         // stav behu vykreslovaci smycky a pozadavek na zmenu velikosti:
         // jedine, cim ostatni vlakna do vykreslovani mluvi
-        Render::RenderLoopControl<Device> renderControl;
+        Render::RenderLoopControl<Backend> renderControl;
         renderControl.textureStreamer = &textureStreamer;
 
         // vlakno logiky ji nastavi, kdyz konci - hlavni vlakno na ni ceka
@@ -287,7 +287,7 @@ namespace GLibpp::Host {
                     logic.start(setupContext);
                 }
 
-                // Vykreslovani zije cele na svem vlakne: Renderer (zarizeni,
+                // Vykreslovani zije cele na svem vlakne: Renderer (backend,
                 // targety) tam vznikne, nahraje si assety, kresli a nakonec
                 // zanikne. Sem se vraci jen zprava "pripraveno / selhalo".
                 OwnedThread renderThread(
@@ -309,7 +309,7 @@ namespace GLibpp::Host {
                     [](RendererT& renderer) { renderer.runLoop(); },
                     [&renderControl]() { renderControl.running.stop(); });
 
-                // pocka, az je vykreslovani pripravene; kdyz se zarizeni
+                // pocka, az je vykreslovani pripravene; kdyz se backend
                 // nepodarilo vytvorit, vyhodi tu jeho vyjimku. Ceka vlakno
                 // logiky - vlakno okna mezitim dal pumpuje zpravy.
                 renderThread.waitUntilReady();
@@ -327,7 +327,7 @@ namespace GLibpp::Host {
                 if (settings.render.telemetry) {
                     Core::LogicTelemetry::Config tc;
                     tc.spikeMs = settings.render.telemetrySpikeMs;
-                    tc.lateSpikeMs = Render::FramePipeline<Device, Game>::kInterpDelayTicks * 1000.0 / settings.logicHz;
+                    tc.lateSpikeMs = Render::FramePipeline<Backend, Game>::kInterpDelayTicks * 1000.0 / settings.logicHz;
                     tc.historyFrames = settings.render.telemetryCsv.empty() ? 0 : detail::kLogicTelemetryHistorySteps;
                     logicTelemetry.emplace(tc);
                 }
@@ -375,7 +375,7 @@ namespace GLibpp::Host {
                 }
 
                 // Okno zmizi hned; zrusi se az po dobehnuti vlaken (zanik
-                // zarizeni muze chvili trvat).
+                // backendu muze chvili trvat).
                 platform.hide();
                 renderThread.stopAndJoin();
 

@@ -9,7 +9,7 @@ namespace GLibpp::Render {
 
     // Textura pripravena k nahrani za behu (backlog Streaming-12): kanonicka
     // data a jejich filtracni urovne (RIP-map). Stavi ji pracovni vlakno
-    // streamingu, ne render vlakno - nahrani do zarizeni pak uz je jen kopie
+    // streamingu, ne render vlakno - nahrani do backendu pak uz je jen kopie
     // (stavba urovni velke textury trva desitky ms, v Debug i sekundy).
     struct PreparedTexture {
         Assets::TextureData data;

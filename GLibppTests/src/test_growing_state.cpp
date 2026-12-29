@@ -20,7 +20,7 @@
 #include <vector>
 
 #include "FramePipeline.h"
-#include "DeviceDIB.h"
+#include "GuardedBackendDIB.h"
 #include "LogicPipeline.h"
 #include "MeshFactory.h"
 
@@ -126,10 +126,10 @@ namespace GrowingTest {
     }
 
     constexpr double kTick = 0.25;
-    using Pipeline = Render::FramePipeline<Render::DeviceDIB, SwarmGame>;
+    using Pipeline = Render::FramePipeline<Render::GuardedBackendDIB, SwarmGame>;
 
     struct Rig {
-        Render::DeviceDIB device;
+        Render::GuardedBackendDIB backend;
         Assets::ResourceManager resources;
         SwarmGame game;
         Render::LogicSnapshotBuffer<SwarmState> states;
@@ -144,7 +144,7 @@ namespace GrowingTest {
             Assets::AssetLoader assets(resources, {}, {});
             Host::SetupContext context{ resources, 32, 32, assets };
             logic.start(context);
-            pipeline = std::make_unique<Pipeline>(device, resources, game, states, 1.0 / kTick, 32, 32);
+            pipeline = std::make_unique<Pipeline>(backend, resources, game, states, 1.0 / kTick, 32, 32);
             pipeline->uploadResources();
         }
 
@@ -172,7 +172,7 @@ namespace GrowingTest {
         rig.start();
         const SwarmGame& g = rig.game;
 
-        rig.frame(0.0);   // zahrati: pracovni pole zarizeni vzniknou pri prvnim kresleni
+        rig.frame(0.0);   // zahrati: pracovni pole backendu vzniknou pri prvnim kresleni
         check(g.seenCount == 1 && g.seenFirst.x == 1.0f, "roste: pocatecni stav se kresli tak, jak je");
 
         rig.logicStep(1, 600);

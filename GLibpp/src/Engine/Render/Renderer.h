@@ -35,7 +35,7 @@ namespace GLibpp::Render {
     // smycku spousti (hostitel), a musi to prezit Renderer i jeho vlakno -
     // Renderer sam vznika a zanika na render vlakne, takze na nej jine vlakno
     // sahat nemuze.
-    template <typename Device>
+    template <typename Backend>
     struct RenderLoopControl {
         // stop() z ridiciho vlakna smycku ukonci (i kdyz jeste nezacala);
         // smycka sama vola jen start() a isRunning()
@@ -48,7 +48,7 @@ namespace GLibpp::Render {
         // streamovane textury (Streaming-12, -13): smycka na zacatku snimku
         // zapoji hotove nahrane textury a provede pusteni (applyResults);
         // nullptr = nic
-        TextureStreamer<Device>* textureStreamer = nullptr;
+        TextureStreamer<Backend>* textureStreamer = nullptr;
 
         // Kam smycka jednou za sekundu posle titulek (UTF-8, text plati jen po
         // dobu volani); prazdne = nikam. Vola se z render vlakna, takze nesmi
@@ -57,7 +57,7 @@ namespace GLibpp::Render {
     };
 
     // kolik streamovanych textur smi smycka zapojit za jeden snimek. Se
-    // zarizenim, ktere nahrava mimo render vlakno (CUDA), je zapojeni
+    // backendem, ktery nahrava mimo render vlakno (CUDA), je zapojeni
     // levne; bez nej (DIB) je to kopie desitek az stovek MB (0,5 m/px blok
     // ~80 MB), vic naraz by snimek protahlo
     constexpr uint32_t kStreamedUploadsPerFrame = 1;
@@ -200,7 +200,7 @@ namespace GLibpp::Render {
         return t;
     }
 
-    // Vykreslovaci smycka nad zarizenim Device pro hru Game; hotove obrazy
+    // Vykreslovaci smycka nad backendem (typ Backend) pro hru Game; hotove obrazy
     // ukazuje Presenter (FramePresenter) a na strop FPS ceka Sleeper (Core::Sleeper).
     //
     // O okne ani o obrazovce nevi: rozmer dostane pri vzniku a pak zpravou
@@ -212,30 +212,30 @@ namespace GLibpp::Render {
     // listu i jeho kapacitu dodava typ Game (pozadavky viz DrawListSource).
     // Samotny snimek (prijem stavu od logiky, interpolace v case, stavba a
     // prehrani draw listu, targety okna) je krok FramePipeline::step. Renderer
-    // k nemu pridava to, co krok zamerne nema: zarizeni, hodiny, prevzeti
+    // k nemu pridava to, co krok zamerne nema: backend, hodiny, prevzeti
     // pozadavku na zmenu velikosti z vlakna okna, poslani obrazu na
     // obrazovku, cekani na obrazovku, titulek okna a vypisy.
     //
     // Vlakna: cely Renderer zije na RENDER vlakne - konstruktor (vznik
-    // zarizeni a targetu), runLoop i destruktor (zanik zarizeni). Ostatni
-    // vlakna s nim mluvi jen pres RenderLoopControl. Zarizeni tak ma jedine
+    // backendu a targetu), runLoop i destruktor (zanik backendu). Ostatni
+    // vlakna s nim mluvi jen pres RenderLoopControl. Backend tak ma jedine
     // vlakno, coz potrebuje backend s kontextem vazanym na vlakno (OpenGL).
-    template <typename Device, typename Game, typename Presenter, typename Sleeper>
+    template <typename Backend, typename Game, typename Presenter, typename Sleeper>
         requires DrawListSource<Game> && FramePresenter<Presenter> && Core::Sleeper<Sleeper>
     class Renderer {
 
     private:
 
-        using Pipeline = FramePipeline<Device, Game>;
+        using Pipeline = FramePipeline<Backend, Game>;
         using SnapshotBuffer = typename Pipeline::SnapshotBuffer;
 
-        // poradi clenu je poradi vzniku: pipeline si drzi odkaz na device
-        Device device;
+        // poradi clenu je poradi vzniku: pipeline si drzi odkaz na backend
+        Backend backend;
         Pipeline pipeline;
         Presenter presenter;
 
         // stav behu a pozadavek na zmenu velikosti - vlastni je ten, kdo smycku ridi
-        RenderLoopControl<Device>& control;
+        RenderLoopControl<Backend>& control;
 
         float logicHz;
 
@@ -247,26 +247,26 @@ namespace GLibpp::Render {
         // Vola se na render vlakne. width a height jsou pocatecni rozmer obrazu
         // (klientska plocha okna). game, resources, logicStateBuffered i control
         // musi Renderer prezit.
-        // Kdyz se nepodari vytvorit zarizeni, targety okna nebo alokovat
+        // Kdyz se nepodari vytvorit backend, targety okna nebo alokovat
         // draw list s kapacitou, kterou rekla hra, vyhodi vyjimku. Vyjimka:
         // CUDA target, kteremu nevyjde alokace na GPU, vznikne rozbity a
         // vyjimku nehodi (backlog Chyba-14).
         Renderer(Presenter framePresenter, uint32_t width, uint32_t height, Assets::ResourceManager& resources, const Game& game,
                  SnapshotBuffer& logicStateBuffered, float logicHz,
-                 const RenderSettings& settings, RenderLoopControl<Device>& control)
-            : pipeline(device, resources, game, logicStateBuffered, logicHz, width, height)
+                 const RenderSettings& settings, RenderLoopControl<Backend>& control)
+            : pipeline(backend, resources, game, logicStateBuffered, logicHz, width, height)
             , presenter(std::move(framePresenter))
             , control(control)
             , logicHz(logicHz)
             , settings(settings)
         {
-            device.frameStatsEnable(settings.triangleStats);
+            backend.frameStatsEnable(settings.triangleStats);
             const FrameInfo targets = pipeline.frameInfo();
             Core::Log::debug("vykreslovani: barevny target %u, hloubkovy target %u",
                              static_cast<unsigned>(targets.framebuffer.index), static_cast<unsigned>(targets.depthbuffer.index));
         }
 
-        // Zmrazi uloziste assetu a nahraje je do zarizeni
+        // Zmrazi uloziste assetu a nahraje je do backendu
         // (FramePipeline::uploadResources). Vola se prave jednou, na render
         // vlakne, pred runLoop; od te chvile do uloziste nikdo nezapisuje.
         void uploadResources()
@@ -291,7 +291,7 @@ namespace GLibpp::Render {
             FrameStats lastFrameStats;
 
             // jmeno backendu do titulku; vybrany automaticky = s poznamkou
-            const std::string backendLabel = std::string(Device::kBackendName)
+            const std::string backendLabel = std::string(Backend::kBackendName)
                 + (settings.backendAutomatic ? " \u00b7 auto" : "");
 
             Sleeper sleeper;
@@ -325,10 +325,10 @@ namespace GLibpp::Render {
                 if (telemetry) [[unlikely]] telemetry->beginFrame(timer.sinceStart());
 
                 // streamovane textury: obsah mist se meni jen tady, mezi
-                // snimky (predchozi snimek muze na GPU jeste bezet - zarizeni
-                // uvolnuje razene streamem) - kontrakt RenderDevice::textureStream
+                // snimky (predchozi snimek muze na GPU jeste bezet - backend
+                // uvolnuje razene streamem) - kontrakt GuardedBackend::textureStream
                 if (control.textureStreamer)
-                    control.textureStreamer->applyResults(device, kStreamedUploadsPerFrame);
+                    control.textureStreamer->applyResults(backend, kStreamedUploadsPerFrame);
                 mark(Core::FramePhase::Streaming);
                 // budouci seam pro MESHE vznikle za behu (Streaming-2): stejny
                 // vzor - fronta z logiky (Core::SpscQueue), registrace a nahrani
@@ -337,10 +337,10 @@ namespace GLibpp::Render {
                 if (ResizeRequest rq; control.resizeRequest.consume(rq) && pipeline.needsResize(rq.width, rq.height))
                 {
                     // nejvys jednou za snimek, i kdyz se okraj okna tahne;
-                    // selhani nahlasi zarizeni samo (RenderDevice::targetResize).
+                    // selhani nahlasi backend sam (GuardedBackend::targetResize).
                     // Rozpracovany snimek by zmena rozmeru zahodila - ukaze se
-                    // jeste ve stare velikosti (RenderDevice::pendingFrame)
-                    presenter.show(device.pendingFrame());
+                    // jeste ve stare velikosti (GuardedBackend::pendingFrame)
+                    presenter.show(backend.pendingFrame());
                     if (pipeline.resize(rq.width, rq.height))
                         Core::Log::debug("okno: nova velikost %u x %u", static_cast<unsigned>(rq.width), static_cast<unsigned>(rq.height));
                 }
@@ -353,10 +353,10 @@ namespace GLibpp::Render {
                 const FrameStepInfo info = pipeline.step(timer.sinceStart());
                 mark(Core::FramePhase::Step);
 
-                presenter.show(device.finishFrame(pipeline.frameInfo().framebuffer));
+                presenter.show(backend.finishFrame(pipeline.frameInfo().framebuffer));
 
                 // statistika snimku je kompletni az po finishFrame (CUDA)
-                if (settings.triangleStats) lastFrameStats = device.frameStatsTake();
+                if (settings.triangleStats) lastFrameStats = backend.frameStatsTake();
                 mark(Core::FramePhase::Present);
 
                 // logujeme jen skutecne zaseky logiky (chybejici stav > pul ticku);

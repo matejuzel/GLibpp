@@ -1,6 +1,6 @@
 ﻿// Cely beh hostitele (Host::run) bez okna (backlog Engine-23, Test-12): misto
 // Windows dostane platformu, ktera jen zapisuje, co po ni hostitel chce, a
-// udalosti okna ji diktuje test. Vlakna, hodiny, vykreslovaci smycka a zarizeni
+// udalosti okna ji diktuje test. Vlakna, hodiny, vykreslovaci smycka a backend
 // DIB jsou skutecne.
 //
 // Hlida: na kterem vlakne co vznika a zanika, poradi startu a konce, konec na
@@ -29,7 +29,7 @@
 #include <thread>
 #include <vector>
 
-#include "DeviceDIB.h"
+#include "GuardedBackendDIB.h"
 #include "Host.h"
 #include "HostPlatform.h"
 
@@ -42,7 +42,7 @@ namespace HostRunTest {
 
     constexpr auto kTimeout = std::chrono::seconds(15);
 
-    // Jeden beh: co se delo a co ma platforma, hra a zarizeni udelat.
+    // Jeden beh: co se delo a co ma platforma, hra a backend udelat.
     struct World {
         struct Event { std::string what; std::thread::id thread; };
 
@@ -101,7 +101,7 @@ namespace HostRunTest {
         // render vlakno
         std::function<void()> draw = []() {};
         bool platformFails = false;
-        bool deviceFails = false;
+        bool backendFails = false;
         bool controllerFails = false;
         bool controllerRunFails = false;
     };
@@ -207,15 +207,15 @@ namespace HostRunTest {
     };
     static_assert(Host::HostPlatform<FakePlatform>);
 
-    // skutecne zarizeni DIB, ktere jen hlasi svuj vznik a zanik
-    class TestDevice : public Render::DeviceDIB {
+    // skutecny backend DIB, ktery jen hlasi svuj vznik a zanik
+    class TestBackendDIB : public Render::GuardedBackendDIB {
     public:
-        TestDevice()
+        TestBackendDIB()
         {
-            if (world->deviceFails) throw std::runtime_error("zarizeni nejde");
-            world->add("zarizeni vzniklo");
+            if (world->backendFails) throw std::runtime_error("backend nejde");
+            world->add("backend vznikl");
         }
-        ~TestDevice() { world->add("zarizeni zaniklo"); }
+        ~TestBackendDIB() { world->add("backend zanikl"); }
     };
 
     struct GameState {
@@ -261,7 +261,7 @@ namespace HostRunTest {
             Result r;
             r.caller = std::this_thread::get_id();
             TestGame game;
-            try { Host::run<TestDevice, TestGame, FakePlatform>(game, settings); }
+            try { Host::run<TestBackendDIB, TestGame, FakePlatform>(game, settings); }
             catch (const std::exception& e) { r.error = e.what(); }
             catch (...) { r.error = "jina vyjimka"; }
             return r;
@@ -299,17 +299,17 @@ namespace HostRunTest {
         const Result r = run(w);
 
         check(r.error.empty(), "Host::run: skonci na zadost hry (requestQuit) bez chyby");
-        check(inOrder(w, { "okno vzniklo", "setup", "zarizeni vzniklo", "prvni krok" }) && w.at("zarizeni vzniklo") < w.at("prvni snimek"),
-            "Host::run: start v poradi okno, setup, zarizeni, prvni krok");
-        check(inOrder(w, { "prvni krok", "okno schovano", "zarizeni zaniklo", "okno zaniklo" }),
-            "Host::run: konec v poradi schovat okno, zrusit zarizeni, zrusit okno");
+        check(inOrder(w, { "okno vzniklo", "setup", "backend vznikl", "prvni krok" }) && w.at("backend vznikl") < w.at("prvni snimek"),
+            "Host::run: start v poradi okno, setup, backend, prvni krok");
+        check(inOrder(w, { "prvni krok", "okno schovano", "backend zanikl", "okno zaniklo" }),
+            "Host::run: konec v poradi schovat okno, zrusit backend, zrusit okno");
 
-        const auto logic = w.threadOf("setup"), render = w.threadOf("zarizeni vzniklo");
+        const auto logic = w.threadOf("setup"), render = w.threadOf("backend vznikl");
         check(w.threadOf("okno vzniklo") == r.caller && w.threadOf("okno zaniklo") == r.caller,
             "Host::run: okno vznika i zanika na volajicim vlakne");
         check(logic != r.caller && w.threadOf("prvni krok") == logic, "Host::run: setup i kroky bezi na vlastnim vlakne logiky");
-        check(render != r.caller && render != logic && w.threadOf("prvni snimek") == render && w.threadOf("zarizeni zaniklo") == render,
-            "Host::run: zarizeni zije cele na render vlakne");
+        check(render != r.caller && render != logic && w.threadOf("prvni snimek") == render && w.threadOf("backend zanikl") == render,
+            "Host::run: backend zije cele na render vlakne");
         check(w.shownWidth == 32, "Host::run: prezenter dostava obraz v rozmeru okna");
         check(w.hasPriority(logic, Host::ThreadPriority::Highest) && w.hasPriority(render, Host::ThreadPriority::AboveNormal)
             && std::count_if(w.priorities.begin(), w.priorities.end(), [](const World::Priority& p) { return p.value == Host::ThreadPriority::BelowNormal; }) == 2
@@ -327,7 +327,7 @@ namespace HostRunTest {
             World w;
             w.pump = [&w](Host::WindowEvents& e) { if (w.steps >= 3) e.closeRequested(); };
             const Result r = run(w);
-            check(r.error.empty() && w.steps >= 3 && inOrder(w, { "prvni krok", "okno schovano", "zarizeni zaniklo", "okno zaniklo" }),
+            check(r.error.empty() && w.steps >= 3 && inOrder(w, { "prvni krok", "okno schovano", "backend zanikl", "okno zaniklo" }),
                 "Host::run: zavreni okna ukonci beh stejnym poradim");
         }
         {
@@ -337,7 +337,7 @@ namespace HostRunTest {
             w.pump = [&](Host::WindowEvents& e) { if (w.at("setup") >= 0) { e.closeRequested(); closed = true; } };
             w.setup = [&](Host::SetupContext&) { while (!closed) std::this_thread::sleep_for(std::chrono::milliseconds(1)); };
             const Result r = run(w);
-            check(r.error.empty() && w.steps == 0 && w.at("zarizeni zaniklo") >= 0,
+            check(r.error.empty() && w.steps == 0 && w.at("backend zanikl") >= 0,
                 "Host::run: po zavreni behem pripravy uz hra neudela zadny krok");
         }
     }
@@ -354,28 +354,28 @@ namespace HostRunTest {
             World w;
             w.setup = [](Host::SetupContext&) { throw std::runtime_error("setup"); };
             const Result r = run(w);
-            check(r.error == "setup" && w.at("zarizeni vzniklo") < 0 && w.at("okno zaniklo") >= 0,
-                "Host::run: vyjimka ze setup dojde volajicimu, zarizeni nevznikne");
+            check(r.error == "setup" && w.at("backend vznikl") < 0 && w.at("okno zaniklo") >= 0,
+                "Host::run: vyjimka ze setup dojde volajicimu, backend nevznikne");
         }
         {
             World w;
-            w.deviceFails = true;
+            w.backendFails = true;
             const Result r = run(w);
-            check(r.error == "zarizeni nejde" && w.steps == 0 && w.at("okno zaniklo") >= 0,
-                "Host::run: vyjimka ze vzniku zarizeni dojde volajicimu, hra se nekrokuje");
+            check(r.error == "backend nejde" && w.steps == 0 && w.at("okno zaniklo") >= 0,
+                "Host::run: vyjimka ze vzniku backendu dojde volajicimu, hra se nekrokuje");
         }
         {
             World w;
             w.step = [](Host::LogicStep&) { throw std::runtime_error("update"); };
             const Result r = run(w);
-            check(r.error == "update" && inOrder(w, { "okno schovano", "zarizeni zaniklo", "okno zaniklo" }),
+            check(r.error == "update" && inOrder(w, { "okno schovano", "backend zanikl", "okno zaniklo" }),
                 "Host::run: vyjimka z update uklidi vykreslovani a dojde volajicimu");
         }
         {
             World w;
             w.draw = []() { throw std::runtime_error("draw"); };
             const Result r = run(w);
-            check(r.error == "draw" && inOrder(w, { "prvni snimek", "zarizeni zaniklo", "okno zaniklo" }),
+            check(r.error == "draw" && inOrder(w, { "prvni snimek", "backend zanikl", "okno zaniklo" }),
                 "Host::run: vyjimka z buildDrawList ukonci hru a dojde volajicimu");
         }
         {
@@ -383,7 +383,7 @@ namespace HostRunTest {
             World w;
             w.draw = []() { throw std::runtime_error("draw"); };
             w.step = [&w](Host::LogicStep&) {
-                while (w.at("zarizeni zaniklo") < 0) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+                while (w.at("backend zanikl") < 0) std::this_thread::sleep_for(std::chrono::milliseconds(1));
                 throw std::runtime_error("update");
             };
             check(run(w).error == "update", "Host::run: selze-li logika i vykreslovani, plati vyjimka logiky");
@@ -437,7 +437,7 @@ namespace HostRunTest {
         check(r.error.empty() && width == 32 && height == 16, "Host::run: setup dostane rozmer okna");
         check(w.title.rfind("Zkouska \u00b7 [DIB]", 0) == 0, "Host::run: titulek zacina jmenem aplikace a backendem");
         const auto loader = w.threadOf("obrazek test.png");
-        check(loader != r.caller && loader != w.threadOf("setup") && loader != w.threadOf("zarizeni vzniklo"),
+        check(loader != r.caller && loader != w.threadOf("setup") && loader != w.threadOf("backend vznikl"),
             "Host::run: streamovany obrazek cte platforma na pracovnim vlakne");
         check(w.at("slozka programu") >= 0, "Host::run: soubory hry se hledaji i u programu");
     }
@@ -453,7 +453,7 @@ namespace HostRunTest {
             const auto thread = w.threadOf("ovladac vznikl");
             check(r.error.empty() && inOrder(w, { "ovladac vznikl", "ovladac zanikl", "okno zaniklo" }),
                 "Host::run: ovladac skonci pred oknem");
-            check(thread != r.caller && thread != w.threadOf("setup") && thread != w.threadOf("zarizeni vzniklo") && thread == w.threadOf("ovladac zanikl"),
+            check(thread != r.caller && thread != w.threadOf("setup") && thread != w.threadOf("backend vznikl") && thread == w.threadOf("ovladac zanikl"),
                 "Host::run: ovladac zije na vlastnim vlakne");
             check(w.hasPriority(thread, Host::ThreadPriority::AboveNormal), "Host::run: ovladac ma prioritu nad beznou");
         }

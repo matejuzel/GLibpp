@@ -1,4 +1,4 @@
-﻿// Explicitni instanciace Renderer<DeviceCUDA, ...> - drzi CUDA vetev
+﻿// Explicitni instanciace Renderer<GuardedBackendCUDA, ...> - drzi CUDA vetev
 // Rendereru prubezne kompilovanou pod cl nezavisle na tom, co instancuje
 // aplikace (zadny tichy rot). Soubor se kompiluje jen kdyz je na stroji CUDA toolkit
 // (podminka v vcxproj).
@@ -10,7 +10,7 @@
 // aplikace sama (demo: Examples/Auto/src/DemoGameCUDA.cpp).
 
 #include "Renderer.h"
-#include "DeviceCUDA.h"
+#include "GuardedBackendCUDA.h"
 
 namespace {
 
@@ -36,4 +36,4 @@ namespace {
 
 }
 
-template class GLibpp::Render::Renderer<GLibpp::Render::DeviceCUDA, ProbeGame, ProbePresenter, GLibpp::Core::ThreadSleeper>;
+template class GLibpp::Render::Renderer<GLibpp::Render::GuardedBackendCUDA, ProbeGame, ProbePresenter, GLibpp::Core::ThreadSleeper>;

@@ -1,7 +1,7 @@
-﻿// Zarizeni DIB bez okna: cela cesta mesh -> pixely pres verejne rozhrani
-// RenderDevice (registrace meshe a textury, stav kresleni, drawMesh/drawAxis, clear).
+﻿// Backend DIB bez okna: cela cesta mesh -> pixely pres verejne rozhrani
+// GuardedBackend (registrace meshe a textury, stav kresleni, drawMesh/drawAxis, clear).
 //
-// Zarizeni o okne nevi (Present-2). Kresli se do barevneho a
+// Backend o okne nevi (Present-2). Kresli se do barevneho a
 // hloubkoveho targetu v pameti a pixely se ctou primo z nich.
 //
 // Kazda scena ma dva druhy kontrol (viz ReferenceImage.h):
@@ -40,10 +40,10 @@
 #include "Contract.h"
 #include "Log.h"
 #include "DrawingState.h"
-#include "RenderDevice.h"
+#include "GuardedBackend.h"
 #include "RenderTargetBase.h"
 #include "ResourceManager.h"
-#include "DeviceDIB.h"
+#include "GuardedBackendDIB.h"
 #include "MeshResidency.h"
 #include "FrameStats.h"
 #include "Renderer.h"     // triangleStatsText
@@ -62,7 +62,7 @@ using GLibpp::Assets::TextureHandle;
 using GLibpp::Geometry::MeshData;
 using GLibpp::Geometry::MeshFactory;
 using GLibpp::Core::Color;
-using GLibpp::Render::DeviceDIB;
+using GLibpp::Render::GuardedBackendDIB;
 using GLibpp::Render::DrawList;
 using GLibpp::Assets::FragmentShaderId;
 using GLibpp::Render::MeshDrawItem;
@@ -174,53 +174,53 @@ namespace {
             0.0f, 0.0f, 0.0f, 1.0f);
     }
 
-    // ---- jeviste: zarizeni bez okna + barevny a hloubkovy target ----
+    // ---- jeviste: backend bez okna + barevny a hloubkovy target ----
     struct Stage {
-        DeviceDIB device;
+        GuardedBackendDIB backend;
         ResourceManager resources;
-        DeviceDIB::TargetHandle color;
-        DeviceDIB::TargetHandle depth;
+        GuardedBackendDIB::TargetHandle color;
+        GuardedBackendDIB::TargetHandle depth;
         GLibpp::Render::DrawingState drawingState;
 
         Stage()
         {
-            color = device.targetCreate(RenderTargetDescriptor::FramebufferRGBA32bit(W, H));
-            depth = device.targetCreate(RenderTargetDescriptor::Depthbuffer32F(W, H));
-            drawingState = device.createDrawingState();
+            color = backend.targetCreate(RenderTargetDescriptor::FramebufferRGBA32bit(W, H));
+            depth = backend.targetCreate(RenderTargetDescriptor::Depthbuffer32F(W, H));
+            drawingState = backend.createDrawingState();
             drawingState.framebufferHandle = color;
             drawingState.depthbufferHandle = depth;
             drawingState.setViewport({ 0, 0, W, H });
             drawingState.setProjection(projection());
             drawingState.setView(Mtx4::Identity());
             drawingState.clearColor = kBackground;
-            device.clear(drawingState);
+            backend.clear(drawingState);
         }
 
         // registrace stejnou cestou jako upload walk v Renderer::runLoop
         MeshHandle add(MeshData mesh)
         {
             const MeshHandle h = resources.meshRegister(std::move(mesh));
-            device.meshRegister(h, resources.meshGet(h));
+            backend.meshRegister(h, resources.meshGet(h));
             return h;
         }
 
         TextureHandle add(TextureData texture)
         {
             const TextureHandle h = resources.textureRegister(std::move(texture));
-            device.textureRegister(h, resources.textureGet(h));
+            backend.textureRegister(h, resources.textureGet(h));
             return h;
         }
 
-        void clear() { device.clear(drawingState); }
+        void clear() { backend.clear(drawingState); }
 
         void draw(MeshHandle h, const Mtx4& model, const Color& c, bool wire = false)
         {
-            device.drawMesh(drawingState, h, model, c, wire);
+            backend.drawMesh(drawingState, h, model, c, wire);
         }
 
         Image grab()
         {
-            const uint32_t* fb = device.targetGet(color).framebuffer;
+            const uint32_t* fb = backend.targetGet(color).framebuffer;
             Image img;
             img.width = W;
             img.height = H;
@@ -232,7 +232,7 @@ namespace {
         // pixel je zakryty geometrii = hloubka uz neni na hodnote po clear (far = 1)
         std::vector<uint8_t> coverage()
         {
-            const std::vector<float>& d = device.targetGet(depth).depthbuffer;
+            const std::vector<float>& d = backend.targetGet(depth).depthbuffer;
             std::vector<uint8_t> m(d.size());
             for (size_t i = 0; i < d.size(); ++i) m[i] = d[i] < 1.0f ? 1 : 0;
             return m;
@@ -555,8 +555,8 @@ namespace {
             "hloubka: obraz nezavisi na poradi kresleni (pevna barva)");
 
         // bez hloubkoveho bufferu rozhoduje poradi: posledni kresleny vyhrava
-        const DeviceDIB::TargetHandle keptDepth = s.drawingState.depthbufferHandle;
-        s.drawingState.depthbufferHandle = DeviceDIB::TARGET_INVALID;
+        const GuardedBackendDIB::TargetHandle keptDepth = s.drawingState.depthbufferHandle;
+        s.drawingState.depthbufferHandle = GuardedBackendDIB::TARGET_INVALID;
 
         s.clear();
         s.draw(ball, atDistance6(), kBlue);
@@ -814,7 +814,7 @@ namespace {
         // jedineho bodu (160, 120).
         s.clear();
         s.draw(cube, atDistance6(), kOrange);
-        s.device.drawAxis(s.drawingState, Mtx4::Translation(0.0f, 0.0f, -8.0f) * Mtx4::Scaling(2.0f));
+        s.backend.drawAxis(s.drawingState, Mtx4::Translation(0.0f, 0.0f, -8.0f) * Mtx4::Scaling(2.0f));
         Image img = s.grab();
 
         check(img.at(190, 120) == 0xFF0000u, "osy: osa X je cervena a je videt i za krychli");
@@ -846,7 +846,7 @@ namespace {
         s.clear();
         s.draw(cube, model, kOrange);
         s.draw(ball, model, kWhite, true);
-        s.device.drawAxis(s.drawingState, model * Mtx4::Scaling(2.4f));
+        s.backend.drawAxis(s.drawingState, model * Mtx4::Scaling(2.4f));
         GLibppTests::checkReference("draty-a-osy", s.grab());
     }
 
@@ -872,7 +872,7 @@ namespace {
 
         // Osy maji vlastni prepocet na obrazovku. Pocatek je ve stredu
         // viewportu (240, 180), X konci na (270, 180), Y na (240, 150).
-        s.device.drawAxis(s.drawingState, Mtx4::Translation(0.0f, 0.0f, -8.0f) * Mtx4::Scaling(2.0f));
+        s.backend.drawAxis(s.drawingState, Mtx4::Translation(0.0f, 0.0f, -8.0f) * Mtx4::Scaling(2.0f));
         const Image img = s.grab();
         check(img.at(255, 180) == 0xFF0000u && img.at(240, 165) == 0x00FF00u,
             "viewport v pravem dolnim ctvrtobrazu: osy se kresli do nej");
@@ -904,7 +904,7 @@ namespace {
             "clear: hloubka je vsude zpet na nejvzdalenejsi hodnote");
 
         check(renderRotatedCube(used, cube).pixels == expected.pixels,
-            "clear: scena nakreslena po clear je stejna jako na cistem zarizeni");
+            "clear: scena nakreslena po clear je stejna jako na cistem backendu");
     }
 
     // ---- 9) neplatne handly se tise preskoci ----
@@ -914,7 +914,7 @@ namespace {
         const MeshHandle second = s.add(MeshFactory::CreateIcosphere(1.3f, 1));
 
         // Handle na tentyz slot s jinou generaci (dnes ho vyrobi jen chyba,
-        // meshe se neodebiraji): zarizeni musi porovnat i generaci.
+        // meshe se neodebiraji): backend musi porovnat i generaci.
         const MeshHandle first{ second.index, second.generation + 1u };
 
         auto untouched = [&]() {
@@ -936,21 +936,21 @@ namespace {
     }
 
     // ---- 9b) hloubkovy target navazany jako framebuffer (Chyba-17) ----
-    // Pojistka zarizeni pod kontrolou draw listu (submitDrawList takovy target
+    // Pojistka backendu pod kontrolou draw listu (submitDrawList takovy target
     // nenavaze a nahlasi). Barvu nema kam zapsat: kresleni i clear barvy se preskoci jako u
     // neplatneho handlu (drive zapis pres nulovy ukazatel).
     void testDepthTargetAsFramebuffer()
     {
         Stage s;
         const MeshHandle cube = s.add(MeshFactory::CreateCube(2.0f));
-        std::vector<float>& d = s.device.targetGet(s.depth).depthbuffer;
+        std::vector<float>& d = s.backend.targetGet(s.depth).depthbuffer;
         std::fill(d.begin(), d.end(), 0.25f);
 
         s.drawingState.framebufferHandle = s.depth;
         s.drawingState.depthbufferHandle = GLibpp::Render::TARGET_INVALID;
         s.draw(cube, atDistance6(), kOrange);
         s.draw(cube, atDistance6(), kOrange, true);
-        s.device.drawAxis(s.drawingState, atDistance6());
+        s.backend.drawAxis(s.drawingState, atDistance6());
         s.clear();
         check(std::all_of(d.begin(), d.end(), [](float z) { return z == 0.25f; }),
             "hloubkovy target jako framebuffer: krychle, obrys, osy ani clear do nej nezapisou");
@@ -961,7 +961,7 @@ namespace {
         s.draw(cube, atDistance6(), kOrange);
         const Image img = s.grab();
         check(std::any_of(img.pixels.begin(), img.pixels.end(), [](uint32_t p) { return p != rgb(kBackground); }),
-            "hloubkovy target jako framebuffer: zarizeni potom kresli dal");
+            "hloubkovy target jako framebuffer: backend potom kresli dal");
     }
 
     // ---- 9b2) hloubka jineho rozmeru nez barva ----
@@ -982,8 +982,8 @@ namespace {
         for (const auto& size : sizes)
         {
             s.clear();
-            const auto other = s.device.targetCreate(RenderTargetDescriptor::Depthbuffer32F(size[0], size[1]));
-            std::vector<float>& d = s.device.targetGet(other).depthbuffer;
+            const auto other = s.backend.targetCreate(RenderTargetDescriptor::Depthbuffer32F(size[0], size[1]));
+            std::vector<float>& d = s.backend.targetGet(other).depthbuffer;
             std::fill(d.begin(), d.end(), -1.0f);
 
             s.drawingState.depthbufferHandle = other;
@@ -1040,7 +1040,7 @@ namespace {
         MeshData& data = s.resources.meshGetDynamic(quad);
         for (Vec4& p : data.positions) p.x += 1.0f;
         data.indices[5] = data.indices[4];   // kdyby se prenesl, jeden trojuhelnik zmizi
-        s.device.meshUpdate(quad, data);
+        s.backend.meshUpdate(quad, data);
         s.clear();
         s.draw(quad, atDistance6(), kOrange);
         const std::vector<uint8_t> after = s.coverage();
@@ -1055,12 +1055,12 @@ namespace {
         const MeshHandle neighbour = s.add(MeshFactory::CreateQuad(2.0f));
         for (Vec4& p : data.positions) p.x += 1.0f;
         data.positions.resize(8, Vec4(0.0f, 0.0f, 0.0f, 1.0f));
-        s.device.meshUpdate(quad, data);
+        s.backend.meshUpdate(quad, data);
         s.clear();
         s.draw(quad, atDistance6(), kOrange);
         const std::vector<uint8_t> same = s.coverage();
         data.positions.resize(3);
-        s.device.meshUpdate(quad, data);
+        s.backend.meshUpdate(quad, data);
         s.clear();
         s.draw(quad, atDistance6(), kOrange);
         const std::vector<uint8_t> sameAfterSmaller = s.coverage();
@@ -1129,7 +1129,7 @@ namespace {
         s.resources.meshGetDynamic(h).indices[5] = 4u;   // prvni index za vrcholy
         GLibpp::Core::LogRecord r;
         while (GLibpp::Core::Log::buffer().pop(r)) {}
-        s.device.meshRegister(h, s.resources.meshGet(h));
+        s.backend.meshRegister(h, s.resources.meshGet(h));
         int reports = 0;
         while (GLibpp::Core::Log::buffer().pop(r))
             if (r.level == GLibpp::Core::LogLevel::Error && std::string(r.text).find("neplatna data") != std::string::npos) ++reports;
@@ -1137,7 +1137,7 @@ namespace {
         s.draw(h, atDistance6(), kOrange);
         const std::vector<uint8_t> m = s.coverage();
         check(std::all_of(m.begin(), m.end(), [](uint8_t c) { return c == 0; }),
-            "mesh s neplatnymi daty se do zarizeni nenahraje a nekresli");
+            "mesh s neplatnymi daty se do backendu nenahraje a nekresli");
 
         const MeshHandle good = s.add(MeshFactory::CreateQuad(2.0f));
         s.draw(good, atDistance6(), kOrange);
@@ -1156,12 +1156,12 @@ namespace {
             t.height = H;
             t.pixels.assign(size_t(W) * H, 0u);
             t.dynamic = true;   // obsah plni backend, ne soubor
-            return s.device.textureTargetGet(s.add(std::move(t)));
+            return s.backend.textureTargetGet(s.add(std::move(t)));
         };
-        const DeviceDIB::TargetHandle colorCopy = captureTarget();
-        const DeviceDIB::TargetHandle depthCopy = captureTarget();
-        check(!(colorCopy == DeviceDIB::TARGET_INVALID) && !(depthCopy == DeviceDIB::TARGET_INVALID),
-            "kopie snimku: textura ma v zarizeni svuj target");
+        const GuardedBackendDIB::TargetHandle colorCopy = captureTarget();
+        const GuardedBackendDIB::TargetHandle depthCopy = captureTarget();
+        check(!(colorCopy == GuardedBackendDIB::TARGET_INVALID) && !(depthCopy == GuardedBackendDIB::TARGET_INVALID),
+            "kopie snimku: textura ma v backendu svuj target");
 
         // blizsi krychle uprostred, vzdalenejsi vpravo (celni steny v z = -5 a z = -11)
         s.draw(cube, atDistance6(), kOrange);
@@ -1170,9 +1170,9 @@ namespace {
         // obraz se zapamatuje PRED kopii: kopie opacnym smerem by obraz
         // prepsala prazdnou texturou a oba targety by se pak shodovaly take
         const Image before = s.grab();
-        s.device.targetCopyColor(s.color, colorCopy);
+        s.backend.targetCopyColor(s.color, colorCopy);
 
-        const uint32_t* copied = s.device.targetGet(colorCopy).framebuffer;
+        const uint32_t* copied = s.backend.targetGet(colorCopy).framebuffer;
         size_t differing = 0;
         for (size_t i = 0; i < before.pixels.size(); ++i)
             if ((copied[i] & kRgbMask) != before.pixels[i]) ++differing;
@@ -1180,8 +1180,8 @@ namespace {
             + std::to_string(differing) + " pixelu)");
         check(s.grab().pixels == before.pixels, "kopie snimku: zdrojovy obraz kopie nezmenila");
 
-        s.device.targetCopyDepthGray(s.depth, depthCopy);
-        const uint32_t* gray = s.device.targetGet(depthCopy).framebuffer;
+        s.backend.targetCopyDepthGray(s.depth, depthCopy);
+        const uint32_t* gray = s.backend.targetGet(depthCopy).framebuffer;
         auto grayAt = [&](int x, int y) { return gray[size_t(y) * W + x]; };
 
         const uint32_t nearGray = grayAt(160, 120);
@@ -1193,7 +1193,7 @@ namespace {
             "kopie hloubky: blizsi plocha je svetlejsi nez vzdalenejsi a ta svetlejsi nez pozadi");
     }
 
-    // ---- 11) davka pres skutecne zarizeni da stejny obraz jako jednotlive drawy ----
+    // ---- 11) davka pres skutecny backend da stejny obraz jako jednotlive drawy ----
     void testBatching()
     {
         Stage s;
@@ -1224,7 +1224,7 @@ namespace {
 
         GLibpp::Render::SubmitState reports;
         auto play = [&](const List& list) {
-            GLibpp::Render::submitDrawList(s.device, s.drawingState, list.begin(), list.end(),
+            GLibpp::Render::submitDrawList(s.backend, s.drawingState, list.begin(), list.end(),
                                            s.resources, arena, std::size(arena), reports);
             return s.grab();
         };
@@ -1255,7 +1255,7 @@ namespace {
 
     // ---- 12) zachyceni obrazu commandy draw listu (CopyColor, CopyDepthGray) ----
     // Stejna vec jako v testu 10, ale cela cesta: command -> prehrani ->
-    // zarizeni -> pixely v texture. Textury maji na zacatku jiny rozmer nez
+    // backend -> pixely v texture. Textury maji na zacatku jiny rozmer nez
     // obraz, takze se overi i dorovnani rozmeru.
     void testCaptureCommands()
     {
@@ -1291,11 +1291,11 @@ namespace {
         };
         GLibpp::Render::SubmitState reports;
         auto play = [&](const List& list) {
-            GLibpp::Render::submitDrawList(s.device, s.drawingState, list.begin(), list.end(),
+            GLibpp::Render::submitDrawList(s.backend, s.drawingState, list.begin(), list.end(),
                                            s.resources, arena, std::size(arena), reports);
         };
         auto imageOf = [&](TextureHandle texture) {
-            const auto& target = s.device.targetGet(s.device.textureTargetGet(texture));
+            const auto& target = s.backend.targetGet(s.backend.textureTargetGet(texture));
             Image img;
             img.width = target.descriptor.width;
             img.height = target.descriptor.height;
@@ -1346,8 +1346,8 @@ namespace {
 
         // c) po zmene velikosti framebufferu se textura dorovna pri dalsim zachyceni
         const uint32_t W2 = 160, H2 = 100;
-        s.color = s.device.targetResize(s.color, W2, H2);
-        s.depth = s.device.targetResize(s.depth, W2, H2);
+        s.color = s.backend.targetResize(s.color, W2, H2);
+        s.depth = s.backend.targetResize(s.depth, W2, H2);
 
         List resized{ 32 };
         resized.setFramebuffer(s.color);
@@ -1411,7 +1411,7 @@ namespace {
     }
 
 
-    // ---- statistika trojuhelniku (FrameStats.h, RenderDevice::frameStatsTake) ----
+    // ---- statistika trojuhelniku (FrameStats.h, GuardedBackend::frameStatsTake) ----
     // Projekce testu vidi ve vzdalenosti 6 rozsah |x| <= 4, |y| <= 3, near 1, far 33.
     void testTriangleStats()
     {
@@ -1434,64 +1434,64 @@ namespace {
         };
 
         // vychozi vypnuto: kresli se, ale nic se nepocita
-        check(!s.device.frameStatsEnabled(), "statistika trojuhelniku: vychozi je vypnuta");
+        check(!s.backend.frameStatsEnabled(), "statistika trojuhelniku: vychozi je vypnuta");
         s.draw(quad, inside, kOrange);
-        FrameStats f = s.device.frameStatsTake();
+        FrameStats f = s.backend.frameStatsTake();
         check(same(f, 0, 0), "statistika trojuhelniku: vypnuta vraci nuly (" + text(f) + ")");
 
-        s.device.frameStatsEnable(true);
+        s.backend.frameStatsEnable(true);
 
         s.draw(quad, inside, kOrange);
-        f = s.device.frameStatsTake();
+        f = s.backend.frameStatsTake();
         check(same(f, 2, 2), "statistika trojuhelniku: ctverec uvnitr - 2 odeslane, 2 vykreslene (" + text(f) + ")");
 
-        f = s.device.frameStatsTake();
+        f = s.backend.frameStatsTake();
         check(same(f, 0, 0), "statistika trojuhelniku: take vynuluje pocitadla (" + text(f) + ")");
 
         s.draw(quad, leftOut, kOrange);
         s.draw(quad, behind, kOrange);
         s.draw(quad, tooFar, kOrange);
-        f = s.device.frameStatsTake();
+        f = s.backend.frameStatsTake();
         check(same(f, 6, 0), "statistika trojuhelniku: mimo jehlan (vlevo, za kamerou, za far) se odesle, ale nevykresli (" + text(f) + ")");
 
         s.draw(quad, straddle, kOrange);
-        f = s.device.frameStatsTake();
+        f = s.backend.frameStatsTake();
         check(same(f, 2, 2), "statistika trojuhelniku: ctverec pres okraj jehlanu se pocita jako vykresleny, kazdy trojuhelnik jednou (" + text(f) + ")");
 
         s.draw(quad, inside, kOrange, true);
         s.draw(quad, leftOut, kOrange, true);
-        f = s.device.frameStatsTake();
+        f = s.backend.frameStatsTake();
         check(same(f, 4, 2), "statistika trojuhelniku: draty uvnitr se pocitaji, mimo jehlan ne (" + text(f) + ")");
 
         // drateny model se neorezava - obrys trojuhelniku pres okraj se nekresli, takze se nepocita
         s.draw(quad, straddle, kOrange, true);
-        f = s.device.frameStatsTake();
+        f = s.backend.frameStatsTake();
         check(same(f, 2, 0), "statistika trojuhelniku: drat pres okraj jehlanu se nekresli ani nepocita (" + text(f) + ")");
 
         // prepnuti zahodi nevyzvednuta cisla - po zapnuti se pocita od nuly
         s.draw(quad, inside, kOrange);
-        s.device.frameStatsEnable(false);
-        f = s.device.frameStatsTake();
+        s.backend.frameStatsEnable(false);
+        f = s.backend.frameStatsTake();
         check(same(f, 0, 0), "statistika trojuhelniku: vypnuti zahodi nevyzvednuta cisla (" + text(f) + ")");
-        s.device.frameStatsEnable(true);
-        f = s.device.frameStatsTake();
+        s.backend.frameStatsEnable(true);
+        f = s.backend.frameStatsTake();
         check(same(f, 0, 0), "statistika trojuhelniku: po zapnuti se pocita od nuly (" + text(f) + ")");
 
         // davka: kazda instance zvlast
         const MeshDrawItem items[3] = { { inside, kOrange }, { leftOut, kOrange }, { straddle, kOrange } };
-        s.device.drawMeshBatch(s.drawingState, quad, items, 3, false);
-        f = s.device.frameStatsTake();
+        s.backend.drawMeshBatch(s.drawingState, quad, items, 3, false);
+        f = s.backend.frameStatsTake();
         check(same(f, 6, 4), "statistika trojuhelniku: davka pocita kazdou instanci (" + text(f) + ")");
 
         // vic draw callu se v jednom snimku secte
         s.draw(cube, inside, kOrange);
         s.draw(quad, inside, kOrange);
-        f = s.device.frameStatsTake();
+        f = s.backend.frameStatsTake();
         check(same(f, 14, 14), "statistika trojuhelniku: draw cally snimku se sectou (" + text(f) + ")");
 
-        s.device.frameStatsEnable(false);
+        s.backend.frameStatsEnable(false);
         s.draw(cube, inside, kOrange);
-        f = s.device.frameStatsTake();
+        f = s.backend.frameStatsTake();
         check(same(f, 0, 0), "statistika trojuhelniku: po vypnuti se uz nepocita (" + text(f) + ")");
 
         // text do titulku okna
@@ -1530,9 +1530,9 @@ namespace {
 
 namespace GLibppTests {
 
-    void runDeviceTests()
+    void runBackendTests()
     {
-        section("Zarizeni DIB bez okna (mesh -> pixely)");
+        section("Backend DIB bez okna (mesh -> pixely)");
 
         try
         {
@@ -1562,7 +1562,7 @@ namespace GLibppTests {
         }
         catch (const std::exception& e)
         {
-            check(false, std::string("vyjimka v testech zarizeni: ") + e.what());
+            check(false, std::string("vyjimka v testech backendu: ") + e.what());
         }
     }
 

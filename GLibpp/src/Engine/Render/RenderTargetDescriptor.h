@@ -43,7 +43,7 @@ namespace GLibpp::Render {
             );
         }
 
-        // hloubka jako float - DIB backend testuje NDC z (viz kDepthFar v DeviceDIB);
+        // hloubka jako float - DIB backend testuje NDC z (viz kDepthFar v GuardedBackendDIB);
         // usage byl drive copy-paste ColorAttachment
         static RenderTargetDescriptor Depthbuffer32F(uint32_t width, uint32_t height) {
             return RenderTargetDescriptor(

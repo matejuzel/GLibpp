@@ -9,7 +9,7 @@ namespace GLibpp::Assets {
     // stejny layout jako framebuffer DIB backendu, takze residency upload je
     // proste kopie. Plni je platformovy image loader (Platform::ImageLoaderWin32),
     // vlastni je ResourceManager; backend residency (ShaderResource target,
-    // budouci GL textura) je vec konkretniho Device, klicovana handlem.
+    // budouci GL textura) je vec konkretniho Backend, klicovana handlem.
     struct TextureData {
         uint32_t width = 0;
         uint32_t height = 0;

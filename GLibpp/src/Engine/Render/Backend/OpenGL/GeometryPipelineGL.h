@@ -37,7 +37,7 @@ namespace GLibpp::Render {
     // siroky pixel, ale smi lezet o pixel jinde nez na DIB.
     //
     // Konstruktor hazi, kdyz ovladac program neprelozi. Kresleni nehazi a
-    // nealokuje; chyby GL cte zarizeni jednou za snimek.
+    // nealokuje; chyby GL cte backend jednou za snimek.
     class GeometryPipelineGL
     {
         const GLApi& api;

@@ -5,7 +5,7 @@
 //
 // Tady: samotny vypinac (Core/Contract.h) a uloziste assetu
 // (ResourceManager). Prehrani draw listu hlida test_drawlist.cpp, plny draw
-// list test_device_failures.cpp.
+// list test_backend_failures.cpp.
 
 #include "TestRunner.h"
 

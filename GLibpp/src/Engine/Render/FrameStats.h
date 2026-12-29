@@ -5,10 +5,10 @@
 namespace GLibpp::Render {
 
     // Statistika trojuhelniku za snimky (diagnostika, RenderSettings::triangleStats).
-    // Vraci ji zarizeni z frameStatsTake() (RenderDevice).
+    // Vraci ji backend z frameStatsTake() (GuardedBackend).
     //
     //  - trianglesSubmitted: trojuhelniky vsech kreslenych meshu (plnych
-    //    i dratenych) krat pocet instanci - co se zarizeni dalo nakreslit.
+    //    i dratenych) krat pocet instanci - co backend dostal k nakresleni.
     //    DIB nepocita draw, ktery se vubec nespusti. CUDA odeslane pocita
     //    na hostiteli pred spustenim kernelu, takze takovy draw (prazdny
     //    mesh, neznamy shader, vycerpana arena instanci) zapocita do

@@ -1,5 +1,5 @@
-﻿// Explicitni instanciace Host::run<DeviceCUDA, ...> - drzi hostitele
-// prubezne kompilovaneho pro CUDA zarizeni nezavisle na tom, co instancuje
+﻿// Explicitni instanciace Host::run<GuardedBackendCUDA, ...> - drzi hostitele
+// prubezne kompilovaneho pro CUDA backend nezavisle na tom, co instancuje
 // aplikace.
 // Soubor se kompiluje jen kdyz je na stroji CUDA toolkit (podminka v vcxproj).
 //
@@ -11,7 +11,7 @@
 
 #include "Host.h"
 #include "HostPlatformWin32.h"
-#include "DeviceCUDA.h"
+#include "GuardedBackendCUDA.h"
 
 namespace {
 
@@ -34,4 +34,4 @@ namespace {
 
 }
 
-template void GLibpp::Host::run<GLibpp::Render::DeviceCUDA, ProbeGame, GLibpp::Host::HostPlatformWin32>(ProbeGame&, const GLibpp::Host::Settings&);
+template void GLibpp::Host::run<GLibpp::Render::GuardedBackendCUDA, ProbeGame, GLibpp::Host::HostPlatformWin32>(ProbeGame&, const GLibpp::Host::Settings&);

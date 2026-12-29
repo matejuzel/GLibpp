@@ -20,7 +20,7 @@ Než začneš commitovat, projdi seznam „Kdy je změna hotová" v `CLAUDE.md`.
   ```
 - Změnu enginu prošel nezávislý revizor (agent `glib-reviewer`) a jeho nálezy jsou zapracované nebo zapsané v backlogu.
 - Změna, která se projeví v okně, byla spuštěna (skill `verifier-gui`, **vždy až po dotazu**), nebo je v commitu napsáno, že spuštěna nebyla.
-- Na stroji bez CUDA toolkitu po změně `Renderer`, `FramePipeline`, `Host::run`, `DemoGame` nebo rozhraní zařízení: skill `glib-cuda-check`.
+- Na stroji bez CUDA toolkitu po změně `Renderer`, `FramePipeline`, `Host::run`, `DemoGame` nebo rozhraní backendu: skill `glib-cuda-check`.
 - Backlog, schéma (`docs/schema/over.ps1` ověří, že se vykreslí) a `CLAUDE.md` odpovídají kódu.
 
 ## 1. Kontrola kódování

@@ -23,12 +23,12 @@ namespace GLibpp::Render {
     //
     // Command jednoho snimku. Hra je vytvari v Game::buildDrawList pres
     // DrawList (nize), Render::submitDrawList (DrawListSubmit.h) je hned potom
-    // na tomtez render vlakne prehraje do zarizeni pres dispatch tabulku.
+    // na tomtez render vlakne prehraje do backendu pres dispatch tabulku.
     // Kontrakt prehrani - poradi, stav, davky, chyby - je u submitDrawList.
     //
     // Tagged union s fixni velikosti (~100 B, dominuje Mtx4), bez vlastnictvi
     // (jediny ukazatel je na popis shaderu, ktery zije po celou dobu programu);
-    // linearni prehravani je cache-friendly. Zarizeni command nezna: handle
+    // linearni prehravani je cache-friendly. Backend command nezna: handle
     // targetu je spolecny typ vsech backendu (TargetHandle.h, backlog Engine-1).
     //
     // Vedome rozhodnuti: Set* commandy delaji stream stavovym - budouci razeni
@@ -119,7 +119,7 @@ namespace GLibpp::Render {
     //    assert; v Release se zahodi a zapocita (dropped()), seznam zustane,
     //    jak byl - FramePipeline preteceni jednou nahlasi. Test vidi chovani
     //    z Release pres ScopedContractAssertsOff.
-    //  - zarizeni nezna (zadny parametr sablony), takze stavba snimku ve hre
+    //  - backend nezna (zadny parametr sablony), takze stavba snimku ve hre
     //    nemusi byt sablona
     class DrawList {
 

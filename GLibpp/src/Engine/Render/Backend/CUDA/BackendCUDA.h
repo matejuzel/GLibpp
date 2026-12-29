@@ -6,7 +6,7 @@
 // (soubeh CPU a GPU, obraz o snimek zpozdeny - finishFrame). Vsechno kresleni
 // jede na jednom non-blocking streamu -> poradi kernelu = poradi draw commandu.
 //
-// Vlaknovy kontrakt (zrcadli DIB): zarizeni patri jednomu vlaknu - vznik, vsechny
+// Vlaknovy kontrakt (zrcadli DIB): backend patri jednomu vlaknu - vznik, vsechny
 // targetCreate/targetResize, kresleni i zanik bezi na render vlakne (od Engine-5;
 // driv vznikalo a zanikalo na hlavnim). CUDA runtime primary context je per-proces.
 //
@@ -234,7 +234,7 @@ namespace GLibpp::Render {
 
         // Odesle otevrenou davku: pripravi scratch a seznam velkych
         // trojuhelniku pro celou davku, jednou kopii posle tabulku a spusti
-        // kernely jednou pro vsechny radky. false = zarizeni je rozbite.
+        // kernely jednou pro vsechny radky. false = backend je rozbity.
         bool flushDraws() noexcept
         {
             if (batch.count == 0) return !deviceBroken;
@@ -306,7 +306,7 @@ namespace GLibpp::Render {
             // fail fast pri startu: bez zarizeni/driveru nema CUDA backend smysl
             if (cudaSetDevice(0) != cudaSuccess)
                 throw std::runtime_error("BackendCUDA: cudaSetDevice(0) selhalo - chybi CUDA zarizeni nebo driver");
-            // vynuti inicializaci primary contextu hned pri vzniku zarizeni
+            // vynuti inicializaci primary contextu hned pri vzniku backendu
             if (cudaFree(nullptr) != cudaSuccess)
                 throw std::runtime_error("BackendCUDA: inicializace CUDA runtime selhala");
             if (cudaStreamCreateWithFlags(&stream, cudaStreamNonBlocking) != cudaSuccess)
@@ -396,7 +396,7 @@ namespace GLibpp::Render {
 
         // Bez noexcept: konstruktor targetu hazi pri neplatnem rozmeru a registr
         // pri nedostatku pameti. Pri startu vyjimka projde ven, za behu ji
-        // chyti RenderDevice::targetResize (nebo captureTargetResize). Nepovedena alokace na GPU vyjimku
+        // chyti GuardedBackend::targetResize (nebo captureTargetResize). Nepovedena alokace na GPU vyjimku
         // nehazi, target se jen oznaci jako rozbity (backlog Chyba-14).
         TargetHandle targetCreate(const RenderTargetDescriptor& descriptor)
         {
@@ -841,7 +841,7 @@ namespace GLibpp::Render {
             }
         }
 
-        // ---- streamovane textury (RenderDevice::textureAttach, Streaming-13) ----
+        // ---- streamovane textury (GuardedBackend::textureAttach, Streaming-13) ----
         // Obsah mista nahral nahravac (TextureUploaderCUDA) na pracovnim
         // vlakne; tady se jen prevezmou ukazatele - O(1), bez kopie a bez
         // synchronizace. Vola se jen mezi snimky a az status() rekl Ready
@@ -874,7 +874,7 @@ namespace GLibpp::Render {
 
         // Uvolni obsah mista. Streamovane: cudaFreeAsync na kreslicim streamu -
         // az po vsem, co uz je na nem zarazene (otevrena davka se nejdriv
-        // posle), a bez zastaveni zarizeni. retired nepouziva (obsah je na GPU).
+        // posle), a bez zastaveni karty. retired nepouziva (obsah je na GPU).
         void textureEvict(Assets::TextureHandle h, PreparedTexture* /*retired*/ = nullptr) noexcept
         {
             if (!textureResident(h)) return;

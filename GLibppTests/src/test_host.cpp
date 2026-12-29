@@ -33,7 +33,7 @@
 #include <vector>
 
 #include "BackendChoice.h"
-#include "DeviceDIB.h"
+#include "GuardedBackendDIB.h"
 #include "GameLogic.h"
 #include "LogicPipeline.h"
 #include "MonitorSelect.h"
@@ -951,10 +951,10 @@ namespace {
         check(!parseBackendRequest("gl") && !parseBackendRequest("") && !parseBackendRequest("cuda "),
             "backend: neznama hodnota se neprecte");
 
-        // jmeno v titulku a v logu je totez, co rika zarizeni
-        check(std::string(GLibpp::Host::backendName(BackendKind::DIB)) == GLibpp::Render::DeviceDIB::kBackendName
+        // jmeno v titulku a v logu je totez, co rika backend
+        check(std::string(GLibpp::Host::backendName(BackendKind::DIB)) == GLibpp::Render::GuardedBackendDIB::kBackendName
             && std::string(GLibpp::Host::backendName(BackendKind::CUDA)) == "CUDA",
-            "backend: jmeno backendu souhlasi s Device::kBackendName");
+            "backend: jmeno backendu souhlasi s Backend::kBackendName");
     }
 }
 

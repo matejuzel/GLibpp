@@ -12,7 +12,7 @@
 #include <string>
 #include <vector>
 
-#include "DeviceDIB.h"
+#include "GuardedBackendDIB.h"
 #include "DrawCommand.h"
 #include "Fog.h"
 #include "MeshFactory.h"
@@ -158,21 +158,21 @@ namespace {
 
     void testFogPixels()
     {
-        Render::DeviceDIB device;
+        Render::GuardedBackendDIB backend;
         Assets::ResourceManager resources;
-        Render::DrawingState drawingState = device.createDrawingState();
-        drawingState.framebufferHandle = device.targetCreate(Render::RenderTargetDescriptor::FramebufferRGBA32bit(W, H));
-        drawingState.depthbufferHandle = device.targetCreate(Render::RenderTargetDescriptor::Depthbuffer32F(W, H));
+        Render::DrawingState drawingState = backend.createDrawingState();
+        drawingState.framebufferHandle = backend.targetCreate(Render::RenderTargetDescriptor::FramebufferRGBA32bit(W, H));
+        drawingState.depthbufferHandle = backend.targetCreate(Render::RenderTargetDescriptor::Depthbuffer32F(W, H));
         const Assets::MeshHandle wall = resources.meshRegister(Geometry::MeshFactory::CreateQuad(200.0f));
         const Assets::MeshHandle ball = resources.meshRegister(Geometry::MeshFactory::CreateSphere(2.0f, 12));
-        for (const auto h : { wall, ball }) device.meshRegister(h, resources.meshGet(h));
+        for (const auto h : { wall, ball }) backend.meshRegister(h, resources.meshGet(h));
 
         const auto draw = [&](Assets::MeshHandle mesh, float z, FragmentShaderId shader, bool wired) {
             drawingState.clearColor = Core::Color(0, 0, 0, 0);
-            device.clear(drawingState);
+            backend.clear(drawingState);
             drawingState.fragmentShader = shader;
-            device.drawMesh(drawingState, mesh, Mtx4::Translation(0.0f, 0.0f, z), kSurface, wired);
-            const uint32_t* fb = device.targetGet(drawingState.framebufferHandle).framebuffer;
+            backend.drawMesh(drawingState, mesh, Mtx4::Translation(0.0f, 0.0f, z), kSurface, wired);
+            const uint32_t* fb = backend.targetGet(drawingState.framebufferHandle).framebuffer;
             return std::vector<uint32_t>(fb, fb + size_t(W) * H);
         };
 

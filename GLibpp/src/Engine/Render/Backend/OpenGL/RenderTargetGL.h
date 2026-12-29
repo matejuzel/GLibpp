@@ -16,7 +16,7 @@ namespace GLibpp::Render {
 
     // Target v pameti GPU: textura a framebuffer object, ve kterem je jedina.
     // Podle popisu (isDepthFormat) barva RGBA8, nebo hloubka ve floatu.
-    // Rozmer nemeni - pri zmene ho zarizeni postavi znovu (StableRegistry::reset).
+    // Rozmer nemeni - pri zmene ho backend postavi znovu (StableRegistry::reset).
     // Konstruktor hazi pri nulovem nebo prilis velkem rozmeru a nedostatku
     // pameti a nic po sobe nenecha. Vznika, pouziva se i zanika s aktivnim
     // kontextem, jehoz tabulka funkci (api) ho musi prezit. Chybu, ktera na
