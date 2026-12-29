@@ -3,9 +3,10 @@ paths:
   - "GLibpp/src/Engine/Render/Backend/D3D12/**"
   - "GLibpp/src/Platform/Win32/D3D12/**"
   - "GLibppTests/src/test_d3d12.cpp"
+  - "GLibppTests/src/BackendScenes.h"
 ---
 
-# Direct3D 12 backend (backlog `Funkce-5`, stage 1 of 5)
+# Direct3D 12 backend (backlog `Funkce-5`, stages 1 and 2 of 5)
 
 How it works and what is left: `docs/backendy/direct3d12.html`. What must not be broken:
 
@@ -13,6 +14,10 @@ How it works and what is left: `docs/backendy/direct3d12.html`. What must not be
 - **Nothing runs until `CommandQueueD3D12::submitAndWait`**, and outside it the GPU is idle. A resource referenced by recorded commands may die only after the next `submitAndWait` (`targetResize` does that first). The debug layer catches a violation; the card often does not.
 - **Between backend calls every target is in its drawing state** (`drawState()`). Whoever needs another state puts it back in the same command list, so no state is tracked anywhere.
 - **`list()` may be null** (a lost card could not reopen the list): skip the call, never assert. The next `submitAndWait` then fails too, so an old picture never passes for a new one.
+- **Upload memory (constants, instances) is reused from the start after every submit** of the backend (`BackendD3D12::submitAndWait` resets it). A piece must not be kept across a submit. `MeshD3D12` submits on its own, but only at start-up, when no draw is recorded.
+- **A draw sets the whole state** (root signature, pipeline, targets, viewport, scissor): a command list starts with none. Root arguments follow the order of `MESH_ROOT` in `MeshCommon.hlsli`; the root signature is compiled into the vertex shader, so the C++ side has no copy of it.
+- **HLSL is compiled at build time** by `dxc` (`GlibShader.ps1`, `.claude/rules/build.md`). `u[]` has the same layout as in GLSL and is filled by `Backend/Common/DrawConstants.h` for both backends; change `MeshCommon.glsl` and `MeshCommon.hlsli` together. Clip z is remapped from -1..1 to 0..1 in the shader, after the vertex shader of the material.
+- **Textures, capture, `meshUpdate` and statistics are missing** (stages 3 and 4); a textured material draws as if it had no texture.
 - **Plain barriers, feature level 12_0**: the Radeon in the laptop has 12_1 and shader model 6.7, but no enhanced barriers, ray tracing or mesh shaders (probed 2026-12-29). WARP has all of them. Anything beyond 12_0 is checked with `CheckFeatureSupport`.
 - **A software adapter is never picked for the application** — it would be silently slow.
 - **`auto` must not choose it** (`Host::chooseBackend`) until the owner decides so.

@@ -9,7 +9,7 @@ Set-Location $repoRoot
 
 if (-not $Paths) {
     $changed = @(git diff --name-only HEAD) + @(git ls-files --others --exclude-standard)
-    $Paths = $changed | Where-Object { $_ -match '\.(h|cpp|cu|glsl|vert|frag|comp)$' -and $_ -notmatch '_old/' } | Sort-Object -Unique
+    $Paths = $changed | Where-Object { $_ -match '\.(h|cpp|cu|glsl|vert|frag|comp|hlsl|hlsli)$' -and $_ -notmatch '_old/' } | Sort-Object -Unique
 }
 
 if (-not $Paths -or $Paths.Count -eq 0) { Write-Output "OK: zadne soubory ke kontrole"; exit 0 }
@@ -23,7 +23,7 @@ foreach ($rel in $Paths) {
     $bytes = [System.IO.File]::ReadAllBytes($p)
 
     # shader GLSL: cisty ASCII bez BOM (GlibShader.ps1)
-    if ($rel -match '\.(glsl|vert|frag|comp)$') {
+    if ($rel -match '\.(glsl|vert|frag|comp|hlsl|hlsli)$') {
         if (@($bytes | Where-Object { $_ -gt 126 }).Count -gt 0) { Write-Output "NENI ASCII: $rel"; $fail = $true }
         continue
     }

@@ -20,8 +20,8 @@
 
 <p class="meta"><a href="index.html">Backendy</a> › Direct3D 12</p>
 <h1>Backend Direct3D 12</h1>
-<p class="lead">Kreslení grafickou kartou přes Direct3D 12. Rozpracovaný: zatím umí jen pozadí. Pro toho, kdo na něm pokračuje.</p>
-<p class="meta">Stav k 2026-12-29, commit <code>2fcd1ff</code>. Položka backlogu: <code>Funkce-5</code>.</p>
+<p class="lead">Kreslení grafickou kartou přes Direct3D 12. Rozpracovaný: zatím kreslí bez textur. Pro toho, kdo na něm pokračuje.</p>
+<p class="meta">Stav k 2026-12-29, commit <code>62c1c5a</code>. Položka backlogu: <code>Funkce-5</code>.</p>
 
 <h2>Proč</h2>
 <p>Direct3D 12 je dnešní rozhraní Windows pro karty. Otevírá cestu k ray tracingu a DLSS, které přes OpenGL nejdou. Cena: paměť, předávání práce kartě a čekání na ni řídíme sami.</p>
@@ -33,18 +33,26 @@
   <tr><td><code>ContextD3D12Warp</code></td><td>Totéž nad WARP, kresličem na procesoru, který je součástí Windows. Používají ho testy.</td></tr>
   <tr><td><code>CommandQueueD3D12</code></td><td>Seznam příkazů pro kartu, jeho předání a čekání na dokončení.</td></tr>
   <tr><td><code>RenderTargetD3D12</code></td><td>Textura na kartě: barva BGRA8, nebo hloubka ve <code>float</code>. Barva okna má i paměť, kterou čte procesor.</td></tr>
-  <tr><td><code>BackendD3D12</code></td><td>Targety podle handlu, <code>clear</code> a vydání snímku.</td></tr>
+  <tr><td><code>MeshD3D12</code></td><td>Mesh v paměti karty: jeden buffer s polohami, indexy, UV a normálami.</td></tr>
+  <tr><td><code>GeometryPipelineD3D12</code></td><td>Přeložené shadery se stavem karty a zápis kreslení do seznamu příkazů.</td></tr>
+  <tr><td><code>UploadMemoryD3D12</code></td><td>Paměť, kam procesor píše konstanty a instance a karta je čte. Po předání příkazů se používá od začátku znovu.</td></tr>
+  <tr><td><code>BackendD3D12</code></td><td>Targety a meshe podle handlu, <code>clear</code> a vydání snímku.</td></tr>
 </table>
 
 <h3>Jeden snímek</h3>
 <ol>
-  <li>Volání backendu (<code>clear</code>, později kreslení) se jen zapisují do seznamu příkazů. Karta zatím nic nedělá.</li>
+  <li>Volání backendu (<code>clear</code>, kreslení) se jen zapisují do seznamu příkazů. Karta zatím nic nedělá.</li>
   <li><code>finishFrame</code> připíše kopii obrazu do paměti pro procesor, seznam předá kartě a počká, až ho dokončí.</li>
   <li>Řádky se přepíšou do souvislého obrazu a ten jde do okna stejným prezentérem jako u ostatních backendů.</li>
 </ol>
 <div class="box why"><span class="t">Proč se na kartu čeká</span>
   <p>Mimo čekání karta nikdy nepracuje, takže target nebo buffer smí zaniknout hned po předání příkazů a nic se nehlídá. Víc rozpracovaných snímků najednou dává smysl až s přímým zobrazením (etapa 5).</p>
 </div>
+
+<h3>Shadery</h3>
+<p>Jsou v čistém HLSL ve složce <code>Shaders/</code>: <code>.vs.hlsl</code> a <code>.ps.hlsl</code> jsou celé shadery, <code>.hlsli</code> vkládané části. Při sestavení je <code>GlibShader.ps1</code> přeloží nástrojem <code>dxc</code> z Windows SDK a hotový kód vloží do exe, takže chyba v shaderu zastaví už sestavení, ne až běh programu.</p>
+<p>Vrcholy si vertex shader čte z bufferů sám, stejně jako v OpenGL backendu. Konstanty mají v obou stejné rozložení a plní je společný <code>Backend/Common/DrawConstants.h</code>. Vertex shader klienta je soubor <code>.hlsl</code> vedle jeho hlavičky, v projektu jako <code>CustomBuild</code>; bez něj program s tímto backendem skončí chybou při startu.</p>
+<p>Stav karty (test hloubky, drát, výplň) je v Direct3D 12 součástí přeloženého shaderu. Na každý vertex shader proto připadají tři varianty: s hloubkou, bez hloubky a drát. Připraví se při startu.</p>
 
 <h3>Stavy textur</h3>
 <p>Direct3D 12 chce vědět, k čemu se textura právě používá (kreslení, kopie, čtení). Pravidlo backendu: mezi jeho voláními je každý target připravený ke kreslení. Kdo ho potřebuje jinak, ve stejném seznamu ho vrátí. Stav se proto nemusí nikde pamatovat a nepovedený snímek ho nerozbije.</p>
@@ -53,10 +61,10 @@
 <p>Restart ovladače zničí všechno, co na kartě bylo. <code>finishFrame</code> pak vrací prázdný obraz, na obrazovce zůstane poslední a do logu jde jedno hlášení. Backend se sám neobnoví, program je potřeba spustit znovu.</p>
 
 <h2>Testy</h2>
-<p><code>test_d3d12.cpp</code> kreslí na WARP, takže nepotřebuje kartu. Zapíná ladicí vrstvu Direct3D 12, která pozná i chyby, jež karta mlčky přejde, například čtení za koncem paměti nebo zánik používané textury. Je to volitelná součást Windows („Nástroje pro grafiku“); kde chybí, test vypíše <code>PRESKOCENO</code>. Nakonec se pozadí porovná s DIB i na skutečné kartě.</p>
+<p><code>test_d3d12.cpp</code> kreslí na WARP, takže nepotřebuje kartu. Zapíná ladicí vrstvu Direct3D 12, která pozná i chyby, jež karta mlčky přejde, například čtení za koncem paměti nebo zánik používané textury. Je to volitelná součást Windows („Nástroje pro grafiku“); kde chybí, test vypíše <code>PRESKOCENO</code>. Scény jsou společné s OpenGL (<code>BackendScenes.h</code>), porovnávají se s DIB a nakonec se zopakují na skutečné kartě. Lišit se smí jen zaokrouhlením a o pixel na hranách a na drátech.</p>
 
 <h2>Co zbývá</h2>
-<p>Meshe, osy, shadery, textury, zachycení a přímé zobrazení; po etapách jsou v backlogu u <code>Funkce-5</code>. Volba <code>auto</code> tenhle backend nevybírá.</p>
+<p>Textury (materiál s texturou se zatím kreslí, jako by ji neměl), zachycení, statistika trojúhelníků a přímé zobrazení; po etapách jsou v backlogu u <code>Funkce-5</code>. Volba <code>auto</code> tenhle backend nevybírá.</p>
 
 <h2>Kde v kódu</h2>
 <table>
@@ -64,6 +72,7 @@
   <tr><td><code>GLibpp/src/Engine/Render/Backend/D3D12/GuardedBackendD3D12.h</code></td><td>Jméno pro hostitele a klienty: <code>BackendD3D12</code> v obalu <code>GuardedBackend</code>.</td></tr>
   <tr><td><code>…/D3D12/BackendD3D12.h</code></td><td>Backend; kontrakt je v <a href="kontrakt.html">Kontrakt backendu</a>.</td></tr>
   <tr><td><code>…/D3D12/CommandQueueD3D12.h</code>, <code>RenderTargetD3D12.h</code></td><td>Příkazy pro kartu a targety.</td></tr>
+  <tr><td><code>…/D3D12/GeometryPipelineD3D12.h</code>, <code>MeshD3D12.h</code>, <code>UploadMemoryD3D12.h</code>, <code>Shaders/</code></td><td>Kreslení, data meshů a jednotlivých kreslení, shadery.</td></tr>
   <tr><td><code>…/D3D12/D3D12Api.h</code></td><td>Hlavičky Direct3D, koncept <code>D3D12Context</code>, texty chyb.</td></tr>
   <tr><td><code>GLibpp/src/Platform/Win32/D3D12/ContextD3D12.h</code></td><td>Výběr a otevření karty.</td></tr>
 </table>

@@ -36,7 +36,7 @@ function Get-Part([string]$relative) {
 }
 
 # includy jsou ploche: jmeno souboru -> cast
-$files = @(Get-ChildItem $src -Recurse -File | Where-Object { $_.Extension -in '.h', '.cpp', '.cu', '.glsl', '.vert', '.frag', '.comp' })
+$files = @(Get-ChildItem $src -Recurse -File | Where-Object { $_.Extension -in '.h', '.cpp', '.cu', '.glsl', '.vert', '.frag', '.comp', '.hlsl', '.hlsli' })
 $partOf = @{}
 foreach ($f in $files) {
     if ($partOf.ContainsKey($f.Name)) { Write-Output "FAIL: dva soubory stejneho jmena: $($f.Name)"; $failed = $true }
@@ -48,7 +48,7 @@ if ($files.Count -lt 50) { Write-Output "FAIL: v $src se nenasly zdrojaky"; exit
 foreach ($project in "GlibEngine.props", "GLibpp\GLibpp.vcxproj", "GLibpp\GLibpp.vcxproj.filters") {
     $text = [System.IO.File]::ReadAllText((Join-Path $repoRoot $project)) -replace '(?s)<!--.*?-->', ''
     $listed = @([regex]::Matches($text, '<CustomBuild Include="(?:\$\(GlibEngineSrc\)|src\\)([^"]+)"') | ForEach-Object { $_.Groups[1].Value } | Sort-Object)
-    $real = @($files | Where-Object { $_.Extension -notin '.h', '.cpp', '.cu' } | ForEach-Object { $_.FullName.Substring($src.Length + 1) } | Sort-Object)
+    $real = @($files | Where-Object { $_.Extension -notin '.h', '.cpp', '.cu', '.hlsli' } | ForEach-Object { $_.FullName.Substring($src.Length + 1) } | Sort-Object)
     foreach ($d in Compare-Object $real $listed) { Write-Output "FAIL: seznam shaderu v $project nesouhlasi se slozkou: $($d.InputObject)"; $failed = $true }
 }
 

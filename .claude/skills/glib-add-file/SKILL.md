@@ -27,11 +27,12 @@ MSBuild negloboje — každý soubor se přidává ručně. Kroky 2 a 3 platí p
 
 6. **Nová hlavička enginu se musí přeložit sama** — skill `glib-check-headers` (`-Filter <jméno>`). Vlož do ní všechno, co sama používá; nespoléhej na to, co vloží někdo před ní (backlog `Build-3`).
 
-## Shadery OpenGL (.vert, .frag, .comp, .glsl)
+## Shadery OpenGL (.vert, .frag, .comp, .glsl) a Direct3D 12 (.vs.hlsl, .ps.hlsl, .hlsl, .hlsli)
 
-- Čisté GLSL v ASCII **bez BOM** (na rozdíl od C++), v `Backend/OpenGL/Shaders`. Hlavičku `<jméno>.h` z něj při sestavení vygeneruje `GlibShader.ps1`; do gitu nepatří.
+- Čisté GLSL / HLSL v ASCII **bez BOM** (na rozdíl od C++), v `Backend/OpenGL/Shaders` a `Backend/D3D12/Shaders`. Hlavičku `<jméno>.h` z něj při sestavení vygeneruje `GlibShader.ps1`; do gitu nepatří.
 - Shader enginu: řádek `<CustomBuild Include="..." />` v `GlibEngine.props` **i** v `GLibpp.vcxproj` + `.filters`. Část vkládaná přes `#include` i do tabulky v `ShaderSourceGL.h`.
-- Shader klienta: `<CustomBuild Include="src\MujShader.glsl" />` v jeho projektu (a v testech, když ho testují).
+- Vkládaná část `.hlsli` není `CustomBuild`: patří jako `ClInclude` do `GLibpp.vcxproj` + `.filters` a do `AdditionalInputs` v `GlibEngine.props`.
+- Shader klienta: `<CustomBuild Include="src\MujShader.glsl" />` a totéž s `.hlsl` v jeho projektu (a v testech, když ho testují).
 - Kontrola: `powershell -NoProfile -ExecutionPolicy Bypass -File GlibShader.ps1 -Check`.
 
 ## CUDA soubory (.cu)
