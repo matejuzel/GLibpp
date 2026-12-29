@@ -41,6 +41,7 @@
   <tr><td><code>logicHz</code></td><td>60</td><td>Frekvence pevného kroku logiky.</td></tr>
   <tr><td><code>render.vsync</code>, <code>render.fpsLimit</code></td><td>true, 0</td><td>Takt snímků: jeden na kompozici obrazovky, strop, nebo naplno (měření) – komentář u <code>RenderSettings</code>.</td></tr>
   <tr><td><code>render.samples</code></td><td>4</td><td>Vyhlazování hran: vzorků na pixel, 1 = bez něj. Umí ho OpenGL a Direct3D 12; víc, než karta umí, se sníží.</td></tr>
+  <tr><td><code>render.shadowMapSize</code></td><td>0</td><td>Stíny (<code>DrawList::castShadows</code>): strana mapy v texelech, 0 = vypnuté. Umí je OpenGL a Direct3D 12; 4096 zabere na kartě 64 MiB.</td></tr>
   <tr><td><code>presenter</code></td><td><code>Auto</code></td><td>Prezentér: <code>Auto</code>, <code>GDI</code>, <code>D3D11</code>, <code>D3D12</code>. Čte ho jen <code>runWithBackend</code>.</td></tr>
   <tr><td><code>render.triangleStats</code></td><td>false</td><td>Vykreslené / odeslané trojúhelníky v titulku.</td></tr>
   <tr><td><code>racingWheel</code>, <code>racingWheelLog</code></td><td>false</td><td>Spustit čtení volantu G27 / G29 (čtvrté vlákno) a jeho výpis.</td></tr>

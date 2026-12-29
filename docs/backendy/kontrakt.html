@@ -68,6 +68,7 @@
   <tr><td><code>meshUpdate</code></td><td>Změna vrcholů za běhu se neprojeví (dnes ji nikdo nevolá).</td></tr>
   <tr><td><code>textureTargetGet</code>, <code>targetCopyColor</code>, <code>targetCopyDepthGray</code></td><td>Nefunguje zachycení obrazu do textury.</td></tr>
   <tr><td><code>textureStream</code> nebo vlastní nahrávač a <code>textureAttach</code>; <code>textureEvict</code>, <code>textureReserve</code>, <code>textureResident</code></td><td>Streamovaná místa kreslí náhradní texturu.</td></tr>
+  <tr><td><code>shadowMapCreate</code>, <code>shadowMapBegin</code>, <code>shadowMapEnd</code></td><td>Příkaz <code>castShadows</code> se přeskočí, obraz je bez stínů.</td></tr>
   <tr><td><code>frameStatsTake</code>, <code>frameStatsEnable</code></td><td>Statistika trojúhelníků ukazuje nuly.</td></tr>
 </table>
 <p>Target dědí z <code>RenderTargetBase</code>, vzniká z <code>RenderTargetDescriptor</code> a jeho <code>descriptor</code> musí odpovídat skutečnému rozměru: engine z něj čte rozměr i formát.</p>

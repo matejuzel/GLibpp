@@ -58,6 +58,10 @@
 <p>Vrcholy si vertex shader čte z bufferů sám, stejně jako v OpenGL backendu. Konstanty mají v obou stejné rozložení a plní je společný <code>Backend/Common/DrawConstants.h</code>. Vertex shader klienta je soubor <code>.hlsl</code> vedle jeho hlavičky, v projektu jako <code>CustomBuild</code>; bez něj program s tímto backendem skončí chybou při startu.</p>
 <p>Stav karty (test hloubky, drát, výplň) je v Direct3D 12 součástí přeloženého shaderu. Na každý vertex shader proto připadá pět variant: s hloubkou a bez ní, obojí i s mícháním, a drát, každá pro každý použitý počet vzorků na pixel. Připraví se při startu.</p>
 
+<h3>Stíny</h3>
+<p>Příkaz <code>castShadows</code> nakreslí zapečenou sadu z pohledu světla do mapy stínů, jen hloubku. Mapa je jedna a dělí se na čtyři pásma podle vzdálenosti od kamery, aby stíny blízko byly ostré a mapa stačila i do dálky. Osvětlené plochy pak v pixel shaderu porovnají svou hloubku s mapou v okolí 4 × 4 texelů, takže okraj stínu je měkký. Mapa má vlastní pipeline bez barvy a mimo svůj průchod zůstává ve stavu pro čtení.</p>
+<p>Aby stíny neblikaly, zaokrouhluje se poloha pásma na celé texely od bodu blízko kamery a průhlednost listí se v tomto průchodu čte z vyhlazené textury. Rychlost omezuje procesor, který posílá objekty znovu pro každé pásmo; drobné předměty proto vrhají stín jen zblízka.</p>
+
 <h3>Vyhlazování hran</h3>
 <p>Hrany vyhlazuje karta (MSAA): každý pixel má několik vzorků (<code>RenderSettings::samples</code>, výchozí 4) a hotový obraz je jejich průměr. Tvar z alfa testu (listí, tráva) se rozhoduje v místě každého vzorku zvlášť, takže má hladký okraj taky; s jedním vzorkem platí nejbližší texel jako na DIB. Textury mají vždy jeden vzorek. Sloučení dělá <code>ResolveSubresource</code> na konci snímku a při zachycení barvy; zachycená hloubka je z prvního vzorku.</p>
 
