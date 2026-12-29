@@ -13,6 +13,7 @@
 #include <wrl/client.h>
 
 #include <concepts>
+#include <cstdint>
 #include <cstdio>
 #include <stdexcept>
 #include <string>
@@ -50,6 +51,25 @@ namespace GLibpp::Render {
         char text[96];
         std::snprintf(text, sizeof(text), "%s (0x%08lX)", reason, static_cast<unsigned long>(result));
         return text;
+    }
+
+    // Buffer v pameti karty (DEFAULT) nebo v pameti sdilene s procesorem (UPLOAD
+    // procesor pise, READBACK procesor cte).
+    inline HRESULT createBufferD3D12(ID3D12Device& device, D3D12_HEAP_TYPE heap, uint64_t bytes, ComPtr<ID3D12Resource>& out) noexcept
+    {
+        D3D12_RESOURCE_DESC desc{};
+        desc.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
+        desc.Width = bytes;
+        desc.Height = 1;
+        desc.DepthOrArraySize = 1;
+        desc.MipLevels = 1;
+        desc.SampleDesc.Count = 1;
+        desc.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+        const D3D12_HEAP_PROPERTIES properties{ .Type = heap };
+        // stavy, ve kterych kazdy druh pameti musi vzniknout
+        const D3D12_RESOURCE_STATES state = heap == D3D12_HEAP_TYPE_UPLOAD ? D3D12_RESOURCE_STATE_GENERIC_READ
+            : heap == D3D12_HEAP_TYPE_READBACK ? D3D12_RESOURCE_STATE_COPY_DEST : D3D12_RESOURCE_STATE_COMMON;
+        return device.CreateCommittedResource(&properties, D3D12_HEAP_FLAG_NONE, &desc, state, nullptr, IID_PPV_ARGS(&out));
     }
 
     // Neuspech pri vzniku: vyjimka, ve ktere je, co se nepovedlo.

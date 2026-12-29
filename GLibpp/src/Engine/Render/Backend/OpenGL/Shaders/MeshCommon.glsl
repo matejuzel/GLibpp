@@ -1,4 +1,4 @@
-// Spolecne pro vsechny shadery meshe. Rozlozeni u popisuje ShaderSourceGL.h.
+// Spolecne pro vsechny shadery meshe. Rozlozeni u popisuje DrawConstants.h.
 
 layout(location = 0) uniform vec4 u[12];
 

@@ -121,6 +121,9 @@
     </ClCompile>
   </ItemGroup>
   <ItemGroup>
+    <ClInclude Include="src\BackendScenes.h">
+      <Filter>Hlavičkové soubory</Filter>
+    </ClInclude>
     <ClInclude Include="src\ReferenceImage.h">
       <Filter>Hlavičkové soubory</Filter>
     </ClInclude>

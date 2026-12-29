@@ -126,6 +126,15 @@ $glApi = "GLibpp\src\Engine\Render\Backend\OpenGL\GLApi.h"
 $contextWgl = "GLibpp\src\Platform\Win32\OpenGL\ContextWGL.h"
 $backendD3D12 = "GLibpp\src\Engine\Render\Backend\D3D12\BackendD3D12.h"
 $queueD3D12 = "GLibpp\src\Engine\Render\Backend\D3D12\CommandQueueD3D12.h"
+$geometryD3D12 = "GLibpp\src\Engine\Render\Backend\D3D12\GeometryPipelineD3D12.h"
+$meshD3D12 = "GLibpp\src\Engine\Render\Backend\D3D12\MeshD3D12.h"
+$memoryD3D12 = "GLibpp\src\Engine\Render\Backend\D3D12\UploadMemoryD3D12.h"
+$hlslMeshCommon = "GLibpp\src\Engine\Render\Backend\D3D12\Shaders\MeshCommon.hlsli"
+$hlslMeshVertex = "GLibpp\src\Engine\Render\Backend\D3D12\Shaders\MeshVertex.hlsli"
+$hlslMeshPixel = "GLibpp\src\Engine\Render\Backend\D3D12\Shaders\Mesh.ps.hlsl"
+$hlslAxisVertex = "GLibpp\src\Engine\Render\Backend\D3D12\Shaders\Axis.vs.hlsl"
+$hlslEarth = "Examples\Tatry\src\VertexEarthCurvature.hlsl"
+$drawConstants = "GLibpp\src\Engine\Render\Backend\Common\DrawConstants.h"
 $targetD3D12 = "GLibpp\src\Engine\Render\Backend\D3D12\RenderTargetD3D12.h"
 $renderer = "GLibpp\src\Engine\Render\Renderer.h"
 $backendChoice = "GLibpp\src\Engine\Host\BackendChoice.h"
@@ -1577,7 +1586,7 @@ $mutations = @(
     @{ Name = "opengl: osy mimo viewport"; File = $geometryGl; Edits = @(
         @{ Old = 'api.Enable(gl::kScissorTest);'
            New = '' }) },
-    @{ Name = "opengl: viewport posunuty svisle"; File = $geometryGl; Edits = @(
+    @{ Name = "karta: viewport posunuty svisle"; File = $drawConstants; Edits = @(
         @{ Old = 'out[3] = 1.0f - (2.0f'
            New = 'out[3] = -1.0f + (2.0f' }) },
     @{ Name = "opengl: Lambert bez svetla"; File = $glslMeshFragment; Edits = @(
@@ -1586,8 +1595,8 @@ $mutations = @(
     @{ Name = "opengl: shader Solid se sviti"; File = $glslMeshFragment; Edits = @(
         @{ Old = 'if (id == kLambert) return'
            New = 'if (id == kLambert || id == 0) return' }) },
-    @{ Name = "opengl: zakriveni se nepouzije"; File = $geometryGl; Edits = @(
-        @{ Old = 'std::memcpy(u[kVertexBlockRowGL], block.data, sizeof(block.data));'
+    @{ Name = "karta: zakriveni se nepouzije"; File = $drawConstants; Edits = @(
+        @{ Old = 'std::memcpy(u[kVertexBlockRow], block.data, sizeof(block.data));'
            New = '' }) },
     @{ Name = "opengl: chyba prekladu shaderu bez textu"; File = $vertexProgramsGl; Edits = @(
         @{ Old = 'log = "preklad: " + shaderLogWithFilesGL(text, stage.source.files);'
@@ -1714,9 +1723,9 @@ $mutations = @(
     @{ Name = "opengl: bez textury chybi svetlo"; File = $glslMeshFragment; Edits = @(
         @{ Old = 'return id == kTexturedLit ? ivec4(vColor.rgb * vIntensity, base.a) : base;'
            New = 'return base;' }) },
-    @{ Name = "opengl: UvDebug podle targetu"; File = $geometryGl; Edits = @(
+    @{ Name = "karta: UvDebug podle targetu"; File = $drawConstants; Edits = @(
         @{ Old = 'set(u[5], 1.0f / float(area.width), 1.0f / float(area.height),'
-           New = 'set(u[5], 1.0f / float(color.descriptor.width), 1.0f / float(color.descriptor.height),' }) },
+           New = 'set(u[5], 1.0f / float(width), 1.0f / float(height),' }) },
     @{ Name = "opengl: hladka normala se nenormalizuje"; File = $glslMeshFragment; Edits = @(
         @{ Old = 'vNormal / len :'
            New = 'vNormal :' }) },
@@ -1736,7 +1745,7 @@ $mutations = @(
         @{ Old = '        rise += u[2].w * (w * w * ray2 - rise * rise);
 '
            New = '' }) },
-    @{ Name = "opengl: mlha se nepouzije"; File = $geometryGl; Edits = @(
+    @{ Name = "karta: mlha se nepouzije"; File = $drawConstants; Edits = @(
         @{ Old = 'fogEnabled(fog)) {'
            New = 'false) {' }) },
     @{ Name = "opengl: blok shaderu bez bufferu"; File = $geometryGl; Edits = @(
@@ -1844,8 +1853,8 @@ $mutations = @(
                     api.UseProgram(meshProgram);'
            New = '                    counter->count(mesh.indexCount, part);' }) },
     @{ Name = "opengl: statistika bez uniforem"; File = $geometryGl; Edits = @(
-        @{ Old = 'if (counter) counter->begin(*drawingState.vertexShader, u[0]);'
-           New = '{ const float none[kMeshUniformCountGL * 4] = {}; if (counter) counter->begin(*drawingState.vertexShader, none); }' }) },
+        @{ Old = 'if (counter) counter->begin(*drawingState.vertexShader, constants.u[0]);'
+           New = '{ const float none[kMeshConstantRows * 4] = {}; if (counter) counter->begin(*drawingState.vertexShader, none); }' }) },
     @{ Name = "opengl: statistika cte bez bariery"; File = $counterGl; Edits = @(
         @{ Old = '            uint32_t drawn = 0;
             api.Barrier(gl::kBufferUpdateBarrierBit);'
@@ -1876,14 +1885,14 @@ $mutations = @(
         @{ Old = 'transition(list, *color.texture.Get(), D3D12_RESOURCE_STATE_COPY_SOURCE, color.drawState());'
            New = '' }) },
     @{ Name = "d3d12: stary target zanikne pred dokoncenim prikazu"; File = $backendD3D12; Edits = @(
-        @{ Old = 'verifyD3D12(commands.submitAndWait(), "zmena rozmeru targetu");'
+        @{ Old = 'verifyD3D12(submitAndWait(), "zmena rozmeru targetu");'
            New = '' }) },
     @{ Name = "d3d12: maze se i prohozena hloubka"; File = $backendD3D12; Edits = @(
         @{ Old = 'depth && depth->isDepth()'
            New = 'depth' }) },
     @{ Name = "d3d12: maze se i prohozena barva"; File = $backendD3D12; Edits = @(
-        @{ Old = 'color && !color->isDepth()'
-           New = 'color' }) },
+        @{ Old = 'return t && !t->isDepth() ? t : nullptr;'
+           New = 'return t;' }) },
     @{ Name = "d3d12: ztracena karta se hlasi kazdy snimek"; File = $backendD3D12; Edits = @(
         @{ Old = 'frameFailing = true;'
            New = '' }) },
@@ -1904,6 +1913,91 @@ $mutations = @(
     @{ Name = "d3d12: neotevreny seznam se vydava za uspech"; File = $queueD3D12; Edits = @(
         @{ Old = 'HRESULT result = E_FAIL;'
            New = 'HRESULT result = S_OK;' }) },
+    @{ Name = "d3d12: zadna hloubka 0 az 1"; File = $hlslMeshVertex; Edits = @(
+        @{ Old = 'clip.z = 0.5 * (clip.z + clip.w);'
+           New = '' }) },
+    @{ Name = "d3d12: osy bez prevodu hloubky"; File = $hlslAxisVertex; Edits = @(
+        @{ Old = 'clip.z = 0.5 * (clip.z + clip.w);'
+           New = '' }) },
+    @{ Name = "d3d12: mlha podle prevracene hloubky"; File = $hlslMeshPixel; Edits = @(
+        @{ Old = 'float w = position.w;'
+           New = 'float w = 1.0 / position.w;' }) },
+    @{ Name = "d3d12: ambient se nepricte"; File = $hlslMeshCommon; Edits = @(
+        @{ Old = 'return u[1].w + saturate'
+           New = 'return saturate' }) },
+    @{ Name = "d3d12: mesh mimo viewport je videt"; File = $hlslMeshVertex; Edits = @(
+        @{ Old = 'if (outside(a.clip, b.clip, c.clip)
+        || '
+           New = 'if (' }) },
+    @{ Name = "d3d12: drat trcici ze zaberu je videt"; File = $hlslMeshVertex; Edits = @(
+        @{ Old = 'u[4].y != 0.0 && '
+           New = 'false && ' }) },
+    @{ Name = "d3d12: hladka normala se nepouzije"; File = $hlslMeshVertex; Edits = @(
+        @{ Old = 'if (any(own != 0.0)) v.normal = own;'
+           New = '' }) },
+    @{ Name = "d3d12: hladka normala se nenormalizuje"; File = $hlslMeshPixel; Edits = @(
+        @{ Old = 'v.normal / len :'
+           New = 'v.normal :' }) },
+    @{ Name = "d3d12: neafinni model bez deleni"; File = $hlslMeshVertex; Edits = @(
+        @{ Old = 'view.w != 1.0 ? view.xyz / view.w : view.xyz'
+           New = 'view.xyz' }) },
+    @{ Name = "d3d12: zakriveni opacnym smerem"; File = $hlslEarth; Edits = @(
+        @{ Old = 'v.clip -= block(1) * drop;'
+           New = 'v.clip += block(1) * drop;' }) },
+    @{ Name = "d3d12: vzdalenejsi vyhrava"; File = $geometryD3D12; Edits = @(
+        @{ Old = 'D3D12_COMPARISON_FUNC_LESS;'
+           New = 'D3D12_COMPARISON_FUNC_GREATER;' }) },
+    @{ Name = "d3d12: hloubka se nezapisuje"; File = $geometryD3D12; Edits = @(
+        @{ Old = 'D3D12_DEPTH_WRITE_MASK_ALL'
+           New = 'D3D12_DEPTH_WRITE_MASK_ZERO' }) },
+    @{ Name = "d3d12: odvracene plochy zmizi"; File = $geometryD3D12; Edits = @(
+        @{ Old = 'D3D12_CULL_MODE_NONE'
+           New = 'D3D12_CULL_MODE_BACK' }) },
+    @{ Name = "d3d12: drat s vyplni"; File = $geometryD3D12; Edits = @(
+        @{ Old = 'mode.wired ? D3D12_FILL_MODE_WIREFRAME : D3D12_FILL_MODE_SOLID'
+           New = 'D3D12_FILL_MODE_SOLID' }) },
+    @{ Name = "d3d12: osy mimo viewport"; File = $geometryD3D12; Edits = @(
+        @{ Old = 'D3D12_RECT area{ axis.left, axis.top, axis.right, axis.bottom };'
+           New = 'D3D12_RECT area{ 0, 0, LONG(color.descriptor.width), LONG(color.descriptor.height) };' }) },
+    @{ Name = "d3d12: z dlouhe davky se nakresli jen zacatek"; File = $geometryD3D12; Edits = @(
+        @{ Old = 'first < count; first += kInstancesPerDraw'
+           New = 'first < count && first == 0; first += kInstancesPerDraw' }) },
+    @{ Name = "d3d12: dalsi cast davky opakuje prvni"; File = $geometryD3D12; Edits = @(
+        @{ Old = 'items[first + i]'
+           New = 'items[i]' }) },
+    @{ Name = "d3d12: vertex shader bez HLSL projde"; File = $geometryD3D12; Edits = @(
+        @{ Old = 'if (!shader.hlsl) throw'
+           New = 'if (false) throw' }) },
+    @{ Name = "d3d12: neohlaseny shader se hlasi porad"; File = $geometryD3D12; Edits = @(
+        @{ Old = 'missingShaderReported = true;'
+           New = '' }) },
+    @{ Name = "d3d12: bez textury chybi svetlo"; File = $hlslMeshPixel; Edits = @(
+        @{ Old = 'if (id == kLambert || id == kTexturedLit)'
+           New = 'if (id == kLambert)' }) },
+    @{ Name = "d3d12: mesh bez dat na karte"; File = $meshD3D12; Edits = @(
+        @{ Old = 'list->CopyBufferRegion(buffer.Get(), 0, upload.Get(), 0, bytes);'
+           New = ';' }) },
+    @{ Name = "d3d12: mesh se nahraje bez cekani"; File = $meshD3D12; Edits = @(
+        @{ Old = 'verifyD3D12(commands.submitAndWait(), what);'
+           New = '' }) },
+    @{ Name = "d3d12: normaly na miste UV"; File = $meshD3D12; Edits = @(
+        @{ Old = 'normals = start + normalsAt;'
+           New = 'normals = start + uvsAt;' }) },
+    @{ Name = "d3d12: pamet kresleni se nevraci na zacatek"; File = $memoryD3D12; Edits = @(
+        @{ Old = '{ current = used = 0; }'
+           New = '{ used = 0; }' }) },
+    @{ Name = "d3d12: kousky pameti kresleni se prekryvaji"; File = $memoryD3D12; Edits = @(
+        @{ Old = 'used += bytes;'
+           New = '' }) },
+    @{ Name = "d3d12: pamet kresleni bez zarovnani"; File = $memoryD3D12; Edits = @(
+        @{ Old = 'bytes = (bytes + kAlign - 1) / kAlign * kAlign;'
+           New = '' }) },
+    @{ Name = "d3d12: hloubka jineho rozmeru se pouzije"; File = $backendD3D12; Edits = @(
+        @{ Old = 't && t->isDepth() && t->descriptor.width == color.descriptor.width && t->descriptor.height == color.descriptor.height ? t'
+           New = 't && t->isDepth() ? t' }) },
+    @{ Name = "d3d12: pamet kresleni se po snimku neuvolni"; File = $backendD3D12; Edits = @(
+        @{ Old = 'memory.reset();'
+           New = '' }) },
     @{ Name = "d3d12: vyslovne Direct3D 12 pusti DIB"; File = $backendChoice; Edits = @(
         @{ Old = 'return { true, BackendKind::D3D12, false, "pozadovano Direct3D 12" };'
            New = 'return { true, BackendKind::DIB, false, "pozadovano Direct3D 12" };' }) },

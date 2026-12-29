@@ -3,7 +3,6 @@
 #include "Axis.frag.h"
 #include "Axis.vert.h"
 #include "DepthGray.frag.h"
-#include "FragmentShaderId.h"
 #include "Fullscreen.vert.h"
 #include "GlslFile.h"
 #include "Mesh.frag.h"
@@ -12,7 +11,6 @@
 #include "MeshGeometry.glsl.h"
 #include "TriangleCount.comp.h"
 #include "VertexProgram.glsl.h"
-#include "VertexProgram.h"
 
 #include <cstdint>
 #include <span>
@@ -29,32 +27,12 @@ namespace GLibpp::Render {
     // pri prekladu (hlavicky *.vert.h, *.frag.h, ... generuje GlibShader.ps1).
     //
     // Jeden program umi vsechny shadery materialu a mlhu; vybira uniform, ktery
-    // je pro cele kresleni stejny, takze vetveni nic nestoji.
+    // je pro cele kresleni stejny, takze vetveni nic nestoji. Uniformy a cisla
+    // shaderu: DrawConstants.h.
     //
     // Vrcholy se ctou z bufferu podle gl_VertexID, bez vertex array: kazdy roh
     // vidi cely trojuhelnik, takze plocha normala i osvetleni vyjdou jednou na
     // trojuhelnik jako v ShaderLambert::setup, bez derivaci a geometry shaderu.
-
-    // u: 0 viewport -> target (meritko xy, posun zw), 1 smer ke svetlu + ambient,
-    // 2 invFalloff, cameraLevel, cameraExp, groundBend, 3 rise0, riseDX, riseDY,
-    // 4 x = shader, y = drateny model, w = mesh ma normaly,
-    // 5 xy = 1 / rozmer viewportu, z = je textura,
-    // 6 ladici odstin 0..255, 7 barva mlhy 0..255 + hustota,
-    // 8 paprsek pixelu (rayX0, rayDX, rayY0, rayDY),
-    // 9 az 11 Block vertex shaderu (Assets::VertexBlock).
-    inline constexpr int kVertexBlockRowGL = 9;
-    inline constexpr int kMeshUniformCountGL = 12;
-    static_assert(sizeof(Assets::VertexBlock) == (kMeshUniformCountGL - kVertexBlockRowGL) * 4 * sizeof(float));
-
-    // cisla shaderu v Shaders/MeshCommon.glsl
-    static_assert(int(Assets::FragmentShaderId::Solid) == 0 && int(Assets::FragmentShaderId::Lambert) == 1
-        && int(Assets::FragmentShaderId::UvDebug) == 2 && int(Assets::FragmentShaderId::Textured) == 3
-        && int(Assets::FragmentShaderId::TexturedBilinear) == 4 && int(Assets::FragmentShaderId::TexturedAniso) == 5
-        && int(Assets::FragmentShaderId::TexturedLit) == 6 && int(Assets::FragmentShaderId::SmoothLambert) == 7
-        && int(Assets::FragmentShaderId::Count) == 8, "novy shader: doplnit do MeshCommon.glsl a Mesh.frag");
-
-    // u ladicich os (Axis.vert)
-    inline constexpr int kAxisUniformCountGL = 5;
 
     // TriangleCount.comp
     inline constexpr uint32_t kTrianglesPerGroupGL = 64;

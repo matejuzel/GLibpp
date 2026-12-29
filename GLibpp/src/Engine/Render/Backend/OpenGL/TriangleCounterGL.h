@@ -1,5 +1,6 @@
 ﻿#pragma once
 
+#include "DrawConstants.h"
 #include "FrameStats.h"
 #include "GLApi.h"
 #include "VertexProgramsGL.h"
@@ -62,7 +63,7 @@ namespace GLibpp::Render {
         void begin(const Assets::VertexProgram& shader, const float* u) noexcept
         {
             program = programs.find(shader);
-            api.ProgramUniform4fv(program, 0, kMeshUniformCountGL, u);
+            api.ProgramUniform4fv(program, 0, kMeshConstantRows, u);
         }
 
         // Pricte instances instanci meshe, jehoz buffery (a buffer instanci)

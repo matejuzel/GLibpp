@@ -43,6 +43,7 @@ namespace {
 
 int main(int argc, char** argv)
 {
+    std::setvbuf(stdout, nullptr, _IONBF, 0);   // pri padu je videt, u ceho to bylo
     using namespace GLibppTests;
 
     reportCrashesToConsole();

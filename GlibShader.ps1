@@ -1,5 +1,13 @@
-# Shader v GLSL -> hlavicka C++, ktera jeho text vlozi do exe (backlog Engine-26).
-# Z Mesh.vert vznikne Mesh.vert.h s konstantou GLibpp::Assets::Glsl::Mesh_vert.
+# Shader -> hlavicka C++, ktera ho vlozi do exe.
+#
+# GLSL (backlog Engine-26) se vklada jako text, preklada ho ovladac pri startu:
+# z Mesh.vert vznikne Mesh.vert.h s konstantou GLibpp::Assets::Glsl::Mesh_vert.
+#
+# HLSL (Funkce-5) se preklada uz tady nastrojem dxc z Windows SDK do DXIL: z
+# Mesh.ps.hlsl vznikne Mesh.ps.hlsl.h s konstantou GLibpp::Assets::Hlsl::Mesh_ps_hlsl.
+# Druh shaderu je ve jmene (.vs.hlsl, .ps.hlsl); soubor .hlsl bez nej je vertex
+# shader materialu (funkce vertexPosition) a prelozi se spolu s MeshVertex.hlsli.
+# Vkladane casti jsou .hlsli a hlavicku nemaji.
 #
 # Pri prekladu ho vola polozka CustomBuild (nastaveni v GlibEngine.props), jen
 # kdyz se shader zmenil. Hlavicka lezi v pomocne slozce projektu, do gitu nepatri.
@@ -8,7 +16,7 @@
 #   ... -Check                       zkontroluje shadery nastrojem glslangValidator (Vulkan SDK),
 #                                    i s vertex shadery klientu; bez nej se preskoci
 #
-# Shader je cisty ASCII bez BOM: prekladace GLSL nic jineho nezarucuji.
+# Shader je cisty ASCII bez BOM: prekladace nic jineho nezarucuji.
 # Skript musi zustat cisty ASCII taky (Windows PowerShell 5.1).
 param([string]$In = "", [string]$Out = "", [string]$OutDir = "", [switch]$Check)
 $ErrorActionPreference = "Stop"
@@ -22,7 +30,7 @@ function Stop-Shader([string]$file, [int]$line, [string]$text) {
 function Convert-Shader([string]$source, [string]$target) {
     # ze jmena vznikne konstanta C++ a jmeno hlavicky; oboji sdili engine s klientem
     $name = [System.IO.Path]::GetFileName($source)
-    if ($name -notmatch '^[A-Za-z_][A-Za-z0-9_]*\.[a-z]+$') { Stop-Shader $source 1 "jmeno shaderu smi mit jen pismena, cislice a podtrzitko" }
+    if ($name -notmatch '^[A-Za-z_][A-Za-z0-9_]*(\.[a-z]+){1,2}$') { Stop-Shader $source 1 "jmeno shaderu smi mit jen pismena, cislice a podtrzitko" }
     $engine = "$PSScriptRoot\GLibpp\src\"
     if (-not $source.StartsWith($engine, "OrdinalIgnoreCase") -and (Get-ChildItem $engine -Recurse -File -Filter $name)) {
         Stop-Shader $source 1 "shader tohoto jmena uz ma engine, prejmenuj ho"
@@ -34,6 +42,8 @@ function Convert-Shader([string]$source, [string]$target) {
         if ($b -gt 126) { Stop-Shader $source $line "shader smi obsahovat jen ASCII (bez diakritiky a bez BOM)" }
         if ($b -eq 10) { $line++ }
     }
+    if ($name.EndsWith(".hlsl")) { Convert-Hlsl $source $name $target; return }
+
     $text = [System.Text.Encoding]::ASCII.GetString($bytes).Replace("`r`n", "`n")
     if ($text.Contains(')glsl"')) { Stop-Shader $source 1 'shader nesmi obsahovat text )glsl"' }
     if (-not $text.EndsWith("`n")) { $text += "`n" }
@@ -53,8 +63,58 @@ function Convert-Shader([string]$source, [string]$target) {
 
     $header = "// Vygenerovano z $name (GlibShader.ps1) - neupravovat.`n#pragma once`n`n#include `"GlslFile.h`"`n`n" +
               "namespace GLibpp::Assets::Glsl {`n`n    inline constexpr GlslFile $($name.Replace('.', '_')){ `"$name`",`n$parts };`n`n}`n"
+    Write-Header $target $header
+}
+
+function Write-Header([string]$target, [string]$header) {
     New-Item -ItemType Directory -Force ([System.IO.Path]::GetDirectoryName($target)) | Out-Null
     [System.IO.File]::WriteAllText($target, $header, (New-Object System.Text.ASCIIEncoding))
+}
+
+# dxc nejnovejsiho nainstalovaneho Windows SDK
+function Find-Dxc {
+    $kits = (Get-ItemProperty "HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows Kits\Installed Roots" -ErrorAction SilentlyContinue).KitsRoot10
+    if (-not $kits) { return $null }
+    return Get-ChildItem "$kits\bin\*\x64\dxc.exe" -ErrorAction SilentlyContinue |
+        Where-Object { $_.Directory.Parent.Name -as [version] } |
+        Sort-Object { [version]$_.Directory.Parent.Name } | Select-Object -Last 1 -ExpandProperty FullName
+}
+
+function Convert-Hlsl([string]$source, [string]$name, [string]$target) {
+    $dxc = Find-Dxc
+    if (-not $dxc) { Stop-Shader $source 1 "chybi dxc.exe - je v kazdem Windows SDK 10, doinstaluj ho ve Visual Studio Installeru" }
+    New-Item -ItemType Directory -Force ([System.IO.Path]::GetDirectoryName($target)) | Out-Null
+    $shaders = "$PSScriptRoot\GLibpp\src\Engine\Render\Backend\D3D12\Shaders"
+
+    $stage = "vs"
+    $compiled = $source
+    if ($name -match '\.(vs|ps)\.hlsl$') { $stage = $Matches[1] }
+    else {
+        $compiled = "$target.main.hlsl"
+        Write-Header $compiled ("#include `"MeshVertex.hlsli`"`n#include `"$($source.Replace('\', '/'))`"`n")
+    }
+    $binary = "$target.dxil"
+    # -WX: varovani je chyba. Do jednoho retezce: PowerShell 5.1 by z chyboveho vystupu dxc udelal vyjimku.
+    $ErrorActionPreference = "Continue"
+    $output = & $dxc -nologo -T "$($stage)_6_0" -E main -WX -O3 -I $shaders -Fo $binary $compiled 2>&1 | ForEach-Object { "$_" }
+    $failed = $LASTEXITCODE -ne 0
+    $ErrorActionPreference = "Stop"
+    if ($failed) {
+        # tvar dxc "soubor:radek:sloupec: error: text" -> tvar, ktery zna Visual Studio
+        $output | ForEach-Object { Write-Output ($_ -replace '^(.+?):(\d+):(\d+): (fatal )?(error|warning): ', '$1($2,$3): $5 HLSL: ') }
+        Stop-Shader $source 1 "shader nejde prelozit"
+    }
+
+    $bytes = [System.IO.File]::ReadAllBytes($binary)
+    Remove-Item $binary
+    $rows = New-Object System.Text.StringBuilder
+    for ($i = 0; $i -lt $bytes.Length; $i += 32) {
+        [void]$rows.Append(($bytes[$i..([Math]::Min($i + 31, $bytes.Length - 1))] -join ",") + ",`n")
+    }
+    $constant = $name.Replace('.', '_')
+    Write-Header $target ("// Vygenerovano z $name (GlibShader.ps1) - neupravovat.`n#pragma once`n`n#include `"DxilShader.h`"`n`n" +
+        "namespace GLibpp::Assets::Hlsl {`n`n    inline constexpr unsigned char $($constant)_bytes[] = {`n$rows};`n" +
+        "    inline constexpr DxilShader $constant{ `"$name`", $($constant)_bytes, sizeof($($constant)_bytes) };`n`n}`n")
 }
 
 # .NET nezna aktualni slozku PowerShellu
@@ -88,7 +148,7 @@ if ($Check) {
 }
 if ($OutDir) {
     $roots = @("$PSScriptRoot\GLibpp\src") + @(Get-ChildItem "$PSScriptRoot\Examples" -Directory | ForEach-Object { "$($_.FullName)\src" } | Where-Object { Test-Path $_ })
-    foreach ($f in Get-ChildItem $roots -Recurse -File | Where-Object { $_.Extension -in '.glsl', '.vert', '.frag', '.comp' }) {
+    foreach ($f in Get-ChildItem $roots -Recurse -File | Where-Object { $_.Extension -in '.glsl', '.vert', '.frag', '.comp', '.hlsl' }) {
         Convert-Shader $f.FullName (Join-Path (Get-FullPath $OutDir) ($f.Name + ".h"))
     }
 }

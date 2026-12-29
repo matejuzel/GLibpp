@@ -1,10 +1,9 @@
 ﻿#pragma once
 
-#include "Color.h"
 #include "Contract.h"
+#include "DrawConstants.h"
 #include "DrawingState.h"
 #include "RenderTargetGL.h"
-#include "Fog.h"
 #include "GLApi.h"
 #include "Log.h"
 #include "MeshDrawItem.h"
@@ -14,12 +13,10 @@
 #include "ShaderSourceGL.h"
 #include "TriangleCounterGL.h"
 #include "VertexProgram.h"
-#include "Viewport.h"
 
 #include <algorithm>
 #include <cassert>
 #include <cstdint>
-#include <cstring>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -52,11 +49,8 @@ namespace GLibpp::Render {
         uint32_t attachedColor = 0;   // textury v nem; 0 = zadna
         uint32_t attachedDepth = 0;
 
-        // struct Instance v Shaders/MeshGeometry.glsl
-        struct Instance { float mvp[16]; float modelView[16]; float color[4]; };
-        static_assert(sizeof(Instance) == 36 * sizeof(float));
         static constexpr uint32_t kInstancesPerDraw = 256;   // delsi davka se rozdeli
-        std::vector<Instance> instances;                     // priprava pro buffer; pevna delka
+        std::vector<InstanceData> instances;                 // priprava pro buffer; pevna delka
 
     public:
 
@@ -72,7 +66,7 @@ namespace GLibpp::Render {
                 axisProgram = buildProgramGL(api, { { gl::kVertexShader, shaderTextGL(Assets::Glsl::Axis_vert) }, { gl::kFragmentShader, shaderTextGL(Assets::Glsl::Axis_frag) } }, "osy");
                 depthGrayProgram = buildProgramGL(api, { { gl::kVertexShader, shaderTextGL(Assets::Glsl::Fullscreen_vert) }, { gl::kFragmentShader, shaderTextGL(Assets::Glsl::DepthGray_frag) } }, "hloubka");
                 api.CreateBuffers(1, &instanceBuffer);
-                api.NamedBufferStorage(instanceBuffer, int64_t(kInstancesPerDraw * sizeof(Instance)), nullptr, gl::kDynamicStorageBit);
+                api.NamedBufferStorage(instanceBuffer, int64_t(kInstancesPerDraw * sizeof(InstanceData)), nullptr, gl::kDynamicStorageBit);
                 api.CreateVertexArrays(1, &vertexArray);
                 api.CreateFramebuffers(1, &framebuffer);
                 api.NamedFramebufferDrawBuffer(framebuffer, gl::kColorAttachment0);
@@ -130,7 +124,10 @@ namespace GLibpp::Render {
                 return;
             }
             bindTargets(color, wired ? nullptr : depth);
-            setMeshUniforms(meshProgram, drawingState, color, mesh, texture != 0, wired, counter);
+            const MeshConstants constants = meshConstants(drawingState, color.descriptor.width, color.descriptor.height,
+                                                          mesh.normals != 0, texture != 0, wired);
+            api.ProgramUniform4fv(meshProgram, 0, kMeshConstantRows, constants.u[0]);
+            if (counter) counter->begin(*drawingState.vertexShader, constants.u[0]);
 
             api.UseProgram(meshProgram);
             // Kazdy blok shaderu musi mit buffer, i kdyz z nej nic necte (jinak je
@@ -145,15 +142,8 @@ namespace GLibpp::Render {
             for (uint32_t first = 0; first < count; first += kInstancesPerDraw)
             {
                 const uint32_t part = std::min(count - first, kInstancesPerDraw);
-                Instance* out = instances.data();
-                for (uint32_t i = 0; i < part; ++i, ++out)
-                {
-                    const MeshDrawItem& item = items[first + i];
-                    std::memcpy(out->mvp, drawingState.getModelViewProjection(item.transform).getRawData(), sizeof(out->mvp));
-                    std::memcpy(out->modelView, drawingState.getModelView(item.transform).getRawData(), sizeof(out->modelView));
-                    set(out->color, float(item.color.r), float(item.color.g), float(item.color.b), float(item.color.a));
-                }
-                api.NamedBufferSubData(instanceBuffer, 0, int64_t(part * sizeof(Instance)), instances.data());
+                for (uint32_t i = 0; i < part; ++i) writeInstance(instances[i], drawingState, items[first + i]);
+                api.NamedBufferSubData(instanceBuffer, 0, int64_t(part * sizeof(InstanceData)), instances.data());
                 if (counter) {
                     counter->count(mesh.indexCount, part);
                     api.UseProgram(meshProgram);
@@ -168,21 +158,11 @@ namespace GLibpp::Render {
         {
             bindTargets(color, nullptr);
 
-            float u[kAxisUniformCountGL][4];
-            std::memcpy(u[0], drawingState.getModelViewProjection(transform).getRawData(), 16 * sizeof(float));
-            const Viewport area = drawingState.getViewport();
-            viewportToTarget(area, color, u[4]);
-
-            // obdelnik viewportu uvnitr targetu
-            const int64_t width = color.descriptor.width, height = color.descriptor.height;
-            const int64_t left = std::min<int64_t>(area.x, width), top = std::min<int64_t>(area.y, height);
-            const int64_t right = std::min<int64_t>(int64_t(area.x) + area.width, width);
-            const int64_t bottom = std::min<int64_t>(int64_t(area.y) + area.height, height);
-
-            api.ProgramUniform4fv(axisProgram, 0, kAxisUniformCountGL, u[0]);
+            const AxisConstants axis = axisConstants(drawingState, color.descriptor.width, color.descriptor.height, transform);
+            api.ProgramUniform4fv(axisProgram, 0, kAxisConstantRows, axis.u[0]);
             api.UseProgram(axisProgram);
             api.Enable(gl::kScissorTest);
-            api.Scissor(int32_t(left), int32_t(top), int32_t(right - left), int32_t(bottom - top));
+            api.Scissor(axis.left, axis.top, axis.right - axis.left, axis.bottom - axis.top);
             api.DrawArrays(gl::kLines, 0, 6);
             api.Disable(gl::kScissorTest);   // clear by se jinak orezal taky
         }
@@ -197,51 +177,6 @@ namespace GLibpp::Render {
         }
 
     private:
-
-        // co maji vsechny instance spolecne; rozlozeni viz ShaderSourceGL.h
-        void setMeshUniforms(uint32_t meshProgram, const DrawingState& drawingState, const RenderTargetGL& color, const MeshGL& mesh,
-                             bool textured, bool wired, TriangleCounterGL* counter) const noexcept
-        {
-            const Viewport area = drawingState.getViewport();
-            float u[kMeshUniformCountGL][4] = {};
-            viewportToTarget(area, color, u[0]);
-            drawingState.lightDirectionView(u[1][0], u[1][1], u[1][2]);
-            u[1][3] = drawingState.lightAmbient;
-            const Assets::VertexBlock block = drawingState.vertexBlock(*drawingState.vertexShader);
-            std::memcpy(u[kVertexBlockRowGL], block.data, sizeof(block.data));
-            set(u[4], float(drawingState.fragmentShader), wired ? 1.0f : 0.0f, 0.0f, mesh.normals ? 1.0f : 0.0f);
-            set(u[5], 1.0f / float(area.width), 1.0f / float(area.height), textured ? 1.0f : 0.0f, 0.0f);
-            setRgb(u[6], drawingState.textureTint, 0.0f);
-            if (const Fog fog = drawingState.fog(); fogEnabled(fog)) {
-                setRgb(u[7], fog.color, fog.density);
-                set(u[8], fog.rayX0, fog.rayDX, fog.rayY0, fog.rayDY);
-                set(u[2], fog.invFalloff, fog.cameraLevel, fog.cameraExp, fog.groundBend);
-                set(u[3], fog.rise0, fog.riseDX, fog.riseDY, 0.0f);
-            }
-            api.ProgramUniform4fv(meshProgram, 0, kMeshUniformCountGL, u[0]);
-            if (counter) counter->begin(*drawingState.vertexShader, u[0]);
-        }
-
-        static void set(float (&row)[4], float x, float y, float z, float w) noexcept
-        {
-            row[0] = x; row[1] = y; row[2] = z; row[3] = w;
-        }
-
-        // slozky ARGB barvy 0..255
-        static void setRgb(float (&row)[4], uint32_t argb, float w) noexcept
-        {
-            set(row, float((argb >> 16) & 0xFFu), float((argb >> 8) & 0xFFu), float(argb & 0xFFu), w);
-        }
-
-        // NDC viewportu -> NDC celeho targetu: meritko x, y a posun x, y
-        static void viewportToTarget(const Viewport& v, const RenderTargetGL& target, float (&out)[4]) noexcept
-        {
-            const float width = float(target.descriptor.width), height = float(target.descriptor.height);
-            out[0] = float(v.width) / width;
-            out[1] = float(v.height) / height;
-            out[2] = (2.0f * float(v.x) + float(v.width)) / width - 1.0f;
-            out[3] = 1.0f - (2.0f * float(v.y) + float(v.height)) / height;   // y viewportu roste dolu
-        }
 
         void bindTargets(const RenderTargetGL& color, const RenderTargetGL* depth) noexcept
         {

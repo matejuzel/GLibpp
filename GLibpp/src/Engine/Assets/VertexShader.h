@@ -1,5 +1,6 @@
 ﻿#pragma once
 
+#include "DxilShader.h"
 #include "GlslFile.h"
 #include "HostDevice.h"
 #include "Mtx4.h"
@@ -28,6 +29,7 @@ namespace GLibpp::Assets {
     //
     //         static constexpr const char* kName = "muj shader";   // do hlaseni
     //         static constexpr const GlslFile* kGlsl = &Glsl::MujShader_glsl;   // nullptr = na OpenGL nepujde
+    //         static constexpr const DxilShader* kHlsl = &Hlsl::MujShader_hlsl;   // nullptr = na Direct3D 12 nepujde
     //     };
     //
     // Params nastavuje DrawList::setVertexParams, i kazdy snimek jinak. Drzi se
@@ -59,6 +61,12 @@ namespace GLibpp::Assets {
     // K dispozici ma transformed(p, instance) = VertexTransform a block(i) =
     // i-tou ctverici floatu z Block. Shodu s position musi hlidat test.
     //
+    // kHlsl je totez pro Direct3D 12, soubor MujShader.hlsl (taky CustomBuild) a
+    // #include "MujShader.hlsl.h"; konstanta je v GLibpp::Assets::Hlsl. Funkce:
+    //     Vertex vertexPosition(float4 p, uint instance)
+    // Pomocne funkce jsou tytez. Preklada se uz pri sestaveni, takze chyba v
+    // nem sestaveni zastavi.
+    //
     // CUDA: klient prida maly soubor .cu (Backend/CUDA/VertexKernelCUDA.h).
     // Co backend neumi, ohlasi pri startu.
 
@@ -89,6 +97,7 @@ namespace GLibpp::Assets {
         { S::position(in, uni, block) } noexcept -> std::same_as<VertexPosition>;
         { S::kName } -> std::convertible_to<const char*>;
         { S::kGlsl } -> std::convertible_to<const GlslFile*>;
+        { S::kHlsl } -> std::convertible_to<const DxilShader*>;
     }
         && std::is_default_constructible_v<typename S::Params>
         && std::is_trivially_copyable_v<typename S::Params> && sizeof(typename S::Params) <= kMaxVertexParams

@@ -17,7 +17,8 @@
 
   Novy .cpp enginu = jeden radek tady, nikam jinam.
 
-  Shadery v GLSL (Engine-26): kazdy je polozka CustomBuild. Pri zmene z nej
+  Shadery v GLSL (Engine-26) a HLSL (Funkce-5): kazdy je polozka CustomBuild
+  (vkladane casti .hlsli ne; kdyz pribude dalsi, patri do AdditionalInputs). Pri zmene z nej
   GlibShader.ps1 vygeneruje hlavicku <jmeno>.h do pomocne slozky projektu
   ($(IntDir)Shaders), ktera je na ceste k hlavickam. Shader klienta se pridava
   stejne, do jeho projektu: <CustomBuild Include="src\MujShader.glsl" />.
@@ -47,7 +48,7 @@
     <CustomBuild>
       <Command>powershell -NoProfile -ExecutionPolicy Bypass -File "$(GlibShaderTool)" -In "%(FullPath)" -Out "$(IntDir)Shaders\%(Filename)%(Extension).h"</Command>
       <Outputs>$(IntDir)Shaders\%(Filename)%(Extension).h</Outputs>
-      <AdditionalInputs>$(GlibShaderTool)</AdditionalInputs>
+      <AdditionalInputs>$(GlibShaderTool);$(GlibEngineSrc)Engine\Render\Backend\D3D12\Shaders\MeshCommon.hlsli;$(GlibEngineSrc)Engine\Render\Backend\D3D12\Shaders\MeshVertex.hlsli</AdditionalInputs>
       <Message>Shader %(Filename)%(Extension)</Message>
       <BuildInParallel>true</BuildInParallel>
     </CustomBuild>
@@ -59,6 +60,10 @@
 
   <ItemGroup Label="GlibEngineShaders" Condition="'$(GlibEngineShaders)' == 'true'">
     <CustomBuild Include="$(GlibEngineSrc)Engine\Assets\VertexProgram.glsl" />
+    <CustomBuild Include="$(GlibEngineSrc)Engine\Assets\VertexProgram.hlsl" />
+    <CustomBuild Include="$(GlibEngineSrc)Engine\Render\Backend\D3D12\Shaders\Axis.ps.hlsl" />
+    <CustomBuild Include="$(GlibEngineSrc)Engine\Render\Backend\D3D12\Shaders\Axis.vs.hlsl" />
+    <CustomBuild Include="$(GlibEngineSrc)Engine\Render\Backend\D3D12\Shaders\Mesh.ps.hlsl" />
     <CustomBuild Include="$(GlibEngineSrc)Engine\Render\Backend\OpenGL\Shaders\Axis.frag" />
     <CustomBuild Include="$(GlibEngineSrc)Engine\Render\Backend\OpenGL\Shaders\Axis.vert" />
     <CustomBuild Include="$(GlibEngineSrc)Engine\Render\Backend\OpenGL\Shaders\DepthGray.frag" />

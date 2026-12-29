@@ -22,6 +22,7 @@ namespace GLibpp::Assets {
     struct VertexProgram {
         const char* name;
         const GlslFile* glsl;   // nullptr = shader verzi pro OpenGL nema
+        const DxilShader* hlsl; // nullptr = nema verzi pro Direct3D 12
 
         // meni polohu? false jen u VertexTransform
         bool moves;
@@ -84,7 +85,7 @@ namespace GLibpp::Assets {
     // Popis shaderu S; tataz adresa v celem programu.
     template <VertexShader S>
     inline constexpr VertexProgram kVertexProgram{
-        S::kName, S::kGlsl, !std::is_same_v<S, VertexTransform>,
+        S::kName, S::kGlsl, S::kHlsl, !std::is_same_v<S, VertexTransform>,
         &detail::prepareVertexBlock<S>, &detail::vertexPositions<S>, detail::vertexSweepOf<S>()
     };
 

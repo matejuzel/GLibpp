@@ -1,0 +1,585 @@
+﻿#pragma once
+
+// Sceny, ktere musi na backendu, kde kresli karta, vyjit jako na DIB (backlog
+// Funkce-4 a Funkce-5). Pouziva je test_opengl.cpp a test_d3d12.cpp; Hardware je
+// zkouseny backend. Obrazy se smi lisit zaokrouhlenim a o pixel na hranach.
+
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <cstdlib>
+#include <cstring>
+#include <set>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "FragmentShaderId.h"
+#include "GuardedBackendDIB.h"
+#include "MeshFactory.h"
+#include "MeshModifier.h"
+#include "ReferenceImage.h"
+#include "ResourceManager.h"
+#include "TestRunner.h"
+#include "VertexEarthCurvature.h"
+
+namespace BackendScenes {
+
+    using namespace GLibpp;
+    using GLibppTests::check;
+    using Render::PresentImage;
+    using Render::RenderTargetDescriptor;
+    using Assets::FragmentShaderId;
+    using Geometry::MeshFactory;
+    constexpr uint32_t kSceneW = 320, kSceneH = 240;
+
+    // dalsi kresleni s vertex shaderem klienta (Tatry)
+    template <typename Stage>
+    void useEarth(Stage& s, float bend)
+    {
+        s.backend.vertexShaderRegister(Assets::kVertexProgram<VertexEarthCurvature>);
+        s.drawingState.vertexShader = &Assets::kVertexProgram<VertexEarthCurvature>;
+        unsigned char params[Assets::kMaxVertexParams] = {};
+        std::memcpy(params, &bend, sizeof(bend));
+        s.drawingState.setVertexParams(s.drawingState.vertexShader, params);
+    }
+    template <typename Backend>
+    struct SceneStage {
+        Backend backend;
+        Assets::ResourceManager resources;
+        Render::TargetHandle color = backend.targetCreate(RenderTargetDescriptor::FramebufferRGBA32bit(kSceneW, kSceneH));
+        Render::TargetHandle depth = backend.targetCreate(RenderTargetDescriptor::Depthbuffer32F(kSceneW, kSceneH));
+        Render::DrawingState drawingState = backend.createDrawingState();
+
+        SceneStage()
+        {
+            drawingState.framebufferHandle = color;
+            drawingState.depthbufferHandle = depth;
+            drawingState.setViewport({ 0, 0, kSceneW, kSceneH });
+            drawingState.setProjection(Mtx4::Perspective(0.9f, 4.0f / 3.0f, 0.5f, 60.0f));
+            drawingState.setView(Mtx4::Identity());
+            drawingState.clearColor = Core::Color(16, 24, 64);
+            backend.clear(drawingState);
+        }
+
+        Assets::MeshHandle add(Geometry::MeshData mesh)
+        {
+            const Assets::MeshHandle h = resources.meshRegister(std::move(mesh));
+            backend.meshRegister(h, resources.meshGet(h));
+            return h;
+        }
+
+        // zapne texturu width x height pro dalsi kresleni; barvy podle color(x, y)
+        template <typename ColorFn>
+        void texture(uint32_t width, uint32_t height, ColorFn&& pixel, bool dynamic = false)
+        {
+            Assets::TextureData data;
+            data.width = width; data.height = height; data.dynamic = dynamic;
+            for (uint32_t y = 0; y < height; ++y) for (uint32_t x = 0; x < width; ++x) data.pixels.push_back(pixel(x, y));
+            drawingState.texture = resources.textureRegister(std::move(data));
+            backend.textureRegister(drawingState.texture, resources.textureGet(drawingState.texture));
+        }
+
+        void draw(Assets::MeshHandle h, const Mtx4& model, const Core::Color& c, bool wired = false)
+        {
+            backend.drawMesh(drawingState, h, model, c, wired);
+        }
+    };
+
+    template <typename Backend, typename SceneFn>
+    GLibppTests::Image pictureOf(SceneFn scene)
+    {
+        SceneStage<Backend> s;
+        scene(s);
+        GLibppTests::Image out;
+        const PresentImage image = s.backend.finishFrame(s.color);
+        if (image.empty()) return out;
+        out.width = image.width; out.height = image.height;
+        out.pixels.assign(image.pixels, image.pixels + size_t(image.width) * image.height);
+        return out;
+    }
+
+    inline bool similar(uint32_t a, uint32_t b, int levels)
+    {
+        for (int shift = 0; shift <= 24; shift += 8)   // i alfa
+            if (std::abs(int((a >> shift) & 0xFF) - int((b >> shift) & 0xFF)) > levels) return false;
+        return true;
+    }
+
+    // Je barva p nekde nejvys radius pixelu od (x, y)?
+    inline bool nearby(const GLibppTests::Image& image, int x, int y, uint32_t p, int radius, int levels)
+    {
+        for (int dy = -radius; dy <= radius; ++dy)
+            for (int dx = -radius; dx <= radius; ++dx) {
+                const int nx = x + dx, ny = y + dy;
+                if (nx >= 0 && ny >= 0 && nx < int(image.width) && ny < int(image.height) && similar(image.at(nx, ny), p, levels)) return true;
+            }
+        return false;
+    }
+
+    // Obrazy se smi lisit o levels urovni kanalu (zaokrouhleni) a na hrane
+    // o radius vedle (jina pravidla ovladace); takovych pixelu nejvys maxEdge.
+    // Cary maji radius 2: kde se krizi dve, scitaji se posuny obou.
+    template <typename Hardware, typename SceneFn>
+    void compareWithDib(const char* name, int maxEdge, SceneFn scene, int radius = 1, int levels = 1)
+    {
+        const GLibppTests::Image card = pictureOf<Hardware>(scene), dib = pictureOf<Render::GuardedBackendDIB>(scene);
+        if (!card.width || !card.sameSize(dib)) { check(false, std::string(Hardware::kBackendName) + ", " + name + ": obraz vznikl"); return; }
+        int edge = 0, wrong = 0;
+        std::set<uint32_t> colors;
+        for (int y = 0; y < int(dib.height); ++y)
+            for (int x = 0; x < int(dib.width); ++x) {
+                colors.insert(dib.at(x, y));
+                if (similar(card.at(x, y), dib.at(x, y), levels)) continue;
+                if (nearby(dib, x, y, card.at(x, y), radius, levels) && nearby(card, x, y, dib.at(x, y), radius, levels)) ++edge; else ++wrong;
+            }
+        const bool ok = wrong == 0 && edge <= maxEdge && colors.size() > 1;
+        if (!ok) {
+            GLibppTests::savePng(GLibppTests::failureDir() / (std::string(Hardware::kBackendName) + "-" + name + ".png"), card);
+            GLibppTests::savePng(GLibppTests::failureDir() / (std::string(Hardware::kBackendName) + "-" + name + "-dib.png"), dib);
+        }
+        check(ok, std::string(Hardware::kBackendName) + ", scena '" + name + "' je jako na DIB (na hrane jinak " + std::to_string(edge)
+            + ", spatne " + std::to_string(wrong) + ")");
+    }
+
+    // barvy bez vzoru, aby se poznal kazdy prohozeny texel
+    inline uint32_t noise(uint32_t x, uint32_t y)
+    {
+        uint32_t h = (x * 374761393u + y * 668265263u) ^ 0x5bf03635u;
+        h = (h ^ (h >> 13)) * 1274126177u;
+        return 0xFF000000u | ((h ^ (h >> 16)) & 0x00FFFFFFu);
+    }
+
+    // Ulozi do s.drawingState.texture prazdnou dynamickou texturu velikosti sceny.
+    template <typename Stage>
+    Render::TargetHandle captureTexture(Stage& s)
+    {
+        s.texture(4, 4, noise, true);
+        const Render::TargetHandle h = s.backend.textureTargetGet(s.drawingState.texture);
+        return s.backend.captureTargetResize(h, kSceneW, kSceneH);
+    }
+
+    // Ukaze s.drawingState.texture pres cely obraz, texel na pixel.
+    template <typename Stage>
+    void showTexture(Stage& s)
+    {
+        s.drawingState.framebufferHandle = s.color;
+        s.drawingState.depthbufferHandle = s.depth;
+        s.drawingState.setView(Mtx4::Identity());
+        s.drawingState.setProjection(Mtx4::Identity());
+        s.drawingState.fragmentShader = FragmentShaderId::Textured;
+        s.backend.clear(s.drawingState);
+        s.draw(s.add(MeshFactory::CreateQuad(2.0f)), Mtx4::Identity(), Core::Color(1, 2, 3));
+    }
+
+    template <typename Hardware>
+    void compareCapture()
+    {
+        const Core::Color orange(200, 120, 40, 90), blue(40, 90, 220);
+        const Mtx4 model = Mtx4::Translation(-1.2f, 0.7f, -5.0f) * Mtx4::RotationY(0.6f) * Mtx4::RotationX(0.4f);
+
+        compareWithDib<Hardware>("zachyceni barvy", 20, [&](auto& s) {
+            const auto capture = captureTexture(s);
+            const auto cube = s.add(MeshFactory::CreateCube(2.0f));
+            s.draw(cube, model, orange);
+            s.backend.targetCopyColor(s.color, capture);
+            s.draw(cube, Mtx4::Translation(0.0f, 0.0f, -4.0f), blue);   // az po zachyceni
+            showTexture(s);
+        });
+        compareWithDib<Hardware>("zachyceni hloubky", 40, [&](auto& s) {
+            const auto capture = captureTexture(s);
+            const auto cube = s.add(MeshFactory::CreateCube(2.0f));
+            const auto floor = s.add(MeshFactory::CreateQuad(80.0f));
+            s.draw(cube, model, orange);
+            s.draw(floor, Mtx4::Translation(0.0f, -1.5f, 0.0f) * Mtx4::RotationX(-1.5707963f), blue);
+            s.draw(cube, Mtx4::Translation(0.0f, 0.0f, -7.0f), blue, true);   // po dratech
+            s.backend.targetCopyDepthGray(s.depth, capture);
+            s.draw(cube, Mtx4::Translation(1.5f, 0.0f, -5.0f), blue);         // hloubka dal funguje
+            showTexture(s);
+        });
+        compareWithDib<Hardware>("kresleni do textury", 60, [&](auto& s) {
+            const auto cube = s.add(MeshFactory::CreateCube(2.0f));
+            const auto quad = s.add(MeshFactory::CreateQuad(4.0f));
+            s.texture(200, 150, noise, true);
+            const auto image = s.backend.textureTargetGet(s.drawingState.texture);
+            s.drawingState.framebufferHandle = image;
+            s.drawingState.depthbufferHandle = s.backend.targetCreate(RenderTargetDescriptor::Depthbuffer32F(200, 150));
+            s.drawingState.setViewport({ 0, 0, 200, 150 });
+            s.backend.clear(s.drawingState);
+            s.draw(cube, model, orange);
+            s.draw(cube, Mtx4::Translation(1.0f, 0.0f, -7.0f), blue);
+            s.drawingState.framebufferHandle = s.color;
+            s.drawingState.depthbufferHandle = s.depth;
+            s.drawingState.setViewport({ 0, 0, kSceneW, kSceneH });
+            s.drawingState.fragmentShader = FragmentShaderId::TexturedBilinear;
+            s.draw(quad, Mtx4::Translation(-1.0f, 0.0f, -6.0f) * Mtx4::RotationY(0.5f), orange);
+            s.drawingState.fragmentShader = FragmentShaderId::TexturedAniso;   // sikmo a zmensene: porad jen uroven 0
+            s.draw(quad, Mtx4::Translation(2.6f, 0.0f, -9.0f) * Mtx4::RotationY(-1.1f), orange);
+        }, 1, 4);
+        compareWithDib<Hardware>("streamovana textura", 60, [&](auto& s) {
+            const auto quad = s.add(MeshFactory::CreateQuad(4.0f));
+            Assets::TextureData data;
+            data.width = 5; data.height = 3;
+            for (uint32_t i = 0; i < 15; ++i) data.pixels.push_back(noise(i, 4));
+            s.drawingState.texture = Assets::TextureHandle{ 6, 0 };
+            s.backend.textureReserve(s.drawingState.texture);
+            s.drawingState.fragmentShader = FragmentShaderId::Textured;
+            s.backend.textureStream(s.drawingState.texture, Render::prepareTexture(data));
+            s.draw(quad, Mtx4::Translation(-1.5f, 0.0f, -7.0f), blue);
+            data.pixels[7] = 0xFFFFFFFFu;
+            s.backend.textureStream(s.drawingState.texture, Render::prepareTexture(data));   // nakreslene uz se nezmeni
+            s.draw(quad, Mtx4::Translation(1.8f, 1.0f, -9.0f), blue);
+            s.backend.textureEvict(s.drawingState.texture);
+            s.draw(quad, Mtx4::Translation(1.8f, -2.5f, -12.0f), blue);            // bez obsahu barva instance
+        });
+        compareWithDib<Hardware>("zmena meshe", 60, [&](auto& s) {
+            Geometry::MeshData ball = MeshFactory::CreateIcosphere(1.0f, 1);
+            Geometry::MeshModifier::SmoothNormals(ball, 180.0f);
+            const auto h = s.add(ball);
+            const auto quad = s.add(MeshFactory::CreateQuad(2.0f));
+            Geometry::MeshData bare = MeshFactory::CreateQuad(2.0f);
+            const std::vector<float> uvs = bare.uvs;
+            bare.uvs.clear();
+            const auto noUv = s.add(bare);
+            s.drawingState.lightX = 0.6f; s.drawingState.lightY = 0.7f; s.drawingState.lightZ = 0.4f;
+            s.drawingState.fragmentShader = FragmentShaderId::SmoothLambert;
+            s.draw(h, Mtx4::Translation(-2.0f, 1.0f, -7.0f), orange);
+            for (Vec4& p : ball.positions) p.x *= 1.8f;
+            for (float& n : ball.normals) n = -n;
+            ball.indices[4] = ball.indices[3];                       // indexy se neprenesou
+            s.backend.meshUpdate(h, ball);
+            s.draw(h, Mtx4::Translation(2.0f, 1.0f, -7.0f), orange);
+            ball.positions.pop_back();
+            for (Vec4& p : ball.positions) p.y *= 5.0f;
+            s.backend.meshUpdate(h, ball);                            // jiny pocet vrcholu: preskoci se
+            s.backend.meshUpdate(Assets::MeshHandle{ 99, 0 }, ball);  // neznamy taky
+            s.draw(h, Mtx4::Translation(2.0f, -1.5f, -8.0f), blue);
+
+            s.texture(5, 3, noise);
+            s.drawingState.fragmentShader = FragmentShaderId::Textured;
+            Geometry::MeshData moved = MeshFactory::CreateQuad(2.0f);
+            for (float& uv : moved.uvs) uv *= 2.0f;
+            s.backend.meshUpdate(quad, moved);
+            s.draw(quad, Mtx4::Translation(-2.5f, -1.5f, -8.0f), orange);
+            moved.uvs.pop_back();
+            for (float& uv : moved.uvs) uv = 0.0f;
+            s.backend.meshUpdate(quad, moved);                        // UV spatne delky zustanou puvodni
+            s.draw(quad, Mtx4::Translation(-0.3f, -1.5f, -8.0f), orange);
+            bare.uvs = uvs;
+            s.backend.meshUpdate(noUv, bare);                         // mesh, ktery UV nemel, je dostane
+            s.draw(noUv, Mtx4::Translation(0.0f, 2.2f, -9.0f), orange);
+        });
+    }
+
+    // tytez pocty jako DIB, i na hranicich zaberu a se zakrivenim
+    template <typename Backend>
+    std::vector<uint64_t> triangleCounts()
+    {
+        SceneStage<Backend> s;
+        s.backend.frameStatsEnable(true);
+        const auto terrain = s.add(MeshFactory::CreateGridHeightmap(65, 2.0f, 5.0f, 7u, 16.0f));   // 8192 trojuhelniku
+        const auto cube = s.add(MeshFactory::CreateCube(2.0f));
+        std::vector<uint64_t> counts;
+        const auto take = [&] {
+            const Render::FrameStats f = s.backend.frameStatsTake();
+            counts.push_back(f.trianglesSubmitted);
+            counts.push_back(f.trianglesDrawn);
+        };
+        const Mtx4 ground = Mtx4::Translation(-64.3f, -4.0f, 20.7f) * Mtx4::RotationX(-1.5707963f);
+        for (const bool wired : { false, true }) { s.draw(terrain, ground, Core::Color(1, 2, 3), wired); take(); }
+        useEarth(s, 0.01f);
+        s.draw(terrain, ground, Core::Color(1, 2, 3));
+        take();
+        s.drawingState.vertexShader = &Assets::kVertexProgram<Assets::VertexTransform>;
+        std::vector<Render::MeshDrawItem> items;
+        for (int i = 0; i < 300; ++i)   // vlevo i vpravo venku, za kamerou, za far rovinou
+            items.push_back({ Mtx4::Translation(-30.0f + 0.21f * float(i), 0.13f, 9.0f - 0.37f * float(i % 200)), Core::Color(1, 2, 3) });
+        s.backend.drawMeshBatch(s.drawingState, cube, items.data(), 300);
+        take();
+        s.draw(cube, Mtx4::Translation(0.0f, 0.0f, -6.0f), Core::Color(1, 2, 3));
+        s.draw(cube, Mtx4::Translation(0.0f, 0.0f, -6.0f), Core::Color(1, 2, 3), true);
+        take();
+        take();                                    // nic noveho
+        s.draw(cube, Mtx4::Translation(0.0f, 0.0f, -6.0f), Core::Color(1, 2, 3));
+        s.backend.frameStatsEnable(false);
+        s.backend.frameStatsEnable(true);           // nevyzvednute se zahodi
+        s.draw(cube, Mtx4::Translation(0.0f, 0.0f, -6.0f), Core::Color(1, 2, 3));
+        take();
+        check(!s.backend.finishFrame(s.color).empty(), "statistika trojuhelniku: snimek je bez chyby");
+        return counts;
+    }
+
+    template <typename Hardware>
+    void compareTriangleCounts()
+    {
+        const std::vector<uint64_t> card = triangleCounts<Hardware>(), dib = triangleCounts<Render::GuardedBackendDIB>();
+        std::string text;
+        for (size_t i = 0; i < card.size() && i < dib.size(); ++i) text += " " + std::to_string(card[i]) + "/" + std::to_string(dib[i]);
+        check(card == dib && dib[1] > 0 && dib[1] < dib[0] && dib[3] < dib[1], "statistika trojuhelniku: stejna cisla jako DIB (" + text + " )");
+    }
+
+    template <typename Hardware>
+    void compareTextures()
+    {
+        const Core::Color orange(200, 120, 40), blue(40, 90, 220), green(60, 170, 80), white(235, 235, 235);
+        const Mtx4 lying = Mtx4::RotationX(-1.5707963f);
+        const Mtx4 tilted = Mtx4::Translation(0.0f, 0.0f, -5.0f) * Mtx4::RotationY(0.8f) * Mtx4::RotationX(-0.4f);
+
+        // rozmer jiny nez mocnina dvou a jiny v obou osach; UV az do 2.5 a zaporne (opakovani)
+        const auto repeated = [](float from, float to) {
+            Geometry::MeshData quad = MeshFactory::CreateQuad(4.0f);
+            for (float& uv : quad.uvs) uv = from + uv * (to - from);
+            return quad;
+        };
+
+        compareWithDib<Hardware>("textura bez filtru", 200, [&](auto& s) {
+            const auto quad = s.add(repeated(-1.2f, 1.3f));
+            s.texture(5, 3, noise);
+            s.drawingState.fragmentShader = FragmentShaderId::Textured;
+            s.draw(quad, tilted, orange);
+        });
+        compareWithDib<Hardware>("textura bilinearni", 60, [&](auto& s) {
+            const auto quad = s.add(repeated(-1.2f, 1.3f));
+            s.texture(5, 3, noise, true);
+            s.drawingState.fragmentShader = FragmentShaderId::TexturedBilinear;
+            s.draw(quad, tilted, orange);
+        }, 1, 4);
+        // zvetsena textura: uroven 0 na obou backendech
+        compareWithDib<Hardware>("textura s filtrem a svetlem", 60, [&](auto& s) {
+            const auto quad = s.add(repeated(0.0f, 1.0f));
+            s.texture(9, 6, noise);
+            s.drawingState.lightX = 0.4f; s.drawingState.lightY = 0.3f; s.drawingState.lightZ = 0.8f; s.drawingState.lightAmbient = 0.3f;
+            s.drawingState.fragmentShader = FragmentShaderId::TexturedAniso;
+            s.draw(quad, Mtx4::Translation(-1.6f, 1.0f, -7.0f) * Mtx4::RotationY(0.3f), orange);
+            s.drawingState.fragmentShader = FragmentShaderId::TexturedLit;
+            s.draw(quad, Mtx4::Translation(2.4f, 1.0f, -8.0f) * Mtx4::RotationY(-0.7f), orange);
+            s.drawingState.textureTint = 0xFF80FF20u;
+            s.draw(quad, Mtx4::Translation(0.0f, -2.6f, -8.0f) * Mtx4::RotationX(-0.6f), orange);
+        }, 1, 4);
+        compareWithDib<Hardware>("mlha na texture", 60, [&](auto& s) {
+            const auto quad = s.add(MeshFactory::CreateQuad(3.0f));
+            s.texture(5, 3, noise);
+            s.drawingState.fogColor = Core::Color(180, 190, 210);
+            s.drawingState.fogDensity = 0.06f;
+            s.drawingState.fragmentShader = FragmentShaderId::Textured;
+            s.draw(quad, Mtx4::Translation(-0.5f, 1.0f, -9.0f), orange);
+        });
+        compareWithDib<Hardware>("mesh bez UV", 60, [&](auto& s) {
+            Geometry::MeshData bare = MeshFactory::CreateQuad(2.0f);
+            bare.uvs.clear();
+            const auto noUv = s.add(std::move(bare));
+            s.texture(4, 4, noise);
+            s.drawingState.fragmentShader = FragmentShaderId::Textured;
+            s.draw(noUv, Mtx4::Translation(0.0f, -1.2f, -6.0f), green);
+        });
+    }
+
+    // materialy bez textury, mlha a davky
+    template <typename Hardware>
+    void compareShading()
+    {
+        const Core::Color orange(200, 120, 40), blue(40, 90, 220), green(60, 170, 80), white(235, 235, 235);
+        const Mtx4 lying = Mtx4::RotationX(-1.5707963f);
+
+        compareWithDib<Hardware>("hladke osvetleni", 60, [&](auto& s) {
+            Geometry::MeshData ball = MeshFactory::CreateIcosphere(1.0f, 1);
+            const auto flat = s.add(ball);
+            Geometry::MeshModifier::SmoothNormals(ball, 180.0f);
+            Geometry::MeshData partial = ball;
+            const auto smooth = s.add(ball);
+            for (size_t i = 0; i < partial.normals.size() / 2; ++i) partial.normals[i] = 0.0f;   // pulka vrcholu bez normaly
+            const auto some = s.add(std::move(partial));
+            s.drawingState.setView(Mtx4::RotationX(0.2f));
+            s.drawingState.lightX = 0.6f; s.drawingState.lightY = 0.7f; s.drawingState.lightZ = 0.4f; s.drawingState.lightAmbient = 0.15f;
+            s.drawingState.fragmentShader = FragmentShaderId::SmoothLambert;
+            const Mtx4 squeezed = Mtx4::RotationY(0.7f) * Mtx4::Scaling(1.8f, 0.7f, 1.0f);   // normala neni jen otocena
+            s.draw(smooth, Mtx4::Translation(-1.5f, 1.2f, -6.0f) * squeezed, orange);
+            s.draw(flat, Mtx4::Translation(2.0f, 1.2f, -6.0f), blue);
+            s.draw(some, Mtx4::Translation(0.0f, -1.6f, -6.0f) * Mtx4::RotationX(0.9f), green);
+            s.draw(smooth, Mtx4::Translation(-2.6f, -1.4f, -7.0f) * Mtx4::Scaling(-1.0f, 1.2f, 0.8f), Core::Color(90, 200, 210, 70));   // zrcadlo, pruhledna barva
+            Mtx4 skewed = Mtx4::Identity();
+            skewed.at(3, 0) = 0.3f;   // neafinni model: w vrcholu neni 1
+            s.draw(smooth, Mtx4::Translation(2.6f, -1.0f, -8.0f) * skewed, orange);
+            s.draw(smooth, Mtx4::Translation(1.7f, -1.4f, -1.6f), white);   // protina near rovinu
+        });
+
+        compareWithDib<Hardware>("mlha", 60, [&](auto& s) {
+            const auto floor = s.add(MeshFactory::CreateQuad(80.0f));
+            const auto cube = s.add(MeshFactory::CreateCube(2.0f));
+            s.drawingState.setView(Mtx4::RotationX(0.15f));
+            s.drawingState.fogColor = Core::Color(180, 190, 210);
+            s.drawingState.fogDensity = 0.06f;
+            s.draw(floor, Mtx4::Translation(0.0f, -1.5f, 0.0f) * lying, green);
+            s.draw(cube, Mtx4::Translation(-2.0f, 0.0f, -9.0f), orange);
+            s.draw(cube, Mtx4::Translation(-5.0f, 1.0f, -14.0f), Core::Color(200, 40, 90, 60));   // alfa povrchu zustava
+            s.drawingState.fogDensity = 0.0f;
+            s.draw(cube, Mtx4::Translation(2.0f, 0.5f, -9.0f), blue);   // bez mlhy
+        });
+
+        compareWithDib<Hardware>("mlha podle vysky, zakriveni a viewport", 60, [&](auto& s) {
+            const auto terrain = s.add(MeshFactory::CreateGridHeightmap(33, 2.0f, 6.0f, 7u, 16.0f));
+            const auto wall = s.add(MeshFactory::CreateQuad(30.0f));
+            s.drawingState.setViewport({ 30, 20, 260, 200 });
+            s.drawingState.setView(Mtx4::RotationX(0.2f) * Mtx4::Translation(0.0f, -1.0f, 0.0f));
+            s.drawingState.fogColor = Core::Color(220, 200, 170);
+            s.drawingState.fogDensity = 0.12f; s.drawingState.fogBase = -3.0f; s.drawingState.fogFalloff = 2.5f;
+            s.drawingState.fogGroundBend = 0.004f;
+            s.draw(wall, Mtx4::Translation(0.0f, 4.0f, -40.0f), blue);
+            useEarth(s, 0.004f);
+            s.draw(terrain, Mtx4::Translation(-32.0f, -4.0f, 8.0f) * lying, green);
+        });
+
+        compareWithDib<Hardware>("shadery s texturou bez textury", 60, [&](auto& s) {
+            const auto quad = s.add(MeshFactory::CreateQuad(2.0f));
+            const FragmentShaderId ids[] = { FragmentShaderId::Textured, FragmentShaderId::TexturedBilinear,
+                                             FragmentShaderId::TexturedAniso, FragmentShaderId::TexturedLit };
+            for (int i = 0; i < 4; ++i) {
+                s.drawingState.fragmentShader = ids[i];
+                s.draw(quad, Mtx4::Translation(-3.3f + 2.2f * float(i), 1.2f, -8.0f) * Mtx4::RotationY(0.9f), i % 2 ? blue : orange);
+            }
+        });
+
+        compareWithDib<Hardware>("UvDebug", 20, [&](auto& s) {
+            const auto cube = s.add(MeshFactory::CreateCube(2.0f));
+            s.drawingState.setViewport({ 40, 30, 200, 150 });
+            s.drawingState.fragmentShader = FragmentShaderId::UvDebug;
+            s.draw(cube, Mtx4::Translation(0.0f, 0.0f, -5.0f) * Mtx4::RotationY(0.6f), orange);
+        });
+
+        compareWithDib<Hardware>("davka", 150, [&](auto& s) {
+            const auto cube = s.add(MeshFactory::CreateCube(0.3f));
+            std::vector<Render::MeshDrawItem> items;   // vic nez jedno kresleni
+            for (int i = 0; i < 300; ++i)
+                items.push_back({ Mtx4::Translation(-3.8f + 0.4f * float(i % 20), -2.8f + 0.4f * float(i / 20), -8.0f) * Mtx4::RotationY(0.1f * float(i)),
+                                  Core::Color(uint8_t(i * 7), uint8_t(255 - i % 200), uint8_t(i * 3)) });
+            s.backend.drawMeshBatch(s.drawingState, cube, items.data(), uint32_t(items.size()));
+        });
+    }
+
+    // Zmensena textura: karta filtruje jinak nez RIP-mapy, proto se srovnavaji
+    // jen prumery bloku. Bez zmensenych urovni by v dalce zbyl sum.
+    template <typename Hardware>
+    void compareMinified()
+    {
+        const auto scene = [](auto& s) {
+            Geometry::MeshData floor = MeshFactory::CreateQuad(60.0f);
+            for (float& uv : floor.uvs) uv *= 40.0f;
+            const auto h = s.add(std::move(floor));
+            s.texture(64, 64, [](uint32_t x, uint32_t y) { return ((x / 2 + y / 2) & 1u) ? 0xFFF0C020u : 0xFF102060u; });
+            s.drawingState.fragmentShader = FragmentShaderId::TexturedAniso;
+            s.draw(h, Mtx4::Translation(0.0f, -2.0f, -20.0f) * Mtx4::RotationX(-1.5707963f), Core::Color(1, 2, 3));
+        };
+        const GLibppTests::Image card = pictureOf<Hardware>(scene), dib = pictureOf<Render::GuardedBackendDIB>(scene);
+        if (!card.width || !card.sameSize(dib)) { check(false, "zmensena textura: obraz vznikl"); return; }
+        double worst = 0.0;
+        for (uint32_t by = 0; by + 16 <= card.height; by += 16)
+            for (uint32_t bx = 0; bx + 16 <= card.width; bx += 16)
+                for (int shift = 0; shift <= 16; shift += 8) {
+                    double difference = 0.0;
+                    for (uint32_t y = by; y < by + 16; ++y) for (uint32_t x = bx; x < bx + 16; ++x)
+                        difference += double((card.at(int(x), int(y)) >> shift) & 0xFF) - double((dib.at(int(x), int(y)) >> shift) & 0xFF);
+                    worst = std::fmax(worst, std::fabs(difference) / 256.0);
+                }
+        // v dalce maji sousedni pixely skoro stejnou barvu (prumer textury)
+        int noisy = 0;
+        for (int y = 130; y < 145; ++y) for (int x = 100; x < 220; ++x) if (!similar(card.at(x, y), card.at(x + 1, y), 12)) ++noisy;
+        const bool ok = worst < 12.0 && noisy == 0;
+        if (!ok) {
+            GLibppTests::savePng(GLibppTests::failureDir() / (std::string(Hardware::kBackendName) + "-zmensena.png"), card);
+            GLibppTests::savePng(GLibppTests::failureDir() / (std::string(Hardware::kBackendName) + "-zmensena-dib.png"), dib);
+        }
+        check(ok, "zmensena textura: prumer bloku je jako na DIB (nejvic o " + std::to_string(worst) + ") a v dalce neni sum (" + std::to_string(noisy) + ")");
+    }
+
+    template <typename Hardware>
+    void compareMeshes()
+    {
+        const Core::Color orange(200, 120, 40), blue(40, 90, 220), green(60, 170, 80), white(235, 235, 235);
+        const Mtx4 lying = Mtx4::RotationX(-1.5707963f);   // lic k +Z -> lic nahoru
+
+        compareWithDib<Hardware>("osvetleni", 20, [&](auto& s) {
+            const auto cube = s.add(MeshFactory::CreateCube(2.0f));
+            const auto ball = s.add(MeshFactory::CreateIcosphere(1.0f, 2));
+            s.drawingState.setView(Mtx4::RotationY(0.3f) * Mtx4::RotationX(0.4f));
+            s.draw(cube, Mtx4::Translation(-2.5f, 1.5f, -7.0f) * Mtx4::RotationY(0.7f), orange);   // svetlo od kamery
+            s.drawingState.lightX = 0.3f; s.drawingState.lightY = 0.9f; s.drawingState.lightZ = 0.2f;
+            s.drawingState.lightAmbient = 0.35f;
+            s.draw(ball, Mtx4::Translation(1.0f, 0.5f, -6.0f) * Mtx4::Scaling(1.3f), blue);
+            s.drawingState.fragmentShader = FragmentShaderId::Solid;
+            s.draw(cube, Mtx4::Translation(1.5f, -2.0f, -8.0f) * Mtx4::RotationX(0.5f), green);
+        });
+
+        compareWithDib<Hardware>("hloubka", 20, [&](auto& s) {
+            const auto cube = s.add(MeshFactory::CreateCube(2.0f));
+            // pronikajici se telesa; blizsi se kresli driv
+            s.draw(cube, Mtx4::Translation(0.0f, 0.0f, -5.0f) * Mtx4::RotationY(0.6f), orange);
+            s.draw(cube, Mtx4::Translation(0.7f, 0.4f, -5.6f) * Mtx4::RotationX(0.8f), blue);
+            s.draw(cube, Mtx4::Translation(-0.5f, 0.6f, -9.0f), green);
+        });
+
+        compareWithDib<Hardware>("bez hloubky", 20, [&](auto& s) {
+            const auto cube = s.add(MeshFactory::CreateCube(2.0f));
+            s.drawingState.fragmentShader = FragmentShaderId::Solid;
+            s.draw(cube, Mtx4::Translation(-1.0f, 0.0f, -6.0f), orange);
+            s.drawingState.depthbufferHandle = Hardware::TARGET_INVALID;
+            s.draw(cube, Mtx4::Translation(0.0f, 0.0f, -8.0f), blue);   // dal, a presto pres
+            // hloubka jineho rozmeru se nepouzije a obraz nezmensi
+            s.drawingState.depthbufferHandle = s.backend.targetCreate(RenderTargetDescriptor::Depthbuffer32F(64, 48));
+            s.draw(cube, Mtx4::Translation(1.0f, 1.0f, -9.0f), green);
+            s.drawingState.depthbufferHandle = s.depth;
+            s.draw(cube, Mtx4::Translation(0.0f, -1.0f, -7.0f), white);
+        });
+
+        compareWithDib<Hardware>("podlaha pres near rovinu", 20, [&](auto& s) {
+            const auto floor = s.add(MeshFactory::CreateQuad(80.0f));
+            s.draw(floor, Mtx4::Translation(0.0f, -1.0f, 0.0f) * lying, orange);
+            s.draw(floor, Mtx4::Translation(3.0f, 0.0f, 0.0f) * Mtx4::RotationY(-1.3f), blue);   // stena vedle kamery
+        });
+
+        compareWithDib<Hardware>("teren se zakrivenim", 60, [&](auto& s) {
+            const auto terrain = s.add(MeshFactory::CreateGridHeightmap(33, 2.0f, 3.0f, 7u, 16.0f));
+            s.drawingState.setView(Mtx4::RotationX(0.2f));
+            s.drawingState.lightX = 0.5f; s.drawingState.lightY = 0.6f; s.drawingState.lightZ = 0.3f;
+            useEarth(s, 0.004f);
+            s.draw(terrain, Mtx4::Translation(-32.0f, -4.0f, 8.0f) * lying, green);
+        });
+
+        compareWithDib<Hardware>("viewport", 60, [&](auto& s) {
+            const auto cube = s.add(MeshFactory::CreateCube(2.0f));
+            s.drawingState.setViewport({ 150, 20, 120, 90 });
+            s.draw(cube, Mtx4::Translation(2.3f, 0.5f, -5.0f) * Mtx4::RotationY(0.4f), orange);   // presahuje viewport
+            s.draw(cube, Mtx4::Translation(-6.0f, 0.0f, -5.0f), blue);                          // cela vedle: nekresli se
+            s.backend.drawAxis(s.drawingState, Mtx4::Translation(-0.5f, -0.5f, -4.0f) * Mtx4::Scaling(9.0f));   // orizne se viewportem
+            s.drawingState.setViewport({ 0, 0, kSceneW, kSceneH });
+            s.draw(cube, Mtx4::Translation(-2.5f, -1.5f, -7.0f), green);
+        });
+
+        compareWithDib<Hardware>("draty a osy", 1300, [&](auto& s) {
+            const auto cube = s.add(MeshFactory::CreateCube(2.0f));
+            const auto ball = s.add(MeshFactory::CreateIcosphere(1.0f, 1));
+            const Mtx4 model = Mtx4::Translation(0.0f, 0.0f, -6.0f) * Mtx4::RotationY(0.5f) * Mtx4::RotationX(0.3f);
+            s.draw(cube, model, orange);
+            s.drawingState.fragmentShader = FragmentShaderId::Solid;
+            s.draw(ball, model * Mtx4::Scaling(0.8f), white, true);          // uvnitr krychle, a presto je videt
+            s.backend.drawAxis(s.drawingState, model * Mtx4::Scaling(2.4f));
+            s.draw(cube, Mtx4::Translation(4.0f, 0.0f, -6.0f), blue, true);  // trci ze zaberu
+            s.draw(cube, Mtx4::Translation(-3.0f, 1.0f, -8.0f), green);      // po dratech se zase plni
+        }, 2);
+
+        compareWithDib<Hardware>("osa pres near rovinu", 60, [&](auto& s) {
+            s.backend.drawAxis(s.drawingState, Mtx4::Translation(0.1f, -0.1f, -1.5f) * Mtx4::Scaling(1.4f));
+        }, 2);
+
+        compareWithDib<Hardware>("po zmene rozmeru", 20, [&](auto& s) {
+            const auto cube = s.add(MeshFactory::CreateCube(2.0f));
+            s.draw(cube, Mtx4::Translation(0.0f, 0.0f, -5.0f), orange);
+            s.backend.targetResize(s.color, 200, 160);
+            s.backend.targetResize(s.depth, 200, 160);
+            s.drawingState.setViewport({ 0, 0, 200, 160 });
+            s.backend.clear(s.drawingState);
+            s.draw(cube, Mtx4::Translation(1.0f, 0.5f, -6.0f), blue);
+            s.draw(Assets::MeshHandle{ 77, 0 }, Mtx4::Identity(), white);    // neznamy mesh se preskoci
+        });
+    }
+
+}

@@ -64,6 +64,7 @@ namespace {
         }
         static constexpr const char* kName = "zdvih";
         static constexpr const Assets::GlslFile* kGlsl = nullptr;
+        static constexpr const Assets::DxilShader* kHlsl = nullptr;
     };
     using Geometry::MeshData;
     using Geometry::MeshFactory;

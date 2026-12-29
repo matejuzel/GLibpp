@@ -21,5 +21,8 @@
     <CustomBuild Include="src\VertexEarthCurvature.glsl">
       <Filter>Zdrojové soubory</Filter>
     </CustomBuild>
+    <CustomBuild Include="src\VertexEarthCurvature.hlsl">
+      <Filter>Zdrojové soubory</Filter>
+    </CustomBuild>
   </ItemGroup>
 </Project>

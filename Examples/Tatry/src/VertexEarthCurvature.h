@@ -4,6 +4,7 @@
 #include "Mtx4.h"
 #include "Vec4.h"
 #include "VertexEarthCurvature.glsl.h"
+#include "VertexEarthCurvature.hlsl.h"
 #include "VertexShader.h"
 #include "VertexTransform.h"
 
@@ -93,4 +94,5 @@ struct VertexEarthCurvature {
 
     static constexpr const char* kName = "zakriveni Zeme";
     static constexpr const GLibpp::Assets::GlslFile* kGlsl = &GLibpp::Assets::Glsl::VertexEarthCurvature_glsl;
+    static constexpr const GLibpp::Assets::DxilShader* kHlsl = &GLibpp::Assets::Hlsl::VertexEarthCurvature_hlsl;
 };

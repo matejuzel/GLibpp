@@ -3,12 +3,17 @@
 #include "BackendDefaults.h"
 #include "CommandQueueD3D12.h"
 #include "D3D12Api.h"
+#include "GeometryPipelineD3D12.h"
+#include "HandleMap.h"
 #include "Log.h"
+#include "MeshD3D12.h"
 #include "MeshDrawItem.h"
 #include "RenderTargetD3D12.h"
+#include "UploadMemoryD3D12.h"
 
 #include <cstdint>
 #include <cstring>
+#include <memory>
 #include <stdexcept>
 #include <string>
 
@@ -19,8 +24,9 @@ namespace GLibpp::Render {
     // u ostatnich backendu. Cteni ceka na kartu - kopii odstrani az primy
     // prezenter (Present-2).
     //
-    // Etapa 1: targety, clear a vydani snimku. Meshe, osy, textury a zachyceni
-    // se zatim preskoci (pri vzniku to ohlasi), proto ho volba auto nevybira (Host::chooseBackend).
+    // Umi zatim vsechno krome textur, zachyceni, meshUpdate a statistiky (etapy 3 a 4);
+    // material s texturou kresli, jako by ji nemel. Pri vzniku to ohlasi a volba
+    // auto ho nevybira (Host::chooseBackend).
     //
     // Context (D3D12Context) vznika prvni a zanika posledni.
     template <D3D12Context Context>
@@ -37,7 +43,7 @@ namespace GLibpp::Render {
         BackendD3D12()
         {
             Core::Log::info("Direct3D 12: %s", context.adapterName());
-            Core::Log::warning("Direct3D 12 je rozpracovany: zatim ukaze jen pozadi");
+            Core::Log::warning("Direct3D 12 je rozpracovany: zatim kresli bez textur a nezachytava obraz");
         }
 
         BackendD3D12(const BackendD3D12&) = delete;
@@ -48,10 +54,34 @@ namespace GLibpp::Render {
         // poradi clenu = poradi vzniku; vse na karte zanika driv nez spojeni s ni
         Context context;
         CommandQueueD3D12 commands{ context.device() };
+        UploadMemoryD3D12 memory{ context.device() };
+        GeometryPipelineD3D12 geometry{ context.device(), memory };
         TargetRegistry<RenderTargetD3D12> targets;
+        Core::HandleMap<std::unique_ptr<MeshD3D12>, Geometry::MeshData> meshes;
         bool frameFailing = false;   // probiha rada nepovedenych snimku (hlasi se jen jeji zacatek)
 
         Target* target(TargetHandle h) noexcept { return targets.isValid(h) ? &targets.get(h) : nullptr; }
+
+        Target* colorTarget(TargetHandle h) noexcept
+        {
+            Target* const t = target(h);
+            return t && !t->isDepth() ? t : nullptr;
+        }
+
+        // hloubka jineho rozmeru se nepouzije (jako na DIB)
+        const Target* depthTargetFor(const Target& color, TargetHandle h) noexcept
+        {
+            const Target* const t = target(h);
+            return t && t->isDepth() && t->descriptor.width == color.descriptor.width && t->descriptor.height == color.descriptor.height ? t : nullptr;
+        }
+
+        // Po navratu karta nic nedela a data kresleni uz nikdo necte.
+        HRESULT submitAndWait() noexcept
+        {
+            const HRESULT result = commands.submitAndWait();
+            memory.reset();
+            return result;
+        }
 
     public:
 
@@ -65,10 +95,13 @@ namespace GLibpp::Render {
             descriptor.width = width;
             descriptor.height = height;
             // zapsane prikazy muzou kreslit do stareho: dokoncit, nez zanikne
-            verifyD3D12(commands.submitAndWait(), "zmena rozmeru targetu");
+            verifyD3D12(submitAndWait(), "zmena rozmeru targetu");
             targets.reset(h, context.device(), descriptor);
             return h;
         }
+
+        // bloky pameti pro data kresleni; v ustalenem behu nepribyvaji
+        size_t uploadBlockCount() const noexcept { return memory.blockCount(); }
 
         Target& targetGet(TargetHandle h)
         {
@@ -80,10 +113,37 @@ namespace GLibpp::Render {
 
         DrawingState createDrawingState() noexcept { return DrawingState{}; }
 
-        // etapa 2 a 3 (Funkce-5)
-        void drawMesh(const DrawingState&, Assets::MeshHandle, const Mtx4&, const Core::Color&, bool) noexcept {}
-        void drawMeshBatch(const DrawingState&, Assets::MeshHandle, const MeshDrawItem*, uint32_t, bool) noexcept {}
-        void drawAxis(const DrawingState&, const Mtx4&) noexcept {}
+        // jen pri startu; vyjimka projde ven
+        void meshRegister(Assets::MeshHandle h, const Geometry::MeshData& mesh)
+        {
+            auto uploaded = std::make_unique<MeshD3D12>(context.device(), commands, mesh);
+            meshes.put(h) = std::move(uploaded);
+        }
+
+        // jen pri startu; vyjimka projde ven
+        void vertexShaderRegister(const Assets::VertexProgram& shader) { geometry.prepare(shader); }
+
+        void drawMesh(const DrawingState& drawingState, Assets::MeshHandle h, const Mtx4& transform, const Core::Color& tint, bool wired) noexcept
+        {
+            const MeshDrawItem item{ transform, tint };
+            drawMeshBatch(drawingState, h, &item, 1, wired);
+        }
+
+        void drawMeshBatch(const DrawingState& drawingState, Assets::MeshHandle h, const MeshDrawItem* items, uint32_t count, bool wired) noexcept
+        {
+            ID3D12GraphicsCommandList* const list = commands.list();
+            const std::unique_ptr<MeshD3D12>* const mesh = meshes.find(h);
+            const Target* const color = colorTarget(drawingState.framebufferHandle);
+            if (!list || !mesh || !color) return;
+            geometry.drawMesh(*list, drawingState, *color, depthTargetFor(*color, drawingState.depthbufferHandle), **mesh, items, count, wired);
+        }
+
+        void drawAxis(const DrawingState& drawingState, const Mtx4& transform) noexcept
+        {
+            ID3D12GraphicsCommandList* const list = commands.list();
+            const Target* const color = colorTarget(drawingState.framebufferHandle);
+            if (list && color) geometry.drawAxis(*list, drawingState, *color, transform);
+        }
 
         // maze cele targety, viewport ho neomezuje
         void clear(const DrawingState& drawingState) noexcept
@@ -94,7 +154,7 @@ namespace GLibpp::Render {
             if (const Target* depth = target(drawingState.depthbufferHandle); depth && depth->isDepth())
                 list->ClearDepthStencilView(depth->view, D3D12_CLEAR_FLAG_DEPTH, Target::kDepthFar, 0, 0, nullptr);
 
-            if (const Target* color = target(drawingState.framebufferHandle); color && !color->isDepth())
+            if (const Target* color = colorTarget(drawingState.framebufferHandle))
             {
                 const Core::Color& c = drawingState.clearColor;
                 const float value[4] = { float(c.r) / 255.0f, float(c.g) / 255.0f, float(c.b) / 255.0f, float(c.a) / 255.0f };
@@ -112,7 +172,7 @@ namespace GLibpp::Render {
             if (!color || !color->download) return {};
 
             if (ID3D12GraphicsCommandList* const list = commands.list()) recordDownload(*list, *color);
-            HRESULT result = commands.submitAndWait();
+            HRESULT result = submitAndWait();
             void* mapped = nullptr;
             const RenderTargetDescriptor& d = color->descriptor;
             // radky na karte byvaji delsi nez obraz (RowPitch), posledni ale ne

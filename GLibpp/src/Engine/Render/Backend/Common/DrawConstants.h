@@ -1,0 +1,124 @@
+﻿#pragma once
+
+#include "DrawingState.h"
+#include "Fog.h"
+#include "FragmentShaderId.h"
+#include "MeshDrawItem.h"
+#include "Mtx4.h"
+#include "VertexProgram.h"
+#include "Viewport.h"
+
+#include <algorithm>
+#include <cstdint>
+#include <cstring>
+
+namespace GLibpp::Render {
+
+    // Konstanty jednoho kresleni pro backendy, kde kresli karta (OpenGL, Direct3D
+    // 12). Shadery obou je ctou jako pole ctveric u[] se stejnym rozlozenim.
+
+    // u: 0 viewport -> target (meritko xy, posun zw), 1 smer ke svetlu + ambient,
+    // 2 invFalloff, cameraLevel, cameraExp, groundBend, 3 rise0, riseDX, riseDY,
+    // 4 x = shader, y = drateny model, w = mesh ma normaly,
+    // 5 xy = 1 / rozmer viewportu, z = je textura,
+    // 6 ladici odstin 0..255, 7 barva mlhy 0..255 + hustota,
+    // 8 paprsek pixelu (rayX0, rayDX, rayY0, rayDY),
+    // 9 az 11 Block vertex shaderu (Assets::VertexBlock).
+    inline constexpr int kVertexBlockRow = 9;
+    inline constexpr int kMeshConstantRows = 12;
+    static_assert(sizeof(Assets::VertexBlock) == (kMeshConstantRows - kVertexBlockRow) * 4 * sizeof(float));
+
+    struct MeshConstants { float u[kMeshConstantRows][4] = {}; };
+
+    // u ladicich os: 0 az 3 matice, 4 viewport -> target
+    inline constexpr int kAxisConstantRows = 5;
+
+    struct AxisConstants {
+        float u[kAxisConstantRows][4];
+        int32_t left, top, right, bottom;   // viewport uvnitr targetu, mimo nej se nekresli
+    };
+
+    // Jedna instance v bufferu instanci; matice po radcich, barva 0..255.
+    struct InstanceData { float mvp[16]; float modelView[16]; float color[4]; };
+    static_assert(sizeof(InstanceData) == 36 * sizeof(float));
+
+    // cisla shaderu v MeshCommon.glsl a MeshCommon.hlsli
+    static_assert(int(Assets::FragmentShaderId::Solid) == 0 && int(Assets::FragmentShaderId::Lambert) == 1
+        && int(Assets::FragmentShaderId::UvDebug) == 2 && int(Assets::FragmentShaderId::Textured) == 3
+        && int(Assets::FragmentShaderId::TexturedBilinear) == 4 && int(Assets::FragmentShaderId::TexturedAniso) == 5
+        && int(Assets::FragmentShaderId::TexturedLit) == 6 && int(Assets::FragmentShaderId::SmoothLambert) == 7
+        && int(Assets::FragmentShaderId::Count) == 8, "novy shader: doplnit do MeshCommon a Mesh.frag / Mesh.ps.hlsl obou backendu");
+
+    namespace detail {
+
+        inline void set(float (&row)[4], float x, float y, float z, float w) noexcept
+        {
+            row[0] = x; row[1] = y; row[2] = z; row[3] = w;
+        }
+
+        // slozky ARGB barvy 0..255
+        inline void setRgb(float (&row)[4], uint32_t argb, float w) noexcept
+        {
+            set(row, float((argb >> 16) & 0xFFu), float((argb >> 8) & 0xFFu), float(argb & 0xFFu), w);
+        }
+
+        // NDC viewportu -> NDC celeho targetu: meritko x, y a posun x, y
+        inline void viewportToTarget(const Viewport& v, float width, float height, float (&out)[4]) noexcept
+        {
+            out[0] = float(v.width) / width;
+            out[1] = float(v.height) / height;
+            out[2] = (2.0f * float(v.x) + float(v.width)) / width - 1.0f;
+            out[3] = 1.0f - (2.0f * float(v.y) + float(v.height)) / height;   // y viewportu roste dolu
+        }
+
+    }
+
+    // Co maji vsechny instance kresleni spolecne; width a height = rozmer targetu.
+    inline MeshConstants meshConstants(const DrawingState& drawingState, uint32_t width, uint32_t height,
+                                       bool normals, bool textured, bool wired) noexcept
+    {
+        using detail::set;
+        using detail::setRgb;
+        MeshConstants out;
+        auto& u = out.u;
+        const Viewport area = drawingState.getViewport();
+        detail::viewportToTarget(area, float(width), float(height), u[0]);
+        drawingState.lightDirectionView(u[1][0], u[1][1], u[1][2]);
+        u[1][3] = drawingState.lightAmbient;
+        const Assets::VertexBlock block = drawingState.vertexBlock(*drawingState.vertexShader);
+        std::memcpy(u[kVertexBlockRow], block.data, sizeof(block.data));
+        set(u[4], float(drawingState.fragmentShader), wired ? 1.0f : 0.0f, 0.0f, normals ? 1.0f : 0.0f);
+        set(u[5], 1.0f / float(area.width), 1.0f / float(area.height), textured ? 1.0f : 0.0f, 0.0f);
+        setRgb(u[6], drawingState.textureTint, 0.0f);
+        if (const Fog fog = drawingState.fog(); fogEnabled(fog)) {
+            setRgb(u[7], fog.color, fog.density);
+            set(u[8], fog.rayX0, fog.rayDX, fog.rayY0, fog.rayDY);
+            set(u[2], fog.invFalloff, fog.cameraLevel, fog.cameraExp, fog.groundBend);
+            set(u[3], fog.rise0, fog.riseDX, fog.riseDY, 0.0f);
+        }
+        return out;
+    }
+
+    inline void writeInstance(InstanceData& out, const DrawingState& drawingState, const MeshDrawItem& item) noexcept
+    {
+        std::memcpy(out.mvp, drawingState.getModelViewProjection(item.transform).getRawData(), sizeof(out.mvp));
+        std::memcpy(out.modelView, drawingState.getModelView(item.transform).getRawData(), sizeof(out.modelView));
+        detail::set(out.color, float(item.color.r), float(item.color.g), float(item.color.b), float(item.color.a));
+    }
+
+    inline AxisConstants axisConstants(const DrawingState& drawingState, uint32_t targetWidth, uint32_t targetHeight, const Mtx4& transform) noexcept
+    {
+        AxisConstants out;
+        std::memcpy(out.u[0], drawingState.getModelViewProjection(transform).getRawData(), 16 * sizeof(float));
+        const Viewport area = drawingState.getViewport();
+        detail::viewportToTarget(area, float(targetWidth), float(targetHeight), out.u[4]);
+
+        const int64_t width = targetWidth, height = targetHeight;
+        out.left = int32_t(std::min<int64_t>(area.x, width));
+        out.top = int32_t(std::min<int64_t>(area.y, height));
+        out.right = int32_t(std::min<int64_t>(int64_t(area.x) + area.width, width));
+        out.bottom = int32_t(std::min<int64_t>(int64_t(area.y) + area.height, height));
+        return out;
+    }
+
+}

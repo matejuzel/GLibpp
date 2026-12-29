@@ -1,9 +1,9 @@
-﻿// Backend Direct3D 12 (backlog Funkce-5, etapa 1): pripojeni ke karte, targety,
-// clear, vydani snimku, ztrata karty a volba pri startu.
+﻿// Backend Direct3D 12 (backlog Funkce-5): pripojeni ke karte, targety, clear,
+// kresleni meshu a os, vydani snimku, ztrata karty a volba pri startu.
 //
 // Kresli WARP - kreslic Direct3D na procesoru, ktery je soucasti Windows - takze
-// testy bezi stejne i na stroji bez karty (CI). Totez pozadi se nakonec porovna
-// na skutecne karte; kde neni, ta cast se PRESKOCI a vypise to.
+// testy bezi stejne i na stroji bez karty (CI). Tytez sceny se nakonec porovnaji
+// i na skutecne karte; kde neni, ta cast se PRESKOCI a vypise to.
 
 #include <atomic>
 #include <cstdint>
@@ -15,6 +15,7 @@
 #include <utility>
 #include <vector>
 
+#include "BackendScenes.h"
 #include "ContextD3D12.h"
 #include "FramePipeline.h"
 #include "GuardedBackendD3D12.h"
@@ -32,11 +33,41 @@ using Render::RenderTargetDescriptor;
 
 namespace D3D12Test {
 
-    // Totez spojeni jako v enginu, jen se k nemu test dostane.
+    // Prvni chyba, kterou zarizeni vytkla ladici vrstva Direct3D 12 (volitelna
+    // soucast Windows). Hlida pravidla, ktera karta mlcky preskoci: stavy textur,
+    // zivot zdroju. Vytky se zaroven zapomenou. Bez vrstvy prazdny text.
+    bool debugLayer = false;
+
+    std::string takeComplaint(ID3D12Device& device)
+    {
+        Render::ComPtr<ID3D12InfoQueue> messages;
+        if (!debugLayer) return {};
+        if (FAILED(device.QueryInterface(IID_PPV_ARGS(&messages)))) return "zarizeni nema frontu hlaseni";
+        std::string found;
+        for (UINT64 i = 0; found.empty() && i < messages->GetNumStoredMessages(); ++i) {
+            SIZE_T size = 0;
+            messages->GetMessage(i, nullptr, &size);
+            std::vector<uint64_t> memory(size / sizeof(uint64_t) + 1);
+            auto* const message = reinterpret_cast<D3D12_MESSAGE*>(memory.data());
+            if (SUCCEEDED(messages->GetMessage(i, message, &size)) && message->Severity <= D3D12_MESSAGE_SEVERITY_ERROR) found = message->pDescription;
+        }
+        messages->ClearStoredMessages();
+        return found;
+    }
+
+    // Totez spojeni jako v enginu, jen se k nemu test dostane a pri zaniku
+    // vyzvedne, co zarizeni vytkla ladici vrstva.
     template <typename Context>
     struct Watched : Context {
         static inline Watched* last = nullptr;
+        static inline std::string complaint;
         Watched() { last = this; }
+        ~Watched()
+        {
+            const std::string text = takeComplaint(this->device());
+            if (complaint.empty()) complaint = text;
+            if (last == this) last = nullptr;
+        }
     };
     using Warp = Watched<Platform::ContextD3D12Warp>;
     using GuardedBackendWarp = Render::GuardedBackendD3D12<Warp>;
@@ -132,10 +163,7 @@ namespace D3D12Test {
         return depth;
     }
 
-    // Ladici vrstva Direct3D 12 (volitelna soucast Windows) hlida pravidla, ktera
-    // karta mlcky preskoci: stavy textur, zivot zdroju. Zapina se pred prvnim zarizenim.
-    bool debugLayer = false;
-
+    // pred prvnim zarizenim
     bool enableDebugLayer()
     {
         Render::ComPtr<ID3D12Debug> debug;
@@ -144,24 +172,20 @@ namespace D3D12Test {
         return true;
     }
 
-    // Ladici vrstva nesmi zarizeni posledniho backendu nic vytknout. Bez ni se
-    // kontrola preskoci (runD3D12Tests to vypise).
+    // Co od minula vytkla vrstva backendum, zivym i zaniklym.
+    std::string complaints()
+    {
+        std::string text = std::exchange(Warp::complaint, {});
+        const std::string live = Warp::last ? takeComplaint(Warp::last->device()) : std::string();
+        return text.empty() ? live : text;
+    }
+
+    // Bez vrstvy se kontrola nekona (runD3D12Tests to vypise).
     void checkDebugLayer(const char* what)
     {
         if (!debugLayer) return;
-        Render::ComPtr<ID3D12InfoQueue> messages;
-        std::string complaint = "zadna fronta hlaseni";
-        if (SUCCEEDED(Warp::last->device().QueryInterface(IID_PPV_ARGS(&messages)))) {
-            complaint.clear();
-            for (UINT64 i = 0; complaint.empty() && i < messages->GetNumStoredMessages(); ++i) {
-                SIZE_T size = 0;
-                messages->GetMessage(i, nullptr, &size);
-                std::vector<uint64_t> memory(size / sizeof(uint64_t) + 1);
-                auto* const message = reinterpret_cast<D3D12_MESSAGE*>(memory.data());
-                if (SUCCEEDED(messages->GetMessage(i, message, &size)) && message->Severity <= D3D12_MESSAGE_SEVERITY_ERROR) complaint = message->pDescription;
-            }
-        }
-        check(complaint.empty(), std::string("d3d12 ladici vrstva nic nevytkla: ") + what + (complaint.empty() ? "" : " - ") + complaint);
+        const std::string text = complaints();
+        check(text.empty(), std::string("d3d12 ladici vrstva nic nevytkla: ") + what + (text.empty() ? "" : " - ") + text);
     }
 
     void testClear()
@@ -298,7 +322,117 @@ namespace D3D12Test {
                 "d3d12 ztracena karta: zmena rozmeru selze bez vyjimky a target zustane");
             logged("");
         }
+        complaints();   // o ztracene karte
         check(frameOf<GuardedBackendWarp>().size() == 50 * 40, "d3d12 po ztracene karte novy backend zase kresli");
+    }
+
+    struct NoHlsl : Assets::VertexTransform {
+        static constexpr const char* kName = "bez HLSL";
+        static constexpr const Assets::DxilShader* kHlsl = nullptr;
+    };
+    struct BadHlsl : Assets::VertexTransform {
+        static constexpr const char* kName = "spatne HLSL";
+        static constexpr unsigned char kBytes[] = { 1, 2, 3, 4 };
+        static constexpr Assets::DxilShader kShader{ "Spatny.hlsl", kBytes, sizeof(kBytes) };
+        static constexpr const Assets::DxilShader* kHlsl = &kShader;
+    };
+
+    // tytez sceny jako na DIB
+    template <typename Backend>
+    void testScenes()
+    {
+        logged("");
+        BackendScenes::compareMeshes<Backend>();
+        BackendScenes::compareShading<Backend>();
+        check(logged("selhal") == 0, "d3d12 sceny: zadna ohlasena chyba");
+    }
+
+    void testDrawing()
+    {
+        testScenes<GuardedBackendWarp>();
+        checkDebugLayer("sceny");
+
+        BackendScenes::SceneStage<GuardedBackendWarp> s;
+        const auto cube = s.add(Geometry::MeshFactory::CreateCube(1.0f));
+        const auto empty = s.add(Geometry::MeshData{});
+        const Core::Color orange(200, 120, 40);
+        const Mtx4 model = Mtx4::Translation(0.0f, 0.0f, -4.0f);
+        const auto picture = [&] {
+            const PresentImage image = s.backend.finishFrame(s.color);
+            return image.empty() ? std::vector<uint32_t>{} : std::vector<uint32_t>(image.pixels, image.pixels + size_t(image.width) * image.height);
+        };
+        const auto background = picture();
+
+        // targety i mesh jineho druhu, nez maji byt: nekresli se nic
+        s.draw(empty, model, orange);
+        s.drawingState.framebufferHandle = s.depth;
+        s.draw(cube, model, orange);
+        s.backend.drawAxis(s.drawingState, model);
+        s.drawingState.framebufferHandle = s.color;
+        check(!background.empty() && picture() == background, "d3d12 prazdny mesh a hloubka misto barvy: nenakresli se nic");
+
+        // vertex shader, ktery nikdo neohlasil
+        s.drawingState.vertexShader = &Assets::kVertexProgram<VertexEarthCurvature>;
+        logged("");
+        {
+            Core::ScopedContractAssertsOff releaseBehaviour;
+            for (int i = 0; i < 2; ++i) s.draw(cube, model, orange);
+        }
+        check(picture() == background && logged("nebyl ohlasen") == 1, "d3d12 neohlaseny vertex shader: nekresli se a ohlasi se jednou");
+        s.backend.vertexShaderRegister(*s.drawingState.vertexShader);
+        s.draw(cube, model, orange);
+        const auto drawn = picture();
+        check(drawn.size() == background.size() && drawn != background, "d3d12 ohlasenym vertex shaderem se kresli");
+        check(contains(thrown([&] { s.backend.vertexShaderRegister(Assets::kVertexProgram<NoHlsl>); }), "'bez HLSL' nema verzi"),
+            "d3d12 vertex shader bez HLSL: vyjimka s jeho jmenem");
+        checkDebugLayer("kresleni jednotlivosti");
+        check(contains(thrown([&] { s.backend.vertexShaderRegister(Assets::kVertexProgram<BadHlsl>); }), "'spatne HLSL'"),
+            "d3d12 shader, ktery ovladac neprijme: vyjimka s jeho jmenem");
+        complaints();   // tahle se cekala
+        s.backend.clear(s.drawingState);
+        s.draw(cube, model, orange);
+        check(picture() == drawn, "d3d12 po odmitnutem shaderu se kresli dal");
+
+        // vic dat, nez kolik ma blok pameti pro kresleni, a mazani mezi snimky
+        s.backend.clear(s.drawingState);
+        for (int i = 0; i < 3000; ++i) s.draw(cube, Mtx4::Translation(0.0f, 0.0f, 50.0f), orange);   // za kamerou
+        s.draw(cube, model, orange);
+        check(picture() == drawn, "d3d12 tisice kresleni v jednom snimku: posledni se nakresli spravne");
+        check(s.add(Geometry::MeshFactory::CreateCube(2.0f)).index != cube.index && picture() == drawn,
+            "d3d12 mesh pridany mezi snimky obraz nezmeni");
+        checkDebugLayer("vic bloku pameti");
+    }
+
+    // pamet pro data kresleni po snimku slouzi dalsimu
+    void testUploadMemoryReuse()
+    {
+        BackendScenes::SceneStage<Render::BackendD3D12<Warp>> s;
+        const auto cube = s.add(Geometry::MeshFactory::CreateCube(1.0f));
+        const auto frame = [&] {
+            for (int i = 0; i < 3000; ++i) s.draw(cube, Mtx4::Translation(0.0f, 0.0f, 50.0f), Core::Color(200, 120, 40));
+            s.backend.finishFrame(s.color);
+            return s.backend.uploadBlockCount();
+        };
+        const size_t first = frame();
+        check(first > 1 && frame() == first && frame() == first, "d3d12 pamet kresleni: dalsi stejny snimek zadny blok neprida");
+    }
+
+    void testUploadMemory()
+    {
+        const Platform::ContextD3D12Warp context;
+        Render::UploadMemoryD3D12 memory(context.device());
+        constexpr size_t kHalf = Render::UploadMemoryD3D12::kBlockBytes / 2;
+        const auto a = memory.allocate(100), b = memory.allocate(kHalf), c = memory.allocate(kHalf);
+        std::memset(a.data, 1, 100);
+        std::memset(b.data, 2, kHalf);
+        std::memset(c.data, 3, kHalf);
+        check(static_cast<unsigned char*>(a.data)[99] == 1 && static_cast<unsigned char*>(b.data)[kHalf - 1] == 2 && a.address % 256 == 0 && b.address % 256 == 0
+            && b.address >= a.address + 100, "d3d12 pamet kresleni: kousky se neprekryvaji a jsou zarovnane");
+        memory.reset();
+        const auto again = memory.allocate(100);
+        const auto second = memory.allocate(kHalf);
+        const auto third = memory.allocate(kHalf);
+        check(again.data == a.data && second.data == b.data && third.data == c.data, "d3d12 pamet kresleni: dalsi snimek pouzije tytez bloky");
     }
 
     void testThreadsAndPipeline()
@@ -319,7 +453,10 @@ namespace D3D12Test {
 
         const std::string missing = thrown([] { Platform::ContextD3D12 probe; });
         if (!missing.empty()) std::printf("PRESKOCENO: %s\n", missing.c_str());
-        else check(frameOf<Render::GuardedBackendD3D12<Platform::ContextD3D12>>() == expected, "d3d12 na skutecne karte: stejny obraz jako DIB");
+        else {
+            check(frameOf<Render::GuardedBackendD3D12<Platform::ContextD3D12>>() == expected, "d3d12 na skutecne karte: stejne pozadi jako DIB");
+            testScenes<Render::GuardedBackendD3D12<Platform::ContextD3D12>>();
+        }
     }
 
     void testChoice()
@@ -341,6 +478,9 @@ void GLibppTests::runD3D12Tests()
     const std::string failed = D3D12Test::thrown([] {
         D3D12Test::testClear();
         D3D12Test::testResize();
+        D3D12Test::testUploadMemory();
+        D3D12Test::testDrawing();
+        D3D12Test::testUploadMemoryReuse();
         D3D12Test::testQueueRecovers();
         D3D12Test::testFailedFrame();
         D3D12Test::testDeviceLost();

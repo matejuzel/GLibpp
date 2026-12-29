@@ -17,6 +17,7 @@
   <!-- shader klienta, ktery se tu testuje -->
   <ItemGroup>
     <CustomBuild Include="..\Examples\Tatry\src\VertexEarthCurvature.glsl" />
+    <CustomBuild Include="..\Examples\Tatry\src\VertexEarthCurvature.hlsl" />
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="src\main.cpp" />
@@ -56,6 +57,7 @@
     <ClCompile Include="src\test_car.cpp" />
   </ItemGroup>
   <ItemGroup>
+    <ClInclude Include="src\BackendScenes.h" />
     <ClInclude Include="src\ReferenceImage.h" />
     <ClInclude Include="src\HeapOps.h" />
     <ClInclude Include="src\TestRunner.h" />

@@ -1,0 +1,238 @@
+﻿#pragma once
+
+#include "Axis.ps.hlsl.h"
+#include "Axis.vs.hlsl.h"
+#include "Contract.h"
+#include "D3D12Api.h"
+#include "DrawConstants.h"
+#include "DrawingState.h"
+#include "Log.h"
+#include "Mesh.ps.hlsl.h"
+#include "MeshD3D12.h"
+#include "MeshDrawItem.h"
+#include "Mtx4.h"
+#include "RenderTargetD3D12.h"
+#include "UploadMemoryD3D12.h"
+#include "VertexProgram.h"
+#include "VertexTransform.h"
+
+#include <algorithm>
+#include <cassert>
+#include <cstdint>
+#include <cstring>
+#include <stdexcept>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace GLibpp::Render {
+
+    // Kresleni backendu Direct3D 12: prelozene shadery se stavem karty (pipeline
+    // state) a zapis kresleni do seznamu prikazu. Handly nezna - dostane hotove
+    // targety a mesh (jako GeometryPipelineDIB).
+    //
+    // Shadery jsou ve Shaders/. Prepis spolecnych shaderu z Backend/Common/Shaders
+    // a mlhy z Fog.h - pri zmene tam se musi zmenit i ony; shodu s DIB hlida
+    // test_d3d12.cpp. Jedna pipeline umi vsechny shadery materialu a mlhu,
+    // vybira konstanta spolecna celemu kresleni.
+    //
+    // Viewport hry neorezava (kontrakt Viewport): karta kresli vzdy do celeho
+    // targetu a posun do obdelniku dela shader. Bez hloubky se geometrie za far
+    // rovinou orizne (DIB ji nakresli); drat smi lezet o pixel jinde nez na DIB.
+    //
+    // Konstruktor hazi, kdyz ovladac pipeline neprijme. Kresleni nehazi.
+    class GeometryPipelineD3D12
+    {
+        ID3D12Device& device;
+        UploadMemoryD3D12& memory;
+
+        // Stav karty je soucasti pipeline, takze ma kazdy zpusob kresleni svou.
+        struct MeshPipelines {
+            const Assets::VertexProgram* shader = nullptr;
+            ComPtr<ID3D12PipelineState> filled, filledNoDepth, wired;
+        };
+
+        ComPtr<ID3D12RootSignature> meshRoot, axisRoot;   // co shadery ctou a odkud
+        std::vector<MeshPipelines> meshPipelines;         // jedna na vertex shader; je jich par, hleda se prochazenim
+        ComPtr<ID3D12PipelineState> axisPipeline;
+        bool missingShaderReported = false;   // hlasi se jednou
+        bool noMemoryReported = false;
+
+        static constexpr uint32_t kInstancesPerDraw = 256;   // delsi davka se rozdeli
+        static_assert(kInstancesPerDraw * sizeof(InstanceData) <= UploadMemoryD3D12::kBlockBytes);
+
+    public:
+
+        GeometryPipelineD3D12(ID3D12Device& device, UploadMemoryD3D12& memory) : device(device), memory(memory)
+        {
+            meshRoot = rootSignature(Assets::Hlsl::VertexProgram_hlsl);
+            axisRoot = rootSignature(Assets::Hlsl::Axis_vs_hlsl);
+            prepare(Assets::kVertexProgram<Assets::VertexTransform>);
+            axisPipeline = pipeline("osy", *axisRoot.Get(), Assets::Hlsl::Axis_vs_hlsl, Assets::Hlsl::Axis_ps_hlsl,
+                                    { .lines = true });
+        }
+
+        GeometryPipelineD3D12(const GeometryPipelineD3D12&) = delete;
+        GeometryPipelineD3D12& operator=(const GeometryPipelineD3D12&) = delete;
+
+        // Pripravi kresleni s vertex shaderem; kdyz verzi v HLSL nema nebo ji
+        // ovladac neprijme, vyhodi vyjimku. Znovu pro tentyz nic nedela.
+        void prepare(const Assets::VertexProgram& shader)
+        {
+            if (!shader.hlsl) throw std::runtime_error(std::string("Direct3D 12: vertex shader '") + shader.name + "' nema verzi v HLSL");
+            if (find(shader)) return;
+            MeshPipelines fresh;
+            fresh.shader = &shader;
+            const auto make = [&](const Mode& mode) {
+                return pipeline(shader.name, *meshRoot.Get(), *shader.hlsl, Assets::Hlsl::Mesh_ps_hlsl, mode);
+            };
+            fresh.filled = make({ .depth = true });
+            fresh.filledNoDepth = make({});
+            fresh.wired = make({ .wired = true });
+            meshPipelines.push_back(std::move(fresh));
+        }
+
+        // Nakresli mesh jednou pro kazdou polozku. depth nullptr = bez testu
+        // hloubky, v poradi prikazu; jinak musi mit rozmer color. Drateny model
+        // hloubku ignoruje. Vertex shader materialu musi byt pripraveny
+        // (prepare), jinak se nekresli nic.
+        void drawMesh(ID3D12GraphicsCommandList& list, const DrawingState& drawingState, const RenderTargetD3D12& color,
+                      const RenderTargetD3D12* depth, const MeshD3D12& mesh, const MeshDrawItem* items, uint32_t count, bool wired) noexcept
+        {
+            assert(!depth || (depth->descriptor.width == color.descriptor.width && depth->descriptor.height == color.descriptor.height));
+            const MeshPipelines* const pipelines = find(*drawingState.vertexShader);
+            if (mesh.indexCount == 0) return;
+            if (!pipelines) [[unlikely]] {
+                if (!missingShaderReported)
+                    Core::Log::error("Direct3D 12: vertex shader '%s' nebyl ohlasen pri startu - nekresli se", drawingState.vertexShader->name);
+                missingShaderReported = true;
+                GLIBPP_CONTRACT_ASSERT(false, "kresleni s neohlasenym vertex shaderem");
+                return;
+            }
+            if (wired) depth = nullptr;
+
+            const MeshConstants constants = meshConstants(drawingState, color.descriptor.width, color.descriptor.height,
+                                                          mesh.normals != 0, false, wired);
+            const D3D12_GPU_VIRTUAL_ADDRESS constantsAt = upload(&constants, sizeof(constants));
+            if (!constantsAt) return;
+
+            begin(list, *meshRoot.Get(), *(wired ? pipelines->wired : depth ? pipelines->filled : pipelines->filledNoDepth).Get(), color, depth);
+            const D3D12_RECT all{ 0, 0, LONG(color.descriptor.width), LONG(color.descriptor.height) };
+            list.RSSetScissorRects(1, &all);
+            list.IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+            // poradi podle MESH_ROOT (MeshCommon.hlsli)
+            list.SetGraphicsRootConstantBufferView(0, constantsAt);
+            list.SetGraphicsRootShaderResourceView(1, mesh.positions);
+            list.SetGraphicsRootShaderResourceView(2, mesh.indices);
+            list.SetGraphicsRootShaderResourceView(3, mesh.uvs);
+            // kdyz chybi, shader je nepouzije; precist je ale smi (podminku muze prekladac obejit), proto platna adresa
+            list.SetGraphicsRootShaderResourceView(4, mesh.normals ? mesh.normals : mesh.positions);
+
+            for (uint32_t first = 0; first < count; first += kInstancesPerDraw)
+            {
+                const uint32_t part = std::min(count - first, kInstancesPerDraw);
+                const UploadMemoryD3D12::Piece piece = allocate(part * sizeof(InstanceData));
+                if (!piece.data) return;
+                InstanceData* const instances = static_cast<InstanceData*>(piece.data);
+                for (uint32_t i = 0; i < part; ++i)
+                {
+                    // pres hotovou hodnotu: pamet pro kartu je pomala na cteni a pise se do ni v kuse
+                    InstanceData instance;
+                    writeInstance(instance, drawingState, items[first + i]);
+                    std::memcpy(instances + i, &instance, sizeof(instance));
+                }
+                list.SetGraphicsRootShaderResourceView(5, piece.address);
+                list.DrawInstanced(mesh.indexCount, part, 0, 0);
+            }
+        }
+
+        // Osy X, Y, Z (cervena, zelena, modra) delky 1; bez hloubky, orezane viewportem.
+        void drawAxis(ID3D12GraphicsCommandList& list, const DrawingState& drawingState, const RenderTargetD3D12& color, const Mtx4& transform) noexcept
+        {
+            const AxisConstants axis = axisConstants(drawingState, color.descriptor.width, color.descriptor.height, transform);
+            const D3D12_GPU_VIRTUAL_ADDRESS constantsAt = upload(axis.u, sizeof(axis.u));
+            if (!constantsAt) return;
+            begin(list, *axisRoot.Get(), *axisPipeline.Get(), color, nullptr);
+            const D3D12_RECT area{ axis.left, axis.top, axis.right, axis.bottom };
+            list.RSSetScissorRects(1, &area);
+            list.IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_LINELIST);
+            list.SetGraphicsRootConstantBufferView(0, constantsAt);
+            list.DrawInstanced(6, 1, 0, 0);
+        }
+
+    private:
+
+        const MeshPipelines* find(const Assets::VertexProgram& shader) const noexcept
+        {
+            for (const MeshPipelines& p : meshPipelines) if (p.shader == &shader) return &p;
+            return nullptr;
+        }
+
+        // Stav karty nepretrva seznam prikazu, proto se nastavuje pri kazdem kresleni cely.
+        static void begin(ID3D12GraphicsCommandList& list, ID3D12RootSignature& root, ID3D12PipelineState& state,
+                          const RenderTargetD3D12& color, const RenderTargetD3D12* depth) noexcept
+        {
+            list.SetGraphicsRootSignature(&root);
+            list.SetPipelineState(&state);
+            list.OMSetRenderTargets(1, &color.view, FALSE, depth ? &depth->view : nullptr);
+            const D3D12_VIEWPORT whole{ 0.0f, 0.0f, float(color.descriptor.width), float(color.descriptor.height), 0.0f, 1.0f };
+            list.RSSetViewports(1, &whole);
+        }
+
+        UploadMemoryD3D12::Piece allocate(size_t bytes) noexcept
+        {
+            const UploadMemoryD3D12::Piece piece = memory.allocate(bytes);
+            if (!piece.data && !std::exchange(noMemoryReported, true)) [[unlikely]]
+                Core::Log::error("Direct3D 12: nestaci pamet pro data kresleni - neco se nenakresli (dalsi se nehlasi)");
+            return piece;
+        }
+
+        // 0 = nedostatek pameti
+        D3D12_GPU_VIRTUAL_ADDRESS upload(const void* data, size_t bytes) noexcept
+        {
+            const UploadMemoryD3D12::Piece piece = allocate(bytes);
+            if (piece.data) std::memcpy(piece.data, data, bytes);
+            return piece.address;
+        }
+
+        // Korenova signatura je zapsana v shaderu ([RootSignature]) a prelozena s nim.
+        ComPtr<ID3D12RootSignature> rootSignature(const Assets::DxilShader& shader) const
+        {
+            ComPtr<ID3D12RootSignature> out;
+            verifyD3D12(device.CreateRootSignature(0, shader.bytes, shader.size, IID_PPV_ARGS(&out)),
+                        std::string("korenova signatura ze shaderu '") + shader.name + "' nejde vytvorit");
+            return out;
+        }
+
+        struct Mode { bool depth = false, wired = false, lines = false; };
+
+        ComPtr<ID3D12PipelineState> pipeline(const char* name, ID3D12RootSignature& root, const Assets::DxilShader& vertex,
+                                             const Assets::DxilShader& pixel, const Mode& mode) const
+        {
+            D3D12_GRAPHICS_PIPELINE_STATE_DESC desc{};
+            desc.pRootSignature = &root;
+            desc.VS = { vertex.bytes, vertex.size };
+            desc.PS = { pixel.bytes, pixel.size };
+            desc.BlendState.RenderTarget[0].RenderTargetWriteMask = D3D12_COLOR_WRITE_ENABLE_ALL;
+            desc.SampleMask = UINT_MAX;
+            desc.RasterizerState.FillMode = mode.wired ? D3D12_FILL_MODE_WIREFRAME : D3D12_FILL_MODE_SOLID;
+            desc.RasterizerState.CullMode = D3D12_CULL_MODE_NONE;
+            desc.RasterizerState.DepthClipEnable = TRUE;
+            if (mode.depth) {
+                desc.DepthStencilState.DepthEnable = TRUE;
+                desc.DepthStencilState.DepthWriteMask = D3D12_DEPTH_WRITE_MASK_ALL;
+                desc.DepthStencilState.DepthFunc = D3D12_COMPARISON_FUNC_LESS;
+                desc.DSVFormat = RenderTargetD3D12::kDepthFormat;
+            }
+            desc.PrimitiveTopologyType = mode.lines ? D3D12_PRIMITIVE_TOPOLOGY_TYPE_LINE : D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
+            desc.NumRenderTargets = 1;
+            desc.RTVFormats[0] = RenderTargetD3D12::kColorFormat;
+            desc.SampleDesc.Count = 1;
+
+            ComPtr<ID3D12PipelineState> out;
+            verifyD3D12(device.CreateGraphicsPipelineState(&desc, IID_PPV_ARGS(&out)), std::string("shader '") + name + "' ovladac neprijal");
+            return out;
+        }
+    };
+
+}
