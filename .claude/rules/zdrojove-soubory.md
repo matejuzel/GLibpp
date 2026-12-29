@@ -26,8 +26,8 @@ Project skills in `.claude/skills/` use the **`glib-` prefix** (`glib-add-file`,
 ## Words with a fixed meaning in names (backlog `Engine-27`)
 
 - **Render** = rendering as a whole: the frame, its loop, what is drawn into (`Renderer`, `RenderTargetDIB`); **Draw** = one draw in it (`DrawCommand`, `drawMesh`).
-- **Backend** = an implementation behind a common interface; for rendering, the class that draws (`BackendDIB`). The choice between them is `Host::BackendKind`.
-- **Device** = real hardware only (card, wheel). `RenderDevice` and `DeviceX` still break this; renaming them is `Engine-28` and waits for the owner.
+- **Backend** = an implementation behind a common interface; for rendering, the class that draws (`BackendDIB`) and the same thing as the engine uses it, wrapped: `GuardedBackend<BackendDIB>` = `GuardedBackendDIB` (backlog `Engine-28`). Outside `Render/Backend` it is always the guarded one, called just `Backend` / `backend` in templates. The choice between them is `Host::BackendKind`.
+- **Device** = real hardware only (card, wheel, monitor), never the object that draws.
 - **Context** = a live connection to a system or a driver (`GLContext`, `ContextWGL`); a plain value is not called that — what the next draw uses is `DrawingState`. Exceptions: `SetupContext`, `TriCtx` in the shaders, and a local helper handed through a C callback or an error message (`ControllerDirectInput.cpp`, `CudaUtil.h`).
 - **Check a new global-looking name against `<windows.h>`**: its function names are macros (`DrawState` → `DrawStateW`), so a type of that name breaks in whichever file includes Windows, namespace or not.
 

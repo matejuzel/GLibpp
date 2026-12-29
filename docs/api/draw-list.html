@@ -24,7 +24,7 @@
 <p class="meta">Stav k 2026-12-23, commit <code>77ffc16</code>. Položka backlogu: <code>Dokumentace-5</code>.</p>
 
 <h2>Proč</h2>
-<p>Hra zařízení nevidí. Snímek popíše seznamem příkazů (<code>Render::DrawList</code>) a engine ho na <span class="thr render">render</span> přehraje do zařízení. Stavba snímku je tak nezávislá na backendu a přehrávání se dá testovat s falešným zařízením. Seznam má pevnou kapacitu (<code>drawListCapacity</code>) – za snímek se nic nealokuje.</p>
+<p>Hra backend nevidí. Snímek popíše seznamem příkazů (<code>Render::DrawList</code>) a engine ho na <span class="thr render">render</span> přehraje do backendu. Stavba snímku je tak nezávislá na backendu a přehrávání se dá testovat s falešným backendem. Seznam má pevnou kapacitu (<code>drawListCapacity</code>) – za snímek se nic nealokuje.</p>
 
 <h2>Jak to funguje</h2>
 <table>
@@ -44,7 +44,7 @@
 </table>
 <p>Co engine při přehrání udělá sám:</p>
 <ul>
-  <li><b>Dávky:</b> souvislý úsek <code>drawMesh</code> se stejným meshem a materiálem (plné, s hloubkovým bufferem) jde do zařízení jedním voláním; odstín je údaj instance a dávku nedělí. Dávka nikdy nepřekročí jiný příkaz, takže pořadí stavu se nemění. Na CUDA se dávky dál slučují do tabulky vykreslení (Tatry: ~10 operací GPU za snímek, <a href="../backendy/cuda.html">Backend CUDA</a>).</li>
+  <li><b>Dávky:</b> souvislý úsek <code>drawMesh</code> se stejným meshem a materiálem (plné, s hloubkovým bufferem) jde do backendu jedním voláním; odstín je údaj instance a dávku nedělí. Dávka nikdy nepřekročí jiný příkaz, takže pořadí stavu se nemění. Na CUDA se dávky dál slučují do tabulky vykreslení (Tatry: ~10 operací GPU za snímek, <a href="../backendy/cuda.html">Backend CUDA</a>).</li>
   <li><b>Odřezání mimo pohled:</b> instance, jejíž obálka meshe leží po transformaci celá mimo pohledové těleso, se nekreslí (plná i drátěná). Obálku spočítá úložiště při registraci; mesh vydaný přes <code>meshGetDynamic</code> se neodřezává.</li>
   <li><b>Zapečené sady:</b> objekty sady engine při registraci rozdělí na prostorové skupiny a skupinu mimo záběr zahodí jedním testem. Režie na render vlákně bez samotného kreslení (Release, asi 15 % objektů v záběru, měřeno na prototypu): 4 000 objektů 0,37 → 0,06 ms za snímek, 20 000 objektů 1,8 → 0,25 ms. U desítek objektů se to neprojeví.</li>
   <li><b>Chyby hry v seznamu</b> (mesh nebo materiál, který v úložišti není, hloubkový target místo barevného, zachycení do statické textury) jsou chyby programátora – přesně je vyjmenovává kontrakt u <code>submitDrawList</code>.</li>

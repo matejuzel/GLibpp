@@ -31,7 +31,7 @@
   <tr><th>Vlákno</th><th>Co dělá</th></tr>
   <tr><td><span class="thr window">okno</span></td><td>To, které zavolalo <code>Host::run</code>. Vytvoří okno, jen vyřizuje jeho zprávy a nakonec ho zruší.</td></tr>
   <tr><td><span class="thr logic">logika</span></td><td>Zavolá <code>setup</code> hry a pak <code>update</code> pevným krokem 60× za sekundu. Spouští a ukončuje render vlákno.</td></tr>
-  <tr><td><span class="thr render">render</span></td><td>Vlastní zařízení od vzniku do zániku a kreslí.</td></tr>
+  <tr><td><span class="thr render">render</span></td><td>Vlastní backend od vzniku do zániku a kreslí.</td></tr>
   <tr><td>pracovní vlákno streamování</td><td>Čte a připravuje streamované textury, na CUDA je rovnou nahraje na kartu; na DIB zůstanou v paměti a zapojí je render vlákno.</td></tr>
   <tr><td>vlákno výpisu</td><td>Píše hlášení do konzole, aby na ni nikdo jiný nečekal.</td></tr>
   <tr><td><span class="thr ctrl">ovladač</span></td><td>Volitelné: čte volant.</td></tr>
@@ -62,13 +62,13 @@
 <ol>
   <li>Vlákno okna vytvoří okno a spustí logické vlákno.</li>
   <li>Logické vlákno zavolá <code>setup</code> a zveřejní první stav.</li>
-  <li>Render vlákno vytvoří zařízení a nahraje assety; logické vlákno na to počká.</li>
+  <li>Render vlákno vytvoří backend a nahraje assety; logické vlákno na to počká.</li>
   <li>Teprve teď se rozběhnou hodiny logiky, takže příprava se nepočítá do herního času (platí pro první <code>Host::run</code> v programu).</li>
 </ol>
 <h3>Konec</h3>
 <ol>
   <li>Hra zavolá <code>requestQuit</code>, nebo uživatel zavře okno. Zavření jen požádá o konec, okno zatím zůstává.</li>
-  <li>Logické vlákno dokončí krok, schová okno a počká na render vlákno, které zničí zařízení.</li>
+  <li>Logické vlákno dokončí krok, schová okno a počká na render vlákno, které zničí backend.</li>
   <li>Vlákno okna zastaví vlákno ovladače. Okno zanikne, až skončí všechna vlákna, která do něj kreslí nebo drží jeho handle. Po něm už jen vlákno výpisu dopíše zbytek hlášení.</li>
 </ol>
 <p>Výjimka z logického nebo render vlákna projde stejnou cestou a <code>Host::run</code> ji vyhodí volajícímu. Když selžou obě, vyhodí se ta z logického a druhá se jen nahlásí.</p>

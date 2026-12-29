@@ -20,7 +20,7 @@
 
 <p class="meta"><a href="index.html">Jak engine funguje</a> › Životní cyklus assetů</p>
 <h1>Životní cyklus assetů</h1>
-<p class="lead">Jak se mesh, textura a materiál dostanou ze souboru do zařízení a kdo je kde vlastní. Pro toho, kdo přidává druh dat nebo backend.</p>
+<p class="lead">Jak se mesh, textura a materiál dostanou ze souboru do backendu a kdo je kde vlastní. Pro toho, kdo přidává druh dat nebo backend.</p>
 <p class="meta">Stav k 2026-12-23, commit <code>74ed749</code>. Položka backlogu: <code>Dokumentace-2</code>.</p>
 
 <h2>Proč</h2>
@@ -29,9 +29,9 @@
 <h2>Jak to funguje</h2>
 <ol>
   <li><b>Registrace</b> – <span class="thr logic">logika</span>, jen v <code>setup</code>. Hra načte soubor přes <code>context.assets</code> nebo data vyrobí a uloží do <code>ResourceManager</code>. Dostane handle. Data se tu ověří: indexy v mezích, délky polí.</li>
-  <li><b>Zmrazení a nahrání</b> – <span class="thr render">render</span>, jednou při startu. <code>uploadResources</code> zakáže další registraci a projde meshe a textury; zařízení si udělá kopii. Streamovaným místům jen připraví evidenci, materiály zůstávají v úložišti.</li>
+  <li><b>Zmrazení a nahrání</b> – <span class="thr render">render</span>, jednou při startu. <code>uploadResources</code> zakáže další registraci a projde meshe a textury; backend si udělá kopii. Streamovaným místům jen připraví evidenci, materiály zůstávají v úložišti.</li>
   <li><b>Kreslení</b> – hra dává do draw listu <code>MeshInstance</code>: handle meshe a materiálu, umístění a odstín. Instance se neregistruje, je to obyčejná hodnota.</li>
-  <li><b>Zánik</b> – zařízení uvolní svoje kopie na render vlákně, úložiště zanikne s hostitelem.</li>
+  <li><b>Zánik</b> – backend uvolní svoje kopie na render vlákně, úložiště zanikne s hostitelem.</li>
 </ol>
 
 <h3>Handle</h3>

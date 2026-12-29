@@ -26,11 +26,11 @@
 <h2>Proč</h2>
 <p>Aplikace nad enginem nepíše okno, vlákna ani smyčku. To všechno má hostitel (<code>Host::run</code>). Aplikace dodá jediné: <b>typ hry</b> – strukturu, která říká, jaký má svět stav, jak se připraví, jak se posune o krok a jak se z něj nakreslí snímek. Typ se předává při překladu (šablona), takže engine nemá virtuální rozhraní a kompilátor zkontroluje, že hra má všechno, co má mít.</p>
 <div class="box why"><span class="t">Proč ne jinak</span>
-  <p>Virtuální rozhraní hry (rozhodnutí <code>Volba-1</code>) by šlo – od <code>Engine-1</code> nic, na co hra sahá, nezávisí na zařízení – ale dnes ho nikdo nepotřebuje a šablona dává chyby už při překladu.</p>
+  <p>Virtuální rozhraní hry (rozhodnutí <code>Volba-1</code>) by šlo – od <code>Engine-1</code> nic, na co hra sahá, nezávisí na backendu – ale dnes ho nikdo nepotřebuje a šablona dává chyby už při překladu.</p>
 </div>
 
 <h2>Jak to funguje</h2>
-<p>Hostitel rozdělí práci na tři vlákna. <span class="thr window">okno</span> jen čerpá zprávy Windows. <span class="thr logic">logika</span> zavolá jednou <code>setup</code> a pak 60× za sekundu <code>update</code>. <span class="thr render">render</span> vlastní zařízení, ze dvou posledních stavů interpoluje stav pro aktuální čas a nechá hru postavit draw list (<code>buildDrawList</code>). Stav světa jde z logiky do vykreslování trojitou vyrovnávací pamětí – nikdo na nikoho nečeká.</p>
+<p>Hostitel rozdělí práci na tři vlákna. <span class="thr window">okno</span> jen čerpá zprávy Windows. <span class="thr logic">logika</span> zavolá jednou <code>setup</code> a pak 60× za sekundu <code>update</code>. <span class="thr render">render</span> vlastní backend, ze dvou posledních stavů interpoluje stav pro aktuální čas a nechá hru postavit draw list (<code>buildDrawList</code>). Stav světa jde z logiky do vykreslování trojitou vyrovnávací pamětí – nikdo na nikoho nečeká.</p>
 <p>Z toho plynou tři pravidla pro typ hry:</p>
 <ul>
   <li>Všechno, co se v čase mění, patří do <b>stavu</b> (<code>State</code>), ne do členů hry. <code>update</code> je proto <code>const</code> – běží souběžně s <code>buildDrawList</code>, který čte tentýž objekt hry.</li>
@@ -118,7 +118,7 @@ int main()
 
 <h2>Meze a odchylky</h2>
 <div class="box note"><span class="t">Co hra nemá</span>
-  <p>Registraci meshů za běhu (streamovat se dají jen textury do předem zaregistrovaných míst – <a href="streamovani-textur.html">Streamování textur</a>), vlastní smyčku ani přístup k zařízení. Co klient obchází, píše do seznamu v hlavičce svého <code>main.cpp</code>; od <code>Engine-6</code> jsou seznamy Krychle i Tater prázdné.</p>
+  <p>Registraci meshů za běhu (streamovat se dají jen textury do předem zaregistrovaných míst – <a href="streamovani-textur.html">Streamování textur</a>), vlastní smyčku ani přístup k backendu. Co klient obchází, píše do seznamu v hlavičce svého <code>main.cpp</code>; od <code>Engine-6</code> jsou seznamy Krychle i Tater prázdné.</p>
 </div>
 
 <h2>Kde v kódu</h2>

@@ -34,8 +34,8 @@
   <li>Krok převezme nový stav od logiky, pokud přišel, do krátké historie.</li>
   <li>Vybere dva stavy kolem vizuálního času a složí je.</li>
   <li>Hra z výsledku postaví draw list (<code>buildDrawList</code>).</li>
-  <li>Draw list se přehraje do zařízení (<code>submitDrawList</code>).</li>
-  <li>Zařízení vydá obraz, prezentér ho pošle do okna a smyčka počká podle nastaveného taktu, ve výchozím stavu na další kompozici obrazovky.</li>
+  <li>Draw list se přehraje do backendu (<code>submitDrawList</code>).</li>
+  <li>Backend vydá obraz, prezentér ho pošle do okna a smyčka počká podle nastaveného taktu, ve výchozím stavu na další kompozici obrazovky.</li>
 </ol>
 
 <h3 id="interpolace">Interpolace</h3>
@@ -62,7 +62,7 @@
 
 <h2>Meze a odchylky</h2>
 <div class="box note"><span class="t">CUDA je o snímek pozadu</span>
-  <p>Zařízení CUDA vydává předchozí snímek, aby procesor nečekal na kartu (<a href="../backendy/cuda.html">Backend CUDA</a>).</p>
+  <p>Backend CUDA vydává předchozí snímek, aby procesor nečekal na kartu (<a href="../backendy/cuda.html">Backend CUDA</a>).</p>
 </div>
 <div class="box bad"><span class="t">Známé chyby (Chyba-28 až Chyba-31)</span>
   <p>Na CUDA za běhu dál alokuje tažení okraje okna (<code>Chyba-30</code>; na DIB jen občas) a růst pracovních bufferů (<code>Chyba-29</code>). Paměťový pool CUDA mohl paměť vracet během snímku (<code>Chyba-28</code>); oprava je hotová, ale na kartě neověřená. Pracovní vlákno streamování alokuje velké bloky pro každou texturu (<code>Chyba-31</code>).</p>

@@ -24,11 +24,11 @@
 <p class="meta">Stav k 2026-12-15, commit <code>74f2219</code>. Položka backlogu: <code>Dokumentace-5</code>.</p>
 
 <h2>Proč</h2>
-<p>Okno, vlákna, pevný krok logiky, předávání stavu a pořadí ukončení jsou pro všechny aplikace stejné a právě v nich se nejsnáz udělá chyba (kreslení do zavřeného okna, zařízení zničené na jiném vlákně). Proto je dělá engine – <code>Host::run</code> – a aplikace dodá jen typ hry a nastavení.</p>
+<p>Okno, vlákna, pevný krok logiky, předávání stavu a pořadí ukončení jsou pro všechny aplikace stejné a právě v nich se nejsnáz udělá chyba (kreslení do zavřeného okna, backend zničený na jiném vlákně). Proto je dělá engine – <code>Host::run</code> – a aplikace dodá jen typ hry a nastavení.</p>
 
 <h2>Jak to funguje</h2>
-<p><code>Host::runWithBackend(game, settings, request)</code> jednou při startu vybere backend a zavolá <code>Host::run&lt;Device, Game&gt;</code>. Do exe jde každý backend, který stroj umí přeložit (DIB vždy, CUDA s toolkitem). <code>BackendRequest::Auto</code> vezme CUDA, když na stroji odpovídá zařízení, jinak DIB; výslovné <code>DIB</code> / <code>CUDA</code>, které nejde spustit, je chyba při startu – nikdy tichá záměna. Titulek okna začíná jménem aplikace a backendem, který opravdu běží: <code>Tatry · [CUDA · auto] FPS: …</code>.</p>
-<p>Start: okno (<span class="thr window">okno</span>) → <span class="thr logic">logika</span>: <code>setup</code> a první stav → <span class="thr render">render</span> vytvoří zařízení a nahraje assety → teprve pak se rozběhnou hodiny logiky (příprava se nepočítá do herního času). Konec: hra zavolá <code>requestQuit</code> nebo uživatel zavře okno; hostitel skryje okno, zastaví vykreslování, počká na vlákna a vrátí se.</p>
+<p><code>Host::runWithBackend(game, settings, request)</code> jednou při startu vybere backend a zavolá <code>Host::run&lt;Backend, Game&gt;</code>. Do exe jde každý backend, který stroj umí přeložit (DIB vždy, CUDA s toolkitem). <code>BackendRequest::Auto</code> vezme CUDA, když na stroji odpovídá karta, jinak DIB; výslovné <code>DIB</code> / <code>CUDA</code>, které nejde spustit, je chyba při startu – nikdy tichá záměna. Titulek okna začíná jménem aplikace a backendem, který opravdu běží: <code>Tatry · [CUDA · auto] FPS: …</code>.</p>
+<p>Start: okno (<span class="thr window">okno</span>) → <span class="thr logic">logika</span>: <code>setup</code> a první stav → <span class="thr render">render</span> vytvoří backend a nahraje assety → teprve pak se rozběhnou hodiny logiky (příprava se nepočítá do herního času). Konec: hra zavolá <code>requestQuit</code> nebo uživatel zavře okno; hostitel skryje okno, zastaví vykreslování, počká na vlákna a vrátí se.</p>
 <table>
   <tr><th><code>Host::Settings</code></th><th>Výchozí</th><th>Význam</th></tr>
   <tr><td><code>width</code>, <code>height</code></td><td>800 × 600</td><td>Klientská plocha okna v pixelech.</td></tr>
@@ -46,7 +46,7 @@
 <table>
   <tr><th>Druh</th><th>Jak se projeví</th></tr>
   <tr><td>Chyba programátora (porušený kontrakt API: registrace po startu, plný draw list, cizí handle)</td><td>Debug: assert, který hned zastaví. Release: na hranici API se volání přeskočí a jednou nahlásí. Nikdy výjimka.</td></tr>
-  <tr><td>Prostředí při startu (okno, zařízení, soubor v <code>setup</code>)</td><td><code>std::runtime_error</code> s popisem, co selhalo; hostitel uklidí a vyhodí ji znovu z <code>runWithBackend</code>. Aplikace ji vypíše a ukáže okno se zprávou (<code>Platform::reportFatalError</code>).</td></tr>
+  <tr><td>Prostředí při startu (okno, backend, soubor v <code>setup</code>)</td><td><code>std::runtime_error</code> s popisem, co selhalo; hostitel uklidí a vyhodí ji znovu z <code>runWithBackend</code>. Aplikace ji vypíše a ukáže okno se zprávou (<code>Platform::reportFatalError</code>).</td></tr>
   <tr><td>Prostředí za běhu (GPU, soubor při streamování, paměť)</td><td>Žádná výjimka: nahlásí se, zůstane předchozí stav, zkusí se znovu nebo se funkce vypne – aplikace běží dál.</td></tr>
   <tr><td>Výjimka z kódu hry (<code>setup</code>, <code>update</code>, <code>buildDrawList</code>)</td><td>Hostitel ukončí běh v pořádku a vyhodí ji znovu na vlákně volajícího.</td></tr>
 </table>

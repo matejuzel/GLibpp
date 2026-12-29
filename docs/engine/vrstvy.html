@@ -43,11 +43,11 @@
 <p>Co přesně na čem závisí, ukazuje matice v <a href="../schema/aplikace.html">schématu</a>. Skript <code>docs/schema/zavislosti.ps1</code> ji počítá z <code>#include</code> a selže, když vznikne kruh nebo matice neodpovídá.</p>
 <p>Dvě hranice stojí za zapamatování:</p>
 <ul>
-  <li><b>Vykreslování neví o okně.</b> Zařízení vydá pohled na pixely a prezentér ho ukáže.</li>
+  <li><b>Vykreslování neví o okně.</b> Backend vydá pohled na pixely a prezentér ho ukáže.</li>
   <li><b>Vykreslování neví o scéně.</b> Dostane typ hry, který ze svého stavu postaví seznam příkazů.</li>
 </ul>
 <div class="box why"><span class="t">Proč typ hry a ne virtuální rozhraní</span>
-  <p>Hra i zařízení jsou typy známé při překladu. Chybu v rozhraní tak najde překladač a stav hry může mít libovolný tvar, aniž by ho engine musel znát (rozhodnutí <code>Volba-1</code>).</p>
+  <p>Hra i backend jsou typy známé při překladu. Chybu v rozhraní tak najde překladač a stav hry může mít libovolný tvar, aniž by ho engine musel znát (rozhodnutí <code>Volba-1</code>).</p>
 </div>
 
 <h2>Meze a odchylky</h2>

@@ -27,7 +27,7 @@
 <p>DIB počítá každý pixel na procesoru a CUDA potřebuje kartu Nvidia. OpenGL umí i integrovaná Radeon v notebooku. Rasterizaci dělá hardware, takže obraz není s DIB zaručeně shodný na bit; porovnává se s tolerancí.</p>
 
 <h2>Jak to funguje</h2>
-<p>Zařízení <code>Render::DeviceGL&lt;Context&gt;</code> vznikne na <span class="thr render">render</span> vlákně a tam i zanikne, protože kontext OpenGL je vázaný na vlákno. Windows nezná: kontext dostane jako typ (koncept <code>Render::GLContext</code>), skutečný je <code>Platform::ContextWGL</code>.</p>
+<p>Backend <code>Render::GuardedBackendGL&lt;Context&gt;</code> vznikne na <span class="thr render">render</span> vlákně a tam i zanikne, protože kontext OpenGL je vázaný na vlákno. Windows nezná: kontext dostane jako typ (koncept <code>Render::GLContext</code>), skutečný je <code>Platform::ContextWGL</code>.</p>
 <table>
   <tr><th>Část</th><th>Co dělá</th></tr>
   <tr><td><code>ContextWGL</code></td><td>Kontext 4.6 (core) s vlastním neviditelným oknem jen pro zprávy. S oknem aplikace nesouvisí. Když stroj 4.6 neumí, vyhodí výjimku a program skončí chybou při startu.</td></tr>
@@ -92,7 +92,7 @@
   <p>Dráty a osy smějí ležet o pixel jinde (kde se dvě čáry kříží, o dva). Zmenšená textura s filtrem je hladší: DIB vybere jednu úroveň, karta mezi úrovněmi přechází. Vrcholy meshů jsou v přepisovatelných bufferech; na Radeonu to kreslení nezpomalilo, jinde změřené není. Drát má barvu počítanou v každém pixelu, na DIB celý jednu (z těžiště trojúhelníku). Jeden mesh smí mít jen tolik dat, kolik karta dovolí v jednom bufferu; norma zaručuje 128 MiB, tedy asi 8 milionů vrcholů. Bez hloubkového targetu se geometrie za zadní rovinou záběru ořízne, DIB ji nakreslí. Textura větší, než karta dovolí, je chyba při startu; DIB ji nakreslí. Karta musí umět číst ve vertex shaderu pět bufferů; norma to nezaručuje, a kde to nejde, program skončí chybou při startu.</p>
 </div>
 <div class="box note"><span class="t">Restart ovladače</span>
-  <p>Když Windows restartují grafický ovladač, kontext zanikne. Zařízení ho samo neobnoví a bez odolného kontextu (robustness) ovladač chybu ani nemusí ohlásit.</p>
+  <p>Když Windows restartují grafický ovladač, kontext zanikne. Backend ho sám neobnoví a bez odolného kontextu (robustness) ovladač chybu ani nemusí ohlásit.</p>
 </div>
 <div class="box note"><span class="t">Testy</span>
   <p><code>test_opengl.cpp</code> zkouší selhání na falešném ovladači a na skutečném porovnává stejné scény s DIB. Kde OpenGL 4.6 není (například v CI), druhou část přeskočí a vypíše to.</p>
@@ -101,7 +101,7 @@
 <h2>Kde v kódu</h2>
 <table>
   <tr><th>Soubor</th><th>Co v něm je</th></tr>
-  <tr><td><code>GLibpp/src/Engine/Render/Backend/OpenGL/DeviceGL.h</code></td><td>Jméno pro hostitele a klienty: <code>BackendGL</code> v obalu <code>RenderDevice</code>.</td></tr>
+  <tr><td><code>GLibpp/src/Engine/Render/Backend/OpenGL/GuardedBackendGL.h</code></td><td>Jméno pro hostitele a klienty: <code>BackendGL</code> v obalu <code>GuardedBackend</code>.</td></tr>
   <tr><td><code>GLibpp/src/Engine/Render/Backend/OpenGL/BackendGL.h</code></td><td>Backend; kontrakt je v <a href="kontrakt.html">Kontrakt backendu</a>.</td></tr>
   <tr><td><code>…/OpenGL/RenderTargetGL.h</code>, <code>GLApi.h</code></td><td>Targety; funkce ovladače a koncept kontextu.</td></tr>
   <tr><td><code>…/OpenGL/GeometryPipelineGL.h</code>, <code>MeshGL.h</code>, <code>TextureGL.h</code>, <code>TriangleCounterGL.h</code>, <code>VertexProgramsGL.h</code>, <code>ShaderSourceGL.h</code>, <code>Shaders/</code></td><td>Kreslení, meshe, textury, statistika a shadery.</td></tr>

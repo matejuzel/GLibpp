@@ -27,7 +27,7 @@
 <p>Data assetů žijí v enginu jednou – v úložišti <code>Assets::ResourceManager</code> – a každý backend si z nich při startu udělá vlastní kopii podle handlu (DIB velká pole v RAM, CUDA paměť GPU). Hra pracuje jen s handly; stav světa proto nevlastní žádnou geometrii a zůstává triviálně kopírovatelný.</p>
 
 <h2>Jak to funguje</h2>
-<p>Registruje se jen v <code>setup</code> na logickém vlákně <span class="thr logic">logika</span>. Když se rozběhne render vlákno <span class="thr render">render</span>, úložiště se zmrazí a nahraje do zařízení; další registrace je chyba programátora (Debug assert, Release vrátí <code>*_INVALID</code> a jednou nahlásí).</p>
+<p>Registruje se jen v <code>setup</code> na logickém vlákně <span class="thr logic">logika</span>. Když se rozběhne render vlákno <span class="thr render">render</span>, úložiště se zmrazí a nahraje do backendu; další registrace je chyba programátora (Debug assert, Release vrátí <code>*_INVALID</code> a jednou nahlásí).</p>
 <table>
   <tr><th>Co</th><th>Jak</th></tr>
   <tr><td>Ze souboru</td><td><code>context.assets</code> (<code>Assets::AssetLoader</code>): <code>setRoot(složka, značka)</code> najde složku s daty (pracovní složka, nad ní, složka exe a tři nad ní; značka je soubor, který v ní musí být), <code>mesh(soubor)</code> a <code>texture(soubor)</code> vrátí handle. Tentýž soubor se načte jen jednou. <code>exists</code> pozná nepovinný soubor, <code>path</code> dá celou cestu (pro streamované textury). Chybějící nebo vadný soubor = <code>std::runtime_error</code> s celou cestou.</td></tr>

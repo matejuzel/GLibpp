@@ -27,8 +27,8 @@ Sloupce CSV, jeden řádek na snímek, časy v milisekundách:
 
 | Sloupec | Význam |
 |---|---|
-| `step` | `FramePipeline::step` – stavba draw listu a jeho odeslání do zařízení |
-| `present` | `device.present`; z toho `sync` čekání na GPU včetně přenosu obrazu a `blit` kopie do okna |
+| `step` | `FramePipeline::step` – stavba draw listu a jeho odeslání do backendu |
+| `present` | `backend.present`; z toho `sync` čekání na GPU včetně přenosu obrazu a `blit` kopie do okna |
 | `title` | blok s titulkem okna a výpisy (jednou za sekundu) |
 | `flush` | čekání na kompozitor (`DwmFlush`) |
 | `tVtx`, `tPre`, `tShade` | jen s `GLIB_GPU_SPLIT`: terén – vrcholy, hloubkový průchod, barva |

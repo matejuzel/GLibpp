@@ -71,23 +71,23 @@
 <p><code>finishFrame</code> vydá pohled na právě nakreslený target a <code>Platform::PresenterGDI</code> ho pošle do okna přes <code>SetDIBitsToDevice</code>. Backend sám s GDI nepracuje; jméno DIB má z doby, kdy ano.</p>
 
 <h2>Příklad</h2>
-<p>Zařízení jde použít bez okna. Takhle s ním pracují testy:</p>
-<pre><code>// zkráceno podle GLibppTests/src/test_device.cpp (Stage)
-DeviceDIB device;
-const auto color = device.targetCreate(RenderTargetDescriptor::FramebufferRGBA32bit(W, H));
-const auto depth = device.targetCreate(RenderTargetDescriptor::Depthbuffer32F(W, H));
+<p>Backend jde použít bez okna. Takhle s ním pracují testy:</p>
+<pre><code>// zkráceno podle GLibppTests/src/test_backend.cpp (Stage)
+GuardedBackendDIB backend;
+const auto color = backend.targetCreate(RenderTargetDescriptor::FramebufferRGBA32bit(W, H));
+const auto depth = backend.targetCreate(RenderTargetDescriptor::Depthbuffer32F(W, H));
 
-auto drawingState = device.createDrawingState();
+auto drawingState = backend.createDrawingState();
 drawingState.framebufferHandle = color;
 drawingState.depthbufferHandle = depth;
 drawingState.setViewport({ 0, 0, W, H });
 drawingState.setProjection(projection);
 drawingState.setView(Mtx4::Identity());
 
-device.meshRegister(mesh, resources.meshGet(mesh));
-device.clear(drawingState);
-device.drawMesh(drawingState, mesh, model, tint);
-const uint32_t* pixels = device.targetGet(color).framebuffer;</code></pre>
+backend.meshRegister(mesh, resources.meshGet(mesh));
+backend.clear(drawingState);
+backend.drawMesh(drawingState, mesh, model, tint);
+const uint32_t* pixels = backend.targetGet(color).framebuffer;</code></pre>
 
 <h2>Meze a odchylky</h2>
 <div class="box note"><span class="t">Co DIB nedělá</span>
@@ -100,7 +100,7 @@ const uint32_t* pixels = device.targetGet(color).framebuffer;</code></pre>
 <h2>Kde v kódu</h2>
 <table>
   <tr><th>Soubor</th><th>Co v něm je</th></tr>
-  <tr><td><code>GLibpp/src/Engine/Render/Backend/DIB/DeviceDIB.h</code></td><td>Jméno pro hostitele a klienty: <code>BackendDIB</code> v obalu <code>RenderDevice</code>.</td></tr>
+  <tr><td><code>GLibpp/src/Engine/Render/Backend/DIB/GuardedBackendDIB.h</code></td><td>Jméno pro hostitele a klienty: <code>BackendDIB</code> v obalu <code>GuardedBackend</code>.</td></tr>
   <tr><td><code>GLibpp/src/Engine/Render/Backend/DIB/BackendDIB.h</code></td><td>Backend; kontrakt je v <a href="kontrakt.html">Kontrakt backendu</a>, přehled v <a href="../schema/aplikace.html#p7-bdib">7 · Moduly → Backend DIB</a>.</td></tr>
   <tr><td><code>…/DIB/ResidencyDIB.h</code>, <code>GeometryInputDIB.h</code>, <code>RenderTargetDIB.h</code></td><td>Data, pohledy na ně a targety.</td></tr>
   <tr><td><code>…/DIB/GeometryPipelineDIB.h</code></td><td>Vrcholy a trojúhelníky.</td></tr>
