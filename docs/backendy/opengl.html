@@ -21,7 +21,7 @@
 <p class="meta"><a href="index.html">Backendy</a> › OpenGL</p>
 <h1>Backend OpenGL</h1>
 <p class="lead">Kreslení grafickou kartou přes OpenGL 4.6, i integrovanou. Rozpracovaný: kreslí všechno z materiálu (textury, osvětlení, mlhu), zachycení obrazu a streamování textur zatím ne. Pro toho, kdo na něm pokračuje.</p>
-<p class="meta">Stav k 2026-12-29, commit <code>84069de</code>. Položka backlogu: <code>Funkce-4</code>.</p>
+<p class="meta">Stav k 2026-12-29, commit <code>e850324</code>. Položka backlogu: <code>Funkce-4</code>.</p>
 
 <h2>Proč</h2>
 <p>DIB počítá každý pixel na procesoru a CUDA potřebuje kartu Nvidia. OpenGL umí i integrovaná Radeon v notebooku. Rasterizaci dělá hardware, takže obraz není s DIB zaručeně shodný na bit; porovnává se s tolerancí.</p>
@@ -34,9 +34,11 @@
   <tr><td><code>GLApi</code></td><td>Tabulka funkcí ovladače a použité konstanty. Nahrazuje <code>&lt;GL/gl.h&gt;</code>, který zná jen verzi 1.1.</td></tr>
   <tr><td><code>DeviceTargetGL</code></td><td>Textura na GPU a její framebuffer: barva RGBA8, nebo hloubka ve <code>float</code>.</td></tr>
   <tr><td><code>DeviceGL</code></td><td>Targety, <code>clear</code>, meshe a textury podle handlu a vydání snímku.</td></tr>
-  <tr><td><code>GeometryPipelineGL</code></td><td>Programy, stav a uniformy; kreslí dávku instancí meshe a osy do hotových targetů.</td></tr>
-  <tr><td><code>MeshGL</code></td><td>Polohy, indexy, UV a normály jednoho meshe na GPU; nahrají se jednou při startu.</td></tr>
-  <tr><td><code>TextureGL</code></td><td>Textura ke vzorkování. Statická má zmenšené úrovně (vyrobí je karta), dynamická jen původní obraz.</td></tr>
+  <tr><td><code>GeometryPipelineGL</code></td><td>Programy, stav a uniformy; do hotových targetů kreslí dávku instancí meshe, osy a hloubku v odstínech šedé.</td></tr>
+  <tr><td><code>MeshGL</code></td><td>Polohy, indexy, UV a normály jednoho meshe na GPU; nahrají se při startu, vrcholy jde za běhu přepsat (<code>meshUpdate</code>).</td></tr>
+  <tr><td><code>TextureGL</code></td><td>Textura, ze které se jen vzorkuje: statická nebo streamovaná. Zmenšené úrovně vyrobí karta. Dynamická textura je <code>DeviceTargetGL</code>.</td></tr>
+  <tr><td><code>TriangleCounterGL</code></td><td>Statistika trojúhelníků.</td></tr>
+  <tr><td><code>ProgramGL.h</code></td><td>Překlad a sestavení programu se zprávou ovladače.</td></tr>
   <tr><td><code>ShaderSourceGL.h</code></td><td>Shadery v GLSL, přepis společných shaderů z <code>Backend/Common/Shaders</code>.</td></tr>
 </table>
 <p>Snímek se kreslí do textury, <code>finishFrame</code> ho přečte do paměti a do okna ho pošle stejný prezentér jako u ostatních backendů. Čtení čeká na GPU.</p>
@@ -46,7 +48,7 @@
 
 <h3>Kreslení meshe</h3>
 <p>Vertex shader si vrcholy čte sám z bufferů podle čísla rohu. Každý roh tak vidí celý trojúhelník a plochá normála i osvětlení vyjdou jednou na trojúhelník, stejně jako v DIB. Cena: vrchol se počítá pro každý trojúhelník znovu, bez mezipaměti karty.</p>
-<p>Mesh bez UV nebo normál má na jejich místě navázané polohy. Shader je nečte, ale blok bez bufferu je podle normy nedefinované chování.</p>
+<p>Mesh bez UV má v bufferu nuly, jako v ostatních backendech. Místo chybějících normál se navážou polohy: shader je nečte, ale blok bez bufferu je podle normy nedefinované chování.</p>
 <p>Řádek 0 je nahoře (<code>glClipControl</code>), takže se obraz nepřevrací. Viewport hry trojúhelníky neořezává, proto ho do targetu přepočítá shader a <code>glViewport</code> je vždy celý target.</p>
 
 <h3>Materiály, textury a mlha</h3>
@@ -56,6 +58,19 @@
 <h3>Dávky</h3>
 <p>Matice a barvy instancí se nahrají do jednoho bufferu a nakreslí jedním voláním, nejvýš 256 najednou; delší dávka se rozdělí. Samostatné kreslení je dávka o jedné položce. Na Radeonu v notebooku (Debug, bez okna, 320 × 240) trval snímek s 2000 krychlemi dávkou asi 1 ms, po jedné asi 14 ms. Všechna kreslení sdílejí jeden buffer instancí; jak rychle to zvládnou jiné ovladače, změřené není.</p>
 
+<h3>Zachycení a kreslení do textury</h3>
+<p>Dynamická textura má na GPU vlastní target, takže se do ní kreslí i zachytává a další průchod ji čte přímo. Barva se kopíruje na kartě (<code>glCopyImageSubData</code>), hloubku převede na odstíny šedé malý shader. Při 1920 × 1080 stojí jedno zachycení na Radeonu v notebooku asi 0,5 ms.</p>
+<p>Číst texturu, do které se právě kreslí, norma nedovoluje. Takové kreslení proto proběhne bez textury.</p>
+
+<h3>Streamované textury</h3>
+<p>Pracovní vlákno pro ně zatím zbytečně staví RIP-mapy. Obsah nahraje <span class="thr render">render</span> vlákno mezi snímky (výchozí nahrávač), starý předtím uvolní. Nedostatek paměti nechá místo prázdné a kreslí se náhradní textura.</p>
+<div class="box note"><span class="t">Velká textura protáhne snímek</span>
+  <p>Na Radeonu v notebooku stojí nahrání 2048² asi 2–5 ms a 4096² asi 5–15 ms; další snímek na kartu čeká (7–9 ms a 24–27 ms). Nahrávání na jiném vlákně řeší <code>Streaming-16</code>.</p>
+</div>
+
+<h3>Statistika trojúhelníků</h3>
+<p>Karta sama počítá i kousky po ořezu, což není číslo, které slibuje <code>FrameStats</code>. Když je statistika zapnutá, spustí se proto před každým kreslením compute shader, který projde trojúhelníky stejným testem jako DIB. Čísla vycházejí shodně. Vypnutá nestojí nic; zapnutá u 2000 krychlí v dávce i u terénu se 131 tisíci trojúhelníky méně než 1 ms.</p>
+
 <h3>Chyby</h3>
 <p>Target, mesh nebo textura, které nejdou vytvořit, vyhodí výjimku a nic po sobě nenechají; při změně velikosti zůstane původní target. Chyby kreslení se čtou jednou za snímek ve <code>finishFrame</code>: nepovedený snímek je prázdný (na obrazovce zůstane předchozí) a ohlásí se jen první z řady.</p>
 
@@ -64,16 +79,15 @@
 
 <h2>Co zbývá</h2>
 <ol>
-  <li>Zachycení obrazu, kreslení do textury, streamování textur, změna meshe za běhu a statistika trojúhelníků.</li>
   <li>Přímé zobrazení bez kopie přes paměť; předtím <code>Chyba-19</code>.</li>
 </ol>
 
 <h2>Meze a odchylky</h2>
-<div class="box note"><span class="t">Dnešní stav</span>
-  <p>Zachycení obrazu, kreslení do textury, <code>meshUpdate</code> a statistika trojúhelníků chybí; textura, do které se má zachytávat, ukazuje pořád svůj první obsah. Místo streamovaných textur se kreslí náhradní. Obsah streamovaných textur se převezme a zahodí, takže se nenačítá znovu. Při tažení okraje okna se targety stavějí pokaždé znovu.</p>
+<div class="box note"><span class="t">Změna velikosti okna</span>
+  <p>Při tažení okraje okna se targety stavějí pokaždé znovu.</p>
 </div>
 <div class="box note"><span class="t">Rozdíly proti DIB</span>
-  <p>Dráty a osy smějí ležet o pixel jinde (kde se dvě čáry kříží, o dva). Zmenšená textura s filtrem je hladší: DIB vybere jednu úroveň, karta mezi úrovněmi přechází. Drát má barvu počítanou v každém pixelu, na DIB celý jednu (z těžiště trojúhelníku). Jeden mesh smí mít jen tolik dat, kolik karta dovolí v jednom bufferu; norma zaručuje 128 MiB, tedy asi 8 milionů vrcholů. Bez hloubkového targetu se geometrie za zadní rovinou záběru ořízne, DIB ji nakreslí. Textura větší, než karta dovolí, je chyba při startu; DIB ji nakreslí. Karta musí umět číst ve vertex shaderu pět bufferů; norma to nezaručuje, a kde to nejde, program skončí chybou při startu.</p>
+  <p>Dráty a osy smějí ležet o pixel jinde (kde se dvě čáry kříží, o dva). Zmenšená textura s filtrem je hladší: DIB vybere jednu úroveň, karta mezi úrovněmi přechází. Vrcholy meshů jsou v přepisovatelných bufferech; na Radeonu to kreslení nezpomalilo, jinde změřené není. Drát má barvu počítanou v každém pixelu, na DIB celý jednu (z těžiště trojúhelníku). Jeden mesh smí mít jen tolik dat, kolik karta dovolí v jednom bufferu; norma zaručuje 128 MiB, tedy asi 8 milionů vrcholů. Bez hloubkového targetu se geometrie za zadní rovinou záběru ořízne, DIB ji nakreslí. Textura větší, než karta dovolí, je chyba při startu; DIB ji nakreslí. Karta musí umět číst ve vertex shaderu pět bufferů; norma to nezaručuje, a kde to nejde, program skončí chybou při startu.</p>
 </div>
 <div class="box note"><span class="t">Restart ovladače</span>
   <p>Když Windows restartují grafický ovladač, kontext zanikne. Zařízení ho samo neobnoví a bez odolného kontextu (robustness) ovladač chybu ani nemusí ohlásit.</p>
@@ -87,7 +101,7 @@
   <tr><th>Soubor</th><th>Co v něm je</th></tr>
   <tr><td><code>GLibpp/src/Engine/Render/Backend/OpenGL/DeviceGL.h</code></td><td>Zařízení; kontrakt je v <a href="kontrakt.html">Kontrakt backendu</a>.</td></tr>
   <tr><td><code>…/OpenGL/DeviceTargetGL.h</code>, <code>GLApi.h</code></td><td>Targety; funkce ovladače a koncept kontextu.</td></tr>
-  <tr><td><code>…/OpenGL/GeometryPipelineGL.h</code>, <code>MeshGL.h</code>, <code>TextureGL.h</code>, <code>ShaderSourceGL.h</code></td><td>Kreslení, meshe, textury a shadery.</td></tr>
+  <tr><td><code>…/OpenGL/GeometryPipelineGL.h</code>, <code>MeshGL.h</code>, <code>TextureGL.h</code>, <code>TriangleCounterGL.h</code>, <code>ProgramGL.h</code>, <code>ShaderSourceGL.h</code></td><td>Kreslení, meshe, textury, statistika a shadery.</td></tr>
   <tr><td><code>GLibpp/src/Platform/Win32/OpenGL/ContextWGL.h</code></td><td>Kontext na Windows.</td></tr>
 </table>
 
