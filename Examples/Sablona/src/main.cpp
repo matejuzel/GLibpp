@@ -15,7 +15,7 @@
 // hostitel v enginu. Zatim ukazuje jen osy sveta v pocatku.
 //
 // Ovladani: ESC nebo zavreni okna ukonci program.
-// Prepinace: --backend auto|dib|cuda|opengl
+// Prepinace: --backend auto|dib|cuda|opengl|d3d12
 //
 // CO KLIENT MUSEL OBEJIT (zadani pro dalsi polozky backlogu)
 //   (nic)
@@ -143,7 +143,7 @@ int main()
             if (args[i] != "--backend") throw std::runtime_error("neznamy prepinac: " + args[i] + " (znam --backend)");
             if (++i == args.size()) throw std::runtime_error("prepinac --backend potrebuje hodnotu");
             const auto parsed = Host::parseBackendRequest(args[i]);
-            if (!parsed) throw std::runtime_error("--backend: '" + args[i] + "' neni auto, dib, cuda ani opengl");
+            if (!parsed) throw std::runtime_error("--backend: '" + args[i] + "' neni auto, dib, cuda, opengl ani d3d12");
             backend = *parsed;
         }
 

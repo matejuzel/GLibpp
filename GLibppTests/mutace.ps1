@@ -1,4 +1,4 @@
-# Mutacni kontrola testu: jsou testy PRUKAZNE?
+﻿# Mutacni kontrola testu: jsou testy PRUKAZNE?
 #
 # Kazda polozka seznamu nize je jedna umyslna chyba v kodu enginu. Skript ji
 # docasne zanese do zdrojaku, postavi testy a overi, ze aspon jedna kontrola
@@ -124,6 +124,9 @@ $counterGl = "GLibpp\src\Engine\Render\Backend\OpenGL\TriangleCounterGL.h"
 $targetGl = "GLibpp\src\Engine\Render\Backend\OpenGL\RenderTargetGL.h"
 $glApi = "GLibpp\src\Engine\Render\Backend\OpenGL\GLApi.h"
 $contextWgl = "GLibpp\src\Platform\Win32\OpenGL\ContextWGL.h"
+$backendD3D12 = "GLibpp\src\Engine\Render\Backend\D3D12\BackendD3D12.h"
+$queueD3D12 = "GLibpp\src\Engine\Render\Backend\D3D12\CommandQueueD3D12.h"
+$targetD3D12 = "GLibpp\src\Engine\Render\Backend\D3D12\RenderTargetD3D12.h"
 $renderer = "GLibpp\src\Engine\Render\Renderer.h"
 $backendChoice = "GLibpp\src\Engine\Host\BackendChoice.h"
 $appConfig = "Examples\Auto\src\AppConfig.h"
@@ -1859,6 +1862,53 @@ $mutations = @(
            New = 'return { true, BackendKind::DIB, false, "pozadovano OpenGL" };' }) },
     @{ Name = "opengl: volba se neulozi do ini"; File = $appConfig; Edits = @(
         @{ Old = 'case GLibpp::Host::BackendRequest::OpenGL: return "opengl";'
+           New = '' }) },
+    @{ Name = "d3d12: hloubka se maze na nejbliz"; File = $targetD3D12; Edits = @(
+        @{ Old = 'static constexpr float kDepthFar = 1.0f;'
+           New = 'static constexpr float kDepthFar = 0.0f;' }) },
+    @{ Name = "d3d12: radky snimku bez ohledu na delku radku karty"; File = $backendD3D12; Edits = @(
+        @{ Old = 'static_cast<const uint8_t*>(mapped) + y * rowPitch'
+           New = 'static_cast<const uint8_t*>(mapped) + y * rowBytes' }) },
+    @{ Name = "d3d12: cteni snimku saha za konec pameti"; File = $backendD3D12; Edits = @(
+        @{ Old = 'rowPitch * (d.height - 1) + rowBytes'
+           New = 'rowPitch * d.height' }) },
+    @{ Name = "d3d12: textura se po precteni nevrati ke kresleni"; File = $backendD3D12; Edits = @(
+        @{ Old = 'transition(list, *color.texture.Get(), D3D12_RESOURCE_STATE_COPY_SOURCE, color.drawState());'
+           New = '' }) },
+    @{ Name = "d3d12: stary target zanikne pred dokoncenim prikazu"; File = $backendD3D12; Edits = @(
+        @{ Old = 'verifyD3D12(commands.submitAndWait(), "zmena rozmeru targetu");'
+           New = '' }) },
+    @{ Name = "d3d12: maze se i prohozena hloubka"; File = $backendD3D12; Edits = @(
+        @{ Old = 'depth && depth->isDepth()'
+           New = 'depth' }) },
+    @{ Name = "d3d12: maze se i prohozena barva"; File = $backendD3D12; Edits = @(
+        @{ Old = 'color && !color->isDepth()'
+           New = 'color' }) },
+    @{ Name = "d3d12: ztracena karta se hlasi kazdy snimek"; File = $backendD3D12; Edits = @(
+        @{ Old = 'frameFailing = true;'
+           New = '' }) },
+    @{ Name = "d3d12: neuspech predani se prehlidne"; File = $queueD3D12; Edits = @(
+        @{ Old = 'return FAILED(result) ? result : reopened;'
+           New = 'return reopened;' }) },
+    @{ Name = "d3d12: na kartu se neceka"; File = $queueD3D12; Edits = @(
+        @{ Old = 'if (SUCCEEDED(result)) result = wait();'
+           New = '' }) },
+    @{ Name = "d3d12: prilis velky target se nepozna"; File = $targetD3D12; Edits = @(
+        @{ Old = ' || descriptor.width > kMaxSide || descriptor.height > kMaxSide'
+           New = '' }) },
+    @{ Name = "d3d12: po povedenem snimku se dalsi porucha nehlasi"; File = $backendD3D12; Edits = @(
+        @{ Old = 'frameFailing = false;
+'
+           New = '
+' }) },
+    @{ Name = "d3d12: neotevreny seznam se vydava za uspech"; File = $queueD3D12; Edits = @(
+        @{ Old = 'HRESULT result = E_FAIL;'
+           New = 'HRESULT result = S_OK;' }) },
+    @{ Name = "d3d12: vyslovne Direct3D 12 pusti DIB"; File = $backendChoice; Edits = @(
+        @{ Old = 'return { true, BackendKind::D3D12, false, "pozadovano Direct3D 12" };'
+           New = 'return { true, BackendKind::DIB, false, "pozadovano Direct3D 12" };' }) },
+    @{ Name = "d3d12: volba se neulozi do ini"; File = $appConfig; Edits = @(
+        @{ Old = 'case GLibpp::Host::BackendRequest::D3D12: return "d3d12";'
            New = '' }) },
     @{ Name = "vlakno: selhani vzniku objektu se neohlasi"; File = $ownedThread; Edits = @(
         @{ Old = 'readyPromise.set_exception(std::current_exception());'

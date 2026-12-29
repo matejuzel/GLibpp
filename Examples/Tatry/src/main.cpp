@@ -736,7 +736,7 @@ int main()
         // --stats (trojuhelniky v titulku), --telemetrie [soubor.csv] (telemetrie snimku a kroku logiky),
         // --lod-debug (pohled kvality textur),
         // --bez-vsync (mereni: snimky bez vazby na obrazovku),
-        // --backend auto|dib|cuda|opengl (verifier-gui -Backend)
+        // --backend auto|dib|cuda|opengl|d3d12 (verifier-gui -Backend)
         for (int i = 1; i < argc; ++i) {
             const std::string arg = args[i];
             if (arg == "--stats") { settings.render.triangleStats = true; continue; }
@@ -759,7 +759,7 @@ int main()
             else if (arg == "--data-far") { game.dataDirFar = args[++i]; farGiven = true; }
             else if (arg == "--backend") {
                 const auto parsed = Host::parseBackendRequest(args[++i]);
-                if (!parsed) throw std::runtime_error(std::string("--backend: '") + args[i] + "' neni auto, dib, cuda ani opengl");
+                if (!parsed) throw std::runtime_error(std::string("--backend: '") + args[i] + "' neni auto, dib, cuda, opengl ani d3d12");
                 backend = *parsed;
             }
             else if (arg == "--lod-blizko") {

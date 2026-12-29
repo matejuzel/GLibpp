@@ -91,6 +91,7 @@ int main(int argc, char** argv)
     runLogTests();
     runBackendFailureTests();
     runOpenGLTests();
+    runD3D12Tests();
     runContractTests();
 
     std::printf("\n%d kontrol, %d selhalo\n", g_checks, g_failed);

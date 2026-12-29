@@ -7,6 +7,12 @@
     <Filter Include="Zdrojové soubory\Platform\Win32\Input">
       <UniqueIdentifier>{6b1f0c51-3a44-4a0e-9d0b-6b5a1f1e0a02}</UniqueIdentifier>
     </Filter>
+    <Filter Include="Zdrojové soubory\Platform\Win32\D3D12">
+      <UniqueIdentifier>{c4fc6d88-6516-4612-a0f0-08f5b537fb14}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Zdrojové soubory\Engine\Render\Backend\D3D12">
+      <UniqueIdentifier>{c12a1255-391c-4069-9aa5-4a1af2b7b2e0}</UniqueIdentifier>
+    </Filter>
     <Filter Include="Zdrojové soubory\Platform\Win32\OpenGL">
       <UniqueIdentifier>{75e83c85-0b1e-4b3c-a773-07b76c585ee4}</UniqueIdentifier>
     </Filter>
@@ -139,6 +145,24 @@
     </ClInclude>
     <ClInclude Include="src\Platform\Win32\Window\WindowWin32.h">
       <Filter>Zdrojové soubory\Platform\Win32\Window</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Engine\Render\Backend\D3D12\D3D12Api.h">
+      <Filter>Zdrojové soubory\Engine\Render\Backend\D3D12</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Engine\Render\Backend\D3D12\CommandQueueD3D12.h">
+      <Filter>Zdrojové soubory\Engine\Render\Backend\D3D12</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Engine\Render\Backend\D3D12\RenderTargetD3D12.h">
+      <Filter>Zdrojové soubory\Engine\Render\Backend\D3D12</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Engine\Render\Backend\D3D12\BackendD3D12.h">
+      <Filter>Zdrojové soubory\Engine\Render\Backend\D3D12</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Engine\Render\Backend\D3D12\GuardedBackendD3D12.h">
+      <Filter>Zdrojové soubory\Engine\Render\Backend\D3D12</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Platform\Win32\D3D12\ContextD3D12.h">
+      <Filter>Zdrojové soubory\Platform\Win32\D3D12</Filter>
     </ClInclude>
     <ClInclude Include="src\Engine\Render\Backend\OpenGL\BackendGL.h">
       <Filter>Zdrojové soubory\Engine\Render\Backend\OpenGL</Filter>

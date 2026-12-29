@@ -67,6 +67,7 @@ namespace GLibppTests {
     void runLogTests();
     void runBackendFailureTests();
     void runOpenGLTests();
+    void runD3D12Tests();
     void runContractTests();
     void runCarTests();
 

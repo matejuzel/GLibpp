@@ -53,7 +53,8 @@ namespace GLibpp::Render {
      *    obycejna hodnota DrawingState.
      *
      * Jmena pro hostitele: GuardedBackendDIB, GuardedBackendCUDA,
-     * GuardedBackendGL<Context> - kazde je GuardedBackend nad svou kreslici tridou.
+     * GuardedBackendGL<Context>, GuardedBackendD3D12<Context> - kazde je
+     * GuardedBackend nad svou kreslici tridou.
      *
      * Vlakna: backend vytvori, pouziva a znici render vlakno (Renderer);
      * zadna metoda neni bezpecna pro volani z jineho vlakna. Nahravac
@@ -185,7 +186,7 @@ namespace GLibpp::Render {
 
         // Objekt targetu (popis, rozmer) pro handle tohoto backendu. Odkaz
         // plati do pristi zmeny rozmeru nebo odebrani targetu (targetResize
-        // muze objekt prestavet nebo premistit jeho pamet). Neplatny handle: oba backendy vyhodi
+        // muze objekt prestavet nebo premistit jeho pamet). Neplatny handle: kazdy backend vyhodi
         // std::runtime_error - volajici v enginu (FramePipeline::resize,
         // zachyceni v DrawListSubmit) proto pouzivaji jen handly, ktere si
         // predem overily (targetIsValid) nebo samy vytvorily.
@@ -259,8 +260,8 @@ namespace GLibpp::Render {
         // Uzavre snimek nakresleny do barevneho targetu a vrati obraz, ktery se
         // ma ted ukazat (posle ho prezenter, FramePresenter). Vola se jednou za
         // snimek, po poslednim kresleni.
-        //  - DIB vrati prave nakresleny snimek, CUDA predchozi (soubeh CPU a
-        //    GPU, Present-1) - prvni snimek je tedy prazdny.
+        //  - CUDA vrati predchozi snimek (soubeh CPU a GPU, Present-1), prvni je
+        //    tedy prazdny; ostatni vrati prave nakresleny.
         //  - Obraz plati do dalsiho volani backendu, pak ho muze prepsat.
         //  - Neplatny handle, hloubka, textura nebo rozbity backend: prazdny.
         [[nodiscard]] PresentImage finishFrame(TargetHandle targetHandle) noexcept

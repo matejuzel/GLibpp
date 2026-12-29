@@ -7,6 +7,7 @@
 
 #include "HostPlatform.h"
 
+#include "ContextD3D12.h"
 #include "ContextWGL.h"
 #include "ControllerDirectInput.h"
 #include "ExecutableDirWin32.h"
@@ -45,9 +46,11 @@ namespace GLibpp::Host {
         using Sleeper = Platform::SleeperWin32;
         using Controller = Platform::ControllerReaderDirectInput;
 
-        // kontext pro backend OpenGL (Render::GLContext); hostitel ho nepotrebuje,
-        // bere si ho odtud HostBackends.h
+        // spojeni s kartou pro backendy OpenGL (Render::GLContext) a Direct3D 12
+        // (Render::D3D12Context); hostitel je nepotrebuje, bere si je odtud
+        // HostBackends.h
         using GLContext = Platform::ContextWGL;
+        using D3D12Context = Platform::ContextD3D12;
 
         // Udalost Windows: jedno vlakno ji nastavi, vlakno okna na ni ceka
         // zaroven se zpravami (pumpUntil).

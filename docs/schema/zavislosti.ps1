@@ -3,7 +3,8 @@
 #   1) nikde neni kruh (ani pres vic casti),
 #   2) backendy na sobe navzajem nezavisi (sdileny kod patri do Backend/Common),
 #   3) z hostitele zna platformu jen HostPlatformWin32.h (backlog Engine-23),
-#   4) hlavicky Windows vklada z enginu jen HostPlatformWin32.h (backlog Engine-24),
+#   4) hlavicky Windows vklada z enginu jen HostPlatformWin32.h (backlog Engine-24)
+#      a D3D12Api.h - Direct3D jinde nez na Windows neni (backlog Funkce-5),
 #   5) matice zavislosti ve schematu (docs\schema\aplikace.html) odpovida kodu.
 # Dopredne deklarace nevidi - jen radky #include.
 # Nic nepreklada, trva sekundy; vidi i kod pro CUDA.
@@ -125,7 +126,7 @@ foreach ($item in @($edges['Host>Platform'])) {
 
 # 4) Windows v enginu a matematice jen v platforme hostitele; tyka se i knihoven pro linker
 foreach ($f in $files) {
-    if ($partOf[$f.Name] -eq 'Platform' -or $f.Name -eq 'HostPlatformWin32.h') { continue }
+    if ($partOf[$f.Name] -eq 'Platform' -or $f.Name -in 'HostPlatformWin32.h', 'D3D12Api.h') { continue }
     $hits = [regex]::Matches([System.IO.File]::ReadAllText($f.FullName),
         '(?mi)^[ \t]*#[ \t]*(include[ \t]*<(win[a-z0-9_]*|dwmapi|timeapi|mmsystem|dinput|xinput|gdiplus|d3d\w*|dxgi\w*|objbase|combaseapi|synchapi|processthreadsapi|handleapi|fileapi|consoleapi|conio|direct|process|io|gl/[^>]*)\.?h?>|pragma[ \t]+comment[ \t]*\([ \t]*lib)')
     foreach ($m in $hits) {

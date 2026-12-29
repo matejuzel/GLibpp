@@ -8,7 +8,7 @@
 // klonu tedy funguje bez zásahu a uživatel hned vidí, co lze nastavit. Smazání
 // souboru = obnovení defaultů.
 //
-// Render backend ([render] backend = auto | dib | cuda | opengl) vybírá jen to, KTERÝ
+// Render backend ([render] backend = auto | dib | cuda | opengl | d3d12) vybírá jen to, KTERÝ
 // z přeložených backendů poběží - volba proběhne jednou při startu
 // (Host::runWithBackend), pod ní zůstává všechno šablonové (žádný vtable).
 //
@@ -33,7 +33,7 @@
 struct AppConfig {
 
     // ---- [render] ----
-    // auto | dib | cuda | opengl - ktery prelozeny backend pobezi (Host::runWithBackend);
+    // auto | dib | cuda | opengl | d3d12 - ktery prelozeny backend pobezi (Host::runWithBackend);
     // prikazova radka --backend ho pro jedno spusteni prebije (applyArguments)
     GLibpp::Host::BackendRequest backend = GLibpp::Host::BackendRequest::Auto;
     // Neplatna hodnota backend z ini (prazdne = zadna). Vyjimka z pravidla,
@@ -140,7 +140,7 @@ struct AppConfig {
         return cfg;
     }
 
-    // Prikazova radka (bez jmena programu): --backend auto|dib|cuda|opengl nebo
+    // Prikazova radka (bez jmena programu): --backend auto|dib|cuda|opengl|d3d12 nebo
     // --backend=... prebije [render] backend pro toto spusteni (i neplatnou
     // hodnotu z ini). Neznamy argument, chybejici nebo neplatna hodnota =
     // std::runtime_error - aplikace se nespusti s necim, co nikdo nechtel.
@@ -151,14 +151,14 @@ struct AppConfig {
             const std::string& arg = args[i];
             std::string value;
             if (arg == "--backend") {
-                if (i + 1 >= args.size()) throw std::runtime_error("--backend bez hodnoty (auto | dib | cuda | opengl)");
+                if (i + 1 >= args.size()) throw std::runtime_error("--backend bez hodnoty (auto | dib | cuda | opengl | d3d12)");
                 value = args[++i];
             }
             else if (arg.rfind("--backend=", 0) == 0) value = arg.substr(10);
-            else throw std::runtime_error("neznamy argument prikazove radky: '" + arg + "' (zna jen --backend auto|dib|cuda|opengl)");
+            else throw std::runtime_error("neznamy argument prikazove radky: '" + arg + "' (zna jen --backend auto|dib|cuda|opengl|d3d12)");
 
             const auto request = GLibpp::Host::parseBackendRequest(value);
-            if (!request) throw std::runtime_error("--backend '" + value + "' neni auto, dib, cuda ani opengl");
+            if (!request) throw std::runtime_error("--backend '" + value + "' neni auto, dib, cuda, opengl ani d3d12");
             backend = *request;
             backendInvalid.clear();
         }
@@ -169,7 +169,7 @@ struct AppConfig {
     void requireValidBackend() const
     {
         if (!backendInvalid.empty())
-            throw std::runtime_error("glibpp.ini: [render] backend = '" + backendInvalid + "' neni auto, dib, cuda ani opengl");
+            throw std::runtime_error("glibpp.ini: [render] backend = '" + backendInvalid + "' neni auto, dib, cuda, opengl ani d3d12");
     }
 
     // Zapíše aktuální hodnoty i s komentáři (path v UTF-8). Vrací false při chybě I/O
@@ -184,8 +184,9 @@ struct AppConfig {
             << "#\n"
             << "\n"
             << "[render]\n"
-            << "# backend: auto (nejlepsi dostupny, titulek pak ukaze 'auto') | dib | cuda | opengl\n"
+            << "# backend: auto (nejlepsi dostupny, titulek pak ukaze 'auto') | dib | cuda | opengl | d3d12\n"
             << "# opengl kresli grafickou kartou (OpenGL 4.6); auto ho zatim nevybira.\n"
+            << "# d3d12 (Direct3D 12) je rozpracovany: zatim jen pozadi.\n"
             << "# cuda jen v binarce prelozene s CUDA Toolkitem; vyslovna volba, ktera\n"
             << "# nejde spustit, skonci chybou. Prebije ji prepinac --backend.\n"
             << "backend = " << backendText(backend) << "\n"
@@ -452,6 +453,7 @@ private:
         case GLibpp::Host::BackendRequest::DIB:  return "dib";
         case GLibpp::Host::BackendRequest::CUDA: return "cuda";
         case GLibpp::Host::BackendRequest::OpenGL: return "opengl";
+        case GLibpp::Host::BackendRequest::D3D12: return "d3d12";
         default:                                 return "auto";
         }
     }

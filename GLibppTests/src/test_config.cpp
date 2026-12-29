@@ -426,7 +426,7 @@ namespace GLibppTests {
             check(none.backend == Request::Auto, "backend: bez argumentu se nic nemeni");
 
             // zapis a zpetne nacteni (vychozi soubor ma radek backend)
-            for (const Request request : { Request::CUDA, Request::OpenGL }) {
+            for (const Request request : { Request::CUDA, Request::OpenGL, Request::D3D12 }) {
                 AppConfig saved;
                 saved.backend = request;
                 const std::string path = "work_test_backend.ini";
@@ -437,7 +437,7 @@ namespace GLibppTests {
                 in.close();
                 std::remove(path.c_str());
                 check(wrote && loaded.backend == request,
-                    std::string("backend: zapsany config se nacte zpet se stejnym backendem ") + (request == Request::CUDA ? "cuda" : "opengl"));
+                    std::string("backend: zapsany config se nacte zpet se stejnym backendem ") + (request == Request::CUDA ? "cuda" : request == Request::OpenGL ? "opengl" : "d3d12"));
             }
         }
 

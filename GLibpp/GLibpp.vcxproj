@@ -168,6 +168,12 @@
     <ClInclude Include="src\Platform\Win32\Input\KeymapWin32.h" />
     <ClInclude Include="src\Platform\Win32\Window\WindowWin32.h" />
     <ClInclude Include="src\Platform\Win32\Window\PresenterGDI.h" />
+    <ClInclude Include="src\Engine\Render\Backend\D3D12\D3D12Api.h" />
+    <ClInclude Include="src\Engine\Render\Backend\D3D12\RenderTargetD3D12.h" />
+    <ClInclude Include="src\Engine\Render\Backend\D3D12\CommandQueueD3D12.h" />
+    <ClInclude Include="src\Engine\Render\Backend\D3D12\BackendD3D12.h" />
+    <ClInclude Include="src\Engine\Render\Backend\D3D12\GuardedBackendD3D12.h" />
+    <ClInclude Include="src\Platform\Win32\D3D12\ContextD3D12.h" />
     <ClInclude Include="src\Engine\Render\Backend\OpenGL\BackendGL.h" />
     <ClInclude Include="src\Engine\Render\Backend\OpenGL\GuardedBackendGL.h" />
     <ClInclude Include="src\Engine\Render\Backend\OpenGL\RenderTargetGL.h" />

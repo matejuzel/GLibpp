@@ -1,0 +1,352 @@
+﻿// Backend Direct3D 12 (backlog Funkce-5, etapa 1): pripojeni ke karte, targety,
+// clear, vydani snimku, ztrata karty a volba pri startu.
+//
+// Kresli WARP - kreslic Direct3D na procesoru, ktery je soucasti Windows - takze
+// testy bezi stejne i na stroji bez karty (CI). Totez pozadi se nakonec porovna
+// na skutecne karte; kde neni, ta cast se PRESKOCI a vypise to.
+
+#include <atomic>
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <stdexcept>
+#include <string>
+#include <thread>
+#include <utility>
+#include <vector>
+
+#include "ContextD3D12.h"
+#include "FramePipeline.h"
+#include "GuardedBackendD3D12.h"
+#include "GuardedBackendDIB.h"
+#include "HostBackends.h"
+#include "Log.h"
+#include "ResourceManager.h"
+#include "TestRunner.h"
+
+using namespace GLibpp;
+using GLibppTests::check;
+using GLibppTests::section;
+using Render::PresentImage;
+using Render::RenderTargetDescriptor;
+
+namespace D3D12Test {
+
+    // Totez spojeni jako v enginu, jen se k nemu test dostane.
+    template <typename Context>
+    struct Watched : Context {
+        static inline Watched* last = nullptr;
+        Watched() { last = this; }
+    };
+    using Warp = Watched<Platform::ContextD3D12Warp>;
+    using GuardedBackendWarp = Render::GuardedBackendD3D12<Warp>;
+
+    template <typename F>
+    std::string thrown(F&& f)
+    {
+        try { f(); }
+        catch (const std::runtime_error& e) { return e.what(); }
+        return {};
+    }
+    bool contains(const std::string& text, const char* part) { return text.find(part) != std::string::npos; }
+
+    // co zatim prislo do logu; kolikrat je v tom text
+    int logged(const char* part)
+    {
+        int count = 0;
+        Core::LogRecord record;
+        while (Core::Log::buffer().pop(record)) if (std::strstr(record.text, part)) ++count;
+        return count;
+    }
+
+    bool allPixels(const PresentImage& image, uint32_t width, uint32_t height, uint32_t value)
+    {
+        if (image.empty() || image.width != width || image.height != height) return false;
+        for (size_t i = 0; i < size_t(width) * height; ++i) if (image.pixels[i] != value) return false;
+        return true;
+    }
+
+    // hra, ktera ma jen pozadi
+    struct BackgroundState {
+        friend BackgroundState Slerp(const BackgroundState& a, const BackgroundState&, float) { return a; }
+    };
+    struct BackgroundGame {
+        using State = BackgroundState;
+        size_t drawListCapacity() const { return 8; }
+        void buildDrawList(Render::DrawList& out, const BackgroundState&, const Render::FrameInfo& frame) const
+        {
+            out.setFramebuffer(frame.framebuffer);
+            out.setDepthbuffer(frame.depthbuffer);
+            out.setViewport(frame.viewport);
+            out.clear(Core::Color(40, 90, 200));
+        }
+    };
+
+    template <typename Backend>
+    std::vector<uint32_t> frameOf()
+    {
+        Backend backend;
+        Assets::ResourceManager resources;
+        BackgroundGame game;
+        Render::LogicSnapshotBuffer<BackgroundState> states;
+        Render::FramePipeline<Backend, BackgroundGame> pipeline(backend, resources, game, states, 60.0, 64, 48);
+        pipeline.uploadResources();
+        if (!pipeline.resize(50, 40)) return {};
+        pipeline.step(0.0);
+        const PresentImage image = backend.finishFrame(pipeline.frameInfo().framebuffer);
+        if (image.empty()) return {};
+        return std::vector<uint32_t>(image.pixels, image.pixels + size_t(image.width) * image.height);
+    }
+
+    // obsah hloubky: backend ho sam necte, test si ho zkopiruje vlastni frontou
+    std::vector<float> readDepth(const Render::RenderTargetD3D12& target)
+    {
+        ID3D12Device& device = Warp::last->device();
+        const D3D12_RESOURCE_DESC desc = target.texture->GetDesc();
+        D3D12_PLACED_SUBRESOURCE_FOOTPRINT layout{};
+        UINT64 bytes = 0;
+        device.GetCopyableFootprints(&desc, 0, 1, 0, &layout, nullptr, nullptr, &bytes);
+        const D3D12_HEAP_PROPERTIES heap{ .Type = D3D12_HEAP_TYPE_READBACK };
+        const D3D12_RESOURCE_DESC bufferDesc{ .Dimension = D3D12_RESOURCE_DIMENSION_BUFFER, .Width = bytes, .Height = 1, .DepthOrArraySize = 1,
+            .MipLevels = 1, .SampleDesc = { 1, 0 }, .Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR };
+        Render::ComPtr<ID3D12Resource> buffer;
+        if (FAILED(device.CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &bufferDesc, D3D12_RESOURCE_STATE_COPY_DEST, nullptr, IID_PPV_ARGS(&buffer)))) return {};
+
+        Render::CommandQueueD3D12 commands(device);
+        D3D12_RESOURCE_BARRIER barrier{ .Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION };
+        barrier.Transition = { target.texture.Get(), D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES, target.drawState(), D3D12_RESOURCE_STATE_COPY_SOURCE };
+        commands.list()->ResourceBarrier(1, &barrier);
+        const D3D12_TEXTURE_COPY_LOCATION from{ .pResource = target.texture.Get(), .Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX };
+        D3D12_TEXTURE_COPY_LOCATION to{ .pResource = buffer.Get(), .Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT };
+        to.PlacedFootprint = layout;
+        commands.list()->CopyTextureRegion(&to, 0, 0, 0, &from, nullptr);
+        std::swap(barrier.Transition.StateBefore, barrier.Transition.StateAfter);
+        commands.list()->ResourceBarrier(1, &barrier);
+        void* mapped = nullptr;
+        if (FAILED(commands.submitAndWait()) || FAILED(buffer->Map(0, nullptr, &mapped))) return {};
+
+        std::vector<float> depth(size_t(desc.Width) * desc.Height);
+        for (uint32_t y = 0; y < desc.Height; ++y)
+            std::memcpy(depth.data() + size_t(y) * desc.Width, static_cast<const uint8_t*>(mapped) + size_t(y) * layout.Footprint.RowPitch, size_t(desc.Width) * sizeof(float));
+        buffer->Unmap(0, nullptr);
+        return depth;
+    }
+
+    // Ladici vrstva Direct3D 12 (volitelna soucast Windows) hlida pravidla, ktera
+    // karta mlcky preskoci: stavy textur, zivot zdroju. Zapina se pred prvnim zarizenim.
+    bool debugLayer = false;
+
+    bool enableDebugLayer()
+    {
+        Render::ComPtr<ID3D12Debug> debug;
+        if (FAILED(D3D12GetDebugInterface(IID_PPV_ARGS(&debug)))) return false;
+        debug->EnableDebugLayer();
+        return true;
+    }
+
+    // Ladici vrstva nesmi zarizeni posledniho backendu nic vytknout. Bez ni se
+    // kontrola preskoci (runD3D12Tests to vypise).
+    void checkDebugLayer(const char* what)
+    {
+        if (!debugLayer) return;
+        Render::ComPtr<ID3D12InfoQueue> messages;
+        std::string complaint = "zadna fronta hlaseni";
+        if (SUCCEEDED(Warp::last->device().QueryInterface(IID_PPV_ARGS(&messages)))) {
+            complaint.clear();
+            for (UINT64 i = 0; complaint.empty() && i < messages->GetNumStoredMessages(); ++i) {
+                SIZE_T size = 0;
+                messages->GetMessage(i, nullptr, &size);
+                std::vector<uint64_t> memory(size / sizeof(uint64_t) + 1);
+                auto* const message = reinterpret_cast<D3D12_MESSAGE*>(memory.data());
+                if (SUCCEEDED(messages->GetMessage(i, message, &size)) && message->Severity <= D3D12_MESSAGE_SEVERITY_ERROR) complaint = message->pDescription;
+            }
+        }
+        check(complaint.empty(), std::string("d3d12 ladici vrstva nic nevytkla: ") + what + (complaint.empty() ? "" : " - ") + complaint);
+    }
+
+    void testClear()
+    {
+        GuardedBackendWarp backend;
+        // sirka, ktera karte nevyjde na delku radku: obraz se nesmi zkosit
+        const auto color = backend.targetCreate(RenderTargetDescriptor::FramebufferRGBA32bit(37, 21));
+        const auto depth = backend.targetCreate(RenderTargetDescriptor::Depthbuffer32F(37, 21));
+        const auto texture = backend.targetCreate(RenderTargetDescriptor::Texture(5, 7));
+
+        auto drawingState = backend.createDrawingState();
+        drawingState.framebufferHandle = color;
+        drawingState.depthbufferHandle = depth;
+        drawingState.setViewport({ 3, 3, 4, 4 });   // clear maze cely target, ne viewport
+
+        bool exact = true;
+        for (int v = 0; v < 256; ++v) {
+            drawingState.clearColor = Core::Color(uint8_t(v), uint8_t(255 - v), uint8_t(v * 7), uint8_t(v * 3));
+            backend.clear(drawingState);
+            exact = exact && allPixels(backend.finishFrame(color), 37, 21, drawingState.clearColor.toRGBA());
+        }
+        check(exact, "d3d12 clear a vydani snimku: vsech 256 hodnot kazde slozky presne, cely target bez ohledu na viewport");
+
+        const std::vector<float> values = readDepth(backend.targetGet(depth));
+        bool farthest = values.size() == 37 * 21;
+        for (const float z : values) farthest = farthest && z == 1.0f;
+        check(farthest, "d3d12 clear: hloubka je vsude nejdal");
+
+        const uint32_t painted = drawingState.clearColor.toRGBA();
+        drawingState.clearColor = Core::Color(1, 2, 3);
+        backend.clear(backend.createDrawingState());
+        drawingState.framebufferHandle = depth;   // hloubka misto barvy a naopak
+        drawingState.depthbufferHandle = color;
+        backend.clear(drawingState);
+        check(allPixels(backend.finishFrame(color), 37, 21, painted), "d3d12 clear: bez targetu nebo s prohozenymi nic a zadna chyba");
+        check(backend.finishFrame(depth).empty() && backend.finishFrame(texture).empty()
+            && backend.finishFrame(GuardedBackendWarp::TARGET_INVALID).empty(),
+            "d3d12 vydani snimku: hloubka, textura ani neplatny handle obraz nedaji");
+        checkDebugLayer("clear a vydani snimku");
+    }
+
+    void testResize()
+    {
+        GuardedBackendWarp backend;
+        const auto color = backend.targetCreate(RenderTargetDescriptor::FramebufferRGBA32bit(16, 8));
+        auto drawingState = backend.createDrawingState();
+        drawingState.framebufferHandle = color;
+        drawingState.clearColor = Core::Color(10, 20, 30);
+
+        check(backend.targetResize(color, 40, 30) == color && backend.targetIsValid(color), "d3d12 zmena rozmeru: handle zustava");
+        backend.clear(drawingState);
+        // zapsane, ale nepredane mazani kresli do targetu, ktery vzapeti zanikne
+        backend.targetResize(color, 41, 30);
+        backend.targetResize(color, 40, 30);
+        backend.clear(drawingState);
+        check(allPixels(backend.finishFrame(color), 40, 30, drawingState.clearColor.toRGBA()), "d3d12 zmena rozmeru: kresli se v novem");
+
+        // vic, nez Direct3D 12 dovoli (16384 na stranu)
+        check(backend.targetResize(color, 1u << 30, 4) == GuardedBackendWarp::TARGET_INVALID
+            && backend.targetResize(color, 0, 4) == GuardedBackendWarp::TARGET_INVALID
+            && allPixels(backend.finishFrame(color), 40, 30, drawingState.clearColor.toRGBA()),
+            "d3d12 zmena rozmeru: nemozny rozmer selze a target i s obsahem zustane");
+        const std::string zero = thrown([&] { (void)backend.targetCreate(RenderTargetDescriptor::Texture(0, 4)); });
+        const std::string huge = thrown([&] { (void)backend.targetCreate(RenderTargetDescriptor::Depthbuffer32F(20000, 4)); });
+        check(contains(zero, "0 x 4") && contains(huge, "20000 x 4"), "d3d12 vznik targetu: nemozny rozmer vyhodi vyjimku, ve ktere je");
+        check(!thrown([&] { (void)backend.targetGet(GuardedBackendWarp::TARGET_INVALID); }).empty(), "d3d12 targetGet: neplatny handle vyhodi vyjimku");
+        checkDebugLayer("zmena rozmeru");
+    }
+
+    // Prikazy neprojdou, karta ale zije: neuspech se ohlasi a dalsi uz jdou.
+    void testQueueRecovers()
+    {
+        const Platform::ContextD3D12Warp context;
+        Render::CommandQueueD3D12 commands(context.device());
+        commands.list()->Close();   // seznam nejde zavrit podruhe
+        check(FAILED(commands.submitAndWait()), "d3d12 fronta: prikazy, ktere neprosly, jsou neuspech");
+        check(commands.list() && SUCCEEDED(commands.submitAndWait()), "d3d12 fronta: po neuspechu se zapisuje a predava dal");
+    }
+
+    // Snimek nejde precist, karta ale zije (misto pameti pro cteni dostane
+    // takovou, do ktere procesor nevidi).
+    void testFailedFrame()
+    {
+        GuardedBackendWarp backend;
+        const auto color = backend.targetCreate(RenderTargetDescriptor::FramebufferRGBA32bit(16, 8));
+        auto drawingState = backend.createDrawingState();
+        drawingState.framebufferHandle = color;
+        drawingState.clearColor = Core::Color(10, 20, 30);
+        backend.clear(drawingState);
+
+        auto& target = backend.targetGet(color);
+        const D3D12_HEAP_PROPERTIES heap{ .Type = D3D12_HEAP_TYPE_DEFAULT };
+        const D3D12_RESOURCE_DESC desc = target.download->GetDesc();
+        Render::ComPtr<ID3D12Resource> unreadable;
+        (void)Warp::last->device().CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc, D3D12_RESOURCE_STATE_COMMON, nullptr, IID_PPV_ARGS(&unreadable));
+        logged("");
+        for (int streak = 0; streak < 2; ++streak) {
+            target.download.Swap(unreadable);
+            bool empty = true;
+            for (int i = 0; i < 3; ++i) empty = empty && backend.finishFrame(color).empty();
+            check(empty && logged("snimek selhal") == 1, "d3d12 snimek, ktery nejde precist, je prazdny a ohlasi se jen prvni z rady");
+            target.download.Swap(unreadable);
+            check(allPixels(backend.finishFrame(color), 16, 8, drawingState.clearColor.toRGBA()), "d3d12 po nepovedenych snimcich jde dalsi zase precist");
+        }
+    }
+
+    // Karta za behu zmizi (restart ovladace): snimky zustanou prazdne, ohlasi se
+    // to jednou a nic nespadne. Novy backend si pak kartu otevre znovu.
+    void testDeviceLost()
+    {
+        {
+            GuardedBackendWarp backend;
+            const auto color = backend.targetCreate(RenderTargetDescriptor::FramebufferRGBA32bit(16, 8));
+            auto drawingState = backend.createDrawingState();
+            drawingState.framebufferHandle = color;
+            backend.clear(drawingState);
+            const bool before = !backend.finishFrame(color).empty();
+
+            Render::ComPtr<ID3D12Device5> removable;
+            if (FAILED(Warp::last->device().QueryInterface(IID_PPV_ARGS(&removable)))) {
+                std::printf("PRESKOCENO: tyto Windows neumi ztratu karty vyvolat (ID3D12Device5)\n");
+                return;
+            }
+            removable->RemoveDevice();
+            logged("");
+            bool empty = true;
+            for (int i = 0; i < 3; ++i) {
+                backend.clear(drawingState);
+                empty = empty && backend.finishFrame(color).empty();
+            }
+            check(before && empty, "d3d12 ztracena karta: snimek je prazdny, bezi se dal");
+            check(logged("snimek selhal") == 1, "d3d12 ztracena karta: ohlasi se jen poprve");
+            check(backend.targetResize(color, 20, 20) == GuardedBackendWarp::TARGET_INVALID && backend.targetIsValid(color),
+                "d3d12 ztracena karta: zmena rozmeru selze bez vyjimky a target zustane");
+            logged("");
+        }
+        check(frameOf<GuardedBackendWarp>().size() == 50 * 40, "d3d12 po ztracene karte novy backend zase kresli");
+    }
+
+    void testThreadsAndPipeline()
+    {
+        const std::vector<uint32_t> expected = frameOf<Render::GuardedBackendDIB>();
+        check(expected.size() == 50 * 40 && frameOf<GuardedBackendWarp>() == expected, "d3d12 krok snimku s pozadim da stejny obraz jako DIB");
+
+        // dva backendy kresli soucasne, kazdy na svem vlakne (zarizeni maji spolecne)
+        std::atomic<int> good{ 0 };
+        const auto work = [&] {
+            try { for (int i = 0; i < 20; ++i) if (frameOf<Render::GuardedBackendD3D12<Platform::ContextD3D12Warp>>() == expected) ++good; }
+            catch (...) {}
+        };
+        std::thread other(work);
+        work();
+        other.join();
+        check(good == 40, "d3d12 dva backendy na dvou vlaknech soucasne: vsechny snimky spravne");
+
+        const std::string missing = thrown([] { Platform::ContextD3D12 probe; });
+        if (!missing.empty()) std::printf("PRESKOCENO: %s\n", missing.c_str());
+        else check(frameOf<Render::GuardedBackendD3D12<Platform::ContextD3D12>>() == expected, "d3d12 na skutecne karte: stejny obraz jako DIB");
+    }
+
+    void testChoice()
+    {
+        using namespace GLibpp::Host;
+        check(parseBackendRequest("D3D12") == BackendRequest::D3D12, "backend: d3d12 se precte bez ohledu na velikost pismen");
+        const BackendChoice choice = chooseBackend(BackendRequest::D3D12, BackendAvailability{});
+        check(choice.ok && choice.backend == BackendKind::D3D12 && !choice.automatic && !choice.reason.empty(),
+            "backend: vyslovne Direct3D 12 se vybere (jestli na stroji jde, rekne az vznik backendu)");
+        check(std::string(backendName(BackendKind::D3D12)) == GuardedBackendWarp::kBackendName, "backend: jmeno D3D12 souhlasi s backendem");
+    }
+}
+
+void GLibppTests::runD3D12Tests()
+{
+    section("Direct3D 12");
+    D3D12Test::debugLayer = D3D12Test::enableDebugLayer();
+    if (!D3D12Test::debugLayer) std::printf("PRESKOCENO: ladici vrstva Direct3D 12 neni nainstalovana, jeji kontroly se nekonaji\n");
+    const std::string failed = D3D12Test::thrown([] {
+        D3D12Test::testClear();
+        D3D12Test::testResize();
+        D3D12Test::testQueueRecovers();
+        D3D12Test::testFailedFrame();
+        D3D12Test::testDeviceLost();
+        D3D12Test::testThreadsAndPipeline();
+    });
+    check(failed.empty(), "d3d12: backend nic nevyhodi" + (failed.empty() ? failed : ": " + failed));
+    D3D12Test::logged("");
+    D3D12Test::testChoice();
+}

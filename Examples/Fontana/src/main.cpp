@@ -5,7 +5,7 @@
 // dostane jen to, co je videt (backlog Engine-19).
 //
 // Ovladani: sipka nahoru / dolu = vic / min kostek, ESC nebo zavreni okna konec.
-// Prepinace: --backend auto|dib|cuda|opengl, --rate <kostek za sekundu>
+// Prepinace: --backend auto|dib|cuda|opengl|d3d12, --rate <kostek za sekundu>
 //
 // CO KLIENT MUSEL OBEJIT (zadani pro dalsi polozky backlogu)
 //   (nic)
@@ -233,7 +233,7 @@ int main()
                 continue;
             }
             const auto parsed = Host::parseBackendRequest(args[i]);
-            if (!parsed) throw std::runtime_error("--backend: '" + args[i] + "' neni auto, dib, cuda ani opengl");
+            if (!parsed) throw std::runtime_error("--backend: '" + args[i] + "' neni auto, dib, cuda, opengl ani d3d12");
             backend = *parsed;
         }
 
