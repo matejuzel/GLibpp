@@ -34,7 +34,7 @@ namespace GLibpp::Assets {
 
         static constexpr const char* kName = "jen matice";
         static constexpr const GlslFile* kGlsl = &Glsl::VertexProgram_glsl;
-        static constexpr const DxilShader* kHlsl = &Hlsl::VertexProgram_hlsl;
+        static constexpr const DxilVertexProgram* kHlsl = &Hlsl::VertexProgram_hlsl;
     };
 
 }

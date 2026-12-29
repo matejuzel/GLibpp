@@ -4,8 +4,10 @@
 #include "Axis.vs.hlsl.h"
 #include "Contract.h"
 #include "D3D12Api.h"
+#include "DepthGray.ps.hlsl.h"
 #include "DrawConstants.h"
 #include "DrawingState.h"
+#include "Fullscreen.vs.hlsl.h"
 #include "Log.h"
 #include "Mesh.ps.hlsl.h"
 #include "MeshD3D12.h"
@@ -13,6 +15,7 @@
 #include "Mtx4.h"
 #include "RenderTargetD3D12.h"
 #include "ResourceViewsD3D12.h"
+#include "TriangleCounterD3D12.h"
 #include "UploadMemoryD3D12.h"
 #include "VertexProgram.h"
 #include "VertexTransform.h"
@@ -54,9 +57,10 @@ namespace GLibpp::Render {
             ComPtr<ID3D12PipelineState> filled, filledNoDepth, wired;
         };
 
-        ComPtr<ID3D12RootSignature> meshRoot, axisRoot;   // co shadery ctou a odkud
+        ComPtr<ID3D12RootSignature> meshRoot, axisRoot, fullscreenRoot;   // co shadery ctou a odkud
         std::vector<MeshPipelines> meshPipelines;         // jedna na vertex shader; je jich par, hleda se prochazenim
         ComPtr<ID3D12PipelineState> axisPipeline;
+        ComPtr<ID3D12PipelineState> depthGrayPipeline;
         bool missingShaderReported = false;   // hlasi se jednou
         bool noMemoryReported = false;
 
@@ -68,11 +72,13 @@ namespace GLibpp::Render {
         GeometryPipelineD3D12(ID3D12Device& device, UploadMemoryD3D12& memory, const ResourceViewsD3D12& views)
             : device(device), memory(memory), views(views)
         {
-            meshRoot = rootSignature(Assets::Hlsl::VertexProgram_hlsl);
+            meshRoot = rootSignature(Assets::Hlsl::VertexProgram_hlsl.draw);
             axisRoot = rootSignature(Assets::Hlsl::Axis_vs_hlsl);
             prepare(Assets::kVertexProgram<Assets::VertexTransform>);
             axisPipeline = pipeline("osy", *axisRoot.Get(), Assets::Hlsl::Axis_vs_hlsl, Assets::Hlsl::Axis_ps_hlsl,
                                     { .lines = true });
+            fullscreenRoot = rootSignature(Assets::Hlsl::Fullscreen_vs_hlsl);
+            depthGrayPipeline = pipeline("hloubka jako seda", *fullscreenRoot.Get(), Assets::Hlsl::Fullscreen_vs_hlsl, Assets::Hlsl::DepthGray_ps_hlsl, {});
         }
 
         GeometryPipelineD3D12(const GeometryPipelineD3D12&) = delete;
@@ -87,7 +93,7 @@ namespace GLibpp::Render {
             MeshPipelines fresh;
             fresh.shader = &shader;
             const auto make = [&](const Mode& mode) {
-                return pipeline(shader.name, *meshRoot.Get(), *shader.hlsl, Assets::Hlsl::Mesh_ps_hlsl, mode);
+                return pipeline(shader.name, *meshRoot.Get(), shader.hlsl->draw, Assets::Hlsl::Mesh_ps_hlsl, mode);
             };
             fresh.filled = make({ .depth = true });
             fresh.filledNoDepth = make({});
@@ -99,9 +105,10 @@ namespace GLibpp::Render {
         // hloubky, v poradi prikazu; jinak musi mit rozmer color. Drateny model
         // hloubku ignoruje. Vertex shader materialu musi byt pripraveny
         // (prepare), jinak se nekresli nic. texture = misto v tabulce textur,
-        // kNone = material ji nema.
+        // kNone = material ji nema. counter nullptr = trojuhelniky se nepocitaji.
         void drawMesh(ID3D12GraphicsCommandList& list, const DrawingState& drawingState, const RenderTargetD3D12& color,
-                      const RenderTargetD3D12* depth, const MeshD3D12& mesh, uint32_t texture, const MeshDrawItem* items, uint32_t count, bool wired) noexcept
+                      const RenderTargetD3D12* depth, const MeshD3D12& mesh, uint32_t texture, const MeshDrawItem* items, uint32_t count, bool wired,
+                      TriangleCounterD3D12* counter) noexcept
         {
             assert(!depth || (depth->descriptor.width == color.descriptor.width && depth->descriptor.height == color.descriptor.height));
             const MeshPipelines* const pipelines = find(*drawingState.vertexShader);
@@ -120,7 +127,8 @@ namespace GLibpp::Render {
             const D3D12_GPU_VIRTUAL_ADDRESS constantsAt = upload(&constants, sizeof(constants));
             if (!constantsAt) return;
 
-            begin(list, *meshRoot.Get(), *(wired ? pipelines->wired : depth ? pipelines->filled : pipelines->filledNoDepth).Get(), color, depth);
+            ID3D12PipelineState& state = *(wired ? pipelines->wired : depth ? pipelines->filled : pipelines->filledNoDepth).Get();
+            begin(list, *meshRoot.Get(), state, color, depth);
             const D3D12_RECT all{ 0, 0, LONG(color.descriptor.width), LONG(color.descriptor.height) };
             list.RSSetScissorRects(1, &all);
             list.IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
@@ -149,6 +157,10 @@ namespace GLibpp::Render {
                     writeInstance(instance, drawingState, items[first + i]);
                     std::memcpy(instances + i, &instance, sizeof(instance));
                 }
+                if (counter) [[unlikely]] {
+                    counter->count(list, *drawingState.vertexShader, mesh, constantsAt, piece.address, part);
+                    list.SetPipelineState(&state);
+                }
                 list.SetGraphicsRootShaderResourceView(5, piece.address);
                 list.DrawInstanced(mesh.indexCount, part, 0, 0);
             }
@@ -166,6 +178,20 @@ namespace GLibpp::Render {
             list.IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_LINELIST);
             list.SetGraphicsRootConstantBufferView(0, constantsAt);
             list.DrawInstanced(6, 1, 0, 0);
+        }
+
+        // Vykresli hloubku do barevneho targetu tehoz rozmeru jako stupne sede;
+        // depth musi byt ve stavu PIXEL_SHADER_RESOURCE.
+        void drawDepthGray(ID3D12GraphicsCommandList& list, const RenderTargetD3D12& depth, const RenderTargetD3D12& color) noexcept
+        {
+            begin(list, *fullscreenRoot.Get(), *depthGrayPipeline.Get(), color, nullptr);
+            const D3D12_RECT all{ 0, 0, LONG(color.descriptor.width), LONG(color.descriptor.height) };
+            list.RSSetScissorRects(1, &all);
+            list.IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+            ID3D12DescriptorHeap* const heaps[] = { views.heap() };
+            list.SetDescriptorHeaps(1, heaps);
+            list.SetGraphicsRootDescriptorTable(0, views.gpu(depth.sampled->index));
+            list.DrawInstanced(3, 1, 0, 0);
         }
 
     private:

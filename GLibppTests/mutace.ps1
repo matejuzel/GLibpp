@@ -132,6 +132,10 @@ $memoryD3D12 = "GLibpp\src\Engine\Render\Backend\D3D12\UploadMemoryD3D12.h"
 $textureD3D12 = "GLibpp\src\Engine\Render\Backend\D3D12\TextureD3D12.h"
 $mipmapsD3D12 = "GLibpp\src\Engine\Render\Backend\D3D12\MipmapsD3D12.h"
 $viewsD3D12 = "GLibpp\src\Engine\Render\Backend\D3D12\ResourceViewsD3D12.h"
+$counterD3D12 = "GLibpp\src\Engine\Render\Backend\D3D12\TriangleCounterD3D12.h"
+$hlslMeshGeometry = "GLibpp\src\Engine\Render\Backend\D3D12\Shaders\MeshGeometry.hlsli"
+$hlslCount = "GLibpp\src\Engine\Render\Backend\D3D12\Shaders\TriangleCount.hlsli"
+$hlslDepthGray = "GLibpp\src\Engine\Render\Backend\D3D12\Shaders\DepthGray.ps.hlsl"
 $hlslMeshCommon = "GLibpp\src\Engine\Render\Backend\D3D12\Shaders\MeshCommon.hlsli"
 $hlslMeshVertex = "GLibpp\src\Engine\Render\Backend\D3D12\Shaders\MeshVertex.hlsli"
 $hlslMeshPixel = "GLibpp\src\Engine\Render\Backend\D3D12\Shaders\Mesh.ps.hlsl"
@@ -1941,7 +1945,7 @@ $mutations = @(
     @{ Name = "d3d12: hladka normala se nenormalizuje"; File = $hlslMeshPixel; Edits = @(
         @{ Old = 'v.normal / len :'
            New = 'v.normal :' }) },
-    @{ Name = "d3d12: neafinni model bez deleni"; File = $hlslMeshVertex; Edits = @(
+    @{ Name = "d3d12: neafinni model bez deleni"; File = $hlslMeshGeometry; Edits = @(
         @{ Old = 'view.w != 1.0 ? view.xyz / view.w : view.xyz'
            New = 'view.xyz' }) },
     @{ Name = "d3d12: zakriveni opacnym smerem"; File = $hlslEarth; Edits = @(
@@ -2013,17 +2017,9 @@ $mutations = @(
     @{ Name = "d3d12: radky textury bez zarovnani"; File = $textureD3D12; Edits = @(
         @{ Old = 'size_t(y) * layout.Footprint.RowPitch'
            New = 'size_t(y) * data.width * sizeof(uint32_t)' }) },
-    @{ Name = "d3d12: zapsana kopie textury prezije vyjimku"; File = $textureD3D12; Edits = @(
-        @{ Old = '                inUse = MipmapsD3D12::reserve(views, levels);
-                list->CopyTextureRegion(&to, 0, 0, 0, &from, nullptr);'
-           New = '                list->CopyTextureRegion(&to, 0, 0, 0, &from, nullptr);
-                inUse = MipmapsD3D12::reserve(views, levels);' }) },
     @{ Name = "d3d12: posledni uroven textury ve spatnem stavu"; File = $mipmapsD3D12; Edits = @(
         @{ Old = 'level + 1 == levels ? kWrite : kRead'
            New = 'kRead' }) },
-    @{ Name = "d3d12: textura jen v nejvetsi urovni"; File = $textureD3D12; Edits = @(
-        @{ Old = 'data.dynamic ? 1u : ripLevelCount(largest)'
-           New = '1u' }) },
     @{ Name = "d3d12: misto v tabulce textur se nevraci"; File = $viewsD3D12; Edits = @(
         @{ Old = '~Slot() { views.freeSlots.push_back(index); }'
            New = '~Slot() = default;' }) },
@@ -2044,6 +2040,71 @@ $mutations = @(
            New = 'lit' }) },
     @{ Name = "d3d12: neplatna data textury se nahraji"; File = $backendD3D12; Edits = @(
         @{ Old = 'if (!texture.isValid()) return;'
+           New = '' }) },
+    @{ Name = "d3d12: textura jen v nejvetsi urovni"; File = $textureD3D12; Edits = @(
+        @{ Old = 'levels = ripLevelCount(largest)'
+           New = 'levels = 1u' }) },
+    @{ Name = "d3d12: kopie textury zanikne pred provedenim"; File = $textureD3D12; Edits = @(
+        @{ Old = 'commands.keep(leftovers);'
+           New = '' }) },
+    @{ Name = "d3d12: uvolnena textura zanikne pred kreslenim"; File = $backendD3D12; Edits = @(
+        @{ Old = 'commands.keep(std::move(texture->image));'
+           New = 'texture->image.reset();' }) },
+    @{ Name = "d3d12: uvolneny target zanikne pred kreslenim"; File = $backendD3D12; Edits = @(
+        @{ Old = '                submitAndWait();
+                targets.remove(t);'
+           New = '                targets.remove(t);' }) },
+    @{ Name = "d3d12: fronta nic nepusti"; File = $queueD3D12; Edits = @(
+        @{ Old = 'if (fence->GetCompletedValue() >= submitted) kept.clear();'
+           New = '' }) },
+    @{ Name = "d3d12: cte se textura, do ktere se kresli"; File = $backendD3D12; Edits = @(
+        @{ Old = 't && t != color)'
+           New = 't)' }) },
+    @{ Name = "d3d12: zachyceni do jineho rozmeru"; File = $backendD3D12; Edits = @(
+        @{ Old = 'if (d.width != destination->descriptor.width || d.height != destination->descriptor.height) return;'
+           New = '' }) },
+    @{ Name = "d3d12: dynamicka textura zacina prazdna"; File = $backendD3D12; Edits = @(
+        @{ Old = 'pixels.record(*list, *t.texture.Get());'
+           New = '' }) },
+    @{ Name = "d3d12: streamovane pixely se nepredaji"; File = $backendD3D12; Edits = @(
+        @{ Old = 'if (retired) *retired = std::move(texture);'
+           New = '' }) },
+    @{ Name = "d3d12: hloubka jako seda obracene"; File = $hlslDepthGray; Edits = @(
+        @{ Old = 'saturate(1.0 - depth'
+           New = 'saturate(depth' }) },
+    @{ Name = "d3d12: zmena meshe prepise nakreslene"; File = $meshD3D12; Edits = @(
+        @{ Old = 'commands.keep(old);'
+           New = '' }) },
+    @{ Name = "d3d12: mesh s jinym poctem vrcholu se zmeni"; File = $meshD3D12; Edits = @(
+        @{ Old = 'if (vertexCount == 0 || mesh.positions.size() != vertexCount) return;'
+           New = '' }) },
+    @{ Name = "d3d12: zmena meshe bez normal"; File = $meshD3D12; Edits = @(
+        @{ Old = 'replace(device, commands, newNormals, normals, mesh.normals);'
+           New = '' }) },
+    @{ Name = "d3d12: statistika pocita i trojuhelniky mimo zaber"; File = $hlslCount; Edits = @(
+        @{ Old = '(a & b & c) == 0u && '
+           New = '' }) },
+    @{ Name = "d3d12: statistika pocita dalsi skupinu"; File = $hlslCount; Edits = @(
+        @{ Old = 'if (first >= indexCount) return;'
+           New = '' }) },
+    @{ Name = "d3d12: statistika vydava soucet od zacatku"; File = $counterD3D12; Edits = @(
+        @{ Old = 'std::exchange(lastTotal, now)'
+           New = 'lastTotal' }) },
+    @{ Name = "d3d12: odeslane trojuhelniky bez instanci"; File = $counterD3D12; Edits = @(
+        @{ Old = 'uint64_t(triangles) * count'
+           New = 'uint64_t(triangles)' }) },
+    @{ Name = "d3d12: po statistice se kresli jeji pipeline"; File = $geometryD3D12; Edits = @(
+        @{ Old = '                    list.SetPipelineState(&state);
+'
+           New = '' }) },
+    @{ Name = "d3d12: zapnuti statistiky nezahodi stare"; File = $backendD3D12; Edits = @(
+        @{ Old = 'counter.take(commands);   // zahodit'
+           New = '' }) },
+    @{ Name = "d3d12: uvolnena textura si pamatuje target"; File = $backendD3D12; Edits = @(
+        @{ Old = 'std::exchange(texture->target, TARGET_INVALID)'
+           New = 'texture->target' }) },
+    @{ Name = "d3d12: statistika se cte pred dokoncenim"; File = $backendD3D12; Edits = @(
+        @{ Old = 'if (counter.recorded()) submitAndWait();'
            New = '' }) },
     @{ Name = "d3d12: vyslovne Direct3D 12 pusti DIB"; File = $backendChoice; Edits = @(
         @{ Old = 'return { true, BackendKind::D3D12, false, "pozadovano Direct3D 12" };'

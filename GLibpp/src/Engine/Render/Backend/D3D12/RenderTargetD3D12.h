@@ -2,10 +2,12 @@
 
 #include "D3D12Api.h"
 #include "RenderTargetBase.h"
+#include "ResourceViewsD3D12.h"
 #include "RenderTargetDescriptor.h"
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -24,6 +26,7 @@ namespace GLibpp::Render {
     public:
 
         ComPtr<ID3D12Resource> texture;
+        std::optional<ResourceViewsD3D12::Slot> sampled;   // misto v tabulce textur; barva okna ho nema
         D3D12_CPU_DESCRIPTOR_HANDLE view{};   // RTV barvy nebo DSV hloubky
 
         // Jen barva okna: pamet, kam karta snimek zkopiruje a kterou procesor
@@ -32,7 +35,7 @@ namespace GLibpp::Render {
         D3D12_PLACED_SUBRESOURCE_FOOTPRINT layout{};
         std::vector<uint32_t> readback;
 
-        RenderTargetD3D12(ID3D12Device& device, const RenderTargetDescriptor& descriptor)
+        RenderTargetD3D12(ID3D12Device& device, ResourceViewsD3D12& views, const RenderTargetDescriptor& descriptor)
             : RenderTargetBase(descriptor)
         {
             constexpr uint32_t kMaxSide = D3D12_REQ_TEXTURE2D_U_OR_V_DIMENSION;
@@ -46,23 +49,34 @@ namespace GLibpp::Render {
             desc.Height = descriptor.height;
             desc.DepthOrArraySize = 1;
             desc.MipLevels = 1;
-            desc.Format = isDepth() ? kDepthFormat : kColorFormat;
+            desc.Format = isDepth() ? DXGI_FORMAT_R32_TYPELESS : kColorFormat;   // hloubka se kresli jako D32 a cte jako R32
             desc.SampleDesc.Count = 1;
             desc.Flags = isDepth() ? D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL : D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
 
             // mazani na tuhle hodnotu je nejrychlejsi; barvu pozadi hra meni, proto jen hloubka
-            const D3D12_CLEAR_VALUE farthest{ .Format = desc.Format, .DepthStencil = { kDepthFar, 0 } };
+            const D3D12_CLEAR_VALUE farthest{ .Format = kDepthFormat, .DepthStencil = { kDepthFar, 0 } };
             const D3D12_HEAP_PROPERTIES heap{ .Type = D3D12_HEAP_TYPE_DEFAULT };
             verify(device.CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc, drawState(), isDepth() ? &farthest : nullptr, IID_PPV_ARGS(&texture)));
 
-            const D3D12_DESCRIPTOR_HEAP_DESC views{
+            const D3D12_DESCRIPTOR_HEAP_DESC drawViews{
                 .Type = isDepth() ? D3D12_DESCRIPTOR_HEAP_TYPE_DSV : D3D12_DESCRIPTOR_HEAP_TYPE_RTV, .NumDescriptors = 1 };
-            verify(device.CreateDescriptorHeap(&views, IID_PPV_ARGS(&viewHeap)));
+            verify(device.CreateDescriptorHeap(&drawViews, IID_PPV_ARGS(&viewHeap)));
             view = viewHeap->GetCPUDescriptorHandleForHeapStart();
-            if (isDepth()) device.CreateDepthStencilView(texture.Get(), nullptr, view);
+            const D3D12_DEPTH_STENCIL_VIEW_DESC asDepth{ .Format = kDepthFormat, .ViewDimension = D3D12_DSV_DIMENSION_TEXTURE2D };
+            if (isDepth()) device.CreateDepthStencilView(texture.Get(), &asDepth, view);
             else device.CreateRenderTargetView(texture.Get(), nullptr, view);
 
-            if (isDepth() || isShaderResource()) return;
+            if (isDepth() || isShaderResource())
+            {
+                sampled.emplace(views);
+                D3D12_SHADER_RESOURCE_VIEW_DESC read{};
+                read.Format = isDepth() ? DXGI_FORMAT_R32_FLOAT : kColorFormat;
+                read.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
+                read.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+                read.Texture2D.MipLevels = 1;
+                device.CreateShaderResourceView(texture.Get(), &read, views.cpu(sampled->index));
+                return;
+            }
 
             UINT64 bytes = 0;
             device.GetCopyableFootprints(&desc, 0, 1, 0, &layout, nullptr, nullptr, &bytes);

@@ -2,7 +2,8 @@
 
 // Sceny, ktere musi na backendu, kde kresli karta, vyjit jako na DIB (backlog
 // Funkce-4 a Funkce-5). Pouziva je test_opengl.cpp a test_d3d12.cpp; Hardware je
-// zkouseny backend. Obrazy se smi lisit zaokrouhlenim a o pixel na hranach.
+// zkouseny backend. Obrazy se smi lisit zaokrouhlenim, o pixel na hranach a
+// tam, kde se textura filtruje (vlastnik 2026-12-29: v tom presna shoda byt nemusi).
 
 #include <algorithm>
 #include <cmath>
@@ -173,7 +174,7 @@ namespace BackendScenes {
     }
 
     template <typename Hardware>
-    void compareCapture()
+    void compareCapture(int filterLevels = 4)
     {
         const Core::Color orange(200, 120, 40, 90), blue(40, 90, 220);
         const Mtx4 model = Mtx4::Translation(-1.2f, 0.7f, -5.0f) * Mtx4::RotationY(0.6f) * Mtx4::RotationX(0.4f);
@@ -213,9 +214,14 @@ namespace BackendScenes {
             s.drawingState.setViewport({ 0, 0, kSceneW, kSceneH });
             s.drawingState.fragmentShader = FragmentShaderId::TexturedBilinear;
             s.draw(quad, Mtx4::Translation(-1.0f, 0.0f, -6.0f) * Mtx4::RotationY(0.5f), orange);
-            s.drawingState.fragmentShader = FragmentShaderId::TexturedAniso;   // sikmo a zmensene: porad jen uroven 0
-            s.draw(quad, Mtx4::Translation(2.6f, 0.0f, -9.0f) * Mtx4::RotationY(-1.1f), orange);
         }, 1, 4);
+        // sikmo a zmensene, jen s urovni 0: backend smi filtrovat lip nez DIB
+        compareWithDib<Hardware>("sikma textura bez zmensenych urovni", 60, [&](auto& s) {
+            const auto quad = s.add(MeshFactory::CreateQuad(4.0f));
+            s.texture(200, 150, [](uint32_t x, uint32_t y) { return 0xFF000000u | (x << 16) | (y << 8) | 0x40u; }, true);
+            s.drawingState.fragmentShader = FragmentShaderId::TexturedAniso;
+            s.draw(quad, Mtx4::Translation(0.0f, 0.0f, -9.0f) * Mtx4::RotationY(-1.1f), orange);
+        }, 1, filterLevels);
         compareWithDib<Hardware>("streamovana textura", 60, [&](auto& s) {
             const auto quad = s.add(MeshFactory::CreateQuad(4.0f));
             Assets::TextureData data;
@@ -263,6 +269,7 @@ namespace BackendScenes {
             s.draw(quad, Mtx4::Translation(-2.5f, -1.5f, -8.0f), orange);
             moved.uvs.pop_back();
             for (float& uv : moved.uvs) uv = 0.0f;
+            for (Vec4& p : moved.positions) p.y *= 0.4f;              // polohy se zmeni i tak, uz nakreslene ne
             s.backend.meshUpdate(quad, moved);                        // UV spatne delky zustanou puvodni
             s.draw(quad, Mtx4::Translation(-0.3f, -1.5f, -8.0f), orange);
             bare.uvs = uvs;

@@ -9,9 +9,11 @@
 #include "MeshD3D12.h"
 #include "MeshDrawItem.h"
 #include "MipmapsD3D12.h"
+#include "PreparedTexture.h"
 #include "RenderTargetD3D12.h"
 #include "ResourceViewsD3D12.h"
 #include "TextureD3D12.h"
+#include "TriangleCounterD3D12.h"
 #include "UploadMemoryD3D12.h"
 
 #include <cstdint>
@@ -19,6 +21,7 @@
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <utility>
 
 namespace GLibpp::Render {
 
@@ -27,9 +30,8 @@ namespace GLibpp::Render {
     // u ostatnich backendu. Cteni ceka na kartu - kopii odstrani az primy
     // prezenter (Present-2).
     //
-    // Umi zatim vsechno krome zachyceni, kresleni do textury,
-    // streamovanych textur, meshUpdate a statistiky (etapa 4). Pri vzniku to
-    // ohlasi a volba auto ho nevybira (Host::chooseBackend).
+    // Umi totez co DIB. Volba auto ho zatim nevybira (Host::chooseBackend):
+    // chybi prime zobrazeni z karty (etapa 5).
     //
     // Context (D3D12Context) vznika prvni a zanika posledni.
     template <D3D12Context Context>
@@ -46,7 +48,6 @@ namespace GLibpp::Render {
         BackendD3D12()
         {
             Core::Log::info("Direct3D 12: %s", context.adapterName());
-            Core::Log::warning("Direct3D 12 je rozpracovany: zatim nezachytava obraz a nestreamuje textury");
         }
 
         BackendD3D12(const BackendD3D12&) = delete;
@@ -56,14 +57,24 @@ namespace GLibpp::Render {
 
         // poradi clenu = poradi vzniku; vse na karte zanika driv nez spojeni s ni
         Context context;
+        ResourceViewsD3D12 views{ context.device() };   // fronta drzi i mista v ni
         CommandQueueD3D12 commands{ context.device() };
         UploadMemoryD3D12 memory{ context.device() };
-        ResourceViewsD3D12 views{ context.device() };
         MipmapsD3D12 mipmaps{ context.device() };
         GeometryPipelineD3D12 geometry{ context.device(), memory, views };
+        TriangleCounterD3D12 counter{ context.device() };
         TargetRegistry<RenderTargetD3D12> targets;
         Core::HandleMap<std::unique_ptr<MeshD3D12>, Geometry::MeshData> meshes;
-        Core::HandleMap<std::unique_ptr<TextureD3D12>, Assets::TextureData> textures;
+
+        // Prave jedno z obojiho: image se jen vzorkuje, do target (dynamicka
+        // textura) se i kresli a zachytava.
+        struct Texture {
+            std::shared_ptr<TextureD3D12> image;
+            TargetHandle target = TARGET_INVALID;
+        };
+        Core::HandleMap<Texture, Assets::TextureData> textures;
+        bool frameStatsOn = false;
+        bool meshUpdateReported = false;   // hlasi se jednou
         bool frameFailing = false;   // probiha rada nepovedenych snimku (hlasi se jen jeji zacatek)
 
         Target* target(TargetHandle h) noexcept { return targets.isValid(h) ? &targets.get(h) : nullptr; }
@@ -86,12 +97,32 @@ namespace GLibpp::Render {
         {
             const HRESULT result = commands.submitAndWait();
             memory.reset();
+            counter.finished();
             return result;
+        }
+
+        // Dynamicka textura je target; naplni se daty a pocka na kartu.
+        TargetHandle createTextureTarget(const Assets::TextureData& texture)
+        {
+            const TargetHandle h = targets.add(context.device(), views, RenderTargetDescriptor::Texture(texture.width, texture.height));
+            try {
+                Target& t = targets.get(h);
+                const std::string what = textureUploadText(texture);
+                const StagedPixelsD3D12 pixels(context.device(), t.texture->GetDesc(), texture, what);
+                if (ID3D12GraphicsCommandList* const list = commands.list()) {
+                    transitionD3D12(*list, *t.texture.Get(), t.drawState(), D3D12_RESOURCE_STATE_COPY_DEST);
+                    pixels.record(*list, *t.texture.Get());
+                    transitionD3D12(*list, *t.texture.Get(), D3D12_RESOURCE_STATE_COPY_DEST, t.drawState());
+                }
+                verifyD3D12(submitAndWait(), what);
+            }
+            catch (...) { targets.remove(h); throw; }
+            return h;
         }
 
     public:
 
-        TargetHandle targetCreate(const RenderTargetDescriptor& descriptor) { return targets.add(context.device(), descriptor); }
+        TargetHandle targetCreate(const RenderTargetDescriptor& descriptor) { return targets.add(context.device(), views, descriptor); }
 
         // novy target vznikne driv, nez stary zanikne; vyjimka necha stary byt
         TargetHandle targetResize(TargetHandle h, uint32_t width, uint32_t height)
@@ -102,7 +133,7 @@ namespace GLibpp::Render {
             descriptor.height = height;
             // zapsane prikazy muzou kreslit do stareho: dokoncit, nez zanikne
             verifyD3D12(submitAndWait(), "zmena rozmeru targetu");
-            targets.reset(h, context.device(), descriptor);
+            targets.reset(h, context.device(), views, descriptor);
             return h;
         }
 
@@ -126,19 +157,80 @@ namespace GLibpp::Render {
             meshes.put(h) = std::move(uploaded);
         }
 
+        // pocet vrcholu se menit nesmi (MeshD3D12::update)
+        void meshUpdate(Assets::MeshHandle h, const Geometry::MeshData& mesh) noexcept
+        {
+            const std::unique_ptr<MeshD3D12>* const stored = meshes.find(h);
+            if (!stored) return;
+            try { (*stored)->update(context.device(), commands, mesh); }
+            catch (const std::exception& e) {
+                if (!std::exchange(meshUpdateReported, true)) Core::Log::error("%s - mesh se nezmenil (dalsi se nehlasi)", e.what());
+            }
+        }
+
         // jen pri startu; vyjimka projde ven
-        void vertexShaderRegister(const Assets::VertexProgram& shader) { geometry.prepare(shader); }
+        void vertexShaderRegister(const Assets::VertexProgram& shader)
+        {
+            geometry.prepare(shader);
+            counter.prepare(shader);
+        }
 
         // jen pri startu; vyjimka projde ven a puvodni obsah necha byt
         void textureRegister(Assets::TextureHandle h, const Assets::TextureData& texture)
         {
             if (!texture.isValid()) return;
-            // nahrani dokonci i zapsane kresleni, takze stary obsah smi zaniknout
-            auto uploaded = std::make_unique<TextureD3D12>(context.device(), commands, views, mipmaps, texture);
-            textures.put(h) = std::move(uploaded);
+            textures.reserve(h);
+            Texture fresh;
+            if (texture.dynamic) fresh.target = createTextureTarget(texture);
+            else {
+                fresh.image = std::make_shared<TextureD3D12>(context.device(), commands, views, mipmaps, texture);
+                commands.keep(fresh.image);
+                // hned, aby se pri startu nehromadily kopie vsech textur
+                verifyD3D12(submitAndWait(), textureUploadText(texture));
+            }
+            textureEvict(h, nullptr);
+            textures.put(h) = std::move(fresh);
+        }
+
+        void textureReserve(Assets::TextureHandle h) { textures.reserve(h); }
+
+        // Nahraje obsah mista. Nahrani se jen zapise a provede se s pristim
+        // snimkem, na kartu se neceka; do te doby je v jeji pameti i stary
+        // obsah. Kdyz se to nepovede, vyjimku chyti obal a misto zustane
+        // prazdne. Pixely po nahrani preda k uvolneni jinam (retired).
+        bool textureStream(Assets::TextureHandle h, PreparedTexture&& texture, PreparedTexture* retired)
+        {
+            if (!texture.data.isValid()) return false;
+            textures.reserve(h);
+            textureEvict(h, nullptr);
+            auto image = std::make_shared<TextureD3D12>(context.device(), commands, views, mipmaps, texture.data);
+            textures.put(h).image = std::move(image);
+            if (retired) *retired = std::move(texture);
+            return true;
+        }
+
+        // Obsah je na karte, k uvolneni jinde neni nic. Zapsane kresleni ho
+        // muze jeste cist: textura vydrzi do konce snimku, na target se pocka.
+        void textureEvict(Assets::TextureHandle h, PreparedTexture*) noexcept
+        {
+            Texture* const texture = textures.find(h);
+            if (!texture) return;
+            commands.keep(std::move(texture->image));
+            if (const TargetHandle t = std::exchange(texture->target, TARGET_INVALID); targets.isValid(t)) {
+                submitAndWait();
+                targets.remove(t);
+            }
+            textures.erase(h);
         }
 
         bool textureResident(Assets::TextureHandle h) const noexcept { return textures.find(h) != nullptr; }
+
+        // Jen dynamicka textura; do staticke se nekresli (vzorkuji se jeji zmensene urovne).
+        TargetHandle textureTargetGet(Assets::TextureHandle h) noexcept
+        {
+            const Texture* const texture = textures.find(h);
+            return texture ? texture->target : TARGET_INVALID;
+        }
 
         void drawMesh(const DrawingState& drawingState, Assets::MeshHandle h, const Mtx4& transform, const Core::Color& tint, bool wired) noexcept
         {
@@ -150,11 +242,20 @@ namespace GLibpp::Render {
         {
             ID3D12GraphicsCommandList* const list = commands.list();
             const std::unique_ptr<MeshD3D12>* const mesh = meshes.find(h);
-            const std::unique_ptr<TextureD3D12>* const texture = textures.find(drawingState.texture);
             const Target* const color = colorTarget(drawingState.framebufferHandle);
             if (!list || !mesh || !color) return;
+
+            uint32_t slot = ResourceViewsD3D12::kNone;
+            const Target* sampled = nullptr;   // textura, do ktere se jindy kresli
+            if (const Texture* const texture = textures.find(drawingState.texture)) {
+                if (texture->image) slot = texture->image->slot();
+                // cist texturu, do ktere se prave kresli, nejde: bez textury
+                else if (const Target* const t = target(texture->target); t && t != color) { sampled = t; slot = t->sampled->index; }
+            }
+            if (sampled) transitionD3D12(*list, *sampled->texture.Get(), sampled->drawState(), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
             geometry.drawMesh(*list, drawingState, *color, depthTargetFor(*color, drawingState.depthbufferHandle), **mesh,
-                              texture ? (*texture)->slot() : ResourceViewsD3D12::kNone, items, count, wired);
+                              slot, items, count, wired, frameStatsOn ? &counter : nullptr);
+            if (sampled) transitionD3D12(*list, *sampled->texture.Get(), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, sampled->drawState());
         }
 
         void drawAxis(const DrawingState& drawingState, const Mtx4& transform) noexcept
@@ -162,6 +263,48 @@ namespace GLibpp::Render {
             ID3D12GraphicsCommandList* const list = commands.list();
             const Target* const color = colorTarget(drawingState.framebufferHandle);
             if (list && color) geometry.drawAxis(*list, drawingState, *color, transform);
+        }
+
+        // kopie na karte; jiny rozmer nebo druh targetu se preskoci
+        void targetCopyColor(TargetHandle from, TargetHandle to) noexcept
+        {
+            ID3D12GraphicsCommandList* const list = commands.list();
+            const Target* const source = colorTarget(from);
+            const Target* const destination = colorTarget(to);
+            if (!list || !source || !destination || source == destination) return;
+            const RenderTargetDescriptor& d = source->descriptor;
+            if (d.width != destination->descriptor.width || d.height != destination->descriptor.height) return;
+            transitionD3D12(*list, *source->texture.Get(), source->drawState(), D3D12_RESOURCE_STATE_COPY_SOURCE);
+            transitionD3D12(*list, *destination->texture.Get(), destination->drawState(), D3D12_RESOURCE_STATE_COPY_DEST);
+            list->CopyResource(destination->texture.Get(), source->texture.Get());
+            transitionD3D12(*list, *source->texture.Get(), D3D12_RESOURCE_STATE_COPY_SOURCE, source->drawState());
+            transitionD3D12(*list, *destination->texture.Get(), D3D12_RESOURCE_STATE_COPY_DEST, destination->drawState());
+        }
+
+        void targetCopyDepthGray(TargetHandle from, TargetHandle to) noexcept
+        {
+            ID3D12GraphicsCommandList* const list = commands.list();
+            const Target* const color = colorTarget(to);
+            const Target* const depth = color ? depthTargetFor(*color, from) : nullptr;
+            if (!list || !depth) return;
+            transitionD3D12(*list, *depth->texture.Get(), depth->drawState(), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+            geometry.drawDepthGray(*list, *depth, *color);
+            transitionD3D12(*list, *depth->texture.Get(), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, depth->drawState());
+        }
+
+        // dokonci zapsane kresleni a pocka
+        FrameStats frameStatsTake() noexcept
+        {
+            if (!frameStatsOn) return {};
+            if (counter.recorded()) submitAndWait();   // po finishFrame uz neni na co cekat
+            return counter.take(commands);
+        }
+
+        void frameStatsEnable(bool on) noexcept
+        {
+            submitAndWait();
+            counter.take(commands);   // zahodit
+            frameStatsOn = on;
         }
 
         // maze cele targety, viewport ho neomezuje

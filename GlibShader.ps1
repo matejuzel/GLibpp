@@ -23,7 +23,7 @@ $ErrorActionPreference = "Stop"
 
 # chyba tak, aby ji Visual Studio ukazalo v seznamu chyb
 function Stop-Shader([string]$file, [int]$line, [string]$text) {
-    Write-Output ("{0}({1}): error GLIB1: {2}" -f $file, $line, $text)
+    [Console]::Out.WriteLine(("{0}({1}): error GLIB1: {2}" -f $file, $line, $text))   # ne Write-Output: skoncilo by ve vysledku funkce, ktera to vola
     exit 1
 }
 
@@ -84,15 +84,29 @@ function Convert-Hlsl([string]$source, [string]$name, [string]$target) {
     $dxc = Find-Dxc
     if (-not $dxc) { Stop-Shader $source 1 "chybi dxc.exe - je v kazdem Windows SDK 10, doinstaluj ho ve Visual Studio Installeru" }
     New-Item -ItemType Directory -Force ([System.IO.Path]::GetDirectoryName($target)) | Out-Null
-    $shaders = "$PSScriptRoot\GLibpp\src\Engine\Render\Backend\D3D12\Shaders"
-
-    $stage = "vs"
-    $compiled = $source
-    if ($name -match '\.(vs|ps|cs)\.hlsl$') { $stage = $Matches[1] }
-    else {
-        $compiled = "$target.main.hlsl"
-        Write-Header $compiled ("#include `"MeshVertex.hlsli`"`n#include `"$($source.Replace('\', '/'))`"`n")
+    $constant = $name.Replace('.', '_')
+    if ($name -match '\.(vs|ps|cs)\.hlsl$') {
+        $code = (Get-Dxil $dxc $Matches[1] $source $source $target "$($constant)_bytes") +
+            "    inline constexpr DxilShader $constant{ `"$name`", $($constant)_bytes, sizeof($($constant)_bytes) };`n"
     }
+    else {
+        # vertex shader materialu: prelozi se s kreslenim a jeste jednou se statistikou trojuhelniku
+        $code = ""
+        foreach ($use in @(, @("draw", "vs", "MeshVertex.hlsli")) + @(, @("count", "cs", "TriangleCount.hlsli"))) {
+            $whole = "$target.$($use[0]).hlsl"
+            Write-Header $whole ("#include `"$($use[2])`"`n#include `"$($source.Replace('\', '/'))`"`n")
+            $code += Get-Dxil $dxc $use[1] $whole $source $target "$($constant)_$($use[0])"
+        }
+        $code += "    inline constexpr DxilVertexProgram $constant{`n" +
+            "        { `"$name`", $($constant)_draw, sizeof($($constant)_draw) },`n        { `"$name`", $($constant)_count, sizeof($($constant)_count) } };`n"
+    }
+    Write-Header $target ("// Vygenerovano z $name (GlibShader.ps1) - neupravovat.`n#pragma once`n`n#include `"DxilShader.h`"`n`n" +
+        "namespace GLibpp::Assets::Hlsl {`n`n$code`n}`n")
+}
+
+# prelozi jeden shader a vrati definici pole $array s jeho bajty; $source je soubor, ktery se hlasi pri chybe
+function Get-Dxil([string]$dxc, [string]$stage, [string]$compiled, [string]$source, [string]$target, [string]$array) {
+    $shaders = "$PSScriptRoot\GLibpp\src\Engine\Render\Backend\D3D12\Shaders"
     $binary = "$target.dxil"
     # -WX: varovani je chyba. Do jednoho retezce: PowerShell 5.1 by z chyboveho vystupu dxc udelal vyjimku.
     $ErrorActionPreference = "Continue"
@@ -100,21 +114,17 @@ function Convert-Hlsl([string]$source, [string]$name, [string]$target) {
     $failed = $LASTEXITCODE -ne 0
     $ErrorActionPreference = "Stop"
     if ($failed) {
-        # tvar dxc "soubor:radek:sloupec: error: text" -> tvar, ktery zna Visual Studio
-        $output | ForEach-Object { Write-Output ($_ -replace '^(.+?):(\d+):(\d+): (fatal )?(error|warning): ', '$1($2,$3): $5 HLSL: ') }
+        # tvar dxc "soubor:radek:sloupec: error: text" -> tvar, ktery zna Visual Studio; primo na vystup skriptu, ne do vysledku funkce
+        $output | ForEach-Object { [Console]::Out.WriteLine(($_ -replace '^(.+?):(\d+):(\d+): (fatal )?(error|warning): ', '$1($2,$3): $5 HLSL: ')) }
         Stop-Shader $source 1 "shader nejde prelozit"
     }
-
     $bytes = [System.IO.File]::ReadAllBytes($binary)
     Remove-Item $binary
     $rows = New-Object System.Text.StringBuilder
     for ($i = 0; $i -lt $bytes.Length; $i += 32) {
         [void]$rows.Append(($bytes[$i..([Math]::Min($i + 31, $bytes.Length - 1))] -join ",") + ",`n")
     }
-    $constant = $name.Replace('.', '_')
-    Write-Header $target ("// Vygenerovano z $name (GlibShader.ps1) - neupravovat.`n#pragma once`n`n#include `"DxilShader.h`"`n`n" +
-        "namespace GLibpp::Assets::Hlsl {`n`n    inline constexpr unsigned char $($constant)_bytes[] = {`n$rows};`n" +
-        "    inline constexpr DxilShader $constant{ `"$name`", $($constant)_bytes, sizeof($($constant)_bytes) };`n`n}`n")
+    return "    inline constexpr unsigned char $array[] = {`n$rows};`n"
 }
 
 # .NET nezna aktualni slozku PowerShellu

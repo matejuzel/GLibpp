@@ -3,6 +3,9 @@
 #include "D3D12Api.h"
 
 #include <cstdint>
+#include <memory>
+#include <utility>
+#include <vector>
 
 namespace GLibpp::Render {
 
@@ -20,6 +23,7 @@ namespace GLibpp::Render {
         ComPtr<ID3D12Fence> fence;
         uint64_t submitted = 0;
         bool recording = false;
+        std::vector<std::shared_ptr<void>> kept;
 
     public:
 
@@ -43,6 +47,7 @@ namespace GLibpp::Render {
         // Preda zapsane prikazy karte, pocka na ne a otevre novy seznam. Pri
         // neuspechu prikazy propadnou a pristi volani to zkusi znovu; kdyz se
         // mezitim nemelo kam zapisovat (list() == nullptr), je neuspech i to.
+        // Co drzi keep, pri tom zanikne.
         HRESULT submitAndWait() noexcept
         {
             HRESULT result = E_FAIL;
@@ -58,8 +63,18 @@ namespace GLibpp::Render {
                     if (SUCCEEDED(result)) result = wait();
                 }
             }
+            if (fence->GetCompletedValue() >= submitted) kept.clear();
             const HRESULT reopened = reopen();
             return FAILED(result) ? result : reopened;
+        }
+
+        // Podrzi objekt, na ktery odkazuji zapsane prikazy, do konce pristiho
+        // submitAndWait. Bez pameti na zapis ho dokonci hned.
+        void keep(std::shared_ptr<void> object) noexcept
+        {
+            if (!object) return;
+            try { kept.push_back(std::move(object)); }
+            catch (...) { submitAndWait(); }
         }
 
     private:

@@ -23,6 +23,8 @@
     <CustomBuild Include="src\Engine\Render\Backend\D3D12\Shaders\Axis.vs.hlsl" />
     <CustomBuild Include="src\Engine\Render\Backend\D3D12\Shaders\Mesh.ps.hlsl" />
     <CustomBuild Include="src\Engine\Render\Backend\D3D12\Shaders\Mipmap.cs.hlsl" />
+    <CustomBuild Include="src\Engine\Render\Backend\D3D12\Shaders\DepthGray.ps.hlsl" />
+    <CustomBuild Include="src\Engine\Render\Backend\D3D12\Shaders\Fullscreen.vs.hlsl" />
     <CustomBuild Include="src\Engine\Render\Backend\OpenGL\Shaders\Axis.frag" />
     <CustomBuild Include="src\Engine\Render\Backend\OpenGL\Shaders\Axis.vert" />
     <CustomBuild Include="src\Engine\Render\Backend\OpenGL\Shaders\DepthGray.frag" />
@@ -180,11 +182,14 @@
     <ClInclude Include="src\Engine\Render\Backend\D3D12\MipmapsD3D12.h" />
     <ClInclude Include="src\Engine\Render\Backend\D3D12\ResourceViewsD3D12.h" />
     <ClInclude Include="src\Engine\Render\Backend\D3D12\TextureD3D12.h" />
+    <ClInclude Include="src\Engine\Render\Backend\D3D12\TriangleCounterD3D12.h" />
     <ClInclude Include="src\Engine\Render\Backend\D3D12\UploadMemoryD3D12.h" />
     <ClInclude Include="src\Engine\Render\Backend\Common\DrawConstants.h" />
     <ClInclude Include="src\Engine\Assets\DxilShader.h" />
     <ClInclude Include="src\Engine\Render\Backend\D3D12\Shaders\MeshCommon.hlsli" />
     <ClInclude Include="src\Engine\Render\Backend\D3D12\Shaders\MeshVertex.hlsli" />
+    <ClInclude Include="src\Engine\Render\Backend\D3D12\Shaders\MeshGeometry.hlsli" />
+    <ClInclude Include="src\Engine\Render\Backend\D3D12\Shaders\TriangleCount.hlsli" />
     <ClInclude Include="src\Engine\Render\Backend\D3D12\CommandQueueD3D12.h" />
     <ClInclude Include="src\Engine\Render\Backend\D3D12\BackendD3D12.h" />
     <ClInclude Include="src\Engine\Render\Backend\D3D12\GuardedBackendD3D12.h" />

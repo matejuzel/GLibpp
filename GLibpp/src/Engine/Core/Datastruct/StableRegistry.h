@@ -58,6 +58,8 @@ public:
             assert(slots.size() < std::numeric_limits<uint32_t>::max());
             index = static_cast<uint32_t>(slots.size());
 
+            // misto pro pozdejsi remove predem, aby samo nealokovalo (noexcept)
+            if (freeList.capacity() <= slots.size()) freeList.reserve(2 * slots.size() + 1);
             // jediny push_back: bud se slot prida cely, nebo vubec (objekt
             // i jeho generace ziji v jednom zaznamu, nemaji se jak rozejit)
             slots.push_back(Slot{ std::move(fresh), 0 });
@@ -66,12 +68,10 @@ public:
         return Handle{ index, slots[index].generation };
     }
 
-    void remove(Handle h) {
+    void remove(Handle h) noexcept {
         if (!isValid(h)) return;
 
-        // misto ve freeListu se zajisti driv, nez se objekt znici - kdyby
-        // push_back selhal, registr zustane beze zmeny
-        freeList.push_back(h.index);
+        freeList.push_back(h.index);   // misto uz zajistil add, nic nealokuje
 
         slots[h.index].item.reset();
         slots[h.index].generation++;

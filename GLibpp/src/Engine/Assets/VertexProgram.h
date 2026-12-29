@@ -22,7 +22,7 @@ namespace GLibpp::Assets {
     struct VertexProgram {
         const char* name;
         const GlslFile* glsl;   // nullptr = shader verzi pro OpenGL nema
-        const DxilShader* hlsl; // nullptr = nema verzi pro Direct3D 12
+        const DxilVertexProgram* hlsl; // nullptr = nema verzi pro Direct3D 12
 
         // meni polohu? false jen u VertexTransform
         bool moves;

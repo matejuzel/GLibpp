@@ -328,13 +328,14 @@ namespace D3D12Test {
 
     struct NoHlsl : Assets::VertexTransform {
         static constexpr const char* kName = "bez HLSL";
-        static constexpr const Assets::DxilShader* kHlsl = nullptr;
+        static constexpr const Assets::DxilVertexProgram* kHlsl = nullptr;
     };
     struct BadHlsl : Assets::VertexTransform {
         static constexpr const char* kName = "spatne HLSL";
         static constexpr unsigned char kBytes[] = { 1, 2, 3, 4 };
         static constexpr Assets::DxilShader kShader{ "Spatny.hlsl", kBytes, sizeof(kBytes) };
-        static constexpr const Assets::DxilShader* kHlsl = &kShader;
+        static constexpr Assets::DxilVertexProgram kProgram{ kShader, kShader };
+        static constexpr const Assets::DxilVertexProgram* kHlsl = &kProgram;
     };
 
     // tytez sceny jako na DIB
@@ -346,6 +347,8 @@ namespace D3D12Test {
         BackendScenes::compareShading<Backend>();
         BackendScenes::compareTextures<Backend>();
         BackendScenes::compareMinified<Backend>();
+        BackendScenes::compareCapture<Backend>(12);   // anizotropni filtr i bez zmensenych urovni
+        BackendScenes::compareTriangleCounts<Backend>();
         check(logged("selhal") == 0, "d3d12 sceny: zadna ohlasena chyba");
     }
 
@@ -463,6 +466,118 @@ namespace D3D12Test {
         checkDebugLayer("odmitnute textury");
     }
 
+    // Kresli, zachytava a cte jen to, co jde.
+    void testTextureTargets()
+    {
+        BackendScenes::SceneStage<GuardedBackendWarp> s;
+        const auto quad = s.add(Geometry::MeshFactory::CreateQuad(20.0f));
+        const Assets::TextureHandle a{ 0, 0 };
+        Assets::TextureData data = plainTexture(BackendScenes::kSceneW, BackendScenes::kSceneH, 0xFF102030u);
+        data.dynamic = true;
+        s.backend.textureRegister(a, data);
+        const auto image = s.backend.textureTargetGet(a);
+        const auto little = s.backend.targetCreate(RenderTargetDescriptor::Texture(4, 4));
+        s.drawingState.texture = a;
+        s.drawingState.fragmentShader = Assets::FragmentShaderId::Textured;
+        const size_t count = data.pixels.size();
+        // obsah textury a na obrazovce
+        const auto shows = [&](uint32_t color) {
+            s.drawingState.framebufferHandle = s.color;
+            s.draw(quad, Mtx4::Translation(0.0f, 0.0f, -5.0f), Core::Color(1, 2, 3));
+            const PresentImage shown = s.backend.finishFrame(s.color);
+            s.backend.clear(s.drawingState);
+            return !shown.empty() && std::vector<uint32_t>(shown.pixels, shown.pixels + count) == std::vector<uint32_t>(count, color);
+        };
+        check(s.backend.targetIsValid(image) && shows(0xFF102030u), "d3d12 dynamicka textura: ma target a zacina se svymi daty");
+
+        for (const auto& [from, to] : { std::pair{ image, image }, { image, little }, { s.depth, image }, { s.color, s.depth },
+                                        { s.color, GuardedBackendWarp::TARGET_INVALID }, { GuardedBackendWarp::TARGET_INVALID, image } })
+            s.backend.targetCopyColor(from, to);
+        s.backend.targetCopyDepthGray(s.color, image);
+        s.backend.targetCopyDepthGray(s.depth, little);
+        s.backend.targetCopyDepthGray(s.depth, s.depth);
+        check(shows(0xFF102030u), "d3d12 zachyceni: sam do sebe, jiny rozmer a jiny druh targetu se preskoci");
+        s.backend.targetCopyColor(s.color, image);
+        check(shows(0xFF101840u), "d3d12 zachyceni: stejne velka barva se zkopiruje");
+
+        // do textury, ktera je zaroven v materialu: kresli se bez ni
+        s.drawingState.framebufferHandle = image;
+        s.drawingState.depthbufferHandle = GuardedBackendWarp::TARGET_INVALID;
+        s.draw(quad, Mtx4::Translation(0.0f, 0.0f, -5.0f), Core::Color(9, 8, 7));
+        check(shows(0xFF090807u), "d3d12 textura, do ktere se prave kresli, se zaroven necte");
+        checkDebugLayer("kresleni do textury");
+
+        s.drawingState.framebufferHandle = image;
+        s.draw(quad, Mtx4::Translation(0.0f, 0.0f, -5.0f), Core::Color(5, 5, 5));   // zapsane, kdyz textura zanika
+        s.backend.textureEvict(a);
+        check(!s.backend.textureResident(a) && !s.backend.targetIsValid(image) && s.backend.textureTargetGet(a) == GuardedBackendWarp::TARGET_INVALID,
+            "d3d12 uvolnena textura nema obsah ani target");
+        check(shows(0xFF010203u), "d3d12 po uvolneni textury se kresli barvou instance");
+        check(s.backend.textureStream(a, Render::prepareTexture(plainTexture(4, 4, 0xFF445566u)))
+            && s.backend.textureTargetGet(a) == GuardedBackendWarp::TARGET_INVALID && shows(0xFF445566u),
+            "d3d12 streamovany obsah na miste dynamicke textury: target nema a kresli se");
+        checkDebugLayer("uvolneni textury");
+    }
+
+    void testStreaming()
+    {
+        BackendScenes::SceneStage<GuardedBackendWarp> s;
+        const Assets::TextureHandle slot{ 3, 0 };
+        s.backend.textureReserve(slot);
+        check(!s.backend.textureResident(slot), "d3d12 streamovane misto je na zacatku prazdne");
+        Render::PreparedTexture retired;
+        check(s.backend.textureStream(slot, Render::prepareTexture(plainTexture(4, 4, 1u)), &retired) && s.backend.textureResident(slot)
+            && s.backend.textureTargetGet(slot) == GuardedBackendWarp::TARGET_INVALID && retired.data.pixels.size() == 16,
+            "d3d12 streamovani: obsah je v miste a pixely se predaji k uvolneni jinam");
+        check(s.backend.textureStream(slot, Render::prepareTexture(plainTexture(8, 2, 2u))) && s.backend.textureResident(slot), "d3d12 streamovani: novy obsah jineho rozmeru");
+        checkDebugLayer("streamovani");
+
+        logged("");
+        Render::PreparedTexture huge;
+        huge.data = plainTexture(20000, 1, 0u);
+        Render::PreparedTexture again = huge;
+        const bool first = s.backend.textureStream(slot, std::move(huge)), second = s.backend.textureStream(slot, std::move(again));
+        check(!first && !second && !s.backend.textureResident(slot) && logged("textureStream selhalo") == 1,
+            "d3d12 streamovani, ktere nejde: misto zustane prazdne a rada selhani se ohlasi jednou");
+        check(!s.backend.textureStream(slot, Render::PreparedTexture{}), "d3d12 streamovani neplatnych dat selze");
+        check(s.backend.textureStream(slot, Render::prepareTexture(plainTexture(4, 4, 3u))), "d3d12 streamovani: po selhani to jde znovu");
+        s.backend.textureEvict(slot);
+        s.backend.textureEvict(slot);
+        check(!s.backend.textureResident(slot), "d3d12 uvolneni mista (i opakovane) obsah smaze");
+        for (int i = 0; i < 5000; ++i) {   // vic nez mist v tabulce
+            const bool ok = s.backend.textureStream(slot, Render::prepareTexture(plainTexture(1, 1, 3u)));
+            if (i % 50 == 49) (void)s.backend.finishFrame(s.color);
+            if (!ok) { check(false, "d3d12 streamovani: mista v tabulce dojdou po " + std::to_string(i)); break; }
+        }
+        check(s.backend.textureResident(slot), "d3d12 streamovani: mista po starych texturach se vraci");
+        logged("");
+        checkDebugLayer("streamovani po chybe");
+    }
+
+    void testFrameStats()
+    {
+        BackendScenes::SceneStage<GuardedBackendWarp> s;
+        const auto cube = s.add(Geometry::MeshFactory::CreateCube(1.0f));
+        const Mtx4 model = Mtx4::Translation(0.0f, 0.0f, -4.0f);
+        const auto counts = [&] { const Render::FrameStats f = s.backend.frameStatsTake(); return std::pair{ f.trianglesSubmitted, f.trianglesDrawn }; };
+        using Pair = std::pair<uint64_t, uint64_t>;
+        s.draw(cube, model, Core::Color(1, 2, 3));
+        check(counts() == Pair{ 0, 0 }, "d3d12 statistika: vypnuta nic nepocita");
+        s.backend.frameStatsEnable(true);
+        s.draw(cube, model, Core::Color(1, 2, 3));
+        s.draw(cube, Mtx4::Translation(0.0f, 0.0f, 9.0f), Core::Color(1, 2, 3));   // za kamerou
+        (void)s.backend.finishFrame(s.color);
+        check(counts() == Pair{ 24, 12 } && counts() == Pair{ 0, 0 }, "d3d12 statistika: odeslane, nakreslene a po vydani od nuly");
+        s.draw(cube, model, Core::Color(1, 2, 3));
+        check(counts() == Pair{ 12, 12 }, "d3d12 statistika: i bez vydaneho snimku");
+        s.draw(cube, model, Core::Color(1, 2, 3));
+        s.backend.frameStatsEnable(false);
+        s.backend.frameStatsEnable(true);
+        s.draw(cube, model, Core::Color(1, 2, 3));
+        check(counts() == Pair{ 12, 12 }, "d3d12 statistika: nevyzvednute se po novem zapnuti zahodi");
+        checkDebugLayer("statistika");
+    }
+
     // mista v tabulce textur
     void testResourceViews()
     {
@@ -569,6 +684,9 @@ void GLibppTests::runD3D12Tests()
         D3D12Test::testResourceViews();
         D3D12Test::testDrawing();
         D3D12Test::testTextures();
+        D3D12Test::testTextureTargets();
+        D3D12Test::testStreaming();
+        D3D12Test::testFrameStats();
         D3D12Test::testUploadMemoryReuse();
         D3D12Test::testQueueRecovers();
         D3D12Test::testFailedFrame();

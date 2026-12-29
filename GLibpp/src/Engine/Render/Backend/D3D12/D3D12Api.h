@@ -55,7 +55,8 @@ namespace GLibpp::Render {
 
     // Buffer v pameti karty (DEFAULT) nebo v pameti sdilene s procesorem (UPLOAD
     // procesor pise, READBACK procesor cte).
-    inline HRESULT createBufferD3D12(ID3D12Device& device, D3D12_HEAP_TYPE heap, uint64_t bytes, ComPtr<ID3D12Resource>& out) noexcept
+    inline HRESULT createBufferD3D12(ID3D12Device& device, D3D12_HEAP_TYPE heap, uint64_t bytes, ComPtr<ID3D12Resource>& out,
+                                     D3D12_RESOURCE_FLAGS flags = D3D12_RESOURCE_FLAG_NONE) noexcept
     {
         D3D12_RESOURCE_DESC desc{};
         desc.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
@@ -65,6 +66,7 @@ namespace GLibpp::Render {
         desc.MipLevels = 1;
         desc.SampleDesc.Count = 1;
         desc.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+        desc.Flags = flags;
         const D3D12_HEAP_PROPERTIES properties{ .Type = heap };
         // stavy, ve kterych kazdy druh pameti musi vzniknout
         const D3D12_RESOURCE_STATES state = heap == D3D12_HEAP_TYPE_UPLOAD ? D3D12_RESOURCE_STATE_GENERIC_READ

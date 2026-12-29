@@ -94,5 +94,5 @@ struct VertexEarthCurvature {
 
     static constexpr const char* kName = "zakriveni Zeme";
     static constexpr const GLibpp::Assets::GlslFile* kGlsl = &GLibpp::Assets::Glsl::VertexEarthCurvature_glsl;
-    static constexpr const GLibpp::Assets::DxilShader* kHlsl = &GLibpp::Assets::Hlsl::VertexEarthCurvature_hlsl;
+    static constexpr const GLibpp::Assets::DxilVertexProgram* kHlsl = &GLibpp::Assets::Hlsl::VertexEarthCurvature_hlsl;
 };

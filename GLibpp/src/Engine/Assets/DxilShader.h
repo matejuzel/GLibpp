@@ -13,4 +13,11 @@ namespace GLibpp::Assets {
         size_t size;
     };
 
+    // Vertex shader materialu, prelozeny dvakrat: pro kresleni a pro pocitani
+    // trojuhelniku (statistika). Z MujShader.hlsl vznikne Hlsl::MujShader_hlsl.
+    struct DxilVertexProgram {
+        DxilShader draw;
+        DxilShader count;
+    };
+
 }

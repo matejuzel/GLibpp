@@ -7,8 +7,10 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <memory>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace GLibpp::Render {
@@ -21,6 +23,8 @@ namespace GLibpp::Render {
     class MeshD3D12
     {
         ComPtr<ID3D12Resource> buffer;
+        ComPtr<ID3D12Resource> newPositions, newUvs, newNormals;   // po update misto casti bufferu
+        size_t vertexCount = 0;
 
         static_assert(sizeof(Vec4) == 4 * sizeof(float));   // shader je cte jako float4
 
@@ -68,12 +72,43 @@ namespace GLibpp::Render {
             uvs = start + uvsAt;
             if (!mesh.normals.empty()) normals = start + normalsAt;
             indexCount = uint32_t(mesh.indices.size());
+            vertexCount = mesh.positions.size();
+        }
+
+        // Nove polohy, UV a normaly; jine pocty nez pri vzniku se preskoci,
+        // indexy se nemeni. Data karta cte rovnou z pameti, kam je napsal
+        // procesor: kopie do pameti karty by se vyplatila, az kdyby je cetla
+        // vickrat. Co je uz zapsane ke kresleni, cte dal stara data. Hazi, kdyz
+        // dojde pamet; zmena pak muze byt jen castecna.
+        void update(ID3D12Device& device, CommandQueueD3D12& commands, const Geometry::MeshData& mesh)
+        {
+            if (vertexCount == 0 || mesh.positions.size() != vertexCount) return;
+            replace(device, commands, newPositions, positions, mesh.positions);
+            if (mesh.uvs.size() == vertexCount * 2) replace(device, commands, newUvs, uvs, mesh.uvs);
+            if (normals && mesh.normals.size() == vertexCount * 3) replace(device, commands, newNormals, normals, mesh.normals);
         }
 
         MeshD3D12(const MeshD3D12&) = delete;
         MeshD3D12& operator=(const MeshD3D12&) = delete;
 
     private:
+
+        template <typename T>
+        static void replace(ID3D12Device& device, CommandQueueD3D12& commands, ComPtr<ID3D12Resource>& current,
+                            D3D12_GPU_VIRTUAL_ADDRESS& address, const std::vector<T>& data)
+        {
+            const auto old = std::make_shared<ComPtr<ID3D12Resource>>(current);
+            ComPtr<ID3D12Resource> fresh;
+            void* mapped = nullptr;
+            const D3D12_RANGE nothing{ 0, 0 };
+            verifyD3D12(createBufferD3D12(device, D3D12_HEAP_TYPE_UPLOAD, data.size() * sizeof(T), fresh), "zmena meshe");
+            verifyD3D12(fresh->Map(0, &nothing, &mapped), "zmena meshe");
+            write(mapped, 0, data);
+            fresh->Unmap(0, nullptr);
+            current = std::move(fresh);
+            address = current->GetGPUVirtualAddress();
+            commands.keep(old);
+        }
 
         // misto pro data na konci bufferu
         template <typename T>

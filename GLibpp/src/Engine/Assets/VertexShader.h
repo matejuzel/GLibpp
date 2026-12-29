@@ -29,7 +29,7 @@ namespace GLibpp::Assets {
     //
     //         static constexpr const char* kName = "muj shader";   // do hlaseni
     //         static constexpr const GlslFile* kGlsl = &Glsl::MujShader_glsl;   // nullptr = na OpenGL nepujde
-    //         static constexpr const DxilShader* kHlsl = &Hlsl::MujShader_hlsl;   // nullptr = na Direct3D 12 nepujde
+    //         static constexpr const DxilVertexProgram* kHlsl = &Hlsl::MujShader_hlsl;   // nullptr = na Direct3D 12 nepujde
     //     };
     //
     // Params nastavuje DrawList::setVertexParams, i kazdy snimek jinak. Drzi se
@@ -97,7 +97,7 @@ namespace GLibpp::Assets {
         { S::position(in, uni, block) } noexcept -> std::same_as<VertexPosition>;
         { S::kName } -> std::convertible_to<const char*>;
         { S::kGlsl } -> std::convertible_to<const GlslFile*>;
-        { S::kHlsl } -> std::convertible_to<const DxilShader*>;
+        { S::kHlsl } -> std::convertible_to<const DxilVertexProgram*>;
     }
         && std::is_default_constructible_v<typename S::Params>
         && std::is_trivially_copyable_v<typename S::Params> && sizeof(typename S::Params) <= kMaxVertexParams

@@ -299,9 +299,10 @@ namespace GLibpp::Render {
         }
 
         // notifikace o zmene dat meshe (dynamicke meshe) - backend si obnovi svou kopii
-        // pozic a UV. Indexy se menit nesmi a nekopiruji se; mesh s jinym poctem
+        // pozic, UV a normal (ty jen, kdyz je mesh mel uz pri registraci). Indexy se menit nesmi a nekopiruji se; mesh s jinym poctem
         // vrcholu nez pri registraci se preskoci; UV jine delky nez 2 na vrchol
-        // zustanou puvodni. Oboji zatim bez hlaseni (Chyba-26).
+        // zustanou puvodni, normaly stejne. Oboji zatim bez hlaseni (Chyba-26).
+        // Kdyz dojde pamet, muze se zmenit jen cast (Direct3D 12, ohlasi se).
         void meshUpdate(Assets::MeshHandle h, const Geometry::MeshData& mesh) noexcept
         {
             backend.meshUpdate(h, mesh);
