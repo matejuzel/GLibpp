@@ -114,7 +114,8 @@ namespace GLibppTests {
             // --- Lambert: ambientni podlaha z uniformu (SetLight, ambient) ---
             {
                 ShaderUniforms brighter = uni;
-                brighter.ambient = 0.5f;
+                brighter.ambient = GLibpp::Render::lightGray(0.5f);
+                brighter.diffuse = GLibpp::Render::lightGray(0.5f);
                 clearColor(target, 0u);
                 lambertFn(target, nullptr, makeTri(base, 0.0f, 0.0f, -1.0f), brighter);
                 check(pixelAt(target, 5, 5) == expectedLambert(base, 0.5f),
@@ -123,6 +124,19 @@ namespace GLibppTests {
                 lambertFn(target, nullptr, makeTri(base, 0.0f, 0.0f, 1.0f), brighter);
                 check(pixelAt(target, 5, 5) == expectedLambert(base, 1.0f),
                     "Lambert: vyssi ambient plne osvetlenou plochu neprepali (I = 1.0)");
+
+                // barevne svetlo (Funkce-39): kazda slozka zvlast, soucet nejvys 1
+                ShaderUniforms colored = uni;
+                colored.diffuse = { 0.5f, 0.75f, 1.0f };
+                colored.ambient = { 0.25f, 0.5f, 0.75f };
+                const Color white(200, 200, 200, 255);
+                clearColor(target, 0u);
+                lambertFn(target, nullptr, makeTri(white, 0.0f, 0.0f, 1.0f), colored);
+                const uint32_t lit = pixelAt(target, 5, 5);
+                clearColor(target, 0u);
+                lambertFn(target, nullptr, makeTri(white, 0.0f, 0.0f, -1.0f), colored);
+                check(lit == Color(150, 200, 200, 255).toRGBA() && pixelAt(target, 5, 5) == Color(50, 100, 150, 255).toRGBA(),
+                    "Lambert: barevne svetlo nasobi kazdou slozku zvlast a soucet se orizne");
             }
 
             // --- Lambert: normala kolmo na svetlo -> ambientni podlaha ---

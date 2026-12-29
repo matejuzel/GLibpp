@@ -6,8 +6,8 @@
 namespace GLibpp::Render {
 
     // Ploche Lambertovo stinovani: smerove svetlo,
-    // intenzita = A + clamp(N.L, 0, 1) * (kDiffuse - A), A = ambientni podlaha
-    // z uniformu (ShaderUniforms::ambient, vychozi kAmbient).
+    // intenzita po slozkach = ambient + clamp(N.L, 0, 1) * diffuse, nejvys 1
+    // (lightOn; barvy z uniformu, vychozi bile svetlo s podlahou kAmbient).
     //
     // N je normala trojuhelniku (B - A) x (C - A) ve view space - podle
     // konvence orientace (viz MeshData.h) miri z lice plochy ven. L je smer OD
@@ -35,16 +35,12 @@ namespace GLibpp::Render {
 
         static GLIB_HD TriCtx setup(const TriangleInput& tri, const ShaderUniforms& uni) noexcept
         {
-            float dotNL = tri.nx * uni.lightX + tri.ny * uni.lightY + tri.nz * uni.lightZ;
-            if (dotNL < 0.0f) dotNL = 0.0f;
-            if (dotNL > 1.0f) dotNL = 1.0f;
-
-            const float I = uni.ambient + dotNL * (kDiffuse - uni.ambient);
+            const LightColor I = lightOn(uni, tri.nx * uni.lightX + tri.ny * uni.lightY + tri.nz * uni.lightZ);
 
             return { Core::Color(
-                uint8_t(tri.color.r * I),
-                uint8_t(tri.color.g * I),
-                uint8_t(tri.color.b * I),
+                uint8_t(tri.color.r * I.r),
+                uint8_t(tri.color.g * I.g),
+                uint8_t(tri.color.b * I.b),
                 tri.color.a
             ).toRGBA() };
         }

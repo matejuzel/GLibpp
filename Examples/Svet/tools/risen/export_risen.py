@@ -157,11 +157,17 @@ def layer_overlays(m):
         over.update((x[0], x[1]) for x in g[1:])
     return over
 
+# Podzemi ma predpocitane stineni 0 - ve hre na nej sviti jen pochodne. Svet svetla z pochodni nema,
+# proto je nejtmavsi stin jen takhle tmavy, jinak by jeskyne byly cerne. Plati pro cely svet: zmirni to
+# i zapecene stiny venku (podzemi se v datech nijak nepozna).
+MIN_SHADE = 0.45
+
 def vertex_color(m, i):
     """barva vrcholu pro michani: RGB = predpocitane stinovani (alfa druhe barvy), A = vaha vrstvy (alfa prvni)"""
     c0 = risenmesh.attr(m, 10, 0); c1 = risenmesh.attr(m, 10, 1)
     w = m.vbuf[i * m.stride + c0[0] + 3] / 255.0 if c0 else 1.0
     ao = m.vbuf[i * m.stride + c1[0] + 3] / 255.0 if c1 else 1.0
+    ao = MIN_SHADE + (1.0 - MIN_SHADE) * ao
     return ao, w
 
 def layer_keep(m):

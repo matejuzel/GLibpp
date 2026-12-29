@@ -19,6 +19,8 @@ $P -B $T/priprav_svet.py $O/risen_teren $O/risen_obj/svet.obj --meritko 0.01 --z
 echo "start 240.0 80.0 -60.0 -2.3" >> $O/risen_teren/scena.txt
 # 3. stromy, objekty, dveře, truhly a ohně -> nová scéna, která na kusy z kroku 2 jen ukazuje
 $P -B $T/risen/export_objekty.py $HRA $O/risen_teren $O/risen_svet --textury $O/risen_obj/textures
+# 4. počasí, denní doba, obloha a zóny s vlastní mlhou -> pocasi.txt a obrázky mraků a měsíce
+$P -B $T/risen/risenpocasi.py $HRA $O/risen_svet
 ```
 
 ```bat
@@ -47,6 +49,7 @@ Užitečné přepínače: `export_risen.py --bez-vegetace`, `--dosah-vegetace 12
 | `risenspt.py` | předpisy stromů SpeedTree `._xspt` |
 | `risentrees.py` | vypěstuje strom z předpisu; `billboard` = dva obdélníky pro dálku |
 | `risenfire.py` | textura plamene a svíčky a tabulka `FLAMES`: který model hoří a kde |
+| `risenpocasi.py` | krok 4; tabulka `TRACKS` = význam křivek hry, `WEATHERS` = co přepíná klávesa P |
 | `nahled_stromu.py` | obrázek všech stromů vedle siluet ze hry, bez okna |
 
 ## Jak to funguje
@@ -58,11 +61,16 @@ Užitečné přepínače: `export_risen.py --bez-vegetace`, `--dosah-vegetace 12
   z materiálu hry, a na hladinách navíc vrstva vlnek. Pěnu hra k obrazu přičítá (černá = nic), engine přičítat
   neumí, proto dostane průhlednost podle jasu.
 - **Oheň:** hra ho skládá z částic. Tady se smyčka 16 snímků spočítá předem z obrázků hry a engine je střídá.
+- **Počasí:** hra má pro každé počasí křivky hodnot během dne (barva a síla slunce a okolí, mlha, obloha, mraky). Svět je
+  čte beze změny a na rozsah obrazu je převede křivkou. Bažina, tábory a jeskyně jsou zóny s vlastním počasím.
+- **Jeskyně:** hra je osvětluje jen pochodněmi. Tady mají slabé světlo v barvě své mlhy a předpočítané stínění
+  se zesvětlí (`MIN_SHADE` v `export_risen.py`), jinak by byly černé.
 - **Dosah a úrovně detailu** jsou v `scena.txt` u každého dílu; formát popisuje začátek `Examples/Svet/src/main.cpp`.
 
 ## Známá omezení
 
 - Tři malé banyány a mořské rostliny zůstávají jako siluety i zblízka.
 - Truhly, dveře a páky se nehýbou (animace objektů je backlog `Funkce-38`).
-- Oheň nesvítí na okolí, voda neodráží. Kouř, mlha a ostatní částice chybí.
+- Oheň nesvítí na okolí, voda neodráží. Kouř a ostatní částice chybí.
+- Slunce nevrhá stíny, chybí HDR a záře hry; déšť padá i pod střechou.
 - Uhlí kovárny v klášteře a oheň v kamnech nehoří – místo plamene v modelu není určené.

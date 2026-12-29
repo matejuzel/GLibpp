@@ -70,15 +70,13 @@ namespace GLibpp::Render {
             float dotNL = 0.0f;
             if (length2 > 0.0f)
                 dotNL = (nx * uni.lightX + ny * uni.lightY + nz * uni.lightZ) / sqrtf(length2);
-            if (!(dotNL > 0.0f)) dotNL = 0.0f;
-            if (dotNL > 1.0f) dotNL = 1.0f;
 
-            const float I = uni.ambient + dotNL * (ShaderLambert::kDiffuse - uni.ambient);
+            const LightColor I = lightOn(uni, dotNL);
 
             // kanaly primo z ARGB: Core::Color by byla v Debugu dve volani na pixel
-            const uint32_t r = uint32_t(float((ctx.color >> 16) & 0xFFu) * I);
-            const uint32_t g = uint32_t(float((ctx.color >> 8) & 0xFFu) * I);
-            const uint32_t b = uint32_t(float(ctx.color & 0xFFu) * I);
+            const uint32_t r = uint32_t(float((ctx.color >> 16) & 0xFFu) * I.r);
+            const uint32_t g = uint32_t(float((ctx.color >> 8) & 0xFFu) * I.g);
+            const uint32_t b = uint32_t(float(ctx.color & 0xFFu) * I.b);
             return (ctx.color & 0xFF000000u) | (r << 16) | (g << 8) | b;
         }
     };

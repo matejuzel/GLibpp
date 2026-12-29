@@ -218,7 +218,7 @@ namespace {
             s.clearColor = drawingState.clearColor;
             s.light[0] = drawingState.lightX; s.light[1] = drawingState.lightY; s.light[2] = drawingState.lightZ;
             s.textureTint = drawingState.textureTint;
-            s.ambient = drawingState.lightAmbient;
+            s.ambient = drawingState.lightAmbient.g;
             s.bend = drawingState.vertexBlock(Assets::kVertexProgram<VertexEarthCurvature>).data[0];
             s.fog[0] = drawingState.fogColor.r; s.fog[1] = drawingState.fogDensity; s.fog[2] = drawingState.fogBase; s.fog[3] = drawingState.fogFalloff; s.fog[4] = drawingState.fogGroundBend;
             s.vertexShader = drawingState.vertexShader;
@@ -1708,6 +1708,31 @@ namespace GLibppTests {
         check(drawnAmbient(false, 0.0f) == Render::kDefaultAmbient, "ambient: bez SetLight vychozi");
         check(drawnAmbient(true, 0.45f) == 0.45f, "ambient: SetLight ho preda do stavu kresleni");
         check(drawnAmbient(true, 3.0f) == 1.0f && drawnAmbient(true, -1.0f) == 0.0f, "ambient: mimo 0..1 se orizne");
+
+        // barevne svetlo (Funkce-39): barvy projdou po slozkach, orizly na 0..1;
+        // bile svetlo ma ze smeru zbytek do plne barvy
+        const auto lightAfter = [&](auto set) {
+            Render::DrawList l(8);
+            set(l);
+            RecordingBackend backend;
+            Render::DrawingState drawingState;
+            MeshDrawItem arena[8];
+            Render::SubmitState reports;
+            Render::submitDrawList(backend, drawingState, l.begin(), l.end(), res, arena, std::size(arena), reports);
+            return drawingState;
+        };
+        const auto isLight = [](const Render::LightColor& c, float r, float g, float b) { return c.r == r && c.g == g && c.b == b; };
+        const Vec4 up(0.0f, 1.0f, 0.0f, 0.0f);
+        const Render::DrawingState colored = lightAfter([&](Render::DrawList& l) { l.setLight(up, { 0.9f, 0.5f, 0.25f }, { 0.1f, 0.2f, 0.3f }); });
+        check(isLight(colored.lightDiffuse, 0.9f, 0.5f, 0.25f) && isLight(colored.lightAmbient, 0.1f, 0.2f, 0.3f) && colored.lightY == 1.0f,
+              "barevne svetlo: SetLight preda obe barvy po slozkach");
+        const float nan = std::numeric_limits<float>::quiet_NaN();
+        const Render::DrawingState wild = lightAfter([&](Render::DrawList& l) { l.setLight(up, { 2.0f, -1.0f, nan }, { nan, 7.0f, -0.5f }); });
+        check(isLight(wild.lightDiffuse, 1.0f, 0.0f, 0.0f) && isLight(wild.lightAmbient, 0.0f, 1.0f, 0.0f),
+              "barevne svetlo: slozky mimo 0..1 se oriznou, NaN = 0");
+        const Render::DrawingState white = lightAfter([&](Render::DrawList& l) { l.setLight(up, 0.25f); });
+        check(isLight(white.lightDiffuse, 0.75f, 0.75f, 0.75f) && isLight(white.lightAmbient, 0.25f, 0.25f, 0.25f),
+              "barevne svetlo: bile svetlo ma ze smeru 1 - ambient");
 
         // retez kvalit: lepsi misto -> misto -> bezna textura
         const TextureHandle better = res.textureRegisterStreamed(slot);

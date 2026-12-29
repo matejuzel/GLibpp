@@ -8,7 +8,7 @@
 layout(binding = 0) uniform sampler2D image;
 
 flat in vec4 vColor;
-flat in float vIntensity;
+flat in vec3 vIntensity;
 in vec3 vNormal;
 in vec2 vUv;
 in vec4 vTint;
@@ -46,7 +46,7 @@ ivec4 surface()
     if (id == kAniso) return levels(texture(image, vUv));
     if (id == kTexturedLit || id == kTexturedLitColored) {
         ivec4 texel = levels(texture(image, vUv));
-        ivec3 lit = (texel.rgb * int(vIntensity * 256.0)) >> 8;
+        ivec3 lit = (texel.rgb * ivec3(vIntensity * 256.0)) >> 8;
         lit = (lit * (ivec3(u[6].rgb) + 1)) >> 8;
         return id == kTexturedLit ? ivec4(lit, 255) : tinted(ivec4(lit, texel.a));
     }

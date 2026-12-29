@@ -637,8 +637,8 @@ namespace GLibpp::Render {
                 r.drawingState.lightX = c.light.x;
                 r.drawingState.lightY = c.light.y;
                 r.drawingState.lightZ = c.light.z;
-                const float a = c.light.ambient;
-                r.drawingState.lightAmbient = a >= 0.0f ? (a <= 1.0f ? a : 1.0f) : 0.0f;   // orez 0..1, NaN -> 0
+                r.drawingState.lightDiffuse = clampedLight(c.light.diffuse);
+                r.drawingState.lightAmbient = clampedLight(c.light.ambient);
             }
 
             static void execSetVertexParams(DrawListReplay& r, const Cmd& c)

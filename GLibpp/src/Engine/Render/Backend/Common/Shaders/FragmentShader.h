@@ -80,13 +80,29 @@ namespace GLibpp::Render {
         // vysledne barvy; 0xFFFFFFFF = bez odstinu. Pouziva TexturedLit.
         uint32_t tint = 0xFFFFFFFFu;
 
-        // ambientni podlaha osvetleni 0..1 (DrawingState::lightAmbient,
-        // SetLight); vychozi kDefaultAmbient. Pouzivaji Lambert, SmoothLambert a TexturedLit.
-        float ambient = kDefaultAmbient;
+        // barva svetla ze smeru light a svetla odevsad (DrawingState::
+        // lightDiffuse, lightAmbient; SetLight). Cte je lightOn.
+        LightColor diffuse = { 1.0f - kDefaultAmbient, 1.0f - kDefaultAmbient, 1.0f - kDefaultAmbient };
+        LightColor ambient = { kDefaultAmbient, kDefaultAmbient, kDefaultAmbient };
 
         // mlha (SetFog, SetHeightFog); cte ji jen obal Fogged
         Fog fog;
     };
+
+    // Osvetleni plochy, jejiz normala svira se smerem ke svetlu kosinus dotNL:
+    // cim se nasobi slozky jeji barvy, 0..1. Odvracena plocha ma jen ambient.
+    GLIB_HD LightColor lightOn(const ShaderUniforms& uni, float dotNL) noexcept
+    {
+        if (!(dotNL > 0.0f)) dotNL = 0.0f;
+        if (dotNL > 1.0f) dotNL = 1.0f;
+        LightColor c{ uni.ambient.r + dotNL * uni.diffuse.r,
+                      uni.ambient.g + dotNL * uni.diffuse.g,
+                      uni.ambient.b + dotNL * uni.diffuse.b };
+        if (c.r > 1.0f) c.r = 1.0f;
+        if (c.g > 1.0f) c.g = 1.0f;
+        if (c.b > 1.0f) c.b = 1.0f;
+        return c;
+    }
 
     // ---- pomocna matematika samplovani (spolecna vic shaderum) ----
 

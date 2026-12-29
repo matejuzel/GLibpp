@@ -215,8 +215,10 @@ namespace GLibpp::Render {
         // Shadery ho dostanou otocene do view space (lightDirectionView).
         float lightX = 0.0f, lightY = 0.0f, lightZ = 0.0f;
 
-        // ambientni podlaha osvetleni 0..1 (SetLight); vychozi kDefaultAmbient
-        float lightAmbient = kDefaultAmbient;
+        // barva smeroveho svetla a svetla odevsad (SetLight), slozky 0..1;
+        // plocha licem ke svetlu ma jejich soucet, nejvys 1
+        LightColor lightDiffuse = lightGray(1.0f - kDefaultAmbient);
+        LightColor lightAmbient = lightGray(kDefaultAmbient);
 
         // navazane targety (SetFramebuffer, SetDepthbuffer). Bez framebufferu
         // (nebo s hloubkovym targetem misto barevneho) se kresleni preskoci; bez depth bufferu (nebo s depth bufferem

@@ -361,7 +361,7 @@ namespace BackendScenes {
         compareWithDib<Hardware>("textura s filtrem a svetlem", 60, [&](auto& s) {
             const auto quad = s.add(repeated(0.0f, 1.0f));
             s.texture(9, 6, noise);
-            s.drawingState.lightX = 0.4f; s.drawingState.lightY = 0.3f; s.drawingState.lightZ = 0.8f; s.drawingState.lightAmbient = 0.3f;
+            s.drawingState.lightX = 0.4f; s.drawingState.lightY = 0.3f; s.drawingState.lightZ = 0.8f; s.drawingState.lightAmbient = Render::lightGray(0.3f); s.drawingState.lightDiffuse = Render::lightGray(1.0f - 0.3f);
             s.drawingState.fragmentShader = FragmentShaderId::TexturedAniso;
             s.draw(quad, Mtx4::Translation(-1.6f, 1.0f, -7.0f) * Mtx4::RotationY(0.3f), orange);
             s.drawingState.fragmentShader = FragmentShaderId::TexturedLit;
@@ -448,6 +448,21 @@ namespace BackendScenes {
             s.draw(base, tilted, Core::Color(255, 0, 0));
             s.draw(base, Mtx4::Translation(2.6f, -2.0f, -6.5f), Core::Color(60, 170, 80, 90));
         }, 1, 4);
+        // barevne svetlo ze smeru i odevsad (Funkce-39) ve vsech osvetlenych
+        // shaderech; soucet na zelene presahuje 1 a orizne se
+        compareWithDib<Hardware>("barevne svetlo", 200, [&](auto& s) {
+            const auto quad = s.add(MeshFactory::CreateQuad(4.0f));
+            s.drawingState.lightX = 0.3f; s.drawingState.lightY = 0.2f; s.drawingState.lightZ = 0.8f;
+            s.drawingState.lightDiffuse = { 0.9f, 0.7f, 0.1f };
+            s.drawingState.lightAmbient = { 0.05f, 0.5f, 0.4f };
+            s.drawingState.fragmentShader = FragmentShaderId::Lambert;
+            s.draw(quad, Mtx4::Translation(-2.6f, 1.6f, -8.0f), Core::Color(230, 220, 210));
+            s.drawingState.fragmentShader = FragmentShaderId::SmoothLambert;
+            s.draw(quad, Mtx4::Translation(2.6f, 1.6f, -8.0f), Core::Color(230, 220, 210));
+            s.drawingState.fragmentShader = FragmentShaderId::TexturedLit;
+            s.texture(7, 5, [](uint32_t x, uint32_t y) { return 0xFF000000u | noise(x, y); });
+            s.draw(quad, Mtx4::Translation(0.0f, -2.2f, -7.0f), orange);
+        }, 1, 4);   // filtr karty, jako "textura s filtrem a svetlem"
         // posun textury v case (Funkce-37), i na plose orezane blizkou rovinou a s mlhou
         compareWithDib<Hardware>("posun textury", 200, [&](auto& s) {
             const auto quad = s.add(MeshFactory::CreateQuad(4.0f));
@@ -488,7 +503,7 @@ namespace BackendScenes {
             for (size_t i = 0; i < partial.normals.size() / 2; ++i) partial.normals[i] = 0.0f;   // pulka vrcholu bez normaly
             const auto some = s.add(std::move(partial));
             s.drawingState.setView(Mtx4::RotationX(0.2f));
-            s.drawingState.lightX = 0.6f; s.drawingState.lightY = 0.7f; s.drawingState.lightZ = 0.4f; s.drawingState.lightAmbient = 0.15f;
+            s.drawingState.lightX = 0.6f; s.drawingState.lightY = 0.7f; s.drawingState.lightZ = 0.4f; s.drawingState.lightAmbient = Render::lightGray(0.15f); s.drawingState.lightDiffuse = Render::lightGray(1.0f - 0.15f);
             s.drawingState.fragmentShader = FragmentShaderId::SmoothLambert;
             const Mtx4 squeezed = Mtx4::RotationY(0.7f) * Mtx4::Scaling(1.8f, 0.7f, 1.0f);   // normala neni jen otocena
             s.draw(smooth, Mtx4::Translation(-1.5f, 1.2f, -6.0f) * squeezed, orange);
@@ -601,7 +616,7 @@ namespace BackendScenes {
             s.drawingState.setView(Mtx4::RotationY(0.3f) * Mtx4::RotationX(0.4f));
             s.draw(cube, Mtx4::Translation(-2.5f, 1.5f, -7.0f) * Mtx4::RotationY(0.7f), orange);   // svetlo od kamery
             s.drawingState.lightX = 0.3f; s.drawingState.lightY = 0.9f; s.drawingState.lightZ = 0.2f;
-            s.drawingState.lightAmbient = 0.35f;
+            s.drawingState.lightAmbient = Render::lightGray(0.35f); s.drawingState.lightDiffuse = Render::lightGray(1.0f - 0.35f);
             s.draw(ball, Mtx4::Translation(1.0f, 0.5f, -6.0f) * Mtx4::Scaling(1.3f), blue);
             s.drawingState.fragmentShader = FragmentShaderId::Solid;
             s.draw(cube, Mtx4::Translation(1.5f, -2.0f, -8.0f) * Mtx4::RotationX(0.5f), green);

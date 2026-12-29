@@ -14,4 +14,9 @@
       <Filter>Zdrojové soubory</Filter>
     </ClCompile>
   </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="src\Weather.h">
+      <Filter>Zdrojové soubory</Filter>
+    </ClInclude>
+  </ItemGroup>
 </Project>

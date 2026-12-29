@@ -5,6 +5,7 @@
 // jen POD parametry a deklarace launcheru. Definice ziji v RasterizerCUDA.cu.
 
 #include "AxisLine.h"
+#include "DefaultLight.h"
 #include "Fog.h"
 
 #include <cuda_runtime_api.h>
@@ -53,7 +54,8 @@ namespace GLibpp::Render {
         // smer ke svetlu ve view space, jednotkovy (DrawingState::lightDirectionView)
         float lightX, lightY, lightZ;
         uint32_t tint;            // ladici odstin (ShaderUniforms::tint)
-        float ambient;            // ambientni podlaha (ShaderUniforms::ambient)
+        LightColor diffuse, ambient;   // barvy svetla (ShaderUniforms)
+        uint32_t reserved;             // drzi zarovnani
 
         // konstanty vertex shaderu (Assets::VertexBlock)
         float vertexBlock[12];
@@ -66,9 +68,8 @@ namespace GLibpp::Render {
         // fragment shader necte (Assets::usesVertexColors)
         const uint32_t* colors;
 
-        // posun UV (Assets::UvOffset, pohyb textury v case); reserved drzi zarovnani
+        // posun UV (Assets::UvOffset, pohyb textury v case)
         float offsetU, offsetV;
-        float reserved[2];
     };
     static_assert(sizeof(DrawEntryCUDA) % 16 == 0, "radek tabulky musi zustat 16B zarovnany");
 

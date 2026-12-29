@@ -76,7 +76,7 @@ namespace GLibpp::Render {
         struct ClearPayload    { Core::Color color; };
         struct FlagPayload     { bool enabled; };                         // SetDebugTint
         struct TexturePayload  { Assets::TextureHandle texture; };        // CopyColor i CopyDepthGray
-        struct LightPayload    { float x, y, z, ambient; };               // SetLight: smer KE svetlu ve svete + ambient
+        struct LightPayload    { float x, y, z; LightColor diffuse, ambient; };   // SetLight: smer KE svetlu ve svete, barvy
 
         struct VertexParamsPayload {                                      // SetVertexParams: bajty Shader::Params
             const Assets::VertexProgram* shader;
@@ -268,7 +268,16 @@ namespace GLibpp::Render {
         // odvracena od svetla); mimo rozsah se orizne, NaN = 0. Plati jako smer az do
         // dalsiho SetLight.
         void setLight(const Vec4& towardLight, float ambient = kDefaultAmbient) {
-            if (Command* c = push(Kind::SetLight)) c->light = { towardLight.x, towardLight.y, towardLight.z, ambient };
+            const LightColor a = clampedLight(lightGray(ambient));
+            setLight(towardLight, lightGray(1.0f - a.r), a);
+        }
+
+        // Totez s barevnym svetlem (Funkce-39): diffuse = barva svetla ze smeru
+        // towardLight (slunce), ambient = barva svetla odevsad (obloha). Barva
+        // povrchu se nasobi souctem ambient + diffuse * cos(uhel dopadu) po
+        // slozkach, soucet se orizne na 1. Slozky mimo 0..1 se oriznou, NaN = 0.
+        void setLight(const Vec4& towardLight, const LightColor& diffuse, const LightColor& ambient) {
+            if (Command* c = push(Kind::SetLight)) c->light = { towardLight.x, towardLight.y, towardLight.z, diffuse, ambient };
         }
 
         // Parametry vertex shaderu klienta pro dalsi kresleni s materialem,

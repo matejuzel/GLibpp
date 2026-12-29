@@ -46,7 +46,7 @@ int4 surface(Varyings v)
     if (id == kTexturedLit || id == kTexturedLitColored)
     {
         int4 texel = levels(image.SampleGrad(filtered, v.uv, dx, dy));
-        int3 lit = (texel.rgb * int(v.intensity * 256.0)) >> 8;
+        int3 lit = (texel.rgb * int3(v.intensity * 256.0)) >> 8;
         lit = (lit * (int3(u[6].rgb) + 1)) >> 8;
         if (id == kTexturedLit) return int4(lit, 255);
         return tinted(int4(lit, texel.a), v.tint);

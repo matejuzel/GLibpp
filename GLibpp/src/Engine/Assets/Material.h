@@ -39,7 +39,8 @@ struct Material {
     // zapecena sada takove polozky kresli az po ostatnich, v poradi registrace.
     // Prednost pred alphaTest. Drateny model ho ignoruje.
     // CUDA: kresleni se stejnou texturou jdou v jedne davce, takze kde se
-    // prekryvaji, neni poradi michani mezi nimi zarucene.
+    // prekryvaji, neni poradi michani mezi nimi zarucene; bez textury to plati
+    // jen pro instance tehoz meshe kreslene za sebou.
     bool blend = false;
 
     // Dosah zobrazeni (jednotky sveta): polozka zapecene sady, jejiz obalka je

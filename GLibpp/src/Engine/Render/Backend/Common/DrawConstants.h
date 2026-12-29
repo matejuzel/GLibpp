@@ -17,15 +17,16 @@ namespace GLibpp::Render {
     // Konstanty jednoho kresleni pro backendy, kde kresli karta (OpenGL, Direct3D
     // 12). Shadery obou je ctou jako pole ctveric u[] se stejnym rozlozenim.
 
-    // u: 0 viewport -> target (meritko xy, posun zw), 1 smer ke svetlu + ambient,
+    // u: 0 viewport -> target (meritko xy, posun zw), 1 smer ke svetlu,
     // 2 invFalloff, cameraLevel, cameraExp, groundBend, 3 rise0, riseDX, riseDY, posun U,
     // 4 x = shader, y = drateny model, z = alfa test, w = mesh ma normaly,
     // 5 xy = 1 / rozmer viewportu, z = je textura, w = mesh ma barvy vrcholu,
     // 6 ladici odstin 0..255 + posun V, 7 barva mlhy 0..255 + hustota,
     // 8 paprsek pixelu (rayX0, rayDX, rayY0, rayDY),
-    // 9 az 11 Block vertex shaderu (Assets::VertexBlock).
-    inline constexpr int kVertexBlockRow = 9;
-    inline constexpr int kMeshConstantRows = 12;
+    // 9 barva svetla ze smeru, 10 barva svetla odevsad (0..1),
+    // 11 az 13 Block vertex shaderu (Assets::VertexBlock).
+    inline constexpr int kVertexBlockRow = 11;
+    inline constexpr int kMeshConstantRows = 14;
     static_assert(sizeof(Assets::VertexBlock) == (kMeshConstantRows - kVertexBlockRow) * 4 * sizeof(float));
 
     struct MeshConstants { float u[kMeshConstantRows][4] = {}; };
@@ -85,7 +86,10 @@ namespace GLibpp::Render {
         const Viewport area = drawingState.getViewport();
         detail::viewportToTarget(area, float(width), float(height), u[0]);
         drawingState.lightDirectionView(u[1][0], u[1][1], u[1][2]);
-        u[1][3] = drawingState.lightAmbient;
+        const LightColor& diffuse = drawingState.lightDiffuse;
+        const LightColor& ambient = drawingState.lightAmbient;
+        set(u[9], diffuse.r, diffuse.g, diffuse.b, 0.0f);
+        set(u[10], ambient.r, ambient.g, ambient.b, 0.0f);
         const Assets::VertexBlock block = drawingState.vertexBlock(*drawingState.vertexShader);
         std::memcpy(u[kVertexBlockRow], block.data, sizeof(block.data));
         set(u[4], float(drawingState.fragmentShader), wired ? 1.0f : 0.0f,

@@ -11,7 +11,7 @@ struct Vertex { float4 clip; float3 view; };
 float4 transform(float4 m[4], float4 p) { return float4(dot(m[0], p), dot(m[1], p), dot(m[2], p), dot(m[3], p)); }
 
 // i-ta ctverice Block vertex shaderu materialu (Assets/VertexShader.h)
-float4 block(int i) { return u[9 + i]; }
+float4 block(int i) { return u[11 + i]; }
 
 Vertex transformed(float4 p, uint instance)
 {

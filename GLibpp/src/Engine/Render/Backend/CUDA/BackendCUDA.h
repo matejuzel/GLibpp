@@ -546,6 +546,7 @@ namespace GLibpp::Render {
             // smer ke svetlu ve view space (SetLight; jinak od kamery)
             drawingState.lightDirectionView(tmpl.lightX, tmpl.lightY, tmpl.lightZ);
             tmpl.tint = drawingState.textureTint;
+            tmpl.diffuse = drawingState.lightDiffuse;
             tmpl.ambient = drawingState.lightAmbient;
             tmpl.offsetU = drawingState.uvOffset.u;
             tmpl.offsetV = drawingState.uvOffset.v;
@@ -563,7 +564,8 @@ namespace GLibpp::Render {
             const Fog fog = drawingState.fog();
             // pruhledne kresleni (michani) jen se stejnou texturou: ruzne
             // vrstvy se prekryvaji a v jedne davce by se pretahovaly o pixel;
-            // jedna vrstva sama sebe neprekryva (prekryv uvnitr vrstvy = zavod, akceptovano)
+            // jedna vrstva sama sebe neprekryva (prekryv uvnitr vrstvy = zavod, akceptovano).
+            // Bez textury nic nerika, ze jde o tutez vrstvu (obloha: zar pres opar) - kazde kresleni zvlast
             const bool mergeable = !wiredFlag && depthPtr != nullptr;
             const bool sameKey = batch.count != 0
                 && batch.colorPixels == target.d_pixels && batch.colorW == target.descriptor.width
@@ -572,7 +574,7 @@ namespace GLibpp::Render {
                 && batch.vpW == vp.width && batch.vpH == vp.height
                 && batch.shaderId == shaderId && batch.vertexShader == drawingState.vertexShader && batch.wireframe == wiredFlag
                 && batch.alphaTest == drawingState.alphaTest && batch.blend == drawingState.blend
-                && (!drawingState.blend || batch.blendTexture == tmpl.texture) && batch.fog == fog;
+                && (!drawingState.blend || (tmpl.texture != nullptr && batch.blendTexture == tmpl.texture)) && batch.fog == fog;
             if (batch.count != 0 && (!sameKey || !mergeable)) flushDraws();
 
             for (uint32_t i = 0; i < count; ++i)

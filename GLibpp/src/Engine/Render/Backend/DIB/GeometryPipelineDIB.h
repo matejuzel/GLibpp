@@ -143,6 +143,7 @@ namespace GLibpp::Render {
             // smer ke svetlu ve view space (SetLight; jinak od kamery)
             drawingState.lightDirectionView(uniforms.lightX, uniforms.lightY, uniforms.lightZ);
             uniforms.tint = drawingState.textureTint;
+            uniforms.diffuse = drawingState.lightDiffuse;
             uniforms.ambient = drawingState.lightAmbient;
             uniforms.fog = drawingState.fog();
             return uniforms;

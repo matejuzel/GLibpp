@@ -342,13 +342,13 @@ namespace {
             "krychle s obracenou orientaci (Lambert, jen ambient)");
 
         // ambientni podlaha ze stavu kresleni (SetLight) dojde az do shaderu
-        s.drawingState.lightAmbient = 0.5f;
+        s.drawingState.lightAmbient = GLibpp::Render::lightGray(0.5f); s.drawingState.lightDiffuse = GLibpp::Render::lightGray(1.0f - 0.5f);
         s.clear();
         s.draw(cubeInverted, atDistance6(), kOrange);
         checkRect(s.grab(), face,
             [](uint32_t p) { return closeToScaled(p, kOrange, 0.5f, 1.0); },
             "krychle s obracenou orientaci (Lambert, ambient 0,5 ze stavu kresleni)");
-        s.drawingState.lightAmbient = ShaderLambert::kAmbient;
+        s.drawingState.lightAmbient = GLibpp::Render::lightGray(ShaderLambert::kAmbient); s.drawingState.lightDiffuse = GLibpp::Render::lightGray(1.0f - ShaderLambert::kAmbient);
 
         // TexturedLit: textura nasobena stejnou intenzitou. Krychle nema UV,
         // takze vzorkuje jediny bod textury - proto jednobarevna textura.
@@ -367,13 +367,13 @@ namespace {
             [](uint32_t p) { return closeToScaled(p, kBlue, ShaderLambert::kAmbient, 2.0); },
             "krychle s obracenou orientaci (TexturedLit, jen ambient)");
 
-        s.drawingState.lightAmbient = 0.5f;
+        s.drawingState.lightAmbient = GLibpp::Render::lightGray(0.5f); s.drawingState.lightDiffuse = GLibpp::Render::lightGray(1.0f - 0.5f);
         s.clear();
         s.draw(cubeInverted, atDistance6(), kOrange);
         checkRect(s.grab(), face,
             [](uint32_t p) { return closeToScaled(p, kBlue, 0.5f, 2.0); },
             "krychle s obracenou orientaci (TexturedLit, ambient 0,5 ze stavu kresleni)");
-        s.drawingState.lightAmbient = ShaderLambert::kAmbient;
+        s.drawingState.lightAmbient = GLibpp::Render::lightGray(ShaderLambert::kAmbient); s.drawingState.lightDiffuse = GLibpp::Render::lightGray(1.0f - ShaderLambert::kAmbient);
     }
 
     // ---- 2) natocena krychle: tri steny, kazda jinak osvetlena ----

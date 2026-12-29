@@ -29,28 +29,24 @@ namespace GLibpp::Render {
             float bGx, bGy; // v/w
             float cGx, cGy; // 1/w
 
-            // Lambertova intenzita trojuhelniku v 8bit pevne radove carce
+            // Osvetleni trojuhelniku po slozkach (lightOn) v 8bit pevne radove carce
             // (0..256): nasobeni a posun je levnejsi nez float multiply na kanal
-            uint32_t intensity8;
+            uint32_t lightR8, lightG8, lightB8;
         };
 
         static GLIB_HD TriCtx setup(const TriangleInput& tri, const ShaderUniforms& uni) noexcept
         {
             // osvetleni: tytez konstanty, svetlo a vzorec jako ShaderLambert
-            float dotNL = tri.nx * uni.lightX
+            const float dotNL = tri.nx * uni.lightX
                         + tri.ny * uni.lightY
                         + tri.nz * uni.lightZ;
-            if (dotNL < 0.0f) dotNL = 0.0f;
-            if (dotNL > 1.0f) dotNL = 1.0f;
-
-            const float I = uni.ambient
-                          + dotNL * (ShaderLambert::kDiffuse - uni.ambient);
+            const LightColor I = lightOn(uni, dotNL);
 
             TriCtx ctx{
-                Core::Color(uint8_t(tri.color.r * I), uint8_t(tri.color.g * I),
-                      uint8_t(tri.color.b * I), tri.color.a).toRGBA(),
+                Core::Color(uint8_t(tri.color.r * I.r), uint8_t(tri.color.g * I.g),
+                      uint8_t(tri.color.b * I.b), tri.color.a).toRGBA(),
                 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
-                uint32_t(I * 256.0f)
+                uint32_t(I.r * 256.0f), uint32_t(I.g * 256.0f), uint32_t(I.b * 256.0f)
             };
 
             const float ex1 = tri.x1 - tri.x0, ey1 = tri.y1 - tri.y0;
@@ -114,13 +110,13 @@ namespace GLibpp::Render {
                                                       ripLevelSize(uni.textureHeight, j),
                                                       u, v);
 
-            // modulace osvetlenim po kanalech; dva kanaly naraz v 16bitovych
-            // pruzich jednoho registru (stejny SWAR idiom jako lerpARGB),
-            // alfa textury se nemeni (shade ji pak prepise na nepruhlednou)
-            const uint32_t ag = ((((texel >> 8) & 0x00FF00FFu) * ctx.intensity8) >> 8) & 0x00FF00FFu;
-            const uint32_t rb = (((texel & 0x00FF00FFu) * ctx.intensity8) >> 8) & 0x00FF00FFu;
+            // modulace osvetlenim po kanalech, alfa textury se nemeni (shade ji
+            // pak prepise na nepruhlednou)
+            const uint32_t r = (((texel >> 16) & 0xFFu) * ctx.lightR8) >> 8;
+            const uint32_t g = (((texel >> 8) & 0xFFu) * ctx.lightG8) >> 8;
+            const uint32_t b = ((texel & 0xFFu) * ctx.lightB8) >> 8;
 
-            const uint32_t lit = (texel & 0xFF000000u) | ((ag << 8) & 0x0000FF00u) | (rb & 0x00FF00FFu);
+            const uint32_t lit = (texel & 0xFF000000u) | (r << 16) | (g << 8) | b;
             if (uni.tint == 0xFFFFFFFFu) [[likely]] return lit;
             return tintARGB(lit, uni.tint);
         }

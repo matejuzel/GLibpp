@@ -9,7 +9,7 @@ layout(std430, binding = 3) readonly buffer Normals { float normals[]; };
 layout(std430, binding = 5) readonly buffer Colors { uint colors[]; };   // ARGB
 
 flat out vec4 vColor;
-flat out float vIntensity;   // ploche osvetleni
+flat out vec3 vIntensity;   // ploche osvetleni
 out vec3 vNormal;            // jen SmoothLambert; delka neni jednotkova
 out vec2 vUv;
 out vec4 vTint;              // barva vrcholu 0..1 (TexturedLitColored)

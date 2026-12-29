@@ -908,8 +908,8 @@ $mutations = @(
 
     # puvodni chyba doslova: smer, kterym svetlo leti, misto smeru ke svetlu
     @{ Name = "Lambert: sviti se na odvracene plochy"; File = $lambert; Edits = @(
-        @{ Old = 'float dotNL = tri.nx * uni.lightX + tri.ny * uni.lightY + tri.nz * uni.lightZ;'
-           New = 'float dotNL = -(tri.nx * uni.lightX + tri.ny * uni.lightY + tri.nz * uni.lightZ);' }) },
+        @{ Old = 'const LightColor I = lightOn(uni, tri.nx * uni.lightX + tri.ny * uni.lightY + tri.nz * uni.lightZ);'
+           New = 'const LightColor I = lightOn(uni, -(tri.nx * uni.lightX + tri.ny * uni.lightY + tri.nz * uni.lightZ));' }) },
 
     # ---- backend DIB: cela cesta mesh -> pixely (test_backend.cpp) ----
 
@@ -1828,8 +1828,8 @@ $mutations = @(
         @{ Old = '            catch (...) { release(); throw; }'
            New = '            catch (...) { throw; }' }) },
     @{ Name = "opengl: ambient se nepricte"; File = $glslMeshCommon; Edits = @(
-        @{ Old = 'return u[1].w + clamp'
-           New = 'return clamp' }) },
+        @{ Old = 'min(u[10].rgb + clamp'
+           New = 'min(clamp' }) },
     @{ Name = "opengl: normala obracene"; File = $glslMeshVertex; Edits = @(
         @{ Old = 'cross(b.view - a.view, c.view - a.view)'
            New = 'cross(c.view - a.view, b.view - a.view)' }) },
@@ -1935,7 +1935,7 @@ $mutations = @(
         @{ Old = 'ivec2(fract(vUv) * vec2(size))'
            New = 'ivec2(max(vUv, 0.0) * vec2(size))' }) },
     @{ Name = "opengl: textura bez svetla"; File = $glslMeshFragment; Edits = @(
-        @{ Old = '.rgb * int(vIntensity * 256.0)) >> 8;'
+        @{ Old = '.rgb * ivec3(vIntensity * 256.0)) >> 8;'
            New = '.rgb * 256) >> 8;' }) },
     @{ Name = "opengl: ladici odstin textury chybi"; File = $glslMeshFragment; Edits = @(
         @{ Old = '(lit * (ivec3(u[6].rgb) + 1)) >> 8'
@@ -2145,8 +2145,8 @@ $mutations = @(
         @{ Old = 'float w = position.w;'
            New = 'float w = 1.0 / position.w;' }) },
     @{ Name = "d3d12: ambient se nepricte"; File = $hlslMeshCommon; Edits = @(
-        @{ Old = 'return u[1].w + saturate'
-           New = 'return saturate' }) },
+        @{ Old = 'min(u[10].rgb + saturate'
+           New = 'min(saturate' }) },
     @{ Name = "d3d12: mesh mimo viewport je videt"; File = $hlslMeshVertex; Edits = @(
         @{ Old = 'if (outside(a.clip, b.clip, c.clip)
         || '
@@ -2744,8 +2744,8 @@ $mutations = @(
            New = '' }) },
 
     @{ Name = "svetlo: draw list prohodi slozky smeru"; File = $drawCommand; Edits = @(
-        @{ Old = 'c->light = { towardLight.x, towardLight.y, towardLight.z, ambient };'
-           New = 'c->light = { towardLight.x, towardLight.z, towardLight.y, ambient };' }) },
+        @{ Old = 'c->light = { towardLight.x, towardLight.y, towardLight.z, diffuse, ambient };'
+           New = 'c->light = { towardLight.x, towardLight.z, towardLight.y, diffuse, ambient };' }) },
 
     @{ Name = "svetlo: smer se neotoci do view space"; File = $drawingState; Edits = @(
         @{ Old = 'const Vec4 v = view * Vec4(lightX, lightY, lightZ, 0.0f);'
@@ -2768,8 +2768,8 @@ $mutations = @(
            New = 'const float sx = v.x, sy = v.y, sz = v.z;' }) },
 
     @{ Name = "svetlo: Lambert sviti dal od kamery"; File = $lambert; Edits = @(
-        @{ Old = 'float dotNL = tri.nx * uni.lightX + tri.ny * uni.lightY + tri.nz * uni.lightZ;'
-           New = 'float dotNL = tri.nz;' }) },
+        @{ Old = 'const LightColor I = lightOn(uni, tri.nx * uni.lightX + tri.ny * uni.lightY + tri.nz * uni.lightZ);'
+           New = 'const LightColor I = lightOn(uni, tri.nz);' }) },
 
     @{ Name = "svetlo: TexturedLit sviti dal od kamery"; File = $texturedLit; Edits = @(
         @{ Old = 'float dotNL = tri.nx * uni.lightX'
@@ -3030,26 +3030,36 @@ $mutations = @(
            New = '0, "", "",' }) },
 
     @{ Name = "ambient: SetLight ho do stavu kresleni neprenese"; File = $submit; Edits = @(
-        @{ Old = 'r.drawingState.lightAmbient = a >= 0.0f ? (a <= 1.0f ? a : 1.0f) : 0.0f;'
+        @{ Old = 'r.drawingState.lightAmbient = clampedLight(c.light.ambient);'
            New = '' }) },
 
     @{ Name = "ambient: neoreze se"; File = $submit; Edits = @(
-        @{ Old = 'r.drawingState.lightAmbient = a >= 0.0f ? (a <= 1.0f ? a : 1.0f) : 0.0f;'
-           New = 'r.drawingState.lightAmbient = a;' }) },
+        @{ Old = 'r.drawingState.lightAmbient = clampedLight(c.light.ambient);'
+           New = 'r.drawingState.lightAmbient = c.light.ambient;' }) },
 
     @{ Name = "ambient: DIB ho do uniformu nepreda"; File = $geometryDib; Edits = @(
         @{ Old = 'uniforms.ambient = drawingState.lightAmbient;'
            New = '' }) },
 
     @{ Name = "ambient: TexturedLit bere pevnou konstantu"; File = $shaderTexturedLit; Edits = @(
-        @{ Old = 'const float I = uni.ambient
-                          + dotNL * (ShaderLambert::kDiffuse - uni.ambient);'
-           New = 'const float I = ShaderLambert::kAmbient
-                          + dotNL * (ShaderLambert::kDiffuse - ShaderLambert::kAmbient);' }) },
+        @{ Old = 'const LightColor I = lightOn(uni, dotNL);'
+           New = 'const LightColor I = lightOn(ShaderUniforms{ .lightX = 0.0f }, dotNL);' }) },
 
     @{ Name = "ambient: Lambert bere pevnou konstantu"; File = $lambert; Edits = @(
-        @{ Old = 'const float I = uni.ambient + dotNL * (kDiffuse - uni.ambient);'
-           New = 'const float I = kAmbient + dotNL * (kDiffuse - kAmbient);' }) },
+        @{ Old = 'lightOn(uni, tri.nx'
+           New = 'lightOn(ShaderUniforms{ .lightX = 0.0f }, tri.nx' }) },
+
+    @{ Name = "barevne svetlo: TexturedLit ma modrou podle cervene"; File = $shaderTexturedLit; Edits = @(
+        @{ Old = 'uint32_t(I.b * 256.0f)'
+           New = 'uint32_t(I.r * 256.0f)' }) },
+
+    @{ Name = "barevne svetlo: soucet se neorizne"; File = $fragmentShader; Edits = @(
+        @{ Old = 'if (c.g > 1.0f) c.g = 1.0f;'
+           New = '' }) },
+
+    @{ Name = "barevne svetlo: karta dostane jen bile"; File = $drawConstants; Edits = @(
+        @{ Old = 'set(u[9], diffuse.r, diffuse.g, diffuse.b, 0.0f);'
+           New = 'set(u[9], diffuse.r, diffuse.r, diffuse.r, 0.0f);' }) },
 
     @{ Name = "odstin: podle zadane textury, ne te, ktera se kresli"; File = $submit; Edits = @(
         @{ Old = 'resources.textureDebugTint(t)'

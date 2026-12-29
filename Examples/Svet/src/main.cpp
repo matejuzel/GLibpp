@@ -40,11 +40,19 @@
 //   A / D              do stran
 //   E nebo mezernik    nahoru, Q dolu
 //   Shift / Ctrl       rychle (x4) / pomalu (x0,25)
-//   kolecko mysi, + / -  zakladni rychlost (x1,25 za zarazku nebo stisk;
-//                      drzeni + / - dele nez 0,3 s plynule x2 za sekundu)
+//   kolecko mysi       zakladni rychlost (x1,25 za zarazku); bez pocasi.txt
+//                      i + a - (x2 za sekundu drzeni)
+// Jen se souborem pocasi.txt (Weather.h):
+//   + / -              cas dopredu / zpet (stisk 10 minut, drzeni 1,5 h za
+//                      sekundu); jinak den plyne sam, 24 h za 24 minut
+//   T                  dalsi cast dne: rano, poledne, vecer, pulnoc
+//   P                  dalsi pocasi, prejde plynule; zony (bazina, jeskyne)
+//                      maji svuj vzduch a mlhu vzdy
+// Prepinace --hodina <0..24> a --pocasi <jmeno> urci zacatek.
 //
-// Svetlo je pevne slunce shora z boku s ambientem 0,45; kolize s terenem
-// nejsou (kamera prochazi vsim).
+// Slozka s pocasi.txt ma denni dobu, pocasi, oblohu, mlhu, dest a blesky,
+// jina pevne slunce shora z boku s ambientem 0,45. Svet nevrha stiny a dest
+// pada i pod strechou. Kolize s terenem nejsou (kamera prochazi vsim).
 //
 // ---------------------------------------------------------------------------
 // CO SLO POUZIT TAK, JAK TO JE
@@ -64,7 +72,9 @@
 // ---------------------------------------------------------------------------
 // CO SVET MUSEL OBEJIT
 // ---------------------------------------------------------------------------
-//   (nic)
+//   - obloha: engine ji nema, sklada se z pruhlednych vrstev kolem kamery
+//     (Weather::Sky). Odstin instance nemeni alfu textury, proto maji mraky
+//     hotovou sit pro kazdy stupen oblacnosti
 
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -75,6 +85,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <exception>
+#include <filesystem>
 #include <fstream>
 #include <map>
 #include <set>
@@ -102,6 +113,8 @@
 #include "FatalErrorWin32.h"
 #include "Utf8Path.h"
 
+#include "Weather.h"
+
 namespace {
 
     namespace Assets = GLibpp::Assets;
@@ -122,8 +135,11 @@ namespace {
         float yaw = 0.0f;         // 0 = pohled do -Z, kladny doprava
         float pitch = -0.35f;     // kladny nahoru
         float baseSpeed = 12.0f;  // m/s
-        float speedKeyHeld = 0.0f;
         double seconds = 0.0;     // cas behu: tekouci voda, ohen
+        double day = 0.4;         // cas sveta ve dnech, zlomek = denni doba (0 pulnoc)
+        double daySkip = 0.0;     // kolik dne jeste rychle pretocit (klavesa T)
+        size_t weather = 0;       // cilove pocasi, index do ViewerGame::climate
+        Weather::Air air;         // vzduch, ktery k nemu plynule prechazi
 
         friend ViewerState Slerp(const ViewerState& a, const ViewerState& b, float t)
         {
@@ -133,6 +149,8 @@ namespace {
             r.yaw = a.yaw + (b.yaw - a.yaw) * t;
             r.pitch = a.pitch + (b.pitch - a.pitch) * t;
             r.seconds = a.seconds + (b.seconds - a.seconds) * t;
+            r.day = a.day + (b.day - a.day) * t;
+            r.air = Weather::mix(a.air, b.air, t);
             return r;
         }
     };
@@ -148,24 +166,37 @@ namespace {
         return Vec4(std::cos(yaw), 0.0f, std::sin(yaw), 0.0f);
     }
 
+    // cas dne v <0, 1); tesne pred pulnoci se zaokrouhli na 1, to uz je pulnoc
+    float timeOfDay(double day)
+    {
+        const float t = static_cast<float>(day - std::floor(day));
+        return t < 1.0f ? t : 0.0f;
+    }
+
     struct ViewerGame {
 
         using State = ViewerState;
 
         std::string dataDir = kDefaultData;
+        float startHour = 9.5f;
+        std::string startWeather;   // jmeno z pocasi.txt; prazdne = prvni
 
         // nastavi setup, pak se nemeni (cte je i render vlakno)
         Assets::StaticSetHandle pieces = Assets::STATIC_SET_HANDLE_INVALID;   // zapecene kusy sveta; texturu ma kazdy ve svem materialu
         Vec4 boundsMin{ 0, 0, 0, 1 }, boundsMax{ 0, 0, 0, 1 };
+        Weather::Climate climate;   // prazdne = svet bez pocasi
+        Weather::Sky sky;
 
         static constexpr float kNear = 0.25f;
         static constexpr float kFar = 4000.0f;
         static constexpr float kFovDeg = 70.0f;
-        static constexpr float kHoldDelay = 0.3f;     // s drzeni, nez zacne plynula zmena rychlosti
+        static constexpr double kDaySeconds = 24.0 * 60.0;   // jak dlouho trva den
+        static constexpr double kSkipRate = 0.12;            // dne za sekundu pri pretaceni
+        static constexpr float kWeatherTau = 1.2f;           // s, casova konstanta prechodu pocasi
         static constexpr float kStartHeight = 150.0f; // m nad pocatkem, odkud je videt cely svet
 
-        // ramec snimku (8 prikazu) a zapecena sada kusu, s rezervou
-        size_t drawListCapacity() const { return 16; }
+        // ramec snimku a zapecena sada kusu, s rezervou, a obloha s destem
+        size_t drawListCapacity() const { return 16 + Weather::Sky::kCommands; }
 
         void setup(Host::SetupContext& context, ViewerState& initial)
         {
@@ -338,10 +369,29 @@ namespace {
                 initial.yaw = startYaw;
                 initial.pitch = -0.1f;
             }
+
+            std::filesystem::path weatherPath = Core::pathFromUtf8(listPath);
+            weatherPath.replace_filename("pocasi.txt");
+            climate = Weather::load(Core::pathToUtf8(weatherPath));
+            if (climate.kinds.empty()) {
+                if (!startWeather.empty()) throw std::runtime_error("Svet: --pocasi potrebuje soubor pocasi.txt ve slozce sveta");
+                return;
+            }
+            sky.setup(context.assets, context.resources);
+            std::string names;
+            bool known = startWeather.empty();
+            for (size_t i = 0; i < climate.selectable(); ++i) {
+                names += " " + climate.kinds[i].name;
+                if (climate.kinds[i].name == startWeather) { initial.weather = i; known = true; }
+            }
+            if (!known) throw std::runtime_error("Svet: nezname pocasi " + startWeather + ", znam:" + names);
+            initial.day = startHour / 24.0;
+            initial.air = climate.at(initial.weather, timeOfDay(initial.day), initial.position);
+            Core::Log::info("Svet: pocasi:%s (P dalsi, T cast dne, + a - cas)", names.c_str());
         }
 
         // Jeden krok logiky: rozhlizeni mysi, pohyb s plynulym rozjezdem a
-        // dojezdem, kolecko a + / - meni zakladni rychlost.
+        // dojezdem, kolecko meni zakladni rychlost; cas dne a pocasi.
         void update(ViewerState& s, Host::LogicStep& step) const
         {
             const Input::Keyboard& keys = step.input.keyboard;
@@ -358,20 +408,12 @@ namespace {
                 s.pitch = std::clamp(s.pitch, -1.55f, 1.55f);
             }
 
-            float speedFactor = std::pow(1.25f, mouse.wheel());
-            bool speedKeyDown = false;
-            for (const auto& [key, sign] : { std::pair{ Input::KeyMap::KEY_PLUS, 1.0f }, std::pair{ Input::KeyMap::KEY_MINUS, -1.0f } }) {
-                if (keys.wasPressed(key)) {
-                    speedFactor *= std::pow(1.25f, sign);                 // stisk: o krok
-                    s.speedKeyHeld = 0.0f;
-                }
-                else if (keys.isDown(key) && s.speedKeyHeld >= kHoldDelay) {
-                    speedFactor *= std::pow(2.0f, sign * step.dt);        // drzeni: plynule
-                }
-                speedKeyDown = speedKeyDown || keys.isDown(key);
+            s.baseSpeed = std::clamp(s.baseSpeed * std::pow(1.25f, mouse.wheel()), 1.0f, 500.0f);
+            if (!climate.kinds.empty()) updateWeather(s, keys, step.dt);
+            else {
+                const float held = (keys.isDown(Input::KeyMap::KEY_PLUS) ? 1.0f : 0.0f) - (keys.isDown(Input::KeyMap::KEY_MINUS) ? 1.0f : 0.0f);
+                s.baseSpeed = std::clamp(s.baseSpeed * std::exp2(held * step.dt), 1.0f, 500.0f);
             }
-            s.speedKeyHeld = speedKeyDown ? s.speedKeyHeld + step.dt : 0.0f;
-            s.baseSpeed = std::clamp(s.baseSpeed * speedFactor, 1.0f, 500.0f);
 
             const Vec4 fwd = forwardOf(s.yaw, s.pitch);
             const Vec4 right = rightOf(s.yaw);
@@ -400,6 +442,32 @@ namespace {
             s.position.w = 1.0f;
         }
 
+        void updateWeather(ViewerState& s, const Input::Keyboard& keys, float dt) const
+        {
+            s.day += dt / kDaySeconds;
+            for (const auto& [key, sign] : { std::pair{ Input::KeyMap::KEY_PLUS, 1.0 }, std::pair{ Input::KeyMap::KEY_MINUS, -1.0 } }) {
+                if (keys.wasPressed(key)) s.day += sign * (10.0 / (24.0 * 60.0));
+                else if (keys.isDown(key)) s.day += sign * dt * (1.5 / 24.0);
+                else continue;
+                s.daySkip = 0.0;
+            }
+            if (keys.wasPressed(Input::KeyMap::KEY_T)) {
+                // rano, poledne, vecer, pulnoc; behem pretaceni az za jeho cil
+                const double from = s.day + s.daySkip, begin = std::floor(from);
+                for (const double part : { 0.29, 0.5, 0.86, 1.0, 1.29 })
+                    if (begin + part > from + 0.005) { s.daySkip = begin + part - s.day; break; }
+            }
+            const double skip = std::min(s.daySkip, dt * kSkipRate);
+            s.day += skip;
+            s.daySkip -= skip;
+
+            if (keys.wasPressed(Input::KeyMap::KEY_P)) {
+                s.weather = (s.weather + 1) % climate.selectable();
+                Core::Log::info("Svet: pocasi %s", climate.kinds[s.weather].name.c_str());
+            }
+            s.air = Weather::mix(s.air, climate.at(s.weather, timeOfDay(s.day), s.position), 1.0f - std::exp(-dt / kWeatherTau));
+        }
+
         void buildDrawList(Render::DrawList& out, const ViewerState& s, const Render::FrameInfo& frame) const
         {
             const Vec4 target = s.position + forwardOf(s.yaw, s.pitch);
@@ -411,12 +479,23 @@ namespace {
             out.setView(camera.calculateViewMatrix());
             out.setProjection(Mtx4::Perspective(camera.fovRad, frame.viewport.computeAspectRatio(), kNear, kFar));
             out.setViewport(frame.viewport);
-            out.clear(Core::Color(150, 180, 215));
-            // pevne slunce: vysoko, z jihozapadu
-            out.setLight(Vec4(-0.35f, 0.85f, 0.4f, 0.0f), 0.45f);
-
             out.setAnimationTime(s.seconds);
+            if (climate.kinds.empty()) {
+                out.clear(Core::Color(150, 180, 215));
+                // pevne slunce: vysoko, z jihozapadu
+                out.setLight(Vec4(-0.35f, 0.85f, 0.4f, 0.0f), 0.45f);
+                out.drawStatic(pieces);
+                return;
+            }
+
+            const float t = timeOfDay(s.day);
+            const Weather::Lighting light = Weather::lightingAt(s.air, t, Weather::lightning(s.seconds, s.air.thunder));
+            out.clear(Weather::color(light.sky));
+            sky.draw(out, s.position, t, s.air, light);
+            out.setFog(Weather::color(light.fog), light.fogDensity);
+            out.setLight(light.toward, light.diffuse, light.ambient);
             out.drawStatic(pieces);
+            sky.drawRain(out, s.position, s.seconds, s.air, light);
         }
     };
 
@@ -438,7 +517,7 @@ int main()
         // --data <slozka>, --stats (trojuhelniky v titulku),
         // --telemetrie [soubor.csv] (telemetrie snimku a kroku logiky),
         // --bez-vsync (mereni), --backend auto|dib|cuda|opengl|d3d12 (verifier-gui -Backend),
-        // --present auto|gdi|d3d11|d3d12
+        // --present auto|gdi|d3d11|d3d12, --hodina <0..24>, --pocasi <jmeno>
         for (int i = 1; i < argc; ++i) {
             const std::string arg = args[i];
             if (arg == "--stats") { settings.render.triangleStats = true; continue; }
@@ -448,11 +527,17 @@ int main()
                 continue;
             }
             if (arg == "--bez-vsync") { settings.render.vsync = false; settings.render.fpsLimit = 0; continue; }
-            if ((arg == "--data" || arg == "--backend" || arg == "--present") && i + 1 >= argc)
+            if ((arg == "--data" || arg == "--backend" || arg == "--present" || arg == "--hodina" || arg == "--pocasi") && i + 1 >= argc)
                 throw std::runtime_error("prepinac " + arg + " potrebuje hodnotu");
             if (arg == "--data") game.dataDir = args[++i];
+            else if (arg == "--pocasi") game.startWeather = args[++i];
+            else if (arg == "--hodina") {
+                std::istringstream value(args[++i]);
+                if (!(value >> game.startHour) || !(game.startHour >= 0.0f && game.startHour < 24.0f))
+                    throw std::runtime_error("--hodina chce cislo od 0 do 24 (treba 21.5)");
+            }
             else if (arg == "--backend" || arg == "--present") Host::applyHostOption(arg, args[++i], backend, settings.presenter);
-            else throw std::runtime_error("neznamy prepinac: " + arg + " (znam --data, --stats, --telemetrie, --bez-vsync, "
+            else throw std::runtime_error("neznamy prepinac: " + arg + " (znam --data, --stats, --telemetrie, --bez-vsync, --hodina, --pocasi, "
                                           + std::string(Host::kHostOptionsHelp) + ")");
         }
 
