@@ -381,9 +381,15 @@ namespace Weather
         return arc((t - kSunset + (t < 0.5f ? 1.0f : 0.0f)) / (1.0f - kSunset + kSunrise), 0.8f);
     }
 
-    // Blesk v case behu: 0 = nic, 1 = nejjasnejsi. Rozhoduje se po usecich
-    // 2,5 s z cisla useku, takze stejny cas da vzdy stejny obraz.
-    inline float lightning(double seconds, float thunder)
+    struct Flash
+    {
+        float power = 0.0f;                       // 0 = nic, 1 = nejjasnejsi
+        Vec4 toward{ 0.0f, 1.0f, 0.0f, 0.0f };    // smer k blesku
+    };
+
+    // Blesk v case behu. Rozhoduje se po usecich 2,5 s z cisla useku, takze
+    // stejny cas da vzdy stejny obraz a smer se behem zablesku nemeni.
+    inline Flash lightning(double seconds, float thunder)
     {
         constexpr double kSlot = 2.5;
         const double slot = std::floor(seconds / kSlot);
@@ -393,15 +399,23 @@ namespace Weather
         h ^= h >> 13;
         if (float(h & 0xFFFFu) / 65535.0f >= thunder * 45.0f)
         {
-            return 0.0f;
+            return {};
         }
         const float since = static_cast<float>(seconds - slot * kSlot) - float(h >> 16) / 65535.0f * 1.5f;
         if (since < 0.0f)
         {
-            return 0.0f;
+            return {};
         }
         const float again = since - 0.16f;   // druhy, slabsi zablesk
-        return std::min(1.0f, std::exp(-since * 11.0f) + (again > 0.0f ? 0.7f * std::exp(-again * 6.0f) : 0.0f));
+        Flash flash;
+        flash.power = std::min(1.0f, std::exp(-since * 11.0f) + (again > 0.0f ? 0.7f * std::exp(-again * 6.0f) : 0.0f));
+
+        // odkudkoli z okoli, 25 az 50 stupnu nad obzorem: dlouhe stiny
+        h = (h ^ (h >> 16)) * 3266489917u;
+        const float around = float(h & 0xFFFFu) / 65535.0f * 6.2831853f;
+        const float up = 0.44f + 0.43f * float(h >> 16) / 65535.0f;
+        flash.toward = Vec4(std::cos(around) * std::cos(up), std::sin(up), std::sin(around) * std::cos(up), 0.0f);
+        return flash;
     }
 
     struct Lighting
@@ -415,7 +429,9 @@ namespace Weather
 
     // Barvy na rozsah obrazu: hra sviti silou az kolem 5 a obraz pak stlaci;
     // tady totez delaji slozky souctu slunce a okoli krivkou 1 - e^(-x).
-    inline Lighting lightingAt(const Air& air, float t, float flash)
+    // Smerove svetlo (a mapa stinu) je jen jedno: dokud blesk sviti vic nez
+    // slunce nebo mesic, patri jemu a oni zatim sviti ze vsech stran.
+    inline Lighting lightingAt(const Air& air, float t, const Flash& flash)
     {
         Lighting out;
         const bool day = t >= kSunrise && t < kSunset;
@@ -424,18 +440,26 @@ namespace Weather
 
         // tesne nad obzorem slabne, at se slunce s mesicem vystrida bez skoku
         const Light sun = air.sun * (air.sunPower * smooth(0.0f, 0.10f, out.toward.y));
-        const Light around = air.around * air.aroundPower + Light{ 1.6f, 1.8f, 2.3f } * flash;
+        const Light bolt = Light{ 2.6f, 2.9f, 3.6f } * flash.power;
+        const bool fromBolt = bolt.g > std::max({ sun.r, sun.g, sun.b });
+        // slabsi z obou svetel do okoli, polovicni: plochy k nemu jsou v prumeru sikmo
+        const Light around = air.around * air.aroundPower + Light{ 0.35f, 0.4f, 0.5f } * flash.power + (fromBolt ? sun : bolt) * 0.5f;
+        const Light direct = fromBolt ? bolt : sun;
+        if (fromBolt)
+        {
+            out.toward = flash.toward;
+        }
         const auto split = [](float s, float a, float& diffuse, float& ambient)
         {
             const float all = s + a, shown = 1.0f - std::exp(-1.5f * all);
             ambient = all > 0.0f ? shown * a / all : 0.0f;
             diffuse = shown - ambient;
         };
-        split(sun.r, around.r, out.diffuse.r, out.ambient.r);
-        split(sun.g, around.g, out.diffuse.g, out.ambient.g);
-        split(sun.b, around.b, out.diffuse.b, out.ambient.b);
+        split(direct.r, around.r, out.diffuse.r, out.ambient.r);
+        split(direct.g, around.g, out.diffuse.g, out.ambient.g);
+        split(direct.b, around.b, out.diffuse.b, out.ambient.b);
 
-        const Light glow = Light{ 0.35f, 0.4f, 0.5f } * flash;
+        const Light glow = Light{ 0.35f, 0.4f, 0.5f } * flash.power;
         // hra obraz nakonec zesvetli (HDR a zare); stredni tony se tu zvednou
         const auto lifted = [](const Light& c)
         {
@@ -504,7 +528,7 @@ namespace Weather
             m_rainFar = item(rainFar(), plain);
         }
 
-        void draw(GLibpp::Render::DrawList& out, const Vec4& eye, float t, const Air& air, const Lighting& light) const
+        void draw(GLibpp::Render::DrawList& out, const Vec4& eye, float t, const Air& air, const Lighting& light, const Flash& flash) const
         {
             const Mtx4 here = Mtx4::Translation(eye.x, eye.y, eye.z);
             const Light one{ 1.0f, 1.0f, 1.0f };
@@ -555,6 +579,7 @@ namespace Weather
                 out.drawMesh(here, m_clouds[size_t(level)]);
                 out.setLight(Vec4(0.0f, 1.0f, 0.0f, 0.0f), Light{}, one);
             }
+            layer(m_halo, here * facing(flash.toward), Light{ 0.85f, 0.9f, 1.0f }, 0.9f * flash.power);   // zare v mracich, odkud blesk sviti
             layer(m_horizon, here, light.fog, 1.0f);   // dalka sveta mizi v teze barve
         }
 

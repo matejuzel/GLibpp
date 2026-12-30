@@ -53,8 +53,8 @@
 // vyhlazeni hran (vychozi 4, 1 = bez), --stiny <metru> dosah stinu slunce a
 // mesice (vychozi 160, 0 = bez); oboji jen OpenGL a Direct3D 12.
 //
-// Slozka s pocasi.txt ma denni dobu, pocasi, oblohu, mlhu, dest a blesky,
-// jina pevne slunce shora z boku s ambientem 0,45. Dest
+// Slozka s pocasi.txt ma denni dobu, pocasi, oblohu, mlhu, dest a blesky
+// (na okamzik sviti a vrhaji stiny misto slunce), jina pevne slunce shora z boku s ambientem 0,45. Dest
 // pada i pod strechou. Kolize s terenem nejsou (kamera prochazi vsim).
 //
 // ---------------------------------------------------------------------------
@@ -662,9 +662,10 @@ namespace
             }
 
             const float t = timeOfDay(s.day);
-            const Weather::Lighting light = Weather::lightingAt(s.air, t, Weather::lightning(s.seconds, s.air.thunder));
+            const Weather::Flash flash = Weather::lightning(s.seconds, s.air.thunder);
+            const Weather::Lighting light = Weather::lightingAt(s.air, t, flash);
             out.clear(Weather::color(light.sky));
-            sky.draw(out, s.position, t, s.air, light);
+            sky.draw(out, s.position, t, s.air, light, flash);
             out.setFog(Weather::color(light.fog), light.fogDensity);
             // se stiny patri osmina slunce k okoli, at stin neni moc tmavy;
             // plne osvetlene plochy zustanou stejne
