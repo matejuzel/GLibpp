@@ -23,7 +23,8 @@
 #include <string>
 #include <vector>
 
-namespace {
+namespace
+{
 
     using GLibpp::Core::FramePhase;
     using GLibpp::Core::FrameRecord;
@@ -43,7 +44,10 @@ namespace {
         t.endFrame(now, index);
     }
 
-    bool approx(float a, double b) { return a > b - 1e-3 && a < b + 1e-3; }
+    bool approx(float a, double b)
+    {
+        return a > b - 1e-3 && a < b + 1e-3;
+    }
 
     void testPhasesAndSpike()
     {
@@ -82,7 +86,10 @@ namespace {
         double now = 0.0;
         FrameSummary s;
         // 99 snimku po 10 ms (krok 4 ms) = 0,99 s; okno se jeste neuzavre
-        for (uint32_t i = 0; i < 99; ++i) frame(t, now, i, 4.0, 10.0);
+        for (uint32_t i = 0; i < 99; ++i)
+        {
+            frame(t, now, i, 4.0, 10.0);
+        }
         check(!t.takeSummary(s), "telemetrie: okno se pred svou delkou neuzavre");
         frame(t, now, 99, 20.0, 30.0);   // 100. snimek prekroci 1 s
         check(t.takeSummary(s), "telemetrie: po uplynuti okna je souhrn");
@@ -96,7 +103,10 @@ namespace {
         check(approx(s.avgOtherMs, 0.0) && approx(s.maxOtherMs, 0.0), "telemetrie: souhrn ma i cas mimo useky");
         check(!t.takeSummary(s), "telemetrie: souhrn se vyzvedne jen jednou");
         frame(t, now, 100, 1.0, 10.0);
-        for (uint32_t i = 0; i < 99; ++i) frame(t, now, 101 + i, 1.0, 10.0);
+        for (uint32_t i = 0; i < 99; ++i)
+        {
+            frame(t, now, 101 + i, 1.0, 10.0);
+        }
         check(t.takeSummary(s) && s.frames == 100 && approx(s.maxTotalMs, 10.0) && s.spikes == 0,
             "telemetrie: dalsi okno zacina od nuly");
     }
@@ -108,12 +118,21 @@ namespace {
         c.maxSpikesPerWindow = 3;
         FrameTelemetry t(c);
         double now = 0.0;
-        for (uint32_t i = 0; i < 5; ++i) frame(t, now, i, 30.0, 40.0);
+        for (uint32_t i = 0; i < 5; ++i)
+        {
+            frame(t, now, i, 30.0, 40.0);
+        }
         FrameRecord r;
         uint32_t taken = 0;
-        while (t.takeSpike(r)) ++taken;
+        while (t.takeSpike(r))
+        {
+            ++taken;
+        }
         check(taken == 3, "telemetrie: jednotlivych zaseku za okno nejvys maxSpikesPerWindow");
-        for (uint32_t i = 0; i < 81; ++i) frame(t, now, 5 + i, 1.0, 10.0);   // kratke snimky az za konec okna
+        for (uint32_t i = 0; i < 81; ++i)
+        {
+            frame(t, now, 5 + i, 1.0, 10.0);   // kratke snimky az za konec okna
+        }
         FrameSummary s;
         check(t.takeSummary(s) && s.spikes == 5 && s.spikesNotReported == 2,
             "telemetrie: zaseky nad strop se spocitaji v souhrnu");
@@ -130,9 +149,13 @@ namespace {
         frame(t, now, 7, 2.0, 5.0);
         frame(t, now, 8, 3.0, 6.0);
         frame(t, now, 9, 3.0, 6.0);
-        const auto numbers = [&t] {
+        const auto numbers = [&t]
+        {
             std::vector<uint32_t> n;
-            for (const FrameRecord& r : t.historyFramesRecorded()) n.push_back(r.frame);
+            for (const FrameRecord& r : t.historyFramesRecorded())
+            {
+                n.push_back(r.frame);
+            }
             return n;
         };
         check(numbers() == std::vector<uint32_t>{ 8, 9 } && t.droppedHistoryFrames() == 1,
@@ -161,7 +184,8 @@ namespace {
     }
 }
 
-namespace {
+namespace
+{
 
     // Casy snimku a statistika z nich (Chyba-27); presne binarni zlomky
     void testFrameRateWindow()
@@ -173,7 +197,9 @@ namespace {
                 "fps: bez snimku je vsechno 0");
             w.push(0.0);
             check(w.fps() == 0.0, "fps: jediny cas jeste neni snimek");
-            w.push(0.25); w.push(0.375); w.push(0.875);
+            w.push(0.25);
+            w.push(0.375);
+            w.push(0.875);
             check(w.fps() == 4.0, "fps: pocet snimku v okne deleny jeho delkou");
             check(w.minFrameTime() == 0.125 && w.maxFrameTime() == 0.5, "fps: nejkratsi a nejdelsi snimek");
             check(w.lowPercentileFps(1.0) == 2.0 && w.lowPercentileFps(0.0) == 8.0 && w.lowPercentileFps(0.5) == 4.0,
@@ -188,13 +214,19 @@ namespace {
         {
             // plne pole, ale nejstarsi cas by z okna vypadl tak jako tak
             FrameRateWindow w(1.0, 4);
-            for (double t : { 0.0, 0.25, 0.5, 0.75, 1.125 }) w.push(t);
+            for (double t : { 0.0, 0.25, 0.5, 0.75, 1.125 })
+            {
+                w.push(t);
+            }
             check(w.size() == 4 && w.fps() == 4.0, "fps: plne pole, ktere okno pokryva cele, se pocita jako okno");
         }
         {
             // vic snimku v okne, nez se vejde: FPS se pocita z useku, ktery zbyl
             FrameRateWindow w(1.0, 8);
-            for (int i = 0; i < 100; ++i) w.push(i / 64.0);
+            for (int i = 0; i < 100; ++i)
+            {
+                w.push(i / 64.0);
+            }
             check(w.size() == 8 && w.fps() == 64.0, "fps: pri plnem poli zustane FPS spravne");
             check(w.minFrameTime() == 1.0 / 64.0 && w.maxFrameTime() == 1.0 / 64.0, "fps: pretoceni kruhu neplete poradi casu");
             w.push(99 / 64.0 + 0.5);
@@ -207,7 +239,11 @@ namespace {
             double sum = 0.0;
             {
                 GLibppTests::HeapOpsScope heap;
-                for (int i = 0; i < 500; ++i) { w.push(i / 32.0); sum += w.fps() + w.lowPercentileFps(0.99) + w.maxFrameTime(); }
+                for (int i = 0; i < 500; ++i)
+                {
+                    w.push(i / 32.0);
+                    sum += w.fps() + w.lowPercentileFps(0.99) + w.maxFrameTime();
+                }
                 ops = heap.ops();
             }
             check(ops == 0 && sum > 0.0, "fps: zapis ani dotazy se nedotknou haldy");
@@ -225,10 +261,17 @@ namespace {
         int steps = 0;
         double lastTick = -1.0, firstTick = -1.0;
         bool dtOk = true, tickOk = true;
-        timer.dispatchAction([&](double dt, double tickTime) {
+        timer.dispatchAction([&](double dt, double tickTime)
+        {
             dtOk = dtOk && dt == 0.01;
-            if (firstTick < 0.0) firstTick = tickTime;
-            else tickOk = tickOk && std::abs((tickTime - lastTick) - 0.01) < 1e-9;
+            if (firstTick < 0.0)
+            {
+                firstTick = tickTime;
+            }
+            else
+            {
+                tickOk = tickOk && std::abs((tickTime - lastTick) - 0.01) < 1e-9;
+            }
             lastTick = tickTime;
             ++steps;
         });
@@ -242,11 +285,21 @@ namespace {
     // cekani na dalsi krok: spi o slack mene, nez zbyva, a zbytek dotoci
     void testWaitForStep()
     {
-        struct Recording {
+        struct Recording
+        {
             std::vector<double> slept;
             double slackSeconds = 0.0;
-            void sleep(double seconds) noexcept { slept.push_back(seconds); }   // hned se vrati
-            double slack() const noexcept { return slackSeconds; }
+
+            // hned se vrati
+            void sleep(double seconds) noexcept
+            {
+                slept.push_back(seconds);
+            }
+
+            double slack() const noexcept
+            {
+                return slackSeconds;
+            }
         };
 
         const auto created = std::chrono::steady_clock::now();   // pred casovacem: pauza vlakna test nezkazi
@@ -275,7 +328,8 @@ namespace {
         GLibpp::Platform::SleeperWin32 sleeper;
         double shortest = 1.0;
         double best = 1.0;
-        for (int i = 0; i < 20; ++i) {
+        for (int i = 0; i < 20; ++i)
+        {
             const auto start = std::chrono::steady_clock::now();
             sleeper.sleep(0.004);
             const double slept = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
@@ -287,7 +341,8 @@ namespace {
     }
 }
 
-namespace {
+namespace
+{
 
     using GLibpp::Core::LogicPhase;
     using GLibpp::Core::LogicTelemetry;
@@ -302,7 +357,8 @@ namespace {
         c.lateSpikeMs = 25.0;
         LogicTelemetry t(c);
         double now = 0.0;
-        auto step = [&](uint32_t i, float lateMs, double ms) {
+        auto step = [&](uint32_t i, float lateMs, double ms)
+        {
             t.beginFrame(now, lateMs);
             t.endPhase(LogicPhase::Input, now + 0.0001);
             t.endPhase(LogicPhase::Update, now + ms / 1000.0);
@@ -318,7 +374,10 @@ namespace {
             "zpozdeni: kratky krok zpozdeny nad prah je zasek a nese zpozdeni");
         step(3, 20.0f, 2.0);
         check(!t.takeSpike(r), "zpozdeni: zpozdeni pod prahem neni zasek");
-        for (uint32_t i = 4; i < 70; ++i) step(i, 1.0f, 2.0);
+        for (uint32_t i = 4; i < 70; ++i)
+        {
+            step(i, 1.0f, 2.0);
+        }
         GLibpp::Core::LogicSummary s;
         check(t.takeSummary(s) && approx(s.maxLateMs, 40.0) && s.avgLateMs > 1.0f && s.avgLateMs < 3.0f && s.spikes == 1,
             "zpozdeni: souhrn nese maximum a prumer zpozdeni");
@@ -335,7 +394,9 @@ namespace {
     void testReportFormat()
     {
         GLibpp::Core::LogicRecord r;
-        r.frame = 12; r.totalMs = 30.0f; r.lateMs = 45.5f;
+        r.frame = 12;
+        r.totalMs = 30.0f;
+        r.lateMs = 45.5f;
         r.phaseMs[size_t(LogicPhase::Update)] = 29.0f;
         char buf[240];
         GLibpp::Core::formatTelemetrySpike(buf, sizeof(buf), "zasek kroku", r);
@@ -343,7 +404,8 @@ namespace {
         check(line.rfind("zasek kroku 12 30.0 ms | zpozdeni 45.5 | vstup 0.0 | streaming 0.0 | update 29.0 | publikace 0.0 | jinde 1.0", 0) == 0,
             "hlaseni: radek zaseku kroku nese cislo, zpozdeni a useky logiky");
         FrameRecord f;
-        f.frame = 3; f.totalMs = 5.0f;
+        f.frame = 3;
+        f.totalMs = 5.0f;
         GLibpp::Core::formatTelemetrySpike(buf, sizeof(buf), "zasek snimku", f);
         check(std::string(buf).find("zpozdeni") == std::string::npos && std::string(buf).find("| takt 0.0 |") != std::string::npos,
             "hlaseni: snimek bez zpozdeni ho neuvadi, useky jsou render smycky");
@@ -361,17 +423,24 @@ namespace {
         // nejdelsi radky souhrnu (cisla v tisicich ms - DIB v Debugu kresli
         // Tatry 2 s na snimek) se s predponou vejdou do zaznamu Core::Log;
         // snimky zpozdeni nemaji (0 se nevypisuje), kroky logiky ano
-        auto fill = [](auto& sum) {
-            sum.frames = 1000; sum.avgTotalMs = 1000.0f; sum.maxTotalMs = 9999.0f;
-            sum.avgOtherMs = 1000.0f; sum.maxOtherMs = 9999.0f;
-            sum.avgPhaseMs.fill(1000.0f); sum.maxPhaseMs.fill(9999.0f);
-            sum.spikes = 1000; sum.spikesNotReported = 1000;
+        auto fill = [](auto& sum)
+        {
+            sum.frames = 1000;
+            sum.avgTotalMs = 1000.0f;
+            sum.maxTotalMs = 9999.0f;
+            sum.avgOtherMs = 1000.0f;
+            sum.maxOtherMs = 9999.0f;
+            sum.avgPhaseMs.fill(1000.0f);
+            sum.maxPhaseMs.fill(9999.0f);
+            sum.spikes = 1000;
+            sum.spikesNotReported = 1000;
         };
         FrameSummary fs;
         fill(fs);
         GLibpp::Core::LogicSummary ls;
         fill(ls);
-        ls.avgLateMs = 1000.0f; ls.maxLateMs = 9999.0f;
+        ls.avgLateMs = 1000.0f;
+        ls.maxLateMs = 9999.0f;
         char buf[512];
         const size_t nf = GLibpp::Core::formatTelemetrySummary(buf, sizeof(buf), "snimku", fs);
         const size_t nl = GLibpp::Core::formatTelemetrySummary(buf, sizeof(buf), "kroku", ls);
@@ -402,7 +471,8 @@ namespace {
     }
 }
 
-namespace GLibppTests {
+namespace GLibppTests
+{
 
     void runTelemetryTests()
     {

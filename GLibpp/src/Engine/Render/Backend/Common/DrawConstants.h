@@ -13,7 +13,8 @@
 #include <cstdint>
 #include <cstring>
 
-namespace GLibpp::Render {
+namespace GLibpp::Render
+{
 
     // Konstanty jednoho kresleni pro backendy, kde kresli karta (OpenGL, Direct3D
     // 12). Shadery obou je ctou jako pole ctveric u[] se stejnym rozlozenim.
@@ -32,18 +33,28 @@ namespace GLibpp::Render {
     inline constexpr int kMeshConstantRows = kShadowRow + ShadowMap::kConstantRows;
     static_assert(sizeof(Assets::VertexBlock) == (kShadowRow - kVertexBlockRow) * 4 * sizeof(float));
 
-    struct MeshConstants { float u[kMeshConstantRows][4] = {}; };
+    struct MeshConstants
+    {
+        float u[kMeshConstantRows][4] = {};
+    };
 
     // u ladicich os: 0 az 3 matice, 4 viewport -> target
     inline constexpr int kAxisConstantRows = 5;
 
-    struct AxisConstants {
+    struct AxisConstants
+    {
         float u[kAxisConstantRows][4];
         int32_t left, top, right, bottom;   // viewport uvnitr targetu, mimo nej se nekresli
     };
 
     // Jedna instance v bufferu instanci; matice po radcich, barva 0..255.
-    struct InstanceData { float mvp[16]; float modelView[16]; float color[4]; };
+    struct InstanceData
+    {
+        float mvp[16];
+        float modelView[16];
+        float color[4];
+    };
+
     static_assert(sizeof(InstanceData) == 36 * sizeof(float));
 
     // cisla shaderu v MeshCommon.glsl a MeshCommon.hlsli
@@ -54,11 +65,15 @@ namespace GLibpp::Render {
         && int(Assets::FragmentShaderId::TexturedLitColored) == 8
         && int(Assets::FragmentShaderId::Count) == 9, "novy shader: doplnit do MeshCommon a Mesh.frag / Mesh.ps.hlsl obou backendu");
 
-    namespace detail {
+    namespace detail
+    {
 
         inline void set(float (&row)[4], float x, float y, float z, float w) noexcept
         {
-            row[0] = x; row[1] = y; row[2] = z; row[3] = w;
+            row[0] = x;
+            row[1] = y;
+            row[2] = z;
+            row[3] = w;
         }
 
         // slozky ARGB barvy 0..255
@@ -95,7 +110,10 @@ namespace GLibpp::Render {
         u[6][3] = drawingState.uvOffset.v;
         const Assets::VertexBlock block = drawingState.vertexBlock(*drawingState.vertexShader);
         std::memcpy(u[kVertexBlockRow], block.data, sizeof(block.data));
-        if (drawingState.shadowPass) return out;   // jen hloubka: svetlo, mlha ani stiny se nectou
+        if (drawingState.shadowPass)
+        {
+            return out;   // jen hloubka: svetlo, mlha ani stiny se nectou
+        }
 
         drawingState.lightDirectionView(u[1][0], u[1][1], u[1][2]);
         const LightColor& diffuse = drawingState.lightDiffuse;
@@ -103,9 +121,12 @@ namespace GLibpp::Render {
         set(u[9], diffuse.r, diffuse.g, diffuse.b, float(samples));
         set(u[10], ambient.r, ambient.g, ambient.b, 0.0f);
         if (drawingState.shadows.enabled())
+        {
             drawingState.shadows.constants(drawingState.getModelView(Mtx4::Identity()), u + kShadowRow);
+        }
         setRgb(u[6], drawingState.textureTint, drawingState.uvOffset.v);
-        if (const Fog fog = drawingState.fog(); fogEnabled(fog)) {
+        if (const Fog fog = drawingState.fog(); fogEnabled(fog))
+        {
             setRgb(u[7], fog.color, fog.density);
             set(u[8], fog.rayX0, fog.rayDX, fog.rayY0, fog.rayDY);
             set(u[2], fog.invFalloff, fog.cameraLevel, fog.cameraExp, fog.groundBend);
@@ -117,8 +138,14 @@ namespace GLibpp::Render {
     inline void writeInstance(InstanceData& out, const DrawingState& drawingState, const MeshDrawItem& item) noexcept
     {
         std::memcpy(out.mvp, drawingState.getModelViewProjection(item.transform).getRawData(), sizeof(out.mvp));
-        if (drawingState.shadowPass) std::memset(out.modelView, 0, sizeof(out.modelView));   // osvetleni se nepocita
-        else std::memcpy(out.modelView, drawingState.getModelView(item.transform).getRawData(), sizeof(out.modelView));
+        if (drawingState.shadowPass)
+        {
+            std::memset(out.modelView, 0, sizeof(out.modelView));   // osvetleni se nepocita
+        }
+        else
+        {
+            std::memcpy(out.modelView, drawingState.getModelView(item.transform).getRawData(), sizeof(out.modelView));
+        }
         detail::set(out.color, float(item.color.r), float(item.color.g), float(item.color.b), float(item.color.a));
     }
 

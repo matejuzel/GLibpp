@@ -5,7 +5,8 @@
 #include <cstdint>
 #include <vector>
 
-namespace GLibpp::Render {
+namespace GLibpp::Render
+{
 
     // ---- RIP-map (rectangular mip map): filtracni urovne textury ----
     //
@@ -47,7 +48,10 @@ namespace GLibpp::Render {
     inline uint32_t ripLevelCount(uint32_t base) noexcept
     {
         uint32_t n = 1;
-        while ((base >> n) > 0) ++n;
+        while ((base >> n) > 0)
+        {
+            ++n;
+        }
         return n;
     }
 
@@ -71,10 +75,16 @@ namespace GLibpp::Render {
             const uint32_t* s = src + size_t(y) * srcWidth;
             uint32_t* d = dst + size_t(y) * dstWidth;
 
-            if (srcWidth == 1) { d[0] = s[0]; continue; } // uz nelze pulit
+            if (srcWidth == 1)
+            {
+                d[0] = s[0];
+                continue;
+            } // uz nelze pulit
 
             for (uint32_t x = 0; x < dstWidth; ++x)
+            {
                 d[x] = avgARGB(s[2 * x], s[2 * x + 1]);
+            }
         }
     }
 
@@ -92,19 +102,25 @@ namespace GLibpp::Render {
             uint32_t* d = dst + size_t(y) * width;
 
             for (uint32_t x = 0; x < width; ++x)
+            {
                 d[x] = avgARGB(s0[x], s1[x]);
+            }
         }
     }
 
     // Filtracni urovne jedne textury - privatni residency detail backendu
     // (kanonicka TextureData nese jen zdrojovy obrazek).
-    struct RipLevels {
+    struct RipLevels
+    {
         uint32_t levelsU = 0;
         uint32_t levelsV = 0;
         std::vector<uint32_t> offsets; // [j * levelsU + i] -> offset do texels
         std::vector<uint32_t> texels;  // vsechny urovne za sebou
 
-        bool empty() const noexcept { return texels.empty(); }
+        bool empty() const noexcept
+        {
+            return texels.empty();
+        }
     };
 
     // Postavi celou tabulku urovni ze zdrojoveho obrazku (ARGB, radky shora).
@@ -112,7 +128,10 @@ namespace GLibpp::Render {
     inline RipLevels buildRipMap(const uint32_t* base, uint32_t width, uint32_t height)
     {
         RipLevels rip;
-        if (base == nullptr || width == 0 || height == 0) return rip;
+        if (base == nullptr || width == 0 || height == 0)
+        {
+            return rip;
+        }
 
         rip.levelsU = ripLevelCount(width);
         rip.levelsV = ripLevelCount(height);

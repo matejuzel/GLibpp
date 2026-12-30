@@ -16,7 +16,8 @@
 #include "Contract.h"
 #include "Log.h"
 
-namespace GLibpp::Render {
+namespace GLibpp::Render
+{
 
     // Submit faze: prehraje linearni seznam draw commandu do backendu.
     //
@@ -139,7 +140,8 @@ namespace GLibpp::Render {
                         SubmitState& state);
 
     // Druhy chyb hry, ktere prehrani hlasi (kazdy jednou za beh).
-    enum class SubmitMisuse : uint32_t {
+    enum class SubmitMisuse : uint32_t
+    {
         UnknownMesh,           // DrawMesh: mesh instance neni v ulozisti
         UnknownMaterial,       // DrawMesh: material instance neni v ulozisti
         UnknownFramebuffer,    // SetFramebuffer: target backend nezna
@@ -159,9 +161,14 @@ namespace GLibpp::Render {
     // volajici - FramePipeline po cely beh. Prehrani nic nealokuje; jedina
     // pamet navic je arena pro davky statickych sad, a tu pripravi
     // reserveStaticArena pri startu.
-    struct SubmitState {
+    struct SubmitState
+    {
         uint32_t reported = 0;   // bit = SubmitMisuse
-        bool wasReported(SubmitMisuse m) const noexcept { return (reported >> static_cast<uint32_t>(m)) & 1u; }
+
+        bool wasReported(SubmitMisuse m) const noexcept
+        {
+            return (reported >> static_cast<uint32_t>(m)) & 1u;
+        }
 
         // Pracovni pole pro davky z DrawStatic. Bez nej (nebo kdyz je mensi) se
         // pouzije batchArena volajiciho a velke useky se rozdeli do vic davek.
@@ -177,7 +184,10 @@ namespace GLibpp::Render {
         // staticSetLargestRun). Nepovedena alokace vyhodi std::bad_alloc.
         void reserveStaticArena(size_t capacity)
         {
-            if (capacity <= staticArenaCapacity) return;
+            if (capacity <= staticArenaCapacity)
+            {
+                return;
+            }
             staticArena = std::make_unique_for_overwrite<MeshDrawItem[]>(capacity);
             staticArenaCapacity = capacity;
         }
@@ -187,7 +197,8 @@ namespace GLibpp::Render {
         // neni, prepise se jiny zaznam (dokola) a jeho textura se zkusi
         // znovu - pri vic selhavajicich texturach nez kCaptureFailures se
         // tak muze kazda zkouset kazdy snimek.
-        struct CaptureFailure {
+        struct CaptureFailure
+        {
             Assets::TextureHandle texture = Assets::TEXTURE_HANDLE_INVALID;
             uint32_t width = 0;
             uint32_t height = 0;
@@ -199,25 +210,35 @@ namespace GLibpp::Render {
         CaptureFailure* findCaptureFailure(Assets::TextureHandle texture) noexcept
         {
             for (CaptureFailure& f : captureFailures)
-                if (f.texture == texture) return &f;
+            {
+                if (f.texture == texture)
+                {
+                    return &f;
+                }
+            }
             return nullptr;
         }
 
         // misto pro novy zaznam: prazdne, jinak dalsi na rade
         CaptureFailure& newCaptureFailure() noexcept
         {
-            if (CaptureFailure* empty = findCaptureFailure(Assets::TEXTURE_HANDLE_INVALID)) return *empty;
+            if (CaptureFailure* empty = findCaptureFailure(Assets::TEXTURE_HANDLE_INVALID))
+            {
+                return *empty;
+            }
             CaptureFailure& victim = captureFailures[nextCaptureFailure];
             nextCaptureFailure = (nextCaptureFailure + 1) % kCaptureFailures;
             return victim;
         }
     };
 
-    namespace detail {
+    namespace detail
+    {
 
         // Stav jednoho prehrani + executory jednotlivych commandu.
         template <typename Backend>
-        struct DrawListReplay {
+        struct DrawListReplay
+        {
 
             using Cmd = DrawCommand;
 
@@ -249,7 +270,8 @@ namespace GLibpp::Render {
                 static_assert(std::size(kWhat) == static_cast<size_t>(SubmitMisuse::Count));
 
                 const uint32_t bit = 1u << static_cast<uint32_t>(kind);
-                if ((state.reported & bit) == 0) {
+                if ((state.reported & bit) == 0)
+                {
                     state.reported |= bit;
                     Core::Log::error("draw list: %s (handle %u/%u) - command se preskoci; dalsi takove se nehlasi",
                                      kWhat[static_cast<uint32_t>(kind)],
@@ -262,7 +284,11 @@ namespace GLibpp::Render {
             {
                 while (it != last)
                 {
-                    if (it->kind == Cmd::Kind::DrawMesh) { it = submitMeshRun(it, last); continue; }
+                    if (it->kind == Cmd::Kind::DrawMesh)
+                    {
+                        it = submitMeshRun(it, last);
+                        continue;
+                    }
 
                     kDispatch[static_cast<size_t>(it->kind)](*this, *it);
                     ++it;
@@ -272,7 +298,8 @@ namespace GLibpp::Render {
             // Je objekt cely mimo pohled? Pripravi se jednou na usek se stejnym
             // materialem. Kam vertex shader vrcholy posouva, rika jeho sweep; bez
             // nej se neodrezava nic.
-            struct Culling {
+            struct Culling
+            {
                 enum class Rule { Plain, Moved, Never };
                 Mtx4 viewProjection;
                 Rule rule;
@@ -284,23 +311,38 @@ namespace GLibpp::Render {
                     : viewProjection(drawingState.getViewProjection())
                     , rule(!shader.moves ? Rule::Plain : shader.sweep ? Rule::Moved : Rule::Never), shader(shader)
                 {
-                    if (rule != Rule::Moved) return;
+                    if (rule != Rule::Moved)
+                    {
+                        return;
+                    }
                     view = drawingState.getModelView(Mtx4::Identity());
                     block = drawingState.vertexBlock(shader);
                 }
 
                 bool outside(const Mtx4& model, const Geometry::MeshBounds& bounds) const
                 {
-                    if (rule == Rule::Plain) [[likely]] return Geometry::boundsOutsideClip(viewProjection * model, bounds);
-                    if (rule == Rule::Never) return false;
+                    if (rule == Rule::Plain) [[likely]]
+                    {
+                        return Geometry::boundsOutsideClip(viewProjection * model, bounds);
+                    }
+                    if (rule == Rule::Never)
+                    {
+                        return false;
+                    }
                     return Geometry::boundsOutsideClip(viewProjection * model, view * model, bounds, sweep());
                 }
 
                 // totez pro obalku uz ve svetovych souradnicich
                 bool outsideWorld(const Geometry::MeshBounds& bounds) const
                 {
-                    if (rule == Rule::Plain) [[likely]] return Geometry::boundsOutsideClip(viewProjection, bounds);
-                    if (rule == Rule::Never) return false;
+                    if (rule == Rule::Plain) [[likely]]
+                    {
+                        return Geometry::boundsOutsideClip(viewProjection, bounds);
+                    }
+                    if (rule == Rule::Never)
+                    {
+                        return false;
+                    }
                     return Geometry::boundsOutsideClip(viewProjection, view, bounds, sweep());
                 }
 
@@ -320,7 +362,10 @@ namespace GLibpp::Render {
             const Cmd* submitMeshRun(const Cmd* first, const Cmd* last)
             {
                 const Cmd::DrawMeshPayload& head = first->drawMesh;
-                if (!checkDrawable(head)) [[unlikely]] return first + 1;
+                if (!checkDrawable(head)) [[unlikely]]
+                {
+                    return first + 1;
+                }
 
                 const Geometry::MeshBounds& bounds = resources.meshBounds(head.mesh);
                 const Assets::Material& material = resources.materialGet(head.material);
@@ -334,7 +379,9 @@ namespace GLibpp::Render {
                 if (material.wireframe || drawingState.depthbufferHandle == TARGET_INVALID || batchArenaCapacity == 0)
                 {
                     if (!culling.outside(head.model, bounds))   // jinak mimo pohled
+                    {
                         backend.drawMesh(drawingState, head.mesh, head.model, head.color, material.wireframe);
+                    }
                     return first + 1;
                 }
 
@@ -344,9 +391,15 @@ namespace GLibpp::Render {
                 {
                     // shodne handly = platne handly, overit stacilo prvni
                     const Cmd::DrawMeshPayload& draw = it->drawMesh;
-                    if (!(draw.mesh == head.mesh) || !(draw.material == head.material)) break;
+                    if (!(draw.mesh == head.mesh) || !(draw.material == head.material))
+                    {
+                        break;
+                    }
 
-                    if (culling.outside(draw.model, bounds)) continue;   // mimo pohled
+                    if (culling.outside(draw.model, bounds))
+                    {
+                        continue;   // mimo pohled
+                    }
                     batchArena[count++] = { draw.model, draw.color };
                 }
 
@@ -356,11 +409,18 @@ namespace GLibpp::Render {
 
             void sendBatch(Assets::MeshHandle mesh, const MeshDrawItem* batch, size_t count)
             {
-                if (count == 0) return;
+                if (count == 0)
+                {
+                    return;
+                }
                 if (count == 1)
+                {
                     backend.drawMesh(drawingState, mesh, batch[0].transform, batch[0].color, false);
+                }
                 else
+                {
                     backend.drawMeshBatch(drawingState, mesh, batch, static_cast<uint32_t>(count), false);
+                }
             }
 
             // Zapecena sada: nejdriv viditelnost bunek, pak useky {mesh,
@@ -378,23 +438,35 @@ namespace GLibpp::Render {
                 {
                     const Culling cells(drawingState, *shader);
                     for (size_t c = 0; c < set.cells.size(); ++c)
+                    {
                         visible[c] = visible[c] || !cells.outsideWorld(set.cells[c]);
+                    }
                 }
                 for (size_t c = 0; c < set.cells.size(); ++c)
+                {
                     whole[c] = visible[c] && Geometry::boundsInsideClip(drawingState.getViewProjection(), set.cells[c]);
+                }
 
                 // dosah zobrazeni (Material::maxDistance): vzdalenost stredu
                 // obalky od kamery v prostoru kamery, mene polomer obalky
                 const Mtx4& view = cameraView;
-                auto beyond = [&view](const Mtx4& model, const Geometry::MeshBounds& b, float maxDistance) {
-                    if (!(maxDistance > 0.0f) || !b.bounded) return false;
+                auto beyond = [&view](const Mtx4& model, const Geometry::MeshBounds& b, float maxDistance)
+                {
+                    if (!(maxDistance > 0.0f) || !b.bounded)
+                    {
+                        return false;
+                    }
                     const Vec4 center = view * (model * Vec4((b.min.x + b.max.x) * 0.5f, (b.min.y + b.max.y) * 0.5f,
                                                              (b.min.z + b.max.z) * 0.5f, 1.0f));
                     const float hx = (b.max.x - b.min.x) * 0.5f, hy = (b.max.y - b.min.y) * 0.5f, hz = (b.max.z - b.min.z) * 0.5f;
                     float scale = 0.0f;   // nejvetsi meritko modelu (delka sloupce 3x3)
-                    for (int c = 0; c < 3; ++c) {
+                    for (int c = 0; c < 3; ++c)
+                    {
                         const float l = model.at(0, c) * model.at(0, c) + model.at(1, c) * model.at(1, c) + model.at(2, c) * model.at(2, c);
-                        if (l > scale) scale = l;
+                        if (l > scale)
+                        {
+                            scale = l;
+                        }
                     }
                     const float reach = maxDistance + std::sqrt((hx * hx + hy * hy + hz * hz) * scale);
                     return center.x * center.x + center.y * center.y + center.z * center.z > reach * reach;
@@ -403,17 +475,27 @@ namespace GLibpp::Render {
                 // rozsah vzdalenosti instance (LOD): podle pocatku objektu, ne podle
                 // obalky - urovne tehoz objektu maji ruzne obalky a jen spolecny
                 // bod zaruci, ze se vystridaji bez mezery a bez prekryti
-                auto outOfRange = [&view](const Mtx4& model, const Assets::StaticSet::Range& range) {
-                    if (!range.limited()) return false;
+                auto outOfRange = [&view](const Mtx4& model, const Assets::StaticSet::Range& range)
+                {
+                    if (!range.limited())
+                    {
+                        return false;
+                    }
                     const Vec4 p = view * Vec4(model.at(0, 3), model.at(1, 3), model.at(2, 3), 1.0f);
                     return !range.contains(p.x * p.x + p.y * p.y + p.z * p.z);
                 };
 
                 // nejblizsi a nejvzdalenejsi pocatek objektu bunky od kamery (mocniny)
-                struct { float nearest, farthest; } reach[Assets::StaticSet::kMaxCells];
+                struct
+                {
+                    float nearest, farthest;
+                } reach[Assets::StaticSet::kMaxCells];
                 for (size_t c = 0; c < set.cells.size(); ++c)
                 {
-                    if (!visible[c]) continue;
+                    if (!visible[c])
+                    {
+                        continue;
+                    }
                     const Assets::StaticSet::Origins& origins = set.cellOrigins[c];
                     const Vec4 p = view * origins.center;
                     const float d = std::sqrt(p.x * p.x + p.y * p.y + p.z * p.z);
@@ -424,8 +506,12 @@ namespace GLibpp::Render {
                     const float nearest = d > radius ? d - radius : 0.0f, farthest = d + radius;
                     reach[c] = { nearest * nearest, farthest * farthest };
                 }
-                auto skipped = [&](const Assets::StaticSet::Part& part) {
-                    if (shadows && !shadows->largeEnough(cascade, part.largest)) return true;
+                auto skipped = [&](const Assets::StaticSet::Part& part)
+                {
+                    if (shadows && !shadows->largeEnough(cascade, part.largest))
+                    {
+                        return true;
+                    }
                     return !visible[part.cell] || reach[part.cell].nearest >= part.range.to || reach[part.cell].farthest < part.range.from;
                 };
 
@@ -437,14 +523,26 @@ namespace GLibpp::Render {
                 {
                     const Assets::StaticSet::Part* const parts = set.parts.data() + run.firstPart;
                     uint32_t p = 0;
-                    while (p < run.partCount && skipped(parts[p])) ++p;
-                    if (p == run.partCount) continue;   // z useku neni videt nic
+                    while (p < run.partCount && skipped(parts[p]))
+                    {
+                        ++p;
+                    }
+                    if (p == run.partCount)
+                    {
+                        continue;   // z useku neni videt nic
+                    }
 
                     const Geometry::MeshBounds& bounds = resources.meshBounds(run.mesh);
                     const Assets::Material& material = resources.materialGet(run.material);
-                    if (shadows && (material.wireframe || material.vertexShader->moves)) continue;
+                    if (shadows && (material.wireframe || material.vertexShader->moves))
+                    {
+                        continue;
+                    }
                     bindMaterial(material);
-                    if (shadows) drawingState.fragmentShader = Assets::FragmentShaderId::Solid;   // barva se nepise
+                    if (shadows)
+                    {
+                        drawingState.fragmentShader = Assets::FragmentShaderId::Solid;   // barva se nepise
+                    }
                     const Culling culling(drawingState, *material.vertexShader);
                     // kdy se nesmi davkovat: viz submitMeshRun
                     const bool single = material.wireframe || drawingState.depthbufferHandle == TARGET_INVALID || arenaCapacity == 0;
@@ -452,23 +550,43 @@ namespace GLibpp::Render {
                     size_t count = 0;
                     for (; p < run.partCount; ++p)
                     {
-                        if (skipped(parts[p])) continue;
+                        if (skipped(parts[p]))
+                        {
+                            continue;
+                        }
                         const bool cull = !(whole[parts[p].cell] && culling.rule == Culling::Rule::Plain);
                         const Assets::StaticSet::Item* item = set.items.data() + parts[p].first;
                         for (const Assets::StaticSet::Item* const end = item + parts[p].count; item != end; ++item)
                         {
-                            if (shadows && !shadows->casts(cascade, item->center, item->radius)) continue;
+                            if (shadows && !shadows->casts(cascade, item->center, item->radius))
+                            {
+                                continue;
+                            }
                             if (outOfRange(item->model, item->range)
-                                || (cull && !shadows && culling.outside(item->model, bounds)) || beyond(item->model, bounds, material.maxDistance)) continue;
-                            if (single) { backend.drawMesh(drawingState, run.mesh, item->model, item->color, material.wireframe); continue; }
-                            if (count == arenaCapacity) { sendBatch(run.mesh, arena, count); count = 0; }
+                                || (cull && !shadows && culling.outside(item->model, bounds)) || beyond(item->model, bounds, material.maxDistance))
+                            {
+                                continue;
+                            }
+                            if (single)
+                            {
+                                backend.drawMesh(drawingState, run.mesh, item->model, item->color, material.wireframe);
+                                continue;
+                            }
+                            if (count == arenaCapacity)
+                            {
+                                sendBatch(run.mesh, arena, count);
+                                count = 0;
+                            }
                             arena[count++] = { item->model, item->color };
                         }
                     }
                     sendBatch(run.mesh, arena, count);
                 }
 
-                if (shadows) return;   // pruhledne stin nevrhaji
+                if (shadows)
+                {
+                    return;   // pruhledne stin nevrhaji
+                }
 
                 // pruhledne polozky az po vsech ostatnich, v poradi registrace, kazda sama
                 for (const Assets::StaticSet::BlendedItem& item : set.blended)
@@ -477,7 +595,10 @@ namespace GLibpp::Render {
                     const Geometry::MeshBounds& itemBounds = resources.meshBounds(item.mesh);
                     if (outOfRange(item.model, item.range)
                         || Culling(drawingState, *material.vertexShader).outside(item.model, itemBounds)
-                        || beyond(item.model, itemBounds, material.maxDistance)) continue;
+                        || beyond(item.model, itemBounds, material.maxDistance))
+                    {
+                        continue;
+                    }
                     bindMaterial(material);
                     backend.drawMesh(drawingState, item.mesh, item.model, item.color, material.wireframe);
                 }
@@ -487,12 +608,16 @@ namespace GLibpp::Render {
             // vychozi instance; jiny neplatny handle je chyba hry.
             bool checkDrawable(const Cmd::DrawMeshPayload& draw) noexcept
             {
-                if (!resources.meshIsValid(draw.mesh)) [[unlikely]] {
+                if (!resources.meshIsValid(draw.mesh)) [[unlikely]]
+                {
                     if (!(draw.mesh == Assets::MESH_HANDLE_INVALID))
+                    {
                         misuse(SubmitMisuse::UnknownMesh, draw.mesh);
+                    }
                     return false;
                 }
-                if (!(draw.material == Assets::MATERIAL_HANDLE_INVALID) && !resources.materialIsValid(draw.material)) [[unlikely]] {
+                if (!(draw.material == Assets::MATERIAL_HANDLE_INVALID) && !resources.materialIsValid(draw.material)) [[unlikely]]
+                {
                     misuse(SubmitMisuse::UnknownMaterial, draw.material);
                     return false;
                 }
@@ -508,7 +633,9 @@ namespace GLibpp::Render {
                 // texture s obsahem (Streaming-12; retez konci beznou texturou)
                 Assets::TextureHandle t = material.texture;
                 while (resources.textureIsStreamed(t) && !backend.textureResident(t)) [[unlikely]]
+                {
                     t = resources.textureFallback(t);
+                }
 
                 drawingState.fragmentShader = material.shader;
                 drawingState.vertexShader = material.vertexShader;
@@ -553,10 +680,17 @@ namespace GLibpp::Render {
             // Totez target druheho druhu - hloubkovy na miste barevneho a naopak.
             TargetHandle checkedTarget(TargetHandle h, SubmitMisuse kind)
             {
-                if (h == TARGET_INVALID) return h;
-                if (backend.targetIsValid(h)) [[likely]] {
+                if (h == TARGET_INVALID)
+                {
+                    return h;
+                }
+                if (backend.targetIsValid(h)) [[likely]]
+                {
                     const bool wantsDepth = kind == SubmitMisuse::UnknownDepthbuffer;
-                    if (isDepthFormat(backend.targetGet(h).descriptor.format) == wantsDepth) [[likely]] return h;
+                    if (isDepthFormat(backend.targetGet(h).descriptor.format) == wantsDepth) [[likely]]
+                    {
+                        return h;
+                    }
                     misuse(wantsDepth ? SubmitMisuse::ColorAsDepthbuffer : SubmitMisuse::DepthAsFramebuffer, h);
                     return TARGET_INVALID;
                 }
@@ -590,27 +724,39 @@ namespace GLibpp::Render {
             TargetHandle captureDestination(TargetHandle source,
                                                              Assets::TextureHandle texture)
             {
-                if (source == TARGET_INVALID) return TARGET_INVALID;
+                if (source == TARGET_INVALID)
+                {
+                    return TARGET_INVALID;
+                }
 
-                if (texture == Assets::TEXTURE_HANDLE_INVALID) return TARGET_INVALID;
-                if (!resources.textureIsValid(texture)) [[unlikely]] {
+                if (texture == Assets::TEXTURE_HANDLE_INVALID)
+                {
+                    return TARGET_INVALID;
+                }
+                if (!resources.textureIsValid(texture)) [[unlikely]]
+                {
                     misuse(SubmitMisuse::UnknownCaptureTexture, texture);
                     return TARGET_INVALID;
                 }
 
                 // jen dynamicke textury - staticka se sampluje z filtracnich
                 // urovni, ne z obrazu, do ktereho by se kopirovalo (viz kontrakt)
-                if (!resources.textureGet(texture).dynamic) [[unlikely]] {
+                if (!resources.textureGet(texture).dynamic) [[unlikely]]
+                {
                     misuse(SubmitMisuse::StaticCaptureTexture, texture);
                     return TARGET_INVALID;
                 }
 
                 // backend zachyceni neumi (zadny obraz textury) - neni chyba hry
                 const TargetHandle destination = backend.textureTargetGet(texture);
-                if (destination == TARGET_INVALID) return TARGET_INVALID;
+                if (destination == TARGET_INVALID)
+                {
+                    return TARGET_INVALID;
+                }
 
                 // textura navazana jako framebuffer a zachytavana sama do sebe
-                if (destination == source) [[unlikely]] {
+                if (destination == source) [[unlikely]]
+                {
                     misuse(SubmitMisuse::CaptureIntoItself, texture);
                     return TARGET_INVALID;
                 }
@@ -622,19 +768,30 @@ namespace GLibpp::Render {
                 const uint32_t height = backend.targetGet(source).descriptor.height;
 
                 const auto& current = backend.targetGet(destination).descriptor;
-                if (current.width == width && current.height == height) return destination;
+                if (current.width == width && current.height == height)
+                {
+                    return destination;
+                }
 
                 // pri tomto rozmeru zdroje uz se to nepovedlo: znovu az po jeho zmene
                 SubmitState::CaptureFailure* failed = state.findCaptureFailure(texture);
-                if (failed && failed->width == width && failed->height == height) return TARGET_INVALID;
+                if (failed && failed->width == width && failed->height == height)
+                {
+                    return TARGET_INVALID;
+                }
 
                 // pri neuspechu vraci TARGET_INVALID (backend ho nahlasi) a zachyceni se preskoci
                 const TargetHandle resized = backend.captureTargetResize(destination, width, height);
-                if (resized == TARGET_INVALID) {
-                    if (!failed) failed = &state.newCaptureFailure();
+                if (resized == TARGET_INVALID)
+                {
+                    if (!failed)
+                    {
+                        failed = &state.newCaptureFailure();
+                    }
                     *failed = { texture, width, height };
                 }
-                else if (failed) {
+                else if (failed)
+                {
                     *failed = {};
                 }
                 return resized;
@@ -644,14 +801,20 @@ namespace GLibpp::Render {
             {
                 const TargetHandle source = r.drawingState.framebufferHandle;
                 const TargetHandle destination = r.captureDestination(source, c.texture.texture);
-                if (destination != TARGET_INVALID) r.backend.targetCopyColor(source, destination);
+                if (destination != TARGET_INVALID)
+                {
+                    r.backend.targetCopyColor(source, destination);
+                }
             }
 
             static void execCopyDepthGray(DrawListReplay& r, const Cmd& c)
             {
                 const TargetHandle source = r.drawingState.depthbufferHandle;
                 const TargetHandle destination = r.captureDestination(source, c.texture.texture);
-                if (destination != TARGET_INVALID) r.backend.targetCopyDepthGray(source, destination);
+                if (destination != TARGET_INVALID)
+                {
+                    r.backend.targetCopyDepthGray(source, destination);
+                }
             }
 
             static void execSetLight(DrawListReplay& r, const Cmd& c)
@@ -686,8 +849,14 @@ namespace GLibpp::Render {
             static void execDrawStatic(DrawListReplay& r, const Cmd& c)
             {
                 const Assets::StaticSetHandle set = c.staticSet.set;
-                if (r.resources.staticSetIsValid(set)) [[likely]] r.submitStaticSet(r.resources.staticSetGet(set), r.drawingState.getModelView(Mtx4::Identity()));
-                else if (!(set == Assets::STATIC_SET_HANDLE_INVALID)) r.misuse(SubmitMisuse::UnknownStaticSet, set);
+                if (r.resources.staticSetIsValid(set)) [[likely]]
+                {
+                    r.submitStaticSet(r.resources.staticSetGet(set), r.drawingState.getModelView(Mtx4::Identity()));
+                }
+                else if (!(set == Assets::STATIC_SET_HANDLE_INVALID))
+                {
+                    r.misuse(SubmitMisuse::UnknownStaticSet, set);
+                }
             }
 
             // Nakresli sadu do mapy stinu, jednou za kazde pasmo, a mapu nastavi
@@ -697,18 +866,28 @@ namespace GLibpp::Render {
                 const Assets::StaticSetHandle set = c.shadows.set;
                 DrawingState& now = r.drawingState;
                 now.shadows = {};   // plati jen posledni command, i kdyz nic nenakresli
-                if (!r.resources.staticSetIsValid(set)) [[unlikely]] {
-                    if (!(set == Assets::STATIC_SET_HANDLE_INVALID)) r.misuse(SubmitMisuse::UnknownStaticSet, set);
+                if (!r.resources.staticSetIsValid(set)) [[unlikely]]
+                {
+                    if (!(set == Assets::STATIC_SET_HANDLE_INVALID))
+                    {
+                        r.misuse(SubmitMisuse::UnknownStaticSet, set);
+                    }
                     return;
                 }
                 const TargetHandle map = r.state.shadowMap;
-                if (map == TARGET_INVALID || !(now.lightDiffuse.r > 0.0f || now.lightDiffuse.g > 0.0f || now.lightDiffuse.b > 0.0f)) return;
+                if (map == TARGET_INVALID || !(now.lightDiffuse.r > 0.0f || now.lightDiffuse.g > 0.0f || now.lightDiffuse.b > 0.0f))
+                {
+                    return;
+                }
 
                 const Mtx4 view = now.getModelView(Mtx4::Identity());
                 ShadowMap shadows;
                 shadows.map = map;
                 if (!ShadowMap::fit(shadows, view, now.getProjection(), Vec4(now.lightX, now.lightY, now.lightZ, 0.0f),
-                                    c.shadows.distance, r.state.shadowMapSize)) return;
+                                    c.shadows.distance, r.state.shadowMapSize))
+                {
+                    return;
+                }
 
                 const DrawingState before = now;
                 now.shadowPass = true;

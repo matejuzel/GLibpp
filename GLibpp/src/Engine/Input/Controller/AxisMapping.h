@@ -2,7 +2,8 @@
 
 #include <cstdint>
 
-namespace GLibpp::Input {
+namespace GLibpp::Input
+{
 
     // Prevody hodnot os herniho ovladace - ciste funkce bez stavu a bez
     // znalosti zarizeni.
@@ -12,9 +13,18 @@ namespace GLibpp::Input {
     // orizne. Neplatny rozsah (max <= min) dava 0.
     inline float normalizeAxis(int32_t raw, int32_t min, int32_t max) noexcept
     {
-        if (max <= min) return 0.0f;
-        if (raw <= min) return -1.0f;
-        if (raw >= max) return 1.0f;
+        if (max <= min)
+        {
+            return 0.0f;
+        }
+        if (raw <= min)
+        {
+            return -1.0f;
+        }
+        if (raw >= max)
+        {
+            return 1.0f;
+        }
         const double t = (double(raw) - double(min)) / (double(max) - double(min));
         return static_cast<float>(t * 2.0 - 1.0);
     }
@@ -31,14 +41,29 @@ namespace GLibpp::Input {
     // orizne, NaN je 0.
     inline float pedalTravel(float axis, bool restAtMax) noexcept
     {
-        if (!(axis == axis)) return 0.0f;  // NaN
-        if (axis < -1.0f) axis = -1.0f;
-        if (axis > 1.0f) axis = 1.0f;
+        if (!(axis == axis))
+        {
+            return 0.0f;  // NaN
+        }
+        if (axis < -1.0f)
+        {
+            axis = -1.0f;
+        }
+        if (axis > 1.0f)
+        {
+            axis = 1.0f;
+        }
 
         const float travel = restAtMax ? (1.0f - axis) * 0.5f : (axis + 1.0f) * 0.5f;
 
-        if (travel <= kPedalRestBand) return 0.0f;
-        if (travel >= 1.0f - kPedalFullBand) return 1.0f;
+        if (travel <= kPedalRestBand)
+        {
+            return 0.0f;
+        }
+        if (travel >= 1.0f - kPedalFullBand)
+        {
+            return 1.0f;
+        }
         return (travel - kPedalRestBand) / (1.0f - kPedalRestBand - kPedalFullBand);
     }
 

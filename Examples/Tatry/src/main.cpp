@@ -124,7 +124,8 @@
 #include "FatalErrorWin32.h"
 #include "Utf8Path.h"
 
-namespace {
+namespace
+{
 
     namespace Assets = GLibpp::Assets;
     namespace Core = GLibpp::Core;
@@ -155,7 +156,8 @@ namespace {
     // jen pro urovne, ke kterym soubor existuje. Nacita se, kdyz je kamera
     // blize nez `enter`, pousti nad `leave`; naraz nejvys `maxActive` kusu
     // (pamet i s filtracnimi urovnemi: 1 m/px ~80 MB, 0,5 m/px ~320 MB na kus).
-    struct DetailLevel {
+    struct DetailLevel
+    {
         const char* suffix;
         float enter;
         float leave;
@@ -181,7 +183,8 @@ namespace {
 
     // Stav sveta: kamera a jeji rychlost. Kopiruje se pri publikovani i
     // interpolaci, proto zadna halda.
-    struct FlightState {
+    struct FlightState
+    {
         Vec4 position{ 0.0f, 2600.0f, 12000.0f, 1.0f };
         Vec4 velocity{ 0.0f, 0.0f, 0.0f, 0.0f };  // m/s, vyhlazena
         float yaw = 0.0f;     // 0 = pohled na sever (-Z), kladny doprava (na vychod)
@@ -239,7 +242,8 @@ namespace {
     }
 
     // hruba vyskova mrizka (max. vyska v bunce), radek 0 = sever
-    struct HeightGrid {
+    struct HeightGrid
+    {
         int cols = 0, rows = 0;
         float step = 1.0f, left = 0.0f, top = 0.0f;
         std::vector<float> heights;
@@ -247,21 +251,31 @@ namespace {
         // nejvyssi teren v okoli bodu (x, z); mimo mrizku NaN
         float maxAround(float x, float z) const
         {
-            if (cols == 0) return NAN;
+            if (cols == 0)
+            {
+                return NAN;
+            }
             const int c = static_cast<int>(std::floor((x - left) / step));
             const int r = static_cast<int>(std::floor((z - top) / step));
-            if (c < 0 || r < 0 || c >= cols || r >= rows) return NAN;
+            if (c < 0 || r < 0 || c >= cols || r >= rows)
+            {
+                return NAN;
+            }
             float h = -1e9f;
             for (int dr = -1; dr <= 1; ++dr)
-                for (int dc = -1; dc <= 1; ++dc) {
+            {
+                for (int dc = -1; dc <= 1; ++dc)
+                {
                     const int rr = std::clamp(r + dr, 0, rows - 1), cc = std::clamp(c + dc, 0, cols - 1);
                     h = std::max(h, heights[static_cast<size_t>(rr) * cols + cc]);
                 }
+            }
             return h;
         }
     };
 
-    struct Block {
+    struct Block
+    {
         Assets::MeshInstance instance;      // blizka (detailni) uroven
         Assets::MeshInstance instanceFar;   // vzdalena; bez meshe = jen jedna uroven
         // streamovana mista kvalitnejsich textur (kDetailLevels); INVALID = kus
@@ -277,7 +291,8 @@ namespace {
     // (deklinace kosinovou aproximaci, elevace a azimut presne):
     // deklinace podle dne v roce, hodinovy uhel z mistniho slunecniho casu
     // (bez casove rovnice - chyba do ~15 minut, na pohled nepodstatna).
-    struct SunPosition {
+    struct SunPosition
+    {
         double elevation = 0.0;
         double azimuth = 0.0;
     };
@@ -288,7 +303,10 @@ namespace {
         const double phi = latitudeDeg * kPi / 180.0;
         const double decl = -23.44 * kPi / 180.0 * std::cos(2.0 * kPi / 365.0 * (dayOfYear + 10));
         double h = std::fmod(solarHours, 24.0);
-        if (h < 0.0) h += 24.0;
+        if (h < 0.0)
+        {
+            h += 24.0;
+        }
         const double H = (h - 12.0) * 15.0 * kPi / 180.0; // hodinovy uhel, rano zaporny
 
         const double sinEl = std::sin(phi) * std::sin(decl) + std::cos(phi) * std::cos(decl) * std::cos(H);
@@ -296,7 +314,10 @@ namespace {
         p.elevation = std::asin(std::clamp(sinEl, -1.0, 1.0));
         // azimut od severu: rano (H < 0) na vychode, v poledne na jihu
         p.azimuth = std::atan2(-std::sin(H), std::tan(decl) * std::cos(phi) - std::sin(phi) * std::cos(H));
-        if (p.azimuth < 0.0) p.azimuth += 2.0 * kPi;
+        if (p.azimuth < 0.0)
+        {
+            p.azimuth += 2.0 * kPi;
+        }
         return p;
     }
 
@@ -329,7 +350,11 @@ namespace {
     // Barva oblohy podle vysky slunce (stupne): den, zlata hodinka, soumrak, noc.
     Core::Color skyColor(double elevationDeg)
     {
-        struct Key { double el; float r, g, b; };
+        struct Key
+        {
+            double el;
+            float r, g, b;
+        };
         static constexpr Key kKeys[] = {
             { -12.0,  10.0f,  12.0f,  28.0f },  // noc
             {  -4.0,  45.0f,  50.0f,  95.0f },  // soumrak
@@ -338,9 +363,14 @@ namespace {
             {  20.0, 150.0f, 185.0f, 225.0f },  // den
         };
         constexpr size_t n = sizeof(kKeys) / sizeof(kKeys[0]);
-        if (elevationDeg <= kKeys[0].el) return Core::Color(uint8_t(kKeys[0].r), uint8_t(kKeys[0].g), uint8_t(kKeys[0].b));
-        for (size_t i = 1; i < n; ++i) {
-            if (elevationDeg <= kKeys[i].el) {
+        if (elevationDeg <= kKeys[0].el)
+        {
+            return Core::Color(uint8_t(kKeys[0].r), uint8_t(kKeys[0].g), uint8_t(kKeys[0].b));
+        }
+        for (size_t i = 1; i < n; ++i)
+        {
+            if (elevationDeg <= kKeys[i].el)
+            {
                 const float t = float((elevationDeg - kKeys[i - 1].el) / (kKeys[i].el - kKeys[i - 1].el));
                 const Key& a = kKeys[i - 1];
                 const Key& b = kKeys[i];
@@ -352,7 +382,8 @@ namespace {
 
     constexpr double kLatitudeDeg = 49.22;
 
-    struct FlightGame {
+    struct FlightGame
+    {
 
         using State = FlightState;
 
@@ -390,65 +421,93 @@ namespace {
 
         // ramec snimku (10 prikazu vcetne svetla, zakriveni a mlhy, s rezervou 16) + na kazdy kus
         // mesh
-        size_t drawListCapacity() const { return 16 + blocks.size(); }
+        size_t drawListCapacity() const
+        {
+            return 16 + blocks.size();
+        }
 
         void setup(Host::SetupContext& context, FlightState& initial)
         {
             Assets::AssetLoader& assets = context.assets;
             std::string farDir;   // cela cesta; prazdna = jedna uroven
-            try {
+            try
+            {
                 assets.setRoot(dataDir, "scena.txt");
-                if (!dataDirFar.empty()) farDir = assets.findDirectory(dataDirFar, "");
+                if (!dataDirFar.empty())
+                {
+                    farDir = assets.findDirectory(dataDirFar, "");
+                }
             }
-            catch (const std::runtime_error& error) {
+            catch (const std::runtime_error& error)
+            {
                 throw std::runtime_error(std::string("Tatry: ") + error.what()
                     + "\n(data pripravi terrainviews tools/export_glibpp.py; slozka se zada --data)");
             }
             const std::string listPath = assets.path("scena.txt");
             std::ifstream list(Core::pathFromUtf8(listPath));
-            if (!list) throw std::runtime_error("Tatry: nelze otevrit " + listPath);
+            if (!list)
+            {
+                throw std::runtime_error("Tatry: nelze otevrit " + listPath);
+            }
 
             // .glmesh (binarni, jen se precte) ma prednost pred .obj (parsovani
             // textu je v Debugu radove pomalejsi). path = slozka a jmeno bez pripony
-            auto meshFile = [&assets](const std::string& path) {
+            auto meshFile = [&assets](const std::string& path)
+            {
                 return assets.exists(path + ".glmesh") ? path + ".glmesh" : path + ".obj";
             };
 
             // nacte sit kusu, rozsiri obalku a slozi instanci
-            auto loadLevel = [&](const std::string& path, Block& b, Assets::MaterialHandle material) {
+            auto loadLevel = [&](const std::string& path, Block& b, Assets::MaterialHandle material)
+            {
                 const Assets::MeshHandle mh = assets.mesh(meshFile(path));
                 const Geometry::MeshBounds& bounds = context.resources.meshBounds(mh);
                 // prazdna sit obalku nema (bounded == false) a kus nerozsiri
-                if (bounds.bounded) for (const Vec4& p : { bounds.min, bounds.max }) {
-                    b.boundsMin = Vec4(std::min(b.boundsMin.x, p.x), std::min(b.boundsMin.y, p.y), std::min(b.boundsMin.z, p.z), 1.0f);
-                    b.boundsMax = Vec4(std::max(b.boundsMax.x, p.x), std::max(b.boundsMax.y, p.y), std::max(b.boundsMax.z, p.z), 1.0f);
+                if (bounds.bounded)
+                {
+                    for (const Vec4& p : { bounds.min, bounds.max })
+                    {
+                        b.boundsMin = Vec4(std::min(b.boundsMin.x, p.x), std::min(b.boundsMin.y, p.y), std::min(b.boundsMin.z, p.z), 1.0f);
+                        b.boundsMax = Vec4(std::max(b.boundsMax.x, p.x), std::max(b.boundsMax.y, p.y), std::max(b.boundsMax.z, p.z), 1.0f);
+                    }
                 }
                 // barvu instance texturovany shader nepouziva (jen kdyby textura chybela)
                 return Assets::MeshInstance{ mh, Mtx4::Identity(), Core::Color(255, 255, 255), material };
             };
 
             std::string line;
-            while (std::getline(list, line)) {
+            while (std::getline(list, line))
+            {
                 std::istringstream in(line);
                 std::string keyword, name;
                 in >> keyword;
-                if (keyword != "block") continue;
+                if (keyword != "block")
+                {
+                    continue;
+                }
                 in >> name;
 
                 Block b;
                 b.boundsMin = Vec4(1e30f, 1e30f, 1e30f, 1.0f);
                 b.boundsMax = Vec4(-1e30f, -1e30f, -1e30f, 1.0f);
                 std::string baseFile = name + kBaseSuffix + ".jpg";
-                if (!assets.exists(baseFile)) baseFile = name + ".jpg";
+                if (!assets.exists(baseFile))
+                {
+                    baseFile = name + ".jpg";
+                }
                 const Assets::TextureHandle base = assets.texture(baseFile);   // vzdy v backendu
                 context.resources.textureSetDebugTint(base, kBaseTint);
                 // kvalitnejsi textury (tools/ortho_detail.py v terrainviews):
                 // jen mista, kazde s predchozi urovni jako nahradni; nacitaji
                 // se az za letu
                 Assets::TextureHandle best = base;
-                for (size_t l = 0; l < kDetailLevelCount; ++l) {
+                for (size_t l = 0; l < kDetailLevelCount; ++l)
+                {
                     const std::string file = name + kDetailLevels[l].suffix + ".jpg";
-                    if (file == baseFile || !assets.exists(file)) continue;
+                    if (file == baseFile || !assets.exists(file))
+                    {
+                        continue;
+                    }
                     b.detail[l] = context.resources.textureRegisterStreamed(best);
                     b.detailPath[l] = assets.path(file);
                     context.resources.textureSetDebugTint(b.detail[l], kDetailTints[l]);
@@ -462,12 +521,20 @@ namespace {
                                                          .vertexShader = &Assets::kVertexProgram<VertexEarthCurvature> });
                 b.instance = loadLevel(name, b, material);
                 // vzdalena uroven: tytez kusy (jmena), stejny material i UV 0..1
-                if (!farDir.empty()) b.instanceFar = loadLevel(farDir + "/" + name, b, material);
+                if (!farDir.empty())
+                {
+                    b.instanceFar = loadLevel(farDir + "/" + name, b, material);
+                }
                 blocks.push_back(b);
             }
-            if (blocks.empty()) throw std::runtime_error("Tatry: " + listPath + " neobsahuje zadny blok");
+            if (blocks.empty())
+            {
+                throw std::runtime_error("Tatry: " + listPath + " neobsahuje zadny blok");
+            }
             if (blocks.size() > kMaxBlocks)
+            {
                 throw std::runtime_error("Tatry: " + listPath + " ma vic nez " + std::to_string(kMaxBlocks) + " kusu");
+            }
 
             loadGround(assets.path("vysky.txt"));
             initial = FlightState{};
@@ -480,22 +547,31 @@ namespace {
         void loadGround(const std::string& path)
         {
             std::ifstream f(Core::pathFromUtf8(path));
-            if (!f) {
+            if (!f)
+            {
                 Core::Log::warning("Tatry: chybi %s - kamera nebude hlidat teren", path.c_str());
                 return;
             }
             std::string line;
-            while (std::getline(f, line)) {
-                if (line.rfind("grid", 0) != 0) continue;
+            while (std::getline(f, line))
+            {
+                if (line.rfind("grid", 0) != 0)
+                {
+                    continue;
+                }
                 std::istringstream in(line.substr(4));
                 in >> ground.cols >> ground.rows >> ground.step >> ground.left >> ground.top;
                 break;
             }
             ground.heights.reserve(static_cast<size_t>(ground.cols) * ground.rows);
             float h = 0.0f;
-            while (f >> h) ground.heights.push_back(h);
+            while (f >> h)
+            {
+                ground.heights.push_back(h);
+            }
             if (ground.cols <= 0 || ground.rows <= 0 || !(ground.step > 0.0f)
-                || ground.heights.size() != static_cast<size_t>(ground.cols) * ground.rows) {
+                || ground.heights.size() != static_cast<size_t>(ground.cols) * ground.rows)
+            {
                 ground = HeightGrid{};
                 throw std::runtime_error("Tatry: " + path + " ma neplatnou hlavicku nebo jiny pocet vysek, nez rika");
             }
@@ -504,7 +580,10 @@ namespace {
         void clampAboveGround(Vec4& p) const
         {
             const float h = ground.maxAround(p.x, p.z);
-            if (!std::isnan(h) && p.y < h + kClearance) p.y = h + kClearance;
+            if (!std::isnan(h) && p.y < h + kClearance)
+            {
+                p.y = h + kClearance;
+            }
         }
 
         // Uroven detailu po kusech podle vzdalenosti kamery od obalky kusu, s
@@ -526,22 +605,37 @@ namespace {
         // nevi a nemusi - do te doby engine kresli nahradni texturu.
         void selectDetail(const FlightState& s, Render::TextureStreaming& textures) const
         {
-            for (size_t l = 0; l < kDetailLevelCount; ++l) {
+            for (size_t l = 0; l < kDetailLevelCount; ++l)
+            {
                 const DetailLevel& level = kDetailLevels[l];
                 uint32_t active = 0;
                 for (const Block& b : blocks)
-                    if (b.detail[l] != Assets::TEXTURE_HANDLE_INVALID && textures.isLoadRequested(b.detail[l])) ++active;
+                {
+                    if (b.detail[l] != Assets::TEXTURE_HANDLE_INVALID && textures.isLoadRequested(b.detail[l]))
+                    {
+                        ++active;
+                    }
+                }
 
-                for (const Block& b : blocks) {
+                for (const Block& b : blocks)
+                {
                     const Assets::TextureHandle slot = b.detail[l];
-                    if (slot == Assets::TEXTURE_HANDLE_INVALID) continue;
+                    if (slot == Assets::TEXTURE_HANDLE_INVALID)
+                    {
+                        continue;
+                    }
                     const bool on = textures.isLoadRequested(slot);
                     const float d = distanceTo(b, s.position);
                     const bool want = on ? (d < level.leave) : (d < level.enter && active < level.maxActive);
-                    if (want) {
-                        if (textures.load(slot, b.detailPath[l]) && !on) ++active;
+                    if (want)
+                    {
+                        if (textures.load(slot, b.detailPath[l]) && !on)
+                        {
+                            ++active;
+                        }
                     }
-                    else if (on && textures.release(slot)) {
+                    else if (on && textures.release(slot))
+                    {
                         --active;
                     }
                 }
@@ -550,7 +644,8 @@ namespace {
 
         void selectLod(FlightState& s) const
         {
-            for (size_t i = 0; i < blocks.size(); ++i) {
+            for (size_t i = 0; i < blocks.size(); ++i)
+            {
                 const float d = distanceTo(blocks[i], s.position);
                 uint64_t& word = s.nearMask[i / 64];
                 const uint64_t bit = uint64_t(1) << (i % 64);
@@ -567,32 +662,50 @@ namespace {
             const Input::Keyboard& keys = step.input.keyboard;
             const Input::Mouse& mouse = step.input.mouse;
 
-            if (keys.wasPressed(Input::KeyMap::KEY_ESC)) step.requestQuit();
+            if (keys.wasPressed(Input::KeyMap::KEY_ESC))
+            {
+                step.requestQuit();
+            }
 
             // cas dne
-            if (keys.wasPressed(Input::KeyMap::KEY_T)) s.timePaused = !s.timePaused;
+            if (keys.wasPressed(Input::KeyMap::KEY_T))
+            {
+                s.timePaused = !s.timePaused;
+            }
             if (keys.wasPressed(Input::KeyMap::KEY_L))
+            {
                 s.qualityView = !s.qualityView;
+            }
             if (keys.wasPressed(Input::KeyMap::KEY_F))
+            {
                 s.fog = static_cast<FlightState::Fog>((int(s.fog) + 1) % int(FlightState::Fog::Count));
-            if (keys.wasPressed(Input::KeyMap::KEY_K)) s.earthCurved = !s.earthCurved;
+            }
+            if (keys.wasPressed(Input::KeyMap::KEY_K))
+            {
+                s.earthCurved = !s.earthCurved;
+            }
 
             // lom svetla; vypise se az po pusteni klavesy, ne kazdy krok
             bool refractionKeyDown = false;
-            for (const auto& [key, sign] : { std::pair{ Input::KeyMap::KEY_N, -1.0f }, std::pair{ Input::KeyMap::KEY_M, 1.0f } }) {
-                if (keys.wasPressed(key)) {
+            for (const auto& [key, sign] : { std::pair{ Input::KeyMap::KEY_N, -1.0f }, std::pair{ Input::KeyMap::KEY_M, 1.0f } })
+            {
+                if (keys.wasPressed(key))
+                {
                     s.refraction += sign * 0.01f;
                     s.refractionKeyHeld = 0.0f;
                 }
-                else if (keys.isDown(key) && s.refractionKeyHeld >= kHoldDelay) {
+                else if (keys.isDown(key) && s.refractionKeyHeld >= kHoldDelay)
+                {
                     s.refraction += sign * 0.2f * step.dt;
                 }
                 s.refraction = std::clamp(s.refraction, 0.0f, 1.0f);
                 refractionKeyDown = refractionKeyDown || keys.isDown(key);
                 if (keys.wasReleased(key))
+                {
                     Core::Log::info("Tatry: lom svetla %.2f - na 50 km klesne teren o %.0f m%s", double(s.refraction),
                         double(earthBend(kEarthRadiusMeters, s.refraction)) * 50000.0 * 50000.0,
                         s.earthCurved ? "" : " (zakriveni je vypnute, K)");
+                }
             }
             s.refractionKeyHeld = refractionKeyDown ? s.refractionKeyHeld + step.dt : 0.0f;
 
@@ -600,31 +713,51 @@ namespace {
             const double before = s.timeHours;
             bool timeKeyDown = false;
             for (const auto& [a, b, sign] : { std::tuple{ Input::KeyMap::KEY_NUM4, Input::KeyMap::KEY_LEFT, -1.0 },
-                                              std::tuple{ Input::KeyMap::KEY_NUM6, Input::KeyMap::KEY_RIGHT, 1.0 } }) {
-                if (keys.wasPressed(a) || keys.wasPressed(b)) {
+                                              std::tuple{ Input::KeyMap::KEY_NUM6, Input::KeyMap::KEY_RIGHT, 1.0 } })
+            {
+                if (keys.wasPressed(a) || keys.wasPressed(b))
+                {
                     s.timeHours += sign * (10.0 / 60.0);               // stisk: 10 minut
                     s.timePaused = true;
                     s.timeKeyHeld = 0.0f;
                 }
-                else if (keys.isDown(a) || keys.isDown(b)) {
-                    if (s.timeKeyHeld >= kHoldDelay) s.timeHours += sign * 2.0 * double(step.dt); // drzeni: 2 h za sekundu
+                else if (keys.isDown(a) || keys.isDown(b))
+                {
+                    if (s.timeKeyHeld >= kHoldDelay)
+                    {
+                        s.timeHours += sign * 2.0 * double(step.dt); // drzeni: 2 h za sekundu
+                    }
                 }
                 timeKeyDown = timeKeyDown || keys.isDown(a) || keys.isDown(b);
             }
             s.timeKeyHeld = timeKeyDown ? s.timeKeyHeld + step.dt : 0.0f;
-            if (keys.wasPressed(Input::KeyMap::KEY_O)) s.hoursPerSecond = std::max(s.hoursPerSecond * 0.5f, 1.0f / 3600.0f);
-            if (keys.wasPressed(Input::KeyMap::KEY_P)) s.hoursPerSecond = std::min(s.hoursPerSecond * 2.0f, 2.0f);
-            if (!s.timePaused) s.timeHours += double(s.hoursPerSecond) * double(step.dt);
-            if (std::floor(s.timeHours) != std::floor(before)) {
+            if (keys.wasPressed(Input::KeyMap::KEY_O))
+            {
+                s.hoursPerSecond = std::max(s.hoursPerSecond * 0.5f, 1.0f / 3600.0f);
+            }
+            if (keys.wasPressed(Input::KeyMap::KEY_P))
+            {
+                s.hoursPerSecond = std::min(s.hoursPerSecond * 2.0f, 2.0f);
+            }
+            if (!s.timePaused)
+            {
+                s.timeHours += double(s.hoursPerSecond) * double(step.dt);
+            }
+            if (std::floor(s.timeHours) != std::floor(before))
+            {
                 const SunPosition sun = sunPosition(kLatitudeDeg, dayOfYear, s.timeHours);
                 double hour = std::fmod(std::floor(std::max(s.timeHours, before)), 24.0);
-                if (hour < 0.0) hour += 24.0;
+                if (hour < 0.0)
+                {
+                    hour += 24.0;
+                }
                 Core::Log::info("Tatry: %02d:00, slunce %.0f st. nad obzorem, azimut %.0f st.",
                     int(hour), Math::rad2deg(sun.elevation), Math::rad2deg(sun.azimuth));
             }
 
             constexpr float kRadiansPerCount = 0.0022f;
-            if (mouse.isLocked()) {
+            if (mouse.isLocked())
+            {
                 s.yaw += static_cast<float>(mouse.motionX()) * kRadiansPerCount;
                 s.pitch -= static_cast<float>(mouse.motionY()) * kRadiansPerCount;
                 s.pitch = std::clamp(s.pitch, -1.55f, 1.55f);
@@ -633,12 +766,15 @@ namespace {
             // zakladni rychlost: kolecko, + a -
             float speedFactor = std::pow(1.25f, mouse.wheel());
             bool speedKeyDown = false;
-            for (const auto& [key, sign] : { std::pair{ Input::KeyMap::KEY_PLUS, 1.0f }, std::pair{ Input::KeyMap::KEY_MINUS, -1.0f } }) {
-                if (keys.wasPressed(key)) {
+            for (const auto& [key, sign] : { std::pair{ Input::KeyMap::KEY_PLUS, 1.0f }, std::pair{ Input::KeyMap::KEY_MINUS, -1.0f } })
+            {
+                if (keys.wasPressed(key))
+                {
                     speedFactor *= std::pow(1.25f, sign);                                   // stisk: o krok
                     s.speedKeyHeld = 0.0f;
                 }
-                else if (keys.isDown(key) && s.speedKeyHeld >= kHoldDelay) {
+                else if (keys.isDown(key) && s.speedKeyHeld >= kHoldDelay)
+                {
                     speedFactor *= std::pow(2.0f, sign * step.dt);                          // drzeni: plynule
                 }
                 speedKeyDown = speedKeyDown || keys.isDown(key);
@@ -649,16 +785,40 @@ namespace {
             const Vec4 fwd = forwardOf(s.yaw, s.pitch);
             const Vec4 right = rightOf(s.yaw);
             Vec4 dir(0.0f, 0.0f, 0.0f, 0.0f);
-            if (keys.isDown(Input::KeyMap::KEY_W)) dir = dir + fwd;
-            if (keys.isDown(Input::KeyMap::KEY_S)) dir = dir - fwd;
-            if (keys.isDown(Input::KeyMap::KEY_D)) dir = dir + right;
-            if (keys.isDown(Input::KeyMap::KEY_A)) dir = dir - right;
-            if (keys.isDown(Input::KeyMap::KEY_E) || keys.isDown(Input::KeyMap::KEY_SPACE)) dir = dir + Vec4(0.0f, 1.0f, 0.0f, 0.0f);
-            if (keys.isDown(Input::KeyMap::KEY_Q)) dir = dir - Vec4(0.0f, 1.0f, 0.0f, 0.0f);
+            if (keys.isDown(Input::KeyMap::KEY_W))
+            {
+                dir = dir + fwd;
+            }
+            if (keys.isDown(Input::KeyMap::KEY_S))
+            {
+                dir = dir - fwd;
+            }
+            if (keys.isDown(Input::KeyMap::KEY_D))
+            {
+                dir = dir + right;
+            }
+            if (keys.isDown(Input::KeyMap::KEY_A))
+            {
+                dir = dir - right;
+            }
+            if (keys.isDown(Input::KeyMap::KEY_E) || keys.isDown(Input::KeyMap::KEY_SPACE))
+            {
+                dir = dir + Vec4(0.0f, 1.0f, 0.0f, 0.0f);
+            }
+            if (keys.isDown(Input::KeyMap::KEY_Q))
+            {
+                dir = dir - Vec4(0.0f, 1.0f, 0.0f, 0.0f);
+            }
 
             float speed = s.baseSpeed;
-            if (keys.isDown(Input::KeyMap::KEY_SHIFT)) speed *= 4.0f;
-            if (keys.isDown(Input::KeyMap::KEY_CTRL)) speed *= 0.25f;
+            if (keys.isDown(Input::KeyMap::KEY_SHIFT))
+            {
+                speed *= 4.0f;
+            }
+            if (keys.isDown(Input::KeyMap::KEY_CTRL))
+            {
+                speed *= 0.25f;
+            }
 
             const float len = dir.length();
             const Vec4 target = (len > 1e-4f) ? dir * (speed / len) : Vec4(0.0f, 0.0f, 0.0f, 0.0f);
@@ -698,14 +858,21 @@ namespace {
             const float bend = s.earthCurved ? earthBend(kEarthRadiusMeters, s.refraction) : 0.0f;
             out.setVertexParams<VertexEarthCurvature>({ bend });
             // barva oblohy, jinak by vzdaleny teren koncil viditelnou hranou
-            if (s.fog == FlightState::Fog::Distance) out.setFog(sky, kHazeDensity);
-            if (s.fog == FlightState::Fog::Valley) out.setHeightFog(sky, kValleyFogDensity, kValleyFogBase, kValleyFogFalloff, bend);
+            if (s.fog == FlightState::Fog::Distance)
+            {
+                out.setFog(sky, kHazeDensity);
+            }
+            if (s.fog == FlightState::Fog::Valley)
+            {
+                out.setHeightFog(sky, kValleyFogDensity, kValleyFogBase, kValleyFogFalloff, bend);
+            }
             out.setDebugTint(s.qualityView);
             // slunce pod obzorem sviti zespodu - teren pak dostane jen ambient (noc)
             out.setLight(sunDirection(sun), ambientLight(Math::rad2deg(sun.elevation)));
 
             const Mtx4 world = Mtx4::Identity();
-            for (size_t i = 0; i < blocks.size(); ++i) {
+            for (size_t i = 0; i < blocks.size(); ++i)
+            {
                 const Block& b = blocks[i];
                 const bool nearMesh = b.instanceFar.mesh == Assets::MESH_HANDLE_INVALID
                     || (s.nearMask[i / 64] & (uint64_t(1) << (i % 64))) != 0;
@@ -737,40 +904,82 @@ int main()
         // --lod-debug (pohled kvality textur),
         // --bez-vsync (mereni: snimky bez vazby na obrazovku),
         // --backend auto|dib|cuda|opengl|d3d12 (verifier-gui -Backend), --present auto|gdi|d3d11|d3d12
-        for (int i = 1; i < argc; ++i) {
+        for (int i = 1; i < argc; ++i)
+        {
             const std::string arg = args[i];
-            if (arg == "--stats") { settings.render.triangleStats = true; continue; }
-            if (arg == "--telemetrie") {   // souhrn 1x za s a zaseky do vypisu; volitelne soubor CSV
+            if (arg == "--stats")
+            {
+                settings.render.triangleStats = true;
+                continue;
+            }
+            if (arg == "--telemetrie")   // souhrn 1x za s a zaseky do vypisu; volitelne soubor CSV
+            {
                 settings.render.telemetry = true;
-                if (i + 1 < argc && args[i + 1][0] != '-') settings.render.telemetryCsv = args[++i];
+                if (i + 1 < argc && args[i + 1][0] != '-')
+                {
+                    settings.render.telemetryCsv = args[++i];
+                }
                 continue;
             }
             // mereni: snimky bez vazby na obrazovku a bez stropu (jinak FPS
             // skacou po celych podilech obnovovaci frekvence)
-            if (arg == "--bez-vsync") { settings.render.vsync = false; settings.render.fpsLimit = 0; continue; }
-            if (arg == "--lod-debug") { game.lodDebugAtStart = true; continue; }
+            if (arg == "--bez-vsync")
+            {
+                settings.render.vsync = false;
+                settings.render.fpsLimit = 0;
+                continue;
+            }
+            if (arg == "--lod-debug")
+            {
+                game.lodDebugAtStart = true;
+                continue;
+            }
             if ((arg == "--data" || arg == "--data-far" || arg == "--backend" || arg == "--present" || arg == "--den" || arg == "--lod-blizko") && i + 1 >= argc)
+            {
                 throw std::runtime_error("prepinac " + arg + " potrebuje hodnotu");
-            if (arg == "--data") {
+            }
+            if (arg == "--data")
+            {
                 // jen --data = jedna uroven (vzdalenou lze pridat --data-far)
                 game.dataDir = args[++i];
-                if (!farGiven) game.dataDirFar.clear();
+                if (!farGiven)
+                {
+                    game.dataDirFar.clear();
+                }
             }
-            else if (arg == "--data-far") { game.dataDirFar = args[++i]; farGiven = true; }
-            else if (arg == "--backend" || arg == "--present") Host::applyHostOption(arg, args[++i], backend, settings.presenter);
-            else if (arg == "--lod-blizko") {
+            else if (arg == "--data-far")
+            {
+                game.dataDirFar = args[++i];
+                farGiven = true;
+            }
+            else if (arg == "--backend" || arg == "--present")
+            {
+                Host::applyHostOption(arg, args[++i], backend, settings.presenter);
+            }
+            else if (arg == "--lod-blizko")
+            {
                 const float meters = float(std::atof(args[++i].c_str()));
-                if (!(meters > 0.0f)) throw std::runtime_error(std::string("--lod-blizko: '") + args[i] + "' neni kladna vzdalenost v metrech");
+                if (!(meters > 0.0f))
+                {
+                    throw std::runtime_error(std::string("--lod-blizko: '") + args[i] + "' neni kladna vzdalenost v metrech");
+                }
                 game.nearEnter = meters;
                 game.nearLeave = meters * 1.4f;
             }
-            else if (arg == "--den") {
+            else if (arg == "--den")
+            {
                 const int day = std::atoi(args[++i].c_str());
-                if (day < 1 || day > 365) throw std::runtime_error(std::string("--den: '") + args[i] + "' neni den v roce 1..365");
+                if (day < 1 || day > 365)
+                {
+                    throw std::runtime_error(std::string("--den: '") + args[i] + "' neni den v roce 1..365");
+                }
                 game.dayOfYear = day;
             }
-            else throw std::runtime_error("neznamy prepinac: " + arg + " (znam --data, --data-far, --lod-blizko, --den, --stats, --telemetrie, --lod-debug, --bez-vsync, "
-                                          + std::string(Host::kHostOptionsHelp) + ")");
+            else
+            {
+                throw std::runtime_error("neznamy prepinac: " + arg + " (znam --data, --data-far, --lod-blizko, --den, --stats, --telemetrie, --lod-debug, --bez-vsync, "
+                                         + std::string(Host::kHostOptionsHelp) + ")");
+            }
         }
 
         settings.width = 1280;

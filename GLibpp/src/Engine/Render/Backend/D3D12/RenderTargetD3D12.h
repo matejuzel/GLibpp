@@ -11,7 +11,8 @@
 #include <string>
 #include <vector>
 
-namespace GLibpp::Render {
+namespace GLibpp::Render
+{
 
     // Target v pameti karty: textura a pohled (view), pres ktery se do ni kresli.
     // Podle popisu (isDepthFormat) barva BGRA8 - v pameti 0xAARRGGBB jako u DIB -
@@ -43,7 +44,9 @@ namespace GLibpp::Render {
             constexpr uint32_t kMaxSide = D3D12_REQ_TEXTURE2D_U_OR_V_DIMENSION;
             // nulovy rozmer by karta mohla vzit jako "vsechny urovne", velky odmitne az pozdeji
             if (descriptor.width == 0 || descriptor.height == 0 || descriptor.width > kMaxSide || descriptor.height > kMaxSide)
+            {
                 verify(E_INVALIDARG);
+            }
 
             D3D12_RESOURCE_DESC desc{};
             desc.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
@@ -59,7 +62,8 @@ namespace GLibpp::Render {
             const D3D12_CLEAR_VALUE farthest{ .Format = kDepthFormat, .DepthStencil = { kDepthFar, 0 } };
             const D3D12_HEAP_PROPERTIES heap{ .Type = D3D12_HEAP_TYPE_DEFAULT };
             verify(device.CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc, drawState(), isDepth() ? &farthest : nullptr, IID_PPV_ARGS(&texture)));
-            if (isMultisampled() && !isDepth()) {
+            if (isMultisampled() && !isDepth())
+            {
                 desc.SampleDesc.Count = 1;
                 verify(device.CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc, drawState(), nullptr, IID_PPV_ARGS(&resolved)));
             }
@@ -69,8 +73,14 @@ namespace GLibpp::Render {
             verify(device.CreateDescriptorHeap(&drawViews, IID_PPV_ARGS(&viewHeap)));
             view = viewHeap->GetCPUDescriptorHandleForHeapStart();
             const D3D12_DEPTH_STENCIL_VIEW_DESC asDepth{ .Format = kDepthFormat, .ViewDimension = isMultisampled() ? D3D12_DSV_DIMENSION_TEXTURE2DMS : D3D12_DSV_DIMENSION_TEXTURE2D };
-            if (isDepth()) device.CreateDepthStencilView(texture.Get(), &asDepth, view);
-            else device.CreateRenderTargetView(texture.Get(), nullptr, view);
+            if (isDepth())
+            {
+                device.CreateDepthStencilView(texture.Get(), &asDepth, view);
+            }
+            else
+            {
+                device.CreateRenderTargetView(texture.Get(), nullptr, view);
+            }
 
             if (isDepth() || isShaderResource())
             {
@@ -79,13 +89,22 @@ namespace GLibpp::Render {
                 read.Format = isDepth() ? DXGI_FORMAT_R32_FLOAT : kColorFormat;
                 read.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
                 read.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
-                if (isMultisampled()) read.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2DMS;
-                else read.Texture2D.MipLevels = 1;
+                if (isMultisampled())
+                {
+                    read.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2DMS;
+                }
+                else
+                {
+                    read.Texture2D.MipLevels = 1;
+                }
                 device.CreateShaderResourceView(texture.Get(), &read, views.cpu(sampled->index));
                 return;
             }
 
-            if (!readable) return;
+            if (!readable)
+            {
+                return;
+            }
             UINT64 bytes = 0;
             device.GetCopyableFootprints(&desc, 0, 1, 0, &layout, nullptr, nullptr, &bytes);
             verify(createBufferD3D12(device, D3D12_HEAP_TYPE_READBACK, bytes, download));
@@ -99,16 +118,28 @@ namespace GLibpp::Render {
         static constexpr DXGI_FORMAT kDepthFormat = DXGI_FORMAT_D32_FLOAT;
         static constexpr float kDepthFar = 1.0f;   // Direct3D ma hloubku 0 (near) az 1 (far)
 
-        bool isDepth() const noexcept { return isDepthFormat(descriptor.format); }
+        bool isDepth() const noexcept
+        {
+            return isDepthFormat(descriptor.format);
+        }
 
         // textura pro sampling; do okna se neposila
-        bool isShaderResource() const noexcept { return descriptor.usage == TextureUsage::ShaderResource; }
+        bool isShaderResource() const noexcept
+        {
+            return descriptor.usage == TextureUsage::ShaderResource;
+        }
 
-        bool isMultisampled() const noexcept { return descriptor.samples > 1; }
+        bool isMultisampled() const noexcept
+        {
+            return descriptor.samples > 1;
+        }
 
         // Obraz s jednim vzorkem na pixel, ktery se cte a ukazuje; mezi
         // volanimi backendu je ve stavu drawState(). Pred pouzitim resolve.
-        ID3D12Resource& picture() const noexcept { return resolved ? *resolved.Get() : *texture.Get(); }
+        ID3D12Resource& picture() const noexcept
+        {
+            return resolved ? *resolved.Get() : *texture.Get();
+        }
 
         // Slouci vzorky barvy do textury s jednim vzorkem (stav RENDER_TARGET pred i po).
         void resolveTo(ID3D12GraphicsCommandList& list, ID3D12Resource& to) const noexcept
@@ -124,13 +155,19 @@ namespace GLibpp::Render {
         // nepresahuje wanted; aspon 1.
         static uint32_t supportedSamples(ID3D12Device& device, uint32_t wanted) noexcept
         {
-            const auto works = [&](DXGI_FORMAT format, uint32_t count) {
+            const auto works = [&](DXGI_FORMAT format, uint32_t count)
+            {
                 D3D12_FEATURE_DATA_MULTISAMPLE_QUALITY_LEVELS levels{ .Format = format, .SampleCount = count };
                 return SUCCEEDED(device.CheckFeatureSupport(D3D12_FEATURE_MULTISAMPLE_QUALITY_LEVELS, &levels, sizeof(levels)))
                     && levels.NumQualityLevels > 0;
             };
             for (uint32_t count = 16; count > 1; count /= 2)
-                if (count <= wanted && works(kColorFormat, count) && works(kDepthFormat, count)) return count;
+            {
+                if (count <= wanted && works(kColorFormat, count) && works(kDepthFormat, count))
+                {
+                    return count;
+                }
+            }
             return 1;
         }
 
@@ -138,7 +175,10 @@ namespace GLibpp::Render {
         // (hloubka s ShaderResource) se cte a kresli se do ni od shadowMapBegin do shadowMapEnd.
         D3D12_RESOURCE_STATES drawState() const noexcept
         {
-            if (isDepth() && isShaderResource()) return D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
+            if (isDepth() && isShaderResource())
+            {
+                return D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
+            }
             return isDepth() ? D3D12_RESOURCE_STATE_DEPTH_WRITE : D3D12_RESOURCE_STATE_RENDER_TARGET;
         }
 
@@ -149,7 +189,9 @@ namespace GLibpp::Render {
         void verify(HRESULT result) const
         {
             if (FAILED(result))
+            {
                 verifyD3D12(result, "target " + std::to_string(descriptor.width) + " x " + std::to_string(descriptor.height) + " nejde vytvorit");
+            }
         }
     };
 

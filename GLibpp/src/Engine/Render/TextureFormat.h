@@ -1,10 +1,12 @@
-﻿#pragma once 
+﻿#pragma once
 
 #include <cstdint>
 
-namespace GLibpp::Render {
+namespace GLibpp::Render
+{
 
-    enum class TextureFormat : uint8_t {
+    enum class TextureFormat : uint8_t
+    {
         RGBA32F,
         Depth32F,
         RGBA8,
@@ -15,7 +17,8 @@ namespace GLibpp::Render {
 
     // Rozhoduje o residency targetu: hloubka je u DIB backendu souvisle pole floatu
     // bez GDI, barva pole pixelu (viz RenderTargetDIB).
-    inline constexpr bool isDepthFormat(TextureFormat format) noexcept {
+    inline constexpr bool isDepthFormat(TextureFormat format) noexcept
+    {
         return format == TextureFormat::Depth32F
             || format == TextureFormat::Depth24
             || format == TextureFormat::Depth24Stencil8;

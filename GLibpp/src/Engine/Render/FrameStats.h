@@ -2,7 +2,8 @@
 
 #include <cstdint>
 
-namespace GLibpp::Render {
+namespace GLibpp::Render
+{
 
     // Statistika trojuhelniku za snimky (diagnostika, RenderSettings::triangleStats).
     // Vraci ji backend z frameStatsTake() (GuardedBackend).
@@ -20,7 +21,8 @@ namespace GLibpp::Render {
     //    trojuhelniku cele uvnitr jehlanu, takze jen takovy se pocita.
     //    Odvracene strany se nezahazuji (engine nic neculli), takze se pocitaji;
     //    nepocita se, kolik pixelu trojuhelnik nakonec pokryje.
-    struct FrameStats {
+    struct FrameStats
+    {
         uint64_t trianglesSubmitted = 0;
         uint64_t trianglesDrawn = 0;
     };

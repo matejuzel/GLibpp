@@ -20,7 +20,8 @@
 #include <utility>
 #include <vector>
 
-namespace GLibpp::Render {
+namespace GLibpp::Render
+{
 
     // Streamovani textur (backlog Streaming-12, Streaming-13): obsah mist,
     // ktera hra zaregistrovala v setup (ResourceManager::textureRegisterStreamed),
@@ -65,7 +66,8 @@ namespace GLibpp::Render {
     // Neslibuje: pozadavek, ktery uz pracovni vlakno zacalo zpracovavat, se
     // dokonci, i kdyz ho hra mezitim zrusila (nacte se a vzapeti uvolni);
     // zastaveni programu pocka na rozdelane nacteni (backlog Streaming-13).
-    class TextureStreaming {
+    class TextureStreaming
+    {
         template <typename Backend> friend class TextureStreamer;
     public:
 
@@ -102,13 +104,20 @@ namespace GLibpp::Render {
         {
             // nejdriv odstup (nove selhani se v kroku, kdy prislo, neodecita)
             for (Wanted& w : wantedSlots)
-                if (w.retryIn > 0) --w.retryIn;
+            {
+                if (w.retryIn > 0)
+                {
+                    --w.retryIn;
+                }
+            }
 
             Failure f;
-            while (failures.tryPop(f)) {
+            while (failures.tryPop(f))
+            {
                 Wanted& w = wanted(f.slot);
                 // selhani starsiho pozadavku nerusi novejsi (hra mezitim rekla jinak)
-                if (w.loaded && w.seq == f.seq) {
+                if (w.loaded && w.seq == f.seq)
+                {
                     w.loaded = false;
                     w.path.clear();
                     w.retryIn = kRetryDelaySteps << (w.failStreak < kRetryMaxDoublings ? w.failStreak : kRetryMaxDoublings);
@@ -125,11 +134,23 @@ namespace GLibpp::Render {
         // cesty) a pri prvnim volani pro misto; odmitnute a opakovane ne.
         bool load(Assets::TextureHandle slot, const std::string& path)
         {
-            if (!checkSlot(slot, "load")) return false;
+            if (!checkSlot(slot, "load"))
+            {
+                return false;
+            }
             Wanted& w = wanted(slot);
-            if (w.loaded && w.path == path) return true;
-            if (w.retryIn > 0) return false;
-            if (requests.full()) return false;   // driv nez kopie cesty: hra to zkousi kazdy krok
+            if (w.loaded && w.path == path)
+            {
+                return true;
+            }
+            if (w.retryIn > 0)
+            {
+                return false;
+            }
+            if (requests.full())
+            {
+                return false;   // driv nez kopie cesty: hra to zkousi kazdy krok
+            }
 
             [[maybe_unused]] const bool pushed = requests.tryPush(Request{ slot, true, w.seq + 1, path });
             assert(pushed && "jediny producent: misto ve fronte jen pribyva");
@@ -145,12 +166,21 @@ namespace GLibpp::Render {
         // nezmenilo - zkusit v pristim kroku.
         bool release(Assets::TextureHandle slot)
         {
-            if (!checkSlot(slot, "release")) return false;
+            if (!checkSlot(slot, "release"))
+            {
+                return false;
+            }
             Wanted& w = wanted(slot);
             w.failStreak = 0;   // hra misto pustila - rada selhani konci
-            if (!w.loaded) return true;
+            if (!w.loaded)
+            {
+                return true;
+            }
 
-            if (requests.full()) return false;
+            if (requests.full())
+            {
+                return false;
+            }
             [[maybe_unused]] const bool pushed = requests.tryPush(Request{ slot, false, w.seq + 1, {} });
             assert(pushed && "jediny producent: misto ve fronte jen pribyva");
             w.seq += 1;
@@ -177,25 +207,31 @@ namespace GLibpp::Render {
         }
 
         // Probudi pracovni vlakno (napr. pri zastavovani).
-        void wake() noexcept { workAvailable.release(); }
+        void wake() noexcept
+        {
+            workAvailable.release();
+        }
 
     private:
 
-        struct Request {
+        struct Request
+        {
             Assets::TextureHandle slot = Assets::TEXTURE_HANDLE_INVALID;
             bool load = false;
             uint32_t seq = 0;   // poradove cislo pozadavku mista
             std::string path;
         };
 
-        struct Failure {
+        struct Failure
+        {
             Assets::TextureHandle slot = Assets::TEXTURE_HANDLE_INVALID;
             uint32_t seq = 0;
         };
 
         // co logika naposledy rekla o miste (jen vlakno logiky); handly mist
         // se nikdy nepouziji znovu (textury se neodebiraji)
-        struct Wanted {
+        struct Wanted
+        {
             uint32_t seq = 0;         // poradove cislo posledniho poslaneho pozadavku
             bool loaded = false;
             uint32_t retryIn = 0;     // kroku do dalsiho pokusu po selhani
@@ -205,8 +241,12 @@ namespace GLibpp::Render {
 
         bool checkSlot(Assets::TextureHandle slot, const char* call) noexcept
         {
-            if (resources.textureIsStreamed(slot)) [[likely]] return true;
-            if (!misuseReported) {
+            if (resources.textureIsStreamed(slot)) [[likely]]
+            {
+                return true;
+            }
+            if (!misuseReported)
+            {
                 misuseReported = true;
                 Core::Log::error("streaming textur: %s s handlem, ktery neni streamovane misto - volani se preskoci; dalsi takove se nehlasi", call);
             }
@@ -216,7 +256,10 @@ namespace GLibpp::Render {
 
         Wanted& wanted(Assets::TextureHandle slot)
         {
-            if (wantedSlots.size() <= slot.index) wantedSlots.resize(size_t(slot.index) + 1);
+            if (wantedSlots.size() <= slot.index)
+            {
+                wantedSlots.resize(size_t(slot.index) + 1);
+            }
             return wantedSlots[slot.index];
         }
 
@@ -240,7 +283,8 @@ namespace GLibpp::Render {
     // na pracovnim vlakne a zanika s timto objektem - na vlakne hostitele,
     // az pracovni vlakno skoncilo (kontrakt TextureUpload.h).
     template <typename Backend>
-    class TextureStreamer {
+    class TextureStreamer
+    {
         using Uploader = typename TextureUploaderOf<Backend>::type;
         using Staged = decltype(std::declval<Uploader&>().stage(std::declval<PreparedTexture&&>()));
 
@@ -268,49 +312,84 @@ namespace GLibpp::Render {
             // (retezce, zbytky textury, obsah vyndany z backendu - Chyba-23)
             {
                 Result done;
-                while (retired.tryPop(done)) done = Result{};
+                while (retired.tryPop(done))
+                {
+                    done = Result{};
+                }
             }
 
-            if (pendingFull) {
-                if (!results.tryPush(pending)) return false;
+            if (pendingFull)
+            {
+                if (!results.tryPush(pending))
+                {
+                    return false;
+                }
                 pendingFull = false;
                 pending = Result{};
                 return true;   // prace byla odvedena; dalsi pozadavek pristim volanim
             }
 
             TextureStreaming::Request rq;
-            if (!streaming.requests.tryPop(rq)) return false;
+            if (!streaming.requests.tryPop(rq))
+            {
+                return false;
+            }
 
             Result r;
             r.slot = rq.slot;
             r.seq = rq.seq;
             r.path = std::move(rq.path);
-            if (!rq.load) {
+            if (!rq.load)
+            {
                 r.kind = Result::Kind::Released;
             }
-            else {
-                try {
+            else
+            {
+                try
+                {
                     Assets::TextureData data = streaming.loader ? streaming.loader(r.path) : Assets::TextureData{};
-                    if (!data.isValid()) throw std::runtime_error("soubor nedal platnou texturu");
+                    if (!data.isValid())
+                    {
+                        throw std::runtime_error("soubor nedal platnou texturu");
+                    }
                     PreparedTexture prepared = prepareTexture(std::move(data));
                     // nahravac vznika az tady, na pracovnim vlakne (kontrakt TextureUpload.h)
-                    if (!uploader) uploader.emplace();
+                    if (!uploader)
+                    {
+                        uploader.emplace();
+                    }
                     r.staged = uploader->stage(std::move(prepared));
                     r.kind = Result::Kind::Loaded;
                 }
-                catch (const std::exception& e) { r.kind = Result::Kind::Failed; r.error = e.what(); }
-                catch (...) { r.kind = Result::Kind::Failed; r.error = "neznama vyjimka"; }
+                catch (const std::exception& e)
+                {
+                    r.kind = Result::Kind::Failed;
+                    r.error = e.what();
+                }
+                catch (...)
+                {
+                    r.kind = Result::Kind::Failed;
+                    r.error = "neznama vyjimka";
+                }
             }
 
-            if (!results.tryPush(r)) {
+            if (!results.tryPush(r))
+            {
                 pending = std::move(r);
                 pendingFull = true;
             }
             return true;
         }
 
-        void waitForWork(std::chrono::milliseconds timeout) noexcept { streaming.waitForWork(timeout); }
-        void wake() noexcept { streaming.wake(); }
+        void waitForWork(std::chrono::milliseconds timeout) noexcept
+        {
+            streaming.waitForWork(timeout);
+        }
+
+        void wake() noexcept
+        {
+            streaming.wake();
+        }
 
         // ---- render vlakno ----
 
@@ -327,42 +406,57 @@ namespace GLibpp::Render {
         uint32_t applyResults(Backend& backend, uint32_t maxUploads) noexcept
         {
             uint32_t uploads = 0;
-            while (uploads < maxUploads) {
-                if (!heldValid) {
-                    if (!results.tryPop(held)) break;
+            while (uploads < maxUploads)
+            {
+                if (!heldValid)
+                {
+                    if (!results.tryPop(held))
+                    {
+                        break;
+                    }
                     heldValid = true;
                 }
                 Result& r = held;
-                if (r.kind == Result::Kind::Loaded) {
+                if (r.kind == Result::Kind::Loaded)
+                {
                     const StagedStatus status = r.staged.status();
-                    if (status == StagedStatus::Pending) break;   // nahrava se, pristi snimek
-                    if (status == StagedStatus::Failed) {
+                    if (status == StagedStatus::Pending)
+                    {
+                        break;   // nahrava se, pristi snimek
+                    }
+                    if (status == StagedStatus::Failed)
+                    {
                         Core::Log::warning("streaming textur: %s se nenahral do backendu (%s) - kresli se nahradni textura, zkusi se znovu",
                                            r.path.c_str(), r.staged.error());
                         reportFailure(backend, r);
                     }
-                    else {
+                    else
+                    {
                         // zapojeni stoji render vlakno - hlaseni uvadi dobu
                         const auto t0 = std::chrono::steady_clock::now();
                         const bool ok = attachStaged(backend, r.slot, std::move(r.staged), &r.retiredContent);
                         const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
-                        if (ok) {
+                        if (ok)
+                        {
                             ++uploads;
                             Core::Log::debug("streaming textur: zapojeno %s (misto %u) za %.1f ms", r.path.c_str(), unsigned(r.slot.index), ms);
                         }
-                        else {
+                        else
+                        {
                             // backend selhani nahlasil sam (GuardedBackend)
                             reportFailure(backend, r);
                         }
                     }
                 }
-                else if (r.kind == Result::Kind::Released) {
+                else if (r.kind == Result::Kind::Released)
+                {
                     const auto t0 = std::chrono::steady_clock::now();
                     backend.textureEvict(r.slot, &r.retiredContent);
                     const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
                     Core::Log::debug("streaming textur: uvolneno misto %u za %.1f ms", unsigned(r.slot.index), ms);
                 }
-                else {
+                else
+                {
                     Core::Log::warning("streaming textur: %s se nenacetl (%s) - kresli se nahradni textura, zkusi se znovu",
                                        r.path.c_str(), r.error.c_str());
                     reportFailure(backend, r);
@@ -370,7 +464,8 @@ namespace GLibpp::Render {
                 retire(held);
                 heldValid = false;
             }
-            if (retiredAny) {
+            if (retiredAny)
+            {
                 retiredAny = false;
                 streaming.wake();   // pracovni vlakno je uvolni, i kdyz nema pozadavek
             }
@@ -379,7 +474,8 @@ namespace GLibpp::Render {
 
     private:
 
-        struct Result {
+        struct Result
+        {
             enum class Kind : uint8_t { Loaded, Released, Failed };
             Kind kind = Kind::Released;
             Assets::TextureHandle slot = Assets::TEXTURE_HANDLE_INVALID;
@@ -394,8 +490,13 @@ namespace GLibpp::Render {
         // plna fronta (pracovni vlakno dlouho dekoduje) = uvolni se tady
         void retire(Result& r) noexcept
         {
-            if (retired.tryPush(r)) { retiredAny = true; return; }
-            if (!retiredFullReported) {
+            if (retired.tryPush(r))
+            {
+                retiredAny = true;
+                return;
+            }
+            if (!retiredFullReported)
+            {
                 retiredFullReported = true;
                 Core::Log::debug("streaming textur: fronta k uvolneni je plna - vysledek se uvolni na render vlakne; dalsi se nehlasi");
             }
@@ -412,7 +513,8 @@ namespace GLibpp::Render {
             backend.textureEvict(r.slot, &r.retiredContent);
             // plna fronta selhani (logika nestiha): misto pak zustane bez
             // obsahu, dokud ho hra nepusti a znovu nenacte - nahlasi se
-            if (!streaming.failures.tryPush(TextureStreaming::Failure{ r.slot, r.seq }) && !failureDropReported) {
+            if (!streaming.failures.tryPush(TextureStreaming::Failure{ r.slot, r.seq }) && !failureDropReported)
+            {
                 failureDropReported = true;
                 Core::Log::error("streaming textur: fronta selhani je plna - misto %u zustane bez obsahu, dokud ho hra nepusti; dalsi se nehlasi",
                                  unsigned(r.slot.index));

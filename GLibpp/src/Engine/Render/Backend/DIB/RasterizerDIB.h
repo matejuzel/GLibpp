@@ -22,9 +22,11 @@
 #include "ShaderSmoothLambert.h"
 
 
-namespace GLibpp::Render {
+namespace GLibpp::Render
+{
 
-    class RasterizerDIB {
+    class RasterizerDIB
+    {
 
     public:
 
@@ -41,16 +43,20 @@ namespace GLibpp::Render {
                 target.putPixel(x0, y0, color);
 
                 if (x0 == x1 && y0 == y1)
+                {
                     break;
+                }
 
                 int e2 = 2 * err;
 
-                if (e2 >= dy) {
+                if (e2 >= dy)
+                {
                     err += dy;
                     x0 += sx;
                 }
 
-                if (e2 <= dx) {
+                if (e2 <= dx)
+                {
                     err += dx;
                     y0 += sy;
                 }
@@ -141,7 +147,10 @@ namespace GLibpp::Render {
             const int64_t area2 = (vx[1] - vx[0]) * (vy[2] - vy[0])
                                 - (vy[1] - vy[0]) * (vx[2] - vx[0]);
 
-            if (area2 == 0) return; // nulova plocha - neni co rasterizovat
+            if (area2 == 0)
+            {
+                return; // nulova plocha - neni co rasterizovat
+            }
 
             if (area2 < 0)
             {
@@ -170,7 +179,10 @@ namespace GLibpp::Render {
                 // u horni a leve hrany. Sousedni trojuhelnik vidi tutez hranu s
                 // obracenym smerem, takze podminku splni presne jeden z nich.
                 const bool topLeft = (dy < 0) || (dy == 0 && dx > 0);
-                if (!topLeft) C[i] -= 1; // z ">= 0" se stane "> 0"
+                if (!topLeft)
+                {
+                    C[i] -= 1; // z ">= 0" se stane "> 0"
+                }
             }
 
             // --- 4) rovina hloubky z tychze snapnutych souradnic ---
@@ -181,20 +193,28 @@ namespace GLibpp::Render {
             const float e2x = px[2] - px[0], e2y = py[2] - py[0];
             const float denom = e1x * e2y - e2x * e1y;
 
-            if (std::fabs(denom) < 1e-6f) return; // degenerovany trojuhelnik
+            if (std::fabs(denom) < 1e-6f)
+            {
+                return; // degenerovany trojuhelnik
+            }
 
             const float inv = 1.0f / denom;
 
             // gradient roviny atributu a(x, y) = a[0] + dadx*dx + dady*dy
-            auto planeGrad = [&](const float a[3], float& dadx, float& dady) noexcept {
+            auto planeGrad = [&](const float a[3], float& dadx, float& dady) noexcept
+            {
                 dadx = ((a[1] - a[0]) * e2y - (a[2] - a[0]) * e1y) * inv;
                 dady = ((a[2] - a[0]) * e1x - (a[1] - a[0]) * e2x) * inv;
             };
 
-            float dzdx, dzdy;   planeGrad(vz, dzdx, dzdy);
-            float duwdx, duwdy; planeGrad(uw, duwdx, duwdy);
-            float dvwdx, dvwdy; planeGrad(vw, dvwdx, dvwdy);
-            float diwdx, diwdy; planeGrad(iw, diwdx, diwdy);
+            float dzdx, dzdy;
+            planeGrad(vz, dzdx, dzdy);
+            float duwdx, duwdy;
+            planeGrad(uw, duwdx, duwdy);
+            float dvwdx, dvwdy;
+            planeGrad(vw, dvwdx, dvwdy);
+            float diwdx, diwdy;
+            planeGrad(iw, diwdx, diwdy);
 
             // --- 5) obalka v pixelech (kandidati, jejichz stred muze byt uvnitr) ---
             const float minX = std::min(px[0], std::min(px[1], px[2]));
@@ -209,7 +229,10 @@ namespace GLibpp::Render {
             const int byMax = std::min(static_cast<int>(target.descriptor.height) - 1,
                                        static_cast<int>(std::ceil(maxY - 0.5f)));
 
-            if (bxMin > bxMax || byMin > byMax) return;
+            if (bxMin > bxMax || byMin > byMax)
+            {
+                return;
+            }
 
             // --- 6) prochazeni: hranove funkce se jen pricitaji ---
             const int64_t stepX[3] = { A[0] * kSubScale, A[1] * kSubScale, A[2] * kSubScale };
@@ -221,7 +244,9 @@ namespace GLibpp::Render {
 
             int64_t rowE[3];
             for (int i = 0; i < 3; ++i)
+            {
                 rowE[i] = A[i] * originX + B[i] * originY + C[i];
+            }
 
             const size_t stride = target.descriptor.width;
             float* depthBase = depth ? depth->depthbuffer.data() : nullptr;
@@ -254,7 +279,9 @@ namespace GLibpp::Render {
                         {
                             // michani: hloubka "mensi nebo rovno", nezapisuje se
                             if (!depthRow || z <= depthRow[x])
+                            {
                                 row[x] = blendOver(row[x], Shader::shade(triCtx, PixelInput{ x, y, z, uwv, vwv, iwv }, uniforms));
+                            }
                         }
                         else if constexpr (hasAlphaTest<Shader>())
                         {
@@ -262,10 +289,15 @@ namespace GLibpp::Render {
                             // zahozeny pixel nezapise ani hloubku; zakryty se
                             // na texturu vubec neptá
                             const PixelInput pxIn{ x, y, z, uwv, vwv, iwv };
-                            if (!depthRow) {
-                                if (Shader::covers(pxIn, uniforms)) row[x] = Shader::shade(triCtx, pxIn, uniforms);
+                            if (!depthRow)
+                            {
+                                if (Shader::covers(pxIn, uniforms))
+                                {
+                                    row[x] = Shader::shade(triCtx, pxIn, uniforms);
+                                }
                             }
-                            else if (z < depthRow[x] && Shader::covers(pxIn, uniforms)) {
+                            else if (z < depthRow[x] && Shader::covers(pxIn, uniforms))
+                            {
                                 depthRow[x] = pxIn.z;
                                 row[x] = Shader::shade(triCtx, pxIn, uniforms);
                             }
@@ -285,11 +317,18 @@ namespace GLibpp::Render {
                     {
                         break; // trojuhelnik je konvexni - uz jsme z nej vyjeli
                     }
-                    e0 += stepX[0]; e1 += stepX[1]; e2 += stepX[2];
-                    z += dzdx; uwv += duwdx; vwv += dvwdx; iwv += diwdx;
+                    e0 += stepX[0];
+                    e1 += stepX[1];
+                    e2 += stepX[2];
+                    z += dzdx;
+                    uwv += duwdx;
+                    vwv += dvwdx;
+                    iwv += diwdx;
                 }
 
-                rowE[0] += stepY[0]; rowE[1] += stepY[1]; rowE[2] += stepY[2];
+                rowE[0] += stepY[0];
+                rowE[1] += stepY[1];
+                rowE[2] += stepY[2];
             }
         }
 
@@ -339,8 +378,14 @@ namespace GLibpp::Render {
         static RasterizeFn fragmentFunction(Assets::FragmentShaderId id, bool fogged = false, bool alphaTest = false,
                                             bool blend = false) noexcept
         {
-            if (blend) return fogged ? dispatch<FoggedBlended>(id) : dispatch<Blended>(id);
-            if (alphaTest) return fogged ? dispatch<FoggedAlphaTested>(id) : dispatch<AlphaTested>(id);
+            if (blend)
+            {
+                return fogged ? dispatch<FoggedBlended>(id) : dispatch<Blended>(id);
+            }
+            if (alphaTest)
+            {
+                return fogged ? dispatch<FoggedAlphaTested>(id) : dispatch<AlphaTested>(id);
+            }
             return fogged ? dispatch<Fogged>(id) : dispatch<Plain>(id);
         }
 

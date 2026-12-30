@@ -3,7 +3,8 @@
 #include <concepts>
 #include <cstdint>
 
-namespace GLibpp::Render {
+namespace GLibpp::Render
+{
 
     // Hotovy obraz k zobrazeni: 0xAARRGGBB, radky shora dolu, bez mezer mezi
     // nimi. Jen pohled bez vlastnictvi - vydava ho backend (GuardedBackend::finishFrame,
@@ -14,13 +15,17 @@ namespace GLibpp::Render {
     // ho umi (HostBackends.h); ostatni prezentery takovy obraz preskoci.
     struct FrameD3D12;
 
-    struct PresentImage {
+    struct PresentImage
+    {
         const uint32_t* pixels = nullptr;
         uint32_t width = 0;
         uint32_t height = 0;
         const FrameD3D12* d3d12 = nullptr;
 
-        bool empty() const noexcept { return pixels == nullptr && d3d12 == nullptr; }
+        bool empty() const noexcept
+        {
+            return pixels == nullptr && d3d12 == nullptr;
+        }
     };
 
     // Kam vykreslovaci smycka (Renderer) posila hotove obrazy a podle ceho drzi
@@ -52,8 +57,14 @@ namespace GLibpp::Render {
     template <FramePresenter T>
     constexpr const char* presenterName() noexcept
     {
-        if constexpr (requires { { T::kName } -> std::convertible_to<const char*>; }) return T::kName;
-        else return "";
+        if constexpr (requires { { T::kName } -> std::convertible_to<const char*>; })
+        {
+            return T::kName;
+        }
+        else
+        {
+            return "";
+        }
     }
 
 }

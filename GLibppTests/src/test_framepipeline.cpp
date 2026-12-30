@@ -59,7 +59,8 @@ using GLibppTests::Image;
 using GLibppTests::check;
 using GLibppTests::kRgbMask;
 
-namespace {
+namespace
+{
 
     constexpr uint32_t W = 320;
     constexpr uint32_t H = 240;
@@ -69,7 +70,10 @@ namespace {
     constexpr Color kGreen(60, 170, 80);
     constexpr Color kMagenta(220, 40, 200);   // barva instance znacky - nesmi byt videt
 
-    constexpr uint32_t rgb(const Color& c) { return c.toRGBA() & kRgbMask; }
+    constexpr uint32_t rgb(const Color& c)
+    {
+        return c.toRGBA() & kRgbMask;
+    }
 
     // ---- hra: posuvny ctverec ----
 
@@ -77,7 +81,8 @@ namespace {
     // aby bylo poznat, ze se kresli vychozi stav (nebo ze se s nim micha).
     constexpr float kDefaultX = -0.25f;
 
-    struct SlideState {
+    struct SlideState
+    {
         float x = kDefaultX;
 
         friend SlideState Slerp(const SlideState& a, const SlideState& b, float t)
@@ -110,7 +115,8 @@ namespace {
             0.0f, 0.0f, -1.0f, 0.0f);
     }
 
-    struct SlideGame {
+    struct SlideGame
+    {
 
         using State = SlideState;
 
@@ -196,9 +202,16 @@ namespace {
 
     // ---- model promitani v testu ----
 
-    struct PixelRect { int x0, y0, x1, y1; };   // vcetne obou kraju
+    // vcetne obou kraju
+    struct PixelRect
+    {
+        int x0, y0, x1, y1;
+    };
 
-    bool inRect(const PixelRect& r, int x, int y) { return x >= r.x0 && x <= r.x1 && y >= r.y0 && y <= r.y1; }
+    bool inRect(const PixelRect& r, int x, int y)
+    {
+        return x >= r.x0 && x <= r.x1 && y >= r.y0 && y <= r.y1;
+    }
 
     // Pixely, jejichz STRED lezi ve ctverci se stredem (x, y) ve view space -
     // pravidlo pokryti rasterizeru (stred pixelu, leva a horni hrana patri
@@ -215,7 +228,8 @@ namespace {
     }
 
     // ---- jeviste: backend bez okna, hra, buffer stavu a krok snimku ----
-    struct Rig {
+    struct Rig
+    {
         GuardedBackendDIB backend;
         ResourceManager resources;
         SlideGame game;
@@ -269,7 +283,10 @@ namespace {
             img.width = target.descriptor.width;
             img.height = target.descriptor.height;
             img.pixels.resize(size_t(img.width) * img.height);
-            for (size_t i = 0; i < img.pixels.size(); ++i) img.pixels[i] = target.framebuffer[i] & kRgbMask;
+            for (size_t i = 0; i < img.pixels.size(); ++i)
+            {
+                img.pixels[i] = target.framebuffer[i] & kRgbMask;
+            }
             return img;
         }
     };
@@ -281,19 +298,40 @@ namespace {
         const Image img = rig.grab();
         const bool sizeOk = img.width == w && img.height == h;
         check(sizeOk, label + ": obraz ma rozmer " + std::to_string(w) + " x " + std::to_string(h));
-        if (!sizeOk) return;
+        if (!sizeOk)
+        {
+            return;
+        }
 
         const PixelRect square = squareRect(x, 0.0, w, h);
         const PixelRect marker = squareRect(kMarkerX, kMarkerY, w, h);
 
         int wrongSquare = 0, wrongMarker = 0, wrongOutside = 0;
         for (int y = 0; y < int(h); ++y)
-            for (int px = 0; px < int(w); ++px) {
+        {
+            for (int px = 0; px < int(w); ++px)
+            {
                 const uint32_t p = img.at(px, y);
-                if (inRect(square, px, y)) { if (p != rgb(kOrange)) ++wrongSquare; }
-                else if (inRect(marker, px, y)) { if (p != rgb(kGreen)) ++wrongMarker; }
-                else if (p != rgb(kBackground)) ++wrongOutside;
+                if (inRect(square, px, y))
+                {
+                    if (p != rgb(kOrange))
+                    {
+                        ++wrongSquare;
+                    }
+                }
+                else if (inRect(marker, px, y))
+                {
+                    if (p != rgb(kGreen))
+                    {
+                        ++wrongMarker;
+                    }
+                }
+                else if (p != rgb(kBackground))
+                {
+                    ++wrongOutside;
+                }
             }
+        }
 
         check(wrongSquare == 0, label + ": ctverec lezi ve sloupcich " + std::to_string(square.x0) + ".."
             + std::to_string(square.x1) + " (spatne pixelu " + std::to_string(wrongSquare) + ")");
@@ -429,7 +467,10 @@ namespace {
         const FrameInfo after = rig.pipeline->frameInfo();
         const bool handlesOk = after.framebuffer == before.framebuffer && after.depthbuffer == before.depthbuffer;
         check(handlesOk, "zmena velikosti: handly targetu zustavaji stejne");
-        if (!handlesOk) return;   // kresleni do zamenenych targetu by cetlo mimo pamet
+        if (!handlesOk)
+        {
+            return;   // kresleni do zamenenych targetu by cetlo mimo pamet
+        }
         check(after.viewport.x == 0 && after.viewport.y == 0
             && after.viewport.width == W2 && after.viewport.height == H2,
             "zmena velikosti: viewport je cely novy obraz");
@@ -439,7 +480,10 @@ namespace {
         const bool targetsOk = color.descriptor.width == W2 && color.descriptor.height == H2
             && depth.descriptor.width == W2 && depth.descriptor.height == H2;
         check(targetsOk, "zmena velikosti: barevny i hloubkovy target maji novy rozmer");
-        if (!targetsOk) return;   // kresleni do nesouhlasnych targetu by cetlo mimo pamet
+        if (!targetsOk)
+        {
+            return;   // kresleni do nesouhlasnych targetu by cetlo mimo pamet
+        }
 
         rig.stepAtVisual(1.0);
         expectPicture(rig, 1.0, "po zmene velikosti", W2, H2);
@@ -462,7 +506,10 @@ namespace {
         const bool keptOk = kept.framebuffer == after.framebuffer && kept.depthbuffer == after.depthbuffer
             && kept.viewport.width == W2 && kept.viewport.height == H2;
         check(keptOk, "nulovy rozmer: targety i viewport zustavaji");
-        if (!keptOk) return;
+        if (!keptOk)
+        {
+            return;
+        }
 
         rig.stepAtVisual(1.0);
         expectPicture(rig, 1.0, "po ignorovane zmene velikosti", W2, H2);
@@ -474,7 +521,10 @@ namespace {
         const bool survivedOk = survived.framebuffer == after.framebuffer && survived.depthbuffer == after.depthbuffer
             && survived.viewport.width == W2 && survived.viewport.height == H2;
         check(survivedOk, "nemozny rozmer: targety i viewport zustavaji");
-        if (!survivedOk) return;
+        if (!survivedOk)
+        {
+            return;
+        }
 
         rig.stepAtVisual(1.0);
         expectPicture(rig, 1.0, "po nemoznem rozmeru", W2, H2);
@@ -507,7 +557,8 @@ namespace {
     }
 }
 
-namespace GLibppTests {
+namespace GLibppTests
+{
 
     void runFramePipelineTests()
     {

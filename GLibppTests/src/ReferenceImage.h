@@ -38,32 +38,49 @@
 
 #include "TestRunner.h"
 
-namespace GLibppTests {
+namespace GLibppTests
+{
 
     // Obraz jako pole 0x00RRGGBB, radky shora dolu. Alfa se zahazuje: DIB
     // framebuffer ji do okna neprenasi (GDI), takze neni soucasti obrazu.
-    struct Image {
+    struct Image
+    {
         uint32_t width = 0;
         uint32_t height = 0;
         std::vector<uint32_t> pixels;
 
-        uint32_t at(int x, int y) const { return pixels[size_t(y) * width + size_t(x)]; }
+        uint32_t at(int x, int y) const
+        {
+            return pixels[size_t(y) * width + size_t(x)];
+        }
 
-        bool sameSize(const Image& o) const { return width == o.width && height == o.height; }
+        bool sameSize(const Image& o) const
+        {
+            return width == o.width && height == o.height;
+        }
     };
 
     inline constexpr uint32_t kRgbMask = 0x00FFFFFFu;
 
-    namespace detail {
+    namespace detail
+    {
 
-        struct GdiplusSession {
+        struct GdiplusSession
+        {
             ULONG_PTR token = 0;
-            GdiplusSession() {
+            GdiplusSession()
+            {
                 Gdiplus::GdiplusStartupInput input;
                 if (Gdiplus::GdiplusStartup(&token, &input, nullptr) != Gdiplus::Ok)
+                {
                     throw std::runtime_error("GdiplusStartup selhal");
+                }
             }
-            ~GdiplusSession() { Gdiplus::GdiplusShutdown(token); }
+
+            ~GdiplusSession()
+            {
+                Gdiplus::GdiplusShutdown(token);
+            }
         };
 
         inline std::string toUtf8(const std::filesystem::path& p)
@@ -80,12 +97,21 @@ namespace GLibppTests {
             wchar_t buffer[MAX_PATH];
             const DWORD len = GetModuleFileNameW(nullptr, buffer, MAX_PATH);
             if (len == 0 || len >= MAX_PATH)
+            {
                 throw std::runtime_error("nepodarilo se zjistit cestu k testovacimu programu");
+            }
 
             std::filesystem::path dir = std::filesystem::path(buffer).parent_path();
-            for (int i = 0; i < 6 && !dir.empty(); ++i) {
-                if (std::filesystem::exists(dir / "GLibpp.sln")) return dir;
-                if (dir == dir.parent_path()) break;
+            for (int i = 0; i < 6 && !dir.empty(); ++i)
+            {
+                if (std::filesystem::exists(dir / "GLibpp.sln"))
+                {
+                    return dir;
+                }
+                if (dir == dir.parent_path())
+                {
+                    break;
+                }
                 dir = dir.parent_path();
             }
             throw std::runtime_error("koren repa (GLibpp.sln) nenalezen nad testovacim programem");
@@ -93,15 +119,25 @@ namespace GLibppTests {
 
     }
 
-    inline std::filesystem::path referenceDir() { return detail::repoRoot() / "GLibppTests" / "reference"; }
-    inline std::filesystem::path failureDir() { return detail::repoRoot() / "work" / "test-obrazky"; }
+    inline std::filesystem::path referenceDir()
+    {
+        return detail::repoRoot() / "GLibppTests" / "reference";
+    }
+
+    inline std::filesystem::path failureDir()
+    {
+        return detail::repoRoot() / "work" / "test-obrazky";
+    }
 
     // Ulozi obraz jako PNG (bezztratove; alfa v souboru je vzdy 255 a pri
     // porovnani se nepouziva). Vraci false, kdyz to nejde.
     inline bool savePng(const std::filesystem::path& path, const Image& image)
     {
         if (image.width == 0 || image.height == 0
-            || image.pixels.size() != size_t(image.width) * image.height) return false;
+            || image.pixels.size() != size_t(image.width) * image.height)
+        {
+            return false;
+        }
 
         std::error_code ec;
         std::filesystem::create_directories(path.parent_path(), ec);
@@ -113,11 +149,17 @@ namespace GLibppTests {
         Gdiplus::Bitmap bitmap(int(image.width), int(image.height), int(image.width * 4),
                                PixelFormat32bppRGB,
                                reinterpret_cast<BYTE*>(const_cast<uint32_t*>(image.pixels.data())));
-        if (bitmap.GetLastStatus() != Gdiplus::Ok) return false;
+        if (bitmap.GetLastStatus() != Gdiplus::Ok)
+        {
+            return false;
+        }
 
         // CLSID vestaveneho PNG kodeku GDI+ (pevna hodnota od Windows XP)
         CLSID pngEncoder;
-        if (FAILED(CLSIDFromString(L"{557CF406-1A04-11D3-9A73-0000F81EF32E}", &pngEncoder))) return false;
+        if (FAILED(CLSIDFromString(L"{557CF406-1A04-11D3-9A73-0000F81EF32E}", &pngEncoder)))
+        {
+            return false;
+        }
 
         return bitmap.Save(path.c_str(), &pngEncoder, nullptr) == Gdiplus::Ok;
     }
@@ -126,21 +168,27 @@ namespace GLibppTests {
     // Vraci false, kdyz soubor nejde precist.
     inline bool loadPng(const std::filesystem::path& path, Image& out)
     {
-        try {
+        try
+        {
             const GLibpp::Assets::TextureData data =
                 GLibpp::Platform::ImageLoaderWin32::Load(detail::toUtf8(path));
             out.width = data.width;
             out.height = data.height;
             out.pixels.resize(data.pixels.size());
-            for (size_t i = 0; i < data.pixels.size(); ++i) out.pixels[i] = data.pixels[i] & kRgbMask;
+            for (size_t i = 0; i < data.pixels.size(); ++i)
+            {
+                out.pixels[i] = data.pixels[i] & kRgbMask;
+            }
             return true;
         }
-        catch (const std::exception&) {
+        catch (const std::exception&)
+        {
             return false;
         }
     }
 
-    struct ImageDiff {
+    struct ImageDiff
+    {
         size_t differing = 0;   // pocet pixelu, ktere se lisi
         int maxChannelDelta = 0; // nejvetsi rozdil v jednom barevnem kanalu
     };
@@ -149,16 +197,24 @@ namespace GLibppTests {
     inline ImageDiff diffImages(const Image& a, const Image& b)
     {
         ImageDiff d;
-        for (size_t i = 0; i < a.pixels.size(); ++i) {
+        for (size_t i = 0; i < a.pixels.size(); ++i)
+        {
             const uint32_t pa = a.pixels[i] & kRgbMask;
             const uint32_t pb = b.pixels[i] & kRgbMask;
-            if (pa == pb) continue;
+            if (pa == pb)
+            {
+                continue;
+            }
             ++d.differing;
-            for (int shift = 0; shift <= 16; shift += 8) {
+            for (int shift = 0; shift <= 16; shift += 8)
+            {
                 const int ca = int((pa >> shift) & 0xFF);
                 const int cb = int((pb >> shift) & 0xFF);
                 const int delta = ca > cb ? ca - cb : cb - ca;
-                if (delta > d.maxChannelDelta) d.maxChannelDelta = delta;
+                if (delta > d.maxChannelDelta)
+                {
+                    d.maxChannelDelta = delta;
+                }
             }
         }
         return d;
@@ -169,9 +225,14 @@ namespace GLibppTests {
     inline Image diffPicture(const Image& actual, const Image& reference)
     {
         Image out = actual;
-        for (size_t i = 0; i < out.pixels.size(); ++i) {
+        for (size_t i = 0; i < out.pixels.size(); ++i)
+        {
             const uint32_t p = actual.pixels[i] & kRgbMask;
-            if (p != (reference.pixels[i] & kRgbMask)) { out.pixels[i] = 0x00FF00FFu; continue; }
+            if (p != (reference.pixels[i] & kRgbMask))
+            {
+                out.pixels[i] = 0x00FF00FFu;
+                continue;
+            }
             const uint32_t gray = (((p >> 16) & 0xFF) + ((p >> 8) & 0xFF) + (p & 0xFF)) / 12u;
             out.pixels[i] = (gray << 16) | (gray << 8) | gray;
         }
@@ -181,7 +242,8 @@ namespace GLibppTests {
     // Jedna kontrola: obraz se shoduje s ulozenou referenci GLibppTests/reference/<name>.png.
     inline void checkReference(const std::string& name, const Image& actual)
     {
-        try {
+        try
+        {
             const std::filesystem::path refPath = referenceDir() / (name + ".png");
             const std::string label = "referencni obrazek '" + name + "'";
 
@@ -192,7 +254,8 @@ namespace GLibppTests {
             const std::filesystem::path actualPath = failureDir() / (name + "-skutecny.png");
             const std::filesystem::path diffPath = failureDir() / (name + "-rozdil.png");
 
-            if (loaded && reference.sameSize(actual) && diffImages(actual, reference).differing == 0) {
+            if (loaded && reference.sameSize(actual) && diffImages(actual, reference).differing == 0)
+            {
                 // obrazky z drivejsiho selhani uz neplati - ve slozce maji
                 // zustat jen ty, ktere popisuji soucasny stav
                 std::error_code ec;
@@ -202,9 +265,11 @@ namespace GLibppTests {
                 return;
             }
 
-            if (g_updateReferences) {
+            if (g_updateReferences)
+            {
                 const bool saved = savePng(refPath, actual);
-                if (saved) {
+                if (saved)
+                {
                     // obrazky ze selhani popisovaly rozdil proti stare referenci
                     std::error_code ec;
                     std::filesystem::remove(actualPath, ec);
@@ -223,17 +288,21 @@ namespace GLibppTests {
             }
 
             std::string why;
-            if (!exists) {
+            if (!exists)
+            {
                 why = "reference chybi";
             }
-            else if (!loaded) {
+            else if (!loaded)
+            {
                 why = "referenci nejde nacist";
             }
-            else if (!reference.sameSize(actual)) {
+            else if (!reference.sameSize(actual))
+            {
                 why = "jiny rozmer (" + std::to_string(actual.width) + "x" + std::to_string(actual.height)
                     + " proti " + std::to_string(reference.width) + "x" + std::to_string(reference.height) + ")";
             }
-            else {
+            else
+            {
                 const ImageDiff d = diffImages(actual, reference);
                 savePng(diffPath, diffPicture(actual, reference));
                 why = "lisi se " + std::to_string(d.differing) + " pixelu z "
@@ -244,7 +313,8 @@ namespace GLibppTests {
             check(false, label + ": " + why + "; skutecny obraz: " + detail::toUtf8(actualPath)
                 + " (zamerna zmena se prijima prepinacem --update-references)");
         }
-        catch (const std::exception& e) {
+        catch (const std::exception& e)
+        {
             check(false, "referencni obrazek '" + name + "': " + e.what());
         }
     }

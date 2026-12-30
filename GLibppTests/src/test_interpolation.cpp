@@ -22,14 +22,19 @@ using GLibpp::Render::SnapshotPair;
 using GLibpp::Core::ZeroAllocStateHistory;
 using GLibpp::Render::selectSnapshotPair;
 
-namespace {
+namespace
+{
 
     const double kDt = 1.0 / 60.0;
     const double kEps = 1e-9;
 
-    bool nearD(double a, double b, double eps = kEps) { return std::fabs(a - b) <= eps; }
+    bool nearD(double a, double b, double eps = kEps)
+    {
+        return std::fabs(a - b) <= eps;
+    }
 
-    struct Picked {
+    struct Picked
+    {
         SnapshotPair pair;
         bool askedOutOfRange = false; // funkce si rekla o stav mimo predany pocet
     };
@@ -40,8 +45,13 @@ namespace {
         Picked r;
         r.pair = selectSnapshotPair(
             times.size(),
-            [&](size_t age) -> double {
-                if (age >= times.size()) { r.askedOutOfRange = true; return 0.0; }
+            [&](size_t age) -> double
+            {
+                if (age >= times.size())
+                {
+                    r.askedOutOfRange = true;
+                    return 0.0;
+                }
                 return times[age];
             },
             visualTime);
@@ -54,12 +64,30 @@ namespace {
         const size_t count = times.size();
         const SnapshotPair& s = p.pair;
 
-        if (p.askedOutOfRange) return false;
-        if (s.olderAge >= count || s.newerAge >= count) return false;
-        if (!std::isfinite(s.alpha) || !std::isfinite(s.alphaRaw)) return false;
-        if (s.alpha < 0.0 || s.alpha > 1.0) return false;
-        if (count >= 2 && s.olderAge != s.newerAge + 1) return false;
-        if (count == 1 && (s.olderAge != 0 || s.newerAge != 0)) return false;
+        if (p.askedOutOfRange)
+        {
+            return false;
+        }
+        if (s.olderAge >= count || s.newerAge >= count)
+        {
+            return false;
+        }
+        if (!std::isfinite(s.alpha) || !std::isfinite(s.alphaRaw))
+        {
+            return false;
+        }
+        if (s.alpha < 0.0 || s.alpha > 1.0)
+        {
+            return false;
+        }
+        if (count >= 2 && s.olderAge != s.newerAge + 1)
+        {
+            return false;
+        }
+        if (count == 1 && (s.olderAge != 0 || s.newerAge != 0))
+        {
+            return false;
+        }
         return true;
     }
 
@@ -79,7 +107,8 @@ namespace {
 
         const std::vector<double> times = { 5.0 };
         bool ok = true, rawIsOne = true;
-        for (const double visual : { -1.0, 5.0, 4.999, 100.0 }) {
+        for (const double visual : { -1.0, 5.0, 4.999, 100.0 })
+        {
             const Picked p = pick(times, visual);
             ok = ok && wellFormed(times, p) && p.pair.olderAge == 0 && p.pair.newerAge == 0;
             rawIsOne = rawIsOne && p.pair.alpha == 1.0 && p.pair.alphaRaw == 1.0;
@@ -97,10 +126,15 @@ namespace {
         const std::vector<double> times = { T, T - kDt, T - 2 * kDt };
 
         bool formed = true, exact = true, rawEqualsAlpha = true;
-        for (int i = 0; i <= 8; ++i) {
+        for (int i = 0; i <= 8; ++i)
+        {
             const double visual = (T - 2 * kDt) + (i * 0.25) * kDt;
             const Picked p = pick(times, visual);
-            if (!wellFormed(times, p)) { formed = false; continue; }
+            if (!wellFormed(times, p))
+            {
+                formed = false;
+                continue;
+            }
             exact = exact && nearD(shownTime(times, p.pair), visual);
             rawEqualsAlpha = rawEqualsAlpha && nearD(p.pair.alphaRaw, p.pair.alpha);
         }
@@ -187,10 +221,14 @@ namespace {
         // sest stavu s ruznymi rozestupy: hledani musi dojit ke kazde dvojici
         const std::vector<double> gaps = { 0.010, 0.030, 0.020, 0.050, 0.016 };
         std::vector<double> times = { 7.0 };
-        for (const double g : gaps) times.push_back(times.back() - g);
+        for (const double g : gaps)
+        {
+            times.push_back(times.back() - g);
+        }
 
         bool everyPairFound = true;
-        for (size_t newer = 0; newer + 1 < times.size(); ++newer) {
+        for (size_t newer = 0; newer + 1 < times.size(); ++newer)
+        {
             const size_t older = newer + 1;
             const double visual = times[older] + 0.3 * (times[newer] - times[older]);
             const Picked p = pick(times, visual);
@@ -204,17 +242,30 @@ namespace {
         const double newest = times.front();
         bool formed = true, exact = true, rawSign = true;
         const int steps = 2000;
-        for (int i = 0; i <= steps; ++i) {
+        for (int i = 0; i <= steps; ++i)
+        {
             const double visual = (oldest - 0.02) + (newest - oldest + 0.04) * i / steps;
             const Picked p = pick(times, visual);
-            if (!wellFormed(times, p)) { formed = false; continue; }
+            if (!wellFormed(times, p))
+            {
+                formed = false;
+                continue;
+            }
 
             exact = exact && nearD(shownTime(times, p.pair), std::clamp(visual, oldest, newest));
 
-            if (visual > newest + kEps) rawSign = rawSign && p.pair.alphaRaw > 1.0;
-            else if (visual < oldest - kEps) rawSign = rawSign && p.pair.alphaRaw < 0.0;
+            if (visual > newest + kEps)
+            {
+                rawSign = rawSign && p.pair.alphaRaw > 1.0;
+            }
+            else if (visual < oldest - kEps)
+            {
+                rawSign = rawSign && p.pair.alphaRaw < 0.0;
+            }
             else if (visual > oldest + kEps && visual < newest - kEps)
+            {
                 rawSign = rawSign && nearD(p.pair.alphaRaw, p.pair.alpha);
+            }
         }
         check(formed, "vyber (prubeh casu): vysledek je vzdy platna sousedni dvojice");
         check(exact, "vyber (prubeh casu): slozeny stav = vizualni cas orezany na okno historie");
@@ -242,11 +293,16 @@ namespace {
         }
         {
             bool ok = true;
-            for (const std::vector<double>& times : { std::vector<double>{ T, T }, std::vector<double>{ T, T, T } }) {
-                for (const double visual : { T - 1.0, T, T + 1.0 }) {
+            for (const std::vector<double>& times : { std::vector<double>{ T, T }, std::vector<double>{ T, T, T } })
+            {
+                for (const double visual : { T - 1.0, T, T + 1.0 })
+                {
                     const Picked p = pick(times, visual);
                     ok = ok && wellFormed(times, p) && (p.pair.alpha == 0.0 || p.pair.alpha == 1.0);
-                    if (visual >= T) ok = ok && p.pair.newerAge == 0 && p.pair.alpha == 1.0;
+                    if (visual >= T)
+                    {
+                        ok = ok && p.pair.newerAge == 0 && p.pair.alpha == 1.0;
+                    }
                 }
             }
             check(ok, "vyber (same stejne znacky): alfa je 0 nebo 1, od casu znacky dal nejnovejsi stav");
@@ -258,12 +314,16 @@ namespace {
     const double kUnset = -999.0;
 
     // stav, jehoz hodnota je linearni v case: interpolace ji musi trefit presne
-    struct Sample {
+    struct Sample
+    {
         double time = 0.0;
         double value = kUnset; // kUnset = slot, do ktereho nikdo nic nevlozil
     };
 
-    double valueAt(double time) { return 1.0 + 3.0 * time; }
+    double valueAt(double time)
+    {
+        return 1.0 + 3.0 * time;
+    }
 
     using History = ZeroAllocStateHistory<Sample, 3>;
 
@@ -283,7 +343,8 @@ namespace {
 
         history.advance_and_load_current(Sample{ 0.0, valueAt(0.0) });
         bool firstOnly = true;
-        for (const double visual : { -2 * kDt, 0.0, 0.5 * kDt, 1.0 }) {
+        for (const double visual : { -2 * kDt, 0.0, 0.5 * kDt, 1.0 })
+        {
             const SnapshotPair p = pickFrom(history, visual);
             firstOnly = firstOnly && p.olderAge == 0 && p.newerAge == 0;
         }
@@ -291,7 +352,8 @@ namespace {
 
         history.advance_and_load_current(Sample{ kDt, valueAt(kDt) });
         bool noUnset = true;
-        for (const double visual : { -kDt, 0.0, 0.5 * kDt, kDt, 5.0 }) {
+        for (const double visual : { -kDt, 0.0, 0.5 * kDt, kDt, 5.0 })
+        {
             const SnapshotPair p = pickFrom(history, visual);
             noUnset = noUnset && p.olderAge < 2 && p.newerAge < 2
                 && history.get(p.olderAge).value != kUnset && history.get(p.newerAge).value != kUnset;
@@ -302,7 +364,8 @@ namespace {
     // Prubeh v case: logika razitkuje stavy po kDt, render bezi vlastnim tempem,
     // do historie bere vzdy jen nejnovejsi hotovy stav (jako z triple bufferu)
     // a drzi vizualni cas dva tiky za hodinami.
-    struct TimelineResult {
+    struct TimelineResult
+    {
         int frames = 0;
         int insideWindow = 0;    // snimky, kde vizualni cas lezel v okne historie
         int outsideAfterWarmup = 0;
@@ -316,9 +379,11 @@ namespace {
         History history;
         long long lastLoaded = -1; // index posledniho stavu vlozeneho do historie
 
-        for (double now = 0.0; now < seconds; now += renderStep) {
+        for (double now = 0.0; now < seconds; now += renderStep)
+        {
             const long long newest = static_cast<long long>(std::floor(now / kDt));
-            if (newest > lastLoaded) {
+            if (newest > lastLoaded)
+            {
                 history.advance_and_load_current(Sample{ newest * kDt, valueAt(newest * kDt) });
                 lastLoaded = newest;
             }
@@ -327,19 +392,32 @@ namespace {
             const SnapshotPair p = pickFrom(history, visual);
             ++r.frames;
 
-            if (p.olderAge >= history.size() || p.newerAge >= history.size()) { ++r.usedUnset; continue; }
+            if (p.olderAge >= history.size() || p.newerAge >= history.size())
+            {
+                ++r.usedUnset;
+                continue;
+            }
             const Sample& older = history.get(p.olderAge);
             const Sample& newer = history.get(p.newerAge);
-            if (older.value == kUnset || newer.value == kUnset) { ++r.usedUnset; continue; }
+            if (older.value == kUnset || newer.value == kUnset)
+            {
+                ++r.usedUnset;
+                continue;
+            }
 
             const double oldestTime = history.get(history.size() - 1).time;
             const double newestTime = history.get(0).time;
-            if (visual >= oldestTime && visual <= newestTime) {
+            if (visual >= oldestTime && visual <= newestTime)
+            {
                 ++r.insideWindow;
                 const double shown = older.value + p.alpha * (newer.value - older.value);
-                if (!nearD(shown, valueAt(visual), 1e-7)) ++r.wrongValue;
+                if (!nearD(shown, valueAt(visual), 1e-7))
+                {
+                    ++r.wrongValue;
+                }
             }
-            else if (now > 1.0) {
+            else if (now > 1.0)
+            {
                 ++r.outsideAfterWarmup;
             }
         }
@@ -377,7 +455,8 @@ namespace {
     }
 }
 
-namespace GLibppTests {
+namespace GLibppTests
+{
 
     void runInterpolationTests()
     {

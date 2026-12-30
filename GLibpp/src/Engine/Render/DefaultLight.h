@@ -1,6 +1,7 @@
 ﻿#pragma once
 
-namespace GLibpp::Render {
+namespace GLibpp::Render
+{
 
     // Ambientni podlaha osvetleni (ShaderLambert, ShaderTexturedLit): plocha
     // odvracena od svetla ma tuto cast plne barvy. Hra ji muze zmenit druhym
@@ -9,9 +10,15 @@ namespace GLibpp::Render {
 
     // Barva a sila svetla (Funkce-39): kolik slozek R, G, B povrchu osvetli,
     // 1 = plna barva.
-    struct LightColor { float r, g, b; };
+    struct LightColor
+    {
+        float r, g, b;
+    };
 
-    constexpr LightColor lightGray(float level) noexcept { return { level, level, level }; }
+    constexpr LightColor lightGray(float level) noexcept
+    {
+        return { level, level, level };
+    }
 
     // slozky oriznute do 0..1, NaN = 0
     constexpr LightColor clampedLight(const LightColor& c) noexcept

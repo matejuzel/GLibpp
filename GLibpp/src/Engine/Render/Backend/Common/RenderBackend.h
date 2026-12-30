@@ -18,7 +18,8 @@
 #include <type_traits>
 #include <cstdint>
 
-namespace GLibpp::Render {
+namespace GLibpp::Render
+{
 
     // Kontrakt backendu (backlog Engine-11): co musi umet trida, ze ktere
     // GuardedBackend<Backend> udela hlidany backend. Je to obycejna trida s verejnymi

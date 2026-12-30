@@ -15,23 +15,27 @@
 #include <utility>
 #include <vector>
 
-namespace GLibpp::Input {
+namespace GLibpp::Input
+{
 
     // Herni ovladac, jak ho nasel backend pri hledani.
-    struct FoundController {
+    struct FoundController
+    {
         DeviceId id;
         std::string name;
     };
 
     // Jedno precteni otevreneho zarizeni: osy uz prevedene na -1..1 (osa,
     // kterou zarizeni nema, je 0) a drzena tlacitka (bit i = tlacitko i).
-    struct ControllerReading {
+    struct ControllerReading
+    {
         std::array<float, kControllerAxisCount> axes{};
         std::array<uint64_t, 2> down{};
     };
 
     // Co se od minula stalo - vstup ControllerSession::tick.
-    struct ControllerEvents {
+    struct ControllerEvents
+    {
         bool deviceSignalled = false;  // otevrene zarizeni ohlasilo zmenu stavu
         bool devicesChanged = false;   // v systemu pribylo nebo ubylo zarizeni
         bool focused = false;          // okno je v popredi
@@ -93,7 +97,8 @@ namespace GLibpp::Input {
     //
     // Vlakna: vse na jednom vlakne (vlakno ovladace).
     template <ControllerBackend Backend>
-    class ControllerSession {
+    class ControllerSession
+    {
     public:
         static constexpr double kNever = std::numeric_limits<double>::infinity();
         static constexpr double kScanDelaySeconds = 0.3;
@@ -115,7 +120,10 @@ namespace GLibpp::Input {
 
         ~ControllerSession()
         {
-            if (m_open) closeDevice();
+            if (m_open)
+            {
+                closeDevice();
+            }
             m_sample.readable = false;
             m_sample.id = DeviceId{};
             m_out.publish(m_sample);
@@ -138,22 +146,37 @@ namespace GLibpp::Input {
         {
             m_focused = events.focused;
 
-            if (events.devicesChanged) {
-                if (m_open && !m_heard && !events.deviceSignalled) probeDevice(now);
-                if (!holdsPreferred()) {
+            if (events.devicesChanged)
+            {
+                if (m_open && !m_heard && !events.deviceSignalled)
+                {
+                    probeDevice(now);
+                }
+                if (!holdsPreferred())
+                {
                     m_scanAt = now + kScanDelaySeconds;
                     m_scanRetryPending = true;
                 }
             }
 
-            if (m_open && events.deviceSignalled) m_heard = true;
-            if (m_open && m_heard) readDevice(now);
+            if (m_open && events.deviceSignalled)
+            {
+                m_heard = true;
+            }
+            if (m_open && m_heard)
+            {
+                readDevice(now);
+            }
 
-            if (!holdsPreferred() && now >= m_scanAt) scan(now);
+            if (!holdsPreferred() && now >= m_scanAt)
+            {
+                scan(now);
+            }
 
             // s preferovanym zarizenim neni co hledat (ani opakovane): stary
             // cas by tick vratil uz prosly a vlakno by se tocilo naprazdno
-            if (holdsPreferred()) {
+            if (holdsPreferred())
+            {
                 m_scanAt = kNever;
                 m_scanRetryPending = false;
             }
@@ -163,12 +186,26 @@ namespace GLibpp::Input {
         }
 
         // --- pro testy a vypis ---
-        bool isOpen() const noexcept { return m_open; }
-        DeviceId openDevice() const noexcept { return m_open ? m_openId : DeviceId{}; }
-        const ControllerSample& lastSample() const noexcept { return m_sample; }
+        bool isOpen() const noexcept
+        {
+            return m_open;
+        }
+
+        DeviceId openDevice() const noexcept
+        {
+            return m_open ? m_openId : DeviceId{};
+        }
+
+        const ControllerSample& lastSample() const noexcept
+        {
+            return m_sample;
+        }
 
     private:
-        bool holdsPreferred() const { return m_open && m_openPreferred; }
+        bool holdsPreferred() const
+        {
+            return m_open && m_openPreferred;
+        }
 
         void loseDevice(double now)
         {
@@ -181,18 +218,25 @@ namespace GLibpp::Input {
         void probeDevice(double now)
         {
             ControllerReading ignored;
-            if (!m_backend.read(ignored)) loseDevice(now);
+            if (!m_backend.read(ignored))
+            {
+                loseDevice(now);
+            }
         }
 
         void readDevice(double now)
         {
             ControllerReading reading;
-            if (!m_backend.read(reading)) {
+            if (!m_backend.read(reading))
+            {
                 loseDevice(now);
                 return;
             }
 
-            if (m_verbose) logReading(reading);
+            if (m_verbose)
+            {
+                logReading(reading);
+            }
 
             m_sample.axes = reading.axes;
             m_sample.setButtons(reading.down);
@@ -203,26 +247,49 @@ namespace GLibpp::Input {
         {
             const std::vector<FoundController> found = m_backend.enumerate();
 
-            if (m_verbose) {
+            if (m_verbose)
+            {
                 Core::Log::info("ovladac: nalezeno zarizeni: %zu", found.size());
                 for (const FoundController& f : found)
+                {
                     Core::Log::info("  %s %s%s", f.name.c_str(), idText(f.id).c_str(),
                               m_preferred(f.id) ? " (ma profil)" : " (bez profilu)");
+                }
             }
 
             // poradi pokusu: preferovana, pak ostatni
             std::vector<size_t> order;
-            for (size_t i = 0; i < found.size(); ++i) if (m_preferred(found[i].id)) order.push_back(i);
+            for (size_t i = 0; i < found.size(); ++i)
+            {
+                if (m_preferred(found[i].id))
+                {
+                    order.push_back(i);
+                }
+            }
             const bool anyPreferred = !order.empty();
-            for (size_t i = 0; i < found.size(); ++i) if (!m_preferred(found[i].id)) order.push_back(i);
+            for (size_t i = 0; i < found.size(); ++i)
+            {
+                if (!m_preferred(found[i].id))
+                {
+                    order.push_back(i);
+                }
+            }
 
             // otevrene (nepreferovane) zarizeni se vymeni jen za preferovane;
             // kdyby to otevrit neslo, zkusi se znovu i to puvodni
-            if (m_open && !anyPreferred) order.clear();
-            if (m_open && !order.empty()) closeDevice();
+            if (m_open && !anyPreferred)
+            {
+                order.clear();
+            }
+            if (m_open && !order.empty())
+            {
+                closeDevice();
+            }
 
-            for (size_t i : order) {
-                if (m_backend.open(i)) {
+            for (size_t i : order)
+            {
+                if (m_backend.open(i))
+                {
                     m_open = true;
                     m_openId = found[i].id;
                     m_openName = found[i].name;
@@ -238,11 +305,13 @@ namespace GLibpp::Input {
                 Core::Log::warning("ovladac: %s nejde otevrit", found[i].name.c_str());
             }
 
-            if (m_scanRetryPending) {
+            if (m_scanRetryPending)
+            {
                 m_scanRetryPending = false;
                 m_scanAt = now + kScanRetrySeconds;
             }
-            else {
+            else
+            {
                 m_scanAt = kNever;
             }
         }
@@ -262,7 +331,10 @@ namespace GLibpp::Input {
         void publish()
         {
             const bool readable = m_open && m_hasReading && m_focused;
-            if (readable && !m_sample.readable) ++m_sample.session;
+            if (readable && !m_sample.readable)
+            {
+                ++m_sample.session;
+            }
             m_sample.readable = readable;
             m_sample.id = m_open ? m_openId : DeviceId{};
             m_out.publish(m_sample);
@@ -272,17 +344,23 @@ namespace GLibpp::Input {
         {
             static constexpr const char* kAxisNames[kControllerAxisCount] = { "X", "Y", "Z", "RX", "RY", "RZ", "Slider0", "Slider1" };
 
-            for (size_t a = 0; a < kControllerAxisCount; ++a) {
-                if (!m_hasReading || std::fabs(reading.axes[a] - m_loggedAxes[a]) > 0.1f) {
+            for (size_t a = 0; a < kControllerAxisCount; ++a)
+            {
+                if (!m_hasReading || std::fabs(reading.axes[a] - m_loggedAxes[a]) > 0.1f)
+                {
                     Core::Log::info("  osa %s: %.2f", kAxisNames[a], static_cast<double>(reading.axes[a]));
                     m_loggedAxes[a] = reading.axes[a];
                 }
             }
-            for (size_t b = 0; b < kControllerButtonCount; ++b) {
+            for (size_t b = 0; b < kControllerButtonCount; ++b)
+            {
                 const uint64_t bit = uint64_t(1) << (b % 64);
                 const bool now = (reading.down[b / 64] & bit) != 0;
                 const bool before = m_hasReading && (m_sample.down[b / 64] & bit) != 0;
-                if (now != before) Core::Log::info("  tlacitko %zu: %s", b, now ? "stisk" : "pusteni");
+                if (now != before)
+                {
+                    Core::Log::info("  tlacitko %zu: %s", b, now ? "stisk" : "pusteni");
+                }
             }
         }
 
@@ -290,7 +368,8 @@ namespace GLibpp::Input {
         {
             static constexpr char kHex[] = "0123456789ABCDEF";
             std::string s = "0000:0000";
-            for (int i = 0; i < 4; ++i) {
+            for (int i = 0; i < 4; ++i)
+            {
                 s[3 - i] = kHex[(id.vendor >> (4 * i)) & 0xF];
                 s[8 - i] = kHex[(id.product >> (4 * i)) & 0xF];
             }

@@ -7,7 +7,8 @@
 #include <string>
 #include <type_traits>
 
-namespace GLibpp::Render {
+namespace GLibpp::Render
+{
 
     // Co backend OpenGL potrebuje od systemu: kontext (jadro 4.6), ktery je po
     // vzniku aktivni na vlakne, kde vznikl, a adresy funkci ovladace. Backend
@@ -25,7 +26,8 @@ namespace GLibpp::Render {
 
     // Konstanty OpenGL, ktere backend pouziva (hodnoty podle specifikace).
     // Vlastni misto <GL/gl.h>: ten je jen pro OpenGL 1.1 a potrebuje <windows.h>.
-    namespace gl {
+    namespace gl
+    {
         inline constexpr uint32_t kNoError = 0;
         inline constexpr uint32_t kOutOfMemory = 0x0505;
         inline constexpr uint32_t kContextLost = 0x0507;
@@ -90,7 +92,8 @@ namespace GLibpp::Render {
     // Tabulka funkci OpenGL, ktere backend vola - jmena bez predpony gl. Plati
     // jen s kontextem, ze ktereho se nacetla, a jen na jeho vlakne.
     // (Na x64 je jedina volaci konvence, APIENTRY tedy netreba.)
-    struct GLApi {
+    struct GLApi
+    {
 
         uint32_t (*GetError)() = nullptr;
         const unsigned char* (*GetString)(uint32_t name) = nullptr;
@@ -167,9 +170,13 @@ namespace GLibpp::Render {
         static GLApi load(Proc&& proc)
         {
             GLApi api;
-            const auto get = [&proc]<typename F>(F& function, const char* name) {
+            const auto get = [&proc]<typename F>(F& function, const char* name)
+            {
                 function = reinterpret_cast<F>(proc(name));
-                if (!function) throw std::runtime_error(std::string("OpenGL: ovladac nema funkci ") + name);
+                if (!function)
+                {
+                    throw std::runtime_error(std::string("OpenGL: ovladac nema funkci ") + name);
+                }
             };
             get(api.GetError, "glGetError");
             get(api.GetString, "glGetString");

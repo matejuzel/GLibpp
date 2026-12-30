@@ -13,7 +13,8 @@
 
 #pragma comment(lib, "Shell32.lib")
 
-namespace GLibpp::Platform {
+namespace GLibpp::Platform
+{
 
     // Argumenty prikazove radky v UTF-8 - cesty v enginu jsou UTF-8
     // (Core/Utf8Path.h). argv z main je v ANSI kodove strance (cp1250 na
@@ -30,19 +31,33 @@ namespace GLibpp::Platform {
     inline std::vector<std::string> commandLineToUtf8(const wchar_t* commandLine)
     {
         std::vector<std::string> args;
-        if (commandLine == nullptr || commandLine[0] == L'\0') return args;
+        if (commandLine == nullptr || commandLine[0] == L'\0')
+        {
+            return args;
+        }
 
         int count = 0;
         // LocalFree i pri vyjimce z alokace nize
         const std::unique_ptr<LPWSTR, decltype(&LocalFree)> wide(CommandLineToArgvW(commandLine, &count), &LocalFree);
-        if (!wide) throw std::runtime_error("commandLineToUtf8: CommandLineToArgvW selhal (chyba " + std::to_string(GetLastError()) + ")");
+        if (!wide)
+        {
+            throw std::runtime_error("commandLineToUtf8: CommandLineToArgvW selhal (chyba " + std::to_string(GetLastError()) + ")");
+        }
 
         args.reserve(static_cast<size_t>(count));
-        for (int i = 0; i < count; ++i) {
+        for (int i = 0; i < count; ++i)
+        {
             const wchar_t* arg = wide.get()[i];
-            if (arg[0] == L'\0') { args.emplace_back(); continue; }
+            if (arg[0] == L'\0')
+            {
+                args.emplace_back();
+                continue;
+            }
             const int length = WideCharToMultiByte(CP_UTF8, 0, arg, -1, nullptr, 0, nullptr, nullptr);
-            if (length <= 0) throw std::runtime_error("commandLineToUtf8: argument " + std::to_string(i) + " nejde prevest do UTF-8");
+            if (length <= 0)
+            {
+                throw std::runtime_error("commandLineToUtf8: argument " + std::to_string(i) + " nejde prevest do UTF-8");
+            }
             std::string utf8(static_cast<size_t>(length), '\0');
             WideCharToMultiByte(CP_UTF8, 0, arg, -1, utf8.data(), length, nullptr, nullptr);
             utf8.resize(static_cast<size_t>(length) - 1); // bez koncove nuly

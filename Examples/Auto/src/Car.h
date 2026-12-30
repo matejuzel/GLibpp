@@ -11,21 +11,27 @@
 
 // auto a jeho kola - herni stav a chovani nad fyzikalnim BicycleModelem
 
-struct CarWheel {
+struct CarWheel
+{
 
     CarWheel(float zPos, float xPos)
         : position(Vec4(xPos, 0.0f, zPos, 1.0f))
     {
     }
 
-    void doRoll(float dAngle) {
+    void doRoll(float dAngle)
+    {
         // uhel drzime wrapnuty v [0, 2*pi) - neomezene rostouci rollAngle by po delsi
         // jizde ztratil float presnost a kola by viditelne jitterovala
         rollAngle = std::fmod(rollAngle + dAngle, kTwoPi);
-        if (rollAngle < 0.0f) rollAngle += kTwoPi;
+        if (rollAngle < 0.0f)
+        {
+            rollAngle += kTwoPi;
+        }
     }
 
-    Mtx4 get() const {
+    Mtx4 get() const
+    {
 
         auto m_pos = Mtx4::Identity().translate(position.x, position.y, position.z);
         auto m_steer = Mtx4::Identity().rotateY(steerAngle);
@@ -35,7 +41,8 @@ struct CarWheel {
     }
 
     // skryty friend nalezeny pres ADL - viz konvence interpolace ve Vec4.h
-    friend CarWheel Lerp(const CarWheel& a, const CarWheel& b, float t) {
+    friend CarWheel Lerp(const CarWheel& a, const CarWheel& b, float t)
+    {
 
         auto interpolated = b;
 
@@ -117,10 +124,14 @@ struct Car
     // Matice paprsku ICR: pocatek ve stredu otaceni auta (na prodlouzene
     // zadni naprave), osy jako auto. Pri nulovem rejdu je ICR v nekonecnu a
     // vraci se nic - drive se posilala matice z NaN (Chyba-6).
-    std::optional<Mtx4> getIcrTransformation() const {
+    std::optional<Mtx4> getIcrTransformation() const
+    {
 
         const float icr = model.getIcr();
-        if (!std::isfinite(icr)) return std::nullopt;
+        if (!std::isfinite(icr))
+        {
+            return std::nullopt;
+        }
 
         Mtx4 m = Mtx4::Identity();
         m.translate(icr, 0.0f, 0.0f);
@@ -147,7 +158,8 @@ struct Car
         float r = model.params.wheelRadius;
 
         // rovná jízda (icr = inf pri nulovem rejdu)
-        if (!std::isfinite(icr)) {
+        if (!std::isfinite(icr))
+        {
             float w = v / r;
             wheelFrontLeft.doRoll(w * dt);
             wheelFrontRight.doRoll(w * dt);
@@ -172,10 +184,25 @@ struct Car
         wheelBackRight.doRoll((v_BR / r) * dt);
     }
 
-    Mtx4 getFrontLeft()  const { return getCarMatrix() * wheelFrontLeft.get(); }
-    Mtx4 getFrontRight() const { return getCarMatrix() * wheelFrontRight.get(); }
-    Mtx4 getBackLeft()   const { return getCarMatrix() * wheelBackLeft.get(); }
-    Mtx4 getBackRight()  const { return getCarMatrix() * wheelBackRight.get(); }
+    Mtx4 getFrontLeft()  const
+    {
+        return getCarMatrix() * wheelFrontLeft.get();
+    }
+
+    Mtx4 getFrontRight() const
+    {
+        return getCarMatrix() * wheelFrontRight.get();
+    }
+
+    Mtx4 getBackLeft()   const
+    {
+        return getCarMatrix() * wheelBackLeft.get();
+    }
+
+    Mtx4 getBackRight()  const
+    {
+        return getCarMatrix() * wheelBackRight.get();
+    }
 
 
     // Stav auta mezi dvema kroky logiky pro vykresleni. Fyzikalni model se
@@ -184,7 +211,8 @@ struct Car
     // dopocita z interpolovaneho rejdu, takze osy prednich kol prochazeji
     // ICR i mezi kroky. Drive se vychazelo ze stavu a a rejd modelu (tedy
     // ICR paprsek) se neinterpoloval (Chyba-10).
-    friend Car Slerp(const Car& a, const Car& b, float t) {
+    friend Car Slerp(const Car& a, const Car& b, float t)
+    {
 
         Car interpolated = b;
 

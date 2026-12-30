@@ -6,7 +6,8 @@
 #include <intrin.h>    // __cpuid, __cpuidex
 #include <immintrin.h> // SSE2 / AVX2, _xgetbv
 
-namespace GLibpp::Render {
+namespace GLibpp::Render
+{
 
     // ---- vizualizace hloubky: float NDC z -> grayscale ARGB ----
     // near (z = -1) -> 255 (svetla), far/clear (z = +1) -> 0 (cerna).
@@ -24,8 +25,14 @@ namespace GLibpp::Render {
         for (size_t i = 0; i < count; ++i)
         {
             float t = (1.0f - src[i]) * 0.5f;
-            if (t < 0.0f) t = 0.0f; // clamp pred sqrt - zaporny vstup by dal NaN
-            if (t > 1.0f) t = 1.0f;
+            if (t < 0.0f)
+            {
+                t = 0.0f; // clamp pred sqrt - zaporny vstup by dal NaN
+            }
+            if (t > 1.0f)
+            {
+                t = 1.0f;
+            }
             const float g = std::sqrt(std::sqrt(t)) * 255.0f;
             const uint32_t v = static_cast<uint32_t>(g);
             dst[i] = 0xFF000000u | v | (v << 8) | (v << 16);
@@ -83,11 +90,17 @@ namespace GLibpp::Render {
     {
         int info[4];
         __cpuid(info, 0);
-        if (info[0] < 7) return false;
+        if (info[0] < 7)
+        {
+            return false;
+        }
 
         __cpuid(info, 1);
         const bool osxsave = (info[2] & (1 << 27)) != 0;
-        if (!osxsave || (_xgetbv(0) & 6) != 6) return false;
+        if (!osxsave || (_xgetbv(0) & 6) != 6)
+        {
+            return false;
+        }
 
         __cpuidex(info, 7, 0);
         return (info[1] & (1 << 5)) != 0;
@@ -97,8 +110,14 @@ namespace GLibpp::Render {
     inline void convertDepthToGray(const float* src, uint32_t* dst, size_t count) noexcept
     {
         static const bool avx2 = canUseAVX2();
-        if (avx2) convertDepthToGrayAVX2(src, dst, count);
-        else      convertDepthToGraySSE2(src, dst, count);
+        if (avx2)
+        {
+            convertDepthToGrayAVX2(src, dst, count);
+        }
+        else
+        {
+            convertDepthToGraySSE2(src, dst, count);
+        }
     }
 
 }

@@ -20,7 +20,8 @@
 #include <cstdint>
 #include <vector>
 
-namespace GLibpp::Render {
+namespace GLibpp::Render
+{
 
     // Geometricka cast backendu DIB: vrcholy meshe -> trojuhelniky na obrazovce,
     // ktere vybarvi RasterizerDIB. Vertex shader materialu, orez zornym jehlanem, plocha
@@ -35,7 +36,8 @@ namespace GLibpp::Render {
     public:
 
         // trojuhelniky jednoho kresleni (vyznam viz FrameStats)
-        struct TriangleCounts {
+        struct TriangleCounts
+        {
             uint64_t submitted = 0;
             uint64_t drawn = 0;
         };
@@ -44,7 +46,10 @@ namespace GLibpp::Render {
         // nezmeni. Kdyz dojde pamet, vyjimka projde ven.
         void reserveVertices(size_t count)
         {
-            if (outcodeBuffer.size() >= count) return;
+            if (outcodeBuffer.size() >= count)
+            {
+                return;
+            }
             screenBuffer.resize(3 * count);
             viewPosBuffer.resize(3 * count);
             invWBuffer.resize(count);
@@ -74,7 +79,10 @@ namespace GLibpp::Render {
             reserveVertices(mesh.vertexCount);
             transformVertices(mesh, vertex, area);
             const bool smooth = mesh.normals && Assets::usesVertexNormals(drawingState.fragmentShader);
-            if (smooth) transformNormals(mesh, mv);
+            if (smooth)
+            {
+                transformNormals(mesh, mv);
+            }
 
             // Vyber fragment shaderu: JEDEN fetch z LUT na cely draw (stinovani
             // je v Backend/Common/Shaders - viz ShaderLambert); shade() uvnitr
@@ -97,13 +105,16 @@ namespace GLibpp::Render {
             AxisLine lines[kMaxAxisLines];
             const uint32_t count = projectAxes(drawingState, transform, lines);
             for (uint32_t i = 0; i < count; ++i)
+            {
                 RasterizerDIB::drawLine(color, lines[i].x0, lines[i].y0, lines[i].x1, lines[i].y1, lines[i].color);
+            }
         }
 
     private:
 
         // vertex shader jednoho kresleni s jeho konstantami
-        struct VertexStage {
+        struct VertexStage
+        {
             const Assets::VertexProgram& shader;
             Assets::VertexUniforms uniforms;
             Assets::VertexBlock block;
@@ -115,7 +126,8 @@ namespace GLibpp::Render {
         };
 
         // kam a cim se kresli - stejne pro vsechny trojuhelniky jednoho kresleni
-        struct Output {
+        struct Output
+        {
             RenderTargetDIB& color;
             RenderTargetDIB* depth;
             RasterizerDIB::RasterizeFn rasterize;
@@ -167,7 +179,9 @@ namespace GLibpp::Render {
             for (size_t vi = 0; vi < mesh.vertexCount; ++vi)
             {
                 if (vi % kChunk == 0)
+                {
                     vertex.positions(mesh.positions + vi, (std::min)(kChunk, mesh.vertexCount - vi), chunk);
+                }
                 const Assets::VertexPosition& out = chunk[vi % kChunk];
                 const ScreenVertex v = projectVertex(out, area, outcodes[vi]);
 
@@ -192,7 +206,9 @@ namespace GLibpp::Render {
             for (size_t vi = 0; vi < mesh.vertexCount; ++vi, in += 3, out += 3)
             {
                 const VertexNormal n = transformNormal(matrix, { in[0], in[1], in[2] });
-                out[0] = n.x; out[1] = n.y; out[2] = n.z;
+                out[0] = n.x;
+                out[1] = n.y;
+                out[2] = n.z;
             }
         }
 
@@ -224,11 +240,15 @@ namespace GLibpp::Render {
                 const uint32_t ocC = outcodes[ic];
 
                 if ((ocA & ocB & ocC) != 0)
+                {
                     continue;
+                }
 
                 // drateny obrys se kresli jen cely uvnitr (viz orezavaci cesta)
                 if (!wiredFlag || (ocA | ocB | ocC) == 0)
+                {
                     ++counts.drawn;
+                }
 
                 // plocha normala ve view space
                 const VertexNormal normal = flatNormal(view + 3 * size_t(ia), view + 3 * size_t(ibb), view + 3 * size_t(ic));
@@ -252,13 +272,18 @@ namespace GLibpp::Render {
 
                     float corners[9];
                     const float* normals = nullptr;
-                    if (out.viewNormals) {
+                    if (out.viewNormals)
+                    {
                         const uint32_t corner[3] = { ia, ibb, ic };
-                        for (int k = 0; k < 9; ++k) corners[k] = out.viewNormals[3 * corner[k / 3] + k % 3];
+                        for (int k = 0; k < 9; ++k)
+                        {
+                            corners[k] = out.viewNormals[3 * corner[k / 3] + k % 3];
+                        }
                         normals = corners;
                     }
                     float cornerColors[12];
-                    if (out.colors) {
+                    if (out.colors)
+                    {
                         unpackVertexColor(out.colors[ia], cornerColors);
                         unpackVertexColor(out.colors[ibb], cornerColors + 4);
                         unpackVertexColor(out.colors[ic], cornerColors + 8);
@@ -290,7 +315,9 @@ namespace GLibpp::Render {
                 // i vnitrni hrany rezu, coz obrys nechce. Clipping je zatim
                 // jen pro vyplnenou/texturovanou geometrii.
                 if (wiredFlag)
+                {
                     continue;
+                }
 
                 drawClipped(mesh, area, color, ia, ibb, ic, normal, out);
             }
@@ -316,7 +343,10 @@ namespace GLibpp::Render {
                     out.vertex.positions(&p, 1, &cp);
                     const float* n = out.viewNormals ? out.viewNormals + 3 * size_t(idx[k]) : nullptr;
                     float c[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
-                    if (out.colors) unpackVertexColor(out.colors[idx[k]], c);
+                    if (out.colors)
+                    {
+                        unpackVertexColor(out.colors[idx[k]], c);
+                    }
                     clipIn[k] = ClipVertex{ cp.clipX, cp.clipY, cp.clipZ, cp.clipW,
                                             mesh.uvs[2 * idx[k]] + out.uvOffset.u, mesh.uvs[2 * idx[k] + 1] + out.uvOffset.v,
                                             idx[k],
@@ -328,7 +358,9 @@ namespace GLibpp::Render {
             ClipVertex poly[kClipMaxVerts];
             const uint32_t polyCount = clipTriangle(clipIn, poly);
             if (polyCount < 3)
+            {
                 return;
+            }
 
             // Projekce vrcholu polygonu. Puvodni vrcholy se ctou z vrcholove
             // faze (viz komentar u clipProjectable - bitova shoda se sousedem
@@ -348,7 +380,9 @@ namespace GLibpp::Render {
                 {
                     // orezavani zarucuje w > kClipMinW
                     const ScreenVertex v = projectToScreen(poly[k].x, poly[k].y, poly[k].z, poly[k].w, area);
-                    sx[k] = v.x; sy[k] = v.y; sz[k] = v.z;
+                    sx[k] = v.x;
+                    sy[k] = v.y;
+                    sz[k] = v.z;
                     siw[k] = v.invW;
                 }
             }

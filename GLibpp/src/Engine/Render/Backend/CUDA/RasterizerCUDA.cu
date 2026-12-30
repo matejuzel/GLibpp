@@ -42,9 +42,11 @@
 #include <vector>
 #include <type_traits>
 
-namespace GLibpp::Render {
+namespace GLibpp::Render
+{
 
-    namespace {
+    namespace
+    {
 
         // ---- spolecne pomocne funkce ----
 
@@ -53,7 +55,9 @@ namespace GLibpp::Render {
         {
             const size_t stride = size_t(gridDim.x) * blockDim.x;
             for (size_t i = size_t(blockIdx.x) * blockDim.x + threadIdx.x; i < count; i += stride)
+            {
                 dst[i] = pattern;
+            }
         }
 
         // atomicke minimum nad floatem se zachovanim IEEE ulozeni: pro kladne
@@ -63,9 +67,13 @@ namespace GLibpp::Render {
         __device__ __forceinline__ void atomicMinFloat(float* addr, float v)
         {
             if (v >= 0.0f)
+            {
                 atomicMin(reinterpret_cast<int*>(addr), __float_as_int(v));
+            }
             else
+            {
                 atomicMax(reinterpret_cast<unsigned int*>(addr), __float_as_uint(v));
+            }
         }
 
         // vyhodnoceni roviny atributu v bode (dx, dy od vrcholu 0). JEDINA
@@ -85,7 +93,8 @@ namespace GLibpp::Render {
         constexpr int kSubBits = 8;
         constexpr int kSubScale = 1 << kSubBits;
 
-        struct RasterParams {
+        struct RasterParams
+        {
             const float* scrPos;
             const float* viewPos;
             const float* invW;
@@ -124,7 +133,8 @@ namespace GLibpp::Render {
         };
 
         // per-triangle data spocitana jednou (thread 0 bloku -> __shared__)
-        struct TriSetup {
+        struct TriSetup
+        {
             // hranove funkce E_i(p) = A_i*px + B_i*py + C_i nad mrizkou 1/256 px
             // (px, py = stred pixelu v jednotkach mrizky); >= 0 pro vsechny tri
             // znamena uvnitr, top-left bias uz je zapecen v C
@@ -160,7 +170,8 @@ namespace GLibpp::Render {
         // je tu i kvuli determinismu hloubky: prepass i shade volaji obe funkce
         // se stejnymi vstupy, takze z vychazi bitove stejne (na te rovnosti stoji
         // vlastnictvi pixelu - viz komentar u kRasterShade).
-        struct ClipPolyCUDA {
+        struct ClipPolyCUDA
+        {
             float sx[kClipMaxVerts], sy[kClipMaxVerts], sz[kClipMaxVerts];
             float u[kClipMaxVerts], v[kClipMaxVerts], iw[kClipMaxVerts];
             float nx, ny, nz;      // plocha normala je pro cely polygon spolecna
@@ -176,7 +187,8 @@ namespace GLibpp::Render {
         // alokuje na VLAKNO: pri bloku 16x8 to bylo 792 B/vlakno = ~100 kB na
         // blok a stalo to desetinasobek vykonu (zmereno 200 -> 20 FPS).
         // Clipuje jen vedouci vlakno, takze jedna kopie na blok staci.
-        struct ClipWorkCUDA {
+        struct ClipWorkCUDA
+        {
             ClipVertex in[3];
             ClipVertex out[kClipMaxVerts];
             ClipScratch scratch;
@@ -201,7 +213,9 @@ namespace GLibpp::Render {
             uint32_t ga, uint32_t gb, uint32_t gc, float& nx, float& ny, float& nz)
         {
             const VertexNormal n = flatNormal(p.viewPos + 3 * ga, p.viewPos + 3 * gb, p.viewPos + 3 * gc);
-            nx = n.x; ny = n.y; nz = n.z;
+            nx = n.x;
+            ny = n.y;
+            nz = n.z;
         }
 
         // normala vrcholu gv (index do scratche davky) do out[0..2]
@@ -233,7 +247,10 @@ namespace GLibpp::Render {
             const uint32_t ocC = p.outcode[vertexBase + lv[2]];
 
             // Cohen-Sutherland trivialni zamitnuti (vsechny tri za toutez rovinou)
-            if ((ocA & ocB & ocC) != 0) return;
+            if ((ocA & ocB & ocC) != 0)
+            {
+                return;
+            }
 
             flatViewNormal(p, vertexBase + lv[0], vertexBase + lv[1], vertexBase + lv[2],
                            poly.nx, poly.ny, poly.nz);
@@ -241,7 +258,8 @@ namespace GLibpp::Render {
             // rychla cesta: cely uvnitr frustumu, geometrie beze zmeny
             if ((ocA | ocB | ocC) == 0)
             {
-                for (uint32_t k = 0; k < 3; ++k) {
+                for (uint32_t k = 0; k < 3; ++k)
+                {
                     const uint32_t gv = vertexBase + lv[k];
                     poly.sx[k] = p.scrPos[3 * gv];
                     poly.sy[k] = p.scrPos[3 * gv + 1];
@@ -249,51 +267,71 @@ namespace GLibpp::Render {
                     poly.iw[k] = p.invW[gv];
                     poly.u[k] = e.uvs[2 * lv[k]] + e.offsetU;
                     poly.v[k] = e.uvs[2 * lv[k] + 1] + e.offsetV;
-                    if (poly.smooth) copyNormal(p, gv, poly.normals + 3 * k);
-                    if (poly.colored) unpackVertexColor(e.colors[lv[k]], poly.colors + 4 * k);
+                    if (poly.smooth)
+                    {
+                        copyNormal(p, gv, poly.normals + 3 * k);
+                    }
+                    if (poly.colored)
+                    {
+                        unpackVertexColor(e.colors[lv[k]], poly.colors + 4 * k);
+                    }
                 }
                 poly.subCount = 1;
                 return;
             }
 
             // orezavaci cesta (pracovni pamet je ve sdilene, viz ClipWorkCUDA)
-            for (uint32_t k = 0; k < 3; ++k) {
+            for (uint32_t k = 0; k < 3; ++k)
+            {
                 const uint32_t gv = vertexBase + lv[k];
                 work.in[k] = ClipVertex{ p.clipPos[4 * gv], p.clipPos[4 * gv + 1],
                                          p.clipPos[4 * gv + 2], p.clipPos[4 * gv + 3],
                                          e.uvs[2 * lv[k]] + e.offsetU, e.uvs[2 * lv[k] + 1] + e.offsetV, lv[k],
                                          0.0f, 0.0f, 0.0f };
-                if (poly.smooth) {
+                if (poly.smooth)
+                {
                     work.in[k].nx = p.viewNormal[3 * gv];
                     work.in[k].ny = p.viewNormal[3 * gv + 1];
                     work.in[k].nz = p.viewNormal[3 * gv + 2];
                 }
                 float c[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
-                if (poly.colored) unpackVertexColor(e.colors[lv[k]], c);
-                work.in[k].r = c[0]; work.in[k].g = c[1]; work.in[k].b = c[2]; work.in[k].a = c[3];
+                if (poly.colored)
+                {
+                    unpackVertexColor(e.colors[lv[k]], c);
+                }
+                work.in[k].r = c[0];
+                work.in[k].g = c[1];
+                work.in[k].b = c[2];
+                work.in[k].a = c[3];
             }
 
             ClipVertex* out = work.out;
             const uint32_t n = clipTriangle(work.in, out, work.scratch);
-            if (n < 3) return;
+            if (n < 3)
+            {
+                return;
+            }
 
             for (uint32_t k = 0; k < n; ++k)
             {
                 poly.u[k] = out[k].u;
                 poly.v[k] = out[k].v;
-                if (poly.smooth) {
+                if (poly.smooth)
+                {
                     poly.normals[3 * k] = out[k].nx;
                     poly.normals[3 * k + 1] = out[k].ny;
                     poly.normals[3 * k + 2] = out[k].nz;
                 }
-                if (poly.colored) {
+                if (poly.colored)
+                {
                     poly.colors[4 * k] = out[k].r;
                     poly.colors[4 * k + 1] = out[k].g;
                     poly.colors[4 * k + 2] = out[k].b;
                     poly.colors[4 * k + 3] = out[k].a;
                 }
 
-                if (out[k].key != kClipKeyGenerated) {
+                if (out[k].key != kClipKeyGenerated)
+                {
                     // puvodni vrchol: souradnice bere z vrcholove faze, aby byly
                     // bitove shodne se sousedem na rychle ceste (zadne praskliny)
                     const uint32_t gv = vertexBase + out[k].key;
@@ -302,11 +340,14 @@ namespace GLibpp::Render {
                     poly.sz[k] = p.scrPos[3 * gv + 2];
                     poly.iw[k] = p.invW[gv];
                 }
-                else {
+                else
+                {
                     // vrchol vzniknuty rezem; orezavani zarucuje w > kClipMinW
                     const ScreenVertex v = projectToScreen(out[k].x, out[k].y, out[k].z, out[k].w,
                         ScreenArea{ float(p.vpX), float(p.vpY), float(p.vpW), float(p.vpH) });
-                    poly.sx[k] = v.x; poly.sy[k] = v.y; poly.sz[k] = v.z;
+                    poly.sx[k] = v.x;
+                    poly.sy[k] = v.y;
+                    poly.sz[k] = v.z;
                     poly.iw[k] = v.invW;
                 }
             }
@@ -325,7 +366,9 @@ namespace GLibpp::Render {
         {
             uint32_t order[3] = { 0u, sub + 1u, sub + 2u };
 
-            s.nx = poly.nx; s.ny = poly.ny; s.nz = poly.nz;
+            s.nx = poly.nx;
+            s.ny = poly.ny;
+            s.nz = poly.nz;
             s.smooth = poly.smooth;
             s.colored = poly.colored;
 
@@ -343,15 +386,22 @@ namespace GLibpp::Render {
             // ctou uz ve spravnem poradi, zadne kopie po slozkach)
             const long long area2 = (long long)(vx1 - vx0) * (vy2 - vy0)
                                   - (long long)(vy1 - vy0) * (vx2 - vx0);
-            if (area2 == 0) return false;
+            if (area2 == 0)
+            {
+                return false;
+            }
 
-            if (area2 < 0) {
-                const uint32_t t = order[1]; order[1] = order[2]; order[2] = t;
+            if (area2 < 0)
+            {
+                const uint32_t t = order[1];
+                order[1] = order[2];
+                order[2] = t;
             }
 
             float uw[3], vw[3];
             int vx[3], vy[3];
-            for (int i = 0; i < 3; ++i) {
+            for (int i = 0; i < 3; ++i)
+            {
                 const uint32_t k = order[i];
                 s.sx[i] = poly.sx[k];
                 s.sy[i] = poly.sy[k];
@@ -360,9 +410,19 @@ namespace GLibpp::Render {
                 s.u[i] = poly.u[k];
                 s.v[i] = poly.v[k];
                 if (s.smooth)
-                    for (int c = 0; c < 3; ++c) s.normals[3 * i + c] = poly.normals[3 * k + c];
+                {
+                    for (int c = 0; c < 3; ++c)
+                    {
+                        s.normals[3 * i + c] = poly.normals[3 * k + c];
+                    }
+                }
                 if (s.colored)
-                    for (int c = 0; c < 4; ++c) s.colors[4 * i + c] = poly.colors[4 * k + c];
+                {
+                    for (int c = 0; c < 4; ++c)
+                    {
+                        s.colors[4 * i + c] = poly.colors[4 * k + c];
+                    }
+                }
                 uw[i] = s.u[i] * s.iw[i];
                 vw[i] = s.v[i] * s.iw[i];
                 vx[i] = __float2int_rn(s.sx[i] * float(kSubScale));
@@ -370,7 +430,8 @@ namespace GLibpp::Render {
             }
 
             // hranove funkce + top-left fill rule (C -= 1 meni ">= 0" na "> 0")
-            for (int i = 0; i < 3; ++i) {
+            for (int i = 0; i < 3; ++i)
+            {
                 const int j = (i + 1) % 3;
                 const int dx = vx[j] - vx[i];
                 const int dy = vy[j] - vy[i];
@@ -378,7 +439,10 @@ namespace GLibpp::Render {
                 s.B[i] = (long long)dx;
                 s.C[i] = (long long)dy * vx[i] - (long long)dx * vy[i];
                 const bool topLeft = (dy < 0) || (dy == 0 && dx > 0);
-                if (!topLeft) s.C[i] -= 1;
+                if (!topLeft)
+                {
+                    s.C[i] -= 1;
+                }
             }
 
             // roviny atributu ze SNAPNUTYCH souradnic (sousedni trojuhelniky
@@ -389,20 +453,29 @@ namespace GLibpp::Render {
             const float e1x = px[1] - px[0], e1y = py[1] - py[0];
             const float e2x = px[2] - px[0], e2y = py[2] - py[0];
             const float denom = e1x * e2y - e2x * e1y;
-            if (fabsf(denom) < 1e-6f) return false;
+            if (fabsf(denom) < 1e-6f)
+            {
+                return false;
+            }
             const float inv = 1.0f / denom;
 
             const float vzp[3] = { s.sz[0], s.sz[1], s.sz[2] };
-            auto planeGrad = [&](const float a[3], float& dadx, float& dady) {
+            auto planeGrad = [&](const float a[3], float& dadx, float& dady)
+            {
                 dadx = ((a[1] - a[0]) * e2y - (a[2] - a[0]) * e1y) * inv;
                 dady = ((a[2] - a[0]) * e1x - (a[1] - a[0]) * e2x) * inv;
             };
 
-            s.px0 = px[0]; s.py0 = py[0];
-            s.z0 = vzp[0]; planeGrad(vzp, s.dzdx, s.dzdy);
-            s.uw0 = uw[0]; planeGrad(uw, s.duwdx, s.duwdy);
-            s.vw0 = vw[0]; planeGrad(vw, s.dvwdx, s.dvwdy);
-            s.iw0 = s.iw[0]; planeGrad(s.iw, s.diwdx, s.diwdy);
+            s.px0 = px[0];
+            s.py0 = py[0];
+            s.z0 = vzp[0];
+            planeGrad(vzp, s.dzdx, s.dzdy);
+            s.uw0 = uw[0];
+            planeGrad(uw, s.duwdx, s.duwdy);
+            s.vw0 = vw[0];
+            planeGrad(vw, s.dvwdx, s.dvwdy);
+            s.iw0 = s.iw[0];
+            planeGrad(s.iw, s.diwdx, s.diwdy);
 
             // obalka (kandidati, jejichz stred muze byt uvnitr), clamp na target
             const float minX = fminf(px[0], fminf(px[1], px[2]));
@@ -414,7 +487,10 @@ namespace GLibpp::Render {
             s.bxMax = min(int(p.colorW) - 1, __float2int_ru(maxX - 0.5f));
             s.byMin = max(0, __float2int_rd(minY - 0.5f));
             s.byMax = min(int(p.colorH) - 1, __float2int_ru(maxY - 0.5f));
-            if (s.bxMin > s.bxMax || s.byMin > s.byMax) return false;
+            if (s.bxMin > s.bxMax || s.byMin > s.byMax)
+            {
+                return false;
+            }
 
             // geometrie a atributy pro shader (sx/sy/sz, u/v/iw, normala) uz
             // jsou v s.* - TriangleInput se sklada az v shade kernelu (Color
@@ -436,13 +512,26 @@ namespace GLibpp::Render {
             while (true)
             {
                 if (uint32_t(x0) < w && uint32_t(y0) < h)
+                {
                     pixels[size_t(y0) * w + x0] = color;
+                }
 
-                if (x0 == x1 && y0 == y1) break;
+                if (x0 == x1 && y0 == y1)
+                {
+                    break;
+                }
 
                 const int e2 = 2 * err;
-                if (e2 >= dy) { err += dy; x0 += sx; }
-                if (e2 <= dx) { err += dx; y0 += sy; }
+                if (e2 >= dy)
+                {
+                    err += dy;
+                    x0 += sx;
+                }
+                if (e2 <= dx)
+                {
+                    err += dx;
+                    y0 += sy;
+                }
             }
         }
 
@@ -509,7 +598,8 @@ namespace GLibpp::Render {
         constexpr uint32_t kClippedParts = 16;
 
         // neorezany trojuhelnik ve tvaru, ktery cte triangleSetupFromPoly
-        struct TriVerts {
+        struct TriVerts
+        {
             float sx[3], sy[3], sz[3];
             float u[3], v[3], iw[3];
             float nx, ny, nz;
@@ -536,10 +626,17 @@ namespace GLibpp::Render {
             const uint32_t ocB = p.outcode[vertexBase + lv[1]];
             const uint32_t ocC = p.outcode[vertexBase + lv[2]];
 
-            if ((ocA & ocB & ocC) != 0) return kTriNone;    // cely za jednou rovinou
-            if ((ocA | ocB | ocC) != 0) return kTriLarge;   // orezava se - umi jen blokovy kernel
+            if ((ocA & ocB & ocC) != 0)
+            {
+                return kTriNone;    // cely za jednou rovinou
+            }
+            if ((ocA | ocB | ocC) != 0)
+            {
+                return kTriLarge;   // orezava se - umi jen blokovy kernel
+            }
 
-            for (uint32_t k = 0; k < 3; ++k) {
+            for (uint32_t k = 0; k < 3; ++k)
+            {
                 const uint32_t gv = vertexBase + lv[k];
                 tv.sx[k] = p.scrPos[3 * gv];
                 tv.sy[k] = p.scrPos[3 * gv + 1];
@@ -548,23 +645,43 @@ namespace GLibpp::Render {
                 tv.u[k] = e.uvs[2 * lv[k]] + e.offsetU;
                 tv.v[k] = e.uvs[2 * lv[k] + 1] + e.offsetV;
             }
-            tv.nx = 0.0f; tv.ny = 0.0f; tv.nz = 0.0f;
+            tv.nx = 0.0f;
+            tv.ny = 0.0f;
+            tv.nz = 0.0f;
             tv.smooth = withNormal && p.viewNormal && e.normals;
             tv.colored = withNormal && e.colors != nullptr;   // barvy jen pro shade (withNormal)
             if (tv.colored)
-                for (uint32_t k = 0; k < 3; ++k) unpackVertexColor(e.colors[lv[k]], tv.colors + 4 * k);
+            {
+                for (uint32_t k = 0; k < 3; ++k)
+                {
+                    unpackVertexColor(e.colors[lv[k]], tv.colors + 4 * k);
+                }
+            }
             if (tv.smooth)
-                for (uint32_t k = 0; k < 3; ++k) copyNormal(p, vertexBase + lv[k], tv.normals + 3 * k);
+            {
+                for (uint32_t k = 0; k < 3; ++k)
+                {
+                    copyNormal(p, vertexBase + lv[k], tv.normals + 3 * k);
+                }
+            }
             if (withNormal)
+            {
                 flatViewNormal(p, vertexBase + lv[0], vertexBase + lv[1], vertexBase + lv[2], tv.nx, tv.ny, tv.nz);
+            }
 
-            if (!triangleSetupFromPoly(p, tv, 0u, s)) return kTriNone;   // degenerovany nebo mimo target
+            if (!triangleSetupFromPoly(p, tv, 0u, s))
+            {
+                return kTriNone;   // degenerovany nebo mimo target
+            }
 
             if (s.bxMax - s.bxMin >= kSmallMaxSide || s.byMax - s.byMin >= kSmallMaxSide)
             {
                 const uint32_t tiles = uint32_t((s.bxMax - s.bxMin + 16) / 16) * uint32_t((s.byMax - s.byMin + 8) / 8);
                 parts = (tiles + kTilesPerPart - 1u) / kTilesPerPart;
-                if (parts > kMaxParts) parts = kMaxParts;
+                if (parts > kMaxParts)
+                {
+                    parts = kMaxParts;
+                }
                 return kTriLarge;
             }
             return kTriSmall;
@@ -582,7 +699,8 @@ namespace GLibpp::Render {
             const uint32_t base = atomicAdd(&p.largeCount[0], parts);
             if (base + parts <= p.largeCap)
             {
-                for (uint32_t k = 0; k < parts; ++k) {
+                for (uint32_t k = 0; k < parts; ++k)
+                {
                     p.largeItems[3 * (base + k)] = inst;
                     p.largeItems[3 * (base + k) + 1] = t;
                     p.largeItems[3 * (base + k) + 2] = (parts << 16) | k;
@@ -592,7 +710,10 @@ namespace GLibpp::Render {
 
             // pocitadlo uz zustane za kapacitou, takze dalsi rezervace taky
             // neuspeji; co z teto zasahlo do seznamu, oznacit jako prazdne
-            for (uint32_t i = base; i < p.largeCap; ++i) p.largeItems[3 * i + 2] = 0u;
+            for (uint32_t i = base; i < p.largeCap; ++i)
+            {
+                p.largeItems[3 * i + 2] = 0u;
+            }
 
             const uint32_t f = atomicAdd(&p.largeCount[1], 1u);
             p.fallbackItems[3 * f] = inst;
@@ -629,7 +750,9 @@ namespace GLibpp::Render {
             }
             const unsigned mask = __ballot_sync(0xffffffffu, visible);
             if ((threadIdx.x & 31u) == 0u && mask != 0u)
+            {
                 atomicAdd(counter, static_cast<unsigned long long>(__popc(mask)));
+            }
         }
 
         // ---- 3a) z-prepass malych trojuhelniku + stavba seznamu velkych ----
@@ -639,7 +762,10 @@ namespace GLibpp::Render {
         __global__ void kSmallPrepass(RasterParams p)
         {
             const uint32_t gt = blockIdx.x * blockDim.x + threadIdx.x;
-            if (gt >= p.totalTris) return;
+            if (gt >= p.totalTris)
+            {
+                return;
+            }
             const uint32_t ei = findEntry<false>(p.entries, p.entryCount, gt);
             const DrawEntryCUDA& e = p.entries[ei];
             const uint32_t t = gt - e.triBase;
@@ -648,21 +774,36 @@ namespace GLibpp::Render {
             TriSetup s;
             uint32_t parts;
             const int cls = classifyTriangle(p, e, t, false, tv, s, parts);
-            if (cls == kTriLarge) { largeAppend(p, ei, t, parts); return; }
-            if (cls != kTriSmall) return;
+            if (cls == kTriLarge)
+            {
+                largeAppend(p, ei, t, parts);
+                return;
+            }
+            if (cls != kTriSmall)
+            {
+                return;
+            }
 
             for (int y = s.byMin; y <= s.byMax; ++y)
             {
                 for (int x = s.bxMin; x <= s.bxMax; ++x)
                 {
-                    if (!insideEdges(s, x, y)) continue;
+                    if (!insideEdges(s, x, y))
+                    {
+                        continue;
+                    }
 
                     const float dx = (float(x) + 0.5f) - s.px0;
                     const float dy = (float(y) + 0.5f) - s.py0;
                     const float z = evalPlane(s.z0, s.dzdx, s.dzdy, dx, dy);
 
                     if constexpr (kAlpha)
-                        if (!alphaCoversAt(s, uniformsOf(p, e), x, y, z, dx, dy)) continue;
+                    {
+                        if (!alphaCoversAt(s, uniformsOf(p, e), x, y, z, dx, dy))
+                        {
+                            continue;
+                        }
+                    }
 
                     atomicMinFloat(&p.depth[size_t(y) * p.colorW + x], z);
                 }
@@ -686,64 +827,90 @@ namespace GLibpp::Render {
 
             for (int list = 0; list < 2; ++list)
             {
-            // seznam dopsal predchozi kernel na streamu, pocet uz se nemeni
-            const uint32_t* items = (list == 0) ? p.largeItems : p.fallbackItems;
-            uint32_t count = p.largeCount[list];
-            if (list == 0 && count > p.largeCap) count = p.largeCap;
-
-            for (uint32_t e = blockIdx.x; e < count; e += gridDim.x)
-            {
-                const uint32_t parts = items[3 * e + 2] >> 16;
-                const uint32_t part = items[3 * e + 2] & 0xFFFFu;
-                if (parts == 0u) continue;   // prazdna polozka; stejne pro cely blok
-
-                if (leader) triangleClipCUDA(p, p.entries[items[3 * e]], items[3 * e + 1], poly, clipWork);
-                __syncthreads();
-
-                // Vejir sub-trojuhelniku bezi UVNITR bloku, ne jako sirsi grid:
-                // orezany je zhruba jeden trojuhelnik z tisice.
-                for (uint32_t sub = 0; sub < poly.subCount; ++sub)
+                // seznam dopsal predchozi kernel na streamu, pocet uz se nemeni
+                const uint32_t* items = (list == 0) ? p.largeItems : p.fallbackItems;
+                uint32_t count = p.largeCount[list];
+                if (list == 0 && count > p.largeCap)
                 {
-                    if (leader) s.ok = triangleSetupFromPoly(p, poly, sub, s);
-                    __syncthreads();
-
-                    if (s.ok)
-                    {
-                        const int tilesX = (s.bxMax - s.bxMin + 16) / 16;
-                        const int tilesY = (s.byMax - s.byMin + 8) / 8;
-
-                        const uint32_t tiles = uint32_t(tilesX) * uint32_t(tilesY);
-                        for (uint32_t tile = part; tile < tiles; tile += parts)
-                        {
-                            const int ty = int(tile / uint32_t(tilesX));
-                            const int tx = int(tile - uint32_t(ty) * uint32_t(tilesX));
-                            const int y = s.byMin + ty * 8 + int(threadIdx.y);
-                            if (y > s.byMax) continue;
-                            {
-                                const int x = s.bxMin + tx * 16 + int(threadIdx.x);
-                                if (x > s.bxMax) continue;
-                                if (!insideEdges(s, x, y)) continue;
-
-                                const float dx = (float(x) + 0.5f) - s.px0;
-                                const float dy = (float(y) + 0.5f) - s.py0;
-                                const float z = evalPlane(s.z0, s.dzdx, s.dzdy, dx, dy);
-
-                                if constexpr (kAlpha)
-                                    if (!alphaCoversAt(s, uniformsOf(p, p.entries[items[3 * e]]), x, y, z, dx, dy)) continue;
-
-                                atomicMinFloat(&p.depth[size_t(y) * p.colorW + x], z);
-                            }
-                        }
-                    }
-
-                    // az ted smi vedouci prepsat s pro dalsi sub-trojuhelnik
-                    __syncthreads();
+                    count = p.largeCap;
                 }
 
-                // vsichni uz docetli poly.subCount - vedouci smi poly prepsat
-                // dalsi polozkou seznamu
-                __syncthreads();
-            }
+                for (uint32_t e = blockIdx.x; e < count; e += gridDim.x)
+                {
+                    const uint32_t parts = items[3 * e + 2] >> 16;
+                    const uint32_t part = items[3 * e + 2] & 0xFFFFu;
+                    if (parts == 0u)
+                    {
+                        continue;   // prazdna polozka; stejne pro cely blok
+                    }
+
+                    if (leader)
+                    {
+                        triangleClipCUDA(p, p.entries[items[3 * e]], items[3 * e + 1], poly, clipWork);
+                    }
+                    __syncthreads();
+
+                    // Vejir sub-trojuhelniku bezi UVNITR bloku, ne jako sirsi grid:
+                    // orezany je zhruba jeden trojuhelnik z tisice.
+                    for (uint32_t sub = 0; sub < poly.subCount; ++sub)
+                    {
+                        if (leader)
+                        {
+                            s.ok = triangleSetupFromPoly(p, poly, sub, s);
+                        }
+                        __syncthreads();
+
+                        if (s.ok)
+                        {
+                            const int tilesX = (s.bxMax - s.bxMin + 16) / 16;
+                            const int tilesY = (s.byMax - s.byMin + 8) / 8;
+
+                            const uint32_t tiles = uint32_t(tilesX) * uint32_t(tilesY);
+                            for (uint32_t tile = part; tile < tiles; tile += parts)
+                            {
+                                const int ty = int(tile / uint32_t(tilesX));
+                                const int tx = int(tile - uint32_t(ty) * uint32_t(tilesX));
+                                const int y = s.byMin + ty * 8 + int(threadIdx.y);
+                                if (y > s.byMax)
+                                {
+                                    continue;
+                                }
+                                {
+                                    const int x = s.bxMin + tx * 16 + int(threadIdx.x);
+                                    if (x > s.bxMax)
+                                    {
+                                        continue;
+                                    }
+                                    if (!insideEdges(s, x, y))
+                                    {
+                                        continue;
+                                    }
+
+                                    const float dx = (float(x) + 0.5f) - s.px0;
+                                    const float dy = (float(y) + 0.5f) - s.py0;
+                                    const float z = evalPlane(s.z0, s.dzdx, s.dzdy, dx, dy);
+
+                                    if constexpr (kAlpha)
+                                    {
+                                        if (!alphaCoversAt(s, uniformsOf(p, p.entries[items[3 * e]]), x, y, z, dx, dy))
+                                        {
+                                            continue;
+                                        }
+                                    }
+
+                                    atomicMinFloat(&p.depth[size_t(y) * p.colorW + x], z);
+                                }
+                            }
+                        }
+
+                        // az ted smi vedouci prepsat s pro dalsi sub-trojuhelnik
+                        __syncthreads();
+                    }
+
+                    // vsichni uz docetli poly.subCount - vedouci smi poly prepsat
+                    // dalsi polozkou seznamu
+                    __syncthreads();
+                }
             }
         }
 
@@ -755,7 +922,10 @@ namespace GLibpp::Render {
         __global__ void kSmallShade(RasterParams p)
         {
             const uint32_t gt = blockIdx.x * blockDim.x + threadIdx.x;
-            if (gt >= p.totalTris) return;
+            if (gt >= p.totalTris)
+            {
+                return;
+            }
             const uint32_t ei = findEntry<false>(p.entries, p.entryCount, gt);
             const DrawEntryCUDA& e = p.entries[ei];
             const uint32_t t = gt - e.triBase;
@@ -765,8 +935,18 @@ namespace GLibpp::Render {
             uint32_t parts;
             const int cls = classifyTriangle(p, e, t, true, tv, s, parts);
             // seznam velkych stavi prepass; bez hloubky a pri michani prepass nebezi
-            if (cls == kTriLarge) { if (!p.depth || hasBlend<Shader>()) largeAppend(p, ei, t, parts); return; }
-            if (cls != kTriSmall) return;
+            if (cls == kTriLarge)
+            {
+                if (!p.depth || hasBlend<Shader>())
+                {
+                    largeAppend(p, ei, t, parts);
+                }
+                return;
+            }
+            if (cls != kTriSmall)
+            {
+                return;
+            }
 
             const TriangleInput tri{
                 s.sx[0], s.sy[0], s.sz[0],
@@ -788,18 +968,27 @@ namespace GLibpp::Render {
             {
                 for (int x = s.bxMin; x <= s.bxMax; ++x)
                 {
-                    if (!insideEdges(s, x, y)) continue;
+                    if (!insideEdges(s, x, y))
+                    {
+                        continue;
+                    }
 
                     const float dx = (float(x) + 0.5f) - s.px0;
                     const float dy = (float(y) + 0.5f) - s.py0;
                     const float z = evalPlane(s.z0, s.dzdx, s.dzdy, dx, dy);
 
                     const size_t idx = size_t(y) * p.colorW + x;
-                    if constexpr (hasBlend<Shader>()) {
-                        if (p.depth && z > p.depth[idx]) continue;   // michani: mensi nebo rovno
+                    if constexpr (hasBlend<Shader>())
+                    {
+                        if (p.depth && z > p.depth[idx])
+                        {
+                            continue;   // michani: mensi nebo rovno
+                        }
                     }
                     else if (p.depth && __float_as_uint(z) != __float_as_uint(p.depth[idx]))
+                    {
                         continue;
+                    }
 
                     const float uwv = evalPlane(s.uw0, s.duwdx, s.duwdy, dx, dy);
                     const float vwv = evalPlane(s.vw0, s.dvwdx, s.dvwdy, dx, dy);
@@ -809,12 +998,21 @@ namespace GLibpp::Render {
                     // alfa test i tady: bez hloubky prepass nebezi a se shodnou
                     // hloubkou jineho fragmentu by zahozeny pixel jinak vyhral
                     if constexpr (hasAlphaTest<Shader>())
-                        if (!Shader::covers(px, uni)) continue;
+                    {
+                        if (!Shader::covers(px, uni))
+                        {
+                            continue;
+                        }
+                    }
 
                     if constexpr (hasBlend<Shader>())
+                    {
                         p.colorPixels[idx] = blendOver(p.colorPixels[idx], Shader::shade(triCtx, px, uni));
+                    }
                     else
+                    {
                         p.colorPixels[idx] = Shader::shade(triCtx, px, uni);
+                    }
                 }
             }
         }
@@ -833,103 +1031,138 @@ namespace GLibpp::Render {
 
             for (int list = 0; list < 2; ++list)
             {
-            const uint32_t* items = (list == 0) ? p.largeItems : p.fallbackItems;
-            uint32_t count = p.largeCount[list];
-            if (list == 0 && count > p.largeCap) count = p.largeCap;
-
-            for (uint32_t e = blockIdx.x; e < count; e += gridDim.x)
-            {
-                const uint32_t parts = items[3 * e + 2] >> 16;
-                const uint32_t part = items[3 * e + 2] & 0xFFFFu;
-                if (parts == 0u) continue;   // prazdna polozka; stejne pro cely blok
-
-                const DrawEntryCUDA& entry = p.entries[items[3 * e]];   // radek tabulky
-                const ShaderUniforms uni = uniformsOf(p, entry);
-
-                // Orezani se pocita ZNOVU (nezavisle na prepassu) a to je zamer:
-                // obe faze volaji tytez funkce se stejnymi vstupy, takze z vychazi
-                // bitove stejne. Na te rovnosti stoji vlastnictvi pixelu nize.
-                if (leader) triangleClipCUDA(p, entry, items[3 * e + 1], poly, clipWork);
-                __syncthreads();
-
-                for (uint32_t sub = 0; sub < poly.subCount; ++sub)
+                const uint32_t* items = (list == 0) ? p.largeItems : p.fallbackItems;
+                uint32_t count = p.largeCount[list];
+                if (list == 0 && count > p.largeCap)
                 {
-                    if (leader) {
-                        s.ok = triangleSetupFromPoly(p, poly, sub, s);
-                        if (s.ok) {
-                            const TriangleInput tri{
-                                s.sx[0], s.sy[0], s.sz[0],
-                                s.sx[1], s.sy[1], s.sz[1],
-                                s.sx[2], s.sy[2], s.sz[2],
-                                s.u[0], s.v[0], s.iw[0],
-                                s.u[1], s.v[1], s.iw[1],
-                                s.u[2], s.v[2], s.iw[2],
-                                s.nx, s.ny, s.nz,
-                                Core::Color(entry.colorARGB),   // barva je udaj radku (instance)
-                                false,
-                                s.smooth ? s.normals : nullptr,
-                                s.colored ? s.colors : nullptr
-                            };
-                            triCtx = Shader::setup(tri, uni);
-                        }
-                    }
-                    __syncthreads();
-
-                    if (s.ok)
-                    {
-                        const int tilesX = (s.bxMax - s.bxMin + 16) / 16;
-                        const int tilesY = (s.byMax - s.byMin + 8) / 8;
-
-                        const uint32_t tiles = uint32_t(tilesX) * uint32_t(tilesY);
-                        for (uint32_t tile = part; tile < tiles; tile += parts)
-                        {
-                            const int ty = int(tile / uint32_t(tilesX));
-                            const int tx = int(tile - uint32_t(ty) * uint32_t(tilesX));
-                            const int y = s.byMin + ty * 8 + int(threadIdx.y);
-                            if (y > s.byMax) continue;
-                            {
-                                const int x = s.bxMin + tx * 16 + int(threadIdx.x);
-                                if (x > s.bxMax) continue;
-                                if (!insideEdges(s, x, y)) continue;
-
-                                const float dx = (float(x) + 0.5f) - s.px0;
-                                const float dy = (float(y) + 0.5f) - s.py0;
-                                const float z = evalPlane(s.z0, s.dzdx, s.dzdy, dx, dy);
-
-                                const size_t idx = size_t(y) * p.colorW + x;
-
-                                // vlastnictvi pixelu = bitova rovnost s vysledkem prepassu;
-                                // bez depth targetu painter's order (poradi mezi draw cally
-                                // drzi stream, uvnitr jednoho draw je zavod - akceptovano)
-                                if constexpr (hasBlend<Shader>()) {
-                                    if (p.depth && z > p.depth[idx]) continue;   // michani: mensi nebo rovno
-                                }
-                                else if (p.depth && __float_as_uint(z) != __float_as_uint(p.depth[idx]))
-                                    continue;
-
-                                const float uwv = evalPlane(s.uw0, s.duwdx, s.duwdy, dx, dy);
-                                const float vwv = evalPlane(s.vw0, s.dvwdx, s.dvwdy, dx, dy);
-                                const float iwv = evalPlane(s.iw0, s.diwdx, s.diwdy, dx, dy);
-                                const PixelInput px{ x, y, z, uwv, vwv, iwv };
-
-                                if constexpr (hasAlphaTest<Shader>())
-                                    if (!Shader::covers(px, uni)) continue;
-
-                                if constexpr (hasBlend<Shader>())
-                                    p.colorPixels[idx] = blendOver(p.colorPixels[idx], Shader::shade(triCtx, px, uni));
-                                else
-                                    p.colorPixels[idx] = Shader::shade(triCtx, px, uni);
-                            }
-                        }
-                    }
-
-                    // az ted smi vedouci prepsat s/triCtx pro dalsi sub-trojuhelnik
-                    __syncthreads();
+                    count = p.largeCap;
                 }
 
-                // vsichni uz docetli poly.subCount - vedouci smi poly prepsat
-                __syncthreads();
-            }
+                for (uint32_t e = blockIdx.x; e < count; e += gridDim.x)
+                {
+                    const uint32_t parts = items[3 * e + 2] >> 16;
+                    const uint32_t part = items[3 * e + 2] & 0xFFFFu;
+                    if (parts == 0u)
+                    {
+                        continue;   // prazdna polozka; stejne pro cely blok
+                    }
+
+                    const DrawEntryCUDA& entry = p.entries[items[3 * e]];   // radek tabulky
+                    const ShaderUniforms uni = uniformsOf(p, entry);
+
+                    // Orezani se pocita ZNOVU (nezavisle na prepassu) a to je zamer:
+                    // obe faze volaji tytez funkce se stejnymi vstupy, takze z vychazi
+                    // bitove stejne. Na te rovnosti stoji vlastnictvi pixelu nize.
+                    if (leader)
+                    {
+                        triangleClipCUDA(p, entry, items[3 * e + 1], poly, clipWork);
+                    }
+                    __syncthreads();
+
+                    for (uint32_t sub = 0; sub < poly.subCount; ++sub)
+                    {
+                        if (leader)
+                        {
+                            s.ok = triangleSetupFromPoly(p, poly, sub, s);
+                            if (s.ok)
+                            {
+                                const TriangleInput tri{
+                                    s.sx[0], s.sy[0], s.sz[0],
+                                    s.sx[1], s.sy[1], s.sz[1],
+                                    s.sx[2], s.sy[2], s.sz[2],
+                                    s.u[0], s.v[0], s.iw[0],
+                                    s.u[1], s.v[1], s.iw[1],
+                                    s.u[2], s.v[2], s.iw[2],
+                                    s.nx, s.ny, s.nz,
+                                    Core::Color(entry.colorARGB),   // barva je udaj radku (instance)
+                                    false,
+                                    s.smooth ? s.normals : nullptr,
+                                    s.colored ? s.colors : nullptr
+                                };
+                                triCtx = Shader::setup(tri, uni);
+                            }
+                        }
+                        __syncthreads();
+
+                        if (s.ok)
+                        {
+                            const int tilesX = (s.bxMax - s.bxMin + 16) / 16;
+                            const int tilesY = (s.byMax - s.byMin + 8) / 8;
+
+                            const uint32_t tiles = uint32_t(tilesX) * uint32_t(tilesY);
+                            for (uint32_t tile = part; tile < tiles; tile += parts)
+                            {
+                                const int ty = int(tile / uint32_t(tilesX));
+                                const int tx = int(tile - uint32_t(ty) * uint32_t(tilesX));
+                                const int y = s.byMin + ty * 8 + int(threadIdx.y);
+                                if (y > s.byMax)
+                                {
+                                    continue;
+                                }
+                                {
+                                    const int x = s.bxMin + tx * 16 + int(threadIdx.x);
+                                    if (x > s.bxMax)
+                                    {
+                                        continue;
+                                    }
+                                    if (!insideEdges(s, x, y))
+                                    {
+                                        continue;
+                                    }
+
+                                    const float dx = (float(x) + 0.5f) - s.px0;
+                                    const float dy = (float(y) + 0.5f) - s.py0;
+                                    const float z = evalPlane(s.z0, s.dzdx, s.dzdy, dx, dy);
+
+                                    const size_t idx = size_t(y) * p.colorW + x;
+
+                                    // vlastnictvi pixelu = bitova rovnost s vysledkem prepassu;
+                                    // bez depth targetu painter's order (poradi mezi draw cally
+                                    // drzi stream, uvnitr jednoho draw je zavod - akceptovano)
+                                    if constexpr (hasBlend<Shader>())
+                                    {
+                                        if (p.depth && z > p.depth[idx])
+                                        {
+                                            continue;   // michani: mensi nebo rovno
+                                        }
+                                    }
+                                    else if (p.depth && __float_as_uint(z) != __float_as_uint(p.depth[idx]))
+                                    {
+                                        continue;
+                                    }
+
+                                    const float uwv = evalPlane(s.uw0, s.duwdx, s.duwdy, dx, dy);
+                                    const float vwv = evalPlane(s.vw0, s.dvwdx, s.dvwdy, dx, dy);
+                                    const float iwv = evalPlane(s.iw0, s.diwdx, s.diwdy, dx, dy);
+                                    const PixelInput px{ x, y, z, uwv, vwv, iwv };
+
+                                    if constexpr (hasAlphaTest<Shader>())
+                                    {
+                                        if (!Shader::covers(px, uni))
+                                        {
+                                            continue;
+                                        }
+                                    }
+
+                                    if constexpr (hasBlend<Shader>())
+                                    {
+                                        p.colorPixels[idx] = blendOver(p.colorPixels[idx], Shader::shade(triCtx, px, uni));
+                                    }
+                                    else
+                                    {
+                                        p.colorPixels[idx] = Shader::shade(triCtx, px, uni);
+                                    }
+                                }
+                            }
+                        }
+
+                        // az ted smi vedouci prepsat s/triCtx pro dalsi sub-trojuhelnik
+                        __syncthreads();
+                    }
+
+                    // vsichni uz docetli poly.subCount - vedouci smi poly prepsat
+                    __syncthreads();
+                }
             }
         }
 
@@ -961,7 +1194,10 @@ namespace GLibpp::Render {
                 // se cely zahodi. Vejir sub-trojuhelniku by nakreslil i vnitrni
                 // hrany rezu, coz drateny model nechce - clipping je zatim jen
                 // pro vyplnenou/texturovanou geometrii (stejne jako v DIB).
-                if (p.outcode[ga] != 0 || p.outcode[gb] != 0 || p.outcode[gc] != 0) continue;
+                if (p.outcode[ga] != 0 || p.outcode[gb] != 0 || p.outcode[gc] != 0)
+                {
+                    continue;
+                }
 
                 // plocha normala ve view space (jako fill path)
                 float Nx, Ny, Nz;
@@ -969,7 +1205,8 @@ namespace GLibpp::Render {
 
                 float normals[9];
                 const bool smooth = p.viewNormal && e.normals;
-                if (smooth) {
+                if (smooth)
+                {
                     copyNormal(p, ga, normals);
                     copyNormal(p, gb, normals + 3);
                     copyNormal(p, gc, normals + 6);
@@ -1022,8 +1259,14 @@ namespace GLibpp::Render {
             for (size_t i = size_t(blockIdx.x) * blockDim.x + threadIdx.x; i < count; i += stride)
             {
                 float t = (1.0f - src[i]) * 0.5f;
-                if (t < 0.0f) t = 0.0f; // clamp pred sqrt - zaporny vstup by dal NaN
-                if (t > 1.0f) t = 1.0f;
+                if (t < 0.0f)
+                {
+                    t = 0.0f; // clamp pred sqrt - zaporny vstup by dal NaN
+                }
+                if (t > 1.0f)
+                {
+                    t = 1.0f;
+                }
                 const float g = sqrtf(sqrtf(t)) * 255.0f;
                 const uint32_t v = uint32_t(g);
                 dst[i] = 0xFF000000u | v | (v << 8) | (v << 16);
@@ -1035,7 +1278,10 @@ namespace GLibpp::Render {
         __global__ void kLines(LinesParamsCUDA p)
         {
             const uint32_t i = threadIdx.x;
-            if (i >= p.count) return;
+            if (i >= p.count)
+            {
+                return;
+            }
             const AxisLine& s = p.segs[i];
             deviceDrawLine(p.colorPixels, p.w, p.h, s.x0, s.y0, s.x1, s.y1, s.color);
         }
@@ -1106,8 +1352,13 @@ namespace GLibpp::Render {
 
     // ---- vertex shadery ----
 
-    namespace {
-        struct VertexKernelEntry { const Assets::VertexProgram* shader; VertexKernelFnCUDA launch; };
+    namespace
+    {
+        struct VertexKernelEntry
+        {
+            const Assets::VertexProgram* shader;
+            VertexKernelFnCUDA launch;
+        };
 
         // uvnitr funkce: prihlasuje se uz pri inicializaci globalnich promennych
         std::vector<VertexKernelEntry>& vertexKernels()
@@ -1126,7 +1377,13 @@ namespace GLibpp::Render {
 
     VertexKernelFnCUDA cudaVertexKernel(const Assets::VertexProgram& shader) noexcept
     {
-        for (const VertexKernelEntry& k : vertexKernels()) if (k.shader == &shader) return k.launch;
+        for (const VertexKernelEntry& k : vertexKernels())
+        {
+            if (k.shader == &shader)
+            {
+                return k.launch;
+            }
+        }
         return nullptr;
     }
 
@@ -1134,7 +1391,10 @@ namespace GLibpp::Render {
 
     void cudaLaunchFill32(cudaStream_t stream, uint32_t* dst, size_t count, uint32_t pattern) noexcept
     {
-        if (!dst || count == 0) return;
+        if (!dst || count == 0)
+        {
+            return;
+        }
         constexpr int kBlock = 256;
         const int grid = int((count + kBlock - 1) / kBlock) > 4096 ? 4096 : int((count + kBlock - 1) / kBlock);
         kFill32<<<grid, kBlock, 0, stream>>>(dst, count, pattern);
@@ -1142,19 +1402,37 @@ namespace GLibpp::Render {
 
     void cudaLaunchDrawBatch(cudaStream_t stream, const DrawBatchParamsCUDA& p) noexcept
     {
-        if (!p.colorPixels || !p.entries || p.entryCount == 0 || p.totalVertices == 0 || p.totalTris == 0) return;
-        if (p.shaderId >= uint8_t(Assets::FragmentShaderId::Count)) return;
-        if (!p.vertexKernel) return;
-        if (p.vpW == 0 || p.vpH == 0) return;
+        if (!p.colorPixels || !p.entries || p.entryCount == 0 || p.totalVertices == 0 || p.totalTris == 0)
+        {
+            return;
+        }
+        if (p.shaderId >= uint8_t(Assets::FragmentShaderId::Count))
+        {
+            return;
+        }
+        if (!p.vertexKernel)
+        {
+            return;
+        }
+        if (p.vpW == 0 || p.vpH == 0)
+        {
+            return;
+        }
 
         // 1) vertex transform: vlakno = vrchol davky
         VertexParamsCUDA vp{};
         vp.entries = p.entries;
         vp.entryCount = p.entryCount;
         vp.totalVertices = p.totalVertices;
-        vp.vpX = p.vpX; vp.vpY = p.vpY; vp.vpW = p.vpW; vp.vpH = p.vpH;
-        vp.scrPos = p.scrPos; vp.viewPos = p.viewPos; vp.invW = p.invW;
-        vp.clipPos = p.clipPos; vp.outcode = p.outcode;
+        vp.vpX = p.vpX;
+        vp.vpY = p.vpY;
+        vp.vpW = p.vpW;
+        vp.vpH = p.vpH;
+        vp.scrPos = p.scrPos;
+        vp.viewPos = p.viewPos;
+        vp.invW = p.invW;
+        vp.clipPos = p.clipPos;
+        vp.outcode = p.outcode;
         vp.viewNormal = p.viewNormal;
         p.vertexKernel(stream, vp);
 
@@ -1168,14 +1446,24 @@ namespace GLibpp::Render {
 
         // 2) rasterizace
         RasterParams rp{};
-        rp.scrPos = p.scrPos; rp.viewPos = p.viewPos; rp.invW = p.invW;
-        rp.clipPos = p.clipPos; rp.outcode = p.outcode;
+        rp.scrPos = p.scrPos;
+        rp.viewPos = p.viewPos;
+        rp.invW = p.invW;
+        rp.clipPos = p.clipPos;
+        rp.outcode = p.outcode;
         rp.viewNormal = p.viewNormal;
         rp.fog = p.fog;
         const bool fogged = fogEnabled(p.fog);
-        rp.entries = p.entries; rp.entryCount = p.entryCount; rp.totalTris = p.totalTris;
-        rp.vpX = p.vpX; rp.vpY = p.vpY; rp.vpW = p.vpW; rp.vpH = p.vpH;
-        rp.colorPixels = p.colorPixels; rp.colorW = p.colorW; rp.colorH = p.colorH;
+        rp.entries = p.entries;
+        rp.entryCount = p.entryCount;
+        rp.totalTris = p.totalTris;
+        rp.vpX = p.vpX;
+        rp.vpY = p.vpY;
+        rp.vpW = p.vpW;
+        rp.vpH = p.vpH;
+        rp.colorPixels = p.colorPixels;
+        rp.colorW = p.colorW;
+        rp.colorH = p.colorH;
         rp.depth = p.depth;
         rp.invVpW = 1.0f / float(p.vpW);
         rp.invVpH = 1.0f / float(p.vpH);
@@ -1197,7 +1485,10 @@ namespace GLibpp::Render {
         // Grid kroku b je pevny (pocet polozek hostitel nezna a nechce na nej
         // cekat): blok projde polozky b, b + G, b + 2G..., takze seznam delsi
         // nez grid se jen zpomali, nic se neztrati.
-        if (!p.largeCount || !p.largeItems) return;
+        if (!p.largeCount || !p.largeItems)
+        {
+            return;
+        }
         rp.largeCount = p.largeCount;
         rp.largeItems = p.largeItems;
         rp.largeCap = uint32_t(largeListPrimaryCap(p.totalTris));
@@ -1208,14 +1499,20 @@ namespace GLibpp::Render {
         const dim3 largeGrid(uint32_t(maxEntries < kLargeGridMax ? maxEntries : kLargeGridMax));
         const dim3 block(16, 8);
 
-        if (cudaMemsetAsync(p.largeCount, 0, 2 * sizeof(uint32_t), stream) != cudaSuccess) return;
+        if (cudaMemsetAsync(p.largeCount, 0, 2 * sizeof(uint32_t), stream) != cudaSuccess)
+        {
+            return;
+        }
 
-        if (p.depth && !p.blend) {   // michani hloubku nezapisuje - prepass nema co delat
-            if (p.alphaTest) {
+        if (p.depth && !p.blend)   // michani hloubku nezapisuje - prepass nema co delat
+        {
+            if (p.alphaTest)
+            {
                 kSmallPrepass<true><<<smallGrid, kSmallBlock, 0, stream>>>(rp);
                 kRasterPrepass<true><<<largeGrid, block, 0, stream>>>(rp);
             }
-            else {
+            else
+            {
                 kSmallPrepass<false><<<smallGrid, kSmallBlock, 0, stream>>>(rp);
                 kRasterPrepass<false><<<largeGrid, block, 0, stream>>>(rp);
             }
@@ -1230,13 +1527,19 @@ namespace GLibpp::Render {
 
     void cudaLaunchLines(cudaStream_t stream, const LinesParamsCUDA& p) noexcept
     {
-        if (!p.colorPixels || p.count == 0) return;
+        if (!p.colorPixels || p.count == 0)
+        {
+            return;
+        }
         kLines<<<1, LinesParamsCUDA::kMaxSegs, 0, stream>>>(p);
     }
 
     void cudaLaunchDepthToGray(cudaStream_t stream, const float* src, uint32_t* dst, size_t count) noexcept
     {
-        if (!src || !dst || count == 0) return;
+        if (!src || !dst || count == 0)
+        {
+            return;
+        }
         constexpr int kBlock = 256;
         const int grid = int((count + kBlock - 1) / kBlock) > 4096 ? 4096 : int((count + kBlock - 1) / kBlock);
         kDepthToGray<<<grid, kBlock, 0, stream>>>(src, dst, count);
@@ -1246,14 +1549,27 @@ namespace GLibpp::Render {
     {
         int count = 0;
         cudaError_t e = cudaGetDeviceCount(&count);
-        if (e == cudaSuccess && count == 0) { if (reason) *reason = "zadne CUDA zarizeni"; return false; }
+        if (e == cudaSuccess && count == 0)
+        {
+            if (reason)
+            {
+                *reason = "zadne CUDA zarizeni";
+            }
+            return false;
+        }
         if (e == cudaSuccess)
         {
             cudaFuncAttributes attributes{};
             e = cudaFuncGetAttributes(&attributes, kFill32);
-            if (e == cudaSuccess) return true;
+            if (e == cudaSuccess)
+            {
+                return true;
+            }
         }
-        if (reason) *reason = cudaGetErrorName(e);
+        if (reason)
+        {
+            *reason = cudaGetErrorName(e);
+        }
         (void)cudaGetLastError();   // chybu nenechat viset pro dalsi volani
         return false;
     }

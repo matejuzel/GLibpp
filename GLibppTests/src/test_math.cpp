@@ -15,7 +15,8 @@
 
 #include "TestRunner.h"
 
-namespace {
+namespace
+{
 
     // NDC hloubka bodu, ktery lezi v pohledovem prostoru ve vzdalenosti dist
     // pred kamerou (kamera hledi po -Z, takze view z = -dist)
@@ -36,7 +37,12 @@ namespace {
     bool nearlyEqualMtx(const Mtx4& a, const Mtx4& b, float eps = 1e-4f)
     {
         for (int i = 0; i < 16; ++i)
-            if (!GLibppTests::nearlyEqual(a.getRawData()[i], b.getRawData()[i], eps)) return false;
+        {
+            if (!GLibppTests::nearlyEqual(a.getRawData()[i], b.getRawData()[i], eps))
+            {
+                return false;
+            }
+        }
         return true;
     }
 
@@ -49,7 +55,8 @@ namespace {
 
 }
 
-namespace GLibppTests {
+namespace GLibppTests
+{
 
     void runMathTests()
     {
@@ -127,9 +134,10 @@ namespace GLibppTests {
         const Vec4 v1 = qb * probe;
         const Vec4 vm = Slerp(qa, qb, 0.5f) * probe;
 
-        auto angleBetween = [](const Vec4& a, const Vec4& b) {
+        auto angleBetween = [](const Vec4& a, const Vec4& b)
+        {
             return std::acos(std::clamp(Vec4::dot(a, b), -1.0f, 1.0f));
-            };
+        };
 
         // definicni vlastnost slerpu: konstantni uhlova rychlost
         check(nearlyEqual(angleBetween(v0, vm), angleBetween(v0, v1) * 0.5f, 1e-3f),
@@ -169,8 +177,10 @@ namespace GLibppTests {
         using GLibpp::Math::valueNoise;
 
         bool nodes = true, range = true, periodic = true;
-        for (uint32_t y = 0; y < 4; ++y) {
-            for (uint32_t x = 0; x < 4; ++x) {
+        for (uint32_t y = 0; y < 4; ++y)
+        {
+            for (uint32_t x = 0; x < 4; ++x)
+            {
                 nodes = nodes && valueNoise(float(x), float(y), 7u) == latticeHash(x, y, 7u);
                 const float px = float(x) + 0.25f, py = float(y) + 0.625f;
                 const float n = valueNoise(px, py, 7u, 4u);

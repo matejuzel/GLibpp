@@ -22,11 +22,13 @@
 #include "ZeroAllocStateHistory.h"
 #include "SnapshotInterpolation.h"
 
-namespace GLibpp::Render {
+namespace GLibpp::Render
+{
 
     // Co krok snimku zjistil. Sam nic nevypisuje ani nepocita - diagnostiku
     // z toho dela ten, kdo krok vola (smycka v Rendereru).
-    struct FrameStepInfo {
+    struct FrameStepInfo
+    {
         // poradi kroku od vytvoreni FramePipeline; prvni krok ma 1
         uint32_t frameIndex = 0;
 
@@ -54,7 +56,8 @@ namespace GLibpp::Render {
     // Backend, uloziste assetu, hra i buffer stavu musi FramePipeline prezit.
     template <typename Backend, typename Game>
         requires DrawListSource<Game>
-    class FramePipeline {
+    class FramePipeline
+    {
 
     public:
 
@@ -135,8 +138,14 @@ namespace GLibpp::Render {
 
         static size_t startCapacity(const Game& game, const State& initial)
         {
-            if constexpr (isGrowingState<State>) return game.drawListCapacity(initial);
-            else return game.drawListCapacity();
+            if constexpr (isGrowingState<State>)
+            {
+                return game.drawListCapacity(initial);
+            }
+            else
+            {
+                return game.drawListCapacity();
+            }
         }
 
     public:
@@ -171,7 +180,8 @@ namespace GLibpp::Render {
             color.samples = depth.samples = samples;
             framebufferHandle = backend.targetCreate(color);
             depthbufferHandle = backend.targetCreate(depth);
-            if (shadowMapSize > 0) {
+            if (shadowMapSize > 0)
+            {
                 submitState.shadowMap = backend.shadowMapCreate(shadowMapSize);
                 submitState.shadowMapSize = shadowMapSize;
             }
@@ -201,8 +211,12 @@ namespace GLibpp::Render {
             resources.textureStreamedForEach([&](Assets::TextureHandle h) { backend.textureReserve(h); });
 
             // nejvetsi davka ze statickych sad (DrawList::drawStatic) - at se za behu nealokuje
-            try { submitState.reserveStaticArena(resources.staticSetLargestRun()); }
-            catch (const std::bad_alloc&) {
+            try
+            {
+                submitState.reserveStaticArena(resources.staticSetLargestRun());
+            }
+            catch (const std::bad_alloc&)
+            {
                 throw std::runtime_error("vykreslovani: na davky statickych sad (" + std::to_string(resources.staticSetLargestRun())
                                          + " objektu) nestaci pamet");
             }
@@ -231,8 +245,14 @@ namespace GLibpp::Render {
         // (kresli se pak bez hloubky, dokud se velikost znovu nezmeni).
         bool resize(uint32_t width, uint32_t height)
         {
-            if (width == 0 || height == 0) return false;
-            if (!needsResize(width, height)) return true;
+            if (width == 0 || height == 0)
+            {
+                return false;
+            }
+            if (!needsResize(width, height))
+            {
+                return true;
+            }
 
             const bool colorOk = backend.targetResize(framebufferHandle, width, height) != TARGET_INVALID;
             const bool depthOk = backend.targetResize(depthbufferHandle, width, height) != TARGET_INVALID;
@@ -325,16 +345,26 @@ namespace GLibpp::Render {
                 const bool single = pick.olderAge == pick.newerAge;
                 if constexpr (isGrowingState<State>)
                 {
-                    if (single) drawn = &newer.state;
-                    else {
+                    if (single)
+                    {
+                        drawn = &newer.state;
+                    }
+                    else
+                    {
                         SlerpInto(newer.work.blended, older.state, newer.state, static_cast<float>(pick.alpha));
                         drawn = &newer.work.blended;
                     }
                     // slozeny stav ma tolik objektu co novejsi z dvojice
                     storage = newer.work.draw.get();
                 }
-                else if (single) drawn = &newer.state;
-                else stateInterpolated = Slerp(older.state, newer.state, static_cast<float>(pick.alpha));
+                else if (single)
+                {
+                    drawn = &newer.state;
+                }
+                else
+                {
+                    stateInterpolated = Slerp(older.state, newer.state, static_cast<float>(pick.alpha));
+                }
             }
 
             DrawList& drawList = storage->list;

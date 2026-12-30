@@ -8,13 +8,15 @@
 
 #include "Handle.h"
 
-namespace GLibpp::Core {
+namespace GLibpp::Core
+{
 
 // Tag = druh handlu, ktery registr vydava (Core::Handle<Tag>). Vychozi je
 // sam typ objektu; registr, jehoz handle nema zaviset na ulozenem typu
 // (render targety backendu - Render::TargetHandle), dostane vlastni znacku.
 template<typename T, typename Tag = T>
-class StableRegistry {
+class StableRegistry
+{
 public:
 
     using Handle = Core::Handle<Tag>;
@@ -40,7 +42,8 @@ public:
     //  - add() a reset() pri vyjimce z konstruktoru T nechaji registr i vsechny
     //    existujici handly presne tak, jak byly
     template<typename... Args>
-    Handle add(Args&&... args) {
+    Handle add(Args&&... args)
+    {
         // Objekt se vytvori DRIV, nez se sahne na stav registru: kdyz jeho
         // konstruktor vyhodi, registr zustava presne takovy, jaky byl. Drive se
         // volny slot odebral z freeListu jeste pred konstrukci a pri vyjimce
@@ -49,17 +52,22 @@ public:
 
         uint32_t index;
 
-        if (!freeList.empty()) {
+        if (!freeList.empty())
+        {
             index = freeList.back();
             freeList.pop_back();
             slots[index].item = std::move(fresh);
         }
-        else {
+        else
+        {
             assert(slots.size() < std::numeric_limits<uint32_t>::max());
             index = static_cast<uint32_t>(slots.size());
 
             // misto pro pozdejsi remove predem, aby samo nealokovalo (noexcept)
-            if (freeList.capacity() <= slots.size()) freeList.reserve(2 * slots.size() + 1);
+            if (freeList.capacity() <= slots.size())
+            {
+                freeList.reserve(2 * slots.size() + 1);
+            }
             // jediny push_back: bud se slot prida cely, nebo vubec (objekt
             // i jeho generace ziji v jednom zaznamu, nemaji se jak rozejit)
             slots.push_back(Slot{ std::move(fresh), 0 });
@@ -68,8 +76,12 @@ public:
         return Handle{ index, slots[index].generation };
     }
 
-    void remove(Handle h) noexcept {
-        if (!isValid(h)) return;
+    void remove(Handle h) noexcept
+    {
+        if (!isValid(h))
+        {
+            return;
+        }
 
         freeList.push_back(h.index);   // misto uz zajistil add, nic nealokuje
 
@@ -77,33 +89,48 @@ public:
         slots[h.index].generation++;
     }
 
-    bool isValid(Handle h) const {
-        if (h == INVALID) return false;
-        if (h.index >= slots.size()) return false;
+    bool isValid(Handle h) const
+    {
+        if (h == INVALID)
+        {
+            return false;
+        }
+        if (h.index >= slots.size())
+        {
+            return false;
+        }
         const Slot& slot = slots[h.index];
         return slot.item != nullptr && slot.generation == h.generation;
     }
 
     // iterace pres vsechny zive polozky (handle + data) - napr. upload geometrie do backendu
     template<typename F>
-    void forEach(F&& f) const {
-        for (uint32_t i = 0; i < slots.size(); ++i) {
-            if (slots[i].item) f(Handle{ i, slots[i].generation }, *slots[i].item);
+    void forEach(F&& f) const
+    {
+        for (uint32_t i = 0; i < slots.size(); ++i)
+        {
+            if (slots[i].item)
+            {
+                f(Handle{ i, slots[i].generation }, *slots[i].item);
+            }
         }
     }
 
-    T& get(Handle h) {
+    T& get(Handle h)
+    {
         assert(isValid(h));
         return *slots[h.index].item;
     }
 
-    const T& get(Handle h) const {
+    const T& get(Handle h) const
+    {
         assert(isValid(h));
         return *slots[h.index].item;
     }
 
     template<typename... Args>
-    void reset(Handle h, Args&&... args) {
+    void reset(Handle h, Args&&... args)
+    {
         assert(isValid(h));
 
         // Nový objekt se vytvoří DŘÍV, než se starý zahodí: když jeho konstruktor
@@ -124,7 +151,8 @@ private:
     // paralelnich, ktera by se musela hlidat, aby zustala stejne dlouha.
     // Objekt sam zije na halde (unique_ptr), takze jeho adresa se nemeni,
     // ani kdyz pole slotu roste.
-    struct Slot {
+    struct Slot
+    {
         std::unique_ptr<T> item;
         uint32_t generation = 0;
     };

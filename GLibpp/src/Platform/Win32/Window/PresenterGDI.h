@@ -12,7 +12,8 @@
 
 #include <cstdint>
 
-namespace GLibpp::Platform {
+namespace GLibpp::Platform
+{
 
     // Ukazuje obrazy v okne pres GDI (Render::FramePresenter), stejne pro vsechny
     // backendy. Takt bere z kompozitoru Windows (DWM), ktery obraz okna sklada
@@ -32,17 +33,29 @@ namespace GLibpp::Platform {
         void show(const Render::PresentImage& image) noexcept
         {
             const HDC dc = window->getHDC();
-            if (!dc || !image.pixels) return;
+            if (!dc || !image.pixels)
+            {
+                return;
+            }
 
             const bool ok = draw(dc, image);
             if (!ok && !failing)
+            {
                 Core::Log::warning("okno: obraz %u x %u se nepodarilo nakreslit (dalsi selhani se nehlasi, dokud se to nepovede)",
                                    static_cast<unsigned>(image.width), static_cast<unsigned>(image.height));
+            }
             failing = !ok;
         }
 
-        double refreshHz() const noexcept { return compositorRefreshHz(); }
-        bool waitForDisplay(uint32_t count) const noexcept { return waitForCompositor(count); }
+        double refreshHz() const noexcept
+        {
+            return compositorRefreshHz();
+        }
+
+        bool waitForDisplay(uint32_t count) const noexcept
+        {
+            return waitForCompositor(count);
+        }
 
         // Nakresli neprazdny obraz do dc od leveho horniho rohu, 1 : 1;
         // false = GDI ho odmitlo.

@@ -14,7 +14,8 @@
 
 #include <cstdint>
 
-namespace GLibpp::Render {
+namespace GLibpp::Render
+{
 
     struct ResidencyCUDA
     {
@@ -34,7 +35,8 @@ namespace GLibpp::Render {
         // rezidence textur: ShaderResource target; RIP urovne na GPU jen
         // u statickych textur (dynamicke - capture/RTT - sampluji primo
         // target s jedinou urovni)
-        struct TextureRef {
+        struct TextureRef
+        {
             TargetHandle target = TARGET_INVALID;
 
             // packed RIP tabulka na GPU (viz buildRipMap); nullptr u dynamickych

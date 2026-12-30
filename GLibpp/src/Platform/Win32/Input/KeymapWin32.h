@@ -2,7 +2,8 @@
 
 #include "Keymap.h"
 
-namespace GLibpp::Platform {
+namespace GLibpp::Platform
+{
 
 // Preklad kodu klaves Windows (VK_xxx, 0..255) na klavesy enginu (Input::KeyMap).
 // Patri oknu, ne enginu: engine o kodech Windows nevi nic.

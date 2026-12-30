@@ -19,7 +19,8 @@
 #include <string>
 #include <utility>
 
-namespace GLibpp::Render {
+namespace GLibpp::Render
+{
 
     // Backend na OpenGL 4.6 (backlog Funkce-4). Kresli do textur na GPU, ne do
     // okna; hotovy snimek precte do pameti a ukaze ho tentyz prezenter jako u
@@ -51,7 +52,8 @@ namespace GLibpp::Render {
         {
             api.GetInteger64v(gl::kMaxShaderStorageBlockSize, &maxBufferBytes);
 
-            const auto text = [this](uint32_t name) {
+            const auto text = [this](uint32_t name)
+            {
                 const unsigned char* s = api.GetString(name);
                 return s ? reinterpret_cast<const char*>(s) : "?";
             };
@@ -73,7 +75,8 @@ namespace GLibpp::Render {
 
         // Prave jedno z obojiho: image se jen vzorkuje, do target (dynamicka
         // textura) se i kresli a zachytava.
-        struct Texture {
+        struct Texture
+        {
             std::unique_ptr<TextureGL> image;
             TargetHandle target = TARGET_INVALID;
         };
@@ -85,14 +88,20 @@ namespace GLibpp::Render {
         uint32_t drawError = gl::kNoError;
         bool frameFailing = false;   // probiha rada nepovedenych snimku (hlasi se jen jeji zacatek)
 
-        Target* target(TargetHandle h) noexcept { return targets.isValid(h) ? &targets.get(h) : nullptr; }
+        Target* target(TargetHandle h) noexcept
+        {
+            return targets.isValid(h) ? &targets.get(h) : nullptr;
+        }
 
         // Pred vznikem targetu, ktery si chyby cte sam: co zbylo z kresleni, se
         // mu nesmi pricist, ale ani ztratit.
         void keepDrawError() noexcept
         {
             const uint32_t error = api.takeError();
-            if (drawError == gl::kNoError) drawError = error;
+            if (drawError == gl::kNoError)
+            {
+                drawError = error;
+            }
         }
 
         Target* colorTarget(TargetHandle h) noexcept
@@ -120,7 +129,8 @@ namespace GLibpp::Render {
             checkTextureSizeGL(api, texture.width, texture.height);
             const TargetHandle h = targets.add(api, RenderTargetDescriptor::Texture(texture.width, texture.height));
             uploadPixelsGL(api, targets.get(h).texture, texture);
-            if (const uint32_t error = api.takeError(); error != gl::kNoError) {
+            if (const uint32_t error = api.takeError(); error != gl::kNoError)
+            {
                 targets.remove(h);
                 throw std::runtime_error("OpenGL: obsah textury " + std::to_string(texture.width) + " x " + std::to_string(texture.height)
                     + " nejde nahrat, chyba " + std::to_string(error));
@@ -132,8 +142,14 @@ namespace GLibpp::Render {
         uint32_t sampledTexture(Assets::TextureHandle h) noexcept
         {
             const Texture* texture = textures.find(h);
-            if (!texture) return 0;
-            if (texture->image) return texture->image->texture;
+            if (!texture)
+            {
+                return 0;
+            }
+            if (texture->image)
+            {
+                return texture->image->texture;
+            }
             const Target* t = target(texture->target);
             return t ? t->texture : 0;
         }
@@ -148,18 +164,28 @@ namespace GLibpp::Render {
             return targets.add(api, descriptor);
         }
 
-        TargetHandle shadowMapCreate(uint32_t size) { return targetCreate(RenderTargetDescriptor::ShadowMap32F(size)); }
+        TargetHandle shadowMapCreate(uint32_t size)
+        {
+            return targetCreate(RenderTargetDescriptor::ShadowMap32F(size));
+        }
 
         void shadowMapBegin(TargetHandle h) noexcept
         {
-            if (const Target* map = shadowMap(h)) api.ClearNamedFramebufferfv(map->framebuffer, gl::kDepth, 0, &kDepthFar);
+            if (const Target* map = shadowMap(h))
+            {
+                api.ClearNamedFramebufferfv(map->framebuffer, gl::kDepth, 0, &kDepthFar);
+            }
         }
+
         void shadowMapEnd(TargetHandle) noexcept {}   // cist se smi hned, poradi drzi ovladac
 
         // novy target vznikne driv, nez stary zanikne; vyjimka necha stary byt
         TargetHandle targetResize(TargetHandle h, uint32_t width, uint32_t height)
         {
-            if (!targets.isValid(h) || width == 0 || height == 0) return TARGET_INVALID;
+            if (!targets.isValid(h) || width == 0 || height == 0)
+            {
+                return TARGET_INVALID;
+            }
             RenderTargetDescriptor descriptor = targets.get(h).descriptor;
             descriptor.width = width;
             descriptor.height = height;
@@ -171,13 +197,22 @@ namespace GLibpp::Render {
 
         Target& targetGet(TargetHandle h)
         {
-            if (!targets.isValid(h)) throw std::runtime_error("Invalid TargetHandle: " + std::to_string(h.index) + ", " + std::to_string(h.generation));
+            if (!targets.isValid(h))
+            {
+                throw std::runtime_error("Invalid TargetHandle: " + std::to_string(h.index) + ", " + std::to_string(h.generation));
+            }
             return targets.get(h);
         }
 
-        bool targetIsValid(TargetHandle h) const noexcept { return targets.isValid(h); }
+        bool targetIsValid(TargetHandle h) const noexcept
+        {
+            return targets.isValid(h);
+        }
 
-        DrawingState createDrawingState() noexcept { return DrawingState{}; }
+        DrawingState createDrawingState() noexcept
+        {
+            return DrawingState{};
+        }
 
         // jen pri startu; vyjimka projde ven
         void meshRegister(Assets::MeshHandle h, const Geometry::MeshData& mesh)
@@ -190,7 +225,10 @@ namespace GLibpp::Render {
         // pocet vrcholu se menit nesmi (MeshGL::update)
         void meshUpdate(Assets::MeshHandle h, const Geometry::MeshData& mesh) noexcept
         {
-            if (const std::unique_ptr<MeshGL>* stored = meshes.find(h)) (*stored)->update(mesh);
+            if (const std::unique_ptr<MeshGL>* stored = meshes.find(h))
+            {
+                (*stored)->update(mesh);
+            }
         }
 
         // jen pri startu; vyjimka projde ven
@@ -203,30 +241,48 @@ namespace GLibpp::Render {
         // jen pri startu; vyjimka projde ven a puvodni obsah necha byt
         void textureRegister(Assets::TextureHandle h, const Assets::TextureData& texture)
         {
-            if (!texture.isValid()) return;
+            if (!texture.isValid())
+            {
+                return;
+            }
             textures.reserve(h);
             keepDrawError();
             Texture fresh;
-            if (texture.dynamic) fresh.target = createTextureTarget(texture);
-            else fresh.image = std::make_unique<TextureGL>(api, texture);
+            if (texture.dynamic)
+            {
+                fresh.target = createTextureTarget(texture);
+            }
+            else
+            {
+                fresh.image = std::make_unique<TextureGL>(api, texture);
+            }
             textureEvict(h, nullptr);
             textures.put(h) = std::move(fresh);
         }
 
-        void textureReserve(Assets::TextureHandle h) { textures.reserve(h); }
+        void textureReserve(Assets::TextureHandle h)
+        {
+            textures.reserve(h);
+        }
 
         // Nahraje obsah mista. Stary uvolni predem, aby v pameti karty nebyly oba;
         // kdyz pak novy nevyjde, vyjimku chyti obal a misto zustane prazdne.
         // Pixely po nahrani preda k uvolneni jinam (retired).
         bool textureStream(Assets::TextureHandle h, PreparedTexture&& texture, PreparedTexture* retired)
         {
-            if (!texture.data.isValid()) return false;
+            if (!texture.data.isValid())
+            {
+                return false;
+            }
             textures.reserve(h);
             textureEvict(h, nullptr);
             keepDrawError();
             auto image = std::make_unique<TextureGL>(api, texture.data);
             textures.put(h).image = std::move(image);
-            if (retired) *retired = std::move(texture);
+            if (retired)
+            {
+                *retired = std::move(texture);
+            }
             return true;
         }
 
@@ -235,16 +291,23 @@ namespace GLibpp::Render {
         void textureEvict(Assets::TextureHandle h, PreparedTexture*) noexcept
         {
             Texture* texture = textures.find(h);
-            if (!texture) return;
+            if (!texture)
+            {
+                return;
+            }
             texture->image.reset();
-            if (const TargetHandle t = std::exchange(texture->target, TARGET_INVALID); targets.isValid(t)) {
+            if (const TargetHandle t = std::exchange(texture->target, TARGET_INVALID); targets.isValid(t))
+            {
                 targets.remove(t);
                 geometry.forgetTargets();
             }
             textures.erase(h);
         }
 
-        bool textureResident(Assets::TextureHandle h) const noexcept { return textures.find(h) != nullptr; }
+        bool textureResident(Assets::TextureHandle h) const noexcept
+        {
+            return textures.find(h) != nullptr;
+        }
 
         // Jen dynamicka textura; do staticke se nekresli (vzorkuji se jeji zmensene urovne).
         TargetHandle textureTargetGet(Assets::TextureHandle h) noexcept
@@ -266,18 +329,27 @@ namespace GLibpp::Render {
             const Target* color = shadowPass ? nullptr : colorTarget(drawingState.framebufferHandle);
             const Target* depth = shadowPass ? shadowMap(drawingState.depthbufferHandle)
                 : color ? depthTargetFor(*color, drawingState.depthbufferHandle) : nullptr;
-            if (!mesh || !(shadowPass ? depth : color)) return;
+            if (!mesh || !(shadowPass ? depth : color))
+            {
+                return;
+            }
             const Target* shadows = shadowPass ? nullptr : shadowMap(drawingState.shadows.map);
             // cist texturu, do ktere se prave kresli, norma nedovoluje: bez textury
             uint32_t texture = sampledTexture(drawingState.texture);
-            if (color && texture == color->texture) texture = 0;
+            if (color && texture == color->texture)
+            {
+                texture = 0;
+            }
             geometry.drawMesh(drawingState, color, depth, **mesh,
                               texture, shadows ? shadows->texture : 0, items, count, wired, frameStatsOn && !shadowPass ? &counter : nullptr);
         }
 
         void drawAxis(const DrawingState& drawingState, const Mtx4& transform) noexcept
         {
-            if (const Target* color = colorTarget(drawingState.framebufferHandle)) geometry.drawAxis(drawingState, *color, transform);
+            if (const Target* color = colorTarget(drawingState.framebufferHandle))
+            {
+                geometry.drawAxis(drawingState, *color, transform);
+            }
         }
 
         // kopie na GPU; jiny rozmer nebo druh targetu se preskoci
@@ -285,11 +357,24 @@ namespace GLibpp::Render {
         {
             const Target* source = colorTarget(from);
             const Target* destination = colorTarget(to);
-            if (!source || !destination || source == destination) return;
+            if (!source || !destination || source == destination)
+            {
+                return;
+            }
             const RenderTargetDescriptor& d = source->descriptor;
-            if (d.width != destination->descriptor.width || d.height != destination->descriptor.height) return;
-            if (destination->isMultisampled()) return;   // zachycuje se jen do textur
-            if (source->isMultisampled()) { source->resolveTo(destination->framebuffer); return; }
+            if (d.width != destination->descriptor.width || d.height != destination->descriptor.height)
+            {
+                return;
+            }
+            if (destination->isMultisampled())
+            {
+                return;   // zachycuje se jen do textur
+            }
+            if (source->isMultisampled())
+            {
+                source->resolveTo(destination->framebuffer);
+                return;
+            }
             api.CopyImageSubData(source->texture, gl::kTexture2D, 0, 0, 0, 0, destination->texture, gl::kTexture2D, 0, 0, 0, 0,
                                  int32_t(d.width), int32_t(d.height), 1);
         }
@@ -299,11 +384,18 @@ namespace GLibpp::Render {
             const Target* color = colorTarget(to);
             const Target* depth = target(from);
             if (!color || !depth || !depth->isDepth() || depth->descriptor.width != color->descriptor.width
-                || depth->descriptor.height != color->descriptor.height) return;
+                || depth->descriptor.height != color->descriptor.height)
+            {
+                return;
+            }
             geometry.drawDepthGray(*depth, *color);
         }
 
-        FrameStats frameStatsTake() noexcept { return frameStatsOn ? counter.take() : FrameStats{}; }
+        FrameStats frameStatsTake() noexcept
+        {
+            return frameStatsOn ? counter.take() : FrameStats{};
+        }
+
         void frameStatsEnable(bool on) noexcept
         {
             frameStatsOn = on;
@@ -313,7 +405,9 @@ namespace GLibpp::Render {
         void clear(const DrawingState& drawingState) noexcept
         {
             if (const Target* depth = target(drawingState.depthbufferHandle); depth && depth->isDepth())
+            {
                 api.ClearNamedFramebufferfv(depth->framebuffer, gl::kDepth, 0, &kDepthFar);
+            }
 
             if (const Target* color = colorTarget(drawingState.framebufferHandle))
             {
@@ -329,10 +423,16 @@ namespace GLibpp::Render {
         PresentImage finishFrame(TargetHandle h) noexcept
         {
             Target* color = target(h);
-            if (!color || color->readback.empty()) return {};
+            if (!color || color->readback.empty())
+            {
+                return {};
+            }
             const RenderTargetDescriptor& d = color->descriptor;
 
-            if (color->isMultisampled()) color->resolveTo(color->resolvedFramebuffer);
+            if (color->isMultisampled())
+            {
+                color->resolveTo(color->resolvedFramebuffer);
+            }
             api.BindFramebuffer(gl::kReadFramebuffer, color->isMultisampled() ? color->resolvedFramebuffer : color->framebuffer);
             const size_t bytes = color->readback.size() * sizeof(uint32_t);
             api.ReadnPixels(0, 0, int32_t(d.width), int32_t(d.height), gl::kBgra, gl::kUnsignedInt8888Rev,
@@ -344,8 +444,10 @@ namespace GLibpp::Render {
             if (const uint32_t error = std::exchange(drawError, gl::kNoError); error != gl::kNoError) [[unlikely]]
             {
                 if (!frameFailing)
+                {
                     Core::Log::error("OpenGL: snimek selhal, chyba 0x%04X%s (dalsi se nehlasi, dokud se snimek nepovede)",
                                      static_cast<unsigned>(error), error == gl::kContextLost ? " - ztraceny kontext" : "");
+                }
                 frameFailing = true;
                 return {};
             }

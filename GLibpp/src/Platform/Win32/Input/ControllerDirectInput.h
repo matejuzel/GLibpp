@@ -10,7 +10,8 @@
 #include <functional>
 #include <memory>
 
-namespace GLibpp::Platform {
+namespace GLibpp::Platform
+{
 
     // Jak ostatni vlakna mluvi s vlaknem ovladace. Vlastni ho hostitel a musi
     // prezit vlakno ovladace i okno, ktere do nej zapisuje z callbacku.
@@ -23,7 +24,8 @@ namespace GLibpp::Platform {
     // Konstruktor nevyhazuje: hostitel ho vytvari vzdy, i kdyz hra volant
     // necte. Kdyz udalost nejde vytvorit, wakeHandle() je nullptr a selze
     // az vlakno ovladace (ControllerReaderDirectInput::run).
-    class ControllerControl {
+    class ControllerControl
+    {
         HANDLE m_wake;
         std::atomic<bool> m_stop{ false };
         std::atomic<bool> m_focused{ false };
@@ -49,14 +51,27 @@ namespace GLibpp::Platform {
 
         // --- vlakno ovladace ---
 
-        bool stopRequested() const noexcept { return m_stop.load(std::memory_order_acquire); }
-        bool focused() const noexcept { return m_focused.load(std::memory_order_acquire); }
+        bool stopRequested() const noexcept
+        {
+            return m_stop.load(std::memory_order_acquire);
+        }
+
+        bool focused() const noexcept
+        {
+            return m_focused.load(std::memory_order_acquire);
+        }
 
         // Prislo od minula oznameni o zmene zarizeni? Priznak se tim smaze.
-        bool consumeDevicesChanged() noexcept { return m_devicesChanged.exchange(false, std::memory_order_acq_rel); }
+        bool consumeDevicesChanged() noexcept
+        {
+            return m_devicesChanged.exchange(false, std::memory_order_acq_rel);
+        }
 
         // udalost, kterou ostatni vlakna vlakno ovladace probouzeji
-        HANDLE wakeHandle() const noexcept { return m_wake; }
+        HANDLE wakeHandle() const noexcept
+        {
+            return m_wake;
+        }
     };
 
     // Ctecka herniho ovladace pres DirectInput 8 - telo vlakna ovladace.
@@ -79,7 +94,8 @@ namespace GLibpp::Platform {
     //
     // window: okno nejvyssi urovne tohoto procesu; musi existovat, dokud
     // objekt nezanikne.
-    class ControllerReaderDirectInput {
+    class ControllerReaderDirectInput
+    {
     public:
         ControllerReaderDirectInput(HWND window, ControllerControl& control, Input::ControllerState& out,
                                     std::function<bool(Input::DeviceId)> preferred, bool verbose);

@@ -10,11 +10,13 @@
 #include <cstdint>
 #include <vector>
 
-namespace GLibpp::Render {
+namespace GLibpp::Render
+{
 
     // Kde ve spolecnych polich lezi jeden mesh. Offsety jsou vnitrni vec
     // backendu; ResourceManager zna jen handle.
-    struct MeshRange {
+    struct MeshRange
+    {
         uint32_t vertexOffset = 0;
         uint32_t vertexCount = 0;
         uint32_t indexOffset = 0;
@@ -46,7 +48,8 @@ namespace GLibpp::Render {
     //    jine delky nez 3 (nebo mesh, ktery je pri add nemel) zustanou
     //    puvodni (hlaseni: Chyba-26)
     //  - add() muze hodit pri nedostatku pameti, update() a find() nealokuji
-    class MeshResidency {
+    class MeshResidency
+    {
     public:
         void add(Assets::MeshHandle h, const Geometry::MeshData& mesh)
         {
@@ -59,15 +62,21 @@ namespace GLibpp::Render {
             positionData.insert(positionData.end(), mesh.positions.begin(), mesh.positions.end());
             indexData.insert(indexData.end(), mesh.indices.begin(), mesh.indices.end());
             if (hasUVs(mesh))
+            {
                 uvData.insert(uvData.end(), mesh.uvs.begin(), mesh.uvs.end());
+            }
             else
+            {
                 uvData.insert(uvData.end(), mesh.positions.size() * 2, 0.0f);
+            }
 
-            if (hasNormals(mesh)) {
+            if (hasNormals(mesh))
+            {
                 range.normalOffset = static_cast<uint32_t>(normalData.size() / 3);
                 normalData.insert(normalData.end(), mesh.normals.begin(), mesh.normals.end());
             }
-            if (hasColors(mesh)) {
+            if (hasColors(mesh))
+            {
                 range.colorOffset = static_cast<uint32_t>(colorData.size());
                 colorData.insert(colorData.end(), mesh.colors.begin(), mesh.colors.end());
             }
@@ -75,28 +84,62 @@ namespace GLibpp::Render {
             ranges.put(h) = range;
         }
 
-        [[nodiscard]] const MeshRange* find(Assets::MeshHandle h) const noexcept { return ranges.find(h); }
+        [[nodiscard]] const MeshRange* find(Assets::MeshHandle h) const noexcept
+        {
+            return ranges.find(h);
+        }
 
         const MeshRange* update(Assets::MeshHandle h, const Geometry::MeshData& mesh) noexcept
         {
             const MeshRange* range = ranges.find(h);
-            if (!range || mesh.positions.size() != range->vertexCount) return nullptr;
+            if (!range || mesh.positions.size() != range->vertexCount)
+            {
+                return nullptr;
+            }
 
             std::copy(mesh.positions.begin(), mesh.positions.end(), positionData.begin() + range->vertexOffset);
             if (hasUVs(mesh))
+            {
                 std::copy(mesh.uvs.begin(), mesh.uvs.end(), uvData.begin() + size_t(range->vertexOffset) * 2);
+            }
             if (hasNormals(mesh) && range->normalOffset != MeshRange::kNoNormals)
+            {
                 std::copy(mesh.normals.begin(), mesh.normals.end(), normalData.begin() + size_t(range->normalOffset) * 3);
+            }
             if (hasColors(mesh) && range->colorOffset != MeshRange::kNoColors)
+            {
                 std::copy(mesh.colors.begin(), mesh.colors.end(), colorData.begin() + range->colorOffset);
+            }
             return range;
         }
 
-        const std::vector<Vec4>& positions() const noexcept { return positionData; }
-        const std::vector<float>& uvs() const noexcept { return uvData; }          // 2 floaty na vrchol
-        const std::vector<float>& normals() const noexcept { return normalData; }  // 3 floaty, jen meshe s normalami
-        const std::vector<uint32_t>& colors() const noexcept { return colorData; } // ARGB, jen meshe s barvami
-        const std::vector<uint32_t>& indices() const noexcept { return indexData; }
+        const std::vector<Vec4>& positions() const noexcept
+        {
+            return positionData;
+        }
+
+        // 2 floaty na vrchol
+        const std::vector<float>& uvs() const noexcept
+        {
+            return uvData;
+        }
+
+        // 3 floaty, jen meshe s normalami
+        const std::vector<float>& normals() const noexcept
+        {
+            return normalData;
+        }
+
+        // ARGB, jen meshe s barvami
+        const std::vector<uint32_t>& colors() const noexcept
+        {
+            return colorData;
+        }
+
+        const std::vector<uint32_t>& indices() const noexcept
+        {
+            return indexData;
+        }
 
     private:
         static bool hasUVs(const Geometry::MeshData& mesh) noexcept

@@ -4,7 +4,8 @@
 #include <concepts>
 #include <cstdint>
 
-namespace GLibpp::Render {
+namespace GLibpp::Render
+{
 
     // Pruhledne michani (Assets::Material::blend, backlog Funkce-34): barva
     // shaderu se smicha s tim, co uz v obraze je, podle sve alfy
@@ -18,7 +19,8 @@ namespace GLibpp::Render {
     // rasterizer podle hasBlend misto zapisu barvu smicha (if constexpr -
     // ostatni kresleni za to nic neplati).
     template <FragmentShader Shader>
-    struct Blended {
+    struct Blended
+    {
         using TriCtx = typename Shader::TriCtx;
         static constexpr bool kBlend = true;
 
@@ -37,8 +39,14 @@ namespace GLibpp::Render {
     template <typename S>
     constexpr bool hasBlend() noexcept
     {
-        if constexpr (requires { { S::kBlend } -> std::convertible_to<bool>; }) return S::kBlend;
-        else return false;
+        if constexpr (requires { { S::kBlend } -> std::convertible_to<bool>; })
+        {
+            return S::kBlend;
+        }
+        else
+        {
+            return false;
+        }
     }
 
     // src pres dst podle alfy src; alfa vysledku zustava alfou dst (obraz je nepruhledny)

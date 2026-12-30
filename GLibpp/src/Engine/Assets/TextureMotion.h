@@ -2,16 +2,24 @@
 
 #include <cmath>
 
-namespace GLibpp::Assets {
+namespace GLibpp::Assets
+{
 
 // Posun UV jednoho kresleni; vychozi zadny.
-struct UvOffset { float u = 0.0f, v = 0.0f; };
+struct UvOffset
+{
+    float u = 0.0f, v = 0.0f;
+};
 
-namespace detail {
+namespace detail
+{
 
     inline float wrappedUv(double x) noexcept
     {
-        if (!std::isfinite(x)) return 0.0f;
+        if (!std::isfinite(x))
+        {
+            return 0.0f;
+        }
         const float f = static_cast<float>(x - std::floor(x));
         return f < 1.0f ? f : 0.0f;   // zaokrouhleni na float smi dojit az k 1
     }
@@ -22,7 +30,8 @@ namespace detail {
 // z nej a z casu (DrawList::setAnimationTime) dostane jediny posun UV, takze
 // backendy o druzich pohybu nic nevedi a novy druh se pridava jen tady.
 // Obycejna hodnota; posun a stridani obrazku se scitaji.
-struct TextureMotion {
+struct TextureMotion
+{
 
     // Tekouci voda, lava: posun UV v opakovanich textury za sekundu. Kladny
     // posouva vzorkovane misto k vyssim U, V, obraz tedy jede opacne.
@@ -43,11 +52,15 @@ struct TextureMotion {
     // stridani obrazku.
     UvOffset at(double seconds) const noexcept
     {
-        if (scrollU == 0.0f && scrollV == 0.0f && frameRate == 0.0f) [[likely]] return {};
+        if (scrollU == 0.0f && scrollV == 0.0f && frameRate == 0.0f) [[likely]]
+        {
+            return {};
+        }
 
         double u = double(scrollU) * seconds, v = double(scrollV) * seconds;
         const double frame = std::floor(double(frameRate) * seconds);
-        if (frameRate != 0.0f && std::isfinite(frame) && columns >= 1 && rows >= 1) {
+        if (frameRate != 0.0f && std::isfinite(frame) && columns >= 1 && rows >= 1)
+        {
             const double perRow = columns, count = perRow * rows;
             const double index = frame - std::floor(frame / count) * count;   // i pro zaporny cas 0..count-1
             const double row = std::floor(index / perRow);

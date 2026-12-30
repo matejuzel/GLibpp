@@ -1,7 +1,14 @@
 // ladici osy: usecky z pocatku, u 0-3 mvp, 4 viewport -> target
-cbuffer Axis : register(b0) { float4 u[5]; };
+cbuffer Axis : register(b0)
+{
+    float4 u[5];
+};
 
-struct Varyings { float4 position : SV_Position; nointerpolation float4 color : COLOR; };
+struct Varyings
+{
+    float4 position : SV_Position;
+    nointerpolation float4 color : COLOR;
+};
 
 [RootSignature("CBV(b0)")]
 Varyings main(uint id : SV_VertexID)

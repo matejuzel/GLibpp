@@ -9,24 +9,35 @@
 #include <iostream>
 #include <string>
 
-namespace GLibpp::Platform {
+namespace GLibpp::Platform
+{
 
     // Text vyjimky pro Windows (UTF-16). Texty enginu jsou UTF-8; neni-li text
     // platne UTF-8 (napr. std::system_error s hlaskou Windows v ANSI kodove
     // strance), prevede se z ANSI. nullptr = prazdny text.
     inline std::wstring errorTextToWide(const char* what)
     {
-        if (what == nullptr || what[0] == '\0') return {};
+        if (what == nullptr || what[0] == '\0')
+        {
+            return {};
+        }
 
-        auto widen = [what](UINT codePage, DWORD flags) {
+        auto widen = [what](UINT codePage, DWORD flags)
+        {
             const int length = MultiByteToWideChar(codePage, flags, what, -1, nullptr, 0);
             std::wstring wide(length > 0 ? static_cast<size_t>(length) : 1, L'\0');
-            if (length > 0) MultiByteToWideChar(codePage, flags, what, -1, wide.data(), length);
+            if (length > 0)
+            {
+                MultiByteToWideChar(codePage, flags, what, -1, wide.data(), length);
+            }
             wide.resize(std::wcslen(wide.c_str()));   // bez koncove nuly
             return wide;
         };
         std::wstring text = widen(CP_UTF8, MB_ERR_INVALID_CHARS);
-        if (text.empty()) text = widen(CP_ACP, 0);
+        if (text.empty())
+        {
+            text = widen(CP_ACP, 0);
+        }
         return text;
     }
 

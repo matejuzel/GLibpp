@@ -39,7 +39,8 @@ using GLibppTests::check;
 using GLibppTests::nearlyEqual;
 using GLibppTests::section;
 
-namespace {
+namespace
+{
 
     using Input::ControllerAxis;
     using Input::ControllerSample;
@@ -48,13 +49,23 @@ namespace {
     using Input::WheelButton;
     using Input::WheelProfile;
 
-    size_t axisIndex(ControllerAxis a) { return static_cast<size_t>(a); }
+    size_t axisIndex(ControllerAxis a)
+    {
+        return static_cast<size_t>(a);
+    }
 
     void setButton(ControllerSample& s, size_t index, bool down)
     {
         std::array<uint64_t, 2> bits = s.down;
         const uint64_t bit = uint64_t(1) << (index % 64);
-        if (down) bits[index / 64] |= bit; else bits[index / 64] &= ~bit;
+        if (down)
+        {
+            bits[index / 64] |= bit;
+        }
+        else
+        {
+            bits[index / 64] &= ~bit;
+        }
         s.setButtons(bits);
     }
 
@@ -237,7 +248,8 @@ namespace {
         section("volant: profily zarizeni (data)");
 
         std::set<uint32_t> ids;
-        for (const WheelProfile& p : Input::kWheelProfiles) {
+        for (const WheelProfile& p : Input::kWheelProfiles)
+        {
             const std::string name = p.name;
             ids.insert((uint32_t(p.id.vendor) << 16) | p.id.product);
 
@@ -296,7 +308,10 @@ namespace {
             // nezname zarizeni s pohnutymi osami a stisknutymi tlacitky
             Input::RacingWheel w;
             ControllerSample s = readableSample(1, DeviceId{ 0x1234, 0x5678 });
-            for (float& a : s.axes) a = -0.7f;
+            for (float& a : s.axes)
+            {
+                a = -0.7f;
+            }
             std::array<uint64_t, 2> all{ ~uint64_t(0), ~uint64_t(0) };
             s.setButtons(all);
             w.device().publish(s);
@@ -304,7 +319,8 @@ namespace {
             check(isNeutral(w), "volant: zarizeni bez profilu je neaktivni a nic nehlasi");
         }
 
-        for (const WheelProfile& p : Input::kWheelProfiles) {
+        for (const WheelProfile& p : Input::kWheelProfiles)
+        {
             const std::string name = std::string("volant (") + p.name + "): ";
 
             Input::RacingWheel w;
@@ -327,7 +343,8 @@ namespace {
             check(w.clutch() == 1.0f, name + "spojka seslapnuta = 1");
 
             // kulisa: kazdy slot
-            for (size_t slot = 0; slot < p.gearButtons.size(); ++slot) {
+            for (size_t slot = 0; slot < p.gearButtons.size(); ++slot)
+            {
                 ControllerSample g = s;
                 setButton(g, p.gearButtons[slot], true);
                 w.device().publish(g);
@@ -399,7 +416,8 @@ namespace {
     const DeviceId kPadId{ 0x045E, 0x028E };
     const DeviceId kOtherWheelId{ 0x046D, 0xC29B };
 
-    struct FakeBackend {
+    struct FakeBackend
+    {
         std::vector<Input::FoundController> attached;   // co je prave pripojeno
         std::vector<Input::FoundController> lastFound;
         std::set<uint32_t> unopenable;                 // ID, ktera nejde otevrit
@@ -411,40 +429,87 @@ namespace {
         bool lose = false;                             // dalsi read selze
         Input::ControllerReading next;
 
-        static uint32_t key(DeviceId id) { return (uint32_t(id.vendor) << 16) | id.product; }
+        static uint32_t key(DeviceId id)
+        {
+            return (uint32_t(id.vendor) << 16) | id.product;
+        }
 
-        std::vector<Input::FoundController> enumerate() { ++enumerateCalls; lastFound = attached; return lastFound; }
-        bool open(size_t i) {
-            if (i >= lastFound.size() || unopenable.count(key(lastFound[i].id))) return false;
+        std::vector<Input::FoundController> enumerate()
+        {
+            ++enumerateCalls;
+            lastFound = attached;
+            return lastFound;
+        }
+
+        bool open(size_t i)
+        {
+            if (i >= lastFound.size() || unopenable.count(key(lastFound[i].id)))
+            {
+                return false;
+            }
             ++openCount;
             ++opens;
-            if (openCount > maxOpenCount) maxOpenCount = openCount;
+            if (openCount > maxOpenCount)
+            {
+                maxOpenCount = openCount;
+            }
             openId = lastFound[i].id;
             return true;
         }
-        bool read(Input::ControllerReading& out) {
-            if (openCount == 0) return false;
-            if (lose) { lose = false; return false; }
+
+        bool read(Input::ControllerReading& out)
+        {
+            if (openCount == 0)
+            {
+                return false;
+            }
+            if (lose)
+            {
+                lose = false;
+                return false;
+            }
             bool attachedNow = false;                  // odpojene zarizeni cteni odmitne
-            for (const Input::FoundController& f : attached) attachedNow = attachedNow || f.id == openId;
-            if (!attachedNow) return false;
+            for (const Input::FoundController& f : attached)
+            {
+                attachedNow = attachedNow || f.id == openId;
+            }
+            if (!attachedNow)
+            {
+                return false;
+            }
             out = next;
             return true;
         }
-        void close() { if (openCount > 0) --openCount; openId = DeviceId{}; }
+
+        void close()
+        {
+            if (openCount > 0)
+            {
+                --openCount;
+            }
+            openId = DeviceId{};
+        }
     };
 
     static_assert(Input::ControllerBackend<FakeBackend>);
 
-    bool preferWheel(DeviceId id) { return id == kWheelId || id == kOtherWheelId; }
+    bool preferWheel(DeviceId id)
+    {
+        return id == kWheelId || id == kOtherWheelId;
+    }
 
-    struct SessionRig {
+    struct SessionRig
+    {
         FakeBackend backend;
         ControllerState out;
         Input::ControllerSession<FakeBackend> session{ backend, out, preferWheel, true };
 
         // co by videla logika
-        ControllerState& freeze() { out.update(); return out; }
+        ControllerState& freeze()
+        {
+            out.update();
+            return out;
+        }
     };
 
     Input::ControllerEvents events(bool signalled, bool focused, bool changed = false)
@@ -586,7 +651,8 @@ namespace {
             SessionRig r;
             bool allLater = true;
             double t = 0.0;
-            auto step = [&](double at, Input::ControllerEvents e) {
+            auto step = [&](double at, Input::ControllerEvents e)
+            {
                 t = at;
                 const double next = r.session.tick(t, e);
                 allLater = allLater && (next == Session::kNever || next > t);
@@ -703,12 +769,18 @@ namespace {
 
     // ---------------------------------------------------------------- 6) krok logiky
 
-    struct WheelState { bool active = false; float steering = 0.0f; };
+    struct WheelState
+    {
+        bool active = false;
+        float steering = 0.0f;
+    };
 
-    struct WheelGame {
+    struct WheelGame
+    {
         using State = WheelState;
         void setup(Host::SetupContext&, State&) {}
-        void update(State& s, Host::LogicStep& step) const {
+        void update(State& s, Host::LogicStep& step) const
+        {
             s.active = step.input.wheel.isActive();
             s.steering = step.input.wheel.steering();
         }
@@ -742,7 +814,8 @@ namespace {
 
 }
 
-namespace GLibppTests {
+namespace GLibppTests
+{
 
     void runWheelTests()
     {

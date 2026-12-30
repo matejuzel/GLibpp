@@ -13,7 +13,8 @@
 #include <memory>
 #include <string>
 
-namespace GLibpp::Render {
+namespace GLibpp::Render
+{
 
     // Pixely textury v pameti, ze ktere je karta zkopiruje do urovne 0. Texel
     // 0xAARRGGBB lezi v pameti jako B, G, R, A. Konstruktor hazi, kdyz pamet dojde.
@@ -31,8 +32,10 @@ namespace GLibpp::Render {
             const D3D12_RANGE nothing{ 0, 0 };
             verifyD3D12(upload->Map(0, &nothing, &mapped), what);
             for (uint32_t y = 0; y < data.height; ++y)
+            {
                 std::memcpy(static_cast<uint8_t*>(mapped) + size_t(y) * layout.Footprint.RowPitch,
                             data.pixels.data() + size_t(y) * data.width, size_t(data.width) * sizeof(uint32_t));
+            }
             upload->Unmap(0, nullptr);
         }
 
@@ -65,11 +68,19 @@ namespace GLibpp::Render {
         ResourceViewsD3D12::Slot view;
 
         // co je potreba jen do dokonceni nahrani
-        struct Leftovers { StagedPixelsD3D12 pixels; MipmapsD3D12::Slots slots; };
+        struct Leftovers
+        {
+            StagedPixelsD3D12 pixels;
+            MipmapsD3D12::Slots slots;
+        };
 
     public:
 
-        uint32_t slot() const noexcept { return view.index; }   // misto v tabulce textur
+        // misto v tabulce textur
+        uint32_t slot() const noexcept
+        {
+            return view.index;
+        }
 
         TextureD3D12(ID3D12Device& device, CommandQueueD3D12& commands, ResourceViewsD3D12& views, const MipmapsD3D12& mipmaps, const Assets::TextureData& data)
             : view(views)
@@ -77,7 +88,10 @@ namespace GLibpp::Render {
             const std::string what = textureUploadText(data);
             const uint32_t largest = std::max(data.width, data.height);
             // odmitla by ji i karta, ladici vrstva by to ale brala jako chybu programu
-            if (largest > D3D12_REQ_TEXTURE2D_U_OR_V_DIMENSION) verifyD3D12(E_INVALIDARG, what);
+            if (largest > D3D12_REQ_TEXTURE2D_U_OR_V_DIMENSION)
+            {
+                verifyD3D12(E_INVALIDARG, what);
+            }
             const uint32_t levels = ripLevelCount(largest);
 
             // Do BGRA8 compute shader zapisovat nemusi umet, proto RGBA8 a
@@ -90,7 +104,10 @@ namespace GLibpp::Render {
             desc.MipLevels = UINT16(levels);
             desc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
             desc.SampleDesc.Count = 1;
-            if (levels > 1) desc.Flags = D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
+            if (levels > 1)
+            {
+                desc.Flags = D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
+            }
             const D3D12_HEAP_PROPERTIES heap{ .Type = D3D12_HEAP_TYPE_DEFAULT };
             verifyD3D12(device.CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc, D3D12_RESOURCE_STATE_COPY_DEST, nullptr, IID_PPV_ARGS(&texture)), what);
 
@@ -104,7 +121,10 @@ namespace GLibpp::Render {
             // vsechno, co muze selhat, jeste pred zapisem: zapsana kopie by texturu prezila
             const auto leftovers = std::make_shared<Leftovers>(StagedPixelsD3D12(device, desc, data, what), MipmapsD3D12::reserve(views, levels));
             ID3D12GraphicsCommandList* const list = commands.list();
-            if (!list) verifyD3D12(E_FAIL, what);
+            if (!list)
+            {
+                verifyD3D12(E_FAIL, what);
+            }
             leftovers->pixels.record(*list, *texture.Get());
             mipmaps.record(*list, *texture.Get(), views, leftovers->slots, data.width, data.height, levels);
             commands.keep(leftovers);

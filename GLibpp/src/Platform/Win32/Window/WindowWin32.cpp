@@ -12,7 +12,8 @@
 #include "Log.h"
 #include "KeymapWin32.h"
 
-namespace GLibpp::Platform {
+namespace GLibpp::Platform
+{
 
 void WindowWin32::setKeyCallback(std::function<void(Input::KeyMap, bool)> cb) noexcept
 {
@@ -55,10 +56,18 @@ void WindowWin32::setMouseMoveCallback(std::function<void(int, int)> cb) noexcep
 }
 
 
-namespace {
+namespace
+{
     // poloha kurzoru ze zpravy mysi; se znamenkem - pri zachycene mysi muze byt mimo okno
-    int mouseX(LPARAM lParam) { return static_cast<int>(static_cast<short>(LOWORD(lParam))); }
-    int mouseY(LPARAM lParam) { return static_cast<int>(static_cast<short>(HIWORD(lParam))); }
+    int mouseX(LPARAM lParam)
+    {
+        return static_cast<int>(static_cast<short>(LOWORD(lParam)));
+    }
+
+    int mouseY(LPARAM lParam)
+    {
+        return static_cast<int>(static_cast<short>(HIWORD(lParam)));
+    }
 
     // selhani Windows pri vytvareni okna: chyba prostredi pri startu, takze
     // vyjimka, ktera rekne, ktere volani selhalo (CLAUDE.md, Errors and reporting)
@@ -94,14 +103,20 @@ void WindowWin32::enableMouseLook()
     rid.usUsage = 0x02; // Mouse
     rid.dwFlags = 0;
     rid.hwndTarget = hwnd;
-    if (!RegisterRawInputDevices(&rid, 1, sizeof(rid))) throwWindowFailure("RegisterRawInputDevices (mys)");
+    if (!RegisterRawInputDevices(&rid, 1, sizeof(rid)))
+    {
+        throwWindowFailure("RegisterRawInputDevices (mys)");
+    }
     mouseLook.enable();
 }
 
 void WindowWin32::clipCursorToClient() const noexcept
 {
     RECT r{};
-    if (!GetClientRect(hwnd, &r)) return;
+    if (!GetClientRect(hwnd, &r))
+    {
+        return;
+    }
     POINT tl{ r.left, r.top };
     POINT br{ r.right, r.bottom };
     ClientToScreen(hwnd, &tl);
@@ -116,7 +131,10 @@ void WindowWin32::captureCursor() noexcept
     clipCursorToClient();
     // ShowCursor je citac: jedno snizeni tady, jedno zvyseni ve freeCursor
     ShowCursor(FALSE);
-    if (onMouseLockChanged) onMouseLockChanged(true);
+    if (onMouseLockChanged)
+    {
+        onMouseLockChanged(true);
+    }
 }
 
 // kurzor prave pustil MouseLook: vratit ho systemu a ohlasit
@@ -124,7 +142,10 @@ void WindowWin32::freeCursor() noexcept
 {
     ClipCursor(nullptr);
     ShowCursor(TRUE);
-    if (onMouseLockChanged) onMouseLockChanged(false);
+    if (onMouseLockChanged)
+    {
+        onMouseLockChanged(false);
+    }
 }
 
 void WindowWin32::handleMouseButton(Input::MouseButton button, bool pressed, LPARAM lParam)
@@ -133,15 +154,24 @@ void WindowWin32::handleMouseButton(Input::MouseButton button, bool pressed, LPA
     if (pressed)
     {
         // prvni drzene tlacitko: zachytit mys, at tazeni pokracuje i mimo okno
-        if (mouseButtonsDown == 0) SetCapture(hwnd);
+        if (mouseButtonsDown == 0)
+        {
+            SetCapture(hwnd);
+        }
         mouseButtonsDown |= bit;
     }
     else
     {
         mouseButtonsDown &= ~bit;
-        if (mouseButtonsDown == 0 && GetCapture() == hwnd) ReleaseCapture();
+        if (mouseButtonsDown == 0 && GetCapture() == hwnd)
+        {
+            ReleaseCapture();
+        }
     }
-    if (onMouseButton) onMouseButton(button, pressed, mouseX(lParam), mouseY(lParam));
+    if (onMouseButton)
+    {
+        onMouseButton(button, pressed, mouseX(lParam), mouseY(lParam));
+    }
 }
 
 void WindowWin32::pollEvents() const noexcept
@@ -171,7 +201,9 @@ LRESULT WindowWin32::handleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         RAWINPUT raw{};
         UINT size = sizeof(raw);
         if (GetRawInputData((HRAWINPUT)lParam, RID_INPUT, &raw, &size, sizeof(RAWINPUTHEADER)) == (UINT)-1)
+        {
             break;
+        }
 
         if (raw.header.dwType == RIM_TYPEKEYBOARD)
         {
@@ -185,10 +217,16 @@ LRESULT WindowWin32::handleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
             if (key == Input::KeyMap::KEY_ESC)
             {
                 const MouseLook::Escape escape = mouseLook.escape(!isUp);
-                if (escape.unlock) freeCursor();
+                if (escape.unlock)
+                {
+                    freeCursor();
+                }
                 swallow = escape.swallow;
             }
-            if (!swallow && onKeyEvent) onKeyEvent(key, !isUp);
+            if (!swallow && onKeyEvent)
+            {
+                onKeyEvent(key, !isUp);
+            }
         }
         else if (raw.header.dwType == RIM_TYPEMOUSE)
         {
@@ -197,7 +235,10 @@ LRESULT WindowWin32::handleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
             const RAWMOUSE& m = raw.data.mouse;
             if (mouseLook.isLocked() && (m.usFlags & MOUSE_MOVE_ABSOLUTE) == 0 && (m.lLastX != 0 || m.lLastY != 0))
             {
-                if (onMouseMotion) onMouseMotion(static_cast<int>(m.lLastX), static_cast<int>(m.lLastY));
+                if (onMouseMotion)
+                {
+                    onMouseMotion(static_cast<int>(m.lLastX), static_cast<int>(m.lLastY));
+                }
             }
         }
         // WM_INPUT musi po zpracovani dojit do DefWindowProc, aby si system
@@ -209,17 +250,24 @@ LRESULT WindowWin32::handleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
     case WM_MOUSEWHEEL:
         // Windows posila kolecko i neaktivnimu oknu pod kurzorem - hra ho ma
         // dostat jen v popredi, jako klavesy
-        if (onMouseWheel && GetForegroundWindow() == hwnd) onMouseWheel(static_cast<int>(GET_WHEEL_DELTA_WPARAM(wParam)));
+        if (onMouseWheel && GetForegroundWindow() == hwnd)
+        {
+            onMouseWheel(static_cast<int>(GET_WHEEL_DELTA_WPARAM(wParam)));
+        }
         return 0;
 
     case WM_MOVE:
-        if (mouseLook.isLocked() && !IsIconic(hwnd)) clipCursorToClient();
+        if (mouseLook.isLocked() && !IsIconic(hwnd))
+        {
+            clipCursorToClient();
+        }
         break;
 
     case WM_CUSTOM_SET_TITLE:
     {
         // nejnovejsi text z postTitle (vic zprav za sebou nastavi tentyz text)
-        if (titleBuffer.update_reader()) {
+        if (titleBuffer.update_reader())
+        {
             const std::wstring w = toWideString(titleBuffer.get_read_buffer().utf8);
             SetWindowTextW(hwnd, w.c_str());
         }
@@ -235,14 +283,27 @@ LRESULT WindowWin32::handleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         }
         handleMouseButton(Input::MouseButton::Left, true, lParam);
         return 0;
-    case WM_LBUTTONUP:   handleMouseButton(Input::MouseButton::Left, false, lParam); return 0;
-    case WM_RBUTTONDOWN: handleMouseButton(Input::MouseButton::Right, true, lParam); return 0;
-    case WM_RBUTTONUP:   handleMouseButton(Input::MouseButton::Right, false, lParam); return 0;
-    case WM_MBUTTONDOWN: handleMouseButton(Input::MouseButton::Middle, true, lParam); return 0;
-    case WM_MBUTTONUP:   handleMouseButton(Input::MouseButton::Middle, false, lParam); return 0;
+    case WM_LBUTTONUP:
+        handleMouseButton(Input::MouseButton::Left, false, lParam);
+        return 0;
+    case WM_RBUTTONDOWN:
+        handleMouseButton(Input::MouseButton::Right, true, lParam);
+        return 0;
+    case WM_RBUTTONUP:
+        handleMouseButton(Input::MouseButton::Right, false, lParam);
+        return 0;
+    case WM_MBUTTONDOWN:
+        handleMouseButton(Input::MouseButton::Middle, true, lParam);
+        return 0;
+    case WM_MBUTTONUP:
+        handleMouseButton(Input::MouseButton::Middle, false, lParam);
+        return 0;
 
     case WM_MOUSEMOVE:
-        if (onMouseMove) onMouseMove(mouseX(lParam), mouseY(lParam));
+        if (onMouseMove)
+        {
+            onMouseMove(mouseX(lParam), mouseY(lParam));
+        }
         return 0;
 
     case WM_CAPTURECHANGED:
@@ -260,7 +321,10 @@ LRESULT WindowWin32::handleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
                 ScreenToClient(hwnd, &cursor);
                 for (unsigned i = 0; i < static_cast<unsigned>(Input::MouseButton::Count); ++i)
                 {
-                    if (held & (1u << i)) onMouseButton(static_cast<Input::MouseButton>(i), false, cursor.x, cursor.y);
+                    if (held & (1u << i))
+                    {
+                        onMouseButton(static_cast<Input::MouseButton>(i), false, cursor.x, cursor.y);
+                    }
                 }
             }
         }
@@ -274,18 +338,33 @@ LRESULT WindowWin32::handleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         if (mouseButtonsDown != 0)
         {
             mouseButtonsDown = 0;
-            if (GetCapture() == hwnd) ReleaseCapture();
+            if (GetCapture() == hwnd)
+            {
+                ReleaseCapture();
+            }
         }
         // zamceny kurzor se v jinem okne nesmi zamykat dal; pusteni ESC, ktery
         // zamek pustil, uz okno nedostane - jinak by polklo pristi ESC
-        if (mouseLook.loseFocus()) freeCursor();
-        if (onFocusLost) onFocusLost();
+        if (mouseLook.loseFocus())
+        {
+            freeCursor();
+        }
+        if (onFocusLost)
+        {
+            onFocusLost();
+        }
         break; // dal do DefWindowProc
 
     case WM_SETFOCUS:
         // sevreni kurzoru mohl mezitim zrusit system (Ctrl+Alt+Del, UAC)
-        if (mouseLook.isLocked()) clipCursorToClient();
-        if (onFocusGained) onFocusGained();
+        if (mouseLook.isLocked())
+        {
+            clipCursorToClient();
+        }
+        if (onFocusGained)
+        {
+            onFocusGained();
+        }
         break; // dal do DefWindowProc
 
     case WM_DEVICECHANGE:
@@ -293,8 +372,12 @@ LRESULT WindowWin32::handleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         // ten, koho to zajima (vlakno ovladace hleda znovu)
         // ostatni druhy zpravy (dotazy na odebrani apod.) jdou dal do
         // DefWindowProc
-        if (wParam == DBT_DEVNODES_CHANGED) {
-            if (onDevicesChanged) onDevicesChanged();
+        if (wParam == DBT_DEVNODES_CHANGED)
+        {
+            if (onDevicesChanged)
+            {
+                onDevicesChanged();
+            }
             return TRUE;
         }
         break;
@@ -304,9 +387,15 @@ LRESULT WindowWin32::handleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         // minimalizovane okno nema kam kurzor sevrit
         if (wParam == SIZE_MINIMIZED)
         {
-            if (mouseLook.release()) freeCursor();
+            if (mouseLook.release())
+            {
+                freeCursor();
+            }
         }
-        else if (mouseLook.isLocked()) clipCursorToClient();
+        else if (mouseLook.isLocked())
+        {
+            clipCursorToClient();
+        }
         if (onResize)
         {
             uint32_t w = LOWORD(lParam);
@@ -322,7 +411,8 @@ LRESULT WindowWin32::handleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         // samo NERUSI: jine vlakno do nej muze jeste kreslit, takze ho zrusi
         // az destruktor - po tom, co dobehnou vsichni, kdo ho pouzivaji.
         // Bez odberatele se zrusi hned jako bezne okno.
-        if (onClose) {
+        if (onClose)
+        {
             onClose();
             return 0;
         }
@@ -343,19 +433,26 @@ LRESULT WindowWin32::handleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         // WM_QUIT jen kdyz okno zavrel uzivatel; okno zrusene programem
         // (destruktor) nenechava ve fronte vlakna zadost o ukonceni, ktera by
         // napr. hned zavrela MessageBox s chybou
-        if (quitOnDestroy) PostQuitMessage(0);
+        if (quitOnDestroy)
+        {
+            PostQuitMessage(0);
+        }
         return 0;
     }
 
     return DefWindowProc(hwnd, msg, wParam, lParam);
 }
 
-bool WindowWin32::RegisterWindowClass(HINSTANCE hInstance) {
+bool WindowWin32::RegisterWindowClass(HINSTANCE hInstance)
+{
 
     // staticky atribut deklarovany v teto staticke metode se provede pouze pri prvnim volani metody (function-local static v C++)
     // zaroven v C++11+ by to melo byt thread safe - takze neni potreba resit atomic
-    static bool registered = false; 
-    if (registered) return true;
+    static bool registered = false;
+    if (registered)
+    {
+        return true;
+    }
 
     WNDCLASS wc = {};
     wc.lpfnWndProc = WindowProc;
@@ -367,7 +464,10 @@ bool WindowWin32::RegisterWindowClass(HINSTANCE hInstance) {
     wc.style = CS_HREDRAW | CS_VREDRAW | CS_OWNDC; // okno bude mit svuj vlastni Device Context
 
     ATOM cls = RegisterClass(&wc);
-    if (cls == 0) return false;
+    if (cls == 0)
+    {
+        return false;
+    }
 
     registered = true;
 
@@ -377,7 +477,10 @@ bool WindowWin32::RegisterWindowClass(HINSTANCE hInstance) {
 
 void WindowWin32::postTitle(const char* utf8)
 {
-    if (!hwnd || !utf8) return;
+    if (!hwnd || !utf8)
+    {
+        return;
+    }
     TitleText& slot = titleBuffer.get_write_buffer();
     strncpy_s(slot.utf8, sizeof(slot.utf8), utf8, _TRUNCATE);
     titleBuffer.publish();
@@ -386,10 +489,16 @@ void WindowWin32::postTitle(const char* utf8)
 
 std::wstring WindowWin32::toWideString(const std::string& str)
 {
-    if (str.empty()) return std::wstring();
+    if (str.empty())
+    {
+        return std::wstring();
+    }
 
     const int sizeNeeded = MultiByteToWideChar(CP_UTF8, 0, str.c_str(), -1, nullptr, 0);
-    if (sizeNeeded <= 0) return std::wstring();
+    if (sizeNeeded <= 0)
+    {
+        return std::wstring();
+    }
 
     std::wstring wide(sizeNeeded, 0);
     MultiByteToWideChar(CP_UTF8, 0, str.c_str(), -1, wide.data(), sizeNeeded);
@@ -397,8 +506,12 @@ std::wstring WindowWin32::toWideString(const std::string& str)
     return wide;
 }
 
-void WindowWin32::setTitle(const std::string& title) {
-    if (!hwnd) return;
+void WindowWin32::setTitle(const std::string& title)
+{
+    if (!hwnd)
+    {
+        return;
+    }
 
     SetWindowTextW(hwnd, toWideString(title).c_str());
 }
@@ -408,7 +521,10 @@ void WindowWin32::build(std::wstring preferedMonitor)
 {
     HINSTANCE hInstance = GetModuleHandle(nullptr);
 
-    if (!RegisterWindowClass(hInstance)) throwWindowFailure("RegisterClass");
+    if (!RegisterWindowClass(hInstance))
+    {
+        throwWindowFailure("RegisterClass");
+    }
 
     // timto zjsitime jak velke se ma okno vytvorit (klientska oblast + vse ostatni jako okraje, ramecek, lista, ...)
     RECT rect = { 0, 0, width, height };
@@ -416,19 +532,22 @@ void WindowWin32::build(std::wstring preferedMonitor)
     int winWidth = rect.right - rect.left;
     int winHeight = rect.bottom - rect.top;
 
-	auto xPos = CW_USEDEFAULT;
-	auto yPos = CW_USEDEFAULT;
+    auto xPos = CW_USEDEFAULT;
+    auto yPos = CW_USEDEFAULT;
 
-    if (true) {
+    if (true)
+    {
         auto monitors = getMonitorInfoList();
         Core::Log::debug("okno: obrazovek %zu", monitors.size());
-        for (auto& monitor : monitors) {
+        for (auto& monitor : monitors)
+        {
 
-            if (monitor.name == preferedMonitor) {
+            if (monitor.name == preferedMonitor)
+            {
                 Core::Log::debug("okno: pozadovana obrazovka %ls nalezena", monitor.name.c_str());
                 xPos = monitor.x;
                 yPos = monitor.y;
-			}
+            }
         }
     }
 
@@ -447,7 +566,8 @@ void WindowWin32::build(std::wstring preferedMonitor)
         hInstance,
         this
     );
-    if (created == nullptr) {
+    if (created == nullptr)
+    {
         hwnd = nullptr;
         throwWindowFailure("CreateWindowEx");
     }
@@ -457,28 +577,37 @@ void WindowWin32::build(std::wstring preferedMonitor)
     // pri selhani okno ani neproblikl. Okno, ktere uz vzniklo, zrusi destruktor.
     SetLastError(0);   // GetDC kod chyby nenastavuje - at hlaseni nenese cizi
     hdc = GetDC(hwnd);
-    if (hdc == nullptr) throwWindowFailure("GetDC");
+    if (hdc == nullptr)
+    {
+        throwWindowFailure("GetDC");
+    }
 
     this->registerRawInputDevices();
 
     auto winShowMode = SW_SHOWNORMAL;
-    if (maximized) winShowMode = SW_MAXIMIZE;
+    if (maximized)
+    {
+        winShowMode = SW_MAXIMIZE;
+    }
 
     ShowWindow(this->hwnd, winShowMode);
     UpdateWindow(this->hwnd);
 }
 
-HWND WindowWin32::getHwnd() const noexcept {
+HWND WindowWin32::getHwnd() const noexcept
+{
     return this->hwnd;
 }
 
-uint32_t WindowWin32::getClientWidth() const noexcept {
+uint32_t WindowWin32::getClientWidth() const noexcept
+{
     RECT r{};
     GetClientRect(hwnd, &r);
     return static_cast<uint32_t>(r.right - r.left);
 }
 
-uint32_t WindowWin32::getClientHeight() const noexcept {
+uint32_t WindowWin32::getClientHeight() const noexcept
+{
     RECT r{};
     GetClientRect(hwnd, &r);
     return static_cast<uint32_t>(r.bottom - r.top);
@@ -511,10 +640,13 @@ void WindowWin32::registerRawInputDevices()
 
     // Bez registrace by okno nedostalo zadnou klavesu (stare WM_KEYDOWN se
     // nezpracovavaji), ani ESC - hru by slo zavrit jen krizkem.
-    if (!RegisterRawInputDevices(&rid, 1, sizeof(rid))) throwWindowFailure("RegisterRawInputDevices");
+    if (!RegisterRawInputDevices(&rid, 1, sizeof(rid)))
+    {
+        throwWindowFailure("RegisterRawInputDevices");
+    }
 }
 
-void WindowWin32::removeOverlapProperty() 
+void WindowWin32::removeOverlapProperty()
 {
     // odebere oknu ramecek
     LONG style = GetWindowLong(hwnd, GWL_STYLE);
@@ -522,7 +654,7 @@ void WindowWin32::removeOverlapProperty()
     SetWindowLong(hwnd, GWL_STYLE, style);
 }
 
-void WindowWin32::resizeWindowToFillScreen() 
+void WindowWin32::resizeWindowToFillScreen()
 {
     HMONITOR monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
     MONITORINFO mi = {};

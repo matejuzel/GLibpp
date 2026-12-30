@@ -5,7 +5,8 @@
 
 #include <cstdint>
 
-namespace GLibpp::Assets {
+namespace GLibpp::Assets
+{
 
     // Procedurální generátor textur - protějšek Geometry::MeshFactory.
     // Slouzi jako zaskok, nez je k dispozici skutecny asset: App nacita
@@ -15,7 +16,8 @@ namespace GLibpp::Assets {
     // teren mapuje UV pres 1 a samplery delaji repeat - neperiodicky sum by
     // delal viditelne svy na kazdem opakovani.
 
-    namespace detail {
+    namespace detail
+    {
 
         // frakralni sum; perioda se s kazdou oktavou zdvojnasobi spolu
         // s frekvenci, takze dlazdicovatelnost zustava zachovana
@@ -23,7 +25,8 @@ namespace GLibpp::Assets {
         {
             float sum = 0.0f, amp = 1.0f, norm = 0.0f;
             uint32_t period = basePeriod;
-            for (int o = 0; o < octaves; ++o) {
+            for (int o = 0; o < octaves; ++o)
+            {
                 sum += Math::valueNoise(u * float(period), v * float(period),
                                         seed + uint32_t(o) * 101u, period) * amp;
                 norm += amp;
@@ -47,15 +50,20 @@ namespace GLibpp::Assets {
     inline TextureData GenerateTerrainTexture(uint32_t width, uint32_t height, uint32_t seed)
     {
         TextureData tex;
-        if (width == 0 || height == 0) return tex;
+        if (width == 0 || height == 0)
+        {
+            return tex;
+        }
 
         tex.width = width;
         tex.height = height;
         tex.dynamic = false;
         tex.pixels.resize(size_t(width) * height);
 
-        for (uint32_t y = 0; y < height; ++y) {
-            for (uint32_t x = 0; x < width; ++x) {
+        for (uint32_t y = 0; y < height; ++y)
+        {
+            for (uint32_t x = 0; x < width; ++x)
+            {
 
                 const float u = float(x) / float(width);
                 const float v = float(y) / float(height);
@@ -67,17 +75,26 @@ namespace GLibpp::Assets {
 
                 // barevna rampa: tmava hlina -> trava -> vysusena zem -> skala
                 float r, g, b;
-                if (region < 0.42f) {
+                if (region < 0.42f)
+                {
                     const float t = region / 0.42f;
-                    r = 0.24f + t * 0.10f; g = 0.19f + t * 0.16f; b = 0.13f + t * 0.05f;
+                    r = 0.24f + t * 0.10f;
+                    g = 0.19f + t * 0.16f;
+                    b = 0.13f + t * 0.05f;
                 }
-                else if (region < 0.62f) {
+                else if (region < 0.62f)
+                {
                     const float t = (region - 0.42f) / 0.20f;
-                    r = 0.34f - t * 0.06f; g = 0.35f + t * 0.09f; b = 0.18f - t * 0.02f;
+                    r = 0.34f - t * 0.06f;
+                    g = 0.35f + t * 0.09f;
+                    b = 0.18f - t * 0.02f;
                 }
-                else {
+                else
+                {
                     const float t = (region - 0.62f) / 0.38f;
-                    r = 0.28f + t * 0.30f; g = 0.44f + t * 0.16f; b = 0.16f + t * 0.34f;
+                    r = 0.28f + t * 0.30f;
+                    g = 0.44f + t * 0.16f;
+                    b = 0.16f + t * 0.34f;
                 }
 
                 // detail moduluje jas (+-18 %) - drzi strukturu pri pohledu zblizka

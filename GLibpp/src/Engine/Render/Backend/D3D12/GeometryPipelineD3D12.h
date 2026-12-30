@@ -30,7 +30,8 @@
 #include <utility>
 #include <vector>
 
-namespace GLibpp::Render {
+namespace GLibpp::Render
+{
 
     // Kresleni backendu Direct3D 12: prelozene shadery se stavem karty (pipeline
     // state) a zapis kresleni do seznamu prikazu. Handly nezna - dostane hotove
@@ -54,7 +55,8 @@ namespace GLibpp::Render {
 
         // Stav karty je soucasti pipeline, takze ma kazdy zpusob kresleni svou,
         // zvlast pro kazdy pocet vzorku na pixel.
-        struct MeshPipelines {
+        struct MeshPipelines
+        {
             const Assets::VertexProgram* shader = nullptr;
             uint32_t samples = 1;
             ComPtr<ID3D12PipelineState> filled, filledNoDepth, blended, blendedNoDepth, wired;
@@ -63,7 +65,13 @@ namespace GLibpp::Render {
 
         ComPtr<ID3D12RootSignature> meshRoot, axisRoot, fullscreenRoot;   // co shadery ctou a odkud
         std::vector<MeshPipelines> meshPipelines;         // jedna na vertex shader a pocet vzorku; je jich par, hleda se prochazenim
-        struct AxisPipeline { uint32_t samples; ComPtr<ID3D12PipelineState> state; };
+
+        struct AxisPipeline
+        {
+            uint32_t samples;
+            ComPtr<ID3D12PipelineState> state;
+        };
+
         std::vector<AxisPipeline> axisPipelines;          // jedna na pripraveny pocet vzorku
         ComPtr<ID3D12PipelineState> depthGrayPipeline, depthGraySamplesPipeline;   // zdroj s jednim a s vic vzorky
         bool missingShaderReported = false;   // hlasi se jednou
@@ -93,18 +101,38 @@ namespace GLibpp::Render {
         // ovladac neprijme, vyhodi vyjimku. Znovu pro tentyz nic nedela.
         void prepare(const Assets::VertexProgram& shader)
         {
-            if (!shader.hlsl) throw std::runtime_error(std::string("Direct3D 12: vertex shader '") + shader.name + "' nema verzi v HLSL");
+            if (!shader.hlsl)
+            {
+                throw std::runtime_error(std::string("Direct3D 12: vertex shader '") + shader.name + "' nema verzi v HLSL");
+            }
             for (const AxisPipeline& prepared : axisPipelines)
-                if (!find(shader, prepared.samples)) meshPipelines.push_back(meshPipelinesFor(shader, prepared.samples));
+            {
+                if (!find(shader, prepared.samples))
+                {
+                    meshPipelines.push_back(meshPipelinesFor(shader, prepared.samples));
+                }
+            }
         }
 
         // Pripravi kresleni do targetu s timto poctem vzorku na pixel, i pro
         // vsechny dosud ohlasene shadery; selhani a opakovani jako prepare.
         void prepareSamples(uint32_t samples)
         {
-            for (const AxisPipeline& prepared : axisPipelines) if (prepared.samples == samples) return;
+            for (const AxisPipeline& prepared : axisPipelines)
+            {
+                if (prepared.samples == samples)
+                {
+                    return;
+                }
+            }
             std::vector<MeshPipelines> fresh;
-            for (const MeshPipelines& p : meshPipelines) if (p.samples == 1) fresh.push_back(meshPipelinesFor(*p.shader, samples));
+            for (const MeshPipelines& p : meshPipelines)
+            {
+                if (p.samples == 1)
+                {
+                    fresh.push_back(meshPipelinesFor(*p.shader, samples));
+                }
+            }
             meshPipelines.reserve(meshPipelines.size() + fresh.size());   // dal uz se povede vsechno, nebo nic
             axisPipelines.push_back({ samples, pipeline("osy", *axisRoot.Get(), Assets::Hlsl::Axis_vs_hlsl, Assets::Hlsl::Axis_ps_hlsl,
                                                         { .lines = true, .samples = samples }) });
@@ -118,7 +146,8 @@ namespace GLibpp::Render {
             MeshPipelines fresh;
             fresh.shader = &shader;
             fresh.samples = samples;
-            const auto make = [&](Mode mode) {
+            const auto make = [&](Mode mode)
+            {
                 mode.samples = samples;
                 return pipeline(shader.name, *meshRoot.Get(), shader.hlsl->draw, Assets::Hlsl::Mesh_ps_hlsl, mode);
             };
@@ -127,7 +156,8 @@ namespace GLibpp::Render {
             fresh.blended = make({ .depth = true, .blend = true });
             fresh.blendedNoDepth = make({ .blend = true });
             fresh.wired = make({ .wired = true });
-            if (samples == 1) {
+            if (samples == 1)
+            {
                 fresh.shadow = make({ .depth = true, .color = false });
                 fresh.shadowTested = make({ .depth = true, .color = false, .alphaTest = true });
             }
@@ -151,20 +181,32 @@ namespace GLibpp::Render {
             assert(!depth || !color || (depth->descriptor.width == color->descriptor.width && depth->descriptor.height == color->descriptor.height));
             const RenderTargetDescriptor& area = (color ? color : depth)->descriptor;
             const MeshPipelines* const pipelines = find(*drawingState.vertexShader, area.samples);
-            if (mesh.indexCount == 0) return;
-            if (!pipelines) [[unlikely]] {
+            if (mesh.indexCount == 0)
+            {
+                return;
+            }
+            if (!pipelines) [[unlikely]]
+            {
                 if (!missingShaderReported)
+                {
                     Core::Log::error("Direct3D 12: vertex shader '%s' nebyl ohlasen pri startu - nekresli se", drawingState.vertexShader->name);
+                }
                 missingShaderReported = true;
                 GLIBPP_CONTRACT_ASSERT(false, "kresleni s neohlasenym vertex shaderem");
                 return;
             }
-            if (wired && color) depth = nullptr;
+            if (wired && color)
+            {
+                depth = nullptr;
+            }
 
             const MeshConstants constants = meshConstants(drawingState, area.width, area.height,
                                                           mesh.normals != 0, mesh.colors != 0, texture != ResourceViewsD3D12::kNone, wired, area.samples);
             const D3D12_GPU_VIRTUAL_ADDRESS constantsAt = upload(&constants, sizeof(constants));
-            if (!constantsAt) return;
+            if (!constantsAt)
+            {
+                return;
+            }
 
             ID3D12PipelineState& state = *(!color ? (drawingState.alphaTest && texture != ResourceViewsD3D12::kNone ? pipelines->shadowTested : pipelines->shadow)
                 : wired ? pipelines->wired
@@ -194,7 +236,10 @@ namespace GLibpp::Render {
             {
                 const uint32_t part = std::min(count - first, kInstancesPerDraw);
                 const UploadMemoryD3D12::Piece piece = allocate(part * sizeof(InstanceData));
-                if (!piece.data) return;
+                if (!piece.data)
+                {
+                    return;
+                }
                 InstanceData* const instances = static_cast<InstanceData*>(piece.data);
                 for (uint32_t i = 0; i < part; ++i)
                 {
@@ -203,7 +248,8 @@ namespace GLibpp::Render {
                     writeInstance(instance, drawingState, items[first + i]);
                     std::memcpy(instances + i, &instance, sizeof(instance));
                 }
-                if (counter) [[unlikely]] {
+                if (counter) [[unlikely]]
+                {
                     counter->count(list, *drawingState.vertexShader, mesh, constantsAt, piece.address, part);
                     list.SetPipelineState(&state);
                 }
@@ -217,10 +263,16 @@ namespace GLibpp::Render {
         {
             const AxisConstants axis = axisConstants(drawingState, color.descriptor.width, color.descriptor.height, transform);
             const D3D12_GPU_VIRTUAL_ADDRESS constantsAt = upload(axis.u, sizeof(axis.u));
-            if (!constantsAt) return;
+            if (!constantsAt)
+            {
+                return;
+            }
             const auto prepared = std::find_if(axisPipelines.begin(), axisPipelines.end(),
                 [&](const AxisPipeline& p) { return p.samples == color.descriptor.samples; });
-            if (prepared == axisPipelines.end()) return;   // kazdy target prosel prepareSamples
+            if (prepared == axisPipelines.end())
+            {
+                return;   // kazdy target prosel prepareSamples
+            }
             begin(list, *axisRoot.Get(), *prepared->state.Get(), &color, nullptr);
             const D3D12_RECT area{ axis.left, axis.top, axis.right, axis.bottom };
             list.RSSetScissorRects(1, &area);
@@ -234,7 +286,10 @@ namespace GLibpp::Render {
         // depth musi byt ve stavu PIXEL_SHADER_RESOURCE.
         void drawDepthGray(ID3D12GraphicsCommandList& list, const RenderTargetD3D12& depth, const RenderTargetD3D12& color) noexcept
         {
-            if (color.isMultisampled()) return;
+            if (color.isMultisampled())
+            {
+                return;
+            }
             begin(list, *fullscreenRoot.Get(), *(depth.isMultisampled() ? depthGraySamplesPipeline : depthGrayPipeline).Get(), &color, nullptr);
             const D3D12_RECT all{ 0, 0, LONG(color.descriptor.width), LONG(color.descriptor.height) };
             list.RSSetScissorRects(1, &all);
@@ -249,7 +304,13 @@ namespace GLibpp::Render {
 
         const MeshPipelines* find(const Assets::VertexProgram& shader, uint32_t samples) const noexcept
         {
-            for (const MeshPipelines& p : meshPipelines) if (p.shader == &shader && p.samples == samples) return &p;
+            for (const MeshPipelines& p : meshPipelines)
+            {
+                if (p.shader == &shader && p.samples == samples)
+                {
+                    return &p;
+                }
+            }
             return nullptr;
         }
 
@@ -269,7 +330,9 @@ namespace GLibpp::Render {
         {
             const UploadMemoryD3D12::Piece piece = memory.allocate(bytes);
             if (!piece.data && !std::exchange(noMemoryReported, true)) [[unlikely]]
+            {
                 Core::Log::error("Direct3D 12: nestaci pamet pro data kresleni - neco se nenakresli (dalsi se nehlasi)");
+            }
             return piece;
         }
 
@@ -277,7 +340,10 @@ namespace GLibpp::Render {
         D3D12_GPU_VIRTUAL_ADDRESS upload(const void* data, size_t bytes) noexcept
         {
             const UploadMemoryD3D12::Piece piece = allocate(bytes);
-            if (piece.data) std::memcpy(piece.data, data, bytes);
+            if (piece.data)
+            {
+                std::memcpy(piece.data, data, bytes);
+            }
             return piece.address;
         }
 
@@ -290,7 +356,12 @@ namespace GLibpp::Render {
             return out;
         }
 
-        struct Mode { bool depth = false, blend = false, wired = false, lines = false; uint32_t samples = 1; bool color = true, alphaTest = false; };
+        struct Mode
+        {
+            bool depth = false, blend = false, wired = false, lines = false;
+            uint32_t samples = 1;
+            bool color = true, alphaTest = false;
+        };
 
         ComPtr<ID3D12PipelineState> pipeline(const char* name, ID3D12RootSignature& root, const Assets::DxilShader& vertex,
                                              const Assets::DxilShader& pixel, const Mode& mode) const
@@ -298,9 +369,13 @@ namespace GLibpp::Render {
             D3D12_GRAPHICS_PIPELINE_STATE_DESC desc{};
             desc.pRootSignature = &root;
             desc.VS = { vertex.bytes, vertex.size };
-            if (mode.color || mode.alphaTest) desc.PS = { pixel.bytes, pixel.size };   // samotna hloubka pixel shader nepotrebuje
+            if (mode.color || mode.alphaTest)
+            {
+                desc.PS = { pixel.bytes, pixel.size };   // samotna hloubka pixel shader nepotrebuje
+            }
             desc.BlendState.RenderTarget[0].RenderTargetWriteMask = D3D12_COLOR_WRITE_ENABLE_ALL;
-            if (mode.blend) {   // blendOver (Blended.h); alfa obrazu zustava
+            if (mode.blend)   // blendOver (Blended.h); alfa obrazu zustava
+            {
                 D3D12_RENDER_TARGET_BLEND_DESC& blend = desc.BlendState.RenderTarget[0];
                 blend.BlendEnable = TRUE;
                 blend.SrcBlend = D3D12_BLEND_SRC_ALPHA;
@@ -314,7 +389,8 @@ namespace GLibpp::Render {
             desc.RasterizerState.FillMode = mode.wired ? D3D12_FILL_MODE_WIREFRAME : D3D12_FILL_MODE_SOLID;
             desc.RasterizerState.CullMode = D3D12_CULL_MODE_NONE;
             desc.RasterizerState.DepthClipEnable = TRUE;
-            if (mode.depth) {
+            if (mode.depth)
+            {
                 desc.DepthStencilState.DepthEnable = TRUE;
                 desc.DepthStencilState.DepthWriteMask = mode.blend ? D3D12_DEPTH_WRITE_MASK_ZERO : D3D12_DEPTH_WRITE_MASK_ALL;
                 desc.DepthStencilState.DepthFunc = mode.blend ? D3D12_COMPARISON_FUNC_LESS_EQUAL : D3D12_COMPARISON_FUNC_LESS;
@@ -322,7 +398,10 @@ namespace GLibpp::Render {
             }
             desc.PrimitiveTopologyType = mode.lines ? D3D12_PRIMITIVE_TOPOLOGY_TYPE_LINE : D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
             desc.NumRenderTargets = mode.color ? 1 : 0;
-            if (mode.color) desc.RTVFormats[0] = RenderTargetD3D12::kColorFormat;
+            if (mode.color)
+            {
+                desc.RTVFormats[0] = RenderTargetD3D12::kColorFormat;
+            }
             desc.SampleDesc.Count = mode.samples;
             desc.RasterizerState.MultisampleEnable = mode.samples > 1;
 

@@ -38,13 +38,19 @@
 using namespace GLibpp;
 using GLibppTests::check;
 
-namespace HostRunTest {
+namespace HostRunTest
+{
 
     constexpr auto kTimeout = std::chrono::seconds(15);
 
     // Jeden beh: co se delo a co ma platforma, hra a backend udelat.
-    struct World {
-        struct Event { std::string what; std::thread::id thread; };
+    struct World
+    {
+        struct Event
+        {
+            std::string what;
+            std::thread::id thread;
+        };
 
         std::mutex mutex;
         std::vector<Event> events;
@@ -53,9 +59,16 @@ namespace HostRunTest {
         void once(const std::string& what)
         {
             std::lock_guard lock(mutex);
-            for (const Event& e : events) if (e.what == what) return;
+            for (const Event& e : events)
+            {
+                if (e.what == what)
+                {
+                    return;
+                }
+            }
             events.push_back({ what, std::this_thread::get_id() });
         }
+
         void add(const std::string& what)
         {
             std::lock_guard lock(mutex);
@@ -66,9 +79,16 @@ namespace HostRunTest {
         int at(const std::string& what)
         {
             std::lock_guard lock(mutex);
-            for (size_t i = 0; i < events.size(); ++i) if (events[i].what == what) return static_cast<int>(i);
+            for (size_t i = 0; i < events.size(); ++i)
+            {
+                if (events[i].what == what)
+                {
+                    return static_cast<int>(i);
+                }
+            }
             return -1;
         }
+
         std::thread::id threadOf(const std::string& what)
         {
             const int i = at(what);
@@ -76,7 +96,12 @@ namespace HostRunTest {
         }
 
         // priorita, kterou si vlakno nastavilo; bez volani bezna
-        struct Priority { std::thread::id thread; Host::ThreadPriority value; };
+        struct Priority
+        {
+            std::thread::id thread;
+            Host::ThreadPriority value;
+        };
+
         std::vector<Priority> priorities;
         bool hasPriority(std::thread::id thread, Host::ThreadPriority value) const
         {
@@ -87,7 +112,12 @@ namespace HostRunTest {
         std::string title;   // posledni postTitle
         std::vector<std::string> log;      // vypsana hlaseni
         std::thread::id logThread;         // kdo je vypsal
-        bool hasTitle() { std::lock_guard lock(mutex); return !title.empty(); }
+
+        bool hasTitle()
+        {
+            std::lock_guard lock(mutex);
+            return !title.empty();
+        }
 
         std::atomic<int> steps{ 0 };
         std::atomic<int> frames{ 0 };
@@ -108,7 +138,8 @@ namespace HostRunTest {
 
     World* world = nullptr;
 
-    class FakePlatform {
+    class FakePlatform
+    {
         Host::WindowEvents* events = nullptr;
         std::atomic<bool> controllerStop{ false };
         std::atomic<bool> pumpedAfterStop{ false };   // vlakno okna po stopController jeste pumpovalo
@@ -116,7 +147,8 @@ namespace HostRunTest {
     public:
         using Sleeper = Core::ThreadSleeper;
 
-        class Signal {
+        class Signal
+        {
             std::mutex mutex;
             std::condition_variable changed;
             bool isSet = false;
@@ -128,6 +160,7 @@ namespace HostRunTest {
                 isSet = true;
                 changed.notify_all();
             }
+
             bool waitFor(std::chrono::milliseconds time)
             {
                 std::unique_lock lock(mutex);
@@ -135,70 +168,152 @@ namespace HostRunTest {
             }
         };
 
-        struct Presenter {
-            void show(const Render::PresentImage& image) noexcept { if (!image.empty()) world->shownWidth = image.width; }
-            double refreshHz() const noexcept { return 0.0; }
-            bool waitForDisplay(uint32_t) const noexcept { return false; }   // bez obrazovky
+        struct Presenter
+        {
+            void show(const Render::PresentImage& image) noexcept
+            {
+                if (!image.empty())
+                {
+                    world->shownWidth = image.width;
+                }
+            }
+
+            double refreshHz() const noexcept
+            {
+                return 0.0;
+            }
+
+            // bez obrazovky
+            bool waitForDisplay(uint32_t) const noexcept
+            {
+                return false;
+            }
         };
 
         // Skonci, az vlakno okna po zadosti o konec pumpuje zpravy - jako
         // DirectInput, ktery na ne muze cekat. Hostitel, ktery by na ovladac
         // cekal bez pumpovani, by se tu zasekl.
-        class Controller {
+        class Controller
+        {
             const std::atomic<bool>& stop;
         public:
-            explicit Controller(const std::atomic<bool>& stop) : stop(stop) { world->add("ovladac vznikl"); }
-            ~Controller() { world->add("ovladac zanikl"); }
+            explicit Controller(const std::atomic<bool>& stop) : stop(stop)
+            {
+                world->add("ovladac vznikl");
+            }
+
+            ~Controller()
+            {
+                world->add("ovladac zanikl");
+            }
+
             void run()
             {
-                if (world->controllerRunFails) throw std::runtime_error("ovladac za behu");
-                while (!stop) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+                if (world->controllerRunFails)
+                {
+                    throw std::runtime_error("ovladac za behu");
+                }
+                while (!stop)
+                {
+                    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+                }
             }
         };
 
         explicit FakePlatform(const Host::Settings&)
         {
-            if (world->platformFails) throw std::runtime_error("okno nejde");
+            if (world->platformFails)
+            {
+                throw std::runtime_error("okno nejde");
+            }
             world->add("okno vzniklo");
         }
-        ~FakePlatform() { world->add("okno zaniklo"); }
+
+        ~FakePlatform()
+        {
+            world->add("okno zaniklo");
+        }
+
         FakePlatform(const FakePlatform&) = delete;
         FakePlatform& operator=(const FakePlatform&) = delete;
 
-        void connect(Host::WindowEvents& e) { events = &e; }
+        void connect(Host::WindowEvents& e)
+        {
+            events = &e;
+        }
+
         void pumpUntil(Signal& signal)
         {
-            while (!signal.waitFor(std::chrono::milliseconds(1))) {
+            while (!signal.waitFor(std::chrono::milliseconds(1)))
+            {
                 world->pump(*events);
-                if (controllerStop) pumpedAfterStop = true;
+                if (controllerStop)
+                {
+                    pumpedAfterStop = true;
+                }
             }
         }
-        uint32_t clientWidth() const noexcept { return 32; }
-        uint32_t clientHeight() const noexcept { return 16; }
-        void hide() noexcept { world->once("okno schovano"); }
-        void postTitle(const char* text) { std::lock_guard lock(world->mutex); world->title = text; }
-        Presenter presenter() { return {}; }
+
+        uint32_t clientWidth() const noexcept
+        {
+            return 32;
+        }
+
+        uint32_t clientHeight() const noexcept
+        {
+            return 16;
+        }
+
+        void hide() noexcept
+        {
+            world->once("okno schovano");
+        }
+
+        void postTitle(const char* text)
+        {
+            std::lock_guard lock(world->mutex);
+            world->title = text;
+        }
+
+        Presenter presenter()
+        {
+            return {};
+        }
 
         std::unique_ptr<Controller> createController(Input::ControllerState&, bool)
         {
             world->once("vlakno ovladace");
-            if (world->controllerFails) throw std::runtime_error("ovladac nejde");
+            if (world->controllerFails)
+            {
+                throw std::runtime_error("ovladac nejde");
+            }
             return std::make_unique<Controller>(pumpedAfterStop);
         }
-        void stopController() noexcept { controllerStop = true; }
+
+        void stopController() noexcept
+        {
+            controllerStop = true;
+        }
 
         static Assets::TextureData loadImage(const std::string& path)
         {
             world->once("obrazek " + path);
             throw std::runtime_error("test obrazky nema");
         }
-        static std::filesystem::path executableDirectory() { world->once("slozka programu"); return {}; }
+
+        static std::filesystem::path executableDirectory()
+        {
+            world->once("slozka programu");
+            return {};
+        }
+
         static void writeLog(Core::LogLevel, std::string_view line) noexcept
         {
             std::lock_guard lock(world->mutex);
             world->log.emplace_back(line);
             world->logThread = std::this_thread::get_id();
         }
+
         static void setThreadPriority(Host::ThreadPriority value) noexcept
         {
             std::lock_guard lock(world->mutex);
@@ -208,26 +323,49 @@ namespace HostRunTest {
     static_assert(Host::HostPlatform<FakePlatform>);
 
     // skutecny backend DIB, ktery jen hlasi svuj vznik a zanik
-    class TestBackendDIB : public Render::GuardedBackendDIB {
+    class TestBackendDIB : public Render::GuardedBackendDIB
+    {
     public:
         TestBackendDIB()
         {
-            if (world->backendFails) throw std::runtime_error("backend nejde");
+            if (world->backendFails)
+            {
+                throw std::runtime_error("backend nejde");
+            }
             world->add("backend vznikl");
         }
-        ~TestBackendDIB() { world->add("backend zanikl"); }
+
+        ~TestBackendDIB()
+        {
+            world->add("backend zanikl");
+        }
     };
 
-    struct GameState {
+    struct GameState
+    {
         int step = 0;
-        friend GameState Slerp(const GameState&, const GameState& b, float) { return b; }
+
+        friend GameState Slerp(const GameState&, const GameState& b, float)
+        {
+            return b;
+        }
     };
 
-    struct TestGame {
+    struct TestGame
+    {
         using State = GameState;
-        size_t drawListCapacity() const { return 4; }
 
-        void setup(Host::SetupContext& context, State&) { world->add("setup"); world->setup(context); }
+        size_t drawListCapacity() const
+        {
+            return 4;
+        }
+
+        void setup(Host::SetupContext& context, State&)
+        {
+            world->add("setup");
+            world->setup(context);
+        }
+
         void update(State& state, Host::LogicStep& step) const
         {
             world->once("prvni krok");
@@ -235,6 +373,7 @@ namespace HostRunTest {
             ++world->steps;
             world->step(step);
         }
+
         void buildDrawList(Render::DrawList&, const State&, const Render::FrameInfo&) const
         {
             world->once("prvni snimek");
@@ -243,7 +382,8 @@ namespace HostRunTest {
         }
     };
 
-    struct Result {
+    struct Result
+    {
         std::string error;          // text vyjimky z Host::run; prazdny = vratil se bez ni
         std::thread::id caller;
     };
@@ -257,16 +397,27 @@ namespace HostRunTest {
         settings.render.vsync = false;
         settings.render.fpsLimit = 500.0;
 
-        auto result = std::async(std::launch::async, [&settings]() {
+        auto result = std::async(std::launch::async, [&settings]()
+        {
             Result r;
             r.caller = std::this_thread::get_id();
             TestGame game;
-            try { Host::run<TestBackendDIB, TestGame, FakePlatform>(game, settings); }
-            catch (const std::exception& e) { r.error = e.what(); }
-            catch (...) { r.error = "jina vyjimka"; }
+            try
+            {
+                Host::run<TestBackendDIB, TestGame, FakePlatform>(game, settings);
+            }
+            catch (const std::exception& e)
+            {
+                r.error = e.what();
+            }
+            catch (...)
+            {
+                r.error = "jina vyjimka";
+            }
             return r;
         });
-        if (result.wait_for(kTimeout) != std::future_status::ready) {
+        if (result.wait_for(kTimeout) != std::future_status::ready)
+        {
             check(false, "Host::run: beh neskoncil - dal testovat nejde");
             std::fflush(stdout);
             std::_Exit(1);
@@ -277,16 +428,27 @@ namespace HostRunTest {
     // hra skonci sama, az probehlo dost kroku i snimku
     void quitWhenRunning(World& w)
     {
-        w.step = [&w](Host::LogicStep& step) { if (w.steps >= 5 && w.frames >= 2) step.requestQuit(); };
+        w.step = [&w](Host::LogicStep& step)
+        {
+            if (w.steps >= 5 && w.frames >= 2)
+            {
+                step.requestQuit();
+            }
+        };
     }
 
     // events jsou v poradi a zadna nechybi
     bool inOrder(World& w, std::initializer_list<const char*> names)
     {
         int last = -1;
-        for (const char* name : names) {
+        for (const char* name : names)
+        {
             const int i = w.at(name);
-            if (i <= last) { std::printf("        poradi: '%s' je na miste %d po %d\n", name, i, last); return false; }
+            if (i <= last)
+            {
+                std::printf("        poradi: '%s' je na miste %d po %d\n", name, i, last);
+                return false;
+            }
             last = i;
         }
         return true;
@@ -325,7 +487,13 @@ namespace HostRunTest {
     {
         {
             World w;
-            w.pump = [&w](Host::WindowEvents& e) { if (w.steps >= 3) e.closeRequested(); };
+            w.pump = [&w](Host::WindowEvents& e)
+            {
+                if (w.steps >= 3)
+                {
+                    e.closeRequested();
+                }
+            };
             const Result r = run(w);
             check(r.error.empty() && w.steps >= 3 && inOrder(w, { "prvni krok", "okno schovano", "backend zanikl", "okno zaniklo" }),
                 "Host::run: zavreni okna ukonci beh stejnym poradim");
@@ -334,8 +502,21 @@ namespace HostRunTest {
             // zavreni behem setup: priprava dobehne, ale zadny krok
             World w;
             std::atomic<bool> closed{ false };
-            w.pump = [&](Host::WindowEvents& e) { if (w.at("setup") >= 0) { e.closeRequested(); closed = true; } };
-            w.setup = [&](Host::SetupContext&) { while (!closed) std::this_thread::sleep_for(std::chrono::milliseconds(1)); };
+            w.pump = [&](Host::WindowEvents& e)
+            {
+                if (w.at("setup") >= 0)
+                {
+                    e.closeRequested();
+                    closed = true;
+                }
+            };
+            w.setup = [&](Host::SetupContext&)
+            {
+                while (!closed)
+                {
+                    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+                }
+            };
             const Result r = run(w);
             check(r.error.empty() && w.steps == 0 && w.at("backend zanikl") >= 0,
                 "Host::run: po zavreni behem pripravy uz hra neudela zadny krok");
@@ -382,8 +563,12 @@ namespace HostRunTest {
             // logika pocka, az vykreslovani opravdu selhalo
             World w;
             w.draw = []() { throw std::runtime_error("draw"); };
-            w.step = [&w](Host::LogicStep&) {
-                while (w.at("backend zanikl") < 0) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            w.step = [&w](Host::LogicStep&)
+            {
+                while (w.at("backend zanikl") < 0)
+                {
+                    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+                }
                 throw std::runtime_error("update");
             };
             check(run(w).error == "update", "Host::run: selze-li logika i vykreslovani, plati vyjimka logiky");
@@ -396,22 +581,52 @@ namespace HostRunTest {
             World w;
             std::atomic<int> phase{ 0 };   // 0 stisk, 1 hra ho vidi, 2 fokus pryc, 3 hra vidi pusteni
             std::atomic<int> mouseX{ 0 };
-            w.pump = [&](Host::WindowEvents& e) {
-                if (phase == 0) { e.key(Input::KEY_LEFT, true); e.mouseButton(Input::MouseButton::Left, true, 7, 8); }
-                if (phase == 1) { e.focusLost(); phase = 2; }
+            w.pump = [&](Host::WindowEvents& e)
+            {
+                if (phase == 0)
+                {
+                    e.key(Input::KEY_LEFT, true);
+                    e.mouseButton(Input::MouseButton::Left, true, 7, 8);
+                }
+                if (phase == 1)
+                {
+                    e.focusLost();
+                    phase = 2;
+                }
             };
-            w.step = [&](Host::LogicStep& step) {
+            w.step = [&](Host::LogicStep& step)
+            {
                 const bool key = step.input.keyboard.isDown(Input::KEY_LEFT), button = step.input.mouse.isDown(Input::MouseButton::Left);
-                if (phase == 0 && key && button) { mouseX = step.input.mouse.x(); phase = 1; }
-                if (phase == 2 && !key && !button) { phase = 3; step.requestQuit(); }
+                if (phase == 0 && key && button)
+                {
+                    mouseX = step.input.mouse.x();
+                    phase = 1;
+                }
+                if (phase == 2 && !key && !button)
+                {
+                    phase = 3;
+                    step.requestQuit();
+                }
             };
             const Result r = run(w);
             check(r.error.empty() && phase == 3 && mouseX == 7, "Host::run: hra vidi klavesu i mys z okna, ztrata fokusu je pusti");
         }
         {
             World w;
-            w.pump = [&w](Host::WindowEvents& e) { if (w.frames >= 2 && w.shownWidth == 32) e.resized(48, 24); };
-            w.step = [&w](Host::LogicStep& step) { if (w.shownWidth == 48) step.requestQuit(); };
+            w.pump = [&w](Host::WindowEvents& e)
+            {
+                if (w.frames >= 2 && w.shownWidth == 32)
+                {
+                    e.resized(48, 24);
+                }
+            };
+            w.step = [&w](Host::LogicStep& step)
+            {
+                if (w.shownWidth == 48)
+                {
+                    step.requestQuit();
+                }
+            };
             check(run(w).error.empty() && w.shownWidth == 48, "Host::run: po zmene velikosti okna ma novy rozmer i obraz");
         }
     }
@@ -422,14 +637,19 @@ namespace HostRunTest {
         World w;
         Assets::TextureHandle slot;
         uint32_t width = 0, height = 0;
-        w.setup = [&](Host::SetupContext& context) {
+        w.setup = [&](Host::SetupContext& context)
+        {
             width = context.width;
             height = context.height;
             slot = context.resources.textureRegisterStreamed(context.resources.textureRegister({ 1, 1, { 0xFFFFFFFFu } }));
         };
-        w.step = [&](Host::LogicStep& step) {
+        w.step = [&](Host::LogicStep& step)
+        {
             step.textures.load(slot, "test.png");
-            if (w.at("obrazek test.png") >= 0 && w.hasTitle()) step.requestQuit();
+            if (w.at("obrazek test.png") >= 0 && w.hasTitle())
+            {
+                step.requestQuit();
+            }
         };
         Host::Settings settings;
         settings.title = "Zkouska";
@@ -448,7 +668,13 @@ namespace HostRunTest {
         settings.racingWheel = true;
         {
             World w;
-            w.step = [&w](Host::LogicStep& step) { if (w.at("ovladac vznikl") >= 0 && w.steps >= 3) step.requestQuit(); };
+            w.step = [&w](Host::LogicStep& step)
+            {
+                if (w.at("ovladac vznikl") >= 0 && w.steps >= 3)
+                {
+                    step.requestQuit();
+                }
+            };
             const Result r = run(w, settings);
             const auto thread = w.threadOf("ovladac vznikl");
             check(r.error.empty() && inOrder(w, { "ovladac vznikl", "ovladac zanikl", "okno zaniklo" }),
@@ -462,8 +688,12 @@ namespace HostRunTest {
             World w;
             w.controllerFails = atStart;
             w.controllerRunFails = !atStart;
-            w.step = [&](Host::LogicStep& step) {
-                if (w.at(atStart ? "vlakno ovladace" : "ovladac zanikl") >= 0 && w.steps >= 3 && w.frames >= 2) step.requestQuit();
+            w.step = [&](Host::LogicStep& step)
+            {
+                if (w.at(atStart ? "vlakno ovladace" : "ovladac zanikl") >= 0 && w.steps >= 3 && w.frames >= 2)
+                {
+                    step.requestQuit();
+                }
             };
             check(run(w, settings).error.empty() && w.steps >= 3,
                 std::string("Host::run: selhani ovladace ") + (atStart ? "pri vzniku" : "za behu") + " hru neukonci");
@@ -471,7 +701,8 @@ namespace HostRunTest {
     }
 }
 
-namespace GLibppTests {
+namespace GLibppTests
+{
 
     void runHostRunTests()
     {

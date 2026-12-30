@@ -6,7 +6,8 @@
 #include <cstddef>
 #include <cstdint>
 
-namespace GLibpp::Input {
+namespace GLibpp::Input
+{
 
     // Osy herniho ovladace podle HID: tri posuvne (X, Y, Z), tri otocne
     // (RX, RY, RZ) a dva posuvniky. Co ktera osa znamena (volant, plyn, ...),
@@ -17,7 +18,8 @@ namespace GLibpp::Input {
     inline constexpr size_t kControllerButtonCount = 128;
 
     // Identita USB zarizeni: vyrobce a vyrobek (VID, PID). {0, 0} = zadne.
-    struct DeviceId {
+    struct DeviceId
+    {
         uint16_t vendor = 0;
         uint16_t product = 0;
 
@@ -28,7 +30,8 @@ namespace GLibpp::Input {
     // identita, osy i tlacitka z JEDNOHO cteni zarizeni. Posila se cely
     // (ControllerState::publish), takze logika nikdy neuvidi osy jednoho
     // hlaseni s tlacitky nebo identitou jineho.
-    struct ControllerSample {
+    struct ControllerSample
+    {
         // Roste pokazde, kdyz se ovladac stane citelnym (prvni hlaseni po
         // pripojeni, navrat okna do popredi). Logika podle zmeny pozna, ze
         // predchozi krok s timto stavem nesouvisi (zadne hrany tlacitek).
@@ -52,18 +55,24 @@ namespace GLibpp::Input {
         std::array<uint16_t, kControllerButtonCount> pressCount{};
 
         // Je tlacitko v tomto hlaseni drzene? (index mimo rozsah: ne)
-        bool isDown(size_t index) const noexcept {
+        bool isDown(size_t index) const noexcept
+        {
             return index < kControllerButtonCount && ((down[index / 64] >> (index % 64)) & 1u) != 0;
         }
 
         // Zapisovatel: nove precteny stav tlacitek. Kazde tlacitko, ktere
         // bylo pusteno a ted je drzene, zvysi svuj pressCount.
-        void setButtons(const std::array<uint64_t, 2>& nowDown) noexcept {
-            for (size_t i = 0; i < kControllerButtonCount; ++i) {
+        void setButtons(const std::array<uint64_t, 2>& nowDown) noexcept
+        {
+            for (size_t i = 0; i < kControllerButtonCount; ++i)
+            {
                 const uint64_t bit = uint64_t(1) << (i % 64);
                 const bool was = (down[i / 64] & bit) != 0;
                 const bool is = (nowDown[i / 64] & bit) != 0;
-                if (is && !was) ++pressCount[i];
+                if (is && !was)
+                {
+                    ++pressCount[i];
+                }
             }
             down = nowDown;
         }
@@ -89,7 +98,8 @@ namespace GLibpp::Input {
     //  - necitelny snimek nehlasi nic: osy 0, zadne tlacitko, zadne hrany.
     //
     // Kvuli bufferu nejde objekt kopirovat.
-    class ControllerState {
+    class ControllerState
+    {
     public:
 
         ControllerState() = default;
@@ -99,7 +109,8 @@ namespace GLibpp::Input {
         // --- ZAPIS (vlakno ovladace) ---
 
         // Preda logice cely snimek (kopii). Jediny zapisovatel.
-        void publish(const ControllerSample& sample) {
+        void publish(const ControllerSample& sample)
+        {
             m_channel.get_write_buffer() = sample;
             m_channel.publish();
         }
@@ -107,27 +118,38 @@ namespace GLibpp::Input {
         // --- CTENI (vlakno logiky) ---
 
         // Zmrazi stav pro tento krok; JEDNOU na zacatku kazdeho kroku.
-        void update() {
+        void update()
+        {
             m_channel.update_reader();
             const ControllerSample& s = m_channel.get_read_buffer();
 
-            if (!s.readable) {
+            if (!s.readable)
+            {
                 m_current = {};
                 m_previous = {};
             }
-            else if (!m_frozen.readable || s.session != m_frozen.session) {
+            else if (!m_frozen.readable || s.session != m_frozen.session)
+            {
                 // novy zacatek: minuly krok s timto stavem nesouvisi
                 m_current = s.down;
                 m_previous = m_current;
             }
-            else {
+            else
+            {
                 m_previous = m_current;
-                for (size_t i = 0; i < kControllerButtonCount; ++i) {
+                for (size_t i = 0; i < kControllerButtonCount; ++i)
+                {
                     const bool pressedMeanwhile = s.pressCount[i] != m_frozen.pressCount[i];
                     const uint64_t bit = uint64_t(1) << (i % 64);
                     const bool down = (s.down[i / 64] & bit) != 0 || pressedMeanwhile;
-                    if (down) m_current[i / 64] |= bit;
-                    else m_current[i / 64] &= ~bit;
+                    if (down)
+                    {
+                        m_current[i / 64] |= bit;
+                    }
+                    else
+                    {
+                        m_current[i / 64] &= ~bit;
+                    }
                 }
             }
 
@@ -135,34 +157,54 @@ namespace GLibpp::Input {
         }
 
         // Lze ovladac v tomto kroku cist? (pripojeny, ozval se, okno v popredi)
-        bool isReadable() const noexcept { return m_frozen.readable; }
+        bool isReadable() const noexcept
+        {
+            return m_frozen.readable;
+        }
 
         // identita ovladace; {0, 0}, kdyz neni citelny
-        DeviceId deviceId() const noexcept { return m_frozen.readable ? m_frozen.id : DeviceId{}; }
+        DeviceId deviceId() const noexcept
+        {
+            return m_frozen.readable ? m_frozen.id : DeviceId{};
+        }
 
         // poloha osy -1..1; 0, kdyz ovladac neni citelny
-        float axis(ControllerAxis a) const noexcept {
+        float axis(ControllerAxis a) const noexcept
+        {
             const size_t i = static_cast<size_t>(a);
             return (m_frozen.readable && i < kControllerAxisCount) ? m_frozen.axes[i] : 0.0f;
         }
 
         // Je tlacitko v tomto kroku drzene? Vcetne stisku, ktery mezi kroky
         // zacal a skoncil. (index mimo rozsah: ne)
-        bool isDown(size_t index) const noexcept { return bit(m_current, index); }
+        bool isDown(size_t index) const noexcept
+        {
+            return bit(m_current, index);
+        }
 
         // Bylo tlacitko stisknuto presne v tomto kroku?
-        bool wasPressed(size_t index) const noexcept { return bit(m_current, index) && !bit(m_previous, index); }
+        bool wasPressed(size_t index) const noexcept
+        {
+            return bit(m_current, index) && !bit(m_previous, index);
+        }
 
         // Bylo tlacitko uvolneno presne v tomto kroku?
-        bool wasReleased(size_t index) const noexcept { return !bit(m_current, index) && bit(m_previous, index); }
+        bool wasReleased(size_t index) const noexcept
+        {
+            return !bit(m_current, index) && bit(m_previous, index);
+        }
 
         // Drzelo zarizeni tlacitko pri poslednim hlaseni pred timto krokem?
         // Na rozdil od isDown bez zapamatovanych stisku - pro tlacitka, ktera
         // vyjadruji polohu (sloty radici paky), ne udalost.
-        bool isHeld(size_t index) const noexcept { return m_frozen.readable && m_frozen.isDown(index); }
+        bool isHeld(size_t index) const noexcept
+        {
+            return m_frozen.readable && m_frozen.isDown(index);
+        }
 
     private:
-        static bool bit(const std::array<uint64_t, 2>& bits, size_t index) noexcept {
+        static bool bit(const std::array<uint64_t, 2>& bits, size_t index) noexcept
+        {
             return index < kControllerButtonCount && ((bits[index / 64] >> (index % 64)) & 1u) != 0;
         }
 

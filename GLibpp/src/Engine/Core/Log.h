@@ -7,14 +7,16 @@
 #include <cstdint>
 #include <cstdio>
 
-namespace GLibpp::Core {
+namespace GLibpp::Core
+{
 
     // Uroven hlaseni (backlog Stabilita-2). Chyba a varovani jdou na chybovy
     // vystup, info a ladeni na standardni (LogWriter).
     enum class LogLevel : uint8_t { Error, Warning, Info, Debug };
 
     // Jedno hlaseni: uroven a hotovy text (bez konce radku).
-    struct LogRecord {
+    struct LogRecord
+    {
         static constexpr size_t kTextSize = 240;   // vcetne koncove nuly
 
         LogLevel level = LogLevel::Info;
@@ -47,7 +49,8 @@ namespace GLibpp::Core {
     // Proto se v kazdem miste uklada poradove cislo zmensene o index mista:
     // nula pak znamena "volne pro prvni kolo".
     template <size_t Capacity>
-    class LogBuffer {
+    class LogBuffer
+    {
         static_assert(Capacity >= 2 && (Capacity & (Capacity - 1)) == 0, "kapacita musi byt mocnina dvou");
         static constexpr uint32_t kMask = static_cast<uint32_t>(Capacity - 1);
 
@@ -75,20 +78,27 @@ namespace GLibpp::Core {
         {
             uint32_t pos = m_writePos.load(std::memory_order_relaxed);
             Slot* slot = nullptr;
-            for (;;) {
+            for (;;)
+            {
                 slot = &m_slots[pos & kMask];
                 const uint32_t seq = slot->seq.load(std::memory_order_acquire) + (pos & kMask);
                 const int32_t diff = static_cast<int32_t>(seq - pos);
-                if (diff == 0) {
+                if (diff == 0)
+                {
                     // misto je volne pro pos - zabrat ho
-                    if (m_writePos.compare_exchange_weak(pos, pos + 1, std::memory_order_relaxed)) break;
+                    if (m_writePos.compare_exchange_weak(pos, pos + 1, std::memory_order_relaxed))
+                    {
+                        break;
+                    }
                 }
-                else if (diff < 0) {
+                else if (diff < 0)
+                {
                     // v miste je jeste neprectene hlaseni z minuleho kola: plno
                     m_dropped.fetch_add(1, std::memory_order_relaxed);
                     return false;
                 }
-                else {
+                else
+                {
                     // pos uz zabral jiny zapis
                     pos = m_writePos.load(std::memory_order_relaxed);
                 }
@@ -97,11 +107,13 @@ namespace GLibpp::Core {
             LogRecord& record = slot->record;
             record.level = level;
             const int length = std::vsnprintf(record.text, LogRecord::kTextSize, format ? format : "", args);
-            if (length < 0) {
+            if (length < 0)
+            {
                 std::snprintf(record.text, LogRecord::kTextSize, "(hlaseni nejde naformatovat: %s)", format ? format : "");
                 record.truncated = false;
             }
-            else {
+            else
+            {
                 record.truncated = static_cast<size_t>(length) >= LogRecord::kTextSize;
             }
 
@@ -131,7 +143,10 @@ namespace GLibpp::Core {
         {
             Slot& slot = m_slots[m_readPos & kMask];
             const uint32_t seq = slot.seq.load(std::memory_order_acquire) + (m_readPos & kMask);
-            if (seq != m_readPos + 1) return false;
+            if (seq != m_readPos + 1)
+            {
+                return false;
+            }
 
             out = slot.record;
             // misto je volne pro zapis o kolo dal
@@ -144,15 +159,30 @@ namespace GLibpp::Core {
         // wakeCount(), vyprazdni buffer a zavola waitForWake s prectenou
         // hodnotou - ta se vrati hned, kdyz mezitim neco prislo nebo nekdo
         // zavolal wake().
-        uint32_t wakeCount() const noexcept { return m_wake.load(std::memory_order_acquire); }
-        void waitForWake(uint32_t seen) const noexcept { m_wake.wait(seen, std::memory_order_acquire); }
+        uint32_t wakeCount() const noexcept
+        {
+            return m_wake.load(std::memory_order_acquire);
+        }
+
+        void waitForWake(uint32_t seen) const noexcept
+        {
+            m_wake.wait(seen, std::memory_order_acquire);
+        }
 
         // Ctenar je nejvys jeden: attachReader vraci false, kdyz uz jeden je.
-        bool attachReader() noexcept { return !m_hasReader.exchange(true, std::memory_order_acq_rel); }
-        void detachReader() noexcept { m_hasReader.store(false, std::memory_order_release); }
+        bool attachReader() noexcept
+        {
+            return !m_hasReader.exchange(true, std::memory_order_acq_rel);
+        }
+
+        void detachReader() noexcept
+        {
+            m_hasReader.store(false, std::memory_order_release);
+        }
 
     private:
-        struct Slot {
+        struct Slot
+        {
             std::atomic<uint32_t> seq{ 0 };   // poradove cislo zmensene o index mista
             LogRecord record{};
         };
@@ -174,12 +204,16 @@ namespace GLibpp::Core {
     //
     // Hlaseni, ktere se muze opakovat kazdy snimek nebo krok, musi volajici
     // sam omezit (napr. jednou za sekundu).
-    class Log {
+    class Log
+    {
     public:
         static constexpr size_t kCapacity = 512;
         using Buffer = LogBuffer<kCapacity>;
 
-        static Buffer& buffer() noexcept { return s_buffer; }
+        static Buffer& buffer() noexcept
+        {
+            return s_buffer;
+        }
 
         static void error(const char* format, ...) noexcept
         {

@@ -7,7 +7,8 @@
 #include <string>
 #include <string_view>
 
-namespace GLibpp::Host {
+namespace GLibpp::Host
+{
 
     // Prepinace prikazove radky, ktere patri hostiteli a ktere proto kazdy
     // klient cte stejne: --backend auto|dib|cuda|opengl|d3d12 (Host::runWithBackend) a
@@ -22,15 +23,23 @@ namespace GLibpp::Host {
     inline bool applyHostOption(std::string_view name, std::string_view value,
                                 BackendRequest& backend, PresenterRequest& presenter)
     {
-        if (name == "--backend") {
+        if (name == "--backend")
+        {
             const auto parsed = parseBackendRequest(value);
-            if (!parsed) throw std::runtime_error("--backend: '" + std::string(value) + "' neni auto, dib, cuda, opengl ani d3d12");
+            if (!parsed)
+            {
+                throw std::runtime_error("--backend: '" + std::string(value) + "' neni auto, dib, cuda, opengl ani d3d12");
+            }
             backend = *parsed;
             return true;
         }
-        if (name == "--present") {
+        if (name == "--present")
+        {
             const auto parsed = parsePresenterRequest(value);
-            if (!parsed) throw std::runtime_error("--present: '" + std::string(value) + "' neni auto, gdi, d3d11 ani d3d12");
+            if (!parsed)
+            {
+                throw std::runtime_error("--present: '" + std::string(value) + "' neni auto, gdi, d3d11 ani d3d12");
+            }
             presenter = *parsed;
             return true;
         }

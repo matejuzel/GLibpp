@@ -8,13 +8,15 @@
 #include <concepts>
 #include <cstdint>
 
-namespace GLibpp::Host {
+namespace GLibpp::Host
+{
 
     // Co hra dostane, nez se rozbehne vykreslovani: kam registrovat assety,
     // cim je nacist ze souboru a jak velke je okno. Plati jen behem Game::setup: po navratu z nej uz hra
     // do uloziste registrovat nesmi (prevezme ho vlakno vykreslovani a
     // zmrazi) a odkaz si nema schovavat.
-    struct SetupContext {
+    struct SetupContext
+    {
         Assets::ResourceManager& resources;
 
         // klientska plocha okna pri startu, v pixelech
@@ -28,7 +30,8 @@ namespace GLibpp::Host {
     // Jeden pevny krok logiky z pohledu hry.
     // Predava se odkazem a nejde kopirovat: zadost o ukonceni zapsana do
     // kopie by se ztratila.
-    class LogicStep {
+    class LogicStep
+    {
 
         bool quit = false;
 
@@ -56,19 +59,33 @@ namespace GLibpp::Host {
 
         // Hra chce skoncit. Tento krok se jeste dokonci a publikuje, dalsi uz
         // neprobehne.
-        void requestQuit() noexcept { quit = true; }
+        void requestQuit() noexcept
+        {
+            quit = true;
+        }
+
         // Zazadala hra v tomto kroku o konec? Cte ho LogicPipeline po update;
         // hra ho muze pouzit, kdyz zadost vznika v nekolika mistech.
-        bool quitRequested() const noexcept { return quit; }
+        bool quitRequested() const noexcept
+        {
+            return quit;
+        }
     };
 
-    namespace detail {
+    namespace detail
+    {
         template <typename Game>
-        struct SimulationOf { using type = typename Game::State; };
+        struct SimulationOf
+        {
+            using type = typename Game::State;
+        };
 
         template <typename Game>
             requires requires { typename Game::Simulation; }
-        struct SimulationOf<Game> { using type = typename Game::Simulation; };
+        struct SimulationOf<Game>
+        {
+            using type = typename Game::Simulation;
+        };
     }
 
     // Ma hra vlastni simulaci oddelenou od toho, co se kresli (Engine-19)?

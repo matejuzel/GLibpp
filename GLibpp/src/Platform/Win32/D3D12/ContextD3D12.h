@@ -14,7 +14,8 @@
 #pragma comment(lib, "d3d12.lib")
 #pragma comment(lib, "dxgi.lib")
 
-namespace GLibpp::Platform {
+namespace GLibpp::Platform
+{
 
     // Spojeni s kartou pres Direct3D 12 (splnuje Render::D3D12Context). Okno
     // nepotrebuje, kresli se do textur. Vyzaduje uroven 12_0.
@@ -36,13 +37,19 @@ namespace GLibpp::Platform {
         {
             Microsoft::WRL::ComPtr<IDXGIFactory6> factory;
             HRESULT result = CreateDXGIFactory2(0, IID_PPV_ARGS(&factory));
-            if (FAILED(result)) fail("CreateDXGIFactory2", result);
+            if (FAILED(result))
+            {
+                fail("CreateDXGIFactory2", result);
+            }
 
             Microsoft::WRL::ComPtr<IDXGIAdapter1> adapter;
             if constexpr (kWarp)
             {
                 result = factory->EnumWarpAdapter(IID_PPV_ARGS(&adapter));
-                if (SUCCEEDED(result)) result = open(*adapter.Get());
+                if (SUCCEEDED(result))
+                {
+                    result = open(*adapter.Get());
+                }
             }
             else
             {
@@ -51,18 +58,31 @@ namespace GLibpp::Platform {
                 {
                     DXGI_ADAPTER_DESC1 desc{};
                     // kreslic na procesoru misto karty by byl tise pomaly
-                    if (FAILED(adapter->GetDesc1(&desc)) || (desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE)) continue;
+                    if (FAILED(adapter->GetDesc1(&desc)) || (desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE))
+                    {
+                        continue;
+                    }
                     result = open(*adapter.Get());
                 }
             }
-            if (!d3d) fail("D3D12CreateDevice (uroven 12_0)", result);
+            if (!d3d)
+            {
+                fail("D3D12CreateDevice (uroven 12_0)", result);
+            }
         }
 
         ContextD3D12Of(const ContextD3D12Of&) = delete;
         ContextD3D12Of& operator=(const ContextD3D12Of&) = delete;
 
-        ID3D12Device& device() const noexcept { return *d3d.Get(); }
-        const char* adapterName() const noexcept { return name; }
+        ID3D12Device& device() const noexcept
+        {
+            return *d3d.Get();
+        }
+
+        const char* adapterName() const noexcept
+        {
+            return name;
+        }
 
     private:
 
@@ -71,7 +91,9 @@ namespace GLibpp::Platform {
             const HRESULT result = D3D12CreateDevice(&adapter, D3D_FEATURE_LEVEL_12_0, IID_PPV_ARGS(&d3d));
             DXGI_ADAPTER_DESC1 desc{};
             if (SUCCEEDED(result) && SUCCEEDED(adapter.GetDesc1(&desc)))
+            {
                 WideCharToMultiByte(CP_UTF8, 0, desc.Description, -1, name, int(sizeof(name)), nullptr, nullptr);
+            }
             return result;
         }
 

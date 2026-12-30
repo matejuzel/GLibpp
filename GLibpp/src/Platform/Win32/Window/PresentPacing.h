@@ -2,7 +2,8 @@
 
 #include <cstdint>
 
-namespace GLibpp::Platform {
+namespace GLibpp::Platform
+{
 
     // Kdo a kolik ceka na obrazovku, kdyz umi cekat uz samotny Present. Smycka
     // rekne pocet obnoveni az po show (FramePresenter::waitForDisplay), Present
@@ -17,14 +18,23 @@ namespace GLibpp::Platform {
 
         // Kolik obnoveni ma cekat Present; 0 = neceka: vsync je vypnuty, jeste
         // se o nem nevi (prvni snimek), nebo je obnoveni vic, nez Present umi.
-        uint32_t syncInterval() const noexcept { return wanted <= kMaxSyncInterval ? wanted : 0u; }
+        uint32_t syncInterval() const noexcept
+        {
+            return wanted <= kMaxSyncInterval ? wanted : 0u;
+        }
 
         // Smi se obraz na obrazovce roztrhnout? Jen dokud o cekani nikdo
         // nepozadal, tedy bez vsync (a u prvniho snimku s nim).
-        bool mayTear() const noexcept { return wanted == 0; }
+        bool mayTear() const noexcept
+        {
+            return wanted == 0;
+        }
 
         // Present prosel; waited = opravdu na obrazovku cekal.
-        void presented(bool waited) noexcept { waitedInShow = waitedInShow || waited; }
+        void presented(bool waited) noexcept
+        {
+            waitedInShow = waitedInShow || waited;
+        }
 
         // Konec snimku, smycka chce cekat count obnoveni. true = uz se cekalo
         // v show; false = musi pockat volajici.

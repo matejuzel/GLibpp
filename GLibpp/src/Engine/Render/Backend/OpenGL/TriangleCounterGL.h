@@ -12,7 +12,8 @@
 #include <string>
 #include <utility>
 
-namespace GLibpp::Render {
+namespace GLibpp::Render
+{
 
     // Statistika trojuhelniku (FrameStats.h). Odeslane scita procesor, nakreslene
     // compute shader z tychz bufferu a stejnym testem jako DIB; karta sama
@@ -38,13 +39,17 @@ namespace GLibpp::Render {
             api.CreateBuffers(1, &counter);
             const uint32_t zero = 0;
             api.NamedBufferStorage(counter, sizeof(zero), &zero, gl::kDynamicStorageBit);
-            if (const uint32_t error = api.takeError(); error != gl::kNoError) {
+            if (const uint32_t error = api.takeError(); error != gl::kNoError)
+            {
                 release();
                 throw std::runtime_error("OpenGL: priprava statistiky selhala, chyba " + std::to_string(error));
             }
         }
 
-        ~TriangleCounterGL() { release(); }
+        ~TriangleCounterGL()
+        {
+            release();
+        }
 
         TriangleCounterGL(const TriangleCounterGL&) = delete;
         TriangleCounterGL& operator=(const TriangleCounterGL&) = delete;
@@ -52,7 +57,8 @@ namespace GLibpp::Render {
         // Pripravi pocitani pro vertex shader s kGlsl; hazi jako konstruktor.
         void prepare(const Assets::VertexProgram& shader)
         {
-            programs.add(shader, [&] {
+            programs.add(shader, [&]
+            {
                 return buildProgramGL(api, { { gl::kComputeShader, shaderTextGL(Assets::Glsl::TriangleCount_comp, *shader.glsl) } },
                                       (std::string("statistika, ") + shader.name).c_str());
             });
@@ -83,7 +89,10 @@ namespace GLibpp::Render {
         {
             FrameStats out;
             out.trianglesSubmitted = std::exchange(submitted, 0);
-            if (out.trianglesSubmitted == 0) return out;
+            if (out.trianglesSubmitted == 0)
+            {
+                return out;
+            }
             uint32_t drawn = 0;
             api.Barrier(gl::kBufferUpdateBarrierBit);
             api.GetNamedBufferSubData(counter, 0, sizeof(drawn), &drawn);
@@ -109,7 +118,10 @@ namespace GLibpp::Render {
 
         void release() noexcept
         {
-            if (counter) api.DeleteBuffers(1, &counter);
+            if (counter)
+            {
+                api.DeleteBuffers(1, &counter);
+            }
         }
     };
 

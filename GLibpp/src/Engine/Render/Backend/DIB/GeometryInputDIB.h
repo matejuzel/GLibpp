@@ -5,14 +5,16 @@
 #include <cstddef>
 #include <cstdint>
 
-namespace GLibpp::Render {
+namespace GLibpp::Render
+{
 
     // Co dostane geometricka cast (GeometryPipelineDIB) od ulozenych dat
     // (ResidencyDIB). Jen pohledy bez vlastnictvi: plati do pristi zmeny
     // meshu nebo textury, tedy bezpecne po dobu jednoho kresleni.
 
     // jeden mesh; indexy jsou lokalni a overene pri nahrani
-    struct MeshView {
+    struct MeshView
+    {
         const Vec4* positions = nullptr;
         size_t vertexCount = 0;
         const float* uvs = nullptr;        // 2 floaty na vrchol, nuly u meshu bez UV
@@ -25,7 +27,8 @@ namespace GLibpp::Render {
     // textura ke vzorkovani; pixels == nullptr = zadna. Textura bez filtracnich
     // urovni se tvari jako jednourovnova, takze sampler nemusi vetvit (viz
     // invariant u ShaderUniforms).
-    struct TextureView {
+    struct TextureView
+    {
         const uint32_t* pixels = nullptr;
         uint32_t width = 0;
         uint32_t height = 0;

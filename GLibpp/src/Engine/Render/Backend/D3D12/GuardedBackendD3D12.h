@@ -3,7 +3,8 @@
 #include "BackendD3D12.h"
 #include "GuardedBackend.h"
 
-namespace GLibpp::Render {
+namespace GLibpp::Render
+{
 
     // Hlidany backend Direct3D 12, jak ho pouziva hostitel a klient: BackendD3D12
     // v obalu GuardedBackend. Spojeni s kartou dostane jako typ; kdyz nevznikne,

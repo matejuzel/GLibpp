@@ -9,7 +9,8 @@
 
 #include <cstdint>
 
-namespace GLibpp::Platform {
+namespace GLibpp::Platform
+{
 
     // Kompozitor Windows (DWM), ktery sklada okna na obrazovku; takt z nej berou
     // prezentery. Obnovovaci frekvence obrazovky, 0 = neznama. Libovolne vlakno.
@@ -17,7 +18,10 @@ namespace GLibpp::Platform {
     {
         DWM_TIMING_INFO info{};
         info.cbSize = sizeof(info);
-        if (FAILED(DwmGetCompositionTimingInfo(nullptr, &info)) || info.rateRefresh.uiDenominator == 0) return 0.0;
+        if (FAILED(DwmGetCompositionTimingInfo(nullptr, &info)) || info.rateRefresh.uiDenominator == 0)
+        {
+            return 0.0;
+        }
         return static_cast<double>(info.rateRefresh.uiNumerator) / info.rateRefresh.uiDenominator;
     }
 
@@ -26,7 +30,12 @@ namespace GLibpp::Platform {
     inline bool waitForCompositor(uint32_t count) noexcept
     {
         for (uint32_t i = 0; i < count; ++i)
-            if (FAILED(DwmFlush())) return false;
+        {
+            if (FAILED(DwmFlush()))
+            {
+                return false;
+            }
+        }
         return true;
     }
 

@@ -32,7 +32,8 @@ using GLibpp::Render::RenderTargetDescriptor;
 using GLibpp::Render::ShaderUniforms;
 using GLibpp::Render::TriangleInput;
 
-namespace {
+namespace
+{
 
     constexpr int W = 16;
     constexpr int H = 16;
@@ -57,7 +58,8 @@ namespace {
         const uint32_t fileSize = 54 + dataSize;
 
         uint8_t header[54] = {};
-        header[0] = 'B'; header[1] = 'M';
+        header[0] = 'B';
+        header[1] = 'M';
         *reinterpret_cast<uint32_t*>(header + 2) = fileSize;
         *reinterpret_cast<uint32_t*>(header + 10) = 54;        // offset dat
         *reinterpret_cast<uint32_t*>(header + 14) = 40;        // BITMAPINFOHEADER
@@ -126,7 +128,8 @@ namespace {
 
 }
 
-namespace GLibppTests {
+namespace GLibppTests
+{
 
     void runFilteringTests(); // definice nize - vola se z runTextureTests
 
@@ -160,8 +163,14 @@ namespace GLibppTests {
             check(rm.textureGet(h).width == 2, "textureGet vraci nactena data");
 
             bool threw = false;
-            try { ImageLoaderWin32::Load("neexistujici_soubor.jpg"); }
-            catch (const std::exception&) { threw = true; }
+            try
+            {
+                ImageLoaderWin32::Load("neexistujici_soubor.jpg");
+            }
+            catch (const std::exception&)
+            {
+                threw = true;
+            }
             check(threw, "neexistujici soubor hlasi vyjimku");
         }
         catch (const std::exception& e)
@@ -212,7 +221,8 @@ namespace GLibppTests {
             TriangleInput perspA = quadTriA(base);
             TriangleInput perspB = quadTriB(base);
             // pravy okraj "dal" od kamery: invW 1 -> 0.2 (w 1 -> 5)
-            perspA.invW1 = 0.2f; perspA.invW2 = 0.2f;
+            perspA.invW1 = 0.2f;
+            perspA.invW2 = 0.2f;
             perspB.invW1 = 0.2f;
 
             clearColor(target, 0u);
@@ -232,22 +242,32 @@ namespace GLibppTests {
             section("Textury - opakovani UV mimo [0, 1] a vyber shaderu");
             {
                 const auto bilinearFn = RasterizerDIB::fragmentFunction(FragmentShaderId::TexturedBilinear);
-                struct { const char* name; RasterizerDIB::RasterizeFn fn; } shaders[] = {
+                struct
+                {
+                    const char* name;
+                    RasterizerDIB::RasterizeFn fn;
+                } shaders[] = {
                     { "Textured", texturedFn },
                     { "TexturedBilinear", bilinearFn },
                     { "TexturedAniso", RasterizerDIB::fragmentFunction(FragmentShaderId::TexturedAniso) },
                     { "TexturedLit", RasterizerDIB::fragmentFunction(FragmentShaderId::TexturedLit) },
                 };
                 // posun UV o cele cislo obraz nemeni (textura se opakuje)
-                auto image = [&](RasterizerDIB::RasterizeFn fn, float du, float dv) {
+                auto image = [&](RasterizerDIB::RasterizeFn fn, float du, float dv)
+                {
                     TriangleInput t = quadTriA(base);
-                    t.u0 += du; t.u1 += du; t.u2 += du;
-                    t.v0 += dv; t.v1 += dv; t.v2 += dv;
+                    t.u0 += du;
+                    t.u1 += du;
+                    t.u2 += du;
+                    t.v0 += dv;
+                    t.v1 += dv;
+                    t.v2 += dv;
                     clearColor(target, 0u);
                     fn(target, nullptr, t, uni);
                     return std::vector<uint32_t>(target.framebuffer, target.framebuffer + size_t(W) * H);
                 };
-                for (const auto& s : shaders) {
+                for (const auto& s : shaders)
+                {
                     const std::vector<uint32_t> plain = image(s.fn, 0.0f, 0.0f);
                     check(image(s.fn, -1.0f, 0.0f) == plain && image(s.fn, 0.0f, -1.0f) == plain
                         && image(s.fn, 3.0f, 2.0f) == plain,
@@ -262,7 +282,8 @@ namespace GLibppTests {
                 // sloupci a 0.875 k radku 0 (zbytek je radek 1 z druheho okraje):
                 // R = 151, G = 95, B = 31 (+-2 na zaokrouhleni)
                 const uint32_t mixed = smooth[size_t(W) + 3];
-                auto near2 = [&](int shift, int expected) {
+                auto near2 = [&](int shift, int expected)
+                {
                     const int c = int((mixed >> shift) & 0xFFu);
                     return c >= expected - 2 && c <= expected + 2;
                 };
@@ -458,20 +479,24 @@ namespace GLibppTests {
 
         uint32_t total = 0;
         for (uint32_t j = 0; j < marked.levelsV; ++j)
+        {
             for (uint32_t i = 0; i < marked.levelsU; ++i)
             {
                 marked.offsets[size_t(j) * marked.levelsU + i] = total;
                 total += ripLevelSize(8, i) * ripLevelSize(8, j);
             }
+        }
         marked.texels.resize(total);
 
         auto markerColor = [](uint32_t i, uint32_t j) { return 0xFF000000u | (i << 8) | j; };
         for (uint32_t j = 0; j < marked.levelsV; ++j)
+        {
             for (uint32_t i = 0; i < marked.levelsU; ++i)
             {
                 uint32_t* level = marked.texels.data() + marked.offsets[size_t(j) * marked.levelsU + i];
                 std::fill_n(level, size_t(ripLevelSize(8, i)) * ripLevelSize(8, j), markerColor(i, j));
             }
+        }
 
         const ShaderUniforms anisoUni{
             1.0f / float(W), 1.0f / float(H),
@@ -481,67 +506,72 @@ namespace GLibppTests {
 
         try
         {
-        RenderTargetDIB anisoTarget(RenderTargetDescriptor::FramebufferRGBA32bit(W, H));
-        const Color anyColor(10, 20, 30, 255);
+            RenderTargetDIB anisoTarget(RenderTargetDescriptor::FramebufferRGBA32bit(W, H));
+            const Color anyColor(10, 20, 30, 255);
 
-        // TexturedLit vybira uroven stejne (ma vlastni kopii vypoctu); s licem
-        // ke svetlu (I = 1) vraci texel beze zmeny
-        struct { const char* name; FragmentShaderId id; } const leveled[] = {
-            { "TexturedAniso", FragmentShaderId::TexturedAniso },
-            { "TexturedLit", FragmentShaderId::TexturedLit },
-        };
-        for (const auto& shader : leveled)
-        {
-        const std::string prefix = std::string(shader.name) + ": ";
-        const auto shadeFn = RasterizerDIB::fragmentFunction(shader.id);
-        const auto anisoFn = [&](RenderTargetDIB& t, std::nullptr_t, TriangleInput tri, const ShaderUniforms& u) {
-            tri.nz = 1.0f;
-            shadeFn(t, nullptr, tri, u);
-        };
+            // TexturedLit vybira uroven stejne (ma vlastni kopii vypoctu); s licem
+            // ke svetlu (I = 1) vraci texel beze zmeny
+            struct
+            {
+                const char* name;
+                FragmentShaderId id;
+            } const leveled[] = {
+                { "TexturedAniso", FragmentShaderId::TexturedAniso },
+                { "TexturedLit", FragmentShaderId::TexturedLit },
+            };
+            for (const auto& shader : leveled)
+            {
+                const std::string prefix = std::string(shader.name) + ": ";
+                const auto shadeFn = RasterizerDIB::fragmentFunction(shader.id);
+                const auto anisoFn = [&](RenderTargetDIB& t, std::nullptr_t, TriangleInput tri, const ShaderUniforms& u)
+                {
+                    tri.nz = 1.0f;
+                    shadeFn(t, nullptr, tri, u);
+                };
 
-        // stopa 1 texel/pixel v obou osach (UV 0..1 na 8 pixelu, textura 8x8) -> (0,0)
-        clearColor(anisoTarget, 0u);
-        anisoFn(anisoTarget, nullptr, quadTriSpan(anyColor, 1.0f, 1.0f), anisoUni);
-        check(pixelAt(anisoTarget, 3, 2) == markerColor(0, 0),
-            prefix + "stopa 1 texel/pixel vybere uroven (0,0)");
+                // stopa 1 texel/pixel v obou osach (UV 0..1 na 8 pixelu, textura 8x8) -> (0,0)
+                clearColor(anisoTarget, 0u);
+                anisoFn(anisoTarget, nullptr, quadTriSpan(anyColor, 1.0f, 1.0f), anisoUni);
+                check(pixelAt(anisoTarget, 3, 2) == markerColor(0, 0),
+                    prefix + "stopa 1 texel/pixel vybere uroven (0,0)");
 
-        // ctyrnasobna stopa jen v u -> uroven (2,0): to je presne ta anizotropie,
-        // kterou izotropni mip neumi (zmensil by i v ose v)
-        clearColor(anisoTarget, 0u);
-        anisoFn(anisoTarget, nullptr, quadTriSpan(anyColor, 4.0f, 1.0f), anisoUni);
-        check(pixelAt(anisoTarget, 3, 2) == markerColor(2, 0),
-            prefix + "ctyrnasobna stopa v u vybere uroven (2,0), v v zustava 0");
+                // ctyrnasobna stopa jen v u -> uroven (2,0): to je presne ta anizotropie,
+                // kterou izotropni mip neumi (zmensil by i v ose v)
+                clearColor(anisoTarget, 0u);
+                anisoFn(anisoTarget, nullptr, quadTriSpan(anyColor, 4.0f, 1.0f), anisoUni);
+                check(pixelAt(anisoTarget, 3, 2) == markerColor(2, 0),
+                    prefix + "ctyrnasobna stopa v u vybere uroven (2,0), v v zustava 0");
 
-        // a symetricky jen ve v
-        clearColor(anisoTarget, 0u);
-        anisoFn(anisoTarget, nullptr, quadTriSpan(anyColor, 1.0f, 8.0f), anisoUni);
-        check(pixelAt(anisoTarget, 3, 2) == markerColor(0, 3),
-            prefix + "osminasobna stopa v v vybere uroven (0,3)");
+                // a symetricky jen ve v
+                clearColor(anisoTarget, 0u);
+                anisoFn(anisoTarget, nullptr, quadTriSpan(anyColor, 1.0f, 8.0f), anisoUni);
+                check(pixelAt(anisoTarget, 3, 2) == markerColor(0, 3),
+                    prefix + "osminasobna stopa v v vybere uroven (0,3)");
 
-        // bez bindnute textury vraci aniso shader fallback barvu instance
-        clearColor(anisoTarget, 0u);
-        const ShaderUniforms anisoNoTex{ 1.0f / float(W), 1.0f / float(H), nullptr, 0, 0, nullptr, 0, 0 };
-        anisoFn(anisoTarget, nullptr, quadTriSpan(anyColor, 1.0f, 1.0f), anisoNoTex);
-        check(pixelAt(anisoTarget, 3, 2) == anyColor.toRGBA(),
-            prefix + "bez textury vraci barvu instance");
+                // bez bindnute textury vraci aniso shader fallback barvu instance
+                clearColor(anisoTarget, 0u);
+                const ShaderUniforms anisoNoTex{ 1.0f / float(W), 1.0f / float(H), nullptr, 0, 0, nullptr, 0, 0 };
+                anisoFn(anisoTarget, nullptr, quadTriSpan(anyColor, 1.0f, 1.0f), anisoNoTex);
+                check(pixelAt(anisoTarget, 3, 2) == anyColor.toRGBA(),
+                    prefix + "bez textury vraci barvu instance");
 
-        // zvetseni (stopa 1/4 texelu) zustava na nejjemnejsi urovni
-        clearColor(anisoTarget, 0u);
-        anisoFn(anisoTarget, nullptr, quadTriSpan(anyColor, 0.25f, 0.25f), anisoUni);
-        check(pixelAt(anisoTarget, 3, 2) == markerColor(0, 0), prefix + "zvetsena textura vybere uroven (0,0)");
+                // zvetseni (stopa 1/4 texelu) zustava na nejjemnejsi urovni
+                clearColor(anisoTarget, 0u);
+                anisoFn(anisoTarget, nullptr, quadTriSpan(anyColor, 0.25f, 0.25f), anisoUni);
+                check(pixelAt(anisoTarget, 3, 2) == markerColor(0, 0), prefix + "zvetsena textura vybere uroven (0,0)");
 
-        // Perspektiva: pravy okraj 4x dal (1/w 1 -> 1/4), u 0 -> 4. Se
-        // s = (x + 0.5) / 8 je u(s) = s / (1 - 0.75 s), stopa v texelech
-        // du/ds = 1 / (1 - 0.75 s)^2: v pixelu x = 1 je 1.35 (uroven 0),
-        // v x = 6 uz 6.6 (uroven 2). Bez clenu s derivaci 1/w by v x = 6
-        // vysla jen 2.6 (uroven 1).
-        TriangleInput receding = quadTriSpan(anyColor, 4.0f, 1.0f);
-        receding.invW1 = receding.invW2 = 0.25f;
-        clearColor(anisoTarget, 0u);
-        anisoFn(anisoTarget, nullptr, receding, anisoUni);
-        check(pixelAt(anisoTarget, 1, 0) == markerColor(0, 0) && pixelAt(anisoTarget, 6, 2) == markerColor(2, 0),
-            prefix + "stopa roste se vzdalenosti (derivace s perspektivni korekci)");
-        }
+                // Perspektiva: pravy okraj 4x dal (1/w 1 -> 1/4), u 0 -> 4. Se
+                // s = (x + 0.5) / 8 je u(s) = s / (1 - 0.75 s), stopa v texelech
+                // du/ds = 1 / (1 - 0.75 s)^2: v pixelu x = 1 je 1.35 (uroven 0),
+                // v x = 6 uz 6.6 (uroven 2). Bez clenu s derivaci 1/w by v x = 6
+                // vysla jen 2.6 (uroven 1).
+                TriangleInput receding = quadTriSpan(anyColor, 4.0f, 1.0f);
+                receding.invW1 = receding.invW2 = 0.25f;
+                clearColor(anisoTarget, 0u);
+                anisoFn(anisoTarget, nullptr, receding, anisoUni);
+                check(pixelAt(anisoTarget, 1, 0) == markerColor(0, 0) && pixelAt(anisoTarget, 6, 2) == markerColor(2, 0),
+                    prefix + "stopa roste se vzdalenosti (derivace s perspektivni korekci)");
+            }
         }
         catch (const std::exception& e)
         {

@@ -10,7 +10,11 @@
 // gdiplus.h pouziva min/max bez kvalifikace - s NOMINMAX (testy) by se
 // nerozbalila makra, proto se mu dodaji std varianty
 #include <algorithm>
-namespace Gdiplus { using std::min; using std::max; }
+namespace Gdiplus
+{
+    using std::min;
+    using std::max;
+}
 #include <objidl.h>
 #include <gdiplus.h>
 #pragma comment(lib, "gdiplus.lib")
@@ -18,14 +22,16 @@ namespace Gdiplus { using std::min; using std::max; }
 #include <stdexcept>
 #include <string>
 
-namespace GLibpp::Platform {
+namespace GLibpp::Platform
+{
 
     // Nacteni obrazku ze souboru do kanonickych ARGB dat pres GDI+.
     // GDI+ je soucast Windows (zadna externi zavislost - stejna filozofie jako
     // DIB/DWM) a dekoduje JPEG, PNG, BMP i GIF. Kazde volani si GDI+ spusti
     // a zase ukonci (cena se nemerila; vola se jen pri nacitani, nikdy ze
     // snimku).
-    struct ImageLoaderWin32 {
+    struct ImageLoaderWin32
+    {
 
         // Nacte obrazek do TextureData (ARGB 0xAARRGGBB, radky shora dolu,
         // dynamic = false); vysledek splnuje TextureData::isValid. Cesta je v
@@ -43,25 +49,37 @@ namespace GLibpp::Platform {
         // behu (misto zustane na nahradni texture).
         static Assets::TextureData Load(const std::string& path)
         {
-            struct GdiplusSession {
+            struct GdiplusSession
+            {
                 ULONG_PTR token = 0;
-                GdiplusSession() {
+                GdiplusSession()
+                {
                     Gdiplus::GdiplusStartupInput input;
                     if (Gdiplus::GdiplusStartup(&token, &input, nullptr) != Gdiplus::Ok)
+                    {
                         throw std::runtime_error("GdiplusStartup selhal");
+                    }
                 }
-                ~GdiplusSession() { Gdiplus::GdiplusShutdown(token); }
+
+                ~GdiplusSession()
+                {
+                    Gdiplus::GdiplusShutdown(token);
+                }
             } session;
 
             Gdiplus::Bitmap bitmap(toWide(path).c_str());
             if (bitmap.GetLastStatus() != Gdiplus::Ok)
+            {
                 throw std::runtime_error("Nepodarilo se nacist texturu: " + path);
+            }
 
             Assets::TextureData tex;
             tex.width = bitmap.GetWidth();
             tex.height = bitmap.GetHeight();
             if (tex.width == 0 || tex.height == 0)
+            {
                 throw std::runtime_error("Textura ma nulovy rozmer: " + path);
+            }
 
             tex.pixels.resize(size_t(tex.width) * tex.height);
 
@@ -79,7 +97,9 @@ namespace GLibpp::Platform {
             if (bitmap.LockBits(&rect,
                     Gdiplus::ImageLockModeRead | Gdiplus::ImageLockModeUserInputBuf,
                     PixelFormat32bppARGB, &data) != Gdiplus::Ok)
+            {
                 throw std::runtime_error("Nepodarilo se precist pixely textury: " + path);
+            }
 
             bitmap.UnlockBits(&data);
 
@@ -90,7 +110,10 @@ namespace GLibpp::Platform {
 
         static std::wstring toWide(const std::string& s)
         {
-            if (s.empty()) return {};
+            if (s.empty())
+            {
+                return {};
+            }
             const int len = MultiByteToWideChar(CP_UTF8, 0, s.c_str(), int(s.size()), nullptr, 0);
             std::wstring w(size_t(len), L'\0');
             MultiByteToWideChar(CP_UTF8, 0, s.c_str(), int(s.size()), w.data(), len);

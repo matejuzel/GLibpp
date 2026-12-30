@@ -5,7 +5,8 @@
 #include "Mathematics.h"
 #include <cmath>
 
-namespace GLibpp::Geometry {
+namespace GLibpp::Geometry
+{
 
 // Kamera pohledu: kde stoji, kam se diva a s jakou projekci. Obycejna hodnota
 // bez vlastnictvi a bez vazby na vlakno - kdo ji drzi, ten ji meni (demo ji
@@ -21,7 +22,8 @@ namespace GLibpp::Geometry {
 // farZ > 0 ve svetovych jednotkach); matici si sklada volajici, napr.
 // Mtx4::Perspective(camera.fovRad, aspect, camera.nearZ, camera.farZ).
 // Neplatne hodnoty (cil v miste kamery, nearZ <= 0) se nekontroluji.
-struct Camera {
+struct Camera
+{
     // --- Data ---
 
 public:
@@ -59,14 +61,16 @@ public:
     }
 
     // Matice pohledu (svet -> prostor kamery) pro DrawList::setView.
-    Mtx4 calculateViewMatrix() const {
+    Mtx4 calculateViewMatrix() const
+    {
         return Mtx4::LookAt(position, target, up);
     }
 
     // Postavi kameru do pos a natoci ji na tar (kamera za autem v demu).
     // Dopocita yaw/pitch a "nahoru" ze svisle osy sveta. tar se nesmi rovnat
     // pos.
-    void lookAtFrom(const Vec4& pos, const Vec4& tar) {
+    void lookAtFrom(const Vec4& pos, const Vec4& tar)
+    {
         position = pos;
         target = tar;
         updateAnglesFromTarget();
@@ -79,7 +83,8 @@ public:
     // Kamera ma jen Lerp: interpoluje se pozice a uhly yaw/pitch, zadna
     // orientacni baze se neslerpuje - drivejsi Slerp byl jen prejmenovany
     // Lerp (dve jmena pro jedno chovani), takze zmizel.
-    friend Camera Lerp(const Camera& a, const Camera& b, float t) {
+    friend Camera Lerp(const Camera& a, const Camera& b, float t)
+    {
         Camera res;
         res.position = Lerp(a.position, b.position, t);
 
@@ -102,7 +107,8 @@ private:
     // --- Prepocet mezi uhly a cilem ---
 
     // cil a "nahoru" z polohy a uhlu yaw/pitch
-    void updateTargetFromAngles() {
+    void updateTargetFromAngles()
+    {
         // Sférické souřadnice -> Kartézské souřadnice (Forward vektor)
         Vec4 forward;
         forward.x = std::cos(yaw) * std::cos(pitch);
@@ -122,7 +128,8 @@ private:
     }
 
     // uhly yaw/pitch ze smeru od polohy k cili (cil a "nahoru" nemeni)
-    void updateAnglesFromTarget() {
+    void updateAnglesFromTarget()
+    {
         Vec4 dir = (target - position).normalized();
         pitch = std::asin(dir.y);
         yaw = std::atan2(dir.z, dir.x);

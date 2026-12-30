@@ -3,7 +3,8 @@
 #include <cstdint>
 #include <limits>
 
-namespace GLibpp::Core {
+namespace GLibpp::Core
+{
 
     // Odkaz na objekt v registru (StableRegistry): index slotu a generace.
     //
@@ -22,7 +23,8 @@ namespace GLibpp::Core {
     //    i ve stavu sveta, ktery se kopiruje mezi vlakny)
     //  - o platnosti rozhoduje jen registr, ktery ho vydal (isValid)
     template <typename Tag>
-    struct Handle {
+    struct Handle
+    {
         uint32_t index = std::numeric_limits<uint32_t>::max();
         uint32_t generation = 0;
 

@@ -11,7 +11,8 @@
 #include <thread>
 #include <utility>
 
-namespace GLibpp::Core {
+namespace GLibpp::Core
+{
 
     // Nejdelsi radek, jaky formatLogLine vytvori (bez koncove nuly).
     inline constexpr size_t kLogLineSize = LogRecord::kTextSize + 16;
@@ -21,8 +22,14 @@ namespace GLibpp::Core {
     inline size_t completeUtf8Length(const char* text, size_t length) noexcept
     {
         size_t start = length;
-        while (start > 0 && length - start < 3 && (static_cast<unsigned char>(text[start - 1]) & 0xC0) == 0x80) --start;
-        if (start == 0) return length;
+        while (start > 0 && length - start < 3 && (static_cast<unsigned char>(text[start - 1]) & 0xC0) == 0x80)
+        {
+            --start;
+        }
+        if (start == 0)
+        {
+            return length;
+        }
         --start;   // prvni bajt posledniho znaku
         const unsigned char lead = static_cast<unsigned char>(text[start]);
         const size_t expected = (lead & 0xE0) == 0xC0 ? 2 : (lead & 0xF0) == 0xE0 ? 3 : (lead & 0xF8) == 0xF0 ? 4 : 1;
@@ -37,29 +44,51 @@ namespace GLibpp::Core {
     inline size_t formatLogLine(const LogRecord& record, char* out) noexcept
     {
         const char* prefix = "";
-        switch (record.level) {
-        case LogLevel::Error:   prefix = "chyba: "; break;
-        case LogLevel::Warning: prefix = "varovani: "; break;
-        case LogLevel::Info:    prefix = ""; break;
-        case LogLevel::Debug:   prefix = "ladeni: "; break;
+        switch (record.level)
+        {
+        case LogLevel::Error:
+            prefix = "chyba: ";
+            break;
+        case LogLevel::Warning:
+            prefix = "varovani: ";
+            break;
+        case LogLevel::Info:
+            prefix = "";
+            break;
+        case LogLevel::Debug:
+            prefix = "ladeni: ";
+            break;
         }
 
         // text v zaznamu je vzdy ukonceny nulou (vsnprintf), ale nespoleha se na to
         size_t textLength = 0;
-        while (textLength < LogRecord::kTextSize && record.text[textLength] != '\0') ++textLength;
+        while (textLength < LogRecord::kTextSize && record.text[textLength] != '\0')
+        {
+            ++textLength;
+        }
 
         size_t length = 0;
-        if (record.truncated) textLength = completeUtf8Length(record.text, textLength);
+        if (record.truncated)
+        {
+            textLength = completeUtf8Length(record.text, textLength);
+        }
 
-        auto append = [&](const char* s, size_t n) {
+        auto append = [&](const char* s, size_t n)
+        {
             const size_t room = kLogLineSize - length;
-            if (n > room) n = room;
+            if (n > room)
+            {
+                n = room;
+            }
             std::memcpy(out + length, s, n);
             length += n;
         };
         append(prefix, std::strlen(prefix));
         append(record.text, textLength);
-        if (record.truncated) append("...", 3);
+        if (record.truncated)
+        {
+            append("...", 3);
+        }
         out[length] = '\0';
         return length;
     }
@@ -80,7 +109,8 @@ namespace GLibpp::Core {
     //
     // Zanik ceka, az je vse vypsane: kdyz vypis do konzole stoji (v okne
     // konzole je oznaceny text), ceka i zanik.
-    class LogWriter {
+    class LogWriter
+    {
     public:
         // Vystup jednoho radku (bez konce radku). Vola se jen z vlakna
         // LogWriter, postupne; vyjimku z nej LogWriter spolkne.
@@ -95,14 +125,17 @@ namespace GLibpp::Core {
         {
             m_attached = m_buffer.attachReader();
             assert(m_attached && "nad bufferem hlaseni uz bezi jiny LogWriter");
-            if (!m_attached) {
+            if (!m_attached)
+            {
                 m_buffer.push(LogLevel::Error, "LogWriter: nad bufferem hlaseni uz bezi jiny, tento nic nevypise");
                 return;
             }
-            try {
+            try
+            {
                 m_thread = std::thread([this]() { run(); });
             }
-            catch (...) {
+            catch (...)
+            {
                 m_buffer.detachReader();
                 throw;
             }
@@ -110,7 +143,10 @@ namespace GLibpp::Core {
 
         ~LogWriter()
         {
-            if (!m_attached) return;
+            if (!m_attached)
+            {
+                return;
+            }
             m_stop.store(true, std::memory_order_release);
             m_buffer.wake();
             m_thread.join();
@@ -123,13 +159,26 @@ namespace GLibpp::Core {
     private:
         void run() noexcept
         {
-            try { if (m_onThreadStart) m_onThreadStart(); }
-            catch (...) { m_buffer.push(LogLevel::Error, "LogWriter: priprava vlakna vypisu selhala - hlaseni se vypisuji dal"); }
+            try
+            {
+                if (m_onThreadStart)
+                {
+                    m_onThreadStart();
+                }
+            }
+            catch (...)
+            {
+                m_buffer.push(LogLevel::Error, "LogWriter: priprava vlakna vypisu selhala - hlaseni se vypisuji dal");
+            }
 
-            for (;;) {
+            for (;;)
+            {
                 const uint32_t seen = m_buffer.wakeCount();
                 drain();
-                if (m_stop.load(std::memory_order_acquire)) break;
+                if (m_stop.load(std::memory_order_acquire))
+                {
+                    break;
+                }
                 m_buffer.waitForWake(seen);
             }
             // co bylo zverejneno pred zadosti o konec
@@ -140,11 +189,13 @@ namespace GLibpp::Core {
         {
             LogRecord record;
             char line[kLogLineSize + 1];
-            while (m_buffer.pop(record)) {
+            while (m_buffer.pop(record))
+            {
                 emit(record.level, line, formatLogLine(record, line));
             }
 
-            if (const uint32_t dropped = m_buffer.takeDropped()) {
+            if (const uint32_t dropped = m_buffer.takeDropped())
+            {
                 const int length = std::snprintf(line, sizeof(line),
                     "varovani: plny buffer hlaseni - %u hlaseni zahozeno", static_cast<unsigned>(dropped));
                 emit(LogLevel::Warning, line, length > 0 ? static_cast<size_t>(length) : 0);
@@ -153,7 +204,10 @@ namespace GLibpp::Core {
 
         void emit(LogLevel level, const char* line, size_t length) noexcept
         {
-            try { m_sink(level, std::string_view(line, length)); }
+            try
+            {
+                m_sink(level, std::string_view(line, length));
+            }
             catch (...) {}
         }
 

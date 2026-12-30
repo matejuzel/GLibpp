@@ -10,9 +10,11 @@
 #include <string>
 #include <vector>
 
-namespace GLibpp::Render {
+namespace GLibpp::Render
+{
 
-    struct ShaderStageGL {
+    struct ShaderStageGL
+    {
         uint32_t kind;        // gl::kVertexShader, ...
         ShaderTextGL source;
     };
@@ -31,7 +33,8 @@ namespace GLibpp::Render {
             api.CompileShader(shader);
             int32_t compiled = 0;
             api.GetShaderiv(shader, gl::kCompileStatus, &compiled);
-            if (!compiled && log.empty()) {
+            if (!compiled && log.empty())
+            {
                 char text[1024] = {};
                 api.GetShaderInfoLog(shader, sizeof(text), nullptr, text);
                 log = "preklad: " + shaderLogWithFilesGL(text, stage.source.files);
@@ -42,9 +45,13 @@ namespace GLibpp::Render {
         api.LinkProgram(program);
         int32_t linked = 0;
         api.GetProgramiv(program, gl::kLinkStatus, &linked);
-        if (linked) return program;
+        if (linked)
+        {
+            return program;
+        }
 
-        if (log.empty()) {
+        if (log.empty())
+        {
             char text[512] = {};
             api.GetProgramInfoLog(program, sizeof(text), nullptr, text);
             log = std::string("sestaveni: ") + text;
@@ -57,21 +64,40 @@ namespace GLibpp::Render {
     // se prochazenim. Programy vlastni.
     class VertexProgramsGL
     {
-        struct Entry { const Assets::VertexProgram* shader; uint32_t program; };
+        struct Entry
+        {
+            const Assets::VertexProgram* shader;
+            uint32_t program;
+        };
+
         const GLApi& api;
         std::vector<Entry> entries;
 
     public:
 
         explicit VertexProgramsGL(const GLApi& api) noexcept : api(api) {}
-        ~VertexProgramsGL() { for (const Entry& e : entries) api.DeleteProgram(e.program); }
+
+        ~VertexProgramsGL()
+        {
+            for (const Entry& e : entries)
+            {
+                api.DeleteProgram(e.program);
+            }
+        }
+
         VertexProgramsGL(const VertexProgramsGL&) = delete;
         VertexProgramsGL& operator=(const VertexProgramsGL&) = delete;
 
         // 0 = nepripraveny
         uint32_t find(const Assets::VertexProgram& shader) const noexcept
         {
-            for (const Entry& e : entries) if (e.shader == &shader) return e.program;
+            for (const Entry& e : entries)
+            {
+                if (e.shader == &shader)
+                {
+                    return e.program;
+                }
+            }
             return 0;
         }
 
@@ -79,7 +105,10 @@ namespace GLibpp::Render {
         template <typename Build>
         void add(const Assets::VertexProgram& shader, Build&& build)
         {
-            if (find(shader) != 0) return;
+            if (find(shader) != 0)
+            {
+                return;
+            }
             entries.reserve(entries.size() + 1);
             entries.push_back({ &shader, build() });
         }

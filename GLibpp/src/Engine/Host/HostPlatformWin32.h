@@ -33,12 +33,14 @@
 #endif
 #include <windows.h>
 
-namespace GLibpp::Host {
+namespace GLibpp::Host
+{
 
     // WindowPresenter: Render::FramePresenter, ktery vznikne z okna.
     template <Render::FramePresenter WindowPresenter>
         requires std::constructible_from<WindowPresenter, const Platform::WindowWin32&>
-    class BasicHostPlatformWin32 {
+    class BasicHostPlatformWin32
+    {
 
         // Vlakno ovladace se odtud dozvida o popredi okna a o zmenach zarizeni
         // (zapisuji callbacky okna) a o konci. Pred oknem: to do nej zapisuje.
@@ -61,21 +63,32 @@ namespace GLibpp::Host {
 
         // Udalost Windows: jedno vlakno ji nastavi, vlakno okna na ni ceka
         // zaroven se zpravami (pumpUntil).
-        class Signal {
+        class Signal
+        {
             HANDLE handle;
             friend class BasicHostPlatformWin32;
 
         public:
             Signal() : handle(CreateEventW(nullptr, TRUE, FALSE, nullptr))
             {
-                if (!handle) throw std::runtime_error("Failed to create event");
+                if (!handle)
+                {
+                    throw std::runtime_error("Failed to create event");
+                }
             }
-            ~Signal() { CloseHandle(handle); }
+
+            ~Signal()
+            {
+                CloseHandle(handle);
+            }
 
             Signal(const Signal&) = delete;
             Signal& operator=(const Signal&) = delete;
 
-            void set() noexcept { SetEvent(handle); }
+            void set() noexcept
+            {
+                SetEvent(handle);
+            }
         };
 
         explicit BasicHostPlatformWin32(const Settings& settings)
@@ -85,7 +98,10 @@ namespace GLibpp::Host {
             // pri selhani vyhodi, ktere volani Windows to bylo (WindowWin32::build)
             window.build(Platform::selectMonitor(window.getMonitorInfoList(), settings.monitor));
 
-            if (!settings.title.empty()) window.setTitle(settings.title);
+            if (!settings.title.empty())
+            {
+                window.setTitle(settings.title);
+            }
 
             if (settings.fullscreen)
             {
@@ -107,7 +123,8 @@ namespace GLibpp::Host {
         {
             window.setOnCloseCallback([&events]() { events.closeRequested(); });
             window.setKeyCallback([&events](Input::KeyMap key, bool pressed) { events.key(key, pressed); });
-            window.setMouseButtonCallback([&events](Input::MouseButton button, bool pressed, int x, int y) {
+            window.setMouseButtonCallback([&events](Input::MouseButton button, bool pressed, int x, int y)
+            {
                 events.mouseButton(button, pressed, x, y);
             });
             window.setMouseMoveCallback([&events](int x, int y) { events.mouseMove(x, y); });
@@ -121,7 +138,8 @@ namespace GLibpp::Host {
                 window.enableMouseLook();
             }
 
-            window.setOnFocusLostCallback([this, &events]() {
+            window.setOnFocusLostCallback([this, &events]()
+            {
                 events.focusLost();
                 controllerControl.setFocused(false);
             });
@@ -143,16 +161,38 @@ namespace GLibpp::Host {
             for (;;)
             {
                 const DWORD result = MsgWaitForMultipleObjectsEx(1, &signal.handle, INFINITE, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
-                if (result == WAIT_OBJECT_0 || result == WAIT_FAILED) return;
+                if (result == WAIT_OBJECT_0 || result == WAIT_FAILED)
+                {
+                    return;
+                }
                 window.pollEvents();
             }
         }
 
-        uint32_t clientWidth() const noexcept { return window.getClientWidth(); }
-        uint32_t clientHeight() const noexcept { return window.getClientHeight(); }
-        void hide() noexcept { window.hide(); }
-        void postTitle(const char* utf8) { window.postTitle(utf8); }
-        Presenter presenter() { return Presenter(window); }
+        uint32_t clientWidth() const noexcept
+        {
+            return window.getClientWidth();
+        }
+
+        uint32_t clientHeight() const noexcept
+        {
+            return window.getClientHeight();
+        }
+
+        void hide() noexcept
+        {
+            window.hide();
+        }
+
+        void postTitle(const char* utf8)
+        {
+            window.postTitle(utf8);
+        }
+
+        Presenter presenter()
+        {
+            return Presenter(window);
+        }
 
         // prednost ma zarizeni, pro ktere engine zna profil
         std::unique_ptr<Controller> createController(Input::ControllerState& out, bool log)
@@ -161,21 +201,40 @@ namespace GLibpp::Host {
                 [](Input::DeviceId id) { return Input::findWheelProfile(id) != nullptr; }, log);
         }
 
-        void stopController() noexcept { controllerControl.requestStop(); }
+        void stopController() noexcept
+        {
+            controllerControl.requestStop();
+        }
 
-        static Assets::TextureData loadImage(const std::string& path) { return Platform::ImageLoaderWin32::Load(path); }
-        static std::filesystem::path executableDirectory() { return Platform::executableDirectory(); }
+        static Assets::TextureData loadImage(const std::string& path)
+        {
+            return Platform::ImageLoaderWin32::Load(path);
+        }
 
-        static void writeLog(Core::LogLevel level, std::string_view line) noexcept { Platform::writeLogLine(level, line); }
+        static std::filesystem::path executableDirectory()
+        {
+            return Platform::executableDirectory();
+        }
+
+        static void writeLog(Core::LogLevel level, std::string_view line) noexcept
+        {
+            Platform::writeLogLine(level, line);
+        }
 
         static void setThreadPriority(ThreadPriority priority) noexcept
         {
             int value = THREAD_PRIORITY_NORMAL;
             switch (priority)
             {
-            case ThreadPriority::BelowNormal: value = THREAD_PRIORITY_BELOW_NORMAL; break;
-            case ThreadPriority::AboveNormal: value = THREAD_PRIORITY_ABOVE_NORMAL; break;
-            case ThreadPriority::Highest:     value = THREAD_PRIORITY_HIGHEST; break;
+            case ThreadPriority::BelowNormal:
+                value = THREAD_PRIORITY_BELOW_NORMAL;
+                break;
+            case ThreadPriority::AboveNormal:
+                value = THREAD_PRIORITY_ABOVE_NORMAL;
+                break;
+            case ThreadPriority::Highest:
+                value = THREAD_PRIORITY_HIGHEST;
+                break;
             }
             SetThreadPriority(GetCurrentThread(), value);
         }

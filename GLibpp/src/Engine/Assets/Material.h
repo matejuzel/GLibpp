@@ -5,7 +5,8 @@
 #include "TextureMotion.h"
 #include "VertexProgram.h"
 
-namespace GLibpp::Assets {
+namespace GLibpp::Assets
+{
 
 // Material = jak se povrch kresli: shadery, textura a priznaky. Data, ne
 // kod - registruje se v ResourceManageru (materialRegister), instance na nej
@@ -17,7 +18,8 @@ namespace GLibpp::Assets {
 //
 // Vychozi hodnoty = vychozi material: plny povrch osvetleny Lambertem, bez
 // textury. Dostane ho instance, ktera zadny material neuvede.
-struct Material {
+struct Material
+{
     FragmentShaderId shader = FragmentShaderId::Lambert;
 
     // Textura pro texturovane shadery; smi to byt i streamovane misto (kresli

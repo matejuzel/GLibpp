@@ -10,7 +10,8 @@
 #include <stdexcept>
 #include <vector>
 
-namespace GLibpp::Render {
+namespace GLibpp::Render
+{
 
     // Mesh v pameti GPU: buffer poloh (vec4), indexu, UV (2 floaty na vrchol; mesh
     // bez nich ma nuly) a - kdyz je ma - normal (3 floaty) a barev (ARGB). Vrcholy jde prepsat
@@ -38,21 +39,38 @@ namespace GLibpp::Render {
         MeshGL(const GLApi& api, const Geometry::MeshData& mesh, int64_t maxBufferBytes)
             : api(api)
         {
-            if (mesh.indices.empty()) return;
+            if (mesh.indices.empty())
+            {
+                return;
+            }
             maxBufferBytes = std::min(maxBufferBytes, int64_t(INT32_MAX) * int64_t(sizeof(uint32_t)));   // pocet indexu je int32
-            try {
+            try
+            {
                 positions = upload(mesh.positions, maxBufferBytes, gl::kDynamicStorageBit);
                 indices = upload(mesh.indices, maxBufferBytes, 0);
                 uvs = upload(mesh.uvs.empty() ? std::vector<float>(mesh.positions.size() * 2, 0.0f) : mesh.uvs, maxBufferBytes, gl::kDynamicStorageBit);
-                if (!mesh.normals.empty()) normals = upload(mesh.normals, maxBufferBytes, gl::kDynamicStorageBit);
-                if (!mesh.colors.empty()) colors = upload(mesh.colors, maxBufferBytes, gl::kDynamicStorageBit);
+                if (!mesh.normals.empty())
+                {
+                    normals = upload(mesh.normals, maxBufferBytes, gl::kDynamicStorageBit);
+                }
+                if (!mesh.colors.empty())
+                {
+                    colors = upload(mesh.colors, maxBufferBytes, gl::kDynamicStorageBit);
+                }
                 indexCount = int32_t(mesh.indices.size());
                 vertexCount = mesh.positions.size();
             }
-            catch (...) { release(); throw; }
+            catch (...)
+            {
+                release();
+                throw;
+            }
         }
 
-        ~MeshGL() { release(); }
+        ~MeshGL()
+        {
+            release();
+        }
 
         MeshGL(const MeshGL&) = delete;
         MeshGL& operator=(const MeshGL&) = delete;
@@ -62,11 +80,23 @@ namespace GLibpp::Render {
         // Rozpracovane kresleni dobehne se starymi daty.
         void update(const Geometry::MeshData& mesh) noexcept
         {
-            if (vertexCount == 0 || mesh.positions.size() != vertexCount) return;
+            if (vertexCount == 0 || mesh.positions.size() != vertexCount)
+            {
+                return;
+            }
             write(positions, mesh.positions);
-            if (mesh.uvs.size() == vertexCount * 2) write(uvs, mesh.uvs);
-            if (normals && mesh.normals.size() == vertexCount * 3) write(normals, mesh.normals);
-            if (colors && mesh.colors.size() == vertexCount) write(colors, mesh.colors);
+            if (mesh.uvs.size() == vertexCount * 2)
+            {
+                write(uvs, mesh.uvs);
+            }
+            if (normals && mesh.normals.size() == vertexCount * 3)
+            {
+                write(normals, mesh.normals);
+            }
+            if (colors && mesh.colors.size() == vertexCount)
+            {
+                write(colors, mesh.colors);
+            }
         }
 
     private:
@@ -81,12 +111,16 @@ namespace GLibpp::Render {
         uint32_t upload(const std::vector<T>& data, int64_t maxBytes, uint32_t flags)
         {
             const int64_t bytes = int64_t(data.size() * sizeof(T));
-            if (bytes > maxBytes) fail("je vetsi, nez ovladac dovoli", bytes, 0);
+            if (bytes > maxBytes)
+            {
+                fail("je vetsi, nez ovladac dovoli", bytes, 0);
+            }
 
             uint32_t buffer = 0;
             api.CreateBuffers(1, &buffer);
             api.NamedBufferStorage(buffer, bytes, data.data(), flags);
-            if (const uint32_t error = api.takeError(); error != gl::kNoError) {
+            if (const uint32_t error = api.takeError(); error != gl::kNoError)
+            {
                 api.DeleteBuffers(1, &buffer);
                 fail(error == gl::kOutOfMemory ? "nestaci pamet" : "ovladac odmitl", bytes, error);
             }
@@ -96,7 +130,12 @@ namespace GLibpp::Render {
         void release() noexcept
         {
             for (const uint32_t* buffer : { &positions, &indices, &uvs, &normals, &colors })
-                if (*buffer) api.DeleteBuffers(1, buffer);
+            {
+                if (*buffer)
+                {
+                    api.DeleteBuffers(1, buffer);
+                }
+            }
         }
 
         [[noreturn]] static void fail(const char* reason, int64_t bytes, uint32_t code)

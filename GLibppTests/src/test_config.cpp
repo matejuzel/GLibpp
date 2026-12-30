@@ -30,9 +30,11 @@
 #include <vector>
 #include <string>
 
-namespace GLibppTests {
+namespace GLibppTests
+{
 
-    namespace {
+    namespace
+    {
 
         AppConfig parseText(const std::string& text)
         {
@@ -51,18 +53,38 @@ namespace GLibppTests {
             AppConfig c;
             c.backend = GLibpp::Host::BackendRequest::DIB;
             c.present = GLibpp::Host::PresenterRequest::GDI;
-            c.width = 1024; c.height = 768;
+            c.width = 1024;
+            c.height = 768;
             c.monitor = "\\\\.\\DISPLAY2";
-            c.fullscreen = true; c.maximized = true; c.hideCursor = true;
-            c.logicHz = 120.0f; c.vsync = false; c.fpsLimit = 72.5f;
-            c.worldScale = 3; c.terrainSeed = 12345u; c.terrainAmplitude = 2.5f; c.terrainUvRepeat = 8.0f;
-            c.fovDeg = 60.5f; c.nearZ = 0.125f; c.farZ = 300.0f;
-            c.clearGray = 0.75f; c.fog = FogMode::Ground; c.fogDensity = 0.125f;
-            c.fogGroundDensity = 0.25f; c.fogGroundFalloff = 2.5f;
-            c.panelShader = Id::SmoothLambert; c.capturePanelShader = Id::UvDebug;
-            c.cudaDiagnostics = false; c.interpClampLog = false; c.triangleStats = true; c.msaa = 8;
-            c.telemetry = true; c.telemetrySpikeMs = 40.0f; c.telemetryCsv = "work/telemetrie.csv";
-            c.wheelEnabled = true; c.wheelLog = true;
+            c.fullscreen = true;
+            c.maximized = true;
+            c.hideCursor = true;
+            c.logicHz = 120.0f;
+            c.vsync = false;
+            c.fpsLimit = 72.5f;
+            c.worldScale = 3;
+            c.terrainSeed = 12345u;
+            c.terrainAmplitude = 2.5f;
+            c.terrainUvRepeat = 8.0f;
+            c.fovDeg = 60.5f;
+            c.nearZ = 0.125f;
+            c.farZ = 300.0f;
+            c.clearGray = 0.75f;
+            c.fog = FogMode::Ground;
+            c.fogDensity = 0.125f;
+            c.fogGroundDensity = 0.25f;
+            c.fogGroundFalloff = 2.5f;
+            c.panelShader = Id::SmoothLambert;
+            c.capturePanelShader = Id::UvDebug;
+            c.cudaDiagnostics = false;
+            c.interpClampLog = false;
+            c.triangleStats = true;
+            c.msaa = 8;
+            c.telemetry = true;
+            c.telemetrySpikeMs = 40.0f;
+            c.telemetryCsv = "work/telemetrie.csv";
+            c.wheelEnabled = true;
+            c.wheelLog = true;
             return c;
         }
 
@@ -70,7 +92,13 @@ namespace GLibppTests {
         std::string differences(const AppConfig& a, const AppConfig& b)
         {
             std::string d;
-            auto field = [&d](bool same, const char* name) { if (!same) d += std::string(" ") + name; };
+            auto field = [&d](bool same, const char* name)
+            {
+                if (!same)
+                {
+                    d += std::string(" ") + name;
+                }
+            };
             field(a.backend == b.backend, "backend");
             field(a.width == b.width && a.height == b.height, "width/height");
             field(a.monitor == b.monitor, "monitor");
@@ -139,11 +167,14 @@ namespace GLibppTests {
             check(differences(reread, AppConfig{}).empty(), "vytvoreny soubor obsahuje defaulty");
 
             // existujici soubor: loadOrCreate ho nacte a neprepise
-            auto content = [](const std::filesystem::path& file) {
+            auto content = [](const std::filesystem::path& file)
+            {
                 std::ifstream in(file, std::ios::binary);
                 return std::string(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
             };
-            { std::ofstream(written, std::ios::app) << "# vlastni poznamka\n"; }
+            {
+                std::ofstream(written, std::ios::app) << "# vlastni poznamka\n";
+            }
             const std::string before = content(written);
             const AppConfig loaded = AppConfig::loadOrCreate(GLibpp::Core::pathToUtf8(written).c_str());
             check(differences(loaded, original).empty(), "loadOrCreate existujici soubor nacte");
@@ -161,19 +192,26 @@ namespace GLibppTests {
                 "pathFromUtf8: znak mimo BMP se zapise jako dvojice nahradnich polovin");
             const std::string samples[] = { "C:/a\xC4\x8D", "\xE2\x82\xAC/x", "\xF0\x9F\x98\x80.obj" };
             bool roundTrip = true;
-            for (const std::string& s : samples) roundTrip = roundTrip && pathToUtf8(pathFromUtf8(s)) == s;
+            for (const std::string& s : samples)
+            {
+                roundTrip = roundTrip && pathToUtf8(pathFromUtf8(s)) == s;
+            }
             check(roundTrip, "pathToUtf8(pathFromUtf8(x)) == x pro platne UTF-8");
 
             // neplatne UTF-8 nehazi, nahradi se U+FFFD
             bool threw = false;
             std::wstring bad, truncated, overlong, surrogate;
-            try {
+            try
+            {
                 bad = pathFromUtf8("\xE8x").native();             // bajt cp1250 (c s hackem)
                 truncated = pathFromUtf8("a\xC4").native();       // useknuty znak na konci
                 overlong = pathFromUtf8("\xC0\xAF").native();     // '/' zapsane dvema bajty
                 surrogate = pathFromUtf8("\xED\xA0\x80").native(); // nahradni polovina U+D800
             }
-            catch (...) { threw = true; }
+            catch (...)
+            {
+                threw = true;
+            }
             check(!threw && bad == L"\uFFFDx" && truncated == L"a\uFFFD", "pathFromUtf8: cizi bajt a useknuty znak = U+FFFD, bez vyjimky");
             check(!threw && overlong == L"\uFFFD", "pathFromUtf8: zbytecne dlouhy zapis neprojde jako '/'");
             check(!threw && surrogate == L"\uFFFD", "pathFromUtf8: nahradni polovina zapsana v UTF-8 = U+FFFD");
@@ -183,8 +221,14 @@ namespace GLibppTests {
                 "pathFromUtf8: U+10FFFF je posledni platny kod, vyssi = U+FFFD");
 
             std::string lone;
-            try { lone = pathToUtf8(std::filesystem::path(std::wstring{ L'x', wchar_t(0xD800), L'y' })); }
-            catch (...) { lone = "vyjimka"; }
+            try
+            {
+                lone = pathToUtf8(std::filesystem::path(std::wstring{ L'x', wchar_t(0xD800), L'y' }));
+            }
+            catch (...)
+            {
+                lone = "vyjimka";
+            }
             check(lone == "x\xEF\xBF\xBDy", "pathToUtf8: osamela nahradni polovina = U+FFFD, bez vyjimky");
         }
 
@@ -404,22 +448,44 @@ namespace GLibppTests {
             // preklep ve vyslovne volbe nesmi tise pustit auto
             AppConfig typo = parseText("[render]\nbackend = dbi\n");
             bool threw = false;
-            try { typo.requireValidChoices(); } catch (const std::runtime_error&) { threw = true; }
+            try
+            {
+                typo.requireValidChoices();
+            }
+            catch (const std::runtime_error&)
+            {
+                threw = true;
+            }
             check(typo.backendInvalid == "dbi" && threw, "backend: neplatna hodnota v ini je chyba pri startu");
 
             // prikazova radka prebije ini - i neplatne
             typo.applyArguments({ "--backend", "dib" });
             threw = false;
-            try { typo.requireValidChoices(); } catch (const std::runtime_error&) { threw = true; }
+            try
+            {
+                typo.requireValidChoices();
+            }
+            catch (const std::runtime_error&)
+            {
+                threw = true;
+            }
             check(typo.backend == Request::DIB && !threw, "backend: --backend prebije (i neplatnou) hodnotu z ini");
 
             AppConfig eq = parseText("[render]\nbackend = dib\n");
             eq.applyArguments({ "--backend=cuda" });
             check(eq.backend == Request::CUDA, "backend: --backend=hodnota funguje taky");
 
-            auto rejects = [](std::vector<std::string> args) {
+            auto rejects = [](std::vector<std::string> args)
+            {
                 AppConfig c;
-                try { c.applyArguments(args); } catch (const std::runtime_error&) { return true; }
+                try
+                {
+                    c.applyArguments(args);
+                }
+                catch (const std::runtime_error&)
+                {
+                    return true;
+                }
                 return false;
             };
             check(rejects({ "--backend" }) && rejects({ "--backend", "gl" }) && rejects({ "--fullscreen" }),
@@ -429,7 +495,8 @@ namespace GLibppTests {
             check(none.backend == Request::Auto, "backend: bez argumentu se nic nemeni");
 
             // zapis a zpetne nacteni (vychozi soubor ma radek backend)
-            for (const Request request : { Request::CUDA, Request::OpenGL, Request::D3D12 }) {
+            for (const Request request : { Request::CUDA, Request::OpenGL, Request::D3D12 })
+            {
                 AppConfig saved;
                 saved.backend = request;
                 const std::string path = "work_test_backend.ini";
@@ -459,28 +526,63 @@ namespace GLibppTests {
             // preklep ve vyslovne volbe nesmi tise pustit auto
             AppConfig typo = parseText("[render]\npresent = d3d13\n");
             bool threw = false;
-            try { typo.requireValidChoices(); } catch (const std::runtime_error&) { threw = true; }
+            try
+            {
+                typo.requireValidChoices();
+            }
+            catch (const std::runtime_error&)
+            {
+                threw = true;
+            }
             check(typo.presentInvalid == "d3d13" && threw, "present: neplatna hodnota v ini je chyba pri startu");
 
             // prikazova radka prebije ini - i neplatne; backend z ini zustane
             typo.applyArguments({ "--present", "gdi" });
             threw = false;
-            try { typo.requireValidChoices(); } catch (const std::runtime_error&) { threw = true; }
+            try
+            {
+                typo.requireValidChoices();
+            }
+            catch (const std::runtime_error&)
+            {
+                threw = true;
+            }
             check(typo.present == Present::GDI && !threw, "present: --present prebije (i neplatnou) hodnotu z ini");
 
             AppConfig both = parseText("[render]\nbackend = dbi\npresent = gdi\n");
             both.applyArguments({ "--present=d3d11" });
             threw = false;
-            try { both.requireValidChoices(); } catch (const std::runtime_error&) { threw = true; }
+            try
+            {
+                both.requireValidChoices();
+            }
+            catch (const std::runtime_error&)
+            {
+                threw = true;
+            }
             check(both.present == Present::D3D11 && threw,
                 "present: --present=hodnota funguje a neopravi neplatny backend z ini");
 
             AppConfig rejected;
             threw = false;
-            try { rejected.applyArguments({ "--present", "vulkan" }); } catch (const std::runtime_error&) { threw = true; }
+            try
+            {
+                rejected.applyArguments({ "--present", "vulkan" });
+            }
+            catch (const std::runtime_error&)
+            {
+                threw = true;
+            }
             check(threw && rejected.present == Present::Auto, "present: neplatna hodnota na prikazove radce je chyba");
             threw = false;
-            try { rejected.applyArguments({ "--present" }); } catch (const std::runtime_error&) { threw = true; }
+            try
+            {
+                rejected.applyArguments({ "--present" });
+            }
+            catch (const std::runtime_error&)
+            {
+                threw = true;
+            }
             check(threw, "present: chybejici hodnota je chyba");
         }
 

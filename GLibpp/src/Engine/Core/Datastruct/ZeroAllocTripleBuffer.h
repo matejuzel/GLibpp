@@ -5,10 +5,12 @@
 #include <new>
 #include <utility>
 
-namespace GLibpp::Core {
+namespace GLibpp::Core
+{
 
 template <typename T>
-class ZeroAllocTripleBuffer {
+class ZeroAllocTripleBuffer
+{
 public:
     ZeroAllocTripleBuffer()
         : producer_idx(0) // Producer má buffer 0
@@ -22,14 +24,19 @@ public:
     // Totez, ale tri buffery vyrobi make() - pro T, ktere z vychozi hodnoty
     // pouzit nejde (ukazatel na velky objekt).
     template <typename Make>
-    static ZeroAllocTripleBuffer filledBy(Make&& make) { return ZeroAllocTripleBuffer(FilledTag{}, make); }
+    static ZeroAllocTripleBuffer filledBy(Make&& make)
+    {
+        return ZeroAllocTripleBuffer(FilledTag{}, make);
+    }
 
     // --- PRODUCER API ---
-    T& get_write_buffer() {
+    T& get_write_buffer()
+    {
         return buffers[producer_idx];
     }
 
-    void publish() {
+    void publish()
+    {
         // Dopsaný buffer odložíme do dirty schránky označený jako čerstvý
         // a vezmeme si ten, který tam ležel (starý odložený, případně čerstvý
         // nepřečtený - ten se tím korektně zahodí, consumer bere jen nejnovější).
@@ -40,9 +47,11 @@ public:
     }
 
     // --- CONSUMER API ---
-    bool update_reader() {
+    bool update_reader()
+    {
         // Levná kontrola bez RMW: leží v dirty schránce nepřečtený stav?
-        if (!isFresh(dirty_idx.load(std::memory_order_acquire))) {
+        if (!isFresh(dirty_idx.load(std::memory_order_acquire)))
+        {
             return false;
         }
 
@@ -53,7 +62,8 @@ public:
         return true;
     }
 
-    const T& get_read_buffer() const {
+    const T& get_read_buffer() const
+    {
         return buffers[consumer_idx];
     }
 
@@ -61,7 +71,8 @@ public:
     // odnese bez kopie a misto nej vrati do obehu jiny - ten pristi
     // update_reader preda producentovi k prepsani. get_read_buffer do te doby
     // vraci ten vraceny, ne naposledy precteny.
-    void exchange_read_buffer(T& other) noexcept {
+    void exchange_read_buffer(T& other) noexcept
+    {
         std::swap(buffers[consumer_idx], other);
     }
 
@@ -81,9 +92,20 @@ private:
     // bity 0-1, FRESH sedí v bitu 2. Jeden atomik = žádná ztracená notifikace.
     static constexpr int FRESH_BIT = 0b100;
 
-    static constexpr int  withFresh(int idx) noexcept { return idx | FRESH_BIT; }
-    static constexpr int  stripFresh(int v) noexcept { return v & ~FRESH_BIT; }
-    static constexpr bool isFresh(int v) noexcept { return (v & FRESH_BIT) != 0; }
+    static constexpr int  withFresh(int idx) noexcept
+    {
+        return idx | FRESH_BIT;
+    }
+
+    static constexpr int  stripFresh(int v) noexcept
+    {
+        return v & ~FRESH_BIT;
+    }
+
+    static constexpr bool isFresh(int v) noexcept
+    {
+        return (v & FRESH_BIT) != 0;
+    }
 
 #ifdef __cpp_lib_hardware_interference_size
     static constexpr size_t cache_line = std::hardware_destructive_interference_size;

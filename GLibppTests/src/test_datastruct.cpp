@@ -37,46 +37,74 @@ using GLibpp::Core::StableRegistry;
 using GLibpp::Core::ZeroAllocStateHistory;
 using GLibpp::Core::ZeroAllocTripleBuffer;
 
-namespace {
+namespace
+{
 
     // ---- pomocne typy ----
 
     // Vetsi nez cache line a vsechna pole nesou tutez hodnotu: kdyby ctenar
     // nekdy videl buffer, do ktereho zapisovatel prave pise, pole se rozejdou.
-    struct Payload {
+    struct Payload
+    {
         static constexpr int kWords = 64;
         uint64_t v[kWords] = {};
 
-        void fill(uint64_t seq) { for (uint64_t& x : v) x = seq; }
-        bool consistent() const {
-            for (const uint64_t x : v) if (x != v[0]) return false;
+        void fill(uint64_t seq)
+        {
+            for (uint64_t& x : v)
+            {
+                x = seq;
+            }
+        }
+
+        bool consistent() const
+        {
+            for (const uint64_t x : v)
+            {
+                if (x != v[0])
+                {
+                    return false;
+                }
+            }
             return true;
         }
-        uint64_t seq() const { return v[0]; }
+
+        uint64_t seq() const
+        {
+            return v[0];
+        }
     };
 
     // presne 64 bitu - pozadavek AtomicMailboxu
-    struct Size {
+    struct Size
+    {
         uint32_t w = 0;
         uint32_t h = 0;
     };
 
     // Pocita zive instance a umi na povel vyhodit z konstruktoru -
     // pro kontroly, ze registr objekty neztraci ani nenici dvakrat.
-    struct Tracked {
+    struct Tracked
+    {
         static int live;
         static bool throwOnNextConstruct;
 
         int value;
 
-        explicit Tracked(int v) : value(v) {
-            if (throwOnNextConstruct) {
+        explicit Tracked(int v) : value(v)
+        {
+            if (throwOnNextConstruct)
+            {
                 throwOnNextConstruct = false;
                 throw std::runtime_error("Tracked: vyzadana vyjimka z konstruktoru");
             }
             ++live;
         }
-        ~Tracked() { --live; }
+
+        ~Tracked()
+        {
+            --live;
+        }
 
         Tracked(const Tracked&) = delete;
         Tracked& operator=(const Tracked&) = delete;
@@ -85,9 +113,15 @@ namespace {
     bool Tracked::throwOnNextConstruct = false;
 
     // deterministicky generator - stejna posloupnost operaci pri kazdem behu
-    struct Lcg {
+    struct Lcg
+    {
         uint32_t state;
-        uint32_t next() { state = state * 1664525u + 1013904223u; return state >> 8; }
+
+        uint32_t next()
+        {
+            state = state * 1664525u + 1013904223u;
+            return state >> 8;
+        }
     };
 
     // ---- ZeroAllocTripleBuffer ----
@@ -111,9 +145,12 @@ namespace {
         }
         {
             ZeroAllocTripleBuffer<int> tb;
-            tb.get_write_buffer() = 1; tb.publish();
-            tb.get_write_buffer() = 2; tb.publish();
-            tb.get_write_buffer() = 3; tb.publish();
+            tb.get_write_buffer() = 1;
+            tb.publish();
+            tb.get_write_buffer() = 2;
+            tb.publish();
+            tb.get_write_buffer() = 3;
+            tb.publish();
             check(tb.update_reader() == true && tb.get_read_buffer() == 3,
                 "triple buffer: po vice publish dostane ctenar NEJNOVEJSI stav (starsi se zahodi)");
             check(tb.update_reader() == false, "triple buffer: zahozene mezistavy se dodatecne nevynori");
@@ -121,7 +158,8 @@ namespace {
         {
             // rozepsany, nepublikovany stav nesmi byt ctenari videt
             ZeroAllocTripleBuffer<int> tb;
-            tb.get_write_buffer() = 5; tb.publish();
+            tb.get_write_buffer() = 5;
+            tb.publish();
             (void)tb.update_reader();
             tb.get_write_buffer() = 99;
             check(tb.get_read_buffer() == 5, "triple buffer: rozepsany buffer ctenar nevidi");
@@ -145,20 +183,31 @@ namespace {
         for (int step = 0; step < 20000; ++step)
         {
             const uint32_t op = rng.next() % 3;
-            if (op != 0) {
+            if (op != 0)
+            {
                 tb.get_write_buffer().fill(++seq);
                 tb.publish();
                 lastPublished = seq;
                 fresh = true;
-            } else {
+            }
+            else
+            {
                 const bool got = tb.update_reader();
-                if (got != fresh) ++wrongFlag;
-                if (got && tb.get_read_buffer().seq() != lastPublished) ++wrongValue;
+                if (got != fresh)
+                {
+                    ++wrongFlag;
+                }
+                if (got && tb.get_read_buffer().seq() != lastPublished)
+                {
+                    ++wrongValue;
+                }
                 fresh = false;
             }
 
             if (static_cast<const void*>(&tb.get_write_buffer()) == static_cast<const void*>(&tb.get_read_buffer()))
+            {
                 ++aliasing;
+            }
         }
 
         GLibppTests::check(aliasing == 0,
@@ -186,14 +235,19 @@ namespace {
         std::atomic<uint32_t> roundDone{ 0 };
         std::atomic<uint64_t> lastOfRound{ 0 };
 
-        std::thread producer([&]() {
+        std::thread producer([&]()
+        {
             uint64_t seq = 0;
             for (uint32_t r = 1; r <= kRounds; ++r)
             {
-                while (roundStart.load(std::memory_order_acquire) != r) std::this_thread::yield();
+                while (roundStart.load(std::memory_order_acquire) != r)
+                {
+                    std::this_thread::yield();
+                }
 
                 const uint32_t burst = (r % 4u) + 1u;
-                for (uint32_t k = 0; k < burst; ++k) {
+                for (uint32_t k = 0; k < burst; ++k)
+                {
                     tb.get_write_buffer().fill(++seq);
                     tb.publish();
                 }
@@ -209,10 +263,17 @@ namespace {
         // nesmi test zaseknout - ma ho shodit
         constexpr int kMaxDrain = 1000000;
 
-        auto inspect = [&]() {
+        auto inspect = [&]()
+        {
             const Payload& p = tb.get_read_buffer();
-            if (!p.consistent()) ++torn;
-            if (p.seq() < prev) ++backwards;
+            if (!p.consistent())
+            {
+                ++torn;
+            }
+            if (p.seq() < prev)
+            {
+                ++backwards;
+            }
             prev = p.seq();
         };
 
@@ -224,25 +285,49 @@ namespace {
             // po delsi rade neuspechu ale pusti procesor - na jednom jadre by
             // jinak kazde kolo cekalo na konec casoveho kvanta
             int misses = 0;
-            while (roundDone.load(std::memory_order_acquire) != r) {
-                if (tb.update_reader()) { inspect(); misses = 0; }
-                else if (++misses >= 256) { std::this_thread::yield(); misses = 0; }
+            while (roundDone.load(std::memory_order_acquire) != r)
+            {
+                if (tb.update_reader())
+                {
+                    inspect();
+                    misses = 0;
+                }
+                else if (++misses >= 256)
+                {
+                    std::this_thread::yield();
+                    misses = 0;
+                }
             }
             // zapisovatel v tomhle kole uz nic neposle - dobrat, co zbylo
             int drained = 0;
-            while (tb.update_reader()) {
+            while (tb.update_reader())
+            {
                 inspect();
-                if (++drained >= kMaxDrain) { ++stuck; break; }
+                if (++drained >= kMaxDrain)
+                {
+                    ++stuck;
+                    break;
+                }
             }
-            if (stuck) break;
+            if (stuck)
+            {
+                break;
+            }
 
-            if (tb.get_read_buffer().seq() != lastOfRound.load(std::memory_order_acquire)) ++lostFinal;
+            if (tb.get_read_buffer().seq() != lastOfRound.load(std::memory_order_acquire))
+            {
+                ++lostFinal;
+            }
         }
 
         // po predcasnem konci (pojistka) nechat zapisovatele dobehnout
-        for (uint32_t r = roundStart.load() + 1; r <= kRounds; ++r) {
+        for (uint32_t r = roundStart.load() + 1; r <= kRounds; ++r)
+        {
             roundStart.store(r, std::memory_order_release);
-            while (roundDone.load(std::memory_order_acquire) != r) std::this_thread::yield();
+            while (roundDone.load(std::memory_order_acquire) != r)
+            {
+                std::this_thread::yield();
+            }
         }
         producer.join();
 
@@ -277,7 +362,10 @@ namespace {
         }
         {
             ZeroAllocStateHistory<int, 3> h;
-            for (int i = 1; i <= 5; ++i) h.advance_and_load_current(i);
+            for (int i = 1; i <= 5; ++i)
+            {
+                h.advance_and_load_current(i);
+            }
             check(h.get(0) == 5, "historie: vek 0 je naposledy vlozeny stav");
             check(h.get(1) == 4 && h.get(2) == 3, "historie: vek roste smerem do minulosti (4, 3)");
             check(h.get_current() == 5 && h.get_previous() == 4,
@@ -321,7 +409,10 @@ namespace {
             h.advance_and_get_current() = 2;
             check(h.size() == 2, "historie: vlozeni pres advance_and_get_current se pocita take");
 
-            for (int i = 3; i <= 8; ++i) h.advance_and_load_current(i);
+            for (int i = 3; i <= 8; ++i)
+            {
+                h.advance_and_load_current(i);
+            }
             check(h.size() == 3, "historie: size() se zastavi na kapacite");
         }
     }
@@ -368,8 +459,12 @@ namespace {
         AtomicMailbox<Size> box;
         std::atomic<bool> done{ false };
 
-        std::thread producer([&]() {
-            for (uint32_t i = 1; i <= kCount; ++i) box.set({ i, i * 3u + 1u });
+        std::thread producer([&]()
+        {
+            for (uint32_t i = 1; i <= kCount; ++i)
+            {
+                box.set({ i, i * 3u + 1u });
+            }
             done.store(true, std::memory_order_release);
         });
 
@@ -377,20 +472,38 @@ namespace {
         uint32_t last = 0;
 
         bool stuck = false;
-        auto drain = [&]() {
+        auto drain = [&]()
+        {
             Size s{};
             int n = 0;
-            while (box.consume(s)) {
-                if (s.h != s.w * 3u + 1u) ++torn;
-                if (s.w <= last) ++backwards;
+            while (box.consume(s))
+            {
+                if (s.h != s.w * 3u + 1u)
+                {
+                    ++torn;
+                }
+                if (s.w <= last)
+                {
+                    ++backwards;
+                }
                 last = s.w;
                 // pojistka proti implementaci, ktera schranku nevyprazdni
-                if (++n >= 1000000) { stuck = true; break; }
+                if (++n >= 1000000)
+                {
+                    stuck = true;
+                    break;
+                }
             }
         };
 
-        while (!done.load(std::memory_order_acquire) && !stuck) drain();
-        if (!stuck) drain();
+        while (!done.load(std::memory_order_acquire) && !stuck)
+        {
+            drain();
+        }
+        if (!stuck)
+        {
+            drain();
+        }
         producer.join();
 
         GLibppTests::check(!stuck, "mailbox (2 vlakna): vybrana hodnota se nevydava znovu (consume se nezacykli)");
@@ -503,7 +616,10 @@ namespace {
             // adresa objektu se nesmi zmenit, ani kdyz registr roste (drzi se reference)
             const Tracked* addrA = &reg.get(a);
             std::vector<Registry::Handle> extra;
-            for (int i = 0; i < 200; ++i) extra.push_back(reg.add(1000 + i));
+            for (int i = 0; i < 200; ++i)
+            {
+                extra.push_back(reg.add(1000 + i));
+            }
             check(&reg.get(a) == addrA && reg.get(a).value == 10,
                 "registr: adresa objektu je stabilni i po pridani dalsich 200");
 
@@ -530,9 +646,13 @@ namespace {
 
             // forEach: prave zive objekty, kazdy jednou, s handlem, ktery na nej opravdu vede
             int visited = 0, mismatched = 0;
-            reg.forEach([&](Registry::Handle h, const Tracked& t) {
+            reg.forEach([&](Registry::Handle h, const Tracked& t)
+            {
                 ++visited;
-                if (!reg.isValid(h) || &reg.get(h) != &t) ++mismatched;
+                if (!reg.isValid(h) || &reg.get(h) != &t)
+                {
+                    ++mismatched;
+                }
             });
             check(visited == Tracked::live, "registr: forEach navstivi prave zive objekty ("
                 + std::to_string(visited) + " z " + std::to_string(Tracked::live) + ")");
@@ -561,7 +681,14 @@ namespace {
             // (resize targetu) pak ma v ruce porad platny handle na puvodni objekt.
             Tracked::throwOnNextConstruct = true;
             bool threw = false;
-            try { reg.reset(a, 200); } catch (const std::runtime_error&) { threw = true; }
+            try
+            {
+                reg.reset(a, 200);
+            }
+            catch (const std::runtime_error&)
+            {
+                threw = true;
+            }
             Tracked::throwOnNextConstruct = false;
 
             check(threw, "registr: vyjimka z konstruktoru pri reset() dojde k volajicimu");
@@ -587,7 +714,14 @@ namespace {
 
             Tracked::throwOnNextConstruct = true;
             bool threw = false;
-            try { (void)reg.add(3); } catch (const std::runtime_error&) { threw = true; }
+            try
+            {
+                (void)reg.add(3);
+            }
+            catch (const std::runtime_error&)
+            {
+                threw = true;
+            }
             Tracked::throwOnNextConstruct = false;
 
             check(threw, "registr: vyjimka z konstruktoru pri add() dojde k volajicimu");
@@ -637,7 +771,11 @@ namespace {
             "tabulka handlu: nova generace nahradi stareho vlastnika radku");
 
         int sum = 0, count = 0;
-        map.forEach([&](int& v) { sum += v; ++count; });
+        map.forEach([&](int& v)
+        {
+            sum += v;
+            ++count;
+        });
         check(count == 2 && sum == 42, "tabulka handlu: forEach() projde prave pripojene hodnoty");
 
         map.erase(H{ 3, 2 });
@@ -650,7 +788,8 @@ namespace {
 
 }
 
-namespace GLibppTests {
+namespace GLibppTests
+{
 
     void runDataStructTests()
     {

@@ -13,7 +13,8 @@
 #include <utility>
 #include <vector>
 
-namespace GLibpp::Render {
+namespace GLibpp::Render
+{
 
     // Mesh v pameti karty: jeden buffer, v nem za sebou polohy (float4), indexy,
     // UV (2 floaty na vrchol; mesh bez nich ma nuly) a kdyz je ma, normaly
@@ -39,8 +40,14 @@ namespace GLibpp::Render {
 
         MeshD3D12(ID3D12Device& device, CommandQueueD3D12& commands, const Geometry::MeshData& mesh)
         {
-            if (mesh.indices.empty()) return;
-            if (mesh.indices.size() > UINT32_MAX) throw std::runtime_error("Direct3D 12: mesh ma vic indexu, nez jde nakreslit");
+            if (mesh.indices.empty())
+            {
+                return;
+            }
+            if (mesh.indices.size() > UINT32_MAX)
+            {
+                throw std::runtime_error("Direct3D 12: mesh ma vic indexu, nez jde nakreslit");
+            }
 
             const std::vector<float> zeros(mesh.uvs.empty() ? mesh.positions.size() * 2 : 0, 0.0f);
             const std::vector<float>& uvData = mesh.uvs.empty() ? zeros : mesh.uvs;
@@ -66,15 +73,24 @@ namespace GLibpp::Render {
             upload->Unmap(0, nullptr);
 
             // buffer si stav (kopie, cteni) meni sam, mezi seznamy prikazu se vraci
-            if (ID3D12GraphicsCommandList* const list = commands.list()) list->CopyBufferRegion(buffer.Get(), 0, upload.Get(), 0, bytes);
+            if (ID3D12GraphicsCommandList* const list = commands.list())
+            {
+                list->CopyBufferRegion(buffer.Get(), 0, upload.Get(), 0, bytes);
+            }
             verifyD3D12(commands.submitAndWait(), what);
 
             const D3D12_GPU_VIRTUAL_ADDRESS start = buffer->GetGPUVirtualAddress();
             positions = start + positionsAt;
             indices = start + indicesAt;
             uvs = start + uvsAt;
-            if (!mesh.normals.empty()) normals = start + normalsAt;
-            if (!mesh.colors.empty()) colors = start + colorsAt;
+            if (!mesh.normals.empty())
+            {
+                normals = start + normalsAt;
+            }
+            if (!mesh.colors.empty())
+            {
+                colors = start + colorsAt;
+            }
             indexCount = uint32_t(mesh.indices.size());
             vertexCount = mesh.positions.size();
         }
@@ -86,11 +102,23 @@ namespace GLibpp::Render {
         // dojde pamet; zmena pak muze byt jen castecna.
         void update(ID3D12Device& device, CommandQueueD3D12& commands, const Geometry::MeshData& mesh)
         {
-            if (vertexCount == 0 || mesh.positions.size() != vertexCount) return;
+            if (vertexCount == 0 || mesh.positions.size() != vertexCount)
+            {
+                return;
+            }
             replace(device, commands, newPositions, positions, mesh.positions);
-            if (mesh.uvs.size() == vertexCount * 2) replace(device, commands, newUvs, uvs, mesh.uvs);
-            if (normals && mesh.normals.size() == vertexCount * 3) replace(device, commands, newNormals, normals, mesh.normals);
-            if (colors && mesh.colors.size() == vertexCount) replace(device, commands, newColors, colors, mesh.colors);
+            if (mesh.uvs.size() == vertexCount * 2)
+            {
+                replace(device, commands, newUvs, uvs, mesh.uvs);
+            }
+            if (normals && mesh.normals.size() == vertexCount * 3)
+            {
+                replace(device, commands, newNormals, normals, mesh.normals);
+            }
+            if (colors && mesh.colors.size() == vertexCount)
+            {
+                replace(device, commands, newColors, colors, mesh.colors);
+            }
         }
 
         MeshD3D12(const MeshD3D12&) = delete;
@@ -128,7 +156,10 @@ namespace GLibpp::Render {
         template <typename T>
         static void write(void* to, size_t at, const std::vector<T>& data) noexcept
         {
-            if (!data.empty()) std::memcpy(static_cast<uint8_t*>(to) + at, data.data(), data.size() * sizeof(T));
+            if (!data.empty())
+            {
+                std::memcpy(static_cast<uint8_t*>(to) + at, data.data(), data.size() * sizeof(T));
+            }
         }
     };
 

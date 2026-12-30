@@ -40,13 +40,25 @@
 #include "Utf8Path.h"
 #include "Vec4.h"
 
-namespace Weather {
+namespace Weather
+{
 
     using Light = GLibpp::Render::LightColor;
 
-    inline Light operator*(const Light& c, float k) { return { c.r * k, c.g * k, c.b * k }; }
-    inline Light operator+(const Light& a, const Light& b) { return { a.r + b.r, a.g + b.g, a.b + b.b }; }
-    inline Light mix(const Light& a, const Light& b, float t) { return a * (1.0f - t) + b * t; }
+    inline Light operator*(const Light& c, float k)
+    {
+        return { c.r * k, c.g * k, c.b * k };
+    }
+
+    inline Light operator+(const Light& a, const Light& b)
+    {
+        return { a.r + b.r, a.g + b.g, a.b + b.b };
+    }
+
+    inline Light mix(const Light& a, const Light& b, float t)
+    {
+        return a * (1.0f - t) + b * t;
+    }
 
     inline float smooth(float from, float to, float x)
     {
@@ -56,7 +68,8 @@ namespace Weather {
 
     // Vzduch v jednom okamziku: hodnoty vsech krivek a pocasi. Samy float, takze
     // prechod mezi pocasimi i mezi stavy logiky je jedina smycka (mix).
-    struct Air {
+    struct Air
+    {
         Light sun{}, around{}, fog{}, sky{}, haze{}, clouds{};
         float sunPower = 0.0f, aroundPower = 0.0f;
         float fogStart = 0.0f, fogEnd = 1000.0f, fogPower = 0.0f;   // m; mlha od start k end linearne na power
@@ -66,17 +79,34 @@ namespace Weather {
     inline constexpr size_t kAirFloats = sizeof(Air) / sizeof(float);
     static_assert(std::is_standard_layout_v<Air> && kAirFloats == 6 * 3 + 8);   // cte se jako pole floatu
 
-    inline float* floats(Air& a) { return &a.sun.r; }
-    inline const float* floats(const Air& a) { return &a.sun.r; }
+    inline float* floats(Air& a)
+    {
+        return &a.sun.r;
+    }
+
+    inline const float* floats(const Air& a)
+    {
+        return &a.sun.r;
+    }
 
     inline Air mix(const Air& a, const Air& b, float t)
     {
         Air out;
-        for (size_t i = 0; i < kAirFloats; ++i) floats(out)[i] = floats(a)[i] + (floats(b)[i] - floats(a)[i]) * t;
+        for (size_t i = 0; i < kAirFloats; ++i)
+        {
+            floats(out)[i] = floats(a)[i] + (floats(b)[i] - floats(a)[i]) * t;
+        }
         return out;
     }
 
-    struct CurveInfo { const char* name; size_t offset; size_t size; };   // offset ve floatech Air
+    // offset ve floatech Air
+    struct CurveInfo
+    {
+        const char* name;
+        size_t offset;
+        size_t size;
+    };
+
     inline constexpr CurveInfo kCurves[] = {
         { "slunce", offsetof(Air, sun) / 4, 3 },          { "slunce_sila", offsetof(Air, sunPower) / 4, 1 },
         { "okoli", offsetof(Air, around) / 4, 3 },        { "okoli_sila", offsetof(Air, aroundPower) / 4, 1 },
@@ -86,9 +116,19 @@ namespace Weather {
         { "mraky", offsetof(Air, cloudiness) / 4, 1 },    { "mraky_barva", offsetof(Air, clouds) / 4, 3 },
     };
 
-    struct Kind {
-        struct Key { float time; std::array<float, 3> value; };
-        struct Curve { const CurveInfo* info; std::vector<Key> keys; };
+    struct Kind
+    {
+        struct Key
+        {
+            float time;
+            std::array<float, 3> value;
+        };
+
+        struct Curve
+        {
+            const CurveInfo* info;
+            std::vector<Key> keys;
+        };
 
         std::string name;
         bool selectable = true;
@@ -101,24 +141,37 @@ namespace Weather {
             Air air;
             air.rain = rain;
             air.thunder = thunder;
-            for (const Curve& c : curves) {
+            for (const Curve& c : curves)
+            {
                 size_t next = 0;
-                while (next < c.keys.size() && c.keys[next].time <= t) ++next;
+                while (next < c.keys.size() && c.keys[next].time <= t)
+                {
+                    ++next;
+                }
                 const Key& b = c.keys[next % c.keys.size()];
                 const Key& a = c.keys[(next + c.keys.size() - 1) % c.keys.size()];
                 float length = b.time - a.time, passed = t - a.time;
-                if (length <= 0.0f) length += 1.0f;   // pres pulnoc
-                if (passed < 0.0f) passed += 1.0f;
+                if (length <= 0.0f)
+                {
+                    length += 1.0f;   // pres pulnoc
+                }
+                if (passed < 0.0f)
+                {
+                    passed += 1.0f;
+                }
                 // klice v case 0 i 1 a t presne 1: usek nulove delky
                 const float part = length > 0.0f ? std::min(passed / length, 1.0f) : 0.0f;
                 for (size_t i = 0; i < c.info->size; ++i)
+                {
                     floats(air)[c.info->offset + i] = a.value[i] + (b.value[i] - a.value[i]) * part;
+                }
             }
             return air;
         }
     };
 
-    struct Zone {
+    struct Zone
+    {
         size_t kind = 0;
         bool box = false;
         Vec4 center{ 0.0f, 0.0f, 0.0f, 1.0f };
@@ -131,31 +184,53 @@ namespace Weather {
         {
             const Vec4 d(p.x - center.x, p.y - center.y, p.z - center.z, 0.0f);
             float w = 1.0f;
-            for (int i = 0; i < (box ? 3 : 1); ++i) {
+            for (int i = 0; i < (box ? 3 : 1); ++i)
+            {
                 const float x = box ? std::fabs(d.x * axes[i].x + d.y * axes[i].y + d.z * axes[i].z) : d.length();
-                if (x >= outer[i]) return 0.0f;
-                if (x > inner[i]) w = std::min(w, (outer[i] - x) / (outer[i] - inner[i]));
+                if (x >= outer[i])
+                {
+                    return 0.0f;
+                }
+                if (x > inner[i])
+                {
+                    w = std::min(w, (outer[i] - x) / (outer[i] - inner[i]));
+                }
             }
             return w;
         }
     };
 
-    struct Climate {
+    struct Climate
+    {
         std::vector<Kind> kinds;    // ty, ktere nabizi klavesa P, jsou prvni
         std::vector<Zone> zones;
 
-        size_t selectable() const { return size_t(std::count_if(kinds.begin(), kinds.end(), [](const Kind& k) { return k.selectable; })); }
+        size_t selectable() const
+        {
+            return size_t(std::count_if(kinds.begin(), kinds.end(), [](const Kind& k) { return k.selectable; }));
+        }
 
         // vzduch v miste p v case dne t, kdyz venku panuje pocasi weather
         Air at(size_t weather, float t, const Vec4& p) const
         {
             Air air = kinds[weather].at(t);
-            for (const Zone& z : zones) {
+            for (const Zone& z : zones)
+            {
                 const float w = z.weight(p);
-                if (w <= 0.0f) continue;
+                if (w <= 0.0f)
+                {
+                    continue;
+                }
                 Air inside = kinds[z.kind].at(t);
-                if (z.fogEnd > 0.0f) inside.fogEnd = z.fogEnd;
-                if (!z.box) { inside.rain = air.rain; inside.thunder = air.thunder; }   // pod sirym nebem prsi dal
+                if (z.fogEnd > 0.0f)
+                {
+                    inside.fogEnd = z.fogEnd;
+                }
+                if (!z.box)
+                {
+                    inside.rain = air.rain;
+                    inside.thunder = air.thunder;
+                }   // pod sirym nebem prsi dal
                 air = mix(air, inside, w);
             }
             return air;
@@ -169,59 +244,118 @@ namespace Weather {
         std::vector<Kind>& kinds = climate.kinds;
         std::ifstream file(GLibpp::Core::pathFromUtf8(path));
         std::string line;
-        while (file && std::getline(file, line)) {
+        while (file && std::getline(file, line))
+        {
             std::istringstream in(line);
             std::string keyword;
             in >> keyword;
-            if (keyword.empty() || keyword[0] == '#') continue;
+            if (keyword.empty() || keyword[0] == '#')
+            {
+                continue;
+            }
             const auto wrong = [&] { return std::runtime_error("Svet: " + path + " ma neplatny radek: " + line.substr(0, 80)); };
-            if (keyword == "pocasi" || keyword == "pocasizony") {
+            if (keyword == "pocasi" || keyword == "pocasizony")
+            {
                 kinds.emplace_back();
                 in >> kinds.back().name;
                 kinds.back().selectable = keyword == "pocasi";
-                if (kinds.size() > 1 && kinds.back().selectable && !kinds[kinds.size() - 2].selectable) throw wrong();
+                if (kinds.size() > 1 && kinds.back().selectable && !kinds[kinds.size() - 2].selectable)
+                {
+                    throw wrong();
+                }
                 continue;
             }
-            if (keyword == "zona") {
+            if (keyword == "zona")
+            {
                 Zone z;
                 std::string shape, name;
                 in >> shape >> name >> z.center.x >> z.center.y >> z.center.z;
                 z.box = shape == "kvadr";
                 const int sizes = z.box ? 3 : 1;
-                if (z.box) for (Vec4& a : z.axes) in >> a.x >> a.y >> a.z;
-                for (int i = 0; i < sizes; ++i) in >> z.inner[i];
-                for (int i = 0; i < sizes; ++i) in >> z.outer[i];
+                if (z.box)
+                {
+                    for (Vec4& a : z.axes)
+                    {
+                        in >> a.x >> a.y >> a.z;
+                    }
+                }
+                for (int i = 0; i < sizes; ++i)
+                {
+                    in >> z.inner[i];
+                }
+                for (int i = 0; i < sizes; ++i)
+                {
+                    in >> z.outer[i];
+                }
                 in >> z.fogEnd;
                 const auto kind = std::find_if(kinds.begin(), kinds.end(), [&](const Kind& k) { return k.name == name; });
-                if (in.fail() || kind == kinds.end() || (!z.box && shape != "koule")) throw wrong();
+                if (in.fail() || kind == kinds.end() || (!z.box && shape != "koule"))
+                {
+                    throw wrong();
+                }
                 z.kind = size_t(kind - kinds.begin());
                 climate.zones.push_back(z);
                 continue;
             }
-            if (kinds.empty()) throw wrong();
-            if (keyword == "dest") in >> kinds.back().rain;
-            else if (keyword == "hrom") in >> kinds.back().thunder;
-            else if (keyword == "krivka") {
+            if (kinds.empty())
+            {
+                throw wrong();
+            }
+            if (keyword == "dest")
+            {
+                in >> kinds.back().rain;
+            }
+            else if (keyword == "hrom")
+            {
+                in >> kinds.back().thunder;
+            }
+            else if (keyword == "krivka")
+            {
                 std::string name;
                 in >> name;
                 const auto info = std::find_if(std::begin(kCurves), std::end(kCurves), [&](const CurveInfo& c) { return name == c.name; });
-                if (info == std::end(kCurves)) throw wrong();
+                if (info == std::end(kCurves))
+                {
+                    throw wrong();
+                }
                 Kind::Curve curve{ info, {} };
-                for (Kind::Key key{}; in >> key.time;) {
-                    for (size_t i = 0; i < info->size; ++i) in >> key.value[i];
+                for (Kind::Key key{}; in >> key.time;)
+                {
+                    for (size_t i = 0; i < info->size; ++i)
+                    {
+                        in >> key.value[i];
+                    }
                     const float previous = curve.keys.empty() ? -1.0f : curve.keys.back().time;
-                    if (!in || !(key.time >= 0.0f && key.time <= 1.0f && key.time > previous)) throw wrong();
+                    if (!in || !(key.time >= 0.0f && key.time <= 1.0f && key.time > previous))
+                    {
+                        throw wrong();
+                    }
                     curve.keys.push_back(key);
                 }
-                if (curve.keys.empty()) throw wrong();
+                if (curve.keys.empty())
+                {
+                    throw wrong();
+                }
                 kinds.back().curves.push_back(std::move(curve));
                 continue;
             }
-            else if (keyword == "vitr") continue;
-            else throw wrong();
-            if (in.fail()) throw wrong();
+            else if (keyword == "vitr")
+            {
+                continue;
+            }
+            else
+            {
+                throw wrong();
+            }
+            if (in.fail())
+            {
+                throw wrong();
+            }
         }
-        if (!kinds.empty() && climate.selectable() == 0) throw std::runtime_error("Svet: " + path + " nema zadny radek pocasi");
+        if (!kinds.empty() && climate.selectable() == 0)
+        {
+            throw std::runtime_error("Svet: " + path + " nema zadny radek pocasi");
+        }
         return climate;
     }
 
@@ -236,8 +370,16 @@ namespace Weather {
         const Vec4 d(std::cos(a), std::sin(a) * height, 0.45f * std::sin(a), 0.0f);
         return d * (1.0f / d.length());
     }
-    inline Vec4 sunDirection(float t) { return arc((t - kSunrise) / (kSunset - kSunrise), 1.1f); }
-    inline Vec4 moonDirection(float t) { return arc((t - kSunset + (t < 0.5f ? 1.0f : 0.0f)) / (1.0f - kSunset + kSunrise), 0.8f); }
+
+    inline Vec4 sunDirection(float t)
+    {
+        return arc((t - kSunrise) / (kSunset - kSunrise), 1.1f);
+    }
+
+    inline Vec4 moonDirection(float t)
+    {
+        return arc((t - kSunset + (t < 0.5f ? 1.0f : 0.0f)) / (1.0f - kSunset + kSunrise), 0.8f);
+    }
 
     // Blesk v case behu: 0 = nic, 1 = nejjasnejsi. Rozhoduje se po usecich
     // 2,5 s z cisla useku, takze stejny cas da vzdy stejny obraz.
@@ -246,15 +388,24 @@ namespace Weather {
         constexpr double kSlot = 2.5;
         const double slot = std::floor(seconds / kSlot);
         uint32_t h = static_cast<uint32_t>(static_cast<int64_t>(slot)) * 2654435761u;
-        h ^= h >> 15; h *= 2246822519u; h ^= h >> 13;
-        if (float(h & 0xFFFFu) / 65535.0f >= thunder * 45.0f) return 0.0f;
+        h ^= h >> 15;
+        h *= 2246822519u;
+        h ^= h >> 13;
+        if (float(h & 0xFFFFu) / 65535.0f >= thunder * 45.0f)
+        {
+            return 0.0f;
+        }
         const float since = static_cast<float>(seconds - slot * kSlot) - float(h >> 16) / 65535.0f * 1.5f;
-        if (since < 0.0f) return 0.0f;
+        if (since < 0.0f)
+        {
+            return 0.0f;
+        }
         const float again = since - 0.16f;   // druhy, slabsi zablesk
         return std::min(1.0f, std::exp(-since * 11.0f) + (again > 0.0f ? 0.7f * std::exp(-again * 6.0f) : 0.0f));
     }
 
-    struct Lighting {
+    struct Lighting
+    {
         Vec4 toward{ 0.0f, 1.0f, 0.0f, 0.0f };
         Light diffuse{}, ambient{};
         Light sky{}, haze{}, fog{}, clouds{};   // barvy oblohy 0..1
@@ -274,7 +425,8 @@ namespace Weather {
         // tesne nad obzorem slabne, at se slunce s mesicem vystrida bez skoku
         const Light sun = air.sun * (air.sunPower * smooth(0.0f, 0.10f, out.toward.y));
         const Light around = air.around * air.aroundPower + Light{ 1.6f, 1.8f, 2.3f } * flash;
-        const auto split = [](float s, float a, float& diffuse, float& ambient) {
+        const auto split = [](float s, float a, float& diffuse, float& ambient)
+        {
             const float all = s + a, shown = 1.0f - std::exp(-1.5f * all);
             ambient = all > 0.0f ? shown * a / all : 0.0f;
             diffuse = shown - ambient;
@@ -285,7 +437,8 @@ namespace Weather {
 
         const Light glow = Light{ 0.35f, 0.4f, 0.5f } * flash;
         // hra obraz nakonec zesvetli (HDR a zare); stredni tony se tu zvednou
-        const auto lifted = [](const Light& c) {
+        const auto lifted = [](const Light& c)
+        {
             const auto up = [](float x) { return 1.0f - std::pow(1.0f - std::clamp(x, 0.0f, 1.0f), 1.6f); };
             return Light{ up(c.r), up(c.g), up(c.b) };
         };
@@ -310,7 +463,8 @@ namespace Weather {
     // Obloha jsou pruhledne vrstvy kolem kamery kreslene pred svetem: hloubku
     // nezapisuji, takze je svet prekryje. Barvu vrstvy dava odstin instance,
     // tvar prechodu alfa vrcholu.
-    class Sky {
+    class Sky
+    {
     public:
 
         static constexpr size_t kCommands = 64;   // kolik prikazu nejvys prida draw + drawRain
@@ -323,7 +477,8 @@ namespace Weather {
             const MaterialHandle cloud = resources.materialRegister({ .shader = shader, .texture = assets.texture("obloha_mraky.png"),
                 .blend = true, .motion = { .scrollU = 0.0022f, .scrollV = 0.0009f } });
             const MaterialHandle face = resources.materialRegister({ .shader = shader, .texture = assets.texture("obloha_mesic.png"), .blend = true });
-            const auto item = [&](GLibpp::Geometry::MeshData mesh, MaterialHandle material) {
+            const auto item = [&](GLibpp::Geometry::MeshData mesh, MaterialHandle material)
+            {
                 return MeshInstance{ .mesh = resources.meshRegister(std::move(mesh)), .material = material };
             };
 
@@ -332,13 +487,17 @@ namespace Weather {
             m_cover = item(dome([](float) { return 1.0f; }), plain);
             // pruhlednost texturovane vrstvy dava jen alfa vrcholu, proto
             // hotove site pro kazdy stupen oblacnosti
-            for (size_t i = 0; i < kCloudLevels; ++i) {
+            for (size_t i = 0; i < kCloudLevels; ++i)
+            {
                 const float level = float(i + 1) / float(kCloudLevels);
                 m_clouds[i] = item(dome([level](float y) { return level * smooth(0.02f, 0.22f, y); }), cloud);
             }
             m_halo = item(disc(620.0f, [](float r) { return 0.75f * std::pow(1.0f - r, 2.2f); }), plain);
             m_disc = item(disc(34.0f, [](float r) { return 1.0f - smooth(0.55f, 1.0f, r); }), plain);
-            for (size_t i = 0; i < kMoonLevels; ++i) m_moon[i] = item(quad(38.0f, float(i + 1) / float(kMoonLevels)), face);
+            for (size_t i = 0; i < kMoonLevels; ++i)
+            {
+                m_moon[i] = item(quad(38.0f, float(i + 1) / float(kMoonLevels)), face);
+            }
             m_stars = item(stars(), plain);
             m_rain = item(rain(), plain);
         }
@@ -347,8 +506,12 @@ namespace Weather {
         {
             const Mtx4 here = Mtx4::Translation(eye.x, eye.y, eye.z);
             const Light one{ 1.0f, 1.0f, 1.0f };
-            const auto layer = [&](GLibpp::Assets::MeshInstance m, const Mtx4& world, const Light& c, float alpha) {
-                if (alpha < 0.004f) return;
+            const auto layer = [&](GLibpp::Assets::MeshInstance m, const Mtx4& world, const Light& c, float alpha)
+            {
+                if (alpha < 0.004f)
+                {
+                    return;
+                }
                 m.color = color(c, alpha);
                 out.drawMesh(world, m);
             };
@@ -359,7 +522,8 @@ namespace Weather {
             layer(m_haze, here, light.haze, 1.0f);
 
             const Vec4 sun = sunDirection(t);
-            if (t > kSunrise - 0.03f && t < kSunset + 0.03f) {
+            if (t > kSunrise - 0.03f && t < kSunset + 0.03f)
+            {
                 const float up = smooth(-0.10f, 0.02f, sun.y);
                 // zapad ma v krivkach slabou barvu; kotouc sviti plne, jen v jejim tonu
                 const Light tone = air.sun * (1.0f / std::max({ air.sun.r, air.sun.g, air.sun.b, 0.05f }));
@@ -367,18 +531,24 @@ namespace Weather {
                 layer(m_halo, here * facing(sun), warm, up * (0.3f + 0.7f * clear));
                 layer(m_disc, here * facing(sun), mix(tone, one, 0.6f), up * clear);
             }
-            if (light.night > 0.0f) {
+            if (light.night > 0.0f)
+            {
                 const Vec4 moon = moonDirection(t);
-                if (moon.y > 0.0f) {
+                if (moon.y > 0.0f)
+                {
                     layer(m_halo, here * facing(moon), Light{ 0.5f, 0.6f, 0.75f }, 0.35f * light.night * clear);
                     const int level = int(std::lround(light.night * clear * smooth(0.0f, 0.05f, moon.y) * float(kMoonLevels))) - 1;
-                    if (level >= 0) out.drawMesh(here * facing(moon), m_moon[size_t(level)]);
+                    if (level >= 0)
+                    {
+                        out.drawMesh(here * facing(moon), m_moon[size_t(level)]);
+                    }
                 }
             }
 
             layer(m_cover, here, light.clouds, 0.85f * smooth(0.5f, 1.0f, air.cloudiness));
             const int level = int(std::lround(smooth(0.05f, 0.75f, air.cloudiness) * float(kCloudLevels))) - 1;
-            if (level >= 0) {
+            if (level >= 0)
+            {
                 out.setLight(Vec4(0.0f, 1.0f, 0.0f, 0.0f), Light{}, light.clouds);   // texturu obarvi svetlo
                 out.drawMesh(here, m_clouds[size_t(level)]);
                 out.setLight(Vec4(0.0f, 1.0f, 0.0f, 0.0f), Light{}, one);
@@ -390,15 +560,26 @@ namespace Weather {
         // se kolem kamery az po svete.
         void drawRain(GLibpp::Render::DrawList& out, const Vec4& eye, double seconds, const Air& air, const Lighting& light) const
         {
-            if (air.rain < 0.01f) return;
+            if (air.rain < 0.01f)
+            {
+                return;
+            }
             out.setLight(Vec4(0.0f, 1.0f, 0.0f, 0.0f), Light{}, Light{ 1.0f, 1.0f, 1.0f });
             GLibpp::Assets::MeshInstance drops = m_rain;
             drops.color = color(light.fog * 1.2f + Light{ 0.12f, 0.13f, 0.15f }, std::min(1.0f, std::sqrt(air.rain) * 0.6f));
             const float fallen = float(std::fmod(seconds * 15.0, double(kRainBox)));
             const auto cell = [](float x) { return std::floor(x / kRainBox) * kRainBox; };
-            for (int z = -1; z <= 1; ++z) for (int y = -1; y <= 2; ++y) for (int x = -1; x <= 1; ++x)
-                out.drawMesh(Mtx4::Translation(cell(eye.x) + float(x) * kRainBox, cell(eye.y) + float(y) * kRainBox - fallen,
-                                               cell(eye.z) + float(z) * kRainBox), drops);
+            for (int z = -1; z <= 1; ++z)
+            {
+                for (int y = -1; y <= 2; ++y)
+                {
+                    for (int x = -1; x <= 1; ++x)
+                    {
+                        out.drawMesh(Mtx4::Translation(cell(eye.x) + float(x) * kRainBox, cell(eye.y) + float(y) * kRainBox - fallen,
+                         cell(eye.z) + float(z) * kRainBox), drops);
+                    }
+                }
+            }
         }
 
     private:
@@ -410,12 +591,21 @@ namespace Weather {
         static constexpr float kRainBox = 9.0f;
         static constexpr size_t kCloudLevels = 24, kMoonLevels = 24;
 
-        static uint32_t white(float alpha) { return (uint32_t(std::clamp(alpha, 0.0f, 1.0f) * 255.0f + 0.5f) << 24) | 0xFFFFFFu; }
+        static uint32_t white(float alpha)
+        {
+            return (uint32_t(std::clamp(alpha, 0.0f, 1.0f) * 255.0f + 0.5f) << 24) | 0xFFFFFFu;
+        }
 
         // nahodna cisla 0..1, pri kazdem behu stejna
-        struct Dice {
+        struct Dice
+        {
             uint32_t state = 12345;
-            float operator()() { state = state * 1664525u + 1013904223u; return float(state >> 8) / 16777216.0f; }
+
+            float operator()()
+            {
+                state = state * 1664525u + 1013904223u;
+                return float(state >> 8) / 16777216.0f;
+            }
         };
 
         // natoceni, ktere ploche tvary lezici pred kamerou (-Z) presune do smeru d
@@ -425,9 +615,15 @@ namespace Weather {
             const Vec4 x = flat > 1e-4f ? Vec4(-d.z / flat, 0.0f, d.x / flat, 0.0f) : Vec4(1.0f, 0.0f, 0.0f, 0.0f);
             const Vec4 y(x.y * d.z - x.z * d.y, x.z * d.x - x.x * d.z, x.x * d.y - x.y * d.x, 0.0f);
             Mtx4 m = Mtx4::Identity();
-            m.at(0, 0) = x.x; m.at(1, 0) = x.y; m.at(2, 0) = x.z;
-            m.at(0, 1) = y.x; m.at(1, 1) = y.y; m.at(2, 1) = y.z;
-            m.at(0, 2) = -d.x; m.at(1, 2) = -d.y; m.at(2, 2) = -d.z;
+            m.at(0, 0) = x.x;
+            m.at(1, 0) = x.y;
+            m.at(2, 0) = x.z;
+            m.at(0, 1) = y.x;
+            m.at(1, 1) = y.y;
+            m.at(2, 1) = y.z;
+            m.at(0, 2) = -d.x;
+            m.at(1, 2) = -d.y;
+            m.at(2, 2) = -d.z;
             return m;
         }
 
@@ -439,9 +635,11 @@ namespace Weather {
             constexpr float kDegrees[] = { -90, -20, 0, 1, 2, 3.5f, 5, 7, 9, 12, 16, 21, 27, 34, 42, 52, 64, 77, 90 };
             constexpr uint32_t kAround = 48, kRings = uint32_t(std::size(kDegrees));
             MeshData m;
-            for (const float degrees : kDegrees) {
+            for (const float degrees : kDegrees)
+            {
                 const float e = degrees * 0.01745329f, y = std::sin(e), flat = std::cos(e);
-                for (uint32_t i = 0; i <= kAround; ++i) {
+                for (uint32_t i = 0; i <= kAround; ++i)
+                {
                     const float a = float(i) / float(kAround) * 6.2831853f;
                     const float x = std::cos(a) * flat, z = std::sin(a) * flat;
                     m.positions.push_back(Vec4(x * kRadius, y * kRadius, z * kRadius, 1.0f));
@@ -450,9 +648,13 @@ namespace Weather {
                     m.colors.push_back(white(alpha(y)));
                 }
             }
-            for (uint32_t r = 0; r + 1 < kRings; ++r) for (uint32_t i = 0; i < kAround; ++i) {
-                const uint32_t a = r * (kAround + 1) + i, b = a + kAround + 1;
-                m.indices.insert(m.indices.end(), { a, a + 1, b, b, a + 1, b + 1 });
+            for (uint32_t r = 0; r + 1 < kRings; ++r)
+            {
+                for (uint32_t i = 0; i < kAround; ++i)
+                {
+                    const uint32_t a = r * (kAround + 1) + i, b = a + kAround + 1;
+                    m.indices.insert(m.indices.end(), { a, a + 1, b, b, a + 1, b + 1 });
+                }
             }
             return m;
         }
@@ -463,14 +665,22 @@ namespace Weather {
         {
             constexpr uint32_t kAround = 40, kRings = 12;
             MeshData m;
-            for (uint32_t r = 0; r <= kRings; ++r) for (uint32_t i = 0; i <= kAround; ++i) {
-                const float part = float(r) / float(kRings), a = float(i) / float(kAround) * 6.2831853f;
-                m.positions.push_back(Vec4(std::cos(a) * part * radius, std::sin(a) * part * radius, -kRadius, 1.0f));
-                m.colors.push_back(white(alpha(part)));
+            for (uint32_t r = 0; r <= kRings; ++r)
+            {
+                for (uint32_t i = 0; i <= kAround; ++i)
+                {
+                    const float part = float(r) / float(kRings), a = float(i) / float(kAround) * 6.2831853f;
+                    m.positions.push_back(Vec4(std::cos(a) * part * radius, std::sin(a) * part * radius, -kRadius, 1.0f));
+                    m.colors.push_back(white(alpha(part)));
+                }
             }
-            for (uint32_t r = 0; r < kRings; ++r) for (uint32_t i = 0; i < kAround; ++i) {
-                const uint32_t a = r * (kAround + 1) + i, b = a + kAround + 1;
-                m.indices.insert(m.indices.end(), { a, b, b + 1, a, b + 1, a + 1 });
+            for (uint32_t r = 0; r < kRings; ++r)
+            {
+                for (uint32_t i = 0; i < kAround; ++i)
+                {
+                    const uint32_t a = r * (kAround + 1) + i, b = a + kAround + 1;
+                    m.indices.insert(m.indices.end(), { a, b, b + 1, a, b + 1, a + 1 });
+                }
             }
             return m;
         }
@@ -489,11 +699,13 @@ namespace Weather {
         {
             MeshData m;
             Dice dice;
-            for (uint32_t i = 0; i < 1400; ++i) {
+            for (uint32_t i = 0; i < 1400; ++i)
+            {
                 const float y = dice() * 2.0f - 1.0f, a = dice() * 6.2831853f, flat = std::sqrt(1.0f - y * y);
                 const float bright = dice(), size = 0.9f + 1.5f * bright * bright * bright;
                 const Mtx4 turn = facing(Vec4(std::cos(a) * flat, y, std::sin(a) * flat, 0.0f));
-                for (const auto& [cx, cy] : { std::pair{ -1.0f, -0.8f }, std::pair{ 1.0f, -0.8f }, std::pair{ 0.0f, 1.0f } }) {
+                for (const auto& [cx, cy] : { std::pair{ -1.0f, -0.8f }, std::pair{ 1.0f, -0.8f }, std::pair{ 0.0f, 1.0f } })
+                {
                     m.indices.push_back(uint32_t(m.positions.size()));
                     m.positions.push_back(turn * Vec4(cx * size, cy * size, -kRadius, 1.0f));
                     m.colors.push_back(white(0.35f + 0.65f * bright));
@@ -508,11 +720,13 @@ namespace Weather {
         {
             MeshData m;
             Dice dice;
-            for (uint32_t i = 0; i < 1400; ++i) {
+            for (uint32_t i = 0; i < 1400; ++i)
+            {
                 const float x = dice() * kRainBox, y = dice() * kRainBox, z = dice() * kRainBox, a = dice() * 3.14159265f;
                 const float length = 0.3f + 0.45f * dice(), dx = std::cos(a) * 0.003f, dz = std::sin(a) * 0.003f;
                 const float bright = 0.35f + 0.4f * dice();
-                for (const Vec4& p : { Vec4(x - dx, y, z - dz, 1.0f), Vec4(x + dx, y, z + dz, 1.0f), Vec4(x + 0.03f, y + length, z, 1.0f) }) {
+                for (const Vec4& p : { Vec4(x - dx, y, z - dz, 1.0f), Vec4(x + dx, y, z + dz, 1.0f), Vec4(x + 0.03f, y + length, z, 1.0f) })
+                {
                     m.indices.push_back(uint32_t(m.positions.size()));
                     m.positions.push_back(p);
                     m.colors.push_back(white(p.y > y ? 0.0f : bright));

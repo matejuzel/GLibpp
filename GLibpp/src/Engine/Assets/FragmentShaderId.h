@@ -2,7 +2,8 @@
 
 #include <cstdint>
 
-namespace GLibpp::Assets {
+namespace GLibpp::Assets
+{
 
     // Identita fragment shaderu - backend-agnosticka, stejna filozofie jako
     // mesh handly: engine zna jen identitu, backend rozhoduje, co znamena
@@ -15,7 +16,8 @@ namespace GLibpp::Assets {
     // v RasterizerDIB). Handle system se shadery potka az o vrstvu vys:
     // Material (Material.h) = DATA (id shaderu + textura + priznaky) v registru
     // - proto je identita shaderu tady u assetu a ne ve vykreslovani.
-    enum class FragmentShaderId : uint8_t {
+    enum class FragmentShaderId : uint8_t
+    {
         Solid,    // passthrough - zakladni barva instance
         Lambert,  // ploche Lambertovo stinovani (vychozi vzhled dema)
         UvDebug,  // vizualizace normalizovanych souradnic obrazovky (r = u, g = v)

@@ -18,7 +18,8 @@
 #include <stdexcept>
 #include <string>
 
-namespace GLibpp::Render {
+namespace GLibpp::Render
+{
 
     template <typename T>
     using ComPtr = Microsoft::WRL::ComPtr<T>;
@@ -39,14 +40,30 @@ namespace GLibpp::Render {
         const char* reason = "";
         switch (result)
         {
-        case E_OUTOFMEMORY:                    reason = "nedostatek pameti"; break;
-        case E_INVALIDARG:                     reason = "neplatny nebo prilis velky rozmer"; break;
-        case DXGI_ERROR_UNSUPPORTED:           reason = "karta to neumi"; break;
-        case DXGI_ERROR_DEVICE_REMOVED:        reason = "karta odpojena nebo ovladac restartovany"; break;
-        case DXGI_ERROR_DEVICE_HUNG:           reason = "karta prestala odpovidat"; break;
-        case DXGI_ERROR_DEVICE_RESET:          reason = "ovladac restartovany"; break;
-        case DXGI_ERROR_DRIVER_INTERNAL_ERROR: reason = "chyba ovladace"; break;
-        default:                               reason = "volani selhalo"; break;
+        case E_OUTOFMEMORY:
+            reason = "nedostatek pameti";
+            break;
+        case E_INVALIDARG:
+            reason = "neplatny nebo prilis velky rozmer";
+            break;
+        case DXGI_ERROR_UNSUPPORTED:
+            reason = "karta to neumi";
+            break;
+        case DXGI_ERROR_DEVICE_REMOVED:
+            reason = "karta odpojena nebo ovladac restartovany";
+            break;
+        case DXGI_ERROR_DEVICE_HUNG:
+            reason = "karta prestala odpovidat";
+            break;
+        case DXGI_ERROR_DEVICE_RESET:
+            reason = "ovladac restartovany";
+            break;
+        case DXGI_ERROR_DRIVER_INTERNAL_ERROR:
+            reason = "chyba ovladace";
+            break;
+        default:
+            reason = "volani selhalo";
+            break;
         }
         char text[96];
         std::snprintf(text, sizeof(text), "%s (0x%08lX)", reason, static_cast<unsigned long>(result));
@@ -86,7 +103,10 @@ namespace GLibpp::Render {
     // Neuspech pri vzniku: vyjimka, ve ktere je, co se nepovedlo.
     inline void verifyD3D12(HRESULT result, const std::string& what)
     {
-        if (FAILED(result)) [[unlikely]] throw std::runtime_error("Direct3D 12: " + what + ": " + failureTextD3D12(result));
+        if (FAILED(result)) [[unlikely]]
+        {
+            throw std::runtime_error("Direct3D 12: " + what + ": " + failureTextD3D12(result));
+        }
     }
 
 }

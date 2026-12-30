@@ -3,7 +3,8 @@
 #include "FragmentShader.h"
 #include <cstdint>
 
-namespace GLibpp::Render {
+namespace GLibpp::Render
+{
 
     // Debug vizualizace normalizovanych souradnic obrazovky: r = u, g = v
     // (klasicky "UV debug" gradient - vlevo nahore cerna, vpravo cervena,
@@ -13,9 +14,11 @@ namespace GLibpp::Render {
     // Zaroven je to prvni shader, ktery pocita SKUTECNE per pixel (TriCtx je
     // prazdny, vsechna prace v shade) - overuje, ze per-pixel cesta inlinovana
     // do rasterizacni smycky funguje a ze uniformy dotecou az tam.
-    struct ShaderUvDebug {
+    struct ShaderUvDebug
+    {
 
-        struct TriCtx {
+        struct TriCtx
+        {
         };
 
         static GLIB_HD TriCtx setup(const TriangleInput&, const ShaderUniforms&) noexcept

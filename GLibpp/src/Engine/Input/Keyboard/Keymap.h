@@ -1,7 +1,8 @@
 ﻿#pragma once
 #include <cstddef>
 
-namespace GLibpp::Input {
+namespace GLibpp::Input
+{
 
 // Interní engine klávesy. Nezávislé na platformě: kódy kláves Windows na ně
 // překládá okno (Platform/Win32/Input/KeymapWin32.h).

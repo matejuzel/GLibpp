@@ -16,8 +16,9 @@
 #include "TextureMotion.h"
 #include "VertexProgram.h"
 
-namespace GLibpp::Render {
-	
+namespace GLibpp::Render
+{
+
     // S cim probehne dalsi kresleni pri prehravani draw listu: matice,
     // viewport, shader, textura a navazane targety. Plni ho
     // submitDrawList podle stavovych commandu, backend z nej cte. Na
@@ -28,7 +29,8 @@ namespace GLibpp::Render {
     // (vychozi stav nize), jeden na snimek, a zije jen na render vlakne.
     // Zadna metoda nehazi ani nic nekontroluje - platnost handlu a shaderu
     // overuje prehravani draw listu driv, nez je sem zapise.
-    class DrawingState {
+    class DrawingState
+    {
 
     public:
         DrawingState() = default;
@@ -56,7 +58,10 @@ namespace GLibpp::Render {
         }
 
 
-        inline const Mtx4& getProjection() const { return projection; }
+        inline const Mtx4& getProjection() const
+        {
+            return projection;
+        }
 
         // projection * view
         inline Mtx4 getViewProjection() const
@@ -71,7 +76,7 @@ namespace GLibpp::Render {
         }
 
         // projection * view * model - vrchol do clip space
-		inline Mtx4 getModelViewProjection(const Mtx4& model) const
+        inline Mtx4 getModelViewProjection(const Mtx4& model) const
         {
             return viewProjection * model;
         }
@@ -90,14 +95,24 @@ namespace GLibpp::Render {
         // vektorem je vysledek (0, 0, 1): ke kamere.
         inline void lightDirectionView(float& x, float& y, float& z) const
         {
-            x = 0.0f; y = 0.0f; z = 1.0f;
+            x = 0.0f;
+            y = 0.0f;
+            z = 1.0f;
             const Vec4 v = view * Vec4(lightX, lightY, lightZ, 0.0f);
-            if (!(std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z))) return;
+            if (!(std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z)))
+            {
+                return;
+            }
             const float m = std::fmax(std::fabs(v.x), std::fmax(std::fabs(v.y), std::fabs(v.z)));
-            if (!(m > 0.0f)) return; // nula
+            if (!(m > 0.0f))
+            {
+                return; // nula
+            }
             const float sx = v.x / m, sy = v.y / m, sz = v.z / m;
             const float inv = 1.0f / std::sqrt(sx * sx + sy * sy + sz * sz);
-            x = sx * inv; y = sy * inv; z = sz * inv;
+            x = sx * inv;
+            y = sy * inv;
+            z = sz * inv;
         }
 
         // Parametry vertex shaderu (command SetVertexParams): kMaxVertexParams bajtu.
@@ -120,7 +135,10 @@ namespace GLibpp::Render {
         inline Fog fog() const
         {
             Fog f;
-            if (!(fogDensity > 0.0f) || projection.at(3, 2) != -1.0f || projection.at(3, 3) != 0.0f) return f;
+            if (!(fogDensity > 0.0f) || projection.at(3, 2) != -1.0f || projection.at(3, 3) != 0.0f)
+            {
+                return f;
+            }
 
             f.color = fogColor.toRGBA();
             f.density = fogDensity;
@@ -130,7 +148,10 @@ namespace GLibpp::Render {
             f.rayDY = dy / projection.at(1, 1);
             f.rayX0 = ((0.5f - float(viewport.x)) * dx - 1.0f + projection.at(0, 2)) / projection.at(0, 0);
             f.rayY0 = ((0.5f - float(viewport.y)) * dy + 1.0f + projection.at(1, 2)) / projection.at(1, 1);
-            if (!(fogFalloff > 0.0f)) return f;
+            if (!(fogFalloff > 0.0f))
+            {
+                return f;
+            }
 
             // smer nahoru ve view space = sloupec Y rotace
             const float upX = view.at(0, 1), upY = view.at(1, 1), upZ = view.at(2, 1);
@@ -148,10 +169,10 @@ namespace GLibpp::Render {
 
     private:
 
-        void updateViewProjection() 
+        void updateViewProjection()
         {
             viewProjection = projection * view;
-		}
+        }
 
         Viewport viewport = { 0,0,800,600 };
         Mtx4 view = Mtx4::Identity();

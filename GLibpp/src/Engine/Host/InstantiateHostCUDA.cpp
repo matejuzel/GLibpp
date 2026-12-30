@@ -13,15 +13,25 @@
 #include "HostPlatformWin32.h"
 #include "GuardedBackendCUDA.h"
 
-namespace {
+namespace
+{
 
-    struct ProbeState {
-        friend ProbeState Slerp(const ProbeState& a, const ProbeState&, float) { return a; }
+    struct ProbeState
+    {
+        friend ProbeState Slerp(const ProbeState& a, const ProbeState&, float)
+        {
+            return a;
+        }
     };
 
-    struct ProbeGame {
+    struct ProbeGame
+    {
         using State = ProbeState;
-        size_t drawListCapacity() const { return 1; }
+
+        size_t drawListCapacity() const
+        {
+            return 1;
+        }
 
         void setup(GLibpp::Host::SetupContext&, ProbeState&) {}
         void update(ProbeState&, GLibpp::Host::LogicStep&) const {}

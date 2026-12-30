@@ -4,15 +4,20 @@
 #include "VertexProgram.hlsl.h"
 #include "VertexShader.h"
 
-namespace GLibpp::Assets {
+namespace GLibpp::Assets
+{
 
     // Vychozi vertex shader: vrchol jen projde maticemi.
-    struct VertexTransform {
+    struct VertexTransform
+    {
 
         struct Params {};
         struct Block {};
 
-        static Block prepare(const Params&, const Mtx4&, const Mtx4&) noexcept { return {}; }
+        static Block prepare(const Params&, const Mtx4&, const Mtx4&) noexcept
+        {
+            return {};
+        }
 
         static GLIB_HD VertexPosition position(const VertexInput& in, const VertexUniforms& uni, const Block&) noexcept
         {
@@ -28,7 +33,12 @@ namespace GLibpp::Assets {
             out.viewY = m[4] * in.x + m[5] * in.y + m[6] * in.z + m[7] * in.w;
             out.viewZ = m[8] * in.x + m[9] * in.y + m[10] * in.z + m[11] * in.w;
             const float w = m[12] * in.x + m[13] * in.y + m[14] * in.z + m[15] * in.w;
-            if (w != 1.0f) { out.viewX /= w; out.viewY /= w; out.viewZ /= w; }   // jen neafinni model
+            if (w != 1.0f)
+            {
+                out.viewX /= w;
+                out.viewY /= w;
+                out.viewZ /= w;
+            }   // jen neafinni model
             return out;
         }
 

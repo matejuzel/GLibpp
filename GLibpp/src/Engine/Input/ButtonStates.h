@@ -5,7 +5,8 @@
 #include <cassert>
 #include <cstddef>
 
-namespace GLibpp::Input {
+namespace GLibpp::Input
+{
 
     // Stav N tlacitek pro logiku s pevnym krokem - spolecny zaklad klavesnice
     // (Keyboard) a tlacitek mysi (Mouse).
@@ -28,22 +29,30 @@ namespace GLibpp::Input {
     // a tlacitko nezustane viset.
     // Kvuli atomickym clenum nejde objekt kopirovat.
     template <size_t N>
-    class ButtonStates {
+    class ButtonStates
+    {
     public:
 
         // --- ZAPIS (vlakno okna) ---
 
         // Tlacitko index je stisknute (true) nebo pustene (false).
         // Index mimo rozsah se ignoruje (v Debug assert).
-        void set(size_t index, bool isDown) {
+        void set(size_t index, bool isDown)
+        {
             assert(index < N);
-            if (index >= N) return;
+            if (index >= N)
+            {
+                return;
+            }
 
             // Nejdriv zapamatovany stisk, potom surovy stav (update() cte v
             // opacnem poradi): kdyz update() uvidi tlacitko drzene, vybere
             // ve stejnem kroku i jeho zapamatovany stisk a ten se v pristim
             // kroku neprojevi podruhe.
-            if (isDown) m_pressedSinceUpdate[index].store(true, std::memory_order_release);
+            if (isDown)
+            {
+                m_pressedSinceUpdate[index].store(true, std::memory_order_release);
+            }
             m_raw[index].store(isDown, std::memory_order_release);
         }
 
@@ -51,19 +60,25 @@ namespace GLibpp::Input {
         // jejich uvolneni uz neprijde. Pristi update() je vyhodnoti jako
         // uvolnena (wasReleased). Stisk, ktery jeste zadny krok nevidel,
         // zustava zapamatovany: pristi krok ho uvidi a krok pote se pusti.
-        void releaseAll() {
-            for (auto& button : m_raw) button.store(false, std::memory_order_release);
+        void releaseAll()
+        {
+            for (auto& button : m_raw)
+            {
+                button.store(false, std::memory_order_release);
+            }
         }
 
         // --- CTENI (vlakno logiky) ---
 
         // Zmrazi stav pro tento krok. Vola se JEDNOU na zacatku kazdeho kroku.
-        void update() {
+        void update()
+        {
             m_previous = m_current;
 
             // Zapamatovany stisk se vybira jednou nedelitelnou operaci, takze
             // se zadny neztrati.
-            for (size_t i = 0; i < N; ++i) {
+            for (size_t i = 0; i < N; ++i)
+            {
                 const bool down = m_raw[i].load(std::memory_order_acquire);
                 const bool pressed = m_pressedSinceUpdate[i].exchange(false, std::memory_order_acq_rel);
                 m_current[i] = down || pressed;
@@ -71,17 +86,20 @@ namespace GLibpp::Input {
         }
 
         // Je tlacitko v tomto kroku drzene? (index mimo rozsah: ne)
-        bool isDown(size_t index) const {
+        bool isDown(size_t index) const
+        {
             return index < N && m_current[index];
         }
 
         // Bylo stisknuto presne v tomto kroku?
-        bool wasPressed(size_t index) const {
+        bool wasPressed(size_t index) const
+        {
             return index < N && m_current[index] && !m_previous[index];
         }
 
         // Bylo uvolneno presne v tomto kroku?
-        bool wasReleased(size_t index) const {
+        bool wasReleased(size_t index) const
+        {
             return index < N && !m_current[index] && m_previous[index];
         }
 

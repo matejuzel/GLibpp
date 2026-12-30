@@ -3,7 +3,8 @@
 #include "Fog.h"
 #include "FragmentShader.h"
 
-namespace GLibpp::Render {
+namespace GLibpp::Render
+{
 
     // Obal fragment shaderu: vysledek shaderu Shader zahali mlhou
     // (ShaderUniforms::fog, vypocet ve Fog.h). Backend ma kazdy shader v
@@ -12,7 +13,8 @@ namespace GLibpp::Render {
     // Cena s mlhou: deleni, odmocnina a exponenciela na pixel, podle vysky
     // jeste druha exponenciela a deleni.
     template <FragmentShader Shader>
-    struct Fogged {
+    struct Fogged
+    {
         using TriCtx = typename Shader::TriCtx;
 
         static GLIB_HD TriCtx setup(const TriangleInput& tri, const ShaderUniforms& uni) noexcept

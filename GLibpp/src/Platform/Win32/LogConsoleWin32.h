@@ -17,7 +17,8 @@
 #endif
 #include <windows.h>
 
-namespace GLibpp::Platform {
+namespace GLibpp::Platform
+{
 
     // Radek v UTF-16 s koncem radku ending (nejvys 2 znaky) a koncovou
     // nulou; vraci delku bez ni. Neplatne UTF-8 nahradi U+FFFD. Znaku
@@ -27,7 +28,10 @@ namespace GLibpp::Platform {
         const size_t bytes = line.size() < Core::kLogLineSize ? line.size() : Core::kLogLineSize;
         size_t length = bytes == 0 ? 0 : static_cast<size_t>(MultiByteToWideChar(
             CP_UTF8, 0, line.data(), static_cast<int>(bytes), out, static_cast<int>(Core::kLogLineSize)));
-        for (size_t i = 0; i < 2 && ending[i] != L'\0'; ++i) out[length++] = ending[i];
+        for (size_t i = 0; i < 2 && ending[i] != L'\0'; ++i)
+        {
+            out[length++] = ending[i];
+        }
         out[length] = L'\0';
         return length;
     }
@@ -43,11 +47,15 @@ namespace GLibpp::Platform {
         const int file = _fileno(stream);
         const HANDLE handle = file >= 0 ? reinterpret_cast<HANDLE>(_get_osfhandle(file)) : INVALID_HANDLE_VALUE;
         DWORD mode = 0;
-        if (handle != INVALID_HANDLE_VALUE && GetConsoleMode(handle, &mode)) {
+        if (handle != INVALID_HANDLE_VALUE && GetConsoleMode(handle, &mode))
+        {
             wchar_t wide[Core::kLogLineSize + 3];
             const DWORD length = static_cast<DWORD>(toWideLogLine(line, L"\r\n", wide));
             DWORD written = 0;
-            if (WriteConsoleW(handle, wide, length, &written, nullptr)) return;
+            if (WriteConsoleW(handle, wide, length, &written, nullptr))
+            {
+                return;
+            }
         }
 
         char text[Core::kLogLineSize + 2];

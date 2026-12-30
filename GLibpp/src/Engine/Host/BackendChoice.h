@@ -4,7 +4,8 @@
 #include <string>
 #include <string_view>
 
-namespace GLibpp::Host {
+namespace GLibpp::Host
+{
 
     // Render backendy, ktere engine zna. Ktere z nich jsou v dane binarce,
     // urcuje preklad (CUDA jen s CUDA Toolkitem); ktery pobezi, se vybere pri
@@ -16,7 +17,8 @@ namespace GLibpp::Host {
     enum class BackendRequest { Auto, DIB, CUDA, OpenGL, D3D12 };
 
     // co binarka a stroj umi; zjisti hostitel (HostBackends.h)
-    struct BackendAvailability {
+    struct BackendAvailability
+    {
         bool cudaCompiled = false;   // CUDA backend je v teto binarce prelozeny
         // na stroji je CUDA zarizeni, na kterem kernely teto binarky pobezi
         // (zkouska jednim kernelem, ne jen pocet zarizeni - viz cudaKernelsUsable)
@@ -29,7 +31,8 @@ namespace GLibpp::Host {
     // a nic jineho se misto nej nespusti - reason rika proc (do chyby pri
     // startu). ok == true: backend, ktery pobezi; automatic = vybral ho Auto
     // (ukazuje se v titulku okna); reason = proc zrovna tenhle (do logu).
-    struct BackendChoice {
+    struct BackendChoice
+    {
         bool ok = false;
         BackendKind backend = BackendKind::DIB;
         bool automatic = false;
@@ -52,12 +55,33 @@ namespace GLibpp::Host {
     inline std::optional<BackendRequest> parseBackendRequest(std::string_view text)
     {
         std::string lower(text);
-        for (char& c : lower) if (c >= 'A' && c <= 'Z') c = char(c - 'A' + 'a');
-        if (lower == "auto") return BackendRequest::Auto;
-        if (lower == "dib")  return BackendRequest::DIB;
-        if (lower == "cuda") return BackendRequest::CUDA;
-        if (lower == "opengl") return BackendRequest::OpenGL;
-        if (lower == "d3d12") return BackendRequest::D3D12;
+        for (char& c : lower)
+        {
+            if (c >= 'A' && c <= 'Z')
+            {
+                c = char(c - 'A' + 'a');
+            }
+        }
+        if (lower == "auto")
+        {
+            return BackendRequest::Auto;
+        }
+        if (lower == "dib")
+        {
+            return BackendRequest::DIB;
+        }
+        if (lower == "cuda")
+        {
+            return BackendRequest::CUDA;
+        }
+        if (lower == "opengl")
+        {
+            return BackendRequest::OpenGL;
+        }
+        if (lower == "d3d12")
+        {
+            return BackendRequest::D3D12;
+        }
         return std::nullopt;
     }
 
@@ -86,7 +110,10 @@ namespace GLibpp::Host {
         case BackendRequest::DIB:
             return { true, BackendKind::DIB, false, "pozadovan DIB" };
         case BackendRequest::CUDA:
-            if (cudaUsable) return { true, BackendKind::CUDA, false, "pozadovana CUDA" };
+            if (cudaUsable)
+            {
+                return { true, BackendKind::CUDA, false, "pozadovana CUDA" };
+            }
             return { false, BackendKind::CUDA, false, "pozadovany backend CUDA nejde spustit: " + cudaMissing };
         case BackendRequest::OpenGL:
             return { true, BackendKind::OpenGL, false, "pozadovano OpenGL" };
@@ -94,7 +121,10 @@ namespace GLibpp::Host {
             return { true, BackendKind::D3D12, false, "pozadovano Direct3D 12" };
         case BackendRequest::Auto:
         default:
-            if (cudaUsable) return { true, BackendKind::CUDA, true, "auto: CUDA je prelozena i dostupna" };
+            if (cudaUsable)
+            {
+                return { true, BackendKind::CUDA, true, "auto: CUDA je prelozena i dostupna" };
+            }
             return { true, BackendKind::DIB, true, "auto: DIB, protoze " + cudaMissing };
         }
     }

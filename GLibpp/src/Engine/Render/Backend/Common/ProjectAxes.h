@@ -8,7 +8,8 @@
 
 #include <cstdint>
 
-namespace GLibpp::Render {
+namespace GLibpp::Render
+{
 
     // ---- ladici osy jako usecky na obrazovce (sdilene DIB i CUDA, Registr-7) ----
 
@@ -20,11 +21,24 @@ namespace GLibpp::Render {
         const float ra = plane.x * A.x + plane.y * A.y + plane.z * A.z + plane.w * A.w;
         const float rb = plane.x * B.x + plane.y * B.y + plane.z * B.z + plane.w * B.w;
 
-        if (ra < 0.0f && rb < 0.0f) return false;
-        if (ra >= 0.0f && rb >= 0.0f) return true;
+        if (ra < 0.0f && rb < 0.0f)
+        {
+            return false;
+        }
+        if (ra >= 0.0f && rb >= 0.0f)
+        {
+            return true;
+        }
 
         const Vec4 P = A + (B - A) * (ra / (ra - rb));
-        if (ra < 0.0f) A = P; else B = P;
+        if (ra < 0.0f)
+        {
+            A = P;
+        }
+        else
+        {
+            B = P;
+        }
         return true;
     }
 
@@ -55,8 +69,14 @@ namespace GLibpp::Render {
         {
             Vec4 A = origin, B = mvp * ends[axis];
             bool visible = true;
-            for (const Vec4& plane : planes) visible = visible && clipSegment(A, B, plane);
-            if (!visible) continue;
+            for (const Vec4& plane : planes)
+            {
+                visible = visible && clipSegment(A, B, plane);
+            }
+            if (!visible)
+            {
+                continue;
+            }
 
             const ScreenVertex a = projectToScreen(A.x, A.y, A.z, A.w, area);
             const ScreenVertex b = projectToScreen(B.x, B.y, B.z, B.w, area);

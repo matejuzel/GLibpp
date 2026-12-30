@@ -26,7 +26,8 @@ using GLibpp::Render::ShaderLambert;
 using GLibpp::Render::ShaderUniforms;
 using GLibpp::Render::TriangleInput;
 
-namespace {
+namespace
+{
 
     constexpr int W = 16;
     constexpr int H = 16;
@@ -72,7 +73,8 @@ namespace {
 
 }
 
-namespace GLibppTests {
+namespace GLibppTests
+{
 
     void runShaderTests()
     {

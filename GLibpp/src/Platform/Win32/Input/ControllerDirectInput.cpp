@@ -17,7 +17,8 @@
 #pragma comment(lib, "dinput8.lib")
 #pragma comment(lib, "dxguid.lib")
 
-namespace GLibpp::Platform {
+namespace GLibpp::Platform
+{
 
 // ---------------------------------------------------------------- ControllerControl
 
@@ -28,7 +29,10 @@ ControllerControl::ControllerControl()
 
 ControllerControl::~ControllerControl()
 {
-    if (m_wake) CloseHandle(m_wake);
+    if (m_wake)
+    {
+        CloseHandle(m_wake);
+    }
 }
 
 void ControllerControl::requestStop() noexcept
@@ -51,12 +55,16 @@ void ControllerControl::notifyDevicesChanged() noexcept
 
 // ---------------------------------------------------------------- backend DirectInput
 
-namespace {
+namespace
+{
 
     std::string toUtf8(const wchar_t* text)
     {
         const int size = WideCharToMultiByte(CP_UTF8, 0, text, -1, nullptr, 0, nullptr, nullptr);
-        if (size <= 1) return std::string();
+        if (size <= 1)
+        {
+            return std::string();
+        }
         std::string out(static_cast<size_t>(size), '\0');
         WideCharToMultiByte(CP_UTF8, 0, text, -1, out.data(), size, nullptr, nullptr);
         out.pop_back();   // nulovy terminator
@@ -65,7 +73,8 @@ namespace {
 
     // Backend pro Input::ControllerSession nad DirectInput 8. Vsechny metody
     // na vlakne ovladace.
-    class DirectInputBackend {
+    class DirectInputBackend
+    {
         HWND m_window;
         HANDLE m_deviceEvent;    // nastavi ho DirectInput pri kazde zmene stavu zarizeni
         bool m_verbose;
@@ -82,11 +91,15 @@ namespace {
             , m_deviceEvent(CreateEventW(nullptr, FALSE, FALSE, nullptr))
             , m_verbose(verbose)
         {
-            if (!m_deviceEvent) throw std::runtime_error("ovladac: nepodarilo se vytvorit udalost zarizeni");
+            if (!m_deviceEvent)
+            {
+                throw std::runtime_error("ovladac: nepodarilo se vytvorit udalost zarizeni");
+            }
 
             const HRESULT hr = DirectInput8Create(GetModuleHandleW(nullptr), DIRECTINPUT_VERSION, IID_IDirectInput8W,
                                                   reinterpret_cast<void**>(&m_input), nullptr);
-            if (FAILED(hr)) {
+            if (FAILED(hr))
+            {
                 m_input = nullptr;
                 Core::Log::error("ovladac: DirectInput nejde vytvorit (0x%08lX), hra pojede bez volantu",
                                  static_cast<unsigned long>(hr));
@@ -96,24 +109,38 @@ namespace {
         ~DirectInputBackend()
         {
             close();
-            if (m_input) m_input->Release();
+            if (m_input)
+            {
+                m_input->Release();
+            }
             CloseHandle(m_deviceEvent);
         }
 
         DirectInputBackend(const DirectInputBackend&) = delete;
         DirectInputBackend& operator=(const DirectInputBackend&) = delete;
 
-        HANDLE deviceEvent() const noexcept { return m_deviceEvent; }
+        HANDLE deviceEvent() const noexcept
+        {
+            return m_deviceEvent;
+        }
 
         std::vector<Input::FoundController> enumerate()
         {
             m_found.clear();
             std::vector<Input::FoundController> result;
-            if (!m_input) return result;
+            if (!m_input)
+            {
+                return result;
+            }
 
-            struct Context { std::vector<GUID>* guids; std::vector<Input::FoundController>* found; } context{ &m_found, &result };
+            struct Context
+            {
+                std::vector<GUID>* guids;
+                std::vector<Input::FoundController>* found;
+            } context{ &m_found, &result };
 
-            auto callback = [](LPCDIDEVICEINSTANCEW instance, LPVOID data) -> BOOL {
+            auto callback = [](LPCDIDEVICEINSTANCEW instance, LPVOID data) -> BOOL
+            {
                 auto* ctx = static_cast<Context*>(data);
                 // u HID zarizeni nese guidProduct.Data1 = MAKELONG(VID, PID)
                 const DWORD vidPid = instance->guidProduct.Data1;
@@ -126,7 +153,8 @@ namespace {
             };
 
             const HRESULT hr = m_input->EnumDevices(DI8DEVCLASS_GAMECTRL, callback, &context, DIEDFL_ATTACHEDONLY);
-            if (FAILED(hr)) {
+            if (FAILED(hr))
+            {
                 Core::Log::warning("ovladac: hledani zarizeni selhalo (0x%08lX)", static_cast<unsigned long>(hr));
                 m_found.clear();
                 result.clear();
@@ -136,9 +164,13 @@ namespace {
 
         bool open(size_t index)
         {
-            if (!m_input || index >= m_found.size() || m_device) return false;
+            if (!m_input || index >= m_found.size() || m_device)
+            {
+                return false;
+            }
 
-            if (FAILED(m_input->CreateDevice(m_found[index], &m_device, nullptr))) {
+            if (FAILED(m_input->CreateDevice(m_found[index], &m_device, nullptr)))
+            {
                 m_device = nullptr;
                 return false;
             }
@@ -153,7 +185,8 @@ namespace {
             findAxes();
 
             // udalost jen u neacquirovaneho zarizeni (jinak DIERR_ACQUIRED)
-            if (FAILED(m_device->SetEventNotification(m_deviceEvent))) {
+            if (FAILED(m_device->SetEventNotification(m_deviceEvent)))
+            {
                 close();
                 return false;
             }
@@ -163,24 +196,35 @@ namespace {
             // (sezeni ho bere jako "osy uz plati").
             ResetEvent(m_deviceEvent);
 
-            if (FAILED(m_device->Acquire())) {
+            if (FAILED(m_device->Acquire()))
+            {
                 close();
                 return false;
             }
 
-            if (m_verbose) logCapabilities();
+            if (m_verbose)
+            {
+                logCapabilities();
+            }
             return true;
         }
 
         bool read(Input::ControllerReading& out)
         {
-            if (!m_device) return false;
+            if (!m_device)
+            {
+                return false;
+            }
 
             DIJOYSTATE2 state{};
-            if (!readState(state)) {
+            if (!readState(state))
+            {
                 // zarizeni prislo o acquire (napr. kratka chyba ovladace) - jednou
                 // zkusit znovu; odpojene zarizeni Acquire odmitne (DIERR_UNPLUGGED)
-                if (FAILED(m_device->Acquire()) || !readState(state)) return false;
+                if (FAILED(m_device->Acquire()) || !readState(state))
+                {
+                    return false;
+                }
             }
 
             out = readingFromJoyState(state, m_ranges);
@@ -189,7 +233,10 @@ namespace {
 
         void close()
         {
-            if (!m_device) return;
+            if (!m_device)
+            {
+                return;
+            }
             m_device->Unacquire();
             m_device->SetEventNotification(nullptr);
             m_device->Release();
@@ -203,7 +250,10 @@ namespace {
         {
             // Poll vraci u zarizeni, ktera dotazovani nepotrebuji, DI_NOEFFECT
             // - proto SUCCEEDED, ne == DI_OK
-            if (FAILED(m_device->Poll())) return false;
+            if (FAILED(m_device->Poll()))
+            {
+                return false;
+            }
             return SUCCEEDED(m_device->GetDeviceState(sizeof(state), &state));
         }
 
@@ -213,10 +263,14 @@ namespace {
         {
             m_ranges = {};
 
-            for (size_t a = 0; a < Input::kControllerAxisCount; ++a) {
+            for (size_t a = 0; a < Input::kControllerAxisCount; ++a)
+            {
                 DIDEVICEOBJECTINSTANCEW info{};
                 info.dwSize = sizeof(info);
-                if (FAILED(m_device->GetObjectInfo(&info, kJoyStateAxisOffsets[a], DIPH_BYOFFSET))) continue;
+                if (FAILED(m_device->GetObjectInfo(&info, kJoyStateAxisOffsets[a], DIPH_BYOFFSET)))
+                {
+                    continue;
+                }
 
                 DIPROPRANGE range{};
                 range.diph.dwSize = sizeof(range);
@@ -227,7 +281,10 @@ namespace {
                 range.lMax = 32767;
                 m_device->SetProperty(DIPROP_RANGE, &range.diph);
 
-                if (FAILED(m_device->GetProperty(DIPROP_RANGE, &range.diph))) continue;
+                if (FAILED(m_device->GetProperty(DIPROP_RANGE, &range.diph)))
+                {
+                    continue;
+                }
 
                 m_ranges[a] = DirectInputAxisRange{ true, static_cast<int32_t>(range.lMin), static_cast<int32_t>(range.lMax) };
             }
@@ -239,14 +296,18 @@ namespace {
 
             DIDEVCAPS caps{};
             caps.dwSize = sizeof(caps);
-            if (SUCCEEDED(m_device->GetCapabilities(&caps))) {
+            if (SUCCEEDED(m_device->GetCapabilities(&caps)))
+            {
                 Core::Log::info("  os: %lu, tlacitek: %lu, POV: %lu", static_cast<unsigned long>(caps.dwAxes),
                                 static_cast<unsigned long>(caps.dwButtons), static_cast<unsigned long>(caps.dwPOVs));
             }
-            for (size_t a = 0; a < Input::kControllerAxisCount; ++a) {
+            for (size_t a = 0; a < Input::kControllerAxisCount; ++a)
+            {
                 if (m_ranges[a].present)
+                {
                     Core::Log::info("  osa %s: rozsah %ld .. %ld", kAxisNames[a],
                                     static_cast<long>(m_ranges[a].min), static_cast<long>(m_ranges[a].max));
+                }
             }
         }
     };
@@ -256,7 +317,8 @@ namespace {
 
 // ---------------------------------------------------------------- ctecka
 
-struct ControllerReaderDirectInput::Impl {
+struct ControllerReaderDirectInput::Impl
+{
     ControllerControl& control;
     DirectInputBackend backend;
     Input::ControllerSession<DirectInputBackend> session;
@@ -287,23 +349,33 @@ void ControllerReaderDirectInput::run()
     ControllerControl& control = m_impl->control;
     using Session = Input::ControllerSession<DirectInputBackend>;
 
-    if (!control.wakeHandle()) throw std::runtime_error("ovladac: nepodarilo se vytvorit udalost pro probouzeni");
+    if (!control.wakeHandle())
+    {
+        throw std::runtime_error("ovladac: nepodarilo se vytvorit udalost pro probouzeni");
+    }
 
     double next = m_impl->session.start(now(), control.focused());
 
     while (!control.stopRequested())
     {
         DWORD timeout = INFINITE;
-        if (next != Session::kNever) {
+        if (next != Session::kNever)
+        {
             const double ms = (next - now()) * 1000.0;
             timeout = ms <= 0.0 ? 0 : static_cast<DWORD>(std::ceil(ms));
         }
 
         const HANDLE handles[2] = { control.wakeHandle(), m_impl->backend.deviceEvent() };
         const DWORD result = WaitForMultipleObjects(2, handles, FALSE, timeout);
-        if (result == WAIT_FAILED) throw std::runtime_error("ovladac: cekani na udalost selhalo");
+        if (result == WAIT_FAILED)
+        {
+            throw std::runtime_error("ovladac: cekani na udalost selhalo");
+        }
 
-        if (control.stopRequested()) break;
+        if (control.stopRequested())
+        {
+            break;
+        }
 
         // Kdyz jsou nastavene obe udalosti, WaitForMultipleObjects vrati jen
         // prvni; udalost zarizeni je auto-reset a vybere se tady.

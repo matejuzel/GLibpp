@@ -10,7 +10,8 @@
 #include <string>
 #include <vector>
 
-namespace GLibpp::Render {
+namespace GLibpp::Render
+{
 
     // Obraz, do ktereho se kresli nebo ze ktereho se cte - obycejna pamet, o okne
     // ani GDI nic nevi. Jeden typ (a jeden handle) pro dve podoby podle popisu:
@@ -46,7 +47,8 @@ namespace GLibpp::Render {
         // engine meni rozmer pres GuardedBackend::targetResize, ktere selhani hlasi.
         void resize(uint32_t width, uint32_t height)
         {
-            if (width < 1 || height < 1) {
+            if (width < 1 || height < 1)
+            {
                 throw std::runtime_error(
                     "Invalid RenderTarget dimensions: [" +
                     std::to_string(width) + "x" +
@@ -55,10 +57,12 @@ namespace GLibpp::Render {
             }
 
             const size_t count = size_t(width) * height;
-            if (isDepth()) {
+            if (isDepth())
+            {
                 refill(depthbuffer, count, 0.0f);
             }
-            else {
+            else
+            {
                 refill(pixels, count, 0u);
                 framebuffer = pixels.data();
             }
@@ -70,20 +74,35 @@ namespace GLibpp::Render {
         RenderTargetDIB(const RenderTargetDIB&) = delete;
         RenderTargetDIB& operator=(const RenderTargetDIB&) = delete;
 
-        size_t pixelCount() const noexcept { return size_t(descriptor.width) * descriptor.height; }
+        size_t pixelCount() const noexcept
+        {
+            return size_t(descriptor.width) * descriptor.height;
+        }
 
         // hloubkovy target vs barevny - rozhoduje format v descriptoru
-        bool isDepth() const noexcept { return isDepthFormat(descriptor.format); }
+        bool isDepth() const noexcept
+        {
+            return isDepthFormat(descriptor.format);
+        }
 
         // true az kdyz je target skutecne pouzitelny jako depth buffer daneho rozliseni
-        bool isDepthUsable() const noexcept { return isDepth() && depthbuffer.size() == pixelCount(); }
+        bool isDepthUsable() const noexcept
+        {
+            return isDepth() && depthbuffer.size() == pixelCount();
+        }
 
         // da se do targetu kreslit barva? Hloubkovy target pole barev nema
         // (framebuffer je nullptr), okno i textura ano
-        bool isColorUsable() const noexcept { return framebuffer != nullptr; }
+        bool isColorUsable() const noexcept
+        {
+            return framebuffer != nullptr;
+        }
 
         // textura pro sampling (ShaderResource); do okna se neposila
-        bool isShaderResource() const noexcept { return descriptor.usage == TextureUsage::ShaderResource; }
+        bool isShaderResource() const noexcept
+        {
+            return descriptor.usage == TextureUsage::ShaderResource;
+        }
 
         void inline putPixel(uint32_t x, uint32_t y, uint32_t color) noexcept
         {
@@ -92,7 +111,9 @@ namespace GLibpp::Render {
             uint32_t height = descriptor.height;
 
             if (x >= width || y >= height)
+            {
                 return;
+            }
 
             framebuffer[y * width + x] = color;
         }
@@ -103,10 +124,17 @@ namespace GLibpp::Render {
         template<typename T>
         static void refill(std::vector<T>& data, size_t count, T value)
         {
-            if (count > data.capacity()) {
+            if (count > data.capacity())
+            {
                 std::vector<T> bigger;
-                try { bigger.reserve(std::max(count, data.capacity() + data.capacity() / 2)); }
-                catch (const std::bad_alloc&) { bigger.reserve(count); }   // na rezervu pamet neni
+                try
+                {
+                    bigger.reserve(std::max(count, data.capacity() + data.capacity() / 2));
+                }
+                catch (const std::bad_alloc&)
+                {
+                    bigger.reserve(count);
+                }   // na rezervu pamet neni
                 data.swap(bigger);
             }
             data.assign(count, value);   // do kapacity se vejde: nealokuje a nehazi

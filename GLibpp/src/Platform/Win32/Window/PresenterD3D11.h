@@ -22,7 +22,8 @@
 #pragma comment(lib, "d3d11.lib")
 #pragma comment(lib, "dxgi.lib")
 
-namespace GLibpp::Platform {
+namespace GLibpp::Platform
+{
 
     // Jde na tomhle stroji vytvorit zarizeni D3D11, ktere PresenterD3D11
     // potrebuje (hardwarovy adapter, BGRA)? Zkouska bez vytvoreni zarizeni;
@@ -33,8 +34,12 @@ namespace GLibpp::Platform {
         const HRESULT hr = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT,
                                              levels, static_cast<UINT>(std::size(levels)), D3D11_SDK_VERSION,
                                              nullptr, nullptr, nullptr);
-        if (FAILED(hr)) {
-            if (problem) *problem = "D3D11CreateDevice odmitlo hardwarovy adapter s BGRA";
+        if (FAILED(hr))
+        {
+            if (problem)
+            {
+                *problem = "D3D11CreateDevice odmitlo hardwarovy adapter s BGRA";
+            }
             return false;
         }
         return true;
@@ -80,7 +85,10 @@ namespace GLibpp::Platform {
             : window(&window)
         {
             const char* failed = create();
-            if (failed) throw std::runtime_error(std::string("prezenter D3D11: ") + failed);
+            if (failed)
+            {
+                throw std::runtime_error(std::string("prezenter D3D11: ") + failed);
+            }
             Core::Log::info("prezenter D3D11: swap chain flip, trhani obrazu %s", tearing ? "podporovano" : "nepodporovano");
         }
         explicit PresenterD3D11(const WindowWin32&&) = delete;   // okno musi prezit prezenter
@@ -92,24 +100,45 @@ namespace GLibpp::Platform {
 
         void show(const Render::PresentImage& image) noexcept
         {
-            if (!image.pixels) return;
-            if (!swapChain) {
+            if (!image.pixels)
+            {
+                return;
+            }
+            if (!swapChain)
+            {
                 // zarizeni se ztratilo - novy pokus jen obcas, at se hlaseni a
                 // stavba nedeje kazdy snimek
-                if (++showsSinceLoss < kRetryShows) return;
+                if (++showsSinceLoss < kRetryShows)
+                {
+                    return;
+                }
                 showsSinceLoss = 0;
-                if (const char* failed = create()) { report(failed, S_OK); release(); return; }
+                if (const char* failed = create())
+                {
+                    report(failed, S_OK);
+                    release();
+                    return;
+                }
                 Core::Log::info("prezenter D3D11: zarizeni znovu postavene");
             }
 
-            if (!backBuffer || image.width != bufferWidth || image.height != bufferHeight) {
+            if (!backBuffer || image.width != bufferWidth || image.height != bufferHeight)
+            {
                 // bez zadniho bufferu nesmi zustat platny rozmer: jinak by se
                 // pri navratu okna na puvodni rozmer kreslilo do nicoho
                 backBuffer.Reset();
                 bufferWidth = bufferHeight = 0;
                 const HRESULT hr = swapChain->ResizeBuffers(0, image.width, image.height, DXGI_FORMAT_UNKNOWN, swapFlags);
-                if (FAILED(hr)) { fail("zmena velikosti swap chainu selhala", hr); return; }
-                if (const char* failed = takeBackBuffer()) { fail(failed, S_OK); return; }
+                if (FAILED(hr))
+                {
+                    fail("zmena velikosti swap chainu selhala", hr);
+                    return;
+                }
+                if (const char* failed = takeBackBuffer())
+                {
+                    fail(failed, S_OK);
+                    return;
+                }
                 bufferWidth = image.width;
                 bufferHeight = image.height;
             }
@@ -118,13 +147,20 @@ namespace GLibpp::Platform {
             const UINT flags = (pacing.mayTear() && tearing) ? DXGI_PRESENT_ALLOW_TEARING : 0u;
             const UINT syncInterval = pacing.syncInterval();
             const HRESULT hr = swapChain->Present(syncInterval, flags);
-            if (FAILED(hr)) { fail("Present selhalo", hr); return; }
+            if (FAILED(hr))
+            {
+                fail("Present selhalo", hr);
+                return;
+            }
             failing = false;
             // zakryte nebo zmensene okno: flip model na obrazovku neceka
             pacing.presented(syncInterval > 0 && hr != DXGI_STATUS_OCCLUDED);
         }
 
-        double refreshHz() const noexcept { return compositorRefreshHz(); }
+        double refreshHz() const noexcept
+        {
+            return compositorRefreshHz();
+        }
 
         // Kdyz na obrazovku cekal uz Present, jen se vrati; jinak ceka na
         // kompozitor, takze se takt neztrati ani se ztracenym zarizenim.
@@ -140,26 +176,34 @@ namespace GLibpp::Platform {
         const char* create() noexcept
         {
             const HWND hwnd = window->getHwnd();
-            if (!hwnd) return "okno jeste neexistuje";
+            if (!hwnd)
+            {
+                return "okno jeste neexistuje";
+            }
 
             const D3D_FEATURE_LEVEL levels[] = { D3D_FEATURE_LEVEL_11_0, D3D_FEATURE_LEVEL_10_1, D3D_FEATURE_LEVEL_10_0 };
             if (FAILED(D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT,
                                          levels, static_cast<UINT>(std::size(levels)), D3D11_SDK_VERSION,
                                          &device, nullptr, &context)))
+            {
                 return "D3D11CreateDevice selhalo";
+            }
 
             Microsoft::WRL::ComPtr<IDXGIDevice1> dxgiDevice;
             Microsoft::WRL::ComPtr<IDXGIAdapter> adapter;
             Microsoft::WRL::ComPtr<IDXGIFactory2> factory;
             if (FAILED(device.As(&dxgiDevice)) || FAILED(dxgiDevice->GetAdapter(&adapter))
                 || FAILED(adapter->GetParent(IID_PPV_ARGS(&factory))))
+            {
                 return "tovarna DXGI k zarizeni neni";
+            }
             dxgiDevice->SetMaximumFrameLatency(1);
 
             // trhani obrazu (Present bez cekani, i s promennou frekvenci) umi az DXGI 1.5
             tearing = false;
             Microsoft::WRL::ComPtr<IDXGIFactory5> factory5;
-            if (SUCCEEDED(factory.As(&factory5))) {
+            if (SUCCEEDED(factory.As(&factory5)))
+            {
                 BOOL allow = FALSE;
                 tearing = SUCCEEDED(factory5->CheckFeatureSupport(DXGI_FEATURE_PRESENT_ALLOW_TEARING, &allow, sizeof(allow))) && allow;
             }
@@ -180,7 +224,9 @@ namespace GLibpp::Platform {
             desc.Flags = swapFlags;
             Microsoft::WRL::ComPtr<IDXGISwapChain1> chain;
             if (FAILED(factory->CreateSwapChainForHwnd(device.Get(), hwnd, &desc, nullptr, nullptr, &chain)))
+            {
                 return "CreateSwapChainForHwnd selhalo";
+            }
             factory->MakeWindowAssociation(hwnd, DXGI_MWA_NO_ALT_ENTER);   // Alt+Enter neni nase vec
             swapChain = chain;
             bufferWidth = desc.Width;
@@ -203,14 +249,19 @@ namespace GLibpp::Platform {
             const bool lost = hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_RESET
                 || (device && FAILED(device->GetDeviceRemovedReason()));
             report(lost ? "zarizeni ztraceno" : what, hr);
-            if (lost) release();
+            if (lost)
+            {
+                release();
+            }
         }
 
         void report(const char* what, HRESULT hr) noexcept
         {
             if (!failing)
+            {
                 Core::Log::error("prezenter D3D11: %s (HRESULT 0x%08lX); dalsi selhani se nehlasi, dokud se to nepovede",
                                  what, static_cast<unsigned long>(hr));
+            }
             failing = true;
         }
 

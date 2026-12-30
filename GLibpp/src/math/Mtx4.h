@@ -13,7 +13,8 @@
 // Obycejna hodnota: zadna metoda nealokuje (krome toStringDetail), nehazi ani
 // nekontroluje vstup (NaN a nekonecna projdou dal); smi se pouzivat z
 // libovolneho vlakna, sdileny stav nema.
-struct Mtx4 {
+struct Mtx4
+{
     float data[16];
 
     // jednotkova matice
@@ -34,8 +35,8 @@ struct Mtx4 {
     Mtx4& operator=(Mtx4&&) = default;
     ~Mtx4() = default;
 
-	// 16 floatu po radcich (stejne jako data)
-	const float* getRawData() const
+    // 16 floatu po radcich (stejne jako data)
+    const float* getRawData() const
     {
         return data;
     }
@@ -91,7 +92,7 @@ struct Mtx4 {
 
     friend std::ostream& operator<<(std::ostream& os, const Mtx4& m)
     {
-		os << m.toStringDetail();
+        os << m.toStringDetail();
         return os;
     }
 

@@ -20,7 +20,8 @@
 #include <string_view>
 #include <vector>
 
-namespace GLibpp::Render {
+namespace GLibpp::Render
+{
 
     // Shadery backendu OpenGL (GLSL 4.60) jsou ve Shaders/. Prepis spolecnych
     // shaderu z Backend/Common/Shaders a mlhy z Fog.h - pri zmene tam se musi
@@ -40,27 +41,36 @@ namespace GLibpp::Render {
     inline constexpr uint32_t kMaxGroupsGL = 65535;   // tolik zarucuje norma
 
     // Co se vlozi za #include "name"; file se smi jmenovat jinak.
-    struct ShaderIncludeGL {
+    struct ShaderIncludeGL
+    {
         const char* name;
         const Assets::GlslFile* file;
     };
 
     // Shader pro ovladac: #include uz je dosazeny.
-    struct ShaderTextGL {
+    struct ShaderTextGL
+    {
         std::string text;
         std::vector<std::string> files;   // jmeno souboru podle cisla v #line
     };
 
-    namespace detail {
+    namespace detail
+    {
 
         inline void appendGlslGL(ShaderTextGL& out, const Assets::GlslFile& file, std::span<const ShaderIncludeGL> includes, int depth)
         {
             constexpr int kMaxDepth = 16;
-            if (depth > kMaxDepth) throw std::runtime_error(std::string("OpenGL: shader '") + file.name + "' se vklada v kruhu nebo moc hluboko");
+            if (depth > kMaxDepth)
+            {
+                throw std::runtime_error(std::string("OpenGL: shader '") + file.name + "' se vklada v kruhu nebo moc hluboko");
+            }
 
             const std::string number = std::to_string(out.files.size());
             out.files.push_back(file.name);
-            if (depth > 0) out.text += "#line 1 " + number + "\n";
+            if (depth > 0)
+            {
+                out.text += "#line 1 " + number + "\n";
+            }
 
             int line = 0;
             for (std::string_view rest = file.text; !rest.empty();)
@@ -77,15 +87,27 @@ namespace GLibpp::Render {
                     const size_t to = from == code.npos ? code.npos : code.find('"', from + 1);
                     const std::string_view name = to == code.npos ? std::string_view() : code.substr(from + 1, to - from - 1);
                     const Assets::GlslFile* found = nullptr;
-                    for (const ShaderIncludeGL& i : includes) if (name == i.name) found = i.file;
-                    if (!found) throw std::runtime_error("OpenGL: " + std::string(file.name) + "(" + std::to_string(line) + "): neznamy soubor '" + std::string(name) + "'");
+                    for (const ShaderIncludeGL& i : includes)
+                    {
+                        if (name == i.name)
+                        {
+                            found = i.file;
+                        }
+                    }
+                    if (!found)
+                    {
+                        throw std::runtime_error("OpenGL: " + std::string(file.name) + "(" + std::to_string(line) + "): neznamy soubor '" + std::string(name) + "'");
+                    }
                     appendGlslGL(out, *found, includes, depth + 1);
                     out.text += "#line " + std::to_string(line + 1) + " " + number + "\n";
                 }
                 else
                 {
                     // rozsireni jen pro nastroje; ovladac ho znat nemusi
-                    if (!code.starts_with("#extension GL_GOOGLE_include_directive")) out.text += row;
+                    if (!code.starts_with("#extension GL_GOOGLE_include_directive"))
+                    {
+                        out.text += row;
+                    }
                     out.text += '\n';
                 }
             }
@@ -127,10 +149,19 @@ namespace GLibpp::Render {
         {
             size_t at = 0;
             for (const std::string_view prefix : { std::string_view("ERROR: "), std::string_view("WARNING: ") })
-                if (log.starts_with(prefix)) at = prefix.size();
+            {
+                if (log.starts_with(prefix))
+                {
+                    at = prefix.size();
+                }
+            }
             size_t after = at, number = 0;
-            for (; digit(after) && number < files.size(); ++after) number = number * 10 + size_t(log[after] - '0');
-            if (after > at && number < files.size() && after < log.size() && (log[after] == ':' || log[after] == '(') && digit(after + 1)) {
+            for (; digit(after) && number < files.size(); ++after)
+            {
+                number = number * 10 + size_t(log[after] - '0');
+            }
+            if (after > at && number < files.size() && after < log.size() && (log[after] == ':' || log[after] == '(') && digit(after + 1))
+            {
                 out += log.substr(0, at);
                 out += files[number];
                 log.remove_prefix(after);

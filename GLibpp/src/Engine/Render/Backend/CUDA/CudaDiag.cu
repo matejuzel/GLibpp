@@ -7,15 +7,18 @@
 #include "Mtx4.h"
 #include "CudaDiag.h"
 
-namespace GLibpp::Render {
+namespace GLibpp::Render
+{
 
-    namespace {
+    namespace
+    {
 
         // Převod chybového kódu na český text — mapujeme jen stavy, které reálně
         // rozlišujeme (chybějící/starý driver, žádné zařízení); zbytek řeší runtime.
         const char* cudaErrorCz(cudaError_t err)
         {
-            switch (err) {
+            switch (err)
+            {
             case cudaErrorInsufficientDriver: return "nainstalovany NVIDIA driver je starsi nez CUDA runtime - aktualizuj driver";
             case cudaErrorNoDevice:           return "v systemu neni zadne CUDA zarizeni";
             case cudaErrorInitializationError:return "inicializace CUDA runtime selhala";
@@ -41,18 +44,22 @@ namespace GLibpp::Render {
 
         int deviceCount = 0;
         const cudaError_t err = cudaGetDeviceCount(&deviceCount);
-        if (err != cudaSuccess) {
+        if (err != cudaSuccess)
+        {
             std::printf("CUDA nedostupna: %s\n", cudaErrorCz(err));
             return false;
         }
-        if (deviceCount == 0) {
+        if (deviceCount == 0)
+        {
             std::printf("CUDA nedostupna: %s\n", cudaErrorCz(cudaErrorNoDevice));
             return false;
         }
 
-        for (int i = 0; i < deviceCount; ++i) {
+        for (int i = 0; i < deviceCount; ++i)
+        {
             cudaDeviceProp prop{};
-            if (cudaGetDeviceProperties(&prop, i) == cudaSuccess) {
+            if (cudaGetDeviceProperties(&prop, i) == cudaSuccess)
+            {
                 std::printf("CUDA zarizeni %d: %s (compute capability %d.%d, %.1f GB)\n",
                     i, prop.name, prop.major, prop.minor,
                     double(prop.totalGlobalMem) / (1024.0 * 1024.0 * 1024.0));

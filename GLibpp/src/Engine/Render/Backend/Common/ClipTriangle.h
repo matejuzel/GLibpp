@@ -28,7 +28,8 @@
 //   2) jinak clipTriangle() vrati konvexni polygon, ze ktereho se berou
 //      sub-trojuhelniky jako vejir: (poly[0], poly[k+1], poly[k+2])
 
-namespace GLibpp::Render {
+namespace GLibpp::Render
+{
 
     // Nejmensi w, se kterym jsme ochotni delit. Stejna epsilon jako mel puvodni
     // per-vertex frustum test; clipper ji vynucuje vlastni rovinou, takze
@@ -45,7 +46,8 @@ namespace GLibpp::Render {
 
     // roviny; PORADI JE ZAVAZNE - near musi byt prvni, viz kanonicke poradi
     // koncovych bodu v clipIntersect()
-    enum : uint32_t {
+    enum : uint32_t
+    {
         kClipPlaneNear = 0,   // z + w >= 0
         kClipPlaneMinW,       // w - kClipMinW >= 0
         kClipPlaneLeft,       // x + G*w >= 0
@@ -67,7 +69,8 @@ namespace GLibpp::Render {
     // Trivialni zamitnuti pres AND je nad skutecnymi rovinami korektni (frustum
     // je konvexni) a hlavne cenne: u terenu odpadne drtiva vetsina trojuhelniku
     // jednim ANDem, presne jako dnes.
-    enum : uint32_t {
+    enum : uint32_t
+    {
         kClipOutLeft = 1u << 0,
         kClipOutRight = 1u << 1,
         kClipOutBottom = 1u << 2,
@@ -81,7 +84,8 @@ namespace GLibpp::Render {
     // puvodni vrcholy si je volajici precte ze sve vrcholove faze (a jsou tedy
     // bitove shodne se sousednim NEorezanym trojuhelnikem), generovane vrcholy
     // se projektuji az po orezani. Viz clipProjectable().
-    struct ClipVertex {
+    struct ClipVertex
+    {
         float x, y, z, w;   // clip space (pred perspektivnim delenim)
         float u, v;         // UV jsou linearni v clip space, lerpuji se primo
         uint32_t key;       // stabilni identita vrcholu = mesh-lokalni index
@@ -109,20 +113,42 @@ namespace GLibpp::Render {
     GLIB_HD uint32_t clipOutcode(float x, float y, float z, float w) noexcept
     {
         uint32_t oc = 0;
-        if (!(w > kClipMinW && w <= kClipMaxCoord)) oc |= kClipOutDegenerate;
-        if (!(x >= -w)) oc |= kClipOutLeft;
-        if (!(x <= w)) oc |= kClipOutRight;
-        if (!(y >= -w)) oc |= kClipOutBottom;
-        if (!(y <= w)) oc |= kClipOutTop;
-        if (!(z >= -w)) oc |= kClipOutNear;
-        if (!(z <= w)) oc |= kClipOutFar;
+        if (!(w > kClipMinW && w <= kClipMaxCoord))
+        {
+            oc |= kClipOutDegenerate;
+        }
+        if (!(x >= -w))
+        {
+            oc |= kClipOutLeft;
+        }
+        if (!(x <= w))
+        {
+            oc |= kClipOutRight;
+        }
+        if (!(y >= -w))
+        {
+            oc |= kClipOutBottom;
+        }
+        if (!(y <= w))
+        {
+            oc |= kClipOutTop;
+        }
+        if (!(z >= -w))
+        {
+            oc |= kClipOutNear;
+        }
+        if (!(z <= w))
+        {
+            oc |= kClipOutFar;
+        }
         return oc;
     }
 
     // znamenkova vzdalenost od roviny (>= 0 znamena uvnitr)
     GLIB_HD float clipPlaneDistance(uint32_t plane, const ClipVertex& p) noexcept
     {
-        switch (plane) {
+        switch (plane)
+        {
         case kClipPlaneNear:   return p.z + p.w;
         case kClipPlaneMinW:   return p.w - kClipMinW;
         case kClipPlaneLeft:   return kClipGuard * p.w + p.x;
@@ -184,7 +210,8 @@ namespace GLibpp::Render {
     // desetinasobek vykonu (zmereno: 200 -> 20 FPS, 792 B stack frame na
     // vlakno podle ptxas). Kernel si ji proto dava do __shared__ - jednou na
     // blok, protoze clipuje jen vedouci vlakno. Host si ji necha na zasobniku.
-    struct ClipScratch {
+    struct ClipScratch
+    {
         ClipVertex a[kClipMaxVerts];
         ClipVertex b[kClipMaxVerts];
         float d[kClipMaxVerts];
@@ -211,50 +238,82 @@ namespace GLibpp::Render {
         ClipVertex* dst = scratch.b;
         float* d = scratch.d;
 
-        if (!clipUsable(in[0]) || !clipUsable(in[1]) || !clipUsable(in[2])) return 0;
+        if (!clipUsable(in[0]) || !clipUsable(in[1]) || !clipUsable(in[2]))
+        {
+            return 0;
+        }
 
         uint32_t count = 3;
-        src[0] = in[0]; src[1] = in[1]; src[2] = in[2];
+        src[0] = in[0];
+        src[1] = in[1];
+        src[2] = in[2];
 
         for (uint32_t plane = 0; plane < kClipPlaneCount; ++plane)
         {
             bool anyOut = false;
             bool allOut = true;
 
-            for (uint32_t i = 0; i < count; ++i) {
+            for (uint32_t i = 0; i < count; ++i)
+            {
                 d[i] = clipPlaneDistance(plane, src[i]);
                 const bool inside = d[i] >= 0.0f;
                 anyOut = anyOut || !inside;
                 allOut = allOut && !inside;
             }
 
-            if (allOut) return 0;   // cely polygon je za rovinou
-            if (!anyOut) continue;  // rovina nic nerozdeluje - zadna prace
+            if (allOut)
+            {
+                return 0;   // cely polygon je za rovinou
+            }
+            if (!anyOut)
+            {
+                continue;  // rovina nic nerozdeluje - zadna prace
+            }
 
             uint32_t n = 0;
             for (uint32_t i = 0; i < count; ++i)
             {
                 uint32_t j = i + 1;
-                if (j == count) j = 0;
+                if (j == count)
+                {
+                    j = 0;
+                }
 
                 const bool inI = d[i] >= 0.0f;
                 const bool inJ = d[j] >= 0.0f;
 
                 // konvexni polygon prida na rovine nejvys jeden vrchol; kdyby ho
                 // zaokrouhleni pokrivilo, radsi nekreslit nez psat za pole
-                if (n + (inI ? 1u : 0u) + (inI != inJ ? 1u : 0u) > kClipMaxVerts) return 0;
+                if (n + (inI ? 1u : 0u) + (inI != inJ ? 1u : 0u) > kClipMaxVerts)
+                {
+                    return 0;
+                }
 
-                if (inI) dst[n++] = src[i];
-                if (inI != inJ) dst[n++] = clipIntersect(src[i], src[j], d[i], d[j]);
+                if (inI)
+                {
+                    dst[n++] = src[i];
+                }
+                if (inI != inJ)
+                {
+                    dst[n++] = clipIntersect(src[i], src[j], d[i], d[j]);
+                }
             }
 
-            ClipVertex* tmp = src; src = dst; dst = tmp;
+            ClipVertex* tmp = src;
+            src = dst;
+            dst = tmp;
             count = n;
 
-            if (count < 3) return 0;
+            if (count < 3)
+            {
+                return 0;
+            }
         }
 
-        for (uint32_t i = 0; i < count; ++i) out[i] = src[i];
+        for (uint32_t i = 0; i < count; ++i)
+        {
+            out[i] = src[i];
+        }
         return count;
     }
 

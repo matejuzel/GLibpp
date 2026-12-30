@@ -8,7 +8,10 @@ Texture2D<float> shadowMap : register(t7);
 SamplerState filtered : register(s0);
 SamplerState level0 : register(s1);
 
-int4 levels(float4 c) { return int4(c * 255.0 + 0.5); }
+int4 levels(float4 c)
+{
+    return int4(c * 255.0 + 0.5);
+}
 
 // nejblizsi texel nejpodrobnejsi urovne
 int4 nearestTexel(float2 uv)
@@ -19,15 +22,24 @@ int4 nearestTexel(float2 uv)
 }
 
 // barva krat barva vrcholu, i alfa (ShaderTexturedLitColored.h)
-int4 tinted(int4 c, float4 tint) { return int4(float4(c) * saturate(tint) + 0.5); }
+int4 tinted(int4 c, float4 tint)
+{
+    return int4(float4(c) * saturate(tint) + 0.5);
+}
 
 // Kolik svetla ze smeru dopadne na bod p (prostor kamery) s jednotkovou
 // normalou n: 1 = zadny stin. Rozlozeni konstant viz ShadowMap::constants.
 float lightReaching(float3 p, float3 n)
 {
-    if (u[21].x == 0.0 || dot(n, u[1].xyz) <= 0.0) return 1.0;   // odvracena plocha svetlo ze smeru nema
+    if (u[21].x == 0.0 || dot(n, u[1].xyz) <= 0.0)
+    {
+        return 1.0;   // odvracena plocha svetlo ze smeru nema
+    }
     float fade = clamp((-p.z / u[21].w - 0.9) * 10.0, 0.0, 1.0);   // ke konci dosahu se stin ztraci
-    if (fade >= 1.0) return 1.0;
+    if (fade >= 1.0)
+    {
+        return 1.0;
+    }
 
     float3 at = float3(dot(u[14].xyz, p), dot(u[15].xyz, p), dot(u[16].xyz, p));
     float3 side = float3(dot(u[14].xyz, n), dot(u[15].xyz, n), dot(u[16].xyz, n));
@@ -39,17 +51,26 @@ float lightReaching(float3 p, float3 n)
         // posun po normale a ke svetlu, at plocha nestini sama sebe
         float3 q = at + side * (1.5 * texel) - band.xyz;
         float2 ndc = q.xy / band.w;
-        if (max(abs(ndc.x), abs(ndc.y)) > 1.0 - 8.0 / size) continue;   // ShadowMap::kEdgeTexels
+        if (max(abs(ndc.x), abs(ndc.y)) > 1.0 - 8.0 / size)
+        {
+            continue;   // ShadowMap::kEdgeTexels
+        }
         float depth = 0.5 - (q.z + texel) * u[21].y;
         // 4 x 4 texely s vahami, ktere se s bodem posouvaji plynule
         float2 t = float2(0.5 + 0.5 * ndc.x, 0.5 - 0.5 * ndc.y) * size - 0.5;
         float2 whole = floor(t), part = t - whole;
         int2 corner = int2(whole) - 1 + int2(i % 2, i / 2) * int(size);
         float lit = 0.0;
-        for (int y = 0; y < 4; ++y) for (int x = 0; x < 4; ++x)
+        for (int y = 0; y < 4; ++y)
         {
-            float2 weight = float2(x == 0 ? 1.0 - part.x : x == 3 ? part.x : 1.0, y == 0 ? 1.0 - part.y : y == 3 ? part.y : 1.0);
-            if (shadowMap.Load(int3(corner + int2(x, y), 0)) >= depth) lit += weight.x * weight.y;
+            for (int x = 0; x < 4; ++x)
+            {
+                float2 weight = float2(x == 0 ? 1.0 - part.x : x == 3 ? part.x : 1.0, y == 0 ? 1.0 - part.y : y == 3 ? part.y : 1.0);
+                if (shadowMap.Load(int3(corner + int2(x, y), 0)) >= depth)
+                {
+                    lit += weight.x * weight.y;
+                }
+            }
         }
         return lerp(lit / 9.0, 1.0, fade);
     }
@@ -69,8 +90,14 @@ int4 surface(Varyings v)
     float2 dx = ddx(v.uv), dy = ddy(v.uv);
     int id = shaderId();
     int4 base = int4(v.color);
-    if (id == kUvDebug) return int4(int2(v.position.xy * u[5].xy * 255.0) & 255, 0, 255);
-    if (id == kLambert) return int4(int3(v.color.rgb * shaded(v.intensity, v.view, v.normal)), base.a);
+    if (id == kUvDebug)
+    {
+        return int4(int2(v.position.xy * u[5].xy * 255.0) & 255, 0, 255);
+    }
+    if (id == kLambert)
+    {
+        return int4(int3(v.color.rgb * shaded(v.intensity, v.view, v.normal)), base.a);
+    }
     if (id == kSmooth)
     {
         float len = length(v.normal);
@@ -79,27 +106,48 @@ int4 surface(Varyings v)
     }
     if (u[5].z == 0.0)
     {
-        if (id != kTexturedLit && id != kTexturedLitColored) return base;
+        if (id != kTexturedLit && id != kTexturedLitColored)
+        {
+            return base;
+        }
         int4 lit = int4(int3(v.color.rgb * shaded(v.intensity, v.view, v.normal)), base.a);
-        if (id == kTexturedLitColored) return tinted(lit, v.tint);
+        if (id == kTexturedLitColored)
+        {
+            return tinted(lit, v.tint);
+        }
         return lit;
     }
 
-    if (id == kTextured) return nearestTexel(v.uv);
-    if (id == kBilinear) return levels(image.SampleLevel(level0, v.uv, 0.0));
-    if (id == kAniso) return levels(image.SampleGrad(filtered, v.uv, dx, dy));
+    if (id == kTextured)
+    {
+        return nearestTexel(v.uv);
+    }
+    if (id == kBilinear)
+    {
+        return levels(image.SampleLevel(level0, v.uv, 0.0));
+    }
+    if (id == kAniso)
+    {
+        return levels(image.SampleGrad(filtered, v.uv, dx, dy));
+    }
     if (id == kTexturedLit || id == kTexturedLitColored)
     {
         int4 texel = levels(image.SampleGrad(filtered, v.uv, dx, dy));
         int3 lit = (texel.rgb * int3(shaded(v.intensity, v.view, v.normal) * 256.0)) >> 8;
         lit = (lit * (int3(u[6].rgb) + 1)) >> 8;
-        if (id == kTexturedLit) return int4(lit, 255);
+        if (id == kTexturedLit)
+        {
+            return int4(lit, 255);
+        }
         return tinted(int4(lit, texel.a), v.tint);
     }
     return base;
 }
 
-float fogLevel(float level) { return max(level, -60.0); }
+float fogLevel(float level)
+{
+    return max(level, -60.0);
+}
 
 // fogAmount (Fog.h)
 float fogAmount(float4 position)
@@ -128,7 +176,12 @@ uint alphaCoverage(Varyings v)
 {
     uint mask = 0;
     for (int i = 0; i < samples(); ++i)
-        if (image.SampleLevel(level0, EvaluateAttributeAtSample(v.uv, i), 0.0).a > 0.51) mask |= 1u << i;
+    {
+        if (image.SampleLevel(level0, EvaluateAttributeAtSample(v.uv, i), 0.0).a > 0.51)
+        {
+            mask |= 1u << i;
+        }
+    }
     return mask;
 }
 
@@ -142,14 +195,23 @@ float4 main(Varyings v, out uint coverage : SV_Coverage) : SV_Target
         {
             // Mapa stinu: drobne listi je mensi nez jeji texel, nejblizsi bod
             // textury by se s kazdym posunem trefil jinam a stin by blikal.
-            if (image.Sample(filtered, v.uv).a < 0.4) discard;
+            if (image.Sample(filtered, v.uv).a < 0.4)
+            {
+                discard;
+            }
         }
         else if (samples() > 1)
         {
             coverage = alphaCoverage(v);
-            if (coverage == 0) discard;
+            if (coverage == 0)
+            {
+                discard;
+            }
         }
-        else if (nearestTexel(v.uv).a < 128) discard;   // AlphaTested.h
+        else if (nearestTexel(v.uv).a < 128)
+        {
+            discard;   // AlphaTested.h
+        }
     }
     if (u[7].w > 0.0)
     {

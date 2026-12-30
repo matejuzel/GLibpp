@@ -14,7 +14,8 @@
 
 #include <cstdint>
 
-namespace GLibpp::Render {
+namespace GLibpp::Render
+{
 
     // Z ceho se backend sklada (backlog Engine-11); co musi umet, rika koncept
     // v RenderBackend.h.
@@ -29,31 +30,56 @@ namespace GLibpp::Render {
         static constexpr TargetHandle TARGET_INVALID = Render::TARGET_INVALID;
 
         // snimek se vydava hned, zadny nezbyva
-        PresentImage pendingFrame() noexcept { return {}; }
+        PresentImage pendingFrame() noexcept
+        {
+            return {};
+        }
 
         // on = nove zapnuti; co se napocitalo a nevyzvedlo, se zahodi
         void frameStatsEnable(bool /*on*/) noexcept {}
-        FrameStats frameStatsTake() noexcept { return {}; }
+
+        FrameStats frameStatsTake() noexcept
+        {
+            return {};
+        }
 
         void meshRegister(Assets::MeshHandle, const Geometry::MeshData&) {}
         void meshUpdate(Assets::MeshHandle, const Geometry::MeshData&) noexcept {}
         void vertexShaderRegister(const Assets::VertexProgram&) {}
 
         void textureRegister(Assets::TextureHandle, const Assets::TextureData&) {}
-        TargetHandle textureTargetGet(Assets::TextureHandle) noexcept { return TARGET_INVALID; }
+
+        TargetHandle textureTargetGet(Assets::TextureHandle) noexcept
+        {
+            return TARGET_INVALID;
+        }
+
         void targetCopyColor(TargetHandle, TargetHandle) noexcept {}
         void targetCopyDepthGray(TargetHandle, TargetHandle) noexcept {}
 
         // stiny neumi
-        TargetHandle shadowMapCreate(uint32_t) { return TARGET_INVALID; }
+        TargetHandle shadowMapCreate(uint32_t)
+        {
+            return TARGET_INVALID;
+        }
+
         void shadowMapBegin(TargetHandle) noexcept {}
         void shadowMapEnd(TargetHandle) noexcept {}
 
         // streamovane misto zustane prazdne, kresli se nahradni textura
         void textureReserve(Assets::TextureHandle) {}
-        bool textureStream(Assets::TextureHandle, PreparedTexture&&, PreparedTexture*) { return false; }
+
+        bool textureStream(Assets::TextureHandle, PreparedTexture&&, PreparedTexture*)
+        {
+            return false;
+        }
+
         void textureEvict(Assets::TextureHandle, PreparedTexture*) noexcept {}
-        bool textureResident(Assets::TextureHandle) const noexcept { return false; }
+
+        bool textureResident(Assets::TextureHandle) const noexcept
+        {
+            return false;
+        }
     };
 
     // Davka pro backend, ktery instance kreslit najednou neumi: po jedne.
@@ -62,7 +88,10 @@ namespace GLibpp::Render {
     void drawMeshesOneByOne(Backend& backend, const DrawingState& drawingState, Assets::MeshHandle h,
                             const MeshDrawItem* items, uint32_t count, bool wired)
     {
-        for (uint32_t i = 0; i < count; ++i) backend.drawMesh(drawingState, h, items[i].transform, items[i].color, wired);
+        for (uint32_t i = 0; i < count; ++i)
+        {
+            backend.drawMesh(drawingState, h, items[i].transform, items[i].color, wired);
+        }
     }
 
     // Registr targetu, ktery backend drzi: handly ma stejne jako zbytek enginu.

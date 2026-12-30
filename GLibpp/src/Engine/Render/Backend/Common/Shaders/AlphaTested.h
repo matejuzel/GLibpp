@@ -4,7 +4,8 @@
 #include <concepts>
 #include <cstdint>
 
-namespace GLibpp::Render {
+namespace GLibpp::Render
+{
 
     // Alfa test (Assets::Material::alphaTest): pixel, kde ma textura alfu pod
     // kAlphaTestThreshold, se zahodi - nezapise barvu ani hloubku. Listi,
@@ -32,9 +33,17 @@ namespace GLibpp::Render {
     GLIB_HD float alphaWrap(float t) noexcept
     {
 #if defined(__CUDA_ARCH__)
-        t = __fsub_rn(t, float(int(t))); if (t < 0.0f) t = __fadd_rn(t, 1.0f);
+        t = __fsub_rn(t, float(int(t)));
+        if (t < 0.0f)
+        {
+            t = __fadd_rn(t, 1.0f);
+        }
 #else
-        t -= float(int(t)); if (t < 0.0f) t += 1.0f;
+        t -= float(int(t));
+        if (t < 0.0f)
+        {
+            t += 1.0f;
+        }
 #endif
         return t;
     }
@@ -42,7 +51,9 @@ namespace GLibpp::Render {
     GLIB_HD bool alphaCovers(const PixelInput& px, const ShaderUniforms& uni) noexcept
     {
         if (uni.texture == nullptr || px.invW <= 0.0f || uni.textureWidth == 0 || uni.textureHeight == 0)
+        {
             return true;
+        }
 
 #if defined(__CUDA_ARCH__)
         const float w = __fdiv_rn(1.0f, px.invW);
@@ -54,8 +65,14 @@ namespace GLibpp::Render {
 
         uint32_t x = uint32_t(alphaMul(u, float(uni.textureWidth)));
         uint32_t y = uint32_t(alphaMul(v, float(uni.textureHeight)));
-        if (x >= uni.textureWidth) x = uni.textureWidth - 1;
-        if (y >= uni.textureHeight) y = uni.textureHeight - 1;
+        if (x >= uni.textureWidth)
+        {
+            x = uni.textureWidth - 1;
+        }
+        if (y >= uni.textureHeight)
+        {
+            y = uni.textureHeight - 1;
+        }
 
         const uint32_t* level0 = uni.levelOffsets ? uni.texture + uni.levelOffsets[0] : uni.texture;
         return (level0[size_t(y) * uni.textureWidth + x] >> 24) >= kAlphaTestThreshold;
@@ -68,7 +85,8 @@ namespace GLibpp::Render {
     // okraj vyrezu muze mit lem barvy, kterou ma textura v pruhledne casti.
     // Backend ma kazdy shader v tabulce i s timto obalem (a s mlhou i bez).
     template <FragmentShader Shader>
-    struct AlphaTested {
+    struct AlphaTested
+    {
         using TriCtx = typename Shader::TriCtx;
         static constexpr bool kAlphaTest = true;
 
@@ -92,8 +110,14 @@ namespace GLibpp::Render {
     template <typename S>
     constexpr bool hasAlphaTest() noexcept
     {
-        if constexpr (requires { { S::kAlphaTest } -> std::convertible_to<bool>; }) return S::kAlphaTest;
-        else return false;
+        if constexpr (requires { { S::kAlphaTest } -> std::convertible_to<bool>; })
+        {
+            return S::kAlphaTest;
+        }
+        else
+        {
+            return false;
+        }
     }
 
 }

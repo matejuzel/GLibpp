@@ -35,28 +35,50 @@ using GLibppTests::check;
 using GLibppTests::HeapOpsScope;
 using Render::MeshDrawItem;
 
-namespace StaticSetTest {
+namespace StaticSetTest
+{
 
     // jedna nakreslena instance: co, cim a kam
-    struct Drawn {
+    struct Drawn
+    {
         uint32_t mesh = 0;
         uint32_t shader = 0;
         bool wired = false;
         uint32_t color = 0;
         float model[16] = {};   // matice s neplatnym cislem = same 12345, at jde porovnat
 
-        auto key() const { return std::tie(mesh, shader, wired, color); }
+        auto key() const
+        {
+            return std::tie(mesh, shader, wired, color);
+        }
+
         bool operator<(const Drawn& o) const
         {
-            if (key() != o.key()) return key() < o.key();
+            if (key() != o.key())
+            {
+                return key() < o.key();
+            }
             return std::lexicographical_compare(model, model + 16, o.model, o.model + 16);
         }
-        bool operator==(const Drawn& o) const { return key() == o.key() && std::equal(model, model + 16, o.model); }
+
+        bool operator==(const Drawn& o) const
+        {
+            return key() == o.key() && std::equal(model, model + 16, o.model);
+        }
     };
 
     // backend, ktery nic nekresli a jen zapisuje
-    struct Recorder {
-        struct { struct { uint32_t width = 0, height = 0; Render::TextureFormat format = Render::TextureFormat::RGBA8; } descriptor; } target;
+    struct Recorder
+    {
+        struct
+        {
+            struct
+            {
+                uint32_t width = 0, height = 0;
+                Render::TextureFormat format = Render::TextureFormat::RGBA8;
+            } descriptor;
+        } target;
+
         std::vector<Drawn> drawn;
         std::vector<size_t> batches;   // jen volani drawMeshBatch
         size_t calls = 0;
@@ -65,40 +87,85 @@ namespace StaticSetTest {
         {
             Drawn d{ mesh.index, uint32_t(drawingState.fragmentShader), wired, c.toRGBA() };
             const bool finite = std::all_of(m.data, m.data + 16, [](float v) { return std::isfinite(v); });
-            if (finite) std::copy(m.data, m.data + 16, d.model);
-            else std::fill(d.model, d.model + 16, 12345.0f);
+            if (finite)
+            {
+                std::copy(m.data, m.data + 16, d.model);
+            }
+            else
+            {
+                std::fill(d.model, d.model + 16, 12345.0f);
+            }
             drawn.push_back(d);
         }
-        void drawMesh(Render::DrawingState& drawingState, Assets::MeshHandle mesh, const Mtx4& m, Color c, bool wired) { ++calls; add(drawingState, mesh, m, c, wired); }
+
+        void drawMesh(Render::DrawingState& drawingState, Assets::MeshHandle mesh, const Mtx4& m, Color c, bool wired)
+        {
+            ++calls;
+            add(drawingState, mesh, m, c, wired);
+        }
+
         void drawMeshBatch(Render::DrawingState& drawingState, Assets::MeshHandle mesh, const MeshDrawItem* items, uint32_t count, bool wired)
         {
             ++calls;
             batches.push_back(count);
-            for (uint32_t i = 0; i < count; ++i) add(drawingState, mesh, items[i].transform, items[i].color, wired);
+            for (uint32_t i = 0; i < count; ++i)
+            {
+                add(drawingState, mesh, items[i].transform, items[i].color, wired);
+            }
         }
+
         void drawAxis(Render::DrawingState&, const Mtx4&) {}
         void clear(Render::DrawingState&) {}
-        bool targetIsValid(Render::TargetHandle) const { return true; }
-        auto& targetGet(Render::TargetHandle) { return target; }
-        bool textureResident(Assets::TextureHandle) const { return true; }
-        Render::TargetHandle textureTargetGet(Assets::TextureHandle) const { return Render::TARGET_INVALID; }
-        Render::TargetHandle captureTargetResize(Render::TargetHandle, uint32_t, uint32_t) { return Render::TARGET_INVALID; }
+
+        bool targetIsValid(Render::TargetHandle) const
+        {
+            return true;
+        }
+
+        auto& targetGet(Render::TargetHandle)
+        {
+            return target;
+        }
+
+        bool textureResident(Assets::TextureHandle) const
+        {
+            return true;
+        }
+
+        Render::TargetHandle textureTargetGet(Assets::TextureHandle) const
+        {
+            return Render::TARGET_INVALID;
+        }
+
+        Render::TargetHandle captureTargetResize(Render::TargetHandle, uint32_t, uint32_t)
+        {
+            return Render::TARGET_INVALID;
+        }
+
         void targetCopyColor(Render::TargetHandle, Render::TargetHandle) {}
         void targetCopyDepthGray(Render::TargetHandle, Render::TargetHandle) {}
         size_t shadowMaps = 0;   // kolikrat se zacala kreslit mapa stinu
-        void shadowMapBegin(Render::TargetHandle) { ++shadowMaps; }
+
+        void shadowMapBegin(Render::TargetHandle)
+        {
+            ++shadowMaps;
+        }
+
         void shadowMapEnd(Render::TargetHandle) {}
     };
 
     float nextRandom(uint32_t& state)
     {
-        state ^= state << 13; state ^= state >> 17; state ^= state << 5;
+        state ^= state << 13;
+        state ^= state >> 17;
+        state ^= state << 5;
         return float(state >> 8) / 16777216.0f;
     }
 
     // svet: krychle, koule a dratene krychle nahodne rozesete po plose
     // 200 x 200, natocene a ruzne velke, prostridane, kazda s vlastnim odstinem
-    struct World {
+    struct World
+    {
         Assets::ResourceManager resources;
         std::vector<MeshInstance> objects;
 
@@ -109,7 +176,8 @@ namespace StaticSetTest {
             const auto solid = resources.materialRegister({ .shader = Assets::FragmentShaderId::Solid });
             const auto wire = resources.materialRegister({ .wireframe = true });
             uint32_t random = 4711;
-            for (size_t i = 0; i < count; ++i) {
+            for (size_t i = 0; i < count; ++i)
+            {
                 const float x = 200.0f * nextRandom(random) - 100.0f, z = 200.0f * nextRandom(random) - 100.0f;
                 const float y = 6.0f * nextRandom(random) - 3.0f, angle = 6.0f * nextRandom(random), size = 0.5f + 2.0f * nextRandom(random);
                 MeshInstance m;
@@ -122,7 +190,12 @@ namespace StaticSetTest {
         }
     };
 
-    struct View { Vec4 eye; Vec4 target; };
+    struct View
+    {
+        Vec4 eye;
+        Vec4 target;
+    };
+
     const View kViews[] = {
         { Vec4(0, 3, 0, 1), Vec4(0, 2, -50, 1) },        // uprostred, na -z
         { Vec4(0, 3, 0, 1), Vec4(50, 2, 10, 1) },        // uprostred, na +x
@@ -143,7 +216,10 @@ namespace StaticSetTest {
     {
         Recorder backend;
         Render::DrawingState drawingState;
-        if (depth) drawingState.depthbufferHandle = Render::TargetHandle{ 2, 0 };
+        if (depth)
+        {
+            drawingState.depthbufferHandle = Render::TargetHandle{ 2, 0 };
+        }
         std::vector<MeshDrawItem> arena(arenaCapacity + 1);
         Render::submitDrawList(backend, drawingState, list.begin(), list.end(), resources, arena.data(), arenaCapacity, state);
         return backend;
@@ -161,7 +237,10 @@ namespace StaticSetTest {
     {
         Render::DrawList list(16 + w.objects.size());
         frame(list, view);
-        for (const MeshInstance& m : w.objects) list.drawMesh(Mtx4::Identity(), m);
+        for (const MeshInstance& m : w.objects)
+        {
+            list.drawMesh(Mtx4::Identity(), m);
+        }
         Render::SubmitState state;
         return replay(w.resources, list, depth, 1024, state);
     }
@@ -176,29 +255,36 @@ namespace StaticSetTest {
     // ---- 1) stavba sady ----
     void testBuild()
     {
-        for (const size_t n : { size_t(0), size_t(1), size_t(16), size_t(17), size_t(300), size_t(4096), size_t(4097), size_t(20000) }) {
+        for (const size_t n : { size_t(0), size_t(1), size_t(16), size_t(17), size_t(300), size_t(4096), size_t(4097), size_t(20000) })
+        {
             World w(n);
             const StaticSetHandle h = w.resources.staticSetRegister(w.objects);
             const std::string tag = "sada (" + std::to_string(n) + " objektu): ";
             check(w.resources.staticSetIsValid(h), tag + "registrace vrati platny handle");
-            if (!w.resources.staticSetIsValid(h)) continue;
+            if (!w.resources.staticSetIsValid(h))
+            {
+                continue;
+            }
             const StaticSet& set = w.resources.staticSetGet(h);
 
             // useky a casti pokryvaji polozky prave jednou a za sebou
             size_t next = 0, nextPart = 0, largest = 0;
             bool contiguous = true, contained = true;
-            for (const StaticSet::Run& run : set.runs) {
+            for (const StaticSet::Run& run : set.runs)
+            {
                 contiguous = contiguous && run.firstPart == nextPart && run.partCount > 0;
                 nextPart += run.partCount;
                 size_t inRun = 0;
-                for (uint32_t p = run.firstPart; p < run.firstPart + run.partCount && p < set.parts.size(); ++p) {
+                for (uint32_t p = run.firstPart; p < run.firstPart + run.partCount && p < set.parts.size(); ++p)
+                {
                     const StaticSet::Part& part = set.parts[p];
                     contiguous = contiguous && part.first == next && part.count > 0;
                     next += part.count;
                     inRun += part.count;
                     // stred objektu (posunuti v modelu) musi lezet v obalce bunky
                     const Geometry::MeshBounds& cell = set.cells[part.cell];
-                    for (uint32_t i = part.first; i < part.first + part.count; ++i) {
+                    for (uint32_t i = part.first; i < part.first + part.count; ++i)
+                    {
                         const Vec4 c = set.items[i].model * Vec4(0, 0, 0, 1);
                         contained = contained && cell.bounded && c.x > cell.min.x && c.x < cell.max.x
                             && c.y > cell.min.y && c.y < cell.max.y && c.z > cell.min.z && c.z < cell.max.z;
@@ -218,7 +304,9 @@ namespace StaticSetTest {
         const StaticSet& set = w.resources.staticSetGet(w.resources.staticSetRegister(w.objects));
         float widest = 0.0f;
         for (const Geometry::MeshBounds& c : set.cells)
+        {
             widest = (std::max)(widest, (std::max)(c.max.x - c.min.x, c.max.z - c.min.z));
+        }
         check(set.cells.size() >= 128 && widest < 40.0f, "sada: 4000 objektu na plose 200 x 200 se rozdeli na male bunky (nejsirsi " + std::to_string(widest) + ")");
     }
 
@@ -228,15 +316,20 @@ namespace StaticSetTest {
         World w(3000);
         const StaticSetHandle set = w.resources.staticSetRegister(w.objects);
         size_t most = 0, least = w.objects.size();
-        for (size_t v = 0; v < std::size(kViews); ++v) {
-            for (const bool depth : { true, false }) {
+        for (size_t v = 0; v < std::size(kViews); ++v)
+        {
+            for (const bool depth : { true, false })
+            {
                 Render::SubmitState state;
                 const Recorder expected = drawSingly(w, kViews[v], depth);
                 const Recorder got = drawSet(w, set, kViews[v], depth, 1024, state);
                 const std::string tag = "sada (pohled " + std::to_string(v) + (depth ? ", s hloubkou): " : ", bez hloubky): ");
                 check(sameDraws(expected, got), tag + "nakresli presne tytez objekty jako drawMesh po jednom ("
                     + std::to_string(got.drawn.size()) + " proti " + std::to_string(expected.drawn.size()) + ")");
-                if (!depth) check(got.batches.empty(), tag + "bez hloubky se nic neslucuje");
+                if (!depth)
+                {
+                    check(got.batches.empty(), tag + "bez hloubky se nic neslucuje");
+                }
                 most = (std::max)(most, got.drawn.size());
                 least = (std::min)(least, got.drawn.size());
             }
@@ -298,7 +391,10 @@ namespace StaticSetTest {
         Render::SubmitState state;
         const Recorder got = drawSet(w, set, kViews[4], true, 64, state);
         bool found = false;
-        for (const Drawn& d : got.drawn) found = found || d.mesh == changing.index;
+        for (const Drawn& d : got.drawn)
+        {
+            found = found || d.mesh == changing.index;
+        }
         check(found, "sada: objekt bez obalky se kresli vzdy, i zady k nemu");
         check(sameDraws(got, drawSingly(w, kViews[4], true)), "sada: ani objekt s neplatnou polohou se nelisi od drawMesh");
 
@@ -308,7 +404,8 @@ namespace StaticSetTest {
         Mtx4 projective = Mtx4::Translation(0.0f, 0.0f, 200.0f);
         projective.data[15] = 0.5f;
         const float inf = std::numeric_limits<float>::infinity();
-        for (const Mtx4& odd : { Mtx4::Translation(std::numeric_limits<float>::quiet_NaN(), 0.0f, 0.0f), Mtx4::Translation(inf, 0.0f, 0.0f), projective }) {
+        for (const Mtx4& odd : { Mtx4::Translation(std::numeric_limits<float>::quiet_NaN(), 0.0f, 0.0f), Mtx4::Translation(inf, 0.0f, 0.0f), projective })
+        {
             World small(5, false);
             small.objects.push_back(MeshInstance{ .mesh = small.objects[0].mesh, .localTransform = odd });
             const StaticSetHandle h = small.resources.staticSetRegister(small.objects);
@@ -322,7 +419,13 @@ namespace StaticSetTest {
     {
         Core::LogRecord r;
         int count = 0;
-        while (Core::Log::buffer().pop(r)) if (r.level == Core::LogLevel::Error && std::strstr(r.text, text)) ++count;
+        while (Core::Log::buffer().pop(r))
+        {
+            if (r.level == Core::LogLevel::Error && std::strstr(r.text, text))
+            {
+                ++count;
+            }
+        }
         return count;
     }
 
@@ -378,8 +481,17 @@ namespace StaticSetTest {
         list.setDepthbuffer(depth);
         list.setViewport({ 0, 0, W, H });
         list.clear(Color(10, 20, 30));
-        if (set == Assets::STATIC_SET_HANDLE_INVALID) for (const MeshInstance& m : w.objects) list.drawMesh(Mtx4::Identity(), m);
-        else list.drawStatic(set);
+        if (set == Assets::STATIC_SET_HANDLE_INVALID)
+        {
+            for (const MeshInstance& m : w.objects)
+            {
+                list.drawMesh(Mtx4::Identity(), m);
+            }
+        }
+        else
+        {
+            list.drawStatic(set);
+        }
 
         std::vector<MeshDrawItem> arena(256);
         auto drawingState = backend.createDrawingState();
@@ -397,9 +509,13 @@ namespace StaticSetTest {
         const auto glass = w.resources.materialRegister({ .shader = Assets::FragmentShaderId::Textured, .blend = true });
         const auto water = w.resources.materialRegister({ .shader = Assets::FragmentShaderId::TexturedLit, .blend = true });
         std::vector<uint32_t> expected;
-        for (size_t i = 0; i < w.objects.size(); ++i) {
+        for (size_t i = 0; i < w.objects.size(); ++i)
+        {
             w.objects[i].localTransform = Mtx4::Translation(0.0f, 2.0f, -10.0f - float(i * 7 % 60));   // vse v pohledu 0
-            if (i % 4 != 1) continue;
+            if (i % 4 != 1)
+            {
+                continue;
+            }
             w.objects[i].material = i % 8 == 1 ? glass : water;
             expected.push_back(w.objects[i].color.toRGBA());
         }
@@ -408,7 +524,8 @@ namespace StaticSetTest {
         const Recorder got = drawSet(w, set, kViews[0], true, 1024, state);
         bool order = got.drawn.size() == w.objects.size();
         const size_t opaque = w.objects.size() - expected.size();
-        for (size_t i = 0; order && i < got.drawn.size(); ++i) {
+        for (size_t i = 0; order && i < got.drawn.size(); ++i)
+        {
             const uint32_t shader = got.drawn[i].shader;
             const bool blended = shader == uint32_t(Assets::FragmentShaderId::Textured) || shader == uint32_t(Assets::FragmentShaderId::TexturedLit);
             order = blended == (i >= opaque) && (!blended || got.drawn[i].color == expected[i - opaque]);
@@ -426,14 +543,21 @@ namespace StaticSetTest {
         World w(600, false);
         const auto glass = w.resources.materialRegister({ .blend = true });
         std::vector<MeshInstance> levels, plain;
-        for (size_t i = 0; i < w.objects.size(); ++i) {
+        for (size_t i = 0; i < w.objects.size(); ++i)
+        {
             MeshInstance m = w.objects[i];
-            if (i % 5 == 0) m.material = glass;
+            if (i % 5 == 0)
+            {
+                m.material = glass;
+            }
             m.color = Color(uint8_t(i), uint8_t(i >> 8), 7);
             plain.push_back(m);
-            m.visibleTo = kSwitch; levels.push_back(m);
+            m.visibleTo = kSwitch;
+            levels.push_back(m);
             m.color = Color(uint8_t(i), uint8_t(i >> 8), 8);
-            m.visibleFrom = kSwitch; m.visibleTo = 0.0f; levels.push_back(m);
+            m.visibleFrom = kSwitch;
+            m.visibleTo = 0.0f;
+            levels.push_back(m);
         }
         const StaticSetHandle set = w.resources.staticSetRegister(levels);
         const StaticSetHandle reference = w.resources.staticSetRegister(plain);
@@ -442,16 +566,24 @@ namespace StaticSetTest {
         const uint32_t farBlue = Color(0, 0, 8).toRGBA() & blueMask;
         bool same = true, byDistance = true;
         size_t closeCount = 0, farCount = 0;
-        for (const View& view : kViews) {
+        for (const View& view : kViews)
+        {
             Render::SubmitState state;
             Recorder got = drawSet(w, set, view, true, 1024, state);
-            for (Drawn& d : got.drawn) {
+            for (Drawn& d : got.drawn)
+            {
                 const bool isFar = (d.color & blueMask) == farBlue;
                 const float x = d.model[3] - view.eye.x, y = d.model[7] - view.eye.y, z = d.model[11] - view.eye.z;
                 const float distance = std::sqrt(x * x + y * y + z * z);
-                if (std::fabs(distance - kSwitch) > 0.01f) byDistance = byDistance && isFar == (distance > kSwitch);
+                if (std::fabs(distance - kSwitch) > 0.01f)
+                {
+                    byDistance = byDistance && isFar == (distance > kSwitch);
+                }
                 (isFar ? farCount : closeCount) += 1;
-                if (isFar) d.color ^= farMark;
+                if (isFar)
+                {
+                    d.color ^= farMark;
+                }
             }
             same = same && sameDraws(got, drawSet(w, reference, view, true, 1024, state));
         }
@@ -460,11 +592,13 @@ namespace StaticSetTest {
 
         // presne na hranici: visibleFrom <= d < visibleTo, kresli se jen vzdalena
         // uroven; objekt je sam v bunce, takze plati i pro zahozeni cele casti
-        const auto drawnAt = [&](float from, float to) {
+        const auto drawnAt = [&](float from, float to)
+        {
             World one(1, false);
             MeshInstance m = one.objects[0];
             m.localTransform = Mtx4::Translation(0.0f, 0.0f, -kSwitch);
-            m.visibleFrom = from; m.visibleTo = to;
+            m.visibleFrom = from;
+            m.visibleTo = to;
             const std::vector<MeshInstance> only = { m };
             const StaticSetHandle single = one.resources.staticSetRegister(only);
             Render::SubmitState state;
@@ -520,7 +654,8 @@ namespace StaticSetTest {
     {
         World w(600, false);
         const StaticSetHandle set = w.resources.staticSetRegister(w.objects);
-        for (const size_t v : { size_t(0), size_t(2) }) {
+        for (const size_t v : { size_t(0), size_t(2) })
+        {
             const auto expected = image(w, Assets::STATIC_SET_HANDLE_INVALID, kViews[v]);
             const auto got = image(w, set, kViews[v]);
             const size_t drawn = expected.size() - size_t(std::count(expected.begin(), expected.end(), expected[0]));
@@ -530,7 +665,8 @@ namespace StaticSetTest {
 
 }
 
-namespace GLibppTests {
+namespace GLibppTests
+{
 
     void runStaticSetTests()
     {

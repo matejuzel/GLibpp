@@ -117,7 +117,8 @@
 
 #include "Weather.h"
 
-namespace {
+namespace
+{
 
     namespace Assets = GLibpp::Assets;
     namespace Core = GLibpp::Core;
@@ -131,7 +132,8 @@ namespace {
 
     // Stav sveta: kamera a jeji rychlost. Kopiruje se pri publikovani i
     // interpolaci, proto zadna halda.
-    struct ViewerState {
+    struct ViewerState
+    {
         Vec4 position{ 0.0f, 0.0f, 0.0f, 1.0f };
         Vec4 velocity{ 0.0f, 0.0f, 0.0f, 0.0f };  // m/s, vyhlazena
         float yaw = 0.0f;         // 0 = pohled do -Z, kladny doprava
@@ -175,7 +177,8 @@ namespace {
         return t < 1.0f ? t : 0.0f;
     }
 
-    struct ViewerGame {
+    struct ViewerGame
+    {
 
         using State = ViewerState;
 
@@ -199,18 +202,28 @@ namespace {
         static constexpr float kStartHeight = 150.0f; // m nad pocatkem, odkud je videt cely svet
 
         // ramec snimku a zapecena sada kusu, s rezervou, a obloha s destem
-        size_t drawListCapacity() const { return 16 + Weather::Sky::kCommands; }
+        size_t drawListCapacity() const
+        {
+            return 16 + Weather::Sky::kCommands;
+        }
 
         void setup(Host::SetupContext& context, ViewerState& initial)
         {
-            try { context.assets.setRoot(dataDir, "scena.txt"); }
-            catch (const std::runtime_error& error) {
+            try
+            {
+                context.assets.setRoot(dataDir, "scena.txt");
+            }
+            catch (const std::runtime_error& error)
+            {
                 throw std::runtime_error(std::string("Svet: ") + error.what()
                     + "\n(data pripravi Examples/Svet/tools/priprav_svet.py; slozka se zada --data)");
             }
             const std::string listPath = context.assets.path("scena.txt");
             std::ifstream list(Core::pathFromUtf8(listPath));
-            if (!list) throw std::runtime_error("Svet: nelze otevrit " + listPath);
+            if (!list)
+            {
+                throw std::runtime_error("Svet: nelze otevrit " + listPath);
+            }
 
             // material podle jmena textury ("-" = bez textury): kusy s toutez
             // texturou ho sdili
@@ -231,13 +244,18 @@ namespace {
             // TexturedLit), takze se kusy s barvami a bez nich na CUDA
             // nerozdeli do ruznych davek (zmereno: 170 davek na snimek a
             // 34 FPS proti 67 se dvema shadery)
-            const auto materialFor = [&](const std::string& textureName, bool blend) {
+            const auto materialFor = [&](const std::string& textureName, bool blend)
+            {
                 const std::string key = textureName + (blend ? "|blend" : "");
                 const auto [material, added] = materials.try_emplace(key);
-                if (added) {
+                if (added)
+                {
                     const auto [tex, newTexture] = textures.try_emplace(textureName);
-                    if (newTexture) tex->second = textureName == "-"
-                        ? Assets::TEXTURE_HANDLE_INVALID : context.assets.texture(textureName);
+                    if (newTexture)
+                    {
+                        tex->second = textureName == "-"
+                            ? Assets::TEXTURE_HANDLE_INVALID : context.assets.texture(textureName);
+                    }
                     const auto moving = motions.find(textureName);
                     material->second = context.resources.materialRegister({
                         .shader = unlitTextures.count(textureName) ? Assets::FragmentShaderId::TexturedAniso : Assets::FragmentShaderId::TexturedLitColored,
@@ -247,18 +265,27 @@ namespace {
                 }
                 return material->second;
             };
-            const auto warnIfLate = [&](const std::string& name, const char* keyword) {
+            const auto warnIfLate = [&](const std::string& name, const char* keyword)
+            {
                 if (textures.count(name))
+                {
                     Core::Log::warning("Svet: radek '%s' pro %s je az za jejim kusem a nema vliv", keyword, name.c_str());
+                }
             };
             // jmeno souboru .glmesh a textura = zbytek radku (muze obsahovat mezeru)
-            const auto readPiece = [&](std::istringstream& in, const std::string& line, bool blend) {
+            const auto readPiece = [&](std::istringstream& in, const std::string& line, bool blend)
+            {
                 std::string meshName, textureName;
                 in >> meshName;
                 std::getline(in >> std::ws, textureName);
-                while (!textureName.empty() && (textureName.back() == ' ' || textureName.back() == '\r')) textureName.pop_back();
+                while (!textureName.empty() && (textureName.back() == ' ' || textureName.back() == '\r'))
+                {
+                    textureName.pop_back();
+                }
                 if (meshName.empty() || textureName.empty())
+                {
                     throw std::runtime_error("Svet: " + listPath + " ma neplatny radek: " + line);
+                }
                 // barvu instance pouzije shader jen u kusu bez textury
                 return Assets::MeshInstance{ context.assets.mesh(meshName), Mtx4::Identity(), Core::Color(180, 180, 180),
                                              materialFor(textureName, blend) };
@@ -268,105 +295,183 @@ namespace {
             size_t placed = 0;
 
             std::string line;
-            while (std::getline(list, line)) {
+            while (std::getline(list, line))
+            {
                 std::istringstream in(line);
                 std::string keyword;
                 in >> keyword;
-                if (keyword == "bounds") {
+                if (keyword == "bounds")
+                {
                     in >> boundsMin.x >> boundsMin.y >> boundsMin.z >> boundsMax.x >> boundsMax.y >> boundsMax.z;
                     haveBounds = !in.fail();
                     continue;
                 }
-                if (keyword == "start") {
+                if (keyword == "start")
+                {
                     in >> start.x >> start.y >> start.z;
                     haveStart = !in.fail();
-                    if (haveStart && !(in >> startYaw)) startYaw = 0.0f;
+                    if (haveStart && !(in >> startYaw))
+                    {
+                        startYaw = 0.0f;
+                    }
                     continue;
                 }
-                if (keyword == "alpha") {
+                if (keyword == "alpha")
+                {
                     std::string name;
                     std::getline(in >> std::ws, name);
-                    while (!name.empty() && (name.back() == ' ' || name.back() == '\r')) name.pop_back();
-                    if (!name.empty()) alphaTextures.insert(name);
+                    while (!name.empty() && (name.back() == ' ' || name.back() == '\r'))
+                    {
+                        name.pop_back();
+                    }
+                    if (!name.empty())
+                    {
+                        alphaTextures.insert(name);
+                    }
                     continue;
                 }
-                if (keyword == "unlit") {
+                if (keyword == "unlit")
+                {
                     std::string name;
                     std::getline(in >> std::ws, name);
-                    while (!name.empty() && (name.back() == ' ' || name.back() == '\r')) name.pop_back();
-                    if (!name.empty()) unlitTextures.insert(name);
+                    while (!name.empty() && (name.back() == ' ' || name.back() == '\r'))
+                    {
+                        name.pop_back();
+                    }
+                    if (!name.empty())
+                    {
+                        unlitTextures.insert(name);
+                    }
                     warnIfLate(name, "unlit");
                     continue;
                 }
-                if (keyword == "range") {
+                if (keyword == "range")
+                {
                     float meters = 0.0f;
                     std::string name;
                     in >> meters;
                     std::getline(in >> std::ws, name);
-                    while (!name.empty() && (name.back() == ' ' || name.back() == '\r')) name.pop_back();
-                    if (!name.empty() && meters > 0.0f) textureRange[name] = meters;
+                    while (!name.empty() && (name.back() == ' ' || name.back() == '\r'))
+                    {
+                        name.pop_back();
+                    }
+                    if (!name.empty() && meters > 0.0f)
+                    {
+                        textureRange[name] = meters;
+                    }
                     continue;
                 }
-                if (keyword == "scroll" || keyword == "frames") {
+                if (keyword == "scroll" || keyword == "frames")
+                {
                     Assets::TextureMotion m;   // scroll a frames teze textury se scitaji
-                    if (keyword == "scroll") in >> m.scrollU >> m.scrollV;
-                    else in >> m.columns >> m.rows >> m.frameRate;
+                    if (keyword == "scroll")
+                    {
+                        in >> m.scrollU >> m.scrollV;
+                    }
+                    else
+                    {
+                        in >> m.columns >> m.rows >> m.frameRate;
+                    }
                     std::string name;
                     std::getline(in >> std::ws, name);
-                    while (!name.empty() && (name.back() == ' ' || name.back() == '\r')) name.pop_back();
+                    while (!name.empty() && (name.back() == ' ' || name.back() == '\r'))
+                    {
+                        name.pop_back();
+                    }
                     if (in.fail() || name.empty() || m.columns < 1 || m.rows < 1)
+                    {
                         throw std::runtime_error("Svet: " + listPath + " ma neplatny radek: " + line);
+                    }
                     Assets::TextureMotion& all = motions[name];
-                    if (keyword == "scroll") { all.scrollU = m.scrollU; all.scrollV = m.scrollV; }
-                    else { all.columns = m.columns; all.rows = m.rows; all.frameRate = m.frameRate; }
+                    if (keyword == "scroll")
+                    {
+                        all.scrollU = m.scrollU;
+                        all.scrollV = m.scrollV;
+                    }
+                    else
+                    {
+                        all.columns = m.columns;
+                        all.rows = m.rows;
+                        all.frameRate = m.frameRate;
+                    }
                     warnIfLate(name, keyword.c_str());
                     continue;
                 }
-                if (keyword == "model") {
+                if (keyword == "model")
+                {
                     std::string name;
                     in >> name;
                     currentModel = &models[name];
                     continue;
                 }
-                if (keyword == "part" || keyword == "partblend") {
+                if (keyword == "part" || keyword == "partblend")
+                {
                     float from = 0.0f, to = 0.0f;
                     in >> from >> to;
-                    if (in.fail() || !currentModel) throw std::runtime_error("Svet: " + listPath + " ma neplatny radek: " + line);
+                    if (in.fail() || !currentModel)
+                    {
+                        throw std::runtime_error("Svet: " + listPath + " ma neplatny radek: " + line);
+                    }
                     currentModel->push_back(readPiece(in, line, keyword == "partblend"));
                     currentModel->back().visibleFrom = from;
                     currentModel->back().visibleTo = to;
                     continue;
                 }
-                if (keyword == "place") {
+                if (keyword == "place")
+                {
                     std::string name;
                     in >> name;
                     Mtx4 m = Mtx4::Identity();
-                    for (int r = 0; r < 3; ++r) for (int c = 0; c < 4; ++c) in >> m.at(r, c);
+                    for (int r = 0; r < 3; ++r)
+                    {
+                        for (int c = 0; c < 4; ++c)
+                        {
+                            in >> m.at(r, c);
+                        }
+                    }
                     const auto model = models.find(name);
-                    if (in.fail() || model == models.end()) throw std::runtime_error("Svet: " + listPath + " ma neplatny radek: " + line);
-                    for (Assets::MeshInstance part : model->second) {
+                    if (in.fail() || model == models.end())
+                    {
+                        throw std::runtime_error("Svet: " + listPath + " ma neplatny radek: " + line);
+                    }
+                    for (Assets::MeshInstance part : model->second)
+                    {
                         part.localTransform = m;
                         instances.push_back(part);
                     }
                     ++placed;
                     continue;
                 }
-                if (keyword != "mesh" && keyword != "meshblend") continue;
+                if (keyword != "mesh" && keyword != "meshblend")
+                {
+                    continue;
+                }
                 instances.push_back(readPiece(in, line, keyword == "meshblend"));
             }
-            if (instances.empty()) throw std::runtime_error("Svet: " + listPath + " neobsahuje zadny kus");
+            if (instances.empty())
+            {
+                throw std::runtime_error("Svet: " + listPath + " neobsahuje zadny kus");
+            }
             for (const std::string& name : alphaTextures)   // radek alpha za radky mesh nebo s jinym jmenem
+            {
                 if (!textures.count(name))
+                {
                     Core::Log::warning("Svet: radek 'alpha %s' nepouzila zadna textura (musi byt pred radky mesh)", name.c_str());
+                }
+            }
             pieces = context.resources.staticSetRegister(instances);
-            if (!haveBounds) throw std::runtime_error("Svet: " + listPath + " nema radek bounds");
+            if (!haveBounds)
+            {
+                throw std::runtime_error("Svet: " + listPath + " nema radek bounds");
+            }
             Core::Log::info("Svet: %zu kusu (z toho %zu umistenych modelu), %zu textur podle %s", instances.size(), placed, textures.size() - textures.count("-"), listPath.c_str());
 
             // start nad stredem sveta (vyska pevne - obalku muze zkreslit
             // objekt daleko pod svetem), pohled sikmo dolu
             initial = ViewerState{};
             initial.position = Vec4((boundsMin.x + boundsMax.x) * 0.5f, kStartHeight, (boundsMin.z + boundsMax.z) * 0.5f, 1.0f);
-            if (haveStart) {
+            if (haveStart)
+            {
                 initial.position = start;
                 initial.position.w = 1.0f;
                 initial.yaw = startYaw;
@@ -376,18 +481,30 @@ namespace {
             std::filesystem::path weatherPath = Core::pathFromUtf8(listPath);
             weatherPath.replace_filename("pocasi.txt");
             climate = Weather::load(Core::pathToUtf8(weatherPath));
-            if (climate.kinds.empty()) {
-                if (!startWeather.empty()) throw std::runtime_error("Svet: --pocasi potrebuje soubor pocasi.txt ve slozce sveta");
+            if (climate.kinds.empty())
+            {
+                if (!startWeather.empty())
+                {
+                    throw std::runtime_error("Svet: --pocasi potrebuje soubor pocasi.txt ve slozce sveta");
+                }
                 return;
             }
             sky.setup(context.assets, context.resources);
             std::string names;
             bool known = startWeather.empty();
-            for (size_t i = 0; i < climate.selectable(); ++i) {
+            for (size_t i = 0; i < climate.selectable(); ++i)
+            {
                 names += " " + climate.kinds[i].name;
-                if (climate.kinds[i].name == startWeather) { initial.weather = i; known = true; }
+                if (climate.kinds[i].name == startWeather)
+                {
+                    initial.weather = i;
+                    known = true;
+                }
             }
-            if (!known) throw std::runtime_error("Svet: nezname pocasi " + startWeather + ", znam:" + names);
+            if (!known)
+            {
+                throw std::runtime_error("Svet: nezname pocasi " + startWeather + ", znam:" + names);
+            }
             initial.day = startHour / 24.0;
             initial.air = climate.at(initial.weather, timeOfDay(initial.day), initial.position);
             Core::Log::info("Svet: pocasi:%s (P dalsi, T cast dne, + a - cas)", names.c_str());
@@ -400,20 +517,28 @@ namespace {
             const Input::Keyboard& keys = step.input.keyboard;
             const Input::Mouse& mouse = step.input.mouse;
 
-            if (keys.wasPressed(Input::KeyMap::KEY_ESC)) step.requestQuit();
+            if (keys.wasPressed(Input::KeyMap::KEY_ESC))
+            {
+                step.requestQuit();
+            }
 
             s.seconds += step.dt;
 
             constexpr float kRadiansPerCount = 0.0022f;
-            if (mouse.isLocked()) {
+            if (mouse.isLocked())
+            {
                 s.yaw += static_cast<float>(mouse.motionX()) * kRadiansPerCount;
                 s.pitch -= static_cast<float>(mouse.motionY()) * kRadiansPerCount;
                 s.pitch = std::clamp(s.pitch, -1.55f, 1.55f);
             }
 
             s.baseSpeed = std::clamp(s.baseSpeed * std::pow(1.25f, mouse.wheel()), 1.0f, 500.0f);
-            if (!climate.kinds.empty()) updateWeather(s, keys, step.dt);
-            else {
+            if (!climate.kinds.empty())
+            {
+                updateWeather(s, keys, step.dt);
+            }
+            else
+            {
                 const float held = (keys.isDown(Input::KeyMap::KEY_PLUS) ? 1.0f : 0.0f) - (keys.isDown(Input::KeyMap::KEY_MINUS) ? 1.0f : 0.0f);
                 s.baseSpeed = std::clamp(s.baseSpeed * std::exp2(held * step.dt), 1.0f, 500.0f);
             }
@@ -421,16 +546,40 @@ namespace {
             const Vec4 fwd = forwardOf(s.yaw, s.pitch);
             const Vec4 right = rightOf(s.yaw);
             Vec4 dir(0.0f, 0.0f, 0.0f, 0.0f);
-            if (keys.isDown(Input::KeyMap::KEY_W)) dir = dir + fwd;
-            if (keys.isDown(Input::KeyMap::KEY_S)) dir = dir - fwd;
-            if (keys.isDown(Input::KeyMap::KEY_D)) dir = dir + right;
-            if (keys.isDown(Input::KeyMap::KEY_A)) dir = dir - right;
-            if (keys.isDown(Input::KeyMap::KEY_E) || keys.isDown(Input::KeyMap::KEY_SPACE)) dir = dir + Vec4(0.0f, 1.0f, 0.0f, 0.0f);
-            if (keys.isDown(Input::KeyMap::KEY_Q)) dir = dir - Vec4(0.0f, 1.0f, 0.0f, 0.0f);
+            if (keys.isDown(Input::KeyMap::KEY_W))
+            {
+                dir = dir + fwd;
+            }
+            if (keys.isDown(Input::KeyMap::KEY_S))
+            {
+                dir = dir - fwd;
+            }
+            if (keys.isDown(Input::KeyMap::KEY_D))
+            {
+                dir = dir + right;
+            }
+            if (keys.isDown(Input::KeyMap::KEY_A))
+            {
+                dir = dir - right;
+            }
+            if (keys.isDown(Input::KeyMap::KEY_E) || keys.isDown(Input::KeyMap::KEY_SPACE))
+            {
+                dir = dir + Vec4(0.0f, 1.0f, 0.0f, 0.0f);
+            }
+            if (keys.isDown(Input::KeyMap::KEY_Q))
+            {
+                dir = dir - Vec4(0.0f, 1.0f, 0.0f, 0.0f);
+            }
 
             float speed = s.baseSpeed;
-            if (keys.isDown(Input::KeyMap::KEY_SHIFT)) speed *= 4.0f;
-            if (keys.isDown(Input::KeyMap::KEY_CTRL)) speed *= 0.25f;
+            if (keys.isDown(Input::KeyMap::KEY_SHIFT))
+            {
+                speed *= 4.0f;
+            }
+            if (keys.isDown(Input::KeyMap::KEY_CTRL))
+            {
+                speed *= 0.25f;
+            }
 
             const float len = dir.length();
             const Vec4 target = (len > 1e-4f) ? dir * (speed / len) : Vec4(0.0f, 0.0f, 0.0f, 0.0f);
@@ -448,23 +597,41 @@ namespace {
         void updateWeather(ViewerState& s, const Input::Keyboard& keys, float dt) const
         {
             s.day += dt / kDaySeconds;
-            for (const auto& [key, sign] : { std::pair{ Input::KeyMap::KEY_PLUS, 1.0 }, std::pair{ Input::KeyMap::KEY_MINUS, -1.0 } }) {
-                if (keys.wasPressed(key)) s.day += sign * (10.0 / (24.0 * 60.0));
-                else if (keys.isDown(key)) s.day += sign * dt * (1.5 / 24.0);
-                else continue;
+            for (const auto& [key, sign] : { std::pair{ Input::KeyMap::KEY_PLUS, 1.0 }, std::pair{ Input::KeyMap::KEY_MINUS, -1.0 } })
+            {
+                if (keys.wasPressed(key))
+                {
+                    s.day += sign * (10.0 / (24.0 * 60.0));
+                }
+                else if (keys.isDown(key))
+                {
+                    s.day += sign * dt * (1.5 / 24.0);
+                }
+                else
+                {
+                    continue;
+                }
                 s.daySkip = 0.0;
             }
-            if (keys.wasPressed(Input::KeyMap::KEY_T)) {
+            if (keys.wasPressed(Input::KeyMap::KEY_T))
+            {
                 // rano, poledne, vecer, pulnoc; behem pretaceni az za jeho cil
                 const double from = s.day + s.daySkip, begin = std::floor(from);
                 for (const double part : { 0.29, 0.5, 0.86, 1.0, 1.29 })
-                    if (begin + part > from + 0.005) { s.daySkip = begin + part - s.day; break; }
+                {
+                    if (begin + part > from + 0.005)
+                    {
+                        s.daySkip = begin + part - s.day;
+                        break;
+                    }
+                }
             }
             const double skip = std::min(s.daySkip, dt * kSkipRate);
             s.day += skip;
             s.daySkip -= skip;
 
-            if (keys.wasPressed(Input::KeyMap::KEY_P)) {
+            if (keys.wasPressed(Input::KeyMap::KEY_P))
+            {
                 s.weather = (s.weather + 1) % climate.selectable();
                 Core::Log::info("Svet: pocasi %s", climate.kinds[s.weather].name.c_str());
             }
@@ -483,7 +650,8 @@ namespace {
             out.setProjection(Mtx4::Perspective(camera.fovRad, frame.viewport.computeAspectRatio(), kNear, kFar));
             out.setViewport(frame.viewport);
             out.setAnimationTime(s.seconds);
-            if (climate.kinds.empty()) {
+            if (climate.kinds.empty())
+            {
                 out.clear(Core::Color(150, 180, 215));
                 // pevne slunce: vysoko, z jihozapadu
                 out.setLight(Vec4(-0.35f, 0.85f, 0.4f, 0.0f), 0.45f);
@@ -527,39 +695,76 @@ int main()
         // --telemetrie [soubor.csv] (telemetrie snimku a kroku logiky),
         // --bez-vsync (mereni), --backend auto|dib|cuda|opengl|d3d12 (verifier-gui -Backend),
         // --present auto|gdi|d3d11|d3d12, --hodina <0..24>, --pocasi <jmeno>
-        for (int i = 1; i < argc; ++i) {
+        for (int i = 1; i < argc; ++i)
+        {
             const std::string arg = args[i];
-            if (arg == "--stats") { settings.render.triangleStats = true; continue; }
-            if (arg == "--telemetrie") {
-                settings.render.telemetry = true;
-                if (i + 1 < argc && args[i + 1][0] != '-') settings.render.telemetryCsv = args[++i];
+            if (arg == "--stats")
+            {
+                settings.render.triangleStats = true;
                 continue;
             }
-            if (arg == "--bez-vsync") { settings.render.vsync = false; settings.render.fpsLimit = 0; continue; }
-            if (arg == "--msaa" && i + 1 < argc) {
+            if (arg == "--telemetrie")
+            {
+                settings.render.telemetry = true;
+                if (i + 1 < argc && args[i + 1][0] != '-')
+                {
+                    settings.render.telemetryCsv = args[++i];
+                }
+                continue;
+            }
+            if (arg == "--bez-vsync")
+            {
+                settings.render.vsync = false;
+                settings.render.fpsLimit = 0;
+                continue;
+            }
+            if (arg == "--msaa" && i + 1 < argc)
+            {
                 std::istringstream value(args[++i]);
                 if (!(value >> settings.render.samples) || !value.eof() || settings.render.samples < 1 || settings.render.samples > 16)
+                {
                     throw std::runtime_error("--msaa chce pocet vzorku na pixel 1 az 16 (1 = bez vyhlazovani)");
+                }
                 continue;
             }
-            if (arg == "--stiny" && i + 1 < argc) {
+            if (arg == "--stiny" && i + 1 < argc)
+            {
                 std::istringstream value(args[++i]);
                 if (!(value >> game.shadowDistance) || !value.eof() || !(game.shadowDistance >= 0.0f && game.shadowDistance <= 2000.0f))
+                {
                     throw std::runtime_error("--stiny chce dosah stinu v metrech 0 az 2000 (0 = bez stinu)");
+                }
                 continue;
             }
             if ((arg == "--data" || arg == "--stiny" || arg == "--msaa" || arg == "--backend" || arg == "--present" || arg == "--hodina" || arg == "--pocasi") && i + 1 >= argc)
+            {
                 throw std::runtime_error("prepinac " + arg + " potrebuje hodnotu");
-            if (arg == "--data") game.dataDir = args[++i];
-            else if (arg == "--pocasi") game.startWeather = args[++i];
-            else if (arg == "--hodina") {
+            }
+            if (arg == "--data")
+            {
+                game.dataDir = args[++i];
+            }
+            else if (arg == "--pocasi")
+            {
+                game.startWeather = args[++i];
+            }
+            else if (arg == "--hodina")
+            {
                 std::istringstream value(args[++i]);
                 if (!(value >> game.startHour) || !(game.startHour >= 0.0f && game.startHour < 24.0f))
+                {
                     throw std::runtime_error("--hodina chce cislo od 0 do 24 (treba 21.5)");
+                }
             }
-            else if (arg == "--backend" || arg == "--present") Host::applyHostOption(arg, args[++i], backend, settings.presenter);
-            else throw std::runtime_error("neznamy prepinac: " + arg + " (znam --data, --stats, --telemetrie, --bez-vsync, --hodina, --pocasi, --msaa, --stiny, "
-                                          + std::string(Host::kHostOptionsHelp) + ")");
+            else if (arg == "--backend" || arg == "--present")
+            {
+                Host::applyHostOption(arg, args[++i], backend, settings.presenter);
+            }
+            else
+            {
+                throw std::runtime_error("neznamy prepinac: " + arg + " (znam --data, --stats, --telemetrie, --bez-vsync, --hodina, --pocasi, --msaa, --stiny, "
+                                         + std::string(Host::kHostOptionsHelp) + ")");
+            }
         }
 
         settings.render.shadowMapSize = game.shadowDistance > 0.0f ? 4096 : 0;

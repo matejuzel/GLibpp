@@ -14,7 +14,8 @@
 #include <stdexcept>
 #include <string>
 
-namespace GLibpp::Render {
+namespace GLibpp::Render
+{
 
     // Backend na procesoru. Sam jen spojuje sve casti - prelozi handly na
     // targety a data a preda je dal:
@@ -68,8 +69,14 @@ namespace GLibpp::Render {
             const __m128i fill = _mm_set1_epi32(static_cast<int>(pattern));
 
             size_t i = 0;
-            for (; i + 4 <= size; i += 4) _mm_storeu_si128(reinterpret_cast<__m128i*>(dst + i), fill);
-            for (; i < size; ++i) dst[i] = pattern;
+            for (; i + 4 <= size; i += 4)
+            {
+                _mm_storeu_si128(reinterpret_cast<__m128i*>(dst + i), fill);
+            }
+            for (; i < size; ++i)
+            {
+                dst[i] = pattern;
+            }
         }
 
     public:
@@ -92,20 +99,32 @@ namespace GLibpp::Render {
         Target& targetGet(TargetHandle h)
         {
             Target* t = residency.target(h);
-            if (!t) throw std::runtime_error("Invalid TargetHandle: " + std::to_string(h.index) + ", " + std::to_string(h.generation));
+            if (!t)
+            {
+                throw std::runtime_error("Invalid TargetHandle: " + std::to_string(h.index) + ", " + std::to_string(h.generation));
+            }
             return *t;
         }
 
-        bool targetIsValid(TargetHandle h) const noexcept { return residency.target(h) != nullptr; }
+        bool targetIsValid(TargetHandle h) const noexcept
+        {
+            return residency.target(h) != nullptr;
+        }
 
         // Bez noexcept: geometry si nechava zalozni rust pracovnich poli
         // (jinak je pripravi meshRegister) - vyjimku chyti GuardedBackend::drawMesh / drawMeshBatch.
         void drawMesh(const DrawingState& drawingState, Assets::MeshHandle h, const Mtx4& transform, const Core::Color& color, bool wiredFlag)
         {
             MeshView mesh;
-            if (!residency.meshView(h, mesh)) return;
+            if (!residency.meshView(h, mesh))
+            {
+                return;
+            }
             Target* target = colorTarget(drawingState.framebufferHandle);
-            if (!target) return;
+            if (!target)
+            {
+                return;
+            }
 
             const auto counts = geometry.drawMesh(drawingState, *target, depthTargetFor(*target, drawingState.depthbufferHandle),
                                                   mesh, residency.textureView(drawingState.texture), transform, color, wiredFlag);
@@ -118,7 +137,10 @@ namespace GLibpp::Render {
 
         void drawAxis(const DrawingState& drawingState, const Mtx4& transform)
         {
-            if (Target* target = colorTarget(drawingState.framebufferHandle)) geometry.drawAxis(drawingState, *target, transform);
+            if (Target* target = colorTarget(drawingState.framebufferHandle))
+            {
+                geometry.drawAxis(drawingState, *target, transform);
+            }
         }
 
         void clear(const DrawingState& drawingState) noexcept
@@ -129,18 +151,25 @@ namespace GLibpp::Render {
             // milionem floatu je tam skalarni smycka a stalo to ~10 FPS na 1% Low.
             Target* depth = residency.target(drawingState.depthbufferHandle);
             if (depth && depth->isDepthUsable())
+            {
                 clearFill(reinterpret_cast<uint32_t*>(depth->depthbuffer.data()),
                     depth->depthbuffer.size(), std::bit_cast<uint32_t>(kDepthFar));
+            }
 
             if (Target* color = colorTarget(drawingState.framebufferHandle))
+            {
                 clearFill(color->framebuffer, color->pixelCount(), drawingState.clearColor.toRGBA());
+            }
         }
 
         // kresli se synchronne, obraz snimku je hned hotovy
         PresentImage finishFrame(TargetHandle h) noexcept
         {
             const Target* target = colorTarget(h);
-            if (!target || target->isShaderResource()) return {};
+            if (!target || target->isShaderResource())
+            {
+                return {};
+            }
             return { target->framebuffer, target->descriptor.width, target->descriptor.height };
         }
 
@@ -151,21 +180,43 @@ namespace GLibpp::Render {
             geometry.reserveVertices(mesh.positions.size());   // prvni kresleni velkeho meshe pak uprostred behu nealokuje
             residency.meshAdd(h, mesh);
         }
-        void textureRegister(Assets::TextureHandle h, const Assets::TextureData& texture) { residency.textureAdd(h, texture); }
 
-        void meshUpdate(Assets::MeshHandle h, const Geometry::MeshData& mesh) noexcept { residency.meshUpdate(h, mesh); }
+        void textureRegister(Assets::TextureHandle h, const Assets::TextureData& texture)
+        {
+            residency.textureAdd(h, texture);
+        }
+
+        void meshUpdate(Assets::MeshHandle h, const Geometry::MeshData& mesh) noexcept
+        {
+            residency.meshUpdate(h, mesh);
+        }
 
         // streamovane textury (Streaming-12); vyjimku chyti obal v GuardedBackend
         bool textureStream(Assets::TextureHandle h, PreparedTexture&& texture, PreparedTexture* retired)
         {
             return residency.textureStream(h, std::move(texture), retired);
         }
-        void textureReserve(Assets::TextureHandle h) { residency.textureReserve(h); }
-        void textureEvict(Assets::TextureHandle h, PreparedTexture* retired = nullptr) noexcept { residency.textureEvict(h, retired); }
-        bool textureResident(Assets::TextureHandle h) const noexcept { return residency.textureResident(h); }
+
+        void textureReserve(Assets::TextureHandle h)
+        {
+            residency.textureReserve(h);
+        }
+
+        void textureEvict(Assets::TextureHandle h, PreparedTexture* retired = nullptr) noexcept
+        {
+            residency.textureEvict(h, retired);
+        }
+
+        bool textureResident(Assets::TextureHandle h) const noexcept
+        {
+            return residency.textureResident(h);
+        }
 
         // render-to-texture: vraceny target jde navazat prikazem SetFramebuffer
-        TargetHandle textureTargetGet(Assets::TextureHandle h) noexcept { return residency.textureTarget(h); }
+        TargetHandle textureTargetGet(Assets::TextureHandle h) noexcept
+        {
+            return residency.textureTarget(h);
+        }
 
         // kopie barvy target -> target (konec framu: framebuffer -> capture
         // textura, panel ji sampluje pristi frame); soulad rozmeru po resize
@@ -175,9 +226,15 @@ namespace GLibpp::Render {
         {
             const Target* src = colorTarget(src_h);
             Target* dst = colorTarget(dst_h);
-            if (!src || !dst) return;
+            if (!src || !dst)
+            {
+                return;
+            }
             if (src->descriptor.width != dst->descriptor.width
-                || src->descriptor.height != dst->descriptor.height) return;
+                || src->descriptor.height != dst->descriptor.height)
+            {
+                return;
+            }
 
             std::memcpy(dst->framebuffer, src->framebuffer, src->pixelCount() * sizeof(uint32_t));
         }
@@ -186,9 +243,15 @@ namespace GLibpp::Render {
         void targetCopyDepthGray(TargetHandle src_h, TargetHandle dst_h) noexcept
         {
             Target* dst = colorTarget(dst_h);
-            if (!dst) return;
+            if (!dst)
+            {
+                return;
+            }
             const Target* src = depthTargetFor(*dst, src_h);
-            if (!src) return;
+            if (!src)
+            {
+                return;
+            }
 
             convertDepthToGray(src->depthbuffer.data(), dst->framebuffer, src->pixelCount());
         }
@@ -198,7 +261,10 @@ namespace GLibpp::Render {
             drawMeshesOneByOne(*this, drawingState, h, items, count, wiredFlag);
         }
 
-        DrawingState createDrawingState() noexcept { return DrawingState{}; }
+        DrawingState createDrawingState() noexcept
+        {
+            return DrawingState{};
+        }
 
         FrameStats frameStatsTake() noexcept
         {

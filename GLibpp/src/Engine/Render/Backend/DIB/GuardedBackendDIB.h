@@ -3,7 +3,8 @@
 #include "BackendDIB.h"
 #include "GuardedBackend.h"
 
-namespace GLibpp::Render {
+namespace GLibpp::Render
+{
 
     // Hlidany backend DIB, jak ho pouziva hostitel a klient: BackendDIB v obalu
     // GuardedBackend. Vznik nic neoveruje a neselze; zadne targety jeste nema

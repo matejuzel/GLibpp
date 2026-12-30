@@ -36,7 +36,8 @@
 #include "Keymap.h"
 #include "InputState.h"
 
-namespace {
+namespace
+{
 
     namespace Assets = GLibpp::Assets;
     namespace Core = GLibpp::Core;
@@ -51,7 +52,8 @@ namespace {
     constexpr float kGravity = 9.81f;
 
     // Jedna letici kostka. id se nikdy neopakuje a s poradim v poli roste.
-    struct Cube {
+    struct Cube
+    {
         uint32_t id;
         Vec4 position;
         Vec4 velocity;
@@ -62,7 +64,8 @@ namespace {
 
     // Simulace: vsechno, co si logika pamatuje. Zustava na jejim vlakne a
     // nikam se nekopiruje.
-    struct Fountain {
+    struct Fountain
+    {
         std::vector<Cube> cubes;
         float rate = 200.0f;
         float pending = 0.0f;       // kolik kostek uz melo vzniknout (zlomek)
@@ -71,7 +74,8 @@ namespace {
     };
 
     // Kostka, jak ji potrebuje vykreslovani.
-    struct VisibleCube {
+    struct VisibleCube
+    {
         uint32_t id;       // parovani mezi dvema kroky
         Vec4 position;
         float angle;
@@ -80,7 +84,8 @@ namespace {
 
     // Rostouci stav: kostek pribyva a ubyva, proto std::vector. Vsechno ostatni
     // je stejne jako u pevneho stavu.
-    struct FountainState {
+    struct FountainState
+    {
         std::vector<VisibleCube> cubes;
 
         // Stav mezi dvema kroky. out uz je kopii b, staci prepsat, co se
@@ -90,12 +95,22 @@ namespace {
         friend void SlerpInto(FountainState& out, const FountainState& a, const FountainState& b, float t)
         {
             size_t j = 0;
-            for (size_t i = 0; i < b.cubes.size(); ++i) {
+            for (size_t i = 0; i < b.cubes.size(); ++i)
+            {
                 const VisibleCube& to = b.cubes[i];
-                while (j < a.cubes.size() && a.cubes[j].id < to.id) ++j;
-                if (j == a.cubes.size()) break;
+                while (j < a.cubes.size() && a.cubes[j].id < to.id)
+                {
+                    ++j;
+                }
+                if (j == a.cubes.size())
+                {
+                    break;
+                }
                 const VisibleCube& from = a.cubes[j];
-                if (from.id != to.id) continue;
+                if (from.id != to.id)
+                {
+                    continue;
+                }
                 out.cubes[i].position = Lerp(from.position, to.position, t);
                 out.cubes[i].angle = from.angle + (to.angle - from.angle) * t;
             }
@@ -111,7 +126,8 @@ namespace {
         return static_cast<float>(state >> 8) / 16777216.0f;
     }
 
-    struct Game {
+    struct Game
+    {
 
         using Simulation = Fountain;   // meni ji update
         using State = FountainState;   // plni ho publishState, kresli buildDrawList
@@ -122,7 +138,10 @@ namespace {
 
         // Zavisi na stavu: nastaveni snimku a zem (s rezervou 16) a kostky.
         // Vola se na vlakne logiky pri kazdem kroku.
-        size_t drawListCapacity(const FountainState& state) const { return 16 + state.cubes.size(); }
+        size_t drawListCapacity(const FountainState& state) const
+        {
+            return 16 + state.cubes.size();
+        }
 
         void setup(Host::SetupContext& context, Fountain& initial)
         {
@@ -136,12 +155,22 @@ namespace {
 
         void update(Fountain& state, Host::LogicStep& step) const
         {
-            if (step.input.keyboard.wasPressed(Input::KeyMap::KEY_ESC)) step.requestQuit();
-            if (step.input.keyboard.isDown(Input::KeyMap::KEY_UP)) state.rate *= 1.0f + step.dt;
-            if (step.input.keyboard.isDown(Input::KeyMap::KEY_DOWN)) state.rate /= 1.0f + step.dt;
+            if (step.input.keyboard.wasPressed(Input::KeyMap::KEY_ESC))
+            {
+                step.requestQuit();
+            }
+            if (step.input.keyboard.isDown(Input::KeyMap::KEY_UP))
+            {
+                state.rate *= 1.0f + step.dt;
+            }
+            if (step.input.keyboard.isDown(Input::KeyMap::KEY_DOWN))
+            {
+                state.rate /= 1.0f + step.dt;
+            }
             state.rate = std::clamp(state.rate, kMinRate, kMaxRate);
 
-            for (Cube& c : state.cubes) {
+            for (Cube& c : state.cubes)
+            {
                 c.velocity.y -= kGravity * step.dt;
                 c.position.x += c.velocity.x * step.dt;
                 c.position.y += c.velocity.y * step.dt;
@@ -151,7 +180,8 @@ namespace {
             // co dopadlo, zmizi; poradi podle id zustane
             std::erase_if(state.cubes, [](const Cube& c) { return c.position.y < 0.0f; });
 
-            for (state.pending += state.rate * step.dt; state.pending >= 1.0f; state.pending -= 1.0f) {
+            for (state.pending += state.rate * step.dt; state.pending >= 1.0f; state.pending -= 1.0f)
+            {
                 const float direction = 6.2831853f * nextRandom(state.random);
                 const float outward = 0.5f + 2.5f * nextRandom(state.random);
                 const float up = 9.0f + 4.0f * nextRandom(state.random);
@@ -173,7 +203,9 @@ namespace {
         {
             out.cubes.clear();
             for (const Cube& c : fountain.cubes)
+            {
                 out.cubes.push_back(VisibleCube{ .id = c.id, .position = c.position, .angle = c.angle, .color = c.color });
+            }
         }
 
         void buildDrawList(Render::DrawList& out, const FountainState& state, const Render::FrameInfo& frame) const
@@ -196,7 +228,8 @@ namespace {
             // barva je v kazde kostce, mesh a material spolecne - engine je
             // nakresli jednou davkou
             Assets::MeshInstance instance = cube;
-            for (const VisibleCube& c : state.cubes) {
+            for (const VisibleCube& c : state.cubes)
+            {
                 instance.color = c.color;
                 out.drawMesh(Mtx4::Translation(c.position.x, c.position.y, c.position.z) * Mtx4::RotationY(c.angle), instance);
             }
@@ -221,17 +254,29 @@ int main()
         Host::BackendRequest backend = Host::BackendRequest::Auto;
 
         const std::vector<std::string> args = Platform::commandLineArgumentsUtf8();   // prvni je program
-        for (size_t i = 1; i < args.size(); ++i) {
+        for (size_t i = 1; i < args.size(); ++i)
+        {
             const std::string name = args[i];
             if (name != "--backend" && name != "--present" && name != "--rate")
+            {
                 throw std::runtime_error("neznamy prepinac: " + name + " (znam " + std::string(Host::kHostOptionsHelp) + " a --rate)");
-            if (++i == args.size()) throw std::runtime_error("prepinac " + name + " potrebuje hodnotu");
-            if (Host::applyHostOption(name, args[i], backend, settings.presenter)) continue;
-            if (name == "--rate") {
+            }
+            if (++i == args.size())
+            {
+                throw std::runtime_error("prepinac " + name + " potrebuje hodnotu");
+            }
+            if (Host::applyHostOption(name, args[i], backend, settings.presenter))
+            {
+                continue;
+            }
+            if (name == "--rate")
+            {
                 const char* const end = args[i].data() + args[i].size();
                 const auto result = std::from_chars(args[i].data(), end, game.startRate);
                 if (result.ec != std::errc() || result.ptr != end || !(game.startRate >= kMinRate && game.startRate <= kMaxRate))
+                {
                     throw std::runtime_error("--rate: '" + args[i] + "' neni cislo od 10 do 3000");
+                }
                 continue;
             }
         }

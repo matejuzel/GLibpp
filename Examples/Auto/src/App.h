@@ -19,7 +19,7 @@
 
 /*
 Implementovat nekdy v budoucnu:
-	Origin Rebasing
+    Origin Rebasing
         pri rozsahlem svete a velkym offsetu kamery se zacne projevovat snizujicici se presnost floatu.
         Resenim je Origin Rebasing, ktery pravidelne posouva svet tak aby kamera byla co nejblize k originu.
 */
@@ -37,7 +37,8 @@ inline float reciprocal_debug(float x, int steps, int magic = 0x7EF311C2)
     std::cout << "initial guess: " << y
         << " (err = " << fabsf(y - 1.0f / x) << ")\n";
 
-    for (int i = 0; i < steps; ++i) {
+    for (int i = 0; i < steps; ++i)
+    {
         y = y * (2.0f - x * y);
         std::cout << "iteration " << i << ": " << y
             << " (err = " << fabsf(y - 1.0f / x) << ")\n";
@@ -46,7 +47,8 @@ inline float reciprocal_debug(float x, int steps, int magic = 0x7EF311C2)
     return y;
 }
 
-class App {
+class App
+{
 private:
 
     // demo jako hra (viz DemoGame.h); musi prezit Host::run
@@ -66,7 +68,8 @@ public:
     // Prevede konfiguraci na nastaveni hry a hostitele. Vola se pred run().
     void initialize(const AppConfig& config)
     {
-        if (0) {
+        if (0)
+        {
 
             float num = 0.5f;
 
@@ -78,7 +81,7 @@ public:
 
         if (false)
         {
-			Quaternion q1 = Quaternion::FromEuler(0.0f, GLibpp::Math::deg2rad(45.0f), 0.0f);
+            Quaternion q1 = Quaternion::FromEuler(0.0f, GLibpp::Math::deg2rad(45.0f), 0.0f);
             auto q2 = q1;
             q2.rotateX(0.5f);
 

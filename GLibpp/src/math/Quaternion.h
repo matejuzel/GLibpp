@@ -70,7 +70,8 @@ struct Quaternion
     void normalize()
     {
         float len = length();
-        if (len == 0.0f) {
+        if (len == 0.0f)
+        {
             x = 0;
             y = 0;
             z = 0;
@@ -87,7 +88,10 @@ struct Quaternion
     Quaternion normalized() const
     {
         float len = length();
-        if (len == 0.0f) return Quaternion(0, 0, 0, 1);
+        if (len == 0.0f)
+        {
+            return Quaternion(0, 0, 0, 1);
+        }
         float inv = 1.0f / len;
         return Quaternion(x * inv, y * inv, z * inv, w * inv);
     }
@@ -139,7 +143,8 @@ struct Quaternion
 
         // pokud je dot < 0 -> invertujeme b, aby interpolace šla nejkratší cestou
         Quaternion bb = b;
-        if (dot < 0.0f) {
+        if (dot < 0.0f)
+        {
             dot = -dot;
             bb.x = -bb.x;
             bb.y = -bb.y;
@@ -148,7 +153,8 @@ struct Quaternion
         }
 
         // pokud jsou quaterniony velmi blízko -> použijeme LERP
-        if (dot > 0.9995f) {
+        if (dot > 0.9995f)
+        {
             // lineární interpolace + normalizace
             Quaternion r(
                 a.x + t * (bb.x - a.x),
@@ -176,17 +182,20 @@ struct Quaternion
     }
 
     // otoceni o angle kolem osy X / Y / Z (jednotkove)
-    static Quaternion RotationX(float angle) {
+    static Quaternion RotationX(float angle)
+    {
         float h = angle * 0.5f;
         return Quaternion(sinf(h), 0, 0, cosf(h));
     }
 
-    static Quaternion RotationY(float angle) {
+    static Quaternion RotationY(float angle)
+    {
         float h = angle * 0.5f;
         return Quaternion(0, sinf(h), 0, cosf(h));
     }
 
-    static Quaternion RotationZ(float angle) {
+    static Quaternion RotationZ(float angle)
+    {
         float h = angle * 0.5f;
         return Quaternion(0, 0, sinf(h), cosf(h));
     }
@@ -195,11 +204,13 @@ struct Quaternion
     // SVETOVYCH osach (rotateY otoci kolem svisle osy sveta, at je objekt
     // natoceny jakkoli). Pozor, Mtx4::rotateX/Y nasobi naopak zprava
     // (otoceni v lokalnich osach). Bez normalizace.
-    void rotateX(float angle) {
+    void rotateX(float angle)
+    {
         *this = RotationX(angle) * (*this);
     }
 
-    void rotateY(float angle) {
+    void rotateY(float angle)
+    {
         *this = RotationY(angle) * (*this);
     }
 

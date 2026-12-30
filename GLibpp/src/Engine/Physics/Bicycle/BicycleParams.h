@@ -1,18 +1,20 @@
-#pragma once
+﻿#pragma once
 
-namespace GLibpp::Physics {
+namespace GLibpp::Physics
+{
 
-    struct BicycleParams {
+    struct BicycleParams
+    {
         BicycleParams(
-            float wheelRadius, 
-            float wheelBase, 
-            float wheelTrack, 
+            float wheelRadius,
+            float wheelBase,
+            float wheelTrack,
             float maxSteerAngle
-        ) 
+        )
             : wheelRadius(wheelRadius)
             , wheelBase(wheelBase)
             , wheelTrack(wheelTrack)
-            , maxSteerAngle(maxSteerAngle) 
+            , maxSteerAngle(maxSteerAngle)
         {}
 
         float wheelRadius; // polomer kola

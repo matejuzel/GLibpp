@@ -21,7 +21,8 @@ using namespace GLibpp;
 using GLibppTests::check;
 using Render::ShadowMap;
 
-namespace ShadowTest {
+namespace ShadowTest
+{
 
     constexpr float kFov = 1.0f, kAspect = 16.0f / 9.0f, kDistance = 160.0f;
     const Mtx4 kProjection = Mtx4::Perspective(kFov, kAspect, 0.1f, 2000.0f);
@@ -46,30 +47,53 @@ namespace ShadowTest {
         const float tanY = std::tan(kFov * 0.5f), tanX = tanY * kAspect;
         int missing = 0, points = 0, badDepth = 0;
         for (const Vec4& light : { Vec4(0.3f, 0.8f, 0.2f, 0.0f), Vec4(0.0f, 1.0f, 0.0f, 0.0f), Vec4(-5.0f, 0.3f, 2.0f, 0.0f), Vec4(0.0f, -1.0f, 0.0f, 0.0f) })
-            for (const float yaw : { 0.0f, 1.1f, 3.9f }) {
+        {
+            for (const float yaw : { 0.0f, 1.1f, 3.9f })
+            {
                 const Mtx4 view = viewFrom(Vec4(812.0f, 57.0f, -1430.0f, 1.0f), yaw, -0.4f);
                 const ShadowMap s = fitted(view, light);
-                const Mtx4 toWorld = [&] {   // kamera -> svet
+                const Mtx4 toWorld = [&]   // kamera -> svet
+                {
                     Mtx4 m = Mtx4::Identity();
                     const Vec4 eye(812.0f, 57.0f, -1430.0f, 1.0f);
-                    for (int r = 0; r < 3; ++r) for (int c = 0; c < 3; ++c) m.at(r, c) = view.at(c, r);
-                    m.at(0, 3) = eye.x; m.at(1, 3) = eye.y; m.at(2, 3) = eye.z;
+                    for (int r = 0; r < 3; ++r)
+                    {
+                        for (int c = 0; c < 3; ++c)
+                        {
+                            m.at(r, c) = view.at(c, r);
+                        }
+                    }
+                    m.at(0, 3) = eye.x;
+                    m.at(1, 3) = eye.y;
+                    m.at(2, 3) = eye.z;
                     return m;
                 }();
-                for (int d = 1; d <= 20; ++d) for (int x = -2; x <= 2; ++x) for (int y = -2; y <= 2; ++y) {
-                    const float z = kDistance * float(d) / 20.0f;
-                    const Vec4 p = toWorld * Vec4(tanX * z * float(x) * 0.5f, tanY * z * float(y) * 0.5f, -z, 1.0f);
-                    ++points;
-                    bool inside = false;
-                    for (uint32_t i = 0; i < ShadowMap::kCascades && !inside; ++i) {
-                        const Vec4 c = s.lightProjection(i) * (s.lightView() * p);
-                        const float edge = 1.0f - 2.0f * ShadowMap::kEdgeTexels / float(s.tileSize);
-                        inside = std::fabs(c.x) <= edge && std::fabs(c.y) <= edge;
-                        if (inside && !(std::fabs(c.z) < 1.0f)) ++badDepth;
+                for (int d = 1; d <= 20; ++d)
+                {
+                    for (int x = -2; x <= 2; ++x)
+                    {
+                        for (int y = -2; y <= 2; ++y)
+                        {
+                            const float z = kDistance * float(d) / 20.0f;
+                            const Vec4 p = toWorld * Vec4(tanX * z * float(x) * 0.5f, tanY * z * float(y) * 0.5f, -z, 1.0f);
+                            ++points;
+                            bool inside = false;
+                            for (uint32_t i = 0; i < ShadowMap::kCascades && !inside; ++i)
+                            {
+                                const Vec4 c = s.lightProjection(i) * (s.lightView() * p);
+                                const float edge = 1.0f - 2.0f * ShadowMap::kEdgeTexels / float(s.tileSize);
+                                inside = std::fabs(c.x) <= edge && std::fabs(c.y) <= edge;
+                                if (inside && !(std::fabs(c.z) < 1.0f))
+                                {
+                                    ++badDepth;
+                                }
+                            }
+                            missing += !inside;
+                        }
                     }
-                    missing += !inside;
                 }
             }
+        }
         check(missing == 0 && points > 5000 && badDepth == 0, "stiny: pasma kryji cely zaber do dosahu (chybi " + std::to_string(missing) + ")");
     }
 
@@ -80,10 +104,12 @@ namespace ShadowTest {
         const ShadowMap a = fitted(viewFrom(Vec4(10.0f, 5.0f, 20.0f, 1.0f), 0.3f, -0.2f), light);
         const ShadowMap b = fitted(viewFrom(Vec4(10.37f, 5.21f, 19.4f, 1.0f), 0.71f, 0.1f), light);
         bool same = true, whole = true, moved = false;
-        for (uint32_t i = 0; i < ShadowMap::kCascades; ++i) {
+        for (uint32_t i = 0; i < ShadowMap::kCascades; ++i)
+        {
             const float texel = 2.0f * a.cascades[i].radius / float(a.tileSize);
             same = same && a.cascades[i].radius == b.cascades[i].radius;
-            for (const float shift : { (b.cascades[i].x - a.cascades[i].x) / texel, (b.cascades[i].y - a.cascades[i].y) / texel }) {
+            for (const float shift : { (b.cascades[i].x - a.cascades[i].x) / texel, (b.cascades[i].y - a.cascades[i].y) / texel })
+            {
                 whole = whole && std::fabs(shift - std::round(shift)) < 0.02f;
                 moved = moved || std::fabs(shift) > 0.5f;
             }
@@ -99,13 +125,19 @@ namespace ShadowTest {
         const Mtx4 view = viewFrom(Vec4(2400.0f, 80.0f, -1900.0f, 1.0f), 0.3f, -0.2f);
         const Vec4 p(2403.0f, 74.0f, -1908.0f, 1.0f);
         float worst = 0.0f, before[2] = {};
-        for (int frame = 0; frame < 120; ++frame) {
+        for (int frame = 0; frame < 120; ++frame)
+        {
             const float angle = 0.9f + float(frame) * 7.3e-5f;   // den za 24 minut, 60 snimku za sekundu
             const ShadowMap s = fitted(view, Vec4(std::cos(angle), std::sin(angle), 0.35f, 0.0f));
             const Vec4 c = s.lightProjection(0) * (s.lightView() * p);
             const float at[2] = { c.x * 0.5f * float(s.tileSize), c.y * 0.5f * float(s.tileSize) };
-            for (int k = 0; k < 2 && frame > 0; ++k) { const float d = at[k] - before[k]; worst = std::fmax(worst, std::fabs(d - std::round(d))); }
-            before[0] = at[0]; before[1] = at[1];
+            for (int k = 0; k < 2 && frame > 0; ++k)
+            {
+                const float d = at[k] - before[k];
+                worst = std::fmax(worst, std::fabs(d - std::round(d)));
+            }
+            before[0] = at[0];
+            before[1] = at[1];
         }
         check(worst < 0.12f, "stiny: otaceni slunce texely nerozhazi (" + std::to_string(worst) + " texelu za snimek)");
     }
@@ -118,13 +150,24 @@ namespace ShadowTest {
         const Mtx4 view = viewFrom(eye, 0.4f, 0.0f);
         const float reach = 2000.0f;
         bool inside = true;
-        for (const float side : { -1.0f, 1.0f }) {
+        for (const float side : { -1.0f, 1.0f })
+        {
             const ShadowMap s = fitted(view, Vec4(side * std::sin(0.4f), 0.02f, -side * std::cos(0.4f), 0.0f), reach);
-            for (int x = -1; x <= 1; ++x) for (int y = -1; y <= 1; ++y) for (const float z : { 0.1f, reach }) {
-                const float px = float(x) * z * std::tan(kFov * 0.5f) * kAspect, py = float(y) * z * std::tan(kFov * 0.5f);
-                const Vec4 p(eye.x + view.at(0, 0) * px + view.at(1, 0) * py - view.at(2, 0) * z, eye.y + view.at(0, 1) * px + view.at(1, 1) * py - view.at(2, 1) * z,
-                             eye.z + view.at(0, 2) * px + view.at(1, 2) * py - view.at(2, 2) * z, 1.0f);
-                for (const auto& c : s.cascades) inside = inside && std::fabs(s.toward.x * p.x + s.toward.y * p.y + s.toward.z * p.z - c.z) < s.depthHalf;
+            for (int x = -1; x <= 1; ++x)
+            {
+                for (int y = -1; y <= 1; ++y)
+                {
+                    for (const float z : { 0.1f, reach })
+                    {
+                        const float px = float(x) * z * std::tan(kFov * 0.5f) * kAspect, py = float(y) * z * std::tan(kFov * 0.5f);
+                        const Vec4 p(eye.x + view.at(0, 0) * px + view.at(1, 0) * py - view.at(2, 0) * z, eye.y + view.at(0, 1) * px + view.at(1, 1) * py - view.at(2, 1) * z,
+                                     eye.z + view.at(0, 2) * px + view.at(1, 2) * py - view.at(2, 2) * z, 1.0f);
+                        for (const auto& c : s.cascades)
+                        {
+                            inside = inside && std::fabs(s.toward.x * p.x + s.toward.y * p.y + s.toward.z * p.z - c.z) < s.depthHalf;
+                        }
+                    }
+                }
             }
         }
         check(inside, "stiny: hloubka mapy pojme cely zaber i proti svetlu");
@@ -154,7 +197,8 @@ namespace ShadowTest {
         s.constants(view, rows);
         const Vec4 v = view * p;
         bool agree = true;
-        for (uint32_t i = 0; i < ShadowMap::kCascades; ++i) {
+        for (uint32_t i = 0; i < ShadowMap::kCascades; ++i)
+        {
             const Vec4 c = s.lightProjection(i) * (s.lightView() * p);
             const auto axis = [&](int r) { return rows[r][0] * v.x + rows[r][1] * v.y + rows[r][2] * v.z - rows[3 + i][r]; };
             agree = agree && std::fabs(axis(0) / rows[3 + i][3] - c.x) < 1e-3f && std::fabs(axis(1) / rows[3 + i][3] - c.y) < 1e-3f
@@ -163,7 +207,11 @@ namespace ShadowTest {
         check(agree && rows[7][0] == 4.0f && rows[7][2] == 2048.0f && rows[7][3] == kDistance, "stiny: konstanty shaderu odpovidaji maticim svetla");
 
         bool tiles = true;
-        for (uint32_t i = 0; i < 4; ++i) { const Render::Viewport t = s.tile(i); tiles = tiles && t.width == 2048 && t.height == 2048 && t.x == (i % 2) * 2048 && t.y == (i / 2) * 2048; }
+        for (uint32_t i = 0; i < 4; ++i)
+        {
+            const Render::Viewport t = s.tile(i);
+            tiles = tiles && t.width == 2048 && t.height == 2048 && t.x == (i % 2) * 2048 && t.y == (i / 2) * 2048;
+        }
         check(tiles, "stiny: kazde pasmo ma svou ctvrtinu mapy");
     }
 
@@ -174,16 +222,39 @@ namespace ShadowTest {
         const float nan = std::numeric_limits<float>::quiet_NaN(), inf = std::numeric_limits<float>::infinity();
         ShadowMap s;
         bool refused = true;
-        for (const float d : { 0.0f, -1.0f, nan, inf }) refused = refused && !ShadowMap::fit(s, view, kProjection, up, d, 4096);
-        for (const Vec4& l : { Vec4(0.0f, 0.0f, 0.0f, 0.0f), Vec4(inf, 0.0f, 0.0f, 0.0f), Vec4(nan, nan, nan, 0.0f) }) refused = refused && !ShadowMap::fit(s, view, kProjection, l, 10.0f, 4096);
+        for (const float d : { 0.0f, -1.0f, nan, inf })
+        {
+            refused = refused && !ShadowMap::fit(s, view, kProjection, up, d, 4096);
+        }
+        for (const Vec4& l : { Vec4(0.0f, 0.0f, 0.0f, 0.0f), Vec4(inf, 0.0f, 0.0f, 0.0f), Vec4(nan, nan, nan, 0.0f) })
+        {
+            refused = refused && !ShadowMap::fit(s, view, kProjection, l, 10.0f, 4096);
+        }
         refused = refused && !ShadowMap::fit(s, view, Mtx4::Identity(), up, 10.0f, 4096) && !ShadowMap::fit(s, view, kProjection, up, 10.0f, 128);
         check(refused && s.tileSize == 0, "stiny: spatne zadani se odmitne a nic nezmeni");
     }
 
     // Zapisuje, s jakym stavem prehrani kresli.
-    struct Recorder {
-        struct Draw { bool shadowPass, reads; uint32_t mesh; Render::TargetHandle color, depth; uint32_t tileX, tileY; Assets::FragmentShaderId shader; };
-        struct { struct { uint32_t width = 0, height = 0; Render::TextureFormat format = Render::TextureFormat::RGBA8; } descriptor; } target;
+    struct Recorder
+    {
+        struct Draw
+        {
+            bool shadowPass, reads;
+            uint32_t mesh;
+            Render::TargetHandle color, depth;
+            uint32_t tileX, tileY;
+            Assets::FragmentShaderId shader;
+        };
+
+        struct
+        {
+            struct
+            {
+                uint32_t width = 0, height = 0;
+                Render::TextureFormat format = Render::TextureFormat::RGBA8;
+            } descriptor;
+        } target;
+
         std::vector<Draw> draws;
         int begun = 0, ended = 0;
         bool order = true;
@@ -193,21 +264,55 @@ namespace ShadowTest {
             order = order && s.shadowPass == (begun > ended);
             draws.push_back({ s.shadowPass, s.shadows.enabled(), mesh.index, s.framebufferHandle, s.depthbufferHandle, s.getViewport().x, s.getViewport().y, s.fragmentShader });
         }
+
         void drawMeshBatch(const Render::DrawingState& s, Assets::MeshHandle mesh, const Render::MeshDrawItem* items, uint32_t count, bool wired)
         {
-            for (uint32_t i = 0; i < count; ++i) drawMesh(s, mesh, items[i].transform, items[i].color, wired);
+            for (uint32_t i = 0; i < count; ++i)
+            {
+                drawMesh(s, mesh, items[i].transform, items[i].color, wired);
+            }
         }
+
         void drawAxis(const Render::DrawingState&, const Mtx4&) {}
         void clear(const Render::DrawingState&) {}
-        bool targetIsValid(Render::TargetHandle) const { return true; }
-        auto& targetGet(Render::TargetHandle) { return target; }
-        bool textureResident(Assets::TextureHandle) const { return true; }
-        Render::TargetHandle textureTargetGet(Assets::TextureHandle) const { return Render::TARGET_INVALID; }
-        Render::TargetHandle captureTargetResize(Render::TargetHandle, uint32_t, uint32_t) { return Render::TARGET_INVALID; }
+
+        bool targetIsValid(Render::TargetHandle) const
+        {
+            return true;
+        }
+
+        auto& targetGet(Render::TargetHandle)
+        {
+            return target;
+        }
+
+        bool textureResident(Assets::TextureHandle) const
+        {
+            return true;
+        }
+
+        Render::TargetHandle textureTargetGet(Assets::TextureHandle) const
+        {
+            return Render::TARGET_INVALID;
+        }
+
+        Render::TargetHandle captureTargetResize(Render::TargetHandle, uint32_t, uint32_t)
+        {
+            return Render::TARGET_INVALID;
+        }
+
         void targetCopyColor(Render::TargetHandle, Render::TargetHandle) {}
         void targetCopyDepthGray(Render::TargetHandle, Render::TargetHandle) {}
-        void shadowMapBegin(Render::TargetHandle) { ++begun; }
-        void shadowMapEnd(Render::TargetHandle) { ++ended; }
+
+        void shadowMapBegin(Render::TargetHandle)
+        {
+            ++begun;
+        }
+
+        void shadowMapEnd(Render::TargetHandle)
+        {
+            ++ended;
+        }
     };
 
     void testReplay()
@@ -217,24 +322,34 @@ namespace ShadowTest {
         const auto wire = resources.materialRegister({ .wireframe = true });
         const auto lit = resources.materialRegister({ .shader = Assets::FragmentShaderId::Lambert });
         const auto close = resources.materialRegister({ .shader = Assets::FragmentShaderId::Lambert, .maxDistance = 20.0f });
-        const auto object = [&](float x, float y, float z, Assets::MaterialHandle m) {
+        const auto object = [&](float x, float y, float z, Assets::MaterialHandle m)
+        {
             Assets::MeshInstance i;
-            i.mesh = mesh; i.material = m; i.localTransform = Mtx4::Translation(x, y, z);
+            i.mesh = mesh;
+            i.material = m;
+            i.localTransform = Mtx4::Translation(x, y, z);
             return i;
         };
         const Render::TargetHandle color{ 1, 1 }, map{ 7, 1 };
         const Vec4 sun(0.0f, 1.0f, 0.0f, 0.0f);
 
-        const auto replay = [&](const std::vector<Assets::MeshInstance>& objects, Render::TargetHandle shadowMap, bool camera = false, bool black = false, bool unknown = false) {
+        const auto replay = [&](const std::vector<Assets::MeshInstance>& objects, Render::TargetHandle shadowMap, bool camera = false, bool black = false, bool unknown = false)
+        {
             const auto set = resources.staticSetRegister(objects);
             Render::DrawList list(8);
             list.setFramebuffer(color);
             list.setProjection(kProjection);
             list.setViewport({ 3, 5, 640, 480 });
             list.setLight(camera ? Vec4(0.0f, 0.0f, 0.0f, 0.0f) : sun, 0.3f);
-            if (black) list.setLight(sun, Render::LightColor{}, Render::lightGray(0.3f));
+            if (black)
+            {
+                list.setLight(sun, Render::LightColor{}, Render::lightGray(0.3f));
+            }
             list.castShadows(set, 100.0f);
-            if (unknown) list.castShadows(Assets::StaticSetHandle{ 900, 3 }, 100.0f);
+            if (unknown)
+            {
+                list.castShadows(Assets::StaticSetHandle{ 900, 3 }, 100.0f);
+            }
             list.drawStatic(set);
             Recorder backend;
             Render::DrawingState state;
@@ -245,14 +360,30 @@ namespace ShadowTest {
             Render::submitDrawList(backend, state, list.begin(), list.end(), resources, arena, 8, submit);
             return backend;
         };
-        const auto passes = [](const Recorder& r) { int n = 0; for (const auto& d : r.draws) n += d.shadowPass; return n; };
+        const auto passes = [](const Recorder& r)
+        {
+            int n = 0;
+            for (const auto& d : r.draws)
+            {
+                n += d.shadowPass;
+            }
+            return n;
+        };
 
         const Recorder one = replay({ object(0.0f, 0.0f, -5.0f, lit) }, map);
         bool pass = passes(one) > 0, main = true;
         int mains = 0;
-        for (const auto& d : one.draws) {
-            if (d.shadowPass) pass = pass && d.color == Render::TARGET_INVALID && d.depth == map && !d.reads && d.shader == Assets::FragmentShaderId::Solid && d.tileX % 512 == 0 && d.tileY % 512 == 0;
-            else { ++mains; main = main && d.color == color && d.depth == Render::TARGET_INVALID && d.reads && d.tileX == 3 && d.tileY == 5 && d.shader == Assets::FragmentShaderId::Lambert; }
+        for (const auto& d : one.draws)
+        {
+            if (d.shadowPass)
+            {
+                pass = pass && d.color == Render::TARGET_INVALID && d.depth == map && !d.reads && d.shader == Assets::FragmentShaderId::Solid && d.tileX % 512 == 0 && d.tileY % 512 == 0;
+            }
+            else
+            {
+                ++mains;
+                main = main && d.color == color && d.depth == Render::TARGET_INVALID && d.reads && d.tileX == 3 && d.tileY == 5 && d.shader == Assets::FragmentShaderId::Lambert;
+            }
         }
         check(pass && one.begun == 1 && one.ended == 1 && one.order, "castShadows: kresli jen do mapy a jen mezi Begin a End");
         check(main && mains == 1, "castShadows: dalsi kresleni ma puvodni stav a cte mapu");
@@ -283,7 +414,8 @@ namespace ShadowTest {
 
 }
 
-namespace GLibppTests {
+namespace GLibppTests
+{
 
     void runShadowTests()
     {

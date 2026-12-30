@@ -11,7 +11,8 @@
 #include <type_traits>
 #include <utility>
 
-namespace GLibpp::Render {
+namespace GLibpp::Render
+{
 
 // Stav hry je bud pevny (trivialne kopirovatelny, zadna halda), nebo rostouci:
 // obsahuje std::vector a podobne, protoze pocet objektu se za behu meni
@@ -27,7 +28,8 @@ template <typename State, bool Growing = isGrowingState<State>>
 struct SnapshotWorkspace {};
 
 template <typename State>
-struct SnapshotWorkspace<State, true> {
+struct SnapshotWorkspace<State, true>
+{
     State blended{};                      // kopie stavu; vykreslovani do ni sklada SlerpInto
     std::unique_ptr<DrawStorage> draw;    // aspon drawListCapacity(state) commandu
 };
@@ -44,7 +46,8 @@ struct SnapshotWorkspace<State, true> {
 // state    - stav hry pro kresleni (Game::State); assety patri do uloziste a stav nese jen jejich
 //            handly.
 template <typename State>
-struct LogicSnapshot {
+struct LogicSnapshot
+{
     double tickTime = 0.0;
     State state{};
     [[msvc::no_unique_address]] SnapshotWorkspace<State> work{};
@@ -54,8 +57,14 @@ struct LogicSnapshot {
 template <typename State>
 std::unique_ptr<LogicSnapshot<State>> createSnapshotAtStart()
 {
-    try { return std::make_unique<LogicSnapshot<State>>(); }
-    catch (const std::bad_alloc&) { throw std::runtime_error("stav hry: na snimek pro vykreslovani nestaci pamet"); }
+    try
+    {
+        return std::make_unique<LogicSnapshot<State>>();
+    }
+    catch (const std::bad_alloc&)
+    {
+        throw std::runtime_error("stav hry: na snimek pro vykreslovani nestaci pamet");
+    }
 }
 
 // Dokonci snimek, jehoz state uz je zapsany: prida cas a u rostouciho stavu
@@ -80,7 +89,9 @@ void prepareSnapshot(LogicSnapshot<typename Game::State>& out, const Game& game,
         const size_t needed = game.drawListCapacity(std::as_const(out.state));
         const size_t have = out.work.draw ? out.work.draw->list.capacity() : 0;
         if (needed > have || !out.work.draw)
+        {
             out.work.draw = std::make_unique<DrawStorage>((std::max)(needed, have * 2));
+        }
     }
 }
 
@@ -103,7 +114,8 @@ void fillSnapshot(LogicSnapshot<typename Game::State>& out, const Game& game,
 // nekopiruje, nealokuje ani neuvolnuje. Snimky vzniknou v konstruktoru a pak
 // obihaji mezi logikou, schrankou a historii vykreslovani (takeInto).
 template <typename State>
-class LogicSnapshotBuffer {
+class LogicSnapshotBuffer
+{
 public:
 
     using Snapshot = LogicSnapshot<State>;
@@ -115,18 +127,35 @@ public:
     }
 
     // --- logika ---
-    Snapshot& get_write_buffer() noexcept { return *slots.get_write_buffer(); }
-    void publish() noexcept { slots.publish(); }
+    Snapshot& get_write_buffer() noexcept
+    {
+        return *slots.get_write_buffer();
+    }
+
+    void publish() noexcept
+    {
+        slots.publish();
+    }
 
     // --- vykreslovani ---
     // Prevezme nejnovejsi publikovany stav; false = od minula zadny neprisel.
-    bool update_reader() noexcept { return slots.update_reader(); }
-    const Snapshot& get_read_buffer() const noexcept { return *slots.get_read_buffer(); }
+    bool update_reader() noexcept
+    {
+        return slots.update_reader();
+    }
+
+    const Snapshot& get_read_buffer() const noexcept
+    {
+        return *slots.get_read_buffer();
+    }
 
     // Prevzaty snimek vymeni za slot (ne nullptr): volajici ma novy, stary se
     // vrati logice k prepsani. get_read_buffer pak do dalsiho update_reader
     // vraci ten stary.
-    void takeInto(std::unique_ptr<Snapshot>& slot) noexcept { slots.exchange_read_buffer(slot); }
+    void takeInto(std::unique_ptr<Snapshot>& slot) noexcept
+    {
+        slots.exchange_read_buffer(slot);
+    }
 
 private:
     using Slots = Core::ZeroAllocTripleBuffer<std::unique_ptr<Snapshot>>;

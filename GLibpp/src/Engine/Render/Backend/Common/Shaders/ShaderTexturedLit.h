@@ -5,7 +5,8 @@
 #include "RipMap.h"
 #include <cstdint>
 
-namespace GLibpp::Render {
+namespace GLibpp::Render
+{
 
     // Texturovany povrch NASOBENY Lambertovou intenzitou - kombinace, kterou
     // potrebuje zem: bez osvetleni vypada texturovany teren jako placaty koberec,
@@ -19,9 +20,11 @@ namespace GLibpp::Render {
     // Intenzita se pocita jednou na trojuhelnik v setup() (plocha normala,
     // stejne konstanty jako ShaderLambert) a v shade() uz jen nasobi vzorek -
     // per-pixel cena je tedy jeden multiply navic proti ShaderTexturedAniso.
-    struct ShaderTexturedLit {
+    struct ShaderTexturedLit
+    {
 
-        struct TriCtx {
+        struct TriCtx
+        {
             uint32_t fallback;   // barva instance uz zeslabena osvetlenim
 
             // gradienty afinnich atributu v obrazovkovem prostoru (viz ShaderTexturedAniso)
@@ -53,7 +56,10 @@ namespace GLibpp::Render {
             const float ex2 = tri.x2 - tri.x0, ey2 = tri.y2 - tri.y0;
 
             const float area2 = ex1 * ey2 - ex2 * ey1;
-            if (area2 > -1e-6f && area2 < 1e-6f) return ctx;
+            if (area2 > -1e-6f && area2 < 1e-6f)
+            {
+                return ctx;
+            }
 
             const float inv = 1.0f / area2;
 
@@ -64,9 +70,12 @@ namespace GLibpp::Render {
             const ScreenGradient c = screenGradient(tri.invW0, tri.invW1, tri.invW2,
                                                     ex1, ey1, ex2, ey2, inv);
 
-            ctx.aGx = a.dx; ctx.aGy = a.dy;
-            ctx.bGx = b.dx; ctx.bGy = b.dy;
-            ctx.cGx = c.dx; ctx.cGy = c.dy;
+            ctx.aGx = a.dx;
+            ctx.aGy = a.dy;
+            ctx.bGx = b.dx;
+            ctx.bGy = b.dy;
+            ctx.cGx = c.dx;
+            ctx.cGy = c.dy;
             return ctx;
         }
 
@@ -80,7 +89,9 @@ namespace GLibpp::Render {
         static GLIB_HD uint32_t shadeKeepAlpha(const TriCtx& ctx, const PixelInput& px, const ShaderUniforms& uni) noexcept
         {
             if (uni.texture == nullptr || uni.levelOffsets == nullptr || px.invW <= 0.0f)
+            {
                 return ctx.fallback;
+            }
 
             // perspektivni korekce
             const float w = 1.0f / px.invW;
@@ -100,8 +111,16 @@ namespace GLibpp::Render {
             const uint32_t j = log2FloorClamped(footprintV, uni.levelsV - 1);
 
             // wrap (repeat) do [0, 1) bez std::floor - viz ShaderTextured
-            u -= float(int(u)); if (u < 0.0f) u += 1.0f;
-            v -= float(int(v)); if (v < 0.0f) v += 1.0f;
+            u -= float(int(u));
+            if (u < 0.0f)
+            {
+                u += 1.0f;
+            }
+            v -= float(int(v));
+            if (v < 0.0f)
+            {
+                v += 1.0f;
+            }
 
             const uint32_t* level = uni.texture + uni.levelOffsets[size_t(j) * uni.levelsU + i];
 
@@ -117,7 +136,10 @@ namespace GLibpp::Render {
             const uint32_t b = ((texel & 0xFFu) * ctx.lightB8) >> 8;
 
             const uint32_t lit = (texel & 0xFF000000u) | (r << 16) | (g << 8) | b;
-            if (uni.tint == 0xFFFFFFFFu) [[likely]] return lit;
+            if (uni.tint == 0xFFFFFFFFu) [[likely]]
+            {
+                return lit;
+            }
             return tintARGB(lit, uni.tint);
         }
 

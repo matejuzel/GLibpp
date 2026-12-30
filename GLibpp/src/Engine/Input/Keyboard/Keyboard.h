@@ -5,7 +5,8 @@
 
 #include <cstddef>
 
-namespace GLibpp::Input {
+namespace GLibpp::Input
+{
 
     // Stav klavesnice pro logiku s pevnym krokem. Klavesy jsou hodnoty KeyMap
     // (klavesy enginu, ne kody Windows - ty preklada okno, Platform/Win32/Input/KeymapWin32.h).
@@ -14,7 +15,8 @@ namespace GLibpp::Input {
     // na zacatku kazdeho kroku stav zmrazi (update) a pak cte (isDown,
     // wasPressed, wasReleased). Pravidla zmrazeni, zapamatovani kratkeho
     // stisku a dvou vlaken jsou v ButtonStates.h.
-    class Keyboard {
+    class Keyboard
+    {
     public:
 
         // --- ZAPIS (vlakno okna) ---
@@ -23,35 +25,41 @@ namespace GLibpp::Input {
         // uvidi az pri pristim update (kratky stisk se neztrati, pravidla v
         // ButtonStates.h). Jediny zapisovatel je vlakno okna, nikdy neceka.
         // key mimo KEY_COUNT se ignoruje (v Debug assert).
-        void setKeyState(KeyMap key, bool isDown) {
+        void setKeyState(KeyMap key, bool isDown)
+        {
             m_keys.set(static_cast<size_t>(key), isDown);
         }
 
         // Ztrata fokusu okna: vsechny klavesy se pusti, jejich uvolneni uz
         // okno nedostane a zustaly by navzdy drzene.
-        void releaseAll() {
+        void releaseAll()
+        {
             m_keys.releaseAll();
         }
 
         // --- CTENI (vlakno logiky) ---
 
         // Zmrazi stav klaves pro tento krok; JEDNOU na zacatku kazdeho kroku.
-        void update() {
+        void update()
+        {
             m_keys.update();
         }
 
         // Je klavesa v tomto kroku drzena?
-        bool isDown(KeyMap key) const {
+        bool isDown(KeyMap key) const
+        {
             return m_keys.isDown(static_cast<size_t>(key));
         }
 
         // Byla klavesa stisknuta presne v tomto kroku?
-        bool wasPressed(KeyMap key) const {
+        bool wasPressed(KeyMap key) const
+        {
             return m_keys.wasPressed(static_cast<size_t>(key));
         }
 
         // Byla klavesa uvolnena presne v tomto kroku?
-        bool wasReleased(KeyMap key) const {
+        bool wasReleased(KeyMap key) const
+        {
             return m_keys.wasReleased(static_cast<size_t>(key));
         }
 

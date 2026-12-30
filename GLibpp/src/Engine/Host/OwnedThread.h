@@ -8,7 +8,8 @@
 #include <type_traits>
 #include <utility>
 
-namespace GLibpp::Host {
+namespace GLibpp::Host
+{
 
     // Vlakno, ktere vlastni svuj objekt: objekt na nem vznikne, bezi na nem
     // a take na nem zanikne. Zadne jine vlakno na nej nesaha - smi mu jen
@@ -39,7 +40,8 @@ namespace GLibpp::Host {
     // a destruktor patri JEDNOMU ridicimu vlaknu (tomu, ktere OwnedThread
     // vytvorilo). Vse, na co create, run a stop sahaji, musi OwnedThread
     // prezit; destruktor na vlakno vzdy pocka.
-    class OwnedThread {
+    class OwnedThread
+    {
 
         std::promise<void> readyPromise;
         std::future<void> readyFuture;
@@ -71,9 +73,14 @@ namespace GLibpp::Host {
                       "onFinished musi byt noexcept - vola se z destruktoru na konci vlakna");
 
                   // zavola se jako posledni, az po zaniku objektu, na kazde ceste ven
-                  struct AtExit {
+                  struct AtExit
+                  {
                       Finished& finished;
-                      ~AtExit() { finished(); }
+
+                      ~AtExit()
+                      {
+                          finished();
+                      }
                   } atExit{ onFinished };
 
                   // objekt patri tomuto vlaknu: vznikne tady a tady i zanikne
@@ -107,7 +114,10 @@ namespace GLibpp::Host {
 
         // Na vlakno vzdy pocka: std::thread, na ktery nikdo nepockal, by v
         // destruktoru ukoncil cely program.
-        ~OwnedThread() { stopAndJoin(); }
+        ~OwnedThread()
+        {
+            stopAndJoin();
+        }
 
         // Pocka, az create() dobehne. Kdyz vyhodil, vyhodi tu vyjimku tady.
         // Vola se nejvys jednou.
@@ -128,14 +138,20 @@ namespace GLibpp::Host {
         void stopAndJoin() noexcept
         {
             requestStop();
-            if (thread.joinable()) thread.join();
+            if (thread.joinable())
+            {
+                thread.join();
+            }
         }
 
         // Kdyz run() skoncil vyjimkou, vyhodi ji znovu na volajicim vlakne.
         // Predpoklad: vlakno uz dobehlo (po stopAndJoin).
         void rethrowIfFailed()
         {
-            if (error) std::rethrow_exception(error);
+            if (error)
+            {
+                std::rethrow_exception(error);
+            }
         }
     };
 

@@ -6,7 +6,8 @@
 #include <stdexcept>
 #include <vector>
 
-namespace GLibpp::Render {
+namespace GLibpp::Render
+{
 
     // Tabulka popisu textur, ze ktere shadery textury ctou (descriptor heap).
     // Karta umi mit navazanou jen jednu, proto je v backendu jedna pro vsechny;
@@ -30,7 +31,10 @@ namespace GLibpp::Render {
                                                    .Flags = D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE };
             verifyD3D12(device.CreateDescriptorHeap(&desc, IID_PPV_ARGS(&table)), "tabulka textur nejde vytvorit");
             step = device.GetDescriptorHandleIncrementSize(desc.Type);
-            for (uint32_t slot = kSlots - 1; slot > kNone; --slot) freeSlots.push_back(slot);
+            for (uint32_t slot = kSlots - 1; slot > kNone; --slot)
+            {
+                freeSlots.push_back(slot);
+            }
 
             D3D12_SHADER_RESOURCE_VIEW_DESC none{};
             none.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
@@ -43,7 +47,10 @@ namespace GLibpp::Render {
         ResourceViewsD3D12(const ResourceViewsD3D12&) = delete;
         ResourceViewsD3D12& operator=(const ResourceViewsD3D12&) = delete;
 
-        ID3D12DescriptorHeap* heap() const noexcept { return table.Get(); }
+        ID3D12DescriptorHeap* heap() const noexcept
+        {
+            return table.Get();
+        }
 
         D3D12_CPU_DESCRIPTOR_HANDLE cpu(uint32_t slot) const noexcept
         {
@@ -66,7 +73,12 @@ namespace GLibpp::Render {
 
             // hazi, kdyz je tabulka plna
             explicit Slot(ResourceViewsD3D12& views) : views(views), index(views.take()) {}
-            ~Slot() { views.freeSlots.push_back(index); }   // misto ve vektoru uz ma, nic nealokuje
+
+            // misto ve vektoru uz ma, nic nealokuje
+            ~Slot()
+            {
+                views.freeSlots.push_back(index);
+            }
 
             Slot(const Slot&) = delete;
             Slot& operator=(const Slot&) = delete;
@@ -76,7 +88,10 @@ namespace GLibpp::Render {
 
         uint32_t take()
         {
-            if (freeSlots.empty()) throw std::runtime_error("Direct3D 12: vic textur, nez kolik jich backend unese");
+            if (freeSlots.empty())
+            {
+                throw std::runtime_error("Direct3D 12: vic textur, nez kolik jich backend unese");
+            }
             const uint32_t slot = freeSlots.back();
             freeSlots.pop_back();
             return slot;

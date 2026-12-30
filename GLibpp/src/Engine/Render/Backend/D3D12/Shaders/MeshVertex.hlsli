@@ -30,7 +30,10 @@ bool outside(float4 a, float4 b, float4 c)
         || (a.y < -a.w && b.y < -b.w && c.y < -c.w) || (a.y > a.w && b.y > b.w && c.y > c.w);
 }
 
-bool inside(float4 c) { return all(abs(c.xyz) <= c.w); }
+bool inside(float4 c)
+{
+    return all(abs(c.xyz) <= c.w);
+}
 
 [RootSignature(MESH_ROOT)]
 Varyings main(uint id : SV_VertexID, uint instance : SV_InstanceID)
@@ -40,7 +43,10 @@ Varyings main(uint id : SV_VertexID, uint instance : SV_InstanceID)
 
     float3 n = cross(b.view - a.view, c.view - a.view);
     float len = length(n);
-    if (len > 0.00001) n /= len;
+    if (len > 0.00001)
+    {
+        n /= len;
+    }
 
     Varyings v;
     v.color = instances[instance].color;
@@ -50,7 +56,10 @@ Varyings main(uint id : SV_VertexID, uint instance : SV_InstanceID)
     if (shaderId() == kSmooth && u[4].w != 0.0)
     {
         float3 own = normalAt(instance, id);
-        if (any(own != 0.0)) v.normal = own;
+        if (any(own != 0.0))
+        {
+            v.normal = own;
+        }
     }
 
     v.view = id == first ? a.view : id == first + 1 ? b.view : c.view;
@@ -71,7 +80,9 @@ Varyings main(uint id : SV_VertexID, uint instance : SV_InstanceID)
     // nekresli vubec (jako DIB)
     if (outside(a.clip, b.clip, c.clip)
         || (u[4].y != 0.0 && !(inside(a.clip) && inside(b.clip) && inside(c.clip))))
+    {
         clip = float4(0.0, 0.0, 2.0, 1.0);
+    }
     v.position = clip;
     return v;
 }

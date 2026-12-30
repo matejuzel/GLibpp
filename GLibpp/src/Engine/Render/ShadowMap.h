@@ -9,7 +9,8 @@
 #include <cmath>
 #include <cstdint>
 
-namespace GLibpp::Render {
+namespace GLibpp::Render
+{
 
     // Stiny smeroveho svetla (backlog Funkce-41): kudy se diva svetlo a kde v
     // jedine hloubkove mape lezi ktera cast zaberu. Obycejna hodnota, soucast
@@ -22,13 +23,18 @@ namespace GLibpp::Render {
     // nechveji. Texely se pocitaji od kotvy blizko kamery (bod site s krokem
     // jako polomer pasma): od vzdaleneho pocatku sveta by se mrizka pri kazdem
     // pootoceni slunce posunula o mnoho texelu a stiny by blikaly. Pasma se prekryvaji, plati prvni, do ktereho bod padne.
-    struct ShadowMap {
+    struct ShadowMap
+    {
         static constexpr uint32_t kCascades = 4;
         static constexpr uint32_t kMinSize = 256;     // mensi strana mapy se nepouzije
         static constexpr float kCasterReach = 400.0f; // jak daleko pred pasmem ke svetlu jeste objekt vrha stin
         static constexpr float kEdgeTexels = 4.0f;    // okraj pasma, do ktereho saha rozmazani stinu
 
-        struct Cascade { float x, y, z, radius; };    // stred v osach svetla a polomer
+        // stred v osach svetla a polomer
+        struct Cascade
+        {
+            float x, y, z, radius;
+        };
 
         TargetHandle map = TARGET_INVALID;            // INVALID = bez stinu
         uint32_t tileSize = 0;                        // strana jednoho pasma v texelech
@@ -37,7 +43,10 @@ namespace GLibpp::Render {
         Vec4 right, up, toward;                       // osy svetla ve svete; toward = ke svetlu
         Cascade cascades[kCascades] = {};
 
-        bool enabled() const noexcept { return map != TARGET_INVALID; }
+        bool enabled() const noexcept
+        {
+            return map != TARGET_INVALID;
+        }
 
         // Pasma pro pohled view (bez meritka), soumernou perspektivni projekci
         // a smer ke svetlu. Vrati false a out nezmeni, kdyz stiny byt nemuzou:
@@ -45,10 +54,19 @@ namespace GLibpp::Render {
         // mala mapa. mapSize = strana ctvercove mapy v texelech.
         static bool fit(ShadowMap& out, const Mtx4& view, const Mtx4& projection, const Vec4& towardLight, float distance, uint32_t mapSize) noexcept
         {
-            if (mapSize < kMinSize || !(distance > 0.0f) || !std::isfinite(distance)) return false;
-            if (projection.at(3, 2) != -1.0f || projection.at(3, 3) != 0.0f || !(projection.at(0, 0) > 0.0f) || !(projection.at(1, 1) > 0.0f)) return false;
+            if (mapSize < kMinSize || !(distance > 0.0f) || !std::isfinite(distance))
+            {
+                return false;
+            }
+            if (projection.at(3, 2) != -1.0f || projection.at(3, 3) != 0.0f || !(projection.at(0, 0) > 0.0f) || !(projection.at(1, 1) > 0.0f))
+            {
+                return false;
+            }
             const float largest = std::fmax(std::fabs(towardLight.x), std::fmax(std::fabs(towardLight.y), std::fabs(towardLight.z)));
-            if (!(largest > 0.0f) || !std::isfinite(largest)) return false;
+            if (!(largest > 0.0f) || !std::isfinite(largest))
+            {
+                return false;
+            }
 
             ShadowMap s;
             s.map = out.map;
@@ -65,7 +83,8 @@ namespace GLibpp::Render {
             const float tx = 1.0f / projection.at(0, 0), ty = 1.0f / projection.at(1, 1), k2 = tx * tx + ty * ty;
 
             float from = 0.0f, largestRadius = 0.0f;
-            for (uint32_t i = 0; i < kCascades; ++i) {
+            for (uint32_t i = 0; i < kCascades; ++i)
+            {
                 const float to = splitEnd(i, distance);
                 // nejmensi koule kolem casti zaberu mezi from a to, stred na ose pohledu
                 const float c = std::fmin(to, 0.5f * (from + to) * (1.0f + k2));
@@ -99,18 +118,28 @@ namespace GLibpp::Render {
         {
             Mtx4 m = Mtx4::Identity();
             const Vec4* const axes[] = { &right, &up, &toward };
-            for (int r = 0; r < 3; ++r) { m.at(r, 0) = axes[r]->x; m.at(r, 1) = axes[r]->y; m.at(r, 2) = axes[r]->z; }
+            for (int r = 0; r < 3; ++r)
+            {
+                m.at(r, 0) = axes[r]->x;
+                m.at(r, 1) = axes[r]->y;
+                m.at(r, 2) = axes[r]->z;
+            }
             return m;
         }
+
         Mtx4 lightProjection(uint32_t i) const noexcept
         {
             const Cascade& c = cascades[i];
             Mtx4 m = Mtx4::Identity();
-            m.at(0, 0) = 1.0f / c.radius;   m.at(0, 3) = -c.x / c.radius;
-            m.at(1, 1) = 1.0f / c.radius;   m.at(1, 3) = -c.y / c.radius;
-            m.at(2, 2) = -1.0f / depthHalf; m.at(2, 3) = c.z / depthHalf;
+            m.at(0, 0) = 1.0f / c.radius;
+            m.at(0, 3) = -c.x / c.radius;
+            m.at(1, 1) = 1.0f / c.radius;
+            m.at(1, 3) = -c.y / c.radius;
+            m.at(2, 2) = -1.0f / depthHalf;
+            m.at(2, 3) = c.z / depthHalf;
             return m;
         }
+
         Viewport tile(uint32_t i) const noexcept
         {
             return Viewport{ (i % 2) * tileSize, (i / 2) * tileSize, tileSize, tileSize };
@@ -120,7 +149,12 @@ namespace GLibpp::Render {
         // mimo nej, nebo kdyz je mensi nez kMinCasterTexels: tak maly stin by
         // v mape jen zrnil. Nekonecny polomer = ano.
         static constexpr float kMinCasterTexels = 3.0f;
-        bool largeEnough(uint32_t i, float r) const noexcept { return r * float(tileSize) >= kMinCasterTexels * cascades[i].radius; }
+
+        bool largeEnough(uint32_t i, float r) const noexcept
+        {
+            return r * float(tileSize) >= kMinCasterTexels * cascades[i].radius;
+        }
+
         bool casts(uint32_t i, const Vec4& center, float r) const noexcept
         {
             const Cascade& c = cascades[i];
@@ -138,29 +172,45 @@ namespace GLibpp::Render {
             const Vec4 eye = eyeOf(view);
             const Vec4* const axes[] = { &right, &up, &toward };
             float origin[3];
-            for (int r = 0; r < 3; ++r) {
+            for (int r = 0; r < 3; ++r)
+            {
                 const Vec4& a = *axes[r];
-                for (int c = 0; c < 3; ++c) rows[r][c] = view.at(c, 0) * a.x + view.at(c, 1) * a.y + view.at(c, 2) * a.z;
+                for (int c = 0; c < 3; ++c)
+                {
+                    rows[r][c] = view.at(c, 0) * a.x + view.at(c, 1) * a.y + view.at(c, 2) * a.z;
+                }
                 rows[r][3] = 0.0f;
                 origin[r] = dot(a, eye);
             }
-            for (uint32_t i = 0; i < kCascades; ++i) {
+            for (uint32_t i = 0; i < kCascades; ++i)
+            {
                 const Cascade& c = cascades[i];
                 float* const row = rows[3 + i];
-                row[0] = c.x - origin[0]; row[1] = c.y - origin[1]; row[2] = c.z - origin[2]; row[3] = c.radius;
+                row[0] = c.x - origin[0];
+                row[1] = c.y - origin[1];
+                row[2] = c.z - origin[2];
+                row[3] = c.radius;
             }
             float* const last = rows[7];
-            last[0] = float(kCascades); last[1] = 0.5f / depthHalf; last[2] = float(tileSize); last[3] = distance;
+            last[0] = float(kCascades);
+            last[1] = 0.5f / depthHalf;
+            last[2] = float(tileSize);
+            last[3] = distance;
         }
 
     private:
 
-        static float dot(const Vec4& a, const Vec4& b) noexcept { return a.x * b.x + a.y * b.y + a.z * b.z; }
+        static float dot(const Vec4& a, const Vec4& b) noexcept
+        {
+            return a.x * b.x + a.y * b.y + a.z * b.z;
+        }
+
         static Vec4 unit(float x, float y, float z) noexcept
         {
             const float inv = 1.0f / std::sqrt(x * x + y * y + z * z);
             return Vec4(x * inv, y * inv, z * inv, 0.0f);
         }
+
         // poloha kamery; pohled bez meritka ma inverzi rotace rovnou transpozici
         static Vec4 eyeOf(const Mtx4& v) noexcept
         {

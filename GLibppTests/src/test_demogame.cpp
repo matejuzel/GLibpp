@@ -41,7 +41,8 @@ using GLibppTests::check;
 using Core::Color;
 using Render::Viewport;
 
-namespace {
+namespace
+{
 
     using Frame = Render::FrameInfo;
     using Cmd = Render::DrawCommand;
@@ -49,69 +50,122 @@ namespace {
 
     // ---- 1) typy pro koncept ----
 
-    struct GoodState {
+    struct GoodState
+    {
         float x = 0.0f;
-        friend GoodState Slerp(const GoodState& a, const GoodState&, float) { return a; }
+
+        friend GoodState Slerp(const GoodState& a, const GoodState&, float)
+        {
+            return a;
+        }
     };
 
     template <typename S>
-    struct GameOf {
+    struct GameOf
+    {
         using State = S;
-        size_t drawListCapacity() const { return 4; }
+
+        size_t drawListCapacity() const
+        {
+            return 4;
+        }
+
         void buildDrawList(Render::DrawList&, const S&, const Frame&) const {}
     };
 
-    struct NoSlerpState { float x = 0.0f; };
+    struct NoSlerpState
+    {
+        float x = 0.0f;
+    };
 
-    struct HeapState {
+    struct HeapState
+    {
         std::vector<int> items;
-        friend HeapState Slerp(const HeapState& a, const HeapState&, float) { return a; }
+
+        friend HeapState Slerp(const HeapState& a, const HeapState&, float)
+        {
+            return a;
+        }
     };
 
     // trivialne kopirovatelny, ale bez prirazeni - Renderer stav prirazuje
-    struct NoAssignState {
+    struct NoAssignState
+    {
         float x = 0.0f;
         NoAssignState() = default;
         NoAssignState(const NoAssignState&) = default;
         NoAssignState& operator=(const NoAssignState&) = delete;
-        friend NoAssignState Slerp(const NoAssignState& a, const NoAssignState&, float) { return a; }
+
+        friend NoAssignState Slerp(const NoAssignState& a, const NoAssignState&, float)
+        {
+            return a;
+        }
     };
 
-    struct NoDefaultState {
+    struct NoDefaultState
+    {
         float x;
         explicit NoDefaultState(float v) : x(v) {}
-        friend NoDefaultState Slerp(const NoDefaultState& a, const NoDefaultState&, float) { return a; }
+
+        friend NoDefaultState Slerp(const NoDefaultState& a, const NoDefaultState&, float)
+        {
+            return a;
+        }
     };
 
-    struct NoCapacityGame {
+    struct NoCapacityGame
+    {
         using State = GoodState;
         void buildDrawList(Render::DrawList&, const GoodState&, const Frame&) const {}
     };
 
     // kapacita, ktera neni const - Renderer drzi hru jako const
-    struct MutatingCapacityGame {
+    struct MutatingCapacityGame
+    {
         using State = GoodState;
-        size_t drawListCapacity() { return 4; }
+
+        size_t drawListCapacity()
+        {
+            return 4;
+        }
+
         void buildDrawList(Render::DrawList&, const GoodState&, const Frame&) const {}
     };
 
     // stavba, ktera si draw list bere hodnotou: plnila by kopii a seznam
     // Rendereru by zustal prazdny
-    struct ByValueGame {
+    struct ByValueGame
+    {
         using State = GoodState;
-        size_t drawListCapacity() const { return 4; }
+
+        size_t drawListCapacity() const
+        {
+            return 4;
+        }
+
         void buildDrawList(Render::DrawList, const GoodState&, const Frame&) const {}
     };
 
-    struct NoBuildGame {
+    struct NoBuildGame
+    {
         using State = GoodState;
-        size_t drawListCapacity() const { return 4; }
+
+        size_t drawListCapacity() const
+        {
+            return 4;
+        }
     };
 
     // stavba draw listu, ktera meni hru - Renderer drzi hru jako const
-    struct MutatingBuildGame {
+    struct MutatingBuildGame
+    {
         using State = GoodState;
-        size_t drawListCapacity() const { return 4; }
+
+        size_t drawListCapacity() const
+        {
+            return 4;
+        }
+
         void buildDrawList(Render::DrawList&, const GoodState&, const Frame&) {}
     };
 
@@ -172,17 +226,25 @@ namespace {
 
     // objekt rozlisitelny podle meshe; lokalni transformace je Identity, takze
     // command nese primo svetovou matici
-    MeshInstance inst(uint32_t i) { return MeshInstance{ .mesh = Assets::MeshHandle{ i, 0 } }; }
+    MeshInstance inst(uint32_t i)
+    {
+        return MeshInstance{ .mesh = Assets::MeshHandle{ i, 0 } };
+    }
 
     // Vyplni objekty hry, jako by je zalozil setup.
     void fillObjects(DemoGame& game)
     {
         DemoGame::Objects& r = game.objects;
         r = {};
-        r.gridWave = inst(1);   r.carBody = { inst(2), inst(11), inst(12), inst(13), inst(14) };
+        r.gridWave = inst(1);
+        r.carBody = { inst(2), inst(11), inst(12), inst(13), inst(14) };
         r.wheelLeft = { inst(3), inst(15) };
-        r.icosphere = inst(4);  r.icrBeam = inst(5);   r.texPanel = inst(6);
-        r.fbPanel = inst(7);    r.depthPanel = inst(8); r.fbPanelFrame = inst(9);
+        r.icosphere = inst(4);
+        r.icrBeam = inst(5);
+        r.texPanel = inst(6);
+        r.fbPanel = inst(7);
+        r.depthPanel = inst(8);
+        r.fbPanelFrame = inst(9);
         r.wheelRight = { inst(10), inst(16) };
         r.staticObjects = kStaticObjects;
 
@@ -204,21 +266,35 @@ namespace {
     bool sameMtx(const Mtx4& a, const Mtx4& b)
     {
         for (int i = 0; i < 16; ++i)
-            if (std::fabs(a.data[i] - b.data[i]) > 1e-5f) return false;
+        {
+            if (std::fabs(a.data[i] - b.data[i]) > 1e-5f)
+            {
+                return false;
+            }
+        }
         return true;
     }
 
     std::vector<const Cmd*> stepsOf(const List& list)
     {
         std::vector<const Cmd*> steps;
-        for (const Cmd* c = list.begin(); c != list.end(); ++c) steps.push_back(c);
+        for (const Cmd* c = list.begin(); c != list.end(); ++c)
+        {
+            steps.push_back(c);
+        }
         return steps;
     }
 
     size_t count(const List& list, Kind kind)
     {
         size_t n = 0;
-        for (const Cmd* c = list.begin(); c != list.end(); ++c) if (c->kind == kind) ++n;
+        for (const Cmd* c = list.begin(); c != list.end(); ++c)
+        {
+            if (c->kind == kind)
+            {
+                ++n;
+            }
+        }
         return n;
     }
 
@@ -226,7 +302,13 @@ namespace {
     size_t firstOf(const List& list, Kind kind)
     {
         size_t i = 0;
-        for (const Cmd* c = list.begin(); c != list.end(); ++c, ++i) if (c->kind == kind) return i;
+        for (const Cmd* c = list.begin(); c != list.end(); ++c, ++i)
+        {
+            if (c->kind == kind)
+            {
+                return i;
+            }
+        }
         return list.size();
     }
 
@@ -234,7 +316,12 @@ namespace {
     const Cmd* drawOf(const std::vector<const Cmd*>& steps, const MeshInstance& h)
     {
         for (const Cmd* s : steps)
-            if (s->kind == Kind::DrawMesh && s->drawMesh.mesh == h.mesh) return s;
+        {
+            if (s->kind == Kind::DrawMesh && s->drawMesh.mesh == h.mesh)
+            {
+                return s;
+            }
+        }
         return nullptr;
     }
 
@@ -243,9 +330,12 @@ namespace {
     {
         DemoGame game;
         game.clearGray = 0.25f;
-        game.fogDensity = 0.5f; game.fogGroundDensity = 0.75f; game.fogGroundFalloff = 2.0f;
+        game.fogDensity = 0.5f;
+        game.fogGroundDensity = 0.75f;
+        game.fogGroundFalloff = 2.0f;
         fillObjects(game);
-        const auto listOf = [&game](FogMode mode) {
+        const auto listOf = [&game](FogMode mode)
+        {
             Scene scene = makeScene();
             scene.fog = mode;
             auto list = listFor(game);
@@ -260,12 +350,19 @@ namespace {
             const bool before = i < firstOf(*list, Kind::DrawMesh) && i < firstOf(*list, Kind::DrawStatic);
             const auto fog = before ? list->begin()[i].fog : Cmd::FogPayload{ Color(1, 2, 3), -1.0f, 0.0f, 0.0f };
             const bool ground = mode == FogMode::Ground;
-            
+
             // panely v rozich uz jsou bez mlhy
             float atPanel = -1.0f, current = 0.0f;
-            for (const Cmd* c = list->begin(); c != list->end(); ++c) {
-                if (c->kind == Kind::SetFog) current = c->fog.density;
-                if (c->kind == Kind::DrawMesh && c->drawMesh.mesh == game.objects.fbPanel.mesh) atPanel = current;
+            for (const Cmd* c = list->begin(); c != list->end(); ++c)
+            {
+                if (c->kind == Kind::SetFog)
+                {
+                    current = c->fog.density;
+                }
+                if (c->kind == Kind::DrawMesh && c->drawMesh.mesh == game.objects.fbPanel.mesh)
+                {
+                    atPanel = current;
+                }
             }
             check(atPanel == 0.0f, "mlha dema: panely v rozich nezahali");
             check(fog.density == (ground ? 0.75f : 0.5f) && fog.falloff == (ground ? 2.0f : 0.0f) && fog.base == 0.0f
@@ -281,14 +378,19 @@ namespace {
         Input::InputState input;
         std::string seen;
         for (int press = 0; press < 3; ++press)
+        {
             for (const bool down : { true, true, false })
             {
                 input.keyboard.setKeyState(Input::KeyMap::KEY_F, down);
                 input.keyboard.update();
                 Host::LogicStep step(1.0f / 60.0f, input, streaming);
                 game.update(scene, step);
-                if (!down) seen += std::to_string(int(scene.fog));
+                if (!down)
+                {
+                    seen += std::to_string(int(scene.fog));
+                }
             }
+        }
         check(start == FogMode::None && seen == "120", "mlha dema: F prepina opar, mlhu pri zemi a bez mlhy, drzeni nepreskakuje (" + seen + ")");
     }
 
@@ -311,7 +413,9 @@ namespace {
             // prvni kresleni nebo clear: vsechno nastaveni snimku musi byt pred nim
             size_t firstUse = list->size();
             for (const Kind k : { Kind::Clear, Kind::DrawMesh, Kind::DrawStatic, Kind::DrawAxis })
+            {
                 firstUse = (std::min)(firstUse, firstOf(*list, k));
+            }
 
             const size_t fb = firstOf(*list, Kind::SetFramebuffer);
             const size_t depth = firstOf(*list, Kind::SetDepthbuffer);
@@ -320,7 +424,10 @@ namespace {
             const size_t p = firstOf(*list, Kind::SetProjection);
             const bool all = fb < firstUse && depth < firstUse && vp < firstUse && v < firstUse && p < firstUse;
             check(all, tag + "targety, viewport, view i projekce se nastavi pred prvnim kreslenim a clearem");
-            if (!all) continue;
+            if (!all)
+            {
+                continue;
+            }
 
             const Cmd* c = list->begin();
             check(c[fb].target.target == kFramebuffer && c[depth].target.target == kDepthbuffer,
@@ -378,7 +485,10 @@ namespace {
             Scene moving = scene;
             moving.car.speedUp(4.0f);
             moving.car.steerFrontWheels(0.2f);
-            for (int i = 0; i < 30; ++i) moving.car.run(1.0f / 60.0f);
+            for (int i = 0; i < 30; ++i)
+            {
+                moving.car.run(1.0f / 60.0f);
+            }
 
             auto movingList = listFor(game);
             game.buildDrawList(*movingList, moving, Frame{ kFramebuffer, kDepthbuffer, Viewport{ 0, 0, 800, 600 } });
@@ -405,11 +515,23 @@ namespace {
                 int draws = 0;
                 for (const Cmd* s : m)
                 {
-                    if (s->kind != Kind::DrawMesh) continue;
+                    if (s->kind != Kind::DrawMesh)
+                    {
+                        continue;
+                    }
                     const bool left = s->drawMesh.mesh == r.wheelLeft[part].mesh;
-                    if (!left && !(s->drawMesh.mesh == r.wheelRight[part].mesh)) continue;
+                    if (!left && !(s->drawMesh.mesh == r.wheelRight[part].mesh))
+                    {
+                        continue;
+                    }
                     ++draws;
-                    for (int k = left ? 0 : 1; k < 4; k += 2) if (sameMtx(s->drawMesh.model, wheels[k])) ++hits[k];
+                    for (int k = left ? 0 : 1; k < 4; k += 2)
+                    {
+                        if (sameMtx(s->drawMesh.model, wheels[k]))
+                        {
+                            ++hits[k];
+                        }
+                    }
                 }
                 eachOnce = eachOnce && draws == 4 && hits[0] == 1 && hits[1] == 1 && hits[2] == 1 && hits[3] == 1;
             }
@@ -419,8 +541,12 @@ namespace {
         // zachyceni: jednou barva a jednou hloubka, do spravnych textur, az po vsem kresleni
         size_t lastDraw = 0;
         for (size_t i = 0; i < steps.size(); ++i)
+        {
             if (steps[i]->kind == Kind::DrawMesh || steps[i]->kind == Kind::DrawAxis || steps[i]->kind == Kind::Clear)
+            {
                 lastDraw = i;
+            }
+        }
 
         const size_t color = firstOf(*list, Kind::CopyColor);
         const size_t gray = firstOf(*list, Kind::CopyDepthGray);
@@ -455,7 +581,10 @@ namespace {
             const int drawn = (drawOf(steps, r.fbPanel) != nullptr) + (drawOf(steps, r.depthPanel) != nullptr)
                 + (drawOf(steps, r.fbPanelFrame) != nullptr) + (count(*list, Kind::CopyColor) == 1) + (count(*list, Kind::CopyDepthGray) == 1);
             seen += std::to_string(drawn);
-            if (press == 0) shownSize = list->size();
+            if (press == 0)
+            {
+                shownSize = list->size();
+            }
             // tri panely, dve zachyceni a nastaveni pohledu
             complete = complete && list->size() == (drawn == 5 ? shownSize : shownSize - 6);
 
@@ -487,7 +616,10 @@ namespace {
             for (const bool moved : { false, true })
             {
                 Scene scene = makeScene();
-                if (moved) scene.camera.lookAtFrom(Vec4(300.0f, 40.0f, -500.0f, 1.0f), Vec4(280.0f, 10.0f, -450.0f, 1.0f));
+                if (moved)
+                {
+                    scene.camera.lookAtFrom(Vec4(300.0f, 40.0f, -500.0f, 1.0f), Vec4(280.0f, 10.0f, -450.0f, 1.0f));
+                }
                 auto list = listFor(game);
                 game.buildDrawList(*list, scene, Frame{ kFramebuffer, kDepthbuffer, viewport });
 
@@ -496,16 +628,37 @@ namespace {
                 Mtx4 view, projection, mirror, depth, frame;
                 for (const Cmd* c = list->begin(); c != list->end(); ++c)
                 {
-                    if (c->kind == Kind::SetView) view = c->matrix.matrix;
-                    if (c->kind == Kind::SetProjection) projection = c->matrix.matrix;
-                    if (c->kind == Kind::DrawStatic || c->kind == Kind::DrawAxis) last = last && !panels;
-                    if (c->kind != Kind::DrawMesh) continue;
+                    if (c->kind == Kind::SetView)
+                    {
+                        view = c->matrix.matrix;
+                    }
+                    if (c->kind == Kind::SetProjection)
+                    {
+                        projection = c->matrix.matrix;
+                    }
+                    if (c->kind == Kind::DrawStatic || c->kind == Kind::DrawAxis)
+                    {
+                        last = last && !panels;
+                    }
+                    if (c->kind != Kind::DrawMesh)
+                    {
+                        continue;
+                    }
                     const bool isPanel = c->drawMesh.mesh == r.fbPanel.mesh || c->drawMesh.mesh == r.depthPanel.mesh || c->drawMesh.mesh == r.fbPanelFrame.mesh;
                     last = last && (isPanel || !panels);
                     panels = panels || isPanel;
-                    if (c->drawMesh.mesh == r.fbPanel.mesh) mirror = view * c->drawMesh.model;
-                    if (c->drawMesh.mesh == r.depthPanel.mesh) depth = view * c->drawMesh.model;
-                    if (c->drawMesh.mesh == r.fbPanelFrame.mesh) frame = view * c->drawMesh.model;
+                    if (c->drawMesh.mesh == r.fbPanel.mesh)
+                    {
+                        mirror = view * c->drawMesh.model;
+                    }
+                    if (c->drawMesh.mesh == r.depthPanel.mesh)
+                    {
+                        depth = view * c->drawMesh.model;
+                    }
+                    if (c->drawMesh.mesh == r.fbPanelFrame.mesh)
+                    {
+                        frame = view * c->drawMesh.model;
+                    }
                 }
                 frameFits = frameFits && sameMtx(frame, mirror);
 
@@ -547,11 +700,13 @@ namespace {
         int beams = 0;
         bool matches = true;
         for (const Cmd* s : steps)
+        {
             if (s->kind == Kind::DrawMesh && s->drawMesh.mesh == game.objects.icrBeam.mesh)
             {
                 ++beams;
                 matches = matches && icr && sameMtx(s->drawMesh.model, *icr);
             }
+        }
         check(beams == 1 && matches, "paprsek ICR v demu: v zatacce se kresli jednou s matici stredu otaceni");
 
         Scene straight = turning;
@@ -567,7 +722,8 @@ namespace {
 
     // Svet, kterym jde krokovat s mysi. Kurzor je zamceny, jak ho po kliknuti
     // ohlasi okno.
-    struct LookRig {
+    struct LookRig
+    {
         DemoGame game;
         std::unique_ptr<Scene> scene = std::make_unique<Scene>();
         Input::InputState input;
@@ -581,6 +737,7 @@ namespace {
             scene->followPosition = scene->camera.position;
             run(10.0f);   // kamera dojede za auto
         }
+
         void step(int motionX = 0, int motionY = 0)
         {
             input.mouse.addMotion(motionX, motionY);
@@ -589,15 +746,32 @@ namespace {
             Host::LogicStep s(1.0f / 60.0f, input, streaming);
             game.update(*scene, s);
         }
-        void run(float seconds) { for (int i = 0; i < int(seconds * 60.0f + 0.5f); ++i) step(); }
+
+        void run(float seconds)
+        {
+            for (int i = 0; i < int(seconds * 60.0f + 0.5f); ++i)
+            {
+                step();
+            }
+        }
 
         // kamera proti autu (auto stoji v pocatku a miri na +z)
-        Vec4 offset() const { return scene->camera.position - scene->car.model.getPosition(); }
+        Vec4 offset() const
+        {
+            return scene->camera.position - scene->car.model.getPosition();
+        }
+
         // vodorovny uhel mezi kamerou a mistem za autem, 0..180 stupnu
-        float degreesFromBehind() const { return static_cast<float>(GLibpp::Math::rad2deg(std::fabs(std::atan2(offset().x, -offset().z)))); }
+        float degreesFromBehind() const
+        {
+            return static_cast<float>(GLibpp::Math::rad2deg(std::fabs(std::atan2(offset().x, -offset().z))));
+        }
     };
 
-    int countsFor(float degrees) { return int(std::lround(GLibpp::Math::deg2rad(degrees) / OrbitLook::kRadiansPerCount)); }
+    int countsFor(float degrees)
+    {
+        return int(std::lround(GLibpp::Math::deg2rad(degrees) / OrbitLook::kRadiansPerCount));
+    }
 
     void testMouseLook()
     {
@@ -619,7 +793,10 @@ namespace {
 
         // cela otacka po castech: kamera se vrati, odkud vysla
         LookRig around;
-        for (int i = 0; i < 8; ++i) around.step(countsFor(45.0f));
+        for (int i = 0; i < 8; ++i)
+        {
+            around.step(countsFor(45.0f));
+        }
         check(around.degreesFromBehind() < 1.0f, "kolem auta: jde se otocit kolem dokola");
 
         // nahoru a dolu: mys nahoru zveda pohled, kamera tedy klesne; vzdy nad zemi
@@ -641,7 +818,11 @@ namespace {
         const Vec4 high(0.0f, 12.0f, -1.0f, 1.0f), center(0.0f, 0.0f, 0.0f, 1.0f);
         steep.update(countsFor(90.0f), 0, 1.0f / 60.0f);
         check(std::fabs(steep.place(high, center).y - 12.0f) < 0.001f, "kolem auta: kamera nad mezi pri otoceni do stran neposkoci");
-        for (int i = 0; i < 20 * 60; ++i) { steep.update(0, 0, 1.0f / 60.0f); (void)steep.place(high, center); }
+        for (int i = 0; i < 20 * 60; ++i)
+        {
+            steep.update(0, 0, 1.0f / 60.0f);
+            (void)steep.place(high, center);
+        }
         check(!steep.isActive(), "kolem auta: i z kamery nad mezi navrat skonci");
 
         // navrat: 3 s klid drzi pohled, pak se pomalu a bez skoku vrati
@@ -651,20 +832,27 @@ namespace {
         check(std::fabs(back.degreesFromBehind() - 150.0f) < 0.5f, "kolem auta: necele 3 s bez mysi pohled drzi");
         float fastest = 0.0f, previous = back.degreesFromBehind();
         bool returning = true;
-        for (int i = 0; i < 8 * 60; ++i) {
+        for (int i = 0; i < 8 * 60; ++i)
+        {
             back.step();
             const float now = back.degreesFromBehind();
             returning = returning && now <= previous + 0.01f;
             fastest = (std::max)(fastest, previous - now);
             previous = now;
-            if (i == 60) check(now > 100.0f, "kolem auta: navrat se rozjizdi pomalu");
+            if (i == 60)
+            {
+                check(now > 100.0f, "kolem auta: navrat se rozjizdi pomalu");
+            }
         }
         check(returning && fastest < 2.0f, "kolem auta: navrat jde plynule jednim smerem (nejvic " + std::to_string(fastest) + " stupne za krok)");
         check(sameMtx(back.scene->camera.calculateViewMatrix(), still.scene->camera.calculateViewMatrix()), "kolem auta: nakonec je pohled presne ten puvodni");
 
         // kratsi cestou: 270 stupnu doprava je 90 doleva
         LookRig shorter;
-        for (int i = 0; i < 3; ++i) shorter.step(countsFor(90.0f));
+        for (int i = 0; i < 3; ++i)
+        {
+            shorter.step(countsFor(90.0f));
+        }
         shorter.run(4.5f);
         check(shorter.offset().x < 0.0f && shorter.degreesFromBehind() < 89.0f, "kolem auta: navrat jde kratsi cestou");
 
@@ -687,7 +875,8 @@ namespace {
     void testCameraDistance()
     {
         LookRig rig(false);
-        const auto turn = [&rig](int notches) {
+        const auto turn = [&rig](int notches)
+        {
             rig.input.mouse.addWheel(120 * notches);
             rig.run(5.0f);   // kamera dojede
             return -rig.offset().z;
@@ -756,7 +945,8 @@ namespace {
     }
 }
 
-namespace GLibppTests {
+namespace GLibppTests
+{
 
     void runDemoGameTests()
     {

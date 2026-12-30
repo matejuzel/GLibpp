@@ -4,7 +4,8 @@
 #include "ShaderTexturedLit.h"
 #include <cstdint>
 
-namespace GLibpp::Render {
+namespace GLibpp::Render
+{
 
     // TexturedLit nasobeny barvou vrcholu (backlog Funkce-33): RGB textury
     // krat RGB vrcholu (predpocitane stinovani, tonovani), alfa = alfa textury
@@ -16,11 +17,17 @@ namespace GLibpp::Render {
     // Zamerne bez poli a smycek: na CUDA zije TriCtx v registrech vlakna a
     // pole indexovana ve smycce by skoncila v pomale lokalni pameti (zmereno:
     // trojnasobne pomalejsi snimek).
-    struct ShaderTexturedLitColored {
+    struct ShaderTexturedLitColored
+    {
 
-        struct Plane { float at0, dx, dy; };   // barva / w ve vrcholu 0 a zmena na pixel
+        // barva / w ve vrcholu 0 a zmena na pixel
+        struct Plane
+        {
+            float at0, dx, dy;
+        };
 
-        struct TriCtx {
+        struct TriCtx
+        {
             ShaderTexturedLit::TriCtx lit;
             bool colored;
             float originX, originY;   // vrchol 0 na obrazovce
@@ -40,12 +47,18 @@ namespace GLibpp::Render {
             TriCtx ctx{};
             ctx.lit = ShaderTexturedLit::setup(tri, uni);
             ctx.colored = false;
-            if (tri.colors == nullptr) return ctx;
+            if (tri.colors == nullptr)
+            {
+                return ctx;
+            }
 
             const float ex1 = tri.x1 - tri.x0, ey1 = tri.y1 - tri.y0;
             const float ex2 = tri.x2 - tri.x0, ey2 = tri.y2 - tri.y0;
             const float area2 = ex1 * ey2 - ex2 * ey1;
-            if (area2 > -1e-6f && area2 < 1e-6f) return ctx;   // rasterizer ho stejne zahodi
+            if (area2 > -1e-6f && area2 < 1e-6f)
+            {
+                return ctx;   // rasterizer ho stejne zahodi
+            }
             const float inv = 1.0f / area2;
 
             const float* c = tri.colors;   // RGBA vrcholu 0, 1, 2
@@ -63,15 +76,24 @@ namespace GLibpp::Render {
         static GLIB_HD uint32_t scale(uint32_t channel, const Plane& p, float dx, float dy, float w) noexcept
         {
             float k = (p.at0 + p.dx * dx + p.dy * dy) * w;
-            if (!(k > 0.0f)) k = 0.0f;
-            if (k > 1.0f) k = 1.0f;
+            if (!(k > 0.0f))
+            {
+                k = 0.0f;
+            }
+            if (k > 1.0f)
+            {
+                k = 1.0f;
+            }
             return uint32_t(float(channel) * k + 0.5f);
         }
 
         static GLIB_HD uint32_t shade(const TriCtx& ctx, const PixelInput& px, const ShaderUniforms& uni) noexcept
         {
             const uint32_t lit = ShaderTexturedLit::shadeKeepAlpha(ctx.lit, px, uni);
-            if (!ctx.colored || px.invW <= 0.0f) return lit;
+            if (!ctx.colored || px.invW <= 0.0f)
+            {
+                return lit;
+            }
 
             const float dx = float(px.x) + 0.5f - ctx.originX;
             const float dy = float(px.y) + 0.5f - ctx.originY;

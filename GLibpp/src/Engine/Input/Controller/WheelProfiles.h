@@ -5,7 +5,8 @@
 #include <array>
 #include <cstdint>
 
-namespace GLibpp::Input {
+namespace GLibpp::Input
+{
 
     // Profily volantu: JEDINE misto v enginu, ktere zna konkretni zarizeni.
     // Rika, ktera osa ovladace je volant a ktery pedal, kterym koncem osy je
@@ -21,12 +22,14 @@ namespace GLibpp::Input {
     // Rozbor: docs/analyzy/2026-12-10-volant-api.md.
 
     // Osa pedalu: ktera osa ovladace a kterym koncem hlasi pusteny pedal.
-    struct PedalAxis {
+    struct PedalAxis
+    {
         ControllerAxis axis;
         bool restAtMax;   // pusteny pedal = +1 (true) nebo -1 (false)
     };
 
-    struct WheelProfile {
+    struct WheelProfile
+    {
         const char* name;
         DeviceId id;
 
@@ -76,7 +79,12 @@ namespace GLibpp::Input {
     inline const WheelProfile* findWheelProfile(DeviceId id) noexcept
     {
         for (const WheelProfile& p : kWheelProfiles)
-            if (p.id == id) return &p;
+        {
+            if (p.id == id)
+            {
+                return &p;
+            }
+        }
         return nullptr;
     }
 

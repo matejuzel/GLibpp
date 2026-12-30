@@ -23,12 +23,16 @@ using GLibpp::Render::RasterizerDIB;
 using GLibpp::Render::RenderTargetDIB;
 using GLibpp::Render::RenderTargetDescriptor;
 
-namespace {
+namespace
+{
 
     constexpr int W = 40;
     constexpr int H = 40;
 
-    struct Tri { float x0, y0, z0, x1, y1, z1, x2, y2, z2; };
+    struct Tri
+    {
+        float x0, y0, z0, x1, y1, z1, x2, y2, z2;
+    };
 
     void clearColor(RenderTargetDIB& t, uint32_t c)
     {
@@ -44,7 +48,10 @@ namespace {
             0xFFFFFFFF, false);
 
         std::vector<uint8_t> m(size_t(W) * H, 0);
-        for (size_t i = 0; i < m.size(); ++i) m[i] = t.framebuffer[i] ? 1 : 0;
+        for (size_t i = 0; i < m.size(); ++i)
+        {
+            m[i] = t.framebuffer[i] ? 1 : 0;
+        }
         return m;
     }
 
@@ -68,6 +75,7 @@ namespace {
         int both = 0, missing = 0, outside = 0, covered = 0;
 
         for (int y = 0; y < H; ++y)
+        {
             for (int x = 0; x < W; ++x)
             {
                 const size_t i = size_t(y) * W + x;
@@ -75,11 +83,24 @@ namespace {
                 const bool inB = mb[i] != 0;
                 const bool expected = (x >= pxLo && x <= pxHi && y >= pyLo && y <= pyHi);
 
-                if (inA && inB) ++both;                  // dvojite pokryti
-                if (expected && !inA && !inB) ++missing; // mezera
-                if (!expected && (inA || inB)) ++outside;
-                if (inA || inB) ++covered;
+                if (inA && inB)
+                {
+                    ++both;                  // dvojite pokryti
+                }
+                if (expected && !inA && !inB)
+                {
+                    ++missing; // mezera
+                }
+                if (!expected && (inA || inB))
+                {
+                    ++outside;
+                }
+                if (inA || inB)
+                {
+                    ++covered;
+                }
             }
+        }
 
         const int expectedCount = (pxHi - pxLo + 1) * (pyHi - pyLo + 1);
 
@@ -111,11 +132,24 @@ namespace {
             };
 
             const std::vector<uint8_t> m = coverage(t, tr);
-            for (size_t i = 0; i < hits.size(); ++i) hits[i] += m[i];
+            for (size_t i = 0; i < hits.size(); ++i)
+            {
+                hits[i] += m[i];
+            }
         }
 
         int doubled = 0, total = 0;
-        for (int h : hits) { if (h > 1) ++doubled; if (h > 0) ++total; }
+        for (int h : hits)
+        {
+            if (h > 1)
+            {
+                ++doubled;
+            }
+            if (h > 0)
+            {
+                ++total;
+            }
+        }
 
         GLibppTests::check(doubled == 0,
             "vejir " + std::to_string(segments) + " segmentu: zadny pixel dvakrat (nalezeno "
@@ -141,7 +175,8 @@ namespace {
     // (leva hrana patri dovnitr), posunuta o jediny krok uz ne.
     void testSubpixelStep(RenderTargetDIB& t)
     {
-        auto coversPixel5 = [&](float left) {
+        auto coversPixel5 = [&](float left)
+        {
             return coverage(t, { left, 5.0f, 0.0f, 30.0f, 5.0f, 0.0f, left, 30.0f, 0.0f })[size_t(10) * W + 5] != 0;
         };
         GLibppTests::check(coversPixel5(5.5f), "leva hrana na stredu pixelu ho pokryva");
@@ -153,24 +188,38 @@ namespace {
     void testWindingAndDepthPlane(RenderTargetDIB& t, RenderTargetDIB& depth)
     {
         auto planeZ = [](float x, float y) { return x / 128.0f + y / 64.0f - 0.5f; };
-        struct P { float x, y; };
+        struct P
+        {
+            float x, y;
+        };
         const P a{ 4.0f, 4.0f }, b{ 36.0f, 4.0f }, c{ 4.0f, 36.0f };
 
-        auto draw = [&](P p, P q, P r) {
+        auto draw = [&](P p, P q, P r)
+        {
             clearColor(t, 0u);
             std::fill(depth.depthbuffer.begin(), depth.depthbuffer.end(), 1.0f);
             RasterizerDIB::drawTriangle(t, &depth, p.x, p.y, planeZ(p.x, p.y),
                 q.x, q.y, planeZ(q.x, q.y), r.x, r.y, planeZ(r.x, r.y), 0xFFFFFFFF, false);
         };
-        auto depthMatches = [&]() {
+        auto depthMatches = [&]()
+        {
             int covered = 0;
             for (int y = 0; y < H; ++y)
-                for (int x = 0; x < W; ++x) {
+            {
+                for (int x = 0; x < W; ++x)
+                {
                     const size_t i = size_t(y) * W + x;
-                    if (t.framebuffer[i] == 0) continue;
+                    if (t.framebuffer[i] == 0)
+                    {
+                        continue;
+                    }
                     ++covered;
-                    if (!GLibppTests::nearlyEqual(depth.depthbuffer[i], planeZ(x + 0.5f, y + 0.5f), 1e-4f)) return false;
+                    if (!GLibppTests::nearlyEqual(depth.depthbuffer[i], planeZ(x + 0.5f, y + 0.5f), 1e-4f))
+                    {
+                        return false;
+                    }
                 }
+            }
             return covered > 300;
         };
 
@@ -187,10 +236,17 @@ namespace {
     // sousedniho radku.
     void testTargetEdges(RenderTargetDIB& t)
     {
-        auto columnsUsed = [&](const Tri& tr, int from, int to) {
+        auto columnsUsed = [&](const Tri& tr, int from, int to)
+        {
             const std::vector<uint8_t> m = coverage(t, tr);
             int n = 0;
-            for (int y = 0; y < H; ++y) for (int x = from; x < to; ++x) n += m[size_t(y) * W + x];
+            for (int y = 0; y < H; ++y)
+            {
+                for (int x = from; x < to; ++x)
+                {
+                    n += m[size_t(y) * W + x];
+                }
+            }
             return n;
         };
         const Tri right{ 30.0f, 5.0f, 0.0f, 60.0f, 5.0f, 0.0f, 30.0f, 35.0f, 0.0f };
@@ -242,7 +298,8 @@ namespace {
 
 }
 
-namespace GLibppTests {
+namespace GLibppTests
+{
 
     void runRasterizerTests()
     {

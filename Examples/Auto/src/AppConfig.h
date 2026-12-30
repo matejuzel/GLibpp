@@ -33,7 +33,8 @@
 #include <stdexcept>
 #include <vector>
 
-struct AppConfig {
+struct AppConfig
+{
 
     // ---- [render] ----
     // auto | dib | cuda | opengl | d3d12 - ktery prelozeny backend pobezi (Host::runWithBackend);
@@ -129,18 +130,27 @@ struct AppConfig {
         AppConfig cfg;
 
         std::string path = fileName;
-        if (!std::ifstream(GLibpp::Core::pathFromUtf8(path)).good()) {
+        if (!std::ifstream(GLibpp::Core::pathFromUtf8(path)).good())
+        {
             const std::string up = std::string("../") + fileName;
-            if (std::ifstream(GLibpp::Core::pathFromUtf8(up)).good()) path = up;
+            if (std::ifstream(GLibpp::Core::pathFromUtf8(up)).good())
+            {
+                path = up;
+            }
         }
 
         std::ifstream in(GLibpp::Core::pathFromUtf8(path));
-        if (!in.good()) {
+        if (!in.good())
+        {
             // první spuštění (nebo uživatel config smazal) - vytvoř defaultní
             if (cfg.save(fileName))
+            {
                 std::cout << "config: vytvoren " << fileName << " s defaulty" << std::endl;
+            }
             else
+            {
                 std::cout << "config: " << fileName << " nelze vytvorit, jedu na defaultech" << std::endl;
+            }
             return cfg;
         }
 
@@ -161,19 +171,32 @@ struct AppConfig {
         {
             std::string name = args[i];
             std::string value;
-            if (const size_t eq = name.find('='); eq != std::string::npos && name.rfind("--", 0) == 0) {
+            if (const size_t eq = name.find('='); eq != std::string::npos && name.rfind("--", 0) == 0)
+            {
                 value = name.substr(eq + 1);
                 name = name.substr(0, eq);
             }
-            else if (name == "--backend" || name == "--present") {
-                if (i + 1 >= args.size()) throw std::runtime_error(name + " bez hodnoty (" + std::string(GLibpp::Host::kHostOptionsHelp) + ")");
+            else if (name == "--backend" || name == "--present")
+            {
+                if (i + 1 >= args.size())
+                {
+                    throw std::runtime_error(name + " bez hodnoty (" + std::string(GLibpp::Host::kHostOptionsHelp) + ")");
+                }
                 value = args[++i];
             }
             if (!GLibpp::Host::applyHostOption(name, value, backend, present))
+            {
                 throw std::runtime_error("neznamy argument prikazove radky: '" + args[i] + "' (zna jen "
                                          + std::string(GLibpp::Host::kHostOptionsHelp) + ")");
-            if (name == "--backend") backendInvalid.clear();
-            else presentInvalid.clear();
+            }
+            if (name == "--backend")
+            {
+                backendInvalid.clear();
+            }
+            else
+            {
+                presentInvalid.clear();
+            }
         }
     }
 
@@ -182,9 +205,13 @@ struct AppConfig {
     void requireValidChoices() const
     {
         if (!backendInvalid.empty())
+        {
             throw std::runtime_error("glibpp.ini: [render] backend = '" + backendInvalid + "' neni auto, dib, cuda, opengl ani d3d12");
+        }
         if (!presentInvalid.empty())
+        {
             throw std::runtime_error("glibpp.ini: [render] present = '" + presentInvalid + "' neni auto, gdi, d3d11 ani d3d12");
+        }
     }
 
     // Zapíše aktuální hodnoty i s komentáři (path v UTF-8). Vrací false při chybě I/O
@@ -192,7 +219,10 @@ struct AppConfig {
     bool save(const std::string& path) const
     {
         std::ofstream out(GLibpp::Core::pathFromUtf8(path), std::ios::trunc);
-        if (!out.good()) return false;
+        if (!out.good())
+        {
+            return false;
+        }
 
         out << "# GLibpp - konfigurace spusteni. Soubor NENI v gitu.\n"
             << "# Smazani = obnoveni defaultu (pri dalsim spusteni se vytvori znovu).\n"
@@ -310,26 +340,43 @@ struct AppConfig {
 
             // komentář od # nebo ; do konce řádku
             const size_t hash = line.find_first_of("#;");
-            if (hash != std::string::npos) line.erase(hash);
+            if (hash != std::string::npos)
+            {
+                line.erase(hash);
+            }
 
             std::string_view sv = trim(line);
-            if (sv.empty()) continue;
+            if (sv.empty())
+            {
+                continue;
+            }
 
-            if (sv.front() == '[') {
+            if (sv.front() == '[')
+            {
                 const size_t end = sv.find(']');
-                if (end == std::string_view::npos) { warn(origin, lineNo, "sekce bez ]"); continue; }
+                if (end == std::string_view::npos)
+                {
+                    warn(origin, lineNo, "sekce bez ]");
+                    continue;
+                }
                 section = std::string(trim(sv.substr(1, end - 1)));
                 continue;
             }
 
             const size_t eq = sv.find('=');
-            if (eq == std::string_view::npos) { warn(origin, lineNo, "radek bez ="); continue; }
+            if (eq == std::string_view::npos)
+            {
+                warn(origin, lineNo, "radek bez =");
+                continue;
+            }
 
             const std::string_view key = trim(sv.substr(0, eq));
             const std::string_view val = trim(sv.substr(eq + 1));
 
             if (!apply(section, key, val))
+            {
                 warn(origin, lineNo, "neznamy klic [" + section + "] " + std::string(key));
+            }
         }
 
         validate();
@@ -340,70 +387,188 @@ private:
     // true = klíč rozpoznán (i když hodnota byla vadná - to hlásí parseXxx samo)
     bool apply(const std::string& section, std::string_view key, std::string_view val)
     {
-        if (section == "render") {
-            if (key == "backend") {
-                if (auto b = GLibpp::Host::parseBackendRequest(val)) { backend = *b; backendInvalid.clear(); return true; }
+        if (section == "render")
+        {
+            if (key == "backend")
+            {
+                if (auto b = GLibpp::Host::parseBackendRequest(val))
+                {
+                    backend = *b;
+                    backendInvalid.clear();
+                    return true;
+                }
                 backendInvalid = std::string(val);
                 return true;
             }
-            if (key == "present") {
-                if (auto p = GLibpp::Host::parsePresenterRequest(val)) { present = *p; presentInvalid.clear(); return true; }
+            if (key == "present")
+            {
+                if (auto p = GLibpp::Host::parsePresenterRequest(val))
+                {
+                    present = *p;
+                    presentInvalid.clear();
+                    return true;
+                }
                 presentInvalid = std::string(val);
                 return true;
             }
-            if (key == "msaa") return readUint(val, msaa, "msaa");
+            if (key == "msaa")
+            {
+                return readUint(val, msaa, "msaa");
+            }
             return false;
         }
-        if (section == "window") {
-            if (key == "width")      return readUint(val, width, "width");
-            if (key == "height")     return readUint(val, height, "height");
-            if (key == "monitor")    { monitor = std::string(val); return true; }
-            if (key == "fullscreen") return readBool(val, fullscreen, "fullscreen");
-            if (key == "maximized")  return readBool(val, maximized, "maximized");
-            if (key == "hideCursor") return readBool(val, hideCursor, "hideCursor");
+        if (section == "window")
+        {
+            if (key == "width")
+            {
+                return readUint(val, width, "width");
+            }
+            if (key == "height")
+            {
+                return readUint(val, height, "height");
+            }
+            if (key == "monitor")
+            {
+                monitor = std::string(val);
+                return true;
+            }
+            if (key == "fullscreen")
+            {
+                return readBool(val, fullscreen, "fullscreen");
+            }
+            if (key == "maximized")
+            {
+                return readBool(val, maximized, "maximized");
+            }
+            if (key == "hideCursor")
+            {
+                return readBool(val, hideCursor, "hideCursor");
+            }
             return false;
         }
-        if (section == "timing") {
-            if (key == "logicHz") return readFloat(val, logicHz, "logicHz");
-            if (key == "vsync")   return readBool(val, vsync, "vsync");
-            if (key == "fpsLimit") return readFloat(val, fpsLimit, "fpsLimit");
+        if (section == "timing")
+        {
+            if (key == "logicHz")
+            {
+                return readFloat(val, logicHz, "logicHz");
+            }
+            if (key == "vsync")
+            {
+                return readBool(val, vsync, "vsync");
+            }
+            if (key == "fpsLimit")
+            {
+                return readFloat(val, fpsLimit, "fpsLimit");
+            }
             return false;
         }
-        if (section == "world") {
-            if (key == "scale")            return readUint(val, worldScale, "scale");
-            if (key == "terrainSeed")      return readUint(val, terrainSeed, "terrainSeed");
-            if (key == "terrainAmplitude") return readFloat(val, terrainAmplitude, "terrainAmplitude");
-            if (key == "terrainUvRepeat")  return readFloat(val, terrainUvRepeat, "terrainUvRepeat");
+        if (section == "world")
+        {
+            if (key == "scale")
+            {
+                return readUint(val, worldScale, "scale");
+            }
+            if (key == "terrainSeed")
+            {
+                return readUint(val, terrainSeed, "terrainSeed");
+            }
+            if (key == "terrainAmplitude")
+            {
+                return readFloat(val, terrainAmplitude, "terrainAmplitude");
+            }
+            if (key == "terrainUvRepeat")
+            {
+                return readFloat(val, terrainUvRepeat, "terrainUvRepeat");
+            }
             return false;
         }
-        if (section == "camera") {
-            if (key == "fovDeg") return readFloat(val, fovDeg, "fovDeg");
-            if (key == "nearZ")  return readFloat(val, nearZ, "nearZ");
-            if (key == "farZ")   return readFloat(val, farZ, "farZ");
+        if (section == "camera")
+        {
+            if (key == "fovDeg")
+            {
+                return readFloat(val, fovDeg, "fovDeg");
+            }
+            if (key == "nearZ")
+            {
+                return readFloat(val, nearZ, "nearZ");
+            }
+            if (key == "farZ")
+            {
+                return readFloat(val, farZ, "farZ");
+            }
             return false;
         }
-        if (section == "scene") {
-            if (key == "clearGray") return readFloat(val, clearGray, "clearGray");
-            if (key == "fogDensity") return readFloat(val, fogDensity, "fogDensity");
-            if (key == "fogGroundDensity") return readFloat(val, fogGroundDensity, "fogGroundDensity");
-            if (key == "fogGroundFalloff") return readFloat(val, fogGroundFalloff, "fogGroundFalloff");
-            if (key == "fog") return readFog(val);
+        if (section == "scene")
+        {
+            if (key == "clearGray")
+            {
+                return readFloat(val, clearGray, "clearGray");
+            }
+            if (key == "fogDensity")
+            {
+                return readFloat(val, fogDensity, "fogDensity");
+            }
+            if (key == "fogGroundDensity")
+            {
+                return readFloat(val, fogGroundDensity, "fogGroundDensity");
+            }
+            if (key == "fogGroundFalloff")
+            {
+                return readFloat(val, fogGroundFalloff, "fogGroundFalloff");
+            }
+            if (key == "fog")
+            {
+                return readFog(val);
+            }
             return false;
         }
-        if (section == "diag") {
-            if (key == "panelShader")        return readShader(val, panelShader, "panelShader");
-            if (key == "capturePanelShader") return readShader(val, capturePanelShader, "capturePanelShader");
-            if (key == "cudaDiagnostics")    return readBool(val, cudaDiagnostics, "cudaDiagnostics");
-            if (key == "interpClampLog")     return readBool(val, interpClampLog, "interpClampLog");
-            if (key == "triangleStats")      return readBool(val, triangleStats, "triangleStats");
-            if (key == "telemetry")          return readBool(val, telemetry, "telemetry");
-            if (key == "telemetrySpikeMs")   return readFloat(val, telemetrySpikeMs, "telemetrySpikeMs");
-            if (key == "telemetryCsv")       { telemetryCsv = val; return true; }
+        if (section == "diag")
+        {
+            if (key == "panelShader")
+            {
+                return readShader(val, panelShader, "panelShader");
+            }
+            if (key == "capturePanelShader")
+            {
+                return readShader(val, capturePanelShader, "capturePanelShader");
+            }
+            if (key == "cudaDiagnostics")
+            {
+                return readBool(val, cudaDiagnostics, "cudaDiagnostics");
+            }
+            if (key == "interpClampLog")
+            {
+                return readBool(val, interpClampLog, "interpClampLog");
+            }
+            if (key == "triangleStats")
+            {
+                return readBool(val, triangleStats, "triangleStats");
+            }
+            if (key == "telemetry")
+            {
+                return readBool(val, telemetry, "telemetry");
+            }
+            if (key == "telemetrySpikeMs")
+            {
+                return readFloat(val, telemetrySpikeMs, "telemetrySpikeMs");
+            }
+            if (key == "telemetryCsv")
+            {
+                telemetryCsv = val;
+                return true;
+            }
             return false;
         }
-        if (section == "wheel") {
-            if (key == "enabled") return readBool(val, wheelEnabled, "[wheel] enabled");
-            if (key == "log")     return readBool(val, wheelLog, "[wheel] log");
+        if (section == "wheel")
+        {
+            if (key == "enabled")
+            {
+                return readBool(val, wheelEnabled, "[wheel] enabled");
+            }
+            if (key == "log")
+            {
+                return readBool(val, wheelLog, "[wheel] log");
+            }
             return false;
         }
         return false;
@@ -415,7 +580,8 @@ private:
     {
         uint32_t out = 0;
         const auto r = std::from_chars(v.data(), v.data() + v.size(), out);
-        if (r.ec != std::errc{} || r.ptr != v.data() + v.size()) {
+        if (r.ec != std::errc{} || r.ptr != v.data() + v.size())
+        {
             std::cout << "config: " << name << " = '" << v << "' neni cele cislo, nechavam default" << std::endl;
             return true;
         }
@@ -427,7 +593,8 @@ private:
     {
         float out = 0.0f;
         const auto r = std::from_chars(v.data(), v.data() + v.size(), out);
-        if (r.ec != std::errc{} || r.ptr != v.data() + v.size()) {
+        if (r.ec != std::errc{} || r.ptr != v.data() + v.size())
+        {
             std::cout << "config: " << name << " = '" << v << "' neni cislo, nechavam default" << std::endl;
             return true;
         }
@@ -437,15 +604,24 @@ private:
 
     static bool readBool(std::string_view v, bool& dst, const char* name)
     {
-        if (v == "true" || v == "1" || v == "yes" || v == "on") { dst = true; return true; }
-        if (v == "false" || v == "0" || v == "no" || v == "off") { dst = false; return true; }
+        if (v == "true" || v == "1" || v == "yes" || v == "on")
+        {
+            dst = true;
+            return true;
+        }
+        if (v == "false" || v == "0" || v == "no" || v == "off")
+        {
+            dst = false;
+            return true;
+        }
         std::cout << "config: " << name << " = '" << v << "' neni true/false, nechavam default" << std::endl;
         return true;
     }
 
     static const char* fogName(FogMode mode)
     {
-        switch (mode) {
+        switch (mode)
+        {
         case FogMode::Distance: return "distance";
         case FogMode::Ground:   return "ground";
         default:                return "none";
@@ -455,7 +631,13 @@ private:
     bool readFog(std::string_view v)
     {
         for (const FogMode mode : { FogMode::None, FogMode::Distance, FogMode::Ground })
-            if (v == fogName(mode)) { fog = mode; return true; }
+        {
+            if (v == fogName(mode))
+            {
+                fog = mode;
+                return true;
+            }
+        }
         std::cout << "config: fog = '" << v << "' neni none, distance ani ground, nechavam default" << std::endl;
         return true;
     }
@@ -463,21 +645,54 @@ private:
     static bool readShader(std::string_view v, GLibpp::Assets::FragmentShaderId& dst, const char* name)
     {
         using Id = GLibpp::Assets::FragmentShaderId;
-        if (v == "Solid")            { dst = Id::Solid; return true; }
-        if (v == "Lambert")          { dst = Id::Lambert; return true; }
-        if (v == "UvDebug")          { dst = Id::UvDebug; return true; }
-        if (v == "Textured")         { dst = Id::Textured; return true; }
-        if (v == "TexturedBilinear") { dst = Id::TexturedBilinear; return true; }
-        if (v == "TexturedAniso")    { dst = Id::TexturedAniso; return true; }
-        if (v == "TexturedLit")      { dst = Id::TexturedLit; return true; }
-        if (v == "SmoothLambert")    { dst = Id::SmoothLambert; return true; }
+        if (v == "Solid")
+        {
+            dst = Id::Solid;
+            return true;
+        }
+        if (v == "Lambert")
+        {
+            dst = Id::Lambert;
+            return true;
+        }
+        if (v == "UvDebug")
+        {
+            dst = Id::UvDebug;
+            return true;
+        }
+        if (v == "Textured")
+        {
+            dst = Id::Textured;
+            return true;
+        }
+        if (v == "TexturedBilinear")
+        {
+            dst = Id::TexturedBilinear;
+            return true;
+        }
+        if (v == "TexturedAniso")
+        {
+            dst = Id::TexturedAniso;
+            return true;
+        }
+        if (v == "TexturedLit")
+        {
+            dst = Id::TexturedLit;
+            return true;
+        }
+        if (v == "SmoothLambert")
+        {
+            dst = Id::SmoothLambert;
+            return true;
+        }
         std::cout << "config: " << name << " = '" << v << "' neni znamy shader, nechavam default" << std::endl;
         return true;
     }
 
     static const char* backendText(GLibpp::Host::BackendRequest b)
     {
-        switch (b) {
+        switch (b)
+        {
         case GLibpp::Host::BackendRequest::DIB:  return "dib";
         case GLibpp::Host::BackendRequest::CUDA: return "cuda";
         case GLibpp::Host::BackendRequest::OpenGL: return "opengl";
@@ -488,7 +703,8 @@ private:
 
     static const char* presentText(GLibpp::Host::PresenterRequest p)
     {
-        switch (p) {
+        switch (p)
+        {
         case GLibpp::Host::PresenterRequest::GDI:   return "gdi";
         case GLibpp::Host::PresenterRequest::D3D11: return "d3d11";
         case GLibpp::Host::PresenterRequest::D3D12: return "d3d12";
@@ -499,7 +715,8 @@ private:
     static const char* shaderName(GLibpp::Assets::FragmentShaderId id)
     {
         using Id = GLibpp::Assets::FragmentShaderId;
-        switch (id) {
+        switch (id)
+        {
         case Id::Solid:            return "Solid";
         case Id::Lambert:          return "Lambert";
         case Id::UvDebug:          return "UvDebug";
@@ -523,7 +740,10 @@ private:
         clampFloat(logicHz, 1.0f, 1000.0f, "logicHz");
         clampFloat(fpsLimit, 0.0f, 1000.0f, "fpsLimit");
         // 0 znamena vypnuto; mezi 0 a 1 by byl snimek delsi nez sekunda
-        if (fpsLimit > 0.0f && fpsLimit < 1.0f) fpsLimit = 1.0f;
+        if (fpsLimit > 0.0f && fpsLimit < 1.0f)
+        {
+            fpsLimit = 1.0f;
+        }
         clampFloat(fovDeg, 10.0f, 170.0f, "fovDeg");
         clampFloat(nearZ, 0.0001f, 1000.0f, "nearZ");
         clampFloat(clearGray, 0.0f, 1.0f, "clearGray");
@@ -535,14 +755,16 @@ private:
 
         // farZ == 0 je platná hodnota se zvláštním významem (dopočítat z world
         // scale), takže se clampuje jen nenulové zadání
-        if (farZ != 0.0f) {
+        if (farZ != 0.0f)
+        {
             clampFloat(farZ, nearZ * 2.0f, 1000000.0f, "farZ");
         }
     }
 
     static void clampUint(uint32_t& v, uint32_t lo, uint32_t hi, const char* name)
     {
-        if (v < lo || v > hi) {
+        if (v < lo || v > hi)
+        {
             std::cout << "config: " << name << " = " << v << " mimo rozsah "
                       << lo << ".." << hi << ", orezano" << std::endl;
             v = (v < lo) ? lo : hi;
@@ -551,20 +773,27 @@ private:
 
     static void clampFloat(float& v, float lo, float hi, const char* name)
     {
-        if (!(v >= lo) || !(v <= hi)) {   // pokryje i NaN
+        if (!(v >= lo) || !(v <= hi))   // pokryje i NaN
+        {
             std::cout << "config: " << name << " = " << v << " mimo rozsah "
                       << lo << ".." << hi << ", orezano" << std::endl;
             v = (!(v >= lo)) ? lo : hi;
         }
     }
 
-    static const char* boolText(bool v) { return v ? "true" : "false"; }
+    static const char* boolText(bool v)
+    {
+        return v ? "true" : "false";
+    }
 
     static std::string_view trim(std::string_view s)
     {
         const char* ws = " \t\r\n";
         const size_t b = s.find_first_not_of(ws);
-        if (b == std::string_view::npos) return {};
+        if (b == std::string_view::npos)
+        {
+            return {};
+        }
         const size_t e = s.find_last_not_of(ws);
         return s.substr(b, e - b + 1);
     }

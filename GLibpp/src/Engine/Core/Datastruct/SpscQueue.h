@@ -6,7 +6,8 @@
 #include <type_traits>
 #include <utility>
 
-namespace GLibpp::Core {
+namespace GLibpp::Core
+{
 
 // Omezena fronta bez zamku pro PRAVE DVE vlakna: jedno vklada (tryPush),
 // druhe vybira (tryPop). Prvky se presouvaji (T muze vlastnit pamet -
@@ -25,7 +26,8 @@ namespace GLibpp::Core {
 // konzument. Druhy producent nebo konzument je chyba (fronta to nepozna).
 // Mezi nimi jen dva atomicke indexy (release/acquire), zadny zamek.
 template <typename T>
-class SpscQueue {
+class SpscQueue
+{
 
     static_assert(std::is_default_constructible_v<T>, "misto fronty drzi zkonstruovany prvek");
     static_assert(std::is_nothrow_move_assignable_v<T>, "presun do mista nesmi vyhodit");
@@ -48,14 +50,20 @@ public:
     // (presune se jen pri uspechu).
     bool tryPush(T& item) noexcept
     {
-        if (full()) return false;
+        if (full())
+        {
+            return false;
+        }
         const size_t t = tail.load(std::memory_order_relaxed);
         slots[t] = std::move(item);
         tail.store((t + 1 == size) ? 0 : t + 1, std::memory_order_release);
         return true;
     }
 
-    bool tryPush(T&& item) noexcept { return tryPush(item); }
+    bool tryPush(T&& item) noexcept
+    {
+        return tryPush(item);
+    }
 
     // Neni misto? false = nasledujici tryPush projde (misto jen pribyva) -
     // producent tak prvek, ktery by se nevesel, nemusi vubec vyrabet.
@@ -71,7 +79,10 @@ public:
     bool tryPop(T& out) noexcept
     {
         const size_t h = head.load(std::memory_order_relaxed);
-        if (h == tail.load(std::memory_order_acquire)) return false;      // prazdno
+        if (h == tail.load(std::memory_order_acquire))
+        {
+            return false;      // prazdno
+        }
         out = std::move(slots[h]);   // misto zustane vyprazdnene presunem
         head.store((h + 1 == size) ? 0 : h + 1, std::memory_order_release);
         return true;
@@ -82,7 +93,10 @@ public:
         return head.load(std::memory_order_relaxed) == tail.load(std::memory_order_acquire);
     }
 
-    size_t capacity() const noexcept { return size - 1; }
+    size_t capacity() const noexcept
+    {
+        return size - 1;
+    }
 
 private:
     std::unique_ptr<T[]> slots;

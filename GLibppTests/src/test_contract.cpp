@@ -20,7 +20,8 @@
 
 using namespace GLibpp;
 
-namespace {
+namespace
+{
 
     using GLibppTests::check;
 
@@ -36,7 +37,12 @@ namespace {
         Core::LogRecord r;
         int count = 0;
         while (Core::Log::buffer().pop(r))
-            if (r.level == Core::LogLevel::Error && std::strstr(r.text, text)) ++count;
+        {
+            if (r.level == Core::LogLevel::Error && std::strstr(r.text, text))
+            {
+                ++count;
+            }
+        }
         return count;
     }
 
@@ -115,7 +121,8 @@ namespace {
             const Geometry::MeshData good{
                 { Vec4(0.f, 0.f, 0.f, 1.f), Vec4(1.f, 0.f, 0.f, 1.f), Vec4(0.f, 1.f, 0.f, 1.f) },
                 { 0, 1, 2 }, { 0.f, 0.f, 1.f, 0.f, 0.f, 1.f } };
-            auto refused = [&](auto&& damage) {
+            auto refused = [&](auto&& damage)
+            {
                 Geometry::MeshData bad = good;
                 damage(bad);
                 return res.meshRegister(std::move(bad)) == Assets::MESH_HANDLE_INVALID;
@@ -185,7 +192,8 @@ namespace {
     }
 }
 
-namespace GLibppTests {
+namespace GLibppTests
+{
 
     void runContractTests()
     {

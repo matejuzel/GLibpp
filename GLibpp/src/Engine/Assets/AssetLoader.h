@@ -16,7 +16,8 @@
 #include <utility>
 #include <vector>
 
-namespace GLibpp::Assets {
+namespace GLibpp::Assets
+{
 
     // Nacitani assetu ze souboru (backlog Registr-5): hra rekne cestu a
     // dostane handle. Jeden vstup pro modely i textury; vybira loader, hleda
@@ -36,7 +37,8 @@ namespace GLibpp::Assets {
     // Selhani prostredi (slozka nebo soubor chybi, spatny format) hlasi
     // std::runtime_error s celou cestou; nic se pri tom nezaregistruje a dalsi
     // pokus o tentyz soubor ho cte znovu.
-    class AssetLoader {
+    class AssetLoader
+    {
     public:
 
         // dekoder obrazku (cesta v UTF-8 -> data); dodava ho hostitel, aby
@@ -51,7 +53,10 @@ namespace GLibpp::Assets {
             , m_imageLoad(std::move(imageLoad))
             , m_searchDirectories(std::move(searchDirectories))
         {
-            if (!m_searchDirectories.empty()) m_root = m_searchDirectories.front();
+            if (!m_searchDirectories.empty())
+            {
+                m_root = m_searchDirectories.front();
+            }
         }
 
         AssetLoader(const AssetLoader&) = delete;
@@ -65,13 +70,21 @@ namespace GLibpp::Assets {
             const std::filesystem::path& workingDirectory, const std::filesystem::path& executableDirectory)
         {
             std::vector<std::filesystem::path> directories{ workingDirectory };
-            const auto add = [&directories](const std::filesystem::path& directory) {
-                for (const auto& known : directories) if (known == directory) return;
+            const auto add = [&directories](const std::filesystem::path& directory)
+            {
+                for (const auto& known : directories)
+                {
+                    if (known == directory)
+                    {
+                        return;
+                    }
+                }
                 directories.push_back(directory);
             };
             add(workingDirectory.parent_path());
             std::filesystem::path directory = executableDirectory;
-            for (int level = 0; level < 4 && !directory.empty(); ++level) {
+            for (int level = 0; level < 4 && !directory.empty(); ++level)
+            {
                 add(directory);
                 directory = directory.parent_path();   // koren disku vrati sam sebe
             }
@@ -90,17 +103,30 @@ namespace GLibpp::Assets {
             const std::filesystem::path markerPath = Core::pathFromUtf8(marker);
 
             std::vector<std::filesystem::path> candidates;
-            if (wanted.is_absolute() || m_searchDirectories.empty()) candidates.push_back(wanted);
-            else for (const auto& base : m_searchDirectories) candidates.push_back(base / wanted);
+            if (wanted.is_absolute() || m_searchDirectories.empty())
+            {
+                candidates.push_back(wanted);
+            }
+            else
+            {
+                for (const auto& base : m_searchDirectories)
+                {
+                    candidates.push_back(base / wanted);
+                }
+            }
 
             std::string searched;
-            for (const auto& candidate : candidates) {
+            for (const auto& candidate : candidates)
+            {
                 std::error_code ignored;   // nedostupna slozka = nenalezena
                 const bool found = marker.empty()
                     ? std::filesystem::is_directory(candidate, ignored)
                     : std::filesystem::is_regular_file(candidate / markerPath, ignored);
                 const std::string text = Core::pathToUtf8(candidate.lexically_normal());
-                if (found) return text;
+                if (found)
+                {
+                    return text;
+                }
                 searched += "\n  " + text;
             }
             throw std::runtime_error("nenalezena slozka s daty '" + std::string(directory) + "'"
@@ -163,9 +189,15 @@ namespace GLibpp::Assets {
         static HandleT cached(std::map<std::filesystem::path, HandleT>& cache, const std::filesystem::path& path,
                               IsValid&& isValid, Load&& load)
         {
-            if (const auto it = cache.find(path); it != cache.end()) return it->second;
+            if (const auto it = cache.find(path); it != cache.end())
+            {
+                return it->second;
+            }
             const HandleT handle = load(Core::pathToUtf8(path));
-            if (isValid(handle)) cache.insert_or_assign(path, handle);
+            if (isValid(handle))
+            {
+                cache.insert_or_assign(path, handle);
+            }
             return handle;
         }
 

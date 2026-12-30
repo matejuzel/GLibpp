@@ -26,7 +26,8 @@
 #include "TestRunner.h"
 #include "VertexEarthCurvature.h"
 
-namespace BackendScenes {
+namespace BackendScenes
+{
 
     using namespace GLibpp;
     using GLibppTests::check;
@@ -47,8 +48,13 @@ namespace BackendScenes {
         s.drawingState.setVertexParams(s.drawingState.vertexShader, params);
     }
     template <typename Backend>
-    struct SceneStage {
-        static RenderTargetDescriptor with(uint32_t samples, RenderTargetDescriptor d) { d.samples = samples; return d; }
+    struct SceneStage
+    {
+        static RenderTargetDescriptor with(uint32_t samples, RenderTargetDescriptor d)
+        {
+            d.samples = samples;
+            return d;
+        }
 
         uint32_t samples;   // vzorku na pixel, o ktere se zada
         Backend backend;
@@ -80,8 +86,16 @@ namespace BackendScenes {
         void texture(uint32_t width, uint32_t height, ColorFn&& pixel, bool dynamic = false)
         {
             Assets::TextureData data;
-            data.width = width; data.height = height; data.dynamic = dynamic;
-            for (uint32_t y = 0; y < height; ++y) for (uint32_t x = 0; x < width; ++x) data.pixels.push_back(pixel(x, y));
+            data.width = width;
+            data.height = height;
+            data.dynamic = dynamic;
+            for (uint32_t y = 0; y < height; ++y)
+            {
+                for (uint32_t x = 0; x < width; ++x)
+                {
+                    data.pixels.push_back(pixel(x, y));
+                }
+            }
             drawingState.texture = resources.textureRegister(std::move(data));
             backend.textureRegister(drawingState.texture, resources.textureGet(drawingState.texture));
         }
@@ -99,8 +113,12 @@ namespace BackendScenes {
         scene(s);
         GLibppTests::Image out;
         const PresentImage image = s.backend.finishFrame(s.color);
-        if (image.empty()) return out;
-        out.width = image.width; out.height = image.height;
+        if (image.empty())
+        {
+            return out;
+        }
+        out.width = image.width;
+        out.height = image.height;
         out.pixels.assign(image.pixels, image.pixels + size_t(image.width) * image.height);
         return out;
     }
@@ -108,7 +126,12 @@ namespace BackendScenes {
     inline bool similar(uint32_t a, uint32_t b, int levels)
     {
         for (int shift = 0; shift <= 24; shift += 8)   // i alfa
-            if (std::abs(int((a >> shift) & 0xFF) - int((b >> shift) & 0xFF)) > levels) return false;
+        {
+            if (std::abs(int((a >> shift) & 0xFF) - int((b >> shift) & 0xFF)) > levels)
+            {
+                return false;
+            }
+        }
         return true;
     }
 
@@ -116,10 +139,16 @@ namespace BackendScenes {
     inline bool nearby(const GLibppTests::Image& image, int x, int y, uint32_t p, int radius, int levels)
     {
         for (int dy = -radius; dy <= radius; ++dy)
-            for (int dx = -radius; dx <= radius; ++dx) {
+        {
+            for (int dx = -radius; dx <= radius; ++dx)
+            {
                 const int nx = x + dx, ny = y + dy;
-                if (nx >= 0 && ny >= 0 && nx < int(image.width) && ny < int(image.height) && similar(image.at(nx, ny), p, levels)) return true;
+                if (nx >= 0 && ny >= 0 && nx < int(image.width) && ny < int(image.height) && similar(image.at(nx, ny), p, levels))
+                {
+                    return true;
+                }
             }
+        }
         return false;
     }
 
@@ -130,17 +159,35 @@ namespace BackendScenes {
     void compareWithDib(const char* name, int maxEdge, SceneFn scene, int radius = 1, int levels = 1)
     {
         const GLibppTests::Image card = pictureOf<Hardware>(scene), dib = pictureOf<Render::GuardedBackendDIB>(scene);
-        if (!card.width || !card.sameSize(dib)) { check(false, std::string(Hardware::kBackendName) + ", " + name + ": obraz vznikl"); return; }
+        if (!card.width || !card.sameSize(dib))
+        {
+            check(false, std::string(Hardware::kBackendName) + ", " + name + ": obraz vznikl");
+            return;
+        }
         int edge = 0, wrong = 0;
         std::set<uint32_t> colors;
         for (int y = 0; y < int(dib.height); ++y)
-            for (int x = 0; x < int(dib.width); ++x) {
+        {
+            for (int x = 0; x < int(dib.width); ++x)
+            {
                 colors.insert(dib.at(x, y));
-                if (similar(card.at(x, y), dib.at(x, y), levels)) continue;
-                if (nearby(dib, x, y, card.at(x, y), radius, levels) && nearby(card, x, y, dib.at(x, y), radius, levels)) ++edge; else ++wrong;
+                if (similar(card.at(x, y), dib.at(x, y), levels))
+                {
+                    continue;
+                }
+                if (nearby(dib, x, y, card.at(x, y), radius, levels) && nearby(card, x, y, dib.at(x, y), radius, levels))
+                {
+                    ++edge;
+                }
+                else
+                {
+                    ++wrong;
+                }
             }
+        }
         const bool ok = wrong == 0 && edge <= maxEdge && colors.size() > 1;
-        if (!ok) {
+        if (!ok)
+        {
             GLibppTests::savePng(GLibppTests::failureDir() / (std::string(Hardware::kBackendName) + "-" + name + ".png"), card);
             GLibppTests::savePng(GLibppTests::failureDir() / (std::string(Hardware::kBackendName) + "-" + name + "-dib.png"), dib);
         }
@@ -184,7 +231,8 @@ namespace BackendScenes {
         const Core::Color orange(200, 120, 40, 90), blue(40, 90, 220);
         const Mtx4 model = Mtx4::Translation(-1.2f, 0.7f, -5.0f) * Mtx4::RotationY(0.6f) * Mtx4::RotationX(0.4f);
 
-        compareWithDib<Hardware>("zachyceni barvy", 20, [&](auto& s) {
+        compareWithDib<Hardware>("zachyceni barvy", 20, [&](auto& s)
+        {
             const auto capture = captureTexture(s);
             const auto cube = s.add(MeshFactory::CreateCube(2.0f));
             s.draw(cube, model, orange);
@@ -192,7 +240,8 @@ namespace BackendScenes {
             s.draw(cube, Mtx4::Translation(0.0f, 0.0f, -4.0f), blue);   // az po zachyceni
             showTexture(s);
         });
-        compareWithDib<Hardware>("zachyceni hloubky", 40, [&](auto& s) {
+        compareWithDib<Hardware>("zachyceni hloubky", 40, [&](auto& s)
+        {
             const auto capture = captureTexture(s);
             const auto cube = s.add(MeshFactory::CreateCube(2.0f));
             const auto floor = s.add(MeshFactory::CreateQuad(80.0f));
@@ -203,7 +252,8 @@ namespace BackendScenes {
             s.draw(cube, Mtx4::Translation(1.5f, 0.0f, -5.0f), blue);         // hloubka dal funguje
             showTexture(s);
         });
-        compareWithDib<Hardware>("kresleni do textury", 60, [&](auto& s) {
+        compareWithDib<Hardware>("kresleni do textury", 60, [&](auto& s)
+        {
             const auto cube = s.add(MeshFactory::CreateCube(2.0f));
             const auto quad = s.add(MeshFactory::CreateQuad(4.0f));
             s.texture(200, 150, noise, true);
@@ -221,17 +271,23 @@ namespace BackendScenes {
             s.draw(quad, Mtx4::Translation(-1.0f, 0.0f, -6.0f) * Mtx4::RotationY(0.5f), orange);
         }, 1, 4);
         // sikmo a zmensene, jen s urovni 0: backend smi filtrovat lip nez DIB
-        compareWithDib<Hardware>("sikma textura bez zmensenych urovni", 60, [&](auto& s) {
+        compareWithDib<Hardware>("sikma textura bez zmensenych urovni", 60, [&](auto& s)
+        {
             const auto quad = s.add(MeshFactory::CreateQuad(4.0f));
             s.texture(200, 150, [](uint32_t x, uint32_t y) { return 0xFF000000u | (x << 16) | (y << 8) | 0x40u; }, true);
             s.drawingState.fragmentShader = FragmentShaderId::TexturedAniso;
             s.draw(quad, Mtx4::Translation(0.0f, 0.0f, -9.0f) * Mtx4::RotationY(-1.1f), orange);
         }, 1, filterLevels);
-        compareWithDib<Hardware>("streamovana textura", 60, [&](auto& s) {
+        compareWithDib<Hardware>("streamovana textura", 60, [&](auto& s)
+        {
             const auto quad = s.add(MeshFactory::CreateQuad(4.0f));
             Assets::TextureData data;
-            data.width = 5; data.height = 3;
-            for (uint32_t i = 0; i < 15; ++i) data.pixels.push_back(noise(i, 4));
+            data.width = 5;
+            data.height = 3;
+            for (uint32_t i = 0; i < 15; ++i)
+            {
+                data.pixels.push_back(noise(i, 4));
+            }
             s.drawingState.texture = Assets::TextureHandle{ 6, 0 };
             s.backend.textureReserve(s.drawingState.texture);
             s.drawingState.fragmentShader = FragmentShaderId::Textured;
@@ -243,7 +299,8 @@ namespace BackendScenes {
             s.backend.textureEvict(s.drawingState.texture);
             s.draw(quad, Mtx4::Translation(1.8f, -2.5f, -12.0f), blue);            // bez obsahu barva instance
         });
-        compareWithDib<Hardware>("zmena meshe", 60, [&](auto& s) {
+        compareWithDib<Hardware>("zmena meshe", 60, [&](auto& s)
+        {
             Geometry::MeshData ball = MeshFactory::CreateIcosphere(1.0f, 1);
             Geometry::MeshModifier::SmoothNormals(ball, 180.0f);
             const auto h = s.add(ball);
@@ -252,16 +309,27 @@ namespace BackendScenes {
             const std::vector<float> uvs = bare.uvs;
             bare.uvs.clear();
             const auto noUv = s.add(bare);
-            s.drawingState.lightX = 0.6f; s.drawingState.lightY = 0.7f; s.drawingState.lightZ = 0.4f;
+            s.drawingState.lightX = 0.6f;
+            s.drawingState.lightY = 0.7f;
+            s.drawingState.lightZ = 0.4f;
             s.drawingState.fragmentShader = FragmentShaderId::SmoothLambert;
             s.draw(h, Mtx4::Translation(-2.0f, 1.0f, -7.0f), orange);
-            for (Vec4& p : ball.positions) p.x *= 1.8f;
-            for (float& n : ball.normals) n = -n;
+            for (Vec4& p : ball.positions)
+            {
+                p.x *= 1.8f;
+            }
+            for (float& n : ball.normals)
+            {
+                n = -n;
+            }
             ball.indices[4] = ball.indices[3];                       // indexy se neprenesou
             s.backend.meshUpdate(h, ball);
             s.draw(h, Mtx4::Translation(2.0f, 1.0f, -7.0f), orange);
             ball.positions.pop_back();
-            for (Vec4& p : ball.positions) p.y *= 5.0f;
+            for (Vec4& p : ball.positions)
+            {
+                p.y *= 5.0f;
+            }
             s.backend.meshUpdate(h, ball);                            // jiny pocet vrcholu: preskoci se
             s.backend.meshUpdate(Assets::MeshHandle{ 99, 0 }, ball);  // neznamy taky
             s.draw(h, Mtx4::Translation(2.0f, -1.5f, -8.0f), blue);
@@ -269,12 +337,21 @@ namespace BackendScenes {
             s.texture(5, 3, noise);
             s.drawingState.fragmentShader = FragmentShaderId::Textured;
             Geometry::MeshData moved = MeshFactory::CreateQuad(2.0f);
-            for (float& uv : moved.uvs) uv *= 2.0f;
+            for (float& uv : moved.uvs)
+            {
+                uv *= 2.0f;
+            }
             s.backend.meshUpdate(quad, moved);
             s.draw(quad, Mtx4::Translation(-2.5f, -1.5f, -8.0f), orange);
             moved.uvs.pop_back();
-            for (float& uv : moved.uvs) uv = 0.0f;
-            for (Vec4& p : moved.positions) p.y *= 0.4f;              // polohy se zmeni i tak, uz nakreslene ne
+            for (float& uv : moved.uvs)
+            {
+                uv = 0.0f;
+            }
+            for (Vec4& p : moved.positions)
+            {
+                p.y *= 0.4f;              // polohy se zmeni i tak, uz nakreslene ne
+            }
             s.backend.meshUpdate(quad, moved);                        // UV spatne delky zustanou puvodni
             s.draw(quad, Mtx4::Translation(-0.3f, -1.5f, -8.0f), orange);
             bare.uvs = uvs;
@@ -292,20 +369,27 @@ namespace BackendScenes {
         const auto terrain = s.add(MeshFactory::CreateGridHeightmap(65, 2.0f, 5.0f, 7u, 16.0f));   // 8192 trojuhelniku
         const auto cube = s.add(MeshFactory::CreateCube(2.0f));
         std::vector<uint64_t> counts;
-        const auto take = [&] {
+        const auto take = [&]
+        {
             const Render::FrameStats f = s.backend.frameStatsTake();
             counts.push_back(f.trianglesSubmitted);
             counts.push_back(f.trianglesDrawn);
         };
         const Mtx4 ground = Mtx4::Translation(-64.3f, -4.0f, 20.7f) * Mtx4::RotationX(-1.5707963f);
-        for (const bool wired : { false, true }) { s.draw(terrain, ground, Core::Color(1, 2, 3), wired); take(); }
+        for (const bool wired : { false, true })
+        {
+            s.draw(terrain, ground, Core::Color(1, 2, 3), wired);
+            take();
+        }
         useEarth(s, 0.01f);
         s.draw(terrain, ground, Core::Color(1, 2, 3));
         take();
         s.drawingState.vertexShader = &Assets::kVertexProgram<Assets::VertexTransform>;
         std::vector<Render::MeshDrawItem> items;
         for (int i = 0; i < 300; ++i)   // vlevo i vpravo venku, za kamerou, za far rovinou
+        {
             items.push_back({ Mtx4::Translation(-30.0f + 0.21f * float(i), 0.13f, 9.0f - 0.37f * float(i % 200)), Core::Color(1, 2, 3) });
+        }
         s.backend.drawMeshBatch(s.drawingState, cube, items.data(), 300);
         take();
         s.draw(cube, Mtx4::Translation(0.0f, 0.0f, -6.0f), Core::Color(1, 2, 3));
@@ -326,7 +410,10 @@ namespace BackendScenes {
     {
         const std::vector<uint64_t> card = triangleCounts<Hardware>(), dib = triangleCounts<Render::GuardedBackendDIB>();
         std::string text;
-        for (size_t i = 0; i < card.size() && i < dib.size(); ++i) text += " " + std::to_string(card[i]) + "/" + std::to_string(dib[i]);
+        for (size_t i = 0; i < card.size() && i < dib.size(); ++i)
+        {
+            text += " " + std::to_string(card[i]) + "/" + std::to_string(dib[i]);
+        }
         check(card == dib && dib[1] > 0 && dib[1] < dib[0] && dib[3] < dib[1], "statistika trojuhelniku: stejna cisla jako DIB (" + text + " )");
     }
 
@@ -338,35 +425,47 @@ namespace BackendScenes {
         const Mtx4 tilted = Mtx4::Translation(0.0f, 0.0f, -5.0f) * Mtx4::RotationY(0.8f) * Mtx4::RotationX(-0.4f);
 
         // rozmer jiny nez mocnina dvou a jiny v obou osach; UV az do 2.5 a zaporne (opakovani)
-        const auto repeated = [](float from, float to) {
+        const auto repeated = [](float from, float to)
+        {
             Geometry::MeshData quad = MeshFactory::CreateQuad(4.0f);
-            for (float& uv : quad.uvs) uv = from + uv * (to - from);
+            for (float& uv : quad.uvs)
+            {
+                uv = from + uv * (to - from);
+            }
             return quad;
         };
 
-        compareWithDib<Hardware>("textura bez filtru", 200, [&](auto& s) {
+        compareWithDib<Hardware>("textura bez filtru", 200, [&](auto& s)
+        {
             const auto quad = s.add(repeated(-1.2f, 1.3f));
             s.texture(5, 3, noise);
             s.drawingState.fragmentShader = FragmentShaderId::Textured;
             s.draw(quad, tilted, orange);
         });
-        compareWithDib<Hardware>("textura bilinearni", 60, [&](auto& s) {
+        compareWithDib<Hardware>("textura bilinearni", 60, [&](auto& s)
+        {
             const auto quad = s.add(repeated(-1.2f, 1.3f));
             s.texture(5, 3, noise, true);
             s.drawingState.fragmentShader = FragmentShaderId::TexturedBilinear;
             s.draw(quad, tilted, orange);
         }, 1, 4);
-        compareWithDib<Hardware>("textura bilinearni se zmensenymi urovnemi", 60, [&](auto& s) {
+        compareWithDib<Hardware>("textura bilinearni se zmensenymi urovnemi", 60, [&](auto& s)
+        {
             const auto quad = s.add(repeated(-1.2f, 1.3f));
             s.texture(5, 3, noise);
             s.drawingState.fragmentShader = FragmentShaderId::TexturedBilinear;
             s.draw(quad, tilted, orange);
         }, 1, 4);
         // zvetsena textura: uroven 0 na obou backendech
-        compareWithDib<Hardware>("textura s filtrem a svetlem", 60, [&](auto& s) {
+        compareWithDib<Hardware>("textura s filtrem a svetlem", 60, [&](auto& s)
+        {
             const auto quad = s.add(repeated(0.0f, 1.0f));
             s.texture(9, 6, noise);
-            s.drawingState.lightX = 0.4f; s.drawingState.lightY = 0.3f; s.drawingState.lightZ = 0.8f; s.drawingState.lightAmbient = Render::lightGray(0.3f); s.drawingState.lightDiffuse = Render::lightGray(1.0f - 0.3f);
+            s.drawingState.lightX = 0.4f;
+            s.drawingState.lightY = 0.3f;
+            s.drawingState.lightZ = 0.8f;
+            s.drawingState.lightAmbient = Render::lightGray(0.3f);
+            s.drawingState.lightDiffuse = Render::lightGray(1.0f - 0.3f);
             s.drawingState.fragmentShader = FragmentShaderId::TexturedAniso;
             s.draw(quad, Mtx4::Translation(-1.6f, 1.0f, -7.0f) * Mtx4::RotationY(0.3f), orange);
             s.drawingState.fragmentShader = FragmentShaderId::TexturedLit;
@@ -374,7 +473,8 @@ namespace BackendScenes {
             s.drawingState.textureTint = 0xFF80FF20u;
             s.draw(quad, Mtx4::Translation(0.0f, -2.6f, -8.0f) * Mtx4::RotationX(-0.6f), orange);
         }, 1, 4);
-        compareWithDib<Hardware>("mlha na texture", 60, [&](auto& s) {
+        compareWithDib<Hardware>("mlha na texture", 60, [&](auto& s)
+        {
             const auto quad = s.add(MeshFactory::CreateQuad(3.0f));
             s.texture(5, 3, noise);
             s.drawingState.fogColor = Core::Color(180, 190, 210);
@@ -382,7 +482,8 @@ namespace BackendScenes {
             s.drawingState.fragmentShader = FragmentShaderId::Textured;
             s.draw(quad, Mtx4::Translation(-0.5f, 1.0f, -9.0f), orange);
         });
-        compareWithDib<Hardware>("mesh bez UV", 60, [&](auto& s) {
+        compareWithDib<Hardware>("mesh bez UV", 60, [&](auto& s)
+        {
             Geometry::MeshData bare = MeshFactory::CreateQuad(2.0f);
             bare.uvs.clear();
             const auto noUv = s.add(std::move(bare));
@@ -399,32 +500,55 @@ namespace BackendScenes {
     {
         const std::string who = std::string(Hardware::kBackendName) + ", vyhlazovani: ";
         const Core::Color white(255, 255, 255), black(0, 0, 0);
-        const auto between = [](const GLibppTests::Image& image) {
+        const auto between = [](const GLibppTests::Image& image)
+        {
             int n = 0;
-            for (const uint32_t p : image.pixels) if (((p >> 8) & 0xFF) != 0 && ((p >> 8) & 0xFF) != 255) ++n;
+            for (const uint32_t p : image.pixels)
+            {
+                if (((p >> 8) & 0xFF) != 0 && ((p >> 8) & 0xFF) != 255)
+                {
+                    ++n;
+                }
+            }
             return n;
         };
         // pixely, kolem kterych je v obrazu bez vyhlazeni jedina barva, musi zustat;
         // dva smi byt jine: skvira uzsi nez pixel je videt az s vyhlazenim
-        const auto inside = [](const GLibppTests::Image& plain, const GLibppTests::Image& smooth, int levels) {
+        const auto inside = [](const GLibppTests::Image& plain, const GLibppTests::Image& smooth, int levels)
+        {
             int wrong = 0, compared = 0;
-            for (int y = 1; y + 1 < int(plain.height); ++y) for (int x = 1; x + 1 < int(plain.width); ++x) {
-                bool same = true;
-                for (int i = 0; i < 9; ++i) same = same && similar(plain.at(x + i % 3 - 1, y + i / 3 - 1), plain.at(x, y), levels);
-                if (!same) continue;
-                ++compared;
-                if (!similar(plain.at(x, y), smooth.at(x, y), levels)) ++wrong;
+            for (int y = 1; y + 1 < int(plain.height); ++y)
+            {
+                for (int x = 1; x + 1 < int(plain.width); ++x)
+                {
+                    bool same = true;
+                    for (int i = 0; i < 9; ++i)
+                    {
+                        same = same && similar(plain.at(x + i % 3 - 1, y + i / 3 - 1), plain.at(x, y), levels);
+                    }
+                    if (!same)
+                    {
+                        continue;
+                    }
+                    ++compared;
+                    if (!similar(plain.at(x, y), smooth.at(x, y), levels))
+                    {
+                        ++wrong;
+                    }
+                }
             }
             return wrong <= 2 && compared > int(kSceneW * kSceneH / 2);
         };
-        const auto start = [&](auto& s) {
+        const auto start = [&](auto& s)
+        {
             s.drawingState.clearColor = black;
             s.backend.clear(s.drawingState);
             s.drawingState.fragmentShader = FragmentShaderId::Solid;
         };
 
         // sikme hrany a prunik dvou teles (o tom rozhoduje hloubka)
-        const auto edges = [&](auto& s) {
+        const auto edges = [&](auto& s)
+        {
             start(s);
             const auto cube = s.add(MeshFactory::CreateCube(2.0f));
             s.draw(cube, Mtx4::Translation(-0.6f, 0.3f, -6.0f) * Mtx4::RotationY(0.6f) * Mtx4::RotationX(0.4f), white);
@@ -436,7 +560,8 @@ namespace BackendScenes {
         check(plain.sameSize(smooth) && inside(plain, smooth, 0), who + "plochy a prekryti jsou stejne jako bez nej");
 
         // tvar z alfa testu: ctverec z peti pruhu, kazdy druhy je dira
-        const auto cutout = [&](auto& s) {
+        const auto cutout = [&](auto& s)
+        {
             start(s);
             s.drawingState.fragmentShader = FragmentShaderId::Textured;
             s.drawingState.alphaTest = true;
@@ -448,9 +573,17 @@ namespace BackendScenes {
             s.draw(s.add(MeshFactory::CreateQuad(1.5f)), Mtx4::Translation(-1.0f, -0.4f, -5.5f), white);
         };
         const GLibppTests::Image cut = pictureOf<Hardware>(cutout), cutSmooth = pictureOf<Hardware>(cutout, 4);
-        const auto alphaEdge = [&](const GLibppTests::Image& image) {   // jen okraj diry uprostred ctverce
+        const auto alphaEdge = [&](const GLibppTests::Image& image)   // jen okraj diry uprostred ctverce
+        {
             int n = 0;
-            for (int y = 60; y < 180; ++y) for (int x = 130; x < 190; ++x) { const uint32_t g = (image.at(x, y) >> 8) & 0xFF; n += g != 0 && g != 255; }
+            for (int y = 60; y < 180; ++y)
+            {
+                for (int x = 130; x < 190; ++x)
+                {
+                    const uint32_t g = (image.at(x, y) >> 8) & 0xFF;
+                    n += g != 0 && g != 255;
+                }
+            }
             return n;
         };
         check(cut.sameSize(cutSmooth) && alphaEdge(cut) == 0 && alphaEdge(cutSmooth) > 40, who + "okraj alfa testu ma mezistupne ("
@@ -458,7 +591,8 @@ namespace BackendScenes {
         check(cut.sameSize(cutSmooth) && inside(cut, cutSmooth, 0), who + "alfa test necha tvar, kde byl");
 
         // zachycena barva = hotovy obraz; hloubka jako bez vyhlazeni
-        const auto captured = [&](auto& s) {
+        const auto captured = [&](auto& s)
+        {
             const auto capture = captureTexture(s);
             const auto texture = s.drawingState.texture;
             s.drawingState.texture = Assets::TEXTURE_HANDLE_INVALID;
@@ -469,7 +603,8 @@ namespace BackendScenes {
         };
         const GLibppTests::Image shown = pictureOf<Hardware>(captured, 4);
         check(shown.sameSize(smooth) && shown.pixels == smooth.pixels, who + "zachycena barva je slouceny obraz");
-        const auto capturedDepth = [&](auto& s) {
+        const auto capturedDepth = [&](auto& s)
+        {
             const auto capture = captureTexture(s);
             const auto quad = s.add(MeshFactory::CreateQuad(3.0f));
             s.draw(quad, Mtx4::Translation(-0.5f, 0.0f, -5.0f), white);
@@ -482,17 +617,23 @@ namespace BackendScenes {
               who + "zachycena hloubka je jako bez nej");
 
         // osy a dratovy model se do vic vzorku nakresli taky
-        const GLibppTests::Image lines = pictureOf<Hardware>([&](auto& s) {
+        const GLibppTests::Image lines = pictureOf<Hardware>([&](auto& s)
+        {
             start(s);
             s.backend.drawAxis(s.drawingState, Mtx4::Translation(0.3f, 0.2f, -4.0f) * Mtx4::RotationY(0.5f));
             s.draw(s.add(MeshFactory::CreateCube(2.0f)), Mtx4::Translation(-1.0f, 0.0f, -6.0f), white, true);
         }, 4);
         int red = 0, whites = 0;
-        for (const uint32_t p : lines.pixels) { red += ((p >> 16) & 0xFF) > 100 && ((p >> 8) & 0xFF) < 30; whites += (p & 0xFF) > 100 && ((p >> 16) & 0xFF) > 100; }
+        for (const uint32_t p : lines.pixels)
+        {
+            red += ((p >> 16) & 0xFF) > 100 && ((p >> 8) & 0xFF) < 30;
+            whites += (p & 0xFF) > 100 && ((p >> 16) & 0xFF) > 100;
+        }
         check(red > 10 && whites > 100, who + "osy i draty se kresli");
 
         // hloubka s jinym poctem vzorku se nepripoji: rozhoduje poradi, zadna chyba
-        const GLibppTests::Image unmatched = pictureOf<Hardware>([&](auto& s) {
+        const GLibppTests::Image unmatched = pictureOf<Hardware>([&](auto& s)
+        {
             start(s);
             s.drawingState.depthbufferHandle = s.backend.targetCreate(std::remove_reference_t<decltype(s)>::with(4, RenderTargetDescriptor::Depthbuffer32F(kSceneW, kSceneH)));
             s.backend.clear(s.drawingState);
@@ -520,7 +661,8 @@ namespace BackendScenes {
     // Stiny (Funkce-41): deska nad podlahou, slunce presne shora, kamera sikmo.
     // Stin desky je na podlaze primo pod ni; kde presne, spocita test sam.
     enum class Caster { Solid, Cutout, Foliage, Blended, Moving };
-    struct ShadowScene {
+    struct ShadowScene
+    {
         bool shadows = true, lightAgain = false;
         Caster caster = Caster::Solid;
         uint32_t samples = 1;
@@ -532,21 +674,36 @@ namespace BackendScenes {
     template <typename Hardware>
     GLibppTests::Image shadowPicture(const ShadowScene& want, const Mtx4& view, bool castTwice = false)
     {
-        return pictureOf<Hardware>([&](auto& s) {
+        return pictureOf<Hardware>([&](auto& s)
+        {
             // cernobila textura: prava pulka dira
             Assets::TextureData data;
             // listi: diry mensi nez texel mapy
             const bool fine = want.caster == Caster::Foliage;
             data.width = data.height = fine ? 512 : 8;
             for (uint32_t i = 0; i < data.width * data.height; ++i)
+            {
                 data.pixels.push_back((fine ? (i + i / 512) % 2 == 0 : i % 8 < 4) ? 0xFFFFFFFFu : 0x00FFFFFFu);
+            }
             const auto texture = s.resources.textureRegister(std::move(data));
             s.backend.textureRegister(texture, s.resources.textureGet(texture));
 
             Assets::Material material{ .shader = FragmentShaderId::Lambert };
-            if (want.caster == Caster::Cutout || want.caster == Caster::Foliage) { material.texture = texture; material.shader = FragmentShaderId::TexturedLit; material.alphaTest = true; }
-            if (want.caster == Caster::Blended) material.blend = true;
-            if (want.caster == Caster::Moving) { material.vertexShader = &Assets::kVertexProgram<VertexEarthCurvature>; s.backend.vertexShaderRegister(*material.vertexShader); }
+            if (want.caster == Caster::Cutout || want.caster == Caster::Foliage)
+            {
+                material.texture = texture;
+                material.shader = FragmentShaderId::TexturedLit;
+                material.alphaTest = true;
+            }
+            if (want.caster == Caster::Blended)
+            {
+                material.blend = true;
+            }
+            if (want.caster == Caster::Moving)
+            {
+                material.vertexShader = &Assets::kVertexProgram<VertexEarthCurvature>;
+                s.backend.vertexShaderRegister(*material.vertexShader);
+            }
             Assets::MeshInstance plate, floor;
             plate.mesh = s.add(MeshFactory::CreateQuad(4.0f));
             plate.localTransform = Mtx4::Translation(0.0f, 3.0f, -12.0f) * Mtx4::RotationX(-1.5707963f);
@@ -560,12 +717,19 @@ namespace BackendScenes {
             Render::DrawList list(8);
             list.setView(view);
             list.setLight(Vec4(0.0f, 1.0f, 0.0f, 0.0f), want.diffuse, Render::lightGray(0.3f));
-            if (castTwice) {   // jina deska vedle; v mape po ni nesmi nic zustat
+            if (castTwice)   // jina deska vedle; v mape po ni nesmi nic zustat
+            {
                 plate.localTransform = Mtx4::Translation(4.0f, 0.0f, 0.0f) * plate.localTransform;
                 list.castShadows(s.resources.staticSetRegister({ plate, floor }), want.distance);
             }
-            if (want.shadows) list.castShadows(set, want.distance);
-            if (want.lightAgain) list.setLight(Vec4(0.0f, 1.0f, 0.0f, 0.0f), want.diffuse, Render::lightGray(0.3f));
+            if (want.shadows)
+            {
+                list.castShadows(set, want.distance);
+            }
+            if (want.lightAgain)
+            {
+                list.setLight(Vec4(0.0f, 1.0f, 0.0f, 0.0f), want.diffuse, Render::lightGray(0.3f));
+            }
             list.drawStatic(set);
             Render::SubmitState state;
             state.shadowMap = s.backend.shadowMapCreate(1024);
@@ -582,14 +746,16 @@ namespace BackendScenes {
         const Mtx4 view = Mtx4::LookAt(Vec4(0.0f, 5.0f, 0.0f, 1.0f), Vec4(0.0f, 0.0f, -12.0f, 1.0f), Vec4(0.0f, 1.0f, 0.0f, 0.0f));
         const Mtx4 clip = Mtx4::Perspective(0.9f, 4.0f / 3.0f, 0.5f, 60.0f) * view;
         // jas podlahy ve svetovem bode (x, 0, z)
-        const auto floorAt = [&](const GLibppTests::Image& image, float x, float z) {
+        const auto floorAt = [&](const GLibppTests::Image& image, float x, float z)
+        {
             const Vec4 p = clip * Vec4(x, 0.0f, z, 1.0f);
             return int(image.at(uint32_t((p.x / p.w * 0.5f + 0.5f) * kSceneW), uint32_t((0.5f - p.y / p.w * 0.5f) * kSceneH)) & 0xFF);
         };
         const auto is = [](int value, int expected) { return std::abs(value - expected) <= 2; };
         const int lit = 180, dark = 60;   // 200 * (0,3 + 0,6) a 200 * 0,3
         // body pod deskou (x -2..2, z -14..-10), ktere deska kamere nezakryva, a mimo ni
-        const auto expected = [&](const GLibppTests::Image& i, int under) {
+        const auto expected = [&](const GLibppTests::Image& i, int under)
+        {
             return i.width && is(floorAt(i, -1.0f, -10.8f), under) && is(floorAt(i, 1.0f, -10.8f), under)
                 && is(floorAt(i, -3.0f, -11.0f), lit) && is(floorAt(i, 3.0f, -11.0f), lit) && is(floorAt(i, 0.0f, -9.0f), lit);
         };
@@ -601,12 +767,26 @@ namespace BackendScenes {
         check(expected(with, dark), who + "pod deskou jen svetlo odevsad, vedle plne svetlo");
         // osvetlena podlaha a deska nesmi stinit samy sebe: krome okoli stinu beze zmeny
         int changed = 0, darker = 0;
-        for (size_t i = 0; i < with.pixels.size() && with.sameSize(without); ++i) if (with.pixels[i] != without.pixels[i]) { ++changed; darker += (with.pixels[i] & 0xFF) < (without.pixels[i] & 0xFF); }
+        for (size_t i = 0; i < with.pixels.size() && with.sameSize(without); ++i)
+        {
+            if (with.pixels[i] != without.pixels[i])
+            {
+                ++changed;
+                darker += (with.pixels[i] & 0xFF) < (without.pixels[i] & 0xFF);
+            }
+        }
         int outside = 0;
-        for (float x = -12.0f; x <= 12.0f; x += 0.5f) for (float z = -30.0f; z <= -7.0f; z += 0.5f) {
-            const Vec4 p = clip * Vec4(x, 0.0f, z, 1.0f);
-            if (std::fabs(p.x) >= p.w || std::fabs(p.y) >= p.w || (std::fabs(x) < 3.0f && z < -9.0f && z > -15.0f)) continue;
-            outside += floorAt(with, x, z) != floorAt(without, x, z);
+        for (float x = -12.0f; x <= 12.0f; x += 0.5f)
+        {
+            for (float z = -30.0f; z <= -7.0f; z += 0.5f)
+            {
+                const Vec4 p = clip * Vec4(x, 0.0f, z, 1.0f);
+                if (std::fabs(p.x) >= p.w || std::fabs(p.y) >= p.w || (std::fabs(x) < 3.0f && z < -9.0f && z > -15.0f))
+                {
+                    continue;
+                }
+                outside += floorAt(with, x, z) != floorAt(without, x, z);
+            }
         }
         check(changed > 300 && changed == darker && outside == 0, who + "mimo stin se nezmeni nic (" + std::to_string(outside) + ")");
 
@@ -615,7 +795,13 @@ namespace BackendScenes {
         check((is(left, dark) && is(right, lit)) || (is(left, lit) && is(right, dark)), who + "dirou z alfa testu svetlo projde");
         const GLibppTests::Image foliage = render({ .caster = Caster::Foliage });
         bool even = foliage.width != 0;
-        for (float x = -1.5f; x <= 1.5f; x += 0.1f) for (float z = -11.2f; z <= -10.6f; z += 0.1f) even = even && is(floorAt(foliage, x, z), dark);
+        for (float x = -1.5f; x <= 1.5f; x += 0.1f)
+        {
+            for (float z = -11.2f; z <= -10.6f; z += 0.1f)
+            {
+                even = even && is(floorAt(foliage, x, z), dark);
+            }
+        }
         check(even, who + "listi drobnejsi nez texel mapy vrha souvisly stin");
         check(expected(render({ .caster = Caster::Blended }), lit), who + "pruhledny objekt stin nevrha");
         check(expected(render({ .caster = Caster::Moving }), lit), who + "objekt s hybajicim vertex shaderem stin nevrha");
@@ -641,17 +827,20 @@ namespace BackendScenes {
         const Core::Color orange(200, 120, 40), blue(40, 90, 220), green(60, 170, 80);
         const Mtx4 tilted = Mtx4::Translation(0.0f, 0.0f, -5.0f) * Mtx4::RotationY(0.8f) * Mtx4::RotationX(-0.4f);
         // alfa texelu od 0 do 255, i tesne kolem prahu alfa testu
-        const auto holes = [](uint32_t x, uint32_t y) {
+        const auto holes = [](uint32_t x, uint32_t y)
+        {
             constexpr uint32_t alpha[] = { 0, 127, 128, 255, 60 };
             return (noise(x, y) & 0x00FFFFFFu) | (alpha[(x + 2 * y) % 5] << 24);
         };
-        const auto colored = [](float size) {
+        const auto colored = [](float size)
+        {
             Geometry::MeshData quad = MeshFactory::CreateQuad(size);
             quad.colors = { 0xFFFF4020u, 0x40FFFFFFu, 0x0020FF80u, 0xC08060FFu };
             return quad;
         };
 
-        compareWithDib<Hardware>("alfa test", 200, [&](auto& s) {
+        compareWithDib<Hardware>("alfa test", 200, [&](auto& s)
+        {
             const auto quad = s.add(MeshFactory::CreateQuad(4.0f));
             s.drawingState.fogColor = Core::Color(180, 190, 210);
             s.drawingState.fogDensity = 0.03f;
@@ -665,7 +854,8 @@ namespace BackendScenes {
             s.drawingState.alphaTest = true;    // bez textury nic nezahodi
             s.draw(quad, Mtx4::Translation(-2.5f, -2.0f, -10.0f), green);
         });
-        compareWithDib<Hardware>("barvy vrcholu", 60, [&](auto& s) {
+        compareWithDib<Hardware>("barvy vrcholu", 60, [&](auto& s)
+        {
             const auto quad = s.add(colored(4.0f)), plain = s.add(MeshFactory::CreateQuad(2.0f));
             s.drawingState.fragmentShader = FragmentShaderId::TexturedLitColored;
             s.draw(quad, Mtx4::Translation(-2.5f, 1.0f, -9.0f), orange);   // bez textury
@@ -674,7 +864,8 @@ namespace BackendScenes {
             s.draw(plain, Mtx4::Translation(2.4f, 1.4f, -7.0f), orange);
             s.draw(quad, Mtx4::Translation(1.0f, -1.6f, -1.8f) * Mtx4::RotationX(-1.2f), orange);   // protina near rovinu
         }, 1, 4);
-        compareWithDib<Hardware>("michani", 60, [&](auto& s) {
+        compareWithDib<Hardware>("michani", 60, [&](auto& s)
+        {
             const auto quad = s.add(colored(4.0f)), base = s.add(MeshFactory::CreateQuad(4.0f));
             s.drawingState.fogColor = Core::Color(180, 190, 210);
             s.drawingState.fogDensity = 0.03f;
@@ -697,9 +888,12 @@ namespace BackendScenes {
         }, 1, 4);
         // barevne svetlo ze smeru i odevsad (Funkce-39) ve vsech osvetlenych
         // shaderech; soucet na zelene presahuje 1 a orizne se
-        compareWithDib<Hardware>("barevne svetlo", 200, [&](auto& s) {
+        compareWithDib<Hardware>("barevne svetlo", 200, [&](auto& s)
+        {
             const auto quad = s.add(MeshFactory::CreateQuad(4.0f));
-            s.drawingState.lightX = 0.3f; s.drawingState.lightY = 0.2f; s.drawingState.lightZ = 0.8f;
+            s.drawingState.lightX = 0.3f;
+            s.drawingState.lightY = 0.2f;
+            s.drawingState.lightZ = 0.8f;
             s.drawingState.lightDiffuse = { 0.9f, 0.7f, 0.1f };
             s.drawingState.lightAmbient = { 0.05f, 0.5f, 0.4f };
             s.drawingState.fragmentShader = FragmentShaderId::Lambert;
@@ -711,7 +905,8 @@ namespace BackendScenes {
             s.draw(quad, Mtx4::Translation(0.0f, -2.2f, -7.0f), orange);
         }, 1, 4);   // filtr karty, jako "textura s filtrem a svetlem"
         // posun textury v case (Funkce-37), i na plose orezane blizkou rovinou a s mlhou
-        compareWithDib<Hardware>("posun textury", 200, [&](auto& s) {
+        compareWithDib<Hardware>("posun textury", 200, [&](auto& s)
+        {
             const auto quad = s.add(MeshFactory::CreateQuad(4.0f));
             s.drawingState.fragmentShader = FragmentShaderId::Textured;
             s.texture(7, 5, [](uint32_t x, uint32_t y) { return 0xFF000000u | noise(x, y); });
@@ -724,7 +919,8 @@ namespace BackendScenes {
             s.drawingState.uvOffset = { 0.6f, 0.2f };
             s.draw(quad, Mtx4::Translation(-2.5f, 2.0f, -9.0f), blue);
         });
-        compareWithDib<Hardware>("michani bez hloubky", 60, [&](auto& s) {
+        compareWithDib<Hardware>("michani bez hloubky", 60, [&](auto& s)
+        {
             const auto quad = s.add(colored(4.0f));
             s.drawingState.depthbufferHandle = Render::TARGET_INVALID;
             s.drawingState.fragmentShader = FragmentShaderId::TexturedLitColored;
@@ -741,16 +937,24 @@ namespace BackendScenes {
         const Core::Color orange(200, 120, 40), blue(40, 90, 220), green(60, 170, 80), white(235, 235, 235);
         const Mtx4 lying = Mtx4::RotationX(-1.5707963f);
 
-        compareWithDib<Hardware>("hladke osvetleni", 60, [&](auto& s) {
+        compareWithDib<Hardware>("hladke osvetleni", 60, [&](auto& s)
+        {
             Geometry::MeshData ball = MeshFactory::CreateIcosphere(1.0f, 1);
             const auto flat = s.add(ball);
             Geometry::MeshModifier::SmoothNormals(ball, 180.0f);
             Geometry::MeshData partial = ball;
             const auto smooth = s.add(ball);
-            for (size_t i = 0; i < partial.normals.size() / 2; ++i) partial.normals[i] = 0.0f;   // pulka vrcholu bez normaly
+            for (size_t i = 0; i < partial.normals.size() / 2; ++i)
+            {
+                partial.normals[i] = 0.0f;   // pulka vrcholu bez normaly
+            }
             const auto some = s.add(std::move(partial));
             s.drawingState.setView(Mtx4::RotationX(0.2f));
-            s.drawingState.lightX = 0.6f; s.drawingState.lightY = 0.7f; s.drawingState.lightZ = 0.4f; s.drawingState.lightAmbient = Render::lightGray(0.15f); s.drawingState.lightDiffuse = Render::lightGray(1.0f - 0.15f);
+            s.drawingState.lightX = 0.6f;
+            s.drawingState.lightY = 0.7f;
+            s.drawingState.lightZ = 0.4f;
+            s.drawingState.lightAmbient = Render::lightGray(0.15f);
+            s.drawingState.lightDiffuse = Render::lightGray(1.0f - 0.15f);
             s.drawingState.fragmentShader = FragmentShaderId::SmoothLambert;
             const Mtx4 squeezed = Mtx4::RotationY(0.7f) * Mtx4::Scaling(1.8f, 0.7f, 1.0f);   // normala neni jen otocena
             s.draw(smooth, Mtx4::Translation(-1.5f, 1.2f, -6.0f) * squeezed, orange);
@@ -763,7 +967,8 @@ namespace BackendScenes {
             s.draw(smooth, Mtx4::Translation(1.7f, -1.4f, -1.6f), white);   // protina near rovinu
         });
 
-        compareWithDib<Hardware>("mlha", 60, [&](auto& s) {
+        compareWithDib<Hardware>("mlha", 60, [&](auto& s)
+        {
             const auto floor = s.add(MeshFactory::CreateQuad(80.0f));
             const auto cube = s.add(MeshFactory::CreateCube(2.0f));
             s.drawingState.setView(Mtx4::RotationX(0.15f));
@@ -776,42 +981,51 @@ namespace BackendScenes {
             s.draw(cube, Mtx4::Translation(2.0f, 0.5f, -9.0f), blue);   // bez mlhy
         });
 
-        compareWithDib<Hardware>("mlha podle vysky, zakriveni a viewport", 60, [&](auto& s) {
+        compareWithDib<Hardware>("mlha podle vysky, zakriveni a viewport", 60, [&](auto& s)
+        {
             const auto terrain = s.add(MeshFactory::CreateGridHeightmap(33, 2.0f, 6.0f, 7u, 16.0f));
             const auto wall = s.add(MeshFactory::CreateQuad(30.0f));
             s.drawingState.setViewport({ 30, 20, 260, 200 });
             s.drawingState.setView(Mtx4::RotationX(0.2f) * Mtx4::Translation(0.0f, -1.0f, 0.0f));
             s.drawingState.fogColor = Core::Color(220, 200, 170);
-            s.drawingState.fogDensity = 0.12f; s.drawingState.fogBase = -3.0f; s.drawingState.fogFalloff = 2.5f;
+            s.drawingState.fogDensity = 0.12f;
+            s.drawingState.fogBase = -3.0f;
+            s.drawingState.fogFalloff = 2.5f;
             s.drawingState.fogGroundBend = 0.004f;
             s.draw(wall, Mtx4::Translation(0.0f, 4.0f, -40.0f), blue);
             useEarth(s, 0.004f);
             s.draw(terrain, Mtx4::Translation(-32.0f, -4.0f, 8.0f) * lying, green);
         });
 
-        compareWithDib<Hardware>("shadery s texturou bez textury", 60, [&](auto& s) {
+        compareWithDib<Hardware>("shadery s texturou bez textury", 60, [&](auto& s)
+        {
             const auto quad = s.add(MeshFactory::CreateQuad(2.0f));
             const FragmentShaderId ids[] = { FragmentShaderId::Textured, FragmentShaderId::TexturedBilinear,
                                              FragmentShaderId::TexturedAniso, FragmentShaderId::TexturedLit };
-            for (int i = 0; i < 4; ++i) {
+            for (int i = 0; i < 4; ++i)
+            {
                 s.drawingState.fragmentShader = ids[i];
                 s.draw(quad, Mtx4::Translation(-3.3f + 2.2f * float(i), 1.2f, -8.0f) * Mtx4::RotationY(0.9f), i % 2 ? blue : orange);
             }
         });
 
-        compareWithDib<Hardware>("UvDebug", 20, [&](auto& s) {
+        compareWithDib<Hardware>("UvDebug", 20, [&](auto& s)
+        {
             const auto cube = s.add(MeshFactory::CreateCube(2.0f));
             s.drawingState.setViewport({ 40, 30, 200, 150 });
             s.drawingState.fragmentShader = FragmentShaderId::UvDebug;
             s.draw(cube, Mtx4::Translation(0.0f, 0.0f, -5.0f) * Mtx4::RotationY(0.6f), orange);
         });
 
-        compareWithDib<Hardware>("davka", 150, [&](auto& s) {
+        compareWithDib<Hardware>("davka", 150, [&](auto& s)
+        {
             const auto cube = s.add(MeshFactory::CreateCube(0.3f));
             std::vector<Render::MeshDrawItem> items;   // vic nez jedno kresleni
             for (int i = 0; i < 300; ++i)
+            {
                 items.push_back({ Mtx4::Translation(-3.8f + 0.4f * float(i % 20), -2.8f + 0.4f * float(i / 20), -8.0f) * Mtx4::RotationY(0.1f * float(i)),
                                   Core::Color(uint8_t(i * 7), uint8_t(255 - i % 200), uint8_t(i * 3)) });
+            }
             s.backend.drawMeshBatch(s.drawingState, cube, items.data(), uint32_t(items.size()));
         });
     }
@@ -821,30 +1035,58 @@ namespace BackendScenes {
     template <typename Hardware>
     void compareMinified()
     {
-        const auto scene = [](auto& s) {
+        const auto scene = [](auto& s)
+        {
             Geometry::MeshData floor = MeshFactory::CreateQuad(60.0f);
-            for (float& uv : floor.uvs) uv *= 40.0f;
+            for (float& uv : floor.uvs)
+            {
+                uv *= 40.0f;
+            }
             const auto h = s.add(std::move(floor));
             s.texture(64, 64, [](uint32_t x, uint32_t y) { return ((x / 2 + y / 2) & 1u) ? 0xFFF0C020u : 0xFF102060u; });
             s.drawingState.fragmentShader = FragmentShaderId::TexturedAniso;
             s.draw(h, Mtx4::Translation(0.0f, -2.0f, -20.0f) * Mtx4::RotationX(-1.5707963f), Core::Color(1, 2, 3));
         };
         const GLibppTests::Image card = pictureOf<Hardware>(scene), dib = pictureOf<Render::GuardedBackendDIB>(scene);
-        if (!card.width || !card.sameSize(dib)) { check(false, "zmensena textura: obraz vznikl"); return; }
+        if (!card.width || !card.sameSize(dib))
+        {
+            check(false, "zmensena textura: obraz vznikl");
+            return;
+        }
         double worst = 0.0;
         for (uint32_t by = 0; by + 16 <= card.height; by += 16)
+        {
             for (uint32_t bx = 0; bx + 16 <= card.width; bx += 16)
-                for (int shift = 0; shift <= 16; shift += 8) {
+            {
+                for (int shift = 0; shift <= 16; shift += 8)
+                {
                     double difference = 0.0;
-                    for (uint32_t y = by; y < by + 16; ++y) for (uint32_t x = bx; x < bx + 16; ++x)
-                        difference += double((card.at(int(x), int(y)) >> shift) & 0xFF) - double((dib.at(int(x), int(y)) >> shift) & 0xFF);
+                    for (uint32_t y = by; y < by + 16; ++y)
+                    {
+                        for (uint32_t x = bx; x < bx + 16; ++x)
+                        {
+                            difference += double((card.at(int(x), int(y)) >> shift) & 0xFF) - double((dib.at(int(x), int(y)) >> shift) & 0xFF);
+                        }
+                    }
                     worst = std::fmax(worst, std::fabs(difference) / 256.0);
                 }
+            }
+        }
         // v dalce maji sousedni pixely skoro stejnou barvu (prumer textury)
         int noisy = 0;
-        for (int y = 130; y < 145; ++y) for (int x = 100; x < 220; ++x) if (!similar(card.at(x, y), card.at(x + 1, y), 12)) ++noisy;
+        for (int y = 130; y < 145; ++y)
+        {
+            for (int x = 100; x < 220; ++x)
+            {
+                if (!similar(card.at(x, y), card.at(x + 1, y), 12))
+                {
+                    ++noisy;
+                }
+            }
+        }
         const bool ok = worst < 12.0 && noisy == 0;
-        if (!ok) {
+        if (!ok)
+        {
             GLibppTests::savePng(GLibppTests::failureDir() / (std::string(Hardware::kBackendName) + "-zmensena.png"), card);
             GLibppTests::savePng(GLibppTests::failureDir() / (std::string(Hardware::kBackendName) + "-zmensena-dib.png"), dib);
         }
@@ -857,19 +1099,24 @@ namespace BackendScenes {
         const Core::Color orange(200, 120, 40), blue(40, 90, 220), green(60, 170, 80), white(235, 235, 235);
         const Mtx4 lying = Mtx4::RotationX(-1.5707963f);   // lic k +Z -> lic nahoru
 
-        compareWithDib<Hardware>("osvetleni", 20, [&](auto& s) {
+        compareWithDib<Hardware>("osvetleni", 20, [&](auto& s)
+        {
             const auto cube = s.add(MeshFactory::CreateCube(2.0f));
             const auto ball = s.add(MeshFactory::CreateIcosphere(1.0f, 2));
             s.drawingState.setView(Mtx4::RotationY(0.3f) * Mtx4::RotationX(0.4f));
             s.draw(cube, Mtx4::Translation(-2.5f, 1.5f, -7.0f) * Mtx4::RotationY(0.7f), orange);   // svetlo od kamery
-            s.drawingState.lightX = 0.3f; s.drawingState.lightY = 0.9f; s.drawingState.lightZ = 0.2f;
-            s.drawingState.lightAmbient = Render::lightGray(0.35f); s.drawingState.lightDiffuse = Render::lightGray(1.0f - 0.35f);
+            s.drawingState.lightX = 0.3f;
+            s.drawingState.lightY = 0.9f;
+            s.drawingState.lightZ = 0.2f;
+            s.drawingState.lightAmbient = Render::lightGray(0.35f);
+            s.drawingState.lightDiffuse = Render::lightGray(1.0f - 0.35f);
             s.draw(ball, Mtx4::Translation(1.0f, 0.5f, -6.0f) * Mtx4::Scaling(1.3f), blue);
             s.drawingState.fragmentShader = FragmentShaderId::Solid;
             s.draw(cube, Mtx4::Translation(1.5f, -2.0f, -8.0f) * Mtx4::RotationX(0.5f), green);
         });
 
-        compareWithDib<Hardware>("hloubka", 20, [&](auto& s) {
+        compareWithDib<Hardware>("hloubka", 20, [&](auto& s)
+        {
             const auto cube = s.add(MeshFactory::CreateCube(2.0f));
             // pronikajici se telesa; blizsi se kresli driv
             s.draw(cube, Mtx4::Translation(0.0f, 0.0f, -5.0f) * Mtx4::RotationY(0.6f), orange);
@@ -877,7 +1124,8 @@ namespace BackendScenes {
             s.draw(cube, Mtx4::Translation(-0.5f, 0.6f, -9.0f), green);
         });
 
-        compareWithDib<Hardware>("bez hloubky", 20, [&](auto& s) {
+        compareWithDib<Hardware>("bez hloubky", 20, [&](auto& s)
+        {
             const auto cube = s.add(MeshFactory::CreateCube(2.0f));
             s.drawingState.fragmentShader = FragmentShaderId::Solid;
             s.draw(cube, Mtx4::Translation(-1.0f, 0.0f, -6.0f), orange);
@@ -890,21 +1138,26 @@ namespace BackendScenes {
             s.draw(cube, Mtx4::Translation(0.0f, -1.0f, -7.0f), white);
         });
 
-        compareWithDib<Hardware>("podlaha pres near rovinu", 20, [&](auto& s) {
+        compareWithDib<Hardware>("podlaha pres near rovinu", 20, [&](auto& s)
+        {
             const auto floor = s.add(MeshFactory::CreateQuad(80.0f));
             s.draw(floor, Mtx4::Translation(0.0f, -1.0f, 0.0f) * lying, orange);
             s.draw(floor, Mtx4::Translation(3.0f, 0.0f, 0.0f) * Mtx4::RotationY(-1.3f), blue);   // stena vedle kamery
         });
 
-        compareWithDib<Hardware>("teren se zakrivenim", 60, [&](auto& s) {
+        compareWithDib<Hardware>("teren se zakrivenim", 60, [&](auto& s)
+        {
             const auto terrain = s.add(MeshFactory::CreateGridHeightmap(33, 2.0f, 3.0f, 7u, 16.0f));
             s.drawingState.setView(Mtx4::RotationX(0.2f));
-            s.drawingState.lightX = 0.5f; s.drawingState.lightY = 0.6f; s.drawingState.lightZ = 0.3f;
+            s.drawingState.lightX = 0.5f;
+            s.drawingState.lightY = 0.6f;
+            s.drawingState.lightZ = 0.3f;
             useEarth(s, 0.004f);
             s.draw(terrain, Mtx4::Translation(-32.0f, -4.0f, 8.0f) * lying, green);
         });
 
-        compareWithDib<Hardware>("viewport", 60, [&](auto& s) {
+        compareWithDib<Hardware>("viewport", 60, [&](auto& s)
+        {
             const auto cube = s.add(MeshFactory::CreateCube(2.0f));
             s.drawingState.setViewport({ 150, 20, 120, 90 });
             s.draw(cube, Mtx4::Translation(2.3f, 0.5f, -5.0f) * Mtx4::RotationY(0.4f), orange);   // presahuje viewport
@@ -914,7 +1167,8 @@ namespace BackendScenes {
             s.draw(cube, Mtx4::Translation(-2.5f, -1.5f, -7.0f), green);
         });
 
-        compareWithDib<Hardware>("draty a osy", 1300, [&](auto& s) {
+        compareWithDib<Hardware>("draty a osy", 1300, [&](auto& s)
+        {
             const auto cube = s.add(MeshFactory::CreateCube(2.0f));
             const auto ball = s.add(MeshFactory::CreateIcosphere(1.0f, 1));
             const Mtx4 model = Mtx4::Translation(0.0f, 0.0f, -6.0f) * Mtx4::RotationY(0.5f) * Mtx4::RotationX(0.3f);
@@ -926,11 +1180,13 @@ namespace BackendScenes {
             s.draw(cube, Mtx4::Translation(-3.0f, 1.0f, -8.0f), green);      // po dratech se zase plni
         }, 2);
 
-        compareWithDib<Hardware>("osa pres near rovinu", 60, [&](auto& s) {
+        compareWithDib<Hardware>("osa pres near rovinu", 60, [&](auto& s)
+        {
             s.backend.drawAxis(s.drawingState, Mtx4::Translation(0.1f, -0.1f, -1.5f) * Mtx4::Scaling(1.4f));
         }, 2);
 
-        compareWithDib<Hardware>("po zmene rozmeru", 20, [&](auto& s) {
+        compareWithDib<Hardware>("po zmene rozmeru", 20, [&](auto& s)
+        {
             const auto cube = s.add(MeshFactory::CreateCube(2.0f));
             s.draw(cube, Mtx4::Translation(0.0f, 0.0f, -5.0f), orange);
             s.backend.targetResize(s.color, 200, 160);

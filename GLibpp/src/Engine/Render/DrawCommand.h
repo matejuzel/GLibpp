@@ -17,7 +17,8 @@
 #include <memory>
 #include <type_traits>
 
-namespace GLibpp::Render {
+namespace GLibpp::Render
+{
 
     // ---- draw commandy ----
     //
@@ -40,10 +41,12 @@ namespace GLibpp::Render {
     //  - budouci hierarchicky graf (flat uzly {lokalni TRS, parent index})
     //    emituje do tehoz DrawListu - submit faze se nemeni
     //  - dalsi druhy commandu (UpdateMesh pro dynamicke meshe, ...)
-    struct DrawCommand {
+    struct DrawCommand
+    {
 
         // poradi enumu = poradi dispatch tabulky v DrawListSubmit.h (hlida static_assert)
-        enum class Kind : uint8_t {
+        enum class Kind : uint8_t
+        {
             DrawMesh,
             DrawAxis,
             SetView,
@@ -64,35 +67,96 @@ namespace GLibpp::Render {
             Count // pocet druhu - neni to command
         };
 
-        struct DrawMeshPayload {
+        struct DrawMeshPayload
+        {
             Mtx4 model;                                                   // world * localTransform instance
             Assets::MeshHandle mesh;
             Assets::MaterialHandle material;
             Core::Color color = Core::Color::Grayscale(0.3f);             // Color nema default ctor
         };
-        struct DrawAxisPayload { Mtx4 world; };
-        struct MatrixPayload   { Mtx4 matrix; };                          // SetView i SetProjection
-        struct ViewportPayload { Viewport viewport; };
-        struct TargetPayload   { TargetHandle target; };                  // SetFramebuffer i SetDepthbuffer
-        struct ClearPayload    { Core::Color color; };
-        struct FlagPayload     { bool enabled; };                         // SetDebugTint
-        struct TexturePayload  { Assets::TextureHandle texture; };        // CopyColor i CopyDepthGray
-        struct LightPayload    { float x, y, z; LightColor diffuse, ambient; };   // SetLight: smer KE svetlu ve svete, barvy
 
-        struct VertexParamsPayload {                                      // SetVertexParams: bajty Shader::Params
+        struct DrawAxisPayload
+        {
+            Mtx4 world;
+        };
+
+        // SetView i SetProjection
+        struct MatrixPayload
+        {
+            Mtx4 matrix;
+        };
+
+        struct ViewportPayload
+        {
+            Viewport viewport;
+        };
+
+        // SetFramebuffer i SetDepthbuffer
+        struct TargetPayload
+        {
+            TargetHandle target;
+        };
+
+        struct ClearPayload
+        {
+            Core::Color color;
+        };
+
+        // SetDebugTint
+        struct FlagPayload
+        {
+            bool enabled;
+        };
+
+        // CopyColor i CopyDepthGray
+        struct TexturePayload
+        {
+            Assets::TextureHandle texture;
+        };
+
+        // SetLight: smer KE svetlu ve svete, barvy
+        struct LightPayload
+        {
+            float x, y, z;
+            LightColor diffuse, ambient;
+        };
+
+        // SetVertexParams: bajty Shader::Params
+        struct VertexParamsPayload
+        {
             const Assets::VertexProgram* shader;
             unsigned char data[Assets::kMaxVertexParams];
         };
-        struct FogPayload      { Core::Color color; float density, base, falloff, groundBend; }; // SetFog, SetHeightFog: DrawingState::fog*
 
-        struct TimePayload     { double seconds; };                       // SetAnimationTime
+        // SetFog, SetHeightFog: DrawingState::fog*
+        struct FogPayload
+        {
+            Core::Color color;
+            float density, base, falloff, groundBend;
+        };
 
-        struct ShadowsPayload  { Assets::StaticSetHandle set; float distance; };   // CastShadows
+        // SetAnimationTime
+        struct TimePayload
+        {
+            double seconds;
+        };
 
-        struct StaticSetPayload { Assets::StaticSetHandle set; };         // DrawStatic
+        // CastShadows
+        struct ShadowsPayload
+        {
+            Assets::StaticSetHandle set;
+            float distance;
+        };
+
+        // DrawStatic
+        struct StaticSetPayload
+        {
+            Assets::StaticSetHandle set;
+        };
 
         Kind kind = Kind::DrawMesh;
-        union {
+        union
+        {
             DrawMeshPayload drawMesh{}; // NSDMI -> union ma default ctor (pole v DrawListu)
             DrawAxisPayload drawAxis;
             MatrixPayload   matrix;
@@ -129,7 +193,8 @@ namespace GLibpp::Render {
     //    z Release pres ScopedContractAssertsOff.
     //  - backend nezna (zadny parametr sablony), takze stavba snimku ve hre
     //    nemusi byt sablona
-    class DrawList {
+    class DrawList
+    {
 
     public:
 
@@ -170,9 +235,12 @@ namespace GLibpp::Render {
         // Nakresli instanci s transformaci world * localTransform, jejim
         // materialem a odstinem. Instance se zkopiruje - po navratu ji hra smi
         // zmenit nebo zahodit. Bez meshe (MESH_HANDLE_INVALID) ji prehrani tise preskoci.
-        void drawMesh(const Mtx4& world, const Assets::MeshInstance& instance) {
+        void drawMesh(const Mtx4& world, const Assets::MeshInstance& instance)
+        {
             if (Command* c = push(Kind::DrawMesh))
+            {
                 c->drawMesh = { world * instance.localTransform, instance.mesh, instance.material, instance.color };
+            }
         }
 
         // Nakresli zapecenou sadu nemennych objektu
@@ -183,8 +251,12 @@ namespace GLibpp::Render {
         // rozsah vzdalenosti (MeshInstance::visibleFrom, visibleTo) a mimo
         // dosah materialu (Material::maxDistance). STATIC_SET_HANDLE_INVALID se
         // tise preskoci.
-        void drawStatic(Assets::StaticSetHandle set) {
-            if (Command* c = push(Kind::DrawStatic)) c->staticSet = { set };
+        void drawStatic(Assets::StaticSetHandle set)
+        {
+            if (Command* c = push(Kind::DrawStatic))
+            {
+                c->staticSet = { set };
+            }
         }
 
         // Stiny smeroveho svetla (Funkce-41): sada je od tohoto mista vrha na
@@ -200,34 +272,54 @@ namespace GLibpp::Render {
         // kamery nebo cernym, s jinou nez perspektivni projekci
         // (Mtx4::Perspective) a s nekladnou vzdalenosti. Stiny z drivejsiho
         // castShadows i tak skonci, plati vzdy jen posledni.
-        void castShadows(Assets::StaticSetHandle set, float distance) {
-            if (Command* c = push(Kind::CastShadows)) c->shadows = { set, distance };
+        void castShadows(Assets::StaticSetHandle set, float distance)
+        {
+            if (Command* c = push(Kind::CastShadows))
+            {
+                c->shadows = { set, distance };
+            }
         }
 
         // Tri barevne osy jednotkove delky v prostoru world (X, Y, Z z pocatku).
         // Cary hloubku nectou ani nepisi: kresli se pres vse, co bylo
         // nakresleno drive, a co se nakresli po nich, je prekryje.
-        void drawAxis(const Mtx4& world) {
-            if (Command* c = push(Kind::DrawAxis)) c->drawAxis = { world };
+        void drawAxis(const Mtx4& world)
+        {
+            if (Command* c = push(Kind::DrawAxis))
+            {
+                c->drawAxis = { world };
+            }
         }
 
         // Matice pohledu (svet -> kamera), napr. Camera::calculateViewMatrix.
-        void setView(const Mtx4& matrix) {
-            if (Command* c = push(Kind::SetView)) c->matrix = { matrix };
+        void setView(const Mtx4& matrix)
+        {
+            if (Command* c = push(Kind::SetView))
+            {
+                c->matrix = { matrix };
+            }
         }
 
         // Projekce (kamera -> clip prostor), napr. Mtx4::Perspective. Vrchol se
         // sklada projection * view * world * localTransform.
-        void setProjection(const Mtx4& matrix) {
-            if (Command* c = push(Kind::SetProjection)) c->matrix = { matrix };
+        void setProjection(const Mtx4& matrix)
+        {
+            if (Command* c = push(Kind::SetProjection))
+            {
+                c->matrix = { matrix };
+            }
         }
 
         // Obdelnik targetu v pixelech, do ktereho se obraz mapuje; obvykle
         // FrameInfo::viewport (cely framebuffer). Neorezava: co presahuje
         // projekci, se nakresli i mimo obdelnik (az po okraj targetu); clear
         // ho take ignoruje.
-        void setViewport(const Viewport& viewport) {
-            if (Command* c = push(Kind::SetViewport)) c->viewport = { viewport };
+        void setViewport(const Viewport& viewport)
+        {
+            if (Command* c = push(Kind::SetViewport))
+            {
+                c->viewport = { viewport };
+            }
         }
 
         // Kam se kresli barva (setFramebuffer) a hloubka (setDepthbuffer):
@@ -238,19 +330,31 @@ namespace GLibpp::Render {
         // k texture se tedy hloubka okna s vyhlazenim nepripoji. Hloubkovy
         // target jako framebuffer nebo barevny jako depth buffer je chyba hry
         // (submitDrawList ji nahlasi a target nenavaze).
-        void setFramebuffer(TargetHandle target) {
-            if (Command* c = push(Kind::SetFramebuffer)) c->target = { target };
+        void setFramebuffer(TargetHandle target)
+        {
+            if (Command* c = push(Kind::SetFramebuffer))
+            {
+                c->target = { target };
+            }
         }
 
-        void setDepthbuffer(TargetHandle target) {
-            if (Command* c = push(Kind::SetDepthbuffer)) c->target = { target };
+        void setDepthbuffer(TargetHandle target)
+        {
+            if (Command* c = push(Kind::SetDepthbuffer))
+            {
+                c->target = { target };
+            }
         }
 
         // Smaze nastaveny framebuffer na color a nastaveny depth buffer na
         // nejvzdalenejsi hloubku (co z nich nastavene je) - cele, viewport
         // nebere v uvahu.
-        void clear(const Core::Color& color) {
-            if (Command* c = push(Kind::Clear)) c->clear = { color };
+        void clear(const Core::Color& color)
+        {
+            if (Command* c = push(Kind::Clear))
+            {
+                c->clear = { color };
+            }
         }
 
         // Ladici rezim dalsich DrawMesh: textura materialu (po retezu
@@ -258,8 +362,12 @@ namespace GLibpp::Render {
         // odstinem (ResourceManager::textureSetDebugTint) - je videt, ktera
         // kvalita se opravdu kresli. Plati jen pro shader TexturedLit. Neni v
         // materialu, protoze se prepina za behu pro cely pohled.
-        void setDebugTint(bool enabled) {
-            if (Command* c = push(Kind::SetDebugTint)) c->flag = { enabled };
+        void setDebugTint(bool enabled)
+        {
+            if (Command* c = push(Kind::SetDebugTint))
+            {
+                c->flag = { enabled };
+            }
         }
 
         // Zachyceni obrazu do textury: zkopiruje barevny obsah framebufferu,
@@ -268,15 +376,23 @@ namespace GLibpp::Render {
         // obraz tak, jak vypadal v miste tohoto commandu.
         // Textura MUSI byt oznacena jako dynamicka (TextureData::dynamic);
         // do jine se nezachyti nic. Presny kontrakt je u Render::submitDrawList.
-        void copyColor(Assets::TextureHandle texture) {
-            if (Command* c = push(Kind::CopyColor)) c->texture = { texture };
+        void copyColor(Assets::TextureHandle texture)
+        {
+            if (Command* c = push(Kind::CopyColor))
+            {
+                c->texture = { texture };
+            }
         }
 
         // Totez pro hloubku: prevede prave nastaveny depth buffer
         // (SetDepthbuffer) do textury jako odstiny sedi - blizke svetle,
         // vzdalene a nepokryte cerne.
-        void copyDepthGray(Assets::TextureHandle texture) {
-            if (Command* c = push(Kind::CopyDepthGray)) c->texture = { texture };
+        void copyDepthGray(Assets::TextureHandle texture)
+        {
+            if (Command* c = push(Kind::CopyDepthGray))
+            {
+                c->texture = { texture };
+            }
         }
 
         // Smerove svetlo pruchodu (backlog Funkce-17): towardLight je smer OD
@@ -290,7 +406,8 @@ namespace GLibpp::Render {
         // ambient = ambientni podlaha 0..1 (cast plne barvy, kterou ma plocha
         // odvracena od svetla); mimo rozsah se orizne, NaN = 0. Plati jako smer az do
         // dalsiho SetLight.
-        void setLight(const Vec4& towardLight, float ambient = kDefaultAmbient) {
+        void setLight(const Vec4& towardLight, float ambient = kDefaultAmbient)
+        {
             const LightColor a = clampedLight(lightGray(ambient));
             setLight(towardLight, lightGray(1.0f - a.r), a);
         }
@@ -299,8 +416,12 @@ namespace GLibpp::Render {
         // towardLight (slunce), ambient = barva svetla odevsad (obloha). Barva
         // povrchu se nasobi souctem ambient + diffuse * cos(uhel dopadu) po
         // slozkach, soucet se orizne na 1. Slozky mimo 0..1 se oriznou, NaN = 0.
-        void setLight(const Vec4& towardLight, const LightColor& diffuse, const LightColor& ambient) {
-            if (Command* c = push(Kind::SetLight)) c->light = { towardLight.x, towardLight.y, towardLight.z, diffuse, ambient };
+        void setLight(const Vec4& towardLight, const LightColor& diffuse, const LightColor& ambient)
+        {
+            if (Command* c = push(Kind::SetLight))
+            {
+                c->light = { towardLight.x, towardLight.y, towardLight.z, diffuse, ambient };
+            }
         }
 
         // Parametry vertex shaderu klienta pro dalsi kresleni s materialem,
@@ -311,8 +432,10 @@ namespace GLibpp::Render {
         // naposled nic nastaveno nebylo, dostane vychozi Params - a s nimi
         // zacina kazdy snimek.
         template <Assets::VertexShader Shader>
-        void setVertexParams(const typename Shader::Params& params) {
-            if (Command* c = push(Kind::SetVertexParams)) {
+        void setVertexParams(const typename Shader::Params& params)
+        {
+            if (Command* c = push(Kind::SetVertexParams))
+            {
                 c->vertexParams = { &Assets::kVertexProgram<Shader>, {} };
                 std::memcpy(c->vertexParams.data, &params, sizeof(params));
             }
@@ -322,8 +445,12 @@ namespace GLibpp::Render {
         // sekundy od libovolneho pocatku; bez nej 0 = textury stoji. Hra ho ma
         // vzit ze sveho stavu (interpolovany cas logiky), at pohyb necuka a pri
         // pozastaveni stoji. Neplatny (NaN, nekonecno) se chova jako 0.
-        void setAnimationTime(double seconds) {
-            if (Command* c = push(Kind::SetAnimationTime)) c->time = { seconds };
+        void setAnimationTime(double seconds)
+        {
+            if (Command* c = push(Kind::SetAnimationTime))
+            {
+                c->time = { seconds };
+            }
         }
 
         // Mlha pro dalsi kresleni, vsude stejne husta (opar v dalce). density =
@@ -332,7 +459,8 @@ namespace GLibpp::Render {
         // Osy (drawAxis) ani pozadi mlha nezahali: aby vzdalene objekty
         // nekoncily hranou, at ma clear stejnou barvu. Potrebuje perspektivni
         // projekci (Mtx4::Perspective), s jinou se nekresli. Kazdy snimek zacina bez mlhy.
-        void setFog(const Core::Color& color, float density) {
+        void setFog(const Core::Color& color, float density)
+        {
             pushFog(color, density, 0.0f, 0.0f, 0.0f);
         }
 
@@ -342,7 +470,8 @@ namespace GLibpp::Render {
         // groundBend: zem klesa o groundBend * d^2 se vzdalenosti d od kamery a
         // vyska se meri od ni (priblizne, viz Fog::groundBend); 0 = rovna zem.
         // Nahradi setFog a naopak - plati posledni.
-        void setHeightFog(const Core::Color& color, float density, float base, float falloff, float groundBend = 0.0f) {
+        void setHeightFog(const Core::Color& color, float density, float base, float falloff, float groundBend = 0.0f)
+        {
             const bool valid = falloff > 0.0f && std::isfinite(falloff) && std::isfinite(base) && std::isfinite(groundBend);
             pushFog(color, valid ? density : 0.0f, valid ? base : 0.0f, valid ? falloff : 0.0f, valid ? groundBend : 0.0f);
         }
@@ -350,27 +479,53 @@ namespace GLibpp::Render {
         // ---- sprava listu / iterace (submit faze) ----
 
         // Vyprazdni seznam pred stavbou dalsiho snimku (vola FramePipeline).
-        void reset() noexcept { count = 0; droppedCount = 0; }
+        void reset() noexcept
+        {
+            count = 0;
+            droppedCount = 0;
+        }
 
-        size_t size() const noexcept { return count; }
+        size_t size() const noexcept
+        {
+            return count;
+        }
 
         // kolik commandu se od posledniho reset() neveslo a bylo zahozeno
-        size_t dropped() const noexcept { return droppedCount; }
+        size_t dropped() const noexcept
+        {
+            return droppedCount;
+        }
 
-        size_t capacity() const noexcept { return cap; }
+        size_t capacity() const noexcept
+        {
+            return cap;
+        }
 
-        const Command* begin() const noexcept { return commands.get(); }
-        const Command* end() const noexcept { return commands.get() + count; }
+        const Command* begin() const noexcept
+        {
+            return commands.get();
+        }
+
+        const Command* end() const noexcept
+        {
+            return commands.get() + count;
+        }
 
     private:
 
-        void pushFog(const Core::Color& color, float density, float base, float falloff, float groundBend) {
+        void pushFog(const Core::Color& color, float density, float base, float falloff, float groundBend)
+        {
             const bool valid = density > 0.0f && std::isfinite(density);
-            if (Command* c = push(Kind::SetFog)) c->fog = { color, valid ? density : 0.0f, base, falloff, groundBend };
+            if (Command* c = push(Kind::SetFog))
+            {
+                c->fog = { color, valid ? density : 0.0f, base, falloff, groundBend };
+            }
         }
 
-        Command* push(Kind kind) noexcept {
-            if (count >= cap) {
+        Command* push(Kind kind) noexcept
+        {
+            if (count >= cap)
+            {
                 ++droppedCount;
                 GLIBPP_CONTRACT_ASSERT(count < cap, "DrawList je plny - zvys kapacitu (drawListCapacity hry)");
                 return nullptr;

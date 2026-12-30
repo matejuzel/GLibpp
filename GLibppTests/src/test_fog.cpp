@@ -20,7 +20,8 @@
 
 #include "TestRunner.h"
 
-namespace {
+namespace
+{
 
     namespace Assets = GLibpp::Assets;
     namespace Core = GLibpp::Core;
@@ -53,7 +54,11 @@ namespace {
 
     constexpr double kEyeHeight = 5.0;
 
-    struct Ray { double x, y, z, worldY; };   // smer ve view space (hloubka 1) a jeho svetova slozka Y
+    // smer ve view space (hloubka 1) a jeho svetova slozka Y
+    struct Ray
+    {
+        double x, y, z, worldY;
+    };
 
     // paprsek stredem pixelu viewportu (vx, vy, vw, vh) pro projection() a tilted()
     Ray rayOf(int x, int y, double vx, double vy, double vw, double vh)
@@ -94,29 +99,42 @@ namespace {
         double worst = 0.0, worstHeight = 0.0;
         double least = 1.0, most = 0.0;
         for (const int x : { 0, 100, 319 })
+        {
             for (const int y : { 0, 32, 70, 239 })   // radek 32 je kolem vodorovneho smeru
+            {
                 for (const double depth : { 0.5, 6.0, 40.0 })
                 {
                     const Ray r = rayOf(x, y, 0, 0, W, H);
                     const double length = depth * std::sqrt(r.x * r.x + r.y * r.y + 1.0);
-                    drawingState.fogDensity = 0.05f; drawingState.fogFalloff = 0.0f; drawingState.fogBase = 0.0f;
+                    drawingState.fogDensity = 0.05f;
+                    drawingState.fogFalloff = 0.0f;
+                    drawingState.fogBase = 0.0f;
                     worst = std::max(worst, std::fabs(Render::fogAmount(drawingState.fog(), x, y, float(1.0 / depth)) - (1.0 - std::exp(-0.05 * length))));
                     for (const double falloff : { 0.8, 4.0, 5000.0 })
+                    {
                         for (const double base : { -2.0, 5.0, 9.0 })
                         {
-                            drawingState.fogFalloff = float(falloff); drawingState.fogBase = float(base);
+                            drawingState.fogFalloff = float(falloff);
+                            drawingState.fogBase = float(base);
                             const double amount = Render::fogAmount(drawingState.fog(), x, y, float(1.0 / depth));
                             worstHeight = std::max(worstHeight, std::fabs(amount - integrated(0.05, base, falloff, length, depth * r.worldY)));
-                            least = std::min(least, amount); most = std::max(most, amount);
+                            least = std::min(least, amount);
+                            most = std::max(most, amount);
                         }
+                    }
                 }
+            }
+        }
         check(worst < 1e-4, "mlha: podle skutecne vzdalenosti, ne podle hloubky (odchylka " + std::to_string(worst) + ")");
         check(worstHeight < 1e-4 && least < 0.01 && most > 0.95,
             "mlha podle vysky: souhlasi se souctem podel paprsku (odchylka " + std::to_string(worstHeight) + ")");
 
         // presne vodorovny paprsek: hustota je vsude stejna
         Render::Fog level;
-        level.density = 0.1f; level.invFalloff = 0.5f; level.cameraLevel = 1.0f; level.cameraExp = std::exp(-1.0f);
+        level.density = 0.1f;
+        level.invFalloff = 0.5f;
+        level.cameraLevel = 1.0f;
+        level.cameraExp = std::exp(-1.0f);
         check(std::fabs(Render::fogAmount(level, 0, 0, 1.0f / 8.0f) - (1.0 - std::exp(-0.1 * 8.0 * std::exp(-1.0)))) < 1e-5,
             "mlha podle vysky: vodorovny paprsek");
 
@@ -124,11 +142,14 @@ namespace {
         bool finite = true;
         drawingState.fogFalloff = 0.01f;
         for (const float base : { -1e6f, 1e6f, 5.0f })
-            for (const float depth : { 0.01f, 1.0f, 1e6f }) {
+        {
+            for (const float depth : { 0.01f, 1.0f, 1e6f })
+            {
                 drawingState.fogBase = base;
                 const float amount = Render::fogAmount(drawingState.fog(), 10, 200, 1.0f / depth);
                 finite = finite && amount >= 0.0f && amount <= 1.0f;
             }
+        }
         check(finite, "mlha podle vysky: extremni vysky daji porad 0..1");
         drawingState.fogBase = 1e6f;
         check(Render::fogAmount(drawingState.fog(), 10, 200, 1.0f) == 1.0f, "mlha podle vysky: hluboko pod zakladnou neni videt nic");
@@ -136,7 +157,8 @@ namespace {
         // Zakriveny povrch: bod lezici na nem ma vysku 0, i kdyz je pod rovinou.
         // Paprsek dolu protne povrch y = -bend * vodorovna^2.
         drawingState = fogDrawingState();
-        drawingState.fogDensity = 0.05f; drawingState.fogFalloff = 4.0f;
+        drawingState.fogDensity = 0.05f;
+        drawingState.fogFalloff = 4.0f;
         constexpr double kBend = 0.005;
         drawingState.fogGroundBend = float(kBend);
         const Ray r = rayOf(160, 150, 0, 0, W, H);
@@ -165,9 +187,13 @@ namespace {
         drawingState.depthbufferHandle = backend.targetCreate(Render::RenderTargetDescriptor::Depthbuffer32F(W, H));
         const Assets::MeshHandle wall = resources.meshRegister(Geometry::MeshFactory::CreateQuad(200.0f));
         const Assets::MeshHandle ball = resources.meshRegister(Geometry::MeshFactory::CreateSphere(2.0f, 12));
-        for (const auto h : { wall, ball }) backend.meshRegister(h, resources.meshGet(h));
+        for (const auto h : { wall, ball })
+        {
+            backend.meshRegister(h, resources.meshGet(h));
+        }
 
-        const auto draw = [&](Assets::MeshHandle mesh, float z, FragmentShaderId shader, bool wired) {
+        const auto draw = [&](Assets::MeshHandle mesh, float z, FragmentShaderId shader, bool wired)
+        {
             drawingState.clearColor = Core::Color(0, 0, 0, 0);
             backend.clear(drawingState);
             drawingState.fragmentShader = shader;
@@ -185,16 +211,28 @@ namespace {
         double worst = 0.0;
         int center = 0, corner = 0;
         for (int y = 30; y < 190; ++y)
-            for (int x = 40; x < 280; ++x) {
+        {
+            for (int x = 40; x < 280; ++x)
+            {
                 const Ray r = rayOf(x, y, 40, 30, 240, 160);
                 const double k = 1.0 - std::exp(-0.03 * 20.0 * std::sqrt(r.x * r.x + r.y * r.y + 1.0));
                 const uint32_t p = image[size_t(y) * W + x];
                 const int red = int((p >> 16) & 0xFF), green = int((p >> 8) & 0xFF), blue = int(p & 0xFF);
                 worst = std::max({ worst, std::fabs(red - 200.0 * (1.0 - k)), std::fabs(green - (40.0 + 60.0 * k)), std::fabs(blue - 250.0 * k) });
-                if (p >> 24 != 0xFF) worst = 1000.0;
-                if (x == 120 && y == 105) center = blue;
-                if (x == 279 && y == 30) corner = blue;
+                if (p >> 24 != 0xFF)
+                {
+                    worst = 1000.0;
+                }
+                if (x == 120 && y == 105)
+                {
+                    center = blue;
+                }
+                if (x == 279 && y == 30)
+                {
+                    corner = blue;
+                }
             }
+        }
         check(worst < 2.5, "mlha: pixely steny maji barvu podle sve vzdalenosti (odchylka " + std::to_string(worst) + ")");
         check(corner > center + 10, "mlha: roh rovne steny je dal nez jeji stred, takze je mlhavejsi");
 
@@ -202,6 +240,7 @@ namespace {
         // obraz nezmeni, husta ho cely prekryje. Vypln i obrys.
         drawingState.setViewport({ 0, 0, W, H });
         for (uint32_t id = 0; id < uint32_t(FragmentShaderId::Count); ++id)
+        {
             for (const bool wired : { false, true })
             {
                 const auto shader = static_cast<FragmentShaderId>(id);
@@ -212,14 +251,22 @@ namespace {
                 drawingState.fogDensity = 1e3f;
                 const auto dense = draw(ball, -6.0f, shader, wired);
                 size_t covered = 0, hidden = 0;
-                for (size_t i = 0; i < plain.size(); ++i) {
-                    if (plain[i] == 0) continue;
+                for (size_t i = 0; i < plain.size(); ++i)
+                {
+                    if (plain[i] == 0)
+                    {
+                        continue;
+                    }
                     ++covered;
-                    if ((dense[i] & 0xFFFFFFu) == (kFog.toRGBA() & 0xFFFFFFu)) ++hidden;
+                    if ((dense[i] & 0xFFFFFFu) == (kFog.toRGBA() & 0xFFFFFFu))
+                    {
+                        ++hidden;
+                    }
                 }
                 check(thin == plain && covered > 100 && hidden == covered,
                     "mlha: shader " + std::to_string(id) + (wired ? " (obrys)" : "") + " kresli totez, jen zahalene");
             }
+        }
     }
 
     // Kresleni bez mlhy nesmi jit pres obal Fogged: obraz by byl stejny, jen pomalejsi.
@@ -230,7 +277,8 @@ namespace {
         drawingState.fogDensity = 0.01f;
         check(Render::fogEnabled(drawingState.fog()), "mlha: s hustotou se kresli shadery s mlhou");
         bool distinct = true;
-        for (uint32_t id = 0; id < uint32_t(FragmentShaderId::Count); ++id) {
+        for (uint32_t id = 0; id < uint32_t(FragmentShaderId::Count); ++id)
+        {
             const auto shader = static_cast<FragmentShaderId>(id);
             distinct = distinct && Render::RasterizerDIB::fragmentFunction(shader, false) != Render::RasterizerDIB::fragmentFunction(shader, true);
         }
@@ -241,7 +289,12 @@ namespace {
     {
         Render::DrawList list(4);
         const float nan = std::numeric_limits<float>::quiet_NaN(), inf = std::numeric_limits<float>::infinity();
-        const auto last = [&list] { const auto p = list.begin()->fog; list.reset(); return p; };
+        const auto last = [&list]
+        {
+            const auto p = list.begin()->fog;
+            list.reset();
+            return p;
+        };
 
         list.setFog(kFog, 0.25f);
         const auto plain = last();
@@ -251,21 +304,29 @@ namespace {
         check(height.density == 0.25f && height.base == -3.0f && height.falloff == 8.0f && height.groundBend == 0.125f, "setHeightFog: hustota, zakladna, pokles s vyskou a pokles zeme");
 
         bool off = true;
-        for (const float bad : { nan, inf, -inf, -1.0f, 0.0f }) {
-            list.setFog(kFog, bad); off = off && last().density == 0.0f;
-            list.setHeightFog(kFog, bad, 0.0f, 1.0f); off = off && last().density == 0.0f;
-            list.setHeightFog(kFog, 1.0f, 0.0f, bad); off = off && last().density == 0.0f;
+        for (const float bad : { nan, inf, -inf, -1.0f, 0.0f })
+        {
+            list.setFog(kFog, bad);
+            off = off && last().density == 0.0f;
+            list.setHeightFog(kFog, bad, 0.0f, 1.0f);
+            off = off && last().density == 0.0f;
+            list.setHeightFog(kFog, 1.0f, 0.0f, bad);
+            off = off && last().density == 0.0f;
         }
-        for (const float bad : { nan, inf }) {
-            list.setHeightFog(kFog, 1.0f, bad, 1.0f); off = off && last().density == 0.0f;
-            list.setHeightFog(kFog, 1.0f, 0.0f, 1.0f, bad); off = off && last().density == 0.0f;
+        for (const float bad : { nan, inf })
+        {
+            list.setHeightFog(kFog, 1.0f, bad, 1.0f);
+            off = off && last().density == 0.0f;
+            list.setHeightFog(kFog, 1.0f, 0.0f, 1.0f, bad);
+            off = off && last().density == 0.0f;
         }
         check(off, "mlha: neplatny parametr = bez mlhy");
     }
 
 }
 
-namespace GLibppTests {
+namespace GLibppTests
+{
 
     void runFogTests()
     {

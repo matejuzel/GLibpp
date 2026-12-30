@@ -190,11 +190,17 @@ $mutations = @(
            New = 'pitch -= static_cast<float>(motionY)' }) },
 
     @{ Name = "kolem auta: navrat se nespusti"; File = $orbitLook; Edits = @(
-        @{ Old = 'if (idle <= kReturnDelay) return;'
+        @{ Old = 'if (idle <= kReturnDelay)
+        {
+            return;
+        }'
            New = 'return;' }) },
 
     @{ Name = "kolem auta: navrat zacne hned"; File = $orbitLook; Edits = @(
-        @{ Old = 'if (idle <= kReturnDelay) return;'
+        @{ Old = '        if (idle <= kReturnDelay)
+        {
+            return;
+        }'
            New = '' }) },
 
     @{ Name = "kolem auta: navrat se rozjede naplno hned"; File = $orbitLook; Edits = @(
@@ -223,7 +229,10 @@ $mutations = @(
            New = '' }) },
 
     @{ Name = "kolem auta: odchylka se nevynuluje"; File = $orbitLook; Edits = @(
-        @{ Old = 'if (std::fabs(yaw) < 1e-3f && std::fabs(pitch) < 1e-3f) yaw = pitch = 0.0f;'
+        @{ Old = '        if (std::fabs(yaw) < 1e-3f && std::fabs(pitch) < 1e-3f)
+        {
+            yaw = pitch = 0.0f;
+        }'
            New = '' }) },
 
     @{ Name = "kolem auta: otaci se i bez zamceneho kurzoru"; File = $demoGame; Edits = @(
@@ -243,7 +252,10 @@ $mutations = @(
            New = '' }) },
 
     @{ Name = "sada: obalka bunky jen z prvniho objektu"; File = $staticSet; Edits = @(
-        @{ Old = 'for (size_t i = first + 1; i < last; ++i) grow(box, entries[i].world.min, entries[i].world.max);'
+        @{ Old = '            for (size_t i = first + 1; i < last; ++i)
+            {
+                grow(box, entries[i].world.min, entries[i].world.max);
+            }'
            New = '' }) },
 
     @{ Name = "sada: obalka objektu bez jeho transformace"; File = $staticSet; Edits = @(
@@ -251,16 +263,19 @@ $mutations = @(
            New = 'const Vec4 p = Vec4(' }) },
 
     @{ Name = "sada: objekt s neplatnou polohou se zahazuje s bunkou"; File = $staticSet; Edits = @(
-        @{ Old = 'if (!std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z) || p.w != 1.0f) return {};'
+        @{ Old = '                if (!std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z) || p.w != 1.0f)
+                {
+                    return {};
+                }'
            New = '' }) },
 
     @{ Name = "sada: neafinni model se pocita do obalky"; File = $staticSet; Edits = @(
-        @{ Old = ' || p.w != 1.0f) return {};'
-           New = ') return {};' }) },
+        @{ Old = 'if (!std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z) || p.w != 1.0f)'
+           New = 'if (!std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z))' }) },
 
     @{ Name = "sada: sada se nerozdeli na bunky"; File = $staticSet; Edits = @(
-        @{ Old = 'if (last - first <= target) {'
-           New = 'if (last - first <= entries.size()) {' }) },
+        @{ Old = 'if (last - first <= target)'
+           New = 'if (last - first <= entries.size())' }) },
 
     @{ Name = "sada: bunky se deli bez ohledu na polohu"; File = $staticSet; Edits = @(
         @{ Old = 'return ca != cb ? ca < cb : a.source < b.source;'
@@ -279,7 +294,10 @@ $mutations = @(
            New = '++inRun;' }) },
 
     @{ Name = "sada: instance bez meshe se nevynecha"; File = $staticSet; Edits = @(
-        @{ Old = 'if (in.mesh == MESH_HANDLE_INVALID) continue;'
+        @{ Old = '                if (in.mesh == MESH_HANDLE_INVALID)
+                {
+                    continue;
+                }'
            New = '' }) },
 
     @{ Name = "sada: viditelnost bunek je obracena"; File = $submit; Edits = @(
@@ -306,8 +324,12 @@ $mutations = @(
            New = 'return distanceSquared > from &&' }) },
 
     @{ Name = "sada: rozsah vzdalenosti casti je jen z prvni polozky"; File = "GLibpp\src\Engine\Assets\StaticSet.h"; Edits = @(
-        @{ Old = 'from = (std::min)(from, o.from); to = (std::max)(to, o.to);'
-           New = '' }) },
+        @{ Old = 'void join(const Range& o)
+            {
+                from = (std::min)(from, o.from);
+                to = (std::max)(to, o.to);
+            }'
+           New = 'void join(const Range& o) {  }' }) },
 
     @{ Name = "sada: rozsah vzdalenosti casti bez polomeru pocatku"; File = $submit; Edits = @(
         @{ Old = 'const float radius = origins.radius + slack;'
@@ -331,25 +353,32 @@ $mutations = @(
 
     @{ Name = "sada: usek kresli materialem predchoziho"; File = $submit; Edits = @(
         @{ Old = 'bindMaterial(material);
-                    if (shadows) drawingState.fragmentShader = Assets::FragmentShaderId::Solid;   // barva se nepise
+                    if (shadows)
+                    {
+                        drawingState.fragmentShader = Assets::FragmentShaderId::Solid;   // barva se nepise
+                    }
                     const Culling culling(drawingState, *material.vertexShader);
-                    // kdy se nesmi davkovat'
-           New = 'const Culling culling(drawingState, *material.vertexShader); // kdy se nesmi davkovat' }) },
+                    // kdy se nesmi davkovat: viz submitMeshRun'
+           New = 'const Culling culling(drawingState, *material.vertexShader); // kdy se nesmi davkovat: viz submitMeshRun' }) },
 
     @{ Name = "sada: davkuje se i bez hloubky a dratene modely"; File = $submit; Edits = @(
         @{ Old = 'const bool single = material.wireframe || drawingState.depthbufferHandle == TARGET_INVALID || arenaCapacity == 0;'
            New = 'const bool single = arenaCapacity == 0;' }) },
 
     @{ Name = "sada: plna arena zahodi zbytek davky"; File = $submit; Edits = @(
-        @{ Old = 'if (count == arenaCapacity) { sendBatch(run.mesh, arena, count); count = 0; }'
-           New = 'if (count == arenaCapacity) count = 0;' }) },
+        @{ Old = '{
+                                sendBatch(run.mesh, arena, count);'
+           New = '{' }) },
 
     @{ Name = "sada: pripravena arena se nepouzije"; File = $submit; Edits = @(
         @{ Old = 'const bool ownArena = state.staticArenaCapacity > batchArenaCapacity;'
            New = 'const bool ownArena = false;' }) },
 
     @{ Name = "sada: cizi handle sady se nenahlasi"; File = $submit; Edits = @(
-        @{ Old = 'else if (!(set == Assets::STATIC_SET_HANDLE_INVALID)) r.misuse(SubmitMisuse::UnknownStaticSet, set);'
+        @{ Old = '                else if (!(set == Assets::STATIC_SET_HANDLE_INVALID))
+                {
+                    r.misuse(SubmitMisuse::UnknownStaticSet, set);
+                }'
            New = '' }) },
 
     @{ Name = "sada: snimek nepripravi arenu pro sady"; File = $framePipeline; Edits = @(
@@ -357,11 +386,17 @@ $mutations = @(
            New = '' }) },
 
     @{ Name = "sada: registrace nekontroluje mesh a material"; File = $resourceManager; Edits = @(
-        @{ Old = 'if (rejected(!valid, Misuse::InvalidStaticInstance, "staticSetRegister")) return STATIC_SET_HANDLE_INVALID;'
+        @{ Old = 'if (rejected(!valid, Misuse::InvalidStaticInstance, "staticSetRegister"))
+            {
+                return STATIC_SET_HANDLE_INVALID;
+            }'
            New = '(void)valid;' }) },
 
     @{ Name = "sada: registrace jde i po freeze"; File = $resourceManager; Edits = @(
-        @{ Old = 'if (rejected(isFrozen(), Misuse::AfterFreeze, "staticSetRegister")) return STATIC_SET_HANDLE_INVALID;'
+        @{ Old = '            if (rejected(isFrozen(), Misuse::AfterFreeze, "staticSetRegister"))
+            {
+                return STATIC_SET_HANDLE_INVALID;
+            }'
            New = '' }) },
 
     @{ Name = "sada: zmena zapeceneho meshe se nehlasi"; File = $resourceManager; Edits = @(
@@ -429,7 +464,10 @@ $mutations = @(
            New = 'head = (head + N - 1) % N;' }) },
 
     @{ Name = "historie: size() neni omezena kapacitou"; File = $history; Edits = @(
-        @{ Old = 'if (count < N) ++count;'
+        @{ Old = 'if (count < N)
+        {
+            ++count;
+        }'
            New = '++count;' }) },
 
     @{ Name = "historie: nova historie se hlasi jako plna"; File = $history; Edits = @(
@@ -437,8 +475,8 @@ $mutations = @(
            New = 'size_t count = N; // kolik' }) },
 
     @{ Name = "vyber stavu: hledani dvojice se zastavi obracene"; File = $snapshot; Edits = @(
-        @{ Old = 'if (visualTime >= timeOfAge(age)) break;'
-           New = 'if (visualTime < timeOfAge(age)) break;' }) },
+        @{ Old = 'if (visualTime >= timeOfAge(age))'
+           New = 'if (visualTime < timeOfAge(age))' }) },
 
     @{ Name = "vyber stavu: hledani nedojde k nejstarsi dvojici"; File = $snapshot; Edits = @(
         @{ Old = 'for (size_t age = 1; age + 1 < count; ++age)'
@@ -461,7 +499,10 @@ $mutations = @(
            New = ': (visualTime >= timeOlder ? 0.0 : 1.0);' }) },
 
     @{ Name = "vyber stavu: jediny stav se paruje se slotem bez stavu"; File = $snapshot; Edits = @(
-        @{ Old = 'if (count < 2) return SnapshotPair{};'
+        @{ Old = 'if (count < 2)
+    {
+        return SnapshotPair{};
+    }'
            New = ';' }) },
 
     # puvodni chyba doslova: do vyberu sly vsechny sloty historie, i ty,
@@ -471,16 +512,16 @@ $mutations = @(
            New = 'const size_t count = history.capacity();' }) },
 
     @{ Name = "draw list: klic davky ignoruje mesh"; File = $submit; Edits = @(
-        @{ Old = 'if (!(draw.mesh == head.mesh) || !(draw.material == head.material)) break;'
-           New = 'if (!(draw.material == head.material)) break;' }) },
+        @{ Old = 'if (!(draw.mesh == head.mesh) || !(draw.material == head.material))'
+           New = 'if (!(draw.material == head.material))' }) },
 
     @{ Name = "draw list: klic davky porovnava jen index meshe, ne generaci"; File = $submit; Edits = @(
-        @{ Old = 'if (!(draw.mesh == head.mesh) || !(draw.material == head.material)) break;'
-           New = 'if (draw.mesh.index != head.mesh.index || !(draw.material == head.material)) break;' }) },
+        @{ Old = 'if (!(draw.mesh == head.mesh) || !(draw.material == head.material))'
+           New = 'if (draw.mesh.index != head.mesh.index || !(draw.material == head.material))' }) },
 
     @{ Name = "draw list: klic davky ignoruje material (i drat se slouci s plnymi)"; File = $submit; Edits = @(
-        @{ Old = 'if (!(draw.mesh == head.mesh) || !(draw.material == head.material)) break;'
-           New = 'if (!(draw.mesh == head.mesh)) break;' }) },
+        @{ Old = 'if (!(draw.mesh == head.mesh) || !(draw.material == head.material))'
+           New = 'if (!(draw.mesh == head.mesh))' }) },
 
     @{ Name = "draw list: slucuje se i bez depth bufferu"; File = $submit; Edits = @(
         @{ Old = 'if (material.wireframe || drawingState.depthbufferHandle == TARGET_INVALID || batchArenaCapacity == 0)'
@@ -579,16 +620,19 @@ $mutations = @(
            New = 'const TargetHandle source = r.drawingState.framebufferHandle;' }) },
 
     @{ Name = "draw list: zachyceni nedorovna rozmer obrazu textury"; File = $submit; Edits = @(
-        @{ Old = 'if (current.width == width && current.height == height) return destination;'
+        @{ Old = 'if (current.width == width && current.height == height)
+                {
+                    return destination;
+                }'
            New = 'return destination;' }) },
 
     @{ Name = "draw list: zachyceni porovnava jen sirku"; File = $submit; Edits = @(
-        @{ Old = 'if (current.width == width && current.height == height) return destination;'
-           New = 'if (current.width == width) return destination;' }) },
+        @{ Old = 'if (current.width == width && current.height == height)'
+           New = 'if (current.width == width)' }) },
 
     @{ Name = "draw list: zachyceni porovnava jen vysku"; File = $submit; Edits = @(
-        @{ Old = 'if (current.width == width && current.height == height) return destination;'
-           New = 'if (current.height == height) return destination;' }) },
+        @{ Old = 'if (current.width == width && current.height == height)'
+           New = 'if (current.height == height)' }) },
 
     @{ Name = "draw list: zachyceni kopiruje i po neuspesne zmene rozmeru"; File = $submit; Edits = @(
         @{ Old = 'return resized;'
@@ -599,19 +643,25 @@ $mutations = @(
            New = 'r.backend.targetCopyColor(destination, source);' }) },
 
     @{ Name = "draw list: zachyceni kopiruje texturu samu do sebe"; File = $submit; Edits = @(
-        @{ Old = 'if (destination == source) [[unlikely]] {'
-           New = 'if (false) {' }) },
+        @{ Old = 'if (destination == source) [[unlikely]]'
+           New = 'if (false)' }) },
 
     @{ Name = "draw list: zachyceni i do staticke textury"; File = $submit; Edits = @(
-        @{ Old = 'if (!resources.textureGet(texture).dynamic) [[unlikely]] {'
-           New = 'if (false) {' }) },
+        @{ Old = 'if (!resources.textureGet(texture).dynamic) [[unlikely]]'
+           New = 'if (false)' }) },
 
     @{ Name = "draw list: zachyceni neresi chybejici zdroj"; File = $submit; Edits = @(
-        @{ Old = 'if (source == TARGET_INVALID) return TARGET_INVALID;'
+        @{ Old = '                if (source == TARGET_INVALID)
+                {
+                    return TARGET_INVALID;
+                }'
            New = '' }) },
 
     @{ Name = "draw list: zachyceni neresi texturu bez obrazu v backendu"; File = $submit; Edits = @(
-        @{ Old = 'if (destination == TARGET_INVALID) return TARGET_INVALID;'
+        @{ Old = '                if (destination == TARGET_INVALID)
+                {
+                    return TARGET_INVALID;
+                }'
            New = '' }) },
 
     @{ Name = "draw list: prohozene radky dispatch tabulky (CopyColor a CopyDepthGray)"; File = $submit; Edits = @(
@@ -647,7 +697,10 @@ $mutations = @(
            New = '' }) },
 
     @{ Name = "demo: skryte panely se dal zachytavaji a kresli"; File = $demoGame; Edits = @(
-        @{ Old = 'if (!scene.panels) return;'
+        @{ Old = '        if (!scene.panels)
+        {
+            return;
+        }'
            New = '' }) },
 
     @{ Name = "demo: vzdalenost kamery bez mezi"; File = $demoGame; Edits = @(
@@ -659,8 +712,11 @@ $mutations = @(
            New = 'forward * 7.0f' }) },
 
     @{ Name = "demo: panely v rozich zahali mlha"; File = $demoGame; Edits = @(
-        @{ Old = 'if (scene.fog != FogMode::None) out.setFog(Color::Grayscale(clearGray), 0.0f);'
-           New = '' }) },
+        @{ Old = '        if (scene.fog != FogMode::None)
+        {
+            out.setFog(Color::Grayscale(clearGray), 0.0f);   // displeje mlha nezahali
+        }'
+           New = '           // displeje mlha nezahali' }) },
 
     @{ Name = "demo: panely v rozich - ram je na panelu hloubky"; File = $demoGame; Edits = @(
         @{ Old = 'out.drawMesh(rightCorner, objects.fbPanelFrame);'
@@ -751,7 +807,10 @@ $mutations = @(
            New = 'r.steerAngle = a.steerAngle;' }) },
 
     @{ Name = "jizda: paprsek ICR i pri rovne jizde (Chyba-6)"; File = $car; Edits = @(
-        @{ Old = 'if (!std::isfinite(icr)) return std::nullopt;'
+        @{ Old = '        if (!std::isfinite(icr))
+        {
+            return std::nullopt;
+        }'
            New = '' }) },
 
     @{ Name = "jizda: interpolace auta nedopocita natoceni prednich kol"; File = $car; Edits = @(
@@ -759,8 +818,10 @@ $mutations = @(
            New = '' }) },
 
     @{ Name = "jizda: kola se v zatacce odvali jako na rovince"; File = $car; Edits = @(
-        @{ Old = 'if (!std::isfinite(icr)) {'
-           New = 'if (true) {' }) },
+        @{ Old = '// rovná jízda (icr = inf pri nulovem rejdu)
+        if (!std::isfinite(icr))'
+           New = '// rovná jízda (icr = inf pri nulovem rejdu)
+        if (true)' }) },
 
     @{ Name = "jizda: otoceni kola se interpoluje bez zabaleni pres 2 pi"; File = $car; Edits = @(
         @{ Old = 'float dRoll = std::remainder(b.rollAngle - a.rollAngle, kTwoPi);'
@@ -779,8 +840,10 @@ $mutations = @(
            New = 'float dYaw = b.yaw - a.yaw;' }) },
 
     @{ Name = "demo: paprsek ICR se v zatacce nekresli"; File = $demoGame; Edits = @(
-        @{ Old = 'out.drawMesh(*icr, objects.icrBeam);'
-           New = ';' }) },
+        @{ Old = '        {
+            out.drawMesh(*icr, objects.icrBeam);
+        }'
+           New = '            ;' }) },
 
     @{ Name = "typ hry: stav nemusi mit interpolaci"; File = $source; Edits = @(
         @{ Old = '{ Slerp(state, state, t) } -> std::convertible_to<typename Game::State>;'
@@ -865,17 +928,9 @@ $mutations = @(
         uint32_t c = baseIndex + 3 + (i * 2);' }) },
 
     @{ Name = "orientace: teren rubem k +Z"; File = $meshFactory; Edits = @(
-        @{ Old = '// --- Triangulace mrizky ---
-    for (uint32_t y = 0; y < size - 1; ++y) {
-        for (uint32_t x = 0; x < size - 1; ++x) {
-            uint32_t i0 = y * size + x;
-            uint32_t i1 = i0 + 1;
+        @{ Old = 'uint32_t i1 = i0 + 1;
             uint32_t i2 = i0 + size;'
-           New = '// --- Triangulace mrizky ---
-    for (uint32_t y = 0; y < size - 1; ++y) {
-        for (uint32_t x = 0; x < size - 1; ++x) {
-            uint32_t i0 = y * size + x;
-            uint32_t i2 = i0 + 1;
+           New = 'uint32_t i2 = i0 + 1;
             uint32_t i1 = i0 + size;' }) },
 
     @{ Name = "orientace: plast valce rubem ven"; File = $meshFactory; Edits = @(
@@ -919,8 +974,11 @@ $mutations = @(
 
     # ---- alfa test, barvy vrcholu a michani na karte (Funkce-32 az Funkce-34) ----
     @{ Name = "material opengl: alfa test se nezepta"; File = $glslMeshFragment; Edits = @(
-        @{ Old = 'else if (nearestTexel().a < 128) discard;'
-           New = '' }) },
+        @{ Old = '        else if (nearestTexel().a < 128)
+        {
+            discard;   // AlphaTested.h
+        }'
+           New = '           // AlphaTested.h' }) },
 
     @{ Name = "material opengl: po michani zustane zapis hloubky vypnuty"; File = $geometryGl; Edits = @(
         @{ Old = 'api.DepthMask(1);'
@@ -939,8 +997,11 @@ $mutations = @(
            New = ': ivec4(lit, texel.a);' }) },
 
     @{ Name = "material d3d12: alfa test se nezepta"; File = $hlslMeshPixel; Edits = @(
-        @{ Old = 'else if (nearestTexel(v.uv).a < 128) discard;'
-           New = '' }) },
+        @{ Old = '        else if (nearestTexel(v.uv).a < 128)
+        {
+            discard;   // AlphaTested.h
+        }'
+           New = '           // AlphaTested.h' }) },
 
     @{ Name = "material d3d12: michani zapise hloubku"; File = $geometryD3D12; Edits = @(
         @{ Old = 'mode.blend ? D3D12_DEPTH_WRITE_MASK_ZERO : D3D12_DEPTH_WRITE_MASK_ALL'
@@ -972,8 +1033,8 @@ $mutations = @(
            New = 'api.DepthMask(1);' }) },
 
     @{ Name = "sada: pruhledna polozka se kresli mezi ostatnimi"; File = $staticSet; Edits = @(
-        @{ Old = 'if (isBlended(in.material)) {'
-           New = 'if (false && isBlended(in.material)) {' }) },
+        @{ Old = 'if (isBlended(in.material))'
+           New = 'if (false && isBlended(in.material))' }) },
 
     @{ Name = "sada: pruhledne polozky v opacnem poradi"; File = $staticSet; Edits = @(
         @{ Old = 'set.blended.push_back(BlendedItem{'
@@ -995,7 +1056,10 @@ $mutations = @(
         @{ Old = 'color->resolveTo(*list, *color->resolved.Get());'
            New = '(void)list;' }) },
     @{ Name = "vyhlazovani: opengl hotovy obraz se neslouci"; File = $backendGl; Edits = @(
-        @{ Old = 'if (color->isMultisampled()) color->resolveTo(color->resolvedFramebuffer);'
+        @{ Old = '            if (color->isMultisampled())
+            {
+                color->resolveTo(color->resolvedFramebuffer);
+            }'
            New = '' }) },
     @{ Name = "vyhlazovani: d3d12 hloubka s jinym poctem vzorku"; File = $backendD3D12; Edits = @(
         @{ Old = 'descriptor.samples = descriptor.usage == TextureUsage::ShaderResource ? 1 :'
@@ -1013,10 +1077,15 @@ $mutations = @(
         @{ Old = 'r / (1.0f - 2.0f * (kEdgeTexels + 2.0f) / float(s.tileSize))'
            New = 'r' }) },
     @{ Name = "stiny: hloubka obracene"; File = "GLibpp\src\Engine\Render\ShadowMap.h"; Edits = @(
-        @{ Old = 'm.at(2, 2) = -1.0f / depthHalf; m.at(2, 3) = c.z / depthHalf;'
-           New = 'm.at(2, 2) = 1.0f / depthHalf; m.at(2, 3) = -c.z / depthHalf;' }) },
+        @{ Old = 'm.at(2, 2) = -1.0f / depthHalf;
+            m.at(2, 3) = c.z / depthHalf;'
+           New = 'm.at(2, 2) = 1.0f / depthHalf;
+            m.at(2, 3) = -c.z / depthHalf;' }) },
     @{ Name = "stiny: opengl mapa se nemaze"; File = $backendGl; Edits = @(
-        @{ Old = 'if (const Target* map = shadowMap(h)) api.ClearNamedFramebufferfv(map->framebuffer, gl::kDepth, 0, &kDepthFar);'
+        @{ Old = '            if (const Target* map = shadowMap(h))
+            {
+                api.ClearNamedFramebufferfv(map->framebuffer, gl::kDepth, 0, &kDepthFar);
+            }'
            New = '' }) },
     @{ Name = "stiny: d3d12 mapa se nemaze"; File = $backendD3D12; Edits = @(
         @{ Old = 'list->ClearDepthStencilView(map->view, D3D12_CLEAR_FLAG_DEPTH, Target::kDepthFar, 0, 0, nullptr);
@@ -1027,8 +1096,8 @@ $mutations = @(
 
         void shadowMapEnd' }) },
     @{ Name = "stiny: cerne svetlo je vrha"; File = $submit; Edits = @(
-        @{ Old = ' || !(now.lightDiffuse.r > 0.0f || now.lightDiffuse.g > 0.0f || now.lightDiffuse.b > 0.0f)) return;'
-           New = ') return;' }) },
+        @{ Old = 'if (map == TARGET_INVALID || !(now.lightDiffuse.r > 0.0f || now.lightDiffuse.g > 0.0f || now.lightDiffuse.b > 0.0f))'
+           New = 'if (map == TARGET_INVALID)' }) },
     @{ Name = "stiny: neznama sada necha drivejsi"; File = $submit; Edits = @(
         @{ Old = 'now.shadows = {};   // plati jen posledni command, i kdyz nic nenakresli'
            New = '' }) },
@@ -1051,7 +1120,10 @@ $mutations = @(
         @{ Old = 'r.submitStaticSet(r.resources.staticSetGet(set), view, &shadows, i);'
            New = 'r.submitStaticSet(r.resources.staticSetGet(set), shadows.lightView(), &shadows, i);' }) },
     @{ Name = "stiny: pruhledne vrhaji"; File = $submit; Edits = @(
-        @{ Old = 'if (shadows) return;   // pruhledne stin nevrhaji'
+        @{ Old = '                if (shadows)
+                {
+                    return;   // pruhledne stin nevrhaji
+                }'
            New = '' }) },
     @{ Name = "stiny: hybajici se vrhaji"; File = $submit; Edits = @(
         @{ Old = '(material.wireframe || material.vertexShader->moves)'
@@ -1066,22 +1138,31 @@ $mutations = @(
         @{ Old = 'side * (1.5 * texel)'
            New = 'side * 0.0' }) },
     @{ Name = "stiny: d3d12 dosah se nehlida"; File = $hlslMeshPixel; Edits = @(
-        @{ Old = 'if (fade >= 1.0) return 1.0;'
+        @{ Old = 'if (fade >= 1.0)
+    {
+        return 1.0;
+    }'
            New = 'fade = 0.0;' }) },
     @{ Name = "stiny: opengl dosah se nehlida"; File = $glslMeshFragment; Edits = @(
-        @{ Old = 'if (fade >= 1.0) return 1.0;'
+        @{ Old = 'if (fade >= 1.0)
+    {
+        return 1.0;
+    }'
            New = 'fade = 0.0;' }) },
     @{ Name = "stiny: d3d12 listi podle nejblizsiho texelu"; File = $hlslMeshPixel; Edits = @(
-        @{ Old = 'if (image.Sample(filtered, v.uv).a < 0.4) discard;'
-           New = 'if (nearestTexel(v.uv).a < 128) discard;' }) },
+        @{ Old = 'if (image.Sample(filtered, v.uv).a < 0.4)'
+           New = 'if (nearestTexel(v.uv).a < 128)' }) },
     @{ Name = "stiny: opengl listi podle nejblizsiho texelu"; File = $glslMeshFragment; Edits = @(
-        @{ Old = 'if (texture(image, vUv).a < 0.4) discard;'
-           New = 'if (nearestTexel().a < 128) discard;' }) },
+        @{ Old = 'if (texture(image, vUv).a < 0.4)'
+           New = 'if (nearestTexel().a < 128)' }) },
     @{ Name = "stiny: d3d12 bez alfa testu"; File = $geometryD3D12; Edits = @(
         @{ Old = 'drawingState.alphaTest && texture != ResourceViewsD3D12::kNone ? pipelines->shadowTested : pipelines->shadow'
            New = 'pipelines->shadow' }) },
     @{ Name = "stiny: opengl nuzky zustanou"; File = $geometryGl; Edits = @(
-        @{ Old = 'if (!color) api.Disable(gl::kScissorTest);'
+        @{ Old = '            if (!color)
+            {
+                api.Disable(gl::kScissorTest);
+            }'
            New = '' }) },
     @{ Name = "vyhlazovani: d3d12 pripoji hloubku s jinym poctem vzorku"; File = $backendD3D12; Edits = @(
         @{ Old = '&& t->descriptor.samples == color.descriptor.samples ? t'
@@ -1093,10 +1174,17 @@ $mutations = @(
         @{ Old = 'return resolved ? *resolved.Get() : *texture.Get();'
            New = 'return *texture.Get();' }) },
     @{ Name = "vyhlazovani: opengl veri pozadovanemu poctu vzorku"; File = $targetGl; Edits = @(
-        @{ Old = 'if (samples > 1) descriptor.samples = uint32_t(samples);'
+        @{ Old = '                if (samples > 1)
+                {
+                    descriptor.samples = uint32_t(samples);
+                }'
            New = '' }) },
     @{ Name = "vyhlazovani: opengl zachyceni barvy bez slouceni"; File = $backendGl; Edits = @(
-        @{ Old = 'if (source->isMultisampled()) { source->resolveTo(destination->framebuffer); return; }'
+        @{ Old = '            if (source->isMultisampled())
+            {
+                source->resolveTo(destination->framebuffer);
+                return;
+            }'
            New = '' }) },
     @{ Name = "vyhlazovani: smycka pocet vzorku z nastaveni nepreda"; File = $renderer; Edits = @(
         @{ Old = 'width, height, settings.samples, settings.shadowMapSize)'
@@ -1106,11 +1194,14 @@ $mutations = @(
            New = '' }) },
 
     @{ Name = "alfa test: rasterizer DIB se pokryti nezepta"; File = $rasterizer; Edits = @(
-        @{ Old = '                            else if (z < depthRow[x] && Shader::covers(pxIn, uniforms)) {'
-           New = '                            else if (z < depthRow[x]) {' }) },
+        @{ Old = 'else if (z < depthRow[x] && Shader::covers(pxIn, uniforms))'
+           New = 'else if (z < depthRow[x])' }) },
 
     @{ Name = "alfa test: DIB vybere tabulku bez alfa testu"; File = $rasterizer; Edits = @(
-        @{ Old = '            if (alphaTest) return fogged ? dispatch<FoggedAlphaTested>(id) : dispatch<AlphaTested>(id);'
+        @{ Old = '            if (alphaTest)
+            {
+                return fogged ? dispatch<FoggedAlphaTested>(id) : dispatch<AlphaTested>(id);
+            }'
            New = '' }) },
 
     @{ Name = "alfa test: prah obracene"; File = $alphaTested; Edits = @(
@@ -1118,16 +1209,16 @@ $mutations = @(
            New = 'return (level0[size_t(y) * uni.textureWidth + x] >> 24) < kAlphaTestThreshold;' }) },
 
     @{ Name = "alfa test: zahozeny pixel zapise hloubku"; File = $rasterizer; Edits = @(
-        @{ Old = '                            else if (z < depthRow[x] && Shader::covers(pxIn, uniforms)) {'
-           New = '                            else if (z < depthRow[x] && ((depthRow[x] = z), Shader::covers(pxIn, uniforms))) {' }) },
+        @{ Old = 'else if (z < depthRow[x] && Shader::covers(pxIn, uniforms))'
+           New = 'else if (z < depthRow[x] && ((depthRow[x] = z), Shader::covers(pxIn, uniforms)))' }) },
 
     @{ Name = "alfa test: s mlhou se alfa test ztrati"; File = $rasterizer; Edits = @(
-        @{ Old = 'if (alphaTest) return fogged ? dispatch<FoggedAlphaTested>(id) : dispatch<AlphaTested>(id);'
-           New = 'if (alphaTest) return fogged ? dispatch<Fogged>(id) : dispatch<AlphaTested>(id);' }) },
+        @{ Old = 'return fogged ? dispatch<FoggedAlphaTested>(id) : dispatch<AlphaTested>(id);'
+           New = 'return fogged ? dispatch<Fogged>(id) : dispatch<AlphaTested>(id);' }) },
 
     @{ Name = "alfa test: s alfa testem se mlha ztrati"; File = $rasterizer; Edits = @(
-        @{ Old = 'if (alphaTest) return fogged ? dispatch<FoggedAlphaTested>(id) : dispatch<AlphaTested>(id);'
-           New = 'if (alphaTest) return fogged ? dispatch<AlphaTested>(id) : dispatch<AlphaTested>(id);' }) },
+        @{ Old = 'return fogged ? dispatch<FoggedAlphaTested>(id) : dispatch<AlphaTested>(id);'
+           New = 'return fogged ? dispatch<AlphaTested>(id) : dispatch<AlphaTested>(id);' }) },
 
     @{ Name = "alfa test: bez textury se nekresli nic"; File = $alphaTested; Edits = @(
         @{ Old = '            return true;'
@@ -1195,13 +1286,18 @@ $mutations = @(
            New = 'meshes.positions().data();' }) },
 
     @{ Name = "statistika: vykreslene se pocitaji pred orezem frustumem"; File = $geometryDib; Edits = @(
-        @{ Old = '                ++counts.submitted;'
-           New = '                ++counts.submitted; ++counts.drawn;' },
-        @{ Old = '                    ++counts.drawn;'
+        @{ Old = '++counts.submitted;'
+           New = '++counts.submitted;
+                ++counts.drawn;' },
+        @{ Old = '                {
+                    ++counts.drawn;
+                }'
            New = '                    ;' }) },
 
     @{ Name = "statistika: vykreslene se nepocitaji vubec"; File = $geometryDib; Edits = @(
-        @{ Old = '                    ++counts.drawn;'
+        @{ Old = '                {
+                    ++counts.drawn;
+                }'
            New = '                    ;' }) },
 
     @{ Name = "statistika: take pocitadla nevynuluje"; File = $backendDib; Edits = @(
@@ -1227,7 +1323,10 @@ $mutations = @(
         @{ Old = '            backend.frameStatsEnable(on);'
            New = '' }) },
     @{ Name = "backend: statistika se zapina i beze zmeny"; File = $guardedBackend; Edits = @(
-        @{ Old = 'if (on == frameStatsOn) return;'
+        @{ Old = '            if (on == frameStatsOn)
+            {
+                return;
+            }'
            New = '' }) },
     @{ Name = "backend: koncept nechce drawMesh"; File = $renderBackend; Edits = @(
         @{ Old = '            { b.drawMesh(drawingState, mesh, transform, color, flag) } -> std::same_as<void>;'
@@ -1248,8 +1347,14 @@ $mutations = @(
         @{ Old = 'class GuardedBackend : public internal::UploaderOfBackend<Backend>'
            New = 'class GuardedBackend' }) },
     @{ Name = "backend: vychozi streamovani predstira uspech"; File = $backendDefaults; Edits = @(
-        @{ Old = 'PreparedTexture&&, PreparedTexture*) { return false; }'
-           New = 'PreparedTexture&&, PreparedTexture*) { return true; }' }) },
+        @{ Old = 'bool textureStream(Assets::TextureHandle, PreparedTexture&&, PreparedTexture*)
+        {
+            return false;
+        }'
+           New = 'bool textureStream(Assets::TextureHandle, PreparedTexture&&, PreparedTexture*)
+        {
+            return true;
+        }' }) },
 
     @{ Name = "backend: vyslovna CUDA bez CUDA tise prejde na DIB"; File = $backendChoice; Edits = @(
         @{ Old = 'return { false, BackendKind::CUDA, false, "pozadovany backend CUDA nejde spustit: " + cudaMissing };'
@@ -1264,11 +1369,14 @@ $mutations = @(
            New = 'const bool cudaUsable = available.cudaCompiled;' }) },
 
     @{ Name = "backend: hodnota jen malymi pismeny"; File = $backendChoice; Edits = @(
-        @{ Old = "for (char& c : lower) if (c >= 'A' && c <= 'Z') c = char(c - 'A' + 'a');"
+        @{ Old = 'c = char(c - ''A'' + ''a'');'
            New = '' }) },
 
     @{ Name = "backend: auto vybere DIB, i kdyz je CUDA dostupna"; File = $backendChoice; Edits = @(
-        @{ Old = 'if (cudaUsable) return { true, BackendKind::CUDA, true, "auto: CUDA je prelozena i dostupna" };'
+        @{ Old = '            if (cudaUsable)
+            {
+                return { true, BackendKind::CUDA, true, "auto: CUDA je prelozena i dostupna" };
+            }'
            New = '' }) },
 
     @{ Name = "backend: neplatna hodnota v ini tise plati jako auto"; File = $appConfig; Edits = @(
@@ -1276,7 +1384,10 @@ $mutations = @(
            New = '' }) },
 
     @{ Name = "backend: --backend neplatnou hodnotu z ini neprebije"; File = $appConfig; Edits = @(
-        @{ Old = '            if (name == "--backend") backendInvalid.clear();'
+        @{ Old = '            if (name == "--backend")
+            {
+                backendInvalid.clear();
+            }'
            New = '' }) },
 
     # ---- prezenter: volba pri startu, prepinace, konfigurace dema (Present-2) ----
@@ -1289,7 +1400,10 @@ $mutations = @(
            New = 'return { true, PresenterKind::GDI, false, "auto: GDI, protoze " + d3d11Missing };' }) },
 
     @{ Name = "prezenter: auto vybere GDI, i kdyz je D3D11 dostupne"; File = $presenterChoice; Edits = @(
-        @{ Old = 'if (available.d3d11) return { true, PresenterKind::D3D11, true, "auto: D3D11 je dostupne" };'
+        @{ Old = '            if (available.d3d11)
+            {
+                return { true, PresenterKind::D3D11, true, "auto: D3D11 je dostupne" };
+            }'
            New = '' }) },
 
     @{ Name = "prezenter: D3D12 projde s kazdym backendem"; File = $presenterChoice; Edits = @(
@@ -1302,14 +1416,14 @@ $mutations = @(
         @{ Old = 'if (backend == BackendKind::D3D12 && request == PresenterRequest::D3D11)'
            New = 'if (false)' }) },
     @{ Name = "d3d12: snimek na karte se vyda i pro texturu"; File = $backendD3D12; Edits = @(
-        @{ Old = 'if (!color || color->isDepth() || color->isShaderResource()) return {};'
-           New = 'if (!color || color->isDepth()) return {};' }) },
+        @{ Old = 'if (!color || color->isDepth() || color->isShaderResource())'
+           New = 'if (!color || color->isDepth())' }) },
     @{ Name = "d3d12: snimek na karte se nepreda karte"; File = $backendD3D12; Edits = @(
         @{ Old = 'if (const HRESULT result = submitAndWait(); FAILED(result)) [[unlikely]]'
            New = 'if (const HRESULT result = S_OK; FAILED(result)) [[unlikely]]' }) },
 
     @{ Name = "prezenter: hodnota jen malymi pismeny"; File = $presenterChoice; Edits = @(
-        @{ Old = "for (char& c : lower) if (c >= 'A' && c <= 'Z') c = char(c - 'A' + 'a');"
+        @{ Old = 'c = char(c - ''A'' + ''a'');'
            New = '' }) },
 
     @{ Name = "prezenter: jmeno nesouhlasi s Presenter::kName"; File = $presenterChoice; Edits = @(
@@ -1321,15 +1435,18 @@ $mutations = @(
            New = '            (void)parsed;' }) },
 
     @{ Name = "prepinace: cizi prepinac se cte jako --backend"; File = $hostOptions; Edits = @(
-        @{ Old = '        if (name == "--backend") {'
-           New = '        if (name != "--present") {' }) },
+        @{ Old = 'if (name == "--backend")'
+           New = 'if (name != "--present")' }) },
 
     @{ Name = "present: neplatna hodnota v ini tise plati jako auto"; File = $appConfig; Edits = @(
         @{ Old = '                presentInvalid = std::string(val);'
            New = '' }) },
 
     @{ Name = "present: --present neplatnou hodnotu z ini neprebije"; File = $appConfig; Edits = @(
-        @{ Old = '            else presentInvalid.clear();'
+        @{ Old = '            else
+            {
+                presentInvalid.clear();
+            }'
            New = '' }) },
 
     # ---- cekani na obrazovku v prezenterech Direct3D (PresentPacing) ----
@@ -1362,7 +1479,7 @@ $mutations = @(
            New = 'std::string()' }) },
 
     @{ Name = "statistika: titulek bez oddelovace tisicu"; File = $renderer; Edits = @(
-        @{ Old = "if (i > 0 && (n - i) % 3 == 0 && o + 1 < cap) out[o++] = ' ';"
+        @{ Old = 'out[o++] = '' '';'
            New = '' }) },
 
     @{ Name = "statistika: titulek prohodi vykreslene a odeslane"; File = $renderer; Edits = @(
@@ -1381,49 +1498,70 @@ $mutations = @(
         @{ Old = 'range.indexOffset = static_cast<uint32_t>(indexData.size());'
            New = 'range.indexOffset = static_cast<uint32_t>(positionData.size());' }) },
     @{ Name = "tabulka handlu: odpojeny radek se dal najde"; File = $handleMap; Edits = @(
-        @{ Old = 'if (owns(h)) rows[h.index].used = false;'
+        @{ Old = '            if (owns(h))
+            {
+                rows[h.index].used = false;
+            }'
            New = '' }) },
     @{ Name = "tabulka handlu: erase nehlida vlastnika radku"; File = $handleMap; Edits = @(
-        @{ Old = 'if (owns(h)) rows[h.index].used = false;'
-           New = 'if (h.index < rows.size()) rows[h.index].used = false;' }) },
+        @{ Old = 'if (owns(h))'
+           New = 'if (h.index < rows.size())' }) },
     @{ Name = "tabulka handlu: put necha generaci stareho vlastnika"; File = $handleMap; Edits = @(
         @{ Old = 'row.generation = h.generation;'
            New = 'if (!row.used) row.generation = h.generation;' }) },
     @{ Name = "tabulka handlu: forEach projde i odpojene radky"; File = $handleMap; Edits = @(
-        @{ Old = 'if (row.used) f(row.value);'
+        @{ Old = 'if (row.used)
+                {
+                    f(row.value);
+                }'
            New = 'f(row.value);' }) },
     @{ Name = "geometrie meshu: mesh bez UV nedostane nuly"; File = $meshResidency; Edits = @(
-        @{ Old = 'uvData.insert(uvData.end(), mesh.positions.size() * 2, 0.0f);'
-           New = '{}' }) },
+        @{ Old = '            {
+                uvData.insert(uvData.end(), mesh.positions.size() * 2, 0.0f);
+            }'
+           New = '                {}' }) },
     @{ Name = "geometrie meshu: meshUpdate neprenese UV"; File = $meshResidency; Edits = @(
-        @{ Old = 'std::copy(mesh.uvs.begin(), mesh.uvs.end(), uvData.begin() + size_t(range->vertexOffset) * 2);'
-           New = '{}' }) },
+        @{ Old = '            {
+                std::copy(mesh.uvs.begin(), mesh.uvs.end(), uvData.begin() + size_t(range->vertexOffset) * 2);
+            }'
+           New = '                {}' }) },
 
     @{ Name = "backend: osy maji prohozene barvy X a Y"; File = $projectAxes; Edits = @(
         @{ Old = '{ 0xFFFF0000, 0xFF00FF00, 0xFF0000FF }'
            New = '{ 0xFF00FF00, 0xFFFF0000, 0xFF0000FF }' }) },
 
     @{ Name = "osy: osa za okem se nakresli"; File = $projectAxes; Edits = @(
-        @{ Old = 'if (ra < 0.0f && rb < 0.0f) return false;'
+        @{ Old = '        if (ra < 0.0f && rb < 0.0f)
+        {
+            return false;
+        }'
            New = '' }) },
     @{ Name = "osy: orizne se spatny konec"; File = $projectAxes; Edits = @(
-        @{ Old = 'if (ra < 0.0f) A = P; else B = P;'
-           New = 'if (ra < 0.0f) B = P; else A = P;' }) },
+        @{ Old = 'A = P;'
+           New = 'B = P;' },
+        @{ Old = 'else
+        {
+            B = P;
+        }'
+           New = 'else
+        {
+            A = P;
+        }' }) },
     @{ Name = "projekce: vrchol za okem se promitne"; File = $projectVertex; Edits = @(
-        @{ Old = 'if (!clipProjectable(v.clipZ, v.clipW)) return'
-           New = 'if (false) return' }) },
+        @{ Old = 'if (!clipProjectable(v.clipZ, v.clipW))'
+           New = 'if (false)' }) },
     @{ Name = "projekce: vrchol mimo jehlan se nepromitne"; File = $projectVertex; Edits = @(
-        @{ Old = 'if (!clipProjectable(v.clipZ, v.clipW)) return'
-           New = 'if (outcode != 0) return' }) },
+        @{ Old = 'if (!clipProjectable(v.clipZ, v.clipW))'
+           New = 'if (outcode != 0)' }) },
     @{ Name = "projekce: hloubka se nedeli w"; File = $projectVertex; Edits = @(
         @{ Old = 'z / w, 1.0f / w };'
            New = 'z, 1.0f / w };' }) },
     @{ Name = "plocha normala: zdegenerovany trojuhelnik deli nulou"; File = $vertexNormal; Edits = @(
-        @{ Old = 'if (length > 0.00001f) {'
-           New = 'if (true) {' }) },
+        @{ Old = 'if (length > 0.00001f)'
+           New = 'if (true)' }) },
     @{ Name = "plocha normala: delka se nesrovna"; File = $vertexNormal; Edits = @(
-        @{ Old = 'if (length > 0.00001f) {'
-           New = 'if (false) {' }) },
+        @{ Old = 'if (length > 0.00001f)'
+           New = 'if (false)' }) },
     @{ Name = "backend: kopie barvy obracenym smerem"; File = $backendDib; Edits = @(
         @{ Old = 'std::memcpy(dst->framebuffer, src->framebuffer, src->pixelCount() * sizeof(uint32_t));'
            New = 'std::memcpy(src->framebuffer, dst->framebuffer, src->pixelCount() * sizeof(uint32_t));' }) },
@@ -1470,10 +1608,15 @@ $mutations = @(
            New = 'f(Handle{ i, 0 }, *slots[i].item);' }) },
 
     @{ Name = "registr: reset() znici stary objekt driv, nez vytvori novy"; File = $registry; Edits = @(
-        @{ Old = 'void reset(Handle h, Args&&... args) {
-        assert(isValid(h));'
-           New = 'void reset(Handle h, Args&&... args) {
-        assert(isValid(h)); slots[h.index].item.reset();' }) },
+        @{ Old = '{
+        assert(isValid(h));
+
+        // Nový objekt se vytvoří DŘÍV, než se starý zahodí: když jeho konstruktor'
+           New = '{
+        assert(isValid(h));
+        slots[h.index].item.reset();
+
+        // Nový objekt se vytvoří DŘÍV, než se starý zahodí: když jeho konstruktor' }) },
 
     # puvodni chyba doslova: slot se z freeListu odebere a objekt se konstruuje
     # az potom - pri vyjimce z konstruktoru je slot ztraceny
@@ -1508,8 +1651,8 @@ $mutations = @(
            New = 'Slerp(newer.state, older.state, static_cast<float>(pick.alpha))' }) },
 
     @{ Name = "snimek: do Slerp jde neorezana alfa"; File = $framePipeline; Edits = @(
-        @{ Old = 'else stateInterpolated = Slerp(older.state, newer.state, static_cast<float>(pick.alpha));'
-           New = 'else stateInterpolated = Slerp(older.state, newer.state, static_cast<float>(pick.alphaRaw));' }) },
+        @{ Old = 'stateInterpolated = Slerp(older.state, newer.state, static_cast<float>(pick.alpha));'
+           New = 'stateInterpolated = Slerp(older.state, newer.state, static_cast<float>(pick.alphaRaw));' }) },
 
     @{ Name = "snimek: zmena velikosti hloubkoveho targetu pres handle barevneho"; File = $framePipeline; Edits = @(
         @{ Old = 'backend.targetResize(depthbufferHandle, width, height)'
@@ -1560,7 +1703,10 @@ $mutations = @(
            New = '' }) },
 
     @{ Name = "snimek: stejny rozmer stavi targety znovu"; File = $framePipeline; Edits = @(
-        @{ Old = 'if (!needsResize(width, height)) return true;'
+        @{ Old = '            if (!needsResize(width, height))
+            {
+                return true;
+            }'
            New = '' }) },
 
     @{ Name = "backend: DIB target pri zvetseni nema rezervu"; File = $targetDib; Edits = @(
@@ -1572,15 +1718,16 @@ $mutations = @(
            New = 'std::vector<T> bigger; std::vector<T>().swap(data);' }) },
 
     @{ Name = "backend: DIB target bez pameti na rezervu to vzda"; File = $targetDib; Edits = @(
-        @{ Old = 'catch (const std::bad_alloc&) { bigger.reserve(count); }'
-           New = 'catch (const std::bad_alloc&) { throw; }' }) },
+        @{ Old = 'bigger.reserve(count);'
+           New = 'throw;' }) },
 
     @{ Name = "backend: DIB target po zvetseni kresli do stare pameti"; File = $targetDib; Edits = @(
         @{ Old = 'framebuffer = pixels.data();'
            New = 'if (!framebuffer) framebuffer = pixels.data();' }) },
 
     @{ Name = "backend: DIB target pri kazde zmene rozmeru alokuje"; File = $targetDib; Edits = @(
-        @{ Old = 'if (count > data.capacity()) {'
+        @{ Old = '{
+            if (count > data.capacity())'
            New = '{' }) },
 
     @{ Name = "backend: DIB target po zmene rozmeru drzi stary obsah"; File = $targetDib; Edits = @(
@@ -1681,8 +1828,12 @@ $mutations = @(
         @{ Old = '(std::max)(needed, have * 2)'
            New = 'needed' }) },
     @{ Name = "roste: draw list se vyrabi pri kazdem publikovani"; File = $logicSnapshot; Edits = @(
-        @{ Old = 'if (needed > have || !out.work.draw)'
-           New = '' }) },
+        @{ Old = '        if (needed > have || !out.work.draw)
+        {
+            out.work.draw = std::make_unique<DrawStorage>((std::max)(needed, have * 2));
+        }'
+           New = '
+            out.work.draw = std::make_unique<DrawStorage>((std::max)(needed, have * 2));' }) },
     @{ Name = "roste: draw list se nezvetsuje"; File = $logicSnapshot; Edits = @(
         @{ Old = 'if (needed > have || !out.work.draw)'
            New = 'if (!out.work.draw)' }) },
@@ -1715,16 +1866,20 @@ $mutations = @(
         @{ Old = '{ game.drawListCapacity(state) } -> std::same_as<size_t>;'
            New = '' }) },
     @{ Name = "roste: nedostatek pameti pri startu bez popisu"; File = $logicPipeline; Edits = @(
-        @{ Old = 'catch (const std::bad_alloc&) { throw std::runtime_error("logika: na pocatecni stav hry nestaci pamet"); }'
-           New = 'catch (const std::bad_alloc&) { throw; }' }) },
+        @{ Old = 'throw std::runtime_error("logika: na pocatecni stav hry nestaci pamet");'
+           New = 'throw;' }) },
 
     # ---- casy snimku (Chyba-27) ----
     @{ Name = "fps: plne pole prepise nejnovejsi cas"; File = $frameRate; Edits = @(
-        @{ Old = 'if (count == times.size()) { dropOldest(); overflowed = true; }'
-           New = 'if (count == times.size()) { --count; overflowed = true; }' }) },
+        @{ Old = '{
+            dropOldest();
+            overflowed = true;'
+           New = '{
+            --count;
+            overflowed = true;' }) },
     @{ Name = "fps: pri plnem poli se deli celym oknem"; File = $frameRate; Edits = @(
-        @{ Old = 'if (overflowed) {'
-           New = 'if (false) {' }) },
+        @{ Old = 'if (overflowed)'
+           New = 'if (false)' }) },
     @{ Name = "fps: cas na kraji okna vypadne"; File = $frameRate; Edits = @(
         @{ Old = 'at(0) < time - window)'
            New = 'at(0) <= time - window)' }) },
@@ -1736,11 +1891,17 @@ $mutations = @(
            New = 'const size_t frames = count - 1; sorted = std::vector<double>(times.size());' }) },
 
     @{ Name = "logika: zadost o ukonceni se nezapamatuje"; File = $logicPipeline; Edits = @(
-        @{ Old = 'if (logicStep.quitRequested()) quit = true;'
+        @{ Old = '            if (logicStep.quitRequested())
+            {
+                quit = true;
+            }'
            New = '' }) },
 
     @{ Name = "logika: po zadosti o ukonceni se krokuje dal"; File = $logicPipeline; Edits = @(
-        @{ Old = 'if (quit) return;'
+        @{ Old = '            if (quit)
+            {
+                return;
+            }'
            New = '' }) },
 
     @{ Name = "obrazovka: smallest vybere nejvetsi"; File = $monitorSelect; Edits = @(
@@ -1752,23 +1913,33 @@ $mutations = @(
            New = '!best->isPrimary && m.isPrimary' }) },
 
     @{ Name = "obrazovka: primary vrati vedlejsi"; File = $monitorSelect; Edits = @(
-        @{ Old = 'if (m.isPrimary) return m.name;'
-           New = 'if (!m.isPrimary) return m.name;' }) },
+        @{ Old = 'if (m.isPrimary)'
+           New = 'if (!m.isPrimary)' }) },
 
     @{ Name = "obrazovka: secondary vrati hlavni"; File = $monitorSelect; Edits = @(
-        @{ Old = 'for (const auto& m : monitors) if (!m.isPrimary) return m.name;'
-           New = 'for (const auto& m : monitors) if (m.isPrimary) return m.name; ' }) },
+        @{ Old = 'if (!m.isPrimary)'
+           New = 'if (m.isPrimary)' }) },
 
     @{ Name = "obrazovka: poradi posunute o jedna"; File = $monitorSelect; Edits = @(
-        @{ Old = 'if (idx < monitors.size()) return monitors[idx].name;'
-           New = 'if (idx + 1 < monitors.size()) return monitors[idx + 1].name;' }) },
+        @{ Old = 'if (idx < monitors.size())
+            {
+                return monitors[idx].name;'
+           New = 'if (idx + 1 < monitors.size())
+            {
+                return monitors[idx + 1].name;' }) },
 
     @{ Name = "obrazovka: prilis velke cislo pretece"; File = $monitorSelect; Edits = @(
-        @{ Old = 'if (idx >= monitors.size()) break;'
+        @{ Old = '                if (idx >= monitors.size())
+                {
+                    break;
+                }'
            New = '' }) },
 
     @{ Name = "demo: krok logiky na ESC nepozada o ukonceni"; File = $demoGame; Edits = @(
-        @{ Old = 'if (step.input.keyboard.wasPressed(KeyMap::KEY_ESC)) step.requestQuit();'
+        @{ Old = '        if (step.input.keyboard.wasPressed(KeyMap::KEY_ESC))
+        {
+            step.requestQuit();
+        }'
            New = '' }) },
 
     @{ Name = "demo: krok logiky na plyn nezrychli"; File = $demoGame; Edits = @(
@@ -1803,7 +1974,10 @@ $mutations = @(
 
 ' }) },
     @{ Name = "beh: zavreni okna se nepreda"; File = $hostPlatform; Edits = @(
-        @{ Old = 'void closeRequested() noexcept { running.stop(); }'
+        @{ Old = 'void closeRequested() noexcept
+        {
+            running.stop();
+        }'
            New = 'void closeRequested() noexcept { }' }) },
     @{ Name = "beh: ztrata fokusu nepusti klavesy"; File = $hostPlatform; Edits = @(
         @{ Old = 'input.keyboard.releaseAll();'
@@ -1826,7 +2000,10 @@ $mutations = @(
         @{ Old = 'renderSettings.appName = settings.title;'
            New = '' }) },
     @{ Name = "opengl: chybejici funkce ovladace projde"; File = $glApi; Edits = @(
-        @{ Old = 'if (!function) throw std::runtime_error(std::string("OpenGL: ovladac nema funkci ") + name);'
+        @{ Old = '                if (!function)
+                {
+                    throw std::runtime_error(std::string("OpenGL: ovladac nema funkci ") + name);
+                }'
            New = '' }) },
     @{ Name = "opengl: nepovedeny target po sobe neuklidi"; File = $targetGl; Edits = @(
         @{ Old = '                release();
@@ -1843,7 +2020,10 @@ $mutations = @(
             RenderTargetDescriptor descriptor = wanted;'
            New = '            RenderTargetDescriptor descriptor = wanted;' }) },
     @{ Name = "opengl: chyba kresleni pred vznikem targetu se ztrati"; File = $backendGl; Edits = @(
-        @{ Old = 'if (drawError == gl::kNoError) drawError = error;'
+        @{ Old = 'if (drawError == gl::kNoError)
+            {
+                drawError = error;
+            }'
            New = 'drawError = error;' }) },
     @{ Name = "opengl: hloubka se maze do barevneho targetu"; File = $backendGl; Edits = @(
         @{ Old = 'depth && depth->isDepth())'
@@ -1863,17 +2043,21 @@ $mutations = @(
         GeometryPipelineGL geometry;
         TriangleCounterGL counter;' }) },
     @{ Name = "opengl: streamovana textura se odmitne"; File = $backendGl; Edits = @(
-        @{ Old = '            if (retired) *retired = std::move(texture);
-            return true;'
-           New = '            if (retired) *retired = std::move(texture);
-            return false;' }) },
+        @{ Old = 'return true;'
+           New = 'return false;' }) },
     @{ Name = "opengl: zanik kontextu vypne cizi"; File = $contextWgl; Edits = @(
-        @{ Old = 'if (wglGetCurrentContext() == context) wglMakeCurrent'
-           New = 'wglMakeCurrent' }) },
+        @{ Old = 'if (wglGetCurrentContext() == context)
+                {
+                    wglMakeCurrent(nullptr, nullptr);
+                }'
+           New = 'wglMakeCurrent(nullptr, nullptr);' }) },
     @{ Name = "opengl: target neuvolni texturu"; File = $targetGl; Edits = @(
-        @{ Old = '            if (texture) api.DeleteTextures(1, &texture);
-'
-           New = '' }) },
+        @{ Old = '}
+            if (texture)
+            {
+                api.DeleteTextures(1, &texture);
+            }'
+           New = '}' }) },
     @{ Name = "opengl: cteni chyb bez konce"; File = $glApi; Edits = @(
         @{ Old = 'i < 16 && first'
            New = 'first' }) },
@@ -1883,8 +2067,12 @@ $mutations = @(
            New = '                frameFailing = true;' }) },
     @{ Name = "opengl: selhani snimku se hlasi porad"; File = $backendGl; Edits = @(
         @{ Old = '                if (!frameFailing)
-'
-           New = '' }) },
+                {
+                    Core::Log::error("OpenGL: snimek selhal, chyba 0x%04X%s (dalsi se nehlasi, dokud se snimek nepovede)",
+                                     static_cast<unsigned>(error), error == gl::kContextLost ? " - ztraceny kontext" : "");
+                }'
+           New = '                    Core::Log::error("OpenGL: snimek selhal, chyba 0x%04X%s (dalsi se nehlasi, dokud se snimek nepovede)",
+                                     static_cast<unsigned>(error), error == gl::kContextLost ? " - ztraceny kontext" : "");' }) },
     @{ Name = "opengl: po uspechu se dalsi selhani neohlasi"; File = $backendGl; Edits = @(
         @{ Old = '            frameFailing = false;
             return'
@@ -1893,7 +2081,9 @@ $mutations = @(
         @{ Old = '{ float(c.r) / 255.0f, float(c.g) / 255.0f, float(c.b) / 255.0f,'
            New = '{ float(c.b) / 255.0f, float(c.g) / 255.0f, float(c.r) / 255.0f,' }) },
     @{ Name = "opengl: hloubka se nemaze"; File = $backendGl; Edits = @(
-        @{ Old = '                api.ClearNamedFramebufferfv(depth->framebuffer, gl::kDepth, 0, &kDepthFar);'
+        @{ Old = '            {
+                api.ClearNamedFramebufferfv(depth->framebuffer, gl::kDepth, 0, &kDepthFar);
+            }'
            New = '                {}' }) },
     @{ Name = "opengl: hloubka se maze na nulu"; File = $backendGl; Edits = @(
         @{ Old = 'kDepthFar = 1.0f;'
@@ -1903,10 +2093,13 @@ $mutations = @(
 '
            New = '' }) },
     @{ Name = "opengl: textura se vyda jako snimek"; File = $targetGl; Edits = @(
-        @{ Old = 'if (!depth && !isShaderResource()) readback'
-           New = 'if (!depth) readback' }) },
+        @{ Old = 'if (!depth && !isShaderResource())'
+           New = 'if (!depth)' }) },
     @{ Name = "opengl: kontext po sobe na vlakne nic neaktivuje"; File = $contextWgl; Edits = @(
-        @{ Old = 'if (!wglMakeCurrent(dc, context)) fail("wglMakeCurrent (4.6)");'
+        @{ Old = '            if (!wglMakeCurrent(dc, context))
+            {
+                fail("wglMakeCurrent (4.6)");
+            }'
            New = '' }) },
     @{ Name = "opengl: obraz vzhuru nohama"; File = $geometryGl; Edits = @(
         @{ Old = 'api.ClipControl(gl::kUpperLeft'
@@ -1917,7 +2110,11 @@ $mutations = @(
            New = 'gl::kNegativeOneToOne);
                 api.DepthFunc(0x0204);' }) },
     @{ Name = "opengl: hloubka se netestuje"; File = $geometryGl; Edits = @(
-        @{ Old = 'if (depth) api.Enable(gl::kDepthTest); else'
+        @{ Old = 'if (depth)
+            {
+                api.Enable(gl::kDepthTest);
+            }
+            else'
            New = 'if (!depth)' }) },
     @{ Name = "opengl: hloubka zustane pripojena"; File = $geometryGl; Edits = @(
         @{ Old = 'if (attachedDepth != depthTexture || depthTexture == 0)'
@@ -1926,7 +2123,10 @@ $mutations = @(
         @{ Old = 'bindTargets(*color, wired ? nullptr : depth);'
            New = 'bindTargets(*color, depth);' }) },
     @{ Name = "opengl: po dratu se neplni"; File = $geometryGl; Edits = @(
-        @{ Old = 'if (wired) api.PolygonMode(gl::kFrontAndBack, gl::kFill);'
+        @{ Old = '            if (wired)
+            {
+                api.PolygonMode(gl::kFrontAndBack, gl::kFill);
+            }'
            New = '' }) },
     @{ Name = "opengl: orez os zustane zapnuty"; File = $geometryGl; Edits = @(
         @{ Old = 'api.Disable(gl::kScissorTest);   // clear by'
@@ -1939,11 +2139,11 @@ $mutations = @(
         @{ Old = 'out[3] = 1.0f - (2.0f'
            New = 'out[3] = -1.0f + (2.0f' }) },
     @{ Name = "opengl: Lambert bez svetla"; File = $glslMeshFragment; Edits = @(
-        @{ Old = 'if (id == kLambert) return ivec4(vColor.rgb * shaded(vIntensity, vView, vNormal), base.a);'
-           New = 'if (id == kLambert) return base;' }) },
+        @{ Old = 'return ivec4(vColor.rgb * shaded(vIntensity, vView, vNormal), base.a);'
+           New = 'return base;' }) },
     @{ Name = "opengl: shader Solid se sviti"; File = $glslMeshFragment; Edits = @(
-        @{ Old = 'if (id == kLambert) return'
-           New = 'if (id == kLambert || id == 0) return' }) },
+        @{ Old = 'if (id == kLambert)'
+           New = 'if (id == kLambert || id == 0)' }) },
     @{ Name = "karta: zakriveni se nepouzije"; File = $drawConstants; Edits = @(
         @{ Old = 'std::memcpy(u[kVertexBlockRow], block.data, sizeof(block.data));'
            New = '' }) },
@@ -1951,8 +2151,9 @@ $mutations = @(
         @{ Old = 'log = "preklad: " + shaderLogWithFilesGL(text, stage.source.files);'
            New = '' }) },
     @{ Name = "opengl: nepovedena priprava kresleni neuklidi"; File = $geometryGl; Edits = @(
-        @{ Old = '            catch (...) { release(); throw; }'
-           New = '            catch (...) { throw; }' }) },
+        @{ Old = '{
+                release();'
+           New = '{' }) },
     @{ Name = "opengl: ambient se nepricte"; File = $glslMeshCommon; Edits = @(
         @{ Old = 'min(u[10].rgb + clamp'
            New = 'min(clamp' }) },
@@ -1966,13 +2167,16 @@ $mutations = @(
         @{ Old = 'std::to_string(line + 1) + " " + number'
            New = 'std::to_string(line + 1) + " 0"' }) },
     @{ Name = "opengl: neznamy vlozeny soubor se tise vynecha"; File = $shaderGl; Edits = @(
-        @{ Old = 'if (!found) throw std::runtime_error("OpenGL: " + std::string(file.name) + "(" + std::to_string(line) + "): neznamy soubor ''" + std::string(name) + "''");'
-           New = 'if (!found) continue;' }) },
+        @{ Old = 'throw std::runtime_error("OpenGL: " + std::string(file.name) + "(" + std::to_string(line) + "): neznamy soubor ''" + std::string(name) + "''");'
+           New = 'continue;' }) },
     @{ Name = "opengl: vkladani v kruhu se nepozna"; File = $shaderGl; Edits = @(
-        @{ Old = 'if (depth > kMaxDepth) throw'
-           New = 'if (false) throw' }) },
+        @{ Old = 'if (depth > kMaxDepth)'
+           New = 'if (false)' }) },
     @{ Name = "opengl: rozsireni pro nastroje dostane i ovladac"; File = $shaderGl; Edits = @(
-        @{ Old = 'if (!code.starts_with("#extension GL_GOOGLE_include_directive")) out.text += row;'
+        @{ Old = 'if (!code.starts_with("#extension GL_GOOGLE_include_directive"))
+                    {
+                        out.text += row;
+                    }'
            New = 'out.text += row;' }) },
     @{ Name = "opengl: misto vertex shaderu klienta se vlozi vychozi"; File = $shaderGl; Edits = @(
         @{ Old = '{ "VertexProgram.glsl", &vertexProgram }'
@@ -1993,14 +2197,15 @@ $mutations = @(
         @{ Old = 'return any(low) || any(high);'
            New = 'return false;' }) },
     @{ Name = "opengl: nedostatek pameti pro mesh projde"; File = $meshGl; Edits = @(
-        @{ Old = 'error != gl::kNoError) {'
-           New = 'false) {' }) },
+        @{ Old = 'if (const uint32_t error = api.takeError(); error != gl::kNoError)'
+           New = 'if (const uint32_t error = api.takeError(); false)' }) },
     @{ Name = "opengl: nepovedeny mesh po sobe neuklidi"; File = $meshGl; Edits = @(
-        @{ Old = 'catch (...) { release(); throw; }'
-           New = 'catch (...) { throw; }' }) },
+        @{ Old = '{
+                release();'
+           New = '{' }) },
     @{ Name = "opengl: prilis velky mesh projde"; File = $meshGl; Edits = @(
-        @{ Old = 'if (bytes > maxBytes) fail'
-           New = 'if (false) fail' }) },
+        @{ Old = 'if (bytes > maxBytes)'
+           New = 'if (false)' }) },
     @{ Name = "opengl: po zmene rozmeru se kresli do stare textury"; File = $backendGl; Edits = @(
         @{ Old = '            targets.reset(h, api, descriptor);
             geometry.forgetTargets();'
@@ -2010,10 +2215,13 @@ $mutations = @(
                 && d->descriptor.height == color.descriptor.height && d->descriptor.samples == color.descriptor.samples ? d : nullptr;'
            New = 'return d && d->isDepth() ? d : nullptr;' }) },
     @{ Name = "opengl: ovladac bez bufferu ve vertex shaderu projde"; File = $geometryGl; Edits = @(
-        @{ Old = 'if (vertexBuffers < 6) throw'
-           New = 'if (false) throw' }) },
+        @{ Old = 'if (vertexBuffers < 6)'
+           New = 'if (false)' }) },
     @{ Name = "opengl: mesh nahrany bez normal"; File = $meshGl; Edits = @(
-        @{ Old = 'if (!mesh.normals.empty()) normals = upload(mesh.normals, maxBufferBytes, gl::kDynamicStorageBit);'
+        @{ Old = '                if (!mesh.normals.empty())
+                {
+                    normals = upload(mesh.normals, maxBufferBytes, gl::kDynamicStorageBit);
+                }'
            New = '' }) },
     @{ Name = "opengl: mesh nahrany bez UV"; File = $meshGl; Edits = @(
         @{ Old = 'mesh.uvs.empty() ? std::vector<float>'
@@ -2028,11 +2236,11 @@ $mutations = @(
         @{ Old = 'int32_t(gl::kLinearMipmapLinear)'
            New = '0x2601' }) },
     @{ Name = "opengl: dynamicka textura se zmensenymi urovnemi"; File = $backendGl; Edits = @(
-        @{ Old = 'if (texture.dynamic) fresh.target'
-           New = 'if (false) fresh.target' }) },
+        @{ Old = 'if (texture.dynamic)'
+           New = 'if (false)' }) },
     @{ Name = "opengl: nedostatek pameti pro texturu projde"; File = $textureGl; Edits = @(
-        @{ Old = 'error != gl::kNoError) {'
-           New = 'false) {' }) },
+        @{ Old = 'if (const uint32_t error = api.takeError(); error != gl::kNoError)'
+           New = 'if (const uint32_t error = api.takeError(); false)' }) },
     @{ Name = "opengl: nepovedena textura po sobe neuklidi"; File = $textureGl; Edits = @(
         @{ Old = '                api.DeleteTextures(1, &texture);
                 fail'
@@ -2042,9 +2250,12 @@ $mutations = @(
             Texture fresh;'
            New = '            Texture fresh;' }) },
     @{ Name = "opengl: neplatna textura se nahraje"; File = $backendGl; Edits = @(
-        @{ Old = '            if (!texture.isValid()) return;
-            textures.reserve(h);'
-           New = '            textures.reserve(h);' }) },
+        @{ Old = '{
+            if (!texture.isValid())
+            {
+                return;
+            }'
+           New = '{' }) },
     @{ Name = "opengl: textura se tvari jako nenahrana"; File = $backendGl; Edits = @(
         @{ Old = 'return textures.find(h) != nullptr;'
            New = 'return false;' }) },
@@ -2067,11 +2278,11 @@ $mutations = @(
         @{ Old = '(lit * (ivec3(u[6].rgb) + 1)) >> 8'
            New = 'lit' }) },
     @{ Name = "opengl: bez textury neni barva instance"; File = $glslMeshFragment; Edits = @(
-        @{ Old = 'if (u[5].z == 0.0) {'
-           New = 'if (false) {' }) },
+        @{ Old = 'if (u[5].z == 0.0)'
+           New = 'if (false)' }) },
     @{ Name = "opengl: bez textury chybi svetlo"; File = $glslMeshFragment; Edits = @(
-        @{ Old = 'if (id != kTexturedLit && id != kTexturedLitColored) return base;'
-           New = 'if (id != kTexturedLitColored) return base;' }) },
+        @{ Old = 'if (id != kTexturedLit && id != kTexturedLitColored)'
+           New = 'if (id != kTexturedLitColored)' }) },
     @{ Name = "karta: UvDebug podle targetu"; File = $drawConstants; Edits = @(
         @{ Old = 'set(u[5], 1.0f / float(area.width), 1.0f / float(area.height),'
            New = 'set(u[5], 1.0f / float(width), 1.0f / float(height),' }) },
@@ -2079,7 +2290,10 @@ $mutations = @(
         @{ Old = 'vNormal / len :'
            New = 'vNormal :' }) },
     @{ Name = "opengl: nulova normala nema nahradu"; File = $glslMeshVertex; Edits = @(
-        @{ Old = 'if (own != vec3(0.0)) vNormal = own;'
+        @{ Old = 'if (own != vec3(0.0))
+        {
+            vNormal = own;
+        }'
            New = 'vNormal = own;' }) },
     @{ Name = "opengl: normala primo matici modelu"; File = $glslMeshVertex; Edits = @(
         @{ Old = 'n = vec3(dot(cross(b, c), n), dot(cross(c, a), n), dot(cross(a, b), n));'
@@ -2088,36 +2302,47 @@ $mutations = @(
         @{ Old = 'u[7].w * w * sqrt(ray2);'
            New = 'u[7].w * w;' }) },
     @{ Name = "opengl: mlha bez vysky"; File = $glslMeshFragment; Edits = @(
-        @{ Old = 'if (u[2].x > 0.0) {'
-           New = 'if (false) {' }) },
+        @{ Old = 'if (u[2].x > 0.0)'
+           New = 'if (false)' }) },
     @{ Name = "opengl: mlha bez zakriveni"; File = $glslMeshFragment; Edits = @(
         @{ Old = '        rise += u[2].w * (w * w * ray2 - rise * rise);
 '
            New = '' }) },
     @{ Name = "karta: mlha se nepouzije"; File = $drawConstants; Edits = @(
-        @{ Old = 'fogEnabled(fog)) {'
-           New = 'false) {' }) },
+        @{ Old = 'if (const Fog fog = drawingState.fog(); fogEnabled(fog))'
+           New = 'if (const Fog fog = drawingState.fog(); false)' }) },
     @{ Name = "opengl: blok shaderu bez bufferu"; File = $geometryGl; Edits = @(
         @{ Old = 'mesh.normals ? mesh.normals : mesh.positions,'
            New = 'mesh.normals,' }) },
     @{ Name = "opengl: matice instance prohozene"; File = $glslMeshGeometry; Edits = @(
-        @{ Old = 'struct Instance { vec4 mvp[4]; vec4 modelView[4];'
-           New = 'struct Instance { vec4 modelView[4]; vec4 mvp[4];' }) },
+        @{ Old = 'vec4 mvp[4];
+    vec4 modelView[4];'
+           New = 'vec4 modelView[4];
+    vec4 mvp[4];' }) },
     @{ Name = "opengl: mlha zmeni alfu"; File = $glslMeshFragment; Edits = @(
         @{ Old = 'c.rgb = (c.rgb * (256 - weight) + ivec3(u[7].rgb) * weight) >> 8;'
            New = 'c = (c * (256 - weight) + ivec4(u[7].rgb, 0) * weight) >> 8;' }) },
     @{ Name = "opengl: prilis velka textura projde ke karte"; File = $textureGl; Edits = @(
-        @{ Old = 'if (int64_t(std::max(width, height)) <= largest) return;'
+        @{ Old = 'if (int64_t(std::max(width, height)) <= largest)
+        {
+            return;
+        }'
            New = 'return;' }) },
     @{ Name = "opengl: zachyceni barvy se neprovede"; File = $backendGl; Edits = @(
-        @{ Old = 'if (!source || !destination || source == destination) return;'
+        @{ Old = 'if (!source || !destination || source == destination)
+            {
+                return;
+            }'
            New = 'return;' }) },
     @{ Name = "opengl: zachyceni jineho rozmeru projde"; File = $backendGl; Edits = @(
-        @{ Old = 'if (d.width != destination->descriptor.width || d.height != destination->descriptor.height) return;'
+        @{ Old = '            if (d.width != destination->descriptor.width || d.height != destination->descriptor.height)
+            {
+                return;
+            }'
            New = '' }) },
     @{ Name = "opengl: zachyceni sam do sebe projde"; File = $backendGl; Edits = @(
-        @{ Old = '|| source == destination) return;'
-           New = ') return;' }) },
+        @{ Old = 'if (!source || !destination || source == destination)'
+           New = 'if (!source || !destination )' }) },
     @{ Name = "opengl: zachycena hloubka obracene"; File = $glslDepthGrayFragment; Edits = @(
         @{ Old = 'clamp(1.0 - texelFetch'
            New = 'clamp(texelFetch' }) },
@@ -2126,10 +2351,13 @@ $mutations = @(
            New = 'floor(t * 255.0)' }) },
     @{ Name = "opengl: zachycena hloubka jineho rozmeru projde"; File = $backendGl; Edits = @(
         @{ Old = 'if (!color || !depth || !depth->isDepth() || depth->descriptor.width != color->descriptor.width
-                || depth->descriptor.height != color->descriptor.height) return;'
-           New = 'if (!color || !depth || !depth->isDepth()) return;' }) },
+                || depth->descriptor.height != color->descriptor.height)'
+           New = 'if (!color || !depth || !depth->isDepth())' }) },
     @{ Name = "opengl: textura se cte, i kdyz se do ni kresli"; File = $backendGl; Edits = @(
-        @{ Old = 'if (color && texture == color->texture) texture = 0;'
+        @{ Old = '            if (color && texture == color->texture)
+            {
+                texture = 0;
+            }'
            New = '' }) },
     @{ Name = "opengl: dynamicka textura bez sveho obsahu"; File = $backendGl; Edits = @(
         @{ Old = '            uploadPixelsGL(api, targets.get(h).texture, texture);
@@ -2144,8 +2372,8 @@ $mutations = @(
                 geometry.forgetTargets();'
            New = '                targets.remove(t);' }) },
     @{ Name = "opengl: textura jako target bez linearniho zmenseni"; File = $targetGl; Edits = @(
-        @{ Old = 'if (!depth && isShaderResource()) api.TextureParameteri'
-           New = 'if (false) api.TextureParameteri' }) },
+        @{ Old = 'if (!depth && isShaderResource())'
+           New = 'if (false)' }) },
     @{ Name = "opengl: streamovany obsah zustane po selhani stary"; File = $backendGl; Edits = @(
         @{ Old = '            textureEvict(h, nullptr);
             keepDrawError();'
@@ -2155,23 +2383,38 @@ $mutations = @(
             auto image'
            New = '            auto image' }) },
     @{ Name = "opengl: streamovane pixely uvolni render vlakno"; File = $backendGl; Edits = @(
-        @{ Old = '            if (retired) *retired = std::move(texture);
-'
-           New = '' }) },
+        @{ Old = 'textures.put(h).image = std::move(image);
+            if (retired)
+            {
+                *retired = std::move(texture);
+            }'
+           New = 'textures.put(h).image = std::move(image);' }) },
     @{ Name = "opengl: zmena meshe se neprenese"; File = $backendGl; Edits = @(
         @{ Old = '(*stored)->update(mesh);'
            New = '(void)stored;' }) },
     @{ Name = "opengl: zmena meshe s jinym poctem vrcholu projde"; File = $meshGl; Edits = @(
-        @{ Old = 'if (vertexCount == 0 || mesh.positions.size() != vertexCount) return;'
+        @{ Old = '            if (vertexCount == 0 || mesh.positions.size() != vertexCount)
+            {
+                return;
+            }'
            New = '' }) },
     @{ Name = "opengl: zmena meshe bez UV"; File = $meshGl; Edits = @(
-        @{ Old = 'if (mesh.uvs.size() == vertexCount * 2) write(uvs, mesh.uvs);'
+        @{ Old = '            if (mesh.uvs.size() == vertexCount * 2)
+            {
+                write(uvs, mesh.uvs);
+            }'
            New = '' }) },
     @{ Name = "opengl: zmena meshe s UV jine delky projde"; File = $meshGl; Edits = @(
-        @{ Old = 'if (mesh.uvs.size() == vertexCount * 2) write'
-           New = 'write' }) },
+        @{ Old = 'if (mesh.uvs.size() == vertexCount * 2)
+            {
+                write(uvs, mesh.uvs);
+            }'
+           New = 'write(uvs, mesh.uvs);' }) },
     @{ Name = "opengl: zmena meshe bez normal"; File = $meshGl; Edits = @(
-        @{ Old = 'if (normals && mesh.normals.size() == vertexCount * 3) write(normals, mesh.normals);'
+        @{ Old = '            if (normals && mesh.normals.size() == vertexCount * 3)
+            {
+                write(normals, mesh.normals);
+            }'
            New = '' }) },
     @{ Name = "opengl: statistika pocita i zahozene"; File = $glslTriangleCount; Edits = @(
         @{ Old = 'if ((a & b & c) == 0u && ('
@@ -2180,8 +2423,8 @@ $mutations = @(
         @{ Old = '(u[4].y == 0.0 || (a | b | c) == 0u)'
            New = 'true' }) },
     @{ Name = "opengl: statistika bez vzdalenych rovin"; File = $glslTriangleCount; Edits = @(
-        @{ Old = 'for (int i = 0; i < 3; ++i) {'
-           New = 'for (int i = 0; i < 2; ++i) {' }) },
+        @{ Old = 'for (int i = 0; i < 3; ++i)'
+           New = 'for (int i = 0; i < 2; ++i)' }) },
     @{ Name = "opengl: statistika jen z prvni instance"; File = $glslTriangleCount; Edits = @(
         @{ Old = 'uint instance = gl_WorkGroupID.y;'
            New = 'uint instance = 0u;' }) },
@@ -2203,8 +2446,15 @@ $mutations = @(
                     api.UseProgram(meshProgram);'
            New = '                    counter->count(mesh.indexCount, part);' }) },
     @{ Name = "opengl: statistika bez uniforem"; File = $geometryGl; Edits = @(
-        @{ Old = 'if (counter) counter->begin(*drawingState.vertexShader, constants.u[0]);'
-           New = '{ const float none[kMeshConstantRows * 4] = {}; if (counter) counter->begin(*drawingState.vertexShader, none); }' }) },
+        @{ Old = 'if (counter)
+            {
+                counter->begin(*drawingState.vertexShader, constants.u[0]);'
+           New = '{
+                const float none[kMeshConstantRows * 4] = {};
+                if (counter)
+                {
+                    counter->begin(*drawingState.vertexShader, none);
+                }' }) },
     @{ Name = "opengl: statistika cte bez bariery"; File = $counterGl; Edits = @(
         @{ Old = '            uint32_t drawn = 0;
             api.Barrier(gl::kBufferUpdateBarrierBit);'
@@ -2250,7 +2500,10 @@ $mutations = @(
         @{ Old = 'return FAILED(result) ? result : reopened;'
            New = 'return reopened;' }) },
     @{ Name = "d3d12: na kartu se neceka"; File = $queueD3D12; Edits = @(
-        @{ Old = 'if (SUCCEEDED(result)) result = wait();'
+        @{ Old = '                    if (SUCCEEDED(result))
+                    {
+                        result = wait();
+                    }'
            New = '' }) },
     @{ Name = "d3d12: prilis velky target se nepozna"; File = $targetD3D12; Edits = @(
         @{ Old = ' || descriptor.width > kMaxSide || descriptor.height > kMaxSide'
@@ -2282,7 +2535,10 @@ $mutations = @(
         @{ Old = 'u[4].y != 0.0 && '
            New = 'false && ' }) },
     @{ Name = "d3d12: hladka normala se nepouzije"; File = $hlslMeshVertex; Edits = @(
-        @{ Old = 'if (any(own != 0.0)) v.normal = own;'
+        @{ Old = '        if (any(own != 0.0))
+        {
+            v.normal = own;
+        }'
            New = '' }) },
     @{ Name = "d3d12: hladka normala se nenormalizuje"; File = $hlslMeshPixel; Edits = @(
         @{ Old = 'v.normal / len :'
@@ -2315,17 +2571,20 @@ $mutations = @(
         @{ Old = 'items[first + i]'
            New = 'items[i]' }) },
     @{ Name = "d3d12: vertex shader bez HLSL projde"; File = $geometryD3D12; Edits = @(
-        @{ Old = 'if (!shader.hlsl) throw'
-           New = 'if (false) throw' }) },
+        @{ Old = 'if (!shader.hlsl)'
+           New = 'if (false)' }) },
     @{ Name = "d3d12: neohlaseny shader se hlasi porad"; File = $geometryD3D12; Edits = @(
         @{ Old = 'missingShaderReported = true;'
            New = '' }) },
     @{ Name = "d3d12: bez textury chybi svetlo"; File = $hlslMeshPixel; Edits = @(
-        @{ Old = 'if (id != kTexturedLit && id != kTexturedLitColored) return base;'
-           New = 'if (id != kTexturedLitColored) return base;' }) },
+        @{ Old = 'if (id != kTexturedLit && id != kTexturedLitColored)'
+           New = 'if (id != kTexturedLitColored)' }) },
     @{ Name = "d3d12: mesh bez dat na karte"; File = $meshD3D12; Edits = @(
-        @{ Old = 'list->CopyBufferRegion(buffer.Get(), 0, upload.Get(), 0, bytes);'
-           New = ';' }) },
+        @{ Old = 'if (ID3D12GraphicsCommandList* const list = commands.list())
+            {
+                list->CopyBufferRegion(buffer.Get(), 0, upload.Get(), 0, bytes);
+            }'
+           New = 'if (ID3D12GraphicsCommandList* const list = commands.list()) ;' }) },
     @{ Name = "d3d12: mesh se nahraje bez cekani"; File = $meshD3D12; Edits = @(
         @{ Old = 'verifyD3D12(commands.submitAndWait(), what);'
            New = '' }) },
@@ -2333,8 +2592,8 @@ $mutations = @(
         @{ Old = 'normals = start + normalsAt;'
            New = 'normals = start + uvsAt;' }) },
     @{ Name = "d3d12: pamet kresleni se nevraci na zacatek"; File = $memoryD3D12; Edits = @(
-        @{ Old = '{ current = used = 0; }'
-           New = '{ used = 0; }' }) },
+        @{ Old = 'current = used = 0;'
+           New = 'used = 0;' }) },
     @{ Name = "d3d12: kousky pameti kresleni se prekryvaji"; File = $memoryD3D12; Edits = @(
         @{ Old = 'used += bytes;'
            New = '' }) },
@@ -2364,11 +2623,16 @@ $mutations = @(
         @{ Old = 'level + 1 == levels ? kWrite : kRead'
            New = 'kRead' }) },
     @{ Name = "d3d12: misto v tabulce textur se nevraci"; File = $viewsD3D12; Edits = @(
-        @{ Old = '~Slot() { views.freeSlots.push_back(index); }'
-           New = '~Slot() = default;' }) },
+        @{ Old = '
+            // misto ve vektoru uz ma, nic nealokuje
+            ~Slot()
+            {
+                views.freeSlots.push_back(index);
+            }'
+           New = '            ~Slot() = default;   // misto ve vektoru uz ma, nic nealokuje' }) },
     @{ Name = "d3d12: plna tabulka textur se nepozna"; File = $viewsD3D12; Edits = @(
-        @{ Old = 'if (freeSlots.empty()) throw std::runtime_error("Direct3D 12: vic textur, nez kolik jich backend unese");'
-           New = 'if (freeSlots.empty()) return kNone;' }) },
+        @{ Old = 'throw std::runtime_error("Direct3D 12: vic textur, nez kolik jich backend unese");'
+           New = 'return kNone;' }) },
     @{ Name = "d3d12: textura se nenavaze"; File = $geometryD3D12; Edits = @(
         @{ Old = 'views.gpu(texture)'
            New = 'views.gpu(ResourceViewsD3D12::kNone)' }) },
@@ -2382,7 +2646,10 @@ $mutations = @(
         @{ Old = '(lit * (int3(u[6].rgb) + 1)) >> 8'
            New = 'lit' }) },
     @{ Name = "d3d12: neplatna data textury se nahraji"; File = $backendD3D12; Edits = @(
-        @{ Old = 'if (!texture.isValid()) return;'
+        @{ Old = '            if (!texture.isValid())
+            {
+                return;
+            }'
            New = '' }) },
     @{ Name = "d3d12: textura jen v nejvetsi urovni"; File = $textureD3D12; Edits = @(
         @{ Old = 'levels = ripLevelCount(largest)'
@@ -2398,19 +2665,28 @@ $mutations = @(
                 targets.remove(t);'
            New = '                targets.remove(t);' }) },
     @{ Name = "d3d12: fronta nic nepusti"; File = $queueD3D12; Edits = @(
-        @{ Old = 'if (fence->GetCompletedValue() >= submitted) kept.clear();'
+        @{ Old = '            if (fence->GetCompletedValue() >= submitted)
+            {
+                kept.clear();
+            }'
            New = '' }) },
     @{ Name = "d3d12: cte se textura, do ktere se kresli"; File = $backendD3D12; Edits = @(
         @{ Old = 't && t != color)'
            New = 't)' }) },
     @{ Name = "d3d12: zachyceni do jineho rozmeru"; File = $backendD3D12; Edits = @(
-        @{ Old = 'if (d.width != destination->descriptor.width || d.height != destination->descriptor.height) return;'
+        @{ Old = '            if (d.width != destination->descriptor.width || d.height != destination->descriptor.height)
+            {
+                return;
+            }'
            New = '' }) },
     @{ Name = "d3d12: dynamicka textura zacina prazdna"; File = $backendD3D12; Edits = @(
         @{ Old = 'pixels.record(*list, *t.texture.Get());'
            New = '' }) },
     @{ Name = "d3d12: streamovane pixely se nepredaji"; File = $backendD3D12; Edits = @(
-        @{ Old = 'if (retired) *retired = std::move(texture);'
+        @{ Old = '            if (retired)
+            {
+                *retired = std::move(texture);
+            }'
            New = '' }) },
     @{ Name = "d3d12: hloubka jako seda obracene"; File = $hlslDepthGray; Edits = @(
         @{ Old = 'saturate(1.0 - depth'
@@ -2419,16 +2695,29 @@ $mutations = @(
         @{ Old = 'commands.keep(old);'
            New = '' }) },
     @{ Name = "d3d12: mesh s jinym poctem vrcholu se zmeni"; File = $meshD3D12; Edits = @(
-        @{ Old = 'if (vertexCount == 0 || mesh.positions.size() != vertexCount) return;'
+        @{ Old = '            if (vertexCount == 0 || mesh.positions.size() != vertexCount)
+            {
+                return;
+            }'
            New = '' }) },
     @{ Name = "d3d12: zmena meshe bez normal"; File = $meshD3D12; Edits = @(
-        @{ Old = 'replace(device, commands, newNormals, normals, mesh.normals);'
-           New = '' }) },
+        @{ Old = 'replace(device, commands, newNormals, normals, mesh.normals);
+            }
+            if (colors && mesh.colors.size() == vertexCount)
+            {
+                replace(device, commands, newColors, colors, mesh.colors);'
+           New = 'if (colors && mesh.colors.size() == vertexCount)
+                {
+                    replace(device, commands, newColors, colors, mesh.colors);
+                }' }) },
     @{ Name = "d3d12: statistika pocita i trojuhelniky mimo zaber"; File = $hlslCount; Edits = @(
         @{ Old = '(a & b & c) == 0u && '
            New = '' }) },
     @{ Name = "d3d12: statistika pocita dalsi skupinu"; File = $hlslCount; Edits = @(
-        @{ Old = 'if (first >= indexCount) return;'
+        @{ Old = '    if (first >= indexCount)
+    {
+        return;
+    }'
            New = '' }) },
     @{ Name = "d3d12: statistika vydava soucet od zacatku"; File = $counterD3D12; Edits = @(
         @{ Old = 'std::exchange(lastTotal, now)'
@@ -2447,8 +2736,11 @@ $mutations = @(
         @{ Old = 'std::exchange(texture->target, TARGET_INVALID)'
            New = 'texture->target' }) },
     @{ Name = "d3d12: statistika se cte pred dokoncenim"; File = $backendD3D12; Edits = @(
-        @{ Old = 'if (counter.recorded()) submitAndWait();'
-           New = '' }) },
+        @{ Old = '            if (counter.recorded())
+            {
+                submitAndWait();   // po finishFrame uz neni na co cekat
+            }'
+           New = '               // po finishFrame uz neni na co cekat' }) },
     @{ Name = "d3d12: vyslovne Direct3D 12 pusti DIB"; File = $backendChoice; Edits = @(
         @{ Old = 'return { true, BackendKind::D3D12, false, "pozadovano Direct3D 12" };'
            New = 'return { true, BackendKind::DIB, false, "pozadovano Direct3D 12" };' }) },
@@ -2468,7 +2760,10 @@ $mutations = @(
            New = '' }) },
 
     @{ Name = "vlakno: rethrowIfFailed nic nevyhodi"; File = $ownedThread; Edits = @(
-        @{ Old = 'if (error) std::rethrow_exception(error);'
+        @{ Old = '            if (error)
+            {
+                std::rethrow_exception(error);
+            }'
            New = '' }) },
 
     @{ Name = "vlakno: stopAndJoin telo nezastavi"; File = $ownedThread; Edits = @(
@@ -2476,15 +2771,22 @@ $mutations = @(
            New = '' }) },
 
     @{ Name = "vlakno: konec vlakna se neohlasi"; File = $ownedThread; Edits = @(
-        @{ Old = '~AtExit() { finished(); }'
-           New = '~AtExit() { }' }) },
+        @{ Old = '
+                      ~AtExit()
+                      {
+                          finished();
+                      }'
+           New = '                      ~AtExit() { }' }) },
 
     @{ Name = "logika: mys se pred krokem nezmrazi"; File = $logicPipeline; Edits = @(
         @{ Old = 'input.mouse.update();'
            New = '' }) },
 
     @{ Name = "tlacitka: kratky stisk mezi kroky se ztrati"; File = $buttonStates; Edits = @(
-        @{ Old = 'if (isDown) m_pressedSinceUpdate[index].store(true, std::memory_order_release);'
+        @{ Old = '            if (isDown)
+            {
+                m_pressedSinceUpdate[index].store(true, std::memory_order_release);
+            }'
            New = '' }) },
 
     @{ Name = "tlacitka: kratky stisk zustane drzeny navzdy"; File = $buttonStates; Edits = @(
@@ -2496,7 +2798,10 @@ $mutations = @(
            New = 'm_current[i] = pressed;' }) },
 
     @{ Name = "tlacitka: releaseAll nepusti drzena tlacitka"; File = $buttonStates; Edits = @(
-        @{ Old = 'for (auto& button : m_raw) button.store(false, std::memory_order_release);'
+        @{ Old = '            for (auto& button : m_raw)
+            {
+                button.store(false, std::memory_order_release);
+            }'
            New = '' }) },
 
     @{ Name = "tlacitka: update neposune predchozi stav (zadne hrany)"; File = $buttonStates; Edits = @(
@@ -2524,8 +2829,8 @@ $mutations = @(
            New = 'y = static_cast<int32_t>(static_cast<uint32_t>(packed >> 32));' }) },
 
     @{ Name = "mys: prvni ohlasena poloha se pocita jako posun"; File = $mouse; Edits = @(
-        @{ Old = 'if (!m_positionKnown) {'
-           New = 'if (false) {' }) },
+        @{ Old = 'if (!m_positionKnown)'
+           New = 'if (false)' }) },
 
     @{ Name = "mys: tlacitka se v kroku nezmrazi"; File = $mouse; Edits = @(
         @{ Old = 'm_buttons.update();'
@@ -2545,7 +2850,10 @@ $mutations = @(
            New = 'is_directory(candidate, ignored)' }) },
 
     @{ Name = "nacitani: hleda se jen v prvni slozce"; File = $assetLoader; Edits = @(
-        @{ Old = 'for (const auto& base : m_searchDirectories) candidates.push_back(base / wanted);'
+        @{ Old = 'for (const auto& base : m_searchDirectories)
+                {
+                    candidates.push_back(base / wanted);
+                }'
            New = 'candidates.push_back(m_searchDirectories.front() / wanted);' }) },
 
     @{ Name = "nacitani: hlaska nerekne, kde se hledalo"; File = $assetLoader; Edits = @(
@@ -2565,7 +2873,10 @@ $mutations = @(
            New = 'return std::filesystem::exists(resolve(file), ignored);' }) },
 
     @{ Name = "nacitani: tentyz soubor se nacte pokazde"; File = $assetLoader; Edits = @(
-        @{ Old = 'if (isValid(handle)) cache.insert_or_assign(path, handle);'
+        @{ Old = '            if (isValid(handle))
+            {
+                cache.insert_or_assign(path, handle);
+            }'
            New = '' }) },
 
     @{ Name = "nacitani: jinak zapsana cesta je jiny soubor"; File = $assetLoader; Edits = @(
@@ -2581,19 +2892,22 @@ $mutations = @(
            New = 'context.assets.mesh("models/sloup.obj")' }) },
 
     @{ Name = "rozhlizeni: zamkne i bez zapnuti"; File = $mouseLook; Edits = @(
-        @{ Old = 'if (!m_enabled || m_locked) return false;'
-           New = 'if (m_locked) return false;' }) },
+        @{ Old = 'if (!m_enabled || m_locked)'
+           New = 'if (m_locked)' }) },
 
     @{ Name = "rozhlizeni: kazde kliknuti se hre ztrati"; File = $mouseLook; Edits = @(
-        @{ Old = 'if (!m_enabled || m_locked) return false;'
-           New = 'if (!m_enabled) return false;' }) },
+        @{ Old = 'if (!m_enabled || m_locked)'
+           New = 'if (!m_enabled)' }) },
 
     @{ Name = "rozhlizeni: hra dostane opakovani a pusteni ESC"; File = $mouseLook; Edits = @(
         @{ Old = '                m_swallowing = true;'
            New = '' }) },
 
     @{ Name = "rozhlizeni: ESC se polyka i po pusteni"; File = $mouseLook; Edits = @(
-        @{ Old = 'if (!down) m_swallowing = false;'
+        @{ Old = '            if (!down)
+            {
+                m_swallowing = false;
+            }'
            New = '' }) },
 
     @{ Name = "rozhlizeni: po ztrate fokusu se polkne pristi ESC"; File = $mouseLook; Edits = @(
@@ -2602,27 +2916,41 @@ $mutations = @(
            New = '            return release();' }) },
 
     @{ Name = "rozhlizeni: ESC hru ukonci misto pusteni kurzoru"; File = $mouseLook; Edits = @(
-        @{ Old = 'if (down && m_locked) {'
-           New = 'if (!down && m_locked) {' }) },
+        @{ Old = 'if (down && m_locked)'
+           New = 'if (!down && m_locked)' }) },
 
     @{ Name = "zapisovac: konzole dostane bajty UTF-8"; File = $logConsole; Edits = @(
-        @{ Old = 'if (WriteConsoleW(handle, wide, length, &written, nullptr)) return;'
-           New = '(void)wide; (void)length; (void)written;' }) },
+        @{ Old = 'if (WriteConsoleW(handle, wide, length, &written, nullptr))
+            {
+                return;
+            }'
+           New = '(void)wide;
+            (void)length;
+            (void)written;' }) },
 
     @{ Name = "zapisovac: radek se prevadi z ANSI"; File = $logConsole; Edits = @(
         @{ Old = 'CP_UTF8, 0, line.data()'
            New = 'CP_ACP, 0, line.data()' }) },
 
     @{ Name = "zapisovac: vlakno se nepripravi (priorita)"; File = $logWriter; Edits = @(
-        @{ Old = 'if (m_onThreadStart) m_onThreadStart();'
-           New = '' }) },
+        @{ Old = 'try
+            {
+                if (m_onThreadStart)
+                {
+                    m_onThreadStart();
+                }
+            }'
+           New = 'try {  }' }) },
 
     @{ Name = "radek: orez vynecha i dokonceny znak UTF-8"; File = $logWriter; Edits = @(
         @{ Old = 'return expected > length - start ? start : length;'
            New = 'return expected >= length - start ? start : length;' }) },
 
     @{ Name = "radek: orez rozsekne znak UTF-8"; File = $logWriter; Edits = @(
-        @{ Old = 'if (record.truncated) textLength = completeUtf8Length(record.text, textLength);'
+        @{ Old = '        if (record.truncated)
+        {
+            textLength = completeUtf8Length(record.text, textLength);
+        }'
            New = '' }) },
 
     # rozhlizeni mysi a kolecko (Funkce-14)
@@ -2648,25 +2976,39 @@ $mutations = @(
 
     # hladke osvetleni (Funkce-1) a vertex shadery (Funkce-22)
     @{ Name = "normaly: plochy se neprumeruji podle uhlu"; File = $meshModifier; Edits = @(
-        @{ Old = 'sum.x += n.x * angle[other]; sum.y += n.y * angle[other]; sum.z += n.z * angle[other];'
-           New = 'sum.x += n.x; sum.y += n.y; sum.z += n.z;' }) },
+        @{ Old = 'sum.x += n.x * angle[other];
+                sum.y += n.y * angle[other];
+                sum.z += n.z * angle[other];'
+           New = 'sum.x += n.x;
+                sum.y += n.y;
+                sum.z += n.z;' }) },
     @{ Name = "normaly: ostra hrana se vyhladi"; File = $meshModifier; Edits = @(
-        @{ Old = 'if (dot(own, n) < minCosine) continue;'
+        @{ Old = '                if (dot(own, n) < minCosine)
+                {
+                    continue;
+                }'
            New = '' }) },
     @{ Name = "normaly: zdvojeny vrchol ztrati UV"; File = $meshModifier; Edits = @(
         @{ Old = '{ uv[0], uv[1] }'
            New = '{ 0.0f, 0.0f }' }) },
     @{ Name = "normaly: sev koule se nespoji"; File = $meshModifier; Edits = @(
-        @{ Old = '{ found = other; break; }'
-           New = '{ break; }' }) },
+        @{ Old = '{
+                                found = other;'
+           New = '{' }) },
     @{ Name = "normaly: transformace meshe je neotoci spravne pri nestejnem meritku"; File = $mesh; Edits = @(
         @{ Old = 'row(b, c, n), y = row(c, a, n), z = row(a, b, n);'
            New = 'a.x * n[0] + a.y * n[1] + a.z * n[2], y = b.x * n[0] + b.y * n[1] + b.z * n[2], z = c.x * n[0] + c.y * n[1] + c.z * n[2];' }) },
     @{ Name = "normaly: flipFaces je neotoci"; File = $mesh; Edits = @(
-        @{ Old = 'for (float& n : normals) n = -n;'
+        @{ Old = '        for (float& n : normals)
+        {
+            n = -n;
+        }'
            New = '' }) },
     @{ Name = "normaly: isValid delku nehlida"; File = $mesh; Edits = @(
-        @{ Old = 'if (!normals.empty() && normals.size() != positions.size() * 3) return false;'
+        @{ Old = '        if (!normals.empty() && normals.size() != positions.size() * 3)
+        {
+            return false;
+        }'
            New = '' }) },
     @{ Name = "normaly: posun v ulozeni v poctu floatu"; File = $meshResidency; Edits = @(
         @{ Old = 'static_cast<uint32_t>(normalData.size() / 3)'
@@ -2684,14 +3026,26 @@ $mutations = @(
         @{ Old = ' / sqrtf(length2);'
            New = ';' }) },
     @{ Name = "hladke osvetleni: vrchol s nulovou normalou je tmavy"; File = $smoothLambert; Edits = @(
-        @{ Old = 'if (own[0] == 0.0f && own[1] == 0.0f && own[2] == 0.0f) own = flat;'
+        @{ Old = '                if (own[0] == 0.0f && own[1] == 0.0f && own[2] == 0.0f)
+                {
+                    own = flat;
+                }'
            New = '' }) },
     @{ Name = "hladke osvetleni: zmena dolu a doprava prohozena"; File = $smoothLambert; Edits = @(
-        @{ Old = 'ctx.dxX = x.dx; ctx.dxY = y.dx; ctx.dxZ = z.dx;'
-           New = 'ctx.dxX = x.dy; ctx.dxY = y.dy; ctx.dxZ = z.dy;' }) },
+        @{ Old = 'ctx.dxX = x.dx;
+            ctx.dxY = y.dx;
+            ctx.dxZ = z.dx;'
+           New = 'ctx.dxX = x.dy;
+            ctx.dxY = y.dy;
+            ctx.dxZ = z.dy;' }) },
     @{ Name = "vertex shader: normala matici modelu misto kofaktoru"; File = $vertexNormal; Edits = @(
-        @{ Old = 'if (!(length2 > 0.0f)) return { 0.0f, 0.0f, 0.0f };'
-           New = 'if (length2 > 0.0f) { const float a = m[0] * n.x + m[1] * n.y + m[2] * n.z, b = m[4] * n.x + m[5] * n.y + m[6] * n.z, c = m[8] * n.x + m[9] * n.y + m[10] * n.z, i = 1.0f / sqrtf(a * a + b * b + c * c); return { a * i, b * i, c * i }; }' }) },
+        @{ Old = 'if (!(length2 > 0.0f))
+        {
+            return { 0.0f, 0.0f, 0.0f };'
+           New = 'if (length2 > 0.0f)
+        {
+            const float a = m[0] * n.x + m[1] * n.y + m[2] * n.z, b = m[4] * n.x + m[5] * n.y + m[6] * n.z, c = m[8] * n.x + m[9] * n.y + m[10] * n.z, i = 1.0f / sqrtf(a * a + b * b + c * c);
+            return { a * i, b * i, c * i };' }) },
     @{ Name = "vertex shader: orez pocita polohu vychozim shaderem"; File = $geometryDib; Edits = @(
         @{ Old = 'out.vertex.positions(&p, 1, &cp);'
            New = 'cp = Assets::VertexTransform::position({ p.x, p.y, p.z, p.w }, out.vertex.uniforms, {});' }) },
@@ -2726,14 +3080,14 @@ $mutations = @(
         @{ Old = 'return Geometry::boundsOutsideClip(viewProjection * model, view * model, bounds, sweep());'
            New = 'return false;' }) },
     @{ Name = "zakriveni: pokles jen podle posledniho rohu obalky"; File = $vertexEarth; Edits = @(
-        @{ Old = 'if (d > most) most = d;'
-           New = 'if (i == 7) most = d;' }) },
+        @{ Old = 'if (d > most)'
+           New = 'if (i == 7)' }) },
     @{ Name = "material: chybejici vertex shader projde"; File = $resources; Edits = @(
         @{ Old = '&& material.vertexShader != nullptr;'
            New = '&& true;' }) },
     @{ Name = "zakriveni: pokles jen podle prvniho rohu obalky"; File = $vertexEarth; Edits = @(
-        @{ Old = 'if (d > most) most = d;'
-           New = 'if (i == 0) most = d;' }) },
+        @{ Old = 'if (d > most)'
+           New = 'if (i == 0)' }) },
     @{ Name = "zakriveni: objekty sady se rezou bez poklesu"; File = $submit; Edits = @(
         @{ Old = 'const Culling culling(drawingState, *material.vertexShader);
                     // kdy'
@@ -2758,7 +3112,10 @@ $mutations = @(
         @{ Old = '&shader == vertexParamsOf ? vertexParams : nullptr'
            New = 'vertexParamsOf ? vertexParams : nullptr' }) },
     @{ Name = "parametry shaderu: prepare dostane vychozi"; File = $vertexProgram; Edits = @(
-        @{ Old = 'if (params) std::memcpy(&p, params, sizeof(p));'
+        @{ Old = '            if (params)
+            {
+                std::memcpy(&p, params, sizeof(p));
+            }'
            New = '' }) },
     @{ Name = "odrezani: shader bez sweep se bere jako nehybny"; File = $submit; Edits = @(
         @{ Old = 'shader.sweep ? Rule::Moved : Rule::Never'
@@ -2773,14 +3130,25 @@ $mutations = @(
         @{ Old = 'resources.materialForEach([&](const Assets::Material& m) { backend.vertexShaderRegister(*m.vertexShader); });'
            New = '' }) },
     @{ Name = "opengl: vertex shader bez GLSL projde"; File = $geometryGl; Edits = @(
-        @{ Old = 'if (!shader.glsl) throw'
-           New = 'if (false) throw' }) },
+        @{ Old = 'if (!shader.glsl)'
+           New = 'if (false)' }) },
     @{ Name = "opengl: kazde ohlaseni prelozi program znovu"; File = $vertexProgramsGl; Edits = @(
-        @{ Old = 'if (find(shader) != 0) return;'
+        @{ Old = '            if (find(shader) != 0)
+            {
+                return;
+            }'
            New = '' }) },
     @{ Name = "opengl: programy vertex shaderu nezaniknou"; File = $vertexProgramsGl; Edits = @(
-        @{ Old = '~VertexProgramsGL() { for (const Entry& e : entries) api.DeleteProgram(e.program); }'
-           New = '~VertexProgramsGL() {}' }) },
+        @{ Old = '
+        ~VertexProgramsGL()
+        {
+            for (const Entry& e : entries)
+            {
+                api.DeleteProgram(e.program);
+            }
+        }
+'
+           New = '        ~VertexProgramsGL() {}' }) },
     @{ Name = "zakriveni: zaporny pokles projde"; File = $vertexEarth; Edits = @(
         @{ Old = 'params.bend > 0.0f ? params.bend : 0.0f'
            New = 'params.bend' }) },
@@ -2788,8 +3156,8 @@ $mutations = @(
         @{ Old = 'missingShaderReported = true;'
            New = '' }) },
     @{ Name = "opengl: neohlasenym shaderem se kresli"; File = $geometryGl; Edits = @(
-        @{ Old = 'if (meshProgram == 0) [[unlikely]] {'
-           New = 'if (false) {' }) },
+        @{ Old = 'if (meshProgram == 0) [[unlikely]]'
+           New = 'if (false)' }) },
     @{ Name = "opengl: statistika pocita vychozim shaderem"; File = $counterGl; Edits = @(
         @{ Old = 'program = programs.find(shader);'
            New = 'program = programs.find(Assets::kVertexProgram<Assets::VertexTransform>); (void)shader;' }) },
@@ -2888,7 +3256,10 @@ $mutations = @(
            New = 'const float inv = 1.0f;' }) },
 
     @{ Name = "svetlo: NaN projde do shaderu"; File = $drawingState; Edits = @(
-        @{ Old = 'if (!(std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z))) return;'
+        @{ Old = '            if (!(std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z)))
+            {
+                return;
+            }'
            New = '' }) },
 
     @{ Name = "svetlo: dlouhy vektor se pred kvadratem neskaluje"; File = $drawingState; Edits = @(
@@ -2913,7 +3284,10 @@ $mutations = @(
 
     # streamovani textur (Streaming-12)
     @{ Name = "spsc: plna fronta se nepozna"; File = $spsc; Edits = @(
-        @{ Old = 'if (full()) return false;'
+        @{ Old = '        if (full())
+        {
+            return false;
+        }'
            New = '' }) },
 
     @{ Name = "spsc: vyber nezvetsi zacatek"; File = $spsc; Edits = @(
@@ -2925,7 +3299,10 @@ $mutations = @(
     # nahodou, takze by davala falesnou jistotu (revize Streaming-12).
 
     @{ Name = "mista: upload walk neprekoci streamovane misto"; File = $resourceManager; Edits = @(
-        @{ Old = 'if (!textureIsStreamed(h)) f(h, t);'
+        @{ Old = 'if (!textureIsStreamed(h))
+                {
+                    f(h, t);
+                }'
            New = 'f(h, t);' }) },
 
     @{ Name = "mista: nahradni textura smi byt dynamicka"; File = $resourceManager; Edits = @(
@@ -2937,28 +3314,44 @@ $mutations = @(
            New = 'if (resources.textureIsStreamed(t) && !backend.textureResident(t)) [[unlikely]]' }) },
 
     @{ Name = "streaming: opakovany load jde do fronty znovu"; File = $textureStreaming; Edits = @(
-        @{ Old = 'if (w.loaded && w.path == path) return true;'
+        @{ Old = '            if (w.loaded && w.path == path)
+            {
+                return true;
+            }'
            New = '' }) },
 
     @{ Name = "streaming: plna fronta presto zmeni stav mista"; File = $textureStreaming; Edits = @(
-        @{ Old = 'if (requests.full()) return false;   // driv'
-           New = 'if (requests.full()) { w.loaded = true; w.path = path; return false; }   // driv' }) },
+        @{ Old = 'return false;   // driv nez kopie cesty: hra to zkousi kazdy krok
+            }'
+           New = 'w.loaded = true;
+                w.path = path;
+                return false;
+            }   // driv nez kopie cesty: hra to zkousi kazdy krok' }) },
 
     @{ Name = "streaming: odmitnuty load kopiruje cestu"; File = $textureStreaming; Edits = @(
-        @{ Old = 'if (requests.full()) return false;   // driv'
-           New = 'if (const std::string copy = path; requests.full()) return false;   // driv' }) },
+        @{ Old = '}
+            if (requests.full())'
+           New = '}
+            if (const std::string copy = path; requests.full())' }) },
 
     @{ Name = "streaming: release mista bez obsahu jde do fronty"; File = $textureStreaming; Edits = @(
-        @{ Old = 'if (!w.loaded) return true;'
+        @{ Old = '            if (!w.loaded)
+            {
+                return true;
+            }'
            New = '' }) },
 
     @{ Name = "streaming: rozpocet snimku se nehlida"; File = $textureStreaming; Edits = @(
-        @{ Old = 'while (uploads < maxUploads) {'
-           New = 'while (true) {' }) },
+        @{ Old = 'while (uploads < maxUploads)'
+           New = 'while (true)' }) },
 
     @{ Name = "streaming: chyba nacteni dojde do backendu"; File = $textureStreaming; Edits = @(
-        @{ Old = 'catch (const std::exception& e) { r.kind = Result::Kind::Failed; r.error = e.what(); }'
-           New = 'catch (const std::exception& e) { r.kind = Result::Kind::Loaded; r.error = e.what(); }' }) },
+        @{ Old = '{
+                    r.kind = Result::Kind::Failed;
+                    r.error = e.what();'
+           New = '{
+                    r.kind = Result::Kind::Loaded;
+                    r.error = e.what();' }) },
 
     @{ Name = "streaming: selhani misto nevyprazdni"; File = $textureStreaming; Edits = @(
         @{ Old = 'backend.textureEvict(r.slot, &r.retiredContent);
@@ -2966,15 +3359,18 @@ $mutations = @(
            New = '// plna fronta selhani' }) },
 
     @{ Name = "streaming: selhani se logice neohlasi"; File = $textureStreaming; Edits = @(
-        @{ Old = 'if (!streaming.failures.tryPush(TextureStreaming::Failure{ r.slot, r.seq }) && !failureDropReported) {'
-           New = 'if (false) {' }) },
+        @{ Old = 'if (!streaming.failures.tryPush(TextureStreaming::Failure{ r.slot, r.seq }) && !failureDropReported)'
+           New = 'if (false)' }) },
 
     @{ Name = "streaming: selhani starsiho pozadavku zrusi novejsi"; File = $textureStreaming; Edits = @(
-        @{ Old = 'if (w.loaded && w.seq == f.seq) {'
-           New = 'if (w.loaded) {' }) },
+        @{ Old = 'if (w.loaded && w.seq == f.seq)'
+           New = 'if (w.loaded)' }) },
 
     @{ Name = "streaming: po selhani bez odstupu"; File = $textureStreaming; Edits = @(
-        @{ Old = 'if (w.retryIn > 0) return false;'
+        @{ Old = '            if (w.retryIn > 0)
+            {
+                return false;
+            }'
            New = '' }) },
 
     @{ Name = "streaming: podrzeny vysledek se ztrati"; File = $textureStreaming; Edits = @(
@@ -3008,8 +3404,8 @@ $mutations = @(
            New = 's.avgTotalMs = float(sumTotal / (s.frames + 1));' }) },
 
     @{ Name = "telemetrie: historie roste pres kapacitu"; File = $telemetry; Edits = @(
-        @{ Old = 'if (history.size() < config.historyFrames) history.push_back(current);'
-           New = 'if (config.historyFrames > 0) history.push_back(current);' }) },
+        @{ Old = 'if (history.size() < config.historyFrames)'
+           New = 'if (config.historyFrames > 0)' }) },
 
     @{ Name = "telemetrie: plna historie drzi prvni snimky"; File = $telemetry; Edits = @(
         @{ Old = 'history[historyOldest] = current;'
@@ -3024,8 +3420,8 @@ $mutations = @(
            New = '(historyOldest + 1 == history.size()) ? historyOldest : historyOldest + 1;' }) },
 
     @{ Name = "telemetrie: zasek uz pod prahem"; File = $telemetry; Edits = @(
-        @{ Old = 'if (current.totalMs > config.spikeMs || late) {'
-           New = 'if (current.totalMs > config.spikeMs * 0.1 || late) {' }) },
+        @{ Old = 'if (current.totalMs > config.spikeMs || late)'
+           New = 'if (current.totalMs > config.spikeMs * 0.1 || late)' }) },
 
     @{ Name = "telemetrie: souhrn neuvolni frontu zaseku"; File = $telemetry; Edits = @(
         @{ Old = '            summaryReady = false;
@@ -3046,15 +3442,18 @@ $mutations = @(
            New = 'return 0.0f;' }) },
 
     @{ Name = "telemetrie: zpozdeni se nesoudi"; File = $telemetry; Edits = @(
-        @{ Old = 'if (current.totalMs > config.spikeMs || late) {'
-           New = 'if (current.totalMs > config.spikeMs) {' }) },
+        @{ Old = 'if (current.totalMs > config.spikeMs || late)'
+           New = 'if (current.totalMs > config.spikeMs)' }) },
 
     @{ Name = "telemetrie: zpozdeni se nezaznamena"; File = $telemetry; Edits = @(
         @{ Old = '            current.lateMs = lateMs;'
            New = '' }) },
 
     @{ Name = "telemetrie: maximum zpozdeni se nesleduje"; File = $telemetry; Edits = @(
-        @{ Old = 'if (current.lateMs > window.maxLateMs) window.maxLateMs = current.lateMs;'
+        @{ Old = '            if (current.lateMs > window.maxLateMs)
+            {
+                window.maxLateMs = current.lateMs;
+            }'
            New = '' }) },
 
     @{ Name = "telemetrie: prumer zpozdeni se nescita"; File = $telemetry; Edits = @(
@@ -3066,12 +3465,15 @@ $mutations = @(
            New = 'const double late = (scheduledAt - startedAt) * 1000.0;' }) },
 
     @{ Name = "telemetrie: hlaseni uvadi zpozdeni vzdy"; File = $telemetry; Edits = @(
-        @{ Old = 'if (r.lateMs > 0.0f) add(" | zpozdeni %.1f", double(r.lateMs));'
+        @{ Old = 'if (r.lateMs > 0.0f)
+        {
+            add(" | zpozdeni %.1f", double(r.lateMs));
+        }'
            New = 'add(" | zpozdeni %.1f", double(r.lateMs));' }) },
 
     @{ Name = "telemetrie: CSV bez zpozdeni"; File = $telemetry; Edits = @(
-        @{ Old = 'std::snprintf(buf, sizeof(buf), ";%.3f;%.3f", r.totalMs, r.lateMs); out << buf;'
-           New = 'std::snprintf(buf, sizeof(buf), ";%.3f", r.totalMs); out << buf;' }) },
+        @{ Old = 'std::snprintf(buf, sizeof(buf), ";%.3f;%.3f", r.totalMs, r.lateMs);'
+           New = 'std::snprintf(buf, sizeof(buf), ";%.3f", r.totalMs);' }) },
 
     @{ Name = "telemetrie: tecka ve slozce je koncovka"; File = $telemetry; Edits = @(
         @{ Old = 'const bool hasExt = dot != std::string::npos && dot > nameStart;'
@@ -3096,61 +3498,77 @@ $mutations = @(
            New = 'sleeper.sleep(timeToWait);' }) },
 
     @{ Name = "cas: zbytek do kroku se nedotoci"; File = $timeManager; Edits = @(
-        @{ Old = 'while (m_accumulator < m_fixedDelta) {'
-           New = 'while (false) {' }) },
+        @{ Old = 'while (m_accumulator < m_fixedDelta)'
+           New = 'while (false)' }) },
 
     @{ Name = "cas: spi se i uvnitr rezervy"; File = $timeManager; Edits = @(
-        @{ Old = 'if (timeToWait > slack) {'
-           New = 'if (true) {' }) },
+        @{ Old = 'if (timeToWait > slack)'
+           New = 'if (true)' }) },
 
     @{ Name = "uspani: casovac ma spatne jednotky"; File = $sleeperWin32; Edits = @(
         @{ Old = 'seconds * 1.0e7'
            New = 'seconds * 1.0e6' }) },
 
     @{ Name = "odrezani: davka neodrezava"; File = $submit; Edits = @(
-        @{ Old = 'if (culling.outside(draw.model, bounds)) continue;'
-           New = '' }) },
+        @{ Old = '                    if (culling.outside(draw.model, bounds))
+                    {
+                        continue;   // mimo pohled
+                    }'
+           New = '                       // mimo pohled' }) },
 
     @{ Name = "odrezani: samostatny draw neodrezava"; File = $submit; Edits = @(
-        @{ Old = 'if (!culling.outside(head.model, bounds))'
-           New = '' }) },
+        @{ Old = '                    if (!culling.outside(head.model, bounds))   // jinak mimo pohled
+                    {
+                        backend.drawMesh(drawingState, head.mesh, head.model, head.color, material.wireframe);
+                    }'
+           New = '                       // jinak mimo pohled
+                        backend.drawMesh(drawingState, head.mesh, head.model, head.color, material.wireframe);' }) },
 
     @{ Name = "odrezani: odrezana instance davku ukonci"; File = $submit; Edits = @(
-        @{ Old = 'if (culling.outside(draw.model, bounds)) continue;'
-           New = 'if (culling.outside(draw.model, bounds)) break;' }) },
+        @{ Old = 'continue;   // mimo pohled'
+           New = 'break;   // mimo pohled' }) },
 
     @{ Name = "odrezani: porovnava po deleni w (NDC)"; File = $bounds; Edits = @(
-        @{ Old = 'if (c.x < -c.w) ++outside[0];'
-           New = 'if (c.w != 0.0f && c.x / c.w < -1.0f) ++outside[0];' },
-           @{ Old = 'if (c.x > c.w) ++outside[1];'
-           New = 'if (c.w != 0.0f && c.x / c.w > 1.0f) ++outside[1];' },
-           @{ Old = 'if (c.y < -c.w) ++outside[2];'
-           New = 'if (c.w != 0.0f && c.y / c.w < -1.0f) ++outside[2];' },
-           @{ Old = 'if (c.y > c.w) ++outside[3];'
-           New = 'if (c.w != 0.0f && c.y / c.w > 1.0f) ++outside[3];' },
-           @{ Old = 'if (c.z < -c.w) ++outside[4];'
-           New = 'if (c.w != 0.0f && c.z / c.w < -1.0f) ++outside[4];' },
-           @{ Old = 'if (c.z > c.w) ++outside[5];'
-           New = 'if (c.w != 0.0f && c.z / c.w > 1.0f) ++outside[5];' }) },
+        @{ Old = 'if (c.x < -c.w)'
+           New = 'if (c.w != 0.0f && c.x / c.w < -1.0f)' },
+        @{ Old = 'if (c.x > c.w)'
+           New = 'if (c.w != 0.0f && c.x / c.w > 1.0f)' },
+        @{ Old = 'if (c.y < -c.w)'
+           New = 'if (c.w != 0.0f && c.y / c.w < -1.0f)' },
+        @{ Old = 'if (c.y > c.w)'
+           New = 'if (c.w != 0.0f && c.y / c.w > 1.0f)' },
+        @{ Old = 'if (c.z < -c.w)'
+           New = 'if (c.w != 0.0f && c.z / c.w < -1.0f)' },
+        @{ Old = 'if (c.z > c.w)'
+           New = 'if (c.w != 0.0f && c.z / c.w > 1.0f)' }) },
 
     @{ Name = "odrezani: pohled se bere jednou pro cely seznam"; File = $submit; Edits = @(
         @{ Old = "const Culling culling(drawingState, *material.vertexShader);`n`n"
            New = "static const Culling culling(drawingState, *material.vertexShader);`n`n" }) },
 
     @{ Name = "odrezani: staci jeden roh mimo"; File = $bounds; Edits = @(
-        @{ Old = 'for (int n : outside) if (n == 8) return true;'
-           New = 'for (int n : outside) if (n >= 1) return true;' }) },
+        @{ Old = 'if (n == 8)'
+           New = 'if (n >= 1)' }) },
 
     @{ Name = "odrezani: chybi vzdalena rovina"; File = $bounds; Edits = @(
-        @{ Old = 'if (c.z > c.w) ++outside[5];'
+        @{ Old = '        if (c.z > c.w)
+        {
+            ++outside[5];
+        }'
            New = '' }) },
 
     @{ Name = "odrezani: obalka vynecha posledni vrchol"; File = $bounds; Edits = @(
-        @{ Old = 'for (const Vec4& v : vertices) {'
-           New = 'for (size_t k = 0; k + 1 < vertices.size(); ++k) { const Vec4& v = vertices[k];' }) },
+        @{ Old = 'for (const Vec4& v : vertices)
+    {'
+           New = 'for (size_t k = 0; k + 1 < vertices.size(); ++k)
+    {
+        const Vec4& v = vertices[k];' }) },
 
     @{ Name = "odrezani: dynamicky mesh si obalku necha"; File = $resources; Edits = @(
-        @{ Old = 'if (h.index < meshBoundsByIndex.size()) meshBoundsByIndex[h.index].bounded = false;'
+        @{ Old = '            if (h.index < meshBoundsByIndex.size())
+            {
+                meshBoundsByIndex[h.index].bounded = false;
+            }'
            New = '' }) },
 
     @{ Name = "titulek: jmeno aplikace chybi"; File = $renderer; Edits = @(
@@ -3182,7 +3600,10 @@ $mutations = @(
            New = 'uint32_t(I.r * 256.0f)' }) },
 
     @{ Name = "barevne svetlo: soucet se neorizne"; File = $fragmentShader; Edits = @(
-        @{ Old = 'if (c.g > 1.0f) c.g = 1.0f;'
+        @{ Old = '        if (c.g > 1.0f)
+        {
+            c.g = 1.0f;
+        }'
            New = '' }) },
 
     @{ Name = "barevne svetlo: karta dostane jen bile"; File = $drawConstants; Edits = @(
@@ -3206,16 +3627,23 @@ $mutations = @(
            New = '' }) },
 
     @{ Name = "nahravani: nedokoncene nahrani se zapoji"; File = $textureStreaming; Edits = @(
-        @{ Old = 'if (status == StagedStatus::Pending) break;'
-           New = '' }) },
+        @{ Old = '                    if (status == StagedStatus::Pending)
+                    {
+                        break;   // nahrava se, pristi snimek
+                    }'
+           New = '                       // nahrava se, pristi snimek' }) },
 
     @{ Name = "nahravani: nedokoncene nahrani se preskoci (predbehne poradi)"; File = $textureStreaming; Edits = @(
-        @{ Old = 'if (status == StagedStatus::Pending) break;'
-           New = 'if (status == StagedStatus::Pending) { heldValid = false; held = Result{}; continue; }' }) },
+        @{ Old = 'break;   // nahrava se, pristi snimek
+                    }'
+           New = 'heldValid = false;
+                        held = Result{};
+                        continue;
+                    }   // nahrava se, pristi snimek' }) },
 
     @{ Name = "nahravani: nepovedene nahrani se zapoji"; File = $textureStreaming; Edits = @(
-        @{ Old = 'if (status == StagedStatus::Failed) {'
-           New = 'if (false) {' }) },
+        @{ Old = 'if (status == StagedStatus::Failed)'
+           New = 'if (false)' }) },
 
     @{ Name = "streaming: DIB vymena obsahu stary obsah volajicimu neda"; File = $residencyDib; Edits = @(
         @{ Old = 'textureEvict(h, retired);   // stary obsah do retired (nebo se uvolni)'
@@ -3226,13 +3654,16 @@ $mutations = @(
            New = 'while (false)' }) },
 
     @{ Name = "streaming: DIB evict obsah volajicimu neda"; File = $residencyDib; Edits = @(
-        @{ Old = 'if (retired) retired->levels = std::move(entry.rip);   // uvolni volajici jinde'
+        @{ Old = 'if (retired)
+                {
+                    retired->levels = std::move(entry.rip);   // uvolni volajici jinde
+                }'
            New = 'if (retired) {}' }) },
 
     # render strana streamovani bez operaci haldy (Chyba-23)
     @{ Name = "bez haldy: render strana uvolni vysledek sama"; File = $textureStreaming; Edits = @(
-        @{ Old = 'if (retired.tryPush(r)) { retiredAny = true; return; }'
-           New = 'if (false) { retiredAny = true; return; }' }) },
+        @{ Old = 'if (retired.tryPush(r))'
+           New = 'if (false)' }) },
 
     @{ Name = "bez haldy: vyber z fronty vytvori docasny prvek"; File = $spsc; Edits = @(
         @{ Old = 'out = std::move(slots[h]);   // misto zustane vyprazdnene presunem'
@@ -3244,7 +3675,10 @@ $mutations = @(
             entry = {};' }) },
 
     @{ Name = "bez haldy: pracovni vlakno vracene vysledky neuvolni"; File = $textureStreaming; Edits = @(
-        @{ Old = 'while (retired.tryPop(done)) done = Result{};'
+        @{ Old = '                while (retired.tryPop(done))
+                {
+                    done = Result{};
+                }'
            New = '' }) },
 
     @{ Name = "streaming: DIB misto vzorkuje s prohozenym rozmerem"; File = $residencyDib; Edits = @(
@@ -3258,7 +3692,10 @@ $mutations = @(
            New = '' }) },
 
     @{ Name = "bez haldy: DIB textureReserve misto nepripravi"; File = $residencyDib; Edits = @(
-        @{ Old = 'void textureReserve(Assets::TextureHandle h) { textures.reserve(h); }'
+        @{ Old = 'void textureReserve(Assets::TextureHandle h)
+        {
+            textures.reserve(h);
+        }'
            New = 'void textureReserve(Assets::TextureHandle) {}' }) },
 
     @{ Name = "streaming: DIB stream nevymeni stary obsah"; File = $residencyDib; Edits = @(
@@ -3267,24 +3704,24 @@ $mutations = @(
 
     # binarni format siti .glmesh (Streaming-6)
     @{ Name = "glmesh: delsi soubor projde"; File = $glmesh; Edits = @(
-        @{ Old = 'if (uint64_t(size) != h.totalSize) failSize(size, h.totalSize);'
-           New = 'if (uint64_t(size) < h.totalSize) failSize(size, h.totalSize);' }) },
+        @{ Old = 'if (uint64_t(size) != h.totalSize)'
+           New = 'if (uint64_t(size) < h.totalSize)' }) },
 
     @{ Name = "glmesh: index mimo vrcholy projde"; File = $glmesh; Edits = @(
-        @{ Old = 'if (indices[i] >= vertexCount) {'
-           New = 'if (indices[i] > vertexCount) {' }) },
+        @{ Old = 'if (indices[i] >= vertexCount)'
+           New = 'if (indices[i] > vertexCount)' }) },
 
     @{ Name = "glmesh: UV se ignoruji"; File = $glmesh; Edits = @(
         @{ Old = 'Geometry::MeshData mesh{ std::move(positions), std::move(indices), std::move(uvs) };'
            New = 'Geometry::MeshData mesh{ std::move(positions), std::move(indices) };' }) },
 
     @{ Name = "glmesh: verze se nekontroluje"; File = $glmesh; Edits = @(
-        @{ Old = 'if (version != GlmeshLoader::kVersion) fail'
-           New = 'if (false) fail' }) },
+        @{ Old = 'if (version != GlmeshLoader::kVersion)'
+           New = 'if (false)' }) },
 
     @{ Name = "glmesh: NaN v pozici projde"; File = $glmesh; Edits = @(
-        @{ Old = 'if (!std::isfinite(xyz[0]) || !std::isfinite(xyz[1]) || !std::isfinite(xyz[2])) {'
-           New = 'if (false) {' }) },
+        @{ Old = 'if (!std::isfinite(xyz[0]) || !std::isfinite(xyz[1]) || !std::isfinite(xyz[2]))'
+           New = 'if (false)' }) },
 
     @{ Name = "glmesh: velikost se pocita v 32 bitech"; File = $glmesh; Edits = @(
         @{ Old = 'h.positionBytes = uint64_t(h.vertexCount) * 12u;'
@@ -3295,8 +3732,8 @@ $mutations = @(
            New = 'if (h.indexCount % 3 != 0)' }) },
 
     @{ Name = "glmesh: nekonecno v pozici projde"; File = $glmesh; Edits = @(
-        @{ Old = 'if (!std::isfinite(xyz[0]) || !std::isfinite(xyz[1]) || !std::isfinite(xyz[2])) {'
-           New = 'if (std::isnan(xyz[0]) || std::isnan(xyz[1]) || std::isnan(xyz[2])) {' }) },
+        @{ Old = 'if (!std::isfinite(xyz[0]) || !std::isfinite(xyz[1]) || !std::isfinite(xyz[2]))'
+           New = 'if (std::isnan(xyz[0]) || std::isnan(xyz[1]) || std::isnan(xyz[2]))' }) },
 
     @{ Name = "glmesh: load ztrati cestu v hlasce"; File = $glmesh; Edits = @(
         @{ Old = 'throw std::runtime_error(std::string(e.what()) + " [" + path + "]");'
@@ -3320,19 +3757,27 @@ $mutations = @(
            New = 'sameIndex = true;' }) },
 
     @{ Name = "obj: smichane facy s vt a bez nej projdou"; File = $objLoader; Edits = @(
-        @{ Old = 'fail("facy s vt a bez vt nejdou smichat", lineNo);'
-           New = ';' }) },
+        @{ Old = '                {
+                    fail("facy s vt a bez vt nejdou smichat", lineNo);
+                }'
+           New = '                    ;' }) },
 
     @{ Name = "obj: vt bez v se odmitne"; File = $objLoader; Edits = @(
         @{ Old = 'float v = vToken.empty() ? 0.0f : parseFloat(vToken, lineNo);'
            New = 'float v = parseFloat(vToken, lineNo);' }) },
 
     @{ Name = "obj: fac s vt jen u nekterych rohu projde"; File = $objLoader; Edits = @(
-        @{ Old = 'if (withUv != 0 && withUv != face.size()) fail("fac ma vt jen u nekterych rohu", lineNo);'
+        @{ Old = '                if (withUv != 0 && withUv != face.size())
+                {
+                    fail("fac ma vt jen u nekterych rohu", lineNo);
+                }'
            New = '' }) },
 
     @{ Name = "obj: BOM na zacatku souboru se neodstrani (Chyba-11)"; File = $objLoader; Edits = @(
-        @{ Old = 'if (rest.substr(0, 3) == "\xEF\xBB\xBF") rest.remove_prefix(3);'
+        @{ Old = '        if (rest.substr(0, 3) == "\xEF\xBB\xBF")
+        {
+            rest.remove_prefix(3);
+        }'
            New = '' }) },
 
     @{ Name = "obj: zbytek tokenu za cislem projde (Chyba-11)"; File = $objLoader; Edits = @(
@@ -3356,8 +3801,8 @@ $mutations = @(
            New = 'if (k < length || code > 0x10FFFF' }) },
 
     @{ Name = "utf8: nahradni polovina zapsana v UTF-8 projde"; File = $utf8Path; Edits = @(
-        @{ Old = 'code > 0x10FFFF || (code >= 0xD800 && code <= 0xDFFF)) {'
-           New = 'code > 0x10FFFF) {' }) },
+        @{ Old = 'if (k < length || code < minimum || code > 0x10FFFF || (code >= 0xD800 && code <= 0xDFFF))'
+           New = 'if (k < length || code < minimum || code > 0x10FFFF)' }) },
 
     @{ Name = "utf8: znak mimo BMP bez dvojice nahradnich polovin"; File = $utf8Path; Edits = @(
         @{ Old = 'wide.push_back(static_cast<wchar_t>(0xDC00 + (code & 0x3FF)));'
@@ -3373,7 +3818,10 @@ $mutations = @(
            New = 'code = 0xFFFD;' }) },
 
     @{ Name = "utf8: pathToUtf8 zapise osamelou polovinu bez nahrady"; File = $utf8Path; Edits = @(
-        @{ Old = 'else if (code >= 0xD800 && code <= 0xDFFF) code = 0xFFFD;'
+        @{ Old = '            else if (code >= 0xD800 && code <= 0xDFFF)
+            {
+                code = 0xFFFD;
+            }'
            New = '' }) },
 
     @{ Name = "text chyby: UTF-8 se cte jako ANSI"; File = $fatalError; Edits = @(
@@ -3381,7 +3829,10 @@ $mutations = @(
            New = 'std::wstring text = widen(CP_ACP, 0);' }) },
 
     @{ Name = "text chyby: text mimo UTF-8 zmizi"; File = $fatalError; Edits = @(
-        @{ Old = 'if (text.empty()) text = widen(CP_ACP, 0);'
+        @{ Old = '        if (text.empty())
+        {
+            text = widen(CP_ACP, 0);
+        }'
            New = '' }) },
 
     @{ Name = "text chyby: neplatne UTF-8 se nahradi misto prevodu z ANSI"; File = $fatalError; Edits = @(
@@ -3399,8 +3850,8 @@ $mutations = @(
            New = 'WideCharToMultiByte(CP_ACP, 0, arg, -1, utf8.data(), length, nullptr, nullptr);' }) },
 
     @{ Name = "prikazova radka: prazdna radka vrati cestu k programu"; File = $commandLine; Edits = @(
-        @{ Old = 'if (commandLine == nullptr || commandLine[0] == L''\0'') return args;'
-           New = 'if (commandLine == nullptr) return args;' }) },
+        @{ Old = 'if (commandLine == nullptr || commandLine[0] == L''\0'')'
+           New = 'if (commandLine == nullptr)' }) },
 
     @{ Name = "prikazova radka: koncova nula zustane v argumentu"; File = $commandLine; Edits = @(
         @{ Old = 'utf8.resize(static_cast<size_t>(length) - 1); // bez koncove nuly'
@@ -3411,8 +3862,8 @@ $mutations = @(
            New = 'std::ofstream out(path, std::ios::binary);' }) },
 
     @{ Name = "obj: dve znamenka (+-1) projdou"; File = $objLoader; Edits = @(
-        @{ Old = 'if (!token.empty() && (token.front() == ''-'' || token.front() == ''+'')) fail('
-           New = 'if (false) fail(' }) },
+        @{ Old = 'if (!token.empty() && (token.front() == ''-'' || token.front() == ''+''))'
+           New = 'if (false)' }) },
 
     @{ Name = "jizda: natoceni praveho kola pocitane pro leve (Chyba-24)"; File = $bicycle; Edits = @(
         @{ Old = 'return atan(params.wheelBase / (getIcr() + params.wheelTrack * 0.5f));'
@@ -3455,8 +3906,8 @@ $mutations = @(
            New = '' }) },
 
     @{ Name = "rasterizace: obracene vinuti se nekresli"; File = $rasterizer; Edits = @(
-        @{ Old = 'if (area2 == 0) return;'
-           New = 'if (area2 <= 0) return;' }) },
+        @{ Old = 'if (area2 == 0)'
+           New = 'if (area2 <= 0)' }) },
 
     @{ Name = "rasterizace: stejna hloubka prekresli"; File = $rasterizer; Edits = @(
         @{ Old = 'else if (z < depthRow[x])'
@@ -3483,28 +3934,31 @@ $mutations = @(
            New = 'const bool swapped = false;' }) },
 
     @{ Name = "orezavani: NaN vyjde jako uvnitr"; File = $clip; Edits = @(
-        @{ Old = 'if (!(x >= -w)) oc |= kClipOutLeft;'
-           New = 'if (x < -w) oc |= kClipOutLeft;' }) },
+        @{ Old = 'if (!(x >= -w))'
+           New = 'if (x < -w)' }) },
 
     @{ Name = "orezavani: NaN a nekonecno projdou do clipperu"; File = $clip; Edits = @(
-        @{ Old = 'if (!clipUsable(in[0]) || !clipUsable(in[1]) || !clipUsable(in[2])) return 0;'
+        @{ Old = '        if (!clipUsable(in[0]) || !clipUsable(in[1]) || !clipUsable(in[2]))
+        {
+            return 0;
+        }'
            New = '' }) },
 
     @{ Name = "orezavani: nekonecne w projde rychlou cestou"; File = $clip; Edits = @(
-        @{ Old = 'if (!(w > kClipMinW && w <= kClipMaxCoord)) oc |= kClipOutDegenerate;'
-           New = 'if (!(w > kClipMinW)) oc |= kClipOutDegenerate;' }) },
+        @{ Old = 'if (!(w > kClipMinW && w <= kClipMaxCoord))'
+           New = 'if (!(w > kClipMinW))' }) },
 
     @{ Name = "orezavani: mez souradnice je na konci rozsahu floatu"; File = $clip; Edits = @(
         @{ Old = 'inline constexpr float kClipMaxCoord = 1e30f;'
            New = 'inline constexpr float kClipMaxCoord = 3.4e38f;' }) },
 
     @{ Name = "orezavani: pouzitelnost se overi jen u prvniho vrcholu"; File = $clip; Edits = @(
-        @{ Old = 'if (!clipUsable(in[0]) || !clipUsable(in[1]) || !clipUsable(in[2])) return 0;'
-           New = 'if (!clipUsable(in[0])) return 0;' }) },
+        @{ Old = 'if (!clipUsable(in[0]) || !clipUsable(in[1]) || !clipUsable(in[2]))'
+           New = 'if (!clipUsable(in[0]))' }) },
 
     @{ Name = "orezavani: prohozene bity Bottom a Top"; File = $clip; Edits = @(
-        @{ Old = 'if (!(y >= -w)) oc |= kClipOutBottom;'
-           New = 'if (!(y >= -w)) oc |= kClipOutTop;' }) },
+        @{ Old = 'oc |= kClipOutBottom;'
+           New = 'oc |= kClipOutTop;' }) },
 
     @{ Name = "orezavani: ochranna rovina vpravo s opacnym znamenkem"; File = $clip; Edits = @(
         @{ Old = 'case kClipPlaneRight:  return kClipGuard * p.w - p.x;'
@@ -3531,20 +3985,36 @@ $mutations = @(
            New = 'float u = px.uOverW;' }) },
 
     @{ Name = "shadery: Textured neopakuje zaporne u"; File = $shaderTextured; Edits = @(
-        @{ Old = 'if (u < 0.0f) u += 1.0f;'
-           New = '' }) },
+        @{ Old = 'u -= float(int(u));
+            if (u < 0.0f)
+            {
+                u += 1.0f;
+            }'
+           New = 'u -= float(int(u));' }) },
 
     @{ Name = "shadery: Bilinear neopakuje zaporne v"; File = $shaderBilinear; Edits = @(
-        @{ Old = 'if (v < 0.0f) v += 1.0f;'
-           New = '' }) },
+        @{ Old = 'v -= float(int(v));
+            if (v < 0.0f)
+            {
+                v += 1.0f;
+            }'
+           New = 'v -= float(int(v));' }) },
 
     @{ Name = "shadery: Aniso neopakuje zaporne u"; File = $shaderAniso; Edits = @(
-        @{ Old = 'if (u < 0.0f) u += 1.0f;'
-           New = '' }) },
+        @{ Old = 'u -= float(int(u));
+            if (u < 0.0f)
+            {
+                u += 1.0f;
+            }'
+           New = 'u -= float(int(u));' }) },
 
     @{ Name = "shadery: TexturedLit neopakuje zaporne v"; File = $texturedLit; Edits = @(
-        @{ Old = 'if (v < 0.0f) v += 1.0f;'
-           New = '' }) },
+        @{ Old = 'v -= float(int(v));
+            if (v < 0.0f)
+            {
+                v += 1.0f;
+            }'
+           New = 'v -= float(int(v));' }) },
 
     @{ Name = "shadery: Aniso vybira jednu uroven pro obe osy"; File = $shaderAniso; Edits = @(
         @{ Old = 'log2FloorClamped(footprintV, uni.levelsV - 1)'
@@ -3563,7 +4033,10 @@ $mutations = @(
            New = 'const float dudx = w * ctx.aGx;' }) },
 
     @{ Name = "shadery: zvetsena textura vybere nejhrubsi uroven"; File = $fragmentShader; Edits = @(
-        @{ Old = 'if (e <= 0) return 0;'
+        @{ Old = '        if (e <= 0)
+        {
+            return 0;
+        }'
            New = '' }) },
 
     @{ Name = "shadery: bilinear bez posunu na stred texelu"; File = $fragmentShader; Edits = @(
@@ -3571,8 +4044,8 @@ $mutations = @(
            New = 'const float fx = u * float(levelWidth);' }) },
 
     @{ Name = "shadery: bilinear na okraji natahuje misto opakovani"; File = $fragmentShader; Edits = @(
-        @{ Old = 'if (x1 >= levelWidth)  x1 = 0;'
-           New = 'if (x1 >= levelWidth)  x1 = levelWidth - 1;' }) },
+        @{ Old = 'x1 = 0;'
+           New = 'x1 = levelWidth - 1;' }) },
 
     @{ Name = "shadery: prohozene radky tabulky (Textured a Bilinear)"; File = $rasterizer; Edits = @(
         @{ Old = '&rasterizeTriangleT<Wrap<ShaderTextured>>,
@@ -3627,12 +4100,13 @@ $mutations = @(
            New = 'Vec4 s = Vec4::normalize(Vec4::cross(up, f));' }) },
 
     @{ Name = "matematika: sum s periodou neopakuje svislou osu"; File = $valueNoise; Edits = @(
-        @{ Old = 'x1 %= period; y1 %= period;'
+        @{ Old = 'x1 %= period;
+            y1 %= period;'
            New = 'x1 %= period;' }) },
 
     @{ Name = "matematika: sum periodu ignoruje"; File = $valueNoise; Edits = @(
-        @{ Old = 'if (period > 0) {'
-           New = 'if (false) {' }) },
+        @{ Old = 'if (period > 0)'
+           New = 'if (false)' }) },
 
     @{ Name = "matematika: sum prohazuje osy vah"; File = $valueNoise; Edits = @(
         @{ Old = 'const float tx = smoothstep01(x - fx);'
@@ -3643,8 +4117,8 @@ $mutations = @(
            New = 'a.y * b.x - a.x * b.y,' }) },
 
     @{ Name = "matematika: Slerp kvaternionu dlouhou cestou"; File = $quaternion; Edits = @(
-        @{ Old = 'if (dot < 0.0f) {'
-           New = 'if (false) {' }) },
+        @{ Old = 'if (dot < 0.0f)'
+           New = 'if (false)' }) },
 
     @{ Name = "matematika: Slerp blizkych orientaci neinterpoluje slozku y"; File = $quaternion; Edits = @(
         @{ Old = 'a.y + t * (bb.y - a.y),'
@@ -3663,20 +4137,24 @@ $mutations = @(
            New = '*this = (*this) * RotationY(angle);' }) },
 
     @{ Name = "config: zbytek za celym cislem projde"; File = $appConfig; Edits = @(
-        @{ Old = '        uint32_t out = 0;
+        @{ Old = 'uint32_t out = 0;
         const auto r = std::from_chars(v.data(), v.data() + v.size(), out);
-        if (r.ec != std::errc{} || r.ptr != v.data() + v.size()) {'
-           New = '        uint32_t out = 0;
+        if (r.ec != std::errc{} || r.ptr != v.data() + v.size())
+        {'
+           New = 'uint32_t out = 0;
         const auto r = std::from_chars(v.data(), v.data() + v.size(), out);
-        if (r.ec != std::errc{}) {' }) },
+        if (r.ec != std::errc{})
+        {' }) },
 
     @{ Name = "config: desetinna carka projde jako cele cislo"; File = $appConfig; Edits = @(
-        @{ Old = '        float out = 0.0f;
+        @{ Old = 'float out = 0.0f;
         const auto r = std::from_chars(v.data(), v.data() + v.size(), out);
-        if (r.ec != std::errc{} || r.ptr != v.data() + v.size()) {'
-           New = '        float out = 0.0f;
+        if (r.ec != std::errc{} || r.ptr != v.data() + v.size())
+        {'
+           New = 'float out = 0.0f;
         const auto r = std::from_chars(v.data(), v.data() + v.size(), out);
-        if (r.ec != std::errc{}) {' }) },
+        if (r.ec != std::errc{})
+        {' }) },
 
     @{ Name = "config: BOM na zacatku se neodstrani"; File = $appConfig; Edits = @(
         @{ Old = 'line.erase(0, 3);'
@@ -3687,12 +4165,12 @@ $mutations = @(
            New = 'line.find_first_of("#")' }) },
 
     @{ Name = "config: NaN projde orezem"; File = $appConfig; Edits = @(
-        @{ Old = 'if (!(v >= lo) || !(v <= hi)) {'
-           New = 'if (v < lo || v > hi) {' }) },
+        @{ Old = 'if (!(v >= lo) || !(v <= hi))   // pokryje i NaN'
+           New = 'if (v < lo || v > hi)   // pokryje i NaN' }) },
 
     @{ Name = "config: farZ 0 se oreze"; File = $appConfig; Edits = @(
-        @{ Old = 'if (farZ != 0.0f) {'
-           New = 'if (true) {' }) },
+        @{ Old = 'if (farZ != 0.0f)'
+           New = 'if (true)' }) },
 
     @{ Name = "config: farZ se neoreze podle nearZ"; File = $appConfig; Edits = @(
         @{ Old = 'clampFloat(farZ, nearZ * 2.0f, 1000000.0f, "farZ");'
@@ -3765,12 +4243,15 @@ $mutations = @(
            New = 'if (true)' }) },
 
     @{ Name = "smycka: titulek se neposle"; File = $renderer; Edits = @(
-        @{ Old = 'if (control.postTitle) control.postTitle(frameTitle(title).text);'
+        @{ Old = 'if (control.postTitle)
+                    {
+                        control.postTitle(frameTitle(title).text);
+                    }'
            New = '(void)title;' }) },
 
     @{ Name = "backend: textura se vyda jako hotovy obraz"; File = $backendDib; Edits = @(
-        @{ Old = 'if (!target || target->isShaderResource()) return {};'
-           New = 'if (!target) return {};' }) },
+        @{ Old = 'if (!target || target->isShaderResource())'
+           New = 'if (!target)' }) },
 
     @{ Name = "backend: hotovy obraz ma prohozeny rozmer"; File = $backendDib; Edits = @(
         @{ Old = 'return { target->framebuffer, target->descriptor.width, target->descriptor.height };'
@@ -3795,7 +4276,10 @@ $mutations = @(
            New = 'false' }) },
 
     @{ Name = "kontrakt: hloubkovy target se navaze jako framebuffer (Chyba-17)"; File = $submit; Edits = @(
-        @{ Old = 'if (isDepthFormat(backend.targetGet(h).descriptor.format) == wantsDepth) [[likely]] return h;'
+        @{ Old = 'if (isDepthFormat(backend.targetGet(h).descriptor.format) == wantsDepth) [[likely]]
+                    {
+                        return h;
+                    }'
            New = 'return h;' }) },
 
     @{ Name = "kontrakt: prohozene hlaseni druhu targetu"; File = $submit; Edits = @(
@@ -3835,11 +4319,11 @@ $mutations = @(
         @{ Old = 'const bool pressedMeanwhile = s.pressCount[i] != m_frozen.pressCount[i];'
            New = 'const bool pressedMeanwhile = false;' }) },
     @{ Name = "volant prenos: nova session nezahodi minuly stav"; File = $controllerState; Edits = @(
-        @{ Old = 'else if (!m_frozen.readable || s.session != m_frozen.session) {'
-           New = 'else if (!m_frozen.readable) {' }) },
+        @{ Old = 'else if (!m_frozen.readable || s.session != m_frozen.session)'
+           New = 'else if (!m_frozen.readable)' }) },
     @{ Name = "volant prenos: necitelny snimek hlasi tlacitka"; File = $controllerState; Edits = @(
-        @{ Old = 'if (!s.readable) {'
-           New = 'if (false) {' }) },
+        @{ Old = 'if (!s.readable)'
+           New = 'if (false)' }) },
     @{ Name = "volant prenos: update neposune predchozi stav tlacitek"; File = $controllerState; Edits = @(
         @{ Old = 'm_previous = m_current;
                 for (size_t i = 0;'
@@ -3848,11 +4332,11 @@ $mutations = @(
         @{ Old = 'return m_frozen.readable ? m_frozen.id : DeviceId{};'
            New = 'return m_frozen.id;' }) },
     @{ Name = "volant prenos: isHeld hlasi i zapamatovany stisk"; File = $controllerState; Edits = @(
-        @{ Old = '{ return m_frozen.readable && m_frozen.isDown(index); }'
-           New = '{ return isDown(index); }' }) },
+        @{ Old = 'return m_frozen.readable && m_frozen.isDown(index);'
+           New = 'return isDown(index);' }) },
     @{ Name = "volant snimek: citac stisku roste i pri drzeni"; File = $controllerState; Edits = @(
-        @{ Old = 'if (is && !was) ++pressCount[i];'
-           New = 'if (is) ++pressCount[i];' }) },
+        @{ Old = 'if (is && !was)'
+           New = 'if (is)' }) },
     @{ Name = "volant pedal: obracena orientace klidu"; File = $axisMapping; Edits = @(
         @{ Old = 'restAtMax ? (1.0f - axis) * 0.5f : (axis + 1.0f) * 0.5f'
            New = 'restAtMax ? (axis + 1.0f) * 0.5f : (1.0f - axis) * 0.5f' }) },
@@ -3860,7 +4344,10 @@ $mutations = @(
         @{ Old = 'return (travel - kPedalRestBand) / (1.0f - kPedalRestBand - kPedalFullBand);'
            New = 'return travel;' }) },
     @{ Name = "volant pedal: chybi plne pasmo"; File = $axisMapping; Edits = @(
-        @{ Old = 'if (travel >= 1.0f - kPedalFullBand) return 1.0f;'
+        @{ Old = '        if (travel >= 1.0f - kPedalFullBand)
+        {
+            return 1.0f;
+        }'
            New = '' }) },
     @{ Name = "volant osa: normalizace vraci 0..1 misto -1..1"; File = $axisMapping; Edits = @(
         @{ Old = 'return static_cast<float>(t * 2.0 - 1.0);'
@@ -3869,14 +4356,17 @@ $mutations = @(
         @{ Old = 'DeviceId{ 0x046D, 0xC29B },'
            New = 'DeviceId{ 0x046D, 0xC24F },' }) },
     @{ Name = "volant profily: findWheelProfile vrati prvni profil vzdy"; File = $wheelProfiles; Edits = @(
-        @{ Old = 'if (p.id == id) return &p;'
+        @{ Old = 'if (p.id == id)
+            {
+                return &p;
+            }'
            New = 'return &p;' }) },
     @{ Name = "volant: dva sloty kulisy naraz davaji prevod"; File = $racingWheel; Edits = @(
         @{ Old = 'return count == 1 ? found : 0;'
            New = 'return count >= 1 ? found : 0;' }) },
     @{ Name = "volant: kulisa podle zapamatovaneho stisku misto polohy"; File = $racingWheel; Edits = @(
-        @{ Old = 'if (m_device.isHeld(m_profile->gearButtons[slot])) {'
-           New = 'if (m_device.isDown(m_profile->gearButtons[slot])) {' }) },
+        @{ Old = 'if (m_device.isHeld(m_profile->gearButtons[slot]))'
+           New = 'if (m_device.isDown(m_profile->gearButtons[slot]))' }) },
     @{ Name = "volant: zpatecka se hlasi jako prvni prevod"; File = $racingWheel; Edits = @(
         @{ Old = 'found = (slot == 0) ? -1 : static_cast<int>(slot);'
            New = 'found = (slot == 0) ? 1 : static_cast<int>(slot);' }) },
@@ -3884,23 +4374,29 @@ $mutations = @(
         @{ Old = 'case WheelButton::ShiftUp:   return m_profile->shiftUp;'
            New = 'case WheelButton::ShiftUp:   return m_profile->shiftDown;' }) },
     @{ Name = "volant: brzda cte osu plynu"; File = $racingWheel; Edits = @(
-        @{ Old = 'float brake() const noexcept { return pedal(m_profile ? &m_profile->brake : nullptr); }'
-           New = 'float brake() const noexcept { return pedal(m_profile ? &m_profile->throttle : nullptr); }' }) },
+        @{ Old = 'return pedal(m_profile ? &m_profile->brake : nullptr);'
+           New = 'return pedal(m_profile ? &m_profile->throttle : nullptr);' }) },
     @{ Name = "volant sezeni: citelne hned po otevreni"; File = $controllerSession; Edits = @(
-        @{ Old = 'if (m_open && events.deviceSignalled) m_heard = true;'
-           New = 'if (m_open) m_heard = true;' }) },
+        @{ Old = 'if (m_open && events.deviceSignalled)'
+           New = 'if (m_open)' }) },
     @{ Name = "volant sezeni: popredi okna se ignoruje"; File = $controllerSession; Edits = @(
         @{ Old = 'const bool readable = m_open && m_hasReading && m_focused;'
            New = 'const bool readable = m_open && m_hasReading;' }) },
     @{ Name = "volant sezeni: session neroste"; File = $controllerSession; Edits = @(
-        @{ Old = 'if (readable && !m_sample.readable) ++m_sample.session;'
+        @{ Old = '            if (readable && !m_sample.readable)
+            {
+                ++m_sample.session;
+            }'
            New = '' }) },
     @{ Name = "volant sezeni: nove zarizeni se otevre bez zavreni stareho"; File = $controllerSession; Edits = @(
-        @{ Old = 'if (m_open && !order.empty()) closeDevice();'
+        @{ Old = '            if (m_open && !order.empty())
+            {
+                closeDevice();
+            }'
            New = '' }) },
     @{ Name = "volant sezeni: nepreferovane zarizeni se nevymeni"; File = $controllerSession; Edits = @(
-        @{ Old = 'if (!holdsPreferred() && now >= m_scanAt) scan(now);'
-           New = 'if (!m_open && now >= m_scanAt) scan(now);' }) },
+        @{ Old = 'if (!holdsPreferred() && now >= m_scanAt)'
+           New = 'if (!m_open && now >= m_scanAt)' }) },
     @{ Name = "volant sezeni: po ztrate se nehleda znovu"; File = $controllerSession; Edits = @(
         @{ Old = 'm_scanAt = now + kLostRetrySeconds;'
            New = '' }) },
@@ -3908,29 +4404,42 @@ $mutations = @(
         @{ Old = 'm_scanAt = now + kScanRetrySeconds;'
            New = 'm_scanAt = kNever;' }) },
     @{ Name = "volant sezeni: vyber ignoruje preferenci"; File = $controllerSession; Edits = @(
-        @{ Old = 'for (size_t i = 0; i < found.size(); ++i) if (m_preferred(found[i].id)) order.push_back(i);'
-           New = 'for (size_t i = 0; i < found.size(); ++i) if (false) order.push_back(i);' }) },
+        @{ Old = 'if (m_preferred(found[i].id))'
+           New = 'if (false)' }) },
     @{ Name = "volant sezeni: s preferovanym zarizenim zustane naplanovane hledani (vlakno se toci)"; File = $controllerSession; Edits = @(
-        @{ Old = '            if (holdsPreferred()) {
+        @{ Old = '            if (holdsPreferred())
+            {
                 m_scanAt = kNever;
                 m_scanRetryPending = false;
             }'
            New = '' }) },
     @{ Name = "volant sezeni: zmena zarizeni s otevrenym nepreferovanym se nehleda"; File = $controllerSession; Edits = @(
-        @{ Old = '                if (!holdsPreferred()) {
-                    m_scanAt = now + kScanDelaySeconds;'
-           New = '                if (!m_open) {
-                    m_scanAt = now + kScanDelaySeconds;' }) },
+        @{ Old = 'if (!holdsPreferred())'
+           New = 'if (!m_open)' }) },
     @{ Name = "volant sezeni: neozvane zarizeni se pri zmene nezkousi"; File = $controllerSession; Edits = @(
-        @{ Old = 'if (m_open && !m_heard && !events.deviceSignalled) probeDevice(now);'
+        @{ Old = '                if (m_open && !m_heard && !events.deviceSignalled)
+                {
+                    probeDevice(now);
+                }'
            New = '' }) },
     @{ Name = "volant sezeni: zkusebni cteni udela zarizeni citelnym"; File = $controllerSession; Edits = @(
-        @{ Old = 'if (!m_backend.read(ignored)) loseDevice(now);'
-           New = 'if (!m_backend.read(ignored)) loseDevice(now); else m_hasReading = true;' }) },
+        @{ Old = 'loseDevice(now);
+            }
+        }'
+           New = 'loseDevice(now);
+            }
+            else
+            {
+                m_hasReading = true;
+            }
+        }' }) },
     @{ Name = "volant sezeni: zanik zarizeni nezavre"; File = $controllerSession; Edits = @(
-        @{ Old = '            if (m_open) closeDevice();
-            m_sample.readable = false;'
-           New = '            m_sample.readable = false;' }) },
+        @{ Old = '{
+            if (m_open)
+            {
+                closeDevice();
+            }'
+           New = '{' }) },
     @{ Name = "volant sezeni: zanik nepublikuje necitelny snimek"; File = $controllerSession; Edits = @(
         @{ Old = '            m_sample.id = DeviceId{};
             m_out.publish(m_sample);'
@@ -3942,7 +4451,10 @@ $mutations = @(
         @{ Old = 'm_scanRetryPending = true;'
            New = 'm_scanRetryPending = false;' }) },
     @{ Name = "volant sezeni: bez preferovaneho se otevrene zarizeni zavre a znovu otevre"; File = $controllerSession; Edits = @(
-        @{ Old = 'if (m_open && !anyPreferred) order.clear();'
+        @{ Old = '            if (m_open && !anyPreferred)
+            {
+                order.clear();
+            }'
            New = '' }) },
     @{ Name = "volant prenos: necitelny snimek hlasi osy"; File = $controllerState; Edits = @(
         @{ Old = 'return (m_frozen.readable && i < kControllerAxisCount) ? m_frozen.axes[i] : 0.0f;'
@@ -3964,8 +4476,8 @@ $mutations = @(
 '
            New = '' }) },
     @{ Name = "hlaseni: zapis do plneho prepise nejstarsi"; File = $log; Edits = @(
-        @{ Old = 'if (diff == 0) {'
-           New = 'if (diff <= 0) {' }) },
+        @{ Old = 'if (diff == 0)'
+           New = 'if (diff <= 0)' }) },
     @{ Name = "hlaseni: cteni uvolni misto pred zkopirovanim"; File = $log; Edits = @(
         @{ Old = '            out = slot.record;
             // misto je volne pro zapis o kolo dal
@@ -3985,7 +4497,10 @@ $mutations = @(
         @{ Old = 'slot.seq.store(m_readPos + static_cast<uint32_t>(Capacity) - (m_readPos & kMask), std::memory_order_release);'
            New = 'slot.seq.store(m_readPos + 1 - (m_readPos & kMask), std::memory_order_release);' }) },
     @{ Name = "hlaseni: cteni nekontroluje, ze je hlaseni dopsane"; File = $log; Edits = @(
-        @{ Old = 'if (seq != m_readPos + 1) return false;'
+        @{ Old = '            if (seq != m_readPos + 1)
+            {
+                return false;
+            }'
            New = '' }) },
     @{ Name = "hlaseni: oriznuti o jeden znak se neoznaci"; File = $log; Edits = @(
         @{ Old = 'record.truncated = static_cast<size_t>(length) >= LogRecord::kTextSize;'
@@ -3995,25 +4510,31 @@ $mutations = @(
             wake();'
            New = '            slot->seq.store(pos + 1 - (pos & kMask), std::memory_order_release);' }) },
     @{ Name = "hlaseni: pripoji se i druhy ctenar"; File = $log; Edits = @(
-        @{ Old = 'bool attachReader() noexcept { return !m_hasReader.exchange(true, std::memory_order_acq_rel); }'
-           New = 'bool attachReader() noexcept { m_hasReader.exchange(true, std::memory_order_acq_rel); return true; }' }) },
+        @{ Old = 'return !m_hasReader.exchange(true, std::memory_order_acq_rel);'
+           New = 'm_hasReader.exchange(true, std::memory_order_acq_rel);
+            return true;' }) },
     @{ Name = "hlaseni: Log::warning zapise jako chybu"; File = $log; Edits = @(
         @{ Old = 's_buffer.pushV(LogLevel::Warning, format, args);'
            New = 's_buffer.pushV(LogLevel::Error, format, args);' }) },
     @{ Name = "hlaseni: radek oriznuteho bez tecek"; File = $logWriter; Edits = @(
-        @{ Old = 'if (record.truncated) append("...", 3);'
+        @{ Old = '        if (record.truncated)
+        {
+            append("...", 3);
+        }'
            New = '' }) },
     @{ Name = "hlaseni: zahozena se neohlasi"; File = $logWriter; Edits = @(
-        @{ Old = 'if (const uint32_t dropped = m_buffer.takeDropped()) {'
-           New = 'if (const uint32_t dropped = 0) {' }) },
+        @{ Old = 'if (const uint32_t dropped = m_buffer.takeDropped())'
+           New = 'if (const uint32_t dropped = 0)' }) },
     @{ Name = "hlaseni: vyjimka z vystupu ukonci vypis"; File = $logWriter; Edits = @(
-        @{ Old = '            while (m_buffer.pop(record)) {
-                emit(record.level, line, formatLogLine(record, line));
-            }'
-           New = '            while (m_buffer.pop(record)) {
-                try { m_sink(record.level, std::string_view(line, formatLogLine(record, line))); }
-                catch (...) { while (m_buffer.pop(record)) {} }
-            }' }) },
+        @{ Old = 'emit(record.level, line, formatLogLine(record, line));'
+           New = 'try
+                {
+                    m_sink(record.level, std::string_view(line, formatLogLine(record, line)));
+                }
+                catch (...)
+                {
+                    while (m_buffer.pop(record)) {}
+                }' }) },
     @{ Name = "klavesy: numericke plus vede na minus"; File = $keymapWin32; Edits = @(
         @{ Old = '/* 0x6B */ Input::KEY_PLUS,'
            New = '/* 0x6B */ Input::KEY_MINUS,' }) },
@@ -4037,8 +4558,8 @@ $mutations = @(
 
     # ---- chyby hry na hranici API (Stabilita-6): prehrani draw listu a uloziste ----
     @{ Name = "kontrakt: DrawMesh s cizim meshem se preda backendu"; File = $submit; Edits = @(
-        @{ Old = 'if (!resources.meshIsValid(draw.mesh)) [[unlikely]] {'
-           New = 'if (draw.mesh == Assets::MESH_HANDLE_INVALID) {' }) },
+        @{ Old = 'if (!resources.meshIsValid(draw.mesh)) [[unlikely]]'
+           New = 'if (draw.mesh == Assets::MESH_HANDLE_INVALID)' }) },
     @{ Name = "draw list: command zahodi material instance"; File = $drawCommand; Edits = @(
         @{ Old = 'instance.mesh, instance.material, instance.color };'
            New = 'instance.mesh, Assets::MATERIAL_HANDLE_INVALID, instance.color };' }) },
@@ -4046,7 +4567,9 @@ $mutations = @(
         @{ Old = 'instance.mesh, instance.material, instance.color };'
            New = 'instance.mesh, instance.material, Core::Color::Grayscale(0.3f) };' }) },
     @{ Name = "kontrakt: cizi mesh v DrawMesh se nenahlasi"; File = $submit; Edits = @(
-        @{ Old = '                        misuse(SubmitMisuse::UnknownMesh, draw.mesh);'
+        @{ Old = '                    {
+                        misuse(SubmitMisuse::UnknownMesh, draw.mesh);
+                    }'
            New = '                        ;' }) },
     @{ Name = "kontrakt: hlasi se i DrawMesh bez meshe"; File = $submit; Edits = @(
         @{ Old = 'if (!(draw.mesh == Assets::MESH_HANDLE_INVALID))'
@@ -4076,13 +4599,19 @@ $mutations = @(
         @{ Old = '                    state.reported |= bit;'
            New = '' }) },
     @{ Name = "kontrakt: odpojeny target (INVALID) se hlasi jako chyba hry"; File = $submit; Edits = @(
-        @{ Old = 'if (h == TARGET_INVALID) return h;'
+        @{ Old = '                if (h == TARGET_INVALID)
+                {
+                    return h;
+                }'
            New = '' }) },
     @{ Name = "kontrakt: material bez textury se odmitne"; File = $resourceManager; Edits = @(
         @{ Old = 'material.texture == TEXTURE_HANDLE_INVALID || textures.isValid(material.texture);'
            New = 'textures.isValid(material.texture);' }) },
     @{ Name = "kontrakt: zachyceni do INVALID textury se hlasi jako chyba hry"; File = $submit; Edits = @(
-        @{ Old = 'if (texture == Assets::TEXTURE_HANDLE_INVALID) return TARGET_INVALID;'
+        @{ Old = '                if (texture == Assets::TEXTURE_HANDLE_INVALID)
+                {
+                    return TARGET_INVALID;
+                }'
            New = '' }) },
     @{ Name = "kontrakt: neznamy depth buffer se hlasi jako framebuffer"; File = $submit; Edits = @(
         @{ Old = 'r.drawingState.depthbufferHandle = r.checkedTarget(c.target.target, SubmitMisuse::UnknownDepthbuffer);'
@@ -4094,11 +4623,14 @@ $mutations = @(
         @{ Old = 'static_cast<uint32_t>(material.shader) < static_cast<uint32_t>(FragmentShaderId::Count)'
            New = 'static_cast<uint32_t>(material.shader) <= static_cast<uint32_t>(FragmentShaderId::Count)' }) },
     @{ Name = "kontrakt: registrace materialu po freeze projde"; File = $resourceManager; Edits = @(
-        @{ Old = 'if (rejected(isFrozen(), Misuse::AfterFreeze, "materialRegister")) return MATERIAL_HANDLE_INVALID;'
+        @{ Old = '            if (rejected(isFrozen(), Misuse::AfterFreeze, "materialRegister"))
+            {
+                return MATERIAL_HANDLE_INVALID;
+            }'
            New = '' }) },
     @{ Name = "kontrakt: DrawMesh s cizim materialem se nakresli vychozim"; File = $submit; Edits = @(
-        @{ Old = 'if (!(draw.material == Assets::MATERIAL_HANDLE_INVALID) && !resources.materialIsValid(draw.material)) [[unlikely]] {'
-           New = 'if (false) {' }) },
+        @{ Old = 'if (!(draw.material == Assets::MATERIAL_HANDLE_INVALID) && !resources.materialIsValid(draw.material)) [[unlikely]]'
+           New = 'if (false)' }) },
     @{ Name = "kontrakt: vnorena straz po sobe assert zapne"; File = $contract; Edits = @(
         @{ Old = 'previous(detail::contractAssertsEnabled.exchange(false))'
            New = 'previous((detail::contractAssertsEnabled.store(false), true))' }) },
@@ -4107,25 +4639,40 @@ $mutations = @(
            New = '            submitState = {};
             Render::submitDrawList(backend, drawingState, drawList.begin(), drawList.end(),' }) },
     @{ Name = "kontrakt: registrace meshe po freeze projde"; File = $resourceManager; Edits = @(
-        @{ Old = 'if (rejected(isFrozen(), Misuse::AfterFreeze, "meshRegister")) return MESH_HANDLE_INVALID;'
+        @{ Old = '            if (rejected(isFrozen(), Misuse::AfterFreeze, "meshRegister"))
+            {
+                return MESH_HANDLE_INVALID;
+            }'
            New = '' }) },
     @{ Name = "kontrakt: registrace textury po freeze projde"; File = $resourceManager; Edits = @(
-        @{ Old = 'if (rejected(isFrozen(), Misuse::AfterFreeze, "textureRegister")) return TEXTURE_HANDLE_INVALID;'
+        @{ Old = '            if (rejected(isFrozen(), Misuse::AfterFreeze, "textureRegister"))
+            {
+                return TEXTURE_HANDLE_INVALID;
+            }'
            New = '' }) },
     @{ Name = "kontrakt: DrawMesh bez materialu se odmitne"; File = $submit; Edits = @(
         @{ Old = 'if (!(draw.material == Assets::MATERIAL_HANDLE_INVALID) && !resources'
            New = 'if (!resources' }) },
     @{ Name = "kontrakt: neplatny mesh se zaregistruje (Registr-1)"; File = $resourceManager; Edits = @(
-        @{ Old = 'if (rejected(!mesh.isValid(), Misuse::InvalidMeshData, "meshRegister")) return MESH_HANDLE_INVALID;'
+        @{ Old = '            if (rejected(!mesh.isValid(), Misuse::InvalidMeshData, "meshRegister"))
+            {
+                return MESH_HANDLE_INVALID;
+            }'
            New = '' }) },
     @{ Name = "kontrakt: index rovny poctu vrcholu projde"; File = $mesh; Edits = @(
-        @{ Old = 'if (index[i] >= vertexCount) return false;'
-           New = 'if (index[i] > vertexCount) return false;' }) },
+        @{ Old = 'if (index[i] >= vertexCount)'
+           New = 'if (index[i] > vertexCount)' }) },
     @{ Name = "kontrakt: neuplny trojuhelnik projde"; File = $mesh; Edits = @(
-        @{ Old = 'if (indices.size() % 3 != 0) return false;'
+        @{ Old = '        if (indices.size() % 3 != 0)
+        {
+            return false;
+        }'
            New = '' }) },
     @{ Name = "kontrakt: spatny pocet UV projde"; File = $mesh; Edits = @(
-        @{ Old = 'if (!uvs.empty() && uvs.size() != positions.size() * 2) return false;'
+        @{ Old = '        if (!uvs.empty() && uvs.size() != positions.size() * 2)
+        {
+            return false;
+        }'
            New = '' }) },
     @{ Name = "backend: meshUpdate neprenese pozice"; File = $meshResidency; Edits = @(
         @{ Old = 'std::copy(mesh.positions.begin(), mesh.positions.end(), positionData.begin() + range->vertexOffset);'
@@ -4134,23 +4681,26 @@ $mutations = @(
         @{ Old = 'std::copy(mesh.positions.begin(), mesh.positions.end(), positionData.begin() + range->vertexOffset);'
            New = 'std::copy(mesh.positions.begin(), mesh.positions.end(), positionData.begin() + range->vertexOffset); std::copy(mesh.indices.begin(), mesh.indices.end(), indexData.begin() + range->indexOffset);' }) },
     @{ Name = "backend: neplatny mesh se nahraje (Registr-1)"; File = $guardedBackend; Edits = @(
-        @{ Old = 'if (!mesh.isValid()) [[unlikely]] {'
-           New = 'if (false) {' }) },
+        @{ Old = 'if (!mesh.isValid()) [[unlikely]]'
+           New = 'if (false)' }) },
     @{ Name = "backend: meshUpdate hlida jen vetsi pocet vrcholu"; File = $meshResidency; Edits = @(
-        @{ Old = 'if (!range || mesh.positions.size() != range->vertexCount) return nullptr;'
-           New = 'if (!range || mesh.positions.size() > range->vertexCount) return nullptr;' }) },
+        @{ Old = 'if (!range || mesh.positions.size() != range->vertexCount)'
+           New = 'if (!range || mesh.positions.size() > range->vertexCount)' }) },
     @{ Name = "backend: neplatny mesh pri nahrani se nenahlasi"; File = $guardedBackend; Edits = @(
         @{ Old = 'Core::Log::error("backend: mesh %u/%u ma neplatna data'
            New = 'Core::Log::debug("backend: mesh %u/%u ma neplatna data' }) },
     @{ Name = "backend: meshUpdate nehlida pocet vrcholu"; File = $meshResidency; Edits = @(
-        @{ Old = 'if (!range || mesh.positions.size() != range->vertexCount) return nullptr;'
-           New = 'if (!range) return nullptr;' }) },
+        @{ Old = 'if (!range || mesh.positions.size() != range->vertexCount)'
+           New = 'if (!range)' }) },
     @{ Name = "kontrakt: neplatna textura projde"; File = $resourceManager; Edits = @(
-        @{ Old = 'if (rejected(!texture.isValid(), Misuse::InvalidTextureData, "textureRegister")) return TEXTURE_HANDLE_INVALID;'
+        @{ Old = '            if (rejected(!texture.isValid(), Misuse::InvalidTextureData, "textureRegister"))
+            {
+                return TEXTURE_HANDLE_INVALID;
+            }'
            New = '' }) },
     @{ Name = "kontrakt: uloziste hlasi kazde poruseni"; File = $resourceManager; Edits = @(
-        @{ Old = 'if ((reported.fetch_or(bit, std::memory_order_relaxed) & bit) == 0) {'
-           New = 'if (true) {' }) },
+        @{ Old = 'if ((reported.fetch_or(bit, std::memory_order_relaxed) & bit) == 0)'
+           New = 'if (true)' }) },
     @{ Name = "kontrakt: freeze registraci nezakaze"; File = $resourceManager; Edits = @(
         @{ Old = 'frozen.store(true, std::memory_order_release);'
            New = '' }) },
@@ -4160,17 +4710,23 @@ $mutations = @(
         @{ Old = '                ++droppedCount;'
            New = '' }) },
     @{ Name = "draw list: reset nevynuluje zahozene"; File = $drawCommand; Edits = @(
-        @{ Old = 'void reset() noexcept { count = 0; droppedCount = 0; }'
-           New = 'void reset() noexcept { count = 0; }' }) },
+        @{ Old = 'count = 0;
+            droppedCount = 0;'
+           New = 'count = 0;' }) },
     @{ Name = "draw list: plny seznam zapise o jeden command navic"; File = $drawCommand; Edits = @(
-        @{ Old = 'if (count >= cap) {'
-           New = 'if (count > cap) {' }) },
+        @{ Old = 'if (count >= cap)'
+           New = 'if (count > cap)' }) },
     @{ Name = "kontrakt: assert porusenych kontraktu vychozi vypnuty"; File = $contract; Edits = @(
         @{ Old = 'inline std::atomic<bool> contractAssertsEnabled{ true };'
            New = 'inline std::atomic<bool> contractAssertsEnabled{ false };' }) },
     @{ Name = "kontrakt: straz testu assert nevrati"; File = $contract; Edits = @(
-        @{ Old = '~ScopedContractAssertsOff() { detail::contractAssertsEnabled.store(previous); }'
-           New = '~ScopedContractAssertsOff() {}' }) },
+        @{ Old = '
+        ~ScopedContractAssertsOff()
+        {
+            detail::contractAssertsEnabled.store(previous);
+        }
+'
+           New = '        ~ScopedContractAssertsOff() {}' }) },
     @{ Name = "kontrakt: assert s obracenou podminkou vypnuti"; File = $contract; Edits = @(
         @{ Old = 'assert(((cond) || !::GLibpp::Core::contractAssertsEnabled()) && msg)'
            New = 'assert(((cond) || ::GLibpp::Core::contractAssertsEnabled()) && msg)' }) },
@@ -4192,31 +4748,53 @@ $mutations = @(
         @{ Old = 'return backend.targetCreate(descriptor);'
            New = 'try { return backend.targetCreate(descriptor); } catch (...) { return TARGET_INVALID; }' }) },
     @{ Name = "selhani: targetResize pusti vyjimku ven"; File = $guardedBackend; Edits = @(
-        @{ Old = 'catch (const std::exception& e) { reportRuntimeFailure(failing, resizeOperation(operation, width, height).text, e.what()); }'
-           New = 'catch (const std::exception&) { throw; }' }) },
+        @{ Old = 'catch (const std::exception& e)
+            {
+                reportRuntimeFailure(failing, resizeOperation(operation, width, height).text, e.what());'
+           New = 'catch (const std::exception&)
+            {
+                throw;' }) },
     @{ Name = "selhani: targetResize selhani nenahlasi"; File = $guardedBackend; Edits = @(
-        @{ Old = 'catch (const std::exception& e) { reportRuntimeFailure(failing, resizeOperation(operation, width, height).text, e.what()); }'
+        @{ Old = 'catch (const std::exception& e)
+            {
+                reportRuntimeFailure(failing, resizeOperation(operation, width, height).text, e.what());
+            }'
            New = 'catch (const std::exception&) {}' }) },
     @{ Name = "selhani: targetResize pusti jinou nez std vyjimku ven"; File = $guardedBackend; Edits = @(
-        @{ Old = 'catch (...) { reportRuntimeFailure(failing, resizeOperation(operation, width, height).text, "neznama vyjimka"); }'
+        @{ Old = '            catch (...)
+            {
+                reportRuntimeFailure(failing, resizeOperation(operation, width, height).text, "neznama vyjimka");
+            }'
            New = '' }) },
     @{ Name = "selhani: hlaseni o zmene rozmeru bez rozmeru"; File = $guardedBackend; Edits = @(
         @{ Old = '"%s na %u x %u"'
            New = '"%s"' }) },
     @{ Name = "selhani: drawMesh pusti jinou nez std vyjimku ven"; File = $guardedBackend; Edits = @(
-        @{ Old = 'catch (...) { reportRuntimeFailure(drawFailing, "drawMesh", "neznama vyjimka"); }'
+        @{ Old = '            catch (...)
+            {
+                reportRuntimeFailure(drawFailing, "drawMesh", "neznama vyjimka");
+            }'
            New = '' }) },
     @{ Name = "selhani: drawMeshBatch pusti jinou nez std vyjimku ven"; File = $guardedBackend; Edits = @(
-        @{ Old = 'catch (...) { reportRuntimeFailure(drawFailing, "drawMeshBatch", "neznama vyjimka"); }'
+        @{ Old = '            catch (...)
+            {
+                reportRuntimeFailure(drawFailing, "drawMeshBatch", "neznama vyjimka");
+            }'
            New = '' }) },
     @{ Name = "selhani: uspesne drawMesh neukonci radu selhani"; File = $guardedBackend; Edits = @(
-        @{ Old = '                backend.drawMesh(drawingState, h, transform, color, wiredFlag);
-                if (drawFailing) [[unlikely]] drawFailing = false;   // bezna cesta jen cte, nezapisuje'
-           New = '                backend.drawMesh(drawingState, h, transform, color, wiredFlag);' }) },
+        @{ Old = 'backend.drawMesh(drawingState, h, transform, color, wiredFlag);
+                if (drawFailing) [[unlikely]]
+                {
+                    drawFailing = false;   // bezna cesta jen cte, nezapisuje
+                }'
+           New = 'backend.drawMesh(drawingState, h, transform, color, wiredFlag);' }) },
     @{ Name = "selhani: uspesna davka neukonci radu selhani"; File = $guardedBackend; Edits = @(
-        @{ Old = '                backend.drawMeshBatch(drawingState, h, items, count, wiredFlag);
-                if (drawFailing) [[unlikely]] drawFailing = false;'
-           New = '                backend.drawMeshBatch(drawingState, h, items, count, wiredFlag);' }) },
+        @{ Old = 'backend.drawMeshBatch(drawingState, h, items, count, wiredFlag);
+                if (drawFailing) [[unlikely]]
+                {
+                    drawFailing = false;
+                }'
+           New = 'backend.drawMeshBatch(drawingState, h, items, count, wiredFlag);' }) },
     @{ Name = "selhani: snimek nevrati povedeny target na rozmer nepovedeneho"; File = $framePipeline; Edits = @(
         @{ Old = 'backend.targetResize(colorOk ? framebufferHandle : depthbufferHandle, oldWidth, oldHeight);'
            New = '' }) },
@@ -4227,27 +4805,37 @@ $mutations = @(
         @{ Old = 'color.height < depth.height ? color.height : depth.height);'
            New = 'color.height);' }) },
     @{ Name = "selhani: uspech zmeny rozmeru neukonci radu selhani"; File = $guardedBackend; Edits = @(
-        @{ Old = 'if (result != TARGET_INVALID) failing = false;'
-           New = 'if (false) failing = false;' }) },
+        @{ Old = 'if (result != TARGET_INVALID)'
+           New = 'if (false)' }) },
     @{ Name = "selhani: rada selhani se hlasi pokazde"; File = $guardedBackend; Edits = @(
-        @{ Old = '            if (!failing)
-                Core::Log::error('
-           New = '            if (true)
-                Core::Log::error(' }) },
+        @{ Old = 'if (!failing)'
+           New = 'if (true)' }) },
     @{ Name = "selhani: drawMesh pusti vyjimku ven"; File = $guardedBackend; Edits = @(
-        @{ Old = 'catch (const std::exception& e) { reportRuntimeFailure(drawFailing, "drawMesh", e.what()); }'
-           New = 'catch (const std::exception&) { throw; }' }) },
+        @{ Old = 'catch (const std::exception& e)
+            {
+                reportRuntimeFailure(drawFailing, "drawMesh", e.what());'
+           New = 'catch (const std::exception&)
+            {
+                throw;' }) },
     @{ Name = "selhani: drawMeshBatch pusti vyjimku ven"; File = $guardedBackend; Edits = @(
-        @{ Old = 'catch (const std::exception& e) { reportRuntimeFailure(drawFailing, "drawMeshBatch", e.what()); }'
-           New = 'catch (const std::exception&) { throw; }' }) },
+        @{ Old = 'catch (const std::exception& e)
+            {
+                reportRuntimeFailure(drawFailing, "drawMeshBatch", e.what());'
+           New = 'catch (const std::exception&)
+            {
+                throw;' }) },
     @{ Name = "selhani: zachyceni sdili radu hlaseni s oknem"; File = $guardedBackend; Edits = @(
         @{ Old = 'return resizeReported(captureResizeFailing, "zachyceni: targetResize", target_h, width, height);'
            New = 'return resizeReported(resizeFailing, "zachyceni: targetResize", target_h, width, height);' }) },
     @{ Name = "zachyceni: nepovedena zmena rozmeru se zkousi kazdy snimek"; File = $submit; Edits = @(
-        @{ Old = 'if (failed && failed->width == width && failed->height == height) return TARGET_INVALID;'
+        @{ Old = '                if (failed && failed->width == width && failed->height == height)
+                {
+                    return TARGET_INVALID;
+                }'
            New = '' }) },
     @{ Name = "zachyceni: uspech nepovedeny pokus nezapomene"; File = $submit; Edits = @(
-        @{ Old = '                else if (failed) {
+        @{ Old = '                else if (failed)
+                {
                     *failed = {};
                 }'
            New = '' }) },
@@ -4255,11 +4843,14 @@ $mutations = @(
         @{ Old = '                    *failed = { texture, width, height };'
            New = '' }) },
     @{ Name = "zachyceni: pamet selhani neni svazana s texturou"; File = $submit; Edits = @(
-        @{ Old = '                if (f.texture == texture) return &f;'
-           New = '                if (!(f.texture == Assets::TEXTURE_HANDLE_INVALID)) return &f;' }) },
+        @{ Old = 'if (f.texture == texture)'
+           New = 'if (!(f.texture == Assets::TEXTURE_HANDLE_INVALID))' }) },
     @{ Name = "zachyceni: novy zaznam vzdy do prvniho mista"; File = $submit; Edits = @(
-        @{ Old = '            if (CaptureFailure* empty = findCaptureFailure(Assets::TEXTURE_HANDLE_INVALID)) return *empty;'
-           New = '            return captureFailures[0];' }) },
+        @{ Old = 'if (CaptureFailure* empty = findCaptureFailure(Assets::TEXTURE_HANDLE_INVALID))
+            {
+                return *empty;
+            }'
+           New = 'return captureFailures[0];' }) },
     @{ Name = "selhani: kresleni a zmena rozmeru sdileji radu"; File = $guardedBackend; Edits = @(
         @{ Old = 'reportRuntimeFailure(drawFailing, "drawMesh", e.what());'
            New = 'reportRuntimeFailure(resizeFailing, "drawMesh", e.what());' }) },

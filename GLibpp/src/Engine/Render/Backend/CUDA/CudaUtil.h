@@ -10,12 +10,16 @@
 #include <cstdint>
 #include <cstddef>
 
-namespace GLibpp::Render {
+namespace GLibpp::Render
+{
 
     // true = uspech; pri chybe vypise kontext + text chyby na stdout (log sink projektu)
     inline bool cudaCheck(cudaError_t err, const char* context) noexcept
     {
-        if (err == cudaSuccess) return true;
+        if (err == cudaSuccess)
+        {
+            return true;
+        }
         std::printf("CUDA chyba (%s): %s\n", context, cudaGetErrorString(err));
         return false;
     }
@@ -23,25 +27,37 @@ namespace GLibpp::Render {
     // RAII device buffer - roste geometricky, nikdy se nezmensuje (stejna strategie
     // jako scratch buffery DIB backendu); obsah se pri growth NEZACHOVAVA (scratch)
     template<typename T>
-    class CudaBuffer {
+    class CudaBuffer
+    {
     public:
         CudaBuffer() = default;
         CudaBuffer(const CudaBuffer&) = delete;
         CudaBuffer& operator=(const CudaBuffer&) = delete;
 
-        ~CudaBuffer() { release(); }
+        ~CudaBuffer()
+        {
+            release();
+        }
 
         // zajisti kapacitu alespon count prvku; false = alokace selhala
         bool ensure(size_t count) noexcept
         {
-            if (count <= capacity) return true;
+            if (count <= capacity)
+            {
+                return true;
+            }
             size_t newCapacity = capacity ? capacity : 64;
-            while (newCapacity < count) newCapacity *= 2;
+            while (newCapacity < count)
+            {
+                newCapacity *= 2;
+            }
 
             release();
             void* p = nullptr;
-            if (!cudaCheck(cudaMalloc(&p, newCapacity * sizeof(T)), "CudaBuffer::ensure")) {
-                ptr = nullptr; capacity = 0;
+            if (!cudaCheck(cudaMalloc(&p, newCapacity * sizeof(T)), "CudaBuffer::ensure"))
+            {
+                ptr = nullptr;
+                capacity = 0;
                 return false;
             }
             ptr = static_cast<T*>(p);
@@ -56,13 +72,27 @@ namespace GLibpp::Render {
         // pouzivany timto zpusobem se jinak nez pres ensureOnStream nemeni.
         bool ensureOnStream(size_t count, cudaStream_t stream) noexcept
         {
-            if (count <= capacity) return true;
+            if (count <= capacity)
+            {
+                return true;
+            }
             size_t newCapacity = capacity ? capacity : 64;
-            while (newCapacity < count) newCapacity *= 2;
+            while (newCapacity < count)
+            {
+                newCapacity *= 2;
+            }
 
-            if (ptr) { cudaFreeAsync(ptr, stream); ptr = nullptr; capacity = 0; }
+            if (ptr)
+            {
+                cudaFreeAsync(ptr, stream);
+                ptr = nullptr;
+                capacity = 0;
+            }
             void* p = nullptr;
-            if (!cudaCheck(cudaMallocAsync(&p, newCapacity * sizeof(T), stream), "CudaBuffer::ensureOnStream")) return false;
+            if (!cudaCheck(cudaMallocAsync(&p, newCapacity * sizeof(T), stream), "CudaBuffer::ensureOnStream"))
+            {
+                return false;
+            }
             ptr = static_cast<T*>(p);
             capacity = newCapacity;
             return true;
@@ -73,12 +103,28 @@ namespace GLibpp::Render {
         // Ordered Memory Allocator), jen u te z cudaMalloc ano.
         void release() noexcept
         {
-            if (ptr) { cudaFree(ptr); ptr = nullptr; capacity = 0; }
+            if (ptr)
+            {
+                cudaFree(ptr);
+                ptr = nullptr;
+                capacity = 0;
+            }
         }
 
-        T* data() noexcept { return ptr; }
-        const T* data() const noexcept { return ptr; }
-        size_t size() const noexcept { return capacity; }
+        T* data() noexcept
+        {
+            return ptr;
+        }
+
+        const T* data() const noexcept
+        {
+            return ptr;
+        }
+
+        size_t size() const noexcept
+        {
+            return capacity;
+        }
 
     private:
         T* ptr = nullptr;

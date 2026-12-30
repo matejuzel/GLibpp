@@ -27,7 +27,8 @@
 #include <string>
 #include <string_view>
 
-namespace GLibpp::Host {
+namespace GLibpp::Host
+{
 
     // Priorita vlakna hostitele; bezna je ta, se kterou vlakno vznikne.
     enum class ThreadPriority { BelowNormal, AboveNormal, Highest };
@@ -35,7 +36,8 @@ namespace GLibpp::Host {
     // Co okno hlasi hostiteli. Vlastni ji Host::run, vola ji platforma z vlakna
     // okna (uvnitr HostPlatform::pumpUntil). Nic neceka ani nevyhazuje: hodnoty
     // jen zapise do atomickych prostredku, ze kterych je ctou ostatni vlakna.
-    class WindowEvents {
+    class WindowEvents
+    {
         Input::InputState& input;
         Core::RunState& running;
         Core::AtomicMailbox<Render::ResizeRequest>& resizeRequest;
@@ -53,22 +55,43 @@ namespace GLibpp::Host {
         // Uzivatel chce okno zavrit. Okno musi existovat dal a zustat videt:
         // schova ho logika (HostPlatform::hide), az opravdu konci - zaseknuty
         // program tak nezustane bezet neviditelne.
-        void closeRequested() noexcept { running.stop(); }
+        void closeRequested() noexcept
+        {
+            running.stop();
+        }
 
-        void key(Input::KeyMap key, bool pressed) noexcept { input.keyboard.setKeyState(key, pressed); }
+        void key(Input::KeyMap key, bool pressed) noexcept
+        {
+            input.keyboard.setKeyState(key, pressed);
+        }
 
         // poloha kurzoru v klientske plose
-        void mouseMove(int x, int y) noexcept { input.mouse.setPosition(x, y); }
+        void mouseMove(int x, int y) noexcept
+        {
+            input.mouse.setPosition(x, y);
+        }
+
         void mouseButton(Input::MouseButton button, bool pressed, int x, int y) noexcept
         {
             input.mouse.setPosition(x, y);
             input.mouse.setButtonState(button, pressed);
         }
-        void mouseWheel(int delta) noexcept { input.mouse.addWheel(delta); }
+
+        void mouseWheel(int delta) noexcept
+        {
+            input.mouse.addWheel(delta);
+        }
 
         // jen se Settings::mouseLook: relativni pohyb a zamek kurzoru
-        void mouseMotion(int dx, int dy) noexcept { input.mouse.addMotion(dx, dy); }
-        void mouseLocked(bool locked) noexcept { input.mouse.setLocked(locked); }
+        void mouseMotion(int dx, int dy) noexcept
+        {
+            input.mouse.addMotion(dx, dy);
+        }
+
+        void mouseLocked(bool locked) noexcept
+        {
+            input.mouse.setLocked(locked);
+        }
 
         // Okno ztratilo fokus: vsechny klavesy i tlacitka mysi "pustit". Jejich
         // uvolneni uz okno nedostane (vstup chodi jen aplikaci v popredi) a
@@ -81,7 +104,10 @@ namespace GLibpp::Host {
 
         // novy rozmer klientske plochy (0 x 0 = minimalizace); velikost se
         // zmeni na render vlakne, na zacatku dalsiho snimku
-        void resized(uint32_t width, uint32_t height) noexcept { resizeRequest.set({ width, height }); }
+        void resized(uint32_t width, uint32_t height) noexcept
+        {
+            resizeRequest.set({ width, height });
+        }
     };
 
     // Pozadavky na platformu. "Vlakno okna" = to, ktere objekt vytvorilo a na

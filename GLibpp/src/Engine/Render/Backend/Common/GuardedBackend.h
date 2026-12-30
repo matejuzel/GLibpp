@@ -23,16 +23,21 @@
 #include <exception>
 #include <utility>
 
-namespace GLibpp::Render {
+namespace GLibpp::Render
+{
 
-    namespace internal {
+    namespace internal
+    {
         // Nahravac textur backendu (TextureUpload.h) jako typ obalu; kdyz ho
         // backend nema, nema ho ani obal.
         template <typename Backend>
         struct UploaderOfBackend {};
         template <typename Backend>
             requires requires { typename Backend::TextureUploader; }
-        struct UploaderOfBackend<Backend> { using TextureUploader = typename Backend::TextureUploader; };
+        struct UploaderOfBackend<Backend>
+        {
+            using TextureUploader = typename Backend::TextureUploader;
+        };
     }
 
 
@@ -99,13 +104,19 @@ namespace GLibpp::Render {
         static void reportRuntimeFailure(bool& failing, const char* operation, const char* reason) noexcept
         {
             if (!failing)
+            {
                 Core::Log::error("backend: %s selhalo: %s (dalsi selhani se nehlasi, dokud se to nepovede)",
                                  operation, reason);
+            }
             failing = true;
         }
 
         // "<operace> na W x H" do hlaseni - bez alokace
-        struct OperationText { char text[80]; };
+        struct OperationText
+        {
+            char text[80];
+        };
+
         static OperationText resizeOperation(const char* operation, uint32_t width, uint32_t height) noexcept
         {
             OperationText op{};
@@ -139,7 +150,7 @@ namespace GLibpp::Render {
         TargetHandle targetCreate(const RenderTargetDescriptor& descriptor)
         {
             return backend.targetCreate(descriptor);
-		}
+        }
 
         // Zmeni rozmer targetu; handle zustava stejny (generace se nemeni).
         // Vrati target_h, nebo TARGET_INVALID, kdyz se zmena nepovedla:
@@ -172,13 +183,23 @@ namespace GLibpp::Render {
         TargetHandle resizeReported(bool& failing, const char* operation,
                                     TargetHandle target_h, uint32_t width, uint32_t height) noexcept
         {
-            try {
+            try
+            {
                 const TargetHandle result = backend.targetResize(target_h, width, height);
-                if (result != TARGET_INVALID) failing = false;
+                if (result != TARGET_INVALID)
+                {
+                    failing = false;
+                }
                 return result;
             }
-            catch (const std::exception& e) { reportRuntimeFailure(failing, resizeOperation(operation, width, height).text, e.what()); }
-            catch (...) { reportRuntimeFailure(failing, resizeOperation(operation, width, height).text, "neznama vyjimka"); }
+            catch (const std::exception& e)
+            {
+                reportRuntimeFailure(failing, resizeOperation(operation, width, height).text, e.what());
+            }
+            catch (...)
+            {
+                reportRuntimeFailure(failing, resizeOperation(operation, width, height).text, "neznama vyjimka");
+            }
             return TARGET_INVALID;
         }
 
@@ -193,7 +214,7 @@ namespace GLibpp::Render {
         Target& targetGet(TargetHandle targetHandle)
         {
             return backend.targetGet(targetHandle);
-		}
+        }
 
         // Patri handle zivemu targetu tohoto backendu? Prehrani draw listu
         // timhle overi target od hry (SetFramebuffer, SetDepthbuffer) driv,
@@ -202,18 +223,28 @@ namespace GLibpp::Render {
         {
             return backend.targetIsValid(targetHandle);
         }
-        
+
         // handle-based kresleni - backend cerpa z vlastni residency (identita = MeshHandle);
         // nevalidni/nezaregistrovany handle se tise preskoci; selhani backendu
         // (vyjimka) se nahlasi a kresleni se preskoci (viz uvod tridy)
         void drawMesh(const DrawingState& drawingState, Assets::MeshHandle h, const Mtx4& transform, const Core::Color& color = Core::Color::Grayscale(0.3f), bool wiredFlag = false) noexcept
         {
-            try {
+            try
+            {
                 backend.drawMesh(drawingState, h, transform, color, wiredFlag);
-                if (drawFailing) [[unlikely]] drawFailing = false;   // bezna cesta jen cte, nezapisuje
+                if (drawFailing) [[unlikely]]
+                {
+                    drawFailing = false;   // bezna cesta jen cte, nezapisuje
+                }
             }
-            catch (const std::exception& e) { reportRuntimeFailure(drawFailing, "drawMesh", e.what()); }
-            catch (...) { reportRuntimeFailure(drawFailing, "drawMesh", "neznama vyjimka"); }
+            catch (const std::exception& e)
+            {
+                reportRuntimeFailure(drawFailing, "drawMesh", e.what());
+            }
+            catch (...)
+            {
+                reportRuntimeFailure(drawFailing, "drawMesh", "neznama vyjimka");
+            }
         }
 
         // davkove kresleni: N instanci TEHOZ meshe se shodnym stavem pruchodu
@@ -231,12 +262,22 @@ namespace GLibpp::Render {
                            const MeshDrawItem* items, uint32_t count,
                            bool wiredFlag = false) noexcept
         {
-            try {
+            try
+            {
                 backend.drawMeshBatch(drawingState, h, items, count, wiredFlag);
-                if (drawFailing) [[unlikely]] drawFailing = false;
+                if (drawFailing) [[unlikely]]
+                {
+                    drawFailing = false;
+                }
             }
-            catch (const std::exception& e) { reportRuntimeFailure(drawFailing, "drawMeshBatch", e.what()); }
-            catch (...) { reportRuntimeFailure(drawFailing, "drawMeshBatch", "neznama vyjimka"); }
+            catch (const std::exception& e)
+            {
+                reportRuntimeFailure(drawFailing, "drawMeshBatch", e.what());
+            }
+            catch (...)
+            {
+                reportRuntimeFailure(drawFailing, "drawMeshBatch", "neznama vyjimka");
+            }
         }
 
         // Ladici osy: tri usecky delky 1 z pocatku transform (X, Y, Z) do
@@ -280,13 +321,23 @@ namespace GLibpp::Render {
 
         // Mapa stinu size x size (ShadowMap.h), jen pri startu. Backend, ktery
         // stiny neumi, vrati TARGET_INVALID; kdyz nevznikne, vyhodi vyjimku.
-        TargetHandle shadowMapCreate(uint32_t size) { return backend.shadowMapCreate(size); }
+        TargetHandle shadowMapCreate(uint32_t size)
+        {
+            return backend.shadowMapCreate(size);
+        }
 
         // Mezi Begin a End se do mapy kresli (DrawingState::shadowPass, jen
         // hloubka); Begin ji cely smaze. Mimo ne ji ostatni kresleni cte
         // (DrawingState::shadows). Neplatny handle nedela nic.
-        void shadowMapBegin(TargetHandle map) noexcept { backend.shadowMapBegin(map); }
-        void shadowMapEnd(TargetHandle map) noexcept { backend.shadowMapEnd(map); }
+        void shadowMapBegin(TargetHandle map) noexcept
+        {
+            backend.shadowMapBegin(map);
+        }
+
+        void shadowMapEnd(TargetHandle map) noexcept
+        {
+            backend.shadowMapEnd(map);
+        }
 
         // registrace geometrie v backendu - identita = MeshHandle (razi ho ResourceManager)
         // backend si pod handlem uklada vlastni residency (kopie ve velkych polich, offsety, VBO, ...)
@@ -299,7 +350,8 @@ namespace GLibpp::Render {
         // Jen pri startu: kdyz backend kopii vytvorit nemuze (dosla pamet), vyhodi vyjimku.
         void meshRegister(Assets::MeshHandle h, const Geometry::MeshData& mesh)
         {
-            if (!mesh.isValid()) [[unlikely]] {
+            if (!mesh.isValid()) [[unlikely]]
+            {
                 Core::Log::error("backend: mesh %u/%u ma neplatna data (zmenena po registraci?) - nenahraje se a nebude se kreslit",
                                  static_cast<unsigned>(h.index), static_cast<unsigned>(h.generation));
                 GLIBPP_CONTRACT_ASSERT(false, "neplatna data meshe pri nahrani do backendu - viz hlaseni (Core::Log)");
@@ -389,15 +441,23 @@ namespace GLibpp::Render {
         // OpenGL do nej da prave nahrane pixely, ktere uz nepotrebuje.
         bool textureStream(Assets::TextureHandle h, PreparedTexture&& texture, PreparedTexture* retired = nullptr) noexcept
         {
-            try {
-                if (backend.textureStream(h, std::move(texture), retired)) {
+            try
+            {
+                if (backend.textureStream(h, std::move(texture), retired))
+                {
                     streamFailing = false;
                     return true;
                 }
                 reportRuntimeFailure(streamFailing, "textureStream", "backend texturu nenahral");
             }
-            catch (const std::exception& e) { reportRuntimeFailure(streamFailing, "textureStream", e.what()); }
-            catch (...) { reportRuntimeFailure(streamFailing, "textureStream", "neznama vyjimka"); }
+            catch (const std::exception& e)
+            {
+                reportRuntimeFailure(streamFailing, "textureStream", e.what());
+            }
+            catch (...)
+            {
+                reportRuntimeFailure(streamFailing, "textureStream", "neznama vyjimka");
+            }
             return false;
         }
 
@@ -410,15 +470,23 @@ namespace GLibpp::Render {
         template <typename Staged>
         bool textureAttach(Assets::TextureHandle h, Staged&& staged) noexcept
         {
-            try {
-                if (backend.textureAttach(h, std::move(staged))) {
+            try
+            {
+                if (backend.textureAttach(h, std::move(staged)))
+                {
                     streamFailing = false;
                     return true;
                 }
                 reportRuntimeFailure(streamFailing, "textureAttach", "backend texturu nezapojil");
             }
-            catch (const std::exception& e) { reportRuntimeFailure(streamFailing, "textureAttach", e.what()); }
-            catch (...) { reportRuntimeFailure(streamFailing, "textureAttach", "neznama vyjimka"); }
+            catch (const std::exception& e)
+            {
+                reportRuntimeFailure(streamFailing, "textureAttach", e.what());
+            }
+            catch (...)
+            {
+                reportRuntimeFailure(streamFailing, "textureAttach", "neznama vyjimka");
+            }
             return false;
         }
 
@@ -448,7 +516,8 @@ namespace GLibpp::Render {
         // textura, svetlo od kamery). FramePipeline si ho bere kazdy snimek
         // znovu a plni ho podle FrameInfo a draw listu, takze nic nepretrva
         // do dalsiho snimku.
-        DrawingState createDrawingState() noexcept {
+        DrawingState createDrawingState() noexcept
+        {
             return backend.createDrawingState();
         }
 
@@ -469,11 +538,18 @@ namespace GLibpp::Render {
         // Vola se z render vlakna.
         void frameStatsEnable(bool on) noexcept
         {
-            if (on == frameStatsOn) return;
+            if (on == frameStatsOn)
+            {
+                return;
+            }
             frameStatsOn = on;
             backend.frameStatsEnable(on);
         }
-        bool frameStatsEnabled() const noexcept { return frameStatsOn; }
+
+        bool frameStatsEnabled() const noexcept
+        {
+            return frameStatsOn;
+        }
 
         FrameStats frameStatsTake() noexcept
         {

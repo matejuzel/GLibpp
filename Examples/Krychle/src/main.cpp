@@ -72,7 +72,8 @@
 #include "Keymap.h"
 #include "InputState.h"
 
-namespace {
+namespace
+{
 
     namespace Assets = GLibpp::Assets;
     namespace Core = GLibpp::Core;
@@ -84,7 +85,8 @@ namespace {
 
     // Stav sveta: natoceni krychle a to, jestli ji uz prevzala mys.
     // Kopiruje se pri kazdem publikovani i interpolaci, proto zadna halda.
-    struct CubeState {
+    struct CubeState
+    {
         Quaternion orientation;
 
         // false = krychle se toci sama; true = uzivatel uz do okna kliknul a
@@ -105,12 +107,16 @@ namespace {
     // Hra: typ, ktery se preda hostiteli. Co musi mit, rikaji koncepty
     // Host::GameLogic (setup, update) a Render::DrawListSource (State,
     // drawListCapacity, buildDrawList).
-    struct CubeGame {
+    struct CubeGame
+    {
 
         using State = CubeState;
 
         // snimek krychle ma 8 commandu
-        size_t drawListCapacity() const { return 16; }
+        size_t drawListCapacity() const
+        {
+            return 16;
+        }
 
         // Co se kresli. Nastavi se v setup, tedy pred startem vykreslovani, a
         // pak uz se nemeni - proto nemusi cestovat ve stavu.
@@ -134,11 +140,17 @@ namespace {
         // Bezi soubezne s buildDrawList, proto je const: meni jen stav.
         void update(CubeState& state, Host::LogicStep& step) const
         {
-            if (step.input.keyboard.wasPressed(Input::KeyMap::KEY_ESC)) step.requestQuit();
+            if (step.input.keyboard.wasPressed(Input::KeyMap::KEY_ESC))
+            {
+                step.requestQuit();
+            }
 
             const Input::Mouse& mouse = step.input.mouse;
             const bool pressedNow = mouse.wasPressed(Input::MouseButton::Left);
-            if (pressedNow) state.grabbed = true;
+            if (pressedNow)
+            {
+                state.grabbed = true;
+            }
 
             if (!state.grabbed)
             {
@@ -212,11 +224,17 @@ int main()
         // prepinace prikazove radky ho prebiji
         Host::BackendRequest backend = Host::BackendRequest::Auto;
         const std::vector<std::string> args = Platform::commandLineArgumentsUtf8();   // prvni je program
-        for (size_t i = 1; i < args.size(); ++i) {
+        for (size_t i = 1; i < args.size(); ++i)
+        {
             const std::string name = args[i];
             if (name != "--backend" && name != "--present")
+            {
                 throw std::runtime_error("neznamy prepinac: " + name + " (znam " + std::string(Host::kHostOptionsHelp) + ")");
-            if (++i == args.size()) throw std::runtime_error("prepinac " + name + " potrebuje hodnotu");
+            }
+            if (++i == args.size())
+            {
+                throw std::runtime_error("prepinac " + name + " potrebuje hodnotu");
+            }
             Host::applyHostOption(name, args[i], backend, settings.presenter);
         }
 

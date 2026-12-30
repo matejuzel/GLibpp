@@ -19,20 +19,37 @@ using GLibpp::Assets::ObjLoader;
 using GLibpp::Geometry::MeshData;
 using GLibppTests::check;
 
-namespace {
+namespace
+{
 
-    bool closeTo(float a, float b) { return std::fabs(a - b) < 1e-6f; }
+    bool closeTo(float a, float b)
+    {
+        return std::fabs(a - b) < 1e-6f;
+    }
 
     bool throws(const std::string& text)
     {
-        try { (void)ObjLoader::LoadFromString(text); }
-        catch (const std::runtime_error&) { return true; }
+        try
+        {
+            (void)ObjLoader::LoadFromString(text);
+        }
+        catch (const std::runtime_error&)
+        {
+            return true;
+        }
         return false;
     }
 
     // UV vrcholu i, jak ho MeshData nese
-    float u(const MeshData& m, size_t i) { return m.uvs[2 * i]; }
-    float v(const MeshData& m, size_t i) { return m.uvs[2 * i + 1]; }
+    float u(const MeshData& m, size_t i)
+    {
+        return m.uvs[2 * i];
+    }
+
+    float v(const MeshData& m, size_t i)
+    {
+        return m.uvs[2 * i + 1];
+    }
 
     void testPositionsOnly()
     {
@@ -80,10 +97,14 @@ namespace {
         check(m.uvs.size() == 2 * pos.size(), "obj vt: UV pro kazdy vrchol");
 
         // kazdy roh musi nest presne svou pozici a svuj vt
-        struct Want { float x, y, uu; };
+        struct Want
+        {
+            float x, y, uu;
+        };
         const Want want[6] = { {0,0,0.4f}, {1,0,0.3f}, {0,1,0.2f}, {1,0,0.1f}, {1,1,0.3f}, {0,1,0.2f} };
         bool allMatch = true;
-        for (size_t k = 0; k < 6; ++k) {
+        for (size_t k = 0; k < 6; ++k)
+        {
             const size_t i = ix[k];
             allMatch = allMatch && closeTo(pos[i].x, want[k].x) && closeTo(pos[i].y, want[k].y)
                 && closeTo(u(m, i), want[k].uu) && closeTo(v(m, i), 1.0f - want[k].uu);
@@ -113,8 +134,14 @@ namespace {
     // chybova hlaska pri parsovani (prazdna = nehodilo)
     std::string errorOf(const std::string& text)
     {
-        try { (void)ObjLoader::LoadFromString(text); }
-        catch (const std::runtime_error& e) { return e.what(); }
+        try
+        {
+            (void)ObjLoader::LoadFromString(text);
+        }
+        catch (const std::runtime_error& e)
+        {
+            return e.what();
+        }
         return std::string();
     }
 
@@ -133,12 +160,18 @@ namespace {
         // Chyba-11: BOM na zacatku souboru - drive se s nim prvni radek
         // (prvni vrchol) tise zahodil a indexy se posunuly
         bool bomOk = false;
-        try { bomOk = isTriangle(ObjLoader::LoadFromString(std::string("\xEF\xBB\xBF") + kTriangle)); }
+        try
+        {
+            bomOk = isTriangle(ObjLoader::LoadFromString(std::string("\xEF\xBB\xBF") + kTriangle));
+        }
         catch (const std::exception&) {}
         check(bomOk, "obj: UTF-8 BOM na zacatku se preskoci, prvni vrchol zustane");
 
         bool crlfOk = false;
-        try { crlfOk = isTriangle(ObjLoader::LoadFromString("v 0 0 0\r\nv 1 0 0\r\nv 0 1 0\r\nf 1 2 3\r\n")); }
+        try
+        {
+            crlfOk = isTriangle(ObjLoader::LoadFromString("v 0 0 0\r\nv 1 0 0\r\nv 0 1 0\r\nf 1 2 3\r\n"));
+        }
         catch (const std::exception&) {}
         check(crlfOk, "obj: radky ukoncene CRLF");
 
@@ -197,19 +230,29 @@ namespace {
             out << kTriangle;
         }
         bool loaded = false;
-        try { loaded = isTriangle(ObjLoader().load(utf8Path).mesh); }
+        try
+        {
+            loaded = isTriangle(ObjLoader().load(utf8Path).mesh);
+        }
         catch (const std::exception&) {}
         check(loaded, "obj: soubor s diakritikou v ceste (UTF-8) se nacte");
 
         std::string message;
-        try { (void)ObjLoader().load(GLibpp::Core::pathToUtf8(dir) + "/neexistuje.obj"); }
-        catch (const std::runtime_error& e) { message = e.what(); }
+        try
+        {
+            (void)ObjLoader().load(GLibpp::Core::pathToUtf8(dir) + "/neexistuje.obj");
+        }
+        catch (const std::runtime_error& e)
+        {
+            message = e.what();
+        }
         check(message.find("neexistuje.obj") != std::string::npos, "obj: chybejici soubor - hlaska uvede cestu");
     }
 
 }
 
-namespace GLibppTests {
+namespace GLibppTests
+{
 
     void runObjLoaderTests()
     {

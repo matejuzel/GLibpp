@@ -9,20 +9,28 @@
 #include <timeapi.h>
 #pragma comment(lib, "winmm.lib")
 
-namespace GLibpp::Platform {
+namespace GLibpp::Platform
+{
 
     // Presne uspani vlakna (Core::Sleeper) pres casovac s vysokym rozlisenim
     // (Windows 10 1803 a novejsi): prestreluje o desitky mikrosekund. Kde
     // casovac nejde vytvorit, spi obycejne (Core::ThreadSleeper). Dokud objekt
     // zije, ma cely proces zjemneny systemovy casovac na 1 ms - obycejne spani
     // tak prestreli nejvys asi o 1,5 ms.
-    class SleeperWin32 {
+    class SleeperWin32
+    {
     public:
-        SleeperWin32() noexcept { timeBeginPeriod(1); }
+        SleeperWin32() noexcept
+        {
+            timeBeginPeriod(1);
+        }
 
         ~SleeperWin32()
         {
-            if (timer) CloseHandle(timer);
+            if (timer)
+            {
+                CloseHandle(timer);
+            }
             timeEndPeriod(1);
         }
 
@@ -32,10 +40,12 @@ namespace GLibpp::Platform {
 
         void sleep(double seconds) noexcept
         {
-            if (timer) {
+            if (timer)
+            {
                 LARGE_INTEGER due;
                 due.QuadPart = -static_cast<LONGLONG>(seconds * 1.0e7);   // zaporne = relativni cas po 100 ns
-                if (SetWaitableTimer(timer, &due, 0, nullptr, nullptr, FALSE)) {
+                if (SetWaitableTimer(timer, &due, 0, nullptr, nullptr, FALSE))
+                {
                     // timeout = pojistka, kdyby casovac nevystrelil
                     WaitForSingleObject(timer, static_cast<DWORD>(seconds * 1000.0) + 5);
                     return;
@@ -44,7 +54,10 @@ namespace GLibpp::Platform {
             fallback.sleep(seconds);
         }
 
-        double slack() const noexcept { return timer ? 0.0005 : fallback.slack(); }
+        double slack() const noexcept
+        {
+            return timer ? 0.0005 : fallback.slack();
+        }
 
     private:
 

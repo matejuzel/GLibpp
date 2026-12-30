@@ -28,7 +28,8 @@
 #include <stdexcept>
 #include <string>
 
-namespace GLibpp::Host {
+namespace GLibpp::Host
+{
 
     // Co tahle binarka a stroj umi. CUDA: zarizeni musi existovat a kernely
     // teto binarky na nem musi jit spustit (cudaKernelsUsable - inicializuje
@@ -88,12 +89,18 @@ namespace GLibpp::Host {
         // kdo CUDA nechce, nepotrebuje o ni nic vedet - driver se ani nenacte
         const BackendChoice choice = chooseBackend(request,
             request == BackendRequest::CUDA || request == BackendRequest::Auto ? probeBackends() : BackendAvailability{});
-        if (!choice.ok) throw std::runtime_error(choice.reason);
+        if (!choice.ok)
+        {
+            throw std::runtime_error(choice.reason);
+        }
         // GDI ani backend D3D12 nepotrebuji D3D11 - zkouska zarizeni se vynecha
         const bool mayNeedD3D11 = settings.presenter != PresenterRequest::GDI && choice.backend != BackendKind::D3D12;
         const PresenterChoice presenter = choosePresenter(settings.presenter, choice.backend,
             mayNeedD3D11 ? probePresenters() : PresenterAvailability{});
-        if (!presenter.ok) throw std::runtime_error(presenter.reason);
+        if (!presenter.ok)
+        {
+            throw std::runtime_error(presenter.reason);
+        }
 
         Core::Log::info("vykreslovani: backend %s (%s)", backendName(choice.backend), choice.reason.c_str());
         Core::Log::info("vykreslovani: prezenter %s (%s)", presenterName(presenter.kind), presenter.reason.c_str());
@@ -109,9 +116,13 @@ namespace GLibpp::Host {
             return;
         case BackendKind::D3D12:
             if (presenter.kind == PresenterKind::D3D12)
+            {
                 run<Render::GuardedBackendD3D12<HostPlatformWin32::D3D12Context, Render::FrameOutputD3D12::Card>, Game, HostPlatformWin32D3D12>(game, settings);
+            }
             else
+            {
                 run<Render::GuardedBackendD3D12<HostPlatformWin32::D3D12Context>, Game, HostPlatformWin32>(game, settings);
+            }
             return;
         case BackendKind::CUDA:
 #if defined(GLIB_HAS_CUDA)

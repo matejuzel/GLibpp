@@ -12,7 +12,8 @@
 // pohybu mysi se odchylka plynule vraci k nule.
 //
 // Obycejna hodnota ve stavu dema (Scene); meni ji jen krok logiky.
-struct OrbitLook {
+struct OrbitLook
+{
 
     static constexpr float kRadiansPerCount = 0.0022f;   // citlivost, stejna jako v Tatrach a ve Svete
     static constexpr float kReturnDelay = 3.0f;          // s bez pohybu mysi, nez se pohled zacne vracet
@@ -25,28 +26,41 @@ struct OrbitLook {
     float pitch = 0.0f;   // rad, pricte se k vysce kamery nad obzorem (kladne = kamera vys)
     float idle = 0.0f;    // s od posledniho pohybu mysi
 
-    bool isActive() const { return yaw != 0.0f || pitch != 0.0f; }
+    bool isActive() const
+    {
+        return yaw != 0.0f || pitch != 0.0f;
+    }
 
     // Jeden krok: motionX / motionY je pohyb mysi (counts, x doprava, y dolu).
     void update(int motionX, int motionY, float dt)
     {
-        if (motionX != 0 || motionY != 0) {
+        if (motionX != 0 || motionY != 0)
+        {
             // zpet do jedne otacky - navrat pak jde vzdy kratsi cestou
             yaw = std::remainder(yaw + static_cast<float>(motionX) * kRadiansPerCount, 2.0f * static_cast<float>(GLibpp::Math::pi));
             pitch += static_cast<float>(motionY) * kRadiansPerCount;
             idle = 0.0f;
             return;
         }
-        if (!isActive()) return;
+        if (!isActive())
+        {
+            return;
+        }
 
         idle += dt;
-        if (idle <= kReturnDelay) return;
+        if (idle <= kReturnDelay)
+        {
+            return;
+        }
 
         const float speed = kReturnRate * (std::min)((idle - kReturnDelay) / kReturnRamp, 1.0f);
         const float keep = std::exp(-speed * dt);
         yaw *= keep;
         pitch *= keep;
-        if (std::fabs(yaw) < 1e-3f && std::fabs(pitch) < 1e-3f) yaw = pitch = 0.0f;
+        if (std::fabs(yaw) < 1e-3f && std::fabs(pitch) < 1e-3f)
+        {
+            yaw = pitch = 0.0f;
+        }
     }
 
     // Kam patri kamera, ktera by bez rozhlizeni stala v position a divala se
@@ -58,12 +72,18 @@ struct OrbitLook {
     // kruznici; pri svihu o desitky stupnu za jeden krok se k autu priblizi.
     Vec4 place(const Vec4& position, const Vec4& target)
     {
-        if (!isActive()) return position;
+        if (!isActive())
+        {
+            return position;
+        }
 
         const Vec4 offset = position - target;
         const float flat = std::hypot(offset.x, offset.z);
         const float distance = std::hypot(flat, offset.y);
-        if (flat == 0.0f) return position;   // pohled presne shora nema smer
+        if (flat == 0.0f)
+        {
+            return position;   // pohled presne shora nema smer
+        }
 
         const float base = std::atan2(offset.y, flat);
         const float elevation = std::clamp(base + pitch, (std::min)(kMinElevation, base), (std::max)(kMaxElevation, base));

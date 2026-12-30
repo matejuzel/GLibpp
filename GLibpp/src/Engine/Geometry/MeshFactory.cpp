@@ -5,7 +5,8 @@
 #include "Mathematics.h"
 #include "ValueNoise.h"
 
-namespace GLibpp::Geometry {
+namespace GLibpp::Geometry
+{
 
 MeshData MeshFactory::CreateQuad(float size)
 {
@@ -78,8 +79,9 @@ MeshData MeshFactory::CreateTriangle(float size)
     return msh;
 }
 
-MeshData MeshFactory::CreateCube(float side) {
-	
+MeshData MeshFactory::CreateCube(float side)
+{
+
     MeshData msh;
 
     msh.positions.clear();
@@ -111,13 +113,16 @@ MeshData MeshFactory::CreateCube(float side) {
     return msh;
 }
 
-MeshData MeshFactory::CreateSphere(float radius, uint32_t segments) 
+MeshData MeshFactory::CreateSphere(float radius, uint32_t segments)
 {
     MeshData msh;
     msh.positions.clear();
     msh.indices.clear();
 
-    if (segments < 3) return msh;
+    if (segments < 3)
+    {
+        return msh;
+    }
 
     const uint32_t rings = segments;
     const uint32_t sectors = segments;
@@ -182,12 +187,15 @@ MeshData MeshFactory::CreateSphere(float radius, uint32_t segments)
     return msh;
 }
 
-MeshData MeshFactory::CreateCylinder(float radius, float height, uint32_t segments) 
+MeshData MeshFactory::CreateCylinder(float radius, float height, uint32_t segments)
 {
     MeshData msh;
 
     // pod 3 segmenty je valec degenerovany (stejna ochrana jako CreateSphere)
-    if (segments < 3) return msh;
+    if (segments < 3)
+    {
+        return msh;
+    }
 
     const float halfH = height * 0.5f;
     const uint32_t baseIndex = static_cast<uint32_t>(msh.positions.size());
@@ -200,7 +208,8 @@ MeshData MeshFactory::CreateCylinder(float radius, float height, uint32_t segmen
     msh.positions.emplace_back(0.0f, -halfH, 0.0f, 1.0f);
 
     // --- Ring vertices ---
-    for (uint32_t i = 0; i < segments; i++) {
+    for (uint32_t i = 0; i < segments; i++)
+    {
         float angle = (float)i / segments * 2.0f * static_cast<float>(GLibpp::Math::pi);
         float x = std::cos(angle) * radius;
         float z = std::sin(angle) * radius;
@@ -213,7 +222,8 @@ MeshData MeshFactory::CreateCylinder(float radius, float height, uint32_t segmen
 
     // --- Indices --- (poradi vrcholu = lic ven, viz konvence v MeshData.h)
     // Top cap
-    for (uint32_t i = 0; i < segments; i++) {
+    for (uint32_t i = 0; i < segments; i++)
+    {
         uint32_t a = topCenter;
         uint32_t b = baseIndex + 2 + ((i * 2 + 2) % (segments * 2));
         uint32_t c = baseIndex + 2 + (i * 2);
@@ -223,7 +233,8 @@ MeshData MeshFactory::CreateCylinder(float radius, float height, uint32_t segmen
     }
 
     // Bottom cap
-    for (uint32_t i = 0; i < segments; i++) {
+    for (uint32_t i = 0; i < segments; i++)
+    {
         uint32_t a = bottomCenter;
         uint32_t b = baseIndex + 3 + (i * 2);
         uint32_t c = baseIndex + 3 + ((i * 2 + 2) % (segments * 2));
@@ -233,7 +244,8 @@ MeshData MeshFactory::CreateCylinder(float radius, float height, uint32_t segmen
     }
 
     // Side walls
-    for (uint32_t i = 0; i < segments; i++) {
+    for (uint32_t i = 0; i < segments; i++)
+    {
         uint32_t topA = baseIndex + 2 + (i * 2);
         uint32_t botA = baseIndex + 3 + (i * 2);
         uint32_t topB = baseIndex + 2 + ((i * 2 + 2) % (segments * 2));
@@ -270,7 +282,8 @@ MeshData MeshFactory::CreateIcosan(float radius)
     };
 
     // normalizace na radius
-    for (auto& v : msh.positions) {
+    for (auto& v : msh.positions)
+    {
         float len = sqrtf(v.x * v.x + v.y * v.y + v.z * v.z);
         v.x = (v.x / len) * radius;
         v.y = (v.y / len) * radius;
@@ -288,17 +301,18 @@ MeshData MeshFactory::CreateIcosan(float radius)
     return msh;
 }
 
-MeshData MeshFactory::CreateIcosphere(float radius, uint32_t subdivisions) 
+MeshData MeshFactory::CreateIcosphere(float radius, uint32_t subdivisions)
 {
     MeshData msh = MeshFactory::CreateIcosan(radius);
 
-    for (uint32_t i = 0; i < subdivisions; i++) 
+    for (uint32_t i = 0; i < subdivisions; i++)
     {
         MeshModifier::Subdivide(msh);
     }
-    
+
     // 3) normalizovat vertexy na radius
-    for (auto& v : msh.positions) {
+    for (auto& v : msh.positions)
+    {
         float invLen = 1.0f / sqrtf(v.x * v.x + v.y * v.y + v.z * v.z);
         v.x = (v.x * invLen) * radius;
         v.y = (v.y * invLen) * radius;
@@ -308,14 +322,16 @@ MeshData MeshFactory::CreateIcosphere(float radius, uint32_t subdivisions)
     return msh;
 }
 
-namespace {
+namespace
+{
 
     // frakralni sum: oktavy s dvojnasobnou frekvenci a polovicni amplitudou;
     // normalizace souctem amplitud drzi vysledek v [0, 1)
     inline float fractalNoise(float x, float y, uint32_t seed, int octaves) noexcept
     {
         float sum = 0.0f, amp = 1.0f, norm = 0.0f, freq = 1.0f;
-        for (int o = 0; o < octaves; ++o) {
+        for (int o = 0; o < octaves; ++o)
+        {
             sum += GLibpp::Math::valueNoise(x * freq, y * freq, seed + uint32_t(o) * 101u) * amp;
             norm += amp;
             amp *= 0.5f;
@@ -333,7 +349,10 @@ MeshData MeshFactory::CreateGridHeightmap(uint32_t size, float spacing, float am
 
     // mrizka potrebuje aspon 2x2 vrcholy. Pri size == 0 by "size - 1" v triangulaci
     // podteklo (unsigned) na 4 miliardy iteraci a snedlo pamet; size == 1 nema quad.
-    if (size < 2) return msh;
+    if (size < 2)
+    {
+        return msh;
+    }
 
     msh.positions.reserve(size_t(size) * size); // size_t: uint32 by pretekl nad 65535
     msh.uvs.reserve(size_t(size) * size * 2);
@@ -347,8 +366,10 @@ MeshData MeshFactory::CreateGridHeightmap(uint32_t size, float spacing, float am
     const float invUvRepeat = (uvRepeat > 0.0f) ? (1.0f / uvRepeat) : 1.0f;
 
     // --- Generovani vrcholu ---
-    for (uint32_t y = 0; y < size; ++y) {
-        for (uint32_t x = 0; x < size; ++x) {
+    for (uint32_t y = 0; y < size; ++y)
+    {
+        for (uint32_t x = 0; x < size; ++x)
+        {
 
             const float wx = float(x) * spacing;
             const float wy = float(y) * spacing;
@@ -358,7 +379,10 @@ MeshData MeshFactory::CreateGridHeightmap(uint32_t size, float spacing, float am
             h = (h * 2.0f - 1.0f) * amplitude;
 
             // tvarovani klientem (napr. rovny pruh vozovky dema)
-            if (heightScale) h *= heightScale(wx, wy);
+            if (heightScale)
+            {
+                h *= heightScale(wx, wy);
+            }
 
             msh.positions.emplace_back(wx, wy, h, 1.f);
 
@@ -370,8 +394,10 @@ MeshData MeshFactory::CreateGridHeightmap(uint32_t size, float spacing, float am
     }
 
     // --- Triangulace mrizky ---
-    for (uint32_t y = 0; y < size - 1; ++y) {
-        for (uint32_t x = 0; x < size - 1; ++x) {
+    for (uint32_t y = 0; y < size - 1; ++y)
+    {
+        for (uint32_t x = 0; x < size - 1; ++x)
+        {
             uint32_t i0 = y * size + x;
             uint32_t i1 = i0 + 1;
             uint32_t i2 = i0 + size;

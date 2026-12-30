@@ -5,7 +5,8 @@
 #include "Quaternion.h"
 #include "Mathematics.h"
 
-namespace GLibpp::Physics {
+namespace GLibpp::Physics
+{
 
     // Kinematicky model jizdy ("bicycle model"): auto jede bez smyku po
     // kruznici kolem stredu otaceni (ICR), ktery lezi na prodlouzene zadni
@@ -18,7 +19,8 @@ namespace GLibpp::Physics {
     // jmena stran pletla, chovani bylo stejne). Jednotky: metry,
     // sekundy, radiany. Obycejna hodnota bez vlakna a bez alokace - drzi ji
     // stav hry a kopiruje se s nim.
-    class BicycleModel {
+    class BicycleModel
+    {
 
     public:
         BicycleParams params;
@@ -27,7 +29,7 @@ namespace GLibpp::Physics {
         Quaternion heading;   // otoceni auta (jednotkovy)
 
     private:
-        
+
 
         float speed = 0.0f;
         float steerAngle = 0.0f;
@@ -106,7 +108,8 @@ namespace GLibpp::Physics {
             Vec4 left = heading * Vec4(1, 0, 0, 0);   // lokalni +X = vlevo
 
             // rovná jízda
-            if (fabs(steerAngle) < 0.0001f) {
+            if (fabs(steerAngle) < 0.0001f)
+            {
                 position = position + (forward * (speed * dt));
                 return;
             }
@@ -146,9 +149,13 @@ namespace GLibpp::Physics {
         void brake(float decrement)
         {
             if (fabs(speed) <= decrement)
+            {
                 speed = 0.0f;
+            }
             else
+            {
                 speed -= copysign(decrement, speed);
+            }
         }
 
         // Pricte dAngle k rejdu a omezi ho na +-params.maxSteerAngle.
@@ -157,10 +164,14 @@ namespace GLibpp::Physics {
             steerAngle += dAngle;
 
             if (steerAngle > params.maxSteerAngle)
+            {
                 steerAngle = params.maxSteerAngle;
+            }
 
             if (steerAngle < -params.maxSteerAngle)
+            {
                 steerAngle = -params.maxSteerAngle;
+            }
         }
 
         // Vraci rejd k nule rychlosti 4 * maxSteerAngle za sekundu, bez
@@ -170,17 +181,36 @@ namespace GLibpp::Physics {
             float delta = 4.0f * params.maxSteerAngle * dt;
 
             if (fabs(steerAngle) <= delta)
+            {
                 steerAngle = 0.0f;
+            }
             else
+            {
                 steerAngle -= copysign(delta, steerAngle);
+            }
         }
 
-        float getSpeed() const { return speed; }      // m/s, zaporna = couvani
-        float getSteerAngle() const { return steerAngle; } // rad, +-maxSteerAngle (cte ho test_car)
+        // m/s, zaporna = couvani
+        float getSpeed() const
+        {
+            return speed;
+        }
 
-        Quaternion getHeading() const { return heading; }
+        // rad, +-maxSteerAngle (cte ho test_car)
+        float getSteerAngle() const
+        {
+            return steerAngle;
+        }
 
-        Vec4 getPosition() const { return position; }
+        Quaternion getHeading() const
+        {
+            return heading;
+        }
+
+        Vec4 getPosition() const
+        {
+            return position;
+        }
 
         // Matice auta (lokalni -> svet): posun do polohy krat otoceni.
         Mtx4 getTransformation() const

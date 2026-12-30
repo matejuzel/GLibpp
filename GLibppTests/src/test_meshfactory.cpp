@@ -16,7 +16,8 @@
 using GLibpp::Geometry::MeshData;
 using GLibpp::Geometry::MeshFactory;
 
-namespace {
+namespace
+{
 
     // Rasterizer smi predpokladat, ze indexy miri do vertex bufferu a jdou po trojicich
     void checkMeshIntegrity(const MeshData& msh, const std::string& label)
@@ -29,7 +30,12 @@ namespace {
 
         size_t outOfRange = 0;
         for (uint32_t i : indices)
-            if (i >= vertexCount) ++outOfRange;
+        {
+            if (i >= vertexCount)
+            {
+                ++outOfRange;
+            }
+        }
 
         GLibppTests::check(outOfRange == 0,
             label + ": vsechny indexy miri do vertex bufferu (mimo: " + std::to_string(outOfRange) + ")");
@@ -38,7 +44,8 @@ namespace {
     // ---- orientace trojuhelniku ----
     // Konvence (MeshData.h): lic je tam, kam miri normala (B - A) x (C - A).
 
-    struct Facing {
+    struct Facing
+    {
         size_t front = 0;       // normala miri pozadovanym smerem
         size_t back = 0;        // normala miri opacne
         size_t degenerate = 0;  // nulova plocha (napr. poly koule) - smer nema
@@ -67,14 +74,25 @@ namespace {
             // aby kriterium nezaviselo na velikosti telesa)
             const float lenAB = std::sqrt(abx * abx + aby * aby + abz * abz);
             const float lenAC = std::sqrt(acx * acx + acy * acy + acz * acz);
-            if (std::sqrt(nx * nx + ny * ny + nz * nz) <= 1e-5f * lenAB * lenAC) { ++f.degenerate; continue; }
+            if (std::sqrt(nx * nx + ny * ny + nz * nz) <= 1e-5f * lenAB * lenAC)
+            {
+                ++f.degenerate;
+                continue;
+            }
 
             // od stredu telesa k tezisti trojuhelniku
             const float ox = (a.x + b.x + c.x) / 3.0f - cx;
             const float oy = (a.y + b.y + c.y) / 3.0f - cy;
             const float oz = (a.z + b.z + c.z) / 3.0f - cz;
 
-            if (nx * ox + ny * oy + nz * oz > 0.0f) ++f.front; else ++f.back;
+            if (nx * ox + ny * oy + nz * oz > 0.0f)
+            {
+                ++f.front;
+            }
+            else
+            {
+                ++f.back;
+            }
         }
         return f;
     }
@@ -93,9 +111,18 @@ namespace {
             const auto& c = v[idx[i + 2]];
             const float nz = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
 
-            if (std::fabs(nz) < 1e-7f) ++f.degenerate;
-            else if (nz > 0.0f) ++f.front;
-            else ++f.back;
+            if (std::fabs(nz) < 1e-7f)
+            {
+                ++f.degenerate;
+            }
+            else if (nz > 0.0f)
+            {
+                ++f.front;
+            }
+            else
+            {
+                ++f.back;
+            }
         }
         return f;
     }
@@ -165,7 +192,8 @@ namespace {
 
 }
 
-namespace GLibppTests {
+namespace GLibppTests
+{
 
     void runMeshFactoryTests()
     {

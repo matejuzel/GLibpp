@@ -7,7 +7,8 @@
 #include <cstddef>
 #include <cstdint>
 
-namespace GLibpp::Input {
+namespace GLibpp::Input
+{
 
     // Stav mysi pro logiku s pevnym krokem: poloha kurzoru v okne a tlacitka.
     //
@@ -40,48 +41,56 @@ namespace GLibpp::Input {
     // Vlakna: prave DVE, stejne jako u klavesnice - vlakno okna ZAPISUJE,
     // vlakno logiky CTE (update a dotazy). Mezi nimi jdou jen atomicke
     // hodnoty, bez zamku. Kvuli nim nejde objekt kopirovat.
-    class Mouse {
+    class Mouse
+    {
     public:
 
         // --- ZAPIS (vlakno okna) ---
 
         // Okno hlasi polohu kurzoru v klientske plose.
-        void setPosition(int x, int y) {
+        void setPosition(int x, int y)
+        {
             m_rawPosition.store(pack(x, y), std::memory_order_release);
             m_rawPositionKnown.store(true, std::memory_order_release);
         }
 
         // Okno hlasi stisk nebo pusteni tlacitka.
-        void setButtonState(MouseButton button, bool isDown) {
+        void setButtonState(MouseButton button, bool isDown)
+        {
             m_buttons.set(static_cast<size_t>(button), isDown);
         }
 
         // Okno hlasi relativni pohyb mysi (jen se zamcenym kurzorem).
-        void addMotion(int dx, int dy) {
+        void addMotion(int dx, int dy)
+        {
             m_rawMotionX.fetch_add(dx, std::memory_order_relaxed);
             m_rawMotionY.fetch_add(dy, std::memory_order_relaxed);
         }
 
         // Okno hlasi otoceni kolecka v jednotkach Windows (WHEEL_DELTA = 120).
-        void addWheel(int delta) {
+        void addWheel(int delta)
+        {
             m_rawWheel.fetch_add(delta, std::memory_order_relaxed);
         }
 
         // Okno hlasi zamceni (true) nebo uvolneni (false) kurzoru.
-        void setLocked(bool locked) {
+        void setLocked(bool locked)
+        {
             m_rawLocked.store(locked, std::memory_order_release);
         }
 
         // Ztrata fokusu nebo zachyceni mysi: vsechna tlacitka se pusti, jejich
         // uvolneni uz okno nedostane. Poloha zustava.
-        void releaseAll() {
+        void releaseAll()
+        {
             m_buttons.releaseAll();
         }
 
         // --- CTENI (vlakno logiky) ---
 
         // Zmrazi polohu a tlacitka pro tento krok; JEDNOU na zacatku kazdeho kroku.
-        void update() {
+        void update()
+        {
             m_buttons.update();
 
             // vymena za nulu: co okno pricte po ni, patri do dalsiho kroku
@@ -90,11 +99,15 @@ namespace GLibpp::Input {
             m_wheel = static_cast<float>(m_rawWheel.exchange(0, std::memory_order_relaxed)) / kWheelDelta;
             m_locked = m_rawLocked.load(std::memory_order_acquire);
 
-            if (!m_rawPositionKnown.load(std::memory_order_acquire)) return;
+            if (!m_rawPositionKnown.load(std::memory_order_acquire))
+            {
+                return;
+            }
 
             int x = 0, y = 0;
             unpack(m_rawPosition.load(std::memory_order_acquire), x, y);
-            if (!m_positionKnown) {
+            if (!m_positionKnown)
+            {
                 // prvni ohlasena poloha: neni odkud merit posun
                 m_positionKnown = true;
                 m_x = x;
@@ -107,44 +120,77 @@ namespace GLibpp::Input {
         }
 
         // poloha kurzoru v tomto kroku
-        int x() const { return m_x; }
-        int y() const { return m_y; }
+        int x() const
+        {
+            return m_x;
+        }
+
+        int y() const
+        {
+            return m_y;
+        }
 
         // posun kurzoru proti predchozimu kroku
-        int deltaX() const { return m_x - m_previousX; }
-        int deltaY() const { return m_y - m_previousY; }
+        int deltaX() const
+        {
+            return m_x - m_previousX;
+        }
+
+        int deltaY() const
+        {
+            return m_y - m_previousY;
+        }
 
         // pohyb mysi od predchoziho kroku (jen se zamcenym kurzorem, jinak 0)
-        int motionX() const { return m_motionX; }
-        int motionY() const { return m_motionY; }
+        int motionX() const
+        {
+            return m_motionX;
+        }
+
+        int motionY() const
+        {
+            return m_motionY;
+        }
 
         // otoceni kolecka od predchoziho kroku v zarazkach (dopredu kladne)
-        float wheel() const { return m_wheel; }
+        float wheel() const
+        {
+            return m_wheel;
+        }
 
         // je kurzor v tomto kroku zamceny pro rozhlizeni?
-        bool isLocked() const { return m_locked; }
+        bool isLocked() const
+        {
+            return m_locked;
+        }
 
         // Je tlacitko v tomto kroku drzene?
-        bool isDown(MouseButton button) const {
+        bool isDown(MouseButton button) const
+        {
             return m_buttons.isDown(static_cast<size_t>(button));
         }
 
         // Bylo tlacitko stisknuto presne v tomto kroku?
-        bool wasPressed(MouseButton button) const {
+        bool wasPressed(MouseButton button) const
+        {
             return m_buttons.wasPressed(static_cast<size_t>(button));
         }
 
         // Bylo tlacitko uvolneno presne v tomto kroku?
-        bool wasReleased(MouseButton button) const {
+        bool wasReleased(MouseButton button) const
+        {
             return m_buttons.wasReleased(static_cast<size_t>(button));
         }
 
     private:
         // x v hornich 32 bitech, y v dolnich; oboji se znamenkem
-        static uint64_t pack(int x, int y) {
+        static uint64_t pack(int x, int y)
+        {
             return (static_cast<uint64_t>(static_cast<uint32_t>(x)) << 32) | static_cast<uint32_t>(y);
         }
-        static void unpack(uint64_t packed, int& x, int& y) {
+
+        static void unpack(uint64_t packed, int& x, int& y)
+        {
             x = static_cast<int32_t>(static_cast<uint32_t>(packed >> 32));
             y = static_cast<int32_t>(static_cast<uint32_t>(packed));
         }

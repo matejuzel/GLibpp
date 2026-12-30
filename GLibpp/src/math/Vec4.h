@@ -13,7 +13,8 @@
 // Globalni typ (ne v GLibpp::Math) zamerne. Obycejna hodnota, nic nehazi
 // ani nekontroluje (NaN projde dal), nealokuje; smi se pouzivat
 // z libovolneho vlakna.
-class Vec4 {
+class Vec4
+{
 public:
     float x, y, z, w;
 
@@ -21,7 +22,8 @@ public:
     Vec4() : x(0), y(0), z(0), w(1) {}
     // bez w = bod; smer se zapise s w = 0, napr. Vec4(0, 1, 0, 0)
     Vec4(float x, float y, float z = 0.0f, float w = 1.0f)
-        : x(x), y(y), z(z), w(w) {
+        : x(x), y(y), z(z), w(w)
+    {
     }
 
     Vec4(int x, int y, int z = 0, int w = 1)
@@ -52,7 +54,8 @@ public:
 
     // Perspektivni deleni: x, y, z vydeli w a w nastavi na 1 (clip space ->
     // NDC). w = 0 da nekonecna nebo NaN - nekontroluje se.
-    Vec4& divideW() {
+    Vec4& divideW()
+    {
         x /= w;
         y /= w;
         z /= w;
@@ -61,7 +64,7 @@ public:
     }
 
 
-    friend inline Vec4 cross(const Vec4& a, const Vec4& b) 
+    friend inline Vec4 cross(const Vec4& a, const Vec4& b)
     {
         return Vec4::cross(a, b);
     }

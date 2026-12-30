@@ -34,12 +34,20 @@ using GLibppTests::nearlyEqual;
 using GLibpp::Physics::BicycleModel;
 using GLibpp::Geometry::Camera;
 
-namespace {
+namespace
+{
 
     constexpr float kPi = static_cast<float>(GLibpp::Math::pi);
 
-    Vec4 originOf(const Mtx4& m) { return Vec4(m.data[3], m.data[7], m.data[11], 1.0f); }
-    Vec4 axisXOf(const Mtx4& m) { return Vec4(m.data[0], m.data[4], m.data[8], 0.0f); }
+    Vec4 originOf(const Mtx4& m)
+    {
+        return Vec4(m.data[3], m.data[7], m.data[11], 1.0f);
+    }
+
+    Vec4 axisXOf(const Mtx4& m)
+    {
+        return Vec4(m.data[0], m.data[4], m.data[8], 0.0f);
+    }
 
     // vzdalenost bodu v rovine XZ (vse v testu lezi v jedne vodorovne rovine)
     float distXZ(const Vec4& a, const Vec4& b)
@@ -57,13 +65,25 @@ namespace {
 
     bool finiteMtx(const Mtx4& m)
     {
-        for (int i = 0; i < 16; ++i) if (!std::isfinite(m.data[i])) return false;
+        for (int i = 0; i < 16; ++i)
+        {
+            if (!std::isfinite(m.data[i]))
+            {
+                return false;
+            }
+        }
         return true;
     }
 
     bool sameMtx(const Mtx4& a, const Mtx4& b, float eps = 1e-5f)
     {
-        for (int i = 0; i < 16; ++i) if (std::fabs(a.data[i] - b.data[i]) > eps) return false;
+        for (int i = 0; i < 16; ++i)
+        {
+            if (std::fabs(a.data[i] - b.data[i]) > eps)
+            {
+                return false;
+            }
+        }
         return true;
     }
 
@@ -84,7 +104,10 @@ namespace {
             "BicycleModel::accelerate: i maly zaporny prirustek z klidu rozjede couvani");
 
         BicycleModel run = BicycleModel::Basic();
-        for (int i = 0; i < 1000; ++i) run.accelerate(3.0f / 1000.0f);
+        for (int i = 0; i < 1000; ++i)
+        {
+            run.accelerate(3.0f / 1000.0f);
+        }
         check(nearlyEqual(run.getSpeed(), 3.0f, 1e-3f),
             "BicycleModel::accelerate: 1000 kroku po 0,003 da 3 m/s");
 
@@ -121,7 +144,11 @@ namespace {
         check(nearlyEqual(r.getSteerAngle(), 0.3f - 4.0f * maxSteer * dt, 1e-6f),
             "BicycleModel::steerReset: vraci rejd rychlosti 4 * maxSteerAngle za sekundu");
         bool neverNegative = true;
-        for (int i = 0; i < 100; ++i) { r.steerReset(dt); neverNegative = neverNegative && r.getSteerAngle() >= 0.0f; }
+        for (int i = 0; i < 100; ++i)
+        {
+            r.steerReset(dt);
+            neverNegative = neverNegative && r.getSteerAngle() >= 0.0f;
+        }
         check(neverNegative && r.getSteerAngle() == 0.0f, "BicycleModel::steerReset: skonci presne na nule bez prestreleni");
     }
 
@@ -177,7 +204,10 @@ namespace {
         BicycleModel b = a;
         b.steer(0.2f);
         b.accelerate(2.0f);
-        for (int i = 0; i < 10; ++i) b.update(0.05f);
+        for (int i = 0; i < 10; ++i)
+        {
+            b.update(0.05f);
+        }
 
         const BicycleModel m0 = Slerp(a, b, 0.0f);
         const BicycleModel m1 = Slerp(a, b, 1.0f);
@@ -206,13 +236,28 @@ namespace {
     std::string axleProblem(const Car& car)
     {
         const auto icr = car.getIcrTransformation();
-        if (!icr) return "paprsek ICR chybi";
+        if (!icr)
+        {
+            return "paprsek ICR chybi";
+        }
         const Vec4 c = originOf(*icr);
         std::string p;
-        if (!axleThrough(car.getFrontLeft(), c)) p += " predni leve";
-        if (!axleThrough(car.getFrontRight(), c)) p += " predni prave";
-        if (!axleThrough(car.getBackLeft(), c)) p += " zadni leve";
-        if (!axleThrough(car.getBackRight(), c)) p += " zadni prave";
+        if (!axleThrough(car.getFrontLeft(), c))
+        {
+            p += " predni leve";
+        }
+        if (!axleThrough(car.getFrontRight(), c))
+        {
+            p += " predni prave";
+        }
+        if (!axleThrough(car.getBackLeft(), c))
+        {
+            p += " zadni leve";
+        }
+        if (!axleThrough(car.getBackRight(), c))
+        {
+            p += " zadni prave";
+        }
         return p.empty() ? p : "osa mimo ICR:" + p;
     }
 
@@ -227,7 +272,10 @@ namespace {
         turning.speedUp(4.0f);
         const auto icr = turning.getIcrTransformation();
         check(icr.has_value() && finiteMtx(*icr), "Car::getIcrTransformation: v zatacce konecna matice");
-        if (!icr) return;
+        if (!icr)
+        {
+            return;
+        }
 
         // pocatek paprsku je stred otaceni: auto po kroku zustane stejne daleko
         const Vec4 c = originOf(*icr);
@@ -250,7 +298,10 @@ namespace {
         a.speedUp(3.0f);
         Car b = a;
         b.steerFrontWheels(0.2f);
-        for (int i = 0; i < 6; ++i) b.run(1.0f / 60.0f);
+        for (int i = 0; i < 6; ++i)
+        {
+            b.run(1.0f / 60.0f);
+        }
 
         const Car mid = Slerp(a, b, 0.5f);
         const std::string p = axleProblem(mid);
@@ -299,7 +350,11 @@ namespace {
             t.steerFrontWheels(steer);
             t.speedUp(2.0f);
             const auto icr = t.getIcrTransformation();
-            if (!icr) { check(false, "Car::run v zatacce: predpoklad testu - paprsek ICR"); return; }
+            if (!icr)
+            {
+                check(false, "Car::run v zatacce: predpoklad testu - paprsek ICR");
+                return;
+            }
             const Vec4 c = originOf(*icr);
             const float omega = 2.0f / std::fabs(t.model.getIcr()); // rad/s kolem ICR
             const float dFL = distXZ(originOf(t.getFrontLeft()), c);
@@ -332,7 +387,10 @@ namespace {
         Car turning;
         turning.steerFrontWheels(0.3f);
         turning.speedUp(5.0f);
-        for (int i = 0; i < 30; ++i) turning.run(1.0f / 60.0f);
+        for (int i = 0; i < 30; ++i)
+        {
+            turning.run(1.0f / 60.0f);
+        }
         check(screenX(turning.model.getPosition()) < -0.1f, "Car: kladny rejd zataci na obrazovce doleva (Chyba-24)");
 
         // doleva je vnitrnim kolem leve: natoci se vic a je blize ICR
@@ -377,7 +435,10 @@ namespace {
 
     // Bod ve svete -> prostor kamery. Kamera se diva po -Z, nahoru je +Y
     // (konvence LookAt), takze bod ve smeru pohledu ve vzdalenosti k je (0, 0, -k).
-    Vec4 toView(const Camera& cam, const Vec4& world) { return cam.calculateViewMatrix() * world; }
+    Vec4 toView(const Camera& cam, const Vec4& world)
+    {
+        return cam.calculateViewMatrix() * world;
+    }
 
     bool nearVec(const Vec4& v, float x, float y, float z, float eps = 1e-4f)
     {
@@ -405,7 +466,8 @@ namespace {
     }
 }
 
-namespace GLibppTests {
+namespace GLibppTests
+{
 
     void runCarTests()
     {

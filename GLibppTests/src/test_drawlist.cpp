@@ -44,12 +44,18 @@ using Assets::FragmentShaderId;
 using Render::MeshDrawItem;
 using Render::Viewport;
 
-namespace {
+namespace
+{
 
     bool sameMtx(const Mtx4& a, const Mtx4& b)
     {
         for (int i = 0; i < 16; ++i)
-            if (std::fabs(a.data[i] - b.data[i]) > 1e-5f) return false;
+        {
+            if (std::fabs(a.data[i] - b.data[i]) > 1e-5f)
+            {
+                return false;
+            }
+        }
         return true;
     }
 
@@ -72,19 +78,30 @@ namespace {
         Core::LogRecord r;
         int count = 0;
         while (Core::Log::buffer().pop(r))
-            if (r.level == Core::LogLevel::Error && std::strstr(r.text, text)) ++count;
+        {
+            if (r.level == Core::LogLevel::Error && std::strstr(r.text, text))
+            {
+                ++count;
+            }
+        }
         return count;
     }
 
     // ---- falesny backend ----
 
     // obraz v backendu: z targetu se cte jen rozmer a druh (barva / hloubka)
-    struct FakeTarget {
-        struct { uint32_t width = 0; uint32_t height = 0;
-                 Render::TextureFormat format = Render::TextureFormat::RGBA8; } descriptor;
+    struct FakeTarget
+    {
+        struct
+        {
+            uint32_t width = 0;
+            uint32_t height = 0;
+                 Render::TextureFormat format = Render::TextureFormat::RGBA8;
+        } descriptor;
     };
 
-    struct RecordingBackend {
+    struct RecordingBackend
+    {
         void shadowMapBegin(Render::TargetHandle) {}
         void shadowMapEnd(Render::TargetHandle) {}
 
@@ -97,12 +114,19 @@ namespace {
         std::vector<TextureHandle> resident;
         bool textureResident(TextureHandle t) const
         {
-            for (const TextureHandle& r : resident) if (r == t) return true;
+            for (const TextureHandle& r : resident)
+            {
+                if (r == t)
+                {
+                    return true;
+                }
+            }
             return false;
         }
 
         // stav pruchodu, jak ho backend videl v okamziku volani
-        struct State {
+        struct State
+        {
             FragmentShaderId shader = FragmentShaderId::Lambert;
             TextureHandle texture = Assets::TEXTURE_HANDLE_INVALID;
             TargetHandle framebuffer = TARGET_INVALID;
@@ -119,7 +143,8 @@ namespace {
             bool alphaTest = false;
         };
 
-        struct Call {
+        struct Call
+        {
             enum class Type { Mesh, Axis, Clear, Resize, CopyColor, CopyDepthGray };
             Type type = Type::Mesh;
             MeshHandle mesh = Assets::MESH_HANDLE_INVALID;
@@ -142,7 +167,13 @@ namespace {
         // ---- obrazy v backendu (jen pro zachyceni) ----
 
         std::vector<FakeTarget> targets;            // index = index handlu
-        struct TextureImage { TextureHandle texture; TargetHandle target; };
+
+        struct TextureImage
+        {
+            TextureHandle texture;
+            TargetHandle target;
+        };
+
         std::vector<TextureImage> textureImages;    // ktera textura ma ktery obraz
         bool resizeFails = false;                   // zmena rozmeru se nepovede
 
@@ -154,14 +185,20 @@ namespace {
 
         bool known(TargetHandle h)
         {
-            if (h.index < targets.size()) return true;
+            if (h.index < targets.size())
+            {
+                return true;
+            }
             unknownTargetUsed = true;
             return false;
         }
 
         void addTarget(TargetHandle h, uint32_t width, uint32_t height)
         {
-            if (targets.size() <= h.index) targets.resize(h.index + 1);
+            if (targets.size() <= h.index)
+            {
+                targets.resize(h.index + 1);
+            }
             targets[h.index].descriptor.width = width;
             targets[h.index].descriptor.height = height;
         }
@@ -169,7 +206,12 @@ namespace {
         TargetHandle textureTargetGet(TextureHandle h) const
         {
             for (const TextureImage& t : textureImages)
-                if (t.texture == h) return t.target;
+            {
+                if (t.texture == h)
+                {
+                    return t.target;
+                }
+            }
             return TARGET_INVALID;
         }
 
@@ -187,10 +229,16 @@ namespace {
         TargetHandle captureTargetResize(TargetHandle h, uint32_t width, uint32_t height)
         {
             Call c;
-            c.type = Call::Type::Resize; c.destination = h; c.width = width; c.height = height;
+            c.type = Call::Type::Resize;
+            c.destination = h;
+            c.width = width;
+            c.height = height;
             calls.push_back(c);
 
-            if (resizeFails || !known(h)) return TARGET_INVALID;
+            if (resizeFails || !known(h))
+            {
+                return TARGET_INVALID;
+            }
             addTarget(h, width, height);
             return h;
         }
@@ -198,15 +246,24 @@ namespace {
         void copy(Call::Type type, TargetHandle source, TargetHandle destination)
         {
             Call c;
-            c.type = type; c.source = source; c.destination = destination;
+            c.type = type;
+            c.source = source;
+            c.destination = destination;
             const auto& from = targetGet(source).descriptor;
             const auto& to = targetGet(destination).descriptor;
             c.sizesMatched = from.width == to.width && from.height == to.height;
             calls.push_back(c);
         }
 
-        void targetCopyColor(TargetHandle source, TargetHandle destination) { copy(Call::Type::CopyColor, source, destination); }
-        void targetCopyDepthGray(TargetHandle source, TargetHandle destination) { copy(Call::Type::CopyDepthGray, source, destination); }
+        void targetCopyColor(TargetHandle source, TargetHandle destination)
+        {
+            copy(Call::Type::CopyColor, source, destination);
+        }
+
+        void targetCopyDepthGray(TargetHandle source, TargetHandle destination)
+        {
+            copy(Call::Type::CopyDepthGray, source, destination);
+        }
 
         static State snapshot(const Render::DrawingState& drawingState)
         {
@@ -218,11 +275,17 @@ namespace {
             s.viewport = drawingState.getViewport();
             s.viewProjection = drawingState.getViewProjection();
             s.clearColor = drawingState.clearColor;
-            s.light[0] = drawingState.lightX; s.light[1] = drawingState.lightY; s.light[2] = drawingState.lightZ;
+            s.light[0] = drawingState.lightX;
+            s.light[1] = drawingState.lightY;
+            s.light[2] = drawingState.lightZ;
             s.textureTint = drawingState.textureTint;
             s.ambient = drawingState.lightAmbient.g;
             s.bend = drawingState.vertexBlock(Assets::kVertexProgram<VertexEarthCurvature>).data[0];
-            s.fog[0] = drawingState.fogColor.r; s.fog[1] = drawingState.fogDensity; s.fog[2] = drawingState.fogBase; s.fog[3] = drawingState.fogFalloff; s.fog[4] = drawingState.fogGroundBend;
+            s.fog[0] = drawingState.fogColor.r;
+            s.fog[1] = drawingState.fogDensity;
+            s.fog[2] = drawingState.fogBase;
+            s.fog[3] = drawingState.fogFalloff;
+            s.fog[4] = drawingState.fogGroundBend;
             s.vertexShader = drawingState.vertexShader;
             s.alphaTest = drawingState.alphaTest;
             return s;
@@ -231,7 +294,9 @@ namespace {
         void drawMesh(const Render::DrawingState& drawingState, MeshHandle h, const Mtx4& transform, const Color& color, bool wired)
         {
             Call c;
-            c.type = Call::Type::Mesh; c.mesh = h; c.wired = wired;
+            c.type = Call::Type::Mesh;
+            c.mesh = h;
+            c.wired = wired;
             c.items.push_back(MeshDrawItem{ transform, color });
             c.state = snapshot(drawingState);
             calls.push_back(c);
@@ -240,7 +305,9 @@ namespace {
         void drawMeshBatch(const Render::DrawingState& drawingState, MeshHandle h, const MeshDrawItem* items, uint32_t count, bool wired)
         {
             Call c;
-            c.type = Call::Type::Mesh; c.mesh = h; c.wired = wired;
+            c.type = Call::Type::Mesh;
+            c.mesh = h;
+            c.wired = wired;
             c.items.assign(items, items + count);
             c.state = snapshot(drawingState);
             calls.push_back(c);
@@ -249,7 +316,8 @@ namespace {
         void drawAxis(const Render::DrawingState& drawingState, const Mtx4& world)
         {
             Call c;
-            c.type = Call::Type::Axis; c.axisWorld = world;
+            c.type = Call::Type::Axis;
+            c.axisWorld = world;
             c.state = snapshot(drawingState);
             calls.push_back(c);
         }
@@ -305,7 +373,8 @@ namespace {
     // ladici odstin textury texStatic (ostatni zadny nemaji)
     constexpr uint32_t kStaticTint = 0xFF3366CCu;
 
-    struct World {
+    struct World
+    {
         Assets::ResourceManager res;
 
         MeshHandle meshA, meshB;
@@ -348,16 +417,22 @@ namespace {
             (void)res.meshGetDynamic(meshValid);
 
             for (int i = 0; i < 3; ++i)
+            {
                 a[i] = MeshInstance{ meshA, localOf(i), Color(static_cast<uint8_t>(10 + i), 20, 30) };
+            }
             for (int i = 0; i < 2; ++i)
+            {
                 b[i] = MeshInstance{ meshB, localOf(3 + i), Color(40, static_cast<uint8_t>(50 + i), 60) };
+            }
             const Assets::MaterialHandle wire = res.materialRegister({ .wireframe = true });
             aWire = MeshInstance{ meshA, localOf(5), Color(200, 0, 0), wire };
             bWire = MeshInstance{ meshB, localOf(6), Color(0, 200, 0), wire };
 
-            auto texture = [&](bool dynamic) {
+            auto texture = [&](bool dynamic)
+            {
                 Assets::TextureData t;
-                t.width = 2; t.height = 2;
+                t.width = 2;
+                t.height = 2;
                 t.pixels.assign(4, 0xFF000000u);
                 t.dynamic = dynamic;
                 return res.textureRegister(std::move(t));
@@ -376,7 +451,8 @@ namespace {
             const Assets::MaterialHandle texturedCopy = res.materialRegister({ .shader = FragmentShaderId::TexturedLit,
                 .texture = texStatic, .alphaTest = true });
             const Assets::MaterialHandle wireUv = res.materialRegister({ FragmentShaderId::UvDebug, texSame, true });
-            for (int i = 0; i < 2; ++i) {
+            for (int i = 0; i < 2; ++i)
+            {
                 aSolid[i] = MeshInstance{ meshA, localOf(9 + i), Color(static_cast<uint8_t>(90 + i), 1, 1), solid };
                 aTex[i] = MeshInstance{ meshA, localOf(11 + i), Color(static_cast<uint8_t>(110 + i), 2, 2), textured };
             }
@@ -397,10 +473,15 @@ namespace {
     const TargetHandle kImageSmall{ 4, 0 };     // jiny rozmer nez kterykoli zdroj (lisi se jen vyskou od kFb)
     const TargetHandle kImageStatic{ 5, 0 };    // obraz staticke textury, take jineho rozmeru
 
-    struct Size {
+    struct Size
+    {
         uint32_t width;
         uint32_t height;
-        bool operator==(const Size& o) const { return width == o.width && height == o.height; }
+
+        bool operator==(const Size& o) const
+        {
+            return width == o.width && height == o.height;
+        }
     };
 
     // rozmery obrazu na zacatku prehrani; index = index handlu
@@ -416,23 +497,35 @@ namespace {
     // ktery obraz v backendu patri ktere texture (texNoImage zadny nema)
     TargetHandle imageOf(const World& w, TextureHandle t)
     {
-        if (t == w.texSame) return kImageSame;
-        if (t == w.texSmall) return kImageSmall;
-        if (t == w.texStatic) return kImageStatic;
+        if (t == w.texSame)
+        {
+            return kImageSame;
+        }
+        if (t == w.texSmall)
+        {
+            return kImageSmall;
+        }
+        if (t == w.texStatic)
+        {
+            return kImageStatic;
+        }
         return RecordingBackend::TARGET_INVALID;
     }
 
     void setupImages(const World& w, RecordingBackend& backend)
     {
         for (uint32_t i = 0; i < std::size(kInitialSizes); ++i)
+        {
             backend.addTarget(TargetHandle{ i, 0 }, kInitialSizes[i].width, kInitialSizes[i].height);
+        }
         backend.targets[kDepth.index].descriptor.format = Render::TextureFormat::Depth32F;
         backend.textureImages = { { w.texSame, kImageSame }, { w.texSmall, kImageSmall }, { w.texStatic, kImageStatic } };
     }
 
     // ---- scenar: plni skutecny DrawList a soucasne stavi ocekavani ----
 
-    struct Event {
+    struct Event
+    {
         enum class Type { Draw, Axis, Clear, Resize, CopyColor, CopyDepthGray };
         Type type = Type::Draw;
         MeshHandle mesh = Assets::MESH_HANDLE_INVALID;
@@ -452,7 +545,8 @@ namespace {
         int segment = 0;
     };
 
-    class Script {
+    class Script
+    {
 
     public:
 
@@ -493,13 +587,20 @@ namespace {
             list.drawMesh(w, inst);
 
             const bool known = inst.material == Assets::MATERIAL_HANDLE_INVALID || world.res.materialIsValid(inst.material);
-            if (!world.res.meshIsValid(inst.mesh) || !known) { ++segment; return; }
+            if (!world.res.meshIsValid(inst.mesh) || !known)
+            {
+                ++segment;
+                return;
+            }
 
             Event e;
             e.type = Event::Type::Draw;
-            e.mesh = inst.mesh; e.material = inst.material;
-            e.transform = w * inst.localTransform; e.color = inst.color;
-            e.state = state; e.segment = segment;
+            e.mesh = inst.mesh;
+            e.material = inst.material;
+            e.transform = w * inst.localTransform;
+            e.color = inst.color;
+            e.state = state;
+            e.segment = segment;
 
             // vzhled dava material instance (bez materialu plny Lambert bez
             // textury), ladici odstin jen v ladicim rezimu
@@ -521,7 +622,10 @@ namespace {
             const Mtx4 w = worldOf(k);
             list.drawAxis(w);
             Event e;
-            e.type = Event::Type::Axis; e.transform = w; e.state = state; e.segment = segment;
+            e.type = Event::Type::Axis;
+            e.transform = w;
+            e.state = state;
+            e.segment = segment;
             events.push_back(e);
         }
 
@@ -531,34 +635,91 @@ namespace {
             list.clear(color);
             state.clearColor = color;
             Event e;
-            e.type = Event::Type::Clear; e.state = state; e.segment = segment;
+            e.type = Event::Type::Clear;
+            e.state = state;
+            e.segment = segment;
             events.push_back(e);
         }
 
         // sloupcova konvence: bod se transformuje jako projection * view * model
-        void setView(const Mtx4& m) { ++segment; list.setView(m); view = m; state.viewProjection = projection * view; }
-        void setProjection(const Mtx4& m) { ++segment; list.setProjection(m); projection = m; state.viewProjection = projection * view; }
-        void setViewport(const Viewport& v) { ++segment; list.setViewport(v); state.viewport = v; }
-        void setFramebuffer(TargetHandle t) { ++segment; list.setFramebuffer(t); state.framebuffer = t; }
-        void setDepthbuffer(TargetHandle t) { ++segment; list.setDepthbuffer(t); state.depthbuffer = t; }
-        void setDebugTint(bool enabled) { ++segment; list.setDebugTint(enabled); debugTint = enabled; }
+        void setView(const Mtx4& m)
+        {
+            ++segment;
+            list.setView(m);
+            view = m;
+            state.viewProjection = projection * view;
+        }
+
+        void setProjection(const Mtx4& m)
+        {
+            ++segment;
+            list.setProjection(m);
+            projection = m;
+            state.viewProjection = projection * view;
+        }
+
+        void setViewport(const Viewport& v)
+        {
+            ++segment;
+            list.setViewport(v);
+            state.viewport = v;
+        }
+
+        void setFramebuffer(TargetHandle t)
+        {
+            ++segment;
+            list.setFramebuffer(t);
+            state.framebuffer = t;
+        }
+
+        void setDepthbuffer(TargetHandle t)
+        {
+            ++segment;
+            list.setDepthbuffer(t);
+            state.depthbuffer = t;
+        }
+
+        void setDebugTint(bool enabled)
+        {
+            ++segment;
+            list.setDebugTint(enabled);
+            debugTint = enabled;
+        }
+
         void setBend(float bend)
         {
-            ++segment; list.setVertexParams<VertexEarthCurvature>({ bend });
+            ++segment;
+            list.setVertexParams<VertexEarthCurvature>({ bend });
             state.bend = bend;
         }
+
         void setFog(uint32_t k)
         {
             ++segment;
             const Color color(uint8_t(10 * k), 0, 0);
             const float height = k == 2 ? 3.0f : 0.0f;
-            if (height > 0.0f) list.setHeightFog(color, float(k), 7.0f, height, 0.5f); else list.setFog(color, float(k));
-            state.fog[0] = 10.0f * k; state.fog[1] = float(k); state.fog[2] = height > 0.0f ? 7.0f : 0.0f; state.fog[3] = height; state.fog[4] = height > 0.0f ? 0.5f : 0.0f;
+            if (height > 0.0f)
+            {
+                list.setHeightFog(color, float(k), 7.0f, height, 0.5f);
+            }
+            else
+            {
+                list.setFog(color, float(k));
+            }
+            state.fog[0] = 10.0f * k;
+            state.fog[1] = float(k);
+            state.fog[2] = height > 0.0f ? 7.0f : 0.0f;
+            state.fog[3] = height;
+            state.fog[4] = height > 0.0f ? 0.5f : 0.0f;
         }
+
         void setLight(float x, float y, float z)
         {
-            ++segment; list.setLight(Vec4(x, y, z, 0.0f));
-            state.light[0] = x; state.light[1] = y; state.light[2] = z;
+            ++segment;
+            list.setLight(Vec4(x, y, z, 0.0f));
+            state.light[0] = x;
+            state.light[1] = y;
+            state.light[2] = z;
         }
 
         // bezny zacatek pruchodu: targety vcetne hloubky, tedy podminky pro slucovani
@@ -575,30 +736,46 @@ namespace {
         // se lisi od zdroje) a potom kopii.
         void expectCapture(Event::Type type, TargetHandle source, TextureHandle texture)
         {
-            if (source == RecordingBackend::TARGET_INVALID) return;
+            if (source == RecordingBackend::TARGET_INVALID)
+            {
+                return;
+            }
 
             // zachytava se jen do dynamicke textury z uloziste
-            if (!world.res.textureIsValid(texture) || !world.res.textureGet(texture).dynamic) return;
+            if (!world.res.textureIsValid(texture) || !world.res.textureGet(texture).dynamic)
+            {
+                return;
+            }
 
             const TargetHandle destination = imageOf(world, texture);
-            if (destination == RecordingBackend::TARGET_INVALID || destination == source) return;
+            if (destination == RecordingBackend::TARGET_INVALID || destination == source)
+            {
+                return;
+            }
 
             if (!(sizes[destination.index] == sizes[source.index]))
             {
                 Event r;
                 r.type = Event::Type::Resize;
-                r.destination = destination; r.size = sizes[source.index];
-                r.state = state; r.segment = segment;
+                r.destination = destination;
+                r.size = sizes[source.index];
+                r.state = state;
+                r.segment = segment;
                 events.push_back(r);
 
-                if (resizeFails) return;
+                if (resizeFails)
+                {
+                    return;
+                }
                 sizes[destination.index] = sizes[source.index];
             }
 
             Event e;
             e.type = type;
-            e.source = source; e.destination = destination;
-            e.state = state; e.segment = segment;
+            e.source = source;
+            e.destination = destination;
+            e.state = state;
+            e.segment = segment;
             events.push_back(e);
         }
 
@@ -613,7 +790,8 @@ namespace {
 
     // ---- prehrani a porovnani ----
 
-    struct Played {
+    struct Played
+    {
         RecordingBackend backend;
         std::string problem;            // prazdne = backend dostal presne to, co mel
         std::vector<size_t> meshCalls;  // pocty instanci v jednotlivych volanich kresleni meshe
@@ -625,7 +803,10 @@ namespace {
     // volani se instance paruji bez ohledu na poradi.
     std::string compare(const std::vector<Event>& events, const RecordingBackend& backend)
     {
-        if (backend.unknownTargetUsed) return "backend dostal handle obrazu, ktery neexistuje";
+        if (backend.unknownTargetUsed)
+        {
+            return "backend dostal handle obrazu, ktery neexistuje";
+        }
 
         size_t e = 0;
         for (size_t c = 0; c < backend.calls.size(); ++c)
@@ -636,46 +817,90 @@ namespace {
             if (call.type == Call::Type::Mesh)
             {
                 const size_t n = call.items.size();
-                if (n == 0) return where + "davka bez instanci";
-                if (e + n > events.size()) return where + "vic instanci, nez bylo commandu";
-                if (call.wired && n != 1) return where + "drateny model v davce";
+                if (n == 0)
+                {
+                    return where + "davka bez instanci";
+                }
+                if (e + n > events.size())
+                {
+                    return where + "vic instanci, nez bylo commandu";
+                }
+                if (call.wired && n != 1)
+                {
+                    return where + "drateny model v davce";
+                }
                 if (n > 1 && call.state.depthbuffer == RecordingBackend::TARGET_INVALID)
+                {
                     return where + "davka bez nastaveneho depth bufferu";
+                }
 
                 std::vector<bool> used(n, false);
                 for (size_t k = 0; k < n; ++k)
                 {
                     const Event& x = events[e + k];
-                    if (x.type != Event::Type::Draw) return where + "davka presahla pres jiny command nez DrawMesh";
-                    if (!(x.mesh == call.mesh)) return where + "instance jineho meshe";
-                    if (x.wired != call.wired) return where + "nesouhlasi priznak drateneho modelu";
-                    if (!sameState(x.state, call.state)) return where + "kresleni videlo jiny stav, nez byl nastaven";
-                    if (!sameMaterial(x.state, call.state)) return where + "kresleni nedostalo material sve instance";
+                    if (x.type != Event::Type::Draw)
+                    {
+                        return where + "davka presahla pres jiny command nez DrawMesh";
+                    }
+                    if (!(x.mesh == call.mesh))
+                    {
+                        return where + "instance jineho meshe";
+                    }
+                    if (x.wired != call.wired)
+                    {
+                        return where + "nesouhlasi priznak drateneho modelu";
+                    }
+                    if (!sameState(x.state, call.state))
+                    {
+                        return where + "kresleni videlo jiny stav, nez byl nastaven";
+                    }
+                    if (!sameMaterial(x.state, call.state))
+                    {
+                        return where + "kresleni nedostalo material sve instance";
+                    }
 
                     bool found = false;
                     for (size_t j = 0; j < n && !found; ++j)
                     {
-                        if (used[j]) continue;
+                        if (used[j])
+                        {
+                            continue;
+                        }
                         if (sameMtx(call.items[j].transform, x.transform) && sameColor(call.items[j].color, x.color))
                         {
                             used[j] = true;
                             found = true;
                         }
                     }
-                    if (!found) return where + "chybi instance se spravnou transformaci a barvou";
+                    if (!found)
+                    {
+                        return where + "chybi instance se spravnou transformaci a barvou";
+                    }
                 }
                 e += n;
                 continue;
             }
 
-            if (e >= events.size()) return where + "volani navic";
+            if (e >= events.size())
+            {
+                return where + "volani navic";
+            }
             const Event& x = events[e];
 
             if (call.type == Call::Type::Resize)
             {
-                if (x.type != Event::Type::Resize) return where + "zmena rozmeru obrazu, kterou seznam nepredepsal";
-                if (!(call.destination == x.destination)) return where + "zmena rozmeru jineho obrazu";
-                if (!(Size{ call.width, call.height } == x.size)) return where + "zmena na jiny rozmer, nez ma zdroj";
+                if (x.type != Event::Type::Resize)
+                {
+                    return where + "zmena rozmeru obrazu, kterou seznam nepredepsal";
+                }
+                if (!(call.destination == x.destination))
+                {
+                    return where + "zmena rozmeru jineho obrazu";
+                }
+                if (!(Size{ call.width, call.height } == x.size))
+                {
+                    return where + "zmena na jiny rozmer, nez ma zdroj";
+                }
                 ++e;
                 continue;
             }
@@ -684,29 +909,55 @@ namespace {
             {
                 const Event::Type expected = (call.type == Call::Type::CopyColor)
                     ? Event::Type::CopyColor : Event::Type::CopyDepthGray;
-                if (x.type != expected) return where + "zachyceni mimo poradi nebo jineho druhu";
-                if (!(call.source == x.source)) return where + "zachyceni z jineho zdroje, nez byl nastaven";
-                if (!(call.destination == x.destination)) return where + "zachyceni do jineho obrazu, nez ma textura";
-                if (!call.sizesMatched) return where + "cil nemel pri kopii rozmer zdroje";
+                if (x.type != expected)
+                {
+                    return where + "zachyceni mimo poradi nebo jineho druhu";
+                }
+                if (!(call.source == x.source))
+                {
+                    return where + "zachyceni z jineho zdroje, nez byl nastaven";
+                }
+                if (!(call.destination == x.destination))
+                {
+                    return where + "zachyceni do jineho obrazu, nez ma textura";
+                }
+                if (!call.sizesMatched)
+                {
+                    return where + "cil nemel pri kopii rozmer zdroje";
+                }
                 ++e;
                 continue;
             }
 
             if (call.type == Call::Type::Axis)
             {
-                if (x.type != Event::Type::Axis) return where + "osy mimo poradi";
-                if (!sameMtx(call.axisWorld, x.transform)) return where + "osy s jinou transformaci";
+                if (x.type != Event::Type::Axis)
+                {
+                    return where + "osy mimo poradi";
+                }
+                if (!sameMtx(call.axisWorld, x.transform))
+                {
+                    return where + "osy s jinou transformaci";
+                }
             }
             else
             {
-                if (x.type != Event::Type::Clear) return where + "clear mimo poradi";
+                if (x.type != Event::Type::Clear)
+                {
+                    return where + "clear mimo poradi";
+                }
             }
-            if (!sameState(x.state, call.state)) return where + "volani videlo jiny stav, nez byl nastaven";
+            if (!sameState(x.state, call.state))
+            {
+                return where + "volani videlo jiny stav, nez byl nastaven";
+            }
             ++e;
         }
 
         if (e != events.size())
+        {
             return "nevykresleno " + std::to_string(events.size() - e) + " z " + std::to_string(events.size()) + " commandu";
+        }
         return "";
     }
 
@@ -726,10 +977,21 @@ namespace {
 
         p.problem = compare(script.events, p.backend);
         for (size_t i = arenaCapacity; i < arena.size(); ++i)
-            if (!sameColor(arena[i].color, sentinel.color)) { p.problem = "zapis za konec areny davky"; break; }
+        {
+            if (!sameColor(arena[i].color, sentinel.color))
+            {
+                p.problem = "zapis za konec areny davky";
+                break;
+            }
+        }
 
         for (const Call& c : p.backend.calls)
-            if (c.type == Call::Type::Mesh) p.meshCalls.push_back(c.items.size());
+        {
+            if (c.type == Call::Type::Mesh)
+            {
+                p.meshCalls.push_back(c.items.size());
+            }
+        }
         return p;
     }
 
@@ -741,7 +1003,10 @@ namespace {
     std::string sizesText(const Played& p)
     {
         std::string s = "[";
-        for (size_t i = 0; i < p.meshCalls.size(); ++i) s += (i ? "," : "") + std::to_string(p.meshCalls[i]);
+        for (size_t i = 0; i < p.meshCalls.size(); ++i)
+        {
+            s += (i ? "," : "") + std::to_string(p.meshCalls[i]);
+        }
         return s + "]";
     }
 
@@ -761,7 +1026,10 @@ namespace {
         {
             Script s(w);
             s.beginPassWithDepth();
-            s.mesh(0, w.a[0]); s.mesh(1, w.a[1]); s.mesh(2, w.a[2]); s.mesh(3, w.a[0]);
+            s.mesh(0, w.a[0]);
+            s.mesh(1, w.a[1]);
+            s.mesh(2, w.a[2]);
+            s.mesh(3, w.a[0]);
             const Played p = play(w, s);
             checkPlayed(p, "davky: ctyri plnene instance tehoz meshe se vykresli spravne");
             check(sizesAre(p, { 4 }), "davky: ... a to jednim volanim backendu " + sizesText(p));
@@ -770,8 +1038,10 @@ namespace {
             // ruzne barvy a ruzne lokalni transformace davku nedeli - klicem je jen mesh
             Script s(w);
             s.beginPassWithDepth();
-            s.mesh(0, w.a[0]); s.mesh(1, w.a[1]);
-            s.mesh(2, w.b[0]); s.mesh(3, w.b[1]);
+            s.mesh(0, w.a[0]);
+            s.mesh(1, w.a[1]);
+            s.mesh(2, w.b[0]);
+            s.mesh(3, w.b[1]);
             s.mesh(4, w.a[2]);
             const Played p = play(w, s);
             checkPlayed(p, "davky: zmena meshe - kazda instance ma svou transformaci, barvu a mesh");
@@ -785,7 +1055,9 @@ namespace {
             Core::ScopedContractAssertsOff releaseBehaviour;
             Script s(w);
             s.beginPassWithDepth();
-            s.mesh(0, w.foreignInst); s.mesh(1, w.validInst); s.mesh(2, w.foreignInst);
+            s.mesh(0, w.foreignInst);
+            s.mesh(1, w.validInst);
+            s.mesh(2, w.foreignInst);
             const Played p = play(w, s);
             check(precondition, "davky (generace): predpoklad testu - dva handly sdili slot a lisi se generaci");
             checkPlayed(p, "davky (generace): instance s cizi generaci se nepripoji k meshi v tomtez slotu a nekresli se");
@@ -803,9 +1075,11 @@ namespace {
             Script s(w);
             s.beginPassWithDepth();
             s.setLight(1.0f, 0.0f, 0.0f);
-            s.mesh(0, w.a[0]); s.mesh(1, w.a[1]);
+            s.mesh(0, w.a[0]);
+            s.mesh(1, w.a[1]);
             s.setLight(0.0f, 1.0f, 0.0f);
-            s.mesh(2, w.a[2]); s.mesh(3, w.a[0]);
+            s.mesh(2, w.a[2]);
+            s.mesh(3, w.a[0]);
             const Played p = play(w, s);
             checkPlayed(p, "hranice useku: draw pred SetLight vidi stare svetlo, draw za nim nove");
             check(sizesAre(p, { 2, 2 }), "hranice useku: SetLight davku rozdeli " + sizesText(p));
@@ -813,13 +1087,17 @@ namespace {
         {
             Script s(w);
             s.beginPassWithDepth();
-            s.mesh(0, w.a[0]); s.mesh(1, w.a[1]);
+            s.mesh(0, w.a[0]);
+            s.mesh(1, w.a[1]);
             s.setDebugTint(true);
-            s.mesh(2, w.a[0]); s.mesh(3, w.a[1]);
+            s.mesh(2, w.a[0]);
+            s.mesh(3, w.a[1]);
             s.axis(4);
-            s.mesh(5, w.a[0]); s.mesh(6, w.a[1]);
+            s.mesh(5, w.a[0]);
+            s.mesh(6, w.a[1]);
             s.clear(Color(9, 8, 7));
-            s.mesh(7, w.a[0]); s.mesh(8, w.a[1]);
+            s.mesh(7, w.a[0]);
+            s.mesh(8, w.a[1]);
             const Played p = play(w, s);
             checkPlayed(p, "hranice useku: SetDebugTint, DrawAxis a Clear zustavaji na svem miste v poradi");
             check(sizesAre(p, { 2, 2, 2, 2 }), "hranice useku: kazdy z nich davku rozdeli " + sizesText(p));
@@ -862,8 +1140,10 @@ namespace {
         {
             Script s(w);
             s.beginPassWithDepth();
-            s.mesh(0, w.a[0]); s.mesh(1, w.a[1]);
-            s.mesh(2, w.aSolid[0]); s.mesh(3, w.aSolid[1]);
+            s.mesh(0, w.a[0]);
+            s.mesh(1, w.a[1]);
+            s.mesh(2, w.aSolid[0]);
+            s.mesh(3, w.aSolid[1]);
             s.mesh(4, w.a[2]);
             const Played p = play(w, s);
             checkPlayed(p, "material: kazda instance se kresli shaderem sveho materialu");
@@ -872,7 +1152,8 @@ namespace {
         {
             Script s(w);
             s.beginPassWithDepth();
-            s.mesh(0, w.aTex[0]); s.mesh(1, w.aTex[1]);
+            s.mesh(0, w.aTex[0]);
+            s.mesh(1, w.aTex[1]);
             s.mesh(2, w.a[0]);
             const Played p = play(w, s);
             checkPlayed(p, "material: textura ani shader nezustanou navazane pro dalsi instanci bez materialu");
@@ -887,7 +1168,8 @@ namespace {
         {
             Script s(w);
             s.beginPassWithDepth();
-            s.mesh(0, w.aTex[0]); s.mesh(1, w.aTexCopy);
+            s.mesh(0, w.aTex[0]);
+            s.mesh(1, w.aTexCopy);
             s.mesh(2, w.bTex);
             const Played p = play(w, s);
             checkPlayed(p, "material: dva materialy se stejnym obsahem i jeden material na dvou meshich se vykresli spravne");
@@ -896,7 +1178,9 @@ namespace {
         {
             Script s(w);
             s.beginPassWithDepth();
-            s.mesh(0, w.aWireUv); s.mesh(1, w.aTex[0]); s.mesh(2, w.aWire);
+            s.mesh(0, w.aWireUv);
+            s.mesh(1, w.aTex[0]);
+            s.mesh(2, w.aWire);
             const Played p = play(w, s);
             checkPlayed(p, "material: drateny model ma shader a texturu sveho materialu");
         }
@@ -907,7 +1191,8 @@ namespace {
             s.beginPassWithDepth();
             s.mesh(0, w.aTex[0]);
             s.setDebugTint(true);
-            s.mesh(1, w.aTex[0]); s.mesh(2, w.a[0]);
+            s.mesh(1, w.aTex[0]);
+            s.mesh(2, w.a[0]);
             s.setDebugTint(false);
             s.mesh(3, w.aTex[0]);
             const Played p = play(w, s);
@@ -925,7 +1210,9 @@ namespace {
             Render::DrawingState drawingState;
             MeshDrawItem arena[4];
             for (const Render::DrawList* l : { &on, &next })
+            {
                 Render::submitDrawList(backend, drawingState, l->begin(), l->end(), w.res, arena, std::size(arena), state);
+            }
             check(backend.calls.size() == 2 && backend.calls[0].state.textureTint == kStaticTint
                   && backend.calls[1].state.textureTint == 0xFFFFFFFFu,
                 "ladici odstin: dalsi snimek zacina bez nej, i kdyz ho predchozi nevypnul");
@@ -940,7 +1227,9 @@ namespace {
         {
             Script s(w);
             s.beginPassWithDepth();
-            s.mesh(0, w.aWire); s.mesh(1, w.aWire); s.mesh(2, w.aWire);
+            s.mesh(0, w.aWire);
+            s.mesh(1, w.aWire);
+            s.mesh(2, w.aWire);
             const Played p = play(w, s);
             checkPlayed(p, "drateny model: kazdy se kresli zvlast, jako drateny a v poradi");
             check(sizesAre(p, { 1, 1, 1 }), "drateny model: tri draty = tri volani " + sizesText(p));
@@ -950,7 +1239,9 @@ namespace {
             // (drat hloubku ignoruje), takze se pres nej slucovat nesmi
             Script s(w);
             s.beginPassWithDepth();
-            s.mesh(0, w.a[0]); s.mesh(1, w.aWire); s.mesh(2, w.a[1]);
+            s.mesh(0, w.a[0]);
+            s.mesh(1, w.aWire);
+            s.mesh(2, w.a[1]);
             const Played p = play(w, s);
             checkPlayed(p, "drateny model: uprostred useku zustane na svem miste a neslouci se s plnymi");
             check(sizesAre(p, { 1, 1, 1 }), "drateny model: plny, drat, plny = tri volani " + sizesText(p));
@@ -958,7 +1249,11 @@ namespace {
         {
             Script s(w);
             s.beginPassWithDepth();
-            s.mesh(0, w.a[0]); s.mesh(1, w.a[1]); s.mesh(2, w.bWire); s.mesh(3, w.b[0]); s.mesh(4, w.b[1]);
+            s.mesh(0, w.a[0]);
+            s.mesh(1, w.a[1]);
+            s.mesh(2, w.bWire);
+            s.mesh(3, w.b[0]);
+            s.mesh(4, w.b[1]);
             const Played p = play(w, s);
             checkPlayed(p, "drateny model: davky pred nim a za nim zustavaji spravne");
             check(sizesAre(p, { 2, 1, 2 }), "drateny model: davka, drat, davka " + sizesText(p));
@@ -974,7 +1269,9 @@ namespace {
             // bez hloubky rozhoduje o vysledku poradi kresleni - neslucuje se nic
             Script s(w);
             s.setFramebuffer(kFb);
-            s.mesh(0, w.a[0]); s.mesh(1, w.a[1]); s.mesh(2, w.a[2]);
+            s.mesh(0, w.a[0]);
+            s.mesh(1, w.a[1]);
+            s.mesh(2, w.a[2]);
             const Played p = play(w, s);
             checkPlayed(p, "bez depth bufferu: instance se kresli spravne a v poradi");
             check(sizesAre(p, { 1, 1, 1 }), "bez depth bufferu: neslucuje se " + sizesText(p));
@@ -983,11 +1280,14 @@ namespace {
             // hloubka odpojena uprostred pruchodu
             Script s(w);
             s.beginPassWithDepth();
-            s.mesh(0, w.a[0]); s.mesh(1, w.a[1]);
+            s.mesh(0, w.a[0]);
+            s.mesh(1, w.a[1]);
             s.setDepthbuffer(RecordingBackend::TARGET_INVALID);
-            s.mesh(2, w.a[0]); s.mesh(3, w.a[1]);
+            s.mesh(2, w.a[0]);
+            s.mesh(3, w.a[1]);
             s.setDepthbuffer(kDepth);
-            s.mesh(4, w.a[0]); s.mesh(5, w.a[1]);
+            s.mesh(4, w.a[0]);
+            s.mesh(5, w.a[1]);
             const Played p = play(w, s);
             checkPlayed(p, "depth buffer: odpojeni a opetovne pripojeni vidi kazdy draw spravne");
             check(sizesAre(p, { 2, 1, 1, 2 }), "depth buffer: slucuje se jen tam, kde je pripojeny " + sizesText(p));
@@ -1010,7 +1310,8 @@ namespace {
             // INVALID je bezny stav (prvni snimky): tise, bez hlaseni
             Script s(w);
             s.beginPassWithDepth();
-            s.mesh(0, never); s.mesh(1, never);
+            s.mesh(0, never);
+            s.mesh(1, never);
             const Played p = play(w, s);
             check(p.problem.empty() && p.backend.calls.empty() && p.reports.reported == 0,
                 "neplatny handle: INVALID nevyvola zadne volani backendu ani hlaseni");
@@ -1043,9 +1344,17 @@ namespace {
             // na zacatku, uprostred i na konci useku
             Script s(w);
             s.beginPassWithDepth();
-            s.mesh(0, never); s.mesh(1, w.a[0]); s.mesh(2, wrongGen); s.mesh(3, w.a[1]); s.mesh(4, wrongMaterial); s.mesh(5, w.a[2]); s.mesh(6, never);
+            s.mesh(0, never);
+            s.mesh(1, w.a[0]);
+            s.mesh(2, wrongGen);
+            s.mesh(3, w.a[1]);
+            s.mesh(4, wrongMaterial);
+            s.mesh(5, w.a[2]);
+            s.mesh(6, never);
             s.setLight(0.0f, 1.0f, 0.0f);
-            s.mesh(7, w.aWire); s.mesh(8, wrongGen); s.mesh(9, w.aWire);
+            s.mesh(7, w.aWire);
+            s.mesh(8, wrongGen);
+            s.mesh(9, w.aWire);
             const Played p = play(w, s);
             checkPlayed(p, "neplatny handle: preskoci se a vsechny platne instance kolem nej se vykresli prave jednou");
         }
@@ -1110,12 +1419,14 @@ namespace {
             drainLog();
             Script s(w);
             s.beginPassWithDepth();
-            s.mesh(0, wrongGen); s.mesh(1, wrongGen);
+            s.mesh(0, wrongGen);
+            s.mesh(1, wrongGen);
             Render::SubmitState reports;
             RecordingBackend backend;
             setupImages(w, backend);
             MeshDrawItem arena[Script::kCapacity];
-            for (int frame = 0; frame < 3; ++frame) {
+            for (int frame = 0; frame < 3; ++frame)
+            {
                 Render::DrawingState drawingState;
                 Render::submitDrawList(backend, drawingState, s.list.begin(), s.list.end(), w.res, arena, std::size(arena), reports);
             }
@@ -1145,13 +1456,20 @@ namespace {
         s.axis(1);
 
         // zmena kazde casti stavu zvlast, po kazde jeden draw
-        s.setView(view2);                          s.mesh(2, w.a[0]);
-        s.setViewport(Viewport{ 8, 16, 320, 200 }); s.mesh(3, w.b[0]);
-        s.setFramebuffer(kOtherFb);                s.mesh(4, w.a[1]);
-        s.setDebugTint(true);                      s.mesh(5, w.aTex[1]);
-        s.setDepthbuffer(RecordingBackend::TARGET_INVALID); s.mesh(6, w.b[1]);
-        s.setLight(-0.4f, 0.6f, 0.7f);             s.mesh(8, w.a[0]);
-        s.clear(Color(200, 100, 50));              s.axis(7);
+        s.setView(view2);
+        s.mesh(2, w.a[0]);
+        s.setViewport(Viewport{ 8, 16, 320, 200 });
+        s.mesh(3, w.b[0]);
+        s.setFramebuffer(kOtherFb);
+        s.mesh(4, w.a[1]);
+        s.setDebugTint(true);
+        s.mesh(5, w.aTex[1]);
+        s.setDepthbuffer(RecordingBackend::TARGET_INVALID);
+        s.mesh(6, w.b[1]);
+        s.setLight(-0.4f, 0.6f, 0.7f);
+        s.mesh(8, w.a[0]);
+        s.clear(Color(200, 100, 50));
+        s.axis(7);
 
         const Played p = play(w, s);
         checkPlayed(p, "stav: kazde kresleni i clear vidi presne stav nastaveny pred nim");
@@ -1160,12 +1478,24 @@ namespace {
         // nezavisle na Scriptu: projekce * view, ne naopak
         bool vpOk = false;
         for (const Call& c : p.backend.calls)
-            if (c.type == Call::Type::Mesh) { vpOk = sameMtx(c.state.viewProjection, projection * view); break; }
+        {
+            if (c.type == Call::Type::Mesh)
+            {
+                vpOk = sameMtx(c.state.viewProjection, projection * view);
+                break;
+            }
+        }
         check(vpOk, "stav: prvni draw vidi matici projection * view");
 
         bool clearOk = false;
         for (const Call& c : p.backend.calls)
-            if (c.type == Call::Type::Clear) { clearOk = sameColor(c.state.clearColor, Color(10, 20, 30)); break; }
+        {
+            if (c.type == Call::Type::Clear)
+            {
+                clearOk = sameColor(c.state.clearColor, Color(10, 20, 30));
+                break;
+            }
+        }
         check(clearOk, "stav: Clear maze barvou ze sveho commandu");
     }
 
@@ -1176,12 +1506,18 @@ namespace {
 
         Script s(w);
         s.beginPassWithDepth();
-        for (int k = 0; k < 8; ++k) s.mesh(k, w.a[k % 3]);
+        for (int k = 0; k < 8; ++k)
+        {
+            s.mesh(k, w.a[k % 3]);
+        }
 
         {
             const Played p = play(w, s, 3);
             bool fits = true;
-            for (const size_t n : p.meshCalls) fits = fits && n <= 3;
+            for (const size_t n : p.meshCalls)
+            {
+                fits = fits && n <= 3;
+            }
             checkPlayed(p, "arena: usek delsi nez arena se vykresli cely a nezapise se za jeji konec");
             check(fits && p.meshCalls.size() < 8,
                 "arena: zadna davka neni vetsi nez arena a porad se slucuje " + sizesText(p));
@@ -1196,14 +1532,25 @@ namespace {
     size_t countCalls(const RecordingBackend& backend, Call::Type type)
     {
         size_t n = 0;
-        for (const Call& c : backend.calls) if (c.type == type) ++n;
+        for (const Call& c : backend.calls)
+        {
+            if (c.type == type)
+            {
+                ++n;
+            }
+        }
         return n;
     }
 
     size_t firstCall(const RecordingBackend& backend, Call::Type type)
     {
         for (size_t i = 0; i < backend.calls.size(); ++i)
-            if (backend.calls[i].type == type) return i;
+        {
+            if (backend.calls[i].type == type)
+            {
+                return i;
+            }
+        }
         return backend.calls.size();
     }
 
@@ -1216,7 +1563,8 @@ namespace {
             // zachyceni uprostred kresleni: pred nim dva drawy, za nim jeden
             Script s(w);
             s.beginPassWithDepth();
-            s.mesh(0, w.a[0]); s.mesh(1, w.a[1]);
+            s.mesh(0, w.a[0]);
+            s.mesh(1, w.a[1]);
             s.copyColor(w.texSame);
             s.mesh(2, w.a[2]);
             s.copyDepthGray(w.texSame);
@@ -1248,7 +1596,13 @@ namespace {
             checkPlayed(p, "zachyceni: zdrojem je framebuffer nastaveny pred commandem");
 
             std::vector<TargetHandle> sources;
-            for (const Call& c : p.backend.calls) if (c.type == Call::Type::CopyColor) sources.push_back(c.source);
+            for (const Call& c : p.backend.calls)
+            {
+                if (c.type == Call::Type::CopyColor)
+                {
+                    sources.push_back(c.source);
+                }
+            }
             check(sources.size() == 2 && sources[0] == kFb && sources[1] == kOtherFb,
                 "zachyceni: prvni kopie je z prvniho framebufferu, druha z druheho");
         }
@@ -1352,13 +1706,16 @@ namespace {
             setupImages(w, backend);
             Render::SubmitState state;
             MeshDrawItem arena[Script::kCapacity];
-            auto frame = [&]() {
+            auto frame = [&]()
+            {
                 Render::DrawingState drawingState;
                 Render::submitDrawList(backend, drawingState, s.list.begin(), s.list.end(), w.res, arena, std::size(arena), state);
             };
 
             backend.resizeFails = true;
-            frame(); frame(); frame();
+            frame();
+            frame();
+            frame();
             check(countCalls(backend, Call::Type::Resize) == 1 && countCalls(backend, Call::Type::CopyColor) == 0,
                 "zachyceni: nepovedena zmena rozmeru se ve dalsich snimcich se stejnym zdrojem nezkousi");
 
@@ -1388,7 +1745,8 @@ namespace {
             backend.addTarget(kImageSame, 10, 10);    // obe textury se lisi od zdroje kFb
             Render::SubmitState state;
             MeshDrawItem arena[Script::kCapacity];
-            auto frame = [&]() {
+            auto frame = [&]()
+            {
                 Render::DrawingState drawingState;
                 Render::submitDrawList(backend, drawingState, s.list.begin(), s.list.end(), w.res, arena, std::size(arena), state);
             };
@@ -1397,7 +1755,8 @@ namespace {
             frame();
             check(countCalls(backend, Call::Type::Resize) == 2,
                 "zachyceni: selhani jedne textury neblokuje pokus druhe se stejnym zdrojem");
-            frame(); frame();
+            frame();
+            frame();
             check(countCalls(backend, Call::Type::Resize) == 2,
                 "zachyceni: dve selhavajici textury si pamatuji kazda svuj nepovedeny pokus");
         }
@@ -1420,9 +1779,15 @@ namespace {
 
     // Nahodne scenare: cokoli se da poskladat z commandu, musi backend dostat
     // spravne - a plnene instance tehoz meshe, ktere nic nedeli, slouceny.
-    struct Lcg {
+    struct Lcg
+    {
         uint32_t state;
-        uint32_t next(uint32_t n) { state = state * 1664525u + 1013904223u; return (state >> 8) % n; }
+
+        uint32_t next(uint32_t n)
+        {
+            state = state * 1664525u + 1013904223u;
+            return (state >> 8) % n;
+        }
     };
 
     // dve po sobe jdouci volani, ktera mela byt jednou davkou
@@ -1436,7 +1801,10 @@ namespace {
         for (const Call& call : backend.calls)
         {
             const size_t n = (call.type == Call::Type::Mesh) ? call.items.size() : 1;
-            if (e + n > events.size()) return -1;
+            if (e + n > events.size())
+            {
+                return -1;
+            }
 
             if (call.type == Call::Type::Mesh && prev && prev->type == Call::Type::Mesh
                 && !call.wired && !prev->wired
@@ -1482,41 +1850,101 @@ namespace {
             Lcg rng{ seed * 2654435761u };
             Script s(w);
             s.setFramebuffer(kFb);
-            if (rng.next(8) != 0) s.setDepthbuffer(kDepth);
+            if (rng.next(8) != 0)
+            {
+                s.setDepthbuffer(kDepth);
+            }
 
             for (int k = 0; k < 200; ++k)
             {
                 const uint32_t roll = rng.next(100);
-                if (roll < 78) s.mesh(k, pool[rng.next(static_cast<uint32_t>(poolSize))]);
-                else if (roll < 80) s.setDebugTint(rng.next(2) != 0);
-                else if (roll < 81) s.setLight(float(rng.next(5)) - 2.0f, float(rng.next(5)), float(rng.next(5)) - 2.0f);
-                else if (roll < 82) s.setFog(rng.next(3));
-                else if (roll < 83) s.setBend(float(rng.next(3)) * 0.5f);
-                else if (roll < 85) s.axis(k);
-                else if (roll < 90) s.clear(Color(static_cast<uint8_t>(rng.next(255)), 0, 0));
-                else if (roll < 93) s.setView(worldOf(static_cast<int>(rng.next(50))));
-                else if (roll < 95) s.setProjection(Mtx4::Perspective(0.5f + 0.1f * rng.next(5), 1.5f, 0.1f, 50.0f));
-                else if (roll < 96) s.setViewport(Viewport{ 0, 0, 100 + rng.next(500), 100 + rng.next(500) });
-                else if (roll < 97) {
-                    const TextureHandle captureInto[] = { w.texSame, w.texSmall, w.texNoImage, w.texStatic };
-                    if (rng.next(2)) s.copyColor(captureInto[rng.next(4)]);
-                    else s.copyDepthGray(captureInto[rng.next(4)]);
+                if (roll < 78)
+                {
+                    s.mesh(k, pool[rng.next(static_cast<uint32_t>(poolSize))]);
                 }
-                else if (roll < 98) s.setFramebuffer(rng.next(2) ? kFb : kOtherFb);
-                else s.setDepthbuffer(rng.next(3) ? kDepth : RecordingBackend::TARGET_INVALID);
+                else if (roll < 80)
+                {
+                    s.setDebugTint(rng.next(2) != 0);
+                }
+                else if (roll < 81)
+                {
+                    s.setLight(float(rng.next(5)) - 2.0f, float(rng.next(5)), float(rng.next(5)) - 2.0f);
+                }
+                else if (roll < 82)
+                {
+                    s.setFog(rng.next(3));
+                }
+                else if (roll < 83)
+                {
+                    s.setBend(float(rng.next(3)) * 0.5f);
+                }
+                else if (roll < 85)
+                {
+                    s.axis(k);
+                }
+                else if (roll < 90)
+                {
+                    s.clear(Color(static_cast<uint8_t>(rng.next(255)), 0, 0));
+                }
+                else if (roll < 93)
+                {
+                    s.setView(worldOf(static_cast<int>(rng.next(50))));
+                }
+                else if (roll < 95)
+                {
+                    s.setProjection(Mtx4::Perspective(0.5f + 0.1f * rng.next(5), 1.5f, 0.1f, 50.0f));
+                }
+                else if (roll < 96)
+                {
+                    s.setViewport(Viewport{ 0, 0, 100 + rng.next(500), 100 + rng.next(500) });
+                }
+                else if (roll < 97)
+                {
+                    const TextureHandle captureInto[] = { w.texSame, w.texSmall, w.texNoImage, w.texStatic };
+                    if (rng.next(2))
+                    {
+                        s.copyColor(captureInto[rng.next(4)]);
+                    }
+                    else
+                    {
+                        s.copyDepthGray(captureInto[rng.next(4)]);
+                    }
+                }
+                else if (roll < 98)
+                {
+                    s.setFramebuffer(rng.next(2) ? kFb : kOtherFb);
+                }
+                else
+                {
+                    s.setDepthbuffer(rng.next(3) ? kDepth : RecordingBackend::TARGET_INVALID);
+                }
             }
 
             const Played p = play(w, s);
             reported |= p.reports.reported;
-            if (!p.problem.empty()) {
+            if (!p.problem.empty())
+            {
                 ++wrong;
-                if (firstProblem.empty()) firstProblem = "seed " + std::to_string(seed) + ": " + p.problem;
+                if (firstProblem.empty())
+                {
+                    firstProblem = "seed " + std::to_string(seed) + ": " + p.problem;
+                }
             }
-            else {
+            else
+            {
                 const int m = missedMerges(s.events, p.backend);
-                if (m != 0) ++missed;
+                if (m != 0)
+                {
+                    ++missed;
+                }
             }
-            for (const size_t n : p.meshCalls) if (n > 1) ++batches;
+            for (const size_t n : p.meshCalls)
+            {
+                if (n > 1)
+                {
+                    ++batches;
+                }
+            }
         }
 
         check(wrong == 0, "nahodne scenare (300): backend dostal vzdy presne to, co seznam predepsal"
@@ -1530,7 +1958,8 @@ namespace {
     }
 }
 
-namespace GLibppTests {
+namespace GLibppTests
+{
 
     // Odrezani instanci mimo pohled (Funkce-16, kontrakt u submitDrawList):
     // instance, jejiz obalka je po transformaci cela mimo pohledove teleso,
@@ -1553,8 +1982,13 @@ namespace GLibppTests {
         const MeshInstance dynInst = MeshInstance{ dyn, Mtx4::Identity(), Color(4, 4, 4) };
 
         // projekce a pohled jednotkove: viditelne je -1 <= x, y, z <= 1
-        struct Drawn { size_t calls = 0; size_t items = 0; };
-        auto play = [&](const Render::DrawList& l, const Mtx4& projection = Mtx4::Identity()) {
+        struct Drawn
+        {
+            size_t calls = 0;
+            size_t items = 0;
+        };
+        auto play = [&](const Render::DrawList& l, const Mtx4& projection = Mtx4::Identity())
+        {
             RecordingBackend backend;
             Render::DrawingState drawingState;
             drawingState.setProjection(projection);
@@ -1564,10 +1998,18 @@ namespace GLibppTests {
             Render::SubmitState reports;
             Render::submitDrawList(backend, drawingState, l.begin(), l.end(), res, arena, std::size(arena), reports);
             Drawn d;
-            for (const Call& c : backend.calls) if (c.type == Call::Type::Mesh) { ++d.calls; d.items += c.items.size(); }
+            for (const Call& c : backend.calls)
+            {
+                if (c.type == Call::Type::Mesh)
+                {
+                    ++d.calls;
+                    d.items += c.items.size();
+                }
+            }
             return d;
         };
-        auto one = [&](const MeshInstance& inst, const Mtx4& world, const Mtx4& projection = Mtx4::Identity()) {
+        auto one = [&](const MeshInstance& inst, const Mtx4& world, const Mtx4& projection = Mtx4::Identity())
+        {
             Render::DrawList l(4);
             l.drawMesh(world, inst);
             return play(l, projection).items;
@@ -1635,7 +2077,10 @@ namespace GLibppTests {
         check(!res.meshBounds(dyn).bounded && !res.meshBounds(Assets::MESH_HANDLE_INVALID).bounded,
             "obalka: dynamicky mesh a neplatny handle obalku nemaji");
         // kvadr, ktery pres roh telesa presahuje do vic rovin, mimo neni (konzervativni)
-        Geometry::MeshBounds big; big.min = Vec4(-3, -3, -3, 1); big.max = Vec4(3, 3, 3, 1); big.bounded = true;
+        Geometry::MeshBounds big;
+        big.min = Vec4(-3, -3, -3, 1);
+        big.max = Vec4(3, 3, 3, 1);
+        big.bounded = true;
         check(!Geometry::boundsOutsideClip(Mtx4::Identity(), big), "obalka: kvadr pres cele teleso neni mimo");
     }
 
@@ -1647,12 +2092,15 @@ namespace GLibppTests {
         Assets::ResourceManager res;
         const MeshHandle mesh = res.meshRegister(Geometry::MeshFactory::CreateTriangle());
         Assets::TextureData data;
-        data.width = 1; data.height = 1; data.pixels = { 0xFF000000u };
+        data.width = 1;
+        data.height = 1;
+        data.pixels = { 0xFF000000u };
         const TextureHandle base = res.textureRegister(std::move(data));
         const TextureHandle slot = res.textureRegisterStreamed(base);
 
         // instance s materialem, ktery ma danou texturu
-        auto withTexture = [&](TextureHandle t) {
+        auto withTexture = [&](TextureHandle t)
+        {
             return MeshInstance{ mesh, Mtx4::Identity(), Color(1, 2, 3),
                 res.materialRegister({ FragmentShaderId::TexturedLit, t }) };
         };
@@ -1661,14 +2109,24 @@ namespace GLibppTests {
         Render::DrawList list(8);
         list.drawMesh(Mtx4::Identity(), inst);
 
-        auto boundTexture = [&](bool resident) {
+        auto boundTexture = [&](bool resident)
+        {
             RecordingBackend backend;
-            if (resident) backend.resident.push_back(slot);
+            if (resident)
+            {
+                backend.resident.push_back(slot);
+            }
             Render::DrawingState drawingState;
             MeshDrawItem arena[8];
             Render::SubmitState reports;
             Render::submitDrawList(backend, drawingState, list.begin(), list.end(), res, arena, std::size(arena), reports);
-            for (const Call& c : backend.calls) if (c.type == Call::Type::Mesh) return c.state.texture;
+            for (const Call& c : backend.calls)
+            {
+                if (c.type == Call::Type::Mesh)
+                {
+                    return c.state.texture;
+                }
+            }
             return Assets::TEXTURE_HANDLE_INVALID;
         };
         check(boundTexture(false) == base, "streamovane misto bez obsahu: kresli se jeho nahradni textura");
@@ -1677,17 +2135,27 @@ namespace GLibppTests {
         // ladici odstin: textury, ktera se opravdu kresli (po retezu), jen s priznakem
         res.textureSetDebugTint(base, 0xFF0000FFu);
         res.textureSetDebugTint(slot, 0xFF00FF00u);
-        auto drawnTint = [&](bool resident, bool debugTint) {
+        auto drawnTint = [&](bool resident, bool debugTint)
+        {
             Render::DrawList l(8);
             l.setDebugTint(debugTint);
             l.drawMesh(Mtx4::Identity(), inst);
             RecordingBackend backend;
-            if (resident) backend.resident.push_back(slot);
+            if (resident)
+            {
+                backend.resident.push_back(slot);
+            }
             Render::DrawingState drawingState;
             MeshDrawItem arena[8];
             Render::SubmitState reports;
             Render::submitDrawList(backend, drawingState, l.begin(), l.end(), res, arena, std::size(arena), reports);
-            for (const Call& c : backend.calls) if (c.type == Call::Type::Mesh) return c.state.textureTint;
+            for (const Call& c : backend.calls)
+            {
+                if (c.type == Call::Type::Mesh)
+                {
+                    return c.state.textureTint;
+                }
+            }
             return 0u;
         };
         check(drawnTint(false, true) == 0xFF0000FFu, "ladici odstin: misto bez obsahu ma odstin nahradni textury (co se kresli)");
@@ -1695,16 +2163,26 @@ namespace GLibppTests {
         check(drawnTint(true, false) == 0xFFFFFFFFu, "ladici odstin: bez priznaku zadny odstin");
 
         // ambientni podlaha ze SetLight: prejde do stavu kresleni, orizne se na 0..1
-        auto drawnAmbient = [&](bool set, float ambient) {
+        auto drawnAmbient = [&](bool set, float ambient)
+        {
             Render::DrawList l(8);
-            if (set) l.setLight(Vec4(0.0f, 1.0f, 0.0f, 0.0f), ambient);
+            if (set)
+            {
+                l.setLight(Vec4(0.0f, 1.0f, 0.0f, 0.0f), ambient);
+            }
             l.drawMesh(Mtx4::Identity(), inst);
             RecordingBackend backend;
             Render::DrawingState drawingState;
             MeshDrawItem arena[8];
             Render::SubmitState reports;
             Render::submitDrawList(backend, drawingState, l.begin(), l.end(), res, arena, std::size(arena), reports);
-            for (const Call& c : backend.calls) if (c.type == Call::Type::Mesh) return c.state.ambient;
+            for (const Call& c : backend.calls)
+            {
+                if (c.type == Call::Type::Mesh)
+                {
+                    return c.state.ambient;
+                }
+            }
             return -1.0f;
         };
         check(drawnAmbient(false, 0.0f) == Render::kDefaultAmbient, "ambient: bez SetLight vychozi");
@@ -1713,7 +2191,8 @@ namespace GLibppTests {
 
         // barevne svetlo (Funkce-39): barvy projdou po slozkach, orizly na 0..1;
         // bile svetlo ma ze smeru zbytek do plne barvy
-        const auto lightAfter = [&](auto set) {
+        const auto lightAfter = [&](auto set)
+        {
             Render::DrawList l(8);
             set(l);
             RecordingBackend backend;
@@ -1740,14 +2219,21 @@ namespace GLibppTests {
         const TextureHandle better = res.textureRegisterStreamed(slot);
         Render::DrawList chain(8);
         chain.drawMesh(Mtx4::Identity(), withTexture(better));
-        auto boundChain = [&](std::initializer_list<TextureHandle> resident) {
+        auto boundChain = [&](std::initializer_list<TextureHandle> resident)
+        {
             RecordingBackend backend;
             backend.resident.assign(resident.begin(), resident.end());
             Render::DrawingState drawingState;
             MeshDrawItem arena[8];
             Render::SubmitState reports;
             Render::submitDrawList(backend, drawingState, chain.begin(), chain.end(), res, arena, std::size(arena), reports);
-            for (const Call& c : backend.calls) if (c.type == Call::Type::Mesh) return c.state.texture;
+            for (const Call& c : backend.calls)
+            {
+                if (c.type == Call::Type::Mesh)
+                {
+                    return c.state.texture;
+                }
+            }
             return Assets::TEXTURE_HANDLE_INVALID;
         };
         check(boundChain({}) == base, "retez kvalit: nic nenahrano - kresli se bezna textura na konci retezu");

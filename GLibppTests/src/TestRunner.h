@@ -8,7 +8,8 @@
 // uvnitr se pouziva section() pro nadpis a check() pro jedno tvrzeni.
 // Exit kod = 0 kdyz vsechno proslo (aby to slo zaradit do commit gate).
 
-namespace GLibppTests {
+namespace GLibppTests
+{
 
     inline int g_checks = 0;
     inline int g_failed = 0;
@@ -25,7 +26,10 @@ namespace GLibppTests {
     inline void check(bool ok, const std::string& what)
     {
         ++g_checks;
-        if (!ok) ++g_failed;
+        if (!ok)
+        {
+            ++g_failed;
+        }
         std::printf("%s  %s\n", ok ? "[ OK ]" : "[FAIL]", what.c_str());
     }
 

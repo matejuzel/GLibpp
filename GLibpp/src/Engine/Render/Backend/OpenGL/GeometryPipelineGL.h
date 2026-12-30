@@ -21,7 +21,8 @@
 #include <string>
 #include <vector>
 
-namespace GLibpp::Render {
+namespace GLibpp::Render
+{
 
     // Kresleni backendu OpenGL: programy, stav a uniformy. Handly nezna -
     // dostane hotove targety a mesh (jako GeometryPipelineDIB).
@@ -56,11 +57,15 @@ namespace GLibpp::Render {
 
         explicit GeometryPipelineGL(const GLApi& api) : api(api), meshPrograms(api), instances(kInstancesPerDraw)
         {
-            try {
+            try
+            {
                 // norma dovoluje i nulu
                 int64_t vertexBuffers = 0;
                 api.GetInteger64v(gl::kMaxVertexShaderStorageBlocks, &vertexBuffers);
-                if (vertexBuffers < 6) throw std::runtime_error("OpenGL: ovladac neumi ve vertex shaderu cist dost bufferu");
+                if (vertexBuffers < 6)
+                {
+                    throw std::runtime_error("OpenGL: ovladac neumi ve vertex shaderu cist dost bufferu");
+                }
 
                 prepare(Assets::kVertexProgram<Assets::VertexTransform>);
                 axisProgram = buildProgramGL(api, { { gl::kVertexShader, shaderTextGL(Assets::Glsl::Axis_vert) }, { gl::kFragmentShader, shaderTextGL(Assets::Glsl::Axis_frag) } }, "osy");
@@ -81,12 +86,21 @@ namespace GLibpp::Render {
                 api.BindVertexArray(vertexArray);
 
                 if (const uint32_t error = api.takeError(); error != gl::kNoError)
+                {
                     throw std::runtime_error("OpenGL: priprava kresleni selhala, chyba " + std::to_string(error));
+                }
             }
-            catch (...) { release(); throw; }
+            catch (...)
+            {
+                release();
+                throw;
+            }
         }
 
-        ~GeometryPipelineGL() { release(); }
+        ~GeometryPipelineGL()
+        {
+            release();
+        }
 
         GeometryPipelineGL(const GeometryPipelineGL&) = delete;
         GeometryPipelineGL& operator=(const GeometryPipelineGL&) = delete;
@@ -95,8 +109,12 @@ namespace GLibpp::Render {
         // ovladac neprijme, vyhodi vyjimku. Znovu pro tentyz nic nedela.
         void prepare(const Assets::VertexProgram& shader)
         {
-            if (!shader.glsl) throw std::runtime_error(std::string("OpenGL: vertex shader '") + shader.name + "' nema verzi v GLSL");
-            meshPrograms.add(shader, [&] {
+            if (!shader.glsl)
+            {
+                throw std::runtime_error(std::string("OpenGL: vertex shader '") + shader.name + "' nema verzi v GLSL");
+            }
+            meshPrograms.add(shader, [&]
+            {
                 return buildProgramGL(api, { { gl::kVertexShader, shaderTextGL(Assets::Glsl::Mesh_vert, *shader.glsl) },
                                              { gl::kFragmentShader, shaderTextGL(Assets::Glsl::Mesh_frag) } },
                                       (std::string("mesh, ") + shader.name).c_str());
@@ -105,7 +123,10 @@ namespace GLibpp::Render {
 
         // Nektery target zanikl: jeho textura uz neplati a ovladac jeji cislo
         // muze dat jine. Volat po kazde zmene rozmeru a odebrani targetu.
-        void forgetTargets() noexcept { attachedColor = attachedDepth = 0; }
+        void forgetTargets() noexcept
+        {
+            attachedColor = attachedDepth = 0;
+        }
 
         // Nakresli mesh jednou pro kazdou polozku. color nullptr = jen hloubka do
         // mapy stinu, orezana viewportem (DrawingState::shadowPass). depth nullptr = bez testu
@@ -121,20 +142,35 @@ namespace GLibpp::Render {
             assert(!depth || !color || (depth->descriptor.width == color->descriptor.width && depth->descriptor.height == color->descriptor.height));
             const RenderTargetDescriptor& area = (color ? color : depth)->descriptor;
             const uint32_t meshProgram = meshPrograms.find(*drawingState.vertexShader);
-            if (mesh.indexCount == 0) return;
-            if (meshProgram == 0) [[unlikely]] {
+            if (mesh.indexCount == 0)
+            {
+                return;
+            }
+            if (meshProgram == 0) [[unlikely]]
+            {
                 if (!missingShaderReported)
+                {
                     Core::Log::error("OpenGL: vertex shader '%s' nebyl ohlasen pri startu - nekresli se", drawingState.vertexShader->name);
+                }
                 missingShaderReported = true;
                 GLIBPP_CONTRACT_ASSERT(false, "kresleni s neohlasenym vertex shaderem");
                 return;
             }
-            if (color) bindTargets(*color, wired ? nullptr : depth);
-            else bindShadowMap(*depth, drawingState.getViewport());
+            if (color)
+            {
+                bindTargets(*color, wired ? nullptr : depth);
+            }
+            else
+            {
+                bindShadowMap(*depth, drawingState.getViewport());
+            }
             const MeshConstants constants = meshConstants(drawingState, area.width, area.height,
                                                           mesh.normals != 0, mesh.colors != 0, texture != 0, wired, area.samples);
             api.ProgramUniform4fv(meshProgram, 0, kMeshConstantRows, constants.u[0]);
-            if (counter) counter->begin(*drawingState.vertexShader, constants.u[0]);
+            if (counter)
+            {
+                counter->begin(*drawingState.vertexShader, constants.u[0]);
+            }
 
             api.UseProgram(meshProgram);
             // Kazdy blok shaderu musi mit buffer, i kdyz z nej nic necte (jinak je
@@ -143,32 +179,50 @@ namespace GLibpp::Render {
             const uint32_t buffers[] = { mesh.positions, mesh.indices, mesh.uvs,
                                          mesh.normals ? mesh.normals : mesh.positions, instanceBuffer,
                                          mesh.colors ? mesh.colors : mesh.positions };
-            for (uint32_t i = 0; i < 6; ++i) api.BindBufferBase(gl::kShaderStorageBuffer, i, buffers[i]);
+            for (uint32_t i = 0; i < 6; ++i)
+            {
+                api.BindBufferBase(gl::kShaderStorageBuffer, i, buffers[i]);
+            }
             api.BindTextureUnit(0, texture);
             api.BindTextureUnit(1, shadows);
 
             // michani: hloubka "mensi nebo rovno" a nezapisuje se (Blended.h)
             const bool blend = drawingState.blend && !wired;
-            if (blend) {
+            if (blend)
+            {
                 api.Enable(gl::kBlend);
                 api.DepthFunc(gl::kLessOrEqual);
                 api.DepthMask(0);
             }
-            if (wired) api.PolygonMode(gl::kFrontAndBack, gl::kLine);
+            if (wired)
+            {
+                api.PolygonMode(gl::kFrontAndBack, gl::kLine);
+            }
             for (uint32_t first = 0; first < count; first += kInstancesPerDraw)
             {
                 const uint32_t part = std::min(count - first, kInstancesPerDraw);
-                for (uint32_t i = 0; i < part; ++i) writeInstance(instances[i], drawingState, items[first + i]);
+                for (uint32_t i = 0; i < part; ++i)
+                {
+                    writeInstance(instances[i], drawingState, items[first + i]);
+                }
                 api.NamedBufferSubData(instanceBuffer, 0, int64_t(part * sizeof(InstanceData)), instances.data());
-                if (counter) {
+                if (counter)
+                {
                     counter->count(mesh.indexCount, part);
                     api.UseProgram(meshProgram);
                 }
                 api.DrawArraysInstanced(gl::kTriangles, 0, mesh.indexCount, int32_t(part));
             }
-            if (wired) api.PolygonMode(gl::kFrontAndBack, gl::kFill);
-            if (!color) api.Disable(gl::kScissorTest);
-            if (blend) {   // clear zakazany zapis hloubky dodrzuje
+            if (wired)
+            {
+                api.PolygonMode(gl::kFrontAndBack, gl::kFill);
+            }
+            if (!color)
+            {
+                api.Disable(gl::kScissorTest);
+            }
+            if (blend)   // clear zakazany zapis hloubky dodrzuje
+            {
                 api.Disable(gl::kBlend);
                 api.DepthFunc(gl::kLess);
                 api.DepthMask(1);
@@ -193,7 +247,10 @@ namespace GLibpp::Render {
         // prvni). Rozmer stejny, color jen s jednim vzorkem.
         void drawDepthGray(const RenderTargetGL& depth, const RenderTargetGL& color) noexcept
         {
-            if (color.isMultisampled()) return;
+            if (color.isMultisampled())
+            {
+                return;
+            }
             bindTargets(color, nullptr);
             api.UseProgram(depth.isMultisampled() ? depthGraySamplesProgram : depthGrayProgram);
             api.BindTextureUnit(0, depth.texture);
@@ -205,16 +262,27 @@ namespace GLibpp::Render {
         void bindTargets(const RenderTargetGL& color, const RenderTargetGL* depth) noexcept
         {
             if (attachedColor != color.texture)
+            {
                 api.NamedFramebufferTexture(framebuffer, gl::kColorAttachment0, attachedColor = color.texture, 0);
+            }
 
             // Bez hloubky se odpoji: jina velikost by zmensila oblast kresleni.
             const uint32_t depthTexture = depth ? depth->texture : 0;
             if (attachedDepth != depthTexture || depthTexture == 0)
+            {
                 api.NamedFramebufferTexture(framebuffer, gl::kDepthAttachment, attachedDepth = depthTexture, 0);
+            }
 
             api.BindFramebuffer(gl::kDrawFramebuffer, framebuffer);
             api.Viewport(0, 0, int32_t(color.descriptor.width), int32_t(color.descriptor.height));
-            if (depth) api.Enable(gl::kDepthTest); else api.Disable(gl::kDepthTest);
+            if (depth)
+            {
+                api.Enable(gl::kDepthTest);
+            }
+            else
+            {
+                api.Disable(gl::kDepthTest);
+            }
         }
 
         // Do mapy stinu se kresli jen hloubka, v jejim vlastnim framebufferu
@@ -230,12 +298,30 @@ namespace GLibpp::Render {
 
         void release() noexcept
         {
-            if (framebuffer) api.DeleteFramebuffers(1, &framebuffer);
-            if (instanceBuffer) api.DeleteBuffers(1, &instanceBuffer);
-            if (vertexArray) api.DeleteVertexArrays(1, &vertexArray);
-            if (depthGraySamplesProgram) api.DeleteProgram(depthGraySamplesProgram);
-            if (depthGrayProgram) api.DeleteProgram(depthGrayProgram);
-            if (axisProgram) api.DeleteProgram(axisProgram);
+            if (framebuffer)
+            {
+                api.DeleteFramebuffers(1, &framebuffer);
+            }
+            if (instanceBuffer)
+            {
+                api.DeleteBuffers(1, &instanceBuffer);
+            }
+            if (vertexArray)
+            {
+                api.DeleteVertexArrays(1, &vertexArray);
+            }
+            if (depthGraySamplesProgram)
+            {
+                api.DeleteProgram(depthGraySamplesProgram);
+            }
+            if (depthGrayProgram)
+            {
+                api.DeleteProgram(depthGrayProgram);
+            }
+            if (axisProgram)
+            {
+                api.DeleteProgram(axisProgram);
+            }
         }
     };
 

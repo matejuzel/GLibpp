@@ -8,12 +8,14 @@
 #include <cstddef>
 #include <type_traits>
 
-namespace GLibpp::Render {
+namespace GLibpp::Render
+{
 
     // Co Renderer predava stavbe snimku: kam se kresli a jak velky je obraz.
     // Handly plati pro snimek, pro ktery byly predany (po zmene velikosti
     // okna zustavaji stejne, meni se jen viewport).
-    struct FrameInfo {
+    struct FrameInfo
+    {
         TargetHandle framebuffer;  // barevny target okna
         TargetHandle depthbuffer;  // hloubkovy target stejneho rozmeru
         Viewport viewport;         // cely framebuffer: { 0, 0, sirka, vyska }

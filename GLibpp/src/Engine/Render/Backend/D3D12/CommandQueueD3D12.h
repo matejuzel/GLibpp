@@ -7,7 +7,8 @@
 #include <utility>
 #include <vector>
 
-namespace GLibpp::Render {
+namespace GLibpp::Render
+{
 
     // Prikazy pro kartu. Direct3D 12 nic neprovadi hned: volani se zapisuji do
     // seznamu a karta je dostane az v submitAndWait(), ktere pocka, az je dokonci.
@@ -41,11 +42,17 @@ namespace GLibpp::Render {
         CommandQueueD3D12& operator=(const CommandQueueD3D12&) = delete;
 
         // fronta sama, pro swap chain (PresenterD3D12)
-        ID3D12CommandQueue& queueOnCard() noexcept { return *queue.Get(); }
+        ID3D12CommandQueue& queueOnCard() noexcept
+        {
+            return *queue.Get();
+        }
 
         // Seznam, do ktereho se prave zapisuje; nullptr = predchozi submitAndWait
         // selhal a novy seznam neotevrel (ztracena karta) - kresleni se preskoci.
-        ID3D12GraphicsCommandList* list() noexcept { return recording ? commands.Get() : nullptr; }
+        ID3D12GraphicsCommandList* list() noexcept
+        {
+            return recording ? commands.Get() : nullptr;
+        }
 
         // Preda zapsane prikazy karte, pocka na ne a otevre novy seznam. Pri
         // neuspechu prikazy propadnou a pristi volani to zkusi znovu; kdyz se
@@ -63,10 +70,16 @@ namespace GLibpp::Render {
                     ID3D12CommandList* const lists[] = { commands.Get() };
                     queue->ExecuteCommandLists(1, lists);
                     result = queue->Signal(fence.Get(), ++submitted);
-                    if (SUCCEEDED(result)) result = wait();
+                    if (SUCCEEDED(result))
+                    {
+                        result = wait();
+                    }
                 }
             }
-            if (fence->GetCompletedValue() >= submitted) kept.clear();
+            if (fence->GetCompletedValue() >= submitted)
+            {
+                kept.clear();
+            }
             const HRESULT reopened = reopen();
             return FAILED(result) ? result : reopened;
         }
@@ -75,9 +88,18 @@ namespace GLibpp::Render {
         // submitAndWait. Bez pameti na zapis ho dokonci hned.
         void keep(std::shared_ptr<void> object) noexcept
         {
-            if (!object) return;
-            try { kept.push_back(std::move(object)); }
-            catch (...) { submitAndWait(); }
+            if (!object)
+            {
+                return;
+            }
+            try
+            {
+                kept.push_back(std::move(object));
+            }
+            catch (...)
+            {
+                submitAndWait();
+            }
         }
 
     private:
@@ -87,16 +109,27 @@ namespace GLibpp::Render {
         {
             // bez udalosti: volani se vrati, az karta dojde az sem
             if (FAILED(fence->SetEventOnCompletion(submitted, nullptr)))
-                while (fence->GetCompletedValue() < submitted) Sleep(1);
+            {
+                while (fence->GetCompletedValue() < submitted)
+                {
+                    Sleep(1);
+                }
+            }
             return fence->GetCompletedValue() == UINT64_MAX ? DXGI_ERROR_DEVICE_REMOVED : S_OK;
         }
 
         HRESULT reopen() noexcept
         {
             // pamet prikazu, ktere karta mozna jeste cte, se prepsat nesmi
-            if (fence->GetCompletedValue() < submitted) return DXGI_ERROR_WAS_STILL_DRAWING;
+            if (fence->GetCompletedValue() < submitted)
+            {
+                return DXGI_ERROR_WAS_STILL_DRAWING;
+            }
             HRESULT result = memory->Reset();
-            if (SUCCEEDED(result)) result = commands->Reset(memory.Get(), nullptr);
+            if (SUCCEEDED(result))
+            {
+                result = commands->Reset(memory.Get(), nullptr);
+            }
             recording = SUCCEEDED(result);
             return result;
         }

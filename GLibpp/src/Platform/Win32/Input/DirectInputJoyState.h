@@ -19,10 +19,12 @@
 // ControllerDirectInput.cpp a testy - <dinput.h> se tak nedostane do
 // hlavicek, ktere vklada hostitel.
 
-namespace GLibpp::Platform {
+namespace GLibpp::Platform
+{
 
     // Rozsah jedne osy, jak ho zarizeni hlasi (DIPROP_RANGE); present = osu ma.
-    struct DirectInputAxisRange {
+    struct DirectInputAxisRange
+    {
         bool present = false;
         int32_t min = 0;
         int32_t max = 0;
@@ -44,13 +46,18 @@ namespace GLibpp::Platform {
         };
 
         Input::ControllerReading out;
-        for (size_t a = 0; a < Input::kControllerAxisCount; ++a) {
+        for (size_t a = 0; a < Input::kControllerAxisCount; ++a)
+        {
             out.axes[a] = ranges[a].present
                 ? Input::normalizeAxis(static_cast<int32_t>(raw[a]), ranges[a].min, ranges[a].max)
                 : 0.0f;
         }
-        for (size_t b = 0; b < Input::kControllerButtonCount; ++b) {
-            if (js.rgbButtons[b] & 0x80) out.down[b / 64] |= uint64_t(1) << (b % 64);
+        for (size_t b = 0; b < Input::kControllerButtonCount; ++b)
+        {
+            if (js.rgbButtons[b] & 0x80)
+            {
+                out.down[b / 64] |= uint64_t(1) << (b % 64);
+            }
         }
         return out;
     }

@@ -22,22 +22,39 @@ using GLibpp::Assets::GlmeshLoader;
 using GLibpp::Geometry::MeshData;
 using GLibppTests::check;
 
-namespace {
+namespace
+{
 
     // sestavi soubor .glmesh po polozkach - test pise format podle kontraktu,
     // ne kodem loaderu
-    struct Builder {
+    struct Builder
+    {
         std::vector<uint8_t> bytes;
 
-        void raw(const void* p, size_t n) { const uint8_t* b = static_cast<const uint8_t*>(p); bytes.insert(bytes.end(), b, b + n); }
-        void u32(uint32_t v) { raw(&v, 4); }
-        void f32(float v) { raw(&v, 4); }
+        void raw(const void* p, size_t n)
+        {
+            const uint8_t* b = static_cast<const uint8_t*>(p);
+            bytes.insert(bytes.end(), b, b + n);
+        }
+
+        void u32(uint32_t v)
+        {
+            raw(&v, 4);
+        }
+
+        void f32(float v)
+        {
+            raw(&v, 4);
+        }
 
         void header(uint32_t version, uint32_t flags, uint32_t vertices, uint32_t indices)
         {
             const char magic[8] = { 'G', 'L', 'M', 'E', 'S', 'H', '\0', '\0' };
             raw(magic, 8);
-            u32(version); u32(flags); u32(vertices); u32(indices);
+            u32(version);
+            u32(flags);
+            u32(vertices);
+            u32(indices);
         }
     };
 
@@ -47,27 +64,52 @@ namespace {
         Builder b;
         b.header(1, withUv ? 1u : 0u, 4, 6);
         const float pos[4][3] = { {0, 0, 0}, {2, 0, 0}, {2, 3, 0}, {0, 3, -1.5f} };
-        for (const auto& p : pos) { b.f32(p[0]); b.f32(p[1]); b.f32(p[2]); }
-        if (withUv) {
-            const float uv[4][2] = { {0, 1}, {1, 1}, {1, 0}, {0.25f, 0.125f} };
-            for (const auto& t : uv) { b.f32(t[0]); b.f32(t[1]); }
+        for (const auto& p : pos)
+        {
+            b.f32(p[0]);
+            b.f32(p[1]);
+            b.f32(p[2]);
         }
-        for (uint32_t i : { 0u, 1u, 2u, 0u, 2u, 3u }) b.u32(i);
+        if (withUv)
+        {
+            const float uv[4][2] = { {0, 1}, {1, 1}, {1, 0}, {0.25f, 0.125f} };
+            for (const auto& t : uv)
+            {
+                b.f32(t[0]);
+                b.f32(t[1]);
+            }
+        }
+        for (uint32_t i : { 0u, 1u, 2u, 0u, 2u, 3u })
+        {
+            b.u32(i);
+        }
         return b;
     }
 
     bool throws(const std::vector<uint8_t>& bytes)
     {
-        try { (void)GlmeshLoader::LoadFromBytes(bytes.data(), bytes.size()); }
-        catch (const std::exception&) { return true; }
+        try
+        {
+            (void)GlmeshLoader::LoadFromBytes(bytes.data(), bytes.size());
+        }
+        catch (const std::exception&)
+        {
+            return true;
+        }
         return false;
     }
 
     // vyhodi a v hlasce je dany text (overuje, ze odmitnuti ma spravny duvod)
     bool throwsWith(const std::vector<uint8_t>& bytes, const char* reason)
     {
-        try { (void)GlmeshLoader::LoadFromBytes(bytes.data(), bytes.size()); }
-        catch (const std::exception& e) { return std::string(e.what()).find(reason) != std::string::npos; }
+        try
+        {
+            (void)GlmeshLoader::LoadFromBytes(bytes.data(), bytes.size());
+        }
+        catch (const std::exception& e)
+        {
+            return std::string(e.what()).find(reason) != std::string::npos;
+        }
         return false;
     }
 
@@ -100,12 +142,14 @@ namespace {
         }
         {
             Builder b = quad(true);
-            const uint32_t v2 = 2; std::memcpy(b.bytes.data() + 8, &v2, 4);
+            const uint32_t v2 = 2;
+            std::memcpy(b.bytes.data() + 8, &v2, 4);
             check(throws(b.bytes), "glmesh: jina verze je chyba");
         }
         {
             Builder b = quad(true);
-            const uint32_t f = 3; std::memcpy(b.bytes.data() + 12, &f, 4);
+            const uint32_t f = 3;
+            std::memcpy(b.bytes.data() + 12, &f, 4);
             check(throws(b.bytes), "glmesh: nezname priznaky jsou chyba");
         }
         {
@@ -121,12 +165,14 @@ namespace {
         {
             // bez UV, ale s daty UV v souboru: velikost nesedi
             Builder b = quad(true);
-            const uint32_t f = 0; std::memcpy(b.bytes.data() + 12, &f, 4);
+            const uint32_t f = 0;
+            std::memcpy(b.bytes.data() + 12, &f, 4);
             check(throws(b.bytes), "glmesh: priznak UV musi sedet s daty");
         }
         {
             Builder b = quad(true);
-            const uint32_t bad = 4; std::memcpy(b.bytes.data() + b.bytes.size() - 4, &bad, 4);
+            const uint32_t bad = 4;
+            std::memcpy(b.bytes.data() + b.bytes.size() - 4, &bad, 4);
             check(throws(b.bytes), "glmesh: index rovny poctu vrcholu je chyba");
         }
         {
@@ -136,9 +182,16 @@ namespace {
             check(throws(b.bytes), "glmesh: pozice NaN je chyba");
         }
         {
-            Builder b; b.header(1, 0, 3, 4);
-            for (int i = 0; i < 9; ++i) b.f32(0.0f);
-            for (int i = 0; i < 4; ++i) b.u32(0);
+            Builder b;
+            b.header(1, 0, 3, 4);
+            for (int i = 0; i < 9; ++i)
+            {
+                b.f32(0.0f);
+            }
+            for (int i = 0; i < 4; ++i)
+            {
+                b.u32(0);
+            }
             check(throws(b.bytes), "glmesh: pocet indexu mimo nasobek 3 je chyba");
         }
         {
@@ -148,25 +201,35 @@ namespace {
             check(throwsWith(b.bytes, "konecne"), "glmesh: pozice nekonecno je chyba");
         }
         {
-            Builder b; b.header(1, 0, 3, 0);
-            for (int i = 0; i < 9; ++i) b.f32(0.0f);
+            Builder b;
+            b.header(1, 0, 3, 0);
+            for (int i = 0; i < 9; ++i)
+            {
+                b.f32(0.0f);
+            }
             check(throwsWith(b.bytes, "nasobek 3"), "glmesh: nulovy pocet indexu je chyba");
         }
         {
-            Builder b; b.header(1, 0, 0, 0);
+            Builder b;
+            b.header(1, 0, 0, 0);
             check(throws(b.bytes), "glmesh: sit bez vrcholu je chyba");
         }
         {
             // obrovsky pocet v hlavicce: velikost se pocita v 64 bitech a nesedi
-            Builder b; b.header(1, 1, 0xFFFFFFFFu, 0xFFFFFFFDu);
+            Builder b;
+            b.header(1, 1, 0xFFFFFFFFu, 0xFFFFFFFDu);
             check(throws(b.bytes), "glmesh: obri pocty v hlavicce nepretecou a jsou chyba");
         }
         {
             // 2^30 vrcholu x 12 B = 3 * 2^32: ve 32 bitech by vyslo 0 a soubor
             // s hlavickou a tremi indexy (36 B) by "sedel" - velikost se musi
             // pocitat v 64 bitech
-            Builder b; b.header(1, 0, 0x40000000u, 3);
-            for (int i = 0; i < 3; ++i) b.u32(0);
+            Builder b;
+            b.header(1, 0, 0x40000000u, 3);
+            for (int i = 0; i < 3; ++i)
+            {
+                b.u32(0);
+            }
             check(throwsWith(b.bytes, "neodpovida hlavicce"), "glmesh: velikost se pocita bez preteceni (2^30 vrcholu neprojde)");
         }
         {
@@ -189,7 +252,8 @@ namespace {
             std::ofstream(bad, std::ios::binary).write(reinterpret_cast<const char*>(b.bytes.data()), std::streamsize(b.bytes.size() - 1));
         }
         bool loaded = false;
-        try {
+        try
+        {
             const MeshData m = GLibpp::Assets::ModelImporter().load(good.string()).mesh;
             loaded = m.positions.size() == 4 && m.indices.size() == 6 && m.uvs.size() == 8
                 && m.positions[3].z == -1.5f;
@@ -202,14 +266,23 @@ namespace {
             const std::string utf8Path = GLibpp::Core::pathToUtf8(dir) + "/\xC4\x8Dtverec.glmesh"; // "čtverec.glmesh"
             std::filesystem::copy_file(good, GLibpp::Core::pathFromUtf8(utf8Path), std::filesystem::copy_options::overwrite_existing, ec);
             bool utf8Loaded = false;
-            try { utf8Loaded = GLibpp::Assets::ModelImporter().load(utf8Path).mesh.positions.size() == 4; }
+            try
+            {
+                utf8Loaded = GLibpp::Assets::ModelImporter().load(utf8Path).mesh.positions.size() == 4;
+            }
             catch (const std::exception&) {}
             check(utf8Loaded, "glmesh: soubor s diakritikou v ceste (UTF-8) se nacte");
         }
 
         std::string message;
-        try { (void)GLibpp::Assets::ModelImporter().load(bad.string()); }
-        catch (const std::exception& e) { message = e.what(); }
+        try
+        {
+            (void)GLibpp::Assets::ModelImporter().load(bad.string());
+        }
+        catch (const std::exception& e)
+        {
+            message = e.what();
+        }
         check(message.find("neodpovida hlavicce") != std::string::npos && message.find("zkraceny.glmesh") != std::string::npos,
             "glmesh: zkraceny soubor z disku se odmitne a hlaska uvede cestu");
     }
@@ -221,14 +294,21 @@ namespace {
         check(loader.supportsExtension(".glmesh") && !loader.supportsExtension(".obj"),
             "glmesh: loader se hlasi jen k pripone .glmesh");
         bool unknownThrows = false;
-        try { GLibpp::Assets::ModelImporter().load("neexistuje.glmesh"); }
-        catch (const std::runtime_error& e) { unknownThrows = std::string(e.what()).find("GlmeshLoader") != std::string::npos; }
+        try
+        {
+            GLibpp::Assets::ModelImporter().load("neexistuje.glmesh");
+        }
+        catch (const std::runtime_error& e)
+        {
+            unknownThrows = std::string(e.what()).find("GlmeshLoader") != std::string::npos;
+        }
         check(unknownThrows, "glmesh: ModelImporter posle .glmesh do GlmeshLoaderu (chybejici soubor hlasi on)");
     }
 
 }
 
-namespace GLibppTests {
+namespace GLibppTests
+{
 
     void runGlmeshTests()
     {

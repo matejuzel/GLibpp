@@ -2,7 +2,8 @@
 
 #include "RenderTargetDescriptor.h"
 
-namespace GLibpp::Render {
+namespace GLibpp::Render
+{
 
     // Spolecny zaklad targetu kazdeho backendu (RenderTargetDIB,
     // RenderTargetCUDA): nese jeho popis. Backend z ni dedi a pridava vlastni
@@ -24,7 +25,10 @@ namespace GLibpp::Render {
         // vyjimku a target jen oznaci jako rozbity (CUDA, Chyba-14), ji
         // prekryje vlastni - engine takovy target pri pristi zmene rozmeru
         // postavi znovu, i kdyz rozmer uz ma.
-        bool isUsable() const noexcept { return true; }
+        bool isUsable() const noexcept
+        {
+            return true;
+        }
 
         RenderTargetBase() = default;
         RenderTargetBase(const RenderTargetDescriptor& descriptor) :descriptor(descriptor) {}

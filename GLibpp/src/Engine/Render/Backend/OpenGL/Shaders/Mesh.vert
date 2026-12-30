@@ -4,9 +4,21 @@
 #include "MeshGeometry.glsl"
 #include "VertexProgram.glsl"   // backend sem da vertex shader materialu
 
-layout(std430, binding = 2) readonly buffer Uvs { vec2 uvs[]; };
-layout(std430, binding = 3) readonly buffer Normals { float normals[]; };
-layout(std430, binding = 5) readonly buffer Colors { uint colors[]; };   // ARGB
+layout(std430, binding = 2) readonly buffer Uvs
+{
+    vec2 uvs[];
+};
+
+layout(std430, binding = 3) readonly buffer Normals
+{
+    float normals[];
+};
+
+// ARGB
+layout(std430, binding = 5) readonly buffer Colors
+{
+    uint colors[];
+};
 
 flat out vec4 vColor;
 flat out vec3 vIntensity;   // ploche osvetleni
@@ -39,7 +51,10 @@ bool outside(vec4 a, vec4 b, vec4 c)
     return any(low) || any(high);
 }
 
-bool inside(vec4 c) { return all(lessThanEqual(abs(c.xyz), vec3(c.w))); }
+bool inside(vec4 c)
+{
+    return all(lessThanEqual(abs(c.xyz), vec3(c.w)));
+}
 
 void main()
 {
@@ -50,15 +65,22 @@ void main()
 
     vec3 n = cross(b.view - a.view, c.view - a.view);
     float len = length(n);
-    if (len > 0.00001) n /= len;
+    if (len > 0.00001)
+    {
+        n /= len;
+    }
 
     vColor = instances[gl_InstanceID].color;
     vIntensity = lambert(n);
     vUv = uvs[indices[id]] + vec2(u[3].w, u[6].w);   // posun textury v case
     vNormal = n;
-    if (shaderId() == kSmooth && u[4].w != 0.0) {
+    if (shaderId() == kSmooth && u[4].w != 0.0)
+    {
         vec3 own = normalAt(id);
-        if (own != vec3(0.0)) vNormal = own;
+        if (own != vec3(0.0))
+        {
+            vNormal = own;
+        }
     }
 
     vView = id == first ? a.view : id == first + 1u ? b.view : c.view;
@@ -72,6 +94,8 @@ void main()
     // nekresli vubec (jako DIB)
     if (outside(a.clip, b.clip, c.clip)
         || (u[4].y != 0.0 && !(inside(a.clip) && inside(b.clip) && inside(c.clip))))
+    {
         clip = vec4(0.0, 0.0, 2.0, 1.0);
+    }
     gl_Position = clip;
 }

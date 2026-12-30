@@ -2,14 +2,17 @@
 
 #include "FragmentShader.h"
 
-namespace GLibpp::Render {
+namespace GLibpp::Render
+{
 
     // Passthrough: vraci zakladni barvu instance beze zmeny.
     // Presne semantika puvodniho drawTriangle(color) - stoji na ni stavajici
     // testy rasterizace (presne hodnoty barev vcetne depth testu).
-    struct ShaderSolid {
+    struct ShaderSolid
+    {
 
-        struct TriCtx {
+        struct TriCtx
+        {
             uint32_t color;
         };
 

@@ -39,7 +39,8 @@ using GLibppTests::check;
 using Core::LogLevel;
 using Core::LogRecord;
 
-namespace {
+namespace
+{
 
     // ---- 1) buffer ----
     void testBuffer()
@@ -62,7 +63,10 @@ namespace {
         {
             Core::LogBuffer<4> buffer;
             bool all = true;
-            for (int i = 0; i < 4; ++i) all = buffer.push(LogLevel::Info, "%d", i) && all;
+            for (int i = 0; i < 4; ++i)
+            {
+                all = buffer.push(LogLevel::Info, "%d", i) && all;
+            }
             check(all, "buffer: vejde se prave tolik hlaseni, kolik je kapacita");
             check(!buffer.push(LogLevel::Info, "navic"), "buffer: zapis do plneho vrati false");
             buffer.push(LogLevel::Info, "navic");
@@ -77,7 +81,8 @@ namespace {
             // nekolik kol dokola: misto se po precteni znovu pouzije a poradi plati dal
             bool order = true;
             int expected = 1;
-            for (int i = 5; i < 200; ++i) {
+            for (int i = 5; i < 200; ++i)
+            {
                 order = buffer.pop(r) && std::atoi(r.text) == expected && order;
                 ++expected;
                 order = buffer.push(LogLevel::Info, "%d", i) && order;
@@ -119,34 +124,52 @@ namespace {
         bool orderOk = true;
         bool intactOk = true;
 
-        std::thread reader([&]() {
+        std::thread reader([&]()
+        {
             LogRecord r;
-            for (;;) {
+            for (;;)
+            {
                 const bool done = writersDone.load(std::memory_order_acquire);
-                while (buffer->pop(r)) {
+                while (buffer->pop(r))
+                {
                     ++popped;
                     int thread = -1, index = -1, check1 = -1;
                     if (sscanf_s(r.text, "t%d i%d c%d", &thread, &index, &check1) != 3 ||
                         thread < 0 || thread >= kThreads || check1 != thread * 1000003 + index ||
-                        r.level != (thread % 2 ? LogLevel::Warning : LogLevel::Info)) {
+                        r.level != (thread % 2 ? LogLevel::Warning : LogLevel::Info))
+                    {
                         intactOk = false;
                         continue;
                     }
-                    if (index <= lastSeen[thread]) orderOk = false;
+                    if (index <= lastSeen[thread])
+                    {
+                        orderOk = false;
+                    }
                     lastSeen[thread] = index;
                 }
-                if (done) break;
+                if (done)
+                {
+                    break;
+                }
             }
         });
 
         std::vector<std::thread> writers;
-        for (int t = 0; t < kThreads; ++t) {
-            writers.emplace_back([&buffer, t]() {
+        for (int t = 0; t < kThreads; ++t)
+        {
+            writers.emplace_back([&buffer, t]()
+            {
                 const LogLevel level = t % 2 ? LogLevel::Warning : LogLevel::Info;
-                for (int i = 0; i < kPerThread; ++i) buffer->push(level, "t%d i%d c%d", t, i, t * 1000003 + i);
+                for (int i = 0; i < kPerThread; ++i)
+                {
+                    buffer->push(level, "t%d i%d c%d", t, i, t * 1000003 + i);
+                }
             });
         }
-        for (std::thread& w : writers) w.join();
+        for (std::thread& w : writers)
+        {
+            w.join();
+        }
         writersDone.store(true, std::memory_order_release);
         reader.join();
 
@@ -177,38 +200,68 @@ namespace {
         bool orderOk = true;
         std::vector<int> lastSeen(kThreads, -1);
 
-        std::thread reader([&]() {
+        std::thread reader([&]()
+        {
             LogRecord r;
-            for (;;) {
+            for (;;)
+            {
                 const bool done = writersDone.load(std::memory_order_acquire);
-                while (buffer.pop(r)) {
+                while (buffer.pop(r))
+                {
                     ++popped;
                     int thread = -1, index = -1, consumed = 0;
                     if (sscanf_s(r.text, "t%d i%d %n", &thread, &index, &consumed) != 2 ||
-                        thread < 0 || thread >= kThreads || r.truncated) {
+                        thread < 0 || thread >= kThreads || r.truncated)
+                    {
                         intactOk = false;
                         continue;
                     }
                     const char* tail = r.text + consumed;
                     const char fill = static_cast<char>('a' + thread);
-                    for (size_t i = 0; i < kTail; ++i) if (tail[i] != fill) { intactOk = false; break; }
-                    if (tail[kTail] != '\0') intactOk = false;
-                    if (index != lastSeen[thread] + 1) orderOk = false;
+                    for (size_t i = 0; i < kTail; ++i)
+                    {
+                        if (tail[i] != fill)
+                        {
+                            intactOk = false;
+                            break;
+                        }
+                    }
+                    if (tail[kTail] != '\0')
+                    {
+                        intactOk = false;
+                    }
+                    if (index != lastSeen[thread] + 1)
+                    {
+                        orderOk = false;
+                    }
                     lastSeen[thread] = index;
                 }
-                if (done) break;
+                if (done)
+                {
+                    break;
+                }
             }
         });
 
         std::vector<std::thread> writers;
-        for (int t = 0; t < kThreads; ++t) {
-            writers.emplace_back([&buffer, t]() {
+        for (int t = 0; t < kThreads; ++t)
+        {
+            writers.emplace_back([&buffer, t]()
+            {
                 const std::string tail(kTail, static_cast<char>('a' + t));
                 for (int i = 0; i < kPerThread; ++i)
-                    while (!buffer.push(LogLevel::Info, "t%d i%d %s", t, i, tail.c_str())) std::this_thread::yield();
+                {
+                    while (!buffer.push(LogLevel::Info, "t%d i%d %s", t, i, tail.c_str()))
+                    {
+                        std::this_thread::yield();
+                    }
+                }
             });
         }
-        for (std::thread& w : writers) w.join();
+        for (std::thread& w : writers)
+        {
+            w.join();
+        }
         writersDone.store(true, std::memory_order_release);
         reader.join();
 
@@ -221,7 +274,8 @@ namespace {
     // ---- 3) radek vystupu ----
     void testFormatLine()
     {
-        auto line = [](LogLevel level, const char* text, bool truncated) {
+        auto line = [](LogLevel level, const char* text, bool truncated)
+        {
             LogRecord r;
             r.level = level;
             r.truncated = truncated;
@@ -265,13 +319,15 @@ namespace {
     }
 
     // ---- 5) LogWriter ----
-    struct Captured {
+    struct Captured
+    {
         std::vector<std::pair<LogLevel, std::string>> lines;
         std::atomic<int> count{ 0 };
 
         Core::LogWriter::Sink sink()
         {
-            return [this](LogLevel level, std::string_view line) {
+            return [this](LogLevel level, std::string_view line)
+            {
                 lines.emplace_back(level, std::string(line));
                 count.fetch_add(1, std::memory_order_release);
             };
@@ -288,10 +344,13 @@ namespace {
             {
                 Core::LogWriter writer(*buffer, out.sink());
 
-                auto waitFor = [&out](int count) {
+                auto waitFor = [&out](int count)
+                {
                     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
                     while (out.count.load(std::memory_order_acquire) < count && std::chrono::steady_clock::now() < deadline)
+                    {
                         std::this_thread::sleep_for(std::chrono::milliseconds(1));
+                    }
                 };
 
                 // nejdriv vypise, co bylo pred nim, a usne
@@ -316,8 +375,13 @@ namespace {
         {
             auto buffer = std::make_unique<Core::Log::Buffer>();
             Captured out;
-            for (size_t i = 0; i < Core::Log::kCapacity + 3; ++i) buffer->push(LogLevel::Info, "%zu", i);
-            { Core::LogWriter writer(*buffer, out.sink()); }
+            for (size_t i = 0; i < Core::Log::kCapacity + 3; ++i)
+            {
+                buffer->push(LogLevel::Info, "%zu", i);
+            }
+            {
+                Core::LogWriter writer(*buffer, out.sink());
+            }
 
             const bool all = out.lines.size() == Core::Log::kCapacity + 1 &&
                 out.lines.front().second == "0" &&
@@ -358,8 +422,12 @@ namespace {
             buffer->push(LogLevel::Info, "spatny");
             buffer->push(LogLevel::Info, "dobry");
             {
-                Core::LogWriter writer(*buffer, [&lines](LogLevel, std::string_view line) {
-                    if (line == "spatny") throw std::runtime_error("vystup selhal");
+                Core::LogWriter writer(*buffer, [&lines](LogLevel, std::string_view line)
+                {
+                    if (line == "spatny")
+                    {
+                        throw std::runtime_error("vystup selhal");
+                    }
                     lines.emplace_back(line);
                 });
             }
@@ -368,7 +436,8 @@ namespace {
     }
 }
 
-namespace {
+namespace
+{
 
     // ---- 6) diakritika ----
 
@@ -381,11 +450,22 @@ namespace {
     {
         const HANDLE screen = CreateConsoleScreenBuffer(GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE,
                                                         nullptr, CONSOLE_TEXTMODE_BUFFER, nullptr);
-        if (screen == INVALID_HANDLE_VALUE) return false;
+        if (screen == INVALID_HANDLE_VALUE)
+        {
+            return false;
+        }
         const int file = _open_osfhandle(reinterpret_cast<intptr_t>(screen), _O_TEXT);
-        if (file < 0) { CloseHandle(screen); return false; }
+        if (file < 0)
+        {
+            CloseHandle(screen);
+            return false;
+        }
         std::FILE* stream = _fdopen(file, "w");
-        if (!stream) { _close(file); return false; }
+        if (!stream)
+        {
+            _close(file);
+            return false;
+        }
 
         // jina kodova stranka nez UTF-8: v te by prosel i zapis bajtu UTF-8
         const UINT codePage = GetConsoleOutputCP();
@@ -397,7 +477,10 @@ namespace {
         DWORD read = 0;
         ReadConsoleOutputCharacterW(screen, cells, 40, COORD{ 0, 0 }, &read);
         shown.assign(cells, read);
-        while (!shown.empty() && shown.back() == L' ') shown.pop_back();
+        while (!shown.empty() && shown.back() == L' ')
+        {
+            shown.pop_back();
+        }
         std::fclose(stream);   // zavre i obrazovku
         return true;
     }
@@ -419,7 +502,8 @@ namespace {
             std::FILE* file = nullptr;
             const bool opened = tmpfile_s(&file) == 0 && file != nullptr;
             check(opened, "zapisovac: docasny soubor testu jde vytvorit");
-            if (opened) {
+            if (opened)
+            {
                 Platform::writeLogToStream(file, kAccentedUtf8);
                 std::rewind(file);
                 char bytes[64] = {};
@@ -432,8 +516,14 @@ namespace {
         }
         {
             std::wstring shown;
-            if (throughConsole(kAccentedUtf8, shown)) check(shown == kAccentedWide, "zapisovac: konzole ukaze diakritiku spravne");
-            else std::printf("       (preskoceno: proces nema konzoli)\n");
+            if (throughConsole(kAccentedUtf8, shown))
+            {
+                check(shown == kAccentedWide, "zapisovac: konzole ukaze diakritiku spravne");
+            }
+            else
+            {
+                std::printf("       (preskoceno: proces nema konzoli)\n");
+            }
         }
         {
             // orez: znak rozseknuty koncem zaznamu se vynecha cely, dokonceny zustane
@@ -456,7 +546,8 @@ namespace {
     }
 }
 
-namespace GLibppTests {
+namespace GLibppTests
+{
 
     void runLogTests()
     {

@@ -4,9 +4,15 @@
 #include "MeshData.h"
 
 // dopredna deklarace - vnoreny Handle na typu T nezavisi
-namespace GLibpp::Assets { struct TextureData; struct Material; struct StaticSet; }
+namespace GLibpp::Assets
+{
+    struct TextureData;
+    struct Material;
+    struct StaticSet;
+}
 
-namespace GLibpp::Assets {
+namespace GLibpp::Assets
+{
 
 // jednotny handle system: Core::Handle<T> (Handle.h), vydava ho StableRegistry<T>
 // (typova bezpecnost zdarma - MeshHandle nelze priradit do TargetHandle apod.)

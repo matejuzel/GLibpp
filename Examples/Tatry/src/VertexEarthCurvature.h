@@ -37,13 +37,16 @@ inline float earthBend(float radius = kEarthRadiusMeters, float refraction = kSt
 // Posouvaji se jen vrcholy, hrany mezi nimi zustanou rovne: trojuhelnik o
 // strane s je uprostred nad spravnou polohou nejvys o bend * s^2 / 4 (pro
 // stranu 1 km 2 cm). Normaly se nenataceji - na 50 km by to bylo pul stupne.
-struct VertexEarthCurvature {
+struct VertexEarthCurvature
+{
 
-    struct Params {
+    struct Params
+    {
         float bend = 0.0f;   // earthBend(); 0, zaporny nebo NaN = rovna zem
     };
 
-    struct Block {
+    struct Block
+    {
         float bend;
         float upX, upY, upZ;                        // jednotkovy smer nahoru ve view space
         float clipUpX, clipUpY, clipUpZ, clipUpW;   // tentyz smer v clip space
@@ -85,9 +88,13 @@ struct VertexEarthCurvature {
     static Vec4 sweep(const Vec4* viewCorners, const Block& b) noexcept
     {
         float most = 0.0f;
-        for (int i = 0; i < 8; ++i) {
+        for (int i = 0; i < 8; ++i)
+        {
             const float d = drop(b, viewCorners[i].x, viewCorners[i].y, viewCorners[i].z);
-            if (d > most) most = d;
+            if (d > most)
+            {
+                most = d;
+            }
         }
         return Vec4(-b.clipUpX * most, -b.clipUpY * most, -b.clipUpZ * most, -b.clipUpW * most);
     }

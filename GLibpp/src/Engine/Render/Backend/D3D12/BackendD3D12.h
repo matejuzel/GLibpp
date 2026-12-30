@@ -24,7 +24,8 @@
 #include <string>
 #include <utility>
 
-namespace GLibpp::Render {
+namespace GLibpp::Render
+{
 
     // Backend na Direct3D 12 (backlog Funkce-5). Kresli do textur na karte, ne
     // do okna. Hotovy snimek bud necha na karte a ukaze ho PresenterD3D12
@@ -70,7 +71,8 @@ namespace GLibpp::Render {
 
         // Prave jedno z obojiho: image se jen vzorkuje, do target (dynamicka
         // textura) se i kresli a zachytava.
-        struct Texture {
+        struct Texture
+        {
             std::shared_ptr<TextureD3D12> image;
             TargetHandle target = TARGET_INVALID;
         };
@@ -79,7 +81,10 @@ namespace GLibpp::Render {
         bool meshUpdateReported = false;   // hlasi se jednou
         bool frameFailing = false;   // probiha rada nepovedenych snimku (hlasi se jen jeji zacatek)
 
-        Target* target(TargetHandle h) noexcept { return targets.isValid(h) ? &targets.get(h) : nullptr; }
+        Target* target(TargetHandle h) noexcept
+        {
+            return targets.isValid(h) ? &targets.get(h) : nullptr;
+        }
 
         Target* colorTarget(TargetHandle h) noexcept
         {
@@ -114,18 +119,24 @@ namespace GLibpp::Render {
         TargetHandle createTextureTarget(const Assets::TextureData& texture)
         {
             const TargetHandle h = targets.add(context.device(), views, RenderTargetDescriptor::Texture(texture.width, texture.height), kReadable);
-            try {
+            try
+            {
                 Target& t = targets.get(h);
                 const std::string what = textureUploadText(texture);
                 const StagedPixelsD3D12 pixels(context.device(), t.texture->GetDesc(), texture, what);
-                if (ID3D12GraphicsCommandList* const list = commands.list()) {
+                if (ID3D12GraphicsCommandList* const list = commands.list())
+                {
                     transitionD3D12(*list, *t.texture.Get(), t.drawState(), D3D12_RESOURCE_STATE_COPY_DEST);
                     pixels.record(*list, *t.texture.Get());
                     transitionD3D12(*list, *t.texture.Get(), D3D12_RESOURCE_STATE_COPY_DEST, t.drawState());
                 }
                 verifyD3D12(submitAndWait(), what);
             }
-            catch (...) { targets.remove(h); throw; }
+            catch (...)
+            {
+                targets.remove(h);
+                throw;
+            }
             return h;
         }
 
@@ -139,13 +150,19 @@ namespace GLibpp::Render {
             return targets.add(context.device(), views, descriptor, kReadable);
         }
 
-        TargetHandle shadowMapCreate(uint32_t size) { return targetCreate(RenderTargetDescriptor::ShadowMap32F(size)); }
+        TargetHandle shadowMapCreate(uint32_t size)
+        {
+            return targetCreate(RenderTargetDescriptor::ShadowMap32F(size));
+        }
 
         void shadowMapBegin(TargetHandle h) noexcept
         {
             ID3D12GraphicsCommandList* const list = commands.list();
             const Target* const map = shadowMap(h);
-            if (!list || !map) return;
+            if (!list || !map)
+            {
+                return;
+            }
             transitionD3D12(*list, *map->texture.Get(), map->drawState(), D3D12_RESOURCE_STATE_DEPTH_WRITE);
             list->ClearDepthStencilView(map->view, D3D12_CLEAR_FLAG_DEPTH, Target::kDepthFar, 0, 0, nullptr);
         }
@@ -154,13 +171,19 @@ namespace GLibpp::Render {
         {
             ID3D12GraphicsCommandList* const list = commands.list();
             const Target* const map = shadowMap(h);
-            if (list && map) transitionD3D12(*list, *map->texture.Get(), D3D12_RESOURCE_STATE_DEPTH_WRITE, map->drawState());
+            if (list && map)
+            {
+                transitionD3D12(*list, *map->texture.Get(), D3D12_RESOURCE_STATE_DEPTH_WRITE, map->drawState());
+            }
         }
 
         // novy target vznikne driv, nez stary zanikne; vyjimka necha stary byt
         TargetHandle targetResize(TargetHandle h, uint32_t width, uint32_t height)
         {
-            if (!targets.isValid(h) || width == 0 || height == 0) return TARGET_INVALID;
+            if (!targets.isValid(h) || width == 0 || height == 0)
+            {
+                return TARGET_INVALID;
+            }
             RenderTargetDescriptor descriptor = targets.get(h).descriptor;
             descriptor.width = width;
             descriptor.height = height;
@@ -171,17 +194,29 @@ namespace GLibpp::Render {
         }
 
         // bloky pameti pro data kresleni; v ustalenem behu nepribyvaji
-        size_t uploadBlockCount() const noexcept { return memory.blockCount(); }
+        size_t uploadBlockCount() const noexcept
+        {
+            return memory.blockCount();
+        }
 
         Target& targetGet(TargetHandle h)
         {
-            if (!targets.isValid(h)) throw std::runtime_error("Invalid TargetHandle: " + std::to_string(h.index) + ", " + std::to_string(h.generation));
+            if (!targets.isValid(h))
+            {
+                throw std::runtime_error("Invalid TargetHandle: " + std::to_string(h.index) + ", " + std::to_string(h.generation));
+            }
             return targets.get(h);
         }
 
-        bool targetIsValid(TargetHandle h) const noexcept { return targets.isValid(h); }
+        bool targetIsValid(TargetHandle h) const noexcept
+        {
+            return targets.isValid(h);
+        }
 
-        DrawingState createDrawingState() noexcept { return DrawingState{}; }
+        DrawingState createDrawingState() noexcept
+        {
+            return DrawingState{};
+        }
 
         // jen pri startu; vyjimka projde ven
         void meshRegister(Assets::MeshHandle h, const Geometry::MeshData& mesh)
@@ -194,10 +229,20 @@ namespace GLibpp::Render {
         void meshUpdate(Assets::MeshHandle h, const Geometry::MeshData& mesh) noexcept
         {
             const std::unique_ptr<MeshD3D12>* const stored = meshes.find(h);
-            if (!stored) return;
-            try { (*stored)->update(context.device(), commands, mesh); }
-            catch (const std::exception& e) {
-                if (!std::exchange(meshUpdateReported, true)) Core::Log::error("%s - mesh se nezmenil (dalsi se nehlasi)", e.what());
+            if (!stored)
+            {
+                return;
+            }
+            try
+            {
+                (*stored)->update(context.device(), commands, mesh);
+            }
+            catch (const std::exception& e)
+            {
+                if (!std::exchange(meshUpdateReported, true))
+                {
+                    Core::Log::error("%s - mesh se nezmenil (dalsi se nehlasi)", e.what());
+                }
             }
         }
 
@@ -211,11 +256,18 @@ namespace GLibpp::Render {
         // jen pri startu; vyjimka projde ven a puvodni obsah necha byt
         void textureRegister(Assets::TextureHandle h, const Assets::TextureData& texture)
         {
-            if (!texture.isValid()) return;
+            if (!texture.isValid())
+            {
+                return;
+            }
             textures.reserve(h);
             Texture fresh;
-            if (texture.dynamic) fresh.target = createTextureTarget(texture);
-            else {
+            if (texture.dynamic)
+            {
+                fresh.target = createTextureTarget(texture);
+            }
+            else
+            {
                 fresh.image = std::make_shared<TextureD3D12>(context.device(), commands, views, mipmaps, texture);
                 commands.keep(fresh.image);
                 // hned, aby se pri startu nehromadily kopie vsech textur
@@ -225,7 +277,10 @@ namespace GLibpp::Render {
             textures.put(h) = std::move(fresh);
         }
 
-        void textureReserve(Assets::TextureHandle h) { textures.reserve(h); }
+        void textureReserve(Assets::TextureHandle h)
+        {
+            textures.reserve(h);
+        }
 
         // Nahraje obsah mista. Nahrani se jen zapise a provede se s pristim
         // snimkem, na kartu se neceka; do te doby je v jeji pameti i stary
@@ -233,12 +288,18 @@ namespace GLibpp::Render {
         // prazdne. Pixely po nahrani preda k uvolneni jinam (retired).
         bool textureStream(Assets::TextureHandle h, PreparedTexture&& texture, PreparedTexture* retired)
         {
-            if (!texture.data.isValid()) return false;
+            if (!texture.data.isValid())
+            {
+                return false;
+            }
             textures.reserve(h);
             textureEvict(h, nullptr);
             auto image = std::make_shared<TextureD3D12>(context.device(), commands, views, mipmaps, texture.data);
             textures.put(h).image = std::move(image);
-            if (retired) *retired = std::move(texture);
+            if (retired)
+            {
+                *retired = std::move(texture);
+            }
             return true;
         }
 
@@ -247,16 +308,23 @@ namespace GLibpp::Render {
         void textureEvict(Assets::TextureHandle h, PreparedTexture*) noexcept
         {
             Texture* const texture = textures.find(h);
-            if (!texture) return;
+            if (!texture)
+            {
+                return;
+            }
             commands.keep(std::move(texture->image));
-            if (const TargetHandle t = std::exchange(texture->target, TARGET_INVALID); targets.isValid(t)) {
+            if (const TargetHandle t = std::exchange(texture->target, TARGET_INVALID); targets.isValid(t))
+            {
                 submitAndWait();
                 targets.remove(t);
             }
             textures.erase(h);
         }
 
-        bool textureResident(Assets::TextureHandle h) const noexcept { return textures.find(h) != nullptr; }
+        bool textureResident(Assets::TextureHandle h) const noexcept
+        {
+            return textures.find(h) != nullptr;
+        }
 
         // Jen dynamicka textura; do staticke se nekresli (vzorkuji se jeji zmensene urovne).
         TargetHandle textureTargetGet(Assets::TextureHandle h) noexcept
@@ -279,28 +347,48 @@ namespace GLibpp::Render {
             const Target* const color = shadowPass ? nullptr : colorTarget(drawingState.framebufferHandle);
             const Target* const depth = shadowPass ? shadowMap(drawingState.depthbufferHandle)
                 : color ? depthTargetFor(*color, drawingState.depthbufferHandle) : nullptr;
-            if (!list || !mesh || !(shadowPass ? depth : color)) return;
+            if (!list || !mesh || !(shadowPass ? depth : color))
+            {
+                return;
+            }
             const Target* const shadows = shadowPass ? nullptr : shadowMap(drawingState.shadows.map);
 
             uint32_t slot = ResourceViewsD3D12::kNone;
             const Target* sampled = nullptr;   // textura, do ktere se jindy kresli
-            if (const Texture* const texture = textures.find(drawingState.texture)) {
-                if (texture->image) slot = texture->image->slot();
+            if (const Texture* const texture = textures.find(drawingState.texture))
+            {
+                if (texture->image)
+                {
+                    slot = texture->image->slot();
+                }
                 // cist texturu, do ktere se prave kresli, nejde: bez textury
-                else if (const Target* const t = target(texture->target); t && t != color) { sampled = t; slot = t->sampled->index; }
+                else if (const Target* const t = target(texture->target); t && t != color)
+                {
+                    sampled = t;
+                    slot = t->sampled->index;
+                }
             }
-            if (sampled) transitionD3D12(*list, *sampled->texture.Get(), sampled->drawState(), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+            if (sampled)
+            {
+                transitionD3D12(*list, *sampled->texture.Get(), sampled->drawState(), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+            }
             geometry.drawMesh(*list, drawingState, color, depth, **mesh,
                               slot, shadows ? shadows->sampled->index : ResourceViewsD3D12::kNone, items, count, wired,
                               frameStatsOn && !shadowPass ? &counter : nullptr);
-            if (sampled) transitionD3D12(*list, *sampled->texture.Get(), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, sampled->drawState());
+            if (sampled)
+            {
+                transitionD3D12(*list, *sampled->texture.Get(), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, sampled->drawState());
+            }
         }
 
         void drawAxis(const DrawingState& drawingState, const Mtx4& transform) noexcept
         {
             ID3D12GraphicsCommandList* const list = commands.list();
             const Target* const color = colorTarget(drawingState.framebufferHandle);
-            if (list && color) geometry.drawAxis(*list, drawingState, *color, transform);
+            if (list && color)
+            {
+                geometry.drawAxis(*list, drawingState, *color, transform);
+            }
         }
 
         // kopie na karte; jiny rozmer nebo druh targetu se preskoci
@@ -309,11 +397,24 @@ namespace GLibpp::Render {
             ID3D12GraphicsCommandList* const list = commands.list();
             const Target* const source = colorTarget(from);
             const Target* const destination = colorTarget(to);
-            if (!list || !source || !destination || source == destination) return;
+            if (!list || !source || !destination || source == destination)
+            {
+                return;
+            }
             const RenderTargetDescriptor& d = source->descriptor;
-            if (d.width != destination->descriptor.width || d.height != destination->descriptor.height) return;
-            if (destination->isMultisampled()) return;   // zachycuje se jen do textur
-            if (source->isMultisampled()) { source->resolveTo(*list, *destination->texture.Get()); return; }
+            if (d.width != destination->descriptor.width || d.height != destination->descriptor.height)
+            {
+                return;
+            }
+            if (destination->isMultisampled())
+            {
+                return;   // zachycuje se jen do textur
+            }
+            if (source->isMultisampled())
+            {
+                source->resolveTo(*list, *destination->texture.Get());
+                return;
+            }
             transitionD3D12(*list, *source->texture.Get(), source->drawState(), D3D12_RESOURCE_STATE_COPY_SOURCE);
             transitionD3D12(*list, *destination->texture.Get(), destination->drawState(), D3D12_RESOURCE_STATE_COPY_DEST);
             list->CopyResource(destination->texture.Get(), source->texture.Get());
@@ -327,7 +428,10 @@ namespace GLibpp::Render {
             const Target* const color = colorTarget(to);
             const Target* const depth = target(from);
             if (!list || !color || !depth || !depth->isDepth() || depth->descriptor.width != color->descriptor.width
-                || depth->descriptor.height != color->descriptor.height) return;
+                || depth->descriptor.height != color->descriptor.height)
+            {
+                return;
+            }
             transitionD3D12(*list, *depth->texture.Get(), depth->drawState(), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
             geometry.drawDepthGray(*list, *depth, *color);
             transitionD3D12(*list, *depth->texture.Get(), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, depth->drawState());
@@ -336,8 +440,14 @@ namespace GLibpp::Render {
         // dokonci zapsane kresleni a pocka
         FrameStats frameStatsTake() noexcept
         {
-            if (!frameStatsOn) return {};
-            if (counter.recorded()) submitAndWait();   // po finishFrame uz neni na co cekat
+            if (!frameStatsOn)
+            {
+                return {};
+            }
+            if (counter.recorded())
+            {
+                submitAndWait();   // po finishFrame uz neni na co cekat
+            }
             return counter.take(commands);
         }
 
@@ -352,10 +462,15 @@ namespace GLibpp::Render {
         void clear(const DrawingState& drawingState) noexcept
         {
             ID3D12GraphicsCommandList* const list = commands.list();
-            if (!list) return;
+            if (!list)
+            {
+                return;
+            }
 
             if (const Target* depth = target(drawingState.depthbufferHandle); depth && depth->isDepth())
+            {
                 list->ClearDepthStencilView(depth->view, D3D12_CLEAR_FLAG_DEPTH, Target::kDepthFar, 0, 0, nullptr);
+            }
 
             if (const Target* color = colorTarget(drawingState.framebufferHandle))
             {
@@ -372,9 +487,17 @@ namespace GLibpp::Render {
         PresentImage finishFrame(TargetHandle h) noexcept
         {
             Target* const color = target(h);
-            if (!color || color->isDepth() || color->isShaderResource()) return {};
+            if (!color || color->isDepth() || color->isShaderResource())
+            {
+                return {};
+            }
             if (color->resolved)
-                if (ID3D12GraphicsCommandList* const list = commands.list()) color->resolveTo(*list, *color->resolved.Get());
+            {
+                if (ID3D12GraphicsCommandList* const list = commands.list())
+                {
+                    color->resolveTo(*list, *color->resolved.Get());
+                }
+            }
             if constexpr (Output == FrameOutputD3D12::Card)
             {
                 if (const HRESULT result = submitAndWait(); FAILED(result)) [[unlikely]]
@@ -386,7 +509,10 @@ namespace GLibpp::Render {
                 finished = { &context.device(), &color->picture(), color->drawState() };
                 return { nullptr, color->descriptor.width, color->descriptor.height, &finished };
             }
-            else return readFrame(*color);
+            else
+            {
+                return readFrame(*color);
+            }
         }
 
     private:
@@ -395,21 +521,29 @@ namespace GLibpp::Render {
         {
             Target* const color = &target;
 
-            if (ID3D12GraphicsCommandList* const list = commands.list()) recordDownload(*list, *color);
+            if (ID3D12GraphicsCommandList* const list = commands.list())
+            {
+                recordDownload(*list, *color);
+            }
             HRESULT result = submitAndWait();
             void* mapped = nullptr;
             const RenderTargetDescriptor& d = color->descriptor;
             // radky na karte byvaji delsi nez obraz (RowPitch), posledni ale ne
             const size_t rowPitch = color->layout.Footprint.RowPitch, rowBytes = size_t(d.width) * sizeof(uint32_t);
             const D3D12_RANGE read{ 0, rowPitch * (d.height - 1) + rowBytes };
-            if (SUCCEEDED(result)) result = color->download->Map(0, &read, &mapped);
+            if (SUCCEEDED(result))
+            {
+                result = color->download->Map(0, &read, &mapped);
+            }
             if (FAILED(result)) [[unlikely]]
             {
                 reportFailedFrame(result);
                 return {};
             }
             for (uint32_t y = 0; y < d.height; ++y)
+            {
                 std::memcpy(color->readback.data() + size_t(y) * d.width, static_cast<const uint8_t*>(mapped) + y * rowPitch, rowBytes);
+            }
             const D3D12_RANGE written{ 0, 0 };
             color->download->Unmap(0, &written);
             frameFailing = false;
@@ -428,11 +562,20 @@ namespace GLibpp::Render {
 
         void reportFailedFrame(HRESULT result) noexcept
         {
-            if (frameFailing) return;
+            if (frameFailing)
+            {
+                return;
+            }
             frameFailing = true;
             const HRESULT removed = context.device().GetDeviceRemovedReason();
-            try { Core::Log::error("Direct3D 12: snimek selhal: %s (dalsi se nehlasi, dokud se snimek nepovede)", failureTextD3D12(FAILED(removed) ? removed : result).c_str()); }
-            catch (...) { Core::Log::error("Direct3D 12: snimek selhal"); }
+            try
+            {
+                Core::Log::error("Direct3D 12: snimek selhal: %s (dalsi se nehlasi, dokud se snimek nepovede)", failureTextD3D12(FAILED(removed) ? removed : result).c_str());
+            }
+            catch (...)
+            {
+                Core::Log::error("Direct3D 12: snimek selhal");
+            }
         }
     };
 

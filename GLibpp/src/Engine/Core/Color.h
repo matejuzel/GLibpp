@@ -3,11 +3,13 @@
 #include <cstdint>
 #include <algorithm>
 
-namespace GLibpp::Core {
+namespace GLibpp::Core
+{
 
 // Barva RGBA po 8 bitech (0..255 na slozku), a = nepruhlednost (255 = plna).
 // Pruhlednost se zatim nepouziva: s obsahem targetu se nic nemicha.
-struct Color {
+struct Color
+{
     uint8_t r;
     uint8_t g;
     uint8_t b;
@@ -31,7 +33,8 @@ struct Color {
 
     // Slozi barvu do 0xAARRGGBB. Jmeno toRGBA je historicke - vysledek je
     // ARGB, tedy pixel ve formatu TextureData a framebufferu.
-    constexpr uint32_t toRGBA() const noexcept {
+    constexpr uint32_t toRGBA() const noexcept
+    {
         return (uint32_t(a) << 24) |
             (uint32_t(r) << 16) |
             (uint32_t(g) << 8) |
@@ -39,11 +42,30 @@ struct Color {
     }
 
     // Předdefinované barvy
-    static constexpr Color Red() noexcept { return Color(255, 0, 0); }
-    static constexpr Color Green() noexcept { return Color(0, 255, 0); }
-    static constexpr Color Blue() noexcept { return Color(0, 0, 255); }
-    static constexpr Color White() noexcept { return Color(255, 255, 255); }
-    static constexpr Color Black() noexcept { return Color(0, 0, 0); }
+    static constexpr Color Red() noexcept
+    {
+        return Color(255, 0, 0);
+    }
+
+    static constexpr Color Green() noexcept
+    {
+        return Color(0, 255, 0);
+    }
+
+    static constexpr Color Blue() noexcept
+    {
+        return Color(0, 0, 255);
+    }
+
+    static constexpr Color White() noexcept
+    {
+        return Color(255, 255, 255);
+    }
+
+    static constexpr Color Black() noexcept
+    {
+        return Color(0, 0, 0);
+    }
 
     // Seda: factor 0 = cerna, 1 = bila; mimo <0, 1> se orizne. Nepruhledna.
     // factor nesmi byt NaN (prevod na uint8_t by byl nedefinovany).

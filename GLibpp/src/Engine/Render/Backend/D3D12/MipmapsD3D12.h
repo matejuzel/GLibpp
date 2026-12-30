@@ -9,7 +9,8 @@
 #include <memory>
 #include <vector>
 
-namespace GLibpp::Render {
+namespace GLibpp::Render
+{
 
     // Vyroba zmensenych urovni textury na karte. Direct3D 12 ji na rozdil od
     // OpenGL nema, dela ji compute shader Shaders/Mipmap.cs.hlsl.
@@ -43,7 +44,10 @@ namespace GLibpp::Render {
         static Slots reserve(ResourceViewsD3D12& views, uint32_t levels)
         {
             Slots slots;
-            for (uint32_t i = 0; i < 2 * (levels - 1); ++i) slots.push_back(std::make_unique<ResourceViewsD3D12::Slot>(views));
+            for (uint32_t i = 0; i < 2 * (levels - 1); ++i)
+            {
+                slots.push_back(std::make_unique<ResourceViewsD3D12::Slot>(views));
+            }
             return slots;
         }
 
@@ -87,7 +91,9 @@ namespace GLibpp::Render {
                 list.Dispatch((size[0] + 7) / 8, (size[1] + 7) / 8, 1);
             }
             for (uint32_t level = 0; level < levels; ++level)
+            {
                 transitionD3D12(list, texture, levels == 1 ? D3D12_RESOURCE_STATE_COPY_DEST : level + 1 == levels ? kWrite : kRead, kDone, level);
+            }
         }
     };
 

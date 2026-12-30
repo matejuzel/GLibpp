@@ -5,7 +5,8 @@
 
 #include <utility>
 
-namespace GLibpp::Render {
+namespace GLibpp::Render
+{
 
     // Nahravani streamovanych textur mimo render vlakno (backlog Streaming-13).
     //
@@ -41,23 +42,42 @@ namespace GLibpp::Render {
 
     enum class StagedStatus { Pending, Ready, Failed };
 
-    struct CpuStagedTexture {
+    struct CpuStagedTexture
+    {
         PreparedTexture texture;
-        StagedStatus status() const noexcept { return StagedStatus::Ready; }
-        const char* error() const noexcept { return ""; }
+
+        StagedStatus status() const noexcept
+        {
+            return StagedStatus::Ready;
+        }
+
+        const char* error() const noexcept
+        {
+            return "";
+        }
     };
 
-    struct CpuTextureUploader {
-        CpuStagedTexture stage(PreparedTexture&& texture) noexcept { return CpuStagedTexture{ std::move(texture) }; }
+    struct CpuTextureUploader
+    {
+        CpuStagedTexture stage(PreparedTexture&& texture) noexcept
+        {
+            return CpuStagedTexture{ std::move(texture) };
+        }
     };
 
     // nahravac backendu: Backend::TextureUploader, jinak CpuTextureUploader
     template <typename Backend>
-    struct TextureUploaderOf { using type = CpuTextureUploader; };
+    struct TextureUploaderOf
+    {
+        using type = CpuTextureUploader;
+    };
 
     template <typename Backend>
         requires requires { typename Backend::TextureUploader; }
-    struct TextureUploaderOf<Backend> { using type = typename Backend::TextureUploader; };
+    struct TextureUploaderOf<Backend>
+    {
+        using type = typename Backend::TextureUploader;
+    };
 
     // zapoji nahranou texturu do mista (render vlakno, mezi snimky); obsah,
     // ktery backend z mista vyndal, da do retired (uvolni se mimo render

@@ -4,7 +4,8 @@
 // Vec4 a Quaternion jsou zamerne globalni (Mtx4.h, Vec4.h, Quaternion.h).
 // Vse je ciste: bez stavu, bez alokace, nic nehazi ani nekontroluje;
 // smi se volat z libovolneho vlakna.
-namespace GLibpp::Math {
+namespace GLibpp::Math
+{
 
     // Ludolfovo cislo v double; pro float static_cast<float>(pi)
     constexpr double pi = 3.14159265358979323846;
@@ -14,10 +15,12 @@ namespace GLibpp::Math {
     {
         return deg * static_cast<float>(pi / 180.0);
     }
+
     constexpr double deg2rad(double deg)
     {
         return deg * pi / 180.0;
     }
+
     constexpr double rad2deg(double rad)
     {
         return rad * 180.0 / pi;

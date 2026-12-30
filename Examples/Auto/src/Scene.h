@@ -12,33 +12,35 @@ enum class FogMode : uint8_t { None, Distance, Ground, Count };
 
 // Stav sveta dema: jen to, co se v case meni. Objekty scenerie a textury se
 // nemeni, takze je drzi hra (DemoGame::objects), ne stav.
-struct Scene {
+struct Scene
+{
 
-	GLibpp::Geometry::Camera camera;
+    GLibpp::Geometry::Camera camera;
 
-	Car car;
+    Car car;
 
-	// Kde by kamera stala bez rozhlizeni mysi (dotahuje se za autem) a o kolik
-	// ji hrac pootocil. Kresli se jen vysledna camera, proto se neinterpoluji.
-	Vec4 followPosition;
-	OrbitLook look;
-	float followDistance = 7.0f;   // jak daleko za autem (zadni napravou) kamera jede, m; meni ji kolecko mysi
+    // Kde by kamera stala bez rozhlizeni mysi (dotahuje se za autem) a o kolik
+    // ji hrac pootocil. Kresli se jen vysledna camera, proto se neinterpoluji.
+    Vec4 followPosition;
+    OrbitLook look;
+    float followDistance = 7.0f;   // jak daleko za autem (zadni napravou) kamera jede, m; meni ji kolecko mysi
 
-	FogMode fog = FogMode::None;
-	bool panels = true;   // panely v rozich obrazu (zrcadlo a hloubka), prepina klavesa P
+    FogMode fog = FogMode::None;
+    bool panels = true;   // panely v rozich obrazu (zrcadlo a hloubka), prepina klavesa P
 
-	friend Scene Slerp(const Scene& a, const Scene& b, float t) {
+    friend Scene Slerp(const Scene& a, const Scene& b, float t)
+    {
 
-		// defaultne vse na current
-		Scene sceneInterpolated = b;
+        // defaultne vse na current
+        Scene sceneInterpolated = b;
 
-		// volitelne jednotlive objekty interpolovat; jmeno rika, co se deje:
-		// kamera se lerpuje (pozice + uhly), auto slerpuje heading quaternion
-		sceneInterpolated.camera = Lerp(a.camera, b.camera, t);
-		sceneInterpolated.car = Slerp(a.car, b.car, t);
+        // volitelne jednotlive objekty interpolovat; jmeno rika, co se deje:
+        // kamera se lerpuje (pozice + uhly), auto slerpuje heading quaternion
+        sceneInterpolated.camera = Lerp(a.camera, b.camera, t);
+        sceneInterpolated.car = Slerp(a.car, b.car, t);
 
-		return sceneInterpolated;
-	}
+        return sceneInterpolated;
+    }
 
 };
 

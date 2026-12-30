@@ -8,7 +8,8 @@
 #include <concepts>
 #include <cstdint>
 
-namespace GLibpp::Render {
+namespace GLibpp::Render
+{
 
     // ---- fragment shadery DIB backendu ----
     //
@@ -51,7 +52,8 @@ namespace GLibpp::Render {
     // je volba shaderu (ShaderToy idiom):
     //     float u01 = (float(px.x) + 0.5f) * uni.invWidth;   // [0, 1]
     //     float uS  = u01 * 2.0f - 1.0f;                     // [-1, 1]
-    struct ShaderUniforms {
+    struct ShaderUniforms
+    {
         float invWidth;  // 1 / sirka viewportu v pixelech
         float invHeight; // 1 / vyska viewportu v pixelech
 
@@ -93,14 +95,29 @@ namespace GLibpp::Render {
     // cim se nasobi slozky jeji barvy, 0..1. Odvracena plocha ma jen ambient.
     GLIB_HD LightColor lightOn(const ShaderUniforms& uni, float dotNL) noexcept
     {
-        if (!(dotNL > 0.0f)) dotNL = 0.0f;
-        if (dotNL > 1.0f) dotNL = 1.0f;
+        if (!(dotNL > 0.0f))
+        {
+            dotNL = 0.0f;
+        }
+        if (dotNL > 1.0f)
+        {
+            dotNL = 1.0f;
+        }
         LightColor c{ uni.ambient.r + dotNL * uni.diffuse.r,
                       uni.ambient.g + dotNL * uni.diffuse.g,
                       uni.ambient.b + dotNL * uni.diffuse.b };
-        if (c.r > 1.0f) c.r = 1.0f;
-        if (c.g > 1.0f) c.g = 1.0f;
-        if (c.b > 1.0f) c.b = 1.0f;
+        if (c.r > 1.0f)
+        {
+            c.r = 1.0f;
+        }
+        if (c.g > 1.0f)
+        {
+            c.g = 1.0f;
+        }
+        if (c.b > 1.0f)
+        {
+            c.b = 1.0f;
+        }
         return c;
     }
 
@@ -134,8 +151,16 @@ namespace GLibpp::Render {
 
         // floor bez std::floor (v /Od je to CRT volani per pixel): int-cast
         // truncuje k nule, pro zaporny vstup je nutna korekce o jednicku
-        int ix = int(fx); if (fx < float(ix)) --ix;
-        int iy = int(fy); if (fy < float(iy)) --iy;
+        int ix = int(fx);
+        if (fx < float(ix))
+        {
+            --ix;
+        }
+        int iy = int(fy);
+        if (fy < float(iy))
+        {
+            --iy;
+        }
 
         const uint32_t wu = uint32_t((fx - float(ix)) * 256.0f);
         const uint32_t wv = uint32_t((fy - float(iy)) * 256.0f);
@@ -143,11 +168,25 @@ namespace GLibpp::Render {
         // fx muze byt az -0.5, takze ix == -1 -> wrap na posledni texel
         uint32_t x0 = uint32_t(ix < 0 ? ix + int(levelWidth) : ix);
         uint32_t y0 = uint32_t(iy < 0 ? iy + int(levelHeight) : iy);
-        if (x0 >= levelWidth)  x0 = 0;
-        if (y0 >= levelHeight) y0 = 0;
+        if (x0 >= levelWidth)
+        {
+            x0 = 0;
+        }
+        if (y0 >= levelHeight)
+        {
+            y0 = 0;
+        }
 
-        uint32_t x1 = x0 + 1; if (x1 >= levelWidth)  x1 = 0;
-        uint32_t y1 = y0 + 1; if (y1 >= levelHeight) y1 = 0;
+        uint32_t x1 = x0 + 1;
+        if (x1 >= levelWidth)
+        {
+            x1 = 0;
+        }
+        uint32_t y1 = y0 + 1;
+        if (y1 >= levelHeight)
+        {
+            y1 = 0;
+        }
 
         const uint32_t* row0 = level + size_t(y0) * levelWidth;
         const uint32_t* row1 = level + size_t(y1) * levelWidth;
@@ -168,15 +207,24 @@ namespace GLibpp::Render {
 #else
         const int32_t e = int32_t((std::bit_cast<uint32_t>(x) >> 23) & 0xFFu) - 127;
 #endif
-        if (e <= 0) return 0;
+        if (e <= 0)
+        {
+            return 0;
+        }
         return (uint32_t(e) < maxLevel) ? uint32_t(e) : maxLevel;
     }
 
     // max(|a|, |b|) bez fabsf (v /Od volani) - obalka stopy pixelu v jedne ose
     GLIB_HD float absMax(float a, float b) noexcept
     {
-        if (a < 0.0f) a = -a;
-        if (b < 0.0f) b = -b;
+        if (a < 0.0f)
+        {
+            a = -a;
+        }
+        if (b < 0.0f)
+        {
+            b = -b;
+        }
         return a > b ? a : b;
     }
 
@@ -185,7 +233,10 @@ namespace GLibpp::Render {
     // ktery si jim krokuje roviny). Delta hrany a 1/det si volajici spocita
     // jednou pro vsechny atributy. Nezavisle na vinuti - det i citatele meni
     // znamenko spolecne.
-    struct ScreenGradient { float dx, dy; };
+    struct ScreenGradient
+    {
+        float dx, dy;
+    };
 
     GLIB_HD ScreenGradient screenGradient(float a0, float a1, float a2,
                                         float ex1, float ey1, float ex2, float ey2,
@@ -198,7 +249,8 @@ namespace GLibpp::Render {
     }
 
     // per-triangle vstup: screen-space vrcholy + atributy
-    struct TriangleInput {
+    struct TriangleInput
+    {
         float x0, y0, z0;   // screen x, y + NDC z (po perspektivnim deleni)
         float x1, y1, z1;
         float x2, y2, z2;
@@ -239,7 +291,8 @@ namespace GLibpp::Render {
     }
 
     // per-pixel vstup
-    struct PixelInput {
+    struct PixelInput
+    {
         int x;
         int y;
         float z;            // interpolovana NDC hloubka pixelu

@@ -4,7 +4,8 @@
 #include <cstddef>
 #include <vector>
 
-namespace GLibpp::Core {
+namespace GLibpp::Core
+{
 
 // Casy snimku za posledni usek (okno) a statistika z nich pro titulek: FPS,
 // nejkratsi a nejdelsi snimek, percentily. Vlastni hodiny nema - casy dostava,
@@ -19,7 +20,8 @@ namespace GLibpp::Core {
 // kratsi usek; FPS zustane spravne.
 //
 // Patri jednomu vlaknu.
-class FrameRateWindow {
+class FrameRateWindow
+{
 public:
 
     // 1 s pri 4096 FPS; pole ma 32 kB
@@ -36,21 +38,41 @@ public:
     // Zapise cas snimku v sekundach (nesmi klesat) a zapomene casy starsi nez okno.
     void push(double time) noexcept
     {
-        while (count > 0 && at(0) < time - window) { dropOldest(); overflowed = false; }
-        if (count == times.size()) { dropOldest(); overflowed = true; }
+        while (count > 0 && at(0) < time - window)
+        {
+            dropOldest();
+            overflowed = false;
+        }
+        if (count == times.size())
+        {
+            dropOldest();
+            overflowed = true;
+        }
         times[(first + count) % times.size()] = time;
         ++count;
     }
 
-    void clear() noexcept { first = 0; count = 0; overflowed = false; }
+    void clear() noexcept
+    {
+        first = 0;
+        count = 0;
+        overflowed = false;
+    }
 
-    size_t size() const noexcept { return count; }
+    size_t size() const noexcept
+    {
+        return count;
+    }
 
     // Snimku za sekundu; mene nez dva casy = 0.
     double fps() const noexcept
     {
-        if (count < 2) return 0.0;
-        if (overflowed) {
+        if (count < 2)
+        {
+            return 0.0;
+        }
+        if (overflowed)
+        {
             const double span = at(count - 1) - at(0);
             return span > 0.0 ? static_cast<double>(count - 1) / span : 0.0;
         }
@@ -60,16 +82,25 @@ public:
     // Nejkratsi a nejdelsi snimek v sekundach; mene nez dva casy = 0.
     double minFrameTime() const noexcept
     {
-        if (count < 2) return 0.0;
+        if (count < 2)
+        {
+            return 0.0;
+        }
         double best = at(1) - at(0);
-        for (size_t i = 2; i < count; ++i) best = (std::min)(best, at(i) - at(i - 1));
+        for (size_t i = 2; i < count; ++i)
+        {
+            best = (std::min)(best, at(i) - at(i - 1));
+        }
         return best;
     }
 
     double maxFrameTime() const noexcept
     {
         double worst = 0.0;
-        for (size_t i = 1; i < count; ++i) worst = (std::max)(worst, at(i) - at(i - 1));
+        for (size_t i = 1; i < count; ++i)
+        {
+            worst = (std::max)(worst, at(i) - at(i - 1));
+        }
         return worst;
     }
 
@@ -77,9 +108,15 @@ public:
     // mene nez tri casy = 0.
     double lowPercentileFps(double p) noexcept
     {
-        if (count < 3) return 0.0;
+        if (count < 3)
+        {
+            return 0.0;
+        }
         const size_t frames = count - 1;
-        for (size_t i = 0; i < frames; ++i) sorted[i] = at(i + 1) - at(i);
+        for (size_t i = 0; i < frames; ++i)
+        {
+            sorted[i] = at(i + 1) - at(i);
+        }
         std::sort(sorted.begin(), sorted.begin() + static_cast<std::ptrdiff_t>(frames));
         const double frameTime = sorted[static_cast<size_t>(p * static_cast<double>(frames - 1))];
         return frameTime > 0.0 ? 1.0 / frameTime : 0.0;
@@ -87,8 +124,16 @@ public:
 
 private:
 
-    double at(size_t i) const noexcept { return times[(first + i) % times.size()]; }
-    void dropOldest() noexcept { first = (first + 1) % times.size(); --count; }
+    double at(size_t i) const noexcept
+    {
+        return times[(first + i) % times.size()];
+    }
+
+    void dropOldest() noexcept
+    {
+        first = (first + 1) % times.size();
+        --count;
+    }
 
     double window;
     std::vector<double> times;    // kruh: count casu od indexu first

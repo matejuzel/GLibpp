@@ -28,7 +28,8 @@
 #include "VertexEarthCurvature.h"
 #include "TestRunner.h"
 
-namespace {
+namespace
+{
 
     namespace Assets = GLibpp::Assets;
     namespace Core = GLibpp::Core;
@@ -47,18 +48,32 @@ namespace {
     }
 
     // shader, ktery nerekne, kam az posouva: objekt pod zaberem zvedne o 40
-    struct VertexLift {
-        struct Params { float nothing = 7.0f; };   // kdyby je dostal jiny shader, pozna se to
-        struct Block { float clipUp[4]; };
+    struct VertexLift
+    {
+        // kdyby je dostal jiny shader, pozna se to
+        struct Params
+        {
+            float nothing = 7.0f;
+        };
+
+        struct Block
+        {
+            float clipUp[4];
+        };
+
         static Block prepare(const Params&, const Mtx4&, const Mtx4& projection) noexcept
         {
             const Vec4 c = projection * Vec4(0.0f, 40.0f, 0.0f, 0.0f);
             return { { c.x, c.y, c.z, c.w } };
         }
+
         static Assets::VertexPosition position(const Assets::VertexInput& in, const Assets::VertexUniforms& uni, const Block& b) noexcept
         {
             Assets::VertexPosition p = Assets::VertexTransform::position(in, uni, {});
-            p.clipX += b.clipUp[0]; p.clipY += b.clipUp[1]; p.clipZ += b.clipUp[2]; p.clipW += b.clipUp[3];
+            p.clipX += b.clipUp[0];
+            p.clipY += b.clipUp[1];
+            p.clipZ += b.clipUp[2];
+            p.clipW += b.clipUp[3];
             p.viewY += 40.0f;
             return p;
         }
@@ -92,7 +107,8 @@ namespace {
                     0.0f, 0.0f, 0.0f, 1.0f);
     }
 
-    struct Stage {
+    struct Stage
+    {
         Render::GuardedBackendDIB backend;
         Assets::ResourceManager resources;
         Render::DrawingState drawingState;
@@ -122,20 +138,38 @@ namespace {
         }
     };
 
-    int red(uint32_t p) { return int((p >> 16) & 0xFF); }
+    int red(uint32_t p)
+    {
+        return int((p >> 16) & 0xFF);
+    }
 
     // jas sede plochy s danym cos(N, L)
-    double brightness(double cosine) { return 200.0 * (0.2 + 0.8 * std::clamp(cosine, 0.0, 1.0)); }
+    double brightness(double cosine)
+    {
+        return 200.0 * (0.2 + 0.8 * std::clamp(cosine, 0.0, 1.0));
+    }
 
-    struct N3 { double x, y, z; };
-    N3 normalOf(const MeshData& m, size_t v) { return { m.normals[3 * v], m.normals[3 * v + 1], m.normals[3 * v + 2] }; }
-    double distance(const N3& a, const N3& b) { return std::fabs(a.x - b.x) + std::fabs(a.y - b.y) + std::fabs(a.z - b.z); }
+    struct N3
+    {
+        double x, y, z;
+    };
+
+    N3 normalOf(const MeshData& m, size_t v)
+    {
+        return { m.normals[3 * v], m.normals[3 * v + 1], m.normals[3 * v + 2] };
+    }
+
+    double distance(const N3& a, const N3& b)
+    {
+        return std::fabs(a.x - b.x) + std::fabs(a.y - b.y) + std::fabs(a.z - b.z);
+    }
 
     // nejvetsi odchylka normal vrcholu od smeru z pocatku
     double worstRadial(const MeshData& m)
     {
         double worst = 0.0;
-        for (size_t v = 0; v < m.positions.size(); ++v) {
+        for (size_t v = 0; v < m.positions.size(); ++v)
+        {
             const Vec4& p = m.positions[v];
             const double l = std::sqrt(double(p.x) * p.x + double(p.y) * p.y + double(p.z) * p.z);
             worst = std::max(worst, distance(normalOf(m, v), { p.x / l, p.y / l, p.z / l }));
@@ -156,14 +190,18 @@ namespace {
         MeshData uvBall = MeshFactory::CreateSphere(1.0f, 24);
         MeshModifier::SmoothNormals(uvBall, 60.0f);
         double seam = 0.0;
-        for (uint32_t r = 1; r < 24; ++r) seam = std::max(seam, distance(normalOf(uvBall, r * 25), normalOf(uvBall, r * 25 + 24)));
+        for (uint32_t r = 1; r < 24; ++r)
+        {
+            seam = std::max(seam, distance(normalOf(uvBall, r * 25), normalOf(uvBall, r * 25 + 24)));
+        }
         check(seam < 1e-3, "normaly: na svu koule neni hrana (rozdil " + std::to_string(seam) + ")");
 
         // krychle: hrany 90 stupnu zustanou ostre, s vetsim uhlem se vyhladi
         MeshData cube = MeshFactory::CreateCube(2.0f), roundCube = cube;
         MeshModifier::SmoothNormals(cube);
         bool axis = cube.isValid() && cube.positions.size() == 24;
-        for (size_t v = 0; v < cube.positions.size(); ++v) {
+        for (size_t v = 0; v < cube.positions.size(); ++v)
+        {
             const N3 n = normalOf(cube, v);
             axis = axis && std::fabs(std::max({ std::fabs(n.x), std::fabs(n.y), std::fabs(n.z) }) - 1.0) < 1e-5;
         }
@@ -177,7 +215,8 @@ namespace {
         MeshModifier::SmoothNormals(cylinder);
         double worst = 0.0;
         bool capsKept = true;
-        for (size_t c = 0; c < cylinder.indices.size(); ++c) {
+        for (size_t c = 0; c < cylinder.indices.size(); ++c)
+        {
             const size_t v = cylinder.indices[c];
             const Vec4& p = cylinder.positions[v];
             const bool cap = c < 2 * 16 * 3;   // MeshFactory: nejdriv horni a dolni podstava
@@ -195,7 +234,8 @@ namespace {
         const MeshData before = roof;
         MeshModifier::SmoothNormals(roof);
         bool same = roof.isValid() && roof.positions.size() == 6;
-        for (size_t c = 0; same && c < roof.indices.size(); ++c) {
+        for (size_t c = 0; same && c < roof.indices.size(); ++c)
+        {
             const uint32_t a = roof.indices[c], b = before.indices[c];
             same = roof.uvs[2 * a] == before.uvs[2 * b] && roof.uvs[2 * a + 1] == before.uvs[2 * b + 1]
                 && roof.positions[a].x == before.positions[b].x && roof.positions[a].z == before.positions[b].z;
@@ -242,7 +282,10 @@ namespace {
         const Assets::MeshHandle first = res.meshRegister(MeshData(smooth)), second = res.meshRegister(MeshData(smooth));
 
         Render::MeshResidency r;
-        for (const auto h : { plain, first, second }) r.add(h, res.meshGet(h));
+        for (const auto h : { plain, first, second })
+        {
+            r.add(h, res.meshGet(h));
+        }
         check(r.find(plain)->normalOffset == Render::MeshRange::kNoNormals && r.find(first)->normalOffset == 0
             && r.find(second)->normalOffset == smooth.positions.size() && r.normals().size() == 2 * smooth.normals.size(),
             "ulozeni meshu: normaly maji misto jen u meshu, ktere je maji");
@@ -269,20 +312,28 @@ namespace {
         double worstSmooth = 0.0, worstFlat = 0.0;
         int inside = 0, differs = 0;
         for (uint32_t y = 0; y < H; ++y)
+        {
             for (uint32_t x = 0; x < W; ++x)
             {
                 const size_t i = size_t(y) * W + x;
-                if (std::abs(red(flat[i]) - red(missing[i])) > 1) ++differs;
+                if (std::abs(red(flat[i]) - red(missing[i])) > 1)
+                {
+                    ++differs;
+                }
                 const double rx = ((x + 0.5) / W * 2.0 - 1.0) / 1.5, ry = (1.0 - (y + 0.5) / H * 2.0) / 2.0;
                 // paprsek t * (rx, ry, -1) proti kouli
                 const double a = rx * rx + ry * ry + 1.0, disc = 36.0 - a * (36.0 - 4.0);
-                if (disc < 1.5) continue;   // u okraje je sit znatelne mensi nez koule
+                if (disc < 1.5)
+                {
+                    continue;   // u okraje je sit znatelne mensi nez koule
+                }
                 const double t = (6.0 - std::sqrt(disc)) / a;
                 const double expected = brightness((6.0 - t) / 2.0);
                 ++inside;
                 worstSmooth = std::max(worstSmooth, std::fabs(red(smooth[i]) - expected));
                 worstFlat = std::max(worstFlat, std::fabs(red(flat[i]) - expected));
             }
+        }
         check(inside > 5000 && worstSmooth < 5.0, "hladke osvetleni: koule ma jas podle rovnice koule (nejvetsi odchylka " + std::to_string(worstSmooth) + ")");
         check(worstFlat > 10.0, "hladke osvetleni: plochy Lambert se od koule lisi znatelne vic, test je prukazny (" + std::to_string(worstFlat) + ")");
         check(differs == 0, "hladke osvetleni: mesh bez normal vypada jako s plochym Lambertem");
@@ -294,14 +345,19 @@ namespace {
         floor.indices = { 0, 1, 2, 2, 3, 0 };
         const N3 nearNormal{ 0.0, 0.6, 0.8 }, farNormal{ 0.0, 1.0, 0.0 };
         for (const N3& n : { nearNormal, nearNormal, farNormal, farNormal })
+        {
             floor.normals.insert(floor.normals.end(), { float(n.x), float(n.y), float(n.z) });
+        }
         const std::vector<uint32_t> image = s.draw(floor, Mtx4::Identity(), FragmentShaderId::SmoothLambert);
         double worst = 0.0;
         int rows = 0;
         for (uint32_t y = 0; y < H; ++y)
         {
             const uint32_t p = image[size_t(y) * W + W / 2];
-            if (p == 0) continue;
+            if (p == 0)
+            {
+                continue;
+            }
             const double z = -2.0 / ((y + 0.5) / H * 2.0 - 1.0);   // -1 = 2 y / -z
             const double k = (4.0 - z) / 16.0;
             const N3 n{ 0.0, 0.6 + 0.4 * k, 0.8 - 0.8 * k };
@@ -311,11 +367,20 @@ namespace {
         check(rows > 80 && worst < 1.6, "hladke osvetleni: normala se interpoluje podle mista na podlaze, i po orezu (odchylka " + std::to_string(worst) + ")");
 
         // Vrchol s nulovou normalou pouzije plochou.
-        for (float& n : floor.normals) n = 0.0f;
+        for (float& n : floor.normals)
+        {
+            n = 0.0f;
+        }
         const auto zero = s.draw(floor, tilted(), FragmentShaderId::SmoothLambert);
         const auto flatFloor = s.draw(floor, tilted(), FragmentShaderId::Lambert);
         int wrong = 0;
-        for (size_t i = 0; i < zero.size(); ++i) if (std::abs(red(zero[i]) - red(flatFloor[i])) > 1) ++wrong;
+        for (size_t i = 0; i < zero.size(); ++i)
+        {
+            if (std::abs(red(zero[i]) - red(flatFloor[i])) > 1)
+            {
+                ++wrong;
+            }
+        }
         check(wrong == 0 && std::count(zero.begin(), zero.end(), 0u) < int(zero.size()), "hladke osvetleni: nulova normala = plocha normala trojuhelniku");
 
         // Nestejne meritko, otoceni a zrcadleni v modelu: na jemne siti se
@@ -329,7 +394,14 @@ namespace {
             const auto b = s.draw(fine, stretched, FragmentShaderId::Lambert);
             double sum = 0.0;
             int n = 0;
-            for (size_t i = 0; i < a.size(); ++i) if (b[i] != 0) { sum += std::abs(red(a[i]) - red(b[i])); ++n; }
+            for (size_t i = 0; i < a.size(); ++i)
+            {
+                if (b[i] != 0)
+                {
+                    sum += std::abs(red(a[i]) - red(b[i]));
+                    ++n;
+                }
+            }
             check(n > 1000 && sum / n < 4.0, std::string("hladke osvetleni: protazena koule sviti jako jeji plosky")
                 + (mirror < 0.0f ? " i zrcadlena" : "") + " (prumerny rozdil " + std::to_string(n ? sum / n : -1.0) + ")");
         }
@@ -338,7 +410,8 @@ namespace {
     void testEarthShader()
     {
         // vzorec: 30 km pri bezne refrakci 61 m, bez vzduchu 71 m; vyska kamery nehraje roli
-        const auto dropAt = [](float bend, float x, float y, float z) {
+        const auto dropAt = [](float bend, float x, float y, float z)
+        {
             return VertexEarthCurvature::drop(VertexEarthCurvature::prepare({ bend }, Mtx4::Identity(), Mtx4::Identity()), x, y, z);
         };
         check(std::fabs(dropAt(earthBend(), 18000.0f, -2500.0f, -24000.0f) - 61.4f) < 0.2f, "zakriveni: 30 km daleko klesne o 61 m");
@@ -362,7 +435,10 @@ namespace {
         const Vec4 eye(1.0f, 3.0f, 2.0f, 1.0f);
         constexpr float kBend = 1.0f / 64.0f;
         MeshData bent = grid;
-        for (Vec4& v : bent.positions) v.y -= kBend * ((v.x - eye.x) * (v.x - eye.x) + (v.z - eye.z) * (v.z - eye.z));
+        for (Vec4& v : bent.positions)
+        {
+            v.y -= kBend * ((v.x - eye.x) * (v.x - eye.x) + (v.z - eye.z) * (v.z - eye.z));
+        }
 
         for (const FragmentShaderId shader : { FragmentShaderId::Lambert, FragmentShaderId::SmoothLambert })
         {
@@ -374,9 +450,16 @@ namespace {
             setBend(s.drawingState, kBend);
             const auto ignored = s.draw(grid, Mtx4::Identity(), shader);
             const auto curved = s.draw(grid, Mtx4::Identity(), shader, kEarth);
-            const auto different = [](const std::vector<uint32_t>& a, const std::vector<uint32_t>& b) {
+            const auto different = [](const std::vector<uint32_t>& a, const std::vector<uint32_t>& b)
+            {
                 int n = 0;
-                for (size_t i = 0; i < a.size(); ++i) if ((a[i] == 0) != (b[i] == 0) || std::abs(red(a[i]) - red(b[i])) > 2) ++n;
+                for (size_t i = 0; i < a.size(); ++i)
+                {
+                    if ((a[i] == 0) != (b[i] == 0) || std::abs(red(a[i]) - red(b[i])) > 2)
+                    {
+                        ++n;
+                    }
+                }
                 return n;
             };
             const std::string name = shader == FragmentShaderId::Lambert ? " (Lambert)" : " (SmoothLambert)";
@@ -406,7 +489,8 @@ namespace {
         const Assets::StaticSetHandle set = res.staticSetRegister(std::vector<Assets::MeshInstance>{ above });
 
         constexpr float kBend = 12.0f / 400.0f;   // pokles 12 na vzdalenosti 20
-        const auto pixels = [&](float bend, auto&& emit) {
+        const auto pixels = [&](float bend, auto&& emit)
+        {
             s.drawingState.setView(Mtx4::Identity());
             setBend(s.drawingState, 0.0f);
             Render::DrawList list(8);
@@ -436,7 +520,8 @@ namespace {
         // obalka velkeho objektu: pokles se lisi roh od rohu
         const Geometry::MeshBounds wide{ Vec4(-1.0f, 12.0f, -21.0f, 1.0f), Vec4(1.0f, 13.0f, 0.0f, 1.0f), true };
         const Mtx4 p = projection();
-        const auto outside = [&p](const Mtx4& view, const Geometry::MeshBounds& box) {
+        const auto outside = [&p](const Mtx4& view, const Geometry::MeshBounds& box)
+        {
             const auto block = VertexEarthCurvature::prepare({ 12.0f / 400.0f }, Mtx4::Identity(), p);
             return Geometry::boundsOutsideClip(p * view, view, box, [&block](const Vec4* c) { return VertexEarthCurvature::sweep(c, block); });
         };
@@ -489,7 +574,8 @@ namespace {
 
 }
 
-namespace GLibppTests {
+namespace GLibppTests
+{
 
     void runVertexShaderTests()
     {

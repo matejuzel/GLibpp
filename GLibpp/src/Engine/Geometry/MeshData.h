@@ -6,7 +6,8 @@
 #include <vector>
 #include "Mtx4.h"
 
-namespace GLibpp::Geometry {
+namespace GLibpp::Geometry
+{
 
 // Data trojuhelnikove geometrie: proudy atributu vrcholu a indexy po trojicich.
 // Prosta data bez vlastnika a bez invariantu - plni je MeshFactory, loadery
@@ -27,7 +28,8 @@ namespace GLibpp::Geometry {
 // Na orientaci zavisi osvetleni: backendy pocitaji plochou normalu z poradi
 // vrcholu a shader sviti na lic. Mesh s opacnou orientaci je proto temny
 // (jen ambient). Viditelnost na orientaci nezavisi - rub se neorezava.
-struct MeshData {
+struct MeshData
+{
 
     // Vrcholy v souradnicich meshe; w je 1 (body) - MeshFactory a loadery
     // jinak nevyrabi, ale applyTransformation s neafinni matici (posledni
@@ -64,16 +66,33 @@ struct MeshData {
     // indexy - vola se pri priprave assetu, ne ve snimku.
     bool isValid() const noexcept
     {
-        if (indices.size() % 3 != 0) return false;
-        if (!uvs.empty() && uvs.size() != positions.size() * 2) return false;
-        if (!normals.empty() && normals.size() != positions.size() * 3) return false;
-        if (!colors.empty() && colors.size() != positions.size()) return false;
+        if (indices.size() % 3 != 0)
+        {
+            return false;
+        }
+        if (!uvs.empty() && uvs.size() != positions.size() * 2)
+        {
+            return false;
+        }
+        if (!normals.empty() && normals.size() != positions.size() * 3)
+        {
+            return false;
+        }
+        if (!colors.empty() && colors.size() != positions.size())
+        {
+            return false;
+        }
 
         const uint32_t* index = indices.data();
         const size_t indexCount = indices.size();
         const size_t vertexCount = positions.size();
         for (size_t i = 0; i < indexCount; ++i)
-            if (index[i] >= vertexCount) return false;
+        {
+            if (index[i] >= vertexCount)
+            {
+                return false;
+            }
+        }
         return true;
     }
 
@@ -82,22 +101,29 @@ struct MeshData {
     // potreba zavolat flipFaces().
     MeshData& applyTransformation(const Mtx4& mtx)
     {
-        for (Vec4& v : positions) v = mtx * v;
+        for (Vec4& v : positions)
+        {
+            v = mtx * v;
+        }
 
         // Normaly matici kofaktoru (kolme zustanou i pri nestejnem meritku):
         // jeji radky jsou vektorove souciny radku matice.
         const Vec4 a(mtx.at(0, 0), mtx.at(0, 1), mtx.at(0, 2), 0.0f);
         const Vec4 b(mtx.at(1, 0), mtx.at(1, 1), mtx.at(1, 2), 0.0f);
         const Vec4 c(mtx.at(2, 0), mtx.at(2, 1), mtx.at(2, 2), 0.0f);
-        const auto row = [](const Vec4& p, const Vec4& q, const float* n) {
+        const auto row = [](const Vec4& p, const Vec4& q, const float* n)
+        {
             return (p.y * q.z - p.z * q.y) * n[0] + (p.z * q.x - p.x * q.z) * n[1] + (p.x * q.y - p.y * q.x) * n[2];
         };
-        for (size_t i = 0; i + 2 < normals.size(); i += 3) {
+        for (size_t i = 0; i + 2 < normals.size(); i += 3)
+        {
             float* n = normals.data() + i;
             const float x = row(b, c, n), y = row(c, a, n), z = row(a, b, n);
             const float length = std::sqrt(x * x + y * y + z * z);
             const float inv = length > 0.0f ? 1.0f / length : 0.0f;
-            n[0] = x * inv; n[1] = y * inv; n[2] = z * inv;
+            n[0] = x * inv;
+            n[1] = y * inv;
+            n[2] = z * inv;
         }
         return *this;
     }
@@ -108,8 +134,13 @@ struct MeshData {
     MeshData& flipFaces()
     {
         for (size_t i = 0; i + 2 < indices.size(); i += 3)
+        {
             std::swap(indices[i + 1], indices[i + 2]);
-        for (float& n : normals) n = -n;
+        }
+        for (float& n : normals)
+        {
+            n = -n;
+        }
         return *this;
     }
 };

@@ -34,23 +34,34 @@ using GLibppTests::check;
 using Render::PresentImage;
 using Render::RenderTargetDescriptor;
 
-namespace RendererTest {
+namespace RendererTest
+{
 
     // Prezenter bez obrazovky: cekat neumi (smycka v testech jede bez vsync).
-    struct NoDisplay {
-        double refreshHz() const noexcept { return 0.0; }
-        bool waitForDisplay(uint32_t) const noexcept { return false; }
+    struct NoDisplay
+    {
+        double refreshHz() const noexcept
+        {
+            return 0.0;
+        }
+
+        bool waitForDisplay(uint32_t) const noexcept
+        {
+            return false;
+        }
     };
 
     // co se delo, v poradi: "ukaz <cislo> <sirka>", "ukaz nic", "rozmer <sirka>"
     std::vector<std::string> events;
 
-    class LateTarget : public Render::RenderTargetBase {
+    class LateTarget : public Render::RenderTargetBase
+    {
     public:
         explicit LateTarget(const RenderTargetDescriptor& d) : RenderTargetBase(d) {}
     };
 
-    class LateBackend : public Render::BackendDefaults {
+    class LateBackend : public Render::BackendDefaults
+    {
         Render::TargetRegistry<LateTarget> targets;
         uint32_t frames = 0;        // kolik snimku uz skoncilo
         uint32_t number[2] = {};    // "pixely" obrazu: cislo snimku
@@ -62,7 +73,11 @@ namespace RendererTest {
 
         static inline std::vector<uint32_t> samples;   // o kolik vzorku si kdo rekl
 
-        TargetHandle targetCreate(const RenderTargetDescriptor& d) { samples.push_back(d.samples); return targets.add(d); }
+        TargetHandle targetCreate(const RenderTargetDescriptor& d)
+        {
+            samples.push_back(d.samples);
+            return targets.add(d);
+        }
 
         TargetHandle targetResize(TargetHandle h, uint32_t width, uint32_t height)
         {
@@ -70,20 +85,33 @@ namespace RendererTest {
             d.width = width;
             d.height = height;
             targets.reset(h, d);
-            if (!Render::isDepthFormat(d.format)) {
+            if (!Render::isDepthFormat(d.format))
+            {
                 events.push_back("rozmer " + std::to_string(width));
                 held = {};   // obraz zanikl s targetem
             }
             return h;
         }
 
-        Target& targetGet(TargetHandle h) { return targets.get(h); }
-        bool targetIsValid(TargetHandle h) const noexcept { return targets.isValid(h); }
+        Target& targetGet(TargetHandle h)
+        {
+            return targets.get(h);
+        }
+
+        bool targetIsValid(TargetHandle h) const noexcept
+        {
+            return targets.isValid(h);
+        }
+
         void drawMesh(const Render::DrawingState&, Assets::MeshHandle, const Mtx4&, const Core::Color&, bool) {}
         void drawMeshBatch(const Render::DrawingState&, Assets::MeshHandle, const Render::MeshDrawItem*, uint32_t, bool) {}
         void drawAxis(const Render::DrawingState&, const Mtx4&) {}
         void clear(const Render::DrawingState&) noexcept {}
-        Render::DrawingState createDrawingState() noexcept { return Render::DrawingState{}; }
+
+        Render::DrawingState createDrawingState() noexcept
+        {
+            return Render::DrawingState{};
+        }
 
         PresentImage finishFrame(TargetHandle h) noexcept
         {
@@ -104,21 +132,33 @@ namespace RendererTest {
     };
     using GuardedLateBackend = Render::GuardedBackend<LateBackend>;
 
-    struct EmptyState {
+    struct EmptyState
+    {
         int value = 0;
-        friend EmptyState Slerp(const EmptyState& a, const EmptyState&, float) { return a; }
+
+        friend EmptyState Slerp(const EmptyState& a, const EmptyState&, float)
+        {
+            return a;
+        }
     };
 
-    struct EmptyGame {
+    struct EmptyGame
+    {
         using State = EmptyState;
-        size_t drawListCapacity() const { return 1; }
+
+        size_t drawListCapacity() const
+        {
+            return 1;
+        }
+
         void buildDrawList(Render::DrawList&, const EmptyState&, const Render::FrameInfo&) const {}
     };
 
     using Control = Render::RenderLoopControl<GuardedLateBackend>;
 
     // zapise, co ma ukazat; pri zadanem snimku pozada o zmenu rozmeru nebo o konec
-    struct RecordingPresenter : NoDisplay {
+    struct RecordingPresenter : NoDisplay
+    {
         Control* control;
         uint32_t resizeAt = 0;   // po ukazani tohoto poctu obrazu (i prazdnych), 0 = nikdy
         uint32_t stopAt = 0;
@@ -131,12 +171,19 @@ namespace RendererTest {
             events.push_back(image.empty() ? "ukaz nic"
                 : "ukaz " + std::to_string(*image.pixels) + " " + std::to_string(image.width));
             ++shown;
-            if (shown == resizeAt) control->resizeRequest.set({ 32, 16 });
-            if (shown == stopAt) control->running.stop();
+            if (shown == resizeAt)
+            {
+                control->resizeRequest.set({ 32, 16 });
+            }
+            if (shown == stopAt)
+            {
+                control->running.stop();
+            }
         }
     };
 
-    struct Rig {
+    struct Rig
+    {
         Control control;
         Assets::ResourceManager resources;
         EmptyGame game;
@@ -213,13 +260,19 @@ namespace RendererTest {
         rig.settings.fpsLimit = 100.0;
         rig.settings.appName = "Zkouska";
         std::string title;
-        rig.control.postTitle = [&](const char* text) { title = text; rig.control.running.stop(); };
+        rig.control.postTitle = [&](const char* text)
+        {
+            title = text;
+            rig.control.running.stop();
+        };
         rig.run(0, 400);   // pojistka: nejvys ~4 s
         check(title.starts_with("Zkouska \u00b7 [LATE] FPS: "), "smycka: titulek jde funkci postTitle a zacina jmenem aplikace a backendem");
     }
 
-    struct Named : NoDisplay {
+    struct Named : NoDisplay
+    {
         static constexpr const char* kName = "POJMENOVANY";
+
         void show(const PresentImage&) noexcept {}
     };
 
@@ -230,7 +283,11 @@ namespace RendererTest {
         rig.settings.fpsLimit = 100.0;
         rig.settings.backendAutomatic = true;
         std::string title;
-        rig.control.postTitle = [&](const char* text) { title = text; rig.control.running.stop(); };
+        rig.control.postTitle = [&](const char* text)
+        {
+            title = text;
+            rig.control.running.stop();
+        };
         Render::Renderer<GuardedLateBackend, EmptyGame, Named, Core::ThreadSleeper> renderer(
             Named{}, 64, 48, rig.resources, rig.game, rig.states, 60.0f, rig.settings, rig.control);
         renderer.uploadResources();
@@ -243,15 +300,23 @@ namespace RendererTest {
     // FPS i text titulku.
     void testLoopNoHeap()
     {
-        struct QuietPresenter : NoDisplay {
+        struct QuietPresenter : NoDisplay
+        {
             Control* control;
             std::optional<GLibppTests::HeapOpsScope>* heap;
             uint32_t* shown;
             QuietPresenter(Control* control, std::optional<GLibppTests::HeapOpsScope>* heap, uint32_t* shown) : control(control), heap(heap), shown(shown) {}
+
             void show(const PresentImage&) noexcept
             {
-                if (++*shown == 3) heap->emplace();
-                if (*shown == 4000) control->running.stop();   // pojistka
+                if (++*shown == 3)
+                {
+                    heap->emplace();
+                }
+                if (*shown == 4000)
+                {
+                    control->running.stop();   // pojistka
+                }
             }
         };
 
@@ -260,8 +325,12 @@ namespace RendererTest {
         std::optional<GLibppTests::HeapOpsScope> heap;
         uint32_t shown = 0;
         long ops = -1;
-        rig.control.postTitle = [&](const char*) {
-            if (heap) ops = heap->ops();
+        rig.control.postTitle = [&](const char*)
+        {
+            if (heap)
+            {
+                ops = heap->ops();
+            }
             rig.control.running.stop();
         };
         {
@@ -277,7 +346,8 @@ namespace RendererTest {
 
     // ---- 3c) takt podle obrazovky ----
     // Prezenter s obrazovkou refresh Hz; zapisuje, o co smycka zada.
-    struct Display {
+    struct Display
+    {
         double refresh = 0.0;
         bool works = true;
         uint32_t stopAt = 5;
@@ -287,15 +357,29 @@ namespace RendererTest {
         Control* control = nullptr;
     };
 
-    struct DisplayPresenter {
+    struct DisplayPresenter
+    {
         Display* display;
-        void show(const PresentImage&) noexcept { display->order.push_back("ukaz"); }
-        double refreshHz() const noexcept { ++display->asked; return display->refresh; }
+
+        void show(const PresentImage&) noexcept
+        {
+            display->order.push_back("ukaz");
+        }
+
+        double refreshHz() const noexcept
+        {
+            ++display->asked;
+            return display->refresh;
+        }
+
         bool waitForDisplay(uint32_t count) noexcept
         {
             display->waits.push_back(count);
             display->order.push_back("cekej");
-            if (display->waits.size() == display->stopAt) display->control->running.stop();
+            if (display->waits.size() == display->stopAt)
+            {
+                display->control->running.stop();
+            }
             return display->works;
         }
     };
@@ -366,13 +450,26 @@ namespace RendererTest {
 
     void testNoVsync()
     {
-        struct Counting : NoDisplay {
+        struct Counting : NoDisplay
+        {
             Control* control;
             uint32_t* waits;
             uint32_t shown = 0;
             Counting(Control* control, uint32_t* waits) : control(control), waits(waits) {}
-            void show(const PresentImage&) noexcept { if (++shown == 5) control->running.stop(); }
-            bool waitForDisplay(uint32_t) noexcept { ++*waits; return true; }
+
+            void show(const PresentImage&) noexcept
+            {
+                if (++shown == 5)
+                {
+                    control->running.stop();
+                }
+            }
+
+            bool waitForDisplay(uint32_t) noexcept
+            {
+                ++*waits;
+                return true;
+            }
         };
         Rig rig;
         uint32_t waits = 0;
@@ -405,7 +502,10 @@ namespace RendererTest {
     {
         constexpr int kW = 5, kH = 3;
         std::vector<uint32_t> pixels;
-        for (uint32_t i = 0; i < kW * kH; ++i) pixels.push_back(0xFF000000u | (0x102030u + i * 0x050301u));
+        for (uint32_t i = 0; i < kW * kH; ++i)
+        {
+            pixels.push_back(0xFF000000u | (0x102030u + i * 0x050301u));
+        }
 
         BITMAPINFO info{};
         info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
@@ -417,7 +517,10 @@ namespace RendererTest {
         const HDC dc = CreateCompatibleDC(nullptr);
         const HBITMAP bitmap = CreateDIBSection(dc, &info, DIB_RGB_COLORS, &bits, nullptr, 0);
         check(dc && bitmap && bits, "prezenter GDI: bitmapa pro test vznikla");
-        if (!dc || !bitmap || !bits) return;
+        if (!dc || !bitmap || !bits)
+        {
+            return;
+        }
         const HGDIOBJ old = SelectObject(dc, bitmap);
 
         check(Platform::PresenterGDI::draw(dc, { pixels.data(), kW, kH }), "prezenter GDI: nakresleni se povede");
@@ -426,11 +529,20 @@ namespace RendererTest {
         const uint32_t* result = static_cast<const uint32_t*>(bits);
         bool same = true, outside = true;
         for (int y = 0; y <= kH; ++y)
-            for (int x = 0; x <= kW; ++x) {
+        {
+            for (int x = 0; x <= kW; ++x)
+            {
                 const uint32_t got = result[y * (kW + 1) + x] & 0xFFFFFFu;
-                if (x < kW && y < kH) same = same && got == (pixels[size_t(y) * kW + x] & 0xFFFFFFu);
-                else outside = outside && got == 0;
+                if (x < kW && y < kH)
+                {
+                    same = same && got == (pixels[size_t(y) * kW + x] & 0xFFFFFFu);
+                }
+                else
+                {
+                    outside = outside && got == 0;
+                }
             }
+        }
         check(same, "prezenter GDI: obraz je pixel za pixelem stejny (barvy i poradi radku)");
         check(outside, "prezenter GDI: mimo obraz se nic nezmeni");
 
@@ -443,7 +555,8 @@ namespace RendererTest {
 
 }
 
-namespace GLibppTests {
+namespace GLibppTests
+{
 
     void runRendererTests()
     {

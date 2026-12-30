@@ -12,15 +12,25 @@
 #include "Renderer.h"
 #include "GuardedBackendCUDA.h"
 
-namespace {
+namespace
+{
 
-    struct ProbeState {
-        friend ProbeState Slerp(const ProbeState& a, const ProbeState&, float) { return a; }
+    struct ProbeState
+    {
+        friend ProbeState Slerp(const ProbeState& a, const ProbeState&, float)
+        {
+            return a;
+        }
     };
 
-    struct ProbeGame {
+    struct ProbeGame
+    {
         using State = ProbeState;
-        size_t drawListCapacity() const { return 1; }
+
+        size_t drawListCapacity() const
+        {
+            return 1;
+        }
 
         void buildDrawList(GLibpp::Render::DrawList&, const ProbeState&,
                            const GLibpp::Render::FrameInfo&) const
@@ -28,10 +38,19 @@ namespace {
         }
     };
 
-    struct ProbePresenter {
+    struct ProbePresenter
+    {
         void show(const GLibpp::Render::PresentImage&) noexcept {}
-        double refreshHz() const noexcept { return 0.0; }
-        bool waitForDisplay(uint32_t) const noexcept { return false; }
+
+        double refreshHz() const noexcept
+        {
+            return 0.0;
+        }
+
+        bool waitForDisplay(uint32_t) const noexcept
+        {
+            return false;
+        }
     };
 
 }

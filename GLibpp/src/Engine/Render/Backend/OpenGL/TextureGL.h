@@ -9,14 +9,18 @@
 #include <cstdio>
 #include <stdexcept>
 
-namespace GLibpp::Render {
+namespace GLibpp::Render
+{
 
     // Vyhodi vyjimku, kdyz je textura pro kartu moc velka.
     inline void checkTextureSizeGL(const GLApi& api, uint32_t width, uint32_t height)
     {
         int64_t largest = 0;
         api.GetInteger64v(gl::kMaxTextureSize, &largest);
-        if (int64_t(std::max(width, height)) <= largest) return;
+        if (int64_t(std::max(width, height)) <= largest)
+        {
+            return;
+        }
         char text[128];
         std::snprintf(text, sizeof(text), "OpenGL: textura %u x %u nejde nahrat: karta tak velkou neumi, nejvetsi strana je %u",
                       static_cast<unsigned>(width), static_cast<unsigned>(height), static_cast<unsigned>(largest));
@@ -56,13 +60,17 @@ namespace GLibpp::Render {
             api.TextureParameteri(texture, gl::kTextureMinFilter, int32_t(gl::kLinearMipmapLinear));
             api.TextureParameterf(texture, gl::kTextureMaxAnisotropy, 16.0f);   // vic, nez karta umi, si orizne ovladac
 
-            if (const uint32_t error = api.takeError(); error != gl::kNoError) {
+            if (const uint32_t error = api.takeError(); error != gl::kNoError)
+            {
                 api.DeleteTextures(1, &texture);
                 fail(error == gl::kOutOfMemory ? "nestaci pamet, chyba" : "ovladac ji odmitl, chyba", data, error);
             }
         }
 
-        ~TextureGL() { api.DeleteTextures(1, &texture); }
+        ~TextureGL()
+        {
+            api.DeleteTextures(1, &texture);
+        }
 
         TextureGL(const TextureGL&) = delete;
         TextureGL& operator=(const TextureGL&) = delete;

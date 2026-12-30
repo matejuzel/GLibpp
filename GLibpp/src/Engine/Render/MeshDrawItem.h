@@ -5,7 +5,8 @@
 
 #include <type_traits>
 
-namespace GLibpp::Render {
+namespace GLibpp::Render
+{
 
     // Jedna instance davky: presne to, co se v ramci jednoho meshe lisi draw
     // od drawu. Vse ostatni (geometrie, shader, textura, targety, viewport)
@@ -18,7 +19,8 @@ namespace GLibpp::Render {
     //
     // Vlastni hlavicka (ne GuardedBackend.h), aby ji slo pouzit i bez backendu -
     // z prehravani draw listu (DrawListSubmit.h) a z jeho testu.
-    struct MeshDrawItem {
+    struct MeshDrawItem
+    {
         Mtx4 transform = Mtx4::Identity();
         Core::Color color = Core::Color::Grayscale(0.3f);   // Color nema default ctor -> NSDMI nutne
     };

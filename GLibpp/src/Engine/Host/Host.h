@@ -36,9 +36,11 @@
 #include <atomic>
 #include <chrono>
 
-namespace GLibpp::Host {
+namespace GLibpp::Host
+{
 
-    namespace detail {
+    namespace detail
+    {
 
         // kolik kroku logiky si telemetrie pamatuje pro CSV (~250 s pri 60 Hz, ~150 kB)
         inline constexpr size_t kLogicTelemetryHistorySteps = 15000;
@@ -49,15 +51,20 @@ namespace GLibpp::Host {
         // objektem a v destruktoru se zastavi a pripoji - i kdyz Host::run
         // opousti vyjimka. Spi, kdyz neni prace; workOne nikdy nevyhodi.
         template <typename Backend, typename OS>
-        class TextureStreamingWorker {
+        class TextureStreamingWorker
+        {
         public:
             explicit TextureStreamingWorker(Render::TextureStreamer<Backend>& streaming)
                 : streaming(streaming)
-                , thread([this]() {
+                , thread([this]()
+                  {
                       OS::setThreadPriority(ThreadPriority::BelowNormal);
-                      while (!stopRequested.load(std::memory_order_acquire)) {
+                      while (!stopRequested.load(std::memory_order_acquire))
+                      {
                           if (!this->streaming.workOne())
+                          {
                               this->streaming.waitForWork(std::chrono::milliseconds(50));
+                          }
                       }
                   })
             {
@@ -249,15 +256,35 @@ namespace GLibpp::Host {
                 [&platform, &input, &settings]()
                 {
                     OS::setThreadPriority(ThreadPriority::AboveNormal);
-                    try { return platform.createController(input.wheel.device(), settings.racingWheelLog); }
-                    catch (const std::exception& error) { Core::Log::error("ovladac nejde spustit: %s", error.what()); throw; }
-                    catch (...) { Core::Log::error("ovladac nejde spustit"); throw; }
+                    try
+                    {
+                        return platform.createController(input.wheel.device(), settings.racingWheelLog);
+                    }
+                    catch (const std::exception& error)
+                    {
+                        Core::Log::error("ovladac nejde spustit: %s", error.what());
+                        throw;
+                    }
+                    catch (...)
+                    {
+                        Core::Log::error("ovladac nejde spustit");
+                        throw;
+                    }
                 },
                 [](typename OS::Controller& reader)
                 {
-                    try { reader.run(); }
-                    catch (const std::exception& error) { Core::Log::error("ovladac selhal: %s", error.what()); }
-                    catch (...) { Core::Log::error("ovladac selhal"); }
+                    try
+                    {
+                        reader.run();
+                    }
+                    catch (const std::exception& error)
+                    {
+                        Core::Log::error("ovladac selhal: %s", error.what());
+                    }
+                    catch (...)
+                    {
+                        Core::Log::error("ovladac selhal");
+                    }
                 },
                 [&platform]() { platform.stopController(); },
                 [&controllerFinished]() noexcept { controllerFinished.set(); });
@@ -324,7 +351,8 @@ namespace GLibpp::Host {
                 // interpolacni rezerva vykreslovani (od te chvile obraz stoji)
                 std::optional<Core::LogicTelemetry> logicTelemetry;
                 uint32_t logicStepIndex = 0;
-                if (settings.render.telemetry) {
+                if (settings.render.telemetry)
+                {
                     Core::LogicTelemetry::Config tc;
                     tc.spikeMs = settings.render.telemetrySpikeMs;
                     tc.lateSpikeMs = Render::FramePipeline<Backend, Game>::kInterpDelayTicks * 1000.0 / settings.logicHz;
@@ -342,21 +370,27 @@ namespace GLibpp::Host {
                         // pevny krok: probehne tolikrat, kolik kroku od minula
                         // ubehlo; tickTime je logicky cas kroku (nasobek delky
                         // kroku), ne okamzik vypoctu
-                        timer.tickAndDispatchAction([&](double dt, double tickTime) {
-                            if (!logicTelemetry) [[likely]] {
+                        timer.tickAndDispatchAction([&](double dt, double tickTime)
+                        {
+                            if (!logicTelemetry) [[likely]]
+                            {
                                 logic.step(dt, tickTime);
                                 return;
                             }
                             const double begin = timer.sinceStart();
                             logicTelemetry->beginFrame(begin, Core::telemetryLateMs(begin, tickTime));
-                            logic.step(dt, tickTime, [&](Core::LogicPhase phase) noexcept {
+                            logic.step(dt, tickTime, [&](Core::LogicPhase phase) noexcept
+                            {
                                 logicTelemetry->endPhase(phase, timer.sinceStart());
                             });
                             logicTelemetry->endFrame(timer.sinceStart(), logicStepIndex++);
                             Core::reportTelemetry(*logicTelemetry, "telemetrie logiky", "zasek kroku", "kroku");
                         });
 
-                        if (logic.quitRequested() || renderThread.failed()) running.stop();
+                        if (logic.quitRequested() || renderThread.failed())
+                        {
+                            running.stop();
+                        }
 
                         timer.waitUntilNextStep(sleeper);
                     }
@@ -368,9 +402,18 @@ namespace GLibpp::Host {
                     // vyjimka se jen vypise.
                     platform.hide();
                     renderThread.stopAndJoin();
-                    try { renderThread.rethrowIfFailed(); }
-                    catch (const std::exception& error) { Core::Log::error("vykreslovani take selhalo: %s", error.what()); }
-                    catch (...) { Core::Log::error("vykreslovani take selhalo"); }
+                    try
+                    {
+                        renderThread.rethrowIfFailed();
+                    }
+                    catch (const std::exception& error)
+                    {
+                        Core::Log::error("vykreslovani take selhalo: %s", error.what());
+                    }
+                    catch (...)
+                    {
+                        Core::Log::error("vykreslovani take selhalo");
+                    }
                     throw;
                 }
 
@@ -380,7 +423,9 @@ namespace GLibpp::Host {
                 renderThread.stopAndJoin();
 
                 if (logicTelemetry && !settings.render.telemetryCsv.empty())
+                {
                     Core::writeTelemetryCsvFile(*logicTelemetry, Core::telemetryCsvPathWithSuffix(settings.render.telemetryCsv, "-logika"), "telemetrie logiky");
+                }
 
                 // vyjimka z vykreslovani se preda dal az po uklidu jeho vlakna
                 renderThread.rethrowIfFailed();

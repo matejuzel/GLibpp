@@ -62,10 +62,12 @@ using GLibppTests::check;
 using Render::RenderTargetDescriptor;
 
 // ---- falesny backend: selze, kdyz mu to test nakaze ----
-namespace BackendFailuresTest {
+namespace BackendFailuresTest
+{
 
     // co ma selhat (nastavuje test, nuluje reset())
-    struct FailSwitches {
+    struct FailSwitches
+    {
         bool colorTarget = false;   // vznik barevneho targetu
         bool depthTarget = false;   // vznik hloubkoveho targetu
         bool draw = false;          // kresleni
@@ -79,44 +81,67 @@ namespace BackendFailuresTest {
         // hazet vyjimku, ktera neni std::exception
         bool nonStd = false;
 
-        void reset() { *this = FailSwitches{}; }
+        void reset()
+        {
+            *this = FailSwitches{};
+        }
     };
     inline FailSwitches fail;
 
     [[noreturn]] inline void throwFailure(const char* message)
     {
-        if (fail.nonStd) throw 42;
+        if (fail.nonStd)
+        {
+            throw 42;
+        }
         throw std::runtime_error(message);
     }
 
     // true = tahle operace ma selhat; jinak odecte jednu z povolenych
     inline bool shouldFail(bool always, int& left)
     {
-        if (always || left == 0) return true;
-        if (left > 0) --left;
+        if (always || left == 0)
+        {
+            return true;
+        }
+        if (left > 0)
+        {
+            --left;
+        }
         return false;
     }
 
     // target nese jen popis; kdyz ma selhat, konstruktor hodi (stejne jako
     // RenderTargetDIB pri nemoznem rozmeru)
-    class FailingTarget : public Render::RenderTargetBase {
+    class FailingTarget : public Render::RenderTargetBase
+    {
     public:
         bool usable = true;   // false = target bez pameti (jako rozbity target CUDA)
-        bool isUsable() const noexcept { return usable; }
+
+        bool isUsable() const noexcept
+        {
+            return usable;
+        }
 
         explicit FailingTarget(const RenderTargetDescriptor& d)
             : RenderTargetBase(d)
         {
-            if (Render::isDepthFormat(d.format)) {
-                if (fail.depthTarget) throwFailure("testovaci selhani hloubkoveho targetu");
+            if (Render::isDepthFormat(d.format))
+            {
+                if (fail.depthTarget)
+                {
+                    throwFailure("testovaci selhani hloubkoveho targetu");
+                }
             }
-            else if (shouldFail(fail.colorTarget, fail.colorTargetsLeft)) {
+            else if (shouldFail(fail.colorTarget, fail.colorTargetsLeft))
+            {
                 throwFailure("testovaci selhani barevneho targetu");
             }
         }
     };
 
-    class FailingBackend : public Render::BackendDefaults {
+    class FailingBackend : public Render::BackendDefaults
+    {
         Render::TargetRegistry<FailingTarget> targets;
 
     public:
@@ -144,7 +169,10 @@ namespace BackendFailuresTest {
         TargetHandle targetResize(TargetHandle h, uint32_t width, uint32_t height)
         {
             ++resizes;
-            if (!targets.isValid(h) || width == 0 || height == 0) return TARGET_INVALID;
+            if (!targets.isValid(h) || width == 0 || height == 0)
+            {
+                return TARGET_INVALID;
+            }
             RenderTargetDescriptor d = targets.get(h).descriptor;
             d.width = width;
             d.height = height;
@@ -154,15 +182,24 @@ namespace BackendFailuresTest {
 
         Target& targetGet(TargetHandle h)
         {
-            if (!targets.isValid(h)) throw std::runtime_error("neplatny handle");
+            if (!targets.isValid(h))
+            {
+                throw std::runtime_error("neplatny handle");
+            }
             return targets.get(h);
         }
 
-        bool targetIsValid(TargetHandle h) const noexcept { return targets.isValid(h); }
+        bool targetIsValid(TargetHandle h) const noexcept
+        {
+            return targets.isValid(h);
+        }
 
         void drawMesh(const Render::DrawingState&, Assets::MeshHandle, const Mtx4&, const Core::Color&, bool)
         {
-            if (shouldFail(fail.draw, fail.drawsLeft)) throwFailure("testovaci selhani kresleni");
+            if (shouldFail(fail.draw, fail.drawsLeft))
+            {
+                throwFailure("testovaci selhani kresleni");
+            }
             ++drawnMeshes;
         }
 
@@ -173,19 +210,36 @@ namespace BackendFailuresTest {
         }
 
         void drawAxis(const Render::DrawingState&, const Mtx4&) {}
-        void clear(const Render::DrawingState&) noexcept { ++clears; }
-        Render::DrawingState createDrawingState() noexcept { return Render::DrawingState{}; }
 
-        Render::PresentImage finishFrame(TargetHandle) noexcept { return {}; }
+        void clear(const Render::DrawingState&) noexcept
+        {
+            ++clears;
+        }
+
+        Render::DrawingState createDrawingState() noexcept
+        {
+            return Render::DrawingState{};
+        }
+
+        Render::PresentImage finishFrame(TargetHandle) noexcept
+        {
+            return {};
+        }
 
         void meshRegister(Assets::MeshHandle, const Geometry::MeshData&)
         {
-            if (fail.upload) throw std::bad_alloc();
+            if (fail.upload)
+            {
+                throw std::bad_alloc();
+            }
         }
 
         void textureRegister(Assets::TextureHandle, const Assets::TextureData&)
         {
-            if (fail.upload) throw std::bad_alloc();
+            if (fail.upload)
+            {
+                throw std::bad_alloc();
+            }
         }
     };
 
@@ -193,10 +247,12 @@ namespace BackendFailuresTest {
 
     // ---- kontrakt backendu (koncept RenderBackend, Engine-11) ----
     // Jen povinne metody; zbytek vychozi z BackendDefaults.
-    struct SmallTarget : Render::RenderTargetBase {
+    struct SmallTarget : Render::RenderTargetBase
+    {
         explicit SmallTarget(const RenderTargetDescriptor& d) : RenderTargetBase(d) {}
     };
-    struct SmallBackend : Render::BackendDefaults {
+    struct SmallBackend : Render::BackendDefaults
+    {
         using Target = SmallTarget;
         static constexpr const char* kBackendName = "MALY";
 
@@ -204,55 +260,139 @@ namespace BackendFailuresTest {
         static inline std::vector<bool> stats;               // volani frameStatsEnable
         static inline std::vector<std::string> drawn;        // "<cervena barvy>"
 
-        SmallBackend() { stats.clear(); drawn.clear(); }
+        SmallBackend()
+        {
+            stats.clear();
+            drawn.clear();
+        }
 
-        TargetHandle targetCreate(const RenderTargetDescriptor& d) { return targets.add(d); }
-        TargetHandle targetResize(TargetHandle, uint32_t, uint32_t) { return TARGET_INVALID; }
-        Target& targetGet(TargetHandle h) { return targets.get(h); }
-        bool targetIsValid(TargetHandle h) const noexcept { return targets.isValid(h); }
-        Render::DrawingState createDrawingState() noexcept { return {}; }
+        TargetHandle targetCreate(const RenderTargetDescriptor& d)
+        {
+            return targets.add(d);
+        }
+
+        TargetHandle targetResize(TargetHandle, uint32_t, uint32_t)
+        {
+            return TARGET_INVALID;
+        }
+
+        Target& targetGet(TargetHandle h)
+        {
+            return targets.get(h);
+        }
+
+        bool targetIsValid(TargetHandle h) const noexcept
+        {
+            return targets.isValid(h);
+        }
+
+        Render::DrawingState createDrawingState() noexcept
+        {
+            return {};
+        }
+
         void clear(const Render::DrawingState&) noexcept {}
+
         void drawMesh(const Render::DrawingState&, Assets::MeshHandle, const Mtx4& m, const Core::Color& c, bool wired)
         {
             drawn.push_back(std::to_string(int(m.data[3])) + "/" + std::to_string(c.r) + (wired ? " drat" : ""));
         }
+
         void drawMeshBatch(const Render::DrawingState& drawingState, Assets::MeshHandle h, const Render::MeshDrawItem* items, uint32_t count, bool wired)
         {
             Render::drawMeshesOneByOne(*this, drawingState, h, items, count, wired);
         }
+
         void drawAxis(const Render::DrawingState&, const Mtx4&) {}
-        Render::PresentImage finishFrame(TargetHandle) noexcept { return {}; }
-        void frameStatsEnable(bool on) noexcept { stats.push_back(on); }
+
+        Render::PresentImage finishFrame(TargetHandle) noexcept
+        {
+            return {};
+        }
+
+        void frameStatsEnable(bool on) noexcept
+        {
+            stats.push_back(on);
+        }
     };
+
     // tri chyby, ktere ma koncept odmitnout
-    struct WithoutDraw : SmallBackend { void drawMesh() = delete; };
-    struct ThrowingClear : SmallBackend { void clear(const Render::DrawingState&) {} };
-    struct WrongOptional : SmallBackend { void textureEvict(Assets::TextureHandle) noexcept {} };   // chybi retired
+    struct WithoutDraw : SmallBackend
+    {
+        void drawMesh() = delete;
+    };
+
+    struct ThrowingClear : SmallBackend
+    {
+        void clear(const Render::DrawingState&) {}
+    };
+
+    // chybi retired
+    struct WrongOptional : SmallBackend
+    {
+        void textureEvict(Assets::TextureHandle) noexcept {}
+    };
+
     // jmeno, ktere neni zname pri prekladu
-    struct RuntimeName : SmallBackend { static inline const char* kBackendName = "ZA BEHU"; };
+    struct RuntimeName : SmallBackend
+    {
+        static inline const char* kBackendName = "ZA BEHU";
+    };
 
     // backend s vlastnim nahravacem textur: zapojit musi umet, co nahravac vyrobi
-    struct SmallStaged { int id = 0; };
-    struct SmallUploader { SmallStaged stage(Render::PreparedTexture&&) noexcept { return { 7 }; } };
-    struct WithoutAttach : SmallBackend { using TextureUploader = SmallUploader; };
-    struct UploadingBackend : WithoutAttach {
+    struct SmallStaged
+    {
+        int id = 0;
+    };
+
+    struct SmallUploader
+    {
+        SmallStaged stage(Render::PreparedTexture&&) noexcept
+        {
+            return { 7 };
+        }
+    };
+
+    struct WithoutAttach : SmallBackend
+    {
+        using TextureUploader = SmallUploader;
+    };
+
+    struct UploadingBackend : WithoutAttach
+    {
         static inline int attached = 0;
-        bool textureAttach(Assets::TextureHandle, SmallStaged&& s) { attached = s.id; return true; }
+
+        bool textureAttach(Assets::TextureHandle, SmallStaged&& s)
+        {
+            attached = s.id;
+            return true;
+        }
     };
 
 }
 
-namespace BackendFailuresTest {
+namespace BackendFailuresTest
+{
 
     // ---- hra pro FramePipeline: nic nekresli ----
-    struct EmptyState {
+    struct EmptyState
+    {
         int value = 0;
-        friend EmptyState Slerp(const EmptyState& a, const EmptyState&, float) { return a; }
+
+        friend EmptyState Slerp(const EmptyState& a, const EmptyState&, float)
+        {
+            return a;
+        }
     };
 
-    struct EmptyGame {
+    struct EmptyGame
+    {
         using State = EmptyState;
-        size_t drawListCapacity() const { return 4; }
+
+        size_t drawListCapacity() const
+        {
+            return 4;
+        }
 
         void buildDrawList(Render::DrawList&, const EmptyState&, const Render::FrameInfo&) const {}
     };
@@ -260,41 +400,65 @@ namespace BackendFailuresTest {
     using FailingPipeline = Render::FramePipeline<GuardedFailingBackend, EmptyGame>;
 
     // ---- hra, ktera vytvori zadany pocet commandu (Clear) ----
-    struct CountingGame {
+    struct CountingGame
+    {
         using State = EmptyState;
         static constexpr size_t kCapacity = 4;
-        size_t drawListCapacity() const { return kCapacity; }
+
+        size_t drawListCapacity() const
+        {
+            return kCapacity;
+        }
 
         int commands = 0;             // kolik commandu vytvori pristi snimek (meni test)
         bool unknownTarget = false;   // snimek navaze target, ktery backend nezna (chyba hry)
 
         void buildDrawList(Render::DrawList& out, const EmptyState&, const Render::FrameInfo&) const
         {
-            if (unknownTarget) out.setFramebuffer(GuardedFailingBackend::TargetHandle{ 40, 0 });
-            for (int i = 0; i < commands; ++i) out.clear(Core::Color::Black());
+            if (unknownTarget)
+            {
+                out.setFramebuffer(GuardedFailingBackend::TargetHandle{ 40, 0 });
+            }
+            for (int i = 0; i < commands; ++i)
+            {
+                out.clear(Core::Color::Black());
+            }
         }
     };
 
     // ---- hra, ktera zaplni cely draw list jednim souvislym usekem kresleni ----
-    struct BatchGame {
+    struct BatchGame
+    {
         using State = EmptyState;
         static constexpr uint32_t kDraws = 6;
-        size_t drawListCapacity() const { return kDraws + 1; }
+
+        size_t drawListCapacity() const
+        {
+            return kDraws + 1;
+        }
 
         Assets::MeshInstance instance;
 
         void buildDrawList(Render::DrawList& out, const EmptyState&, const Render::FrameInfo& frame) const
         {
             out.setDepthbuffer(frame.depthbuffer);
-            for (uint32_t i = 0; i < kDraws; ++i) out.drawMesh(Mtx4::Identity(), instance);
+            for (uint32_t i = 0; i < kDraws; ++i)
+            {
+                out.drawMesh(Mtx4::Identity(), instance);
+            }
         }
     };
 
     // ---- hra s malym draw listem a velkou statickou sadou ----
-    struct StaticSetGame {
+    struct StaticSetGame
+    {
         using State = EmptyState;
         static constexpr uint32_t kObjects = 50;
-        size_t drawListCapacity() const { return 2; }
+
+        size_t drawListCapacity() const
+        {
+            return 2;
+        }
 
         Assets::StaticSetHandle set;
 
@@ -326,16 +490,29 @@ namespace BackendFailuresTest {
         Core::LogRecord r;
         int count = 0;
         while (buffer.pop(r))
+        {
             if (r.level == Core::LogLevel::Error && std::strstr(r.text, operation) && std::strstr(r.text, reason))
+            {
                 ++count;
+            }
+        }
         return count;
     }
 
-    struct Bench {
+    struct Bench
+    {
         GuardedFailingBackend backend;
 
-        Bench() { fail.reset(); drainLog(); }
-        ~Bench() { fail.reset(); }
+        Bench()
+        {
+            fail.reset();
+            drainLog();
+        }
+
+        ~Bench()
+        {
+            fail.reset();
+        }
 
         bool hasSize(GuardedFailingBackend::TargetHandle h, uint32_t width, uint32_t height)
         {
@@ -351,8 +528,14 @@ namespace BackendFailuresTest {
 
         fail.colorTarget = true;
         bool threw = false;
-        try { b.backend.targetCreate(RenderTargetDescriptor::FramebufferRGBA32bit(8, 8)); }
-        catch (const std::runtime_error&) { threw = true; }
+        try
+        {
+            b.backend.targetCreate(RenderTargetDescriptor::FramebufferRGBA32bit(8, 8));
+        }
+        catch (const std::runtime_error&)
+        {
+            threw = true;
+        }
         check(threw, "start: targetCreate pri selhani vyhodi vyjimku");
         fail.reset();
 
@@ -364,10 +547,22 @@ namespace BackendFailuresTest {
 
         fail.upload = true;
         bool meshThrew = false, textureThrew = false;
-        try { b.backend.meshRegister(Assets::MeshHandle{ 0, 1 }, mesh); }
-        catch (const std::bad_alloc&) { meshThrew = true; }
-        try { b.backend.textureRegister(Assets::TextureHandle{ 0, 1 }, texture); }
-        catch (const std::bad_alloc&) { textureThrew = true; }
+        try
+        {
+            b.backend.meshRegister(Assets::MeshHandle{ 0, 1 }, mesh);
+        }
+        catch (const std::bad_alloc&)
+        {
+            meshThrew = true;
+        }
+        try
+        {
+            b.backend.textureRegister(Assets::TextureHandle{ 0, 1 }, texture);
+        }
+        catch (const std::bad_alloc&)
+        {
+            textureThrew = true;
+        }
         check(meshThrew, "start: meshRegister pri selhani vyhodi vyjimku");
         check(textureThrew, "start: textureRegister pri selhani vyhodi vyjimku");
     }
@@ -551,8 +746,14 @@ namespace BackendFailuresTest {
 
         fail.depthTarget = true;
         bool threw = false;
-        try { FailingPipeline p(b.backend, resources, game, states, 60.0, 100, 80); }
-        catch (const std::runtime_error&) { threw = true; }
+        try
+        {
+            FailingPipeline p(b.backend, resources, game, states, 60.0, 100, 80);
+        }
+        catch (const std::runtime_error&)
+        {
+            threw = true;
+        }
         check(threw, "FramePipeline: kdyz target pri startu nevznikne, konstruktor vyhodi vyjimku");
         fail.reset();
 
@@ -561,11 +762,13 @@ namespace BackendFailuresTest {
         const auto before = pipeline.frameInfo();
         drainLog();
 
-        auto viewportIs = [&](uint32_t w, uint32_t h) {
+        auto viewportIs = [&](uint32_t w, uint32_t h)
+        {
             const auto v = pipeline.frameInfo().viewport;
             return v.x == 0 && v.y == 0 && v.width == w && v.height == h;
         };
-        auto sameHandles = [&]() {
+        auto sameHandles = [&]()
+        {
             const auto now = pipeline.frameInfo();
             return now.framebuffer == before.framebuffer && now.depthbuffer == before.depthbuffer;
         };
@@ -574,7 +777,10 @@ namespace BackendFailuresTest {
         fail.depthTarget = true;
         check(!pipeline.resize(200, 160), "FramePipeline: resize pri selhani vrati false");
         check(sameHandles(), "FramePipeline: pri selhani zustanou handly obou targetu");
-        if (!sameHandles()) return;   // dalsi kontroly by cetly neplatne handly
+        if (!sameHandles())
+        {
+            return;   // dalsi kontroly by cetly neplatne handly
+        }
         check(b.hasSize(before.framebuffer, 100, 80) && b.hasSize(before.depthbuffer, 100, 80),
             "FramePipeline: kdyz selze hloubka, barva se vrati na jeji rozmer");
         check(viewportIs(100, 80), "FramePipeline: po selhani hloubky zustane viewport ve stare velikosti");
@@ -639,8 +845,14 @@ namespace BackendFailuresTest {
         FailingPipeline second(b.backend, withMesh, game, states, 60.0, 100, 80);
         fail.upload = true;
         bool uploadThrew = false;
-        try { second.uploadResources(); }
-        catch (const std::bad_alloc&) { uploadThrew = true; }
+        try
+        {
+            second.uploadResources();
+        }
+        catch (const std::bad_alloc&)
+        {
+            uploadThrew = true;
+        }
         check(uploadThrew, "FramePipeline: kdyz backend asset nenahraje, uploadResources vyhodi vyjimku");
     }
 
@@ -704,7 +916,10 @@ namespace BackendFailuresTest {
         drainLog();
         game.commands = 0;
         game.unknownTarget = true;
-        for (int frame = 0; frame < 3; ++frame) pipeline.step(0.0);
+        for (int frame = 0; frame < 3; ++frame)
+        {
+            pipeline.step(0.0);
+        }
         check(takeErrors("SetFramebuffer s targetem") == 1,
             "snimek: chyba hry opakovana kazdy snimek se nahlasi jednou za beh");
     }
@@ -747,7 +962,10 @@ namespace BackendFailuresTest {
         Render::GuardedBackendDIB backend;
         const auto color = backend.targetCreate(RenderTargetDescriptor::FramebufferRGBA32bit(16, 16));
         const auto depth = backend.targetCreate(RenderTargetDescriptor::Depthbuffer32F(16, 16));
-        for (uint32_t i = 0; i < 16 * 16; ++i) backend.targetGet(color).framebuffer[i] = i;
+        for (uint32_t i = 0; i < 16 * 16; ++i)
+        {
+            backend.targetGet(color).framebuffer[i] = i;
+        }
 
         // rozmer, ktery nevznikne: pole pixelu i hloubek
         // delsi nez max_size
@@ -760,7 +978,10 @@ namespace BackendFailuresTest {
         const auto& colorTarget = backend.targetGet(color);
         const auto& depthTarget = backend.targetGet(depth);
         bool pixelsKept = colorTarget.framebuffer != nullptr;
-        for (uint32_t i = 0; pixelsKept && i < 16 * 16; ++i) pixelsKept = colorTarget.framebuffer[i] == i;
+        for (uint32_t i = 0; pixelsKept && i < 16 * 16; ++i)
+        {
+            pixelsKept = colorTarget.framebuffer[i] == i;
+        }
         check(colorTarget.descriptor.width == 16 && colorTarget.descriptor.height == 16 && pixelsKept,
             "DIB: barevny target zustane s puvodnim rozmerem i obsahem");
         check(depthTarget.descriptor.width == 16 && depthTarget.descriptor.height == 16
@@ -774,17 +995,29 @@ namespace BackendFailuresTest {
 
         // tazeni okraje okna (Chyba-30): do uz pouzite velikosti bez haldy, a
         // zvetsovani po krocich alokuje jen obcas
-        const auto cleared = [&](uint32_t w, uint32_t h) {
+        const auto cleared = [&](uint32_t w, uint32_t h)
+        {
             const auto& ct = backend.targetGet(color);
             const auto& dt = backend.targetGet(depth);
             bool ok = ct.descriptor.width == w && ct.descriptor.height == h && dt.descriptor.width == w && dt.descriptor.height == h
                 && dt.isDepthUsable() && ct.isColorUsable();
-            for (uint32_t i = 0; ok && i < w * h; ++i) ok = ct.framebuffer[i] == 0 && dt.depthbuffer[i] == 0.0f;
+            for (uint32_t i = 0; ok && i < w * h; ++i)
+            {
+                ok = ct.framebuffer[i] == 0 && dt.depthbuffer[i] == 0.0f;
+            }
             return ok;
         };
-        const auto both = [&](uint32_t w, uint32_t h) { backend.targetResize(color, w, h); backend.targetResize(depth, w, h); };
+        const auto both = [&](uint32_t w, uint32_t h)
+        {
+            backend.targetResize(color, w, h);
+            backend.targetResize(depth, w, h);
+        };
         both(64, 48);
-        for (uint32_t i = 0; i < 64 * 48; ++i) { backend.targetGet(color).framebuffer[i] = 7; backend.targetGet(depth).depthbuffer[i] = 7.0f; }
+        for (uint32_t i = 0; i < 64 * 48; ++i)
+        {
+            backend.targetGet(color).framebuffer[i] = 7;
+            backend.targetGet(depth).depthbuffer[i] = 7.0f;
+        }
         long ops = -1;
         {
             GLibppTests::HeapOpsScope heap;
@@ -795,17 +1028,25 @@ namespace BackendFailuresTest {
         check(ops == 0 && cleared(48, 64), "DIB: zmena rozmeru v ramci uz pouzite pameti nealokuje a obsah je vynulovany");
 
         int grown = 0;
-        for (uint32_t w = 65; w <= 164; ++w) {
+        for (uint32_t w = 65; w <= 164; ++w)
+        {
             GLibppTests::HeapOpsScope heap;
             both(w, 48);
-            if (heap.ops() != 0) ++grown;
+            if (heap.ops() != 0)
+            {
+                ++grown;
+            }
         }
         check(grown > 0 && grown <= 4 && cleared(164, 48),
             "DIB: zvetsovani po krocich alokuje jen obcas (" + std::to_string(grown) + " ze 100 kroku)");
 
         // skutecny nedostatek pameti pri zvetseni: rozmer, obsah i ukazatel zustanou
         const size_t used = 164 * 48;
-        for (uint32_t i = 0; i < used; ++i) { backend.targetGet(color).framebuffer[i] = i; backend.targetGet(depth).depthbuffer[i] = float(i); }
+        for (uint32_t i = 0; i < used; ++i)
+        {
+            backend.targetGet(color).framebuffer[i] = i;
+            backend.targetGet(depth).depthbuffer[i] = float(i);
+        }
         const uint32_t* memory = backend.targetGet(color).framebuffer;
         drainLog();
         {
@@ -817,7 +1058,10 @@ namespace BackendFailuresTest {
             const auto& dt = backend.targetGet(depth);
             bool kept = ct.descriptor.width == 164 && ct.descriptor.height == 48 && ct.framebuffer == memory
                 && dt.descriptor.width == 164 && dt.descriptor.height == 48 && dt.isDepthUsable();
-            for (uint32_t i = 0; kept && i < used; ++i) kept = ct.framebuffer[i] == i && dt.depthbuffer[i] == float(i);
+            for (uint32_t i = 0; kept && i < used; ++i)
+            {
+                kept = ct.framebuffer[i] == i && dt.depthbuffer[i] == float(i);
+            }
             check(kept && takeErrors("targetResize") == 1, "DIB: kdyz pri zvetseni dojde pamet, target zustane vcetne obsahu a nahlasi se to");
         }
 
@@ -831,7 +1075,8 @@ namespace BackendFailuresTest {
 
 }
 
-namespace GLibppTests {
+namespace GLibppTests
+{
 
     void runBackendFailureTests()
     {

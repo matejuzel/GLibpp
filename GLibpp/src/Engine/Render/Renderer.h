@@ -19,14 +19,16 @@
 #include "Sleeper.h"
 #include "TimeManager.h"
 
-namespace GLibpp::Render {
+namespace GLibpp::Render
+{
 
     // pozadavek na resize z vlakna okna (WM_SIZE); do render vlakna
     // cestuje pres Core::AtomicMailbox - oba rozmery se prenaseji nedelitelne
     // jednim atomikem a novejsi pozadavek prepise starsi (posledni vyhrava).
     // Minimalizace (0x0) se pakuje na nulu = prazdna schranka; to nevadi,
     // resize(0,0) se stejne ignoruje.
-    struct ResizeRequest {
+    struct ResizeRequest
+    {
         uint32_t width = 0;
         uint32_t height = 0;
     };
@@ -36,7 +38,8 @@ namespace GLibpp::Render {
     // Renderer sam vznika a zanika na render vlakne, takze na nej jine vlakno
     // sahat nemuze.
     template <typename Backend>
-    struct RenderLoopControl {
+    struct RenderLoopControl
+    {
         // stop() z ridiciho vlakna smycku ukonci (i kdyz jeste nezacala);
         // smycka sama vola jen start() a isRunning()
         Core::RunState running;
@@ -66,7 +69,8 @@ namespace GLibpp::Render {
     // Renderer si drzi kopii - zadne citani configu za behu. Nastaveni
     // VZHLEDU sceny (barva pozadi, shadery) sem nepatri: ta zna jen hra a
     // pouzije je pri stavbe draw listu.
-    struct RenderSettings {
+    struct RenderSettings
+    {
         // Takt snimku urcuji fpsLimit a vsync dohromady:
         //  - vsync a fpsLimit == 0: jeden snimek na kompozici obrazovky
         //    (ceka prezenter), tedy obnovovaci frekvence monitoru;
@@ -141,7 +145,8 @@ namespace GLibpp::Render {
     };
 
     // Co vykreslovaci smycka jednou za sekundu pise do titulku okna.
-    struct FrameTitleInput {
+    struct FrameTitleInput
+    {
         std::string_view appName;    // jmeno aplikace; prazdne = bez nej
         std::string_view backendName; // backend, ktery opravdu bezi (vcetne "· auto" a prezenteru)
         double fps = 0.0;
@@ -160,7 +165,10 @@ namespace GLibpp::Render {
     // smycka za behu nealokuje - alokace cekala na zamek debugove haldy, kdyz
     // pracovni vlakno streamovani alokovalo stovky MB (Chyba-22). Delsi text
     // se orizne.
-    struct FrameTitleText { char text[256] = {}; };
+    struct FrameTitleText
+    {
+        char text[256] = {};
+    };
 
     inline FrameTitleText frameTitle(const FrameTitleInput& in) noexcept
     {
@@ -178,7 +186,10 @@ namespace GLibpp::Render {
     // (refreshHz <= 0) nebo vypnuty strop davaji 1.
     inline uint32_t compositionsPerFrame(double refreshHz, double fpsLimit) noexcept
     {
-        if (refreshHz <= 0.0 || fpsLimit <= 0.0) return 1;
+        if (refreshHz <= 0.0 || fpsLimit <= 0.0)
+        {
+            return 1;
+        }
         const double n = refreshHz / fpsLimit + 0.5;
         return n < 1.0 ? 1u : static_cast<uint32_t>(n);
     }
@@ -187,17 +198,28 @@ namespace GLibpp::Render {
     // "Tri: <vykreslene> / <odeslane>", cisla po tisicich oddelena mezerou
     // (napr. "Tri: 23 410 / 165 628"). Bez alokace (render vlakno, Chyba-22),
     // bez okna a hodin, testovane; vejde se i UINT64_MAX.
-    struct TriangleStatsText { char text[64] = {}; };
+    struct TriangleStatsText
+    {
+        char text[64] = {};
+    };
 
     inline TriangleStatsText triangleStatsText(const FrameStats& stats) noexcept
     {
-        auto grouped = [](uint64_t value, char* out, size_t cap) {
+        auto grouped = [](uint64_t value, char* out, size_t cap)
+        {
             char digits[24];
             const int n = std::snprintf(digits, sizeof(digits), "%llu", static_cast<unsigned long long>(value));
             size_t o = 0;
-            for (int i = 0; i < n && o + 1 < cap; ++i) {
-                if (i > 0 && (n - i) % 3 == 0 && o + 1 < cap) out[o++] = ' ';
-                if (o + 1 < cap) out[o++] = digits[i];
+            for (int i = 0; i < n && o + 1 < cap; ++i)
+            {
+                if (i > 0 && (n - i) % 3 == 0 && o + 1 < cap)
+                {
+                    out[o++] = ' ';
+                }
+                if (o + 1 < cap)
+                {
+                    out[o++] = digits[i];
+                }
             }
             out[o] = '\0';
         };
@@ -231,7 +253,8 @@ namespace GLibpp::Render {
     // vlakno, coz potrebuje backend s kontextem vazanym na vlakno (OpenGL).
     template <typename Backend, typename Game, typename Presenter, typename Sleeper>
         requires DrawListSource<Game> && FramePresenter<Presenter> && Core::Sleeper<Sleeper>
-    class Renderer {
+    class Renderer
+    {
 
     private:
 
@@ -320,27 +343,37 @@ namespace GLibpp::Render {
 
             // telemetrie snimku (jen zapnuta): meznik useku = cas z timeru
             std::optional<Core::FrameTelemetry> telemetry;
-            if (settings.telemetry) {
+            if (settings.telemetry)
+            {
                 Core::FrameTelemetry::Config tc;
                 tc.spikeMs = settings.telemetrySpikeMs;
                 tc.historyFrames = settings.telemetryCsv.empty() ? 0 : kTelemetryHistoryFrames;
                 telemetry.emplace(tc);
             }
-            auto mark = [&](Core::FramePhase phase) {
-                if (telemetry) [[unlikely]] telemetry->endPhase(phase, timer.sinceStart());
+            auto mark = [&](Core::FramePhase phase)
+            {
+                if (telemetry) [[unlikely]]
+                {
+                    telemetry->endPhase(phase, timer.sinceStart());
+                }
             };
 
             control.running.start();
 
             while (control.running.isRunning())
             {
-                if (telemetry) [[unlikely]] telemetry->beginFrame(timer.sinceStart());
+                if (telemetry) [[unlikely]]
+                {
+                    telemetry->beginFrame(timer.sinceStart());
+                }
 
                 // streamovane textury: obsah mist se meni jen tady, mezi
                 // snimky (predchozi snimek muze na GPU jeste bezet - backend
                 // uvolnuje razene streamem) - kontrakt GuardedBackend::textureStream
                 if (control.textureStreamer)
+                {
                     control.textureStreamer->applyResults(backend, kStreamedUploadsPerFrame);
+                }
                 mark(Core::FramePhase::Streaming);
                 // budouci seam pro MESHE vznikle za behu (Streaming-2): stejny
                 // vzor - fronta z logiky (Core::SpscQueue), registrace a nahrani
@@ -354,7 +387,9 @@ namespace GLibpp::Render {
                     // jeste ve stare velikosti (GuardedBackend::pendingFrame)
                     presenter.show(backend.pendingFrame());
                     if (pipeline.resize(rq.width, rq.height))
+                    {
                         Core::Log::debug("okno: nova velikost %u x %u", static_cast<unsigned>(rq.width), static_cast<unsigned>(rq.height));
+                    }
                 }
 
                 mark(Core::FramePhase::Resize);
@@ -368,18 +403,33 @@ namespace GLibpp::Render {
                 presenter.show(backend.finishFrame(pipeline.frameInfo().framebuffer));
 
                 // statistika snimku je kompletni az po finishFrame (CUDA)
-                if (settings.triangleStats) lastFrameStats = backend.frameStatsTake();
+                if (settings.triangleStats)
+                {
+                    lastFrameStats = backend.frameStatsTake();
+                }
                 mark(Core::FramePhase::Present);
 
                 // logujeme jen skutecne zaseky logiky (chybejici stav > pul ticku);
                 // drobne pretece alfy se tise orizne
-                if (info.alphaRaw >= 1.5) {
+                if (info.alphaRaw >= 1.5)
+                {
                     ++stalls;
-                    if (info.alphaRaw > worstStall) worstStall = info.alphaRaw;
+                    if (info.alphaRaw > worstStall)
+                    {
+                        worstStall = info.alphaRaw;
+                    }
                 }
-                if (info.alphaRaw > 1.0) ++interpClampHi; else if (info.alphaRaw < 0.0) ++interpClampLo;
+                if (info.alphaRaw > 1.0)
+                {
+                    ++interpClampHi;
+                }
+                else if (info.alphaRaw < 0.0)
+                {
+                    ++interpClampLo;
+                }
 
-                timer1Hz.tickAndDispatchAction([&](double) {
+                timer1Hz.tickAndDispatchAction([&](double)
+                {
                     const TriangleStatsText extra = settings.triangleStats ? triangleStatsText(lastFrameStats) : TriangleStatsText{};
                     FrameTitleInput title;
                     title.appName = settings.appName;
@@ -391,18 +441,26 @@ namespace GLibpp::Render {
                     title.maxFps = timer.getMinFrameTimeFps();
                     title.extra = extra.text;
                     title.frameIndex = info.frameIndex;
-                    if (control.postTitle) control.postTitle(frameTitle(title).text);
-                    if (stalls) {
+                    if (control.postTitle)
+                    {
+                        control.postTitle(frameTitle(title).text);
+                    }
+                    if (stalls)
+                    {
                         Core::Log::warning("Zaskub: %u snimku za posledni sekundu, nejvic t = %.3f",
                                            static_cast<unsigned>(stalls), worstStall);
-                        stalls = 0; worstStall = 0.0;
+                        stalls = 0;
+                        worstStall = 0.0;
                     }
-                    if (interpClampHi || interpClampLo) {
-                        if (settings.interpClampLog) {
+                    if (interpClampHi || interpClampLo)
+                    {
+                        if (settings.interpClampLog)
+                        {
                             Core::Log::info("Interp clamp/s: t>1: %u | t<0: %u",
                                             static_cast<unsigned>(interpClampHi), static_cast<unsigned>(interpClampLo));
                         }
-                        interpClampHi = 0; interpClampLo = 0;
+                        interpClampHi = 0;
+                        interpClampLo = 0;
                     }
                 });
                 mark(Core::FramePhase::Title);
@@ -438,13 +496,17 @@ namespace GLibpp::Render {
                 }
                 mark(Core::FramePhase::Pacing);
 
-                if (telemetry) [[unlikely]] {
+                if (telemetry) [[unlikely]]
+                {
                     telemetry->endFrame(timer.sinceStart(), info.frameIndex);
                     reportTelemetry(*telemetry);
                 }
             }
 
-            if (telemetry && !settings.telemetryCsv.empty()) writeTelemetryCsv(*telemetry);
+            if (telemetry && !settings.telemetryCsv.empty())
+            {
+                writeTelemetryCsv(*telemetry);
+            }
         }
 
         // kolik snimku si telemetrie pamatuje pro CSV (~75 s pri 200 FPS, ~480 kB)

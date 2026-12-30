@@ -8,10 +8,12 @@
 #include <cstring>
 #include <type_traits>
 
-namespace GLibpp::Assets {
+namespace GLibpp::Assets
+{
 
     // Hodnota Shader::Block, jak ji nesou ti, kdo shader neznaji.
-    struct VertexBlock {
+    struct VertexBlock
+    {
         float data[kMaxVertexBlock / sizeof(float)] = {};
     };
 
@@ -19,7 +21,8 @@ namespace GLibpp::Assets {
     // backend. Vznika prekladem, jeden na shader (kVertexProgram nize); jeho
     // adresa je zaroven identita shaderu. Klic davky ho porovnava, backend si
     // k nemu pri startu pripravi svou verzi (GuardedBackend::vertexShaderRegister).
-    struct VertexProgram {
+    struct VertexProgram
+    {
         const char* name;
         const GlslFile* glsl;   // nullptr = shader verzi pro OpenGL nema
         const DxilVertexProgram* hlsl; // nullptr = nema verzi pro Direct3D 12
@@ -38,7 +41,8 @@ namespace GLibpp::Assets {
         Vec4 (*sweep)(const Vec4* viewCorners, const VertexBlock& block) noexcept;
     };
 
-    namespace detail {
+    namespace detail
+    {
 
         template <VertexShader S>
         typename S::Block vertexBlockAs(const VertexBlock& block) noexcept
@@ -52,7 +56,10 @@ namespace GLibpp::Assets {
         VertexBlock prepareVertexBlock(const void* params, const Mtx4& view, const Mtx4& projection) noexcept
         {
             typename S::Params p{};
-            if (params) std::memcpy(&p, params, sizeof(p));
+            if (params)
+            {
+                std::memcpy(&p, params, sizeof(p));
+            }
             const typename S::Block b = S::prepare(p, view, projection);
             VertexBlock out;
             std::memcpy(out.data, &b, sizeof(b));
@@ -64,7 +71,9 @@ namespace GLibpp::Assets {
         {
             const typename S::Block b = vertexBlockAs<S>(block);
             for (size_t i = 0; i < count; ++i)
+            {
                 out[i] = S::position({ in[i].x, in[i].y, in[i].z, in[i].w }, uni, b);
+            }
         }
 
         template <VertexShader S>
@@ -76,8 +85,14 @@ namespace GLibpp::Assets {
         template <VertexShader S>
         constexpr auto vertexSweepOf() noexcept -> decltype(VertexProgram::sweep)
         {
-            if constexpr (requires { &S::sweep; }) return &vertexSweep<S>;
-            else return nullptr;
+            if constexpr (requires { &S::sweep; })
+            {
+                return &vertexSweep<S>;
+            }
+            else
+            {
+                return nullptr;
+            }
         }
 
     }

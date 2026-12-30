@@ -8,7 +8,8 @@
 #include <utility>
 #include <vector>
 
-namespace GLibpp::Render {
+namespace GLibpp::Render
+{
 
     // Pamet, kam procesor pise data prave zapisovanych kresleni (konstanty,
     // instance) a karta je pak cte. Kousky plati do pristiho reset(), ktery se
@@ -16,7 +17,11 @@ namespace GLibpp::Render {
     // uz zustane - ustaleny snimek nic nealokuje.
     class UploadMemoryD3D12
     {
-        struct Block { ComPtr<ID3D12Resource> buffer; uint8_t* data = nullptr; };
+        struct Block
+        {
+            ComPtr<ID3D12Resource> buffer;
+            uint8_t* data = nullptr;
+        };
 
         ID3D12Device& device;
         std::vector<Block> blocks;
@@ -27,7 +32,8 @@ namespace GLibpp::Render {
 
         static constexpr size_t kBlockBytes = size_t(1) << 20;   // nejvetsi kousek
 
-        struct Piece {
+        struct Piece
+        {
             void* data = nullptr;                // nullptr = nedostatek pameti
             D3D12_GPU_VIRTUAL_ADDRESS address = 0;
         };
@@ -51,8 +57,17 @@ namespace GLibpp::Render {
             {
                 if (current + 1 == blocks.size())
                 {
-                    try { if (FAILED(addBlock())) return {}; }
-                    catch (...) { return {}; }   // vector
+                    try
+                    {
+                        if (FAILED(addBlock()))
+                        {
+                            return {};
+                        }
+                    }
+                    catch (...)
+                    {
+                        return {};
+                    }   // vector
                 }
                 ++current;
                 used = 0;
@@ -63,9 +78,15 @@ namespace GLibpp::Render {
             return piece;
         }
 
-        size_t blockCount() const noexcept { return blocks.size(); }
+        size_t blockCount() const noexcept
+        {
+            return blocks.size();
+        }
 
-        void reset() noexcept { current = used = 0; }
+        void reset() noexcept
+        {
+            current = used = 0;
+        }
 
     private:
 
@@ -75,8 +96,14 @@ namespace GLibpp::Render {
             HRESULT result = createBufferD3D12(device, D3D12_HEAP_TYPE_UPLOAD, kBlockBytes, block.buffer);
             const D3D12_RANGE nothing{ 0, 0 };   // procesor z ni necte
             void* data = nullptr;
-            if (SUCCEEDED(result)) result = block.buffer->Map(0, &nothing, &data);
-            if (FAILED(result)) return result;
+            if (SUCCEEDED(result))
+            {
+                result = block.buffer->Map(0, &nothing, &data);
+            }
+            if (FAILED(result))
+            {
+                return result;
+            }
             block.data = static_cast<uint8_t*>(data);   // zustane namapovana az do zaniku
             blocks.push_back(std::move(block));
             return S_OK;

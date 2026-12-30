@@ -15,7 +15,8 @@
 #include <cstdint>
 #include <utility>
 
-namespace GLibpp::Render {
+namespace GLibpp::Render
+{
 
     // Co ma backend DIB ve sve pameti: targety, geometrie meshu a textury.
     // Kreslit ani zobrazovat neumi - vydava jen pohledy (MeshView, TextureView)
@@ -33,15 +34,24 @@ namespace GLibpp::Render {
 
         // ---- targety ----
 
-        TargetHandle targetCreate(const RenderTargetDescriptor& descriptor) { return targets.add(descriptor); }
+        TargetHandle targetCreate(const RenderTargetDescriptor& descriptor)
+        {
+            return targets.add(descriptor);
+        }
 
         // Zmeni rozmer targetu na miste, handle zustava; kdyz to nejde
         // (vyjimka), target zustane, jaky byl (Chyba-4).
         TargetHandle targetResize(TargetHandle h, uint32_t width, uint32_t height)
         {
-            if (width == 0 || height == 0) return TARGET_INVALID;
+            if (width == 0 || height == 0)
+            {
+                return TARGET_INVALID;
+            }
             RenderTargetDIB* current = target(h);
-            if (!current) return TARGET_INVALID;
+            if (!current)
+            {
+                return TARGET_INVALID;
+            }
 
             current->resize(width, height);   // pri vyjimce zustane, jaky byl
             return h;
@@ -51,6 +61,7 @@ namespace GLibpp::Render {
         {
             return targets.isValid(h) ? &targets.get(h) : nullptr;
         }
+
         [[nodiscard]] const RenderTargetDIB* target(TargetHandle h) const noexcept
         {
             return targets.isValid(h) ? &targets.get(h) : nullptr;
@@ -58,16 +69,25 @@ namespace GLibpp::Render {
 
         // ---- meshe ----
 
-        void meshAdd(Assets::MeshHandle h, const Geometry::MeshData& mesh) { meshes.add(h, mesh); }
+        void meshAdd(Assets::MeshHandle h, const Geometry::MeshData& mesh)
+        {
+            meshes.add(h, mesh);
+        }
 
         // prepise vrcholy; pocty se menit nesmi (MeshResidency::update)
-        void meshUpdate(Assets::MeshHandle h, const Geometry::MeshData& mesh) noexcept { meshes.update(h, mesh); }
+        void meshUpdate(Assets::MeshHandle h, const Geometry::MeshData& mesh) noexcept
+        {
+            meshes.update(h, mesh);
+        }
 
         // vyplni out; false = mesh tu neni
         [[nodiscard]] bool meshView(Assets::MeshHandle h, MeshView& out) const noexcept
         {
             const MeshRange* range = meshes.find(h);
-            if (!range) return false;
+            if (!range)
+            {
+                return false;
+            }
             out.positions = meshes.positions().data() + range->vertexOffset;
             out.vertexCount = range->vertexCount;
             out.uvs = meshes.uvs().data() + size_t(range->vertexOffset) * 2;
@@ -86,7 +106,10 @@ namespace GLibpp::Render {
         // i kreslit), staticka navic filtracni urovne.
         void textureAdd(Assets::TextureHandle h, const Assets::TextureData& texture)
         {
-            if (!texture.isValid()) return;
+            if (!texture.isValid())
+            {
+                return;
+            }
 
             textures.reserve(h);
 
@@ -102,7 +125,9 @@ namespace GLibpp::Render {
             // render-to-texture) je nemaji - po prvnim framu by lhaly.
             // Pamet: cela tabulka je ~4x zdrojovy obrazek (viz RipMap.h)
             if (!texture.dynamic)
+            {
                 entry.rip = buildRipMap(texture.pixels.data(), texture.width, texture.height);
+            }
         }
 
         // Obsah streamovaneho mista (GuardedBackend::textureStream, Streaming-12):
@@ -112,7 +137,10 @@ namespace GLibpp::Render {
         // textureReserve zvetsi tabulku a to muze hodit.
         bool textureStream(Assets::TextureHandle h, PreparedTexture&& texture, PreparedTexture* retired)
         {
-            if (!texture.data.isValid() || texture.levels.empty()) return false;
+            if (!texture.data.isValid() || texture.levels.empty())
+            {
+                return false;
+            }
 
             textures.reserve(h);
 
@@ -128,17 +156,31 @@ namespace GLibpp::Render {
         }
 
         // pripravi radek mista, aby textureStream uz nealokoval
-        void textureReserve(Assets::TextureHandle h) { textures.reserve(h); }
+        void textureReserve(Assets::TextureHandle h)
+        {
+            textures.reserve(h);
+        }
 
         void textureEvict(Assets::TextureHandle h, PreparedTexture* retired) noexcept
         {
-            if (!textureResident(h)) return;
-            Texture& entry = *textures.find(h);
-            if (entry.streamed) {
-                if (retired) retired->levels = std::move(entry.rip);   // uvolni volajici jinde
-                else entry.rip = RipLevels{};
+            if (!textureResident(h))
+            {
+                return;
             }
-            else {
+            Texture& entry = *textures.find(h);
+            if (entry.streamed)
+            {
+                if (retired)
+                {
+                    retired->levels = std::move(entry.rip);   // uvolni volajici jinde
+                }
+                else
+                {
+                    entry.rip = RipLevels{};
+                }
+            }
+            else
+            {
                 targets.remove(entry.target);
                 entry.rip = RipLevels{};
             }
@@ -173,7 +215,10 @@ namespace GLibpp::Render {
 
             TextureView view;
             const Texture* entry = textures.find(h);
-            if (!entry) return view;
+            if (!entry)
+            {
+                return view;
+            }
 
             if (entry->streamed)
             {
@@ -183,7 +228,10 @@ namespace GLibpp::Render {
             else
             {
                 const RenderTargetDIB* image = target(entry->target);
-                if (!image) return view;
+                if (!image)
+                {
+                    return view;
+                }
                 view.width = image->descriptor.width;
                 view.height = image->descriptor.height;
 
@@ -206,7 +254,8 @@ namespace GLibpp::Render {
 
     private:
 
-        struct Texture {
+        struct Texture
+        {
             TargetHandle target = TARGET_INVALID;
 
             // filtracni urovne (RIP-map) - prazdne u dynamickych textur,

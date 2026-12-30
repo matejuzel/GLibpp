@@ -12,9 +12,13 @@
 #include <cstdint>
 #include <cstddef>
 
-namespace GLibpp::Assets { struct VertexProgram; }
+namespace GLibpp::Assets
+{
+    struct VertexProgram;
+}
 
-namespace GLibpp::Render {
+namespace GLibpp::Render
+{
 
     // vypln souvisleho device pole 32bitovym vzorem (clear barvy i hloubky -
     // hloubka posila bitovou reprezentaci floatu, stejne jako clearFill v DIB)
@@ -29,7 +33,8 @@ namespace GLibpp::Render {
     // pointery ziskane pri sestaveni davky - tabulka se stavi kazdy snimek
     // znovu, takze radek muze snimek od snimku ukazovat jinam (uroven detailu,
     // streaming). Matice se skladaji na hostu, barva je Color::toRGBA().
-    struct DrawEntryCUDA {
+    struct DrawEntryCUDA
+    {
         float mvp[16];
         float mv[16];
 
@@ -95,7 +100,8 @@ namespace GLibpp::Render {
 
     // Vrcholova faze davky: tabulka, viewport a scratch (vyznam poli viz
     // DrawBatchParamsCUDA).
-    struct VertexParamsCUDA {
+    struct VertexParamsCUDA
+    {
         const DrawEntryCUDA* entries = nullptr;
         uint32_t entryCount = 0;
         uint32_t totalVertices = 0;
@@ -118,7 +124,8 @@ namespace GLibpp::Render {
     // Parametry jedne davky vykresleni: radky tabulky a to, co maji vsechny
     // spolecne (cil, viewport, shader, druh vyplne). Hodnotou nebo device
     // pointerem; zadne typy enginu krome plochych poli.
-    struct DrawBatchParamsCUDA {
+    struct DrawBatchParamsCUDA
+    {
         // tabulka na GPU, radky serazene podle vertexBase i triBase (prefixy)
         const DrawEntryCUDA* entries = nullptr;
         uint32_t entryCount = 0;
@@ -182,7 +189,8 @@ namespace GLibpp::Render {
 
     // davka predclipnutych usecek v pixelovych souradnicich (drawAxis);
     // clip v clip space dela host - kernel jen Bresenham s clampem na target
-    struct LinesParamsCUDA {
+    struct LinesParamsCUDA
+    {
         static constexpr uint32_t kMaxSegs = kMaxAxisLines;
         AxisLine segs[kMaxSegs];
         uint32_t count = 0;

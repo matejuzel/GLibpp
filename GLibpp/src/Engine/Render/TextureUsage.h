@@ -2,9 +2,11 @@
 
 #include <cstdint>
 
-namespace GLibpp::Render {
+namespace GLibpp::Render
+{
 
-    enum class TextureUsage : uint8_t {
+    enum class TextureUsage : uint8_t
+    {
         ColorAttachment,
         DepthAttachment,
         ShaderResource,

@@ -3,7 +3,8 @@
 #include <atomic>
 #include <cassert>
 
-namespace GLibpp::Core {
+namespace GLibpp::Core
+{
 
     // Chyba programatora na hranici API enginu (CLAUDE.md, Errors and
     // reporting; backlog Stabilita-6): porusene volani zastavi v Debug assert,
@@ -17,7 +18,8 @@ namespace GLibpp::Core {
     //
     // Assert jde vypnout jedine pro test (ScopedContractAssertsOff), aby test
     // v Debug videl chovani z Release. Nic jineho ho vypinat nema.
-    namespace detail {
+    namespace detail
+    {
         inline std::atomic<bool> contractAssertsEnabled{ true };
     }
 
@@ -28,10 +30,16 @@ namespace GLibpp::Core {
 
     // Jen pro testy: po dobu sve existence vypne assert porusenych kontraktu.
     // Neni vnorovatelny pres vlakna; testy bezi na jednom vlakne.
-    class ScopedContractAssertsOff {
+    class ScopedContractAssertsOff
+    {
     public:
         ScopedContractAssertsOff() noexcept : previous(detail::contractAssertsEnabled.exchange(false)) {}
-        ~ScopedContractAssertsOff() { detail::contractAssertsEnabled.store(previous); }
+
+        ~ScopedContractAssertsOff()
+        {
+            detail::contractAssertsEnabled.store(previous);
+        }
+
         ScopedContractAssertsOff(const ScopedContractAssertsOff&) = delete;
         ScopedContractAssertsOff& operator=(const ScopedContractAssertsOff&) = delete;
     private:

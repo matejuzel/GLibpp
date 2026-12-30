@@ -72,7 +72,8 @@ using GLibppTests::Image;
 using GLibppTests::check;
 using GLibppTests::kRgbMask;
 
-namespace {
+namespace
+{
 
     constexpr uint32_t W = 320;
     constexpr uint32_t H = 240;
@@ -83,7 +84,10 @@ namespace {
     constexpr Color kGreen(60, 170, 80);
     constexpr Color kWhite(235, 235, 235);
 
-    constexpr uint32_t rgb(const Color& c) { return c.toRGBA() & kRgbMask; }
+    constexpr uint32_t rgb(const Color& c)
+    {
+        return c.toRGBA() & kRgbMask;
+    }
 
     // ---- kamera a promitani ----
     //
@@ -120,8 +124,15 @@ namespace {
             0.0f, 0.0f, -1.0f, 0.0f);
     }
 
-    struct P3 { double x, y, z; };
-    struct P2 { double x, y; };
+    struct P3
+    {
+        double x, y, z;
+    };
+
+    struct P2
+    {
+        double x, y;
+    };
 
     // Model promitani v testu: bod ve view space -> spojite souradnice obrazovky.
     // Nezavisly na kodu enginu, vychazi jen z konvence vyse.
@@ -132,7 +143,10 @@ namespace {
                  (-(kProjY * v.y / w) * 0.5 + 0.5) * H };
     }
 
-    int pixelOf(double coord) { return int(std::floor(coord)); }
+    int pixelOf(double coord)
+    {
+        return int(std::floor(coord));
+    }
 
     // Rotace z presnych konstant: cos = 0.8, sin = 0.6 (uhel ~36.87 stupne)
     constexpr float kC = 0.8f;
@@ -175,7 +189,8 @@ namespace {
     }
 
     // ---- jeviste: backend bez okna + barevny a hloubkovy target ----
-    struct Stage {
+    struct Stage
+    {
         GuardedBackendDIB backend;
         ResourceManager resources;
         GuardedBackendDIB::TargetHandle color;
@@ -211,7 +226,10 @@ namespace {
             return h;
         }
 
-        void clear() { backend.clear(drawingState); }
+        void clear()
+        {
+            backend.clear(drawingState);
+        }
 
         void draw(MeshHandle h, const Mtx4& model, const Color& c, bool wire = false)
         {
@@ -225,7 +243,10 @@ namespace {
             img.width = W;
             img.height = H;
             img.pixels.resize(size_t(W) * H);
-            for (size_t i = 0; i < img.pixels.size(); ++i) img.pixels[i] = fb[i] & kRgbMask;
+            for (size_t i = 0; i < img.pixels.size(); ++i)
+            {
+                img.pixels[i] = fb[i] & kRgbMask;
+            }
             return img;
         }
 
@@ -234,14 +255,20 @@ namespace {
         {
             const std::vector<float>& d = backend.targetGet(depth).depthbuffer;
             std::vector<uint8_t> m(d.size());
-            for (size_t i = 0; i < d.size(); ++i) m[i] = d[i] < 1.0f ? 1 : 0;
+            for (size_t i = 0; i < d.size(); ++i)
+            {
+                m[i] = d[i] < 1.0f ? 1 : 0;
+            }
             return m;
         }
     };
 
     // ---- pomocne kontroly ----
 
-    int channel(uint32_t p, int shift) { return int((p >> shift) & 0xFF); }
+    int channel(uint32_t p, int shift)
+    {
+        return int((p >> shift) & 0xFF);
+    }
 
     // barva pixelu odpovida zakladni barve nasobene intenzitou (s toleranci na kanal)
     bool closeToScaled(uint32_t pixel, const Color& base, double intensity, double tolerance)
@@ -261,7 +288,11 @@ namespace {
 
     // Pixely, jejichz STRED lezi v obdelniku [left, right) x [top, bottom) -
     // pravidlo pokryti rasterizeru (stred pixelu, leva a horni hrana patri dovnitr).
-    struct PixelRect { int x0, y0, x1, y1; };   // vcetne obou kraju
+    // vcetne obou kraju
+    struct PixelRect
+    {
+        int x0, y0, x1, y1;
+    };
 
     PixelRect pixelsCoveredBy(double left, double top, double right, double bottom)
     {
@@ -269,7 +300,10 @@ namespace {
                  int(std::ceil(right - 0.5)) - 1, int(std::ceil(bottom - 0.5)) - 1 };
     }
 
-    bool inRect(const PixelRect& r, int x, int y) { return x >= r.x0 && x <= r.x1 && y >= r.y0 && y <= r.y1; }
+    bool inRect(const PixelRect& r, int x, int y)
+    {
+        return x >= r.x0 && x <= r.x1 && y >= r.y0 && y <= r.y1;
+    }
 
     // Spocita pixely, ktere nesplnuji ocekavani: uvnitr obdelniku ma platit
     // inside(pixel), vsude jinde ma zustat pozadi.
@@ -278,11 +312,23 @@ namespace {
     {
         int wrongInside = 0, wrongOutside = 0;
         for (int y = 0; y < int(H); ++y)
-            for (int x = 0; x < int(W); ++x) {
+        {
+            for (int x = 0; x < int(W); ++x)
+            {
                 const uint32_t p = img.at(x, y);
-                if (inRect(r, x, y)) { if (!inside(p)) ++wrongInside; }
-                else if (p != rgb(kBackground)) ++wrongOutside;
+                if (inRect(r, x, y))
+                {
+                    if (!inside(p))
+                    {
+                        ++wrongInside;
+                    }
+                }
+                else if (p != rgb(kBackground))
+                {
+                    ++wrongOutside;
+                }
             }
+        }
 
         const int expected = (r.x1 - r.x0 + 1) * (r.y1 - r.y0 + 1);
         check(wrongInside == 0, label + ": vsech " + std::to_string(expected)
@@ -299,7 +345,10 @@ namespace {
         return pixelsCoveredBy(topLeft.x, topLeft.y, bottomRight.x, bottomRight.y);
     }
 
-    Mtx4 atDistance6() { return Mtx4::Translation(0.0f, 0.0f, -6.0f); }
+    Mtx4 atDistance6()
+    {
+        return Mtx4::Translation(0.0f, 0.0f, -6.0f);
+    }
 
     TextureData uniformTexture(const Color& c)
     {
@@ -342,13 +391,15 @@ namespace {
             "krychle s obracenou orientaci (Lambert, jen ambient)");
 
         // ambientni podlaha ze stavu kresleni (SetLight) dojde az do shaderu
-        s.drawingState.lightAmbient = GLibpp::Render::lightGray(0.5f); s.drawingState.lightDiffuse = GLibpp::Render::lightGray(1.0f - 0.5f);
+        s.drawingState.lightAmbient = GLibpp::Render::lightGray(0.5f);
+        s.drawingState.lightDiffuse = GLibpp::Render::lightGray(1.0f - 0.5f);
         s.clear();
         s.draw(cubeInverted, atDistance6(), kOrange);
         checkRect(s.grab(), face,
             [](uint32_t p) { return closeToScaled(p, kOrange, 0.5f, 1.0); },
             "krychle s obracenou orientaci (Lambert, ambient 0,5 ze stavu kresleni)");
-        s.drawingState.lightAmbient = GLibpp::Render::lightGray(ShaderLambert::kAmbient); s.drawingState.lightDiffuse = GLibpp::Render::lightGray(1.0f - ShaderLambert::kAmbient);
+        s.drawingState.lightAmbient = GLibpp::Render::lightGray(ShaderLambert::kAmbient);
+        s.drawingState.lightDiffuse = GLibpp::Render::lightGray(1.0f - ShaderLambert::kAmbient);
 
         // TexturedLit: textura nasobena stejnou intenzitou. Krychle nema UV,
         // takze vzorkuje jediny bod textury - proto jednobarevna textura.
@@ -367,17 +418,22 @@ namespace {
             [](uint32_t p) { return closeToScaled(p, kBlue, ShaderLambert::kAmbient, 2.0); },
             "krychle s obracenou orientaci (TexturedLit, jen ambient)");
 
-        s.drawingState.lightAmbient = GLibpp::Render::lightGray(0.5f); s.drawingState.lightDiffuse = GLibpp::Render::lightGray(1.0f - 0.5f);
+        s.drawingState.lightAmbient = GLibpp::Render::lightGray(0.5f);
+        s.drawingState.lightDiffuse = GLibpp::Render::lightGray(1.0f - 0.5f);
         s.clear();
         s.draw(cubeInverted, atDistance6(), kOrange);
         checkRect(s.grab(), face,
             [](uint32_t p) { return closeToScaled(p, kBlue, 0.5f, 2.0); },
             "krychle s obracenou orientaci (TexturedLit, ambient 0,5 ze stavu kresleni)");
-        s.drawingState.lightAmbient = GLibpp::Render::lightGray(ShaderLambert::kAmbient); s.drawingState.lightDiffuse = GLibpp::Render::lightGray(1.0f - ShaderLambert::kAmbient);
+        s.drawingState.lightAmbient = GLibpp::Render::lightGray(ShaderLambert::kAmbient);
+        s.drawingState.lightDiffuse = GLibpp::Render::lightGray(1.0f - ShaderLambert::kAmbient);
     }
 
     // ---- 2) natocena krychle: tri steny, kazda jinak osvetlena ----
-    Mtx4 rotatedCubeModel() { return atDistance6() * rotX() * rotY(); }
+    Mtx4 rotatedCubeModel()
+    {
+        return atDistance6() * rotX() * rotY();
+    }
 
     // Rotace je tu rozdelena mezi kameru a model (view = posun * rotX, model
     // = rotY), aby vypoctene kontroly prochazely i view matici: normala pro
@@ -401,7 +457,11 @@ namespace {
 
         // Po rotaci jsou ke kamere privracene steny +Z, -X a +Y. Stred steny
         // lezi ve vzdalenosti 1 od stredu krychle ve smeru jeji normaly.
-        struct Face { const char* name; P3 normal; };
+        struct Face
+        {
+            const char* name;
+            P3 normal;
+        };
         const Face faces[] = {
             { "+Z", { 0.0, 0.0, 1.0 } },
             { "-X", { -1.0, 0.0, 0.0 } },
@@ -410,7 +470,8 @@ namespace {
 
         uint32_t seen[3] = {};
         int index = 0;
-        for (const Face& f : faces) {
+        for (const Face& f : faces)
+        {
             const P3 n = rotXY(f.normal);
             const P2 centre = project({ n.x, n.y, n.z - 6.0 });
             const uint32_t p = img.at(pixelOf(centre.x), pixelOf(centre.y));
@@ -431,7 +492,10 @@ namespace {
     // otocenim rotX, jednou bez nej). Svetlo je zadane ve svete, takze
     // stena musi mit v obou obrazech intenzitu podle sve SVETOVE normaly -
     // s vychozim svetlem od kamery by se lisila.
-    P3 rotYOnly(const P3& p) { return { 0.8 * p.x + 0.6 * p.z, p.y, -0.6 * p.x + 0.8 * p.z }; }
+    P3 rotYOnly(const P3& p)
+    {
+        return { 0.8 * p.x + 0.6 * p.z, p.y, -0.6 * p.x + 0.8 * p.z };
+    }
 
     void testWorldLight()
     {
@@ -442,12 +506,16 @@ namespace {
             c.lightDirectionView(x, y, z);
             check(x == 0.0f && y == 0.0f && z == 1.0f, "svetlo: bez SetLight sviti od kamery (0, 0, 1)");
 
-            c.lightX = 0.0f; c.lightY = 3.0f; c.lightZ = 4.0f;
+            c.lightX = 0.0f;
+            c.lightY = 3.0f;
+            c.lightZ = 4.0f;
             c.lightDirectionView(x, y, z);
             check(std::fabs(x) < 1e-6f && std::fabs(y - 0.6f) < 1e-6f && std::fabs(z - 0.8f) < 1e-6f,
                 "svetlo: s jednotkovou view je smer stejny, jen normalizovany (0, 0.6, 0.8)");
 
-            c.lightX = 0.0f; c.lightY = 1.0f; c.lightZ = 0.0f;
+            c.lightX = 0.0f;
+            c.lightY = 1.0f;
+            c.lightZ = 0.0f;
             c.setView(Mtx4::Translation(5.0f, -7.0f, 11.0f) * rotX());
             c.lightDirectionView(x, y, z);
             // rotX: y' = 0.8 y - 0.6 z, z' = 0.6 y + 0.8 z -> (0, 0.8, 0.6); posun smer nemeni
@@ -455,16 +523,21 @@ namespace {
                 "svetlo: otoci se rotaci view matice, posun kamery smer nemeni");
 
             c.setView(Mtx4::Identity());
-            c.lightX = 3e30f; c.lightY = 4e30f; c.lightZ = 0.0f;
+            c.lightX = 3e30f;
+            c.lightY = 4e30f;
+            c.lightZ = 0.0f;
             c.lightDirectionView(x, y, z);
             check(std::fabs(x - 0.6f) < 1e-6f && std::fabs(y - 0.8f) < 1e-6f && z == 0.0f,
                 "svetlo: velmi dlouhy vektor se normalizuje (kvadrat nepretece)");
-            c.lightX = 3e-30f; c.lightY = 4e-30f;
+            c.lightX = 3e-30f;
+            c.lightY = 4e-30f;
             c.lightDirectionView(x, y, z);
             check(std::fabs(x - 0.6f) < 1e-6f && std::fabs(y - 0.8f) < 1e-6f && z == 0.0f,
                 "svetlo: velmi kratky nenulovy vektor se normalizuje (neni to nula)");
 
-            c.lightX = 0.0f; c.lightY = 0.0f; c.lightZ = 0.0f;
+            c.lightX = 0.0f;
+            c.lightY = 0.0f;
+            c.lightZ = 0.0f;
             c.lightDirectionView(x, y, z);
             check(x == 0.0f && y == 0.0f && z == 1.0f, "svetlo: nulovy vektor = zpet svetlo od kamery");
 
@@ -479,7 +552,9 @@ namespace {
         Stage s;
         const MeshHandle cube = s.add(MeshFactory::CreateCube(2.0f));
         s.drawingState.fragmentShader = FragmentShaderId::Lambert;
-        s.drawingState.lightX = 0.6f; s.drawingState.lightY = 0.8f; s.drawingState.lightZ = 0.0f;   // ke svetlu ve svete
+        s.drawingState.lightX = 0.6f;
+        s.drawingState.lightY = 0.8f;
+        s.drawingState.lightZ = 0.0f;   // ke svetlu ve svete
 
         // svetova normala steny +Z po rotY a jeji intenzita
         const P3 n = rotYOnly({ 0.0, 0.0, 1.0 });
@@ -613,8 +688,12 @@ namespace {
         t.height = kCodedSize;
         t.pixels.resize(size_t(kCodedSize) * kCodedSize);
         for (uint32_t y = 0; y < kCodedSize; ++y)
+        {
             for (uint32_t x = 0; x < kCodedSize; ++x)
+            {
                 t.pixels[size_t(y) * kCodedSize + x] = 0xFF000000u | codedTexel(x, y);
+            }
+        }
         return t;
     }
 
@@ -649,11 +728,20 @@ namespace {
 
         int holes = 0, spills = 0;
         for (int y = 0; y < int(H); ++y)
-            for (int x = 0; x < int(W); ++x) {
+        {
+            for (int x = 0; x < int(W); ++x)
+            {
                 const bool covered = img.at(x, y) != rgb(kBackground);
-                if (y >= firstRow && !covered) ++holes;
-                if (y < firstRow && covered) ++spills;
+                if (y >= firstRow && !covered)
+                {
+                    ++holes;
+                }
+                if (y < firstRow && covered)
+                {
+                    ++spills;
+                }
             }
+        }
         check(holes == 0, "podlaha pres near rovinu: pod vzdalenou hranou neni dira (der "
             + std::to_string(holes) + ")");
         check(spills == 0, "podlaha pres near rovinu: nad vzdalenou hranou zustalo pozadi (pixelu navic "
@@ -664,7 +752,9 @@ namespace {
         // preskakuji (o tech rozhoduje zaokrouhleni, ne spravnost).
         int checkedPixels = 0, wrongTexels = 0;
         for (int y = firstRow; y < int(H); y += 3)
-            for (int x = 1; x < int(W); x += 5) {
+        {
+            for (int x = 1; x < int(W); x += 5)
+            {
                 const double ndcX = (x + 0.5) / (W * 0.5) - 1.0;
                 const double ndcY = 1.0 - (y + 0.5) / (H * 0.5);
                 const double dirX = ndcX / kProjX;
@@ -680,11 +770,18 @@ namespace {
 
                 const double fu = u * kCodedSize, fv = v * kCodedSize;
                 const double du = fu - std::floor(fu), dv = fv - std::floor(fv);
-                if (du < 0.03 || du > 0.97 || dv < 0.03 || dv > 0.97) continue;
+                if (du < 0.03 || du > 0.97 || dv < 0.03 || dv > 0.97)
+                {
+                    continue;
+                }
 
                 ++checkedPixels;
-                if (img.at(x, y) != codedTexel(uint32_t(fu), uint32_t(fv))) ++wrongTexels;
+                if (img.at(x, y) != codedTexel(uint32_t(fu), uint32_t(fv)))
+                {
+                    ++wrongTexels;
+                }
             }
+        }
         check(checkedPixels > 1500, "podlaha: kontrola UV prosla dost pixelu ("
             + std::to_string(checkedPixels) + ")");
         check(wrongTexels == 0, "podlaha pres near rovinu: kazdy kontrolovany pixel ukazuje texel, "
@@ -737,7 +834,8 @@ namespace {
         // 33 x 33 vrcholu po 2 jednotkach (rozloha 64 x 64), kopce do vysky 3,
         // uprostred rovny pruh vozovky sirky 6
         // rovny pruh (sirka 6, nabeh 6) podel stredu x = 32 - tvar sceny testu
-        const auto strip = [](float x, float) {
+        const auto strip = [](float x, float)
+        {
             const float t = (std::fabs(x - 32.0f) - 3.0f) / 6.0f;
             return (t <= 0.0f) ? 0.0f : ((t >= 1.0f) ? 1.0f : t * t * (3.0f - 2.0f * t));
         };
@@ -776,17 +874,35 @@ namespace {
         const std::vector<uint8_t> covered = s.coverage();
         int brokenColumns = 0, emptyColumns = 0;
         size_t coveredPixels = 0;
-        for (int x = 0; x < int(W); ++x) {
-            if (!covered[size_t(H - 1) * W + x]) { ++emptyColumns; continue; }
+        for (int x = 0; x < int(W); ++x)
+        {
+            if (!covered[size_t(H - 1) * W + x])
+            {
+                ++emptyColumns;
+                continue;
+            }
             bool sky = false;
             bool broken = false;
-            for (int y = int(H) - 1; y >= 0; --y) {
+            for (int y = int(H) - 1; y >= 0; --y)
+            {
                 const bool c = covered[size_t(y) * W + x] != 0;
-                if (c) ++coveredPixels;
-                if (!c) sky = true;
-                else if (sky) broken = true;   // teren nad kusem oblohy
+                if (c)
+                {
+                    ++coveredPixels;
+                }
+                if (!c)
+                {
+                    sky = true;
+                }
+                else if (sky)
+                {
+                    broken = true;   // teren nad kusem oblohy
+                }
             }
-            if (broken) ++brokenColumns;
+            if (broken)
+            {
+                ++brokenColumns;
+            }
         }
         check(emptyColumns == 0, "teren: dosahuje k dolnimu okraji v kazdem sloupci (prazdnych "
             + std::to_string(emptyColumns) + ")");
@@ -917,7 +1033,8 @@ namespace {
         // meshe se neodebiraji): backend musi porovnat i generaci.
         const MeshHandle first{ second.index, second.generation + 1u };
 
-        auto untouched = [&]() {
+        auto untouched = [&]()
+        {
             const Image img = s.grab();
             return std::all_of(img.pixels.begin(), img.pixels.end(),
                 [](uint32_t p) { return p == rgb(kBackground); });
@@ -1003,7 +1120,10 @@ namespace {
         TextureData t;
         t.width = 8;
         t.height = 4;
-        for (uint32_t i = 0; i < 32; ++i) t.pixels.push_back(0xFF000000u | (i * 0x070503u + 0x101010u));
+        for (uint32_t i = 0; i < 32; ++i)
+        {
+            t.pixels.push_back(0xFF000000u | (i * 0x070503u + 0x101010u));
+        }
         TextureData dynamic = t;
         dynamic.dynamic = true;
 
@@ -1035,14 +1155,16 @@ namespace {
     {
         constexpr uint32_t kOpaqueRed = 0xFFE01010u;
         constexpr uint32_t kClearGreen = 0x0010E010u;   // alfa 0
-        auto texture = [&] {
+        auto texture = [&]
+        {
             TextureData t;
             t.width = 2;
             t.height = 1;
             t.pixels = { kOpaqueRed, kClearGreen };
             return t;
         };
-        auto quad = [](float half) {
+        auto quad = [](float half)
+        {
             MeshData q;
             q.positions = { Vec4(-half, -half, 0.0f, 1.0f), Vec4(half, -half, 0.0f, 1.0f), Vec4(half, half, 0.0f, 1.0f), Vec4(-half, half, 0.0f, 1.0f) };
             q.uvs = { 0, 1, 1, 1, 1, 0, 0, 0 };
@@ -1073,11 +1195,13 @@ namespace {
             const float rightDepth = s.backend.targetGet(s.depth).depthbuffer[size_t(y) * W + right];
             check(img.at(left, y) == (kOpaqueRed & kRgbMask),
                 withAlpha ? "alfa test: nepruhledny texel se nakresli" : "bez alfa testu: nepruhledny texel se nakresli");
-            if (withAlpha) {
+            if (withAlpha)
+            {
                 check(img.at(right, y) == rgb(kBlue), "alfa test: pruhledny texel se zahodi - je videt stena za nim");
                 check(rightDepth == wallDepth, "alfa test: zahozeny pixel nezapise hloubku");
             }
-            else {
+            else
+            {
                 check(img.at(right, y) == (kClearGreen & kRgbMask) && rightDepth < wallDepth,
                     "bez alfa testu: pruhledny texel se kresli jako kazdy jiny (predpoklad testu)");
             }
@@ -1085,7 +1209,8 @@ namespace {
 
         // s mlhou: alfa test plati dal a obraz je zahaleny (tabulka mlha x alfa test)
         {
-            auto scene = [&](bool withFront) {
+            auto scene = [&](bool withFront)
+            {
                 Stage s;
                 s.drawingState.fogDensity = 0.05f;
                 s.drawingState.fogColor = kWhite;
@@ -1095,7 +1220,8 @@ namespace {
                 s.drawingState.fragmentShader = FragmentShaderId::Solid;
                 s.drawingState.texture = GLibpp::Assets::TEXTURE_HANDLE_INVALID;
                 s.draw(wall, Mtx4::Translation(0.0f, 0.0f, -10.0f), kBlue);
-                if (withFront) {
+                if (withFront)
+                {
                     s.drawingState.fragmentShader = FragmentShaderId::Textured;
                     s.drawingState.texture = tex;
                     s.drawingState.alphaTest = true;
@@ -1134,7 +1260,10 @@ namespace {
         const std::vector<uint8_t> before = s.coverage();
 
         MeshData& data = s.resources.meshGetDynamic(quad);
-        for (Vec4& p : data.positions) p.x += 1.0f;
+        for (Vec4& p : data.positions)
+        {
+            p.x += 1.0f;
+        }
         data.indices[5] = data.indices[4];   // kdyby se prenesl, jeden trojuhelnik zmizi
         s.backend.meshUpdate(quad, data);
         s.clear();
@@ -1149,7 +1278,10 @@ namespace {
 
         // jiny pocet vrcholu: preskoci se (zapsal by pres sousedni mesh)
         const MeshHandle neighbour = s.add(MeshFactory::CreateQuad(2.0f));
-        for (Vec4& p : data.positions) p.x += 1.0f;
+        for (Vec4& p : data.positions)
+        {
+            p.x += 1.0f;
+        }
         data.positions.resize(8, Vec4(0.0f, 0.0f, 0.0f, 1.0f));
         s.backend.meshUpdate(quad, data);
         s.clear();
@@ -1228,7 +1360,12 @@ namespace {
         s.backend.meshRegister(h, s.resources.meshGet(h));
         int reports = 0;
         while (GLibpp::Core::Log::buffer().pop(r))
-            if (r.level == GLibpp::Core::LogLevel::Error && std::string(r.text).find("neplatna data") != std::string::npos) ++reports;
+        {
+            if (r.level == GLibpp::Core::LogLevel::Error && std::string(r.text).find("neplatna data") != std::string::npos)
+            {
+                ++reports;
+            }
+        }
         check(reports == 1, "mesh s neplatnymi daty se pri nahrani nahlasi");
         s.draw(h, atDistance6(), kOrange);
         const std::vector<uint8_t> m = s.coverage();
@@ -1246,7 +1383,8 @@ namespace {
         Stage s;
         const MeshHandle cube = s.add(MeshFactory::CreateCube(2.0f));
 
-        auto captureTarget = [&]() {
+        auto captureTarget = [&]()
+        {
             TextureData t;
             t.width = W;
             t.height = H;
@@ -1271,7 +1409,12 @@ namespace {
         const uint32_t* copied = s.backend.targetGet(colorCopy).framebuffer;
         size_t differing = 0;
         for (size_t i = 0; i < before.pixels.size(); ++i)
-            if ((copied[i] & kRgbMask) != before.pixels[i]) ++differing;
+        {
+            if ((copied[i] & kRgbMask) != before.pixels[i])
+            {
+                ++differing;
+            }
+        }
         check(differing == 0, "kopie snimku: barevna kopie je shodna s obrazem pred kopii (lisi se "
             + std::to_string(differing) + " pixelu)");
         check(s.grab().pixels == before.pixels, "kopie snimku: zdrojovy obraz kopie nezmenila");
@@ -1297,7 +1440,11 @@ namespace {
         const MeshHandle ball = s.add(MeshFactory::CreateIcosphere(1.0f, 1));
 
         // pet krychli ruznych barev, ktere se navzajem prekryvaji, a koule
-        struct Item { float x, y, z; Color color; };
+        struct Item
+        {
+            float x, y, z;
+            Color color;
+        };
         const Item items[] = {
             { -1.8f, 0.4f, -7.0f, kOrange },
             { -0.6f, -0.5f, -6.0f, kBlue },
@@ -1308,7 +1455,8 @@ namespace {
 
         MeshInstance instances[std::size(items)];
         Mtx4 worlds[std::size(items)];
-        for (size_t i = 0; i < std::size(items); ++i) {
+        for (size_t i = 0; i < std::size(items); ++i)
+        {
             instances[i] = MeshInstance{ cube, rotY(), items[i].color };
             worlds[i] = Mtx4::Translation(items[i].x, items[i].y, items[i].z) * rotX();
         }
@@ -1319,7 +1467,8 @@ namespace {
         MeshDrawItem arena[8];
 
         GLibpp::Render::SubmitState reports;
-        auto play = [&](const List& list) {
+        auto play = [&](const List& list)
+        {
             GLibpp::Render::submitDrawList(s.backend, s.drawingState, list.begin(), list.end(),
                                            s.resources, arena, std::size(arena), reports);
             return s.grab();
@@ -1328,7 +1477,10 @@ namespace {
         // a) krychle za sebou -> jedna davka
         List batched{ 32 };
         batched.clear(kBackground);
-        for (size_t i = 0; i < std::size(items); ++i) batched.drawMesh(worlds[i], instances[i]);
+        for (size_t i = 0; i < std::size(items); ++i)
+        {
+            batched.drawMesh(worlds[i], instances[i]);
+        }
         batched.drawMesh(ballWorld, ballInstance);
         const Image imgBatched = play(batched);
 
@@ -1336,7 +1488,8 @@ namespace {
         List single{ 32 };
         single.clear(kBackground);
         single.drawMesh(ballWorld, ballInstance);
-        for (size_t i = std::size(items); i-- > 0;) {
+        for (size_t i = std::size(items); i-- > 0;)
+        {
             single.setLight(Vec4(0.0f, 0.0f, 0.0f, 0.0f));   // vychozi svetlo - obraz nemeni
             single.drawMesh(worlds[i], instances[i]);
         }
@@ -1360,7 +1513,8 @@ namespace {
         const MeshInstance nearCube = MeshInstance{ cube, Mtx4::Identity(), kOrange };
         const MeshInstance farCube = MeshInstance{ cube, Mtx4::Identity(), kBlue };
 
-        auto smallTexture = [&]() {
+        auto smallTexture = [&]()
+        {
             TextureData t;
             t.width = 8;
             t.height = 8;
@@ -1375,7 +1529,8 @@ namespace {
         MeshDrawItem arena[4];
 
         // spolecny zacatek: targety, pohled, clear a dve krychle (jako v testu 10)
-        auto scene = [&](List& list) {
+        auto scene = [&](List& list)
+        {
             list.setFramebuffer(s.color);
             list.setDepthbuffer(s.depth);
             list.setProjection(projection());
@@ -1386,18 +1541,24 @@ namespace {
             list.drawMesh(Mtx4::Translation(3.0f, 0.0f, -12.0f), farCube);
         };
         GLibpp::Render::SubmitState reports;
-        auto play = [&](const List& list) {
+        auto play = [&](const List& list)
+        {
             GLibpp::Render::submitDrawList(s.backend, s.drawingState, list.begin(), list.end(),
                                            s.resources, arena, std::size(arena), reports);
         };
-        auto imageOf = [&](TextureHandle texture) {
+        auto imageOf = [&](TextureHandle texture)
+        {
             const auto& target = s.backend.targetGet(s.backend.textureTargetGet(texture));
             Image img;
             img.width = target.descriptor.width;
             img.height = target.descriptor.height;
-            if (target.framebuffer) {
+            if (target.framebuffer)
+            {
                 img.pixels.resize(size_t(img.width) * img.height);
-                for (size_t i = 0; i < img.pixels.size(); ++i) img.pixels[i] = target.framebuffer[i] & kRgbMask;
+                for (size_t i = 0; i < img.pixels.size(); ++i)
+                {
+                    img.pixels[i] = target.framebuffer[i] & kRgbMask;
+                }
             }
             return img;
         };
@@ -1438,7 +1599,10 @@ namespace {
             check(channel(nearGray, 0) > channel(farGray, 0) && channel(farGray, 0) > 0,
                 "zachyceni hloubky commandem: blizsi krychle je svetlejsi nez vzdalenejsi a ta svetlejsi nez pozadi");
         }
-        else check(false, "zachyceni hloubky commandem: obraz textury nejde precist");
+        else
+        {
+            check(false, "zachyceni hloubky commandem: obraz textury nejde precist");
+        }
 
         // c) po zmene velikosti framebufferu se textura dorovna pri dalsim zachyceni
         const uint32_t W2 = 160, H2 = 100;
@@ -1494,7 +1658,9 @@ namespace {
         img.height = 5;
         img.pixels.resize(35);
         for (size_t i = 0; i < img.pixels.size(); ++i)
+        {
             img.pixels[i] = (uint32_t(i * 37u) * 0x010305u) & kRgbMask;
+        }
 
         const std::filesystem::path path = GLibppTests::failureDir() / "_kontrola-zapisu.png";
         Image loaded;
@@ -1522,10 +1688,12 @@ namespace {
         const Mtx4 behind   = Mtx4::Translation(0.0f, 0.0f, 6.0f);     // za kamerou
         const Mtx4 tooFar   = Mtx4::Translation(0.0f, 0.0f, -50.0f);   // za vzdalenou rovinou
 
-        auto same = [](const FrameStats& f, uint64_t submitted, uint64_t drawn) {
+        auto same = [](const FrameStats& f, uint64_t submitted, uint64_t drawn)
+        {
             return f.trianglesSubmitted == submitted && f.trianglesDrawn == drawn;
         };
-        auto text = [](const FrameStats& f) {
+        auto text = [](const FrameStats& f)
+        {
             return std::to_string(f.trianglesDrawn) + " / " + std::to_string(f.trianglesSubmitted);
         };
 
@@ -1604,7 +1772,11 @@ namespace {
         GLibpp::Render::FrameTitleInput title;
         title.appName = "Tatry";
         title.backendName = "CUDA \u00b7 auto";
-        title.fps = 100.4; title.low1 = 97.0; title.low01 = 95.0; title.minFps = 90.0; title.maxFps = 110.0;
+        title.fps = 100.4;
+        title.low1 = 97.0;
+        title.low01 = 95.0;
+        title.minFps = 90.0;
+        title.maxFps = 110.0;
         title.frameIndex = 42;
         check(std::string(GLibpp::Render::frameTitle(title).text) == "Tatry \u00b7 [CUDA \u00b7 auto] FPS: 100 ||| 1% Low: 97 ||| 0.1% Low: 95 ||| Min/Max: 90/110 [Frame: 42]",
             "titulek: jmeno aplikace, pak backend a statistiky");
@@ -1624,7 +1796,8 @@ namespace {
     }
 }
 
-namespace GLibppTests {
+namespace GLibppTests
+{
 
     void runBackendTests()
     {

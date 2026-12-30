@@ -32,7 +32,8 @@ namespace Core = GLibpp::Core;
 namespace Render = GLibpp::Render;
 using Assets::TextureHandle;
 
-namespace {
+namespace
+{
 
     Assets::TextureData solid(uint32_t w, uint32_t h, uint32_t argb)
     {
@@ -73,18 +74,28 @@ namespace {
             // dve vlakna: zadny prvek se neztrati, nezdvoji ani neprehodi
             constexpr uint32_t kCount = 200000;
             Core::SpscQueue<uint32_t> q(64);
-            std::thread producer([&q]() {
-                for (uint32_t i = 0; i < kCount; ) {
+            std::thread producer([&q]()
+            {
+                for (uint32_t i = 0; i < kCount; )
+                {
                     uint32_t v = i;
-                    if (q.tryPush(v)) ++i;
+                    if (q.tryPush(v))
+                    {
+                        ++i;
+                    }
                 }
             });
             uint32_t expected = 0;
             bool inOrder = true;
-            while (expected < kCount) {
+            while (expected < kCount)
+            {
                 uint32_t v = 0;
-                if (q.tryPop(v)) {
-                    if (v != expected) inOrder = false;
+                if (q.tryPop(v))
+                {
+                    if (v != expected)
+                    {
+                        inOrder = false;
+                    }
                     ++expected;
                 }
             }
@@ -105,7 +116,11 @@ namespace {
             "mista: misto nese svou nahradni texturu, bezna textura zadnou");
 
         uint32_t walked = 0;
-        res.textureForEach([&](TextureHandle h, const Assets::TextureData&) { ++walked; check(h == base, "mista: upload walk vidi jen beznou texturu"); });
+        res.textureForEach([&](TextureHandle h, const Assets::TextureData&)
+        {
+            ++walked;
+            check(h == base, "mista: upload walk vidi jen beznou texturu");
+        });
         check(walked == 1, "mista: upload walk streamovane misto preskoci");
 
         // chyby programatora: preskoci se (Release cesta)
@@ -126,8 +141,15 @@ namespace {
     }
 
     // backend, ktery jen zaznamenava (jako render vlakno ho vidi applyResults)
-    struct RecordingBackend {
-        struct Call { char kind; TextureHandle slot; uint32_t width; };
+    struct RecordingBackend
+    {
+        struct Call
+        {
+            char kind;
+            TextureHandle slot;
+            uint32_t width;
+        };
+
         std::vector<Call> calls;
         bool failStream = false;
         bool textureStream(TextureHandle h, Render::PreparedTexture&& t, Render::PreparedTexture* = nullptr) noexcept
@@ -135,26 +157,41 @@ namespace {
             calls.push_back({ 's', h, t.data.width });
             return !failStream;
         }
-        void textureEvict(TextureHandle h, Render::PreparedTexture* = nullptr) noexcept { calls.push_back({ 'e', h, 0 }); }
+
+        void textureEvict(TextureHandle h, Render::PreparedTexture* = nullptr) noexcept
+        {
+            calls.push_back({ 'e', h, 0 });
+        }
     };
 
     // Backend s vlastnim nahravacem (Streaming-13): nahrani ridi test pres
     // sdileny stav - Pending dokud test nerekne, Failed na pozadani.
-    struct UploadControl {
+    struct UploadControl
+    {
         Render::StagedStatus next = Render::StagedStatus::Ready;   // stav nove nahranych
         std::vector<Render::StagedStatus*> live;                      // stavy jeste nezapojenych
         uint32_t staged = 0;
     };
     UploadControl* gUpload = nullptr;
 
-    struct FakeStaged {
+    struct FakeStaged
+    {
         std::unique_ptr<Render::StagedStatus> state;
         uint32_t width = 0;
-        Render::StagedStatus status() noexcept { return state ? *state : Render::StagedStatus::Failed; }
-        const char* error() const noexcept { return "test: nahrani selhalo"; }
+
+        Render::StagedStatus status() noexcept
+        {
+            return state ? *state : Render::StagedStatus::Failed;
+        }
+
+        const char* error() const noexcept
+        {
+            return "test: nahrani selhalo";
+        }
     };
 
-    struct FakeUploader {
+    struct FakeUploader
+    {
         FakeStaged stage(Render::PreparedTexture&& t) noexcept
         {
             FakeStaged s{ std::make_unique<Render::StagedStatus>(gUpload->next), t.data.width };
@@ -164,7 +201,8 @@ namespace {
         }
     };
 
-    struct AsyncBackend : RecordingBackend {
+    struct AsyncBackend : RecordingBackend
+    {
         using TextureUploader = FakeUploader;
         bool textureAttach(TextureHandle h, FakeStaged&& s) noexcept
         {
@@ -176,7 +214,10 @@ namespace {
     // nacitani podle cesty: "w<N>" = textura N x N, "chyba" = vyjimka
     Assets::TextureData fakeLoad(const std::string& path)
     {
-        if (path == "chyba") throw std::runtime_error("soubor neexistuje");
+        if (path == "chyba")
+        {
+            throw std::runtime_error("soubor neexistuje");
+        }
         const uint32_t w = uint32_t(std::stoul(path.substr(1)));
         return solid(w, w, 0xFF00FF00u);
     }
@@ -233,7 +274,10 @@ namespace {
         streaming.beginStep();
         check(!streaming.isLoadRequested(b), "streaming: po hlaseni o selhani uz misto neni pozadovane");
         check(!streaming.load(b, "w4"), "streaming: hned po selhani se misto nenacita (odstup)");
-        for (uint32_t i = 1; i < Render::TextureStreaming::kRetryDelaySteps; ++i) streaming.beginStep();
+        for (uint32_t i = 1; i < Render::TextureStreaming::kRetryDelaySteps; ++i)
+        {
+            streaming.beginStep();
+        }
         check(!streaming.load(b, "w4"), "streaming: odstup trva kRetryDelaySteps kroku");
         streaming.beginStep();
         check(streaming.load(b, "w4") && streaming.isLoadRequested(b), "streaming: po odstupu se misto zase nacita (dalsi pokus)");
@@ -260,7 +304,10 @@ namespace {
         streaming.beginStep();
         check(!streaming.isLoadRequested(b), "streaming: selhani backendu dojde logice");
         backend.failStream = false;
-        for (uint32_t i = 0; i < Render::TextureStreaming::kRetryDelaySteps; ++i) streaming.beginStep();
+        for (uint32_t i = 0; i < Render::TextureStreaming::kRetryDelaySteps; ++i)
+        {
+            streaming.beginStep();
+        }
 
         // rozpocet snimku pocita jen nahrani - pusteni pred nim ho nevycerpa
         backend.calls.clear();
@@ -281,13 +328,17 @@ namespace {
         const TextureHandle base = res.textureRegister(solid(1, 1, 0));
         std::vector<TextureHandle> slots;
         for (size_t i = 0; i < Render::TextureStreaming::kQueueCapacity + 1; ++i)
+        {
             slots.push_back(res.textureRegisterStreamed(base));
+        }
         Render::TextureStreaming streaming(res, &fakeLoad);
         Render::TextureStreamer<RecordingBackend> streamer(streaming);
 
         bool allAccepted = true;
         for (size_t i = 0; i < Render::TextureStreaming::kQueueCapacity; ++i)
+        {
             allAccepted = streaming.load(slots[i], "w1") && allAccepted;
+        }
         const TextureHandle last = slots.back();
         check(allAccepted && !streaming.load(last, "w1") && !streaming.isLoadRequested(last),
             "streaming: plna fronta load odmitne a misto se nezmeni (hra to zkusi znovu)");
@@ -308,7 +359,10 @@ namespace {
 
         // plna fronta vysledku: pracovni vlakno vysledek podrzi a posle pozdeji
         size_t worked = 0;
-        while (streamer.workOne()) ++worked;
+        while (streamer.workOne())
+        {
+            ++worked;
+        }
         check(worked == Render::TextureStreaming::kQueueCapacity,
             "streaming: do plne fronty vysledku se vejde jeji kapacita, dalsi vysledek se drzi");
         RecordingBackend backend;
@@ -372,7 +426,12 @@ namespace {
         {
             Assets::TextureData halves = solid(4, 2, 0xFFFF0000u);
             for (uint32_t y = 0; y < 2; ++y)
-                for (uint32_t x = 2; x < 4; ++x) halves.pixels[y * 4 + x] = 0xFF0000FFu;
+            {
+                for (uint32_t x = 2; x < 4; ++x)
+                {
+                    halves.pixels[y * 4 + x] = 0xFF0000FFu;
+                }
+            }
             backend.textureStream(slot, Render::prepareTexture(std::move(halves)));
             check(drawnPixel(backend, slot, quad, 6, 8) == 0x00FF0000u && drawnPixel(backend, slot, quad, 10, 8) == 0x000000FFu,
                 "dib: nectvercove misto se vzorkuje podle sveho rozmeru (leva a prava pulka)");
@@ -417,7 +476,8 @@ namespace {
 
 }
 
-namespace GLibppTests {
+namespace GLibppTests
+{
 
     // ---- opakovane selhani: odstup roste, release radu ukonci ----
     void testRetryBackoff()
@@ -431,13 +491,18 @@ namespace GLibppTests {
         constexpr uint32_t d = Render::TextureStreaming::kRetryDelaySteps;
 
         // kolik kroku po hlaseni o selhani load zase projde
-        auto failAndMeasure = [&]() {
+        auto failAndMeasure = [&]()
+        {
             check(streaming.load(a, "chyba"), "odstup: load projde");
             while (streamer.workOne()) {}
             streamer.applyResults(backend, 4);
             streaming.beginStep();
             uint32_t steps = 0;
-            while (!streaming.load(a, "chyba") && steps < 100000) { streaming.beginStep(); ++steps; }
+            while (!streaming.load(a, "chyba") && steps < 100000)
+            {
+                streaming.beginStep();
+                ++steps;
+            }
             return steps;
         };
         const uint32_t first = failAndMeasure();
@@ -447,7 +512,10 @@ namespace GLibppTests {
         while (streamer.workOne()) {}
         streamer.applyResults(backend, 4);
         streaming.beginStep();
-        for (uint32_t i = 0; i < 4 * d; ++i) streaming.beginStep();
+        for (uint32_t i = 0; i < 4 * d; ++i)
+        {
+            streaming.beginStep();
+        }
         check(streaming.release(a), "odstup: release");
         const uint32_t afterRelease = failAndMeasure();
         check(afterRelease == d, "odstup: release radu selhani ukonci");
@@ -519,7 +587,13 @@ namespace GLibppTests {
 
         // pocitadlo samo musi pocitat, jinak by kontroly "0 operaci" nic nedokazovaly
         long probe = 0;
-        { HeapOpsScope heap; std::string s(100, 'x'); s.clear(); s.shrink_to_fit(); probe = heap.ops(); }
+        {
+            HeapOpsScope heap;
+            std::string s(100, 'x');
+            s.clear();
+            s.shrink_to_fit();
+            probe = heap.ops();
+        }
         check(probe >= 2, "bez haldy: pocitadlo operaci haldy pocita (alokace i uvolneni)");
 
         // cesta delsi nez kratky retezec (SSO) - jeji uvolneni by byla operace haldy
@@ -530,23 +604,43 @@ namespace GLibppTests {
 
         streaming.load(slot, longA);
         streamer.workOne();
-        { HeapOpsScope heap; applied[0] = streamer.applyResults(backend, 4); ops[0] = heap.ops(); }
+        {
+            HeapOpsScope heap;
+            applied[0] = streamer.applyResults(backend, 4);
+            ops[0] = heap.ops();
+        }
         streaming.load(slot, longB);
         streamer.workOne();
-        { HeapOpsScope heap; applied[1] = streamer.applyResults(backend, 4); ops[1] = heap.ops(); }
+        {
+            HeapOpsScope heap;
+            applied[1] = streamer.applyResults(backend, 4);
+            ops[1] = heap.ops();
+        }
         streaming.release(slot);
         streamer.workOne();
-        { HeapOpsScope heap; applied[2] = streamer.applyResults(backend, 4); ops[2] = heap.ops(); }
+        {
+            HeapOpsScope heap;
+            applied[2] = streamer.applyResults(backend, 4);
+            ops[2] = heap.ops();
+        }
 
         // vracene vysledky (dlouha cesta, obsah vyndany z backendu) uvolni
         // pracovni vlakno, i kdyz nema dalsi pozadavek
         long workerOps = 0;
         bool workerHadWork = true;
-        { HeapOpsScope heap; workerHadWork = streamer.workOne(); workerOps = heap.ops(); }
+        {
+            HeapOpsScope heap;
+            workerHadWork = streamer.workOne();
+            workerOps = heap.ops();
+        }
         // prazdny pruchod: v Debug saha na haldu i prazdny retezec, takze
         // "vic nez 0" by nedokazovalo, ze se neco uvolnilo
         long idleOps = 0;
-        { HeapOpsScope heap; streamer.workOne(); idleOps = heap.ops(); }
+        {
+            HeapOpsScope heap;
+            streamer.workOne();
+            idleOps = heap.ops();
+        }
         check(!workerHadWork && workerOps > idleOps, "bez haldy: pracovni vlakno vracene vysledky uvolni (i bez pozadavku)");
 
         check(applied[0] == 1 && applied[1] == 1 && applied[2] == 0 && !backend.textureResident(slot),

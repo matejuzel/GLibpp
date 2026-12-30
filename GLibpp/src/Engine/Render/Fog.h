@@ -5,7 +5,8 @@
 #include <cmath>
 #include <cstdint>
 
-namespace GLibpp::Render {
+namespace GLibpp::Render
+{
 
     // Mlha pripravena pro jedno kresleni; sklada ji DrawingState::fog z prikazu
     // DrawList::setFog a setHeightFog. Vychozi hodnota (density = 0) = bez mlhy.
@@ -18,7 +19,8 @@ namespace GLibpp::Render {
     // Mlha podle vysky ma hustotu  density * e^(-(vyska - zakladna) / falloff).
     // Prumer hustoty po useku od kamery k bodu ma presny vzorec (integral
     // exponenciely), nekrokuje se.
-    struct Fog {
+    struct Fog
+    {
         uint32_t color = 0;        // ARGB; alfa se nepouziva
         float density = 0.0f;      // na jednotku sveta; 0 = bez mlhy
 
@@ -43,7 +45,10 @@ namespace GLibpp::Render {
 
     // Kresli se s mlhou? Podle toho backend vybere tabulku shaderu; bez ni se
     // obal Fogged vubec nezavola.
-    GLIB_HD bool fogEnabled(const Fog& fog) noexcept { return fog.density > 0.0f; }
+    GLIB_HD bool fogEnabled(const Fog& fog) noexcept
+    {
+        return fog.density > 0.0f;
+    }
 
     // Uroven = vyska nad zakladnou v nasobcich falloff. Hodne hluboko pod ni se
     // orizne, aby e^(-uroven) nepretekla; tak husta mlha stejne zakryje vse.

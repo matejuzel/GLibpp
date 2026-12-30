@@ -11,15 +11,30 @@
                   "StaticSampler(s0, filter=FILTER_ANISOTROPIC, maxAnisotropy=16, visibility=SHADER_VISIBILITY_PIXEL), " \
                   "StaticSampler(s1, filter=FILTER_MIN_MAG_LINEAR_MIP_POINT, visibility=SHADER_VISIBILITY_PIXEL)"
 
-cbuffer Mesh : register(b0) { float4 u[22]; };
+cbuffer Mesh : register(b0)
+{
+    float4 u[22];
+};
 
 static const int kLambert = 1, kUvDebug = 2, kTextured = 3, kBilinear = 4, kAniso = 5, kTexturedLit = 6, kSmooth = 7,
           kTexturedLitColored = 8;
-int samples() { return int(u[9].w); }   // vzorku na pixel
-int shaderId() { return int(u[4].x); }
+
+// vzorku na pixel
+int samples()
+{
+    return int(u[9].w);
+}
+
+int shaderId()
+{
+    return int(u[4].x);
+}
 
 // osvetleni po slozkach (lightOn ve FragmentShader.h)
-float3 lambert(float3 n) { return min(u[10].rgb + saturate(dot(n, u[1].xyz)) * u[9].rgb, 1.0); }
+float3 lambert(float3 n)
+{
+    return min(u[10].rgb + saturate(dot(n, u[1].xyz)) * u[9].rgb, 1.0);
+}
 
 struct Varyings
 {

@@ -5,7 +5,8 @@
 #include <cstdint>
 #include <type_traits>
 
-namespace GLibpp::Core {
+namespace GLibpp::Core
+{
 
 // Jednomistna atomicka schranka typu "posledni vyhrava": producent set()
 // prepisuje obsah, konzument consume() vybira a soucasne vyprazdnuje.
@@ -32,7 +33,8 @@ namespace GLibpp::Core {
 //    zapisy teze hodnoty); takovy payload prenasej jako jeho bitovy obraz
 //    v celociselnych clenech.
 template <typename T>
-class AtomicMailbox {
+class AtomicMailbox
+{
 
     static_assert(std::is_trivially_copyable_v<T>, "T se prenasi bitovou kopii");
     static_assert(sizeof(T) == sizeof(uint64_t), "T musi presne vyplnit 64 bitu (padding doplnit explicitne)");
@@ -42,18 +44,24 @@ class AtomicMailbox {
 
 public:
 
-    void set(const T& value) {
+    void set(const T& value)
+    {
         slot.store(std::bit_cast<uint64_t>(value), std::memory_order_release);
     }
 
     // vraci false, kdyz je schranka prazdna; jinak vybere obsah do out
-    bool consume(T& out) {
+    bool consume(T& out)
+    {
         // levna kontrola bez RMW pro bezny prazdny pripad
-        if (slot.load(std::memory_order_relaxed) == 0) {
+        if (slot.load(std::memory_order_relaxed) == 0)
+        {
             return false;
         }
         uint64_t bits = slot.exchange(0, std::memory_order_acquire);
-        if (bits == 0) return false; // producent mezitim prepsal celonulovou hodnotou
+        if (bits == 0)
+        {
+            return false; // producent mezitim prepsal celonulovou hodnotou
+        }
         out = std::bit_cast<T>(bits);
         return true;
     }

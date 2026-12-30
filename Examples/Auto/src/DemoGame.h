@@ -47,9 +47,13 @@ inline GLibpp::Geometry::Camera demoCamera(float fovDegrees = 45.0f)
 // nabehu vznikne kolma stena. half <= 0 = bez pruhu.
 inline std::function<float(float, float)> roadCorridor(float half, float fade, float centerX)
 {
-    if (half <= 0.0f) return {};
+    if (half <= 0.0f)
+    {
+        return {};
+    }
     const float f = (fade > 0.0f) ? fade : half;
-    return [half, f, centerX](float x, float) {
+    return [half, f, centerX](float x, float)
+    {
         const float t = (std::fabs(x - centerX) - half) / f;
         return (t <= 0.0f) ? 0.0f : ((t >= 1.0f) ? 1.0f : t * t * (3.0f - 2.0f * t));
     };
@@ -67,7 +71,8 @@ inline std::function<float(float, float)> roadCorridor(float half, float fade, f
 // Objekt vlastni App. Nastaveni (svet, kamera, vzhled) plni App z configu
 // pred Host::run; po startu se uz nemeni - buildDrawList bezi na render
 // vlakne soubezne s update.
-struct DemoGame {
+struct DemoGame
+{
 
     using State = Scene;
 
@@ -114,7 +119,8 @@ struct DemoGame {
 
     // Mesh + vzhled + misto v prostoru objektu (Assets::MeshInstance). Tady, ne
     // ve stavu: nemeni se, a stav se kopiruje pri kazdem kroku i snimku.
-    struct Objects {
+    struct Objects
+    {
         MeshInstance gridWave;       // teren
         std::array<MeshInstance, 5> carBody;      // jeden dil = jedna barva
         std::array<MeshInstance, 2> wheelLeft;    // pneumatika a rafek; spolecne obema levym kolum
@@ -140,7 +146,10 @@ struct DemoGame {
     Objects objects;
 
     // Kapacita draw listu (DrawListSource.h).
-    size_t drawListCapacity() const { return kDrawListCommands; }
+    size_t drawListCapacity() const
+    {
+        return kDrawListCommands;
+    }
 
     // Jednou pred startem vykreslovani: pocatecni kamera a registrace assetu
     // dema do uloziste (po navratu se uloziste zmrazi). Objekty a jejich
@@ -162,7 +171,8 @@ struct DemoGame {
         scene.camera.farZ = (cameraFarZ > 0.0f) ? cameraFarZ : world.cameraFarZ;
 
         // koule ma normaly vrcholu (hladke osvetleni, Funkce-1)
-        auto smoothMesh = [&resources](GLibpp::Geometry::MeshData mesh) {
+        auto smoothMesh = [&resources](GLibpp::Geometry::MeshData mesh)
+        {
             GLibpp::Geometry::MeshModifier::SmoothNormals(mesh);
             return resources.meshRegister(std::move(mesh));
         };
@@ -283,7 +293,8 @@ struct DemoGame {
         // auto (priprav-auto.py): karoserie ma pocatek ve stredu zadni napravy,
         // kolo ve svem stredu. Meshe jsou jen pozice, normaly se dopocitaji.
         // (Neupraveny mesh zustane v ulozisti taky; je maly a nekresli se.)
-        auto carPart = [&](const char* file, const Color& color, const Mtx4& local = Mtx4::Identity()) {
+        auto carPart = [&](const char* file, const Color& color, const Mtx4& local = Mtx4::Identity())
+        {
             GLibpp::Geometry::MeshData mesh = resources.meshGet(context.assets.mesh(file));
             return MeshInstance{ smoothMesh(std::move(mesh)), local, color, smoothMaterial };
         };
@@ -298,7 +309,9 @@ struct DemoGame {
             carPart("models/auto-kolo-rafek.obj", Color(150, 150, 155)) };
         objects.wheelRight = objects.wheelLeft;
         for (MeshInstance& part : objects.wheelRight)
+        {
             part.localTransform = Mtx4::RotationY(GLibpp::Math::deg2rad(180.0f));
+        }
 
         objects.icosphere = MeshInstance{ sphereMesh, Mtx4::Identity(), Color::Grayscale(0.7f), smoothMaterial };
         objects.icrBeam   = MeshInstance{ icrMesh };
@@ -338,10 +351,16 @@ struct DemoGame {
             // meritku (|x| musi byt > roadHalf, jinak by kostel stal na ceste);
             // spodni mez u z zajisti, ze je od startu videt, ne az za horizontem.
             float churchX = -(world.terrainExtent * 0.10f);
-            if (churchX > -(world.roadHalf + 14.0f)) churchX = -(world.roadHalf + 14.0f);
+            if (churchX > -(world.roadHalf + 14.0f))
+            {
+                churchX = -(world.roadHalf + 14.0f);
+            }
 
             float churchZ = world.terrainExtent * 0.12f;
-            if (churchZ < 14.0f) churchZ = 14.0f;
+            if (churchZ < 14.0f)
+            {
+                churchZ = 14.0f;
+            }
 
             // Zapusteni o 0,3 j. skryva spaltu na zvlnenem terenu - auto ani
             // scenerie s terenem nekoliduji, vsechno stoji na rovine y=0
@@ -357,7 +376,10 @@ struct DemoGame {
                 const float z = startZ + float(i / 2) * spacing;
 
                 Mtx4 columnModel = Mtx4::Identity().translate(x, 0.0f, z);
-                if (leftSide) columnModel.rotateY(GLibpp::Math::deg2rad(180.0f));
+                if (leftSide)
+                {
+                    columnModel.rotateY(GLibpp::Math::deg2rad(180.0f));
+                }
 
                 staticObjects.push_back(MeshInstance{ columnMesh, columnModel, Color::Grayscale(0.55f) });
             }
@@ -380,7 +402,8 @@ struct DemoGame {
                                                    // (stejny, jaky teren nechava rovny)
 
             uint32_t rng = world.terrainSeed; // pevny seed - reprodukovatelny svet
-            auto rand01 = [&rng]() {
+            auto rand01 = [&rng]()
+            {
                 rng = rng * 1664525u + 1013904223u; // klasicky LCG (Numerical Recipes)
                 return float(rng >> 8) * (1.0f / 16777216.0f);
             };
@@ -401,9 +424,12 @@ struct DemoGame {
                 // Retezeni builderu: scale se aplikuje v mesh prostoru PRED translate.
                 const bool ball = i < (world.sceneryCount / 3);
                 Mtx4 model;
-                if (ball) {
+                if (ball)
+                {
                     model = Mtx4::Identity().translate(x, s, z).scale(s);
-                } else {
+                }
+                else
+                {
                     const float h = s * (0.6f + rand01() * 1.8f);
                     model = Mtx4::Identity().translate(x, h * 0.5f, z).scale(s, h, s);
                 }
@@ -425,52 +451,71 @@ struct DemoGame {
     // jen stav sveta (scene), zadny clen hry (proto const).
     void update(Scene& scene, GLibpp::Host::LogicStep& step) const
     {
-        if (step.input.keyboard.wasPressed(KeyMap::KEY_ESC)) step.requestQuit();
+        if (step.input.keyboard.wasPressed(KeyMap::KEY_ESC))
+        {
+            step.requestQuit();
+        }
         if (step.input.keyboard.wasPressed(KeyMap::KEY_F))
+        {
             scene.fog = static_cast<FogMode>((static_cast<int>(scene.fog) + 1) % static_cast<int>(FogMode::Count));
+        }
 
-        if (step.input.keyboard.wasPressed(KeyMap::KEY_P)) scene.panels = !scene.panels;
+        if (step.input.keyboard.wasPressed(KeyMap::KEY_P))
+        {
+            scene.panels = !scene.panels;
+        }
 
         // Zamerna zkouska chyby herniho kodu (Stabilita-1): Q vyhodi vyjimku z
         // kroku logiky, aby se dalo kdykoli videt, jak hostitel beh ukonci a
         // jak ji main nahlasi
-        if (step.input.keyboard.wasPressed(KeyMap::KEY_Q)) {
+        if (step.input.keyboard.wasPressed(KeyMap::KEY_Q))
+        {
             throw std::runtime_error("testovaci vyjimka z DemoGame::update (klavesa Q)");
         }
 
         const float dt = step.dt;
 
         bool flag = true;
-        if (step.input.keyboard.isDown(KeyMap::KEY_UP)) {
+        if (step.input.keyboard.isDown(KeyMap::KEY_UP))
+        {
             scene.car.speedUp(3 * dt);
             flag = false;
         }
 
-        if (step.input.keyboard.isDown(KeyMap::KEY_DOWN)) {
+        if (step.input.keyboard.isDown(KeyMap::KEY_DOWN))
+        {
             scene.car.speedUp(-2 * dt);
             flag = false;
         }
 
         // pasivni dojezd ~0.6 m/s^2, skalovano dt jako sousedni vstupy
         // (drive 0.01/tick = zavisle na logicHz; pri 60 Hz je chovani shodne)
-        if (flag) scene.car.speedDown(0.6f * dt);
+        if (flag)
+        {
+            scene.car.speedDown(0.6f * dt);
+        }
 
 
         scene.car.run(dt);
 
 
         bool flagResetSteer = true;
-        if (step.input.keyboard.isDown(KeyMap::KEY_LEFT)) {
+        if (step.input.keyboard.isDown(KeyMap::KEY_LEFT))
+        {
             scene.car.steerFrontWheels(dt * 0.5f);
             flagResetSteer = false;
         }
 
-        if (step.input.keyboard.isDown(KeyMap::KEY_RIGHT)) {
+        if (step.input.keyboard.isDown(KeyMap::KEY_RIGHT))
+        {
             scene.car.steerFrontWheels(-dt * 0.5f);
             flagResetSteer = false;
         }
 
-        if (flagResetSteer) scene.car.steerFrontWheelsReset(dt);
+        if (flagResetSteer)
+        {
+            scene.car.steerFrontWheelsReset(dt);
+        }
 
         // bez zamceneho kurzoru (kliknuti do okna) se mysi nerozhlizi
         const GLibpp::Input::Mouse& mouse = step.input.mouse;
@@ -478,7 +523,9 @@ struct DemoGame {
 
         // kolecko k sobe / od sebe: kazdy zoubek o desetinu dal / bliz
         if (mouse.wheel() != 0.0f)
+        {
             scene.followDistance = std::clamp(scene.followDistance * std::pow(0.9f, mouse.wheel()), kMinFollowDistance, kMaxFollowDistance);
+        }
 
         updateFollowCamera(scene, dt);
     }
@@ -541,8 +588,14 @@ struct DemoGame {
         out.setProjection(Mtx4::Perspective(scene.camera.fovRad, frame.viewport.computeAspectRatio(), scene.camera.nearZ, scene.camera.farZ));
         out.setViewport(frame.viewport);
         out.clear(Color::Grayscale(clearGray));
-        if (scene.fog == FogMode::Distance) out.setFog(Color::Grayscale(clearGray), fogDensity);
-        if (scene.fog == FogMode::Ground) out.setHeightFog(Color::Grayscale(clearGray), fogGroundDensity, 0.0f, fogGroundFalloff);
+        if (scene.fog == FogMode::Distance)
+        {
+            out.setFog(Color::Grayscale(clearGray), fogDensity);
+        }
+        if (scene.fog == FogMode::Ground)
+        {
+            out.setHeightFog(Color::Grayscale(clearGray), fogGroundDensity, 0.0f, fogGroundFalloff);
+        }
 
         // world matice se pocitaji jednou a sdili je mesh i axis command
         const Mtx4 carM = scene.car.getCarMatrix();
@@ -566,18 +619,24 @@ struct DemoGame {
         out.drawStatic(objects.staticObjects);
 
         // Car
-        for (const MeshInstance& part : objects.carBody) out.drawMesh(carM, part);
+        for (const MeshInstance& part : objects.carBody)
+        {
+            out.drawMesh(carM, part);
+        }
 
         // sphere
         out.drawMesh(Mtx4::Identity(), objects.icosphere);
 
         // ICR - jen v zatacce (pri rovne jizde je stred otaceni v nekonecnu)
         if (const auto icr = scene.car.getIcrTransformation())
+        {
             out.drawMesh(*icr, objects.icrBeam);
+        }
 
         // kola - tytez meshe 4x, prava jsou otocena vnejsi stranou ven; po
         // dilech, at jde kazdy dil jednou davkou
-        for (size_t part = 0; part < objects.wheelLeft.size(); ++part) {
+        for (size_t part = 0; part < objects.wheelLeft.size(); ++part)
+        {
             out.drawMesh(wheelFL, objects.wheelLeft[part]);
             out.drawMesh(wheelBL, objects.wheelLeft[part]);
             out.drawMesh(wheelFR, objects.wheelRight[part]);
@@ -597,14 +656,20 @@ struct DemoGame {
         // Skryte panely (klavesa P) nestoji nic: nekresli se a obraz se pro ne
         // ani nezachytava. Prvni snimek po ukazani ma proto v panelech jeste
         // obraz z doby, kdy zmizely.
-        if (!scene.panels) return;
+        if (!scene.panels)
+        {
+            return;
+        }
 
         // Kresli se v prostoru kamery (view = Identity), takze na pohybu auta
         // ani kamery nezavisi. Vpravo zrcadlo: obraz minuleho snimku vcetne
         // panelu samotneho. Vlevo jeho hloubka (near svetla, far cerna).
         const float aspect = frame.viewport.computeAspectRatio();
         const Mtx4 rightCorner = cornerPanel(scene.camera, aspect, 1.0f);
-        if (scene.fog != FogMode::None) out.setFog(Color::Grayscale(clearGray), 0.0f);   // displeje mlha nezahali
+        if (scene.fog != FogMode::None)
+        {
+            out.setFog(Color::Grayscale(clearGray), 0.0f);   // displeje mlha nezahali
+        }
         out.setView(Mtx4::Identity());
         out.drawMesh(rightCorner, objects.fbPanel);
         out.drawMesh(cornerPanel(scene.camera, aspect, -1.0f), objects.depthPanel);

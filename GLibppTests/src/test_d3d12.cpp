@@ -31,7 +31,8 @@ using GLibppTests::section;
 using Render::PresentImage;
 using Render::RenderTargetDescriptor;
 
-namespace D3D12Test {
+namespace D3D12Test
+{
 
     // Prvni chyba, kterou zarizeni vytkla ladici vrstva Direct3D 12 (volitelna
     // soucast Windows). Hlida pravidla, ktera karta mlcky preskoci: stavy textur,
@@ -41,15 +42,25 @@ namespace D3D12Test {
     std::string takeComplaint(ID3D12Device& device)
     {
         Render::ComPtr<ID3D12InfoQueue> messages;
-        if (!debugLayer) return {};
-        if (FAILED(device.QueryInterface(IID_PPV_ARGS(&messages)))) return "zarizeni nema frontu hlaseni";
+        if (!debugLayer)
+        {
+            return {};
+        }
+        if (FAILED(device.QueryInterface(IID_PPV_ARGS(&messages))))
+        {
+            return "zarizeni nema frontu hlaseni";
+        }
         std::string found;
-        for (UINT64 i = 0; found.empty() && i < messages->GetNumStoredMessages(); ++i) {
+        for (UINT64 i = 0; found.empty() && i < messages->GetNumStoredMessages(); ++i)
+        {
             SIZE_T size = 0;
             messages->GetMessage(i, nullptr, &size);
             std::vector<uint64_t> memory(size / sizeof(uint64_t) + 1);
             auto* const message = reinterpret_cast<D3D12_MESSAGE*>(memory.data());
-            if (SUCCEEDED(messages->GetMessage(i, message, &size)) && message->Severity <= D3D12_MESSAGE_SEVERITY_ERROR) found = message->pDescription;
+            if (SUCCEEDED(messages->GetMessage(i, message, &size)) && message->Severity <= D3D12_MESSAGE_SEVERITY_ERROR)
+            {
+                found = message->pDescription;
+            }
         }
         messages->ClearStoredMessages();
         return found;
@@ -58,15 +69,27 @@ namespace D3D12Test {
     // Totez spojeni jako v enginu, jen se k nemu test dostane a pri zaniku
     // vyzvedne, co zarizeni vytkla ladici vrstva.
     template <typename Context>
-    struct Watched : Context {
+    struct Watched : Context
+    {
         static inline Watched* last = nullptr;
         static inline std::string complaint;
-        Watched() { last = this; }
+
+        Watched()
+        {
+            last = this;
+        }
+
         ~Watched()
         {
             const std::string text = takeComplaint(this->device());
-            if (complaint.empty()) complaint = text;
-            if (last == this) last = nullptr;
+            if (complaint.empty())
+            {
+                complaint = text;
+            }
+            if (last == this)
+            {
+                last = nullptr;
+            }
         }
     };
     using Warp = Watched<Platform::ContextD3D12Warp>;
@@ -75,35 +98,70 @@ namespace D3D12Test {
     template <typename F>
     std::string thrown(F&& f)
     {
-        try { f(); }
-        catch (const std::runtime_error& e) { return e.what(); }
+        try
+        {
+            f();
+        }
+        catch (const std::runtime_error& e)
+        {
+            return e.what();
+        }
         return {};
     }
-    bool contains(const std::string& text, const char* part) { return text.find(part) != std::string::npos; }
+
+    bool contains(const std::string& text, const char* part)
+    {
+        return text.find(part) != std::string::npos;
+    }
 
     // co zatim prislo do logu; kolikrat je v tom text
     int logged(const char* part)
     {
         int count = 0;
         Core::LogRecord record;
-        while (Core::Log::buffer().pop(record)) if (std::strstr(record.text, part)) ++count;
+        while (Core::Log::buffer().pop(record))
+        {
+            if (std::strstr(record.text, part))
+            {
+                ++count;
+            }
+        }
         return count;
     }
 
     bool allPixels(const PresentImage& image, uint32_t width, uint32_t height, uint32_t value)
     {
-        if (image.empty() || image.width != width || image.height != height) return false;
-        for (size_t i = 0; i < size_t(width) * height; ++i) if (image.pixels[i] != value) return false;
+        if (image.empty() || image.width != width || image.height != height)
+        {
+            return false;
+        }
+        for (size_t i = 0; i < size_t(width) * height; ++i)
+        {
+            if (image.pixels[i] != value)
+            {
+                return false;
+            }
+        }
         return true;
     }
 
     // hra, ktera ma jen pozadi
-    struct BackgroundState {
-        friend BackgroundState Slerp(const BackgroundState& a, const BackgroundState&, float) { return a; }
+    struct BackgroundState
+    {
+        friend BackgroundState Slerp(const BackgroundState& a, const BackgroundState&, float)
+        {
+            return a;
+        }
     };
-    struct BackgroundGame {
+    struct BackgroundGame
+    {
         using State = BackgroundState;
-        size_t drawListCapacity() const { return 8; }
+
+        size_t drawListCapacity() const
+        {
+            return 8;
+        }
+
         void buildDrawList(Render::DrawList& out, const BackgroundState&, const Render::FrameInfo& frame) const
         {
             out.setFramebuffer(frame.framebuffer);
@@ -126,10 +184,16 @@ namespace D3D12Test {
         check(samplesOf(pipeline.frameInfo().framebuffer) == expected && samplesOf(pipeline.frameInfo().depthbuffer) == expected,
               std::string(Backend::kBackendName) + ": krok snimku da obema targetum pozadovany pocet vzorku");
         pipeline.uploadResources();
-        if (!pipeline.resize(50, 40)) return {};
+        if (!pipeline.resize(50, 40))
+        {
+            return {};
+        }
         pipeline.step(0.0);
         const PresentImage image = backend.finishFrame(pipeline.frameInfo().framebuffer);
-        if (image.empty()) return {};
+        if (image.empty())
+        {
+            return {};
+        }
         return std::vector<uint32_t>(image.pixels, image.pixels + size_t(image.width) * image.height);
     }
 
@@ -146,7 +210,10 @@ namespace D3D12Test {
         const D3D12_RESOURCE_DESC bufferDesc{ .Dimension = D3D12_RESOURCE_DIMENSION_BUFFER, .Width = bytes, .Height = 1, .DepthOrArraySize = 1,
             .MipLevels = 1, .SampleDesc = { 1, 0 }, .Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR };
         Render::ComPtr<ID3D12Resource> buffer;
-        if (FAILED(device.CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &bufferDesc, D3D12_RESOURCE_STATE_COPY_DEST, nullptr, IID_PPV_ARGS(&buffer)))) return {};
+        if (FAILED(device.CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &bufferDesc, D3D12_RESOURCE_STATE_COPY_DEST, nullptr, IID_PPV_ARGS(&buffer))))
+        {
+            return {};
+        }
 
         Render::CommandQueueD3D12 commands(device);
         D3D12_RESOURCE_BARRIER barrier{ .Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION };
@@ -159,11 +226,16 @@ namespace D3D12Test {
         std::swap(barrier.Transition.StateBefore, barrier.Transition.StateAfter);
         commands.list()->ResourceBarrier(1, &barrier);
         void* mapped = nullptr;
-        if (FAILED(commands.submitAndWait()) || FAILED(buffer->Map(0, nullptr, &mapped))) return {};
+        if (FAILED(commands.submitAndWait()) || FAILED(buffer->Map(0, nullptr, &mapped)))
+        {
+            return {};
+        }
 
         std::vector<T> out(size_t(desc.Width) * desc.Height);
         for (uint32_t y = 0; y < desc.Height; ++y)
+        {
             std::memcpy(out.data() + size_t(y) * desc.Width, static_cast<const uint8_t*>(mapped) + size_t(y) * layout.Footprint.RowPitch, size_t(desc.Width) * sizeof(T));
+        }
         buffer->Unmap(0, nullptr);
         return out;
     }
@@ -178,7 +250,10 @@ namespace D3D12Test {
     bool enableDebugLayer()
     {
         Render::ComPtr<ID3D12Debug> debug;
-        if (FAILED(D3D12GetDebugInterface(IID_PPV_ARGS(&debug)))) return false;
+        if (FAILED(D3D12GetDebugInterface(IID_PPV_ARGS(&debug))))
+        {
+            return false;
+        }
         debug->EnableDebugLayer();
         return true;
     }
@@ -194,7 +269,10 @@ namespace D3D12Test {
     // Bez vrstvy se kontrola nekona (runD3D12Tests to vypise).
     void checkDebugLayer(const char* what)
     {
-        if (!debugLayer) return;
+        if (!debugLayer)
+        {
+            return;
+        }
         const std::string text = complaints();
         check(text.empty(), std::string("d3d12 ladici vrstva nic nevytkla: ") + what + (text.empty() ? "" : " - ") + text);
     }
@@ -213,7 +291,8 @@ namespace D3D12Test {
         drawingState.setViewport({ 3, 3, 4, 4 });   // clear maze cely target, ne viewport
 
         bool exact = true;
-        for (int v = 0; v < 256; ++v) {
+        for (int v = 0; v < 256; ++v)
+        {
             drawingState.clearColor = Core::Color(uint8_t(v), uint8_t(255 - v), uint8_t(v * 7), uint8_t(v * 3));
             backend.clear(drawingState);
             exact = exact && allPixels(backend.finishFrame(color), 37, 21, drawingState.clearColor.toRGBA());
@@ -222,7 +301,10 @@ namespace D3D12Test {
 
         const std::vector<float> values = readDepth(backend.targetGet(depth));
         bool farthest = values.size() == 37 * 21;
-        for (const float z : values) farthest = farthest && z == 1.0f;
+        for (const float z : values)
+        {
+            farthest = farthest && z == 1.0f;
+        }
         check(farthest, "d3d12 clear: hloubka je vsude nejdal");
 
         const uint32_t painted = drawingState.clearColor.toRGBA();
@@ -252,16 +334,26 @@ namespace D3D12Test {
             auto drawingState = backend.createDrawingState();
             drawingState.framebufferHandle = color;
 
-            const auto shows = [&](uint32_t width, uint32_t height, const Core::Color& c) {
+            const auto shows = [&](uint32_t width, uint32_t height, const Core::Color& c)
+            {
                 drawingState.clearColor = c;
                 backend.clear(drawingState);
                 const PresentImage image = backend.finishFrame(color);
                 if (image.empty() || image.pixels || !image.d3d12 || image.width != width || image.height != height
-                    || image.d3d12->device != &Warp::last->device()) return false;
-                if (image.d3d12->texture->GetDesc().SampleDesc.Count != 1) return false;
+                    || image.d3d12->device != &Warp::last->device())
+                {
+                    return false;
+                }
+                if (image.d3d12->texture->GetDesc().SampleDesc.Count != 1)
+                {
+                    return false;
+                }
                 const std::vector<uint32_t> pixels = readTexture<uint32_t>(*image.d3d12->texture, image.d3d12->state);
                 bool same = pixels.size() == size_t(width) * height;
-                for (const uint32_t p : pixels) same = same && p == c.toRGBA();
+                for (const uint32_t p : pixels)
+                {
+                    same = same && p == c.toRGBA();
+                }
                 return same;
             };
             check(shows(37, 21, Core::Color(10, 200, 30)) && shows(37, 21, Core::Color(90, 20, 130)),
@@ -329,10 +421,14 @@ namespace D3D12Test {
         Render::ComPtr<ID3D12Resource> unreadable;
         (void)Warp::last->device().CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc, D3D12_RESOURCE_STATE_COMMON, nullptr, IID_PPV_ARGS(&unreadable));
         logged("");
-        for (int streak = 0; streak < 2; ++streak) {
+        for (int streak = 0; streak < 2; ++streak)
+        {
             target.download.Swap(unreadable);
             bool empty = true;
-            for (int i = 0; i < 3; ++i) empty = empty && backend.finishFrame(color).empty();
+            for (int i = 0; i < 3; ++i)
+            {
+                empty = empty && backend.finishFrame(color).empty();
+            }
             check(empty && logged("snimek selhal") == 1, "d3d12 snimek, ktery nejde precist, je prazdny a ohlasi se jen prvni z rady");
             target.download.Swap(unreadable);
             check(allPixels(backend.finishFrame(color), 16, 8, drawingState.clearColor.toRGBA()), "d3d12 po nepovedenych snimcich jde dalsi zase precist");
@@ -352,14 +448,16 @@ namespace D3D12Test {
             const bool before = !backend.finishFrame(color).empty();
 
             Render::ComPtr<ID3D12Device5> removable;
-            if (FAILED(Warp::last->device().QueryInterface(IID_PPV_ARGS(&removable)))) {
+            if (FAILED(Warp::last->device().QueryInterface(IID_PPV_ARGS(&removable))))
+            {
                 std::printf("PRESKOCENO: tyto Windows neumi ztratu karty vyvolat (ID3D12Device5)\n");
                 return;
             }
             removable->RemoveDevice();
             logged("");
             bool empty = true;
-            for (int i = 0; i < 3; ++i) {
+            for (int i = 0; i < 3; ++i)
+            {
                 backend.clear(drawingState);
                 empty = empty && backend.finishFrame(color).empty();
             }
@@ -373,11 +471,13 @@ namespace D3D12Test {
         check(frameOf<GuardedBackendWarp>().size() == 50 * 40, "d3d12 po ztracene karte novy backend zase kresli");
     }
 
-    struct NoHlsl : Assets::VertexTransform {
+    struct NoHlsl : Assets::VertexTransform
+    {
         static constexpr const char* kName = "bez HLSL";
         static constexpr const Assets::DxilVertexProgram* kHlsl = nullptr;
     };
-    struct BadHlsl : Assets::VertexTransform {
+    struct BadHlsl : Assets::VertexTransform
+    {
         static constexpr const char* kName = "spatne HLSL";
         static constexpr unsigned char kBytes[] = { 1, 2, 3, 4 };
         static constexpr Assets::DxilShader kShader{ "Spatny.hlsl", kBytes, sizeof(kBytes) };
@@ -412,7 +512,8 @@ namespace D3D12Test {
         const auto empty = s.add(Geometry::MeshData{});
         const Core::Color orange(200, 120, 40);
         const Mtx4 model = Mtx4::Translation(0.0f, 0.0f, -4.0f);
-        const auto picture = [&] {
+        const auto picture = [&]
+        {
             const PresentImage image = s.backend.finishFrame(s.color);
             return image.empty() ? std::vector<uint32_t>{} : std::vector<uint32_t>(image.pixels, image.pixels + size_t(image.width) * image.height);
         };
@@ -431,7 +532,10 @@ namespace D3D12Test {
         logged("");
         {
             Core::ScopedContractAssertsOff releaseBehaviour;
-            for (int i = 0; i < 2; ++i) s.draw(cube, model, orange);
+            for (int i = 0; i < 2; ++i)
+            {
+                s.draw(cube, model, orange);
+            }
         }
         check(picture() == background && logged("nebyl ohlasen") == 1, "d3d12 neohlaseny vertex shader: nekresli se a ohlasi se jednou");
         s.backend.vertexShaderRegister(*s.drawingState.vertexShader);
@@ -450,7 +554,10 @@ namespace D3D12Test {
 
         // vic dat, nez kolik ma blok pameti pro kresleni, a mazani mezi snimky
         s.backend.clear(s.drawingState);
-        for (int i = 0; i < 3000; ++i) s.draw(cube, Mtx4::Translation(0.0f, 0.0f, 50.0f), orange);   // za kamerou
+        for (int i = 0; i < 3000; ++i)
+        {
+            s.draw(cube, Mtx4::Translation(0.0f, 0.0f, 50.0f), orange);   // za kamerou
+        }
         s.draw(cube, model, orange);
         check(picture() == drawn, "d3d12 tisice kresleni v jednom snimku: posledni se nakresli spravne");
         check(s.add(Geometry::MeshFactory::CreateCube(2.0f)).index != cube.index && picture() == drawn,
@@ -461,7 +568,8 @@ namespace D3D12Test {
     Assets::TextureData plainTexture(uint32_t width, uint32_t height, uint32_t color)
     {
         Assets::TextureData data;
-        data.width = width; data.height = height;
+        data.width = width;
+        data.height = height;
         data.pixels.assign(size_t(width) * height, color);
         return data;
     }
@@ -470,7 +578,8 @@ namespace D3D12Test {
     {
         BackendScenes::SceneStage<GuardedBackendWarp> s;
         const auto quad = s.add(Geometry::MeshFactory::CreateQuad(20.0f));   // pres cely obraz
-        const auto picture = [&](Assets::TextureHandle h, Assets::FragmentShaderId shader) {
+        const auto picture = [&](Assets::TextureHandle h, Assets::FragmentShaderId shader)
+        {
             s.drawingState.texture = h;
             s.drawingState.fragmentShader = shader;
             s.backend.clear(s.drawingState);
@@ -479,7 +588,8 @@ namespace D3D12Test {
             return image.empty() ? std::vector<uint32_t>{} : std::vector<uint32_t>(image.pixels, image.pixels + size_t(image.width) * image.height);
         };
         const size_t count = size_t(BackendScenes::kSceneW) * BackendScenes::kSceneH;
-        const auto shows = [&](Assets::TextureHandle h, uint32_t color) {
+        const auto shows = [&](Assets::TextureHandle h, uint32_t color)
+        {
             return picture(h, Assets::FragmentShaderId::Textured) == std::vector<uint32_t>(count, color)
                 && picture(h, Assets::FragmentShaderId::TexturedAniso) == std::vector<uint32_t>(count, color);
         };
@@ -494,7 +604,10 @@ namespace D3D12Test {
 
         // v dalce se ctou nejmensi urovne; vsechny musi byt cele i u rozmeru, ktere nejsou nasobkem skupiny shaderu
         Geometry::MeshData dense = Geometry::MeshFactory::CreateQuad(20.0f);
-        for (float& uv : dense.uvs) uv *= 300.0f;
+        for (float& uv : dense.uvs)
+        {
+            uv *= 300.0f;
+        }
         const auto distant = s.add(std::move(dense));
         s.backend.textureRegister(a, plainTexture(60, 44, 0xFFC0A080u));
         s.backend.clear(s.drawingState);
@@ -531,7 +644,8 @@ namespace D3D12Test {
         s.drawingState.fragmentShader = Assets::FragmentShaderId::Textured;
         const size_t count = data.pixels.size();
         // obsah textury a na obrazovce
-        const auto shows = [&](uint32_t color) {
+        const auto shows = [&](uint32_t color)
+        {
             s.drawingState.framebufferHandle = s.color;
             s.draw(quad, Mtx4::Translation(0.0f, 0.0f, -5.0f), Core::Color(1, 2, 3));
             const PresentImage shown = s.backend.finishFrame(s.color);
@@ -542,7 +656,9 @@ namespace D3D12Test {
 
         for (const auto& [from, to] : { std::pair{ image, image }, { image, little }, { s.depth, image }, { s.color, s.depth },
                                         { s.color, GuardedBackendWarp::TARGET_INVALID }, { GuardedBackendWarp::TARGET_INVALID, image } })
+        {
             s.backend.targetCopyColor(from, to);
+        }
         s.backend.targetCopyDepthGray(s.color, image);
         s.backend.targetCopyDepthGray(s.depth, little);
         s.backend.targetCopyDepthGray(s.depth, s.depth);
@@ -594,10 +710,18 @@ namespace D3D12Test {
         s.backend.textureEvict(slot);
         s.backend.textureEvict(slot);
         check(!s.backend.textureResident(slot), "d3d12 uvolneni mista (i opakovane) obsah smaze");
-        for (int i = 0; i < 5000; ++i) {   // vic nez mist v tabulce
+        for (int i = 0; i < 5000; ++i)   // vic nez mist v tabulce
+        {
             const bool ok = s.backend.textureStream(slot, Render::prepareTexture(plainTexture(1, 1, 3u)));
-            if (i % 50 == 49) (void)s.backend.finishFrame(s.color);
-            if (!ok) { check(false, "d3d12 streamovani: mista v tabulce dojdou po " + std::to_string(i)); break; }
+            if (i % 50 == 49)
+            {
+                (void)s.backend.finishFrame(s.color);
+            }
+            if (!ok)
+            {
+                check(false, "d3d12 streamovani: mista v tabulce dojdou po " + std::to_string(i));
+                break;
+            }
         }
         check(s.backend.textureResident(slot), "d3d12 streamovani: mista po starych texturach se vraci");
         logged("");
@@ -609,7 +733,11 @@ namespace D3D12Test {
         BackendScenes::SceneStage<GuardedBackendWarp> s;
         const auto cube = s.add(Geometry::MeshFactory::CreateCube(1.0f));
         const Mtx4 model = Mtx4::Translation(0.0f, 0.0f, -4.0f);
-        const auto counts = [&] { const Render::FrameStats f = s.backend.frameStatsTake(); return std::pair{ f.trianglesSubmitted, f.trianglesDrawn }; };
+        const auto counts = [&]
+        {
+            const Render::FrameStats f = s.backend.frameStatsTake();
+            return std::pair{ f.trianglesSubmitted, f.trianglesDrawn };
+        };
         using Pair = std::pair<uint64_t, uint64_t>;
         s.draw(cube, model, Core::Color(1, 2, 3));
         check(counts() == Pair{ 0, 0 }, "d3d12 statistika: vypnuta nic nepocita");
@@ -640,7 +768,13 @@ namespace D3D12Test {
                 && views.gpu(a.index).ptr != views.gpu(b.index).ptr, "d3d12 tabulka textur: kazdy ma sve misto a nulte je volne");
         }
         std::vector<std::unique_ptr<Slot>> all;
-        const std::string full = thrown([&] { for (uint32_t i = 0; i < Render::ResourceViewsD3D12::kSlots; ++i) all.push_back(std::make_unique<Slot>(views)); });
+        const std::string full = thrown([&]
+        {
+            for (uint32_t i = 0; i < Render::ResourceViewsD3D12::kSlots; ++i)
+            {
+                all.push_back(std::make_unique<Slot>(views));
+            }
+        });
         check(all.size() == Render::ResourceViewsD3D12::kSlots - 1 && contains(full, "vic textur"), "d3d12 tabulka textur: plna vyhodi vyjimku");
         all.pop_back();
         check(thrown([&] { const Slot again(views); }).empty(), "d3d12 tabulka textur: vracene misto jde pouzit znovu");
@@ -660,8 +794,12 @@ namespace D3D12Test {
     {
         BackendScenes::SceneStage<Render::BackendD3D12<Warp, Render::FrameOutputD3D12::Memory>> s;
         const auto cube = s.add(Geometry::MeshFactory::CreateCube(1.0f));
-        const auto frame = [&] {
-            for (int i = 0; i < 3000; ++i) s.draw(cube, Mtx4::Translation(0.0f, 0.0f, 50.0f), Core::Color(200, 120, 40));
+        const auto frame = [&]
+        {
+            for (int i = 0; i < 3000; ++i)
+            {
+                s.draw(cube, Mtx4::Translation(0.0f, 0.0f, 50.0f), Core::Color(200, 120, 40));
+            }
             s.backend.finishFrame(s.color);
             return s.backend.uploadBlockCount();
         };
@@ -694,8 +832,18 @@ namespace D3D12Test {
 
         // dva backendy kresli soucasne, kazdy na svem vlakne (zarizeni maji spolecne)
         std::atomic<int> good{ 0 };
-        const auto work = [&] {
-            try { for (int i = 0; i < 20; ++i) if (frameOf<Render::GuardedBackendD3D12<Platform::ContextD3D12Warp>>() == expected) ++good; }
+        const auto work = [&]
+        {
+            try
+            {
+                for (int i = 0; i < 20; ++i)
+                {
+                    if (frameOf<Render::GuardedBackendD3D12<Platform::ContextD3D12Warp>>() == expected)
+                    {
+                        ++good;
+                    }
+                }
+            }
             catch (...) {}
         };
         std::thread other(work);
@@ -704,8 +852,12 @@ namespace D3D12Test {
         check(good == 40, "d3d12 dva backendy na dvou vlaknech soucasne: vsechny snimky spravne");
 
         const std::string missing = thrown([] { Platform::ContextD3D12 probe; });
-        if (!missing.empty()) std::printf("PRESKOCENO: %s\n", missing.c_str());
-        else {
+        if (!missing.empty())
+        {
+            std::printf("PRESKOCENO: %s\n", missing.c_str());
+        }
+        else
+        {
             check(frameOf<Render::GuardedBackendD3D12<Platform::ContextD3D12>>() == expected, "d3d12 na skutecne karte: stejne pozadi jako DIB");
             testScenes<Render::GuardedBackendD3D12<Platform::ContextD3D12>>();
         }
@@ -726,8 +878,12 @@ void GLibppTests::runD3D12Tests()
 {
     section("Direct3D 12");
     D3D12Test::debugLayer = D3D12Test::enableDebugLayer();
-    if (!D3D12Test::debugLayer) std::printf("PRESKOCENO: ladici vrstva Direct3D 12 neni nainstalovana, jeji kontroly se nekonaji\n");
-    const std::string failed = D3D12Test::thrown([] {
+    if (!D3D12Test::debugLayer)
+    {
+        std::printf("PRESKOCENO: ladici vrstva Direct3D 12 neni nainstalovana, jeji kontroly se nekonaji\n");
+    }
+    const std::string failed = D3D12Test::thrown([]
+    {
         D3D12Test::testClear();
         D3D12Test::testResize();
         D3D12Test::testFrameOnCard(1);

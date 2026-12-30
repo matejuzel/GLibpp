@@ -3,7 +3,8 @@
 #include <cstddef>
 #include <utility>
 
-namespace GLibpp::Core {
+namespace GLibpp::Core
+{
 
 // Ring poslednich N stavu (bez alokaci) - historie pro snapshot interpolaci.
 // N = 2 je klasicky prev/curr par; vetsi N umoznuje vybrat par stavu, ktery
@@ -18,23 +19,36 @@ namespace GLibpp::Core {
 //
 // Patri jednomu vlaknu, zadna synchronizace.
 template <typename T, size_t N = 2>
-class ZeroAllocStateHistory {
+class ZeroAllocStateHistory
+{
     static_assert(N >= 2, "historie potrebuje aspon dva stavy (prev/curr)");
 
 public:
-    ZeroAllocStateHistory() {
-        for (size_t i = 0; i < N; ++i) history[i] = T();
+    ZeroAllocStateHistory()
+    {
+        for (size_t i = 0; i < N; ++i)
+        {
+            history[i] = T();
+        }
     }
 
-    explicit ZeroAllocStateHistory(const T& initial_value) {
-        for (size_t i = 0; i < N; ++i) history[i] = initial_value;
+    explicit ZeroAllocStateHistory(const T& initial_value)
+    {
+        for (size_t i = 0; i < N; ++i)
+        {
+            history[i] = initial_value;
+        }
     }
 
     // Totez s hodnotami z make() - pro T, ktere jde jen presouvat (unique_ptr).
     struct FilledBy {};
     template <typename Make>
-    ZeroAllocStateHistory(FilledBy, Make&& make) {
-        for (size_t i = 0; i < N; ++i) history[i] = make();
+    ZeroAllocStateHistory(FilledBy, Make&& make)
+    {
+        for (size_t i = 0; i < N; ++i)
+        {
+            history[i] = make();
+        }
     }
 
     // Zakážeme kopírování/přesouvání držáku historie
@@ -46,9 +60,13 @@ public:
     // --- MANIPULACE A ZÁPIS ---
 
     // Posune ring a vrátí referenci na nový aktuální stav pro zápis
-    T& advance_and_get_current() {
+    T& advance_and_get_current()
+    {
         head = (head + 1) % N;
-        if (count < N) ++count;
+        if (count < N)
+        {
+            ++count;
+        }
         return history[head];
     }
 
@@ -65,25 +83,30 @@ public:
     // --- PŘÍSTUP PRO ČTENÍ ---
 
     // stav podle stari: age 0 = nejnovejsi, age 1 = predchozi, ... age N-1 = nejstarsi
-    const T& get(size_t age) const {
+    const T& get(size_t age) const
+    {
         return history[(head + N - (age % N)) % N];
     }
 
-    const T& get_current() const {
+    const T& get_current() const
+    {
         return get(0);
     }
 
-    const T& get_previous() const {
+    const T& get_previous() const
+    {
         return get(1);
     }
 
-    static constexpr size_t capacity() {
+    static constexpr size_t capacity()
+    {
         return N;
     }
 
     // pocet stavu, ktere byly do historie vlozeny; roste od 0 a zastavi se na N
     // (pocatecni vypln slotu se nepocita)
-    size_t size() const {
+    size_t size() const
+    {
         return count;
     }
 

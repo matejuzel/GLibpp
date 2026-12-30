@@ -4,7 +4,8 @@
 #include "RipMap.h"
 #include <cstdint>
 
-namespace GLibpp::Render {
+namespace GLibpp::Render
+{
 
     // Texturovany povrch s anizotropni filtraci pres RIP-map urovne.
     //
@@ -29,9 +30,11 @@ namespace GLibpp::Render {
     //
     // Textura bez urovni (dynamicka) ma levelsU == levelsV == 1, takze vyber
     // vzdy padne na uroven 0 a shader se zvrhne v bilinearni vzorkovani.
-    struct ShaderTexturedAniso {
+    struct ShaderTexturedAniso
+    {
 
-        struct TriCtx {
+        struct TriCtx
+        {
             uint32_t fallback;
 
             // gradienty afinnich atributu v obrazovkovem prostoru
@@ -50,7 +53,10 @@ namespace GLibpp::Render {
             // dvojnasobek plochy; degenerovany trojuhelnik nechava gradienty
             // nulove -> stopa 0 -> uroven 0 (rasterizer ho stejne zahodi)
             const float area2 = ex1 * ey2 - ex2 * ey1;
-            if (area2 > -1e-6f && area2 < 1e-6f) return ctx;
+            if (area2 > -1e-6f && area2 < 1e-6f)
+            {
+                return ctx;
+            }
 
             const float inv = 1.0f / area2;
 
@@ -62,16 +68,21 @@ namespace GLibpp::Render {
             const ScreenGradient c = screenGradient(tri.invW0, tri.invW1, tri.invW2,
                                                     ex1, ey1, ex2, ey2, inv);
 
-            ctx.aGx = a.dx; ctx.aGy = a.dy;
-            ctx.bGx = b.dx; ctx.bGy = b.dy;
-            ctx.cGx = c.dx; ctx.cGy = c.dy;
+            ctx.aGx = a.dx;
+            ctx.aGy = a.dy;
+            ctx.bGx = b.dx;
+            ctx.bGy = b.dy;
+            ctx.cGx = c.dx;
+            ctx.cGy = c.dy;
             return ctx;
         }
 
         static GLIB_HD uint32_t shade(const TriCtx& ctx, const PixelInput& px, const ShaderUniforms& uni) noexcept
         {
             if (uni.texture == nullptr || uni.levelOffsets == nullptr || px.invW <= 0.0f)
+            {
                 return ctx.fallback;
+            }
 
             // perspektivni korekce
             const float w = 1.0f / px.invW;
@@ -92,8 +103,16 @@ namespace GLibpp::Render {
             const uint32_t j = log2FloorClamped(footprintV, uni.levelsV - 1);
 
             // wrap (repeat) do [0, 1) bez std::floor - viz ShaderTextured
-            u -= float(int(u)); if (u < 0.0f) u += 1.0f;
-            v -= float(int(v)); if (v < 0.0f) v += 1.0f;
+            u -= float(int(u));
+            if (u < 0.0f)
+            {
+                u += 1.0f;
+            }
+            v -= float(int(v));
+            if (v < 0.0f)
+            {
+                v += 1.0f;
+            }
 
             const uint32_t* level = uni.texture + uni.levelOffsets[size_t(j) * uni.levelsU + i];
 

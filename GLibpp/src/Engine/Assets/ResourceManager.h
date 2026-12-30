@@ -18,7 +18,8 @@
 #include <utility>
 #include <vector>
 
-namespace GLibpp::Assets {
+namespace GLibpp::Assets
+{
 
     // Kanonicke uloziste assetu (meshe, textury, materialy) + jejich identita (handly).
     // Netemplatovana trida bez znalosti backendu - residency (kopie geometrie,
@@ -54,18 +55,28 @@ namespace GLibpp::Assets {
     // chovani (cteni mimo registr nebo pres nullptr). Hranici API tu hlidaji
     // volajici: prehravani draw listu (DrawListSubmit) overi handle od hry
     // pres *IsValid driv, nez getter zavola.
-    struct ResourceManager {
+    struct ResourceManager
+    {
 
         // Data musi byt platna (MeshData::isValid) - overi se tady, jednou, a
         // vykreslovani na to spoleha. Neplatna = chyba programatora (viz uvod).
         // vraci handle okamzite; volajici nesmi predpokladat synchronni rezidenci dat v backendu
         MeshHandle meshRegister(Geometry::MeshData mesh)
         {
-            if (rejected(isFrozen(), Misuse::AfterFreeze, "meshRegister")) return MESH_HANDLE_INVALID;
-            if (rejected(!mesh.isValid(), Misuse::InvalidMeshData, "meshRegister")) return MESH_HANDLE_INVALID;
+            if (rejected(isFrozen(), Misuse::AfterFreeze, "meshRegister"))
+            {
+                return MESH_HANDLE_INVALID;
+            }
+            if (rejected(!mesh.isValid(), Misuse::InvalidMeshData, "meshRegister"))
+            {
+                return MESH_HANDLE_INVALID;
+            }
             const Geometry::MeshBounds bounds = Geometry::computeBounds(mesh.positions);
             const MeshHandle h = meshes.add(std::move(mesh));
-            if (meshBoundsByIndex.size() <= h.index) meshBoundsByIndex.resize(size_t(h.index) + 1);
+            if (meshBoundsByIndex.size() <= h.index)
+            {
+                meshBoundsByIndex.resize(size_t(h.index) + 1);
+            }
             meshBoundsByIndex[h.index] = bounds;
             return h;
         }
@@ -99,7 +110,10 @@ namespace GLibpp::Assets {
         Geometry::MeshData& meshGetDynamic(MeshHandle h)
         {
             (void)rejected(h.index < meshInStaticSet.size() && meshInStaticSet[h.index] != 0, Misuse::BakedMeshChanged, "meshGetDynamic");
-            if (h.index < meshBoundsByIndex.size()) meshBoundsByIndex[h.index].bounded = false;
+            if (h.index < meshBoundsByIndex.size())
+            {
+                meshBoundsByIndex[h.index].bounded = false;
+            }
             return meshes.get(h);
         }
 
@@ -126,11 +140,17 @@ namespace GLibpp::Assets {
         // sdilet handle.
         MaterialHandle materialRegister(const Material& material)
         {
-            if (rejected(isFrozen(), Misuse::AfterFreeze, "materialRegister")) return MATERIAL_HANDLE_INVALID;
+            if (rejected(isFrozen(), Misuse::AfterFreeze, "materialRegister"))
+            {
+                return MATERIAL_HANDLE_INVALID;
+            }
             const bool shaderOk = static_cast<uint32_t>(material.shader) < static_cast<uint32_t>(FragmentShaderId::Count)
                                && material.vertexShader != nullptr;
             const bool textureOk = material.texture == TEXTURE_HANDLE_INVALID || textures.isValid(material.texture);
-            if (rejected(!shaderOk || !textureOk, Misuse::InvalidMaterial, "materialRegister")) return MATERIAL_HANDLE_INVALID;
+            if (rejected(!shaderOk || !textureOk, Misuse::InvalidMaterial, "materialRegister"))
+            {
+                return MATERIAL_HANDLE_INVALID;
+            }
             return materials.add(Material(material));
         }
 
@@ -140,7 +160,10 @@ namespace GLibpp::Assets {
         const Material& materialGet(MaterialHandle h) const noexcept
         {
             static const Material kDefault{};
-            if (materials.isValid(h)) return materials.get(h);
+            if (materials.isValid(h))
+            {
+                return materials.get(h);
+            }
             GLIBPP_CONTRACT_ASSERT(h == MATERIAL_HANDLE_INVALID, "materialGet: cizi handle materialu");
             return kDefault;
         }
@@ -170,27 +193,48 @@ namespace GLibpp::Assets {
         // materialem je chyba programatora: odmitne se cela sada.
         StaticSetHandle staticSetRegister(const std::vector<MeshInstance>& instances)
         {
-            if (rejected(isFrozen(), Misuse::AfterFreeze, "staticSetRegister")) return STATIC_SET_HANDLE_INVALID;
+            if (rejected(isFrozen(), Misuse::AfterFreeze, "staticSetRegister"))
+            {
+                return STATIC_SET_HANDLE_INVALID;
+            }
             bool valid = true;
             for (const MeshInstance& i : instances)
+            {
                 valid = valid && (i.mesh == MESH_HANDLE_INVALID || meshes.isValid(i.mesh))
                     && (i.material == MATERIAL_HANDLE_INVALID || materials.isValid(i.material));
-            if (rejected(!valid, Misuse::InvalidStaticInstance, "staticSetRegister")) return STATIC_SET_HANDLE_INVALID;
+            }
+            if (rejected(!valid, Misuse::InvalidStaticInstance, "staticSetRegister"))
+            {
+                return STATIC_SET_HANDLE_INVALID;
+            }
 
             StaticSet set = StaticSet::build(instances, [this](MeshHandle h) -> const Geometry::MeshBounds& { return meshBounds(h); },
                 [this](MaterialHandle m) { return materials.isValid(m) && materials.get(m).blend; });
-            for (const StaticSet::BlendedItem& b : set.blended) {
-                if (meshInStaticSet.size() <= b.mesh.index) meshInStaticSet.resize(size_t(b.mesh.index) + 1);
+            for (const StaticSet::BlendedItem& b : set.blended)
+            {
+                if (meshInStaticSet.size() <= b.mesh.index)
+                {
+                    meshInStaticSet.resize(size_t(b.mesh.index) + 1);
+                }
                 meshInStaticSet[b.mesh.index] = 1;
             }
-            for (const StaticSet::Run& run : set.runs) {
-                if (meshInStaticSet.size() <= run.mesh.index) meshInStaticSet.resize(size_t(run.mesh.index) + 1);
+            for (const StaticSet::Run& run : set.runs)
+            {
+                if (meshInStaticSet.size() <= run.mesh.index)
+                {
+                    meshInStaticSet.resize(size_t(run.mesh.index) + 1);
+                }
                 meshInStaticSet[run.mesh.index] = 1;
                 const VertexProgram* const shader = materialGet(run.material).vertexShader;
                 if (std::find(set.vertexShaders.begin(), set.vertexShaders.end(), shader) == set.vertexShaders.end())
+                {
                     set.vertexShaders.push_back(shader);
+                }
             }
-            if (set.largestRun > largestRun) largestRun = set.largestRun;
+            if (set.largestRun > largestRun)
+            {
+                largestRun = set.largestRun;
+            }
             return staticSets.add(std::move(set));
         }
 
@@ -208,15 +252,24 @@ namespace GLibpp::Assets {
 
         // Nejvic instanci jednoho meshe a materialu ve vsech sadach: tak velka
         // davka muze z drawStatic vzejit (FramePipeline podle toho pripravi pamet).
-        size_t staticSetLargestRun() const noexcept { return largestRun; }
+        size_t staticSetLargestRun() const noexcept
+        {
+            return largestRun;
+        }
 
         // textury - stejny kontrakt jako meshe: registrace jen pred freeze,
         // nahrani pres FramePipeline::uploadResources (textureForEach -> backend.textureRegister);
         // data musi byt platna (TextureData::isValid)
         TextureHandle textureRegister(TextureData texture)
         {
-            if (rejected(isFrozen(), Misuse::AfterFreeze, "textureRegister")) return TEXTURE_HANDLE_INVALID;
-            if (rejected(!texture.isValid(), Misuse::InvalidTextureData, "textureRegister")) return TEXTURE_HANDLE_INVALID;
+            if (rejected(isFrozen(), Misuse::AfterFreeze, "textureRegister"))
+            {
+                return TEXTURE_HANDLE_INVALID;
+            }
+            if (rejected(!texture.isValid(), Misuse::InvalidTextureData, "textureRegister"))
+            {
+                return TEXTURE_HANDLE_INVALID;
+            }
             return textures.add(std::move(texture));
         }
 
@@ -252,12 +305,21 @@ namespace GLibpp::Assets {
         // TEXTURE_HANDLE_INVALID) a jednou nahlasi.
         TextureHandle textureRegisterStreamed(TextureHandle fallback)
         {
-            if (rejected(isFrozen(), Misuse::AfterFreeze, "textureRegisterStreamed")) return TEXTURE_HANDLE_INVALID;
+            if (rejected(isFrozen(), Misuse::AfterFreeze, "textureRegisterStreamed"))
+            {
+                return TEXTURE_HANDLE_INVALID;
+            }
             const bool fallbackOk = textures.isValid(fallback) && !textures.get(fallback).dynamic;
-            if (rejected(!fallbackOk, Misuse::InvalidFallback, "textureRegisterStreamed")) return TEXTURE_HANDLE_INVALID;
+            if (rejected(!fallbackOk, Misuse::InvalidFallback, "textureRegisterStreamed"))
+            {
+                return TEXTURE_HANDLE_INVALID;
+            }
 
             const TextureHandle h = textures.add(TextureData{});
-            if (streamedSlots.size() <= h.index) streamedSlots.resize(size_t(h.index) + 1);
+            if (streamedSlots.size() <= h.index)
+            {
+                streamedSlots.resize(size_t(h.index) + 1);
+            }
             streamedSlots[h.index] = StreamedSlot{ h, fallback };
             return h;
         }
@@ -274,9 +336,18 @@ namespace GLibpp::Assets {
         // textura kresli. Jen pred freeze; neplatny handle je chyba programatora.
         void textureSetDebugTint(TextureHandle h, uint32_t argb)
         {
-            if (rejected(isFrozen(), Misuse::AfterFreeze, "textureSetDebugTint")) return;
-            if (rejected(!textures.isValid(h), Misuse::InvalidTexture, "textureSetDebugTint")) return;
-            if (debugTints.size() <= h.index) debugTints.resize(size_t(h.index) + 1, 0xFFFFFFFFu);
+            if (rejected(isFrozen(), Misuse::AfterFreeze, "textureSetDebugTint"))
+            {
+                return;
+            }
+            if (rejected(!textures.isValid(h), Misuse::InvalidTexture, "textureSetDebugTint"))
+            {
+                return;
+            }
+            if (debugTints.size() <= h.index)
+            {
+                debugTints.resize(size_t(h.index) + 1, 0xFFFFFFFFu);
+            }
             debugTints[h.index] = argb;
         }
 
@@ -296,8 +367,12 @@ namespace GLibpp::Assets {
         template<typename F>
         void textureStreamedForEach(F&& f) const
         {
-            textures.forEach([&](TextureHandle h, const TextureData&) {
-                if (textureIsStreamed(h)) f(h);
+            textures.forEach([&](TextureHandle h, const TextureData&)
+            {
+                if (textureIsStreamed(h))
+                {
+                    f(h);
+                }
             });
         }
 
@@ -305,8 +380,12 @@ namespace GLibpp::Assets {
         template<typename F>
         void textureForEach(F&& f) const
         {
-            textures.forEach([&](TextureHandle h, const TextureData& t) {
-                if (!textureIsStreamed(h)) f(h, t);
+            textures.forEach([&](TextureHandle h, const TextureData& t)
+            {
+                if (!textureIsStreamed(h))
+                {
+                    f(h, t);
+                }
             });
         }
 
@@ -318,8 +397,11 @@ namespace GLibpp::Assets {
 
     private:
 
-        enum class Misuse : uint32_t { AfterFreeze, InvalidTextureData, InvalidFallback, InvalidTexture, InvalidMeshData, InvalidMaterial,
-                                       InvalidStaticInstance, BakedMeshChanged };
+        enum class Misuse : uint32_t
+        {
+            AfterFreeze, InvalidTextureData, InvalidFallback, InvalidTexture, InvalidMeshData, InvalidMaterial,
+                                       InvalidStaticInstance, BakedMeshChanged
+        };
 
         bool isFrozen() const noexcept
         {
@@ -330,7 +412,10 @@ namespace GLibpp::Assets {
         // se nahlasi jen poprve; hlaseni vznikne driv nez Debug assert.
         bool rejected(bool violated, Misuse kind, const char* call) noexcept
         {
-            if (!violated) [[likely]] return false;
+            if (!violated) [[likely]]
+            {
+                return false;
+            }
 
             static constexpr const char* kWhat[] = {
                 "registrace assetu po startu vykreslovani (freeze)",
@@ -343,7 +428,8 @@ namespace GLibpp::Assets {
                 "zmena meshe zapeceneho ve staticke sade",
             };
             const uint32_t bit = 1u << static_cast<uint32_t>(kind);
-            if ((reported.fetch_or(bit, std::memory_order_relaxed) & bit) == 0) {
+            if ((reported.fetch_or(bit, std::memory_order_relaxed) & bit) == 0)
+            {
                 Core::Log::error("assety: %s: %s - volani se preskoci; dalsi takove se nehlasi",
                                  call, kWhat[static_cast<uint32_t>(kind)]);
             }
@@ -360,7 +446,8 @@ namespace GLibpp::Assets {
         size_t largestRun = 0;
 
         // streamovana mista, indexovana indexem handlu (self rozlisuje generaci)
-        struct StreamedSlot {
+        struct StreamedSlot
+        {
             TextureHandle self = TEXTURE_HANDLE_INVALID;
             TextureHandle fallback = TEXTURE_HANDLE_INVALID;
         };

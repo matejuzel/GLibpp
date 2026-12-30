@@ -32,7 +32,8 @@ int main()
 #if defined(GLIB_HAS_CUDA)
         // smoke test CUDA prostredi - jen vypis; ktery backend pobezi, vybira
         // Host::runWithBackend
-        if (config.cudaDiagnostics) {
+        if (config.cudaDiagnostics)
+        {
             GLibpp::Render::cudaPrintDiagnostics();
         }
 #endif

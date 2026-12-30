@@ -42,7 +42,8 @@
 #include "Keymap.h"
 #include "InputState.h"
 
-namespace {
+namespace
+{
 
     namespace Assets = GLibpp::Assets;
     namespace Core = GLibpp::Core;
@@ -54,7 +55,8 @@ namespace {
 
     // Stav sveta: vsechno, co se v case meni (polohy, natoceni, rychlosti...).
     // Musi byt trivialne kopirovatelny - zadny std::vector ani std::string.
-    struct GameState {
+    struct GameState
+    {
 
         // Stav mezi dvema kroky logiky (t 0..1) - z nej se kresli snimek. Co
         // se plynule pohybuje, interpoluj: Lerp / Slerp(a.x, b.x, t); prepinace
@@ -65,7 +67,8 @@ namespace {
         }
     };
 
-    struct Game {
+    struct Game
+    {
 
         using State = GameState;
 
@@ -75,7 +78,10 @@ namespace {
 
         // Nejvys tolik commandu ma jeden snimek (dnes 7; kazdy drawMesh je
         // jeden). Vola se jednou, po setup.
-        size_t drawListCapacity() const { return 64; }
+        size_t drawListCapacity() const
+        {
+            return 64;
+        }
 
         // Jednou pred startem vykreslovani: registrace assetu a pocatecni stav.
         // Po navratu se uloziste zmrazi. Chyba = vyjimka (std::runtime_error).
@@ -93,7 +99,10 @@ namespace {
         // soubezne s buildDrawList, proto je const: meni jen stav.
         void update(GameState& /*state*/, Host::LogicStep& step) const
         {
-            if (step.input.keyboard.wasPressed(Input::KeyMap::KEY_ESC)) step.requestQuit();
+            if (step.input.keyboard.wasPressed(Input::KeyMap::KEY_ESC))
+            {
+                step.requestQuit();
+            }
         }
 
         // Jeden snimek: stav -> seznam commandu. Bezi na render vlakne; jen
@@ -139,11 +148,17 @@ int main()
         Host::BackendRequest backend = Host::BackendRequest::Auto;
 
         const std::vector<std::string> args = Platform::commandLineArgumentsUtf8();   // prvni je program
-        for (size_t i = 1; i < args.size(); ++i) {
+        for (size_t i = 1; i < args.size(); ++i)
+        {
             const std::string name = args[i];
             if (name != "--backend" && name != "--present")
+            {
                 throw std::runtime_error("neznamy prepinac: " + name + " (znam " + std::string(Host::kHostOptionsHelp) + ")");
-            if (++i == args.size()) throw std::runtime_error("prepinac " + name + " potrebuje hodnotu");
+            }
+            if (++i == args.size())
+            {
+                throw std::runtime_error("prepinac " + name + " potrebuje hodnotu");
+            }
             Host::applyHostOption(name, args[i], backend, settings.presenter);
         }
 

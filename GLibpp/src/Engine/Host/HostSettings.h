@@ -6,11 +6,13 @@
 #include <cstdint>
 #include <string>
 
-namespace GLibpp::Host {
+namespace GLibpp::Host
+{
 
     // Nastaveni behu: okno a casovani. Aplikace ho vyplni (demo z glibpp.ini)
     // a preda Host::run; hostitel si z nej cte jen pri startu.
-    struct Settings {
+    struct Settings
+    {
         // klientska plocha okna v pixelech
         uint32_t width = 800;
         uint32_t height = 600;

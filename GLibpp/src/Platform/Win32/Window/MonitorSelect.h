@@ -8,7 +8,8 @@
 #include <string>
 #include <vector>
 
-namespace GLibpp::Platform {
+namespace GLibpp::Platform
+{
 
     // Vybere obrazovku pro okno: ze seznamu obrazovek a zapisu volby vrati
     // systemove jmeno zarizeni, ktere ceka WindowWin32::build().
@@ -33,39 +34,69 @@ namespace GLibpp::Platform {
     inline std::wstring selectMonitor(const std::vector<WindowWin32::MonitorData>& monitors,
                                       const std::string& spec)
     {
-        if (monitors.empty() || spec.empty()) return L"";
+        if (monitors.empty() || spec.empty())
+        {
+            return L"";
+        }
 
-        if (spec == "smallest") {
+        if (spec == "smallest")
+        {
             const auto* best = &monitors.front();
-            for (const auto& m : monitors) {
+            for (const auto& m : monitors)
+            {
                 const int64_t area = int64_t(m.width) * m.height;
                 const int64_t bestArea = int64_t(best->width) * best->height;
-                if (area < bestArea || (area == bestArea && best->isPrimary && !m.isPrimary)) best = &m;
+                if (area < bestArea || (area == bestArea && best->isPrimary && !m.isPrimary))
+                {
+                    best = &m;
+                }
             }
             return best->name;
         }
 
-        if (spec == "primary") {
-            for (const auto& m : monitors) if (m.isPrimary) return m.name;
+        if (spec == "primary")
+        {
+            for (const auto& m : monitors)
+            {
+                if (m.isPrimary)
+                {
+                    return m.name;
+                }
+            }
             return monitors.front().name;   // zadna neni oznacena jako hlavni
         }
 
-        if (spec == "secondary") {
-            for (const auto& m : monitors) if (!m.isPrimary) return m.name;
+        if (spec == "secondary")
+        {
+            for (const auto& m : monitors)
+            {
+                if (!m.isPrimary)
+                {
+                    return m.name;
+                }
+            }
             Core::Log::warning("monitor = secondary, ale vedlejsi obrazovka neni - okno pujde na vychozi misto");
             return L"";
         }
 
         // poradi v seznamu
-        if (spec.find_first_not_of("0123456789") == std::string::npos) {
+        if (spec.find_first_not_of("0123456789") == std::string::npos)
+        {
             // prevod po cislicich se zastavi, jakmile je poradi mimo seznam -
             // libovolne dlouhe cislo tak nepretece ani nevyhodi vyjimku
             size_t idx = 0;
-            for (const char digit : spec) {
+            for (const char digit : spec)
+            {
                 idx = idx * 10 + size_t(digit - '0');
-                if (idx >= monitors.size()) break;
+                if (idx >= monitors.size())
+                {
+                    break;
+                }
             }
-            if (idx < monitors.size()) return monitors[idx].name;
+            if (idx < monitors.size())
+            {
+                return monitors[idx].name;
+            }
             Core::Log::warning("monitor %s neexistuje (obrazovek je %zu) - okno pujde na vychozi misto",
                                spec.c_str(), monitors.size());
             return L"";

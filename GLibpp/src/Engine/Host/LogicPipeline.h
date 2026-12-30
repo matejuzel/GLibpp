@@ -12,7 +12,8 @@
 #include <stdexcept>
 #include <utility>
 
-namespace GLibpp::Host {
+namespace GLibpp::Host
+{
 
     // Logika jako kroky: drzi stav sveta, v kazdem kroku ho necha hru posunout
     // a jeho kopii - nebo obraz simulace (Game::publishState) - s casem kroku
@@ -28,7 +29,8 @@ namespace GLibpp::Host {
     // listu podle stavu) - pripravuje se pri publikovani.
     template <typename Game>
         requires GameLogic<Game> && (!Render::isGrowingState<typename Game::State> || Render::GrowingStateSource<Game>)
-    class LogicPipeline {
+    class LogicPipeline
+    {
 
     public:
 
@@ -56,11 +58,13 @@ namespace GLibpp::Host {
         void publish(double tickTime)
         {
             Snapshot& out = published.get_write_buffer();
-            if constexpr (hasSimulation<Game>) {
+            if constexpr (hasSimulation<Game>)
+            {
                 std::as_const(game).publishState(std::as_const(state), out.state);
                 Render::prepareSnapshot(out, std::as_const(game), tickTime);
             }
-            else {
+            else
+            {
                 Render::fillSnapshot(out, std::as_const(game), state, tickTime);
             }
             published.publish();
@@ -93,8 +97,14 @@ namespace GLibpp::Host {
             started = true;
 
             game.setup(context, state);
-            try { publish(0.0); }
-            catch (const std::bad_alloc&) { throw std::runtime_error("logika: na pocatecni stav hry nestaci pamet"); }
+            try
+            {
+                publish(0.0);
+            }
+            catch (const std::bad_alloc&)
+            {
+                throw std::runtime_error("logika: na pocatecni stav hry nestaci pamet");
+            }
         }
 
         // Jeden pevny krok delky dt sekund s logickym casem tickTime (sekundy
@@ -129,7 +139,10 @@ namespace GLibpp::Host {
 
             // po zadosti o ukonceni uz se nekrokuje (smycka muze v jednom
             // pruchodu dohanet vic kroku najednou)
-            if (quit) return;
+            if (quit)
+            {
+                return;
+            }
 
             input.keyboard.update();
             input.mouse.update();
@@ -140,20 +153,27 @@ namespace GLibpp::Host {
 
             LogicStep logicStep(static_cast<float>(dt), input, textures);
             std::as_const(game).update(state, logicStep);
-            if (logicStep.quitRequested()) quit = true;
+            if (logicStep.quitRequested())
+            {
+                quit = true;
+            }
             markPhase(Core::LogicPhase::Update);
 
             // Rostouci stav si pri publikovani muze rict o pamet. Kdyz neni,
             // vykreslovani dal kresli posledni stav, ktery dostalo, a pristi
             // krok to zkusi znovu (selhani prostredi za behu, CLAUDE.md).
-            try {
+            try
+            {
                 publish(tickTime);
                 publishFailing = false;
             }
-            catch (const std::bad_alloc&) {
+            catch (const std::bad_alloc&)
+            {
                 if (!publishFailing)
+                {
                     Core::Log::error("logika: na stav pro vykreslovani nestaci pamet, obraz stoji "
                                      "(dalsi selhani se nehlasi, dokud se to nepovede)");
+                }
                 publishFailing = true;
             }
             markPhase(Core::LogicPhase::Publish);
@@ -161,7 +181,10 @@ namespace GLibpp::Host {
 
         // Hra v nekterem z dosavadnich kroku pozadala o ukonceni. Jednou
         // nastavene uz zustava.
-        bool quitRequested() const noexcept { return quit; }
+        bool quitRequested() const noexcept
+        {
+            return quit;
+        }
     };
 
 }

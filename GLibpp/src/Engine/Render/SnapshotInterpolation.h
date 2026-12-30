@@ -6,12 +6,14 @@
 #include <cassert>
 #include <cstddef>
 
-namespace GLibpp::Render {
+namespace GLibpp::Render
+{
 
 // Vysledek vyberu pro snapshot interpolaci: dva SOUSEDNI stavy historie a
 // alfa mezi nimi. Stari je index do historie: 0 = nejnovejsi stav,
 // 1 = predchozi, ...
-struct SnapshotPair {
+struct SnapshotPair
+{
     size_t olderAge = 0;
     size_t newerAge = 0;
 
@@ -59,7 +61,10 @@ SnapshotPair selectSnapshotPair(size_t count, TimeOfAge&& timeOfAge, double visu
 {
     assert(count >= 1);
 
-    if (count < 2) return SnapshotPair{};
+    if (count < 2)
+    {
+        return SnapshotPair{};
+    }
 
     // Zaciname u nejnovejsi dvojice; dokud je visualTime starsi nez starsi
     // clen dvojice, posuneme se o krok do minulosti. Mimo okno historie
@@ -68,7 +73,10 @@ SnapshotPair selectSnapshotPair(size_t count, TimeOfAge&& timeOfAge, double visu
     size_t newer = 0;
     for (size_t age = 1; age + 1 < count; ++age)
     {
-        if (visualTime >= timeOfAge(age)) break;
+        if (visualTime >= timeOfAge(age))
+        {
+            break;
+        }
         older = age + 1;
         newer = age;
     }

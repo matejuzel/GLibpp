@@ -4,7 +4,8 @@
 #include <concepts>
 #include <thread>
 
-namespace GLibpp::Core {
+namespace GLibpp::Core
+{
 
     // Uspani vlakna na kratkou dobu - jedine, co hodiny (TimeManager) potrebuji
     // od operacniho systemu. Presne spani dodava platforma
@@ -22,9 +23,17 @@ namespace GLibpp::Core {
 
     // Spani ze standardni knihovny. Jak presne je, urcuje system: ve Windows bez
     // zjemneneho casovace muze prestrelit i o 15 ms.
-    struct ThreadSleeper {
-        void sleep(double seconds) noexcept { std::this_thread::sleep_for(std::chrono::duration<double>(seconds)); }
-        double slack() const noexcept { return 0.002; }
+    struct ThreadSleeper
+    {
+        void sleep(double seconds) noexcept
+        {
+            std::this_thread::sleep_for(std::chrono::duration<double>(seconds));
+        }
+
+        double slack() const noexcept
+        {
+            return 0.002;
+        }
     };
 
 }

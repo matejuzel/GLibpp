@@ -33,7 +33,8 @@ using namespace GLibpp;
 using GLibppTests::check;
 using Assets::AssetLoader;
 
-namespace {
+namespace
+{
 
     namespace fs = std::filesystem;
 
@@ -60,20 +61,28 @@ namespace {
         return dir;
     }
 
-    std::string utf8(const fs::path& p) { return Core::pathToUtf8(p); }
+    std::string utf8(const fs::path& p)
+    {
+        return Core::pathToUtf8(p);
+    }
 
     // Dekoder bez disku: pocita volani, pamatuje si cestu, umi selhat.
-    struct FakeImages {
+    struct FakeImages
+    {
         int calls = 0;
         std::string lastPath;
         bool fail = false;
 
         AssetLoader::ImageLoad load()
         {
-            return [this](const std::string& path) {
+            return [this](const std::string& path)
+            {
                 ++calls;
                 lastPath = path;
-                if (fail) throw std::runtime_error("vadny obrazek: " + path);
+                if (fail)
+                {
+                    throw std::runtime_error("vadny obrazek: " + path);
+                }
                 Assets::TextureData t;
                 t.width = t.height = 1;
                 t.pixels = { 0xFF112233u };
@@ -85,8 +94,14 @@ namespace {
     template <typename F>
     std::string messageOf(F&& f)
     {
-        try { f(); }
-        catch (const std::runtime_error& e) { return e.what(); }
+        try
+        {
+            f();
+        }
+        catch (const std::runtime_error& e)
+        {
+            return e.what();
+        }
         return {};
     }
 
@@ -203,7 +218,10 @@ namespace {
         const std::string error = messageOf([&] { game.setup(context, *scene); });
         check(scene->fog == FogMode::Ground, "demo: zacne s mlhou z nastaveni");
         check(error.empty(), "demo: setup nacte data z repa " + error);
-        if (!error.empty()) return;
+        if (!error.empty())
+        {
+            return;
+        }
 
         const Vec4 away = scene->followPosition - scene->camera.position;
         check(std::fabs(away.x) + std::fabs(away.y) + std::fabs(away.z) == 0.0f, "demo: sledovani zacina tam, kde kamera po setup stoji");
@@ -228,7 +246,9 @@ namespace {
         bool drawable = true;
         for (const Assets::MeshInstance& i : { r.gridWave, r.icosphere, r.icrBeam, r.texPanel,
                                                r.fbPanel, r.depthPanel, r.fbPanelFrame })
+        {
             drawable = drawable && resources.meshIsValid(i.mesh);
+        }
         check(drawable, "demo: kazdy objekt ma mesh z uloziste");
 
         // auto: model musi sedet s rozmery, podle kterych jezdi (Car.h) - jinak
@@ -242,25 +262,39 @@ namespace {
             float radius = 0.0f, base = 0.0f, track = 0.0f;
             std::ifstream file(Core::pathFromUtf8(loader.findDirectory("data", "models/auto-lak.obj") + "/models/auto-lak.obj"));
             for (std::string line; std::getline(file, line) && line.starts_with('#');)
+            {
                 (void)sscanf_s(line.c_str(), "# kola: polomer %f rozvor %f rozchod %f", &radius, &base, &track);
+            }
             check(close(radius, p.wheelRadius) && close(base, p.wheelBase) && close(track, p.wheelTrack),
                 "demo: polomer kola, rozvor a rozchod jsou z modelu auta");
 
             // meze vsech dilu dohromady a prumerne x vrcholu
-            struct Bounds { Vec4 low{ 1e9f, 1e9f, 1e9f, 1.0f }, high{ -1e9f, -1e9f, -1e9f, 1.0f }; float meanX = 0.0f; };
+            struct Bounds
+            {
+                Vec4 low{ 1e9f, 1e9f, 1e9f, 1.0f }, high{ -1e9f, -1e9f, -1e9f, 1.0f };
+                float meanX = 0.0f;
+            };
             bool painted = true;
-            const auto bounds = [&](const auto& parts) {
+            const auto bounds = [&](const auto& parts)
+            {
                 Bounds b;
                 size_t n = 0;
-                for (const Assets::MeshInstance& i : parts) {
-                    if (!resources.meshIsValid(i.mesh)) { painted = false; continue; }
+                for (const Assets::MeshInstance& i : parts)
+                {
+                    if (!resources.meshIsValid(i.mesh))
+                    {
+                        painted = false;
+                        continue;
+                    }
                     painted = painted && resources.materialGet(i.material).shader == Assets::FragmentShaderId::SmoothLambert
                         && !resources.meshGet(i.mesh).normals.empty();
-                    for (const Vec4& v : resources.meshGet(i.mesh).positions) {
+                    for (const Vec4& v : resources.meshGet(i.mesh).positions)
+                    {
                         const Vec4 q = i.localTransform * v;
                         b.low = Vec4((std::min)(b.low.x, q.x), (std::min)(b.low.y, q.y), (std::min)(b.low.z, q.z), 1.0f);
                         b.high = Vec4((std::max)(b.high.x, q.x), (std::max)(b.high.y, q.y), (std::max)(b.high.z, q.z), 1.0f);
-                        b.meanX += q.x; ++n;
+                        b.meanX += q.x;
+                        ++n;
                     }
                 }
                 b.meanX /= float((std::max)(n, size_t(1)));
@@ -271,8 +305,12 @@ namespace {
             // zjednoduseni site smi obvod kola posunout nejvys o par milimetru
             bool round = true;
             for (const Bounds& w : { left, right })
+            {
                 for (const float extent : { -w.low.y, w.high.y, -w.low.z, w.high.z })
+                {
                     round = round && std::fabs(extent - p.wheelRadius) < 0.01f;
+                }
+            }
             check(round, "demo: kolo ma stred v pocatku a polomer, se kterym pocita jizda");
             check(left.meanX > 0.01f && right.meanX < -0.01f, "demo: kola maji vnejsi stranu ven, leva i prava");
             check(body.low.y > -p.wheelRadius && body.low.z < -p.wheelRadius && body.high.z > p.wheelBase + p.wheelRadius
@@ -282,15 +320,22 @@ namespace {
 
         // stojici objekty: kolik jich zada meritko sveta, podle meshe
         check(resources.staticSetIsValid(r.staticObjects), "demo: sloupy, kostel a scenerie jsou zapecena sada");
-        if (!resources.staticSetIsValid(r.staticObjects)) return;
+        if (!resources.staticSetIsValid(r.staticObjects))
+        {
+            return;
+        }
         const Assets::StaticSet& set = resources.staticSetGet(r.staticObjects);
         const Assets::MeshHandle columnMesh = loader.mesh("models/sloup.obj"), churchMesh = loader.mesh("models/kostel.obj");
         size_t columns = 0, churches = 0, others = 0;
         bool plain = true;
         int smoothRuns = 0;
-        for (const Assets::StaticSet::Run& run : set.runs) {
+        for (const Assets::StaticSet::Run& run : set.runs)
+        {
             size_t n = 0;
-            for (uint32_t p = 0; p < run.partCount; ++p) n += set.parts[run.firstPart + p].count;
+            for (uint32_t p = 0; p < run.partCount; ++p)
+            {
+                n += set.parts[run.firstPart + p].count;
+            }
             (run.mesh == columnMesh ? columns : (run.mesh == churchMesh ? churches : others)) += n;
             const Assets::Material material = resources.materialGet(run.material);
             const bool smooth = !resources.meshGet(run.mesh).normals.empty();   // koule scenerie
@@ -311,7 +356,8 @@ namespace {
 
 }
 
-namespace GLibppTests {
+namespace GLibppTests
+{
 
     void runAssetLoaderTests()
     {

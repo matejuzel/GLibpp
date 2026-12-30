@@ -18,7 +18,8 @@
 
 using namespace GLibpp::Render;
 
-namespace {
+namespace
+{
 
     ClipVertex cv(float x, float y, float z, float w, uint32_t key,
                   float u = 0.0f, float v = 0.0f)
@@ -43,7 +44,12 @@ namespace {
     bool insideAllPlanes(const ClipVertex& p, float eps = 1e-4f)
     {
         for (uint32_t pl = 0; pl < kClipPlaneCount; ++pl)
-            if (clipPlaneDistance(pl, p) < -eps) return false;
+        {
+            if (clipPlaneDistance(pl, p) < -eps)
+            {
+                return false;
+            }
+        }
         return true;
     }
 
@@ -51,14 +57,24 @@ namespace {
     {
         uint32_t g = 0;
         for (uint32_t i = 0; i < n; ++i)
-            if (poly[i].key == kClipKeyGenerated) ++g;
+        {
+            if (poly[i].key == kClipKeyGenerated)
+            {
+                ++g;
+            }
+        }
         return g;
     }
 
     bool polyContains(const ClipVertex* poly, uint32_t n, const ClipVertex& q)
     {
         for (uint32_t i = 0; i < n; ++i)
-            if (bitEqualVertex(poly[i], q)) return true;
+        {
+            if (bitEqualVertex(poly[i], q))
+            {
+                return true;
+            }
+        }
         return false;
     }
 
@@ -67,7 +83,8 @@ namespace {
     {
         using GLibppTests::check;
         const ScreenArea area{ 10.0f, 20.0f, 64.0f, 32.0f };
-        const auto project = [&area](float x, float y, float z, float w, uint32_t& oc) {
+        const auto project = [&area](float x, float y, float z, float w, uint32_t& oc)
+        {
             return projectVertex({ x, y, z, w, 0.0f, 0.0f, 0.0f }, area, oc);
         };
         uint32_t oc = 1;
@@ -92,7 +109,8 @@ namespace {
         drawingState.setProjection(Mtx4::Identity());
         drawingState.setViewport({ 10, 20, 64, 32 });
         AxisLine lines[kMaxAxisLines];
-        const auto is = [](const AxisLine& l, int x0, int y0, int x1, int y1, uint32_t color) {
+        const auto is = [](const AxisLine& l, int x0, int y0, int x1, int y1, uint32_t color)
+        {
             return l.x0 == x0 && l.y0 == y0 && l.x1 == x1 && l.y1 == y1 && l.color == color;
         };
         check(projectAxes(drawingState, Mtx4::Scaling(0.5f), lines) == 3 && is(lines[0], 42, 36, 58, 36, 0xFFFF0000)
@@ -115,7 +133,8 @@ namespace {
 
 }
 
-namespace GLibppTests {
+namespace GLibppTests
+{
 
     void runClippingTests()
     {
@@ -178,12 +197,20 @@ namespace GLibppTests {
                                   -std::numeric_limits<float>::infinity(), 1e31f, -1e31f };
             int kept = 0;
             for (float value : bad)
+            {
                 for (int vertex = 0; vertex < 3; ++vertex)
-                    for (float ClipVertex::* coord : { &ClipVertex::x, &ClipVertex::y, &ClipVertex::z, &ClipVertex::w }) {
+                {
+                    for (float ClipVertex::* coord : { &ClipVertex::x, &ClipVertex::y, &ClipVertex::z, &ClipVertex::w })
+                    {
                         ClipVertex in[3] = { cv(0.0f, 0.0f, 0.0f, 1.0f, 0), cv(0.5f, 0.0f, 0.1f, 1.0f, 1), cv(0.0f, 0.5f, 0.2f, 1.0f, 2) };
                         in[vertex].*coord = value;
-                        if (clipTriangle(in, poly) != 0) ++kept;
+                        if (clipTriangle(in, poly) != 0)
+                        {
+                            ++kept;
+                        }
                     }
+                }
+            }
             // rychla cesta clipper obchazi: outcode 0 smi mit jen pouzitelny vrchol
             const float inf = std::numeric_limits<float>::infinity();
             check(clipOutcode(inf, 0.0f, 0.0f, inf) != 0 && clipOutcode(0.0f, 0.0f, 0.0f, 1e31f) != 0
@@ -195,7 +222,9 @@ namespace GLibppTests {
             const uint32_t n = clipTriangle(big, poly);
             bool finite = n >= 3 && n <= kClipMaxVerts;
             for (uint32_t i = 0; finite && i < n; ++i)
+            {
                 finite = std::isfinite(poly[i].x) && std::isfinite(poly[i].y) && std::isfinite(poly[i].z) && std::isfinite(poly[i].w);
+            }
             check(finite, "velke, ale pouzitelne souradnice se oriznou na konecne vrcholy");
         }
 
@@ -254,11 +283,14 @@ namespace GLibppTests {
             bool allInside = true;
             bool onNear = true;
             bool wPositive = true;
-            for (uint32_t i = 0; i < n; ++i) {
+            for (uint32_t i = 0; i < n; ++i)
+            {
                 allInside = allInside && insideAllPlanes(poly[i]);
                 wPositive = wPositive && (poly[i].w > kClipMinW);
                 if (poly[i].key == kClipKeyGenerated)
+                {
                     onNear = onNear && nearlyEqual(poly[i].z + poly[i].w, 0.0f);
+                }
             }
             check(allInside, "vsechny vrcholy vysledku splnuji vsechny roviny");
             check(onNear, "generovane vrcholy lezi presne na near rovine");
@@ -267,7 +299,12 @@ namespace GLibppTests {
             // atributy se lerpuji linearne v clip space; pri t = 0.5 je to stred
             const ClipVertex* gen = nullptr;
             for (uint32_t i = 0; i < n; ++i)
-                if (poly[i].key == kClipKeyGenerated && nearlyEqual(poly[i].y, 0.0f)) gen = &poly[i];
+            {
+                if (poly[i].key == kClipKeyGenerated && nearlyEqual(poly[i].y, 0.0f))
+                {
+                    gen = &poly[i];
+                }
+            }
 
             check(gen != nullptr && nearlyEqual(gen->u, 0.5f),
                   "UV generovaneho vrcholu na hrane A-B je stred (u = 0,5)");
@@ -329,11 +366,12 @@ namespace GLibppTests {
             // a spocitame, u kolika by se NAIVNI (nekanonicky) vzorec rozesel.
             // Kdyby to bylo nula, test prasklin by nic nedokazoval.
             uint32_t seed = 987654321u;
-            auto rnd = [&seed](float lo, float hi) {
+            auto rnd = [&seed](float lo, float hi)
+            {
                 seed = seed * 1664525u + 1013904223u;
                 const float t = float((seed >> 8) & 0xFFFFFFu) / float(0xFFFFFFu);
                 return lo + (hi - lo) * t;
-                };
+            };
 
             uint32_t canonicalDiff = 0;
             uint32_t naiveDiff = 0;
@@ -351,11 +389,17 @@ namespace GLibppTests {
                 const float dB = clipPlaneDistance(kClipPlaneNear, B);
 
                 if (!bitEqualVertex(clipIntersect(A, B, dA, dB),
-                                    clipIntersect(B, A, dB, dA))) ++canonicalDiff;
+                                    clipIntersect(B, A, dB, dA)))
+                {
+                    ++canonicalDiff;
+                }
 
                 // naivne: lerp v tom poradi, v jakem hrana zrovna prijde
                 if (!bitEqualVertex(clipLerp(A, B, dA / (dA - dB)),
-                                    clipLerp(B, A, dB / (dB - dA)))) ++naiveDiff;
+                                    clipLerp(B, A, dB / (dB - dA))))
+                {
+                    ++naiveDiff;
+                }
             }
 
             check(canonicalDiff == 0,
@@ -381,9 +425,13 @@ namespace GLibppTests {
             check(n >= 3 && n <= kClipMaxVerts, "polygon zustal v mezich (n = " + std::to_string(n) + ")");
 
             float maxAbsX = 0.0f;
-            for (uint32_t i = 0; i < n; ++i) {
+            for (uint32_t i = 0; i < n; ++i)
+            {
                 const float ndc = std::fabs(poly[i].x / poly[i].w);
-                if (ndc > maxAbsX) maxAbsX = ndc;
+                if (ndc > maxAbsX)
+                {
+                    maxAbsX = ndc;
+                }
             }
             check(maxAbsX <= kClipGuard + 1e-3f,
                   "zadny vrchol nepresahuje guard band (max |x/w| = " + std::to_string(maxAbsX) + ")");
@@ -394,11 +442,12 @@ namespace GLibppTests {
 
         {
             uint32_t seed = 20260829u;
-            auto rnd = [&seed](float lo, float hi) {
+            auto rnd = [&seed](float lo, float hi)
+            {
                 seed = seed * 1664525u + 1013904223u;
                 const float t = float((seed >> 8) & 0xFFFFFFu) / float(0xFFFFFFu);
                 return lo + (hi - lo) * t;
-                };
+            };
 
             bool boundsOk = true;
             bool planesOk = true;
@@ -410,16 +459,28 @@ namespace GLibppTests {
             {
                 ClipVertex in[3];
                 for (uint32_t k = 0; k < 3; ++k)
+                {
                     in[k] = cv(rnd(-4.0f, 4.0f), rnd(-4.0f, 4.0f), rnd(-4.0f, 4.0f),
                                rnd(-1.0f, 3.0f), k, rnd(0.0f, 1.0f), rnd(0.0f, 1.0f));
+                }
 
                 const uint32_t n = clipTriangle(in, poly);
 
-                if (!(n == 0 || (n >= 3 && n <= kClipMaxVerts))) boundsOk = false;
+                if (!(n == 0 || (n >= 3 && n <= kClipMaxVerts)))
+                {
+                    boundsOk = false;
+                }
 
-                for (uint32_t i = 0; i < n; ++i) {
-                    if (!insideAllPlanes(poly[i], 1e-3f)) planesOk = false;
-                    if (!(poly[i].w > 0.0f)) wOk = false;
+                for (uint32_t i = 0; i < n; ++i)
+                {
+                    if (!insideAllPlanes(poly[i], 1e-3f))
+                    {
+                        planesOk = false;
+                    }
+                    if (!(poly[i].w > 0.0f))
+                    {
+                        wOk = false;
+                    }
                 }
 
                 // trojuhelnik uvnitr vsech rovin musi projit beze zmeny
@@ -428,9 +489,15 @@ namespace GLibppTests {
                 {
                     if (n != 3 || !bitEqualVertex(poly[0], in[0])
                         || !bitEqualVertex(poly[1], in[1])
-                        || !bitEqualVertex(poly[2], in[2])) fastPathOk = false;
+                        || !bitEqualVertex(poly[2], in[2]))
+                    {
+                        fastPathOk = false;
+                    }
                 }
-                else if (n > 0) ++clipped;
+                else if (n > 0)
+                {
+                    ++clipped;
+                }
             }
 
             check(boundsOk, "pocet vrcholu vzdy 0 nebo 3..kClipMaxVerts");

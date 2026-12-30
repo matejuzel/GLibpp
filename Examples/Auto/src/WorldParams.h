@@ -21,7 +21,8 @@
 #define GLIB_WORLD_SCALE 1
 #endif
 
-struct WorldParams {
+struct WorldParams
+{
 
     // ---- compile-time: strop měřítka ----
 
@@ -81,8 +82,14 @@ struct WorldParams {
     // programovém volání).
     static WorldParams ForScale(uint32_t scale) noexcept
     {
-        if (scale < 1u) scale = 1u;
-        if (scale > kScaleMax) scale = kScaleMax;
+        if (scale < 1u)
+        {
+            scale = 1u;
+        }
+        if (scale > kScaleMax)
+        {
+            scale = kScaleMax;
+        }
 
         WorldParams w;
         w.scale = scale;

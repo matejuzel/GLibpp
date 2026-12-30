@@ -16,7 +16,8 @@
 #include <stdexcept>
 #include <string>
 
-namespace GLibpp::Render {
+namespace GLibpp::Render
+{
 
     class RenderTargetCUDA : public RenderTargetBase
     {
@@ -41,29 +42,48 @@ namespace GLibpp::Render {
             : RenderTargetBase(desc)
         {
             if (desc.width < 1 || desc.height < 1)
+            {
                 throw std::runtime_error("RenderTargetCUDA: nevalidni rozmer "
                     + std::to_string(desc.width) + "x" + std::to_string(desc.height));
+            }
 
             const size_t count = pixelCount();
 
-            if (isDepthFormat(desc.format)) {
+            if (isDepthFormat(desc.format))
+            {
                 void* p = nullptr;
-                if (!cudaCheck(cudaMalloc(&p, count * sizeof(float)), "target cudaMalloc depth")) { broken = true; return; }
+                if (!cudaCheck(cudaMalloc(&p, count * sizeof(float)), "target cudaMalloc depth"))
+                {
+                    broken = true;
+                    return;
+                }
                 d_depth = static_cast<float*>(p);
                 return;
             }
 
             // barva i ShaderResource: pixely na GPU
             void* p = nullptr;
-            if (!cudaCheck(cudaMalloc(&p, count * sizeof(uint32_t)), "target cudaMalloc color")) { broken = true; return; }
+            if (!cudaCheck(cudaMalloc(&p, count * sizeof(uint32_t)), "target cudaMalloc color"))
+            {
+                broken = true;
+                return;
+            }
             d_pixels = static_cast<uint32_t*>(p);
 
-            if (desc.usage == TextureUsage::ShaderResource) return;
+            if (desc.usage == TextureUsage::ShaderResource)
+            {
+                return;
+            }
 
             // ColorAttachment: pinned host mirror pro zobrazeni
-            for (uint32_t*& mirror : h_present) {
+            for (uint32_t*& mirror : h_present)
+            {
                 void* hp = nullptr;
-                if (!cudaCheck(cudaMallocHost(&hp, count * sizeof(uint32_t)), "target cudaMallocHost present")) { broken = true; return; }
+                if (!cudaCheck(cudaMallocHost(&hp, count * sizeof(uint32_t)), "target cudaMallocHost present"))
+                {
+                    broken = true;
+                    return;
+                }
                 mirror = static_cast<uint32_t*>(hp);
             }
         }
@@ -72,9 +92,21 @@ namespace GLibpp::Render {
         {
             // volajici (targetResize/dtor GuardedBackendCUDA) garantuje idle stream pred destrukci;
             // cudaFree ma navic implicitni synchronizaci jako zachrannou sit
-            if (d_pixels) cudaFree(d_pixels);
-            if (d_depth) cudaFree(d_depth);
-            for (uint32_t* mirror : h_present) if (mirror) cudaFreeHost(mirror);
+            if (d_pixels)
+            {
+                cudaFree(d_pixels);
+            }
+            if (d_depth)
+            {
+                cudaFree(d_depth);
+            }
+            for (uint32_t* mirror : h_present)
+            {
+                if (mirror)
+                {
+                    cudaFreeHost(mirror);
+                }
+            }
         }
 
         RenderTargetCUDA(const RenderTargetCUDA&) = delete;
@@ -82,14 +114,31 @@ namespace GLibpp::Render {
         RenderTargetCUDA(RenderTargetCUDA&&) = delete;
         RenderTargetCUDA& operator=(RenderTargetCUDA&&) = delete;
 
-        size_t pixelCount() const noexcept { return size_t(descriptor.width) * descriptor.height; }
+        size_t pixelCount() const noexcept
+        {
+            return size_t(descriptor.width) * descriptor.height;
+        }
 
-        bool isDepth() const noexcept { return isDepthFormat(descriptor.format); }
+        bool isDepth() const noexcept
+        {
+            return isDepthFormat(descriptor.format);
+        }
 
-        bool isUsable() const noexcept { return !broken; }   // RenderTargetBase
-        bool isDepthUsable() const noexcept { return isDepth() && d_depth != nullptr && !broken; }
+        // RenderTargetBase
+        bool isUsable() const noexcept
+        {
+            return !broken;
+        }
 
-        bool isShaderResource() const noexcept { return descriptor.usage == TextureUsage::ShaderResource; }
+        bool isDepthUsable() const noexcept
+        {
+            return isDepth() && d_depth != nullptr && !broken;
+        }
+
+        bool isShaderResource() const noexcept
+        {
+            return descriptor.usage == TextureUsage::ShaderResource;
+        }
     };
 
 }

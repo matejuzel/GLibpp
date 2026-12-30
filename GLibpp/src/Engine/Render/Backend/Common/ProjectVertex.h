@@ -7,12 +7,14 @@
 
 #include <cstdint>
 
-namespace GLibpp::Render {
+namespace GLibpp::Render
+{
 
     // ---- z clip space na obrazovku (sdilene DIB i CUDA, backlog Registr-7) ----
 
     // Viewport ve floatech, jak ho chce prevod na pixely.
-    struct ScreenArea {
+    struct ScreenArea
+    {
         float x, y, width, height;
     };
     inline ScreenArea screenArea(const Viewport& v) noexcept
@@ -20,7 +22,8 @@ namespace GLibpp::Render {
         return { float(v.x), float(v.y), float(v.width), float(v.height) };
     }
 
-    struct ScreenVertex {
+    struct ScreenVertex
+    {
         float x, y;   // pixely, y dolu
         float z;      // NDC hloubka [-1, 1]
         float invW;   // 1/w pro perspektivni korekci atributu; 0 = vrchol na obrazovku promitnout nejde
@@ -44,7 +47,10 @@ namespace GLibpp::Render {
     GLIB_HD ScreenVertex projectVertex(const Assets::VertexPosition& v, const ScreenArea& area, uint32_t& outcode) noexcept
     {
         outcode = clipOutcode(v.clipX, v.clipY, v.clipZ, v.clipW);
-        if (!clipProjectable(v.clipZ, v.clipW)) return { v.clipX, v.clipY, v.clipZ, 0.0f };
+        if (!clipProjectable(v.clipZ, v.clipW))
+        {
+            return { v.clipX, v.clipY, v.clipZ, 0.0f };
+        }
         return projectToScreen(v.clipX, v.clipY, v.clipZ, v.clipW, area);
     }
 

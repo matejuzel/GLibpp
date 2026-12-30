@@ -20,7 +20,8 @@
 #include <cuda_runtime.h>
 #include <cstdint>
 
-namespace GLibpp::Render {
+namespace GLibpp::Render
+{
 
     // Radek tabulky, do ktereho patri prvek `index` davky: posledni radek,
     // jehoz zacatek (vertexBase nebo triBase) je <= index. Radky jsou
@@ -31,10 +32,18 @@ namespace GLibpp::Render {
                                                   uint32_t count, uint32_t index)
     {
         uint32_t lo = 0, hi = count;   // hledame prvni radek se zacatkem > index
-        while (lo < hi) {
+        while (lo < hi)
+        {
             const uint32_t mid = (lo + hi) >> 1;
             const uint32_t start = ByVertex ? entries[mid].vertexBase : entries[mid].triBase;
-            if (start <= index) lo = mid + 1; else hi = mid;
+            if (start <= index)
+            {
+                lo = mid + 1;
+            }
+            else
+            {
+                hi = mid;
+            }
         }
         return lo - 1u;   // index < soucet, takze lo >= 1
     }
@@ -48,7 +57,10 @@ namespace GLibpp::Render {
     __global__ void kVertexTransform(VertexParamsCUDA p)
     {
         const uint32_t gv = blockIdx.x * blockDim.x + threadIdx.x;   // index do scratche
-        if (gv >= p.totalVertices) return;
+        if (gv >= p.totalVertices)
+        {
+            return;
+        }
 
         const DrawEntryCUDA* __restrict__ entries = p.entries;
         const DrawEntryCUDA& I = entries[findEntry<true>(entries, p.entryCount, gv)];
@@ -81,7 +93,8 @@ namespace GLibpp::Render {
         p.viewPos[3 * gv + 2] = out.viewZ;
 
         // normala vrcholu: jen radky, ktere ji maji (ostatni ji nectou)
-        if (p.viewNormal && I.normals) {
+        if (p.viewNormal && I.normals)
+        {
             const VertexNormal n = transformNormal(I.mv,
                 VertexNormal{ I.normals[3 * vi], I.normals[3 * vi + 1], I.normals[3 * vi + 2] });
             p.viewNormal[3 * gv] = n.x;
@@ -99,8 +112,12 @@ namespace GLibpp::Render {
 
     // Prihlasi kernel shaderu; staci jedna staticka promenna v souboru .cu.
     template <Assets::VertexShader Shader>
-    struct VertexKernelCUDA {
-        VertexKernelCUDA() { cudaVertexKernelAdd(Assets::kVertexProgram<Shader>, &launchVertexTransform<Shader>); }
+    struct VertexKernelCUDA
+    {
+        VertexKernelCUDA()
+        {
+            cudaVertexKernelAdd(Assets::kVertexProgram<Shader>, &launchVertexTransform<Shader>);
+        }
     };
 
 }

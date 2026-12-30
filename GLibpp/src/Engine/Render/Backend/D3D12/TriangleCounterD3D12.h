@@ -13,7 +13,8 @@
 #include <utility>
 #include <vector>
 
-namespace GLibpp::Render {
+namespace GLibpp::Render
+{
 
     // Statistika trojuhelniku (FrameStats.h). Odeslane scita procesor, nakreslene
     // compute shader (Shaders/TriangleCount.hlsli) z tychz bufferu a stejnym
@@ -25,7 +26,12 @@ namespace GLibpp::Render {
     class TriangleCounterD3D12
     {
         ID3D12Device& device;
-        struct Program { const Assets::VertexProgram* shader; ComPtr<ID3D12PipelineState> pipeline; };
+
+        struct Program
+        {
+            const Assets::VertexProgram* shader;
+            ComPtr<ID3D12PipelineState> pipeline;
+        };
 
         ComPtr<ID3D12RootSignature> root;
         std::vector<Program> programs;         // jeden na vertex shader
@@ -57,7 +63,10 @@ namespace GLibpp::Render {
         // Pripravi pocitani pro vertex shader s hlsl; znovu pro tentyz nic nedela.
         void prepare(const Assets::VertexProgram& shader)
         {
-            if (find(shader)) return;
+            if (find(shader))
+            {
+                return;
+            }
             D3D12_COMPUTE_PIPELINE_STATE_DESC desc{};
             desc.pRootSignature = root.Get();
             desc.CS = { shader.hlsl->count.bytes, shader.hlsl->count.size };
@@ -72,7 +81,10 @@ namespace GLibpp::Render {
                    D3D12_GPU_VIRTUAL_ADDRESS constants, D3D12_GPU_VIRTUAL_ADDRESS instances, uint32_t count) noexcept
         {
             const Program* const program = find(shader);
-            if (!program) return;
+            if (!program)
+            {
+                return;
+            }
             const uint32_t triangles = mesh.indexCount / 3u;
             submitted += uint64_t(triangles) * count;
             pending = true;
@@ -90,8 +102,15 @@ namespace GLibpp::Render {
         }
 
         // Ceka zapsane pocitani na predani karte? finished() = prave se predalo.
-        bool recorded() const noexcept { return pending; }
-        void finished() noexcept { pending = false; }
+        bool recorded() const noexcept
+        {
+            return pending;
+        }
+
+        void finished() noexcept
+        {
+            pending = false;
+        }
 
         // Co se napocitalo od minula. Zapsane pocitani musi byt dokoncene
         // (pocitadlo si stav meni samo a mezi seznamy prikazu se vraci); na
@@ -100,12 +119,21 @@ namespace GLibpp::Render {
         {
             FrameStats out;
             const uint64_t sent = std::exchange(submitted, 0);
-            if (sent == 0) return out;
+            if (sent == 0)
+            {
+                return out;
+            }
             ID3D12GraphicsCommandList* const list = commands.list();
-            if (list) list->CopyBufferRegion(download.Get(), 0, total.Get(), 0, sizeof(uint32_t));
+            if (list)
+            {
+                list->CopyBufferRegion(download.Get(), 0, total.Get(), 0, sizeof(uint32_t));
+            }
             void* mapped = nullptr;
             const D3D12_RANGE all{ 0, sizeof(uint32_t) }, nothing{ 0, 0 };
-            if (FAILED(commands.submitAndWait()) || FAILED(download->Map(0, &all, &mapped))) return out;
+            if (FAILED(commands.submitAndWait()) || FAILED(download->Map(0, &all, &mapped)))
+            {
+                return out;
+            }
             const uint32_t now = *static_cast<const uint32_t*>(mapped);
             download->Unmap(0, &nothing);
             out.trianglesSubmitted = sent;
@@ -117,7 +145,13 @@ namespace GLibpp::Render {
 
         const Program* find(const Assets::VertexProgram& shader) const noexcept
         {
-            for (const Program& p : programs) if (p.shader == &shader) return &p;
+            for (const Program& p : programs)
+            {
+                if (p.shader == &shader)
+                {
+                    return &p;
+                }
+            }
             return nullptr;
         }
     };

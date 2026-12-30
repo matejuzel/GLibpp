@@ -7,7 +7,8 @@
 
 #include "Handle.h"
 
-namespace GLibpp::Core {
+namespace GLibpp::Core
+{
 
     // Vedlejsi tabulka k registru: k handlu, ktery vydal nekdo jiny
     // (StableRegistry), pripoji hodnotu typu T. Backendy v ni drzi svou
@@ -28,7 +29,8 @@ namespace GLibpp::Core {
     //  - ukazatel z find() / put() plati do dalsiho reserve() nebo put()
     //  - bez zamku: patri jednomu vlaknu (u backendu render vlaknu)
     template <typename T, typename Tag>
-    class HandleMap {
+    class HandleMap
+    {
     public:
         using Handle = Core::Handle<Tag>;
 
@@ -46,7 +48,10 @@ namespace GLibpp::Core {
         void reserve(Handle h)
         {
             assert(h.index != std::numeric_limits<uint32_t>::max());
-            if (rows.size() <= h.index) rows.resize(size_t(h.index) + 1);
+            if (rows.size() <= h.index)
+            {
+                rows.resize(size_t(h.index) + 1);
+            }
         }
 
         // radek od ted patri handlu h
@@ -62,7 +67,10 @@ namespace GLibpp::Core {
         // handle, kteremu radek nepatri, se ignoruje
         void erase(Handle h) noexcept
         {
-            if (owns(h)) rows[h.index].used = false;
+            if (owns(h))
+            {
+                rows[h.index].used = false;
+            }
         }
 
         // vsechny pripojene hodnoty (uklid pri zaniku backendu)
@@ -70,11 +78,17 @@ namespace GLibpp::Core {
         void forEach(F&& f)
         {
             for (Row& row : rows)
-                if (row.used) f(row.value);
+            {
+                if (row.used)
+                {
+                    f(row.value);
+                }
+            }
         }
 
     private:
-        struct Row {
+        struct Row
+        {
             T value{};
             uint32_t generation = 0;
             bool used = false;

@@ -31,7 +31,8 @@
 #include <stdexcept>
 #include <string>
 
-namespace GLibpp::Render {
+namespace GLibpp::Render
+{
 
     class BackendCUDA : public BackendDefaults
     {
@@ -131,7 +132,8 @@ namespace GLibpp::Render {
         // dokresleni aktualniho snimku).
         cudaEvent_t frameDone[2] = { nullptr, nullptr };
         uint32_t presentParity = 0;
-        struct PendingPresent {
+        struct PendingPresent
+        {
             bool valid = false;
             TargetHandle target = TARGET_INVALID;
             uint32_t width = 0, height = 0;
@@ -149,15 +151,22 @@ namespace GLibpp::Render {
         // obraz snimku N-1 (pendingPresent) - volat az po jeho udalosti
         PresentImage pendingPresentImage() const noexcept
         {
-            if (!pendingPresent.valid || !residency.targets.isValid(pendingPresent.target)) return {};
+            if (!pendingPresent.valid || !residency.targets.isValid(pendingPresent.target))
+            {
+                return {};
+            }
             const Target& shownTarget = residency.targets.get(pendingPresent.target);
             if (shownTarget.descriptor.width != pendingPresent.width
-                || shownTarget.descriptor.height != pendingPresent.height) return {};
+                || shownTarget.descriptor.height != pendingPresent.height)
+            {
+                return {};
+            }
             return { shownTarget.h_present[presentParity ^ 1u], pendingPresent.width, pendingPresent.height };
         }
 
         // otevrena (neodeslana) davka: radky [first, first + count) areny
-        struct PendingBatch {
+        struct PendingBatch
+        {
             uint32_t first = 0, count = 0;
             uint32_t vertices = 0, tris = 0;
             // klic davky - co musi mit vsechny radky spolecne
@@ -184,11 +193,17 @@ namespace GLibpp::Render {
         // draw po registraci/updatu; jeden souvisly H2D memcpy na pole
         bool meshesFlush() noexcept
         {
-            if (!residency.meshesDirty) return true;
+            if (!residency.meshesDirty)
+            {
+                return true;
+            }
 
             // radky otevrene davky miri do dnesnich poli; nahrani je prepise
             // (a rust je i uvolni) - davka musi odejit drive
-            if (!flushDraws()) return false;
+            if (!flushDraws())
+            {
+                return false;
+            }
 
             const size_t normalFloats = residency.meshes.normals().size();   // casto 0
             const size_t colorCount = residency.meshes.colors().size();      // casto 0
@@ -217,7 +232,11 @@ namespace GLibpp::Render {
                 && cudaCheck(cudaMemcpyAsync(residency.dIndices.data(), residency.meshes.indices().data(),
                     residency.meshes.indices().size() * sizeof(uint32_t), cudaMemcpyHostToDevice, stream), "mesh flush indexy");
 
-            if (!ok) { deviceBroken = true; return false; }
+            if (!ok)
+            {
+                deviceBroken = true;
+                return false;
+            }
             residency.meshesDirty = false;
             return true;
         }
@@ -228,9 +247,14 @@ namespace GLibpp::Render {
         static constexpr uint32_t kInvalidSlot = 0xFFFFFFFFu;
         uint32_t entryArenaTake() noexcept
         {
-            if (entryArenaUsed >= kEntryArenaSlots / 2) {
-                if (!flushDraws()) return kInvalidSlot;
-                if (!cudaCheck(cudaStreamSynchronize(stream), "fence tabulky vykresleni")) {
+            if (entryArenaUsed >= kEntryArenaSlots / 2)
+            {
+                if (!flushDraws())
+                {
+                    return kInvalidSlot;
+                }
+                if (!cudaCheck(cudaStreamSynchronize(stream), "fence tabulky vykresleni"))
+                {
                     deviceBroken = true;
                     return kInvalidSlot;
                 }
@@ -244,13 +268,19 @@ namespace GLibpp::Render {
         // kernely jednou pro vsechny radky. false = backend je rozbity.
         bool flushDraws() noexcept
         {
-            if (batch.count == 0) return !deviceBroken;
+            if (batch.count == 0)
+            {
+                return !deviceBroken;
+            }
             const PendingBatch b = batch;
             batch.count = 0;
             batch.vertices = 0;
             batch.tris = 0;
             batch.normals = false;
-            if (deviceBroken) return false;
+            if (deviceBroken)
+            {
+                return false;
+            }
 
             // scratch a seznam velkych pro celou davku. Rostou razene streamem
             // (CudaBuffer::ensureOnStream): stara pamet se uvolni az po
@@ -284,17 +314,26 @@ namespace GLibpp::Render {
             p.entryCount = b.count;
             p.totalVertices = b.vertices;
             p.totalTris = b.tris;
-            p.vpX = b.vpX; p.vpY = b.vpY; p.vpW = b.vpW; p.vpH = b.vpH;
-            p.colorPixels = b.colorPixels; p.colorW = b.colorW; p.colorH = b.colorH;
+            p.vpX = b.vpX;
+            p.vpY = b.vpY;
+            p.vpW = b.vpW;
+            p.vpH = b.vpH;
+            p.colorPixels = b.colorPixels;
+            p.colorW = b.colorW;
+            p.colorH = b.colorH;
             p.depth = b.depth;
-            p.scrPos = dScrPos.data(); p.viewPos = dViewPos.data(); p.invW = dInvW.data();
-            p.clipPos = dClipPos.data(); p.outcode = dOutcode.data();
+            p.scrPos = dScrPos.data();
+            p.viewPos = dViewPos.data();
+            p.invW = dInvW.data();
+            p.clipPos = dClipPos.data();
+            p.outcode = dOutcode.data();
             p.largeCount = dLargeCount;
             p.largeItems = dLargeItems.data();
             p.viewNormal = b.normals ? dViewNormal.data() : nullptr;
             p.shaderId = b.shaderId;
             p.vertexKernel = cudaVertexKernel(*b.vertexShader);
-            if (!p.vertexKernel && !missingKernelReported) {   // start to hlida (vertexShaderRegister)
+            if (!p.vertexKernel && !missingKernelReported)   // start to hlida (vertexShaderRegister)
+            {
                 Core::Log::error("CUDA: vertex shader '%s' nema kernel - nekresli se", b.vertexShader->name);
                 missingKernelReported = true;
             }
@@ -302,7 +341,10 @@ namespace GLibpp::Render {
             p.alphaTest = b.alphaTest;
             p.blend = b.blend;
             p.fog = b.fog;
-            if (frameStatsOn) p.triDrawn = dTriDrawn;
+            if (frameStatsOn)
+            {
+                p.triDrawn = dTriDrawn;
+            }
 
             cudaLaunchDrawBatch(stream, p);
             return true;
@@ -314,12 +356,18 @@ namespace GLibpp::Render {
         {
             // fail fast pri startu: bez zarizeni/driveru nema CUDA backend smysl
             if (cudaSetDevice(0) != cudaSuccess)
+            {
                 throw std::runtime_error("BackendCUDA: cudaSetDevice(0) selhalo - chybi CUDA zarizeni nebo driver");
+            }
             // vynuti inicializaci primary contextu hned pri vzniku backendu
             if (cudaFree(nullptr) != cudaSuccess)
+            {
                 throw std::runtime_error("BackendCUDA: inicializace CUDA runtime selhala");
+            }
             if (cudaStreamCreateWithFlags(&stream, cudaStreamNonBlocking) != cudaSuccess)
+            {
                 throw std::runtime_error("BackendCUDA: cudaStreamCreateWithFlags selhalo");
+            }
 
             // Pamet uvolnena do poolu (cudaFreeAsync: pracovni buffery, streamovane
             // textury) v nem zustane az do poloviny pameti GPU. Vychozi pool ji vraci
@@ -330,14 +378,16 @@ namespace GLibpp::Render {
             cudaMemPool_t pool = nullptr;
             size_t freeBytes = 0, totalBytes = 0;
             if (cudaMemGetInfo(&freeBytes, &totalBytes) == cudaSuccess
-                && cudaDeviceGetDefaultMemPool(&pool, 0) == cudaSuccess) {
+                && cudaDeviceGetDefaultMemPool(&pool, 0) == cudaSuccess)
+            {
                 uint64_t threshold = uint64_t(totalBytes) / 2;
                 (void)cudaMemPoolSetAttribute(pool, cudaMemPoolAttrReleaseThreshold, &threshold);
             }
 
             // jediny nulovy offset pro dynamicke textury (viz dSingleLevelOffset)
             void* p = nullptr;
-            if (cudaMalloc(&p, sizeof(uint32_t)) == cudaSuccess) {
+            if (cudaMalloc(&p, sizeof(uint32_t)) == cudaSuccess)
+            {
                 dSingleLevelOffset = static_cast<uint32_t*>(p);
                 const uint32_t zero = 0;
                 cudaMemcpy(dSingleLevelOffset, &zero, sizeof(uint32_t), cudaMemcpyHostToDevice);
@@ -345,7 +395,9 @@ namespace GLibpp::Render {
 
             void* lc = nullptr;
             if (cudaMalloc(&lc, 2 * sizeof(uint32_t)) != cudaSuccess)   // hlavni + zalozni seznam
+            {
                 throw std::runtime_error("BackendCUDA: alokace pocitadla velkych trojuhelniku selhala");
+            }
             dLargeCount = static_cast<uint32_t*>(lc);
 
             void* td = nullptr;
@@ -354,27 +406,39 @@ namespace GLibpp::Render {
             if (cudaMalloc(&td, sizeof(unsigned long long)) != cudaSuccess
                 || cudaMemsetAsync(td, 0, sizeof(unsigned long long), stream) != cudaSuccess
                 || cudaStreamSynchronize(stream) != cudaSuccess)
+            {
                 throw std::runtime_error("BackendCUDA: alokace pocitadla statistiky trojuhelniku selhala");
+            }
             dTriDrawn = static_cast<unsigned long long*>(td);
             void* th = nullptr;
             if (cudaMallocHost(&th, 2 * sizeof(unsigned long long)) != cudaSuccess)
+            {
                 throw std::runtime_error("BackendCUDA: alokace pinned pocitadla statistiky selhala");
+            }
             hTriDrawn = static_cast<unsigned long long*>(th);   // [2]: po snimcich jako h_present
             hTriDrawn[0] = hTriDrawn[1] = 0;
 
             for (cudaEvent_t& e : frameDone)
+            {
                 if (cudaEventCreateWithFlags(&e, cudaEventDisableTiming) != cudaSuccess)
+                {
                     throw std::runtime_error("BackendCUDA: vytvoreni udalosti konce snimku selhalo");
+                }
+            }
 
             // arena tabulky vykresleni - pevna velikost, alokace jen tady
             void* de = nullptr;
             if (cudaMalloc(&de, size_t(kEntryArenaSlots) * sizeof(DrawEntryCUDA)) != cudaSuccess)
+            {
                 throw std::runtime_error("BackendCUDA: alokace device tabulky vykresleni selhala");
+            }
             dEntries = static_cast<DrawEntryCUDA*>(de);
 
             void* he = nullptr;
             if (cudaMallocHost(&he, size_t(kEntryArenaSlots) * sizeof(DrawEntryCUDA)) != cudaSuccess)
+            {
                 throw std::runtime_error("BackendCUDA: alokace pinned tabulky vykresleni selhala");
+            }
             hEntries = static_cast<DrawEntryCUDA*>(he);
         }
 
@@ -382,21 +446,53 @@ namespace GLibpp::Render {
         {
             // bezi na render vlakne po skonceni vykreslovaci smycky; pred uvolnenim
             // bufferu (dtory targetu v residency) musi byt stream idle
-            if (stream) {
+            if (stream)
+            {
                 cudaStreamSynchronize(stream);
                 cudaStreamDestroy(stream);
             }
-            residency.textureRefs.forEach([](auto& ref) {
-                if (ref.dRipTexels) cudaFree(ref.dRipTexels);
-                if (ref.dRipOffsets) cudaFree(ref.dRipOffsets);
+            residency.textureRefs.forEach([](auto& ref)
+            {
+                if (ref.dRipTexels)
+                {
+                    cudaFree(ref.dRipTexels);
+                }
+                if (ref.dRipOffsets)
+                {
+                    cudaFree(ref.dRipOffsets);
+                }
             });
-            if (dSingleLevelOffset) cudaFree(dSingleLevelOffset);
-            if (dLargeCount) cudaFree(dLargeCount);
-            if (dTriDrawn) cudaFree(dTriDrawn);
-            if (hTriDrawn) cudaFreeHost(hTriDrawn);
-            for (cudaEvent_t e : frameDone) if (e) cudaEventDestroy(e);
-            if (dEntries) cudaFree(dEntries);
-            if (hEntries) cudaFreeHost(hEntries);
+            if (dSingleLevelOffset)
+            {
+                cudaFree(dSingleLevelOffset);
+            }
+            if (dLargeCount)
+            {
+                cudaFree(dLargeCount);
+            }
+            if (dTriDrawn)
+            {
+                cudaFree(dTriDrawn);
+            }
+            if (hTriDrawn)
+            {
+                cudaFreeHost(hTriDrawn);
+            }
+            for (cudaEvent_t e : frameDone)
+            {
+                if (e)
+                {
+                    cudaEventDestroy(e);
+                }
+            }
+            if (dEntries)
+            {
+                cudaFree(dEntries);
+            }
+            if (hEntries)
+            {
+                cudaFreeHost(hEntries);
+            }
             // zadny cudaDeviceReset - primary context uvolni proces pri exitu
         }
 
@@ -417,15 +513,24 @@ namespace GLibpp::Render {
         TargetHandle targetResize(TargetHandle target_h, uint32_t width, uint32_t height)
         {
             flushDraws();   // radky davky muzou mirit do targetu, ktery se rusi
-            if (!residency.targets.isValid(target_h)) return TARGET_INVALID;
-            if (width == 0 || height == 0) return TARGET_INVALID;
+            if (!residency.targets.isValid(target_h))
+            {
+                return TARGET_INVALID;
+            }
+            if (width == 0 || height == 0)
+            {
+                return TARGET_INVALID;
+            }
 
             // stary buffer muze byt jeste v letu (in-flight kernely/kopie) -
             // pred destrukci targetu (reset) musi byt stream idle
             cudaStreamSynchronize(stream);
             // Zrcadlo s obrazem predchoziho snimku zanikne; kdo ho chce jeste
             // ukazat, vyzvedne si ho predem (pendingFrame).
-            if (pendingPresent.target == target_h) pendingPresent.valid = false;
+            if (pendingPresent.target == target_h)
+            {
+                pendingPresent.valid = false;
+            }
 
             auto descriptor = residency.targets.get(target_h).descriptor;
             descriptor.width = width;
@@ -436,7 +541,10 @@ namespace GLibpp::Render {
 
         Target& targetGet(TargetHandle targetHandle)
         {
-            if (!residency.targets.isValid(targetHandle)) throw std::runtime_error("Invalid TargetHandle: " + std::to_string(targetHandle.index) + ", " + std::to_string(targetHandle.generation));
+            if (!residency.targets.isValid(targetHandle))
+            {
+                throw std::runtime_error("Invalid TargetHandle: " + std::to_string(targetHandle.index) + ", " + std::to_string(targetHandle.generation));
+            }
             return residency.targets.get(targetHandle);
         }
 
@@ -460,18 +568,36 @@ namespace GLibpp::Render {
         void drawMeshBatch(const DrawingState& drawingState, Assets::MeshHandle h,
                                const MeshDrawItem* items, uint32_t count, bool wiredFlag) noexcept
         {
-            if (deviceBroken || !items || count == 0) return;
+            if (deviceBroken || !items || count == 0)
+            {
+                return;
+            }
 
             const MeshRange* found = residency.meshes.find(h);
-            if (!found) return;
+            if (!found)
+            {
+                return;
+            }
             const MeshRange& range = *found;
-            if (range.vertexCount == 0 || range.indexCount < 3) return;
+            if (range.vertexCount == 0 || range.indexCount < 3)
+            {
+                return;
+            }
 
-            if (!residency.targets.isValid(drawingState.framebufferHandle)) return;
+            if (!residency.targets.isValid(drawingState.framebufferHandle))
+            {
+                return;
+            }
             Target& target = residency.targets.get(drawingState.framebufferHandle);
-            if (target.broken || !target.d_pixels) return;
+            if (target.broken || !target.d_pixels)
+            {
+                return;
+            }
 
-            if (!meshesFlush()) return;
+            if (!meshesFlush())
+            {
+                return;
+            }
 
             // depth target je volitelny - stejna kompatibilita jako DIB
             // (bez nej painter's order v poradi commandu)
@@ -491,9 +617,13 @@ namespace GLibpp::Render {
             tmpl.positions = residency.dPositions.data() + size_t(range.vertexOffset) * 4;
             tmpl.uvs = residency.dUVs.data() + size_t(range.vertexOffset) * 2;
             if (range.normalOffset != MeshRange::kNoNormals && Assets::usesVertexNormals(drawingState.fragmentShader))
+            {
                 tmpl.normals = residency.dNormals.data() + size_t(range.normalOffset) * 3;
+            }
             if (range.colorOffset != MeshRange::kNoColors && Assets::usesVertexColors(drawingState.fragmentShader))
+            {
                 tmpl.colors = residency.dColors.data() + range.colorOffset;
+            }
             tmpl.indices = residency.dIndices.data() + range.indexOffset;
             tmpl.vertexCount = range.vertexCount;
             tmpl.triCount = range.indexCount / 3;
@@ -558,7 +688,10 @@ namespace GLibpp::Render {
 
             // statistika: odeslane trojuhelniky zna hostitel, vykreslene
             // spocita GPU (kCountVisible) a present je precte
-            if (frameStatsOn) statsSubmittedAccum += uint64_t(range.indexCount / 3) * count;
+            if (frameStatsOn)
+            {
+                statsSubmittedAccum += uint64_t(range.indexCount / 3) * count;
+            }
 
             // klic davky; do davky s jinymi smi jen vypln s hloubkou
             const Viewport vp = drawingState.getViewport();
@@ -577,26 +710,37 @@ namespace GLibpp::Render {
                 && batch.shaderId == shaderId && batch.vertexShader == drawingState.vertexShader && batch.wireframe == wiredFlag
                 && batch.alphaTest == drawingState.alphaTest && batch.blend == drawingState.blend
                 && (!drawingState.blend || (tmpl.texture != nullptr && batch.blendTexture == tmpl.texture)) && batch.fog == fog;
-            if (batch.count != 0 && (!sameKey || !mergeable)) flushDraws();
+            if (batch.count != 0 && (!sameKey || !mergeable))
+            {
+                flushDraws();
+            }
 
             for (uint32_t i = 0; i < count; ++i)
             {
                 if (batch.count != 0 && (batch.vertices + range.vertexCount > kBatchVertexBudget
                                          || batch.tris + range.indexCount / 3 > kBatchTriBudget))
+                {
                     flushDraws();
+                }
 
                 // arena muze pri preteceni davku odeslat (a vynulovat) - davka
                 // musi zustat souvisla, proto se otevira az po rezervaci
                 const uint32_t slot = entryArenaTake();
-                if (slot == kInvalidSlot) return;
-                if (batch.count == 0) {
+                if (slot == kInvalidSlot)
+                {
+                    return;
+                }
+                if (batch.count == 0)
+                {
                     batch.first = slot;
                     batch.colorPixels = target.d_pixels;
                     batch.colorW = target.descriptor.width;
                     batch.colorH = target.descriptor.height;
                     batch.depth = depthPtr;
-                    batch.vpX = int32_t(vp.x); batch.vpY = int32_t(vp.y);
-                    batch.vpW = vp.width; batch.vpH = vp.height;
+                    batch.vpX = int32_t(vp.x);
+                    batch.vpY = int32_t(vp.y);
+                    batch.vpW = vp.width;
+                    batch.vpH = vp.height;
                     batch.shaderId = shaderId;
                     batch.vertexShader = drawingState.vertexShader;
                     batch.wireframe = wiredFlag;
@@ -623,17 +767,29 @@ namespace GLibpp::Render {
             }
 
             // vykresleni zavisle na poradi tvori davku samo
-            if (!mergeable) flushDraws();
+            if (!mergeable)
+            {
+                flushDraws();
+            }
         }
 
         // osy: host dela MVP + clip v clip space + viewport (stejne jako DIB),
         // kernel jen Bresenham; cary hloubku ignoruji (debug overlay)
         void drawAxis(const DrawingState& drawingState, const Mtx4& transform)
         {
-            if (!flushDraws()) return;   // osy se kresli az po tom, co bylo pred nimi
-            if (!residency.targets.isValid(drawingState.framebufferHandle)) return;
+            if (!flushDraws())
+            {
+                return;   // osy se kresli az po tom, co bylo pred nimi
+            }
+            if (!residency.targets.isValid(drawingState.framebufferHandle))
+            {
+                return;
+            }
             Target& target = residency.targets.get(drawingState.framebufferHandle);
-            if (target.broken || !target.d_pixels) return;
+            if (target.broken || !target.d_pixels)
+            {
+                return;
+            }
 
             LinesParamsCUDA lines{};
             lines.colorPixels = target.d_pixels;
@@ -645,7 +801,10 @@ namespace GLibpp::Render {
 
         void clear(const DrawingState& drawingState) noexcept
         {
-            if (!flushDraws()) return;
+            if (!flushDraws())
+            {
+                return;
+            }
 
             // hloubka (kdyz je bindnuta) - vsechny pixely na far (bitovy vzor floatu)
             if (residency.targets.isValid(drawingState.depthbufferHandle))
@@ -658,10 +817,16 @@ namespace GLibpp::Render {
                 }
             }
 
-            if (!residency.targets.isValid(drawingState.framebufferHandle)) return;
+            if (!residency.targets.isValid(drawingState.framebufferHandle))
+            {
+                return;
+            }
 
             Target& target = residency.targets.get(drawingState.framebufferHandle);
-            if (target.broken || !target.d_pixels) return;
+            if (target.broken || !target.d_pixels)
+            {
+                return;
+            }
             cudaLaunchFill32(stream, target.d_pixels, target.pixelCount(), drawingState.clearColor.toRGBA());
         }
 
@@ -673,13 +838,25 @@ namespace GLibpp::Render {
         // chyby asynchronnich launchu.
         PresentImage finishFrame(TargetHandle targetHandle) noexcept
         {
-            if (!flushDraws()) return {};
-            if (!residency.targets.isValid(targetHandle)) return {};
+            if (!flushDraws())
+            {
+                return {};
+            }
+            if (!residency.targets.isValid(targetHandle))
+            {
+                return {};
+            }
 
             Target& target = residency.targets.get(targetHandle);
             // depth target ani textura nemaji present cestu
-            if (target.isDepth() || target.isShaderResource()) return {};
-            if (target.broken || !target.d_pixels || !target.h_present[0] || !target.h_present[1]) return {};
+            if (target.isDepth() || target.isShaderResource())
+            {
+                return {};
+            }
+            if (target.broken || !target.d_pixels || !target.h_present[0] || !target.h_present[1])
+            {
+                return {};
+            }
 
             const uint32_t width = target.descriptor.width;
             const uint32_t height = target.descriptor.height;
@@ -689,23 +866,39 @@ namespace GLibpp::Render {
 
             // snimek N: kopie do zrcadla a pocitadla, udalost konce snimku
             if (!cudaCheck(cudaMemcpyAsync(target.h_present[cur], target.d_pixels, bytes,
-                cudaMemcpyDeviceToHost, stream), "present memcpy D2H")) { deviceBroken = true; return {}; }
+                cudaMemcpyDeviceToHost, stream), "present memcpy D2H"))
+            {
+                deviceBroken = true;
+                return {};
+            }
             if (frameStatsOn)
             {
                 if (!cudaCheck(cudaMemcpyAsync(hTriDrawn + cur, dTriDrawn, sizeof(unsigned long long),
                         cudaMemcpyDeviceToHost, stream), "statistika: cteni pocitadla")
                     || !cudaCheck(cudaMemsetAsync(dTriDrawn, 0, sizeof(unsigned long long), stream),
                         "statistika: nulovani pocitadla"))
-                { deviceBroken = true; return {}; }
+                {
+                    deviceBroken = true;
+                    return {};
+                }
             }
-            if (!cudaCheck(cudaEventRecord(frameDone[cur], stream), "present: udalost snimku")) { deviceBroken = true; return {}; }
+            if (!cudaCheck(cudaEventRecord(frameDone[cur], stream), "present: udalost snimku"))
+            {
+                deviceBroken = true;
+                return {};
+            }
 
             // snimek N-1: jeho konec (a s nim polovina areny, kterou ted dostane
             // snimek N+1) - typicky uz hotovy, ceka se jen kdyz GPU nestiha
-            if (!cudaCheck(cudaEventSynchronize(frameDone[prev]), "present: konec predchoziho snimku")) { deviceBroken = true; return {}; }
+            if (!cudaCheck(cudaEventSynchronize(frameDone[prev]), "present: konec predchoziho snimku"))
+            {
+                deviceBroken = true;
+                return {};
+            }
 
             // statistika snimku N-1 (obe cisla tehoz snimku), snimek N se odlozi
-            if (statsRecorded[prev]) {
+            if (statsRecorded[prev])
+            {
                 frameStats.trianglesSubmitted += statsPending[prev];
                 frameStats.trianglesDrawn += hTriDrawn[prev];
             }
@@ -726,8 +919,15 @@ namespace GLibpp::Render {
         // uzavreny a jeste nevydany snimek; pocka na jeho dokresleni
         PresentImage pendingFrame() noexcept
         {
-            if (deviceBroken || !pendingPresent.valid) return {};
-            if (!cudaCheck(cudaEventSynchronize(frameDone[presentParity ^ 1u]), "present: konec rozpracovaneho snimku")) { deviceBroken = true; return {}; }
+            if (deviceBroken || !pendingPresent.valid)
+            {
+                return {};
+            }
+            if (!cudaCheck(cudaEventSynchronize(frameDone[presentParity ^ 1u]), "present: konec rozpracovaneho snimku"))
+            {
+                deviceBroken = true;
+                return {};
+            }
             const PresentImage image = pendingPresentImage();
             pendingPresent.valid = false;
             return image;
@@ -749,13 +949,19 @@ namespace GLibpp::Render {
             frameStats = FrameStats{};
             statsSubmittedAccum = 0;
             statsRecorded[0] = statsRecorded[1] = false;
-            if (deviceBroken || !dTriDrawn) return;
+            if (deviceBroken || !dTriDrawn)
+            {
+                return;
+            }
             if (!cudaCheck(cudaMemsetAsync(dTriDrawn, 0, sizeof(unsigned long long), stream),
                     "statistika: nulovani pocitadla pri prepnuti"))
+            {
                 deviceBroken = true;
+            }
         }
 
-        DrawingState createDrawingState() noexcept {
+        DrawingState createDrawingState() noexcept
+        {
             return DrawingState{};
         }
 
@@ -772,7 +978,9 @@ namespace GLibpp::Render {
         void vertexShaderRegister(const Assets::VertexProgram& shader)
         {
             if (!cudaVertexKernel(shader))
+            {
                 throw std::runtime_error(std::string("CUDA: vertex shader '") + shader.name + "' nema kernel (VertexKernelCUDA.h)");
+            }
         }
 
         // re-upload dat po mutaci kanonickeho meshe (dynamicke meshe);
@@ -782,13 +990,20 @@ namespace GLibpp::Render {
         // vuci hostu synchronni, staging lze hned dal mutovat)
         void meshUpdate(Assets::MeshHandle h, const Geometry::MeshData& mesh) noexcept
         {
-            if (!flushDraws()) return;   // radky davky ctou dnesni data meshe
+            if (!flushDraws())
+            {
+                return;   // radky davky ctou dnesni data meshe
+            }
             const MeshRange* updated = residency.meshes.update(h, mesh);
-            if (!updated) return;
+            if (!updated)
+            {
+                return;
+            }
             const MeshRange& range = *updated;
 
             // pred prvnim flushem staci dirty staging; po nem per-range kopie
-            if (residency.meshesDirty || !residency.dPositions.data()) {
+            if (residency.meshesDirty || !residency.dPositions.data())
+            {
                 residency.meshesDirty = true;
                 return;
             }
@@ -811,7 +1026,10 @@ namespace GLibpp::Render {
                     residency.meshes.colors().data() + range.colorOffset,
                     size_t(range.vertexCount) * sizeof(uint32_t), cudaMemcpyHostToDevice, stream), "meshUpdate barvy"));
 
-            if (!ok) deviceBroken = true;
+            if (!ok)
+            {
+                deviceBroken = true;
+            }
         }
 
         // vytvori ShaderResource target a nahraje kanonicke texely na GPU;
@@ -820,18 +1038,31 @@ namespace GLibpp::Render {
         // Pri startu - kdyz dojde pamet, vyjimka projde ven.
         void textureRegister(Assets::TextureHandle h, const Assets::TextureData& texture)
         {
-            if (deviceBroken) return;
-            if (!texture.isValid()) return;
+            if (deviceBroken)
+            {
+                return;
+            }
+            if (!texture.isValid())
+            {
+                return;
+            }
 
             residency.textureRefs.reserve(h);
 
             TargetHandle t = targetCreate(RenderTargetDescriptor::Texture(texture.width, texture.height));
             Target& target = residency.targets.get(t);
-            if (target.broken || !target.d_pixels) return;
+            if (target.broken || !target.d_pixels)
+            {
+                return;
+            }
 
             if (!cudaCheck(cudaMemcpyAsync(target.d_pixels, texture.pixels.data(),
                 texture.pixels.size() * sizeof(uint32_t), cudaMemcpyHostToDevice, stream),
-                "textura upload")) { deviceBroken = true; return; }
+                "textura upload"))
+            {
+                deviceBroken = true;
+                return;
+            }
 
             auto& ref = residency.textureRefs.put(h);
             ref = {};   // put() hodnotu nenuluje (HandleMap)
@@ -842,14 +1073,20 @@ namespace GLibpp::Render {
                 // urovne se stavi stavajicim host buildRipMap a nahravaji
                 // jako jedno souvisle pole + tabulka offsetu (pamet ~4x zdroj)
                 const RipLevels rip = buildRipMap(texture.pixels.data(), texture.width, texture.height);
-                if (rip.empty()) return;
+                if (rip.empty())
+                {
+                    return;
+                }
 
                 void* pt = nullptr;
                 void* po = nullptr;
                 if (!cudaCheck(cudaMalloc(&pt, rip.texels.size() * sizeof(uint32_t)), "RIP texely cudaMalloc")
                     || !cudaCheck(cudaMalloc(&po, rip.offsets.size() * sizeof(uint32_t)), "RIP offsety cudaMalloc"))
                 {
-                    if (pt) cudaFree(pt);
+                    if (pt)
+                    {
+                        cudaFree(pt);
+                    }
                     return; // bez urovni - sampler pojede na urovni 0 targetu
                 }
 
@@ -860,7 +1097,12 @@ namespace GLibpp::Render {
                         rip.texels.size() * sizeof(uint32_t), cudaMemcpyHostToDevice), "RIP texely upload")
                     && cudaCheck(cudaMemcpy(po, rip.offsets.data(),
                         rip.offsets.size() * sizeof(uint32_t), cudaMemcpyHostToDevice), "RIP offsety upload");
-                if (!ok) { cudaFree(pt); cudaFree(po); return; }
+                if (!ok)
+                {
+                    cudaFree(pt);
+                    cudaFree(po);
+                    return;
+                }
 
                 ref.dRipTexels = static_cast<uint32_t*>(pt);
                 ref.dRipOffsets = static_cast<uint32_t*>(po);
@@ -876,8 +1118,14 @@ namespace GLibpp::Render {
         // (kopie dobehla). Stary obsah se uvolni razene streamem.
         bool textureAttach(Assets::TextureHandle h, StagedTextureCUDA&& staged)
         {
-            if (deviceBroken) return false;
-            if (!flushDraws()) return false;   // kontrakt odlozeni: pred zmenou residency
+            if (deviceBroken)
+            {
+                return false;
+            }
+            if (!flushDraws())
+            {
+                return false;   // kontrakt odlozeni: pred zmenou residency
+            }
             textureEvict(h);
 
             auto& ref = residency.textureRefs.put(h);
@@ -905,16 +1153,33 @@ namespace GLibpp::Render {
         // posle), a bez zastaveni karty. retired nepouziva (obsah je na GPU).
         void textureEvict(Assets::TextureHandle h, PreparedTexture* /*retired*/ = nullptr) noexcept
         {
-            if (!textureResident(h)) return;
+            if (!textureResident(h))
+            {
+                return;
+            }
             flushDraws();   // kontrakt odlozeni: zadna davka nesmi mirit do uvolnene pameti
             auto& ref = *residency.textureRefs.find(h);
-            if (ref.streamed) {
-                if (ref.dRipTexels) cudaFreeAsync(ref.dRipTexels, stream);
-                if (ref.dRipOffsets) cudaFreeAsync(ref.dRipOffsets, stream);
+            if (ref.streamed)
+            {
+                if (ref.dRipTexels)
+                {
+                    cudaFreeAsync(ref.dRipTexels, stream);
+                }
+                if (ref.dRipOffsets)
+                {
+                    cudaFreeAsync(ref.dRipOffsets, stream);
+                }
             }
-            else {
-                if (ref.dRipTexels) cudaFree(ref.dRipTexels);
-                if (ref.dRipOffsets) cudaFree(ref.dRipOffsets);
+            else
+            {
+                if (ref.dRipTexels)
+                {
+                    cudaFree(ref.dRipTexels);
+                }
+                if (ref.dRipOffsets)
+                {
+                    cudaFree(ref.dRipOffsets);
+                }
                 residency.targets.remove(ref.target);
             }
             ref = {};
@@ -940,32 +1205,65 @@ namespace GLibpp::Render {
         // sampling pristiho framu je stream-ordered, zadny sync neni potreba
         void targetCopyColor(TargetHandle src_h, TargetHandle dst_h) noexcept
         {
-            if (!flushDraws()) return;   // zachyti se vse nakreslene pred prikazem
-            if (!residency.targets.isValid(src_h) || !residency.targets.isValid(dst_h)) return;
+            if (!flushDraws())
+            {
+                return;   // zachyti se vse nakreslene pred prikazem
+            }
+            if (!residency.targets.isValid(src_h) || !residency.targets.isValid(dst_h))
+            {
+                return;
+            }
             Target& src = residency.targets.get(src_h);
             Target& dst = residency.targets.get(dst_h);
-            if (src.isDepth() || dst.isDepth()) return;
-            if (src.broken || dst.broken || !src.d_pixels || !dst.d_pixels) return;
+            if (src.isDepth() || dst.isDepth())
+            {
+                return;
+            }
+            if (src.broken || dst.broken || !src.d_pixels || !dst.d_pixels)
+            {
+                return;
+            }
             if (src.descriptor.width != dst.descriptor.width
-                || src.descriptor.height != dst.descriptor.height) return;
+                || src.descriptor.height != dst.descriptor.height)
+            {
+                return;
+            }
 
             if (!cudaCheck(cudaMemcpyAsync(dst.d_pixels, src.d_pixels,
                 src.pixelCount() * sizeof(uint32_t), cudaMemcpyDeviceToDevice, stream),
-                "targetCopyColor D2D")) deviceBroken = true;
+                "targetCopyColor D2D"))
+            {
+                deviceBroken = true;
+            }
         }
 
         // vizualizace hloubky: float NDC z -> grayscale ARGB kernelem
         // kDepthToGray (stejny vzorec jako convertDepthToGray* v DIB)
         void targetCopyDepthGray(TargetHandle src_h, TargetHandle dst_h) noexcept
         {
-            if (!flushDraws()) return;   // zachyti se vse nakreslene pred prikazem
-            if (!residency.targets.isValid(src_h) || !residency.targets.isValid(dst_h)) return;
+            if (!flushDraws())
+            {
+                return;   // zachyti se vse nakreslene pred prikazem
+            }
+            if (!residency.targets.isValid(src_h) || !residency.targets.isValid(dst_h))
+            {
+                return;
+            }
             Target& src = residency.targets.get(src_h);
             Target& dst = residency.targets.get(dst_h);
-            if (!src.isDepthUsable() || dst.isDepth()) return;
-            if (dst.broken || !dst.d_pixels) return;
+            if (!src.isDepthUsable() || dst.isDepth())
+            {
+                return;
+            }
+            if (dst.broken || !dst.d_pixels)
+            {
+                return;
+            }
             if (src.pixelCount() != dst.pixelCount()
-                || src.descriptor.width != dst.descriptor.width) return;
+                || src.descriptor.width != dst.descriptor.width)
+            {
+                return;
+            }
 
             cudaLaunchDepthToGray(stream, src.d_depth, dst.d_pixels, src.pixelCount());
         }

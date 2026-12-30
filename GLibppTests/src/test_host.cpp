@@ -56,7 +56,8 @@ using GLibppTests::check;
 using Host::LogicStep;
 using Host::SetupContext;
 
-namespace {
+namespace
+{
 
     constexpr Input::KeyMap kKeyA = Input::KEY_LEFT;
     constexpr Input::KeyMap kKeyB = Input::KEY_RIGHT;
@@ -125,11 +126,17 @@ namespace {
         using Platform::KEYMAP;
 
         bool digits = true;
-        for (int i = 0; i < 10; ++i) digits = KEYMAP['0' + i] == Input::KeyMap(Input::KEY_0 + i) && digits;
+        for (int i = 0; i < 10; ++i)
+        {
+            digits = KEYMAP['0' + i] == Input::KeyMap(Input::KEY_0 + i) && digits;
+        }
         check(digits, "klavesy: kody '0'..'9' jsou KEY_0..KEY_9");
 
         bool letters = true;
-        for (int i = 0; i < 26; ++i) letters = KEYMAP['A' + i] == Input::KeyMap(Input::KEY_A + i) && letters;
+        for (int i = 0; i < 26; ++i)
+        {
+            letters = KEYMAP['A' + i] == Input::KeyMap(Input::KEY_A + i) && letters;
+        }
         check(letters, "klavesy: kody 'A'..'Z' jsou KEY_A..KEY_Z");
 
         check(KEYMAP[VK_ESCAPE] == Input::KEY_ESC && KEYMAP[VK_RETURN] == Input::KEY_ENTER &&
@@ -141,7 +148,10 @@ namespace {
               KEYMAP[VK_SUBTRACT] == Input::KEY_MINUS && KEYMAP[VK_OEM_MINUS] == Input::KEY_MINUS,
               "klavesy: plus a minus z numerickeho bloku i hlavni casti");
         bool numpad = true;
-        for (int i = 0; i < 10; ++i) numpad = KEYMAP[VK_NUMPAD0 + i] == Input::KeyMap(Input::KEY_NUM0 + i) && numpad;
+        for (int i = 0; i < 10; ++i)
+        {
+            numpad = KEYMAP[VK_NUMPAD0 + i] == Input::KeyMap(Input::KEY_NUM0 + i) && numpad;
+        }
         check(numpad, "klavesy: numericky blok VK_NUMPAD0..9 je KEY_NUM0..KEY_NUM9");
         check(KEYMAP[VK_MULTIPLY] == Input::KEY_UNKNOWN && KEYMAP[VK_OEM_COMMA] == Input::KEY_UNKNOWN &&
               KEYMAP[VK_DECIMAL] == Input::KEY_UNKNOWN,
@@ -151,12 +161,20 @@ namespace {
         // (vic kodu na jednu klavesu je dovolene, napr. numericky blok)
         int seen[Input::KEY_COUNT] = {};
         bool inRange = true;
-        for (int vk = 0; vk < 256; ++vk) {
-            if (KEYMAP[vk] >= Input::KEY_COUNT) { inRange = false; continue; }
+        for (int vk = 0; vk < 256; ++vk)
+        {
+            if (KEYMAP[vk] >= Input::KEY_COUNT)
+            {
+                inRange = false;
+                continue;
+            }
             ++seen[KEYMAP[vk]];
         }
         bool reachable = true;
-        for (size_t k = 1; k < Input::KEY_COUNT; ++k) reachable = seen[k] >= 1 && reachable;
+        for (size_t k = 1; k < Input::KEY_COUNT; ++k)
+        {
+            reachable = seen[k] >= 1 && reachable;
+        }
         check(inRange, "klavesy: zadny kod Windows nevede mimo vycet klaves");
         check(reachable, "klavesy: kazda klavesa enginu ma aspon jeden kod Windows");
 
@@ -164,7 +182,10 @@ namespace {
         // (raw input nese USHORT) KEY_UNKNOWN - i pro kody, jejichz dolni bajt
         // je znama klavesa (0x141 neni 'A')
         bool same = true;
-        for (unsigned vk = 0; vk < 256; ++vk) same = Platform::keyFromVirtualKey(vk) == KEYMAP[vk] && same;
+        for (unsigned vk = 0; vk < 256; ++vk)
+        {
+            same = Platform::keyFromVirtualKey(vk) == KEYMAP[vk] && same;
+        }
         check(same, "klavesy: kod v tabulce se preklada stejne jako KEYMAP");
         check(Platform::keyFromVirtualKey(256) == Input::KEY_UNKNOWN &&
               Platform::keyFromVirtualKey(0x141) == Input::KEY_UNKNOWN &&
@@ -192,10 +213,15 @@ namespace {
         int pressesSeen = 0;
         bool downAtEnd = true;
 
-        std::thread reader([&]() {
-            while (!stop.load()) {
+        std::thread reader([&]()
+        {
+            while (!stop.load())
+            {
                 k.update();
-                if (k.wasPressed(kKeyA)) ++pressesSeen;
+                if (k.wasPressed(kKeyA))
+                {
+                    ++pressesSeen;
+                }
                 ++updates;
             }
             // dva kroky po poslednim zapisu uz klavesa nesmi byt drzena
@@ -206,12 +232,18 @@ namespace {
 
         const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(20);
         bool timedOut = false;
-        for (int i = 0; i < kTaps && !timedOut; ++i) {
+        for (int i = 0; i < kTaps && !timedOut; ++i)
+        {
             k.setKeyState(kKeyA, true);
             k.setKeyState(kKeyA, false);
             const long long seen = updates.load();
-            while (updates.load() < seen + 3) {
-                if (std::chrono::steady_clock::now() > deadline) { timedOut = true; break; }
+            while (updates.load() < seen + 3)
+            {
+                if (std::chrono::steady_clock::now() > deadline)
+                {
+                    timedOut = true;
+                    break;
+                }
                 std::this_thread::yield();
             }
         }
@@ -355,57 +387,75 @@ namespace {
 
     // ---- 2) typy pro koncept ----
 
-    struct PlainState { int value = 0; };
+    struct PlainState
+    {
+        int value = 0;
+    };
 
-    struct GoodGame {
+    struct GoodGame
+    {
         using State = PlainState;
         void setup(SetupContext&, PlainState&) {}
         void update(PlainState&, LogicStep&) const {}
     };
-    struct NoSetup {
+    struct NoSetup
+    {
         using State = PlainState;
         void update(PlainState&, LogicStep&) const {}
     };
-    struct NoUpdate {
+    struct NoUpdate
+    {
         using State = PlainState;
         void setup(SetupContext&, PlainState&) {}
     };
-    struct UpdateNotConst {         // krok by smel menit cleny hry, ktere soubezne cte vykreslovani
+    struct UpdateNotConst   // krok by smel menit cleny hry, ktere soubezne cte vykreslovani
+    {
         using State = PlainState;
         void setup(SetupContext&, PlainState&) {}
         void update(PlainState&, LogicStep&) {}
     };
-    struct UpdateByValue {          // menil by kopii stavu
+    struct UpdateByValue   // menil by kopii stavu
+    {
         using State = PlainState;
         void setup(SetupContext&, PlainState&) {}
         void update(PlainState, LogicStep&) const {}
     };
-    struct UpdateConstState {       // stav by nemohl zmenit
+    struct UpdateConstState   // stav by nemohl zmenit
+    {
         using State = PlainState;
         void setup(SetupContext&, PlainState&) {}
         void update(const PlainState&, LogicStep&) const {}
     };
-    struct SetupByValue {           // pocatecni stav by se ztratil
+    struct SetupByValue   // pocatecni stav by se ztratil
+    {
         using State = PlainState;
         void setup(SetupContext&, PlainState) {}
         void update(PlainState&, LogicStep&) const {}
     };
-    struct SetupConstState {        // pocatecni stav by nemohl nastavit
+    struct SetupConstState   // pocatecni stav by nemohl nastavit
+    {
         using State = PlainState;
         void setup(SetupContext&, const PlainState&) {}
         void update(PlainState&, LogicStep&) const {}
     };
-    struct StepByValue {            // zadost o ukonceni by se ztratila
+    struct StepByValue   // zadost o ukonceni by se ztratila
+    {
         using State = PlainState;
         void setup(SetupContext&, PlainState&) {}
         void update(PlainState&, LogicStep) const {}
     };
-    struct NoDefaultState {
-        struct State { explicit State(int) {} };
+    struct NoDefaultState
+    {
+        struct State
+        {
+            explicit State(int) {}
+        };
+
         void setup(SetupContext&, State&) {}
         void update(State&, LogicStep&) const {}
     };
-    struct NoState {
+    struct NoState
+    {
         void setup(SetupContext&, PlainState&) {}
         void update(PlainState&, LogicStep&) const {}
     };
@@ -427,7 +477,8 @@ namespace {
 
     // ---- 3) logika jako kroky ----
 
-    struct RecState {
+    struct RecState
+    {
         int marker = 0;          // nastavi setup
         int steps = 0;           // kolik kroku stav zazil
         float travelled = 0.0f;  // soucet dt
@@ -438,7 +489,8 @@ namespace {
         bool mouseDown = false;
     };
 
-    struct RecGame {
+    struct RecGame
+    {
         using State = RecState;
 
         int setupCalls = 0;
@@ -472,8 +524,14 @@ namespace {
             state.mouseX = step.input.mouse.x();
             state.mouseDeltaX = step.input.mouse.deltaX();
             state.mouseDown = step.input.mouse.isDown(Input::MouseButton::Left);
-            if (pressDuringUpdate) pressDuringUpdate->setKeyState(kKeyA, true);
-            if (state.steps == quitAtStep) step.requestQuit();
+            if (pressDuringUpdate)
+            {
+                pressDuringUpdate->setKeyState(kKeyA, true);
+            }
+            if (state.steps == quitAtStep)
+            {
+                step.requestQuit();
+            }
         }
     };
 
@@ -531,7 +589,8 @@ namespace {
         }
     }
 
-    struct LogicRig {
+    struct LogicRig
+    {
         Assets::ResourceManager resources;
         Input::InputState input;
         Render::LogicSnapshotBuffer<RecState> states;
@@ -549,7 +608,10 @@ namespace {
         // co by ted precetlo vykreslovani; false = od minula nic noveho
         bool read(Render::LogicSnapshot<RecState>& out)
         {
-            if (!states.update_reader()) return false;
+            if (!states.update_reader())
+            {
+                return false;
+            }
             out = states.get_read_buffer();
             return true;
         }
@@ -610,12 +672,19 @@ namespace {
         Render::LogicSnapshot<RecState> seen;
         rig.read(seen);
 
-        struct Mark { Core::LogicPhase phase; int updates; bool published; };
+        struct Mark
+        {
+            Core::LogicPhase phase;
+            int updates;
+            bool published;
+        };
         Mark marks[8] = {};
         int count = 0;
         rig.game.quitAtStep = 1;
-        rig.logic.step(0.25, 1.0, [&](Core::LogicPhase p) noexcept {
-            if (count < 8) {
+        rig.logic.step(0.25, 1.0, [&](Core::LogicPhase p) noexcept
+        {
+            if (count < 8)
+            {
                 Render::LogicSnapshot<RecState> s;
                 marks[count++] = Mark{ p, rig.game.updateCalls, rig.read(s) };
             }
@@ -714,8 +783,14 @@ namespace {
     // nevypisuje, zustanou v bufferu
     std::wstring pick(const std::vector<Monitor>& monitors, const std::string& spec)
     {
-        try { return Platform::selectMonitor(monitors, spec); }
-        catch (const std::exception&) { return L"<vyjimka>"; }   // nastaveni nesmi beh shodit
+        try
+        {
+            return Platform::selectMonitor(monitors, spec);
+        }
+        catch (const std::exception&)
+        {
+            return L"<vyjimka>";
+        }   // nastaveni nesmi beh shodit
     }
 
     void testSelectMonitor()
@@ -759,7 +834,8 @@ namespace {
     // ---- 5) vlakno, ktere vlastni svuj objekt ----
 
     // Co se s objektem delo a na kterem vlakne. Zije dele nez objekt i vlakno.
-    struct WorkerLog {
+    struct WorkerLog
+    {
         std::atomic<bool> created{ false };
         std::atomic<bool> destroyed{ false };
         std::atomic<bool> runEntered{ false };
@@ -774,7 +850,8 @@ namespace {
         std::thread::id finishedOn;
     };
 
-    struct Worker {
+    struct Worker
+    {
         WorkerLog& log;
         bool throwInRun;
 
@@ -783,6 +860,7 @@ namespace {
             log.createdOn = std::this_thread::get_id();
             log.created = true;
         }
+
         ~Worker()
         {
             log.destroyedOn = std::this_thread::get_id();
@@ -794,10 +872,16 @@ namespace {
         {
             log.ranOn = std::this_thread::get_id();
             log.runEntered = true;
-            if (throwInRun) throw std::runtime_error("telo selhalo");
+            if (throwInRun)
+            {
+                throw std::runtime_error("telo selhalo");
+            }
 
             const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(3);
-            while (!log.stop && std::chrono::steady_clock::now() < deadline) std::this_thread::yield();
+            while (!log.stop && std::chrono::steady_clock::now() < deadline)
+            {
+                std::this_thread::yield();
+            }
             log.endedByStop = log.stop.load();
         }
     };
@@ -807,26 +891,40 @@ namespace {
     bool eventually(Condition&& condition)
     {
         const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(3);
-        while (!condition()) {
-            if (std::chrono::steady_clock::now() >= deadline) return false;
+        while (!condition())
+        {
+            if (std::chrono::steady_clock::now() >= deadline)
+            {
+                return false;
+            }
             std::this_thread::yield();
         }
         return true;
     }
 
-    struct WorkerThread {
+    struct WorkerThread
+    {
         WorkerLog log;
         Host::OwnedThread thread;
 
         explicit WorkerThread(bool throwInCreate = false, bool throwInRun = false)
             : thread(
-                [this, throwInCreate, throwInRun]() {
-                    if (throwInCreate) throw std::runtime_error("vznik selhal");
+                [this, throwInCreate, throwInRun]()
+                {
+                    if (throwInCreate)
+                    {
+                        throw std::runtime_error("vznik selhal");
+                    }
                     return std::make_unique<Worker>(log, throwInRun);
                 },
                 [](Worker& worker) { worker.run(); },
-                [this]() { ++log.stopCalls; log.stop = true; },
-                [this]() noexcept {
+                [this]()
+                {
+                    ++log.stopCalls;
+                    log.stop = true;
+                },
+                [this]() noexcept
+                {
                     log.finishedAfterDestroy = log.destroyed.load() || !log.created.load();
                     log.finishedOn = std::this_thread::get_id();
                     ++log.finishedCalls;
@@ -837,10 +935,21 @@ namespace {
 
     std::string messageOf(Host::OwnedThread& thread, bool fromReady)
     {
-        try {
-            if (fromReady) thread.waitUntilReady(); else thread.rethrowIfFailed();
+        try
+        {
+            if (fromReady)
+            {
+                thread.waitUntilReady();
+            }
+            else
+            {
+                thread.rethrowIfFailed();
+            }
         }
-        catch (const std::exception& error) { return error.what(); }
+        catch (const std::exception& error)
+        {
+            return error.what();
+        }
         return "";
     }
 
@@ -901,7 +1010,11 @@ namespace {
                 Host::OwnedThread thread(
                     [&log]() { return std::make_unique<Worker>(log, false); },
                     [](Worker& worker) { worker.run(); },
-                    [&log]() { ++log.stopCalls; log.stop = true; });
+                    [&log]()
+                    {
+                        ++log.stopCalls;
+                        log.stop = true;
+                    });
                 thread.waitUntilReady();
             }
             check(log.destroyed && (!log.runEntered || log.endedByStop),
@@ -922,7 +1035,8 @@ namespace {
         const BackendAvailability noDevice{ true, false };     // prelozena, ale bez GPU
         const BackendAvailability cuda{ true, true };          // vsechno
 
-        auto is = [](const BackendChoice& c, bool ok, BackendKind b, bool automatic) {
+        auto is = [](const BackendChoice& c, bool ok, BackendKind b, bool automatic)
+        {
             return c.ok == ok && c.backend == b && c.automatic == automatic && !c.reason.empty();
         };
 
@@ -977,7 +1091,8 @@ namespace {
         PresenterAvailability d3d11;
         d3d11.d3d11 = true;
 
-        auto is = [](const PresenterChoice& c, bool ok, PresenterKind k, bool automatic) {
+        auto is = [](const PresenterChoice& c, bool ok, PresenterKind k, bool automatic)
+        {
             return c.ok == ok && c.kind == k && c.automatic == automatic && !c.reason.empty();
         };
 
@@ -1004,8 +1119,10 @@ namespace {
             "prezenter: D3D11 s backendem D3D12 je chyba, zadna ticha zamena");
         bool refused = true;
         for (const BackendKind other : { BackendKind::DIB, BackendKind::CUDA, BackendKind::OpenGL })
+        {
             refused = refused && !choosePresenter(PresenterRequest::D3D12, other, d3d11).ok
                 && choosePresenter(PresenterRequest::Auto, other, d3d11).kind == PresenterKind::D3D11;
+        }
         check(refused, "prezenter: D3D12 s jinym backendem je chyba a auto ho nevybere");
 
         using GLibpp::Host::parsePresenterRequest;
@@ -1041,8 +1158,16 @@ namespace {
             && backend == BackendRequest::DIB && presenter == PresenterRequest::GDI,
             "prepinace: cizi prepinac nepatri hostiteli a nic nezmeni");
 
-        auto throws = [&](const char* name, const char* value) {
-            try { applyHostOption(name, value, backend, presenter); } catch (const std::runtime_error&) { return true; }
+        auto throws = [&](const char* name, const char* value)
+        {
+            try
+            {
+                applyHostOption(name, value, backend, presenter);
+            }
+            catch (const std::runtime_error&)
+            {
+                return true;
+            }
             return false;
         };
         check(throws("--backend", "gl") && throws("--present", "vulkan")
@@ -1051,7 +1176,8 @@ namespace {
     }
 }
 
-namespace GLibppTests {
+namespace GLibppTests
+{
 
     void runHostTests()
     {

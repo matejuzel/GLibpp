@@ -10,7 +10,8 @@
 #include <cstddef>
 #include <type_traits>
 
-namespace GLibpp::Assets {
+namespace GLibpp::Assets
+{
 
     // ---- vertex shader: kam se vrchol meshe dostane ----
     //
@@ -71,17 +72,20 @@ namespace GLibpp::Assets {
     // Co backend neumi, ohlasi pri startu.
 
     // vrchol v souradnicich meshe
-    struct VertexInput {
+    struct VertexInput
+    {
         float x, y, z, w;
     };
 
     // Matice jednoho kresleni po radcich (Mtx4::getRawData).
-    struct VertexUniforms {
+    struct VertexUniforms
+    {
         const float* mvp;   // projekce * view * model
         const float* mv;    // view * model
     };
 
-    struct VertexPosition {
+    struct VertexPosition
+    {
         float clipX, clipY, clipZ, clipW;   // pred perspektivnim delenim
         float viewX, viewY, viewZ;          // view space (plocha normala)
     };

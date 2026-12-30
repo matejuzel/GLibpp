@@ -27,10 +27,12 @@ using namespace GLibpp;
 using GLibppTests::check;
 using GLibppTests::HeapOpsScope;
 
-namespace SimulationTest {
+namespace SimulationTest
+{
 
     // nejde kopirovat ani presouvat: kdyby to engine zkusil, test se neprelozi
-    struct World {
+    struct World
+    {
         std::vector<float> x;
         std::vector<float> speed;
         uint32_t steps = 0;
@@ -40,13 +42,17 @@ namespace SimulationTest {
         World& operator=(const World&) = delete;
     };
 
-    struct Picture {
+    struct Picture
+    {
         std::vector<float> x;
         uint32_t steps = 0;
 
         friend void SlerpInto(Picture& out, const Picture& a, const Picture& b, float t)
         {
-            for (size_t i = 0; i < b.x.size() && i < a.x.size(); ++i) out.x[i] = a.x[i] + (b.x[i] - a.x[i]) * t;
+            for (size_t i = 0; i < b.x.size() && i < a.x.size(); ++i)
+            {
+                out.x[i] = a.x[i] + (b.x[i] - a.x[i]) * t;
+            }
         }
     };
 
@@ -54,7 +60,8 @@ namespace SimulationTest {
     constexpr size_t kParticles = 100;
     constexpr size_t kSetupCommands = 6;
 
-    struct ParticleGame {
+    struct ParticleGame
+    {
         using Simulation = World;
         using State = Picture;
 
@@ -66,25 +73,42 @@ namespace SimulationTest {
         mutable size_t askedFor = 0;      // pro kolik castic se engine ptal na kapacitu
         mutable Picture seen;             // co dostal posledni snimek
 
-        size_t drawListCapacity(const Picture& picture) const { askedFor = picture.x.size(); return kSetupCommands + picture.x.size(); }
+        size_t drawListCapacity(const Picture& picture) const
+        {
+            askedFor = picture.x.size();
+            return kSetupCommands + picture.x.size();
+        }
 
         void setup(Host::SetupContext& context, World& world)
         {
             square = Assets::MeshInstance{ .mesh = context.resources.meshRegister(Geometry::MeshFactory::CreateQuad(0.5f)) };
-            for (size_t i = 0; i < kParticles; ++i) { world.x.push_back(float(i)); world.speed.push_back(4.0f); }
+            for (size_t i = 0; i < kParticles; ++i)
+            {
+                world.x.push_back(float(i));
+                world.speed.push_back(4.0f);
+            }
         }
 
         void update(World& world, Host::LogicStep& step) const
         {
             ++world.steps;
-            for (size_t i = 0; i < world.x.size(); ++i) world.x[i] += world.speed[i] * step.dt;
+            for (size_t i = 0; i < world.x.size(); ++i)
+            {
+                world.x[i] += world.speed[i] * step.dt;
+            }
         }
 
         void publishState(const World& world, Picture& out) const
         {
-            if (outOfMemory) throw std::bad_alloc();
+            if (outOfMemory)
+            {
+                throw std::bad_alloc();
+            }
             ++published;
-            if (!out.x.empty()) leftovers = true;
+            if (!out.x.empty())
+            {
+                leftovers = true;
+            }
             out.x.assign(world.x.begin(), world.x.begin() + visible);
             out.steps = world.steps;
         }
@@ -98,7 +122,10 @@ namespace SimulationTest {
             out.setView(Mtx4::Identity());
             out.setProjection(Mtx4::Perspective(1.0f, 1.0f, 0.1f, 100.0f));
             out.clear(Core::Color(0, 0, 0));
-            for (float x : picture.x) out.drawMesh(Mtx4::Translation(x, 0.0f, -4.0f), square);
+            for (float x : picture.x)
+            {
+                out.drawMesh(Mtx4::Translation(x, 0.0f, -4.0f), square);
+            }
         }
     };
 
@@ -106,32 +133,69 @@ namespace SimulationTest {
     static_assert(std::is_same_v<Host::SimulationOf<ParticleGame>, World>);
 
     // ---- 1) co koncept prijme a co ne ----
-    struct Fixed { float x = 0.0f; };
-    struct Base {
+    struct Fixed
+    {
+        float x = 0.0f;
+    };
+
+    struct Base
+    {
         using State = Fixed;
         using Simulation = World;
         void setup(Host::SetupContext&, World&) {}
         void update(World&, Host::LogicStep&) const {}
     };
-    struct FixedPicture : Base { void publishState(const World&, Fixed&) const {} };
+
+    struct FixedPicture : Base
+    {
+        void publishState(const World&, Fixed&) const {}
+    };
+
     struct Missing : Base {};
-    struct IntoCopy : Base { void publishState(const World&, Fixed) const {} };
-    struct IntoConst : Base { void publishState(const World&, const Fixed&) const {} };
-    struct NotConst : Base { void publishState(const World&, Fixed&) {} };
-    struct ChangesWorld : Base { void publishState(World&, Fixed&) const {} };
-    struct ReturnsPicture : Base { Fixed publishState(const World&, Fixed&) const { return {}; } };
-    struct UpdatesPicture {
+
+    struct IntoCopy : Base
+    {
+        void publishState(const World&, Fixed) const {}
+    };
+
+    struct IntoConst : Base
+    {
+        void publishState(const World&, const Fixed&) const {}
+    };
+
+    struct NotConst : Base
+    {
+        void publishState(const World&, Fixed&) {}
+    };
+
+    struct ChangesWorld : Base
+    {
+        void publishState(World&, Fixed&) const {}
+    };
+
+    struct ReturnsPicture : Base
+    {
+        Fixed publishState(const World&, Fixed&) const
+        {
+            return {};
+        }
+    };
+
+    struct UpdatesPicture
+    {
         using State = Fixed;
         using Simulation = World;
         void setup(Host::SetupContext&, World&) {}
         void update(Fixed&, Host::LogicStep&) const {}
         void publishState(const World&, Fixed&) const {}
     };
-    struct ReadsWorld : Base {
+    struct ReadsWorld : Base
+    {
         void update(const World&, Host::LogicStep&) const {}
         void publishState(const World&, Fixed&) const {}
     };
-    struct Plain {
+    struct Plain
+    {
         using State = Fixed;
         void setup(Host::SetupContext&, Fixed&) {}
         void update(Fixed&, Host::LogicStep&) const {}
@@ -150,7 +214,8 @@ namespace SimulationTest {
         check(!Host::GameLogic<UpdatesPicture> && !Host::GameLogic<ReadsWorld>, "simulace: update musi dostat simulaci, a menitelnou");
     }
 
-    struct Rig {
+    struct Rig
+    {
         Render::GuardedBackendDIB backend;
         Assets::ResourceManager resources;
         ParticleGame game;
@@ -166,7 +231,12 @@ namespace SimulationTest {
             Host::SetupContext context{ resources, 32, 32, assets };
             logic.start(context);
         }
-        void step() { tick += kTick; logic.step(kTick, tick); }
+
+        void step()
+        {
+            tick += kTick;
+            logic.step(kTick, tick);
+        }
     };
 
     // ---- 2) co se publikuje ----
@@ -197,11 +267,19 @@ namespace SimulationTest {
     {
         Rig rig;
         rig.start();
-        for (int i = 0; i < 8; ++i) { rig.step(); rig.states.update_reader(); }   // vsechny snimky se naplni
+        for (int i = 0; i < 8; ++i)
+        {
+            rig.step();
+            rig.states.update_reader();
+        }   // vsechny snimky se naplni
         long ops = -1;
         {
             HeapOpsScope heap;
-            for (int i = 0; i < 8; ++i) { rig.step(); rig.states.update_reader(); }
+            for (int i = 0; i < 8; ++i)
+            {
+                rig.step();
+                rig.states.update_reader();
+            }
             ops = heap.ops();
         }
         check(rig.game.leftovers && ops == 0, "simulace: snimky obihaji i s pameti, ustaleny krok na haldu nesahne (operaci " + std::to_string(ops) + ")");
@@ -216,7 +294,15 @@ namespace SimulationTest {
         rig.states.update_reader();
         rig.game.outOfMemory = true;
         bool threw = false;
-        try { rig.step(); rig.step(); } catch (...) { threw = true; }
+        try
+        {
+            rig.step();
+            rig.step();
+        }
+        catch (...)
+        {
+            threw = true;
+        }
         rig.game.outOfMemory = false;
         check(!threw && !rig.states.update_reader(), "simulace: kdyz obraz nejde zapsat, krok nespadne a nic se nepublikuje");
         rig.step();
@@ -226,17 +312,38 @@ namespace SimulationTest {
         Rig failing;
         failing.game.outOfMemory = true;
         std::string message;
-        try { failing.start(); } catch (const std::runtime_error& e) { message = e.what(); } catch (...) {}
+        try
+        {
+            failing.start();
+        }
+        catch (const std::runtime_error& e)
+        {
+            message = e.what();
+        }
+        catch (...) {}
         check(message.find("pamet") != std::string::npos, "simulace: nedostatek pameti na pocatecni obraz je chyba startu s popisem");
     }
 
     // ---- pevny stav (bez haldy) se simulaci ----
-    struct CounterGame {
+    struct CounterGame
+    {
         using State = Fixed;
         using Simulation = World;
-        void setup(Host::SetupContext&, World& world) { world.steps = 10; }
-        void update(World& world, Host::LogicStep&) const { ++world.steps; }
-        void publishState(const World& world, Fixed& out) const { out.x = float(world.steps); }
+
+        void setup(Host::SetupContext&, World& world)
+        {
+            world.steps = 10;
+        }
+
+        void update(World& world, Host::LogicStep&) const
+        {
+            ++world.steps;
+        }
+
+        void publishState(const World& world, Fixed& out) const
+        {
+            out.x = float(world.steps);
+        }
     };
 
     void testFixedState()
@@ -273,7 +380,8 @@ namespace SimulationTest {
 
 }
 
-namespace GLibppTests {
+namespace GLibppTests
+{
 
     void runSimulationStateTests()
     {

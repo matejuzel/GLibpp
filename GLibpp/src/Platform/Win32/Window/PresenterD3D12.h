@@ -21,7 +21,8 @@
 
 #pragma comment(lib, "dxgi.lib")
 
-namespace GLibpp::Platform {
+namespace GLibpp::Platform
+{
 
     // Ukazuje v okne snimky backendu Direct3D 12 (Render::FramePresenter, backlog
     // Funkce-5): snimek zustane na karte, zkopiruje se do zadniho bufferu swap
@@ -49,32 +50,64 @@ namespace GLibpp::Platform {
 
         explicit PresenterD3D12(const WindowWin32& window) noexcept : window(&window) {}
         explicit PresenterD3D12(const WindowWin32&&) = delete;   // okno musi prezit prezenter
-        ~PresenterD3D12() { release(); }
+
+        ~PresenterD3D12()
+        {
+            release();
+        }
+
         PresenterD3D12(PresenterD3D12&&) noexcept = default;   // presouva ho Renderer do sebe; puvodni zustane prazdny
         PresenterD3D12& operator=(PresenterD3D12&&) = delete;
 
         void show(const Render::PresentImage& image) noexcept
         {
-            if (!image.d3d12) return;
-            if (!swapChain) {
-                if (retryIn > 0) { --retryIn; return; }
-                if (!create(*image.d3d12->device, image.width, image.height)) return;
+            if (!image.d3d12)
+            {
+                return;
             }
-            if (image.width != bufferWidth || image.height != bufferHeight) {
+            if (!swapChain)
+            {
+                if (retryIn > 0)
+                {
+                    --retryIn;
+                    return;
+                }
+                if (!create(*image.d3d12->device, image.width, image.height))
+                {
+                    return;
+                }
+            }
+            if (image.width != bufferWidth || image.height != bufferHeight)
+            {
                 // Present minuleho obrazu muze jeste bezet a drzet buffery
                 HRESULT result = commands->submitAndWait();
-                if (SUCCEEDED(result)) result = swapChain->ResizeBuffers(0, image.width, image.height, DXGI_FORMAT_UNKNOWN, swapFlags);
-                if (FAILED(result)) { fail("zmena velikosti swap chainu", result); return; }
+                if (SUCCEEDED(result))
+                {
+                    result = swapChain->ResizeBuffers(0, image.width, image.height, DXGI_FORMAT_UNKNOWN, swapFlags);
+                }
+                if (FAILED(result))
+                {
+                    fail("zmena velikosti swap chainu", result);
+                    return;
+                }
                 bufferWidth = image.width;
                 bufferHeight = image.height;
             }
-            if (const HRESULT result = copy(*image.d3d12); FAILED(result)) { fail("kopie snimku", result); return; }
+            if (const HRESULT result = copy(*image.d3d12); FAILED(result))
+            {
+                fail("kopie snimku", result);
+                return;
+            }
 
             const UINT syncInterval = pacing.syncInterval();
             // co zbylo po obrazech, na ktere se necekalo
             while (WaitForSingleObject(frameTaken.get(), 0) == WAIT_OBJECT_0) {}
             const HRESULT result = swapChain->Present(syncInterval, pacing.mayTear() && tearing ? DXGI_PRESENT_ALLOW_TEARING : 0u);
-            if (FAILED(result)) { fail("Present", result); return; }
+            if (FAILED(result))
+            {
+                fail("Present", result);
+                return;
+            }
             failing = false;
             // zakryte okno obrazovka neprevezme
             const bool waited = syncInterval > 0 && result != DXGI_STATUS_OCCLUDED
@@ -82,24 +115,48 @@ namespace GLibpp::Platform {
             pacing.presented(waited);
         }
 
-        double refreshHz() const noexcept { return compositorRefreshHz(); }
-        bool waitForDisplay(uint32_t count) noexcept { return pacing.alreadyWaited(count) || waitForCompositor(count); }
+        double refreshHz() const noexcept
+        {
+            return compositorRefreshHz();
+        }
+
+        bool waitForDisplay(uint32_t count) noexcept
+        {
+            return pacing.alreadyWaited(count) || waitForCompositor(count);
+        }
 
     private:
 
         static constexpr DWORD kLongestWaitMs = 200;
 
-        struct CloseHandleOf { void operator()(HANDLE h) const noexcept { CloseHandle(h); } };
+        struct CloseHandleOf
+        {
+            void operator()(HANDLE h) const noexcept
+            {
+                CloseHandle(h);
+            }
+        };
 
         // false = nepovedlo se (ohlaseno); zustane bez swap chainu
         bool create(ID3D12Device& device, uint32_t width, uint32_t height) noexcept
         {
-            try { commands = std::make_unique<Render::CommandQueueD3D12>(device); }
-            catch (const std::exception& e) { fail(e.what(), E_FAIL); return false; }
+            try
+            {
+                commands = std::make_unique<Render::CommandQueueD3D12>(device);
+            }
+            catch (const std::exception& e)
+            {
+                fail(e.what(), E_FAIL);
+                return false;
+            }
 
             Render::ComPtr<IDXGIFactory5> factory;
             HRESULT result = CreateDXGIFactory2(0, IID_PPV_ARGS(&factory));
-            if (FAILED(result)) { fail("CreateDXGIFactory2", result); return false; }
+            if (FAILED(result))
+            {
+                fail("CreateDXGIFactory2", result);
+                return false;
+            }
             BOOL allow = FALSE;
             tearing = SUCCEEDED(factory->CheckFeatureSupport(DXGI_FEATURE_PRESENT_ALLOW_TEARING, &allow, sizeof(allow))) && allow;
             swapFlags = DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT | (tearing ? DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING : 0u);
@@ -118,12 +175,26 @@ namespace GLibpp::Platform {
             Render::ComPtr<IDXGISwapChain1> chain;
             Render::ComPtr<IDXGISwapChain3> ready;
             result = factory->CreateSwapChainForHwnd(&commands->queueOnCard(), window->getHwnd(), &desc, nullptr, nullptr, &chain);
-            if (SUCCEEDED(result)) result = chain.As(&ready);
-            if (SUCCEEDED(result)) result = ready->SetMaximumFrameLatency(1);
-            if (FAILED(result)) { fail("vznik swap chainu", result); return false; }
+            if (SUCCEEDED(result))
+            {
+                result = chain.As(&ready);
+            }
+            if (SUCCEEDED(result))
+            {
+                result = ready->SetMaximumFrameLatency(1);
+            }
+            if (FAILED(result))
+            {
+                fail("vznik swap chainu", result);
+                return false;
+            }
             factory->MakeWindowAssociation(window->getHwnd(), DXGI_MWA_NO_ALT_ENTER);   // Alt+Enter neni nase vec
             frameTaken.reset(ready->GetFrameLatencyWaitableObject());
-            if (!frameTaken) { fail("cekani na obrazovku", E_FAIL); return false; }
+            if (!frameTaken)
+            {
+                fail("cekani na obrazovku", E_FAIL);
+                return false;
+            }
 
             swapChain = std::move(ready);
             bufferWidth = width;
@@ -137,8 +208,12 @@ namespace GLibpp::Platform {
         {
             Render::ComPtr<ID3D12Resource> back;
             const HRESULT found = swapChain->GetBuffer(swapChain->GetCurrentBackBufferIndex(), IID_PPV_ARGS(&back));
-            if (FAILED(found)) return found;
-            if (ID3D12GraphicsCommandList* const list = commands->list()) {
+            if (FAILED(found))
+            {
+                return found;
+            }
+            if (ID3D12GraphicsCommandList* const list = commands->list())
+            {
                 Render::transitionD3D12(*list, *frame.texture, frame.state, D3D12_RESOURCE_STATE_COPY_SOURCE);
                 Render::transitionD3D12(*list, *back.Get(), D3D12_RESOURCE_STATE_PRESENT, D3D12_RESOURCE_STATE_COPY_DEST);
                 list->CopyResource(back.Get(), frame.texture);
@@ -152,8 +227,10 @@ namespace GLibpp::Platform {
         void fail(const char* what, HRESULT result) noexcept
         {
             if (!failing)
+            {
                 Core::Log::error("prezenter D3D12: %s: selhalo (0x%08lX); dalsi selhani se nehlasi, dokud se to nepovede",
                                  what, static_cast<unsigned long>(result));
+            }
             failing = true;
             retryIn = kRetryShows;
             release();
@@ -162,7 +239,10 @@ namespace GLibpp::Platform {
         // Swap chain smi zaniknout, az karta dokonci posledni Present.
         void release() noexcept
         {
-            if (commands) commands->submitAndWait();
+            if (commands)
+            {
+                commands->submitAndWait();
+            }
             frameTaken.reset();
             swapChain.Reset();
             commands.reset();

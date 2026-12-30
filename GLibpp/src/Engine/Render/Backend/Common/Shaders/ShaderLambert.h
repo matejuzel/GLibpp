@@ -3,7 +3,8 @@
 #include "FragmentShader.h"
 #include <cstdint>
 
-namespace GLibpp::Render {
+namespace GLibpp::Render
+{
 
     // Ploche Lambertovo stinovani: smerove svetlo,
     // intenzita po slozkach = ambient + clamp(N.L, 0, 1) * diffuse, nejvys 1
@@ -19,7 +20,8 @@ namespace GLibpp::Render {
     // Normala je per trojuhelnik, takze cela prace probehne v setup() a
     // shade() vraci konstantu - per-pixel cena je stejna jako u ShaderSolid.
     // Pro obla telesa je ShaderSmoothLambert (normala interpolovana na pixel).
-    struct ShaderLambert {
+    struct ShaderLambert
+    {
 
         // Pozn.: L je smer KE svetlu, ne smer, kterym svetlo leti. Drive tu
         // byl (0,0,-1) bez otoceni znamenka - svitilo se na odvracene plochy a
@@ -29,7 +31,8 @@ namespace GLibpp::Render {
         static constexpr float kAmbient = kDefaultAmbient;
         static constexpr float kDiffuse = 1.0f;
 
-        struct TriCtx {
+        struct TriCtx
+        {
             uint32_t shaded;
         };
 
