@@ -65,7 +65,8 @@ namespace GLibpp::Platform
             if (FAILED(result))
             {
                 char text[96];
-                std::snprintf(text, sizeof(text), "PNG: %s selhalo (0x%08lX)", what, static_cast<unsigned long>(result));
+                std::snprintf(text, sizeof(text), "PNG: %s selhalo (0x%08lX)",
+                    what, static_cast<unsigned long>(result));
                 throw std::runtime_error(text);
             }
         }
@@ -90,11 +91,14 @@ namespace GLibpp::Platform
         };
 
         template <typename Row>
-        static void write(const std::filesystem::path& file, uint32_t width, uint32_t height, const GUID& format, size_t rowBytes, const Row& row)
+        static void write(const std::filesystem::path& file, uint32_t width, uint32_t height,
+            const GUID& format, size_t rowBytes, const Row& row)
         {
             const ComSession com;
             ComPtr<IWICImagingFactory> factory;
-            verify(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&factory)), "spusteni WIC");
+            const HRESULT created = CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER,
+                IID_PPV_ARGS(&factory));
+            verify(created, "spusteni WIC");
             ComPtr<IWICStream> stream;
             verify(factory->CreateStream(&stream), "CreateStream");
             verify(stream->InitializeFromFilename(file.c_str(), GENERIC_WRITE), "zalozeni souboru");

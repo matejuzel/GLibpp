@@ -54,8 +54,14 @@ namespace GLibpp::Platform
             else
             {
                 result = DXGI_ERROR_NOT_FOUND;   // zadna karta
-                for (UINT i = 0; !d3d && factory->EnumAdapterByGpuPreference(i, DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE, IID_PPV_ARGS(&adapter)) == S_OK; ++i)
+                for (UINT i = 0; !d3d; ++i)
                 {
+                    const HRESULT found = factory->EnumAdapterByGpuPreference(i,
+                        DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE, IID_PPV_ARGS(&adapter));
+                    if (found != S_OK)
+                    {
+                        break;   // dalsi karta uz neni
+                    }
                     DXGI_ADAPTER_DESC1 desc{};
                     // kreslic na procesoru misto karty by byl tise pomaly
                     if (FAILED(adapter->GetDesc1(&desc)) || (desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE))
@@ -100,7 +106,8 @@ namespace GLibpp::Platform
         [[noreturn]] static void fail(const char* call, HRESULT result)
         {
             char text[160];
-            std::snprintf(text, sizeof(text), "Direct3D 12 na tomto stroji nejde: %s selhalo (0x%08lX)", call, static_cast<unsigned long>(result));
+            std::snprintf(text, sizeof(text), "Direct3D 12 na tomto stroji nejde: %s selhalo (0x%08lX)",
+                call, static_cast<unsigned long>(result));
             throw std::runtime_error(text);
         }
     };

@@ -112,16 +112,16 @@ void WindowWin32::enableMouseLook()
 
 void WindowWin32::clipCursorToClient() const noexcept
 {
-    RECT r{};
-    if (!GetClientRect(hwnd, &r))
+    RECT client{};
+    if (!GetClientRect(hwnd, &client))
     {
         return;
     }
-    POINT tl{ r.left, r.top };
-    POINT br{ r.right, r.bottom };
-    ClientToScreen(hwnd, &tl);
-    ClientToScreen(hwnd, &br);
-    const RECT screen{ tl.x, tl.y, br.x, br.y };
+    POINT topLeft{ client.left, client.top };
+    POINT bottomRight{ client.right, client.bottom };
+    ClientToScreen(hwnd, &topLeft);
+    ClientToScreen(hwnd, &bottomRight);
+    const RECT screen{ topLeft.x, topLeft.y, bottomRight.x, bottomRight.y };
     ClipCursor(&screen);
 }
 
@@ -232,13 +232,12 @@ LRESULT WindowWin32::handleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         {
             // relativni pohyb snimace; absolutni souradnice (vzdalena plocha,
             // tablet) rozhlizeni nepodporuje
-            const RAWMOUSE& m = raw.data.mouse;
-            if (mouseLook.isLocked() && (m.usFlags & MOUSE_MOVE_ABSOLUTE) == 0 && (m.lLastX != 0 || m.lLastY != 0))
+            const RAWMOUSE& mouse = raw.data.mouse;
+            const bool relative = (mouse.usFlags & MOUSE_MOVE_ABSOLUTE) == 0;
+            const bool moved = mouse.lLastX != 0 || mouse.lLastY != 0;
+            if (mouseLook.isLocked() && relative && moved && onMouseMotion)
             {
-                if (onMouseMotion)
-                {
-                    onMouseMotion(static_cast<int>(m.lLastX), static_cast<int>(m.lLastY));
-                }
+                onMouseMotion(static_cast<int>(mouse.lLastX), static_cast<int>(mouse.lLastY));
             }
         }
         // WM_INPUT musi po zpracovani dojit do DefWindowProc, aby si system
@@ -268,8 +267,8 @@ LRESULT WindowWin32::handleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         // nejnovejsi text z postTitle (vic zprav za sebou nastavi tentyz text)
         if (titleBuffer.update_reader())
         {
-            const std::wstring w = toWideString(titleBuffer.get_read_buffer().utf8);
-            SetWindowTextW(hwnd, w.c_str());
+            const std::wstring title = toWideString(titleBuffer.get_read_buffer().utf8);
+            SetWindowTextW(hwnd, title.c_str());
         }
         return 0;
     }
@@ -398,9 +397,9 @@ LRESULT WindowWin32::handleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         }
         if (onResize)
         {
-            uint32_t w = LOWORD(lParam);
-            uint32_t h = HIWORD(lParam);
-            onResize(w, h);
+            const uint32_t newWidth = LOWORD(lParam);
+            const uint32_t newHeight = HIWORD(lParam);
+            onResize(newWidth, newHeight);
         }
         return 0;
     }
@@ -445,8 +444,8 @@ LRESULT WindowWin32::handleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
 
 bool WindowWin32::RegisterWindowClass(HINSTANCE hInstance)
 {
-
-    // staticky atribut deklarovany v teto staticke metode se provede pouze pri prvnim volani metody (function-local static v C++)
+    // staticky atribut deklarovany v teto staticke metode se provede pouze pri
+    // prvnim volani metody (function-local static v C++)
     // zaroven v C++11+ by to melo byt thread safe - takze neni potreba resit atomic
     static bool registered = false;
     if (registered)
@@ -601,16 +600,16 @@ HWND WindowWin32::getHwnd() const noexcept
 
 uint32_t WindowWin32::getClientWidth() const noexcept
 {
-    RECT r{};
-    GetClientRect(hwnd, &r);
-    return static_cast<uint32_t>(r.right - r.left);
+    RECT client{};
+    GetClientRect(hwnd, &client);
+    return static_cast<uint32_t>(client.right - client.left);
 }
 
 uint32_t WindowWin32::getClientHeight() const noexcept
 {
-    RECT r{};
-    GetClientRect(hwnd, &r);
-    return static_cast<uint32_t>(r.bottom - r.top);
+    RECT client{};
+    GetClientRect(hwnd, &client);
+    return static_cast<uint32_t>(client.bottom - client.top);
 }
 
 void WindowWin32::hideCursor() const noexcept
@@ -660,15 +659,15 @@ void WindowWin32::resizeWindowToFillScreen()
     MONITORINFO mi = {};
     mi.cbSize = sizeof(mi);
     GetMonitorInfo(monitor, &mi);
-    RECT r = mi.rcMonitor;
+    const RECT screen = mi.rcMonitor;
 
     SetWindowPos(
         hwnd,
         nullptr,
-        r.left,
-        r.top,
-        r.right - r.left,
-        r.bottom - r.top,
+        screen.left,
+        screen.top,
+        screen.right - screen.left,
+        screen.bottom - screen.top,
         SWP_FRAMECHANGED | SWP_NOZORDER
     );
 }

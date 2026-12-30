@@ -102,7 +102,8 @@ namespace GLibpp::Platform
             const UINT syncInterval = pacing.syncInterval();
             // co zbylo po obrazech, na ktere se necekalo
             while (WaitForSingleObject(frameTaken.get(), 0) == WAIT_OBJECT_0) {}
-            const HRESULT result = swapChain->Present(syncInterval, pacing.mayTear() && tearing ? DXGI_PRESENT_ALLOW_TEARING : 0u);
+            const UINT flags = (pacing.mayTear() && tearing) ? DXGI_PRESENT_ALLOW_TEARING : 0u;
+            const HRESULT result = swapChain->Present(syncInterval, flags);
             if (FAILED(result))
             {
                 fail("Present", result);
@@ -131,9 +132,9 @@ namespace GLibpp::Platform
 
         struct CloseHandleOf
         {
-            void operator()(HANDLE h) const noexcept
+            void operator()(HANDLE handle) const noexcept
             {
-                CloseHandle(h);
+                CloseHandle(handle);
             }
         };
 
@@ -158,8 +159,14 @@ namespace GLibpp::Platform
                 return false;
             }
             BOOL allow = FALSE;
-            tearing = SUCCEEDED(factory->CheckFeatureSupport(DXGI_FEATURE_PRESENT_ALLOW_TEARING, &allow, sizeof(allow))) && allow;
-            swapFlags = DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT | (tearing ? DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING : 0u);
+            const HRESULT asked = factory->CheckFeatureSupport(DXGI_FEATURE_PRESENT_ALLOW_TEARING,
+                &allow, sizeof(allow));
+            tearing = SUCCEEDED(asked) && allow;
+            swapFlags = DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT;
+            if (tearing)
+            {
+                swapFlags |= DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING;
+            }
 
             DXGI_SWAP_CHAIN_DESC1 desc{};
             desc.Width = width;
@@ -174,7 +181,8 @@ namespace GLibpp::Platform
             desc.Flags = swapFlags;
             Render::ComPtr<IDXGISwapChain1> chain;
             Render::ComPtr<IDXGISwapChain3> ready;
-            result = factory->CreateSwapChainForHwnd(&commands->queueOnCard(), window->getHwnd(), &desc, nullptr, nullptr, &chain);
+            result = factory->CreateSwapChainForHwnd(&commands->queueOnCard(), window->getHwnd(), &desc,
+                nullptr, nullptr, &chain);
             if (SUCCEEDED(result))
             {
                 result = chain.As(&ready);
@@ -199,7 +207,8 @@ namespace GLibpp::Platform
             swapChain = std::move(ready);
             bufferWidth = width;
             bufferHeight = height;
-            Core::Log::info("prezenter D3D12: swap chain flip, trhani obrazu %s", tearing ? "podporovano" : "nepodporovano");
+            Core::Log::info("prezenter D3D12: swap chain flip, trhani obrazu %s",
+                            tearing ? "podporovano" : "nepodporovano");
             return true;
         }
 
@@ -207,7 +216,8 @@ namespace GLibpp::Platform
         HRESULT copy(const Render::FrameD3D12& frame) noexcept
         {
             Render::ComPtr<ID3D12Resource> back;
-            const HRESULT found = swapChain->GetBuffer(swapChain->GetCurrentBackBufferIndex(), IID_PPV_ARGS(&back));
+            const UINT index = swapChain->GetCurrentBackBufferIndex();
+            const HRESULT found = swapChain->GetBuffer(index, IID_PPV_ARGS(&back));
             if (FAILED(found))
             {
                 return found;
@@ -215,9 +225,11 @@ namespace GLibpp::Platform
             if (ID3D12GraphicsCommandList* const list = commands->list())
             {
                 Render::transitionD3D12(*list, *frame.texture, frame.state, D3D12_RESOURCE_STATE_COPY_SOURCE);
-                Render::transitionD3D12(*list, *back.Get(), D3D12_RESOURCE_STATE_PRESENT, D3D12_RESOURCE_STATE_COPY_DEST);
+                Render::transitionD3D12(*list, *back.Get(),
+                    D3D12_RESOURCE_STATE_PRESENT, D3D12_RESOURCE_STATE_COPY_DEST);
                 list->CopyResource(back.Get(), frame.texture);
-                Render::transitionD3D12(*list, *back.Get(), D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_PRESENT);
+                Render::transitionD3D12(*list, *back.Get(),
+                    D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_PRESENT);
                 Render::transitionD3D12(*list, *frame.texture, D3D12_RESOURCE_STATE_COPY_SOURCE, frame.state);
             }
             return commands->submitAndWait();   // bez seznamu je neuspech i to
@@ -228,7 +240,8 @@ namespace GLibpp::Platform
         {
             if (!failing)
             {
-                Core::Log::error("prezenter D3D12: %s: selhalo (0x%08lX); dalsi selhani se nehlasi, dokud se to nepovede",
+                Core::Log::error("prezenter D3D12: %s: selhalo (0x%08lX); "
+                                 "dalsi selhani se nehlasi, dokud se to nepovede",
                                  what, static_cast<unsigned long>(result));
             }
             failing = true;
@@ -246,7 +259,8 @@ namespace GLibpp::Platform
             frameTaken.reset();
             swapChain.Reset();
             commands.reset();
-            bufferWidth = bufferHeight = 0;
+            bufferWidth = 0;
+            bufferHeight = 0;
         }
 
         const WindowWin32* window;

@@ -74,7 +74,8 @@ namespace GLibpp::Platform
         void create()
         {
             // systemova trida: vlastni by se musela registrovat a rusit
-            window = CreateWindowExW(0, L"STATIC", L"", 0, 0, 0, 1, 1, HWND_MESSAGE, nullptr, GetModuleHandleW(nullptr), nullptr);
+            window = CreateWindowExW(0, L"STATIC", L"", 0, 0, 0, 1, 1,
+                HWND_MESSAGE, nullptr, GetModuleHandleW(nullptr), nullptr);
             if (!window)
             {
                 fail("CreateWindowEx");
@@ -118,11 +119,21 @@ namespace GLibpp::Platform
             const auto createAttribs = reinterpret_cast<CreateAttribs>(proc("wglCreateContextAttribsARB"));
             if (!createAttribs)
             {
-                throw std::runtime_error("OpenGL 4.6 na tomto stroji nejde: ovladac grafiky ho nema (chybi wglCreateContextAttribsARB)");
+                throw std::runtime_error("OpenGL 4.6 na tomto stroji nejde: ovladac grafiky ho nema "
+                                         "(chybi wglCreateContextAttribsARB)");
             }
 
-            constexpr int kMajor = 0x2091, kMinor = 0x2092, kProfileMask = 0x9126, kCoreProfile = 0x1;
-            const int attributes[] = { kMajor, 4, kMinor, 6, kProfileMask, kCoreProfile, 0 };
+            // konstanty rozsireni WGL_ARB_create_context
+            constexpr int kMajor = 0x2091;
+            constexpr int kMinor = 0x2092;
+            constexpr int kProfileMask = 0x9126;
+            constexpr int kCoreProfile = 0x1;
+            const int attributes[] = {
+                kMajor, 4,
+                kMinor, 6,
+                kProfileMask, kCoreProfile,
+                0,
+            };
             const HGLRC modern = createAttribs(dc, nullptr, attributes);
             if (!modern)
             {

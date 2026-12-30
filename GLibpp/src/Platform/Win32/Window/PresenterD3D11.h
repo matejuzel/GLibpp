@@ -25,16 +25,26 @@
 namespace GLibpp::Platform
 {
 
+    // Zarizeni D3D11 na hardwarovem adapteru s BGRA. device a context mohou byt
+    // nullptr: pak je to jen zkouska, jestli by slo vytvorit.
+    inline HRESULT createHardwareDeviceD3D11(ID3D11Device** device, ID3D11DeviceContext** context) noexcept
+    {
+        const D3D_FEATURE_LEVEL levels[] = {
+            D3D_FEATURE_LEVEL_11_0,
+            D3D_FEATURE_LEVEL_10_1,
+            D3D_FEATURE_LEVEL_10_0,
+        };
+        return D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT,
+                                 levels, static_cast<UINT>(std::size(levels)), D3D11_SDK_VERSION,
+                                 device, nullptr, context);
+    }
+
     // Jde na tomhle stroji vytvorit zarizeni D3D11, ktere PresenterD3D11
     // potrebuje (hardwarovy adapter, BGRA)? Zkouska bez vytvoreni zarizeni;
     // nacte d3d11.dll. problem = staticky text, kdyz ne. Libovolne vlakno.
     inline bool presenterD3D11Available(const char** problem = nullptr) noexcept
     {
-        const D3D_FEATURE_LEVEL levels[] = { D3D_FEATURE_LEVEL_11_0, D3D_FEATURE_LEVEL_10_1, D3D_FEATURE_LEVEL_10_0 };
-        const HRESULT hr = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT,
-                                             levels, static_cast<UINT>(std::size(levels)), D3D11_SDK_VERSION,
-                                             nullptr, nullptr, nullptr);
-        if (FAILED(hr))
+        if (FAILED(createHardwareDeviceD3D11(nullptr, nullptr)))
         {
             if (problem)
             {
@@ -79,7 +89,7 @@ namespace GLibpp::Platform
     public:
 
         static constexpr const char* kName = "D3D11";
-        static constexpr uint32_t kRetryShows = 120;       // po ztrate zarizeni: dalsi pokus za tolik obrazu
+        static constexpr uint32_t kRetryShows = 120;   // po ztrate zarizeni: dalsi pokus za tolik obrazu
 
         explicit PresenterD3D11(const WindowWin32& window)
             : window(&window)
@@ -89,7 +99,8 @@ namespace GLibpp::Platform
             {
                 throw std::runtime_error(std::string("prezenter D3D11: ") + failed);
             }
-            Core::Log::info("prezenter D3D11: swap chain flip, trhani obrazu %s", tearing ? "podporovano" : "nepodporovano");
+            Core::Log::info("prezenter D3D11: swap chain flip, trhani obrazu %s",
+                            tearing ? "podporovano" : "nepodporovano");
         }
         explicit PresenterD3D11(const WindowWin32&&) = delete;   // okno musi prezit prezenter
 
@@ -108,7 +119,8 @@ namespace GLibpp::Platform
             {
                 // zarizeni se ztratilo - novy pokus jen obcas, at se hlaseni a
                 // stavba nedeje kazdy snimek
-                if (++showsSinceLoss < kRetryShows)
+                ++showsSinceLoss;
+                if (showsSinceLoss < kRetryShows)
                 {
                     return;
                 }
@@ -127,8 +139,10 @@ namespace GLibpp::Platform
                 // bez zadniho bufferu nesmi zustat platny rozmer: jinak by se
                 // pri navratu okna na puvodni rozmer kreslilo do nicoho
                 backBuffer.Reset();
-                bufferWidth = bufferHeight = 0;
-                const HRESULT hr = swapChain->ResizeBuffers(0, image.width, image.height, DXGI_FORMAT_UNKNOWN, swapFlags);
+                bufferWidth = 0;
+                bufferHeight = 0;
+                const HRESULT hr = swapChain->ResizeBuffers(0, image.width, image.height,
+                    DXGI_FORMAT_UNKNOWN, swapFlags);
                 if (FAILED(hr))
                 {
                     fail("zmena velikosti swap chainu selhala", hr);
@@ -181,10 +195,7 @@ namespace GLibpp::Platform
                 return "okno jeste neexistuje";
             }
 
-            const D3D_FEATURE_LEVEL levels[] = { D3D_FEATURE_LEVEL_11_0, D3D_FEATURE_LEVEL_10_1, D3D_FEATURE_LEVEL_10_0 };
-            if (FAILED(D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT,
-                                         levels, static_cast<UINT>(std::size(levels)), D3D11_SDK_VERSION,
-                                         &device, nullptr, &context)))
+            if (FAILED(createHardwareDeviceD3D11(&device, &context)))
             {
                 return "D3D11CreateDevice selhalo";
             }
@@ -205,7 +216,9 @@ namespace GLibpp::Platform
             if (SUCCEEDED(factory.As(&factory5)))
             {
                 BOOL allow = FALSE;
-                tearing = SUCCEEDED(factory5->CheckFeatureSupport(DXGI_FEATURE_PRESENT_ALLOW_TEARING, &allow, sizeof(allow))) && allow;
+                const HRESULT asked = factory5->CheckFeatureSupport(DXGI_FEATURE_PRESENT_ALLOW_TEARING,
+                    &allow, sizeof(allow));
+                tearing = SUCCEEDED(asked) && allow;
             }
             swapFlags = tearing ? DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING : 0u;
 
@@ -239,7 +252,8 @@ namespace GLibpp::Platform
         // velikosti (pred ni se musi pustit).
         const char* takeBackBuffer() noexcept
         {
-            return FAILED(swapChain->GetBuffer(0, IID_PPV_ARGS(&backBuffer))) ? "zadni buffer swap chainu neni" : nullptr;
+            const HRESULT hr = swapChain->GetBuffer(0, IID_PPV_ARGS(&backBuffer));
+            return FAILED(hr) ? "zadni buffer swap chainu neni" : nullptr;
         }
 
         // Neuspech za behu: nahlasit prvni z rady; ztracene zarizeni pustit,
@@ -259,7 +273,8 @@ namespace GLibpp::Platform
         {
             if (!failing)
             {
-                Core::Log::error("prezenter D3D11: %s (HRESULT 0x%08lX); dalsi selhani se nehlasi, dokud se to nepovede",
+                Core::Log::error("prezenter D3D11: %s (HRESULT 0x%08lX); "
+                                 "dalsi selhani se nehlasi, dokud se to nepovede",
                                  what, static_cast<unsigned long>(hr));
             }
             failing = true;
@@ -271,7 +286,8 @@ namespace GLibpp::Platform
             swapChain.Reset();
             context.Reset();
             device.Reset();
-            bufferWidth = bufferHeight = 0;
+            bufferWidth = 0;
+            bufferHeight = 0;
             showsSinceLoss = 0;
         }
 

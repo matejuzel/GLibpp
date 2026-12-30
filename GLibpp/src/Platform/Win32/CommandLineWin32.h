@@ -41,7 +41,8 @@ namespace GLibpp::Platform
         const std::unique_ptr<LPWSTR, decltype(&LocalFree)> wide(CommandLineToArgvW(commandLine, &count), &LocalFree);
         if (!wide)
         {
-            throw std::runtime_error("commandLineToUtf8: CommandLineToArgvW selhal (chyba " + std::to_string(GetLastError()) + ")");
+            throw std::runtime_error("commandLineToUtf8: CommandLineToArgvW selhal (chyba "
+                + std::to_string(GetLastError()) + ")");
         }
 
         args.reserve(static_cast<size_t>(count));
@@ -56,7 +57,8 @@ namespace GLibpp::Platform
             const int length = WideCharToMultiByte(CP_UTF8, 0, arg, -1, nullptr, 0, nullptr, nullptr);
             if (length <= 0)
             {
-                throw std::runtime_error("commandLineToUtf8: argument " + std::to_string(i) + " nejde prevest do UTF-8");
+                throw std::runtime_error("commandLineToUtf8: argument " + std::to_string(i)
+                    + " nejde prevest do UTF-8");
             }
             std::string utf8(static_cast<size_t>(length), '\0');
             WideCharToMultiByte(CP_UTF8, 0, arg, -1, utf8.data(), length, nullptr, nullptr);

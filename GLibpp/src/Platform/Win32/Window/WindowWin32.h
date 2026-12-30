@@ -49,7 +49,8 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
 class WindowWin32
 {
 
-    friend LRESULT CALLBACK WindowProc(HWND, UINT, WPARAM, LPARAM); // pouziva clenske metody tridy WindowWin32 -> proto friend
+    // pouziva clenske metody tridy WindowWin32 -> proto friend
+    friend LRESULT CALLBACK WindowProc(HWND, UINT, WPARAM, LPARAM);
 
 private:
     std::function<void(Input::KeyMap, bool)> onKeyEvent;
@@ -333,16 +334,16 @@ public:
 
             if (GetMonitorInfoW(hMonitor, &mi))
             {
-                MonitorData d;
-                d.handle = hMonitor;
-                d.name = mi.szDevice;
-                d.width = mi.rcMonitor.right - mi.rcMonitor.left;
-                d.height = mi.rcMonitor.bottom - mi.rcMonitor.top;
-                d.x = mi.rcMonitor.left;
-                d.y = mi.rcMonitor.top;
-                d.isPrimary = (mi.dwFlags & MONITORINFOF_PRIMARY);
+                MonitorData monitor;
+                monitor.handle = hMonitor;
+                monitor.name = mi.szDevice;
+                monitor.width = mi.rcMonitor.right - mi.rcMonitor.left;
+                monitor.height = mi.rcMonitor.bottom - mi.rcMonitor.top;
+                monitor.x = mi.rcMonitor.left;
+                monitor.y = mi.rcMonitor.top;
+                monitor.isPrimary = (mi.dwFlags & MONITORINFOF_PRIMARY);
 
-                list->push_back(d);
+                list->push_back(monitor);
             }
             return TRUE;
         };

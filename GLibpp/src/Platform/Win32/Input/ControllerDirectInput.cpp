@@ -144,11 +144,12 @@ namespace
                 auto* ctx = static_cast<Context*>(data);
                 // u HID zarizeni nese guidProduct.Data1 = MAKELONG(VID, PID)
                 const DWORD vidPid = instance->guidProduct.Data1;
-                Input::FoundController f;
-                f.id = Input::DeviceId{ static_cast<uint16_t>(LOWORD(vidPid)), static_cast<uint16_t>(HIWORD(vidPid)) };
-                f.name = toUtf8(instance->tszProductName);
+                Input::FoundController controller;
+                controller.id.vendor = static_cast<uint16_t>(LOWORD(vidPid));
+                controller.id.product = static_cast<uint16_t>(HIWORD(vidPid));
+                controller.name = toUtf8(instance->tszProductName);
                 ctx->guids->push_back(instance->guidInstance);
-                ctx->found->push_back(std::move(f));
+                ctx->found->push_back(std::move(controller));
                 return DIENUM_CONTINUE;
             };
 
@@ -286,13 +287,19 @@ namespace
                     continue;
                 }
 
-                m_ranges[a] = DirectInputAxisRange{ true, static_cast<int32_t>(range.lMin), static_cast<int32_t>(range.lMax) };
+                m_ranges[a] = DirectInputAxisRange{
+                    .present = true,
+                    .min = static_cast<int32_t>(range.lMin),
+                    .max = static_cast<int32_t>(range.lMax),
+                };
             }
         }
 
         void logCapabilities()
         {
-            static constexpr const char* kAxisNames[Input::kControllerAxisCount] = { "X", "Y", "Z", "RX", "RY", "RZ", "Slider0", "Slider1" };
+            static constexpr const char* kAxisNames[Input::kControllerAxisCount] = {
+                "X", "Y", "Z", "RX", "RY", "RZ", "Slider0", "Slider1",
+            };
 
             DIDEVCAPS caps{};
             caps.dwSize = sizeof(caps);
@@ -332,7 +339,8 @@ struct ControllerReaderDirectInput::Impl
     }
 };
 
-ControllerReaderDirectInput::ControllerReaderDirectInput(HWND window, ControllerControl& control, Input::ControllerState& out,
+ControllerReaderDirectInput::ControllerReaderDirectInput(HWND window, ControllerControl& control,
+                                                         Input::ControllerState& out,
                                                          std::function<bool(Input::DeviceId)> preferred, bool verbose)
     : m_impl(std::make_unique<Impl>(window, control, out, std::move(preferred), verbose))
 {

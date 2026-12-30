@@ -41,7 +41,8 @@ namespace GLibpp::Platform
             const bool ok = draw(dc, image);
             if (!ok && !failing)
             {
-                Core::Log::warning("okno: obraz %u x %u se nepodarilo nakreslit (dalsi selhani se nehlasi, dokud se to nepovede)",
+                Core::Log::warning("okno: obraz %u x %u se nepodarilo nakreslit "
+                                   "(dalsi selhani se nehlasi, dokud se to nepovede)",
                                    static_cast<unsigned>(image.width), static_cast<unsigned>(image.height));
             }
             failing = !ok;

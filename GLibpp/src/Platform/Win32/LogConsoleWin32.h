@@ -23,14 +23,20 @@ namespace GLibpp::Platform
     // Radek v UTF-16 s koncem radku ending (nejvys 2 znaky) a koncovou
     // nulou; vraci delku bez ni. Neplatne UTF-8 nahradi U+FFFD. Znaku
     // UTF-16 nikdy neni vic nez bajtu UTF-8, takze kLogLineSize + 3 staci.
-    inline size_t toWideLogLine(std::string_view line, const wchar_t* ending, wchar_t (&out)[Core::kLogLineSize + 3]) noexcept
+    inline size_t toWideLogLine(std::string_view line, const wchar_t* ending,
+        wchar_t (&out)[Core::kLogLineSize + 3]) noexcept
     {
         const size_t bytes = line.size() < Core::kLogLineSize ? line.size() : Core::kLogLineSize;
-        size_t length = bytes == 0 ? 0 : static_cast<size_t>(MultiByteToWideChar(
-            CP_UTF8, 0, line.data(), static_cast<int>(bytes), out, static_cast<int>(Core::kLogLineSize)));
+        size_t length = 0;
+        if (bytes > 0)
+        {
+            length = static_cast<size_t>(MultiByteToWideChar(CP_UTF8, 0, line.data(), static_cast<int>(bytes),
+                out, static_cast<int>(Core::kLogLineSize)));
+        }
         for (size_t i = 0; i < 2 && ending[i] != L'\0'; ++i)
         {
-            out[length++] = ending[i];
+            out[length] = ending[i];
+            ++length;
         }
         out[length] = L'\0';
         return length;
@@ -61,7 +67,8 @@ namespace GLibpp::Platform
         char text[Core::kLogLineSize + 2];
         size_t length = line.size() < Core::kLogLineSize ? line.size() : Core::kLogLineSize;
         std::memcpy(text, line.data(), length);
-        text[length++] = '\n';
+        text[length] = '\n';
+        ++length;
         std::fwrite(text, 1, length, stream);
         std::fflush(stream);
     }

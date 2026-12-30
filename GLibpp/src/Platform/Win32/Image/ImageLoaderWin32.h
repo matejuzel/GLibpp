@@ -108,16 +108,16 @@ namespace GLibpp::Platform
 
     private:
 
-        static std::wstring toWide(const std::string& s)
+        static std::wstring toWide(const std::string& utf8)
         {
-            if (s.empty())
+            if (utf8.empty())
             {
                 return {};
             }
-            const int len = MultiByteToWideChar(CP_UTF8, 0, s.c_str(), int(s.size()), nullptr, 0);
-            std::wstring w(size_t(len), L'\0');
-            MultiByteToWideChar(CP_UTF8, 0, s.c_str(), int(s.size()), w.data(), len);
-            return w;
+            const int length = MultiByteToWideChar(CP_UTF8, 0, utf8.c_str(), int(utf8.size()), nullptr, 0);
+            std::wstring wide(size_t(length), L'\0');
+            MultiByteToWideChar(CP_UTF8, 0, utf8.c_str(), int(utf8.size()), wide.data(), length);
+            return wide;
         }
     };
 
