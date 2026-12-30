@@ -8,7 +8,8 @@ paths:
 The solution holds a second project, **`GLibppTests`** (`GLibppTests/`, x64 only) — a console runner with no framework: `src/TestRunner.h` gives `check()`/`section()` and counts failures, each suite is one `runXxxTests()` called from `src/main.cpp`, exit code 0 means everything passed. The solution build above builds it too; run it with:
 
 ```sh
-./x64/Debug/GLibppTests.exe
+./x64/Debug/GLibppTests.exe --only shadow,staticset   # groups of the part being changed; an unknown name lists them
+./x64/Debug/GLibppTests.exe                           # all, only with the owner's yes (CLAUDE.md)
 ```
 
 It tests the **real** engine headers, not copies of the algorithms — `test_rasterizer.cpp` builds actual `RenderTargetDIB` targets (a small 40×40 DIB section plus a depth target) and calls the shipping `RasterizerDIB`. The engine's few `.cpp` files are compiled straight into the test project through `GlibEngine.props` (core group only, `GlibEngineWindow` false); there is no static library. Add new suites by declaring `runXxxTests()` in `TestRunner.h`, calling it from `main.cpp`, and adding the file to `GLibppTests.vcxproj` (+ `.filters`).

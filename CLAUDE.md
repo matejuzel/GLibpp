@@ -13,7 +13,9 @@ Only **x64** builds; the `Win32`/`x86` configurations cannot compile, so never f
 "/c/Program Files/Microsoft Visual Studio/2022/Community/MSBuild/Current/Bin/MSBuild.exe" \
   GLibpp.sln -p:Configuration=Debug -p:Platform=x64 -v:minimal -m
 
-# tests: console runner, exit code 0 = all passed
+# tests: console runner, exit code 0 = all passed; the groups of the part being changed (seconds):
+./x64/Debug/GLibppTests.exe --only shadow,staticset
+# all of them (over a minute): only with the owner's yes, see "When a change is done"
 ./x64/Debug/GLibppTests.exe
 ```
 
@@ -65,12 +67,14 @@ A change to the engine, the host or a backend is finished only when all of this 
 
 1. **Tests come from the contract**, not from what the code happens to do, and never pin a bug. Every new invariant has a deliberate mistake in `GLibppTests\mutace.ps1`, written with the test, and `mutace.ps1 -Check` passes (every pattern still matches the code). Running the mutations is not part of finishing a change (below). **Tests are written for the engine only** (owner, 2026-12-29): features of the engine, the host and the backends get tests; the applications (the demo, the examples, their data tools) need none for now. Their existing tests stay and must pass.
 2. **An independent reviewer has read it before the commit**: the agent `glib-reviewer` (Opus 5.5, medium effort; "review", "code review" and "CR" all mean this). Its findings are fixed or recorded in the backlog.
-3. **The whole solution builds in Debug without warnings and all tests pass.** Release is the owner's to build.
+3. **The whole solution builds in Debug without warnings and the tests of the changed part pass** (`--only`). All tests run only with the owner's yes (next paragraph). Release is the owner's to build.
 4. **What shows in a window was run** through `verifier-gui` (after asking; on the desktop with CUDA without asking) and the screenshots were looked at.
 5. **On the machine without CUDA**, after touching `Renderer`, `FramePipeline`, `Host::run`, `DemoGame` or the backend interface: `glib-cuda-check`. The same after touching CUDA code. That is "compiled with stand-ins", not "verified with CUDA".
 6. **The written record matches the code, in the same change** (the docs for each item are written with the item, even inside a batch): `docs/backlog.md` (status with date and commit, the "Stav k" line, a row in *Změny*, new problems as new items), `docs/schema/aplikace.html`, the contract comment at every public declaration, and this file or a rule under `.claude/rules/` when a fact in it changed.
 
-**Checks run in batches** (owner, 2026-12-11). Work goes in batches of 3–4 backlog items. Per item: points 2, 3 and 6 — build, one test run, the reviewer and the docs — and `mutace.ps1 -Check` (seconds; a pattern the item broke is fixed at once, not found at the end of the batch). Once per batch, before its commits: `glib-cuda-check` (point 5), `docs/schema/over.ps1` and the encoding check.
+**All tests run only with the owner's yes** (owner, 2026-12-30). While working, run just the groups of the part being changed (`GLibppTests.exe --only <groups>`; an unknown name lists them). Ask for the full run before a commit that changes the engine and after a large rework, once for the whole batch; an earlier yes does not carry over. A change that touches only an application, its data or the documentation needs no engine tests. When the full run did not happen, the commit message says so as "neověřeno". This holds for delegated agents too: they run only the groups they need.
+
+**Checks run in batches** (owner, 2026-12-11). Work goes in batches of 3–4 backlog items. Per item: points 2, 3 and 6 — build, one run of the affected test groups, the reviewer and the docs — and `mutace.ps1 -Check` (seconds; a pattern the item broke is fixed at once, not found at the end of the batch). Once per batch, before its commits: `glib-cuda-check` (point 5), `docs/schema/over.ps1` and the encoding check.
 
 **Ask before every launch: now, or later?** (owner, 2026-12-15). Before launching a windowed program, ask the owner whether to run it now or defer it to a later task or batch; a deferred launch is carried in the report and the backlog as "neověřeno" until it happens. Not on the desktop with CUDA (exception above): there launch without asking.
 
