@@ -475,3 +475,4 @@ Věci, které se zvažovaly a zatím se dělat nemají. Vrátit se k nim má smy
 | 2026-12-29 | Nové Funkce-42 až 45 (více průchodů, HDR, normálové mapy, výběr viditelných objektů). Pořadí: Funkce-40, 42 s 41, 43, 44 s 28 | vlastník: zapsat, co enginu chybí pro takové scény |
 | 2026-12-29 | Backend Direct3D 12 ukazuje snímky vlastním prezentérem (Present-2, Funkce-5 etapa 5) | vlastník: s D3D12 ať je i prezentér D3D12 |
 | 2026-12-29 | S CUDA ověřeno přes třicet položek (na stavu `8ebba51` 2026-12-23); poznámky u nich doplněny | vlastník: projít na stroji s CUDA neověřenou práci |
+| 2026-12-30 | Všechen kód (C++, CUDA, HLSL, GLSL) převedený na jednotné formátování (`649beee`): těla a příkazy v `if` a smyčkách vždy v bloku na vlastních řádcích, `{` na vlastním řádku, jeden příkaz na řádek. Bez změny chování; 315 úmyslných chyb má přepsaný vzor se stejným významem. Pravidla v `.claude/rules/zdrojove-soubory.md` | rozhodnutí vlastníka |

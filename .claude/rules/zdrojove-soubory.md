@@ -25,7 +25,7 @@ Project skills in `.claude/skills/` use the **`glib-` prefix** (`glib-add-file`,
 
 ## Layout: bodies on their own lines, always in braces (owner, 2026-12-30)
 
-New and changed code in C++, HLSL, GLSL and CUDA is written like this, however short it is:
+All code in C++, HLSL, GLSL and CUDA is written like this, however short it is (the whole tree was converted 2026-12-30):
 
 ```cpp
 float4 block(int i)
@@ -41,9 +41,15 @@ if (!ready)
 
 - The body of a function, a struct, an `if` / `else`, a loop never shares a line with its header, and both braces have their own line.
 - An `if`, `else`, `for` or `while` with a single command gets a block too.
+- The opening `{` has its own line everywhere a block of code or a type starts: namespaces, classes, `switch`, `try` / `catch`, `case X:` with a block, lambdas longer than one line. Not in initializer lists (`= {`, `MeshInstance{`) and `requires` expressions.
+- One statement per line. A comment about a whole short function or type goes above it, not behind it.
+- A blank line separates functions.
+- **May stay on one line:** a lambda with a single simple statement (`[](int a) { return a * 2; }`), `case X: return y;` with a single statement, an empty body (`{}`), a short `enum`.
+- New lines are at most 120 characters; older longer ones are not broken only for that.
+- Spaces, never tabs (4 per level); nothing at the end of a line; `T* x`, not `T *x`.
 - A long call or expression is split one argument per line where that shows its structure (the rows of a matrix).
 
-Older code still has many one-line bodies. A pattern in `GLibppTests/mutace.ps1` is an exact piece of code, so after changing the layout run `mutace.ps1 -Check` and fix the patterns it reports.
+A pattern in `GLibppTests/mutace.ps1` is an exact piece of code, so after changing the layout run `mutace.ps1 -Check` and fix the patterns it reports.
 
 ## Words with a fixed meaning in names (backlog `Engine-27`)
 
