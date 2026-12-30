@@ -662,15 +662,16 @@ namespace Weather
             return (uint32_t(std::clamp(alpha, 0.0f, 1.0f) * 255.0f + 0.5f) << 24) | 0xFFFFFFu;
         }
 
-        // nahodna cisla 0..1, pri kazdem behu stejna
-        struct Dice
+        // nahodna cisla, pri kazdem behu stejna
+        struct RandomSequence
         {
             uint32_t state = 12345;
 
-            float operator()()
+            // dalsi cislo, 0 <= x < 1
+            float next01()
             {
-                state = state * 1664525u + 1013904223u;
-                return float(state >> 8) / 16777216.0f;
+                state = state * 1664525u + 1013904223u;   // linearni kongruencni generator
+                return float(state >> 8) / 16777216.0f;   // hornich 24 bitu / 2^24
             }
         };
 
@@ -764,11 +765,13 @@ namespace Weather
         static MeshData stars()
         {
             MeshData m;
-            Dice dice;
+            RandomSequence random;
             for (uint32_t i = 0; i < 1400; ++i)
             {
-                const float y = dice() * 2.0f - 1.0f, a = dice() * 6.2831853f, flat = std::sqrt(1.0f - y * y);
-                const float bright = dice(), size = 0.9f + 1.5f * bright * bright * bright;
+                const float y = random.next01() * 2.0f - 1.0f;
+                const float a = random.next01() * 6.2831853f;
+                const float flat = std::sqrt(1.0f - y * y);
+                const float bright = random.next01(), size = 0.9f + 1.5f * bright * bright * bright;
                 const Mtx4 turn = facing(Vec4(std::cos(a) * flat, y, std::sin(a) * flat, 0.0f));
                 for (const auto& [cx, cy] : { std::pair{ -1.0f, -0.8f }, std::pair{ 1.0f, -0.8f }, std::pair{ 0.0f, 1.0f } })
                 {
@@ -803,12 +806,16 @@ namespace Weather
         static MeshData drops(const Drops& d)
         {
             MeshData m;
-            Dice dice;
+            RandomSequence random;
             for (uint32_t i = 0; i < d.count; ++i)
             {
-                const float x = dice() * d.box, y = dice() * d.box, z = dice() * d.box, a = dice() * 3.14159265f;
-                const float length = d.length + d.longer * dice(), dx = std::cos(a) * d.halfWidth, dz = std::sin(a) * d.halfWidth;
-                const float bright = d.bright + d.brighter * dice();
+                const float x = random.next01() * d.box;
+                const float y = random.next01() * d.box;
+                const float z = random.next01() * d.box;
+                const float a = random.next01() * 3.14159265f;
+                const float length = d.length + d.longer * random.next01();
+                const float dx = std::cos(a) * d.halfWidth, dz = std::sin(a) * d.halfWidth;
+                const float bright = d.bright + d.brighter * random.next01();
                 for (const Vec4& p : { Vec4(x - dx, y, z - dz, 1.0f), Vec4(x + dx, y, z + dz, 1.0f), Vec4(x + 0.03f, y + length, z, 1.0f) })
                 {
                     m.indices.push_back(uint32_t(m.positions.size()));
