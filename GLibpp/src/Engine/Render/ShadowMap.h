@@ -7,6 +7,7 @@
 #include "Viewport.h"
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <cstdint>
 
@@ -24,6 +25,10 @@ namespace GLibpp::Render
     // nechveji. Texely se pocitaji od kotvy blizko kamery (bod site s krokem
     // jako polomer pasma): od vzdaleneho pocatku sveta by se mrizka pri kazdem
     // pootoceni slunce posunula o mnoho texelu a stiny by blikaly. Pasma se prekryvaji, plati prvni, do ktereho bod padne.
+    //
+    // Vzdalena pasma se nemusi kreslit kazdy snimek (ShadowSettings::farInterval):
+    // reuse() misto noveho pasma necha to, ktere uz v mape je. Kazde pasmo ma
+    // proto vlastni osy svetla - mezitim se slunce pootocilo.
     struct ShadowMap
     {
         static constexpr uint32_t kMaxCascades = ShadowSettings::kMaxCascades;
@@ -35,10 +40,20 @@ namespace GLibpp::Render
 
         static constexpr float kNormalTexels = 1.5f; // odsazeni po normale pri bias 1 (Mesh.frag, Mesh.ps.hlsl)
 
+        static constexpr float kFarSlack = 0.1f;      // o kolik je vzdalene pasmo vetsi, aby vydrzelo pohyb kamery
+        static constexpr float kMaxTurnCos = 0.99995f; // o 0.01 rad otocene svetlo uz stare pasmo nesnese
+
+        // osy svetla ve svete; toward = ke svetlu
+        struct Axes
+        {
+            Vec4 right, up, toward;
+        };
+
         // stred v osach svetla a polomer
         struct Cascade
         {
             float x, y, z, radius;
+            Axes axes;
         };
 
         TargetHandle map = TARGET_INVALID;            // INVALID = bez stinu
@@ -46,7 +61,6 @@ namespace GLibpp::Render
         uint32_t tileSize = 0;                        // strana jednoho pasma v texelech
         ShadowSettings settings;                      // platne zadani, podle ktereho pasma vznikla
         float depthHalf = 0.0f;                       // polovina rozsahu hloubky, spolecna vsem pasmum
-        Vec4 right, up, toward;                       // osy svetla ve svete; toward = ke svetlu
         Cascade cascades[kMaxCascades] = {};
 
         bool enabled() const noexcept
@@ -80,11 +94,13 @@ namespace GLibpp::Render
             s.count = settings.cascades;
             s.tileSize = s.count == 1 ? mapSize : mapSize / 2;
             s.settings = settings;
-            s.toward = unit(towardLight.x / largest, towardLight.y / largest, towardLight.z / largest);
+            Axes axes;
+            axes.toward = unit(towardLight.x / largest, towardLight.y / largest, towardLight.z / largest);
             // vedlejsi osy: kolmo na svetlo a na tu osu sveta, se kterou nesplyva
-            s.right = std::fabs(s.toward.y) < 0.99f ? unit(s.toward.z, 0.0f, -s.toward.x) : unit(0.0f, -s.toward.z, s.toward.y);
-            s.up = Vec4(s.toward.y * s.right.z - s.toward.z * s.right.y, s.toward.z * s.right.x - s.toward.x * s.right.z,
-                        s.toward.x * s.right.y - s.toward.y * s.right.x, 0.0f);
+            const Vec4& toward = axes.toward;
+            axes.right = std::fabs(toward.y) < 0.99f ? unit(toward.z, 0.0f, -toward.x) : unit(0.0f, -toward.z, toward.y);
+            axes.up = Vec4(toward.y * axes.right.z - toward.z * axes.right.y, toward.z * axes.right.x - toward.x * axes.right.z,
+                           toward.x * axes.right.y - toward.y * axes.right.x, 0.0f);
 
             const Vec4 eye = eyeOf(view);
             const Vec4 ahead(-view.at(2, 0), -view.at(2, 1), -view.at(2, 2), 0.0f);
@@ -100,13 +116,14 @@ namespace GLibpp::Render
                 // rezerva: okraj, zaokrouhleni stredu, odsazeni po normale (lightReaching)
                 // a mekky okraj, ktery nesmi cist ze sousedniho pasma
                 const float spare = kEdgeTexels + 0.5f * float(kSieveTexels) + kNormalTexels * std::fmin(settings.bias, ShadowSettings::kMaxBias);
-                const float radius = (r + s.softReach()) / (1.0f - 2.0f * spare / float(s.tileSize));
+                const float slack = s.mayStay(i) ? kFarSlack : 0.0f;
+                const float radius = (r + s.softReach()) / (1.0f - 2.0f * spare / float(s.tileSize)) * (1.0f + slack);
                 const float step = float(kSieveTexels) * 2.0f * radius / float(s.tileSize);
                 const Vec4 p(eye.x + ahead.x * c, eye.y + ahead.y * c, eye.z + ahead.z * c, 1.0f);
                 const Vec4 anchor(std::round(eye.x / radius) * radius, std::round(eye.y / radius) * radius, std::round(eye.z / radius) * radius, 1.0f);
                 const Vec4 d(p.x - anchor.x, p.y - anchor.y, p.z - anchor.z, 0.0f);
-                s.cascades[i] = { dot(s.right, anchor) + std::floor(dot(s.right, d) / step + 0.5f) * step,
-                                  dot(s.up, anchor) + std::floor(dot(s.up, d) / step + 0.5f) * step, dot(s.toward, p), radius };
+                s.cascades[i] = { dot(axes.right, anchor) + std::floor(dot(axes.right, d) / step + 0.5f) * step,
+                                  dot(axes.up, anchor) + std::floor(dot(axes.up, d) / step + 0.5f) * step, dot(axes.toward, p), radius, axes };
                 largestRadius = std::fmax(largestRadius, radius);
                 from = to;
             }
@@ -114,6 +131,32 @@ namespace GLibpp::Render
             s.depthHalf = 2.0f * largestRadius + settings.casterReach;
             out = s;
             return true;
+        }
+
+        // Ktera pasma je v snimku frame potreba nakreslit (bit i = pasmo i).
+        // Ostatni prevezme z drawn, tedy z toho, co uz v mape je. drawn bez mapy
+        // nebo z jineho zadani = vsechna.
+        uint32_t reuse(const ShadowMap& drawn, uint32_t frame) noexcept
+        {
+            const uint32_t all = (1u << count) - 1u;
+            if (!(drawn.map == map) || drawn.count != count || drawn.tileSize != tileSize || drawn.depthHalf != depthHalf
+                || !(drawn.settings == settings))
+            {
+                return all;
+            }
+            uint32_t draw = 0;
+            for (uint32_t i = 0; i < count; ++i)
+            {
+                if (!mayStay(i) || due(i, frame) || !covers(drawn.cascades[i], cascades[i]))
+                {
+                    draw |= 1u << i;
+                }
+                else
+                {
+                    cascades[i] = drawn.cascades[i];
+                }
+            }
+            return draw;
         }
 
         // konec i-teho pasma od kamery: mezi rovnomernym a logaritmickym delenim
@@ -131,10 +174,11 @@ namespace GLibpp::Render
         }
 
         // Pohled a projekce svetla pro i-te pasmo a jeho misto v mape.
-        Mtx4 lightView() const noexcept
+        Mtx4 lightView(uint32_t i) const noexcept
         {
             Mtx4 m = Mtx4::Identity();
-            const Vec4* const axes[] = { &right, &up, &toward };
+            const Axes& a = cascades[i].axes;
+            const Vec4* const axes[] = { &a.right, &a.up, &a.toward };
             for (int r = 0; r < 3; ++r)
             {
                 m.at(r, 0) = axes[r]->x;
@@ -174,45 +218,42 @@ namespace GLibpp::Render
         {
             const Cascade& c = cascades[i];
             const float reach = c.radius + r;
-            return largeEnough(i, r) && std::fabs(dot(right, center) - c.x) <= reach
-                && std::fabs(dot(up, center) - c.y) <= reach && std::fabs(dot(toward, center) - c.z) <= depthHalf + r;
+            return largeEnough(i, r) && std::fabs(dot(c.axes.right, center) - c.x) <= reach
+                && std::fabs(dot(c.axes.up, center) - c.y) <= reach && std::fabs(dot(c.axes.toward, center) - c.z) <= depthHalf + r;
         }
 
-        // Radky konstant pro shadery (DrawConstants.h): 0 az 2 z prostoru kamery
-        // do os svetla s pocatkem v kamere, 3 az 6 pasma (stred od kamery,
-        // polomer), 7 = pocet pasem, 1 / (2 * depthHalf), strana pasma, dosah,
-        // 8 = ShadowSettings: lightSize (0 = okraj vsude stejny), softLimit, bias, fade.
-        static constexpr int kConstantRows = 9;
+        // Radky konstant pro shadery (DrawConstants.h): 3 * i az 3 * i + 2 z
+        // prostoru kamery do os svetla pasma i s pocatkem v jeho stredu,
+        // 12 polomery pasem, 13 = pocet pasem, 1 / (2 * depthHalf), strana pasma, dosah,
+        // 14 = ShadowSettings: lightSize (0 = okraj vsude stejny), softLimit, bias, fade.
+        static constexpr int kConstantRows = 3 * kMaxCascades + 3;
         void constants(const Mtx4& view, float (*rows)[4]) const noexcept
         {
             const Vec4 eye = eyeOf(view);
-            const Vec4* const axes[] = { &right, &up, &toward };
-            float origin[3];
-            for (int r = 0; r < 3; ++r)
-            {
-                const Vec4& a = *axes[r];
-                for (int c = 0; c < 3; ++c)
-                {
-                    rows[r][c] = view.at(c, 0) * a.x + view.at(c, 1) * a.y + view.at(c, 2) * a.z;
-                }
-                rows[r][3] = 0.0f;
-                origin[r] = dot(a, eye);
-            }
+            float* const radii = rows[3 * kMaxCascades];
             for (uint32_t i = 0; i < count; ++i)
             {
                 const Cascade& c = cascades[i];
-                float* const row = rows[3 + i];
-                row[0] = c.x - origin[0];
-                row[1] = c.y - origin[1];
-                row[2] = c.z - origin[2];
-                row[3] = c.radius;
+                const Vec4* const axes[] = { &c.axes.right, &c.axes.up, &c.axes.toward };
+                const float middle[] = { c.x, c.y, c.z };
+                for (int r = 0; r < 3; ++r)
+                {
+                    const Vec4& a = *axes[r];
+                    float* const row = rows[3 * i + r];
+                    for (int k = 0; k < 3; ++k)
+                    {
+                        row[k] = view.at(k, 0) * a.x + view.at(k, 1) * a.y + view.at(k, 2) * a.z;
+                    }
+                    row[3] = dot(a, eye) - middle[r];
+                }
+                radii[i] = c.radius;
             }
-            float* const last = rows[7];
+            float* const last = rows[3 * kMaxCascades + 1];
             last[0] = float(count);
             last[1] = 0.5f / depthHalf;
             last[2] = float(tileSize);
             last[3] = settings.distance;
-            float* const look = rows[8];
+            float* const look = rows[3 * kMaxCascades + 2];
             look[0] = settings.soft() ? settings.lightSize : 0.0f;
             look[1] = softReach();
             look[2] = std::fmin(settings.bias, ShadowSettings::kMaxBias);
@@ -220,6 +261,47 @@ namespace GLibpp::Render
         }
 
     private:
+
+        // Smi pasmo zustat v mape i pro dalsi snimky?
+        bool mayStay(uint32_t i) const noexcept
+        {
+            return interval(i) > 1;
+        }
+
+        // Po kolika snimcich se pasmo i kresli: nejvzdalenejsi po farInterval,
+        // kazde blizsi dvakrat casteji, prvni vzdy.
+        uint32_t interval(uint32_t i) const noexcept
+        {
+            return i == 0 ? 1u : std::max(std::bit_floor(settings.farInterval) >> (count - 1 - i), 1u);
+        }
+
+        // Je pasmo i v snimku frame na rade? Diky posunu o pul obdobi nevyjdou
+        // na jeden snimek dve pasma s ruznym obdobim.
+        bool due(uint32_t i, uint32_t frame) const noexcept
+        {
+            const uint32_t period = interval(i);
+            return frame % period == period / 2;
+        }
+
+        // Kryje pasmo nakreslene driv i to, co ma kryt nove? Obe jsou o
+        // kFarSlack vetsi, nez zaber potrebuje; o tolik se smi rozejit stredy.
+        bool covers(const Cascade& drawn, const Cascade& wanted) const noexcept
+        {
+            const Axes& to = wanted.axes;
+            const Axes& from = drawn.axes;
+            if (drawn.radius != wanted.radius || !(dot(from.toward, to.toward) >= kMaxTurnCos))
+            {
+                return false;
+            }
+            const Vec4 middle(to.right.x * wanted.x + to.up.x * wanted.y + to.toward.x * wanted.z,
+                              to.right.y * wanted.x + to.up.y * wanted.y + to.toward.y * wanted.z,
+                              to.right.z * wanted.x + to.up.z * wanted.y + to.toward.z * wanted.z, 1.0f);
+            // stred wanted je zaokrouhleny na mrizku, skutecny je az o pul kroku vedle
+            const float rounding = float(kSieveTexels) * wanted.radius / float(tileSize);
+            const float allowed = wanted.radius * (1.0f - 1.0f / (1.0f + kFarSlack)) - rounding;
+            return std::fabs(dot(from.right, middle) - drawn.x) <= allowed && std::fabs(dot(from.up, middle) - drawn.y) <= allowed
+                && std::fabs(dot(from.toward, middle) - drawn.z) <= allowed;
+        }
 
         static float dot(const Vec4& a, const Vec4& b) noexcept
         {

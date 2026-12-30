@@ -82,6 +82,7 @@ namespace GLibpp::Render
         }
 
         void shadowMapBegin(TargetHandle, bool) noexcept {}
+        void shadowMapClear(TargetHandle, const Viewport&) noexcept {}
         void shadowMapEnd(TargetHandle) noexcept {}
 
         // streamovane misto zustane prazdne, kresli se nahradni textura

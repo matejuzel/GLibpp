@@ -80,7 +80,7 @@ namespace ShadowTest
                             bool inside = false;
                             for (uint32_t i = 0; i < s.count && !inside; ++i)
                             {
-                                const Vec4 c = s.lightProjection(i) * (s.lightView() * p);
+                                const Vec4 c = s.lightProjection(i) * (s.lightView(i) * p);
                                 // i s odsazenim po normale a mistem na mekky okraj (Mesh.frag)
                                 const float edge = 1.0f - 2.0f * (ShadowMap::kEdgeTexels + 1.5f * settings.bias) / float(s.tileSize)
                                     - s.softReach() / s.cascades[i].radius;
@@ -131,7 +131,7 @@ namespace ShadowTest
         {
             const float angle = 0.9f + float(frame) * 7.3e-5f;   // den za 24 minut, 60 snimku za sekundu
             const ShadowMap s = fitted(view, Vec4(std::cos(angle), std::sin(angle), 0.35f, 0.0f));
-            const Vec4 c = s.lightProjection(0) * (s.lightView() * p);
+            const Vec4 c = s.lightProjection(0) * (s.lightView(0) * p);
             const float at[2] = { c.x * 0.5f * float(s.tileSize), c.y * 0.5f * float(s.tileSize) };
             for (int k = 0; k < 2 && frame > 0; ++k)
             {
@@ -166,7 +166,7 @@ namespace ShadowTest
                                      eye.z + view.at(0, 2) * px + view.at(1, 2) * py - view.at(2, 2) * z, 1.0f);
                         for (const auto& c : s.cascades)
                         {
-                            inside = inside && std::fabs(s.toward.x * p.x + s.toward.y * p.y + s.toward.z * p.z - c.z) < s.depthHalf;
+                            inside = inside && std::fabs(s.cascades[0].axes.toward.x * p.x + s.cascades[0].axes.toward.y * p.y + s.cascades[0].axes.toward.z * p.z - c.z) < s.depthHalf;
                         }
                     }
                 }
@@ -179,7 +179,7 @@ namespace ShadowTest
     {
         const Vec4 eye(100.0f, 10.0f, 50.0f, 1.0f);
         const ShadowMap s = fitted(viewFrom(eye, 0.0f, 0.0f), Vec4(0.2f, 1.0f, 0.1f, 0.0f));
-        const Vec4 ahead(100.0f, 5.0f, 45.0f, 1.0f), above(ahead.x + 300.0f * s.toward.x, ahead.y + 300.0f * s.toward.y, ahead.z + 300.0f * s.toward.z, 1.0f);
+        const Vec4 ahead(100.0f, 5.0f, 45.0f, 1.0f), above(ahead.x + 300.0f * s.cascades[0].axes.toward.x, ahead.y + 300.0f * s.cascades[0].axes.toward.y, ahead.z + 300.0f * s.cascades[0].axes.toward.z, 1.0f);
         const Vec4 aside(100.0f + 3.0f * s.cascades[3].radius, 5.0f, 45.0f, 1.0f);
         check(s.casts(0, ahead, 0.1f) && !s.casts(3, ahead, 0.1f) && s.casts(3, ahead, 5.0f), "stiny: drobnost vrha stin jen v blizkem pasmu");
         check(s.casts(0, above, 1.0f) && !s.casts(3, aside, 5.0f) && s.casts(3, aside, 3.0f * s.cascades[3].radius), "stiny: vrha objekt nad pasmem, ne vedle nej");
@@ -190,9 +190,12 @@ namespace ShadowTest
     void testDepthAndConstants()
     {
         const Mtx4 view = viewFrom(Vec4(300.0f, 40.0f, -500.0f, 1.0f), 2.0f, -0.3f);
-        const ShadowMap s = fitted(view, Vec4(0.5f, 0.6f, 0.1f, 0.0f));
-        const Vec4 p(290.0f, 35.0f, -490.0f, 1.0f), nearer(p.x + 5.0f * s.toward.x, p.y + 5.0f * s.toward.y, p.z + 5.0f * s.toward.z, 1.0f);
-        const Vec4 far = s.lightProjection(1) * (s.lightView() * p), near = s.lightProjection(1) * (s.lightView() * nearer);
+        ShadowMap s = fitted(view, Vec4(0.5f, 0.6f, 0.1f, 0.0f), { .distance = kDistance, .farInterval = 8 });
+        // pasma 2 a 3 jsou z minula, z trochu jineho smeru svetla a mista
+        const ShadowMap drawn = fitted(viewFrom(Vec4(300.5f, 40.0f, -500.0f, 1.0f), 2.0f, -0.3f), Vec4(0.503f, 0.6f, 0.1f, 0.0f), s.settings);
+        check(s.reuse(drawn, 1) == 0b0011u, "stiny: pasmo, ktere neni na rade, zustane");
+        const Vec4 p(290.0f, 35.0f, -490.0f, 1.0f), nearer(p.x + 5.0f * s.cascades[0].axes.toward.x, p.y + 5.0f * s.cascades[0].axes.toward.y, p.z + 5.0f * s.cascades[0].axes.toward.z, 1.0f);
+        const Vec4 far = s.lightProjection(1) * (s.lightView(1) * p), near = s.lightProjection(1) * (s.lightView(1) * nearer);
         check(near.z < far.z && std::fabs(near.x - far.x) < 1e-3f && std::fabs(near.y - far.y) < 1e-3f, "stiny: posun ke svetlu zmensi jen hloubku");
 
         float rows[ShadowMap::kConstantRows][4];
@@ -201,13 +204,17 @@ namespace ShadowTest
         bool agree = true;
         for (uint32_t i = 0; i < ShadowMap::kMaxCascades; ++i)
         {
-            const Vec4 c = s.lightProjection(i) * (s.lightView() * p);
-            const auto axis = [&](int r) { return rows[r][0] * v.x + rows[r][1] * v.y + rows[r][2] * v.z - rows[3 + i][r]; };
-            agree = agree && std::fabs(axis(0) / rows[3 + i][3] - c.x) < 1e-3f && std::fabs(axis(1) / rows[3 + i][3] - c.y) < 1e-3f
-                && std::fabs((0.5f - axis(2) * rows[7][1]) - (0.5f * c.z + 0.5f)) < 1e-4f;
+            const Vec4 c = s.lightProjection(i) * (s.lightView(i) * p);
+            const auto axis = [&](int r)
+            {
+                const float* const row = rows[3 * i + r];
+                return row[0] * v.x + row[1] * v.y + row[2] * v.z + row[3];
+            };
+            agree = agree && std::fabs(axis(0) / rows[12][i] - c.x) < 1e-3f && std::fabs(axis(1) / rows[12][i] - c.y) < 1e-3f
+                && std::fabs((0.5f - axis(2) * rows[13][1]) - (0.5f * c.z + 0.5f)) < 1e-4f;
         }
-        check(agree && rows[7][0] == 4.0f && rows[7][2] == 2048.0f && rows[7][3] == kDistance
-              && rows[8][0] == 0.0f && rows[8][1] == 0.0f && rows[8][2] == 1.0f && rows[8][3] == 0.1f, "stiny: konstanty shaderu odpovidaji maticim svetla");
+        check(agree && rows[13][0] == 4.0f && rows[13][2] == 2048.0f && rows[13][3] == kDistance
+              && rows[14][0] == 0.0f && rows[14][1] == 0.0f && rows[14][2] == 1.0f && rows[14][3] == 0.1f, "stiny: konstanty shaderu odpovidaji maticim svetla");
 
         bool tiles = true;
         for (uint32_t i = 0; i < 4; ++i)
@@ -216,6 +223,113 @@ namespace ShadowTest
             tiles = tiles && t.width == 2048 && t.height == 2048 && t.x == (i % 2) * 2048 && t.y == (i / 2) * 2048;
         }
         check(tiles, "stiny: kazde pasmo ma svou ctvrtinu mapy");
+    }
+
+    // Lezi zaber mezi from a to (vzdalenosti od kamery) cely v pasmu i? Meri se maticemi.
+    bool coversView(const ShadowMap& s, uint32_t i, const Vec4& eye, float yaw, float pitch, float from, float to)
+    {
+        const Mtx4 view = viewFrom(eye, yaw, pitch);
+        const float half = std::tan(kFov * 0.5f), edge = 1.0f - 2.0f * ShadowMap::kEdgeTexels / float(s.tileSize);
+        bool inside = true;
+        for (const float z : { from, to })
+        {
+            for (const float x : { -1.0f, 1.0f })
+            {
+                for (const float y : { -1.0f, 1.0f })
+                {
+                    const float px = x * z * half * kAspect, py = y * z * half;
+                    const Vec4 p(eye.x + view.at(0, 0) * px + view.at(1, 0) * py - view.at(2, 0) * z, eye.y + view.at(0, 1) * px + view.at(1, 1) * py - view.at(2, 1) * z,
+                                 eye.z + view.at(0, 2) * px + view.at(1, 2) * py - view.at(2, 2) * z, 1.0f);
+                    const Vec4 c = s.lightProjection(i) * (s.lightView(i) * p);
+                    inside = inside && std::fabs(c.x) <= edge && std::fabs(c.y) <= edge && std::fabs(c.z) <= 1.0f;
+                }
+            }
+        }
+        return inside;
+    }
+
+    // Vzdalena pasma se nekresli kazdy snimek (farInterval), ale zaber kryji porad.
+    void testReuse()
+    {
+        const Vec4 light(0.4f, 0.7f, -0.3f, 0.0f), eye(10.0f, 5.0f, 20.0f, 1.0f);
+        const Render::ShadowSettings settings{ .distance = kDistance, .farInterval = 8 };
+        const Mtx4 view = viewFrom(eye, 0.3f, -0.2f);
+        const ShadowMap still = fitted(view, light, settings);
+
+        int times[4] = {}, most = 0;
+        for (uint32_t frame = 0; frame < 16; ++frame)
+        {
+            ShadowMap s = still;
+            const uint32_t draw = s.reuse(still, frame);
+            int far = 0;
+            for (uint32_t i = 0; i < 4; ++i)
+            {
+                times[i] += int(draw >> i & 1u);
+                far += i > 0 ? int(draw >> i & 1u) : 0;
+            }
+            most = std::max(most, far);
+        }
+        check(times[0] == 16 && times[1] == 8 && times[2] == 4 && times[3] == 2 && most == 1, "stiny: stojici kamera kresli za snimek nejvys jedno vzdalene pasmo");
+
+        // chuze s otacenim: co se necha, kryje zaber, co uz ne, se prekresli
+        ShadowMap drawn = still;
+        bool covered = true;
+        int kept = 0, forced = 0;
+        for (uint32_t frame = 0; frame < 400; ++frame)
+        {
+            const float at = float(frame), turn = frame < 200 ? 0.002f : 0.03f;
+            const Vec4 moved(eye.x + 0.05f * at, eye.y, eye.z - 0.03f * at, 1.0f);
+            const float yaw = 0.3f + turn * at;
+            ShadowMap s;
+            s.map = still.map;
+            covered = covered && ShadowMap::fit(s, viewFrom(moved, yaw, -0.2f), kProjection, Vec4(0.4f + 1e-4f * at, 0.7f, -0.3f, 0.0f), settings, 4096);
+            const uint32_t draw = s.reuse(drawn, frame);
+            for (uint32_t i = 1; i < 4; ++i)
+            {
+                const uint32_t interval = 1u << i;
+                kept += (draw >> i & 1u) == 0;
+                forced += (draw >> i & 1u) != 0 && frame % interval != interval / 2;
+                covered = covered && coversView(s, i, moved, yaw, -0.2f, ShadowMap::splitEnd(i - 1, settings), ShadowMap::splitEnd(i, settings));
+            }
+            drawn = s;
+        }
+        check(covered && kept > 400 && forced > 20, "stiny: ponechane pasmo zaber porad kryje (nechano " + std::to_string(kept) + ", vynuceno " + std::to_string(forced) + ")");
+
+        // cokoli jineho nez drobny pohyb = kreslit vsechno
+        const auto redrawn = [&](const ShadowMap& now, const ShadowMap& before)
+        {
+            ShadowMap s = now;
+            return s.reuse(before, 0) == 0b1111u;
+        };
+        Render::ShadowSettings coarser = settings;
+        coarser.casterDetail = 0.5f;
+        ShadowMap elsewhere = still;
+        elsewhere.map = Render::TargetHandle{ 2, 1 };
+        check(!redrawn(still, still) && redrawn(still, ShadowMap{}) && redrawn(still, elsewhere) && redrawn(still, fitted(view, light, coarser))
+              && redrawn(still, fitted(view, light, settings, 2048)) && redrawn(still, fitted(view, Vec4(0.45f, 0.7f, -0.3f, 0.0f), settings))
+              && redrawn(still, fitted(viewFrom(Vec4(80.0f, 5.0f, 20.0f, 1.0f), 0.3f, -0.2f), light, settings)), "stiny: jina mapa, nastaveni, svetlo nebo misto = vsechna pasma znovu");
+        // posun presne podel svetla: do stran se stred pasma nehne, jen do hloubky
+        const Vec4& to = still.cascades[0].axes.toward;
+        const Vec4 higher(eye.x + 60.0f * to.x, eye.y + 60.0f * to.y, eye.z + 60.0f * to.z, 1.0f);
+        check(redrawn(still, fitted(viewFrom(higher, 0.3f, -0.2f), light, settings)), "stiny: i posun podel svetla pasma prekresli");
+
+        // za kolik snimku se kresli pasma pri jinem poctu a obdobi
+        const auto drawnIn = [&](uint32_t cascades, uint32_t farInterval, uint32_t band)
+        {
+            const ShadowMap all = fitted(view, light, { .distance = kDistance, .cascades = cascades, .farInterval = farInterval });
+            int n = 0;
+            for (uint32_t frame = 0; frame < 64; ++frame)
+            {
+                ShadowMap s = all;
+                n += int(s.reuse(all, frame) >> band & 1u);
+            }
+            return n;
+        };
+        check(drawnIn(4, 64, 3) == 1 && drawnIn(4, 64, 1) == 4 && drawnIn(4, 64, 0) == 64 && drawnIn(2, 8, 1) == 8 && drawnIn(4, 11, 3) == 8 && drawnIn(4, 2, 3) == 32
+              && drawnIn(4, 2, 1) == 64, "stiny: nejvzdalenejsi pasmo po farInterval snimcich, blizsi dvakrat casteji");
+        const ShadowMap usual = fitted(view, light);
+        check(redrawn(usual, usual) && usual.cascades[3].radius < still.cascades[3].radius && usual.cascades[0].radius == still.cascades[0].radius,
+              "stiny: s farInterval 1 se kresli vsechno a pasma nemaji rezervu");
     }
 
     void testRefused()
@@ -235,7 +349,7 @@ namespace ShadowTest
         }
         refused = refused && !ShadowMap::fit(s, view, Mtx4::Identity(), up, { .distance = 10.0f }, 4096) && !ShadowMap::fit(s, view, kProjection, up, { .distance = 10.0f }, 128);
         for (const Render::ShadowSettings& wrong : std::initializer_list<Render::ShadowSettings>{ { .lightSize = -1.0f }, { .lightSize = nan }, { .softLimit = inf }, { .cascades = 0 },
-             { .cascades = 5 }, { .nearDetail = 1.1f }, { .casterReach = nan }, { .minCasterTexels = -1.0f }, { .casterDetail = 0.0f }, { .casterDetail = 0.001f }, { .casterDetail = 1.5f }, { .casterDetail = nan }, { .bias = -0.1f }, { .fade = 2.0f } })
+             { .cascades = 5 }, { .nearDetail = 1.1f }, { .casterReach = nan }, { .minCasterTexels = -1.0f }, { .casterDetail = 0.0f }, { .casterDetail = 0.001f }, { .casterDetail = 1.5f }, { .casterDetail = nan }, { .farInterval = 0 }, { .farInterval = 65 }, { .bias = -0.1f }, { .fade = 2.0f } })
         {
             refused = refused && !ShadowMap::fit(s, view, kProjection, up, wrong, 4096);
         }
@@ -257,13 +371,13 @@ namespace ShadowTest
         const ShadowMap even = fitted(view, light, { .distance = kDistance, .nearDetail = 0.0f });
         check(even.cascades[0].radius > 2.0f * usual.cascades[0].radius, "stiny: nearDetail zkrati blizka pasma");
         const float up = usual.depthHalf - 200.0f;   // vychozi casterReach je 400
-        const Vec4 above(100.0f + up * usual.toward.x, 5.0f + up * usual.toward.y, 45.0f + up * usual.toward.z, 1.0f);
+        const Vec4 above(100.0f + up * usual.cascades[0].axes.toward.x, 5.0f + up * usual.cascades[0].axes.toward.y, 45.0f + up * usual.cascades[0].axes.toward.z, 1.0f);
         check(usual.casts(0, above, 1.0f) && !fitted(view, light, { .distance = kDistance, .casterReach = 10.0f }).casts(0, above, 1.0f), "stiny: casterReach omezi vysku");
         const Vec4 ahead(100.0f, 5.0f, 45.0f, 1.0f);
         check(!usual.casts(3, ahead, 0.1f) && fitted(view, light, { .distance = kDistance, .minCasterTexels = 0.0f }).casts(3, ahead, 0.1f), "stiny: minCasterTexels pusti i drobnosti");
         float rows[ShadowMap::kConstantRows][4];
         fitted(view, light, { .distance = kDistance, .lightSize = 0.03f, .softLimit = 0.7f, .bias = 2.0f, .fade = 0.0f }).constants(view, rows);
-        check(rows[8][0] == 0.03f && rows[8][1] == 0.7f && rows[8][2] == 2.0f && rows[8][3] > 0.0f && rows[8][3] < 0.001f, "stiny: mekkost, odsazeni a konec dosahu jdou shaderu");
+        check(rows[14][0] == 0.03f && rows[14][1] == 0.7f && rows[14][2] == 2.0f && rows[14][3] > 0.0f && rows[14][3] < 0.001f, "stiny: mekkost, odsazeni a konec dosahu jdou shaderu");
         using Render::softShadowSampleCount;
         check(softShadowSampleCount(0) == 9 && softShadowSampleCount(9) == 9 && softShadowSampleCount(10) == 18 && softShadowSampleCount(18) == 18 && softShadowSampleCount(4000000000u) == 63,
               "stiny: pocet cteni je nasobek deviti");
@@ -357,6 +471,14 @@ namespace ShadowTest
         {
             ++begun;
             clears.push_back(clear);
+        }
+
+        std::vector<Render::Viewport> cleared;
+
+        void shadowMapClear(Render::TargetHandle, const Render::Viewport& area)
+        {
+            order = order && begun > ended;
+            cleared.push_back(area);
         }
 
         void shadowMapEnd(Render::TargetHandle)
@@ -516,6 +638,48 @@ namespace ShadowTest
             ignored = ignored && passes(usualDetail(fullTree, wrong)) > 0 && passes(usualDetail(silhouette, wrong)) == 0;
         }
         check(ignored, "castShadows: neplatny casterDetail instance nic nemeni");
+    }
+
+    // Druhe prehrani s tymz SubmitState necha v mape pasma, ktera nejsou na rade.
+    void testReplayAgain()
+    {
+        Assets::ResourceManager resources;
+        Assets::MeshInstance cube;
+        cube.mesh = resources.meshRegister(Geometry::MeshFactory::CreateCube(20.0f));
+        cube.material = resources.materialRegister({ .shader = Assets::FragmentShaderId::Lambert });
+        cube.localTransform = Mtx4::Translation(0.0f, 0.0f, -10.0f);
+        const auto set = resources.staticSetRegister({ cube }), other = resources.staticSetRegister({ cube });
+        Render::SubmitState submit;
+        submit.shadowMap = Render::TargetHandle{ 7, 1 };
+        submit.shadowMapSize = 1024;
+        const auto replay = [&](Assets::StaticSetHandle casters, uint32_t interval)
+        {
+            Render::DrawList list(8);
+            list.setProjection(kProjection);
+            list.setViewport({ 0, 0, 640, 480 });
+            list.setLight(Vec4(0.0f, 1.0f, 0.0f, 0.0f), 0.3f);
+            list.castShadows(casters, { .distance = 100.0f, .farInterval = interval });
+            Recorder backend;
+            Render::DrawingState state;
+            Render::MeshDrawItem arena[8];
+            Render::submitDrawList(backend, state, list.begin(), list.end(), resources, arena, 8, submit);
+            return backend;
+        };
+        const auto drawnOnlyInto = [](const Recorder& r)
+        {
+            return std::all_of(r.draws.begin(), r.draws.end(), [&](const auto& d)
+            {
+                return std::any_of(r.cleared.begin(), r.cleared.end(), [&](const Render::Viewport& t) { return t.x == d.tileX && t.y == d.tileY; });
+            });
+        };
+        const Recorder first = replay(set, 8), second = replay(set, 8);
+        check(first.clears == std::vector<bool>{ true } && first.cleared.empty() && first.draws.size() == 4, "castShadows: poprve se kresli vsechna pasma");
+        check(second.clears == std::vector<bool>{ false } && second.cleared.size() == 2 && second.draws.size() == 2 && drawnOnlyInto(second) && second.order && second.ended == 1,
+              "castShadows: podruhe jen pasma na rade, jejich misto se predtim smaze");
+        const Recorder third = replay(set, 8);
+        check(third.cleared.size() == 2 && drawnOnlyInto(third) && third.cleared[1].y != second.cleared[1].y, "castShadows: v dalsim snimku je na rade jine pasmo");
+        check(replay(other, 8).clears == std::vector<bool>{ true }, "castShadows: s jinou sadou se kresli vsechno");
+        check(replay(other, 1).draws.size() == 4 && replay(other, 1).draws.size() == 4, "castShadows: s farInterval 1 pokazde vsechno");
     }
 
     // Smer od svetla patri prave te stene, kterou vybere shader (nejvetsi
@@ -753,7 +917,9 @@ namespace GLibppTests
         ShadowTest::testDepthReach();
         ShadowTest::testDepthAndConstants();
         ShadowTest::testRefused();
+        ShadowTest::testReuse();
         ShadowTest::testReplay();
+        ShadowTest::testReplayAgain();
         section("Bodova svetla (Funkce-41)");
         ShadowTest::testPointFaces();
         ShadowTest::testPointReplay();

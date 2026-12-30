@@ -87,7 +87,8 @@
 // vyhlazeni hran (vychozi 4, 1 = bez), --stiny <metru> dosah stinu slunce a
 // mesice (vychozi 100, 0 = bez), --detail-stinu <0.05..1> od jake casti
 // vzdalenosti vrha stin hrubsi uroven modelu a trava zadny (vychozi 0.5, 1 =
-// jako v obraze), --drobne-stiny <bodu mapy> polomer nejmensiho predmetu,
+// jako v obraze), --obnova-stinu <1..64> kolikaty snimek nejpozdeji prekresli
+// nejvzdalenejsi stiny (vychozi 8, 1 = kazdy), --drobne-stiny <bodu mapy> polomer nejmensiho predmetu,
 // ktery vrha stin, --mekkost <nasobek> sirka jejich okraju
 // (vychozi 1, 0 = ostre), --svetel <n> kolik nejblizsich bodovych svetel
 // se kresli (vychozi 8, 0 = zadne), --stinicich <n> kolik z nich vrha stin
@@ -268,6 +269,7 @@ namespace
         bool torchAtStart = false;       // --pochoden
         float softness = 1.0f;           // --mekkost
         float shadowDetail = 0.5f;       // --detail-stinu
+        uint32_t shadowInterval = 8;     // --obnova-stinu
         float smallestCaster = 6.0f;     // --drobne-stiny
 
         // nastavi setup, pak se nemeni (cte je i render vlakno)
@@ -624,6 +626,7 @@ namespace
                 .lightSize = flash ? 0.0f : kSunSize * state.softness,
                 .minCasterTexels = smallestCaster,
                 .casterDetail = shadowDetail,
+                .farInterval = shadowInterval,
             };
         }
 
@@ -844,6 +847,12 @@ namespace
                 game.shadowDetail = numberBetween(nextValue(), 0.05f, 1.0f,
                     "--detail-stinu chce 0.05 az 1 (0.5 = stin vrha silueta uz od poloviny vzdalenosti, 1 = stejne jako obraz)");
             }
+            else if (arg == "--obnova-stinu")
+            {
+                const float frames = numberBetween(nextValue(), 1.0f, float(Render::ShadowSettings::kMaxFarInterval),
+                    "--obnova-stinu chce 1 az 64 (kolikaty snimek nejpozdeji prekresli nejvzdalenejsi stiny, zaokrouhli se dolu na 1, 2, 4, 8...; 1 = kazdy)");
+                game.shadowInterval = static_cast<uint32_t>(frames);
+            }
             else if (arg == "--drobne-stiny")
             {
                 game.smallestCaster = numberBetween(nextValue(), 0.0f, 1000.0f,
@@ -898,7 +907,7 @@ namespace
             {
                 throw std::runtime_error("neznamy prepinac: " + arg
                     + " (znam --data, --stats, --telemetrie, --bez-vsync, --pohledy, --hodina, --pocasi, --start, --msaa,"
-                    + " --stiny, --detail-stinu, --drobne-stiny, --mekkost, --svetel, --stinicich, --pochoden, "
+                    + " --stiny, --detail-stinu, --obnova-stinu, --drobne-stiny, --mekkost, --svetel, --stinicich, --pochoden, "
                     + std::string(Host::kHostOptionsHelp) + ")");
             }
         }

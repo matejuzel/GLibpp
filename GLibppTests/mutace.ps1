@@ -1182,12 +1182,70 @@ $mutations = @(
     @{ Name = "pohled: cte se i mimo hloubku"; File = "GLibpp\src\Engine\Render\Backend\Common\GuardedBackend.h"; Edits = @(
         @{ Old = 'uint64_t(source.x) + source.width > from.width'
            New = 'false' }) },
+    @{ Name = "stiny: vzdalena pasma bez rezervy"; File = "GLibpp\src\Engine\Render\ShadowMap.h"; Edits = @(
+        @{ Old = 'const float slack = s.mayStay(i) ? kFarSlack : 0.0f;'
+           New = 'const float slack = 0.0f;' }) },
+    @{ Name = "stiny: stare pasmo se nepoznava podle zaberu"; File = "GLibpp\src\Engine\Render\ShadowMap.h"; Edits = @(
+        @{ Old = 'if (!mayStay(i) || due(i, frame) || !covers(drawn.cascades[i], cascades[i]))'
+           New = 'if (!mayStay(i) || due(i, frame))' }) },
+    @{ Name = "stiny: pasmo se casem neobnovi"; File = "GLibpp\src\Engine\Render\ShadowMap.h"; Edits = @(
+        @{ Old = 'if (!mayStay(i) || due(i, frame) ||'
+           New = 'if (!mayStay(i) ||' }) },
+    @{ Name = "stiny: vsechna vzdalena pasma v jednom snimku"; File = "GLibpp\src\Engine\Render\ShadowMap.h"; Edits = @(
+        @{ Old = 'return frame % period == period / 2;'
+           New = 'return frame % period == 0;' }) },
+    @{ Name = "stiny: nejblizsi pasmo se necha taky"; File = "GLibpp\src\Engine\Render\ShadowMap.h"; Edits = @(
+        @{ Old = 'return i == 0 ? 1u : std::max('
+           New = 'return std::max(' }) },
+    @{ Name = "stiny: farInterval 1 pasma necha"; File = "GLibpp\src\Engine\Render\ShadowMap.h"; Edits = @(
+        @{ Old = 'return interval(i) > 1;'
+           New = 'return i > 0;' }) },
+    @{ Name = "stiny: otocene svetlo stare pasmo necha"; File = "GLibpp\src\Engine\Render\ShadowMap.h"; Edits = @(
+        @{ Old = 'drawn.radius != wanted.radius || !(dot(from.toward, to.toward) >= kMaxTurnCos)'
+           New = 'drawn.radius != wanted.radius' }) },
+    @{ Name = "stiny: jine nastaveni pasma necha"; File = "GLibpp\src\Engine\Render\ShadowMap.h"; Edits = @(
+        @{ Old = '                || !(drawn.settings == settings))'
+           New = '                )' }) },
+    @{ Name = "stiny: jina sada pasma necha"; File = $submit; Edits = @(
+        @{ Old = 'r.state.shadowSetBefore == set ? r.state.shadowsBefore : ShadowMap{}'
+           New = 'r.state.shadowsBefore' }) },
+    @{ Name = "stiny: ponechane pasmo se kresli do nesmazane mapy"; File = $submit; Edits = @(
+        @{ Old = 'r.backend.shadowMapClear(map, shadows.tile(i));'
+           New = '' }) },
+    @{ Name = "stiny: pasma se porad smazou vsechna"; File = $submit; Edits = @(
+        @{ Old = 'r.backend.shadowMapBegin(map, whole);'
+           New = 'r.backend.shadowMapBegin(map, true);' }) },
+    @{ Name = "stiny: opengl smaze misto pasma celou mapu"; File = $backendGl; Edits = @(
+        @{ Old = '                api.Enable(gl::kScissorTest);
+                api.Scissor(int32_t(area.x)'
+           New = '                api.Scissor(int32_t(area.x)' }) },
+    @{ Name = "stiny: d3d12 smaze misto pasma celou mapu"; File = $backendD3D12; Edits = @(
+        @{ Old = 'Target::kDepthFar, 0, 1, &part);'
+           New = 'Target::kDepthFar, 0, 0, nullptr);' }) },
+    @{ Name = "stiny: vsechna vzdalena pasma po stejnem poctu snimku"; File = "GLibpp\src\Engine\Render\ShadowMap.h"; Edits = @(
+        @{ Old = ' >> (count - 1 - i), 1u)'
+           New = ', 1u)' }) },
+    @{ Name = "stiny: posun podel svetla se nepozna"; File = "GLibpp\src\Engine\Render\ShadowMap.h"; Edits = @(
+        @{ Old = '
+                && std::fabs(dot(from.toward, middle) - drawn.z) <= allowed;'
+           New = ';' }) },
+    @{ Name = "stiny: konstanty s osami prvniho pasma"; File = "GLibpp\src\Engine\Render\ShadowMap.h"; Edits = @(
+        @{ Old = 'const Vec4* const axes[] = { &c.axes.right, &c.axes.up, &c.axes.toward };'
+           New = 'const Vec4* const axes[] = { &cascades[0].axes.right, &cascades[0].axes.up, &cascades[0].axes.toward };' }) },
+    @{ Name = "stiny: opengl misto pasma nesmaze"; File = $backendGl; Edits = @(
+        @{ Old = 'api.Scissor(int32_t(area.x), int32_t(area.y), int32_t(area.width), int32_t(area.height));
+                api.Clear'
+           New = 'api.Scissor(0, 0, 0, 0);
+                api.Clear' }) },
+    @{ Name = "stiny: d3d12 misto pasma nesmaze"; File = $backendD3D12; Edits = @(
+        @{ Old = 'list->ClearDepthStencilView(map->view, D3D12_CLEAR_FLAG_DEPTH, Target::kDepthFar, 0, 1, &part);'
+           New = '(void)part;' }) },
     @{ Name = "stiny: kotva v pocatku sveta"; File = "GLibpp\src\Engine\Render\ShadowMap.h"; Edits = @(
         @{ Old = 'std::round(eye.x / radius) * radius'
            New = '0.0f' }) },
     @{ Name = "stiny: stred pasma se nezaokrouhli"; File = "GLibpp\src\Engine\Render\ShadowMap.h"; Edits = @(
-        @{ Old = 'std::floor(dot(s.right, d) / step + 0.5f) * step'
-           New = 'dot(s.right, d)' }) },
+        @{ Old = 'std::floor(dot(axes.right, d) / step + 0.5f) * step'
+           New = 'dot(axes.right, d)' }) },
     @{ Name = "stiny: pasmo bez rezervy na okraj"; File = "GLibpp\src\Engine\Render\ShadowMap.h"; Edits = @(
         @{ Old = '(r + s.softReach()) / (1.0f - 2.0f * spare / float(s.tileSize))'
            New = 'r' }) },
@@ -1207,11 +1265,11 @@ $mutations = @(
             }
         }
 
-        void shadowMapEnd'
+        void shadowMapClear'
            New = '}
         }
 
-        void shadowMapEnd' }) },
+        void shadowMapClear' }) },
     @{ Name = "stiny: cerne svetlo je vrha"; File = $submit; Edits = @(
         @{ Old = 'if (map == TARGET_INVALID || !(now.lightDiffuse.r > 0.0f || now.lightDiffuse.g > 0.0f || now.lightDiffuse.b > 0.0f))'
            New = 'if (map == TARGET_INVALID)' }) },
@@ -1252,8 +1310,8 @@ $mutations = @(
         @{ Old = 'if (detail > 0.0f && detail <= 1.0f)'
            New = '' }) },
     @{ Name = "stiny: neplatny casterDetail projde"; File = "GLibpp\src\Engine\Render\ShadowSettings.h"; Edits = @(
-        @{ Old = '&& casterDetail >= kMinCasterDetail && casterDetail <= 1.0f && notNegative(bias)'
-           New = '&& notNegative(bias)' }) },
+        @{ Old = '&& casterDetail >= kMinCasterDetail && casterDetail <= 1.0f'
+           New = '' }) },
     @{ Name = "stiny: setLight stiny necha"; File = $submit; Edits = @(
         @{ Old = 'r.drawingState.shadows = {};   // patrily predchozimu svetlu'
            New = '' }) },
@@ -1262,7 +1320,7 @@ $mutations = @(
            New = 'now.shadowPass = false;' }) },
     @{ Name = "stiny: vzdalenost od svetla misto od kamery"; File = $submit; Edits = @(
         @{ Old = 'r.submitStaticSet(r.resources.staticSetGet(set), view, &casters);'
-           New = 'r.submitStaticSet(r.resources.staticSetGet(set), shadows.lightView(), &casters);' }) },
+           New = 'r.submitStaticSet(r.resources.staticSetGet(set), shadows.lightView(i), &casters);' }) },
     @{ Name = "stiny: pruhledne vrhaji"; File = $submit; Edits = @(
         @{ Old = '                if (shadows)
                 {
@@ -1276,10 +1334,10 @@ $mutations = @(
         @{ Old = '(material.wireframe || material.vertexShader->moves || !(material.shadowOpacity > 0.0f))'
            New = 'material.vertexShader->moves' }) },
     @{ Name = "stiny: d3d12 bez posunu od plochy"; File = $hlslMeshPixel; Edits = @(
-        @{ Old = 'side * (1.5 * texel * u[22].z)'
+        @{ Old = 'side * (1.5 * texel * u[28].z)'
            New = 'side * 0.0' }) },
     @{ Name = "stiny: opengl bez posunu od plochy"; File = $glslMeshFragment; Edits = @(
-        @{ Old = 'side * (1.5 * texel * u[22].z)'
+        @{ Old = 'side * (1.5 * texel * u[28].z)'
            New = 'side * 0.0' }) },
     @{ Name = "stiny: d3d12 dosah se nehlida"; File = $hlslMeshPixel; Edits = @(
         @{ Old = 'if (fade >= 1.0)
@@ -1406,7 +1464,7 @@ $mutations = @(
         @{ Old = 'float facing = -dot(away, n);'
            New = 'float facing = abs(dot(away, n));' }) },
     @{ Name = "svetla: opengl bez posunu od plochy"; File = $glslMeshFragment; Edits = @(
-        @{ Old = 'away + n * (5.0 * look.z * sqrt(distance2) / u[23].y)'
+        @{ Old = 'away + n * (5.0 * look.z * sqrt(distance2) / u[29].y)'
            New = 'away' }) },
     @{ Name = "svetla: opengl neslabne"; File = $glslMeshFragment; Edits = @(
         @{ Old = '(1.0 - s2) * (1.0 - s2) / (1.0 + 12.0 * s2) * facing'
@@ -1418,7 +1476,7 @@ $mutations = @(
         @{ Old = 'float facing = -dot(away, n);'
            New = 'float facing = abs(dot(away, n));' }) },
     @{ Name = "svetla: d3d12 bez posunu od plochy"; File = $hlslMeshPixel; Edits = @(
-        @{ Old = 'away + n * (5.0 * look.z * sqrt(distance2) / u[23].y)'
+        @{ Old = 'away + n * (5.0 * look.z * sqrt(distance2) / u[29].y)'
            New = 'away' }) },
     @{ Name = "svetla: d3d12 neslabne"; File = $hlslMeshPixel; Edits = @(
         @{ Old = '(1.0 - s2) * (1.0 - s2) / (1.0 + 12.0 * s2) * facing'
@@ -1535,8 +1593,8 @@ $mutations = @(
         @{ Old = 'mirror * peak * clamp(kEdgeOn * dot(n, toEye), 0.0, 1.0)'
            New = 'mirror * peak' }) },
     @{ Name = "odlesk: opengl bez Fresnela"; File = $glslMeshFragment; Edits = @(
-        @{ Old = 'float mirror = u[27].x + (1.0 - u[27].x) * grazing * grazing * grazing * grazing * grazing;'
-           New = 'float mirror = u[27].x;' }) },
+        @{ Old = 'float mirror = u[33].x + (1.0 - u[33].x) * grazing * grazing * grazing * grazing * grazing;'
+           New = 'float mirror = u[33].x;' }) },
     @{ Name = "odlesk: opengl ostrejsi neni jasnejsi"; File = $glslMeshFragment; Edits = @(
         @{ Old = ' * (power + 8.0) / 8.0;'
            New = ';' }) },
@@ -1553,23 +1611,23 @@ $mutations = @(
         @{ Old = 'glint(relief.xyz, n, u[1]'
            New = 'glint(n, n, u[1]' }) },
     @{ Name = "odlesk: opengl slite nerovnosti ho nerozsiri"; File = $glslMeshFragment; Edits = @(
-        @{ Old = 'u[27].y * relief.w / (relief.w + u[27].y * (1.0 - relief.w));'
-           New = 'u[27].y;' }) },
+        @{ Old = 'u[33].y * relief.w / (relief.w + u[33].y * (1.0 - relief.w));'
+           New = 'u[33].y;' }) },
     @{ Name = "odlesk: opengl kamera v jinem prostoru nez svetlo"; File = $glslMeshFragment; Edits = @(
-        @{ Old = 'normalize(vec3(u[24].w, u[25].w, u[26].w) - p)'
+        @{ Old = 'normalize(vec3(u[30].w, u[31].w, u[32].w) - p)'
            New = 'normalize(-p)' }) },
     @{ Name = "odlesk: opengl sila mapy ho nemeni"; File = $glslMeshFragment; Edits = @(
         @{ Old = ' + 0.008, 1.0)) * u[1].w * u[1].w,'
            New = ' + 0.008, 1.0)),' }) },
     @{ Name = "odlesk: opengl normaly vrcholu nebere"; File = $glslMeshVertex; Edits = @(
-        @{ Old = 'u[1].w != 0.0 || u[27].x != 0.0) && u[4].w'
+        @{ Old = 'u[1].w != 0.0 || u[33].x != 0.0) && u[4].w'
            New = 'u[1].w != 0.0) && u[4].w' }) },
     @{ Name = "odlesk: d3d12 rub se leskne"; File = $hlslMeshPixel; Edits = @(
         @{ Old = 'mirror * peak * saturate(kEdgeOn * dot(n, toEye))'
            New = 'mirror * peak' }) },
     @{ Name = "odlesk: d3d12 bez Fresnela"; File = $hlslMeshPixel; Edits = @(
-        @{ Old = 'float mirror = u[27].x + (1.0 - u[27].x) * grazing * grazing * grazing * grazing * grazing;'
-           New = 'float mirror = u[27].x;' }) },
+        @{ Old = 'float mirror = u[33].x + (1.0 - u[33].x) * grazing * grazing * grazing * grazing * grazing;'
+           New = 'float mirror = u[33].x;' }) },
     @{ Name = "odlesk: d3d12 ostrejsi neni jasnejsi"; File = $hlslMeshPixel; Edits = @(
         @{ Old = ' * (power + 8.0) / 8.0;'
            New = ';' }) },
@@ -1586,16 +1644,16 @@ $mutations = @(
         @{ Old = 'glint(relief.xyz, n, u[1]'
            New = 'glint(n, n, u[1]' }) },
     @{ Name = "odlesk: d3d12 slite nerovnosti ho nerozsiri"; File = $hlslMeshPixel; Edits = @(
-        @{ Old = 'u[27].y * relief.w / (relief.w + u[27].y * (1.0 - relief.w));'
-           New = 'u[27].y;' }) },
+        @{ Old = 'u[33].y * relief.w / (relief.w + u[33].y * (1.0 - relief.w));'
+           New = 'u[33].y;' }) },
     @{ Name = "odlesk: d3d12 kamera v jinem prostoru nez svetlo"; File = $hlslMeshPixel; Edits = @(
-        @{ Old = 'normalize(float3(u[24].w, u[25].w, u[26].w) - p)'
+        @{ Old = 'normalize(float3(u[30].w, u[31].w, u[32].w) - p)'
            New = 'normalize(-p)' }) },
     @{ Name = "odlesk: d3d12 sila mapy ho nemeni"; File = $hlslMeshPixel; Edits = @(
         @{ Old = ' + 0.008, 1.0)) * u[1].w * u[1].w,'
            New = ' + 0.008, 1.0)),' }) },
     @{ Name = "odlesk: d3d12 normaly vrcholu nebere"; File = $hlslMeshVertex; Edits = @(
-        @{ Old = 'u[1].w != 0.0 || u[27].x != 0.0) && u[4].w'
+        @{ Old = 'u[1].w != 0.0 || u[33].x != 0.0) && u[4].w'
            New = 'u[1].w != 0.0) && u[4].w' }) },
     @{ Name = "odlesk: drateny model se leskne"; File = $drawConstants; Edits = @(
         @{ Old = 'lit ? std::clamp(drawingState.specular, 0.0f, 1.0f) : 0.0f'
@@ -1636,8 +1694,8 @@ $mutations = @(
         @{ Old = 'max(-dot(away, relief), 0.0)'
            New = 'max(-dot(away, n), 0.0)' }) },
     @{ Name = "relief: opengl normaly vrcholu jen v SmoothLambert"; File = $glslMeshVertex; Edits = @(
-        @{ Old = 'u[1].w != 0.0 || u[27].x != 0.0) && u[4].w'
-           New = 'u[27].x != 0.0) && u[4].w' }) },
+        @{ Old = 'u[1].w != 0.0 || u[33].x != 0.0) && u[4].w'
+           New = 'u[33].x != 0.0) && u[4].w' }) },
     @{ Name = "relief: d3d12 smer nahoru prohozeny"; File = $hlslMeshPixel; Edits = @(
         @{ Old = '- below * map.y'
            New = '+ below * map.y' }) },
@@ -1660,8 +1718,8 @@ $mutations = @(
         @{ Old = 'max(-dot(away, relief), 0.0)'
            New = 'max(-dot(away, n), 0.0)' }) },
     @{ Name = "relief: d3d12 normaly vrcholu jen v SmoothLambert"; File = $hlslMeshVertex; Edits = @(
-        @{ Old = 'u[1].w != 0.0 || u[27].x != 0.0) && u[4].w'
-           New = 'u[27].x != 0.0) && u[4].w' }) },
+        @{ Old = 'u[1].w != 0.0 || u[33].x != 0.0) && u[4].w'
+           New = 'u[33].x != 0.0) && u[4].w' }) },
     @{ Name = "relief: vypinac nic nedela"; File = $submit; Edits = @(
         @{ Old = 'normalMaps && material.normalStrength'
            New = 'material.normalStrength' }) },
@@ -1690,7 +1748,7 @@ $mutations = @(
         @{ Old = 'if (!std::isfinite(normals[i]))'
            New = 'if (false)' }) },
     @{ Name = "pcss: opengl okraj nezavisi na vysce prekazky"; File = $glslMeshFragment; Edits = @(
-        @{ Old = 'min(0.5 * u[22].x * height / (blocked * scale), limit)'
+        @{ Old = 'min(0.5 * u[28].x * height / (blocked * scale), limit)'
            New = 'limit' }) },
     @{ Name = "pcss: opengl bodovy okraj nezavisi na vzdalenosti"; File = $glslMeshFragment; Edits = @(
         @{ Old = 'min(0.5 * look.x * spread / (blocked * away), limit)'
@@ -1707,7 +1765,7 @@ $mutations = @(
            New = '        faceOf(dir, face, t, ahead);
         if (face == home)' }) },
     @{ Name = "pcss: d3d12 okraj nezavisi na vysce prekazky"; File = $hlslMeshPixel; Edits = @(
-        @{ Old = 'min(0.5 * u[22].x * height / (blocked * scale), limit)'
+        @{ Old = 'min(0.5 * u[28].x * height / (blocked * scale), limit)'
            New = 'limit' }) },
     @{ Name = "pcss: d3d12 bodovy okraj nezavisi na vzdalenosti"; File = $hlslMeshPixel; Edits = @(
         @{ Old = 'min(0.5 * look.x * spread / (blocked * away), limit)'

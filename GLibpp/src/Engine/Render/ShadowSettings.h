@@ -14,6 +14,7 @@ namespace GLibpp::Render
         static constexpr uint32_t kMaxCascades = 4;
         static constexpr float kMaxBias = 8.0f;
         static constexpr float kMinCasterDetail = 0.01f;
+        static constexpr uint32_t kMaxFarInterval = 64;
 
         // Kam az od kamery stiny sahaji.
         float distance = 100.0f;
@@ -50,6 +51,16 @@ namespace GLibpp::Render
         // (i Material::maxDistance) nastane bliz. Min = mene kresleni do mapy.
         float casterDetail = 1.0f;
 
+        // Nejpozdeji kolikaty snimek se prekresli nejvzdalenejsi pasmo, 1 az
+        // kMaxFarInterval, zaokrouhli se dolu na mocninu dvou. Kazde blizsi
+        // dvakrat casteji, prvni vzdy: 8 = pasma po 1, 2, 4 a 8 snimcich a
+        // nejvys jedno vzdalene za snimek; 1 = vsechna pokazde (bez rezervy, o
+        // ni jsou vzdalene stiny ostrejsi). Driv se pasmo prekresli, jen kdyz
+        // kamera vyjede z jeho rezervy (ShadowMap::kFarSlack) nebo se svetlo
+        // znatelne otoci. Vsechno ostatni se ve vzdalenem stinu projevi az
+        // s nim: jina uroven detailu, prave nahrana textura, pohyb vrcholu.
+        uint32_t farInterval = 1;
+
         // Nasobek odsazeni, kvuli kteremu plocha nestini sama sebe: vic = min
         // skvrn, ale stin se odlepuje od paty objektu. Vic nez kMaxBias se zmensi.
         float bias = 1.0f;
@@ -64,8 +75,11 @@ namespace GLibpp::Render
             return distance > 0.0f && std::isfinite(distance) && notNegative(lightSize) && notNegative(softLimit)
                 && cascades >= 1 && cascades <= kMaxCascades && nearDetail >= 0.0f && nearDetail <= 1.0f
                 && notNegative(casterReach) && notNegative(minCasterTexels)
-                && casterDetail >= kMinCasterDetail && casterDetail <= 1.0f && notNegative(bias) && fade >= 0.0f && fade <= 1.0f;
+                && casterDetail >= kMinCasterDetail && casterDetail <= 1.0f
+                && farInterval >= 1 && farInterval <= kMaxFarInterval && notNegative(bias) && fade >= 0.0f && fade <= 1.0f;
         }
+
+        bool operator==(const ShadowSettings&) const noexcept = default;
 
         bool soft() const noexcept
         {

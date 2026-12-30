@@ -103,6 +103,8 @@ namespace
     struct RecordingBackend
     {
         void pointLightSet(uint32_t, const Render::PointLightData&) {}
+        void shadowMapClear(Render::TargetHandle, const Render::Viewport&) {}
+
         void shadowMapBegin(Render::TargetHandle, bool) {}
         void shadowMapEnd(Render::TargetHandle) {}
 

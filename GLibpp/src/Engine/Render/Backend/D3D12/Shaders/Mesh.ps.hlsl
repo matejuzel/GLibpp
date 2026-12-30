@@ -76,10 +76,10 @@ float openOf4(Texture2D<float> map, int2 at, float2 part, float depth)
 // normala v osach svetla, texel = jeho strana ve svete.
 float sunSoft(float2 t, int2 corner, float depth, float3 side, float texel)
 {
-    float scale = texel * u[21].y;   // hloubka na jeden texel vzdalenosti
+    float scale = texel * u[27].y;   // hloubka na jeden texel vzdalenosti
     // plocha je naklonena: o kolik je v sousednim texelu dal od svetla
     float2 slope = clamp(float2(side.x, -side.y) / max(side.z, 0.1), -4.0, 4.0) * scale;
-    float limit = u[22].y / texel;
+    float limit = u[28].y / texel;
     int count = int(u[10].w);
     float2 d = firstTurn();
     float blocked = 0.0, height = 0.0;
@@ -99,7 +99,7 @@ float sunSoft(float2 t, int2 corner, float depth, float3 side, float texel)
     {
         return 1.0;
     }
-    float radius = min(0.5 * u[22].x * height / (blocked * scale), limit);
+    float radius = min(0.5 * u[28].x * height / (blocked * scale), limit);
     float2 whole = floor(t), part = t - whole;
     float lit = 0.0;
     for (int j = 0; j < count; ++j)
@@ -117,34 +117,36 @@ float sunSoft(float2 t, int2 corner, float depth, float3 side, float texel)
 // normalou n: 1 = zadny stin. Rozlozeni konstant viz ShadowMap::constants.
 float lightReaching(float3 p, float3 n)
 {
-    if (u[21].x == 0.0 || dot(n, u[1].xyz) <= 0.0)
+    if (u[27].x == 0.0 || dot(n, u[1].xyz) <= 0.0)
     {
         return 1.0;   // odvracena plocha svetlo ze smeru nema
     }
-    float fade = clamp((-p.z / u[21].w - 1.0 + u[22].w) / u[22].w, 0.0, 1.0);   // ke konci dosahu se stin ztraci
+    float fade = clamp((-p.z / u[27].w - 1.0 + u[28].w) / u[28].w, 0.0, 1.0);   // ke konci dosahu se stin ztraci
     if (fade >= 1.0)
     {
         return 1.0;
     }
 
-    float3 at = float3(dot(u[14].xyz, p), dot(u[15].xyz, p), dot(u[16].xyz, p));
-    float3 side = float3(dot(u[14].xyz, n), dot(u[15].xyz, n), dot(u[16].xyz, n));
-    float size = u[21].z;
-    for (int i = 0; i < int(u[21].x); ++i)
+    float size = u[27].z;
+    for (int i = 0; i < int(u[27].x); ++i)
     {
-        float4 band = u[17 + i];
-        float texel = 2.0 * band.w / size;
+        float4 right = u[14 + 3 * i], up = u[15 + 3 * i], toward = u[16 + 3 * i];
+        float3 side = float3(dot(right.xyz, n), dot(up.xyz, n), dot(toward.xyz, n));
+        float3 at = float3(dot(right.xyz, p) + right.w, dot(up.xyz, p) + up.w, dot(toward.xyz, p) + toward.w);
+        // podminkou, ne u[26][i]: vektor s promennym indexem je na karte pomaly
+        float radius = i == 0 ? u[26].x : i == 1 ? u[26].y : i == 2 ? u[26].z : u[26].w;
+        float texel = 2.0 * radius / size;
         // posun po normale a ke svetlu, at plocha nestini sama sebe
-        float3 q = at + side * (1.5 * texel * u[22].z) - band.xyz;
-        float2 ndc = q.xy / band.w;
-        if (max(abs(ndc.x), abs(ndc.y)) > 1.0 - 8.0 / size - u[22].y / band.w)
+        float3 q = at + side * (1.5 * texel * u[28].z);
+        float2 ndc = q.xy / radius;
+        if (max(abs(ndc.x), abs(ndc.y)) > 1.0 - 8.0 / size - u[28].y / radius)
         {
             continue;   // ShadowMap::kEdgeTexels a misto na mekky okraj
         }
-        float depth = 0.5 - (q.z + texel * u[22].z) * u[21].y;
+        float depth = 0.5 - (q.z + texel * u[28].z) * u[27].y;
         float2 t = float2(0.5 + 0.5 * ndc.x, 0.5 - 0.5 * ndc.y) * size - 0.5;
         int2 cornerOfBand = int2(i % 2, i / 2) * int(size);
-        if (u[22].x > 0.0)
+        if (u[28].x > 0.0)
         {
             return lerp(sunSoft(t, cornerOfBand, depth, side, texel), 1.0, fade);
         }
@@ -180,13 +182,13 @@ void faceOf(float3 v, out int face, out float2 t, out float ahead)
     float down = x ? v.z : y ? v.x : v.y;
     ahead = max(abs(along), 1e-6);
     face = (x ? 0 : y ? 2 : 4) + (along < 0.0 ? 1 : 0);
-    float2 ndc = float2(across, down) / ahead * u[23].z;
-    t = float2(0.5 + 0.5 * ndc.x, 0.5 - 0.5 * ndc.y) * u[23].y - 0.5;
+    float2 ndc = float2(across, down) / ahead * u[29].z;
+    t = float2(0.5 + 0.5 * ndc.x, 0.5 - 0.5 * ndc.y) * u[29].y - 0.5;
 }
 
 int2 cornerOf(int tile)
 {
-    return int2(tile % int(u[23].w), tile / int(u[23].w)) * int(u[23].y);
+    return int2(tile % int(u[29].w), tile / int(u[29].w)) * int(u[29].y);
 }
 
 // Mekky stin bodoveho svetla, postup jako sunSoft. Vzorky se rozbihaji kolem
@@ -198,7 +200,7 @@ float pointSoft(float3 q, float3 n, float range, int slot, float4 look)
     float3 a = normalize(cross(dir, abs(dir.y) < 0.9 ? float3(0.0, 1.0, 0.0) : float3(1.0, 0.0, 0.0)));
     float3 b = cross(dir, a);
     float facing = min(dot(dir, n), -1e-4);
-    float close = min(look.w, 0.5 * range), keep = 1.0 - 2.0 * look.z / u[23].y;
+    float close = min(look.w, 0.5 * range), keep = 1.0 - 2.0 * look.z / u[29].y;
     float limit = min(look.y / away, 0.5);
     int count = int(u[10].w);
     float2 d = firstTurn();
@@ -257,7 +259,7 @@ float pointReaching(float3 q, float range, int slot, float4 look)
     float ahead;
     faceOf(q, face, t, ahead);
     float close = min(look.w, 0.5 * range);   // PointLight::shadowNear
-    float m = max(ahead - 2.0 * look.z * ahead / u[23].y, close);
+    float m = max(ahead - 2.0 * look.z * ahead / u[29].y, close);
     float depth = range * (m - close) / ((range - close) * m);
     float2 whole = floor(t), part = t - whole;
     int2 corner = int2(whole) - 1 + cornerOf(slot * 6 + face);
@@ -314,7 +316,7 @@ float glint(float3 relief, float3 n, float3 toLight, float3 toEye, float power)
     float3 middle = toLight + toEye;
     middle /= max(length(middle), 0.0001);
     float grazing = 1.0 - saturate(dot(toEye, middle));
-    float mirror = u[27].x + (1.0 - u[27].x) * grazing * grazing * grazing * grazing * grazing;
+    float mirror = u[33].x + (1.0 - u[33].x) * grazing * grazing * grazing * grazing * grazing;
     float peak = pow(max(dot(relief, middle), 0.0001), power) * (power + 8.0) / 8.0;
     return mirror * peak * saturate(kEdgeOn * dot(n, toEye));
 }
@@ -323,7 +325,7 @@ float glint(float3 relief, float3 n, float3 toLight, float3 toEye, float power)
 // zeslabi s povrchem: kde vrstva terenu konci, nesmi se lesknout.
 int4 gleaming(int4 c, float3 gleam)
 {
-    if (u[27].x == 0.0)
+    if (u[33].x == 0.0)
     {
         return c;
     }
@@ -336,18 +338,18 @@ float3 pointLight(float3 p, float3 n, float3 relief, float power, inout float3 g
 {
     float3 sum = float3(0.0, 0.0, 0.0);
     // vsechno ve svete
-    p = float3(dot(u[24].xyz, p) + u[24].w, dot(u[25].xyz, p) + u[25].w, dot(u[26].xyz, p) + u[26].w);
-    n = float3(dot(u[24].xyz, n), dot(u[25].xyz, n), dot(u[26].xyz, n));
-    if (u[1].w != 0.0 || u[27].x != 0.0)
+    p = float3(dot(u[30].xyz, p) + u[30].w, dot(u[31].xyz, p) + u[31].w, dot(u[32].xyz, p) + u[32].w);
+    n = float3(dot(u[30].xyz, n), dot(u[31].xyz, n), dot(u[32].xyz, n));
+    if (u[1].w != 0.0 || u[33].x != 0.0)
     {
-        relief = float3(dot(u[24].xyz, relief), dot(u[25].xyz, relief), dot(u[26].xyz, relief));
+        relief = float3(dot(u[30].xyz, relief), dot(u[31].xyz, relief), dot(u[32].xyz, relief));
     }
     float3 toEye = float3(0.0, 0.0, 0.0);
-    if (u[27].x != 0.0)
+    if (u[33].x != 0.0)
     {
-        toEye = normalize(float3(u[24].w, u[25].w, u[26].w) - p);
+        toEye = normalize(float3(u[30].w, u[31].w, u[32].w) - p);
     }
-    for (int i = 0; i < int(u[23].x); ++i)
+    for (int i = 0; i < int(u[29].x); ++i)
     {
         float4 at = pointLights[i].at;
         float4 color = pointLights[i].color;
@@ -368,11 +370,11 @@ float3 pointLight(float3 p, float3 n, float3 relief, float power, inout float3 g
         {
             // posun po normale, at plocha nestini sama sebe
             float4 look = pointLights[i].look;
-            float3 q = away + n * (5.0 * look.z * sqrt(distance2) / u[23].y);
+            float3 q = away + n * (5.0 * look.z * sqrt(distance2) / u[29].y);
             level *= look.x > 0.0 ? pointSoft(q, n, at.w, int(color.w), look) : pointReaching(q, at.w, int(color.w), look);
         }
         sum += color.rgb * level;
-        if (u[27].x != 0.0)
+        if (u[33].x != 0.0)
         {
             gleam += color.rgb * level * glint(relief, n, -away / sqrt(distance2), toEye, power);
         }
@@ -390,12 +392,12 @@ float3 shaded(float3 full, float sun, float3 p, float3 n, float4 relief, out flo
     float3 light = reaching >= 1.0 ? full : lerp(min(u[10].rgb, 1.0), full, reaching);
     // slite nerovnosti odlesk rozsiri (Toksvig)
     float power = 1.0;
-    if (u[27].x != 0.0)
+    if (u[33].x != 0.0)
     {
-        power = u[27].y * relief.w / (relief.w + u[27].y * (1.0 - relief.w));
+        power = u[33].y * relief.w / (relief.w + u[33].y * (1.0 - relief.w));
         gleam = u[9].rgb * (sun * reaching * glint(relief.xyz, n, u[1].xyz, -normalize(p), power));
     }
-    if (u[23].x == 0.0)
+    if (u[29].x == 0.0)
     {
         return light;
     }
@@ -417,7 +419,7 @@ int4 surface(Varyings v)
     // osvetleni: plocha normala, hladka (kSmooth), nebo s nerovnostmi z mapy
     float3 n = v.normal, full = v.intensity;
     float sun = 0.0;
-    if (id == kSmooth || u[1].w != 0.0 || u[27].x != 0.0)
+    if (id == kSmooth || u[1].w != 0.0 || u[33].x != 0.0)
     {
         float len = length(n);
         n = len > 0.0 ? n / len : float3(0.0, 0.0, 0.0);

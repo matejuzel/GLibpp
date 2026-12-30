@@ -147,6 +147,8 @@ namespace StaticSetTest
         size_t shadowMaps = 0;   // kolikrat se zacala kreslit mapa stinu
 
         void pointLightSet(uint32_t, const Render::PointLightData&) {}
+        void shadowMapClear(Render::TargetHandle, const Render::Viewport&) {}
+
         void shadowMapBegin(Render::TargetHandle, bool)
         {
             ++shadowMaps;

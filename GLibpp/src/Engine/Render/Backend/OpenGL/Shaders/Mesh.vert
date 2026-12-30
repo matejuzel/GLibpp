@@ -79,7 +79,7 @@ void main()
     }
     vUv = uvs[indices[id]] + vec2(u[3].w, u[6].w);   // posun textury v case
     vNormal = n;
-    if ((shaderId() == kSmooth || u[1].w != 0.0 || u[27].x != 0.0) && u[4].w != 0.0)
+    if ((shaderId() == kSmooth || u[1].w != 0.0 || u[33].x != 0.0) && u[4].w != 0.0)
     {
         vec3 own = normalAt(id);
         if (own != vec3(0.0))

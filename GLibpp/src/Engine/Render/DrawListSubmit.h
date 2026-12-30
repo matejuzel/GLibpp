@@ -132,7 +132,7 @@ namespace GLibpp::Render
     // handly targetu Render::TargetHandle);
     // pro zachyceni navic textureTargetGet (a u targetu
     // descriptor.width a descriptor.height), captureTargetResize, targetCopyColor
-    // a targetCopyDepthGray; pro stiny shadowMapBegin a shadowMapEnd.
+    // a targetCopyDepthGray; pro stiny shadowMapBegin, shadowMapClear a shadowMapEnd.
     // Vola se z render vlakna; resources musi byt po freeze(). drawingState musi
     // prijit s targety, ktere backend zna, nebo s TARGET_INVALID (jako z
     // createDrawingState): prehrani overuje jen targety nastavene commandem.
@@ -184,7 +184,14 @@ namespace GLibpp::Render
         // command CastShadows nedela nic.
         TargetHandle shadowMap = TARGET_INVALID;
         uint32_t shadowMapSize = 0;
-        bool shadowMapDrawn = false;   // CastShadows do ni kreslil; nuluje ten, koho to zajima
+        bool shadowMapDrawn = false;   // CastShadows ji plnil; nuluje ten, koho to zajima
+        // Co v mape je od minula: pasma, sada a poradi prehrani (ShadowMap::reuse).
+        // Do mapy proto nesmi kreslit nikdo jiny. Snimek, ktery backend zahodil
+        // (ztracena karta), se tu nepozna: spatna pasma zmizi nejpozdeji po
+        // ShadowSettings::farInterval snimcich.
+        ShadowMap shadowsBefore;
+        Assets::StaticSetHandle shadowSetBefore = Assets::STATIC_SET_HANDLE_INVALID;
+        uint32_t shadowFrame = 0;
 
         // Totez pro stiny bodovych svetel; bez ni sviti bez stinu.
         TargetHandle pointShadowMap = TARGET_INVALID;
@@ -963,14 +970,28 @@ namespace GLibpp::Render
                     return;
                 }
 
+                // jina sada = v mape neni nic, co by slo nechat
+                const ShadowMap drawn = r.state.shadowSetBefore == set ? r.state.shadowsBefore : ShadowMap{};
+                const uint32_t redraw = shadows.reuse(drawn, r.state.shadowFrame);
+                const bool whole = redraw == (1u << shadows.count) - 1u;
+                ++r.state.shadowFrame;
+
                 const DrawingState before = now;
                 now.shadowPass = true;
                 now.depthbufferHandle = map;
                 now.framebufferHandle = TARGET_INVALID;
-                now.setView(shadows.lightView());
-                r.backend.shadowMapBegin(map, true);
+                r.backend.shadowMapBegin(map, whole);
                 for (uint32_t i = 0; i < shadows.count; ++i)
                 {
+                    if ((redraw >> i & 1u) == 0)
+                    {
+                        continue;   // v mape uz je
+                    }
+                    if (!whole)
+                    {
+                        r.backend.shadowMapClear(map, shadows.tile(i));
+                    }
+                    now.setView(shadows.lightView(i));
                     now.setProjection(shadows.lightProjection(i));
                     now.setViewport(shadows.tile(i));
                     const CascadeCasters casters{ shadows, i };
@@ -978,6 +999,8 @@ namespace GLibpp::Render
                 }
                 r.backend.shadowMapEnd(map);
                 r.state.shadowMapDrawn = true;
+                r.state.shadowsBefore = shadows;
+                r.state.shadowSetBefore = set;
                 now = before;
                 now.shadows = shadows;
                 now.softShadowSamples = r.state.softShadowSamples;

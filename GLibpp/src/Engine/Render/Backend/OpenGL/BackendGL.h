@@ -188,6 +188,17 @@ namespace GLibpp::Render
             }
         }
 
+        void shadowMapClear(TargetHandle h, const Viewport& area) noexcept
+        {
+            if (const Target* map = shadowMap(h))
+            {
+                api.Enable(gl::kScissorTest);
+                api.Scissor(int32_t(area.x), int32_t(area.y), int32_t(area.width), int32_t(area.height));
+                api.ClearNamedFramebufferfv(map->framebuffer, gl::kDepth, 0, &kDepthFar);
+                api.Disable(gl::kScissorTest);
+            }
+        }
+
         void shadowMapEnd(TargetHandle) noexcept {}   // cist se smi hned, poradi drzi ovladac
 
         // novy target vznikne driv, nez stary zanikne; vyjimka necha stary byt

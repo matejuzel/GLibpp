@@ -1174,6 +1174,9 @@ namespace BackendScenes
         float lightSize = 0.0f, softLimit = 2.0f;   // ShadowSettings
         uint32_t cascades = 4;
         Vec4 sun{ 0.0f, 1.0f, 0.0f, 0.0f };
+        uint32_t interval = 1;      // ShadowSettings::farInterval
+        int before = 0;             // kolikrat se tyz snimek nakresli predtim, s touz mapou
+        bool wiped = false;         // a pak se mapa po pasmech smaze
         bool away = false;          // deska rubem ke slunci i kamere a rub se nekresli
     };
 
@@ -1251,7 +1254,7 @@ namespace BackendScenes
             }
             if (want.shadows)
             {
-                list.castShadows(set, { .distance = want.distance, .lightSize = want.lightSize, .softLimit = want.softLimit, .cascades = want.cascades });
+                list.castShadows(set, { .distance = want.distance, .lightSize = want.lightSize, .softLimit = want.softLimit, .cascades = want.cascades, .farInterval = want.interval });
             }
             if (want.lightAgain)
             {
@@ -1262,7 +1265,20 @@ namespace BackendScenes
             state.shadowMap = s.backend.shadowMapCreate(1024, 1024);
             state.shadowMapSize = 1024;
             Render::MeshDrawItem arena[4];
-            Render::submitDrawList(s.backend, s.drawingState, list.begin(), list.end(), s.resources, arena, 4, state);
+            for (int i = 0; i <= want.before; ++i)
+            {
+                s.backend.clear(s.drawingState);   // jinak by na obraze zustal prvni snimek
+                if (want.wiped && i == want.before)
+                {
+                    s.backend.shadowMapBegin(state.shadowMap, false);
+                    for (uint32_t tile = 0; tile < 4; ++tile)
+                    {
+                        s.backend.shadowMapClear(state.shadowMap, { (tile % 2) * 512, (tile / 2) * 512, 512, 512 });
+                    }
+                    s.backend.shadowMapEnd(state.shadowMap);
+                }
+                Render::submitDrawList(s.backend, s.drawingState, list.begin(), list.end(), s.resources, arena, 4, state);
+            }
         }, want.samples);
     }
 
@@ -1292,6 +1308,18 @@ namespace BackendScenes
         const GLibppTests::Image with = render({});
         check(expected(without, lit), who + "bez commandu zadny stin");
         check(expected(with, dark), who + "pod deskou jen svetlo odevsad, vedle plne svetlo");
+        const GLibppTests::Image once = render({ .interval = 8 });
+        bool kept = expected(once, dark);
+        for (const int before : { 1, 2, 3 })   // pasmo se stinem se jednou kresli, jednou zustane
+        {
+            const GLibppTests::Image again = render({ .interval = 8, .before = before });
+            kept = kept && again.sameSize(once) && again.pixels == once.pixels;
+        }
+        check(kept, who + "pasmo, ktere se neprekreslilo, v mape zustane");
+        // stin lezi ve druhem pasmu: ve druhem snimku je na rade a nakresli se do
+        // smazaneho mista znovu, ve tretim ne, takze tam nic stin nevrha
+        check(expected(render({ .interval = 8, .before = 1, .wiped = true }), dark)
+              && expected(render({ .interval = 8, .before = 2, .wiped = true }), lit), who + "shadowMapClear misto pasma opravdu smaze");
         // osvetlena podlaha a deska nesmi stinit samy sebe: krome okoli stinu beze zmeny
         int changed = 0, darker = 0;
         for (size_t i = 0; i < with.pixels.size() && with.sameSize(without); ++i)

@@ -28,15 +28,15 @@ namespace GLibpp::Render
     // 8 paprsek pixelu (rayX0, rayDX, rayY0, rayDY),
     // 9 barva svetla ze smeru + vzorku na pixel (0 = kresli se mapa stinu, x je pak Material::shadowOpacity), 10 barva svetla odevsad (0..1) + cteni mapy pro mekky stin,
     // 11 az 13 Block vertex shaderu (Assets::VertexBlock),
-    // 14 az 22 stiny (ShadowMap::constants); u[21].x = 0 bez nich,
-    // 23 az 26 bodova svetla (PointLights::constants); u[23].x = jejich pocet,
-    // 27 x = odlesk (0 = bez nej), y = jeho ostrost.
+    // 14 az 28 stiny (ShadowMap::constants); u[27].x = 0 bez nich,
+    // 29 az 32 bodova svetla (PointLights::constants); u[29].x = jejich pocet,
+    // 33 x = odlesk (0 = bez nej), y = jeho ostrost.
     inline constexpr int kVertexBlockRow = 11;
     inline constexpr int kShadowRow = 14;
     inline constexpr int kPointLightRow = kShadowRow + ShadowMap::kConstantRows;
     inline constexpr int kSpecularRow = kPointLightRow + PointLights::kConstantRows;
     inline constexpr int kMeshConstantRows = kSpecularRow + 1;
-    static_assert(kMeshConstantRows == 28);   // u[28] v MeshCommon.glsl a MeshCommon.hlsli
+    static_assert(kMeshConstantRows == 34);   // u[34] v MeshCommon.glsl a MeshCommon.hlsli
     static_assert(sizeof(Assets::VertexBlock) == (kShadowRow - kVertexBlockRow) * 4 * sizeof(float));
 
     struct MeshConstants

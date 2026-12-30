@@ -181,6 +181,17 @@ namespace GLibpp::Render
             }
         }
 
+        void shadowMapClear(TargetHandle h, const Viewport& area) noexcept
+        {
+            ID3D12GraphicsCommandList* const list = commands.list();
+            const Target* const map = shadowMap(h);
+            if (list && map)
+            {
+                const D3D12_RECT part{ LONG(area.x), LONG(area.y), LONG(area.x + area.width), LONG(area.y + area.height) };
+                list->ClearDepthStencilView(map->view, D3D12_CLEAR_FLAG_DEPTH, Target::kDepthFar, 0, 1, &part);
+            }
+        }
+
         void shadowMapEnd(TargetHandle h) noexcept
         {
             ID3D12GraphicsCommandList* const list = commands.list();
