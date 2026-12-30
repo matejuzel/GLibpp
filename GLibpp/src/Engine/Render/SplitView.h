@@ -15,8 +15,12 @@ namespace GLibpp::Render
         Viewport area{};     // cela se prepise; co z ni nezabere image, je cerne
         Viewport image{};    // kam v obrazu prijde obrazek, uvnitr area; nulovy = jen cerna plocha
         Viewport source{};   // ktera cast hloubky, v jejich pixelech; zmensi nebo zvetsi se na image
-        DepthRange range;    // jen hloubka kamery: stupnice DistanceGray
-        bool shadowMap = false;   // mapa stinu: kazde pasmo roztazene od nejblizsiho (bile) k nejvzdalenejsimu
+        DepthRange range;    // hloubka kamery: stupnice DistanceGray; mapa stinu bodovych svetel: viz shadowMap
+        // Mapa stinu, prazdno cerne. Bez range smerove svetlo: kazde pasmo
+        // roztazene od nejblizsiho (bile) k nejvzdalenejsimu. S range bodova
+        // svetla: odstin linearne podle vzdalenosti od svetla, bila u nej, tmava
+        // na konci dosahu (svetlo s kratsim dosahem nez range vyjde nepatrne tmavsi).
+        bool shadowMap = false;
 
         // Totez pro shadery: 0 image, 1 source (x, y, sirka, vyska), 2 near, far, DistanceGray::scale
         struct Constants
@@ -33,14 +37,15 @@ namespace GLibpp::Render
     };
 
     // Rozdeleny pohled (klavesa F8, Host::Settings::splitView): hlavni pohled
-    // ma leve tri ctvrtiny obrazu, vpravo jsou pod sebou hloubka a mapa
-    // stinu. area obou panelu dohromady presne pokryje pravy sloupec, takze
+    // ma leve tri ctvrtiny obrazu, vpravo jsou pod sebou hloubka, mapa stinu
+    // a kdyz existuje, i mapa stinu bodovych svetel. area vsech panelu dohromady presne pokryje pravy sloupec, takze
     // zakryje i to, co hlavni pohled nakreslil pres svuj okraj (Viewport neorezava).
     struct SplitView
     {
         Viewport main{};
         DepthPanel depth;
         DepthPanel shadows;
+        DepthPanel pointShadows;   // bez mapy ma area nulovou
 
         static constexpr uint32_t kSmallest = 128;   // mensi obraz se nedeli
         static constexpr uint32_t kGap = 2;          // cerny pruh kolem obrazku
@@ -51,7 +56,7 @@ namespace GLibpp::Render
         }
 
         // Jen kdyz possible. shadowMapSize 0 = panel stinu zustane cerny.
-        static SplitView layout(uint32_t width, uint32_t height, uint32_t shadowMapSize) noexcept
+        static SplitView layout(uint32_t width, uint32_t height, uint32_t shadowMapSize, uint32_t pointMapSize = 0) noexcept
         {
             SplitView v;
             const uint32_t column = width / 4;
@@ -63,12 +68,19 @@ namespace GLibpp::Render
             v.depth.area = { v.main.width, 0, column, v.depth.image.height + kGap };
 
             const uint32_t top = v.depth.area.height;
-            v.shadows.shadowMap = true;
-            v.shadows.area = { v.main.width, top, column, height - top };
+            const uint32_t below = pointMapSize > 0 ? (height - top) / 2 : 0;
+            v.shadows.shadowMap = v.pointShadows.shadowMap = true;
+            v.shadows.area = { v.main.width, top, column, height - top - below };
+            if (pointMapSize > 0)
+            {
+                v.pointShadows.area = { v.main.width, height - below, column, below };
+                v.pointShadows.source = { 0, 0, pointMapSize, pointMapSize };
+                v.pointShadows.image = fitted(v.main.width + kGap, height - below + kGap, column - kGap, below - kGap, 1, 1);
+            }
             if (shadowMapSize > 0)
             {
                 v.shadows.source = { 0, 0, shadowMapSize, shadowMapSize };
-                v.shadows.image = fitted(v.main.width + kGap, top + kGap, column - kGap, height - top - kGap, 1, 1);
+                v.shadows.image = fitted(v.main.width + kGap, top + kGap, column - kGap, v.shadows.area.height - kGap, 1, 1);
             }
             return v;
         }

@@ -7,6 +7,18 @@
 
 layout(binding = 0) uniform sampler2D image;
 layout(binding = 1) uniform sampler2D shadowMap;
+layout(binding = 2) uniform sampler2D pointShadowMap;
+
+struct PointLight   // PointLightData
+{
+    vec4 at;      // poloha ve svete, dosah
+    vec4 color;   // w = slot stinu, -1 bez nej
+};
+
+layout(std430, binding = 6) readonly buffer PointLightList
+{
+    PointLight pointLights[];
+};
 
 flat in vec4 vColor;
 flat in vec3 vIntensity;
@@ -84,11 +96,79 @@ float lightReaching(vec3 p, vec3 n)
     return 1.0;
 }
 
-// osvetleni full (lambert) se zakrytym svetlem ze smeru
+// Kolik svetla bodoveho svetla projde k bodu, q = od svetla k bodu v osach
+// sveta: 1 = zadny stin. Steny krychle viz PointShadowFace.
+float pointReaching(vec3 q, float range, int slot)
+{
+    vec3 size3 = abs(q);
+    int axis = size3.x >= size3.y && size3.x >= size3.z ? 0 : size3.y >= size3.z ? 1 : 2;
+    float ahead = size3[axis];
+    float size = u[22].y;
+    float close = min(0.05, 0.5 * range);   // kNear
+    float m = max(ahead - 2.0 * ahead / size, close);
+    float depth = range * (m - close) / ((range - close) * m);
+    vec2 ndc = vec2(q[(axis + 1) % 3], q[(axis + 2) % 3]) / max(ahead, 1e-6) * u[22].z;
+    int tile = slot * 6 + axis * 2 + (q[axis] < 0.0 ? 1 : 0);
+    vec2 t = vec2(0.5 + 0.5 * ndc.x, 0.5 - 0.5 * ndc.y) * size - 0.5;
+    vec2 whole = floor(t), part = t - whole;
+    ivec2 corner = ivec2(whole) - 1 + ivec2(tile % int(u[22].w), tile / int(u[22].w)) * int(size);
+    float lit = 0.0;
+    for (int y = 0; y < 4; ++y)
+    {
+        for (int x = 0; x < 4; ++x)
+        {
+            vec2 weight = vec2(x == 0 ? 1.0 - part.x : x == 3 ? part.x : 1.0, y == 0 ? 1.0 - part.y : y == 3 ? part.y : 1.0);
+            if (texelFetch(pointShadowMap, corner + ivec2(x, y), 0).r >= depth)
+            {
+                lit += weight.x * weight.y;
+            }
+        }
+    }
+    return lit / 9.0;
+}
+
+// Soucet bodovych svetel v bode p s jednotkovou normalou n (prostor kamery).
+vec3 pointLight(vec3 p, vec3 n)
+{
+    vec3 sum = vec3(0.0, 0.0, 0.0);
+    // vsechno ve svete
+    p = vec3(dot(u[23].xyz, p) + u[23].w, dot(u[24].xyz, p) + u[24].w, dot(u[25].xyz, p) + u[25].w);
+    n = vec3(dot(u[23].xyz, n), dot(u[24].xyz, n), dot(u[25].xyz, n));
+    for (int i = 0; i < int(u[22].x); ++i)
+    {
+        vec4 at = pointLights[i].at;
+        vec4 color = pointLights[i].color;
+        vec3 away = p - at.xyz;
+        float distance2 = dot(away, away);
+        float facing = -dot(away, n);
+        if (facing <= 0.0 || distance2 >= at.w * at.w)
+        {
+            continue;
+        }
+        float s2 = distance2 / (at.w * at.w);
+        float level = (1.0 - s2) * (1.0 - s2) / (1.0 + 12.0 * s2) * facing / sqrt(distance2);   // PointLight::falloff
+        if (color.w >= 0.0)
+        {
+            // posun po normale, at plocha nestini sama sebe
+            level *= pointReaching(away + n * (5.0 * sqrt(distance2) / u[22].y), at.w, int(color.w));
+        }
+        sum += color.rgb * level;
+    }
+    return sum;
+}
+
+// osvetleni full (lambert) se zakrytym svetlem ze smeru a s bodovymi svetly
 vec3 shaded(vec3 full, vec3 p, vec3 n)
 {
     float reaching = lightReaching(p, n);
-    return reaching >= 1.0 ? full : mix(min(u[10].rgb, vec3(1.0)), full, reaching);
+    vec3 light = reaching >= 1.0 ? full : mix(min(u[10].rgb, vec3(1.0)), full, reaching);
+    if (u[22].x == 0.0)
+    {
+        return light;
+    }
+    // nad plnou barvu se ztlumi cele, ne po slozkach: ohen by u sebe zezelenal
+    light += pointLight(p, n);
+    return light / max(1.0, max(light.r, max(light.g, light.b)));
 }
 
 ivec4 surface()

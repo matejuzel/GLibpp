@@ -7,6 +7,11 @@ alpha listi_briza.png
 alpha trsy.png
 alpha siluety.png
 scroll 0.012 0.007 voda.png
+light -27.00 7.60 34.50 2.4 1.25 0.5 24 0.5
+light -38.00 8.04 52.00 2.4 1.25 0.5 24 0.5
+hand pochoden 2.4 1.5 0.8 0.32 20 0.4
+unlit plamen.png
+frames 4 4 15 plamen.png
 mesh sit_0.glmesh trava.jpg
 mesh sit_1.glmesh trava.jpg
 mesh sit_2.glmesh trava.jpg
@@ -171,6 +176,11 @@ part 0 70 sit_152.glmesh trsy.png
 model chata
 part 0 0 sit_153.glmesh sruby.jpg
 part 0 0 sit_154.glmesh sindel.jpg
+model pochoden
+part 0 0 sit_156.glmesh kura.jpg
+partblend 0 0 sit_157.glmesh plamen.png
+model plot
+part 0 0 sit_158.glmesh kura.jpg
 place chata 0.82534 0 0.56464 -34 0 1 0 5.2 -0.56464 0 0.82534 30
 place smrk2 0.61385 0 -0.84048 180.56 0 1.0408 0 57.241 0.84048 0 0.61385 -13.224
 place briza -0.95071 0 0.67705 -11.171 0 1.1672 0 4.1855 -0.67705 0 -0.95071 74.187
@@ -4778,3 +4788,6 @@ place trs 0.77692 0 -0.0097497 25.586 0 0.77699 0 2.3435 0.0097497 0 0.77692 21.
 place trs -0.15425 0 -1.0936 -101.37 0 1.1045 0 9.5203 1.0936 0 -0.15425 50.225
 place trs -0.13518 0 -0.6777 -22.899 0 0.69105 0 5.3127 0.6777 0 -0.13518 70.515
 place trs 0.789 0 -0.20362 -82.81 0 0.81485 0 4.8278 0.20362 0 0.789 21.562
+place pochoden 1 0 0 -27 0 1 0 5.2 -0 0 1 34.5
+place pochoden 1 0 0 -38 0 1 0 5.6435 -0 0 1 52
+place plot 0.1205 0 0.99271 -24.4 0 1 0 5.163 -0.99271 0 0.1205 35

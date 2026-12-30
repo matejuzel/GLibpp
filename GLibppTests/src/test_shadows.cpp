@@ -257,11 +257,18 @@ namespace ShadowTest
 
         std::vector<Draw> draws;
         int begun = 0, ended = 0;
+        std::vector<bool> clears;
+        std::vector<Render::PointLightData> list;
+        Render::PointLights lights;   // posledniho kresleni do obrazu
         bool order = true;
 
         void drawMesh(const Render::DrawingState& s, Assets::MeshHandle mesh, const Mtx4&, const Core::Color&, bool)
         {
             order = order && s.shadowPass == (begun > ended);
+            if (!s.shadowPass)
+            {
+                lights = s.pointLights;
+            }
             draws.push_back({ s.shadowPass, s.shadows.enabled(), mesh.index, s.framebufferHandle, s.depthbufferHandle, s.getViewport().x, s.getViewport().y, s.fragmentShader });
         }
 
@@ -271,6 +278,12 @@ namespace ShadowTest
             {
                 drawMesh(s, mesh, items[i].transform, items[i].color, wired);
             }
+        }
+
+        void pointLightSet(uint32_t index, const Render::PointLightData& light)
+        {
+            list.resize(index);
+            list.push_back(light);
         }
 
         void drawAxis(const Render::DrawingState&, const Mtx4&) {}
@@ -304,9 +317,10 @@ namespace ShadowTest
         void targetCopyColor(Render::TargetHandle, Render::TargetHandle) {}
         void targetCopyDepthGray(Render::TargetHandle, Render::TargetHandle) {}
 
-        void shadowMapBegin(Render::TargetHandle)
+        void shadowMapBegin(Render::TargetHandle, bool clear)
         {
             ++begun;
+            clears.push_back(clear);
         }
 
         void shadowMapEnd(Render::TargetHandle)
@@ -412,6 +426,177 @@ namespace ShadowTest
         check(passes(replay({ detail }, map)) == 0, "castShadows: uroven detailu se vybira podle kamery");
     }
 
+    // Smer od svetla patri prave te stene, kterou vybere shader (nejvetsi
+    // slozka), lezi v jeji vnitrni casti a konstanty shaderu rikaji totez co matice.
+    void testPointFaces()
+    {
+        const Render::PointLight light{ Vec4(820.0f, 12.0f, -431.0f, 1.0f), { 1.0f, 0.5f, 0.2f }, 15.0f };
+        const uint32_t size = 512;
+        const Mtx4 view = viewFrom(Vec4(815.0f, 14.0f, -420.0f, 1.0f), 0.8f, -0.3f);
+        Render::PointLights lights;
+        lights.count = 1;
+        lights.tileSize = size;
+        lights.tilesPerRow = 4;
+        float rows[Render::PointLights::kConstantRows][4] = {};
+        lights.constants(view, rows);
+        bool inside = true, same = true, others = true, casters = true;
+        for (int i = 0; i < 600; ++i)
+        {
+            const float a = float(i) * 2.399963f, y = 1.0f - 2.0f * (float(i) + 0.5f) / 600.0f, r = std::sqrt(1.0f - y * y);
+            const float reach = 0.2f + 14.0f * float(i % 37) / 37.0f;
+            const Vec4 p(light.position.x + r * std::cos(a) * reach, light.position.y + y * reach, light.position.z + r * std::sin(a) * reach, 1.0f);
+            const Vec4 v = view * p;
+            const float at[3] = { light.position.x, light.position.y, light.position.z };
+            float q[3];
+            for (int k = 0; k < 3; ++k)
+            {
+                q[k] = rows[1 + k][0] * v.x + rows[1 + k][1] * v.y + rows[1 + k][2] * v.z + rows[1 + k][3] - at[k];
+            }
+            int axis = 0;
+            for (int k = 1; k < 3; ++k)
+            {
+                axis = std::fabs(q[k]) > std::fabs(q[axis]) ? k : axis;
+            }
+            const uint32_t chosen = uint32_t(axis * 2 + (q[axis] < 0.0f ? 1 : 0));
+            for (uint32_t face = 0; face < 6; ++face)
+            {
+                const Render::PointShadowFace f{ light, face, size };
+                const Vec4 c = f.lightProjection() * (f.lightView() * p);
+                const float inner = Render::PointShadowFace::inner(size) + 1e-3f;
+                const bool within = c.w > 0.0f && std::fabs(c.x) <= inner * c.w && std::fabs(c.y) <= inner * c.w;
+                if (face != chosen)
+                {
+                    others = others && (!within || std::fabs(std::fabs(c.x) - c.w * inner) < 0.01f * c.w || std::fabs(std::fabs(c.y) - c.w * inner) < 0.01f * c.w);
+                    continue;
+                }
+                inside = inside && within && std::fabs(c.z) <= c.w;
+                casters = casters && f.casts(p, 0.01f);
+                const float m = std::fabs(q[axis]), n = Render::PointShadowFace::kNear, far1 = light.range;
+                same = same && std::fabs(q[(axis + 1) % 3] / m * rows[0][2] - c.x / c.w) < 2e-3f && std::fabs(q[(axis + 2) % 3] / m * rows[0][2] - c.y / c.w) < 2e-3f
+                    && std::fabs(far1 * (m - n) / ((far1 - n) * m) - (0.5f * c.z / c.w + 0.5f)) < 1e-3f;
+            }
+        }
+        check(inside && others, "bodove svetlo: kazdy smer patri prave jedne stene");
+        check(same && rows[0][0] == 1.0f && rows[0][1] == 512.0f && rows[0][3] == 4.0f, "bodove svetlo: konstanty shaderu odpovidaji maticim sten");
+        const Render::PointShadowFace right{ light, 0, size };
+        const auto from = [&](float x, float y) { return Vec4(light.position.x + x, light.position.y + y, light.position.z, 1.0f); };
+        check(casters && !right.casts(from(-3.0f, 0.0f), 1.0f) && !right.casts(from(17.0f, 0.0f), 1.0f) && right.casts(from(15.5f, 0.0f), 1.0f)
+              && !right.casts(from(2.0f, 6.0f), 1.0f) && right.casts(from(-3.0f, 0.0f), std::numeric_limits<float>::infinity()),
+              "bodove svetlo: do steny vrha jen to, co do ni zasahne");
+        // okraj male steny je sirsi: co lezi kousek za 90 stupni, do nej patri
+        const Render::PointShadowFace narrow{ light, 0, 64 };
+        check(narrow.casts(from(10.0f, 10.7f), 0.0f) && !right.casts(from(10.0f, 10.7f), 0.0f), "bodove svetlo: do steny vrha i to, co saha jen do jejiho okraje");
+
+        bool apart = true;
+        for (uint32_t n = 1; n <= 40; ++n)
+        {
+            const uint32_t row = Render::PointLights::rowFor(n);
+            std::vector<int> used(row * row);
+            for (uint32_t i = 0; i < n * 6; ++i)
+            {
+                const Render::Viewport t = Render::PointLights::tile(i / 6, i % 6, 64, row);
+                apart = apart && t.x + 64 <= row * 64 && t.y + 64 <= row * 64 && ++used[t.y / 64 * row + t.x / 64] == 1;
+            }
+            apart = apart && (row - 1) * (row - 1) < n * 6;
+        }
+        check(apart, "bodove svetlo: kazda stena ma sve misto a mapa neni zbytecne velka");
+        check(light.falloff(0.0f) == 1.0f && light.falloff(15.0f) == 0.0f && light.falloff(20.0f) == 0.0f && light.falloff(3.0f) > light.falloff(6.0f) && light.falloff(14.9f) < 1e-3f,
+              "bodove svetlo: slabne plynule do nuly na konci dosahu");
+    }
+
+    void testPointReplay()
+    {
+        Assets::ResourceManager resources;
+        Assets::MeshInstance cube, distant;
+        cube.mesh = distant.mesh = resources.meshRegister(Geometry::MeshFactory::CreateCube(1.0f));
+        cube.material = distant.material = resources.materialRegister({ .shader = Assets::FragmentShaderId::Lambert });
+        cube.localTransform = Mtx4::Translation(0.0f, -2.0f, -10.0f);
+        distant.localTransform = Mtx4::Translation(0.0f, 0.0f, -90.0f);
+        const auto set = resources.staticSetRegister({ cube, distant });
+        const Render::TargetHandle color{ 1, 1 }, map{ 7, 1 };
+        const Render::PointLight lamp{ Vec4(0.0f, 0.0f, -10.0f, 1.0f), { 1.0f, 1.0f, 1.0f }, 8.0f };
+        Render::SubmitState submit;
+        const auto replay = [&](const std::vector<std::pair<Render::PointLight, Assets::StaticSetHandle>>& lights, uint32_t shadowed = 2, Render::TargetHandle into = Render::TargetHandle{ 7, 1 })
+        {
+            Render::DrawList list(32);
+            list.setFramebuffer(color);
+            list.setProjection(kProjection);
+            list.setViewport({ 3, 5, 640, 480 });
+            for (const auto& [light, casters] : lights)
+            {
+                list.addPointLight(light, casters);
+            }
+            list.drawStatic(set);
+            Recorder backend;
+            Render::DrawingState state;
+            submit.pointLights = 5;
+            submit.pointShadowMap = into;
+            submit.pointShadowTile = 128;
+            submit.pointShadowLights = shadowed;
+            Render::MeshDrawItem arena[8];
+            Render::submitDrawList(backend, state, list.begin(), list.end(), resources, arena, 8, submit);
+            return backend;
+        };
+
+        const Recorder one = replay({ { lamp, set } });
+        int passes = 0;
+        bool pass = true, main = true;
+        for (const auto& d : one.draws)
+        {
+            passes += d.shadowPass;
+            pass = pass && (!d.shadowPass || (d.color == Render::TARGET_INVALID && d.depth == map && d.tileX == 3 * 128 && d.tileY == 0));   // stena dolu
+            main = main && (d.shadowPass || (d.color == color && d.tileX == 3 && d.tileY == 5));
+        }
+        check(passes == 1 && pass && one.order && one.begun == 1 && one.ended == 1, "addPointLight: krychle pod svetlem se kresli jen do steny dolu, vzdalena vubec");
+        check(main && one.lights.count == 1 && one.list.size() == 1 && one.list[0].slot == 0.0f && one.list[0].z == -10.0f && one.list[0].range == 8.0f && one.lights.map == map && one.lights.tilesPerRow == 4, "addPointLight: dalsi kresleni ma puvodni stav a svetlo");
+
+        const Recorder three = replay({ { lamp, set }, { lamp, Assets::STATIC_SET_HANDLE_INVALID }, { lamp, set }, { lamp, set } });
+        check(three.clears == std::vector<bool>{ true, false } && three.lights.count == 4 && three.list[0].slot == 0.0f && three.list[1].slot == -1.0f
+              && three.list[2].slot == 1.0f && three.list[3].slot == -1.0f, "addPointLight: stin maji jen prvni svetla se sadou, druhe mapu nesmaze");
+        const Recorder off = replay({ { lamp, set } }, 0);
+        check(off.begun == 0 && off.lights.count == 1 && off.list[0].slot == -1.0f, "addPointLight: s nulou stinicich svetel sviti bez stinu");
+
+        const float nan = std::numeric_limits<float>::quiet_NaN();
+        Render::PointLight behind = lamp, black = lamp, broken = lamp, short1 = lamp, negative = lamp;
+        behind.position.z = 20.0f;
+        black.color = {};
+        broken.position.x = nan;
+        short1.range = 0.0f;
+        negative.color.g = -1.0f;
+        const Recorder nothing = replay({ { behind, set }, { black, set }, { broken, set }, { short1, set }, { negative, set } });
+        check(nothing.begun == 0 && nothing.lights.count == 0, "addPointLight: svetlo mimo zaber, cerne nebo neplatne nic nestoji");
+
+        const Recorder many = replay(std::vector<std::pair<Render::PointLight, Assets::StaticSetHandle>>(5, { lamp, Assets::STATIC_SET_HANDLE_INVALID }));
+        const bool quiet = !submit.tooManyLightsReported;
+        const Recorder more = replay(std::vector<std::pair<Render::PointLight, Assets::StaticSetHandle>>(6, { lamp, Assets::STATIC_SET_HANDLE_INVALID }));
+        check(quiet && submit.tooManyLightsReported && many.lights.count == 5 && more.lights.count == 5, "addPointLight: svetla nad limit se vynechaji a ohlasi");
+        // stena, na kterou kamera nevidi, se nekresli: svetlo za kamerou sviti dopredu i dozadu
+        Assets::MeshInstance rear = cube, far1 = cube;
+        rear.localTransform = Mtx4::Translation(0.0f, 0.0f, 6.0f);
+        const auto rearSet = resources.staticSetRegister({ rear });
+        Render::PointLight back = lamp;
+        back.position.z = 3.0f;
+        const Recorder unseen = replay({ { back, rearSet } });
+        check(unseen.begun == 1 && std::none_of(unseen.draws.begin(), unseen.draws.end(), [](const auto& d) { return d.shadowPass; }) && unseen.list.size() == 1,
+              "addPointLight: stena mimo zaber se nekresli");
+
+        // dosah zobrazeni plati od kamery, ne od svetla
+        far1.material = resources.materialRegister({ .shader = Assets::FragmentShaderId::Lambert, .maxDistance = 20.0f });
+        far1.localTransform = Mtx4::Translation(0.0f, -2.0f, -30.0f);
+        const auto farSet = resources.staticSetRegister({ far1 });
+        Render::PointLight there = lamp;
+        there.position.z = -30.0f;
+        const Recorder limited = replay({ { there, farSet } });
+        check(limited.begun == 1 && std::none_of(limited.draws.begin(), limited.draws.end(), [](const auto& d) { return d.shadowPass; }),
+              "addPointLight: dosah zobrazeni plati od kamery");
+
+        const Recorder noMap = replay({ { lamp, set } }, 2, Render::TARGET_INVALID);
+        check(noMap.begun == 0 && noMap.list.size() == 1 && noMap.list[0].slot == -1.0f, "addPointLight: bez mapy (DIB, CUDA) se stin nekresli");
+
+        const Core::ScopedContractAssertsOff silent;
+        check(replay({ { lamp, Assets::StaticSetHandle{ 900, 3 } } }).list[0].slot == -1.0f && submit.reported != 0, "addPointLight: neznama sada se ohlasi, svetlo sviti bez stinu");
+    }
+
 }
 
 namespace GLibppTests
@@ -428,6 +613,9 @@ namespace GLibppTests
         ShadowTest::testDepthAndConstants();
         ShadowTest::testRefused();
         ShadowTest::testReplay();
+        section("Bodova svetla (Funkce-41)");
+        ShadowTest::testPointFaces();
+        ShadowTest::testPointReplay();
     }
 
 }

@@ -47,6 +47,7 @@ namespace GLibpp::Render
         uint32_t depthGrayProgram = 0, depthGraySamplesProgram = 0;   // zdroj s jednim a s vic vzorky
         uint32_t depthPanelProgram = 0, depthPanelSamplesProgram = 0, shadowPanelProgram = 0;
         uint32_t instanceBuffer = 0;
+        uint32_t lightBuffer = 0;     // bodova svetla; 0 = zadna se nepripravila
         uint32_t vertexArray = 0;     // prazdny; core profil bez nej nekresli
         uint32_t framebuffer = 0;     // barva a hloubka, do kterych se prave kresli
         uint32_t attachedColor = 0;   // textury v nem; 0 = zadna
@@ -133,14 +134,37 @@ namespace GLibpp::Render
             attachedColor = attachedDepth = 0;
         }
 
+        // GuardedBackend::pointLightsReserve a pointLightSet
+        void reserveLights(uint32_t capacity)
+        {
+            if (lightBuffer)
+            {
+                api.DeleteBuffers(1, &lightBuffer);
+            }
+            api.CreateBuffers(1, &lightBuffer);
+            api.NamedBufferStorage(lightBuffer, int64_t(capacity * sizeof(PointLightData)), nullptr, gl::kDynamicStorageBit);
+            if (const uint32_t error = api.takeError(); error != gl::kNoError)
+            {
+                throw std::runtime_error("OpenGL: buffer pro " + std::to_string(capacity) + " bodovych svetel nejde vytvorit, chyba " + std::to_string(error));
+            }
+        }
+
+        void setLight(uint32_t index, const PointLightData& light) noexcept
+        {
+            if (lightBuffer)
+            {
+                api.NamedBufferSubData(lightBuffer, int64_t(index * sizeof(light)), int64_t(sizeof(light)), &light);
+            }
+        }
+
         // Nakresli mesh jednou pro kazdou polozku. color nullptr = jen hloubka do
         // mapy stinu, orezana viewportem (DrawingState::shadowPass). depth nullptr = bez testu
-        // hloubky, v poradi prikazu; jinak musi mit rozmer color. shadows = mapa stinu, 0 = zadna. Drateny model
+        // hloubky, v poradi prikazu; jinak musi mit rozmer color. shadows a pointShadows = mapy stinu, 0 = zadna. Drateny model
         // hloubku ignoruje. texture = cislo textury, 0 = zadna; nesmi to byt
         // textura targetu, do ktereho se kresli. counter nullptr = nepocitat trojuhelniky.
         // Vertex shader materialu musi byt pripraveny (prepare), i v counter; jinak se nekresli nic.
         void drawMesh(const DrawingState& drawingState, const RenderTargetGL* color, const RenderTargetGL* depth,
-                      const MeshGL& mesh, uint32_t texture, uint32_t shadows, const MeshDrawItem* items, uint32_t count, bool wired,
+                      const MeshGL& mesh, uint32_t texture, uint32_t shadows, uint32_t pointShadows, const MeshDrawItem* items, uint32_t count, bool wired,
                       TriangleCounterGL* counter) noexcept
         {
             assert(color || depth);
@@ -183,13 +207,14 @@ namespace GLibpp::Render
             // maji na vrchol vic bajtu, takze stacit budou vzdy.
             const uint32_t buffers[] = { mesh.positions, mesh.indices, mesh.uvs,
                                          mesh.normals ? mesh.normals : mesh.positions, instanceBuffer,
-                                         mesh.colors ? mesh.colors : mesh.positions };
-            for (uint32_t i = 0; i < 6; ++i)
+                                         mesh.colors ? mesh.colors : mesh.positions, lightBuffer ? lightBuffer : mesh.positions };
+            for (uint32_t i = 0; i < 7; ++i)
             {
                 api.BindBufferBase(gl::kShaderStorageBuffer, i, buffers[i]);
             }
             api.BindTextureUnit(0, texture);
             api.BindTextureUnit(1, shadows);
+            api.BindTextureUnit(2, pointShadows);
 
             // michani: hloubka "mensi nebo rovno" a nezapisuje se (Blended.h)
             const bool blend = drawingState.blend && !wired;
@@ -324,6 +349,10 @@ namespace GLibpp::Render
             if (instanceBuffer)
             {
                 api.DeleteBuffers(1, &instanceBuffer);
+            }
+            if (lightBuffer)
+            {
+                api.DeleteBuffers(1, &lightBuffer);
             }
             if (vertexArray)
             {

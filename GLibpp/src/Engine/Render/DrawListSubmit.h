@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <iterator>
 #include <memory>
+#include <utility>
 
 #include "DrawCommand.h"
 #include "DrawingState.h"
@@ -24,7 +25,7 @@ namespace GLibpp::Render
     // Co slibuje:
     //  - Commandy se provadeji v poradi, v jakem jsou v seznamu. Stavove
     //    commandy (SetView, SetProjection, SetViewport, SetFramebuffer,
-    //    SetDepthbuffer, SetDebugTint, SetLight, SetVertexParams, SetFog, SetAnimationTime, CastShadows) meni stav pruchodu; kazde
+    //    SetDepthbuffer, SetDebugTint, SetLight, SetVertexParams, SetFog, SetAnimationTime, CastShadows, AddPointLight) meni stav pruchodu; kazde
     //    kresleni a kazdy Clear vidi presne ten, ktery byl nastaven pred nim.
     //  - Kazdy DrawMesh s platnou instanci se vykresli prave jednou, s
     //    transformaci world * localTransform, s odstinem sve instance a s
@@ -66,6 +67,10 @@ namespace GLibpp::Render
     //    (SubmitState::shadowMap) a dalsi kresleni ji ctou; ostatni stav
     //    necha, jak byl. Rusi ho SetLight a dalsi CastShadows. Co stin
     //    nevrha a kdy command nedela nic: DrawList::castShadows.
+    //
+    //  - AddPointLight prida bodove svetlo dalsimu kresleni; ma-li vrhat stin,
+    //    nakresli sadu sesti pohledy kolem nej do SubmitState::pointShadowMap.
+    //    Ktera svetla se vynechaji: DrawList::addPointLight.
     //
     //  - Streamovana textura (ResourceManager::textureRegisterStreamed,
     //    backlog Streaming-12): material s mistem, ktere v backendu nema
@@ -151,7 +156,7 @@ namespace GLibpp::Render
         CaptureIntoItself,     // zachyceni do textury navazane jako zdroj
         DepthAsFramebuffer,    // SetFramebuffer: hloubkovy target (nema barvu)
         ColorAsDepthbuffer,    // SetDepthbuffer: barevny target (nema hloubku)
-        UnknownStaticSet,      // DrawStatic, CastShadows: sada neni v ulozisti
+        UnknownStaticSet,      // DrawStatic, CastShadows, AddPointLight: sada neni v ulozisti
         Count
     };
 
@@ -180,6 +185,14 @@ namespace GLibpp::Render
         TargetHandle shadowMap = TARGET_INVALID;
         uint32_t shadowMapSize = 0;
         bool shadowMapDrawn = false;   // CastShadows do ni kreslil; nuluje ten, koho to zajima
+
+        // Totez pro stiny bodovych svetel; bez ni sviti bez stinu.
+        TargetHandle pointShadowMap = TARGET_INVALID;
+        uint32_t pointShadowTile = 0;     // strana jedne steny (PointShadowFace)
+        uint32_t pointShadowLights = 0;   // kolik svetel se do mapy vejde
+        uint32_t pointLights = 0;         // na kolik svetel se backend pripravil
+        bool tooManyLightsReported = false;
+        float pointShadowRange = 0.0f;    // nejdelsi dosah svetla, ktere do ni kreslilo; nuluje ten, koho to zajima
 
         // Pripravi arenu pro capacity polozek (ResourceManager::
         // staticSetLargestRun). Nepovedena alokace vyhodi std::bad_alloc.
@@ -236,6 +249,23 @@ namespace GLibpp::Render
     namespace detail
     {
 
+        // Co vrha stin do jednoho pasma mapy; stejne rozhrani jako PointShadowFace.
+        struct CascadeCasters
+        {
+            const ShadowMap& shadows;
+            uint32_t cascade;
+
+            bool largeEnough(float radius) const noexcept
+            {
+                return shadows.largeEnough(cascade, radius);
+            }
+
+            bool casts(const Vec4& center, float radius) const noexcept
+            {
+                return shadows.casts(cascade, center, radius);
+            }
+        };
+
         // Stav jednoho prehrani + executory jednotlivych commandu.
         template <typename Backend>
         struct DrawListReplay
@@ -266,7 +296,7 @@ namespace GLibpp::Render
                     "zachyceni do textury, ktera je zaroven zdrojem",
                     "SetFramebuffer s hloubkovym targetem",
                     "SetDepthbuffer s barevnym targetem",
-                    "DrawStatic nebo CastShadows se sadou, ktera neni v ulozisti",
+                    "DrawStatic, CastShadows nebo AddPointLight se sadou, ktera neni v ulozisti",
                 };
                 static_assert(std::size(kWhat) == static_cast<size_t>(SubmitMisuse::Count));
 
@@ -428,8 +458,9 @@ namespace GLibpp::Render
             // material} a v nich jen polozky viditelnych bunek. Handly meshu a
             // materialu overila registrace sady.
             // cameraView = pohled kamery, od ktere se meri vzdalenosti; pri
-            // kresleni stinu (shadows, pasmo cascade) je v drawingState pohled svetla.
-            void submitStaticSet(const Assets::StaticSet& set, const Mtx4& cameraView, const ShadowMap* shadows = nullptr, uint32_t cascade = 0)
+            // kresleni stinu (shadows) je v drawingState pohled svetla.
+            template <typename Casters = CascadeCasters>
+            void submitStaticSet(const Assets::StaticSet& set, const Mtx4& cameraView, const Casters* shadows = nullptr)
             {
                 // V bunce mohou byt objekty s ruznymi vertex shadery: je videt,
                 // kdyz ji do zaberu dostane aspon jeden z nich.
@@ -509,7 +540,7 @@ namespace GLibpp::Render
                 }
                 auto skipped = [&](const Assets::StaticSet::Part& part)
                 {
-                    if (shadows && !shadows->largeEnough(cascade, part.largest))
+                    if (shadows && !shadows->largeEnough(part.largest))
                     {
                         return true;
                     }
@@ -559,7 +590,7 @@ namespace GLibpp::Render
                         const Assets::StaticSet::Item* item = set.items.data() + parts[p].first;
                         for (const Assets::StaticSet::Item* const end = item + parts[p].count; item != end; ++item)
                         {
-                            if (shadows && !shadows->casts(cascade, item->center, item->radius))
+                            if (shadows && !shadows->casts(item->center, item->radius))
                             {
                                 continue;
                             }
@@ -895,17 +926,102 @@ namespace GLibpp::Render
                 now.depthbufferHandle = map;
                 now.framebufferHandle = TARGET_INVALID;
                 now.setView(shadows.lightView());
-                r.backend.shadowMapBegin(map);
+                r.backend.shadowMapBegin(map, true);
                 for (uint32_t i = 0; i < ShadowMap::kCascades; ++i)
                 {
                     now.setProjection(shadows.lightProjection(i));
                     now.setViewport(shadows.tile(i));
-                    r.submitStaticSet(r.resources.staticSetGet(set), view, &shadows, i);
+                    const CascadeCasters casters{ shadows, i };
+                    r.submitStaticSet(r.resources.staticSetGet(set), view, &casters);
                 }
                 r.backend.shadowMapEnd(map);
                 r.state.shadowMapDrawn = true;
                 now = before;
                 now.shadows = shadows;
+            }
+
+            // Osova krychle kolem svetla (face < 0), nebo jen jeji cast, kterou
+            // osvetluje stena face. Mimo zaber = svetlo tam nic nezmeni.
+            static bool lightOutside(const DrawingState& now, const PointLight& light, int face)
+            {
+                float low[3] = { -light.range, -light.range, -light.range }, high[3] = { light.range, light.range, light.range };
+                if (face >= 0)
+                {
+                    (face % 2 == 0 ? low : high)[face / 2] = 0.0f;
+                }
+                const Vec4& p = light.position;
+                Geometry::MeshBounds box;
+                box.bounded = true;
+                box.min = Vec4(p.x + low[0], p.y + low[1], p.z + low[2], 1.0f);
+                box.max = Vec4(p.x + high[0], p.y + high[1], p.z + high[2], 1.0f);
+                return Geometry::boundsOutsideClip(now.getViewProjection(), box);
+            }
+
+            // Prida svetlo dalsimu kresleni a kdyz ma vrhat stin, nakresli sadu do
+            // jeho sten mapy. Stav kresleni je pak jinak stejny jako predtim.
+            static void execAddPointLight(DrawListReplay& r, const Cmd& c)
+            {
+                const PointLight& light = c.pointLight.light;
+                const Assets::StaticSetHandle set = c.pointLight.set;
+                const bool known = r.resources.staticSetIsValid(set);
+                if (!known && !(set == Assets::STATIC_SET_HANDLE_INVALID)) [[unlikely]]
+                {
+                    r.misuse(SubmitMisuse::UnknownStaticSet, set);
+                }
+                DrawingState& now = r.drawingState;
+                if (!light.shines() || lightOutside(now, light, -1))
+                {
+                    return;
+                }
+                if (now.pointLights.count >= r.state.pointLights) [[unlikely]]
+                {
+                    if (r.state.pointLights > 0 && !std::exchange(r.state.tooManyLightsReported, true))
+                    {
+                        Core::Log::warning("draw list: v zaberu je vic nez %u bodovych svetel, zbyla se vynechaji (dalsi se nehlasi)", r.state.pointLights);
+                    }
+                    return;
+                }
+
+                int slot = -1;
+                const TargetHandle map = r.state.pointShadowMap;
+                if (known && map != TARGET_INVALID && r.state.pointShadowTile >= PointLights::kMinTileSize && now.pointLights.shadowed < r.state.pointShadowLights)
+                {
+                    slot = int(now.pointLights.shadowed);
+                    r.drawPointShadow(r.resources.staticSetGet(set), light, uint32_t(slot));
+                    now.pointLights.map = map;
+                    now.pointLights.tileSize = r.state.pointShadowTile;
+                    now.pointLights.tilesPerRow = PointLights::rowFor(r.state.pointShadowLights);
+                    ++now.pointLights.shadowed;
+                }
+                r.backend.pointLightSet(now.pointLights.count++, { light.position.x, light.position.y, light.position.z, light.range,
+                                                                    light.color.r, light.color.g, light.color.b, float(slot) });
+            }
+
+            void drawPointShadow(const Assets::StaticSet& set, const PointLight& light, uint32_t slot)
+            {
+                const TargetHandle map = state.pointShadowMap;
+                const DrawingState before = drawingState;
+                const Mtx4 view = before.getModelView(Mtx4::Identity());
+                PointShadowFace face{ light, 0, state.pointShadowTile };
+                const uint32_t perRow = PointLights::rowFor(state.pointShadowLights);
+                drawingState.shadowPass = true;
+                drawingState.depthbufferHandle = map;
+                drawingState.framebufferHandle = TARGET_INVALID;
+                backend.shadowMapBegin(map, slot == 0);   // druhe svetlo steny prvniho necha
+                for (; face.face < PointShadowFace::kFaces; ++face.face)
+                {
+                    if (lightOutside(before, light, int(face.face)))
+                    {
+                        continue;   // kam stena sviti, kamera nevidi
+                    }
+                    drawingState.setView(face.lightView());
+                    drawingState.setProjection(face.lightProjection());
+                    drawingState.setViewport(PointLights::tile(slot, face.face, face.tileSize, perRow));
+                    submitStaticSet(set, view, &face);
+                }
+                backend.shadowMapEnd(map);
+                state.pointShadowRange = std::max(state.pointShadowRange, light.range);
+                drawingState = before;
             }
 
             using ExecuteFn = void (*)(DrawListReplay&, const Cmd&);
@@ -929,6 +1045,7 @@ namespace GLibpp::Render
                 &DrawListReplay::execSetFog,
                 &DrawListReplay::execSetAnimationTime,
                 &DrawListReplay::execCastShadows,
+                &DrawListReplay::execAddPointLight,
             };
             static_assert(std::size(kDispatch) == static_cast<size_t>(Cmd::Kind::Count),
                 "dispatch tabulka musi pokryvat vsechny druhy commandu");

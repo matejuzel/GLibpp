@@ -5,6 +5,7 @@
 #include "FragmentShaderId.h"
 #include "MeshDrawItem.h"
 #include "Mtx4.h"
+#include "PointLight.h"
 #include "ShadowMap.h"
 #include "VertexProgram.h"
 #include "Viewport.h"
@@ -27,10 +28,12 @@ namespace GLibpp::Render
     // 8 paprsek pixelu (rayX0, rayDX, rayY0, rayDY),
     // 9 barva svetla ze smeru + vzorku na pixel (0 = kresli se mapa stinu), 10 barva svetla odevsad (0..1),
     // 11 az 13 Block vertex shaderu (Assets::VertexBlock),
-    // 14 az 21 stiny (ShadowMap::constants); u[21].x = 0 bez nich.
+    // 14 az 21 stiny (ShadowMap::constants); u[21].x = 0 bez nich,
+    // 22 az 25 bodova svetla (PointLights::constants); u[22].x = jejich pocet.
     inline constexpr int kVertexBlockRow = 11;
     inline constexpr int kShadowRow = 14;
-    inline constexpr int kMeshConstantRows = kShadowRow + ShadowMap::kConstantRows;
+    inline constexpr int kPointLightRow = kShadowRow + ShadowMap::kConstantRows;
+    inline constexpr int kMeshConstantRows = kPointLightRow + PointLights::kConstantRows;
     static_assert(sizeof(Assets::VertexBlock) == (kShadowRow - kVertexBlockRow) * 4 * sizeof(float));
 
     struct MeshConstants
@@ -123,6 +126,10 @@ namespace GLibpp::Render
         if (drawingState.shadows.enabled())
         {
             drawingState.shadows.constants(drawingState.getModelView(Mtx4::Identity()), u + kShadowRow);
+        }
+        if (drawingState.pointLights.count > 0)
+        {
+            drawingState.pointLights.constants(drawingState.getModelView(Mtx4::Identity()), u + kPointLightRow);
         }
         setRgb(u[6], drawingState.textureTint, drawingState.uvOffset.v);
         if (const Fog fog = drawingState.fog(); fogEnabled(fog))

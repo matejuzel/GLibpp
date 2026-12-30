@@ -125,8 +125,16 @@ namespace RendererTest
             return previous;
         }
 
+        static inline std::vector<uint32_t> prepared;   // mapy stinu a mista na bodova svetla
+
+        void pointLightsReserve(uint32_t capacity)
+        {
+            prepared.push_back(capacity);
+        }
+
         TargetHandle shadowMapCreate(uint32_t size)
         {
+            prepared.push_back(size);
             return targets.add(RenderTargetDescriptor::ShadowMap32F(size));
         }
 
@@ -140,7 +148,7 @@ namespace RendererTest
         void drawDepthPanel(TargetHandle, TargetHandle depth, const Render::DepthPanel& panel) noexcept
         {
             const bool map = targets.get(depth).descriptor.usage == Render::TextureUsage::ShaderResource;
-            events.push_back(std::string("panel ") + (map ? "stiny" : panel.image.width ? "hloubka " + std::to_string(int(panel.range.nearZ + 0.5f)) : "prazdny"));
+            events.push_back(std::string("panel ") + (map ? panel.range.farZ > 0.0f ? "svetla " + std::to_string(int(panel.range.farZ + 0.5f)) : std::string("stiny") : panel.image.width ? "hloubka " + std::to_string(int(panel.range.nearZ + 0.5f)) : "prazdny"));
         }
 
         bool targetRead(TargetHandle h, Render::TargetCopy& out)
@@ -321,6 +329,7 @@ namespace RendererTest
     {
         using State = EmptyState;
         Assets::StaticSetHandle set;
+        bool lamp = false;   // prvni snimek ma i bodove svetlo
         mutable int frames = 0;
         mutable uint32_t width = 0;   // co hra dostala v poslednim snimku
 
@@ -339,6 +348,10 @@ namespace RendererTest
             if (++frames == 1)
             {
                 out.castShadows(set, 20.0f);
+                if (lamp)
+                {
+                    out.addPointLight({ .position = Vec4(0.0f, 1.0f, -5.0f, 1.0f), .range = 9.0f }, set);
+                }
             }
             out.drawStatic(set);
         }
@@ -380,22 +393,56 @@ namespace RendererTest
               "smycka: bez ukladani se zadost jen zahodi");
     }
 
+    // Bodova svetla (Funkce-41): co chce nastaveni, to se pripravi pri startu;
+    // vypnuta nestoji nic a stinicich neni vic nez svetel.
+    void testPointLightSettings()
+    {
+        const auto prepared = [](uint32_t lights, uint32_t shadowed, uint32_t tile)
+        {
+            Rig rig;
+            rig.settings.pointLights = lights;
+            rig.settings.pointShadowLights = shadowed;
+            rig.settings.pointShadowTile = tile;
+            ShadowOnceGame game;
+            LateBackend::prepared.clear();
+            Render::Renderer<GuardedLateBackend, ShadowOnceGame, RecordingPresenter, Core::ThreadSleeper> renderer(
+                RecordingPresenter{ &rig.control, 0, 1 }, 64, 48, rig.resources, game, rig.states, 60.0f, rig.settings, rig.control);
+            return LateBackend::prepared;
+        };
+        using Sizes = std::vector<uint32_t>;
+        check(prepared(20, 2, 128) == Sizes{ 20, 4 * 128 } && prepared(6, 9, 128) == Sizes{ 6, 6 * 128 }, "smycka: pocet svetel, stinicich a stena mapy jdou z nastaveni");
+        check(prepared(0, 2, 128).empty() && prepared(5, 0, 128) == Sizes{ 5 } && prepared(5, 2, 0) == Sizes{ 5 } && prepared(100000, 0, 128) == Sizes{ 256 },
+              "smycka: vypnuta svetla a stiny nic nepripravi, nesmyslny pocet se snizi");
+        bool refused = false;
+        try
+        {
+            prepared(256, 256, 512);
+        }
+        catch (const std::runtime_error&)
+        {
+            refused = true;
+        }
+        check(refused && prepared(1, 1, 5000) == Sizes{ 1, 15000 }, "smycka: mapa stinu vetsi, nez karta dovoli, je chyba pri startu");
+    }
+
     // Rozdeleny pohled (Funkce-49): hra dostane uzsi obraz a po ni se nakresli
     // panely; bez mapy stinu ve snimku je jeji panel prazdny, backend bez
     // panelu kresli jako vzdy.
     void testSplitView()
     {
-        uint32_t width[4] = {};
-        std::vector<std::string> seen[4];
-        for (int i = 0; i < 4; ++i)   // zapnuty, vypnuty, neumi, maly obraz
+        uint32_t width[5] = {};
+        std::vector<std::string> seen[5];
+        for (int i = 0; i < 5; ++i)   // zapnuty, vypnuty, neumi, maly obraz, s mapou bodovych svetel
         {
             Rig rig;
+            rig.settings.pointShadowLights = i == 4 ? 1 : 0;
             rig.settings.shadowMapSize = 256;
             Assets::MeshInstance quad;
             quad.mesh = rig.resources.meshRegister(Geometry::MeshFactory::CreateQuad(2.0f));
             quad.localTransform = Mtx4::Translation(0.0f, 0.0f, -5.0f);
             ShadowOnceGame game;
             game.set = rig.resources.staticSetRegister({ quad });
+            game.lamp = i == 4;
             rig.control.splitView = i != 1;
             LateBackend::panels = i != 2;
             Render::Renderer<GuardedLateBackend, ShadowOnceGame, RecordingPresenter, Core::ThreadSleeper> renderer(
@@ -406,6 +453,8 @@ namespace RendererTest
             seen[i] = events;
         }
         LateBackend::panels = true;
+        check(seen[4] == std::vector<std::string>{ "panel hloubka 2", "panel stiny", "panel svetla 9", "ukaz nic", "panel hloubka 2", "panel prazdny", "panel prazdny", "ukaz 1 400" },
+              "rozdeleny pohled: treti panel ukazuje stiny bodovych svetel (" + joined(seen[4]) + ")");
         check(seen[0] == std::vector<std::string>{ "panel hloubka 2", "panel stiny", "ukaz nic", "panel hloubka 2", "panel prazdny", "ukaz 1 400" } && width[0] == 300,
               "rozdeleny pohled: hra kresli do trech ctvrtin, pak hloubka se svym rozsahem a stiny (" + joined(seen[0]) + ")");
         const std::vector<std::string> plain{ "ukaz nic", "ukaz 1 400" };
@@ -710,6 +759,7 @@ namespace GLibppTests
         RendererTest::testSamples();
         RendererTest::testScreenshot();
         RendererTest::testSplitView();
+        RendererTest::testPointLightSettings();
         RendererTest::testStop();
         RendererTest::testTitle();
         RendererTest::testTitlePresenter();

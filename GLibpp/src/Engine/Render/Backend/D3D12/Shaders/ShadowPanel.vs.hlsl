@@ -23,7 +23,7 @@ Varyings main(uint id : SV_VertexID)
     v.position = float4(id == 1 ? 3.0 : -1.0, id == 2 ? 3.0 : -1.0, 0.0, 1.0);
     v.nearest = 1.0;
     v.farthest = 0.0;
-    if (u[0].z < 1.0)
+    if (u[0].z < 1.0 || u[2].y > 0.0)   // bodova svetla rozsah nepotrebuji
     {
         return v;
     }

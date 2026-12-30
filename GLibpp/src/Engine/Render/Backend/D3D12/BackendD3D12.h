@@ -111,6 +111,7 @@ namespace GLibpp::Render
         {
             const HRESULT result = commands.submitAndWait();
             memory.reset();
+            geometry.memoryReset();
             counter.finished();
             return result;
         }
@@ -150,12 +151,22 @@ namespace GLibpp::Render
             return targets.add(context.device(), views, descriptor, kReadable);
         }
 
+        void pointLightsReserve(uint32_t capacity)
+        {
+            geometry.reserveLights(capacity);
+        }
+
+        void pointLightSet(uint32_t index, const PointLightData& light) noexcept
+        {
+            geometry.setLight(index, light);
+        }
+
         TargetHandle shadowMapCreate(uint32_t size)
         {
             return targetCreate(RenderTargetDescriptor::ShadowMap32F(size));
         }
 
-        void shadowMapBegin(TargetHandle h) noexcept
+        void shadowMapBegin(TargetHandle h, bool clear) noexcept
         {
             ID3D12GraphicsCommandList* const list = commands.list();
             const Target* const map = shadowMap(h);
@@ -164,7 +175,10 @@ namespace GLibpp::Render
                 return;
             }
             transitionD3D12(*list, *map->texture.Get(), map->drawState(), D3D12_RESOURCE_STATE_DEPTH_WRITE);
-            list->ClearDepthStencilView(map->view, D3D12_CLEAR_FLAG_DEPTH, Target::kDepthFar, 0, 0, nullptr);
+            if (clear)
+            {
+                list->ClearDepthStencilView(map->view, D3D12_CLEAR_FLAG_DEPTH, Target::kDepthFar, 0, 0, nullptr);
+            }
         }
 
         void shadowMapEnd(TargetHandle h) noexcept
@@ -352,6 +366,7 @@ namespace GLibpp::Render
                 return;
             }
             const Target* const shadows = shadowPass ? nullptr : shadowMap(drawingState.shadows.map);
+            const Target* const pointShadows = shadowPass ? nullptr : shadowMap(drawingState.pointLights.map);
 
             uint32_t slot = ResourceViewsD3D12::kNone;
             const Target* sampled = nullptr;   // textura, do ktere se jindy kresli
@@ -373,7 +388,8 @@ namespace GLibpp::Render
                 transitionD3D12(*list, *sampled->texture.Get(), sampled->drawState(), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
             }
             geometry.drawMesh(*list, drawingState, color, depth, **mesh,
-                              slot, shadows ? shadows->sampled->index : ResourceViewsD3D12::kNone, items, count, wired,
+                              slot, shadows ? shadows->sampled->index : ResourceViewsD3D12::kNone,
+                              pointShadows ? pointShadows->sampled->index : ResourceViewsD3D12::kNone, items, count, wired,
                               frameStatsOn && !shadowPass ? &counter : nullptr);
             if (sampled)
             {

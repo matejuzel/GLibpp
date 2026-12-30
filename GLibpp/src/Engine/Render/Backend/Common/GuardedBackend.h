@@ -321,6 +321,23 @@ namespace GLibpp::Render
             return backend.pendingFrame();
         }
 
+        // Pripravi misto na capacity bodovych svetel (1 az PointLights::kMax), jen
+        // pri startu; kdyz to nejde, vyhodi vyjimku. Backend, ktery je neumi, nic nedela.
+        // Kdyz pozdeji ve snimku dojde pamet (Direct3D 12), kresli se bez nich a ohlasi se to.
+        void pointLightsReserve(uint32_t capacity)
+        {
+            backend.pointLightsReserve(capacity);
+        }
+
+        // index-te svetlo dalsiho kresleni (jejich pocet je v DrawingState::
+        // pointLights); 0 zacina novy seznam, dalsi jdou po rade a pod capacity.
+        // Drivejsi kresleni snimku si sva svetla necha a dalsi je maji i po
+        // zachyceni obrazu nebo zmene rozmeru targetu.
+        void pointLightSet(uint32_t index, const PointLightData& light) noexcept
+        {
+            backend.pointLightSet(index, light);
+        }
+
         // Mapa stinu size x size (ShadowMap.h), jen pri startu. Backend, ktery
         // stiny neumi, vrati TARGET_INVALID; kdyz nevznikne, vyhodi vyjimku.
         TargetHandle shadowMapCreate(uint32_t size)
@@ -329,11 +346,11 @@ namespace GLibpp::Render
         }
 
         // Mezi Begin a End se do mapy kresli (DrawingState::shadowPass, jen
-        // hloubka); Begin ji cely smaze. Mimo ne ji ostatni kresleni cte
-        // (DrawingState::shadows). Neplatny handle nedela nic.
-        void shadowMapBegin(TargetHandle map) noexcept
+        // hloubka); Begin ji s clear celou smaze. Mimo ne ji ostatni kresleni cte
+        // (DrawingState::shadows, pointLights). Neplatny handle nedela nic.
+        void shadowMapBegin(TargetHandle map, bool clear) noexcept
         {
-            backend.shadowMapBegin(map);
+            backend.shadowMapBegin(map, clear);
         }
 
         void shadowMapEnd(TargetHandle map) noexcept

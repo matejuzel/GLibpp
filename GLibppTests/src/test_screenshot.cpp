@@ -227,6 +227,15 @@ namespace ScreenshotTest
         check(fits, "rozdeleny pohled: obrazky lezi ve svych panelech");
         check(shape, "rozdeleny pohled: obrazky nejsou zkreslene");
         check(Render::SplitView::layout(1280, 720, 0).shadows.image.width == 0, "rozdeleny pohled: bez mapy stinu je jeji panel prazdny");
+        bool three = true;
+        for (const auto& [w, h] : { std::pair{ 1280u, 720u }, std::pair{ 1001u, 777u }, std::pair{ 128u, 128u }, std::pair{ 3840u, 200u } })
+        {
+            const Render::SplitView v = Render::SplitView::layout(w, h, 4096, 1536);
+            const Render::Viewport &a = v.shadows.area, &b = v.pointShadows.area;
+            three = three && a.y == v.depth.area.height && b.y == a.y + a.height && b.y + b.height == h && b.x == a.x && b.width == a.width
+                && inside(v.shadows.image, a) && inside(v.pointShadows.image, b) && v.pointShadows.image.width == v.pointShadows.image.height && v.pointShadows.source.width == 1536;
+        }
+        check(three && Render::SplitView::layout(1280, 720, 4096).pointShadows.area.height == 0, "rozdeleny pohled: s mapou bodovych svetel tri panely pod sebou");
         check(!Render::SplitView::possible(127, 500) && !Render::SplitView::possible(500, 127) && Render::SplitView::possible(128, 128), "rozdeleny pohled: maly obraz se nedeli");
     }
 

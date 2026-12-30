@@ -820,6 +820,136 @@ namespace BackendScenes
         check(expected(dib, lit), who + "DIB command preskoci");
     }
 
+    // Bodova svetla (Funkce-41): dve lampy nad podlahou, mezi nimi a podlahou
+    // deska. Jas podlahy spocita test sam. Cela scena se otaci do vsech smeru,
+    // at se vystridaji vsechny steny mapy stinu i jejich rohy.
+    template <typename Hardware>
+    void testPointLights()
+    {
+        const std::string who = std::string(Hardware::kBackendName) + ", bodove svetlo: ";
+        const Mtx4 straight = Mtx4::LookAt(Vec4(0.0f, 5.0f, 0.0f, 1.0f), Vec4(0.0f, 0.0f, -12.0f, 1.0f), Vec4(0.0f, 1.0f, 0.0f, 0.0f));
+        const Mtx4 clip = Mtx4::Perspective(0.9f, 4.0f / 3.0f, 0.5f, 60.0f) * straight;
+        const Render::PointLight lamps[2] = { { Vec4(0.0f, 3.0f, -12.0f, 1.0f), { 0.8f, 0.8f, 0.8f }, 12.0f }, { Vec4(6.0f, 3.0f, -12.0f, 1.0f), { 0.6f, 0.6f, 0.6f }, 12.0f } };
+        struct Want
+        {
+            float turnX = 0.0f, turnZ = 0.0f;
+            int lamps = 2;
+            uint32_t shadows = 2, samples = 1;
+            FragmentShaderId floor = FragmentShaderId::Lambert;
+            bool below = false;
+            bool capture = false;   // mezi svetly a kreslenim zachyceni do textury jineho rozmeru
+            Render::LightColor second{ 0.6f, 0.6f, 0.6f };
+        };
+        const auto render = [&]<typename B>(const Want& want)
+        {
+            return pictureOf<B>([&](auto& s)
+            {
+                const Mtx4 turn = Mtx4::RotationX(want.turnX) * Mtx4::RotationZ(want.turnZ), back = Mtx4::RotationZ(-want.turnZ) * Mtx4::RotationX(-want.turnX);
+                Assets::MeshInstance plate, floor;
+                plate.mesh = s.add(MeshFactory::CreateQuad(2.0f));
+                plate.localTransform = turn * Mtx4::Translation(0.0f, 1.5f, -12.0f) * Mtx4::RotationX(-1.5707963f);
+                plate.material = s.resources.materialRegister({ .shader = FragmentShaderId::Lambert });
+                floor.mesh = s.add(MeshFactory::CreateQuad(60.0f));
+                floor.localTransform = turn * Mtx4::RotationX(-1.5707963f);
+                floor.material = s.resources.materialRegister({ .shader = want.floor });
+                floor.color = Core::Color(200, 200, 200);
+                const auto set = s.resources.staticSetRegister({ plate, floor });
+                Render::DrawList list(8);
+                list.setView(straight * back);
+                list.setLight(Vec4(0.0f, 1.0f, 0.0f, 0.0f), Render::LightColor{}, Render::lightGray(0.1f));
+                for (int i = 0; i < want.lamps; ++i)
+                {
+                    Render::PointLight lamp = lamps[i];
+                    lamp.position.y *= want.below ? -1.0f : 1.0f;
+                    lamp.position = turn * lamp.position;
+                    lamp.color = i == 1 ? want.second : lamp.color;
+                    list.addPointLight(lamp, set);
+                }
+                if (want.capture)
+                {
+                    Assets::TextureData t;
+                    t.width = t.height = 4;
+                    t.pixels.assign(16, 0xFF000000u);
+                    t.dynamic = true;
+                    const auto texture = s.resources.textureRegister(std::move(t));
+                    s.backend.textureRegister(texture, s.resources.textureGet(texture));
+                    list.copyColor(texture);
+                }
+                list.drawStatic(set);
+                Render::SubmitState state;
+                state.pointLights = 2;
+                s.backend.pointLightsReserve(2);
+                state.pointShadowTile = 512;
+                state.pointShadowLights = want.shadows;
+                state.pointShadowMap = s.backend.shadowMapCreate(Render::PointLights::rowFor(2) * 512);
+                Render::MeshDrawItem arena[4];
+                Render::submitDrawList(s.backend, s.drawingState, list.begin(), list.end(), s.resources, arena, 4, state);
+            }, want.samples);
+        };
+        // spatne body podlahy: osvetleni podle vzorce, pod deskou bez zakryte lampy; okraj stinu se vynecha
+        const auto wrong = [&](const GLibppTests::Image& image, const Want& want)
+        {
+            int bad = image.width ? 0 : 1, shaded = 0;
+            for (float x = -9.0f; x <= 9.0f; x += 0.25f)
+            {
+                for (float z = -20.0f; z <= -8.0f; z += 0.25f)
+                {
+                    const Vec4 p = clip * Vec4(x, 0.0f, z, 1.0f), seen = Vec4(x * 0.7f, 0.0f, z * 0.7f, 1.0f);   // kde pohled protne vysku desky
+                    if (!image.width || std::fabs(p.x) >= 0.98f * p.w || std::fabs(p.y) >= 0.98f * p.w || (std::fabs(seen.x) < 1.2f && std::fabs(seen.z + 12.0f) < 1.2f))
+                    {
+                        continue;
+                    }
+                    float light = 0.1f;
+                    bool edge = false;
+                    for (int i = 0; i < want.lamps; ++i)
+                    {
+                        const Vec4 l = lamps[i].position;
+                        const float outside = std::fmax(std::fabs(0.5f * (x + l.x)), std::fabs(0.5f * (z + l.z) + 12.0f)) - 1.0f;   // od okraje desky
+                        const float d = std::sqrt((x - l.x) * (x - l.x) + 9.0f + (z - l.z) * (z - l.z));
+                        edge = edge || (want.shadows > uint32_t(i) && std::fabs(outside) < 0.1f);
+                        const bool hidden = outside < 0.0f && want.shadows > uint32_t(i);
+                        shaded += hidden;
+                        if (!hidden && !want.below)
+                        {
+                            light += lamps[i].color.r * lamps[i].falloff(d) * 3.0f / d;
+                        }
+                    }
+                    const int value = int(image.at(uint32_t((p.x / p.w * 0.5f + 0.5f) * kSceneW), uint32_t((0.5f - p.y / p.w * 0.5f) * kSceneH)) & 0xFF);
+                    bad += !edge && std::abs(value - int(200.0f * std::fmin(light, 1.0f))) > 3;
+                }
+            }
+            return want.shadows && !shaded ? 9999 : bad;
+        };
+        const auto test = [&](const Want& want, const std::string& what)
+        {
+            const int bad = wrong(render.template operator()<Hardware>(want), want);
+            check(bad == 0, who + what + " (spatne " + std::to_string(bad) + ")");
+        };
+        test({ .lamps = 1, .shadows = 0 }, "slabne se vzdalenosti a uhlem");
+        test({ .lamps = 1 }, "deska vrha stin od lampy");
+        test({}, "dve lampy maji kazda svuj stin a scitaji se");
+        test({ .shadows = 0, .capture = true }, "sviti i po zachyceni obrazu, bez stinu");
+        test({ .capture = true }, "sviti i po zachyceni obrazu");
+        test({ .samples = 4 }, "i s vyhlazovanim hran");
+        test({ .floor = FragmentShaderId::SmoothLambert }, "SmoothLambert");
+        test({ .floor = FragmentShaderId::TexturedLit }, "TexturedLit");
+        test({ .shadows = 0, .below = true }, "zezadu plochu neosvetli");
+        {
+            // pod druhou lampou svetla dvakrat vic, nez se do barvy vejde: odstin (2 : 1) zustane
+            const GLibppTests::Image strong = render.template operator()<Hardware>({ .shadows = 0, .second = { 4.0f, 2.0f, 4.0f } });
+            const Vec4 p = clip * Vec4(6.0f, 0.0f, -12.0f, 1.0f);
+            const uint32_t value = strong.width ? strong.at(uint32_t((p.x / p.w * 0.5f + 0.5f) * kSceneW), uint32_t((0.5f - p.y / p.w * 0.5f) * kSceneH)) : 0;
+            check((value & 0xFF) >= 198 && (value >> 8 & 0xFF) > 95 && (value >> 8 & 0xFF) < 130, who + "prilis silne svetlo nezmeni odstin (" + std::to_string(value & 0xFFFFFF) + ")");
+        }
+        const float right = 1.5707963f;
+        for (const auto& [x, z] : { std::pair{ right, 0.0f }, std::pair{ -right, 0.0f }, std::pair{ 2.0f * right, 0.0f }, std::pair{ 0.0f, right }, std::pair{ 0.0f, -right }, std::pair{ 0.7f, 0.5f } })
+        {
+            test({ .turnX = x, .turnZ = z }, "scena otocena o " + std::to_string(x) + ", " + std::to_string(z));
+        }
+        const GLibppTests::Image dib = render.template operator()<Render::GuardedBackendDIB>({});
+        check(dib.width && (dib.at(kSceneW / 4, kSceneH - 20) & 0xFF) == 20, who + "DIB svetlo preskoci");
+    }
+
     // Cteni targetu do pameti (Funkce-48): barva jako obraz snimku, hloubka
     // ve stejnem rozsahu na vsech backendech, i s vic vzorky a z mapy stinu.
     template <typename Hardware>
@@ -1027,6 +1157,66 @@ namespace BackendScenes
             check(plates > 10 && floors > 10 && empties > 10 && wrong == 0, how + "deska bila, podlaha tmava, prazdno cerne (spatne "
                   + std::to_string(wrong) + " z " + std::to_string(plates) + ", " + std::to_string(floors) + ", " + std::to_string(empties) + ")");
         }
+    }
+
+    // Panel stinu bodovych svetel: odstin podle vzdalenosti od svetla, prazdno cerne.
+    template <typename Hardware>
+    void testPointShadowPanel()
+    {
+        const std::string who = std::string(Hardware::kBackendName) + ", panel stinu bodovych svetel: ";
+        const uint32_t size = Render::PointLights::rowFor(1) * 256;
+        Render::DepthPanel panel = Render::SplitView::layout(kSceneW, kSceneH, 0, size).pointShadows;
+        panel.range = Render::PointShadowFace::depthRange(10.0f);
+        Render::TargetCopy map;
+        float range = 0.0f;
+        const GLibppTests::Image picture = pictureOf<Hardware>([&](auto& s)
+        {
+            Assets::MeshInstance floor;
+            floor.mesh = s.add(MeshFactory::CreateQuad(12.0f));
+            floor.localTransform = Mtx4::Translation(0.0f, -2.0f, -8.0f) * Mtx4::RotationX(-1.5707963f);
+            floor.material = s.resources.materialRegister({ .shader = FragmentShaderId::Lambert });
+            Render::DrawList list(4);
+            list.setView(Mtx4::Identity());
+            list.addPointLight({ .position = Vec4(0.0f, 1.0f, -8.0f, 1.0f), .range = 10.0f }, s.resources.staticSetRegister({ floor }));
+            Render::SubmitState state;
+            state.pointLights = state.pointShadowLights = 1;
+            state.pointShadowTile = 256;
+            state.pointShadowMap = s.backend.shadowMapCreate(size);
+            Render::MeshDrawItem arena[4];
+            Render::submitDrawList(s.backend, s.drawingState, list.begin(), list.end(), s.resources, arena, 4, state);
+            range = state.pointShadowRange;
+            s.backend.drawDepthPanel(s.color, state.pointShadowMap, panel);
+            s.backend.targetRead(state.pointShadowMap, map);
+        });
+        int wrong = 0, floors = 0, empties = 0;
+        for (uint32_t y = 0; y < panel.image.height && picture.width && !map.depth.empty(); ++y)
+        {
+            for (uint32_t x = 0; x < panel.image.width; ++x)
+            {
+                const uint32_t cell = size / panel.image.width + 1, mapX = x * size / panel.image.width, mapY = y * size / panel.image.height;
+                float low = 1.0f, high = 0.0f;
+                for (uint32_t j = mapY; j < std::min(mapY + cell, size); ++j)
+                {
+                    for (uint32_t i = mapX; i < std::min(mapX + cell, size); ++i)
+                    {
+                        low = std::min(low, map.depth[size_t(j) * size + i]);
+                        high = std::max(high, map.depth[size_t(j) * size + i]);
+                    }
+                }
+                const bool empty = low == 1.0f;
+                if (!empty && high == 1.0f)
+                {
+                    continue;   // okraj
+                }
+                const auto level = [&](float d) { return empty ? 0 : int(255.0f * (1.0f - 0.09f * panel.range.distance(d))); };
+                const int value = int(picture.at(panel.image.x + x, panel.image.y + y) & 0xFF);
+                empties += empty;
+                floors += !empty;
+                wrong += value > level(low) + 3 || value < level(high) - 3;
+            }
+        }
+        check(range == 10.0f && floors > 10 && empties > 10 && wrong == 0, who + "odstin podle vzdalenosti od svetla (spatne " + std::to_string(wrong) + " z "
+              + std::to_string(floors) + ", " + std::to_string(empties) + ")");
     }
 
     // Mapa stinu: deska 4 x 4 m a kolem ni nic. Jen backendy se stiny.

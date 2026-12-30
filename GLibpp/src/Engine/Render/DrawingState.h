@@ -11,6 +11,7 @@
 #include "Fog.h"
 #include "FragmentShaderId.h"
 #include "ResourceHandles.h"
+#include "PointLight.h"
 #include "ShadowMap.h"
 #include "TargetHandle.h"
 #include "TextureMotion.h"
@@ -247,9 +248,12 @@ namespace GLibpp::Render
         // stiny smeroveho svetla (command CastShadows); plati do dalsiho SetLight
         ShadowMap shadows;
 
+        // bodova svetla (command AddPointLight); DIB a CUDA je nekresli
+        PointLights pointLights;
+
         // Kresli se jen hloubka do mapy stinu (depthbufferHandle, mezi
         // shadowMapBegin a shadowMapEnd backendu): framebuffer se nepouzije a
-        // viewport i orezava. Nastavuje jen prehrani CastShadows.
+        // viewport i orezava. Nastavuje jen prehrani CastShadows a AddPointLight.
         bool shadowPass = false;
 
         // navazane targety (SetFramebuffer, SetDepthbuffer). Bez framebufferu

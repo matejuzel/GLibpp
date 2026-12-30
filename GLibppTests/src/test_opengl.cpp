@@ -970,12 +970,12 @@ namespace OpenGLTest
             drawingState.framebufferHandle = backend.targetCreate(RenderTargetDescriptor::FramebufferRGBA32bit(8, 6));
             FakeGL::blocks.clear();
             backend.drawMesh(drawingState, mesh, Mtx4::Identity(), Core::Color(1, 2, 3), false);
-            bool bound = FakeGL::blocks.size() == 6;
+            bool bound = FakeGL::blocks.size() == 7;
             for (const auto& [index, buffer] : FakeGL::blocks)
             {
                 bound = bound && FakeGL::buffers.contains(buffer);
             }
-            check(bound, "mesh bez UV, normal a barev: vsech sest bloku shaderu ma zivy buffer");
+            check(bound, "mesh bez UV, normal a barev, zadna bodova svetla: vsech sedm bloku shaderu ma zivy buffer");
         }
 
         // davky
@@ -1414,10 +1414,12 @@ namespace OpenGLTest
             BackendScenes::compareCapture<GuardedBackendWGL>();
             BackendScenes::testAntialiasing<GuardedBackendWGL>();
             BackendScenes::testShadows<GuardedBackendWGL>();
+            BackendScenes::testPointLights<GuardedBackendWGL>();
             BackendScenes::testTargetRead<GuardedBackendWGL>();
             BackendScenes::testShadowMapRead<GuardedBackendWGL>();
             BackendScenes::testDepthPanel<GuardedBackendWGL>();
             BackendScenes::testShadowPanel<GuardedBackendWGL>();
+            BackendScenes::testPointShadowPanel<GuardedBackendWGL>();
             BackendScenes::compareTriangleCounts<GuardedBackendWGL>();
             check(logged("selhal") == 0, "sceny: ovladac nenahlasil zadnou chybu");
         });

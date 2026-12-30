@@ -165,14 +165,24 @@ namespace GLibpp::Render
             return targets.add(api, descriptor);
         }
 
+        void pointLightsReserve(uint32_t capacity)
+        {
+            geometry.reserveLights(capacity);
+        }
+
+        void pointLightSet(uint32_t index, const PointLightData& light) noexcept
+        {
+            geometry.setLight(index, light);
+        }
+
         TargetHandle shadowMapCreate(uint32_t size)
         {
             return targetCreate(RenderTargetDescriptor::ShadowMap32F(size));
         }
 
-        void shadowMapBegin(TargetHandle h) noexcept
+        void shadowMapBegin(TargetHandle h, bool clear) noexcept
         {
-            if (const Target* map = shadowMap(h))
+            if (const Target* map = shadowMap(h); map && clear)
             {
                 api.ClearNamedFramebufferfv(map->framebuffer, gl::kDepth, 0, &kDepthFar);
             }
@@ -335,6 +345,7 @@ namespace GLibpp::Render
                 return;
             }
             const Target* shadows = shadowPass ? nullptr : shadowMap(drawingState.shadows.map);
+            const Target* pointShadows = shadowPass ? nullptr : shadowMap(drawingState.pointLights.map);
             // cist texturu, do ktere se prave kresli, norma nedovoluje: bez textury
             uint32_t texture = sampledTexture(drawingState.texture);
             if (color && texture == color->texture)
@@ -342,7 +353,7 @@ namespace GLibpp::Render
                 texture = 0;
             }
             geometry.drawMesh(drawingState, color, depth, **mesh,
-                              texture, shadows ? shadows->texture : 0, items, count, wired, frameStatsOn && !shadowPass ? &counter : nullptr);
+                              texture, shadows ? shadows->texture : 0, pointShadows ? pointShadows->texture : 0, items, count, wired, frameStatsOn && !shadowPass ? &counter : nullptr);
         }
 
         void drawAxis(const DrawingState& drawingState, const Mtx4& transform) noexcept

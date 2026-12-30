@@ -56,7 +56,7 @@ namespace GLibpp::Render
                     const Geometry::MeshData& meshData, const Assets::TextureData& textureData,
                     const Assets::VertexProgram& shader, const MeshDrawItem* items, const Mtx4& transform,
                     const Core::Color& color, PreparedTexture&& prepared, PreparedTexture* retired,
-                    uint32_t number, bool flag, TargetCopy& copy, const DepthPanel& panel)
+                    uint32_t number, const PointLightData& light, bool flag, TargetCopy& copy, const DepthPanel& panel)
         {
             // targety
             { b.targetCreate(descriptor) } -> std::same_as<TargetHandle>;
@@ -91,9 +91,13 @@ namespace GLibpp::Render
             { b.depthPanels() } noexcept -> std::same_as<bool>;
             { b.drawDepthPanel(target, target, panel) } noexcept -> std::same_as<void>;
 
+            // bodova svetla
+            { b.pointLightsReserve(number) } -> std::same_as<void>;
+            { b.pointLightSet(number, light) } noexcept -> std::same_as<void>;
+
             // stiny
             { b.shadowMapCreate(number) } -> std::same_as<TargetHandle>;
-            { b.shadowMapBegin(target) } noexcept -> std::same_as<void>;
+            { b.shadowMapBegin(target, flag) } noexcept -> std::same_as<void>;
             { b.shadowMapEnd(target) } noexcept -> std::same_as<void>;
 
             // statistika

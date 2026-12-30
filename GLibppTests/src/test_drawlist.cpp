@@ -102,7 +102,8 @@ namespace
 
     struct RecordingBackend
     {
-        void shadowMapBegin(Render::TargetHandle) {}
+        void pointLightSet(uint32_t, const Render::PointLightData&) {}
+        void shadowMapBegin(Render::TargetHandle, bool) {}
         void shadowMapEnd(Render::TargetHandle) {}
 
         // stejne typy jako u skutecnych backendu (GuardedBackend)

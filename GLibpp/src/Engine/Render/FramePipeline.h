@@ -170,15 +170,26 @@ namespace GLibpp::Render
         {
             split.depth.range = depthRange;
             backend.drawDepthPanel(framebufferHandle, depthbufferHandle, split.depth);
-            if (submitState.shadowMapDrawn)
+            drawMapPanel(split.shadows, submitState.shadowMap, submitState.shadowMapDrawn);
+            if (split.pointShadows.area.height > 0)
             {
-                backend.drawDepthPanel(framebufferHandle, submitState.shadowMap, split.shadows);
+                const float range = submitState.pointShadowRange;
+                split.pointShadows.range = PointShadowFace::depthRange(range);
+                drawMapPanel(split.pointShadows, submitState.pointShadowMap, range > 0.0f);
+            }
+        }
+
+        // bez mapy v tomto snimku cerna plocha
+        void drawMapPanel(DepthPanel& panel, TargetHandle map, bool drawn) noexcept
+        {
+            if (drawn)
+            {
+                backend.drawDepthPanel(framebufferHandle, map, panel);
                 return;
             }
-            // bez mapy cerna plocha
-            split.shadows.shadowMap = false;
-            split.shadows.image = split.shadows.source = {};
-            backend.drawDepthPanel(framebufferHandle, depthbufferHandle, split.shadows);
+            panel.shadowMap = false;
+            panel.image = panel.source = {};
+            backend.drawDepthPanel(framebufferHandle, depthbufferHandle, panel);
         }
 
     public:
@@ -187,7 +198,8 @@ namespace GLibpp::Render
         // target vzniknout nemuze (nulovy rozmer, dosla pamet), vyhodi vyjimku - je to selhani pri startu.
         // samples = vzorku na pixel (RenderTargetDescriptor::samples).
         // shadowMapSize = strana mapy stinu (DrawList::castShadows), 0 = bez stinu;
-        // backend, ktery stiny neumi, ji nevytvori.
+        // backend, ktery stiny neumi, ji nevytvori. pointLights,
+        // pointShadowLights a pointShadowTile viz RenderSettings.
         // logicHz je frekvence kroku logiky; casy stavu (LogicSnapshot::tickTime)
         // a cas predavany do step() musi mit spolecny pocatek.
         // Jednou se tu zepta hry na kapacitu draw listu (drawListCapacity)
@@ -197,7 +209,7 @@ namespace GLibpp::Render
         // (selhani prostredi pri startu, viz CLAUDE.md).
         FramePipeline(Backend& backend, Assets::ResourceManager& resources, const Game& game,
                       SnapshotBuffer& logicStates, double logicHz, uint32_t width, uint32_t height, uint32_t samples = 1,
-                      uint32_t shadowMapSize = 0)
+                      uint32_t shadowMapSize = 0, uint32_t pointLights = 0, uint32_t pointShadowLights = 0, uint32_t pointShadowTile = 512)
             : backend(backend)
             , resources(resources)
             , game(game)
@@ -217,6 +229,23 @@ namespace GLibpp::Render
             {
                 submitState.shadowMap = backend.shadowMapCreate(shadowMapSize);
                 submitState.shadowMapSize = shadowMapSize;
+            }
+            if (pointLights > 0)
+            {
+                submitState.pointLights = std::min(pointLights, PointLights::kMax);
+                backend.pointLightsReserve(submitState.pointLights);
+            }
+            if (pointLights > 0 && pointShadowLights > 0 && pointShadowTile >= PointLights::kMinTileSize)
+            {
+                submitState.pointShadowLights = std::min(pointShadowLights, submitState.pointLights);
+                submitState.pointShadowTile = pointShadowTile;
+                const uint64_t size = uint64_t(PointLights::rowFor(submitState.pointShadowLights)) * pointShadowTile;
+                if (size > PointLights::kMaxMapSize)
+                {
+                    throw std::runtime_error("stiny " + std::to_string(submitState.pointShadowLights) + " bodovych svetel se stenou " + std::to_string(pointShadowTile)
+                                             + " texelu se nevejdou do jedne mapy (nejvys " + std::to_string(PointLights::kMaxMapSize) + " x " + std::to_string(PointLights::kMaxMapSize) + ")");
+                }
+                submitState.pointShadowMap = backend.shadowMapCreate(uint32_t(size));
             }
         }
 
@@ -344,7 +373,7 @@ namespace GLibpp::Render
         // backend assety nezna a kresleni se tise preskoci.
         // wantDepthRange: zapamatuje si, co potrebuje screenshot() po nem.
         // splitView: hra dostane jen levou cast obrazu a vpravo se nakresli
-        // hloubka a mapa stinu (SplitView.h). Na maly obraz a na backend, ktery
+        // hloubka a mapy stinu (SplitView.h). Na maly obraz a na backend, ktery
         // to neumi (nahlasi se jednou), nema vliv.
         FrameStepInfo step(double now, bool wantDepthRange = false, bool splitView = false)
         {
@@ -414,7 +443,8 @@ namespace GLibpp::Render
             splitView = splitView && splitViewWorks();
             if (splitView) [[unlikely]]
             {
-                split = SplitView::layout(viewport.width, viewport.height, submitState.shadowMapSize);
+                const uint32_t pointMap = submitState.pointShadowMap == TARGET_INVALID ? 0 : PointLights::rowFor(submitState.pointShadowLights) * submitState.pointShadowTile;
+                split = SplitView::layout(viewport.width, viewport.height, submitState.shadowMapSize, pointMap);
                 target.viewport = split.main;
             }
 
@@ -435,6 +465,7 @@ namespace GLibpp::Render
             // prehrani vcetne slucovani souvislych useku DrawMesh do davek
             // (DrawListSubmit.h, kontrakt je u deklarace)
             submitState.shadowMapDrawn = false;
+            submitState.pointShadowRange = 0.0f;
             if (wantDepthRange || splitView)
             {
                 depthRange = depthRangeOf(drawList.begin(), drawList.end(), depthbufferHandle);

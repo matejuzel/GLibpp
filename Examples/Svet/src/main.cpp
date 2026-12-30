@@ -27,6 +27,13 @@
 //                    opakovanich za sekundu (voda, lava; Material::motion)
 //   radky "frames <sloupcu> <radku> <za sekundu> <textura>" (pred radky mesh) -
 //                    textura je mrizka stridajicich se obrazku (ohen)
+//   radky "light x y z r g b <dosah> [mihotani 0..1]" - bodove svetlo se stiny
+//                    (pochoden; jen OpenGL a Direct3D 12): poloha a dosah v
+//                    metrech, barva smi byt i pres 1. Kresli se nejblizsich
+//                    --svetel, prvnich --stinicich z nich vrha stin
+//   radek "hand <model> <vyska> r g b <dosah> [mihotani]" - pochoden do ruky
+//                    (klavesa L): model (radky model) a svetlo ve vysce nad
+//                    jeho pocatkem, barva a dosah jako u light
 //   radky "unlit <textura>" (pred radky mesh) - textura sviti sama, bez svetla
 //                    a stinu (ohen, lava)
 // Slozka se zada --data <slozka>, jinak kDefaultData; relativni cesta se
@@ -43,6 +50,8 @@
 //   Shift / Ctrl       rychle (x4) / pomalu (x0,25)
 //   C                  zastavi / pusti cas: vodu, ohen, dest, blesky i denni
 //                      dobu; kamera, + / -, T a P funguji dal
+//   L                  pochoden v ruce, znovu ji zhasne; od zacatku s prepinacem
+//                      --pochoden (jen svet s radkem hand)
 //   F8                 vpravo zive hloubka a mapa stinu, znovu vypne (engine);
 //                      od zacatku s prepinacem --pohledy
 //   F9                 ulozi obraz, hloubku a mapu stinu do work/screens (engine)
@@ -56,7 +65,9 @@
 //                      maji svuj vzduch a mlhu vzdy
 // Prepinace --hodina <0..24> a --pocasi <jmeno> urci zacatek, --msaa <vzorku>
 // vyhlazeni hran (vychozi 4, 1 = bez), --stiny <metru> dosah stinu slunce a
-// mesice (vychozi 160, 0 = bez); oboji jen OpenGL a Direct3D 12.
+// mesice (vychozi 160, 0 = bez), --svetel <n> kolik nejblizsich bodovych svetel
+// se kresli (vychozi 8, 0 = zadne), --stinicich <n> kolik z nich vrha stin
+// (vychozi 3); vsechno jen OpenGL a Direct3D 12.
 //
 // Slozka s pocasi.txt ma denni dobu, pocasi, oblohu, mlhu, dest a blesky
 // (na okamzik sviti a vrhaji stiny misto slunce), jina pevne slunce shora z boku s ambientem 0,45. Dest
@@ -147,6 +158,7 @@ namespace
         float baseSpeed = 12.0f;  // m/s
         double seconds = 0.0;     // cas behu: tekouci voda, ohen
         bool timePaused = false;  // klavesa C: seconds a day stoji
+        bool torch = false;       // klavesa L: pochoden v ruce
         double day = 0.4;         // cas sveta ve dnech, zlomek = denni doba (0 pulnoc)
         double daySkip = 0.0;     // kolik dne jeste rychle pretocit (klavesa T)
         size_t weather = 0;       // cilove pocasi, index do ViewerGame::climate
@@ -184,6 +196,19 @@ namespace
         return t < 1.0f ? t : 0.0f;
     }
 
+    // Mihotani ohne: sila svetla kolem 1 a drobny pohyb jeho stredu. phase
+    // rozlisi pochodne mezi sebou. Z casu sveta, tedy s klavesou C stoji.
+    Render::PointLight flicker(Render::PointLight light, float amount, double seconds, double phase)
+    {
+        const auto wave = [&](double speed, double shift) { return static_cast<float>(std::sin(std::fmod(seconds * speed + phase * 2.4 + shift, 6.283185307179586))); };
+        const float level = 1.0f + amount * (0.16f * wave(9.1, 0.0) + 0.12f * wave(14.7, 1.3) + 0.09f * wave(23.9, 2.1));
+        light.color = { light.color.r * level, light.color.g * level, light.color.b * level };
+        light.position.x += amount * 0.05f * (wave(7.3, 0.5) + 0.6f * wave(17.1, 2.9));
+        light.position.y += amount * 0.05f * wave(11.9, 1.7);
+        light.position.z += amount * 0.05f * (wave(8.3, 4.1) + 0.6f * wave(19.3, 0.2));
+        return light;
+    }
+
     struct ViewerGame
     {
 
@@ -191,15 +216,26 @@ namespace
 
         std::string dataDir = kDefaultData;
         float shadowDistance = 160.0f;   // --stiny; 0 = bez stinu
+        uint32_t lightLimit = 8;         // --svetel
         float startHour = 9.5f;
         std::string startWeather;   // jmeno z pocasi.txt; prazdne = prvni
 
         // nastavi setup, pak se nemeni (cte je i render vlakno)
         Assets::StaticSetHandle pieces = Assets::STATIC_SET_HANDLE_INVALID;   // zapecene kusy sveta; texturu ma kazdy ve svem materialu
         Vec4 boundsMin{ 0, 0, 0, 1 }, boundsMax{ 0, 0, 0, 1 };
+        struct Lamp
+        {
+            Render::PointLight light;
+            float flicker = 0.0f;
+        };
+        std::vector<Lamp> lamps;    // radky light
+        Lamp handLamp;              // radek hand; poloha = nad pocatkem modelu
+        std::vector<Assets::MeshInstance> hand;   // jeji model, nejdriv neprusvitne dily; prazdny = svet ji nema
+        bool torchAtStart = false;  // --pochoden
         Weather::Climate climate;   // prazdne = svet bez pocasi
         Weather::Sky sky;
 
+        static constexpr size_t kHandParts = 8;
         static constexpr float kNear = 0.25f;
         static constexpr float kFar = 4000.0f;
         static constexpr float kFovDeg = 70.0f;
@@ -211,7 +247,7 @@ namespace
         // ramec snimku a zapecena sada kusu, s rezervou, a obloha s destem
         size_t drawListCapacity() const
         {
-            return 16 + Weather::Sky::kCommands;
+            return 16 + Weather::Sky::kCommands + lightLimit + 1 + kHandParts;
         }
 
         void setup(Host::SetupContext& context, ViewerState& initial)
@@ -300,6 +336,7 @@ namespace
             std::map<std::string, std::vector<Assets::MeshInstance>> models;   // dily modelu (radky model, part)
             std::vector<Assets::MeshInstance>* currentModel = nullptr;
             size_t placed = 0;
+            std::string handModel;
 
             std::string line;
             while (std::getline(list, line))
@@ -320,6 +357,37 @@ namespace
                     if (haveStart && !(in >> startYaw))
                     {
                         startYaw = 0.0f;
+                    }
+                    continue;
+                }
+                if (keyword == "light")
+                {
+                    Lamp lamp;
+                    in >> lamp.light.position.x >> lamp.light.position.y >> lamp.light.position.z
+                       >> lamp.light.color.r >> lamp.light.color.g >> lamp.light.color.b >> lamp.light.range;
+                    if (in.fail() || !lamp.light.shines())
+                    {
+                        throw std::runtime_error("Svet: " + listPath + " ma neplatny radek: " + line);
+                    }
+                    if (!(in >> lamp.flicker))
+                    {
+                        lamp.flicker = 0.0f;
+                    }
+                    lamps.push_back(lamp);
+                    continue;
+                }
+                if (keyword == "hand")
+                {
+                    Render::PointLight& light = handLamp.light;
+                    light.position = Vec4(0.0f, 0.0f, 0.0f, 1.0f);
+                    in >> handModel >> light.position.y >> light.color.r >> light.color.g >> light.color.b >> light.range;
+                    if (in.fail() || !light.shines())
+                    {
+                        throw std::runtime_error("Svet: " + listPath + " ma neplatny radek: " + line);
+                    }
+                    if (!(in >> handLamp.flicker))
+                    {
+                        handLamp.flicker = 0.0f;
                     }
                     continue;
                 }
@@ -455,6 +523,21 @@ namespace
                 }
                 instances.push_back(readPiece(in, line, keyword == "meshblend"));
             }
+            if (!handModel.empty())
+            {
+                const auto model = models.find(handModel);
+                if (model == models.end() || model->second.empty() || model->second.size() > kHandParts)
+                {
+                    throw std::runtime_error("Svet: " + listPath + ": model " + handModel + " z radku hand chybi nebo ma vic nez "
+                                             + std::to_string(kHandParts) + " dilu");
+                }
+                hand = model->second;
+                std::stable_partition(hand.begin(), hand.end(), [&](const Assets::MeshInstance& part) { return !context.resources.materialGet(part.material).blend; });
+            }
+            if (torchAtStart && hand.empty())
+            {
+                throw std::runtime_error("Svet: --pochoden potrebuje ve scena.txt radek hand");
+            }
             if (instances.empty())
             {
                 throw std::runtime_error("Svet: " + listPath + " neobsahuje zadny kus");
@@ -484,6 +567,7 @@ namespace
                 initial.yaw = startYaw;
                 initial.pitch = -0.1f;
             }
+            initial.torch = torchAtStart;
 
             std::filesystem::path weatherPath = Core::pathFromUtf8(listPath);
             weatherPath.replace_filename("pocasi.txt");
@@ -532,6 +616,10 @@ namespace
             if (keys.wasPressed(Input::KeyMap::KEY_C))
             {
                 s.timePaused = !s.timePaused;
+            }
+            if (keys.wasPressed(Input::KeyMap::KEY_L) && !hand.empty())
+            {
+                s.torch = !s.torch;
             }
             if (!s.timePaused)
             {
@@ -652,6 +740,76 @@ namespace
             s.air = Weather::mix(s.air, climate.at(s.weather, timeOfDay(s.day), s.position), 1.0f - std::exp(-dt / kWeatherTau));
         }
 
+        // Pochoden v ruce: porad na stejnem miste pred kamerou, vpravo dole. Se
+        // sklonem pohledu se naklani jen zpola, plamen ma mirit nahoru.
+        Mtx4 handPlace(const ViewerState& s) const
+        {
+            const Vec4 ahead = forwardOf(s.yaw, s.pitch), right = rightOf(s.yaw), up = forwardOf(s.yaw, s.pitch + 1.5707963f);
+            const Vec4 at = s.position + ahead * 0.95f + right * 0.5f - up * 0.95f;
+            return Mtx4::Translation(at.x, at.y, at.z) * Mtx4::RotationY(-s.yaw) * Mtx4::RotationX(0.5f * s.pitch) * Mtx4::RotationZ(-0.08f) * Mtx4::Scaling(0.42f, 0.42f, 0.42f);
+        }
+
+        void drawHand(Render::DrawList& out, const ViewerState& s) const
+        {
+            if (!s.torch)
+            {
+                return;
+            }
+            const Mtx4 place = handPlace(s);
+            for (const Assets::MeshInstance& part : hand)
+            {
+                out.drawMesh(place, part);
+            }
+        }
+
+        // Pochoden v ruce a nejblizsi bodova svetla od nejblizsiho: prvni z nich vrhaji stin.
+        void addLamps(Render::DrawList& out, const ViewerState& s, float strength) const
+        {
+            const auto add = [&](Render::PointLight light, float amount, double phase)
+            {
+                light = flicker(light, amount, s.seconds, phase);
+                light.color = { light.color.r * strength, light.color.g * strength, light.color.b * strength };
+                // ztlumene ve dne uz na stiny nestoji za to
+                out.addPointLight(light, strength > 0.3f ? pieces : Assets::STATIC_SET_HANDLE_INVALID);
+            };
+            if (s.torch && lightLimit > 0)
+            {
+                Render::PointLight light = handLamp.light;
+                light.position = handPlace(s) * light.position;
+                add(light, handLamp.flicker, 0.7);
+            }
+            const auto distance = [&](const Lamp& lamp)
+            {
+                const Vec4 d = lamp.light.position - s.position;
+                return d.x * d.x + d.y * d.y + d.z * d.z;
+            };
+            const Vec4 ahead = forwardOf(s.yaw, s.pitch);
+            const Lamp* last = nullptr;
+            for (uint32_t i = s.torch ? 1 : 0; i < lightLimit; ++i)
+            {
+                const Lamp* next = nullptr;   // nejblizsi z tech, co jeste nebyly
+                for (const Lamp& lamp : lamps)
+                {
+                    const Vec4 d = lamp.light.position - s.position;
+                    if (d.x * ahead.x + d.y * ahead.y + d.z * ahead.z < -lamp.light.range)
+                    {
+                        continue;   // cele za zady
+                    }
+                    const bool done = last && (distance(lamp) < distance(*last) || (distance(lamp) == distance(*last) && &lamp <= last));
+                    if (!done && (!next || distance(lamp) < distance(*next)))
+                    {
+                        next = &lamp;
+                    }
+                }
+                if (!next)
+                {
+                    return;
+                }
+                add(next->light, next->flicker, double(next - lamps.data()));
+                last = next;
+            }
+        }
+
         void buildDrawList(Render::DrawList& out, const ViewerState& s, const Render::FrameInfo& frame) const
         {
             const Vec4 target = s.position + forwardOf(s.yaw, s.pitch);
@@ -670,7 +828,9 @@ namespace
                 // pevne slunce: vysoko, z jihozapadu
                 out.setLight(Vec4(-0.35f, 0.85f, 0.4f, 0.0f), 0.45f);
                 out.castShadows(pieces, shadowDistance);
+                addLamps(out, s, 1.0f);
                 out.drawStatic(pieces);
+                drawHand(out, s);
                 return;
             }
 
@@ -686,7 +846,12 @@ namespace
             using Weather::operator*, Weather::operator+;
             out.setLight(light.toward, light.diffuse * (1.0f - spread), light.ambient + light.diffuse * spread);
             out.castShadows(pieces, shadowDistance);
+            // ve dne pochoden proti slunci skoro nesviti: obraz nema rozsah, v
+            // kterem by se to poznalo samo (HDR, Funkce-43)
+            const float day = std::max({ light.diffuse.r + light.ambient.r, light.diffuse.g + light.ambient.g, light.diffuse.b + light.ambient.b });
+            addLamps(out, s, 1.0f / (1.0f + 8.0f * std::max(day - 0.25f, 0.0f)));
             out.drawStatic(pieces);
+            drawHand(out, s);
             sky.drawRain(out, s.position, s.seconds, s.air, light);
         }
     };
@@ -705,6 +870,7 @@ int main()
         ViewerGame game;
         Host::BackendRequest backend = Host::BackendRequest::Auto;
         Host::Settings settings;
+        settings.render.pointShadowLights = 3;
 
         // --data <slozka>, --stats (trojuhelniky v titulku),
         // --telemetrie [soubor.csv] (telemetrie snimku a kroku logiky),
@@ -732,6 +898,11 @@ int main()
                 settings.splitView = true;
                 continue;
             }
+            if (arg == "--pochoden")
+            {
+                game.torchAtStart = true;
+                continue;
+            }
             if (arg == "--bez-vsync")
             {
                 settings.render.vsync = false;
@@ -756,7 +927,18 @@ int main()
                 }
                 continue;
             }
-            if ((arg == "--data" || arg == "--stiny" || arg == "--msaa" || arg == "--backend" || arg == "--present" || arg == "--hodina" || arg == "--pocasi") && i + 1 >= argc)
+            if ((arg == "--svetel" || arg == "--stinicich") && i + 1 < argc)
+            {
+                std::istringstream value(args[++i]);
+                int count = 0;
+                if (!(value >> count) || !value.eof() || count < 0 || count > int(Render::PointLights::kMax))
+                {
+                    throw std::runtime_error(arg + " chce cislo 0 az " + std::to_string(Render::PointLights::kMax));
+                }
+                (arg == "--svetel" ? game.lightLimit : settings.render.pointShadowLights) = uint32_t(count);
+                continue;
+            }
+            if ((arg == "--data" || arg == "--svetel" || arg == "--stinicich" || arg == "--stiny" || arg == "--msaa" || arg == "--backend" || arg == "--present" || arg == "--hodina" || arg == "--pocasi") && i + 1 >= argc)
             {
                 throw std::runtime_error("prepinac " + arg + " potrebuje hodnotu");
             }
@@ -782,12 +964,13 @@ int main()
             }
             else
             {
-                throw std::runtime_error("neznamy prepinac: " + arg + " (znam --data, --stats, --telemetrie, --bez-vsync, --pohledy, --hodina, --pocasi, --msaa, --stiny, "
+                throw std::runtime_error("neznamy prepinac: " + arg + " (znam --data, --stats, --telemetrie, --bez-vsync, --pohledy, --hodina, --pocasi, --msaa, --stiny, --svetel, --stinicich, --pochoden, "
                                          + std::string(Host::kHostOptionsHelp) + ")");
             }
         }
 
         settings.render.shadowMapSize = game.shadowDistance > 0.0f ? 4096 : 0;
+        settings.render.pointLights = game.lightLimit;
         settings.width = 1280;
         settings.height = 720;
         settings.title = "Svet";

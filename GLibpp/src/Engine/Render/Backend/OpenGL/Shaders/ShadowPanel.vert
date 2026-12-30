@@ -11,7 +11,7 @@ void main()
     gl_Position = vec4(gl_VertexID == 1 ? 3.0 : -1.0, gl_VertexID == 2 ? 3.0 : -1.0, 0.0, 1.0);
     nearest = vec4(1.0);
     farthest = vec4(0.0);
-    if (u[0].z < 1.0)
+    if (u[0].z < 1.0 || u[2].y > 0.0)   // bodova svetla rozsah nepotrebuji
     {
         return;
     }

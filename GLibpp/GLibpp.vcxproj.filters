@@ -344,6 +344,9 @@
     <ClInclude Include="src\Engine\Render\ShadowMap.h">
       <Filter>Zdrojové soubory\Engine\Render</Filter>
     </ClInclude>
+    <ClInclude Include="src\Engine\Render\PointLight.h">
+      <Filter>Zdrojové soubory\Engine\Render</Filter>
+    </ClInclude>
     <ClInclude Include="src\Engine\Render\RenderTargetDescriptor.h">
       <Filter>Zdrojové soubory\Engine\Render</Filter>
     </ClInclude>

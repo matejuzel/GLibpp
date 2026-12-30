@@ -146,7 +146,8 @@ namespace StaticSetTest
         void targetCopyDepthGray(Render::TargetHandle, Render::TargetHandle) {}
         size_t shadowMaps = 0;   // kolikrat se zacala kreslit mapa stinu
 
-        void shadowMapBegin(Render::TargetHandle)
+        void pointLightSet(uint32_t, const Render::PointLightData&) {}
+        void shadowMapBegin(Render::TargetHandle, bool)
         {
             ++shadowMaps;
         }

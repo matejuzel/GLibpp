@@ -7,6 +7,7 @@
 #include "DefaultLight.h"
 #include "ResourceHandles.h"
 #include "MeshInstance.h"
+#include "PointLight.h"
 #include "Contract.h"
 #include "TargetHandle.h"
 #include "VertexProgram.h"
@@ -64,6 +65,7 @@ namespace GLibpp::Render
             SetFog,
             SetAnimationTime,
             CastShadows,
+            AddPointLight,
             Count // pocet druhu - neni to command
         };
 
@@ -148,6 +150,13 @@ namespace GLibpp::Render
             float distance;
         };
 
+        // AddPointLight
+        struct PointLightPayload
+        {
+            PointLight light;
+            Assets::StaticSetHandle set;
+        };
+
         // DrawStatic
         struct StaticSetPayload
         {
@@ -169,6 +178,7 @@ namespace GLibpp::Render
             TimePayload     time;
             StaticSetPayload staticSet;
             ShadowsPayload  shadows;
+            PointLightPayload pointLight;
             VertexParamsPayload vertexParams;
             FogPayload      fog;
         };
@@ -277,6 +287,26 @@ namespace GLibpp::Render
             if (Command* c = push(Kind::CastShadows))
             {
                 c->shadows = { set, distance };
+            }
+        }
+
+        // Bodove svetlo (Funkce-41), treba pochoden: pricte se k ostatnim svetlum
+        // na vsem, co se dal kresli osvetlenym shaderem, az do konce snimku.
+        // Volat po setView a setProjection, s kterymi se bude kreslit: svetlo,
+        // jehoz dosah do zaberu nezasahne, se vynecha a do poctu nepatri.
+        // casters = co pred nim vrha stin (pravidla jako castShadows, jen
+        // drobnosti vrhaji vzdy); INVALID = sviti skrz vsechno. Stiny vrhaji
+        // jen prvni svetla snimku, ktera sadu maji (RenderSettings::pointShadowLights) -
+        // hra je proto ma pridat od nejblizsiho. Dalsi sviti bez stinu.
+        // Vic svetel v zaberu nez RenderSettings::pointLights: zbyla se vynechaji a jednou
+        // za beh se to ohlasi. Svetlo bez dosahu, cerne nebo s neplatnym cislem
+        // nedela nic. DIB a CUDA bodova svetla nekresli; bez mapy
+        // (pointShadowLights = 0) sviti bez stinu.
+        void addPointLight(const PointLight& light, Assets::StaticSetHandle casters = Assets::STATIC_SET_HANDLE_INVALID)
+        {
+            if (Command* c = push(Kind::AddPointLight))
+            {
+                c->pointLight = { light, casters };
             }
         }
 

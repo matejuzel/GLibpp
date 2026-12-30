@@ -1123,8 +1123,8 @@ $mutations = @(
         @{ Old = 'if (busy.load(std::memory_order_acquire))'
            New = 'if (false)' }) },
     @{ Name = "pohled: panely nepokryji cely sloupec"; File = "GLibpp\src\Engine\Render\SplitView.h"; Edits = @(
-        @{ Old = 'height - top };'
-           New = 'height - top - 1 };' }) },
+        @{ Old = 'height - top - below };'
+           New = 'height - top - below - 1 };' }) },
     @{ Name = "pohled: obrazek hloubky zkresleny"; File = "GLibpp\src\Engine\Render\SplitView.h"; Edits = @(
         @{ Old = 'height / 2 - kGap, v.main.width, v.main.height)'
            New = 'height / 2 - kGap, 1, 1)' }) },
@@ -1132,9 +1132,9 @@ $mutations = @(
         @{ Old = 'target.viewport = split.main;'
            New = '' }) },
     @{ Name = "pohled: stary panel stinu bez mapy"; File = "GLibpp\src\Engine\Render\FramePipeline.h"; Edits = @(
-        @{ Old = 'split.shadows.shadowMap = false;
-            split.shadows.image = split.shadows.source = {};'
-           New = 'split.shadows.shadowMap = false;' }) },
+        @{ Old = 'panel.shadowMap = false;
+            panel.image = panel.source = {};'
+           New = 'panel.shadowMap = false;' }) },
     @{ Name = "pohled: panel bez rozsahu hloubky"; File = "GLibpp\src\Engine\Render\FramePipeline.h"; Edits = @(
         @{ Old = 'split.depth.range = depthRange;'
            New = '' }) },
@@ -1196,17 +1196,19 @@ $mutations = @(
            New = 'm.at(2, 2) = 1.0f / depthHalf;
             m.at(2, 3) = -c.z / depthHalf;' }) },
     @{ Name = "stiny: opengl mapa se nemaze"; File = $backendGl; Edits = @(
-        @{ Old = '            if (const Target* map = shadowMap(h))
+        @{ Old = '            if (const Target* map = shadowMap(h); map && clear)
             {
                 api.ClearNamedFramebufferfv(map->framebuffer, gl::kDepth, 0, &kDepthFar);
             }'
            New = '' }) },
     @{ Name = "stiny: d3d12 mapa se nemaze"; File = $backendD3D12; Edits = @(
         @{ Old = 'list->ClearDepthStencilView(map->view, D3D12_CLEAR_FLAG_DEPTH, Target::kDepthFar, 0, 0, nullptr);
+            }
         }
 
         void shadowMapEnd'
            New = '}
+        }
 
         void shadowMapEnd' }) },
     @{ Name = "stiny: cerne svetlo je vrha"; File = $submit; Edits = @(
@@ -1231,8 +1233,8 @@ $mutations = @(
         @{ Old = 'now = before;'
            New = 'now.shadowPass = false;' }) },
     @{ Name = "stiny: vzdalenost od svetla misto od kamery"; File = $submit; Edits = @(
-        @{ Old = 'r.submitStaticSet(r.resources.staticSetGet(set), view, &shadows, i);'
-           New = 'r.submitStaticSet(r.resources.staticSetGet(set), shadows.lightView(), &shadows, i);' }) },
+        @{ Old = 'r.submitStaticSet(r.resources.staticSetGet(set), view, &casters);'
+           New = 'r.submitStaticSet(r.resources.staticSetGet(set), shadows.lightView(), &casters);' }) },
     @{ Name = "stiny: pruhledne vrhaji"; File = $submit; Edits = @(
         @{ Old = '                if (shadows)
                 {
@@ -1300,9 +1302,153 @@ $mutations = @(
                 return;
             }'
            New = '' }) },
+    @{ Name = "svetla: druhe smaze stiny prvniho"; File = $submit; Edits = @(
+        @{ Old = 'shadowMapBegin(map, slot == 0);'
+           New = 'shadowMapBegin(map, true);' }) },
+    @{ Name = "svetla: prvni necha mapu z minula"; File = $submit; Edits = @(
+        @{ Old = 'shadowMapBegin(map, slot == 0);'
+           New = 'shadowMapBegin(map, false);' }) },
+    @{ Name = "svetla: mimo zaber se pocita"; File = $submit; Edits = @(
+        @{ Old = 'if (!light.shines() || lightOutside(now, light, -1))'
+           New = 'if (!light.shines())' }) },
+    @{ Name = "svetla: neplatne se prida"; File = $submit; Edits = @(
+        @{ Old = 'if (!light.shines() || lightOutside(now, light, -1))'
+           New = 'if (lightOutside(now, light, -1))' }) },
+    @{ Name = "svetla: pres limit stinu"; File = $submit; Edits = @(
+        @{ Old = '&& now.pointLights.shadowed < r.state.pointShadowLights)'
+           New = ')' }) },
+    @{ Name = "svetla: nad limit se neohlasi"; File = $submit; Edits = @(
+        @{ Old = 'if (r.state.pointLights > 0 && !std::exchange(r.state.tooManyLightsReported, true))'
+           New = 'if (false)' }) },
+    @{ Name = "svetla: stav kresleni se nevrati"; File = $submit; Edits = @(
+        @{ Old = 'drawingState = before;'
+           New = 'drawingState.shadowPass = false;' }) },
+    @{ Name = "svetla: vsechny na prvnim miste"; File = $submit; Edits = @(
+        @{ Old = 'pointLightSet(now.pointLights.count++,'
+           New = 'pointLightSet((now.pointLights.count++, 0u),' }) },
+    @{ Name = "svetla: do steny vrha i to za svetlem"; File = "GLibpp\src\Engine\Render\PointLight.h"; Edits = @(
+        @{ Old = '(sign() * q[axis()] + 1.5f * radius)'
+           New = '(std::fabs(q[axis()]) + 1.5f * radius)' }) },
+    @{ Name = "svetla: vzdalene vrha"; File = "GLibpp\src\Engine\Render\PointLight.h"; Edits = @(
+        @{ Old = '<= reach * reach
+                &&'
+           New = '>= 0.0f
+                &&' }) },
+    @{ Name = "svetla: zaporna stena miri kladne"; File = "GLibpp\src\Engine\Render\PointLight.h"; Edits = @(
+        @{ Old = 'return face % 2 == 0 ? 1.0f : -1.0f;'
+           New = 'return 1.0f;' }) },
+    @{ Name = "svetla: steny bez okraje"; File = "GLibpp\src\Engine\Render\PointLight.h"; Edits = @(
+        @{ Old = 'return 1.0f - 2.0f * kEdgeTexels / float(tileSize);'
+           New = 'return 1.0f;' }) },
+    @{ Name = "svetla: steny druheho pres prvni"; File = "GLibpp\src\Engine\Render\PointLight.h"; Edits = @(
+        @{ Old = 'const uint32_t i = slot * PointShadowFace::kFaces + face;'
+           New = 'const uint32_t i = face;' }) },
+    @{ Name = "svetla: do sveta bez posunu"; File = "GLibpp\src\Engine\Render\PointLight.h"; Edits = @(
+        @{ Old = 'rows[1 + r][3] = -(view'
+           New = 'rows[1 + r][3] = 0.0f * (view' }) },
+    @{ Name = "svetla: smycka pocet nepreda"; File = $renderer; Edits = @(
+        @{ Old = 'settings.pointLights, settings.pointShadowLights'
+           New = '8, settings.pointShadowLights' }) },
+    @{ Name = "svetla: stinicich vic nez svetel"; File = $framePipeline; Edits = @(
+        @{ Old = 'std::min(pointShadowLights, submitState.pointLights)'
+           New = 'pointShadowLights' }) },
+    @{ Name = "svetla: opengl druhe smaze stiny"; File = $backendGl; Edits = @(
+        @{ Old = 'map && clear)'
+           New = 'map)' }) },
+    @{ Name = "svetla: d3d12 druhe smaze stiny"; File = $backendD3D12; Edits = @(
+        @{ Old = '            if (clear)
+            {
+                list->Clear'
+           New = '            if (true)
+            {
+                list->Clear' }) },
+    @{ Name = "svetla: opengl zapise vse na zacatek"; File = $geometryGl; Edits = @(
+        @{ Old = 'int64_t(index * sizeof(light))'
+           New = 'int64_t(0)' }) },
+    @{ Name = "svetla: d3d12 zapise vse na zacatek"; File = $geometryD3D12; Edits = @(
+        @{ Old = 'lightList[index] = light;'
+           New = 'lightList[0] = light;' }) },
+    @{ Name = "svetla: opengl bez bufferu nic nenavaze"; File = $geometryGl; Edits = @(
+        @{ Old = 'lightBuffer ? lightBuffer : mesh.positions'
+           New = 'lightBuffer' }) },
+    @{ Name = "svetla: opengl silne zmeni odstin"; File = $glslMeshFragment; Edits = @(
+        @{ Old = 'return light / max(1.0, max(light.r, max(light.g, light.b)));'
+           New = 'return min(light, vec3(1.0));' }) },
+    @{ Name = "svetla: opengl sviti i zezadu"; File = $glslMeshFragment; Edits = @(
+        @{ Old = 'float facing = -dot(away, n);'
+           New = 'float facing = abs(dot(away, n));' }) },
+    @{ Name = "svetla: opengl bez posunu od plochy"; File = $glslMeshFragment; Edits = @(
+        @{ Old = 'away + n * (5.0 * sqrt(distance2) / u[22].y)'
+           New = 'away' }) },
+    @{ Name = "svetla: opengl neslabne"; File = $glslMeshFragment; Edits = @(
+        @{ Old = '(1.0 - s2) * (1.0 - s2) / (1.0 + 12.0 * s2) * facing'
+           New = 'facing' }) },
+    @{ Name = "svetla: d3d12 silne zmeni odstin"; File = $hlslMeshPixel; Edits = @(
+        @{ Old = 'return light / max(1.0, max(light.r, max(light.g, light.b)));'
+           New = 'return min(light, 1.0);' }) },
+    @{ Name = "svetla: d3d12 sviti i zezadu"; File = $hlslMeshPixel; Edits = @(
+        @{ Old = 'float facing = -dot(away, n);'
+           New = 'float facing = abs(dot(away, n));' }) },
+    @{ Name = "svetla: d3d12 bez posunu od plochy"; File = $hlslMeshPixel; Edits = @(
+        @{ Old = 'away + n * (5.0 * sqrt(distance2) / u[22].y)'
+           New = 'away' }) },
+    @{ Name = "svetla: d3d12 neslabne"; File = $hlslMeshPixel; Edits = @(
+        @{ Old = '(1.0 - s2) * (1.0 - s2) / (1.0 + 12.0 * s2) * facing'
+           New = 'facing' }) },
+    @{ Name = "svetla: d3d12 po zachyceni ctou cizi pamet"; File = $backendD3D12; Edits = @(
+        @{ Old = 'geometry.memoryReset();'
+           New = '' }) },
+    @{ Name = "svetla: d3d12 dalsi svetlo se nenahraje"; File = $geometryD3D12; Edits = @(
+        @{ Old = 'lights = {};   // zapsana kresleni si nechaji svuj kousek'
+           New = '' }) },
+    @{ Name = "svetla: kresli se i stena mimo zaber"; File = $submit; Edits = @(
+        @{ Old = 'if (lightOutside(before, light, int(face.face)))'
+           New = 'if (false)' }) },
+    @{ Name = "svetla: vzdalenost od svetla misto od kamery"; File = $submit; Edits = @(
+        @{ Old = 'submitStaticSet(set, view, &face);'
+           New = 'submitStaticSet(set, face.lightView(), &face);' }) },
+    @{ Name = "svetla: stin i bez mapy"; File = $submit; Edits = @(
+        @{ Old = 'if (known && map != TARGET_INVALID &&'
+           New = 'if (known &&' }) },
+    @{ Name = "svetla: neznama sada vrha"; File = $submit; Edits = @(
+        @{ Old = 'if (known && map != TARGET_INVALID &&'
+           New = 'if (map != TARGET_INVALID &&' }) },
+    @{ Name = "svetla: o jedno vic, nez se vejde"; File = $submit; Edits = @(
+        @{ Old = 'now.pointLights.count >= r.state.pointLights)'
+           New = 'now.pointLights.count > r.state.pointLights)' }) },
+    @{ Name = "svetla: mala stena prijde o okraj"; File = "GLibpp\src\Engine\Render\PointLight.h"; Edits = @(
+        @{ Old = '1.5f * radius) / inner(tileSize);'
+           New = '1.5f * radius);' }) },
+    @{ Name = "svetla: nulova stena mapu chce"; File = $framePipeline; Edits = @(
+        @{ Old = '&& pointShadowTile >= PointLights::kMinTileSize)'
+           New = ')' }) },
+    @{ Name = "svetla: prilis velka mapa projde"; File = $framePipeline; Edits = @(
+        @{ Old = 'if (size > PointLights::kMaxMapSize)'
+           New = 'if (false)' }) },
+    @{ Name = "svetla: opengl mapa stinu se nenavaze"; File = $geometryGl; Edits = @(
+        @{ Old = 'api.BindTextureUnit(2, pointShadows);'
+           New = '' }) },
+    @{ Name = "svetla: opengl jina blizka rovina"; File = $glslMeshFragment; Edits = @(
+        @{ Old = 'min(0.05, 0.5 * range)'
+           New = 'min(0.2, 0.5 * range)' }) },
+    @{ Name = "svetla: d3d12 jina blizka rovina"; File = $hlslMeshPixel; Edits = @(
+        @{ Old = 'min(0.05, 0.5 * range)'
+           New = 'min(0.2, 0.5 * range)' }) },
+    @{ Name = "pohled: panel bodovych svetel pres mapu slunce"; File = "GLibpp\src\Engine\Render\SplitView.h"; Edits = @(
+        @{ Old = 'height - top - below };'
+           New = 'height - top };' }) },
+    @{ Name = "pohled: stary panel bodovych svetel"; File = $framePipeline; Edits = @(
+        @{ Old = 'submitState.pointShadowRange = 0.0f;'
+           New = '' }) },
+    @{ Name = "pohled: opengl bodova svetla bez prepoctu"; File = "GLibpp\src\Engine\Render\Backend\OpenGL\Shaders\ShadowPanel.frag"; Edits = @(
+        @{ Old = 'u[2].x / (u[2].y - d * (u[2].y - u[2].x))'
+           New = 'd' }) },
+    @{ Name = "pohled: d3d12 bodova svetla bez prepoctu"; File = "GLibpp\src\Engine\Render\Backend\D3D12\Shaders\ShadowPanel.ps.hlsl"; Edits = @(
+        @{ Old = 'u[2].x / (u[2].y - d * (u[2].y - u[2].x))'
+           New = 'd' }) },
     @{ Name = "vyhlazovani: smycka pocet vzorku z nastaveni nepreda"; File = $renderer; Edits = @(
-        @{ Old = 'width, height, settings.samples, settings.shadowMapSize)'
-           New = 'width, height, 1, settings.shadowMapSize)' }) },
+        @{ Old = 'width, height, settings.samples, settings.shadowMapSize,'
+           New = 'width, height, 1, settings.shadowMapSize,' }) },
     @{ Name = "vyhlazovani: krok snimku pocet vzorku nepreda"; File = $framePipeline; Edits = @(
         @{ Old = 'color.samples = depth.samples = samples;'
            New = '' }) },

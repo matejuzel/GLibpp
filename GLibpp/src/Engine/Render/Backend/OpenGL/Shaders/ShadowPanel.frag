@@ -14,6 +14,11 @@ float gray(ivec2 texel)
     {
         return 0.0;
     }
+    if (u[2].y > 0.0)
+    {
+        // bodova svetla: vzdalenost od svetla ku dosahu (DepthRange::distance)
+        return 1.0 - 0.9 * clamp(u[2].x / (u[2].y - d * (u[2].y - u[2].x)), 0.0, 1.0);
+    }
     ivec2 tile = texel / (ivec2(u[1].zw) / 2);
     int i = tile.x + 2 * tile.y;
     float span = farthest[i] - nearest[i];

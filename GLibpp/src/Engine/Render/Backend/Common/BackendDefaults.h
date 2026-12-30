@@ -71,13 +71,17 @@ namespace GLibpp::Render
 
         void drawDepthPanel(TargetHandle, TargetHandle, const DepthPanel&) noexcept {}
 
+        // bodova svetla neumi
+        void pointLightsReserve(uint32_t) {}
+        void pointLightSet(uint32_t, const PointLightData&) noexcept {}
+
         // stiny neumi
         TargetHandle shadowMapCreate(uint32_t)
         {
             return TARGET_INVALID;
         }
 
-        void shadowMapBegin(TargetHandle) noexcept {}
+        void shadowMapBegin(TargetHandle, bool) noexcept {}
         void shadowMapEnd(TargetHandle) noexcept {}
 
         // streamovane misto zustane prazdne, kresli se nahradni textura

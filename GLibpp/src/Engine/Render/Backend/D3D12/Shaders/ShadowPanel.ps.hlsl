@@ -11,6 +11,11 @@ float gray(int2 texel)
     {
         return 0.0;
     }
+    if (u[2].y > 0.0)
+    {
+        // bodova svetla: vzdalenost od svetla ku dosahu (DepthRange::distance)
+        return 1.0 - 0.9 * saturate(u[2].x / (u[2].y - d * (u[2].y - u[2].x)));
+    }
     int2 tile = texel / (int2(u[1].zw) / 2);
     int i = tile.x + 2 * tile.y;
     float span = high[i] - low[i];

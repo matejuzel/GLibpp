@@ -1,6 +1,6 @@
 // Spolecne pro vsechny shadery meshe. Rozlozeni u popisuje DrawConstants.h.
 
-layout(location = 0) uniform vec4 u[22];
+layout(location = 0) uniform vec4 u[26];
 
 const int kLambert = 1, kUvDebug = 2, kTextured = 3, kBilinear = 4, kAniso = 5, kTexturedLit = 6, kSmooth = 7,
           kTexturedLitColored = 8;
