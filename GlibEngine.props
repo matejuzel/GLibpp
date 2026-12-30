@@ -64,6 +64,7 @@
     <CustomBuild Include="$(GlibEngineSrc)Engine\Render\Backend\D3D12\Shaders\Axis.ps.hlsl" />
     <CustomBuild Include="$(GlibEngineSrc)Engine\Render\Backend\D3D12\Shaders\Axis.vs.hlsl" />
     <CustomBuild Include="$(GlibEngineSrc)Engine\Render\Backend\D3D12\Shaders\Mesh.ps.hlsl" />
+    <CustomBuild Include="$(GlibEngineSrc)Engine\Render\Backend\D3D12\Shaders\MeshSamples.ps.hlsl" />
     <CustomBuild Include="$(GlibEngineSrc)Engine\Render\Backend\D3D12\Shaders\Mipmap.cs.hlsl" />
     <CustomBuild Include="$(GlibEngineSrc)Engine\Render\Backend\D3D12\Shaders\DepthGray.ps.hlsl" />
     <CustomBuild Include="$(GlibEngineSrc)Engine\Render\Backend\D3D12\Shaders\DepthGraySamples.ps.hlsl" />

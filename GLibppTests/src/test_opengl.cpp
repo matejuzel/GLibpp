@@ -565,6 +565,12 @@ namespace OpenGLTest
             {
                 return reinterpret_cast<void*>(&parameterFloat);
             }
+            if (is("glTextureBarrier"))
+            {
+                return reinterpret_cast<void*>(+[]
+                {
+                });
+            }
             if (is("glBindTextureUnit"))
             {
                 return reinterpret_cast<void*>(&bindUnit);

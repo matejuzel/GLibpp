@@ -71,7 +71,9 @@ namespace GLibpp::Assets
     //     Vertex vertexPosition(vec4 p, vec4 custom, uint instance)
     // p = poloha v souradnicich meshe, custom = vlastni hodnoty vrcholu.
     // K dispozici ma transformed(p, instance) = VertexTransform a block(i) =
-    // i-tou ctverici floatu z Block. Shodu s position musi hlidat test.
+    // i-tou ctverici floatu z Block. Vysledek ma krome
+    // polohy opacity (transformed da 1): nasobi alfu shaderu TexturedLitColored, takze
+    // castice muze plynule vzniknout a zmizet; DIB a CUDA ji neznaji. Shodu s position musi hlidat test.
     //
     // kHlsl je totez pro Direct3D 12, soubor MujShader.hlsl (taky CustomBuild) a
     // #include "MujShader.hlsl.h"; konstanta je v GLibpp::Assets::Hlsl. Funkce:

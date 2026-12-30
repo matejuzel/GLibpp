@@ -193,8 +193,12 @@ namespace GLibpp::Render
             {
                 bindShadowMap(*depth, drawingState.getViewport());
             }
-            const MeshConstants constants = meshConstants(drawingState, area.width, area.height,
+            MeshConstants constants = meshConstants(drawingState, area.width, area.height,
                                                           mesh.normals != 0, mesh.colors != 0, mesh.customCount, texture != 0, normalMap != 0, wired, area.samples);
+            if (!depth)
+            {
+                constants.u[kSoftRow][0] = 0.0f;   // neni od ceho mizet
+            }
             api.ProgramUniform4fv(meshProgram, 0, kMeshConstantRows, constants.u[0]);
             if (counter)
             {
@@ -217,6 +221,13 @@ namespace GLibpp::Render
             api.BindTextureUnit(1, shadows);
             api.BindTextureUnit(2, pointShadows);
             api.BindTextureUnit(3, normalMap);
+            const bool soft = constants.u[kSoftRow][0] > 0.0f && depth;
+            if (soft)
+            {
+                // cte se hloubka, do ktere se prave nezapisuje; norma k tomu chce barieru
+                api.BindTextureUnit(depth->isMultisampled() ? 5 : 4, depth->texture);
+                api.TextureBarrier();
+            }
 
             // michani: hloubka "mensi nebo rovno" a nezapisuje se (Blended.h)
             const bool blend = drawingState.blend && !wired;

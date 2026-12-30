@@ -99,6 +99,12 @@ struct Material
     // mapy, ktere jsou uz mensi nez pixel, ho samy rozsiri.
     float shininess = 32.0f;
 
+    // Mekky okraj pruhledneho povrchu (Funkce-61): kde je za nim jiny povrch
+    // bliz nez tolik jednotek sveta, plynule mizi. Kour a mlha pak nemaji u zeme
+    // a sten ostry rez. 0 = vypnuto, nic nestoji. Plati jen s blend, kresleni s
+    // hloubkou a perspektivni projekci; nezaporna a konecna. DIB a CUDA ho nekresli.
+    float softDistance = 0.0f;
+
     // Dosah zobrazeni (jednotky sveta): polozka zapecene sady, jejiz obalka je
     // cela dal od kamery, se nekresli (trava, kere - Risen). 0 = bez omezeni.
     // Plati jen pro zapecenou sadu (DrawList::drawStatic), ne pro drawMesh.

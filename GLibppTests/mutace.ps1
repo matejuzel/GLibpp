@@ -1693,8 +1693,9 @@ $mutations = @(
     @{ Name = "odlesk: nekonecny projde"; File = $resourceManager; Edits = @(
         @{ Old = '
                 && std::isfinite(material.specular)
-                && std::isfinite(material.shininess);'
-           New = ';' }) },
+                && std::isfinite(material.shininess)
+'
+           New = "`n" }) },
     @{ Name = "relief: opengl smer nahoru prohozeny"; File = $glslMeshFragment; Edits = @(
         @{ Old = '- below * map.y'
            New = '+ below * map.y' }) },
@@ -3234,9 +3235,9 @@ $mutations = @(
         @{ Old = 'u[4].y != 0.0 && '
            New = 'false && ' }) },
     @{ Name = "d3d12: hladka normala se nepouzije"; File = $hlslMeshVertex; Edits = @(
-        @{ Old = '        if (any(own != 0.0))
+        @{ Old = '        if (any(smoothNormal != 0.0))
         {
-            v.normal = own;
+            v.normal = smoothNormal;
         }'
            New = '' }) },
     @{ Name = "d3d12: hladka normala se nenormalizuje"; File = $hlslMeshPixel; Edits = @(

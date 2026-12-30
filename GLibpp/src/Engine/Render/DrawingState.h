@@ -218,6 +218,9 @@ namespace GLibpp::Render
         // pruhledne michani (Assets::Material::blend), taky z materialu
         bool blend = false;
 
+        // mekky okraj pruhledneho povrchu (Assets::Material::softDistance), taky z materialu
+        float softDistance = 0.0f;
+
         // posun UV kresleni (Assets::TextureMotion::at), z materialu a casu; 0..1
         Assets::UvOffset uvOffset;
 

@@ -93,7 +93,9 @@ void main()
 
     // jedno misto v kodu pro vsechny rohy: sousedni trojuhelniky dostanou
     // tentyz vrchol na bit a nevznikne prasklina
-    vec4 clip = vertexAt(instance, id).clip;
+    Vertex corner = vertexAt(instance, id);
+    vTint.a *= corner.opacity;
+    vec4 clip = corner.clip;
     clip.xy = clip.xy * u[0].xy + clip.w * u[0].zw;
     // co se kreslit nema, jde cele za far rovinu; drat trcici ze zaberu se
     // nekresli vubec (jako DIB)

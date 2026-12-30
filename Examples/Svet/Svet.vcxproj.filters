@@ -15,7 +15,13 @@
     </ClCompile>
   </ItemGroup>
   <ItemGroup>
+    <ClInclude Include="src\Particles.h">
+      <Filter>Zdrojové soubory</Filter>
+    </ClInclude>
     <ClInclude Include="src\SceneFile.h">
+      <Filter>Zdrojové soubory</Filter>
+    </ClInclude>
+    <ClInclude Include="src\VertexParticles.h">
       <Filter>Zdrojové soubory</Filter>
     </ClInclude>
     <ClInclude Include="src\VertexWind.h">
@@ -26,7 +32,13 @@
     </ClInclude>
   </ItemGroup>
   <ItemGroup>
+    <CustomBuild Include="src\VertexParticles.glsl">
+      <Filter>Zdrojové soubory</Filter>
+    </CustomBuild>
     <CustomBuild Include="src\VertexWind.glsl">
+      <Filter>Zdrojové soubory</Filter>
+    </CustomBuild>
+    <CustomBuild Include="src\VertexParticles.hlsl">
       <Filter>Zdrojové soubory</Filter>
     </CustomBuild>
     <CustomBuild Include="src\VertexWind.hlsl">
@@ -34,6 +46,9 @@
     </CustomBuild>
   </ItemGroup>
   <ItemGroup>
+    <CudaCompile Include="src\VertexParticlesCUDA.cu">
+      <Filter>Zdrojové soubory</Filter>
+    </CudaCompile>
     <CudaCompile Include="src\VertexWindCUDA.cu">
       <Filter>Zdrojové soubory</Filter>
     </CudaCompile>

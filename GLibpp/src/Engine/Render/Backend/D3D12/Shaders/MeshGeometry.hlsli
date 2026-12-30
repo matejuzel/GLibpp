@@ -19,6 +19,7 @@ struct Vertex
 {
     float4 clip;
     float3 view;
+    float opacity;   // nasobi alfu (TexturedLitColored), 1 = beze zmeny
 };
 
 float4 transform(float4 m[4], float4 p)
@@ -42,6 +43,7 @@ Vertex transformed(float4 p, uint instance)
     Vertex v;
     v.clip = transform(instances[instance].mvp, p);
     float4 view = transform(instances[instance].modelView, p);
+    v.opacity = 1.0;
     v.view = view.w != 1.0 ? view.xyz / view.w : view.xyz;
     return v;
 }

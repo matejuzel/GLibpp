@@ -7,6 +7,11 @@ Texture2D<float4> image : register(t5);
 Texture2D<float> shadowMap : register(t7);
 Texture2D<float> pointShadowMap : register(t8);
 Texture2D<float4> normalMap : register(t10);
+#ifdef DEPTH_SAMPLES
+Texture2DMS<float> sceneDepth : register(t12);
+#else
+Texture2D<float> sceneDepth : register(t12);
+#endif
 
 struct PointLight   // PointLightData
 {
@@ -531,6 +536,20 @@ bool sieveOpen(float2 position, float opacity, float shift)
     return float(rank) + 0.5 > opacity * 9.0;
 }
 
+// Kolik z pruhledneho povrchu zbude: bliz nez u[34].x pred tim, co je za nim,
+// mizi k nule. Vzdalenost obou bodu se pocita z hloubky stejne.
+float softEdge(float4 position)
+{
+#ifdef DEPTH_SAMPLES
+    float behind = sceneDepth.Load(int2(position.xy), 0);
+#else
+    float behind = sceneDepth.Load(int3(position.xy, 0));
+#endif
+    float2 ndc = 2.0 * float2(behind, position.z) - 1.0;
+    float2 away = u[34].z / (ndc + u[34].y);
+    return saturate((away.x - away.y) / u[34].x);
+}
+
 float4 main(Varyings v, out uint coverage : SV_Coverage) : SV_Target
 {
     coverage = ~0u;
@@ -570,5 +589,10 @@ float4 main(Varyings v, out uint coverage : SV_Coverage) : SV_Target
         int weight = int(fogAmount(v.position) * 256.0 + 0.5);
         c.rgb = (c.rgb * (256 - weight) + int3(u[7].rgb) * weight) >> 8;
     }
-    return float4(c) / 255.0;
+    float4 color = float4(c) / 255.0;
+    if (u[34].x > 0.0)
+    {
+        color.a *= softEdge(v.position);
+    }
+    return color;
 }

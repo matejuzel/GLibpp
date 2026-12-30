@@ -23,6 +23,8 @@ $P -B $T/risen/export_objekty.py $HRA $O/risen_teren $O/risen_svet --textury $O/
 $P -B $T/risen/risenpocasi.py $HRA $O/risen_svet
 # 5. vítr ve stromech, keřích a trávě -> nová scéna (asi 430 MB), ostatní kusy čte z předchozích složek
 $P -B $T/risen/risenvitr.py $HRA $O/risen_svet $O/risen_svet_vitr
+# 6. místní mlha, prach, tříšť, kouř, listí -> castice.txt a obrázky castice_*.png do hotové scény
+$P -B $T/risen/risencastice.py $HRA $O/risen_svet_vitr
 ```
 
 ```bat
@@ -59,6 +61,7 @@ Užitečné přepínače: `export_risen.py --bez-vegetace`, `--dosah-vegetace 80
 | `risenmaterial.py` | normálové mapy hry, tabulka lesku `GLOSS`, stín listí |
 | `risenpocasi.py` | krok 4; tabulka `TRACKS` = význam křivek hry, `WEATHERS` = co přepíná klávesa P |
 | `risenvitr.py` | krok 5; ohyb každého vrcholu stromů, keřů a trávy pro `VertexWind.h` |
+| `risencastice.py` | krok 6; zdroje částic hry (kde jsou, jak létají, jak vypadají) pro `Particles.h` |
 | `nahled_stromu.py` | obrázek všech stromů vedle siluet ze hry, bez okna |
 
 ## Jak to funguje
@@ -68,6 +71,9 @@ Užitečné přepínače: `export_risen.py --bez-vegetace`, `--dosah-vegetace 80
   `risentrees.py` je vlastní generátor podle stejných čísel. Stromy druhem a tvarem odpovídají, větev po větvi ne.
 - **Vítr:** jak moc se vrchol hýbe, nesou vlastní hodnoty vrcholu v `.glmesh`. U trávy a keřů rozhoduje výška nad
   nejbližší rostlinou hry, u stromu výška a vzdálenost od kmene. Kameny, větvičky a břečťan stojí.
+- **Částice:** hra má u každého zdroje jen místo a jméno šablony (`VFX_EMT_*.tple`); z ní je počet, délka života, rychlost,
+  velikost a barva. Co hra k obrazu přičítá (`DrawStyle` 6: pyl, záře krystalů), má černé pozadí a jeho jas se převede na
+  krytí. Celý pohyb počítá `VertexParticles` z času.
 - **Voda:** hra míchá několik pohyblivých vrstev, odraz a lom. Tady je jedna poloprůhledná textura, která teče rychlostí
   z materiálu hry, a na hladinách navíc vrstva vlnek. Pěnu hra k obrazu přičítá (černá = nic), engine přičítat
   neumí, proto dostane průhlednost podle jasu.

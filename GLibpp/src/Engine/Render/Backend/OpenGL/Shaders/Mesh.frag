@@ -9,6 +9,8 @@ layout(binding = 0) uniform sampler2D image;
 layout(binding = 1) uniform sampler2D shadowMap;
 layout(binding = 2) uniform sampler2D pointShadowMap;
 layout(binding = 3) uniform sampler2D normalMap;
+layout(binding = 4) uniform sampler2D sceneDepth;
+layout(binding = 5) uniform sampler2DMS sceneDepthSamples;
 
 struct PointLight   // PointLightData
 {
@@ -529,6 +531,17 @@ bool sieveOpen(vec2 position, float opacity, float shift)
     return float(rank) + 0.5 > opacity * 9.0;
 }
 
+// Kolik z pruhledneho povrchu zbude: bliz nez u[34].x pred tim, co je za nim,
+// mizi k nule. Vzdalenost obou bodu se pocita z hloubky stejne.
+float softEdge()
+{
+    ivec2 at = ivec2(gl_FragCoord.xy);
+    float behind = samples() > 1 ? texelFetch(sceneDepthSamples, at, 0).r : texelFetch(sceneDepth, at, 0).r;
+    vec2 ndc = 2.0 * vec2(behind, gl_FragCoord.z) - 1.0;
+    vec2 away = u[34].z / (ndc + u[34].y);
+    return clamp((away.x - away.y) / u[34].x, 0.0, 1.0);
+}
+
 void main()
 {
     gl_SampleMask[0] = ~0;
@@ -570,4 +583,8 @@ void main()
         c.rgb = (c.rgb * (256 - weight) + ivec3(u[7].rgb) * weight) >> 8;
     }
     color = vec4(c) / 255.0;
+    if (u[34].x > 0.0)
+    {
+        color.a *= softEdge();
+    }
 }

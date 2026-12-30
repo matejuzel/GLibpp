@@ -715,6 +715,7 @@ namespace GLibpp::Render
                 drawingState.vertexShader = material.vertexShader;
                 drawingState.alphaTest = material.alphaTest;
                 drawingState.blend = material.blend;
+                drawingState.softDistance = material.softDistance;
                 drawingState.cullBack = material.cullBack;
                 drawingState.shadowOpacity = material.shadowOpacity;
                 drawingState.uvOffset = material.motion.at(drawingState.animationTime);

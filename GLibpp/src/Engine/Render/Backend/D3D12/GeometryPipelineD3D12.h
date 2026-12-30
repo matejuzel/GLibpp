@@ -18,6 +18,7 @@
 #include "Fullscreen.vs.hlsl.h"
 #include "Log.h"
 #include "Mesh.ps.hlsl.h"
+#include "MeshSamples.ps.hlsl.h"
 #include "MeshD3D12.h"
 #include "MeshDrawItem.h"
 #include "Mtx4.h"
@@ -179,7 +180,7 @@ namespace GLibpp::Render
             const auto make = [&](Mode mode)
             {
                 mode.samples = samples;
-                return pipeline(shader.name, *meshRoot.Get(), shader.hlsl->draw, Assets::Hlsl::Mesh_ps_hlsl, mode);
+                return pipeline(shader.name, *meshRoot.Get(), shader.hlsl->draw, samples > 1 ? Assets::Hlsl::MeshSamples_ps_hlsl : Assets::Hlsl::Mesh_ps_hlsl, mode);
             };
             for (const bool cull : { false, true })
             {
@@ -270,6 +271,12 @@ namespace GLibpp::Render
             {
                 constants.u[kPointLightRow][0] = 0.0f;
             }
+            // mekky okraj: shader cte hloubku, ktera se pri michani jen testuje
+            const bool soft = constants.u[kSoftRow][0] > 0.0f && color && depth && depth->sampled;
+            if (!soft)
+            {
+                constants.u[kSoftRow][0] = 0.0f;
+            }
             const D3D12_GPU_VIRTUAL_ADDRESS constantsAt = upload(&constants, sizeof(constants));
             if (!constantsAt)
             {
@@ -281,6 +288,12 @@ namespace GLibpp::Render
                 : drawingState.blend ? (depth ? pipelines->blended : pipelines->blendedNoDepth)[drawingState.cullBack]
                 : (depth ? pipelines->filled : pipelines->filledNoDepth)[drawingState.cullBack]).Get();
             begin(list, *meshRoot.Get(), state, color, depth);
+            constexpr D3D12_RESOURCE_STATES kReadDepth = D3D12_RESOURCE_STATE_DEPTH_READ | D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
+            if (soft)
+            {
+                transitionD3D12(list, *depth->texture.Get(), depth->drawState(), kReadDepth);
+                list.OMSetRenderTargets(1, &color->view, FALSE, &depth->readOnlyView);
+            }
             const Viewport tile = drawingState.getViewport();
             const D3D12_RECT all = color ? D3D12_RECT{ 0, 0, LONG(area.width), LONG(area.height) }
                 : D3D12_RECT{ LONG(tile.x), LONG(tile.y), LONG(tile.x + tile.width), LONG(tile.y + tile.height) };
@@ -302,6 +315,7 @@ namespace GLibpp::Render
             list.SetGraphicsRootDescriptorTable(8, views.gpu(shadows));
             list.SetGraphicsRootDescriptorTable(9, views.gpu(pointShadows));
             list.SetGraphicsRootDescriptorTable(11, views.gpu(normalMap));
+            list.SetGraphicsRootDescriptorTable(13, views.gpu(soft ? depth->sampled->index : ResourceViewsD3D12::kNone));
             list.SetGraphicsRootShaderResourceView(10, lights.data ? lights.address : mesh.positions);
 
             for (uint32_t first = 0; first < count; first += kInstancesPerDraw)
@@ -310,7 +324,7 @@ namespace GLibpp::Render
                 const UploadMemoryD3D12::Piece piece = allocate(part * sizeof(InstanceData));
                 if (!piece.data)
                 {
-                    return;
+                    break;
                 }
                 InstanceData* const instances = static_cast<InstanceData*>(piece.data);
                 for (uint32_t i = 0; i < part; ++i)
@@ -327,6 +341,10 @@ namespace GLibpp::Render
                 }
                 list.SetGraphicsRootShaderResourceView(5, piece.address);
                 list.DrawInstanced(mesh.indexCount, part, 0, 0);
+            }
+            if (soft)
+            {
+                transitionD3D12(list, *depth->texture.Get(), kReadDepth, depth->drawState());
             }
         }
 

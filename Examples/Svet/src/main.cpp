@@ -95,6 +95,8 @@
 // se kresli (vychozi 8, 0 = zadne), --stinicich <n> kolik z nich vrha stin
 // (vychozi 3); vsechno jen OpenGL a Direct3D 12.
 //
+// --castice 0 vypne mistni mlhu, prach, trist vodopadu a kour (castice.txt).
+//
 // --vitr <nasobek> meni silu vetru ve stromech, kerich a trave (vychozi 1 = podle pocasi, 0 =
 // bez; vic nez boure s nasobkem 1 to neni), na vsech backendech.
 //
@@ -158,6 +160,7 @@
 #include "FatalErrorWin32.h"
 #include "Utf8Path.h"
 
+#include "Particles.h"
 #include "SceneFile.h"
 #include "VertexWind.h"
 #include "Weather.h"
@@ -277,6 +280,7 @@ namespace
         float shadowDetail = 0.5f;       // --detail-stinu
         uint32_t shadowInterval = 8;     // --obnova-stinu
         float windScale = 1.0f;          // --vitr
+        bool particles = true;           // --castice
         float smallestCaster = 6.0f;     // --drobne-stiny
 
         // nastavi setup, pak se nemeni (cte je i render vlakno)
@@ -286,6 +290,7 @@ namespace
         std::vector<Assets::MeshInstance> hand;   // model pochodne; prazdny = svet ji nema
         Weather::Climate climate;                 // prazdne = svet bez pocasi
         Weather::Sky sky;
+        Particles::System haze;                   // mistni mlha, prach, trist; prazdna = svet ji nema
 
         static constexpr size_t kHandParts = 8;
         static constexpr float kNear = 0.25f;
@@ -302,7 +307,7 @@ namespace
         // bodova svetla a pochoden
         size_t drawListCapacity() const
         {
-            return 16 + Weather::Sky::kCommands + lightLimit + 1 + kHandParts;
+            return 16 + Weather::Sky::kCommands + Particles::System::kCommands + lightLimit + 1 + kHandParts;
         }
 
         void setup(Host::SetupContext& context, ViewerState& initial)
@@ -369,6 +374,10 @@ namespace
                 return;
             }
             sky.setup(context.assets, context.resources);
+            if (particles)
+            {
+                haze.setup(weatherPath.replace_filename("castice.txt"), context.assets, context.resources);
+            }
 
             std::string names;
             bool known = startWeather.empty();
@@ -728,6 +737,13 @@ namespace
             }
         }
 
+        // Mlha je svetlejsi nez dalka: rozptyluje svetlo oblohy i slunce kolem sebe.
+        static Render::LightColor hazeLight(const Weather::Lighting& light)
+        {
+            const Render::LightColor scattered = light.ambient * 0.5f + light.diffuse * 0.35f;
+            return light.fog * 0.8f + scattered;
+        }
+
         // svet bez pocasi
         void drawInFixedLight(Render::DrawList& out, const ViewerState& state) const
         {
@@ -768,6 +784,7 @@ namespace
 
             out.drawStatic(pieces);
             drawHand(out, state);
+            haze.draw(out, state.position, forwardOf(state.yaw, state.pitch), state.seconds, windScale * state.air.wind, hazeLight(light), 1.0f);
             sky.drawRain(out, state.position, state.seconds, state.air, light);
         }
     };
@@ -873,6 +890,10 @@ namespace
             {
                 game.windScale = numberBetween(nextValue(), 0.0f, 5.0f,
                     "--vitr chce nasobek sily vetru 0 az 5 (1 = podle pocasi, 0 = bezvetri; nejvic je boure)");
+            }
+            else if (arg == "--castice")
+            {
+                game.particles = numberBetween(nextValue(), 0.0f, 1.0f, "--castice chce 0 nebo 1") > 0.0f;
             }
             else if (arg == "--drobne-stiny")
             {

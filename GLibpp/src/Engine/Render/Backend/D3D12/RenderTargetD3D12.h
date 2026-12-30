@@ -30,6 +30,7 @@ namespace GLibpp::Render
         ComPtr<ID3D12Resource> resolved;   // hotovy obraz barvy s vic vzorky (resolve); jinak prazdne
         std::optional<ResourceViewsD3D12::Slot> sampled;   // misto v tabulce textur; barva okna ho nema
         D3D12_CPU_DESCRIPTOR_HANDLE view{};   // RTV barvy nebo DSV hloubky
+        D3D12_CPU_DESCRIPTOR_HANDLE readOnlyView{};   // jen hloubka: testuje se, nezapisuje a shader ji smi cist
 
         // Jen barva okna, kterou bude cist procesor: pamet, kam karta snimek zkopiruje a kterou procesor
         // cte, jak v ni snimek lezi, a pixely z ni (0xAARRGGBB).
@@ -69,13 +70,18 @@ namespace GLibpp::Render
             }
 
             const D3D12_DESCRIPTOR_HEAP_DESC drawViews{
-                .Type = isDepth() ? D3D12_DESCRIPTOR_HEAP_TYPE_DSV : D3D12_DESCRIPTOR_HEAP_TYPE_RTV, .NumDescriptors = 1 };
+                .Type = isDepth() ? D3D12_DESCRIPTOR_HEAP_TYPE_DSV : D3D12_DESCRIPTOR_HEAP_TYPE_RTV, .NumDescriptors = isDepth() ? 2u : 1u };
             verify(device.CreateDescriptorHeap(&drawViews, IID_PPV_ARGS(&viewHeap)));
             view = viewHeap->GetCPUDescriptorHandleForHeapStart();
             const D3D12_DEPTH_STENCIL_VIEW_DESC asDepth{ .Format = kDepthFormat, .ViewDimension = isMultisampled() ? D3D12_DSV_DIMENSION_TEXTURE2DMS : D3D12_DSV_DIMENSION_TEXTURE2D };
             if (isDepth())
             {
                 device.CreateDepthStencilView(texture.Get(), &asDepth, view);
+                D3D12_DEPTH_STENCIL_VIEW_DESC readOnly = asDepth;
+                readOnly.Flags = D3D12_DSV_FLAG_READ_ONLY_DEPTH;
+                readOnlyView = view;
+                readOnlyView.ptr += device.GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_DSV);
+                device.CreateDepthStencilView(texture.Get(), &readOnly, readOnlyView);
             }
             else
             {

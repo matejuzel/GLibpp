@@ -32,12 +32,15 @@ namespace GLibpp::Render
     // 29 az 32 bodova svetla (PointLights::constants); u[29].x = jejich pocet,
     // 33 x = odlesk (0 = bez nej), y = jeho ostrost,
     // z = kolik vlastnich hodnot ma vrchol (MeshData::customCount).
+    // 34 mekky okraj (Material::softDistance, 0 = vypnuty); y, z = prvky projekce, ze
+    // kterych se z hloubky spocte vzdalenost: z / (hloubka v NDC + y).
     inline constexpr int kVertexBlockRow = 11;
     inline constexpr int kShadowRow = 14;
     inline constexpr int kPointLightRow = kShadowRow + ShadowMap::kConstantRows;
     inline constexpr int kSpecularRow = kPointLightRow + PointLights::kConstantRows;
-    inline constexpr int kMeshConstantRows = kSpecularRow + 1;
-    static_assert(kMeshConstantRows == 34);   // u[34] v MeshCommon.glsl a MeshCommon.hlsli
+    inline constexpr int kSoftRow = kSpecularRow + 1;
+    inline constexpr int kMeshConstantRows = kSoftRow + 1;
+    static_assert(kMeshConstantRows == 35);   // u[35] v MeshCommon.glsl a MeshCommon.hlsli
     static_assert(sizeof(Assets::VertexBlock) == (kShadowRow - kVertexBlockRow) * 4 * sizeof(float));
 
     struct MeshConstants
@@ -147,6 +150,12 @@ namespace GLibpp::Render
         u[1][3] = normalMapped && lit ? drawingState.normalStrength : 0.0f;
         set(u[kSpecularRow], lit ? std::clamp(drawingState.specular, 0.0f, 1.0f) : 0.0f,
             std::clamp(drawingState.shininess, 1.0f, 1000.0f), float(customCount), 0.0f);
+        if (drawingState.blend && !wired && drawingState.softDistance > 0.0f)
+        {
+            // projekce je po radcich: z radku hloubky meritko a posun
+            const Mtx4 projection = drawingState.getProjection();
+            set(u[kSoftRow], drawingState.softDistance, projection.at(2, 2), projection.at(2, 3), 0.0f);
+        }
         const LightColor& diffuse = drawingState.lightDiffuse;
         const LightColor& ambient = drawingState.lightAmbient;
         set(u[9], diffuse.r, diffuse.g, diffuse.b, float(samples));

@@ -24,16 +24,21 @@
     <ClCompile Include="src\main.cpp" />
   </ItemGroup>
   <ItemGroup>
+    <ClInclude Include="src\Particles.h" />
     <ClInclude Include="src\SceneFile.h" />
+    <ClInclude Include="src\VertexParticles.h" />
     <ClInclude Include="src\VertexWind.h" />
     <ClInclude Include="src\Weather.h" />
   </ItemGroup>
   <ItemGroup>
+    <CustomBuild Include="src\VertexParticles.glsl" />
+    <CustomBuild Include="src\VertexParticles.hlsl" />
     <CustomBuild Include="src\VertexWind.glsl" />
     <CustomBuild Include="src\VertexWind.hlsl" />
   </ItemGroup>
   <!-- kernel vlastniho vertex shaderu - jen s toolkitem -->
   <ItemGroup Condition="'$(GlibHasCuda)' == 'true' And '$(Platform)' == 'x64'">
+    <CudaCompile Include="src\VertexParticlesCUDA.cu" />
     <CudaCompile Include="src\VertexWindCUDA.cu" />
   </ItemGroup>
   <PropertyGroup Label="Globals">

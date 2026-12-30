@@ -3,7 +3,7 @@
 // Barvy se pocitaji v celych urovnich 0..255 jako na DIB.
 
 // Co shadery ctou, v poradi parametru korenove signatury (GeometryPipelineD3D12):
-// 0 u, 1 polohy, 2 indexy, 3 UV, 4 normaly, 5 instance, 6 textura, 7 barvy, 8 mapa stinu, 9 mapa stinu bodovych svetel, 10 ta svetla, 11 normalova mapa, 12 vlastni hodnoty vrcholu. Textura se
+// 0 u, 1 polohy, 2 indexy, 3 UV, 4 normaly, 5 instance, 6 textura, 7 barvy, 8 mapa stinu, 9 mapa stinu bodovych svetel, 10 ta svetla, 11 normalova mapa, 12 vlastni hodnoty vrcholu, 13 hloubka sceny (mekky okraj). Textura se
 // opakuje; s0 vybira zmensenou uroven, s1 slouzi vzorkovani jen z urovne 0.
 #define MESH_ROOT "CBV(b0), SRV(t0), SRV(t1), SRV(t2), SRV(t3), SRV(t4), " \
                   "DescriptorTable(SRV(t5), visibility=SHADER_VISIBILITY_PIXEL), SRV(t6), " \
@@ -11,12 +11,13 @@
                   "DescriptorTable(SRV(t8), visibility=SHADER_VISIBILITY_PIXEL), " \
                   "SRV(t9, visibility=SHADER_VISIBILITY_PIXEL), " \
                   "DescriptorTable(SRV(t10), visibility=SHADER_VISIBILITY_PIXEL), SRV(t11), " \
+                  "DescriptorTable(SRV(t12), visibility=SHADER_VISIBILITY_PIXEL), " \
                   "StaticSampler(s0, filter=FILTER_ANISOTROPIC, maxAnisotropy=16, visibility=SHADER_VISIBILITY_PIXEL), " \
                   "StaticSampler(s1, filter=FILTER_MIN_MAG_LINEAR_MIP_POINT, visibility=SHADER_VISIBILITY_PIXEL)"
 
 cbuffer Mesh : register(b0)
 {
-    float4 u[34];
+    float4 u[35];
 };
 
 static const int kLambert = 1, kUvDebug = 2, kTextured = 3, kBilinear = 4, kAniso = 5, kTexturedLit = 6, kSmooth = 7,

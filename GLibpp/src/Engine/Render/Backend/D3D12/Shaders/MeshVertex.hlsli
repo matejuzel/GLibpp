@@ -60,10 +60,10 @@ Varyings main(uint id : SV_VertexID, uint instance : SV_InstanceID)
     v.normal = n;
     if ((shaderId() == kSmooth || u[1].w != 0.0 || u[33].x != 0.0) && u[4].w != 0.0)
     {
-        float3 own = normalAt(instance, id);
-        if (any(own != 0.0))
+        float3 smoothNormal = normalAt(instance, id);
+        if (any(smoothNormal != 0.0))
         {
-            v.normal = own;
+            v.normal = smoothNormal;
         }
     }
 
@@ -78,7 +78,9 @@ Varyings main(uint id : SV_VertexID, uint instance : SV_InstanceID)
 
     // jedno misto v kodu pro vsechny rohy: sousedni trojuhelniky dostanou
     // tentyz vrchol na bit a nevznikne prasklina
-    float4 clip = vertexAt(instance, id).clip;
+    Vertex own = vertexAt(instance, id);
+    v.tint.a *= own.opacity;
+    float4 clip = own.clip;
     clip.xy = clip.xy * u[0].xy + clip.w * u[0].zw;
     clip.z = 0.5 * (clip.z + clip.w);   // projekce enginu ma hloubku -1..1, Direct3D 0..1
     // co se kreslit nema, jde cele za far rovinu; drat trcici ze zaberu se

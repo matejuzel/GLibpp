@@ -156,7 +156,8 @@ namespace GLibpp::Assets
             const bool normalMapOk = isNoneOrValid(material.normalMap);
             const bool numbersOk = std::isfinite(material.normalStrength)
                 && std::isfinite(material.specular)
-                && std::isfinite(material.shininess);
+                && std::isfinite(material.shininess)
+                && std::isfinite(material.softDistance) && material.softDistance >= 0.0f;
             const bool materialOk = shaderOk && textureOk && normalMapOk && numbersOk;
             if (rejected(!materialOk, Misuse::InvalidMaterial, "materialRegister"))
             {
