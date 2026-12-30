@@ -908,6 +908,254 @@ namespace BackendScenes
         check(calm, who + "z dalky se nerovnosti zprumeruji");
     }
 
+    // Odlesky (Funkce-55): na cerne plose je videt jen odlesk, jas ve stredu
+    // se spocita z definice (Blinn-Phong s Fresnelem, viz Material::specular).
+    struct GlossScene
+    {
+        float specular = 0.4f, shininess = 20.0f;
+        Vec4 sun{ 0.0f, 0.0f, 1.0f, 0.0f };
+        float tilt = 0.0f;                  // natoceni plochy kolem svisle osy
+        FragmentShaderId shader = FragmentShaderId::Lambert;
+        float lamp = 0.0f;                  // misto slunce bodove svetlo tak daleko ve smeru sun
+        bool moved = false;                 // kamera jinde a natocena, scena pred ni stejna
+        int right = 0;                      // sklon v normalove mape v setinach
+        Vec4 own{ 0.0f, 0.0f, 0.0f, 0.0f };   // normala vrcholu, 0 = mesh bez normal
+        bool textured = false;
+        uint32_t samples = 1;
+    };
+
+    template <typename Hardware>
+    void testSpecular()
+    {
+        const std::string who = std::string(Hardware::kBackendName) + ", odlesk: ";
+        const Render::LightColor sunlight{ 0.8f, 0.6f, 0.4f };
+        const auto light = [&](auto& s, const GlossScene& want)
+        {
+            s.drawingState.lightX = want.sun.x;
+            s.drawingState.lightY = want.sun.y;
+            s.drawingState.lightZ = want.sun.z;
+            s.drawingState.lightAmbient = Render::lightGray(0.1f);
+            s.drawingState.lightDiffuse = want.lamp > 0.0f ? Render::lightGray(0.0f) : sunlight;
+            if (want.lamp > 0.0f)
+            {
+                const Mtx4 world = want.moved ? Mtx4::RotationY(-0.7f) * Mtx4::Translation(-3.0f, 2.0f, -4.0f) : Mtx4::Identity();
+                const float far1 = want.lamp / std::sqrt(want.sun.x * want.sun.x + want.sun.y * want.sun.y + want.sun.z * want.sun.z);
+                s.backend.pointLightsReserve(1);
+                const Vec4 at = world * Vec4(want.sun.x * far1, want.sun.y * far1, -6.0f + want.sun.z * far1, 1.0f);
+                s.backend.pointLightSet(0, { at.x, at.y, at.z, 10.0f, sunlight.r, sunlight.g, sunlight.b, -1.0f });
+                s.drawingState.pointLights.count = 1;
+            }
+            s.drawingState.specular = want.specular;
+            s.drawingState.shininess = want.shininess;
+        };
+        const auto render = [&](const GlossScene& want)
+        {
+            return pictureOf<Hardware>([&](auto& s)
+            {
+                Geometry::MeshData quad = MeshFactory::CreateQuad(4.0f);
+                quad.uvs.clear();
+                for (const Vec4& p : quad.positions)
+                {
+                    quad.uvs.push_back(p.x * 0.25f + 0.5f);
+                    quad.uvs.push_back(0.5f - p.y * 0.25f);
+                    if (want.own.z != 0.0f)
+                    {
+                        quad.normals.insert(quad.normals.end(), { want.own.x, want.own.y, want.own.z });
+                    }
+                }
+                if (want.right)
+                {
+                    const float x = float(want.right) * 0.01f;
+                    const uint32_t texel = 0xFF008000u | (uint32_t(std::lround(128.0f + 127.0f * x)) << 16) | uint32_t(std::lround(128.0f + 127.0f * std::sqrt(1.0f - x * x)));
+                    s.texture(8, 8, [&](uint32_t, uint32_t) { return texel; });
+                    s.drawingState.normalMap = s.drawingState.texture;
+                    s.drawingState.texture = Assets::TEXTURE_HANDLE_INVALID;
+                }
+                if (want.textured)
+                {
+                    s.texture(8, 8, [](uint32_t, uint32_t) { return 0xFFFFFFFFu; });
+                    s.drawingState.textureTint = 0xFF000000u;
+                }
+                s.drawingState.fragmentShader = want.shader;
+                light(s, want);
+                Mtx4 world = Mtx4::Identity();
+                if (want.moved)
+                {
+                    s.drawingState.setView(Mtx4::Translation(3.0f, -2.0f, 4.0f) * Mtx4::RotationY(0.7f));
+                    world = Mtx4::RotationY(-0.7f) * Mtx4::Translation(-3.0f, 2.0f, -4.0f);
+                }
+                s.draw(s.add(std::move(quad)), world * Mtx4::Translation(0.0f, 0.0f, -6.0f) * Mtx4::RotationY(want.tilt), Core::Color(0, 0, 0));
+            }, want.samples);
+        };
+        const auto middle = [](const GLibppTests::Image& i)
+        {
+            return i.width ? i.at(kSceneW / 2, kSceneH / 2) & 0xFFFFFFu : 0xFF00FFu;
+        };
+        // podil svetla, ktery odejde do kamery (ta je presne ve smeru +Z od stredu)
+        const auto share = [&](const GlossScene& want)
+        {
+            const float x = float(want.right) * 0.01f;
+            const Vec4 n = Mtx4::RotationY(want.tilt) * (want.own.z != 0.0f ? want.own : Vec4(x, 0.0f, std::sqrt(1.0f - x * x), 0.0f));
+            const float size = std::sqrt(want.sun.x * want.sun.x + want.sun.y * want.sun.y + want.sun.z * want.sun.z);
+            const Vec4 l(want.sun.x / size, want.sun.y / size, want.sun.z / size, 0.0f);
+            const float half = std::sqrt(l.x * l.x + l.y * l.y + (l.z + 1.0f) * (l.z + 1.0f));
+            const float nl = n.x * l.x + n.y * l.y + n.z * l.z, nh = (nl + n.z) / half, vh = (l.z + 1.0f) / half;
+            const float mirror = want.specular + (1.0f - want.specular) * std::pow(1.0f - vh, 5.0f);
+            Render::PointLight lamp;
+            lamp.range = 10.0f;
+            return std::max(nl, 0.0f) * mirror * (want.shininess + 8.0f) / 8.0f * std::pow(std::max(nh, 0.0f), want.shininess) * (want.lamp > 0.0f ? lamp.falloff(want.lamp) : 1.0f);
+        };
+        const auto test = [&](const GlossScene& want, const std::string& what)
+        {
+            const uint32_t got = middle(render(want));
+            const float part = share(want);
+            const float right[3] = { 255.0f * part * sunlight.r, 255.0f * part * sunlight.g, 255.0f * part * sunlight.b };
+            bool same = right[0] > 12.0f;   // at se neporovnava cerna s cernou
+            for (int c = 0; c < 3; ++c)
+            {
+                same = same && std::fabs(float((got >> (16 - 8 * c)) & 0xFF) - std::min(right[c], 255.0f)) < 4.0f;
+            }
+            char text[96];
+            std::snprintf(text, sizeof(text), " (%06X, ma byt %.0f %.0f %.0f)", got, right[0], right[1], right[2]);
+            check(same, who + what + text);
+        };
+        const Vec4 aside(0.5f, 0.2f, 0.8f, 0.0f);
+        test({ .specular = 0.2f }, "slunce za kamerou, barva svetla");
+        for (const auto shader : { FragmentShaderId::Lambert, FragmentShaderId::SmoothLambert, FragmentShaderId::TexturedLit, FragmentShaderId::TexturedLitColored })
+        {
+            test({ .sun = aside, .shader = shader }, "slunce ze strany, shader " + std::to_string(int(shader)));
+        }
+        test({ .sun = aside, .shader = FragmentShaderId::TexturedLit, .textured = true }, "na texture");
+        test({ .sun = aside, .shader = FragmentShaderId::TexturedLitColored, .textured = true }, "na texture s barvou vrcholu");
+        test({ .sun = Vec4(0.2f, 0.0f, 1.0f, 0.0f), .samples = 4 }, "s vyhlazovanim hran");
+        test({ .specular = 0.05f, .shininess = 100.0f }, "ostry odlesk je jasnejsi");
+        test({ .specular = 0.02f, .shininess = 60.0f, .sun = Vec4(0.93f, 0.0f, -0.35f, 0.0f), .tilt = 0.96f }, "pod ostrym uhlem se odrazi vic");
+        test({ .sun = Vec4(0.6f, 0.0f, 0.8f, 0.0f), .right = 30 }, "podle normalove mapy");
+        test({ .sun = Vec4(0.6f, 0.0f, 0.8f, 0.0f), .own = Vec4(0.6f, 0.0f, 0.8f, 0.0f) }, "podle normaly vrcholu");
+        test({ .sun = aside, .lamp = 2.0f }, "bodove svetlo");
+        test({ .sun = Vec4(0.6f, 0.0f, 0.8f, 0.0f), .lamp = 2.0f, .right = 30 }, "bodove svetlo a normalova mapa");
+        test({ .sun = aside, .lamp = 2.0f, .moved = true }, "bodove svetlo, kamera jinde");
+        test({ .sun = Vec4(0.6f, 0.0f, 0.8f, 0.0f), .lamp = 2.0f, .moved = true, .right = 30 }, "bodove svetlo a normalova mapa, kamera jinde");
+
+        check(middle(render({ .specular = 0.0f })) == 0, who + "matny povrch zadny nema");
+        check(middle(render({ .shininess = 400.0f, .sun = Vec4(0.5f, 0.0f, 0.8f, 0.0f) })) == 0, who + "ostry odlesk mimo zrcadlovy smer neni");
+        // kamera vidi rub, svetlo dopada na lic
+        check(middle(render({ .shininess = 1.0f, .sun = Vec4(1.0f, 0.0f, 0.0f, 0.0f), .tilt = 1.75f })) == 0, who + "rub se neleskne");
+        check(middle(render({ .shininess = 1.0f, .sun = Vec4(1.0f, 0.0f, 0.0f, 0.0f), .tilt = -0.2f })) == 0, who + "odvracena plocha se neleskne");
+
+        // ve stinu desky, ktera streda obrazu nezakryva
+        for (const bool lamp : { false, true })
+        {
+            const auto shadowed = [&](bool plate)
+            {
+                return int(middle(pictureOf<Hardware>([&](auto& s)
+                {
+                    Assets::MeshInstance wall, lid;
+                    wall.mesh = s.add(MeshFactory::CreateQuad(30.0f));
+                    wall.localTransform = Mtx4::Translation(0.0f, 0.0f, -10.0f);
+                    wall.material = s.resources.materialRegister({ .shader = FragmentShaderId::Lambert, .specular = 0.5f, .shininess = 4.0f });
+                    wall.color = Core::Color(0, 0, 0);
+                    lid.mesh = s.add(MeshFactory::CreateQuad(2.0f));
+                    lid.localTransform = Mtx4::Translation(plate ? 3.0f : -9.0f, 0.0f, -7.0f) * Mtx4::RotationY(0.785f);
+                    const auto set = s.resources.staticSetRegister({ wall, lid });
+                    Render::DrawList list(8);
+                    list.setView(Mtx4::Identity());
+                    list.setLight(Vec4(1.0f, 0.0f, 1.0f, 0.0f), Render::lightGray(lamp ? 0.0f : 0.8f), Render::lightGray(0.1f));
+                    if (lamp)
+                    {
+                        list.addPointLight({ Vec4(5.0f, 0.0f, -5.0f, 1.0f), { 0.8f, 0.8f, 0.8f }, 20.0f }, set);
+                    }
+                    else
+                    {
+                        list.castShadows(set, 40.0f);
+                    }
+                    list.drawStatic(set);
+                    Render::SubmitState state;
+                    state.pointLights = 1;
+                    s.backend.pointLightsReserve(1);
+                    state.pointShadowTile = 512;
+                    state.pointShadowLights = 1;
+                    state.pointShadowMap = s.backend.shadowMapCreate(6 * 512, 512);
+                    state.shadowMap = s.backend.shadowMapCreate(1024, 1024);
+                    state.shadowMapSize = 1024;
+                    Render::MeshDrawItem arena[4];
+                    Render::submitDrawList(s.backend, s.drawingState, list.begin(), list.end(), s.resources, arena, 4, state);
+                })) & 0xFF);
+            };
+            const int open = shadowed(false), hidden = shadowed(true);
+            // podle vzorce: slunce 79, bodove svetlo na sedm metru 24
+            check(std::abs(open - (lamp ? 24 : 79)) < 4 && hidden == 0, who + (lamp ? "ve stinu bodoveho svetla neni (" : "ve stinu slunce neni (") + std::to_string(open) + ", " + std::to_string(hidden) + ")");
+        }
+
+        // pruhledny povrch: odlesk zeslabi alfa, kde vrstva neni, neni ani on
+        for (const uint32_t alpha : { 0u, 128u, 255u })
+        {
+            const uint32_t got = middle(pictureOf<Hardware>([&](auto& s)
+            {
+                const auto quad = s.add(MeshFactory::CreateQuad(4.0f));
+                s.drawingState.fragmentShader = FragmentShaderId::Solid;
+                s.draw(quad, Mtx4::Translation(0.0f, 0.0f, -7.0f), Core::Color(100, 100, 100));
+                s.texture(4, 4, [&](uint32_t, uint32_t) { return alpha << 24; });
+                s.drawingState.fragmentShader = FragmentShaderId::TexturedLitColored;
+                s.drawingState.blend = true;
+                light(s, { .specular = 0.2f });
+                s.draw(quad, Mtx4::Translation(0.0f, 0.0f, -6.0f), Core::Color(0, 0, 0));
+            })) >> 16;
+            const float own = float(alpha) / 255.0f, right = own * 255.0f * share({ .specular = 0.2f }) * sunlight.r + 100.0f * (1.0f - own);
+            check(std::fabs(float(got) - right) < 4.0f, who + "na pruhlednem povrchu, alfa " + std::to_string(alpha) + " (" + std::to_string(got) + ", ma byt " + std::to_string(right) + ")");
+        }
+
+        // meze ze smlouvy; dratenemu modelu a shaderu bez svetla se nepricita nic
+        const auto same = [&](const GlossScene& a, const GlossScene& b)
+        {
+            const uint32_t x = middle(render(a)), y = middle(render(b));
+            return x == y;
+        };
+        check(same({ .specular = -1.0f }, { .specular = 0.0f }) && same({ .specular = 3.0f, .sun = aside }, { .specular = 1.0f, .sun = aside }), who + "sila mimo 0..1 plati krajni");
+        check(same({ .specular = 0.2f, .shininess = 0.0f, .sun = aside }, { .specular = 0.2f, .shininess = 1.0f, .sun = aside }), who + "ostrost pod 1 plati 1");
+        const auto lit = [&](bool wired, bool own, float specular)
+        {
+            return pictureOf<Hardware>([&](auto& s)
+            {
+                Geometry::MeshData quad = MeshFactory::CreateQuad(4.0f);
+                for (size_t p = 0; own && p < quad.positions.size(); ++p)
+                {
+                    quad.normals.insert(quad.normals.end(), { 0.8f, 0.0f, 0.6f });
+                }
+                s.drawingState.fragmentShader = FragmentShaderId::Lambert;
+                light(s, { .specular = specular });
+                s.draw(s.add(std::move(quad)), Mtx4::Translation(0.0f, 0.0f, -6.0f), Core::Color(200, 200, 200), wired);
+            });
+        };
+        check(lit(true, false, 0.5f).pixels == lit(true, false, 0.0f).pixels, who + "drateny model se neleskne");
+        check(lit(false, true, 0.0f).pixels == lit(false, false, 0.0f).pixels, who + "bez odlesku se normaly vrcholu neberou");
+
+        // nerovnosti mensi nez pixel: ostry odlesk se rozsiri, misto aby zmizel
+        const auto distant = [&](bool map, float strength = 1.0f)
+        {
+            return int(middle(pictureOf<Hardware>([&](auto& s)
+            {
+                Geometry::MeshData quad = MeshFactory::CreateQuad(4.0f);
+                quad.uvs.clear();
+                for (const Vec4& p : quad.positions)
+                {
+                    quad.uvs.push_back(p.x * 20.0f);
+                    quad.uvs.push_back(p.y * 20.0f);
+                }
+                s.texture(32, 32, [](uint32_t x, uint32_t y) { return (x + y) % 2 ? 0xFFCC80E6u : 0xFF3480E6u; });
+                s.drawingState.normalMap = map ? s.drawingState.texture : Assets::TEXTURE_HANDLE_INVALID;
+                s.drawingState.texture = Assets::TEXTURE_HANDLE_INVALID;
+                s.drawingState.fragmentShader = FragmentShaderId::Lambert;
+                s.drawingState.normalStrength = strength;
+                light(s, { .specular = 0.5f, .shininess = 300.0f, .sun = Vec4(0.6f, 0.0f, 0.8f, 0.0f) });
+                s.draw(s.add(std::move(quad)), Mtx4::Translation(0.0f, 0.0f, -8.0f), Core::Color(0, 0, 0));
+            })) >> 16);
+        };
+        const int wide = distant(true), sharp = distant(false);
+        check(distant(true, 0.1f) < 3, who + "slaba mapa ho nerozsiri");
+        check(wide > 15 && sharp < 3, who + "nerovnosti mensi nez pixel ho rozsiri (" + std::to_string(wide) + ", " + std::to_string(sharp) + ")");
+    }
+
     // Stiny (Funkce-41): deska nad podlahou, slunce presne shora, kamera sikmo.
     // Stin desky je na podlaze primo pod ni; kde presne, spocita test sam.
     enum class Caster { Solid, Cutout, Foliage, Blended, Moving };

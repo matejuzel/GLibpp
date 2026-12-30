@@ -245,6 +245,11 @@ namespace GLibpp::Render
         Assets::TextureHandle normalMap = Assets::TEXTURE_HANDLE_INVALID;
         float normalStrength = 1.0f;
 
+        // odlesk, z materialu (Assets::Material::specular); 0 = zadny nebo vypnuty
+        // (command SetSpecular)
+        float specular = 0.0f;
+        float shininess = 32.0f;
+
         // ladici odstin te textury (command SetDebugTint a
         // ResourceManager::textureSetDebugTint); 0xFFFFFFFF = zadny
         uint32_t textureTint = 0xFFFFFFFFu;

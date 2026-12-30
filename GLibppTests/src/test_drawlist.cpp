@@ -145,6 +145,8 @@ namespace
             bool cullBack = false;
             TextureHandle normalMap = Assets::TEXTURE_HANDLE_INVALID;
             float normalStrength = 1.0f;
+            float specular = 0.0f;
+            float shininess = 32.0f;
         };
 
         struct Call
@@ -295,6 +297,8 @@ namespace
             s.cullBack = drawingState.cullBack;
             s.normalMap = drawingState.normalMap;
             s.normalStrength = drawingState.normalStrength;
+            s.specular = drawingState.specular;
+            s.shininess = drawingState.shininess;
             return s;
         }
 
@@ -361,7 +365,8 @@ namespace
     {
         return a.shader == b.shader && a.texture == b.texture && a.textureTint == b.textureTint
             && a.vertexShader == b.vertexShader && a.alphaTest == b.alphaTest && a.cullBack == b.cullBack
-            && a.normalMap == b.normalMap && a.normalStrength == b.normalStrength;
+            && a.normalMap == b.normalMap && a.normalStrength == b.normalStrength
+            && a.specular == b.specular && a.shininess == b.shininess;
     }
 
     // ---- assety pro testy ----
@@ -455,7 +460,7 @@ namespace
                 .vertexShader = &Assets::kVertexProgram<VertexEarthCurvature> });
             // s alfa testem: prehrani ho musi predat zarizeni stejne jako shader
             const Assets::MaterialHandle textured = res.materialRegister({ .shader = FragmentShaderId::TexturedLit,
-                .texture = texStatic, .alphaTest = true, .cullBack = true, .normalMap = texSame, .normalStrength = 2.0f });
+                .texture = texStatic, .alphaTest = true, .cullBack = true, .normalMap = texSame, .normalStrength = 2.0f, .specular = 0.25f, .shininess = 80.0f });
             const Assets::MaterialHandle texturedCopy = res.materialRegister({ .shader = FragmentShaderId::TexturedLit,
                 .texture = texStatic, .alphaTest = true, .cullBack = true });
             const Assets::MaterialHandle wireUv = res.materialRegister({ FragmentShaderId::UvDebug, texSame, true });
@@ -622,6 +627,8 @@ namespace
             e.state.cullBack = material.cullBack;
             e.state.normalMap = normalMaps ? material.normalMap : Assets::TEXTURE_HANDLE_INVALID;
             e.state.normalStrength = material.normalStrength;
+            e.state.specular = specular ? material.specular : 0.0f;
+            e.state.shininess = material.shininess;
             e.state.texture = material.texture;
             e.state.textureTint = (debugTint && material.texture == world.texStatic) ? kStaticTint : 0xFFFFFFFFu;
             events.push_back(e);
@@ -702,6 +709,13 @@ namespace
             ++segment;
             list.setNormalMaps(enabled);
             normalMaps = enabled;
+        }
+
+        void setSpecular(bool enabled)
+        {
+            ++segment;
+            list.setSpecular(enabled);
+            specular = enabled;
         }
 
         void setBend(float bend)
@@ -801,6 +815,7 @@ namespace
         State state;
         bool debugTint = false;
         bool normalMaps = true;
+        bool specular = true;
         Mtx4 view = Mtx4::Identity();
         Mtx4 projection = Mtx4::Identity();
         int segment = 0;
@@ -1486,6 +1501,9 @@ namespace
         s.setNormalMaps(false);
         s.mesh(5, w.aTex[1]);
         s.setNormalMaps(true);
+        s.setSpecular(false);
+        s.mesh(5, w.aTex[1]);
+        s.setSpecular(true);
         s.mesh(5, w.aTex[1]);
         s.setDepthbuffer(RecordingBackend::TARGET_INVALID);
         s.mesh(6, w.b[1]);
@@ -1889,6 +1907,7 @@ namespace
                 {
                     s.setDebugTint(rng.next(2) != 0);
                     s.setNormalMaps(rng.next(4) != 0);
+                    s.setSpecular(rng.next(4) != 0);
                 }
                 else if (roll < 81)
                 {

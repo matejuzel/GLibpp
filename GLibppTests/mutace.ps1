@@ -993,8 +993,8 @@ $mutations = @(
            New = '' }) },
 
     @{ Name = "material opengl: barva vrcholu se nepouzije"; File = $glslMeshFragment; Edits = @(
-        @{ Old = ': tinted(ivec4(lit, texel.a));'
-           New = ': ivec4(lit, texel.a);' }) },
+        @{ Old = ': tinted(ivec4(lit, texel.a)), gleam);'
+           New = ': ivec4(lit, texel.a), gleam);' }) },
 
     @{ Name = "material d3d12: alfa test se nezepta"; File = $hlslMeshPixel; Edits = @(
         @{ Old = '        else if (nearestTexel(v.uv).a < 128)
@@ -1503,6 +1503,87 @@ $mutations = @(
     @{ Name = "rub: nepreda se z materialu"; File = $submit; Edits = @(
         @{ Old = 'drawingState.cullBack = material.cullBack;'
            New = '' }) },
+    @{ Name = "odlesk: opengl rub se leskne"; File = $glslMeshFragment; Edits = @(
+        @{ Old = 'mirror * peak * clamp(kEdgeOn * dot(n, toEye), 0.0, 1.0)'
+           New = 'mirror * peak' }) },
+    @{ Name = "odlesk: opengl bez Fresnela"; File = $glslMeshFragment; Edits = @(
+        @{ Old = 'float mirror = u[27].x + (1.0 - u[27].x) * grazing * grazing * grazing * grazing * grazing;'
+           New = 'float mirror = u[27].x;' }) },
+    @{ Name = "odlesk: opengl ostrejsi neni jasnejsi"; File = $glslMeshFragment; Edits = @(
+        @{ Old = ' * (power + 8.0) / 8.0;'
+           New = ';' }) },
+    @{ Name = "odlesk: opengl slunce sviti i ve stinu"; File = $glslMeshFragment; Edits = @(
+        @{ Old = '(sun * reaching * glint('
+           New = '(sun * glint(' }) },
+    @{ Name = "odlesk: opengl bodove svetlo bez utlumu a stinu"; File = $glslMeshFragment; Edits = @(
+        @{ Old = 'color.rgb * level * glint('
+           New = 'color.rgb * glint(' }) },
+    @{ Name = "odlesk: opengl bodove svetlo mapu necte"; File = $glslMeshFragment; Edits = @(
+        @{ Old = 'glint(relief, n, -away'
+           New = 'glint(n, n, -away' }) },
+    @{ Name = "odlesk: opengl slunce mapu necte"; File = $glslMeshFragment; Edits = @(
+        @{ Old = 'glint(relief.xyz, n, u[1]'
+           New = 'glint(n, n, u[1]' }) },
+    @{ Name = "odlesk: opengl slite nerovnosti ho nerozsiri"; File = $glslMeshFragment; Edits = @(
+        @{ Old = 'u[27].y * relief.w / (relief.w + u[27].y * (1.0 - relief.w));'
+           New = 'u[27].y;' }) },
+    @{ Name = "odlesk: opengl kamera v jinem prostoru nez svetlo"; File = $glslMeshFragment; Edits = @(
+        @{ Old = 'normalize(vec3(u[24].w, u[25].w, u[26].w) - p)'
+           New = 'normalize(-p)' }) },
+    @{ Name = "odlesk: opengl sila mapy ho nemeni"; File = $glslMeshFragment; Edits = @(
+        @{ Old = ' + 0.008, 1.0)) * u[1].w * u[1].w,'
+           New = ' + 0.008, 1.0)),' }) },
+    @{ Name = "odlesk: opengl normaly vrcholu nebere"; File = $glslMeshVertex; Edits = @(
+        @{ Old = 'u[1].w != 0.0 || u[27].x != 0.0) && u[4].w'
+           New = 'u[1].w != 0.0) && u[4].w' }) },
+    @{ Name = "odlesk: d3d12 rub se leskne"; File = $hlslMeshPixel; Edits = @(
+        @{ Old = 'mirror * peak * saturate(kEdgeOn * dot(n, toEye))'
+           New = 'mirror * peak' }) },
+    @{ Name = "odlesk: d3d12 bez Fresnela"; File = $hlslMeshPixel; Edits = @(
+        @{ Old = 'float mirror = u[27].x + (1.0 - u[27].x) * grazing * grazing * grazing * grazing * grazing;'
+           New = 'float mirror = u[27].x;' }) },
+    @{ Name = "odlesk: d3d12 ostrejsi neni jasnejsi"; File = $hlslMeshPixel; Edits = @(
+        @{ Old = ' * (power + 8.0) / 8.0;'
+           New = ';' }) },
+    @{ Name = "odlesk: d3d12 slunce sviti i ve stinu"; File = $hlslMeshPixel; Edits = @(
+        @{ Old = '(sun * reaching * glint('
+           New = '(sun * glint(' }) },
+    @{ Name = "odlesk: d3d12 bodove svetlo bez utlumu a stinu"; File = $hlslMeshPixel; Edits = @(
+        @{ Old = 'color.rgb * level * glint('
+           New = 'color.rgb * glint(' }) },
+    @{ Name = "odlesk: d3d12 bodove svetlo mapu necte"; File = $hlslMeshPixel; Edits = @(
+        @{ Old = 'glint(relief, n, -away'
+           New = 'glint(n, n, -away' }) },
+    @{ Name = "odlesk: d3d12 slunce mapu necte"; File = $hlslMeshPixel; Edits = @(
+        @{ Old = 'glint(relief.xyz, n, u[1]'
+           New = 'glint(n, n, u[1]' }) },
+    @{ Name = "odlesk: d3d12 slite nerovnosti ho nerozsiri"; File = $hlslMeshPixel; Edits = @(
+        @{ Old = 'u[27].y * relief.w / (relief.w + u[27].y * (1.0 - relief.w));'
+           New = 'u[27].y;' }) },
+    @{ Name = "odlesk: d3d12 kamera v jinem prostoru nez svetlo"; File = $hlslMeshPixel; Edits = @(
+        @{ Old = 'normalize(float3(u[24].w, u[25].w, u[26].w) - p)'
+           New = 'normalize(-p)' }) },
+    @{ Name = "odlesk: d3d12 sila mapy ho nemeni"; File = $hlslMeshPixel; Edits = @(
+        @{ Old = ' + 0.008, 1.0)) * u[1].w * u[1].w,'
+           New = ' + 0.008, 1.0)),' }) },
+    @{ Name = "odlesk: d3d12 normaly vrcholu nebere"; File = $hlslMeshVertex; Edits = @(
+        @{ Old = 'u[1].w != 0.0 || u[27].x != 0.0) && u[4].w'
+           New = 'u[1].w != 0.0) && u[4].w' }) },
+    @{ Name = "odlesk: drateny model se leskne"; File = $drawConstants; Edits = @(
+        @{ Old = 'lit ? std::clamp(drawingState.specular, 0.0f, 1.0f) : 0.0f'
+           New = 'std::clamp(drawingState.specular, 0.0f, 1.0f)' }) },
+    @{ Name = "odlesk: zaporna sila ztmavi"; File = $drawConstants; Edits = @(
+        @{ Old = 'std::clamp(drawingState.specular, 0.0f, 1.0f)'
+           New = 'drawingState.specular' }) },
+    @{ Name = "odlesk: ostrost bez mezi"; File = $drawConstants; Edits = @(
+        @{ Old = 'std::clamp(drawingState.shininess, 1.0f, 1000.0f)'
+           New = 'drawingState.shininess' }) },
+    @{ Name = "odlesk: vypinac nic nedela"; File = $submit; Edits = @(
+        @{ Old = 'specular ? material.specular : 0.0f'
+           New = 'material.specular' }) },
+    @{ Name = "odlesk: nekonecny projde"; File = $resourceManager; Edits = @(
+        @{ Old = 'std::isfinite(material.specular) && std::isfinite(material.shininess)'
+           New = 'true' }) },
     @{ Name = "relief: opengl smer nahoru prohozeny"; File = $glslMeshFragment; Edits = @(
         @{ Old = '- below * map.y'
            New = '+ below * map.y' }) },
@@ -1516,8 +1597,8 @@ $mutations = @(
         @{ Old = ' / sqrt(size);'
            New = ';' }) },
     @{ Name = "relief: opengl odvracena plocha se rozsviti"; File = $glslMeshFragment; Edits = @(
-        @{ Old = 'min(clamp(dot(relief, u[1].xyz), 0.0, 1.0), max(kEdgeOn * dot(n, u[1].xyz), 0.0))'
-           New = 'clamp(dot(relief, u[1].xyz), 0.0, 1.0)' }) },
+        @{ Old = 'min(clamp(dot(relief.xyz, u[1].xyz), 0.0, 1.0), max(kEdgeOn * dot(n, u[1].xyz), 0.0))'
+           New = 'clamp(dot(relief.xyz, u[1].xyz), 0.0, 1.0)' }) },
     @{ Name = "relief: opengl bodove svetlo za hranou plochy"; File = $glslMeshFragment; Edits = @(
         @{ Old = 'min(max(-dot(away, relief), 0.0), kEdgeOn * facing)'
            New = 'max(-dot(away, relief), 0.0)' }) },
@@ -1525,8 +1606,8 @@ $mutations = @(
         @{ Old = 'max(-dot(away, relief), 0.0)'
            New = 'max(-dot(away, n), 0.0)' }) },
     @{ Name = "relief: opengl normaly vrcholu jen v SmoothLambert"; File = $glslMeshVertex; Edits = @(
-        @{ Old = '(shaderId() == kSmooth || u[1].w != 0.0)'
-           New = '(shaderId() == kSmooth)' }) },
+        @{ Old = 'u[1].w != 0.0 || u[27].x != 0.0) && u[4].w'
+           New = 'u[27].x != 0.0) && u[4].w' }) },
     @{ Name = "relief: d3d12 smer nahoru prohozeny"; File = $hlslMeshPixel; Edits = @(
         @{ Old = '- below * map.y'
            New = '+ below * map.y' }) },
@@ -1540,8 +1621,8 @@ $mutations = @(
         @{ Old = ' / sqrt(size);'
            New = ';' }) },
     @{ Name = "relief: d3d12 odvracena plocha se rozsviti"; File = $hlslMeshPixel; Edits = @(
-        @{ Old = 'min(saturate(dot(relief, u[1].xyz)), max(kEdgeOn * dot(n, u[1].xyz), 0.0))'
-           New = 'saturate(dot(relief, u[1].xyz))' }) },
+        @{ Old = 'min(saturate(dot(relief.xyz, u[1].xyz)), max(kEdgeOn * dot(n, u[1].xyz), 0.0))'
+           New = 'saturate(dot(relief.xyz, u[1].xyz))' }) },
     @{ Name = "relief: d3d12 bodove svetlo za hranou plochy"; File = $hlslMeshPixel; Edits = @(
         @{ Old = 'min(max(-dot(away, relief), 0.0), kEdgeOn * facing)'
            New = 'max(-dot(away, relief), 0.0)' }) },
@@ -1549,8 +1630,8 @@ $mutations = @(
         @{ Old = 'max(-dot(away, relief), 0.0)'
            New = 'max(-dot(away, n), 0.0)' }) },
     @{ Name = "relief: d3d12 normaly vrcholu jen v SmoothLambert"; File = $hlslMeshVertex; Edits = @(
-        @{ Old = '(shaderId() == kSmooth || u[1].w != 0.0)'
-           New = '(shaderId() == kSmooth)' }) },
+        @{ Old = 'u[1].w != 0.0 || u[27].x != 0.0) && u[4].w'
+           New = 'u[27].x != 0.0) && u[4].w' }) },
     @{ Name = "relief: vypinac nic nedela"; File = $submit; Edits = @(
         @{ Old = 'normalMaps && material.normalStrength'
            New = 'material.normalStrength' }) },
@@ -2597,8 +2678,8 @@ $mutations = @(
         @{ Old = 'out[3] = 1.0f - (2.0f'
            New = 'out[3] = -1.0f + (2.0f' }) },
     @{ Name = "opengl: Lambert bez svetla"; File = $glslMeshFragment; Edits = @(
-        @{ Old = 'return ivec4(vColor.rgb * shaded(full, vView, n, relief), base.a);'
-           New = 'return base;' }) },
+        @{ Old = '        return gleaming(lit, gleam);'
+           New = '        return base;' }) },
     @{ Name = "opengl: shader Solid se sviti"; File = $glslMeshFragment; Edits = @(
         @{ Old = 'if (id == kLambert || id == kSmooth)'
            New = 'if (id == kLambert || id == kSmooth || id == 0)' }) },
@@ -2730,7 +2811,7 @@ $mutations = @(
         @{ Old = 'ivec2(fract(vUv) * vec2(size))'
            New = 'ivec2(max(vUv, 0.0) * vec2(size))' }) },
     @{ Name = "opengl: textura bez svetla"; File = $glslMeshFragment; Edits = @(
-        @{ Old = '.rgb * ivec3(shaded(full, vView, n, relief) * 256.0)) >> 8;'
+        @{ Old = '.rgb * ivec3(shaded(full, sun, vView, n, relief, gleam) * 256.0)) >> 8;'
            New = '.rgb * 256) >> 8;' }) },
     @{ Name = "opengl: ladici odstin textury chybi"; File = $glslMeshFragment; Edits = @(
         @{ Old = '(lit * (ivec3(u[6].rgb) + 1)) >> 8'

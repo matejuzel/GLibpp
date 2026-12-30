@@ -20,6 +20,9 @@
 //                    sama textura. "normal <sila> <obrazek> <textura>" = hotova
 //                    normalova mapa (zelena nahoru). Jmeno obrazku bez mezer.
 //                    Jen OpenGL a Direct3D 12 (Material::normalMap, Funkce-54)
+//   radky "gloss <0..1> <ostrost> <textura>" (pred radky mesh) - povrch se
+//                    leskne (Material::specular a shininess, Funkce-55): voda
+//                    0.02 300, mokry kamen 0.05 40. Jen OpenGL a Direct3D 12
 //   radky "shadow <0..1> <textura>" (pred radky mesh) - kolik svetla kus s touto
 //                    texturou zastavi, kdyz vrha stin (listi; Funkce-50)
 //   radky "range <metry> <textura>" (pred radky mesh) - dosah zobrazeni
@@ -65,6 +68,7 @@
 //   K                  mekkost okraju stinu podle vzdalenosti prekazky (PCSS):
 //                      ostre, 0,5, 1 (vychozi), 2, 4; zacatek urci --mekkost
 //   N                  normalove mapy vypne a zapne (radky bump, normal)
+//   O                  odlesky vypne a zapne (radky gloss)
 //   F8                 vpravo zive hloubka a mapa stinu, znovu vypne (engine);
 //                      od zacatku s prepinacem --pohledy
 //   F9                 ulozi obraz, hloubku a mapu stinu do work/screens (engine)
@@ -174,6 +178,7 @@ namespace
         bool timePaused = false;  // klavesa C: seconds a day stoji
         bool torch = false;       // klavesa L: pochoden v ruce
         bool normalMaps = true;   // klavesa N: nerovnosti povrchu
+        bool specular = true;     // klavesa O: odlesky
         float softness = 1.0f;    // klavesa K: mekkost okraju stinu, 0 = ostre
         double day = 0.4;         // cas sveta ve dnech, zlomek = denni doba (0 pulnoc)
         double daySkip = 0.0;     // kolik dne jeste rychle pretocit (klavesa T)
@@ -304,6 +309,12 @@ namespace
                 float strength;
             };
             std::map<std::string, Bumps> bumps;                      // nerovnosti (radky bump, normal)
+            struct Gloss
+            {
+                float specular = 0.0f;
+                float shininess = 32.0f;
+            };
+            std::map<std::string, Gloss> glosses;                    // odlesky (radky gloss)
             std::map<std::string, float> shadowOpacity;              // kolik svetla zastavi (radky shadow)
             std::map<std::string, Assets::TextureMotion> motions;                   // pohyb textury (radky scroll, frames)
             bool haveBounds = false;
@@ -330,6 +341,8 @@ namespace
                     }
                     const auto moving = motions.find(textureName);
                     const auto bumpy = bumps.find(textureName);
+                    const auto glossy = glosses.find(textureName);
+                    const Gloss gloss = glossy == glosses.end() ? Gloss{} : glossy->second;
                     material->second = context.resources.materialRegister({
                         .shader = unlitTextures.count(textureName) ? Assets::FragmentShaderId::TexturedAniso : Assets::FragmentShaderId::TexturedLitColored,
                         .texture = tex->second, .alphaTest = alphaTextures.count(textureName) != 0, .blend = blend,
@@ -337,6 +350,8 @@ namespace
                         .shadowOpacity = shadowOpacity.count(textureName) ? shadowOpacity[textureName] : 1.0f,
                         .normalMap = bumpy == bumps.end() ? Assets::TEXTURE_HANDLE_INVALID : bumpy->second.map,
                         .normalStrength = bumpy == bumps.end() ? 1.0f : bumpy->second.strength,
+                        .specular = gloss.specular,
+                        .shininess = gloss.shininess,
                         .maxDistance = textureRange.count(textureName) ? textureRange[textureName] : 0.0f,
                         .motion = moving == motions.end() ? Assets::TextureMotion{} : moving->second });
                 }
@@ -485,6 +500,24 @@ namespace
                     }
                     bumps[name] = keyword == "bump" ? Bumps{ context.assets.normalMapFromHeight(image, amount), 1.0f } : Bumps{ context.assets.texture(image), amount };
                     warnIfLate(name, keyword.c_str());
+                    continue;
+                }
+                if (keyword == "gloss")
+                {
+                    Gloss gloss;
+                    std::string name;
+                    in >> gloss.specular >> gloss.shininess;
+                    std::getline(in >> std::ws, name);
+                    while (!name.empty() && (name.back() == ' ' || name.back() == '\r'))
+                    {
+                        name.pop_back();
+                    }
+                    if (name.empty() || !(gloss.specular >= 0.0f && gloss.specular <= 1.0f && gloss.shininess >= 1.0f && gloss.shininess <= 1000.0f))
+                    {
+                        throw std::runtime_error("Svet: " + listPath + " ma neplatny radek: " + line);
+                    }
+                    glosses[name] = gloss;
+                    warnIfLate(name, "gloss");
                     continue;
                 }
                 if (keyword == "shadow")
@@ -712,6 +745,11 @@ namespace
                 s.normalMaps = !s.normalMaps;
                 Core::Log::info("Svet: normalove mapy %s", s.normalMaps ? "zapnute" : "vypnute");
             }
+            if (keys.wasPressed(Input::KeyMap::KEY_O))
+            {
+                s.specular = !s.specular;
+                Core::Log::info("Svet: odlesky %s", s.specular ? "zapnute" : "vypnute");
+            }
             if (keys.wasPressed(Input::KeyMap::KEY_K))
             {
                 // ostre, pak cim dal mekci, a znovu
@@ -928,6 +966,7 @@ namespace
             out.setViewport(frame.viewport);
             out.setAnimationTime(s.seconds);
             out.setNormalMaps(s.normalMaps);
+            out.setSpecular(s.specular);
             if (climate.kinds.empty())
             {
                 out.clear(Core::Color(150, 180, 215));

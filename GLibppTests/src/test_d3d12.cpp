@@ -499,6 +499,7 @@ namespace D3D12Test
         BackendScenes::testAntialiasing<Backend>();
         BackendScenes::testCullBack<Backend>();
         BackendScenes::testNormalMap<Backend>();
+        BackendScenes::testSpecular<Backend>();
         BackendScenes::testShadows<Backend>();
         BackendScenes::testPointLights<Backend>();
         BackendScenes::testTargetRead<Backend>();

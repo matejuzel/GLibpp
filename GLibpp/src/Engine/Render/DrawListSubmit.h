@@ -25,7 +25,7 @@ namespace GLibpp::Render
     // Co slibuje:
     //  - Commandy se provadeji v poradi, v jakem jsou v seznamu. Stavove
     //    commandy (SetView, SetProjection, SetViewport, SetFramebuffer,
-    //    SetDepthbuffer, SetDebugTint, SetLight, SetVertexParams, SetFog, SetAnimationTime, CastShadows, AddPointLight, SetNormalMaps) meni stav pruchodu; kazde
+    //    SetDepthbuffer, SetDebugTint, SetLight, SetVertexParams, SetFog, SetAnimationTime, CastShadows, AddPointLight, SetNormalMaps, SetSpecular) meni stav pruchodu; kazde
     //    kresleni a kazdy Clear vidi presne ten, ktery byl nastaven pred nim.
     //  - Kazdy DrawMesh s platnou instanci se vykresli prave jednou, s
     //    transformaci world * localTransform, s odstinem sve instance a s
@@ -288,6 +288,7 @@ namespace GLibpp::Render
             SubmitState& state;
             bool debugTint = false;   // SetDebugTint; kazdy snimek zacina bez nej
             bool normalMaps = true;   // SetNormalMaps; kazdy snimek zacina s nimi
+            bool specular = true;     // SetSpecular; stejne
 
             // Chyba hry v seznamu: poprve nahlasit, v Debug zastavit (assert
             // az po hlaseni). Jen cesta selhani - na bezne ceste se nevola.
@@ -692,6 +693,8 @@ namespace GLibpp::Render
                 drawingState.texture = t;
                 drawingState.normalMap = normalMaps && material.normalStrength != 0.0f ? withContent(material.normalMap) : Assets::TEXTURE_HANDLE_INVALID;
                 drawingState.normalStrength = material.normalStrength;
+                drawingState.specular = specular ? material.specular : 0.0f;
+                drawingState.shininess = material.shininess;
                 drawingState.textureTint = debugTint ? resources.textureDebugTint(t) : 0xFFFFFFFFu;
             }
 
@@ -766,6 +769,11 @@ namespace GLibpp::Render
             static void execSetNormalMaps(DrawListReplay& r, const Cmd& c)
             {
                 r.normalMaps = c.flag.enabled;
+            }
+
+            static void execSetSpecular(DrawListReplay& r, const Cmd& c)
+            {
+                r.specular = c.flag.enabled;
             }
 
             static void execSetDebugTint(DrawListReplay& r, const Cmd& c)
@@ -1077,6 +1085,7 @@ namespace GLibpp::Render
                 &DrawListReplay::execCastShadows,
                 &DrawListReplay::execAddPointLight,
                 &DrawListReplay::execSetNormalMaps,
+                &DrawListReplay::execSetSpecular,
             };
             static_assert(std::size(kDispatch) == static_cast<size_t>(Cmd::Kind::Count),
                 "dispatch tabulka musi pokryvat vsechny druhy commandu");

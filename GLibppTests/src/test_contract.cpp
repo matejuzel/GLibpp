@@ -169,6 +169,9 @@ namespace
             check(res.materialRegister({ .shader = Id::TexturedLit, .normalMap = Assets::TextureHandle{ 40, 0 } }) == Assets::MATERIAL_HANDLE_INVALID
                   && res.materialRegister({ .shader = Id::TexturedLit, .normalMap = tex, .normalStrength = INFINITY }) == Assets::MATERIAL_HANDLE_INVALID,
                   "material s cizi normalovou mapou nebo nekonecnou silou se odmitne");
+            check(res.materialRegister({ .shader = Id::TexturedLit, .specular = NAN }) == Assets::MATERIAL_HANDLE_INVALID
+                  && res.materialRegister({ .shader = Id::TexturedLit, .shininess = INFINITY }) == Assets::MATERIAL_HANDLE_INVALID,
+                  "material s nekonecnym odleskem se odmitne");
             check(res.materialRegister({ Id::Count }) == Assets::MATERIAL_HANDLE_INVALID
                   && res.materialRegister({ static_cast<Id>(200) }) == Assets::MATERIAL_HANDLE_INVALID
                   && res.materialRegister({ Id::Textured, Assets::TextureHandle{ 40, 0 } }) == Assets::MATERIAL_HANDLE_INVALID,

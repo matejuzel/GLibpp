@@ -149,7 +149,8 @@ namespace GLibpp::Assets
                                && material.vertexShader != nullptr;
             const bool textureOk = (material.texture == TEXTURE_HANDLE_INVALID || textures.isValid(material.texture))
                                 && (material.normalMap == TEXTURE_HANDLE_INVALID || textures.isValid(material.normalMap))
-                                && std::isfinite(material.normalStrength);
+                                && std::isfinite(material.normalStrength)
+                                && std::isfinite(material.specular) && std::isfinite(material.shininess);
             if (rejected(!shaderOk || !textureOk, Misuse::InvalidMaterial, "materialRegister"))
             {
                 return MATERIAL_HANDLE_INVALID;

@@ -68,6 +68,7 @@ namespace GLibpp::Render
             CastShadows,
             AddPointLight,
             SetNormalMaps,
+            SetSpecular,
             Count // pocet druhu - neni to command
         };
 
@@ -106,7 +107,7 @@ namespace GLibpp::Render
             Core::Color color;
         };
 
-        // SetDebugTint i SetNormalMaps
+        // SetDebugTint, SetNormalMaps a SetSpecular
         struct FlagPayload
         {
             bool enabled;
@@ -414,6 +415,17 @@ namespace GLibpp::Render
         void setNormalMaps(bool enabled)
         {
             if (Command* c = push(Kind::SetNormalMaps))
+            {
+                c->flag = { enabled };
+            }
+        }
+
+        // Kreslit s odlesky (Material::specular)? Kazdy snimek zacina se
+        // zapnutymi. Bez nich leskly material bez normalove mapy nebere ani
+        // normaly vrcholu (krome shaderu SmoothLambert).
+        void setSpecular(bool enabled)
+        {
+            if (Command* c = push(Kind::SetSpecular))
             {
                 c->flag = { enabled };
             }

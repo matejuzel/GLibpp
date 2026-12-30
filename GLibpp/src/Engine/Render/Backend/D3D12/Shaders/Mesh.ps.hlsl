@@ -278,8 +278,9 @@ float pointReaching(float3 q, float range, int slot, float4 look)
 
 // Normala povrchu n pootocena normalovou mapou (Material::normalMap). Kudy na
 // povrchu bezi textura, plyne z toho, jak se mezi sousednimi pixely meni poloha
-// p a UV; tangenty ve vrcholech proto mesh mit nemusi.
-float3 bumped(float3 n, float3 p, float2 uv, float2 dx, float2 dy)
+// p a UV; tangenty ve vrcholech proto mesh mit nemusi. w = delka zprumerovane
+// normaly z mapy: 1 = hladko, min = nerovnosti jsou mensi nez pixel.
+float4 bumped(float3 n, float3 p, float2 uv, float2 dx, float2 dy)
 {
     float3 across = ddx(p), down = ddy(p);
     float3 fromDown = cross(down, n), fromAcross = cross(n, across);
@@ -288,13 +289,15 @@ float3 bumped(float3 n, float3 p, float2 uv, float2 dx, float2 dy)
     float size = max(dot(right, right), dot(below, below));
     if (!(size > 0.0))
     {
-        return n;   // mesh bez UV
+        return float4(n, 1.0);   // mesh bez UV
     }
     float3 map = (normalMap.SampleGrad(filtered, uv, dx, dy).rgb * 255.0 - 128.0) / 127.0;
+    // slabsi mapa ma i mensi rozptyl normal; 0.008 = zaokrouhleni v texture
+    float even = clamp(1.0 - (1.0 - min(length(map) + 0.008, 1.0)) * u[1].w * u[1].w, 0.02, 1.0);
     map.xy *= u[1].w * (dot(across, fromDown) < 0.0 ? -1.0 : 1.0) / sqrt(size);
     float3 turned = right * map.x - below * map.y + n * map.z;
     float len = length(turned);
-    return len > 0.0 ? turned / len : n;
+    return float4(len > 0.0 ? turned / len : n, even);
 }
 
 // Nerovnost odrazi nejvys tolikrat vic svetla nez povrch pod ni: na strane
@@ -302,17 +305,47 @@ float3 bumped(float3 n, float3 p, float2 uv, float2 dx, float2 dy)
 // mapa nemeni nic.
 static const float kEdgeOn = 8.0;
 
+// Odlesk (Material::specular): kolik ze svetla na povrchu miri do kamery
+// (Blinn-Phong, ktery s ostrosti neprida energii, a Fresnel podle Schlicka).
+// relief = normala s nerovnostmi, n = normala povrchu, toLight a toEye
+// jednotkove, vse v tomtez prostoru. Z rubu odlesk neni.
+float glint(float3 relief, float3 n, float3 toLight, float3 toEye, float power)
+{
+    float3 middle = toLight + toEye;
+    middle /= max(length(middle), 0.0001);
+    float grazing = 1.0 - saturate(dot(toEye, middle));
+    float mirror = u[27].x + (1.0 - u[27].x) * grazing * grazing * grazing * grazing * grazing;
+    float peak = pow(max(dot(relief, middle), 0.0001), power) * (power + 8.0) / 8.0;
+    return mirror * peak * saturate(kEdgeOn * dot(n, toEye));
+}
+
+// Odlesk gleam (0..1 a vic) pres hotovou barvu povrchu c. Pri michani ho alfa
+// zeslabi s povrchem: kde vrstva terenu konci, nesmi se lesknout.
+int4 gleaming(int4 c, float3 gleam)
+{
+    if (u[27].x == 0.0)
+    {
+        return c;
+    }
+    return int4(int3(min(float3(c.rgb) + gleam * 255.0, 255.0)), c.a);
+}
+
 // Soucet bodovych svetel v bode p s jednotkovou normalou povrchu n; relief =
-// taz normala s nerovnostmi (prostor kamery).
-float3 pointLight(float3 p, float3 n, float3 relief)
+// taz normala s nerovnostmi (prostor kamery). K odlesku gleam pricte jejich.
+float3 pointLight(float3 p, float3 n, float3 relief, float power, inout float3 gleam)
 {
     float3 sum = float3(0.0, 0.0, 0.0);
     // vsechno ve svete
     p = float3(dot(u[24].xyz, p) + u[24].w, dot(u[25].xyz, p) + u[25].w, dot(u[26].xyz, p) + u[26].w);
     n = float3(dot(u[24].xyz, n), dot(u[25].xyz, n), dot(u[26].xyz, n));
-    if (u[1].w != 0.0)
+    if (u[1].w != 0.0 || u[27].x != 0.0)
     {
         relief = float3(dot(u[24].xyz, relief), dot(u[25].xyz, relief), dot(u[26].xyz, relief));
+    }
+    float3 toEye = float3(0.0, 0.0, 0.0);
+    if (u[27].x != 0.0)
+    {
+        toEye = normalize(float3(u[24].w, u[25].w, u[26].w) - p);
     }
     for (int i = 0; i < int(u[23].x); ++i)
     {
@@ -339,22 +372,35 @@ float3 pointLight(float3 p, float3 n, float3 relief)
             level *= look.x > 0.0 ? pointSoft(q, n, at.w, int(color.w), look) : pointReaching(q, at.w, int(color.w), look);
         }
         sum += color.rgb * level;
+        if (u[27].x != 0.0)
+        {
+            gleam += color.rgb * level * glint(relief, n, -away / sqrt(distance2), toEye, power);
+        }
     }
     return sum;
 }
 
 // osvetleni full (lambert) se zakrytym svetlem ze smeru a s bodovymi svetly;
-// n = normala povrchu (stiny), relief = i s nerovnostmi (svetlo)
-float3 shaded(float3 full, float3 p, float3 n, float3 relief)
+// n = normala povrchu (stiny), relief = i s nerovnostmi (svetlo), w viz bumped;
+// sun = kolik svetla ze smeru dopada na relief, gleam = odlesk vsech svetel
+float3 shaded(float3 full, float sun, float3 p, float3 n, float4 relief, out float3 gleam)
 {
+    gleam = float3(0.0, 0.0, 0.0);
     float reaching = lightReaching(p, n);
     float3 light = reaching >= 1.0 ? full : lerp(min(u[10].rgb, 1.0), full, reaching);
+    // slite nerovnosti odlesk rozsiri (Toksvig)
+    float power = 1.0;
+    if (u[27].x != 0.0)
+    {
+        power = u[27].y * relief.w / (relief.w + u[27].y * (1.0 - relief.w));
+        gleam = u[9].rgb * (sun * reaching * glint(relief.xyz, n, u[1].xyz, -normalize(p), power));
+    }
     if (u[23].x == 0.0)
     {
         return light;
     }
     // nad plnou barvu se ztlumi cele, ne po slozkach: ohen by u sebe zezelenal
-    light += pointLight(p, n, relief);
+    light += pointLight(p, n, relief.xyz, power, gleam);
     return light / max(1.0, max(light.r, max(light.g, light.b)));
 }
 
@@ -369,22 +415,27 @@ int4 surface(Varyings v)
         return int4(int2(v.position.xy * u[5].xy * 255.0) & 255, 0, 255);
     }
     // osvetleni: plocha normala, hladka (kSmooth), nebo s nerovnostmi z mapy
-    float3 n = v.normal, relief = n, full = v.intensity;
-    if (id == kSmooth || u[1].w != 0.0)
+    float3 n = v.normal, full = v.intensity;
+    float sun = 0.0;
+    if (id == kSmooth || u[1].w != 0.0 || u[27].x != 0.0)
     {
         float len = length(n);
         n = len > 0.0 ? n / len : float3(0.0, 0.0, 0.0);
-        relief = n;
         full = lambert(n);
+        sun = saturate(dot(n, u[1].xyz));
     }
+    float4 relief = float4(n, 1.0);
     if (u[1].w != 0.0)
     {
         relief = bumped(n, v.view, v.uv, dx, dy);
-        full = min(u[10].rgb + min(saturate(dot(relief, u[1].xyz)), max(kEdgeOn * dot(n, u[1].xyz), 0.0)) * u[9].rgb, 1.0);
+        sun = min(saturate(dot(relief.xyz, u[1].xyz)), max(kEdgeOn * dot(n, u[1].xyz), 0.0));
+        full = min(u[10].rgb + sun * u[9].rgb, 1.0);
     }
+    float3 gleam;
     if (id == kLambert || id == kSmooth)
     {
-        return int4(int3(v.color.rgb * shaded(full, v.view, n, relief)), base.a);
+        int4 lit = int4(int3(v.color.rgb * shaded(full, sun, v.view, n, relief, gleam)), base.a);
+        return gleaming(lit, gleam);
     }
     if (u[5].z == 0.0)
     {
@@ -392,12 +443,12 @@ int4 surface(Varyings v)
         {
             return base;
         }
-        int4 lit = int4(int3(v.color.rgb * shaded(full, v.view, n, relief)), base.a);
+        int4 lit = int4(int3(v.color.rgb * shaded(full, sun, v.view, n, relief, gleam)), base.a);
         if (id == kTexturedLitColored)
         {
-            return tinted(lit, v.tint);
+            return gleaming(tinted(lit, v.tint), gleam);
         }
-        return lit;
+        return gleaming(lit, gleam);
     }
 
     if (id == kTextured)
@@ -415,13 +466,13 @@ int4 surface(Varyings v)
     if (id == kTexturedLit || id == kTexturedLitColored)
     {
         int4 texel = levels(image.SampleGrad(filtered, v.uv, dx, dy));
-        int3 lit = (texel.rgb * int3(shaded(full, v.view, n, relief) * 256.0)) >> 8;
+        int3 lit = (texel.rgb * int3(shaded(full, sun, v.view, n, relief, gleam) * 256.0)) >> 8;
         lit = (lit * (int3(u[6].rgb) + 1)) >> 8;
         if (id == kTexturedLit)
         {
-            return int4(lit, 255);
+            return gleaming(int4(lit, 255), gleam);
         }
-        return tinted(int4(lit, texel.a), v.tint);
+        return gleaming(tinted(int4(lit, texel.a), v.tint), gleam);
     }
     return base;
 }

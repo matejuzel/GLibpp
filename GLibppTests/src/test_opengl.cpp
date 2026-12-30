@@ -1415,6 +1415,7 @@ namespace OpenGLTest
             BackendScenes::testAntialiasing<GuardedBackendWGL>();
             BackendScenes::testCullBack<GuardedBackendWGL>();
             BackendScenes::testNormalMap<GuardedBackendWGL>();
+            BackendScenes::testSpecular<GuardedBackendWGL>();
             BackendScenes::testShadows<GuardedBackendWGL>();
             BackendScenes::testPointLights<GuardedBackendWGL>();
             BackendScenes::testTargetRead<GuardedBackendWGL>();

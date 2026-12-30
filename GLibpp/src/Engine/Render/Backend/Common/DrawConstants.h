@@ -29,11 +29,14 @@ namespace GLibpp::Render
     // 9 barva svetla ze smeru + vzorku na pixel (0 = kresli se mapa stinu, x je pak Material::shadowOpacity), 10 barva svetla odevsad (0..1) + cteni mapy pro mekky stin,
     // 11 az 13 Block vertex shaderu (Assets::VertexBlock),
     // 14 az 22 stiny (ShadowMap::constants); u[21].x = 0 bez nich,
-    // 23 az 26 bodova svetla (PointLights::constants); u[23].x = jejich pocet.
+    // 23 az 26 bodova svetla (PointLights::constants); u[23].x = jejich pocet,
+    // 27 x = odlesk (0 = bez nej), y = jeho ostrost.
     inline constexpr int kVertexBlockRow = 11;
     inline constexpr int kShadowRow = 14;
     inline constexpr int kPointLightRow = kShadowRow + ShadowMap::kConstantRows;
-    inline constexpr int kMeshConstantRows = kPointLightRow + PointLights::kConstantRows;
+    inline constexpr int kSpecularRow = kPointLightRow + PointLights::kConstantRows;
+    inline constexpr int kMeshConstantRows = kSpecularRow + 1;
+    static_assert(kMeshConstantRows == 28);   // u[28] v MeshCommon.glsl a MeshCommon.hlsli
     static_assert(sizeof(Assets::VertexBlock) == (kShadowRow - kVertexBlockRow) * 4 * sizeof(float));
 
     struct MeshConstants
@@ -137,7 +140,10 @@ namespace GLibpp::Render
         }
 
         drawingState.lightDirectionView(u[1][0], u[1][1], u[1][2]);
-        u[1][3] = normalMapped && !wired && Assets::usesNormalMap(drawingState.fragmentShader) ? drawingState.normalStrength : 0.0f;
+        const bool lit = !wired && Assets::usesNormalMap(drawingState.fragmentShader);
+        u[1][3] = normalMapped && lit ? drawingState.normalStrength : 0.0f;
+        set(u[kSpecularRow], lit ? std::clamp(drawingState.specular, 0.0f, 1.0f) : 0.0f,
+            std::clamp(drawingState.shininess, 1.0f, 1000.0f), 0.0f, 0.0f);
         const LightColor& diffuse = drawingState.lightDiffuse;
         const LightColor& ambient = drawingState.lightAmbient;
         set(u[9], diffuse.r, diffuse.g, diffuse.b, float(samples));

@@ -84,6 +84,21 @@ struct Material
     // prohodi dul a kopec. Musi byt konecna.
     float normalStrength = 1.0f;
 
+    // Odlesk svetla (Funkce-55): jakou cast svetla povrch odrazi smerem ke
+    // kamere pri kolmem pohledu. 0 = matny, voda 0.02, mokry kamen a lak 0.05;
+    // pod ostrym uhlem se odrazi vic samo (Fresnel), u kazde hodnoty nad 0. Ma barvu
+    // svetla, ne povrchu, a ve stinu neni. Mimo 0..1 plati krajni hodnota, musi
+    // byt konecny. Plati pro shadery se svetlem (usesNormalMap); s odleskem berou
+    // normaly vrcholu, kdyz je mesh ma. Na pruhlednem povrchu (blend) ho
+    // alfa zeslabi s povrchem. Zrcadli jen svetla, ne okoli. DIB a CUDA ho
+    // nekresli; vypina ho i DrawList::setSpecular.
+    float specular = 0.0f;
+
+    // Jak je odlesk maly a ostry: 10 = siroky na drsnem povrchu, 50 = hladke
+    // drevo, 300 = voda. Plati 1..1000, musi byt konecna. Nerovnosti z normalove
+    // mapy, ktere jsou uz mensi nez pixel, ho samy rozsiri.
+    float shininess = 32.0f;
+
     // Dosah zobrazeni (jednotky sveta): polozka zapecene sady, jejiz obalka je
     // cela dal od kamery, se nekresli (trava, kere - Risen). 0 = bez omezeni.
     // Plati jen pro zapecenou sadu (DrawList::drawStatic), ne pro drawMesh.
