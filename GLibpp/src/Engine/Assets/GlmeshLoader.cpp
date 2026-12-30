@@ -39,6 +39,8 @@ namespace
         uint64_t uvBytes = 0;
         uint64_t colorBytes = 0;
         uint64_t normalBytes = 0;
+        uint32_t customCount = 0;
+        uint64_t customBytes = 0;
         uint64_t indexBytes = 0;
         uint64_t totalSize = 0;   // i s hlavickou
     };
@@ -62,8 +64,10 @@ namespace
         {
             fail("nepodporovana verze " + std::to_string(version));
         }
-        constexpr uint32_t kKnownFlags = GlmeshLoader::kFlagUv | GlmeshLoader::kFlagColors | GlmeshLoader::kFlagNormals;
-        if ((flags & ~kKnownFlags) != 0)
+        constexpr uint32_t kKnownFlags = GlmeshLoader::kFlagUv | GlmeshLoader::kFlagColors | GlmeshLoader::kFlagNormals
+            | GlmeshLoader::kCustomMask;
+        header.customCount = (flags & GlmeshLoader::kCustomMask) >> GlmeshLoader::kCustomShift;
+        if ((flags & ~kKnownFlags) != 0 || header.customCount > GLibpp::Geometry::MeshData::kMaxCustom)
         {
             fail("nezname priznaky " + std::to_string(flags));
         }
@@ -84,9 +88,10 @@ namespace
         header.uvBytes = header.hasUv ? uint64_t(header.vertexCount) * 8u : 0u;
         header.colorBytes = header.hasColors ? uint64_t(header.vertexCount) * 4u : 0u;
         header.normalBytes = header.hasNormals ? uint64_t(header.vertexCount) * 12u : 0u;
+        header.customBytes = uint64_t(header.vertexCount) * header.customCount * 4u;
         header.indexBytes = uint64_t(header.indexCount) * 4u;
         const uint64_t dataBytes = header.positionBytes + header.uvBytes + header.colorBytes
-            + header.normalBytes + header.indexBytes;
+            + header.normalBytes + header.customBytes + header.indexBytes;
         header.totalSize = uint64_t(GlmeshLoader::kHeaderSize) + dataBytes;
         return header;
     }
@@ -167,6 +172,20 @@ namespace GLibpp::Assets
             }
         }
 
+        std::vector<float> custom(size_t(vertexCount) * header.customCount);
+        if (!custom.empty())
+        {
+            std::memcpy(custom.data(), source, size_t(header.customBytes));
+            source += header.customBytes;
+            for (size_t i = 0; i < custom.size(); ++i)
+            {
+                if (!std::isfinite(custom[i]))
+                {
+                    fail("vlastni hodnota vrcholu " + std::to_string(i / header.customCount) + " neni konecne cislo");
+                }
+            }
+        }
+
         std::vector<uint32_t> indices(header.indexCount);
         std::memcpy(indices.data(), source, size_t(header.indexBytes));
         for (uint32_t i = 0; i < header.indexCount; ++i)
@@ -181,6 +200,8 @@ namespace GLibpp::Assets
         Geometry::MeshData mesh{ std::move(positions), std::move(indices), std::move(uvs) };
         mesh.colors = std::move(colors);
         mesh.normals = std::move(normals);
+        mesh.custom = std::move(custom);
+        mesh.customCount = header.customCount;
         return mesh;
     }
 

@@ -75,6 +75,11 @@ namespace GLibpp::Render
 
         // posun UV (Assets::UvOffset, pohyb textury v case)
         float offsetU, offsetV;
+
+        // vlastni hodnoty vrcholu (Geometry::MeshData::custom), customCount cisel na vrchol
+        const float* custom;
+        uint32_t customCount;
+        uint32_t reservedCustom;       // drzi zarovnani
     };
     static_assert(sizeof(DrawEntryCUDA) % 16 == 0, "radek tabulky musi zustat 16B zarovnany");
 

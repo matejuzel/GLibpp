@@ -8,6 +8,7 @@
 
 #include <concepts>
 #include <cstddef>
+#include <cstdint>
 #include <type_traits>
 
 namespace GLibpp::Assets
@@ -67,13 +68,14 @@ namespace GLibpp::Assets
     // projektu jako CustomBuild) a #include "MujShader.glsl.h"; konstanta je v
     // GLibpp::Assets::Glsl. Soubor je ASCII bez BOM a bez #version, jmeno nesmi
     // mit stejne jako shader enginu. Je v nem funkce presne s touhle hlavickou
-    //     Vertex vertexPosition(vec4 p, uint instance)
+    //     Vertex vertexPosition(vec4 p, vec4 custom, uint instance)
+    // p = poloha v souradnicich meshe, custom = vlastni hodnoty vrcholu.
     // K dispozici ma transformed(p, instance) = VertexTransform a block(i) =
     // i-tou ctverici floatu z Block. Shodu s position musi hlidat test.
     //
     // kHlsl je totez pro Direct3D 12, soubor MujShader.hlsl (taky CustomBuild) a
     // #include "MujShader.hlsl.h"; konstanta je v GLibpp::Assets::Hlsl. Funkce:
-    //     Vertex vertexPosition(float4 p, uint instance)
+    //     Vertex vertexPosition(float4 p, float4 custom, uint instance)
     // Pomocne funkce jsou tytez. Preklada se uz pri sestaveni, takze chyba v
     // nem sestaveni zastavi.
     //
@@ -87,6 +89,32 @@ namespace GLibpp::Assets
         float y;
         float z;
         float w;
+        // Geometry::MeshData::custom; co mesh nema, je 0
+        float custom[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+    };
+
+    // Vrcholy meshe za sebou, jak je dostane vertex shader na procesoru.
+    struct VertexStream
+    {
+        const Vec4* positions = nullptr;
+        const float* custom = nullptr;   // customCount cisel na vrchol; nullptr = mesh je nema
+        uint32_t customCount = 0;        // 0 az 4
+
+        GLIB_HD VertexInput at(size_t i) const noexcept
+        {
+            VertexInput out{ positions[i].x, positions[i].y, positions[i].z, positions[i].w };
+            for (uint32_t c = 0; c < customCount; ++c)
+            {
+                out.custom[c] = custom[i * customCount + c];
+            }
+            return out;
+        }
+
+        // totez od vrcholu first
+        VertexStream from(size_t first) const noexcept
+        {
+            return { positions + first, custom ? custom + first * customCount : nullptr, customCount };
+        }
     };
 
     // Matice jednoho kresleni po radcich (Mtx4::getRawData).

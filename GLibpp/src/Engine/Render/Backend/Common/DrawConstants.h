@@ -30,7 +30,8 @@ namespace GLibpp::Render
     // 11 az 13 Block vertex shaderu (Assets::VertexBlock),
     // 14 az 28 stiny (ShadowMap::constants); u[27].x = 0 bez nich,
     // 29 az 32 bodova svetla (PointLights::constants); u[29].x = jejich pocet,
-    // 33 x = odlesk (0 = bez nej), y = jeho ostrost.
+    // 33 x = odlesk (0 = bez nej), y = jeho ostrost,
+    // z = kolik vlastnich hodnot ma vrchol (MeshData::customCount).
     inline constexpr int kVertexBlockRow = 11;
     inline constexpr int kShadowRow = 14;
     inline constexpr int kPointLightRow = kShadowRow + ShadowMap::kConstantRows;
@@ -119,7 +120,7 @@ namespace GLibpp::Render
 
     // Co maji vsechny instance kresleni spolecne; width a height = rozmer targetu.
     inline MeshConstants meshConstants(const DrawingState& drawingState, uint32_t width, uint32_t height,
-                                       bool normals, bool colors, bool textured, bool normalMapped, bool wired, uint32_t samples) noexcept
+                                       bool normals, bool colors, uint32_t customCount, bool textured, bool normalMapped, bool wired, uint32_t samples) noexcept
     {
         using detail::set;
         using detail::setRgb;
@@ -137,6 +138,7 @@ namespace GLibpp::Render
         if (drawingState.shadowPass)
         {
             u[9][0] = drawingState.shadowOpacity;
+            u[kSpecularRow][2] = float(customCount);   // vrcholy se hybou i ve stinu
             return out;   // jen hloubka: svetlo, mlha ani stiny se nectou
         }
 
@@ -144,7 +146,7 @@ namespace GLibpp::Render
         const bool lit = !wired && Assets::usesNormalMap(drawingState.fragmentShader);
         u[1][3] = normalMapped && lit ? drawingState.normalStrength : 0.0f;
         set(u[kSpecularRow], lit ? std::clamp(drawingState.specular, 0.0f, 1.0f) : 0.0f,
-            std::clamp(drawingState.shininess, 1.0f, 1000.0f), 0.0f, 0.0f);
+            std::clamp(drawingState.shininess, 1.0f, 1000.0f), float(customCount), 0.0f);
         const LightColor& diffuse = drawingState.lightDiffuse;
         const LightColor& ambient = drawingState.lightAmbient;
         set(u[9], diffuse.r, diffuse.g, diffuse.b, float(samples));

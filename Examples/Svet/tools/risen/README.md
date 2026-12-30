@@ -6,7 +6,7 @@ Skripty čtou archivy vlastní kopie hry Risen (2009) a připraví z nich složk
 
 Potřebuje Python 3 s `numpy` a `Pillow` (na stolním počítači `data/gothic/_venv/Scripts/python.exe`).
 
-## Postup (z kořene repozitáře, dohromady asi 4 minuty)
+## Postup (z kořene repozitáře, dohromady asi 4 minuty; krok 5 pár sekund)
 
 ```sh
 P=data/gothic/_venv/Scripts/python.exe; HRA=E:/SteamLibrary/steamapps/common/Risen/data; T=Examples/Svet/tools; O=data/risen
@@ -21,18 +21,20 @@ echo "start 240.0 80.0 -60.0 -2.3" >> $O/risen_teren/scena.txt
 $P -B $T/risen/export_objekty.py $HRA $O/risen_teren $O/risen_svet --textury $O/risen_obj/textures
 # 4. počasí, denní doba, obloha a zóny s vlastní mlhou -> pocasi.txt a obrázky mraků a měsíce
 $P -B $T/risen/risenpocasi.py $HRA $O/risen_svet
+# 5. vítr ve stromech, keřích a trávě -> nová scéna (asi 430 MB), ostatní kusy čte z předchozích složek
+$P -B $T/risen/risenvitr.py $HRA $O/risen_svet $O/risen_svet_vitr
 ```
 
 ```bat
-x64\Debug\Svet.exe --data data\risen\risen_svet --backend d3d12
+x64\Debug\Svet.exe --data data\risen\risen_svet_vitr --backend d3d12
 rem noc, pochodeň v ruce, začátek na daném místě (x,y,z,natočení)
-x64\Debug\Svet.exe --data data\risen\risen_svet --backend d3d12 --hodina 22 --pochoden --start 80,122,-309,0
+x64\Debug\Svet.exe --data data\risen\risen_svet_vitr --backend d3d12 --hodina 22 --pochoden --start 80,122,-309,0
 ```
 
 Normálové mapy a lesk kreslí jen backendy OpenGL a Direct3D 12.
 
-Kroky 2 a 3 píšou jen do složky, která ještě neexistuje; krok 3 navíc doplní do složky textur
-z kroku 1 převedené normálové mapy (`*__n.png`, hotové nepřepisuje) a plameny. Složky z kroků 1 a 2 se nesmí smazat, scéna z nich čte
+Kroky 2, 3 a 5 píšou jen do složky, která ještě neexistuje; krok 3 navíc doplní do složky textur
+z kroku 1 převedené normálové mapy (`*__n.png`, hotové nepřepisuje) a plameny. Složky z kroků 1 až 3 se nesmí smazat, scéna z nich čte
 textury a kusy. Po úpravě objektů, stromů nebo ohňů stačí zopakovat krok 3 s jiným jménem (asi minuta).
 
 Užitečné přepínače: `export_risen.py --bez-vegetace`, `--dosah-vegetace 80`, `--bez-michani`;
@@ -56,6 +58,7 @@ Užitečné přepínače: `export_risen.py --bez-vegetace`, `--dosah-vegetace 80
 | `risenfire.py` | textura plamene a svíčky a tabulka `FLAMES`: který model hoří a kde |
 | `risenmaterial.py` | normálové mapy hry, tabulka lesku `GLOSS`, stín listí |
 | `risenpocasi.py` | krok 4; tabulka `TRACKS` = význam křivek hry, `WEATHERS` = co přepíná klávesa P |
+| `risenvitr.py` | krok 5; ohyb každého vrcholu stromů, keřů a trávy pro `VertexWind.h` |
 | `nahled_stromu.py` | obrázek všech stromů vedle siluet ze hry, bez okna |
 
 ## Jak to funguje
@@ -63,6 +66,8 @@ Užitečné přepínače: `export_risen.py --bez-vegetace`, `--dosah-vegetace 80
 - **Souřadnice:** hra má centimetry a levotočivou soustavu, engine metry a pravotočivou – násobí se 0,01 a zrcadlí Z.
 - **Stromy:** hra má jen předpis (kolik větví, jak dlouhých, jak ohnutých) a strom z něj dělala placená knihovna.
   `risentrees.py` je vlastní generátor podle stejných čísel. Stromy druhem a tvarem odpovídají, větev po větvi ne.
+- **Vítr:** jak moc se vrchol hýbe, nesou vlastní hodnoty vrcholu v `.glmesh`. U trávy a keřů rozhoduje výška nad
+  nejbližší rostlinou hry, u stromu výška a vzdálenost od kmene. Kameny, větvičky a břečťan stojí.
 - **Voda:** hra míchá několik pohyblivých vrstev, odraz a lom. Tady je jedna poloprůhledná textura, která teče rychlostí
   z materiálu hry, a na hladinách navíc vrstva vlnek. Pěnu hra k obrazu přičítá (černá = nic), engine přičítat
   neumí, proto dostane průhlednost podle jasu.

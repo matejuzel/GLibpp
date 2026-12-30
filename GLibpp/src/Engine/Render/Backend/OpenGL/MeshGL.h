@@ -33,6 +33,8 @@ namespace GLibpp::Render
         uint32_t uvs = 0;
         uint32_t normals = 0;   // 0 = mesh je nema
         uint32_t colors = 0;    // totez
+        uint32_t custom = 0;    // totez; customCount cisel na vrchol
+        uint32_t customCount = 0;
         int32_t indexCount = 0;
         size_t vertexCount = 0;
 
@@ -57,6 +59,11 @@ namespace GLibpp::Render
                 {
                     colors = upload(mesh.colors, maxBufferBytes, gl::kDynamicStorageBit);
                 }
+                if (!mesh.custom.empty())
+                {
+                    custom = upload(mesh.custom, maxBufferBytes, gl::kDynamicStorageBit);
+                    customCount = mesh.customCount;
+                }
                 indexCount = int32_t(mesh.indices.size());
                 vertexCount = mesh.positions.size();
             }
@@ -76,7 +83,7 @@ namespace GLibpp::Render
         MeshGL& operator=(const MeshGL&) = delete;
 
         // Prepise vrcholy; pravidla jako MeshResidency::update: jiny pocet
-        // vrcholu = nic, UV, normaly a barvy nevhodne delky zustanou puvodni.
+        // vrcholu = nic, UV, normaly, barvy a vlastni hodnoty nevhodne delky zustanou puvodni.
         // Rozpracovane kresleni dobehne se starymi daty.
         void update(const Geometry::MeshData& mesh) noexcept
         {
@@ -96,6 +103,10 @@ namespace GLibpp::Render
             if (colors && mesh.colors.size() == vertexCount)
             {
                 write(colors, mesh.colors);
+            }
+            if (custom && mesh.customCount == customCount && mesh.custom.size() == vertexCount * customCount)
+            {
+                write(custom, mesh.custom);
             }
         }
 
@@ -129,7 +140,7 @@ namespace GLibpp::Render
 
         void release() noexcept
         {
-            for (const uint32_t* buffer : { &positions, &indices, &uvs, &normals, &colors })
+            for (const uint32_t* buffer : { &positions, &indices, &uvs, &normals, &colors, &custom })
             {
                 if (*buffer)
                 {

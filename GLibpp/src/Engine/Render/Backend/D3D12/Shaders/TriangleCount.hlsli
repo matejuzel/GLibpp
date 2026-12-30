@@ -6,7 +6,7 @@
 #include "MeshGeometry.hlsli"
 
 // poradi parametru: TriangleCounterD3D12.h
-#define ROOT "CBV(b0), SRV(t0), SRV(t1), SRV(t4), UAV(u0), RootConstants(num32BitConstants=1, b1)"
+#define ROOT "CBV(b0), SRV(t0), SRV(t1), SRV(t4), UAV(u0), RootConstants(num32BitConstants=1, b1), SRV(t11)"
 
 cbuffer Mesh : register(b1)
 {

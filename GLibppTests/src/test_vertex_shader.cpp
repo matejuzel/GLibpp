@@ -212,7 +212,24 @@ namespace
 
         // valec: podstavy rovne, plast po obvodu, hrana mezi nimi ostra
         MeshData cylinder = MeshFactory::CreateCylinder(1.0f, 2.0f, 16);
+        cylinder.customCount = 2;
+        cylinder.colors.clear();
+        for (size_t v = 0; v < cylinder.positions.size(); ++v)
+        {
+            // hodnoty podle polohy: kopie vrcholu je musi mit stejne
+            cylinder.custom.push_back(cylinder.positions[v].x);
+            cylinder.custom.push_back(cylinder.positions[v].y);
+            cylinder.colors.push_back(uint32_t(int(cylinder.positions[v].y * 100.0f) + 1000));
+        }
+        const size_t originalCount = cylinder.positions.size();
         MeshModifier::SmoothNormals(cylinder);
+        bool copied = cylinder.isValid() && cylinder.positions.size() > originalCount;
+        for (size_t v = 0; copied && v < cylinder.positions.size(); ++v)
+        {
+            copied = cylinder.custom[2 * v] == cylinder.positions[v].x && cylinder.custom[2 * v + 1] == cylinder.positions[v].y
+                && cylinder.colors[v] == uint32_t(int(cylinder.positions[v].y * 100.0f) + 1000);
+        }
+        check(copied, "SmoothNormals: zdvojeny vrchol ma i barvu a vlastni hodnoty");
         double worst = 0.0;
         bool capsKept = true;
         for (size_t c = 0; c < cylinder.indices.size(); ++c)

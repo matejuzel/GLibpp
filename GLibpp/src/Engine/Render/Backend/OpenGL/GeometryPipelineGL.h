@@ -194,7 +194,7 @@ namespace GLibpp::Render
                 bindShadowMap(*depth, drawingState.getViewport());
             }
             const MeshConstants constants = meshConstants(drawingState, area.width, area.height,
-                                                          mesh.normals != 0, mesh.colors != 0, texture != 0, normalMap != 0, wired, area.samples);
+                                                          mesh.normals != 0, mesh.colors != 0, mesh.customCount, texture != 0, normalMap != 0, wired, area.samples);
             api.ProgramUniform4fv(meshProgram, 0, kMeshConstantRows, constants.u[0]);
             if (counter)
             {
@@ -207,8 +207,9 @@ namespace GLibpp::Render
             // maji na vrchol vic bajtu, takze stacit budou vzdy.
             const uint32_t buffers[] = { mesh.positions, mesh.indices, mesh.uvs,
                                          mesh.normals ? mesh.normals : mesh.positions, instanceBuffer,
-                                         mesh.colors ? mesh.colors : mesh.positions, lightBuffer ? lightBuffer : mesh.positions };
-            for (uint32_t i = 0; i < 7; ++i)
+                                         mesh.colors ? mesh.colors : mesh.positions, lightBuffer ? lightBuffer : mesh.positions,
+                                         mesh.custom ? mesh.custom : mesh.positions };
+            for (uint32_t i = 0; i < std::size(buffers); ++i)
             {
                 api.BindBufferBase(gl::kShaderStorageBuffer, i, buffers[i]);
             }
@@ -246,6 +247,7 @@ namespace GLibpp::Render
                 {
                     counter->count(mesh.indexCount, part);
                     api.UseProgram(meshProgram);
+                    api.BindBufferBase(gl::kShaderStorageBuffer, 5, buffers[5]);   // pocitadlo si vzalo misto barev vrcholu
                 }
                 api.DrawArraysInstanced(gl::kTriangles, 0, mesh.indexCount, int32_t(part));
             }

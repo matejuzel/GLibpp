@@ -1767,6 +1767,54 @@ $mutations = @(
     @{ Name = "relief: nacitani: hloubka neni v klici"; File = $assetLoader; Edits = @(
         @{ Old = 'm_normalMaps[depth]'
            New = 'm_normalMaps[0.0f]' }) },
+    @{ Name = "vlastni hodnoty: glmesh: nekonecno projde"; File = $glmesh; Edits = @(
+        @{ Old = 'if (!std::isfinite(custom[i]))'
+           New = 'if (false)' }) },
+    @{ Name = "vlastni hodnoty: glmesh: pet na vrchol projde"; File = $glmesh; Edits = @(
+        @{ Old = ' || header.customCount > GLibpp::Geometry::MeshData::kMaxCustom'
+           New = '' }) },
+    @{ Name = "vlastni hodnoty: mesh s kratkym polem je platny"; File = $mesh; Edits = @(
+        @{ Old = 'custom.size() != positions.size() * customCount'
+           New = 'false' }) },
+    @{ Name = "vlastni hodnoty: mesh s peti na vrchol je platny"; File = $mesh; Edits = @(
+        @{ Old = 'customCount > kMaxCustom || '
+           New = '' }) },
+    @{ Name = "vlastni hodnoty: zdvojeny vrchol je nema"; File = $meshModifier; Edits = @(
+        @{ Old = 'm_msh.custom.push_back(value);'
+           New = 'm_msh.custom.push_back(0.0f * value);' }) },
+    @{ Name = "vlastni hodnoty: zdvojeny vrchol nema barvu"; File = $meshModifier; Edits = @(
+        @{ Old = 'm_msh.colors.push_back(color);'
+           New = 'm_msh.colors.push_back(0u * color);' }) },
+    @{ Name = "vlastni hodnoty: update s jinym poctem je prepise"; File = $meshResidency; Edits = @(
+        @{ Old = 'mesh.customCount == range->customCount && mesh.custom.size() == size_t(range->vertexCount) * range->customCount'
+           New = 'range->customCount > 0' }) },
+    @{ Name = "vlastni hodnoty: DIB orez je necte"; File = $geometryDib; Edits = @(
+        @{ Old = "const Assets::VertexStream in{ mesh.positions, mesh.custom, mesh.customCount };`r`n                    Assets::VertexPosition cp;"
+           New = "const Assets::VertexStream in{ mesh.positions, nullptr, 0 };`r`n                    Assets::VertexPosition cp;" }) },
+    @{ Name = "vlastni hodnoty: dalsi usek vrcholu cte od zacatku"; File = "GLibpp\src\Engine\Assets\VertexShader.h"; Edits = @(
+        @{ Old = 'custom + first * customCount'
+           New = 'custom + first' }) },
+    @{ Name = "vlastni hodnoty: opengl krok pevne ctyri"; File = $glslMeshGeometry; Edits = @(
+        @{ Old = 'uint first = vertex * uint(count);'
+           New = 'uint first = vertex * 4u;' }) },
+    @{ Name = "vlastni hodnoty: opengl update je neprepise"; File = $meshGl; Edits = @(
+        @{ Old = 'write(custom, mesh.custom);'
+           New = '' }) },
+    @{ Name = "vlastni hodnoty: ve stinu se nectou"; File = $drawConstants; Edits = @(
+        @{ Old = 'u[kSpecularRow][2] = float(customCount);'
+           New = '' }) },
+    @{ Name = "vlastni hodnoty: d3d12 statistika cte polohy"; File = "GLibpp\src\Engine\Render\Backend\D3D12\TriangleCounterD3D12.h"; Edits = @(
+        @{ Old = 'mesh.custom ? mesh.custom : mesh.positions'
+           New = 'mesh.positions' }) },
+    @{ Name = "statistika: opengl necha pocitadlo misto barev"; File = $geometryGl; Edits = @(
+        @{ Old = 'api.BindBufferBase(gl::kShaderStorageBuffer, 5, buffers[5]);'
+           New = '' }) },
+    @{ Name = "vlastni hodnoty: d3d12 krok pevne ctyri"; File = $hlslMeshGeometry; Edits = @(
+        @{ Old = 'customs[vertex * count + i]'
+           New = 'customs[vertex * 4 + i]' }) },
+    @{ Name = "vlastni hodnoty: d3d12 update je neprepise"; File = "GLibpp\src\Engine\Render\Backend\D3D12\MeshD3D12.h"; Edits = @(
+        @{ Old = 'replace(device, commands, newCustom, custom, mesh.custom);'
+           New = '' }) },
     @{ Name = "relief: glmesh: normaly NaN projdou"; File = $glmesh; Edits = @(
         @{ Old = 'if (!std::isfinite(normals[i]))'
            New = 'if (false)' }) },
@@ -3701,8 +3749,8 @@ $mutations = @(
             const float a = m[0] * n.x + m[1] * n.y + m[2] * n.z, b = m[4] * n.x + m[5] * n.y + m[6] * n.z, c = m[8] * n.x + m[9] * n.y + m[10] * n.z, i = 1.0f / sqrtf(a * a + b * b + c * c);
             return { a * i, b * i, c * i };' }) },
     @{ Name = "vertex shader: orez pocita polohu vychozim shaderem"; File = $geometryDib; Edits = @(
-        @{ Old = 'out.vertex.positions(&p, 1, &cp);'
-           New = 'cp = Assets::VertexTransform::position({ p.x, p.y, p.z, p.w }, out.vertex.uniforms, {});' }) },
+        @{ Old = 'out.vertex.positions(in.from(idx[k]), 1, &cp);'
+           New = 'cp = Assets::VertexTransform::position(in.at(idx[k]), out.vertex.uniforms, {});' }) },
     @{ Name = "vertex shader: zakriveni neposune polohu pro normaly"; File = $vertexEarth; Edits = @(
         @{ Old = 'out.viewY -= b.upY * d;'
            New = '' }) },
@@ -3757,8 +3805,8 @@ $mutations = @(
         @{ Old = 'std::isfinite(bend) ? bend : 0.0f'
            New = 'bend' }) },
     @{ Name = "vertex shader: material ukaze jen vychozi polohy"; File = $geometryDib; Edits = @(
-        @{ Old = 'vertex.positions(mesh.positions + vi, '
-           New = 'vertex.positions(mesh.positions, ' }) },
+        @{ Old = 'vertex.positions(in.from(vi), '
+           New = 'vertex.positions(in, ' }) },
     @{ Name = "vertex shader: posledni usek vrcholu se nespocita"; File = $geometryDib; Edits = @(
         @{ Old = '(std::min)(kChunk, mesh.vertexCount - vi)'
            New = '(mesh.vertexCount - vi < kChunk && vi ? size_t(0) : (std::min)(kChunk, mesh.vertexCount - vi))' }) },

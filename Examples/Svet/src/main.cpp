@@ -8,7 +8,8 @@
 //                    radku, smi obsahovat mezery) - kusy jsou
 //                    trojuhelniky jedne textury v jedne bunce mrizky, takze
 //                    engine odrezava kusy mimo pohled a kresli po texturach
-//   <kus>.glmesh     sit kusu s UV (osy enginu: Y nahoru, pravotocive, metry)
+//   <kus>.glmesh     sit kusu s UV (osy enginu: Y nahoru, pravotocive, metry);
+//                    s vlastnimi hodnotami vrcholu se hybe ve vetru (VertexWind.h)
 //   volitelne radek "start x y z [yaw]" - kde kamera zacne (metry, yaw v
 //                    radianech, 0 = pohled do -Z); bez nej nad stredem sveta
 //   volitelne radky "alpha <textura.png>" (pred radky mesh) - material s touto
@@ -37,8 +38,6 @@
 //                    jsou urovne detailu (LOD, Funkce-36): strom zblizka cely,
 //                    z dalky dva obdelniky. Radek "shadowdetail <0..1>" pred dily
 //                    = kolikrat driv nez v obraze se stridaji ve stinu. "partblend" = dil s michanim (pavuciny)
-//                    Radek "wind" pred dily = model ohyba vitr (strom: koren v
-//                    pocatku, roste podel +Y; VertexWind.h)
 //   radky "place <jmeno> <12 cisel>" - umisteni modelu, matice 3x4 po radcich
 //   radky "scroll <u> <v> <textura>" (pred radky mesh) - textura tece: posun v
 //                    opakovanich za sekundu (voda, lava; Material::motion)
@@ -96,7 +95,7 @@
 // se kresli (vychozi 8, 0 = zadne), --stinicich <n> kolik z nich vrha stin
 // (vychozi 3); vsechno jen OpenGL a Direct3D 12.
 //
-// --vitr <nasobek> meni silu vetru ve stromech (vychozi 1 = podle pocasi, 0 =
+// --vitr <nasobek> meni silu vetru ve stromech, kerich a trave (vychozi 1 = podle pocasi, 0 =
 // bez; vic nez boure s nasobkem 1 to neni), na vsech backendech.
 //
 // Slozka s pocasi.txt ma denni dobu, pocasi, oblohu, mlhu, dest a blesky

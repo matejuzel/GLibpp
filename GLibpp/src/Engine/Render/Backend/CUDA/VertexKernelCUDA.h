@@ -67,8 +67,17 @@ namespace GLibpp::Render
         const uint32_t vi = gv - I.vertexBase;
 
         const Assets::VertexUniforms uni{ I.mvp, I.mv };
-        const Assets::VertexPosition out = Shader::position(
-            Assets::VertexInput{ I.positions[4 * vi], I.positions[4 * vi + 1], I.positions[4 * vi + 2], I.positions[4 * vi + 3] }, uni,
+        Assets::VertexInput in{ I.positions[4 * vi], I.positions[4 * vi + 1], I.positions[4 * vi + 2], I.positions[4 * vi + 3] };
+        // pevny pocet pruchodu: rozbali se a pole zustane v registrech
+#pragma unroll
+        for (uint32_t c = 0; c < 4; ++c)
+        {
+            if (c < I.customCount)
+            {
+                in.custom[c] = I.custom[vi * I.customCount + c];
+            }
+        }
+        const Assets::VertexPosition out = Shader::position(in, uni,
             *reinterpret_cast<const typename Shader::Block*>(I.vertexBlock));
 
         // clip-space pozice si schovavame pro clipper (na rozdil od DIB,

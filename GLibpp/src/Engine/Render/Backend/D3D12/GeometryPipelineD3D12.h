@@ -256,7 +256,7 @@ namespace GLibpp::Render
             }
 
             MeshConstants constants = meshConstants(drawingState, area.width, area.height,
-                                                          mesh.normals != 0, mesh.colors != 0, texture != ResourceViewsD3D12::kNone,
+                                                          mesh.normals != 0, mesh.colors != 0, mesh.customCount, texture != ResourceViewsD3D12::kNone,
                                                           normalMap != ResourceViewsD3D12::kNone, wired, area.samples);
             if (const size_t bytes = std::min<size_t>(drawingState.pointLights.count, lightList.size()) * sizeof(PointLightData); color && bytes > 0 && !lights.data)
             {
@@ -294,6 +294,7 @@ namespace GLibpp::Render
             // kdyz chybi, shader je nepouzije; precist je ale smi (podminku muze prekladac obejit), proto platna adresa
             list.SetGraphicsRootShaderResourceView(4, mesh.normals ? mesh.normals : mesh.positions);
             list.SetGraphicsRootShaderResourceView(7, mesh.colors ? mesh.colors : mesh.positions);
+            list.SetGraphicsRootShaderResourceView(12, mesh.custom ? mesh.custom : mesh.positions);
 
             ID3D12DescriptorHeap* const heaps[] = { views.heap() };
             list.SetDescriptorHeaps(1, heaps);

@@ -95,6 +95,8 @@ namespace GLibpp::Render
                 ? nullptr : meshes.normals().data() + size_t(range->normalOffset) * 3;
             out.colors = range->colorOffset == MeshRange::kNoColors
                 ? nullptr : meshes.colors().data() + range->colorOffset;
+            out.custom = range->customCount == 0 ? nullptr : meshes.custom().data() + range->customOffset;
+            out.customCount = range->customCount;
             out.indices = meshes.indices().data() + range->indexOffset;
             out.indexCount = range->indexCount;
             return true;

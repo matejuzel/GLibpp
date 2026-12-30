@@ -193,15 +193,10 @@ namespace SceneFile
                 in >> name;
                 m_currentModel = &m_models[name];
                 m_currentCasterDetail = 1.0f;
-                m_currentSways = false;
             }
             else if (keyword == "shadowdetail")
             {
                 readShadowDetail(in);
-            }
-            else if (keyword == "wind")
-            {
-                readWind();
             }
             else if (keyword == "part" || keyword == "partblend")
             {
@@ -449,7 +444,7 @@ namespace SceneFile
         // ---- kusy a modely ----
 
         // "<soubor .glmesh> <textura>"
-        Assets::MeshInstance readPiece(std::istringstream& in, bool blend, bool sways = false)
+        Assets::MeshInstance readPiece(std::istringstream& in, bool blend)
         {
             std::string meshName;
             in >> meshName;
@@ -459,6 +454,8 @@ namespace SceneFile
                 throw invalidLine();
             }
             const Assets::MeshHandle mesh = m_assets.mesh(meshName);
+            // vlastni hodnoty vrcholu = jak se hybe ve vetru (VertexWind.h)
+            const bool sways = m_resources.meshGet(mesh).customCount > 0;
             const Assets::MaterialHandle material = materialFor(textureName, blend, sways);
             return Assets::MeshInstance{
                 .mesh = mesh,
@@ -479,16 +476,6 @@ namespace SceneFile
             m_currentCasterDetail = detail;
         }
 
-        // dily modelu, ktere jsou za nim, ohyba vitr
-        void readWind()
-        {
-            if (!m_currentModel)
-            {
-                throw invalidLine();
-            }
-            m_currentSways = true;
-        }
-
         void readModelPart(std::istringstream& in, bool blend)
         {
             float visibleFrom = 0.0f;
@@ -498,7 +485,7 @@ namespace SceneFile
             {
                 throw invalidLine();
             }
-            Assets::MeshInstance part = readPiece(in, blend, m_currentSways);
+            Assets::MeshInstance part = readPiece(in, blend);
             part.visibleFrom = visibleFrom;
             part.visibleTo = visibleTo;
             part.casterDetail = m_currentCasterDetail;
@@ -620,7 +607,6 @@ namespace SceneFile
         std::map<std::string, MeshInstances> m_models;   // dily modelu (radky model, part)
         MeshInstances* m_currentModel = nullptr;
         float m_currentCasterDetail = 1.0f;              // radek shadowdetail modelu
-        bool m_currentSways = false;                     // radek wind modelu
     };
 
 }

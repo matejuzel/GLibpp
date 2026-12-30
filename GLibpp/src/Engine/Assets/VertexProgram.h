@@ -38,7 +38,7 @@ namespace GLibpp::Assets
 
         // Polohy count vrcholu. Jeden neprimy skok na volani, uvnitr je shader
         // inlinovany - volat po vetsich usecich.
-        void (*positions)(const Vec4* in, size_t count, const VertexUniforms& uni, const VertexBlock& block,
+        void (*positions)(const VertexStream& in, size_t count, const VertexUniforms& uni, const VertexBlock& block,
             VertexPosition* out) noexcept;
 
         // Shader::sweep; nullptr = neni znamo, kam posun saha
@@ -71,13 +71,13 @@ namespace GLibpp::Assets
         }
 
         template <VertexShader S>
-        void vertexPositions(const Vec4* in, size_t count, const VertexUniforms& uni, const VertexBlock& block,
+        void vertexPositions(const VertexStream& in, size_t count, const VertexUniforms& uni, const VertexBlock& block,
             VertexPosition* out) noexcept
         {
             const typename S::Block typed = vertexBlockAs<S>(block);
             for (size_t i = 0; i < count; ++i)
             {
-                out[i] = S::position({ in[i].x, in[i].y, in[i].z, in[i].w }, uni, typed);
+                out[i] = S::position(in.at(i), uni, typed);
             }
         }
 

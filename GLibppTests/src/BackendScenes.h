@@ -38,6 +38,30 @@ namespace BackendScenes
     using Geometry::MeshFactory;
     constexpr uint32_t kSceneW = 320, kSceneH = 240;
 
+    // vitr v jednom okamziku; ohyba jen meshe s vlastnimi hodnotami vrcholu
+    template <typename Stage>
+    void useWind(Stage& s)
+    {
+        s.backend.vertexShaderRegister(Assets::kVertexProgram<VertexWind>);
+        s.drawingState.vertexShader = &Assets::kVertexProgram<VertexWind>;
+        const VertexWind::Params wind = VertexWind::at(3.7, 1.0f);
+        unsigned char params[Assets::kMaxVertexParams] = {};
+        std::memcpy(params, &wind, sizeof(wind));
+        s.drawingState.setVertexParams(s.drawingState.vertexShader, params);
+    }
+
+    // count ruznych cisel na vrchol; ctvrte VertexWind necte, jen posune dalsi vrchol
+    inline void addCustom(Geometry::MeshData& mesh, uint32_t count, float scale)
+    {
+        mesh.customCount = count;
+        mesh.custom.clear();
+        for (size_t v = 0; v < mesh.positions.size(); ++v)
+        {
+            const float values[4] = { 0.4f * float(v % 4) * scale, 0.3f * float(v % 3) * scale, 0.7f * float(v % 9), 50.0f };
+            mesh.custom.insert(mesh.custom.end(), values, values + count);
+        }
+    }
+
     // dalsi kresleni s vertex shaderem klienta (Tatry)
     template <typename Stage>
     void useEarth(Stage& s, float bend)
@@ -384,6 +408,11 @@ namespace BackendScenes
         }
         useEarth(s, 0.01f);
         s.draw(terrain, ground, Core::Color(1, 2, 3));
+        take();
+        useWind(s);
+        Geometry::MeshData swaying = MeshFactory::CreateGridHeightmap(65, 2.0f, 5.0f, 7u, 16.0f);
+        addCustom(swaying, 3, 1.0f);
+        s.draw(s.add(std::move(swaying)), ground, Core::Color(1, 2, 3));
         take();
         s.drawingState.vertexShader = &Assets::kVertexProgram<Assets::VertexTransform>;
         std::vector<Render::MeshDrawItem> items;
@@ -1214,7 +1243,7 @@ namespace BackendScenes
                 material.vertexShader = &Assets::kVertexProgram<VertexEarthCurvature>;
                 s.backend.vertexShaderRegister(*material.vertexShader);
             }
-            // deska 4 x 4 jako vetsi model zmenseny desetkrat, at ma vitr do ceho foukat
+            // deska 4 x 4 jako vetsi model zmenseny desetkrat: posun je ve svete, ne v modelu
             const bool swaying = want.caster == Caster::Swaying || want.caster == Caster::Resting;
             if (want.caster == Caster::Swaying)
             {
@@ -1223,6 +1252,15 @@ namespace BackendScenes
             }
             Assets::MeshInstance plate, floor;
             Geometry::MeshData quad = MeshFactory::CreateQuad(swaying ? 40.0f : 4.0f);
+            if (swaying)
+            {
+                // vzdalena hrana desky (horni v modelu) se nakloni o 1,4, bliz stoji
+                quad.customCount = 3;
+                for (const Vec4& p : quad.positions)
+                {
+                    quad.custom.insert(quad.custom.end(), { p.y > 0.0f ? 1.4f : 0.0f, 0.0f, 0.5f });
+                }
+            }
             if (want.doubled)
             {
                 const Geometry::MeshData one = quad;
@@ -1236,6 +1274,7 @@ namespace BackendScenes
                 }
                 quad.uvs.insert(quad.uvs.end(), one.uvs.begin(), one.uvs.end());
                 quad.normals.insert(quad.normals.end(), one.normals.begin(), one.normals.end());
+                quad.custom.insert(quad.custom.end(), one.custom.begin(), one.custom.end());
             }
             plate.mesh = s.add(std::move(quad));
             plate.localTransform = Mtx4::Translation(0.0f, want.height, -12.0f) * Mtx4::RotationX(want.away ? 1.5707963f : -1.5707963f)
@@ -2261,6 +2300,34 @@ namespace BackendScenes
             const auto floor = s.add(MeshFactory::CreateQuad(80.0f));
             s.draw(floor, Mtx4::Translation(0.0f, -1.0f, 0.0f) * lying, orange);
             s.draw(floor, Mtx4::Translation(3.0f, 0.0f, 0.0f) * Mtx4::RotationY(-1.3f), blue);   // stena vedle kamery
+        });
+
+        // bez vlastnich hodnot, pak s 1 az 4 na vrchol, prepsane za behu a orezane near rovinou
+        compareWithDib<Hardware>("vlastni hodnoty vrcholu", 60, [&](auto& s)
+        {
+            useWind(s);
+            for (uint32_t count = 0; count <= 4; ++count)
+            {
+                Geometry::MeshData grid = MeshFactory::CreateGridHeightmap(5, 0.5f, 0.3f, 3u, 4.0f);
+                addCustom(grid, count, 1.0f);
+                s.draw(s.add(std::move(grid)), Mtx4::Translation(-5.0f + 2.3f * float(count), 1.6f, -9.0f) * lying, count % 2 ? blue : orange);
+            }
+            Geometry::MeshData changed = MeshFactory::CreateGridHeightmap(5, 0.5f, 0.3f, 3u, 4.0f);
+            addCustom(changed, 3, 0.0f);
+            const auto h = s.add(Geometry::MeshData(changed));
+            addCustom(changed, 3, 1.5f);
+            s.backend.meshUpdate(h, changed);
+            s.draw(h, Mtx4::Translation(-4.0f, -0.6f, -9.0f) * lying, green);
+            addCustom(changed, 2, 0.2f);
+            s.backend.meshUpdate(h, changed);                         // jiny pocet hodnot: zustanou puvodni
+            s.draw(h, Mtx4::Translation(-1.0f, -0.6f, -9.0f) * lying, white);
+            Geometry::MeshData floor = MeshFactory::CreateQuad(80.0f);
+            addCustom(floor, 3, 1.0f);
+            s.draw(s.add(std::move(floor)), Mtx4::Translation(0.0f, -2.0f, 0.0f) * lying, orange);
+            // nerovny, pres 256 vrcholu (dalsi usek na DIB) a protaty near rovinou
+            Geometry::MeshData rough = MeshFactory::CreateGridHeightmap(33, 0.4f, 0.5f, 5u, 3.0f);
+            addCustom(rough, 3, 1.0f);
+            s.draw(s.add(std::move(rough)), Mtx4::Translation(-6.4f, -1.5f, 2.0f) * lying, blue);
         });
 
         compareWithDib<Hardware>("teren se zakrivenim", 60, [&](auto& s)

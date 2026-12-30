@@ -97,6 +97,7 @@ namespace GLibpp::Render
             list.SetComputeRootShaderResourceView(3, instances);
             list.SetComputeRootUnorderedAccessView(4, total->GetGPUVirtualAddress());
             list.SetComputeRoot32BitConstant(5, mesh.indexCount, 0);
+            list.SetComputeRootShaderResourceView(6, mesh.custom ? mesh.custom : mesh.positions);
             const uint32_t groups = (triangles + kTrianglesPerGroup - 1u) / kTrianglesPerGroup;
             list.Dispatch(std::min(groups, kMaxGroups), count, (groups + kMaxGroups - 1u) / kMaxGroups);
         }

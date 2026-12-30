@@ -30,6 +30,7 @@ namespace GLibpp::Render
         CudaBuffer<float> dUVs;          // 2 floaty na vrchol
         CudaBuffer<float> dNormals;      // 3 floaty na vrchol, jen meshe s normalami
         CudaBuffer<uint32_t> dColors;    // barva ARGB na vrchol, jen meshe s barvami
+        CudaBuffer<float> dCustom;       // vlastni hodnoty vrcholu, jen meshe, ktere je maji
         CudaBuffer<uint32_t> dIndices;   // mesh-lokalni indexy
 
         // rezidence textur: ShaderResource target; RIP urovne na GPU jen

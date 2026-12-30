@@ -10,15 +10,14 @@
 
 #include <cmath>
 
-// Vitr ve stromech (backlog Funkce-60).
+// Vitr ve stromech, kerich a trave (backlog Funkce-60).
 //
-// Model stoji korenem v pocatku a roste podel +Y, v metrech. Vrchol se posune
-// jen vodorovne po vetru:
-//   - kmen se naklani s druhou mocninou vysky a pomalu se vraci,
-//   - co je dal od osy kmene (vetve), se houpe rychleji,
-//   - a jeste rychleji se chveje; u osy nic, takze kmen se netrese.
-// Faze se meni podel vetru, takze poryv lesem prochazi. Vlastni faze vetvi
-// zavisi na miste v modelu.
+// Vrchol se posune jen vodorovne po vetru. Jak moc, rikaji jeho vlastni hodnoty
+// (Geometry::MeshData::custom), pripravi je tools/risen/risenvitr.py:
+//   0  naklon v metrech pri nejsilnejsim vetru: kmen, steblo; u zeme 0
+//   1  houpani v metrech: vetve a listi, u osy kmene 0
+//   2  vlastni faze v radianech, at se vsechno nehoupe naraz
+// Mesh bez nich stoji. Faze se meni i podel vetru, takze poryv lesem prochazi.
 //
 // Posun zavisi jen na poloze ve svete, ne na kamere, proto smi strom vrhat
 // stin i v pohybu. Vypocet je tri krat: tady, ve VertexWind.glsl a .hlsl.
@@ -76,15 +75,14 @@ struct VertexWind
     // Posun po vetru v metrech, 0 az kMostMeters * strength.
     static GLIB_HD float push(const GLibpp::Assets::VertexInput& in, float along, const Block& b) noexcept
     {
-        const float height = in.y > 0.0f ? in.y : 0.0f;
-        const float outward = std::sqrt(in.x * in.x + in.z * in.z);
-        const float place = in.x * 0.9f + in.y * 0.5f + in.z * 1.1f;
+        const float place = in.custom[2];
         const float gust = 0.65f + 0.35f * std::sin(b.gust - along * 0.05f);
         const float sway = 0.55f + 0.45f * std::sin(b.sway - along * 0.12f);
         const float branch = 0.5f + 0.5f * std::sin(b.branch + place);
         const float flutter = 0.5f + 0.5f * std::sin(b.branch * 3.0f + place * 4.0f);
-        const float bend = height * height * 0.0035f * sway + outward * (0.05f * branch + 0.015f * flutter);
-        const float most = bend < kMostMeters ? bend : kMostMeters;
+        const float bend = in.custom[0] * sway + in.custom[1] * (branch + 0.3f * flutter);
+        const float positive = bend > 0.0f ? bend : 0.0f;
+        const float most = positive < kMostMeters ? positive : kMostMeters;
         return b.strength * gust * most;
     }
 

@@ -20,6 +20,8 @@ namespace GLibpp::Render
         const float* uvs = nullptr;        // 2 floaty na vrchol, nuly u meshu bez UV
         const float* normals = nullptr;    // 3 floaty na vrchol; nullptr = mesh je nema
         const uint32_t* colors = nullptr;  // ARGB na vrchol; nullptr = mesh je nema
+        const float* custom = nullptr;     // customCount cisel na vrchol; nullptr = mesh je nema
+        uint32_t customCount = 0;
         const uint32_t* indices = nullptr;
         size_t indexCount = 0;
     };

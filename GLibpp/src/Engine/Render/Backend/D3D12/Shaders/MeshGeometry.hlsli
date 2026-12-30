@@ -13,6 +13,7 @@ struct Instance
 StructuredBuffer<float4> positions : register(t0);
 StructuredBuffer<uint> indices : register(t1);
 StructuredBuffer<Instance> instances : register(t4);
+StructuredBuffer<float> customs : register(t11);   // vlastni hodnoty vrcholu, u[33].z cisel na vrchol (MeshData::custom)
 
 struct Vertex
 {
@@ -46,9 +47,25 @@ Vertex transformed(float4 p, uint instance)
 }
 
 // poloha vrcholu podle vertex shaderu materialu
-Vertex vertexPosition(float4 p, uint instance);
+Vertex vertexPosition(float4 p, float4 custom, uint instance);
+
+float4 customAt(uint vertex)
+{
+    uint count = uint(u[33].z);
+    float4 custom = float4(0.0, 0.0, 0.0, 0.0);
+    [unroll]
+    for (uint i = 0; i < 4; ++i)
+    {
+        if (i < count)
+        {
+            custom[i] = customs[vertex * count + i];
+        }
+    }
+    return custom;
+}
 
 Vertex vertexAt(uint instance, uint corner)
 {
-    return vertexPosition(positions[indices[corner]], instance);
+    uint vertex = indices[corner];
+    return vertexPosition(positions[vertex], customAt(vertex), instance);
 }

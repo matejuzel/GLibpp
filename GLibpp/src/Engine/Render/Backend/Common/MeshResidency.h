@@ -29,6 +29,10 @@ namespace GLibpp::Render
         // prvni barva vrcholu (v barvach); mesh bez barev kNoColors
         static constexpr uint32_t kNoColors = 0xFFFFFFFFu;
         uint32_t colorOffset = kNoColors;
+
+        // vlastni hodnoty: prvni cislo a kolik jich ma vrchol; 0 = mesh je nema
+        uint32_t customOffset = 0;
+        uint32_t customCount = 0;
     };
 
     // Geometrie vsech meshu v jednech velkych polich na strane procesoru.
@@ -39,14 +43,14 @@ namespace GLibpp::Render
     //  - add() data jen prida na konec; predpoklada, ze jsou platna
     //    (MeshData::isValid overil GuardedBackend::meshRegister). Mesh bez UV
     //    dostane nuly, takze UV lezi vzdy na dvojnasobku offsetu vrcholu
-    //  - normaly a barvy maji jen meshe, ktere s nimi prisly
-    //    (MeshRange::normalOffset, colorOffset); ostatni za ne neplati pamet
+    //  - normaly, barvy a vlastni hodnoty maji jen meshe, ktere s nimi prisly
+    //    (MeshRange::normalOffset, colorOffset, customCount); ostatni za ne neplati pamet
     //  - indexy zustavaji lokalni vuci meshi (0 = jeho prvni vrchol)
-    //  - update() prepise pozice, UV a normaly, indexy ne (neoverene by pri kresleni
+    //  - update() prepise pozice, UV, normaly, barvy a vlastni hodnoty, indexy ne (neoverene by pri kresleni
     //    cetly mimo pole). Neznamy handle nebo jiny pocet vrcholu = nic se
-    //    nezmeni a vrati nullptr; UV jine delky nez 2 na vrchol a normaly
-    //    jine delky nez 3 (nebo mesh, ktery je pri add nemel) zustanou
-    //    puvodni (hlaseni: Chyba-26)
+    //    nezmeni a vrati nullptr; UV jine delky nez 2 na vrchol a normaly,
+    //    barvy nebo vlastni hodnoty jineho poctu na vrchol, nez mel mesh pri
+    //    add, zustanou puvodni (hlaseni: Chyba-26)
     //  - add() muze hodit pri nedostatku pameti, update() a find() nealokuji
     class MeshResidency
     {
@@ -80,6 +84,12 @@ namespace GLibpp::Render
                 range.colorOffset = static_cast<uint32_t>(colorData.size());
                 colorData.insert(colorData.end(), mesh.colors.begin(), mesh.colors.end());
             }
+            if (!mesh.custom.empty())
+            {
+                range.customOffset = static_cast<uint32_t>(customData.size());
+                range.customCount = mesh.customCount;
+                customData.insert(customData.end(), mesh.custom.begin(), mesh.custom.end());
+            }
 
             ranges.put(h) = range;
         }
@@ -110,6 +120,10 @@ namespace GLibpp::Render
             {
                 std::copy(mesh.colors.begin(), mesh.colors.end(), colorData.begin() + range->colorOffset);
             }
+            if (mesh.customCount == range->customCount && mesh.custom.size() == size_t(range->vertexCount) * range->customCount)
+            {
+                std::copy(mesh.custom.begin(), mesh.custom.end(), customData.begin() + range->customOffset);
+            }
             return range;
         }
 
@@ -134,6 +148,12 @@ namespace GLibpp::Render
         const std::vector<uint32_t>& colors() const noexcept
         {
             return colorData;
+        }
+
+        // MeshData::custom, jen meshe, ktere je maji
+        const std::vector<float>& custom() const noexcept
+        {
+            return customData;
         }
 
         const std::vector<uint32_t>& indices() const noexcept
@@ -161,6 +181,7 @@ namespace GLibpp::Render
         std::vector<float> uvData;
         std::vector<float> normalData;
         std::vector<uint32_t> colorData;
+        std::vector<float> customData;
         std::vector<uint32_t> indexData;
         Core::HandleMap<MeshRange, Geometry::MeshData> ranges;
     };

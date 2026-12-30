@@ -693,7 +693,7 @@ namespace OpenGLTest
     struct BadGlsl : Assets::VertexTransform
     {
         static constexpr const char* kName = "spatne GLSL";
-        static constexpr Assets::GlslFile kFile{ "Spatny.glsl", "Vertex vertexPosition(vec4 p, uint instance)\n{\n    return neznamy;\n}\n" };
+        static constexpr Assets::GlslFile kFile{ "Spatny.glsl", "Vertex vertexPosition(vec4 p, vec4 custom, uint instance)\n{\n    return neznamy;\n}\n" };
         static constexpr const Assets::GlslFile* kGlsl = &kFile;
     };
 
@@ -855,6 +855,8 @@ namespace OpenGLTest
             "statistika vypnuta: nic se nepocita ani necte");
         backend.frameStatsEnable(true);
         backend.drawMeshBatch(drawingState, ball, items.data(), 300);
+        check(FakeGL::blocks[5] == FakeGL::blocks[0],
+            "statistika zapnuta: kresleni ma na miste barev zase buffer meshe, ne pocitadlo");
         const Render::FrameStats stats = backend.frameStatsTake();
         using Dispatched = std::vector<std::vector<uint32_t>>;
         check(FakeGL::dispatched == Dispatched{ { 20, 256, 1 }, { 20, 44, 1 } } && stats.trianglesSubmitted == 300 * 1280 && stats.trianglesDrawn == 5,
@@ -970,12 +972,12 @@ namespace OpenGLTest
             drawingState.framebufferHandle = backend.targetCreate(RenderTargetDescriptor::FramebufferRGBA32bit(8, 6));
             FakeGL::blocks.clear();
             backend.drawMesh(drawingState, mesh, Mtx4::Identity(), Core::Color(1, 2, 3), false);
-            bool bound = FakeGL::blocks.size() == 7;
+            bool bound = FakeGL::blocks.size() == 8;
             for (const auto& [index, buffer] : FakeGL::blocks)
             {
                 bound = bound && FakeGL::buffers.contains(buffer);
             }
-            check(bound, "mesh bez UV, normal a barev, zadna bodova svetla: vsech sedm bloku shaderu ma zivy buffer");
+            check(bound, "mesh bez UV, normal, barev a vlastnich hodnot, zadna bodova svetla: vsech osm bloku shaderu ma zivy buffer");
         }
 
         // davky

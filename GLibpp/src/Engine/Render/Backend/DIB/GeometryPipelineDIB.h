@@ -120,7 +120,7 @@ namespace GLibpp::Render
             Assets::VertexUniforms uniforms;
             Assets::VertexBlock block;
 
-            void positions(const Vec4* in, size_t count, Assets::VertexPosition* out) const noexcept
+            void positions(const Assets::VertexStream& in, size_t count, Assets::VertexPosition* out) const noexcept
             {
                 shader.positions(in, count, uniforms, block, out);
             }
@@ -178,11 +178,12 @@ namespace GLibpp::Render
             constexpr size_t kChunk = 256;
             Assets::VertexPosition chunk[kChunk];
 
+            const Assets::VertexStream in{ mesh.positions, mesh.custom, mesh.customCount };
             for (size_t vi = 0; vi < mesh.vertexCount; ++vi)
             {
                 if (vi % kChunk == 0)
                 {
-                    vertex.positions(mesh.positions + vi, (std::min)(kChunk, mesh.vertexCount - vi), chunk);
+                    vertex.positions(in.from(vi), (std::min)(kChunk, mesh.vertexCount - vi), chunk);
                 }
                 const Assets::VertexPosition& out = chunk[vi % kChunk];
                 const ScreenVertex v = projectVertex(out, area, outcodes[vi]);
@@ -347,9 +348,9 @@ namespace GLibpp::Render
                     // Clip-space pozice se PREPOCITA (vertex shaderem) - 3 vrcholy na
                     // vzacny trojuhelnik, zatimco vlastni buffer pro cely mesh
                     // by stal megabajty - rychla cesta tak neplati ani bajt.
-                    const Vec4& p = mesh.positions[idx[k]];
+                    const Assets::VertexStream in{ mesh.positions, mesh.custom, mesh.customCount };
                     Assets::VertexPosition cp;
-                    out.vertex.positions(&p, 1, &cp);
+                    out.vertex.positions(in.from(idx[k]), 1, &cp);
                     const float* n = out.viewNormals ? out.viewNormals + 3 * size_t(idx[k]) : nullptr;
                     float c[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
                     if (out.colors)

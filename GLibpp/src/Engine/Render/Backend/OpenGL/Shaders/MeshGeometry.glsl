@@ -24,6 +24,12 @@ layout(std430, binding = 4) readonly buffer Instances
     Instance instances[];
 };
 
+// vlastni hodnoty vrcholu, u[33].z cisel na vrchol (MeshData::custom)
+layout(std430, binding = 7) readonly buffer Custom
+{
+    float customs[];
+};
+
 struct Vertex
 {
     vec4 clip;
@@ -51,9 +57,35 @@ Vertex transformed(vec4 p, uint instance)
 }
 
 // poloha vrcholu podle vertex shaderu materialu (VertexProgram.glsl)
-Vertex vertexPosition(vec4 p, uint instance);
+Vertex vertexPosition(vec4 p, vec4 custom, uint instance);
+
+vec4 customAt(uint vertex)
+{
+    int count = int(u[33].z);
+    vec4 custom = vec4(0.0);
+    uint first = vertex * uint(count);
+    // po slozkach: promenny index do vektoru zpomali cely shader (AMD)
+    if (count > 0)
+    {
+        custom.x = customs[first];
+    }
+    if (count > 1)
+    {
+        custom.y = customs[first + 1u];
+    }
+    if (count > 2)
+    {
+        custom.z = customs[first + 2u];
+    }
+    if (count > 3)
+    {
+        custom.w = customs[first + 3u];
+    }
+    return custom;
+}
 
 Vertex vertexAt(uint instance, uint corner)
 {
-    return vertexPosition(positions[indices[corner]], instance);
+    uint vertex = indices[corner];
+    return vertexPosition(positions[vertex], customAt(vertex), instance);
 }

@@ -24,7 +24,7 @@ namespace GLibpp::Render
     class MeshD3D12
     {
         ComPtr<ID3D12Resource> buffer;
-        ComPtr<ID3D12Resource> newPositions, newUvs, newNormals, newColors;   // po update misto casti bufferu
+        ComPtr<ID3D12Resource> newPositions, newUvs, newNormals, newColors, newCustom;   // po update misto casti bufferu
         size_t vertexCount = 0;
 
         static_assert(sizeof(Vec4) == 4 * sizeof(float));   // shader je cte jako float4
@@ -36,6 +36,8 @@ namespace GLibpp::Render
         D3D12_GPU_VIRTUAL_ADDRESS uvs = 0;
         D3D12_GPU_VIRTUAL_ADDRESS normals = 0;   // 0 = mesh je nema
         D3D12_GPU_VIRTUAL_ADDRESS colors = 0;    // totez
+        D3D12_GPU_VIRTUAL_ADDRESS custom = 0;    // totez; customCount cisel na vrchol
+        uint32_t customCount = 0;
         uint32_t indexCount = 0;
 
         MeshD3D12(ID3D12Device& device, CommandQueueD3D12& commands, const Geometry::MeshData& mesh)
@@ -57,6 +59,7 @@ namespace GLibpp::Render
             const size_t uvsAt = reserve(bytes, uvData);
             const size_t normalsAt = reserve(bytes, mesh.normals);
             const size_t colorsAt = reserve(bytes, mesh.colors);
+            const size_t customAt = reserve(bytes, mesh.custom);
 
             const std::string what = "mesh o " + std::to_string(bytes) + " B nejde nahrat";
             ComPtr<ID3D12Resource> upload;
@@ -70,6 +73,7 @@ namespace GLibpp::Render
             write(mapped, uvsAt, uvData);
             write(mapped, normalsAt, mesh.normals);
             write(mapped, colorsAt, mesh.colors);
+            write(mapped, customAt, mesh.custom);
             upload->Unmap(0, nullptr);
 
             // buffer si stav (kopie, cteni) meni sam, mezi seznamy prikazu se vraci
@@ -91,11 +95,16 @@ namespace GLibpp::Render
             {
                 colors = start + colorsAt;
             }
+            if (!mesh.custom.empty())
+            {
+                custom = start + customAt;
+                customCount = mesh.customCount;
+            }
             indexCount = uint32_t(mesh.indices.size());
             vertexCount = mesh.positions.size();
         }
 
-        // Nove polohy, UV, normaly a barvy; jine pocty nez pri vzniku se preskoci,
+        // Nove polohy, UV, normaly, barvy a vlastni hodnoty; jine pocty nez pri vzniku se preskoci,
         // indexy se nemeni. Data karta cte rovnou z pameti, kam je napsal
         // procesor: kopie do pameti karty by se vyplatila, az kdyby je cetla
         // vickrat. Co je uz zapsane ke kresleni, cte dal stara data. Hazi, kdyz
@@ -118,6 +127,10 @@ namespace GLibpp::Render
             if (colors && mesh.colors.size() == vertexCount)
             {
                 replace(device, commands, newColors, colors, mesh.colors);
+            }
+            if (custom && mesh.customCount == customCount && mesh.custom.size() == vertexCount * customCount)
+            {
+                replace(device, commands, newCustom, custom, mesh.custom);
             }
         }
 

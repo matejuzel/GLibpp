@@ -207,11 +207,13 @@ namespace GLibpp::Render
 
             const size_t normalFloats = residency.meshes.normals().size();   // casto 0
             const size_t colorCount = residency.meshes.colors().size();      // casto 0
+            const size_t customFloats = residency.meshes.custom().size();    // casto 0
             const size_t posFloats = residency.meshes.positions().size() * 4;
             if (!residency.dPositions.ensure(posFloats)
                 || !residency.dUVs.ensure(residency.meshes.uvs().size())
                 || (normalFloats && !residency.dNormals.ensure(normalFloats))
                 || (colorCount && !residency.dColors.ensure(colorCount))
+                || (customFloats && !residency.dCustom.ensure(customFloats))
                 || !residency.dIndices.ensure(residency.meshes.indices().size()))
             {
                 deviceBroken = true;
@@ -229,6 +231,8 @@ namespace GLibpp::Render
                     normalFloats * sizeof(float), cudaMemcpyHostToDevice, stream), "mesh flush normaly"))
                 && (colorCount == 0 || cudaCheck(cudaMemcpyAsync(residency.dColors.data(), residency.meshes.colors().data(),
                     colorCount * sizeof(uint32_t), cudaMemcpyHostToDevice, stream), "mesh flush barvy"))
+                && (customFloats == 0 || cudaCheck(cudaMemcpyAsync(residency.dCustom.data(), residency.meshes.custom().data(),
+                    customFloats * sizeof(float), cudaMemcpyHostToDevice, stream), "mesh flush vlastni hodnoty"))
                 && cudaCheck(cudaMemcpyAsync(residency.dIndices.data(), residency.meshes.indices().data(),
                     residency.meshes.indices().size() * sizeof(uint32_t), cudaMemcpyHostToDevice, stream), "mesh flush indexy");
 
@@ -623,6 +627,11 @@ namespace GLibpp::Render
             if (range.colorOffset != MeshRange::kNoColors && Assets::usesVertexColors(drawingState.fragmentShader))
             {
                 tmpl.colors = residency.dColors.data() + range.colorOffset;
+            }
+            if (range.customCount > 0 && drawingState.vertexShader->moves)
+            {
+                tmpl.custom = residency.dCustom.data() + range.customOffset;
+                tmpl.customCount = range.customCount;
             }
             tmpl.indices = residency.dIndices.data() + range.indexOffset;
             tmpl.vertexCount = range.vertexCount;
@@ -1024,7 +1033,11 @@ namespace GLibpp::Render
                 && (range.colorOffset == MeshRange::kNoColors || cudaCheck(cudaMemcpyAsync(
                     residency.dColors.data() + range.colorOffset,
                     residency.meshes.colors().data() + range.colorOffset,
-                    size_t(range.vertexCount) * sizeof(uint32_t), cudaMemcpyHostToDevice, stream), "meshUpdate barvy"));
+                    size_t(range.vertexCount) * sizeof(uint32_t), cudaMemcpyHostToDevice, stream), "meshUpdate barvy"))
+                && (range.customCount == 0 || cudaCheck(cudaMemcpyAsync(
+                    residency.dCustom.data() + range.customOffset,
+                    residency.meshes.custom().data() + range.customOffset,
+                    size_t(range.vertexCount) * range.customCount * sizeof(float), cudaMemcpyHostToDevice, stream), "meshUpdate vlastni hodnoty"));
 
             if (!ok)
             {

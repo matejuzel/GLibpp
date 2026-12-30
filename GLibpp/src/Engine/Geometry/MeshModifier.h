@@ -22,7 +22,8 @@ public:
     // hranach - na kouli je posune az volajici (CreateIcosphere).
     // UV NEDOPOCITAVA: mesh s UV ma po rozdeleni uvs kratsi, nez je
     // vrcholu (neni platny, MeshData::isValid) - pouzivat jen na meshe
-    // bez UV. Totez plati pro normaly: SmoothNormals az po rozdeleni.
+    // bez UV. Totez plati pro normaly (SmoothNormals az po rozdeleni),
+    // barvy a vlastni hodnoty.
     // Prazdny mesh necha beze zmeny.
     static void Subdivide(MeshData& msh)
     {
@@ -67,7 +68,7 @@ public:
     // rozdelene na trojuhelniky. Hrana ostrejsi nez creaseDegrees zustane ostra.
     //
     // Kde maji trojuhelniky v jednom vrcholu ruzne normaly (hrana podstavy
-    // valce), vrchol se zdvoji: nove vrcholy pribudou na konec i s UV a indexy
+    // valce), vrchol se zdvoji: nove vrcholy pribudou na konec i s UV, barvou a vlastnimi hodnotami a indexy
     // se prepisi; puvodni vrcholy i poradi trojuhelniku zustanou. Body blizsi
     // nez 1e-5 rozmeru meshe se berou jako jeden (sev koule), ale neslucuji se.
     // Vrchol, ktery nepatri zadnemu trojuhelniku s plochou, ma normalu nulovou.
@@ -270,6 +271,16 @@ private:
                 const float u = m_msh.uvs[size_t(vertex) * 2];
                 const float v = m_msh.uvs[size_t(vertex) * 2 + 1];
                 m_msh.uvs.insert(m_msh.uvs.end(), { u, v });
+            }
+            if (!m_msh.colors.empty())
+            {
+                const uint32_t color = m_msh.colors[vertex];
+                m_msh.colors.push_back(color);
+            }
+            for (uint32_t c = 0; c < m_msh.customCount; ++c)
+            {
+                const float value = m_msh.custom[size_t(vertex) * m_msh.customCount + c];
+                m_msh.custom.push_back(value);
             }
             m_msh.normals.insert(m_msh.normals.end(), 3, 0.0f);
             m_nextCopy.push_back(kNone);

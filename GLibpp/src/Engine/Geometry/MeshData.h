@@ -60,10 +60,20 @@ struct MeshData
     // za ne neplati. Backlog Funkce-33.
     std::vector<uint32_t> colors;
 
+    // Vlastni hodnoty vrcholu pro vertex shader klienta: customCount (1 az
+    // kMaxCustom) cisel na vrchol za sebou, treba vaha ohybu ve vetru. Engine
+    // je jen dopravi (Assets::VertexInput::custom), vyznam zna shader a ten, kdo
+    // data pripravil. Prazdne a customCount 0 = mesh je nema (vychozi), shader
+    // dostane nuly a mesh za ne neplati pamet. Backlog Funkce-60.
+    static constexpr uint32_t kMaxCustom = 4;
+    std::vector<float> custom;
+    uint32_t customCount = 0;
+
     // Drzi data pohromade? Indexu je nasobek tri, kazdy ukazuje na existujici
     // vrchol, UV jsou bud prazdna, nebo dve na vrchol, normaly bud prazdne,
-    // nebo tri slozky na vrchol a barvy bud prazdne, nebo jedna na vrchol. Prazdny mesh je
-    // platny (nic nekresli). Hodnoty souradnic nekontroluje. Projde vsechny
+    // nebo tri slozky na vrchol, barvy bud prazdne, nebo jedna na vrchol a
+    // vlastnich hodnot presne customCount na vrchol. Prazdny mesh je platny
+    // (nic nekresli). Hodnoty souradnic nekontroluje. Projde vsechny
     // indexy - vola se pri priprave assetu, ne ve snimku.
     bool isValid() const noexcept
     {
@@ -80,6 +90,10 @@ struct MeshData
             return false;
         }
         if (!colors.empty() && colors.size() != positions.size())
+        {
+            return false;
+        }
+        if (customCount > kMaxCustom || custom.size() != positions.size() * customCount)
         {
             return false;
         }

@@ -162,9 +162,53 @@ namespace
         std::memcpy(b.bytes.data() + at + 8, &nan, 4);
         check(throwsWith(b.bytes, "normala"), "glmesh: normala NaN je chyba");
         Builder unknown = quad(true);
-        const uint32_t flags = 9;
+        const uint32_t flags = 65;
         std::memcpy(unknown.bytes.data() + 12, &flags, 4);
         check(throwsWith(unknown.bytes, "priznaky"), "glmesh: neznamy priznak se odmitne");
+    }
+
+    // vlastni hodnoty lezi mezi normalami a indexy, jejich pocet rikaji bity 3 az 5
+    void testCustom()
+    {
+        const auto file = [](uint32_t count, float last)
+        {
+            Builder b;
+            b.header(1, count << 3, 3, 3);
+            for (int i = 0; i < 9; ++i)
+            {
+                b.f32(float(i));
+            }
+            for (uint32_t i = 0; i < 3 * count; ++i)
+            {
+                b.f32(i + 1 == 3 * count ? last : float(20 + i));
+            }
+            for (uint32_t i = 0; i < 3; ++i)
+            {
+                b.u32(i);
+            }
+            return b.bytes;
+        };
+        bool all = true;
+        for (uint32_t count = 1; count <= 4; ++count)
+        {
+            const auto bytes = file(count, 7.5f);
+            const MeshData m = GlmeshLoader::LoadFromBytes(bytes.data(), bytes.size());
+            all = all && m.customCount == count && m.custom.size() == 3 * count && m.custom[0] == 20.0f
+                && m.custom.back() == 7.5f && m.indices[2] == 2 && m.isValid();
+        }
+        check(all, "glmesh: 1 az 4 vlastni hodnoty na vrchol, beze zmeny");
+        check(throwsWith(file(5, 0.0f), "priznaky"), "glmesh: vic nez 4 vlastni hodnoty se odmitnou");
+        check(throwsWith(file(2, std::numeric_limits<float>::infinity()), "vlastni hodnota"), "glmesh: nekonecna vlastni hodnota je chyba");
+
+        MeshData m{ { Vec4(0, 0, 0, 1), Vec4(1, 0, 0, 1), Vec4(0, 1, 0, 1) }, { 0, 1, 2 }, {} };
+        const bool none = m.isValid();
+        m.customCount = 2;
+        const bool missing = m.isValid();
+        m.custom.assign(6, 1.0f);
+        const bool full = m.isValid();
+        m.customCount = 5;
+        m.custom.assign(15, 1.0f);
+        check(none && !missing && full && !m.isValid(), "mesh: vlastnich hodnot je presne customCount na vrchol, nejvys 4");
     }
 
     void testRejects()
@@ -348,6 +392,7 @@ namespace GLibppTests
     {
         testValid();
         testNormals();
+        testCustom();
         testRejects();
         testDisk();
         testImporter();

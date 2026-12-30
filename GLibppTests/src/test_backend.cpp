@@ -1328,6 +1328,25 @@ namespace
         check(r.update(MeshHandle{ 1, 2 }, MeshData{ { p2, p2, p2 }, {}, {} }) == nullptr
             && r.update(b, MeshData{ { p2 }, {}, {} }) == nullptr && r.positions()[4].x == 1.0f,
             "geometrie meshu: update se zastaralym handlem nebo jinym poctem vrcholu nic nezmeni");
+
+        MeshData two{ { p0, p1, p2 }, { 0, 1, 2 }, {} };
+        two.customCount = 2;
+        two.custom = { 1, 2, 3, 4, 5, 6 };
+        MeshData one = two;
+        one.customCount = 1;
+        one.custom = { 7, 8, 9 };
+        const MeshHandle c{ 2, 0 }, d{ 3, 0 };
+        r.add(c, two);
+        r.add(d, one);
+        check(r.find(a)->customCount == 0 && r.find(d)->customOffset == 6 && r.find(d)->customCount == 1
+            && r.custom() == std::vector<float>{ 1, 2, 3, 4, 5, 6, 7, 8, 9 },
+            "geometrie meshu: vlastni hodnoty maji jen meshe, ktere s nimi prisly");
+        r.update(c, one);
+        const bool kept = r.custom()[0] == 1.0f && r.custom()[6] == 7.0f;
+        one.custom = { 10, 11, 12 };
+        r.update(d, one);
+        check(kept && r.custom() == std::vector<float>{ 1, 2, 3, 4, 5, 6, 10, 11, 12 },
+            "geometrie meshu: update prepise vlastni hodnoty jen pri stejnem poctu na vrchol");
     }
 
     // ---- 9c3) pracovni pole vrcholu pripravi uz nahrani meshe (Chyba-29) ----
