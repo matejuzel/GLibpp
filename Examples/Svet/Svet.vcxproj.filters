@@ -15,6 +15,9 @@
     </ClCompile>
   </ItemGroup>
   <ItemGroup>
+    <ClInclude Include="src\SceneFile.h">
+      <Filter>Zdrojové soubory</Filter>
+    </ClInclude>
     <ClInclude Include="src\Weather.h">
       <Filter>Zdrojové soubory</Filter>
     </ClInclude>

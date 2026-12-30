@@ -1,7 +1,8 @@
 ﻿// Svet - volny prulet pripravenym 3D svetem (backlog Funkce-18).
 //
 // Ctvrty klient enginu vedle dema, krychle a Tater. Cte slozku, kterou
-// pripravi Examples/Svet/tools/priprav_svet.py z OBJ s materialy:
+// pripravi Examples/Svet/tools/priprav_svet.py z OBJ s materialy (scena.txt
+// nacita SceneFile.h):
 //   scena.txt        "bounds minx miny minz maxx maxy maxz" (metry) a radky
 //                    "mesh <kus>.glmesh <textura.png | ->" (textura = zbytek
 //                    radku, smi obsahovat mezery) - kusy jsou
@@ -120,12 +121,8 @@
 
 #include <algorithm>
 #include <cmath>
-#include <cstdlib>
 #include <exception>
 #include <filesystem>
-#include <fstream>
-#include <map>
-#include <set>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -150,6 +147,7 @@
 #include "FatalErrorWin32.h"
 #include "Utf8Path.h"
 
+#include "SceneFile.h"
 #include "Weather.h"
 
 namespace
@@ -163,7 +161,11 @@ namespace
     namespace Platform = GLibpp::Platform;
     namespace Render = GLibpp::Render;
 
-    const char* const kDefaultData = "data/svet";   // obecna vychozi slozka (vyrobi ji tools/priprav_svet.py); jina data --data
+    using Weather::operator*;
+    using Weather::operator+;
+
+    // obecna vychozi slozka (vyrobi ji tools/priprav_svet.py); jina data --data
+    const char* const kDefaultData = "data/svet";
 
     // Stav sveta: kamera a jeji rychlost. Kopiruje se pri publikovani i
     // interpolaci, proto zadna halda.
@@ -187,26 +189,29 @@ namespace
 
         friend ViewerState Slerp(const ViewerState& a, const ViewerState& b, float t)
         {
-            ViewerState r = b;
-            r.position = Lerp(a.position, b.position, t);
+            ViewerState result = b;
+            result.position = Lerp(a.position, b.position, t);
             // uhly se meni po malych krocich a yaw se nezalamuje (zadny skok o 2 pi)
-            r.yaw = a.yaw + (b.yaw - a.yaw) * t;
-            r.pitch = a.pitch + (b.pitch - a.pitch) * t;
-            r.seconds = a.seconds + (b.seconds - a.seconds) * t;
-            r.day = a.day + (b.day - a.day) * t;
-            r.air = Weather::mix(a.air, b.air, t);
-            return r;
+            result.yaw = a.yaw + (b.yaw - a.yaw) * t;
+            result.pitch = a.pitch + (b.pitch - a.pitch) * t;
+            result.seconds = a.seconds + (b.seconds - a.seconds) * t;
+            result.day = a.day + (b.day - a.day) * t;
+            result.air = Weather::mix(a.air, b.air, t);
+            return result;
         }
     };
 
     constexpr float kSunSize = 0.03f;      // ShadowSettings::lightSize; trikrat vic nez skutecne slunce, at je to videt
     constexpr float kSoftnessSteps[] = { 0.0f, 0.5f, 1.0f, 2.0f, 4.0f };
     constexpr float kFlameSize = 0.25f;    // prumer plamene v metrech
+    constexpr double kHoursPerDay = 24.0;
+    constexpr double kMinutesPerDay = 24.0 * 60.0;
+    const Vec4 kUp(0.0f, 1.0f, 0.0f, 0.0f);
 
     Vec4 forwardOf(float yaw, float pitch)
     {
-        const float cp = std::cos(pitch);
-        return Vec4(std::sin(yaw) * cp, std::sin(pitch), -std::cos(yaw) * cp, 0.0f);
+        const float horizontal = std::cos(pitch);
+        return Vec4(std::sin(yaw) * horizontal, std::sin(pitch), -std::cos(yaw) * horizontal, 0.0f);
     }
 
     Vec4 rightOf(float yaw)
@@ -217,20 +222,28 @@ namespace
     // cas dne v <0, 1); tesne pred pulnoci se zaokrouhli na 1, to uz je pulnoc
     float timeOfDay(double day)
     {
-        const float t = static_cast<float>(day - std::floor(day));
-        return t < 1.0f ? t : 0.0f;
+        const float dayTime = static_cast<float>(day - std::floor(day));
+        return dayTime < 1.0f ? dayTime : 0.0f;
     }
 
     // Mihotani ohne: sila svetla kolem 1 a drobny pohyb jeho stredu. phase
     // rozlisi pochodne mezi sebou. Z casu sveta, tedy s klavesou C stoji.
+    // Nekolik vln o ruznych rychlostech, aby se opakovani nepoznalo.
     Render::PointLight flicker(Render::PointLight light, float amount, double seconds, double phase)
     {
-        const auto wave = [&](double speed, double shift) { return static_cast<float>(std::sin(std::fmod(seconds * speed + phase * 2.4 + shift, 6.283185307179586))); };
-        const float level = 1.0f + amount * (0.16f * wave(9.1, 0.0) + 0.12f * wave(14.7, 1.3) + 0.09f * wave(23.9, 2.1));
-        light.color = { light.color.r * level, light.color.g * level, light.color.b * level };
-        light.position.x += amount * 0.05f * (wave(7.3, 0.5) + 0.6f * wave(17.1, 2.9));
-        light.position.y += amount * 0.05f * wave(11.9, 1.7);
-        light.position.z += amount * 0.05f * (wave(8.3, 4.1) + 0.6f * wave(19.3, 0.2));
+        const auto wave = [&](double speed, double shift)
+        {
+            const double angle = std::fmod(seconds * speed + phase * 2.4 + shift, 2.0 * GLibpp::Math::pi);
+            return static_cast<float>(std::sin(angle));
+        };
+        const float powerChange = 0.16f * wave(9.1, 0.0) + 0.12f * wave(14.7, 1.3) + 0.09f * wave(23.9, 2.1);
+        const float moveX = wave(7.3, 0.5) + 0.6f * wave(17.1, 2.9);
+        const float moveY = wave(11.9, 1.7);
+        const float moveZ = wave(8.3, 4.1) + 0.6f * wave(19.3, 0.2);
+        light.color = light.color * (1.0f + amount * powerChange);
+        light.position.x += amount * 0.05f * moveX;
+        light.position.y += amount * 0.05f * moveY;
+        light.position.z += amount * 0.05f * moveZ;
         return light;
     }
 
@@ -239,38 +252,36 @@ namespace
 
         using State = ViewerState;
 
+        // nastavi prikazova radka
         std::string dataDir = kDefaultData;
         float shadowDistance = 160.0f;   // --stiny; 0 = bez stinu
         uint32_t lightLimit = 8;         // --svetel
-        float startHour = 9.5f;
-        std::string startWeather;   // jmeno z pocasi.txt; prazdne = prvni
+        float startHour = 9.5f;          // --hodina
+        std::string startWeather;        // --pocasi: jmeno z pocasi.txt; prazdne = prvni
+        bool torchAtStart = false;       // --pochoden
+        float softness = 1.0f;           // --mekkost
 
         // nastavi setup, pak se nemeni (cte je i render vlakno)
-        Assets::StaticSetHandle pieces = Assets::STATIC_SET_HANDLE_INVALID;   // zapecene kusy sveta; texturu ma kazdy ve svem materialu
-        Vec4 boundsMin{ 0, 0, 0, 1 }, boundsMax{ 0, 0, 0, 1 };
-        struct Lamp
-        {
-            Render::PointLight light;
-            float flicker = 0.0f;
-        };
-        std::vector<Lamp> lamps;    // radky light
-        Lamp handLamp;              // radek hand; poloha = nad pocatkem modelu
-        std::vector<Assets::MeshInstance> hand;   // jeji model, nejdriv neprusvitne dily; prazdny = svet ji nema
-        bool torchAtStart = false;  // --pochoden
-        float softness = 1.0f;      // --mekkost
-        Weather::Climate climate;   // prazdne = svet bez pocasi
+        Assets::StaticSetHandle pieces = Assets::STATIC_SET_HANDLE_INVALID;   // zapecene kusy sveta
+        std::vector<SceneFile::Lamp> lamps;
+        SceneFile::Lamp handLamp;                 // poloha = nad pocatkem modelu pochodne
+        std::vector<Assets::MeshInstance> hand;   // model pochodne; prazdny = svet ji nema
+        Weather::Climate climate;                 // prazdne = svet bez pocasi
         Weather::Sky sky;
 
         static constexpr size_t kHandParts = 8;
         static constexpr float kNear = 0.25f;
         static constexpr float kFar = 4000.0f;
         static constexpr float kFovDeg = 70.0f;
+        static constexpr float kMinSpeed = 1.0f;             // m/s
+        static constexpr float kMaxSpeed = 500.0f;
         static constexpr double kDaySeconds = 24.0 * 60.0;   // jak dlouho trva den
         static constexpr double kSkipRate = 0.12;            // dne za sekundu pri pretaceni
         static constexpr float kWeatherTau = 1.2f;           // s, casova konstanta prechodu pocasi
-        static constexpr float kStartHeight = 150.0f; // m nad pocatkem, odkud je videt cely svet
+        static constexpr float kStartHeight = 150.0f;        // m nad pocatkem, odkud je videt cely svet
 
-        // ramec snimku a zapecena sada kusu, s rezervou, a obloha s destem
+        // ramec snimku a zapecena sada kusu (s rezervou 16), obloha s destem,
+        // bodova svetla a pochoden
         size_t drawListCapacity() const
         {
             return 16 + Weather::Sky::kCommands + lightLimit + 1 + kHandParts;
@@ -287,408 +298,44 @@ namespace
                 throw std::runtime_error(std::string("Svet: ") + error.what()
                     + "\n(data pripravi Examples/Svet/tools/priprav_svet.py; slozka se zada --data)");
             }
-            const std::string listPath = context.assets.path("scena.txt");
-            std::ifstream list(Core::pathFromUtf8(listPath));
-            if (!list)
-            {
-                throw std::runtime_error("Svet: nelze otevrit " + listPath);
-            }
-
-            // material podle jmena textury ("-" = bez textury): kusy s toutez
-            // texturou ho sdili
-            std::map<std::string, Assets::MaterialHandle> materials;
-            std::vector<Assets::MeshInstance> instances;   // kusy sveta, na konci se zapecou do sady
-            std::set<std::string> alphaTextures;             // textury s alfa testem (radky alpha)
-            std::set<std::string> unlitTextures;             // textury, ktere sviti samy (radky unlit)
-            std::map<std::string, Assets::TextureHandle> textures;   // textura podle jmena (sdili ji vic materialu)
-            std::map<std::string, float> textureRange;               // dosah zobrazeni podle textury (radky range)
-            std::set<std::string> solidTextures;                     // uzavrena telesa, rub se nekresli (radky solid)
-            struct Bumps
-            {
-                Assets::TextureHandle map;
-                float strength;
-            };
-            std::map<std::string, Bumps> bumps;                      // nerovnosti (radky bump, normal)
-            struct Gloss
-            {
-                float specular = 0.0f;
-                float shininess = 32.0f;
-            };
-            std::map<std::string, Gloss> glosses;                    // odlesky (radky gloss)
-            std::map<std::string, float> shadowOpacity;              // kolik svetla zastavi (radky shadow)
-            std::map<std::string, Assets::TextureMotion> motions;                   // pohyb textury (radky scroll, frames)
-            bool haveBounds = false;
-            bool haveStart = false;
-            Vec4 start{ 0, 0, 0, 1 };
-            float startYaw = 0.0f;
-
-            // material podle textury a michani; shader je pro vsechny kusy
-            // tyz (TexturedLitColored: kus bez barev vrcholu kresli jako
-            // TexturedLit), takze se kusy s barvami a bez nich na CUDA
-            // nerozdeli do ruznych davek (zmereno: 170 davek na snimek a
-            // 34 FPS proti 67 se dvema shadery)
-            const auto materialFor = [&](const std::string& textureName, bool blend)
-            {
-                const std::string key = textureName + (blend ? "|blend" : "");
-                const auto [material, added] = materials.try_emplace(key);
-                if (added)
-                {
-                    const auto [tex, newTexture] = textures.try_emplace(textureName);
-                    if (newTexture)
-                    {
-                        tex->second = textureName == "-"
-                            ? Assets::TEXTURE_HANDLE_INVALID : context.assets.texture(textureName);
-                    }
-                    const auto moving = motions.find(textureName);
-                    const auto bumpy = bumps.find(textureName);
-                    const auto glossy = glosses.find(textureName);
-                    const Gloss gloss = glossy == glosses.end() ? Gloss{} : glossy->second;
-                    material->second = context.resources.materialRegister({
-                        .shader = unlitTextures.count(textureName) ? Assets::FragmentShaderId::TexturedAniso : Assets::FragmentShaderId::TexturedLitColored,
-                        .texture = tex->second, .alphaTest = alphaTextures.count(textureName) != 0, .blend = blend,
-                        .cullBack = solidTextures.count(textureName) != 0,
-                        .shadowOpacity = shadowOpacity.count(textureName) ? shadowOpacity[textureName] : 1.0f,
-                        .normalMap = bumpy == bumps.end() ? Assets::TEXTURE_HANDLE_INVALID : bumpy->second.map,
-                        .normalStrength = bumpy == bumps.end() ? 1.0f : bumpy->second.strength,
-                        .specular = gloss.specular,
-                        .shininess = gloss.shininess,
-                        .maxDistance = textureRange.count(textureName) ? textureRange[textureName] : 0.0f,
-                        .motion = moving == motions.end() ? Assets::TextureMotion{} : moving->second });
-                }
-                return material->second;
-            };
-            const auto warnIfLate = [&](const std::string& name, const char* keyword)
-            {
-                if (textures.count(name))
-                {
-                    Core::Log::warning("Svet: radek '%s' pro %s je az za jejim kusem a nema vliv", keyword, name.c_str());
-                }
-            };
-            // jmeno souboru .glmesh a textura = zbytek radku (muze obsahovat mezeru)
-            const auto readPiece = [&](std::istringstream& in, const std::string& line, bool blend)
-            {
-                std::string meshName, textureName;
-                in >> meshName;
-                std::getline(in >> std::ws, textureName);
-                while (!textureName.empty() && (textureName.back() == ' ' || textureName.back() == '\r'))
-                {
-                    textureName.pop_back();
-                }
-                if (meshName.empty() || textureName.empty())
-                {
-                    throw std::runtime_error("Svet: " + listPath + " ma neplatny radek: " + line);
-                }
-                // barvu instance pouzije shader jen u kusu bez textury
-                return Assets::MeshInstance{ context.assets.mesh(meshName), Mtx4::Identity(), Core::Color(180, 180, 180),
-                                             materialFor(textureName, blend) };
-            };
-            std::map<std::string, std::vector<Assets::MeshInstance>> models;   // dily modelu (radky model, part)
-            std::vector<Assets::MeshInstance>* currentModel = nullptr;
-            size_t placed = 0;
-            std::string handModel;
-
-            std::string line;
-            while (std::getline(list, line))
-            {
-                std::istringstream in(line);
-                std::string keyword;
-                in >> keyword;
-                if (keyword == "bounds")
-                {
-                    in >> boundsMin.x >> boundsMin.y >> boundsMin.z >> boundsMax.x >> boundsMax.y >> boundsMax.z;
-                    haveBounds = !in.fail();
-                    continue;
-                }
-                if (keyword == "start")
-                {
-                    in >> start.x >> start.y >> start.z;
-                    haveStart = !in.fail();
-                    if (haveStart && !(in >> startYaw))
-                    {
-                        startYaw = 0.0f;
-                    }
-                    continue;
-                }
-                if (keyword == "light")
-                {
-                    Lamp lamp;
-                    in >> lamp.light.position.x >> lamp.light.position.y >> lamp.light.position.z
-                       >> lamp.light.color.r >> lamp.light.color.g >> lamp.light.color.b >> lamp.light.range;
-                    if (in.fail() || !lamp.light.shines())
-                    {
-                        throw std::runtime_error("Svet: " + listPath + " ma neplatny radek: " + line);
-                    }
-                    if (!(in >> lamp.flicker))
-                    {
-                        lamp.flicker = 0.0f;
-                    }
-                    lamps.push_back(lamp);
-                    continue;
-                }
-                if (keyword == "hand")
-                {
-                    Render::PointLight& light = handLamp.light;
-                    light.position = Vec4(0.0f, 0.0f, 0.0f, 1.0f);
-                    in >> handModel >> light.position.y >> light.color.r >> light.color.g >> light.color.b >> light.range;
-                    if (in.fail() || !light.shines())
-                    {
-                        throw std::runtime_error("Svet: " + listPath + " ma neplatny radek: " + line);
-                    }
-                    if (!(in >> handLamp.flicker))
-                    {
-                        handLamp.flicker = 0.0f;
-                    }
-                    continue;
-                }
-                if (keyword == "alpha")
-                {
-                    std::string name;
-                    std::getline(in >> std::ws, name);
-                    while (!name.empty() && (name.back() == ' ' || name.back() == '\r'))
-                    {
-                        name.pop_back();
-                    }
-                    if (!name.empty())
-                    {
-                        alphaTextures.insert(name);
-                    }
-                    continue;
-                }
-                if (keyword == "unlit")
-                {
-                    std::string name;
-                    std::getline(in >> std::ws, name);
-                    while (!name.empty() && (name.back() == ' ' || name.back() == '\r'))
-                    {
-                        name.pop_back();
-                    }
-                    if (!name.empty())
-                    {
-                        unlitTextures.insert(name);
-                    }
-                    warnIfLate(name, "unlit");
-                    continue;
-                }
-                if (keyword == "solid")
-                {
-                    std::string name;
-                    std::getline(in >> std::ws, name);
-                    while (!name.empty() && (name.back() == ' ' || name.back() == '\r'))
-                    {
-                        name.pop_back();
-                    }
-                    if (!name.empty())
-                    {
-                        solidTextures.insert(name);
-                    }
-                    warnIfLate(name, "solid");
-                    continue;
-                }
-                if (keyword == "bump" || keyword == "normal")
-                {
-                    float amount = 0.0f;
-                    std::string image, name;
-                    in >> amount >> image;
-                    std::getline(in >> std::ws, name);
-                    while (!name.empty() && (name.back() == ' ' || name.back() == '\r'))
-                    {
-                        name.pop_back();
-                    }
-                    if (name.empty() || !std::isfinite(amount))
-                    {
-                        throw std::runtime_error("Svet: " + listPath + " ma neplatny radek: " + line);
-                    }
-                    bumps[name] = keyword == "bump" ? Bumps{ context.assets.normalMapFromHeight(image, amount), 1.0f } : Bumps{ context.assets.texture(image), amount };
-                    warnIfLate(name, keyword.c_str());
-                    continue;
-                }
-                if (keyword == "gloss")
-                {
-                    Gloss gloss;
-                    std::string name;
-                    in >> gloss.specular >> gloss.shininess;
-                    std::getline(in >> std::ws, name);
-                    while (!name.empty() && (name.back() == ' ' || name.back() == '\r'))
-                    {
-                        name.pop_back();
-                    }
-                    if (name.empty() || !(gloss.specular >= 0.0f && gloss.specular <= 1.0f && gloss.shininess >= 1.0f && gloss.shininess <= 1000.0f))
-                    {
-                        throw std::runtime_error("Svet: " + listPath + " ma neplatny radek: " + line);
-                    }
-                    glosses[name] = gloss;
-                    warnIfLate(name, "gloss");
-                    continue;
-                }
-                if (keyword == "shadow")
-                {
-                    float opacity = 0.0f;
-                    std::string name;
-                    in >> opacity;
-                    std::getline(in >> std::ws, name);
-                    while (!name.empty() && (name.back() == ' ' || name.back() == '\r'))
-                    {
-                        name.pop_back();
-                    }
-                    if (name.empty() || !(opacity >= 0.0f && opacity <= 1.0f))
-                    {
-                        throw std::runtime_error("Svet: " + listPath + " ma neplatny radek: " + line);
-                    }
-                    shadowOpacity[name] = opacity;
-                    warnIfLate(name, "shadow");
-                    continue;
-                }
-                if (keyword == "range")
-                {
-                    float meters = 0.0f;
-                    std::string name;
-                    in >> meters;
-                    std::getline(in >> std::ws, name);
-                    while (!name.empty() && (name.back() == ' ' || name.back() == '\r'))
-                    {
-                        name.pop_back();
-                    }
-                    if (!name.empty() && meters > 0.0f)
-                    {
-                        textureRange[name] = meters;
-                    }
-                    continue;
-                }
-                if (keyword == "scroll" || keyword == "frames")
-                {
-                    Assets::TextureMotion m;   // scroll a frames teze textury se scitaji
-                    if (keyword == "scroll")
-                    {
-                        in >> m.scrollU >> m.scrollV;
-                    }
-                    else
-                    {
-                        in >> m.columns >> m.rows >> m.frameRate;
-                    }
-                    std::string name;
-                    std::getline(in >> std::ws, name);
-                    while (!name.empty() && (name.back() == ' ' || name.back() == '\r'))
-                    {
-                        name.pop_back();
-                    }
-                    if (in.fail() || name.empty() || m.columns < 1 || m.rows < 1)
-                    {
-                        throw std::runtime_error("Svet: " + listPath + " ma neplatny radek: " + line);
-                    }
-                    Assets::TextureMotion& all = motions[name];
-                    if (keyword == "scroll")
-                    {
-                        all.scrollU = m.scrollU;
-                        all.scrollV = m.scrollV;
-                    }
-                    else
-                    {
-                        all.columns = m.columns;
-                        all.rows = m.rows;
-                        all.frameRate = m.frameRate;
-                    }
-                    warnIfLate(name, keyword.c_str());
-                    continue;
-                }
-                if (keyword == "model")
-                {
-                    std::string name;
-                    in >> name;
-                    currentModel = &models[name];
-                    continue;
-                }
-                if (keyword == "part" || keyword == "partblend")
-                {
-                    float from = 0.0f, to = 0.0f;
-                    in >> from >> to;
-                    if (in.fail() || !currentModel)
-                    {
-                        throw std::runtime_error("Svet: " + listPath + " ma neplatny radek: " + line);
-                    }
-                    currentModel->push_back(readPiece(in, line, keyword == "partblend"));
-                    currentModel->back().visibleFrom = from;
-                    currentModel->back().visibleTo = to;
-                    continue;
-                }
-                if (keyword == "place")
-                {
-                    std::string name;
-                    in >> name;
-                    Mtx4 m = Mtx4::Identity();
-                    for (int r = 0; r < 3; ++r)
-                    {
-                        for (int c = 0; c < 4; ++c)
-                        {
-                            in >> m.at(r, c);
-                        }
-                    }
-                    const auto model = models.find(name);
-                    if (in.fail() || model == models.end())
-                    {
-                        throw std::runtime_error("Svet: " + listPath + " ma neplatny radek: " + line);
-                    }
-                    for (Assets::MeshInstance part : model->second)
-                    {
-                        part.localTransform = m;
-                        instances.push_back(part);
-                    }
-                    ++placed;
-                    continue;
-                }
-                if (keyword != "mesh" && keyword != "meshblend")
-                {
-                    continue;
-                }
-                instances.push_back(readPiece(in, line, keyword == "meshblend"));
-            }
-            if (!handModel.empty())
-            {
-                const auto model = models.find(handModel);
-                if (model == models.end() || model->second.empty() || model->second.size() > kHandParts)
-                {
-                    throw std::runtime_error("Svet: " + listPath + ": model " + handModel + " z radku hand chybi nebo ma vic nez "
-                                             + std::to_string(kHandParts) + " dilu");
-                }
-                hand = model->second;
-                std::stable_partition(hand.begin(), hand.end(), [&](const Assets::MeshInstance& part) { return !context.resources.materialGet(part.material).blend; });
-            }
-            if (torchAtStart && hand.empty())
+            const std::string scenePath = context.assets.path("scena.txt");
+            SceneFile::World world = SceneFile::Reader(context.assets, context.resources, kHandParts).read(scenePath);
+            if (torchAtStart && world.hand.empty())
             {
                 throw std::runtime_error("Svet: --pochoden potrebuje ve scena.txt radek hand");
             }
-            if (instances.empty())
-            {
-                throw std::runtime_error("Svet: " + listPath + " neobsahuje zadny kus");
-            }
-            for (const std::string& name : alphaTextures)   // radek alpha za radky mesh nebo s jinym jmenem
-            {
-                if (!textures.count(name))
-                {
-                    Core::Log::warning("Svet: radek 'alpha %s' nepouzila zadna textura (musi byt pred radky mesh)", name.c_str());
-                }
-            }
-            pieces = context.resources.staticSetRegister(instances);
-            if (!haveBounds)
-            {
-                throw std::runtime_error("Svet: " + listPath + " nema radek bounds");
-            }
-            Core::Log::info("Svet: %zu kusu (z toho %zu umistenych modelu), %zu textur podle %s", instances.size(), placed, textures.size() - textures.count("-"), listPath.c_str());
+            pieces = context.resources.staticSetRegister(world.pieces);
+            lamps = std::move(world.lamps);
+            handLamp = world.handLamp;
+            hand = std::move(world.hand);
 
-            // start nad stredem sveta (vyska pevne - obalku muze zkreslit
-            // objekt daleko pod svetem), pohled sikmo dolu
             initial = ViewerState{};
-            initial.position = Vec4((boundsMin.x + boundsMax.x) * 0.5f, kStartHeight, (boundsMin.z + boundsMax.z) * 0.5f, 1.0f);
-            if (haveStart)
-            {
-                initial.position = start;
-                initial.position.w = 1.0f;
-                initial.yaw = startYaw;
-                initial.pitch = -0.1f;
-            }
             initial.torch = torchAtStart;
             initial.softness = softness;
+            placeCamera(initial, world);
+            setupWeather(context, initial, scenePath);
+        }
 
-            std::filesystem::path weatherPath = Core::pathFromUtf8(listPath);
+        static void placeCamera(ViewerState& initial, const SceneFile::World& world)
+        {
+            if (world.start)
+            {
+                initial.position = world.start->position;
+                initial.yaw = world.start->yaw;
+                initial.pitch = -0.1f;
+                return;
+            }
+            // start nad stredem sveta (vyska pevne - obalku muze zkreslit
+            // objekt daleko pod svetem), pohled sikmo dolu
+            const float middleX = (world.boundsMin.x + world.boundsMax.x) * 0.5f;
+            const float middleZ = (world.boundsMin.z + world.boundsMax.z) * 0.5f;
+            initial.position = Vec4(middleX, kStartHeight, middleZ, 1.0f);
+        }
+
+        // Pocasi je v souboru pocasi.txt vedle scena.txt; bez nej ma svet pevne svetlo.
+        void setupWeather(Host::SetupContext& context, ViewerState& initial, const std::string& scenePath)
+        {
+            std::filesystem::path weatherPath = Core::pathFromUtf8(scenePath);
             weatherPath.replace_filename("pocasi.txt");
             climate = Weather::load(Core::pathToUtf8(weatherPath));
             if (climate.kinds.empty())
@@ -700,12 +347,14 @@ namespace
                 return;
             }
             sky.setup(context.assets, context.resources);
+
             std::string names;
             bool known = startWeather.empty();
             for (size_t i = 0; i < climate.selectable(); ++i)
             {
-                names += " " + climate.kinds[i].name;
-                if (climate.kinds[i].name == startWeather)
+                const std::string& name = climate.kinds[i].name;
+                names += " " + name;
+                if (name == startWeather)
                 {
                     initial.weather = i;
                     known = true;
@@ -715,14 +364,13 @@ namespace
             {
                 throw std::runtime_error("Svet: nezname pocasi " + startWeather + ", znam:" + names);
             }
-            initial.day = startHour / 24.0;
+            initial.day = startHour / kHoursPerDay;
             initial.air = climate.at(initial.weather, timeOfDay(initial.day), initial.position);
             Core::Log::info("Svet: pocasi:%s (P dalsi, T cast dne, + a - cas)", names.c_str());
         }
 
-        // Jeden krok logiky: rozhlizeni mysi, pohyb s plynulym rozjezdem a
-        // dojezdem, kolecko meni zakladni rychlost; cas dne a pocasi.
-        void update(ViewerState& s, Host::LogicStep& step) const
+        // Jeden krok logiky: prepinace, cas, rozhlizeni mysi, pocasi a pohyb.
+        void update(ViewerState& state, Host::LogicStep& step) const
         {
             const Input::Keyboard& keys = step.input.keyboard;
             const Input::Mouse& mouse = step.input.mouse;
@@ -731,86 +379,111 @@ namespace
             {
                 step.requestQuit();
             }
+            updateSwitches(state, keys);
+            if (!state.timePaused)
+            {
+                state.seconds += step.dt;
+                state.day += step.dt / kDaySeconds;
+            }
+            lookAround(state, mouse);
+            state.baseSpeed = std::clamp(state.baseSpeed * std::pow(1.25f, mouse.wheel()), kMinSpeed, kMaxSpeed);
+            if (climate.kinds.empty())
+            {
+                // bez pocasi klavesy + a - nemeni cas, ale rychlost
+                const float faster = keys.isDown(Input::KeyMap::KEY_PLUS) ? 1.0f : 0.0f;
+                const float slower = keys.isDown(Input::KeyMap::KEY_MINUS) ? 1.0f : 0.0f;
+                const float factor = std::exp2((faster - slower) * step.dt);
+                state.baseSpeed = std::clamp(state.baseSpeed * factor, kMinSpeed, kMaxSpeed);
+            }
+            else
+            {
+                updateDayTime(state, keys, step.dt);
+                updateWeather(state, keys, step.dt);
+            }
+            move(state, keys, step.dt);
+        }
 
+        // klavesy, ktere neco zapnou nebo vypnou
+        void updateSwitches(ViewerState& state, const Input::Keyboard& keys) const
+        {
             if (keys.wasPressed(Input::KeyMap::KEY_C))
             {
-                s.timePaused = !s.timePaused;
+                state.timePaused = !state.timePaused;
             }
             if (keys.wasPressed(Input::KeyMap::KEY_L) && !hand.empty())
             {
-                s.torch = !s.torch;
+                state.torch = !state.torch;
             }
             if (keys.wasPressed(Input::KeyMap::KEY_N))
             {
-                s.normalMaps = !s.normalMaps;
-                Core::Log::info("Svet: normalove mapy %s", s.normalMaps ? "zapnute" : "vypnute");
+                state.normalMaps = !state.normalMaps;
+                Core::Log::info("Svet: normalove mapy %s", state.normalMaps ? "zapnute" : "vypnute");
             }
             if (keys.wasPressed(Input::KeyMap::KEY_O))
             {
-                s.specular = !s.specular;
-                Core::Log::info("Svet: odlesky %s", s.specular ? "zapnute" : "vypnute");
+                state.specular = !state.specular;
+                Core::Log::info("Svet: odlesky %s", state.specular ? "zapnute" : "vypnute");
             }
             if (keys.wasPressed(Input::KeyMap::KEY_K))
             {
                 // ostre, pak cim dal mekci, a znovu
-                const float* const next = std::upper_bound(std::begin(kSoftnessSteps), std::end(kSoftnessSteps), s.softness);
-                s.softness = next == std::end(kSoftnessSteps) ? 0.0f : *next;
-                Core::Log::info("Svet: mekkost stinu %.3g", s.softness);
+                const float* const end = std::end(kSoftnessSteps);
+                const float* const next = std::upper_bound(std::begin(kSoftnessSteps), end, state.softness);
+                state.softness = next == end ? kSoftnessSteps[0] : *next;
+                Core::Log::info("Svet: mekkost stinu %.3g", state.softness);
             }
-            if (!s.timePaused)
-            {
-                s.seconds += step.dt;
-                s.day += step.dt / kDaySeconds;
-            }
+        }
 
+        static void lookAround(ViewerState& state, const Input::Mouse& mouse)
+        {
             constexpr float kRadiansPerCount = 0.0022f;
-            if (mouse.isLocked())
+            constexpr float kMaxPitch = 1.55f;   // kousek pred kolmym pohledem
+            if (!mouse.isLocked())
             {
-                s.yaw += static_cast<float>(mouse.motionX()) * kRadiansPerCount;
-                s.pitch -= static_cast<float>(mouse.motionY()) * kRadiansPerCount;
-                s.pitch = std::clamp(s.pitch, -1.55f, 1.55f);
+                return;
             }
+            state.yaw += static_cast<float>(mouse.motionX()) * kRadiansPerCount;
+            state.pitch -= static_cast<float>(mouse.motionY()) * kRadiansPerCount;
+            state.pitch = std::clamp(state.pitch, -kMaxPitch, kMaxPitch);
+        }
 
-            s.baseSpeed = std::clamp(s.baseSpeed * std::pow(1.25f, mouse.wheel()), 1.0f, 500.0f);
-            if (!climate.kinds.empty())
-            {
-                updateWeather(s, keys, step.dt);
-            }
-            else
-            {
-                const float held = (keys.isDown(Input::KeyMap::KEY_PLUS) ? 1.0f : 0.0f) - (keys.isDown(Input::KeyMap::KEY_MINUS) ? 1.0f : 0.0f);
-                s.baseSpeed = std::clamp(s.baseSpeed * std::exp2(held * step.dt), 1.0f, 500.0f);
-            }
-
-            const Vec4 fwd = forwardOf(s.yaw, s.pitch);
-            const Vec4 right = rightOf(s.yaw);
-            Vec4 dir(0.0f, 0.0f, 0.0f, 0.0f);
+        // kam klavesy posilaji kameru; delka nic neznamena, 0 = stat
+        static Vec4 wantedDirection(const ViewerState& state, const Input::Keyboard& keys)
+        {
+            const Vec4 forward = forwardOf(state.yaw, state.pitch);
+            const Vec4 right = rightOf(state.yaw);
+            Vec4 direction(0.0f, 0.0f, 0.0f, 0.0f);
             if (keys.isDown(Input::KeyMap::KEY_W))
             {
-                dir = dir + fwd;
+                direction = direction + forward;
             }
             if (keys.isDown(Input::KeyMap::KEY_S))
             {
-                dir = dir - fwd;
+                direction = direction - forward;
             }
             if (keys.isDown(Input::KeyMap::KEY_D))
             {
-                dir = dir + right;
+                direction = direction + right;
             }
             if (keys.isDown(Input::KeyMap::KEY_A))
             {
-                dir = dir - right;
+                direction = direction - right;
             }
             if (keys.isDown(Input::KeyMap::KEY_E) || keys.isDown(Input::KeyMap::KEY_SPACE))
             {
-                dir = dir + Vec4(0.0f, 1.0f, 0.0f, 0.0f);
+                direction = direction + kUp;
             }
             if (keys.isDown(Input::KeyMap::KEY_Q))
             {
-                dir = dir - Vec4(0.0f, 1.0f, 0.0f, 0.0f);
+                direction = direction - kUp;
             }
+            return direction;
+        }
 
-            float speed = s.baseSpeed;
+        // Pohyb s plynulym rozjezdem a dojezdem.
+        static void move(ViewerState& state, const Input::Keyboard& keys, float dt)
+        {
+            float speed = state.baseSpeed;
             if (keys.isDown(Input::KeyMap::KEY_SHIFT))
             {
                 speed *= 4.0f;
@@ -820,186 +493,375 @@ namespace
                 speed *= 0.25f;
             }
 
-            const float len = dir.length();
-            const Vec4 target = (len > 1e-4f) ? dir * (speed / len) : Vec4(0.0f, 0.0f, 0.0f, 0.0f);
+            const Vec4 direction = wantedDirection(state, keys);
+            const float length = direction.length();
+            const bool moving = length > 1e-4f;
+            const Vec4 wantedVelocity = moving ? direction * (speed / length) : Vec4(0.0f, 0.0f, 0.0f, 0.0f);
 
             // rozjezd i dojezd s casovou konstantou ~0,15 s, nezavisle na kroku
             constexpr float kTau = 0.15f;
-            const float k = 1.0f - std::exp(-step.dt / kTau);
-            s.velocity = s.velocity + (target - s.velocity) * k;
-            s.velocity.w = 0.0f;
+            const float approach = 1.0f - std::exp(-dt / kTau);
+            state.velocity = state.velocity + (wantedVelocity - state.velocity) * approach;
+            state.velocity.w = 0.0f;
 
-            s.position = s.position + s.velocity * step.dt;
-            s.position.w = 1.0f;
+            state.position = state.position + state.velocity * dt;
+            state.position.w = 1.0f;
         }
 
-        void updateWeather(ViewerState& s, const Input::Keyboard& keys, float dt) const
+        // ---- cas a pocasi ----
+
+        // Klavesy + a - (stisk 10 minut, drzeni 1,5 h za sekundu) a T (dalsi cast dne).
+        static void updateDayTime(ViewerState& state, const Input::Keyboard& keys, float dt)
         {
-            for (const auto& [key, sign] : { std::pair{ Input::KeyMap::KEY_PLUS, 1.0 }, std::pair{ Input::KeyMap::KEY_MINUS, -1.0 } })
-            {
-                if (keys.wasPressed(key))
-                {
-                    s.day += sign * (10.0 / (24.0 * 60.0));
-                }
-                else if (keys.isDown(key))
-                {
-                    s.day += sign * dt * (1.5 / 24.0);
-                }
-                else
-                {
-                    continue;
-                }
-                s.daySkip = 0.0;
-            }
+            shiftDayTime(state, keys, Input::KeyMap::KEY_PLUS, 1.0, dt);
+            shiftDayTime(state, keys, Input::KeyMap::KEY_MINUS, -1.0, dt);
             if (keys.wasPressed(Input::KeyMap::KEY_T))
             {
-                // rano, poledne, vecer, pulnoc; behem pretaceni az za jeho cil
-                const double from = s.day + s.daySkip, begin = std::floor(from);
-                for (const double part : { 0.29, 0.5, 0.86, 1.0, 1.29 })
+                skipToNextPartOfDay(state);
+            }
+            const double skip = std::min(state.daySkip, dt * kSkipRate);
+            state.day += skip;
+            state.daySkip -= skip;
+        }
+
+        static void shiftDayTime(ViewerState& state, const Input::Keyboard& keys, Input::KeyMap key, double sign,
+            float dt)
+        {
+            constexpr double kPressStep = 10.0 / kMinutesPerDay;      // dne
+            constexpr double kHoldRate = 1.5 / kHoursPerDay;          // dne za sekundu
+            if (keys.wasPressed(key))
+            {
+                state.day += sign * kPressStep;
+                state.daySkip = 0.0;
+            }
+            else if (keys.isDown(key))
+            {
+                state.day += sign * dt * kHoldRate;
+                state.daySkip = 0.0;
+            }
+        }
+
+        // behem pretaceni az za jeho cil
+        static void skipToNextPartOfDay(ViewerState& state)
+        {
+            // rano, poledne, vecer, pulnoc, dalsi rano
+            constexpr double kPartsOfDay[] = { 0.29, 0.5, 0.86, 1.0, 1.29 };
+            constexpr double kTooClose = 0.005;
+            const double from = state.day + state.daySkip;
+            const double midnight = std::floor(from);
+            for (const double part : kPartsOfDay)
+            {
+                if (midnight + part > from + kTooClose)
                 {
-                    if (begin + part > from + 0.005)
-                    {
-                        s.daySkip = begin + part - s.day;
-                        break;
-                    }
+                    state.daySkip = midnight + part - state.day;
+                    return;
                 }
             }
-            const double skip = std::min(s.daySkip, dt * kSkipRate);
-            s.day += skip;
-            s.daySkip -= skip;
+        }
 
+        void updateWeather(ViewerState& state, const Input::Keyboard& keys, float dt) const
+        {
             if (keys.wasPressed(Input::KeyMap::KEY_P))
             {
-                s.weather = (s.weather + 1) % climate.selectable();
-                Core::Log::info("Svet: pocasi %s", climate.kinds[s.weather].name.c_str());
+                state.weather = (state.weather + 1) % climate.selectable();
+                Core::Log::info("Svet: pocasi %s", climate.kinds[state.weather].name.c_str());
             }
-            s.air = Weather::mix(s.air, climate.at(s.weather, timeOfDay(s.day), s.position), 1.0f - std::exp(-dt / kWeatherTau));
+            const Weather::Air target = climate.at(state.weather, timeOfDay(state.day), state.position);
+            const float approach = 1.0f - std::exp(-dt / kWeatherTau);
+            state.air = Weather::mix(state.air, target, approach);
         }
+
+        // ---- kresleni ----
 
         // Pochoden v ruce: porad na stejnem miste pred kamerou, vpravo dole. Se
         // sklonem pohledu se naklani jen zpola, plamen ma mirit nahoru.
-        Mtx4 handPlace(const ViewerState& s) const
+        static Mtx4 handPlace(const ViewerState& state)
         {
-            const Vec4 ahead = forwardOf(s.yaw, s.pitch), right = rightOf(s.yaw), up = forwardOf(s.yaw, s.pitch + 1.5707963f);
-            const Vec4 at = s.position + ahead * 0.95f + right * 0.5f - up * 0.95f;
-            return Mtx4::Translation(at.x, at.y, at.z) * Mtx4::RotationY(-s.yaw) * Mtx4::RotationX(0.5f * s.pitch) * Mtx4::RotationZ(-0.08f) * Mtx4::Scaling(0.42f, 0.42f, 0.42f);
+            constexpr float kRightAngle = 1.5707963f;
+            constexpr float kScale = 0.42f;
+            const Vec4 ahead = forwardOf(state.yaw, state.pitch);
+            const Vec4 right = rightOf(state.yaw);
+            const Vec4 up = forwardOf(state.yaw, state.pitch + kRightAngle);
+            const Vec4 position = state.position + ahead * 0.95f + right * 0.5f - up * 0.95f;
+            return Mtx4::Translation(position.x, position.y, position.z)
+                * Mtx4::RotationY(-state.yaw)
+                * Mtx4::RotationX(0.5f * state.pitch)
+                * Mtx4::RotationZ(-0.08f)
+                * Mtx4::Scaling(kScale, kScale, kScale);
         }
 
-        void drawHand(Render::DrawList& out, const ViewerState& s) const
+        void drawHand(Render::DrawList& out, const ViewerState& state) const
         {
-            if (!s.torch)
+            if (!state.torch)
             {
                 return;
             }
-            const Mtx4 place = handPlace(s);
+            const Mtx4 place = handPlace(state);
             for (const Assets::MeshInstance& part : hand)
             {
                 out.drawMesh(place, part);
             }
         }
 
-        // Pochoden v ruce a nejblizsi bodova svetla od nejblizsiho: prvni z nich vrhaji stin.
-        // slunce a mesic; blesk ma okraje vzdy ostre
-        Render::ShadowSettings shadowsOf(const ViewerState& s, bool flash) const
+        // stiny slunce a mesice; blesk (flash) ma okraje vzdy ostre
+        Render::ShadowSettings shadowsOf(const ViewerState& state, bool flash) const
         {
-            return { .distance = shadowDistance, .lightSize = flash ? 0.0f : kSunSize * s.softness };
+            return {
+                .distance = shadowDistance,
+                .lightSize = flash ? 0.0f : kSunSize * state.softness,
+            };
         }
 
-        void addLamps(Render::DrawList& out, const ViewerState& s, float strength) const
+        void addLamp(Render::DrawList& out, const ViewerState& state, const SceneFile::Lamp& lamp, double phase,
+            float strength) const
         {
-            const auto add = [&](Render::PointLight light, float amount, double phase)
+            Render::PointLight light = flicker(lamp.light, lamp.flicker, state.seconds, phase);
+            light.size = kFlameSize * state.softness;
+            light.color = light.color * strength;
+            // ztlumene ve dne uz na stiny nestoji za to
+            const bool castsShadow = strength > 0.3f;
+            out.addPointLight(light, castsShadow ? pieces : Assets::STATIC_SET_HANDLE_INVALID);
+        }
+
+        // Pochoden v ruce a nejblizsi bodova svetla od nejblizsiho: prvni z nich vrhaji stin.
+        void addLamps(Render::DrawList& out, const ViewerState& state, float strength) const
+        {
+            uint32_t remaining = lightLimit;
+            if (state.torch && remaining > 0)
             {
-                light = flicker(light, amount, s.seconds, phase);
-                light.size = kFlameSize * s.softness;
-                light.color = { light.color.r * strength, light.color.g * strength, light.color.b * strength };
-                // ztlumene ve dne uz na stiny nestoji za to
-                out.addPointLight(light, strength > 0.3f ? pieces : Assets::STATIC_SET_HANDLE_INVALID);
-            };
-            if (s.torch && lightLimit > 0)
-            {
-                Render::PointLight light = handLamp.light;
-                light.position = handPlace(s) * light.position;
-                add(light, handLamp.flicker, 0.7);
+                SceneFile::Lamp torch = handLamp;
+                torch.light.position = handPlace(state) * torch.light.position;
+                addLamp(out, state, torch, 0.7, strength);
+                --remaining;
             }
-            const auto distance = [&](const Lamp& lamp)
+
+            const Vec4 ahead = forwardOf(state.yaw, state.pitch);
+            const SceneFile::Lamp* previous = nullptr;
+            float previousDistance = 0.0f;
+            for (; remaining > 0; --remaining)
             {
-                const Vec4 d = lamp.light.position - s.position;
-                return d.x * d.x + d.y * d.y + d.z * d.z;
-            };
-            const Vec4 ahead = forwardOf(s.yaw, s.pitch);
-            const Lamp* last = nullptr;
-            for (uint32_t i = s.torch ? 1 : 0; i < lightLimit; ++i)
-            {
-                const Lamp* next = nullptr;   // nejblizsi z tech, co jeste nebyly
-                for (const Lamp& lamp : lamps)
+                // nejblizsi z tech, ktere jeste nebyly; stejne vzdalene podle poradi
+                const SceneFile::Lamp* nearest = nullptr;
+                float nearestDistance = 0.0f;   // na druhou
+                for (const SceneFile::Lamp& lamp : lamps)
                 {
-                    const Vec4 d = lamp.light.position - s.position;
-                    if (d.x * ahead.x + d.y * ahead.y + d.z * ahead.z < -lamp.light.range)
+                    const Vec4 offset = lamp.light.position - state.position;
+                    const float alongView = offset.x * ahead.x + offset.y * ahead.y + offset.z * ahead.z;
+                    if (alongView < -lamp.light.range)
                     {
                         continue;   // cele za zady
                     }
-                    const bool done = last && (distance(lamp) < distance(*last) || (distance(lamp) == distance(*last) && &lamp <= last));
-                    if (!done && (!next || distance(lamp) < distance(*next)))
+                    const float distance = offset.x * offset.x + offset.y * offset.y + offset.z * offset.z;
+                    const bool alreadyAdded = previous
+                        && (distance < previousDistance || (distance == previousDistance && &lamp <= previous));
+                    if (!alreadyAdded && (!nearest || distance < nearestDistance))
                     {
-                        next = &lamp;
+                        nearest = &lamp;
+                        nearestDistance = distance;
                     }
                 }
-                if (!next)
+                if (!nearest)
                 {
                     return;
                 }
-                add(next->light, next->flicker, double(next - lamps.data()));
-                last = next;
+                const double phase = double(nearest - lamps.data());
+                addLamp(out, state, *nearest, phase, strength);
+                previous = nearest;
+                previousDistance = nearestDistance;
             }
         }
 
-        void buildDrawList(Render::DrawList& out, const ViewerState& s, const Render::FrameInfo& frame) const
+        void buildDrawList(Render::DrawList& out, const ViewerState& state, const Render::FrameInfo& frame) const
         {
-            const Vec4 target = s.position + forwardOf(s.yaw, s.pitch);
-            const Geometry::Camera camera(s.position, target, Vec4(0.0f, 1.0f, 0.0f, 0.0f),
-                GLibpp::Math::deg2rad(kFovDeg), kNear, kFar);
+            const Vec4 target = state.position + forwardOf(state.yaw, state.pitch);
+            const Geometry::Camera camera(state.position, target, kUp, GLibpp::Math::deg2rad(kFovDeg), kNear, kFar);
 
             out.setFramebuffer(frame.framebuffer);
             out.setDepthbuffer(frame.depthbuffer);
             out.setView(camera.calculateViewMatrix());
             out.setProjection(Mtx4::Perspective(camera.fovRad, frame.viewport.computeAspectRatio(), kNear, kFar));
             out.setViewport(frame.viewport);
-            out.setAnimationTime(s.seconds);
-            out.setNormalMaps(s.normalMaps);
-            out.setSpecular(s.specular);
+            out.setAnimationTime(state.seconds);
+            out.setNormalMaps(state.normalMaps);
+            out.setSpecular(state.specular);
             if (climate.kinds.empty())
             {
-                out.clear(Core::Color(150, 180, 215));
-                // pevne slunce: vysoko, z jihozapadu
-                out.setLight(Vec4(-0.35f, 0.85f, 0.4f, 0.0f), 0.45f);
-                out.castShadows(pieces, shadowsOf(s, false));
-                addLamps(out, s, 1.0f);
-                out.drawStatic(pieces);
-                drawHand(out, s);
-                return;
+                drawInFixedLight(out, state);
             }
+            else
+            {
+                drawInWeather(out, state);
+            }
+        }
 
-            const float t = timeOfDay(s.day);
-            const Weather::Flash flash = Weather::lightning(s.seconds, s.air.thunder);
-            const Weather::Lighting light = Weather::lightingAt(s.air, t, flash);
+        // svet bez pocasi
+        void drawInFixedLight(Render::DrawList& out, const ViewerState& state) const
+        {
+            const Vec4 towardSun(-0.35f, 0.85f, 0.4f, 0.0f);   // vysoko, z jihozapadu
+            out.clear(Core::Color(150, 180, 215));
+            out.setLight(towardSun, 0.45f);
+            out.castShadows(pieces, shadowsOf(state, false));
+            addLamps(out, state, 1.0f);
+            out.drawStatic(pieces);
+            drawHand(out, state);
+        }
+
+        void drawInWeather(Render::DrawList& out, const ViewerState& state) const
+        {
+            const float dayTime = timeOfDay(state.day);
+            const Weather::Flash flash = Weather::lightning(state.seconds, state.air.thunder);
+            const Weather::Lighting light = Weather::lightingAt(state.air, dayTime, flash);
             out.clear(Weather::color(light.sky));
-            sky.draw(out, s.position, t, s.air, light, flash);
+            sky.draw(out, state.position, dayTime, state.air, light, flash);
             out.setFog(Weather::color(light.fog), light.fogDensity);
+
             // se stiny patri osmina slunce k okoli, at stin neni moc tmavy;
             // plne osvetlene plochy zustanou stejne
             const float spread = shadowDistance > 0.0f ? 0.125f : 0.0f;
-            using Weather::operator*, Weather::operator+;
-            out.setLight(light.toward, light.diffuse * (1.0f - spread), light.ambient + light.diffuse * spread);
-            out.castShadows(pieces, shadowsOf(s, flash.power > 0.0f));
+            const Render::LightColor diffuse = light.diffuse * (1.0f - spread);
+            const Render::LightColor ambient = light.ambient + light.diffuse * spread;
+            out.setLight(light.toward, diffuse, ambient);
+            out.castShadows(pieces, shadowsOf(state, flash.power > 0.0f));
+
             // ve dne pochoden proti slunci skoro nesviti: obraz nema rozsah, v
             // kterem by se to poznalo samo (HDR, Funkce-43)
-            const float day = std::max({ light.diffuse.r + light.ambient.r, light.diffuse.g + light.ambient.g, light.diffuse.b + light.ambient.b });
-            addLamps(out, s, 1.0f / (1.0f + 8.0f * std::max(day - 0.25f, 0.0f)));
+            const Render::LightColor all = light.diffuse + light.ambient;
+            const float brightness = std::max({ all.r, all.g, all.b });
+            const float lampStrength = 1.0f / (1.0f + 8.0f * std::max(brightness - 0.25f, 0.0f));
+            addLamps(out, state, lampStrength);
+
             out.drawStatic(pieces);
-            drawHand(out, s);
-            sky.drawRain(out, s.position, s.seconds, s.air, light);
+            drawHand(out, state);
+            sky.drawRain(out, state.position, state.seconds, state.air, light);
         }
     };
+
+    // ---- prikazova radka ----
+
+    struct Options
+    {
+        ViewerGame game;
+        Host::BackendRequest backend = Host::BackendRequest::Auto;
+        Host::Settings settings;
+    };
+
+    // Cely text musi byt jedno cislo.
+    template <typename Number>
+    bool parseNumber(const std::string& text, Number& value)
+    {
+        std::istringstream in(text);
+        return in >> value && in.eof();
+    }
+
+    // cislo v mezich, jinak chyba s danym textem
+    template <typename Number>
+    Number numberBetween(const std::string& text, Number lowest, Number highest, const std::string& errorText)
+    {
+        Number value{};
+        if (!parseNumber(text, value) || !(value >= lowest && value <= highest))
+        {
+            throw std::runtime_error(errorText);
+        }
+        return value;
+    }
+
+    // Prepinace jsou popsane na zacatku souboru; args[0] je program.
+    void parseArguments(const std::vector<std::string>& args, Options& options)
+    {
+        ViewerGame& game = options.game;
+        Host::Settings& settings = options.settings;
+        size_t i = 1;
+        const auto nextValue = [&]() -> const std::string&
+        {
+            if (i + 1 >= args.size())
+            {
+                throw std::runtime_error("prepinac " + args[i] + " potrebuje hodnotu");
+            }
+            return args[++i];
+        };
+
+        for (; i < args.size(); ++i)
+        {
+            const std::string& arg = args[i];
+            if (arg == "--data")
+            {
+                game.dataDir = nextValue();
+            }
+            else if (arg == "--hodina")
+            {
+                const bool valid = parseNumber(nextValue(), game.startHour);
+                if (!valid || !(game.startHour >= 0.0f && game.startHour < 24.0f))
+                {
+                    throw std::runtime_error("--hodina chce cislo od 0 do 24 (treba 21.5)");
+                }
+            }
+            else if (arg == "--pocasi")
+            {
+                game.startWeather = nextValue();
+            }
+            else if (arg == "--pochoden")
+            {
+                game.torchAtStart = true;
+            }
+            else if (arg == "--stiny")
+            {
+                game.shadowDistance = numberBetween(nextValue(), 0.0f, 2000.0f,
+                    "--stiny chce dosah stinu v metrech 0 az 2000 (0 = bez stinu)");
+            }
+            else if (arg == "--mekkost")
+            {
+                game.softness = numberBetween(nextValue(), 0.0f, 10.0f,
+                    "--mekkost chce nasobek 0 az 10 (1 = vychozi, 0 = ostre stiny)");
+            }
+            else if (arg == "--svetel" || arg == "--stinicich")
+            {
+                constexpr int kMaxLights = int(Render::PointLights::kMax);
+                const std::string errorText = arg + " chce cislo 0 az " + std::to_string(kMaxLights);
+                uint32_t& target = arg == "--svetel" ? game.lightLimit : settings.render.pointShadowLights;
+                target = uint32_t(numberBetween(nextValue(), 0, kMaxLights, errorText));
+            }
+            else if (arg == "--msaa")
+            {
+                settings.render.samples = numberBetween<decltype(settings.render.samples)>(nextValue(), 1, 16,
+                    "--msaa chce pocet vzorku na pixel 1 az 16 (1 = bez vyhlazovani)");
+            }
+            else if (arg == "--stats")
+            {
+                settings.render.triangleStats = true;   // trojuhelniky v titulku
+            }
+            else if (arg == "--telemetrie")
+            {
+                // telemetrie snimku a kroku logiky, volitelne i do souboru CSV
+                settings.render.telemetry = true;
+                const bool hasFile = i + 1 < args.size() && args[i + 1][0] != '-';
+                if (hasFile)
+                {
+                    settings.render.telemetryCsv = nextValue();
+                }
+            }
+            else if (arg == "--pohledy")
+            {
+                settings.splitView = true;
+            }
+            else if (arg == "--bez-vsync")
+            {
+                // mereni: snimky bez vazby na obrazovku a bez stropu
+                settings.render.vsync = false;
+                settings.render.fpsLimit = 0;
+            }
+            else if (arg == "--backend" || arg == "--present")
+            {
+                Host::applyHostOption(arg, nextValue(), options.backend, settings.presenter);
+            }
+            else
+            {
+                throw std::runtime_error("neznamy prepinac: " + arg
+                    + " (znam --data, --stats, --telemetrie, --bez-vsync, --pohledy, --hodina, --pocasi, --msaa,"
+                    + " --stiny, --mekkost, --svetel, --stinicich, --pochoden, "
+                    + std::string(Host::kHostOptionsHelp) + ")");
+            }
+        }
+    }
 
 }
 
@@ -1007,130 +869,21 @@ int main()
 {
     try
     {
+        Options options;
+        options.settings.render.pointShadowLights = 3;
         // argumenty v UTF-8 - cesty v enginu jsou UTF-8, argv z main by byl
         // v ANSI kodove strance a cesta s diakritikou by se nenasla
-        const std::vector<std::string> args = Platform::commandLineArgumentsUtf8();
-        const int argc = static_cast<int>(args.size());
+        parseArguments(Platform::commandLineArgumentsUtf8(), options);
 
-        ViewerGame game;
-        Host::BackendRequest backend = Host::BackendRequest::Auto;
-        Host::Settings settings;
-        settings.render.pointShadowLights = 3;
-
-        // --data <slozka>, --stats (trojuhelniky v titulku),
-        // --telemetrie [soubor.csv] (telemetrie snimku a kroku logiky),
-        // --bez-vsync (mereni), --backend auto|dib|cuda|opengl|d3d12 (verifier-gui -Backend),
-        // --present auto|gdi|d3d11|d3d12, --hodina <0..24>, --pocasi <jmeno>
-        for (int i = 1; i < argc; ++i)
-        {
-            const std::string arg = args[i];
-            if (arg == "--stats")
-            {
-                settings.render.triangleStats = true;
-                continue;
-            }
-            if (arg == "--telemetrie")
-            {
-                settings.render.telemetry = true;
-                if (i + 1 < argc && args[i + 1][0] != '-')
-                {
-                    settings.render.telemetryCsv = args[++i];
-                }
-                continue;
-            }
-            if (arg == "--pohledy")
-            {
-                settings.splitView = true;
-                continue;
-            }
-            if (arg == "--mekkost" && i + 1 < argc)
-            {
-                std::istringstream value(args[++i]);
-                if (!(value >> game.softness) || !value.eof() || !(game.softness >= 0.0f && game.softness <= 10.0f))
-                {
-                    throw std::runtime_error("--mekkost chce nasobek 0 az 10 (1 = vychozi, 0 = ostre stiny)");
-                }
-                continue;
-            }
-            if (arg == "--pochoden")
-            {
-                game.torchAtStart = true;
-                continue;
-            }
-            if (arg == "--bez-vsync")
-            {
-                settings.render.vsync = false;
-                settings.render.fpsLimit = 0;
-                continue;
-            }
-            if (arg == "--msaa" && i + 1 < argc)
-            {
-                std::istringstream value(args[++i]);
-                if (!(value >> settings.render.samples) || !value.eof() || settings.render.samples < 1 || settings.render.samples > 16)
-                {
-                    throw std::runtime_error("--msaa chce pocet vzorku na pixel 1 az 16 (1 = bez vyhlazovani)");
-                }
-                continue;
-            }
-            if (arg == "--stiny" && i + 1 < argc)
-            {
-                std::istringstream value(args[++i]);
-                if (!(value >> game.shadowDistance) || !value.eof() || !(game.shadowDistance >= 0.0f && game.shadowDistance <= 2000.0f))
-                {
-                    throw std::runtime_error("--stiny chce dosah stinu v metrech 0 az 2000 (0 = bez stinu)");
-                }
-                continue;
-            }
-            if ((arg == "--svetel" || arg == "--stinicich") && i + 1 < argc)
-            {
-                std::istringstream value(args[++i]);
-                int count = 0;
-                if (!(value >> count) || !value.eof() || count < 0 || count > int(Render::PointLights::kMax))
-                {
-                    throw std::runtime_error(arg + " chce cislo 0 az " + std::to_string(Render::PointLights::kMax));
-                }
-                (arg == "--svetel" ? game.lightLimit : settings.render.pointShadowLights) = uint32_t(count);
-                continue;
-            }
-            if ((arg == "--data" || arg == "--svetel" || arg == "--stinicich" || arg == "--stiny" || arg == "--mekkost" || arg == "--msaa" || arg == "--backend" || arg == "--present" || arg == "--hodina" || arg == "--pocasi") && i + 1 >= argc)
-            {
-                throw std::runtime_error("prepinac " + arg + " potrebuje hodnotu");
-            }
-            if (arg == "--data")
-            {
-                game.dataDir = args[++i];
-            }
-            else if (arg == "--pocasi")
-            {
-                game.startWeather = args[++i];
-            }
-            else if (arg == "--hodina")
-            {
-                std::istringstream value(args[++i]);
-                if (!(value >> game.startHour) || !(game.startHour >= 0.0f && game.startHour < 24.0f))
-                {
-                    throw std::runtime_error("--hodina chce cislo od 0 do 24 (treba 21.5)");
-                }
-            }
-            else if (arg == "--backend" || arg == "--present")
-            {
-                Host::applyHostOption(arg, args[++i], backend, settings.presenter);
-            }
-            else
-            {
-                throw std::runtime_error("neznamy prepinac: " + arg + " (znam --data, --stats, --telemetrie, --bez-vsync, --pohledy, --hodina, --pocasi, --msaa, --stiny, --mekkost, --svetel, --stinicich, --pochoden, "
-                                         + std::string(Host::kHostOptionsHelp) + ")");
-            }
-        }
-
-        settings.render.shadowMapSize = game.shadowDistance > 0.0f ? 4096 : 0;
-        settings.render.pointLights = game.lightLimit;
+        Host::Settings& settings = options.settings;
+        settings.render.shadowMapSize = options.game.shadowDistance > 0.0f ? 4096 : 0;
+        settings.render.pointLights = options.game.lightLimit;
         settings.width = 1280;
         settings.height = 720;
         settings.title = "Svet";
         settings.mouseLook = true;
 
-        Host::runWithBackend(game, settings, backend);
+        Host::runWithBackend(options.game, settings, options.backend);
     }
     catch (const std::exception& error)
     {

@@ -24,6 +24,7 @@
     <ClCompile Include="src\main.cpp" />
   </ItemGroup>
   <ItemGroup>
+    <ClInclude Include="src\SceneFile.h" />
     <ClInclude Include="src\Weather.h" />
   </ItemGroup>
   <PropertyGroup Label="Globals">
