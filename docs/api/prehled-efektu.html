@@ -40,7 +40,8 @@ Závazný popis každé položky je v komentáři u její deklarace.</p>
   <tr><td>Normálová mapa</td><td><span class="state plan">karta</span></td><td><code>.normalMap = mapa, .normalStrength = 1.0f</code></td><td>Mapu z výšek udělá <code>normalMapFromHeight</code>. Vypíná <code>setNormalMaps(false)</code>.</td></tr>
   <tr><td>Odlesk světla</td><td><span class="state plan">karta</span></td><td><code>.specular = 0.05f, .shininess = 32.0f</code></td><td>Voda 0,02 a ostrost 300. Zrcadlí jen světla, ne okolí. Vypíná <code>setSpecular(false)</code>.</td></tr>
   <tr><td>Vynechání rubu</td><td><span class="state ready">vše*</span></td><td><code>.cullBack = true</code></td><td>Jen pro uzavřená tělesa. * CUDA zatím kreslí obě strany.</td></tr>
-  <tr><td>Vlastní pohyb vrcholů</td><td><span class="state ready">vše</span></td><td><code>.vertexShader = &amp;kVertexProgram&lt;MujShader&gt;</code></td><td>Parametry: <code>setVertexParams&lt;MujShader&gt;(…)</code>. Vzor: <code>Examples/Tatry/src/VertexEarthCurvature.h</code>; vítr ve stromech, který hýbe i blízkým stínem (<code>kCastsShadow</code>): <code>Examples/Svet/src/VertexWind.h</code>.</td></tr>
+  <tr><td>Vlastní pohyb vrcholů</td><td><span class="state ready">vše</span></td><td><code>.vertexShader = &amp;kVertexProgram&lt;MujShader&gt;</code></td><td>Parametry: <code>setVertexParams&lt;MujShader&gt;(…)</code>. Vzor: <code>Examples/Tatry/src/VertexEarthCurvature.h</code>; vítr ve stromech, keřích a trávě, který hýbe i blízkým stínem (<code>kCastsShadow</code>): <code>Examples/Svet/src/VertexWind.h</code>.</td></tr>
+  <tr><td>Vlastní hodnoty vrcholu</td><td><span class="state ready">vše</span></td><td><code>mesh.customCount = 3; mesh.custom = …</code></td><td>1 až 4 čísla na vrchol, která dostane vlastní vertex shader jako <code>custom</code> (třeba jak moc se vrchol ohýbá). Umí je i <code>.glmesh</code>.</td></tr>
 </table>
 
 <h3>Světlo a stíny</h3>
@@ -106,7 +107,6 @@ out.drawStatic(sada);</code></pre>
 <h2>Co zatím neumí</h2>
 <table>
   <tr><th>Co</th><th>Backlog</th></tr>
-  <tr><td>Vítr ve stromech a trávě</td><td><code>Funkce-60</code></td></tr>
   <tr><td>Místní mlha a částice</td><td><code>Funkce-61</code></td></tr>
   <tr><td>Vlnění horkého vzduchu nad ohněm</td><td><code>Funkce-58</code></td></tr>
   <tr><td>Přesvětlení a převod tónů (HDR)</td><td><code>Funkce-43</code></td></tr>
