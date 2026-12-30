@@ -7,6 +7,7 @@
 
 #include <cmath>
 #include <string>
+#include <utility>
 
 #include "MeshFactory.h"
 #include "Mtx4.h"
@@ -187,6 +188,16 @@ namespace
             const Facing f = facingAwayFrom(mirrored, 0.0f, 0.0f, 0.0f);
             check(f.front == 0 && f.back == 12,
                 "orientace: zrcadleni lic a rub prohodi, jak upozornuje komentar (" + facingText(f) + ")");
+        }
+        {
+            // na docasnem meshi se data jen predaji, i pres vic uprav za sebou
+            MeshData source = MeshFactory::CreateCube(2.0f);
+            const Vec4* const vertices = source.positions.data();
+            const uint32_t* const indices = source.indices.data();
+            const MeshData moved = std::move(source).applyTransformation(Mtx4::Translation(5.0f, 0.0f, 0.0f)).flipFaces();
+            const Facing f = facingAwayFrom(moved, 5.0f, 0.0f, 0.0f);
+            check(moved.positions.data() == vertices && moved.indices.data() == indices && f.front == 0 && f.back == 12,
+                "orientace: upravy docasneho meshe data nekopiruji a provedou se (" + facingText(f) + ")");
         }
     }
 

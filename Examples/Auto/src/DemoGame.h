@@ -171,7 +171,7 @@ struct DemoGame
         scene.camera.farZ = (cameraFarZ > 0.0f) ? cameraFarZ : world.cameraFarZ;
 
         // koule ma normaly vrcholu (hladke osvetleni, Funkce-1)
-        auto smoothMesh = [&resources](GLibpp::Geometry::MeshData mesh)
+        auto smoothMesh = [&resources](GLibpp::Geometry::MeshData&& mesh)
         {
             GLibpp::Geometry::MeshModifier::SmoothNormals(mesh);
             return resources.meshRegister(std::move(mesh));

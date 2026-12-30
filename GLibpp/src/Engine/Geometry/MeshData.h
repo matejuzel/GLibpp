@@ -99,8 +99,9 @@ struct MeshData
 
     // Transformuje vrcholy i normaly na miste. Orientaci zachova rotace, posun a kladne
     // meritko; zrcadleni (zaporny determinant) lic a rub prohodi - po nem je
-    // potreba zavolat flipFaces().
-    MeshData& applyTransformation(const Mtx4& mtx)
+    // potreba zavolat flipFaces(). Na docasnem meshi (CreateCube().applyTransformation(m))
+    // vraci mesh sam, ne odkaz: da se predat dal bez kopie dat.
+    MeshData& applyTransformation(const Mtx4& mtx) &
     {
         for (Vec4& v : positions)
         {
@@ -129,10 +130,16 @@ struct MeshData
         return *this;
     }
 
+    [[nodiscard]] MeshData applyTransformation(const Mtx4& mtx) &&
+    {
+        applyTransformation(mtx);   // *this ma jmeno, vola se varianta vyse
+        return std::move(*this);
+    }
+
     // Prohodi lic a rub vsech trojuhelniku a otoci normaly. Je to nastroj pro data s opacnou
     // orientaci, nez je konvence vyse (cizi model, zrcadlena geometrie) - pro
     // meshe z MeshFactory a pro bezne .obj se volat nema.
-    MeshData& flipFaces()
+    MeshData& flipFaces() &
     {
         for (size_t i = 0; i + 2 < indices.size(); i += 3)
         {
@@ -143,6 +150,12 @@ struct MeshData
             n = -n;
         }
         return *this;
+    }
+
+    [[nodiscard]] MeshData flipFaces() &&
+    {
+        flipFaces();
+        return std::move(*this);
     }
 };
 

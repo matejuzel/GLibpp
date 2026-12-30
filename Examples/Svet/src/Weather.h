@@ -502,7 +502,7 @@ namespace Weather
             const MaterialHandle cloud = resources.materialRegister({ .shader = shader, .texture = assets.texture("obloha_mraky.png"),
                 .blend = true, .motion = { .scrollU = 0.0022f, .scrollV = 0.0009f } });
             const MaterialHandle face = resources.materialRegister({ .shader = shader, .texture = assets.texture("obloha_mesic.png"), .blend = true });
-            const auto registerItem = [&](GLibpp::Geometry::MeshData mesh, MaterialHandle material)
+            const auto registerItem = [&](GLibpp::Geometry::MeshData&& mesh, MaterialHandle material)
             {
                 return MeshInstance{ .mesh = resources.meshRegister(std::move(mesh)), .material = material };
             };

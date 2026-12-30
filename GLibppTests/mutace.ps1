@@ -961,6 +961,16 @@ $mutations = @(
            New = '0, 2, 1,
         2, 0, 3' }) },
 
+    @{ Name = "docasny mesh: posun ho zkopiruje"; File = $mesh; Edits = @(
+        @{ Old = 'applyTransformation(mtx);   // *this ma jmeno, vola se varianta vyse
+        return std::move(*this);'
+           New = 'applyTransformation(mtx);
+        return *this;' }) },
+    @{ Name = "docasny mesh: prohozeni stran ho zkopiruje"; File = $mesh; Edits = @(
+        @{ Old = '        flipFaces();
+        return std::move(*this);'
+           New = '        flipFaces();
+        return *this;' }) },
     @{ Name = "orientace: flipFaces nic neprohodi"; File = $mesh; Edits = @(
         @{ Old = 'std::swap(indices[i + 1], indices[i + 2]);'
            New = 'std::swap(indices[i + 1], indices[i + 1]);' }) },

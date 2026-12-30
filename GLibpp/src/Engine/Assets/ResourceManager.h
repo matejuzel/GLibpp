@@ -62,7 +62,9 @@ namespace GLibpp::Assets
         // Data musi byt platna (MeshData::isValid) - overi se tady, jednou, a
         // vykreslovani na to spoleha. Neplatna = chyba programatora (viz uvod).
         // vraci handle okamzite; volajici nesmi predpokladat synchronni rezidenci dat v backendu
-        MeshHandle meshRegister(Geometry::MeshData mesh)
+        // Data si necha, proto &&: volajici preda docasny objekt nebo napise
+        // std::move, kopii si musi rict (MeshData(mesh)).
+        MeshHandle meshRegister(Geometry::MeshData&& mesh)
         {
             if (rejected(isFrozen(), Misuse::AfterFreeze, "meshRegister"))
             {
@@ -263,8 +265,8 @@ namespace GLibpp::Assets
 
         // textury - stejny kontrakt jako meshe: registrace jen pred freeze,
         // nahrani pres FramePipeline::uploadResources (textureForEach -> backend.textureRegister);
-        // data musi byt platna (TextureData::isValid)
-        TextureHandle textureRegister(TextureData texture)
+        // data musi byt platna (TextureData::isValid) a necha si je (&&) jako meshRegister
+        TextureHandle textureRegister(TextureData&& texture)
         {
             if (rejected(isFrozen(), Misuse::AfterFreeze, "textureRegister"))
             {

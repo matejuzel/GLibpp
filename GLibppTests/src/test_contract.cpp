@@ -10,6 +10,7 @@
 #include "TestRunner.h"
 
 #include <cstring>
+#include <type_traits>
 #include <utility>
 
 #include "Contract.h"
@@ -141,7 +142,11 @@ namespace
 
             Geometry::MeshData withoutUv = good;
             withoutUv.uvs.clear();
-            check(res.meshIsValid(res.meshRegister(good)) && res.meshIsValid(res.meshRegister(withoutUv))
+            // pojmenovana data se nepredaji omylem kopii: musi se napsat std::move, nebo kopie
+            using Resources = Assets::ResourceManager;
+            static_assert(!std::is_invocable_v<decltype(&Resources::meshRegister), Resources&, Geometry::MeshData&>);
+            static_assert(!std::is_invocable_v<decltype(&Resources::textureRegister), Resources&, Assets::TextureData&>);
+            check(res.meshIsValid(res.meshRegister(Geometry::MeshData(good))) && res.meshIsValid(res.meshRegister(std::move(withoutUv)))
                 && res.meshIsValid(res.meshRegister(Geometry::MeshData{})),
                 "assety: platny mesh, mesh bez UV i prazdny mesh se zaregistruji");
         }
