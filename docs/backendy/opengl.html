@@ -65,6 +65,9 @@
 <h3>Bodová světla</h3>
 <p>Seznam světel jde na kartu jednou za snímek do vlastního bufferu (SSBO na místě 6), s každým kreslením jen jejich počet a převod do světa. Pixel shader projde všechna a sečte ta, v jejichž dosahu je; součet nad plnou barvu ztlumí celý, aby se nezměnil odstín. Světlo se stínem nakreslí své okolí šesti pohledy po 90 stupních do společné mapy a shader z ní čte okolí 4 × 4 texelů. Stěna, na kterou kamera nevidí, se nekreslí. Změřeno na notebooku ve Světě (Debug, D3D12, 1280 × 720): světla bez stínů pod rozlišením měření, první stínící světlo asi 4 ms na snímek, druhé asi 5 ms.</p>
 
+<h3>Normálové mapy</h3>
+<p>Pixel shader čte druhou texturu a normálou z ní natočí normálu povrchu. Kudy na povrchu textura běží, spočítá z toho, jak se mezi sousedními pixely mění poloha a UV, takže mesh nemusí mít tangenty. Natočená normála platí pro slunce i bodová světla; stíny a jejich odsazení dál používají normálu povrchu. Na ploše téměř odvrácené od světla se nerovnosti ztlumí, aby se nerozsvítila strana ve stínu. Zmenšené úrovně jsou obyčejný průměr: shader výsledek srovná na jednotkovou délku, takže se nerovnosti v dálce vyhladí a nezrní. Kreslení bez mapy stojí jen podmínky.</p>
+
 <h3>Vyhlazování hran</h3>
 <p>Hrany vyhlazuje karta (MSAA): každý pixel má několik vzorků (<code>RenderSettings::samples</code>, výchozí 4) a hotový obraz je jejich průměr. Tvar z alfa testu (listí, tráva) se rozhoduje v místě každého vzorku zvlášť, takže má hladký okraj taky; s jedním vzorkem platí nejbližší texel jako na DIB. Textury mají vždy jeden vzorek. Sloučení dělá <code>glBlitNamedFramebuffer</code> před čtením snímku a při zachycení barvy; zachycená hloubka je z prvního vzorku.</p>
 
