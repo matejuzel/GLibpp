@@ -1,7 +1,8 @@
 ﻿<?xml version="1.0" encoding="utf-8"?>
 <Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <!-- Priklad: prulet pripravenym 3D svetem - ctvrte pouziti enginu (backlog Funkce-18).
-       Data nejsou v repu (pripravuje je tools\priprav_svet.py z OBJ s materialy).
+       V repu je jen maly ukazkovy svet data\ukazkovy_svet; jina data pripravuje
+       tools\priprav_svet.py z OBJ s materialy.
        Jen x64, stejne jako testy.
        Projekt nema ZADNE vlastni nastaveni prekladu: C++20, /utf-8, varovani, slozky
        s hlavickami enginu i podsystem prichazeji z Directory.Build.props v koreni repa;

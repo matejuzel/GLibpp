@@ -9,7 +9,7 @@ paths:
 
 Analyses, decision write-ups and diagrams that should outlive a conversation live under `docs/`, indexed by `docs/README.md` (read it for the naming rules): dated snapshots in `docs/analyzy/` as `RRRR-MM-DD-tema.md`, living diagrams in `docs/schema/`. Never drop such files into the repo root, and add every new document to the table in `docs/README.md`. The current analysis is `docs/analyzy/2026-12-08-kvalita-a-architektura.md`.
 
-**Working outputs go to `work/`** (owner's instruction, 2026-12-08): screenshots, logs, measurement results, run directories and one-off helper scripts produced while verifying something belong in the `work/` folder in the repo root, not in the system temp directory or anywhere else in the tree. The folder is in `.gitignore` and is never committed; anything worth keeping moves to `docs/`.
+**Working outputs go to `work/`** (owner's instruction, 2026-12-08): screenshots, logs, measurement results, run directories and one-off helper scripts produced while verifying something belong in the `work/` folder in the repo root, not in the system temp directory or anywhere else in the tree. Pictures (screenshots, previews) go into a subfolder named after the day, `work/YYYYMMDD/` (owner, 2026-12-30). The folder is in `.gitignore` and is never committed; anything worth keeping moves to `docs/`.
 
 ## The backlog: `docs/backlog.md`
 

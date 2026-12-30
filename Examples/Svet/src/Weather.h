@@ -467,7 +467,8 @@ namespace Weather
     {
     public:
 
-        static constexpr size_t kCommands = 64;   // kolik prikazu nejvys prida draw + drawRain
+        // kolik prikazu nejvys prida draw (16) + drawRain (svetlo, blizky a vzdaleny dest)
+        static constexpr size_t kCommands = 16 + 1 + 3 * 4 * 3 + 5 * 4 * 5;
 
         void setup(GLibpp::Assets::AssetLoader& assets, GLibpp::Assets::ResourceManager& resources)
         {
@@ -500,6 +501,7 @@ namespace Weather
             }
             m_stars = item(stars(), plain);
             m_rain = item(rain(), plain);
+            m_rainFar = item(rainFar(), plain);
         }
 
         void draw(GLibpp::Render::DrawList& out, const Vec4& eye, float t, const Air& air, const Lighting& light) const
@@ -580,6 +582,7 @@ namespace Weather
                     }
                 }
             }
+            drawRainFar(out, eye, seconds, drops.color);
         }
 
     private:
@@ -589,7 +592,42 @@ namespace Weather
 
         static constexpr float kRadius = 1000.0f;
         static constexpr float kRainBox = 9.0f;
+        static constexpr float kRainFarBox = 18.0f;
         static constexpr size_t kCloudLevels = 24, kMoonLevels = 24;
+
+        // Zavoje deste v dalce: vetsi kostky s ridsimi, ale sirsimi kapkami,
+        // tenke by se tam ztratily pod velikosti pixelu. Kostka u kamery a na
+        // okraji mizi do ztracena (podle vodorovne vzdalenosti stredu), takze
+        // siroke kapky nerusi zblizka a kostky pri letu nenaskakuji.
+        void drawRainFar(GLibpp::Render::DrawList& out, const Vec4& eye, double seconds, const GLibpp::Core::Color& tone) const
+        {
+            const auto cell = [](float x) { return std::floor(x / kRainFarBox) * kRainFarBox; };
+            const float baseX = cell(eye.x);
+            const float baseY = cell(eye.y) - float(std::fmod(seconds * 13.0, double(kRainFarBox)));
+            const float baseZ = cell(eye.z);
+            MeshInstance drops = m_rainFar;
+            for (int z = -2; z <= 2; ++z)
+            {
+                for (int x = -2; x <= 2; ++x)
+                {
+                    const float left = baseX + float(x) * kRainFarBox;
+                    const float front = baseZ + float(z) * kRainFarBox;
+                    const float away = std::hypot(left + 0.5f * kRainFarBox - eye.x, front + 0.5f * kRainFarBox - eye.z);
+                    // nova kostka prijde az ve 2,5 delky hrany
+                    const float shown = smooth(9.0f, 22.0f, away) * (1.0f - smooth(30.0f, 2.5f * kRainFarBox, away));
+                    drops.color = tone;
+                    drops.color.a = static_cast<uint8_t>(float(tone.a) * shown + 0.5f);
+                    if (drops.color.a == 0)
+                    {
+                        continue;
+                    }
+                    for (int y = -1; y <= 2; ++y)
+                    {
+                        out.drawMesh(Mtx4::Translation(left, baseY + float(y) * kRainFarBox, front), drops);
+                    }
+                }
+            }
+        }
 
         static uint32_t white(float alpha)
         {
@@ -718,13 +756,31 @@ namespace Weather
         // rozplyvaji. Hustsi a jemnejsi nez ve hre (vlastnik, 2026-12-29).
         static MeshData rain()
         {
+            return drops({ .count = 1400, .box = kRainBox, .halfWidth = 0.003f, .length = 0.3f, .longer = 0.45f, .bright = 0.35f, .brighter = 0.4f });
+        }
+
+        // kostka vzdaleneho deste (drawRainFar)
+        static MeshData rainFar()
+        {
+            return drops({ .count = 2200, .box = kRainFarBox, .halfWidth = 0.014f, .length = 0.9f, .longer = 0.9f, .bright = 0.35f, .brighter = 0.35f });
+        }
+
+        // rozmery v metrech; delka a jas kapky = zaklad + nahodna cast druheho cisla
+        struct Drops
+        {
+            uint32_t count;
+            float box, halfWidth, length, longer, bright, brighter;
+        };
+
+        static MeshData drops(const Drops& d)
+        {
             MeshData m;
             Dice dice;
-            for (uint32_t i = 0; i < 1400; ++i)
+            for (uint32_t i = 0; i < d.count; ++i)
             {
-                const float x = dice() * kRainBox, y = dice() * kRainBox, z = dice() * kRainBox, a = dice() * 3.14159265f;
-                const float length = 0.3f + 0.45f * dice(), dx = std::cos(a) * 0.003f, dz = std::sin(a) * 0.003f;
-                const float bright = 0.35f + 0.4f * dice();
+                const float x = dice() * d.box, y = dice() * d.box, z = dice() * d.box, a = dice() * 3.14159265f;
+                const float length = d.length + d.longer * dice(), dx = std::cos(a) * d.halfWidth, dz = std::sin(a) * d.halfWidth;
+                const float bright = d.bright + d.brighter * dice();
                 for (const Vec4& p : { Vec4(x - dx, y, z - dz, 1.0f), Vec4(x + dx, y, z + dz, 1.0f), Vec4(x + 0.03f, y + length, z, 1.0f) })
                 {
                     m.indices.push_back(uint32_t(m.positions.size()));
@@ -735,7 +791,7 @@ namespace Weather
             return m;
         }
 
-        MeshInstance m_haze, m_horizon, m_cover, m_halo, m_disc, m_stars, m_rain;
+        MeshInstance m_haze, m_horizon, m_cover, m_halo, m_disc, m_stars, m_rain, m_rainFar;
         std::array<MeshInstance, kCloudLevels> m_clouds;
         std::array<MeshInstance, kMoonLevels> m_moon;
     };

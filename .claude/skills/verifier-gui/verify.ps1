@@ -192,7 +192,7 @@ elseif ($Screenshot -ne "") {
 # te smycky se poridi dva snimky a porovnaji se; WM_CANCELMODE pak okno pusti.
 # Ma smysl jen u programu, ktery se sam hybe (Krychle).
 if ($TestDrag) {
-    $dragDir = Join-Path $repoRoot "work\verify-drag"
+    $dragDir = Join-Path $repoRoot ("work\{0:yyyyMMdd}\verify-drag" -f (Get-Date))
     New-Item -ItemType Directory -Force $dragDir | Out-Null
     $shotA = Join-Path $dragDir "$App-tazeni-1.png"
     $shotB = Join-Path $dragDir "$App-tazeni-2.png"
@@ -249,7 +249,7 @@ if ($TestDrag) {
 # volajici podle toho, co ma program delat: jestli se obraz hybal pred kliknutim,
 # jestli stoji pri drzenem tlacitku bez pohybu a jestli stoji po pusteni.
 if ($TestMouseDrag) {
-    $mouseDir = Join-Path $repoRoot "work\verify-mouse"
+    $mouseDir = Join-Path $repoRoot ("work\{0:yyyyMMdd}\verify-mouse" -f (Get-Date))
     New-Item -ItemType Directory -Force $mouseDir | Out-Null
     $hwnd = $p.MainWindowHandle
     if (-not (Set-AppForeground $hwnd)) {

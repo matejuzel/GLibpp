@@ -5,10 +5,10 @@
 #
 # Pouziti (z korene repa):
 #   powershell -NoProfile -ExecutionPolicy Bypass -File docs\schema\over.ps1
-#   ... -Tab 5 -Screenshot work\schema-p5.png          snimek zalozky 5
-#   ... -Tab 2 -Screenshot work\schema-p2.png -Height 1500
-#   ... -Api racingwheel -Screenshot work\api.png       detail rozhrani v zalozce 6
-#   ... -Mod input -Screenshot work\mod.png             detail celku v zalozce 7
+#   ... -Tab 5 -Screenshot work\20261230\schema-p5.png          snimek zalozky 5
+#   ... -Tab 2 -Screenshot work\20261230\schema-p2.png -Height 1500
+#   ... -Api racingwheel -Screenshot work\20261230\api.png       detail rozhrani v zalozce 6
+#   ... -Mod input -Screenshot work\20261230\mod.png             detail celku v zalozce 7
 # Navratovy kod 0 = matice zavislosti ma tolik bunek, kolik ma mit, a mapa API
 # ukazuje vsechna rozhrani, mapa modulu vsechny celky (s -Api / -Mod i to, ze se
 # detail vykreslil).

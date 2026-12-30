@@ -31,7 +31,8 @@
 //                    a stinu (ohen, lava)
 // Slozka se zada --data <slozka>, jinak kDefaultData; relativni cesta se
 // hleda vuci pracovni slozce a slozce nad ni, pak vuci slozce exe a jejim nadrazenym (koren
-// repa). Data nejsou v gitu.
+// repa). V gitu je jen maly ukazkovy svet data/ukazkovy_svet (vypocital ho
+// tools/ukazkovy_svet.py), jina data ne.
 //
 // Ovladani (jako Tatry):
 //   kliknuti do okna   zamkne kurzor - mys pak otaci pohledem
