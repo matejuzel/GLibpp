@@ -14,6 +14,7 @@
 #include "RenderBackend.h"
 #include "RenderTargetDescriptor.h"
 #include "ResourceHandles.h"
+#include "TargetCopy.h"
 #include "TargetHandle.h"
 #include "TextureData.h"
 #include "VertexProgram.h"
@@ -413,6 +414,39 @@ namespace GLibpp::Render
         void targetCopyDepthGray(TargetHandle src, TargetHandle dst) noexcept
         {
             backend.targetCopyDepthGray(src, dst);
+        }
+
+        // Precte obsah targetu do pameti procesoru (ukladani snimku): barvu,
+        // nebo hloubku vcetne mapy stinu. Vola se mezi snimky, po finishFrame, a
+        // cte, co je v targetu ted; obraz z finishFrame plati dal. S vic
+        // vzorky na pixel je barva slozena, hloubka ma jeden ze vzorku.
+        // Pomale: ceka na kartu a alokuje. false = neplatny handle, backend to
+        // neumi, nebo se to nepovedlo; out je prazdny a krome neplatneho handlu
+        // se to pokazde nahlasi.
+        bool targetRead(TargetHandle target, TargetCopy& out) noexcept
+        {
+            out = {};
+            try
+            {
+                if (backend.targetRead(target, out))
+                {
+                    return true;
+                }
+                if (backend.targetIsValid(target))
+                {
+                    Core::Log::error("backend: targetRead selhalo: target nejde precist");
+                }
+            }
+            catch (const std::exception& e)
+            {
+                Core::Log::error("backend: targetRead selhalo: %s", e.what());
+            }
+            catch (...)
+            {
+                Core::Log::error("backend: targetRead selhalo");
+            }
+            out = {};
+            return false;
         }
 
         // ---- streamovane textury (backlog Streaming-12) ----

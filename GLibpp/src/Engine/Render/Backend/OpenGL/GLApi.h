@@ -55,6 +55,7 @@ namespace GLibpp::Render
         inline constexpr uint32_t kTextureSamples = 0x9106;
         inline constexpr uint32_t kNearest = 0x2600;
         inline constexpr uint32_t kColorBufferBit = 0x4000;
+        inline constexpr uint32_t kDepthBufferBit = 0x0100;
         inline constexpr uint32_t kUnsignedInt8888Rev = 0x8367;
         inline constexpr uint32_t kFloat = 0x1406;
         inline constexpr uint32_t kColor = 0x1800;

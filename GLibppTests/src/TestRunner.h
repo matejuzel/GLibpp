@@ -63,6 +63,7 @@ namespace GLibppTests
     void runSimulationStateTests();
     void runStaticSetTests();
     void runShadowTests();
+    void runScreenshotTests();
     void runVertexShaderTests();
     void runFogTests();
     void runRendererTests();

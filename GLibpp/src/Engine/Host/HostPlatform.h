@@ -20,6 +20,7 @@
 #include "Sleeper.h"
 #include "TextureData.h"
 
+#include <atomic>
 #include <concepts>
 #include <cstdint>
 #include <filesystem>
@@ -41,11 +42,14 @@ namespace GLibpp::Host
         Input::InputState& input;
         Core::RunState& running;
         Core::AtomicMailbox<Render::ResizeRequest>& resizeRequest;
+        std::atomic<bool>& screenshotRequest;
+        bool screenshotKeyDown = false;   // drzena klavesa se hlasi opakovane
 
     public:
         WindowEvents(Input::InputState& input, Core::RunState& running,
-                     Core::AtomicMailbox<Render::ResizeRequest>& resizeRequest) noexcept
-            : input(input), running(running), resizeRequest(resizeRequest)
+                     Core::AtomicMailbox<Render::ResizeRequest>& resizeRequest,
+                     std::atomic<bool>& screenshotRequest) noexcept
+            : input(input), running(running), resizeRequest(resizeRequest), screenshotRequest(screenshotRequest)
         {
         }
 
@@ -60,8 +64,17 @@ namespace GLibpp::Host
             running.stop();
         }
 
+        // F9 si k tomu preda i render vlaknu jako zadost o ulozeni snimku
         void key(Input::KeyMap key, bool pressed) noexcept
         {
+            if (key == Input::KEY_F9)
+            {
+                if (pressed && !screenshotKeyDown)
+                {
+                    screenshotRequest = true;
+                }
+                screenshotKeyDown = pressed;
+            }
             input.keyboard.setKeyState(key, pressed);
         }
 
@@ -98,6 +111,7 @@ namespace GLibpp::Host
         // hra by je jinak povazovala za stale drzene.
         void focusLost() noexcept
         {
+            screenshotKeyDown = false;
             input.keyboard.releaseAll();
             input.mouse.releaseAll();
         }
@@ -131,6 +145,9 @@ namespace GLibpp::Host
     //                        a i driv, nez ctecka vznikla
     //   loadImage(cesta)     dekoduje obrazek (cesta v UTF-8), selhani vyhodi;
     //                        libovolne vlakno
+    //   saveImage(cesta, sirka, vyska, pixely)  zapise PNG, radky shora dolu:
+    //                        0xAARRGGBB (alfa se zahodi), nebo 16 bitu sede;
+    //                        selhani vyhodi; libovolne vlakno
     //   executableDirectory  slozka programu
     //   setThreadPriority    priorita volajiciho vlakna; neuspech se nehlasi. I driv,
     //                        nez platforma vznikne, a po jejim zaniku
@@ -151,7 +168,8 @@ namespace GLibpp::Host
         && std::default_initializable<typename P::Sleeper>
         && Core::Sleeper<typename P::Sleeper>
         && requires(P& platform, const P& view, WindowEvents& events, typename P::Signal& signal,
-                    typename P::Controller& controller, Input::ControllerState& wheel, const std::string& path) {
+                    typename P::Controller& controller, Input::ControllerState& wheel, const std::string& path,
+                    const std::filesystem::path& file, const uint32_t* color, const uint16_t* gray) {
             platform.connect(events);
             platform.pumpUntil(signal);
             { signal.set() } noexcept;
@@ -164,6 +182,8 @@ namespace GLibpp::Host
             controller.run();
             { platform.stopController() } noexcept;
             { P::loadImage(path) } -> std::same_as<Assets::TextureData>;
+            P::saveImage(file, 1u, 1u, color);
+            P::saveImage(file, 1u, 1u, gray);
             { P::executableDirectory() } -> std::same_as<std::filesystem::path>;
             { P::setThreadPriority(ThreadPriority::Highest) } noexcept;
             { P::writeLog(Core::LogLevel::Info, std::string_view()) } noexcept;

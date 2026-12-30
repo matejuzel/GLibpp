@@ -3,8 +3,10 @@
 #include "FramePipeline.h"
 #include "FrameStats.h"
 #include "Presenter.h"
+#include "Screenshot.h"
 #include "Telemetry.h"
 #include "TextureStreaming.h"
+#include <atomic>
 #include <cstdint>
 #include <functional>
 #include <optional>
@@ -47,6 +49,12 @@ namespace GLibpp::Render
         // set() z vlakna okna: nova velikost klientske plochy. Smycka si
         // pozadavek vybere na zacatku dalsiho snimku, posledni vyhrava.
         Core::AtomicMailbox<ResizeRequest> resizeRequest;
+
+        // Ulozeni snimku (Funkce-48): kdokoli nastavi true, smycka dalsi snimek
+        // precte z backendu a preda ho saveScreenshot. Ta bezi na render
+        // vlakne, nesmi cekat na disk ani vyhodit; prazdna = nic se necte.
+        std::atomic<bool> screenshotRequest{ false };
+        std::function<void(Screenshot&&)> saveScreenshot;
 
         // streamovane textury (Streaming-12, -13): smycka na zacatku snimku
         // zapoji hotove nahrane textury a provede pusteni (applyResults);
@@ -397,10 +405,18 @@ namespace GLibpp::Render
                 timer.tickAndFlush();
 
                 // snimek pro tento okamzik; hodiny maji spolecny pocatek s hodinami logiky
-                const FrameStepInfo info = pipeline.step(timer.sinceStart());
+                const bool shoot = control.screenshotRequest.load(std::memory_order_relaxed)
+                    && control.screenshotRequest.exchange(false) && control.saveScreenshot;
+                const FrameStepInfo info = pipeline.step(timer.sinceStart(), shoot);
                 mark(Core::FramePhase::Step);
 
-                presenter.show(backend.finishFrame(pipeline.frameInfo().framebuffer));
+                const PresentImage picture = backend.finishFrame(pipeline.frameInfo().framebuffer);
+                if (shoot) [[unlikely]]
+                {
+                    // az po zobrazeni nejde: prezenter smi se snimkem na karte jeste pracovat
+                    control.saveScreenshot(pipeline.screenshot());
+                }
+                presenter.show(picture);
 
                 // statistika snimku je kompletni az po finishFrame (CUDA)
                 if (settings.triangleStats)

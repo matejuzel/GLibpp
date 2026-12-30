@@ -1067,6 +1067,61 @@ $mutations = @(
     @{ Name = "vyhlazovani: opengl textura dostane vic vzorku"; File = $backendGl; Edits = @(
         @{ Old = 'descriptor.samples = descriptor.usage == TextureUsage::ShaderResource ? 1 :'
            New = 'descriptor.samples =' }) },
+    @{ Name = "snimek: hloubka obracene"; File = "GLibpp\src\Engine\Render\Screenshot.h"; Edits = @(
+        @{ Old = 'std::clamp(1.0f - far01, 0.0f, 1.0f)'
+           New = 'std::clamp(far01, 0.0f, 1.0f)' }) },
+    @{ Name = "snimek: hloubka linearne misto logaritmicky"; File = "GLibpp\src\Engine\Render\Screenshot.h"; Edits = @(
+        @{ Old = 'range.valid() ? std::log(range.distance(d) / range.nearZ) * scale : d'
+           New = 'd' }) },
+    @{ Name = "snimek: plati projekce posledniho kresleni"; File = "GLibpp\src\Engine\Render\Screenshot.h"; Edits = @(
+        @{ Old = 'bound = c->target.target == depthbuffer;'
+           New = 'bound = false;' }) },
+    @{ Name = "snimek: zrcatko se bere za okno"; File = "GLibpp\src\Engine\Render\Screenshot.h"; Edits = @(
+        @{ Old = 'bound = c->target.target == depthbuffer;'
+           New = 'bound = true;' }) },
+    @{ Name = "snimek: prazdno v mape stinu neni cerne"; File = "GLibpp\src\Engine\Render\Screenshot.h"; Edits = @(
+        @{ Old = ': uint16_t(0));'
+           New = ': uint16_t(6000));' }) },
+    @{ Name = "snimek: druhy snimek v teze sekunde prepise prvni"; File = "GLibpp\src\Engine\Host\ScreenshotSaver.h"; Edits = @(
+        @{ Old = 'return std::filesystem::exists(base / (name + "_barva.png")) || std::filesystem::exists(base / (name + "_hloubka.png"));'
+           New = 'return false;' }) },
+    @{ Name = "snimek: slozka se nehleda podle work"; File = "GLibpp\src\Engine\Host\ScreenshotSaver.h"; Edits = @(
+        @{ Old = 'std::filesystem::is_directory(place / *folder.begin(), ignored)'
+           New = 'false' }) },
+    @{ Name = "snimek: drzena F9 uklada porad"; File = $hostPlatform; Edits = @(
+        @{ Old = 'pressed && !screenshotKeyDown'
+           New = 'pressed' }) },
+    @{ Name = "snimek: zapis s beznou prioritou"; File = "GLibpp\src\Engine\Host\ScreenshotSaver.h"; Edits = @(
+        @{ Old = 'OS::setThreadPriority(ThreadPriority::BelowNormal);'
+           New = '' }) },
+    @{ Name = "snimek: DIB vraci NDC"; File = $backendDib; Edits = @(
+        @{ Old = 'out.depth.push_back(z * 0.5f + 0.5f);'
+           New = 'out.depth.push_back(z);' }) },
+    @{ Name = "snimek: opengl vic vzorku bez slouceni hloubky"; File = $targetGl; Edits = @(
+        @{ Old = 'isDepth() ? gl::kDepthBufferBit : gl::kColorBufferBit'
+           New = 'gl::kColorBufferBit' }) },
+    @{ Name = "snimek: d3d12 prohozene bity hloubky"; File = "GLibpp\src\Engine\Render\Backend\D3D12\Shaders\DepthBits.ps.hlsl"; Edits = @(
+        @{ Old = 'float4((bits >> 16) & 255, (bits >> 8) & 255'
+           New = 'float4((bits >> 8) & 255, (bits >> 16) & 255' }) },
+    @{ Name = "snimek: mapa stinu se nehlasi jako nakreslena"; File = $submit; Edits = @(
+        @{ Old = 'r.state.shadowMapDrawn = true;'
+           New = '' }) },
+    @{ Name = "snimek: PNG ma prohozenou cervenou a modrou"; File = "GLibpp\src\Platform\Win32\Image\ImageSaverWin32.h"; Edits = @(
+        @{ Old = 'row[x * 3 + 0] = uint8_t(pixel);'
+           New = 'row[x * 3 + 0] = uint8_t(pixel >> 16);' }) },
+    @{ Name = "snimek: smycka nezada rozsah hloubky"; File = $renderer; Edits = @(
+        @{ Old = 'pipeline.step(timer.sinceStart(), shoot)'
+           New = 'pipeline.step(timer.sinceStart())' }) },
+    @{ Name = "snimek: mapa stinu z drivejsiho snimku"; File = "GLibpp\src\Engine\Render\FramePipeline.h"; Edits = @(
+        @{ Old = 'submitState.shadowMapDrawn = false;'
+           New = '' }) },
+    @{ Name = "snimek: po ztrate fokusu zustane F9 drzena"; File = $hostPlatform; Edits = @(
+        @{ Old = 'screenshotKeyDown = false;
+            input'
+           New = 'input' }) },
+    @{ Name = "snimek: druhy snimek ceka na zapis prvniho"; File = "GLibpp\src\Engine\Host\ScreenshotSaver.h"; Edits = @(
+        @{ Old = 'if (busy.load(std::memory_order_acquire))'
+           New = 'if (false)' }) },
     @{ Name = "stiny: kotva v pocatku sveta"; File = "GLibpp\src\Engine\Render\ShadowMap.h"; Edits = @(
         @{ Old = 'std::round(eye.x / radius) * radius'
            New = '0.0f' }) },
@@ -2043,8 +2098,10 @@ $mutations = @(
         GeometryPipelineGL geometry;
         TriangleCounterGL counter;' }) },
     @{ Name = "opengl: streamovana textura se odmitne"; File = $backendGl; Edits = @(
-        @{ Old = 'return true;'
-           New = 'return false;' }) },
+        @{ Old = '}
+            return true;'
+           New = '}
+            return false;' }) },
     @{ Name = "opengl: zanik kontextu vypne cizi"; File = $contextWgl; Edits = @(
         @{ Old = 'if (wglGetCurrentContext() == context)
                 {
@@ -2509,9 +2566,9 @@ $mutations = @(
         @{ Old = ' || descriptor.width > kMaxSide || descriptor.height > kMaxSide'
            New = '' }) },
     @{ Name = "d3d12: po povedenem snimku se dalsi porucha nehlasi"; File = $backendD3D12; Edits = @(
-        @{ Old = 'color->download->Unmap(0, &written);
-            frameFailing = false;'
-           New = 'color->download->Unmap(0, &written);' }) },
+        @{ Old = 'frameFailing = false;
+            return { target.readback'
+           New = 'return { target.readback' }) },
     @{ Name = "d3d12: neotevreny seznam se vydava za uspech"; File = $queueD3D12; Edits = @(
         @{ Old = 'HRESULT result = E_FAIL;'
            New = 'HRESULT result = S_OK;' }) },
@@ -4219,8 +4276,8 @@ $mutations = @(
            New = 'image.pixels, &info, DIB_RGB_COLORS) >= 0;' }) },
 
     @{ Name = "smycka: hotovy snimek se neukaze"; File = $renderer; Edits = @(
-        @{ Old = 'presenter.show(backend.finishFrame(pipeline.frameInfo().framebuffer));'
-           New = '(void)backend.finishFrame(pipeline.frameInfo().framebuffer);' }) },
+        @{ Old = 'presenter.show(picture);'
+           New = '(void)picture;' }) },
 
     @{ Name = "smycka: se stropem se ceka jen na jedno obnoveni obrazovky"; File = $renderer; Edits = @(
         @{ Old = 'if (!presenter.waitForDisplay(syncEvery))'

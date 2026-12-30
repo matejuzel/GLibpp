@@ -14,6 +14,7 @@
 #include "HostPlatform.h"
 #include "HostSettings.h"
 #include "OwnedThread.h"
+#include "ScreenshotSaver.h"
 
 #include "AssetLoader.h"
 #include "InputState.h"
@@ -24,6 +25,7 @@
 #include "RunState.h"
 #include "TimeManager.h"
 #include "TextureStreaming.h"
+#include "Utf8Path.h"
 
 #include <exception>
 #include <filesystem>
@@ -120,6 +122,8 @@ namespace GLibpp::Host
     //  - vlakno VYPISU hlaseni (Core::LogWriter) vypisuje, co ostatni vlakna
     //    nahlasi pres Core::Log; samo nic nehlasi a nikdo na nej neceka.
     //    Priorita pod beznou.
+    //  - po stisku F9 kratce vlakno ukladani snimku (ScreenshotSaver); dalsi
+    //    vznikne az s dalsim snimkem. Priorita pod beznou.
     //  Vlakno logiky spousti a zastavuje render vlakno, hlavni vlakno spousti
     //  vlakno logiky a vlakno ovladace (Host::OwnedThread).
     //
@@ -129,7 +133,7 @@ namespace GLibpp::Host
     //   - ovladac -> logika: stav volantu jednim snimkem (Input::RacingWheel);
     //   - okno -> ovladac: popredi okna a zmena zarizeni v systemu (uvnitr
     //     platformy);
-    //   - okno -> vykreslovani: pozadavek na zmenu velikosti;
+    //   - okno -> vykreslovani: pozadavek na zmenu velikosti a na ulozeni snimku (F9);
     //   - logika -> vykreslovani: publikovany stav sveta
     //     (Render::LogicSnapshotBuffer) a zadost o zastaveni;
     //   - vykreslovani -> okno: obraz a zpravou text titulku;
@@ -229,6 +233,18 @@ namespace GLibpp::Host
         Render::RenderLoopControl<Backend> renderControl;
         renderControl.textureStreamer = &textureStreamer;
 
+        // F9: render vlakno snimek jen precte, na disk ho pise vlakno ukladani;
+        // to se tu na konci docka (Funkce-48)
+        std::optional<ScreenshotSaver<OS>> screenshots;
+        if (!settings.screenshotFolder.empty())
+        {
+            std::error_code ignored;
+            const std::filesystem::path executable = OS::executableDirectory();
+            screenshots.emplace(screenshotFolder(Core::pathFromUtf8(settings.screenshotFolder),
+                Assets::AssetLoader::defaultSearchDirectories(std::filesystem::current_path(ignored), executable), executable));
+            renderControl.saveScreenshot = [&screenshots](Render::Screenshot&& shot) { screenshots->save(std::move(shot)); };
+        }
+
         // vlakno logiky ji nastavi, kdyz konci - hlavni vlakno na ni ceka
         // spolu se zpravami okna
         typename OS::Signal logicFinished;
@@ -239,7 +255,7 @@ namespace GLibpp::Host
 
         // Co okno hlasi: bezi na hlavnim vlakne (to pumpuje zpravy okna),
         // ostatnim vlaknum predava jen pres atomicke prostredky a nikdy neceka.
-        WindowEvents windowEvents(input, running, renderControl.resizeRequest);
+        WindowEvents windowEvents(input, running, renderControl.resizeRequest, renderControl.screenshotRequest);
         platform.connect(windowEvents);
 
         renderControl.postTitle = [&platform](const char* title) { platform.postTitle(title); };

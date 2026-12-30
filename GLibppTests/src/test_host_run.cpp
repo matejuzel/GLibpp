@@ -20,6 +20,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <exception>
+#include <filesystem>
 #include <functional>
 #include <future>
 #include <memory>
@@ -33,7 +34,9 @@
 #include "Host.h"
 #include "HostPlatform.h"
 
+#include "ReferenceImage.h"
 #include "TestRunner.h"
+#include "Utf8Path.h"
 
 using namespace GLibpp;
 using GLibppTests::check;
@@ -134,6 +137,8 @@ namespace HostRunTest
         bool backendFails = false;
         bool controllerFails = false;
         bool controllerRunFails = false;
+        bool saveFails = false;
+        std::filesystem::path savedTo;   // cte se az po konci behu
     };
 
     World* world = nullptr;
@@ -299,6 +304,19 @@ namespace HostRunTest
         {
             world->once("obrazek " + path);
             throw std::runtime_error("test obrazky nema");
+        }
+
+        template <typename Pixel>
+        static void saveImage(const std::filesystem::path& file, uint32_t width, uint32_t height, const Pixel*)
+        {
+            const std::string name = file.filename().string();
+            world->add("ulozen " + name.substr(name.find('_') + 1) + " " + std::to_string(width) + "x" + std::to_string(height)
+                + (sizeof(Pixel) == 2 ? " seda" : " barva"));
+            world->savedTo = file.parent_path();
+            if (world->saveFails)
+            {
+                throw std::runtime_error("disk plny");
+            }
         }
 
         static std::filesystem::path executableDirectory()
@@ -653,6 +671,7 @@ namespace HostRunTest
         };
         Host::Settings settings;
         settings.title = "Zkouska";
+        settings.screenshotFolder.clear();   // na slozku programu se ma ptat jen hledani souboru hry
         const Result r = run(w, settings);
         check(r.error.empty() && width == 32 && height == 16, "Host::run: setup dostane rozmer okna");
         check(w.title.rfind("Zkouska \u00b7 [DIB]", 0) == 0, "Host::run: titulek zacina jmenem aplikace a backendem");
@@ -660,6 +679,78 @@ namespace HostRunTest
         check(loader != r.caller && loader != w.threadOf("setup") && loader != w.threadOf("backend vznikl"),
             "Host::run: streamovany obrazek cte platforma na pracovnim vlakne");
         check(w.at("slozka programu") >= 0, "Host::run: soubory hry se hledaji i u programu");
+    }
+
+    // F9 (Funkce-48): jeden stisk = jeden snimek, i kdyz se drzena klavesa hlasi opakovane
+    void testScreenshot()
+    {
+        const std::filesystem::path folder = GLibppTests::detail::repoRoot() / "work" / "test-f9";
+        Host::Settings settings;
+        settings.screenshotFolder = Core::pathToUtf8(folder);
+        for (const bool fails : { false, true })
+        {
+            World w;
+            w.saveFails = fails;
+            std::atomic<int> pressed{ 0 };
+            std::atomic<int> framesAtRepeat{ 0 };
+            w.pump = [&](Host::WindowEvents& e)
+            {
+                if (w.frames < 2)
+                {
+                    return;
+                }
+                e.key(Input::KEY_F9, true);
+                if (++pressed == 5)
+                {
+                    framesAtRepeat = w.frames.load();
+                }
+            };
+            w.step = [&](Host::LogicStep& step)
+            {
+                const bool written = w.at(fails ? "ulozen barva.png 32x16 barva" : "ulozen hloubka.png 32x16 seda") >= 0;
+                if (written && framesAtRepeat > 0 && w.frames > framesAtRepeat + 3)
+                {
+                    step.requestQuit();
+                }
+            };
+            const Result r = run(w, settings);
+            const auto writer = w.threadOf("ulozen barva.png 32x16 barva");
+            int saved = 0, failures = 0;
+            for (const World::Event& e : w.events)
+            {
+                saved += e.what.rfind("ulozen barva", 0) == 0;
+            }
+            for (const std::string& line : w.log)
+            {
+                failures += line.find("disk plny") != std::string::npos;
+            }
+            check(r.error.empty() && saved == 1, "Host::run: F9 ulozi snimek jednou, i kdyz klavesu drzim");
+            if (fails)
+            {
+                check(failures == 1, "Host::run: nepovedene ulozeni snimku se nahlasi a hra jede dal");
+                continue;
+            }
+            check(w.at("ulozen stiny.png 32x16 seda") < 0, "Host::run: bez stinu se mapa stinu neuklada");
+            check(writer != r.caller && writer != w.threadOf("setup") && writer != w.threadOf("backend vznikl")
+                      && w.hasPriority(writer, Host::ThreadPriority::BelowNormal),
+                  "Host::run: snimek se zapisuje mimo vlakna hry s nizkou prioritou");
+            check(w.savedTo.parent_path() == folder && w.savedTo.filename().string().size() == 8, "Host::run: snimek jde do podslozky podle dne");
+        }
+        {
+            settings.screenshotFolder.clear();
+            World w;
+            w.pump = [](Host::WindowEvents& e) { e.key(Input::KEY_F9, true); };
+            w.step = [&w](Host::LogicStep& step)
+            {
+                if (w.frames > 5 && step.input.keyboard.isDown(Input::KEY_F9))
+                {
+                    step.requestQuit();
+                }
+            };
+            check(run(w, settings).error.empty() && w.at("ulozen barva.png 32x16 barva") < 0, "Host::run: bez slozky F9 nic neuklada");
+        }
+        std::error_code ignored;
+        std::filesystem::remove_all(folder, ignored);
     }
 
     void testController()
@@ -712,6 +803,7 @@ namespace GLibppTests
         HostRunTest::testFailures();
         HostRunTest::testWindowEvents();
         HostRunTest::testPlatformServices();
+        HostRunTest::testScreenshot();
         HostRunTest::testController();
     }
 

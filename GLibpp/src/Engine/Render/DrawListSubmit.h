@@ -179,6 +179,7 @@ namespace GLibpp::Render
         // command CastShadows nedela nic.
         TargetHandle shadowMap = TARGET_INVALID;
         uint32_t shadowMapSize = 0;
+        bool shadowMapDrawn = false;   // CastShadows do ni kreslil; nuluje ten, koho to zajima
 
         // Pripravi arenu pro capacity polozek (ResourceManager::
         // staticSetLargestRun). Nepovedena alokace vyhodi std::bad_alloc.
@@ -902,6 +903,7 @@ namespace GLibpp::Render
                     r.submitStaticSet(r.resources.staticSetGet(set), view, &shadows, i);
                 }
                 r.backend.shadowMapEnd(map);
+                r.state.shadowMapDrawn = true;
                 now = before;
                 now.shadows = shadows;
             }

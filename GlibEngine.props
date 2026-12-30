@@ -67,6 +67,8 @@
     <CustomBuild Include="$(GlibEngineSrc)Engine\Render\Backend\D3D12\Shaders\Mipmap.cs.hlsl" />
     <CustomBuild Include="$(GlibEngineSrc)Engine\Render\Backend\D3D12\Shaders\DepthGray.ps.hlsl" />
     <CustomBuild Include="$(GlibEngineSrc)Engine\Render\Backend\D3D12\Shaders\DepthGraySamples.ps.hlsl" />
+    <CustomBuild Include="$(GlibEngineSrc)Engine\Render\Backend\D3D12\Shaders\DepthBits.ps.hlsl" />
+    <CustomBuild Include="$(GlibEngineSrc)Engine\Render\Backend\D3D12\Shaders\DepthBitsSamples.ps.hlsl" />
     <CustomBuild Include="$(GlibEngineSrc)Engine\Render\Backend\D3D12\Shaders\Fullscreen.vs.hlsl" />
     <CustomBuild Include="$(GlibEngineSrc)Engine\Render\Backend\OpenGL\Shaders\Axis.frag" />
     <CustomBuild Include="$(GlibEngineSrc)Engine\Render\Backend\OpenGL\Shaders\Axis.vert" />

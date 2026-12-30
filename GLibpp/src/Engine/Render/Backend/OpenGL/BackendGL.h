@@ -16,6 +16,7 @@
 #include <limits>
 #include <memory>
 #include <stdexcept>
+#include <optional>
 #include <string>
 #include <utility>
 
@@ -453,6 +454,52 @@ namespace GLibpp::Render
             }
             frameFailing = false;
             return { color->readback.data(), d.width, d.height };
+        }
+
+        bool targetRead(TargetHandle h, TargetCopy& out)
+        {
+            const Target* const t = target(h);
+            if (!t)
+            {
+                return false;
+            }
+            const RenderTargetDescriptor& d = t->descriptor;
+            const size_t count = size_t(d.width) * d.height;
+            if (count > size_t(std::numeric_limits<int32_t>::max()) / 4)
+            {
+                return false;
+            }
+            keepDrawError();
+
+            std::optional<Target> single;
+            if (t->isMultisampled())
+            {
+                RenderTargetDescriptor one = d;
+                one.samples = 1;
+                single.emplace(api, one);
+                t->resolveTo(single->framebuffer);
+            }
+            api.BindFramebuffer(gl::kReadFramebuffer, single ? single->framebuffer : t->framebuffer);
+            void* pixels = nullptr;
+            if (t->isDepth())
+            {
+                out.depth.resize(count);
+                pixels = out.depth.data();
+            }
+            else
+            {
+                out.color.resize(count);
+                pixels = out.color.data();
+            }
+            api.ReadnPixels(0, 0, int32_t(d.width), int32_t(d.height), t->isDepth() ? gl::kDepthComponent : gl::kBgra,
+                            t->isDepth() ? gl::kFloat : gl::kUnsignedInt8888Rev, int32_t(count * 4), pixels);
+            if (const uint32_t error = api.takeError(); error != gl::kNoError)
+            {
+                throw std::runtime_error("OpenGL: obsah targetu nejde precist, chyba " + std::to_string(error));
+            }
+            out.width = d.width;
+            out.height = d.height;
+            return true;
         }
     };
 

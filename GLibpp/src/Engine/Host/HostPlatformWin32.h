@@ -13,6 +13,7 @@
 #include "ControllerDirectInput.h"
 #include "ExecutableDirWin32.h"
 #include "ImageLoaderWin32.h"
+#include "ImageSaverWin32.h"
 #include "LogConsoleWin32.h"
 #include "MonitorSelect.h"
 #include "PresenterD3D11.h"
@@ -209,6 +210,16 @@ namespace GLibpp::Host
         static Assets::TextureData loadImage(const std::string& path)
         {
             return Platform::ImageLoaderWin32::Load(path);
+        }
+
+        static void saveImage(const std::filesystem::path& file, uint32_t width, uint32_t height, const uint32_t* argb)
+        {
+            Platform::ImageSaverWin32::Save(file, width, height, argb);
+        }
+
+        static void saveImage(const std::filesystem::path& file, uint32_t width, uint32_t height, const uint16_t* gray)
+        {
+            Platform::ImageSaverWin32::Save(file, width, height, gray);
         }
 
         static std::filesystem::path executableDirectory()

@@ -515,9 +515,80 @@ namespace GLibpp::Render
             }
         }
 
+        bool targetRead(TargetHandle h, TargetCopy& out)
+        {
+            const Target* const source = target(h);
+            if (!source)
+            {
+                return false;
+            }
+            const RenderTargetDescriptor& d = source->descriptor;
+            Target copy(context.device(), views, RenderTargetDescriptor::FramebufferRGBA32bit(d.width, d.height), true);
+            ID3D12GraphicsCommandList* const list = commands.list();
+            if (!list)
+            {
+                return false;
+            }
+            if (source->isDepth())
+            {
+                // mapa stinu uz je pro shader pripravena; prechod do tehoz stavu nejde
+                const bool readable = source->drawState() == D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
+                if (!readable)
+                {
+                    transitionD3D12(*list, *source->texture.Get(), source->drawState(), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+                }
+                geometry.drawDepthBits(*list, *source, copy);
+                if (!readable)
+                {
+                    transitionD3D12(*list, *source->texture.Get(), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, source->drawState());
+                }
+            }
+            else if (source->isMultisampled())
+            {
+                source->resolveTo(*list, *copy.texture.Get());
+            }
+            else
+            {
+                transitionD3D12(*list, *source->texture.Get(), source->drawState(), D3D12_RESOURCE_STATE_COPY_SOURCE);
+                transitionD3D12(*list, *copy.texture.Get(), copy.drawState(), D3D12_RESOURCE_STATE_COPY_DEST);
+                // jen uroven 0: textura muze mit i zmensene
+                const D3D12_TEXTURE_COPY_LOCATION from{ .pResource = source->texture.Get(), .Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX, .SubresourceIndex = 0 };
+                const D3D12_TEXTURE_COPY_LOCATION to{ .pResource = copy.texture.Get(), .Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX, .SubresourceIndex = 0 };
+                list->CopyTextureRegion(&to, 0, 0, 0, &from, nullptr);
+                transitionD3D12(*list, *copy.texture.Get(), D3D12_RESOURCE_STATE_COPY_DEST, copy.drawState());
+                transitionD3D12(*list, *source->texture.Get(), D3D12_RESOURCE_STATE_COPY_SOURCE, source->drawState());
+            }
+            verifyD3D12(download(copy), "obsah targetu nejde precist");
+
+            if (source->isDepth())
+            {
+                out.depth.resize(copy.readback.size());
+                std::memcpy(out.depth.data(), copy.readback.data(), copy.readback.size() * sizeof(float));
+            }
+            else
+            {
+                out.color = std::move(copy.readback);
+            }
+            out.width = d.width;
+            out.height = d.height;
+            return true;
+        }
+
     private:
 
         PresentImage readFrame(Target& target) noexcept
+        {
+            if (const HRESULT result = download(target); FAILED(result)) [[unlikely]]
+            {
+                reportFailedFrame(result);
+                return {};
+            }
+            frameFailing = false;
+            return { target.readback.data(), target.descriptor.width, target.descriptor.height };
+        }
+
+        // Zkopiruje barvu do target.readback a pocka na kartu.
+        HRESULT download(Target& target) noexcept
         {
             Target* const color = &target;
 
@@ -537,8 +608,7 @@ namespace GLibpp::Render
             }
             if (FAILED(result)) [[unlikely]]
             {
-                reportFailedFrame(result);
-                return {};
+                return result;
             }
             for (uint32_t y = 0; y < d.height; ++y)
             {
@@ -546,8 +616,7 @@ namespace GLibpp::Render
             }
             const D3D12_RANGE written{ 0, 0 };
             color->download->Unmap(0, &written);
-            frameFailing = false;
-            return { color->readback.data(), d.width, d.height };
+            return S_OK;
         }
 
         static void recordDownload(ID3D12GraphicsCommandList& list, const Target& color) noexcept

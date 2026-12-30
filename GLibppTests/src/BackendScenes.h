@@ -820,6 +820,92 @@ namespace BackendScenes
         check(expected(dib, lit), who + "DIB command preskoci");
     }
 
+    // Cteni targetu do pameti (Funkce-48): barva jako obraz snimku, hloubka
+    // ve stejnem rozsahu na vsech backendech, i s vic vzorky a z mapy stinu.
+    template <typename Hardware>
+    void testTargetRead()
+    {
+        const std::string who = std::string(Hardware::kBackendName) + ", cteni targetu: ";
+        for (const uint32_t samples : { 1u, 4u })
+        {
+            const std::string how = who + std::to_string(samples) + " vz.: ";
+            Render::TargetCopy color, depth, texture, none;
+            bool ok = false, refused = false;
+            float expected = 0.0f;
+            const GLibppTests::Image picture = pictureOf<Hardware>([&](auto& s)
+            {
+                Assets::MeshInstance quad;
+                quad.mesh = s.add(MeshFactory::CreateQuad(2.0f));
+                quad.material = s.resources.materialRegister({ .shader = FragmentShaderId::Solid });
+                quad.color = Core::Color(200, 100, 50);
+                Render::DrawList list(4);
+                list.setView(Mtx4::Identity());
+                list.drawMesh(Mtx4::Translation(1.0f, 0.5f, -5.0f), quad);
+                Render::SubmitState state;
+                Render::MeshDrawItem arena[4];
+                Render::submitDrawList(s.backend, s.drawingState, list.begin(), list.end(), s.resources, arena, 4, state);
+
+                ok = s.backend.targetRead(s.drawingState.framebufferHandle, color) && s.backend.targetRead(s.drawingState.depthbufferHandle, depth);
+                refused = !s.backend.targetRead(Render::TARGET_INVALID, none) && none.empty();
+                const Vec4 p = s.drawingState.getProjection() * Vec4(0.0f, 0.0f, -5.0f, 1.0f);
+                expected = p.z / p.w * 0.5f + 0.5f;
+            }, samples);
+            check(ok && refused, how + "precte barvu i hloubku, neplatny handle odmitne");
+            check(color.width == kSceneW && color.height == kSceneH && color.depth.empty(), how + "barva ma rozmer obrazu");
+            int different = 0, near1 = 0, empty = 0, mixed = 0;
+            for (size_t i = 0; i < color.color.size() && color.color.size() == picture.pixels.size(); ++i)
+            {
+                different += (color.color[i] & 0xFFFFFFu) != (picture.pixels[i] & 0xFFFFFFu);
+            }
+            check(picture.width && color.color.size() == picture.pixels.size() && different == 0, how + "barva je presne obraz snimku");
+            // hloubka sedi pixel po pixelu na nakresleny ctverec
+            const uint32_t background = picture.width ? picture.at(0, 0) : 0;
+            for (size_t i = 0; i < depth.depth.size() && depth.depth.size() == picture.pixels.size(); ++i)
+            {
+                const bool object = std::fabs(depth.depth[i] - expected) < 1e-4f, nothing = depth.depth[i] == 1.0f;
+                near1 += object;
+                empty += nothing;
+                mixed += !(object || nothing) || (samples == 1 && object == (picture.pixels[i] == background));
+            }
+            check(near1 > 100 && empty > 100 && mixed == 0, how + "hloubka 0..1: ctverec ma svou, jinde 1");
+        }
+    }
+
+    // Mapa stinu: deska 4 x 4 m a kolem ni nic. Jen backendy se stiny.
+    template <typename Hardware>
+    void testShadowMapRead()
+    {
+        const std::string who = std::string(Hardware::kBackendName) + ", cteni targetu: ";
+        Render::TargetCopy map;
+        bool read = false, drawn = false;
+        pictureOf<Hardware>([&](auto& s)
+        {
+            Assets::MeshInstance plate;
+            plate.mesh = s.add(MeshFactory::CreateQuad(4.0f));
+            plate.localTransform = Mtx4::Translation(0.0f, 0.0f, -8.0f) * Mtx4::RotationX(-1.5707963f);
+            plate.material = s.resources.materialRegister({ .shader = FragmentShaderId::Lambert });
+            Render::DrawList list(4);
+            list.setView(Mtx4::Identity());
+            list.setLight(Vec4(0.0f, 1.0f, 0.0f, 0.0f), 0.3f);
+            list.castShadows(s.resources.staticSetRegister({ plate }), 40.0f);
+            Render::SubmitState state;
+            state.shadowMap = s.backend.shadowMapCreate(1024);
+            state.shadowMapSize = 1024;
+            Render::MeshDrawItem arena[4];
+            Render::submitDrawList(s.backend, s.drawingState, list.begin(), list.end(), s.resources, arena, 4, state);
+            drawn = state.shadowMapDrawn;
+            read = s.backend.targetRead(state.shadowMap, map);
+        });
+        int filled = 0, nothing = 0;
+        for (const float d : map.depth)
+        {
+            filled += d > 0.0f && d < 1.0f;
+            nothing += d == 1.0f;
+        }
+        check(read && drawn && map.width == 1024 && map.height == 1024, who + "precte mapu stinu");
+        check(filled > 1000 && nothing > 1000 && filled + nothing == 1024 * 1024, who + "v mape stinu je deska a kolem prazdno");
+    }
+
     // alfa test, barvy vrcholu a pruhledne michani (Funkce-32 az Funkce-34)
     template <typename Hardware>
     void compareMaterials()

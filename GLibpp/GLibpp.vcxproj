@@ -25,6 +25,8 @@
     <CustomBuild Include="src\Engine\Render\Backend\D3D12\Shaders\Mipmap.cs.hlsl" />
     <CustomBuild Include="src\Engine\Render\Backend\D3D12\Shaders\DepthGray.ps.hlsl" />
     <CustomBuild Include="src\Engine\Render\Backend\D3D12\Shaders\DepthGraySamples.ps.hlsl" />
+    <CustomBuild Include="src\Engine\Render\Backend\D3D12\Shaders\DepthBits.ps.hlsl" />
+    <CustomBuild Include="src\Engine\Render\Backend\D3D12\Shaders\DepthBitsSamples.ps.hlsl" />
     <CustomBuild Include="src\Engine\Render\Backend\D3D12\Shaders\Fullscreen.vs.hlsl" />
     <CustomBuild Include="src\Engine\Render\Backend\OpenGL\Shaders\Axis.frag" />
     <CustomBuild Include="src\Engine\Render\Backend\OpenGL\Shaders\Axis.vert" />
@@ -140,6 +142,7 @@
     <ClInclude Include="src\Engine\Host\HostBackends.h" />
     <ClInclude Include="src\Engine\Host\Host.h" />
     <ClInclude Include="src\Engine\Host\HostPlatform.h" />
+    <ClInclude Include="src\Engine\Host\ScreenshotSaver.h" />
     <ClInclude Include="src\Engine\Host\HostOptions.h" />
     <ClInclude Include="src\Engine\Host\PresenterChoice.h" />
     <ClInclude Include="src\Engine\Host\HostPlatformWin32.h" />
@@ -159,6 +162,8 @@
     <ClInclude Include="src\Engine\Render\FramePipeline.h" />
     <ClInclude Include="src\Engine\Render\Renderer.h" />
     <ClInclude Include="src\Engine\Render\Presenter.h" />
+    <ClInclude Include="src\Engine\Render\TargetCopy.h" />
+    <ClInclude Include="src\Engine\Render\Screenshot.h" />
     <ClInclude Include="src\Engine\Assets\ResourceHandles.h" />
     <ClInclude Include="src\Engine\Assets\ResourceManager.h" />
     <ClInclude Include="src\Engine\Render\RenderTargetDescriptor.h" />
@@ -179,6 +184,7 @@
     <ClInclude Include="src\Platform\Win32\CommandLineWin32.h" />
     <ClInclude Include="src\Platform\Win32\FatalErrorWin32.h" />
     <ClInclude Include="src\Platform\Win32\Image\ImageLoaderWin32.h" />
+    <ClInclude Include="src\Platform\Win32\Image\ImageSaverWin32.h" />
     <ClInclude Include="src\Platform\Win32\Input\ControllerDirectInput.h" />
     <ClInclude Include="src\Platform\Win32\Input\DirectInputJoyState.h" />
     <ClInclude Include="src\Platform\Win32\Input\KeymapWin32.h" />

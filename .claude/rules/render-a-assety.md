@@ -26,6 +26,8 @@ Handles are `Core::Handle<Tag>{index, generation}` (`Engine/Core/Datastruct/Hand
 
 `FramePipeline::resize` must only ever be called from the render thread. Window resize events arrive on the thread that pumps the window's messages, so the host's resize callback writes them into `RenderLoopControl::resizeRequest` — an atomic `ResizeRequest` the render loop consumes at the top of its next iteration and hands to the step. Keep that pattern for anything else crossing into the renderer.
 
+**Saving a frame (F9, backlog `Funkce-48`).** The window sets `RenderLoopControl::screenshotRequest`; the loop reads the picture, the depth and the shadow map with `GuardedBackend::targetRead` between `finishFrame` and `show` (`FramePipeline::screenshot`), and `Host::ScreenshotSaver` writes 16/24-bit PNGs on its own short-lived thread. Depth is 0 near to 1 far on every backend, whatever the backend stores. The depth picture is logarithmic: distance = near * (far / near) ^ (1 - gray / 65535); near and far are in the log line. The key is F9 because Windows makes F12 a breakpoint under a debugger. A test sees `targetRead` as the only place depth can be compared between backends.
+
 ## Resource management: canonical storage + per-backend residency
 
 - **`GLibpp::Assets::ResourceManager`** (`src/Engine/Assets/ResourceManager.h`) is a **non-templated** pure store created by the host (`Host::run`) and filled by the game (assets are application content): `StableRegistry` of `MeshData`, `TextureData` and `Material` behind the handle aliases from `ResourceHandles.h` (`MeshHandle`, `TextureHandle`, `MaterialHandle` and their `*_HANDLE_INVALID`). It knows nothing about any Backend.

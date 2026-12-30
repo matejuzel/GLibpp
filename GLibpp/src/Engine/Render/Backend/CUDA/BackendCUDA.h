@@ -1237,6 +1237,47 @@ namespace GLibpp::Render
             }
         }
 
+        bool targetRead(TargetHandle h, TargetCopy& out)
+        {
+            if (!flushDraws() || !residency.targets.isValid(h))
+            {
+                return false;
+            }
+            const Target& t = residency.targets.get(h);
+            const bool depth = t.isDepthUsable();
+            if (!depth && (t.isDepth() || t.broken || !t.d_pixels))
+            {
+                return false;
+            }
+            const size_t count = t.pixelCount();
+            void* to = nullptr;
+            const void* from = nullptr;
+            if (depth)
+            {
+                out.depth.resize(count);
+                to = out.depth.data();
+                from = t.d_depth;
+            }
+            else
+            {
+                out.color.resize(count);
+                to = out.color.data();
+                from = t.d_pixels;
+            }
+            if (!cudaCheck(cudaMemcpyAsync(to, from, count * 4, cudaMemcpyDeviceToHost, stream), "targetRead memcpy D2H")
+                || !cudaCheck(cudaStreamSynchronize(stream), "targetRead sync"))
+            {
+                return false;
+            }
+            for (float& z : out.depth)   // NDC z -1..1
+            {
+                z = z * 0.5f + 0.5f;
+            }
+            out.width = t.descriptor.width;
+            out.height = t.descriptor.height;
+            return true;
+        }
+
         // vizualizace hloubky: float NDC z -> grayscale ARGB kernelem
         // kDepthToGray (stejny vzorec jako convertDepthToGray* v DIB)
         void targetCopyDepthGray(TargetHandle src_h, TargetHandle dst_h) noexcept

@@ -83,11 +83,12 @@ namespace GLibpp::Render
             return descriptor.samples > 1;
         }
 
-        // Slouci vzorky barvy do framebufferu tehoz rozmeru s jednim vzorkem.
+        // Slouci vzorky do framebufferu tehoz rozmeru a druhu s jednim vzorkem;
+        // z hloubky vezme jeden ze vzorku.
         void resolveTo(uint32_t to) const noexcept
         {
             const int32_t w = int32_t(descriptor.width), h = int32_t(descriptor.height);
-            api.BlitNamedFramebuffer(framebuffer, to, 0, 0, w, h, 0, 0, w, h, gl::kColorBufferBit, gl::kNearest);
+            api.BlitNamedFramebuffer(framebuffer, to, 0, 0, w, h, 0, 0, w, h, isDepth() ? gl::kDepthBufferBit : gl::kColorBufferBit, gl::kNearest);
         }
 
         // Nejvetsi mocnina dvou do wanted, kterou ovladac umi pro barvu i

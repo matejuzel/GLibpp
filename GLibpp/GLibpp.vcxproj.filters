@@ -129,6 +129,12 @@
     <CustomBuild Include="src\Engine\Render\Backend\D3D12\Shaders\DepthGraySamples.ps.hlsl">
       <Filter>Zdrojové soubory\Engine\Render\Backend\D3D12\Shaders</Filter>
     </CustomBuild>
+    <CustomBuild Include="src\Engine\Render\Backend\D3D12\Shaders\DepthBits.ps.hlsl">
+      <Filter>Zdrojové soubory\Engine\Render\Backend\D3D12\Shaders</Filter>
+    </CustomBuild>
+    <CustomBuild Include="src\Engine\Render\Backend\D3D12\Shaders\DepthBitsSamples.ps.hlsl">
+      <Filter>Zdrojové soubory\Engine\Render\Backend\D3D12\Shaders</Filter>
+    </CustomBuild>
     <CustomBuild Include="src\Engine\Render\Backend\D3D12\Shaders\Fullscreen.vs.hlsl">
       <Filter>Zdrojové soubory\Engine\Render\Backend\D3D12\Shaders</Filter>
     </CustomBuild>
@@ -290,6 +296,12 @@
     <ClInclude Include="src\Engine\Render\Presenter.h">
       <Filter>Zdrojové soubory\Engine\Render</Filter>
     </ClInclude>
+    <ClInclude Include="src\Engine\Render\TargetCopy.h">
+      <Filter>Zdrojové soubory\Engine\Render</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Engine\Render\Screenshot.h">
+      <Filter>Zdrojové soubory\Engine\Render</Filter>
+    </ClInclude>
     <ClInclude Include="src\Math\Mtx4.h">
       <Filter>Zdrojové soubory\Math</Filter>
     </ClInclude>
@@ -333,6 +345,9 @@
       <Filter>Zdrojové soubory\Engine\Host</Filter>
     </ClInclude>
     <ClInclude Include="src\Engine\Host\HostPlatform.h">
+      <Filter>Zdrojové soubory\Engine\Host</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Engine\Host\ScreenshotSaver.h">
       <Filter>Zdrojové soubory\Engine\Host</Filter>
     </ClInclude>
     <ClInclude Include="src\Engine\Host\HostOptions.h">
@@ -474,6 +489,9 @@
       <Filter>Zdrojové soubory\Platform\Win32</Filter>
     </ClInclude>
     <ClInclude Include="src\Platform\Win32\Image\ImageLoaderWin32.h">
+      <Filter>Zdrojové soubory\Platform\Win32\Image</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Platform\Win32\Image\ImageSaverWin32.h">
       <Filter>Zdrojové soubory\Platform\Win32\Image</Filter>
     </ClInclude>
     <ClInclude Include="src\Engine\Render\DrawingState.h">

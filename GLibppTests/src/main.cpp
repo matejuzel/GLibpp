@@ -100,6 +100,7 @@ int main(int argc, char** argv)
     runSimulationStateTests();
     runStaticSetTests();
     runShadowTests();
+    runScreenshotTests();
     runVertexShaderTests();
     runFogTests();
     runRendererTests();

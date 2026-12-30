@@ -8,6 +8,7 @@
 #include "Presenter.h"
 #include "ResourceHandles.h"
 #include "StableRegistry.h"
+#include "TargetCopy.h"
 #include "TargetHandle.h"
 #include "TextureData.h"
 #include "VertexProgram.h"
@@ -56,6 +57,11 @@ namespace GLibpp::Render
 
         void targetCopyColor(TargetHandle, TargetHandle) noexcept {}
         void targetCopyDepthGray(TargetHandle, TargetHandle) noexcept {}
+
+        bool targetRead(TargetHandle, TargetCopy&)
+        {
+            return false;
+        }
 
         // stiny neumi
         TargetHandle shadowMapCreate(uint32_t)

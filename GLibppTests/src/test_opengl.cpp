@@ -1413,6 +1413,8 @@ namespace OpenGLTest
             BackendScenes::compareCapture<GuardedBackendWGL>();
             BackendScenes::testAntialiasing<GuardedBackendWGL>();
             BackendScenes::testShadows<GuardedBackendWGL>();
+            BackendScenes::testTargetRead<GuardedBackendWGL>();
+            BackendScenes::testShadowMapRead<GuardedBackendWGL>();
             BackendScenes::compareTriangleCounts<GuardedBackendWGL>();
             check(logged("selhal") == 0, "sceny: ovladac nenahlasil zadnou chybu");
         });

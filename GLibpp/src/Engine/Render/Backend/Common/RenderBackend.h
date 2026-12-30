@@ -10,6 +10,7 @@
 #include "Presenter.h"
 #include "RenderTargetDescriptor.h"
 #include "ResourceHandles.h"
+#include "TargetCopy.h"
 #include "TargetHandle.h"
 #include "TextureData.h"
 #include "VertexProgram.h"
@@ -27,7 +28,7 @@ namespace GLibpp::Render
     // GuardedBackend.h, jak backend napsat v docs/backendy/kontrakt.html.
     //
     // Backend vola jen obal, a to z render vlakna. Obal za nej chyta vyjimky za
-    // behu (targetResize, drawMesh, drawMeshBatch, textureStream), kontroluje
+    // behu (targetResize, targetRead, drawMesh, drawMeshBatch, textureStream), kontroluje
     // data meshe a o statistice ho vola, jen kdyz se zapnuti opravdu meni.
     // Funkce, kde koncept zada noexcept, vyjimku pustit ven nesmi. Co umet
     // nemusi, zdedi z BackendDefaults (BackendDefaults.h).
@@ -54,7 +55,7 @@ namespace GLibpp::Render
                     const Geometry::MeshData& meshData, const Assets::TextureData& textureData,
                     const Assets::VertexProgram& shader, const MeshDrawItem* items, const Mtx4& transform,
                     const Core::Color& color, PreparedTexture&& prepared, PreparedTexture* retired,
-                    uint32_t number, bool flag)
+                    uint32_t number, bool flag, TargetCopy& copy)
         {
             // targety
             { b.targetCreate(descriptor) } -> std::same_as<TargetHandle>;
@@ -85,6 +86,7 @@ namespace GLibpp::Render
             { b.textureTargetGet(texture) } noexcept -> std::same_as<TargetHandle>;
             { b.targetCopyColor(target, target) } noexcept -> std::same_as<void>;
             { b.targetCopyDepthGray(target, target) } noexcept -> std::same_as<void>;
+            { b.targetRead(target, copy) } -> std::same_as<bool>;
 
             // stiny
             { b.shadowMapCreate(number) } -> std::same_as<TargetHandle>;

@@ -256,6 +256,32 @@ namespace GLibpp::Render
             convertDepthToGray(src->depthbuffer.data(), dst->framebuffer, src->pixelCount());
         }
 
+        bool targetRead(TargetHandle h, TargetCopy& out)
+        {
+            const Target* const t = residency.target(h);
+            if (!t)
+            {
+                return false;
+            }
+            out.width = t->descriptor.width;
+            out.height = t->descriptor.height;
+            if (t->isDepthUsable())
+            {
+                out.depth.reserve(t->depthbuffer.size());
+                for (const float z : t->depthbuffer)   // NDC z -1..1
+                {
+                    out.depth.push_back(z * 0.5f + 0.5f);
+                }
+                return true;
+            }
+            if (!colorTarget(h))
+            {
+                return false;
+            }
+            out.color.assign(t->framebuffer, t->framebuffer + t->pixelCount());
+            return true;
+        }
+
         void drawMeshBatch(const DrawingState& drawingState, Assets::MeshHandle h, const MeshDrawItem* items, uint32_t count, bool wiredFlag)
         {
             drawMeshesOneByOne(*this, drawingState, h, items, count, wiredFlag);

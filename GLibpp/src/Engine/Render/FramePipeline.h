@@ -1,6 +1,7 @@
 ﻿#pragma once
 
 #include "RenderTargetDescriptor.h"
+#include "Screenshot.h"
 #include "Viewport.h"
 #include "Color.h"
 #include "DrawCommand.h"
@@ -129,6 +130,7 @@ namespace GLibpp::Render
         // co si prehrani drzi mezi snimky: chyby hry, ktere uz nahlasilo
         // (jednou za beh), a nepovedene zmeny rozmeru obrazu zachyceni
         SubmitState submitState;
+        DepthRange depthRange;   // projekce posledniho snimku; plni se jen na zadost (step)
 
         // Draw list (plni ho hra v buildDrawList) a arena davek. Kapacitu
         // urcuje hra jednou pri startu; za behu se nealokuje. U rostouciho
@@ -309,7 +311,8 @@ namespace GLibpp::Render
         // Na obrazovku nic neposila a neceka. Vraci, co zjistil.
         // Predpoklad: uploadResources uz probehlo (v Debug assert) - bez nej
         // backend assety nezna a kresleni se tise preskoci.
-        FrameStepInfo step(double now)
+        // wantDepthRange: zapamatuje si, co potrebuje screenshot() po nem.
+        FrameStepInfo step(double now, bool wantDepthRange = false)
         {
             assert(uploaded && "step az po uploadResources");
 
@@ -388,10 +391,32 @@ namespace GLibpp::Render
 
             // prehrani vcetne slucovani souvislych useku DrawMesh do davek
             // (DrawListSubmit.h, kontrakt je u deklarace)
+            submitState.shadowMapDrawn = false;
+            if (wantDepthRange)
+            {
+                depthRange = depthRangeOf(drawList.begin(), drawList.end(), depthbufferHandle);
+            }
             Render::submitDrawList(backend, drawingState, drawList.begin(), drawList.end(),
                                    resources, storage->arena.get(), drawList.capacity(), submitState);
 
             return info;
+        }
+
+        // Obraz, hloubka a mapa stinu posledniho kroku; aby mel i rozsah hloubky,
+        // musi to byt step(now, true). Vola se po GuardedBackend::finishFrame (CUDA
+        // teprve pristi snimek ukaze to, co se tu precte). Pomale (GuardedBackend::targetRead); co
+        // precist nejde, zustane prazdne. Mapa stinu jen, kdyz se v tom kroku kreslila.
+        Screenshot screenshot() noexcept
+        {
+            Screenshot shot;
+            backend.targetRead(framebufferHandle, shot.color);
+            backend.targetRead(depthbufferHandle, shot.depth);
+            if (submitState.shadowMapDrawn)
+            {
+                backend.targetRead(submitState.shadowMap, shot.shadowMap);
+            }
+            shot.range = depthRange;
+            return shot;
         }
     };
 

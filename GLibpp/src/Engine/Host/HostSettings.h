@@ -43,6 +43,12 @@ namespace GLibpp::Host
         // frekvence pevneho kroku logiky
         float logicHz = 60.0f;
 
+        // Kam klavesa F9 ulozi snimek (ScreenshotSaver.h): podslozka podle dne
+        // a v ni obraz, hloubka a mapa stinu jako PNG. Relativni slozka se
+        // hleda jako data hry (AssetLoader::defaultSearchDirectories): prvni misto, kde uz je jeji
+        // prvni cast (work), jinak u exe. UTF-8; prazdna = F9 nic neuklada.
+        std::string screenshotFolder = "work/screens";
+
         // nastaveni vykreslovaci smycky (vsync, vypisy)
         Render::RenderSettings render;
 

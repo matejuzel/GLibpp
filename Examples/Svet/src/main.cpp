@@ -41,6 +41,9 @@
 //   A / D              do stran
 //   E nebo mezernik    nahoru, Q dolu
 //   Shift / Ctrl       rychle (x4) / pomalu (x0,25)
+//   C                  zastavi / pusti cas: vodu, ohen, dest, blesky i denni
+//                      dobu; kamera, + / -, T a P funguji dal
+//   F9                 ulozi obraz, hloubku a mapu stinu do work/screens (engine)
 //   kolecko mysi       zakladni rychlost (x1,25 za zarazku); bez pocasi.txt
 //                      i + a - (x2 za sekundu drzeni)
 // Jen se souborem pocasi.txt (Weather.h):
@@ -141,6 +144,7 @@ namespace
         float pitch = -0.35f;     // kladny nahoru
         float baseSpeed = 12.0f;  // m/s
         double seconds = 0.0;     // cas behu: tekouci voda, ohen
+        bool timePaused = false;  // klavesa C: seconds a day stoji
         double day = 0.4;         // cas sveta ve dnech, zlomek = denni doba (0 pulnoc)
         double daySkip = 0.0;     // kolik dne jeste rychle pretocit (klavesa T)
         size_t weather = 0;       // cilove pocasi, index do ViewerGame::climate
@@ -523,7 +527,15 @@ namespace
                 step.requestQuit();
             }
 
-            s.seconds += step.dt;
+            if (keys.wasPressed(Input::KeyMap::KEY_C))
+            {
+                s.timePaused = !s.timePaused;
+            }
+            if (!s.timePaused)
+            {
+                s.seconds += step.dt;
+                s.day += step.dt / kDaySeconds;
+            }
 
             constexpr float kRadiansPerCount = 0.0022f;
             if (mouse.isLocked())
@@ -597,7 +609,6 @@ namespace
 
         void updateWeather(ViewerState& s, const Input::Keyboard& keys, float dt) const
         {
-            s.day += dt / kDaySeconds;
             for (const auto& [key, sign] : { std::pair{ Input::KeyMap::KEY_PLUS, 1.0 }, std::pair{ Input::KeyMap::KEY_MINUS, -1.0 } })
             {
                 if (keys.wasPressed(key))

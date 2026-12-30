@@ -498,6 +498,8 @@ namespace D3D12Test
         BackendScenes::compareCapture<Backend>(12);   // anizotropni filtr i bez zmensenych urovni
         BackendScenes::testAntialiasing<Backend>();
         BackendScenes::testShadows<Backend>();
+        BackendScenes::testTargetRead<Backend>();
+        BackendScenes::testShadowMapRead<Backend>();
         BackendScenes::compareTriangleCounts<Backend>();
         check(logged("selhal") == 0, "d3d12 sceny: zadna ohlasena chyba");
     }

@@ -12,6 +12,7 @@
 #include <windows.h>
 
 #include <chrono>
+#include <cmath>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -21,6 +22,7 @@
 #include "RenderTargetBase.h"
 #include "BackendDefaults.h"
 #include "GuardedBackendDIB.h"
+#include "MeshFactory.h"
 #include "Renderer.h"
 #include "ResourceManager.h"
 #include "PresentPacing.h"
@@ -121,6 +123,28 @@ namespace RendererTest
             const RenderTargetDescriptor& d = targets.get(h).descriptor;
             held = { &number[frames % 2], d.width, d.height };
             return previous;
+        }
+
+        TargetHandle shadowMapCreate(uint32_t size)
+        {
+            return targets.add(RenderTargetDescriptor::ShadowMap32F(size));
+        }
+
+        bool targetRead(TargetHandle h, Render::TargetCopy& out)
+        {
+            const RenderTargetDescriptor& d = targets.get(h).descriptor;
+            const bool depth = Render::isDepthFormat(d.format);
+            events.push_back(!depth ? "cti barvu" : d.usage == Render::TextureUsage::ShaderResource ? "cti stiny" : "cti hloubku");
+            out.width = out.height = 1;
+            if (depth)
+            {
+                out.depth.assign(1, 0.5f);
+            }
+            else
+            {
+                out.color.assign(1, 0u);
+            }
+            return true;
         }
 
         PresentImage pendingFrame() noexcept
@@ -267,6 +291,78 @@ namespace RendererTest
         };
         rig.run(0, 400);   // pojistka: nejvys ~4 s
         check(title.starts_with("Zkouska \u00b7 [LATE] FPS: "), "smycka: titulek jde funkci postTitle a zacina jmenem aplikace a backendem");
+    }
+
+    std::string joined(const std::vector<std::string>& lines)
+    {
+        std::string all;
+        for (const std::string& line : lines)
+        {
+            all += (all.empty() ? "" : ", ") + line;
+        }
+        return all;
+    }
+
+    // prvni snimek kresli i mapu stinu, dalsi ne
+    struct ShadowOnceGame
+    {
+        using State = EmptyState;
+        Assets::StaticSetHandle set;
+        mutable int frames = 0;
+
+        size_t drawListCapacity() const
+        {
+            return 8;
+        }
+
+        void buildDrawList(Render::DrawList& out, const EmptyState&, const Render::FrameInfo& frame) const
+        {
+            out.setDepthbuffer(frame.depthbuffer);
+            out.setView(Mtx4::Identity());
+            out.setProjection(Mtx4::Perspective(1.0f, 1.0f, 2.0f, 50.0f));
+            out.setLight(Vec4(0.0f, 1.0f, 0.0f, 0.0f), 0.3f);
+            if (++frames == 1)
+            {
+                out.castShadows(set, 20.0f);
+            }
+            out.drawStatic(set);
+        }
+    };
+
+    // Ulozeni snimku (Funkce-48): precte se dokonceny snimek pred ukazanim, jen
+    // na zadost, i s rozsahem hloubky; mapa stinu jen z kroku, ktery ji kreslil.
+    void testScreenshot()
+    {
+        Rig rig;
+        rig.settings.shadowMapSize = 256;
+        Assets::MeshInstance quad;
+        quad.mesh = rig.resources.meshRegister(Geometry::MeshFactory::CreateQuad(2.0f));
+        quad.localTransform = Mtx4::Translation(0.0f, 0.0f, -5.0f);
+        ShadowOnceGame game;
+        game.set = rig.resources.staticSetRegister({ quad });
+        std::vector<Render::DepthRange> ranges;
+        rig.control.screenshotRequest = true;
+        rig.control.saveScreenshot = [&](Render::Screenshot&& shot)
+        {
+            ranges.push_back(shot.range);
+            rig.control.screenshotRequest = ranges.size() < 2;
+        };
+        Render::Renderer<GuardedLateBackend, ShadowOnceGame, RecordingPresenter, Core::ThreadSleeper> renderer(
+            RecordingPresenter{ &rig.control, 0, 3 }, 64, 48, rig.resources, game, rig.states, 60.0f, rig.settings, rig.control);
+        renderer.uploadResources();
+        renderer.runLoop();
+        const std::vector<std::string> expected = {
+            "cti barvu", "cti hloubku", "cti stiny", "ukaz nic",
+            "cti barvu", "cti hloubku", "ukaz 1 64",
+            "ukaz 2 64" };
+        check(events == expected, "smycka: snimek se cte jen na zadost, pred ukazanim, a mapa stinu jen kdyz se kreslila (" + joined(events) + ")");
+        check(ranges.size() == 2 && ranges[0].valid() && std::fabs(ranges[0].nearZ - 2.0f) < 0.01f, "smycka: ulozeny snimek zna near a far");
+
+        Rig nobody;
+        nobody.control.screenshotRequest = true;
+        nobody.run(0, 2);
+        check(!nobody.control.screenshotRequest && events == std::vector<std::string>{ "ukaz nic", "ukaz 1 64" },
+              "smycka: bez ukladani se zadost jen zahodi");
     }
 
     struct Named : NoDisplay
@@ -564,6 +660,7 @@ namespace GLibppTests
         RendererTest::testOrder();
         RendererTest::testAfterResize();
         RendererTest::testSamples();
+        RendererTest::testScreenshot();
         RendererTest::testStop();
         RendererTest::testTitle();
         RendererTest::testTitlePresenter();

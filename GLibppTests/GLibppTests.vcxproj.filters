@@ -35,6 +35,9 @@
     <ClCompile Include="src\test_shadows.cpp">
       <Filter>Zdrojové soubory</Filter>
     </ClCompile>
+    <ClCompile Include="src\test_screenshot.cpp">
+      <Filter>Zdrojové soubory</Filter>
+    </ClCompile>
     <ClCompile Include="src\test_static_set.cpp">
       <Filter>Zdrojové soubory</Filter>
     </ClCompile>

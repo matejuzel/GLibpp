@@ -4,6 +4,8 @@
 #include "Axis.vs.hlsl.h"
 #include "Contract.h"
 #include "D3D12Api.h"
+#include "DepthBits.ps.hlsl.h"
+#include "DepthBitsSamples.ps.hlsl.h"
 #include "DepthGray.ps.hlsl.h"
 #include "DepthGraySamples.ps.hlsl.h"
 #include "DrawConstants.h"
@@ -74,6 +76,7 @@ namespace GLibpp::Render
 
         std::vector<AxisPipeline> axisPipelines;          // jedna na pripraveny pocet vzorku
         ComPtr<ID3D12PipelineState> depthGrayPipeline, depthGraySamplesPipeline;   // zdroj s jednim a s vic vzorky
+        ComPtr<ID3D12PipelineState> depthBitsPipeline, depthBitsSamplesPipeline;
         bool missingShaderReported = false;   // hlasi se jednou
         bool noMemoryReported = false;
 
@@ -92,6 +95,8 @@ namespace GLibpp::Render
             fullscreenRoot = rootSignature(Assets::Hlsl::Fullscreen_vs_hlsl);
             depthGrayPipeline = pipeline("hloubka jako seda", *fullscreenRoot.Get(), Assets::Hlsl::Fullscreen_vs_hlsl, Assets::Hlsl::DepthGray_ps_hlsl, {});
             depthGraySamplesPipeline = pipeline("hloubka s vic vzorky jako seda", *fullscreenRoot.Get(), Assets::Hlsl::Fullscreen_vs_hlsl, Assets::Hlsl::DepthGraySamples_ps_hlsl, {});
+            depthBitsPipeline = pipeline("hloubka po bitech", *fullscreenRoot.Get(), Assets::Hlsl::Fullscreen_vs_hlsl, Assets::Hlsl::DepthBits_ps_hlsl, {});
+            depthBitsSamplesPipeline = pipeline("hloubka s vic vzorky po bitech", *fullscreenRoot.Get(), Assets::Hlsl::Fullscreen_vs_hlsl, Assets::Hlsl::DepthBitsSamples_ps_hlsl, {});
         }
 
         GeometryPipelineD3D12(const GeometryPipelineD3D12&) = delete;
@@ -290,7 +295,21 @@ namespace GLibpp::Render
             {
                 return;
             }
-            begin(list, *fullscreenRoot.Get(), *(depth.isMultisampled() ? depthGraySamplesPipeline : depthGrayPipeline).Get(), &color, nullptr);
+            drawDepth(list, depth, color, *(depth.isMultisampled() ? depthGraySamplesPipeline : depthGrayPipeline).Get());
+        }
+
+        // Hloubka beze ztraty jako bity barvy (DepthBits.ps.hlsl); color ma
+        // jeden vzorek a rozmer hloubky, stav hloubky jako u drawDepthGray.
+        void drawDepthBits(ID3D12GraphicsCommandList& list, const RenderTargetD3D12& depth, const RenderTargetD3D12& color) noexcept
+        {
+            drawDepth(list, depth, color, *(depth.isMultisampled() ? depthBitsSamplesPipeline : depthBitsPipeline).Get());
+        }
+
+    private:
+
+        void drawDepth(ID3D12GraphicsCommandList& list, const RenderTargetD3D12& depth, const RenderTargetD3D12& color, ID3D12PipelineState& state) noexcept
+        {
+            begin(list, *fullscreenRoot.Get(), state, &color, nullptr);
             const D3D12_RECT all{ 0, 0, LONG(color.descriptor.width), LONG(color.descriptor.height) };
             list.RSSetScissorRects(1, &all);
             list.IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
@@ -299,8 +318,6 @@ namespace GLibpp::Render
             list.SetGraphicsRootDescriptorTable(0, views.gpu(depth.sampled->index));
             list.DrawInstanced(3, 1, 0, 0);
         }
-
-    private:
 
         const MeshPipelines* find(const Assets::VertexProgram& shader, uint32_t samples) const noexcept
         {
