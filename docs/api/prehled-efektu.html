@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GLibpp – Přehled efektů</title>
+<link rel="stylesheet" href="../styl.css">
+</head>
+<body>
+<div class="wrap">
+
+<nav class="top"><b>GLibpp</b>
+  <a href="../index.html">Rozcestník</a>
+  <a class="here" href="index.html">API</a>
+  <a href="../engine/index.html">Jak engine funguje</a>
+  <a href="../backendy/index.html">Backendy</a>
+  <a href="../schema/aplikace.html">Schéma aplikace</a>
+  <a href="../pravidla-dokumentace.html">Jak psát dokumentaci</a>
+</nav>
+
+<h1>Přehled efektů a metod vykreslování</h1>
+<p class="lead">Co engine umí nakreslit a čím se to zapne – pro toho, kdo nad ním staví aplikaci.</p>
+<p class="meta">Stav k 2026-12-30, commit <code>840cf32</code>.</p>
+
+<h2>Jak to číst</h2>
+<p><span class="state ready">vše</span> umí všechny backendy (DIB, CUDA, OpenGL, Direct3D 12).
+<span class="state plan">karta</span> umí jen OpenGL a Direct3D 12; ostatní takové nastavení tiše přeskočí a nakreslí scénu bez efektu.
+Závazný popis každé položky je v komentáři u její deklarace.</p>
+
+<h3>Povrch a materiály</h3>
+<p>Pole <code>Assets::Material</code>. Materiál se registruje v <code>setup</code> (<code>materialRegister</code>) a instance na něj ukazuje.</p>
+<table>
+  <tr><th>Co</th><th>Kde</th><th>Jak použít</th><th>Poznámka</th></tr>
+  <tr><td>Ploché a hladké osvětlení</td><td><span class="state ready">vše</span></td><td><code>.shader = FragmentShaderId::Lambert / SmoothLambert</code></td><td>Hladké potřebuje normály vrcholů v meshi.</td></tr>
+  <tr><td>Textury s výběrem zmenšené úrovně</td><td><span class="state ready">vše</span></td><td><code>.shader = TexturedLit, .texture = textura</code></td><td>Bez světla <code>TexturedAniso</code>, levnější <code>TexturedBilinear</code>.</td></tr>
+  <tr><td>Barvy vrcholů</td><td><span class="state ready">vše</span></td><td><code>.shader = TexturedLitColored</code></td><td>Barvy jsou v <code>MeshData::colors</code>. Hodí se na přechody vrstev terénu.</td></tr>
+  <tr><td>Díry v textuře (listí, ploty)</td><td><span class="state ready">vše</span></td><td><code>.alphaTest = true</code></td><td>S vyhlazením hran jsou obrysy hladké.</td></tr>
+  <tr><td>Průhlednost (voda, oheň)</td><td><span class="state ready">vše</span></td><td><code>.blend = true</code></td><td>Zapečená sada kreslí průhledné až nakonec, v pořadí registrace.</td></tr>
+  <tr><td>Pohyb textury (voda, plameny)</td><td><span class="state ready">vše</span></td><td><code>.motion = { .scrollV = 0.1f }</code></td><td>Čas dodá hra: <code>setAnimationTime(sekundy)</code>. Umí i střídání obrázků.</td></tr>
+  <tr><td>Normálová mapa</td><td><span class="state plan">karta</span></td><td><code>.normalMap = mapa, .normalStrength = 1.0f</code></td><td>Mapu z výšek udělá <code>normalMapFromHeight</code>. Vypíná <code>setNormalMaps(false)</code>.</td></tr>
+  <tr><td>Odlesk světla</td><td><span class="state plan">karta</span></td><td><code>.specular = 0.05f, .shininess = 32.0f</code></td><td>Voda 0,02 a ostrost 300. Zrcadlí jen světla, ne okolí. Vypíná <code>setSpecular(false)</code>.</td></tr>
+  <tr><td>Vynechání rubu</td><td><span class="state ready">vše*</span></td><td><code>.cullBack = true</code></td><td>Jen pro uzavřená tělesa. * CUDA zatím kreslí obě strany.</td></tr>
+  <tr><td>Vlastní pohyb vrcholů</td><td><span class="state ready">vše</span></td><td><code>.vertexShader = &amp;kVertexProgram&lt;MujShader&gt;</code></td><td>Parametry: <code>setVertexParams&lt;MujShader&gt;(…)</code>. Vzor: <code>Examples/Tatry/src/VertexEarthCurvature.h</code>.</td></tr>
+</table>
+
+<h3>Světlo a stíny</h3>
+<p>Příkazy <code>Render::DrawList</code>, volají se v každém snímku. Paměť pro stíny se připraví při startu podle <code>RenderSettings</code>.</p>
+<table>
+  <tr><th>Co</th><th>Kde</th><th>Jak použít</th><th>Poznámka</th></tr>
+  <tr><td>Barevné slunce a světlo oblohy</td><td><span class="state ready">vše</span></td><td><code>setLight(kSlunci, slunce, obloha)</code></td><td>Směr je <em>ke</em> světlu, ve světě.</td></tr>
+  <tr><td>Stíny slunce</td><td><span class="state plan">karta</span></td><td><code>castShadows(sada, { .distance = 100.0f })</code></td><td>Předem <code>shadowMapSize = 4096</code>. Volat po <code>setLight</code>. Stín vrhá zapečená sada.</td></tr>
+  <tr><td>Měkké okraje podle vzdálenosti překážky</td><td><span class="state plan">karta</span></td><td><code>ShadowSettings::lightSize = 0.03f</code></td><td>Skutečné slunce 0,009. Kvalitu určuje <code>softShadowSamples</code>.</td></tr>
+  <tr><td>Prosvítající stín (listí, látka)</td><td><span class="state plan">karta</span></td><td><code>Material::shadowOpacity = 0.6f</code></td><td>0,6 = 40 % světla projde.</td></tr>
+  <tr><td>Levnější stíny</td><td><span class="state plan">karta</span></td><td><code>ShadowSettings::casterDetail = 0.5f, .minCasterTexels = 6.0f</code></td><td>Dřív hrubší model, drobnosti vůbec. Pro jeden objekt <code>MeshInstance::casterDetail</code>.</td></tr>
+  <tr><td>Vzdálené stíny jen občas</td><td><span class="state plan">karta</span></td><td><code>ShadowSettings::farInterval = 8</code></td><td>Blízké pásmo se kreslí vždy, vzdálená po 2, 4 a 8 snímcích.</td></tr>
+  <tr><td>Bodová světla</td><td><span class="state plan">karta</span></td><td><code>addPointLight(svetlo)</code></td><td>Kolik se jich vejde do záběru: <code>RenderSettings::pointLights</code>.</td></tr>
+  <tr><td>Stíny bodových světel</td><td><span class="state plan">karta</span></td><td><code>addPointLight(svetlo, sada)</code></td><td>Počet: <code>pointShadowLights</code>. Přidávat od nejbližšího.</td></tr>
+</table>
+
+<h3>Prostředí a obraz</h3>
+<table>
+  <tr><th>Co</th><th>Kde</th><th>Jak použít</th><th>Poznámka</th></tr>
+  <tr><td>Mlha podle vzdálenosti</td><td><span class="state ready">vše</span></td><td><code>setFog(barva, 0.002f)</code></td><td>Pozadí má mít stejnou barvu.</td></tr>
+  <tr><td>Mlha řídnoucí s výškou</td><td><span class="state ready">vše</span></td><td><code>setHeightFog(barva, hustota, zaklad, pokles)</code></td><td>Údolí v mlze, vrcholy nad ní.</td></tr>
+  <tr><td>Vyhlazení hran (MSAA)</td><td><span class="state plan">karta</span></td><td><code>RenderSettings::samples = 4</code></td><td>1 = vypnuto.</td></tr>
+  <tr><td>Obraz do textury (zrcadlo)</td><td><span class="state ready">vše</span></td><td><code>copyColor(textura)</code></td><td>Vzor: panely v demu <code>Examples/Auto</code>.</td></tr>
+  <tr><td>Hloubka do textury</td><td><span class="state ready">vše</span></td><td><code>copyDepthGray(textura)</code></td><td>Ladicí náhled hloubky.</td></tr>
+</table>
+
+<h3>Výkon a velké světy</h3>
+<table>
+  <tr><th>Co</th><th>Kde</th><th>Jak použít</th><th>Poznámka</th></tr>
+  <tr><td>Zapečená sada</td><td><span class="state ready">vše</span></td><td><code>staticSetRegister(instance), drawStatic(sada)</code></td><td>Pro objekty, které se nehýbou. Engine je sloučí do dávek a vynechá vše mimo záběr.</td></tr>
+  <tr><td>Úrovně detailu</td><td><span class="state ready">vše</span></td><td><code>MeshInstance::visibleFrom, visibleTo</code></td><td>Víc modelů na stejném místě, každý pro svou vzdálenost. Jen v zapečené sadě.</td></tr>
+  <tr><td>Dosah zobrazení</td><td><span class="state ready">vše</span></td><td><code>Material::maxDistance = 80.0f</code></td><td>Tráva a keře. Jen v zapečené sadě.</td></tr>
+  <tr><td>Streamování textur za běhu</td><td><span class="state ready">vše</span></td><td><code>Render::TextureStreaming</code></td><td>Viz <a href="streamovani-textur.html">Streamování textur</a>.</td></tr>
+  <tr><td>Plynulý obraz mezi kroky logiky</td><td><span class="state ready">vše</span></td><td><code>Slerp(stavA, stavB, t)</code></td><td>Logika běží 60× za sekundu, obraz tak rychle, jak umí. Viz <a href="typ-hry.html">Typ hry</a>.</td></tr>
+</table>
+
+<h3>Ladění</h3>
+<table>
+  <tr><th>Co</th><th>Kde</th><th>Jak použít</th><th>Poznámka</th></tr>
+  <tr><td>Rozdělený pohled</td><td><span class="state ready">vše*</span></td><td><code>klávesa F8</code></td><td>Vpravo živě hloubka a mapy stínů. * CUDA ho neumí, DIB ukáže jen hloubku.</td></tr>
+  <tr><td>Uložení snímku</td><td><span class="state ready">vše</span></td><td><code>klávesa F9</code></td><td>Obraz, hloubka a mapa stínů do <code>work/screens</code>.</td></tr>
+  <tr><td>Rozpis zadrhnutí</td><td><span class="state ready">vše</span></td><td><code>RenderSettings::telemetry = true</code></td><td>Souhrn jednou za sekundu, volitelně i do CSV.</td></tr>
+  <tr><td>Počty trojúhelníků</td><td><span class="state ready">vše</span></td><td><code>RenderSettings::triangleStats = true</code></td><td>V titulku okna: vykreslené / odeslané.</td></tr>
+</table>
+
+<h3>Hotové v příkladu Svět</h3>
+<p>Není to součást enginu, ale ukázka, co se nad ním dá postavit (<code>Examples/Svet/src/Weather.h</code>).</p>
+<table>
+  <tr><th>Co</th><th>Kde</th><th>Jak použít</th><th>Poznámka</th></tr>
+  <tr><td>Denní doba, slunce a měsíc</td><td><span class="state ready">vše</span></td><td><code>klávesy + / −, T</code></td><td>Čas plyne sám, den trvá 24 minut.</td></tr>
+  <tr><td>Počasí a mlžná místa</td><td><span class="state ready">vše</span></td><td><code>klávesa P, --pocasi &lt;jmeno&gt;</code></td><td>Přechází plynule, bažiny a jeskyně mají vlastní vzduch.</td></tr>
+  <tr><td>Déšť, blesky, obloha s mraky</td><td><span class="state ready">vše</span></td><td><code>--pocasi &lt;jmeno&gt;</code></td><td>Blesk v bouřce vrhá stíny (jen karta).</td></tr>
+</table>
+
+<h2>Příklad</h2>
+<p>Snímek se sluncem, stíny a mlhou v <code>buildDrawList</code>; <code>sada</code> vznikla v <code>setup</code>:</p>
+<pre><code>out.setLight(kSlunci, slunce, obloha);
+out.setFog(barvaOblohy, 0.002f);
+out.castShadows(sada, { .distance = 100.0f, .lightSize = 0.03f });
+out.addPointLight({ .position = ohen, .color = { 1.0f, 0.6f, 0.3f }, .range = 12.0f }, sada);
+out.drawStatic(sada);</code></pre>
+
+<h2>Co zatím neumí</h2>
+<table>
+  <tr><th>Co</th><th>Backlog</th></tr>
+  <tr><td>Vítr ve stromech a trávě</td><td><code>Funkce-60</code></td></tr>
+  <tr><td>Místní mlha a částice</td><td><code>Funkce-61</code></td></tr>
+  <tr><td>Vlnění horkého vzduchu nad ohněm</td><td><code>Funkce-58</code></td></tr>
+  <tr><td>Přesvětlení a převod tónů (HDR)</td><td><code>Funkce-43</code></td></tr>
+  <tr><td>Animace objektů a postav</td><td><code>Funkce-38</code></td></tr>
+  <tr><td>Hloubka spár v textuře (parallax)</td><td><code>Funkce-56</code></td></tr>
+  <tr><td>Ray tracing, DLSS</td><td><code>Funkce-30</code>, <code>Funkce-31</code></td></tr>
+</table>
+
+<h2>Kde v kódu</h2>
+<table>
+  <tr><th>Soubor</th><th>Co v něm je</th></tr>
+  <tr><td><code>GLibpp/src/Engine/Assets/Material.h</code></td><td>Vlastnosti povrchu.</td></tr>
+  <tr><td><code>GLibpp/src/Engine/Assets/MeshInstance.h</code></td><td>Umístění objektu a úrovně detailu.</td></tr>
+  <tr><td><code>GLibpp/src/Engine/Render/DrawCommand.h</code></td><td>Všechny příkazy snímku; výklad na stránce <a href="draw-list.html">Draw list</a>.</td></tr>
+  <tr><td><code>GLibpp/src/Engine/Render/ShadowSettings.h</code>, <code>PointLight.h</code></td><td>Nastavení stínů a bodových světel.</td></tr>
+  <tr><td><code>GLibpp/src/Engine/Render/Renderer.h</code></td><td><code>RenderSettings</code>: co se připraví při startu.</td></tr>
+</table>
+
+</div>
+</body>
+</html>
