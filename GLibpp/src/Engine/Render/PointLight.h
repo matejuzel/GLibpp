@@ -22,6 +22,13 @@ namespace GLibpp::Render
         LightColor color{ 1.0f, 1.0f, 1.0f };      // osvetleni tesne u svetla; smi byt i pres 1 (soucet svetel se ztlumi na plnou barvu, odstin zustane)
         float range = 10.0f;                       // odsud dal uz nesviti
 
+        // Jak vypada jeho stin (delky v jednotkach sveta). Zaporna nebo
+        // neplatna hodnota: svetlo nesviti (shines).
+        float size = 0.0f;          // prumer svetla: vetsi = okraj stinu se s dalkou od prekazky rozsiruje (PCSS); 0 = vsude stejny, nic navic nestoji
+        float softLimit = 0.5f;     // nejvetsi polovina sirky polostinu, tesne u svetla nejvys pulka vzdalenosti k nemu; bez size nic nedela
+        float shadowBias = 1.0f;    // nasobek odsazeni, viz ShadowSettings::bias
+        float shadowNear = 0.05f;   // bliz ke svetlu objekt stin nevrha (nejvys pulka range)
+
         // Kolik svetla zbyva ve vzdalenosti distance: 1 u svetla, 0 od range
         // dal, plynule. Totez pocitaji Mesh.frag a Mesh.ps.hlsl.
         float falloff(float distance) const noexcept
@@ -35,7 +42,9 @@ namespace GLibpp::Render
         {
             return range > 0.0f && std::isfinite(range) && std::isfinite(position.x) && std::isfinite(position.y) && std::isfinite(position.z)
                 && std::isfinite(color.r) && std::isfinite(color.g) && std::isfinite(color.b)
-                && color.r >= 0.0f && color.g >= 0.0f && color.b >= 0.0f && color.r + color.g + color.b > 0.0f;
+                && color.r >= 0.0f && color.g >= 0.0f && color.b >= 0.0f && color.r + color.g + color.b > 0.0f
+                && size >= 0.0f && std::isfinite(size) && softLimit >= 0.0f && std::isfinite(softLimit)
+                && shadowBias >= 0.0f && std::isfinite(shadowBias) && shadowNear > 0.0f && std::isfinite(shadowNear);
         }
     };
 
@@ -47,7 +56,6 @@ namespace GLibpp::Render
     struct PointShadowFace
     {
         static constexpr uint32_t kFaces = 6;
-        static constexpr float kNear = 0.05f;        // bliz ke svetlu objekt stin nevrha
         static constexpr float kEdgeTexels = 4.0f;   // okraj steny
 
         PointLight light;
@@ -71,9 +79,9 @@ namespace GLibpp::Render
         }
 
         // vzdalenosti od svetla (podel osy steny), ktere mapa rozlisi
-        static DepthRange depthRange(float lightRange) noexcept
+        static DepthRange depthRange(float lightRange, float shadowNear = PointLight{}.shadowNear) noexcept
         {
-            return { std::fmin(kNear, 0.5f * lightRange), lightRange };
+            return { std::fmin(shadowNear, 0.5f * lightRange), lightRange };
         }
 
         Mtx4 lightView() const noexcept
@@ -95,7 +103,7 @@ namespace GLibpp::Render
 
         Mtx4 lightProjection() const noexcept
         {
-            const DepthRange depth = depthRange(light.range);
+            const DepthRange depth = depthRange(light.range, light.shadowNear);
             const float front = depth.nearZ, back = depth.farZ;
             Mtx4 m = Mtx4::Identity();
             m.at(0, 0) = m.at(1, 1) = inner(tileSize);
@@ -124,13 +132,14 @@ namespace GLibpp::Render
         }
     };
 
-    // Bodove svetlo, jak ho cte shader (Mesh.frag, Mesh.ps.hlsl): dve ctverice.
+    // Bodove svetlo, jak ho cte shader (Mesh.frag, Mesh.ps.hlsl): tri ctverice.
     struct PointLightData
     {
         float x, y, z, range;   // ve svete
         float r, g, b, slot;    // kolikaty stinici, -1 = bez stinu
+        float size, softLimit, bias, close;   // PointLight::size (0 = okraj vsude stejny) az shadowNear
     };
-    static_assert(sizeof(PointLightData) == 8 * sizeof(float));
+    static_assert(sizeof(PointLightData) == 12 * sizeof(float));
 
     // Bodova svetla dalsiho kresleni, soucast DrawingState; plni je prehrani
     // commandu AddPointLight, ctou backendy na karte. Samotna svetla ma backend
@@ -148,8 +157,9 @@ namespace GLibpp::Render
         uint32_t tilesPerRow = 0;
 
         // Rozlozeni mapy, do ktere se vejdou stiny lights svetel: radek ma sest
-        // sten jednoho svetla, takze nic nezbyva; kdyz by mapa byla vyssi, nez
-        // smi, sten vic svetel vedle sebe.
+        // sten jednoho svetla, takze nic nezbyva. Velke steny se do sirky
+        // nevejdou, tak jich je v radku min; kdyz by mapa byla moc vysoka, vic.
+        // Strana steny musi byt kladna.
         struct Grid
         {
             uint32_t tilesPerRow = PointShadowFace::kFaces;
@@ -158,16 +168,13 @@ namespace GLibpp::Render
 
         static constexpr Grid gridFor(uint32_t lights, uint32_t tileSize) noexcept
         {
-            if (uint64_t(tileSize) * PointShadowFace::kFaces > kMaxMapSize)
+            const uint32_t fits = std::max(kMaxMapSize / tileSize, 1u), tiles = lights * PointShadowFace::kFaces;
+            uint32_t row = std::min(PointShadowFace::kFaces, fits);
+            while (row < fits && (tiles + row - 1) / row > fits)
             {
-                return { PointShadowFace::kFaces / 2, 2 * lights };   // velke steny: svetlo na dva radky
+                ++row;
             }
-            uint32_t beside = 1;
-            while (beside < lights && uint64_t((lights + beside - 1) / beside) * tileSize > kMaxMapSize)
-            {
-                ++beside;
-            }
-            return { beside * PointShadowFace::kFaces, (lights + beside - 1) / beside };
+            return { row, (tiles + row - 1) / row };
         }
 
         // misto steny v mape

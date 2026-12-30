@@ -13,6 +13,7 @@ struct PointLight   // PointLightData
 {
     vec4 at;      // poloha ve svete, dosah
     vec4 color;   // w = slot stinu, -1 bez nej
+    vec4 look;    // prumer svetla (0 = bez mekkeho okraje), nejsirsi okraj, bias, close
 };
 
 layout(std430, binding = 6) readonly buffer PointLightList
@@ -46,6 +47,77 @@ ivec4 tinted(ivec4 c)
     return ivec4(vec4(c) * clamp(vTint, 0.0, 1.0) + 0.5);
 }
 
+// Mekky stin (PCSS): smer, kterym v tomto pixelu zacina spirala vzorku.
+vec2 firstTurn()
+{
+    // sum bez viditelneho vzoru (interleaved gradient noise), v kazdem pixelu jiny
+    float turn = 6.2831853 * fract(52.9829189 * fract(dot(floor(gl_FragCoord.xy), vec2(0.06711056, 0.00583715))));
+    return vec2(cos(turn), sin(turn));
+}
+
+// dalsi smer spiraly: o zlaty uhel dal
+vec2 turned(vec2 d)
+{
+    return vec2(-0.7373688 * d.x - 0.6754903 * d.y, 0.6754903 * d.x - 0.7373688 * d.y);
+}
+
+// Nejblizsi texel, ktery ma v bloku 3 x 3 poradi k % 9. Kazdych devet cteni tak
+// vystrida cely vzorek poloprusvitneho stinu (sieveOpen) a zrno z nej neni.
+ivec2 phased(ivec2 texel, int k)
+{
+    return texel + (ivec2(k % 3, k / 3 % 3) - texel % 3 + 4) % 3 - 1;
+}
+
+// Kolik ze ctyr texelu od at je dal nez depth, s vahami podle polohy mezi nimi.
+float openOf4(sampler2D map, ivec2 at, vec2 part, float depth)
+{
+    vec4 open = step(vec4(depth, depth, depth, depth), textureGather(map, vec2(at + 1) / vec2(textureSize(map, 0))));
+    vec2 rest = 1.0 - part;
+    return dot(open, vec4(rest.x * part.y, part.x * part.y, part.x * rest.y, rest.x * rest.y));
+}
+
+// Mekky stin svetla ze smeru: nejdriv prumerna vyska prekazek nad plochou, z ni
+// sirka okraje. t = misto v pasmu v texelech, corner = roh pasma, side =
+// normala v osach svetla, texel = jeho strana ve svete.
+float sunSoft(vec2 t, ivec2 corner, float depth, vec3 side, float texel)
+{
+    float scale = texel * u[21].y;   // hloubka na jeden texel vzdalenosti
+    // plocha je naklonena: o kolik je v sousednim texelu dal od svetla
+    vec2 slope = clamp(vec2(side.x, -side.y) / max(side.z, 0.1), -4.0, 4.0) * scale;
+    float limit = u[22].y / texel;
+    int count = int(u[10].w);
+    vec2 d = firstTurn();
+    float blocked = 0.0, height = 0.0;
+    for (int k = 0; k < count; ++k)
+    {
+        ivec2 cell = ivec2(floor(t + 0.5 + d * (limit * float(k) / float(count))));
+        vec2 o = vec2(cell) - t;
+        float over = depth + dot(slope, o) - 0.1 * length(o) * scale - texelFetch(shadowMap, corner + cell, 0).r;
+        if (over > 0.0)
+        {
+            blocked += 1.0;
+            height += over;
+        }
+        d = turned(d);
+    }
+    if (blocked == 0.0)
+    {
+        return 1.0;
+    }
+    float radius = min(0.5 * u[22].x * height / (blocked * scale), limit);
+    vec2 whole = floor(t), part = t - whole;
+    float lit = 0.0;
+    for (int j = 0; j < count; ++j)
+    {
+        vec2 away = floor(d * (radius * sqrt((float(j) + 0.5) / float(count))) + 0.5);
+        ivec2 cell = phased(corner + ivec2(whole + away), j);
+        vec2 o = vec2(cell - corner) - whole;
+        lit += openOf4(shadowMap, cell, part, depth + dot(slope, o) - 0.1 * length(o) * scale);
+        d = turned(d);
+    }
+    return lit / float(count);
+}
+
 // Kolik svetla ze smeru dopadne na bod p (prostor kamery) s jednotkovou
 // normalou n: 1 = zadny stin. Rozlozeni konstant viz ShadowMap::constants.
 float lightReaching(vec3 p, vec3 n)
@@ -54,7 +126,7 @@ float lightReaching(vec3 p, vec3 n)
     {
         return 1.0;   // odvracena plocha svetlo ze smeru nema
     }
-    float fade = clamp((-p.z / u[21].w - 0.9) * 10.0, 0.0, 1.0);   // ke konci dosahu se stin ztraci
+    float fade = clamp((-p.z / u[21].w - 1.0 + u[22].w) / u[22].w, 0.0, 1.0);   // ke konci dosahu se stin ztraci
     if (fade >= 1.0)
     {
         return 1.0;
@@ -68,17 +140,22 @@ float lightReaching(vec3 p, vec3 n)
         vec4 band = u[17 + i];
         float texel = 2.0 * band.w / size;
         // posun po normale a ke svetlu, at plocha nestini sama sebe
-        vec3 q = at + side * (1.5 * texel) - band.xyz;
+        vec3 q = at + side * (1.5 * texel * u[22].z) - band.xyz;
         vec2 ndc = q.xy / band.w;
-        if (max(abs(ndc.x), abs(ndc.y)) > 1.0 - 8.0 / size)
+        if (max(abs(ndc.x), abs(ndc.y)) > 1.0 - 8.0 / size - u[22].y / band.w)
         {
-            continue;   // ShadowMap::kEdgeTexels
+            continue;   // ShadowMap::kEdgeTexels a misto na mekky okraj
         }
-        float depth = 0.5 - (q.z + texel) * u[21].y;
-        // 4 x 4 texely s vahami, ktere se s bodem posouvaji plynule
+        float depth = 0.5 - (q.z + texel * u[22].z) * u[21].y;
         vec2 t = vec2(0.5 + 0.5 * ndc.x, 0.5 - 0.5 * ndc.y) * size - 0.5;
+        ivec2 cornerOfBand = ivec2(i % 2, i / 2) * int(size);
+        if (u[22].x > 0.0)
+        {
+            return mix(sunSoft(t, cornerOfBand, depth, side, texel), 1.0, fade);
+        }
+        // 4 x 4 texely s vahami, ktere se s bodem posouvaji plynule
         vec2 whole = floor(t), part = t - whole;
-        ivec2 corner = ivec2(whole) - 1 + ivec2(i % 2, i / 2) * int(size);
+        ivec2 corner = ivec2(whole) - 1 + cornerOfBand;
         float lit = 0.0;
         for (int y = 0; y < 4; ++y)
         {
@@ -96,22 +173,99 @@ float lightReaching(vec3 p, vec3 n)
     return 1.0;
 }
 
+// Kam do mapy patri smer v od svetla: stena krychle (PointShadowFace), misto v
+// ni v texelech a delka v podel jeji osy.
+void faceOf(vec3 v, out int face, out vec2 t, out float ahead)
+{
+    // slozky vybrane podminkou, ne v[osa]: pole s promennym indexem je na karte pomale
+    vec3 size3 = abs(v);
+    bool x = size3.x >= size3.y && size3.x >= size3.z, y = !x && size3.y >= size3.z;
+    float along = x ? v.x : y ? v.y : v.z;
+    float across = x ? v.y : y ? v.z : v.x;
+    float down = x ? v.z : y ? v.x : v.y;
+    ahead = max(abs(along), 1e-6);
+    face = (x ? 0 : y ? 2 : 4) + (along < 0.0 ? 1 : 0);
+    vec2 ndc = vec2(across, down) / ahead * u[23].z;
+    t = vec2(0.5 + 0.5 * ndc.x, 0.5 - 0.5 * ndc.y) * u[23].y - 0.5;
+}
+
+ivec2 cornerOf(int tile)
+{
+    return ivec2(tile % int(u[23].w), tile / int(u[23].w)) * int(u[23].y);
+}
+
+// Mekky stin bodoveho svetla, postup jako sunSoft. Vzorky se rozbihaji kolem
+// smeru q a kazdy si najde svou stenu, takze na hranach krychle nic nechybi.
+float pointSoft(vec3 q, vec3 n, float range, int slot, vec4 look)
+{
+    float away = length(q);
+    vec3 dir = q / away;
+    vec3 a = normalize(cross(dir, abs(dir.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
+    vec3 b = cross(dir, a);
+    float facing = min(dot(dir, n), -1e-4);
+    float close = min(look.w, 0.5 * range), keep = 1.0 - 2.0 * look.z / u[23].y;
+    float limit = min(look.y / away, 0.5);
+    int count = int(u[10].w);
+    vec2 d = firstTurn();
+    float blocked = 0.0, spread = 0.0, ahead;
+    int face;
+    vec2 t;
+    for (int k = 0; k < count; ++k)
+    {
+        float r = limit * float(k) / float(count);
+        vec3 v = dir + (a * d.x + b * d.y) * r;
+        // jak daleko ve smeru v lezi plocha a jak daleko prekazka
+        float surface = away * (clamp(facing / min(dot(v, n), -1e-4), 0.6, 1.6) * keep - 0.1 * r);
+        faceOf(v, face, t, ahead);
+        ivec2 cell = cornerOf(slot * 6 + face) + ivec2(floor(t + 0.5));
+        float blocker = range * close / (range - texelFetch(pointShadowMap, cell, 0).r * (range - close)) / ahead;
+        if (surface > blocker)
+        {
+            blocked += 1.0;
+            spread += (surface - blocker) / blocker;
+        }
+        d = turned(d);
+    }
+    if (blocked == 0.0)
+    {
+        return 1.0;
+    }
+    float radius = min(0.5 * look.x * spread / (blocked * away), limit);
+    int home;
+    vec2 center;
+    faceOf(dir, home, center, ahead);
+    float lit = 0.0;
+    for (int j = 0; j < count; ++j)
+    {
+        float r = radius * sqrt((float(j) + 0.5) / float(count));
+        vec3 v = dir + (a * d.x + b * d.y) * r;
+        float surface = away * (clamp(facing / min(dot(v, n), -1e-4), 0.6, 1.6) * keep - 0.1 * r);
+        faceOf(v, face, t, ahead);
+        if (face == home)
+        {
+            t = center + floor(t - center + 0.5);   // stejna vaha ve vsech ctenich, viz phased
+        }
+        vec2 whole = floor(t);
+        float m = max(surface * ahead, close);
+        lit += openOf4(pointShadowMap, phased(cornerOf(slot * 6 + face) + ivec2(whole), j), t - whole, range * (m - close) / ((range - close) * m));
+        d = turned(d);
+    }
+    return lit / float(count);
+}
+
 // Kolik svetla bodoveho svetla projde k bodu, q = od svetla k bodu v osach
 // sveta: 1 = zadny stin. Steny krychle viz PointShadowFace.
-float pointReaching(vec3 q, float range, int slot)
+float pointReaching(vec3 q, float range, int slot, vec4 look)
 {
-    vec3 size3 = abs(q);
-    int axis = size3.x >= size3.y && size3.x >= size3.z ? 0 : size3.y >= size3.z ? 1 : 2;
-    float ahead = size3[axis];
-    float size = u[22].y;
-    float close = min(0.05, 0.5 * range);   // kNear
-    float m = max(ahead - 2.0 * ahead / size, close);
+    int face;
+    vec2 t;
+    float ahead;
+    faceOf(q, face, t, ahead);
+    float close = min(look.w, 0.5 * range);   // PointLight::shadowNear
+    float m = max(ahead - 2.0 * look.z * ahead / u[23].y, close);
     float depth = range * (m - close) / ((range - close) * m);
-    vec2 ndc = vec2(q[(axis + 1) % 3], q[(axis + 2) % 3]) / max(ahead, 1e-6) * u[22].z;
-    int tile = slot * 6 + axis * 2 + (q[axis] < 0.0 ? 1 : 0);
-    vec2 t = vec2(0.5 + 0.5 * ndc.x, 0.5 - 0.5 * ndc.y) * size - 0.5;
     vec2 whole = floor(t), part = t - whole;
-    ivec2 corner = ivec2(whole) - 1 + ivec2(tile % int(u[22].w), tile / int(u[22].w)) * int(size);
+    ivec2 corner = ivec2(whole) - 1 + cornerOf(slot * 6 + face);
     float lit = 0.0;
     for (int y = 0; y < 4; ++y)
     {
@@ -132,9 +286,9 @@ vec3 pointLight(vec3 p, vec3 n)
 {
     vec3 sum = vec3(0.0, 0.0, 0.0);
     // vsechno ve svete
-    p = vec3(dot(u[23].xyz, p) + u[23].w, dot(u[24].xyz, p) + u[24].w, dot(u[25].xyz, p) + u[25].w);
-    n = vec3(dot(u[23].xyz, n), dot(u[24].xyz, n), dot(u[25].xyz, n));
-    for (int i = 0; i < int(u[22].x); ++i)
+    p = vec3(dot(u[24].xyz, p) + u[24].w, dot(u[25].xyz, p) + u[25].w, dot(u[26].xyz, p) + u[26].w);
+    n = vec3(dot(u[24].xyz, n), dot(u[25].xyz, n), dot(u[26].xyz, n));
+    for (int i = 0; i < int(u[23].x); ++i)
     {
         vec4 at = pointLights[i].at;
         vec4 color = pointLights[i].color;
@@ -150,7 +304,9 @@ vec3 pointLight(vec3 p, vec3 n)
         if (color.w >= 0.0)
         {
             // posun po normale, at plocha nestini sama sebe
-            level *= pointReaching(away + n * (5.0 * sqrt(distance2) / u[22].y), at.w, int(color.w));
+            vec4 look = pointLights[i].look;
+            vec3 q = away + n * (5.0 * look.z * sqrt(distance2) / u[23].y);
+            level *= look.x > 0.0 ? pointSoft(q, n, at.w, int(color.w), look) : pointReaching(q, at.w, int(color.w), look);
         }
         sum += color.rgb * level;
     }
@@ -162,7 +318,7 @@ vec3 shaded(vec3 full, vec3 p, vec3 n)
 {
     float reaching = lightReaching(p, n);
     vec3 light = reaching >= 1.0 ? full : mix(min(u[10].rgb, vec3(1.0)), full, reaching);
-    if (u[22].x == 0.0)
+    if (u[23].x == 0.0)
     {
         return light;
     }

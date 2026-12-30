@@ -1,6 +1,7 @@
 ﻿#pragma once
 
 #include "Mtx4.h"
+#include "ShadowSettings.h"
 #include "TargetHandle.h"
 #include "Vec4.h"
 #include "Viewport.h"
@@ -16,8 +17,8 @@ namespace GLibpp::Render
     // jedine hloubkove mape lezi ktera cast zaberu. Obycejna hodnota, soucast
     // DrawingState; plni ji prehrani commandu CastShadows, ctou backendy.
     //
-    // Zaber do vzdalenosti distance je rozdeleny na kCascades pasem, vzdalenejsi
-    // jsou delsi a hrubsi. Kazde ma v mape ctvrtinu (tile) a kryje kouli kolem
+    // Zaber do vzdalenosti distance je rozdeleny na pasma (nejvys kMaxCascades), vzdalenejsi
+    // jsou delsi a hrubsi. Kazde ma v mape ctvrtinu (jedine celou mapu; tile) a kryje kouli kolem
     // sve casti zaberu: velikost koule nezavisi na natoceni kamery a stred se
     // zaokrouhluje na cele texely, takze se okraje stinu pri pohybu kamery
     // nechveji. Texely se pocitaji od kotvy blizko kamery (bod site s krokem
@@ -25,11 +26,14 @@ namespace GLibpp::Render
     // pootoceni slunce posunula o mnoho texelu a stiny by blikaly. Pasma se prekryvaji, plati prvni, do ktereho bod padne.
     struct ShadowMap
     {
-        static constexpr uint32_t kCascades = 4;
+        static constexpr uint32_t kMaxCascades = ShadowSettings::kMaxCascades;
         static constexpr uint32_t kMinSize = 256;     // mensi strana mapy se nepouzije
-        static constexpr float kCasterReach = 400.0f; // jak daleko pred pasmem ke svetlu jeste objekt vrha stin
         static constexpr float kEdgeTexels = 4.0f;    // okraj pasma, do ktereho saha rozmazani stinu
-        static constexpr int kSieveTexels = 3;       // pasmo se posouva po tolika texelech: vzorek 3 x 3 poloprusvitneho stinu (Material::shadowOpacity) tak stoji ve svete
+        // Pasmo se posouva po tolika texelech, aby vzorek 3 x 3 poloprusvitneho
+        // stinu (Material::shadowOpacity) stal ve svete.
+        static constexpr int kSieveTexels = 3;
+
+        static constexpr float kNormalTexels = 1.5f; // odsazeni po normale pri bias 1 (Mesh.frag, Mesh.ps.hlsl)
 
         // stred v osach svetla a polomer
         struct Cascade
@@ -38,11 +42,12 @@ namespace GLibpp::Render
         };
 
         TargetHandle map = TARGET_INVALID;            // INVALID = bez stinu
+        uint32_t count = 0;                           // pasem
         uint32_t tileSize = 0;                        // strana jednoho pasma v texelech
-        float distance = 0.0f;                        // dal od kamery stiny nejsou
+        ShadowSettings settings;                      // platne zadani, podle ktereho pasma vznikla
         float depthHalf = 0.0f;                       // polovina rozsahu hloubky, spolecna vsem pasmum
         Vec4 right, up, toward;                       // osy svetla ve svete; toward = ke svetlu
-        Cascade cascades[kCascades] = {};
+        Cascade cascades[kMaxCascades] = {};
 
         bool enabled() const noexcept
         {
@@ -51,11 +56,12 @@ namespace GLibpp::Render
 
         // Pasma pro pohled view (bez meritka), soumernou perspektivni projekci
         // a smer ke svetlu. Vrati false a out nezmeni, kdyz stiny byt nemuzou:
-        // jina projekce, svetlo bez smeru, nekladna nebo neplatna vzdalenost,
-        // mala mapa. mapSize = strana ctvercove mapy v texelech.
-        static bool fit(ShadowMap& out, const Mtx4& view, const Mtx4& projection, const Vec4& towardLight, float distance, uint32_t mapSize) noexcept
+        // jina projekce, svetlo bez smeru, neplatne nastaveni, mala mapa.
+        // mapSize = strana ctvercove mapy v texelech.
+        static bool fit(ShadowMap& out, const Mtx4& view, const Mtx4& projection, const Vec4& towardLight, const ShadowSettings& settings,
+                        uint32_t mapSize) noexcept
         {
-            if (mapSize < kMinSize || !(distance > 0.0f) || !std::isfinite(distance))
+            if (mapSize < kMinSize || !settings.valid())
             {
                 return false;
             }
@@ -71,8 +77,9 @@ namespace GLibpp::Render
 
             ShadowMap s;
             s.map = out.map;
-            s.tileSize = mapSize / 2;
-            s.distance = distance;
+            s.count = settings.cascades;
+            s.tileSize = s.count == 1 ? mapSize : mapSize / 2;
+            s.settings = settings;
             s.toward = unit(towardLight.x / largest, towardLight.y / largest, towardLight.z / largest);
             // vedlejsi osy: kolmo na svetlo a na tu osu sveta, se kterou nesplyva
             s.right = std::fabs(s.toward.y) < 0.99f ? unit(s.toward.z, 0.0f, -s.toward.x) : unit(0.0f, -s.toward.z, s.toward.y);
@@ -84,14 +91,16 @@ namespace GLibpp::Render
             const float tx = 1.0f / projection.at(0, 0), ty = 1.0f / projection.at(1, 1), k2 = tx * tx + ty * ty;
 
             float from = 0.0f, largestRadius = 0.0f;
-            for (uint32_t i = 0; i < kCascades; ++i)
+            for (uint32_t i = 0; i < s.count; ++i)
             {
-                const float to = splitEnd(i, distance);
+                const float to = splitEnd(i, settings);
                 // nejmensi koule kolem casti zaberu mezi from a to, stred na ose pohledu
                 const float c = std::fmin(to, 0.5f * (from + to) * (1.0f + k2));
                 const float r = std::sqrt(std::fmax((to - c) * (to - c) + to * to * k2, (c - from) * (c - from) + from * from * k2));
-                // rezerva na okraj a na zaokrouhleni stredu
-                const float radius = r / (1.0f - 2.0f * (kEdgeTexels + 2.0f) / float(s.tileSize));
+                // rezerva: okraj, zaokrouhleni stredu, odsazeni po normale (lightReaching)
+                // a mekky okraj, ktery nesmi cist ze sousedniho pasma
+                const float spare = kEdgeTexels + 0.5f * float(kSieveTexels) + kNormalTexels * std::fmin(settings.bias, ShadowSettings::kMaxBias);
+                const float radius = (r + s.softReach()) / (1.0f - 2.0f * spare / float(s.tileSize));
                 const float step = float(kSieveTexels) * 2.0f * radius / float(s.tileSize);
                 const Vec4 p(eye.x + ahead.x * c, eye.y + ahead.y * c, eye.z + ahead.z * c, 1.0f);
                 const Vec4 anchor(std::round(eye.x / radius) * radius, std::round(eye.y / radius) * radius, std::round(eye.z / radius) * radius, 1.0f);
@@ -102,16 +111,23 @@ namespace GLibpp::Render
                 from = to;
             }
             // sahne i na nejvzdalenejsi roh zaberu; dal by byl za vrstvou = ve stinu
-            s.depthHalf = 2.0f * largestRadius + kCasterReach;
+            s.depthHalf = 2.0f * largestRadius + settings.casterReach;
             out = s;
             return true;
         }
 
         // konec i-teho pasma od kamery: mezi rovnomernym a logaritmickym delenim
-        static float splitEnd(uint32_t i, float distance) noexcept
+        static float splitEnd(uint32_t i, const ShadowSettings& settings) noexcept
         {
-            const float part = float(i + 1) / float(kCascades);
-            return i + 1 == kCascades ? distance : distance * (0.8f * std::pow(100.0f, part - 1.0f) + 0.2f * part);
+            const float part = float(i + 1) / float(settings.cascades), k = settings.nearDetail;
+            return i + 1 == settings.cascades ? settings.distance
+                : settings.distance * (k * std::pow(100.0f, part - 1.0f) + (1.0f - k) * part);
+        }
+
+        // Kam az od bodu saha cteni mapy kvuli mekkemu okraji (jednotky sveta).
+        float softReach() const noexcept
+        {
+            return settings.soft() ? settings.softLimit : 0.0f;
         }
 
         // Pohled a projekce svetla pro i-te pasmo a jeho misto v mape.
@@ -147,13 +163,11 @@ namespace GLibpp::Render
         }
 
         // Ma koule (stred a polomer ve svete) v pasmu co delat? Ne, kdyz lezi
-        // mimo nej, nebo kdyz je mensi nez kMinCasterTexels: tak maly stin by
+        // mimo nej, nebo kdyz je mensi nez ShadowSettings::minCasterTexels: tak maly stin by
         // v mape jen zrnil. Nekonecny polomer = ano.
-        static constexpr float kMinCasterTexels = 3.0f;
-
         bool largeEnough(uint32_t i, float r) const noexcept
         {
-            return r * float(tileSize) >= kMinCasterTexels * cascades[i].radius;
+            return r * float(tileSize) >= settings.minCasterTexels * cascades[i].radius;
         }
 
         bool casts(uint32_t i, const Vec4& center, float r) const noexcept
@@ -166,8 +180,9 @@ namespace GLibpp::Render
 
         // Radky konstant pro shadery (DrawConstants.h): 0 az 2 z prostoru kamery
         // do os svetla s pocatkem v kamere, 3 az 6 pasma (stred od kamery,
-        // polomer), 7 = pocet pasem, 1 / (2 * depthHalf), strana pasma, dosah.
-        static constexpr int kConstantRows = 8;
+        // polomer), 7 = pocet pasem, 1 / (2 * depthHalf), strana pasma, dosah,
+        // 8 = ShadowSettings: lightSize (0 = okraj vsude stejny), softLimit, bias, fade.
+        static constexpr int kConstantRows = 9;
         void constants(const Mtx4& view, float (*rows)[4]) const noexcept
         {
             const Vec4 eye = eyeOf(view);
@@ -183,7 +198,7 @@ namespace GLibpp::Render
                 rows[r][3] = 0.0f;
                 origin[r] = dot(a, eye);
             }
-            for (uint32_t i = 0; i < kCascades; ++i)
+            for (uint32_t i = 0; i < count; ++i)
             {
                 const Cascade& c = cascades[i];
                 float* const row = rows[3 + i];
@@ -193,10 +208,15 @@ namespace GLibpp::Render
                 row[3] = c.radius;
             }
             float* const last = rows[7];
-            last[0] = float(kCascades);
+            last[0] = float(count);
             last[1] = 0.5f / depthHalf;
             last[2] = float(tileSize);
-            last[3] = distance;
+            last[3] = settings.distance;
+            float* const look = rows[8];
+            look[0] = settings.soft() ? settings.lightSize : 0.0f;
+            look[1] = softReach();
+            look[2] = std::fmin(settings.bias, ShadowSettings::kMaxBias);
+            look[3] = std::fmax(settings.fade, 1e-4f);
         }
 
     private:

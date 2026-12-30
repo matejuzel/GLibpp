@@ -33,16 +33,16 @@ namespace ShadowTest
         return Mtx4::LookAt(eye, Vec4(eye.x + ahead.x, eye.y + ahead.y, eye.z + ahead.z, 1.0f), Vec4(0.0f, 1.0f, 0.0f, 0.0f));
     }
 
-    ShadowMap fitted(const Mtx4& view, const Vec4& light, float distance = kDistance, uint32_t size = 4096)
+    ShadowMap fitted(const Mtx4& view, const Vec4& light, const Render::ShadowSettings& settings = { .distance = kDistance }, uint32_t size = 4096)
     {
         ShadowMap s;
         s.map = Render::TargetHandle{ 1, 1 };
-        check(ShadowMap::fit(s, view, kProjection, light, distance, size), "stiny: pasma jdou spocitat");
+        check(ShadowMap::fit(s, view, kProjection, light, settings, size), "stiny: pasma jdou spocitat");
         return s;
     }
 
     // Kazdy bod zaberu do dosahu musi lezet uvnitr nektereho pasma, i s okrajem.
-    void testCoverage()
+    void testCoverage(const Render::ShadowSettings& settings)
     {
         const float tanY = std::tan(kFov * 0.5f), tanX = tanY * kAspect;
         int missing = 0, points = 0, badDepth = 0;
@@ -51,7 +51,7 @@ namespace ShadowTest
             for (const float yaw : { 0.0f, 1.1f, 3.9f })
             {
                 const Mtx4 view = viewFrom(Vec4(812.0f, 57.0f, -1430.0f, 1.0f), yaw, -0.4f);
-                const ShadowMap s = fitted(view, light);
+                const ShadowMap s = fitted(view, light, settings, 1024);
                 const Mtx4 toWorld = [&]   // kamera -> svet
                 {
                     Mtx4 m = Mtx4::Identity();
@@ -78,10 +78,12 @@ namespace ShadowTest
                             const Vec4 p = toWorld * Vec4(tanX * z * float(x) * 0.5f, tanY * z * float(y) * 0.5f, -z, 1.0f);
                             ++points;
                             bool inside = false;
-                            for (uint32_t i = 0; i < ShadowMap::kCascades && !inside; ++i)
+                            for (uint32_t i = 0; i < s.count && !inside; ++i)
                             {
                                 const Vec4 c = s.lightProjection(i) * (s.lightView() * p);
-                                const float edge = 1.0f - 2.0f * ShadowMap::kEdgeTexels / float(s.tileSize);
+                                // i s odsazenim po normale a mistem na mekky okraj (Mesh.frag)
+                                const float edge = 1.0f - 2.0f * (ShadowMap::kEdgeTexels + 1.5f * settings.bias) / float(s.tileSize)
+                                    - s.softReach() / s.cascades[i].radius;
                                 inside = std::fabs(c.x) <= edge && std::fabs(c.y) <= edge;
                                 if (inside && !(std::fabs(c.z) < 1.0f))
                                 {
@@ -104,7 +106,7 @@ namespace ShadowTest
         const ShadowMap a = fitted(viewFrom(Vec4(10.0f, 5.0f, 20.0f, 1.0f), 0.3f, -0.2f), light);
         const ShadowMap b = fitted(viewFrom(Vec4(10.37f, 5.21f, 19.4f, 1.0f), 0.71f, 0.1f), light);
         bool same = true, whole = true, moved = false;
-        for (uint32_t i = 0; i < ShadowMap::kCascades; ++i)
+        for (uint32_t i = 0; i < ShadowMap::kMaxCascades; ++i)
         {
             const float texel = 3.0f * 2.0f * a.cascades[i].radius / float(a.tileSize);   // vzorek 3 x 3 (Funkce-50)
             same = same && a.cascades[i].radius == b.cascades[i].radius;
@@ -152,7 +154,7 @@ namespace ShadowTest
         bool inside = true;
         for (const float side : { -1.0f, 1.0f })
         {
-            const ShadowMap s = fitted(view, Vec4(side * std::sin(0.4f), 0.02f, -side * std::cos(0.4f), 0.0f), reach);
+            const ShadowMap s = fitted(view, Vec4(side * std::sin(0.4f), 0.02f, -side * std::cos(0.4f), 0.0f), { .distance = reach });
             for (int x = -1; x <= 1; ++x)
             {
                 for (int y = -1; y <= 1; ++y)
@@ -197,14 +199,15 @@ namespace ShadowTest
         s.constants(view, rows);
         const Vec4 v = view * p;
         bool agree = true;
-        for (uint32_t i = 0; i < ShadowMap::kCascades; ++i)
+        for (uint32_t i = 0; i < ShadowMap::kMaxCascades; ++i)
         {
             const Vec4 c = s.lightProjection(i) * (s.lightView() * p);
             const auto axis = [&](int r) { return rows[r][0] * v.x + rows[r][1] * v.y + rows[r][2] * v.z - rows[3 + i][r]; };
             agree = agree && std::fabs(axis(0) / rows[3 + i][3] - c.x) < 1e-3f && std::fabs(axis(1) / rows[3 + i][3] - c.y) < 1e-3f
                 && std::fabs((0.5f - axis(2) * rows[7][1]) - (0.5f * c.z + 0.5f)) < 1e-4f;
         }
-        check(agree && rows[7][0] == 4.0f && rows[7][2] == 2048.0f && rows[7][3] == kDistance, "stiny: konstanty shaderu odpovidaji maticim svetla");
+        check(agree && rows[7][0] == 4.0f && rows[7][2] == 2048.0f && rows[7][3] == kDistance
+              && rows[8][0] == 0.0f && rows[8][1] == 0.0f && rows[8][2] == 1.0f && rows[8][3] == 0.1f, "stiny: konstanty shaderu odpovidaji maticim svetla");
 
         bool tiles = true;
         for (uint32_t i = 0; i < 4; ++i)
@@ -224,14 +227,44 @@ namespace ShadowTest
         bool refused = true;
         for (const float d : { 0.0f, -1.0f, nan, inf })
         {
-            refused = refused && !ShadowMap::fit(s, view, kProjection, up, d, 4096);
+            refused = refused && !ShadowMap::fit(s, view, kProjection, up, { .distance = d }, 4096);
         }
         for (const Vec4& l : { Vec4(0.0f, 0.0f, 0.0f, 0.0f), Vec4(inf, 0.0f, 0.0f, 0.0f), Vec4(nan, nan, nan, 0.0f) })
         {
-            refused = refused && !ShadowMap::fit(s, view, kProjection, l, 10.0f, 4096);
+            refused = refused && !ShadowMap::fit(s, view, kProjection, l, { .distance = 10.0f }, 4096);
         }
-        refused = refused && !ShadowMap::fit(s, view, Mtx4::Identity(), up, 10.0f, 4096) && !ShadowMap::fit(s, view, kProjection, up, 10.0f, 128);
+        refused = refused && !ShadowMap::fit(s, view, Mtx4::Identity(), up, { .distance = 10.0f }, 4096) && !ShadowMap::fit(s, view, kProjection, up, { .distance = 10.0f }, 128);
+        for (const Render::ShadowSettings& wrong : std::initializer_list<Render::ShadowSettings>{ { .lightSize = -1.0f }, { .lightSize = nan }, { .softLimit = inf }, { .cascades = 0 },
+             { .cascades = 5 }, { .nearDetail = 1.1f }, { .casterReach = nan }, { .minCasterTexels = -1.0f }, { .bias = -0.1f }, { .fade = 2.0f } })
+        {
+            refused = refused && !ShadowMap::fit(s, view, kProjection, up, wrong, 4096);
+        }
         check(refused && s.tileSize == 0, "stiny: spatne zadani se odmitne a nic nezmeni");
+    }
+
+    // Nastaveni aplikace (ShadowSettings) se opravdu pouzije.
+    void testSettings()
+    {
+        const Mtx4 view = viewFrom(Vec4(100.0f, 10.0f, 50.0f, 1.0f), 0.0f, 0.0f);
+        const Vec4 light(0.2f, 1.0f, 0.1f, 0.0f);
+        const ShadowMap usual = fitted(view, light);
+        const ShadowMap single = fitted(view, light, { .distance = kDistance, .cascades = 1 });
+        const Render::Viewport whole = single.tile(0);
+        check(single.count == 1 && whole.x == 0 && whole.y == 0 && whole.width == 4096 && whole.height == 4096 && single.cascades[0].radius > usual.cascades[3].radius * 0.9f,
+              "stiny: jedine pasmo ma celou mapu a kryje cely dosah");
+        const ShadowMap even = fitted(view, light, { .distance = kDistance, .nearDetail = 0.0f });
+        check(even.cascades[0].radius > 2.0f * usual.cascades[0].radius, "stiny: nearDetail zkrati blizka pasma");
+        const float up = usual.depthHalf - 200.0f;   // vychozi casterReach je 400
+        const Vec4 above(100.0f + up * usual.toward.x, 5.0f + up * usual.toward.y, 45.0f + up * usual.toward.z, 1.0f);
+        check(usual.casts(0, above, 1.0f) && !fitted(view, light, { .distance = kDistance, .casterReach = 10.0f }).casts(0, above, 1.0f), "stiny: casterReach omezi vysku");
+        const Vec4 ahead(100.0f, 5.0f, 45.0f, 1.0f);
+        check(!usual.casts(3, ahead, 0.1f) && fitted(view, light, { .distance = kDistance, .minCasterTexels = 0.0f }).casts(3, ahead, 0.1f), "stiny: minCasterTexels pusti i drobnosti");
+        float rows[ShadowMap::kConstantRows][4];
+        fitted(view, light, { .distance = kDistance, .lightSize = 0.03f, .softLimit = 0.7f, .bias = 2.0f, .fade = 0.0f }).constants(view, rows);
+        check(rows[8][0] == 0.03f && rows[8][1] == 0.7f && rows[8][2] == 2.0f && rows[8][3] > 0.0f && rows[8][3] < 0.001f, "stiny: mekkost, odsazeni a konec dosahu jdou shaderu");
+        using Render::softShadowSampleCount;
+        check(softShadowSampleCount(0) == 9 && softShadowSampleCount(9) == 9 && softShadowSampleCount(10) == 18 && softShadowSampleCount(18) == 18 && softShadowSampleCount(4000000000u) == 63,
+              "stiny: pocet cteni je nasobek deviti");
     }
 
     // Zapisuje, s jakym stavem prehrani kresli.
@@ -244,6 +277,7 @@ namespace ShadowTest
             Render::TargetHandle color, depth;
             uint32_t tileX, tileY;
             Assets::FragmentShaderId shader;
+            uint32_t samples;
         };
 
         struct
@@ -269,7 +303,7 @@ namespace ShadowTest
             {
                 lights = s.pointLights;
             }
-            draws.push_back({ s.shadowPass, s.shadows.enabled(), mesh.index, s.framebufferHandle, s.depthbufferHandle, s.getViewport().x, s.getViewport().y, s.fragmentShader });
+            draws.push_back({ s.shadowPass, s.shadows.enabled(), mesh.index, s.framebufferHandle, s.depthbufferHandle, s.getViewport().x, s.getViewport().y, s.fragmentShader, s.softShadowSamples });
         }
 
         void drawMeshBatch(const Render::DrawingState& s, Assets::MeshHandle mesh, const Render::MeshDrawItem* items, uint32_t count, bool wired)
@@ -370,6 +404,7 @@ namespace ShadowTest
             Render::SubmitState submit;
             submit.shadowMap = shadowMap;
             submit.shadowMapSize = 1024;
+            submit.softShadowSamples = 27;
             Render::MeshDrawItem arena[8];
             Render::submitDrawList(backend, state, list.begin(), list.end(), resources, arena, 8, submit);
             return backend;
@@ -396,7 +431,7 @@ namespace ShadowTest
             else
             {
                 ++mains;
-                main = main && d.color == color && d.depth == Render::TARGET_INVALID && d.reads && d.tileX == 3 && d.tileY == 5 && d.shader == Assets::FragmentShaderId::Lambert;
+                main = main && d.samples == 27 && d.color == color && d.depth == Render::TARGET_INVALID && d.reads && d.tileX == 3 && d.tileY == 5 && d.shader == Assets::FragmentShaderId::Lambert;
             }
         }
         check(pass && one.begun == 1 && one.ended == 1 && one.order, "castShadows: kresli jen do mapy a jen mezi Begin a End");
@@ -477,7 +512,7 @@ namespace ShadowTest
                 }
                 inside = inside && within && std::fabs(c.z) <= c.w;
                 casters = casters && f.casts(p, 0.01f);
-                const float m = std::fabs(q[axis]), n = Render::PointShadowFace::kNear, far1 = light.range;
+                const float m = std::fabs(q[axis]), n = light.shadowNear, far1 = light.range;
                 same = same && std::fabs(q[(axis + 1) % 3] / m * rows[0][2] - c.x / c.w) < 2e-3f && std::fabs(q[(axis + 2) % 3] / m * rows[0][2] - c.y / c.w) < 2e-3f
                     && std::fabs(far1 * (m - n) / ((far1 - n) * m) - (0.5f * c.z / c.w + 0.5f)) < 1e-3f;
             }
@@ -494,9 +529,9 @@ namespace ShadowTest
         check(narrow.casts(from(10.0f, 10.7f), 0.0f) && !right.casts(from(10.0f, 10.7f), 0.0f), "bodove svetlo: do steny vrha i to, co saha jen do jejiho okraje");
 
         bool apart = true, fits = true;
-        for (const uint32_t tileSize : { 64u, 512u, 2048u })
+        for (const uint32_t tileSize : { 64u, 512u, 2048u, 3000u, 4096u })
         {
-            for (uint32_t n = 1; n <= 40; ++n)
+            for (uint32_t n = 1; n <= (tileSize > 2048 ? 2u : tileSize > 512 ? 10u : 40u); ++n)
             {
                 const auto grid = Render::PointLights::gridFor(n, tileSize);
                 std::vector<int> used(grid.tilesPerRow * grid.rows);
@@ -507,7 +542,8 @@ namespace ShadowTest
                         && ++used[tile.y / tileSize * grid.tilesPerRow + tile.x / tileSize] == 1;
                 }
                 fits = fits && (grid.rows * tileSize <= Render::PointLights::kMaxMapSize) && grid.tilesPerRow * grid.rows - n * 6 < grid.tilesPerRow
-                    && (n * tileSize > Render::PointLights::kMaxMapSize || grid.tilesPerRow == 6);
+                    && grid.tilesPerRow * tileSize <= Render::PointLights::kMaxMapSize
+                    && (std::max(n, 6u) * tileSize > Render::PointLights::kMaxMapSize || grid.tilesPerRow == 6);
             }
         }
         check(apart && fits, "bodove svetlo: kazda stena ma sve misto, nic nezbyva a mapa neni vyssi, nez smi");
@@ -561,6 +597,18 @@ namespace ShadowTest
         check(passes == 1 && pass && one.order && one.begun == 1 && one.ended == 1, "addPointLight: krychle pod svetlem se kresli jen do steny dolu, vzdalena vubec");
         check(main && one.lights.count == 1 && one.list.size() == 1 && one.list[0].slot == 0.0f && one.list[0].z == -10.0f && one.list[0].range == 8.0f && one.lights.map == map && one.lights.tilesPerRow == 6, "addPointLight: dalsi kresleni ma puvodni stav a svetlo");
 
+        Render::PointLight wide = lamp;
+        wide.size = 0.4f;
+        wide.softLimit = 0.3f;
+        wide.shadowBias = 200.0f;   // zmensi se na strop
+        wide.shadowNear = 0.5f;
+        const Recorder look = replay({ { lamp, set }, { wide, set } });
+        Render::PointLight none = wide;
+        none.softLimit = 0.0f;
+        check(replay({ { none, set } }).list[0].size == 0.0f, "addPointLight: bez softLimit je mekky stin vypnuty");
+        const auto& a = look.list[0];
+        const auto& b = look.list[1];
+        check(a.size == 0.0f && a.bias == 1.0f && a.close == 0.05f && b.size == 0.4f && b.softLimit == 0.3f && b.bias == 8.0f && b.close == 0.5f, "addPointLight: podobu stinu ma kazde svetlo svou");
         const Recorder three = replay({ { lamp, set }, { lamp, Assets::STATIC_SET_HANDLE_INVALID }, { lamp, set }, { lamp, set } });
         check(three.clears == std::vector<bool>{ true, false } && three.lights.count == 4 && three.list[0].slot == 0.0f && three.list[1].slot == -1.0f
               && three.list[2].slot == 1.0f && three.list[3].slot == -1.0f, "addPointLight: stin maji jen prvni svetla se sadou, druhe mapu nesmaze");
@@ -568,13 +616,27 @@ namespace ShadowTest
         check(off.begun == 0 && off.lights.count == 1 && off.list[0].slot == -1.0f, "addPointLight: s nulou stinicich svetel sviti bez stinu");
 
         const float nan = std::numeric_limits<float>::quiet_NaN();
-        Render::PointLight behind = lamp, black = lamp, broken = lamp, short1 = lamp, negative = lamp;
+        Render::PointLight behind = lamp, black = lamp, broken = lamp, short1 = lamp, negative = lamp, thin = lamp;
+        thin.size = -1.0f;
         behind.position.z = 20.0f;
         black.color = {};
         broken.position.x = nan;
         short1.range = 0.0f;
         negative.color.g = -1.0f;
-        const Recorder nothing = replay({ { behind, set }, { black, set }, { broken, set }, { short1, set }, { negative, set } });
+        bool refused = true;
+        for (float Render::PointLight::* const field : { &Render::PointLight::size, &Render::PointLight::softLimit, &Render::PointLight::shadowBias, &Render::PointLight::shadowNear })
+        {
+            for (const float value : { -1.0f, INFINITY, NAN })
+            {
+                Render::PointLight wrong = lamp;
+                wrong.*field = value;
+                refused = refused && !wrong.shines();
+            }
+        }
+        Render::PointLight touching = lamp;
+        touching.shadowNear = 0.0f;
+        check(refused && !touching.shines() && lamp.shines(), "PointLight: neplatna podoba stinu = svetlo nesviti");
+        const Recorder nothing = replay({ { behind, set }, { black, set }, { broken, set }, { short1, set }, { negative, set }, { thin, set } });
         check(nothing.begun == 0 && nothing.lights.count == 0, "addPointLight: svetlo mimo zaber, cerne nebo neplatne nic nestoji");
 
         const Recorder many = replay(std::vector<std::pair<Render::PointLight, Assets::StaticSetHandle>>(5, { lamp, Assets::STATIC_SET_HANDLE_INVALID }));
@@ -616,7 +678,12 @@ namespace GLibppTests
     void runShadowTests()
     {
         section("Stiny smeroveho svetla (Funkce-41)");
-        ShadowTest::testCoverage();
+        for (const GLibpp::Render::ShadowSettings& settings : std::initializer_list<GLibpp::Render::ShadowSettings>{ { .distance = 160.0f },
+             { .distance = 160.0f, .lightSize = 0.1f, .softLimit = 2.0f, .bias = 4.0f }, { .distance = 160.0f, .cascades = 1 }, { .distance = 160.0f, .cascades = 3, .nearDetail = 1.0f } })
+        {
+            ShadowTest::testCoverage(settings);
+        }
+        ShadowTest::testSettings();
         ShadowTest::testStable();
         ShadowTest::testTurningLight();
         ShadowTest::testCasters();

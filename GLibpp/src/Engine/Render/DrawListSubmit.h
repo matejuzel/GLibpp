@@ -190,9 +190,16 @@ namespace GLibpp::Render
         TargetHandle pointShadowMap = TARGET_INVALID;
         uint32_t pointShadowTile = 0;     // strana jedne steny (PointShadowFace)
         uint32_t pointShadowLights = 0;   // kolik svetel se do mapy vejde
+        uint32_t softShadowSamples = 18;  // softShadowSampleCount(RenderSettings::softShadowSamples)
         uint32_t pointLights = 0;         // na kolik svetel se backend pripravil
         bool tooManyLightsReported = false;
+        float pointShadowNear = PointLight{}.shadowNear;   // shadowNear tehoz svetla
         float pointShadowRange = 0.0f;    // nejdelsi dosah svetla, ktere do ni kreslilo; nuluje ten, koho to zajima
+
+        uint32_t pointShadowPerRow() const noexcept
+        {
+            return PointLights::gridFor(pointShadowLights, pointShadowTile).tilesPerRow;
+        }
 
         // Pripravi arenu pro capacity polozek (ResourceManager::
         // staticSetLargestRun). Nepovedena alokace vyhodi std::bad_alloc.
@@ -918,7 +925,7 @@ namespace GLibpp::Render
                 ShadowMap shadows;
                 shadows.map = map;
                 if (!ShadowMap::fit(shadows, view, now.getProjection(), Vec4(now.lightX, now.lightY, now.lightZ, 0.0f),
-                                    c.shadows.distance, r.state.shadowMapSize))
+                                    c.shadows.settings, r.state.shadowMapSize))
                 {
                     return;
                 }
@@ -929,7 +936,7 @@ namespace GLibpp::Render
                 now.framebufferHandle = TARGET_INVALID;
                 now.setView(shadows.lightView());
                 r.backend.shadowMapBegin(map, true);
-                for (uint32_t i = 0; i < ShadowMap::kCascades; ++i)
+                for (uint32_t i = 0; i < shadows.count; ++i)
                 {
                     now.setProjection(shadows.lightProjection(i));
                     now.setViewport(shadows.tile(i));
@@ -940,6 +947,7 @@ namespace GLibpp::Render
                 r.state.shadowMapDrawn = true;
                 now = before;
                 now.shadows = shadows;
+                now.softShadowSamples = r.state.softShadowSamples;
             }
 
             // Osova krychle kolem svetla (face < 0), nebo jen jeji cast, kterou
@@ -992,11 +1000,14 @@ namespace GLibpp::Render
                     r.drawPointShadow(r.resources.staticSetGet(set), light, uint32_t(slot));
                     now.pointLights.map = map;
                     now.pointLights.tileSize = r.state.pointShadowTile;
-                    now.pointLights.tilesPerRow = PointLights::gridFor(r.state.pointShadowLights, r.state.pointShadowTile).tilesPerRow;
+                    now.pointLights.tilesPerRow = r.state.pointShadowPerRow();
                     ++now.pointLights.shadowed;
                 }
                 r.backend.pointLightSet(now.pointLights.count++, { light.position.x, light.position.y, light.position.z, light.range,
-                                                                    light.color.r, light.color.g, light.color.b, float(slot) });
+                                                                    light.color.r, light.color.g, light.color.b, float(slot),
+                                                                    light.softLimit > 0.0f ? light.size : 0.0f, light.softLimit,
+                                                                    std::fmin(light.shadowBias, ShadowSettings::kMaxBias), light.shadowNear });
+                now.softShadowSamples = r.state.softShadowSamples;
             }
 
             void drawPointShadow(const Assets::StaticSet& set, const PointLight& light, uint32_t slot)
@@ -1005,7 +1016,7 @@ namespace GLibpp::Render
                 const DrawingState before = drawingState;
                 const Mtx4 view = before.getModelView(Mtx4::Identity());
                 PointShadowFace face{ light, 0, state.pointShadowTile };
-                const uint32_t perRow = PointLights::gridFor(state.pointShadowLights, state.pointShadowTile).tilesPerRow;
+                const uint32_t perRow = state.pointShadowPerRow();
                 drawingState.shadowPass = true;
                 drawingState.depthbufferHandle = map;
                 drawingState.framebufferHandle = TARGET_INVALID;
@@ -1022,7 +1033,11 @@ namespace GLibpp::Render
                     submitStaticSet(set, view, &face);
                 }
                 backend.shadowMapEnd(map);
-                state.pointShadowRange = std::max(state.pointShadowRange, light.range);
+                if (light.range > state.pointShadowRange)
+                {
+                    state.pointShadowRange = light.range;
+                    state.pointShadowNear = light.shadowNear;
+                }
                 drawingState = before;
             }
 

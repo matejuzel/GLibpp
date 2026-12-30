@@ -706,6 +706,8 @@ namespace BackendScenes
         check(drawn(near0, true) > 1000 && drawn(near0, true) == drawn(near0, false), who + "lic protinajici blizkou rovinu se kresli cely");
         check(drawn(near0 * around, false) > 1000 && drawn(near0 * around, true) == 0, who + "rub protinajici blizkou rovinu se vynecha");
         check(drawn(ahead * around, true, false, true, true) > 100, who + "drateny model kresli obe strany");
+        const Mtx4 mirror = Mtx4::Scaling(-1.0f, 1.0f, 1.0f);
+        check(drawn(ahead * mirror, true) == 0 && drawn(ahead * around * mirror, true) > 1000, who + "zrcadlici transformace strany prohodi");
         // dalsi kresleni uz rub zase ma
         const GLibppTests::Image after = pictureOf<Hardware>([&](auto& s)
         {
@@ -735,6 +737,10 @@ namespace BackendScenes
         float opacity = 1.0f;       // Material::shadowOpacity desky
         int layers = 1;             // desek nad sebou jako samostatne objekty
         bool doubled = false;       // druha deska v temze meshi
+        float height = 3.0f;        // desky nad podlahou
+        float lightSize = 0.0f, softLimit = 2.0f;   // ShadowSettings
+        uint32_t cascades = 4;
+        Vec4 sun{ 0.0f, 1.0f, 0.0f, 0.0f };
         bool away = false;          // deska rubem ke slunci i kamere a rub se nekresli
     };
 
@@ -788,7 +794,7 @@ namespace BackendScenes
                 quad.normals.insert(quad.normals.end(), one.normals.begin(), one.normals.end());
             }
             plate.mesh = s.add(std::move(quad));
-            plate.localTransform = Mtx4::Translation(0.0f, 3.0f, -12.0f) * Mtx4::RotationX(want.away ? 1.5707963f : -1.5707963f);
+            plate.localTransform = Mtx4::Translation(0.0f, want.height, -12.0f) * Mtx4::RotationX(want.away ? 1.5707963f : -1.5707963f);
             plate.material = s.resources.materialRegister(material);
             floor.mesh = s.add(MeshFactory::CreateQuad(60.0f));
             floor.localTransform = Mtx4::RotationX(-1.5707963f);
@@ -804,7 +810,7 @@ namespace BackendScenes
 
             Render::DrawList list(8);
             list.setView(view);
-            list.setLight(Vec4(0.0f, 1.0f, 0.0f, 0.0f), want.diffuse, Render::lightGray(0.3f));
+            list.setLight(want.sun, want.diffuse, Render::lightGray(0.3f));
             if (castTwice)   // jina deska vedle; v mape po ni nesmi nic zustat
             {
                 plate.localTransform = Mtx4::Translation(4.0f, 0.0f, 0.0f) * plate.localTransform;
@@ -812,7 +818,7 @@ namespace BackendScenes
             }
             if (want.shadows)
             {
-                list.castShadows(set, want.distance);
+                list.castShadows(set, { .distance = want.distance, .lightSize = want.lightSize, .softLimit = want.softLimit, .cascades = want.cascades });
             }
             if (want.lightAgain)
             {
@@ -915,6 +921,63 @@ namespace BackendScenes
         const int behind = under({ .opacity = 0.33f, .layers = 2 }), same = under({ .opacity = 0.33f, .doubled = true });
         check(behind > 60 && behind < 135, who + "dva objekty za sebou stini vic nez jeden (" + std::to_string(behind) + ")");
         check(same > 60 && same < 135, who + "dve plochy jednoho meshe za sebou stini vic nez jedna (" + std::to_string(same) + ")");
+        // mekky okraj (Funkce-52): sirka roste s vyskou desky, jinde se nezmeni nic
+        const auto along = [&](const GLibppTests::Image& i, float x)   // prumer obou okraju desky (x = +-2)
+        {
+            int sum = 0, n = 0;
+            for (float z = -11.2f; z <= -10.8f; z += 0.04f)
+            {
+                for (float dx = -0.03f; dx <= 0.03f; dx += 0.03f)
+                {
+                    sum += i.width ? floorAt(i, x + dx, z) + floorAt(i, -x + dx, z) : 0;
+                    n += 2;
+                }
+            }
+            return sum / n;
+        };
+        const auto border = [&](const ShadowScene& scene, float half, const std::string& what)
+        {
+            const GLibppTests::Image i = render(scene);
+            const int inside = along(i, 1.9f - half), middle = along(i, 2.0f), outer = along(i, 2.1f + half), in = along(i, 2.0f - 0.5f * half), out = along(i, 2.0f + 0.5f * half);
+            check(is(inside, dark) && is(outer, lit) && std::abs(middle - 120) < 22 && in > dark + 6 && in < middle - 8 && out < lit - 6 && out > middle + 8,
+                  who + what + " (" + std::to_string(inside) + " " + std::to_string(in) + " " + std::to_string(middle) + " " + std::to_string(out) + " " + std::to_string(outer) + ")");
+        };
+        border({ .height = 3.0f, .lightSize = 0.4f }, 0.6f, "mekky okraj podle vzdalenosti desky");
+        border({ .height = 1.5f, .lightSize = 0.4f }, 0.3f, "nizsi deska ma okraj uzsi");
+        border({ .lightSize = 0.4f, .softLimit = 0.3f }, 0.3f, "okraj neni sirsi nez softLimit");
+        border({ .samples = 4, .lightSize = 0.4f }, 0.6f, "mekky okraj i s vyhlazovanim hran");
+        border({ .lightSize = 0.4f, .cascades = 1 }, 0.6f, "mekky okraj s jedinym pasmem");
+        border({ .lightSize = 0.4f, .cascades = 3 }, 0.6f, "mekky okraj se tremi pasmy");
+        for (const uint32_t bands : { 1u, 2u, 3u })
+        {
+            const GLibppTests::Image i = render({ .cascades = bands });
+            check(is(along(i, 1.7f), dark) && is(along(i, 2.3f), lit), who + "stin sedi i s poctem pasem " + std::to_string(bands));
+        }
+        const GLibppTests::Image thin = render({ .opacity = 0.67f, .lightSize = 0.4f });
+        bool plain = thin.width != 0;
+        for (float x = -1.2f; x <= 1.2f; x += 0.05f)
+        {
+            for (float z = -11.2f; z <= -10.9f; z += 0.05f)
+            {
+                plain = plain && is(floorAt(thin, x, z), 100);
+            }
+        }
+        check(plain, who + "polostin pod poloprusvitnou deskou je i s mekkym okrajem bez zrna");
+        // sikme svetlo: naklonena plocha se siroko ctenou mapou nestini sama
+        const ShadowScene slanted{ .lightSize = 0.4f, .sun = Vec4(1.5f, 1.0f, 0.0f, 0.0f) };
+        ShadowScene bare = slanted;
+        bare.shadows = false;
+        const GLibppTests::Image tilted = render(slanted), open = render(bare);
+        int self = 0, seen = 0;
+        for (float x = 0.0f; x <= 5.0f; x += 0.1f)   // polostin sikmo pod deskou konci u -0.55
+        {
+            for (float z = -11.0f; z <= -8.0f; z += 0.1f)
+            {
+                ++seen;
+                self += !tilted.width || !open.width || floorAt(tilted, x, z) != floorAt(open, x, z);
+            }
+        }
+        check(self == 0 && seen > 100 && floorAt(tilted, -4.5f, -11.0f) < floorAt(open, -4.5f, -11.0f) - 60, who + "plocha sikmo ke svetlu se mekkym stinem nezaspini (" + std::to_string(self) + ")");
         check(expected(render({ .away = true }), dark), who + "stin vrha i plocha, jejiz rub se nekresli");
         check(expected(render({ .caster = Caster::Blended }), lit), who + "pruhledny objekt stin nevrha");
         check(expected(render({ .caster = Caster::Moving }), lit), who + "objekt s hybajicim vertex shaderem stin nevrha");
@@ -952,6 +1015,7 @@ namespace BackendScenes
             bool below = false;
             bool capture = false;   // mezi svetly a kreslenim zachyceni do textury jineho rozmeru
             float opacity = 1.0f;   // Material::shadowOpacity desky
+            float size = 0.0f;      // PointLight::size
             Render::LightColor second{ 0.6f, 0.6f, 0.6f };
         };
         const auto render = [&]<typename B>(const Want& want)
@@ -976,6 +1040,8 @@ namespace BackendScenes
                     Render::PointLight lamp = lamps[i];
                     lamp.position.y *= want.below ? -1.0f : 1.0f;
                     lamp.position = turn * lamp.position;
+                    lamp.size = want.size;
+                    lamp.softLimit = 2.0f;
                     lamp.color = i == 1 ? want.second : lamp.color;
                     list.addPointLight(lamp, set);
                 }
@@ -1003,7 +1069,7 @@ namespace BackendScenes
         // spatne body podlahy: osvetleni podle vzorce, pod deskou bez zakryte lampy; okraj stinu se vynecha
         const auto wrong = [&](const GLibppTests::Image& image, const Want& want)
         {
-            int bad = image.width ? 0 : 1, shaded = 0;
+            int bad = image.width ? 0 : 1, shaded = 0, between = 0;
             for (float x = -9.0f; x <= 9.0f; x += 0.25f)
             {
                 for (float z = -20.0f; z <= -8.0f; z += 0.25f)
@@ -1014,13 +1080,14 @@ namespace BackendScenes
                         continue;
                     }
                     float light = 0.1f;
-                    bool edge = false;
+                    bool edge = false, middle = false;
                     for (int i = 0; i < want.lamps; ++i)
                     {
                         const Vec4 l = lamps[i].position;
                         const float outside = std::fmax(std::fabs(0.5f * (x + l.x)), std::fabs(0.5f * (z + l.z) + 12.0f)) - 1.0f;   // od okraje desky
                         const float d = std::sqrt((x - l.x) * (x - l.x) + 9.0f + (z - l.z) * (z - l.z));
-                        edge = edge || (want.shadows > uint32_t(i) && std::fabs(outside) < 0.1f);
+                        edge = edge || (want.shadows > uint32_t(i) && std::fabs(outside) < 0.1f + 0.25f * want.size * d / 3.0f);   // deska je v pulce vysky, polostin na ni ma polovinu
+                        middle = middle || (i == 0 && want.shadows > 0 && std::fabs(outside) < 0.05f * want.size);
                         const bool hidden = outside < 0.0f && want.shadows > uint32_t(i);
                         shaded += hidden;
                         if (!want.below)
@@ -1029,10 +1096,11 @@ namespace BackendScenes
                         }
                     }
                     const int value = int(image.at(uint32_t((p.x / p.w * 0.5f + 0.5f) * kSceneW), uint32_t((0.5f - p.y / p.w * 0.5f) * kSceneH)) & 0xFF);
+                    between += middle && value < int(200.0f * light) - 6;
                     bad += !edge && std::abs(value - int(200.0f * std::fmin(light, 1.0f))) > 3;
                 }
             }
-            return want.shadows && !shaded ? 9999 : bad;
+            return want.shadows && (!shaded || (want.size > 0.0f && !between)) ? 9999 : bad;
         };
         const auto test = [&](const Want& want, const std::string& what)
         {
@@ -1045,6 +1113,26 @@ namespace BackendScenes
         test({ .shadows = 0, .capture = true }, "sviti i po zachyceni obrazu, bez stinu");
         test({ .capture = true }, "sviti i po zachyceni obrazu");
         test({ .opacity = 0.67f }, "poloprusvitna deska zastavi dve tretiny kazde lampy");
+        test({ .lamps = 1, .size = 0.8f }, "mekky okraj ma vypoctenou sirku");
+        test({ .size = 0.8f }, "mekky okraj u obou lamp");
+        test({ .opacity = 0.67f, .size = 0.8f }, "mekky okraj poloprusvitne desky");
+        {
+            // siroky okraj je opravdu sirsi nez ostry
+            const auto grays = [&](float size)
+            {
+                const GLibppTests::Image i = render.template operator()<Hardware>({ .lamps = 1, .size = size }), none = render.template operator()<Hardware>({ .lamps = 1, .shadows = 0 }),
+                    full = render.template operator()<Hardware>({ .lamps = 1 });
+                int n = 0;
+                for (size_t p = 0; p < i.pixels.size() && i.sameSize(none) && i.sameSize(full); ++p)
+                {
+                    const int v = int(i.pixels[p] & 0xFF), top = int(none.pixels[p] & 0xFF);
+                    n += v < top - 5 && v > 26;
+                }
+                return n;
+            };
+            const int sharp = grays(0.0f), wide = grays(0.8f), wider = grays(1.6f);
+            check(wide > 3 * sharp && wider > wide * 5 / 4, who + "vetsi svetlo ma sirsi polostin (" + std::to_string(sharp) + ", " + std::to_string(wide) + ", " + std::to_string(wider) + ")");
+        }
         test({ .samples = 4 }, "i s vyhlazovanim hran");
         test({ .floor = FragmentShaderId::SmoothLambert }, "SmoothLambert");
         test({ .floor = FragmentShaderId::TexturedLit }, "TexturedLit");
@@ -1060,6 +1148,7 @@ namespace BackendScenes
         for (const auto& [x, z] : { std::pair{ right, 0.0f }, std::pair{ -right, 0.0f }, std::pair{ 2.0f * right, 0.0f }, std::pair{ 0.0f, right }, std::pair{ 0.0f, -right }, std::pair{ 0.7f, 0.5f } })
         {
             test({ .turnX = x, .turnZ = z }, "scena otocena o " + std::to_string(x) + ", " + std::to_string(z));
+            test({ .turnX = x, .turnZ = z, .size = 0.8f }, "totez s mekkym okrajem");
         }
         const GLibppTests::Image dib = render.template operator()<Render::GuardedBackendDIB>({});
         check(dib.width && (dib.at(kSceneW / 4, kSceneH - 20) & 0xFF) == 20, who + "DIB svetlo preskoci");

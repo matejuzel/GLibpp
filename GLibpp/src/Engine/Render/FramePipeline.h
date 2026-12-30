@@ -174,7 +174,7 @@ namespace GLibpp::Render
             if (split.pointShadows.area.height > 0)
             {
                 const float range = submitState.pointShadowRange;
-                split.pointShadows.range = PointShadowFace::depthRange(range);
+                split.pointShadows.range = PointShadowFace::depthRange(range, submitState.pointShadowNear);
                 drawMapPanel(split.pointShadows, submitState.pointShadowMap, range > 0.0f);
             }
         }
@@ -199,7 +199,7 @@ namespace GLibpp::Render
         // samples = vzorku na pixel (RenderTargetDescriptor::samples).
         // shadowMapSize = strana mapy stinu (DrawList::castShadows), 0 = bez stinu;
         // backend, ktery stiny neumi, ji nevytvori. pointLights,
-        // pointShadowLights a pointShadowTile viz RenderSettings.
+        // pointShadowLights, pointShadowTile a softShadowSamples viz RenderSettings.
         // logicHz je frekvence kroku logiky; casy stavu (LogicSnapshot::tickTime)
         // a cas predavany do step() musi mit spolecny pocatek.
         // Jednou se tu zepta hry na kapacitu draw listu (drawListCapacity)
@@ -209,7 +209,8 @@ namespace GLibpp::Render
         // (selhani prostredi pri startu, viz CLAUDE.md).
         FramePipeline(Backend& backend, Assets::ResourceManager& resources, const Game& game,
                       SnapshotBuffer& logicStates, double logicHz, uint32_t width, uint32_t height, uint32_t samples = 1,
-                      uint32_t shadowMapSize = 0, uint32_t pointLights = 0, uint32_t pointShadowLights = 0, uint32_t pointShadowTile = 512)
+                      uint32_t shadowMapSize = 0, uint32_t pointLights = 0, uint32_t pointShadowLights = 0, uint32_t pointShadowTile = 512,
+                      uint32_t softShadowSamples = 18)
             : backend(backend)
             , resources(resources)
             , game(game)
@@ -225,6 +226,7 @@ namespace GLibpp::Render
             color.samples = depth.samples = samples;
             framebufferHandle = backend.targetCreate(color);
             depthbufferHandle = backend.targetCreate(depth);
+            submitState.softShadowSamples = softShadowSampleCount(softShadowSamples);
             if (shadowMapSize > 0)
             {
                 submitState.shadowMap = backend.shadowMapCreate(shadowMapSize, shadowMapSize);

@@ -8,6 +8,7 @@
 #include "ResourceHandles.h"
 #include "MeshInstance.h"
 #include "PointLight.h"
+#include "ShadowSettings.h"
 #include "Contract.h"
 #include "TargetHandle.h"
 #include "VertexProgram.h"
@@ -147,7 +148,7 @@ namespace GLibpp::Render
         struct ShadowsPayload
         {
             Assets::StaticSetHandle set;
-            float distance;
+            ShadowSettings settings;
         };
 
         // AddPointLight
@@ -272,22 +273,28 @@ namespace GLibpp::Render
         // Stiny smeroveho svetla (Funkce-41): sada je od tohoto mista vrha na
         // vsechno, co se dal kresli osvetlenym shaderem, az do dalsiho setLight.
         // Volat po setView, setProjection a setLight, s kterymi se bude kreslit.
-        // distance = kam az od kamery stiny sahaji; blizke jsou ostrejsi, ke
-        // konci dosahu se ztraceji. Stin zakryva jen svetlo ze smeru, svetlo
+        // settings = dosah, mekkost a presnost (ShadowSettings.h), smi se menit
+        // kazdy snimek; blizke stiny jsou ostrejsi, ke konci dosahu se ztraceji. Stin zakryva jen svetlo ze smeru, svetlo
         // odevsad zustava. Stin nevrhaji pruhledne ani dratene objekty a
         // objekty s vertex shaderem, ktery hybe vrcholy; listi s alfa testem
         // ho vrha podle tvaru. Drobnosti stin vrhaji jen blizko kamery.
         // Tise nedela nic: kdyz jsou stiny vypnute (RenderSettings::
         // shadowMapSize) nebo je backend neumi (DIB, CUDA), se svetlem od
         // kamery nebo cernym, s jinou nez perspektivni projekci
-        // (Mtx4::Perspective) a s nekladnou vzdalenosti. Stiny z drivejsiho
+        // (Mtx4::Perspective) a s neplatnym nastavenim. Stiny z drivejsiho
         // castShadows i tak skonci, plati vzdy jen posledni.
-        void castShadows(Assets::StaticSetHandle set, float distance)
+        void castShadows(Assets::StaticSetHandle set, const ShadowSettings& settings)
         {
             if (Command* c = push(Kind::CastShadows))
             {
-                c->shadows = { set, distance };
+                c->shadows = { set, settings };
             }
+        }
+
+        // totez s vychozim nastavenim az do vzdalenosti distance
+        void castShadows(Assets::StaticSetHandle set, float distance)
+        {
+            castShadows(set, ShadowSettings{ .distance = distance });
         }
 
         // Bodove svetlo (Funkce-41), treba pochoden: pricte se k ostatnim svetlum

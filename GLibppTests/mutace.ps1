@@ -1188,7 +1188,7 @@ $mutations = @(
         @{ Old = 'std::floor(dot(s.right, d) / step + 0.5f) * step'
            New = 'dot(s.right, d)' }) },
     @{ Name = "stiny: pasmo bez rezervy na okraj"; File = "GLibpp\src\Engine\Render\ShadowMap.h"; Edits = @(
-        @{ Old = 'r / (1.0f - 2.0f * (kEdgeTexels + 2.0f) / float(s.tileSize))'
+        @{ Old = '(r + s.softReach()) / (1.0f - 2.0f * spare / float(s.tileSize))'
            New = 'r' }) },
     @{ Name = "stiny: hloubka obracene"; File = "GLibpp\src\Engine\Render\ShadowMap.h"; Edits = @(
         @{ Old = 'm.at(2, 2) = -1.0f / depthHalf;
@@ -1221,10 +1221,10 @@ $mutations = @(
         @{ Old = 'const float reach = c.radius + r;'
            New = 'const float reach = c.radius;' }) },
     @{ Name = "stiny: vrstva mapy nepojme rohy zaberu"; File = "GLibpp\src\Engine\Render\ShadowMap.h"; Edits = @(
-        @{ Old = 's.depthHalf = 2.0f * largestRadius + kCasterReach;'
+        @{ Old = 's.depthHalf = 2.0f * largestRadius + settings.casterReach;'
            New = 's.depthHalf = largestRadius;' }) },
     @{ Name = "stiny: drobnosti vrhaji vsude"; File = "GLibpp\src\Engine\Render\ShadowMap.h"; Edits = @(
-        @{ Old = 'return r * float(tileSize) >= kMinCasterTexels * cascades[i].radius;'
+        @{ Old = 'return r * float(tileSize) >= settings.minCasterTexels * cascades[i].radius;'
            New = 'return true;' }) },
     @{ Name = "stiny: setLight stiny necha"; File = $submit; Edits = @(
         @{ Old = 'r.drawingState.shadows = {};   // patrily predchozimu svetlu'
@@ -1248,10 +1248,10 @@ $mutations = @(
         @{ Old = '(material.wireframe || material.vertexShader->moves || !(material.shadowOpacity > 0.0f))'
            New = 'material.vertexShader->moves' }) },
     @{ Name = "stiny: d3d12 bez posunu od plochy"; File = $hlslMeshPixel; Edits = @(
-        @{ Old = 'side * (1.5 * texel)'
+        @{ Old = 'side * (1.5 * texel * u[22].z)'
            New = 'side * 0.0' }) },
     @{ Name = "stiny: opengl bez posunu od plochy"; File = $glslMeshFragment; Edits = @(
-        @{ Old = 'side * (1.5 * texel)'
+        @{ Old = 'side * (1.5 * texel * u[22].z)'
            New = 'side * 0.0' }) },
     @{ Name = "stiny: d3d12 dosah se nehlida"; File = $hlslMeshPixel; Edits = @(
         @{ Old = 'if (fade >= 1.0)
@@ -1378,7 +1378,7 @@ $mutations = @(
         @{ Old = 'float facing = -dot(away, n);'
            New = 'float facing = abs(dot(away, n));' }) },
     @{ Name = "svetla: opengl bez posunu od plochy"; File = $glslMeshFragment; Edits = @(
-        @{ Old = 'away + n * (5.0 * sqrt(distance2) / u[22].y)'
+        @{ Old = 'away + n * (5.0 * look.z * sqrt(distance2) / u[23].y)'
            New = 'away' }) },
     @{ Name = "svetla: opengl neslabne"; File = $glslMeshFragment; Edits = @(
         @{ Old = '(1.0 - s2) * (1.0 - s2) / (1.0 + 12.0 * s2) * facing'
@@ -1390,7 +1390,7 @@ $mutations = @(
         @{ Old = 'float facing = -dot(away, n);'
            New = 'float facing = abs(dot(away, n));' }) },
     @{ Name = "svetla: d3d12 bez posunu od plochy"; File = $hlslMeshPixel; Edits = @(
-        @{ Old = 'away + n * (5.0 * sqrt(distance2) / u[22].y)'
+        @{ Old = 'away + n * (5.0 * look.z * sqrt(distance2) / u[23].y)'
            New = 'away' }) },
     @{ Name = "svetla: d3d12 neslabne"; File = $hlslMeshPixel; Edits = @(
         @{ Old = '(1.0 - s2) * (1.0 - s2) / (1.0 + 12.0 * s2) * facing'
@@ -1429,11 +1429,11 @@ $mutations = @(
         @{ Old = 'api.BindTextureUnit(2, pointShadows);'
            New = '' }) },
     @{ Name = "svetla: opengl jina blizka rovina"; File = $glslMeshFragment; Edits = @(
-        @{ Old = 'min(0.05, 0.5 * range)'
-           New = 'min(0.2, 0.5 * range)' }) },
+        @{ Old = 'min(look.w, 0.5 * range);   // PointLight::shadowNear'
+           New = 'min(0.2, 0.5 * range);' }) },
     @{ Name = "svetla: d3d12 jina blizka rovina"; File = $hlslMeshPixel; Edits = @(
-        @{ Old = 'min(0.05, 0.5 * range)'
-           New = 'min(0.2, 0.5 * range)' }) },
+        @{ Old = 'min(look.w, 0.5 * range);   // PointLight::shadowNear'
+           New = 'min(0.2, 0.5 * range);' }) },
     @{ Name = "pohled: panel bodovych svetel pres mapu slunce"; File = "GLibpp\src\Engine\Render\SplitView.h"; Edits = @(
         @{ Old = 'height - top - below };'
            New = 'height - top };' }) },
@@ -1471,8 +1471,8 @@ $mutations = @(
         @{ Old = 'int2(position) % 3'
            New = 'int2(position) / 2 % 3' }) },
     @{ Name = "svetla: vysoka mapa se nerozdeli vedle sebe"; File = "GLibpp\src\Engine\Render\PointLight.h"; Edits = @(
-        @{ Old = 'while (beside < lights &&'
-           New = 'while (false && beside < lights &&' }) },
+        @{ Old = 'while (row < fits &&'
+           New = 'while (false && row < fits &&' }) },
     @{ Name = "sito: pasmo se posouva po jednom texelu"; File = "GLibpp\src\Engine\Render\ShadowMap.h"; Edits = @(
         @{ Old = 'kSieveTexels = 3;'
            New = 'kSieveTexels = 1;' }) },
@@ -1480,8 +1480,8 @@ $mutations = @(
         @{ Old = '|| !(material.shadowOpacity > 0.0f))'
            New = ')' }) },
     @{ Name = "svetla: velke steny se nevejdou"; File = "GLibpp\src\Engine\Render\PointLight.h"; Edits = @(
-        @{ Old = 'if (uint64_t(tileSize) * PointShadowFace::kFaces > kMaxMapSize)'
-           New = 'if (false)' }) },
+        @{ Old = 'std::min(PointShadowFace::kFaces, fits)'
+           New = 'PointShadowFace::kFaces' }) },
     @{ Name = "rub: d3d12 opacna orientace"; File = $geometryD3D12; Edits = @(
         @{ Old = 'FrontCounterClockwise = TRUE;'
            New = 'FrontCounterClockwise = FALSE;' }) },
@@ -1503,6 +1503,70 @@ $mutations = @(
     @{ Name = "rub: nepreda se z materialu"; File = $submit; Edits = @(
         @{ Old = 'drawingState.cullBack = material.cullBack;'
            New = '' }) },
+    @{ Name = "pcss: opengl okraj nezavisi na vysce prekazky"; File = $glslMeshFragment; Edits = @(
+        @{ Old = 'min(0.5 * u[22].x * height / (blocked * scale), limit)'
+           New = 'limit' }) },
+    @{ Name = "pcss: opengl bodovy okraj nezavisi na vzdalenosti"; File = $glslMeshFragment; Edits = @(
+        @{ Old = 'min(0.5 * look.x * spread / (blocked * away), limit)'
+           New = 'limit' }) },
+    @{ Name = "pcss: opengl zrno z poloprusvitneho stinu"; File = $glslMeshFragment; Edits = @(
+        @{ Old = '(ivec2(k % 3, k / 3 % 3) - texel % 3 + 4) % 3 - 1'
+           New = '(k % 2)' }) },
+    @{ Name = "pcss: opengl sikma plocha stini sama sebe"; File = $glslMeshFragment; Edits = @(
+        @{ Old = '-4.0, 4.0) * scale'
+           New = '-4.0, 4.0) * 0.0' }) },
+    @{ Name = "pcss: opengl bodove cteni se drzi jedne steny"; File = $glslMeshFragment; Edits = @(
+        @{ Old = '        faceOf(v, face, t, ahead);
+        if (face == home)'
+           New = '        faceOf(dir, face, t, ahead);
+        if (face == home)' }) },
+    @{ Name = "pcss: d3d12 okraj nezavisi na vysce prekazky"; File = $hlslMeshPixel; Edits = @(
+        @{ Old = 'min(0.5 * u[22].x * height / (blocked * scale), limit)'
+           New = 'limit' }) },
+    @{ Name = "pcss: d3d12 bodovy okraj nezavisi na vzdalenosti"; File = $hlslMeshPixel; Edits = @(
+        @{ Old = 'min(0.5 * look.x * spread / (blocked * away), limit)'
+           New = 'limit' }) },
+    @{ Name = "pcss: d3d12 zrno z poloprusvitneho stinu"; File = $hlslMeshPixel; Edits = @(
+        @{ Old = '(int2(k % 3, k / 3 % 3) - texel % 3 + 4) % 3 - 1'
+           New = '(k % 2)' }) },
+    @{ Name = "pcss: d3d12 sikma plocha stini sama sebe"; File = $hlslMeshPixel; Edits = @(
+        @{ Old = '-4.0, 4.0) * scale'
+           New = '-4.0, 4.0) * 0.0' }) },
+    @{ Name = "pcss: d3d12 bodove cteni se drzi jedne steny"; File = $hlslMeshPixel; Edits = @(
+        @{ Old = '        faceOf(v, face, t, ahead);
+        if (face == home)'
+           New = '        faceOf(dir, face, t, ahead);
+        if (face == home)' }) },
+    @{ Name = "pcss: pasmo bez mista na mekky okraj"; File = "GLibpp\src\Engine\Render\ShadowMap.h"; Edits = @(
+        @{ Old = '(r + s.softReach()) /'
+           New = 'r /' }) },
+    @{ Name = "stiny: jedine pasmo jen v ctvrtine mapy"; File = "GLibpp\src\Engine\Render\ShadowMap.h"; Edits = @(
+        @{ Old = 's.count == 1 ? mapSize : mapSize / 2'
+           New = 'mapSize / 2' }) },
+    @{ Name = "stiny: rezerva bez odsazeni po normale"; File = "GLibpp\src\Engine\Render\ShadowMap.h"; Edits = @(
+        @{ Old = ' + kNormalTexels * std::fmin(settings.bias, ShadowSettings::kMaxBias);'
+           New = ';' }) },
+    @{ Name = "stiny: neplatne nastaveni projde"; File = "GLibpp\src\Engine\Render\ShadowMap.h"; Edits = @(
+        @{ Old = 'if (mapSize < kMinSize || !settings.valid())'
+           New = 'if (mapSize < kMinSize)' }) },
+    @{ Name = "pcss: pocet cteni se nedostane na kartu"; File = "GLibpp\src\Engine\Render\Backend\Common\DrawConstants.h"; Edits = @(
+        @{ Old = 'float(drawingState.softShadowSamples)'
+           New = '0.0f' }) },
+    @{ Name = "pcss: svetlo bez softLimit zustane mekke"; File = "GLibpp\src\Engine\Render\DrawListSubmit.h"; Edits = @(
+        @{ Old = 'light.softLimit > 0.0f ? light.size : 0.0f'
+           New = 'light.size' }) },
+    @{ Name = "pcss: odsazeni bodoveho stinu bez stropu"; File = "GLibpp\src\Engine\Render\DrawListSubmit.h"; Edits = @(
+        @{ Old = 'std::fmin(light.shadowBias, ShadowSettings::kMaxBias)'
+           New = 'light.shadowBias' }) },
+    @{ Name = "pcss: neplatna podoba bodoveho stinu projde"; File = "GLibpp\src\Engine\Render\PointLight.h"; Edits = @(
+        @{ Old = '&& shadowBias >= 0.0f && std::isfinite(shadowBias) &&'
+           New = '&&' }) },
+    @{ Name = "pcss: smycka pocet cteni nepreda"; File = $renderer; Edits = @(
+        @{ Old = 'settings.pointShadowTile, settings.softShadowSamples)'
+           New = 'settings.pointShadowTile)' }) },
+    @{ Name = "rub: d3d12 plne ho kresli"; File = $geometryD3D12; Edits = @(
+        @{ Old = 'make({ .depth = true, .cull = cull })'
+           New = 'make({ .depth = true })' }) },
     @{ Name = "vyhlazovani: smycka pocet vzorku z nastaveni nepreda"; File = $renderer; Edits = @(
         @{ Old = 'width, height, settings.samples, settings.shadowMapSize,'
            New = 'width, height, 1, settings.shadowMapSize,' }) },

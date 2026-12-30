@@ -121,7 +121,7 @@ namespace GLibpp::Render
         uint32_t shadowMapSize = 0;
 
         // Kolik bodovych svetel (DrawList::addPointLight) smi byt v zaberu
-        // naraz, nejvys PointLights::kMax; 0 = zadne. Samotne cislo stoji 32
+        // naraz, nejvys PointLights::kMax; 0 = zadne. Samotne cislo stoji 48
         // bajtu na svetlo. Cas stoji svetla v zaberu: kazdy osvetleny pixel
         // projde vsechna.
         uint32_t pointLights = 8;
@@ -130,9 +130,15 @@ namespace GLibpp::Render
         // pamet karty (s vychozi stenou 6 MiB na kazde), cas az svetla, ktera stin vrhaji: kazde az sest
         // kresleni okoli za snimek. pointShadowTile = strana jedne steny v texelech
         // (pod PointLights::kMinTileSize se stiny nekresli); mapa pres
-        // PointLights::kMaxMapSize (stena 512: vic nez 160 svetel, jedno svetlo: stena pres 5461) je chyba pri startu.
+        // PointLights::kMaxMapSize (stena 512: vic nez 170 svetel, jedno svetlo: stena pres 5461) je chyba pri startu.
         uint32_t pointShadowLights = 0;
         uint32_t pointShadowTile = 512;
+
+        // Kolikrat se cte mapa kvuli mekkemu stinu (ShadowSettings::lightSize,
+        // PointLight::size), zaokrouhli se nahoru na nasobek deviti, 9 az 63.
+        // Min = rychlejsi, vic = min zrna v sirokem polostinu. Bez mekkych
+        // stinu nic nestoji.
+        uint32_t softShadowSamples = 18;
 
         // Statistika trojuhelniku v titulku okna: vykreslene (po orezu
         // frustumem) / odeslane za posledni snimek pred obnovou titulku
@@ -311,7 +317,8 @@ namespace GLibpp::Render
         Renderer(Presenter framePresenter, uint32_t width, uint32_t height, Assets::ResourceManager& resources, const Game& game,
                  SnapshotBuffer& logicStateBuffered, float logicHz,
                  const RenderSettings& settings, RenderLoopControl<Backend>& control)
-            : pipeline(backend, resources, game, logicStateBuffered, logicHz, width, height, settings.samples, settings.shadowMapSize, settings.pointLights, settings.pointShadowLights, settings.pointShadowTile)
+            : pipeline(backend, resources, game, logicStateBuffered, logicHz, width, height, settings.samples, settings.shadowMapSize, settings.pointLights, settings.pointShadowLights,
+                       settings.pointShadowTile, settings.softShadowSamples)
             , presenter(std::move(framePresenter))
             , control(control)
             , logicHz(logicHz)

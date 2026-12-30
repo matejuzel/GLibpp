@@ -52,7 +52,8 @@ struct Material
     // viz Geometry::MeshData; Funkce-51). Pro uzavrena telesa, kde rub neni
     // videt: usetri jeho pixely. Listi, trava, latka a ploty z jedne plochy ho
     // musi mit vypnuty, jinak z druhe strany zmizi. Zrcadlici transformace
-    // instance strany prohodi. Do mapy stinu se kresli obe strany vzdy, takze
+    // instance strany prohodi. Projekce musi byt perspektivni a nezrcadlena (DIB
+    // pozna rub podle kamery v pocatku). Do mapy stinu se kresli obe strany vzdy, takze
     // jednostranna stena vrha stin z obou stran; drateny model ho ignoruje.
     // CUDA zatim kresli obe strany.
     bool cullBack = false;
@@ -62,8 +63,9 @@ struct Material
     // za sebou stini vetsinou vic (nahodne prekryti, urceno pro listi a travu);
     // rovna plocha slozena z vic obdelniku muze mit na jejich hranach ve stinu
     // slabou caru. Mimo 0..1 plati krajni hodnota, NaN = stin nevrha.
-    // Do mapy stinu se kresli jen cast texelu z kazdych 3 x 3, takze se hodnota zaokrouhli na devitiny. Plati pro zapecenou sadu v
-    // castShadows a addPointLight; pruhledne michani stin nevrha nikdy.
+    // Do mapy stinu se kresli jen cast texelu z kazdych 3 x 3, takze se hodnota
+    // zaokrouhli na devitiny. Plati pro zapecenou sadu v castShadows a
+    // addPointLight; pruhledne michani stin nevrha nikdy.
     float shadowOpacity = 1.0f;
 
     // Dosah zobrazeni (jednotky sveta): polozka zapecene sady, jejiz obalka je

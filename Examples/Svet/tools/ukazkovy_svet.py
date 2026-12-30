@@ -489,6 +489,7 @@ def hut():
     face(walls, [(0.9, -1, -0.4), (1.7, -1, -0.4), (1.7, top + 0.9, -0.4), (0.9, top + 0.9, -0.4)], [(0, 1), (.4, 1), (.4, 0), (0, 0)])
     face(walls, [(1.7, -1, -0.4), (1.7, -1, -1.2), (1.7, top + 0.9, -1.2), (1.7, top + 0.9, -0.4)], [(0, 1), (.4, 1), (.4, 0), (0, 0)])
     face(walls, [(0.9, -1, -1.2), (0.9, -1, -0.4), (0.9, top + 0.9, -0.4), (0.9, top + 0.9, -1.2)], [(0, 1), (.4, 1), (.4, 0), (0, 0)])
+    face(walls, [(0.9, top + 0.9, -0.4), (1.7, top + 0.9, -0.4), (1.7, top + 0.9, -1.2), (0.9, top + 0.9, -1.2)], [(0, .4), (.4, .4), (.4, 0), (0, 0)])
     # vnitrni steny: plocha ma jen jednu normalu, vnejsi stena by zevnitr svitila tim, co na ni dopada zvenku
     thick = 0.15
     wi, di, hi = w - thick, d - thick, h + thick * fall

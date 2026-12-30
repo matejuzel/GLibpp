@@ -56,6 +56,8 @@
 //                      dobu; kamera, + / -, T a P funguji dal
 //   L                  pochoden v ruce, znovu ji zhasne; od zacatku s prepinacem
 //                      --pochoden (jen svet s radkem hand)
+//   K                  mekkost okraju stinu podle vzdalenosti prekazky (PCSS):
+//                      ostre, 0,5, 1 (vychozi), 2, 4; zacatek urci --mekkost
 //   F8                 vpravo zive hloubka a mapa stinu, znovu vypne (engine);
 //                      od zacatku s prepinacem --pohledy
 //   F9                 ulozi obraz, hloubku a mapu stinu do work/screens (engine)
@@ -69,7 +71,8 @@
 //                      maji svuj vzduch a mlhu vzdy
 // Prepinace --hodina <0..24> a --pocasi <jmeno> urci zacatek, --msaa <vzorku>
 // vyhlazeni hran (vychozi 4, 1 = bez), --stiny <metru> dosah stinu slunce a
-// mesice (vychozi 160, 0 = bez), --svetel <n> kolik nejblizsich bodovych svetel
+// mesice (vychozi 160, 0 = bez), --mekkost <nasobek> sirka jejich okraju
+// (vychozi 1, 0 = ostre), --svetel <n> kolik nejblizsich bodovych svetel
 // se kresli (vychozi 8, 0 = zadne), --stinicich <n> kolik z nich vrha stin
 // (vychozi 3); vsechno jen OpenGL a Direct3D 12.
 //
@@ -163,6 +166,7 @@ namespace
         double seconds = 0.0;     // cas behu: tekouci voda, ohen
         bool timePaused = false;  // klavesa C: seconds a day stoji
         bool torch = false;       // klavesa L: pochoden v ruce
+        float softness = 1.0f;    // klavesa K: mekkost okraju stinu, 0 = ostre
         double day = 0.4;         // cas sveta ve dnech, zlomek = denni doba (0 pulnoc)
         double daySkip = 0.0;     // kolik dne jeste rychle pretocit (klavesa T)
         size_t weather = 0;       // cilove pocasi, index do ViewerGame::climate
@@ -181,6 +185,10 @@ namespace
             return r;
         }
     };
+
+    constexpr float kSunSize = 0.03f;      // ShadowSettings::lightSize; trikrat vic nez skutecne slunce, at je to videt
+    constexpr float kSoftnessSteps[] = { 0.0f, 0.5f, 1.0f, 2.0f, 4.0f };
+    constexpr float kFlameSize = 0.25f;    // prumer plamene v metrech
 
     Vec4 forwardOf(float yaw, float pitch)
     {
@@ -236,6 +244,7 @@ namespace
         Lamp handLamp;              // radek hand; poloha = nad pocatkem modelu
         std::vector<Assets::MeshInstance> hand;   // jeji model, nejdriv neprusvitne dily; prazdny = svet ji nema
         bool torchAtStart = false;  // --pochoden
+        float softness = 1.0f;      // --mekkost
         Weather::Climate climate;   // prazdne = svet bez pocasi
         Weather::Sky sky;
 
@@ -609,6 +618,7 @@ namespace
                 initial.pitch = -0.1f;
             }
             initial.torch = torchAtStart;
+            initial.softness = softness;
 
             std::filesystem::path weatherPath = Core::pathFromUtf8(listPath);
             weatherPath.replace_filename("pocasi.txt");
@@ -661,6 +671,13 @@ namespace
             if (keys.wasPressed(Input::KeyMap::KEY_L) && !hand.empty())
             {
                 s.torch = !s.torch;
+            }
+            if (keys.wasPressed(Input::KeyMap::KEY_K))
+            {
+                // ostre, pak cim dal mekci, a znovu
+                const float* const next = std::upper_bound(std::begin(kSoftnessSteps), std::end(kSoftnessSteps), s.softness);
+                s.softness = next == std::end(kSoftnessSteps) ? 0.0f : *next;
+                Core::Log::info("Svet: mekkost stinu %.3g", s.softness);
             }
             if (!s.timePaused)
             {
@@ -804,11 +821,18 @@ namespace
         }
 
         // Pochoden v ruce a nejblizsi bodova svetla od nejblizsiho: prvni z nich vrhaji stin.
+        // slunce a mesic; blesk ma okraje vzdy ostre
+        Render::ShadowSettings shadowsOf(const ViewerState& s, bool flash) const
+        {
+            return { .distance = shadowDistance, .lightSize = flash ? 0.0f : kSunSize * s.softness };
+        }
+
         void addLamps(Render::DrawList& out, const ViewerState& s, float strength) const
         {
             const auto add = [&](Render::PointLight light, float amount, double phase)
             {
                 light = flicker(light, amount, s.seconds, phase);
+                light.size = kFlameSize * s.softness;
                 light.color = { light.color.r * strength, light.color.g * strength, light.color.b * strength };
                 // ztlumene ve dne uz na stiny nestoji za to
                 out.addPointLight(light, strength > 0.3f ? pieces : Assets::STATIC_SET_HANDLE_INVALID);
@@ -868,7 +892,7 @@ namespace
                 out.clear(Core::Color(150, 180, 215));
                 // pevne slunce: vysoko, z jihozapadu
                 out.setLight(Vec4(-0.35f, 0.85f, 0.4f, 0.0f), 0.45f);
-                out.castShadows(pieces, shadowDistance);
+                out.castShadows(pieces, shadowsOf(s, false));
                 addLamps(out, s, 1.0f);
                 out.drawStatic(pieces);
                 drawHand(out, s);
@@ -886,7 +910,7 @@ namespace
             const float spread = shadowDistance > 0.0f ? 0.125f : 0.0f;
             using Weather::operator*, Weather::operator+;
             out.setLight(light.toward, light.diffuse * (1.0f - spread), light.ambient + light.diffuse * spread);
-            out.castShadows(pieces, shadowDistance);
+            out.castShadows(pieces, shadowsOf(s, flash.power > 0.0f));
             // ve dne pochoden proti slunci skoro nesviti: obraz nema rozsah, v
             // kterem by se to poznalo samo (HDR, Funkce-43)
             const float day = std::max({ light.diffuse.r + light.ambient.r, light.diffuse.g + light.ambient.g, light.diffuse.b + light.ambient.b });
@@ -939,6 +963,15 @@ int main()
                 settings.splitView = true;
                 continue;
             }
+            if (arg == "--mekkost" && i + 1 < argc)
+            {
+                std::istringstream value(args[++i]);
+                if (!(value >> game.softness) || !value.eof() || !(game.softness >= 0.0f && game.softness <= 10.0f))
+                {
+                    throw std::runtime_error("--mekkost chce nasobek 0 az 10 (1 = vychozi, 0 = ostre stiny)");
+                }
+                continue;
+            }
             if (arg == "--pochoden")
             {
                 game.torchAtStart = true;
@@ -979,7 +1012,7 @@ int main()
                 (arg == "--svetel" ? game.lightLimit : settings.render.pointShadowLights) = uint32_t(count);
                 continue;
             }
-            if ((arg == "--data" || arg == "--svetel" || arg == "--stinicich" || arg == "--stiny" || arg == "--msaa" || arg == "--backend" || arg == "--present" || arg == "--hodina" || arg == "--pocasi") && i + 1 >= argc)
+            if ((arg == "--data" || arg == "--svetel" || arg == "--stinicich" || arg == "--stiny" || arg == "--mekkost" || arg == "--msaa" || arg == "--backend" || arg == "--present" || arg == "--hodina" || arg == "--pocasi") && i + 1 >= argc)
             {
                 throw std::runtime_error("prepinac " + arg + " potrebuje hodnotu");
             }
@@ -1005,7 +1038,7 @@ int main()
             }
             else
             {
-                throw std::runtime_error("neznamy prepinac: " + arg + " (znam --data, --stats, --telemetrie, --bez-vsync, --pohledy, --hodina, --pocasi, --msaa, --stiny, --svetel, --stinicich, --pochoden, "
+                throw std::runtime_error("neznamy prepinac: " + arg + " (znam --data, --stats, --telemetrie, --bez-vsync, --pohledy, --hodina, --pocasi, --msaa, --stiny, --mekkost, --svetel, --stinicich, --pochoden, "
                                          + std::string(Host::kHostOptionsHelp) + ")");
             }
         }

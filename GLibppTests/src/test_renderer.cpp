@@ -105,8 +105,17 @@ namespace RendererTest
             return targets.isValid(h);
         }
 
-        void drawMesh(const Render::DrawingState&, Assets::MeshHandle, const Mtx4&, const Core::Color&, bool) {}
-        void drawMeshBatch(const Render::DrawingState&, Assets::MeshHandle, const Render::MeshDrawItem*, uint32_t, bool) {}
+        static inline uint32_t softSamples = 0;   // posledniho kresleni
+
+        void drawMesh(const Render::DrawingState& s, Assets::MeshHandle, const Mtx4&, const Core::Color&, bool)
+        {
+            softSamples = s.softShadowSamples;
+        }
+
+        void drawMeshBatch(const Render::DrawingState& s, Assets::MeshHandle, const Render::MeshDrawItem*, uint32_t, bool)
+        {
+            softSamples = s.softShadowSamples;
+        }
         void drawAxis(const Render::DrawingState&, const Mtx4&) {}
         void clear(const Render::DrawingState&) noexcept {}
 
@@ -364,16 +373,19 @@ namespace RendererTest
     {
         Rig rig;
         rig.settings.shadowMapSize = 256;
+        rig.settings.softShadowSamples = 30;
         Assets::MeshInstance quad;
         quad.mesh = rig.resources.meshRegister(Geometry::MeshFactory::CreateQuad(2.0f));
         quad.localTransform = Mtx4::Translation(0.0f, 0.0f, -5.0f);
         ShadowOnceGame game;
         game.set = rig.resources.staticSetRegister({ quad });
         std::vector<Render::DepthRange> ranges;
+        uint32_t soft = 0;
         rig.control.screenshotRequest = true;
         rig.control.saveScreenshot = [&](Render::Screenshot&& shot)
         {
             ranges.push_back(shot.range);
+            soft = std::max(soft, LateBackend::softSamples);
             rig.control.screenshotRequest = ranges.size() < 2;
         };
         Render::Renderer<GuardedLateBackend, ShadowOnceGame, RecordingPresenter, Core::ThreadSleeper> renderer(
@@ -385,6 +397,7 @@ namespace RendererTest
             "cti barvu", "cti hloubku", "ukaz 1 64",
             "ukaz 2 64" };
         check(events == expected, "smycka: snimek se cte jen na zadost, pred ukazanim, a mapa stinu jen kdyz se kreslila (" + joined(events) + ")");
+        check(soft == 36, "smycka: pocet cteni mekkeho stinu jde z nastaveni a zaokrouhli se (" + std::to_string(soft) + ")");
         check(ranges.size() == 2 && ranges[0].valid() && std::fabs(ranges[0].nearZ - 2.0f) < 0.01f, "smycka: ulozeny snimek zna near a far");
 
         Rig nobody;
@@ -423,7 +436,7 @@ namespace RendererTest
         {
             refused = true;
         }
-        check(refused && prepared(1, 1, 2700) == Sizes{ 1, 16200, 2700 } && prepared(1, 1, 5000) == Sizes{ 1, 15000, 10000 }, "smycka: mapa stinu vetsi, nez karta dovoli, je chyba pri startu");
+        check(refused && prepared(1, 1, 2700) == Sizes{ 1, 16200, 2700 } && prepared(1, 1, 5000) == Sizes{ 1, 15000, 10000 } && prepared(3, 3, 3000) == Sizes{ 3, 15000, 12000 }, "smycka: mapa stinu vetsi, nez karta dovoli, je chyba pri startu");
     }
 
     // Rozdeleny pohled (Funkce-49): hra dostane uzsi obraz a po ni se nakresli

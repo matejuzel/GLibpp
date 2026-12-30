@@ -209,6 +209,9 @@ namespace GLibpp::Render
         // nekreslit rub (Assets::Material::cullBack), taky z materialu; stinovy pruchod kresli obe strany
         bool cullBack = false;
 
+        // cteni mapy kvuli mekkemu stinu (softShadowSampleCount)
+        uint32_t softShadowSamples = 18;
+
         // kolik svetla zastavi ve stinovem pruchodu (Assets::Material::shadowOpacity), taky z materialu
         float shadowOpacity = 1.0f;
 

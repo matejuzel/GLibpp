@@ -26,10 +26,10 @@ namespace GLibpp::Render
     // 5 xy = 1 / rozmer viewportu, z = je textura, w = mesh ma barvy vrcholu,
     // 6 ladici odstin 0..255 + posun V, 7 barva mlhy 0..255 + hustota,
     // 8 paprsek pixelu (rayX0, rayDX, rayY0, rayDY),
-    // 9 barva svetla ze smeru + vzorku na pixel (0 = kresli se mapa stinu, x je pak Material::shadowOpacity), 10 barva svetla odevsad (0..1),
+    // 9 barva svetla ze smeru + vzorku na pixel (0 = kresli se mapa stinu, x je pak Material::shadowOpacity), 10 barva svetla odevsad (0..1) + cteni mapy pro mekky stin,
     // 11 az 13 Block vertex shaderu (Assets::VertexBlock),
-    // 14 az 21 stiny (ShadowMap::constants); u[21].x = 0 bez nich,
-    // 22 az 25 bodova svetla (PointLights::constants); u[22].x = jejich pocet.
+    // 14 az 22 stiny (ShadowMap::constants); u[21].x = 0 bez nich,
+    // 23 az 26 bodova svetla (PointLights::constants); u[23].x = jejich pocet.
     inline constexpr int kVertexBlockRow = 11;
     inline constexpr int kShadowRow = 14;
     inline constexpr int kPointLightRow = kShadowRow + ShadowMap::kConstantRows;
@@ -86,7 +86,7 @@ namespace GLibpp::Render
             set(row, float((argb >> 16) & 0xFFu), float((argb >> 8) & 0xFFu), float(argb & 0xFFu), w);
         }
 
-        // O kolik posunout sito poloprusvitneho stinu (Mesh.frag), 0 az 8: podle
+        // O kolik posunout sito poloprusvitneho stinu (Mesh.frag), 0 az 8, vertex shader k tomu pricte poradi ctyruhelniku: podle
         // umisteni objektu ve svete, at dva objekty za sebou nezakryji tytez texely.
         inline float sieveShift(const Mtx4& world) noexcept
         {
@@ -140,7 +140,7 @@ namespace GLibpp::Render
         const LightColor& diffuse = drawingState.lightDiffuse;
         const LightColor& ambient = drawingState.lightAmbient;
         set(u[9], diffuse.r, diffuse.g, diffuse.b, float(samples));
-        set(u[10], ambient.r, ambient.g, ambient.b, 0.0f);
+        set(u[10], ambient.r, ambient.g, ambient.b, float(drawingState.softShadowSamples));
         if (drawingState.shadows.enabled())
         {
             drawingState.shadows.constants(drawingState.getModelView(Mtx4::Identity()), u + kShadowRow);
