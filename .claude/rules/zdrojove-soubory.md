@@ -51,6 +51,32 @@ if (!ready)
 
 A pattern in `GLibppTests/mutace.ps1` is an exact piece of code, so after changing the layout run `mutace.ps1 -Check` and fix the patterns it reports.
 
+## Readability before brevity (owner, 2026-12-30)
+
+Code is written for the person who reads it later. When a shorter and a clearer way differ, the clearer one wins, as long as the program does the same work. Holds for C++, HLSL, GLSL, CUDA and the tests.
+
+```cpp
+// no: what does dice() return, and how many things happen on this line?
+const float y = dice() * 2.0f - 1.0f, a = dice() * 6.2831853f, flat = std::sqrt(1.0f - y * y);
+
+// yes
+const float height = random.next01() * 2.0f - 1.0f;
+const float angle = random.next01() * kTwoPi;
+const float ringRadius = std::sqrt(1.0f - height * height);
+```
+
+- **One variable per declaration**, each on its own line.
+- **A name says what the value is**: `angle`, `ringRadius`, not `a`, `flat`. One letter only where it is the usual notation: `x y z`, `u v`, `i` in a short loop, `t` in an interpolation, `a b` of a symmetric operation, `M * v`. No private abbreviations.
+- **A named function instead of an overloaded operator**, unless the operator has its ordinary meaning (`Vec4 + Vec4`) or a standard algorithm calls it (a comparator, a hash). `random.next01()`, not `dice()`.
+- **A number with a meaning gets a name** (`kTwoPi`) or a comment saying where it comes from.
+- **A long expression is split into named steps.** No nested `?:`, no assignment or `++` hidden inside a larger expression, no condition that relies on a side effect.
+- **Intent is visible at the call**: `std::move` or a written copy; an `enum` or a named constant instead of a bare `true, false, 0`.
+- **An object is initialized one member per line, with the names written** (`.count = 1400,`), each line ending with a comma. A short value whose parts everybody knows stays on one line: `Vec4(x, y, z, 1.0f)`, a colour, `{ 0, 1, 2 }`. A longer list of the same kind of values is broken by its structure (a row of a matrix, a triangle per line). The members of a struct are declared one per line too, with the unit or meaning where the name does not say it.
+- **A lambda is for something small and local**; a longer one, or one used from several places, is a named function.
+- **Not at the cost of speed.** Named locals and small inline functions cost nothing in an optimized build, so they are no reason for dense code. On a hot path (per pixel, per triangle, shaders) a less readable form may stay when a measurement shows it is faster; a comment then says what it does and why it is written so.
+
+Older code is brought to this when it is being changed anyway, not in one sweep; a function that is edited is left readable as a whole.
+
 ## Words with a fixed meaning in names (backlog `Engine-27`)
 
 - **Render** = rendering as a whole: the frame, its loop, what is drawn into (`Renderer`, `RenderTargetDIB`); **Draw** = one draw in it (`DrawCommand`, `drawMesh`).

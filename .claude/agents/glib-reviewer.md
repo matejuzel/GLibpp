@@ -19,7 +19,7 @@ Check, in this order of importance:
 3. **Contracts.** Does the comment at each public declaration promise exactly what the code does — nothing promised and not done, nothing done and not said?
 4. **Tests.** Do the checks follow from the stated contract rather than from what the code happens to do? Could a check pass with broken code? Is anything pinned that nobody relies on? Which promises have no check?
 5. **Mutations** (`GLibppTests\mutace.ps1`). Are they mistakes a person could plausibly make? Which invariant has no mutation?
-6. **Design and project rules.** Anything speculative that no client needs today ("extract, don't design ahead"), demo knowledge leaking into the engine, stale comments, the list at the top of `Examples/Krychle/src/main.cpp` no longer true.
+6. **Design and project rules.** New or edited code that is dense or cryptic (section "Readability before brevity" in `.claude/rules/zdrojove-soubory.md`). Anything speculative that no client needs today ("extract, don't design ahead"), demo knowledge leaking into the engine, stale comments, the list at the top of `Examples/Krychle/src/main.cpp` no longer true.
 
 ## Hard rules
 

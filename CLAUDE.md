@@ -103,6 +103,7 @@ Decided by the owner on 2026-12-10 (backlog `Stabilita-1`). Every failure is one
 
 - **Directory = namespace**, rooted at `GLibpp` (`GLibpp::Core`, `::Input`, `::Render`, `::Host`, …). Math types (`Mtx4`, `Vec4`, `Quaternion`) and the application layer (`Examples/Auto/src`) are global on purpose.
 - **One statement per line, always in a block** (owner, 2026-12-30): the body of a function, a struct, an `if` or a loop is never on the line of its header, and a single command gets braces too. Holds for C++, HLSL and GLSL; details in `zdrojove-soubory.md`.
+- **Readability before brevity** (owner, 2026-12-30): one variable per declaration, names that say what the value is, named methods instead of a clever `operator()`, long expressions split into named steps. Never at the cost of speed: a denser form stays on a hot path only when measured faster, with a comment why. Details in `zdrojove-soubory.md`.
 - **Includes are flat** — `#include "Mtx4.h"`, never a relative path. A new file is added by hand to the `.vcxproj` and its `.filters`; a new engine folder gets one line in `Directory.Build.props`. Use the skill `glib-add-file`.
 - **Interpolation is a hidden friend found by ADL**: `Lerp(a, b, t)` / `Slerp(a, b, t)`, always unqualified, never `T::Lerp`. Name it `Slerp` only where something is really spherical.
 - **Math uses column vectors**: `M * v`, matrices compose right to left, translation in the last column.
