@@ -723,6 +723,191 @@ namespace BackendScenes
         check(after.width && (after.at(kSceneW / 2, kSceneH / 2) & 0xFFFFFF) == 0x00FF00, who + "plati jen pro sve kresleni");
     }
 
+    // Normalova mapa (Funkce-54): plocha s jednou hodnotou v cele mape, jas ve
+    // stredu se spocita z definice (R doprava, G nahoru v obrazku, B z povrchu).
+    struct BumpScene
+    {
+        int right = 0, up = 0;              // sklon v mape v setinach, B doplni jednotkovou delku
+        bool map = true;
+        float strength = 1.0f;
+        FragmentShaderId shader = FragmentShaderId::Lambert;
+        float turn = 0.0f, tilt = 0.0f;     // natoceni plochy v rovine obrazu a kolem svisle osy
+        bool mirroredU = false;             // textura zrcadlove
+        Vec4 sun{ 0.5f, 0.3f, 0.8f, 0.0f };
+        float lamp = 0.0f;                  // misto slunce bodove svetlo ve vysce lamp nad stredem, posunute doprava
+        Vec4 own{ 0.0f, 0.0f, 0.0f, 0.0f };   // normala vrcholu, 0 = mesh bez normal
+        uint32_t samples = 1;
+        bool dynamic = false;
+        bool shared = false;                // barvou je sama mapa
+    };
+
+    template <typename Hardware>
+    void testNormalMap()
+    {
+        const std::string who = std::string(Hardware::kBackendName) + ", normalova mapa: ";
+        const auto turned = [](const BumpScene& want)
+        {
+            return Mtx4::RotationY(want.tilt) * Mtx4::RotationZ(want.turn);
+        };
+        const auto slopeOf = [](const BumpScene& want, float (&n)[3])
+        {
+            const float x = float(want.right) * 0.01f, y = float(want.up) * 0.01f;
+            n[0] = x;
+            n[1] = y;
+            n[2] = std::sqrt(1.0f - x * x - y * y);
+        };
+        const auto render = [&](const BumpScene& want)
+        {
+            return pictureOf<Hardware>([&](auto& s)
+            {
+                Geometry::MeshData quad = MeshFactory::CreateQuad(4.0f);
+                quad.uvs.clear();
+                for (const Vec4& p : quad.positions)
+                {
+                    quad.uvs.push_back((want.mirroredU ? -p.x : p.x) * 0.25f + 0.5f);
+                    quad.uvs.push_back(0.5f - p.y * 0.25f);
+                    if (want.own.z != 0.0f)
+                    {
+                        quad.normals.insert(quad.normals.end(), { want.own.x, want.own.y, want.own.z });
+                    }
+                }
+                float n[3];
+                slopeOf(want, n);
+                const auto byte = [](float v)
+                {
+                    return uint32_t(std::lround(128.0f + 127.0f * v));
+                };
+                s.texture(8, 8, [](uint32_t, uint32_t) { return 0xFFFFFFFFu; });
+                const Assets::TextureHandle white = s.drawingState.texture;
+                s.texture(8, 8, [&](uint32_t, uint32_t) { return 0xFF000000u | (byte(n[0]) << 16) | (byte(n[1]) << 8) | byte(n[2]); }, want.dynamic);
+                s.drawingState.normalMap = want.map ? s.drawingState.texture : Assets::TEXTURE_HANDLE_INVALID;
+                s.drawingState.texture = want.shared ? s.drawingState.texture : white;
+                s.drawingState.normalStrength = want.strength;
+                s.drawingState.fragmentShader = want.shader;
+                s.drawingState.lightX = want.sun.x;
+                s.drawingState.lightY = want.sun.y;
+                s.drawingState.lightZ = want.sun.z;
+                s.drawingState.lightAmbient = Render::lightGray(0.1f);
+                s.drawingState.lightDiffuse = Render::lightGray(want.lamp > 0.0f ? 0.0f : 0.8f);
+                if (want.lamp > 0.0f)
+                {
+                    s.backend.pointLightsReserve(1);
+                    s.backend.pointLightSet(0, { 1.0f, 0.0f, -6.0f + want.lamp, 10.0f, 0.8f, 0.8f, 0.8f, -1.0f });
+                    s.drawingState.pointLights.count = 1;
+                }
+                s.draw(s.add(std::move(quad)), Mtx4::Translation(0.0f, 0.0f, -6.0f) * turned(want), Core::Color(255, 255, 255));
+            }, want.samples);
+        };
+        const auto middle = [](const GLibppTests::Image& i)
+        {
+            return i.width ? int(i.at(kSceneW / 2, kSceneH / 2) & 0xFF) : -1;
+        };
+        const auto wanted = [&](const BumpScene& want)
+        {
+            float n[3];
+            slopeOf(want, n);
+            const Mtx4 m = turned(want);
+            const float side = (want.mirroredU ? -1.0f : 1.0f) * n[0] * want.strength, up = n[1] * want.strength;
+            const Vec4 v = m * Vec4(side, up, n[2], 0.0f);
+            Vec4 toward = want.lamp > 0.0f ? Vec4(1.0f, 0.0f, want.lamp, 0.0f) : want.sun;
+            const float far2 = toward.x * toward.x + toward.y * toward.y + toward.z * toward.z;
+            const float cosine = (v.x * toward.x + v.y * toward.y + v.z * toward.z) / std::sqrt(far2 * (v.x * v.x + v.y * v.y + v.z * v.z));
+            Render::PointLight lamp;
+            lamp.range = 10.0f;
+            return 255.0f * (0.1f + 0.8f * std::max(cosine, 0.0f) * (want.lamp > 0.0f ? lamp.falloff(std::sqrt(far2)) : 1.0f));
+        };
+        const auto test = [&](const BumpScene& want, const std::string& what)
+        {
+            const int got = middle(render(want));
+            const float right = wanted(want);
+            check(std::fabs(float(got) - right) < 3.0f, who + what + " (" + std::to_string(got) + ", ma byt " + std::to_string(int(right + 0.5f)) + ")");
+        };
+        for (const auto shader : { FragmentShaderId::Lambert, FragmentShaderId::SmoothLambert, FragmentShaderId::TexturedLit, FragmentShaderId::TexturedLitColored })
+        {
+            test({ .right = 50, .shader = shader }, "sklon doprava, shader " + std::to_string(int(shader)));
+            test({ .right = -50, .shader = shader }, "sklon doleva, shader " + std::to_string(int(shader)));
+        }
+        test({ .up = 50 }, "sklon nahoru");
+        test({ .up = -50 }, "sklon dolu");
+        test({ .right = 40, .up = 30, .turn = 1.5707963f }, "plocha otocena o ctvrt kruhu");
+        test({ .right = 40, .up = 30, .turn = 2.5f, .tilt = 0.5f }, "plocha natocena sikmo");
+        test({ .right = 50, .tilt = -0.6f }, "plocha natocena od svetla");
+        test({ .right = 50, .mirroredU = true }, "zrcadlena textura");
+        test({ .right = 40, .up = -30, .turn = 1.0f, .mirroredU = true }, "zrcadlena textura na otocene plose");
+        test({ .right = 40, .strength = 2.0f }, "dvojnasobna sila");
+        test({ .right = 40, .strength = -1.0f }, "zaporna sila prohodi strany");
+        test({ .right = 50, .samples = 4 }, "s vyhlazovanim hran");
+        test({ .right = 50, .dynamic = true }, "mapa v texture, do ktere se kresli");
+        test({ .right = 50, .lamp = 2.0f }, "bodove svetlo, sklon k nemu");
+        test({ .right = -50, .lamp = 2.0f }, "bodove svetlo, sklon od nej");
+        test({ .up = 50, .turn = -1.5707963f, .lamp = 2.0f }, "bodove svetlo na otocene plose");
+
+        for (const auto shader : { FragmentShaderId::Lambert, FragmentShaderId::TexturedLit })
+        {
+            for (const float lamp : { 0.0f, 2.0f })
+            {
+                // i se svetlem tesne nad plochou
+                for (const bool low : { false, true })
+                {
+                    BumpScene want{ .shader = shader, .lamp = low ? lamp * 0.05f : lamp };
+                    want.sun = low ? Vec4(1.0f, 0.0f, 0.06f, 0.0f) : want.sun;
+                    const GLibppTests::Image with = render(want);
+                    want.map = false;
+                    const GLibppTests::Image without = render(want);
+                    bool same = with.width != 0 && with.sameSize(without);
+                    for (size_t p = 0; same && p < with.pixels.size(); ++p)
+                    {
+                        same = similar(with.pixels[p], without.pixels[p], 1);
+                    }
+                    check(same, who + "rovna mapa nic nezmeni, shader " + std::to_string(int(shader)) + (lamp > 0.0f ? ", bodove svetlo" : "") + (low ? ", nizko" : ""));
+                }
+            }
+        }
+        // svetlo za plochou: nerovnost k nemu natocena se nerozsviti
+        check(middle(render({ .right = 90, .sun = Vec4(1.0f, 0.0f, -0.05f, 0.0f) })) < 28, who + "plocha odvracena od svetla zustane tmava");
+        const int raked = middle(render({ .right = 90, .lamp = 0.02f }));
+        check(raked >= 24 && raked < 70, who + "bodove svetlo tesne nad plochou nerovnost nerozsviti naplno (" + std::to_string(raked) + ")");
+        const int both = middle(render({ .right = 50, .shader = FragmentShaderId::TexturedLit, .dynamic = true, .shared = true }));
+        check(std::fabs(float(both) - wanted({ .right = 50 }) * 238.0f / 255.0f) < 4.0f, who + "tataz textura jako barva i mapa (" + std::to_string(both) + ")");
+        const int rounded = middle(render({ .own = Vec4(0.6f, 0.0f, 0.8f, 0.0f) }));
+        check(std::abs(rounded - int(wanted({ .right = 60 }) + 0.5f)) < 3, who + "Lambert bere s mapou normaly vrcholu (" + std::to_string(rounded) + ")");
+        check(middle(render({ .right = 50, .shader = FragmentShaderId::Textured })) == 255, who + "shader bez svetla mapu necte");
+        // normaly vrcholu: TexturedLit je bere jen s mapou
+        const Vec4 own(0.6f, 0.0f, 0.8f, 0.0f);
+        const int smooth = middle(render({ .shader = FragmentShaderId::TexturedLit, .own = own })), flat = middle(render({ .map = false, .shader = FragmentShaderId::TexturedLit, .own = own }));
+        check(std::abs(smooth - int(wanted({ .right = 60 }) + 0.5f)) < 3 && std::abs(flat - int(wanted({}) + 0.5f)) < 3,
+              who + "s mapou plati i normaly vrcholu (" + std::to_string(smooth) + ", " + std::to_string(flat) + ")");
+
+        // z dalky se protichudne sklony zprumeruji na rovnou plochu, bez zrna
+        const auto distant = [&](bool map)
+        {
+            return pictureOf<Hardware>([&](auto& s)
+            {
+                Geometry::MeshData quad = MeshFactory::CreateQuad(4.0f);
+                quad.uvs.clear();
+                for (const Vec4& p : quad.positions)
+                {
+                    quad.uvs.push_back(p.x * 20.0f);
+                    quad.uvs.push_back(p.y * 20.0f);
+                }
+                s.texture(32, 32, [](uint32_t x, uint32_t y) { return (x + y) % 2 ? 0xFFCC80E6u : 0xFF3480E6u; });
+                s.drawingState.normalMap = map ? s.drawingState.texture : Assets::TEXTURE_HANDLE_INVALID;
+                s.drawingState.texture = Assets::TEXTURE_HANDLE_INVALID;
+                s.drawingState.fragmentShader = FragmentShaderId::Lambert;
+                s.drawingState.lightX = 0.8f;
+                s.drawingState.lightZ = 0.6f;
+                s.draw(s.add(std::move(quad)), Mtx4::Translation(0.0f, 0.0f, -8.0f), Core::Color(255, 255, 255));
+            });
+        };
+        const GLibppTests::Image grain = distant(true), plain = distant(false);
+        bool calm = grain.width != 0 && grain.sameSize(plain);
+        for (size_t p = 0; calm && p < grain.pixels.size(); ++p)
+        {
+            calm = similar(grain.pixels[p], plain.pixels[p], 4);
+        }
+        check(calm, who + "z dalky se nerovnosti zprumeruji");
+    }
+
     // Stiny (Funkce-41): deska nad podlahou, slunce presne shora, kamera sikmo.
     // Stin desky je na podlaze primo pod ni; kde presne, spocita test sam.
     enum class Caster { Solid, Cutout, Foliage, Blended, Moving };

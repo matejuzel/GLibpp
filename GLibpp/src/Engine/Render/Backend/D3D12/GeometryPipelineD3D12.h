@@ -226,10 +226,10 @@ namespace GLibpp::Render
         // hloubky, v poradi prikazu; jinak musi mit rozmer color. shadows a
         // pointShadows = misto map stinu v tabulce textur. Drateny model
         // hloubku ignoruje. Vertex shader materialu musi byt pripraveny
-        // (prepare), jinak se nekresli nic. texture = misto v tabulce textur,
+        // (prepare), jinak se nekresli nic. texture a normalMap = misto v tabulce textur,
         // kNone = material ji nema. counter nullptr = trojuhelniky se nepocitaji.
         void drawMesh(ID3D12GraphicsCommandList& list, const DrawingState& drawingState, const RenderTargetD3D12* color,
-                      const RenderTargetD3D12* depth, const MeshD3D12& mesh, uint32_t texture, uint32_t shadows, uint32_t pointShadows, const MeshDrawItem* items, uint32_t count, bool wired,
+                      const RenderTargetD3D12* depth, const MeshD3D12& mesh, uint32_t texture, uint32_t normalMap, uint32_t shadows, uint32_t pointShadows, const MeshDrawItem* items, uint32_t count, bool wired,
                       TriangleCounterD3D12* counter) noexcept
         {
             assert(color || depth);
@@ -256,7 +256,8 @@ namespace GLibpp::Render
             }
 
             MeshConstants constants = meshConstants(drawingState, area.width, area.height,
-                                                          mesh.normals != 0, mesh.colors != 0, texture != ResourceViewsD3D12::kNone, wired, area.samples);
+                                                          mesh.normals != 0, mesh.colors != 0, texture != ResourceViewsD3D12::kNone,
+                                                          normalMap != ResourceViewsD3D12::kNone, wired, area.samples);
             if (const size_t bytes = std::min<size_t>(drawingState.pointLights.count, lightList.size()) * sizeof(PointLightData); color && bytes > 0 && !lights.data)
             {
                 lights = allocate(bytes);
@@ -299,6 +300,7 @@ namespace GLibpp::Render
             list.SetGraphicsRootDescriptorTable(6, views.gpu(texture));
             list.SetGraphicsRootDescriptorTable(8, views.gpu(shadows));
             list.SetGraphicsRootDescriptorTable(9, views.gpu(pointShadows));
+            list.SetGraphicsRootDescriptorTable(11, views.gpu(normalMap));
             list.SetGraphicsRootShaderResourceView(10, lights.data ? lights.address : mesh.positions);
 
             for (uint32_t first = 0; first < count; first += kInstancesPerDraw)

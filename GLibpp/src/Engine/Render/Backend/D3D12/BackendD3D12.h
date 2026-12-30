@@ -368,32 +368,49 @@ namespace GLibpp::Render
             const Target* const shadows = shadowPass ? nullptr : shadowMap(drawingState.shadows.map);
             const Target* const pointShadows = shadowPass ? nullptr : shadowMap(drawingState.pointLights.map);
 
-            uint32_t slot = ResourceViewsD3D12::kNone;
-            const Target* sampled = nullptr;   // textura, do ktere se jindy kresli
-            if (const Texture* const texture = textures.find(drawingState.texture))
+            const Target* rendered[2] = {};   // textury, do kterych se jindy kresli
+            const auto slotOf = [&](Assets::TextureHandle wanted, const Target*& from) -> uint32_t
             {
+                const Texture* const texture = textures.find(wanted);
+                if (!texture)
+                {
+                    return ResourceViewsD3D12::kNone;
+                }
                 if (texture->image)
                 {
-                    slot = texture->image->slot();
+                    return texture->image->slot();
                 }
                 // cist texturu, do ktere se prave kresli, nejde: bez textury
-                else if (const Target* const t = target(texture->target); t && t != color)
+                from = target(texture->target);
+                if (from == color)
                 {
-                    sampled = t;
-                    slot = t->sampled->index;
+                    from = nullptr;
+                }
+                return from ? from->sampled->index : ResourceViewsD3D12::kNone;
+            };
+            const uint32_t slot = slotOf(drawingState.texture, rendered[0]);
+            const uint32_t normalMap = shadowPass ? ResourceViewsD3D12::kNone : slotOf(drawingState.normalMap, rendered[1]);
+            if (rendered[1] == rendered[0])
+            {
+                rendered[1] = nullptr;   // tataz textura prejde jen jednou
+            }
+            for (const Target* const t : rendered)
+            {
+                if (t)
+                {
+                    transitionD3D12(*list, *t->texture.Get(), t->drawState(), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
                 }
             }
-            if (sampled)
-            {
-                transitionD3D12(*list, *sampled->texture.Get(), sampled->drawState(), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
-            }
             geometry.drawMesh(*list, drawingState, color, depth, **mesh,
-                              slot, shadows ? shadows->sampled->index : ResourceViewsD3D12::kNone,
+                              slot, normalMap, shadows ? shadows->sampled->index : ResourceViewsD3D12::kNone,
                               pointShadows ? pointShadows->sampled->index : ResourceViewsD3D12::kNone, items, count, wired,
                               frameStatsOn && !shadowPass ? &counter : nullptr);
-            if (sampled)
+            for (const Target* const t : rendered)
             {
-                transitionD3D12(*list, *sampled->texture.Get(), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, sampled->drawState());
+                if (t)
+                {
+                    transitionD3D12(*list, *t->texture.Get(), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, t->drawState());
+                }
             }
         }
 

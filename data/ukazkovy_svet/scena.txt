@@ -18,6 +18,13 @@ solid kura.jpg
 solid kura_briza.jpg
 solid sruby.jpg
 solid sindel.jpg
+bump 0.006 trava_vyska.jpg trava.jpg
+bump 0.03 skala_vyska.jpg skala.jpg
+bump 0.01 pisek_vyska.jpg pisek.jpg
+bump 0.05 kura_vyska.jpg kura.jpg
+bump 0.05 kura_briza_vyska.jpg kura_briza.jpg
+bump 0.03 sruby_vyska.jpg sruby.jpg
+bump 0.02 sindel_vyska.jpg sindel.jpg
 scroll 0.012 0.007 voda.png
 light -27.00 7.60 34.50 2.4 1.25 0.5 24 0.5
 light -38.00 8.04 52.00 2.4 1.25 0.5 24 0.5

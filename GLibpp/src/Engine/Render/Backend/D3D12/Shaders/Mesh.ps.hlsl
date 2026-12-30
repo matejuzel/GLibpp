@@ -6,6 +6,7 @@
 Texture2D<float4> image : register(t5);
 Texture2D<float> shadowMap : register(t7);
 Texture2D<float> pointShadowMap : register(t8);
+Texture2D<float4> normalMap : register(t10);
 
 struct PointLight   // PointLightData
 {
@@ -275,13 +276,44 @@ float pointReaching(float3 q, float range, int slot, float4 look)
     return lit / 9.0;
 }
 
-// Soucet bodovych svetel v bode p s jednotkovou normalou n (prostor kamery).
-float3 pointLight(float3 p, float3 n)
+// Normala povrchu n pootocena normalovou mapou (Material::normalMap). Kudy na
+// povrchu bezi textura, plyne z toho, jak se mezi sousednimi pixely meni poloha
+// p a UV; tangenty ve vrcholech proto mesh mit nemusi.
+float3 bumped(float3 n, float3 p, float2 uv, float2 dx, float2 dy)
+{
+    float3 across = ddx(p), down = ddy(p);
+    float3 fromDown = cross(down, n), fromAcross = cross(n, across);
+    float3 right = fromDown * dx.x + fromAcross * dy.x;
+    float3 below = fromDown * dx.y + fromAcross * dy.y;
+    float size = max(dot(right, right), dot(below, below));
+    if (!(size > 0.0))
+    {
+        return n;   // mesh bez UV
+    }
+    float3 map = (normalMap.SampleGrad(filtered, uv, dx, dy).rgb * 255.0 - 128.0) / 127.0;
+    map.xy *= u[1].w * (dot(across, fromDown) < 0.0 ? -1.0 : 1.0) / sqrt(size);
+    float3 turned = right * map.x - below * map.y + n * map.z;
+    float len = length(turned);
+    return len > 0.0 ? turned / len : n;
+}
+
+// Nerovnost odrazi nejvys tolikrat vic svetla nez povrch pod ni: na strane
+// odvracene od svetla se tak nic nerozsviti a prechod do stinu je plynuly. Rovna
+// mapa nemeni nic.
+static const float kEdgeOn = 8.0;
+
+// Soucet bodovych svetel v bode p s jednotkovou normalou povrchu n; relief =
+// taz normala s nerovnostmi (prostor kamery).
+float3 pointLight(float3 p, float3 n, float3 relief)
 {
     float3 sum = float3(0.0, 0.0, 0.0);
     // vsechno ve svete
     p = float3(dot(u[24].xyz, p) + u[24].w, dot(u[25].xyz, p) + u[25].w, dot(u[26].xyz, p) + u[26].w);
     n = float3(dot(u[24].xyz, n), dot(u[25].xyz, n), dot(u[26].xyz, n));
+    if (u[1].w != 0.0)
+    {
+        relief = float3(dot(u[24].xyz, relief), dot(u[25].xyz, relief), dot(u[26].xyz, relief));
+    }
     for (int i = 0; i < int(u[23].x); ++i)
     {
         float4 at = pointLights[i].at;
@@ -292,6 +324,10 @@ float3 pointLight(float3 p, float3 n)
         if (facing <= 0.0 || distance2 >= at.w * at.w)
         {
             continue;
+        }
+        if (u[1].w != 0.0)
+        {
+            facing = min(max(-dot(away, relief), 0.0), kEdgeOn * facing);
         }
         float s2 = distance2 / (at.w * at.w);
         float level = (1.0 - s2) * (1.0 - s2) / (1.0 + 12.0 * s2) * facing / sqrt(distance2);   // PointLight::falloff
@@ -307,8 +343,9 @@ float3 pointLight(float3 p, float3 n)
     return sum;
 }
 
-// osvetleni full (lambert) se zakrytym svetlem ze smeru a s bodovymi svetly
-float3 shaded(float3 full, float3 p, float3 n)
+// osvetleni full (lambert) se zakrytym svetlem ze smeru a s bodovymi svetly;
+// n = normala povrchu (stiny), relief = i s nerovnostmi (svetlo)
+float3 shaded(float3 full, float3 p, float3 n, float3 relief)
 {
     float reaching = lightReaching(p, n);
     float3 light = reaching >= 1.0 ? full : lerp(min(u[10].rgb, 1.0), full, reaching);
@@ -317,7 +354,7 @@ float3 shaded(float3 full, float3 p, float3 n)
         return light;
     }
     // nad plnou barvu se ztlumi cele, ne po slozkach: ohen by u sebe zezelenal
-    light += pointLight(p, n);
+    light += pointLight(p, n, relief);
     return light / max(1.0, max(light.r, max(light.g, light.b)));
 }
 
@@ -331,15 +368,23 @@ int4 surface(Varyings v)
     {
         return int4(int2(v.position.xy * u[5].xy * 255.0) & 255, 0, 255);
     }
-    if (id == kLambert)
+    // osvetleni: plocha normala, hladka (kSmooth), nebo s nerovnostmi z mapy
+    float3 n = v.normal, relief = n, full = v.intensity;
+    if (id == kSmooth || u[1].w != 0.0)
     {
-        return int4(int3(v.color.rgb * shaded(v.intensity, v.view, v.normal)), base.a);
+        float len = length(n);
+        n = len > 0.0 ? n / len : float3(0.0, 0.0, 0.0);
+        relief = n;
+        full = lambert(n);
     }
-    if (id == kSmooth)
+    if (u[1].w != 0.0)
     {
-        float len = length(v.normal);
-        float3 n = len > 0.0 ? v.normal / len : float3(0.0, 0.0, 0.0);
-        return int4(int3(v.color.rgb * shaded(lambert(n), v.view, n)), base.a);
+        relief = bumped(n, v.view, v.uv, dx, dy);
+        full = min(u[10].rgb + min(saturate(dot(relief, u[1].xyz)), max(kEdgeOn * dot(n, u[1].xyz), 0.0)) * u[9].rgb, 1.0);
+    }
+    if (id == kLambert || id == kSmooth)
+    {
+        return int4(int3(v.color.rgb * shaded(full, v.view, n, relief)), base.a);
     }
     if (u[5].z == 0.0)
     {
@@ -347,7 +392,7 @@ int4 surface(Varyings v)
         {
             return base;
         }
-        int4 lit = int4(int3(v.color.rgb * shaded(v.intensity, v.view, v.normal)), base.a);
+        int4 lit = int4(int3(v.color.rgb * shaded(full, v.view, n, relief)), base.a);
         if (id == kTexturedLitColored)
         {
             return tinted(lit, v.tint);
@@ -370,7 +415,7 @@ int4 surface(Varyings v)
     if (id == kTexturedLit || id == kTexturedLitColored)
     {
         int4 texel = levels(image.SampleGrad(filtered, v.uv, dx, dy));
-        int3 lit = (texel.rgb * int3(shaded(v.intensity, v.view, v.normal) * 256.0)) >> 8;
+        int3 lit = (texel.rgb * int3(shaded(full, v.view, n, relief) * 256.0)) >> 8;
         lit = (lit * (int3(u[6].rgb) + 1)) >> 8;
         if (id == kTexturedLit)
         {

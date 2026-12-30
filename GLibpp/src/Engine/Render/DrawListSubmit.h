@@ -25,7 +25,7 @@ namespace GLibpp::Render
     // Co slibuje:
     //  - Commandy se provadeji v poradi, v jakem jsou v seznamu. Stavove
     //    commandy (SetView, SetProjection, SetViewport, SetFramebuffer,
-    //    SetDepthbuffer, SetDebugTint, SetLight, SetVertexParams, SetFog, SetAnimationTime, CastShadows, AddPointLight) meni stav pruchodu; kazde
+    //    SetDepthbuffer, SetDebugTint, SetLight, SetVertexParams, SetFog, SetAnimationTime, CastShadows, AddPointLight, SetNormalMaps) meni stav pruchodu; kazde
     //    kresleni a kazdy Clear vidi presne ten, ktery byl nastaven pred nim.
     //  - Kazdy DrawMesh s platnou instanci se vykresli prave jednou, s
     //    transformaci world * localTransform, s odstinem sve instance a s
@@ -287,6 +287,7 @@ namespace GLibpp::Render
             size_t batchArenaCapacity;
             SubmitState& state;
             bool debugTint = false;   // SetDebugTint; kazdy snimek zacina bez nej
+            bool normalMaps = true;   // SetNormalMaps; kazdy snimek zacina s nimi
 
             // Chyba hry v seznamu: poprve nahlasit, v Debug zastavit (assert
             // az po hlaseni). Jen cesta selhani - na bezne ceste se nevola.
@@ -663,18 +664,23 @@ namespace GLibpp::Render
                 return true;
             }
 
-            // Shader a textura dalsiho kresleni podle materialu. Platnost obou
-            // overila registrace (ResourceManager::materialRegister).
-            void bindMaterial(const Assets::Material& material)
+            // Streamovane misto, ktere v backendu jeste (nebo uz) nema obsah,
+            // kresli svou nahradni texturu - po retezu az k texture s obsahem
+            // (Streaming-12; retez konci beznou texturou).
+            Assets::TextureHandle withContent(Assets::TextureHandle t) const
             {
-                // streamovane misto, ktere v backendu jeste (nebo uz) nema
-                // obsah, kresli svou nahradni texturu - po retezu az k
-                // texture s obsahem (Streaming-12; retez konci beznou texturou)
-                Assets::TextureHandle t = material.texture;
                 while (resources.textureIsStreamed(t) && !backend.textureResident(t)) [[unlikely]]
                 {
                     t = resources.textureFallback(t);
                 }
+                return t;
+            }
+
+            // Shader a textury dalsiho kresleni podle materialu. Platnost obou
+            // overila registrace (ResourceManager::materialRegister).
+            void bindMaterial(const Assets::Material& material)
+            {
+                const Assets::TextureHandle t = withContent(material.texture);
 
                 drawingState.fragmentShader = material.shader;
                 drawingState.vertexShader = material.vertexShader;
@@ -684,6 +690,8 @@ namespace GLibpp::Render
                 drawingState.shadowOpacity = material.shadowOpacity;
                 drawingState.uvOffset = material.motion.at(drawingState.animationTime);
                 drawingState.texture = t;
+                drawingState.normalMap = normalMaps && material.normalStrength != 0.0f ? withContent(material.normalMap) : Assets::TEXTURE_HANDLE_INVALID;
+                drawingState.normalStrength = material.normalStrength;
                 drawingState.textureTint = debugTint ? resources.textureDebugTint(t) : 0xFFFFFFFFu;
             }
 
@@ -753,6 +761,11 @@ namespace GLibpp::Render
             {
                 r.drawingState.clearColor = c.clear.color;
                 r.backend.clear(r.drawingState);
+            }
+
+            static void execSetNormalMaps(DrawListReplay& r, const Cmd& c)
+            {
+                r.normalMaps = c.flag.enabled;
             }
 
             static void execSetDebugTint(DrawListReplay& r, const Cmd& c)
@@ -1063,6 +1076,7 @@ namespace GLibpp::Render
                 &DrawListReplay::execSetAnimationTime,
                 &DrawListReplay::execCastShadows,
                 &DrawListReplay::execAddPointLight,
+                &DrawListReplay::execSetNormalMaps,
             };
             static_assert(std::size(kDispatch) == static_cast<size_t>(Cmd::Kind::Count),
                 "dispatch tabulka musi pokryvat vsechny druhy commandu");

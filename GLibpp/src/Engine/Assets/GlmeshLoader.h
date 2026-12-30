@@ -15,7 +15,7 @@ namespace GLibpp::Assets
     // Format (little-endian, bez zarovnani; x64 je little-endian):
     //   offset 0   char[8]   magie "GLMESH\0\0"
     //          8   uint32    verze = 1
-    //         12   uint32    priznaky: bit 0 = UV, bit 1 = barvy vrcholu;
+    //         12   uint32    priznaky: bit 0 = UV, bit 1 = barvy vrcholu, bit 2 = normaly;
     //                        ostatni bity musi byt 0
     //         16   uint32    pocet vrcholu V  (>= 1)
     //         20   uint32    pocet indexu I   (>= 3, nasobek 3)
@@ -25,15 +25,18 @@ namespace GLibpp::Assets
     //                        od OBJ se nic neotaci)
     //              uint32    barva ARGB, V krat - jen s priznakem barev
     //                        (MeshData::colors, Funkce-33)
+    //              float32   normala x y z, V krat - jen s priznakem normal
+    //                        (MeshData::normals, jednotkova; Funkce-54)
     //              uint32    indexy, I krat, po trojicich (trojuhelniky)
     // Soubor konci presne za indexy.
     //
     // Kontrakt: MeshData ma presne V vrcholu (w = 1), I indexu v poradi ze
-    // souboru, s priznakem UV i 2V hodnot UV a s priznakem barev V barev. Odmitne (std::runtime_error s
+    // souboru, s priznakem UV i 2V hodnot UV, s priznakem barev V barev
+    // a s priznakem normal 3V slozek normal. Odmitne (std::runtime_error s
     // popisem a u load i s cestou - chyba prostredi pri startu, loading patri
     // do setup): spatnou magii, jinou verzi, nezname priznaky, nulovy pocet
     // vrcholu, pocet indexu mimo nasobek 3 nebo nulu, velikost dat jinou nez
-    // podle hlavicky (kratsi i delsi), index mimo vrcholy a pozici, ktera neni
+    // podle hlavicky (kratsi i delsi), index mimo vrcholy a pozici nebo normalu, ktera neni
     // konecne cislo (NaN, nekonecno). load overi hlavicku a velikost souboru
     // drive, nez alokuje pamet na data; i nedostatek pameti hlasi jako
     // std::runtime_error s cestou. UV se na konecnost nekontroluji.
@@ -45,6 +48,7 @@ namespace GLibpp::Assets
         static constexpr uint32_t kVersion = 1;
         static constexpr uint32_t kFlagUv = 1u;
         static constexpr uint32_t kFlagColors = 2u;
+        static constexpr uint32_t kFlagNormals = 4u;
         static constexpr size_t kHeaderSize = 24;
 
         bool supportsExtension(std::string_view ext) const override;

@@ -196,6 +196,10 @@ namespace
         check(images.lastPath == utf8(dir / "b" / "data" / "a.png"), "nacitani: dekoder dostane celou cestu");
         check(loader.texture("./a.png") == a && images.calls == 2, "nacitani: tataz textura se nacte jen jednou");
 
+        const Assets::TextureHandle bumps = loader.normalMapFromHeight("a.png", 0.1f);
+        check(bumps != a && resources.textureIsValid(bumps) && images.calls == 3 && loader.normalMapFromHeight("a.png", 0.1f) == bumps && images.calls == 3
+            && loader.normalMapFromHeight("a.png", 0.2f) != bumps, "nacitani: normalova mapa se vyrobi jednou pro soubor a hloubku");
+
         // diakritika v ceste (UTF-8, Chyba-11): "\u017elut\u00e1.png"
         const std::string accented = "\xC5\xBElut\xC3\xA1.png";
         const Assets::TextureHandle b = loader.texture(accented);

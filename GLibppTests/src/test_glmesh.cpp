@@ -133,6 +133,40 @@ namespace
         check(m2.positions.size() == 4 && m2.uvs.empty(), "glmesh: bez priznaku UV je MeshData bez UV");
     }
 
+    // proudy za polohami jdou v poradi UV, barvy, normaly
+    void testNormals()
+    {
+        Builder b;
+        b.header(1, 7, 3, 3);
+        for (int i = 0; i < 9 + 6; ++i)
+        {
+            b.f32(float(i));
+        }
+        for (uint32_t c : { 11u, 12u, 13u })
+        {
+            b.u32(c);
+        }
+        const size_t at = b.bytes.size();
+        for (int i = 0; i < 9; ++i)
+        {
+            b.f32(0.1f * float(i));
+        }
+        for (uint32_t i : { 0u, 1u, 2u })
+        {
+            b.u32(i);
+        }
+        const MeshData m = GlmeshLoader::LoadFromBytes(b.bytes.data(), b.bytes.size());
+        check(m.normals.size() == 9 && m.normals[0] == 0.0f && m.normals[8] == 0.1f * 8.0f && m.colors.size() == 3 && m.colors[2] == 13u && m.uvs[5] == 14.0f
+            && m.indices[2] == 2 && m.isValid(), "glmesh: normaly za barvami, beze zmeny");
+        const float nan = std::numeric_limits<float>::quiet_NaN();
+        std::memcpy(b.bytes.data() + at + 8, &nan, 4);
+        check(throwsWith(b.bytes, "normala"), "glmesh: normala NaN je chyba");
+        Builder unknown = quad(true);
+        const uint32_t flags = 9;
+        std::memcpy(unknown.bytes.data() + 12, &flags, 4);
+        check(throwsWith(unknown.bytes, "priznaky"), "glmesh: neznamy priznak se odmitne");
+    }
+
     void testRejects()
     {
         {
@@ -313,6 +347,7 @@ namespace GLibppTests
     void runGlmeshTests()
     {
         testValid();
+        testNormals();
         testRejects();
         testDisk();
         testImporter();

@@ -160,11 +160,11 @@ namespace GLibpp::Render
         // Nakresli mesh jednou pro kazdou polozku. color nullptr = jen hloubka do
         // mapy stinu, orezana viewportem (DrawingState::shadowPass). depth nullptr = bez testu
         // hloubky, v poradi prikazu; jinak musi mit rozmer color. shadows a pointShadows = mapy stinu, 0 = zadna. Drateny model
-        // hloubku ignoruje. texture = cislo textury, 0 = zadna; nesmi to byt
+        // hloubku ignoruje. texture a normalMap = cislo textury, 0 = zadna; nesmi to byt
         // textura targetu, do ktereho se kresli. counter nullptr = nepocitat trojuhelniky.
         // Vertex shader materialu musi byt pripraveny (prepare), i v counter; jinak se nekresli nic.
         void drawMesh(const DrawingState& drawingState, const RenderTargetGL* color, const RenderTargetGL* depth,
-                      const MeshGL& mesh, uint32_t texture, uint32_t shadows, uint32_t pointShadows, const MeshDrawItem* items, uint32_t count, bool wired,
+                      const MeshGL& mesh, uint32_t texture, uint32_t normalMap, uint32_t shadows, uint32_t pointShadows, const MeshDrawItem* items, uint32_t count, bool wired,
                       TriangleCounterGL* counter) noexcept
         {
             assert(color || depth);
@@ -194,7 +194,7 @@ namespace GLibpp::Render
                 bindShadowMap(*depth, drawingState.getViewport());
             }
             const MeshConstants constants = meshConstants(drawingState, area.width, area.height,
-                                                          mesh.normals != 0, mesh.colors != 0, texture != 0, wired, area.samples);
+                                                          mesh.normals != 0, mesh.colors != 0, texture != 0, normalMap != 0, wired, area.samples);
             api.ProgramUniform4fv(meshProgram, 0, kMeshConstantRows, constants.u[0]);
             if (counter)
             {
@@ -215,6 +215,7 @@ namespace GLibpp::Render
             api.BindTextureUnit(0, texture);
             api.BindTextureUnit(1, shadows);
             api.BindTextureUnit(2, pointShadows);
+            api.BindTextureUnit(3, normalMap);
 
             // michani: hloubka "mensi nebo rovno" a nezapisuje se (Blended.h)
             const bool blend = drawingState.blend && !wired;

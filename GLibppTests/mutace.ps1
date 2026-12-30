@@ -1503,6 +1503,81 @@ $mutations = @(
     @{ Name = "rub: nepreda se z materialu"; File = $submit; Edits = @(
         @{ Old = 'drawingState.cullBack = material.cullBack;'
            New = '' }) },
+    @{ Name = "relief: opengl smer nahoru prohozeny"; File = $glslMeshFragment; Edits = @(
+        @{ Old = '- below * map.y'
+           New = '+ below * map.y' }) },
+    @{ Name = "relief: opengl zrcadlena plocha se nepozna"; File = $glslMeshFragment; Edits = @(
+        @{ Old = '(dot(across, fromDown) < 0.0 ? -1.0 : 1.0)'
+           New = '1.0' }) },
+    @{ Name = "relief: opengl sila se nepouzije"; File = $glslMeshFragment; Edits = @(
+        @{ Old = 'map.xy *= u[1].w *'
+           New = 'map.xy *=' }) },
+    @{ Name = "relief: opengl osa bez delky"; File = $glslMeshFragment; Edits = @(
+        @{ Old = ' / sqrt(size);'
+           New = ';' }) },
+    @{ Name = "relief: opengl odvracena plocha se rozsviti"; File = $glslMeshFragment; Edits = @(
+        @{ Old = 'min(clamp(dot(relief, u[1].xyz), 0.0, 1.0), max(kEdgeOn * dot(n, u[1].xyz), 0.0))'
+           New = 'clamp(dot(relief, u[1].xyz), 0.0, 1.0)' }) },
+    @{ Name = "relief: opengl bodove svetlo za hranou plochy"; File = $glslMeshFragment; Edits = @(
+        @{ Old = 'min(max(-dot(away, relief), 0.0), kEdgeOn * facing)'
+           New = 'max(-dot(away, relief), 0.0)' }) },
+    @{ Name = "relief: opengl bodove svetlo mapu necte"; File = $glslMeshFragment; Edits = @(
+        @{ Old = 'max(-dot(away, relief), 0.0)'
+           New = 'max(-dot(away, n), 0.0)' }) },
+    @{ Name = "relief: opengl normaly vrcholu jen v SmoothLambert"; File = $glslMeshVertex; Edits = @(
+        @{ Old = '(shaderId() == kSmooth || u[1].w != 0.0)'
+           New = '(shaderId() == kSmooth)' }) },
+    @{ Name = "relief: d3d12 smer nahoru prohozeny"; File = $hlslMeshPixel; Edits = @(
+        @{ Old = '- below * map.y'
+           New = '+ below * map.y' }) },
+    @{ Name = "relief: d3d12 zrcadlena plocha se nepozna"; File = $hlslMeshPixel; Edits = @(
+        @{ Old = '(dot(across, fromDown) < 0.0 ? -1.0 : 1.0)'
+           New = '1.0' }) },
+    @{ Name = "relief: d3d12 sila se nepouzije"; File = $hlslMeshPixel; Edits = @(
+        @{ Old = 'map.xy *= u[1].w *'
+           New = 'map.xy *=' }) },
+    @{ Name = "relief: d3d12 osa bez delky"; File = $hlslMeshPixel; Edits = @(
+        @{ Old = ' / sqrt(size);'
+           New = ';' }) },
+    @{ Name = "relief: d3d12 odvracena plocha se rozsviti"; File = $hlslMeshPixel; Edits = @(
+        @{ Old = 'min(saturate(dot(relief, u[1].xyz)), max(kEdgeOn * dot(n, u[1].xyz), 0.0))'
+           New = 'saturate(dot(relief, u[1].xyz))' }) },
+    @{ Name = "relief: d3d12 bodove svetlo za hranou plochy"; File = $hlslMeshPixel; Edits = @(
+        @{ Old = 'min(max(-dot(away, relief), 0.0), kEdgeOn * facing)'
+           New = 'max(-dot(away, relief), 0.0)' }) },
+    @{ Name = "relief: d3d12 bodove svetlo mapu necte"; File = $hlslMeshPixel; Edits = @(
+        @{ Old = 'max(-dot(away, relief), 0.0)'
+           New = 'max(-dot(away, n), 0.0)' }) },
+    @{ Name = "relief: d3d12 normaly vrcholu jen v SmoothLambert"; File = $hlslMeshVertex; Edits = @(
+        @{ Old = '(shaderId() == kSmooth || u[1].w != 0.0)'
+           New = '(shaderId() == kSmooth)' }) },
+    @{ Name = "relief: vypinac nic nedela"; File = $submit; Edits = @(
+        @{ Old = 'normalMaps && material.normalStrength'
+           New = 'material.normalStrength' }) },
+    @{ Name = "relief: streamovana mapa bez nahradni"; File = $submit; Edits = @(
+        @{ Old = 'withContent(material.normalMap)'
+           New = 'material.normalMap' }) },
+    @{ Name = "relief: cizi mapa projde"; File = $resourceManager; Edits = @(
+        @{ Old = '(material.normalMap == TEXTURE_HANDLE_INVALID || textures.isValid(material.normalMap))'
+           New = 'true' }) },
+    @{ Name = "relief: nekonecna sila projde"; File = $resourceManager; Edits = @(
+        @{ Old = 'std::isfinite(material.normalStrength)'
+           New = 'true' }) },
+    @{ Name = "relief: vyska: okraje nenavazuji"; File = "GLibpp\src\Engine\Assets\NormalMap.h"; Edits = @(
+        @{ Old = 'y % h) * w + x % w'
+           New = 'std::min(y, h - 1)) * w + std::min(x, w - 1)' }) },
+    @{ Name = "relief: vyska: svah dolu prohozeny"; File = "GLibpp\src\Engine\Assets\NormalMap.h"; Edits = @(
+        @{ Old = 'ny = -up'
+           New = 'ny = up' }) },
+    @{ Name = "relief: vyska: sklon zavisi na rozliseni"; File = "GLibpp\src\Engine\Assets\NormalMap.h"; Edits = @(
+        @{ Old = '-across * scale * float(w)'
+           New = '-across * scale * 16.0f' }) },
+    @{ Name = "relief: nacitani: hloubka neni v klici"; File = $assetLoader; Edits = @(
+        @{ Old = 'm_normalMaps[depth]'
+           New = 'm_normalMaps[0.0f]' }) },
+    @{ Name = "relief: glmesh: normaly NaN projdou"; File = $glmesh; Edits = @(
+        @{ Old = 'if (!std::isfinite(normals[i]))'
+           New = 'if (false)' }) },
     @{ Name = "pcss: opengl okraj nezavisi na vysce prekazky"; File = $glslMeshFragment; Edits = @(
         @{ Old = 'min(0.5 * u[22].x * height / (blocked * scale), limit)'
            New = 'limit' }) },
@@ -2522,11 +2597,11 @@ $mutations = @(
         @{ Old = 'out[3] = 1.0f - (2.0f'
            New = 'out[3] = -1.0f + (2.0f' }) },
     @{ Name = "opengl: Lambert bez svetla"; File = $glslMeshFragment; Edits = @(
-        @{ Old = 'return ivec4(vColor.rgb * shaded(vIntensity, vView, vNormal), base.a);'
+        @{ Old = 'return ivec4(vColor.rgb * shaded(full, vView, n, relief), base.a);'
            New = 'return base;' }) },
     @{ Name = "opengl: shader Solid se sviti"; File = $glslMeshFragment; Edits = @(
-        @{ Old = 'if (id == kLambert)'
-           New = 'if (id == kLambert || id == 0)' }) },
+        @{ Old = 'if (id == kLambert || id == kSmooth)'
+           New = 'if (id == kLambert || id == kSmooth || id == 0)' }) },
     @{ Name = "karta: zakriveni se nepouzije"; File = $drawConstants; Edits = @(
         @{ Old = 'std::memcpy(u[kVertexBlockRow], block.data, sizeof(block.data));'
            New = '' }) },
@@ -2655,7 +2730,7 @@ $mutations = @(
         @{ Old = 'ivec2(fract(vUv) * vec2(size))'
            New = 'ivec2(max(vUv, 0.0) * vec2(size))' }) },
     @{ Name = "opengl: textura bez svetla"; File = $glslMeshFragment; Edits = @(
-        @{ Old = '.rgb * ivec3(shaded(vIntensity, vView, vNormal) * 256.0)) >> 8;'
+        @{ Old = '.rgb * ivec3(shaded(full, vView, n, relief) * 256.0)) >> 8;'
            New = '.rgb * 256) >> 8;' }) },
     @{ Name = "opengl: ladici odstin textury chybi"; File = $glslMeshFragment; Edits = @(
         @{ Old = '(lit * (ivec3(u[6].rgb) + 1)) >> 8'
@@ -2670,8 +2745,8 @@ $mutations = @(
         @{ Old = 'set(u[5], 1.0f / float(area.width), 1.0f / float(area.height),'
            New = 'set(u[5], 1.0f / float(width), 1.0f / float(height),' }) },
     @{ Name = "opengl: hladka normala se nenormalizuje"; File = $glslMeshFragment; Edits = @(
-        @{ Old = 'vNormal / len :'
-           New = 'vNormal :' }) },
+        @{ Old = 'n = len > 0.0 ? n / len :'
+           New = 'n = len > 0.0 ? n :' }) },
     @{ Name = "opengl: nulova normala nema nahradu"; File = $glslMeshVertex; Edits = @(
         @{ Old = 'if (own != vec3(0.0))
         {
@@ -2737,11 +2812,8 @@ $mutations = @(
                 || depth->descriptor.height != color->descriptor.height)'
            New = 'if (!color || !depth || !depth->isDepth())' }) },
     @{ Name = "opengl: textura se cte, i kdyz se do ni kresli"; File = $backendGl; Edits = @(
-        @{ Old = '            if (color && texture == color->texture)
-            {
-                texture = 0;
-            }'
-           New = '' }) },
+        @{ Old = 'return color && texture == color->texture ? 0 : texture;'
+           New = 'return texture;' }) },
     @{ Name = "opengl: dynamicka textura bez sveho obsahu"; File = $backendGl; Edits = @(
         @{ Old = '            uploadPixelsGL(api, targets.get(h).texture, texture);
 '
@@ -2924,8 +2996,8 @@ $mutations = @(
         }'
            New = '' }) },
     @{ Name = "d3d12: hladka normala se nenormalizuje"; File = $hlslMeshPixel; Edits = @(
-        @{ Old = 'v.normal / len :'
-           New = 'v.normal :' }) },
+        @{ Old = 'n = len > 0.0 ? n / len :'
+           New = 'n = len > 0.0 ? n :' }) },
     @{ Name = "d3d12: neafinni model bez deleni"; File = $hlslMeshGeometry; Edits = @(
         @{ Old = 'view.w != 1.0 ? view.xyz / view.w : view.xyz'
            New = 'view.xyz' }) },
@@ -3054,8 +3126,8 @@ $mutations = @(
             }'
            New = '' }) },
     @{ Name = "d3d12: cte se textura, do ktere se kresli"; File = $backendD3D12; Edits = @(
-        @{ Old = 't && t != color)'
-           New = 't)' }) },
+        @{ Old = 'if (from == color)'
+           New = 'if (false)' }) },
     @{ Name = "d3d12: zachyceni do jineho rozmeru"; File = $backendD3D12; Edits = @(
         @{ Old = '            if (d.width != destination->descriptor.width || d.height != destination->descriptor.height)
             {
@@ -4967,8 +5039,8 @@ $mutations = @(
                 return TARGET_INVALID;'
            New = '                return TARGET_INVALID;' }) },
     @{ Name = "kontrakt: material s cizi texturou projde"; File = $resourceManager; Edits = @(
-        @{ Old = 'material.texture == TEXTURE_HANDLE_INVALID || textures.isValid(material.texture);'
-           New = 'true;' }) },
+        @{ Old = '(material.texture == TEXTURE_HANDLE_INVALID || textures.isValid(material.texture))'
+           New = 'true' }) },
     @{ Name = "kontrakt: zachyceni do nezname textury se nenahlasi"; File = $submit; Edits = @(
         @{ Old = '                    misuse(SubmitMisuse::UnknownCaptureTexture, texture);'
            New = '' }) },
@@ -4988,8 +5060,8 @@ $mutations = @(
                 }'
            New = '' }) },
     @{ Name = "kontrakt: material bez textury se odmitne"; File = $resourceManager; Edits = @(
-        @{ Old = 'material.texture == TEXTURE_HANDLE_INVALID || textures.isValid(material.texture);'
-           New = 'textures.isValid(material.texture);' }) },
+        @{ Old = '(material.texture == TEXTURE_HANDLE_INVALID || textures.isValid(material.texture))'
+           New = 'textures.isValid(material.texture)' }) },
     @{ Name = "kontrakt: zachyceni do INVALID textury se hlasi jako chyba hry"; File = $submit; Edits = @(
         @{ Old = '                if (texture == Assets::TEXTURE_HANDLE_INVALID)
                 {

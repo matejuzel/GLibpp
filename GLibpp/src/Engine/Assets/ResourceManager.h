@@ -12,6 +12,7 @@
 #include "Contract.h"
 #include "Log.h"
 
+#include <cmath>
 #include <algorithm>
 #include <atomic>
 #include <cstdint>
@@ -146,7 +147,9 @@ namespace GLibpp::Assets
             }
             const bool shaderOk = static_cast<uint32_t>(material.shader) < static_cast<uint32_t>(FragmentShaderId::Count)
                                && material.vertexShader != nullptr;
-            const bool textureOk = material.texture == TEXTURE_HANDLE_INVALID || textures.isValid(material.texture);
+            const bool textureOk = (material.texture == TEXTURE_HANDLE_INVALID || textures.isValid(material.texture))
+                                && (material.normalMap == TEXTURE_HANDLE_INVALID || textures.isValid(material.normalMap))
+                                && std::isfinite(material.normalStrength);
             if (rejected(!shaderOk || !textureOk, Misuse::InvalidMaterial, "materialRegister"))
             {
                 return MATERIAL_HANDLE_INVALID;

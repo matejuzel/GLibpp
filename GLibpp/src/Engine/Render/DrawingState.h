@@ -240,6 +240,11 @@ namespace GLibpp::Render
         // INVALID = zadna - shadery pak vraci fallback (zakladni barvu instance)
         Assets::TextureHandle texture = Assets::TEXTURE_HANDLE_INVALID;
 
+        // normalova mapa kresleni a jeji sila, z materialu (Assets::Material::normalMap);
+        // INVALID = zadna nebo vypnuta (command SetNormalMaps)
+        Assets::TextureHandle normalMap = Assets::TEXTURE_HANDLE_INVALID;
+        float normalStrength = 1.0f;
+
         // ladici odstin te textury (command SetDebugTint a
         // ResourceManager::textureSetDebugTint); 0xFFFFFFFF = zadny
         uint32_t textureTint = 0xFFFFFFFFu;

@@ -68,6 +68,22 @@ struct Material
     // addPointLight; pruhledne michani stin nevrha nikdy.
     float shadowOpacity = 1.0f;
 
+    // Normalova mapa (Funkce-54): nerovnosti, ktere nejsou v geometrii, jen ve
+    // svetle. R = doprava, G = nahoru v obrazku, B = z povrchu, 128 = nula;
+    // zmensene urovne jsou prumer, delku dorovna shader. Bere tatez UV jako
+    // textura, i s posunem (motion), a smi to byt i streamovane misto (jeho
+    // nahradni textura pak musi byt take normalova mapa). Z mapy vysek ji udela
+    // normalMapFromHeight. INVALID = zadna, zbudou jen podminky.
+    // Plati pro shadery se svetlem (usesNormalMap). S ni pouziji
+    // vsechny normaly vrcholu, kdyz je mesh ma, jinak
+    // by na oblem tvaru zustaly videt hrany. Stin pocita dal s normalou
+    // povrchu. DIB a CUDA mapu nekresli; vypina ji i DrawList::setNormalMaps.
+    TextureHandle normalMap = TEXTURE_HANDLE_INVALID;
+
+    // Kolikrat jsou nerovnosti strmejsi nez v mape; 0 = bez mapy, zaporna
+    // prohodi dul a kopec. Musi byt konecna.
+    float normalStrength = 1.0f;
+
     // Dosah zobrazeni (jednotky sveta): polozka zapecene sady, jejiz obalka je
     // cela dal od kamery, se nekresli (trava, kere - Risen). 0 = bez omezeni.
     // Plati jen pro zapecenou sadu (DrawList::drawStatic), ne pro drawMesh.

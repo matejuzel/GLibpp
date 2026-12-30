@@ -22,7 +22,7 @@ layout(std430, binding = 5) readonly buffer Colors
 
 flat out vec4 vColor;
 flat out vec3 vIntensity;   // ploche osvetleni
-out vec3 vNormal;            // jen SmoothLambert; delka neni jednotkova
+out vec3 vNormal;            // SmoothLambert a normalova mapa hladka (delka neni jednotkova), jinak plocha
 out vec2 vUv;
 out vec3 vView;              // poloha v prostoru kamery (stiny)
 out vec4 vTint;              // barva vrcholu 0..1 (TexturedLitColored)
@@ -79,7 +79,7 @@ void main()
     }
     vUv = uvs[indices[id]] + vec2(u[3].w, u[6].w);   // posun textury v case
     vNormal = n;
-    if (shaderId() == kSmooth && u[4].w != 0.0)
+    if ((shaderId() == kSmooth || u[1].w != 0.0) && u[4].w != 0.0)
     {
         vec3 own = normalAt(id);
         if (own != vec3(0.0))

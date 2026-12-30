@@ -37,6 +37,14 @@ namespace GLibpp::Assets
         return id == FragmentShaderId::SmoothLambert;
     }
 
+    // Pouzije shader normalovou mapu materialu (Material::normalMap)? Jen ty,
+    // ktere pocitaji se svetlem.
+    constexpr bool usesNormalMap(FragmentShaderId id) noexcept
+    {
+        return id == FragmentShaderId::Lambert || id == FragmentShaderId::SmoothLambert
+            || id == FragmentShaderId::TexturedLit || id == FragmentShaderId::TexturedLitColored;
+    }
+
     // Cte shader barvy vrcholu (MeshData::colors)? Backend je jinak
     // shaderu nepredava.
     constexpr bool usesVertexColors(FragmentShaderId id) noexcept

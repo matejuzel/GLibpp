@@ -20,7 +20,7 @@ namespace GLibpp::Render
     // Konstanty jednoho kresleni pro backendy, kde kresli karta (OpenGL, Direct3D
     // 12). Shadery obou je ctou jako pole ctveric u[] se stejnym rozlozenim.
 
-    // u: 0 viewport -> target (meritko xy, posun zw), 1 smer ke svetlu,
+    // u: 0 viewport -> target (meritko xy, posun zw), 1 smer ke svetlu + sila normalove mapy (0 = bez ni),
     // 2 invFalloff, cameraLevel, cameraExp, groundBend, 3 rise0, riseDX, riseDY, posun U,
     // 4 x = shader, y = drateny model, z = alfa test, w = mesh ma normaly,
     // 5 xy = 1 / rozmer viewportu, z = je textura, w = mesh ma barvy vrcholu,
@@ -115,7 +115,7 @@ namespace GLibpp::Render
 
     // Co maji vsechny instance kresleni spolecne; width a height = rozmer targetu.
     inline MeshConstants meshConstants(const DrawingState& drawingState, uint32_t width, uint32_t height,
-                                       bool normals, bool colors, bool textured, bool wired, uint32_t samples) noexcept
+                                       bool normals, bool colors, bool textured, bool normalMapped, bool wired, uint32_t samples) noexcept
     {
         using detail::set;
         using detail::setRgb;
@@ -137,6 +137,7 @@ namespace GLibpp::Render
         }
 
         drawingState.lightDirectionView(u[1][0], u[1][1], u[1][2]);
+        u[1][3] = normalMapped && !wired && Assets::usesNormalMap(drawingState.fragmentShader) ? drawingState.normalStrength : 0.0f;
         const LightColor& diffuse = drawingState.lightDiffuse;
         const LightColor& ambient = drawingState.lightAmbient;
         set(u[9], diffuse.r, diffuse.g, diffuse.b, float(samples));

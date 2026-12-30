@@ -166,6 +166,9 @@ namespace
                   && fallback.texture == Assets::TEXTURE_HANDLE_INVALID && !fallback.wireframe,
                 "material: INVALID = vychozi material (plny Lambert bez textury)");
 
+            check(res.materialRegister({ .shader = Id::TexturedLit, .normalMap = Assets::TextureHandle{ 40, 0 } }) == Assets::MATERIAL_HANDLE_INVALID
+                  && res.materialRegister({ .shader = Id::TexturedLit, .normalMap = tex, .normalStrength = INFINITY }) == Assets::MATERIAL_HANDLE_INVALID,
+                  "material s cizi normalovou mapou nebo nekonecnou silou se odmitne");
             check(res.materialRegister({ Id::Count }) == Assets::MATERIAL_HANDLE_INVALID
                   && res.materialRegister({ static_cast<Id>(200) }) == Assets::MATERIAL_HANDLE_INVALID
                   && res.materialRegister({ Id::Textured, Assets::TextureHandle{ 40, 0 } }) == Assets::MATERIAL_HANDLE_INVALID,

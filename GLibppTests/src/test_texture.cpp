@@ -18,6 +18,7 @@
 #include "RipMap.h"
 #include "ImageLoaderWin32.h"
 #include "ResourceManager.h"
+#include "NormalMap.h"
 
 #include "TestRunner.h"
 
@@ -133,8 +134,50 @@ namespace GLibppTests
 
     void runFilteringTests(); // definice nize - vola se z runTextureTests
 
+    // mapa vysek -> normalova mapa: smer, velikost, navazani okraju
+    void testNormalMapFromHeight()
+    {
+        const auto map = [](uint32_t w, uint32_t h, auto&& level, float depth)
+        {
+            TextureData t;
+            t.width = w;
+            t.height = h;
+            for (uint32_t y = 0; y < h; ++y)
+            {
+                for (uint32_t i = 0; i < w; ++i)
+                {
+                    t.pixels.push_back(0xFF000000u | uint32_t(level(i, y)) * 0x010101u);
+                }
+            }
+            return GLibpp::Assets::normalMapFromHeight(t, depth);
+        };
+        const auto channel = [](const TextureData& t, uint32_t i, uint32_t y, int shift)
+        {
+            return (float((t.pixels[y * t.width + i] >> shift) & 0xFFu) - 128.0f) / 127.0f;
+        };
+        const auto close = [](float a, float b)
+        {
+            return std::fabs(a - b) < 0.02f;
+        };
+        const TextureData flat = map(4, 4, [](uint32_t, uint32_t) { return 90; }, 1.0f);
+        check(flat.isValid() && std::all_of(flat.pixels.begin(), flat.pixels.end(), [](uint32_t c) { return c == 0x5A8080FFu; }), "normaly z vysek: rovina miri rovne, vyska je v alfe");
+        // stoupa doprava o 8 urovni na texel; textura 16 texelu, hloubka 2: sklon 8 / 255 * 2 * 16
+        const float slope = 8.0f / 255.0f * 32.0f, length = std::sqrt(slope * slope + 1.0f);
+        const TextureData right = map(16, 16, [](uint32_t i, uint32_t) { return i * 8; }, 2.0f);
+        check(close(channel(right, 8, 5, 16), -slope / length) && close(channel(right, 8, 5, 8), 0.0f) && close(channel(right, 8, 5, 0), 1.0f / length), "normaly z vysek: svah doprava ma normalu doleva");
+        const TextureData down = map(16, 16, [](uint32_t, uint32_t y) { return y * 8; }, 2.0f);
+        check(close(channel(down, 5, 8, 8), slope / length) && close(channel(down, 5, 8, 16), 0.0f), "normaly z vysek: svah dolu ma normalu nahoru");
+        check(channel(right, 0, 5, 16) > 0.5f && channel(right, 15, 5, 16) > 0.5f, "normaly z vysek: okraje navazuji");
+        const TextureData inverted = map(16, 16, [](uint32_t i, uint32_t) { return i * 8; }, -2.0f);
+        check(close(channel(inverted, 8, 5, 16), slope / length), "normaly z vysek: zaporna hloubka prohodi dul a kopec");
+        const TextureData wide = map(32, 16, [](uint32_t i, uint32_t) { return i * 4; }, 2.0f);
+        check(close(channel(wide, 8, 5, 16), -slope / length), "normaly z vysek: sklon nezavisi na rozliseni");
+        check(!GLibpp::Assets::normalMapFromHeight(TextureData{}, 1.0f).isValid() && !map(2, 2, [](uint32_t, uint32_t) { return 1; }, NAN).isValid(), "normaly z vysek: neplatny vstup da prazdnou texturu");
+    }
+
     void runTextureTests()
     {
+        testNormalMapFromHeight();
         section("Textury - GDI+ loader");
 
         const std::string bmpPath = writeTestBmp();

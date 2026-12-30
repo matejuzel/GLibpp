@@ -347,13 +347,13 @@ namespace GLibpp::Render
             const Target* shadows = shadowPass ? nullptr : shadowMap(drawingState.shadows.map);
             const Target* pointShadows = shadowPass ? nullptr : shadowMap(drawingState.pointLights.map);
             // cist texturu, do ktere se prave kresli, norma nedovoluje: bez textury
-            uint32_t texture = sampledTexture(drawingState.texture);
-            if (color && texture == color->texture)
+            const auto readable = [&](Assets::TextureHandle t)
             {
-                texture = 0;
-            }
+                const uint32_t texture = sampledTexture(t);
+                return color && texture == color->texture ? 0 : texture;
+            };
             geometry.drawMesh(drawingState, color, depth, **mesh,
-                              texture, shadows ? shadows->texture : 0, pointShadows ? pointShadows->texture : 0, items, count, wired, frameStatsOn && !shadowPass ? &counter : nullptr);
+                              readable(drawingState.texture), readable(drawingState.normalMap), shadows ? shadows->texture : 0, pointShadows ? pointShadows->texture : 0, items, count, wired, frameStatsOn && !shadowPass ? &counter : nullptr);
         }
 
         void drawAxis(const DrawingState& drawingState, const Mtx4& transform) noexcept

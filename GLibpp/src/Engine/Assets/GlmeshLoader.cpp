@@ -33,7 +33,8 @@ namespace
         uint32_t indexCount = 0;
         bool hasUv = false;
         bool hasColors = false;
-        uint64_t positionBytes = 0, uvBytes = 0, colorBytes = 0, indexBytes = 0;
+        bool hasNormals = false;
+        uint64_t positionBytes = 0, uvBytes = 0, colorBytes = 0, normalBytes = 0, indexBytes = 0;
         uint64_t totalSize = 0;
     };
 
@@ -56,7 +57,7 @@ namespace
         {
             fail("nepodporovana verze " + std::to_string(version));
         }
-        if ((flags & ~(GlmeshLoader::kFlagUv | GlmeshLoader::kFlagColors)) != 0)
+        if ((flags & ~(GlmeshLoader::kFlagUv | GlmeshLoader::kFlagColors | GlmeshLoader::kFlagNormals)) != 0)
         {
             fail("nezname priznaky " + std::to_string(flags));
         }
@@ -71,12 +72,14 @@ namespace
 
         h.hasUv = (flags & GlmeshLoader::kFlagUv) != 0;
         h.hasColors = (flags & GlmeshLoader::kFlagColors) != 0;
+        h.hasNormals = (flags & GlmeshLoader::kFlagNormals) != 0;
         // v 64 bitech: 32bitove pocty ani jejich nasobky nepretecou
         h.positionBytes = uint64_t(h.vertexCount) * 12u;
         h.uvBytes = h.hasUv ? uint64_t(h.vertexCount) * 8u : 0u;
         h.colorBytes = h.hasColors ? uint64_t(h.vertexCount) * 4u : 0u;
+        h.normalBytes = h.hasNormals ? uint64_t(h.vertexCount) * 12u : 0u;
         h.indexBytes = uint64_t(h.indexCount) * 4u;
-        h.totalSize = uint64_t(GlmeshLoader::kHeaderSize) + h.positionBytes + h.uvBytes + h.colorBytes + h.indexBytes;
+        h.totalSize = uint64_t(GlmeshLoader::kHeaderSize) + h.positionBytes + h.uvBytes + h.colorBytes + h.normalBytes + h.indexBytes;
         return h;
     }
 
@@ -144,6 +147,21 @@ namespace GLibpp::Assets
             p += h.colorBytes;
         }
 
+        std::vector<float> normals;
+        if (h.hasNormals)
+        {
+            normals.resize(size_t(vertexCount) * 3u);
+            std::memcpy(normals.data(), p, size_t(h.normalBytes));
+            p += h.normalBytes;
+            for (size_t i = 0; i < normals.size(); ++i)
+            {
+                if (!std::isfinite(normals[i]))
+                {
+                    fail("normala vrcholu " + std::to_string(i / 3) + " neni konecne cislo");
+                }
+            }
+        }
+
         std::vector<uint32_t> indices(indexCount);
         std::memcpy(indices.data(), p, size_t(indexBytes));
         for (uint32_t i = 0; i < indexCount; ++i)
@@ -157,6 +175,7 @@ namespace GLibpp::Assets
 
         Geometry::MeshData mesh{ std::move(positions), std::move(indices), std::move(uvs) };
         mesh.colors = std::move(colors);
+        mesh.normals = std::move(normals);
         return mesh;
     }
 

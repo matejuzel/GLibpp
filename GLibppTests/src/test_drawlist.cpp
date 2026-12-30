@@ -142,7 +142,9 @@ namespace
             float fog[5] = { 0.0f, 0.0f, 0.0f, 0.0f, 0.0f };   // cervena, hustota, zakladna, falloff, pokles zeme
             const Assets::VertexProgram* vertexShader = &Assets::kVertexProgram<Assets::VertexTransform>;
             bool alphaTest = false;
-        bool cullBack = false;
+            bool cullBack = false;
+            TextureHandle normalMap = Assets::TEXTURE_HANDLE_INVALID;
+            float normalStrength = 1.0f;
         };
 
         struct Call
@@ -291,6 +293,8 @@ namespace
             s.vertexShader = drawingState.vertexShader;
             s.alphaTest = drawingState.alphaTest;
             s.cullBack = drawingState.cullBack;
+            s.normalMap = drawingState.normalMap;
+            s.normalStrength = drawingState.normalStrength;
             return s;
         }
 
@@ -356,7 +360,8 @@ namespace
     bool sameMaterial(const State& a, const State& b)
     {
         return a.shader == b.shader && a.texture == b.texture && a.textureTint == b.textureTint
-            && a.vertexShader == b.vertexShader && a.alphaTest == b.alphaTest && a.cullBack == b.cullBack;
+            && a.vertexShader == b.vertexShader && a.alphaTest == b.alphaTest && a.cullBack == b.cullBack
+            && a.normalMap == b.normalMap && a.normalStrength == b.normalStrength;
     }
 
     // ---- assety pro testy ----
@@ -450,7 +455,7 @@ namespace
                 .vertexShader = &Assets::kVertexProgram<VertexEarthCurvature> });
             // s alfa testem: prehrani ho musi predat zarizeni stejne jako shader
             const Assets::MaterialHandle textured = res.materialRegister({ .shader = FragmentShaderId::TexturedLit,
-                .texture = texStatic, .alphaTest = true, .cullBack = true });
+                .texture = texStatic, .alphaTest = true, .cullBack = true, .normalMap = texSame, .normalStrength = 2.0f });
             const Assets::MaterialHandle texturedCopy = res.materialRegister({ .shader = FragmentShaderId::TexturedLit,
                 .texture = texStatic, .alphaTest = true, .cullBack = true });
             const Assets::MaterialHandle wireUv = res.materialRegister({ FragmentShaderId::UvDebug, texSame, true });
@@ -615,6 +620,8 @@ namespace
             e.state.vertexShader = material.vertexShader;
             e.state.alphaTest = material.alphaTest;
             e.state.cullBack = material.cullBack;
+            e.state.normalMap = normalMaps ? material.normalMap : Assets::TEXTURE_HANDLE_INVALID;
+            e.state.normalStrength = material.normalStrength;
             e.state.texture = material.texture;
             e.state.textureTint = (debugTint && material.texture == world.texStatic) ? kStaticTint : 0xFFFFFFFFu;
             events.push_back(e);
@@ -688,6 +695,13 @@ namespace
             ++segment;
             list.setDebugTint(enabled);
             debugTint = enabled;
+        }
+
+        void setNormalMaps(bool enabled)
+        {
+            ++segment;
+            list.setNormalMaps(enabled);
+            normalMaps = enabled;
         }
 
         void setBend(float bend)
@@ -786,6 +800,7 @@ namespace
         const World& world;
         State state;
         bool debugTint = false;
+        bool normalMaps = true;
         Mtx4 view = Mtx4::Identity();
         Mtx4 projection = Mtx4::Identity();
         int segment = 0;
@@ -1468,6 +1483,10 @@ namespace
         s.mesh(4, w.a[1]);
         s.setDebugTint(true);
         s.mesh(5, w.aTex[1]);
+        s.setNormalMaps(false);
+        s.mesh(5, w.aTex[1]);
+        s.setNormalMaps(true);
+        s.mesh(5, w.aTex[1]);
         s.setDepthbuffer(RecordingBackend::TARGET_INVALID);
         s.mesh(6, w.b[1]);
         s.setLight(-0.4f, 0.6f, 0.7f);
@@ -1869,6 +1888,7 @@ namespace
                 else if (roll < 80)
                 {
                     s.setDebugTint(rng.next(2) != 0);
+                    s.setNormalMaps(rng.next(4) != 0);
                 }
                 else if (roll < 81)
                 {
@@ -2135,6 +2155,39 @@ namespace GLibppTests
         };
         check(boundTexture(false) == base, "streamovane misto bez obsahu: kresli se jeho nahradni textura");
         check(boundTexture(true) == slot, "streamovane misto s obsahem: kresli se misto samo");
+
+        // normalova mapa smi byt taky streamovana; bez obsahu nahradni, se silou 0 zadna
+        {
+            Assets::ResourceManager r;
+            const auto texel = [&]
+            {
+                Assets::TextureData t;
+                t.width = t.height = 1;
+                t.pixels.assign(1, 0xFF8080FFu);
+                return r.textureRegister(std::move(t));
+            };
+            const TextureHandle flat = texel(), streamed = r.textureRegisterStreamed(flat);
+            const auto square = r.meshRegister(Geometry::MeshFactory::CreateQuad(1.0f));
+            const auto bound = [&](float strength, bool resident)
+            {
+                const MeshInstance piece{ square, Mtx4::Identity(), Color(1, 2, 3),
+                    r.materialRegister({ .shader = FragmentShaderId::TexturedLit, .normalMap = streamed, .normalStrength = strength }) };
+                Render::DrawList l(4);
+                l.drawMesh(Mtx4::Identity(), piece);
+                RecordingBackend backend;
+                if (resident)
+                {
+                    backend.resident.push_back(streamed);
+                }
+                Render::DrawingState drawingState;
+                MeshDrawItem arena[4];
+                Render::SubmitState reports;
+                Render::submitDrawList(backend, drawingState, l.begin(), l.end(), r, arena, std::size(arena), reports);
+                return drawingState.normalMap;
+            };
+            check(bound(1.0f, false) == flat && bound(1.0f, true) == streamed && bound(0.0f, true) == Assets::TEXTURE_HANDLE_INVALID,
+                  "normalova mapa: streamovana bez obsahu kresli nahradni, se silou 0 zadnou");
+        }
 
         // ladici odstin: textury, ktera se opravdu kresli (po retezu), jen s priznakem
         res.textureSetDebugTint(base, 0xFF0000FFu);

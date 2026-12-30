@@ -506,6 +506,9 @@
     <ClInclude Include="src\Engine\Assets\TextureData.h">
       <Filter>Zdrojové soubory\Engine\Assets</Filter>
     </ClInclude>
+    <ClInclude Include="src\Engine\Assets\NormalMap.h">
+      <Filter>Zdrojové soubory\Engine\Assets</Filter>
+    </ClInclude>
     <ClInclude Include="src\Engine\Assets\TextureFactory.h">
       <Filter>Zdrojové soubory\Engine\Assets</Filter>
     </ClInclude>

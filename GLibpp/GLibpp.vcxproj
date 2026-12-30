@@ -54,6 +54,7 @@
     <ClInclude Include="src\Engine\Assets\GlmeshLoader.h" />
     <ClInclude Include="src\Engine\Assets\ObjLoader.h" />
     <ClInclude Include="src\Engine\Assets\TextureData.h" />
+    <ClInclude Include="src\Engine\Assets\NormalMap.h" />
     <ClInclude Include="src\Engine\Assets\TextureFactory.h" />
     <ClInclude Include="src\Engine\Core\Datastruct\AtomicMailbox.h" />
     <ClInclude Include="src\Engine\Core\Datastruct\SpscQueue.h" />

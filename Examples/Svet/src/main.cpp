@@ -14,6 +14,12 @@
 //                    texturou ma alfa test (listi, trava; Funkce-32)
 //   radky "solid <textura>" (pred radky mesh) - kusy s touto texturou jsou
 //     uzavrena telesa: jejich rub se nekresli (Funkce-51)
+//   radky "bump <hloubka> <obrazek> <textura>" (pred radky mesh) - kusy s touto
+//                    texturou maji nerovnosti podle obrazku vysek (bila
+//                    nahore), hloubka v nasobcich jeho sirky; obrazek smi byt i
+//                    sama textura. "normal <sila> <obrazek> <textura>" = hotova
+//                    normalova mapa (zelena nahoru). Jmeno obrazku bez mezer.
+//                    Jen OpenGL a Direct3D 12 (Material::normalMap, Funkce-54)
 //   radky "shadow <0..1> <textura>" (pred radky mesh) - kolik svetla kus s touto
 //                    texturou zastavi, kdyz vrha stin (listi; Funkce-50)
 //   radky "range <metry> <textura>" (pred radky mesh) - dosah zobrazeni
@@ -58,6 +64,7 @@
 //                      --pochoden (jen svet s radkem hand)
 //   K                  mekkost okraju stinu podle vzdalenosti prekazky (PCSS):
 //                      ostre, 0,5, 1 (vychozi), 2, 4; zacatek urci --mekkost
+//   N                  normalove mapy vypne a zapne (radky bump, normal)
 //   F8                 vpravo zive hloubka a mapa stinu, znovu vypne (engine);
 //                      od zacatku s prepinacem --pohledy
 //   F9                 ulozi obraz, hloubku a mapu stinu do work/screens (engine)
@@ -166,6 +173,7 @@ namespace
         double seconds = 0.0;     // cas behu: tekouci voda, ohen
         bool timePaused = false;  // klavesa C: seconds a day stoji
         bool torch = false;       // klavesa L: pochoden v ruce
+        bool normalMaps = true;   // klavesa N: nerovnosti povrchu
         float softness = 1.0f;    // klavesa K: mekkost okraju stinu, 0 = ostre
         double day = 0.4;         // cas sveta ve dnech, zlomek = denni doba (0 pulnoc)
         double daySkip = 0.0;     // kolik dne jeste rychle pretocit (klavesa T)
@@ -290,6 +298,12 @@ namespace
             std::map<std::string, Assets::TextureHandle> textures;   // textura podle jmena (sdili ji vic materialu)
             std::map<std::string, float> textureRange;               // dosah zobrazeni podle textury (radky range)
             std::set<std::string> solidTextures;                     // uzavrena telesa, rub se nekresli (radky solid)
+            struct Bumps
+            {
+                Assets::TextureHandle map;
+                float strength;
+            };
+            std::map<std::string, Bumps> bumps;                      // nerovnosti (radky bump, normal)
             std::map<std::string, float> shadowOpacity;              // kolik svetla zastavi (radky shadow)
             std::map<std::string, Assets::TextureMotion> motions;                   // pohyb textury (radky scroll, frames)
             bool haveBounds = false;
@@ -315,11 +329,14 @@ namespace
                             ? Assets::TEXTURE_HANDLE_INVALID : context.assets.texture(textureName);
                     }
                     const auto moving = motions.find(textureName);
+                    const auto bumpy = bumps.find(textureName);
                     material->second = context.resources.materialRegister({
                         .shader = unlitTextures.count(textureName) ? Assets::FragmentShaderId::TexturedAniso : Assets::FragmentShaderId::TexturedLitColored,
                         .texture = tex->second, .alphaTest = alphaTextures.count(textureName) != 0, .blend = blend,
                         .cullBack = solidTextures.count(textureName) != 0,
                         .shadowOpacity = shadowOpacity.count(textureName) ? shadowOpacity[textureName] : 1.0f,
+                        .normalMap = bumpy == bumps.end() ? Assets::TEXTURE_HANDLE_INVALID : bumpy->second.map,
+                        .normalStrength = bumpy == bumps.end() ? 1.0f : bumpy->second.strength,
                         .maxDistance = textureRange.count(textureName) ? textureRange[textureName] : 0.0f,
                         .motion = moving == motions.end() ? Assets::TextureMotion{} : moving->second });
                 }
@@ -450,6 +467,24 @@ namespace
                         solidTextures.insert(name);
                     }
                     warnIfLate(name, "solid");
+                    continue;
+                }
+                if (keyword == "bump" || keyword == "normal")
+                {
+                    float amount = 0.0f;
+                    std::string image, name;
+                    in >> amount >> image;
+                    std::getline(in >> std::ws, name);
+                    while (!name.empty() && (name.back() == ' ' || name.back() == '\r'))
+                    {
+                        name.pop_back();
+                    }
+                    if (name.empty() || !std::isfinite(amount))
+                    {
+                        throw std::runtime_error("Svet: " + listPath + " ma neplatny radek: " + line);
+                    }
+                    bumps[name] = keyword == "bump" ? Bumps{ context.assets.normalMapFromHeight(image, amount), 1.0f } : Bumps{ context.assets.texture(image), amount };
+                    warnIfLate(name, keyword.c_str());
                     continue;
                 }
                 if (keyword == "shadow")
@@ -672,6 +707,11 @@ namespace
             {
                 s.torch = !s.torch;
             }
+            if (keys.wasPressed(Input::KeyMap::KEY_N))
+            {
+                s.normalMaps = !s.normalMaps;
+                Core::Log::info("Svet: normalove mapy %s", s.normalMaps ? "zapnute" : "vypnute");
+            }
             if (keys.wasPressed(Input::KeyMap::KEY_K))
             {
                 // ostre, pak cim dal mekci, a znovu
@@ -887,6 +927,7 @@ namespace
             out.setProjection(Mtx4::Perspective(camera.fovRad, frame.viewport.computeAspectRatio(), kNear, kFar));
             out.setViewport(frame.viewport);
             out.setAnimationTime(s.seconds);
+            out.setNormalMaps(s.normalMaps);
             if (climate.kinds.empty())
             {
                 out.clear(Core::Color(150, 180, 215));

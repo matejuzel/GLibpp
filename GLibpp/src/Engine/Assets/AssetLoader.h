@@ -1,11 +1,13 @@
 ﻿#pragma once
 
 #include "ModelImporter.h"
+#include "NormalMap.h"
 #include "ResourceHandles.h"
 #include "ResourceManager.h"
 #include "TextureData.h"
 #include "Utf8Path.h"
 
+#include <cmath>
 #include <filesystem>
 #include <functional>
 #include <map>
@@ -175,6 +177,19 @@ namespace GLibpp::Assets
                 [this](const std::string& path) { return m_resources.textureRegister(m_imageLoad(path)); });
         }
 
+        // Normalova mapa z obrazku vysek (normalMapFromHeight). Tentyz soubor
+        // se stejnou hloubkou vraci tentyz handle.
+        TextureHandle normalMapFromHeight(std::string_view file, float depth)
+        {
+            if (!std::isfinite(depth))
+            {
+                return m_resources.textureRegister(TextureData{});   // ohlasi se jako neplatna textura
+            }
+            return cached(m_normalMaps[depth], resolve(file),
+                [this](TextureHandle h) { return m_resources.textureIsValid(h); },
+                [&](const std::string& path) { return m_resources.textureRegister(Assets::normalMapFromHeight(m_imageLoad(path), depth)); });
+        }
+
     private:
 
         // Klic cache: cesta bez "." a ".." a s jednotnymi oddelovaci. Velikost
@@ -208,6 +223,7 @@ namespace GLibpp::Assets
         ModelImporter m_importer;
         std::map<std::filesystem::path, MeshHandle> m_meshes;
         std::map<std::filesystem::path, TextureHandle> m_textures;
+        std::map<float, std::map<std::filesystem::path, TextureHandle>> m_normalMaps;   // podle hloubky
     };
 
 }

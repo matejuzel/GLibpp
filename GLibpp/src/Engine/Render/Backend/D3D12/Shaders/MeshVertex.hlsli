@@ -58,7 +58,7 @@ Varyings main(uint id : SV_VertexID, uint instance : SV_InstanceID)
     }
     v.uv = uvs[indices[id]] + float2(u[3].w, u[6].w);   // posun textury v case
     v.normal = n;
-    if (shaderId() == kSmooth && u[4].w != 0.0)
+    if ((shaderId() == kSmooth || u[1].w != 0.0) && u[4].w != 0.0)
     {
         float3 own = normalAt(instance, id);
         if (any(own != 0.0))

@@ -67,6 +67,7 @@ namespace GLibpp::Render
             SetAnimationTime,
             CastShadows,
             AddPointLight,
+            SetNormalMaps,
             Count // pocet druhu - neni to command
         };
 
@@ -105,7 +106,7 @@ namespace GLibpp::Render
             Core::Color color;
         };
 
-        // SetDebugTint
+        // SetDebugTint i SetNormalMaps
         struct FlagPayload
         {
             bool enabled;
@@ -402,6 +403,17 @@ namespace GLibpp::Render
         void setDebugTint(bool enabled)
         {
             if (Command* c = push(Kind::SetDebugTint))
+            {
+                c->flag = { enabled };
+            }
+        }
+
+        // Kreslit dalsi DrawMesh a DrawStatic s normalovymi mapami materialu
+        // (Assets::Material::normalMap)? Kazdy snimek zacina s nimi; vypnuti je
+        // pro porovnani a pro slabsi stroje, nic se kvuli nemu nenacita znovu.
+        void setNormalMaps(bool enabled)
+        {
+            if (Command* c = push(Kind::SetNormalMaps))
             {
                 c->flag = { enabled };
             }

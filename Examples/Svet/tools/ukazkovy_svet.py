@@ -62,6 +62,17 @@ def save(name, rgb, alpha=None):
     return name + '.png'
 
 
+def bumps(texture, h, depth):
+    """mapa vysek 0..1 k texture; depth = metry reliefu / metry na sirku textury"""
+    a = (np.clip(h, 0, 1) * 255).astype(np.uint8)
+    name = texture.split('.')[0] + '_vyska.jpg'
+    Image.fromarray(a).convert('RGB').save(os.path.join(OUT, name), quality=80)
+    BUMPS.append('bump %g %s %s' % (depth, name, texture))
+
+
+BUMPS = []
+
+
 def ground_textures():
     n = 512
     blades = np.zeros((n, n))
@@ -72,15 +83,18 @@ def ground_textures():
             blades[int(y + math.sin(a) * s) % n, int(x + math.cos(a) * s) % n] = level
     t = 0.45 * noise(n, 1.2) + 0.25 * noise(n, 0.5) + 0.15 + 0.17 * blades
     grass = save('trava', ramp(t, (38, 52, 20), (72, 94, 34), (112, 128, 56), (150, 152, 84)))
+    bumps(grass, 0.75 * t + 0.25 * blades, 0.006)
 
     layers = np.sin((np.arange(n)[:, None] / n * 7 + noise(n, 1.8) * 1.6) * 2 * math.pi) * 0.5 + 0.5
     cracks = np.abs(noise(n, 1.35) - 0.5) * 2
     t = 0.45 * noise(n, 1.0) + 0.2 * layers + 0.35 * np.clip(cracks * 4, 0, 1)
     rock = save('skala', ramp(t, (48, 46, 44), (104, 101, 96), (142, 138, 130), (176, 172, 162)))
+    bumps(rock, t, 0.03)
 
     pebbles = np.clip((noise(n, 0.3, 14, 60) - 0.62) * 5, 0, 1)
     t = 0.5 * noise(n, 1.1) + 0.3 * noise(n, 0.2) + 0.3 * pebbles
     sand = save('pisek', ramp(t, (92, 74, 52), (136, 112, 80), (168, 146, 110), (190, 176, 150)))
+    bumps(sand, t, 0.01)
     return grass, rock, sand
 
 
@@ -89,6 +103,7 @@ def bark_texture(name, colors, stretch):
     v = noise(n, 0.9)
     v = np.stack([np.roll(v[(np.arange(n) // stretch)], 0, 0)[:, i] for i in range(n)], 1)
     v = 0.7 * v + 0.3 * noise(n, 0.6)
+    bumps(name + '.jpg', v, 0.05)
     return save(name, ramp(v, *colors))
 
 
@@ -185,12 +200,14 @@ def building_textures():
     beam = (y * 8) % 1.0
     round_ = np.sin(beam * math.pi) ** 0.5
     walls = save('sruby', ramp(0.35 * grain + 0.15 * noise(n, 0.7) + 0.5 * round_, (38, 30, 23), (116, 92, 68), (166, 140, 108)))
+    bumps(walls, 0.8 * round_ + 0.2 * grain, 0.03)
     row = np.floor(y * 8)
     tile = (x * 8 + 0.5 * (row % 2)) % 1.0
     each = np.random.default_rng(5).random((8, 9))[row.astype(int), np.floor(x * 8 + 0.5 * (row % 2)).astype(int) % 8]
     t = 0.3 * noise(n, 0.8) + 0.35 * each + 0.35 * ((y * 8) % 1.0)
     t = np.where((tile < 0.06) | ((y * 8) % 1.0 < 0.08), 0.05, t)
     roof = save('sindel', ramp(t, (26, 22, 20), (82, 68, 58), (128, 110, 92)))
+    bumps(roof, t, 0.02)
     return walls, roof
 
 
@@ -214,19 +231,33 @@ def sky_textures():
 files = 0
 
 
-def write_mesh(positions, uvs, triangles, alpha=None):
-    """metry, osy enginu, uv s v = 0 nahore; alpha 0..1 na vrchol = vrstva k michani"""
+def smooth_normals(positions, triangles):
+    """normala vrcholu = prumer trojuhelniku kolem; vrcholy na stejnem miste (sev textury) ji maji spolecnou"""
+    p, t = np.asarray(positions, float), np.asarray(triangles, np.int64)
+    n = np.cross(p[t[:, 1]] - p[t[:, 0]], p[t[:, 2]] - p[t[:, 0]])
+    _, at = np.unique(np.round(p, 5), axis=0, return_inverse=True)
+    total = np.zeros((at.max() + 1, 3))
+    for k in range(3):
+        np.add.at(total, at.reshape(-1)[t[:, k]], n)
+    out = total[at.reshape(-1)]
+    return out / np.maximum(np.linalg.norm(out, axis=1), 1e-12)[:, None]
+
+
+def write_mesh(positions, uvs, triangles, alpha=None, normals=None):
+    """metry, osy enginu, uv s v = 0 nahore; alpha 0..1 na vrchol = vrstva k michani; normals = oble tvary"""
     global files
     used, index = np.unique(np.asarray(triangles, np.int64).reshape(-1), return_inverse=True)
     p, uv = np.asarray(positions, float)[used], np.asarray(uvs, float)[used]
     name = 'sit_%d.glmesh' % files
     files += 1
     with open(os.path.join(OUT, name), 'wb') as f:
-        f.write(b'GLMESH\0\0' + struct.pack('<IIII', 1, 1 if alpha is None else 3, len(p), len(index)))
+        f.write(b'GLMESH\0\0' + struct.pack('<IIII', 1, 1 + (0 if alpha is None else 2) + (0 if normals is None else 4), len(p), len(index)))
         f.write(p.astype('<f4').tobytes() + uv.astype('<f4').tobytes())
         if alpha is not None:
             a = (np.clip(np.asarray(alpha)[used], 0, 1) * 255 + 0.5).astype(np.uint32)
             f.write(((a << 24) | 0xFFFFFF).astype('<u4').tobytes())
+        if normals is not None:
+            f.write(np.asarray(normals)[used].astype('<f4').tobytes())
         f.write(index.astype('<u4').tobytes())
     return name
 
@@ -270,11 +301,14 @@ def slope(x, z):
 
 
 def terrain(grass, rock, sand):
+    d = 1.5
     lines = []
     g = np.linspace(-SIZE / 2, SIZE / 2, CELLS + 1)
     X, Z = np.meshgrid(g, g)
     Y = height(X, Z)
     P = np.stack([X, Y, Z], -1).reshape(-1, 3)
+    N = np.stack([height(X - d, Z) - height(X + d, Z), np.full_like(X, 2 * d), height(X, Z - d) - height(X, Z + d)], -1).reshape(-1, 3)
+    N /= np.linalg.norm(N, axis=1)[:, None]
     i, j = np.meshgrid(np.arange(CELLS), np.arange(CELLS))
     a = (j * (CELLS + 1) + i).ravel()
     T = np.stack([a, a + CELLS + 1, a + CELLS + 2, a, a + CELLS + 2, a + 1], 1).reshape(-1, 3)   # proti smeru hodin shora
@@ -293,7 +327,7 @@ def terrain(grass, rock, sand):
                 t = t[alpha[t].max(1) > 0.01]
                 if len(t) == 0:
                     continue
-            out.append('%s %s %s' % (kind, write_mesh(P, P[:, [0, 2]] / repeat, t, alpha), texture))
+            out.append('%s %s %s' % (kind, write_mesh(P, P[:, [0, 2]] / repeat, t, alpha, N), texture))
     lines += out
     return lines, float(Y.min()), float(Y.max())
 
@@ -412,7 +446,7 @@ def trees(textures):
         for part, tex in ((bark, bark_of[kind] + '.jpg'), (green, textures[kind])):
             p = np.array(part.v) * [0.01, 0.01, -0.01]
             uv = np.array(part.uv) * [1, -1] + [0, 1]
-            lines.append('part 0 %g %s %s' % (TREE_NEAR, write_mesh(p, uv, part.t), tex))
+            lines.append('part 0 %g %s %s' % (TREE_NEAR, write_mesh(p, uv, part.t, normals=smooth_normals(p, part.t) if part is bark else None), tex))
             parts.append((p, uv, np.array(part.t), np.asarray(Image.open(os.path.join(OUT, tex)).convert('RGBA')).astype(float)))
         far, uvs, tri = [], [], []
         for s in (0, 1):
@@ -726,6 +760,7 @@ def main():
     lines += ['alpha ' + t for t in (*leaves.values(), tufts, 'siluety.png')]
     lines += ['shadow 0.67 ' + t for t in (*leaves.values(), tufts, 'siluety.png')]   # listim cast svetla projde
     lines += ['solid ' + t for t in (grass, rock, sand, 'kura.jpg', 'kura_briza.jpg', walls, roof)]   # rub neni videt; vegetace a plamen ho maji
+    lines += BUMPS
     lines += ['scroll 0.012 0.007 ' + water_texture]
     lines += lights + torch[:2] + ground + [lake] + models + more + torch[2:] + places + torch_places
     with open(os.path.join(OUT, 'scena.txt'), 'w', encoding='utf-8', newline='\n') as f:
