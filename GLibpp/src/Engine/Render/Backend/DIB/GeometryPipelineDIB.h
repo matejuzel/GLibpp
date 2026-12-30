@@ -93,7 +93,8 @@ namespace GLibpp::Render
                               uniforms, vertex,
                               smooth ? viewNormalBuffer.data() : nullptr,
                               Assets::usesVertexColors(drawingState.fragmentShader) ? mesh.colors : nullptr,
-                              drawingState.uvOffset };
+                              drawingState.uvOffset,
+                              drawingState.cullBack && !wiredFlag };
 
             return drawTriangles(mesh, area, tint, wiredFlag, out);
         }
@@ -136,6 +137,7 @@ namespace GLibpp::Render
             const float* viewNormals;   // 3 floaty na vrchol; nullptr = shader je nechce nebo mesh nema
             const uint32_t* colors;     // barvy vrcholu ARGB; nullptr = shader je nechce nebo mesh nema
             Assets::UvOffset uvOffset;  // pricte se k UV kazdeho vrcholu (pohyb textury)
+            bool cullBack;              // nekreslit rub
         };
 
         // per-draw konstanty pro shadery (obdoba GPU uniformu) - napr. pro
@@ -252,6 +254,13 @@ namespace GLibpp::Render
 
                 // plocha normala ve view space
                 const VertexNormal normal = flatNormal(view + 3 * size_t(ia), view + 3 * size_t(ibb), view + 3 * size_t(ic));
+
+                // kamera je v pocatku: rub ma plocha, jejiz normala miri od ni
+                const float* point = view + 3 * size_t(ia);
+                if (out.cullBack && normal.x * point[0] + normal.y * point[1] + normal.z * point[2] >= 0.0f)
+                {
+                    continue;
+                }
 
                 // --- rychla cesta: cely trojuhelnik uvnitr frustumu ---
                 // Bez jedine zmeny oproti stavu pred clippingem - screen

@@ -48,6 +48,24 @@ struct Material
     // jen pro instance tehoz meshe kreslene za sebou.
     bool blend = false;
 
+    // Nekreslit rub, tj. stranu, ze ktere jdou vrcholy po smeru hodin (orientace
+    // viz Geometry::MeshData; Funkce-51). Pro uzavrena telesa, kde rub neni
+    // videt: usetri jeho pixely. Listi, trava, latka a ploty z jedne plochy ho
+    // musi mit vypnuty, jinak z druhe strany zmizi. Zrcadlici transformace
+    // instance strany prohodi. Do mapy stinu se kresli obe strany vzdy, takze
+    // jednostranna stena vrha stin z obou stran; drateny model ho ignoruje.
+    // CUDA zatim kresli obe strany.
+    bool cullBack = false;
+
+    // Kolik svetla povrch zastavi, kdyz vrha stin (Funkce-50): 1 = vsechno,
+    // 0.6 = 40 % projde (listi, latka), 0 = stin nevrha. Vic takovych povrchu
+    // za sebou stini vetsinou vic (nahodne prekryti, urceno pro listi a travu);
+    // rovna plocha slozena z vic obdelniku muze mit na jejich hranach ve stinu
+    // slabou caru. Mimo 0..1 plati krajni hodnota, NaN = stin nevrha.
+    // Do mapy stinu se kresli jen cast texelu z kazdych 3 x 3, takze se hodnota zaokrouhli na devitiny. Plati pro zapecenou sadu v
+    // castShadows a addPointLight; pruhledne michani stin nevrha nikdy.
+    float shadowOpacity = 1.0f;
+
     // Dosah zobrazeni (jednotky sveta): polozka zapecene sady, jejiz obalka je
     // cela dal od kamery, se nekresli (trava, kere - Risen). 0 = bez omezeni.
     // Plati jen pro zapecenou sadu (DrawList::drawStatic), ne pro drawMesh.

@@ -127,11 +127,10 @@ namespace GLibpp::Render
         uint32_t pointLights = 8;
 
         // Kolik z nich smi vrhat stin, nejvys pointLights. Samotne cislo stoji jen
-        // pamet karty (s vychozi stenou 9 MiB pro jedno, 16 pro dve, 25 pro
-        // ctyri, 49 pro osm), cas az svetla, ktera stin vrhaji: kazde az sest
+        // pamet karty (s vychozi stenou 6 MiB na kazde), cas az svetla, ktera stin vrhaji: kazde az sest
         // kresleni okoli za snimek. pointShadowTile = strana jedne steny v texelech
         // (pod PointLights::kMinTileSize se stiny nekresli); mapa pres
-        // PointLights::kMaxMapSize (512: vic nez 170 svetel) je chyba pri startu.
+        // PointLights::kMaxMapSize (stena 512: vic nez 160 svetel, jedno svetlo: stena pres 5461) je chyba pri startu.
         uint32_t pointShadowLights = 0;
         uint32_t pointShadowTile = 512;
 

@@ -206,6 +206,12 @@ namespace GLibpp::Render
         // alfa test kresleni (Assets::Material::alphaTest), taky z materialu
         bool alphaTest = false;
 
+        // nekreslit rub (Assets::Material::cullBack), taky z materialu; stinovy pruchod kresli obe strany
+        bool cullBack = false;
+
+        // kolik svetla zastavi ve stinovem pruchodu (Assets::Material::shadowOpacity), taky z materialu
+        float shadowOpacity = 1.0f;
+
         // pruhledne michani (Assets::Material::blend), taky z materialu
         bool blend = false;
 

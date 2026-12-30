@@ -142,6 +142,7 @@ namespace
             float fog[5] = { 0.0f, 0.0f, 0.0f, 0.0f, 0.0f };   // cervena, hustota, zakladna, falloff, pokles zeme
             const Assets::VertexProgram* vertexShader = &Assets::kVertexProgram<Assets::VertexTransform>;
             bool alphaTest = false;
+        bool cullBack = false;
         };
 
         struct Call
@@ -289,6 +290,7 @@ namespace
             s.fog[4] = drawingState.fogGroundBend;
             s.vertexShader = drawingState.vertexShader;
             s.alphaTest = drawingState.alphaTest;
+            s.cullBack = drawingState.cullBack;
             return s;
         }
 
@@ -354,7 +356,7 @@ namespace
     bool sameMaterial(const State& a, const State& b)
     {
         return a.shader == b.shader && a.texture == b.texture && a.textureTint == b.textureTint
-            && a.vertexShader == b.vertexShader && a.alphaTest == b.alphaTest;
+            && a.vertexShader == b.vertexShader && a.alphaTest == b.alphaTest && a.cullBack == b.cullBack;
     }
 
     // ---- assety pro testy ----
@@ -448,9 +450,9 @@ namespace
                 .vertexShader = &Assets::kVertexProgram<VertexEarthCurvature> });
             // s alfa testem: prehrani ho musi predat zarizeni stejne jako shader
             const Assets::MaterialHandle textured = res.materialRegister({ .shader = FragmentShaderId::TexturedLit,
-                .texture = texStatic, .alphaTest = true });
+                .texture = texStatic, .alphaTest = true, .cullBack = true });
             const Assets::MaterialHandle texturedCopy = res.materialRegister({ .shader = FragmentShaderId::TexturedLit,
-                .texture = texStatic, .alphaTest = true });
+                .texture = texStatic, .alphaTest = true, .cullBack = true });
             const Assets::MaterialHandle wireUv = res.materialRegister({ FragmentShaderId::UvDebug, texSame, true });
             for (int i = 0; i < 2; ++i)
             {
@@ -612,6 +614,7 @@ namespace
             e.state.shader = material.shader;
             e.state.vertexShader = material.vertexShader;
             e.state.alphaTest = material.alphaTest;
+            e.state.cullBack = material.cullBack;
             e.state.texture = material.texture;
             e.state.textureTint = (debugTint && material.texture == world.texStatic) ? kStaticTint : 0xFFFFFFFFu;
             events.push_back(e);

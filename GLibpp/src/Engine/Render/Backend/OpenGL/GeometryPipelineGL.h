@@ -228,6 +228,11 @@ namespace GLibpp::Render
             {
                 api.PolygonMode(gl::kFrontAndBack, gl::kLine);
             }
+            const bool cull = drawingState.cullBack && color && !wired;
+            if (cull)   // vychozi nastaveni OpenGL: lic proti smeru hodin, vynechava se rub
+            {
+                api.Enable(gl::kCullFace);
+            }
             for (uint32_t first = 0; first < count; first += kInstancesPerDraw)
             {
                 const uint32_t part = std::min(count - first, kInstancesPerDraw);
@@ -250,6 +255,10 @@ namespace GLibpp::Render
             if (!color)
             {
                 api.Disable(gl::kScissorTest);
+            }
+            if (cull)
+            {
+                api.Disable(gl::kCullFace);
             }
             if (blend)   // clear zakazany zapis hloubky dodrzuje
             {

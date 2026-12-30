@@ -262,22 +262,38 @@ uint alphaCoverage(Varyings v)
     return mask;
 }
 
+// Mapa stinu, Material::shadowOpacity: propusti tento texel svetlo? Z kazdych
+// 3 x 3 texelu jich zakryje opacity * 9; cteni mapy prumeruje prave 3 x 3
+// texely, takze ve stinu zadny vzorek videt neni. shift = posun poradi texelu.
+bool sieveOpen(float2 position, float opacity, float shift)
+{
+    const int order[9] = { 0, 3, 6, 7, 1, 4, 5, 8, 2 };
+    int2 cell = int2(position) % 3;
+    int rank = (order[cell.x + 3 * cell.y] + int(shift + 0.5)) % 9;
+    return float(rank) + 0.5 > opacity * 9.0;
+}
+
 float4 main(Varyings v, out uint coverage : SV_Coverage) : SV_Target
 {
-    int4 c = surface(v);
     coverage = ~0u;
+    if (samples() == 0)
+    {
+        // Mapa stinu: jen hloubka. Drobne listi je mensi nez jeji texel, nejblizsi
+        // bod textury by se s kazdym posunem trefil jinam a stin by blikal.
+        if (u[4].z != 0.0 && u[5].z != 0.0 && image.Sample(filtered, v.uv).a < 0.4)
+        {
+            discard;
+        }
+        if (u[9].x < 1.0 && sieveOpen(v.position.xy, u[9].x, v.intensity.x))
+        {
+            discard;
+        }
+        return 0.0;
+    }
+    int4 c = surface(v);
     if (u[4].z != 0.0 && u[5].z != 0.0)
     {
-        if (samples() == 0)
-        {
-            // Mapa stinu: drobne listi je mensi nez jeji texel, nejblizsi bod
-            // textury by se s kazdym posunem trefil jinam a stin by blikal.
-            if (image.Sample(filtered, v.uv).a < 0.4)
-            {
-                discard;
-            }
-        }
-        else if (samples() > 1)
+        if (samples() > 1)
         {
             coverage = alphaCoverage(v);
             if (coverage == 0)

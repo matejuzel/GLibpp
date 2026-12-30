@@ -96,7 +96,7 @@ namespace GLibpp::Render
             { b.pointLightSet(number, light) } noexcept -> std::same_as<void>;
 
             // stiny
-            { b.shadowMapCreate(number) } -> std::same_as<TargetHandle>;
+            { b.shadowMapCreate(number, number) } -> std::same_as<TargetHandle>;
             { b.shadowMapBegin(target, flag) } noexcept -> std::same_as<void>;
             { b.shadowMapEnd(target) } noexcept -> std::same_as<void>;
 

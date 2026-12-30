@@ -106,7 +106,7 @@ Decided by the owner on 2026-12-10 (backlog `Stabilita-1`). Every failure is one
 - **Includes are flat** — `#include "Mtx4.h"`, never a relative path. A new file is added by hand to the `.vcxproj` and its `.filters`; a new engine folder gets one line in `Directory.Build.props`. Use the skill `glib-add-file`.
 - **Interpolation is a hidden friend found by ADL**: `Lerp(a, b, t)` / `Slerp(a, b, t)`, always unqualified, never `T::Lerp`. Name it `Slerp` only where something is really spherical.
 - **Math uses column vectors**: `M * v`, matrices compose right to left, translation in the last column.
-- **A triangle's front is the side its vertices run counter-clockwise on**; solids face outward, flat shapes face +Z. Orientation decides lighting only — nothing is culled.
+- **A triangle's front is the side its vertices run counter-clockwise on**; solids face outward, flat shapes face +Z. Orientation decides lighting; the back is drawn too unless the material says `cullBack`.
 - **Project skills carry the `glib-` prefix**; `verifier-gui` is the deliberate exception (an upstream naming contract).
 
 ## Where things are

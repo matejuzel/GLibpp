@@ -29,6 +29,7 @@ namespace GLibpp::Render
         static constexpr uint32_t kMinSize = 256;     // mensi strana mapy se nepouzije
         static constexpr float kCasterReach = 400.0f; // jak daleko pred pasmem ke svetlu jeste objekt vrha stin
         static constexpr float kEdgeTexels = 4.0f;    // okraj pasma, do ktereho saha rozmazani stinu
+        static constexpr int kSieveTexels = 3;       // pasmo se posouva po tolika texelech: vzorek 3 x 3 poloprusvitneho stinu (Material::shadowOpacity) tak stoji ve svete
 
         // stred v osach svetla a polomer
         struct Cascade
@@ -91,12 +92,12 @@ namespace GLibpp::Render
                 const float r = std::sqrt(std::fmax((to - c) * (to - c) + to * to * k2, (c - from) * (c - from) + from * from * k2));
                 // rezerva na okraj a na zaokrouhleni stredu
                 const float radius = r / (1.0f - 2.0f * (kEdgeTexels + 2.0f) / float(s.tileSize));
-                const float texel = 2.0f * radius / float(s.tileSize);
+                const float step = float(kSieveTexels) * 2.0f * radius / float(s.tileSize);
                 const Vec4 p(eye.x + ahead.x * c, eye.y + ahead.y * c, eye.z + ahead.z * c, 1.0f);
                 const Vec4 anchor(std::round(eye.x / radius) * radius, std::round(eye.y / radius) * radius, std::round(eye.z / radius) * radius, 1.0f);
                 const Vec4 d(p.x - anchor.x, p.y - anchor.y, p.z - anchor.z, 0.0f);
-                s.cascades[i] = { dot(s.right, anchor) + std::floor(dot(s.right, d) / texel + 0.5f) * texel,
-                                  dot(s.up, anchor) + std::floor(dot(s.up, d) / texel + 0.5f) * texel, dot(s.toward, p), radius };
+                s.cascades[i] = { dot(s.right, anchor) + std::floor(dot(s.right, d) / step + 0.5f) * step,
+                                  dot(s.up, anchor) + std::floor(dot(s.up, d) / step + 0.5f) * step, dot(s.toward, p), radius };
                 largestRadius = std::fmax(largestRadius, radius);
                 from = to;
             }

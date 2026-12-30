@@ -132,10 +132,11 @@ namespace RendererTest
             prepared.push_back(capacity);
         }
 
-        TargetHandle shadowMapCreate(uint32_t size)
+        TargetHandle shadowMapCreate(uint32_t width, uint32_t height)
         {
-            prepared.push_back(size);
-            return targets.add(RenderTargetDescriptor::ShadowMap32F(size));
+            prepared.push_back(width);
+            prepared.push_back(height);
+            return targets.add(RenderTargetDescriptor::ShadowMap32F(width, height));
         }
 
         static inline bool panels = true;
@@ -410,7 +411,7 @@ namespace RendererTest
             return LateBackend::prepared;
         };
         using Sizes = std::vector<uint32_t>;
-        check(prepared(20, 2, 128) == Sizes{ 20, 4 * 128 } && prepared(6, 9, 128) == Sizes{ 6, 6 * 128 }, "smycka: pocet svetel, stinicich a stena mapy jdou z nastaveni");
+        check(prepared(20, 2, 128) == Sizes{ 20, 6 * 128, 2 * 128 } && prepared(6, 9, 128) == Sizes{ 6, 6 * 128, 6 * 128 }, "smycka: pocet svetel, stinicich a stena mapy jdou z nastaveni");
         check(prepared(0, 2, 128).empty() && prepared(5, 0, 128) == Sizes{ 5 } && prepared(5, 2, 0) == Sizes{ 5 } && prepared(100000, 0, 128) == Sizes{ 256 },
               "smycka: vypnuta svetla a stiny nic nepripravi, nesmyslny pocet se snizi");
         bool refused = false;
@@ -422,7 +423,7 @@ namespace RendererTest
         {
             refused = true;
         }
-        check(refused && prepared(1, 1, 5000) == Sizes{ 1, 15000 }, "smycka: mapa stinu vetsi, nez karta dovoli, je chyba pri startu");
+        check(refused && prepared(1, 1, 2700) == Sizes{ 1, 16200, 2700 } && prepared(1, 1, 5000) == Sizes{ 1, 15000, 10000 }, "smycka: mapa stinu vetsi, nez karta dovoli, je chyba pri startu");
     }
 
     // Rozdeleny pohled (Funkce-49): hra dostane uzsi obraz a po ni se nakresli

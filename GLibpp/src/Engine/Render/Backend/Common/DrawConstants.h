@@ -26,7 +26,7 @@ namespace GLibpp::Render
     // 5 xy = 1 / rozmer viewportu, z = je textura, w = mesh ma barvy vrcholu,
     // 6 ladici odstin 0..255 + posun V, 7 barva mlhy 0..255 + hustota,
     // 8 paprsek pixelu (rayX0, rayDX, rayY0, rayDY),
-    // 9 barva svetla ze smeru + vzorku na pixel (0 = kresli se mapa stinu), 10 barva svetla odevsad (0..1),
+    // 9 barva svetla ze smeru + vzorku na pixel (0 = kresli se mapa stinu, x je pak Material::shadowOpacity), 10 barva svetla odevsad (0..1),
     // 11 az 13 Block vertex shaderu (Assets::VertexBlock),
     // 14 az 21 stiny (ShadowMap::constants); u[21].x = 0 bez nich,
     // 22 az 25 bodova svetla (PointLights::constants); u[22].x = jejich pocet.
@@ -51,6 +51,7 @@ namespace GLibpp::Render
     };
 
     // Jedna instance v bufferu instanci; matice po radcich, barva 0..255.
+    // Ve stinovem pruchodu ma modelView jen prvni cislo: detail::sieveShift.
     struct InstanceData
     {
         float mvp[16];
@@ -85,6 +86,22 @@ namespace GLibpp::Render
             set(row, float((argb >> 16) & 0xFFu), float((argb >> 8) & 0xFFu), float(argb & 0xFFu), w);
         }
 
+        // O kolik posunout sito poloprusvitneho stinu (Mesh.frag), 0 az 8: podle
+        // umisteni objektu ve svete, at dva objekty za sebou nezakryji tytez texely.
+        inline float sieveShift(const Mtx4& world) noexcept
+        {
+            uint32_t mixed = 0;
+            for (int i = 0; i < 12; ++i)
+            {
+                const float at = world.at(i / 4, i % 4);
+                uint32_t bits = 0;
+                std::memcpy(&bits, &at, sizeof(bits));
+                mixed = (mixed ^ bits) * 2654435761u;
+                mixed ^= mixed >> 15;
+            }
+            return float(mixed % 9u);
+        }
+
         // NDC viewportu -> NDC celeho targetu: meritko x, y a posun x, y
         inline void viewportToTarget(const Viewport& v, float width, float height, float (&out)[4]) noexcept
         {
@@ -115,6 +132,7 @@ namespace GLibpp::Render
         std::memcpy(u[kVertexBlockRow], block.data, sizeof(block.data));
         if (drawingState.shadowPass)
         {
+            u[9][0] = drawingState.shadowOpacity;
             return out;   // jen hloubka: svetlo, mlha ani stiny se nectou
         }
 
@@ -148,6 +166,7 @@ namespace GLibpp::Render
         if (drawingState.shadowPass)
         {
             std::memset(out.modelView, 0, sizeof(out.modelView));   // osvetleni se nepocita
+            out.modelView[0] = drawingState.shadowOpacity < 1.0f ? detail::sieveShift(item.transform) : 0.0f;
         }
         else
         {

@@ -147,15 +147,27 @@ namespace GLibpp::Render
         uint32_t tileSize = 0;
         uint32_t tilesPerRow = 0;
 
-        // Sten v radku ctvercove mapy, do ktere se vejdou stiny lights svetel.
-        static constexpr uint32_t rowFor(uint32_t lights) noexcept
+        // Rozlozeni mapy, do ktere se vejdou stiny lights svetel: radek ma sest
+        // sten jednoho svetla, takze nic nezbyva; kdyz by mapa byla vyssi, nez
+        // smi, sten vic svetel vedle sebe.
+        struct Grid
         {
-            uint32_t row = 0;
-            while (row * row < lights * PointShadowFace::kFaces)
+            uint32_t tilesPerRow = PointShadowFace::kFaces;
+            uint32_t rows = 0;
+        };
+
+        static constexpr Grid gridFor(uint32_t lights, uint32_t tileSize) noexcept
+        {
+            if (uint64_t(tileSize) * PointShadowFace::kFaces > kMaxMapSize)
             {
-                ++row;
+                return { PointShadowFace::kFaces / 2, 2 * lights };   // velke steny: svetlo na dva radky
             }
-            return row;
+            uint32_t beside = 1;
+            while (beside < lights && uint64_t((lights + beside - 1) / beside) * tileSize > kMaxMapSize)
+            {
+                ++beside;
+            }
+            return { beside * PointShadowFace::kFaces, (lights + beside - 1) / beside };
         }
 
         // misto steny v mape

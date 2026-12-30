@@ -46,6 +46,7 @@ namespace GLibpp::Render
         inline constexpr uint32_t kDepthTest = 0x0B71;
         inline constexpr uint32_t kDither = 0x0BD0;
         inline constexpr uint32_t kBlend = 0x0BE2;
+        inline constexpr uint32_t kCullFace = 0x0B44;
         inline constexpr uint32_t kScissorTest = 0x0C11;
         inline constexpr uint32_t kMaxTextureSize = 0x0D33;
         inline constexpr uint32_t kTexture2D = 0x0DE1;

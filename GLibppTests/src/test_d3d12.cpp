@@ -497,6 +497,7 @@ namespace D3D12Test
         BackendScenes::compareMinified<Backend>();
         BackendScenes::compareCapture<Backend>(12);   // anizotropni filtr i bez zmensenych urovni
         BackendScenes::testAntialiasing<Backend>();
+        BackendScenes::testCullBack<Backend>();
         BackendScenes::testShadows<Backend>();
         BackendScenes::testPointLights<Backend>();
         BackendScenes::testTargetRead<Backend>();

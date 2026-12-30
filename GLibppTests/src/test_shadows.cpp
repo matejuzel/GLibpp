@@ -97,7 +97,7 @@ namespace ShadowTest
         check(missing == 0 && points > 5000 && badDepth == 0, "stiny: pasma kryji cely zaber do dosahu (chybi " + std::to_string(missing) + ")");
     }
 
-    // Pohyb a otoceni kamery smi pasmo posunout jen o cele texely.
+    // Pohyb a otoceni kamery smi pasmo posunout jen o cele trojice texelu.
     void testStable()
     {
         const Vec4 light(0.4f, 0.7f, -0.3f, 0.0f);
@@ -106,7 +106,7 @@ namespace ShadowTest
         bool same = true, whole = true, moved = false;
         for (uint32_t i = 0; i < ShadowMap::kCascades; ++i)
         {
-            const float texel = 2.0f * a.cascades[i].radius / float(a.tileSize);
+            const float texel = 3.0f * 2.0f * a.cascades[i].radius / float(a.tileSize);   // vzorek 3 x 3 (Funkce-50)
             same = same && a.cascades[i].radius == b.cascades[i].radius;
             for (const float shift : { (b.cascades[i].x - a.cascades[i].x) / texel, (b.cascades[i].y - a.cascades[i].y) / texel })
             {
@@ -114,7 +114,7 @@ namespace ShadowTest
                 moved = moved || std::fabs(shift) > 0.5f;
             }
         }
-        check(same && whole && moved, "stiny: s kamerou se pasma posouvaji po celych texelech a nemeni velikost");
+        check(same && whole && moved, "stiny: s kamerou se pasma posouvaji po trojicich texelu a nemeni velikost");
         check(a.cascades[0].radius < 0.2f * a.cascades[3].radius, "stiny: blizke pasmo je mnohem podrobnejsi");
     }
 
@@ -406,6 +406,12 @@ namespace ShadowTest
         const Recorder lamp = replay({ object(0.0f, 0.0f, -5.0f, lit) }, map, true);
         check(off.begun == 0 && off.draws.size() == 1 && !off.draws[0].reads && lamp.begun == 0 && lamp.draws.size() == 1 && !lamp.draws[0].reads,
               "castShadows: bez mapy nebo se svetlem od kamery nic");
+        for (const float opacity : { 0.0f, -1.0f, std::numeric_limits<float>::quiet_NaN() })
+        {
+            const auto open = resources.materialRegister({ .shader = Assets::FragmentShaderId::Lambert, .shadowOpacity = opacity });
+            const Recorder none = replay({ object(0.0f, 0.0f, -5.0f, open) }, map);
+            check(none.draws.size() == 1 && !none.draws[0].shadowPass, "castShadows: co propusti vsechno svetlo, se do mapy nekresli");
+        }
         const Recorder black = replay({ object(0.0f, 0.0f, -5.0f, lit) }, map, false, true);
         check(black.begun == 0 && black.draws.size() == 1 && !black.draws[0].reads, "castShadows: s cernym svetlem se mapa nekresli");
         {
@@ -487,19 +493,24 @@ namespace ShadowTest
         const Render::PointShadowFace narrow{ light, 0, 64 };
         check(narrow.casts(from(10.0f, 10.7f), 0.0f) && !right.casts(from(10.0f, 10.7f), 0.0f), "bodove svetlo: do steny vrha i to, co saha jen do jejiho okraje");
 
-        bool apart = true;
-        for (uint32_t n = 1; n <= 40; ++n)
+        bool apart = true, fits = true;
+        for (const uint32_t tileSize : { 64u, 512u, 2048u })
         {
-            const uint32_t row = Render::PointLights::rowFor(n);
-            std::vector<int> used(row * row);
-            for (uint32_t i = 0; i < n * 6; ++i)
+            for (uint32_t n = 1; n <= 40; ++n)
             {
-                const Render::Viewport t = Render::PointLights::tile(i / 6, i % 6, 64, row);
-                apart = apart && t.x + 64 <= row * 64 && t.y + 64 <= row * 64 && ++used[t.y / 64 * row + t.x / 64] == 1;
+                const auto grid = Render::PointLights::gridFor(n, tileSize);
+                std::vector<int> used(grid.tilesPerRow * grid.rows);
+                for (uint32_t i = 0; i < n * 6; ++i)
+                {
+                    const Render::Viewport tile = Render::PointLights::tile(i / 6, i % 6, tileSize, grid.tilesPerRow);
+                    apart = apart && tile.x + tileSize <= grid.tilesPerRow * tileSize && tile.y + tileSize <= grid.rows * tileSize
+                        && ++used[tile.y / tileSize * grid.tilesPerRow + tile.x / tileSize] == 1;
+                }
+                fits = fits && (grid.rows * tileSize <= Render::PointLights::kMaxMapSize) && grid.tilesPerRow * grid.rows - n * 6 < grid.tilesPerRow
+                    && (n * tileSize > Render::PointLights::kMaxMapSize || grid.tilesPerRow == 6);
             }
-            apart = apart && (row - 1) * (row - 1) < n * 6;
         }
-        check(apart, "bodove svetlo: kazda stena ma sve misto a mapa neni zbytecne velka");
+        check(apart && fits, "bodove svetlo: kazda stena ma sve misto, nic nezbyva a mapa neni vyssi, nez smi");
         check(light.falloff(0.0f) == 1.0f && light.falloff(15.0f) == 0.0f && light.falloff(20.0f) == 0.0f && light.falloff(3.0f) > light.falloff(6.0f) && light.falloff(14.9f) < 1e-3f,
               "bodove svetlo: slabne plynule do nuly na konci dosahu");
     }
@@ -548,7 +559,7 @@ namespace ShadowTest
             main = main && (d.shadowPass || (d.color == color && d.tileX == 3 && d.tileY == 5));
         }
         check(passes == 1 && pass && one.order && one.begun == 1 && one.ended == 1, "addPointLight: krychle pod svetlem se kresli jen do steny dolu, vzdalena vubec");
-        check(main && one.lights.count == 1 && one.list.size() == 1 && one.list[0].slot == 0.0f && one.list[0].z == -10.0f && one.list[0].range == 8.0f && one.lights.map == map && one.lights.tilesPerRow == 4, "addPointLight: dalsi kresleni ma puvodni stav a svetlo");
+        check(main && one.lights.count == 1 && one.list.size() == 1 && one.list[0].slot == 0.0f && one.list[0].z == -10.0f && one.list[0].range == 8.0f && one.lights.map == map && one.lights.tilesPerRow == 6, "addPointLight: dalsi kresleni ma puvodni stav a svetlo");
 
         const Recorder three = replay({ { lamp, set }, { lamp, Assets::STATIC_SET_HANDLE_INVALID }, { lamp, set }, { lamp, set } });
         check(three.clears == std::vector<bool>{ true, false } && three.lights.count == 4 && three.list[0].slot == 0.0f && three.list[1].slot == -1.0f

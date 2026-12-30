@@ -19,7 +19,7 @@ namespace GLibpp::Render
     //    Plny trojuhelnik, ktery jehlan protina a orizne se, se pocita
     //    jednou. Drateny model se neorezava - obrys se kresli jen u
     //    trojuhelniku cele uvnitr jehlanu, takze jen takovy se pocita.
-    //    Odvracene strany se nezahazuji (engine nic neculli), takze se pocitaji;
+    //    Odvracene strany se pocitaji, i kdyz je material vynecha (cullBack);
     //    nepocita se, kolik pixelu trojuhelnik nakonec pokryje.
     struct FrameStats
     {

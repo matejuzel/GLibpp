@@ -338,11 +338,11 @@ namespace GLibpp::Render
             backend.pointLightSet(index, light);
         }
 
-        // Mapa stinu size x size (ShadowMap.h), jen pri startu. Backend, ktery
+        // Mapa stinu width x height (ShadowMap.h), jen pri startu. Backend, ktery
         // stiny neumi, vrati TARGET_INVALID; kdyz nevznikne, vyhodi vyjimku.
-        TargetHandle shadowMapCreate(uint32_t size)
+        TargetHandle shadowMapCreate(uint32_t width, uint32_t height)
         {
-            return backend.shadowMapCreate(size);
+            return backend.shadowMapCreate(width, height);
         }
 
         // Mezi Begin a End se do mapy kresli (DrawingState::shadowPass, jen

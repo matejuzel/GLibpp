@@ -51,6 +51,11 @@ Varyings main(uint id : SV_VertexID, uint instance : SV_InstanceID)
     Varyings v;
     v.color = instances[instance].color;
     v.intensity = lambert(n);
+    if (samples() == 0)
+    {
+        // mapa stinu osvetleni nema: posun sita, pro kazdy obdelnik meshe jiny
+        v.intensity = instances[instance].modelView[0].x + float(id / 6 % 9 * 4);
+    }
     v.uv = uvs[indices[id]] + float2(u[3].w, u[6].w);   // posun textury v case
     v.normal = n;
     if (shaderId() == kSmooth && u[4].w != 0.0)

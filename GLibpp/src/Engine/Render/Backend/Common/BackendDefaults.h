@@ -76,7 +76,7 @@ namespace GLibpp::Render
         void pointLightSet(uint32_t, const PointLightData&) noexcept {}
 
         // stiny neumi
-        TargetHandle shadowMapCreate(uint32_t)
+        TargetHandle shadowMapCreate(uint32_t, uint32_t)
         {
             return TARGET_INVALID;
         }

@@ -66,8 +66,9 @@ namespace GLibpp::Render
         {
             const Assets::VertexProgram* shader = nullptr;
             uint32_t samples = 1;
-            ComPtr<ID3D12PipelineState> filled, filledNoDepth, blended, blendedNoDepth, wired;
-            ComPtr<ID3D12PipelineState> shadow, shadowTested;   // jen hloubka do mapy stinu, i s alfa testem; jen pro 1 vzorek
+            ComPtr<ID3D12PipelineState> filled[2], filledNoDepth[2], blended[2], blendedNoDepth[2];   // [1] bez rubu (DrawingState::cullBack)
+            ComPtr<ID3D12PipelineState> wired;
+            ComPtr<ID3D12PipelineState> shadow, shadowTested;   // jen hloubka do mapy stinu, i s alfa testem nebo sitem; jen pro 1 vzorek
         };
 
         ComPtr<ID3D12RootSignature> meshRoot, axisRoot, fullscreenRoot, panelRoot;   // co shadery ctou a odkud
@@ -180,10 +181,13 @@ namespace GLibpp::Render
                 mode.samples = samples;
                 return pipeline(shader.name, *meshRoot.Get(), shader.hlsl->draw, Assets::Hlsl::Mesh_ps_hlsl, mode);
             };
-            fresh.filled = make({ .depth = true });
-            fresh.filledNoDepth = make({});
-            fresh.blended = make({ .depth = true, .blend = true });
-            fresh.blendedNoDepth = make({ .blend = true });
+            for (const bool cull : { false, true })
+            {
+                fresh.filled[cull] = make({ .depth = true, .cull = cull });
+                fresh.filledNoDepth[cull] = make({ .cull = cull });
+                fresh.blended[cull] = make({ .depth = true, .blend = true, .cull = cull });
+                fresh.blendedNoDepth[cull] = make({ .blend = true, .cull = cull });
+            }
             fresh.wired = make({ .wired = true });
             if (samples == 1)
             {
@@ -271,10 +275,10 @@ namespace GLibpp::Render
                 return;
             }
 
-            ID3D12PipelineState& state = *(!color ? (drawingState.alphaTest && texture != ResourceViewsD3D12::kNone ? pipelines->shadowTested : pipelines->shadow)
+            ID3D12PipelineState& state = *(!color ? (drawingState.shadowOpacity < 1.0f || (drawingState.alphaTest && texture != ResourceViewsD3D12::kNone) ? pipelines->shadowTested : pipelines->shadow)
                 : wired ? pipelines->wired
-                : drawingState.blend ? (depth ? pipelines->blended : pipelines->blendedNoDepth)
-                : depth ? pipelines->filled : pipelines->filledNoDepth).Get();
+                : drawingState.blend ? (depth ? pipelines->blended : pipelines->blendedNoDepth)[drawingState.cullBack]
+                : (depth ? pipelines->filled : pipelines->filledNoDepth)[drawingState.cullBack]).Get();
             begin(list, *meshRoot.Get(), state, color, depth);
             const Viewport tile = drawingState.getViewport();
             const D3D12_RECT all = color ? D3D12_RECT{ 0, 0, LONG(area.width), LONG(area.height) }
@@ -461,6 +465,7 @@ namespace GLibpp::Render
             bool depth = false, blend = false, wired = false, lines = false;
             uint32_t samples = 1;
             bool color = true, alphaTest = false;
+            bool cull = false;   // bez rubu
         };
 
         ComPtr<ID3D12PipelineState> pipeline(const char* name, ID3D12RootSignature& root, const Assets::DxilShader& vertex,
@@ -487,7 +492,8 @@ namespace GLibpp::Render
             }
             desc.SampleMask = UINT_MAX;
             desc.RasterizerState.FillMode = mode.wired ? D3D12_FILL_MODE_WIREFRAME : D3D12_FILL_MODE_SOLID;
-            desc.RasterizerState.CullMode = D3D12_CULL_MODE_NONE;
+            desc.RasterizerState.CullMode = mode.cull ? D3D12_CULL_MODE_BACK : D3D12_CULL_MODE_NONE;
+            desc.RasterizerState.FrontCounterClockwise = TRUE;   // lic podle Geometry::MeshData
             desc.RasterizerState.DepthClipEnable = TRUE;
             if (mode.depth)
             {

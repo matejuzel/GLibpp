@@ -12,6 +12,10 @@
 //                    radianech, 0 = pohled do -Z); bez nej nad stredem sveta
 //   volitelne radky "alpha <textura.png>" (pred radky mesh) - material s touto
 //                    texturou ma alfa test (listi, trava; Funkce-32)
+//   radky "solid <textura>" (pred radky mesh) - kusy s touto texturou jsou
+//     uzavrena telesa: jejich rub se nekresli (Funkce-51)
+//   radky "shadow <0..1> <textura>" (pred radky mesh) - kolik svetla kus s touto
+//                    texturou zastavi, kdyz vrha stin (listi; Funkce-50)
 //   radky "range <metry> <textura>" (pred radky mesh) - dosah zobrazeni
 //                    kusu s touto texturou (Material::maxDistance; trava)
 //   radky "meshblend <kus>.glmesh <textura>" - kus s pruhlednym michanim
@@ -276,6 +280,8 @@ namespace
             std::set<std::string> unlitTextures;             // textury, ktere sviti samy (radky unlit)
             std::map<std::string, Assets::TextureHandle> textures;   // textura podle jmena (sdili ji vic materialu)
             std::map<std::string, float> textureRange;               // dosah zobrazeni podle textury (radky range)
+            std::set<std::string> solidTextures;                     // uzavrena telesa, rub se nekresli (radky solid)
+            std::map<std::string, float> shadowOpacity;              // kolik svetla zastavi (radky shadow)
             std::map<std::string, Assets::TextureMotion> motions;                   // pohyb textury (radky scroll, frames)
             bool haveBounds = false;
             bool haveStart = false;
@@ -303,6 +309,8 @@ namespace
                     material->second = context.resources.materialRegister({
                         .shader = unlitTextures.count(textureName) ? Assets::FragmentShaderId::TexturedAniso : Assets::FragmentShaderId::TexturedLitColored,
                         .texture = tex->second, .alphaTest = alphaTextures.count(textureName) != 0, .blend = blend,
+                        .cullBack = solidTextures.count(textureName) != 0,
+                        .shadowOpacity = shadowOpacity.count(textureName) ? shadowOpacity[textureName] : 1.0f,
                         .maxDistance = textureRange.count(textureName) ? textureRange[textureName] : 0.0f,
                         .motion = moving == motions.end() ? Assets::TextureMotion{} : moving->second });
                 }
@@ -418,6 +426,39 @@ namespace
                         unlitTextures.insert(name);
                     }
                     warnIfLate(name, "unlit");
+                    continue;
+                }
+                if (keyword == "solid")
+                {
+                    std::string name;
+                    std::getline(in >> std::ws, name);
+                    while (!name.empty() && (name.back() == ' ' || name.back() == '\r'))
+                    {
+                        name.pop_back();
+                    }
+                    if (!name.empty())
+                    {
+                        solidTextures.insert(name);
+                    }
+                    warnIfLate(name, "solid");
+                    continue;
+                }
+                if (keyword == "shadow")
+                {
+                    float opacity = 0.0f;
+                    std::string name;
+                    in >> opacity;
+                    std::getline(in >> std::ws, name);
+                    while (!name.empty() && (name.back() == ' ' || name.back() == '\r'))
+                    {
+                        name.pop_back();
+                    }
+                    if (name.empty() || !(opacity >= 0.0f && opacity <= 1.0f))
+                    {
+                        throw std::runtime_error("Svet: " + listPath + " ma neplatny radek: " + line);
+                    }
+                    shadowOpacity[name] = opacity;
+                    warnIfLate(name, "shadow");
                     continue;
                 }
                 if (keyword == "range")

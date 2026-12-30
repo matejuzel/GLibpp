@@ -227,7 +227,7 @@ namespace GLibpp::Render
             depthbufferHandle = backend.targetCreate(depth);
             if (shadowMapSize > 0)
             {
-                submitState.shadowMap = backend.shadowMapCreate(shadowMapSize);
+                submitState.shadowMap = backend.shadowMapCreate(shadowMapSize, shadowMapSize);
                 submitState.shadowMapSize = shadowMapSize;
             }
             if (pointLights > 0)
@@ -239,13 +239,14 @@ namespace GLibpp::Render
             {
                 submitState.pointShadowLights = std::min(pointShadowLights, submitState.pointLights);
                 submitState.pointShadowTile = pointShadowTile;
-                const uint64_t size = uint64_t(PointLights::rowFor(submitState.pointShadowLights)) * pointShadowTile;
-                if (size > PointLights::kMaxMapSize)
+                const PointLights::Grid grid = PointLights::gridFor(submitState.pointShadowLights, pointShadowTile);
+                const uint64_t width64 = uint64_t(grid.tilesPerRow) * pointShadowTile, height64 = uint64_t(grid.rows) * pointShadowTile;
+                if (std::max(width64, height64) > PointLights::kMaxMapSize)
                 {
                     throw std::runtime_error("stiny " + std::to_string(submitState.pointShadowLights) + " bodovych svetel se stenou " + std::to_string(pointShadowTile)
                                              + " texelu se nevejdou do jedne mapy (nejvys " + std::to_string(PointLights::kMaxMapSize) + " x " + std::to_string(PointLights::kMaxMapSize) + ")");
                 }
-                submitState.pointShadowMap = backend.shadowMapCreate(uint32_t(size));
+                submitState.pointShadowMap = backend.shadowMapCreate(uint32_t(width64), uint32_t(height64));
             }
         }
 
@@ -443,7 +444,13 @@ namespace GLibpp::Render
             splitView = splitView && splitViewWorks();
             if (splitView) [[unlikely]]
             {
-                const uint32_t pointMap = submitState.pointShadowMap == TARGET_INVALID ? 0 : PointLights::rowFor(submitState.pointShadowLights) * submitState.pointShadowTile;
+                Viewport pointMap{};
+                if (submitState.pointShadowMap != TARGET_INVALID)
+                {
+                    const PointLights::Grid grid = PointLights::gridFor(submitState.pointShadowLights, submitState.pointShadowTile);
+                    pointMap.width = grid.tilesPerRow * submitState.pointShadowTile;
+                    pointMap.height = grid.rows * submitState.pointShadowTile;
+                }
                 split = SplitView::layout(viewport.width, viewport.height, submitState.shadowMapSize, pointMap);
                 target.viewport = split.main;
             }

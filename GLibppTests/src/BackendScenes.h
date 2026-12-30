@@ -658,6 +658,69 @@ namespace BackendScenes
         }
     }
 
+    // Rub (Material::cullBack, Funkce-51): ctverec na cernem pozadi licem nebo
+    // rubem ke kamere, ve vsech zpusobech kresleni.
+    template <typename Hardware>
+    void testCullBack()
+    {
+        const std::string who = std::string(Hardware::kBackendName) + ", rub: ";
+        const Mtx4 ahead = Mtx4::Translation(0.0f, 0.0f, -5.0f), around = Mtx4::RotationY(3.1415927f);
+        // naklonena plocha, ktera prochazi blizkou rovinou
+        const Mtx4 near0 = Mtx4::Translation(0.0f, -0.6f, -1.0f) * Mtx4::RotationX(-1.3f);
+        const auto drawn = [&](const Mtx4& model, bool cull, bool blend = false, bool depth = true, bool wired = false, uint32_t samples = 1)
+        {
+            const GLibppTests::Image image = pictureOf<Hardware>([&](auto& s)
+            {
+                s.drawingState.clearColor = Core::Color(0, 0, 0);
+                s.backend.clear(s.drawingState);
+                s.drawingState.fragmentShader = FragmentShaderId::Solid;
+                if (!depth)
+                {
+                    s.drawingState.depthbufferHandle = Render::TARGET_INVALID;
+                }
+                s.drawingState.cullBack = cull;
+                s.drawingState.blend = blend;
+                s.draw(s.add(MeshFactory::CreateQuad(4.0f)), model, Core::Color(255, 255, 255), wired);
+            }, samples);
+            int n = 0;
+            for (const uint32_t p : image.pixels)
+            {
+                n += (p & 0xFF) != 0;
+            }
+            return image.width ? n : -1;
+        };
+        for (const uint32_t samples : { 1u, 4u })
+        {
+            for (const bool blend : { false, true })
+            {
+                for (const bool depth : { true, false })
+                {
+                    const std::string how = std::string(blend ? "michani, " : "") + (depth ? "" : "bez hloubky, ") + std::to_string(samples) + " vz.: ";
+                    const int face = drawn(ahead, false, blend, depth, false, samples);
+                    check(face > 1000 && drawn(ahead, true, blend, depth, false, samples) == face, who + how + "lic se kresli cely");
+                    check(drawn(ahead * around, false, blend, depth, false, samples) > 1000 && drawn(ahead * around, true, blend, depth, false, samples) == 0,
+                          who + how + "rub jen bez cullBack");
+                }
+            }
+        }
+        check(drawn(near0, true) > 1000 && drawn(near0, true) == drawn(near0, false), who + "lic protinajici blizkou rovinu se kresli cely");
+        check(drawn(near0 * around, false) > 1000 && drawn(near0 * around, true) == 0, who + "rub protinajici blizkou rovinu se vynecha");
+        check(drawn(ahead * around, true, false, true, true) > 100, who + "drateny model kresli obe strany");
+        // dalsi kresleni uz rub zase ma
+        const GLibppTests::Image after = pictureOf<Hardware>([&](auto& s)
+        {
+            s.drawingState.clearColor = Core::Color(0, 0, 0);
+            s.backend.clear(s.drawingState);
+            s.drawingState.fragmentShader = FragmentShaderId::Solid;
+            const auto quad = s.add(MeshFactory::CreateQuad(4.0f));
+            s.drawingState.cullBack = true;
+            s.draw(quad, ahead * around, Core::Color(255, 0, 0));
+            s.drawingState.cullBack = false;
+            s.draw(quad, ahead * around, Core::Color(0, 255, 0));
+        });
+        check(after.width && (after.at(kSceneW / 2, kSceneH / 2) & 0xFFFFFF) == 0x00FF00, who + "plati jen pro sve kresleni");
+    }
+
     // Stiny (Funkce-41): deska nad podlahou, slunce presne shora, kamera sikmo.
     // Stin desky je na podlaze primo pod ni; kde presne, spocita test sam.
     enum class Caster { Solid, Cutout, Foliage, Blended, Moving };
@@ -669,6 +732,10 @@ namespace BackendScenes
         FragmentShaderId floor = FragmentShaderId::Lambert;
         Render::LightColor diffuse{ 0.6f, 0.6f, 0.6f };
         float distance = 40.0f;
+        float opacity = 1.0f;       // Material::shadowOpacity desky
+        int layers = 1;             // desek nad sebou jako samostatne objekty
+        bool doubled = false;       // druha deska v temze meshi
+        bool away = false;          // deska rubem ke slunci i kamere a rub se nekresli
     };
 
     template <typename Hardware>
@@ -688,7 +755,7 @@ namespace BackendScenes
             const auto texture = s.resources.textureRegister(std::move(data));
             s.backend.textureRegister(texture, s.resources.textureGet(texture));
 
-            Assets::Material material{ .shader = FragmentShaderId::Lambert };
+            Assets::Material material{ .shader = FragmentShaderId::Lambert, .cullBack = want.away, .shadowOpacity = want.opacity };
             if (want.caster == Caster::Cutout || want.caster == Caster::Foliage)
             {
                 material.texture = texture;
@@ -705,14 +772,35 @@ namespace BackendScenes
                 s.backend.vertexShaderRegister(*material.vertexShader);
             }
             Assets::MeshInstance plate, floor;
-            plate.mesh = s.add(MeshFactory::CreateQuad(4.0f));
-            plate.localTransform = Mtx4::Translation(0.0f, 3.0f, -12.0f) * Mtx4::RotationX(-1.5707963f);
+            Geometry::MeshData quad = MeshFactory::CreateQuad(4.0f);
+            if (want.doubled)
+            {
+                const Geometry::MeshData one = quad;
+                for (const Vec4& p : one.positions)
+                {
+                    quad.positions.push_back(Vec4(p.x, p.y, p.z - 0.5f, 1.0f));
+                }
+                for (const uint32_t i : one.indices)
+                {
+                    quad.indices.push_back(i + uint32_t(one.positions.size()));
+                }
+                quad.uvs.insert(quad.uvs.end(), one.uvs.begin(), one.uvs.end());
+                quad.normals.insert(quad.normals.end(), one.normals.begin(), one.normals.end());
+            }
+            plate.mesh = s.add(std::move(quad));
+            plate.localTransform = Mtx4::Translation(0.0f, 3.0f, -12.0f) * Mtx4::RotationX(want.away ? 1.5707963f : -1.5707963f);
             plate.material = s.resources.materialRegister(material);
             floor.mesh = s.add(MeshFactory::CreateQuad(60.0f));
             floor.localTransform = Mtx4::RotationX(-1.5707963f);
             floor.material = s.resources.materialRegister({ .shader = want.floor });
             floor.color = Core::Color(200, 200, 200);
-            const auto set = s.resources.staticSetRegister({ plate, floor });
+            std::vector<Assets::MeshInstance> objects{ plate, floor };
+            for (int i = 1; i < want.layers; ++i)
+            {
+                objects.push_back(plate);
+                objects.back().localTransform = Mtx4::Translation(0.0f, -0.5f * float(i), 0.0f) * plate.localTransform;
+            }
+            const auto set = s.resources.staticSetRegister(objects);
 
             Render::DrawList list(8);
             list.setView(view);
@@ -732,7 +820,7 @@ namespace BackendScenes
             }
             list.drawStatic(set);
             Render::SubmitState state;
-            state.shadowMap = s.backend.shadowMapCreate(1024);
+            state.shadowMap = s.backend.shadowMapCreate(1024, 1024);
             state.shadowMapSize = 1024;
             Render::MeshDrawItem arena[4];
             Render::submitDrawList(s.backend, s.drawingState, list.begin(), list.end(), s.resources, arena, 4, state);
@@ -803,6 +891,31 @@ namespace BackendScenes
             }
         }
         check(even, who + "listi drobnejsi nez texel mapy vrha souvisly stin");
+        // sito (Funkce-50): cela plocha stinu je stejne svetla, zadny vzorek
+        const auto under = [&](const ShadowScene& scene)
+        {
+            const GLibppTests::Image i = render(scene);
+            int low = 255, high = 0;
+            for (float x = -1.5f; x <= 1.5f && i.width; x += 0.05f)
+            {
+                for (float z = -11.2f; z <= -10.6f; z += 0.05f)
+                {
+                    low = std::min(low, floorAt(i, x, z));
+                    high = std::max(high, floorAt(i, x, z));
+                }
+            }
+            return high - low <= 2 ? low : -1;   // -1 = nerovnomerne
+        };
+        for (const auto& [opacity, ninths] : { std::pair{ 0.33f, 3 }, std::pair{ 0.67f, 6 }, std::pair{ 0.9f, 8 }, std::pair{ 1.0f, 9 }, std::pair{ 0.0f, 0 } })
+        {
+            const int level = under({ .opacity = opacity });
+            check(is(level, 180 - 120 * ninths / 9), who + "zastavi " + std::to_string(ninths) + "/9 svetla, stejne po cele plose (" + std::to_string(level) + ")");
+        }
+        check(is(under({ .caster = Caster::Foliage, .opacity = 0.67f }), 100), who + "sito i s alfa testem");
+        const int behind = under({ .opacity = 0.33f, .layers = 2 }), same = under({ .opacity = 0.33f, .doubled = true });
+        check(behind > 60 && behind < 135, who + "dva objekty za sebou stini vic nez jeden (" + std::to_string(behind) + ")");
+        check(same > 60 && same < 135, who + "dve plochy jednoho meshe za sebou stini vic nez jedna (" + std::to_string(same) + ")");
+        check(expected(render({ .away = true }), dark), who + "stin vrha i plocha, jejiz rub se nekresli");
         check(expected(render({ .caster = Caster::Blended }), lit), who + "pruhledny objekt stin nevrha");
         check(expected(render({ .caster = Caster::Moving }), lit), who + "objekt s hybajicim vertex shaderem stin nevrha");
         check(expected(render({ .lightAgain = true }), lit), who + "dalsi setLight stiny zrusi");
@@ -838,6 +951,7 @@ namespace BackendScenes
             FragmentShaderId floor = FragmentShaderId::Lambert;
             bool below = false;
             bool capture = false;   // mezi svetly a kreslenim zachyceni do textury jineho rozmeru
+            float opacity = 1.0f;   // Material::shadowOpacity desky
             Render::LightColor second{ 0.6f, 0.6f, 0.6f };
         };
         const auto render = [&]<typename B>(const Want& want)
@@ -848,7 +962,7 @@ namespace BackendScenes
                 Assets::MeshInstance plate, floor;
                 plate.mesh = s.add(MeshFactory::CreateQuad(2.0f));
                 plate.localTransform = turn * Mtx4::Translation(0.0f, 1.5f, -12.0f) * Mtx4::RotationX(-1.5707963f);
-                plate.material = s.resources.materialRegister({ .shader = FragmentShaderId::Lambert });
+                plate.material = s.resources.materialRegister({ .shader = FragmentShaderId::Lambert, .shadowOpacity = want.opacity });
                 floor.mesh = s.add(MeshFactory::CreateQuad(60.0f));
                 floor.localTransform = turn * Mtx4::RotationX(-1.5707963f);
                 floor.material = s.resources.materialRegister({ .shader = want.floor });
@@ -881,7 +995,7 @@ namespace BackendScenes
                 s.backend.pointLightsReserve(2);
                 state.pointShadowTile = 512;
                 state.pointShadowLights = want.shadows;
-                state.pointShadowMap = s.backend.shadowMapCreate(Render::PointLights::rowFor(2) * 512);
+                state.pointShadowMap = s.backend.shadowMapCreate(6 * 512, 2 * 512);
                 Render::MeshDrawItem arena[4];
                 Render::submitDrawList(s.backend, s.drawingState, list.begin(), list.end(), s.resources, arena, 4, state);
             }, want.samples);
@@ -909,9 +1023,9 @@ namespace BackendScenes
                         edge = edge || (want.shadows > uint32_t(i) && std::fabs(outside) < 0.1f);
                         const bool hidden = outside < 0.0f && want.shadows > uint32_t(i);
                         shaded += hidden;
-                        if (!hidden && !want.below)
+                        if (!want.below)
                         {
-                            light += lamps[i].color.r * lamps[i].falloff(d) * 3.0f / d;
+                            light += (hidden ? 1.0f - std::round(want.opacity * 9.0f) / 9.0f : 1.0f) * lamps[i].color.r * lamps[i].falloff(d) * 3.0f / d;
                         }
                     }
                     const int value = int(image.at(uint32_t((p.x / p.w * 0.5f + 0.5f) * kSceneW), uint32_t((0.5f - p.y / p.w * 0.5f) * kSceneH)) & 0xFF);
@@ -930,6 +1044,7 @@ namespace BackendScenes
         test({}, "dve lampy maji kazda svuj stin a scitaji se");
         test({ .shadows = 0, .capture = true }, "sviti i po zachyceni obrazu, bez stinu");
         test({ .capture = true }, "sviti i po zachyceni obrazu");
+        test({ .opacity = 0.67f }, "poloprusvitna deska zastavi dve tretiny kazde lampy");
         test({ .samples = 4 }, "i s vyhlazovanim hran");
         test({ .floor = FragmentShaderId::SmoothLambert }, "SmoothLambert");
         test({ .floor = FragmentShaderId::TexturedLit }, "TexturedLit");
@@ -1098,7 +1213,7 @@ namespace BackendScenes
                 list.setLight(Vec4(0.0f, 1.0f, 0.0f, 0.0f), 0.3f);
                 list.castShadows(s.resources.staticSetRegister({ plate, floor }), 40.0f);
                 Render::SubmitState state;
-                state.shadowMap = s.backend.shadowMapCreate(1024);
+                state.shadowMap = s.backend.shadowMapCreate(1024, 1024);
                 state.shadowMapSize = 1024;
                 Render::MeshDrawItem arena[4];
                 Render::submitDrawList(s.backend, s.drawingState, list.begin(), list.end(), s.resources, arena, 4, state);
@@ -1164,8 +1279,8 @@ namespace BackendScenes
     void testPointShadowPanel()
     {
         const std::string who = std::string(Hardware::kBackendName) + ", panel stinu bodovych svetel: ";
-        const uint32_t size = Render::PointLights::rowFor(1) * 256;
-        Render::DepthPanel panel = Render::SplitView::layout(kSceneW, kSceneH, 0, size).pointShadows;
+        const uint32_t mapWidth = 6 * 256, mapHeight = 256;
+        Render::DepthPanel panel = Render::SplitView::layout(kSceneW, kSceneH, 0, { 0, 0, mapWidth, mapHeight }).pointShadows;
         panel.range = Render::PointShadowFace::depthRange(10.0f);
         Render::TargetCopy map;
         float range = 0.0f;
@@ -1181,7 +1296,7 @@ namespace BackendScenes
             Render::SubmitState state;
             state.pointLights = state.pointShadowLights = 1;
             state.pointShadowTile = 256;
-            state.pointShadowMap = s.backend.shadowMapCreate(size);
+            state.pointShadowMap = s.backend.shadowMapCreate(mapWidth, mapHeight);
             Render::MeshDrawItem arena[4];
             Render::submitDrawList(s.backend, s.drawingState, list.begin(), list.end(), s.resources, arena, 4, state);
             range = state.pointShadowRange;
@@ -1193,14 +1308,14 @@ namespace BackendScenes
         {
             for (uint32_t x = 0; x < panel.image.width; ++x)
             {
-                const uint32_t cell = size / panel.image.width + 1, mapX = x * size / panel.image.width, mapY = y * size / panel.image.height;
+                const uint32_t cellX = mapWidth / panel.image.width + 2, cellY = mapHeight / panel.image.height + 2, mapX = x * mapWidth / panel.image.width, mapY = y * mapHeight / panel.image.height;
                 float low = 1.0f, high = 0.0f;
-                for (uint32_t j = mapY; j < std::min(mapY + cell, size); ++j)
+                for (uint32_t j = mapY; j < std::min(mapY + cellY, mapHeight); ++j)
                 {
-                    for (uint32_t i = mapX; i < std::min(mapX + cell, size); ++i)
+                    for (uint32_t i = mapX; i < std::min(mapX + cellX, mapWidth); ++i)
                     {
-                        low = std::min(low, map.depth[size_t(j) * size + i]);
-                        high = std::max(high, map.depth[size_t(j) * size + i]);
+                        low = std::min(low, map.depth[size_t(j) * mapWidth + i]);
+                        high = std::max(high, map.depth[size_t(j) * mapWidth + i]);
                     }
                 }
                 const bool empty = low == 1.0f;
@@ -1237,7 +1352,7 @@ namespace BackendScenes
             list.setLight(Vec4(0.0f, 1.0f, 0.0f, 0.0f), 0.3f);
             list.castShadows(s.resources.staticSetRegister({ plate }), 40.0f);
             Render::SubmitState state;
-            state.shadowMap = s.backend.shadowMapCreate(1024);
+            state.shadowMap = s.backend.shadowMapCreate(1024, 1024);
             state.shadowMapSize = 1024;
             Render::MeshDrawItem arena[4];
             Render::submitDrawList(s.backend, s.drawingState, list.begin(), list.end(), s.resources, arena, 4, state);

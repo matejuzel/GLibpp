@@ -55,8 +55,8 @@ namespace GLibpp::Render
             return width >= kSmallest && height >= kSmallest;
         }
 
-        // Jen kdyz possible. shadowMapSize 0 = panel stinu zustane cerny.
-        static SplitView layout(uint32_t width, uint32_t height, uint32_t shadowMapSize, uint32_t pointMapSize = 0) noexcept
+        // Jen kdyz possible. pointMap = cela mapa stinu bodovych svetel. shadowMapSize 0 = panel stinu zustane cerny.
+        static SplitView layout(uint32_t width, uint32_t height, uint32_t shadowMapSize, const Viewport& pointMap = Viewport{ 0, 0, 0, 0 }) noexcept
         {
             SplitView v;
             const uint32_t column = width / 4;
@@ -68,14 +68,14 @@ namespace GLibpp::Render
             v.depth.area = { v.main.width, 0, column, v.depth.image.height + kGap };
 
             const uint32_t top = v.depth.area.height;
-            const uint32_t below = pointMapSize > 0 ? (height - top) / 2 : 0;
+            const uint32_t below = pointMap.height > 0 ? (height - top) / 2 : 0;
             v.shadows.shadowMap = v.pointShadows.shadowMap = true;
             v.shadows.area = { v.main.width, top, column, height - top - below };
-            if (pointMapSize > 0)
+            if (pointMap.height > 0)
             {
                 v.pointShadows.area = { v.main.width, height - below, column, below };
-                v.pointShadows.source = { 0, 0, pointMapSize, pointMapSize };
-                v.pointShadows.image = fitted(v.main.width + kGap, height - below + kGap, column - kGap, below - kGap, 1, 1);
+                v.pointShadows.source = pointMap;
+                v.pointShadows.image = fitted(v.main.width + kGap, height - below + kGap, column - kGap, below - kGap, pointMap.width, pointMap.height);
             }
             if (shadowMapSize > 0)
             {

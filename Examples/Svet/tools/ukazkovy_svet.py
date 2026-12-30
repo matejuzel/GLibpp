@@ -477,10 +477,26 @@ def hut():
             pts = [(e, y + lift, sx * z), (e, y + lift, -sx * z), (0, top + lift, -sx * z), (0, top + lift, sx * z)]
             uvs = [(0, 2), (2 * z / 2.4, 2), (2 * z / 2.4, 0), (0, 0)]
             face(roof, pts[::-1] if back else pts, uvs[::-1] if back else uvs)
+        # cela strechy, aby byla uzavrena: okap a oba stity
+        edges = [[(e, y, z), (e, y, -z), (e, y + 0.14, -z), (e, y + 0.14, z)]]
+        edges += [[(e, y, q), (0, top, q), (0, top + 0.14, q), (e, y + 0.14, q)] for q in (z, -z)]
+        for pts, out in zip(edges, ((sx, 0, 0), (0, 0, 1), (0, 0, -1))):
+            a, b, c = (np.array(q, float) for q in pts[:3])
+            if np.dot(np.cross(b - a, c - a), out) < 0:   # licem ven
+                pts.reverse()
+            face(roof, pts, [((q[0] + q[2]) / 2.4, q[1] / 2.4) for q in pts])
     face(walls, [(0.9, -1, -1.2), (1.7, -1, -1.2), (1.7, top + 0.9, -1.2), (0.9, top + 0.9, -1.2)][::-1], [(0, 1), (.4, 1), (.4, 0), (0, 0)][::-1])
     face(walls, [(0.9, -1, -0.4), (1.7, -1, -0.4), (1.7, top + 0.9, -0.4), (0.9, top + 0.9, -0.4)], [(0, 1), (.4, 1), (.4, 0), (0, 0)])
     face(walls, [(1.7, -1, -0.4), (1.7, -1, -1.2), (1.7, top + 0.9, -1.2), (1.7, top + 0.9, -0.4)], [(0, 1), (.4, 1), (.4, 0), (0, 0)])
     face(walls, [(0.9, -1, -1.2), (0.9, -1, -0.4), (0.9, top + 0.9, -0.4), (0.9, top + 0.9, -1.2)], [(0, 1), (.4, 1), (.4, 0), (0, 0)])
+    # vnitrni steny: plocha ma jen jednu normalu, vnejsi stena by zevnitr svitila tim, co na ni dopada zvenku
+    thick = 0.15
+    wi, di, hi = w - thick, d - thick, h + thick * fall
+    for sx in (1, -1):
+        pts = [(sx * wi, -1, sx * di), (sx * wi, -1, -sx * di), (sx * wi, hi, -sx * di), (sx * wi, hi, sx * di)]
+        face(walls, pts[::-1], [(p[2] / 2.2, 1 - (p[1] + 1) / 2.2) for p in pts[::-1]])
+        pts = [(-sx * wi, -1, sx * di), (sx * wi, -1, sx * di), (sx * wi, hi, sx * di), (0, top, sx * di), (-sx * wi, hi, sx * di)]
+        face(walls, pts[::-1], [(p[0] / 2.2, 1 - (p[1] + 1) / 2.2) for p in pts[::-1]])
     return walls, roof
 
 
@@ -707,6 +723,8 @@ def main():
     lines = ['# vyrobil Examples/Svet/tools/ukazkovy_svet.py, neupravovat rucne',
              'bounds %g %.2f %g %g %.2f %g' % (-SIZE / 2, low, -SIZE / 2, SIZE / 2, high + 20, SIZE / 2), 'start %.2f %.2f %.2f 0.1' % start]
     lines += ['alpha ' + t for t in (*leaves.values(), tufts, 'siluety.png')]
+    lines += ['shadow 0.67 ' + t for t in (*leaves.values(), tufts, 'siluety.png')]   # listim cast svetla projde
+    lines += ['solid ' + t for t in (grass, rock, sand, 'kura.jpg', 'kura_briza.jpg', walls, roof)]   # rub neni videt; vegetace a plamen ho maji
     lines += ['scroll 0.012 0.007 ' + water_texture]
     lines += lights + torch[:2] + ground + [lake] + models + more + torch[2:] + places + torch_places
     with open(os.path.join(OUT, 'scena.txt'), 'w', encoding='utf-8', newline='\n') as f:

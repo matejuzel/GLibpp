@@ -72,6 +72,11 @@ void main()
 
     vColor = instances[gl_InstanceID].color;
     vIntensity = lambert(n);
+    if (samples() == 0)
+    {
+        // mapa stinu osvetleni nema: posun sita, pro kazdy obdelnik meshe jiny
+        vIntensity = vec3(instances[gl_InstanceID].modelView[0].x + float(id / 6u % 9u * 4u));
+    }
     vUv = uvs[indices[id]] + vec2(u[3].w, u[6].w);   // posun textury v case
     vNormal = n;
     if (shaderId() == kSmooth && u[4].w != 0.0)

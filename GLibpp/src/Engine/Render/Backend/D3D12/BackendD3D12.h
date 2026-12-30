@@ -161,9 +161,9 @@ namespace GLibpp::Render
             geometry.setLight(index, light);
         }
 
-        TargetHandle shadowMapCreate(uint32_t size)
+        TargetHandle shadowMapCreate(uint32_t width, uint32_t height)
         {
-            return targetCreate(RenderTargetDescriptor::ShadowMap32F(size));
+            return targetCreate(RenderTargetDescriptor::ShadowMap32F(width, height));
         }
 
         void shadowMapBegin(TargetHandle h, bool clear) noexcept

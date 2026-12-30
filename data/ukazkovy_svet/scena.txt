@@ -6,6 +6,18 @@ alpha listi_list.png
 alpha listi_briza.png
 alpha trsy.png
 alpha siluety.png
+shadow 0.67 listi_smrk.png
+shadow 0.67 listi_list.png
+shadow 0.67 listi_briza.png
+shadow 0.67 trsy.png
+shadow 0.67 siluety.png
+solid trava.jpg
+solid skala.jpg
+solid pisek.jpg
+solid kura.jpg
+solid kura_briza.jpg
+solid sruby.jpg
+solid sindel.jpg
 scroll 0.012 0.007 voda.png
 light -27.00 7.60 34.50 2.4 1.25 0.5 24 0.5
 light -38.00 8.04 52.00 2.4 1.25 0.5 24 0.5

@@ -1012,8 +1012,8 @@ $mutations = @(
            New = 'D3D12_COMPARISON_FUNC_LESS' }) },
 
     @{ Name = "material d3d12: michani bez hloubky se nemicha"; File = $geometryD3D12; Edits = @(
-        @{ Old = '(depth ? pipelines->blended : pipelines->blendedNoDepth)'
-           New = '(depth ? pipelines->blended : pipelines->filledNoDepth)' }) },
+        @{ Old = '(depth ? pipelines->blended : pipelines->blendedNoDepth)['
+           New = '(depth ? pipelines->blended : pipelines->filledNoDepth)[' }) },
 
     @{ Name = "material karta: alfa test se do konstant nedostane"; File = $drawConstants; Edits = @(
         @{ Old = 'drawingState.alphaTest && !drawingState.blend && !wired ? 1.0f : 0.0f'
@@ -1185,7 +1185,7 @@ $mutations = @(
         @{ Old = 'std::round(eye.x / radius) * radius'
            New = '0.0f' }) },
     @{ Name = "stiny: stred pasma se nezaokrouhli"; File = "GLibpp\src\Engine\Render\ShadowMap.h"; Edits = @(
-        @{ Old = 'std::floor(dot(s.right, d) / texel + 0.5f) * texel'
+        @{ Old = 'std::floor(dot(s.right, d) / step + 0.5f) * step'
            New = 'dot(s.right, d)' }) },
     @{ Name = "stiny: pasmo bez rezervy na okraj"; File = "GLibpp\src\Engine\Render\ShadowMap.h"; Edits = @(
         @{ Old = 'r / (1.0f - 2.0f * (kEdgeTexels + 2.0f) / float(s.tileSize))'
@@ -1242,10 +1242,10 @@ $mutations = @(
                 }'
            New = '' }) },
     @{ Name = "stiny: hybajici se vrhaji"; File = $submit; Edits = @(
-        @{ Old = '(material.wireframe || material.vertexShader->moves)'
+        @{ Old = '(material.wireframe || material.vertexShader->moves || !(material.shadowOpacity > 0.0f))'
            New = 'material.wireframe' }) },
     @{ Name = "stiny: draty vrhaji"; File = $submit; Edits = @(
-        @{ Old = '(material.wireframe || material.vertexShader->moves)'
+        @{ Old = '(material.wireframe || material.vertexShader->moves || !(material.shadowOpacity > 0.0f))'
            New = 'material.vertexShader->moves' }) },
     @{ Name = "stiny: d3d12 bez posunu od plochy"; File = $hlslMeshPixel; Edits = @(
         @{ Old = 'side * (1.5 * texel)'
@@ -1266,13 +1266,13 @@ $mutations = @(
     }'
            New = 'fade = 0.0;' }) },
     @{ Name = "stiny: d3d12 listi podle nejblizsiho texelu"; File = $hlslMeshPixel; Edits = @(
-        @{ Old = 'if (image.Sample(filtered, v.uv).a < 0.4)'
-           New = 'if (nearestTexel(v.uv).a < 128)' }) },
+        @{ Old = 'image.Sample(filtered, v.uv).a < 0.4'
+           New = 'nearestTexel(v.uv).a < 128' }) },
     @{ Name = "stiny: opengl listi podle nejblizsiho texelu"; File = $glslMeshFragment; Edits = @(
-        @{ Old = 'if (texture(image, vUv).a < 0.4)'
-           New = 'if (nearestTexel().a < 128)' }) },
+        @{ Old = 'texture(image, vUv).a < 0.4'
+           New = 'nearestTexel().a < 128' }) },
     @{ Name = "stiny: d3d12 bez alfa testu"; File = $geometryD3D12; Edits = @(
-        @{ Old = 'drawingState.alphaTest && texture != ResourceViewsD3D12::kNone ? pipelines->shadowTested : pipelines->shadow'
+        @{ Old = 'drawingState.shadowOpacity < 1.0f || (drawingState.alphaTest && texture != ResourceViewsD3D12::kNone) ? pipelines->shadowTested : pipelines->shadow'
            New = 'pipelines->shadow' }) },
     @{ Name = "stiny: opengl nuzky zustanou"; File = $geometryGl; Edits = @(
         @{ Old = '            if (!color)
@@ -1423,7 +1423,7 @@ $mutations = @(
         @{ Old = '&& pointShadowTile >= PointLights::kMinTileSize)'
            New = ')' }) },
     @{ Name = "svetla: prilis velka mapa projde"; File = $framePipeline; Edits = @(
-        @{ Old = 'if (size > PointLights::kMaxMapSize)'
+        @{ Old = 'if (std::max(width64, height64) > PointLights::kMaxMapSize)'
            New = 'if (false)' }) },
     @{ Name = "svetla: opengl mapa stinu se nenavaze"; File = $geometryGl; Edits = @(
         @{ Old = 'api.BindTextureUnit(2, pointShadows);'
@@ -1446,6 +1446,63 @@ $mutations = @(
     @{ Name = "pohled: d3d12 bodova svetla bez prepoctu"; File = "GLibpp\src\Engine\Render\Backend\D3D12\Shaders\ShadowPanel.ps.hlsl"; Edits = @(
         @{ Old = 'u[2].x / (u[2].y - d * (u[2].y - u[2].x))'
            New = 'd' }) },
+    @{ Name = "sito: material se do stavu nedostane"; File = $submit; Edits = @(
+        @{ Old = 'drawingState.shadowOpacity = material.shadowOpacity;'
+           New = '' }) },
+    @{ Name = "sito: karta ho nedostane"; File = $drawConstants; Edits = @(
+        @{ Old = 'u[9][0] = drawingState.shadowOpacity;'
+           New = 'u[9][0] = 1.0f;' }) },
+    @{ Name = "sito: dva objekty zakryji tytez texely"; File = $drawConstants; Edits = @(
+        @{ Old = 'return float(mixed % 9u);'
+           New = 'return 0.0f;' }) },
+    @{ Name = "sito: d3d12 bez alfa testu se nepouzije"; File = $geometryD3D12; Edits = @(
+        @{ Old = 'drawingState.shadowOpacity < 1.0f || (drawingState.alphaTest'
+           New = '(drawingState.alphaTest' }) },
+    @{ Name = "sito: opengl plochy meshe zakryji tytez texely"; File = "GLibpp\src\Engine\Render\Backend\OpenGL\Shaders\Mesh.vert"; Edits = @(
+        @{ Old = '+ float(id / 6u % 9u * 4u)'
+           New = '' }) },
+    @{ Name = "sito: d3d12 plochy meshe zakryji tytez texely"; File = "GLibpp\src\Engine\Render\Backend\D3D12\Shaders\MeshVertex.hlsli"; Edits = @(
+        @{ Old = '+ float(id / 6 % 9 * 4)'
+           New = '' }) },
+    @{ Name = "sito: opengl jiny rozmer nez cteni mapy"; File = $glslMeshFragment; Edits = @(
+        @{ Old = 'ivec2(position) % 3'
+           New = 'ivec2(position) / 2 % 3' }) },
+    @{ Name = "sito: d3d12 jiny rozmer nez cteni mapy"; File = $hlslMeshPixel; Edits = @(
+        @{ Old = 'int2(position) % 3'
+           New = 'int2(position) / 2 % 3' }) },
+    @{ Name = "svetla: vysoka mapa se nerozdeli vedle sebe"; File = "GLibpp\src\Engine\Render\PointLight.h"; Edits = @(
+        @{ Old = 'while (beside < lights &&'
+           New = 'while (false && beside < lights &&' }) },
+    @{ Name = "sito: pasmo se posouva po jednom texelu"; File = "GLibpp\src\Engine\Render\ShadowMap.h"; Edits = @(
+        @{ Old = 'kSieveTexels = 3;'
+           New = 'kSieveTexels = 1;' }) },
+    @{ Name = "sito: propustne se kresli"; File = $submit; Edits = @(
+        @{ Old = '|| !(material.shadowOpacity > 0.0f))'
+           New = ')' }) },
+    @{ Name = "svetla: velke steny se nevejdou"; File = "GLibpp\src\Engine\Render\PointLight.h"; Edits = @(
+        @{ Old = 'if (uint64_t(tileSize) * PointShadowFace::kFaces > kMaxMapSize)'
+           New = 'if (false)' }) },
+    @{ Name = "rub: d3d12 opacna orientace"; File = $geometryD3D12; Edits = @(
+        @{ Old = 'FrontCounterClockwise = TRUE;'
+           New = 'FrontCounterClockwise = FALSE;' }) },
+    @{ Name = "rub: d3d12 michani ho kresli"; File = $geometryD3D12; Edits = @(
+        @{ Old = 'make({ .depth = true, .blend = true, .cull = cull })'
+           New = 'make({ .depth = true, .blend = true })' }) },
+    @{ Name = "rub: opengl ho vynecha i v mape stinu"; File = "GLibpp\src\Engine\Render\Backend\OpenGL\GeometryPipelineGL.h"; Edits = @(
+        @{ Old = 'drawingState.cullBack && color && !wired'
+           New = 'drawingState.cullBack && !wired' }) },
+    @{ Name = "rub: opengl nevraci stav"; File = "GLibpp\src\Engine\Render\Backend\OpenGL\GeometryPipelineGL.h"; Edits = @(
+        @{ Old = 'api.Disable(gl::kCullFace);'
+           New = '(void)cull;' }) },
+    @{ Name = "rub: dib vynecha lic"; File = "GLibpp\src\Engine\Render\Backend\DIB\GeometryPipelineDIB.h"; Edits = @(
+        @{ Old = 'normal.z * point[2] >= 0.0f'
+           New = 'normal.z * point[2] <= 0.0f' }) },
+    @{ Name = "rub: dib vynecha i drat"; File = "GLibpp\src\Engine\Render\Backend\DIB\GeometryPipelineDIB.h"; Edits = @(
+        @{ Old = 'drawingState.cullBack && !wiredFlag };'
+           New = 'drawingState.cullBack };' }) },
+    @{ Name = "rub: nepreda se z materialu"; File = $submit; Edits = @(
+        @{ Old = 'drawingState.cullBack = material.cullBack;'
+           New = '' }) },
     @{ Name = "vyhlazovani: smycka pocet vzorku z nastaveni nepreda"; File = $renderer; Edits = @(
         @{ Old = 'width, height, settings.samples, settings.shadowMapSize,'
            New = 'width, height, 1, settings.shadowMapSize,' }) },

@@ -566,7 +566,7 @@ namespace GLibpp::Render
 
                     const Geometry::MeshBounds& bounds = resources.meshBounds(run.mesh);
                     const Assets::Material& material = resources.materialGet(run.material);
-                    if (shadows && (material.wireframe || material.vertexShader->moves))
+                    if (shadows && (material.wireframe || material.vertexShader->moves || !(material.shadowOpacity > 0.0f)))
                     {
                         continue;
                     }
@@ -673,6 +673,8 @@ namespace GLibpp::Render
                 drawingState.vertexShader = material.vertexShader;
                 drawingState.alphaTest = material.alphaTest;
                 drawingState.blend = material.blend;
+                drawingState.cullBack = material.cullBack;
+                drawingState.shadowOpacity = material.shadowOpacity;
                 drawingState.uvOffset = material.motion.at(drawingState.animationTime);
                 drawingState.texture = t;
                 drawingState.textureTint = debugTint ? resources.textureDebugTint(t) : 0xFFFFFFFFu;
@@ -990,7 +992,7 @@ namespace GLibpp::Render
                     r.drawPointShadow(r.resources.staticSetGet(set), light, uint32_t(slot));
                     now.pointLights.map = map;
                     now.pointLights.tileSize = r.state.pointShadowTile;
-                    now.pointLights.tilesPerRow = PointLights::rowFor(r.state.pointShadowLights);
+                    now.pointLights.tilesPerRow = PointLights::gridFor(r.state.pointShadowLights, r.state.pointShadowTile).tilesPerRow;
                     ++now.pointLights.shadowed;
                 }
                 r.backend.pointLightSet(now.pointLights.count++, { light.position.x, light.position.y, light.position.z, light.range,
@@ -1003,7 +1005,7 @@ namespace GLibpp::Render
                 const DrawingState before = drawingState;
                 const Mtx4 view = before.getModelView(Mtx4::Identity());
                 PointShadowFace face{ light, 0, state.pointShadowTile };
-                const uint32_t perRow = PointLights::rowFor(state.pointShadowLights);
+                const uint32_t perRow = PointLights::gridFor(state.pointShadowLights, state.pointShadowTile).tilesPerRow;
                 drawingState.shadowPass = true;
                 drawingState.depthbufferHandle = map;
                 drawingState.framebufferHandle = TARGET_INVALID;

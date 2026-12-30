@@ -64,9 +64,9 @@ namespace GLibpp::Render
         }
 
         // Hloubka, ktera se mezi kreslenim cte v shaderu (mapa stinu, ShadowMap.h)
-        static RenderTargetDescriptor ShadowMap32F(uint32_t size)
+        static RenderTargetDescriptor ShadowMap32F(uint32_t width, uint32_t height)
         {
-            return RenderTargetDescriptor(size, size, TextureFormat::Depth32F, TextureUsage::ShaderResource);
+            return RenderTargetDescriptor(width, height, TextureFormat::Depth32F, TextureUsage::ShaderResource);
         }
     };
 

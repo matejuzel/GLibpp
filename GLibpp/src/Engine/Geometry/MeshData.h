@@ -27,7 +27,8 @@ namespace GLibpp::Geometry
 //
 // Na orientaci zavisi osvetleni: backendy pocitaji plochou normalu z poradi
 // vrcholu a shader sviti na lic. Mesh s opacnou orientaci je proto temny
-// (jen ambient). Viditelnost na orientaci nezavisi - rub se neorezava.
+// (jen ambient). Rub se kresli taky,
+// pokud ho material nevynecha (Assets::Material::cullBack).
 struct MeshData
 {
 
