@@ -114,12 +114,15 @@ namespace
                 Vec4(3.0f, 2.5f, 5.0f, 1.0f),   // odkud
                 Vec4(0.0f, 0.0f, 0.0f, 1.0f),   // kam
                 Vec4(0.0f, 1.0f, 0.0f, 0.0f),   // nahoru
-                GLibpp::Math::deg2rad(45.0f), 0.1f, 100.0f);
+                GLibpp::Math::deg2rad(45.0f),   // zorny uhel
+                0.1f,                           // nejblizsi videna vzdalenost
+                100.0f);                        // nejvzdalenejsi
 
             out.setFramebuffer(frame.framebuffer);
             out.setDepthbuffer(frame.depthbuffer);
             out.setView(camera.calculateViewMatrix());
-            out.setProjection(Mtx4::Perspective(camera.fovRad, frame.viewport.computeAspectRatio(), camera.nearZ, camera.farZ));
+            const float aspectRatio = frame.viewport.computeAspectRatio();
+            out.setProjection(Mtx4::Perspective(camera.fovRad, aspectRatio, camera.nearZ, camera.farZ));
             out.setViewport(frame.viewport);
             out.clear(Core::Color(24, 28, 40));
 
@@ -153,7 +156,8 @@ int main()
             const std::string name = args[i];
             if (name != "--backend" && name != "--present")
             {
-                throw std::runtime_error("neznamy prepinac: " + name + " (znam " + std::string(Host::kHostOptionsHelp) + ")");
+                throw std::runtime_error("neznamy prepinac: " + name
+                    + " (znam " + std::string(Host::kHostOptionsHelp) + ")");
             }
             if (++i == args.size())
             {

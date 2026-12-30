@@ -118,7 +118,8 @@ namespace
     // ---- fyzika ----
 
     // Bunka je o malo vetsi nez kulicka, takze po serazeni je kazdy dotyk v
-    // sousedni bunce; co se posune behem pruchodu, dozene ten dalsi. Nad mrizkou (vyletle kulicky) plati posledni patro.
+    // sousedni bunce; co se posune behem pruchodu, dozene ten dalsi. Nad
+    // mrizkou (vyletle kulicky) plati posledni patro.
     constexpr float kCell = 2.0f * kRadius * 1.01f;
     constexpr int kCellsWide = static_cast<int>(2.0f * kHalfBox / kCell) + 1;
     constexpr int kCellsHigh = 32;
@@ -133,28 +134,35 @@ namespace
         return std::clamp(static_cast<int>(distance / kCell), 0, cells - 1);
     }
 
-    int cellX(const Ball& b)
+    int cellX(const Ball& ball)
     {
-        return cellAlong(b.position.x + kHalfBox, kCellsWide);
+        return cellAlong(ball.position.x + kHalfBox, kCellsWide);
     }
 
-    int cellY(const Ball& b)
+    int cellY(const Ball& ball)
     {
-        return cellAlong(b.position.y, kCellsHigh);
+        return cellAlong(ball.position.y, kCellsHigh);
     }
 
-    int cellZ(const Ball& b)
+    int cellZ(const Ball& ball)
     {
-        return cellAlong(b.position.z + kHalfBox, kCellsWide);
+        return cellAlong(ball.position.z + kHalfBox, kCellsWide);
+    }
+
+    int cellOf(const Ball& ball)
+    {
+        return cellIndex(cellX(ball), cellY(ball), cellZ(ball));
     }
 
     void sortIntoCells(BallWorld& world)
     {
-        world.cellStart.assign(static_cast<size_t>(kCellsWide) * kCellsWide * kCellsHigh + 1, 0u);
+        constexpr size_t kCellCount = static_cast<size_t>(kCellsWide) * kCellsWide * kCellsHigh;
+        world.cellStart.assign(kCellCount + 1, 0u);
         world.sorted.resize(world.balls.size());
-        for (const Ball& b : world.balls)
+        // kolik kulicek je v kazde bunce, pak kde konci jeji usek
+        for (const Ball& ball : world.balls)
         {
-            ++world.cellStart[cellIndex(cellX(b), cellY(b), cellZ(b))];
+            ++world.cellStart[cellOf(ball)];
         }
         uint32_t end = 0;
         for (uint32_t& start : world.cellStart)
@@ -163,120 +171,123 @@ namespace
             start = end;
         }
         // odzadu: z konce kazde bunky se stane jeji zacatek
-        for (uint32_t i = static_cast<uint32_t>(world.balls.size()); i-- > 0; )
+        for (uint32_t i = static_cast<uint32_t>(world.balls.size()); i-- > 0;)
         {
-            const Ball& b = world.balls[i];
-            world.sorted[--world.cellStart[cellIndex(cellX(b), cellY(b), cellZ(b))]] = i;
+            uint32_t& start = world.cellStart[cellOf(world.balls[i])];
+            --start;
+            world.sorted[start] = i;
         }
     }
 
     // rychlost ve smeru normaly po narazu, kdyz pred nim byla speed < 0
     float bounced(float speed)
     {
-        return -speed > kRestSpeed ? -speed * kBounce : 0.0f;
+        const bool fastEnough = -speed > kRestSpeed;
+        return fastEnough ? -speed * kBounce : 0.0f;
     }
 
-    void collideWithBox(Ball& b)
+    // Jedna slozka polohy a rychlosti: niz nez lowest kulicka nesmi.
+    void collideWithLowerWall(float& position, float& velocity, float lowest)
+    {
+        if (position >= lowest)
+        {
+            return;
+        }
+        position = lowest;
+        if (velocity < 0.0f)
+        {
+            velocity = bounced(velocity);
+        }
+    }
+
+    void collideWithUpperWall(float& position, float& velocity, float highest)
+    {
+        if (position <= highest)
+        {
+            return;
+        }
+        position = highest;
+        if (velocity > 0.0f)
+        {
+            velocity = -bounced(-velocity);
+        }
+    }
+
+    void collideWithBox(Ball& ball)
     {
         constexpr float kWall = kHalfBox - kRadius;
-        if (b.position.y < kRadius)
-        {
-            b.position.y = kRadius;
-            if (b.velocity.y < 0.0f)
-            {
-                b.velocity.y = bounced(b.velocity.y);
-            }
-        }
-        if (b.position.x < -kWall)
-        {
-            b.position.x = -kWall;
-            if (b.velocity.x < 0.0f)
-            {
-                b.velocity.x = bounced(b.velocity.x);
-            }
-        }
-        if (b.position.x > kWall)
-        {
-            b.position.x = kWall;
-            if (b.velocity.x > 0.0f)
-            {
-                b.velocity.x = -bounced(-b.velocity.x);
-            }
-        }
-        if (b.position.z < -kWall)
-        {
-            b.position.z = -kWall;
-            if (b.velocity.z < 0.0f)
-            {
-                b.velocity.z = bounced(b.velocity.z);
-            }
-        }
-        if (b.position.z > kWall)
-        {
-            b.position.z = kWall;
-            if (b.velocity.z > 0.0f)
-            {
-                b.velocity.z = -bounced(-b.velocity.z);
-            }
-        }
+        collideWithLowerWall(ball.position.y, ball.velocity.y, kRadius);   // dno; shora je krabice otevrena
+        collideWithLowerWall(ball.position.x, ball.velocity.x, -kWall);
+        collideWithUpperWall(ball.position.x, ball.velocity.x, kWall);
+        collideWithLowerWall(ball.position.z, ball.velocity.z, -kWall);
+        collideWithUpperWall(ball.position.z, ball.velocity.z, kWall);
+    }
+
+    float dot(const Vec4& a, const Vec4& b)
+    {
+        return a.x * b.x + a.y * b.y + a.z * b.z;
     }
 
     // Dve stejne tezke kulicky: rozestoupi se a vymeni si rychlost ve smeru spojnice.
     void collidePair(Ball& a, Ball& b)
     {
-        float nx = b.position.x - a.position.x, ny = b.position.y - a.position.y, nz = b.position.z - a.position.z;
-        const float squared = nx * nx + ny * ny + nz * nz;
-        if (squared >= 4.0f * kRadius * kRadius || squared < 1e-12f)
+        constexpr float kTouching = 2.0f * kRadius;
+        const Vec4 offset = b.position - a.position;
+        const float distanceSquared = dot(offset, offset);
+        if (distanceSquared >= kTouching * kTouching || distanceSquared < 1e-12f)
         {
-            return;
+            return;   // nedotykaji se, nebo jsou na stejnem miste a smer spojnice neni
         }
-        const float distance = std::sqrt(squared);
-        nx /= distance;
-        ny /= distance;
-        nz /= distance;
+        const float distance = std::sqrt(distanceSquared);
+        const Vec4 normal(offset.x / distance, offset.y / distance, offset.z / distance, 0.0f);   // od a k b
 
-        const float push = 0.5f * (2.0f * kRadius - distance);
-        a.position.x -= nx * push;
-        a.position.y -= ny * push;
-        a.position.z -= nz * push;
-        b.position.x += nx * push;
-        b.position.y += ny * push;
-        b.position.z += nz * push;
+        const Vec4 push = normal * (0.5f * (kTouching - distance));
+        a.position = a.position - push;
+        b.position = b.position + push;
 
-        const float speed = (b.velocity.x - a.velocity.x) * nx + (b.velocity.y - a.velocity.y) * ny + (b.velocity.z - a.velocity.z) * nz;
-        if (speed >= 0.0f)
+        const float approachSpeed = dot(b.velocity - a.velocity, normal);
+        if (approachSpeed >= 0.0f)
         {
             return;   // uz se vzdaluji
         }
-        const float change = 0.5f * (bounced(speed) - speed);
-        a.velocity.x -= nx * change;
-        a.velocity.y -= ny * change;
-        a.velocity.z -= nz * change;
-        b.velocity.x += nx * change;
-        b.velocity.y += ny * change;
-        b.velocity.z += nz * change;
+        const Vec4 change = normal * (0.5f * (bounced(approachSpeed) - approachSpeed));
+        a.velocity = a.velocity - change;
+        b.velocity = b.velocity + change;
+    }
+
+    // Narazy jedne kulicky s kulickami jedne bunky; kazda dvojice jen jednou.
+    void collideWithCell(BallWorld& world, uint32_t ballIndex, int cell)
+    {
+        const uint32_t end = world.cellStart[cell + 1];
+        for (uint32_t i = world.cellStart[cell]; i < end; ++i)
+        {
+            const uint32_t otherIndex = world.sorted[i];
+            if (otherIndex > ballIndex)
+            {
+                collidePair(world.balls[ballIndex], world.balls[otherIndex]);
+            }
+        }
     }
 
     void collideBalls(BallWorld& world)
     {
         for (uint32_t i = 0; i < world.balls.size(); ++i)
         {
-            Ball& a = world.balls[i];
-            const int cx = cellX(a), cy = cellY(a), cz = cellZ(a);
-            for (int y = std::max(cy - 1, 0); y <= std::min(cy + 1, kCellsHigh - 1); ++y)
+            const Ball& ball = world.balls[i];
+            // bunka kulicky a vsechny kolem ni
+            const int cellColumn = cellX(ball);
+            const int cellLayer = cellY(ball);
+            const int cellRow = cellZ(ball);
+            const int lastX = std::min(cellColumn + 1, kCellsWide - 1);
+            const int lastY = std::min(cellLayer + 1, kCellsHigh - 1);
+            const int lastZ = std::min(cellRow + 1, kCellsWide - 1);
+            for (int y = std::max(cellLayer - 1, 0); y <= lastY; ++y)
             {
-                for (int z = std::max(cz - 1, 0); z <= std::min(cz + 1, kCellsWide - 1); ++z)
+                for (int z = std::max(cellRow - 1, 0); z <= lastZ; ++z)
                 {
-                    for (int x = std::max(cx - 1, 0); x <= std::min(cx + 1, kCellsWide - 1); ++x)
+                    for (int x = std::max(cellColumn - 1, 0); x <= lastX; ++x)
                     {
-                        const int cell = cellIndex(x, y, z);
-                        for (uint32_t k = world.cellStart[cell]; k < world.cellStart[cell + 1]; ++k)
-                        {
-                            if (world.sorted[k] > i)
-                            {
-                                collidePair(a, world.balls[world.sorted[k]]);   // kazda dvojice jednou
-                            }
-                        }
+                        collideWithCell(world, i, cellIndex(x, y, z));
                     }
                 }
             }
@@ -303,42 +314,52 @@ namespace
 
         void setup(Host::SetupContext& context, BallWorld& world)
         {
-            const Assets::MaterialHandle lines = context.resources.materialRegister(Assets::Material{ .wireframe = true });
+            const Assets::MaterialHandle lines = context.resources.materialRegister({ .wireframe = true });
+            const Assets::MaterialHandle smooth = context.resources.materialRegister({
+                .shader = Assets::FragmentShaderId::SmoothLambert,
+            });
             // kulicka ma jen 80 trojuhelniku; obla vypada diky normalam vrcholu
             Geometry::MeshData sphere = Geometry::MeshFactory::CreateIcosphere(kRadius, 1);
             Geometry::MeshModifier::SmoothNormals(sphere);
             ball = Assets::MeshInstance{
                 .mesh = context.resources.meshRegister(std::move(sphere)),
-                .material = context.resources.materialRegister({ .shader = Assets::FragmentShaderId::SmoothLambert }) };
+                .material = smooth,
+            };
             ground = Assets::MeshInstance{
                 .mesh = context.resources.meshRegister(Geometry::MeshFactory::CreateQuad(2.0f * kHalfBox)),
                 .localTransform = Mtx4::RotationX(-GLibpp::Math::deg2rad(90.0f)),
-                .color = Core::Color(60, 80, 70) };
+                .color = Core::Color(60, 80, 70),
+            };
             box = Assets::MeshInstance{
                 .mesh = context.resources.meshRegister(Geometry::MeshFactory::CreateCube(2.0f * kHalfBox)),
                 .localTransform = Mtx4::Translation(0.0f, kHalfBox, 0.0f),
                 .color = Core::Color(120, 130, 150),
-                .material = lines };
+                .material = lines,
+            };
 
             // po patrech nad dnem, s drobnou odchylkou, at se hromada rozpadne
             constexpr float kSpacing = 2.2f * kRadius;
+            constexpr float kFirst = -kHalfBox + 1.5f * kRadius;   // stred prvni kulicky v rade
             constexpr int kPerRow = static_cast<int>((2.0f * kHalfBox - 2.0f * kRadius) / kSpacing);
             world.balls.reserve(count);
             for (int i = 0; i < count; ++i)
             {
-                const auto place = [&](int index)
-                {
-                    return -kHalfBox + 1.5f * kRadius + static_cast<float>(index) * kSpacing + 0.1f * nextRandom(world.random);
-                };
-                const float x = place(i % kPerRow), z = place(i / kPerRow % kPerRow);
-                const float y = 2.0f + static_cast<float>(i / (kPerRow * kPerRow)) * kSpacing;
-                world.balls.push_back(Ball{ .position = Vec4(x, y, z, 1.0f), .velocity = Vec4(0.0f, 0.0f, 0.0f, 0.0f) });
+                const int column = i % kPerRow;
+                const int row = i / kPerRow % kPerRow;
+                const int layer = i / (kPerRow * kPerRow);
+                const float x = kFirst + static_cast<float>(column) * kSpacing + 0.1f * nextRandom(world.random);
+                const float z = kFirst + static_cast<float>(row) * kSpacing + 0.1f * nextRandom(world.random);
+                const float y = 2.0f + static_cast<float>(layer) * kSpacing;
+                world.balls.push_back(Ball{
+                    .position = Vec4(x, y, z, 1.0f),
+                    .velocity = Vec4(0.0f, 0.0f, 0.0f, 0.0f),
+                });
             }
         }
 
         void update(BallWorld& world, Host::LogicStep& step) const
         {
-            const auto& keyboard = step.input.keyboard;
+            const Input::Keyboard& keyboard = step.input.keyboard;
             if (keyboard.wasPressed(Input::KeyMap::KEY_ESC))
             {
                 step.requestQuit();
@@ -346,11 +367,11 @@ namespace
 
             if (keyboard.wasPressed(Input::KeyMap::KEY_SPACE))
             {
-                for (Ball& b : world.balls)
+                for (Ball& thrown : world.balls)
                 {
-                    b.velocity.x += 6.0f * nextRandom(world.random) - 3.0f;
-                    b.velocity.y += 5.0f + 6.0f * nextRandom(world.random);
-                    b.velocity.z += 6.0f * nextRandom(world.random) - 3.0f;
+                    thrown.velocity.x += 6.0f * nextRandom(world.random) - 3.0f;
+                    thrown.velocity.y += 5.0f + 6.0f * nextRandom(world.random);
+                    thrown.velocity.z += 6.0f * nextRandom(world.random) - 3.0f;
                 }
             }
 
@@ -361,22 +382,22 @@ namespace
             const float dt = step.dt / kSubsteps;
             for (int part = 0; part < kSubsteps; ++part)
             {
-                for (Ball& b : world.balls)
+                for (Ball& moving : world.balls)
                 {
-                    b.velocity.x += pullX * dt;
-                    b.velocity.y -= kGravity * dt;
-                    b.velocity.z += pullZ * dt;
-                    b.position.x += b.velocity.x * dt;
-                    b.position.y += b.velocity.y * dt;
-                    b.position.z += b.velocity.z * dt;
+                    moving.velocity.x += pullX * dt;
+                    moving.velocity.y -= kGravity * dt;
+                    moving.velocity.z += pullZ * dt;
+                    moving.position.x += moving.velocity.x * dt;
+                    moving.position.y += moving.velocity.y * dt;
+                    moving.position.z += moving.velocity.z * dt;
                 }
                 for (int pass = 0; pass < kPasses; ++pass)
                 {
                     sortIntoCells(world);   // znovu: predchozi pruchod kulicky posunul
                     collideBalls(world);
-                    for (Ball& b : world.balls)
+                    for (Ball& moved : world.balls)
                     {
-                        collideWithBox(b);   // posledni, at zadna neskonci za stenou
+                        collideWithBox(moved);   // posledni, at zadna neskonci za stenou
                     }
                 }
             }
@@ -387,13 +408,28 @@ namespace
         void publishState(const BallWorld& world, BallsState& out) const
         {
             out.balls.clear();
-            for (const Ball& b : world.balls)
+            for (const Ball& simulated : world.balls)
             {
-                const float speed = std::sqrt(b.velocity.x * b.velocity.x + b.velocity.y * b.velocity.y + b.velocity.z * b.velocity.z);
-                const float heat = std::min(speed / kFastSpeed, 1.0f);
-                const auto mix = [heat](float slow, float fast) { return static_cast<uint8_t>(slow + (fast - slow) * heat); };
-                out.balls.push_back(VisibleBall{ .position = b.position, .color = Core::Color(mix(60, 255), mix(110, 150), mix(200, 50)) });
+                const float speed = std::sqrt(dot(simulated.velocity, simulated.velocity));
+                out.balls.push_back(VisibleBall{
+                    .position = simulated.position,
+                    .color = speedColor(speed),
+                });
             }
+        }
+
+        // stojici kulicka je modra, rychla oranzova
+        static Core::Color speedColor(float speed)
+        {
+            const float heat = std::min(speed / kFastSpeed, 1.0f);
+            const auto mix = [heat](float slow, float fast)
+            {
+                return static_cast<uint8_t>(slow + (fast - slow) * heat);
+            };
+            const uint8_t red = mix(60.0f, 255.0f);
+            const uint8_t green = mix(110.0f, 150.0f);
+            const uint8_t blue = mix(200.0f, 50.0f);
+            return Core::Color(red, green, blue);
         }
 
         void buildDrawList(Render::DrawList& out, const BallsState& state, const Render::FrameInfo& frame) const
@@ -407,17 +443,19 @@ namespace
             out.setFramebuffer(frame.framebuffer);
             out.setDepthbuffer(frame.depthbuffer);
             out.setView(camera.calculateViewMatrix());
-            out.setProjection(Mtx4::Perspective(camera.fovRad, frame.viewport.computeAspectRatio(), camera.nearZ, camera.farZ));
+            const float aspectRatio = frame.viewport.computeAspectRatio();
+            out.setProjection(Mtx4::Perspective(camera.fovRad, aspectRatio, camera.nearZ, camera.farZ));
             out.setViewport(frame.viewport);
             out.clear(Core::Color(24, 28, 40));
 
             // barva je v kazde kulicce, mesh a material spolecne - jedna davka
             out.drawMesh(Mtx4::Identity(), ground);
             Assets::MeshInstance instance = ball;
-            for (const VisibleBall& b : state.balls)
+            for (const VisibleBall& visible : state.balls)
             {
-                instance.color = b.color;
-                out.drawMesh(Mtx4::Translation(b.position.x, b.position.y, b.position.z), instance);
+                const Vec4& position = visible.position;
+                instance.color = visible.color;
+                out.drawMesh(Mtx4::Translation(position.x, position.y, position.z), instance);
             }
             out.drawMesh(Mtx4::Identity(), box);   // cary neresi hloubku, proto posledni
         }
@@ -446,7 +484,8 @@ int main()
             const std::string name = args[i];
             if (name != "--backend" && name != "--present" && name != "--pocet")
             {
-                throw std::runtime_error("neznamy prepinac: " + name + " (znam " + std::string(Host::kHostOptionsHelp) + " a --pocet)");
+                throw std::runtime_error("neznamy prepinac: " + name
+                    + " (znam " + std::string(Host::kHostOptionsHelp) + " a --pocet)");
             }
             if (++i == args.size())
             {
@@ -460,7 +499,9 @@ int main()
             {
                 const char* const end = args[i].data() + args[i].size();
                 const auto result = std::from_chars(args[i].data(), end, game.count);
-                if (result.ec != std::errc() || result.ptr != end || game.count < kMinCount || game.count > kMaxCount)
+                const bool isNumber = result.ec == std::errc() && result.ptr == end;
+                const bool inRange = game.count >= kMinCount && game.count <= kMaxCount;
+                if (!isNumber || !inRange)
                 {
                     throw std::runtime_error("--pocet: '" + args[i] + "' neni cele cislo od 10 do 600");
                 }

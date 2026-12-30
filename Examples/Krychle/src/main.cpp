@@ -97,10 +97,10 @@ namespace
         // konvence interpolace enginu (viz Vec4.h); vola ho vykreslovani.
         friend CubeState Slerp(const CubeState& a, const CubeState& b, float t)
         {
-            CubeState r;
-            r.orientation = Slerp(a.orientation, b.orientation, t);
-            r.grabbed = b.grabbed;
-            return r;
+            CubeState result;
+            result.orientation = Slerp(a.orientation, b.orientation, t);
+            result.grabbed = b.grabbed;
+            return result;
         }
     };
 
@@ -128,7 +128,10 @@ namespace
         {
             const Assets::MeshHandle mesh = context.resources.meshRegister(Geometry::MeshFactory::CreateCube(2.0f));
             // bez materialu = vychozi: plny povrch osvetleny Lambertem
-            cube = Assets::MeshInstance{ mesh, Mtx4::Identity(), Core::Color(200, 120, 40) };
+            cube = Assets::MeshInstance{
+                .mesh = mesh,
+                .color = Core::Color(200, 120, 40),
+            };
         }
 
         // Jeden krok logiky (pevny krok step.dt sekund).
@@ -187,12 +190,15 @@ namespace
                 Vec4(0.0f, 1.8f, 6.0f, 1.0f),   // odkud
                 Vec4(0.0f, 0.0f, 0.0f, 1.0f),   // kam
                 Vec4(0.0f, 1.0f, 0.0f, 0.0f),   // nahoru
-                GLibpp::Math::deg2rad(45.0f), 0.1f, 50.0f);
+                GLibpp::Math::deg2rad(45.0f),   // zorny uhel
+                0.1f,                           // nejblizsi videna vzdalenost
+                50.0f);                        // nejvzdalenejsi
 
             out.setFramebuffer(frame.framebuffer);
             out.setDepthbuffer(frame.depthbuffer);
             out.setView(camera.calculateViewMatrix());
-            out.setProjection(Mtx4::Perspective(camera.fovRad, frame.viewport.computeAspectRatio(), camera.nearZ, camera.farZ));
+            const float aspectRatio = frame.viewport.computeAspectRatio();
+            out.setProjection(Mtx4::Perspective(camera.fovRad, aspectRatio, camera.nearZ, camera.farZ));
             out.setViewport(frame.viewport);
             out.clear(Core::Color(24, 28, 40));
 
@@ -229,7 +235,8 @@ int main()
             const std::string name = args[i];
             if (name != "--backend" && name != "--present")
             {
-                throw std::runtime_error("neznamy prepinac: " + name + " (znam " + std::string(Host::kHostOptionsHelp) + ")");
+                throw std::runtime_error("neznamy prepinac: " + name
+                    + " (znam " + std::string(Host::kHostOptionsHelp) + ")");
             }
             if (++i == args.size())
             {

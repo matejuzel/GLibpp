@@ -94,19 +94,19 @@ namespace
         // tam, kde vznikla.
         friend void SlerpInto(FountainState& out, const FountainState& a, const FountainState& b, float t)
         {
-            size_t j = 0;
+            size_t fromIndex = 0;
             for (size_t i = 0; i < b.cubes.size(); ++i)
             {
                 const VisibleCube& to = b.cubes[i];
-                while (j < a.cubes.size() && a.cubes[j].id < to.id)
+                while (fromIndex < a.cubes.size() && a.cubes[fromIndex].id < to.id)
                 {
-                    ++j;
+                    ++fromIndex;
                 }
-                if (j == a.cubes.size())
+                if (fromIndex == a.cubes.size())
                 {
                     break;
                 }
-                const VisibleCube& from = a.cubes[j];
+                const VisibleCube& from = a.cubes[fromIndex];
                 if (from.id != to.id)
                 {
                     continue;
@@ -145,56 +145,74 @@ namespace
 
         void setup(Host::SetupContext& context, Fountain& initial)
         {
-            cube = Assets::MeshInstance{ .mesh = context.resources.meshRegister(Geometry::MeshFactory::CreateCube(0.3f)) };
+            cube = Assets::MeshInstance{
+                .mesh = context.resources.meshRegister(Geometry::MeshFactory::CreateCube(0.3f)),
+            };
             ground = Assets::MeshInstance{
                 .mesh = context.resources.meshRegister(Geometry::MeshFactory::CreateQuad(24.0f)),
                 .localTransform = Mtx4::RotationX(-GLibpp::Math::deg2rad(90.0f)),
-                .color = Core::Color(60, 80, 70) };
+                .color = Core::Color(60, 80, 70),
+            };
             initial.rate = startRate;
         }
 
         void update(Fountain& state, Host::LogicStep& step) const
         {
-            if (step.input.keyboard.wasPressed(Input::KeyMap::KEY_ESC))
+            const Input::Keyboard& keyboard = step.input.keyboard;
+            if (keyboard.wasPressed(Input::KeyMap::KEY_ESC))
             {
                 step.requestQuit();
             }
-            if (step.input.keyboard.isDown(Input::KeyMap::KEY_UP))
+            if (keyboard.isDown(Input::KeyMap::KEY_UP))
             {
                 state.rate *= 1.0f + step.dt;
             }
-            if (step.input.keyboard.isDown(Input::KeyMap::KEY_DOWN))
+            if (keyboard.isDown(Input::KeyMap::KEY_DOWN))
             {
                 state.rate /= 1.0f + step.dt;
             }
             state.rate = std::clamp(state.rate, kMinRate, kMaxRate);
 
-            for (Cube& c : state.cubes)
+            for (Cube& flying : state.cubes)
             {
-                c.velocity.y -= kGravity * step.dt;
-                c.position.x += c.velocity.x * step.dt;
-                c.position.y += c.velocity.y * step.dt;
-                c.position.z += c.velocity.z * step.dt;
-                c.angle += c.spin * step.dt;
+                flying.velocity.y -= kGravity * step.dt;
+                flying.position.x += flying.velocity.x * step.dt;
+                flying.position.y += flying.velocity.y * step.dt;
+                flying.position.z += flying.velocity.z * step.dt;
+                flying.angle += flying.spin * step.dt;
             }
             // co dopadlo, zmizi; poradi podle id zustane
-            std::erase_if(state.cubes, [](const Cube& c) { return c.position.y < 0.0f; });
+            std::erase_if(state.cubes, [](const Cube& flying) { return flying.position.y < 0.0f; });
 
-            for (state.pending += state.rate * step.dt; state.pending >= 1.0f; state.pending -= 1.0f)
+            state.pending += state.rate * step.dt;
+            while (state.pending >= 1.0f)
             {
-                const float direction = 6.2831853f * nextRandom(state.random);
-                const float outward = 0.5f + 2.5f * nextRandom(state.random);
-                const float up = 9.0f + 4.0f * nextRandom(state.random);
-                const float spin = 6.0f * nextRandom(state.random) - 3.0f;
-                const uint8_t shade = static_cast<uint8_t>(90 + 160 * nextRandom(state.random));
-                state.cubes.push_back(Cube{
-                    .id = state.nextId++,
-                    .position = Vec4(0.0f, 0.0f, 0.0f, 1.0f),
-                    .velocity = Vec4(outward * std::cos(direction), up, outward * std::sin(direction), 0.0f),
-                    .angle = direction,
-                    .spin = spin,
-                    .color = Core::Color(shade / 3, static_cast<uint8_t>(shade * 3 / 4), shade) });
+                state.pending -= 1.0f;
+                state.cubes.push_back(newCube(state));
             }
+        }
+
+        // kostka tryskajici z pocatku nahodnym smerem
+        static Cube newCube(Fountain& state)
+        {
+            constexpr float kTwoPi = static_cast<float>(2.0 * GLibpp::Math::pi);
+            const float direction = kTwoPi * nextRandom(state.random);
+            const float outwardSpeed = 0.5f + 2.5f * nextRandom(state.random);
+            const float upSpeed = 9.0f + 4.0f * nextRandom(state.random);
+            const float spin = 6.0f * nextRandom(state.random) - 3.0f;
+            const uint8_t blue = static_cast<uint8_t>(90 + 160 * nextRandom(state.random));
+            const uint8_t red = static_cast<uint8_t>(blue / 3);
+            const uint8_t green = static_cast<uint8_t>(blue * 3 / 4);
+            const uint32_t id = state.nextId;
+            ++state.nextId;
+            return Cube{
+                .id = id,
+                .position = Vec4(0.0f, 0.0f, 0.0f, 1.0f),
+                .velocity = Vec4(outwardSpeed * std::cos(direction), upSpeed, outwardSpeed * std::sin(direction), 0.0f),
+                .angle = direction,
+                .spin = spin,
+                .color = Core::Color(red, green, blue),
+            };
         }
 
         // Obraz simulace pro vykreslovani. V out je stary obraz, proto clear;
@@ -202,9 +220,14 @@ namespace
         void publishState(const Fountain& fountain, FountainState& out) const
         {
             out.cubes.clear();
-            for (const Cube& c : fountain.cubes)
+            for (const Cube& flying : fountain.cubes)
             {
-                out.cubes.push_back(VisibleCube{ .id = c.id, .position = c.position, .angle = c.angle, .color = c.color });
+                out.cubes.push_back(VisibleCube{
+                    .id = flying.id,
+                    .position = flying.position,
+                    .angle = flying.angle,
+                    .color = flying.color,
+                });
             }
         }
 
@@ -219,7 +242,8 @@ namespace
             out.setFramebuffer(frame.framebuffer);
             out.setDepthbuffer(frame.depthbuffer);
             out.setView(camera.calculateViewMatrix());
-            out.setProjection(Mtx4::Perspective(camera.fovRad, frame.viewport.computeAspectRatio(), camera.nearZ, camera.farZ));
+            const float aspectRatio = frame.viewport.computeAspectRatio();
+            out.setProjection(Mtx4::Perspective(camera.fovRad, aspectRatio, camera.nearZ, camera.farZ));
             out.setViewport(frame.viewport);
             out.clear(Core::Color(24, 28, 40));
 
@@ -228,10 +252,13 @@ namespace
             // barva je v kazde kostce, mesh a material spolecne - engine je
             // nakresli jednou davkou
             Assets::MeshInstance instance = cube;
-            for (const VisibleCube& c : state.cubes)
+            for (const VisibleCube& visible : state.cubes)
             {
-                instance.color = c.color;
-                out.drawMesh(Mtx4::Translation(c.position.x, c.position.y, c.position.z) * Mtx4::RotationY(c.angle), instance);
+                const Vec4& position = visible.position;
+                const Mtx4 translation = Mtx4::Translation(position.x, position.y, position.z);
+                const Mtx4 place = translation * Mtx4::RotationY(visible.angle);
+                instance.color = visible.color;
+                out.drawMesh(place, instance);
             }
         }
     };
@@ -259,7 +286,8 @@ int main()
             const std::string name = args[i];
             if (name != "--backend" && name != "--present" && name != "--rate")
             {
-                throw std::runtime_error("neznamy prepinac: " + name + " (znam " + std::string(Host::kHostOptionsHelp) + " a --rate)");
+                throw std::runtime_error("neznamy prepinac: " + name
+                    + " (znam " + std::string(Host::kHostOptionsHelp) + " a --rate)");
             }
             if (++i == args.size())
             {
@@ -273,7 +301,9 @@ int main()
             {
                 const char* const end = args[i].data() + args[i].size();
                 const auto result = std::from_chars(args[i].data(), end, game.startRate);
-                if (result.ec != std::errc() || result.ptr != end || !(game.startRate >= kMinRate && game.startRate <= kMaxRate))
+                const bool isNumber = result.ec == std::errc() && result.ptr == end;
+                const bool inRange = game.startRate >= kMinRate && game.startRate <= kMaxRate;
+                if (!isNumber || !inRange)
                 {
                     throw std::runtime_error("--rate: '" + args[i] + "' neni cislo od 10 do 3000");
                 }
