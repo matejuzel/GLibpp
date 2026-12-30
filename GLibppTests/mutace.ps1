@@ -838,8 +838,8 @@ $mutations = @(
            New = 'm.translate(-icr, 0.0f, 0.0f);' }) },
 
     @{ Name = "jizda: Lerp kamery vede yaw dlouhou cestou"; File = $camera; Edits = @(
-        @{ Old = 'float dYaw = std::remainder(b.yaw - a.yaw, kTwoPi);'
-           New = 'float dYaw = b.yaw - a.yaw;' }) },
+        @{ Old = 'const float yawChange = std::remainder(b.yaw - a.yaw, kTwoPi);'
+           New = 'const float yawChange = b.yaw - a.yaw;' }) },
 
     @{ Name = "demo: paprsek ICR se v zatacce nekresli"; File = $demoGame; Edits = @(
         @{ Old = '        {
@@ -908,30 +908,16 @@ $mutations = @(
            New = 'out.copyColor(objects.fbTexture); out.drawAxis(wheelBR * wheelScale);' }) },
 
     @{ Name = "orientace: koule rubem ven"; File = $meshFactory; Edits = @(
-        @{ Old = '// prvni trojuhelnik pasu koule
-            msh.indices.push_back(i0);
-            msh.indices.push_back(i1);
-            msh.indices.push_back(i2);'
-           New = '// prvni trojuhelnik pasu koule
-            msh.indices.push_back(i0);
-            msh.indices.push_back(i2);
-            msh.indices.push_back(i1);' }) },
+        @{ Old = 'addTriangle(msh, i0, i1, i2);   // prvni'
+           New = 'addTriangle(msh, i0, i2, i1);   // prvni' }) },
 
     @{ Name = "orientace: druhy trojuhelnik pasu koule rubem ven"; File = $meshFactory; Edits = @(
-        @{ Old = '// druhy trojuhelnik pasu koule
-            msh.indices.push_back(i1);
-            msh.indices.push_back(i3);
-            msh.indices.push_back(i2);'
-           New = '// druhy trojuhelnik pasu koule
-            msh.indices.push_back(i1);
-            msh.indices.push_back(i2);
-            msh.indices.push_back(i3);' }) },
+        @{ Old = 'addTriangle(msh, i1, i3, i2);   // druhy'
+           New = 'addTriangle(msh, i1, i2, i3);   // druhy' }) },
 
     @{ Name = "orientace: dolni podstava valce rubem ven"; File = $meshFactory; Edits = @(
-        @{ Old = 'uint32_t b = baseIndex + 3 + (i * 2);
-        uint32_t c = baseIndex + 3 + ((i * 2 + 2) % (segments * 2));'
-           New = 'uint32_t b = baseIndex + 3 + ((i * 2 + 2) % (segments * 2));
-        uint32_t c = baseIndex + 3 + (i * 2);' }) },
+        @{ Old = 'addTriangle(msh, bottomCenter, bottomVertex(i), bottomVertex(i + 1));'
+           New = 'addTriangle(msh, bottomCenter, bottomVertex(i + 1), bottomVertex(i));' }) },
 
     @{ Name = "orientace: teren rubem k +Z"; File = $meshFactory; Edits = @(
         @{ Old = 'uint32_t i1 = i0 + 1;
@@ -940,18 +926,12 @@ $mutations = @(
             uint32_t i1 = i0 + size;' }) },
 
     @{ Name = "orientace: plast valce rubem ven"; File = $meshFactory; Edits = @(
-        @{ Old = 'msh.indices.push_back(topA);
-        msh.indices.push_back(topB);
-        msh.indices.push_back(botA);'
-           New = 'msh.indices.push_back(topA);
-        msh.indices.push_back(botA);
-        msh.indices.push_back(topB);' }) },
+        @{ Old = 'addTriangle(msh, topVertex(i), topVertex(i + 1), bottomVertex(i));'
+           New = 'addTriangle(msh, topVertex(i), bottomVertex(i), topVertex(i + 1));' }) },
 
     @{ Name = "orientace: horni podstava valce rubem ven"; File = $meshFactory; Edits = @(
-        @{ Old = 'uint32_t b = baseIndex + 2 + ((i * 2 + 2) % (segments * 2));
-        uint32_t c = baseIndex + 2 + (i * 2);'
-           New = 'uint32_t b = baseIndex + 2 + (i * 2);
-        uint32_t c = baseIndex + 2 + ((i * 2 + 2) % (segments * 2));' }) },
+        @{ Old = 'addTriangle(msh, topCenter, topVertex(i + 1), topVertex(i));'
+           New = 'addTriangle(msh, topCenter, topVertex(i), topVertex(i + 1));' }) },
 
     @{ Name = "orientace: jeden trojuhelnik krychle rubem ven"; File = $meshFactory; Edits = @(
         @{ Old = '0,2,1,  2,0,3,'
@@ -3528,12 +3508,12 @@ $mutations = @(
 
     # hladke osvetleni (Funkce-1) a vertex shadery (Funkce-22)
     @{ Name = "normaly: plochy se neprumeruji podle uhlu"; File = $meshModifier; Edits = @(
-        @{ Old = 'sum.x += n.x * angle[other];
-                sum.y += n.y * angle[other];
-                sum.z += n.z * angle[other];'
-           New = 'sum.x += n.x;
-                sum.y += n.y;
-                sum.z += n.z;' }) },
+        @{ Old = 'sum.x += n.x * corners.angle[other];'
+           New = 'sum.x += n.x;' },
+        @{ Old = 'sum.y += n.y * corners.angle[other];'
+           New = 'sum.y += n.y;' },
+        @{ Old = 'sum.z += n.z * corners.angle[other];'
+           New = 'sum.z += n.z;' }) },
     @{ Name = "normaly: ostra hrana se vyhladi"; File = $meshModifier; Edits = @(
         @{ Old = '                if (dot(own, n) < minCosine)
                 {
@@ -3541,15 +3521,18 @@ $mutations = @(
                 }'
            New = '' }) },
     @{ Name = "normaly: zdvojeny vrchol ztrati UV"; File = $meshModifier; Edits = @(
-        @{ Old = '{ uv[0], uv[1] }'
-           New = '{ 0.0f, 0.0f }' }) },
+        @{ Old = '{ u, v }'
+           New = '{ 0.0f * u, 0.0f * v }' }) },
     @{ Name = "normaly: sev koule se nespoji"; File = $meshModifier; Edits = @(
-        @{ Old = '{
-                                found = other;'
-           New = '{' }) },
+        @{ Old = 'return other;'
+           New = 'continue;' }) },
     @{ Name = "normaly: transformace meshe je neotoci spravne pri nestejnem meritku"; File = $mesh; Edits = @(
-        @{ Old = 'row(b, c, n), y = row(c, a, n), z = row(a, b, n);'
-           New = 'a.x * n[0] + a.y * n[1] + a.z * n[2], y = b.x * n[0] + b.y * n[1] + b.z * n[2], z = c.x * n[0] + c.y * n[1] + c.z * n[2];' }) },
+        @{ Old = 'const float x = dotWithCross(row1, row2, normal);'
+           New = 'const float x = row0.x * normal[0] + row0.y * normal[1] + row0.z * normal[2];' },
+        @{ Old = 'const float y = dotWithCross(row2, row0, normal);'
+           New = 'const float y = row1.x * normal[0] + row1.y * normal[1] + row1.z * normal[2];' },
+        @{ Old = 'const float z = dotWithCross(row0, row1, normal);'
+           New = 'const float z = row2.x * normal[0] + row2.y * normal[1] + row2.z * normal[2];' }) },
     @{ Name = "normaly: flipFaces je neotoci"; File = $mesh; Edits = @(
         @{ Old = '        for (float& n : normals)
         {
@@ -4081,31 +4064,31 @@ $mutations = @(
            New = 'break;   // mimo pohled' }) },
 
     @{ Name = "odrezani: porovnava po deleni w (NDC)"; File = $bounds; Edits = @(
-        @{ Old = 'if (c.x < -c.w)'
-           New = 'if (c.w != 0.0f && c.x / c.w < -1.0f)' },
-        @{ Old = 'if (c.x > c.w)'
-           New = 'if (c.w != 0.0f && c.x / c.w > 1.0f)' },
-        @{ Old = 'if (c.y < -c.w)'
-           New = 'if (c.w != 0.0f && c.y / c.w < -1.0f)' },
-        @{ Old = 'if (c.y > c.w)'
-           New = 'if (c.w != 0.0f && c.y / c.w > 1.0f)' },
-        @{ Old = 'if (c.z < -c.w)'
-           New = 'if (c.w != 0.0f && c.z / c.w < -1.0f)' },
-        @{ Old = 'if (c.z > c.w)'
-           New = 'if (c.w != 0.0f && c.z / c.w > 1.0f)' }) },
+        @{ Old = 'if (point.x < -point.w)'
+           New = 'if (point.w != 0.0f && point.x / point.w < -1.0f)' },
+        @{ Old = 'if (point.x > point.w)'
+           New = 'if (point.w != 0.0f && point.x / point.w > 1.0f)' },
+        @{ Old = 'if (point.y < -point.w)'
+           New = 'if (point.w != 0.0f && point.y / point.w < -1.0f)' },
+        @{ Old = 'if (point.y > point.w)'
+           New = 'if (point.w != 0.0f && point.y / point.w > 1.0f)' },
+        @{ Old = 'if (point.z < -point.w)'
+           New = 'if (point.w != 0.0f && point.z / point.w < -1.0f)' },
+        @{ Old = 'if (point.z > point.w)'
+           New = 'if (point.w != 0.0f && point.z / point.w > 1.0f)' }) },
 
     @{ Name = "odrezani: pohled se bere jednou pro cely seznam"; File = $submit; Edits = @(
         @{ Old = "const Culling culling(drawingState, *material.vertexShader);`n`n"
            New = "static const Culling culling(drawingState, *material.vertexShader);`n`n" }) },
 
     @{ Name = "odrezani: staci jeden roh mimo"; File = $bounds; Edits = @(
-        @{ Old = 'if (n == 8)'
-           New = 'if (n >= 1)' }) },
+        @{ Old = 'if (behind == pointCount)'
+           New = 'if (behind >= 1)' }) },
 
     @{ Name = "odrezani: chybi vzdalena rovina"; File = $bounds; Edits = @(
-        @{ Old = '        if (c.z > c.w)
+        @{ Old = '        if (point.z > point.w)
         {
-            ++outside[5];
+            ++planes[5];
         }'
            New = '' }) },
 
@@ -4626,18 +4609,16 @@ $mutations = @(
            New = 'const __m128i v = _mm_cvtps_epi32(g);' }) },
 
     @{ Name = "matematika: soucin matic v opacnem poradi"; File = $mtx4; Edits = @(
-        @{ Old = '        Mtx4 r;
-        mulInto(data, m.data, r.data);'
-           New = '        Mtx4 r;
-        mulInto(m.data, data, r.data);' }) },
+        @{ Old = 'mulInto(data, m.data, product.data);'
+           New = 'mulInto(m.data, data, product.data);' }) },
 
     @{ Name = "matematika: Perspective mapuje near na 0 (Direct3D)"; File = $mtx4; Edits = @(
-        @{ Old = '0, 0, (farZ + nearZ) / (nearZ - farZ), (2 * farZ * nearZ) / (nearZ - farZ),'
-           New = '0, 0, farZ / (nearZ - farZ), (farZ * nearZ) / (nearZ - farZ),' }) },
+        @{ Old = '0, 0, (farZ + nearZ) / depth, (2 * farZ * nearZ) / depth,'
+           New = '0, 0, farZ / depth, (farZ * nearZ) / depth,' }) },
 
     @{ Name = "matematika: Perspective nasobi pomerem stran"; File = $mtx4; Edits = @(
-        @{ Old = 'f / aspect, 0, 0, 0,'
-           New = 'f * aspect, 0, 0, 0,' }) },
+        @{ Old = 'const float scaleX = scaleY / aspect;'
+           New = 'const float scaleX = scaleY * aspect;' }) },
 
     @{ Name = "matematika: RotationY na druhou stranu"; File = $mtx4; Edits = @(
         @{ Old = '            c, 0, s, 0,
@@ -4648,8 +4629,8 @@ $mutations = @(
             s, 0, c, 0,' }) },
 
     @{ Name = "matematika: LookAt se zrcadlenou osou X"; File = $mtx4; Edits = @(
-        @{ Old = 'Vec4 s = Vec4::normalize(Vec4::cross(f, up));'
-           New = 'Vec4 s = Vec4::normalize(Vec4::cross(up, f));' }) },
+        @{ Old = 'Vec4::normalize(Vec4::cross(forward, up));'
+           New = 'Vec4::normalize(Vec4::cross(up, forward));' }) },
 
     @{ Name = "matematika: sum s periodou neopakuje svislou osu"; File = $valueNoise; Edits = @(
         @{ Old = 'x1 %= period;
@@ -4661,8 +4642,8 @@ $mutations = @(
            New = 'if (false)' }) },
 
     @{ Name = "matematika: sum prohazuje osy vah"; File = $valueNoise; Edits = @(
-        @{ Old = 'const float tx = smoothstep01(x - fx);'
-           New = 'const float tx = smoothstep01(y - fy);' }) },
+        @{ Old = 'const float tx = smoothstep01(x - floorX);'
+           New = 'const float tx = smoothstep01(y - floorY);' }) },
 
     @{ Name = "matematika: vektorovy soucin opacne"; File = $vec4; Edits = @(
         @{ Old = 'a.x * b.y - a.y * b.x,'
@@ -4673,7 +4654,7 @@ $mutations = @(
            New = 'if (false)' }) },
 
     @{ Name = "matematika: Slerp blizkych orientaci neinterpoluje slozku y"; File = $quaternion; Edits = @(
-        @{ Old = 'a.y + t * (bb.y - a.y),'
+        @{ Old = 'a.y + t * (end.y - a.y),'
            New = 'a.y,' }) },
 
     @{ Name = "matematika: soucin kvaternionu v opacnem poradi"; File = $quaternion; Edits = @(
@@ -4842,8 +4823,8 @@ $mutations = @(
            New = 'return uint32_t(e);' }) },
 
     @{ Name = "matematika: FromEuler s opacnym poradim os"; File = $quaternion; Edits = @(
-        @{ Old = 'q.x = sr * cp * cy - cr * sp * sy;'
-           New = 'q.x = sr * cp * cy + cr * sp * sy;' }) },
+        @{ Old = 'q.x = sinRoll * cosPitch * cosYaw - cosRoll * sinPitch * sinYaw;'
+           New = 'q.x = sinRoll * cosPitch * cosYaw + cosRoll * sinPitch * sinYaw;' }) },
 
     @{ Name = "matematika: determinant s prehozenym znamenkem clenu"; File = $mtx4; Edits = @(
         @{ Old = 'm[2] * (m[4] * (m[9] * m[15] - m[11] * m[13]) -'

@@ -62,7 +62,10 @@
     {
         for (int row = 0; row < 4; row++)
         {
-            const float a0 = a[row * 4], a1 = a[row * 4 + 1], a2 = a[row * 4 + 2], a3 = a[row * 4 + 3];
+            const float a0 = a[row * 4];
+            const float a1 = a[row * 4 + 1];
+            const float a2 = a[row * 4 + 2];
+            const float a3 = a[row * 4 + 3];
             out[row * 4]     = a0 * b[0] + a1 * b[4] + a2 * b[8]  + a3 * b[12];
             out[row * 4 + 1] = a0 * b[1] + a1 * b[5] + a2 * b[9]  + a3 * b[13];
             out[row * 4 + 2] = a0 * b[2] + a1 * b[6] + a2 * b[10] + a3 * b[14];
@@ -72,9 +75,9 @@
 
     Mtx4 Mtx4::operator*(const Mtx4& m) const
     {
-        Mtx4 r;
-        mulInto(data, m.data, r.data);
-        return r;
+        Mtx4 product;
+        mulInto(data, m.data, product.data);
+        return product;
     }
 
     Vec4 Mtx4::operator*(const Vec4& v) const
@@ -161,7 +164,8 @@
 
     Mtx4 Mtx4::RotationX(float a)
     {
-        float c = cos(a), s = sin(a);
+        const float c = cos(a);
+        const float s = sin(a);
         return Mtx4(
             1, 0, 0, 0,
             0, c, -s, 0,
@@ -172,7 +176,8 @@
 
     Mtx4 Mtx4::RotationY(float a)
     {
-        float c = cos(a), s = sin(a);
+        const float c = cos(a);
+        const float s = sin(a);
         return Mtx4(
             c, 0, s, 0,
             0, 1, 0, 0,
@@ -183,7 +188,8 @@
 
     Mtx4 Mtx4::RotationZ(float a)
     {
-        float c = cos(a), s = sin(a);
+        const float c = cos(a);
+        const float s = sin(a);
         return Mtx4(
             c, -s, 0, 0,
             s, c, 0, 0,
@@ -194,25 +200,27 @@
 
     Mtx4 Mtx4::LookAt(const Vec4& eye, const Vec4& target, const Vec4& up)
     {
-        Vec4 f = Vec4::normalize(target - eye);
-        Vec4 s = Vec4::normalize(Vec4::cross(f, up));
-        Vec4 u = Vec4::cross(s, f);
+        const Vec4 forward = Vec4::normalize(target - eye);
+        const Vec4 side = Vec4::normalize(Vec4::cross(forward, up));   // doprava
+        const Vec4 above = Vec4::cross(side, forward);
 
         return Mtx4(
-            s.x, s.y, s.z, -Vec4::dot(s, eye),
-            u.x, u.y, u.z, -Vec4::dot(u, eye),
-            -f.x, -f.y, -f.z, Vec4::dot(f, eye),
+            side.x, side.y, side.z, -Vec4::dot(side, eye),
+            above.x, above.y, above.z, -Vec4::dot(above, eye),
+            -forward.x, -forward.y, -forward.z, Vec4::dot(forward, eye),
             0, 0, 0, 1
         );
     }
 
     Mtx4 Mtx4::Perspective(float fovRad, float aspect, float nearZ, float farZ)
     {
-        float f = 1.0f / tan(fovRad * 0.5f);
+        const float scaleY = 1.0f / tan(fovRad * 0.5f);
+        const float scaleX = scaleY / aspect;
+        const float depth = nearZ - farZ;
         return Mtx4(
-            f / aspect, 0, 0, 0,
-            0, f, 0, 0,
-            0, 0, (farZ + nearZ) / (nearZ - farZ), (2 * farZ * nearZ) / (nearZ - farZ),
+            scaleX, 0, 0, 0,
+            0, scaleY, 0, 0,
+            0, 0, (farZ + nearZ) / depth, (2 * farZ * nearZ) / depth,
             0, 0, -1, 0
         );
     }

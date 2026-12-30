@@ -8,17 +8,31 @@
 namespace GLibpp::Geometry
 {
 
+namespace
+{
+
+    constexpr float kPi = static_cast<float>(GLibpp::Math::pi);
+
+    void addTriangle(MeshData& msh, uint32_t a, uint32_t b, uint32_t c)
+    {
+        msh.indices.push_back(a);
+        msh.indices.push_back(b);
+        msh.indices.push_back(c);
+    }
+
+}
+
 MeshData MeshFactory::CreateQuad(float size)
 {
     MeshData msh;
 
-    float s = size * 0.5f;
+    const float half = size * 0.5f;
 
     // Simple quad in XY plane
-    msh.positions.emplace_back(-s, -s, 0.f, 1.f);
-    msh.positions.emplace_back(s, -s, 0.f, 1.f);
-    msh.positions.emplace_back(s, s, 0.f, 1.f);
-    msh.positions.emplace_back(-s, s, 0.f, 1.f);
+    msh.positions.emplace_back(-half, -half, 0.f, 1.f);
+    msh.positions.emplace_back(half, -half, 0.f, 1.f);
+    msh.positions.emplace_back(half, half, 0.f, 1.f);
+    msh.positions.emplace_back(-half, half, 0.f, 1.f);
 
     // texturovaci UV: cela textura pres quad; v = 0 nahore (obrazkova konvence,
     // +y meshe miri nahoru, proto se v obraci)
@@ -40,18 +54,18 @@ MeshData MeshFactory::CreateQuadFrame(float size, float thickness)
 {
     MeshData msh;
 
-    float o = size * 0.5f;      // vnejsi polostrana
-    float i = o - thickness;    // vnitrni polostrana
+    const float outer = size * 0.5f;           // vnejsi polostrana
+    const float inner = outer - thickness;     // vnitrni polostrana
 
     // vnejsi obvod 0..3, vnitrni 4..7 (CCW od leveho dolniho rohu)
-    msh.positions.emplace_back(-o, -o, 0.f, 1.f);
-    msh.positions.emplace_back( o, -o, 0.f, 1.f);
-    msh.positions.emplace_back( o,  o, 0.f, 1.f);
-    msh.positions.emplace_back(-o,  o, 0.f, 1.f);
-    msh.positions.emplace_back(-i, -i, 0.f, 1.f);
-    msh.positions.emplace_back( i, -i, 0.f, 1.f);
-    msh.positions.emplace_back( i,  i, 0.f, 1.f);
-    msh.positions.emplace_back(-i,  i, 0.f, 1.f);
+    msh.positions.emplace_back(-outer, -outer, 0.f, 1.f);
+    msh.positions.emplace_back(outer, -outer, 0.f, 1.f);
+    msh.positions.emplace_back(outer, outer, 0.f, 1.f);
+    msh.positions.emplace_back(-outer, outer, 0.f, 1.f);
+    msh.positions.emplace_back(-inner, -inner, 0.f, 1.f);
+    msh.positions.emplace_back(inner, -inner, 0.f, 1.f);
+    msh.positions.emplace_back(inner, inner, 0.f, 1.f);
+    msh.positions.emplace_back(-inner, inner, 0.f, 1.f);
 
     // 4 pasy po 2 trojuhelnicich (spodni, pravy, horni, levy)
     msh.indices = {
@@ -69,12 +83,12 @@ MeshData MeshFactory::CreateTriangle(float size)
     msh.positions.clear();
     msh.indices.clear();
 
-    float h = size * sqrtf(3.f) * 0.5f; // výška rovnostranného trojúhelníku
+    const float height = size * sqrtf(3.f) * 0.5f; // výška rovnostranného trojúhelníku
 
     // Rovnostranný trojúhelník v XY rovině
-    msh.positions.emplace_back(-size * 0.5f, -h / 3.f, 0.f, 1.f);
-    msh.positions.emplace_back(size * 0.5f, -h / 3.f, 0.f, 1.f);
-    msh.positions.emplace_back(0.f, h * 2.f / 3.f, 0.f, 1.f);
+    msh.positions.emplace_back(-size * 0.5f, -height / 3.f, 0.f, 1.f);
+    msh.positions.emplace_back(size * 0.5f, -height / 3.f, 0.f, 1.f);
+    msh.positions.emplace_back(0.f, height * 2.f / 3.f, 0.f, 1.f);
     msh.indices = { 0, 1, 2 };
     return msh;
 }
@@ -89,17 +103,17 @@ MeshData MeshFactory::CreateCube(float side)
 
     msh.positions.reserve(8);
     msh.indices.reserve(36);
-    float s = side * 0.5f;
+    const float half = side * 0.5f;
 
-    msh.positions.push_back({ -s, -s, -s, 1.f });
-    msh.positions.push_back({ s, -s, -s, 1.f });
-    msh.positions.push_back({ s,  s, -s, 1.f });
-    msh.positions.push_back({ -s,  s, -s, 1.f });
+    msh.positions.push_back({ -half, -half, -half, 1.f });
+    msh.positions.push_back({ half, -half, -half, 1.f });
+    msh.positions.push_back({ half, half, -half, 1.f });
+    msh.positions.push_back({ -half, half, -half, 1.f });
 
-    msh.positions.push_back({ -s, -s,  s, 1.f });
-    msh.positions.push_back({ s, -s,  s, 1.f });
-    msh.positions.push_back({ s,  s,  s, 1.f });
-    msh.positions.push_back({ -s,  s,  s, 1.f });
+    msh.positions.push_back({ -half, -half, half, 1.f });
+    msh.positions.push_back({ half, -half, half, 1.f });
+    msh.positions.push_back({ half, half, half, 1.f });
+    msh.positions.push_back({ -half, half, half, 1.f });
 
     msh.indices = {
         0,2,1,  2,0,3,
@@ -129,58 +143,39 @@ MeshData MeshFactory::CreateSphere(float radius, uint32_t segments)
 
     msh.positions.reserve((rings + 1) * (sectors + 1));
     msh.indices.reserve(rings * sectors * 6);
-    const float R = 1.0f / float(rings);
-    const float S = 1.0f / float(sectors);
+    const float ringStep = 1.0f / float(rings);
+    const float sectorStep = 1.0f / float(sectors);
 
-    for (uint32_t r = 0; r <= rings; r++)
+    for (uint32_t ring = 0; ring <= rings; ring++)
     {
-        float v = r * R;
-        float phi = v * static_cast<float>(GLibpp::Math::pi);
+        const float phi = ring * ringStep * kPi;   // 0 = horni pol, pi = dolni
+        const float sinPhi = sinf(phi);
+        const float cosPhi = cosf(phi);
 
-        float sinPhi = sinf(phi);
-        float cosPhi = cosf(phi);
-
-        for (uint32_t s = 0; s <= sectors; s++)
+        for (uint32_t sector = 0; sector <= sectors; sector++)
         {
-            float u = s * S;
-            float theta = u * 2.0f * static_cast<float>(GLibpp::Math::pi); // 0..2PI
+            const float theta = sector * sectorStep * 2.0f * kPi;   // 0..2PI
+            const float x = cosf(theta) * sinPhi;
+            const float y = cosPhi;
+            const float z = sinf(theta) * sinPhi;
 
-            float sinTheta = sinf(theta);
-            float cosTheta = cosf(theta);
-
-            float x = cosTheta * sinPhi;
-            float y = cosPhi;
-            float z = sinTheta * sinPhi;
-
-            msh.positions.emplace_back(
-                x * radius,
-                y * radius,
-                z * radius,
-                1.0f
-            );
+            msh.positions.emplace_back(x * radius, y * radius, z * radius, 1.0f);
         }
     }
 
     // --- indexy ---
-    for (uint32_t r = 0; r < rings; r++)
+    for (uint32_t ring = 0; ring < rings; ring++)
     {
-        for (uint32_t s = 0; s < sectors; s++)
+        for (uint32_t sector = 0; sector < sectors; sector++)
         {
-            uint32_t i0 = r * (sectors + 1) + s;
-            uint32_t i1 = i0 + 1;
-            uint32_t i2 = i0 + (sectors + 1);
-            uint32_t i3 = i2 + 1;
+            const uint32_t i0 = ring * (sectors + 1) + sector;
+            const uint32_t i1 = i0 + 1;
+            const uint32_t i2 = i0 + (sectors + 1);
+            const uint32_t i3 = i2 + 1;
 
             // poradi vrcholu = lic ven (viz konvence v MeshData.h)
-            // prvni trojuhelnik pasu koule
-            msh.indices.push_back(i0);
-            msh.indices.push_back(i1);
-            msh.indices.push_back(i2);
-
-            // druhy trojuhelnik pasu koule
-            msh.indices.push_back(i1);
-            msh.indices.push_back(i3);
-            msh.indices.push_back(i2);
+            addTriangle(msh, i0, i1, i2);   // prvni trojuhelnik pasu koule
+            addTriangle(msh, i1, i3, i2);   // druhy trojuhelnik pasu koule
         }
     }
 
@@ -197,73 +192,51 @@ MeshData MeshFactory::CreateCylinder(float radius, float height, uint32_t segmen
         return msh;
     }
 
-    const float halfH = height * 0.5f;
-    const uint32_t baseIndex = static_cast<uint32_t>(msh.positions.size());
+    const float halfHeight = height * 0.5f;
 
-    // --- Top + bottom center vertices ---
-    uint32_t topCenter = baseIndex + 0;
-    uint32_t bottomCenter = baseIndex + 1;
+    // stredy podstav
+    const uint32_t topCenter = 0;
+    const uint32_t bottomCenter = 1;
+    msh.positions.emplace_back(0.0f, halfHeight, 0.0f, 1.0f);
+    msh.positions.emplace_back(0.0f, -halfHeight, 0.0f, 1.0f);
 
-    msh.positions.emplace_back(0.0f, halfH, 0.0f, 1.0f);
-    msh.positions.emplace_back(0.0f, -halfH, 0.0f, 1.0f);
-
-    // --- Ring vertices ---
+    // obvod: na kazdy segment horni a dolni vrchol
     for (uint32_t i = 0; i < segments; i++)
     {
-        float angle = (float)i / segments * 2.0f * static_cast<float>(GLibpp::Math::pi);
-        float x = std::cos(angle) * radius;
-        float z = std::sin(angle) * radius;
-
-        // top ring
-        msh.positions.emplace_back(x, halfH, z, 1.0f);
-        // bottom ring
-        msh.positions.emplace_back(x, -halfH, z, 1.0f);
+        const float angle = float(i) / segments * 2.0f * kPi;
+        const float x = std::cos(angle) * radius;
+        const float z = std::sin(angle) * radius;
+        msh.positions.emplace_back(x, halfHeight, z, 1.0f);
+        msh.positions.emplace_back(x, -halfHeight, z, 1.0f);
     }
 
-    // --- Indices --- (poradi vrcholu = lic ven, viz konvence v MeshData.h)
-    // Top cap
+    // za poslednim segmentem nasleduje zase prvni
+    const auto topVertex = [segments](uint32_t segment)
+    {
+        return 2 + (segment % segments) * 2;
+    };
+    const auto bottomVertex = [segments](uint32_t segment)
+    {
+        return 3 + (segment % segments) * 2;
+    };
+
+    // poradi vrcholu = lic ven, viz konvence v MeshData.h
     for (uint32_t i = 0; i < segments; i++)
     {
-        uint32_t a = topCenter;
-        uint32_t b = baseIndex + 2 + ((i * 2 + 2) % (segments * 2));
-        uint32_t c = baseIndex + 2 + (i * 2);
-        msh.indices.push_back(a);
-        msh.indices.push_back(b);
-        msh.indices.push_back(c);
+        addTriangle(msh, topCenter, topVertex(i + 1), topVertex(i));
     }
-
-    // Bottom cap
     for (uint32_t i = 0; i < segments; i++)
     {
-        uint32_t a = bottomCenter;
-        uint32_t b = baseIndex + 3 + (i * 2);
-        uint32_t c = baseIndex + 3 + ((i * 2 + 2) % (segments * 2));
-        msh.indices.push_back(a);
-        msh.indices.push_back(b);
-        msh.indices.push_back(c);
+        addTriangle(msh, bottomCenter, bottomVertex(i), bottomVertex(i + 1));
     }
-
-    // Side walls
-    for (uint32_t i = 0; i < segments; i++)
+    for (uint32_t i = 0; i < segments; i++)   // plast
     {
-        uint32_t topA = baseIndex + 2 + (i * 2);
-        uint32_t botA = baseIndex + 3 + (i * 2);
-        uint32_t topB = baseIndex + 2 + ((i * 2 + 2) % (segments * 2));
-        uint32_t botB = baseIndex + 3 + ((i * 2 + 2) % (segments * 2));
-
-        // quad = two triangles
-        msh.indices.push_back(topA);
-        msh.indices.push_back(topB);
-        msh.indices.push_back(botA);
-
-        msh.indices.push_back(topB);
-        msh.indices.push_back(botB);
-        msh.indices.push_back(botA);
+        addTriangle(msh, topVertex(i), topVertex(i + 1), bottomVertex(i));
+        addTriangle(msh, topVertex(i + 1), bottomVertex(i + 1), bottomVertex(i));
     }
 
     return msh;
 }
-
 
 MeshData MeshFactory::CreateIcosan(float radius)
 {
@@ -272,13 +245,22 @@ MeshData MeshFactory::CreateIcosan(float radius)
     msh.positions.clear();
     msh.indices.clear();
 
-    const float t = (1.0f + sqrtf(5.0f)) * 0.5f;
+    const float golden = (1.0f + sqrtf(5.0f)) * 0.5f;   // zlaty rez
 
     // 12 vertexů icosahedronu
     msh.positions = {
-        { -1.0f,  t,  0.0f, 1.0f },{ 1.0f,  t,  0.0f, 1.0f },{ -1.0f, -t,  0.0f, 1.0f },{ 1.0f, -t,  0.0f, 1.0f },
-        { 0.0f, -1.0f,  t, 1.0f },{ 0.0f,  1.0f,  t, 1.0f },{ 0.0f, -1.0f, -t, 1.0f },{ 0.0f,  1.0f, -t, 1.0f },
-        { t,  0.0f, -1.0f, 1.0f },{ t,  0.0f,  1.0f, 1.0f },{ -t,  0.0f, -1.0f, 1.0f },{ -t,  0.0f,  1.0f, 1.0f }
+        { -1.0f, golden, 0.0f, 1.0f },
+        { 1.0f, golden, 0.0f, 1.0f },
+        { -1.0f, -golden, 0.0f, 1.0f },
+        { 1.0f, -golden, 0.0f, 1.0f },
+        { 0.0f, -1.0f, golden, 1.0f },
+        { 0.0f, 1.0f, golden, 1.0f },
+        { 0.0f, -1.0f, -golden, 1.0f },
+        { 0.0f, 1.0f, -golden, 1.0f },
+        { golden, 0.0f, -1.0f, 1.0f },
+        { golden, 0.0f, 1.0f, 1.0f },
+        { -golden, 0.0f, -1.0f, 1.0f },
+        { -golden, 0.0f, 1.0f, 1.0f },
     };
 
     // normalizace na radius
@@ -329,15 +311,19 @@ namespace
     // normalizace souctem amplitud drzi vysledek v [0, 1)
     inline float fractalNoise(float x, float y, uint32_t seed, int octaves) noexcept
     {
-        float sum = 0.0f, amp = 1.0f, norm = 0.0f, freq = 1.0f;
-        for (int o = 0; o < octaves; ++o)
+        float sum = 0.0f;
+        float amplitudeSum = 0.0f;
+        float amplitude = 1.0f;
+        float frequency = 1.0f;
+        for (int octave = 0; octave < octaves; ++octave)
         {
-            sum += GLibpp::Math::valueNoise(x * freq, y * freq, seed + uint32_t(o) * 101u) * amp;
-            norm += amp;
-            amp *= 0.5f;
-            freq *= 2.0f;
+            const uint32_t octaveSeed = seed + uint32_t(octave) * 101u;
+            sum += GLibpp::Math::valueNoise(x * frequency, y * frequency, octaveSeed) * amplitude;
+            amplitudeSum += amplitude;
+            amplitude *= 0.5f;
+            frequency *= 2.0f;
         }
-        return sum / norm;
+        return sum / amplitudeSum;
     }
 
 }
@@ -371,25 +357,26 @@ MeshData MeshFactory::CreateGridHeightmap(uint32_t size, float spacing, float am
         for (uint32_t x = 0; x < size; ++x)
         {
 
-            const float wx = float(x) * spacing;
-            const float wy = float(y) * spacing;
+            const float worldX = float(x) * spacing;
+            const float worldY = float(y) * spacing;
 
             // sum je v [0, 1) -> prevod na [-amplitude, amplitude]
-            float h = fractalNoise(wx * noiseScale, wy * noiseScale, seed, 5);
-            h = (h * 2.0f - 1.0f) * amplitude;
+            constexpr int kOctaves = 5;
+            const float noise = fractalNoise(worldX * noiseScale, worldY * noiseScale, seed, kOctaves);
+            float height = (noise * 2.0f - 1.0f) * amplitude;
 
             // tvarovani klientem (napr. rovny pruh vozovky dema)
             if (heightScale)
             {
-                h *= heightScale(wx, wy);
+                height *= heightScale(worldX, worldY);
             }
 
-            msh.positions.emplace_back(wx, wy, h, 1.f);
+            msh.positions.emplace_back(worldX, worldY, height, 1.f);
 
             // UV zamerne prerusta pres 1 - samplery wrapuji (repeat), takze se
             // textura po terenu opakuje misto roztazeni pres celou plochu
-            msh.uvs.push_back(wx * invUvRepeat);
-            msh.uvs.push_back(wy * invUvRepeat);
+            msh.uvs.push_back(worldX * invUvRepeat);
+            msh.uvs.push_back(worldY * invUvRepeat);
         }
     }
 
@@ -403,13 +390,8 @@ MeshData MeshFactory::CreateGridHeightmap(uint32_t size, float spacing, float am
             uint32_t i2 = i0 + size;
             uint32_t i3 = i2 + 1;
 
-            msh.indices.push_back(i0);
-            msh.indices.push_back(i1);
-            msh.indices.push_back(i2);
-
-            msh.indices.push_back(i1);
-            msh.indices.push_back(i3);
-            msh.indices.push_back(i2);
+            addTriangle(msh, i0, i1, i2);
+            addTriangle(msh, i1, i3, i2);
         }
     }
     return msh;

@@ -85,21 +85,21 @@ public:
     // Lerp (dve jmena pro jedno chovani), takze zmizel.
     friend Camera Lerp(const Camera& a, const Camera& b, float t)
     {
-        Camera res;
-        res.position = Lerp(a.position, b.position, t);
+        Camera result;
+        result.position = Lerp(a.position, b.position, t);
 
         // yaw se točí dokola (atan2 skáče na hranici +-pi) -> interpolace po nejkratší
         // cestě; jinak by kamera při přechodu hranice na jeden frame prosvištěla 2*pi
         constexpr float kTwoPi = static_cast<float>(2.0 * GLibpp::Math::pi);
-        float dYaw = std::remainder(b.yaw - a.yaw, kTwoPi);
-        res.yaw = a.yaw + dYaw * t;
+        const float yawChange = std::remainder(b.yaw - a.yaw, kTwoPi);
+        result.yaw = a.yaw + yawChange * t;
 
-        res.pitch = a.pitch + (b.pitch - a.pitch) * t;
-        res.fovRad = a.fovRad + (b.fovRad - a.fovRad) * t;
-        res.nearZ = a.nearZ + (b.nearZ - a.nearZ) * t;
-        res.farZ = a.farZ + (b.farZ - a.farZ) * t;
-        res.updateTargetFromAngles();
-        return res;
+        result.pitch = a.pitch + (b.pitch - a.pitch) * t;
+        result.fovRad = a.fovRad + (b.fovRad - a.fovRad) * t;
+        result.nearZ = a.nearZ + (b.nearZ - a.nearZ) * t;
+        result.farZ = a.farZ + (b.farZ - a.farZ) * t;
+        result.updateTargetFromAngles();
+        return result;
     }
 
 private:

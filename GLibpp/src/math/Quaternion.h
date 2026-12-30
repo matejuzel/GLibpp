@@ -16,7 +16,10 @@
 // ani nealokuje; smi se pouzivat z libovolneho vlakna.
 struct Quaternion
 {
-    float x, y, z, w;
+    float x;
+    float y;
+    float z;
+    float w;
 
     // jednotkovy kvaternion = zadne otoceni
     Quaternion() : x(0), y(0), z(0), w(1) {}
@@ -50,18 +53,18 @@ struct Quaternion
     // kolem svisle osy otaci RotationY nebo FromAxisAngle(Vec4(0, 1, 0, 0), a).
     static Quaternion FromEuler(float yaw, float pitch, float roll) noexcept
     {
-        float cy = cosf(yaw * 0.5f);
-        float sy = sinf(yaw * 0.5f);
-        float cp = cosf(pitch * 0.5f);
-        float sp = sinf(pitch * 0.5f);
-        float cr = cosf(roll * 0.5f);
-        float sr = sinf(roll * 0.5f);
+        const float cosYaw = cosf(yaw * 0.5f);
+        const float sinYaw = sinf(yaw * 0.5f);
+        const float cosPitch = cosf(pitch * 0.5f);
+        const float sinPitch = sinf(pitch * 0.5f);
+        const float cosRoll = cosf(roll * 0.5f);
+        const float sinRoll = sinf(roll * 0.5f);
 
         Quaternion q;
-        q.w = cr * cp * cy + sr * sp * sy;
-        q.x = sr * cp * cy - cr * sp * sy;
-        q.y = cr * sp * cy + sr * cp * sy;
-        q.z = cr * cp * sy - sr * sp * cy;
+        q.w = cosRoll * cosPitch * cosYaw + sinRoll * sinPitch * sinYaw;
+        q.x = sinRoll * cosPitch * cosYaw - cosRoll * sinPitch * sinYaw;
+        q.y = cosRoll * sinPitch * cosYaw + sinRoll * cosPitch * sinYaw;
+        q.z = cosRoll * cosPitch * sinYaw - sinRoll * sinPitch * cosYaw;
         return q;
     }
 
@@ -112,17 +115,15 @@ struct Quaternion
     // se otaci stejne. Predpoklada jednotkovy kvaternion.
     Vec4 operator*(const Vec4& v) const noexcept
     {
-        // q = (x, y, z, w)
-        Vec4 qv(x, y, z, 0.0f);
-        Vec4 p(v.x, v.y, v.z, 0.0f);
+        // q = vektorova cast kvaternionu, p = otaceny vektor:
+        // t = 2 * cross(q, p);  vysledek = p + w * t + cross(q, t)
+        const Vec4 vectorPart(x, y, z, 0.0f);
+        const Vec4 original(v.x, v.y, v.z, 0.0f);
 
-        // t = 2 * cross(q.xyz, p)
-        Vec4 t = cross(qv, p) * 2.0f;
+        const Vec4 doubled = cross(vectorPart, original) * 2.0f;
+        const Vec4 rotated = original + doubled * w + cross(vectorPart, doubled);
 
-        // rotated = p + w * t + cross(q.xyz, t)
-        Vec4 r = p + t * w + cross(qv, t);
-
-        return Vec4(r.x, r.y, r.z, v.w); // w se nemění
+        return Vec4(rotated.x, rotated.y, rotated.z, v.w); // w se nemění
     }
 
 
@@ -142,62 +143,62 @@ struct Quaternion
         float dot = a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w;
 
         // pokud je dot < 0 -> invertujeme b, aby interpolace šla nejkratší cestou
-        Quaternion bb = b;
+        Quaternion end = b;
         if (dot < 0.0f)
         {
             dot = -dot;
-            bb.x = -bb.x;
-            bb.y = -bb.y;
-            bb.z = -bb.z;
-            bb.w = -bb.w;
+            end.x = -end.x;
+            end.y = -end.y;
+            end.z = -end.z;
+            end.w = -end.w;
         }
 
         // pokud jsou quaterniony velmi blízko -> použijeme LERP
         if (dot > 0.9995f)
         {
             // lineární interpolace + normalizace
-            Quaternion r(
-                a.x + t * (bb.x - a.x),
-                a.y + t * (bb.y - a.y),
-                a.z + t * (bb.z - a.z),
-                a.w + t * (bb.w - a.w)
+            Quaternion result(
+                a.x + t * (end.x - a.x),
+                a.y + t * (end.y - a.y),
+                a.z + t * (end.z - a.z),
+                a.w + t * (end.w - a.w)
             );
-            r.normalize();
-            return r;
+            result.normalize();
+            return result;
         }
 
         // SLERP
         float theta = acosf(dot);
         float sinTheta = sinf(theta);
 
-        float w1 = sinf((1.0f - t) * theta) / sinTheta;
-        float w2 = sinf(t * theta) / sinTheta;
+        const float weightA = sinf((1.0f - t) * theta) / sinTheta;
+        const float weightB = sinf(t * theta) / sinTheta;
 
         return Quaternion(
-            a.x * w1 + bb.x * w2,
-            a.y * w1 + bb.y * w2,
-            a.z * w1 + bb.z * w2,
-            a.w * w1 + bb.w * w2
+            a.x * weightA + end.x * weightB,
+            a.y * weightA + end.y * weightB,
+            a.z * weightA + end.z * weightB,
+            a.w * weightA + end.w * weightB
         );
     }
 
     // otoceni o angle kolem osy X / Y / Z (jednotkove)
     static Quaternion RotationX(float angle)
     {
-        float h = angle * 0.5f;
-        return Quaternion(sinf(h), 0, 0, cosf(h));
+        const float half = angle * 0.5f;
+        return Quaternion(sinf(half), 0, 0, cosf(half));
     }
 
     static Quaternion RotationY(float angle)
     {
-        float h = angle * 0.5f;
-        return Quaternion(0, sinf(h), 0, cosf(h));
+        const float half = angle * 0.5f;
+        return Quaternion(0, sinf(half), 0, cosf(half));
     }
 
     static Quaternion RotationZ(float angle)
     {
-        float h = angle * 0.5f;
-        return Quaternion(0, 0, sinf(h), cosf(h));
+        const float half = angle * 0.5f;
+        return Quaternion(0, 0, sinf(half), cosf(half));
     }
 
     // Prida otoceni PO stavajicim: this = q * this, tedy otoceni ve

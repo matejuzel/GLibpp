@@ -110,22 +110,28 @@ struct MeshData
 
         // Normaly matici kofaktoru (kolme zustanou i pri nestejnem meritku):
         // jeji radky jsou vektorove souciny radku matice.
-        const Vec4 a(mtx.at(0, 0), mtx.at(0, 1), mtx.at(0, 2), 0.0f);
-        const Vec4 b(mtx.at(1, 0), mtx.at(1, 1), mtx.at(1, 2), 0.0f);
-        const Vec4 c(mtx.at(2, 0), mtx.at(2, 1), mtx.at(2, 2), 0.0f);
-        const auto row = [](const Vec4& p, const Vec4& q, const float* n)
+        const Vec4 row0(mtx.at(0, 0), mtx.at(0, 1), mtx.at(0, 2), 0.0f);
+        const Vec4 row1(mtx.at(1, 0), mtx.at(1, 1), mtx.at(1, 2), 0.0f);
+        const Vec4 row2(mtx.at(2, 0), mtx.at(2, 1), mtx.at(2, 2), 0.0f);
+        // (p x q) . normal
+        const auto dotWithCross = [](const Vec4& p, const Vec4& q, const float* normal)
         {
-            return (p.y * q.z - p.z * q.y) * n[0] + (p.z * q.x - p.x * q.z) * n[1] + (p.x * q.y - p.y * q.x) * n[2];
+            const float crossX = p.y * q.z - p.z * q.y;
+            const float crossY = p.z * q.x - p.x * q.z;
+            const float crossZ = p.x * q.y - p.y * q.x;
+            return crossX * normal[0] + crossY * normal[1] + crossZ * normal[2];
         };
         for (size_t i = 0; i + 2 < normals.size(); i += 3)
         {
-            float* n = normals.data() + i;
-            const float x = row(b, c, n), y = row(c, a, n), z = row(a, b, n);
+            float* const normal = normals.data() + i;
+            const float x = dotWithCross(row1, row2, normal);
+            const float y = dotWithCross(row2, row0, normal);
+            const float z = dotWithCross(row0, row1, normal);
             const float length = std::sqrt(x * x + y * y + z * z);
-            const float inv = length > 0.0f ? 1.0f / length : 0.0f;
-            n[0] = x * inv;
-            n[1] = y * inv;
-            n[2] = z * inv;
+            const float inverse = length > 0.0f ? 1.0f / length : 0.0f;
+            normal[0] = x * inverse;
+            normal[1] = y * inverse;
+            normal[2] = z * inverse;
         }
         return *this;
     }

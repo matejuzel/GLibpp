@@ -3,6 +3,7 @@
 #include "Mtx4.h"
 #include "Vec4.h"
 
+#include <algorithm>
 #include <cmath>
 #include <vector>
 
@@ -22,42 +23,90 @@ struct MeshBounds
 
 inline MeshBounds computeBounds(const std::vector<Vec4>& vertices) noexcept
 {
-    MeshBounds b;
+    MeshBounds bounds;
     if (vertices.empty())
     {
-        return b;
+        return bounds;
     }
-    b.min = Vec4(vertices[0].x, vertices[0].y, vertices[0].z, 1.0f);
-    b.max = b.min;
+    Vec4 lowest(vertices[0].x, vertices[0].y, vertices[0].z, 1.0f);
+    Vec4 highest = lowest;
     for (const Vec4& v : vertices)
     {
-        if (v.x < b.min.x)
+        lowest.x = std::min(lowest.x, v.x);
+        lowest.y = std::min(lowest.y, v.y);
+        lowest.z = std::min(lowest.z, v.z);
+        highest.x = std::max(highest.x, v.x);
+        highest.y = std::max(highest.y, v.y);
+        highest.z = std::max(highest.z, v.z);
+    }
+    bounds.min = lowest;
+    bounds.max = highest;
+    bounds.bounded = true;
+    return bounds;
+}
+
+inline constexpr int kBoundsCorners = 8;
+
+// Roh obalky (index 0..7): bity 0, 1 a 2 vybiraji v ose x, y a z horni mez.
+inline Vec4 boundsCorner(const MeshBounds& bounds, int index) noexcept
+{
+    const float x = (index & 1) ? bounds.max.x : bounds.min.x;
+    const float y = (index & 2) ? bounds.max.y : bounds.min.y;
+    const float z = (index & 4) ? bounds.max.z : bounds.min.z;
+    return Vec4(x, y, z, 1.0f);
+}
+
+namespace detail
+{
+
+// Kolik zkousenych bodu lezi za kterou rovinou pohledoveho telesa.
+struct OutsideCounts
+{
+    int planes[6] = {};
+
+    // point je v clip prostoru (konvence OpenGL: viditelne je -w <= x, y, z <= w)
+    void add(const Vec4& point) noexcept
+    {
+        if (point.x < -point.w)
         {
-            b.min.x = v.x;
+            ++planes[0];
         }
-        if (v.y < b.min.y)
+        if (point.x > point.w)
         {
-            b.min.y = v.y;
+            ++planes[1];
         }
-        if (v.z < b.min.z)
+        if (point.y < -point.w)
         {
-            b.min.z = v.z;
+            ++planes[2];
         }
-        if (v.x > b.max.x)
+        if (point.y > point.w)
         {
-            b.max.x = v.x;
+            ++planes[3];
         }
-        if (v.y > b.max.y)
+        if (point.z < -point.w)
         {
-            b.max.y = v.y;
+            ++planes[4];
         }
-        if (v.z > b.max.z)
+        if (point.z > point.w)
         {
-            b.max.z = v.z;
+            ++planes[5];
         }
     }
-    b.bounded = true;
-    return b;
+
+    // vsech pointCount zkousenych bodu lezi za touz rovinou
+    bool allBehindOnePlane(int pointCount) const noexcept
+    {
+        for (const int behind : planes)
+        {
+            if (behind == pointCount)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+};
+
 }
 
 // Lezi obalka CELA mimo pohledove teleso? clipFromLocal = projekce * pohled *
@@ -67,65 +116,35 @@ inline MeshBounds computeBounds(const std::vector<Vec4>& vertices) noexcept
 // z obalky urcite nic neni videt (obalka pres roh telesa muze vratit false,
 // i kdyz je cela mimo - pak se mesh nakresli a orezou ho trojuhelniky).
 // Neohranicena obalka (bounded == false) nikdy neni mimo.
-inline bool boundsOutsideClip(const Mtx4& clipFromLocal, const MeshBounds& b) noexcept
+inline bool boundsOutsideClip(const Mtx4& clipFromLocal, const MeshBounds& bounds) noexcept
 {
-    if (!b.bounded)
+    if (!bounds.bounded)
     {
         return false;
     }
-    int outside[6] = { 0, 0, 0, 0, 0, 0 };
-    for (int i = 0; i < 8; ++i)
+    detail::OutsideCounts outside;
+    for (int i = 0; i < kBoundsCorners; ++i)
     {
-        const Vec4 c = clipFromLocal * Vec4((i & 1) ? b.max.x : b.min.x,
-                                            (i & 2) ? b.max.y : b.min.y,
-                                            (i & 4) ? b.max.z : b.min.z, 1.0f);
-        if (c.x < -c.w)
-        {
-            ++outside[0];
-        }
-        if (c.x > c.w)
-        {
-            ++outside[1];
-        }
-        if (c.y < -c.w)
-        {
-            ++outside[2];
-        }
-        if (c.y > c.w)
-        {
-            ++outside[3];
-        }
-        if (c.z < -c.w)
-        {
-            ++outside[4];
-        }
-        if (c.z > c.w)
-        {
-            ++outside[5];
-        }
+        outside.add(clipFromLocal * boundsCorner(bounds, i));
     }
-    for (int n : outside)
-    {
-        if (n == 8)
-        {
-            return true;
-        }
-    }
-    return false;
+    return outside.allBehindOnePlane(kBoundsCorners);
 }
 
 // Lezi obalka CELA uvnitr pohledoveho telesa? Pak to plati i o vsem v ni a
 // neni treba to zkouset zvlast. Neohranicena nikdy.
-inline bool boundsInsideClip(const Mtx4& clipFromLocal, const MeshBounds& b) noexcept
+inline bool boundsInsideClip(const Mtx4& clipFromLocal, const MeshBounds& bounds) noexcept
 {
-    if (!b.bounded)
+    if (!bounds.bounded)
     {
         return false;
     }
-    for (int i = 0; i < 8; ++i)
+    for (int i = 0; i < kBoundsCorners; ++i)
     {
-        const Vec4 c = clipFromLocal * Vec4((i & 1) ? b.max.x : b.min.x, (i & 2) ? b.max.y : b.min.y, (i & 4) ? b.max.z : b.min.z, 1.0f);
-        if (!(std::fabs(c.x) <= c.w && std::fabs(c.y) <= c.w && std::fabs(c.z) <= c.w))
+        const Vec4 corner = clipFromLocal * boundsCorner(bounds, i);
+        const bool insideX = std::fabs(corner.x) <= corner.w;
+        const bool insideY = std::fabs(corner.y) <= corner.w;
+        const bool insideZ = std::fabs(corner.z) <= corner.w;
+        if (!insideX || !insideY || !insideZ)
         {
             return false;
         }
@@ -139,61 +158,34 @@ inline bool boundsInsideClip(const Mtx4& clipFromLocal, const MeshBounds& b) noe
 // t * s, 0 <= t <= 1. Vse, co z obalky muze vzniknout, tak lezi mezi ni a
 // obalkou posunutou o s; mimo je, kdyz jsou obe cele za touz rovinou.
 template <typename Sweep>
-inline bool boundsOutsideClip(const Mtx4& clipFromLocal, const Mtx4& viewFromLocal, const MeshBounds& b, Sweep&& sweep) noexcept
+inline bool boundsOutsideClip(const Mtx4& clipFromLocal, const Mtx4& viewFromLocal, const MeshBounds& bounds,
+    Sweep&& sweep) noexcept
 {
-    if (!b.bounded)
+    if (!bounds.bounded)
     {
         return false;
     }
-    Vec4 clip[8], view[8];
-    for (int i = 0; i < 8; ++i)
+    Vec4 clip[kBoundsCorners];
+    Vec4 view[kBoundsCorners];
+    for (int i = 0; i < kBoundsCorners; ++i)
     {
-        const Vec4 local((i & 1) ? b.max.x : b.min.x, (i & 2) ? b.max.y : b.min.y, (i & 4) ? b.max.z : b.min.z, 1.0f);
+        const Vec4 local = boundsCorner(bounds, i);
         clip[i] = clipFromLocal * local;
         view[i] = viewFromLocal * local;
     }
     const Vec4 shift = sweep(static_cast<const Vec4*>(view));
-    int outside[6] = { 0, 0, 0, 0, 0, 0 };
-    for (const float t : { 0.0f, 1.0f })
+
+    detail::OutsideCounts outside;
+    for (const Vec4& corner : clip)
     {
-        for (const Vec4& c : clip)
-        {
-            const float x = c.x + shift.x * t, y = c.y + shift.y * t;
-            const float z = c.z + shift.z * t, w = c.w + shift.w * t;
-            if (x < -w)
-            {
-                ++outside[0];
-            }
-            if (x > w)
-            {
-                ++outside[1];
-            }
-            if (y < -w)
-            {
-                ++outside[2];
-            }
-            if (y > w)
-            {
-                ++outside[3];
-            }
-            if (z < -w)
-            {
-                ++outside[4];
-            }
-            if (z > w)
-            {
-                ++outside[5];
-            }
-        }
+        const float x = corner.x + shift.x;
+        const float y = corner.y + shift.y;
+        const float z = corner.z + shift.z;
+        const float w = corner.w + shift.w;
+        outside.add(corner);
+        outside.add(Vec4(x, y, z, w));
     }
-    for (int n : outside)
-    {
-        if (n == 16)
-        {
-            return true;
-        }
-    }
-    return false;
+    return outside.allBehindOnePlane(2 * kBoundsCorners);
 }
 
 }

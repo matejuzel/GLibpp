@@ -71,13 +71,9 @@ struct Color
     // factor nesmi byt NaN (prevod na uint8_t by byl nedefinovany).
     static constexpr Color Grayscale(float factor) noexcept
     {
-        const float f =
-            (factor < 0.0f) ? 0.0f :
-            (factor > 1.0f) ? 1.0f :
-            factor;
-
-        const uint8_t v = static_cast<uint8_t>(f * 255.0f);
-        return Color(v, v, v, 255);
+        const float clamped = std::clamp(factor, 0.0f, 1.0f);
+        const uint8_t shade = static_cast<uint8_t>(clamped * 255.0f);
+        return Color(shade, shade, shade, 255);
     }
 
 
