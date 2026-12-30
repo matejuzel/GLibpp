@@ -23,10 +23,17 @@ namespace GLibpp::Assets
 // (Render::submitDrawList).
 struct MeshInstance
 {
-    MeshHandle mesh = MESH_HANDLE_INVALID;               // INVALID = nekresli se nic (tise)
-    Mtx4 localTransform = Mtx4::Identity();              // v prostoru objektu, pouzije se pred svetovou matici
-    Core::Color color = Core::Color::Grayscale(0.3f);    // odstin; neni v materialu, at jdou ruzne odstiny jednou davkou
-    MaterialHandle material = MATERIAL_HANDLE_INVALID;   // INVALID = vychozi material (plny Lambert)
+    // INVALID = nekresli se nic (tise)
+    MeshHandle mesh = MESH_HANDLE_INVALID;
+
+    // v prostoru objektu, pouzije se pred svetovou matici
+    Mtx4 localTransform = Mtx4::Identity();
+
+    // odstin; neni v materialu, at jdou ruzne odstiny jednou davkou
+    Core::Color color = Core::Color::Grayscale(0.3f);
+
+    // INVALID = vychozi material (plny Lambert)
+    MaterialHandle material = MATERIAL_HANDLE_INVALID;
 
     // Kdy se kresli: vzdalenost d pocatku objektu (posunuti localTransform) od
     // kamery v jednotkach sveta, visibleFrom <= d < visibleTo; visibleTo 0 =

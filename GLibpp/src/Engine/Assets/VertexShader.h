@@ -74,7 +74,10 @@ namespace GLibpp::Assets
     // vrchol v souradnicich meshe
     struct VertexInput
     {
-        float x, y, z, w;
+        float x;
+        float y;
+        float z;
+        float w;
     };
 
     // Matice jednoho kresleni po radcich (Mtx4::getRawData).
@@ -86,8 +89,15 @@ namespace GLibpp::Assets
 
     struct VertexPosition
     {
-        float clipX, clipY, clipZ, clipW;   // pred perspektivnim delenim
-        float viewX, viewY, viewZ;          // view space (plocha normala)
+        // pred perspektivnim delenim
+        float clipX;
+        float clipY;
+        float clipZ;
+        float clipW;
+        // view space (plocha normala)
+        float viewX;
+        float viewY;
+        float viewZ;
     };
 
     inline constexpr size_t kMaxVertexBlock = 48;    // bajtu Block

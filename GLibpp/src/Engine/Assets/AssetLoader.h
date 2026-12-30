@@ -50,7 +50,8 @@ namespace GLibpp::Assets
         // searchDirectories: kde findDirectory hleda relativni slozku, v tomto
         // poradi (viz defaultSearchDirectories). Prvni z nich je korenem,
         // dokud hra nezavola setRoot; bez nich pracovni slozka procesu.
-        AssetLoader(ResourceManager& resources, ImageLoad imageLoad, std::vector<std::filesystem::path> searchDirectories)
+        AssetLoader(ResourceManager& resources, ImageLoad imageLoad,
+            std::vector<std::filesystem::path> searchDirectories)
             : m_resources(resources)
             , m_imageLoad(std::move(imageLoad))
             , m_searchDirectories(std::move(searchDirectories))
@@ -131,9 +132,12 @@ namespace GLibpp::Assets
                 }
                 searched += "\n  " + text;
             }
-            throw std::runtime_error("nenalezena slozka s daty '" + std::string(directory) + "'"
-                + (marker.empty() ? std::string() : " se souborem '" + std::string(marker) + "'")
-                + "; hledalo se v:" + searched);
+            std::string what = "nenalezena slozka s daty '" + std::string(directory) + "'";
+            if (!marker.empty())
+            {
+                what += " se souborem '" + std::string(marker) + "'";
+            }
+            throw std::runtime_error(what + "; hledalo se v:" + searched);
         }
 
         // Nastavi koren assetu na slozku, kterou najde findDirectory (stejne
@@ -162,9 +166,12 @@ namespace GLibpp::Assets
         // ResourceManager::meshGetDynamic se projevi u vsech, kdo ho pouzivaji.
         MeshHandle mesh(std::string_view file)
         {
-            return cached(m_meshes, resolve(file),
-                [this](MeshHandle h) { return m_resources.meshIsValid(h); },
-                [this](const std::string& path) { return m_resources.meshRegister(m_importer.load(path).mesh); });
+            const auto isValid = [this](MeshHandle h) { return m_resources.meshIsValid(h); };
+            const auto load = [this](const std::string& path)
+            {
+                return m_resources.meshRegister(m_importer.load(path).mesh);
+            };
+            return cached(m_meshes, resolve(file), isValid, load);
         }
 
         // Textura z obrazku (formaty podle dekoderu hostitele: JPEG, PNG, BMP).
@@ -172,9 +179,12 @@ namespace GLibpp::Assets
         // (ResourceManager::textureSetDebugTint).
         TextureHandle texture(std::string_view file)
         {
-            return cached(m_textures, resolve(file),
-                [this](TextureHandle h) { return m_resources.textureIsValid(h); },
-                [this](const std::string& path) { return m_resources.textureRegister(m_imageLoad(path)); });
+            const auto isValid = [this](TextureHandle h) { return m_resources.textureIsValid(h); };
+            const auto load = [this](const std::string& path)
+            {
+                return m_resources.textureRegister(m_imageLoad(path));
+            };
+            return cached(m_textures, resolve(file), isValid, load);
         }
 
         // Normalova mapa z obrazku vysek (normalMapFromHeight). Tentyz soubor
@@ -185,9 +195,12 @@ namespace GLibpp::Assets
             {
                 return m_resources.textureRegister(TextureData{});   // ohlasi se jako neplatna textura
             }
-            return cached(m_normalMaps[depth], resolve(file),
-                [this](TextureHandle h) { return m_resources.textureIsValid(h); },
-                [&](const std::string& path) { return m_resources.textureRegister(Assets::normalMapFromHeight(m_imageLoad(path), depth)); });
+            const auto isValid = [this](TextureHandle h) { return m_resources.textureIsValid(h); };
+            const auto load = [this, depth](const std::string& path)
+            {
+                return m_resources.textureRegister(Assets::normalMapFromHeight(m_imageLoad(path), depth));
+            };
+            return cached(m_normalMaps[depth], resolve(file), isValid, load);
         }
 
     private:
@@ -204,9 +217,10 @@ namespace GLibpp::Assets
         static HandleT cached(std::map<std::filesystem::path, HandleT>& cache, const std::filesystem::path& path,
                               IsValid&& isValid, Load&& load)
         {
-            if (const auto it = cache.find(path); it != cache.end())
+            const auto known = cache.find(path);
+            if (known != cache.end())
             {
-                return it->second;
+                return known->second;
             }
             const HandleT handle = load(Core::pathToUtf8(path));
             if (isValid(handle))

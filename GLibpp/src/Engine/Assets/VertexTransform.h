@@ -33,12 +33,12 @@ namespace GLibpp::Assets
             out.viewY = m[4] * in.x + m[5] * in.y + m[6] * in.z + m[7] * in.w;
             out.viewZ = m[8] * in.x + m[9] * in.y + m[10] * in.z + m[11] * in.w;
             const float w = m[12] * in.x + m[13] * in.y + m[14] * in.z + m[15] * in.w;
-            if (w != 1.0f)
+            if (w != 1.0f)   // jen neafinni model
             {
                 out.viewX /= w;
                 out.viewY /= w;
                 out.viewZ /= w;
-            }   // jen neafinni model
+            }
             return out;
         }
 

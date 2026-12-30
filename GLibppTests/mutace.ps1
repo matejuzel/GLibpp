@@ -260,42 +260,46 @@ $mutations = @(
            New = '' }) },
 
     @{ Name = "sada: obalka objektu bez jeho transformace"; File = $staticSet; Edits = @(
-        @{ Old = 'const Vec4 p = model * Vec4('
-           New = 'const Vec4 p = Vec4(' }) },
+        @{ Old = 'const Vec4 corner = model * Geometry::boundsCorner(local, i);'
+           New = 'const Vec4 corner = Geometry::boundsCorner(local, i);' }) },
 
     @{ Name = "sada: objekt s neplatnou polohou se zahazuje s bunkou"; File = $staticSet; Edits = @(
-        @{ Old = '                if (!std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z) || p.w != 1.0f)
+        @{ Old = '                if (!finite || !affine)
                 {
-                    return {};
+                    return Geometry::MeshBounds{};   // obalka by neplatila
                 }'
-           New = '' }) },
+           New = '(void)finite; (void)affine;' }) },
 
     @{ Name = "sada: neafinni model se pocita do obalky"; File = $staticSet; Edits = @(
-        @{ Old = 'if (!std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z) || p.w != 1.0f)'
-           New = 'if (!std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z))' }) },
+        @{ Old = 'const bool affine = corner.w == 1.0f;'
+           New = 'const bool affine = true;' }) },
 
     @{ Name = "sada: sada se nerozdeli na bunky"; File = $staticSet; Edits = @(
         @{ Old = 'if (last - first <= target)'
            New = 'if (last - first <= entries.size())' }) },
 
     @{ Name = "sada: bunky se deli bez ohledu na polohu"; File = $staticSet; Edits = @(
-        @{ Old = 'return ca != cb ? ca < cb : a.source < b.source;'
-           New = '(void)ca; (void)cb; return a.source < b.source;' }) },
+        @{ Old = 'if (centerA != centerB)'
+           New = 'if (false && centerA != centerB)' }) },
 
     @{ Name = "sada: mesh a material se do useku neseskupi"; File = $staticSet; Edits = @(
         @{ Old = 'return std::tie(a.run, a.cell, a.source) < std::tie(b.run, b.cell, b.source);'
            New = 'return std::tie(a.cell, a.source) < std::tie(b.cell, b.source);' }) },
 
     @{ Name = "sada: material neni soucasti useku"; File = $staticSet; Edits = @(
-        @{ Old = 'in.material.index, in.material.generation);'
+        @{ Old = 'material.index, material.generation);'
            New = '0u, 0u);' }) },
 
     @{ Name = "sada: nejdelsi usek se nepocita"; File = $staticSet; Edits = @(
-        @{ Old = 'set.largestRun = (std::max)(set.largestRun, ++inRun);'
-           New = '++inRun;' }) },
+        @{ Old = 'largestRun = (std::max)(largestRun, itemsInRun);'
+           New = '' }) },
+
+    @{ Name = "sada: koule kolem objektu ma mensi polomer"; File = $staticSet; Edits = @(
+        @{ Old = 'std::sqrt(halfX * halfX + halfY * halfY + halfZ * halfZ)'
+           New = 'halfX' }) },
 
     @{ Name = "sada: instance bez meshe se nevynecha"; File = $staticSet; Edits = @(
-        @{ Old = '                if (in.mesh == MESH_HANDLE_INVALID)
+        @{ Old = '                if (mesh == MESH_HANDLE_INVALID)
                 {
                     continue;
                 }'
@@ -325,12 +329,12 @@ $mutations = @(
            New = 'return distanceSquared > from &&' }) },
 
     @{ Name = "sada: rozsah vzdalenosti casti je jen z prvni polozky"; File = "GLibpp\src\Engine\Assets\StaticSet.h"; Edits = @(
-        @{ Old = 'void join(const Range& o)
+        @{ Old = 'void join(const Range& other)
             {
-                from = (std::min)(from, o.from);
-                to = (std::max)(to, o.to);
+                from = (std::min)(from, other.from);
+                to = (std::max)(to, other.to);
             }'
-           New = 'void join(const Range& o) {  }' }) },
+           New = 'void join(const Range&) {  }' }) },
 
     @{ Name = "sada: rozsah vzdalenosti casti bez polomeru pocatku"; File = $submit; Edits = @(
         @{ Old = 'const float radius = origins.radius + slack;'
@@ -401,8 +405,8 @@ $mutations = @(
            New = '' }) },
 
     @{ Name = "sada: zmena zapeceneho meshe se nehlasi"; File = $resourceManager; Edits = @(
-        @{ Old = '(void)rejected(h.index < meshInStaticSet.size() && meshInStaticSet[h.index] != 0, Misuse::BakedMeshChanged, "meshGetDynamic");'
-           New = '' }) },
+        @{ Old = '(void)rejected(baked, Misuse::BakedMeshChanged, "meshGetDynamic");'
+           New = '(void)baked;' }) },
 
     @{ Name = "simulace: publikuje se obraz s casem posledniho pouziti snimku"; File = $logicSnapshot; Edits = @(
         @{ Old = "    out.tickTime = tickTime;`n`n    if constexpr"
@@ -1029,8 +1033,8 @@ $mutations = @(
            New = 'api.DepthMask(1);' }) },
 
     @{ Name = "sada: pruhledna polozka se kresli mezi ostatnimi"; File = $staticSet; Edits = @(
-        @{ Old = 'if (isBlended(in.material))'
-           New = 'if (false && isBlended(in.material))' }) },
+        @{ Old = 'if (isBlended(material))'
+           New = 'if (false && isBlended(material))' }) },
 
     @{ Name = "sada: pruhledne polozky v opacnem poradi"; File = $staticSet; Edits = @(
         @{ Old = 'set.blended.push_back(BlendedItem{'
@@ -1578,8 +1582,10 @@ $mutations = @(
         @{ Old = 'specular ? material.specular : 0.0f'
            New = 'material.specular' }) },
     @{ Name = "odlesk: nekonecny projde"; File = $resourceManager; Edits = @(
-        @{ Old = 'std::isfinite(material.specular) && std::isfinite(material.shininess)'
-           New = 'true' }) },
+        @{ Old = '
+                && std::isfinite(material.specular)
+                && std::isfinite(material.shininess);'
+           New = ';' }) },
     @{ Name = "relief: opengl smer nahoru prohozeny"; File = $glslMeshFragment; Edits = @(
         @{ Old = '- below * map.y'
            New = '+ below * map.y' }) },
@@ -1635,19 +1641,19 @@ $mutations = @(
         @{ Old = 'withContent(material.normalMap)'
            New = 'material.normalMap' }) },
     @{ Name = "relief: cizi mapa projde"; File = $resourceManager; Edits = @(
-        @{ Old = '(material.normalMap == TEXTURE_HANDLE_INVALID || textures.isValid(material.normalMap))'
-           New = 'true' }) },
+        @{ Old = 'const bool normalMapOk = isNoneOrValid(material.normalMap);'
+           New = 'const bool normalMapOk = true;' }) },
     @{ Name = "relief: nekonecna sila projde"; File = $resourceManager; Edits = @(
         @{ Old = 'std::isfinite(material.normalStrength)'
            New = 'true' }) },
     @{ Name = "relief: vyska: okraje nenavazuji"; File = "GLibpp\src\Engine\Assets\NormalMap.h"; Edits = @(
-        @{ Old = 'y % h) * w + x % w'
-           New = 'std::min(y, h - 1)) * w + std::min(x, w - 1)' }) },
+        @{ Old = 'size_t(y % rows) * columns + x % columns'
+           New = 'size_t(std::min(y, rows - 1)) * columns + std::min(x, columns - 1)' }) },
     @{ Name = "relief: vyska: svah dolu prohozeny"; File = "GLibpp\src\Engine\Assets\NormalMap.h"; Edits = @(
-        @{ Old = 'ny = -up'
-           New = 'ny = up' }) },
+        @{ Old = 'normalY = -up'
+           New = 'normalY = up' }) },
     @{ Name = "relief: vyska: sklon zavisi na rozliseni"; File = "GLibpp\src\Engine\Assets\NormalMap.h"; Edits = @(
-        @{ Old = '-across * scale * float(w)'
+        @{ Old = '-across * scale * float(columns)'
            New = '-across * scale * 16.0f' }) },
     @{ Name = "relief: nacitani: hloubka neni v klici"; File = $assetLoader; Edits = @(
         @{ Old = 'm_normalMaps[depth]'
@@ -3649,7 +3655,7 @@ $mutations = @(
     @{ Name = "parametry shaderu: prepare dostane vychozi"; File = $vertexProgram; Edits = @(
         @{ Old = '            if (params)
             {
-                std::memcpy(&p, params, sizeof(p));
+                std::memcpy(&typedParams, params, sizeof(typedParams));
             }'
            New = '' }) },
     @{ Name = "odrezani: shader bez sweep se bere jako nehybny"; File = $submit; Edits = @(
@@ -3836,9 +3842,9 @@ $mutations = @(
     @{ Name = "mista: upload walk neprekoci streamovane misto"; File = $resourceManager; Edits = @(
         @{ Old = 'if (!textureIsStreamed(h))
                 {
-                    f(h, t);
+                    f(h, texture);
                 }'
-           New = 'f(h, t);' }) },
+           New = 'f(h, texture);' }) },
 
     @{ Name = "mista: nahradni textura smi byt dynamicka"; File = $resourceManager; Edits = @(
         @{ Old = 'const bool fallbackOk = textures.isValid(fallback) && !textures.get(fallback).dynamic;'
@@ -4239,8 +4245,8 @@ $mutations = @(
 
     # binarni format siti .glmesh (Streaming-6)
     @{ Name = "glmesh: delsi soubor projde"; File = $glmesh; Edits = @(
-        @{ Old = 'if (uint64_t(size) != h.totalSize)'
-           New = 'if (uint64_t(size) < h.totalSize)' }) },
+        @{ Old = 'if (uint64_t(size) != header.totalSize)'
+           New = 'if (uint64_t(size) < header.totalSize)' }) },
 
     @{ Name = "glmesh: index mimo vrcholy projde"; File = $glmesh; Edits = @(
         @{ Old = 'if (indices[i] >= vertexCount)'
@@ -4259,12 +4265,12 @@ $mutations = @(
            New = 'if (false)' }) },
 
     @{ Name = "glmesh: velikost se pocita v 32 bitech"; File = $glmesh; Edits = @(
-        @{ Old = 'h.positionBytes = uint64_t(h.vertexCount) * 12u;'
-           New = 'h.positionBytes = uint32_t(h.vertexCount * 12u);' }) },
+        @{ Old = 'header.positionBytes = uint64_t(header.vertexCount) * 12u;'
+           New = 'header.positionBytes = uint32_t(header.vertexCount * 12u);' }) },
 
     @{ Name = "glmesh: nulovy pocet indexu projde"; File = $glmesh; Edits = @(
-        @{ Old = 'if (h.indexCount == 0 || h.indexCount % 3 != 0)'
-           New = 'if (h.indexCount % 3 != 0)' }) },
+        @{ Old = 'if (header.indexCount == 0 || header.indexCount % 3 != 0)'
+           New = 'if (header.indexCount % 3 != 0)' }) },
 
     @{ Name = "glmesh: nekonecno v pozici projde"; File = $glmesh; Edits = @(
         @{ Old = 'if (!std::isfinite(xyz[0]) || !std::isfinite(xyz[1]) || !std::isfinite(xyz[2]))'
@@ -4280,32 +4286,32 @@ $mutations = @(
            New = 'uvs.push_back(v);' }) },
 
     @{ Name = "obj: obecna cesta bere vt podle indexu pozice"; File = $objLoader; Edits = @(
-        @{ Old = 'outUvs.push_back(uvs[2 * size_t(c.uv)]);'
-           New = 'outUvs.push_back(uvs[2 * size_t(c.position)]);' }) },
+        @{ Old = 'outUvs.push_back(uvs[2 * size_t(corner.uv)]);'
+           New = 'outUvs.push_back(uvs[2 * size_t(corner.position)]);' }) },
 
     @{ Name = "obj: dvojice (v, vt) se nerozlisuji podle vt"; File = $objLoader; Edits = @(
-        @{ Old = 'const uint64_t key = (static_cast<uint64_t>(c.position) << 32) | c.uv;'
-           New = 'const uint64_t key = static_cast<uint64_t>(c.position);' }) },
+        @{ Old = 'const uint64_t key = (static_cast<uint64_t>(corner.position) << 32) | corner.uv;'
+           New = 'const uint64_t key = static_cast<uint64_t>(corner.position);' }) },
 
     @{ Name = "obj: rychla cesta bez kontroly shody indexu"; File = $objLoader; Edits = @(
-        @{ Old = 'sameIndex = corners[i].position == corners[i].uv;'
-           New = 'sameIndex = true;' }) },
+        @{ Old = 'if (corner.position != corner.uv)'
+           New = 'if (false)' }) },
 
     @{ Name = "obj: smichane facy s vt a bez nej projdou"; File = $objLoader; Edits = @(
-        @{ Old = '                {
-                    fail("facy s vt a bez vt nejdou smichat", lineNo);
-                }'
-           New = '                    ;' }) },
+        @{ Old = '            {
+                fail("facy s vt a bez vt nejdou smichat", lineNo);
+            }'
+           New = '                ;' }) },
 
     @{ Name = "obj: vt bez v se odmitne"; File = $objLoader; Edits = @(
         @{ Old = 'float v = vToken.empty() ? 0.0f : parseFloat(vToken, lineNo);'
            New = 'float v = parseFloat(vToken, lineNo);' }) },
 
     @{ Name = "obj: fac s vt jen u nekterych rohu projde"; File = $objLoader; Edits = @(
-        @{ Old = '                if (withUv != 0 && withUv != face.size())
-                {
-                    fail("fac ma vt jen u nekterych rohu", lineNo);
-                }'
+        @{ Old = '            if (withUv != 0 && withUv != face.size())
+            {
+                fail("fac ma vt jen u nekterych rohu", lineNo);
+            }'
            New = '' }) },
 
     @{ Name = "obj: BOM na zacatku souboru se neodstrani (Chyba-11)"; File = $objLoader; Edits = @(
@@ -5107,8 +5113,8 @@ $mutations = @(
                 return TARGET_INVALID;'
            New = '                return TARGET_INVALID;' }) },
     @{ Name = "kontrakt: material s cizi texturou projde"; File = $resourceManager; Edits = @(
-        @{ Old = '(material.texture == TEXTURE_HANDLE_INVALID || textures.isValid(material.texture))'
-           New = 'true' }) },
+        @{ Old = 'const bool textureOk = isNoneOrValid(material.texture);'
+           New = 'const bool textureOk = true;' }) },
     @{ Name = "kontrakt: zachyceni do nezname textury se nenahlasi"; File = $submit; Edits = @(
         @{ Old = '                    misuse(SubmitMisuse::UnknownCaptureTexture, texture);'
            New = '' }) },
@@ -5128,8 +5134,8 @@ $mutations = @(
                 }'
            New = '' }) },
     @{ Name = "kontrakt: material bez textury se odmitne"; File = $resourceManager; Edits = @(
-        @{ Old = '(material.texture == TEXTURE_HANDLE_INVALID || textures.isValid(material.texture))'
-           New = 'textures.isValid(material.texture)' }) },
+        @{ Old = 'const bool textureOk = isNoneOrValid(material.texture);'
+           New = 'const bool textureOk = textures.isValid(material.texture);' }) },
     @{ Name = "kontrakt: zachyceni do INVALID textury se hlasi jako chyba hry"; File = $submit; Edits = @(
         @{ Old = '                if (texture == Assets::TEXTURE_HANDLE_INVALID)
                 {
@@ -5140,11 +5146,11 @@ $mutations = @(
         @{ Old = 'r.drawingState.depthbufferHandle = r.checkedTarget(c.target.target, SubmitMisuse::UnknownDepthbuffer);'
            New = 'r.drawingState.depthbufferHandle = r.checkedTarget(c.target.target, SubmitMisuse::UnknownFramebuffer);' }) },
     @{ Name = "kontrakt: material se shaderem mimo vycet projde"; File = $resourceManager; Edits = @(
-        @{ Old = 'static_cast<uint32_t>(material.shader) < static_cast<uint32_t>(FragmentShaderId::Count)'
-           New = 'true' }) },
+        @{ Old = 'shader < static_cast<uint32_t>(FragmentShaderId::Count)'
+           New = '(shader, true)' }) },
     @{ Name = "kontrakt: material se shaderem Count projde"; File = $resourceManager; Edits = @(
-        @{ Old = 'static_cast<uint32_t>(material.shader) < static_cast<uint32_t>(FragmentShaderId::Count)'
-           New = 'static_cast<uint32_t>(material.shader) <= static_cast<uint32_t>(FragmentShaderId::Count)' }) },
+        @{ Old = 'shader < static_cast<uint32_t>(FragmentShaderId::Count)'
+           New = 'shader <= static_cast<uint32_t>(FragmentShaderId::Count)' }) },
     @{ Name = "kontrakt: registrace materialu po freeze projde"; File = $resourceManager; Edits = @(
         @{ Old = '            if (rejected(isFrozen(), Misuse::AfterFreeze, "materialRegister"))
             {

@@ -20,33 +20,33 @@ namespace
     }
 
     // orizne uvodni/koncove mezery a pripadny \r (soubory s CRLF ctene po \n)
-    std::string_view trim(std::string_view s)
+    std::string_view trim(std::string_view text)
     {
-        while (!s.empty() && isSpace(s.front()))
+        while (!text.empty() && isSpace(text.front()))
         {
-            s.remove_prefix(1);
+            text.remove_prefix(1);
         }
-        while (!s.empty() && (isSpace(s.back()) || s.back() == '\r'))
+        while (!text.empty() && (isSpace(text.back()) || text.back() == '\r'))
         {
-            s.remove_suffix(1);
+            text.remove_suffix(1);
         }
-        return s;
+        return text;
     }
 
     // vrati dalsi whitespace-oddeleny token a posune vstup za nej; prazdny token = konec radku
-    std::string_view nextToken(std::string_view& s)
+    std::string_view nextToken(std::string_view& text)
     {
-        while (!s.empty() && isSpace(s.front()))
+        while (!text.empty() && isSpace(text.front()))
         {
-            s.remove_prefix(1);
+            text.remove_prefix(1);
         }
         size_t end = 0;
-        while (end < s.size() && !isSpace(s[end]))
+        while (end < text.size() && !isSpace(text[end]))
         {
             ++end;
         }
-        std::string_view token = s.substr(0, end);
-        s.remove_prefix(end);
+        std::string_view token = text.substr(0, end);
+        text.remove_prefix(end);
         return token;
     }
 
@@ -117,13 +117,15 @@ namespace
     Corner parseCorner(std::string_view token, size_t positionCount, size_t uvCount, size_t lineNo)
     {
         const size_t slash = token.find('/');
-        const std::string_view positionPart = (slash == std::string_view::npos) ? token : token.substr(0, slash);
-        Corner corner{ resolveIndex(positionPart, positionCount, token, lineNo), kNoUv };
+        const std::string_view positionPart = token.substr(0, slash);   // bez lomitka cely token
+        Corner corner{
+            .position = resolveIndex(positionPart, positionCount, token, lineNo),
+            .uv = kNoUv,
+        };
         if (slash != std::string_view::npos)
         {
-            std::string_view rest = token.substr(slash + 1);
-            const size_t slash2 = rest.find('/');
-            const std::string_view uvPart = (slash2 == std::string_view::npos) ? rest : rest.substr(0, slash2);
+            const std::string_view rest = token.substr(slash + 1);
+            const std::string_view uvPart = rest.substr(0, rest.find('/'));
             if (!uvPart.empty())
             {
                 corner.uv = resolveIndex(uvPart, uvCount, token, lineNo);
@@ -131,6 +133,184 @@ namespace
         }
         return corner;
     }
+
+    // Sbira geometrii ze souboru radek po radku.
+    class ObjReader
+    {
+
+    public:
+
+        void readLine(std::string_view line)
+        {
+            ++lineNo;
+            line = trim(line);
+            if (line.empty() || line.front() == '#')
+            {
+                return;
+            }
+
+            const std::string_view keyword = nextToken(line);
+            if (keyword == "v")
+            {
+                readPosition(line);
+            }
+            else if (keyword == "vt")
+            {
+                readUv(line);
+            }
+            else if (keyword == "f")
+            {
+                readFace(line);
+            }
+            // vn, vp, s, o, g, l, p a nezname keywordy tise preskakujeme, a
+            // zatim i mtllib a usemtl: az ModelData dostane materialy, tady se
+            // sesbira jmeno .mtl souboru a hranice usemtl skupin
+        }
+
+        // Vola se jednou, po poslednim radku (data se odtud presunou).
+        GLibpp::Geometry::MeshData takeMesh()
+        {
+            if (positions.empty() || corners.empty())
+            {
+                throw std::runtime_error("ObjLoader: data neobsahuji zadnou pouzitelnou geometrii (v + f)");
+            }
+            if (cornersWithUv == 0)
+            {
+                return GLibpp::Geometry::MeshData{ std::move(positions), positionIndices() };
+            }
+            // rychla cesta: vt ke kazde pozici se stejnym indexem (tak pise
+            // vetsina exportu terenu) - vrcholy zustanou, jak jsou
+            if (uvsFollowPositions())
+            {
+                return GLibpp::Geometry::MeshData{ std::move(positions), positionIndices(), std::move(uvs) };
+            }
+            return joinPositionsWithUvs();
+        }
+
+    private:
+
+        void readPosition(std::string_view line)
+        {
+            const float x = parseFloat(nextToken(line), lineNo);
+            const float y = parseFloat(nextToken(line), lineNo);
+            const float z = parseFloat(nextToken(line), lineNo);
+            // pripadny 4. parametr (w) a barevne rozsireni (r g b) ignorujeme - w drzime 1
+            positions.emplace_back(x, y, z, 1.0f);
+        }
+
+        void readUv(std::string_view line)
+        {
+            const float u = parseFloat(nextToken(line), lineNo);
+            // v je podle specifikace volitelne (vychozi 0)
+            const std::string_view vToken = nextToken(line);
+            const float v = vToken.empty() ? 0.0f : parseFloat(vToken, lineNo);
+            // OBJ: v = 0 dole; MeshData: v = 0 horni radek textury
+            uvs.push_back(u);
+            uvs.push_back(1.0f - v);
+        }
+
+        void readFace(std::string_view line)
+        {
+            face.clear();
+            for (std::string_view token = nextToken(line); !token.empty(); token = nextToken(line))
+            {
+                face.push_back(parseCorner(token, positions.size(), uvs.size() / 2, lineNo));
+            }
+            if (face.size() < 3)
+            {
+                fail("fac ma mene nez 3 vrcholy", lineNo);
+            }
+
+            size_t withUv = 0;
+            for (const Corner& corner : face)
+            {
+                if (corner.uv != kNoUv)
+                {
+                    ++withUv;
+                }
+            }
+            if (withUv != 0 && withUv != face.size())
+            {
+                fail("fac ma vt jen u nekterych rohu", lineNo);
+            }
+            if (!corners.empty() && (withUv != 0) != (cornersWithUv != 0))
+            {
+                fail("facy s vt a bez vt nejdou smichat", lineNo);
+            }
+
+            // fan triangulace - trojuhelniky projdou beze zmeny, polygony se rozpadnou
+            for (size_t i = 1; i + 1 < face.size(); ++i)
+            {
+                corners.push_back(face[0]);
+                corners.push_back(face[i]);
+                corners.push_back(face[i + 1]);
+            }
+            if (withUv != 0)
+            {
+                cornersWithUv += 3 * (face.size() - 2);
+            }
+        }
+
+        std::vector<uint32_t> positionIndices() const
+        {
+            std::vector<uint32_t> indices;
+            indices.reserve(corners.size());
+            for (const Corner& corner : corners)
+            {
+                indices.push_back(corner.position);
+            }
+            return indices;
+        }
+
+        // kazda pozice ma vt se stejnym indexem
+        bool uvsFollowPositions() const
+        {
+            if (uvs.size() / 2 != positions.size())
+            {
+                return false;
+            }
+            for (const Corner& corner : corners)
+            {
+                if (corner.position != corner.uv)
+                {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        // obecne: kazda dvojice (pozice, vt) je jeden vrchol meshe
+        GLibpp::Geometry::MeshData joinPositionsWithUvs() const
+        {
+            std::unordered_map<uint64_t, uint32_t> vertexOf;
+            vertexOf.reserve(corners.size());
+            std::vector<uint32_t> indices;
+            indices.reserve(corners.size());
+            std::vector<Vec4> outPositions;
+            std::vector<float> outUvs;
+            for (const Corner& corner : corners)
+            {
+                const uint64_t key = (static_cast<uint64_t>(corner.position) << 32) | corner.uv;
+                const uint32_t newVertex = static_cast<uint32_t>(outPositions.size());
+                const auto [found, inserted] = vertexOf.try_emplace(key, newVertex);
+                if (inserted)
+                {
+                    outPositions.push_back(positions[corner.position]);
+                    outUvs.push_back(uvs[2 * size_t(corner.uv)]);
+                    outUvs.push_back(uvs[2 * size_t(corner.uv) + 1]);
+                }
+                indices.push_back(found->second);
+            }
+            return GLibpp::Geometry::MeshData{ std::move(outPositions), std::move(indices), std::move(outUvs) };
+        }
+
+        size_t lineNo = 0;
+        std::vector<Vec4> positions;
+        std::vector<float> uvs;         // [u0, v0, u1, v1, ...], v uz otocene (1 - v)
+        std::vector<Corner> corners;    // rohy trojuhelniku po trojicich
+        size_t cornersWithUv = 0;
+        std::vector<Corner> face;       // jeden fac; clen, aby se alokoval jen jednou
+    };
 
 }
 
@@ -144,11 +324,6 @@ namespace GLibpp::Assets
 
     Geometry::MeshData ObjLoader::LoadFromString(const std::string& text)
     {
-        std::vector<Vec4> positions;
-        std::vector<float> uvs;              // [u0, v0, u1, v1, ...], v uz otocene (1 - v)
-        std::vector<Corner> corners;         // rohy trojuhelniku po trojicich
-        size_t cornersWithUv = 0;
-
         std::string_view rest(text);
         // UTF-8 BOM na zacatku (soubor ulozeny v Notepadu): drive se s nim
         // prvni radek tise zahodil jako neznamy keyword a indexy facu se
@@ -157,142 +332,20 @@ namespace GLibpp::Assets
         {
             rest.remove_prefix(3);
         }
-        size_t lineNo = 0;
-        std::vector<Corner> face; // scratch pro jeden fac, alokuje se jen jednou
 
+        ObjReader reader;
         while (!rest.empty())
         {
-            size_t newline = rest.find('\n');
-            std::string_view line = rest.substr(0, newline == std::string_view::npos ? rest.size() : newline);
-            rest.remove_prefix(newline == std::string_view::npos ? rest.size() : newline + 1);
-            ++lineNo;
-
-            line = trim(line);
-            if (line.empty() || line.front() == '#')
+            const size_t newline = rest.find('\n');
+            if (newline == std::string_view::npos)
             {
-                continue;
+                reader.readLine(rest);
+                break;
             }
-
-            std::string_view keyword = nextToken(line);
-
-            if (keyword == "v")
-            {
-                float x = parseFloat(nextToken(line), lineNo);
-                float y = parseFloat(nextToken(line), lineNo);
-                float z = parseFloat(nextToken(line), lineNo);
-                // pripadny 4. parametr (w) a barevne rozsireni (r g b) ignorujeme - w drzime 1
-                positions.emplace_back(x, y, z, 1.0f);
-            }
-            else if (keyword == "vt")
-            {
-                float u = parseFloat(nextToken(line), lineNo);
-                // v je podle specifikace volitelne (vychozi 0)
-                const std::string_view vToken = nextToken(line);
-                float v = vToken.empty() ? 0.0f : parseFloat(vToken, lineNo);
-                // OBJ: v = 0 dole; MeshData: v = 0 horni radek textury
-                uvs.push_back(u);
-                uvs.push_back(1.0f - v);
-            }
-            else if (keyword == "f")
-            {
-                face.clear();
-                for (std::string_view token = nextToken(line); !token.empty(); token = nextToken(line))
-                {
-                    face.push_back(parseCorner(token, positions.size(), uvs.size() / 2, lineNo));
-                }
-                if (face.size() < 3)
-                {
-                    fail("fac ma mene nez 3 vrcholy", lineNo);
-                }
-
-                size_t withUv = 0;
-                for (const Corner& c : face)
-                {
-                    if (c.uv != kNoUv)
-                    {
-                        ++withUv;
-                    }
-                }
-                if (withUv != 0 && withUv != face.size())
-                {
-                    fail("fac ma vt jen u nekterych rohu", lineNo);
-                }
-                if (!corners.empty() && (withUv != 0) != (cornersWithUv != 0))
-                {
-                    fail("facy s vt a bez vt nejdou smichat", lineNo);
-                }
-
-                // fan triangulace - trojuhelniky projdou beze zmeny, polygony se rozpadnou
-                for (size_t i = 1; i + 1 < face.size(); ++i)
-                {
-                    corners.push_back(face[0]);
-                    corners.push_back(face[i]);
-                    corners.push_back(face[i + 1]);
-                }
-                if (withUv != 0)
-                {
-                    cornersWithUv += 3 * (face.size() - 2);
-                }
-            }
-            else if (keyword == "mtllib" || keyword == "usemtl")
-            {
-                // materialy zatim nepodporujeme; az ModelData dostane materialy,
-                // tady se sesbira jmeno .mtl souboru a hranice usemtl skupin
-            }
-            // vn, vp, s, o, g, l, p a nezname keywordy tise preskakujeme
+            reader.readLine(rest.substr(0, newline));
+            rest.remove_prefix(newline + 1);
         }
-
-        if (positions.empty() || corners.empty())
-        {
-            throw std::runtime_error("ObjLoader: data neobsahuji zadnou pouzitelnou geometrii (v + f)");
-        }
-
-        std::vector<uint32_t> indices;
-        indices.reserve(corners.size());
-
-        if (cornersWithUv == 0)
-        {
-            for (const Corner& c : corners)
-            {
-                indices.push_back(c.position);
-            }
-            return Geometry::MeshData{ std::move(positions), std::move(indices) };
-        }
-
-        // rychla cesta: vt ke kazde pozici se stejnym indexem (tak pise
-        // vetsina exportu terenu) - vrcholy zustanou, jak jsou
-        bool sameIndex = (uvs.size() / 2 == positions.size());
-        for (size_t i = 0; sameIndex && i < corners.size(); ++i)
-        {
-            sameIndex = corners[i].position == corners[i].uv;
-        }
-        if (sameIndex)
-        {
-            for (const Corner& c : corners)
-            {
-                indices.push_back(c.position);
-            }
-            return Geometry::MeshData{ std::move(positions), std::move(indices), std::move(uvs) };
-        }
-
-        // obecne: kazda dvojice (pozice, vt) je jeden vrchol Meshe
-        std::unordered_map<uint64_t, uint32_t> vertexOf;
-        vertexOf.reserve(corners.size());
-        std::vector<Vec4> outPositions;
-        std::vector<float> outUvs;
-        for (const Corner& c : corners)
-        {
-            const uint64_t key = (static_cast<uint64_t>(c.position) << 32) | c.uv;
-            auto [it, inserted] = vertexOf.try_emplace(key, static_cast<uint32_t>(outPositions.size()));
-            if (inserted)
-            {
-                outPositions.push_back(positions[c.position]);
-                outUvs.push_back(uvs[2 * size_t(c.uv)]);
-                outUvs.push_back(uvs[2 * size_t(c.uv) + 1]);
-            }
-            indices.push_back(it->second);
-        }
-        return Geometry::MeshData{ std::move(outPositions), std::move(indices), std::move(outUvs) };
+        return reader.takeMesh();
     }
 
     ModelData ObjLoader::load(const std::string& path) const

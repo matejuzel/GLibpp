@@ -3,6 +3,7 @@
 #include "TextureData.h"
 #include "ValueNoise.h"
 
+#include <algorithm>
 #include <cstdint>
 
 namespace GLibpp::Assets
@@ -23,23 +24,24 @@ namespace GLibpp::Assets
         // s frekvenci, takze dlazdicovatelnost zustava zachovana
         inline float texFractal(float u, float v, uint32_t basePeriod, uint32_t seed, int octaves) noexcept
         {
-            float sum = 0.0f, amp = 1.0f, norm = 0.0f;
+            float sum = 0.0f;
+            float amplitudeSum = 0.0f;
+            float amplitude = 1.0f;
             uint32_t period = basePeriod;
-            for (int o = 0; o < octaves; ++o)
+            for (int octave = 0; octave < octaves; ++octave)
             {
-                sum += Math::valueNoise(u * float(period), v * float(period),
-                                        seed + uint32_t(o) * 101u, period) * amp;
-                norm += amp;
-                amp *= 0.5f;
+                const uint32_t octaveSeed = seed + uint32_t(octave) * 101u;
+                sum += Math::valueNoise(u * float(period), v * float(period), octaveSeed, period) * amplitude;
+                amplitudeSum += amplitude;
+                amplitude *= 0.5f;
                 period *= 2u;
             }
-            return sum / norm;
+            return sum / amplitudeSum;
         }
 
-        inline uint8_t toByte(float v) noexcept
+        inline uint8_t toByte(float component) noexcept
         {
-            const float c = (v < 0.0f) ? 0.0f : (v > 1.0f ? 1.0f : v);
-            return uint8_t(c * 255.0f);
+            return uint8_t(std::clamp(component, 0.0f, 1.0f) * 255.0f);
         }
 
     }
@@ -74,7 +76,9 @@ namespace GLibpp::Assets
                 const float grain = detail::texFractal(u, v, 32u, seed + 7777u, 3);
 
                 // barevna rampa: tmava hlina -> trava -> vysusena zem -> skala
-                float r, g, b;
+                float r;
+                float g;
+                float b;
                 if (region < 0.42f)
                 {
                     const float t = region / 0.42f;
@@ -100,11 +104,10 @@ namespace GLibpp::Assets
                 // detail moduluje jas (+-18 %) - drzi strukturu pri pohledu zblizka
                 const float shade = 0.82f + grain * 0.36f;
 
-                tex.pixels[size_t(y) * width + x] =
-                    (uint32_t(255u) << 24)
-                    | (uint32_t(detail::toByte(r * shade)) << 16)
-                    | (uint32_t(detail::toByte(g * shade)) << 8)
-                    | uint32_t(detail::toByte(b * shade));
+                const uint32_t red = detail::toByte(r * shade);
+                const uint32_t green = detail::toByte(g * shade);
+                const uint32_t blue = detail::toByte(b * shade);
+                tex.pixels[size_t(y) * width + x] = (255u << 24) | (red << 16) | (green << 8) | blue;
             }
         }
 

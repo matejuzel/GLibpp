@@ -15,6 +15,7 @@
 #include <limits>
 #include <map>
 #include <tuple>
+#include <utility>
 #include <vector>
 
 namespace GLibpp::Assets
@@ -46,18 +47,18 @@ namespace GLibpp::Assets
             float from = 0.0f;
             float to = std::numeric_limits<float>::infinity();
 
-            static Range of(const MeshInstance& in)
+            static Range of(const MeshInstance& instance)
             {
-                Range r;
-                if (in.visibleFrom > 0.0f)
+                Range range;
+                if (instance.visibleFrom > 0.0f)
                 {
-                    r.from = in.visibleFrom * in.visibleFrom;
+                    range.from = instance.visibleFrom * instance.visibleFrom;
                 }
-                if (in.visibleTo > 0.0f)
+                if (instance.visibleTo > 0.0f)
                 {
-                    r.to = in.visibleTo * in.visibleTo;
+                    range.to = instance.visibleTo * instance.visibleTo;
                 }
-                return r;
+                return range;
             }
 
             bool limited() const
@@ -65,10 +66,10 @@ namespace GLibpp::Assets
                 return from > 0.0f || to < std::numeric_limits<float>::infinity();
             }
 
-            void join(const Range& o)
+            void join(const Range& other)
             {
-                from = (std::min)(from, o.from);
-                to = (std::max)(to, o.to);
+                from = (std::min)(from, other.from);
+                to = (std::max)(to, other.to);
             }
 
             bool contains(float distanceSquared) const
@@ -138,193 +139,272 @@ namespace GLibpp::Assets
         // Instance bez meshe (MESH_HANDLE_INVALID) se vynechaji. Objekt bez
         // obalky nebo s nekonecnou polohou patri do neohranicene bunky, ktera
         // se nezahazuje nikdy. Stejny vstup da vzdy stejnou sadu. isBlended(material)
-        // = material michá (ty polozky jdou do blended).
+        // = material micha (ty polozky jdou do blended).
         template <typename BoundsOf, typename IsBlended>
         static StaticSet build(const std::vector<MeshInstance>& instances, BoundsOf&& boundsOf, IsBlended&& isBlended)
         {
-            struct Entry
-            {
-                uint32_t source, run, cell;
-                Geometry::MeshBounds world;
-            };
-
             StaticSet set;
-            std::vector<Entry> bounded, unbounded;
-            std::map<std::tuple<uint32_t, uint32_t, uint32_t, uint32_t>, uint32_t> runOf;   // v poradi prvniho vyskytu
+            std::vector<Entry> bounded;
+            std::vector<Entry> unbounded;
+            using RunKey = std::tuple<uint32_t, uint32_t, uint32_t, uint32_t>;
+            std::map<RunKey, uint32_t> runOf;   // useky v poradi prvniho vyskytu
 
             for (uint32_t i = 0; i < instances.size(); ++i)
             {
-                const MeshInstance& in = instances[i];
-                if (in.mesh == MESH_HANDLE_INVALID)
+                const MeshInstance& instance = instances[i];
+                const MeshHandle mesh = instance.mesh;
+                const MaterialHandle material = instance.material;
+                if (mesh == MESH_HANDLE_INVALID)
                 {
                     continue;
                 }
-                if (isBlended(in.material))
+                if (isBlended(material))
                 {
-                    set.blended.push_back(BlendedItem{ in.mesh, in.material, in.localTransform, in.color, Range::of(in) });
+                    set.blended.push_back(BlendedItem{
+                        .mesh = mesh,
+                        .material = material,
+                        .model = instance.localTransform,
+                        .color = instance.color,
+                        .range = Range::of(instance),
+                    });
                     continue;
                 }
-                const auto key = std::make_tuple(in.mesh.index, in.mesh.generation, in.material.index, in.material.generation);
+                const RunKey key(mesh.index, mesh.generation, material.index, material.generation);
                 const auto [run, added] = runOf.try_emplace(key, static_cast<uint32_t>(set.runs.size()));
                 if (added)
                 {
-                    set.runs.push_back(Run{ in.mesh, in.material, 0, 0 });
+                    set.runs.push_back(Run{
+                        .mesh = mesh,
+                        .material = material,
+                        .firstPart = 0,
+                        .partCount = 0,
+                    });
                 }
 
-                Entry e{ i, run->second, 0, worldBounds(in.localTransform, boundsOf(in.mesh)) };
-                (e.world.bounded ? bounded : unbounded).push_back(e);
+                const Entry entry{
+                    .source = i,
+                    .run = run->second,
+                    .cell = 0,
+                    .world = worldBounds(instance.localTransform, boundsOf(mesh)),
+                };
+                if (entry.world.bounded)
+                {
+                    bounded.push_back(entry);
+                }
+                else
+                {
+                    unbounded.push_back(entry);
+                }
             }
 
             // bunka ma nejvys target polozek a (krome jedine) aspon polovinu
             // z toho, takze jich je nejvys 2 * n / target <= 512
             const size_t target = (std::max)(size_t(16), (bounded.size() + 255) / 256);
             split(set, bounded, 0, bounded.size(), target);
+
+            std::vector<Entry> entries = std::move(bounded);
             if (!unbounded.empty())
             {
-                for (Entry& e : unbounded)
+                for (Entry& entry : unbounded)
                 {
-                    e.cell = static_cast<uint32_t>(set.cells.size());
+                    entry.cell = static_cast<uint32_t>(set.cells.size());
                 }
                 set.cells.push_back(Geometry::MeshBounds{});
-                bounded.insert(bounded.end(), unbounded.begin(), unbounded.end());
+                entries.insert(entries.end(), unbounded.begin(), unbounded.end());
             }
             assert(set.cells.size() <= kMaxCells);
 
-            std::sort(bounded.begin(), bounded.end(), [](const Entry& a, const Entry& b)
+            std::sort(entries.begin(), entries.end(), [](const Entry& a, const Entry& b)
             {
                 return std::tie(a.run, a.cell, a.source) < std::tie(b.run, b.cell, b.source);
             });
-
-            set.items.reserve(bounded.size());
-            size_t inRun = 0;
-            for (size_t i = 0; i < bounded.size(); ++i)
-            {
-                const Entry& e = bounded[i];
-                const bool newRun = i == 0 || bounded[i - 1].run != e.run;
-                if (newRun)
-                {
-                    set.runs[e.run].firstPart = static_cast<uint32_t>(set.parts.size());
-                    inRun = 0;
-                }
-                if (newRun || bounded[i - 1].cell != e.cell)
-                {
-                    set.parts.push_back(Part{ e.cell, static_cast<uint32_t>(i), 0, Range::of(instances[e.source]), 0.0f });
-                    ++set.runs[e.run].partCount;
-                }
-                ++set.parts.back().count;
-                set.parts.back().range.join(Range::of(instances[e.source]));
-                set.largestRun = (std::max)(set.largestRun, ++inRun);
-                Item item{ instances[e.source].localTransform, instances[e.source].color, Range::of(instances[e.source]),
-                           Vec4(0.0f, 0.0f, 0.0f, 1.0f), std::numeric_limits<float>::infinity() };
-                if (e.world.bounded)
-                {
-                    const Vec4& a = e.world.min;
-                    const Vec4& b = e.world.max;
-                    const float x = (b.x - a.x) * 0.5f, y = (b.y - a.y) * 0.5f, z = (b.z - a.z) * 0.5f;
-                    item.center = Vec4(a.x + x, a.y + y, a.z + z, 1.0f);
-                    item.radius = std::sqrt(x * x + y * y + z * z);
-                }
-                set.parts.back().largest = (std::max)(set.parts.back().largest, item.radius);
-                set.items.push_back(item);
-            }
+            set.addItems(instances, entries);
             set.measureOrigins();
             return set;
         }
 
     private:
 
+        // jedna instance behem stavby sady
+        struct Entry
+        {
+            uint32_t source;   // index do instances
+            uint32_t run;      // index do runs
+            uint32_t cell;     // index do cells
+            Geometry::MeshBounds world;
+        };
+
+        // Koule kolem kvadru.
+        struct Sphere
+        {
+            Vec4 center;
+            float radius;
+        };
+
+        static Sphere sphereAround(const Geometry::MeshBounds& box)
+        {
+            const float halfX = (box.max.x - box.min.x) * 0.5f;
+            const float halfY = (box.max.y - box.min.y) * 0.5f;
+            const float halfZ = (box.max.z - box.min.z) * 0.5f;
+            return Sphere{
+                .center = Vec4(box.min.x + halfX, box.min.y + halfY, box.min.z + halfZ, 1.0f),
+                .radius = std::sqrt(halfX * halfX + halfY * halfY + halfZ * halfZ),
+            };
+        }
+
+        static Sphere unlimitedSphere()
+        {
+            return Sphere{
+                .center = Vec4(0.0f, 0.0f, 0.0f, 1.0f),
+                .radius = std::numeric_limits<float>::infinity(),
+            };
+        }
+
+        // Polozky, casti a useky z instanci serazenych podle useku a bunky.
+        void addItems(const std::vector<MeshInstance>& instances, const std::vector<Entry>& entries)
+        {
+            items.reserve(entries.size());
+            size_t itemsInRun = 0;
+            for (size_t i = 0; i < entries.size(); ++i)
+            {
+                const Entry& entry = entries[i];
+                const MeshInstance& instance = instances[entry.source];
+                const Range range = Range::of(instance);
+                const Sphere sphere = entry.world.bounded ? sphereAround(entry.world) : unlimitedSphere();
+
+                const bool newRun = i == 0 || entries[i - 1].run != entry.run;
+                if (newRun)
+                {
+                    runs[entry.run].firstPart = static_cast<uint32_t>(parts.size());
+                    itemsInRun = 0;
+                }
+                if (newRun || entries[i - 1].cell != entry.cell)
+                {
+                    parts.push_back(Part{
+                        .cell = entry.cell,
+                        .first = static_cast<uint32_t>(i),
+                        .count = 0,
+                        .range = range,
+                        .largest = 0.0f,
+                    });
+                    ++runs[entry.run].partCount;
+                }
+                Part& part = parts.back();
+                ++part.count;
+                part.range.join(range);
+                part.largest = (std::max)(part.largest, sphere.radius);
+                ++itemsInRun;
+                largestRun = (std::max)(largestRun, itemsInRun);
+                items.push_back(Item{
+                    .model = instance.localTransform,
+                    .color = instance.color,
+                    .range = range,
+                    .center = sphere.center,
+                    .radius = sphere.radius,
+                });
+            }
+        }
+
         void measureOrigins()
         {
-            std::vector<Geometry::MeshBounds> boxes(cells.size());
+            std::vector<Geometry::MeshBounds> boxes(cells.size());   // kolem pocatku objektu bunky
             for (const Part& part : parts)
             {
                 for (uint32_t i = part.first; i < part.first + part.count; ++i)
                 {
-                    const Mtx4& m = items[i].model;
-                    const Vec4 p(m.at(0, 3), m.at(1, 3), m.at(2, 3), 1.0f);
+                    const Mtx4& model = items[i].model;
+                    const Vec4 origin(model.at(0, 3), model.at(1, 3), model.at(2, 3), 1.0f);
                     Geometry::MeshBounds& box = boxes[part.cell];
                     if (!box.bounded)
                     {
-                        box.min = p;
-                        box.max = p;
+                        box.min = origin;
+                        box.max = origin;
                         box.bounded = true;
                     }
                     else
                     {
-                        grow(box, p, p);
+                        grow(box, origin, origin);
                     }
                 }
             }
-            for (const Geometry::MeshBounds& b : boxes)
+            for (const Geometry::MeshBounds& box : boxes)
             {
-                const float x = (b.max.x - b.min.x) * 0.5f, y = (b.max.y - b.min.y) * 0.5f, z = (b.max.z - b.min.z) * 0.5f;
-                Origins o{ Vec4(b.min.x + x, b.min.y + y, b.min.z + z, 1.0f), std::sqrt(x * x + y * y + z * z) };
+                Sphere sphere = sphereAround(box);
                 // rezerva na zaokrouhleni jako v padded; nekonecna poloha = bez omezeni
-                o.radius += 1e-4f * (o.radius + std::fabs(o.center.x) + std::fabs(o.center.y) + std::fabs(o.center.z));
-                if (!std::isfinite(o.radius))
+                const Vec4& center = sphere.center;
+                const float farthest = sphere.radius + std::fabs(center.x) + std::fabs(center.y) + std::fabs(center.z);
+                sphere.radius += 1e-4f * farthest;
+                if (!std::isfinite(sphere.radius))
                 {
-                    o = { Vec4(0.0f, 0.0f, 0.0f, 1.0f), std::numeric_limits<float>::infinity() };
+                    sphere = unlimitedSphere();
                 }
-                cellOrigins.push_back(o);
+                cellOrigins.push_back(Origins{
+                    .center = sphere.center,
+                    .radius = sphere.radius,
+                });
             }
         }
-
 
         // obalka ve svete: osovy kvadr kolem vsech osmi premistenych rohu
         static Geometry::MeshBounds worldBounds(const Mtx4& model, const Geometry::MeshBounds& local)
         {
-            Geometry::MeshBounds w;
+            Geometry::MeshBounds world;
             if (!local.bounded)
             {
-                return w;
+                return world;
             }
-            for (int i = 0; i < 8; ++i)
+            for (int i = 0; i < Geometry::kBoundsCorners; ++i)
             {
-                const Vec4 p = model * Vec4((i & 1) ? local.max.x : local.min.x,
-                                            (i & 2) ? local.max.y : local.min.y,
-                                            (i & 4) ? local.max.z : local.min.z, 1.0f);
-                // obalka plati jen pro konecne body a afinni transformaci
-                if (!std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z) || p.w != 1.0f)
+                const Vec4 corner = model * Geometry::boundsCorner(local, i);
+                const bool finite = std::isfinite(corner.x) && std::isfinite(corner.y) && std::isfinite(corner.z);
+                const bool affine = corner.w == 1.0f;
+                if (!finite || !affine)
                 {
-                    return {};
+                    return Geometry::MeshBounds{};   // obalka by neplatila
                 }
                 if (i == 0)
                 {
-                    w.min = p;
-                    w.max = p;
+                    world.min = corner;
+                    world.max = corner;
                     continue;
                 }
-                grow(w, p, p);
+                grow(world, corner, corner);
             }
-            w.bounded = true;
-            return w;
+            world.bounded = true;
+            return world;
         }
 
-        static void grow(Geometry::MeshBounds& b, const Vec4& min, const Vec4& max)
+        static void grow(Geometry::MeshBounds& box, const Vec4& min, const Vec4& max)
         {
-            b.min = { (std::min)(b.min.x, min.x), (std::min)(b.min.y, min.y), (std::min)(b.min.z, min.z), 1.0f };
-            b.max = { (std::max)(b.max.x, max.x), (std::max)(b.max.y, max.y), (std::max)(b.max.z, max.z), 1.0f };
+            box.min.x = (std::min)(box.min.x, min.x);
+            box.min.y = (std::min)(box.min.y, min.y);
+            box.min.z = (std::min)(box.min.z, min.z);
+            box.min.w = 1.0f;
+            box.max.x = (std::max)(box.max.x, max.x);
+            box.max.y = (std::max)(box.max.y, max.y);
+            box.max.z = (std::max)(box.max.z, max.z);
+            box.max.w = 1.0f;
         }
 
         // Obalka bunky s malou rezervou: test bunky a test objektu nasobi
         // matice v jinem poradi, a bez ni by zaokrouhleni mohlo na hrane
         // zaberu zahodit bunku s objektem, ktery jeste videt je.
-        static Geometry::MeshBounds padded(Geometry::MeshBounds b)
+        static Geometry::MeshBounds padded(const Geometry::MeshBounds& box)
         {
             float size = 0.0f;
-            for (const float v : { b.min.x, b.min.y, b.min.z, b.max.x, b.max.y, b.max.z })
+            for (const float bound : { box.min.x, box.min.y, box.min.z, box.max.x, box.max.y, box.max.z })
             {
-                size = (std::max)(size, std::fabs(v));
+                size = (std::max)(size, std::fabs(bound));
             }
-            const float pad = 1e-4f * size;
-            b.min = { b.min.x - pad, b.min.y - pad, b.min.z - pad, 1.0f };
-            b.max = { b.max.x + pad, b.max.y + pad, b.max.z + pad, 1.0f };
-            return b;
+            const float reserve = 1e-4f * size;
+            Geometry::MeshBounds larger = box;
+            larger.min = Vec4(box.min.x - reserve, box.min.y - reserve, box.min.z - reserve, 1.0f);
+            larger.max = Vec4(box.max.x + reserve, box.max.y + reserve, box.max.z + reserve, 1.0f);
+            return larger;
         }
 
         // Rozdeli polozky [first, last) na bunky: v pulce podle stredu na
         // nejdelsi ose, dokud se nevejdou do target.
-        template <typename Entry>
         static void split(StaticSet& set, std::vector<Entry>& entries, size_t first, size_t last, size_t target)
         {
             if (first == last)
@@ -347,23 +427,52 @@ namespace GLibpp::Assets
                 return;
             }
 
-            const float x = box.max.x - box.min.x, y = box.max.y - box.min.y, z = box.max.z - box.min.z;
-            const int axis = (x >= y && x >= z) ? 0 : (y >= z ? 1 : 2);
-            const auto center = [axis](const Entry& e)
-            {
-                const Vec4& a = e.world.min;
-                const Vec4& b = e.world.max;
-                return axis == 0 ? a.x * 0.5f + b.x * 0.5f : (axis == 1 ? a.y * 0.5f + b.y * 0.5f : a.z * 0.5f + b.z * 0.5f);
-            };
+            const Axis axis = longestAxis(box);
             const size_t middle = first + (last - first) / 2;
             std::nth_element(entries.begin() + first, entries.begin() + middle, entries.begin() + last,
-                [&](const Entry& a, const Entry& b)
+                [axis](const Entry& a, const Entry& b)
                 {
-                    const float ca = center(a), cb = center(b);
-                    return ca != cb ? ca < cb : a.source < b.source;
+                    const float centerA = centerOn(axis, a);
+                    const float centerB = centerOn(axis, b);
+                    if (centerA != centerB)
+                    {
+                        return centerA < centerB;
+                    }
+                    return a.source < b.source;
                 });
             split(set, entries, first, middle, target);
             split(set, entries, middle, last, target);
+        }
+
+        enum class Axis
+        {
+            X,
+            Y,
+            Z,
+        };
+
+        static Axis longestAxis(const Geometry::MeshBounds& box)
+        {
+            const float sizeX = box.max.x - box.min.x;
+            const float sizeY = box.max.y - box.min.y;
+            const float sizeZ = box.max.z - box.min.z;
+            if (sizeX >= sizeY && sizeX >= sizeZ)
+            {
+                return Axis::X;
+            }
+            return sizeY >= sizeZ ? Axis::Y : Axis::Z;
+        }
+
+        // Stred objektu na dane ose; pulky zvlast, at soucet nepretece.
+        static float centerOn(Axis axis, const Entry& entry)
+        {
+            const Geometry::MeshBounds& box = entry.world;
+            switch (axis)
+            {
+            case Axis::X: return box.min.x * 0.5f + box.max.x * 0.5f;
+            case Axis::Y: return box.min.y * 0.5f + box.max.y * 0.5f;
+            default: return box.min.z * 0.5f + box.max.z * 0.5f;
+            }
         }
     };
 

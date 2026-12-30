@@ -19,42 +19,63 @@ namespace GLibpp::Assets
     // 128 = nula; v alfe zustava vyska. Neplatna data = prazdna textura.
     inline TextureData normalMapFromHeight(const TextureData& height, float depth)
     {
-        TextureData out;
+        TextureData map;
         if (!height.isValid() || !std::isfinite(depth))
         {
-            return out;
+            return map;
         }
-        const uint32_t w = height.width, h = height.height;
-        out.width = w;
-        out.height = h;
-        out.pixels.resize(height.pixels.size());
-        const auto sum = [&](uint32_t x, uint32_t y)   // 0 az 765
+        const uint32_t columns = height.width;
+        const uint32_t rows = height.height;
+        map.width = columns;
+        map.height = rows;
+        map.pixels.resize(height.pixels.size());
+
+        // soucet slozek barvy, 0 az 765; za okrajem textura pokracuje od zacatku
+        const auto brightness = [&](uint32_t x, uint32_t y)
         {
-            const uint32_t c = height.pixels[size_t(y % h) * w + x % w];
-            return float(((c >> 16) & 255u) + ((c >> 8) & 255u) + (c & 255u));
+            const uint32_t argb = height.pixels[size_t(y % rows) * columns + x % columns];
+            const uint32_t red = (argb >> 16) & 255u;
+            const uint32_t green = (argb >> 8) & 255u;
+            const uint32_t blue = argb & 255u;
+            return float(red + green + blue);
         };
-        const auto byte = [](float v)
+        const auto toByte = [](float component)   // <-1, 1> na 1 az 255
         {
-            return uint32_t(std::clamp(std::lround(128.0f + 127.0f * v), 1L, 255L));
+            return uint32_t(std::clamp(std::lround(128.0f + 127.0f * component), 1L, 255L));
         };
+
         // sklon ze sousedu 3 x 3 (Sobel): vahy davaji osminasobek rozdilu na texel
         const float scale = depth / (8.0f * 765.0f);
-        for (uint32_t y = 0; y < h; ++y)
+        for (uint32_t y = 0; y < rows; ++y)
         {
-            for (uint32_t x = 0; x < w; ++x)
+            const uint32_t above = y + rows - 1;
+            const uint32_t below = y + 1;
+            for (uint32_t x = 0; x < columns; ++x)
             {
-                const uint32_t left = x + w - 1, right = x + 1, above = y + h - 1, below = y + 1;
-                const float across = sum(right, above) + 2.0f * sum(right, y) + sum(right, below)
-                    - sum(left, above) - 2.0f * sum(left, y) - sum(left, below);
-                const float up = sum(left, above) + 2.0f * sum(x, above) + sum(right, above)
-                    - sum(left, below) - 2.0f * sum(x, below) - sum(right, below);
-                const float nx = -across * scale * float(w), ny = -up * scale * float(h);
-                const float length = std::sqrt(nx * nx + ny * ny + 1.0f);
-                out.pixels[size_t(y) * w + x] = (uint32_t(sum(x, y) / 3.0f + 0.5f) << 24) | (byte(nx / length) << 16)
-                    | (byte(ny / length) << 8) | byte(1.0f / length);
+                const uint32_t left = x + columns - 1;
+                const uint32_t right = x + 1;
+
+                const float leftAbove = brightness(left, above);
+                const float leftBelow = brightness(left, below);
+                const float rightAbove = brightness(right, above);
+                const float rightBelow = brightness(right, below);
+                const float across = rightAbove + 2.0f * brightness(right, y) + rightBelow
+                    - leftAbove - 2.0f * brightness(left, y) - leftBelow;
+                const float up = leftAbove + 2.0f * brightness(x, above) + rightAbove
+                    - leftBelow - 2.0f * brightness(x, below) - rightBelow;
+
+                // normala pred zkracenim na delku 1 ma slozku z povrchu rovnou 1
+                const float normalX = -across * scale * float(columns);
+                const float normalY = -up * scale * float(rows);
+                const float length = std::sqrt(normalX * normalX + normalY * normalY + 1.0f);
+                const uint32_t red = toByte(normalX / length);
+                const uint32_t green = toByte(normalY / length);
+                const uint32_t blue = toByte(1.0f / length);
+                const uint32_t alpha = uint32_t(brightness(x, y) / 3.0f + 0.5f);
+                map.pixels[size_t(y) * columns + x] = (alpha << 24) | (red << 16) | (green << 8) | blue;
             }
         }
-        return out;
+        return map;
     }
 
 }

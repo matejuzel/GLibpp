@@ -35,7 +35,8 @@ namespace GLibpp::Assets
 
         // Polohy count vrcholu. Jeden neprimy skok na volani, uvnitr je shader
         // inlinovany - volat po vetsich usecich.
-        void (*positions)(const Vec4* in, size_t count, const VertexUniforms& uni, const VertexBlock& block, VertexPosition* out) noexcept;
+        void (*positions)(const Vec4* in, size_t count, const VertexUniforms& uni, const VertexBlock& block,
+            VertexPosition* out) noexcept;
 
         // Shader::sweep; nullptr = neni znamo, kam posun saha
         Vec4 (*sweep)(const Vec4* viewCorners, const VertexBlock& block) noexcept;
@@ -47,32 +48,33 @@ namespace GLibpp::Assets
         template <VertexShader S>
         typename S::Block vertexBlockAs(const VertexBlock& block) noexcept
         {
-            typename S::Block b;
-            std::memcpy(&b, block.data, sizeof(b));
-            return b;
+            typename S::Block typed;
+            std::memcpy(&typed, block.data, sizeof(typed));
+            return typed;
         }
 
         template <VertexShader S>
         VertexBlock prepareVertexBlock(const void* params, const Mtx4& view, const Mtx4& projection) noexcept
         {
-            typename S::Params p{};
+            typename S::Params typedParams{};
             if (params)
             {
-                std::memcpy(&p, params, sizeof(p));
+                std::memcpy(&typedParams, params, sizeof(typedParams));
             }
-            const typename S::Block b = S::prepare(p, view, projection);
-            VertexBlock out;
-            std::memcpy(out.data, &b, sizeof(b));
-            return out;
+            const typename S::Block typed = S::prepare(typedParams, view, projection);
+            VertexBlock block;
+            std::memcpy(block.data, &typed, sizeof(typed));
+            return block;
         }
 
         template <VertexShader S>
-        void vertexPositions(const Vec4* in, size_t count, const VertexUniforms& uni, const VertexBlock& block, VertexPosition* out) noexcept
+        void vertexPositions(const Vec4* in, size_t count, const VertexUniforms& uni, const VertexBlock& block,
+            VertexPosition* out) noexcept
         {
-            const typename S::Block b = vertexBlockAs<S>(block);
+            const typename S::Block typed = vertexBlockAs<S>(block);
             for (size_t i = 0; i < count; ++i)
             {
-                out[i] = S::position({ in[i].x, in[i].y, in[i].z, in[i].w }, uni, b);
+                out[i] = S::position({ in[i].x, in[i].y, in[i].z, in[i].w }, uni, typed);
             }
         }
 
@@ -100,8 +102,13 @@ namespace GLibpp::Assets
     // Popis shaderu S; tataz adresa v celem programu.
     template <VertexShader S>
     inline constexpr VertexProgram kVertexProgram{
-        S::kName, S::kGlsl, S::kHlsl, !std::is_same_v<S, VertexTransform>,
-        &detail::prepareVertexBlock<S>, &detail::vertexPositions<S>, detail::vertexSweepOf<S>()
+        .name = S::kName,
+        .glsl = S::kGlsl,
+        .hlsl = S::kHlsl,
+        .moves = !std::is_same_v<S, VertexTransform>,
+        .prepare = &detail::prepareVertexBlock<S>,
+        .positions = &detail::vertexPositions<S>,
+        .sweep = detail::vertexSweepOf<S>(),
     };
 
 }
