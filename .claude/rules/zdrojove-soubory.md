@@ -23,6 +23,28 @@ Two deliberate exceptions to the rule: **math types** (`Mtx4`, `Vec4`, `Quaterni
 
 Project skills in `.claude/skills/` use the **`glib-` prefix** (`glib-add-file`, `glib-check-encoding`, `glib-commit`, `glib-detect-machine`) so they never collide with built-in skill names (`run`, `review`, `init`, ...). Names that are an upstream protocol contract are the deliberate exception and stay canonical: `verifier-gui` follows the bundled `/verify` protocol's `verifier-*` convention (checked first as the repo's evidence-capture recipe); the same would apply to future `run-*` skills or a persisted `verify` recipe.
 
+## Layout: bodies on their own lines, always in braces (owner, 2026-12-30)
+
+New and changed code in C++, HLSL, GLSL and CUDA is written like this, however short it is:
+
+```cpp
+float4 block(int i)
+{
+    return u[11 + i];
+}
+
+if (!ready)
+{
+    return false;
+}
+```
+
+- The body of a function, a struct, an `if` / `else`, a loop never shares a line with its header, and both braces have their own line.
+- An `if`, `else`, `for` or `while` with a single command gets a block too.
+- A long call or expression is split one argument per line where that shows its structure (the rows of a matrix).
+
+Older code still has many one-line bodies. A pattern in `GLibppTests/mutace.ps1` is an exact piece of code, so after changing the layout run `mutace.ps1 -Check` and fix the patterns it reports.
+
 ## Words with a fixed meaning in names (backlog `Engine-27`)
 
 - **Render** = rendering as a whole: the frame, its loop, what is drawn into (`Renderer`, `RenderTargetDIB`); **Draw** = one draw in it (`DrawCommand`, `drawMesh`).
