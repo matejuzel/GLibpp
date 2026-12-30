@@ -1067,10 +1067,10 @@ $mutations = @(
     @{ Name = "vyhlazovani: opengl textura dostane vic vzorku"; File = $backendGl; Edits = @(
         @{ Old = 'descriptor.samples = descriptor.usage == TextureUsage::ShaderResource ? 1 :'
            New = 'descriptor.samples =' }) },
-    @{ Name = "snimek: hloubka obracene"; File = "GLibpp\src\Engine\Render\Screenshot.h"; Edits = @(
+    @{ Name = "snimek: hloubka obracene"; File = "GLibpp\src\Engine\Render\DepthRange.h"; Edits = @(
         @{ Old = 'std::clamp(1.0f - far01, 0.0f, 1.0f)'
            New = 'std::clamp(far01, 0.0f, 1.0f)' }) },
-    @{ Name = "snimek: hloubka linearne misto logaritmicky"; File = "GLibpp\src\Engine\Render\Screenshot.h"; Edits = @(
+    @{ Name = "snimek: hloubka linearne misto logaritmicky"; File = "GLibpp\src\Engine\Render\DepthRange.h"; Edits = @(
         @{ Old = 'range.valid() ? std::log(range.distance(d) / range.nearZ) * scale : d'
            New = 'd' }) },
     @{ Name = "snimek: plati projekce posledniho kresleni"; File = "GLibpp\src\Engine\Render\Screenshot.h"; Edits = @(
@@ -1089,7 +1089,7 @@ $mutations = @(
         @{ Old = 'std::filesystem::is_directory(place / *folder.begin(), ignored)'
            New = 'false' }) },
     @{ Name = "snimek: drzena F9 uklada porad"; File = $hostPlatform; Edits = @(
-        @{ Old = 'pressed && !screenshotKeyDown'
+        @{ Old = 'justPressed(screenshotKeyDown, pressed)'
            New = 'pressed' }) },
     @{ Name = "snimek: zapis s beznou prioritou"; File = "GLibpp\src\Engine\Host\ScreenshotSaver.h"; Edits = @(
         @{ Old = 'OS::setThreadPriority(ThreadPriority::BelowNormal);'
@@ -1110,18 +1110,77 @@ $mutations = @(
         @{ Old = 'row[x * 3 + 0] = uint8_t(pixel);'
            New = 'row[x * 3 + 0] = uint8_t(pixel >> 16);' }) },
     @{ Name = "snimek: smycka nezada rozsah hloubky"; File = $renderer; Edits = @(
-        @{ Old = 'pipeline.step(timer.sinceStart(), shoot)'
-           New = 'pipeline.step(timer.sinceStart())' }) },
+        @{ Old = 'pipeline.step(timer.sinceStart(), shoot, '
+           New = 'pipeline.step(timer.sinceStart(), false, ' }) },
     @{ Name = "snimek: mapa stinu z drivejsiho snimku"; File = "GLibpp\src\Engine\Render\FramePipeline.h"; Edits = @(
         @{ Old = 'submitState.shadowMapDrawn = false;'
            New = '' }) },
     @{ Name = "snimek: po ztrate fokusu zustane F9 drzena"; File = $hostPlatform; Edits = @(
         @{ Old = 'screenshotKeyDown = false;
-            input'
-           New = 'input' }) },
+            splitViewKeyDown'
+           New = 'splitViewKeyDown' }) },
     @{ Name = "snimek: druhy snimek ceka na zapis prvniho"; File = "GLibpp\src\Engine\Host\ScreenshotSaver.h"; Edits = @(
         @{ Old = 'if (busy.load(std::memory_order_acquire))'
            New = 'if (false)' }) },
+    @{ Name = "pohled: panely nepokryji cely sloupec"; File = "GLibpp\src\Engine\Render\SplitView.h"; Edits = @(
+        @{ Old = 'height - top };'
+           New = 'height - top - 1 };' }) },
+    @{ Name = "pohled: obrazek hloubky zkresleny"; File = "GLibpp\src\Engine\Render\SplitView.h"; Edits = @(
+        @{ Old = 'height / 2 - kGap, v.main.width, v.main.height)'
+           New = 'height / 2 - kGap, 1, 1)' }) },
+    @{ Name = "pohled: hra dostane cele okno"; File = "GLibpp\src\Engine\Render\FramePipeline.h"; Edits = @(
+        @{ Old = 'target.viewport = split.main;'
+           New = '' }) },
+    @{ Name = "pohled: stary panel stinu bez mapy"; File = "GLibpp\src\Engine\Render\FramePipeline.h"; Edits = @(
+        @{ Old = 'split.shadows.shadowMap = false;
+            split.shadows.image = split.shadows.source = {};'
+           New = 'split.shadows.shadowMap = false;' }) },
+    @{ Name = "pohled: panel bez rozsahu hloubky"; File = "GLibpp\src\Engine\Render\FramePipeline.h"; Edits = @(
+        @{ Old = 'split.depth.range = depthRange;'
+           New = '' }) },
+    @{ Name = "pohled: drzena F8 porad prepina"; File = $hostPlatform; Edits = @(
+        @{ Old = 'justPressed(splitViewKeyDown, pressed)'
+           New = 'pressed' }) },
+    @{ Name = "pohled: DIB kresli pres celou plochu"; File = $backendDib; Edits = @(
+        @{ Old = 'x - image.x < image.width && y - image.y < image.height'
+           New = 'true' }) },
+    @{ Name = "pohled: opengl bez orezu na panel"; File = $geometryGl; Edits = @(
+        @{ Old = 'api.Scissor(int32_t(panel.area.x), int32_t(panel.area.y), int32_t(panel.area.width), int32_t(panel.area.height));'
+           New = 'api.Scissor(0, 0, int32_t(color.descriptor.width), int32_t(color.descriptor.height));' }) },
+    @{ Name = "pohled: opengl rozsah jednoho pasma pro vsechna"; File = "GLibpp\src\Engine\Render\Backend\OpenGL\Shaders\ShadowPanel.vert"; Edits = @(
+        @{ Old = 'ivec2(i % 2, i / 2) * size +'
+           New = '' }) },
+    @{ Name = "pohled: d3d12 rozsah jednoho pasma pro vsechna"; File = "GLibpp\src\Engine\Render\Backend\D3D12\Shaders\ShadowPanel.vs.hlsl"; Edits = @(
+        @{ Old = 'int2(i % 2, i / 2) * size +'
+           New = '' }) },
+    @{ Name = "pohled: d3d12 prazdno v mape neni cerne"; File = "GLibpp\src\Engine\Render\Backend\D3D12\Shaders\ShadowPanel.ps.hlsl"; Edits = @(
+        @{ Old = 'return 0.0;'
+           New = 'return 1.0;' }) },
+    @{ Name = "pohled: opengl linearni stupnice"; File = "GLibpp\src\Engine\Render\Backend\OpenGL\Shaders\DepthPanel.frag"; Edits = @(
+        @{ Old = 'u[2].z > 0.0 ? log(u[2].y / (u[2].y - d * (u[2].y - u[2].x))) * u[2].z : d'
+           New = 'd' }) },
+    @{ Name = "pohled: opengl nuzky zustanou zapnute"; File = $geometryGl; Edits = @(
+        @{ Old = 'int32_t(panel.area.height));
+            api.DrawArrays(gl::kTriangles, 0, 3);
+            api.Disable(gl::kScissorTest);'
+           New = 'int32_t(panel.area.height));
+            api.DrawArrays(gl::kTriangles, 0, 3);' }) },
+    @{ Name = "pohled: d3d12 hloubka zustane ve stavu pro cteni"; File = $backendD3D12; Edits = @(
+        @{ Old = 'transitionD3D12(*list, *d->texture.Get(), kForShaders, d->drawState());'
+           New = '' }) },
+    @{ Name = "pohled: po ztrate fokusu zustane F8 drzena"; File = $hostPlatform; Edits = @(
+        @{ Old = 'splitViewKeyDown = false;
+            input'
+           New = 'input' }) },
+    @{ Name = "pohled: d3d12 linearni stupnice"; File = "GLibpp\src\Engine\Render\Backend\D3D12\Shaders\DepthPanel.hlsli"; Edits = @(
+        @{ Old = 'u[2].z > 0.0 ? log(u[2].y / (u[2].y - d * (u[2].y - u[2].x))) * u[2].z : d'
+           New = 'd' }) },
+    @{ Name = "pohled: deli se i maly obraz"; File = "GLibpp\src\Engine\Render\SplitView.h"; Edits = @(
+        @{ Old = 'width >= kSmallest && height >= kSmallest'
+           New = 'true' }) },
+    @{ Name = "pohled: cte se i mimo hloubku"; File = "GLibpp\src\Engine\Render\Backend\Common\GuardedBackend.h"; Edits = @(
+        @{ Old = 'uint64_t(source.x) + source.width > from.width'
+           New = 'false' }) },
     @{ Name = "stiny: kotva v pocatku sveta"; File = "GLibpp\src\Engine\Render\ShadowMap.h"; Edits = @(
         @{ Old = 'std::round(eye.x / radius) * radius'
            New = '0.0f' }) },

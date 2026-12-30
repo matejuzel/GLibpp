@@ -128,7 +128,7 @@ inline constexpr Input::KeyMap KEYMAP[256] =
     /* 0x74 */ Input::KEY_UNKNOWN,
     /* 0x75 */ Input::KEY_UNKNOWN,
     /* 0x76 */ Input::KEY_UNKNOWN,
-    /* 0x77 */ Input::KEY_UNKNOWN,
+    /* 0x77 */ Input::KEY_F8,        // VK_F8
     /* 0x78 */ Input::KEY_F9,        // VK_F9
     /* 0x79 */ Input::KEY_UNKNOWN,
     /* 0x7A */ Input::KEY_UNKNOWN,

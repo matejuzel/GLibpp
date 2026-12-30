@@ -43,6 +43,12 @@ namespace GLibpp::Host
         // frekvence pevneho kroku logiky
         float logicHz = 60.0f;
 
+        // Rozdeleny pohled od zacatku: vpravo zive hloubka a mapa stinu
+        // (Render::SplitView). Za behu ho prepina klavesa F8. CUDA ho zatim neumi.
+        // F9 pak ulozi obraz i s panely; vpravo v ulozene hloubce je jen to, co hlavni
+        // pohled nakreslil pres svuj okraj.
+        bool splitView = false;
+
         // Kam klavesa F9 ulozi snimek (ScreenshotSaver.h): podslozka podle dne
         // a v ni obraz, hloubka a mapa stinu jako PNG. Relativni slozka se
         // hleda jako data hry (AssetLoader::defaultSearchDirectories): prvni misto, kde uz je jeji

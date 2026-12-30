@@ -43,6 +43,8 @@
 //   Shift / Ctrl       rychle (x4) / pomalu (x0,25)
 //   C                  zastavi / pusti cas: vodu, ohen, dest, blesky i denni
 //                      dobu; kamera, + / -, T a P funguji dal
+//   F8                 vpravo zive hloubka a mapa stinu, znovu vypne (engine);
+//                      od zacatku s prepinacem --pohledy
 //   F9                 ulozi obraz, hloubku a mapu stinu do work/screens (engine)
 //   kolecko mysi       zakladni rychlost (x1,25 za zarazku); bez pocasi.txt
 //                      i + a - (x2 za sekundu drzeni)
@@ -725,6 +727,11 @@ int main()
                 }
                 continue;
             }
+            if (arg == "--pohledy")
+            {
+                settings.splitView = true;
+                continue;
+            }
             if (arg == "--bez-vsync")
             {
                 settings.render.vsync = false;
@@ -775,7 +782,7 @@ int main()
             }
             else
             {
-                throw std::runtime_error("neznamy prepinac: " + arg + " (znam --data, --stats, --telemetrie, --bez-vsync, --hodina, --pocasi, --msaa, --stiny, "
+                throw std::runtime_error("neznamy prepinac: " + arg + " (znam --data, --stats, --telemetrie, --bez-vsync, --pohledy, --hodina, --pocasi, --msaa, --stiny, "
                                          + std::string(Host::kHostOptionsHelp) + ")");
             }
         }

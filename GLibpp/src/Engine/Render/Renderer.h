@@ -56,6 +56,9 @@ namespace GLibpp::Render
         std::atomic<bool> screenshotRequest{ false };
         std::function<void(Screenshot&&)> saveScreenshot;
 
+        // Rozdeleny pohled (SplitView.h, Funkce-49): plati od dalsiho snimku.
+        std::atomic<bool> splitView{ false };
+
         // streamovane textury (Streaming-12, -13): smycka na zacatku snimku
         // zapoji hotove nahrane textury a provede pusteni (applyResults);
         // nullptr = nic
@@ -407,7 +410,7 @@ namespace GLibpp::Render
                 // snimek pro tento okamzik; hodiny maji spolecny pocatek s hodinami logiky
                 const bool shoot = control.screenshotRequest.load(std::memory_order_relaxed)
                     && control.screenshotRequest.exchange(false) && control.saveScreenshot;
-                const FrameStepInfo info = pipeline.step(timer.sinceStart(), shoot);
+                const FrameStepInfo info = pipeline.step(timer.sinceStart(), shoot, control.splitView.load(std::memory_order_relaxed));
                 mark(Core::FramePhase::Step);
 
                 const PresentImage picture = backend.finishFrame(pipeline.frameInfo().framebuffer);

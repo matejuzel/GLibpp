@@ -133,7 +133,8 @@ namespace GLibpp::Host
     //   - ovladac -> logika: stav volantu jednim snimkem (Input::RacingWheel);
     //   - okno -> ovladac: popredi okna a zmena zarizeni v systemu (uvnitr
     //     platformy);
-    //   - okno -> vykreslovani: pozadavek na zmenu velikosti a na ulozeni snimku (F9);
+    //   - okno -> vykreslovani: pozadavek na zmenu velikosti a na ulozeni snimku (F9),
+    //     rozdeleny pohled (F8);
     //   - logika -> vykreslovani: publikovany stav sveta
     //     (Render::LogicSnapshotBuffer) a zadost o zastaveni;
     //   - vykreslovani -> okno: obraz a zpravou text titulku;
@@ -233,6 +234,8 @@ namespace GLibpp::Host
         Render::RenderLoopControl<Backend> renderControl;
         renderControl.textureStreamer = &textureStreamer;
 
+        renderControl.splitView = settings.splitView;
+
         // F9: render vlakno snimek jen precte, na disk ho pise vlakno ukladani;
         // to se tu na konci docka (Funkce-48)
         std::optional<ScreenshotSaver<OS>> screenshots;
@@ -255,7 +258,7 @@ namespace GLibpp::Host
 
         // Co okno hlasi: bezi na hlavnim vlakne (to pumpuje zpravy okna),
         // ostatnim vlaknum predava jen pres atomicke prostredky a nikdy neceka.
-        WindowEvents windowEvents(input, running, renderControl.resizeRequest, renderControl.screenshotRequest);
+        WindowEvents windowEvents(input, running, renderControl.resizeRequest, renderControl.screenshotRequest, renderControl.splitView);
         platform.connect(windowEvents);
 
         renderControl.postTitle = [&platform](const char* title) { platform.postTitle(title); };

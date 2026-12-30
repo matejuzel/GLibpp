@@ -14,6 +14,7 @@
 #include "RenderBackend.h"
 #include "RenderTargetDescriptor.h"
 #include "ResourceHandles.h"
+#include "SplitView.h"
 #include "TargetCopy.h"
 #include "TargetHandle.h"
 #include "TextureData.h"
@@ -414,6 +415,33 @@ namespace GLibpp::Render
         void targetCopyDepthGray(TargetHandle src, TargetHandle dst) noexcept
         {
             backend.targetCopyDepthGray(src, dst);
+        }
+
+        // Umi backend drawDepthPanel? Nemeni se za behu.
+        bool depthPanels() const noexcept
+        {
+            return backend.depthPanels();
+        }
+
+        // Nakresli hloubku jako obrazek do casti barvy (rozdeleny pohled, SplitView.h).
+        // depth je hloubka okna (rozmer a vzorky jako color), nebo s
+        // panel.shadowMap mapa stinu. Vola se mezi prikazy kresleni, hloubku ani zbytek
+        // barvy nemeni. Neplatny handle, jiny druh, rozmer nebo pocet vzorku a
+        // panel.source mimo hloubku: nic.
+        void drawDepthPanel(TargetHandle color, TargetHandle depth, const DepthPanel& panel) noexcept
+        {
+            if (!backend.targetIsValid(color) || !backend.targetIsValid(depth))
+            {
+                return;
+            }
+            const RenderTargetDescriptor& from = backend.targetGet(depth).descriptor;
+            const Viewport& source = panel.source;
+            if (uint64_t(source.x) + source.width > from.width || uint64_t(source.y) + source.height > from.height
+                || (!panel.shadowMap && from.samples != backend.targetGet(color).descriptor.samples))
+            {
+                return;
+            }
+            backend.drawDepthPanel(color, depth, panel);
         }
 
         // Precte obsah targetu do pameti procesoru (ukladani snimku): barvu,

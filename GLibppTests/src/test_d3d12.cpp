@@ -500,6 +500,8 @@ namespace D3D12Test
         BackendScenes::testShadows<Backend>();
         BackendScenes::testTargetRead<Backend>();
         BackendScenes::testShadowMapRead<Backend>();
+        BackendScenes::testDepthPanel<Backend>();
+        BackendScenes::testShadowPanel<Backend>();
         BackendScenes::compareTriangleCounts<Backend>();
         check(logged("selhal") == 0, "d3d12 sceny: zadna ohlasena chyba");
     }

@@ -135,6 +135,18 @@
     <CustomBuild Include="src\Engine\Render\Backend\D3D12\Shaders\DepthBitsSamples.ps.hlsl">
       <Filter>Zdrojové soubory\Engine\Render\Backend\D3D12\Shaders</Filter>
     </CustomBuild>
+    <CustomBuild Include="src\Engine\Render\Backend\D3D12\Shaders\DepthPanel.ps.hlsl">
+      <Filter>Zdrojové soubory\Engine\Render\Backend\D3D12\Shaders</Filter>
+    </CustomBuild>
+    <CustomBuild Include="src\Engine\Render\Backend\D3D12\Shaders\DepthPanelSamples.ps.hlsl">
+      <Filter>Zdrojové soubory\Engine\Render\Backend\D3D12\Shaders</Filter>
+    </CustomBuild>
+    <CustomBuild Include="src\Engine\Render\Backend\D3D12\Shaders\ShadowPanel.ps.hlsl">
+      <Filter>Zdrojové soubory\Engine\Render\Backend\D3D12\Shaders</Filter>
+    </CustomBuild>
+    <CustomBuild Include="src\Engine\Render\Backend\D3D12\Shaders\ShadowPanel.vs.hlsl">
+      <Filter>Zdrojové soubory\Engine\Render\Backend\D3D12\Shaders</Filter>
+    </CustomBuild>
     <CustomBuild Include="src\Engine\Render\Backend\D3D12\Shaders\Fullscreen.vs.hlsl">
       <Filter>Zdrojové soubory\Engine\Render\Backend\D3D12\Shaders</Filter>
     </CustomBuild>
@@ -148,6 +160,18 @@
       <Filter>Zdrojové soubory\Engine\Render\Backend\OpenGL\Shaders</Filter>
     </CustomBuild>
     <CustomBuild Include="src\Engine\Render\Backend\OpenGL\Shaders\DepthGraySamples.frag">
+      <Filter>Zdrojové soubory\Engine\Render\Backend\OpenGL\Shaders</Filter>
+    </CustomBuild>
+    <CustomBuild Include="src\Engine\Render\Backend\OpenGL\Shaders\DepthPanel.frag">
+      <Filter>Zdrojové soubory\Engine\Render\Backend\OpenGL\Shaders</Filter>
+    </CustomBuild>
+    <CustomBuild Include="src\Engine\Render\Backend\OpenGL\Shaders\DepthPanelSamples.frag">
+      <Filter>Zdrojové soubory\Engine\Render\Backend\OpenGL\Shaders</Filter>
+    </CustomBuild>
+    <CustomBuild Include="src\Engine\Render\Backend\OpenGL\Shaders\ShadowPanel.frag">
+      <Filter>Zdrojové soubory\Engine\Render\Backend\OpenGL\Shaders</Filter>
+    </CustomBuild>
+    <CustomBuild Include="src\Engine\Render\Backend\OpenGL\Shaders\ShadowPanel.vert">
       <Filter>Zdrojové soubory\Engine\Render\Backend\OpenGL\Shaders</Filter>
     </CustomBuild>
     <CustomBuild Include="src\Engine\Render\Backend\OpenGL\Shaders\Fullscreen.vert">
@@ -242,6 +266,9 @@
     <ClInclude Include="src\Engine\Render\Backend\D3D12\Shaders\TriangleCount.hlsli">
       <Filter>Zdrojové soubory\Engine\Render\Backend\D3D12\Shaders</Filter>
     </ClInclude>
+    <ClInclude Include="src\Engine\Render\Backend\D3D12\Shaders\DepthPanel.hlsli">
+      <Filter>Zdrojové soubory\Engine\Render\Backend\D3D12\Shaders</Filter>
+    </ClInclude>
     <ClInclude Include="src\Engine\Render\Backend\D3D12\RenderTargetD3D12.h">
       <Filter>Zdrojové soubory\Engine\Render\Backend\D3D12</Filter>
     </ClInclude>
@@ -300,6 +327,12 @@
       <Filter>Zdrojové soubory\Engine\Render</Filter>
     </ClInclude>
     <ClInclude Include="src\Engine\Render\Screenshot.h">
+      <Filter>Zdrojové soubory\Engine\Render</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Engine\Render\DepthRange.h">
+      <Filter>Zdrojové soubory\Engine\Render</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Engine\Render\SplitView.h">
       <Filter>Zdrojové soubory\Engine\Render</Filter>
     </ClInclude>
     <ClInclude Include="src\Math\Mtx4.h">

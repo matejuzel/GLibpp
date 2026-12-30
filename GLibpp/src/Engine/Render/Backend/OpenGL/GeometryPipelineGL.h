@@ -3,6 +3,7 @@
 #include "Contract.h"
 #include "DrawConstants.h"
 #include "DrawingState.h"
+#include "SplitView.h"
 #include "RenderTargetGL.h"
 #include "GLApi.h"
 #include "Log.h"
@@ -44,6 +45,7 @@ namespace GLibpp::Render
         bool missingShaderReported = false;   // hlasi se jednou
         uint32_t axisProgram = 0;
         uint32_t depthGrayProgram = 0, depthGraySamplesProgram = 0;   // zdroj s jednim a s vic vzorky
+        uint32_t depthPanelProgram = 0, depthPanelSamplesProgram = 0, shadowPanelProgram = 0;
         uint32_t instanceBuffer = 0;
         uint32_t vertexArray = 0;     // prazdny; core profil bez nej nekresli
         uint32_t framebuffer = 0;     // barva a hloubka, do kterych se prave kresli
@@ -71,6 +73,9 @@ namespace GLibpp::Render
                 axisProgram = buildProgramGL(api, { { gl::kVertexShader, shaderTextGL(Assets::Glsl::Axis_vert) }, { gl::kFragmentShader, shaderTextGL(Assets::Glsl::Axis_frag) } }, "osy");
                 depthGrayProgram = buildProgramGL(api, { { gl::kVertexShader, shaderTextGL(Assets::Glsl::Fullscreen_vert) }, { gl::kFragmentShader, shaderTextGL(Assets::Glsl::DepthGray_frag) } }, "hloubka");
                 depthGraySamplesProgram = buildProgramGL(api, { { gl::kVertexShader, shaderTextGL(Assets::Glsl::Fullscreen_vert) }, { gl::kFragmentShader, shaderTextGL(Assets::Glsl::DepthGraySamples_frag) } }, "hloubka s vic vzorky");
+                depthPanelProgram = buildProgramGL(api, { { gl::kVertexShader, shaderTextGL(Assets::Glsl::Fullscreen_vert) }, { gl::kFragmentShader, shaderTextGL(Assets::Glsl::DepthPanel_frag) } }, "panel hloubky");
+                depthPanelSamplesProgram = buildProgramGL(api, { { gl::kVertexShader, shaderTextGL(Assets::Glsl::Fullscreen_vert) }, { gl::kFragmentShader, shaderTextGL(Assets::Glsl::DepthPanelSamples_frag) } }, "panel hloubky s vic vzorky");
+                shadowPanelProgram = buildProgramGL(api, { { gl::kVertexShader, shaderTextGL(Assets::Glsl::ShadowPanel_vert) }, { gl::kFragmentShader, shaderTextGL(Assets::Glsl::ShadowPanel_frag) } }, "panel mapy stinu");
                 api.CreateBuffers(1, &instanceBuffer);
                 api.NamedBufferStorage(instanceBuffer, int64_t(kInstancesPerDraw * sizeof(InstanceData)), nullptr, gl::kDynamicStorageBit);
                 api.CreateVertexArrays(1, &vertexArray);
@@ -257,6 +262,20 @@ namespace GLibpp::Render
             api.DrawArrays(gl::kTriangles, 0, 3);
         }
 
+        // GuardedBackend::drawDepthPanel; barva smi mit i vic vzorku
+        void drawDepthPanel(const RenderTargetGL& color, const RenderTargetGL& depth, const DepthPanel& panel) noexcept
+        {
+            bindTargets(color, nullptr);
+            const uint32_t program = panel.shadowMap ? shadowPanelProgram : depth.isMultisampled() ? depthPanelSamplesProgram : depthPanelProgram;
+            api.ProgramUniform4fv(program, 0, 3, panel.constants().u[0]);
+            api.UseProgram(program);
+            api.BindTextureUnit(0, depth.texture);
+            api.Enable(gl::kScissorTest);
+            api.Scissor(int32_t(panel.area.x), int32_t(panel.area.y), int32_t(panel.area.width), int32_t(panel.area.height));
+            api.DrawArrays(gl::kTriangles, 0, 3);
+            api.Disable(gl::kScissorTest);
+        }
+
     private:
 
         void bindTargets(const RenderTargetGL& color, const RenderTargetGL* depth) noexcept
@@ -309,6 +328,13 @@ namespace GLibpp::Render
             if (vertexArray)
             {
                 api.DeleteVertexArrays(1, &vertexArray);
+            }
+            for (const uint32_t program : { depthPanelProgram, depthPanelSamplesProgram, shadowPanelProgram })
+            {
+                if (program)
+                {
+                    api.DeleteProgram(program);
+                }
             }
             if (depthGraySamplesProgram)
             {

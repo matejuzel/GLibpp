@@ -437,6 +437,28 @@ namespace GLibpp::Render
             transitionD3D12(*list, *depth->texture.Get(), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, depth->drawState());
         }
 
+        bool depthPanels() const noexcept
+        {
+            return true;
+        }
+
+        void drawDepthPanel(TargetHandle color, TargetHandle depth, const DepthPanel& panel) noexcept
+        {
+            ID3D12GraphicsCommandList* const list = commands.list();
+            const Target* const c = colorTarget(color);
+            const Target* const d = target(depth);
+            if (!list || !c || !d || !d->isDepth() || panel.shadowMap != (d->descriptor.usage == TextureUsage::ShaderResource)
+                || (!panel.shadowMap && (d->descriptor.width != c->descriptor.width || d->descriptor.height != c->descriptor.height)))
+            {
+                return;
+            }
+            // rozsah mapy stinu cte i vertex shader
+            constexpr D3D12_RESOURCE_STATES kForShaders = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE | D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
+            transitionD3D12(*list, *d->texture.Get(), d->drawState(), kForShaders);
+            geometry.drawDepthPanel(*list, *c, *d, panel);
+            transitionD3D12(*list, *d->texture.Get(), kForShaders, d->drawState());
+        }
+
         // dokonci zapsane kresleni a pocka
         FrameStats frameStatsTake() noexcept
         {

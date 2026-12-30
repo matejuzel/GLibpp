@@ -130,6 +130,19 @@ namespace RendererTest
             return targets.add(RenderTargetDescriptor::ShadowMap32F(size));
         }
 
+        static inline bool panels = true;
+
+        bool depthPanels() const noexcept
+        {
+            return panels;
+        }
+
+        void drawDepthPanel(TargetHandle, TargetHandle depth, const Render::DepthPanel& panel) noexcept
+        {
+            const bool map = targets.get(depth).descriptor.usage == Render::TextureUsage::ShaderResource;
+            events.push_back(std::string("panel ") + (map ? "stiny" : panel.image.width ? "hloubka " + std::to_string(int(panel.range.nearZ + 0.5f)) : "prazdny"));
+        }
+
         bool targetRead(TargetHandle h, Render::TargetCopy& out)
         {
             const RenderTargetDescriptor& d = targets.get(h).descriptor;
@@ -309,6 +322,7 @@ namespace RendererTest
         using State = EmptyState;
         Assets::StaticSetHandle set;
         mutable int frames = 0;
+        mutable uint32_t width = 0;   // co hra dostala v poslednim snimku
 
         size_t drawListCapacity() const
         {
@@ -317,6 +331,7 @@ namespace RendererTest
 
         void buildDrawList(Render::DrawList& out, const EmptyState&, const Render::FrameInfo& frame) const
         {
+            width = frame.viewport.width;
             out.setDepthbuffer(frame.depthbuffer);
             out.setView(Mtx4::Identity());
             out.setProjection(Mtx4::Perspective(1.0f, 1.0f, 2.0f, 50.0f));
@@ -363,6 +378,39 @@ namespace RendererTest
         nobody.run(0, 2);
         check(!nobody.control.screenshotRequest && events == std::vector<std::string>{ "ukaz nic", "ukaz 1 64" },
               "smycka: bez ukladani se zadost jen zahodi");
+    }
+
+    // Rozdeleny pohled (Funkce-49): hra dostane uzsi obraz a po ni se nakresli
+    // panely; bez mapy stinu ve snimku je jeji panel prazdny, backend bez
+    // panelu kresli jako vzdy.
+    void testSplitView()
+    {
+        uint32_t width[4] = {};
+        std::vector<std::string> seen[4];
+        for (int i = 0; i < 4; ++i)   // zapnuty, vypnuty, neumi, maly obraz
+        {
+            Rig rig;
+            rig.settings.shadowMapSize = 256;
+            Assets::MeshInstance quad;
+            quad.mesh = rig.resources.meshRegister(Geometry::MeshFactory::CreateQuad(2.0f));
+            quad.localTransform = Mtx4::Translation(0.0f, 0.0f, -5.0f);
+            ShadowOnceGame game;
+            game.set = rig.resources.staticSetRegister({ quad });
+            rig.control.splitView = i != 1;
+            LateBackend::panels = i != 2;
+            Render::Renderer<GuardedLateBackend, ShadowOnceGame, RecordingPresenter, Core::ThreadSleeper> renderer(
+                RecordingPresenter{ &rig.control, 0, 2 }, i == 3 ? 100 : 400, 200, rig.resources, game, rig.states, 60.0f, rig.settings, rig.control);
+            renderer.uploadResources();
+            renderer.runLoop();
+            width[i] = game.width;
+            seen[i] = events;
+        }
+        LateBackend::panels = true;
+        check(seen[0] == std::vector<std::string>{ "panel hloubka 2", "panel stiny", "ukaz nic", "panel hloubka 2", "panel prazdny", "ukaz 1 400" } && width[0] == 300,
+              "rozdeleny pohled: hra kresli do trech ctvrtin, pak hloubka se svym rozsahem a stiny (" + joined(seen[0]) + ")");
+        const std::vector<std::string> plain{ "ukaz nic", "ukaz 1 400" };
+        check(seen[1] == plain && seen[2] == plain && width[1] == 400 && width[2] == 400, "rozdeleny pohled: vypnuty nebo bez podpory nic nemeni");
+        check(seen[3] == std::vector<std::string>{ "ukaz nic", "ukaz 1 100" } && width[3] == 100, "rozdeleny pohled: maly obraz zustane cely");
     }
 
     struct Named : NoDisplay
@@ -661,6 +709,7 @@ namespace GLibppTests
         RendererTest::testAfterResize();
         RendererTest::testSamples();
         RendererTest::testScreenshot();
+        RendererTest::testSplitView();
         RendererTest::testStop();
         RendererTest::testTitle();
         RendererTest::testTitlePresenter();

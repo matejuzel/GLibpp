@@ -8,6 +8,7 @@
 #include "Presenter.h"
 #include "ResourceHandles.h"
 #include "StableRegistry.h"
+#include "SplitView.h"
 #include "TargetCopy.h"
 #include "TargetHandle.h"
 #include "TextureData.h"
@@ -62,6 +63,13 @@ namespace GLibpp::Render
         {
             return false;
         }
+
+        bool depthPanels() const noexcept
+        {
+            return false;
+        }
+
+        void drawDepthPanel(TargetHandle, TargetHandle, const DepthPanel&) noexcept {}
 
         // stiny neumi
         TargetHandle shadowMapCreate(uint32_t)

@@ -26,6 +26,7 @@
 #include "Mtx4.h"
 #include "Screenshot.h"
 #include "ScreenshotSaver.h"
+#include "SplitView.h"
 #include "Utf8Path.h"
 
 using namespace GLibpp;
@@ -204,14 +205,39 @@ namespace ScreenshotTest
         std::filesystem::remove_all(root, ignored);
     }
 
+    void testSplitLayout()
+    {
+        const auto inside = [](const Render::Viewport& in, const Render::Viewport& out)
+        {
+            return in.width > 0 && in.height > 0 && in.x >= out.x && in.y >= out.y && in.x + in.width <= out.x + out.width && in.y + in.height <= out.y + out.height;
+        };
+        bool covers = true, fits = true, shape = true;
+        for (const auto& [w, h] : { std::pair{ 1280u, 720u }, std::pair{ 1001u, 777u }, std::pair{ 128u, 128u }, std::pair{ 300u, 2000u }, std::pair{ 3840u, 200u } })
+        {
+            const Render::SplitView v = Render::SplitView::layout(w, h, 4096);
+            const Render::Viewport whole{ 0, 0, w, h }, &a = v.depth.area, &b = v.shadows.area;
+            covers = covers && v.main.width + a.width == w && v.main.height == h && a.x == v.main.width && b.x == a.x && b.width == a.width
+                && a.y == 0 && b.y == a.height && a.height + b.height == h && v.main.width >= 3 * a.width - 3;
+            fits = fits && inside(v.main, whole) && inside(v.depth.image, a) && inside(v.shadows.image, b);
+            const float wide = v.main.computeAspectRatio(), panel = v.depth.image.computeAspectRatio();
+            shape = shape && std::fabs(panel / wide - 1.0f) < 0.1f && v.shadows.image.width == v.shadows.image.height
+                && v.depth.source.width == v.main.width && v.shadows.source.width == 4096;
+        }
+        check(covers, "rozdeleny pohled: hlavni pohled a dva panely pokryji cele okno");
+        check(fits, "rozdeleny pohled: obrazky lezi ve svych panelech");
+        check(shape, "rozdeleny pohled: obrazky nejsou zkreslene");
+        check(Render::SplitView::layout(1280, 720, 0).shadows.image.width == 0, "rozdeleny pohled: bez mapy stinu je jeji panel prazdny");
+        check(!Render::SplitView::possible(127, 500) && !Render::SplitView::possible(500, 127) && Render::SplitView::possible(128, 128), "rozdeleny pohled: maly obraz se nedeli");
+    }
+
     // jeden stisk F9 = jedna zadost; po ztrate fokusu plati dalsi stisk, i kdyz pusteni neprislo
     void testKey()
     {
         Input::InputState input;
         Core::RunState running;
         Core::AtomicMailbox<Render::ResizeRequest> resize;
-        std::atomic<bool> request{ false };
-        Host::WindowEvents events(input, running, resize, request);
+        std::atomic<bool> request{ false }, split{ false };
+        Host::WindowEvents events(input, running, resize, request, split);
         events.key(Input::KEY_F, true);
         check(!request, "snimek: jina klavesa o nej nezada");
         events.key(Input::KEY_F9, true);
@@ -224,6 +250,16 @@ namespace ScreenshotTest
         events.focusLost();
         events.key(Input::KEY_F9, true);
         check(first && !repeated && second && request, "snimek: stisk F9 zada jednou, i po ztrate fokusu");
+
+        const bool before = split;
+        events.key(Input::KEY_F8, true);
+        events.key(Input::KEY_F8, true);
+        const bool on = split;
+        events.focusLost();
+        events.key(Input::KEY_F8, true);
+        const bool off = !split;
+        events.key(Input::KEY_F8, false);
+        check(!before && on && off && !split, "rozdeleny pohled: stisk F8 zapne, dalsi vypne, drzeni nic");
     }
 }
 
@@ -240,6 +276,9 @@ namespace GLibppTests
         ScreenshotTest::testBusy();
         ScreenshotTest::testKey();
         BackendScenes::testTargetRead<GLibpp::Render::GuardedBackendDIB>();
+        section("Rozdeleny pohled");
+        ScreenshotTest::testSplitLayout();
+        BackendScenes::testDepthPanel<GLibpp::Render::GuardedBackendDIB>();
     }
 
 }

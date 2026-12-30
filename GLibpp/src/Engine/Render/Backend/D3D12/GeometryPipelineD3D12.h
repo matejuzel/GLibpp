@@ -8,8 +8,13 @@
 #include "DepthBitsSamples.ps.hlsl.h"
 #include "DepthGray.ps.hlsl.h"
 #include "DepthGraySamples.ps.hlsl.h"
+#include "DepthPanel.ps.hlsl.h"
+#include "DepthPanelSamples.ps.hlsl.h"
+#include "ShadowPanel.ps.hlsl.h"
+#include "ShadowPanel.vs.hlsl.h"
 #include "DrawConstants.h"
 #include "DrawingState.h"
+#include "SplitView.h"
 #include "Fullscreen.vs.hlsl.h"
 #include "Log.h"
 #include "Mesh.ps.hlsl.h"
@@ -65,7 +70,7 @@ namespace GLibpp::Render
             ComPtr<ID3D12PipelineState> shadow, shadowTested;   // jen hloubka do mapy stinu, i s alfa testem; jen pro 1 vzorek
         };
 
-        ComPtr<ID3D12RootSignature> meshRoot, axisRoot, fullscreenRoot;   // co shadery ctou a odkud
+        ComPtr<ID3D12RootSignature> meshRoot, axisRoot, fullscreenRoot, panelRoot;   // co shadery ctou a odkud
         std::vector<MeshPipelines> meshPipelines;         // jedna na vertex shader a pocet vzorku; je jich par, hleda se prochazenim
 
         struct AxisPipeline
@@ -77,6 +82,14 @@ namespace GLibpp::Render
         std::vector<AxisPipeline> axisPipelines;          // jedna na pripraveny pocet vzorku
         ComPtr<ID3D12PipelineState> depthGrayPipeline, depthGraySamplesPipeline;   // zdroj s jednim a s vic vzorky
         ComPtr<ID3D12PipelineState> depthBitsPipeline, depthBitsSamplesPipeline;
+
+        struct PanelPipelines
+        {
+            uint32_t samples;
+            ComPtr<ID3D12PipelineState> depth, shadowMap;
+        };
+
+        std::vector<PanelPipelines> panelPipelines;       // jako axisPipelines
         bool missingShaderReported = false;   // hlasi se jednou
         bool noMemoryReported = false;
 
@@ -90,6 +103,7 @@ namespace GLibpp::Render
         {
             meshRoot = rootSignature(Assets::Hlsl::VertexProgram_hlsl.draw);
             axisRoot = rootSignature(Assets::Hlsl::Axis_vs_hlsl);
+            panelRoot = rootSignature(Assets::Hlsl::ShadowPanel_vs_hlsl);
             prepareSamples(1);
             prepare(Assets::kVertexProgram<Assets::VertexTransform>);
             fullscreenRoot = rootSignature(Assets::Hlsl::Fullscreen_vs_hlsl);
@@ -138,10 +152,17 @@ namespace GLibpp::Render
                     fresh.push_back(meshPipelinesFor(*p.shader, samples));
                 }
             }
+            // hloubka okna ma vzdy tolik vzorku co barva, mapa stinu jeden
+            PanelPipelines panels{ samples,
+                pipeline("panel hloubky", *panelRoot.Get(), Assets::Hlsl::Fullscreen_vs_hlsl,
+                         samples > 1 ? Assets::Hlsl::DepthPanelSamples_ps_hlsl : Assets::Hlsl::DepthPanel_ps_hlsl, { .samples = samples }),
+                pipeline("panel mapy stinu", *panelRoot.Get(), Assets::Hlsl::ShadowPanel_vs_hlsl, Assets::Hlsl::ShadowPanel_ps_hlsl, { .samples = samples }) };
+            panelPipelines.reserve(panelPipelines.size() + 1);
             meshPipelines.reserve(meshPipelines.size() + fresh.size());   // dal uz se povede vsechno, nebo nic
             axisPipelines.push_back({ samples, pipeline("osy", *axisRoot.Get(), Assets::Hlsl::Axis_vs_hlsl, Assets::Hlsl::Axis_ps_hlsl,
                                                         { .lines = true, .samples = samples }) });
             meshPipelines.insert(meshPipelines.end(), fresh.begin(), fresh.end());
+            panelPipelines.push_back(std::move(panels));
         }
 
     private:
@@ -303,6 +324,29 @@ namespace GLibpp::Render
         void drawDepthBits(ID3D12GraphicsCommandList& list, const RenderTargetD3D12& depth, const RenderTargetD3D12& color) noexcept
         {
             drawDepth(list, depth, color, *(depth.isMultisampled() ? depthBitsSamplesPipeline : depthBitsPipeline).Get());
+        }
+
+        // GuardedBackend::drawDepthPanel; barva smi mit i vic vzorku, depth musi
+        // byt ve stavu pro cteni vsemi shadery.
+        void drawDepthPanel(ID3D12GraphicsCommandList& list, const RenderTargetD3D12& color, const RenderTargetD3D12& depth, const DepthPanel& panel) noexcept
+        {
+            const auto prepared = std::find_if(panelPipelines.begin(), panelPipelines.end(),
+                [&](const PanelPipelines& p) { return p.samples == color.descriptor.samples; });
+            const DepthPanel::Constants constants = panel.constants();
+            const D3D12_GPU_VIRTUAL_ADDRESS constantsAt = upload(&constants, sizeof(constants));
+            if (prepared == panelPipelines.end() || !constantsAt)
+            {
+                return;
+            }
+            begin(list, *panelRoot.Get(), *(panel.shadowMap ? prepared->shadowMap : prepared->depth).Get(), &color, nullptr);
+            const D3D12_RECT area{ LONG(panel.area.x), LONG(panel.area.y), LONG(panel.area.x + panel.area.width), LONG(panel.area.y + panel.area.height) };
+            list.RSSetScissorRects(1, &area);
+            list.IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+            ID3D12DescriptorHeap* const heaps[] = { views.heap() };
+            list.SetDescriptorHeaps(1, heaps);
+            list.SetGraphicsRootConstantBufferView(0, constantsAt);
+            list.SetGraphicsRootDescriptorTable(1, views.gpu(depth.sampled->index));
+            list.DrawInstanced(3, 1, 0, 0);
         }
 
     private:

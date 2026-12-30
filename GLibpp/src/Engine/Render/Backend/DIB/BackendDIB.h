@@ -256,6 +256,42 @@ namespace GLibpp::Render
             convertDepthToGray(src->depthbuffer.data(), dst->framebuffer, src->pixelCount());
         }
 
+        bool depthPanels() const noexcept
+        {
+            return true;
+        }
+
+        // mapu stinu nema; z hloubky bere nejblizsi pixel
+        void drawDepthPanel(TargetHandle color_h, TargetHandle depth_h, const DepthPanel& panel) noexcept
+        {
+            Target* const color = colorTarget(color_h);
+            const Target* const depth = color ? depthTargetFor(*color, depth_h) : nullptr;
+            if (!depth || panel.shadowMap)
+            {
+                return;
+            }
+            const uint32_t width = color->descriptor.width;
+            const uint32_t right = std::min(panel.area.x + panel.area.width, width);
+            const uint32_t bottom = std::min(panel.area.y + panel.area.height, color->descriptor.height);
+            const Viewport& image = panel.image;
+            const DistanceGray gray(panel.range);
+            for (uint32_t y = panel.area.y; y < bottom; ++y)
+            {
+                for (uint32_t x = panel.area.x; x < right; ++x)
+                {
+                    uint32_t level = 0;
+                    if (x - image.x < image.width && y - image.y < image.height)   // bez znamenka: mensi nez image.x vyjde obrovske
+                    {
+                        const uint32_t sourceX = panel.source.x + (2 * (x - image.x) + 1) * panel.source.width / (2 * image.width);
+                        const uint32_t sourceY = panel.source.y + (2 * (y - image.y) + 1) * panel.source.height / (2 * image.height);
+                        const float z = depth->depthbuffer[size_t(sourceY) * width + sourceX];
+                        level = uint32_t(gray(z * 0.5f + 0.5f) * 255.0f + 0.5f);
+                    }
+                    color->framebuffer[size_t(y) * width + x] = 0xFF000000u | level << 16 | level << 8 | level;
+                }
+            }
+        }
+
         bool targetRead(TargetHandle h, TargetCopy& out)
         {
             const Target* const t = residency.target(h);

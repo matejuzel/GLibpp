@@ -871,6 +871,164 @@ namespace BackendScenes
         }
     }
 
+    // Panely rozdeleneho pohledu (Funkce-49): hloubka v odstinu podle
+    // vzdalenosti, prazdno a okraj cerne, hlavni pohled beze zmeny.
+    template <typename Hardware>
+    void testDepthPanel()
+    {
+        const std::string who = std::string(Hardware::kBackendName) + ", panel hloubky: ";
+        for (const uint32_t samples : { 1u, 4u })
+        {
+            const auto split = Render::SplitView::layout(kSceneW, kSceneH, 0);
+            int expected = 0;
+            const auto draw = [&](bool panel, bool again = false)
+            {
+                return pictureOf<Hardware>([&](auto& s)
+                {
+                    Assets::MeshInstance quad;
+                    quad.mesh = s.add(MeshFactory::CreateQuad(2.0f));
+                    quad.material = s.resources.materialRegister({ .shader = FragmentShaderId::Solid });
+                    quad.color = Core::Color(200, 100, 50);
+                    Render::DrawList list(4);
+                    list.setViewport(split.main);
+                    list.setView(Mtx4::Identity());
+                    list.drawMesh(Mtx4::Translation(0.0f, 0.0f, -5.0f), quad);
+                    Render::SubmitState state;
+                    Render::MeshDrawItem arena[4];
+                    Render::submitDrawList(s.backend, s.drawingState, list.begin(), list.end(), s.resources, arena, 4, state);
+                    if (panel)
+                    {
+                        Render::DepthPanel depth = split.depth;
+                        depth.range = Render::depthRangeOf(s.drawingState.getProjection());
+                        const Vec4 p = s.drawingState.getProjection() * Vec4(0.0f, 0.0f, -5.0f, 1.0f);
+                        expected = int(Render::DistanceGray(depth.range)(p.z / p.w * 0.5f + 0.5f) * 255.0f + 0.5f);
+                        s.backend.drawDepthPanel(s.color, s.depth, depth);
+                        s.backend.drawDepthPanel(s.color, Render::TARGET_INVALID, split.shadows);   // nic
+                        depth.source.width = kSceneW + 1;
+                        depth.area = { 0, 0, kSceneW, kSceneH };
+                        s.backend.drawDepthPanel(s.color, s.depth, depth);   // mimo hloubku: nic
+                    }
+                    if (again)   // panel nesmi pokazit mazani ani dalsi kresleni
+                    {
+                        s.backend.clear(s.drawingState);
+                        Render::submitDrawList(s.backend, s.drawingState, list.begin(), list.end(), s.resources, arena, 4, state);
+                    }
+                }, samples);
+            };
+            const GLibppTests::Image plain = draw(false), with = draw(true), after = draw(true, true);
+            const std::string how = who + std::to_string(samples) + " vz.: ";
+            if (!plain.width || !with.sameSize(plain))
+            {
+                check(false, how + "obraz vznikl");
+                continue;
+            }
+            check(after.pixels == plain.pixels, how + "dalsi mazani a kresleni je jako bez panelu");
+            int changed = 0, colored = 0;
+            const Render::Viewport& area = split.depth.area;
+            for (uint32_t y = 0; y < with.height; ++y)
+            {
+                for (uint32_t x = 0; x < with.width; ++x)
+                {
+                    const bool inside = x >= area.x && y < area.height;
+                    const uint32_t p = with.at(x, y);
+                    changed += !inside && p != plain.at(x, y);
+                    colored += inside && ((p & 0xFF) != (p >> 8 & 0xFF) || (p & 0xFF) != (p >> 16 & 0xFF));
+                }
+            }
+            const Render::Viewport& image = split.depth.image;
+            const auto level = [&](uint32_t x, uint32_t y) { return int(with.at(x, y) & 0xFF); };
+            check(changed == 0 && colored == 0, how + "mimo panel se nezmeni nic, v nem je jen seda");
+            check(expected > 20 && std::abs(level(image.x + image.width / 2, image.y + image.height / 2) - expected) <= 2,
+                  how + "uprostred je odstin podle vzdalenosti (" + std::to_string(expected) + ")");
+            check(level(image.x + 1, image.y + 1) == 0 && level(image.x + image.width - 2, image.y + image.height - 2) == 0 && level(area.x, 0) == 0,
+                  how + "prazdno a okraj jsou cerne");
+        }
+    }
+
+    // Panel mapy stinu: deska nad podlahou je blizsi svetlu, tedy svetlejsi; prazdno cerne.
+    template <typename Hardware>
+    void testShadowPanel()
+    {
+        const std::string who = std::string(Hardware::kBackendName) + ", panel stinu: ";
+        for (const uint32_t samples : { 1u, 4u })
+        {
+            const auto split = Render::SplitView::layout(kSceneW, kSceneH, 1024);
+            Render::TargetCopy map;
+            const GLibppTests::Image picture = pictureOf<Hardware>([&](auto& s)
+            {
+                Assets::MeshInstance plate, floor;
+                plate.mesh = s.add(MeshFactory::CreateQuad(4.0f));
+                plate.localTransform = Mtx4::Translation(0.0f, 0.0f, -8.0f) * Mtx4::RotationX(-1.5707963f);
+                plate.material = s.resources.materialRegister({ .shader = FragmentShaderId::Lambert });
+                floor = plate;
+                floor.mesh = s.add(MeshFactory::CreateQuad(12.0f));
+                floor.localTransform = Mtx4::Translation(0.0f, -4.0f, -8.0f) * Mtx4::RotationX(-1.5707963f);
+                Render::DrawList list(4);
+                list.setView(Mtx4::Identity());
+                list.setLight(Vec4(0.0f, 1.0f, 0.0f, 0.0f), 0.3f);
+                list.castShadows(s.resources.staticSetRegister({ plate, floor }), 40.0f);
+                Render::SubmitState state;
+                state.shadowMap = s.backend.shadowMapCreate(1024);
+                state.shadowMapSize = 1024;
+                Render::MeshDrawItem arena[4];
+                Render::submitDrawList(s.backend, s.drawingState, list.begin(), list.end(), s.resources, arena, 4, state);
+                s.backend.drawDepthPanel(s.color, state.shadowMap, split.shadows);
+                s.backend.targetRead(state.shadowMap, map);
+            }, samples);
+            const std::string how = who + std::to_string(samples) + " vz.: ";
+            if (!picture.width || map.depth.empty())
+            {
+                check(false, how + "obraz vznikl");
+                continue;
+            }
+            // skutecny rozsah kazdeho pasma
+            float tileLow[4] = { 1.0f, 1.0f, 1.0f, 1.0f }, tileHigh[4] = {};
+            for (size_t i = 0; i < map.depth.size(); ++i)
+            {
+                const size_t tile = i % 1024 / 512 + i / 1024 / 512 * 2;
+                if (map.depth[i] < 1.0f)
+                {
+                    tileLow[tile] = std::min(tileLow[tile], map.depth[i]);
+                    tileHigh[tile] = std::max(tileHigh[tile], map.depth[i]);
+                }
+            }
+            // porovnani s mapou prectenou do pameti; jen tam, kde je cele okoli bodu stejne
+            const Render::Viewport& image = split.shadows.image;
+            int wrong = 0, plates = 0, floors = 0, empties = 0;
+            for (uint32_t y = 0; y < image.height; ++y)
+            {
+                for (uint32_t x = 0; x < image.width; ++x)
+                {
+                    const uint32_t cell = 1024 / image.width + 1;
+                    const uint32_t mapX = x * 1024 / image.width, mapY = y * 1024 / image.height;
+                    float low = 1.0f, high = 0.0f;
+                    const uint32_t tile = mapX / 512 + mapY / 512 * 2;
+                    for (uint32_t j = mapY; j < std::min(mapY + cell, 1024u); ++j)
+                    {
+                        for (uint32_t i = mapX; i < std::min(mapX + cell, 1024u); ++i)
+                        {
+                            low = std::min(low, map.depth[size_t(j) * 1024 + i]);
+                            high = std::max(high, map.depth[size_t(j) * 1024 + i]);
+                        }
+                    }
+                    if (high - low > 1e-5f)
+                    {
+                        continue;
+                    }
+                    const int level = int(picture.at(image.x + x, image.y + y) & 0xFF);
+                    const bool empty = low == 1.0f, near1 = low - tileLow[tile] < 1e-5f;
+                    const int want = empty ? 0 : near1 ? 255 : int(255.0f * (1.0f - 0.9f * (low - tileLow[tile]) / (tileHigh[tile] - tileLow[tile])));
+                    empties += empty;
+                    plates += !empty && near1;
+                    floors += !empty && !near1;
+                    wrong += std::abs(level - want) > 3;
+                }
+            }
+            check(plates > 10 && floors > 10 && empties > 10 && wrong == 0, how + "deska bila, podlaha tmava, prazdno cerne (spatne "
+                  + std::to_string(wrong) + " z " + std::to_string(plates) + ", " + std::to_string(floors) + ", " + std::to_string(empties) + ")");
+        }
+    }
+
     // Mapa stinu: deska 4 x 4 m a kolem ni nic. Jen backendy se stiny.
     template <typename Hardware>
     void testShadowMapRead()

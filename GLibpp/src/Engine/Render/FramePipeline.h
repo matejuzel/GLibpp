@@ -2,6 +2,7 @@
 
 #include "RenderTargetDescriptor.h"
 #include "Screenshot.h"
+#include "SplitView.h"
 #include "Viewport.h"
 #include "Color.h"
 #include "DrawCommand.h"
@@ -15,6 +16,7 @@
 #include <new>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include "DrawingState.h"
 
 #include "ResourceManager.h"
@@ -130,6 +132,7 @@ namespace GLibpp::Render
         // co si prehrani drzi mezi snimky: chyby hry, ktere uz nahlasilo
         // (jednou za beh), a nepovedene zmeny rozmeru obrazu zachyceni
         SubmitState submitState;
+        bool splitViewReported = false;
         DepthRange depthRange;   // projekce posledniho snimku; plni se jen na zadost (step)
 
         // Draw list (plni ho hra v buildDrawList) a arena davek. Kapacitu
@@ -148,6 +151,34 @@ namespace GLibpp::Render
             {
                 return game.drawListCapacity();
             }
+        }
+
+        bool splitViewWorks() noexcept
+        {
+            if (!backend.depthPanels())
+            {
+                if (!std::exchange(splitViewReported, true))
+                {
+                    Core::Log::warning("rozdeleny pohled: backend %s ho neumi", Backend::kBackendName);
+                }
+                return false;
+            }
+            return SplitView::possible(viewport.width, viewport.height);
+        }
+
+        void drawPanels(SplitView& split) noexcept
+        {
+            split.depth.range = depthRange;
+            backend.drawDepthPanel(framebufferHandle, depthbufferHandle, split.depth);
+            if (submitState.shadowMapDrawn)
+            {
+                backend.drawDepthPanel(framebufferHandle, submitState.shadowMap, split.shadows);
+                return;
+            }
+            // bez mapy cerna plocha
+            split.shadows.shadowMap = false;
+            split.shadows.image = split.shadows.source = {};
+            backend.drawDepthPanel(framebufferHandle, depthbufferHandle, split.shadows);
         }
 
     public:
@@ -312,7 +343,10 @@ namespace GLibpp::Render
         // Predpoklad: uploadResources uz probehlo (v Debug assert) - bez nej
         // backend assety nezna a kresleni se tise preskoci.
         // wantDepthRange: zapamatuje si, co potrebuje screenshot() po nem.
-        FrameStepInfo step(double now, bool wantDepthRange = false)
+        // splitView: hra dostane jen levou cast obrazu a vpravo se nakresli
+        // hloubka a mapa stinu (SplitView.h). Na maly obraz a na backend, ktery
+        // to neumi (nahlasi se jednou), nema vliv.
+        FrameStepInfo step(double now, bool wantDepthRange = false, bool splitView = false)
         {
             assert(uploaded && "step az po uploadResources");
 
@@ -375,8 +409,17 @@ namespace GLibpp::Render
             auto drawingState = backend.createDrawingState();
             drawingState.frameIndex = info.frameIndex;
 
+            FrameInfo target = frameInfo();
+            SplitView split;
+            splitView = splitView && splitViewWorks();
+            if (splitView) [[unlikely]]
+            {
+                split = SplitView::layout(viewport.width, viewport.height, submitState.shadowMapSize);
+                target.viewport = split.main;
+            }
+
             drawList.reset();
-            game.buildDrawList(drawList, *drawn, frameInfo());
+            game.buildDrawList(drawList, *drawn, target);
 
             // hra emitovala vic, nez se vejde: v Debug uz to zastavil assert,
             // v Release se prehraje, co se veslo, a nahlasi se to jednou za beh
@@ -392,12 +435,16 @@ namespace GLibpp::Render
             // prehrani vcetne slucovani souvislych useku DrawMesh do davek
             // (DrawListSubmit.h, kontrakt je u deklarace)
             submitState.shadowMapDrawn = false;
-            if (wantDepthRange)
+            if (wantDepthRange || splitView)
             {
                 depthRange = depthRangeOf(drawList.begin(), drawList.end(), depthbufferHandle);
             }
             Render::submitDrawList(backend, drawingState, drawList.begin(), drawList.end(),
                                    resources, storage->arena.get(), drawList.capacity(), submitState);
+            if (splitView) [[unlikely]]
+            {
+                drawPanels(split);
+            }
 
             return info;
         }

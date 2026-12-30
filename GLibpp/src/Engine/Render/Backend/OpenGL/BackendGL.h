@@ -392,6 +392,23 @@ namespace GLibpp::Render
             geometry.drawDepthGray(*depth, *color);
         }
 
+        bool depthPanels() const noexcept
+        {
+            return true;
+        }
+
+        void drawDepthPanel(TargetHandle color, TargetHandle depth, const DepthPanel& panel) noexcept
+        {
+            const Target* const c = colorTarget(color);
+            const Target* const d = target(depth);
+            if (!c || !d || !d->isDepth() || panel.shadowMap != (d->descriptor.usage == TextureUsage::ShaderResource)
+                || (!panel.shadowMap && (d->descriptor.width != c->descriptor.width || d->descriptor.height != c->descriptor.height)))
+            {
+                return;
+            }
+            geometry.drawDepthPanel(*c, *d, panel);
+        }
+
         FrameStats frameStatsTake() noexcept
         {
             return frameStatsOn ? counter.take() : FrameStats{};

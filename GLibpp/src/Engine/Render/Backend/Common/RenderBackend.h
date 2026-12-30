@@ -10,6 +10,7 @@
 #include "Presenter.h"
 #include "RenderTargetDescriptor.h"
 #include "ResourceHandles.h"
+#include "SplitView.h"
 #include "TargetCopy.h"
 #include "TargetHandle.h"
 #include "TextureData.h"
@@ -55,7 +56,7 @@ namespace GLibpp::Render
                     const Geometry::MeshData& meshData, const Assets::TextureData& textureData,
                     const Assets::VertexProgram& shader, const MeshDrawItem* items, const Mtx4& transform,
                     const Core::Color& color, PreparedTexture&& prepared, PreparedTexture* retired,
-                    uint32_t number, bool flag, TargetCopy& copy)
+                    uint32_t number, bool flag, TargetCopy& copy, const DepthPanel& panel)
         {
             // targety
             { b.targetCreate(descriptor) } -> std::same_as<TargetHandle>;
@@ -87,6 +88,8 @@ namespace GLibpp::Render
             { b.targetCopyColor(target, target) } noexcept -> std::same_as<void>;
             { b.targetCopyDepthGray(target, target) } noexcept -> std::same_as<void>;
             { b.targetRead(target, copy) } -> std::same_as<bool>;
+            { b.depthPanels() } noexcept -> std::same_as<bool>;
+            { b.drawDepthPanel(target, target, panel) } noexcept -> std::same_as<void>;
 
             // stiny
             { b.shadowMapCreate(number) } -> std::same_as<TargetHandle>;

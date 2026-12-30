@@ -1,48 +1,16 @@
 ﻿#pragma once
 
+#include "DepthRange.h"
 #include "DrawCommand.h"
 #include "TargetCopy.h"
 #include "TargetHandle.h"
 
-#include "Mtx4.h"
-
 #include <algorithm>
-#include <cmath>
 #include <cstdint>
 #include <vector>
 
 namespace GLibpp::Render
 {
-
-    // Kde ma projekce blizkou a vzdalenou orezovou rovinu (vzdalenost od
-    // kamery ve smeru pohledu). Neplatny = projekce neni Mtx4::Perspective.
-    struct DepthRange
-    {
-        float nearZ = 0.0f;
-        float farZ = 0.0f;
-
-        bool valid() const noexcept
-        {
-            return nearZ > 0.0f && farZ > nearZ && std::isfinite(farZ);
-        }
-
-        // vzdalenost pro hloubku 0..1 (TargetCopy::depth); jen platny rozsah
-        float distance(float depth) const noexcept
-        {
-            return nearZ * farZ / (farZ - depth * (farZ - nearZ));
-        }
-    };
-
-    inline DepthRange depthRangeOf(const Mtx4& projection) noexcept
-    {
-        const float a = projection.at(2, 2), b = projection.at(2, 3);
-        if (projection.at(3, 2) != -1.0f || projection.at(3, 3) != 0.0f)
-        {
-            return {};
-        }
-        const DepthRange range{ b / (a - 1.0f), b / (a + 1.0f) };
-        return range.valid() ? range : DepthRange{};
-    }
 
     // Projekce, se kterou draw list kresli prvni objekt do hloubky depthbuffer
     // (dalsi projekce byvaji zrcatka a panely). Bez takoveho kresleni neplatny.
@@ -93,19 +61,15 @@ namespace GLibpp::Render
         std::vector<uint16_t> pixels;
     };
 
-    // Hloubka jako sed: near bila, far a prazdno cerna. Stupnice je logaritmicka,
-    // aby bylo videt blizko i daleko: vzdalenost = near * (far / near) ^ (1 - sed / 65535).
-    // Bez platneho rozsahu (jina projekce) je sed primo 1 - hloubka.
+    // Hloubka jako sed v 16 bitech; stupnice viz DistanceGray.
     inline GrayImage depthToImage(const TargetCopy& depth, const DepthRange& range)
     {
         GrayImage out{ depth.width, depth.height, {} };
         out.pixels.reserve(depth.depth.size());
-        const float scale = range.valid() ? 1.0f / std::log(range.farZ / range.nearZ) : 0.0f;
-        for (const float value : depth.depth)
+        const DistanceGray gray(range);
+        for (const float d : depth.depth)
         {
-            const float d = std::clamp(value, 0.0f, 1.0f);
-            const float far01 = range.valid() ? std::log(range.distance(d) / range.nearZ) * scale : d;
-            out.pixels.push_back(static_cast<uint16_t>(std::clamp(1.0f - far01, 0.0f, 1.0f) * 65535.0f + 0.5f));
+            out.pixels.push_back(static_cast<uint16_t>(gray(d) * 65535.0f + 0.5f));
         }
         return out;
     }

@@ -22,6 +22,7 @@
 
 #include <atomic>
 #include <concepts>
+#include <utility>
 #include <cstdint>
 #include <filesystem>
 #include <memory>
@@ -43,13 +44,21 @@ namespace GLibpp::Host
         Core::RunState& running;
         Core::AtomicMailbox<Render::ResizeRequest>& resizeRequest;
         std::atomic<bool>& screenshotRequest;
+        std::atomic<bool>& splitView;
         bool screenshotKeyDown = false;   // drzena klavesa se hlasi opakovane
+        bool splitViewKeyDown = false;
+
+        // true jen pri stisku, ne pri opakovani drzene klavesy
+        static bool justPressed(bool& down, bool pressed) noexcept
+        {
+            return !std::exchange(down, pressed) && pressed;
+        }
 
     public:
         WindowEvents(Input::InputState& input, Core::RunState& running,
                      Core::AtomicMailbox<Render::ResizeRequest>& resizeRequest,
-                     std::atomic<bool>& screenshotRequest) noexcept
-            : input(input), running(running), resizeRequest(resizeRequest), screenshotRequest(screenshotRequest)
+                     std::atomic<bool>& screenshotRequest, std::atomic<bool>& splitView) noexcept
+            : input(input), running(running), resizeRequest(resizeRequest), screenshotRequest(screenshotRequest), splitView(splitView)
         {
         }
 
@@ -64,16 +73,17 @@ namespace GLibpp::Host
             running.stop();
         }
 
-        // F9 si k tomu preda i render vlaknu jako zadost o ulozeni snimku
+        // Dve klavesy patri i hostiteli: F9 zada render vlakno o ulozeni snimku,
+        // F8 zapne nebo vypne rozdeleny pohled.
         void key(Input::KeyMap key, bool pressed) noexcept
         {
-            if (key == Input::KEY_F9)
+            if (key == Input::KEY_F9 && justPressed(screenshotKeyDown, pressed))
             {
-                if (pressed && !screenshotKeyDown)
-                {
-                    screenshotRequest = true;
-                }
-                screenshotKeyDown = pressed;
+                screenshotRequest = true;
+            }
+            if (key == Input::KEY_F8 && justPressed(splitViewKeyDown, pressed))
+            {
+                splitView = !splitView;   // zapisuje jen toto vlakno
             }
             input.keyboard.setKeyState(key, pressed);
         }
@@ -112,6 +122,7 @@ namespace GLibpp::Host
         void focusLost() noexcept
         {
             screenshotKeyDown = false;
+            splitViewKeyDown = false;
             input.keyboard.releaseAll();
             input.mouse.releaseAll();
         }

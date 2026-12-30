@@ -1015,10 +1015,11 @@ namespace OpenGLTest
         FakeGL::linked = 1;
         FakeGL::linksBeforeFailure = 1;
         check(contains(thrown([] { GuardedBackendFakeGL backend; }), "'osy'") && FakeGL::nothingLeft(), "druhy program nejde sestavit: uklidi se i prvni");
-        for (int at = 2; at <= 4; ++at)
+        int linked = 1;
+        for (const char* const name : { "'hloubka'", "'hloubka s vic vzorky'", "'panel hloubky'", "'panel hloubky s vic vzorky'", "'panel mapy stinu'", "'statistika" })
         {
-            FakeGL::linksBeforeFailure = at;
-            check(contains(thrown([] { GuardedBackendFakeGL backend; }), at == 2 ? "'hloubka'" : at == 3 ? "'hloubka s vic vzorky'" : "'statistika") && FakeGL::nothingLeft(),
+            FakeGL::linksBeforeFailure = ++linked;
+            check(contains(thrown([] { GuardedBackendFakeGL backend; }), name) && FakeGL::nothingLeft(),
                 "dalsi program nejde sestavit: uklidi se vsechny predchozi");
         }
         FakeGL::linksBeforeFailure = 1 << 20;
@@ -1415,6 +1416,8 @@ namespace OpenGLTest
             BackendScenes::testShadows<GuardedBackendWGL>();
             BackendScenes::testTargetRead<GuardedBackendWGL>();
             BackendScenes::testShadowMapRead<GuardedBackendWGL>();
+            BackendScenes::testDepthPanel<GuardedBackendWGL>();
+            BackendScenes::testShadowPanel<GuardedBackendWGL>();
             BackendScenes::compareTriangleCounts<GuardedBackendWGL>();
             check(logged("selhal") == 0, "sceny: ovladac nenahlasil zadnou chybu");
         });
