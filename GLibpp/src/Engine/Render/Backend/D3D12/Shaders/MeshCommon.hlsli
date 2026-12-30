@@ -1,3 +1,4 @@
+#pragma once
 // Spolecne pro vsechny shadery meshe. Rozlozeni u popisuje DrawConstants.h.
 // Barvy se pocitaji v celych urovnich 0..255 jako na DIB.
 
