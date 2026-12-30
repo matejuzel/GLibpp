@@ -3,7 +3,7 @@
 #   powershell -NoProfile -ExecutionPolicy Bypass -File Examples\novy_klient.ps1 -Jmeno MujKlient
 #
 # Vytvori Examples\<Jmeno>: kopii projektu a zdrojaku sablony s vlastnim jmenem
-# a vlastnimi GUID, a zapise projekt do GLibpp.sln. Nic existujiciho neprepise:
+# a vlastnimi GUID, a zapise projekt do GLibpp.sln (slozka Klienti). Nic existujiciho neprepise:
 # obsazene jmeno je chyba a nezmeni se nic. Nespousti ani nepreklada nic.
 param(
     [Parameter(Mandatory = $true)][string]$Jmeno
@@ -31,11 +31,12 @@ if ($sln -match ('(?i)= "' + $Jmeno + '",')) { Stop-WithMessage "projekt '$Jmeno
 $guid = [Guid]::NewGuid().ToString().ToUpperInvariant()
 $project = [regex]::Match($sln, '(?m)^Project\("[^"]+"\) = "' + $template + '",.*\r?\nEndProject\r?\n')
 $configs = [regex]::Match($sln, '(?m)(^\t\t\{' + $templateGuid + '\}\..*\r?\n)+')
-if (-not $project.Success -or -not $configs.Success) { Stop-WithMessage 'sablona neni v GLibpp.sln tak, jak ji skript ceka' }
+$nested = [regex]::Match($sln, '(?m)^\t\t\{' + $templateGuid + '\} = \{.*\r?\n')   # slozka Klienti v reseni
+if (-not $project.Success -or -not $configs.Success -or -not $nested.Success) { Stop-WithMessage 'sablona neni v GLibpp.sln tak, jak ji skript ceka' }
 $newProject = $project.Value.Replace($template, $Jmeno).Replace($templateGuid, $guid)
 $newConfigs = $configs.Value.Replace($templateGuid, $guid)
 # odzadu, at prvni vlozeni neposune druhe
-$newSln = $sln.Insert($configs.Index + $configs.Length, $newConfigs).Insert($project.Index + $project.Length, $newProject)
+$newSln = $sln.Insert($nested.Index + $nested.Length, $nested.Value.Replace($templateGuid, $guid)).Insert($configs.Index + $configs.Length, $newConfigs).Insert($project.Index + $project.Length, $newProject)
 
 # --- soubory: jen projekt a zdrojaky (vystupy prekladu a .user ne) ---
 $files = @("$template.vcxproj", "$template.vcxproj.filters") +
