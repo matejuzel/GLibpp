@@ -68,6 +68,9 @@
 <h3>Normálové mapy</h3>
 <p>Pixel shader čte druhou texturu a normálou z ní natočí normálu povrchu. Kudy na povrchu textura běží, spočítá z toho, jak se mezi sousedními pixely mění poloha a UV, takže mesh nemusí mít tangenty. Natočená normála platí pro slunce i bodová světla; stíny a jejich odsazení dál používají normálu povrchu. Na ploše téměř odvrácené od světla se nerovnosti ztlumí, aby se nerozsvítila strana ve stínu. Zmenšené úrovně jsou obyčejný průměr: shader výsledek srovná na jednotkovou délku, takže se nerovnosti v dálce vyhladí a nezrní. Kreslení bez mapy stojí jen podmínky.</p>
 
+<h3>Odlesky</h3>
+<p>Pixel shader přičte k barvě povrchu světlo odražené ke kameře (Blinn-Phong s Fresnelem). Ostřejší odlesk je menší a jasnější, takže změna ostrosti nepřidá světlo. Slunce i bodové světlo v něm mají stejný stín a útlum jako v osvětlení. Nerovnosti normálové mapy, které jsou v dálce menší než pixel, odlesk rozšíří podle délky zprůměrované normály, aby nejiskřil. Na průhledném povrchu ho alfa zeslabí s ním, takže se neleskne místo, kde vrstva terénu končí. Povrch bez odlesku stojí jen podmínky.</p>
+
 <h3>Vyhlazování hran</h3>
 <p>Hrany vyhlazuje karta (MSAA): každý pixel má několik vzorků (<code>RenderSettings::samples</code>, výchozí 4) a hotový obraz je jejich průměr. Tvar z alfa testu (listí, tráva) se rozhoduje v místě každého vzorku zvlášť, takže má hladký okraj taky; s jedním vzorkem platí nejbližší texel jako na DIB. Textury mají vždy jeden vzorek. Sloučení dělá <code>glBlitNamedFramebuffer</code> před čtením snímku a při zachycení barvy; zachycená hloubka je z prvního vzorku.</p>
 
