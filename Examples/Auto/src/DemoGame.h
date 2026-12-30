@@ -35,8 +35,12 @@
 // (prestehovano z enginu, Camera::Demo - backlog Engine-7).
 inline GLibpp::Geometry::Camera demoCamera(float fovDegrees = 45.0f)
 {
-    return GLibpp::Geometry::Camera(Vec4(5.0f, 5.0f, 5.0f, 1.0f), Vec4(0.0f, 0.0f, 0.0f, 1.0f),
-                                    Vec4(0.0f, 1.0f, 0.0f, 0.0f), GLibpp::Math::deg2rad(fovDegrees), 0.01f, 100.0f);
+    const Vec4 position(5.0f, 5.0f, 5.0f, 1.0f);
+    const Vec4 target(0.0f, 0.0f, 0.0f, 1.0f);
+    const Vec4 up(0.0f, 1.0f, 0.0f, 0.0f);
+    const float nearZ = 0.01f;
+    const float farZ = 100.0f;
+    return GLibpp::Geometry::Camera(position, target, up, GLibpp::Math::deg2rad(fovDegrees), nearZ, farZ);
 }
 
 // Rovny pruh terenu pod vozovkou (MeshFactory::CreateGridHeightmap,
@@ -51,11 +55,19 @@ inline std::function<float(float, float)> roadCorridor(float half, float fade, f
     {
         return {};
     }
-    const float f = (fade > 0.0f) ? fade : half;
-    return [half, f, centerX](float x, float)
+    const float fadeWidth = (fade > 0.0f) ? fade : half;
+    return [half, fadeWidth, centerX](float x, float)
     {
-        const float t = (std::fabs(x - centerX) - half) / f;
-        return (t <= 0.0f) ? 0.0f : ((t >= 1.0f) ? 1.0f : t * t * (3.0f - 2.0f * t));
+        const float t = (std::fabs(x - centerX) - half) / fadeWidth;   // 0 na kraji pruhu, 1 za nabehem
+        if (t <= 0.0f)
+        {
+            return 0.0f;
+        }
+        if (t >= 1.0f)
+        {
+            return 1.0f;
+        }
+        return t * t * (3.0f - 2.0f * t);
     };
 }
 
@@ -79,9 +91,14 @@ struct DemoGame
     using Color = GLibpp::Core::Color;
     using FragmentShaderId = GLibpp::Assets::FragmentShaderId;
     using MeshInstance = GLibpp::Assets::MeshInstance;
+    using Keyboard = GLibpp::Input::Keyboard;
     using KeyMap = GLibpp::Input::KeyMap;
     using Camera = GLibpp::Geometry::Camera;
+    using MeshData = GLibpp::Geometry::MeshData;
     using MeshFactory = GLibpp::Geometry::MeshFactory;
+    using MeshHandle = GLibpp::Assets::MeshHandle;
+    using MaterialHandle = GLibpp::Assets::MaterialHandle;
+    using TextureHandle = GLibpp::Assets::TextureHandle;
 
     // Commandu jednoho snimku: scena jich emituje ~40, zbytek je rezerva. Na
     // velikosti sveta nezavisi, sloupy a scenerie jsou jeden command.
@@ -136,12 +153,12 @@ struct DemoGame
         // koule a kvadry. Zapecena sada - jeden command a orez po skupinach.
         GLibpp::Assets::StaticSetHandle staticObjects = GLibpp::Assets::STATIC_SET_HANDLE_INVALID;
 
-        // capture textury: na konci framu se do nich kopiruje hotovy framebuffer
+        // capture textury (registerCaptureTexture): na konci framu se do nich kopiruje hotovy framebuffer
         // a grayscale vizualizace hloubky (commandy CopyColor a CopyDepthGray);
-        // panely je samplují s latenci 1 frame - zivy framebuffer samplovat
+        // panely je sampluji s latenci 1 frame - zivy framebuffer samplovat
         // nejde, clear na zacatku framu by predchozi obraz znicil
-        GLibpp::Assets::TextureHandle fbTexture    = GLibpp::Assets::TEXTURE_HANDLE_INVALID;
-        GLibpp::Assets::TextureHandle depthTexture = GLibpp::Assets::TEXTURE_HANDLE_INVALID;
+        TextureHandle fbTexture = GLibpp::Assets::TEXTURE_HANDLE_INVALID;
+        TextureHandle depthTexture = GLibpp::Assets::TEXTURE_HANDLE_INVALID;
     };
     Objects objects;
 
@@ -157,289 +174,339 @@ struct DemoGame
     void setup(GLibpp::Host::SetupContext& context, Scene& scene)
     {
         scene.fog = fogAtStart;
-
-        GLibpp::Assets::ResourceManager& resources = context.resources;
-
-        objects = {};
-        std::vector<MeshInstance> staticObjects;   // na konci setup se zapecou do sady
-        scene.camera = demoCamera(cameraFovDeg);
-        scene.followPosition = scene.camera.position;
-        scene.camera.nearZ = cameraNearZ;
-
-        // vetsi svet potrebuje dal polozenou far rovinu (default kamery je 100);
-        // cameraFarZ == 0 znamena "dopocitej z meritka sveta"
-        scene.camera.farZ = (cameraFarZ > 0.0f) ? cameraFarZ : world.cameraFarZ;
-
-        // koule ma normaly vrcholu (hladke osvetleni, Funkce-1)
-        auto smoothMesh = [&resources](GLibpp::Geometry::MeshData&& mesh)
-        {
-            GLibpp::Geometry::MeshModifier::SmoothNormals(mesh);
-            return resources.meshRegister(std::move(mesh));
-        };
-
-        auto sphereMesh = smoothMesh(MeshFactory::CreateIcosphere(1.0f, 3).applyTransformation(Mtx4::Translation(0.0f, 0.5f, 0.0f) * Mtx4::Scaling(2.0f)));
-
-        // zem: STATICKY teren podle meritka sveta ([world] scale v configu, viz
-        // WorldParams.h). Generuje se jednou tady, ne kazdy frame - rovny pruh
-        // sirky 2*kRoadHalf pod vozovkou, protoze auto s terenem nekoliduje
-        const float terrainExtent = float(world.terrainGrid - 1) * world.terrainSpacing;
-        auto waveMesh = resources.meshRegister(MeshFactory::CreateGridHeightmap(
-            world.terrainGrid, world.terrainSpacing,
-            world.terrainAmplitude, world.terrainSeed, world.terrainUvRepeat,
-            roadCorridor(world.roadHalf, world.roadFade, terrainExtent * 0.5f)));
-
-        // texturovany panel - maly demonstracni objekt pro samplovaci shadery
-        // (Textured / TexturedAniso); zem je mezitim texturovana taky, viz teren vyse
-        auto panelMesh = resources.meshRegister(MeshFactory::CreateQuad(kPanelMeshSize));
-
-        // ram zrcadla: vnitrni hrana liciuje s okrajem panelu (4.3 - 2*0.15 = 4.0)
-        auto panelFrameMesh = resources.meshRegister(MeshFactory::CreateQuadFrame(4.3f, 0.15f));
-        auto icrMesh = resources.meshRegister(MeshFactory::CreateCube(0.1f).applyTransformation(Mtx4::Scaling(0.01f, 8.0f, 0.01f)));
+        placeCamera(scene);
 
         // soubory dema: slozka data v koreni repa, at se program spusti odkudkoli
         context.assets.setRoot("data", "models/sloup.obj");
-        auto columnMesh = context.assets.mesh("models/sloup.obj");
 
-        // kostel - proceduralne vygenerovany model (krizovy pudorys, vez se spici,
-        // apsida); 245 vrcholu / 214 facu, ktere ObjLoader rozpada fan triangulaci.
-        auto churchMesh = context.assets.mesh("models/kostel.obj");
+        GLibpp::Assets::ResourceManager& resources = context.resources;
+        const MaterialHandle smoothMaterial = resources.materialRegister({
+            .shader = FragmentShaderId::SmoothLambert,
+        });
 
-        const GLibpp::Assets::TextureHandle panelTexture = context.assets.texture("textures/tex.jpg");
+        objects = {};
+        objects.gridWave = createTerrain(context);
+        createPanels(context);
+        createCar(context, smoothMaterial);
 
-        // textura terenu: uzivatelsky asset ma prednost, jinak se vygeneruje
-        // proceduralne (dlazdicovatelny sum)
-        const GLibpp::Assets::TextureHandle terrainTexture = context.assets.exists("textures/teren.jpg")
-            ? context.assets.texture("textures/teren.jpg")
+        const Mtx4 spherePlace = Mtx4::Translation(0.0f, 0.5f, 0.0f) * Mtx4::Scaling(2.0f);
+        objects.icosphere = MeshInstance{
+            .mesh = registerSmooth(resources, MeshFactory::CreateIcosphere(1.0f, 3).applyTransformation(spherePlace)),
+            .color = Color::Grayscale(0.7f),
+            .material = smoothMaterial,
+        };
+
+        // Zapece se do jedne sady: jeden command a orez po skupinach.
+        std::vector<MeshInstance> staticObjects;
+        addChurch(context, staticObjects);
+        addColumns(context, staticObjects);
+        if (world.sceneryCount > 0)
+        {
+            addScenery(resources, smoothMaterial, staticObjects);
+        }
+        objects.staticObjects = resources.staticSetRegister(staticObjects);
+    }
+
+    void placeCamera(Scene& scene) const
+    {
+        scene.camera = demoCamera(cameraFovDeg);
+        scene.camera.nearZ = cameraNearZ;
+        // vetsi svet potrebuje dal polozenou far rovinu (default kamery je 100);
+        // cameraFarZ == 0 znamena "dopocitej z meritka sveta"
+        scene.camera.farZ = (cameraFarZ > 0.0f) ? cameraFarZ : world.cameraFarZ;
+        scene.followPosition = scene.camera.position;
+    }
+
+    // Zaregistruje mesh s normalami vrcholu (hladke osvetleni, Funkce-1).
+    static MeshHandle registerSmooth(GLibpp::Assets::ResourceManager& resources, MeshData&& mesh)
+    {
+        GLibpp::Geometry::MeshModifier::SmoothNormals(mesh);
+        return resources.meshRegister(std::move(mesh));
+    }
+
+    // Zem: STATICKY teren podle meritka sveta ([world] scale v configu, viz
+    // WorldParams.h). Generuje se jednou tady, ne kazdy snimek. Pod vozovkou je
+    // rovny pruh sirky 2 * roadHalf, protoze auto s terenem nekoliduje.
+    MeshInstance createTerrain(GLibpp::Host::SetupContext& context) const
+    {
+        GLibpp::Assets::ResourceManager& resources = context.resources;
+
+        // mrizka ma v mesh prostoru souradnice 0 az strana
+        const float side = float(world.terrainGrid - 1) * world.terrainSpacing;
+        const MeshHandle mesh = resources.meshRegister(MeshFactory::CreateGridHeightmap(
+            world.terrainGrid,
+            world.terrainSpacing,
+            world.terrainAmplitude,
+            world.terrainSeed,
+            world.terrainUvRepeat,
+            roadCorridor(world.roadHalf, world.roadFade, side * 0.5f)));
+
+        // vlastni obrazek ma prednost, jinak se textura vygeneruje (dlazdicovatelny sum)
+        const char* const imageFile = "textures/teren.jpg";
+        const TextureHandle terrainTexture = context.assets.exists(imageFile)
+            ? context.assets.texture(imageFile)
             : resources.textureRegister(GLibpp::Assets::GenerateTerrainTexture(1024, 1024, world.terrainSeed));
 
-        // capture textury (zrcadlo framebufferu + vizualizace hloubky) -
-        // velikost = klientska plocha okna, obsah plni commandy CopyColor a
-        // CopyDepthGray na konci draw listu kazdeho framu; placeholder barva
-        // je videt jen prvni frame. Kanonicka TextureData je jen zakladatel
-        // residency - po resize okna si rozmer dorovna zachyceni samo
+        // Anizotropni filtrace pres RIP-mapy nasobena osvetlenim: zem se diva
+        // pod ostrym uhlem az k horizontu, izotropni mip by do dalky dal
+        // rozmazanou kasi.
+        const MaterialHandle material = resources.materialRegister({
+            .shader = FragmentShaderId::TexturedLit,
+            .texture = terrainTexture,
+        });
+
+        // Stred mrizky jde na pocatek. Teren lezi v mesh prostoru v rovine XY
+        // licem (a vyskami) k +Z; otoceni o -90 stupnu kolem X ho polozi licem
+        // NAHORU (+Z -> +Y). Objekty stojici na rovine y = 0 mimo pruh (kostel,
+        // scenerie) s reliefem nesedi - backlog Chyba-16.
+        const float center = world.terrainExtent * 0.5f;
+        const Mtx4 place = Mtx4::Identity()
+            .rotateX(GLibpp::Math::deg2rad(-90.0f))
+            .translate(-center, -center, 0.0f);
+
+        return MeshInstance{
+            .mesh = mesh,
+            .localTransform = place,
+            .color = Color::White(),   // jen kdyby textura chybela
+            .material = material,
+        };
+    }
+
+    // Panel s obrazkem v prostoru sveta a dva panely v rozich obrazu
+    // (zrcadlo s ramem a hloubka); vsechny tri maji tutez sit.
+    void createPanels(GLibpp::Host::SetupContext& context)
+    {
+        GLibpp::Assets::ResourceManager& resources = context.resources;
+        const MeshHandle panelMesh = resources.meshRegister(MeshFactory::CreateQuad(kPanelMeshSize));
+
+        const TextureHandle panelTexture = context.assets.texture("textures/tex.jpg");
+        const MaterialHandle panelMaterial = resources.materialRegister({
+            .shader = panelShader,
+            .texture = panelTexture,
+        });
+        // Stoji na zemi kousek od pocatku, celem k vychozi pozici kamery: quad
+        // ma lic k +Z a kamera se diva od -z, proto otoceni o 180 st. kolem Y.
+        // Bez nej by byl videt z rubu a fotka na nem zrcadlove prevracena.
+        const Mtx4 panelPlace = Mtx4::Identity()
+            .translate(4.0f, 2.0f, 4.0f)
+            .rotateY(GLibpp::Math::deg2rad(180.0f));
+        objects.texPanel = MeshInstance{
+            .mesh = panelMesh,
+            .localTransform = panelPlace,
+            .color = Color::Grayscale(0.55f),
+            .material = panelMaterial,
+        };
+
+        objects.fbTexture = registerCaptureTexture(context, 0xFF303030u);
+        objects.depthTexture = registerCaptureTexture(context, 0xFF000000u);
+        // Capture panely zamerne ZUSTAVAJI na nearest: jsou diagnosticke, takze
+        // pixel-exaktni pohled na framebuffer je spravnejsi nez vyhlazeny (a
+        // filtrace tri panelu naraz je v Debugu nad rozpoctem snimku -
+        // zmereno, 4 tapy na pixel stahly 60 -> 31 FPS).
+        const MaterialHandle mirrorMaterial = resources.materialRegister({
+            .shader = capturePanelShader,
+            .texture = objects.fbTexture,
+        });
+        const MaterialHandle depthMaterial = resources.materialRegister({
+            .shader = capturePanelShader,
+            .texture = objects.depthTexture,
+        });
+        objects.fbPanel = MeshInstance{
+            .mesh = panelMesh,
+            .color = Color::Grayscale(0.55f),
+            .material = mirrorMaterial,
+        };
+        objects.depthPanel = MeshInstance{
+            .mesh = panelMesh,
+            .color = Color::Grayscale(0.55f),
+            .material = depthMaterial,
+        };
+
+        // Drateny ram zrcadla se kresli s matici fbPanelu, takze sedi presne
+        // kolem nej: vnitrni hrana liciuje s okrajem panelu. Dratene cary
+        // ignoruji hloubku (debug overlay).
+        constexpr float kFrameWidth = 0.15f;
+        constexpr float kFrameSize = 4.3f;   // kPanelMeshSize + 2 * kFrameWidth
+        const MaterialHandle wireMaterial = resources.materialRegister({ .wireframe = true });
+        objects.fbPanelFrame = MeshInstance{
+            .mesh = resources.meshRegister(MeshFactory::CreateQuadFrame(kFrameSize, kFrameWidth)),
+            .color = Color::Grayscale(0.85f),
+            .material = wireMaterial,
+        };
+    }
+
+    // Textura velka jako okno, do ktere se na konci snimku zachyti jeho obraz
+    // nebo hloubka; barvu placeholder je videt jen prvni snimek. Data v
+    // ulozisti jen zakladaji texturu v backendu - po zmene velikosti okna si
+    // rozmer dorovna zachyceni samo.
+    static TextureHandle registerCaptureTexture(GLibpp::Host::SetupContext& context, uint32_t placeholder)
+    {
+        GLibpp::Assets::TextureData capture;
+        capture.width = context.width;
+        capture.height = context.height;
+        capture.pixels.assign(size_t(context.width) * context.height, placeholder);
+        capture.dynamic = true;   // plni ji zachyceni snimku -> zadne filtracni urovne
+        return context.resources.textureRegister(std::move(capture));
+    }
+
+    // Auto (priprav-auto.py): karoserie ma pocatek ve stredu zadni napravy,
+    // kolo ve svem stredu.
+    void createCar(GLibpp::Host::SetupContext& context, MaterialHandle smoothMaterial)
+    {
+        // Meshe v souborech jsou jen pozice, normaly se dopocitaji. (Neupraveny
+        // mesh zustane v ulozisti taky; je maly a nekresli se.)
+        const auto carPart = [&](const char* file, const Color& color)
         {
-            const uint32_t w = context.width;
-            const uint32_t h = context.height;
-
-            GLibpp::Assets::TextureData fbTex;
-            fbTex.width = w;
-            fbTex.height = h;
-            fbTex.pixels.assign(size_t(w) * h, 0xFF303030u);
-            fbTex.dynamic = true;  // plni ji zachyceni snimku -> zadne filtracni urovne
-            objects.fbTexture = resources.textureRegister(std::move(fbTex));
-
-            GLibpp::Assets::TextureData depthTex;
-            depthTex.width = w;
-            depthTex.height = h;
-            depthTex.pixels.assign(size_t(w) * h, 0xFF000000u);
-            depthTex.dynamic = true;
-            objects.depthTexture = resources.textureRegister(std::move(depthTex));
-        }
-
-        // zem: mrizka ma v mesh prostoru souradnice 0..size-1, takze translate
-        // o -(size-1)/2 ji vycentruje na pocatek. Rozteč 1.0 (drive 0.5) dava
-        // dvojnasobny rozsah v obou osach, tj. plochu [-(size-1)/2, +(size-1)/2]^2
-        // PRI NEZMENENEM poctu trojuhelniku na bunku - vlna je na Debug rozpocet
-        // citliva (DIB), vetsi hustotu unese az CUDA backend (vetsi meritko sveta)
-        const float waveCenter = world.terrainExtent * 0.5f;
-        //
-        // Teren lezi v mesh prostoru v rovine XY licem (a vyskami) k +Z; otoceni
-        // o -90 stupnu kolem X ho polozi licem NAHORU (+Z -> +Y). Drive tu bylo
-        // +90, tedy rubem nahoru - osvetleni to nevadilo jen proto, ze shader
-        // svitil na odvracene plochy (backlog Chyba-8).
-        //
-        // S licem se otocily i VYSKY: co generator vyrobi jako kopec, je ted
-        // opravdu kopec (drive prohluben pod y = 0), a krajina je zrcadlena
-        // podel osy vozovky. Rovny pruh pod vozovkou zustava (zavisi jen na x).
-        // Objekty stojici na rovine y = 0 mimo pruh (kostel, scenerie) proto
-        // sedi na jinem reliefu nez driv - viz backlog Chyba-16.
-        Mtx4 gridWaveModel = Mtx4::Identity().rotateX(GLibpp::Math::deg2rad(-90.0f)).translate(-waveCenter, -waveCenter, 0.0f);
-
-        // panel stoji na zemi kousek od originu, celem k vychozi pozici kamery.
-        // Quad ma lic k +Z a kamera se diva od -z, proto otoceni o 180 st. kolem
-        // Y (stejne jako u panelu nize); bez nej byl panel videt z rubu a
-        // fotka na nem byla zrcadlove prevracena.
-        Mtx4 panelModel = Mtx4::Identity().translate(4.0f, 2.0f, 4.0f).rotateY(GLibpp::Math::deg2rad(180.0f));
-
-        // --- materialy ---
-        // Teren: anizotropni filtrace pres RIP-mapy nasobena osvetlenim - zem
-        // se diva pod ostrym uhlem az k horizontu, izotropni mip by do dalky
-        // dal rozmazanou kasi.
-        const auto terrainMaterial = resources.materialRegister({ FragmentShaderId::TexturedLit, terrainTexture });
-        // Panel s obrazkem: staticky asset ma filtracni urovne (RIP-map),
-        // takze anizotropni filtr - drzi detail i kdyz je panel zkoseny.
-        const auto panelMaterial = resources.materialRegister({ panelShader, panelTexture });
-        // Capture panely zamerne ZUSTAVAJI na nearest: jsou diagnosticke,
-        // takze pixel-exaktni pohled na framebuffer je spravnejsi nez
-        // vyhlazeny (a filtrace tri panelu naraz je v Debugu nad rozpoctem
-        // framu - zmereno, 4 tapy na pixel stahly 60 -> 31 FPS)
-        const auto mirrorMaterial = resources.materialRegister({ capturePanelShader, objects.fbTexture });
-        const auto depthMaterial = resources.materialRegister({ capturePanelShader, objects.depthTexture });
-        const auto wireMaterial = resources.materialRegister({ .wireframe = true });
-        const auto smoothMaterial = resources.materialRegister({ FragmentShaderId::SmoothLambert });
-        // vsechno ostatni nechava vychozi material (plochy Lambert)
-
-        // teren je vyplneny a texturovany (drive drateny model vlny) - barva
-        // instance slouzi uz jen jako fallback, kdyz se textura nebindne
-        objects.gridWave  = MeshInstance{ waveMesh, gridWaveModel, Color::White(), terrainMaterial };
-        objects.texPanel   = MeshInstance{ panelMesh, panelModel, Color::Grayscale(0.55f), panelMaterial };
-        objects.fbPanel    = MeshInstance{ panelMesh, Mtx4::Identity(), Color::Grayscale(0.55f), mirrorMaterial };
-        objects.depthPanel = MeshInstance{ panelMesh, Mtx4::Identity(), Color::Grayscale(0.55f), depthMaterial };
-
-        // drateny ram zrcadla - kresli se s matici fbPanelu, takze sedi
-        // presne kolem nej; wireframe cary ignoruji hloubku (debug overlay)
-        objects.fbPanelFrame = MeshInstance{ panelFrameMesh, Mtx4::Identity(), Color::Grayscale(0.85f), wireMaterial };
-
-        // auto (priprav-auto.py): karoserie ma pocatek ve stredu zadni napravy,
-        // kolo ve svem stredu. Meshe jsou jen pozice, normaly se dopocitaji.
-        // (Neupraveny mesh zustane v ulozisti taky; je maly a nekresli se.)
-        auto carPart = [&](const char* file, const Color& color, const Mtx4& local = Mtx4::Identity())
-        {
-            GLibpp::Geometry::MeshData mesh = resources.meshGet(context.assets.mesh(file));
-            return MeshInstance{ smoothMesh(std::move(mesh)), local, color, smoothMaterial };
+            MeshData mesh = context.resources.meshGet(context.assets.mesh(file));
+            return MeshInstance{
+                .mesh = registerSmooth(context.resources, std::move(mesh)),
+                .color = color,
+                .material = smoothMaterial,
+            };
         };
         objects.carBody = {
             carPart("models/auto-lak.obj", Color(200, 25, 25)),
             carPart("models/auto-tmave.obj", Color(55, 55, 60)),
             carPart("models/auto-skla.obj", Color(35, 50, 65)),
             carPart("models/auto-svetla-predni.obj", Color(240, 240, 220)),
-            carPart("models/auto-svetla-zadni.obj", Color(255, 60, 40)) };
+            carPart("models/auto-svetla-zadni.obj", Color(255, 60, 40)),
+        };
         objects.wheelLeft = {
             carPart("models/auto-kolo-pneumatika.obj", Color(40, 40, 40)),
-            carPart("models/auto-kolo-rafek.obj", Color(150, 150, 155)) };
+            carPart("models/auto-kolo-rafek.obj", Color(150, 150, 155)),
+        };
         objects.wheelRight = objects.wheelLeft;
         for (MeshInstance& part : objects.wheelRight)
         {
             part.localTransform = Mtx4::RotationY(GLibpp::Math::deg2rad(180.0f));
         }
 
-        objects.icosphere = MeshInstance{ sphereMesh, Mtx4::Identity(), Color::Grayscale(0.7f), smoothMaterial };
-        objects.icrBeam   = MeshInstance{ icrMesh };
+        // svisly paprsek ve stredu otaceni auta (ICR)
+        const Mtx4 beamShape = Mtx4::Scaling(0.01f, 8.0f, 0.01f);
+        objects.icrBeam = MeshInstance{
+            .mesh = context.resources.meshRegister(MeshFactory::CreateCube(0.1f).applyTransformation(beamShape)),
+        };
+    }
 
-        // --- alej sloupu z .obj modelu, 10 instanci jedne geometrie ---
-        // Sloup stoji zakladnou na y = 0 a rameno trci do -x, takze leva rada
-        // se otoci o 180 st. a ramena obou rad miri nad vozovku. Pozice se
-        // pecou do localTransform instance - je to staticka scenerie, world
-        // matice pri kresleni zustava Identity (na rozdil od kol, kterym world
-        // pocita logika kazdy tick).
-        // Pozor na retezeni builderu: rotateY se aplikuje v mesh prostoru PRED
-        // translate, takze sloup rotuje kolem sve osy, ne kolem originu sceny.
-        // Odstup rady je maly z doby, kdy engine neumel clipping trojuhelniku
-        // a siroka alej by u kamery mizela (pri fov 45 st. a kamere 12 j. za
-        // autem je vodorovne videt jen ~+-6,4 j.). Vyplnena geometrie se dnes
-        // orezava (ClipTriangle.h), takze je to uz jen kompozicni volba.
-        // Rada zacina za autem a mizi do dalky, aby jich pri startu bylo
-        // v zaberu nekolik.
+    // ---- stojici objekty (kresli se vychozim materialem, plochy Lambert) ----
+
+    // Kostel - vygenerovany model (krizovy pudorys, vez se spici, apsida).
+    //
+    // Stoji vedle vozovky, fasadou s vezi k vychozi pozici auta (model ma vez
+    // na -z, takze bez rotace miri celem proti kamere). Pozice se skaluje se
+    // svetem: na fixni pozici by pri scale 8 stal prakticky na kapote a jako
+    // 31 j. vysoka hmota blizko kamery by sezral pulku fill rozpoctu
+    // (zmereno: 11 -> 6 FPS).
+    void addChurch(GLibpp::Host::SetupContext& context, std::vector<MeshInstance>& staticObjects) const
+    {
+        const MeshHandle churchMesh = context.assets.mesh("models/kostel.obj");
+
+        // nejmensi odstup od osy vozovky, aby i pri malem meritku nestal na ceste
+        const float minDistanceFromRoad = world.roadHalf + 14.0f;
+        const float x = -std::max(world.terrainExtent * 0.10f, minDistanceFromRoad);
+        // nejmene 14, aby byl od startu videt
+        const float z = std::max(world.terrainExtent * 0.12f, 14.0f);
+        // Zapusteni skryva sparu na zvlnenem terenu - auto ani scenerie s
+        // terenem nekoliduji, vsechno stoji na rovine y = 0.
+        const float y = -0.3f;
+
+        staticObjects.push_back(MeshInstance{
+            .mesh = churchMesh,
+            .localTransform = Mtx4::Identity().translate(x, y, z),
+            .color = Color(196, 188, 172),   // teply kamen - odlisi kostel od sedych sloupu
+        });
+    }
+
+    // Alej sloupu z .obj modelu. Sloup stoji zakladnou na y = 0 a rameno trci
+    // do -x, takze leva rada se otoci o 180 st. a ramena obou rad miri nad
+    // vozovku. Rada zacina za autem a mizi do dalky, aby jich pri startu bylo
+    // v zaberu nekolik.
+    void addColumns(GLibpp::Host::SetupContext& context, std::vector<MeshInstance>& staticObjects) const
+    {
+        constexpr float kLaneX = 6.0f;       // odstup rady od osy vozovky
+        constexpr float kSpacing = 12.0f;    // rozestup sloupu podel jizdy (z)
+
+        const MeshHandle columnMesh = context.assets.mesh("models/sloup.obj");
+
+        // vetsi svet: rada zacina kousek od zadniho okraje zeme a s 10 * scale
+        // sloupy dojde temer k prednimu okraji
+        const float startZ = (world.scale == 1)
+            ? -20.0f
+            : -(world.terrainExtent * 0.5f - 10.0f);
+
+        for (size_t i = 0; i < world.columnCount; ++i)
         {
-            constexpr float laneX = 6.0f;    // odstup rady od osy vozovky
-            constexpr float spacing = 12.0f; // rozestup sloupu podel jizdy (z)
+            const bool leftSide = (i % 2) != 0;
+            const size_t row = i / 2;
+            const float x = leftSide ? -kLaneX : kLaneX;
+            const float z = startZ + float(row) * kSpacing;
 
-            // scale 1: puvodni zacatek -20 (z: -20 .. +28); vetsi svet: rada
-            // zacina kousek od zadniho okraje zeme a s 10*scale sloupy dojde
-            // temer k prednimu okraji
-            const float startZ = (world.scale == 1)
-                ? -20.0f
-                : -(world.terrainExtent * 0.5f - 10.0f);
-
-            // Kostel stoji vedle vozovky, fasadou s vezi k vychozi pozici auta
-            // (model ma vez na -z, takze bez rotace miri celem proti kamere).
-            // Pozice se skaluje se svetem: na fixni pozici by pri scale 8 stal
-            // prakticky na kapote a jako 31 j. vysoka hmota blizko kamery by
-            // sezral pulku fill rozpoctu (zmereno: 11 -> 6 FPS).
-            //
-            // Spodni mez u x drzi odstup od volneho pruhu vozovky i pri malem
-            // meritku (|x| musi byt > roadHalf, jinak by kostel stal na ceste);
-            // spodni mez u z zajisti, ze je od startu videt, ne az za horizontem.
-            float churchX = -(world.terrainExtent * 0.10f);
-            if (churchX > -(world.roadHalf + 14.0f))
+            Mtx4 place = Mtx4::Identity().translate(x, 0.0f, z);
+            if (leftSide)
             {
-                churchX = -(world.roadHalf + 14.0f);
+                place.rotateY(GLibpp::Math::deg2rad(180.0f));   // kolem osy sloupu, ne kolem pocatku
             }
 
-            float churchZ = world.terrainExtent * 0.12f;
-            if (churchZ < 14.0f)
+            staticObjects.push_back(MeshInstance{
+                .mesh = columnMesh,
+                .localTransform = place,
+                .color = Color::Grayscale(0.55f),
+            });
+        }
+    }
+
+    // Pole kouli a kvadru rozesetych po cele zemi (jen pri meritku sveta > 1):
+    // dve sdilene geometrie, pruh vozovky zustava volny. Nahoda ma pevny seed
+    // misto <random>: stejny svet pri kazdem startu, zadna zavislost navic.
+    void addScenery(GLibpp::Assets::ResourceManager& resources, MaterialHandle smoothMaterial,
+        std::vector<MeshInstance>& staticObjects) const
+    {
+        constexpr float kEdgeMargin = 5.0f;   // odstup od okraje zeme
+
+        const MeshHandle ballMesh = registerSmooth(resources, MeshFactory::CreateIcosphere(1.0f, 2));
+        const MeshHandle boxMesh = resources.meshRegister(MeshFactory::CreateCube(1.0f));
+        const float edge = world.terrainExtent * 0.5f - kEdgeMargin;
+
+        // Prvni tretina jsou koule, zbytek kvadry - SOUVISLE bloky podle
+        // geometrie, aby se instance tehoz meshe sloucily do jedne davky.
+        const size_t ballCount = world.sceneryCount / 3;
+
+        uint32_t random = world.terrainSeed;
+        for (size_t i = 0; i < world.sceneryCount; ++i)
+        {
+            // x se losuje z pasu od vozovky po okraj a strana zvlast -> vozovka volna
+            const float side = (nextRandom(random) < 0.5f) ? -1.0f : 1.0f;
+            const float x = side * (world.roadHalf + nextRandom(random) * (edge - world.roadHalf));
+            const float z = -edge + nextRandom(random) * 2.0f * edge;
+            const float size = 0.5f + nextRandom(random) * 2.5f;   // polomer koule, pudorys kvadru
+            const Color shade = Color::Grayscale(0.35f + nextRandom(random) * 0.4f);
+
+            if (i < ballCount)
             {
-                churchZ = 14.0f;
+                staticObjects.push_back(MeshInstance{
+                    .mesh = ballMesh,
+                    .localTransform = Mtx4::Identity().translate(x, size, z).scale(size),
+                    .color = shade,
+                    .material = smoothMaterial,
+                });
             }
-
-            // Zapusteni o 0,3 j. skryva spaltu na zvlnenem terenu - auto ani
-            // scenerie s terenem nekoliduji, vsechno stoji na rovine y=0
-            // (stejne omezeni jako u rozesete scenerie).
-            staticObjects.push_back(MeshInstance{ churchMesh,
-                Mtx4::Identity().translate(churchX, -0.3f, churchZ),
-                Color(196, 188, 172) });   // teply kamen - odlisi kostel od sedych sloupu
-
-            for (size_t i = 0; i < world.columnCount; ++i)
+            else
             {
-                const bool leftSide = (i % 2) != 0;
-                const float x = leftSide ? -laneX : laneX;
-                const float z = startZ + float(i / 2) * spacing;
-
-                Mtx4 columnModel = Mtx4::Identity().translate(x, 0.0f, z);
-                if (leftSide)
-                {
-                    columnModel.rotateY(GLibpp::Math::deg2rad(180.0f));
-                }
-
-                staticObjects.push_back(MeshInstance{ columnMesh, columnModel, Color::Grayscale(0.55f) });
+                const float height = size * (0.6f + nextRandom(random) * 1.8f);
+                staticObjects.push_back(MeshInstance{
+                    .mesh = boxMesh,
+                    .localTransform = Mtx4::Identity().translate(x, height * 0.5f, z).scale(size, height, size),
+                    .color = shade,
+                });
             }
         }
+    }
 
-        // --- nova scenerie rozsahleho sveta (jen pri meritku sveta > 1) ---
-        // Pole kouli a kvadru rozesetych po cele zemi: dve sdilene geometrie,
-        // kazda instance ma velikost/pozici zapecenou v localTransform (jako
-        // sloupy - staticka scenerie, world matice Identity). Deterministicky
-        // LCG s pevnym seedem misto <random>: stejny svet pri kazdem startu,
-        // zadna zavislost navic. Pruh vozovky |x| < 8 zustava volny.
-        if (world.sceneryCount > 0)
-        {
-            auto sceneryBallMesh = smoothMesh(MeshFactory::CreateIcosphere(1.0f, 2));
-            auto sceneryBoxMesh = resources.meshRegister(MeshFactory::CreateCube(1.0f));
-
-            const float halfExtent = world.terrainExtent * 0.5f;
-            constexpr float margin = 5.0f;        // odstup od okraje zeme
-            const float roadHalf = world.roadHalf; // volny pruh kolem vozovky
-                                                   // (stejny, jaky teren nechava rovny)
-
-            uint32_t rng = world.terrainSeed; // pevny seed - reprodukovatelny svet
-            auto rand01 = [&rng]()
-            {
-                rng = rng * 1664525u + 1013904223u; // klasicky LCG (Numerical Recipes)
-                return float(rng >> 8) * (1.0f / 16777216.0f);
-            };
-
-            for (size_t i = 0; i < world.sceneryCount; ++i)
-            {
-                // x se losuje z pasu [roadHalf, okraj] a strana zvlast -> vozovka volna
-                const float side = (rand01() < 0.5f) ? -1.0f : 1.0f;
-                const float x = side * (roadHalf + rand01() * (halfExtent - margin - roadHalf));
-                const float z = -(halfExtent - margin) + rand01() * 2.0f * (halfExtent - margin);
-                const float s = 0.5f + rand01() * 2.5f; // pudorysna velikost 0.5 .. 3.0
-                const Color shade = Color::Grayscale(0.35f + rand01() * 0.4f);
-
-                // Prvni tretina jsou koule, zbytek kvadry - SOUVISLE bloky podle
-                // geometrie, aby submit faze mohla instance tehoz meshe slucovat
-                // do jedne davky. Drive se stridalo (i % 3), takze nejdelsi run
-                // byl 2 a neslouclo se prakticky nic.
-                // Retezeni builderu: scale se aplikuje v mesh prostoru PRED translate.
-                const bool ball = i < (world.sceneryCount / 3);
-                Mtx4 model;
-                if (ball)
-                {
-                    model = Mtx4::Identity().translate(x, s, z).scale(s);
-                }
-                else
-                {
-                    const float h = s * (0.6f + rand01() * 1.8f);
-                    model = Mtx4::Identity().translate(x, h * 0.5f, z).scale(s, h, s);
-                }
-
-                staticObjects.push_back(MeshInstance{ ball ? sceneryBallMesh : sceneryBoxMesh, model, shade,
-                                                      ball ? smoothMaterial : GLibpp::Assets::MATERIAL_HANDLE_INVALID });
-            }
-        }
-
-        objects.staticObjects = resources.staticSetRegister(staticObjects);
+    // dalsi cislo z <0, 1) - linearni kongruentni generator (Numerical Recipes)
+    static float nextRandom(uint32_t& state)
+    {
+        state = state * 1664525u + 1013904223u;
+        return float(state >> 8) * (1.0f / 16777216.0f);
     }
 
     // Jeden krok logiky (pevny krok step.dt sekund): ovladani auta sipkami,
@@ -455,12 +522,20 @@ struct DemoGame
         {
             step.requestQuit();
         }
-        if (step.input.keyboard.wasPressed(KeyMap::KEY_F))
-        {
-            scene.fog = static_cast<FogMode>((static_cast<int>(scene.fog) + 1) % static_cast<int>(FogMode::Count));
-        }
+        updateSwitches(scene, step.input.keyboard);
+        drive(scene.car, step.input.keyboard, step.dt);
+        lookAround(scene, step.input.mouse, step.dt);
+        updateFollowCamera(scene, step.dt);
+    }
 
-        if (step.input.keyboard.wasPressed(KeyMap::KEY_P))
+    static void updateSwitches(Scene& scene, const Keyboard& keyboard)
+    {
+        if (keyboard.wasPressed(KeyMap::KEY_F))
+        {
+            const int next = (static_cast<int>(scene.fog) + 1) % static_cast<int>(FogMode::Count);
+            scene.fog = static_cast<FogMode>(next);
+        }
+        if (keyboard.wasPressed(KeyMap::KEY_P))
         {
             scene.panels = !scene.panels;
         }
@@ -468,66 +543,61 @@ struct DemoGame
         // Zamerna zkouska chyby herniho kodu (Stabilita-1): Q vyhodi vyjimku z
         // kroku logiky, aby se dalo kdykoli videt, jak hostitel beh ukonci a
         // jak ji main nahlasi
-        if (step.input.keyboard.wasPressed(KeyMap::KEY_Q))
+        if (keyboard.wasPressed(KeyMap::KEY_Q))
         {
             throw std::runtime_error("testovaci vyjimka z DemoGame::update (klavesa Q)");
         }
+    }
 
-        const float dt = step.dt;
-
-        bool flag = true;
-        if (step.input.keyboard.isDown(KeyMap::KEY_UP))
+    // Sipky: plyn a brzda, pak jizda, pak rejd (projevi se dalsim krokem).
+    static void drive(Car& car, const Keyboard& keyboard, float dt)
+    {
+        const bool forward = keyboard.isDown(KeyMap::KEY_UP);
+        const bool backward = keyboard.isDown(KeyMap::KEY_DOWN);
+        if (forward)
         {
-            scene.car.speedUp(3 * dt);
-            flag = false;
+            car.speedUp(3 * dt);
+        }
+        if (backward)
+        {
+            car.speedUp(-2 * dt);
+        }
+        if (!forward && !backward)
+        {
+            car.speedDown(0.6f * dt);   // pasivni dojezd, m/s^2
         }
 
-        if (step.input.keyboard.isDown(KeyMap::KEY_DOWN))
+        car.run(dt);
+
+        const bool left = keyboard.isDown(KeyMap::KEY_LEFT);
+        const bool right = keyboard.isDown(KeyMap::KEY_RIGHT);
+        if (left)
         {
-            scene.car.speedUp(-2 * dt);
-            flag = false;
+            car.steerFrontWheels(dt * 0.5f);
         }
-
-        // pasivni dojezd ~0.6 m/s^2, skalovano dt jako sousedni vstupy
-        // (drive 0.01/tick = zavisle na logicHz; pri 60 Hz je chovani shodne)
-        if (flag)
+        if (right)
         {
-            scene.car.speedDown(0.6f * dt);
+            car.steerFrontWheels(-dt * 0.5f);
         }
-
-
-        scene.car.run(dt);
-
-
-        bool flagResetSteer = true;
-        if (step.input.keyboard.isDown(KeyMap::KEY_LEFT))
+        if (!left && !right)
         {
-            scene.car.steerFrontWheels(dt * 0.5f);
-            flagResetSteer = false;
+            car.steerFrontWheelsReset(dt);
         }
+    }
 
-        if (step.input.keyboard.isDown(KeyMap::KEY_RIGHT))
-        {
-            scene.car.steerFrontWheels(-dt * 0.5f);
-            flagResetSteer = false;
-        }
-
-        if (flagResetSteer)
-        {
-            scene.car.steerFrontWheelsReset(dt);
-        }
-
+    static void lookAround(Scene& scene, const GLibpp::Input::Mouse& mouse, float dt)
+    {
         // bez zamceneho kurzoru (kliknuti do okna) se mysi nerozhlizi
-        const GLibpp::Input::Mouse& mouse = step.input.mouse;
-        scene.look.update(mouse.isLocked() ? mouse.motionX() : 0, mouse.isLocked() ? mouse.motionY() : 0, dt);
+        const int motionX = mouse.isLocked() ? mouse.motionX() : 0;
+        const int motionY = mouse.isLocked() ? mouse.motionY() : 0;
+        scene.look.update(motionX, motionY, dt);
 
         // kolecko k sobe / od sebe: kazdy zoubek o desetinu dal / bliz
         if (mouse.wheel() != 0.0f)
         {
-            scene.followDistance = std::clamp(scene.followDistance * std::pow(0.9f, mouse.wheel()), kMinFollowDistance, kMaxFollowDistance);
+            const float distance = scene.followDistance * std::pow(0.9f, mouse.wheel());
+            scene.followDistance = std::clamp(distance, kMinFollowDistance, kMaxFollowDistance);
         }
-
-        updateFollowCamera(scene, dt);
     }
 
     static constexpr float kMinFollowDistance = 4.0f;   // zad auta je 0,63 m za napravou
@@ -538,20 +608,20 @@ struct DemoGame
     // takze se kamera v zatacce prijemne opozdi; cil je rigidni - auto je vzdy v zaberu
     void updateFollowCamera(Scene& scene, float dt) const
     {
-        constexpr float heightPart   = 0.3f;  // vyska kamery nad autem, dil vzdalenosti
-        constexpr float lookAtHeight = 0.6f;  // cil nad stredem kol
-        constexpr float stiffness    = 5.0f;  // dotahovani [1/s]: pri rychlosti v zaostava kamera o v / 5
+        constexpr float kHeightPart = 0.3f;     // vyska kamery nad autem, dil vzdalenosti
+        constexpr float kLookAtHeight = 0.6f;   // cil nad stredem kol
+        constexpr float kStiffness = 5.0f;      // dotahovani [1/s]: pri rychlosti v zaostava kamera o v / 5
 
-        Vec4 carPos = scene.car.model.getPosition();
-        Vec4 forward = scene.car.model.getHeading() * Vec4(0.0f, 0.0f, 1.0f, 0.0f);
+        const Vec4 carPosition = scene.car.model.getPosition();
+        const Vec4 forward = scene.car.model.getHeading() * Vec4(0.0f, 0.0f, 1.0f, 0.0f);
+        const Vec4 above(0.0f, scene.followDistance * kHeightPart, 0.0f, 0.0f);
+        const Vec4 desired = carPosition - forward * scene.followDistance + above;
 
-        Vec4 desired = carPos - forward * scene.followDistance + Vec4(0.0f, scene.followDistance * heightPart, 0.0f, 0.0f);
-
-        float alpha = 1.0f - std::exp(-stiffness * dt);
+        const float alpha = 1.0f - std::exp(-kStiffness * dt);
         scene.followPosition = Lerp(scene.followPosition, desired, alpha);
 
         // rozhlizeni mysi obehne kameru kolem auta; bez nej zustane, kde je
-        const Vec4 target = carPos + Vec4(0.0f, lookAtHeight, 0.0f, 0.0f);
+        const Vec4 target = carPosition + Vec4(0.0f, kLookAtHeight, 0.0f, 0.0f);
         scene.camera.lookAtFrom(scene.look.place(scene.followPosition, target), target);
     }
 
@@ -562,15 +632,17 @@ struct DemoGame
     static constexpr float kPanelMeshSize = 4.0f;
     static constexpr float kPanelPart = 0.26f;
     static constexpr float kPanelMargin = 0.03f;   // mezera od okraju, dil vysky obrazu
+
     static Mtx4 cornerPanel(const Camera& camera, float aspect, float side)
     {
         const float distance = 2.0f * camera.nearZ;
-        const float imageH = 2.0f * distance * std::tan(camera.fovRad * 0.5f);
-        const float imageW = imageH * aspect;
-        const float x = 0.5f * imageW * (1.0f - kPanelPart) - kPanelMargin * imageH;
-        const float y = 0.5f * imageH * (1.0f - kPanelPart) - kPanelMargin * imageH;
-        return Mtx4::Translation(side * x, y, -distance)
-            * Mtx4::Scaling(kPanelPart * imageW / kPanelMeshSize, kPanelPart * imageH / kPanelMeshSize, 1.0f);
+        const float imageHeight = 2.0f * distance * std::tan(camera.fovRad * 0.5f);
+        const float imageWidth = imageHeight * aspect;
+        const float x = 0.5f * imageWidth * (1.0f - kPanelPart) - kPanelMargin * imageHeight;
+        const float y = 0.5f * imageHeight * (1.0f - kPanelPart) - kPanelMargin * imageHeight;
+        const float scaleX = kPanelPart * imageWidth / kPanelMeshSize;
+        const float scaleY = kPanelPart * imageHeight / kPanelMeshSize;
+        return Mtx4::Translation(side * x, y, -distance) * Mtx4::Scaling(scaleX, scaleY, 1.0f);
     }
 
     // Stavba snimku: interpolovana Scene -> linearni command list.
@@ -581,11 +653,33 @@ struct DemoGame
     void buildDrawList(GLibpp::Render::DrawList& out, const Scene& scene,
                        const GLibpp::Render::FrameInfo& frame) const
     {
-        // stav framu - drawy nasleduji az za nim (viz poznamka o razeni v DrawCommand.h)
+        startFrame(out, scene, frame);
+
+        // Jak se co kresli (shader, textura, drat), rika material instance ze
+        // setup; tady se resi jen co a kde.
+        out.drawMesh(Mtx4::Identity(), objects.gridWave);
+        out.drawMesh(Mtx4::Identity(), objects.texPanel);
+        out.drawStatic(objects.staticObjects);
+        drawCar(out, scene.car);
+
+        // Skryte panely (klavesa P) nestoji nic: nekresli se a obraz se pro ne
+        // ani nezachytava. Prvni snimek po ukazani ma proto v panelech jeste
+        // obraz z doby, kdy zmizely.
+        if (scene.panels)
+        {
+            drawCornerPanels(out, scene, frame.viewport.computeAspectRatio());
+        }
+    }
+
+    // stav snimku - vsechno kresleni nasleduje az za nim (razeni viz DrawCommand.h)
+    void startFrame(GLibpp::Render::DrawList& out, const Scene& scene, const GLibpp::Render::FrameInfo& frame) const
+    {
+        const Camera& camera = scene.camera;
+        const float aspectRatio = frame.viewport.computeAspectRatio();
         out.setFramebuffer(frame.framebuffer);
         out.setDepthbuffer(frame.depthbuffer);
-        out.setView(scene.camera.calculateViewMatrix());
-        out.setProjection(Mtx4::Perspective(scene.camera.fovRad, frame.viewport.computeAspectRatio(), scene.camera.nearZ, scene.camera.farZ));
+        out.setView(camera.calculateViewMatrix());
+        out.setProjection(Mtx4::Perspective(camera.fovRad, aspectRatio, camera.nearZ, camera.farZ));
         out.setViewport(frame.viewport);
         out.clear(Color::Grayscale(clearGray));
         if (scene.fog == FogMode::Distance)
@@ -596,39 +690,27 @@ struct DemoGame
         {
             out.setHeightFog(Color::Grayscale(clearGray), fogGroundDensity, 0.0f, fogGroundFalloff);
         }
+    }
 
-        // world matice se pocitaji jednou a sdili je mesh i axis command
-        const Mtx4 carM = scene.car.getCarMatrix();
-        const Mtx4 wheelFL = scene.car.getFrontLeft();
-        const Mtx4 wheelFR = scene.car.getFrontRight();
-        const Mtx4 wheelBL = scene.car.getBackLeft();
-        const Mtx4 wheelBR = scene.car.getBackRight();
+    // Auto s koly, paprskem ICR a osami; mezi karoserii a koly i koule v pocatku.
+    void drawCar(GLibpp::Render::DrawList& out, const Car& car) const
+    {
+        // world matice se pocitaji jednou a sdili je mesh i osy
+        const Mtx4 carM = car.getCarMatrix();
+        const Mtx4 wheelFL = car.getFrontLeft();
+        const Mtx4 wheelFR = car.getFrontRight();
+        const Mtx4 wheelBL = car.getBackLeft();
+        const Mtx4 wheelBR = car.getBackRight();
 
-        // Jak se co kresli (shader, textura, drat), rika material instance ze
-        // setup; tady se resi jen co a kde.
-
-        // teren: kresli se prvni, ale poradi uz nerozhoduje - je to vyplnena
-        // geometrie s hloubkou (drive drateny model, ktery hloubku ignoroval)
-        out.drawMesh(Mtx4::Identity(), objects.gridWave);
-
-        // panel s obrazkem
-        out.drawMesh(Mtx4::Identity(), objects.texPanel);
-
-        // sloupy, kostel a rozeseta scenerie; poradi vuci autu nehraje roli,
-        // vzajemne zakryti resi depth buffer
-        out.drawStatic(objects.staticObjects);
-
-        // Car
         for (const MeshInstance& part : objects.carBody)
         {
             out.drawMesh(carM, part);
         }
 
-        // sphere
         out.drawMesh(Mtx4::Identity(), objects.icosphere);
 
         // ICR - jen v zatacce (pri rovne jizde je stred otaceni v nekonecnu)
-        if (const auto icr = scene.car.getIcrTransformation())
+        if (const auto icr = car.getIcrTransformation())
         {
             out.drawMesh(*icr, objects.icrBeam);
         }
@@ -643,47 +725,39 @@ struct DemoGame
             out.drawMesh(wheelBR, objects.wheelRight[part]);
         }
 
-        // osy lokalnich prostoru objektu (Mtx4::scale je mutujici builder -> skaluje se kopie)
-        const float wheelR = scene.car.model.params.wheelRadius;
+        // osy lokalnich prostoru; hloubku ignoruji, proto az za plnymi objekty
+        const Mtx4 wheelScale = Mtx4::Scaling(car.model.params.wheelRadius);
         out.drawAxis(carM);
         out.drawAxis(Mtx4::Identity());
-        out.drawAxis(Mtx4(wheelFL).scale(wheelR));
-        out.drawAxis(Mtx4(wheelFR).scale(wheelR));
-        out.drawAxis(Mtx4(wheelBL).scale(wheelR));
-        out.drawAxis(Mtx4(wheelBR).scale(wheelR));
+        out.drawAxis(wheelFL * wheelScale);
+        out.drawAxis(wheelFR * wheelScale);
+        out.drawAxis(wheelBL * wheelScale);
+        out.drawAxis(wheelBR * wheelScale);
+    }
 
-        // --- panely v rozich obrazu ---
-        // Skryte panely (klavesa P) nestoji nic: nekresli se a obraz se pro ne
-        // ani nezachytava. Prvni snimek po ukazani ma proto v panelech jeste
-        // obraz z doby, kdy zmizely.
-        if (!scene.panels)
-        {
-            return;
-        }
-
-        // Kresli se v prostoru kamery (view = Identity), takze na pohybu auta
-        // ani kamery nezavisi. Vpravo zrcadlo: obraz minuleho snimku vcetne
-        // panelu samotneho. Vlevo jeho hloubka (near svetla, far cerna).
-        const float aspect = frame.viewport.computeAspectRatio();
-        const Mtx4 rightCorner = cornerPanel(scene.camera, aspect, 1.0f);
+    // Panely v rozich obrazu a zachyceni snimku pro ne. Kresli se v prostoru
+    // kamery (view = Identity), takze na pohybu auta ani kamery nezavisi.
+    // Vpravo zrcadlo: obraz minuleho snimku vcetne panelu samotneho. Vlevo
+    // jeho hloubka (near svetla, far cerna).
+    void drawCornerPanels(GLibpp::Render::DrawList& out, const Scene& scene, float aspectRatio) const
+    {
+        const Mtx4 leftCorner = cornerPanel(scene.camera, aspectRatio, -1.0f);
+        const Mtx4 rightCorner = cornerPanel(scene.camera, aspectRatio, 1.0f);
         if (scene.fog != FogMode::None)
         {
             out.setFog(Color::Grayscale(clearGray), 0.0f);   // displeje mlha nezahali
         }
         out.setView(Mtx4::Identity());
         out.drawMesh(rightCorner, objects.fbPanel);
-        out.drawMesh(cornerPanel(scene.camera, aspect, -1.0f), objects.depthPanel);
+        out.drawMesh(leftCorner, objects.depthPanel);
         out.drawMesh(rightCorner, objects.fbPanelFrame);
 
-        // --- zaver snimku: zachyceni hotoveho obrazu do capture textur ---
-        // Barva framebufferu 1:1 (zrcadlo vcetne panelu samotneho - Droste
-        // efekt) a hloubka jako odstiny sedi (near svetla, far cerna;
-        // dratene cary hloubku nezapisuji, takze na depth panelu je jen
-        // plnena geometrie). fbPanel a depthPanel je sampluji PRISTI
-        // snimek: zivy framebuffer samplovat nejde, clear na zacatku
-        // snimku by predchozi obraz znicil.
-        // Rozmer textur po zmene velikosti okna dorovna prehrani commandu
-        // (viz kontrakt u Render::submitDrawList).
+        // Zaver snimku: barva 1:1 (zrcadlo vcetne sebe sama - Droste efekt) a
+        // hloubka jako odstiny sedi (dratene cary hloubku nezapisuji, takze na
+        // panelu je jen plna geometrie). Panely je ukazou PRISTI snimek: zivy
+        // framebuffer samplovat nejde, clear na zacatku snimku by predchozi
+        // obraz znicil. Rozmer textur po zmene velikosti okna dorovna
+        // prehrani commandu (viz kontrakt u Render::submitDrawList).
         out.copyColor(objects.fbTexture);
         out.copyDepthGray(objects.depthTexture);
     }

@@ -25,8 +25,12 @@ int main()
         // AppConfig.h. Prikazova radka (--backend, --present) ma prednost.
         AppConfig config = AppConfig::loadOrCreate();
         // argumenty v UTF-8 jako vsechny retezce enginu (argv by byl v ANSI)
-        const std::vector<std::string> args = GLibpp::Platform::commandLineArgumentsUtf8();
-        config.applyArguments(std::vector<std::string>(args.size() > 1 ? args.begin() + 1 : args.end(), args.end()));   // --backend, --present
+        std::vector<std::string> args = GLibpp::Platform::commandLineArgumentsUtf8();
+        if (!args.empty())
+        {
+            args.erase(args.begin());   // jmeno programu
+        }
+        config.applyArguments(args);   // --backend, --present
         config.requireValidChoices();
 
 #if defined(GLIB_HAS_CUDA)

@@ -32,12 +32,11 @@ struct CarWheel
 
     Mtx4 get() const
     {
+        const Mtx4 place = Mtx4::Identity().translate(position.x, position.y, position.z);
+        const Mtx4 steer = Mtx4::Identity().rotateY(steerAngle);
+        const Mtx4 roll = Mtx4::Identity().rotateX(rollAngle);
 
-        auto m_pos = Mtx4::Identity().translate(position.x, position.y, position.z);
-        auto m_steer = Mtx4::Identity().rotateY(steerAngle);
-        auto m_roll = Mtx4::Identity().rotateX(rollAngle);
-
-        return m_pos * m_steer * m_roll;
+        return place * steer * roll;
     }
 
     // skryty friend nalezeny pres ADL - viz konvence interpolace ve Vec4.h
@@ -153,35 +152,34 @@ struct Car
 
     void rollAllWheels(float dt)
     {
-        float v = model.getSpeed();
-        float icr = model.getIcr();
-        float r = model.params.wheelRadius;
+        const float speed = model.getSpeed();
+        const float icr = model.getIcr();
+        const float radius = model.params.wheelRadius;
 
         // rovná jízda (icr = inf pri nulovem rejdu)
         if (!std::isfinite(icr))
         {
-            float w = v / r;
-            wheelFrontLeft.doRoll(w * dt);
-            wheelFrontRight.doRoll(w * dt);
-            wheelBackLeft.doRoll(w * dt);
-            wheelBackRight.doRoll(w * dt);
+            const float dAngle = speed / radius * dt;
+            wheelFrontLeft.doRoll(dAngle);
+            wheelFrontRight.doRoll(dAngle);
+            wheelBackLeft.doRoll(dAngle);
+            wheelBackRight.doRoll(dAngle);
             return;
         }
 
-        float turnSign = (icr > 0 ? +1.0f : -1.0f);
-        float Omega = v / icr;
+        // v zatáčce jede každé kolo po své kružnici kolem ICR
+        const float turnSign = (icr > 0 ? +1.0f : -1.0f);
+        const float turnRate = speed / icr;   // rad/s
 
-        // rychlosti kol
-        float v_FL = turnSign * Omega * model.getIcrFL();
-        float v_FR = turnSign * Omega * model.getIcrFR();
-        float v_BL = turnSign * Omega * model.getIcrBL();
-        float v_BR = turnSign * Omega * model.getIcrBR();
+        const float speedFrontLeft = turnSign * turnRate * model.getIcrFL();
+        const float speedFrontRight = turnSign * turnRate * model.getIcrFR();
+        const float speedBackLeft = turnSign * turnRate * model.getIcrBL();
+        const float speedBackRight = turnSign * turnRate * model.getIcrBR();
 
-        // úhlové rychlosti kol
-        wheelFrontLeft.doRoll((v_FL / r) * dt);
-        wheelFrontRight.doRoll((v_FR / r) * dt);
-        wheelBackLeft.doRoll((v_BL / r) * dt);
-        wheelBackRight.doRoll((v_BR / r) * dt);
+        wheelFrontLeft.doRoll((speedFrontLeft / radius) * dt);
+        wheelFrontRight.doRoll((speedFrontRight / radius) * dt);
+        wheelBackLeft.doRoll((speedBackLeft / radius) * dt);
+        wheelBackRight.doRoll((speedBackRight / radius) * dt);
     }
 
     Mtx4 getFrontLeft()  const

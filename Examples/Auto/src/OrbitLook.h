@@ -37,7 +37,9 @@ struct OrbitLook
         if (motionX != 0 || motionY != 0)
         {
             // zpet do jedne otacky - navrat pak jde vzdy kratsi cestou
-            yaw = std::remainder(yaw + static_cast<float>(motionX) * kRadiansPerCount, 2.0f * static_cast<float>(GLibpp::Math::pi));
+            constexpr float kTwoPi = 2.0f * static_cast<float>(GLibpp::Math::pi);
+            const float turned = yaw + static_cast<float>(motionX) * kRadiansPerCount;
+            yaw = std::remainder(turned, kTwoPi);
             pitch += static_cast<float>(motionY) * kRadiansPerCount;
             idle = 0.0f;
             return;
@@ -53,13 +55,15 @@ struct OrbitLook
             return;
         }
 
-        const float speed = kReturnRate * (std::min)((idle - kReturnDelay) / kReturnRamp, 1.0f);
+        const float ramp = (std::min)((idle - kReturnDelay) / kReturnRamp, 1.0f);
+        const float speed = kReturnRate * ramp;
         const float keep = std::exp(-speed * dt);
         yaw *= keep;
         pitch *= keep;
         if (std::fabs(yaw) < 1e-3f && std::fabs(pitch) < 1e-3f)
         {
-            yaw = pitch = 0.0f;
+            yaw = 0.0f;
+            pitch = 0.0f;
         }
     }
 
@@ -85,15 +89,22 @@ struct OrbitLook
             return position;   // pohled presne shora nema smer
         }
 
-        const float base = std::atan2(offset.y, flat);
-        const float elevation = std::clamp(base + pitch, (std::min)(kMinElevation, base), (std::max)(kMaxElevation, base));
+        const float base = std::atan2(offset.y, flat);   // vyska bez rozhlizeni
+        const float lowest = (std::min)(kMinElevation, base);
+        const float highest = (std::max)(kMaxElevation, base);
+        const float elevation = std::clamp(base + pitch, lowest, highest);
         pitch = elevation - base;
 
         // pohled doprava = kamera jede kolem auta pri pohledu shora po smeru
         // hodinovych rucicek, tedy otoceni o -yaw kolem svisle osy
-        const float c = std::cos(yaw), s = std::sin(yaw);
-        const float x = offset.x / flat, z = offset.z / flat;
-        const float ring = distance * std::cos(elevation);
-        return target + Vec4((c * x - s * z) * ring, distance * std::sin(elevation), (s * x + c * z) * ring, 0.0f);
+        const float cosYaw = std::cos(yaw);
+        const float sinYaw = std::sin(yaw);
+        const float directionX = offset.x / flat;
+        const float directionZ = offset.z / flat;
+        const float turnedX = cosYaw * directionX - sinYaw * directionZ;
+        const float turnedZ = sinYaw * directionX + cosYaw * directionZ;
+        const float horizontal = distance * std::cos(elevation);
+        const float vertical = distance * std::sin(elevation);
+        return target + Vec4(turnedX * horizontal, vertical, turnedZ * horizontal, 0.0f);
     }
 };

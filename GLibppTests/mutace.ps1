@@ -182,8 +182,8 @@ $staticSet = "GLibpp\src\Engine\Assets\StaticSet.h"
 
 $mutations = @(
     @{ Name = "kolem auta: mys otaci na druhou stranu"; File = $orbitLook; Edits = @(
-        @{ Old = 'const float c = std::cos(yaw), s = std::sin(yaw);'
-           New = 'const float c = std::cos(yaw), s = -std::sin(yaw);' }) },
+        @{ Old = 'const float sinYaw = std::sin(yaw);'
+           New = 'const float sinYaw = -std::sin(yaw);' }) },
 
     @{ Name = "kolem auta: mys nahoru pohled sklopi"; File = $orbitLook; Edits = @(
         @{ Old = 'pitch += static_cast<float>(motionY)'
@@ -208,8 +208,8 @@ $mutations = @(
            New = '1.0f' }) },
 
     @{ Name = "kolem auta: navrat jde delsi cestou"; File = $orbitLook; Edits = @(
-        @{ Old = 'yaw = std::remainder(yaw + static_cast<float>(motionX) * kRadiansPerCount, 2.0f * static_cast<float>(GLibpp::Math::pi));'
-           New = 'yaw += static_cast<float>(motionX) * kRadiansPerCount;' }) },
+        @{ Old = 'yaw = std::remainder(turned, kTwoPi);'
+           New = 'yaw = turned; (void)kTwoPi;' }) },
 
     @{ Name = "kolem auta: pohyb mysi odpocet nevynuluje"; File = $orbitLook; Edits = @(
         @{ Old = '            idle = 0.0f;
@@ -217,12 +217,12 @@ $mutations = @(
            New = '            return;' }) },
 
     @{ Name = "kolem auta: kamera klesne pod zem"; File = $orbitLook; Edits = @(
-        @{ Old = 'std::clamp(base + pitch, (std::min)(kMinElevation, base), (std::max)(kMaxElevation, base))'
-           New = '(std::min)(base + pitch, kMaxElevation)' }) },
+        @{ Old = 'std::clamp(base + pitch, lowest, highest)'
+           New = '(std::min)(base + pitch, kMaxElevation); (void)lowest; (void)highest' }) },
 
     @{ Name = "kolem auta: kamera prejede pres vrchol"; File = $orbitLook; Edits = @(
-        @{ Old = 'std::clamp(base + pitch, (std::min)(kMinElevation, base), (std::max)(kMaxElevation, base))'
-           New = '(std::max)(base + pitch, kMinElevation)' }) },
+        @{ Old = 'std::clamp(base + pitch, lowest, highest)'
+           New = '(std::max)(base + pitch, kMinElevation); (void)lowest; (void)highest' }) },
 
     @{ Name = "kolem auta: za mezi se nabira dalsi pohyb"; File = $orbitLook; Edits = @(
         @{ Old = 'pitch = elevation - base;'
@@ -231,7 +231,8 @@ $mutations = @(
     @{ Name = "kolem auta: odchylka se nevynuluje"; File = $orbitLook; Edits = @(
         @{ Old = '        if (std::fabs(yaw) < 1e-3f && std::fabs(pitch) < 1e-3f)
         {
-            yaw = pitch = 0.0f;
+            yaw = 0.0f;
+            pitch = 0.0f;
         }'
            New = '' }) },
 
@@ -244,8 +245,8 @@ $mutations = @(
            New = 'scene.followPosition = Lerp(scene.camera.position, desired, alpha);' }) },
 
     @{ Name = "kolem auta: kamera nad mezi poskoci"; File = $orbitLook; Edits = @(
-        @{ Old = 'std::clamp(base + pitch, (std::min)(kMinElevation, base), (std::max)(kMaxElevation, base))'
-           New = 'std::clamp(base + pitch, kMinElevation, kMaxElevation)' }) },
+        @{ Old = 'std::clamp(base + pitch, lowest, highest)'
+           New = 'std::clamp(base + pitch, kMinElevation, kMaxElevation); (void)lowest; (void)highest' }) },
 
     @{ Name = "kolem auta: sledovani po startu zacina v pocatku"; File = $demoGame; Edits = @(
         @{ Old = 'scene.followPosition = scene.camera.position;'
@@ -580,12 +581,16 @@ $mutations = @(
            New = 'if (!material.wireframe && drawingState.depthbufferHandle != TARGET_INVALID) bindMaterial(material); const Culling culling(drawingState, *material.vertexShader);' }) },
 
     @{ Name = "material: teren dema se kresli Lambertem"; File = $demoGame; Edits = @(
-        @{ Old = '{ FragmentShaderId::TexturedLit, terrainTexture }'
-           New = '{ FragmentShaderId::Lambert, terrainTexture }' }) },
+        @{ Old = '.shader = FragmentShaderId::TexturedLit,
+            .texture = terrainTexture,'
+           New = '.shader = FragmentShaderId::Lambert,
+            .texture = terrainTexture,' }) },
 
     @{ Name = "material: teren dema ma texturu panelu"; File = $demoGame; Edits = @(
-        @{ Old = '{ FragmentShaderId::TexturedLit, terrainTexture }'
-           New = '{ FragmentShaderId::TexturedLit, panelTexture }' }) },
+        @{ Old = '.shader = FragmentShaderId::TexturedLit,
+            .texture = terrainTexture,'
+           New = '.shader = FragmentShaderId::TexturedLit,
+            .texture = context.assets.texture("textures/tex.jpg"),' }) },
 
     @{ Name = "material: ram zrcadla dema je plny"; File = $demoGame; Edits = @(
         @{ Old = 'materialRegister({ .wireframe = true })'
@@ -697,15 +702,12 @@ $mutations = @(
            New = '' }) },
 
     @{ Name = "demo: skryte panely se dal zachytavaji a kresli"; File = $demoGame; Edits = @(
-        @{ Old = '        if (!scene.panels)
-        {
-            return;
-        }'
+        @{ Old = '        if (scene.panels)'
            New = '' }) },
 
     @{ Name = "demo: vzdalenost kamery bez mezi"; File = $demoGame; Edits = @(
-        @{ Old = 'scene.followDistance = std::clamp(scene.followDistance * std::pow(0.9f, mouse.wheel()), kMinFollowDistance, kMaxFollowDistance);'
-           New = 'scene.followDistance *= std::pow(0.9f, mouse.wheel());' }) },
+        @{ Old = 'scene.followDistance = std::clamp(distance, kMinFollowDistance, kMaxFollowDistance);'
+           New = 'scene.followDistance = distance;' }) },
 
     @{ Name = "demo: kolecko vzdalenost kamery nemeni"; File = $demoGame; Edits = @(
         @{ Old = 'forward * scene.followDistance'
@@ -731,16 +733,16 @@ $mutations = @(
            New = 'scene.panels = false;' }) },
 
     @{ Name = "demo: zrcadlo a hloubka jsou v tomtez rohu"; File = $demoGame; Edits = @(
-        @{ Old = 'out.drawMesh(cornerPanel(scene.camera, aspect, -1.0f), objects.depthPanel);'
-           New = 'out.drawMesh(rightCorner, objects.depthPanel);' }) },
+        @{ Old = 'const Mtx4 leftCorner = cornerPanel(scene.camera, aspectRatio, -1.0f);'
+           New = 'const Mtx4 leftCorner = cornerPanel(scene.camera, aspectRatio, 1.0f);' }) },
 
     @{ Name = "demo: panely v rozich stoji daleko, scena je zakryje"; File = $demoGame; Edits = @(
         @{ Old = 'const float distance = 2.0f * camera.nearZ;'
            New = 'const float distance = 1.0f;' }) },
 
     @{ Name = "demo: panely v rozich nemaji pomer stran obrazu"; File = $demoGame; Edits = @(
-        @{ Old = 'Mtx4::Scaling(kPanelPart * imageW / kPanelMeshSize,'
-           New = 'Mtx4::Scaling(kPanelPart * imageH / kPanelMeshSize,' }) },
+        @{ Old = 'const float scaleX = kPanelPart * imageWidth / kPanelMeshSize;'
+           New = 'const float scaleX = kPanelPart * imageHeight / kPanelMeshSize;' }) },
 
     @{ Name = "demo: prave predni kolo se kresli na miste leveho"; File = $demoGame; Edits = @(
         @{ Old = 'out.drawMesh(wheelFR, objects.wheelRight[part]);'
@@ -828,8 +830,8 @@ $mutations = @(
            New = 'float dRoll = b.rollAngle - a.rollAngle;' }) },
 
     @{ Name = "jizda: kola v zatacce na zapornou stranu se toci pozpatku"; File = $car; Edits = @(
-        @{ Old = 'float Omega = v / icr;'
-           New = 'float Omega = v / icr; turnSign = 1.0f;' }) },
+        @{ Old = 'const float turnSign = (icr > 0 ? +1.0f : -1.0f);'
+           New = 'const float turnSign = 1.0f;' }) },
 
     @{ Name = "jizda: paprsek ICR na opacne strane auta"; File = $car; Edits = @(
         @{ Old = 'm.translate(icr, 0.0f, 0.0f);'
@@ -860,16 +862,18 @@ $mutations = @(
            New = '' }) },
 
     @{ Name = "demo: kostel v zapecene sade chybi"; File = $demoGame; Edits = @(
-        @{ Old = 'staticObjects.push_back(MeshInstance{ churchMesh,'
-           New = '(void)(MeshInstance{ churchMesh,' }) },
+        @{ Old = 'staticObjects.push_back(MeshInstance{
+            .mesh = churchMesh,'
+           New = '(void)(MeshInstance{
+            .mesh = churchMesh,' }) },
 
     @{ Name = "demo: kapacita draw listu podhodnoti snimek"; File = $demoGame; Edits = @(
         @{ Old = 'static constexpr size_t kDrawListCommands = 128;'
            New = 'static constexpr size_t kDrawListCommands = 8;' }) },
 
     @{ Name = "demo: projekce ma pevny pomer stran"; File = $demoGame; Edits = @(
-        @{ Old = 'fovRad, frame.viewport.computeAspectRatio()'
-           New = 'fovRad, (4.0f / 3.0f)' }) },
+        @{ Old = 'Mtx4::Perspective(camera.fovRad, aspectRatio,'
+           New = 'Mtx4::Perspective(camera.fovRad, aspectRatio * 0.0f + (4.0f / 3.0f),' }) },
 
     @{ Name = "demo: snimek nenastavi viewport"; File = $demoGame; Edits = @(
         @{ Old = 'out.setViewport(frame.viewport);'
@@ -884,12 +888,14 @@ $mutations = @(
            New = 'out.clear(Color::Grayscale(0.4f));' }) },
 
     @{ Name = "demo: panel s obrazkem pouziva shader capture panelu"; File = $demoGame; Edits = @(
-        @{ Old = 'materialRegister({ panelShader, panelTexture });'
-           New = 'materialRegister({ capturePanelShader, panelTexture });' }) },
+        @{ Old = '.shader = panelShader,
+            .texture = panelTexture,'
+           New = '.shader = capturePanelShader,
+            .texture = panelTexture,' }) },
 
     @{ Name = "demo: zrcadlo ukazuje texturu hloubky"; File = $demoGame; Edits = @(
-        @{ Old = 'materialRegister({ capturePanelShader, objects.fbTexture });'
-           New = 'materialRegister({ capturePanelShader, objects.depthTexture });' }) },
+        @{ Old = '.texture = objects.fbTexture,'
+           New = '.texture = objects.depthTexture,' }) },
 
     @{ Name = "demo: barva se zachytava do textury hloubky"; File = $demoGame; Edits = @(
         @{ Old = 'out.copyColor(objects.fbTexture);'
@@ -898,8 +904,8 @@ $mutations = @(
     @{ Name = "demo: zachyceni pred kreslenim os"; File = $demoGame; Edits = @(
         @{ Old = 'out.copyColor(objects.fbTexture);'
            New = '' },
-        @{ Old = 'out.drawAxis(Mtx4(wheelBR).scale(wheelR));'
-           New = 'out.copyColor(objects.fbTexture); out.drawAxis(Mtx4(wheelBR).scale(wheelR));' }) },
+        @{ Old = 'out.drawAxis(wheelBR * wheelScale);'
+           New = 'out.copyColor(objects.fbTexture); out.drawAxis(wheelBR * wheelScale);' }) },
 
     @{ Name = "orientace: koule rubem ven"; File = $meshFactory; Edits = @(
         @{ Old = '// prvni trojuhelnik pasu koule
@@ -2490,7 +2496,7 @@ $mutations = @(
            New = '' }) },
 
     @{ Name = "demo: krok logiky na plyn nezrychli"; File = $demoGame; Edits = @(
-        @{ Old = 'scene.car.speedUp(3 * dt);'
+        @{ Old = 'car.speedUp(3 * dt);'
            New = '' }) },
 
     @{ Name = "beh: zadost hry o konec se nepreda"; File = $hostRun; Edits = @(
@@ -3016,7 +3022,7 @@ $mutations = @(
         @{ Old = 'return { true, BackendKind::OpenGL, false, "pozadovano OpenGL" };'
            New = 'return { true, BackendKind::DIB, false, "pozadovano OpenGL" };' }) },
     @{ Name = "opengl: volba se neulozi do ini"; File = $appConfig; Edits = @(
-        @{ Old = 'case GLibpp::Host::BackendRequest::OpenGL: return "opengl";'
+        @{ Old = 'case Request::OpenGL: return "opengl";'
            New = '' }) },
     @{ Name = "d3d12: hloubka se maze na nejbliz"; File = $targetD3D12; Edits = @(
         @{ Old = 'static constexpr float kDepthFar = 1.0f;'
@@ -3291,7 +3297,7 @@ $mutations = @(
         @{ Old = 'return { true, BackendKind::D3D12, false, "pozadovano Direct3D 12" };'
            New = 'return { true, BackendKind::DIB, false, "pozadovano Direct3D 12" };' }) },
     @{ Name = "d3d12: volba se neulozi do ini"; File = $appConfig; Edits = @(
-        @{ Old = 'case GLibpp::Host::BackendRequest::D3D12: return "d3d12";'
+        @{ Old = 'case Request::D3D12:  return "d3d12";'
            New = '' }) },
     @{ Name = "vlakno: selhani vzniku objektu se neohlasi"; File = $ownedThread; Edits = @(
         @{ Old = 'readyPromise.set_exception(std::current_exception());'
@@ -4683,24 +4689,12 @@ $mutations = @(
            New = '*this = (*this) * RotationY(angle);' }) },
 
     @{ Name = "config: zbytek za celym cislem projde"; File = $appConfig; Edits = @(
-        @{ Old = 'uint32_t out = 0;
-        const auto r = std::from_chars(v.data(), v.data() + v.size(), out);
-        if (r.ec != std::errc{} || r.ptr != v.data() + v.size())
-        {'
-           New = 'uint32_t out = 0;
-        const auto r = std::from_chars(v.data(), v.data() + v.size(), out);
-        if (r.ec != std::errc{})
-        {' }) },
+        @{ Old = 'if (result.ec != std::errc{} || result.ptr != end)'
+           New = 'if (result.ec != std::errc{} || (std::is_floating_point_v<Number> && result.ptr != end))' }) },
 
     @{ Name = "config: desetinna carka projde jako cele cislo"; File = $appConfig; Edits = @(
-        @{ Old = 'float out = 0.0f;
-        const auto r = std::from_chars(v.data(), v.data() + v.size(), out);
-        if (r.ec != std::errc{} || r.ptr != v.data() + v.size())
-        {'
-           New = 'float out = 0.0f;
-        const auto r = std::from_chars(v.data(), v.data() + v.size(), out);
-        if (r.ec != std::errc{})
-        {' }) },
+        @{ Old = 'if (result.ec != std::errc{} || result.ptr != end)'
+           New = 'if (result.ec != std::errc{} || (std::is_integral_v<Number> && result.ptr != end))' }) },
 
     @{ Name = "config: BOM na zacatku se neodstrani"; File = $appConfig; Edits = @(
         @{ Old = 'line.erase(0, 3);'
@@ -4711,8 +4705,10 @@ $mutations = @(
            New = 'line.find_first_of("#")' }) },
 
     @{ Name = "config: NaN projde orezem"; File = $appConfig; Edits = @(
-        @{ Old = 'if (!(v >= lo) || !(v <= hi))   // pokryje i NaN'
-           New = 'if (v < lo || v > hi)   // pokryje i NaN' }) },
+        @{ Old = 'const bool belowRange = !(value >= lowest);'
+           New = 'const bool belowRange = value < lowest;' },
+        @{ Old = 'const bool aboveRange = !(value <= highest);'
+           New = 'const bool aboveRange = value > highest;' }) },
 
     @{ Name = "config: farZ 0 se oreze"; File = $appConfig; Edits = @(
         @{ Old = 'if (farZ != 0.0f)'
