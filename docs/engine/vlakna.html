@@ -35,6 +35,7 @@
   <tr><td>pracovní vlákno streamování</td><td>Čte a připravuje streamované textury, na CUDA je rovnou nahraje na kartu; na DIB zůstanou v paměti a zapojí je render vlákno.</td></tr>
   <tr><td>vlákno výpisu</td><td>Píše hlášení do konzole, aby na ni nikdo jiný nečekal.</td></tr>
   <tr><td><span class="thr ctrl">ovladač</span></td><td>Volitelné: čte volant.</td></tr>
+  <tr><td>vlákno ukládání snímku</td><td>Vznikne po stisku F9, zapíše PNG a skončí.</td></tr>
 </table>
 
 <h3>Co mezi nimi jde</h3>
@@ -43,6 +44,8 @@
   <tr><td>Stav hry</td><td><span class="thr logic">logika</span> → <span class="thr render">render</span></td><td><code>LogicSnapshotBuffer</code></td></tr>
   <tr><td>Klávesy a myš</td><td><span class="thr window">okno</span> → <span class="thr logic">logika</span></td><td><code>Keyboard</code>, <code>Mouse</code> – atomické příznaky</td></tr>
   <tr><td>Nová velikost okna</td><td><span class="thr window">okno</span> → <span class="thr render">render</span></td><td><code>resizeRequest</code> – schránka, platí poslední hodnota</td></tr>
+  <tr><td>Žádost o uložení snímku (F9)</td><td><span class="thr window">okno</span> → <span class="thr render">render</span></td><td><code>screenshotRequest</code> – atomický příznak</td></tr>
+  <tr><td>Přečtený snímek</td><td><span class="thr render">render</span> → vlákno ukládání</td><td>předá se při vzniku vlákna (<code>ScreenshotSaver</code>)</td></tr>
   <tr><td>Žádosti o textury a výsledky</td><td><span class="thr logic">logika</span> → pracovní → <span class="thr render">render</span> → <span class="thr logic">logika</span> a zpět k uvolnění</td><td>fronty <code>SpscQueue</code></td></tr>
   <tr><td>Stav volantu</td><td><span class="thr ctrl">ovladač</span> → <span class="thr logic">logika</span></td><td><code>ControllerState</code> – trojitý buffer</td></tr>
   <tr><td>Okno v popředí, změna zařízení</td><td><span class="thr window">okno</span> → <span class="thr ctrl">ovladač</span></td><td><code>ControllerControl</code></td></tr>

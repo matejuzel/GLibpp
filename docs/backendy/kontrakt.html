@@ -67,6 +67,7 @@
   <tr><td><code>meshRegister</code>, <code>textureRegister</code></td><td>Data se nikam nezkopírují. Skutečný backend je potřebuje.</td></tr>
   <tr><td><code>meshUpdate</code></td><td>Změna vrcholů za běhu se neprojeví (dnes ji nikdo nevolá).</td></tr>
   <tr><td><code>textureTargetGet</code>, <code>targetCopyColor</code>, <code>targetCopyDepthGray</code></td><td>Nefunguje zachycení obrazu do textury.</td></tr>
+  <tr><td><code>targetRead</code></td><td>F9 snímek neuloží. Vrací barvu, nebo hloubku v rozsahu 0 (blízko) až 1 (daleko), řádky shora dolů; smí být pomalý a při selhání vyhodit výjimku, obal ji nahlásí.</td></tr>
   <tr><td><code>textureStream</code> nebo vlastní nahrávač a <code>textureAttach</code>; <code>textureEvict</code>, <code>textureReserve</code>, <code>textureResident</code></td><td>Streamovaná místa kreslí náhradní texturu.</td></tr>
   <tr><td><code>shadowMapCreate</code>, <code>shadowMapBegin</code>, <code>shadowMapEnd</code></td><td>Příkaz <code>castShadows</code> se přeskočí, obraz je bez stínů.</td></tr>
   <tr><td><code>frameStatsTake</code>, <code>frameStatsEnable</code></td><td>Statistika trojúhelníků ukazuje nuly.</td></tr>
