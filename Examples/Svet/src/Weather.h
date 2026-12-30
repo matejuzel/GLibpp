@@ -502,30 +502,30 @@ namespace Weather
             const MaterialHandle cloud = resources.materialRegister({ .shader = shader, .texture = assets.texture("obloha_mraky.png"),
                 .blend = true, .motion = { .scrollU = 0.0022f, .scrollV = 0.0009f } });
             const MaterialHandle face = resources.materialRegister({ .shader = shader, .texture = assets.texture("obloha_mesic.png"), .blend = true });
-            const auto item = [&](GLibpp::Geometry::MeshData mesh, MaterialHandle material)
+            const auto registerItem = [&](GLibpp::Geometry::MeshData mesh, MaterialHandle material)
             {
                 return MeshInstance{ .mesh = resources.meshRegister(std::move(mesh)), .material = material };
             };
 
-            m_haze = item(dome([](float y) { return y <= 0.0f ? 1.0f : std::pow(1.0f - y, 3.5f); }), plain);
-            m_horizon = item(dome([](float y) { return 1.0f - smooth(0.0f, 0.13f, y); }), plain);
-            m_cover = item(dome([](float) { return 1.0f; }), plain);
+            m_haze = registerItem(dome([](float y) { return y <= 0.0f ? 1.0f : std::pow(1.0f - y, 3.5f); }), plain);
+            m_horizon = registerItem(dome([](float y) { return 1.0f - smooth(0.0f, 0.13f, y); }), plain);
+            m_cover = registerItem(dome([](float) { return 1.0f; }), plain);
             // pruhlednost texturovane vrstvy dava jen alfa vrcholu, proto
             // hotove site pro kazdy stupen oblacnosti
             for (size_t i = 0; i < kCloudLevels; ++i)
             {
                 const float level = float(i + 1) / float(kCloudLevels);
-                m_clouds[i] = item(dome([level](float y) { return level * smooth(0.02f, 0.22f, y); }), cloud);
+                m_clouds[i] = registerItem(dome([level](float y) { return level * smooth(0.02f, 0.22f, y); }), cloud);
             }
-            m_halo = item(disc(620.0f, [](float r) { return 0.75f * std::pow(1.0f - r, 2.2f); }), plain);
-            m_disc = item(disc(34.0f, [](float r) { return 1.0f - smooth(0.55f, 1.0f, r); }), plain);
+            m_halo = registerItem(disc(620.0f, [](float r) { return 0.75f * std::pow(1.0f - r, 2.2f); }), plain);
+            m_disc = registerItem(disc(34.0f, [](float r) { return 1.0f - smooth(0.55f, 1.0f, r); }), plain);
             for (size_t i = 0; i < kMoonLevels; ++i)
             {
-                m_moon[i] = item(quad(38.0f, float(i + 1) / float(kMoonLevels)), face);
+                m_moon[i] = registerItem(quad(38.0f, float(i + 1) / float(kMoonLevels)), face);
             }
-            m_stars = item(stars(), plain);
-            m_rain = item(rain(), plain);
-            m_rainFar = item(rainFar(), plain);
+            m_stars = registerItem(stars(), plain);
+            m_rain = registerItem(rain(), plain);
+            m_rainFar = registerItem(rainFar(), plain);
         }
 
         void draw(GLibpp::Render::DrawList& out, const Vec4& eye, float t, const Air& air, const Lighting& light, const Flash& flash) const
