@@ -121,17 +121,17 @@ namespace GLibpp::Input
         void update()
         {
             m_channel.update_reader();
-            const ControllerSample& s = m_channel.get_read_buffer();
+            const ControllerSample& received = m_channel.get_read_buffer();
 
-            if (!s.readable)
+            if (!received.readable)
             {
                 m_current = {};
                 m_previous = {};
             }
-            else if (!m_frozen.readable || s.session != m_frozen.session)
+            else if (!m_frozen.readable || received.session != m_frozen.session)
             {
                 // novy zacatek: minuly krok s timto stavem nesouvisi
-                m_current = s.down;
+                m_current = received.down;
                 m_previous = m_current;
             }
             else
@@ -139,9 +139,9 @@ namespace GLibpp::Input
                 m_previous = m_current;
                 for (size_t i = 0; i < kControllerButtonCount; ++i)
                 {
-                    const bool pressedMeanwhile = s.pressCount[i] != m_frozen.pressCount[i];
+                    const bool pressedMeanwhile = received.pressCount[i] != m_frozen.pressCount[i];
                     const uint64_t bit = uint64_t(1) << (i % 64);
-                    const bool down = (s.down[i / 64] & bit) != 0 || pressedMeanwhile;
+                    const bool down = (received.down[i / 64] & bit) != 0 || pressedMeanwhile;
                     if (down)
                     {
                         m_current[i / 64] |= bit;
@@ -153,7 +153,7 @@ namespace GLibpp::Input
                 }
             }
 
-            m_frozen = s;
+            m_frozen = received;
         }
 
         // Lze ovladac v tomto kroku cist? (pripojeny, ozval se, okno v popredi)

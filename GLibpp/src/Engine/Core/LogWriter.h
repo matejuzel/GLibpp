@@ -17,6 +17,25 @@ namespace GLibpp::Core
     // Nejdelsi radek, jaky formatLogLine vytvori (bez koncove nuly).
     inline constexpr size_t kLogLineSize = LogRecord::kTextSize + 16;
 
+    // Z kolika bajtu ma byt znak UTF-8 podle sveho prvniho bajtu; neplatny
+    // prvni bajt = 1.
+    inline size_t utf8CharacterLength(unsigned char lead) noexcept
+    {
+        if ((lead & 0xE0) == 0xC0)
+        {
+            return 2;
+        }
+        if ((lead & 0xF0) == 0xE0)
+        {
+            return 3;
+        }
+        if ((lead & 0xF8) == 0xF0)
+        {
+            return 4;
+        }
+        return 1;
+    }
+
     // Delka textu bez posledniho znaku UTF-8, pokud je nedokonceny (text nekdo
     // oriznul uprostred znaku). Jinak length. Ostatni chyby v UTF-8 nehleda.
     inline size_t completeUtf8Length(const char* text, size_t length) noexcept
@@ -31,8 +50,7 @@ namespace GLibpp::Core
             return length;
         }
         --start;   // prvni bajt posledniho znaku
-        const unsigned char lead = static_cast<unsigned char>(text[start]);
-        const size_t expected = (lead & 0xE0) == 0xC0 ? 2 : (lead & 0xF0) == 0xE0 ? 3 : (lead & 0xF8) == 0xF0 ? 4 : 1;
+        const size_t expected = utf8CharacterLength(static_cast<unsigned char>(text[start]));
         return expected > length - start ? start : length;
     }
 

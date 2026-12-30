@@ -169,7 +169,8 @@ namespace GLibpp::Host
         && std::copyable<typename Game::State>
         && std::default_initializable<SimulationOf<Game>>
         && (!hasSimulation<Game> || SimulationSource<Game>)
-        && requires(Game& game, const Game& constGame, SimulationOf<Game>& state, SetupContext& context, LogicStep& step)
+        && requires(Game& game, const Game& constGame, SimulationOf<Game>& state,
+            SetupContext& context, LogicStep& step)
         {
             { game.setup(context, state) } -> std::same_as<void>;
             { constGame.update(state, step) } -> std::same_as<void>;

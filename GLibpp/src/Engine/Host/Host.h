@@ -233,7 +233,6 @@ namespace GLibpp::Host
         // jedine, cim ostatni vlakna do vykreslovani mluvi
         Render::RenderLoopControl<Backend> renderControl;
         renderControl.textureStreamer = &textureStreamer;
-
         renderControl.splitView = settings.splitView;
 
         // F9: render vlakno snimek jen precte, na disk ho pise vlakno ukladani;
@@ -243,9 +242,14 @@ namespace GLibpp::Host
         {
             std::error_code ignored;
             const std::filesystem::path executable = OS::executableDirectory();
-            screenshots.emplace(screenshotFolder(Core::pathFromUtf8(settings.screenshotFolder),
-                Assets::AssetLoader::defaultSearchDirectories(std::filesystem::current_path(ignored), executable), executable));
-            renderControl.saveScreenshot = [&screenshots](Render::Screenshot&& shot) { screenshots->save(std::move(shot)); };
+            const std::filesystem::path workingDirectory = std::filesystem::current_path(ignored);
+            const auto places = Assets::AssetLoader::defaultSearchDirectories(workingDirectory, executable);
+            const std::filesystem::path wanted = Core::pathFromUtf8(settings.screenshotFolder);
+            screenshots.emplace(screenshotFolder(wanted, places, executable));
+            renderControl.saveScreenshot = [&screenshots](Render::Screenshot&& shot)
+            {
+                screenshots->save(std::move(shot));
+            };
         }
 
         // vlakno logiky ji nastavi, kdyz konci - hlavni vlakno na ni ceka
@@ -258,7 +262,8 @@ namespace GLibpp::Host
 
         // Co okno hlasi: bezi na hlavnim vlakne (to pumpuje zpravy okna),
         // ostatnim vlaknum predava jen pres atomicke prostredky a nikdy neceka.
-        WindowEvents windowEvents(input, running, renderControl.resizeRequest, renderControl.screenshotRequest, renderControl.splitView);
+        WindowEvents windowEvents(input, running, renderControl.resizeRequest,
+                                  renderControl.screenshotRequest, renderControl.splitView);
         platform.connect(windowEvents);
 
         renderControl.postTitle = [&platform](const char* title) { platform.postTitle(title); };
@@ -324,12 +329,19 @@ namespace GLibpp::Host
                 // nez render vlakno zacne cist
                 {
                     // nacitani ze souboru zije jen po dobu setup
-                    std::error_code ignored;   // nedostupna pracovni slozka start nezastavi (prazdna cesta), hleda se u exe
+                    // nedostupna pracovni slozka start nezastavi (prazdna
+                    // cesta), hleda se u exe
+                    std::error_code ignored;
                     const std::filesystem::path workingDirectory = std::filesystem::current_path(ignored);
                     Assets::AssetLoader assetLoader(resources,
                         [](const std::string& path) { return OS::loadImage(path); },
                         Assets::AssetLoader::defaultSearchDirectories(workingDirectory, OS::executableDirectory()));
-                    SetupContext setupContext{ resources, platform.clientWidth(), platform.clientHeight(), assetLoader };
+                    SetupContext setupContext{
+                        .resources = resources,
+                        .width = platform.clientWidth(),
+                        .height = platform.clientHeight(),
+                        .assets = assetLoader,
+                    };
                     logic.start(setupContext);
                 }
 
@@ -372,11 +384,13 @@ namespace GLibpp::Host
                 uint32_t logicStepIndex = 0;
                 if (settings.render.telemetry)
                 {
-                    Core::LogicTelemetry::Config tc;
-                    tc.spikeMs = settings.render.telemetrySpikeMs;
-                    tc.lateSpikeMs = Render::FramePipeline<Backend, Game>::kInterpDelayTicks * 1000.0 / settings.logicHz;
-                    tc.historyFrames = settings.render.telemetryCsv.empty() ? 0 : detail::kLogicTelemetryHistorySteps;
-                    logicTelemetry.emplace(tc);
+                    constexpr double kReserveTicks = Render::FramePipeline<Backend, Game>::kInterpDelayTicks;
+                    const bool writesCsv = !settings.render.telemetryCsv.empty();
+                    Core::LogicTelemetry::Config config;
+                    config.spikeMs = settings.render.telemetrySpikeMs;
+                    config.lateSpikeMs = kReserveTicks * 1000.0 / settings.logicHz;
+                    config.historyFrames = writesCsv ? detail::kLogicTelemetryHistorySteps : 0;
+                    logicTelemetry.emplace(config);
                 }
 
                 // po zavreni okna behem pripravy uz se smycka nerozbehne
@@ -443,7 +457,9 @@ namespace GLibpp::Host
 
                 if (logicTelemetry && !settings.render.telemetryCsv.empty())
                 {
-                    Core::writeTelemetryCsvFile(*logicTelemetry, Core::telemetryCsvPathWithSuffix(settings.render.telemetryCsv, "-logika"), "telemetrie logiky");
+                    const std::string csvPath =
+                        Core::telemetryCsvPathWithSuffix(settings.render.telemetryCsv, "-logika");
+                    Core::writeTelemetryCsvFile(*logicTelemetry, csvPath, "telemetrie logiky");
                 }
 
                 // vyjimka z vykreslovani se preda dal az po uklidu jeho vlakna

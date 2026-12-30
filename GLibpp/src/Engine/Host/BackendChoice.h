@@ -3,6 +3,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 
 namespace GLibpp::Host
 {
@@ -85,6 +86,57 @@ namespace GLibpp::Host
         return std::nullopt;
     }
 
+    // vysledky, ktere chooseBackend vraci
+    namespace detail
+    {
+
+        inline BackendChoice requestedBackend(BackendKind backend, std::string reason)
+        {
+            return BackendChoice{
+                .ok = true,
+                .backend = backend,
+                .automatic = false,
+                .reason = std::move(reason),
+            };
+        }
+
+        inline BackendChoice automaticBackend(BackendKind backend, std::string reason)
+        {
+            return BackendChoice{
+                .ok = true,
+                .backend = backend,
+                .automatic = true,
+                .reason = std::move(reason),
+            };
+        }
+
+        inline BackendChoice refusedBackend(BackendKind backend, std::string reason)
+        {
+            return BackendChoice{
+                .ok = false,
+                .backend = backend,
+                .automatic = false,
+                .reason = std::move(reason),
+            };
+        }
+
+        // proc CUDA nejde spustit
+        inline std::string cudaMissingReason(const BackendAvailability& available)
+        {
+            if (!available.cudaCompiled)
+            {
+                return "CUDA backend neni v teto binarce prelozeny (pri prekladu chybel CUDA Toolkit)";
+            }
+            std::string reason = "na stroji neni CUDA zarizeni, na kterem by kernely teto binarky bezely";
+            if (available.cudaDeviceProblem)
+            {
+                reason += std::string(" (") + available.cudaDeviceProblem + ")";
+            }
+            return reason;
+        }
+
+    }
+
     // Vyber backendu - cista funkce, testovana (test_host.cpp).
     //  - DIB: vzdy (je v kazde binarce a nepotrebuje zadny hardware).
     //  - CUDA: jen kdyz je prelozena a stroj ma CUDA zarizeni; jinak ok ==
@@ -100,32 +152,29 @@ namespace GLibpp::Host
     inline BackendChoice chooseBackend(BackendRequest request, const BackendAvailability& available)
     {
         const bool cudaUsable = available.cudaCompiled && available.cudaDevice;
-        const std::string cudaMissing = !available.cudaCompiled
-            ? std::string("CUDA backend neni v teto binarce prelozeny (pri prekladu chybel CUDA Toolkit)")
-            : std::string("na stroji neni CUDA zarizeni, na kterem by kernely teto binarky bezely")
-                + (available.cudaDeviceProblem ? std::string(" (") + available.cudaDeviceProblem + ")" : std::string());
-
         switch (request)
         {
         case BackendRequest::DIB:
-            return { true, BackendKind::DIB, false, "pozadovan DIB" };
+            return detail::requestedBackend(BackendKind::DIB, "pozadovan DIB");
         case BackendRequest::CUDA:
             if (cudaUsable)
             {
-                return { true, BackendKind::CUDA, false, "pozadovana CUDA" };
+                return detail::requestedBackend(BackendKind::CUDA, "pozadovana CUDA");
             }
-            return { false, BackendKind::CUDA, false, "pozadovany backend CUDA nejde spustit: " + cudaMissing };
+            return detail::refusedBackend(BackendKind::CUDA,
+                "pozadovany backend CUDA nejde spustit: " + detail::cudaMissingReason(available));
         case BackendRequest::OpenGL:
-            return { true, BackendKind::OpenGL, false, "pozadovano OpenGL" };
+            return detail::requestedBackend(BackendKind::OpenGL, "pozadovano OpenGL");
         case BackendRequest::D3D12:
-            return { true, BackendKind::D3D12, false, "pozadovano Direct3D 12" };
+            return detail::requestedBackend(BackendKind::D3D12, "pozadovano Direct3D 12");
         case BackendRequest::Auto:
         default:
             if (cudaUsable)
             {
-                return { true, BackendKind::CUDA, true, "auto: CUDA je prelozena i dostupna" };
+                return detail::automaticBackend(BackendKind::CUDA, "auto: CUDA je prelozena i dostupna");
             }
-            return { true, BackendKind::DIB, true, "auto: DIB, protoze " + cudaMissing };
+            return detail::automaticBackend(BackendKind::DIB,
+                "auto: DIB, protoze " + detail::cudaMissingReason(available));
         }
     }
 

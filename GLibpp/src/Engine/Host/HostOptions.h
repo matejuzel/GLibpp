@@ -14,7 +14,8 @@ namespace GLibpp::Host
     // klient cte stejne: --backend auto|dib|cuda|opengl|d3d12 (Host::runWithBackend) a
     // --present auto|gdi|d3d11|d3d12 (Settings::presenter). Klient je ve sve smycce
     // pres argumenty zkusi jako prvni a zbytek zpracuje sam.
-    inline constexpr std::string_view kHostOptionsHelp = "--backend auto|dib|cuda|opengl|d3d12, --present auto|gdi|d3d11|d3d12";
+    inline constexpr std::string_view kHostOptionsHelp =
+        "--backend auto|dib|cuda|opengl|d3d12, --present auto|gdi|d3d11|d3d12";
 
     // name = jmeno prepinace, value = hodnota za nim. true = prepinac patri
     // hostiteli a jeho hodnota je zapsana do backend / presenter; false =
@@ -28,7 +29,8 @@ namespace GLibpp::Host
             const auto parsed = parseBackendRequest(value);
             if (!parsed)
             {
-                throw std::runtime_error("--backend: '" + std::string(value) + "' neni auto, dib, cuda, opengl ani d3d12");
+                throw std::runtime_error("--backend: '" + std::string(value)
+                    + "' neni auto, dib, cuda, opengl ani d3d12");
             }
             backend = *parsed;
             return true;

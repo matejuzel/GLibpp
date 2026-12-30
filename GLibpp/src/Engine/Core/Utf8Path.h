@@ -29,9 +29,8 @@ namespace GLibpp::Core
     {
         std::wstring wide;
         wide.reserve(utf8.size());
-        const size_t n = utf8.size();
         size_t i = 0;
-        while (i < n)
+        while (i < utf8.size())
         {
             const unsigned char lead = static_cast<unsigned char>(utf8[i]);
             if (lead < 0x80)
@@ -41,7 +40,8 @@ namespace GLibpp::Core
                 continue;
             }
             size_t length = 0;
-            char32_t code = 0, minimum = 0;
+            char32_t code = 0;
+            char32_t minimum = 0;   // mensi kod patri do kratsiho zapisu
             if ((lead & 0xE0) == 0xC0)
             {
                 length = 2;
@@ -60,26 +60,28 @@ namespace GLibpp::Core
                 code = lead & 0x07;
                 minimum = 0x10000;
             }
-            else
+            else   // pokracovaci nebo neplatny bajt
             {
                 wide.push_back(L'\uFFFD');
                 ++i;
                 continue;
-            }   // pokracovaci nebo neplatny bajt
-            size_t k = 1;
-            for (; k < length && i + k < n; ++k)
+            }
+            size_t bytesRead = 1;
+            for (; bytesRead < length && i + bytesRead < utf8.size(); ++bytesRead)
             {
-                const unsigned char next = static_cast<unsigned char>(utf8[i + k]);
+                const unsigned char next = static_cast<unsigned char>(utf8[i + bytesRead]);
                 if ((next & 0xC0) != 0x80)
                 {
                     break;
                 }
                 code = (code << 6) | (next & 0x3F);
             }
-            if (k < length || code < minimum || code > 0x10FFFF || (code >= 0xD800 && code <= 0xDFFF))
+            const bool truncated = bytesRead < length;
+            const bool surrogate = code >= 0xD800 && code <= 0xDFFF;
+            if (truncated || code < minimum || code > 0x10FFFF || surrogate)
             {
                 wide.push_back(L'\uFFFD');
-                i += k;   // useknuta sekvence: dalsi znak zacina tam, kde se zlomila
+                i += bytesRead;   // useknuta sekvence: dalsi znak zacina tam, kde se zlomila
                 continue;
             }
             if (code >= 0x10000)

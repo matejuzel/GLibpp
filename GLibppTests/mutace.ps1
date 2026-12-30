@@ -789,8 +789,8 @@ $mutations = @(
            New = 'if (false)' }) },
 
     @{ Name = "jizda: ICR na opacne strane auta"; File = $bicycle; Edits = @(
-        @{ Old = 'Vec4 icr = position + left * R;'
-           New = 'Vec4 icr = position - left * R;' }) },
+        @{ Old = 'const Vec4 icr = position + left * icrDistance;'
+           New = 'const Vec4 icr = position - left * icrDistance;' }) },
 
     @{ Name = "jizda: leva kola auta na -X, vpravo na obrazovce (Chyba-24)"; File = $car; Edits = @(
         @{ Old = ', wheelFrontLeft(model.params.wheelBase, model.params.wheelTrack * 0.5f)'
@@ -801,16 +801,16 @@ $mutations = @(
            New = 'return atan(params.wheelBase / (getIcr() + params.wheelTrack * 0.5f));' }) },
 
     @{ Name = "jizda: vzdalenost zadniho leveho kola od ICR jako u praveho (Chyba-24)"; File = $bicycle; Edits = @(
-        @{ Old = 'return fabs(R - params.wheelTrack * 0.5f);'
-           New = 'return fabs(R + params.wheelTrack * 0.5f);' }) },
+        @{ Old = 'return fabs(getIcr() - params.wheelTrack * 0.5f);'
+           New = 'return fabs(getIcr() + params.wheelTrack * 0.5f);' }) },
 
     @{ Name = "jizda: heading se v zatacce neotaci"; File = $bicycle; Edits = @(
         @{ Old = 'heading = (delta * heading).normalized();'
            New = '' }) },
 
     @{ Name = "jizda: interpolace modelu neinterpoluje rejd (Chyba-10)"; File = $bicycle; Edits = @(
-        @{ Old = 'r.steerAngle = a.steerAngle + (b.steerAngle - a.steerAngle) * t;'
-           New = 'r.steerAngle = a.steerAngle;' }) },
+        @{ Old = 'result.steerAngle = a.steerAngle + (b.steerAngle - a.steerAngle) * t;'
+           New = 'result.steerAngle = a.steerAngle;' }) },
 
     @{ Name = "jizda: paprsek ICR i pri rovne jizde (Chyba-6)"; File = $car; Edits = @(
         @{ Old = '        if (!std::isfinite(icr))
@@ -1083,7 +1083,8 @@ $mutations = @(
         @{ Old = ': uint16_t(0));'
            New = ': uint16_t(6000));' }) },
     @{ Name = "snimek: druhy snimek v teze sekunde prepise prvni"; File = "GLibpp\src\Engine\Host\ScreenshotSaver.h"; Edits = @(
-        @{ Old = 'return std::filesystem::exists(base / (name + "_barva.png")) || std::filesystem::exists(base / (name + "_hloubka.png"));'
+        @{ Old = 'return std::filesystem::exists(base / (name + "_barva.png"))
+                || std::filesystem::exists(base / (name + "_hloubka.png"));'
            New = 'return false;' }) },
     @{ Name = "snimek: slozka se nehleda podle work"; File = "GLibpp\src\Engine\Host\ScreenshotSaver.h"; Edits = @(
         @{ Old = 'std::filesystem::is_directory(place / *folder.begin(), ignored)'
@@ -1896,12 +1897,14 @@ $mutations = @(
         }' }) },
 
     @{ Name = "backend: vyslovna CUDA bez CUDA tise prejde na DIB"; File = $backendChoice; Edits = @(
-        @{ Old = 'return { false, BackendKind::CUDA, false, "pozadovany backend CUDA nejde spustit: " + cudaMissing };'
-           New = 'return { true, BackendKind::DIB, false, "nahradni DIB" };' }) },
+        @{ Old = 'return detail::refusedBackend(BackendKind::CUDA,
+                "pozadovany'
+           New = 'return detail::requestedBackend(BackendKind::DIB,
+                "pozadovany' }) },
 
     @{ Name = "backend: auto se neoznaci jako automaticky"; File = $backendChoice; Edits = @(
-        @{ Old = 'return { true, BackendKind::DIB, true, "auto: DIB, protoze " + cudaMissing };'
-           New = 'return { true, BackendKind::DIB, false, "auto: DIB, protoze " + cudaMissing };' }) },
+        @{ Old = 'return detail::automaticBackend(BackendKind::DIB,'
+           New = 'return detail::requestedBackend(BackendKind::DIB,' }) },
 
     @{ Name = "backend: CUDA bez zarizeni se povazuje za dostupnou"; File = $backendChoice; Edits = @(
         @{ Old = 'const bool cudaUsable = available.cudaCompiled && available.cudaDevice;'
@@ -1914,7 +1917,7 @@ $mutations = @(
     @{ Name = "backend: auto vybere DIB, i kdyz je CUDA dostupna"; File = $backendChoice; Edits = @(
         @{ Old = '            if (cudaUsable)
             {
-                return { true, BackendKind::CUDA, true, "auto: CUDA je prelozena i dostupna" };
+                return detail::automaticBackend(BackendKind::CUDA, "auto: CUDA je prelozena i dostupna");
             }'
            New = '' }) },
 
@@ -1931,17 +1934,19 @@ $mutations = @(
 
     # ---- prezenter: volba pri startu, prepinace, konfigurace dema (Present-2) ----
     @{ Name = "prezenter: vyslovne D3D11 bez D3D11 tise prejde na GDI"; File = $presenterChoice; Edits = @(
-        @{ Old = 'return { false, PresenterKind::D3D11, false, "pozadovany prezenter D3D11 nejde spustit: " + d3d11Missing };'
-           New = 'return { true, PresenterKind::GDI, false, "nahradni GDI" };' }) },
+        @{ Old = 'return detail::refusedPresenter(PresenterKind::D3D11,
+                "pozadovany'
+           New = 'return detail::requestedPresenter(PresenterKind::GDI,
+                "pozadovany' }) },
 
     @{ Name = "prezenter: auto se neoznaci jako automaticky"; File = $presenterChoice; Edits = @(
-        @{ Old = 'return { true, PresenterKind::GDI, true, "auto: GDI, protoze " + d3d11Missing };'
-           New = 'return { true, PresenterKind::GDI, false, "auto: GDI, protoze " + d3d11Missing };' }) },
+        @{ Old = 'return detail::automaticPresenter(PresenterKind::GDI,'
+           New = 'return detail::requestedPresenter(PresenterKind::GDI,' }) },
 
     @{ Name = "prezenter: auto vybere GDI, i kdyz je D3D11 dostupne"; File = $presenterChoice; Edits = @(
         @{ Old = '            if (available.d3d11)
             {
-                return { true, PresenterKind::D3D11, true, "auto: D3D11 je dostupne" };
+                return detail::automaticPresenter(PresenterKind::D3D11, "auto: D3D11 je dostupne");
             }'
            New = '' }) },
 
@@ -3005,8 +3010,8 @@ $mutations = @(
 '
            New = '' }) },
     @{ Name = "opengl: vyslovne OpenGL pusti DIB"; File = $backendChoice; Edits = @(
-        @{ Old = 'return { true, BackendKind::OpenGL, false, "pozadovano OpenGL" };'
-           New = 'return { true, BackendKind::DIB, false, "pozadovano OpenGL" };' }) },
+        @{ Old = 'return detail::requestedBackend(BackendKind::OpenGL,'
+           New = 'return detail::requestedBackend(BackendKind::DIB,' }) },
     @{ Name = "opengl: volba se neulozi do ini"; File = $appConfig; Edits = @(
         @{ Old = 'case Request::OpenGL: return "opengl";'
            New = '' }) },
@@ -3280,8 +3285,8 @@ $mutations = @(
             }'
            New = '               // po finishFrame uz neni na co cekat' }) },
     @{ Name = "d3d12: vyslovne Direct3D 12 pusti DIB"; File = $backendChoice; Edits = @(
-        @{ Old = 'return { true, BackendKind::D3D12, false, "pozadovano Direct3D 12" };'
-           New = 'return { true, BackendKind::DIB, false, "pozadovano Direct3D 12" };' }) },
+        @{ Old = 'return detail::requestedBackend(BackendKind::D3D12,'
+           New = 'return detail::requestedBackend(BackendKind::DIB,' }) },
     @{ Name = "d3d12: volba se neulozi do ini"; File = $appConfig; Edits = @(
         @{ Old = 'case Request::D3D12:  return "d3d12";'
            New = '' }) },
@@ -3832,8 +3837,8 @@ $mutations = @(
            New = '' }) },
 
     @{ Name = "spsc: vyber nezvetsi zacatek"; File = $spsc; Edits = @(
-        @{ Old = 'head.store((h + 1 == size) ? 0 : h + 1, std::memory_order_release);'
-           New = 'head.store(h, std::memory_order_release);' }) },
+        @{ Old = 'head.store(next(begin), std::memory_order_release);'
+           New = 'head.store(begin, std::memory_order_release);' }) },
 
     # Pozn.: prohozeni zapisu prvku a publikovani tail (chyba pametoveho
     # usporadani) tu mutaci neni - na x86 ji test dvou vlaken chyti jen
@@ -3941,8 +3946,8 @@ $mutations = @(
            New = '' }) },
 
     @{ Name = "telemetrie: prumer deli spatnym poctem"; File = $telemetry; Edits = @(
-        @{ Old = 's.avgTotalMs = float(sumTotal / s.frames);'
-           New = 's.avgTotalMs = float(sumTotal / (s.frames + 1));' }) },
+        @{ Old = 'readySummary.avgTotalMs = float(sumTotal / window.frames);'
+           New = 'readySummary.avgTotalMs = float(sumTotal / (window.frames + 1));' }) },
 
     @{ Name = "telemetrie: historie roste pres kapacitu"; File = $telemetry; Edits = @(
         @{ Old = 'if (history.size() < config.historyFrames)'
@@ -4006,15 +4011,15 @@ $mutations = @(
            New = 'const double late = (scheduledAt - startedAt) * 1000.0;' }) },
 
     @{ Name = "telemetrie: hlaseni uvadi zpozdeni vzdy"; File = $telemetry; Edits = @(
-        @{ Old = 'if (r.lateMs > 0.0f)
+        @{ Old = 'if (record.lateMs > 0.0f)
         {
-            add(" | zpozdeni %.1f", double(r.lateMs));
+            line.add(" | zpozdeni %.1f", double(record.lateMs));
         }'
-           New = 'add(" | zpozdeni %.1f", double(r.lateMs));' }) },
+           New = 'line.add(" | zpozdeni %.1f", double(record.lateMs));' }) },
 
     @{ Name = "telemetrie: CSV bez zpozdeni"; File = $telemetry; Edits = @(
-        @{ Old = 'std::snprintf(buf, sizeof(buf), ";%.3f;%.3f", r.totalMs, r.lateMs);'
-           New = 'std::snprintf(buf, sizeof(buf), ";%.3f", r.totalMs);' }) },
+        @{ Old = 'std::snprintf(buf, sizeof(buf), ";%.3f;%.3f", record.totalMs, record.lateMs);'
+           New = 'std::snprintf(buf, sizeof(buf), ";%.3f", record.totalMs);' }) },
 
     @{ Name = "telemetrie: tecka ve slozce je koncovka"; File = $telemetry; Edits = @(
         @{ Old = 'const bool hasExt = dot != std::string::npos && dot > nameStart;'
@@ -4207,8 +4212,8 @@ $mutations = @(
            New = 'if (false)' }) },
 
     @{ Name = "bez haldy: vyber z fronty vytvori docasny prvek"; File = $spsc; Edits = @(
-        @{ Old = 'out = std::move(slots[h]);   // misto zustane vyprazdnene presunem'
-           New = 'out = std::move(slots[h]); slots[h] = T{};' }) },
+        @{ Old = 'out = std::move(slots[begin]);   // misto zustane vyprazdnene presunem'
+           New = 'out = std::move(slots[begin]); slots[begin] = T{};' }) },
 
     @{ Name = "bez haldy: DIB evict docasnym TextureRef"; File = $residencyDib; Edits = @(
         @{ Old = '// alokovala pomocne objekty svych vektoru (Chyba-23)'
@@ -4338,19 +4343,19 @@ $mutations = @(
            New = 'std::ifstream file(path, std::ios::binary | std::ios::ate);' }) },
 
     @{ Name = "utf8: zbytecne dlouhy zapis projde (Chyba-11)"; File = $utf8Path; Edits = @(
-        @{ Old = 'if (k < length || code < minimum || code > 0x10FFFF'
-           New = 'if (k < length || code > 0x10FFFF' }) },
+        @{ Old = 'truncated || code < minimum || code'
+           New = 'truncated || code' }) },
 
     @{ Name = "utf8: nahradni polovina zapsana v UTF-8 projde"; File = $utf8Path; Edits = @(
-        @{ Old = 'if (k < length || code < minimum || code > 0x10FFFF || (code >= 0xD800 && code <= 0xDFFF))'
-           New = 'if (k < length || code < minimum || code > 0x10FFFF)' }) },
+        @{ Old = 'code > 0x10FFFF || surrogate)'
+           New = 'code > 0x10FFFF)' }) },
 
     @{ Name = "utf8: znak mimo BMP bez dvojice nahradnich polovin"; File = $utf8Path; Edits = @(
         @{ Old = 'wide.push_back(static_cast<wchar_t>(0xDC00 + (code & 0x3FF)));'
            New = '' }) },
 
     @{ Name = "utf8: useknuta sekvence pohlti nasledujici znak"; File = $utf8Path; Edits = @(
-        @{ Old = 'i += k;   // useknuta sekvence'
+        @{ Old = 'i += bytesRead;   // useknuta sekvence'
            New = 'i += length;   // useknuta sekvence' }) },
 
     @{ Name = "utf8: pathToUtf8 nespoji dvojici nahradnich polovin"; File = $utf8Path; Edits = @(
@@ -4411,8 +4416,8 @@ $mutations = @(
            New = 'return atan(params.wheelBase / (getIcr() - params.wheelTrack * 0.5f));' }) },
 
     @{ Name = "jizda: vzdalenost zadniho praveho kola od ICR jako u leveho (Chyba-24)"; File = $bicycle; Edits = @(
-        @{ Old = 'return fabs(R + params.wheelTrack * 0.5f);'
-           New = 'return fabs(R - params.wheelTrack * 0.5f);' }) },
+        @{ Old = 'return fabs(getIcr() + params.wheelTrack * 0.5f);'
+           New = 'return fabs(getIcr() - params.wheelTrack * 0.5f);' }) },
 
     @{ Name = "config: save nezapise radek volantu (Test-9)"; File = $appConfig; Edits = @(
         @{ Old = '<< "log = " << boolText(wheelLog) << "\n";'
@@ -4845,13 +4850,13 @@ $mutations = @(
            New = 'return m_buttons.isDown(static_cast<size_t>(button));' }) },
 
     @{ Name = "volant prenos: kratky stisk mezi kroky se ztrati"; File = $controllerState; Edits = @(
-        @{ Old = 'const bool pressedMeanwhile = s.pressCount[i] != m_frozen.pressCount[i];'
+        @{ Old = 'const bool pressedMeanwhile = received.pressCount[i] != m_frozen.pressCount[i];'
            New = 'const bool pressedMeanwhile = false;' }) },
     @{ Name = "volant prenos: nova session nezahodi minuly stav"; File = $controllerState; Edits = @(
-        @{ Old = 'else if (!m_frozen.readable || s.session != m_frozen.session)'
+        @{ Old = 'else if (!m_frozen.readable || received.session != m_frozen.session)'
            New = 'else if (!m_frozen.readable)' }) },
     @{ Name = "volant prenos: necitelny snimek hlasi tlacitka"; File = $controllerState; Edits = @(
-        @{ Old = 'if (!s.readable)'
+        @{ Old = 'if (!received.readable)'
            New = 'if (false)' }) },
     @{ Name = "volant prenos: update neposune predchozi stav tlacitek"; File = $controllerState; Edits = @(
         @{ Old = 'm_previous = m_current;
@@ -5009,10 +5014,13 @@ $mutations = @(
            New = 'if (diff <= 0)' }) },
     @{ Name = "hlaseni: cteni uvolni misto pred zkopirovanim"; File = $log; Edits = @(
         @{ Old = '            out = slot.record;
-            // misto je volne pro zapis o kolo dal
-            slot.seq.store(m_readPos + static_cast<uint32_t>(Capacity) - (m_readPos & kMask), std::memory_order_release);'
-           New = '            slot.seq.store(m_readPos + static_cast<uint32_t>(Capacity) - (m_readPos & kMask), std::memory_order_release);
-            out = slot.record;' }) },
+'
+           New = '' },
+        @{ Old = '            slot.seq.store(nextRound - (m_readPos & kMask), std::memory_order_release);
+'
+           New = '            slot.seq.store(nextRound - (m_readPos & kMask), std::memory_order_release);
+            out = slot.record;
+' }) },
     @{ Name = "hlaseni: zapis zverejni pred dopsanim"; File = $log; Edits = @(
         @{ Old = '            LogRecord& record = slot->record;
             record.level = level;'
@@ -5023,8 +5031,8 @@ $mutations = @(
             wake();'
            New = '            wake();' }) },
     @{ Name = "hlaseni: precteni misto neuvolni"; File = $log; Edits = @(
-        @{ Old = 'slot.seq.store(m_readPos + static_cast<uint32_t>(Capacity) - (m_readPos & kMask), std::memory_order_release);'
-           New = 'slot.seq.store(m_readPos + 1 - (m_readPos & kMask), std::memory_order_release);' }) },
+        @{ Old = 'slot.seq.store(nextRound - (m_readPos & kMask), std::memory_order_release);'
+           New = 'slot.seq.store(m_readPos + 1 - (m_readPos & kMask), std::memory_order_release); (void)nextRound;' }) },
     @{ Name = "hlaseni: cteni nekontroluje, ze je hlaseni dopsane"; File = $log; Edits = @(
         @{ Old = '            if (seq != m_readPos + 1)
             {

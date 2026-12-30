@@ -68,7 +68,8 @@ namespace GLibpp::Host
         case PresenterKind::D3D12:
             break;   // choosePresenter ho k takovemu backendu nevybere
         }
-        throw std::runtime_error(std::string("vykreslovani: prezenter ") + presenterName(presenter) + " k backendu nepatri");
+        throw std::runtime_error(std::string("vykreslovani: prezenter ") + presenterName(presenter)
+                                 + " k backendu nepatri");
     }
 
     // Vybere backend podle request a toho, co stroj umi (chooseBackend),
@@ -87,8 +88,9 @@ namespace GLibpp::Host
     void runWithBackend(Game& game, Settings settings, BackendRequest request)
     {
         // kdo CUDA nechce, nepotrebuje o ni nic vedet - driver se ani nenacte
+        const bool mayNeedCuda = request == BackendRequest::CUDA || request == BackendRequest::Auto;
         const BackendChoice choice = chooseBackend(request,
-            request == BackendRequest::CUDA || request == BackendRequest::Auto ? probeBackends() : BackendAvailability{});
+            mayNeedCuda ? probeBackends() : BackendAvailability{});
         if (!choice.ok)
         {
             throw std::runtime_error(choice.reason);
@@ -117,11 +119,14 @@ namespace GLibpp::Host
         case BackendKind::D3D12:
             if (presenter.kind == PresenterKind::D3D12)
             {
-                run<Render::GuardedBackendD3D12<HostPlatformWin32::D3D12Context, Render::FrameOutputD3D12::Card>, Game, HostPlatformWin32D3D12>(game, settings);
+                using D3D12Context = HostPlatformWin32::D3D12Context;
+                using Backend = Render::GuardedBackendD3D12<D3D12Context, Render::FrameOutputD3D12::Card>;
+                run<Backend, Game, HostPlatformWin32D3D12>(game, settings);
             }
             else
             {
-                run<Render::GuardedBackendD3D12<HostPlatformWin32::D3D12Context>, Game, HostPlatformWin32>(game, settings);
+                using Backend = Render::GuardedBackendD3D12<HostPlatformWin32::D3D12Context>;
+                run<Backend, Game, HostPlatformWin32>(game, settings);
             }
             return;
         case BackendKind::CUDA:

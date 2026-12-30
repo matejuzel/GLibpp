@@ -67,7 +67,10 @@ namespace GLibpp::Host
         OwnedThread(Create create, Run run, Stop stop, Finished onFinished)
             : readyFuture(readyPromise.get_future())
             , requestStop(std::move(stop))
-            , thread([this, create = std::move(create), run = std::move(run), onFinished = std::move(onFinished)]() mutable
+            , thread([this,
+                      create = std::move(create),
+                      run = std::move(run),
+                      onFinished = std::move(onFinished)]() mutable
               {
                   static_assert(std::is_nothrow_invocable_v<Finished&>,
                       "onFinished musi byt noexcept - vola se z destruktoru na konci vlakna");

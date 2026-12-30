@@ -104,7 +104,8 @@ namespace GLibpp::Input
                 return;
             }
 
-            int x = 0, y = 0;
+            int x = 0;
+            int y = 0;
             unpack(m_rawPosition.load(std::memory_order_acquire), x, y);
             if (!m_positionKnown)
             {
@@ -211,9 +212,12 @@ namespace GLibpp::Input
 
         // zmrazena poloha - jen vlakno logiky
         bool m_positionKnown = false;
-        int m_x = 0, m_y = 0;
-        int m_previousX = 0, m_previousY = 0;
-        int m_motionX = 0, m_motionY = 0;
+        int m_x = 0;
+        int m_y = 0;
+        int m_previousX = 0;
+        int m_previousY = 0;
+        int m_motionX = 0;
+        int m_motionY = 0;
         float m_wheel = 0.0f;
         bool m_locked = false;
     };

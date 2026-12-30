@@ -250,10 +250,10 @@ namespace GLibpp::Input
             if (m_verbose)
             {
                 Core::Log::info("ovladac: nalezeno zarizeni: %zu", found.size());
-                for (const FoundController& f : found)
+                for (const FoundController& device : found)
                 {
-                    Core::Log::info("  %s %s%s", f.name.c_str(), idText(f.id).c_str(),
-                              m_preferred(f.id) ? " (ma profil)" : " (bez profilu)");
+                    Core::Log::info("  %s %s%s", device.name.c_str(), idText(device.id).c_str(),
+                              m_preferred(device.id) ? " (ma profil)" : " (bez profilu)");
                 }
             }
 
@@ -342,24 +342,26 @@ namespace GLibpp::Input
 
         void logReading(const ControllerReading& reading)
         {
-            static constexpr const char* kAxisNames[kControllerAxisCount] = { "X", "Y", "Z", "RX", "RY", "RZ", "Slider0", "Slider1" };
+            static constexpr const char* kAxisNames[kControllerAxisCount] = {
+                "X", "Y", "Z", "RX", "RY", "RZ", "Slider0", "Slider1",
+            };
 
-            for (size_t a = 0; a < kControllerAxisCount; ++a)
+            for (size_t axis = 0; axis < kControllerAxisCount; ++axis)
             {
-                if (!m_hasReading || std::fabs(reading.axes[a] - m_loggedAxes[a]) > 0.1f)
+                if (!m_hasReading || std::fabs(reading.axes[axis] - m_loggedAxes[axis]) > 0.1f)
                 {
-                    Core::Log::info("  osa %s: %.2f", kAxisNames[a], static_cast<double>(reading.axes[a]));
-                    m_loggedAxes[a] = reading.axes[a];
+                    Core::Log::info("  osa %s: %.2f", kAxisNames[axis], static_cast<double>(reading.axes[axis]));
+                    m_loggedAxes[axis] = reading.axes[axis];
                 }
             }
-            for (size_t b = 0; b < kControllerButtonCount; ++b)
+            for (size_t button = 0; button < kControllerButtonCount; ++button)
             {
-                const uint64_t bit = uint64_t(1) << (b % 64);
-                const bool now = (reading.down[b / 64] & bit) != 0;
-                const bool before = m_hasReading && (m_sample.down[b / 64] & bit) != 0;
+                const uint64_t bit = uint64_t(1) << (button % 64);
+                const bool now = (reading.down[button / 64] & bit) != 0;
+                const bool before = m_hasReading && (m_sample.down[button / 64] & bit) != 0;
                 if (now != before)
                 {
-                    Core::Log::info("  tlacitko %zu: %s", b, now ? "stisk" : "pusteni");
+                    Core::Log::info("  tlacitko %zu: %s", button, now ? "stisk" : "pusteni");
                 }
             }
         }
@@ -367,13 +369,13 @@ namespace GLibpp::Input
         static std::string idText(DeviceId id)
         {
             static constexpr char kHex[] = "0123456789ABCDEF";
-            std::string s = "0000:0000";
+            std::string text = "0000:0000";
             for (int i = 0; i < 4; ++i)
             {
-                s[3 - i] = kHex[(id.vendor >> (4 * i)) & 0xF];
-                s[8 - i] = kHex[(id.product >> (4 * i)) & 0xF];
+                text[3 - i] = kHex[(id.vendor >> (4 * i)) & 0xF];
+                text[8 - i] = kHex[(id.product >> (4 * i)) & 0xF];
             }
-            return s;
+            return text;
         }
 
         Backend& m_backend;

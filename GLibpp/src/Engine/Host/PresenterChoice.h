@@ -5,6 +5,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 
 namespace GLibpp::Host
 {
@@ -84,6 +85,53 @@ namespace GLibpp::Host
         return std::nullopt;
     }
 
+    // vysledky, ktere choosePresenter vraci
+    namespace detail
+    {
+
+        inline PresenterChoice requestedPresenter(PresenterKind kind, std::string reason)
+        {
+            return PresenterChoice{
+                .ok = true,
+                .kind = kind,
+                .automatic = false,
+                .reason = std::move(reason),
+            };
+        }
+
+        inline PresenterChoice automaticPresenter(PresenterKind kind, std::string reason)
+        {
+            return PresenterChoice{
+                .ok = true,
+                .kind = kind,
+                .automatic = true,
+                .reason = std::move(reason),
+            };
+        }
+
+        inline PresenterChoice refusedPresenter(PresenterKind kind, std::string reason)
+        {
+            return PresenterChoice{
+                .ok = false,
+                .kind = kind,
+                .automatic = false,
+                .reason = std::move(reason),
+            };
+        }
+
+        // proc prezenter D3D11 nejde spustit
+        inline std::string d3d11MissingReason(const PresenterAvailability& available)
+        {
+            std::string reason = "D3D11 na tomto stroji nejde";
+            if (available.d3d11Problem)
+            {
+                reason += std::string(" (") + available.d3d11Problem + ")";
+            }
+            return reason;
+        }
+
+    }
+
     // Vyber prezenteru pro uz vybrany backend - cista funkce, testovana (test_host.cpp).
     //  - GDI: vzdy.
     //  - D3D11: jen kdyz ho stroj umi; jinak ok == false. Vyslovna volba
@@ -91,47 +139,50 @@ namespace GLibpp::Host
     //    skutecnosti GDI, je horsi nez chyba.
     //  - D3D12: prave s backendem D3D12, a ten zase nejde s D3D11; jinak
     //    ok == false. Kartu overuje az vznik backendu.
-    //  - Auto: s backendem D3D12 prezenter D3D12; jinak D3D11, kdyz jde (swap chain v rezimu flip, promenna obnovovaci
-    //    frekvence), jinak GDI; automatic == true a reason rika proc.
-    //    Rozhoduje se PRED vznikem prezenteru: kdyz zkouska projde, ale
-    //    prezenter pak pri vzniku selze, je to chyba pri startu.
-    inline PresenterChoice choosePresenter(PresenterRequest request, BackendKind backend, const PresenterAvailability& available)
+    //  - Auto: s backendem D3D12 prezenter D3D12; jinak D3D11, kdyz jde
+    //    (swap chain v rezimu flip, promenna obnovovaci frekvence), jinak
+    //    GDI; automatic == true a reason rika proc. Rozhoduje se PRED
+    //    vznikem prezenteru: kdyz zkouska projde, ale prezenter pak pri
+    //    vzniku selze, je to chyba pri startu.
+    inline PresenterChoice choosePresenter(PresenterRequest request, BackendKind backend,
+        const PresenterAvailability& available)
     {
         if (backend == BackendKind::D3D12 && request == PresenterRequest::Auto)
         {
-            return { true, PresenterKind::D3D12, true, "auto: backend D3D12 ukazuje snimky primo z karty" };
+            return detail::automaticPresenter(PresenterKind::D3D12, "auto: backend D3D12 ukazuje snimky primo z karty");
         }
         if (backend == BackendKind::D3D12 && request == PresenterRequest::D3D11)
         {
-            return { false, PresenterKind::D3D11, false, "prezenter D3D11 s backendem D3D12 nejde, patri k nemu prezenter D3D12 (nebo GDI)" };
+            return detail::refusedPresenter(PresenterKind::D3D11,
+                "prezenter D3D11 s backendem D3D12 nejde, patri k nemu prezenter D3D12 (nebo GDI)");
         }
         if (backend != BackendKind::D3D12 && request == PresenterRequest::D3D12)
         {
-            return { false, PresenterKind::D3D12, false, "prezenter D3D12 jde jen s backendem D3D12" };
+            return detail::refusedPresenter(PresenterKind::D3D12,
+                "prezenter D3D12 jde jen s backendem D3D12");
         }
-
-        const std::string d3d11Missing = std::string("D3D11 na tomto stroji nejde")
-            + (available.d3d11Problem ? std::string(" (") + available.d3d11Problem + ")" : std::string());
 
         switch (request)
         {
         case PresenterRequest::D3D12:
-            return { true, PresenterKind::D3D12, false, "pozadovano D3D12" };
+            return detail::requestedPresenter(PresenterKind::D3D12, "pozadovano D3D12");
         case PresenterRequest::GDI:
-            return { true, PresenterKind::GDI, false, "pozadovano GDI" };
+            return detail::requestedPresenter(PresenterKind::GDI, "pozadovano GDI");
         case PresenterRequest::D3D11:
             if (available.d3d11)
             {
-                return { true, PresenterKind::D3D11, false, "pozadovano D3D11" };
+                return detail::requestedPresenter(PresenterKind::D3D11, "pozadovano D3D11");
             }
-            return { false, PresenterKind::D3D11, false, "pozadovany prezenter D3D11 nejde spustit: " + d3d11Missing };
+            return detail::refusedPresenter(PresenterKind::D3D11,
+                "pozadovany prezenter D3D11 nejde spustit: " + detail::d3d11MissingReason(available));
         case PresenterRequest::Auto:
         default:
             if (available.d3d11)
             {
-                return { true, PresenterKind::D3D11, true, "auto: D3D11 je dostupne" };
+                return detail::automaticPresenter(PresenterKind::D3D11, "auto: D3D11 je dostupne");
             }
-            return { true, PresenterKind::GDI, true, "auto: GDI, protoze " + d3d11Missing };
+            return detail::automaticPresenter(PresenterKind::GDI,
+                "auto: GDI, protoze " + detail::d3d11MissingReason(available));
         }
     }
 

@@ -24,14 +24,16 @@ namespace GLibpp::Host
     // je (druhy snimek v teze sekunde), prida se _2, _3...
     inline std::filesystem::path screenshotPath(const std::filesystem::path& folder, const std::tm& when)
     {
-        char day[32], time[32];
+        char day[32];
+        char time[32];
         std::snprintf(day, sizeof(day), "%04d%02d%02d", when.tm_year + 1900, when.tm_mon + 1, when.tm_mday);
         std::snprintf(time, sizeof(time), "%02d%02d%02d", when.tm_hour, when.tm_min, when.tm_sec);
         const std::filesystem::path base = folder / day;
         std::string name = time;
         const auto taken = [&]
         {
-            return std::filesystem::exists(base / (name + "_barva.png")) || std::filesystem::exists(base / (name + "_hloubka.png"));
+            return std::filesystem::exists(base / (name + "_barva.png"))
+                || std::filesystem::exists(base / (name + "_hloubka.png"));
         };
         for (int copy = 2; taken(); ++copy)
         {
@@ -43,8 +45,8 @@ namespace GLibpp::Host
     // Slozka snimku: absolutni, jak je; relativni v prvnim z mist, kde uz
     // existuje jeji prvni cast (jinak by Visual Studio, ktere spousti ze slozky
     // projektu, zakladalo dalsi work), a kdyz nikde, tak v fallback.
-    inline std::filesystem::path screenshotFolder(const std::filesystem::path& folder, const std::vector<std::filesystem::path>& places,
-                                                  const std::filesystem::path& fallback)
+    inline std::filesystem::path screenshotFolder(const std::filesystem::path& folder,
+        const std::vector<std::filesystem::path>& places, const std::filesystem::path& fallback)
     {
         if (folder.is_absolute() || folder.empty())
         {
@@ -135,11 +137,11 @@ namespace GLibpp::Host
                 localtime_s(&local, &now);
                 const std::filesystem::path path = screenshotPath(folder, local);
                 std::filesystem::create_directories(path.parent_path());
-                const auto file = [&](const char* what)
+                const auto file = [&](const char* suffix)
                 {
-                    std::filesystem::path f = path;
-                    f += what;
-                    return f;
+                    std::filesystem::path whole = path;
+                    whole += suffix;
+                    return whole;
                 };
                 if (!shot.color.empty())
                 {

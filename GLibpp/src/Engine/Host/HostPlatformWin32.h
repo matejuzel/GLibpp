@@ -161,7 +161,8 @@ namespace GLibpp::Host
         {
             for (;;)
             {
-                const DWORD result = MsgWaitForMultipleObjectsEx(1, &signal.handle, INFINITE, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+                const DWORD result = MsgWaitForMultipleObjectsEx(1, &signal.handle, INFINITE,
+                    QS_ALLINPUT, MWMO_INPUTAVAILABLE);
                 if (result == WAIT_OBJECT_0 || result == WAIT_FAILED)
                 {
                     return;
@@ -253,7 +254,8 @@ namespace GLibpp::Host
 
     using HostPlatformWin32 = BasicHostPlatformWin32<Platform::PresenterGDI>;
     using HostPlatformWin32D3D11 = BasicHostPlatformWin32<Platform::PresenterD3D11>;
-    using HostPlatformWin32D3D12 = BasicHostPlatformWin32<Platform::PresenterD3D12>;   // jen s backendem D3D12, ktery necha snimek na karte
+    // jen s backendem D3D12, ktery necha snimek na karte
+    using HostPlatformWin32D3D12 = BasicHostPlatformWin32<Platform::PresenterD3D12>;
 
     static_assert(HostPlatform<HostPlatformWin32>);
     static_assert(HostPlatform<HostPlatformWin32D3D11>);

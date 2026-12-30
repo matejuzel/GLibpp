@@ -109,7 +109,8 @@ namespace GLibpp::Core
             const int length = std::vsnprintf(record.text, LogRecord::kTextSize, format ? format : "", args);
             if (length < 0)
             {
-                std::snprintf(record.text, LogRecord::kTextSize, "(hlaseni nejde naformatovat: %s)", format ? format : "");
+                std::snprintf(record.text, LogRecord::kTextSize, "(hlaseni nejde naformatovat: %s)",
+                    format ? format : "");
                 record.truncated = false;
             }
             else
@@ -150,7 +151,8 @@ namespace GLibpp::Core
 
             out = slot.record;
             // misto je volne pro zapis o kolo dal
-            slot.seq.store(m_readPos + static_cast<uint32_t>(Capacity) - (m_readPos & kMask), std::memory_order_release);
+            const uint32_t nextRound = m_readPos + static_cast<uint32_t>(Capacity);
+            slot.seq.store(nextRound - (m_readPos & kMask), std::memory_order_release);
             ++m_readPos;
             return true;
         }

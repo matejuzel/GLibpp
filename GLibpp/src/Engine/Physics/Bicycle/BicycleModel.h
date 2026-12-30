@@ -30,7 +30,6 @@ namespace GLibpp::Physics
 
     private:
 
-
         float speed = 0.0f;
         float steerAngle = 0.0f;
 
@@ -65,26 +64,24 @@ namespace GLibpp::Physics
 
         float getIcrBL() const
         {
-            float R = getIcr();
-            return fabs(R - params.wheelTrack * 0.5f);
+            return fabs(getIcr() - params.wheelTrack * 0.5f);
         }
 
         float getIcrBR() const
         {
-            float R = getIcr();
-            return fabs(R + params.wheelTrack * 0.5f);
+            return fabs(getIcr() + params.wheelTrack * 0.5f);
         }
 
         float getIcrFL() const
         {
-            float R_BL = getIcrBL();
-            return sqrtf(R_BL * R_BL + params.wheelBase * params.wheelBase);
+            const float rearDistance = getIcrBL();
+            return sqrtf(rearDistance * rearDistance + params.wheelBase * params.wheelBase);
         }
 
         float getIcrFR() const
         {
-            float R_BR = getIcrBR();
-            return sqrtf(R_BR * R_BR + params.wheelBase * params.wheelBase);
+            const float rearDistance = getIcrBR();
+            return sqrtf(rearDistance * rearDistance + params.wheelBase * params.wheelBase);
         }
 
         float getSteerAngleLeft() const
@@ -114,22 +111,19 @@ namespace GLibpp::Physics
                 return;
             }
 
-            float R = getIcr();
-            float dtheta = (speed * dt) / R;
-
-            // ICR leží na lokální ose X ve vzdálenosti R (kladný rejd = vlevo)
-            Vec4 icr = position + left * R;
+            // ICR leží na lokální ose X (kladný rejd = vlevo)
+            const float icrDistance = getIcr();
+            const Vec4 icr = position + left * icrDistance;
 
             // rotace kolem Y
-            Quaternion delta = Quaternion::FromAxisAngle(Vec4(0, 1, 0, 0), dtheta);
+            const float turn = (speed * dt) / icrDistance;
+            const Quaternion delta = Quaternion::FromAxisAngle(Vec4(0, 1, 0, 0), turn);
 
             // otočíme heading
             heading = (delta * heading).normalized();
 
             // otočíme pozici kolem ICR
-            Vec4 rel = position - icr;
-            rel = delta * rel;
-            position = icr + rel;
+            position = icr + delta * (position - icr);
         }
 
         // Pricte dv k rychlosti (zaporne = zpomaluje, pres nulu do couvani).
@@ -215,7 +209,7 @@ namespace GLibpp::Physics
         // Matice auta (lokalni -> svet): posun do polohy krat otoceni.
         Mtx4 getTransformation() const
         {
-            return Mtx4::Identity().translate(getPosition().x, getPosition().y, getPosition().z) * getHeading().toMatrix();
+            return Mtx4::Identity().translate(position.x, position.y, position.z) * heading.toMatrix();
         }
 
         // Stav mezi dvema kroky logiky pro vykresleni (skryty friend, ADL):
@@ -225,12 +219,12 @@ namespace GLibpp::Physics
         // (Chyba-10).
         friend BicycleModel Slerp(const BicycleModel& a, const BicycleModel& b, float t)
         {
-            BicycleModel r = b;
-            r.position = Lerp(a.position, b.position, t);
-            r.heading = Slerp(a.heading, b.heading, t);
-            r.steerAngle = a.steerAngle + (b.steerAngle - a.steerAngle) * t;
-            r.speed = a.speed + (b.speed - a.speed) * t;
-            return r;
+            BicycleModel result = b;
+            result.position = Lerp(a.position, b.position, t);
+            result.heading = Slerp(a.heading, b.heading, t);
+            result.steerAngle = a.steerAngle + (b.steerAngle - a.steerAngle) * t;
+            result.speed = a.speed + (b.speed - a.speed) * t;
+            return result;
         }
 
     };

@@ -58,7 +58,11 @@ namespace GLibpp::Host
         WindowEvents(Input::InputState& input, Core::RunState& running,
                      Core::AtomicMailbox<Render::ResizeRequest>& resizeRequest,
                      std::atomic<bool>& screenshotRequest, std::atomic<bool>& splitView) noexcept
-            : input(input), running(running), resizeRequest(resizeRequest), screenshotRequest(screenshotRequest), splitView(splitView)
+            : input(input)
+            , running(running)
+            , resizeRequest(resizeRequest)
+            , screenshotRequest(screenshotRequest)
+            , splitView(splitView)
         {
         }
 

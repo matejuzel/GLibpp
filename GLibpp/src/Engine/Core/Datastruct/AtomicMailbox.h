@@ -38,7 +38,8 @@ class AtomicMailbox
 
     static_assert(std::is_trivially_copyable_v<T>, "T se prenasi bitovou kopii");
     static_assert(sizeof(T) == sizeof(uint64_t), "T musi presne vyplnit 64 bitu (padding doplnit explicitne)");
-    static_assert(std::has_unique_object_representations_v<T>, "T nesmi obsahovat vypln ani float/double - bity vyplne jsou neurcene");
+    static_assert(std::has_unique_object_representations_v<T>,
+        "T nesmi obsahovat vypln ani float/double - bity vyplne jsou neurcene");
 
     std::atomic<uint64_t> slot{ 0 };
 

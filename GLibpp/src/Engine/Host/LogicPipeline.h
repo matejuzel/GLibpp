@@ -76,7 +76,8 @@ namespace GLibpp::Host
         // spusti az start(). Vsechny ctyri objekty musi LogicPipeline prezit.
         // published je buffer, do ktereho je LogicPipeline jedinym
         // zapisovatelem (cte ho render vlakno).
-        LogicPipeline(Game& game, Input::InputState& input, Render::TextureStreaming& textures, SnapshotBuffer& published)
+        LogicPipeline(Game& game, Input::InputState& input, Render::TextureStreaming& textures,
+            SnapshotBuffer& published)
             : game(game)
             , input(input)
             , textures(textures)
@@ -116,8 +117,9 @@ namespace GLibpp::Host
         //  2. Hra posune stav (Game::update, vola se na konstantnim objektu
         //     hry - viz GameLogic).
         //  3. Kopie stavu (se Simulation jeji obraz, Game::publishState) se
-        //     publikuje s casem tickTime. Dojde-li na ni pamet, stav se nepublikuje (jednou se to nahlasi) a pristi krok
-        //     to zkusi znovu; logika bezi dal.
+        //     publikuje s casem tickTime. Dojde-li na ni pamet, stav se
+        //     nepublikuje (jednou se to nahlasi) a pristi krok to zkusi znovu;
+        //     logika bezi dal.
         //
         // Kdyz hra v kroku pozada o ukonceni, krok se dokonci vcetne
         // publikovani a quitRequested() pak vraci true; dalsi volani step()

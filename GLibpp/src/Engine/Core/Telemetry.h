@@ -34,17 +34,19 @@ namespace GLibpp::Core
         Count
     };
 
-    inline const char* telemetryPhaseName(FramePhase p) noexcept
+    inline const char* telemetryPhaseName(FramePhase phase) noexcept
     {
         static constexpr const char* kNames[] = { "streaming", "velikost", "krok", "present", "titulek", "takt" };
-        const size_t i = static_cast<size_t>(p);
+        const size_t i = static_cast<size_t>(phase);
         return i < static_cast<size_t>(FramePhase::Count) ? kNames[i] : "?";
     }
 
-    inline const char* telemetryPhaseCsvName(FramePhase p) noexcept
+    inline const char* telemetryPhaseCsvName(FramePhase phase) noexcept
     {
-        static constexpr const char* kNames[] = { "streaming", "zmena_velikosti", "krok", "present", "titulek", "takt" };
-        const size_t i = static_cast<size_t>(p);
+        static constexpr const char* kNames[] = {
+            "streaming", "zmena_velikosti", "krok", "present", "titulek", "takt",
+        };
+        const size_t i = static_cast<size_t>(phase);
         return i < static_cast<size_t>(FramePhase::Count) ? kNames[i] : "?";
     }
 
@@ -59,17 +61,17 @@ namespace GLibpp::Core
         Count
     };
 
-    inline const char* telemetryPhaseName(LogicPhase p) noexcept
+    inline const char* telemetryPhaseName(LogicPhase phase) noexcept
     {
         static constexpr const char* kNames[] = { "vstup", "streaming", "update", "publikace" };
-        const size_t i = static_cast<size_t>(p);
+        const size_t i = static_cast<size_t>(phase);
         return i < static_cast<size_t>(LogicPhase::Count) ? kNames[i] : "?";
     }
 
-    inline const char* telemetryPhaseCsvName(LogicPhase p) noexcept
+    inline const char* telemetryPhaseCsvName(LogicPhase phase) noexcept
     {
         static constexpr const char* kNames[] = { "vstup", "streaming", "update", "publikace" };
-        const size_t i = static_cast<size_t>(p);
+        const size_t i = static_cast<size_t>(phase);
         return i < static_cast<size_t>(LogicPhase::Count) ? kNames[i] : "?";
     }
 
@@ -100,9 +102,9 @@ namespace GLibpp::Core
         float otherMs() const noexcept
         {
             float sum = 0.0f;
-            for (float v : phaseMs)
+            for (const float milliseconds : phaseMs)
             {
-                sum += v;
+                sum += milliseconds;
             }
             const float rest = totalMs - sum;
             return rest > 0.0f ? rest : 0.0f;
@@ -116,10 +118,15 @@ namespace GLibpp::Core
     struct TelemetrySummary
     {
         uint32_t frames = 0;
-        float avgTotalMs = 0.0f, maxTotalMs = 0.0f;
-        std::array<float, kTelemetryPhaseCount<Phase>> avgPhaseMs{}, maxPhaseMs{};
-        float avgOtherMs = 0.0f, maxOtherMs = 0.0f;   // cas mimo merene useky
-        float avgLateMs = 0.0f, maxLateMs = 0.0f;
+        float avgTotalMs = 0.0f;
+        float maxTotalMs = 0.0f;
+        std::array<float, kTelemetryPhaseCount<Phase>> avgPhaseMs{};
+        std::array<float, kTelemetryPhaseCount<Phase>> maxPhaseMs{};
+        // cas mimo merene useky
+        float avgOtherMs = 0.0f;
+        float maxOtherMs = 0.0f;
+        float avgLateMs = 0.0f;
+        float maxLateMs = 0.0f;
         uint32_t spikes = 0;
         uint32_t spikesNotReported = 0;
     };
@@ -236,7 +243,8 @@ namespace GLibpp::Core
                 window.spikes += 1;
                 if (spikeCount < config.maxSpikesPerWindow && spikeCount < spikeQueue.size())
                 {
-                    spikeQueue[spikeCount++] = current;
+                    spikeQueue[spikeCount] = current;
+                    ++spikeCount;
                 }
                 else
                 {
@@ -257,18 +265,17 @@ namespace GLibpp::Core
 
             if (t - windowStart >= config.windowSeconds)
             {
-                Summary s = window;
-                if (s.frames > 0)
+                readySummary = window;
+                if (window.frames > 0)
                 {
-                    s.avgTotalMs = float(sumTotal / s.frames);
+                    readySummary.avgTotalMs = float(sumTotal / window.frames);
                     for (size_t i = 0; i < kPhaseCount; ++i)
                     {
-                        s.avgPhaseMs[i] = float(sumPhase[i] / s.frames);
+                        readySummary.avgPhaseMs[i] = float(sumPhase[i] / window.frames);
                     }
-                    s.avgOtherMs = float(sumOther / s.frames);
-                    s.avgLateMs = float(sumLate / s.frames);
+                    readySummary.avgOtherMs = float(sumOther / window.frames);
+                    readySummary.avgLateMs = float(sumLate / window.frames);
                 }
-                readySummary = s;
                 summaryReady = true;
                 window = Summary{};
                 sumTotal = 0.0;
@@ -286,7 +293,8 @@ namespace GLibpp::Core
             {
                 return false;
             }
-            out = spikeQueue[spikeTaken++];
+            out = spikeQueue[spikeTaken];
+            ++spikeTaken;
             return true;
         }
 
@@ -328,17 +336,17 @@ namespace GLibpp::Core
             }
             out << ";jinde_ms\n";
             char buf[32];
-            for (const Record& r : records)
+            for (const Record& record : records)
             {
-                out << r.frame;
-                std::snprintf(buf, sizeof(buf), ";%.3f;%.3f", r.totalMs, r.lateMs);
+                out << record.frame;
+                std::snprintf(buf, sizeof(buf), ";%.3f;%.3f", record.totalMs, record.lateMs);
                 out << buf;
-                for (float v : r.phaseMs)
+                for (const float milliseconds : record.phaseMs)
                 {
-                    std::snprintf(buf, sizeof(buf), ";%.3f", v);
+                    std::snprintf(buf, sizeof(buf), ";%.3f", milliseconds);
                     out << buf;
                 }
-                std::snprintf(buf, sizeof(buf), ";%.3f", r.otherMs());
+                std::snprintf(buf, sizeof(buf), ";%.3f", record.otherMs());
                 out << buf;
                 out << '\n';
             }
@@ -348,7 +356,8 @@ namespace GLibpp::Core
         Config config;
 
         bool inFrame = false;
-        double frameStart = 0.0, lastMark = 0.0;
+        double frameStart = 0.0;
+        double lastMark = 0.0;
         Record current;
 
         bool windowStarted = false;
@@ -363,7 +372,8 @@ namespace GLibpp::Core
 
         static constexpr size_t kMaxSpikeQueue = 16;
         std::array<Record, kMaxSpikeQueue> spikeQueue{};
-        uint32_t spikeCount = 0, spikeTaken = 0;
+        uint32_t spikeCount = 0;
+        uint32_t spikeTaken = 0;
 
         std::vector<Record> history;
         size_t historyOldest = 0;   // index nejstarsi, az je historie plna
@@ -379,74 +389,90 @@ namespace GLibpp::Core
 
     // ---- hlaseni (bez alokace) ----
 
+    namespace detail
+    {
+
+        // Sklada radek po kouscich do pameti pevne velikosti; co se nevejde, se
+        // orizne.
+        class TelemetryLine
+        {
+            char* text;
+            size_t size;
+            size_t length = 0;
+
+        public:
+
+            TelemetryLine(char* text, size_t size) noexcept
+                : text(text)
+                , size(size)
+            {
+            }
+
+            template <typename... Args>
+            void add(const char* format, Args... args) noexcept
+            {
+                if (length + 1 >= size)
+                {
+                    return;
+                }
+                const int added = std::snprintf(text + length, size - length, format, args...);
+                if (added > 0)
+                {
+                    length = (std::min)(length + size_t(added), size - 1);
+                }
+            }
+
+            // pocet zapsanych znaku bez koncove nuly
+            size_t written() const noexcept
+            {
+                return length;
+            }
+        };
+
+    }
+
     // Radek zaseku: "<co> <cislo> <celkem> ms | zpozdeni x | <usek> x | ... | jinde x"
     // (zpozdeni jen kdyz > 0). Vrati pocet zapsanych znaku (oriznute na size).
     template <typename Phase>
-    size_t formatTelemetrySpike(char* buf, size_t size, const char* what, const TelemetryRecord<Phase>& r) noexcept
+    size_t formatTelemetrySpike(char* buf, size_t size, const char* what,
+        const TelemetryRecord<Phase>& record) noexcept
     {
-        if (size == 0)
+        detail::TelemetryLine line(buf, size);
+        line.add("%s %u %.1f ms", what, static_cast<unsigned>(record.frame), double(record.totalMs));
+        if (record.lateMs > 0.0f)
         {
-            return 0;
-        }
-        size_t n = 0;
-        auto add = [&](const char* fmt, auto... args)
-        {
-            if (n + 1 >= size)
-            {
-                return;
-            }
-            const int w = std::snprintf(buf + n, size - n, fmt, args...);
-            if (w > 0)
-            {
-                n = (n + size_t(w) < size) ? n + size_t(w) : size - 1;
-            }
-        };
-        add("%s %u %.1f ms", what, static_cast<unsigned>(r.frame), double(r.totalMs));
-        if (r.lateMs > 0.0f)
-        {
-            add(" | zpozdeni %.1f", double(r.lateMs));
+            line.add(" | zpozdeni %.1f", double(record.lateMs));
         }
         for (size_t i = 0; i < kTelemetryPhaseCount<Phase>; ++i)
         {
-            add(" | %s %.1f", telemetryPhaseName(static_cast<Phase>(i)), double(r.phaseMs[i]));
+            line.add(" | %s %.1f", telemetryPhaseName(static_cast<Phase>(i)), double(record.phaseMs[i]));
         }
-        add(" | jinde %.1f", double(r.otherMs()));
-        return n;
+        line.add(" | jinde %.1f", double(record.otherMs()));
+        return line.written();
     }
 
-    // Radek souhrnu: "<pocet> <jednotka>, celkem prumer/max | zpozdeni p/m | <usek> p/m | ... | zaseky N (nehl. M)".
+    // Radek souhrnu: "<pocet> <jednotka>, celkem prumer/max | zpozdeni p/m |
+    // <usek> p/m | ... | zaseky N (nehl. M)".
     template <typename Phase>
-    size_t formatTelemetrySummary(char* buf, size_t size, const char* unit, const TelemetrySummary<Phase>& s) noexcept
+    size_t formatTelemetrySummary(char* buf, size_t size, const char* unit,
+        const TelemetrySummary<Phase>& summary) noexcept
     {
-        if (size == 0)
+        detail::TelemetryLine line(buf, size);
+        line.add("%u %s %.1f/%.1f ms", static_cast<unsigned>(summary.frames), unit,
+            double(summary.avgTotalMs), double(summary.maxTotalMs));
+        if (summary.maxLateMs > 0.0f)
         {
-            return 0;
-        }
-        size_t n = 0;
-        auto add = [&](const char* fmt, auto... args)
-        {
-            if (n + 1 >= size)
-            {
-                return;
-            }
-            const int w = std::snprintf(buf + n, size - n, fmt, args...);
-            if (w > 0)
-            {
-                n = (n + size_t(w) < size) ? n + size_t(w) : size - 1;
-            }
-        };
-        add("%u %s %.1f/%.1f ms", static_cast<unsigned>(s.frames), unit, double(s.avgTotalMs), double(s.maxTotalMs));
-        if (s.maxLateMs > 0.0f)
-        {
-            add(" | zpozdeni %.1f/%.1f", double(s.avgLateMs), double(s.maxLateMs));
+            line.add(" | zpozdeni %.1f/%.1f", double(summary.avgLateMs), double(summary.maxLateMs));
         }
         for (size_t i = 0; i < kTelemetryPhaseCount<Phase>; ++i)
         {
-            add(" | %s %.1f/%.1f", telemetryPhaseName(static_cast<Phase>(i)), double(s.avgPhaseMs[i]), double(s.maxPhaseMs[i]));
+            line.add(" | %s %.1f/%.1f", telemetryPhaseName(static_cast<Phase>(i)),
+                double(summary.avgPhaseMs[i]), double(summary.maxPhaseMs[i]));
         }
-        add(" | jinde %.1f/%.1f | zaseky %u (nehl. %u)", double(s.avgOtherMs), double(s.maxOtherMs),
-            static_cast<unsigned>(s.spikes), static_cast<unsigned>(s.spikesNotReported));
-        return n;
+        line.add(" | jinde %.1f/%.1f | zaseky %u (nehl. %u)",
+            double(summary.avgOtherMs), double(summary.maxOtherMs),
+            static_cast<unsigned>(summary.spikes), static_cast<unsigned>(summary.spikesNotReported));
+        return line.written();
     }
 
     // Zaseky (warning) a souhrn okna (info) do Core::Log - bez cekani a bez
@@ -454,19 +480,20 @@ namespace GLibpp::Core
     // ("telemetrie" / "telemetrie logiky"), `spikeWhat` a `unit` pojmenuji
     // jednotku ("zasek snimku" / "snimku").
     template <typename Phase>
-    void reportTelemetry(Telemetry<Phase>& t, const char* prefix, const char* spikeWhat, const char* unit) noexcept
+    void reportTelemetry(Telemetry<Phase>& telemetry, const char* prefix,
+        const char* spikeWhat, const char* unit) noexcept
     {
         char line[LogRecord::kTextSize];
         TelemetryRecord<Phase> spike;
-        while (t.takeSpike(spike))
+        while (telemetry.takeSpike(spike))
         {
             formatTelemetrySpike(line, sizeof(line), spikeWhat, spike);
             Log::warning("%s: %s", prefix, line);
         }
-        TelemetrySummary<Phase> s;
-        if (t.takeSummary(s))
+        TelemetrySummary<Phase> summary;
+        if (telemetry.takeSummary(summary))
         {
-            formatTelemetrySummary(line, sizeof(line), unit, s);
+            formatTelemetrySummary(line, sizeof(line), unit, summary);
             Log::info("%s: %s", prefix, line);
         }
     }
@@ -488,7 +515,7 @@ namespace GLibpp::Core
     // stoji); selhani zapisu je chyba prostredi za behu: nahlasi se, beh
     // konci normalne.
     template <typename Phase>
-    void writeTelemetryCsvFile(const Telemetry<Phase>& t, const std::string& path, const char* prefix) noexcept
+    void writeTelemetryCsvFile(const Telemetry<Phase>& telemetry, const std::string& path, const char* prefix) noexcept
     {
         try
         {
@@ -498,7 +525,7 @@ namespace GLibpp::Core
                 Log::warning("%s: soubor %s nejde otevrit - CSV se nezapise", prefix, path.c_str());
                 return;
             }
-            const auto records = t.historyFramesRecorded();
+            const auto records = telemetry.historyFramesRecorded();
             Telemetry<Phase>::writeCsv(out, records);
             out.close();
             if (out.fail())
@@ -507,11 +534,11 @@ namespace GLibpp::Core
                 return;
             }
             Log::info("%s: %zu zaznamu zapsano do %s%s", prefix, records.size(), path.c_str(),
-                      t.droppedHistoryFrames() ? " (jen posledni, starsi se nevesly)" : "");
+                      telemetry.droppedHistoryFrames() ? " (jen posledni, starsi se nevesly)" : "");
         }
-        catch (const std::exception& e)
+        catch (const std::exception& error)
         {
-            Log::warning("%s: zapis CSV selhal: %s", prefix, e.what());
+            Log::warning("%s: zapis CSV selhal: %s", prefix, error.what());
         }
     }
 

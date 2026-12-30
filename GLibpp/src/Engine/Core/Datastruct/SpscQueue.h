@@ -54,9 +54,9 @@ public:
         {
             return false;
         }
-        const size_t t = tail.load(std::memory_order_relaxed);
-        slots[t] = std::move(item);
-        tail.store((t + 1 == size) ? 0 : t + 1, std::memory_order_release);
+        const size_t end = tail.load(std::memory_order_relaxed);
+        slots[end] = std::move(item);
+        tail.store(next(end), std::memory_order_release);
         return true;
     }
 
@@ -69,8 +69,7 @@ public:
     // producent tak prvek, ktery by se nevesel, nemusi vubec vyrabet.
     bool full() const noexcept
     {
-        const size_t t = tail.load(std::memory_order_relaxed);
-        return ((t + 1 == size) ? 0 : t + 1) == head.load(std::memory_order_acquire);
+        return next(tail.load(std::memory_order_relaxed)) == head.load(std::memory_order_acquire);
     }
 
     // --- konzument ---
@@ -78,13 +77,13 @@ public:
     // Vybere prvek ze zacatku do `out`. Prazdna fronta: false, out se nemeni.
     bool tryPop(T& out) noexcept
     {
-        const size_t h = head.load(std::memory_order_relaxed);
-        if (h == tail.load(std::memory_order_acquire))
+        const size_t begin = head.load(std::memory_order_relaxed);
+        if (begin == tail.load(std::memory_order_acquire))
         {
             return false;      // prazdno
         }
-        out = std::move(slots[h]);   // misto zustane vyprazdnene presunem
-        head.store((h + 1 == size) ? 0 : h + 1, std::memory_order_release);
+        out = std::move(slots[begin]);   // misto zustane vyprazdnene presunem
+        head.store(next(begin), std::memory_order_release);
         return true;
     }
 
@@ -99,6 +98,13 @@ public:
     }
 
 private:
+
+    // misto za danym; za poslednim je zase prvni
+    size_t next(size_t index) const noexcept
+    {
+        return (index + 1 == size) ? 0 : index + 1;
+    }
+
     std::unique_ptr<T[]> slots;
     const size_t size;
     alignas(64) std::atomic<size_t> head{ 0 };   // pise jen konzument
