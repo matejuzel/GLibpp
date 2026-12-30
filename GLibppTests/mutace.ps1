@@ -361,6 +361,10 @@ $mutations = @(
                     if (shadows)
                     {
                         drawingState.fragmentShader = Assets::FragmentShaderId::Solid;   // barva se nepise
+                        if (!shadows->everyFrame())
+                        {
+                            drawingState.vertexShader = &Assets::kVertexProgram<Assets::VertexTransform>;   // v klidu
+                        }
                     }
                     const Culling culling(drawingState, *material.vertexShader);
                     // kdy se nesmi davkovat: viz submitMeshRun'
@@ -1198,8 +1202,8 @@ $mutations = @(
         @{ Old = 'return i == 0 ? 1u : std::max('
            New = 'return std::max(' }) },
     @{ Name = "stiny: farInterval 1 pasma necha"; File = "GLibpp\src\Engine\Render\ShadowMap.h"; Edits = @(
-        @{ Old = 'return interval(i) > 1;'
-           New = 'return i > 0;' }) },
+        @{ Old = 'return interval(i) == 1;'
+           New = 'return i == 0;' }) },
     @{ Name = "stiny: otocene svetlo stare pasmo necha"; File = "GLibpp\src\Engine\Render\ShadowMap.h"; Edits = @(
         @{ Old = 'drawn.radius != wanted.radius || !(dot(from.toward, to.toward) >= kMaxTurnCos)'
            New = 'drawn.radius != wanted.radius' }) },
@@ -1328,11 +1332,30 @@ $mutations = @(
                 }'
            New = '' }) },
     @{ Name = "stiny: hybajici se vrhaji"; File = $submit; Edits = @(
-        @{ Old = '(material.wireframe || material.vertexShader->moves || !(material.shadowOpacity > 0.0f))'
+        @{ Old = '(material.wireframe || !material.vertexShader->castsShadow || !(material.shadowOpacity > 0.0f))'
            New = 'material.wireframe' }) },
+    @{ Name = "stiny: hybajici se vrhaji pohyblivy stin i do pasem, ktera zustavaji"; File = $submit; Edits = @(
+        @{ Old = 'if (!shadows->everyFrame())'
+           New = 'if (false)' }) },
+    @{ Name = "stiny: hybajici se vrhaji stin jen v klidu"; File = $submit; Edits = @(
+        @{ Old = 'if (!shadows->everyFrame())'
+           New = 'if (true)' }) },
+    @{ Name = "stiny: kCastsShadow vertex shaderu se necte"; File = "GLibpp\src\Engine\Assets\VertexProgram.h"; Edits = @(
+        @{ Old = 'return S::kCastsShadow;'
+           New = 'return false;' }) },
+    @{ Name = "stiny: hybajici se dostane v mape nulovou matici"; File = "GLibpp\src\Engine\Render\Backend\Common\DrawConstants.h"; Edits = @(
+        @{ Old = 'if (drawingState.vertexShader->moves)'
+           New = 'if (false)' }) },
+    @{ Name = "stiny: bodova svetla maji hybajici se v klidu"; File = "GLibpp\src\Engine\Render\PointLight.h"; Edits = @(
+        @{ Old = 'bool everyFrame() const noexcept
+        {
+            return true;'
+           New = 'bool everyFrame() const noexcept
+        {
+            return false;' }) },
     @{ Name = "stiny: draty vrhaji"; File = $submit; Edits = @(
-        @{ Old = '(material.wireframe || material.vertexShader->moves || !(material.shadowOpacity > 0.0f))'
-           New = 'material.vertexShader->moves' }) },
+        @{ Old = '(material.wireframe || !material.vertexShader->castsShadow || !(material.shadowOpacity > 0.0f))'
+           New = '!material.vertexShader->castsShadow' }) },
     @{ Name = "stiny: d3d12 bez posunu od plochy"; File = $hlslMeshPixel; Edits = @(
         @{ Old = 'side * (1.5 * texel * u[28].z)'
            New = 'side * 0.0' }) },

@@ -14,6 +14,7 @@
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -28,6 +29,8 @@
 #include "TextureMotion.h"
 #include "Utf8Path.h"
 #include "Vec4.h"
+#include "VertexProgram.h"
+#include "VertexWind.h"
 
 namespace SceneFile
 {
@@ -190,10 +193,15 @@ namespace SceneFile
                 in >> name;
                 m_currentModel = &m_models[name];
                 m_currentCasterDetail = 1.0f;
+                m_currentSways = false;
             }
             else if (keyword == "shadowdetail")
             {
                 readShadowDetail(in);
+            }
+            else if (keyword == "wind")
+            {
+                readWind();
             }
             else if (keyword == "part" || keyword == "partblend")
             {
@@ -441,7 +449,7 @@ namespace SceneFile
         // ---- kusy a modely ----
 
         // "<soubor .glmesh> <textura>"
-        Assets::MeshInstance readPiece(std::istringstream& in, bool blend)
+        Assets::MeshInstance readPiece(std::istringstream& in, bool blend, bool sways = false)
         {
             std::string meshName;
             in >> meshName;
@@ -451,7 +459,7 @@ namespace SceneFile
                 throw invalidLine();
             }
             const Assets::MeshHandle mesh = m_assets.mesh(meshName);
-            const Assets::MaterialHandle material = materialFor(textureName, blend);
+            const Assets::MaterialHandle material = materialFor(textureName, blend, sways);
             return Assets::MeshInstance{
                 .mesh = mesh,
                 .color = Core::Color(180, 180, 180),   // pouzije ji jen kus bez textury
@@ -471,6 +479,16 @@ namespace SceneFile
             m_currentCasterDetail = detail;
         }
 
+        // dily modelu, ktere jsou za nim, ohyba vitr
+        void readWind()
+        {
+            if (!m_currentModel)
+            {
+                throw invalidLine();
+            }
+            m_currentSways = true;
+        }
+
         void readModelPart(std::istringstream& in, bool blend)
         {
             float visibleFrom = 0.0f;
@@ -480,7 +498,7 @@ namespace SceneFile
             {
                 throw invalidLine();
             }
-            Assets::MeshInstance part = readPiece(in, blend);
+            Assets::MeshInstance part = readPiece(in, blend, m_currentSways);
             part.visibleFrom = visibleFrom;
             part.visibleTo = visibleTo;
             part.casterDetail = m_currentCasterDetail;
@@ -538,9 +556,9 @@ namespace SceneFile
         // barev vrcholu kresli jako TexturedLit), takze se kusy s barvami a bez
         // nich na CUDA nerozdeli do ruznych davek (zmereno: 170 davek na snimek
         // a 34 FPS proti 67 se dvema shadery).
-        Assets::MaterialHandle materialFor(const std::string& textureName, bool blend)
+        Assets::MaterialHandle materialFor(const std::string& textureName, bool blend, bool sways)
         {
-            const std::pair key(textureName, blend);
+            const std::tuple key(textureName, blend, sways);
             const auto known = m_materials.find(key);
             if (known != m_materials.end())
             {
@@ -562,6 +580,7 @@ namespace SceneFile
                 .shininess = traits.shininess,
                 .maxDistance = traits.range,
                 .motion = traits.motion,
+                .vertexShader = sways ? &Assets::kVertexProgram<VertexWind> : &Assets::kVertexProgram<Assets::VertexTransform>,
             });
             m_materials.emplace(key, material);
             return material;
@@ -596,11 +615,12 @@ namespace SceneFile
         // vsechno podle jmena textury ("-" = bez textury)
         std::map<std::string, TextureTraits> m_traits;
         std::map<std::string, Assets::TextureHandle> m_textures;
-        std::map<std::pair<std::string, bool>, Assets::MaterialHandle> m_materials;
+        std::map<std::tuple<std::string, bool, bool>, Assets::MaterialHandle> m_materials;
 
         std::map<std::string, MeshInstances> m_models;   // dily modelu (radky model, part)
         MeshInstances* m_currentModel = nullptr;
         float m_currentCasterDetail = 1.0f;              // radek shadowdetail modelu
+        bool m_currentSways = false;                     // radek wind modelu
     };
 
 }

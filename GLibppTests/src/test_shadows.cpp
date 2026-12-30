@@ -16,6 +16,8 @@
 #include "MeshFactory.h"
 #include "ResourceManager.h"
 #include "ShadowMap.h"
+#include "VertexEarthCurvature.h"
+#include "VertexProgram.h"
 
 using namespace GLibpp;
 using GLibppTests::check;
@@ -394,6 +396,7 @@ namespace ShadowTest
             uint32_t tileX, tileY;
             Assets::FragmentShaderId shader;
             uint32_t samples;
+            const Assets::VertexProgram* moving;
         };
 
         struct
@@ -419,7 +422,7 @@ namespace ShadowTest
             {
                 lights = s.pointLights;
             }
-            draws.push_back({ s.shadowPass, s.shadows.enabled(), mesh.index, s.framebufferHandle, s.depthbufferHandle, s.getViewport().x, s.getViewport().y, s.fragmentShader, s.softShadowSamples });
+            draws.push_back({ s.shadowPass, s.shadows.enabled(), mesh.index, s.framebufferHandle, s.depthbufferHandle, s.getViewport().x, s.getViewport().y, s.fragmentShader, s.softShadowSamples, s.vertexShader });
         }
 
         void drawMeshBatch(const Render::DrawingState& s, Assets::MeshHandle mesh, const Render::MeshDrawItem* items, uint32_t count, bool wired)
@@ -682,6 +685,55 @@ namespace ShadowTest
         check(replay(other, 1).draws.size() == 4 && replay(other, 1).draws.size() == 4, "castShadows: s farInterval 1 pokazde vsechno");
     }
 
+    // hybe se, ale stin vrha
+    struct Swaying : VertexEarthCurvature
+    {
+        static constexpr bool kCastsShadow = true;
+    };
+
+    void testMovingCasters()
+    {
+        const Assets::VertexProgram* const swaying = &Assets::kVertexProgram<Swaying>;
+        const Assets::VertexProgram* const still = &Assets::kVertexProgram<Assets::VertexTransform>;
+        check(swaying->castsShadow && still->castsShadow && !Assets::kVertexProgram<VertexEarthCurvature>.castsShadow, "castShadows: pohyblivy stin jen na prani shaderu");
+
+        Assets::ResourceManager resources;
+        Assets::MeshInstance cube;
+        cube.mesh = resources.meshRegister(Geometry::MeshFactory::CreateCube(20.0f));
+        cube.material = resources.materialRegister({ .shader = Assets::FragmentShaderId::Lambert, .vertexShader = swaying });
+        cube.localTransform = Mtx4::Translation(0.0f, 0.0f, -10.0f);
+        const auto set = resources.staticSetRegister({ cube });
+        // kolik pasem se nakreslilo a kolik z nich v pohybu
+        const auto bands = [&](uint32_t interval)
+        {
+            Render::SubmitState submit;
+            submit.shadowMap = Render::TargetHandle{ 7, 1 };
+            submit.shadowMapSize = 1024;
+            Render::DrawList list(8);
+            list.setProjection(kProjection);
+            list.setViewport({ 0, 0, 640, 480 });
+            list.setLight(Vec4(0.0f, 1.0f, 0.0f, 0.0f), 0.3f);
+            list.castShadows(set, { .distance = 100.0f, .farInterval = interval });
+            list.drawStatic(set);
+            Recorder backend;
+            Render::DrawingState state;
+            Render::MeshDrawItem arena[8];
+            Render::submitDrawList(backend, state, list.begin(), list.end(), resources, arena, 8, submit);
+            std::pair<int, int> drawn{ 0, 0 };
+            bool known = true;
+            for (const auto& d : backend.draws)
+            {
+                const bool nearest = d.tileX == 0 && d.tileY == 0;
+                drawn.first += d.shadowPass;
+                drawn.second += d.shadowPass && d.moving == swaying;
+                known = known && (d.moving == swaying || (d.shadowPass && d.moving == still && !nearest));
+            }
+            return known ? drawn : std::pair<int, int>{ -1, -1 };
+        };
+        check(bands(8) == std::pair(4, 1), "castShadows: hybe se jen stin v nejblizsim pasmu, ve vzdalenych je objekt v klidu");
+        check(bands(1) == std::pair(4, 4), "castShadows: kdyz se vsechna pasma kresli kazdy snimek, hybou se vsechna");
+    }
+
     // Smer od svetla patri prave te stene, kterou vybere shader (nejvetsi
     // slozka), lezi v jeji vnitrni casti a konstanty shaderu rikaji totez co matice.
     void testPointFaces()
@@ -920,6 +972,7 @@ namespace GLibppTests
         ShadowTest::testReuse();
         ShadowTest::testReplay();
         ShadowTest::testReplayAgain();
+        ShadowTest::testMovingCasters();
         section("Bodova svetla (Funkce-41)");
         ShadowTest::testPointFaces();
         ShadowTest::testPointReplay();

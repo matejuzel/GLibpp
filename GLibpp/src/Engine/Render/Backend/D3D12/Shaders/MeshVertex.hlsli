@@ -54,7 +54,7 @@ Varyings main(uint id : SV_VertexID, uint instance : SV_InstanceID)
     if (samples() == 0)
     {
         // mapa stinu osvetleni nema: posun sita, pro kazdy obdelnik meshe jiny
-        v.intensity = instances[instance].modelView[0].x + float(id / 6 % 9 * 4);
+        v.intensity = instances[instance].color.w + float(id / 6 % 9 * 4);
     }
     v.uv = uvs[indices[id]] + float2(u[3].w, u[6].w);   // posun textury v case
     v.normal = n;

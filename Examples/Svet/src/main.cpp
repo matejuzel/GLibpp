@@ -37,6 +37,8 @@
 //                    jsou urovne detailu (LOD, Funkce-36): strom zblizka cely,
 //                    z dalky dva obdelniky. Radek "shadowdetail <0..1>" pred dily
 //                    = kolikrat driv nez v obraze se stridaji ve stinu. "partblend" = dil s michanim (pavuciny)
+//                    Radek "wind" pred dily = model ohyba vitr (strom: koren v
+//                    pocatku, roste podel +Y; VertexWind.h)
 //   radky "place <jmeno> <12 cisel>" - umisteni modelu, matice 3x4 po radcich
 //   radky "scroll <u> <v> <textura>" (pred radky mesh) - textura tece: posun v
 //                    opakovanich za sekundu (voda, lava; Material::motion)
@@ -93,6 +95,9 @@
 // (vychozi 1, 0 = ostre), --svetel <n> kolik nejblizsich bodovych svetel
 // se kresli (vychozi 8, 0 = zadne), --stinicich <n> kolik z nich vrha stin
 // (vychozi 3); vsechno jen OpenGL a Direct3D 12.
+//
+// --vitr <nasobek> meni silu vetru ve stromech (vychozi 1 = podle pocasi, 0 =
+// bez; vic nez boure s nasobkem 1 to neni), na vsech backendech.
 //
 // Slozka s pocasi.txt ma denni dobu, pocasi, oblohu, mlhu, dest a blesky
 // (na okamzik sviti a vrhaji stiny misto slunce), jina pevne slunce shora z boku s ambientem 0,45. Dest
@@ -155,6 +160,7 @@
 #include "Utf8Path.h"
 
 #include "SceneFile.h"
+#include "VertexWind.h"
 #include "Weather.h"
 
 namespace
@@ -208,6 +214,7 @@ namespace
         }
     };
 
+    constexpr float kCalmWind = 0.2f;      // vitr ve svete bez pocasi
     constexpr float kSunSize = 0.03f;      // ShadowSettings::lightSize; trikrat vic nez skutecne slunce, at je to videt
     constexpr float kSoftnessSteps[] = { 0.0f, 0.5f, 1.0f, 2.0f, 4.0f };
     constexpr float kFlameSize = 0.25f;    // prumer plamene v metrech
@@ -270,6 +277,7 @@ namespace
         float softness = 1.0f;           // --mekkost
         float shadowDetail = 0.5f;       // --detail-stinu
         uint32_t shadowInterval = 8;     // --obnova-stinu
+        float windScale = 1.0f;          // --vitr
         float smallestCaster = 6.0f;     // --drobne-stiny
 
         // nastavi setup, pak se nemeni (cte je i render vlakno)
@@ -618,6 +626,13 @@ namespace
             }
         }
 
+        // Vitr ve stromech; i v "bezvetri" se listi trochu hybe. wind = 0..1 z pocasi.
+        VertexWind::Params windOf(const ViewerState& state, float wind) const
+        {
+            const float strength = windScale * (0.18f + 0.82f * wind);
+            return VertexWind::at(state.seconds, strength);
+        }
+
         // stiny slunce a mesice; blesk (flash) ma okraje vzdy ostre
         Render::ShadowSettings shadowsOf(const ViewerState& state, bool flash) const
         {
@@ -704,10 +719,12 @@ namespace
             out.setSpecular(state.specular);
             if (climate.kinds.empty())
             {
+                out.setVertexParams<VertexWind>(windOf(state, kCalmWind));
                 drawInFixedLight(out, state);
             }
             else
             {
+                out.setVertexParams<VertexWind>(windOf(state, state.air.wind));
                 drawInWeather(out, state);
             }
         }
@@ -853,6 +870,11 @@ namespace
                     "--obnova-stinu chce 1 az 64 (kolikaty snimek nejpozdeji prekresli nejvzdalenejsi stiny, zaokrouhli se dolu na 1, 2, 4, 8...; 1 = kazdy)");
                 game.shadowInterval = static_cast<uint32_t>(frames);
             }
+            else if (arg == "--vitr")
+            {
+                game.windScale = numberBetween(nextValue(), 0.0f, 5.0f,
+                    "--vitr chce nasobek sily vetru 0 az 5 (1 = podle pocasi, 0 = bezvetri; nejvic je boure)");
+            }
             else if (arg == "--drobne-stiny")
             {
                 game.smallestCaster = numberBetween(nextValue(), 0.0f, 1000.0f,
@@ -907,7 +929,7 @@ namespace
             {
                 throw std::runtime_error("neznamy prepinac: " + arg
                     + " (znam --data, --stats, --telemetrie, --bez-vsync, --pohledy, --hodina, --pocasi, --start, --msaa,"
-                    + " --stiny, --detail-stinu, --obnova-stinu, --drobne-stiny, --mekkost, --svetel, --stinicich, --pochoden, "
+                    + " --stiny, --detail-stinu, --obnova-stinu, --vitr, --drobne-stiny, --mekkost, --svetel, --stinicich, --pochoden, "
                     + std::string(Host::kHostOptionsHelp) + ")");
             }
         }

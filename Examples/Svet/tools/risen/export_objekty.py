@@ -196,7 +196,7 @@ def tree_model(name):
         for part, t in ((bark, tex), (green, atlas)):
             if part.t: parts.append('part 0 %g %s %s' % (near, write_mesh(*flip(part))[0], relative(t)))
     if tree.one.get(10003): parts.append('part %g 0 %s %s' % (near, write_mesh(*flip(risentrees.billboard(tree)))[0], relative(far)))
-    models[name] = ('m%d' % len(models), detail + parts)
+    models[name] = ('m%d' % len(models), ['wind'] + detail + parts)
 
 # druhy, ktere generator zatim nevystihne: zustavaji jako silueta z hry i zblizka
 SILHOUETTE_ONLY = {'st_tree_s_banyan_01', 'st_tree_s_banyan_02', 'st_tree_s_banyan_03'}

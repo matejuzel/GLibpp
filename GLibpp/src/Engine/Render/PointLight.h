@@ -125,6 +125,12 @@ namespace GLibpp::Render
                 && std::fabs(q[(axis() + 1) % 3]) <= ahead && std::fabs(q[(axis() + 2) % 3]) <= ahead;
         }
 
+        // mapa bodovych svetel vznika kazdy snimek znovu
+        bool everyFrame() const noexcept
+        {
+            return true;
+        }
+
         // objekty stini stejne podrobne, jak jsou videt
         float detail() const noexcept
         {

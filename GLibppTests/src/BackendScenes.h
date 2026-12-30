@@ -25,6 +25,7 @@
 #include "ResourceManager.h"
 #include "TestRunner.h"
 #include "VertexEarthCurvature.h"
+#include "VertexWind.h"
 
 namespace BackendScenes
 {
@@ -1158,7 +1159,7 @@ namespace BackendScenes
 
     // Stiny (Funkce-41): deska nad podlahou, slunce presne shora, kamera sikmo.
     // Stin desky je na podlaze primo pod ni; kde presne, spocita test sam.
-    enum class Caster { Solid, Cutout, Foliage, Blended, Moving };
+    enum class Caster { Solid, Cutout, Foliage, Blended, Moving, Swaying, Resting };
     struct ShadowScene
     {
         bool shadows = true, lightAgain = false;
@@ -1213,8 +1214,15 @@ namespace BackendScenes
                 material.vertexShader = &Assets::kVertexProgram<VertexEarthCurvature>;
                 s.backend.vertexShaderRegister(*material.vertexShader);
             }
+            // deska 4 x 4 jako vetsi model zmenseny desetkrat, at ma vitr do ceho foukat
+            const bool swaying = want.caster == Caster::Swaying || want.caster == Caster::Resting;
+            if (want.caster == Caster::Swaying)
+            {
+                material.vertexShader = &Assets::kVertexProgram<VertexWind>;
+                s.backend.vertexShaderRegister(*material.vertexShader);
+            }
             Assets::MeshInstance plate, floor;
-            Geometry::MeshData quad = MeshFactory::CreateQuad(4.0f);
+            Geometry::MeshData quad = MeshFactory::CreateQuad(swaying ? 40.0f : 4.0f);
             if (want.doubled)
             {
                 const Geometry::MeshData one = quad;
@@ -1230,7 +1238,8 @@ namespace BackendScenes
                 quad.normals.insert(quad.normals.end(), one.normals.begin(), one.normals.end());
             }
             plate.mesh = s.add(std::move(quad));
-            plate.localTransform = Mtx4::Translation(0.0f, want.height, -12.0f) * Mtx4::RotationX(want.away ? 1.5707963f : -1.5707963f);
+            plate.localTransform = Mtx4::Translation(0.0f, want.height, -12.0f) * Mtx4::RotationX(want.away ? 1.5707963f : -1.5707963f)
+                * Mtx4::Scaling(swaying ? 0.1f : 1.0f, swaying ? 0.1f : 1.0f, swaying ? 0.1f : 1.0f);
             plate.material = s.resources.materialRegister(material);
             floor.mesh = s.add(MeshFactory::CreateQuad(60.0f));
             floor.localTransform = Mtx4::RotationX(-1.5707963f);
@@ -1247,6 +1256,8 @@ namespace BackendScenes
             Render::DrawList list(8);
             list.setView(view);
             list.setLight(want.sun, want.diffuse, Render::lightGray(0.3f));
+            // plny naraz podel +x: vzdalena hrana desky se posune asi o 1,5
+            list.setVertexParams<VertexWind>({ .directionX = 1.0f, .directionZ = 0.0f, .strength = 1.0f, .gust = 1.5707963f, .sway = 1.5707963f });
             if (castTwice)   // jina deska vedle; v mape po ni nesmi nic zustat
             {
                 plate.localTransform = Mtx4::Translation(4.0f, 0.0f, 0.0f) * plate.localTransform;
@@ -1442,6 +1453,14 @@ namespace BackendScenes
         check(expected(render({ .away = true }), dark), who + "stin vrha i plocha, jejiz rub se nekresli");
         check(expected(render({ .caster = Caster::Blended }), lit), who + "pruhledny objekt stin nevrha");
         check(expected(render({ .caster = Caster::Moving }), lit), who + "objekt s hybajicim vertex shaderem stin nevrha");
+        // deska s vertex shaderem VertexWind: u vzdalene hrany je stin posunuty po vetru
+        const auto shifted = [&](const GLibppTests::Image& i, int left, int right)
+        {
+            return i.width && is(floorAt(i, -1.5f, -13.6f), left) && is(floorAt(i, 0.8f, -13.6f), dark) && is(floorAt(i, 2.6f, -13.6f), right);
+        };
+        check(shifted(render({ .caster = Caster::Resting }), dark, lit), who + "deska v klidu ma stin pod sebou");
+        check(shifted(render({ .caster = Caster::Swaying }), lit, dark), who + "kCastsShadow: stin se hybe s objektem");
+        check(shifted(render({ .caster = Caster::Swaying, .interval = 8 }), dark, lit), who + "kCastsShadow: v pasmu, ktere v mape zustava, je objekt v klidu");
         check(expected(render({ .lightAgain = true }), lit), who + "dalsi setLight stiny zrusi");
         check(expected(render({ .distance = 6.0f }), lit), who + "za dosahem stiny nejsou");
         check(expected(render({ .samples = 4 }), dark), who + "i s vyhlazovanim hran");

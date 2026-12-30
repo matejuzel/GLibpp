@@ -51,6 +51,15 @@ namespace GLibpp::Assets
     // kazdy bod obalky posune o t * s, 0 <= t <= 1. Bez sweep se objekty s timhle
     // shaderem nevynechavaji - obraz je spravne, jen pomalejsi.
     //
+    // Kdo ma i v pohybu vrhat stin slunce a bodovych svetel, prida
+    //     static constexpr bool kCastsShadow = true;
+    // a tim slibuje, ze posun zavisi jen na poloze bodu ve svete a na Params,
+    // ne na kamere: stin se kresli s pohledem svetla. Bez toho objekt stin
+    // nevrha. Pasma stinu, ktera zustavaji v mape vic snimku
+    // (ShadowSettings::farInterval), maji objekt v klidu, bez posunu: stin tam
+    // o posun nesouhlasi s obrazem a na hranici pasem preskoci. Co lezi v klidu
+    // tesne za okrajem pasma, do nej stin nevrhne, ani kdyz ho posun prisune.
+    //
     // Normaly vrcholu shader nemeni: jdou jen maticemi. Plocha normala se
     // pocita z posunutych vrcholu.
     //

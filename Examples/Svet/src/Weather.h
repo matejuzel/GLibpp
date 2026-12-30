@@ -10,7 +10,7 @@
 //            cas 0..1 (0 = pulnoc) ostre vzestupne, mezi body linearne a pres pulnoc
 //            dokola. Jmena viz kCurves. Barvy a sily svetla smi presahnout 1:
 //            na rozsah obrazu je prevede lightingAt.
-//   "vitr <0..1>" se zatim nepouziva, jine slovo je chyba
+//   "vitr <0..1>" sila vetru ve stromech, jine slovo je chyba
 //   "pocasizony <jmeno>" - totez pro pocasi, ktere je jen v zonach (klavesa P
 //            ho nenabizi)
 //   radky "zona koule <pocasi> <stred> <vnitrni> <vnejsi polomer> <dohled>" a
@@ -91,9 +91,10 @@ namespace Weather
         float cloudiness = 0.0f;
         float rain = 0.0f;
         float thunder = 0.0f;
+        float wind = 0.0f;         // 0..1
     };
     inline constexpr size_t kAirFloats = sizeof(Air) / sizeof(float);
-    static_assert(std::is_standard_layout_v<Air> && kAirFloats == 6 * 3 + 8);   // cte se jako pole floatu
+    static_assert(std::is_standard_layout_v<Air> && kAirFloats == 6 * 3 + 9);   // cte se jako pole floatu
 
     inline float* floats(Air& air)
     {
@@ -193,6 +194,7 @@ namespace Weather
         bool selectable = true;
         float rain = 0.0f;
         float thunder = 0.0f;
+        float wind = 0.0f;
         std::vector<Curve> curves;
 
         // hodnoty v case dne dayTime v <0, 1)
@@ -201,6 +203,7 @@ namespace Weather
             Air air;
             air.rain = rain;
             air.thunder = thunder;
+            air.wind = wind;
             for (const Curve& curve : curves)
             {
                 curve.evaluate(dayTime, air);
@@ -279,6 +282,7 @@ namespace Weather
                     // koule je misto pod sirym nebem: prsi tam dal
                     inside.rain = air.rain;
                     inside.thunder = air.thunder;
+                    inside.wind = air.wind;
                 }
                 air = mix(air, inside, weight);
             }
@@ -420,7 +424,12 @@ namespace Weather
             in >> current.thunder;
             return !in.fail();
         }
-        return keyword == "vitr";   // zatim se nepouziva
+        if (keyword == "vitr")
+        {
+            in >> current.wind;
+            return !in.fail();
+        }
+        return false;
     }
 
     // Pocasi ze souboru; soubor neexistuje = prazdne.

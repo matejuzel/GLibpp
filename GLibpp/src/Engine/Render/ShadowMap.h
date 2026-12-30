@@ -206,6 +206,13 @@ namespace GLibpp::Render
             return Viewport{ (i % 2) * tileSize, (i / 2) * tileSize, tileSize, tileSize };
         }
 
+        // Kresli se pasmo kazdy snimek? Jen v takovem se stin smi hybat, v
+        // ostatnich by se trhal.
+        bool everyFrame(uint32_t i) const noexcept
+        {
+            return interval(i) == 1;
+        }
+
         // Ma koule (stred a polomer ve svete) v pasmu co delat? Ne, kdyz lezi
         // mimo nej, nebo kdyz je mensi nez ShadowSettings::minCasterTexels: tak maly stin by
         // v mape jen zrnil. Nekonecny polomer = ano.
@@ -265,7 +272,7 @@ namespace GLibpp::Render
         // Smi pasmo zustat v mape i pro dalsi snimky?
         bool mayStay(uint32_t i) const noexcept
         {
-            return interval(i) > 1;
+            return !everyFrame(i);
         }
 
         // Po kolika snimcich se pasmo i kresli: nejvzdalenejsi po farInterval,

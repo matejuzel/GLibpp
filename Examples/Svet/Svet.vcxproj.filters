@@ -18,8 +18,24 @@
     <ClInclude Include="src\SceneFile.h">
       <Filter>Zdrojové soubory</Filter>
     </ClInclude>
+    <ClInclude Include="src\VertexWind.h">
+      <Filter>Zdrojové soubory</Filter>
+    </ClInclude>
     <ClInclude Include="src\Weather.h">
       <Filter>Zdrojové soubory</Filter>
     </ClInclude>
+  </ItemGroup>
+  <ItemGroup>
+    <CustomBuild Include="src\VertexWind.glsl">
+      <Filter>Zdrojové soubory</Filter>
+    </CustomBuild>
+    <CustomBuild Include="src\VertexWind.hlsl">
+      <Filter>Zdrojové soubory</Filter>
+    </CustomBuild>
+  </ItemGroup>
+  <ItemGroup>
+    <CudaCompile Include="src\VertexWindCUDA.cu">
+      <Filter>Zdrojové soubory</Filter>
+    </CudaCompile>
   </ItemGroup>
 </Project>

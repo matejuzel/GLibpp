@@ -54,7 +54,8 @@ namespace GLibpp::Render
     };
 
     // Jedna instance v bufferu instanci; matice po radcich, barva 0..255.
-    // Ve stinovem pruchodu ma modelView jen prvni cislo: detail::sieveShift.
+    // Ve stinovem pruchodu je color[3] = detail::sieveShift a modelView
+    // (pohled svetla) jen pro shadery, ktere hybou vrcholy; jinak nuly.
     struct InstanceData
     {
         float mvp[16];
@@ -172,13 +173,19 @@ namespace GLibpp::Render
         std::memcpy(out.mvp, drawingState.getModelViewProjection(item.transform).getRawData(), sizeof(out.mvp));
         if (drawingState.shadowPass)
         {
-            std::memset(out.modelView, 0, sizeof(out.modelView));   // osvetleni se nepocita
-            out.modelView[0] = drawingState.shadowOpacity < 1.0f ? detail::sieveShift(item.transform) : 0.0f;
+            // osvetleni se nepocita, polohu v prostoru svetla cte jen shader s vlastnim posunem
+            if (drawingState.vertexShader->moves)
+            {
+                std::memcpy(out.modelView, drawingState.getModelView(item.transform).getRawData(), sizeof(out.modelView));
+            }
+            else
+            {
+                std::memset(out.modelView, 0, sizeof(out.modelView));
+            }
+            detail::set(out.color, 0.0f, 0.0f, 0.0f, drawingState.shadowOpacity < 1.0f ? detail::sieveShift(item.transform) : 0.0f);
+            return;
         }
-        else
-        {
-            std::memcpy(out.modelView, drawingState.getModelView(item.transform).getRawData(), sizeof(out.modelView));
-        }
+        std::memcpy(out.modelView, drawingState.getModelView(item.transform).getRawData(), sizeof(out.modelView));
         detail::set(out.color, float(item.color.r), float(item.color.g), float(item.color.b), float(item.color.a));
     }
 

@@ -75,7 +75,7 @@ void main()
     if (samples() == 0)
     {
         // mapa stinu osvetleni nema: posun sita, pro kazdy obdelnik meshe jiny
-        vIntensity = vec3(instances[gl_InstanceID].modelView[0].x + float(id / 6u % 9u * 4u));
+        vIntensity = vec3(instances[gl_InstanceID].color.w + float(id / 6u % 9u * 4u));
     }
     vUv = uvs[indices[id]] + vec2(u[3].w, u[6].w);   // posun textury v case
     vNormal = n;

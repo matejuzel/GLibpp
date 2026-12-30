@@ -275,6 +275,11 @@ namespace GLibpp::Render
                 return shadows.settings.casterDetail;
             }
 
+            bool everyFrame() const noexcept
+            {
+                return shadows.everyFrame(cascade);
+            }
+
             bool largeEnough(float radius) const noexcept
             {
                 return shadows.largeEnough(cascade, radius);
@@ -594,7 +599,7 @@ namespace GLibpp::Render
 
                     const Geometry::MeshBounds& bounds = resources.meshBounds(run.mesh);
                     const Assets::Material& material = resources.materialGet(run.material);
-                    if (shadows && (material.wireframe || material.vertexShader->moves || !(material.shadowOpacity > 0.0f)))
+                    if (shadows && (material.wireframe || !material.vertexShader->castsShadow || !(material.shadowOpacity > 0.0f)))
                     {
                         continue;
                     }
@@ -602,6 +607,10 @@ namespace GLibpp::Render
                     if (shadows)
                     {
                         drawingState.fragmentShader = Assets::FragmentShaderId::Solid;   // barva se nepise
+                        if (!shadows->everyFrame())
+                        {
+                            drawingState.vertexShader = &Assets::kVertexProgram<Assets::VertexTransform>;   // v klidu
+                        }
                     }
                     const Culling culling(drawingState, *material.vertexShader);
                     // kdy se nesmi davkovat: viz submitMeshRun

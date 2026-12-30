@@ -7,10 +7,14 @@
 #include <windows.h>
 
 #include <crtdbg.h>
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <exception>
+#include <iterator>
+#include <sstream>
+#include <string>
 
 namespace
 {
@@ -52,6 +56,72 @@ namespace
         });
     }
 
+    struct Group
+    {
+        const char* name;   // pro --only
+        void (*run)();
+    };
+
+    constexpr Group kGroups[] = {
+        { "rasterizer", &GLibppTests::runRasterizerTests },
+        { "shader", &GLibppTests::runShaderTests },
+        { "texture", &GLibppTests::runTextureTests },
+        { "clipping", &GLibppTests::runClippingTests },
+        { "config", &GLibppTests::runConfigTests },
+        { "math", &GLibppTests::runMathTests },
+        { "datastruct", &GLibppTests::runDataStructTests },
+        { "interpolation", &GLibppTests::runInterpolationTests },
+        { "drawlist", &GLibppTests::runDrawListTests },
+        { "demogame", &GLibppTests::runDemoGameTests },
+        { "car", &GLibppTests::runCarTests },
+        { "meshfactory", &GLibppTests::runMeshFactoryTests },
+        { "objloader", &GLibppTests::runObjLoaderTests },
+        { "glmesh", &GLibppTests::runGlmeshTests },
+        { "assetloader", &GLibppTests::runAssetLoaderTests },
+        { "streaming", &GLibppTests::runStreamingTests },
+        { "telemetry", &GLibppTests::runTelemetryTests },
+        { "backend", &GLibppTests::runBackendTests },
+        { "framepipeline", &GLibppTests::runFramePipelineTests },
+        { "growingstate", &GLibppTests::runGrowingStateTests },
+        { "simulationstate", &GLibppTests::runSimulationStateTests },
+        { "staticset", &GLibppTests::runStaticSetTests },
+        { "shadow", &GLibppTests::runShadowTests },
+        { "screenshot", &GLibppTests::runScreenshotTests },
+        { "vertexshader", &GLibppTests::runVertexShaderTests },
+        { "fog", &GLibppTests::runFogTests },
+        { "renderer", &GLibppTests::runRendererTests },
+        { "host", &GLibppTests::runHostTests },
+        { "hostrun", &GLibppTests::runHostRunTests },
+        { "wheel", &GLibppTests::runWheelTests },
+        { "log", &GLibppTests::runLogTests },
+        { "backendfailure", &GLibppTests::runBackendFailureTests },
+        { "opengl", &GLibppTests::runOpenGLTests },
+        { "d3d12", &GLibppTests::runD3D12Tests },
+        { "contract", &GLibppTests::runContractTests },
+    };
+
+    // Je jmeno skupiny v seznamu oddelenem carkami? Prazdny seznam = vsechny.
+    bool selected(const std::string& list, const std::string& name)
+    {
+        return list.empty() || ("," + list + ",").find("," + name + ",") != std::string::npos;
+    }
+
+    // Prvni jmeno ze seznamu, ktere zadna skupina nema; prazdne = vsechna jsou znama.
+    std::string unknownName(const std::string& list)
+    {
+        std::istringstream in(list);
+        std::string name;
+        while (std::getline(in, name, ','))
+        {
+            const bool known = std::any_of(std::begin(kGroups), std::end(kGroups), [&](const Group& g) { return name == g.name; });
+            if (!known)
+            {
+                return name.empty() ? "(prazdne jmeno)" : name;
+            }
+        }
+        return {};
+    }
+
 }
 
 int main(int argc, char** argv)
@@ -61,6 +131,9 @@ int main(int argc, char** argv)
 
     reportCrashesToConsole();
 
+    // --only math,shadow: jen vybrane skupiny (kGroups)
+    std::string only;
+
     // --update-references: prijmout zmenene referencni obrazky (ReferenceImage.h)
     for (int i = 1; i < argc; ++i)
     {
@@ -68,53 +141,44 @@ int main(int argc, char** argv)
         {
             g_updateReferences = true;
         }
+        else if (std::strcmp(argv[i], "--only") == 0 && i + 1 < argc)
+        {
+            only = argv[++i];
+            const std::string unknown = unknownName(only);
+            if (only.empty() || !unknown.empty())
+            {
+                std::printf("--only nezna skupinu '%s'; jsou to:", unknown.c_str());
+                for (const Group& group : kGroups)
+                {
+                    std::printf(" %s", group.name);
+                }
+                std::printf("\n");
+                return 2;
+            }
+        }
         else
         {
-            std::printf("neznamy prepinac: %s (znam jen --update-references)\n", argv[i]);
+            std::printf("neznamy prepinac: %s (znam --only <skupiny> a --update-references)\n", argv[i]);
             return 2;
         }
     }
 
     std::printf("GLibpp testy\n");
 
-    runRasterizerTests();
-    runShaderTests();
-    runTextureTests();
-    runClippingTests();
-    runConfigTests();
-    runMathTests();
-    runDataStructTests();
-    runInterpolationTests();
-    runDrawListTests();
-    runDemoGameTests();
-    runCarTests();
-    runMeshFactoryTests();
-    runObjLoaderTests();
-    runGlmeshTests();
-    runAssetLoaderTests();
-    runStreamingTests();
-    runTelemetryTests();
-    runBackendTests();
-    runFramePipelineTests();
-    runGrowingStateTests();
-    runSimulationStateTests();
-    runStaticSetTests();
-    runShadowTests();
-    runScreenshotTests();
-    runVertexShaderTests();
-    runFogTests();
-    runRendererTests();
-    runHostTests();
-    runHostRunTests();
-    runWheelTests();
-    runLogTests();
-    runBackendFailureTests();
-    runOpenGLTests();
-    runD3D12Tests();
-    runContractTests();
+    for (const Group& group : kGroups)
+    {
+        if (selected(only, group.name))
+        {
+            group.run();
+        }
+    }
 
     std::printf("\n%d kontrol, %d selhalo\n", g_checks, g_failed);
-    std::printf("%s\n", g_failed == 0 ? "ALL TESTS PASSED" : "SOME TESTS FAILED");
+    if (!only.empty())
+    {
+        std::printf("jen skupiny: %s\n", only.c_str());
+    }
+    std::printf("%s\n", g_failed == 0 ? (only.empty() ? "ALL TESTS PASSED" : "SELECTED TESTS PASSED") : "SOME TESTS FAILED");
 
     if (g_updateReferences)
     {

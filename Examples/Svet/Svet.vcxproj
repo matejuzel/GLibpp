@@ -25,7 +25,16 @@
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="src\SceneFile.h" />
+    <ClInclude Include="src\VertexWind.h" />
     <ClInclude Include="src\Weather.h" />
+  </ItemGroup>
+  <ItemGroup>
+    <CustomBuild Include="src\VertexWind.glsl" />
+    <CustomBuild Include="src\VertexWind.hlsl" />
+  </ItemGroup>
+  <!-- kernel vlastniho vertex shaderu - jen s toolkitem -->
+  <ItemGroup Condition="'$(GlibHasCuda)' == 'true' And '$(Platform)' == 'x64'">
+    <CudaCompile Include="src\VertexWindCUDA.cu" />
   </ItemGroup>
   <PropertyGroup Label="Globals">
     <VCProjectVersion>17.0</VCProjectVersion>

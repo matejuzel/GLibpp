@@ -30,6 +30,9 @@ namespace GLibpp::Assets
         // meni polohu? false jen u VertexTransform
         bool moves;
 
+        // vrha objekt stin, i kdyz se hybe? (Shader::kCastsShadow)
+        bool castsShadow;
+
         // params = bajty Shader::Params, nullptr = vychozi
         VertexBlock (*prepare)(const void* params, const Mtx4& view, const Mtx4& projection) noexcept;
 
@@ -85,6 +88,19 @@ namespace GLibpp::Assets
         }
 
         template <VertexShader S>
+        constexpr bool vertexCastsShadow() noexcept
+        {
+            if constexpr (requires { S::kCastsShadow; })
+            {
+                return S::kCastsShadow;
+            }
+            else
+            {
+                return std::is_same_v<S, VertexTransform>;
+            }
+        }
+
+        template <VertexShader S>
         constexpr auto vertexSweepOf() noexcept -> decltype(VertexProgram::sweep)
         {
             if constexpr (requires { &S::sweep; })
@@ -106,6 +122,7 @@ namespace GLibpp::Assets
         .glsl = S::kGlsl,
         .hlsl = S::kHlsl,
         .moves = !std::is_same_v<S, VertexTransform>,
+        .castsShadow = detail::vertexCastsShadow<S>(),
         .prepare = &detail::prepareVertexBlock<S>,
         .positions = &detail::vertexPositions<S>,
         .sweep = detail::vertexSweepOf<S>(),
