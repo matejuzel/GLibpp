@@ -35,7 +35,8 @@
 //                    model z vice dilu; dil se kresli jen ve vzdalenosti
 //                    od..do metru (do 0 = bez omezeni). Navazujici rozsahy
 //                    jsou urovne detailu (LOD, Funkce-36): strom zblizka cely,
-//                    z dalky dva obdelniky. "partblend" = dil s michanim (pavuciny)
+//                    z dalky dva obdelniky. Radek "shadowdetail <0..1>" pred dily
+//                    = kolikrat driv nez v obraze se stridaji ve stinu. "partblend" = dil s michanim (pavuciny)
 //   radky "place <jmeno> <12 cisel>" - umisteni modelu, matice 3x4 po radcich
 //   radky "scroll <u> <v> <textura>" (pred radky mesh) - textura tece: posun v
 //                    opakovanich za sekundu (voda, lava; Material::motion)
@@ -81,9 +82,13 @@
 //   T                  dalsi cast dne: rano, poledne, vecer, pulnoc
 //   P                  dalsi pocasi, prejde plynule; zony (bazina, jeskyne)
 //                      maji svuj vzduch a mlhu vzdy
-// Prepinace --hodina <0..24> a --pocasi <jmeno> urci zacatek, --msaa <vzorku>
+// Prepinace --hodina <0..24> a --pocasi <jmeno> urci zacatek, --start
+// <x,y,z,natoceni> misto kamery (jinak radek start), --msaa <vzorku>
 // vyhlazeni hran (vychozi 4, 1 = bez), --stiny <metru> dosah stinu slunce a
-// mesice (vychozi 160, 0 = bez), --mekkost <nasobek> sirka jejich okraju
+// mesice (vychozi 100, 0 = bez), --detail-stinu <0.05..1> od jake casti
+// vzdalenosti vrha stin hrubsi uroven modelu a trava zadny (vychozi 0.5, 1 =
+// jako v obraze), --drobne-stiny <bodu mapy> polomer nejmensiho predmetu,
+// ktery vrha stin, --mekkost <nasobek> sirka jejich okraju
 // (vychozi 1, 0 = ostre), --svetel <n> kolik nejblizsich bodovych svetel
 // se kresli (vychozi 8, 0 = zadne), --stinicich <n> kolik z nich vrha stin
 // (vychozi 3); vsechno jen OpenGL a Direct3D 12.
@@ -123,6 +128,7 @@
 #include <cmath>
 #include <exception>
 #include <filesystem>
+#include <optional>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -254,12 +260,15 @@ namespace
 
         // nastavi prikazova radka
         std::string dataDir = kDefaultData;
-        float shadowDistance = 160.0f;   // --stiny; 0 = bez stinu
+        float shadowDistance = 100.0f;   // --stiny; 0 = bez stinu
         uint32_t lightLimit = 8;         // --svetel
         float startHour = 9.5f;          // --hodina
         std::string startWeather;        // --pocasi: jmeno z pocasi.txt; prazdne = prvni
+        std::optional<SceneFile::Start> startOverride;   // --start: misto radku start
         bool torchAtStart = false;       // --pochoden
         float softness = 1.0f;           // --mekkost
+        float shadowDetail = 0.5f;       // --detail-stinu
+        float smallestCaster = 6.0f;     // --drobne-stiny
 
         // nastavi setup, pak se nemeni (cte je i render vlakno)
         Assets::StaticSetHandle pieces = Assets::STATIC_SET_HANDLE_INVALID;   // zapecene kusy sveta
@@ -312,6 +321,10 @@ namespace
             initial = ViewerState{};
             initial.torch = torchAtStart;
             initial.softness = softness;
+            if (startOverride)
+            {
+                world.start = startOverride;
+            }
             placeCamera(initial, world);
             setupWeather(context, initial, scenePath);
         }
@@ -609,6 +622,8 @@ namespace
             return {
                 .distance = shadowDistance,
                 .lightSize = flash ? 0.0f : kSunSize * state.softness,
+                .minCasterTexels = smallestCaster,
+                .casterDetail = shadowDetail,
             };
         }
 
@@ -727,7 +742,9 @@ namespace
             // kterem by se to poznalo samo (HDR, Funkce-43)
             const Render::LightColor all = light.diffuse + light.ambient;
             const float brightness = std::max({ all.r, all.g, all.b });
-            const float lampStrength = 1.0f / (1.0f + 8.0f * std::max(brightness - 0.25f, 0.0f));
+            // v noci sviti naplno, i kdyz ma svet jasny mesic
+            const float excess = std::max(brightness - 0.25f, 0.0f) * (1.0f - light.night);
+            const float lampStrength = 1.0f / (1.0f + 8.0f * excess);
             addLamps(out, state, lampStrength);
 
             out.drawStatic(pieces);
@@ -799,6 +816,20 @@ namespace
             {
                 game.startWeather = nextValue();
             }
+            else if (arg == "--start")
+            {
+                std::istringstream in(nextValue());
+                Vec4 position(0.0f, 0.0f, 0.0f, 1.0f);
+                float yaw = 0.0f;
+                char comma[3] = {};
+                in >> position.x >> comma[0] >> position.y >> comma[1] >> position.z >> comma[2] >> yaw;
+                const bool separated = comma[0] == ',' && comma[1] == ',' && comma[2] == ',';
+                if (in.fail() || !in.eof() || !separated)
+                {
+                    throw std::runtime_error("--start chce x,y,z,natoceni bez mezer (metry a radiany, treba 240,80,-60,-2.3)");
+                }
+                game.startOverride = SceneFile::Start{ .position = position, .yaw = yaw };
+            }
             else if (arg == "--pochoden")
             {
                 game.torchAtStart = true;
@@ -807,6 +838,16 @@ namespace
             {
                 game.shadowDistance = numberBetween(nextValue(), 0.0f, 2000.0f,
                     "--stiny chce dosah stinu v metrech 0 az 2000 (0 = bez stinu)");
+            }
+            else if (arg == "--detail-stinu")
+            {
+                game.shadowDetail = numberBetween(nextValue(), 0.05f, 1.0f,
+                    "--detail-stinu chce 0.05 az 1 (0.5 = stin vrha silueta uz od poloviny vzdalenosti, 1 = stejne jako obraz)");
+            }
+            else if (arg == "--drobne-stiny")
+            {
+                game.smallestCaster = numberBetween(nextValue(), 0.0f, 1000.0f,
+                    "--drobne-stiny chce polomer nejmensiho predmetu se stinem v bodech mapy 0 az 1000 (0 = stini vse)");
             }
             else if (arg == "--mekkost")
             {
@@ -856,8 +897,8 @@ namespace
             else
             {
                 throw std::runtime_error("neznamy prepinac: " + arg
-                    + " (znam --data, --stats, --telemetrie, --bez-vsync, --pohledy, --hodina, --pocasi, --msaa,"
-                    + " --stiny, --mekkost, --svetel, --stinicich, --pochoden, "
+                    + " (znam --data, --stats, --telemetrie, --bez-vsync, --pohledy, --hodina, --pocasi, --start, --msaa,"
+                    + " --stiny, --detail-stinu, --drobne-stiny, --mekkost, --svetel, --stinicich, --pochoden, "
                     + std::string(Host::kHostOptionsHelp) + ")");
             }
         }

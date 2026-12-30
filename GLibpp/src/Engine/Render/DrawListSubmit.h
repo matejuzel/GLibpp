@@ -262,6 +262,12 @@ namespace GLibpp::Render
             const ShadowMap& shadows;
             uint32_t cascade;
 
+            // ShadowSettings::casterDetail
+            float detail() const noexcept
+            {
+                return shadows.settings.casterDetail;
+            }
+
             bool largeEnough(float radius) const noexcept
             {
                 return shadows.largeEnough(cascade, radius);
@@ -488,10 +494,15 @@ namespace GLibpp::Render
                     whole[c] = visible[c] && Geometry::boundsInsideClip(drawingState.getViewProjection(), set.cells[c]);
                 }
 
+                // Stin smi videt objekty dal, nez jsou (ShadowSettings::casterDetail):
+                // vzdalenosti pro urovne detailu se nasobi, dosah materialu zkrati.
+                const float detail = shadows ? shadows->detail() : 1.0f;
+                const float farther = 1.0f / (detail * detail);   // nasobek vzdalenosti na druhou
+
                 // dosah zobrazeni (Material::maxDistance): vzdalenost stredu
                 // obalky od kamery v prostoru kamery, mene polomer obalky
                 const Mtx4& view = cameraView;
-                auto beyond = [&view](const Mtx4& model, const Geometry::MeshBounds& b, float maxDistance)
+                auto beyond = [&view, detail](const Mtx4& model, const Geometry::MeshBounds& b, float maxDistance)
                 {
                     if (!(maxDistance > 0.0f) || !b.bounded)
                     {
@@ -509,21 +520,21 @@ namespace GLibpp::Render
                             scale = l;
                         }
                     }
-                    const float reach = maxDistance + std::sqrt((hx * hx + hy * hy + hz * hz) * scale);
+                    const float reach = (maxDistance + std::sqrt((hx * hx + hy * hy + hz * hz) * scale)) * detail;
                     return center.x * center.x + center.y * center.y + center.z * center.z > reach * reach;
                 };
 
                 // rozsah vzdalenosti instance (LOD): podle pocatku objektu, ne podle
                 // obalky - urovne tehoz objektu maji ruzne obalky a jen spolecny
                 // bod zaruci, ze se vystridaji bez mezery a bez prekryti
-                auto outOfRange = [&view](const Mtx4& model, const Assets::StaticSet::Range& range)
+                auto outOfRange = [&view, farther](const Mtx4& model, const Assets::StaticSet::Range& range)
                 {
                     if (!range.limited())
                     {
                         return false;
                     }
                     const Vec4 p = view * Vec4(model.at(0, 3), model.at(1, 3), model.at(2, 3), 1.0f);
-                    return !range.contains(p.x * p.x + p.y * p.y + p.z * p.z);
+                    return !range.contains((p.x * p.x + p.y * p.y + p.z * p.z) * farther);
                 };
 
                 // nejblizsi a nejvzdalenejsi pocatek objektu bunky od kamery (mocniny)
@@ -545,7 +556,7 @@ namespace GLibpp::Render
                     const float slack = 1e-5f * (d + std::fabs(view.at(0, 3)) + std::fabs(view.at(1, 3)) + std::fabs(view.at(2, 3)));
                     const float radius = origins.radius + slack;
                     const float nearest = d > radius ? d - radius : 0.0f, farthest = d + radius;
-                    reach[c] = { nearest * nearest, farthest * farthest };
+                    reach[c] = { nearest * nearest * farther, farthest * farthest * farther };
                 }
                 auto skipped = [&](const Assets::StaticSet::Part& part)
                 {
@@ -553,7 +564,8 @@ namespace GLibpp::Render
                     {
                         return true;
                     }
-                    return !visible[part.cell] || reach[part.cell].nearest >= part.range.to || reach[part.cell].farthest < part.range.from;
+                    const Assets::StaticSet::Range& range = shadows ? part.casterRange : part.range;
+                    return !visible[part.cell] || reach[part.cell].nearest >= range.to || reach[part.cell].farthest < range.from;
                 };
 
                 const bool ownArena = state.staticArenaCapacity > batchArenaCapacity;
@@ -603,7 +615,7 @@ namespace GLibpp::Render
                             {
                                 continue;
                             }
-                            if (outOfRange(item->model, item->range)
+                            if (outOfRange(item->model, shadows ? item->casterRange : item->range)
                                 || (cull && !shadows && culling.outside(item->model, bounds)) || beyond(item->model, bounds, material.maxDistance))
                             {
                                 continue;

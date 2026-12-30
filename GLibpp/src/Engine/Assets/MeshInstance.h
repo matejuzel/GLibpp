@@ -43,6 +43,14 @@ struct MeshInstance
     // nesmi mit meritko, vzdalenost se meri v prostoru kamery.
     float visibleFrom = 0.0f;
     float visibleTo = 0.0f;
+
+    // Kolikrat blizsi je tento rozsah ve stinech, vic nez 0 az 1: 0.5 = hrubsi
+    // uroven vrha stin uz od poloviny vzdalenosti, od ktere je videt. Nasobi
+    // se s ShadowSettings::casterDetail, plati ale i pro stiny bodovych svetel.
+    // Material::maxDistance nemeni.
+    // Vsechny urovne tehoz objektu ho maji mit stejny, jinak se ve stinu
+    // prekryji nebo mezi nimi vznikne mezera. Jina hodnota = 1.
+    float casterDetail = 1.0f;
 };
 
 static_assert(std::is_trivially_copyable_v<MeshInstance>, "instance smi byt ve stavu hry");

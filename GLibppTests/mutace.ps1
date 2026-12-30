@@ -317,7 +317,7 @@ $mutations = @(
            New = 'whole[c] = visible[c];' }) },
 
     @{ Name = "sada: rozsah vzdalenosti polozky se ignoruje"; File = $submit; Edits = @(
-        @{ Old = 'if (outOfRange(item->model, item->range)'
+        @{ Old = 'if (outOfRange(item->model, shadows ? item->casterRange : item->range)'
            New = 'if (false' }) },
 
     @{ Name = "sada: rozsah vzdalenosti pruhledne polozky se ignoruje"; File = $submit; Edits = @(
@@ -341,8 +341,8 @@ $mutations = @(
            New = 'const float radius = slack;' }) },
 
     @{ Name = "sada: rozsah vzdalenosti casti ma prohozene meze"; File = $submit; Edits = @(
-        @{ Old = 'reach[part.cell].nearest >= part.range.to'
-           New = 'reach[part.cell].nearest >= part.range.from' }) },
+        @{ Old = 'reach[part.cell].nearest >= range.to'
+           New = 'reach[part.cell].nearest >= range.from' }) },
 
     @{ Name = "pohyb textury: cas z draw listu se nepouzije"; File = $submit; Edits = @(
         @{ Old = 'material.motion.at(drawingState.animationTime)'
@@ -1227,6 +1227,33 @@ $mutations = @(
     @{ Name = "stiny: drobnosti vrhaji vsude"; File = "GLibpp\src\Engine\Render\ShadowMap.h"; Edits = @(
         @{ Old = 'return r * float(tileSize) >= settings.minCasterTexels * cascades[i].radius;'
            New = 'return true;' }) },
+    @{ Name = "stiny: casterDetail urovne detailu nemeni"; File = $submit; Edits = @(
+        @{ Old = 'const float farther = 1.0f / (detail * detail);'
+           New = 'const float farther = 1.0f;' }) },
+    @{ Name = "stiny: casterDetail zapomene na bunky"; File = $submit; Edits = @(
+        @{ Old = 'reach[c] = { nearest * nearest * farther, farthest * farthest * farther };'
+           New = 'reach[c] = { nearest * nearest, farthest * farthest };' }) },
+    @{ Name = "stiny: casterDetail dosah materialu nemeni"; File = $submit; Edits = @(
+        @{ Old = 'const float reach = (maxDistance + std::sqrt((hx * hx + hy * hy + hz * hz) * scale)) * detail;'
+           New = 'const float reach = maxDistance + std::sqrt((hx * hx + hy * hy + hz * hz) * scale);' }) },
+    @{ Name = "stiny: casterDetail meni i obraz"; File = $submit; Edits = @(
+        @{ Old = 'const float detail = shadows ? shadows->detail() : 1.0f;'
+           New = 'const float detail = shadows ? shadows->detail() : drawingState.shadows.settings.casterDetail;' }) },
+    @{ Name = "stiny: casterDetail hrubsi i u bodovych svetel"; File = "GLibpp\src\Engine\Render\PointLight.h"; Edits = @(
+        @{ Old = 'return 1.0f;'
+           New = 'return 0.5f;' }) },
+    @{ Name = "stiny: casterDetail instance se nepouzije"; File = $submit; Edits = @(
+        @{ Old = 'if (outOfRange(item->model, shadows ? item->casterRange : item->range)'
+           New = 'if (outOfRange(item->model, item->range)' }) },
+    @{ Name = "stiny: casterDetail instance neplati pro cast"; File = $submit; Edits = @(
+        @{ Old = 'const Assets::StaticSet::Range& range = shadows ? part.casterRange : part.range;'
+           New = 'const Assets::StaticSet::Range& range = part.range;' }) },
+    @{ Name = "stiny: casterDetail instance bez kontroly"; File = "GLibpp\src\Engine\Assets\StaticSet.h"; Edits = @(
+        @{ Old = 'if (detail > 0.0f && detail <= 1.0f)'
+           New = '' }) },
+    @{ Name = "stiny: neplatny casterDetail projde"; File = "GLibpp\src\Engine\Render\ShadowSettings.h"; Edits = @(
+        @{ Old = '&& casterDetail >= kMinCasterDetail && casterDetail <= 1.0f && notNegative(bias)'
+           New = '&& notNegative(bias)' }) },
     @{ Name = "stiny: setLight stiny necha"; File = $submit; Edits = @(
         @{ Old = 'r.drawingState.shadows = {};   // patrily predchozimu svetlu'
            New = '' }) },

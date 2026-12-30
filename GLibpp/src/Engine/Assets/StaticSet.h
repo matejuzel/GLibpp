@@ -61,6 +61,19 @@ namespace GLibpp::Assets
                 return range;
             }
 
+            // rozsah pro kresleni stinu (MeshInstance::casterDetail)
+            static Range ofCaster(const MeshInstance& instance)
+            {
+                Range range = of(instance);
+                const float detail = instance.casterDetail;
+                if (detail > 0.0f && detail <= 1.0f)
+                {
+                    range.from *= detail * detail;
+                    range.to *= detail * detail;
+                }
+                return range;
+            }
+
             bool limited() const
             {
                 return from > 0.0f || to < std::numeric_limits<float>::infinity();
@@ -83,6 +96,7 @@ namespace GLibpp::Assets
             Mtx4 model;          // localTransform instance = misto ve svete
             Core::Color color;
             Range range;
+            Range casterRange;   // totez pro stiny
             Vec4 center;         // koule kolem objektu ve svete; polomer neohraniceneho je nekonecny
             float radius;
         };
@@ -92,6 +106,7 @@ namespace GLibpp::Assets
             uint32_t first;      // index do items
             uint32_t count;
             Range range;         // sjednoceni rozsahu polozek casti
+            Range casterRange;
             float largest;       // nejvetsi polomer polozky (Item::radius)
         };
         // Koule kolem pocatku objektu bunky (od nich se meri vzdalenost, a do
@@ -270,6 +285,7 @@ namespace GLibpp::Assets
                 const Entry& entry = entries[i];
                 const MeshInstance& instance = instances[entry.source];
                 const Range range = Range::of(instance);
+                const Range casterRange = Range::ofCaster(instance);
                 const Sphere sphere = entry.world.bounded ? sphereAround(entry.world) : unlimitedSphere();
 
                 const bool newRun = i == 0 || entries[i - 1].run != entry.run;
@@ -285,6 +301,7 @@ namespace GLibpp::Assets
                         .first = static_cast<uint32_t>(i),
                         .count = 0,
                         .range = range,
+                        .casterRange = casterRange,
                         .largest = 0.0f,
                     });
                     ++runs[entry.run].partCount;
@@ -292,6 +309,7 @@ namespace GLibpp::Assets
                 Part& part = parts.back();
                 ++part.count;
                 part.range.join(range);
+                part.casterRange.join(casterRange);
                 part.largest = (std::max)(part.largest, sphere.radius);
                 ++itemsInRun;
                 largestRun = (std::max)(largestRun, itemsInRun);
@@ -299,6 +317,7 @@ namespace GLibpp::Assets
                     .model = instance.localTransform,
                     .color = instance.color,
                     .range = range,
+                    .casterRange = casterRange,
                     .center = sphere.center,
                     .radius = sphere.radius,
                 });

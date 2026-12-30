@@ -14,7 +14,7 @@ ap = argparse.ArgumentParser()
 ap.add_argument('data'); ap.add_argument('out')
 ap.add_argument('--cely', action='store_true')
 ap.add_argument('--bez-vegetace', action='store_true')
-ap.add_argument('--dosah-vegetace', type=float, default=120.0, help='dosah zobrazeni travy a keru v metrech (0 = bez omezeni)')
+ap.add_argument('--dosah-vegetace', type=float, default=80.0, help='dosah zobrazeni travy a keru v metrech (0 = bez omezeni)')
 ap.add_argument('--bez-barev', action='store_true', help='nezapisovat barvy vrcholu (mereni)')
 ap.add_argument('--bez-michani', action='store_true', help='vrstvy terenu nemichat, nechat z kazde skupiny jen jednu (stary zpusob)')
 ap.add_argument('--vegetace-kazda', type=int, default=0, help='z vegetace jen kazda N-ta instance (vychozi 1 = vsechny; vykon CUDA staci, vlastnik 2026-12-23)')
@@ -112,6 +112,10 @@ def texture_for(matname):
         d = risenpak.read_data(e)
         names = [m.decode('latin-1') for m in re.findall(rb'[\w.-]+\.(?:tga|dds)', d, re.I)]
         diffuse = [n for n in names if 'normal' not in n.lower() and 'specular' not in n.lower()] or names
+        # _Comp_01 = slozky lesku, ne barva; material jen s nimi ma barevnou texturu ve svem jmene
+        colors = [n for n in diffuse if not re.search(r'_comp_\d', n.lower())]
+        own = re.match(r'.*_diffuse_\d+', key)
+        diffuse = colors or ([own.group(0) + '.tga'] if own else []) + diffuse
         for n in diffuse:
             ie = IMG.get(os.path.splitext(n)[0].lower() + '._ximg')
             if not ie: continue
@@ -157,8 +161,8 @@ def layer_overlays(m):
         over.update((x[0], x[1]) for x in g[1:])
     return over
 
-# Podzemi ma predpocitane stineni 0 - ve hre na nej sviti jen pochodne. Svet svetla z pochodni nema,
-# proto je nejtmavsi stin jen takhle tmavy, jinak by jeskyne byly cerne. Plati pro cely svet: zmirni to
+# Podzemi ma predpocitane stineni 0 - ve hre na nej sviti jen pochodne. Svet kresli jen nekolik nejblizsich
+# svetel a stineni ztlumi i je, proto je nejtmavsi stin jen takhle tmavy, jinak by jeskyne byly cerne. Plati pro cely svet: zmirni to
 # i zapecene stiny venku (podzemi se v datech nijak nepozna).
 MIN_SHADE = 0.45
 
@@ -202,7 +206,7 @@ def export(items, objname):
     """items: [(jmeno ._xmsh, matice 4x4 radkove (DirectX) nebo None)]"""
     objp = os.path.join(a.out, objname + '.obj'); mtlp = os.path.join(a.out, objname + '.mtl')
     used = {}
-    base = 1
+    base = 1; normals = 0
     with open(objp, 'w', encoding='utf-8') as o:
         o.write('mtllib %s.mtl\n' % objname)
         cache = {}; drops = {}; overs = {}; dropped = 0; blended = 0
@@ -222,6 +226,8 @@ def export(items, objname):
             colored = (bool(over) or shaded) and not a.bez_barev   # barvy vrcholu jen u vicevrstvych siti (jinak TexturedLit bez barev)
             po, _ = risenmesh.attr(m, 0)
             uv = risenmesh.attr(m, 5, 0)
+            # hladke stinovani; trava a kere ne, jejich listky jsou ploche
+            no = None if name.lower().startswith('special_brushes_') or not uv else risenmesh.attr(m, 3, 0)
             vb, st = m.vbuf, m.stride
             for i in range(m.vcount):
                 x, y, z = struct.unpack_from('<3f', vb, i * st + po)
@@ -237,6 +243,14 @@ def export(items, objname):
                 for i in range(m.vcount):
                     u, v = struct.unpack_from('<2f', vb, i * st + uv[0])
                     o.write('vt %.5f %.5f\n' % (u, 1.0 - v))
+            if no:
+                for i in range(m.vcount):
+                    x, y, z = struct.unpack_from('<3f', vb, i * st + no[0])
+                    if M:
+                        x, y, z = (x * M[0] + y * M[4] + z * M[8], x * M[1] + y * M[5] + z * M[9],
+                                   x * M[2] + y * M[6] + z * M[10])
+                    o.write('vn %.3f %.3f %.3f\n' % (x, y, z))
+                normal_shift = normals + 1 - base; normals += m.vcount
             for si, s in enumerate(m.subs):
                 if s.material.lower().startswith(HELPERS): continue
                 mn = mat_name(s.material); used[mn] = s.material
@@ -249,7 +263,8 @@ def export(items, objname):
                     if layer: used[want] = s.material; blended += 1
                     if want != current: o.write('usemtl %s\n' % want); current = want
                     A, B, C = ix[k] + base, ix[k + 1] + base, ix[k + 2] + base
-                    if uv: o.write('f %d/%d %d/%d %d/%d\n' % (A, A, B, B, C, C))
+                    if no: o.write('f %d/%d/%d %d/%d/%d %d/%d/%d\n' % (A, A, A + normal_shift, B, B, B + normal_shift, C, C, C + normal_shift))
+                    elif uv: o.write('f %d/%d %d/%d %d/%d\n' % (A, A, B, B, C, C))
                     else: o.write('f %d %d %d\n' % (A, B, C))
             base += m.vcount
             if water and water[1] in LEVEL and uv:      # druha vrstva hladiny: vlnky v osach sveta

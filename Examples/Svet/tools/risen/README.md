@@ -6,7 +6,7 @@ Skripty čtou archivy vlastní kopie hry Risen (2009) a připraví z nich složk
 
 Potřebuje Python 3 s `numpy` a `Pillow` (na stolním počítači `data/gothic/_venv/Scripts/python.exe`).
 
-## Postup (z kořene repozitáře, dohromady asi 3 minuty)
+## Postup (z kořene repozitáře, dohromady asi 4 minuty)
 
 ```sh
 P=data/gothic/_venv/Scripts/python.exe; HRA=E:/SteamLibrary/steamapps/common/Risen/data; T=Examples/Svet/tools; O=data/risen
@@ -17,7 +17,7 @@ $P -B $T/risen/export_risen.py $HRA $O/risen_obj
 $P -B $T/priprav_svet.py $O/risen_teren $O/risen_obj/svet.obj --meritko 0.01 --z-ven
 # místo startu kamery: x y z [natočení v radiánech]
 echo "start 240.0 80.0 -60.0 -2.3" >> $O/risen_teren/scena.txt
-# 3. stromy, objekty, dveře, truhly a ohně -> nová scéna, která na kusy z kroku 2 jen ukazuje
+# 3. stromy, objekty, dveře, truhly, ohně a jejich světla, normálové mapy a lesk -> nová scéna, která na kusy z kroku 2 jen ukazuje
 $P -B $T/risen/export_objekty.py $HRA $O/risen_teren $O/risen_svet --textury $O/risen_obj/textures
 # 4. počasí, denní doba, obloha a zóny s vlastní mlhou -> pocasi.txt a obrázky mraků a měsíce
 $P -B $T/risen/risenpocasi.py $HRA $O/risen_svet
@@ -25,13 +25,18 @@ $P -B $T/risen/risenpocasi.py $HRA $O/risen_svet
 
 ```bat
 x64\Debug\Svet.exe --data data\risen\risen_svet --backend d3d12
+rem noc, pochodeň v ruce, začátek na daném místě (x,y,z,natočení)
+x64\Debug\Svet.exe --data data\risen\risen_svet --backend d3d12 --hodina 22 --pochoden --start 80,122,-309,0
 ```
 
-Kroky 2 a 3 píšou jen do složky, která ještě neexistuje. Složky z kroků 1 a 2 se nesmí smazat, scéna z nich čte
+Normálové mapy a lesk kreslí jen backendy OpenGL a Direct3D 12.
+
+Kroky 2 a 3 píšou jen do složky, která ještě neexistuje; krok 3 navíc doplní do složky textur
+z kroku 1 převedené normálové mapy (`*__n.png`, hotové nepřepisuje) a plameny. Složky z kroků 1 a 2 se nesmí smazat, scéna z nich čte
 textury a kusy. Po úpravě objektů, stromů nebo ohňů stačí zopakovat krok 3 s jiným jménem (asi minuta).
 
-Užitečné přepínače: `export_risen.py --bez-vegetace`, `--dosah-vegetace 120`, `--bez-michani`;
-`export_objekty.py --dosah-stromu 120` (do kolika metrů je strom celý), `--dosah-kere 60`,
+Užitečné přepínače: `export_risen.py --bez-vegetace`, `--dosah-vegetace 80`, `--bez-michani`;
+`export_objekty.py --dosah-stromu 160` (do kolika metrů je strom celý), `--dosah-stinu-stromu 80` (totéž pro jeho stín, ještě krát `--detail-stinu` Světa, tedy 40 m), `--dosah-kere 40`,
 `--dosah-min 40`, `--dosah-max 400`, `--dosah-nasobek 60` (dosah objektu = úhlopříčka × násobek),
 `--bez-slozek` (co vynechat). Úplný seznam dá `-h`.
 
@@ -49,6 +54,7 @@ Užitečné přepínače: `export_risen.py --bez-vegetace`, `--dosah-vegetace 12
 | `risenspt.py` | předpisy stromů SpeedTree `._xspt` |
 | `risentrees.py` | vypěstuje strom z předpisu; `billboard` = dva obdélníky pro dálku |
 | `risenfire.py` | textura plamene a svíčky a tabulka `FLAMES`: který model hoří a kde |
+| `risenmaterial.py` | normálové mapy hry, tabulka lesku `GLOSS`, stín listí |
 | `risenpocasi.py` | krok 4; tabulka `TRACKS` = význam křivek hry, `WEATHERS` = co přepíná klávesa P |
 | `nahled_stromu.py` | obrázek všech stromů vedle siluet ze hry, bez okna |
 
@@ -61,6 +67,11 @@ Užitečné přepínače: `export_risen.py --bez-vegetace`, `--dosah-vegetace 12
   z materiálu hry, a na hladinách navíc vrstva vlnek. Pěnu hra k obrazu přičítá (černá = nic), engine přičítat
   neumí, proto dostane průhlednost podle jasu.
 - **Oheň:** hra ho skládá z částic. Tady se smyčka 16 snímků spočítá předem z obrázků hry a engine je střídá.
+- **Světlo ohňů:** každá pochodeň a ohniště svítí z místa plamene, odstín má z nejbližšího světla hry; svíčky svítí slabě
+  a blízké se sloučí. Svět kreslí jen `--svetel` nejbližších. Ostatní světla hry (barevné přisvětlení jeskyní, krystaly)
+  se nepřenášejí.
+- **Normálové mapy** má hra v alfě (X) a zelené (Y); převádějí se do běžného RGB. Část map má osu Y opačně, pozná se to
+  z obsahu (`convert_normal`). Lesk je odhad podle druhu povrchu. Hladké stínování bere normály vrcholů ze hry.
 - **Počasí:** hra má pro každé počasí křivky hodnot během dne (barva a síla slunce a okolí, mlha, obloha, mraky). Svět je
   čte beze změny a na rozsah obrazu je převede křivkou. Bažina, tábory a jeskyně jsou zóny s vlastním počasím.
 - **Jeskyně:** hra je osvětluje jen pochodněmi. Tady mají slabé světlo v barvě své mlhy a předpočítané stínění
@@ -70,7 +81,8 @@ Užitečné přepínače: `export_risen.py --bez-vegetace`, `--dosah-vegetace 12
 ## Známá omezení
 
 - Tři malé banyány a mořské rostliny zůstávají jako siluety i zblízka.
+- Dveře stojí tak, jak je hra má na začátku. Tajné dveře ve skříních a rozbitné dveře chrámů nejsou ověřené.
 - Truhly, dveře a páky se nehýbou (animace objektů je backlog `Funkce-38`).
-- Oheň nesvítí na okolí, voda neodráží. Kouř a ostatní částice chybí.
-- Slunce nevrhá stíny, chybí HDR a záře hry; déšť padá i pod střechou.
+- Voda neodráží. Kouř a ostatní částice chybí.
+- Chybí HDR a záře hry; déšť padá i pod střechou.
 - Uhlí kovárny v klášteře a oheň v kamnech nehoří – místo plamene v modelu není určené.

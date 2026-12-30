@@ -71,3 +71,22 @@ def compiled_name(s):
     b = s.replace('\\', '/').split('/')[-1]
     if b.lower().endswith('._xmsh'): return b
     return b[:-5] + '._xmsh'
+
+def lights(d):
+    """bodova svetla vrstvy: [((r, g, b), dosah v cm, (x, y, z))]; barva uz vynasobena silou"""
+    found = strings(d)
+    if not found: return []
+    st, end = found
+    if not all(s in st for s in ('Color', 'bCFloatColor', 'Intensity', 'float', 'Range')): return []
+    at = {s: st.index(s) for s in ('Color', 'bCFloatColor', 'Intensity', 'float', 'Range')}
+    head = lambda name, kind, size: struct.pack('<HHHI', at[name], at[kind], 0x1e, size)
+    color, power, reach = head('Color', 'bCFloatColor', 16), head('Intensity', 'float', 4), head('Range', 'float', 4)
+    out = []; q = d.find(color, 0, end)
+    while q >= 0:
+        # Color (hodnota za 4 bajty tridy), Intensity, Range, CastShadows, Offset, poloha ve svete
+        if d[q + 26:q + 36] == power and d[q + 40:q + 50] == reach:
+            rgb = struct.unpack_from('<3f', d, q + 14)
+            strength, = struct.unpack_from('<f', d, q + 36); far, = struct.unpack_from('<f', d, q + 50)
+            out.append((tuple(c * strength for c in rgb), far, struct.unpack_from('<3f', d, q + 89)))
+        q = d.find(color, q + 1, end)
+    return out

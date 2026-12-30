@@ -13,6 +13,7 @@ namespace GLibpp::Render
     {
         static constexpr uint32_t kMaxCascades = 4;
         static constexpr float kMaxBias = 8.0f;
+        static constexpr float kMinCasterDetail = 0.01f;
 
         // Kam az od kamery stiny sahaji.
         float distance = 100.0f;
@@ -43,6 +44,12 @@ namespace GLibpp::Render
         // Mensi objekt (polomer v texelech pasma) stin nevrha, jen by zrnil.
         float minCasterTexels = 3.0f;
 
+        // Jak podrobne objekty stin vrhaji, kMinCasterDetail az 1: 0.5 = jako by byly
+        // dvakrat dal od kamery. Uroven detailu (MeshInstance::visibleFrom,
+        // visibleTo) se ve stinu vystrida driv nez v obraze a konec dosahu
+        // (i Material::maxDistance) nastane bliz. Min = mene kresleni do mapy.
+        float casterDetail = 1.0f;
+
         // Nasobek odsazeni, kvuli kteremu plocha nestini sama sebe: vic = min
         // skvrn, ale stin se odlepuje od paty objektu. Vic nez kMaxBias se zmensi.
         float bias = 1.0f;
@@ -56,7 +63,8 @@ namespace GLibpp::Render
             const auto notNegative = [](float x) { return x >= 0.0f && std::isfinite(x); };
             return distance > 0.0f && std::isfinite(distance) && notNegative(lightSize) && notNegative(softLimit)
                 && cascades >= 1 && cascades <= kMaxCascades && nearDetail >= 0.0f && nearDetail <= 1.0f
-                && notNegative(casterReach) && notNegative(minCasterTexels) && notNegative(bias) && fade >= 0.0f && fade <= 1.0f;
+                && notNegative(casterReach) && notNegative(minCasterTexels)
+                && casterDetail >= kMinCasterDetail && casterDetail <= 1.0f && notNegative(bias) && fade >= 0.0f && fade <= 1.0f;
         }
 
         bool soft() const noexcept

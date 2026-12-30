@@ -235,11 +235,13 @@ namespace ShadowTest
         }
         refused = refused && !ShadowMap::fit(s, view, Mtx4::Identity(), up, { .distance = 10.0f }, 4096) && !ShadowMap::fit(s, view, kProjection, up, { .distance = 10.0f }, 128);
         for (const Render::ShadowSettings& wrong : std::initializer_list<Render::ShadowSettings>{ { .lightSize = -1.0f }, { .lightSize = nan }, { .softLimit = inf }, { .cascades = 0 },
-             { .cascades = 5 }, { .nearDetail = 1.1f }, { .casterReach = nan }, { .minCasterTexels = -1.0f }, { .bias = -0.1f }, { .fade = 2.0f } })
+             { .cascades = 5 }, { .nearDetail = 1.1f }, { .casterReach = nan }, { .minCasterTexels = -1.0f }, { .casterDetail = 0.0f }, { .casterDetail = 0.001f }, { .casterDetail = 1.5f }, { .casterDetail = nan }, { .bias = -0.1f }, { .fade = 2.0f } })
         {
             refused = refused && !ShadowMap::fit(s, view, kProjection, up, wrong, 4096);
         }
         check(refused && s.tileSize == 0, "stiny: spatne zadani se odmitne a nic nezmeni");
+        const Render::ShadowSettings coarsest{ .distance = 10.0f, .casterDetail = Render::ShadowSettings::kMinCasterDetail };
+        check(ShadowMap::fit(s, view, kProjection, up, coarsest, 4096), "stiny: nejmensi casterDetail jeste plati");
     }
 
     // Nastaveni aplikace (ShadowSettings) se opravdu pouzije.
@@ -381,7 +383,7 @@ namespace ShadowTest
         const Render::TargetHandle color{ 1, 1 }, map{ 7, 1 };
         const Vec4 sun(0.0f, 1.0f, 0.0f, 0.0f);
 
-        const auto replay = [&](const std::vector<Assets::MeshInstance>& objects, Render::TargetHandle shadowMap, bool camera = false, bool black = false, bool unknown = false)
+        const auto replay = [&](const std::vector<Assets::MeshInstance>& objects, Render::TargetHandle shadowMap, bool camera = false, bool black = false, bool unknown = false, float casterDetail = 1.0f)
         {
             const auto set = resources.staticSetRegister(objects);
             Render::DrawList list(8);
@@ -393,7 +395,7 @@ namespace ShadowTest
             {
                 list.setLight(sun, Render::LightColor{}, Render::lightGray(0.3f));
             }
-            list.castShadows(set, 100.0f);
+            list.castShadows(set, { .distance = 100.0f, .casterDetail = casterDetail });
             if (unknown)
             {
                 list.castShadows(Assets::StaticSetHandle{ 900, 3 }, 100.0f);
@@ -465,6 +467,55 @@ namespace ShadowTest
         auto detail = object(0.0f, 0.0f, -10.0f, lit);
         detail.visibleFrom = 30.0f;
         check(passes(replay({ detail }, map)) == 0, "castShadows: uroven detailu se vybira podle kamery");
+
+        // casterDetail 0.5: stin bere objekty, jako by byly dvakrat dal; obraz ne
+        const auto halfDetail = [&](const Assets::MeshInstance& instance)
+        {
+            return replay({ instance }, map, false, false, false, 0.5f);
+        };
+        const auto drawnInImage = [&](const Recorder& r)
+        {
+            return int(r.draws.size()) - passes(r);
+        };
+        auto fullTree = object(0.0f, 0.0f, -20.0f, lit);
+        fullTree.visibleTo = 30.0f;
+        auto silhouette = object(0.0f, 0.0f, -20.0f, lit);
+        silhouette.visibleFrom = 30.0f;
+        const Recorder fullTreeAt20 = halfDetail(fullTree);
+        const Recorder silhouetteAt20 = halfDetail(silhouette);
+        check(drawnInImage(fullTreeAt20) == 1 && passes(fullTreeAt20) == 0 && drawnInImage(silhouetteAt20) == 0 && passes(silhouetteAt20) > 0,
+              "castShadows: casterDetail prepne uroven detailu ve stinu driv nez v obraze");
+        fullTree.localTransform = Mtx4::Translation(0.0f, 0.0f, -10.0f);
+        silhouette.localTransform = fullTree.localTransform;
+        check(passes(halfDetail(fullTree)) > 0 && passes(halfDetail(silhouette)) == 0, "castShadows: s casterDetail stini zblizka plny detail");
+        const Recorder grass = halfDetail(object(0.0f, 0.0f, -14.0f, close));
+        check(drawnInImage(grass) == 1 && passes(grass) == 0 && passes(halfDetail(object(0.0f, 0.0f, -8.0f, close))) > 0,
+              "castShadows: casterDetail zkrati i dosah materialu");
+
+        // totez pro jediny objekt (MeshInstance::casterDetail); obe nastaveni se nasobi
+        const auto usualDetail = [&](Assets::MeshInstance instance, float ownDetail)
+        {
+            instance.casterDetail = ownDetail;
+            return replay({ instance }, map);
+        };
+        fullTree.localTransform = Mtx4::Translation(0.0f, 0.0f, -20.0f);
+        silhouette.localTransform = fullTree.localTransform;
+        const Recorder ownFullTree = usualDetail(fullTree, 0.5f);
+        const Recorder ownSilhouette = usualDetail(silhouette, 0.5f);
+        check(drawnInImage(ownFullTree) == 1 && passes(ownFullTree) == 0 && drawnInImage(ownSilhouette) == 0 && passes(ownSilhouette) > 0,
+              "castShadows: casterDetail instance prepne jeji uroven jen ve stinu");
+        fullTree.localTransform = Mtx4::Translation(0.0f, 0.0f, -10.0f);
+        silhouette.localTransform = fullTree.localTransform;
+        fullTree.casterDetail = 0.5f;
+        silhouette.casterDetail = 0.5f;
+        check(passes(replay({ fullTree }, map)) > 0 && passes(halfDetail(fullTree)) == 0 && passes(halfDetail(silhouette)) > 0,
+              "castShadows: casterDetail instance a nastaveni se nasobi");
+        bool ignored = true;
+        for (const float wrong : { 0.0f, -1.0f, 2.0f, std::numeric_limits<float>::quiet_NaN() })
+        {
+            ignored = ignored && passes(usualDetail(fullTree, wrong)) > 0 && passes(usualDetail(silhouette, wrong)) == 0;
+        }
+        check(ignored, "castShadows: neplatny casterDetail instance nic nemeni");
     }
 
     // Smer od svetla patri prave te stene, kterou vybere shader (nejvetsi
@@ -596,6 +647,18 @@ namespace ShadowTest
         }
         check(passes == 1 && pass && one.order && one.begun == 1 && one.ended == 1, "addPointLight: krychle pod svetlem se kresli jen do steny dolu, vzdalena vubec");
         check(main && one.lights.count == 1 && one.list.size() == 1 && one.list[0].slot == 0.0f && one.list[0].z == -10.0f && one.list[0].range == 8.0f && one.lights.map == map && one.lights.tilesPerRow == 6, "addPointLight: dalsi kresleni ma puvodni stav a svetlo");
+
+        // krychle je od kamery asi 10,2 jednotky: stini stejne podrobne, jak je
+        // videt, a hrubsi je jen podle sveho casterDetail
+        const auto castsInto = [&](float ownDetail)
+        {
+            Assets::MeshInstance limited = cube;
+            limited.visibleTo = 15.0f;
+            limited.casterDetail = ownDetail;
+            const Recorder r = replay({ { lamp, resources.staticSetRegister({ limited }) } });
+            return std::any_of(r.draws.begin(), r.draws.end(), [](const Recorder::Draw& d) { return d.shadowPass; });
+        };
+        check(castsInto(1.0f) && !castsInto(0.5f), "addPointLight: uroven detailu ve stinu meni jen casterDetail instance");
 
         Render::PointLight wide = lamp;
         wide.size = 0.4f;

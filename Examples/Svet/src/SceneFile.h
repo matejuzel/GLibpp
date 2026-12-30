@@ -189,6 +189,11 @@ namespace SceneFile
                 std::string name;
                 in >> name;
                 m_currentModel = &m_models[name];
+                m_currentCasterDetail = 1.0f;
+            }
+            else if (keyword == "shadowdetail")
+            {
+                readShadowDetail(in);
             }
             else if (keyword == "part" || keyword == "partblend")
             {
@@ -454,6 +459,18 @@ namespace SceneFile
             };
         }
 
+        // plati pro dily modelu, ktere jsou za nim
+        void readShadowDetail(std::istringstream& in)
+        {
+            float detail = 0.0f;
+            in >> detail;
+            if (in.fail() || !m_currentModel || !(detail > 0.0f && detail <= 1.0f))
+            {
+                throw invalidLine();
+            }
+            m_currentCasterDetail = detail;
+        }
+
         void readModelPart(std::istringstream& in, bool blend)
         {
             float visibleFrom = 0.0f;
@@ -466,6 +483,7 @@ namespace SceneFile
             Assets::MeshInstance part = readPiece(in, blend);
             part.visibleFrom = visibleFrom;
             part.visibleTo = visibleTo;
+            part.casterDetail = m_currentCasterDetail;
             m_currentModel->push_back(part);
         }
 
@@ -582,6 +600,7 @@ namespace SceneFile
 
         std::map<std::string, MeshInstances> m_models;   // dily modelu (radky model, part)
         MeshInstances* m_currentModel = nullptr;
+        float m_currentCasterDetail = 1.0f;              // radek shadowdetail modelu
     };
 
 }

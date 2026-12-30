@@ -279,7 +279,8 @@ namespace GLibpp::Render
         // kazdy snimek; blizke stiny jsou ostrejsi, ke konci dosahu se ztraceji. Stin zakryva jen svetlo ze smeru, svetlo
         // odevsad zustava. Stin nevrhaji pruhledne ani dratene objekty a
         // objekty s vertex shaderem, ktery hybe vrcholy; listi s alfa testem
-        // ho vrha podle tvaru. Drobnosti stin vrhaji jen blizko kamery.
+        // ho vrha podle tvaru. Drobnosti stin vrhaji jen blizko kamery
+        // a uroven detailu muze byt ve stinu hrubsi (ShadowSettings::casterDetail).
         // Tise nedela nic: kdyz jsou stiny vypnute (RenderSettings::
         // shadowMapSize) nebo je backend neumi (DIB, CUDA), se svetlem od
         // kamery nebo cernym, s jinou nez perspektivni projekci

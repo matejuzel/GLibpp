@@ -15,7 +15,9 @@ Svet.exe:
                      alfa kanal textury z map_Kd, obsah map_d se necte
   kus_<n>.glmesh     sit jednoho kusu: trojuhelniky jedne textury v jedne
                      bunce mrizky (--bunka metru) - engine pak odrezava kusy
-                     mimo pohled (Funkce-16) a kresli je po texturach
+                     mimo pohled (Funkce-16) a kresli je po texturach;
+                     normaly vrcholu (vn) prevezme, kdyz je maji vsechny
+                     vrcholy kusu (hladke stinovani)
 
 Prevod souradnic (--z-ven): vstup v levotocive soustave (osa Z dopredu, predni
 strana trojuhelniku = vrcholy po smeru hodin, jako export Gothicu) se zrcadli
@@ -90,17 +92,19 @@ def read_mtl(path):
 
 
 class Chunk:
-    __slots__ = ('texture', 'blend', 'order', 'remap', 'positions', 'uvs', 'colors', 'colored', 'indices')
+    __slots__ = ('texture', 'blend', 'order', 'remap', 'positions', 'uvs', 'colors', 'colored', 'normals', 'smooth', 'indices')
 
     def __init__(self, texture, blend, order):
         self.texture = texture
         self.blend = blend     # pruhledne michani (material s d < 1)
         self.order = order     # poradi prvniho vyskytu (pruhledne kusy se kresli v nem)
-        self.remap = {}        # (vi, ti) -> index v kusu
+        self.remap = {}        # (vi, ti, ni) -> index v kusu
         self.positions = []    # x, y, z ploche
         self.uvs = []          # u, v ploche
         self.colors = []       # ARGB na vrchol (jen kdyz colored)
         self.colored = False
+        self.normals = []      # x, y, z ploche (jen kdyz smooth: vsechny vrcholy maji vn)
+        self.smooth = True
         self.indices = []
 
 
@@ -119,6 +123,7 @@ def convert(out_dir, inputs, scale, flip_z, cell):
         positions = []   # prevedene (x, y, z)
         colors = []      # ARGB vrcholu, None = bez barvy ("v x y z r g b [a]", 0..1)
         uvs = []         # (u, v_engine)
+        normals = []     # jednotkove, v osach enginu
         materials = {}
         texture = None
         blend = False
@@ -144,6 +149,11 @@ def convert(out_dir, inputs, scale, flip_z, cell):
                 elif tag == 'vt':
                     u, v = rest.split()[:2]
                     uvs.append((float(u), 1.0 - float(v)))
+                elif tag == 'vn':
+                    x, y, z = (float(t) for t in rest.split()[:3])
+                    z *= zs
+                    length = math.sqrt(x * x + y * y + z * z)
+                    normals.append((x / length, y / length, z / length) if length > 1e-6 else (0.0, 1.0, 0.0))
                 elif tag == 'mtllib':
                     materials.update(read_mtl(os.path.join(obj_dir, rest.strip())))
                 elif tag == 'usemtl':
@@ -159,7 +169,11 @@ def convert(out_dir, inputs, scale, flip_z, cell):
                         if len(a) > 1 and a[1]:
                             ti = int(a[1])
                             ti = ti - 1 if ti > 0 else len(uvs) + ti
-                        corners.append((vi, ti))
+                        ni = -1
+                        if len(a) > 2 and a[2]:
+                            ni = int(a[2])
+                            ni = ni - 1 if ni > 0 else len(normals) + ni
+                        corners.append((vi, ti, ni))
                     for k in range(1, len(corners) - 1):
                         tri = (corners[0], corners[k], corners[k + 1])
                         cx = sum(positions[c[0]][0] for c in tri) / 3.0
@@ -178,6 +192,8 @@ def convert(out_dir, inputs, scale, flip_z, cell):
                                 col = colors[c[0]]
                                 ch.colors.append(0xFFFFFFFF if col is None else col)
                                 ch.colored = ch.colored or col is not None
+                                ch.normals.extend(normals[c[2]] if c[2] >= 0 else (0.0, 1.0, 0.0))
+                                ch.smooth = ch.smooth and c[2] >= 0
                             ch.indices.append(idx)
                         total_tris += 1
         print(f'{obj}: nacteno ({time.time() - t0:.0f} s, {total_tris} trojuhelniku celkem)')
@@ -198,11 +214,13 @@ def convert(out_dir, inputs, scale, flip_z, cell):
         v = len(ch.positions) // 3
         with open(os.path.join(out_dir, name), 'wb') as f:
             f.write(b'GLMESH\0\0')
-            f.write(struct.pack('<IIII', 1, 1 | (2 if ch.colored else 0), v, len(ch.indices)))
+            f.write(struct.pack('<IIII', 1, 1 | (2 if ch.colored else 0) | (4 if ch.smooth else 0), v, len(ch.indices)))
             f.write(struct.pack(f'<{len(ch.positions)}f', *ch.positions))
             f.write(struct.pack(f'<{len(ch.uvs)}f', *ch.uvs))
             if ch.colored:
                 f.write(struct.pack(f'<{len(ch.colors)}I', *ch.colors))
+            if ch.smooth:
+                f.write(struct.pack(f'<{len(ch.normals)}f', *ch.normals))
             f.write(struct.pack(f'<{len(ch.indices)}I', *ch.indices))
         tex = os.path.relpath(ch.texture, out_dir).replace('\\', '/') if ch.texture else '-'
         lines.append(f'{"meshblend" if ch.blend else "mesh"} {name} {tex}')

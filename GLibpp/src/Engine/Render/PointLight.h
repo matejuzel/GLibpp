@@ -125,6 +125,12 @@ namespace GLibpp::Render
                 && std::fabs(q[(axis() + 1) % 3]) <= ahead && std::fabs(q[(axis() + 2) % 3]) <= ahead;
         }
 
+        // objekty stini stejne podrobne, jak jsou videt
+        float detail() const noexcept
+        {
+            return 1.0f;
+        }
+
         // i drobnosti: u svetla vrhaji velky stin
         bool largeEnough(float) const noexcept
         {
