@@ -565,6 +565,13 @@ namespace OpenGLTest
             {
                 return reinterpret_cast<void*>(&parameterFloat);
             }
+            if (is("glClearTexSubImage"))
+            {
+                return reinterpret_cast<void*>(+[](uint32_t, int32_t, int32_t, int32_t, int32_t,
+                    int32_t, int32_t, int32_t, uint32_t, uint32_t, const void*)
+                {
+                });
+            }
             if (is("glTextureBarrier"))
             {
                 return reinterpret_cast<void*>(+[]
@@ -1413,28 +1420,25 @@ namespace OpenGLTest
             testClear();
             testResize();
             testThreadsAndPipeline();
-            logged("");   // co nahlasily predchozi testy
-            BackendScenes::compareMeshes<GuardedBackendWGL>();
-            BackendScenes::compareShading<GuardedBackendWGL>();
-            BackendScenes::compareTextures<GuardedBackendWGL>();
-            BackendScenes::compareMaterials<GuardedBackendWGL>();
-            BackendScenes::compareMinified<GuardedBackendWGL>();
-            BackendScenes::compareCapture<GuardedBackendWGL>();
-            BackendScenes::testAntialiasing<GuardedBackendWGL>();
-            BackendScenes::testCullBack<GuardedBackendWGL>();
-            BackendScenes::testNormalMap<GuardedBackendWGL>();
-            BackendScenes::testSpecular<GuardedBackendWGL>();
-            BackendScenes::testShadows<GuardedBackendWGL>();
-            BackendScenes::testPointLights<GuardedBackendWGL>();
-            BackendScenes::testTargetRead<GuardedBackendWGL>();
-            BackendScenes::testShadowMapRead<GuardedBackendWGL>();
-            BackendScenes::testDepthPanel<GuardedBackendWGL>();
-            BackendScenes::testShadowPanel<GuardedBackendWGL>();
-            BackendScenes::testPointShadowPanel<GuardedBackendWGL>();
-            BackendScenes::compareTriangleCounts<GuardedBackendWGL>();
-            check(logged("selhal") == 0, "sceny: ovladac nenahlasil zadnou chybu");
         });
         check(failed.empty(), "backend na skutecnem ovladaci nic nevyhodi" + (failed.empty() ? failed : ": " + failed));
+        logged("");
+    }
+
+    // Sceny na skutecnem ovladaci; kde OpenGL 4.6 neni, preskoci se.
+    void testScenes(const char* name, void (*scenes)())
+    {
+        section(name);
+        const std::string missing = thrown([] { Platform::ContextWGL probe; });
+        if (!missing.empty())
+        {
+            std::printf("PRESKOCENO: %s\n", missing.c_str());
+            return;
+        }
+        logged("");   // co nahlasily predchozi testy
+        const std::string failed = thrown(scenes);
+        check(logged("selhal") == 0, std::string(name) + ": ovladac nenahlasil zadnou chybu");
+        check(failed.empty(), std::string(name) + ": skutecny ovladac nic nevyhodi" + (failed.empty() ? failed : ": " + failed));
         logged("");
     }
 
@@ -1456,4 +1460,20 @@ void GLibppTests::runOpenGLTests()
     OpenGLTest::testFakeDriver();
     OpenGLTest::testRealDriver();
     OpenGLTest::testChoice();
+}
+
+void GLibppTests::runOpenGLSceneTests()
+{
+    OpenGLTest::testScenes("OpenGL - sceny", []
+    {
+        BackendScenes::runDrawingScenes<OpenGLTest::GuardedBackendWGL>(4);
+    });
+}
+
+void GLibppTests::runOpenGLLightTests()
+{
+    OpenGLTest::testScenes("OpenGL - svetlo a stiny", []
+    {
+        BackendScenes::runLightScenes<OpenGLTest::GuardedBackendWGL>();
+    });
 }

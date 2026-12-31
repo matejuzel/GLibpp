@@ -33,7 +33,7 @@ $shaders = Join-Path $repoRoot "work\shadery-cuda"   # hlavicky vygenerovane z G
 if ($LASTEXITCODE -ne 0) { exit 1 }
 $own = @($files | ForEach-Object { Split-Path $_ } | Sort-Object -Unique)
 $include = ((@($outHeaders) + @(Join-Path $PSScriptRoot "nahrada") + $dirs + $own + @($shaders)) | ForEach-Object { "/I `"$_`"" }) -join " "
-$cmd = "`"$VcVars`" >nul 2>nul && cl /nologo /MP /std:c++20 /utf-8 /W4 /wd4324 /wd4505 /wd4100 /wd4189 /EHsc /permissive- /D_DEBUG /D_CONSOLE /c $include /Fo`"$out\\`" $($sources -join ' ') 2>&1"
+$cmd = "`"$VcVars`" >nul 2>nul && cl /nologo /MP /std:c++20 /utf-8 /W4 /wd4324 /wd4505 /wd4100 /wd4189 /wd4068 /EHsc /permissive- /D_DEBUG /D_CONSOLE /c $include /Fo`"$out\\`" $($sources -join ' ') 2>&1"
 $output = cmd /c $cmd
 $code = $LASTEXITCODE
 $problems = @($output | Select-String -Pattern ": (error|warning|fatal)|error C|warning C")

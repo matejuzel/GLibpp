@@ -152,9 +152,14 @@ namespace GLibpp::Render
             std::clamp(drawingState.shininess, 1.0f, 1000.0f), float(customCount), 0.0f);
         if (drawingState.blend && !wired && drawingState.softDistance > 0.0f)
         {
-            // projekce je po radcich: z radku hloubky meritko a posun
+            // projekce je po radcich: z radku hloubky meritko a posun. Vzorec plati
+            // jen pro perspektivu (w = vzdalenost), jinak okraj zustane vypnuty.
             const Mtx4 projection = drawingState.getProjection();
-            set(u[kSoftRow], drawingState.softDistance, projection.at(2, 2), projection.at(2, 3), 0.0f);
+            const bool perspective = projection.at(3, 2) != 0.0f;
+            if (perspective)
+            {
+                set(u[kSoftRow], drawingState.softDistance, projection.at(2, 2), projection.at(2, 3), 0.0f);
+            }
         }
         const LightColor& diffuse = drawingState.lightDiffuse;
         const LightColor& ambient = drawingState.lightAmbient;

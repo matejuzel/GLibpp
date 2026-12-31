@@ -112,6 +112,9 @@ namespace GLibpp::Render
         void (*TextureParameterf)(uint32_t texture, uint32_t name, float value) = nullptr;
         void (*BindTextureUnit)(uint32_t unit, uint32_t texture) = nullptr;
         void (*TextureBarrier)() = nullptr;
+        void (*ClearTexSubImage)(uint32_t texture, int32_t level, int32_t x, int32_t y, int32_t z,
+                                 int32_t width, int32_t height, int32_t depth,
+                                 uint32_t format, uint32_t type, const void* data) = nullptr;
         void (*CopyImageSubData)(uint32_t source, uint32_t sourceTarget, int32_t sourceLevel, int32_t sourceX, int32_t sourceY, int32_t sourceZ,
                                  uint32_t destination, uint32_t destinationTarget, int32_t destinationLevel, int32_t destinationX, int32_t destinationY, int32_t destinationZ,
                                  int32_t width, int32_t height, int32_t depth) = nullptr;
@@ -194,6 +197,7 @@ namespace GLibpp::Render
             get(api.TextureParameterf, "glTextureParameterf");
             get(api.BindTextureUnit, "glBindTextureUnit");
             get(api.TextureBarrier, "glTextureBarrier");
+            get(api.ClearTexSubImage, "glClearTexSubImage");
             get(api.CopyImageSubData, "glCopyImageSubData");
             get(api.DeleteTextures, "glDeleteTextures");
             get(api.CreateFramebuffers, "glCreateFramebuffers");

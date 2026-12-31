@@ -226,7 +226,8 @@ namespace GLibpp::Render
         // mapy stinu, orezana viewportem (DrawingState::shadowPass). depth nullptr = bez testu
         // hloubky, v poradi prikazu; jinak musi mit rozmer color. shadows a
         // pointShadows = misto map stinu v tabulce textur. Drateny model
-        // hloubku ignoruje. Vertex shader materialu musi byt pripraveny
+        // hloubku ignoruje. Mekky okraj (DrawingState::softDistance) ji cte: po dobu kresleni je
+        // jen ke cteni, pak se vrati do sveho stavu. Vertex shader materialu musi byt pripraveny
         // (prepare), jinak se nekresli nic. texture a normalMap = misto v tabulce textur,
         // kNone = material ji nema. counter nullptr = trojuhelniky se nepocitaji.
         void drawMesh(ID3D12GraphicsCommandList& list, const DrawingState& drawingState, const RenderTargetD3D12* color,
@@ -315,7 +316,9 @@ namespace GLibpp::Render
             list.SetGraphicsRootDescriptorTable(8, views.gpu(shadows));
             list.SetGraphicsRootDescriptorTable(9, views.gpu(pointShadows));
             list.SetGraphicsRootDescriptorTable(11, views.gpu(normalMap));
-            list.SetGraphicsRootDescriptorTable(13, views.gpu(soft ? depth->sampled->index : ResourceViewsD3D12::kNone));
+            // MeshSamples.ps.hlsl ma v tabulce hloubku s vic vzorky, i kdyz ji nakonec necte
+            const uint32_t noDepth = area.samples > 1 ? ResourceViewsD3D12::kNoneSamples : ResourceViewsD3D12::kNone;
+            list.SetGraphicsRootDescriptorTable(13, views.gpu(soft ? depth->sampled->index : noDepth));
             list.SetGraphicsRootShaderResourceView(10, lights.data ? lights.address : mesh.positions);
 
             for (uint32_t first = 0; first < count; first += kInstancesPerDraw)

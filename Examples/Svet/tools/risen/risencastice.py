@@ -144,7 +144,8 @@ for e in risenpak.read_pak(os.path.join(a.data, 'common', 'templates.pak')):
     peak = color[color[:, 4].argmax()]
     scale = p['GlobalSizeScale'][0] * 0.01
     life = max(sum(p['Lifetime']) / 2, 0.5)
-    count = max(1, min(int(p['MaxNumParticles']), int(p['ParticlesPerSecond'] * life)))
+    # vic nez 200 castic na zdroj Svet neprijme (Particles.h)
+    count = max(1, min(int(p['MaxNumParticles']), int(p['ParticlesPerSecond'] * life), 200))
     box = [v * 0.01 for v in p['StartBoxLocation']]
     offset = [v * 0.01 for v in p['StartLocationOffset']]
     box = [box[0] + offset[0], box[1] + offset[1], -box[5] - offset[2], box[3] + offset[0], box[4] + offset[1], -box[2] - offset[2]]

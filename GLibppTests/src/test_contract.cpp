@@ -177,6 +177,11 @@ namespace
             check(res.materialRegister({ .shader = Id::TexturedLit, .specular = NAN }) == Assets::MATERIAL_HANDLE_INVALID
                   && res.materialRegister({ .shader = Id::TexturedLit, .shininess = INFINITY }) == Assets::MATERIAL_HANDLE_INVALID,
                   "material s nekonecnym odleskem se odmitne");
+            check(res.materialRegister({ .shader = Id::Solid, .softDistance = -0.5f }) == Assets::MATERIAL_HANDLE_INVALID
+                  && res.materialRegister({ .shader = Id::Solid, .softDistance = NAN }) == Assets::MATERIAL_HANDLE_INVALID
+                  && res.materialRegister({ .shader = Id::Solid, .softDistance = INFINITY }) == Assets::MATERIAL_HANDLE_INVALID
+                  && res.materialRegister({ .shader = Id::Solid, .softDistance = 1.5f }) != Assets::MATERIAL_HANDLE_INVALID,
+                  "material se zapornym nebo nekonecnym mekkym okrajem se odmitne");
             check(res.materialRegister({ Id::Count }) == Assets::MATERIAL_HANDLE_INVALID
                   && res.materialRegister({ static_cast<Id>(200) }) == Assets::MATERIAL_HANDLE_INVALID
                   && res.materialRegister({ Id::Textured, Assets::TextureHandle{ 40, 0 } }) == Assets::MATERIAL_HANDLE_INVALID,

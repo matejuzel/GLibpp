@@ -25,6 +25,7 @@
 #include "ResourceManager.h"
 #include "TestRunner.h"
 #include "VertexEarthCurvature.h"
+#include "VertexParticles.h"
 #include "VertexWind.h"
 
 namespace BackendScenes
@@ -1977,6 +1978,156 @@ namespace BackendScenes
         check(filled > 1000 && nothing > 1000 && filled + nothing == 1024 * 1024, who + "v mape stinu je deska a kolem prazdno");
     }
 
+    // Mekky okraj (Material::softDistance, Funkce-61): bily pruhledny zavoj pred
+    // cernou stenou, ktera je jen v horni pulce obrazu. Kolik ze zavoje zbude, je mezera od steny / softDistance.
+    struct SoftScene
+    {
+        float gap = 0.5f;             // o kolik je zavoj pred stenou, zaporne = za ni
+        float softDistance = 2.0f;
+        uint32_t samples = 1;
+        bool blend = true;
+        bool wired = false;
+        bool depth = true;            // je hloubkovy target
+        bool rightHalf = false;       // kresli se do prave pulky obrazu
+        bool orthographic = false;
+        bool laterDraws = false;      // po zavoji jeste nepruhledne ctverce
+    };
+
+    template <typename Hardware>
+    void testSoftEdge()
+    {
+        const std::string who = std::string(Hardware::kBackendName) + ", mekky okraj: ";
+        constexpr float kWallDistance = 10.0f;
+        const auto render = [&](const SoftScene& want)
+        {
+            return pictureOf<Hardware>([&](auto& s)
+            {
+                const auto quad = s.add(MeshFactory::CreateQuad(40.0f));
+                const auto unitSquare = s.add(MeshFactory::CreateQuad(1.0f));
+                if (want.rightHalf)
+                {
+                    s.drawingState.setViewport({ kSceneW / 2, 0, kSceneW / 2, kSceneH });
+                }
+                if (want.orthographic)
+                {
+                    // zaber 20 x 20, hloubka 0,5 az 60
+                    s.drawingState.setProjection(Mtx4(
+                        0.1f, 0.0f, 0.0f, 0.0f,
+                        0.0f, 0.1f, 0.0f, 0.0f,
+                        0.0f, 0.0f, -2.0f / 59.5f, -60.5f / 59.5f,
+                        0.0f, 0.0f, 0.0f, 1.0f));
+                }
+                if (!want.depth)
+                {
+                    s.drawingState.depthbufferHandle = Render::TARGET_INVALID;
+                }
+                s.drawingState.fragmentShader = FragmentShaderId::Solid;
+                s.draw(quad, Mtx4::Translation(0.0f, 20.0f, -kWallDistance), Core::Color(0, 0, 0));
+                s.drawingState.blend = want.blend;
+                s.drawingState.softDistance = want.softDistance;
+                s.draw(quad, Mtx4::Translation(0.0f, 0.0f, -kWallDistance + want.gap), Core::Color(255, 255, 255), want.wired);
+                s.drawingState.blend = false;
+                s.drawingState.softDistance = 0.0f;
+                if (want.laterDraws)
+                {
+                    // zelena mezi zavojem a stenou, modra za ni: hloubka se zase zapisuje i testuje
+                    s.draw(unitSquare, Mtx4::Translation(0.0f, 0.9f, -kWallDistance + 0.5f * want.gap), Core::Color(0, 200, 0));
+                    s.draw(unitSquare, Mtx4::Translation(0.0f, 0.9f, -kWallDistance + 0.25f * want.gap), Core::Color(0, 0, 200));
+                }
+            }, want.samples);
+        };
+        // jas kousek nad stredem (pred stenou) a kousek pod nim (za zavojem nic neni)
+        const auto levelAt = [](const GLibppTests::Image& image, int down, uint32_t x = kSceneW / 2)
+        {
+            return image.width ? int(image.at(x, uint32_t(int(kSceneH / 2) + down)) & 0xFF) : -1;
+        };
+
+        for (const uint32_t samples : { 1u, 4u })
+        {
+            const std::string how = who + std::to_string(samples) + " vz.: ";
+            for (const float gap : { 0.2f, 0.5f, 1.0f, 1.5f, 2.5f })
+            {
+                const GLibppTests::Image image = render({ .gap = gap, .samples = samples });
+                const int expected = int(255.0f * std::min(gap / 2.0f, 1.0f) + 0.5f);
+                const int got = levelAt(image, -15);
+                check(std::abs(got - expected) <= 3,
+                      how + "mezera " + std::to_string(gap) + " z 2 (" + std::to_string(got) + ", ma byt " + std::to_string(expected) + ")");
+                check(levelAt(image, 15) >= 254, how + "kde za povrchem nic neni, zustane cely");
+            }
+            check(levelAt(render({ .softDistance = 0.0f, .samples = samples }), -15) >= 254, how + "nula = vypnuto");
+            check(levelAt(render({ .gap = -0.5f, .samples = samples }), -15) == 0, how + "za stenou se povrch nekresli");
+            check(levelAt(render({ .samples = samples, .blend = false }), -15) == 255, how + "bez michani neplati");
+            check(levelAt(render({ .samples = samples, .depth = false }), -15) >= 254, how + "bez hloubky povrch nezmizi");
+            check(levelAt(render({ .samples = samples, .orthographic = true }), -15) >= 254, how + "bez perspektivy neplati");
+
+            // hloubka se cte v bode obrazu, ne v bode viewportu
+            const GLibppTests::Image right = render({ .samples = samples, .rightHalf = true });
+            check(std::abs(levelAt(right, -15, kSceneW * 3 / 4) - 64) <= 3 && levelAt(right, 15, kSceneW * 3 / 4) >= 254,
+                  how + "i ve viewportu mensim nez obraz");
+
+            const GLibppTests::Image later = render({ .gap = 1.0f, .samples = samples, .laterDraws = true });
+            const uint32_t square = later.width ? later.at(kSceneW / 2, kSceneH / 2 - 22) & 0xFFFFFFu : 0;
+            check(square == 0x00C800u, how + "dalsi kresleni hloubku zase testuje i zapisuje, povrch ji nezapsal");
+        }
+
+        // drateny model se nemicha, okraj u nej neplati: obraz je stejny
+        const GLibppTests::Image wiredSoft = render({ .wired = true });
+        check(wiredSoft.width && wiredSoft.pixels == render({ .softDistance = 0.0f, .wired = true }).pixels, who + "drateneho modelu se netyka");
+    }
+
+    // Vertex::opacity z vertex shaderu nasobi alfu shaderu TexturedLitColored
+    // (Funkce-61). VertexParticles ji od poloviny zivota castice dava
+    // 2 * (1 - stari); castice tu jen stoji.
+    template <typename Hardware>
+    void testVertexOpacity()
+    {
+        const std::string who = std::string(Hardware::kBackendName) + ", pruhlednost z vertex shaderu: ";
+        const auto level = [&](float age, uint32_t vertexAlpha, FragmentShaderId shader, uint32_t samples)
+        {
+            const GLibppTests::Image image = pictureOf<Hardware>([&](auto& s)
+            {
+                Geometry::MeshData particle = MeshFactory::CreateQuad(4.0f);
+                particle.customCount = 4;
+                for (Vec4& p : particle.positions)
+                {
+                    particle.custom.insert(particle.custom.end(), { p.x, p.y, 0.0f, 0.5f });
+                    particle.colors.push_back((vertexAlpha << 24) | 0xFFFFFFu);
+                    p = Vec4(0.0f, 0.0f, 0.0f, 1.0f);
+                }
+                const auto wall = s.add(MeshFactory::CreateQuad(40.0f));
+                s.drawingState.fragmentShader = FragmentShaderId::Solid;
+                s.draw(wall, Mtx4::Translation(0.0f, 0.0f, -20.0f), Core::Color(0, 0, 0));
+
+                s.backend.vertexShaderRegister(Assets::kVertexProgram<VertexParticles>);
+                s.drawingState.vertexShader = &Assets::kVertexProgram<VertexParticles>;
+                const VertexParticles::Params still{ .turn = age, .reach = 1000.0f };
+                unsigned char params[Assets::kMaxVertexParams] = {};
+                std::memcpy(params, &still, sizeof(still));
+                s.drawingState.setVertexParams(s.drawingState.vertexShader, params);
+                s.drawingState.fragmentShader = shader;
+                s.drawingState.lightAmbient = Render::lightGray(1.0f);
+                s.drawingState.blend = true;
+                s.draw(s.add(std::move(particle)), Mtx4::Translation(0.0f, 0.0f, -10.0f), Core::Color(255, 255, 255));
+            }, samples);
+            return image.width ? int(image.at(kSceneW / 2, kSceneH / 2) & 0xFF) : -1;
+        };
+        for (const uint32_t samples : { 1u, 4u })
+        {
+            const std::string how = who + std::to_string(samples) + " vz.: ";
+            const auto fits = [&](float age, uint32_t vertexAlpha, float expected)
+            {
+                const int got = level(age, vertexAlpha, FragmentShaderId::TexturedLitColored, samples);
+                check(std::fabs(float(got) - expected) <= 3.0f,
+                      how + "stari " + std::to_string(age) + ", alfa " + std::to_string(vertexAlpha) + " (" + std::to_string(got) + ", ma byt " + std::to_string(expected) + ")");
+            };
+            fits(0.5f, 255, 255.0f);
+            fits(0.75f, 255, 127.5f);
+            fits(0.875f, 255, 63.75f);
+            fits(0.75f, 128, 64.0f);   // nasobi se i alfou vrcholu
+            check(level(0.75f, 255, FragmentShaderId::Solid, samples) >= 254, how + "jinych shaderu se netyka");
+        }
+    }
+
     // alfa test, barvy vrcholu a pruhledne michani (Funkce-32 az Funkce-34)
     template <typename Hardware>
     void compareMaterials()
@@ -2381,6 +2532,39 @@ namespace BackendScenes
             s.draw(cube, Mtx4::Translation(1.0f, 0.5f, -6.0f), blue);
             s.draw(Assets::MeshHandle{ 77, 0 }, Mtx4::Identity(), white);    // neznamy mesh se preskoci
         });
+    }
+
+    // Vsechny sceny pro jeden backend, na dve priblizne stejne dlouhe poloviny:
+    // skupiny testu pak jdou pustit soubezne. filterLevels = o kolik urovni se smi
+    // lisit obrazek zmenseny filtrem karty (compareCapture).
+    template <typename Hardware>
+    void runDrawingScenes(int filterLevels)
+    {
+        compareMeshes<Hardware>();
+        compareShading<Hardware>();
+        compareTextures<Hardware>();
+        compareMaterials<Hardware>();
+        compareMinified<Hardware>();
+        compareCapture<Hardware>(filterLevels);
+        testAntialiasing<Hardware>();
+        testCullBack<Hardware>();
+        testSoftEdge<Hardware>();
+        testVertexOpacity<Hardware>();
+        testTargetRead<Hardware>();
+        testDepthPanel<Hardware>();
+        compareTriangleCounts<Hardware>();
+    }
+
+    template <typename Hardware>
+    void runLightScenes()
+    {
+        testNormalMap<Hardware>();
+        testSpecular<Hardware>();
+        testShadows<Hardware>();
+        testPointLights<Hardware>();
+        testShadowMapRead<Hardware>();
+        testShadowPanel<Hardware>();
+        testPointShadowPanel<Hardware>();
     }
 
 }

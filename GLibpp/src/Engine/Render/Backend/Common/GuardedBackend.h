@@ -353,7 +353,7 @@ namespace GLibpp::Render
             backend.shadowMapBegin(map, clear);
         }
 
-        // Jen mezi Begin a End: smaze cast mapy, zbytek necha.
+        // Jen mezi Begin a End: smaze cast mapy, zbytek necha. Cast musi lezet v mape cela.
         void shadowMapClear(TargetHandle map, const Viewport& area) noexcept
         {
             backend.shadowMapClear(map, area);

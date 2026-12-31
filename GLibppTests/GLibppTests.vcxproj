@@ -20,6 +20,8 @@
     <CustomBuild Include="..\Examples\Tatry\src\VertexEarthCurvature.hlsl" />
     <CustomBuild Include="..\Examples\Svet\src\VertexWind.glsl" />
     <CustomBuild Include="..\Examples\Svet\src\VertexWind.hlsl" />
+    <CustomBuild Include="..\Examples\Svet\src\VertexParticles.glsl" />
+    <CustomBuild Include="..\Examples\Svet\src\VertexParticles.hlsl" />
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="src\main.cpp" />

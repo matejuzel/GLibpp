@@ -101,8 +101,10 @@ struct Material
 
     // Mekky okraj pruhledneho povrchu (Funkce-61): kde je za nim jiny povrch
     // bliz nez tolik jednotek sveta, plynule mizi. Kour a mlha pak nemaji u zeme
-    // a sten ostry rez. 0 = vypnuto, nic nestoji. Plati jen s blend, kresleni s
-    // hloubkou a perspektivni projekci; nezaporna a konecna. DIB a CUDA ho nekresli.
+    // a sten ostry rez. Vzdalenost se meri ve smeru pohledu; s vic vzorky na pixel
+    // rozhoduje prvni. 0 = vypnuto, nic nestoji. Bez blend, bez hloubky, bez
+    // perspektivni projekce a na dratenem modelu se neuplatni a povrch se nakresli
+    // cely. Nezaporna a konecna. DIB a CUDA ho nekresli.
     float softDistance = 0.0f;
 
     // Dosah zobrazeni (jednotky sveta): polozka zapecene sady, jejiz obalka je

@@ -160,7 +160,7 @@ namespace GLibpp::Render
         // Nakresli mesh jednou pro kazdou polozku. color nullptr = jen hloubka do
         // mapy stinu, orezana viewportem (DrawingState::shadowPass). depth nullptr = bez testu
         // hloubky, v poradi prikazu; jinak musi mit rozmer color. shadows a pointShadows = mapy stinu, 0 = zadna. Drateny model
-        // hloubku ignoruje. texture a normalMap = cislo textury, 0 = zadna; nesmi to byt
+        // hloubku ignoruje; mekky okraj (DrawingState::softDistance) ji cte. texture a normalMap = cislo textury, 0 = zadna; nesmi to byt
         // textura targetu, do ktereho se kresli. counter nullptr = nepocitat trojuhelniky.
         // Vertex shader materialu musi byt pripraveny (prepare), i v counter; jinak se nekresli nic.
         void drawMesh(const DrawingState& drawingState, const RenderTargetGL* color, const RenderTargetGL* depth,
@@ -222,10 +222,11 @@ namespace GLibpp::Render
             api.BindTextureUnit(2, pointShadows);
             api.BindTextureUnit(3, normalMap);
             const bool soft = constants.u[kSoftRow][0] > 0.0f && depth;
+            const uint32_t depthUnit = depth && depth->isMultisampled() ? 5 : 4;
             if (soft)
             {
                 // cte se hloubka, do ktere se prave nezapisuje; norma k tomu chce barieru
-                api.BindTextureUnit(depth->isMultisampled() ? 5 : 4, depth->texture);
+                api.BindTextureUnit(depthUnit, depth->texture);
                 api.TextureBarrier();
             }
 
@@ -261,6 +262,10 @@ namespace GLibpp::Render
                     api.BindBufferBase(gl::kShaderStorageBuffer, 5, buffers[5]);   // pocitadlo si vzalo misto barev vrcholu
                 }
                 api.DrawArraysInstanced(gl::kTriangles, 0, mesh.indexCount, int32_t(part));
+            }
+            if (soft)   // dalsi kresleni uz do ni zapisuje, nesmi zustat i mezi texturami
+            {
+                api.BindTextureUnit(depthUnit, 0);
             }
             if (wired)
             {

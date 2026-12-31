@@ -73,7 +73,13 @@ namespace GLibppTests
     void runLogTests();
     void runBackendFailureTests();
     void runOpenGLTests();
+    void runOpenGLSceneTests();
+    void runOpenGLLightTests();
     void runD3D12Tests();
+    void runD3D12SceneTests();
+    void runD3D12LightTests();
+    void runD3D12CardSceneTests();
+    void runD3D12CardLightTests();
     void runContractTests();
     void runCarTests();
 

@@ -192,10 +192,11 @@ namespace GLibpp::Render
         {
             if (const Target* map = shadowMap(h))
             {
-                api.Enable(gl::kScissorTest);
-                api.Scissor(int32_t(area.x), int32_t(area.y), int32_t(area.width), int32_t(area.height));
-                api.ClearNamedFramebufferfv(map->framebuffer, gl::kDepth, 0, &kDepthFar);
-                api.Disable(gl::kScissorTest);
+                // Ne glClearNamedFramebufferfv s nuzkami: ovladac AMD je u nej
+                // nedodrzi a smaze celou mapu (zmereno 2026-12-31).
+                api.ClearTexSubImage(map->texture, 0, int32_t(area.x), int32_t(area.y), 0,
+                                     int32_t(area.width), int32_t(area.height), 1,
+                                     gl::kDepthComponent, gl::kFloat, &kDepthFar);
             }
         }
 

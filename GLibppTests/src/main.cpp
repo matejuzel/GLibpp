@@ -95,15 +95,26 @@ namespace
         { "wheel", &GLibppTests::runWheelTests },
         { "log", &GLibppTests::runLogTests },
         { "backendfailure", &GLibppTests::runBackendFailureTests },
-        { "opengl", &GLibppTests::runOpenGLTests },
-        { "d3d12", &GLibppTests::runD3D12Tests },
+        { "opengl.base", &GLibppTests::runOpenGLTests },
+        { "opengl.scenes", &GLibppTests::runOpenGLSceneTests },
+        { "opengl.light", &GLibppTests::runOpenGLLightTests },
+        { "d3d12.base", &GLibppTests::runD3D12Tests },
+        { "d3d12.scenes", &GLibppTests::runD3D12SceneTests },
+        { "d3d12.light", &GLibppTests::runD3D12LightTests },
+        { "d3d12.cardscenes", &GLibppTests::runD3D12CardSceneTests },
+        { "d3d12.cardlight", &GLibppTests::runD3D12CardLightTests },
         { "contract", &GLibppTests::runContractTests },
     };
 
     // Je jmeno skupiny v seznamu oddelenem carkami? Prazdny seznam = vsechny.
+    // Skupina delena teckou se vybere i celkem: "d3d12" = vsechny "d3d12.neco".
     bool selected(const std::string& list, const std::string& name)
     {
-        return list.empty() || ("," + list + ",").find("," + name + ",") != std::string::npos;
+        const std::string whole = name.substr(0, name.find('.'));
+        const std::string padded = "," + list + ",";
+        return list.empty()
+            || padded.find("," + name + ",") != std::string::npos
+            || padded.find("," + whole + ",") != std::string::npos;
     }
 
     // Prvni jmeno ze seznamu, ktere zadna skupina nema; prazdne = vsechna jsou znama.
@@ -113,7 +124,7 @@ namespace
         std::string name;
         while (std::getline(in, name, ','))
         {
-            const bool known = std::any_of(std::begin(kGroups), std::end(kGroups), [&](const Group& g) { return name == g.name; });
+            const bool known = std::any_of(std::begin(kGroups), std::end(kGroups), [&](const Group& g) { return !name.empty() && selected(name, g.name); });
             if (!known)
             {
                 return name.empty() ? "(prazdne jmeno)" : name;

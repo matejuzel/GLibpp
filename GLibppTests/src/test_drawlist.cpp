@@ -149,6 +149,7 @@ namespace
             float normalStrength = 1.0f;
             float specular = 0.0f;
             float shininess = 32.0f;
+            float softDistance = 0.0f;
         };
 
         struct Call
@@ -301,6 +302,7 @@ namespace
             s.normalStrength = drawingState.normalStrength;
             s.specular = drawingState.specular;
             s.shininess = drawingState.shininess;
+            s.softDistance = drawingState.softDistance;
             return s;
         }
 
@@ -368,7 +370,8 @@ namespace
         return a.shader == b.shader && a.texture == b.texture && a.textureTint == b.textureTint
             && a.vertexShader == b.vertexShader && a.alphaTest == b.alphaTest && a.cullBack == b.cullBack
             && a.normalMap == b.normalMap && a.normalStrength == b.normalStrength
-            && a.specular == b.specular && a.shininess == b.shininess;
+            && a.specular == b.specular && a.shininess == b.shininess
+            && a.softDistance == b.softDistance;
     }
 
     // ---- assety pro testy ----
@@ -462,7 +465,7 @@ namespace
                 .vertexShader = &Assets::kVertexProgram<VertexEarthCurvature> });
             // s alfa testem: prehrani ho musi predat zarizeni stejne jako shader
             const Assets::MaterialHandle textured = res.materialRegister({ .shader = FragmentShaderId::TexturedLit,
-                .texture = texStatic, .alphaTest = true, .cullBack = true, .normalMap = texSame, .normalStrength = 2.0f, .specular = 0.25f, .shininess = 80.0f });
+                .texture = texStatic, .alphaTest = true, .cullBack = true, .normalMap = texSame, .normalStrength = 2.0f, .specular = 0.25f, .shininess = 80.0f, .softDistance = 1.5f });
             const Assets::MaterialHandle texturedCopy = res.materialRegister({ .shader = FragmentShaderId::TexturedLit,
                 .texture = texStatic, .alphaTest = true, .cullBack = true });
             const Assets::MaterialHandle wireUv = res.materialRegister({ FragmentShaderId::UvDebug, texSame, true });
@@ -631,6 +634,7 @@ namespace
             e.state.normalStrength = material.normalStrength;
             e.state.specular = specular ? material.specular : 0.0f;
             e.state.shininess = material.shininess;
+            e.state.softDistance = material.softDistance;
             e.state.texture = material.texture;
             e.state.textureTint = (debugTint && material.texture == world.texStatic) ? kStaticTint : 0xFFFFFFFFu;
             events.push_back(e);

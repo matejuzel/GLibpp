@@ -1220,9 +1220,10 @@ $mutations = @(
         @{ Old = 'r.backend.shadowMapBegin(map, whole);'
            New = 'r.backend.shadowMapBegin(map, true);' }) },
     @{ Name = "stiny: opengl smaze misto pasma celou mapu"; File = $backendGl; Edits = @(
-        @{ Old = '                api.Enable(gl::kScissorTest);
-                api.Scissor(int32_t(area.x)'
-           New = '                api.Scissor(int32_t(area.x)' }) },
+        @{ Old = 'int32_t(area.x), int32_t(area.y), 0,
+                                     int32_t(area.width), int32_t(area.height), 1,'
+           New = '0, 0, 0,
+                                     int32_t(map->descriptor.width), int32_t(map->descriptor.height), 1,' }) },
     @{ Name = "stiny: d3d12 smaze misto pasma celou mapu"; File = $backendD3D12; Edits = @(
         @{ Old = 'Target::kDepthFar, 0, 1, &part);'
            New = 'Target::kDepthFar, 0, 0, nullptr);' }) },
@@ -1237,10 +1238,8 @@ $mutations = @(
         @{ Old = 'const Vec4* const axes[] = { &c.axes.right, &c.axes.up, &c.axes.toward };'
            New = 'const Vec4* const axes[] = { &cascades[0].axes.right, &cascades[0].axes.up, &cascades[0].axes.toward };' }) },
     @{ Name = "stiny: opengl misto pasma nesmaze"; File = $backendGl; Edits = @(
-        @{ Old = 'api.Scissor(int32_t(area.x), int32_t(area.y), int32_t(area.width), int32_t(area.height));
-                api.Clear'
-           New = 'api.Scissor(0, 0, 0, 0);
-                api.Clear' }) },
+        @{ Old = 'int32_t(area.width), int32_t(area.height), 1,'
+           New = '0, 0, 1,' }) },
     @{ Name = "stiny: d3d12 misto pasma nesmaze"; File = $backendD3D12; Edits = @(
         @{ Old = 'list->ClearDepthStencilView(map->view, D3D12_CLEAR_FLAG_DEPTH, Target::kDepthFar, 0, 1, &part);'
            New = '(void)part;' }) },
@@ -1696,6 +1695,78 @@ $mutations = @(
                 && std::isfinite(material.shininess)
 '
            New = "`n" }) },
+    @{ Name = "mekky okraj: zaporny projde"; File = $resourceManager; Edits = @(
+        @{ Old = ' && material.softDistance >= 0.0f'
+           New = '' }) },
+    @{ Name = "mekky okraj: nekonecny projde"; File = $resourceManager; Edits = @(
+        @{ Old = 'std::isfinite(material.softDistance) && '
+           New = '' }) },
+    @{ Name = "mekky okraj: nepreda se z materialu"; File = $submit; Edits = @(
+        @{ Old = 'drawingState.softDistance = material.softDistance;'
+           New = '' }) },
+    @{ Name = "mekky okraj: plati i bez michani"; File = $drawConstants; Edits = @(
+        @{ Old = 'if (drawingState.blend && !wired && drawingState.softDistance'
+           New = 'if (!wired && drawingState.softDistance' }) },
+    @{ Name = "mekky okraj: plati i na dratenem modelu"; File = $drawConstants; Edits = @(
+        @{ Old = 'if (drawingState.blend && !wired && drawingState.softDistance'
+           New = 'if (drawingState.blend && drawingState.softDistance' }) },
+    @{ Name = "mekky okraj: plati i bez perspektivy"; File = $drawConstants; Edits = @(
+        @{ Old = 'projection.at(3, 2) != 0.0f'
+           New = 'true' }) },
+    @{ Name = "mekky okraj: prvky projekce prohozene"; File = $drawConstants; Edits = @(
+        @{ Old = 'projection.at(2, 2), projection.at(2, 3), 0.0f'
+           New = 'projection.at(2, 3), projection.at(2, 2), 0.0f' }) },
+    @{ Name = "mekky okraj: opengl obracene"; File = $glslMeshFragment; Edits = @(
+        @{ Old = '(away.x - away.y) / u[34].x'
+           New = '(away.y - away.x) / u[34].x' }) },
+    @{ Name = "mekky okraj: opengl hloubka neni v NDC"; File = $glslMeshFragment; Edits = @(
+        @{ Old = '2.0 * vec2(behind, gl_FragCoord.z) - 1.0'
+           New = 'vec2(behind, gl_FragCoord.z)' }) },
+    @{ Name = "mekky okraj: opengl vic vzorku cte prazdnou texturu"; File = $glslMeshFragment; Edits = @(
+        @{ Old = 'samples() > 1 ? texelFetch(sceneDepthSamples, at, 0).r : '
+           New = '' }) },
+    @{ Name = "mekky okraj: opengl hloubka se nenavaze"; File = $geometryGl; Edits = @(
+        @{ Old = 'api.BindTextureUnit(depthUnit, depth->texture);'
+           New = '' }) },
+    @{ Name = "mekky okraj: opengl bez hloubky povrch zmizi"; File = $geometryGl; Edits = @(
+        @{ Old = 'constants.u[kSoftRow][0] = 0.0f;'
+           New = '' }) },
+    @{ Name = "mekky okraj: d3d12 obracene"; File = $hlslMeshPixel; Edits = @(
+        @{ Old = '(away.x - away.y) / u[34].x'
+           New = '(away.y - away.x) / u[34].x' }) },
+    @{ Name = "mekky okraj: d3d12 hloubka neni v NDC"; File = $hlslMeshPixel; Edits = @(
+        @{ Old = '2.0 * float2(behind, position.z) - 1.0'
+           New = 'float2(behind, position.z)' }) },
+    @{ Name = "mekky okraj: d3d12 hloubka se nenavaze"; File = $geometryD3D12; Edits = @(
+        @{ Old = 'soft ? depth->sampled->index : noDepth'
+           New = 'noDepth' }) },
+    @{ Name = "mekky okraj: d3d12 bez hloubky povrch zmizi"; File = $geometryD3D12; Edits = @(
+        @{ Old = 'constants.u[kSoftRow][0] = 0.0f;'
+           New = '' }) },
+    @{ Name = "mekky okraj: d3d12 prazdne misto spatneho druhu"; File = $geometryD3D12; Edits = @(
+        @{ Old = 'area.samples > 1 ? ResourceViewsD3D12::kNoneSamples : ResourceViewsD3D12::kNone'
+           New = 'ResourceViewsD3D12::kNone' }) },
+    @{ Name = "mekky okraj: d3d12 hloubka zustane jen ke cteni"; File = $geometryD3D12; Edits = @(
+        @{ Old = 'transitionD3D12(list, *depth->texture.Get(), kReadDepth, depth->drawState());'
+           New = '' }) },
+    @{ Name = "pruhlednost vrcholu: opengl se nepouzije"; File = $glslMeshVertex; Edits = @(
+        @{ Old = 'vTint.a *= corner.opacity;'
+           New = '' }) },
+    @{ Name = "pruhlednost vrcholu: opengl misto nasobeni prepise"; File = $glslMeshVertex; Edits = @(
+        @{ Old = 'vTint.a *= corner.opacity;'
+           New = 'vTint.a = corner.opacity;' }) },
+    @{ Name = "pruhlednost vrcholu: opengl vychozi nula"; File = $glslMeshGeometry; Edits = @(
+        @{ Old = 'v.opacity = 1.0;'
+           New = 'v.opacity = 0.0;' }) },
+    @{ Name = "pruhlednost vrcholu: d3d12 se nepouzije"; File = $hlslMeshVertex; Edits = @(
+        @{ Old = 'v.tint.a *= own.opacity;'
+           New = '' }) },
+    @{ Name = "pruhlednost vrcholu: d3d12 misto nasobeni prepise"; File = $hlslMeshVertex; Edits = @(
+        @{ Old = 'v.tint.a *= own.opacity;'
+           New = 'v.tint.a = own.opacity;' }) },
+    @{ Name = "pruhlednost vrcholu: d3d12 vychozi nula"; File = $hlslMeshGeometry; Edits = @(
+        @{ Old = 'v.opacity = 1.0;'
+           New = 'v.opacity = 0.0;' }) },
     @{ Name = "relief: opengl smer nahoru prohozeny"; File = $glslMeshFragment; Edits = @(
         @{ Old = '- below * map.y'
            New = '+ below * map.y' }) },

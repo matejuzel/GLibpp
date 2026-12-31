@@ -485,37 +485,8 @@ namespace D3D12Test
         static constexpr const Assets::DxilVertexProgram* kHlsl = &kProgram;
     };
 
-    // tytez sceny jako na DIB
-    template <typename Backend>
-    void testScenes()
-    {
-        logged("");
-        BackendScenes::compareMeshes<Backend>();
-        BackendScenes::compareShading<Backend>();
-        BackendScenes::compareTextures<Backend>();
-        BackendScenes::compareMaterials<Backend>();
-        BackendScenes::compareMinified<Backend>();
-        BackendScenes::compareCapture<Backend>(12);   // anizotropni filtr i bez zmensenych urovni
-        BackendScenes::testAntialiasing<Backend>();
-        BackendScenes::testCullBack<Backend>();
-        BackendScenes::testNormalMap<Backend>();
-        BackendScenes::testSpecular<Backend>();
-        BackendScenes::testShadows<Backend>();
-        BackendScenes::testPointLights<Backend>();
-        BackendScenes::testTargetRead<Backend>();
-        BackendScenes::testShadowMapRead<Backend>();
-        BackendScenes::testDepthPanel<Backend>();
-        BackendScenes::testShadowPanel<Backend>();
-        BackendScenes::testPointShadowPanel<Backend>();
-        BackendScenes::compareTriangleCounts<Backend>();
-        check(logged("selhal") == 0, "d3d12 sceny: zadna ohlasena chyba");
-    }
-
     void testDrawing()
     {
-        testScenes<GuardedBackendWarp>();
-        checkDebugLayer("sceny");
-
         BackendScenes::SceneStage<GuardedBackendWarp> s;
         const auto cube = s.add(Geometry::MeshFactory::CreateCube(1.0f));
         const auto empty = s.add(Geometry::MeshData{});
@@ -773,8 +744,8 @@ namespace D3D12Test
         using Slot = Render::ResourceViewsD3D12::Slot;
         {
             const Slot a(views), b(views);
-            check(a.index != 0 && b.index != 0 && a.index != b.index && views.cpu(a.index).ptr != views.cpu(b.index).ptr
-                && views.gpu(a.index).ptr != views.gpu(b.index).ptr, "d3d12 tabulka textur: kazdy ma sve misto a nulte je volne");
+            check(a.index > 1 && b.index > 1 && a.index != b.index && views.cpu(a.index).ptr != views.cpu(b.index).ptr
+                && views.gpu(a.index).ptr != views.gpu(b.index).ptr, "d3d12 tabulka textur: kazdy ma sve misto a prvni dve jsou volna");
         }
         std::vector<std::unique_ptr<Slot>> all;
         const std::string full = thrown([&]
@@ -784,7 +755,7 @@ namespace D3D12Test
                 all.push_back(std::make_unique<Slot>(views));
             }
         });
-        check(all.size() == Render::ResourceViewsD3D12::kSlots - 1 && contains(full, "vic textur"), "d3d12 tabulka textur: plna vyhodi vyjimku");
+        check(all.size() == Render::ResourceViewsD3D12::kSlots - 2 && contains(full, "vic textur"), "d3d12 tabulka textur: plna vyhodi vyjimku");
         all.pop_back();
         check(thrown([&] { const Slot again(views); }).empty(), "d3d12 tabulka textur: vracene misto jde pouzit znovu");
 
@@ -868,7 +839,39 @@ namespace D3D12Test
         else
         {
             check(frameOf<Render::GuardedBackendD3D12<Platform::ContextD3D12>>() == expected, "d3d12 na skutecne karte: stejne pozadi jako DIB");
-            testScenes<Render::GuardedBackendD3D12<Platform::ContextD3D12>>();
+        }
+    }
+
+    // Tytez sceny jako na DIB. Co vytkla ladici vrstva, se cte jen od softwarove
+    // karty (Warp), volajici to po scenach zkontroluje.
+    void testScenes(const char* what, void (*scenes)())
+    {
+        logged("");
+        const std::string failed = thrown(scenes);
+        check(failed.empty(), std::string("d3d12 ") + what + ": nic nevyhodi" + (failed.empty() ? failed : ": " + failed));
+        check(logged("selhal") == 0, std::string("d3d12 ") + what + ": zadna ohlasena chyba");
+    }
+
+    bool hasCard()
+    {
+        const std::string missing = thrown([] { Platform::ContextD3D12 probe; });
+        if (!missing.empty())
+        {
+            std::printf("PRESKOCENO: %s\n", missing.c_str());
+        }
+        return missing.empty();
+    }
+
+    // Kazda skupina muze bezet sama ve svem procesu, vrstvu si proto zapne kazda.
+    void begin(const char* name)
+    {
+        section(name);
+        // jen jednou za beh: zapnuti by odebralo zarizeni, ktera uz ziji
+        static const bool enabled = enableDebugLayer();
+        debugLayer = enabled;
+        if (!debugLayer)
+        {
+            std::printf("PRESKOCENO: ladici vrstva Direct3D 12 neni nainstalovana, jeji kontroly se nekonaji\n");
         }
     }
 
@@ -885,12 +888,7 @@ namespace D3D12Test
 
 void GLibppTests::runD3D12Tests()
 {
-    section("Direct3D 12");
-    D3D12Test::debugLayer = D3D12Test::enableDebugLayer();
-    if (!D3D12Test::debugLayer)
-    {
-        std::printf("PRESKOCENO: ladici vrstva Direct3D 12 neni nainstalovana, jeji kontroly se nekonaji\n");
-    }
+    D3D12Test::begin("Direct3D 12");
     const std::string failed = D3D12Test::thrown([]
     {
         D3D12Test::testClear();
@@ -913,4 +911,48 @@ void GLibppTests::runD3D12Tests()
     check(failed.empty(), "d3d12: backend nic nevyhodi" + (failed.empty() ? failed : ": " + failed));
     D3D12Test::logged("");
     D3D12Test::testChoice();
+}
+
+void GLibppTests::runD3D12SceneTests()
+{
+    D3D12Test::begin("Direct3D 12 - sceny");
+    D3D12Test::testScenes("sceny", []
+    {
+        BackendScenes::runDrawingScenes<D3D12Test::GuardedBackendWarp>(12);   // anizotropni filtr i bez zmensenych urovni
+    });
+    D3D12Test::checkDebugLayer("sceny");
+}
+
+void GLibppTests::runD3D12LightTests()
+{
+    D3D12Test::begin("Direct3D 12 - svetlo a stiny");
+    D3D12Test::testScenes("svetlo a stiny", []
+    {
+        BackendScenes::runLightScenes<D3D12Test::GuardedBackendWarp>();
+    });
+    D3D12Test::checkDebugLayer("svetlo a stiny");
+}
+
+void GLibppTests::runD3D12CardSceneTests()
+{
+    D3D12Test::begin("Direct3D 12 - sceny na skutecne karte");
+    if (D3D12Test::hasCard())
+    {
+        D3D12Test::testScenes("sceny na karte", []
+        {
+            BackendScenes::runDrawingScenes<Render::GuardedBackendD3D12<Platform::ContextD3D12>>(12);
+        });
+    }
+}
+
+void GLibppTests::runD3D12CardLightTests()
+{
+    D3D12Test::begin("Direct3D 12 - svetlo a stiny na skutecne karte");
+    if (D3D12Test::hasCard())
+    {
+        D3D12Test::testScenes("svetlo a stiny na karte", []
+        {
+            BackendScenes::runLightScenes<Render::GuardedBackendD3D12<Platform::ContextD3D12>>();
+        });
+    }
 }
