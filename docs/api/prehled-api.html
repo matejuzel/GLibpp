@@ -134,7 +134,7 @@ for (size_t i = 1; i &lt; args.size(); i += 2)
   <tr><td><code>splitView</code></td><td>false</td><td>vpravo živě hloubka a mapa stínů; za běhu klávesa F8</td></tr>
   <tr><td><code>screenshotFolder</code></td><td>"work/screens"</td><td>kam klávesa F9 uloží snímek; prázdné = vypnuto</td></tr>
   <tr><td><code>presenter</code></td><td>Auto</td><td><code>Auto</code>, <code>GDI</code>, <code>D3D11</code>, <code>D3D12</code>; poslední jde jen s backendem D3D12</td></tr>
-  <tr><td><code>console</code></td><td>vypnutá</td><td>konzole ve hře: <code>.enabled</code>, <code>.key</code> (výchozí vlnovka pod Esc), <code>.height</code> (část výšky obrazu), <code>.font</code> a <code>.commandFile</code> = soubor, ze kterého se za běhu čtou další příkazy. Víc u <a href="#registercommands">registerCommands</a></td></tr>
+  <tr><td><code>console</code></td><td>vypnutá</td><td>konzole ve hře: <code>.enabled</code>, <code>.key</code> (výchozí vlnovka pod Esc), <code>.height</code> (část výšky obrazu), <code>.font</code>, <code>.folder</code> = složka, kam si konzole ukládá historii, pohledy a zkratky (prázdná = nic), a <code>.commandFile</code> = soubor, ze kterého se za běhu čtou další příkazy; odpovědi píše vedle do souboru s příponou <code>.answers</code>. Víc u <a href="#registercommands">registerCommands</a></td></tr>
   <tr><td><code>textInput</code></td><td>false</td><td>hra dostává napsané znaky ve <code>step.input.text</code>; s konzolí se zapne samo</td></tr>
   <tr><td><code>racingWheel, racingWheelLog</code></td><td>false</td><td>čtení volantu G27 / G29 a jeho výpis</td></tr>
   <tr><td><code>render</code></td><td>–</td><td>nastavení vykreslování, další tabulka</td></tr>
@@ -249,6 +249,7 @@ if (step.input.keyboard.wasPressed(Input::KeyMap::KEY_ESC))
   <tr><td><code>state</code></td><td>složený stav pro tento okamžik</td></tr>
   <tr><td><code>frame.framebuffer, frame.depthbuffer</code></td><td>barva a hloubka okna</td></tr>
   <tr><td><code>frame.viewport</code></td><td>velikost obrazu; <code>computeAspectRatio()</code> = poměr stran</td></tr>
+  <tr><td><code>frame.pointLights</code></td><td>kolik bodových světel smí být v záběru; za běhu se může změnit</td></tr>
 </table>
 <pre><code>const Geometry::Camera camera(
     Vec4(0.0f, 2.0f, 6.0f, 1.0f),      // odkud
@@ -335,13 +336,13 @@ struct RostouciStav
 <h3 id="registercommands">registerCommands: konzole</h3>
 <p><span class="thr logic">logika</span></p>
 <p><code>void registerCommands(Host::CommandTable&lt;State&gt;&amp; commands) const</code></p>
-<p>Nepovinná metoda: tvoje příkazy pro konzoli, kterou hráč otevře klávesou pod Esc (vlnovka). Příkaz má tvar <b>kategorie, co, parametry</b>: <code>set speed 50</code>, <code>show speed</code>, <code>set camera 10 2 -5</code>. Parametrů může být kolik chceš. Při psaní konzole vpravo ukazuje, jak pokračovat, a Tab doplňuje. Příkaz běží na začátku kroku, před <code>update</code>, a smí měnit stav; má-li hra vlastní <code>Simulation</code>, dostane ji. Engine sám přidá <code>show help</code>, <code>save screenshot</code>, <code>clear</code> a <code>quit</code>.</p>
+<p>Nepovinná metoda: tvoje příkazy pro konzoli, kterou hráč otevře klávesou pod Esc (vlnovka). Příkaz má tvar <b>kategorie, co, parametry</b>: <code>set speed 50</code>, <code>show speed</code>, <code>set camera 10 2 -5</code>. Parametrů může být kolik chceš. Při psaní konzole ukazuje, jak pokračovat; šipka dolů vybírá z nabídky, Enter zvolí, Tab doplní. Víc příkazů na řádku odděluje <code>&amp;&amp;</code>. Příkaz běží na začátku kroku, před <code>update</code>, a smí měnit stav; má-li hra vlastní <code>Simulation</code>, dostane ji. Engine sám přidá <code>show help</code>, <code>show settings</code>, <code>reset</code>, <code>save view</code> / <code>load view</code>, <code>bind</code>, <code>alias</code>, <code>exec</code>, <code>copy</code>, <code>save screenshot</code>, <code>show fps</code>, <code>wait</code>, <code>clear</code>, <code>quit</code> a nastavení vykreslování (<code>set msaa</code>, <code>set lights</code>, <code>set shadowmap</code>, <code>set vsync</code>, <code>set backend</code> …). Co vypíše <code>show</code>, musí přijmout i <code>set</code>, protože z toho žije <code>reset</code>, <code>copy</code> a <code>save view</code>.</p>
 <table>
   <tr><th>Parametr</th><th>Význam</th></tr>
   <tr><td><code>addVariable</code></td><td>nastavení, které je přímo číslo, <code>bool</code> nebo <code>std::string</code>: jméno, popis, funkce vracející odkaz, u čísla i nejmenší a největší hodnota. Vzniknou z něj příkazy <code>set</code> a <code>show</code></td></tr>
   <tr><td><code>addSetting</code></td><td>totéž, když je potřeba víc parametrů nebo něco spočítat: popis, funkce pro <code>show</code> a funkce pro <code>set</code>, která při špatných parametrech vrátí <code>false</code></td></tr>
-  <tr><td><code>add</code></td><td>jakýkoli jiný příkaz: popis a funkce <code>(stav, parametry, výstup)</code>; <code>výstup.print(text)</code> píše do konzole</td></tr>
-  <tr><td><code>CommandInfo</code></td><td><code>.name</code>, <code>.parameters</code> (jak je napovědět), <code>.description</code>, <code>.choices</code> (nabídka pro první parametr)</td></tr>
+  <tr><td><code>add</code></td><td>jakýkoli jiný příkaz: popis a funkce <code>(stav, parametry, výstup)</code>; <code>výstup.print(text)</code> píše do konzole, <code>výstup.fail(text)</code> oznámí chybu a zastaví příkazy za <code>&amp;&amp;</code></td></tr>
+  <tr><td><code>CommandInfo</code></td><td><code>.name</code>, <code>.parameters</code> (jak je napovědět), <code>.description</code>, <code>.choices</code> (nabídka pro první parametr), <code>.partOfView = false</code> = nepatří do <code>save view</code> ani <code>reset all</code></td></tr>
   <tr><td><code>CommandArguments</code></td><td><code>number(pořadí, kam)</code> a <code>flag(pořadí, kam)</code> vrátí <code>false</code>, když parametr nesedí; <code>text(pořadí)</code>, <code>count()</code></td></tr>
 </table>
 <pre><code>void registerCommands(Host::CommandTable&lt;State&gt;&amp; commands) const
@@ -386,10 +387,10 @@ out.setDepthbuffer(frame.depthbuffer);</code></pre>
 <h3 id="setview">setView, setProjection</h3>
 <p><span class="thr render">render</span></p>
 <p><code>void setView(const Mtx4&amp; matrix) / void setProjection(const Mtx4&amp; matrix)</code></p>
-<p>Kamera: odkud se kouká a jak široce. Stíny, mlha a měkké okraje potřebují perspektivní projekci.</p>
+<p>Kamera: odkud se kouká a jak široce. Rovnoběžnou projekci (půdorys, izometrický pohled) dá <code>Mtx4::Orthographic(výška v metrech, poměr stran, near, far)</code>; mlhu, stíny slunce a měkké okraje s ní engine zatím nekreslí.</p>
 <table>
   <tr><th>Parametr</th><th>Význam</th></tr>
-  <tr><td><code>matrix</code></td><td>pohled z <code>Camera::calculateViewMatrix()</code>, projekce z <code>Mtx4::Perspective</code></td></tr>
+  <tr><td><code>matrix</code></td><td>pohled z <code>Camera::calculateViewMatrix()</code>, projekce z <code>Mtx4::Perspective</code> nebo <code>Mtx4::Orthographic</code></td></tr>
 </table>
 <pre><code>out.setView(Mtx4::LookAt(Vec4(0, 2, 6, 1), Vec4(0, 0, 0, 1), Vec4(0, 1, 0, 0)));
 out.setProjection(Mtx4::Perspective(Math::deg2rad(60.0f), frame.viewport.computeAspectRatio(), 0.1f, 500.0f));</code></pre>

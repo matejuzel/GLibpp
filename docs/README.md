@@ -32,6 +32,8 @@ Dokumentace se píše zároveň s kódem jako ručně psané HTML stránky (rozh
 | Datum | Dokument | Stav |
 |---|---|---|
 | 2026-12-14 | [Engine-1: jakých závislostí na zařízení jsme se zbavili](analyzy/2026-12-14-engine-1-zavislosti.html) | **aktuální** – schéma před a po (HTML, otevři v prohlížeči); kapacita draw listu varianta B |
+| 2026-12-31 | [Revize API enginu z pohledu klienta](analyzy/2026-12-31-revize-api.md) | **aktuální** – původní znění; úkoly Engine-34 až 43 a Funkce-91 až 93 |
+| 2026-12-31 | [Revize konzole a jejích příkazů](analyzy/2026-12-31-revize-konzole.md) | **aktuální** – původní znění; úkol Funkce-90 |
 | 2026-12-10 | [Volant G27 / G29 – návrh API](analyzy/2026-12-10-volant-api.md) | **aktuální** – návrh Funkce-6 po nezávislé revizi; podle něj se implementuje |
 | 2026-12-08 | [Kvalita a architektura](analyzy/2026-12-08-kvalita-a-architektura.md) | **aktuální** – nálezy, nezávislé přezkoumání a doporučené pořadí prací |
 | 2026-08-31 | [GPU backend pro AMD Radeon](analyzy/2026-08-31-amd-backend.md) | rozvaha, nic z ní není implementováno |
