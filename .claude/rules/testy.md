@@ -12,6 +12,8 @@ The solution holds a second project, **`GLibppTests`** (`GLibppTests/`, x64 only
 ./x64/Debug/GLibppTests.exe                           # all, only with the owner's yes (CLAUDE.md)
 ```
 
+The two slow suites are split into groups that can run at the same time, each in its own process: `opengl.base`, `opengl.scenes`, `opengl.light` and `d3d12.base`, `d3d12.scenes`, `d3d12.light` (software card with the debug layer), `d3d12.cardscenes`, `d3d12.cardlight` (the real card). `--only opengl` or `--only d3d12` still runs all parts of one suite. A new scene for both backends goes into `BackendScenes::runDrawingScenes` or `runLightScenes`, one place for all of them.
+
 It tests the **real** engine headers, not copies of the algorithms — `test_rasterizer.cpp` builds actual `RenderTargetDIB` targets (a small 40×40 DIB section plus a depth target) and calls the shipping `RasterizerDIB`. The engine's few `.cpp` files are compiled straight into the test project through `GlibEngine.props` (core group only, `GlibEngineWindow` false); there is no static library. Add new suites by declaring `runXxxTests()` in `TestRunner.h`, calling it from `main.cpp`, and adding the file to `GLibppTests.vcxproj` (+ `.filters`).
 
 **The DIB backend runs without a window, and `test_backend.cpp` uses that** to test the whole path mesh → pixels through the public `GuardedBackend` interface (register a mesh and a texture, set up a `DrawingState`, `drawMesh` / `drawAxis` / `clear`, read the pixels back from the target). The backend knows no window (`Present-2`). This is how to render a picture from the backend with no application around it.
