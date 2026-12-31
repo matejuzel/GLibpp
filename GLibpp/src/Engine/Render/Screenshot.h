@@ -14,11 +14,13 @@ namespace GLibpp::Render
 
     // Projekce, se kterou draw list kresli prvni objekt do hloubky depthbuffer
     // (dalsi projekce byvaji zrcatka a panely). Bez takoveho kresleni neplatny.
-    inline DepthRange depthRangeOf(const DrawCommand* begin, const DrawCommand* end, TargetHandle depthbuffer) noexcept
+    // boundAtStart = depthbuffer je navazany uz pred prvnim commandem.
+    inline DepthRange depthRangeOf(const DrawCommand* begin, const DrawCommand* end, TargetHandle depthbuffer,
+                                   bool boundAtStart = false) noexcept
     {
         using Kind = DrawCommand::Kind;
         DepthRange range;
-        bool bound = false;
+        bool bound = boundAtStart;
         for (const DrawCommand* c = begin; c != end; ++c)
         {
             switch (c->kind)

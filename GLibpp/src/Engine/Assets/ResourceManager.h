@@ -145,6 +145,9 @@ namespace GLibpp::Assets
         // Dva handly se shodnym obsahem jsou dva ruzne materialy a jejich
         // instance se do spolecne davky neslouci - co ma vypadat stejne, ma
         // sdilet handle.
+        // Vlastnost, ktera se s ostatnimi nemuze projevit na zadnem backendu
+        // (normalova mapa se shaderem bez svetla, zkresleni bez mapy, ...),
+        // chyba neni: material vznikne a kazdy druh se jednou ohlasi varovanim.
         MaterialHandle materialRegister(const Material& material)
         {
             if (rejected(isFrozen(), Misuse::AfterFreeze, "materialRegister"))
@@ -171,7 +174,9 @@ namespace GLibpp::Assets
             {
                 return MATERIAL_HANDLE_INVALID;
             }
-            return materials.add(Material(material));
+            const MaterialHandle handle = materials.add(Material(material));
+            warnAboutIdleProperties(material, handle);
+            return handle;
         }
 
         // Material podle handlu; MATERIAL_HANDLE_INVALID = vychozi material
@@ -462,6 +467,59 @@ namespace GLibpp::Assets
 
         static constexpr uint32_t kNoTint = 0xFFFFFFFFu;
 
+        // Vlastnosti materialu, ktere se s ostatnimi neprojevi (Engine-35). Hra by
+        // jinak hledala, proc neni nic videt. Drateny model vetsinu vlastnosti
+        // ignoruje z podstaty, u nej se nehlasi nic.
+        void warnAboutIdleProperties(const Material& material, MaterialHandle handle) noexcept
+        {
+            if (material.wireframe)
+            {
+                return;
+            }
+            const bool lit = usesNormalMap(material.shader);
+            const bool hasNormalMap = material.normalMap != TEXTURE_HANDLE_INVALID;
+            const bool distorts = material.distortion > 0.0f;
+
+            // TexturedLit s texturou a UvDebug vraci vzdy plnou alfu; tu pak muze
+            // zeslabit jen ztraceni u kamery nebo mekky okraj (zmeni to Engine-36)
+            const bool alwaysOpaque = material.shader == FragmentShaderId::UvDebug
+                || (material.shader == FragmentShaderId::TexturedLit && material.texture != TEXTURE_HANDLE_INVALID);
+            const bool fades = material.nearFadeStart > 0.0f || material.softDistance > 0.0f;
+
+            warnIdle(material.blend && alwaysOpaque && !fades && !distorts, IdleProperty::Blend, handle,
+                     "blend: shader vraci plnou alfu, povrch bude nepruhledny (TexturedLitColored alfu cte)");
+            warnIdle(hasNormalMap && !lit, IdleProperty::NormalMap, handle,
+                     "normalMap: shader nepocita se svetlem (usesNormalMap)");
+            warnIdle(material.specular > 0.0f && !lit, IdleProperty::Specular, handle,
+                     "specular: shader nepocita se svetlem (usesNormalMap)");
+            warnIdle(distorts && !material.blend, IdleProperty::Distortion, handle, "distortion: plati jen s blend");
+            warnIdle(distorts && material.blend && !(lit && hasNormalMap), IdleProperty::DistortionShader, handle,
+                     "distortion: bez normalMap a shaderu se svetlem se povrch nenakresli vubec");
+            warnIdle(material.softDistance > 0.0f && !material.blend, IdleProperty::SoftDistance, handle,
+                     "softDistance: plati jen s blend");
+        }
+
+        // Druh varovani; kazdy se hlasi jednou (bit v idleReported).
+        enum class IdleProperty : uint32_t
+        {
+            Blend,
+            NormalMap,
+            Specular,
+            Distortion,
+            DistortionShader,
+            SoftDistance,
+        };
+
+        void warnIdle(bool idle, IdleProperty kind, MaterialHandle handle, const char* what) noexcept
+        {
+            const uint32_t bit = 1u << static_cast<uint32_t>(kind);
+            if (!idle || (idleReported.fetch_or(bit, std::memory_order_relaxed) & bit) != 0)
+            {
+                return;
+            }
+            Core::Log::warning("material %u: %s; dalsi takovy se nehlasi", static_cast<unsigned>(handle.index), what);
+        }
+
         bool isNoneOrValid(TextureHandle h) const noexcept
         {
             return h == TEXTURE_HANDLE_INVALID || textures.isValid(h);
@@ -531,6 +589,7 @@ namespace GLibpp::Assets
         std::vector<uint32_t> debugTints;
         std::atomic<bool> frozen{ false };
         std::atomic<uint32_t> reported{ 0 };   // bit = Misuse, ktery uz byl nahlasen
+        std::atomic<uint32_t> idleReported{ 0 };   // bit = druh varovani warnAboutIdleProperties
     };
 
 }

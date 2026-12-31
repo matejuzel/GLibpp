@@ -20,9 +20,7 @@
 #include <utility>
 #include <vector>
 
-#include "HostBackends.h"
-#include "CommandLineWin32.h"
-#include "FatalErrorWin32.h"
+#include "HostMain.h"
 
 #include "DrawCommand.h"
 #include "DrawListSource.h"
@@ -46,7 +44,6 @@ namespace
     namespace Geometry = GLibpp::Geometry;
     namespace Host = GLibpp::Host;
     namespace Input = GLibpp::Input;
-    namespace Platform = GLibpp::Platform;
     namespace Render = GLibpp::Render;
 
     constexpr float kRadius = 0.4f;
@@ -96,7 +93,7 @@ namespace
     {
         std::vector<VisibleBall> balls;
 
-        friend void SlerpInto(BallsState& out, const BallsState& a, const BallsState& b, float t)
+        friend void LerpInto(BallsState& out, const BallsState& a, const BallsState& b, float t)
         {
             const size_t count = std::min(a.balls.size(), b.balls.size());
             for (size_t i = 0; i < count; ++i)
@@ -440,12 +437,7 @@ namespace
                 Vec4(0.0f, 1.0f, 0.0f, 0.0f),
                 GLibpp::Math::deg2rad(45.0f), 0.1f, 100.0f);
 
-            out.setFramebuffer(frame.framebuffer);
-            out.setDepthbuffer(frame.depthbuffer);
-            out.setView(camera.calculateViewMatrix());
-            const float aspectRatio = frame.viewport.computeAspectRatio();
-            out.setProjection(Mtx4::Perspective(camera.fovRad, aspectRatio, camera.nearZ, camera.farZ));
-            out.setViewport(frame.viewport);
+            out.setCamera(camera, frame.viewport);
             out.clear(Core::Color(24, 28, 40));
 
             // barva je v kazde kulicce, mesh a material spolecne - jedna davka
@@ -465,60 +457,31 @@ namespace
 
 int main()
 {
-    try
+    return Host::runMain("Kulicky", [](Host::Arguments& arguments)
     {
         Game game;
 
-        // okno na nejmensi obrazovce, logika 60 Hz; dalsi volby u Host::Settings
+        // okno na nejmensi obrazovce, logika 60 Hz, backend vybere engine (auto =
+        // CUDA, kdyz je v exe a na stroji odpovi, jinak DIB); dalsi volby u Host::Settings
         Host::Settings settings;
         settings.width = 800;
         settings.height = 600;
         settings.title = "Kulicky";
 
-        // auto = CUDA, kdyz je v exe a na stroji odpovi, jinak DIB
-        Host::BackendRequest backend = Host::BackendRequest::Auto;
-
-        const std::vector<std::string> args = Platform::commandLineArgumentsUtf8();   // prvni je program
-        for (size_t i = 1; i < args.size(); ++i)
+        while (arguments.next())
         {
-            const std::string name = args[i];
-            if (name != "--backend" && name != "--present" && name != "--pocet")
-            {
-                throw std::runtime_error("neznamy prepinac: " + name
-                    + " (znam " + std::string(Host::kHostOptionsHelp) + " a --pocet)");
-            }
-            if (++i == args.size())
-            {
-                throw std::runtime_error("prepinac " + name + " potrebuje hodnotu");
-            }
-            if (Host::applyHostOption(name, args[i], backend, settings.presenter))
+            if (Host::applyHostOption(arguments, settings))
             {
                 continue;
             }
-            if (name == "--pocet")
+            if (arguments.name() == "--pocet")
             {
-                const char* const end = args[i].data() + args[i].size();
-                const auto result = std::from_chars(args[i].data(), end, game.count);
-                const bool isNumber = result.ec == std::errc() && result.ptr == end;
-                const bool inRange = game.count >= kMinCount && game.count <= kMaxCount;
-                if (!isNumber || !inRange)
-                {
-                    throw std::runtime_error("--pocet: '" + args[i] + "' neni cele cislo od 10 do 600");
-                }
+                game.count = arguments.number(kMinCount, kMaxCount, "kulicek");
                 continue;
             }
+            arguments.unknown("--pocet");
         }
 
-        Host::runWithBackend(game, settings, backend);
-    }
-    catch (const std::exception& error)
-    {
-        return Platform::reportFatalError(error.what(), "Kulicky");
-    }
-    catch (...)
-    {
-        return Platform::reportFatalError("neznama chyba (vyjimka, ktera neni std::exception)", "Kulicky");
-    }
-
-    return 0;
+        Host::runWithBackend(game, settings);
+    });
 }

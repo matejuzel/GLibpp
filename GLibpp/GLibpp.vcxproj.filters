@@ -752,6 +752,18 @@
     <ClInclude Include="src\Engine\Input\ButtonStates.h">
       <Filter>Zdrojové soubory\Engine\Input</Filter>
     </ClInclude>
+    <ClInclude Include="src\Engine\Geometry\FreeLook.h">
+      <Filter>Zdrojové soubory\Engine\Geometry</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Engine\Host\HostMain.h">
+      <Filter>Zdrojové soubory\Engine\Host</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Engine\Input\WindowSize.h">
+      <Filter>Zdrojové soubory\Engine\Input</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Engine\Render\BackendFeatures.h">
+      <Filter>Zdrojové soubory\Engine\Render</Filter>
+    </ClInclude>
     <ClInclude Include="src\Engine\Input\InputState.h">
       <Filter>Zdrojové soubory\Engine\Input</Filter>
     </ClInclude>

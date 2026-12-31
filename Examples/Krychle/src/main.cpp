@@ -25,8 +25,8 @@
 //   - matematika (Mtx4, Vec4, Quaternion) a kamera (Geometry::Camera)
 //   - titulek okna: Host::Settings::title zustava na zacatku radku se
 //     statistikami (Engine-7)
-//   - prepinace hostitele --backend a --present (Host::applyHostOption) a
-//     argumenty v UTF-8 (Platform::commandLineArgumentsUtf8)
+//   - telo main (Host::runMain): argumenty v UTF-8 (Host::Arguments),
+//     prepinace hostitele (Host::applyHostOption) a okno s chybou
 //   - prekladane jednotky enginu jednim importem GlibEngine.props (Build-11);
 //     preklada se i ControllerDirectInput (volant), i kdyz ho krychle
 //     nepouziva - HostPlatformWin32.h drzi ovladani vlakna ovladace
@@ -42,12 +42,8 @@
 // kamkoli do okna. Od te chvile ji otaci jen tazeni mysi s drzenym levym
 // tlacitkem. ESC nebo zavreni okna ukonci program.
 //
-// Prepinace: --backend auto|dib|cuda|opengl|d3d12, --present auto|gdi|d3d11|d3d12
-
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#include <windows.h>
+// Prepinace: jen spolecne, viz Host::applyHostOption (--backend, --present,
+// --stats, --telemetrie, --bez-vsync, --pohledy)
 
 #include <cstddef>
 #include <exception>
@@ -55,9 +51,7 @@
 #include <string>
 #include <vector>
 
-#include "HostBackends.h"
-#include "CommandLineWin32.h"
-#include "FatalErrorWin32.h"
+#include "HostMain.h"
 
 #include "DrawCommand.h"
 #include "DrawListSource.h"
@@ -80,7 +74,6 @@ namespace
     namespace Geometry = GLibpp::Geometry;
     namespace Host = GLibpp::Host;
     namespace Input = GLibpp::Input;
-    namespace Platform = GLibpp::Platform;
     namespace Render = GLibpp::Render;
 
     // Stav sveta: natoceni krychle a to, jestli ji uz prevzala mys.
@@ -106,17 +99,11 @@ namespace
 
     // Hra: typ, ktery se preda hostiteli. Co musi mit, rikaji koncepty
     // Host::GameLogic (setup, update) a Render::DrawListSource (State,
-    // drawListCapacity, buildDrawList).
+    // Slerp, buildDrawList).
     struct CubeGame
     {
 
         using State = CubeState;
-
-        // snimek krychle ma 8 commandu
-        size_t drawListCapacity() const
-        {
-            return 16;
-        }
 
         // Co se kresli. Nastavi se v setup, tedy pred startem vykreslovani, a
         // pak uz se nemeni - proto nemusi cestovat ve stavu.
@@ -194,12 +181,7 @@ namespace
                 0.1f,                           // nejblizsi videna vzdalenost
                 50.0f);                        // nejvzdalenejsi
 
-            out.setFramebuffer(frame.framebuffer);
-            out.setDepthbuffer(frame.depthbuffer);
-            out.setView(camera.calculateViewMatrix());
-            const float aspectRatio = frame.viewport.computeAspectRatio();
-            out.setProjection(Mtx4::Perspective(camera.fovRad, aspectRatio, camera.nearZ, camera.farZ));
-            out.setViewport(frame.viewport);
+            out.setCamera(camera, frame.viewport);
             out.clear(Core::Color(24, 28, 40));
 
             const Mtx4 world = state.orientation.toMatrix();
@@ -216,45 +198,26 @@ namespace
 
 int main()
 {
-    try
+    return Host::runMain("Krychle", [](Host::Arguments& arguments)
     {
         CubeGame game;
 
-        // okno 800 x 600 na nejmensi obrazovce (vychozi volba), logika 60 Hz
+        // okno na nejmensi obrazovce, logika 60 Hz, backend vybere engine (auto =
+        // CUDA, kdyz je v exe a na stroji odpovi, jinak DIB); dalsi volby u Host::Settings
         Host::Settings settings;
         settings.width = 800;
         settings.height = 600;
         settings.title = "Krychle";
 
-        // backend vybere engine (auto: s CUDA toolkitem CUDA, jinak DIB),
-        // prepinace prikazove radky ho prebiji
-        Host::BackendRequest backend = Host::BackendRequest::Auto;
-        const std::vector<std::string> args = Platform::commandLineArgumentsUtf8();   // prvni je program
-        for (size_t i = 1; i < args.size(); ++i)
+        while (arguments.next())
         {
-            const std::string name = args[i];
-            if (name != "--backend" && name != "--present")
+            if (Host::applyHostOption(arguments, settings))
             {
-                throw std::runtime_error("neznamy prepinac: " + name
-                    + " (znam " + std::string(Host::kHostOptionsHelp) + ")");
+                continue;
             }
-            if (++i == args.size())
-            {
-                throw std::runtime_error("prepinac " + name + " potrebuje hodnotu");
-            }
-            Host::applyHostOption(name, args[i], backend, settings.presenter);
+            arguments.unknown();
         }
 
-        Host::runWithBackend(game, settings, backend);
-    }
-    catch (const std::exception& error)
-    {
-        return Platform::reportFatalError(error.what(), "Krychle");
-    }
-    catch (...)
-    {
-        return Platform::reportFatalError("neznama chyba (vyjimka, ktera neni std::exception)", "Krychle");
-    }
-
-    return 0;
+        Host::runWithBackend(game, settings);
+    });
 }

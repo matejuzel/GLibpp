@@ -186,8 +186,8 @@ namespace
             "typ hry: stav, ktery nejde priradit, nevyhovuje");
         check(!Render::DrawListSource<GameOf<const GoodState>>,
             "typ hry: konstantni typ stavu nevyhovuje");
-        check(!Render::DrawListSource<NoCapacityGame>,
-            "typ hry: bez kapacity draw listu nevyhovuje");
+        check(Render::DrawListSource<NoCapacityGame>,
+            "typ hry: bez kapacity draw listu vyhovuje (RenderSettings::drawCommands)");
         check(!Render::DrawListSource<MutatingCapacityGame>,
             "typ hry: kapacita draw listu, ktera neni const, nevyhovuje");
         check(!Render::DrawListSource<ByValueGame>,
@@ -417,24 +417,17 @@ namespace
                 firstUse = (std::min)(firstUse, firstOf(*list, k));
             }
 
-            const size_t fb = firstOf(*list, Kind::SetFramebuffer);
-            const size_t depth = firstOf(*list, Kind::SetDepthbuffer);
-            const size_t vp = firstOf(*list, Kind::SetViewport);
+            // targety okna a viewport nastavuje FramePipeline uz pred seznamem (Engine-34)
             const size_t v = firstOf(*list, Kind::SetView);
             const size_t p = firstOf(*list, Kind::SetProjection);
-            const bool all = fb < firstUse && depth < firstUse && vp < firstUse && v < firstUse && p < firstUse;
-            check(all, tag + "targety, viewport, view i projekce se nastavi pred prvnim kreslenim a clearem");
+            const bool all = v < firstUse && p < firstUse;
+            check(all, tag + "view i projekce se nastavi pred prvnim kreslenim a clearem");
             if (!all)
             {
                 continue;
             }
 
             const Cmd* c = list->begin();
-            check(c[fb].target.target == kFramebuffer && c[depth].target.target == kDepthbuffer,
-                tag + "kresli se do targetu, ktere predal Renderer");
-            check(c[vp].viewport.viewport.x == viewport.x && c[vp].viewport.viewport.y == viewport.y
-                && c[vp].viewport.viewport.width == viewport.width && c[vp].viewport.viewport.height == viewport.height,
-                tag + "viewport je ten, ktery predal Renderer");
             check(sameMtx(c[v].matrix.matrix, view), tag + "view matice je z kamery sceny");
 
             const Mtx4 projection = Mtx4::Perspective(scene.camera.fovRad,

@@ -1,6 +1,7 @@
 ﻿#pragma once
 
 #include "AssetLoader.h"
+#include "BackendFeatures.h"
 #include "Commands.h"
 #include "InputState.h"
 #include "ResourceManager.h"
@@ -20,7 +21,8 @@ namespace GLibpp::Host
     {
         Assets::ResourceManager& resources;
 
-        // klientska plocha okna pri startu, v pixelech
+        // klientska plocha okna pri startu, v pixelech; za behu ji hra najde v
+        // LogicStep::input.window
         uint32_t width;
         uint32_t height;
 
@@ -56,10 +58,16 @@ namespace GLibpp::Host
         // Nikdy neceka; kontrakt u Render::TextureStreaming.
         Render::TextureStreaming& textures;
 
+        // Cim se prave kresli a co z efektu je videt (Engine-35). Mezi dvema
+        // kroky se muze zmenit (vymena backendu z konzole). V setup jeste znamo
+        // neni; pri stavbe snimku totez rika FrameInfo::features.
+        const Render::RenderingInfo rendering;
+
         // Vytvari ho LogicPipeline pro kazdy krok (testy her ho stavi
         // rucne); input a textures musi krok prezit. Hra ho jen dostava.
-        LogicStep(float dt, const Input::InputState& input, Render::TextureStreaming& textures) noexcept
-            : dt(dt), input(input), textures(textures) {}
+        LogicStep(float dt, const Input::InputState& input, Render::TextureStreaming& textures,
+                  const Render::RenderingInfo& rendering = {}) noexcept
+            : dt(dt), input(input), textures(textures), rendering(rendering) {}
 
         LogicStep(const LogicStep&) = delete;
         LogicStep& operator=(const LogicStep&) = delete;

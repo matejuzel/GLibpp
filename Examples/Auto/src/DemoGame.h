@@ -674,13 +674,7 @@ struct DemoGame
     // stav snimku - vsechno kresleni nasleduje az za nim (razeni viz DrawCommand.h)
     void startFrame(GLibpp::Render::DrawList& out, const Scene& scene, const GLibpp::Render::FrameInfo& frame) const
     {
-        const Camera& camera = scene.camera;
-        const float aspectRatio = frame.viewport.computeAspectRatio();
-        out.setFramebuffer(frame.framebuffer);
-        out.setDepthbuffer(frame.depthbuffer);
-        out.setView(camera.calculateViewMatrix());
-        out.setProjection(Mtx4::Perspective(camera.fovRad, aspectRatio, camera.nearZ, camera.farZ));
-        out.setViewport(frame.viewport);
+        out.setCamera(scene.camera, frame.viewport);
         out.clear(Color::Grayscale(clearGray));
         if (scene.fog == FogMode::Distance)
         {

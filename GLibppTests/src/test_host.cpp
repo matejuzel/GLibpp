@@ -1152,15 +1152,21 @@ namespace
         using GLibpp::Host::PresenterRequest;
         using GLibpp::Host::applyHostOption;
 
-        BackendRequest backend = BackendRequest::Auto;
-        PresenterRequest presenter = PresenterRequest::Auto;
-        check(applyHostOption("--backend", "dib", backend, presenter)
+        GLibpp::Host::Settings settings;
+        const BackendRequest& backend = settings.backend;
+        const PresenterRequest& presenter = settings.presenter;
+        const auto apply = [&settings](const char* name, const char* value)
+        {
+            GLibpp::Host::Arguments arguments({ name, value });
+            return arguments.next() && applyHostOption(arguments, settings);
+        };
+        check(apply("--backend", "dib")
             && backend == BackendRequest::DIB && presenter == PresenterRequest::Auto,
             "prepinace: --backend zapise backend a prezenter necha");
-        check(applyHostOption("--present", "gdi", backend, presenter)
+        check(apply("--present", "gdi")
             && presenter == PresenterRequest::GDI && backend == BackendRequest::DIB,
             "prepinace: --present zapise prezenter a backend necha");
-        check(!applyHostOption("--rate", "100", backend, presenter)
+        check(!apply("--rate", "100")
             && backend == BackendRequest::DIB && presenter == PresenterRequest::GDI,
             "prepinace: cizi prepinac nepatri hostiteli a nic nezmeni");
 
@@ -1168,7 +1174,7 @@ namespace
         {
             try
             {
-                applyHostOption(name, value, backend, presenter);
+                apply(name, value);
             }
             catch (const std::runtime_error&)
             {

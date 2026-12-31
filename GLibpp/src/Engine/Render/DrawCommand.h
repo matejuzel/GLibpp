@@ -4,6 +4,7 @@
 #include "Vec4.h"
 #include "Color.h"
 #include "Viewport.h"
+#include "Camera.h"
 #include "DefaultLight.h"
 #include "Font.h"
 #include "Overlay.h"
@@ -229,6 +230,10 @@ namespace GLibpp::Render
         using Command = DrawCommand;
         using Kind = Command::Kind;
 
+        // Kolik commandu ma misto snimek hry, ktera nerekne jinak
+        // (RenderSettings::drawCommands).
+        static constexpr size_t kDefaultCapacity = 4096;
+
         // Alokuje misto pro capacity commandu. Selhani alokace vyhodi
         // std::bad_alloc (FramePipeline ho pri startu vykreslovani prevede
         // na std::runtime_error s popisem).
@@ -249,10 +254,10 @@ namespace GLibpp::Render
         // Kazda metoda prida jeden command na konec seznamu. Stavove commandy
         // (set*) plati pro vse, co v seznamu nasleduje, az do dalsi zmeny.
         // Kazdy snimek zacina ve stejnem stavu, z minuleho se nic neprenasi:
-        // bez targetu, s jednotkovou matici pohledu i projekce, viewportem
-        // 800 x 600 (ne velikost okna - hra ho nastavuje sama, obvykle z
-        // FrameInfo), se svetlem od kamery (ambient kDefaultAmbient) a bez
-        // ladiciho odstinu. Shader a textura stavem seznamu nejsou: patri
+        // kresli se do barvy a hloubky okna na celou jeho plochu (FrameInfo;
+        // Engine-34), s jednotkovou matici pohledu i projekce (hra zacina
+        // setCamera a clear), se svetlem od kamery (ambient kDefaultAmbient) a
+        // bez ladiciho odstinu. Shader a textura stavem seznamu nejsou: patri
         // materialu instance (Assets::Material, backlog Registr-2).
         // Handly se tu nekontroluji. *_INVALID chyba neni (drawMesh se tise
         // preskoci, u set* znamena "zadny"). Handle, ktery neni *_INVALID a
@@ -346,6 +351,15 @@ namespace GLibpp::Render
             }
         }
 
+        // Pohled i projekce z kamery: setView a setProjection najednou. Z viewport
+        // se bere jen pomer stran - patri sem ten, do ktereho se kresli, obvykle
+        // FrameInfo::viewport. Obdelnik kresleni tim nenastavi (setViewport).
+        void setCamera(const Geometry::Camera& camera, const Viewport& viewport)
+        {
+            setView(camera.calculateViewMatrix());
+            setProjection(camera.projection(viewport.computeAspectRatio()));
+        }
+
         // Matice pohledu (svet -> kamera), napr. Camera::calculateViewMatrix.
         void setView(const Mtx4& matrix)
         {
@@ -365,8 +379,8 @@ namespace GLibpp::Render
             }
         }
 
-        // Obdelnik targetu v pixelech, do ktereho se obraz mapuje; obvykle
-        // FrameInfo::viewport (cely framebuffer). Neorezava: co presahuje
+        // Obdelnik targetu v pixelech, do ktereho se obraz mapuje; snimek zacina
+        // s FrameInfo::viewport (cele okno). Kdo kresli do textury, nastavi jeji. Neorezava: co presahuje
         // projekci, se nakresli i mimo obdelnik (az po okraj targetu); clear
         // ho take ignoruje.
         void setViewport(const Viewport& viewport)
@@ -377,8 +391,9 @@ namespace GLibpp::Render
             }
         }
 
-        // Kam se kresli barva (setFramebuffer) a hloubka (setDepthbuffer):
-        // handle z FrameInfo nebo TARGET_INVALID. Bez framebufferu se
+        // Kam se kresli barva (setFramebuffer) a hloubka (setDepthbuffer), kdyz to
+        // nema byt okno, se kterym snimek zacina. Zpatky do okna: handly z
+        // FrameInfo. TARGET_INVALID = nikam. Bez framebufferu se
         // kresleni preskoci; bez depth bufferu se kresli bez hloubkoveho
         // testu (rozhoduje poradi) a nic se neslucuje do davek. Totez kdyz ma
         // depth buffer jiny rozmer nebo pocet vzorku na pixel nez framebuffer:
@@ -713,7 +728,8 @@ namespace GLibpp::Render
             if (count >= cap)
             {
                 ++droppedCount;
-                GLIBPP_CONTRACT_ASSERT(count < cap, "DrawList je plny - zvys kapacitu (drawListCapacity hry)");
+                GLIBPP_CONTRACT_ASSERT(count < cap,
+                                       "DrawList je plny - zvys RenderSettings::drawCommands nebo drawListCapacity hry");
                 return nullptr;
             }
             Command& c = commands[count++];

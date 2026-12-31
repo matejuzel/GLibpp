@@ -25,9 +25,7 @@
 #include <string>
 #include <vector>
 
-#include "HostBackends.h"
-#include "CommandLineWin32.h"
-#include "FatalErrorWin32.h"
+#include "HostMain.h"
 
 #include "DrawCommand.h"
 #include "DrawListSource.h"
@@ -50,7 +48,6 @@ namespace
     namespace Geometry = GLibpp::Geometry;
     namespace Host = GLibpp::Host;
     namespace Input = GLibpp::Input;
-    namespace Platform = GLibpp::Platform;
     namespace Render = GLibpp::Render;
 
     // Stav sveta: vsechno, co se v case meni (polohy, natoceni, rychlosti...).
@@ -61,7 +58,7 @@ namespace
         // Stav mezi dvema kroky logiky (t 0..1) - z nej se kresli snimek. Co
         // se plynule pohybuje, interpoluj: Lerp / Slerp(a.x, b.x, t); prepinace
         // a pocitadla ber z b. Zapomenute pole se v obraze trha.
-        friend GameState Slerp(const GameState& /*a*/, const GameState& b, float /*t*/)
+        friend GameState Lerp(const GameState& /*a*/, const GameState& b, float /*t*/)
         {
             return b;
         }
@@ -75,13 +72,6 @@ namespace
         // Assety a objekty, ktere se nemeni, patri sem: nastavi je setup. Co
         // za behu pribyva, mizi nebo meni barvu, patri do stavu.
         //   Assets::MeshInstance cube;   // mesh + material + odstin
-
-        // Nejvys tolik commandu ma jeden snimek (dnes 7; kazdy drawMesh je
-        // jeden). Vola se jednou, po setup.
-        size_t drawListCapacity() const
-        {
-            return 64;
-        }
 
         // Jednou pred startem vykreslovani: registrace assetu a pocatecni stav.
         // Po navratu se uloziste zmrazi. Chyba = vyjimka (std::runtime_error).
@@ -118,12 +108,7 @@ namespace
                 0.1f,                           // nejblizsi videna vzdalenost
                 100.0f);                        // nejvzdalenejsi
 
-            out.setFramebuffer(frame.framebuffer);
-            out.setDepthbuffer(frame.depthbuffer);
-            out.setView(camera.calculateViewMatrix());
-            const float aspectRatio = frame.viewport.computeAspectRatio();
-            out.setProjection(Mtx4::Perspective(camera.fovRad, aspectRatio, camera.nearZ, camera.farZ));
-            out.setViewport(frame.viewport);
+            out.setCamera(camera, frame.viewport);
             out.clear(Core::Color(24, 28, 40));
 
             // sem kresleni:  out.drawMesh(Mtx4::Identity(), cube);
@@ -137,45 +122,26 @@ namespace
 
 int main()
 {
-    try
+    return Host::runMain("Sablona", [](Host::Arguments& arguments)
     {
         Game game;
 
-        // okno na nejmensi obrazovce, logika 60 Hz; dalsi volby u Host::Settings
+        // okno na nejmensi obrazovce, logika 60 Hz, backend vybere engine (auto =
+        // CUDA, kdyz je v exe a na stroji odpovi, jinak DIB); dalsi volby u Host::Settings
         Host::Settings settings;
         settings.width = 800;
         settings.height = 600;
         settings.title = "Sablona";
 
-        // auto = CUDA, kdyz je v exe a na stroji odpovi, jinak DIB
-        Host::BackendRequest backend = Host::BackendRequest::Auto;
-
-        const std::vector<std::string> args = Platform::commandLineArgumentsUtf8();   // prvni je program
-        for (size_t i = 1; i < args.size(); ++i)
+        while (arguments.next())
         {
-            const std::string name = args[i];
-            if (name != "--backend" && name != "--present")
+            if (Host::applyHostOption(arguments, settings))
             {
-                throw std::runtime_error("neznamy prepinac: " + name
-                    + " (znam " + std::string(Host::kHostOptionsHelp) + ")");
+                continue;
             }
-            if (++i == args.size())
-            {
-                throw std::runtime_error("prepinac " + name + " potrebuje hodnotu");
-            }
-            Host::applyHostOption(name, args[i], backend, settings.presenter);
+            arguments.unknown();
         }
 
-        Host::runWithBackend(game, settings, backend);
-    }
-    catch (const std::exception& error)
-    {
-        return Platform::reportFatalError(error.what(), "Sablona");
-    }
-    catch (...)
-    {
-        return Platform::reportFatalError("neznama chyba (vyjimka, ktera neni std::exception)", "Sablona");
-    }
-
-    return 0;
+        Host::runWithBackend(game, settings);
+    });
 }

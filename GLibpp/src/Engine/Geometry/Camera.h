@@ -30,9 +30,9 @@ inline float nearPlaneFor(float clearance, float fovRad, float aspect) noexcept
 // lookAtFrom a Lerp dopocita ze svisle osy sveta, takze kamera nema naklon do
 // strany; svisly pohled "nahoru" definovane nema (nekontroluje se).
 //
-// Projekci kamera jen nese (fovRad = svisly zorny uhel v radianech, nearZ a
-// farZ > 0 ve svetovych jednotkach); matici si sklada volajici, napr.
-// Mtx4::Perspective(camera.fovRad, aspect, camera.nearZ, camera.farZ).
+// Projekce: fovRad = svisly zorny uhel v radianech, nearZ a farZ > 0 ve
+// svetovych jednotkach, matici da projection. Kresli se s ni pres
+// DrawList::setCamera.
 // Neplatne hodnoty (cil v miste kamery, nearZ <= 0) se nekontroluji.
 struct Camera
 {
@@ -43,6 +43,10 @@ public:
     float nearZ;
     float farZ;
     float fovRad;
+
+    // Rovnobezna projekce: kolik jednotek sveta se vejde na vysku obrazu
+    // (Mtx4::Orthographic), fovRad se pak nepouzije. 0 = perspektiva.
+    float orthographicHeight = 0.0f;
 private:
     Vec4 target; // bod, na ktery se kamera diva
     Vec4 up;     // smer "nahoru" pro LookAt
@@ -78,6 +82,17 @@ public:
         return Mtx4::LookAt(position, target, up);
     }
 
+    // Matice projekce pro DrawList::setProjection; aspect = sirka / vyska obrazu
+    // (Render::Viewport::computeAspectRatio).
+    Mtx4 projection(float aspect) const
+    {
+        if (orthographicHeight > 0.0f)
+        {
+            return Mtx4::Orthographic(orthographicHeight, aspect, nearZ, farZ);
+        }
+        return Mtx4::Perspective(fovRad, aspect, nearZ, farZ);
+    }
+
     // Postavi kameru do pos a natoci ji na tar (kamera za autem v demu).
     // Dopocita yaw/pitch a "nahoru" ze svisle osy sveta. tar se nesmi rovnat
     // pos.
@@ -110,6 +125,11 @@ public:
         result.fovRad = a.fovRad + (b.fovRad - a.fovRad) * t;
         result.nearZ = a.nearZ + (b.nearZ - a.nearZ) * t;
         result.farZ = a.farZ + (b.farZ - a.farZ) * t;
+        // mezi perspektivou a rovnobeznou projekci se neprechazi, plati novejsi
+        const bool bothOrthographic = a.orthographicHeight > 0.0f && b.orthographicHeight > 0.0f;
+        result.orthographicHeight = bothOrthographic
+            ? a.orthographicHeight + (b.orthographicHeight - a.orthographicHeight) * t
+            : b.orthographicHeight;
         result.updateTargetFromAngles();
         return result;
     }

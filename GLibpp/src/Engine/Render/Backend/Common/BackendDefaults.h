@@ -1,5 +1,6 @@
 ﻿#pragma once
 
+#include "BackendFeatures.h"
 #include "DrawingState.h"
 #include "FrameStats.h"
 #include "MeshData.h"
@@ -32,12 +33,9 @@ namespace GLibpp::Render
         using TargetHandle = Render::TargetHandle;
         static constexpr TargetHandle TARGET_INVALID = Render::TARGET_INVALID;
 
-        // umi povrch, ktery zkresli obraz za sebou (Material::distortion)? Jinak
-        // ho GuardedBackend vynecha a backend o nem nevi
-        static constexpr bool kDrawsDistortion = false;
-
-        // umi 2D pres obraz (drawQuads)? Jinak ho GuardedBackend vynecha a jednou to ohlasi
-        static constexpr bool kDrawsOverlay = false;
+        // Co backend umi. Bez distortion a overlay takove kresleni vynecha uz
+        // GuardedBackend a backend o nem nevi (2D navic jednou ohlasi).
+        static constexpr BackendFeatures kFeatures{};
 
         // snimek se vydava hned, zadny nezbyva
         PresentImage pendingFrame() noexcept

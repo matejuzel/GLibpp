@@ -428,7 +428,7 @@ $mutations = @(
            New = '' }) },
 
     @{ Name = "simulace: snimek se po zapsani obrazu nedokonci"; File = $logicPipeline; Edits = @(
-        @{ Old = 'Render::prepareSnapshot(out, std::as_const(game), tickTime);'
+        @{ Old = 'Render::prepareSnapshot(out, std::as_const(game), tickTime, drawCommands);'
            New = '' }) },
 
     @{ Name = "simulace: obraz se zapise do noveho stavu, pamet snimku se zahodi"; File = $logicPipeline; Edits = @(
@@ -692,8 +692,8 @@ $mutations = @(
 
     @{ Name = "typ hry: stav nemusi byt trivialne kopirovatelny"; File = $source; Edits = @(
         @{ Old = '        std::is_trivially_copyable_v<typename Game::State>
-        && requires'
-           New = '        requires' }) },
+        && (HasDraw'
+           New = '        (HasDraw' }) },
 
     @{ Name = "typ hry: stav nemusi mit vychozi konstruktor"; File = $source; Edits = @(
         @{ Old = 'std::default_initializable<typename Game::State>
@@ -704,8 +704,9 @@ $mutations = @(
         @{ Old = '&& std::copyable<typename Game::State>'
            New = '' }) },
 
-    @{ Name = "typ hry: kapacita draw listu se nevyzaduje"; File = $source; Edits = @(
-        @{ Old = '{ game.drawListCapacity() } -> std::same_as<size_t>;'
+    @{ Name = "typ hry: spatny tvar kapacity draw listu projde"; File = $source; Edits = @(
+        @{ Old = '
+        && (HasDrawListCapacity<Game> || !MentionsDrawListCapacity<Game>)'
            New = '' }) },
 
     @{ Name = "typ hry: draw list jde kopirovat (stavba ho smi vzit hodnotou)"; File = $drawCommand; Edits = @(
@@ -1067,7 +1068,8 @@ $mutations = @(
            New = '            ;' }) },
 
     @{ Name = "typ hry: stav nemusi mit interpolaci"; File = $source; Edits = @(
-        @{ Old = '{ Slerp(state, state, t) } -> std::convertible_to<typename Game::State>;'
+        @{ Old = '
+        && (HasSlerp<typename Game::State> || HasLerp<typename Game::State>)'
            New = '' }) },
 
     @{ Name = "typ hry: stavba draw listu nemusi byt const"; File = $source; Edits = @(
@@ -1090,17 +1092,17 @@ $mutations = @(
         @{ Old = 'static constexpr size_t kDrawListCommands = 128;'
            New = 'static constexpr size_t kDrawListCommands = 8;' }) },
 
-    @{ Name = "demo: projekce ma pevny pomer stran"; File = $demoGame; Edits = @(
-        @{ Old = 'Mtx4::Perspective(camera.fovRad, aspectRatio,'
-           New = 'Mtx4::Perspective(camera.fovRad, aspectRatio * 0.0f + (4.0f / 3.0f),' }) },
+    @{ Name = "kamera: projekce ma pevny pomer stran"; File = $drawCommand; Edits = @(
+        @{ Old = 'camera.projection(viewport.computeAspectRatio())'
+           New = 'camera.projection(4.0f / 3.0f)' }) },
 
-    @{ Name = "demo: snimek nenastavi viewport"; File = $demoGame; Edits = @(
-        @{ Old = 'out.setViewport(frame.viewport);'
+    @{ Name = "snimek: nezacina s viewportem okna"; File = $framePipeline; Edits = @(
+        @{ Old = 'drawingState.setViewport(target.viewport);'
            New = '' }) },
 
-    @{ Name = "demo: depth buffer nastaven na framebuffer"; File = $demoGame; Edits = @(
-        @{ Old = 'out.setDepthbuffer(frame.depthbuffer);'
-           New = 'out.setDepthbuffer(frame.framebuffer);' }) },
+    @{ Name = "snimek: nezacina s hloubkou okna"; File = $framePipeline; Edits = @(
+        @{ Old = 'drawingState.depthbufferHandle = target.depthbuffer;'
+           New = 'drawingState.depthbufferHandle = TARGET_INVALID;' }) },
 
     @{ Name = "demo: pozadi ignoruje nastaveni"; File = $demoGame; Edits = @(
         @{ Old = 'out.clear(Color::Grayscale(clearGray));'
@@ -2353,8 +2355,8 @@ $mutations = @(
         @{ Old = '&& shadowBias >= 0.0f && std::isfinite(shadowBias) &&'
            New = '&&' }) },
     @{ Name = "pcss: smycka pocet cteni nepreda"; File = $renderer; Edits = @(
-        @{ Old = 'settings.pointShadowTile, settings.softShadowSamples, settings.interpolationDelay, settings.overlayQuads)'
-           New = 'settings.pointShadowTile, 18, settings.interpolationDelay, settings.overlayQuads)' }) },
+        @{ Old = 'settings.pointShadowTile, settings.softShadowSamples, settings.interpolationDelay, settings.overlayQuads,'
+           New = 'settings.pointShadowTile, 18, settings.interpolationDelay, settings.overlayQuads,' }) },
     @{ Name = "rub: d3d12 plne ho kresli"; File = $geometryD3D12; Edits = @(
         @{ Old = 'make({ .depth = true, .cull = cull })'
            New = 'make({ .depth = true })' }) },
@@ -2558,7 +2560,7 @@ $mutations = @(
            New = '' }) },
 
     @{ Name = "backend: --backend neplatnou hodnotu z ini neprebije"; File = $appConfig; Edits = @(
-        @{ Old = '            if (name == "--backend")
+        @{ Old = '            if (arguments.name() == "--backend")
             {
                 backendInvalid.clear();
             }'
@@ -2607,7 +2609,7 @@ $mutations = @(
            New = 'case PresenterKind::D3D11: return "DX11";' }) },
 
     @{ Name = "prepinace: --present prezenter nezapise"; File = $hostOptions; Edits = @(
-        @{ Old = '            presenter = *parsed;'
+        @{ Old = '            settings.presenter = *parsed;'
            New = '            (void)parsed;' }) },
 
     @{ Name = "prepinace: cizi prepinac se cte jako --backend"; File = $hostOptions; Edits = @(
@@ -2619,7 +2621,7 @@ $mutations = @(
            New = '' }) },
 
     @{ Name = "present: --present neplatnou hodnotu z ini neprebije"; File = $appConfig; Edits = @(
-        @{ Old = '            else
+        @{ Old = '            if (arguments.name() == "--present")
             {
                 presentInvalid.clear();
             }'
@@ -2823,12 +2825,12 @@ $mutations = @(
            New = 'const double visualTime = now;' }) },
 
     @{ Name = "snimek: prohozeny starsi a novejsi stav"; File = $framePipeline; Edits = @(
-        @{ Old = 'Slerp(older.state, newer.state, static_cast<float>(pick.alpha))'
-           New = 'Slerp(newer.state, older.state, static_cast<float>(pick.alpha))' }) },
+        @{ Old = 'interpolateState(older.state, newer.state, static_cast<float>(pick.alpha))'
+           New = 'interpolateState(newer.state, older.state, static_cast<float>(pick.alpha))' }) },
 
     @{ Name = "snimek: do Slerp jde neorezana alfa"; File = $framePipeline; Edits = @(
-        @{ Old = 'stateInterpolated = Slerp(older.state, newer.state, static_cast<float>(pick.alpha));'
-           New = 'stateInterpolated = Slerp(older.state, newer.state, static_cast<float>(pick.alphaRaw));' }) },
+        @{ Old = 'stateInterpolated = interpolateState(older.state, newer.state, static_cast<float>(pick.alpha));'
+           New = 'stateInterpolated = interpolateState(older.state, newer.state, static_cast<float>(pick.alphaRaw));' }) },
 
     @{ Name = "snimek: zmena velikosti hloubkoveho targetu pres handle barevneho"; File = $framePipeline; Edits = @(
         @{ Old = 'backend.targetResize(depthbufferHandle, width, height)'
@@ -2847,12 +2849,12 @@ $mutations = @(
            New = 'info.frameIndex = frameIndex;' }) },
 
     @{ Name = "snimek: draw list ma pevnou kapacitu, hra ji neurci"; File = $framePipeline; Edits = @(
-        @{ Old = 'DrawStorage::createAtStart(startCapacity(game, stateInterpolated))'
+        @{ Old = 'DrawStorage::createAtStart(drawListCapacityOf(game, stateInterpolated, drawCommands))'
            New = 'DrawStorage::createAtStart(16)' }) },
 
     @{ Name = "snimek: na kapacitu se pta znovu kazdy snimek"; File = $framePipeline; Edits = @(
         @{ Old = 'drawList.reset();'
-           New = 'drawList.reset(); (void)startCapacity(game, *drawn);' }) },
+           New = 'drawList.reset(); (void)drawListCapacityOf(game, *drawn, 16);' }) },
 
     @{ Name = "snimek: draw list se mezi snimky nemaze"; File = $framePipeline; Edits = @(
         @{ Old = 'drawList.reset();'
@@ -2975,8 +2977,8 @@ $mutations = @(
            New = 'std::as_const(game).update(state, logicStep); input.keyboard.update();' }) },
 
     @{ Name = "logika: krok dostane cas kroku misto jeho delky"; File = $logicPipeline; Edits = @(
-        @{ Old = 'LogicStep logicStep(static_cast<float>(dt), input, textures);'
-           New = 'LogicStep logicStep(static_cast<float>(tickTime), input, textures);' }) },
+        @{ Old = 'LogicStep logicStep(static_cast<float>(dt), input, textures, rendering);'
+           New = 'LogicStep logicStep(static_cast<float>(tickTime), input, textures, rendering);' }) },
 
     @{ Name = "logika: stav se publikuje pred update"; File = $logicPipeline; Edits = @(
         @{ Old = 'publish(tickTime);'
@@ -3030,16 +3032,18 @@ $mutations = @(
            New = 'throw;' }) },
 
     @{ Name = "roste: do SlerpInto jde neorezana alfa"; File = $framePipeline; Edits = @(
-        @{ Old = 'SlerpInto(newer.work.blended, older.state, newer.state, static_cast<float>(pick.alpha));'
-           New = 'SlerpInto(newer.work.blended, older.state, newer.state, static_cast<float>(pick.alphaRaw));' }) },
+        @{ Old = 'interpolateStateInto(newer.work.blended, older.state, newer.state, static_cast<float>(pick.alpha));'
+           New = 'interpolateStateInto(newer.work.blended, older.state, newer.state, static_cast<float>(pick.alphaRaw));' }) },
     @{ Name = "roste: draw list je ze starsiho snimku"; File = $framePipeline; Edits = @(
         @{ Old = 'storage = newer.work.draw.get();'
            New = 'storage = older.work.draw.get();' }) },
     @{ Name = "roste: SlerpInto se nevyzaduje"; File = $source; Edits = @(
-        @{ Old = '{ SlerpInto(out, state, state, t) } -> std::same_as<void>;'
+        @{ Old = '
+        && (HasSlerpInto<typename Game::State> || HasLerpInto<typename Game::State>)'
            New = '' }) },
-    @{ Name = "roste: kapacita podle stavu se nevyzaduje"; File = $source; Edits = @(
-        @{ Old = '{ game.drawListCapacity(state) } -> std::same_as<size_t>;'
+    @{ Name = "roste: spatny tvar kapacity projde"; File = $source; Edits = @(
+        @{ Old = '
+        && (HasDrawListCapacityOfState<Game> || !MentionsDrawListCapacity<Game>)'
            New = '' }) },
     @{ Name = "roste: nedostatek pameti pri startu bez popisu"; File = $logicPipeline; Edits = @(
         @{ Old = 'throw std::runtime_error("logika: na pocatecni stav hry nestaci pamet");'
@@ -3174,7 +3178,7 @@ $mutations = @(
 '
            New = '' }) },
     @{ Name = "beh: titulek bez jmena aplikace"; File = $renderSession; Edits = @(
-        @{ Old = 'renderSettings.appName = surroundings.settings.title;'
+        @{ Old = '.appName = surroundings.settings.title,'
            New = '' }) },
     @{ Name = "opengl: chybejici funkce ovladace projde"; File = $glApi; Edits = @(
         @{ Old = '                if (!function)
@@ -4666,9 +4670,9 @@ $mutations = @(
            New = 'const bool hasExt = dot != std::string::npos && dot > 0;' }) },
 
     @{ Name = "logika: znacka update pred update hry"; File = $logicPipeline; Edits = @(
-        @{ Old = '            LogicStep logicStep(static_cast<float>(dt), input, textures);'
+        @{ Old = '            LogicStep logicStep(static_cast<float>(dt), input, textures, rendering);'
            New = '            markPhase(Core::LogicPhase::Update);
-            LogicStep logicStep(static_cast<float>(dt), input, textures);' }) },
+            LogicStep logicStep(static_cast<float>(dt), input, textures, rendering);' }) },
 
     @{ Name = "logika: znacka publikace chybi"; File = $logicPipeline; Edits = @(
         @{ Old = '            markPhase(Core::LogicPhase::Publish);'

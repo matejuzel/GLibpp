@@ -12,7 +12,7 @@ namespace GLibpp::Core
 
     // Cesty k souborum jsou v enginu std::string v UTF-8 (ModelImporter,
     // ImageLoaderWin32, TextureStreaming, RenderSettings::telemetryCsv,
-    // argumenty z Platform::commandLineArgumentsUtf8). std::filesystem::path
+    // argumenty z Host::Arguments). std::filesystem::path
     // i std::ifstream z std::string je ale v MSVC vykladaji v ANSI kodove
     // strance (cp1250 na ceskych Windows), takze cesta s diakritikou by se
     // nenasla. Kdo s takovou cestou otevira soubor nebo se pta na jeho

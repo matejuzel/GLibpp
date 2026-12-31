@@ -45,7 +45,7 @@ namespace GLibpp::Platform
     // vypise ji na chybovy vystup a ukaze v okne "<appName> - chyba" - konzole
     // spustena z Pruzkumnika se pri konci hned zavre a samotny vypis by nikdo
     // nevidel. Vraci navratovy kod procesu (1).
-    // Vola ji jen main aplikace: engine sam zadne okno se zpravou neukazuje,
+    // Vola ji jen telo main (Host::runMain): engine jinak zadne okno se zpravou neukazuje,
     // chybu vyhodi. Okno je modalni - program skonci az po jeho zavreni (i pri
     // spusteni skriptem). Pise primo na std::cerr, ne pres Core::Log: po konci
     // Host::run uz zapisovac logu nebezi a zaznam by nikdo nevypsal.

@@ -19,9 +19,7 @@
 #include <string>
 #include <vector>
 
-#include "HostBackends.h"
-#include "CommandLineWin32.h"
-#include "FatalErrorWin32.h"
+#include "HostMain.h"
 
 #include "DrawCommand.h"
 #include "DrawListSource.h"
@@ -44,7 +42,6 @@ namespace
     namespace Geometry = GLibpp::Geometry;
     namespace Host = GLibpp::Host;
     namespace Input = GLibpp::Input;
-    namespace Platform = GLibpp::Platform;
     namespace Render = GLibpp::Render;
 
     constexpr float kMinRate = 10.0f;      // kostek za sekundu
@@ -92,7 +89,7 @@ namespace
         // hybe. Kostky se paruji podle id: na zacatku i uprostred pole
         // mezitim nektere zmizely, takze index nestaci. Nova kostka zustane
         // tam, kde vznikla.
-        friend void SlerpInto(FountainState& out, const FountainState& a, const FountainState& b, float t)
+        friend void LerpInto(FountainState& out, const FountainState& a, const FountainState& b, float t)
         {
             size_t fromIndex = 0;
             for (size_t i = 0; i < b.cubes.size(); ++i)
@@ -239,12 +236,7 @@ namespace
                 Vec4(0.0f, 1.0f, 0.0f, 0.0f),
                 GLibpp::Math::deg2rad(45.0f), 0.1f, 100.0f);
 
-            out.setFramebuffer(frame.framebuffer);
-            out.setDepthbuffer(frame.depthbuffer);
-            out.setView(camera.calculateViewMatrix());
-            const float aspectRatio = frame.viewport.computeAspectRatio();
-            out.setProjection(Mtx4::Perspective(camera.fovRad, aspectRatio, camera.nearZ, camera.farZ));
-            out.setViewport(frame.viewport);
+            out.setCamera(camera, frame.viewport);
             out.clear(Core::Color(24, 28, 40));
 
             out.drawMesh(Mtx4::Identity(), ground);
@@ -267,60 +259,31 @@ namespace
 
 int main()
 {
-    try
+    return Host::runMain("Fontana", [](Host::Arguments& arguments)
     {
         Game game;
 
-        // okno na nejmensi obrazovce, logika 60 Hz; dalsi volby u Host::Settings
+        // okno na nejmensi obrazovce, logika 60 Hz, backend vybere engine (auto =
+        // CUDA, kdyz je v exe a na stroji odpovi, jinak DIB); dalsi volby u Host::Settings
         Host::Settings settings;
         settings.width = 800;
         settings.height = 600;
         settings.title = "Fontana";
 
-        // auto = CUDA, kdyz je v exe a na stroji odpovi, jinak DIB
-        Host::BackendRequest backend = Host::BackendRequest::Auto;
-
-        const std::vector<std::string> args = Platform::commandLineArgumentsUtf8();   // prvni je program
-        for (size_t i = 1; i < args.size(); ++i)
+        while (arguments.next())
         {
-            const std::string name = args[i];
-            if (name != "--backend" && name != "--present" && name != "--rate")
-            {
-                throw std::runtime_error("neznamy prepinac: " + name
-                    + " (znam " + std::string(Host::kHostOptionsHelp) + " a --rate)");
-            }
-            if (++i == args.size())
-            {
-                throw std::runtime_error("prepinac " + name + " potrebuje hodnotu");
-            }
-            if (Host::applyHostOption(name, args[i], backend, settings.presenter))
+            if (Host::applyHostOption(arguments, settings))
             {
                 continue;
             }
-            if (name == "--rate")
+            if (arguments.name() == "--rate")
             {
-                const char* const end = args[i].data() + args[i].size();
-                const auto result = std::from_chars(args[i].data(), end, game.startRate);
-                const bool isNumber = result.ec == std::errc() && result.ptr == end;
-                const bool inRange = game.startRate >= kMinRate && game.startRate <= kMaxRate;
-                if (!isNumber || !inRange)
-                {
-                    throw std::runtime_error("--rate: '" + args[i] + "' neni cislo od 10 do 3000");
-                }
+                game.startRate = arguments.number(kMinRate, kMaxRate, "kostek za sekundu");
                 continue;
             }
+            arguments.unknown("--rate");
         }
 
-        Host::runWithBackend(game, settings, backend);
-    }
-    catch (const std::exception& error)
-    {
-        return Platform::reportFatalError(error.what(), "Fontana");
-    }
-    catch (...)
-    {
-        return Platform::reportFatalError("neznama chyba (vyjimka, ktera neni std::exception)", "Fontana");
-    }
-
-    return 0;
+        Host::runWithBackend(game, settings);
+    });
 }

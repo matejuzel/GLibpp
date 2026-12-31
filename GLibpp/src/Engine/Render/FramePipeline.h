@@ -101,6 +101,7 @@ namespace GLibpp::Render
         TargetHandle framebufferHandle;
         TargetHandle depthbufferHandle;
         Viewport viewport;
+        BackendFeatures visibleFeatures;   // po vzniku se nemeni
 
         // poslednich par stavu od logiky (nejnovejsi ma stari 0); snimky se s
         // bufferem logiky jen vymenuji, nic se nekopiruje
@@ -134,6 +135,8 @@ namespace GLibpp::Render
         OverlayBuffer overlay;
         bool overlayReported = false;   // nevesly se; hlasi se jednou
 
+        size_t largestFrame = 0;   // nejvic commandu, ktere hra dala do jednoho snimku
+
         std::unique_ptr<ConsolePanel> console;   // nullptr = bez konzole
 
         static OverlayBuffer createOverlayAtStart(uint32_t quads)
@@ -149,16 +152,17 @@ namespace GLibpp::Render
             }
         }
 
-        static size_t startCapacity(const Game& game, const State& initial)
+        // Co backend umi a zaroven to ma nastaveni zapnute.
+        BackendFeatures findVisibleFeatures(uint32_t overlayQuads)
         {
-            if constexpr (isGrowingState<State>)
-            {
-                return game.drawListCapacity(initial);
-            }
-            else
-            {
-                return game.drawListCapacity();
-            }
+            BackendFeatures visible = Backend::kFeatures;
+            visible.shadows = visible.shadows && submitState.shadowMap != TARGET_INVALID;
+            visible.pointLights = visible.pointLights && submitState.pointLights > 0;
+            visible.pointShadows = visible.pointShadows && submitState.pointShadowMap != TARGET_INVALID;
+            visible.overlay = visible.overlay && overlayQuads > 0;
+            // karta muze vzorku dat min, nez se chtelo
+            visible.multisampling = visible.multisampling && backend.targetGet(framebufferHandle).descriptor.samples > 1;
+            return visible;
         }
 
         bool splitViewWorks() noexcept
@@ -210,6 +214,7 @@ namespace GLibpp::Render
         // pointShadowLights, pointShadowTile, softShadowSamples, interpolationDelay a overlayQuads viz RenderSettings.
         // logicHz je frekvence kroku logiky; casy stavu (LogicSnapshot::tickTime)
         // a cas predavany do step() musi mit spolecny pocatek.
+        // drawCommands = kapacita draw listu hry, ktera nema drawListCapacity.
         // Jednou se tu zepta hry na kapacitu draw listu (drawListCapacity)
         // a alokuje draw list, arenu davek a historii stavu; pozdeji uz
         // nealokuje nic.
@@ -219,7 +224,7 @@ namespace GLibpp::Render
                       SnapshotBuffer& logicStates, double logicHz, uint32_t width, uint32_t height, uint32_t samples = 1,
                       uint32_t shadowMapSize = 0, uint32_t pointLights = 0, uint32_t pointShadowLights = 0, uint32_t pointShadowTile = 512,
                       uint32_t softShadowSamples = 18, double interpolationDelay = InterpolationDelay::kDefault,
-                      uint32_t overlayQuads = 4096)
+                      uint32_t overlayQuads = 4096, size_t drawCommands = DrawList::kDefaultCapacity)
             : backend(backend)
             , resources(resources)
             , game(game)
@@ -229,10 +234,11 @@ namespace GLibpp::Render
             , viewport{ 0, 0, width, height }
             , history(typename LogicStateHistory::FilledBy{}, &createSnapshotAtStart<State>,
                       InterpolationDelay::statesNeeded(InterpolationDelay::usable(interpolationDelay)))
-            , startStorage(DrawStorage::createAtStart(startCapacity(game, stateInterpolated)))
+            , startStorage(DrawStorage::createAtStart(drawListCapacityOf(game, stateInterpolated, drawCommands)))
             , overlay(createOverlayAtStart(overlayQuads))
         {
-            assert(startStorage->list.capacity() > 0 && "hra musi mit drawListCapacity() aspon 1");
+            assert(startStorage->list.capacity() > 0
+                   && "kapacita draw listu (drawListCapacity, drawCommands) musi byt aspon 1");
 
             RenderTargetDescriptor color = RenderTargetDescriptor::FramebufferRGBA32bit(width, height);
             RenderTargetDescriptor depth = RenderTargetDescriptor::Depthbuffer32F(width, height);
@@ -263,6 +269,7 @@ namespace GLibpp::Render
                 }
                 submitState.pointShadowMap = backend.shadowMapCreate(uint32_t(width64), uint32_t(height64));
             }
+            visibleFeatures = findVisibleFeatures(overlayQuads);
         }
 
         // drzi odkazy a velka pole - kopie nedava smysl
@@ -372,7 +379,14 @@ namespace GLibpp::Render
                 .depthbuffer = depthbufferHandle,
                 .viewport = viewport,
                 .pointLights = submitState.pointLights,
+                .features = visibleFeatures,
             };
+        }
+
+        // Kolik commandu mel nejvetsi snimek od zacatku, i s temi, co se nevesly.
+        size_t largestDrawList() const noexcept
+        {
+            return largestFrame;
         }
 
         // Jeden snimek pro okamzik now (sekundy od spolecneho pocatku hodin,
@@ -382,7 +396,7 @@ namespace GLibpp::Render
         //     jeji NEJNOVEJSI stav; publikace mezi tim se preskoci (tak
         //     funguje triple buffer). Bez noveho stavu se historie nemeni.
         //  2. Vizualni cas = now - interpolationDelay kroku logiky. Z historie
-        //     vybere dva sousedni stavy kolem nej a slozi je pres Slerp
+        //     vybere dva sousedni stavy kolem nej a slozi je pres Slerp nebo Lerp
         //     (Render::selectSnapshotPair, kontrakt je u ni): uvnitr okna
         //     historie stav odpovidajici vizualnimu casu, za nejnovejsim
         //     stavem presne nejnovejsi, pred nejstarsim presne nejstarsi.
@@ -391,7 +405,8 @@ namespace GLibpp::Render
         //     Rostouci stav (LogicSnapshot.h) se sklada pres SlerpInto primo v
         //     novejsim snimku a kresli se s draw listem, ktery ten snimek nese.
         //  3. Hra ze stavu postavi draw list (dostane prazdny seznam a
-        //     frameInfo()) a ten se prehraje do backendu. Commandy nad
+        //     frameInfo()) a ten se prehraje do backendu; na zacatku jsou
+        //     navazane targety okna a jeho viewport. Commandy nad
         //     kapacitu (drawListCapacity hry) jsou chyba hry: v Debug
         //     assert, v Release se zahodi, prehraje se, co se veslo, a prvni
         //     takovy snimek se nahlasi (Core::Log).
@@ -445,7 +460,7 @@ namespace GLibpp::Render
                     }
                     else
                     {
-                        SlerpInto(newer.work.blended, older.state, newer.state, static_cast<float>(pick.alpha));
+                        interpolateStateInto(newer.work.blended, older.state, newer.state, static_cast<float>(pick.alpha));
                         drawn = &newer.work.blended;
                     }
                     // slozeny stav ma tolik objektu co novejsi z dvojice
@@ -457,7 +472,7 @@ namespace GLibpp::Render
                 }
                 else
                 {
-                    stateInterpolated = Slerp(older.state, newer.state, static_cast<float>(pick.alpha));
+                    stateInterpolated = interpolateState(older.state, newer.state, static_cast<float>(pick.alpha));
                 }
             }
 
@@ -467,6 +482,8 @@ namespace GLibpp::Render
             drawingState.frameIndex = info.frameIndex;
 
             FrameInfo target = frameInfo();
+            drawingState.framebufferHandle = target.framebuffer;
+            drawingState.depthbufferHandle = target.depthbuffer;
             SplitView split;
             splitView = splitView && splitViewWorks();
             if (splitView) [[unlikely]]
@@ -481,10 +498,12 @@ namespace GLibpp::Render
                 split = SplitView::layout(viewport.width, viewport.height, submitState.shadowMapSize, pointMap);
                 target.viewport = split.main;
             }
+            drawingState.setViewport(target.viewport);
 
             drawList.useOverlay(&overlay);
             drawList.reset();
             game.buildDrawList(drawList, *drawn, target);
+            largestFrame = std::max(largestFrame, drawList.size() + drawList.dropped());
 
             // hra emitovala vic, nez se vejde: v Debug uz to zastavil assert,
             // v Release se prehraje, co se veslo, a nahlasi se to jednou za beh
@@ -492,7 +511,7 @@ namespace GLibpp::Render
             {
                 overflowReported = true;
                 Core::Log::error("snimek %u: hra vytvorila vic commandu, nez se vejde do draw listu "
-                                 "(kapacita %zu, zahozeno %zu) - zvys drawListCapacity hry; "
+                                 "(kapacita %zu, zahozeno %zu) - zvys RenderSettings::drawCommands nebo drawListCapacity hry; "
                                  "dalsi preteceni se nehlasi",
                                  static_cast<unsigned>(info.frameIndex), drawList.capacity(), drawList.dropped());
             }
@@ -510,7 +529,7 @@ namespace GLibpp::Render
             submitState.pointShadowRange = 0.0f;
             if (wantDepthRange || splitView)
             {
-                depthRange = depthRangeOf(drawList.begin(), drawList.end(), depthbufferHandle);
+                depthRange = depthRangeOf(drawList.begin(), drawList.end(), depthbufferHandle, true);
             }
             Render::submitDrawList(backend, drawingState, drawList.begin(), drawList.end(),
                                    resources, storage->arena.get(), drawList.capacity(), submitState);

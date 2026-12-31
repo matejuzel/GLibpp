@@ -1,5 +1,6 @@
 ﻿#pragma once
 
+#include "BackendChoice.h"
 #include "PresenterChoice.h"
 #include "Font.h"
 #include "Keymap.h"
@@ -102,6 +103,9 @@ namespace GLibpp::Host
 
         // nastaveni vykreslovaci smycky (vsync, vypisy)
         Render::RenderSettings render;
+
+        // Cim se kresli; jako presenter ho cte jen Host::runWithBackend.
+        BackendRequest backend = BackendRequest::Auto;
 
         // Cim se obraz dostane do okna (backlog Present-2). Cte ho jen
         // Host::runWithBackend, ktery podle nej vybere platformu s prezenterem;

@@ -41,7 +41,8 @@ namespace GLibpp::Render
             catch (const std::bad_alloc&)
             {
                 throw std::runtime_error("vykreslovani: draw list pro " + std::to_string(capacity)
-                                         + " commandu se nepodarilo alokovat (drawListCapacity hry)");
+                                         + " commandu se nepodarilo alokovat"
+                                         + " (RenderSettings::drawCommands, drawListCapacity hry)");
             }
         }
     };

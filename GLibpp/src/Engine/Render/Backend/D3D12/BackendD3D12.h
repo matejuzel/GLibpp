@@ -42,8 +42,7 @@ namespace GLibpp::Render
 
         // jmeno do titulku okna (musi souhlasit s Host::backendName)
         static constexpr const char* kBackendName = "D3D12";
-        static constexpr bool kDrawsDistortion = true;
-        static constexpr bool kDrawsOverlay = true;
+        static constexpr BackendFeatures kFeatures = kAllBackendFeatures;
 
         using Target = RenderTargetD3D12;
 

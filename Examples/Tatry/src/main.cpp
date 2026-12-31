@@ -77,18 +77,13 @@
 //     a jeho parametry pres DrawList::setVertexParams (Funkce-26)
 //   - DrawList::setFog a setHeightFog (mlha, Funkce-25)
 //   - odrezani kusu mimo pohled: dela engine podle obalky meshe (Funkce-16)
-//   - argumenty v UTF-8 (Platform::commandLineArgumentsUtf8) a otevirani
+//   - argumenty v UTF-8 (Host::Arguments) a otevirani
 //     souboru s cestou v UTF-8 (Core::pathFromUtf8, Chyba-11)
 //
 // ---------------------------------------------------------------------------
 // CO TATRY MUSELY OBEJIT
 // ---------------------------------------------------------------------------
 //   (nic - kusy mimo pohled odrezava engine sam, Funkce-16)
-
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#include <windows.h>
 
 #include <algorithm>
 #include <array>
@@ -102,14 +97,14 @@
 #include <string>
 #include <vector>
 
-#include "HostBackends.h"
+#include "HostMain.h"
 
 #include "DrawCommand.h"
 #include "DrawListSource.h"
 #include "GameLogic.h"
 #include "ResourceManager.h"
 #include "AssetLoader.h"
-#include "Camera.h"
+#include "FreeLook.h"
 #include "Mathematics.h"
 #include "Mtx4.h"
 #include "Vec4.h"
@@ -117,8 +112,6 @@
 #include "InputState.h"
 #include "VertexEarthCurvature.h"
 #include "Log.h"
-#include "CommandLineWin32.h"
-#include "FatalErrorWin32.h"
 #include "Utf8Path.h"
 
 namespace
@@ -130,7 +123,6 @@ namespace
     namespace Host = GLibpp::Host;
     namespace Input = GLibpp::Input;
     namespace Math = GLibpp::Math;
-    namespace Platform = GLibpp::Platform;
     namespace Render = GLibpp::Render;
 
     // vychozi data: blizka uroven (adaptivni sit, zlomy 1 m, plane 4 m) a
@@ -182,10 +174,12 @@ namespace
     // interpolaci, proto zadna halda.
     struct FlightState
     {
-        Vec4 position{ 0.0f, 2600.0f, 12000.0f, 1.0f };
+        // yaw 0 = pohled na sever, kladny na vychod
+        Geometry::FreeLook view{
+            .position = Vec4(0.0f, 2600.0f, 12000.0f, 1.0f),
+            .pitch = -0.15f,
+        };
         Vec4 velocity{ 0.0f, 0.0f, 0.0f, 0.0f };  // m/s, vyhlazena
-        float yaw = 0.0f;     // 0 = pohled na sever (-Z), kladny doprava (na vychod)
-        float pitch = -0.15f; // kladny nahoru
         float baseSpeed = 150.0f; // m/s, meni kolecko
 
         // mistni slunecni cas v hodinach (neomezeny: 25,5 = 1:30 dalsiho dne,
@@ -213,29 +207,15 @@ namespace
         float refraction = kStandardRefraction;   // lom svetla (N, M)
         float refractionKeyHeld = 0.0f;
 
-        friend FlightState Slerp(const FlightState& a, const FlightState& b, float t)
+        friend FlightState Lerp(const FlightState& a, const FlightState& b, float t)
         {
             FlightState result = b;   // nearMask zustava z b
-            result.position = Lerp(a.position, b.position, t);
-            // uhly se meni po malych krocich a yaw se nezalamuje (zadny skok o 2 pi)
-            result.yaw = a.yaw + (b.yaw - a.yaw) * t;
-            result.pitch = a.pitch + (b.pitch - a.pitch) * t;
+            result.view = Lerp(a.view, b.view, t);
             result.timeHours = a.timeHours + (b.timeHours - a.timeHours) * double(t);
             result.refraction = a.refraction + (b.refraction - a.refraction) * t;
             return result;
         }
     };
-
-    Vec4 forwardOf(float yaw, float pitch)
-    {
-        const float horizontal = std::cos(pitch);
-        return Vec4(std::sin(yaw) * horizontal, std::sin(pitch), -std::cos(yaw) * horizontal, 0.0f);
-    }
-
-    Vec4 rightOf(float yaw)
-    {
-        return Vec4(std::cos(yaw), 0.0f, std::sin(yaw), 0.0f);
-    }
 
     const Vec4 kUp(0.0f, 1.0f, 0.0f, 0.0f);
 
@@ -463,7 +443,7 @@ namespace
         // --lod-debug: ladici pohled kvality textur zapnuty od startu
         bool lodDebugAtStart = false;
 
-        // ramec snimku (10 prikazu vcetne svetla, zakriveni a mlhy, s rezervou
+        // ramec snimku (nejvys 8 prikazu vcetne svetla, zakriveni a mlhy, s rezervou
         // 16) a na kazdy kus mesh
         size_t drawListCapacity() const
         {
@@ -519,7 +499,7 @@ namespace
             initial = FlightState{};
             initial.qualityView = lodDebugAtStart;
             // uroven detailu uz pro prvni snimky (jinak by byly cele vzdalenou siti)
-            clampAboveGround(initial.position);
+            clampAboveGround(initial.view.position);
             selectLod(initial);
         }
 
@@ -695,7 +675,7 @@ namespace
         {
             for (size_t i = 0; i < blocks.size(); ++i)
             {
-                const float distance = blocks[i].distanceTo(state.position);
+                const float distance = blocks[i].distanceTo(state.view.position);
                 const bool wasNear = isNearLevel(state, i);
                 const bool isNear = distance < (wasNear ? nearLeave : nearEnter);
                 uint64_t& word = state.nearMask[i / 64];
@@ -726,10 +706,10 @@ namespace
             lookAround(state, mouse);
             updateBaseSpeed(state, keys, mouse, step.dt);
             move(state, keys, step.dt);
-            clampAboveGround(state.position);
+            clampAboveGround(state.view.position);
 
             selectLod(state);
-            selectDetail(state.position, step.textures);
+            selectDetail(state.view.position, step.textures);
         }
 
         static void updateSwitches(FlightState& state, const Input::Keyboard& keys)
@@ -881,47 +861,29 @@ namespace
         static void lookAround(FlightState& state, const Input::Mouse& mouse)
         {
             constexpr float kRadiansPerCount = 0.0022f;
-            constexpr float kMaxPitch = 1.55f;   // kousek pred kolmym pohledem
             if (!mouse.isLocked())
             {
                 return;
             }
-            state.yaw += static_cast<float>(mouse.motionX()) * kRadiansPerCount;
-            state.pitch -= static_cast<float>(mouse.motionY()) * kRadiansPerCount;
-            state.pitch = std::clamp(state.pitch, -kMaxPitch, kMaxPitch);
+            const float right = static_cast<float>(mouse.motionX()) * kRadiansPerCount;
+            const float down = static_cast<float>(mouse.motionY()) * kRadiansPerCount;
+            state.view.turn(right, -down);
+        }
+
+        // -1, 0 nebo 1 podle dvojice protichudnych klaves
+        static float axis(const Input::Keyboard& keys, Input::KeyMap plus, Input::KeyMap minus)
+        {
+            return float(keys.isDown(plus)) - float(keys.isDown(minus));
         }
 
         // kam klavesy posilaji kameru; delka nic neznamena, 0 = stat
         static Vec4 wantedDirection(const FlightState& state, const Input::Keyboard& keys)
         {
-            const Vec4 forward = forwardOf(state.yaw, state.pitch);
-            const Vec4 right = rightOf(state.yaw);
-            Vec4 direction(0.0f, 0.0f, 0.0f, 0.0f);
-            if (keys.isDown(Input::KeyMap::KEY_W))
-            {
-                direction = direction + forward;
-            }
-            if (keys.isDown(Input::KeyMap::KEY_S))
-            {
-                direction = direction - forward;
-            }
-            if (keys.isDown(Input::KeyMap::KEY_D))
-            {
-                direction = direction + right;
-            }
-            if (keys.isDown(Input::KeyMap::KEY_A))
-            {
-                direction = direction - right;
-            }
-            if (keys.isDown(Input::KeyMap::KEY_E) || keys.isDown(Input::KeyMap::KEY_SPACE))
-            {
-                direction = direction + kUp;
-            }
-            if (keys.isDown(Input::KeyMap::KEY_Q))
-            {
-                direction = direction - kUp;
-            }
-            return direction;
+            const float ahead = axis(keys, Input::KeyMap::KEY_W, Input::KeyMap::KEY_S);
+            const float sideways = axis(keys, Input::KeyMap::KEY_D, Input::KeyMap::KEY_A);
+            const bool rising = keys.isDown(Input::KeyMap::KEY_E) || keys.isDown(Input::KeyMap::KEY_SPACE);
+            const float upward = float(rising) - float(keys.isDown(Input::KeyMap::KEY_Q));
+            return state.view.direction(ahead, sideways, upward);
         }
 
         // Pohyb s plynulym rozjezdem a dojezdem.
@@ -948,20 +910,13 @@ namespace
             state.velocity = state.velocity + (wantedVelocity - state.velocity) * approach;
             state.velocity.w = 0.0f;
 
-            state.position = state.position + state.velocity * dt;
-            state.position.w = 1.0f;
+            state.view.position = state.view.position + state.velocity * dt;
+            state.view.position.w = 1.0f;
         }
 
         void buildDrawList(Render::DrawList& out, const FlightState& state, const Render::FrameInfo& frame) const
         {
-            const Vec4 target = state.position + forwardOf(state.yaw, state.pitch);
-            const Geometry::Camera camera(state.position, target, kUp, Math::deg2rad(kFovDeg), kNear, kFar);
-
-            out.setFramebuffer(frame.framebuffer);
-            out.setDepthbuffer(frame.depthbuffer);
-            out.setView(camera.calculateViewMatrix());
-            out.setProjection(Mtx4::Perspective(camera.fovRad, frame.viewport.computeAspectRatio(), kNear, kFar));
-            out.setViewport(frame.viewport);
+            out.setCamera(state.view.camera(Math::deg2rad(kFovDeg), kNear, kFar), frame.viewport);
 
             const SunPosition sun = sunPosition(kLatitudeDeg, dayOfYear, state.timeHours);
             const double sunElevationDeg = Math::rad2deg(sun.elevation);
@@ -998,33 +953,27 @@ namespace
     struct Options
     {
         FlightGame game;
-        Host::BackendRequest backend = Host::BackendRequest::Auto;
         Host::Settings settings;
     };
 
-    // Prepinace jsou popsane na zacatku souboru; args[0] je program.
-    void parseArguments(const std::vector<std::string>& args, Options& options)
+    // Prepinace jsou popsane na zacatku souboru.
+    void parseArguments(Host::Arguments& arguments, Options& options)
     {
         FlightGame& game = options.game;
         Host::Settings& settings = options.settings;
         bool farGiven = false;
-        size_t i = 1;
-        const auto nextValue = [&]() -> const std::string&
-        {
-            if (i + 1 >= args.size())
-            {
-                throw std::runtime_error("prepinac " + args[i] + " potrebuje hodnotu");
-            }
-            return args[++i];
-        };
 
-        for (; i < args.size(); ++i)
+        while (arguments.next())
         {
-            const std::string& arg = args[i];
+            if (Host::applyHostOption(arguments, settings))
+            {
+                continue;
+            }
+            const std::string& arg = arguments.name();
             if (arg == "--data")
             {
                 // jen --data = jedna uroven (vzdalenou lze pridat --data-far)
-                game.dataDir = nextValue();
+                game.dataDir = arguments.value();
                 if (!farGiven)
                 {
                     game.dataDirFar.clear();
@@ -1032,12 +981,12 @@ namespace
             }
             else if (arg == "--data-far")
             {
-                game.dataDirFar = nextValue();
+                game.dataDirFar = arguments.value();
                 farGiven = true;
             }
             else if (arg == "--lod-blizko")
             {
-                const std::string& text = nextValue();
+                const std::string& text = arguments.value();
                 const float meters = float(std::atof(text.c_str()));
                 if (!(meters > 0.0f))
                 {
@@ -1048,7 +997,7 @@ namespace
             }
             else if (arg == "--den")
             {
-                const std::string& text = nextValue();
+                const std::string& text = arguments.value();
                 const int day = std::atoi(text.c_str());
                 if (day < 1 || day > 365)
                 {
@@ -1056,41 +1005,13 @@ namespace
                 }
                 game.dayOfYear = day;
             }
-            else if (arg == "--stats")
-            {
-                settings.render.triangleStats = true;   // trojuhelniky v titulku
-            }
-            else if (arg == "--telemetrie")
-            {
-                // souhrn 1x za s a zaseky do vypisu; volitelne soubor CSV
-                settings.render.telemetry = true;
-                const bool hasFile = i + 1 < args.size() && args[i + 1][0] != '-';
-                if (hasFile)
-                {
-                    settings.render.telemetryCsv = nextValue();
-                }
-            }
             else if (arg == "--lod-debug")
             {
                 game.lodDebugAtStart = true;   // pohled kvality textur
             }
-            else if (arg == "--bez-vsync")
-            {
-                // mereni: snimky bez vazby na obrazovku a bez stropu (jinak
-                // FPS skacou po celych podilech obnovovaci frekvence)
-                settings.render.vsync = false;
-                settings.render.fpsLimit = 0;
-            }
-            else if (arg == "--backend" || arg == "--present")
-            {
-                Host::applyHostOption(arg, nextValue(), options.backend, settings.presenter);
-            }
             else
             {
-                throw std::runtime_error("neznamy prepinac: " + arg
-                    + " (znam --data, --data-far, --lod-blizko, --den, --stats, --telemetrie, --lod-debug, "
-                    + "--bez-vsync, "
-                    + std::string(Host::kHostOptionsHelp) + ")");
+                arguments.unknown("--data, --data-far, --lod-blizko, --den, --lod-debug");
             }
         }
     }
@@ -1099,14 +1020,12 @@ namespace
 
 int main()
 {
-    try
+    return Host::runMain("Tatry", [](Host::Arguments& arguments)
     {
         Options options;
         options.game.dataDir = kDefaultData;
         options.game.dataDirFar = kDefaultDataFar;
-        // argumenty v UTF-8 - cesty v enginu jsou UTF-8, argv z main by byl
-        // v ANSI kodove strance a cesta s diakritikou by se nenasla
-        parseArguments(Platform::commandLineArgumentsUtf8(), options);
+        parseArguments(arguments, options);
 
         Host::Settings& settings = options.settings;
         settings.width = 1280;
@@ -1114,16 +1033,6 @@ int main()
         settings.title = "Tatry";
         settings.mouseLook = true;
 
-        Host::runWithBackend(options.game, settings, options.backend);
-    }
-    catch (const std::exception& error)
-    {
-        return Platform::reportFatalError(error.what(), "Tatry");
-    }
-    catch (...)
-    {
-        return Platform::reportFatalError("neznama chyba (vyjimka, ktera neni std::exception)", "Tatry");
-    }
-
-    return 0;
+        Host::runWithBackend(options.game, settings);
+    });
 }

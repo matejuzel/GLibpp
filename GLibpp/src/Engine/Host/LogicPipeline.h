@@ -61,17 +61,20 @@ namespace GLibpp::Host
 
         double publishedTime = 0.0;   // cas naposledy publikovaneho stavu
 
+        size_t drawCommands;                  // RenderSettings::drawCommands
+        Render::RenderingInfo rendering;      // cim se kresli; prazdne, dokud se nezacalo
+
         void publish(double tickTime)
         {
             Snapshot& out = published.get_write_buffer();
             if constexpr (hasSimulation<Game>)
             {
                 std::as_const(game).publishState(std::as_const(state), out.state);
-                Render::prepareSnapshot(out, std::as_const(game), tickTime);
+                Render::prepareSnapshot(out, std::as_const(game), tickTime, drawCommands);
             }
             else
             {
-                Render::fillSnapshot(out, std::as_const(game), state, tickTime);
+                Render::fillSnapshot(out, std::as_const(game), state, tickTime, drawCommands);
             }
             published.publish();
             publishedTime = tickTime;
@@ -103,13 +106,14 @@ namespace GLibpp::Host
         // Jen si zapamatuje, s cim pracuje (nic nevola, neselze); hra se
         // spusti az start(). Vsechny ctyri objekty musi LogicPipeline prezit.
         // published je buffer, do ktereho je LogicPipeline jedinym
-        // zapisovatelem (cte ho render vlakno).
+        // zapisovatelem (cte ho render vlakno). drawCommands viz RenderSettings.
         LogicPipeline(Game& game, Input::InputState& input, Render::TextureStreaming& textures,
-            SnapshotBuffer& published)
+            SnapshotBuffer& published, size_t drawCommands = Render::DrawList::kDefaultCapacity)
             : game(game)
             , input(input)
             , textures(textures)
             , published(published)
+            , drawCommands(drawCommands)
         {
         }
 
@@ -199,6 +203,7 @@ namespace GLibpp::Host
             input.mouse.update();
             input.wheel.update();
             input.text.update();
+            input.window.update();
             if (console) [[unlikely]]
             {
                 console->step(state, input, static_cast<float>(dt));
@@ -208,7 +213,7 @@ namespace GLibpp::Host
             textures.beginStep(dt);   // selhani streamovani z render vlakna, odstup pred dalsim pokusem
             markPhase(Core::LogicPhase::Streaming);
 
-            LogicStep logicStep(static_cast<float>(dt), input, textures);
+            LogicStep logicStep(static_cast<float>(dt), input, textures, rendering);
             std::as_const(game).update(state, logicStep);
             if (logicStep.quitRequested())
             {
@@ -218,6 +223,13 @@ namespace GLibpp::Host
 
             publishOrReport(tickTime);
             markPhase(Core::LogicPhase::Publish);
+        }
+
+        // Vykreslovani se rozbehlo: hra se od pristiho kroku dozvi, cim se kresli
+        // (LogicStep::rendering). Pri startu a po kazde vymene.
+        void renderingStarted(const Render::RenderingInfo& info) noexcept
+        {
+            rendering = info;
         }
 
         // Stare vykreslovani skoncilo a nove (s jinym backendem) jeste nezacalo:

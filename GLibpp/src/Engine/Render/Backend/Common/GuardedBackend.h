@@ -1,6 +1,7 @@
 ﻿#pragma once
 
 
+#include "BackendFeatures.h"
 #include "Color.h"
 #include "Contract.h"
 #include "DrawingState.h"
@@ -144,6 +145,9 @@ namespace GLibpp::Render
         // programu poznat, ktery backend opravdu bezi
         static constexpr const char* kBackendName = Backend::kBackendName;
 
+        // co backend umi nad zaklad
+        static constexpr BackendFeatures kFeatures = Backend::kFeatures;
+
         // Vytvori backend. Kdyz na tomhle stroji nejde, vyhodi std::runtime_error.
         GuardedBackend() = default;
 
@@ -233,7 +237,7 @@ namespace GLibpp::Render
         // (vyjimka) se nahlasi a kresleni se preskoci (viz uvod tridy)
         void drawMesh(const DrawingState& drawingState, Assets::MeshHandle h, const Mtx4& transform, const Core::Color& color = Core::Color::Grayscale(0.3f), bool wiredFlag = false) noexcept
         {
-            if constexpr (!Backend::kDrawsDistortion)
+            if constexpr (!Backend::kFeatures.distortion)
             {
                 if (drawingState.distorts(wiredFlag))
                 {
@@ -273,7 +277,7 @@ namespace GLibpp::Render
                            const MeshDrawItem* items, uint32_t count,
                            bool wiredFlag = false) noexcept
         {
-            if constexpr (!Backend::kDrawsDistortion)
+            if constexpr (!Backend::kFeatures.distortion)
             {
                 if (drawingState.distorts(wiredFlag))
                 {
@@ -315,7 +319,7 @@ namespace GLibpp::Render
         // Bez platneho framebufferu nic.
         void drawQuads(const DrawingState& drawingState, const OverlayQuad* quads, uint32_t count) noexcept
         {
-            if constexpr (Backend::kDrawsOverlay)
+            if constexpr (Backend::kFeatures.overlay)
             {
                 backend.drawQuads(drawingState, quads, count);
             }

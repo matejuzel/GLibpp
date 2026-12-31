@@ -140,9 +140,11 @@ namespace GLibpp::Host
         }
 
         // novy rozmer klientske plochy (0 x 0 = minimalizace); velikost se
-        // zmeni na render vlakne, na zacatku dalsiho snimku
+        // zmeni na render vlakne, na zacatku dalsiho snimku. Hra ho vidi od
+        // dalsiho kroku (InputState::window).
         void resized(uint32_t width, uint32_t height) noexcept
         {
+            input.window.set(width, height);
             resizeRequest.set({ width, height });
         }
     };

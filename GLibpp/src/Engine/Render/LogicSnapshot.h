@@ -77,8 +77,10 @@ std::unique_ptr<LogicSnapshot<State>> createSnapshotAtStart()
 // kdyz trva dele nez rezerva interpolace, obraz se na chvili zastavi.
 // Vyhodi, co vyhodi kopie stavu nebo alokace; snimek pak neni pouzitelny,
 // dokud se nenaplni znovu.
+// drawCommands = RenderSettings::drawCommands, pro hru bez drawListCapacity.
 template <typename Game>
-void prepareSnapshot(LogicSnapshot<typename Game::State>& out, const Game& game, double tickTime)
+void prepareSnapshot(LogicSnapshot<typename Game::State>& out, const Game& game, double tickTime,
+                     size_t drawCommands = DrawList::kDefaultCapacity)
 {
     out.tickTime = tickTime;
 
@@ -86,7 +88,7 @@ void prepareSnapshot(LogicSnapshot<typename Game::State>& out, const Game& game,
     {
         out.work.blended = out.state;
 
-        const size_t needed = game.drawListCapacity(std::as_const(out.state));
+        const size_t needed = drawListCapacityOf(game, std::as_const(out.state), drawCommands);
         const size_t have = out.work.draw ? out.work.draw->list.capacity() : 0;
         if (needed > have || !out.work.draw)
         {
@@ -98,10 +100,11 @@ void prepareSnapshot(LogicSnapshot<typename Game::State>& out, const Game& game,
 // Zapise do snimku kopii stavu a dokonci ho (prepareSnapshot).
 template <typename Game>
 void fillSnapshot(LogicSnapshot<typename Game::State>& out, const Game& game,
-                  const typename Game::State& state, double tickTime)
+                  const typename Game::State& state, double tickTime,
+                  size_t drawCommands = DrawList::kDefaultCapacity)
 {
     out.state = state;
-    prepareSnapshot(out, game, tickTime);
+    prepareSnapshot(out, game, tickTime, drawCommands);
 }
 
 // Jediny sdileny stav mezi vlaknem logiky a vlaknem vykreslovani: logika je

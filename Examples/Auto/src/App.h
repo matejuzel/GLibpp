@@ -57,9 +57,6 @@ private:
     // nastaveni okna a casovani pro hostitele
     GLibpp::Host::Settings settings;
 
-    // ktery backend si konfigurace preje (auto | dib | cuda | opengl | d3d12)
-    GLibpp::Host::BackendRequest backend = GLibpp::Host::BackendRequest::Auto;
-
 public:
 
     App() = default;
@@ -134,12 +131,13 @@ public:
         settings.racingWheelLog = config.wheelLog;
 
         settings.presenter = config.present;
-        backend = config.backend;
+        settings.backend = config.backend;
+        settings.splitView = config.splitView;
     }
 
     // Spusti demo; vraci se az po ukonceni (ESC nebo zavreni okna).
     void run()
     {
-        GLibpp::Host::runWithBackend(game, settings, backend);
+        GLibpp::Host::runWithBackend(game, settings);
     }
 };

@@ -96,6 +96,9 @@ namespace GLibpp::Host
         // Pocka, az je backend pripraveny a ma nahrane assety; co selhalo, vyhodi. Jednou.
         virtual void waitUntilReady() = 0;
 
+        // Cim se kresli a co z efektu je videt; az po waitUntilReady.
+        virtual Render::RenderingInfo rendering() const = 0;
+
         // Skoncilo vykreslovani vyjimkou?
         virtual bool failed() const noexcept = 0;
 
@@ -115,24 +118,28 @@ namespace GLibpp::Host
         Render::TextureStreamer<Backend> streamer;
         detail::TextureStreamingWorker<Backend, OS> streamingWorker;
         Render::RenderLoopControl<Backend> control;
+        Render::RenderingInfo info;   // pise vlakno vykreslovani, nez ohlasi "pripraveno"
         OwnedThread thread;
 
     public:
 
-        // createPresenter se zavola na vlakne vykreslovani. Co je v surroundings
+        // backendAutomatic viz Render::RunNames. createPresenter se zavola na vlakne vykreslovani. Co je v surroundings
         // odkazem, musi objekt prezit.
-        BackendSession(const RenderSurroundings<Game, OS>& surroundings, Render::RenderSettings renderSettings,
+        BackendSession(const RenderSurroundings<Game, OS>& surroundings, bool backendAutomatic,
                        std::function<Presenter()> createPresenter)
             : streamer(surroundings.textures)
             , streamingWorker(streamer)
             , control(surroundings.links)
             , thread(
-                [this, surroundings, renderSettings = std::move(renderSettings),
+                [this, surroundings, renderSettings = surroundings.settings.render, backendAutomatic,
                  createPresenter = std::move(createPresenter)]() mutable
                 {
                     OS::setThreadPriority(ThreadPriority::AboveNormal);
                     control.textureStreamer = &streamer;
-                    renderSettings.appName = surroundings.settings.title;
+                    Render::RunNames names{
+                        .appName = surroundings.settings.title,
+                        .backendAutomatic = backendAutomatic,
+                    };
 
                     // Renderer nese historii stavu hry (jejich velikost
                     // urcuje hra) - na haldu, ne na zasobnik vlakna
@@ -142,8 +149,9 @@ namespace GLibpp::Host
                     auto renderer = std::make_unique<RendererT>(createPresenter(), width, height,
                                                                 surroundings.resources, surroundings.game,
                                                                 surroundings.states, surroundings.logicHz,
-                                                                renderSettings, control);
+                                                                renderSettings, control, std::move(names));
                     renderer->uploadResources();
+                    info = renderer->renderingInfo();
                     return renderer;
                 },
                 [](RendererT& renderer) { renderer.runLoop(); },
@@ -154,6 +162,11 @@ namespace GLibpp::Host
         void waitUntilReady() override
         {
             thread.waitUntilReady();
+        }
+
+        Render::RenderingInfo rendering() const override
+        {
+            return info;
         }
 
         bool failed() const noexcept override
@@ -228,7 +241,7 @@ namespace GLibpp::Host
             using Presenter = typename OS::Presenter;
             OS& platform = surroundings.platform;
             return std::make_unique<BackendSession<Backend, Presenter, Game, OS>>(
-                surroundings, surroundings.settings.render, [&platform]() { return platform.presenter(); });
+                surroundings, false, [&platform]() { return platform.presenter(); });
         }
     };
 

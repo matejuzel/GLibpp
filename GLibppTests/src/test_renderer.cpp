@@ -245,6 +245,7 @@ namespace RendererTest
         EmptyGame game;
         Render::LogicSnapshotBuffer<EmptyState> states;
         Render::RenderSettings settings;
+        Render::RunNames names;
 
         Rig()
         {
@@ -255,7 +256,7 @@ namespace RendererTest
         void run(uint32_t resizeAt, uint32_t stopAt)
         {
             Render::Renderer<GuardedLateBackend, EmptyGame, RecordingPresenter, Core::ThreadSleeper> renderer(
-                RecordingPresenter{ &control, resizeAt, stopAt }, 64, 48, resources, game, states, 60.0f, settings, control);
+                RecordingPresenter{ &control, resizeAt, stopAt }, 64, 48, resources, game, states, 60.0f, settings, control, names);
             renderer.uploadResources();
             renderer.runLoop();
         }
@@ -314,7 +315,7 @@ namespace RendererTest
     {
         Rig rig;
         rig.settings.fpsLimit = 100.0;
-        rig.settings.appName = "Zkouska";
+        rig.names.appName = "Zkouska";
         std::string title;
         rig.links.postTitle = [&](const char* text)
         {
@@ -489,7 +490,6 @@ namespace RendererTest
     {
         Rig rig;
         rig.settings.fpsLimit = 100.0;
-        rig.settings.backendAutomatic = true;
         std::string title;
         rig.links.postTitle = [&](const char* text)
         {
@@ -497,7 +497,8 @@ namespace RendererTest
             rig.control.running.stop();
         };
         Render::Renderer<GuardedLateBackend, EmptyGame, Named, Core::ThreadSleeper> renderer(
-            Named{}, 64, 48, rig.resources, rig.game, rig.states, 60.0f, rig.settings, rig.control);
+            Named{}, 64, 48, rig.resources, rig.game, rig.states, 60.0f, rig.settings, rig.control,
+            Render::RunNames{ .backendAutomatic = true });
         renderer.uploadResources();
         renderer.runLoop();
         check(title.starts_with("[LATE \u00b7 auto \u00b7 POJMENOVANY] FPS: "), "titulek: za backendem a poznamkou auto stoji jmeno prezenteru");

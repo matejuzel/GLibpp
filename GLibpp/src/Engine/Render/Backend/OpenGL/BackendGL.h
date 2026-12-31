@@ -44,8 +44,7 @@ namespace GLibpp::Render
 
         // jmeno do titulku okna (musi souhlasit s Host::backendName)
         static constexpr const char* kBackendName = "OpenGL";
-        static constexpr bool kDrawsDistortion = true;
-        static constexpr bool kDrawsOverlay = true;
+        static constexpr BackendFeatures kFeatures = kAllBackendFeatures;
 
         using Target = RenderTargetGL;
 

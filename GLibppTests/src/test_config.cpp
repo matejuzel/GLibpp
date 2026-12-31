@@ -35,6 +35,12 @@ namespace GLibppTests
 
     namespace
     {
+        void applyArguments(AppConfig& config, const std::vector<std::string>& withoutProgram)
+        {
+            GLibpp::Host::Arguments arguments(withoutProgram);
+            config.applyArguments(arguments);
+        }
+
 
         AppConfig parseText(const std::string& text)
         {
@@ -252,7 +258,8 @@ namespace GLibppTests
             // applyArguments dostane argumenty bez programu
             AppConfig cfg;
             const std::vector<std::string> cmd = commandLineToUtf8(L"GLibpp.exe --backend dib");
-            cfg.applyArguments(std::vector<std::string>(cmd.begin() + 1, cmd.end()));
+            GLibpp::Host::Arguments arguments(std::vector<std::string>(cmd.begin() + 1, cmd.end()));
+            cfg.applyArguments(arguments);
             check(cfg.backend == GLibpp::Host::BackendRequest::DIB, "applyArguments z prevedene prikazove radky");
         }
 
@@ -459,7 +466,7 @@ namespace GLibppTests
             check(typo.backendInvalid == "dbi" && threw, "backend: neplatna hodnota v ini je chyba pri startu");
 
             // prikazova radka prebije ini - i neplatne
-            typo.applyArguments({ "--backend", "dib" });
+            applyArguments(typo, { "--backend", "dib" });
             threw = false;
             try
             {
@@ -472,7 +479,7 @@ namespace GLibppTests
             check(typo.backend == Request::DIB && !threw, "backend: --backend prebije (i neplatnou) hodnotu z ini");
 
             AppConfig eq = parseText("[render]\nbackend = dib\n");
-            eq.applyArguments({ "--backend=cuda" });
+            applyArguments(eq, { "--backend=cuda" });
             check(eq.backend == Request::CUDA, "backend: --backend=hodnota funguje taky");
 
             auto rejects = [](std::vector<std::string> args)
@@ -480,7 +487,7 @@ namespace GLibppTests
                 AppConfig c;
                 try
                 {
-                    c.applyArguments(args);
+                    applyArguments(c, args);
                 }
                 catch (const std::runtime_error&)
                 {
@@ -491,7 +498,7 @@ namespace GLibppTests
             check(rejects({ "--backend" }) && rejects({ "--backend", "gl" }) && rejects({ "--fullscreen" }),
                 "backend: chybejici nebo neplatna hodnota a neznamy argument jsou chyba");
             AppConfig none;
-            none.applyArguments({});
+            applyArguments(none, {});
             check(none.backend == Request::Auto, "backend: bez argumentu se nic nemeni");
 
             // zapis a zpetne nacteni (vychozi soubor ma radek backend)
@@ -537,7 +544,7 @@ namespace GLibppTests
             check(typo.presentInvalid == "d3d13" && threw, "present: neplatna hodnota v ini je chyba pri startu");
 
             // prikazova radka prebije ini - i neplatne; backend z ini zustane
-            typo.applyArguments({ "--present", "gdi" });
+            applyArguments(typo, { "--present", "gdi" });
             threw = false;
             try
             {
@@ -550,7 +557,7 @@ namespace GLibppTests
             check(typo.present == Present::GDI && !threw, "present: --present prebije (i neplatnou) hodnotu z ini");
 
             AppConfig both = parseText("[render]\nbackend = dbi\npresent = gdi\n");
-            both.applyArguments({ "--present=d3d11" });
+            applyArguments(both, { "--present=d3d11" });
             threw = false;
             try
             {
@@ -567,7 +574,7 @@ namespace GLibppTests
             threw = false;
             try
             {
-                rejected.applyArguments({ "--present", "vulkan" });
+                applyArguments(rejected, { "--present", "vulkan" });
             }
             catch (const std::runtime_error&)
             {
@@ -577,7 +584,7 @@ namespace GLibppTests
             threw = false;
             try
             {
-                rejected.applyArguments({ "--present" });
+                applyArguments(rejected, { "--present" });
             }
             catch (const std::runtime_error&)
             {

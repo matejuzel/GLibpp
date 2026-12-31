@@ -86,6 +86,10 @@
     <ClInclude Include="src\Engine\Input\Controller\ControllerSession.h" />
     <ClInclude Include="src\Engine\Input\Controller\ControllerState.h" />
     <ClInclude Include="src\Engine\Input\InputState.h" />
+    <ClInclude Include="src\Engine\Input\WindowSize.h" />
+    <ClInclude Include="src\Engine\Geometry\FreeLook.h" />
+    <ClInclude Include="src\Engine\Host\HostMain.h" />
+    <ClInclude Include="src\Engine\Render\BackendFeatures.h" />
     <ClInclude Include="src\Engine\Input\Keyboard\Keyboard.h" />
     <ClInclude Include="src\Engine\Input\Keyboard\Keymap.h" />
     <ClInclude Include="src\Engine\Input\Mouse\Mouse.h" />

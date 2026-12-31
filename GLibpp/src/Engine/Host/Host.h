@@ -66,10 +66,11 @@ namespace GLibpp::Host
             surroundings.links.frameRates.get_write_buffer() = {};
             surroundings.links.frameRates.publish();
 
-            const auto start = [&rendering, &backends, &surroundings]()
+            const auto start = [&rendering, &backends, &surroundings, &logic]()
             {
                 rendering = backends.start(surroundings);
                 rendering->waitUntilReady();
+                logic.renderingStarted(rendering->rendering());
             };
 
             // mimo try: vola kod hry a jeho vyjimka neni selhani backendu
@@ -239,6 +240,7 @@ namespace GLibpp::Host
         // vstup: klavesy a mys zapisuje vlakno okna, volant vlakno ovladace;
         // cte logika
         Input::InputState input;
+        input.window.set(platform.clientWidth(), platform.clientHeight());
 
         // Smycka logiky a vykreslovani maji kazda svuj stav behu; logika
         // zastavuje vykreslovani, nikdy naopak.
@@ -396,9 +398,10 @@ namespace GLibpp::Host
         // Vlakno logiky: pripravi hru, rozbehne vykreslovani, krokuje a na
         // konci vykreslovani zase uklidi. Hlavni vlakno mezitim jen pumpuje.
         OwnedThread logicThread(
-            [&game, &input, &textureStreaming, &states]()
+            [&game, &input, &textureStreaming, &states, &settings]()
             {
-                return std::make_unique<LogicPipeline<Game>>(game, input, textureStreaming, states);
+                return std::make_unique<LogicPipeline<Game>>(game, input, textureStreaming, states,
+                                                             settings.render.drawCommands);
             },
             [&platform, &resources, &game, &states, &textureStreaming, &settings, &backends, &consoleViews, &consoleFeedback, &consoleLinks,
              &renderLinks, &renderSettingsChanged, &logicTimes, &running](LogicPipeline<Game>& logic)
@@ -474,6 +477,7 @@ namespace GLibpp::Host
                 // nepodarilo vytvorit, vyhodi tu jeho vyjimku. Ceka vlakno
                 // logiky - vlakno okna mezitim dal pumpuje zpravy.
                 rendering->waitUntilReady();
+                logic.renderingStarted(rendering->rendering());
 
                 // spolecny pocatek s hodinami vykreslovani
                 typename OS::Sleeper sleeper;

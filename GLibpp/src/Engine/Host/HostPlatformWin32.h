@@ -8,10 +8,12 @@
 
 #include "HostPlatform.h"
 
+#include "CommandLineWin32.h"
 #include "ContextD3D12.h"
 #include "ContextWGL.h"
 #include "ControllerDirectInput.h"
 #include "ExecutableDirWin32.h"
+#include "FatalErrorWin32.h"
 #include "FontRasterizerWin32.h"
 #include "ImageLoaderWin32.h"
 #include "ImageSaverWin32.h"
@@ -30,6 +32,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <vector>
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
@@ -251,6 +254,23 @@ namespace GLibpp::Host
         static std::filesystem::path executableDirectory()
         {
             return Platform::executableDirectory();
+        }
+
+        // Argumenty procesu v UTF-8 bez jmena programu; jen pro runMain.
+        static std::vector<std::string> commandLineArguments()
+        {
+            std::vector<std::string> arguments = Platform::commandLineArgumentsUtf8();
+            if (!arguments.empty())
+            {
+                arguments.erase(arguments.begin());
+            }
+            return arguments;
+        }
+
+        // Ukaze chybu, ktera ukoncila program; jen pro runMain. Vraci navratovy kod.
+        static int reportFatalError(const char* what, const std::string& appName)
+        {
+            return Platform::reportFatalError(what, appName);
         }
 
         static void writeLog(Core::LogLevel level, std::string_view line) noexcept

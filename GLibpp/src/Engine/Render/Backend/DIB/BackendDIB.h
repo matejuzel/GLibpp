@@ -257,7 +257,7 @@ namespace GLibpp::Render
             convertDepthToGray(src->depthbuffer.data(), dst->framebuffer, src->pixelCount());
         }
 
-        static constexpr bool kDrawsOverlay = true;
+        static constexpr BackendFeatures kFeatures{ .overlay = true };
 
         void drawQuads(const DrawingState& drawingState, const OverlayQuad* quads, uint32_t count) noexcept
         {

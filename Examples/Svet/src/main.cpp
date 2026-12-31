@@ -151,11 +151,11 @@
 //     sweepSphere, distanceToNearest, Geometry::nearPlaneFor, Funkce-67); svet vybira, co je pevne, a rozmery postavy
 //   - konzole (Settings::console, registerCommands, Funkce-77): svet dodava
 //     jen prikazy
-//   - rostouci stav (SlerpInto, drawListCapacity podle stavu, Engine-18):
+//   - rostouci stav (LerpInto, drawListCapacity podle stavu, Engine-18):
 //     vlozenych objektu muze byt kolik chce
-//   - prepinace hostitele --backend a --present (Host::applyHostOption)
+//   - telo main (Host::runMain) a prepinace hostitele (Host::applyHostOption)
 //   - odrezani kusu mimo pohled: dela engine podle obalky meshe (Funkce-16)
-//   - argumenty v UTF-8 (Platform::commandLineArgumentsUtf8) a cesty v UTF-8
+//   - argumenty v UTF-8 (Host::Arguments) a cesty v UTF-8
 //     (Core::pathFromUtf8 / pathToUtf8, Chyba-11)
 //
 // ---------------------------------------------------------------------------
@@ -166,11 +166,6 @@
 //     hotovou sit pro kazdy stupen oblacnosti
 //   - urovne detailu vlozenych objektu: engine je vybira jen v zapecene sade,
 //     drawMesh kresli vzdy, proto je podle vzdalenosti vybira drawPlaced
-
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#include <windows.h>
 
 #include <algorithm>
 #include <cmath>
@@ -184,22 +179,20 @@
 #include <utility>
 #include <vector>
 
-#include "HostBackends.h"
+#include "HostMain.h"
 
 #include "DrawCommand.h"
 #include "DrawListSource.h"
 #include "GameLogic.h"
 #include "ResourceManager.h"
 #include "AssetLoader.h"
-#include "Camera.h"
+#include "FreeLook.h"
 #include "Mathematics.h"
 #include "Mtx4.h"
 #include "Vec4.h"
 #include "Keymap.h"
 #include "InputState.h"
 #include "Log.h"
-#include "CommandLineWin32.h"
-#include "FatalErrorWin32.h"
 #include "Utf8Path.h"
 
 #include "Character.h"
@@ -223,7 +216,6 @@ namespace
     namespace Host = GLibpp::Host;
     namespace Input = GLibpp::Input;
     namespace Physics = GLibpp::Physics;
-    namespace Platform = GLibpp::Platform;
     namespace Render = GLibpp::Render;
 
     using Weather::operator*;
@@ -262,10 +254,8 @@ namespace
 
     struct ViewerState
     {
-        Vec4 position{ 0.0f, 0.0f, 0.0f, 1.0f };
+        Geometry::FreeLook view{ .pitch = -0.35f };   // kamera
         Vec4 velocity{ 0.0f, 0.0f, 0.0f, 0.0f };  // m/s, vyhlazena
-        float yaw = 0.0f;         // 0 = pohled do -Z, kladny doprava
-        float pitch = -0.35f;     // kladny nahoru
         float baseSpeed = 12.0f;  // m/s, jen pri letu
         bool walking = false;     // klavesa F: chodi po zemi, jinak leti
         bool ghost = false;       // klavesa G: pri letu prochazi vsim
@@ -299,12 +289,9 @@ namespace
         std::vector<PlacedObject> placed;   // stoji, proto se neinterpoluji
 
         // out uz je kopii b
-        friend void SlerpInto(ViewerState& out, const ViewerState& a, const ViewerState& b, float t)
+        friend void LerpInto(ViewerState& out, const ViewerState& a, const ViewerState& b, float t)
         {
-            out.position = Lerp(a.position, b.position, t);
-            // uhly se meni po malych krocich a yaw se nezalamuje (zadny skok o 2 pi)
-            out.yaw = a.yaw + (b.yaw - a.yaw) * t;
-            out.pitch = a.pitch + (b.pitch - a.pitch) * t;
+            out.view = Lerp(a.view, b.view, t);
             out.seconds = a.seconds + (b.seconds - a.seconds) * t;
             out.day = a.day + (b.day - a.day) * t;
             out.air = Weather::mix(a.air, b.air, t);
@@ -312,7 +299,6 @@ namespace
         }
     };
 
-    constexpr float kMaxPitch = 1.55f;     // rad, kousek pred kolmym pohledem
     constexpr float kCalmWind = 0.2f;      // vitr ve svete bez pocasi
     constexpr float kSunSize = 0.03f;      // ShadowSettings::lightSize; trikrat vic nez skutecne slunce, at je to videt
     constexpr float kSoftnessSteps[] = { 0.0f, 0.5f, 1.0f, 2.0f, 4.0f };
@@ -320,17 +306,6 @@ namespace
     constexpr double kHoursPerDay = 24.0;
     constexpr double kMinutesPerDay = 24.0 * 60.0;
     const Vec4 kUp(0.0f, 1.0f, 0.0f, 0.0f);
-
-    Vec4 forwardOf(float yaw, float pitch)
-    {
-        const float horizontal = std::cos(pitch);
-        return Vec4(std::sin(yaw) * horizontal, std::sin(pitch), -std::cos(yaw) * horizontal, 0.0f);
-    }
-
-    Vec4 rightOf(float yaw)
-    {
-        return Vec4(std::cos(yaw), 0.0f, std::sin(yaw), 0.0f);
-    }
 
     // cas dne v <0, 1); tesne pred pulnoci se zaokrouhli na 1, to uz je pulnoc
     float timeOfDay(double day)
@@ -464,16 +439,16 @@ namespace
         {
             if (world.start)
             {
-                initial.position = world.start->position;
-                initial.yaw = world.start->yaw;
-                initial.pitch = -0.1f;
+                initial.view.position = world.start->position;
+                initial.view.yaw = world.start->yaw;
+                initial.view.pitch = -0.1f;
                 return;
             }
             // start nad stredem sveta (vyska pevne - obalku muze zkreslit
             // objekt daleko pod svetem), pohled sikmo dolu
             const float middleX = (world.boundsMin.x + world.boundsMax.x) * 0.5f;
             const float middleZ = (world.boundsMin.z + world.boundsMax.z) * 0.5f;
-            initial.position = Vec4(middleX, kStartHeight, middleZ, 1.0f);
+            initial.view.position = Vec4(middleX, kStartHeight, middleZ, 1.0f);
         }
 
         // Pocasi je v souboru pocasi.txt vedle scena.txt; bez nej ma svet pevne svetlo.
@@ -513,7 +488,7 @@ namespace
                 throw std::runtime_error("Svet: nezname pocasi " + startWeather + ", znam:" + names);
             }
             initial.day = startHour / kHoursPerDay;
-            initial.air = climate.at(initial.weather, timeOfDay(initial.day), initial.position);
+            initial.air = climate.at(initial.weather, timeOfDay(initial.day), initial.view.position);
             Core::Log::info("Svet: pocasi:%s (P dalsi, T cast dne, + a - cas)", names.c_str());
         }
 
@@ -556,7 +531,7 @@ namespace
             {
                 fly(state, keys, step.dt);
             }
-            state.cursor.update(keys, solid, state.position, forwardOf(state.yaw, state.pitch), rightOf(state.yaw), step.dt);
+            state.cursor.update(keys, solid, state.view.position, state.view.forward(), state.view.right(), step.dt);
         }
 
         // Nastaveni pro konzoli; menene hodnoty jsou v ViewerState jako u klaves.
@@ -591,7 +566,7 @@ namespace
             },
                 [](ViewerState& state)
                 {
-                    return std::format("{} {:.3f} {:.3f}", written(state.position), state.yaw, state.pitch);
+                    return std::format("{} {:.3f} {:.3f}", written(state.view.position), state.view.yaw, state.view.pitch);
                 },
                 [this](ViewerState& state, const Arguments& arguments) { return moveCamera(state, arguments); });
             describeKeys(commands);
@@ -856,7 +831,7 @@ namespace
                 out.fail("čekám jméno modelu, nabídka se ukáže při psaní");
                 return;
             }
-            state.cursor.aim(solid, state.position, forwardOf(state.yaw, state.pitch));   // kurzor zapnuty v temze kroku
+            state.cursor.aim(solid, state.view.position, state.view.forward());   // kurzor zapnuty v temze kroku
             state.placed.push_back({ .model = size_t(model - models.begin()), .place = state.cursor.place() });
             out.print(std::format("{}: {} na {}", state.placed.size(), model->name, written(state.cursor.position)));
         }
@@ -898,19 +873,19 @@ namespace
                 std::replace(spaced.begin(), spaced.end(), ',', ' ');
                 arguments = Host::CommandArguments(Host::splitCommandLine(spaced));
             }
-            Vec4 position = state.position;
-            float yaw = state.yaw;
+            Vec4 position = state.view.position;
+            float yaw = state.view.yaw;
             const bool placed = arguments.number(0, position.x) && arguments.number(1, position.y) && arguments.number(2, position.z);
             const bool turned = arguments.count() < 4 || arguments.number(3, yaw);
-            float pitch = state.pitch;
+            float pitch = state.view.pitch;
             const bool tilted = arguments.count() < 5 || arguments.number(4, pitch);
             if (!placed || !turned || !tilted || arguments.count() > 5)
             {
                 return false;
             }
-            state.position = position;
-            state.yaw = yaw;
-            state.pitch = std::clamp(pitch, -kMaxPitch, kMaxPitch);
+            state.view.position = position;
+            state.view.yaw = yaw;
+            state.view.setPitch(pitch);
             state.velocity = Vec4(0.0f, 0.0f, 0.0f, 0.0f);
             if (state.walking)
             {
@@ -1019,50 +994,33 @@ namespace
             {
                 return;
             }
-            state.yaw += static_cast<float>(mouse.motionX()) * kRadiansPerCount;
-            state.pitch -= static_cast<float>(mouse.motionY()) * kRadiansPerCount;
-            state.pitch = std::clamp(state.pitch, -kMaxPitch, kMaxPitch);
+            const float right = static_cast<float>(mouse.motionX()) * kRadiansPerCount;
+            const float down = static_cast<float>(mouse.motionY()) * kRadiansPerCount;
+            state.view.turn(right, -down);
         }
 
-        // kam klavesy posilaji kameru, pitch = sklon smeru dopredu; delka nic neznamena, 0 = stat
-        static Vec4 wantedDirection(const ViewerState& state, const Input::Keyboard& keys, float pitch)
+        // -1, 0 nebo 1 podle dvojice protichudnych klaves
+        static float axis(const Input::Keyboard& keys, Input::KeyMap plus, Input::KeyMap minus)
         {
-            const Vec4 forward = forwardOf(state.yaw, pitch);
-            const Vec4 right = rightOf(state.yaw);
-            Vec4 direction(0.0f, 0.0f, 0.0f, 0.0f);
-            if (keys.isDown(Input::KeyMap::KEY_W))
-            {
-                direction = direction + forward;
-            }
-            if (keys.isDown(Input::KeyMap::KEY_S))
-            {
-                direction = direction - forward;
-            }
-            if (keys.isDown(Input::KeyMap::KEY_D))
-            {
-                direction = direction + right;
-            }
-            if (keys.isDown(Input::KeyMap::KEY_A))
-            {
-                direction = direction - right;
-            }
-            if (keys.isDown(Input::KeyMap::KEY_E) || keys.isDown(Input::KeyMap::KEY_SPACE))
-            {
-                direction = direction + kUp;
-            }
-            if (keys.isDown(Input::KeyMap::KEY_Q))
-            {
-                direction = direction - kUp;
-            }
-            return direction;
+            return float(keys.isDown(plus)) - float(keys.isDown(minus));
+        }
+
+        // kam klavesy posilaji letici kameru; delka nic neznamena, 0 = stat
+        static Vec4 flightDirection(const ViewerState& state, const Input::Keyboard& keys)
+        {
+            const float ahead = axis(keys, Input::KeyMap::KEY_W, Input::KeyMap::KEY_S);
+            const float sideways = axis(keys, Input::KeyMap::KEY_D, Input::KeyMap::KEY_A);
+            const bool rising = keys.isDown(Input::KeyMap::KEY_E) || keys.isDown(Input::KeyMap::KEY_SPACE);
+            const float upward = float(rising) - float(keys.isDown(Input::KeyMap::KEY_Q));
+            return state.view.direction(ahead, sideways, upward);
         }
 
         // Oci jsou tam, kde byla kamera; kdyz je bliz u zeme, postavi se na ni. Z vysky spadne.
         void startWalking(ViewerState& state) const
         {
             const Vec4 down = kUp * -(kEyeHeight - kHeadRadius);
-            const std::optional<Physics::SweepHit> hit = Physics::sweepSphere(solid, kHeadRadius, state.position, down);
-            const Vec4 lowest = state.position + down * (hit ? hit->fraction : 1.0f);
+            const std::optional<Physics::SweepHit> hit = Physics::sweepSphere(solid, kHeadRadius, state.view.position, down);
+            const Vec4 lowest = state.view.position + down * (hit ? hit->fraction : 1.0f);
             state.velocity = Vec4(0.0f, 0.0f, 0.0f, 0.0f);
             state.walking = true;
             state.body = Physics::CharacterState{};
@@ -1074,8 +1032,9 @@ namespace
         // Chuze po zemi: do sten se nenarazi skrz, resi to engine.
         void walk(ViewerState& state, const Input::Keyboard& keys, float dt) const
         {
-            Vec4 direction = wantedDirection(state, keys, 0.0f);
-            direction.y = 0.0f;
+            const float ahead = axis(keys, Input::KeyMap::KEY_W, Input::KeyMap::KEY_S);
+            const float sideways = axis(keys, Input::KeyMap::KEY_D, Input::KeyMap::KEY_A);
+            const Vec4 direction = state.view.levelDirection(ahead, sideways);
             float speed = kWalkSpeed;
             if (keys.isDown(Input::KeyMap::KEY_SHIFT))
             {
@@ -1099,7 +1058,7 @@ namespace
             }
             constexpr float kEyeTau = 0.06f;   // s, za jak dlouho oci dojedou na schod
             state.eyeLag *= std::exp(-dt / kEyeTau);
-            state.position = eyesOf(state);
+            state.view.position = eyesOf(state);
 
             constexpr float kLostDepth = 20.0f;   // m pod svetem
             if (state.body.feet.y < lowestGround - kLostDepth)
@@ -1133,12 +1092,12 @@ namespace
                 speed *= 0.25f;
             }
 
-            accelerate(state, wantedDirection(state, keys, state.pitch), speed, dt);
+            accelerate(state, flightDirection(state, keys), speed, dt);
             const Vec4 displacement = state.velocity * dt;
-            state.position = state.ghost
-                ? state.position + displacement
-                : Physics::moveSphere(solid, kFlightRadius, state.position, displacement);
-            state.position.w = 1.0f;
+            state.view.position = state.ghost
+                ? state.view.position + displacement
+                : Physics::moveSphere(solid, kFlightRadius, state.view.position, displacement);
+            state.view.position.w = 1.0f;
         }
 
         // Plynuly rozjezd a dojezd na rychlost speed ve smeru direction (delka nic neznamena, 0 = stat).
@@ -1213,7 +1172,7 @@ namespace
                 state.weather = (state.weather + 1) % climate.selectable();
                 Core::Log::info("Svet: pocasi %s", climate.kinds[state.weather].name.c_str());
             }
-            const Weather::Air target = climate.at(state.weather, timeOfDay(state.day), state.position);
+            const Weather::Air target = climate.at(state.weather, timeOfDay(state.day), state.view.position);
             const float approach = 1.0f - std::exp(-dt / kWeatherTau);
             state.air = Weather::mix(state.air, target, approach);
         }
@@ -1224,15 +1183,14 @@ namespace
         // sklonem pohledu se naklani jen zpola, plamen ma mirit nahoru.
         static Mtx4 handPlace(const ViewerState& state)
         {
-            constexpr float kRightAngle = 1.5707963f;
             constexpr float kScale = 0.42f;
-            const Vec4 ahead = forwardOf(state.yaw, state.pitch);
-            const Vec4 right = rightOf(state.yaw);
-            const Vec4 up = forwardOf(state.yaw, state.pitch + kRightAngle);
-            const Vec4 position = state.position + ahead * 0.95f + right * 0.5f - up * 0.95f;
+            const Vec4 ahead = state.view.forward();
+            const Vec4 right = state.view.right();
+            const Vec4 up = state.view.up();
+            const Vec4 position = state.view.position + ahead * 0.95f + right * 0.5f - up * 0.95f;
             return Mtx4::Translation(position.x, position.y, position.z)
-                * Mtx4::RotationY(-state.yaw)
-                * Mtx4::RotationX(0.5f * state.pitch)
+                * Mtx4::RotationY(-state.view.yaw)
+                * Mtx4::RotationX(0.5f * state.view.pitch)
                 * Mtx4::RotationZ(-0.08f)
                 * Mtx4::Scaling(kScale, kScale, kScale);
         }
@@ -1257,7 +1215,7 @@ namespace
             for (const PlacedObject& object : state.placed)
             {
                 const Vec4 origin = object.origin();
-                const Vec4 offset = origin - state.position;
+                const Vec4 offset = origin - state.view.position;
                 const float distance = std::sqrt(offset.x * offset.x + offset.y * offset.y + offset.z * offset.z);
                 for (const SceneFile::ModelPart& part : models[object.model].parts)
                 {
@@ -1338,7 +1296,7 @@ namespace
                 --remaining;
             }
 
-            const Vec4 ahead = forwardOf(state.yaw, state.pitch);
+            const Vec4 ahead = state.view.forward();
             std::optional<size_t> previous;
             float previousDistance = 0.0f;
             for (; remaining > 0; --remaining)
@@ -1353,7 +1311,7 @@ namespace
                     {
                         continue;
                     }
-                    const Vec4 offset = lamp->light.position - state.position;
+                    const Vec4 offset = lamp->light.position - state.view.position;
                     const float alongView = offset.x * ahead.x + offset.y * ahead.y + offset.z * ahead.z;
                     if (alongView < -lamp->light.range)
                     {
@@ -1386,26 +1344,19 @@ namespace
                 return state.nearPlane;
             }
             const float nearPerMeter = Geometry::nearPlaneFor(1.0f, GLibpp::Math::deg2rad(state.fov), aspect);
-            const float clearance = Physics::distanceToNearest(solid, state.position, state.nearPlane / nearPerMeter);
+            const float clearance = Physics::distanceToNearest(solid, state.view.position, state.nearPlane / nearPerMeter);
             constexpr float kClosest = 0.02f;   // m, kdyby kamera presto byla uplne u steny
             return std::max(kClosest, clearance * nearPerMeter);
         }
 
         void buildDrawList(Render::DrawList& out, const ViewerState& state, const Render::FrameInfo& frame) const
         {
-            const Vec4 target = state.position + forwardOf(state.yaw, state.pitch);
             const float aspect = frame.viewport.computeAspectRatio();
             const float nearZ = nearPlane(state, aspect);
-            const Geometry::Camera camera(state.position, target, kUp, GLibpp::Math::deg2rad(state.fov), nearZ, state.farPlane);
-            const Mtx4 projection = state.orthographic
-                ? Mtx4::Orthographic(state.orthographicSize, aspect, nearZ, state.farPlane)
-                : Mtx4::Perspective(camera.fovRad, aspect, nearZ, state.farPlane);
+            Geometry::Camera camera = state.view.camera(GLibpp::Math::deg2rad(state.fov), nearZ, state.farPlane);
+            camera.orthographicHeight = state.orthographic ? state.orthographicSize : 0.0f;
 
-            out.setFramebuffer(frame.framebuffer);
-            out.setDepthbuffer(frame.depthbuffer);
-            out.setView(camera.calculateViewMatrix());
-            out.setProjection(projection);
-            out.setViewport(frame.viewport);
+            out.setCamera(camera, frame.viewport);
             out.setAnimationTime(state.seconds);
             out.setNormalMaps(state.normalMaps);
             out.setSpecular(state.specular);
@@ -1419,7 +1370,7 @@ namespace
                 out.setVertexParams<VertexWind>(windOf(state, state.air.wind));
                 drawInWeather(out, state, frame.pointLights);
             }
-            cursorLook.draw(out, state.cursor, state.position);
+            cursorLook.draw(out, state.cursor, state.view.position);
         }
 
         // Mlha je svetlejsi nez dalka: rozptyluje svetlo oblohy i slunce kolem sebe.
@@ -1454,19 +1405,19 @@ namespace
             {
                 return;
             }
-            const Vec4 ahead = forwardOf(state.yaw, state.pitch);
+            const Vec4 ahead = state.view.forward();
             for (size_t i = 0; i < lampCount(state); ++i)
             {
                 const std::optional<SceneFile::Lamp> lamp = lampAt(state, i);
                 if (lamp && lamp->flicker > 0.0f)
                 {
                     const float phase = SceneFile::motionPhaseAt(lamp->light.position);
-                    heat.draw(out, lamp->light.position, state.position, ahead, phase, state.heatStrength);
+                    heat.draw(out, lamp->light.position, state.view.position, ahead, phase, state.heatStrength);
                 }
             }
             if (state.torch && handLamp.flicker > 0.0f)
             {
-                heat.drawInHand(out, handPlace(state) * handLamp.light.position, state.position, state.heatStrength);
+                heat.drawInHand(out, handPlace(state) * handLamp.light.position, state.view.position, state.heatStrength);
             }
         }
 
@@ -1476,7 +1427,7 @@ namespace
             const Weather::Flash flash = Weather::lightning(state.seconds, state.air.thunder);
             const Weather::Lighting light = Weather::lightingAt(state.air, dayTime, flash);
             out.clear(Weather::color(light.sky));
-            sky.draw(out, state.position, dayTime, state.air, light, flash);
+            sky.draw(out, state.view.position, dayTime, state.air, light, flash);
             out.setFog(Weather::color(light.fog), light.fogDensity);
 
             // se stiny patri osmina slunce k okoli, at stin neni moc tmavy;
@@ -1507,10 +1458,10 @@ namespace
             if (state.particles)
             {
                 const float wind = state.windScale * state.air.wind;
-                haze.draw(out, state.position, forwardOf(state.yaw, state.pitch), state.seconds, wind, hazeLight(light), 1.0f);
+                haze.draw(out, state.view.position, state.view.forward(), state.seconds, wind, hazeLight(light), 1.0f);
             }
             drawHeat(out, state);
-            sky.drawRain(out, state.position, state.seconds, state.air, light);
+            sky.drawRain(out, state.view.position, state.seconds, state.air, light);
         }
     };
 
@@ -1519,7 +1470,6 @@ namespace
     struct Options
     {
         ViewerGame game;
-        Host::BackendRequest backend = Host::BackendRequest::Auto;
         Host::Settings settings;
     };
 
@@ -1543,31 +1493,26 @@ namespace
         return value;
     }
 
-    // Prepinace jsou popsane na zacatku souboru; args[0] je program.
-    void parseArguments(const std::vector<std::string>& args, Options& options)
+    // Prepinace jsou popsane na zacatku souboru.
+    void parseArguments(Host::Arguments& arguments, Options& options)
     {
         ViewerGame& game = options.game;
         Host::Settings& settings = options.settings;
-        size_t i = 1;
-        const auto nextValue = [&]() -> const std::string&
-        {
-            if (i + 1 >= args.size())
-            {
-                throw std::runtime_error("prepinac " + args[i] + " potrebuje hodnotu");
-            }
-            return args[++i];
-        };
 
-        for (; i < args.size(); ++i)
+        while (arguments.next())
         {
-            const std::string& arg = args[i];
+            if (Host::applyHostOption(arguments, settings))
+            {
+                continue;
+            }
+            const std::string& arg = arguments.name();
             if (arg == "--data")
             {
-                game.dataDir = nextValue();
+                game.dataDir = arguments.value();
             }
             else if (arg == "--hodina")
             {
-                const bool valid = parseNumber(nextValue(), game.startHour);
+                const bool valid = parseNumber(arguments.value(), game.startHour);
                 if (!valid || !(game.startHour >= 0.0f && game.startHour <= 24.0f))
                 {
                     throw std::runtime_error("--hodina chce cislo od 0 do 24 (treba 21.5)");
@@ -1575,11 +1520,11 @@ namespace
             }
             else if (arg == "--pocasi")
             {
-                game.startWeather = nextValue();
+                game.startWeather = arguments.value();
             }
             else if (arg == "--start")
             {
-                std::istringstream in(nextValue());
+                std::istringstream in(arguments.value());
                 Vec4 position(0.0f, 0.0f, 0.0f, 1.0f);
                 float yaw = 0.0f;
                 char comma[3] = {};
@@ -1609,46 +1554,46 @@ namespace
             }
             else if (arg == "--stiny")
             {
-                game.start.shadowRange = numberBetween(nextValue(), 0.0f, kLongestShadows,
+                game.start.shadowRange = numberBetween(arguments.value(), 0.0f, kLongestShadows,
                     "--stiny chce dosah stinu v metrech 0 az 2000 (0 = bez stinu)");
             }
             else if (arg == "--detail-stinu")
             {
-                game.start.shadowDetail = numberBetween(nextValue(), kLeastShadowDetail, 1.0f,
+                game.start.shadowDetail = numberBetween(arguments.value(), kLeastShadowDetail, 1.0f,
                     "--detail-stinu chce 0.05 az 1 (0.5 = stin vrha silueta uz od poloviny vzdalenosti, 1 = stejne jako obraz)");
             }
             else if (arg == "--obnova-stinu")
             {
-                const float frames = numberBetween(nextValue(), 1.0f, float(Render::ShadowSettings::kMaxFarInterval),
+                const float frames = numberBetween(arguments.value(), 1.0f, float(Render::ShadowSettings::kMaxFarInterval),
                     "--obnova-stinu chce 1 az 64 (kolikaty snimek nejpozdeji prekresli nejvzdalenejsi stiny, zaokrouhli se dolu na 1, 2, 4, 8...; 1 = kazdy)");
                 game.start.shadowInterval = static_cast<uint32_t>(frames);
             }
             else if (arg == "--vitr")
             {
-                game.start.windScale = numberBetween(nextValue(), 0.0f, kStrongestWind,
+                game.start.windScale = numberBetween(arguments.value(), 0.0f, kStrongestWind,
                     "--vitr chce nasobek sily vetru 0 az 5 (1 = podle pocasi, 0 = bezvetri; nejvic je boure)");
             }
             else if (arg == "--prikazy")
             {
-                settings.console.commandFile = nextValue();
+                settings.console.commandFile = arguments.value();
             }
             else if (arg == "--castice")
             {
-                game.start.particles = numberBetween(nextValue(), 0.0f, 1.0f, "--castice chce 0 nebo 1") > 0.0f;
+                game.start.particles = numberBetween(arguments.value(), 0.0f, 1.0f, "--castice chce 0 nebo 1") > 0.0f;
             }
             else if (arg == "--vlneni")
             {
-                game.start.heatStrength = numberBetween(nextValue(), 0.0f, HeatHaze::kStrongest,
+                game.start.heatStrength = numberBetween(arguments.value(), 0.0f, HeatHaze::kStrongest,
                     "--vlneni chce nasobek vlneni vzduchu nad plameny 0 az 5 (0 = bez)");
             }
             else if (arg == "--drobne-stiny")
             {
-                game.start.smallestCaster = numberBetween(nextValue(), 0.0f, kLargestSmallCaster,
+                game.start.smallestCaster = numberBetween(arguments.value(), 0.0f, kLargestSmallCaster,
                     "--drobne-stiny chce polomer nejmensiho predmetu se stinem v bodech mapy 0 az 1000 (0 = stini vse)");
             }
             else if (arg == "--mekkost")
             {
-                game.start.softness = numberBetween(nextValue(), 0.0f, kSoftest,
+                game.start.softness = numberBetween(arguments.value(), 0.0f, kSoftest,
                     "--mekkost chce nasobek 0 az 8 (1 = vychozi, 0 = ostre stiny)");
             }
             else if (arg == "--svetel" || arg == "--stinicich")
@@ -1656,47 +1601,18 @@ namespace
                 constexpr int kMaxLights = int(Render::PointLights::kMax);
                 const std::string errorText = arg + " chce cislo 0 az " + std::to_string(kMaxLights);
                 uint32_t& target = arg == "--svetel" ? settings.render.pointLights : settings.render.pointShadowLights;
-                target = uint32_t(numberBetween(nextValue(), 0, kMaxLights, errorText));
+                target = uint32_t(numberBetween(arguments.value(), 0, kMaxLights, errorText));
             }
             else if (arg == "--msaa")
             {
-                settings.render.samples = numberBetween<decltype(settings.render.samples)>(nextValue(), 1, 16,
+                settings.render.samples = numberBetween<decltype(settings.render.samples)>(arguments.value(), 1, 16,
                     "--msaa chce pocet vzorku na pixel 1 az 16 (1 = bez vyhlazovani)");
-            }
-            else if (arg == "--stats")
-            {
-                settings.render.triangleStats = true;   // trojuhelniky v titulku
-            }
-            else if (arg == "--telemetrie")
-            {
-                // telemetrie snimku a kroku logiky, volitelne i do souboru CSV
-                settings.render.telemetry = true;
-                const bool hasFile = i + 1 < args.size() && args[i + 1][0] != '-';
-                if (hasFile)
-                {
-                    settings.render.telemetryCsv = nextValue();
-                }
-            }
-            else if (arg == "--pohledy")
-            {
-                settings.splitView = true;
-            }
-            else if (arg == "--bez-vsync")
-            {
-                // mereni: snimky bez vazby na obrazovku a bez stropu
-                settings.render.vsync = false;
-                settings.render.fpsLimit = 0;
-            }
-            else if (arg == "--backend" || arg == "--present")
-            {
-                Host::applyHostOption(arg, nextValue(), options.backend, settings.presenter);
             }
             else
             {
-                throw std::runtime_error("neznamy prepinac: " + arg
-                    + " (znam --data, --chuze, --bez-narazu, --stats, --telemetrie, --bez-vsync, --pohledy, --hodina, --pocasi, --start, --msaa,"
-                    + " --stiny, --detail-stinu, --obnova-stinu, --vitr, --vlneni, --drobne-stiny, --mekkost, --svetel, --stinicich, --pochoden, --kurzor, --prikazy, "
-                    + std::string(Host::kHostOptionsHelp) + ")");
+                arguments.unknown("--data, --chuze, --bez-narazu, --hodina, --pocasi, --start, --msaa, --stiny, --detail-stinu, "
+                                  "--obnova-stinu, --vitr, --vlneni, --drobne-stiny, --mekkost, --svetel, --stinicich, "
+                                  "--castice, --pochoden, --kurzor, --prikazy");
             }
         }
     }
@@ -1705,13 +1621,11 @@ namespace
 
 int main()
 {
-    try
+    return Host::runMain("Svet", [](Host::Arguments& arguments)
     {
         Options options;
         options.settings.render.pointShadowLights = 3;
-        // argumenty v UTF-8 - cesty v enginu jsou UTF-8, argv z main by byl
-        // v ANSI kodove strance a cesta s diakritikou by se nenasla
-        parseArguments(Platform::commandLineArgumentsUtf8(), options);
+        parseArguments(arguments, options);
 
         Host::Settings& settings = options.settings;
         settings.render.shadowMapSize = options.game.start.shadowRange > 0.0f ? 4096 : 0;
@@ -1723,16 +1637,6 @@ int main()
         settings.console.folder = "work/konzole/svet";   // historie, pohledy a zkratky
         settings.console.height = 0.42f;   // stred obrazu s kurzorem zustane videt
 
-        Host::runWithBackend(options.game, settings, options.backend);
-    }
-    catch (const std::exception& error)
-    {
-        return Platform::reportFatalError(error.what(), "Svet");
-    }
-    catch (...)
-    {
-        return Platform::reportFatalError("neznama chyba (vyjimka, ktera neni std::exception)", "Svet");
-    }
-
-    return 0;
+        Host::runWithBackend(options.game, settings);
+    });
 }

@@ -116,11 +116,9 @@ namespace GLibpp::Host
         template <typename Backend, typename Presenter>
         std::unique_ptr<RenderSession> startWith(const Surroundings& surroundings) const
         {
-            Render::RenderSettings render = surroundings.settings.render;
-            render.backendAutomatic = picked.automatic;
             HostPlatformWin32& platform = surroundings.platform;
             return std::make_unique<BackendSession<Backend, Presenter, Game, HostPlatformWin32>>(
-                surroundings, std::move(render), [&platform]() { return platform.presenter<Presenter>(); });
+                surroundings, picked.automatic, [&platform]() { return platform.presenter<Presenter>(); });
         }
 
         // Pro backendy, ktere vydavaji snimek v pameti (PresentImage::pixels).
@@ -258,7 +256,7 @@ namespace GLibpp::Host
         }
     };
 
-    // Vybere backend podle request a toho, co stroj umi (chooseBackend),
+    // Vybere backend podle settings.backend a toho, co stroj umi (chooseBackend),
     // prezenter podle settings.presenter (choosePresenter) a spusti hru
     // (runHost). S konzoli jde backend za behu vymenit prikazem set backend.
     // Vola se z hlavniho vlakna aplikace misto Host::run; vraci se az po
@@ -271,9 +269,9 @@ namespace GLibpp::Host
     //    obou voleb.
     template <typename Game>
         requires Render::DrawListSource<Game> && GameLogic<Game>
-    void runWithBackend(Game& game, const Settings& settings, BackendRequest request)
+    void runWithBackend(Game& game, const Settings& settings)
     {
-        SwitchableBackends<Game> backends(request, settings.presenter);
+        SwitchableBackends<Game> backends(settings.backend, settings.presenter);
         runHost<Game, HostPlatformWin32>(game, settings, backends);
     }
 

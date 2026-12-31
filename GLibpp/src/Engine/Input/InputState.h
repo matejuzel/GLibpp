@@ -4,12 +4,13 @@
 #include "Mouse.h"
 #include "RacingWheel.h"
 #include "TextInput.h"
+#include "WindowSize.h"
 
 namespace GLibpp::Input
 {
 
     // Vstup, ktery hostitel predava hre: klavesnice, mys a herni volant.
-    // Klavesnici, mys a psany text zapisuje vlakno okna, volant vlakno ovladace; logika
+    // Klavesnici, mys, psany text a rozmer okna zapisuje vlakno okna, volant vlakno ovladace; logika
     // vse na zacatku kazdeho kroku zmrazi a hra ho v kroku jen cte
     // (Host::LogicStep::input).
     struct InputState
@@ -18,6 +19,7 @@ namespace GLibpp::Input
         Mouse mouse;
         RacingWheel wheel;
         TextInput text;
+        WindowSize window;
     };
 
 }

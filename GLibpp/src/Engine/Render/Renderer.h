@@ -177,16 +177,18 @@ namespace GLibpp::Render
         // Obdelnik zabere 48 bajtu, cas stoji jen nakreslene; 0 = bez 2D.
         uint32_t overlayQuads = 4096;
 
+        // Kolik commandu DrawList se vejde do snimku hry, ktera nema vlastni
+        // drawListCapacity; aspon 1. Zbytek se vynecha a jednou ohlasi (v Debug
+        // assert). Kolik jich bylo potreba, se vypise na konci behu. Command
+        // zabere asi 200 bajtu; hra s rostoucim stavem ma takovou pamet sestkrat.
+        // Plati od startu; logika si ho pamatuje, za behu ho menit nejde.
+        size_t drawCommands = DrawList::kDefaultCapacity;
+
         // Statistika trojuhelniku v titulku okna: vykreslene (po orezu
         // frustumem) / odeslane za posledni snimek pred obnovou titulku
         // (FrameStats.h). Vychozi vypnuto - na CUDA stoji maly kernel na
         // draw a jedno cteni z GPU za snimek, DIB skoro nic.
         bool triangleStats = false;
-
-        // Backend vybral Auto: titulek pak ukaze "[<backend> · auto]", aby bylo
-        // videt, ze nebyl vyzadan vyslovne. Nastavuje Host::runWithBackend;
-        // hra a klient volajici Host::run primo ho nechavaji false.
-        bool backendAutomatic = false;
 
         // Telemetrie (Core::Telemetry, backlog Telemetrie-1 a -2): 1x za
         // sekundu souhrn useku (prumer a maximum) a kazdy zasek s rozpisem,
@@ -211,11 +213,13 @@ namespace GLibpp::Render
         // z casu, aplikace a backendu (u kroku logiky bez nej), takze se nic neprepise. Prazdna = zadny soubor.
         // Vyplni ji hostitel, kdyz telemetrii zapne konzole.
         std::string telemetryFolder;
+    };
 
-        // Jmeno aplikace na zacatek titulku okna (frameTitle); prazdne = jen
-        // statistiky. Nastavuje hostitel z Host::Settings::title - hodnotu,
-        // kterou sem aplikace zapise sama, Host::run prepise.
-        std::string appName;
+    // Co o behu vi jen hostitel a smycka to potrebuje do titulku okna a do jmena CSV.
+    struct RunNames
+    {
+        std::string appName;             // Host::Settings::title; prazdne = jen statistiky
+        bool backendAutomatic = false;   // backend vybral Auto: titulek ukaze "[<backend> · auto]"
     };
 
     // Co vykreslovaci smycka jednou za sekundu pise do titulku okna.
@@ -347,6 +351,7 @@ namespace GLibpp::Render
 
         // nastaveni z configu (viz RenderSettings) - kopie, cte se jen odsud
         RenderSettings settings;
+        RunNames names;
 
     public:
 
@@ -359,13 +364,15 @@ namespace GLibpp::Render
         // vyjimku nehodi (backlog Chyba-14).
         Renderer(Presenter framePresenter, uint32_t width, uint32_t height, Assets::ResourceManager& resources, const Game& game,
                  SnapshotBuffer& logicStateBuffered, float logicHz,
-                 const RenderSettings& settings, RenderLoopControl<Backend>& control)
+                 const RenderSettings& settings, RenderLoopControl<Backend>& control, RunNames names = {})
             : pipeline(backend, resources, game, logicStateBuffered, logicHz, width, height, settings.samples, settings.shadowMapSize, settings.pointLights, settings.pointShadowLights,
-                       settings.pointShadowTile, settings.softShadowSamples, settings.interpolationDelay, settings.overlayQuads)
+                       settings.pointShadowTile, settings.softShadowSamples, settings.interpolationDelay, settings.overlayQuads,
+                       settings.drawCommands)
             , presenter(std::move(framePresenter))
             , control(control)
             , logicHz(logicHz)
             , settings(settings)
+            , names(std::move(names))
         {
             backend.frameStatsEnable(settings.triangleStats);
             if (control.links.console.views)
@@ -375,6 +382,15 @@ namespace GLibpp::Render
             const FrameInfo targets = pipeline.frameInfo();
             Core::Log::debug("vykreslovani: barevny target %u, hloubkovy target %u",
                              static_cast<unsigned>(targets.framebuffer.index), static_cast<unsigned>(targets.depthbuffer.index));
+        }
+
+        // Cim se kresli a co z efektu je videt; po vzniku se nemeni.
+        RenderingInfo renderingInfo() const
+        {
+            return RenderingInfo{
+                .backend = Backend::kBackendName,
+                .features = pipeline.frameInfo().features,
+            };
         }
 
         // Zmrazi uloziste assetu a nahraje je do backendu
@@ -405,7 +421,7 @@ namespace GLibpp::Render
             // za nim prezenter, ma-li jmeno ("CUDA, auto, D3D11" s teckami)
             constexpr std::string_view presenterLabel = presenterName<Presenter>();
             const std::string backendLabel = std::string(Backend::kBackendName)
-                + (settings.backendAutomatic ? " \u00b7 auto" : "")
+                + (names.backendAutomatic ? " \u00b7 auto" : "")
                 + (presenterLabel.empty() ? std::string() : " \u00b7 " + std::string(presenterLabel));
 
             Sleeper sleeper;
@@ -519,7 +535,7 @@ namespace GLibpp::Render
                 {
                     const TriangleStatsText extra = settings.triangleStats ? triangleStatsText(lastFrameStats) : TriangleStatsText{};
                     FrameTitleInput title;
-                    title.appName = settings.appName;
+                    title.appName = names.appName;
                     title.backendName = backendLabel;
                     title.fps = timer.getFps();
                     title.low1 = timer.getLow1Percent();
@@ -600,6 +616,7 @@ namespace GLibpp::Render
             {
                 writeTelemetryCsv(*telemetry);
             }
+            Core::Log::debug("vykreslovani: nejvetsi snimek mel %zu commandu", pipeline.largestDrawList());
         }
 
         // kolik snimku si telemetrie pamatuje pro CSV (~75 s pri 200 FPS, ~480 kB)
@@ -621,7 +638,7 @@ namespace GLibpp::Render
         {
             if (settings.telemetryCsv.empty())
             {
-                const std::string name = settings.appName + (settings.appName.empty() ? "" : "-") + Backend::kBackendName;
+                const std::string name = names.appName + (names.appName.empty() ? "" : "-") + Backend::kBackendName;
                 Core::writeTelemetryCsvToFolder(t, settings.telemetryFolder, name, "snimky", "telemetrie");
                 return;
             }

@@ -51,6 +51,8 @@ struct AppConfig
     std::string presentInvalid;
     // vyhlazovani hran: vzorku na pixel (Render::RenderSettings::samples)
     uint32_t msaa = 4;
+    // rozdeleny pohled od zacatku (F8); jen prepinac --pohledy, v ini neni
+    bool splitView = false;
 
     // ---- [window] ----
     uint32_t width = 800;
@@ -159,48 +161,46 @@ struct AppConfig
         return cfg;
     }
 
-    // Prikazova radka (bez jmena programu): prepinace hostitele --backend
-    // auto|dib|cuda|opengl|d3d12 a --present auto|gdi|d3d11|d3d12 (Host::applyHostOption), i ve
-    // tvaru --backend=... a --present=..., prebiji [render] backend a present
-    // pro toto spusteni (i neplatnou hodnotu z ini). Neznamy argument,
-    // chybejici nebo neplatna hodnota = std::runtime_error - aplikace se
-    // nespusti s necim, co nikdo nechtel.
-    void applyArguments(const std::vector<std::string>& args)
+    // Prikazova radka: prepinace hostitele (Host::applyHostOption) prebiji
+    // hodnoty z ini pro toto spusteni, --backend a --present i neplatne.
+    // Neznamy argument, chybejici nebo neplatna hodnota = std::runtime_error -
+    // aplikace se nespusti s necim, co nikdo nechtel.
+    void applyArguments(GLibpp::Host::Arguments& arguments)
     {
-        for (size_t i = 0; i < args.size(); ++i)
+        GLibpp::Host::Settings host;
+        host.backend = backend;
+        host.presenter = present;
+        host.splitView = splitView;
+        host.render.triangleStats = triangleStats;
+        host.render.telemetry = telemetry;
+        host.render.telemetryCsv = telemetryCsv;
+        host.render.vsync = vsync;
+        host.render.fpsLimit = fpsLimit;
+
+        while (arguments.next())
         {
-            std::string name = args[i];
-            std::string value;
-            const size_t equals = name.find('=');
-            if (equals != std::string::npos && name.starts_with("--"))
+            if (!GLibpp::Host::applyHostOption(arguments, host))
             {
-                value = name.substr(equals + 1);
-                name = name.substr(0, equals);
+                arguments.unknown();
             }
-            else if (name == "--backend" || name == "--present")
-            {
-                if (i + 1 >= args.size())
-                {
-                    throw std::runtime_error(name + " bez hodnoty ("
-                        + std::string(GLibpp::Host::kHostOptionsHelp) + ")");
-                }
-                ++i;
-                value = args[i];
-            }
-            if (!GLibpp::Host::applyHostOption(name, value, backend, present))
-            {
-                throw std::runtime_error("neznamy argument prikazove radky: '" + args[i] + "' (zna jen "
-                                         + std::string(GLibpp::Host::kHostOptionsHelp) + ")");
-            }
-            if (name == "--backend")
+            if (arguments.name() == "--backend")
             {
                 backendInvalid.clear();
             }
-            else
+            if (arguments.name() == "--present")
             {
                 presentInvalid.clear();
             }
         }
+
+        backend = host.backend;
+        present = host.presenter;
+        splitView = host.splitView;
+        triangleStats = host.render.triangleStats;
+        telemetry = host.render.telemetry;
+        telemetryCsv = host.render.telemetryCsv;
+        vsync = host.render.vsync;
+        fpsLimit = static_cast<float>(host.render.fpsLimit);
     }
 
     // Po nacteni a argumentech: neplatny backend nebo prezenter z ini, ktery
