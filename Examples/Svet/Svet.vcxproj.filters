@@ -27,7 +27,7 @@
     <ClInclude Include="src\SolidWorld.h">
       <Filter>Zdrojové soubory</Filter>
     </ClInclude>
-    <ClInclude Include="src\SceneFile.h">
+    <ClInclude Include="src\SceneWorld.h">
       <Filter>Zdrojové soubory</Filter>
     </ClInclude>
     <ClInclude Include="src\VertexParticles.h">

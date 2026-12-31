@@ -2,32 +2,31 @@
 
 // Pocasi, denni doba a obloha prohlizece Svet (Funkce-39).
 //
-// Data jsou v souboru pocasi.txt vedle scena.txt (pro Risen ho vyrobi
-// tools/risen/risenpocasi.py), bez nej ma svet pevne svetlo:
-//   radky "pocasi <jmeno>" a za nim jeho hodnoty:
-//   "dest <0..1>", "hrom <sila>"
-//   "krivka <jmeno> <cas> <hodnota | r g b>  <cas> ..." - hodnota behem dne,
-//            cas 0..1 (0 = pulnoc) ostre vzestupne, mezi body linearne a pres pulnoc
-//            dokola. Jmena viz kCurves. Barvy a sily svetla smi presahnout 1:
-//            na rozsah obrazu je prevede lightingAt.
-//   "vitr <0..1>" sila vetru ve stromech, jine slovo je chyba
-//   "pocasizony <jmeno>" - totez pro pocasi, ktere je jen v zonach (klavesa P
-//            ho nenabizi)
-//   radky "zona koule <pocasi> <stred> <vnitrni> <vnejsi polomer> <dohled>" a
-//   "zona kvadr <pocasi> <stred> <3 osy> <vnitrni> <vnejsi pulrozmery> <dohled>":
-//            misto s vlastnim vzduchem (bazina, jeskyne). Uvnitr plati uplne,
-//            k vnejsi mezi slabne; dohled 0 = podle pocasi. Metry.
-// Vedle nej obloha_mraky.png a obloha_mesic.png (barva a pruhlednost).
+// Je to cast sceny (obvykle v pocasi.json, ktery scena vklada; pro Risen ho vyrobi
+// tools/risen/risenpocasi.py), bez ni ma svet pevne svetlo:
+//   "weather": [ {
+//       "name", "rain": 0..1, "thunder": sila, "wind": 0..1 (sila vetru ve stromech),
+//       "zoneOnly": true = plati jen v zonach, klavesa P ho nenabizi,
+//       "curves": { "<krivka>": [ [hodina, hodnota | r, g, b], ... ] } }, ... ]
+//            hodnota behem dne: hodiny 0..24 vzestupne, mezi body linearne a pres pulnoc
+//            dokola; misto seznamu smi byt jedina hodnota pro cely den. Jmena viz
+//            kCurves. Barvy a sily svetla smi presahnout 1: na rozsah obrazu je
+//            prevede lightingAt.
+//   "weatherZones": [ { "weather", "shape": "sphere" | "box", "center", "inner",
+//       "outer", "fogEnd" }, ... ]
+//            misto s vlastnim vzduchem (bazina, jeskyne). Uvnitr inner plati uplne,
+//            k outer slabne; koule ma polomery, kvadr pulrozmery [x, y, z] podel "axes"
+//            (9 cisel, tri jednotkove smery). fogEnd 0 = podle pocasi. Metry.
+// Ve slozce sceny jsou k tomu obloha_mraky.png a obloha_mesic.png (barva a pruhlednost).
 
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
-#include <fstream>
+#include <iterator>
 #include <optional>
-#include <sstream>
-#include <stdexcept>
+#include <span>
 #include <string>
 #include <type_traits>
 #include <utility>
@@ -35,20 +34,30 @@
 
 #include "AssetLoader.h"
 #include "DrawCommand.h"
+#include "Json.h"
 #include "Mathematics.h"
 #include "MeshData.h"
 #include "MeshInstance.h"
 #include "Mtx4.h"
 #include "ResourceManager.h"
-#include "Utf8Path.h"
+#include "SceneDescription.h"
+#include "SceneReader.h"
 #include "Vec4.h"
 
 namespace Weather
 {
 
+    namespace Assets = GLibpp::Assets;
+    namespace Core = GLibpp::Core;
+
     using Light = GLibpp::Render::LightColor;
 
+    // casti sceny, ktere sem patri
+    inline constexpr const char* kWeatherSection = "weather";
+    inline constexpr const char* kZonesSection = "weatherZones";
+
     inline constexpr float kPi = static_cast<float>(GLibpp::Math::pi);
+    inline constexpr float kHours = 24.0f;   // hodin za den
     inline constexpr float kTwoPi = static_cast<float>(2.0 * GLibpp::Math::pi);
 
     inline Light operator*(const Light& color, float factor)
@@ -130,18 +139,18 @@ namespace Weather
     };
 
     inline constexpr CurveInfo kCurves[] = {
-        { "slunce", offsetof(Air, sun), 3 },
-        { "slunce_sila", offsetof(Air, sunPower), 1 },
-        { "okoli", offsetof(Air, around), 3 },
-        { "okoli_sila", offsetof(Air, aroundPower), 1 },
-        { "mlha", offsetof(Air, fog), 3 },
-        { "mlha_sila", offsetof(Air, fogPower), 1 },
-        { "zacatek", offsetof(Air, fogStart), 1 },
-        { "dohled", offsetof(Air, fogEnd), 1 },
-        { "obloha", offsetof(Air, sky), 3 },
-        { "opar", offsetof(Air, haze), 3 },
-        { "mraky", offsetof(Air, cloudiness), 1 },
-        { "mraky_barva", offsetof(Air, clouds), 3 },
+        { "sun", offsetof(Air, sun), 3 },
+        { "sunPower", offsetof(Air, sunPower), 1 },
+        { "ambient", offsetof(Air, around), 3 },
+        { "ambientPower", offsetof(Air, aroundPower), 1 },
+        { "fog", offsetof(Air, fog), 3 },
+        { "fogPower", offsetof(Air, fogPower), 1 },
+        { "fogStart", offsetof(Air, fogStart), 1 },
+        { "fogEnd", offsetof(Air, fogEnd), 1 },
+        { "sky", offsetof(Air, sky), 3 },
+        { "haze", offsetof(Air, haze), 3 },
+        { "clouds", offsetof(Air, cloudiness), 1 },
+        { "cloudColor", offsetof(Air, clouds), 3 },
     };
 
     struct Kind
@@ -290,164 +299,169 @@ namespace Weather
         }
     };
 
-    // ---- soubor s pocasim ----
+    // ---- cteni ze sceny ----
 
-    // Zbytek radku za slovem "zona"; nullopt = radek je chybny.
-    inline std::optional<Zone> readZone(std::istringstream& in, const std::vector<Kind>& kinds)
+    // Seznam, ktery zacina cislem, je barva; seznam klicu zacina seznamem.
+    inline bool startsWithNumber(const Core::JsonValue& list)
     {
-        Zone zone;
-        std::string shape;
-        std::string kindName;
-        in >> shape >> kindName >> zone.center.x >> zone.center.y >> zone.center.z;
-        zone.box = shape == "kvadr";
-        const int sizeCount = zone.box ? 3 : 1;
-        if (zone.box)
-        {
-            for (Vec4& axis : zone.axes)
-            {
-                in >> axis.x >> axis.y >> axis.z;
-            }
-        }
-        for (int i = 0; i < sizeCount; ++i)
-        {
-            in >> zone.inner[i];
-        }
-        for (int i = 0; i < sizeCount; ++i)
-        {
-            in >> zone.outer[i];
-        }
-        in >> zone.fogEnd;
-
-        const bool knownShape = zone.box || shape == "koule";
-        const auto kind = std::find_if(kinds.begin(), kinds.end(),
-            [&](const Kind& candidate) { return candidate.name == kindName; });
-        if (in.fail() || !knownShape || kind == kinds.end())
-        {
-            return std::nullopt;
-        }
-        zone.kind = size_t(kind - kinds.begin());
-        return zone;
+        const Core::JsonItems items = list.items();
+        return items.begin() != items.end() && (*items.begin()).isNumber();
     }
 
-    // Zbytek radku za slovem "krivka"; nullopt = radek je chybny.
-    inline std::optional<Kind::Curve> readCurve(std::istringstream& in)
+    // Klice krivky, nebo jedina hodnota, ktera plati cely den.
+    inline Kind::Curve readCurve(const CurveInfo& info, const Core::JsonValue& value)
     {
-        std::string name;
-        in >> name;
-        const auto info = std::find_if(std::begin(kCurves), std::end(kCurves),
-            [&](const CurveInfo& candidate) { return name == candidate.name; });
-        if (info == std::end(kCurves))
-        {
-            return std::nullopt;
-        }
-
         Kind::Curve curve{
-            .info = info,
+            .info = &info,
             .keys = {},
         };
-        Kind::Key key{};
-        while (in >> key.time)
+        std::array<float, 4> numbers{};   // cas a nejvys tri hodnoty
+        const std::span<float> values = std::span(numbers).subspan(1, info.valueCount);
+        const bool isColor = info.valueCount > 1;
+        const bool isConstant = value.isNumber() || (isColor && startsWithNumber(value));
+        if (isConstant)
         {
-            for (size_t i = 0; i < info->valueCount; ++i)
+            if (isColor)
             {
-                in >> key.value[i];
+                value.reals(values);
             }
+            else
+            {
+                values[0] = value.real();
+            }
+            curve.keys.push_back({ .time = 0.0f, .value = { numbers[1], numbers[2], numbers[3] } });
+            return curve;
+        }
+        for (const Core::JsonValue key : value.items())
+        {
+            key.reals(std::span(numbers).first(1 + info.valueCount));
+            const float time = numbers[0] / kHours;
             const float previousTime = curve.keys.empty() ? -1.0f : curve.keys.back().time;
-            const bool validTime = key.time >= 0.0f && key.time <= 1.0f && key.time > previousTime;
-            if (!in || !validTime)
+            if (time < 0.0f || time > 1.0f || time <= previousTime)
             {
-                return std::nullopt;
+                throw key.error("hodiny krivky musi jit od 0 do 24 a rust");
             }
-            curve.keys.push_back(key);
+            curve.keys.push_back({ .time = time, .value = { numbers[1], numbers[2], numbers[3] } });
         }
         if (curve.keys.empty())
         {
-            return std::nullopt;
+            throw value.error("krivka nema zadny klic");
         }
         return curve;
     }
 
-    // Prida do climate, co rika jeden radek; false = radek je chybny.
-    inline bool readLine(const std::string& line, Climate& climate)
+    inline Kind readKind(const Core::JsonValue& value)
     {
-        std::istringstream in(line);
-        std::string keyword;
-        in >> keyword;
-        if (keyword.empty() || keyword[0] == '#')
+        Assets::warnUnknownMembers(value, "pocasi", { "name", "zoneOnly", "rain", "thunder", "wind", "curves" });
+        Kind kind;
+        kind.name = value.required("name").text();
+        if (const Core::JsonValue zoneOnly = value.find("zoneOnly"))
         {
-            return true;
+            kind.selectable = !zoneOnly.flag();
         }
-
-        std::vector<Kind>& kinds = climate.kinds;
-        if (keyword == "pocasi" || keyword == "pocasizony")
+        if (const Core::JsonValue rain = value.find("rain"))
         {
-            Kind kind;
-            in >> kind.name;
-            kind.selectable = keyword == "pocasi";
-            // ty, ktere nabizi klavesa P, musi byt prvni
-            const bool inOrder = !kind.selectable || kinds.empty() || kinds.back().selectable;
-            kinds.push_back(std::move(kind));
-            return inOrder;
+            kind.rain = rain.realIn(0.0f, 1.0f);
         }
-        if (keyword == "zona")
+        if (const Core::JsonValue thunder = value.find("thunder"))
         {
-            const std::optional<Zone> zone = readZone(in, kinds);
-            if (zone)
+            kind.thunder = thunder.real();
+        }
+        if (const Core::JsonValue wind = value.find("wind"))
+        {
+            kind.wind = wind.realIn(0.0f, 1.0f);
+        }
+        for (const Core::JsonMember& member : value.required("curves").members())
+        {
+            const auto isWanted = [&member](const CurveInfo& candidate) { return member.name == candidate.name; };
+            const auto info = std::find_if(std::begin(kCurves), std::end(kCurves), isWanted);
+            if (info == std::end(kCurves))
             {
-                climate.zones.push_back(*zone);
+                throw member.value.error("krivku \"" + member.name + "\" neznam");
             }
-            return zone.has_value();
+            kind.curves.push_back(readCurve(*info, member.value));
         }
-
-        // ostatni radky patri poslednimu pocasi
-        if (kinds.empty())
-        {
-            return false;
-        }
-        Kind& current = kinds.back();
-        if (keyword == "krivka")
-        {
-            std::optional<Kind::Curve> curve = readCurve(in);
-            if (curve)
-            {
-                current.curves.push_back(std::move(*curve));
-            }
-            return curve.has_value();
-        }
-        if (keyword == "dest")
-        {
-            in >> current.rain;
-            return !in.fail();
-        }
-        if (keyword == "hrom")
-        {
-            in >> current.thunder;
-            return !in.fail();
-        }
-        if (keyword == "vitr")
-        {
-            in >> current.wind;
-            return !in.fail();
-        }
-        return false;
+        return kind;
     }
 
-    // Pocasi ze souboru; soubor neexistuje = prazdne.
-    inline Climate load(const std::string& path)
+    // koule ma jeden polomer, kvadr tri pulrozmery
+    inline void readExtent(const Core::JsonValue& value, bool box, float (&out)[3])
     {
-        Climate climate;
-        std::ifstream file(GLibpp::Core::pathFromUtf8(path));
-        std::string line;
-        while (file && std::getline(file, line))
+        if (box)
         {
-            if (!readLine(line, climate))
+            value.reals(out);
+        }
+        else
+        {
+            out[0] = value.real();
+        }
+    }
+
+    inline Zone readZone(const Core::JsonValue& value, const std::vector<Kind>& kinds)
+    {
+        Assets::warnUnknownMembers(value, "zony", { "weather", "shape", "center", "axes", "inner", "outer", "fogEnd" });
+        Zone zone;
+        const Core::JsonValue name = value.required("weather");
+        const auto isWanted = [wanted = name.text()](const Kind& kind) { return kind.name == wanted; };
+        const auto kind = std::find_if(kinds.begin(), kinds.end(), isWanted);
+        if (kind == kinds.end())
+        {
+            throw name.error("takove pocasi neni");
+        }
+        zone.kind = size_t(kind - kinds.begin());
+
+        const Core::JsonValue shape = value.required("shape");
+        zone.box = shape.text() == "box";
+        if (!zone.box && shape.text() != "sphere")
+        {
+            throw shape.error("tvar zony je \"sphere\", nebo \"box\"");
+        }
+        float center[3] = {};
+        value.required("center").reals(center);
+        zone.center = Vec4(center[0], center[1], center[2], 1.0f);
+        if (zone.box)
+        {
+            float axes[9] = {};
+            value.required("axes").reals(axes);
+            for (int i = 0; i < 3; ++i)
             {
-                throw std::runtime_error("Svet: " + path + " ma neplatny radek: " + line.substr(0, 80));
+                zone.axes[i] = Vec4(axes[3 * i], axes[3 * i + 1], axes[3 * i + 2], 0.0f);
             }
         }
-        if (!climate.kinds.empty() && climate.selectable() == 0)
+        readExtent(value.required("inner"), zone.box, zone.inner);
+        readExtent(value.required("outer"), zone.box, zone.outer);
+        if (const Core::JsonValue fogEnd = value.find("fogEnd"))
         {
-            throw std::runtime_error("Svet: " + path + " nema zadny radek pocasi");
+            zone.fogEnd = fogEnd.real();
+        }
+        return zone;
+    }
+
+    // Pocasi ze sceny; scena bez casti "weather" = prazdne. Chyba je vyjimka.
+    inline Climate load(const Assets::SceneDescription& scene)
+    {
+        Climate climate;
+        const Assets::SceneSection* const weather = scene.section(kWeatherSection);
+        if (weather == nullptr)
+        {
+            return climate;
+        }
+        for (const Core::JsonValue kind : weather->value.items())
+        {
+            climate.kinds.push_back(readKind(kind));
+        }
+        const auto isSelectable = [](const Kind& kind) { return kind.selectable; };
+        std::stable_partition(climate.kinds.begin(), climate.kinds.end(), isSelectable);
+        if (climate.selectable() == 0)
+        {
+            throw weather->value.error("aspon jedno pocasi musi byt bez zoneOnly");
+        }
+        if (const Assets::SceneSection* const zones = scene.section(kZonesSection))
+        {
+            for (const Core::JsonValue zone : zones->value.items())
+            {
+                climate.zones.push_back(readZone(zone, climate.kinds));
+            }
         }
         return climate;
     }

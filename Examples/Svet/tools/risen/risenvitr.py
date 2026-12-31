@@ -14,8 +14,9 @@ Archivy hry se jen ctou. Vystup je z dat hry: jen pro soukrome pouziti, nikdy do
 """
 import argparse, os, shutil, struct, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import numpy as np
-import risenpak, risenveg
+import risenpak, risenveg, scena
 
 ap = argparse.ArgumentParser(description='vitr do stromu, keru a travy sceny pro Svet')
 ap.add_argument('data')
@@ -26,7 +27,6 @@ if os.path.exists(a.vystup):
     sys.exit('chyba: %s uz existuje - zvol novou slozku' % a.vystup)
 
 PLANTS = ('nat_veg_herbs_01_diffuse_01__veg.png', 'nat_veg_herbs_02_diffuse_01__veg.png')
-MESH_LINES = {'mesh': 1, 'meshblend': 1, 'part': 3, 'partblend': 3}   # kolikate slovo je soubor site
 CUSTOM_SHIFT = 3                                                      # GlmeshLoader::kCustomShift
 CELL = 1.0                                                            # bunka hledani korenu v metrech
 PER_CELL = 4                                                          # tolik korenu se v bunce zkusi
@@ -106,24 +106,22 @@ roots = roots[order]
 keys = keys[order]
 print('koreny rostlin: %d (%.0f s)' % (len(roots), time.time() - t0))
 
-with open(os.path.join(a.scena, 'scena.txt'), encoding='utf-8') as f:
-    lines = f.read().splitlines()
+scene = scena.Scene.load(a.scena)
+scene.move(a.scena, a.vystup)
+scene.name = os.path.basename(os.path.normpath(a.vystup))
+
+
+def texture_of(material):
+    return os.path.basename(scene.materials[material].get('texture', '')).lower()
+
 
 # model je strom, kdyz ma aspon jeden dil s texturou SpeedTree
-trees = set()
-model = None
-for line in lines:
-    words = line.split()
-    if words and words[0] == 'model':
-        model = words[1]
-    elif words and words[0] in ('part', 'partblend'):
-        texture = line.split(None, 4)[4]
-        if os.path.basename(texture).lower().startswith('st_'):
-            trees.add(model)
+trees = {name for name, model in scene.models.items()
+         if any(texture_of(part['material']).startswith('st_') for part in model['parts'])}
 
 os.makedirs(a.vystup)
 for name in os.listdir(a.scena):
-    if name != 'scena.txt' and not name.endswith('.glmesh'):
+    if name != 'scena.json' and not name.endswith('.glmesh'):
         shutil.copy2(os.path.join(a.scena, name), a.vystup)
 
 totals = {'vrcholu travy': 0, 'bez korene': 0, 'nejvyssi': 0.0}
@@ -137,34 +135,23 @@ def plants(points):
     return plant_values(points, height)
 
 
-out = []
 done = set()
-model = None
-for line in lines:
-    words = line.split()
-    if not words or words[0] not in MESH_LINES:
-        if words and words[0] == 'model':
-            model = words[1]
-        if line.strip() != 'wind':          # driv se vitr psal k modelu
-            out.append(line)
-        continue
-    at = MESH_LINES[words[0]]
-    fields = line.split(None, at + 1)
-    source = os.path.normpath(os.path.join(a.scena, fields[at]))
-    texture = os.path.basename(fields[at + 1]).lower()
-    values = None
-    if words[0].startswith('part'):
-        values = tree_values if model in trees else None
-    elif texture in PLANTS:
-        values = plants
-    if values:
-        fields[at] = os.path.basename(source)
-        if source not in done:
-            done.add(source)
-            with_custom(source, os.path.join(a.vystup, fields[at]), values)
-    else:
-        fields[at] = os.path.relpath(source, a.vystup).replace(os.sep, '/')
-    out.append(' '.join(fields))
-with open(os.path.join(a.vystup, 'scena.txt'), 'w', encoding='utf-8', newline='\n') as f:
-    f.write('\n'.join(out) + '\n')
+
+
+def in_wind(mesh, values):
+    """sit s vlastnimi hodnotami vrcholu ve slozce nove sceny -> jeji jmeno"""
+    name = os.path.basename(mesh)
+    if mesh not in done:
+        done.add(mesh)
+        with_custom(os.path.join(a.vystup, mesh), os.path.join(a.vystup, name), values)
+    return name
+
+
+for piece in scene.pieces:
+    if texture_of(piece['material']) in PLANTS:
+        piece['meshes'] = [in_wind(mesh, plants) for mesh in piece['meshes']]
+for name in trees:
+    for part in scene.models[name]['parts']:
+        part['mesh'] = in_wind(part['mesh'], tree_values)
+scene.save(a.vystup, 'pripravil Examples/Svet/tools/risen/risenvitr.py; data hry, jen pro soukrome pouziti')
 print('stromu %d, siti s vetrem %d, %s (%.0f s)' % (len(trees), len(done), totals, time.time() - t0))

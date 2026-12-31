@@ -32,6 +32,20 @@ namespace GLibpp::Host
 
         explicit ConsoleStorage(std::filesystem::path folder) : folder(std::move(folder)) {}
 
+        // Jmeno, ktere smi uzivatel dat souboru: pismena bez diakritiky, cislice, pomlcka a podtrzitko.
+        static bool isFileName(std::string_view name) noexcept
+        {
+            for (const char c : name)
+            {
+                const bool letterOrDigit = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9');
+                if (!letterOrDigit && c != '-' && c != '_')
+                {
+                    return false;
+                }
+            }
+            return !name.empty();
+        }
+
         bool enabled() const noexcept
         {
             return !folder.empty();

@@ -1083,10 +1083,8 @@ $mutations = @(
            New = '' }) },
 
     @{ Name = "demo: kostel v zapecene sade chybi"; File = $demoGame; Edits = @(
-        @{ Old = 'staticObjects.push_back(MeshInstance{
-            .mesh = churchMesh,'
-           New = '(void)(MeshInstance{
-            .mesh = churchMesh,' }) },
+        @{ Old = 'place(object.model, object.transform, object.color.value_or(Color::White()));'
+           New = '(void)object;' }) },
 
     @{ Name = "demo: kapacita draw listu podhodnoti snimek"; File = $demoGame; Edits = @(
         @{ Old = 'static constexpr size_t kDrawListCommands = 128;'
@@ -4074,9 +4072,9 @@ $mutations = @(
         @{ Old = 'm_root = Core::pathFromUtf8(findDirectory(directory, marker));'
            New = '(void)findDirectory(directory, marker);' }) },
 
-    @{ Name = "demo: kostel se nacte ze souboru sloupu"; File = $demoGame; Edits = @(
-        @{ Old = 'context.assets.mesh("models/kostel.obj")'
-           New = 'context.assets.mesh("models/sloup.obj")' }) },
+    @{ Name = "demo: koule ze sceny nemaji hladke osvetleni"; File = $demoGame; Edits = @(
+        @{ Old = 'instance.material = smoothMaterial;'
+           New = '' }) },
 
     @{ Name = "rozhlizeni: zamkne i bez zapnuti"; File = $mouseLook; Edits = @(
         @{ Old = 'if (!m_enabled || m_locked)'

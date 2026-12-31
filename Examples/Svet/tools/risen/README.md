@@ -13,17 +13,15 @@ P=data/gothic/_venv/Scripts/python.exe; HRA=E:/SteamLibrary/steamapps/common/Ris
 
 # 1. terén, stavby, voda, tráva a textury -> OBJ + MTL + PNG
 $P -B $T/risen/export_risen.py $HRA $O/risen_obj
-# 2. OBJ -> kusy .glmesh a scena.txt
-$P -B $T/priprav_svet.py $O/risen_teren $O/risen_obj/svet.obj --meritko 0.01 --z-ven
-# místo startu kamery: x y z [natočení v radiánech]
-echo "start 240.0 80.0 -60.0 -2.3" >> $O/risen_teren/scena.txt
+# 2. OBJ -> kusy .glmesh a scena.json; --start = kde kamera začne: x y z natočení ve stupních (jde změnit i v souboru)
+$P -B $T/priprav_svet.py $O/risen_teren $O/risen_obj/svet.obj --meritko 0.01 --z-ven --start 240 80 -60 -132
 # 3. stromy, objekty, dveře, truhly, ohně a jejich světla, normálové mapy a lesk -> nová scéna, která na kusy z kroku 2 jen ukazuje
 $P -B $T/risen/export_objekty.py $HRA $O/risen_teren $O/risen_svet --textury $O/risen_obj/textures
-# 4. počasí, denní doba, obloha a zóny s vlastní mlhou -> pocasi.txt a obrázky mraků a měsíce
+# 4. počasí, denní doba, obloha a zóny s vlastní mlhou -> pocasi.json a obrázky mraků a měsíce
 $P -B $T/risen/risenpocasi.py $HRA $O/risen_svet
 # 5. vítr ve stromech, keřích a trávě -> nová scéna (asi 430 MB), ostatní kusy čte z předchozích složek
 $P -B $T/risen/risenvitr.py $HRA $O/risen_svet $O/risen_svet_vitr
-# 6. místní mlha, prach, tříšť, kouř, listí -> castice.txt a obrázky castice_*.png do hotové scény
+# 6. místní mlha, prach, tříšť, kouř, listí -> castice.json a obrázky castice_*.png do hotové scény
 $P -B $T/risen/risencastice.py $HRA $O/risen_svet_vitr
 ```
 
@@ -87,7 +85,9 @@ Užitečné přepínače: `export_risen.py --bez-vegetace`, `--dosah-vegetace 80
   čte beze změny a na rozsah obrazu je převede křivkou. Bažina, tábory a jeskyně jsou zóny s vlastním počasím.
 - **Jeskyně:** hra je osvětluje jen pochodněmi. Tady mají slabé světlo v barvě své mlhy a předpočítané stínění
   se zesvětlí (`MIN_SHADE` v `export_risen.py`), jinak by byly černé.
-- **Dosah a úrovně detailu** jsou v `scena.txt` u každého dílu; formát popisuje začátek `Examples/Svet/src/main.cpp`.
+- **Dosah a úrovně detailu** jsou v `scena.json` u každého dílu modelu; formát popisuje `GLibpp/src/Engine/Assets/SceneDescription.h`.
+- **Starší scény** (`scena.txt`, `pocasi.txt`, `castice.txt`) převede `python Examples/Svet/tools/preved_scenu.py <složka>`;
+  sítě a obrázky zůstanou, jak jsou.
 
 ## Známá omezení
 

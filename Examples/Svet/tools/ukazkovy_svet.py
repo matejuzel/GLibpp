@@ -2,7 +2,7 @@
 
 Udoli s jezerem, les ze tri druhu stromu (risen/risentrees.py s vlastnimi
 parametry), trava, kameny, chata a dve pochodne; k tomu pocasi, denni doba a obloha
-(pocasi.txt, popis v Examples/Svet/src/Weather.h). Vysledek je v gitu ve slozce
+(pocasi.json, popis v Examples/Svet/src/Weather.h). Vysledek je v gitu ve slozce
 data/ukazkovy_svet, proto ma jen nekolik MB. Stejne seminko = stejny svet.
 
 Pouziti (z korene repa, potrebuje numpy a Pillow):
@@ -21,6 +21,7 @@ from PIL import Image, ImageDraw
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'risen'))
 sys.dont_write_bytecode = True
 import risentrees  # noqa: E402
+import scena  # noqa: E402
 
 SIZE = 384.0        # strana sveta v metrech, stred v pocatku
 CELLS = 128         # ctverecku terenu na stranu (3 m)
@@ -29,6 +30,8 @@ WATER = 0.0         # hladina jezera
 TREE_NEAR = 55.0    # do teto vzdalenosti cely strom, dal dva obdelniky se siluetou
 rng = np.random.default_rng(20261230)
 rnd = random.Random(20261230)
+world = scena.Scene('Ukázkové údolí')
+MADE_BY = 'vyrobil Examples/Svet/tools/ukazkovy_svet.py, neupravovat rucne'
 
 
 # ---- sum a textury ----
@@ -67,10 +70,10 @@ def bumps(texture, h, depth):
     a = (np.clip(h, 0, 1) * 255).astype(np.uint8)
     name = texture.split('.')[0] + '_vyska.jpg'
     Image.fromarray(a).convert('RGB').save(os.path.join(OUT, name), quality=80)
-    BUMPS.append('bump %g %s %s' % (depth, name, texture))
+    BUMPS[texture] = {'bump': name, 'bumpDepth': depth}
 
 
-BUMPS = []
+BUMPS = {}           # textura -> vlastnosti materialu
 
 
 def ground_textures():
@@ -302,7 +305,6 @@ def slope(x, z):
 
 def terrain(grass, rock, sand):
     d = 1.5
-    lines = []
     g = np.linspace(-SIZE / 2, SIZE / 2, CELLS + 1)
     X, Z = np.meshgrid(g, g)
     Y = height(X, Z)
@@ -318,18 +320,18 @@ def terrain(grass, rock, sand):
     sandy = 1 - smooth(0.5, 1.9, Y + 1.6 * rough)
     path = 1 - smooth(1.2, 3.2, np.abs(Z - HUT[1] + 0.55 * (X - HUT[0]) + 7 * np.sin(X * 0.05)) / 1.14 + rough)
     path = path * smooth(-34, -26, X) * (1 - smooth(8, 30, X))
-    layers = [('mesh', grass, 5.0, None), ('meshblend', sand, 4.0, np.maximum(sandy, 0.85 * path).ravel()), ('meshblend', rock, 9.0, rocky.ravel())]
-    out = []
-    for kind, texture, repeat, alpha in layers:
+    layers = [('tráva', grass, 5.0, None), ('písek na trávě', sand, 4.0, np.maximum(sandy, 0.85 * path).ravel()),
+              ('skála na trávě', rock, 9.0, rocky.ravel())]
+    for material, texture, repeat, alpha in layers:
+        surface(material, texture, solid=True, **({} if alpha is None else {'blend': True}))
         for k in range(PIECES * PIECES):
             t = T[piece == k]
             if alpha is not None:
                 t = t[alpha[t].max(1) > 0.01]
                 if len(t) == 0:
                     continue
-            out.append('%s %s %s' % (kind, write_mesh(P, P[:, [0, 2]] / repeat, t, alpha, N), texture))
-    lines += out
-    return lines, float(Y.min()), float(Y.max())
+            world.piece(write_mesh(P, P[:, [0, 2]] / repeat, t, alpha, N), material)
+    return float(Y.min()), float(Y.max())
 
 
 # ---- stromy ----
@@ -434,19 +436,23 @@ def silhouette(parts, turned, w, h):
 
 
 def trees(textures):
-    """radky modelu a obrazek se siluetami vsech druhu (dva pohledy na strom)"""
+    """modely stromu a obrazek se siluetami vsech druhu (dva pohledy na strom)"""
     kinds = species()
     w, h = 128, 256
     sheet = np.zeros((h, 2 * w * len(kinds), 4))
-    lines, bark_of = [], {'smrk': 'kura', 'list': 'kura', 'briza': 'kura_briza'}
+    bark_of = {'smrk': ('kůra', 'kura.jpg'), 'list': ('kůra', 'kura.jpg'), 'briza': ('kůra břízy', 'kura_briza.jpg')}
+    leaves_of = {'smrk': 'jehličí', 'list': 'dubové listí', 'briza': 'březové listí'}
+    surface('siluety stromů', 'siluety.png', **LEAVES)
     for n, (name, kind, tree) in enumerate(kinds):
         bark, green = risentrees.build(tree, max_twigs=130, max_leaves=620)
-        lines.append('model ' + name)
+        surface(*bark_of[kind], solid=True)
+        surface(leaves_of[kind], textures[kind], **LEAVES)
         parts = []
-        for part, tex in ((bark, bark_of[kind] + '.jpg'), (green, textures[kind])):
+        for part, (material, tex) in ((bark, bark_of[kind]), (green, (leaves_of[kind], textures[kind]))):
             p = np.array(part.v) * [0.01, 0.01, -0.01]
             uv = np.array(part.uv) * [1, -1] + [0, 1]
-            lines.append('part 0 %g %s %s' % (TREE_NEAR, write_mesh(p, uv, part.t, normals=smooth_normals(p, part.t) if part is bark else None), tex))
+            normals = smooth_normals(p, part.t) if part is bark else None
+            world.part(name, write_mesh(p, uv, part.t, normals=normals), material, far=TREE_NEAR)
             parts.append((p, uv, np.array(part.t), np.asarray(Image.open(os.path.join(OUT, tex)).convert('RGBA')).astype(float)))
         far, uvs, tri = [], [], []
         for s in (0, 1):
@@ -459,10 +465,9 @@ def trees(textures):
                 uvs.append((u, v))
             b = 4 * s
             tri += [(b, b + 1, b + 2), (b, b + 2, b + 3)]
-        lines.append('part %g 0 %s siluety.png' % (TREE_NEAR, write_mesh(far, uvs, tri)))
+        world.part(name, write_mesh(far, uvs, tri), 'siluety stromů', near=TREE_NEAR)
         print('%s: %d + %d trojuhelniku' % (name, len(bark.t), len(green.t)))
     save('siluety', *padded(sheet))
-    return lines
 
 
 # ---- kameny, trava, chata, rozmisteni ----
@@ -535,15 +540,32 @@ def hut():
     return walls, roof
 
 
+# listi a trava: diry v texture, cast svetla projde
+LEAVES = {'alphaTest': True, 'shadowOpacity': 0.67}
+GLOSS = {'voda.png': (0.08, 160), 'skala.jpg': (0.05, 25), 'sindel.jpg': (0.04, 30), 'sruby.jpg': (0.03, 20)}
+
+
+def surface(name, texture, **properties):
+    """material sceny; nerovnosti a lesk ma podle textury"""
+    out = {'texture': texture, **properties, **BUMPS.get(texture, {})}
+    if texture in GLOSS:
+        out['specular'], out['shininess'] = GLOSS[texture]
+    world.materials[name] = out
+
+
+def height_at(x, z):
+    return scena.number(height(x, z), 3)
+
+
 def place(name, x, y, z, yaw=0.0, scale=1.0):
     c, s = math.cos(yaw) * scale, math.sin(yaw) * scale
-    return 'place %s ' % name + ' '.join('%.5g' % v for v in (c, 0, s, x, 0, scale, 0, y, -s, 0, c, z))
+    world.place(name, (c, 0, s, x, 0, scale, 0, y, -s, 0, c, z))
 
 
 def scenery(rock, tufts, walls_texture, roof_texture):
-    lines, places = [], []
+    surface('skála', rock, solid=True)
     for k in range(2):
-        lines += ['model kamen%d' % k, 'part 0 0 %s %s' % (write_mesh(*rock_mesh(k + 3)), rock)]
+        world.part('kámen %d' % (k + 1), write_mesh(*rock_mesh(k + 3)), 'skála')
     p, uv, t = [], [], []       # trs travy: tri zkrizene obdelniky, osvetlene shora jako zem
     for i in range(3):
         a = math.pi * i / 3 + 0.3
@@ -552,10 +574,15 @@ def scenery(rock, tufts, walls_texture, roof_texture):
         p += [(-x, -0.06, -z), (x, -0.06, z), (x, 0.62, z), (-x, 0.62, -z)]
         uv += [(0, 1), (1, 1), (1, 0), (0, 0)]
         t += [(b, b + 1, b + 2), (b, b + 2, b + 3)]
-    lines += ['model trs', 'part 0 70 %s %s' % (write_mesh(p, uv, t), tufts)]
+    surface('trs trávy', tufts, **LEAVES)
+    world.part('trs', write_mesh(p, uv, t), 'trs trávy', far=70)
     walls, roof = hut()
-    lines += ['model chata', 'part 0 0 %s %s' % (write_mesh(*walls), walls_texture), 'part 0 0 %s %s' % (write_mesh(*roof), roof_texture)]
-    places.append(place('chata', HUT[0], 5.2, HUT[1], 0.6))
+    surface('sruby', walls_texture, solid=True)
+    surface('šindel', roof_texture, solid=True)
+    world.part('chata', write_mesh(*walls), 'sruby')
+    world.part('chata', write_mesh(*roof), 'šindel')
+    world.objects.append({'name': 'chata', 'model': 'chata', 'position': [HUT[0], 5.2, HUT[1]],
+                          'rotation': [0, scena.number(math.degrees(0.6), 2), 0]})
 
     taken = []
 
@@ -583,21 +610,20 @@ def scenery(rock, tufts, walls_texture, roof_texture):
         conifer = rnd.random() < 0.25 + 0.03 * y
         name = rnd.choice(('smrk1', 'smrk1', 'smrk2')) if conifer else rnd.choice(('dub', 'briza', 'briza'))
         taken.append((x, z))
-        places.append(place(name, x, y - 0.12, z, rnd.uniform(0, 6.28), rnd.uniform(0.75, 1.2)))
+        place(name, x, y - 0.12, z, rnd.uniform(0, 6.28), rnd.uniform(0.75, 1.2))
         count['stromu'] = count.get('stromu', 0) + 1
     for _ in range(420):
         s = spot(0, 180, -1.5, 70, 2.0)
         if s and rnd.random() < 0.25 + float(slope(s[0], s[2])):
             size = 0.25 + 1.5 * rnd.random() ** 3
-            places.append(place('kamen%d' % rnd.randrange(2), s[0], s[1] + 0.15 * size, s[2], rnd.uniform(0, 6.28), size))
+            place('kámen %d' % (rnd.randrange(2) + 1), s[0], s[1] + 0.15 * size, s[2], rnd.uniform(0, 6.28), size)
             count['kamenu'] = count.get('kamenu', 0) + 1
     for _ in range(9000):
         s = spot(0, 120, 1.3, 40, 0.6)
         if s and float(sample(DETAIL, s[0], s[2], 80.0)) > 0.42:
-            places.append(place('trs', *s, rnd.uniform(0, 6.28), rnd.uniform(0.6, 1.2)))
+            place('trs', *s, rnd.uniform(0, 6.28), rnd.uniform(0.6, 1.2))
             count['trsu'] = count.get('trsu', 0) + 1
     print(count)
-    return lines, places
 
 
 def water():
@@ -610,7 +636,9 @@ def water():
     waves = (waves - waves.min()) / (waves.max() - waves.min())
     bumps(texture, waves, 0.016)   # vrstvy jsou dve (ripple), sklony se scitaji
     p = [(-45, WATER, -100), (-45, WATER, 48), (110, WATER, 48), (110, WATER, -100)]
-    return texture, 'meshblend %s %s' % (write_mesh(p, [(a / 7.0, b / 7.0) for a, _, b in p], [(0, 1, 2), (0, 2, 3)]), texture)
+    # dve vrstvy vln jdou napric proti sobe, asi 0,45 m/s: vlna projde za 1,5 az 2,5 s
+    surface('voda', texture, blend=True, scroll=[0.055, 0.032], ripple={'scale': 1.7, 'scroll': [-0.08, 0.075]}, refraction=1)
+    world.piece(write_mesh(p, [(a / 7.0, b / 7.0) for a, _, b in p], [(0, 1, 2), (0, 2, 3)]), 'voda')
 
 
 # ---- pochodne ----
@@ -635,37 +663,34 @@ def flame_texture():
     return save('plamen', sheet[..., :3], sheet[..., 3])
 
 
-def smoke(lights):
-    """jemny kour nad pochodnemi: chomac a castice.txt (popis radku je v src/Particles.h)"""
+def smoke():
+    """jemny kour nad pochodnemi: chomac a castice.json (popis je v src/Particles.h)"""
     n = 128
     x, y = np.meshgrid(*[(np.arange(n) + 0.5) / n * 2 - 1] * 2)
     torn = noise(n, 1.6, 2)
     puff = smooth(0.0, 1.0, 1.25 * (1 - np.hypot(x, y)) - 0.45 * (1 - torn)) * smooth(0, 0.15, 1 - np.hypot(x, y))
     texture = save('kour', np.full((n, n, 3), 255.0), 255 * puff)
     kind = {
-        'castic': '26',
-        'zivot': '6.5',
-        'krabice': '-0.07 0.25 -0.07 0.07 0.45 0.07',
-        'rychlost': '0 0.6 0',
-        'nahodna rychlost': '0.07',
-        'zrychleni': '0.02',
-        'sirka': '0.35 0.55',
-        'vyska': '0.35 0.55',
-        'rust': '4',
-        'otaceni': '0.3',
-        'barva a kryti': '0.5 0.5 0.52 0.13',
-        'sviti': '0',
+        'texture': texture,
+        'count': 26,
+        'lifetime': 6.5,
+        'box': {'min': [-0.07, 0.25, -0.07], 'max': [0.07, 0.45, 0.07]},
+        'velocity': [0, 0.6, 0],
+        'spread': 0.07,
+        'rise': 0.02,
+        'width': [0.35, 0.55],
+        'height': [0.35, 0.55],
+        'growth': 4,
+        'spin': 0.3,
+        'color': [0.5, 0.5, 0.52],
+        'opacity': 0.13,
+        'windDrift': True,
     }
-    # Winddrift ve jmene = unasi ho vitr
-    lines = ['# vyrobil Examples/Svet/tools/ukazkovy_svet.py, neupravovat rucne',
-             'druh kour_Winddrift %s %s' % (texture, ' '.join(kind.values()))]
-    lines += ['misto ' + ' '.join(light.split()[1:4]) for light in lights if light.startswith('light ')]
-    with open(os.path.join(OUT, 'castice.txt'), 'w', encoding='utf-8', newline='\n') as f:
-        f.write('\n'.join(lines) + '\n')
+    scena.write(os.path.join(OUT, 'castice.json'), {'version': 1, 'particles': {'kouř': kind}}, MADE_BY)
 
 
 def torches():
-    """pochodne: jedna u chaty za plotem, druha mezi stromy za ni; svetlo viz radek light v main.cpp"""
+    """pochodne: jedna u chaty za plotem, druha mezi stromy za ni"""
     flame = flame_texture()
     wood = ([], [], [])
 
@@ -691,7 +716,9 @@ def torches():
         fire[0].extend([(-x, 1.9, -z), (x, 1.9, z), (x, 2.75, z), (-x, 2.75, -z)])
         fire[1].extend([(0, .25), (.25, .25), (.25, 0), (0, 0)])
         fire[2].extend([(b, b + 1, b + 2), (b, b + 2, b + 3)])
-    lines = ['model pochoden', 'part 0 0 %s kura.jpg' % write_mesh(*wood), 'partblend 0 0 %s %s' % (write_mesh(*fire), flame)]
+    surface('plamen', flame, blend=True, unlit=True, frames={'columns': 4, 'rows': 4, 'rate': 15})
+    world.part('pochodeň', write_mesh(*wood), 'kůra')
+    world.part('pochodeň', write_mesh(*fire), 'plamen')
 
     fence = ([], [], [])
 
@@ -716,57 +743,55 @@ def torches():
         board(x - 0.07, x + 0.07, -0.4, 1.12 + 0.07 * math.sin(k * 2.3), -0.03, 0.0)
     for y in (0.35, 0.85):
         board(-3.7, 3.7, y - 0.05, y + 0.05, 0.0, 0.05)
-    lines += ['model plot', 'part 0 0 %s kura.jpg' % write_mesh(*fence)]
+    world.part('plot', write_mesh(*fence), 'kůra')
 
-    places, lights = [], []
-    for x, z in ((HUT[0] + 7.0, HUT[1] + 4.5), (-38.0, 52.0)):
-        y = float(height(x, z))
-        places.append(place('pochoden', x, y, z))
-        lights.append('light %.2f %.2f %.2f 2.4 1.25 0.5 24 0.5' % (x, y + 2.4, z))
+    for name, x, z in (('pochodeň u chaty', HUT[0] + 7.0, HUT[1] + 4.5), ('pochodeň v lese', -38.0, 52.0)):
+        world.objects.append({'name': name, 'model': 'pochodeň', 'position': [x, height_at(x, z), z],
+                              'light': scena.light((0, 2.4, 0), (2.4, 1.25, 0.5), 24, 0.5),
+                              'emitter': {'kind': 'kouř', 'offset': [0, 2.4, 0]}})
     x, z = HUT[0] + 9.6, HUT[1] + 5.0
-    places.append(place('plot', x, float(height(x, z)), z, 1.45))
-    lights.append('hand pochoden 2.4 1.5 0.8 0.32 20 0.4')
-    return ['unlit ' + flame, 'frames 4 4 15 ' + flame] + lines, places, lights
+    world.objects.append({'name': 'plot', 'model': 'plot', 'position': [x, height_at(x, z), z],
+                          'rotation': [0, scena.number(math.degrees(1.45), 2), 0]})
+    world.head['hand'] = {'model': 'pochodeň', 'light': scena.light((0, 2.4, 0), (1.5, 0.8, 0.32), 20, 0.4)}
 
 
 # ---- pocasi ----
 
 def weather():
     """krivky behem dne; cas v hodinach, barvy a sily viz Weather.h"""
+    kinds, curves = [], {}
     night_sky, night_haze = (0.006, 0.010, 0.028), (0.016, 0.024, 0.050)
 
     def curve(name, *keys):
-        return 'krivka %s %s' % (name, '  '.join(' '.join('%.4g' % v for v in (k[0] / 24.0, *k[1:])) for k in keys))
+        curves[name] = scena.curve(keys)
 
     def kind(name, rain, thunder, sun, around, sky, haze, fog, sight, start, clouds, tone):
         mul = lambda c, k: tuple(v * k for v in c)
         warm = lambda c: tuple(a * b for a, b in zip(c, (1.25, 0.72, 0.42)))
         dark = 1.0 - 0.45 * clouds
-        out = ['pocasi ' + name, 'dest %g' % rain, 'hrom %g' % thunder]
-        out.append(curve('slunce', (5.5, .45, .55, .8), (6.5, 1, .5, .24), (8.5, 1, .82, .62), (12, 1, .96, .88), (18, 1, .84, .62), (20.8, 1, .42, .18), (22, .45, .55, .8)))
-        out.append(curve('slunce_sila', (0, .16 * sun), (5.8, .10 * sun), (7.5, 1.9 * sun), (12, 3.0 * sun), (19, 2.1 * sun), (21, .3 * sun), (22.3, .16 * sun)))
-        out.append(curve('okoli', (5, .4, .5, .85), (7, .72, .68, .78), (12, .72, .82, 1), (20, .78, .66, .68), (22, .4, .5, .85)))
-        out.append(curve('okoli_sila', (0, .10), (5, .11), (7.5, .55 * around), (12, .85 * around), (19, .62 * around), (22, .11)))
-        for n, c, low in (('obloha', sky, night_sky), ('opar', haze, night_haze), ('mlha', fog, night_haze)):
-            edge = mul(c, 0.55) if n == 'obloha' else tuple(0.5 * a + 0.5 * b for a, b in zip(mul(c, 0.7), warm(mul(c, 0.8)))) if clouds < 0.6 else mul(c, 0.55)
-            out.append(curve(n, (4.6, *low), (6.7, *edge), (9, *c), (18, *c), (20.9, *edge), (22.4, *low)))
-        out.append(curve('mlha_sila', (0, 1)))
-        out.append(curve('zacatek', (0, start)))
-        out.append(curve('dohled', (0, sight * 0.8), (6, sight * 0.7), (11, sight), (18, sight), (23, sight * 0.8)))
-        out.append(curve('mraky', (0, clouds)))
-        out.append(curve('mraky_barva', (4.6, .02, .025, .045), (7, *mul(tone, 0.55 * dark)), (10, *mul(tone, dark)), (18, *mul(tone, dark)), (21, *mul(tone, 0.5 * dark)), (22.4, .02, .025, .045)))
-        return out
+        curves.clear()
+        curve('sun', (5.5, .45, .55, .8), (6.5, 1, .5, .24), (8.5, 1, .82, .62), (12, 1, .96, .88), (18, 1, .84, .62), (20.8, 1, .42, .18), (22, .45, .55, .8))
+        curve('sunPower', (0, .16 * sun), (5.8, .10 * sun), (7.5, 1.9 * sun), (12, 3.0 * sun), (19, 2.1 * sun), (21, .3 * sun), (22.3, .16 * sun))
+        curve('ambient', (5, .4, .5, .85), (7, .72, .68, .78), (12, .72, .82, 1), (20, .78, .66, .68), (22, .4, .5, .85))
+        curve('ambientPower', (0, .10), (5, .11), (7.5, .55 * around), (12, .85 * around), (19, .62 * around), (22, .11))
+        for n, c, low in (('sky', sky, night_sky), ('haze', haze, night_haze), ('fog', fog, night_haze)):
+            edge = mul(c, 0.55) if n == 'sky' else tuple(0.5 * a + 0.5 * b for a, b in zip(mul(c, 0.7), warm(mul(c, 0.8)))) if clouds < 0.6 else mul(c, 0.55)
+            curve(n, (4.6, *low), (6.7, *edge), (9, *c), (18, *c), (20.9, *edge), (22.4, *low))
+        curve('fogPower', (0, 1))
+        curve('fogStart', (0, start))
+        curve('fogEnd', (0, sight * 0.8), (6, sight * 0.7), (11, sight), (18, sight), (23, sight * 0.8))
+        curve('clouds', (0, clouds))
+        curve('cloudColor', (4.6, .02, .025, .045), (7, *mul(tone, 0.55 * dark)), (10, *mul(tone, dark)), (18, *mul(tone, dark)), (21, *mul(tone, 0.5 * dark)), (22.4, .02, .025, .045))
+        kinds.append({'name': name, 'rain': rain, 'thunder': thunder, 'curves': dict(curves)})
 
     blue, gray = (0.13, 0.27, 0.50), (0.25, 0.28, 0.32)
-    lines = ['# pocasi ukazkoveho sveta (Examples/Svet/tools/ukazkovy_svet.py); cas 0..1, 0 = pulnoc']
-    lines += kind('Slunecno', 0, 0, 1.0, 1.0, blue, (0.42, 0.55, 0.66), (0.40, 0.52, 0.62), 1500, 40, 0.25, (0.72, 0.74, 0.78))
-    lines += kind('Oblacno', 0, 0, 0.7, 1.1, (0.18, 0.28, 0.42), (0.42, 0.48, 0.54), (0.38, 0.45, 0.50), 1000, 30, 0.62, (0.62, 0.64, 0.68))
-    lines += kind('Mlha', 0, 0, 0.35, 1.2, (0.40, 0.43, 0.46), (0.46, 0.49, 0.52), (0.45, 0.48, 0.51), 130, 0, 0.3, (0.9, 0.92, 0.95))
-    lines += kind('Mrholeni', 0.35, 0, 0.3, 1.1, gray, (0.34, 0.38, 0.42), (0.33, 0.37, 0.41), 480, 10, 0.88, (0.5, 0.52, 0.56))
-    lines += kind('Lijak', 1.0, 0, 0.12, 0.95, (0.17, 0.19, 0.22), (0.25, 0.28, 0.31), (0.25, 0.28, 0.31), 260, 5, 1.0, (0.36, 0.38, 0.42))
-    lines += kind('Bourka', 1.0, 0.008, 0.06, 0.72, (0.09, 0.10, 0.13), (0.16, 0.18, 0.21), (0.16, 0.18, 0.21), 300, 5, 1.0, (0.22, 0.24, 0.28))
-    with open(os.path.join(OUT, 'pocasi.txt'), 'w', encoding='utf-8', newline='\n') as f:
-        f.write('\n'.join(lines) + '\n')
+    kind('Slunecno', 0, 0, 1.0, 1.0, blue, (0.42, 0.55, 0.66), (0.40, 0.52, 0.62), 1500, 40, 0.25, (0.72, 0.74, 0.78))
+    kind('Oblacno', 0, 0, 0.7, 1.1, (0.18, 0.28, 0.42), (0.42, 0.48, 0.54), (0.38, 0.45, 0.50), 1000, 30, 0.62, (0.62, 0.64, 0.68))
+    kind('Mlha', 0, 0, 0.35, 1.2, (0.40, 0.43, 0.46), (0.46, 0.49, 0.52), (0.45, 0.48, 0.51), 130, 0, 0.3, (0.9, 0.92, 0.95))
+    kind('Mrholeni', 0.35, 0, 0.3, 1.1, gray, (0.34, 0.38, 0.42), (0.33, 0.37, 0.41), 480, 10, 0.88, (0.5, 0.52, 0.56))
+    kind('Lijak', 1.0, 0, 0.12, 0.95, (0.17, 0.19, 0.22), (0.25, 0.28, 0.31), (0.25, 0.28, 0.31), 260, 5, 1.0, (0.36, 0.38, 0.42))
+    kind('Bourka', 1.0, 0.008, 0.06, 0.72, (0.09, 0.10, 0.13), (0.16, 0.18, 0.21), (0.16, 0.18, 0.21), 300, 5, 1.0, (0.22, 0.24, 0.28))
+    scena.write(os.path.join(OUT, 'pocasi.json'), {'version': 1, 'weather': kinds}, MADE_BY)
 
 
 def main():
@@ -783,25 +808,17 @@ def main():
     walls, roof = building_textures()
     sky_textures()
     weather()
-    ground, low, high = terrain(grass, rock, sand)
-    models = trees(leaves)
-    more, places = scenery(rock, tufts, walls, roof)
-    water_texture, lake = water()
-    torch, torch_places, lights = torches()   # posledni dve: nahoda predchozich se tim nemeni
-    smoke(lights)
-    start = (4.0, float(height(4.0, 46.0)) + 1.9, 46.0)
-    lines = ['# vyrobil Examples/Svet/tools/ukazkovy_svet.py, neupravovat rucne',
-             'bounds %g %.2f %g %g %.2f %g' % (-SIZE / 2, low, -SIZE / 2, SIZE / 2, high + 20, SIZE / 2), 'start %.2f %.2f %.2f 0.1' % start]
-    lines += ['alpha ' + t for t in (*leaves.values(), tufts, 'siluety.png')]
-    lines += ['shadow 0.67 ' + t for t in (*leaves.values(), tufts, 'siluety.png')]   # listim cast svetla projde
-    lines += ['solid ' + t for t in (grass, rock, sand, 'kura.jpg', 'kura_briza.jpg', walls, roof)]   # rub neni videt; vegetace a plamen ho maji
-    lines += BUMPS
-    lines += ['gloss 0.08 160 ' + water_texture, 'gloss 0.05 25 skala.jpg', 'gloss 0.04 30 sindel.jpg', 'gloss 0.03 20 sruby.jpg']
-    # dve vrstvy vln jdou napric proti sobe, asi 0,45 m/s: vlna projde za 1,5 az 2,5 s
-    lines += ['scroll 0.055 0.032 ' + water_texture, 'ripple 1.7 -0.08 0.075 ' + water_texture, 'refract 1 ' + water_texture]
-    lines += lights + torch[:2] + ground + [lake] + models + more + torch[2:] + places + torch_places
-    with open(os.path.join(OUT, 'scena.txt'), 'w', encoding='utf-8', newline='\n') as f:
-        f.write('\n'.join(lines) + '\n')
+    low, high = terrain(grass, rock, sand)
+    trees(leaves)
+    scenery(rock, tufts, walls, roof)
+    water()
+    torches()   # posledni dve: nahoda predchozich se tim nemeni
+    smoke()
+    world.include = ['pocasi.json', 'castice.json']
+    world.head['start'] = {'position': [4, scena.number(height(4.0, 46.0) + 1.9, 2), 46], 'yaw': 5.7}
+    half = SIZE / 2
+    world.head['bounds'] = {'min': scena.numbers((-half, low, -half), 2), 'max': scena.numbers((half, high + 20, half), 2)}
+    world.save(OUT, MADE_BY)
     size = sum(os.path.getsize(os.path.join(OUT, n)) for n in os.listdir(OUT))
     print('%s: %d souboru, %.1f MB' % (OUT, len(os.listdir(OUT)), size / 1e6))
 

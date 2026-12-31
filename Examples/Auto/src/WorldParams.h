@@ -10,8 +10,8 @@
 //   8 = rozsáhlý svět: 64x větší zem, dlouhá alej sloupů, pole scenérie
 //
 // Hodnota je RUNTIME (z configu, viz AppConfig `[world] scale`). Compile-time
-// zůstává jen `kScaleMax`, strop měřítka. Počty sloupů a scenérie nesou
-// `columnCount` / `sceneryCount`; objekty podle nich založí DemoGame::setup.
+// zůstává jen `kScaleMax`, strop měřítka. Co ve světě stojí, popisuje scéna
+// data/auto.json; DemoGame z ní vezme jen to, co leží na terénu.
 //
 // GLIB_WORLD_SCALE zůstává jako DEFAULT, kterým se předvyplní nově vytvořený
 // config - AppConfig::worldScale ho přebírá přes kScaleDefault (a lze ho posunout
@@ -59,19 +59,12 @@ struct WorldParams
 
     // poloviční šířka rovného pruhu vozovky. Auto nemá s terénem kolizi
     // (bicycle model jede po rovině y=0), takže pod ním musí zůstat rovina;
-    // stejnou hodnotu používá rozesetí scenérie, aby vozovka zůstala volná.
+    // objekty scény data/auto.json stojí mimo něj.
     float roadHalf = 8.0f;
 
     // šířka náběhu z rovného koridoru do plné výšky terénu - musí být výrazně
     // větší než terrainSpacing, jinak z náběhu vznikne kolmá stěna
     float roadFade = 40.0f;
-
-    // alej sloupů podél vozovky - roste linearně s hloubkou světa
-    size_t columnCount = 0;
-
-    // scenérie rozsáhlého světa: pole rozesetých kouli a kvádrů. Roste s plochou,
-    // ale drží se v nízkých stovkách - každá instance je draw call.
-    size_t sceneryCount = 0;
 
     // far rovina kamery musí pokrýt roh větší země (default kamery je 100)
     float cameraFarZ = 100.0f;
@@ -97,9 +90,6 @@ struct WorldParams
         w.terrainExtent = 60.0f * float(scale);
         w.terrainGrid = (scale <= 2) ? (60u * scale + 1u) : 241u;
         w.terrainSpacing = w.terrainExtent / float(w.terrainGrid - 1u);
-
-        w.columnCount = size_t(10) * scale;
-        w.sceneryCount = (scale > 1) ? size_t(6) * scale * scale : size_t(0);
 
         w.cameraFarZ = 100.0f * float(scale);
 

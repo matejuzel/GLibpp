@@ -1,6 +1,6 @@
 """Mistni mlha, prach, trist vodopadu, kour a poletujici listi Risenu pro Svet (Funkce-61).
 
-Do slozky hotove sceny napise castice.txt (popis v Examples/Svet/src/Particles.h) a obrazky
+Do slozky hotove sceny napise castice.json (a vlozi ho do scena.json; popis v Examples/Svet/src/Particles.h) a obrazky
 castice_<n>.png. Hra ma u kazdeho zdroje castic jen jmeno sablony a misto (World/**_VFX.lrent);
 sablona (VFX/Emitter/*.tple) rika, odkud, jak rychle a jak velke castice litaji, a za
 vlastnostmi ma krivky zivota: velikost a barvu s krytim. Tvary jsou policka 8 x 8 v obrazku
@@ -12,12 +12,14 @@ Archivy hry se jen ctou. Vystup je z dat hry: jen pro soukrome pouziti, nikdy do
 """
 import argparse, io, math, os, re, struct, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import numpy as np
 from PIL import Image
-import risenpak, risenlrent
+import risenpak, risenlrent, scena
 
 WANTED = re.compile(r'VFX_EMT_(AreaFog_0\d\w*|Fog_\w+|Environment_\w*Winddrift\w*|Environment_CrystalFog\w+'
                     r'|Waterfall_Dust\w*|Lava_Smoke\w+)$')
+DRIFTING = re.compile(r'Winddrift|Pollon')         # nese je vitr
 GLOWING = re.compile(r'CrystalFog|Lava_Smoke')
 # hra tu ma ostrou trist; mekky oblak vypada jako mlha lip
 SHAPE = {35: 19}
@@ -129,7 +131,7 @@ for e in risenpak.read_pak(os.path.join(a.data, 'compiled', 'images.pak')):
         images[name.split('.')[0]] = np.asarray(picture).astype(np.float32)
 
 found = places()
-lines = ['# mistni mlha a dalsi castice, pripravil risencastice.py; popis v Particles.h']
+kinds = {}
 total = 0
 for e in risenpak.read_pak(os.path.join(a.data, 'common', 'templates.pak')):
     name = os.path.basename(e.path).split('.')[0]
@@ -171,12 +173,29 @@ for e in risenpak.read_pak(os.path.join(a.data, 'common', 'templates.pak')):
         index = SHAPE.get(index, index)
     texture = shape(images, os.path.basename(str(p['Texture'])).split('.')[0], index, p['DrawStyle'] == ADDED)
     spin = max(abs(p['SpinsPerSecond'][2]), abs(p['SpinsPerSecond'][5])) * 2 * math.pi if p.get('SpinParticles') else 0.0
-    glows = 1 if GLOWING.search(name) else 0
-    numbers = [count, life] + box + mean + [spread, rise] + [low[0] * scale * begin, high[0] * scale * begin,
-        low[height] * scale * begin, high[height] * scale * begin, finish / begin, spin] + list(peak[1:4]) + [peak[4]]
-    lines.append('druh %s %s %s %d' % (name[8:], texture, ' '.join('%.4g' % x for x in numbers), glows))
-    lines += ['misto %.2f %.2f %.2f' % x for x in found[name]]
+    kind = {
+        'texture': texture,
+        'count': count,
+        'lifetime': scena.number(life, 3),
+        'box': {'min': scena.numbers(box[:3], 3), 'max': scena.numbers(box[3:], 3)},
+        'velocity': scena.numbers(mean, 4),
+        'spread': scena.number(spread, 4),
+        'rise': scena.number(rise, 4),
+        'width': scena.numbers((low[0] * scale * begin, high[0] * scale * begin), 4),
+        'height': scena.numbers((low[height] * scale * begin, high[height] * scale * begin), 4),
+        'growth': scena.number(finish / begin, 4),
+        'spin': scena.number(spin, 4),
+        'color': scena.numbers(peak[1:4], 4),
+        'opacity': scena.number(peak[4], 4),
+    }
+    if GLOWING.search(name):
+        kind['glows'] = True
+    if DRIFTING.search(name):
+        kind['windDrift'] = True
+    kind['places'] = [scena.numbers(x, 2) for x in found[name]]
+    kinds[name[8:]] = kind
     total += len(found[name])
-with open(os.path.join(a.scena, 'castice.txt'), 'w', encoding='utf-8', newline='\n') as f:
-    f.write('\n'.join(lines) + '\n')
-print('%s: %d druhu, %d mist' % (a.scena, sum(x.startswith('druh') for x in lines), total))
+scena.write(os.path.join(a.scena, 'castice.json'), {'version': 1, 'particles': kinds},
+            'mistni mlha a dalsi castice, pripravil risencastice.py; popis v Particles.h')
+scena.add_include(a.scena, 'castice.json')
+print('%s: %d druhu, %d mist' % (a.scena, len(kinds), total))

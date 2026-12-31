@@ -17,7 +17,10 @@
 #include "MeshInstance.h"
 #include "MeshModifier.h"
 #include "AssetLoader.h"
+#include "Utf8Path.h"
 #include "ResourceManager.h"
+#include "SceneDescription.h"
+#include "SceneReader.h"
 #include "TextureData.h"
 #include "TextureFactory.h"
 
@@ -28,6 +31,8 @@
 #include <cstdint>
 #include <functional>
 #include <stdexcept>
+#include <string>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -104,6 +109,9 @@ struct DemoGame
     // velikosti sveta nezavisi, sloupy a scenerie jsou jeden command.
     static constexpr size_t kDrawListCommands = 128;
 
+    // stojici objekty dema, ve slozce data
+    static constexpr const char* kSceneFile = "auto.json";
+
     // ---- svet a kamera (plni App z configu) ----
 
     // parametry sveta odvozene z meritka ([world] scale). Meritko je runtime;
@@ -177,7 +185,7 @@ struct DemoGame
         placeCamera(scene);
 
         // soubory dema: slozka data v koreni repa, at se program spusti odkudkoli
-        context.assets.setRoot("data", "models/sloup.obj");
+        context.assets.setRoot("data", kSceneFile);
 
         GLibpp::Assets::ResourceManager& resources = context.resources;
         const MaterialHandle smoothMaterial = resources.materialRegister({
@@ -197,14 +205,7 @@ struct DemoGame
         };
 
         // Zapece se do jedne sady: jeden command a orez po skupinach.
-        std::vector<MeshInstance> staticObjects;
-        addChurch(context, staticObjects);
-        addColumns(context, staticObjects);
-        if (world.sceneryCount > 0)
-        {
-            addScenery(resources, smoothMaterial, staticObjects);
-        }
-        objects.staticObjects = resources.staticSetRegister(staticObjects);
+        objects.staticObjects = resources.staticSetRegister(standingObjects(context, smoothMaterial));
     }
 
     void placeCamera(Scene& scene) const
@@ -388,125 +389,93 @@ struct DemoGame
         };
     }
 
-    // ---- stojici objekty (kresli se vychozim materialem, plochy Lambert) ----
+    // ---- stojici objekty (kostel, alej sloupu, rozesete koule a kvadry) ----
 
-    // Kostel - vygenerovany model (krizovy pudorys, vez se spici, apsida).
-    //
-    // Stoji vedle vozovky, fasadou s vezi k vychozi pozici auta (model ma vez
-    // na -z, takze bez rotace miri celem proti kamere). Pozice se skaluje se
-    // svetem: na fixni pozici by pri scale 8 stal prakticky na kapote a jako
-    // 31 j. vysoka hmota blizko kamery by sezral pulku fill rozpoctu
-    // (zmereno: 11 -> 6 FPS).
-    void addChurch(GLibpp::Host::SetupContext& context, std::vector<MeshInstance>& staticObjects) const
+    // Rozmisteni popisuje scena data/auto.json (format viz SceneDescription.h). Tvary
+    // "koule" (polomer 1) a "kvadr" (hrana 1) sklada demo samo, materialy, kusy terenu
+    // ani svetla ve scene neumi. Scena je pro nejvetsi svet: co stoji mimo teren pri
+    // nastavenem meritku, se vynecha.
+    // Kostel je kousek zapusteny, zakryva to sparu na zvlnenem terenu - objekty s
+    // terenem nekoliduji, vsechno stoji na rovine y = 0 (backlog Chyba-16).
+    std::vector<MeshInstance> standingObjects(GLibpp::Host::SetupContext& context, MaterialHandle smoothMaterial) const
     {
-        const MeshHandle churchMesh = context.assets.mesh("models/kostel.obj");
+        using namespace GLibpp::Assets;
 
-        // nejmensi odstup od osy vozovky, aby i pri malem meritku nestal na ceste
-        const float minDistanceFromRoad = world.roadHalf + 14.0f;
-        const float x = -std::max(world.terrainExtent * 0.10f, minDistanceFromRoad);
-        // nejmene 14, aby byl od startu videt
-        const float z = std::max(world.terrainExtent * 0.12f, 14.0f);
-        // Zapusteni skryva sparu na zvlnenem terenu - auto ani scenerie s
-        // terenem nekoliduji, vsechno stoji na rovine y = 0.
-        const float y = -0.3f;
-
-        staticObjects.push_back(MeshInstance{
-            .mesh = churchMesh,
-            .localTransform = Mtx4::Identity().translate(x, y, z),
-            .color = Color(196, 188, 172),   // teply kamen - odlisi kostel od sedych sloupu
-        });
-    }
-
-    // Alej sloupu z .obj modelu. Sloup stoji zakladnou na y = 0 a rameno trci
-    // do -x, takze leva rada se otoci o 180 st. a ramena obou rad miri nad
-    // vozovku. Rada zacina za autem a mizi do dalky, aby jich pri startu bylo
-    // v zaberu nekolik.
-    void addColumns(GLibpp::Host::SetupContext& context, std::vector<MeshInstance>& staticObjects) const
-    {
-        constexpr float kLaneX = 6.0f;       // odstup rady od osy vozovky
-        constexpr float kSpacing = 12.0f;    // rozestup sloupu podel jizdy (z)
-
-        const MeshHandle columnMesh = context.assets.mesh("models/sloup.obj");
-
-        // vetsi svet: rada zacina kousek od zadniho okraje zeme a s 10 * scale
-        // sloupy dojde temer k prednimu okraji
-        const float startZ = (world.scale == 1)
-            ? -20.0f
-            : -(world.terrainExtent * 0.5f - 10.0f);
-
-        for (size_t i = 0; i < world.columnCount; ++i)
+        const SceneDescription description = readScene(GLibpp::Core::pathFromUtf8(context.assets.path(kSceneFile)));
+        warnUnknownSections(description, {}, {});
+        if (!description.pieces.empty() || !description.materials.empty())
         {
-            const bool leftSide = (i % 2) != 0;
-            const size_t row = i / 2;
-            const float x = leftSide ? -kLaneX : kLaneX;
-            const float z = startZ + float(row) * kSpacing;
-
-            Mtx4 place = Mtx4::Identity().translate(x, 0.0f, z);
-            if (leftSide)
-            {
-                place.rotateY(GLibpp::Math::deg2rad(180.0f));   // kolem osy sloupu, ne kolem pocatku
-            }
-
-            staticObjects.push_back(MeshInstance{
-                .mesh = columnMesh,
-                .localTransform = place,
-                .color = Color::Grayscale(0.55f),
-            });
+            throw std::runtime_error(std::string(kSceneFile) + ": demo neumi ve scene \"materials\" ani \"pieces\"");
         }
-    }
 
-    // Pole kouli a kvadru rozesetych po cele zemi (jen pri meritku sveta > 1):
-    // dve sdilene geometrie, pruh vozovky zustava volny. Nahoda ma pevny seed
-    // misto <random>: stejny svet pri kazdem startu, zadna zavislost navic.
-    void addScenery(GLibpp::Assets::ResourceManager& resources, MaterialHandle smoothMaterial,
-        std::vector<MeshInstance>& staticObjects) const
-    {
-        constexpr float kEdgeMargin = 5.0f;   // odstup od okraje zeme
-
-        const MeshHandle ballMesh = registerSmooth(resources, MeshFactory::CreateIcosphere(1.0f, 2));
-        const MeshHandle boxMesh = resources.meshRegister(MeshFactory::CreateCube(1.0f));
-        const float edge = world.terrainExtent * 0.5f - kEdgeMargin;
-
-        // Prvni tretina jsou koule, zbytek kvadry - SOUVISLE bloky podle
-        // geometrie, aby se instance tehoz meshe sloucily do jedne davky.
-        const size_t ballCount = world.sceneryCount / 3;
-
-        uint32_t random = world.terrainSeed;
-        for (size_t i = 0; i < world.sceneryCount; ++i)
+        std::unordered_map<std::string, std::vector<MeshInstance>> models;
+        for (const SceneModel& model : description.models)
         {
-            // x se losuje z pasu od vozovky po okraj a strana zvlast -> vozovka volna
-            const float side = (nextRandom(random) < 0.5f) ? -1.0f : 1.0f;
-            const float x = side * (world.roadHalf + nextRandom(random) * (edge - world.roadHalf));
-            const float z = -edge + nextRandom(random) * 2.0f * edge;
-            const float size = 0.5f + nextRandom(random) * 2.5f;   // polomer koule, pudorys kvadru
-            const Color shade = Color::Grayscale(0.35f + nextRandom(random) * 0.4f);
-
-            if (i < ballCount)
+            for (const ScenePart& part : model.parts)
             {
-                staticObjects.push_back(MeshInstance{
-                    .mesh = ballMesh,
-                    .localTransform = Mtx4::Identity().translate(x, size, z).scale(size),
-                    .color = shade,
-                    .material = smoothMaterial,
-                });
-            }
-            else
-            {
-                const float height = size * (0.6f + nextRandom(random) * 1.8f);
-                staticObjects.push_back(MeshInstance{
-                    .mesh = boxMesh,
-                    .localTransform = Mtx4::Identity().translate(x, height * 0.5f, z).scale(size, height, size),
-                    .color = shade,
-                });
+                models[model.name].push_back(scenePart(context, part, smoothMaterial));
             }
         }
+
+        std::vector<MeshInstance> placed;
+        const auto place = [&](const std::string& model, const Mtx4& transform, const Color& color)
+        {
+            if (!isOnTerrain(transform))
+            {
+                return;
+            }
+            for (MeshInstance part : models[model])
+            {
+                part.localTransform = transform;
+                part.color = color;
+                placed.push_back(part);
+            }
+        };
+        for (const SceneObject& object : description.objects)
+        {
+            place(object.model, object.transform, object.color.value_or(Color::White()));
+        }
+        for (const SceneScatter& scatter : description.scatter)
+        {
+            for (const ScenePlacement& item : scatter.places)
+            {
+                place(scatter.model, item.transform, item.color);
+            }
+        }
+        return placed;
     }
 
-    // dalsi cislo z <0, 1) - linearni kongruentni generator (Numerical Recipes)
-    static float nextRandom(uint32_t& state)
+    static MeshInstance scenePart(GLibpp::Host::SetupContext& context, const GLibpp::Assets::ScenePart& part,
+        MaterialHandle smoothMaterial)
     {
-        state = state * 1664525u + 1013904223u;
-        return float(state >> 8) * (1.0f / 16777216.0f);
+        MeshInstance instance{};
+        instance.visibleFrom = part.visibleFrom;
+        instance.visibleTo = part.visibleTo;
+        if (part.shape == "koule")
+        {
+            instance.mesh = registerSmooth(context.resources, MeshFactory::CreateIcosphere(1.0f, 2));
+            instance.material = smoothMaterial;
+        }
+        else if (part.shape == "kvadr")
+        {
+            instance.mesh = context.resources.meshRegister(MeshFactory::CreateCube(1.0f));
+        }
+        else if (part.shape.empty())
+        {
+            instance.mesh = context.assets.mesh(part.mesh);
+        }
+        else
+        {
+            throw std::runtime_error(std::string(kSceneFile) + ": demo nezna tvar \"" + part.shape + "\"");
+        }
+        return instance;
+    }
+
+    bool isOnTerrain(const Mtx4& place) const
+    {
+        const Vec4 position = place * Vec4(0.0f, 0.0f, 0.0f, 1.0f);
+        const float edge = world.terrainExtent * 0.5f;
+        return std::fabs(position.x) <= edge && std::fabs(position.z) <= edge;
     }
 
     // Jeden krok logiky (pevny krok step.dt sekund): ovladani auta sipkami,

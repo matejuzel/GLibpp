@@ -2,34 +2,44 @@
 
 #include "AssetLoader.h"
 #include "DrawCommand.h"
+#include "Json.h"
 #include "MeshData.h"
 #include "ResourceManager.h"
+#include "SceneDescription.h"
+#include "SceneReader.h"
 #include "VertexParticles.h"
 
 #include <algorithm>
 #include <cmath>
-#include <filesystem>
-#include <fstream>
 #include <random>
-#include <sstream>
-#include <stdexcept>
+#include <span>
 #include <string>
 #include <vector>
 
 // Mistni mlha, prach, trist vodopadu, kour a poletujici listi (backlog Funkce-61).
 //
-// Popis je v souboru castice.txt vedle scena.txt, pripravi ho
-// tools/risen/risencastice.py:
-//   druh <jmeno> <textura> <castic> <zivot s> <krabice: 6 cisel, m> <rychlost: 3, m/s>
-//        <nahodna rychlost> <zrychleni nahoru> <sirka od do, m> <vyska od do, m>
-//        <rust> <otaceni rad/s> <r g b kryti> <sviti 0|1>
-//   misto <x> <y> <z>       zdroj posledniho druhu
+// Je to cast sceny (obvykle v castice.json, ktery scena vklada; pro Risen ho
+// vyrobi tools/risen/risencastice.py):
+//   "particles": { "<druh>": {
+//       "texture", "count": castic v jednom zdroji 1..200, "lifetime": s,
+//       "box": { "min", "max" }: kde castice vznikaji kolem zdroje, m,
+//       "velocity": [x, y, z] m/s, "spread": nahodna rychlost, "rise": zrychleni nahoru,
+//       "width": [od, do] m, "height": [od, do] m, "growth": kolikrat za zivot narostou,
+//       "spin": rad/s, "color": [r, g, b], "opacity": 0..1,
+//       "glows": sviti sam, "windDrift": unasi ho vitr,
+//       "places": [ [x, y, z], ... ]: zdroje } }
+// Zdroj smi byt i u objektu sceny: "emitter": { "kind": "<druh>", "offset": [x, y, z] }.
 // Barva sviticiho druhu na denni dobe nezavisi (zare krystalu, kour nad lavou).
 namespace Particles
 {
 
     namespace Assets = GLibpp::Assets;
+    namespace Core = GLibpp::Core;
     namespace Render = GLibpp::Render;
+
+    // cast sceny a slozka objektu, ktere sem patri
+    inline constexpr const char* kParticlesSection = "particles";
+    inline constexpr const char* kEmitterComponent = "emitter";
 
     struct Kind
     {
@@ -53,29 +63,28 @@ namespace Particles
         // Kolik prikazu nejvys prida draw.
         static constexpr size_t kCommands = kMostPlaces + 2 * kMostKinds;
 
-        // Soubor nemusi byt; pak se nekresli nic. Chyba v nem je vyjimka.
-        void setup(const std::filesystem::path& path, Assets::AssetLoader& assets, Assets::ResourceManager& resources)
+        // Scena bez castic = nekresli se nic. Chyba v ni je vyjimka.
+        void setup(const Assets::SceneDescription& scene, Assets::AssetLoader& assets, Assets::ResourceManager& resources)
         {
-            std::ifstream file(path);
-            std::string line;
-            for (int number = 1; std::getline(file, line); ++number)
+            if (const Assets::SceneSection* const particles = scene.section(kParticlesSection))
             {
-                std::istringstream in(line);
-                std::string keyword;
-                in >> keyword;
-                if (keyword == "druh")
+                for (const Core::JsonMember& kind : particles->value.members())
                 {
-                    m_kinds.push_back(readKind(in, assets, resources));
+                    m_kinds.push_back(readKind(kind, assets, resources));
                 }
-                else if (keyword == "misto" && !m_kinds.empty())
+                if (m_kinds.size() > kMostKinds)
                 {
-                    Vec4 place(0.0f, 0.0f, 0.0f, 1.0f);
-                    in >> place.x >> place.y >> place.z;
-                    m_kinds.back().places.push_back(place);
+                    throw particles->value.error("druhu castic smi byt nejvys " + std::to_string(kMostKinds));
                 }
-                if (in.fail() || m_kinds.size() > kMostKinds)
+            }
+            for (const Assets::SceneObject& object : scene.objects)
+            {
+                for (const Assets::SceneSection& component : object.components)
                 {
-                    throw std::runtime_error("castice.txt: chyba na radku " + std::to_string(number));
+                    if (component.name == kEmitterComponent)
+                    {
+                        addEmitter(component.value, object.transform);
+                    }
                 }
             }
         }
@@ -112,34 +121,80 @@ namespace Particles
 
     private:
 
-        static Kind readKind(std::istringstream& in, Assets::AssetLoader& assets, Assets::ResourceManager& resources)
+        void addEmitter(const Core::JsonValue& value, const Mtx4& objectPlace)
         {
+            Assets::warnUnknownMembers(value, "emitter", { "kind", "offset" });
+            const Core::JsonValue name = value.required("kind");
+            const auto isWanted = [wanted = name.text()](const Kind& kind) { return kind.name == wanted; };
+            const auto kind = std::find_if(m_kinds.begin(), m_kinds.end(), isWanted);
+            if (kind == m_kinds.end())
+            {
+                throw name.error("takovy druh castic neni");
+            }
+            float offset[3] = {};
+            if (const Core::JsonValue given = value.find("offset"))
+            {
+                given.reals(offset);
+            }
+            kind->places.push_back(objectPlace * Vec4(offset[0], offset[1], offset[2], 1.0f));
+        }
+
+        static float optionalReal(const Core::JsonValue& object, const char* name)
+        {
+            const Core::JsonValue value = object.find(name);
+            return value ? value.real() : 0.0f;
+        }
+
+        static bool optionalFlag(const Core::JsonValue& object, const char* name)
+        {
+            const Core::JsonValue value = object.find(name);
+            return value && value.flag();
+        }
+
+        static Kind readKind(const Core::JsonMember& member, Assets::AssetLoader& assets, Assets::ResourceManager& resources)
+        {
+            const Core::JsonValue& value = member.value;
+            Assets::warnUnknownMembers(value, "castic", { "texture", "count", "lifetime", "box", "velocity", "spread",
+                "rise", "width", "height", "growth", "spin", "color", "opacity", "glows", "windDrift", "places" });
             Kind kind;
-            std::string texture;
-            size_t count = 0;
-            float box[6] = {};
+            kind.name = member.name;
+            const std::string texture = value.required("texture").text();
+            const size_t count = value.required("count").wholeIn(1, 200);
+
+            VertexParticles::Params& motion = kind.motion;
+            motion.lifetime = value.required("lifetime").realIn(0.01f, 3600.0f);
+            float box[6] = {};   // nejmensi a nejvetsi roh
+            const Core::JsonValue corners = value.required("box");
+            corners.required("min").reals(std::span(box).first<3>());
+            corners.required("max").reals(std::span(box).last<3>());
+            float velocity[3] = {};
+            value.required("velocity").reals(velocity);
+            motion.velocityX = velocity[0];
+            motion.velocityY = velocity[1];
+            motion.velocityZ = velocity[2];
+            motion.spread = optionalReal(value, "spread");
+            motion.rise = optionalReal(value, "rise");
+            motion.growth = value.required("growth").real();
+            motion.spin = optionalReal(value, "spin");
             float width[2] = {};
             float height[2] = {};
-            float tint[4] = {};
-            VertexParticles::Params& motion = kind.motion;
-            in >> kind.name >> texture >> count >> motion.lifetime;
-            for (float& value : box)
+            value.required("width").reals(width);
+            value.required("height").reals(height);
+            float tint[4] = {};   // barva a kryti
+            value.required("color").reals(std::span(tint).first<3>());
+            tint[3] = value.required("opacity").realIn(0.0f, 1.0f);
+            kind.glows = optionalFlag(value, "glows");
+            kind.drifts = optionalFlag(value, "windDrift");
+            if (const Core::JsonValue places = value.find("places"))
             {
-                in >> value;
-            }
-            in >> motion.velocityX >> motion.velocityY >> motion.velocityZ >> motion.spread >> motion.rise;
-            in >> width[0] >> width[1] >> height[0] >> height[1] >> motion.growth >> motion.spin;
-            for (float& value : tint)
-            {
-                in >> value;
-            }
-            in >> kind.glows;
-            if (in.fail() || count == 0 || count > 200 || !(motion.lifetime > 0.0f))
-            {
-                throw std::runtime_error("castice.txt: neplatny druh " + kind.name);
+                for (const Core::JsonValue place : places.items())
+                {
+                    float at[3] = {};
+                    place.reals(at);
+                    kind.places.push_back(Vec4(at[0], at[1], at[2], 1.0f));
+                }
             }
             motion.reach = kReach;
-            kind.drifts = kind.name.find("Winddrift") != std::string::npos || kind.name.find("Pollon") != std::string::npos;
 
             const float speed = std::fabs(motion.velocityX) + std::fabs(motion.velocityY) + std::fabs(motion.velocityZ) + motion.spread;
             kind.radius = std::max(box[3], box[5]) + width[1] + speed * motion.lifetime;

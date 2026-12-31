@@ -26,7 +26,7 @@
   <ItemGroup>
     <ClInclude Include="src\HeatHaze.h" />
     <ClInclude Include="src\Particles.h" />
-    <ClInclude Include="src\SceneFile.h" />
+    <ClInclude Include="src\SceneWorld.h" />
     <ClInclude Include="src\SolidWorld.h" />
     <ClInclude Include="src\VertexParticles.h" />
     <ClInclude Include="src\VertexWind.h" />

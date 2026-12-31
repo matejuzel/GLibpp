@@ -2,17 +2,14 @@
 
 Prevede jeden nebo vic OBJ s materialy (MTL, map_Kd) na slozku, kterou cte
 Svet.exe:
-  scena.txt          radky "mesh <soubor.glmesh> <textura | ->",
-                     "bounds minx miny minz maxx maxy maxz" (metry, osy enginu)
-                     "meshblend <soubor.glmesh> <textura>" pro kusy s pruhlednym
-                     michanim (material s "d" < 1 v MTL; Funkce-34) - az za
-                     ostatnimi, v poradi prvniho vyskytu (na poradi vrstev zalezi),
-                     "range <metry> <textura>" pro textury s dosahem zobrazeni
-                     (material s nestandardnim "range <metry>" v MTL - trava;
-                     jejich kusy maji bunku nejvys tretinu dosahu),
-                     a "alpha <textura>" pro textury s alfa testem (material
-                     s map_d v MTL: listi, trava, ploty - Funkce-32); rozhoduje
-                     alfa kanal textury z map_Kd, obsah map_d se necte
+  scena.json         popis sceny (GLibpp/src/Engine/Assets/SceneDescription.h):
+                     kusy po materialech, material = textura. Z MTL se prevezme
+                     "d" < 1 = pruhledne michani (Funkce-34; tyhle kusy jsou az
+                     za ostatnimi, v poradi prvniho vyskytu - na poradi vrstev
+                     zalezi), map_d = alfa test (listi, trava, ploty - Funkce-32;
+                     rozhoduje alfa kanal textury z map_Kd, obsah map_d se necte)
+                     a nestandardni "range <metry>" = dosah zobrazeni (trava;
+                     jeji kusy maji bunku nejvys tretinu dosahu)
   kus_<n>.glmesh     sit jednoho kusu: trojuhelniky jedne textury v jedne
                      bunce mrizky (--bunka metru) - engine pak odrezava kusy
                      mimo pohled (Funkce-16) a kresli je po texturach;
@@ -37,6 +34,9 @@ import os
 import struct
 import sys
 import time
+
+sys.dont_write_bytecode = True
+import scena  # noqa: E402
 
 
 ALPHA = set()   # absolutni cesty textur, jejichz material ma map_d (alfa test)
@@ -108,7 +108,7 @@ class Chunk:
         self.indices = []
 
 
-def convert(out_dir, inputs, scale, flip_z, cell):
+def convert(out_dir, inputs, scale, flip_z, cell, start=None):
     if os.path.exists(out_dir):
         sys.exit(f'chyba: {out_dir} uz existuje - zvol novou slozku')
 
@@ -199,7 +199,10 @@ def convert(out_dir, inputs, scale, flip_z, cell):
         print(f'{obj}: nacteno ({time.time() - t0:.0f} s, {total_tris} trojuhelniku celkem)')
 
     os.makedirs(out_dir)
-    lines = []
+    scene = scena.Scene(os.path.basename(os.path.normpath(out_dir)))
+    scene.head['bounds'] = {'min': scena.numbers(bmin, 3), 'max': scena.numbers(bmax, 3)}
+    if start:
+        scene.head['start'] = {'position': scena.numbers(start[:3], 3), 'yaw': scena.number(start[3], 3)}
     # nepruhledne po texturach (prohlizec meni texturu co nejmene), pruhledne
     # az za nimi v poradi prvniho vyskytu (vrstvy se michaji v poradi)
     # (vrstva = textura, poradi vrstev podle jejiho prvniho vyskytu; uvnitr
@@ -222,21 +225,29 @@ def convert(out_dir, inputs, scale, flip_z, cell):
             if ch.smooth:
                 f.write(struct.pack(f'<{len(ch.normals)}f', *ch.normals))
             f.write(struct.pack(f'<{len(ch.indices)}I', *ch.indices))
-        tex = os.path.relpath(ch.texture, out_dir).replace('\\', '/') if ch.texture else '-'
-        lines.append(f'{"meshblend" if ch.blend else "mesh"} {name} {tex}')
-    with open(os.path.join(out_dir, 'scena.txt'), 'w', encoding='utf-8') as f:
-        f.write('# pripravil Examples/Svet/tools/priprav_svet.py: ' + ' '.join(os.path.basename(i) for i in inputs) + '\n')
-        f.write('bounds ' + ' '.join(f'{x:.3f}' for x in bmin + bmax) + '\n')
-        used = {ch.texture for ch in chunks.values() if ch.texture}
-        for t in sorted(ALPHA & used):   # pred radky mesh: prohlizec je potrebuje pri registraci materialu
-            f.write('alpha ' + os.path.relpath(t, out_dir).replace('\\', '/') + '\n')
-        for t in sorted(set(RANGE) & used):
-            f.write(f'range {RANGE[t]:g} ' + os.path.relpath(t, out_dir).replace('\\', '/') + '\n')
-        for t in sorted(set(SCROLL) & used):
-            f.write('scroll %g %g ' % SCROLL[t] + os.path.relpath(t, out_dir).replace('\\', '/') + '\n')
-        f.write('\n'.join(lines) + '\n')
+        scene.piece(name, scene.material(*surface_of(ch, out_dir)))
+        scene.surface(surface_of(ch, out_dir)[0], **traits_of(ch.texture))
+    scene.save(out_dir, 'pripravil Examples/Svet/tools/priprav_svet.py: ' + ' '.join(os.path.basename(i) for i in inputs))
     print(f'{out_dir}: {len(ordered)} kusu, {total_tris} trojuhelniku, '
           f'rozsah {bmax[0] - bmin[0]:.0f} x {bmax[1] - bmin[1]:.0f} x {bmax[2] - bmin[2]:.0f} m ({time.time() - t0:.0f} s)')
+
+
+def surface_of(chunk, out_dir):
+    """(cesta textury ze slozky sceny nebo None, michani)"""
+    texture = os.path.relpath(chunk.texture, out_dir).replace('\\', '/') if chunk.texture else None
+    return texture, bool(chunk.blend)
+
+
+def traits_of(texture):
+    """vlastnosti materialu, ktere jeho textura dostala z MTL"""
+    out = {}
+    if texture in ALPHA:
+        out['alphaTest'] = True
+    if texture in RANGE:
+        out['range'] = scena.number(RANGE[texture], 3)
+    if texture in SCROLL:
+        out['scroll'] = scena.numbers(SCROLL[texture], 5)
+    return out
 
 
 def main():
@@ -246,8 +257,9 @@ def main():
     ap.add_argument('--meritko', type=float, default=1.0, help='nasobek souradnic (cm -> m: 0.01)')
     ap.add_argument('--z-ven', action='store_true', help='levotocivy vstup: zrcadlit Z (a tim obratit poradi vrcholu)')
     ap.add_argument('--bunka', type=float, default=100.0, help='velikost bunky mrizky kusu v metrech po prevodu')
+    ap.add_argument('--start', type=float, nargs=4, metavar=('X', 'Y', 'Z', 'NATOCENI'), help='kde kamera zacne: metry a stupne')
     a = ap.parse_args()
-    convert(a.vystup, a.obj, a.meritko, a.z_ven, a.bunka)
+    convert(a.vystup, a.obj, a.meritko, a.z_ven, a.bunka, a.start)
 
 
 if __name__ == '__main__':

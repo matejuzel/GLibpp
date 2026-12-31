@@ -609,15 +609,11 @@ namespace GLibppTests
             const WorldParams w1 = WorldParams::ForScale(1);
             check(w1.scale == 1, "scale 1 se propise");
             check(nearlyEqual(w1.terrainExtent, 60.0f), "scale 1: rozloha terenu 60");
-            check(w1.columnCount == 10, "scale 1: 10 sloupu");
-            check(w1.sceneryCount == 0, "scale 1: zadna rozeseta scenerie (puvodni scena)");
             check(nearlyEqual(w1.cameraFarZ, 100.0f), "scale 1: farZ 100 = default kamery");
 
             const WorldParams w8 = WorldParams::ForScale(8);
             check(nearlyEqual(w8.terrainExtent, 480.0f), "scale 8: rozloha terenu 480");
             check(w8.terrainGrid == 241, "scale 8: mrizka je zastropovana na 241");
-            check(w8.columnCount == 80, "scale 8: 80 sloupu");
-            check(w8.sceneryCount == 384, "scale 8: 384 objektu scenerie");
 
             // rozestup musi odpovidat rozloze a mrizce, jinak by teren nesedel
             check(nearlyEqual(w8.terrainSpacing, 480.0f / 240.0f), "scale 8: rozestup = rozloha / (mrizka - 1)");

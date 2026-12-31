@@ -294,7 +294,7 @@ namespace GLibpp::Host
             }, [this](World&, const CommandArguments& arguments, CommandOutput& out)
             {
                 const std::string name(arguments.text(0));
-                const std::vector<std::string> lines = isFileName(name) ? storage.load(viewFile(name)) : std::vector<std::string>();
+                const std::vector<std::string> lines = ConsoleStorage::isFileName(name) ? storage.load(viewFile(name)) : std::vector<std::string>();
                 if (arguments.count() != 1 || lines.empty())
                 {
                     out.fail("čekám jméno uloženého pohledu, nabídka se ukáže při psaní");
@@ -631,20 +631,6 @@ namespace GLibpp::Host
             out.print("ve schránce: " + text);
         }
 
-        // Pismena bez diakritiky, cislice, pomlcka a podtrzitko.
-        static bool isFileName(std::string_view name) noexcept
-        {
-            for (const char c : name)
-            {
-                const bool letterOrDigit = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9');
-                if (!letterOrDigit && c != '-' && c != '_')
-                {
-                    return false;
-                }
-            }
-            return !name.empty();
-        }
-
         static std::string viewFile(const std::string& name)
         {
             return "views/" + name + ".txt";
@@ -653,7 +639,7 @@ namespace GLibpp::Host
         void saveView(World& world, const CommandArguments& arguments, CommandOutput& out)
         {
             const std::string name(arguments.text(0));
-            if (arguments.count() != 1 || !isFileName(name))
+            if (arguments.count() != 1 || !ConsoleStorage::isFileName(name))
             {
                 out.fail("jméno smí mít jen písmena bez diakritiky, číslice, pomlčku a podtržítko");
                 return;
@@ -678,7 +664,7 @@ namespace GLibpp::Host
         void orderScreenshot(const CommandArguments& arguments, CommandOutput& out)
         {
             const std::string name(arguments.text(0));
-            if (arguments.count() > 1 || (!name.empty() && !isFileName(name)))
+            if (arguments.count() > 1 || (!name.empty() && !ConsoleStorage::isFileName(name)))
             {
                 out.fail("jméno smí mít jen písmena bez diakritiky, číslice, pomlčku a podtržítko");
                 return;

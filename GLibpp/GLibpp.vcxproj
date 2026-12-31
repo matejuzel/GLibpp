@@ -57,6 +57,10 @@
     <ClInclude Include="src\Engine\Assets\AssetLoader.h" />
     <ClInclude Include="src\Engine\Assets\ModelImporter.h" />
     <ClInclude Include="src\Engine\Assets\GlmeshLoader.h" />
+    <ClInclude Include="src\Engine\Assets\SceneDescription.h" />
+    <ClInclude Include="src\Engine\Assets\SceneReader.h" />
+    <ClInclude Include="src\Engine\Assets\SceneWriter.h" />
+    <ClInclude Include="src\Engine\Core\Json.h" />
     <ClInclude Include="src\Engine\Assets\ObjLoader.h" />
     <ClInclude Include="src\Engine\Assets\TextureData.h" />
     <ClInclude Include="src\Engine\Assets\NormalMap.h" />

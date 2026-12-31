@@ -213,7 +213,7 @@ namespace
             { GLibppTests::detail::repoRoot() });
         Host::SetupContext context{ resources, 64, 48, loader };
         DemoGame game;
-        game.world = WorldParams::ForScale(2);   // vetsi svet: i rozeseta scenerie
+        game.world = WorldParams::ForScale(8);   // nejvetsi svet: cela scena
         game.panelShader = Assets::FragmentShaderId::Solid;
         game.capturePanelShader = Assets::FragmentShaderId::UvDebug;
         const auto scene = std::make_unique<Scene>();
@@ -322,7 +322,7 @@ namespace
                 "demo: karoserie stoji nad zemi, saha pred i za kola a kola z ni netrci");
         }
 
-        // stojici objekty: kolik jich zada meritko sveta, podle meshe
+        // stojici objekty: ze sceny data/auto.json, podle meshe
         check(resources.staticSetIsValid(r.staticObjects), "demo: sloupy, kostel a scenerie jsou zapecena sada");
         if (!resources.staticSetIsValid(r.staticObjects))
         {
@@ -347,8 +347,8 @@ namespace
             plain = plain && !material.wireframe
                 && material.shader == (smooth ? Assets::FragmentShaderId::SmoothLambert : Assets::FragmentShaderId::Lambert);
         }
-        check(columns == game.world.columnCount && churches == 1 && others == game.world.sceneryCount && others > 0,
-            "demo: sloupu a objektu scenerie je podle meritka sveta, kostel jeden");
+        check(columns == 80 && churches == 1 && others > 300,
+            "demo: ve velkem svete stoji cela alej, kostel a rozesete koule a kvadry ze sceny");
         check(plain && smoothRuns == 1, "demo: stojici objekty se kresli plne osvetlenym Lambertem, koule hladkym");
         check(set.runs.size() == 4, "demo: stojici objekty jsou ctyri davky - sloupy, kostel, koule a kvadry");
 

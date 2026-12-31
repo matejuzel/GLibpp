@@ -13,18 +13,19 @@ jeskyne. Ukazuji na prostredi (seznam pocasi s vahami, bere se to s nejvetsi) ne
 primo na pocasi. V jeskynich hra nema zadne svetlo okoli, sviti tam jen pochodne;
 ty Svet neumi, proto dostanou slabe svetlo v barve mlhy.
 
-Do slozky zapise pocasi.txt a obloha_mraky.png, obloha_mesic.png. Vystup je z dat
+Do slozky zapise pocasi.json (a vlozi ho do scena.json) a obloha_mraky.png, obloha_mesic.png. Vystup je z dat
 hry: jen pro soukrome pouziti, nikdy do gitu.
 """
 import io, os, struct, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import numpy as np
 from PIL import Image
-import risenpak, risenlrent
+import risenpak, risenlrent, scena
 
-# poradi krivky v souboru -> jmeno v pocasi.txt
-TRACKS = {0: 'slunce', 2: 'slunce_sila', 6: 'okoli', 7: 'okoli_sila', 8: 'mlha', 9: 'zacatek', 10: 'obloha', 11: 'opar',
-          12: 'dohled', 13: 'mlha_sila', 14: 'mraky', 15: 'mraky_barva'}
+# poradi krivky v souboru -> jmeno v pocasi.json
+TRACKS = {0: 'sun', 2: 'sunPower', 6: 'ambient', 7: 'ambientPower', 8: 'fog', 9: 'fogStart', 10: 'sky', 11: 'haze',
+          12: 'fogEnd', 13: 'fogPower', 14: 'clouds', 15: 'cloudColor'}
 # co Svet strida klavesou, v tomto poradi
 WEATHERS = ('Sunny_Full', 'Sunny_Half', 'Foggy', 'Stormy', 'Stormy_Rain', 'Foggy_Rain', 'Swamp_Don_Sunny', 'Gyrger_Sunny_Temp')
 
@@ -88,27 +89,31 @@ def main():
     for name, m, z in zones:
         w = z['WeatherEnvironment']; z['pocasi'] = w = w if w in states else environments[w]
         local[w] = True
-    lines = ['# pocasi a denni krivky, pripravil risenpocasi.py; cas 0..1, 0 = pulnoc']
+    kinds = []
     for w in list(WEATHERS) + sorted(set(local) - set(WEATHERS)):
         props, curves = states[w]
         if not any(any(k[1:4]) for k in curves[6]) and not any(any(k[1:4]) for k in curves[0]):   # jeskyne
             curves = list(curves); curves[6] = curves[8]; curves[7] = [(0.0, 4.0)]
-        lines.append('%s %s' % ('pocasi' if w in WEATHERS else 'pocasizony', w))
-        lines.append('dest %g' % min(1.0, props.get('ParticlesPerSecond', 0) / 3000.0))
-        lines.append('hrom %g' % props.get('ThunderProbability', 0)); lines.append('vitr %g' % props.get('WindPower', 0))
+        kind = {'name': w}
+        if w not in WEATHERS: kind['zoneOnly'] = True
+        kind.update(rain=scena.number(min(1.0, props.get('ParticlesPerSecond', 0) / 3000.0), 4),
+                    thunder=scena.number(props.get('ThunderProbability', 0), 5), wind=scena.number(props.get('WindPower', 0), 4), curves={})
+        kinds.append(kind)
         for i, name in TRACKS.items():
-            keys = [(k[0], *(k[1:4] if len(k) == 5 else (k[1] / 100.0 if name in ('dohled', 'zacatek') else k[1],))) for k in curves[i]]
-            lines.append('krivka %s %s' % (name, '  '.join(' '.join('%.4g' % v for v in k) for k in sorted(keys))))
-    metres = lambda v: ' '.join('%.5g' % (x * 0.01) for x in v)
+            keys = [(k[0] * 24, *(k[1:4] if len(k) == 5 else (k[1] / 100.0 if name in ('fogEnd', 'fogStart') else k[1],))) for k in curves[i]]
+            kind['curves'][name] = scena.curve(sorted(keys))
+    metres = lambda v: scena.numbers((x * 0.01 for x in v), 3); places = []
     for name, m, z in zones:
-        line = [z['pocasi'], metres((m[12], m[13], -m[14]))]
-        if z['Shape'] == 2: line = ['koule'] + line + [metres((z['InnerRadius'], z['OuterRadius']))]
+        zone = {'weather': z['pocasi'], 'shape': 'sphere' if z['Shape'] == 2 else 'box', 'center': metres((m[12], m[13], -m[14]))}
+        if z['Shape'] == 2: zone['inner'], zone['outer'] = metres((z['InnerRadius'], z['OuterRadius']))
         else:
             axes = [m[4 * r + c] * (-1 if c == 2 else 1) for r in range(3) for c in range(3)]
-            line = ['kvadr'] + line + [' '.join('%.5g' % a for a in axes), metres(z['InnerExtends']), metres(z['OuterExtends'])]
-        line.append(metres((z['FogEnd'],)) if z['FogEndrOverwrite'] == 1 else '0')
-        lines.append('zona ' + ' '.join(line))
-    with open(os.path.join(target, 'pocasi.txt'), 'w', encoding='utf-8') as f: f.write('\n'.join(lines) + '\n')
+            zone.update(axes=scena.numbers(axes, 5), inner=metres(z['InnerExtends']), outer=metres(z['OuterExtends']))
+        if z['FogEndrOverwrite'] == 1 and z['FogEnd'] > 0: zone['fogEnd'] = metres((z['FogEnd'],))[0]
+        places.append(zone)
+    scena.write(os.path.join(target, 'pocasi.json'), {'version': 1, 'weather': kinds, 'weatherZones': places},
+                'pocasi a denni krivky (hodiny), pripravil risenpocasi.py')
+    scena.add_include(target, 'pocasi.json')
 
     images = {os.path.basename(e.path).lower(): e for e in risenpak.read_pak(os.path.join(data, 'compiled/images.pak'))}
     def image(n):

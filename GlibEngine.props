@@ -42,6 +42,9 @@
     <ClCompile Include="$(GlibEngineSrc)Engine\Geometry\MeshFactory.cpp" />
     <ClCompile Include="$(GlibEngineSrc)Engine\Assets\ObjLoader.cpp" />
     <ClCompile Include="$(GlibEngineSrc)Engine\Assets\GlmeshLoader.cpp" />
+    <ClCompile Include="$(GlibEngineSrc)Engine\Assets\SceneReader.cpp" />
+    <ClCompile Include="$(GlibEngineSrc)Engine\Assets\SceneWriter.cpp" />
+    <ClCompile Include="$(GlibEngineSrc)Engine\Core\Json.cpp" />
     <ClCompile Include="$(GlibEngineSrc)Engine\Physics\Collision\CollisionWorld.cpp" />
     <ClCompile Include="$(GlibEngineSrc)Engine\Physics\Collision\Character.cpp" />
     <ClCompile Include="$(GlibEngineSrc)Engine\Physics\Collision\SphereMotion.cpp" />
