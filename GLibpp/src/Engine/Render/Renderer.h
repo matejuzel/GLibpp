@@ -35,17 +35,10 @@ namespace GLibpp::Render
         uint32_t height = 0;
     };
 
-    // Co vykreslovaci smycka sdili s vlakny, ktera ji ridi. Vlastni to ten, kdo
-    // smycku spousti (hostitel), a musi to prezit Renderer i jeho vlakno -
-    // Renderer sam vznika a zanika na render vlakne, takze na nej jine vlakno
-    // sahat nemuze.
-    template <typename Backend>
-    struct RenderLoopControl
+    // Cim vykreslovaci smycka mluvi s okolim. Patri hostiteli a prezije vymenu
+    // backendu za behu: pozadavek, ktery prijde behem ni, vyridi dalsi smycka.
+    struct RenderLinks
     {
-        // stop() z ridiciho vlakna smycku ukonci (i kdyz jeste nezacala);
-        // smycka sama vola jen start() a isRunning()
-        Core::RunState running;
-
         // set() z vlakna okna: nova velikost klientske plochy. Smycka si
         // pozadavek vybere na zacatku dalsiho snimku, posledni vyhrava.
         Core::AtomicMailbox<ResizeRequest> resizeRequest;
@@ -62,15 +55,31 @@ namespace GLibpp::Render
         // Konzole pres obraz; nastavi se pred startem vlakna vykreslovani a pak se nemeni.
         ConsoleSource console;
 
-        // streamovane textury (Streaming-12, -13): smycka na zacatku snimku
-        // zapoji hotove nahrane textury a provede pusteni (applyResults);
-        // nullptr = nic
-        TextureStreamer<Backend>* textureStreamer = nullptr;
-
         // Kam smycka jednou za sekundu posle titulek (UTF-8, text plati jen po
         // dobu volani); prazdne = nikam. Vola se z render vlakna, takze nesmi
         // cekat ani hodit vyjimku. Nastavuje se pred startem smycky.
         std::function<void(const char*)> postTitle;
+    };
+
+    // Co vykreslovaci smycka sdili s vlakny, ktera ji ridi. Vlastni to ten, kdo
+    // smycku spousti, a musi to prezit Renderer i jeho vlakno -
+    // Renderer sam vznika a zanika na render vlakne, takze na nej jine vlakno
+    // sahat nemuze.
+    template <typename Backend>
+    struct RenderLoopControl
+    {
+        explicit RenderLoopControl(RenderLinks& links) noexcept : links(links) {}
+
+        // stop() z ridiciho vlakna smycku ukonci (i kdyz jeste nezacala);
+        // smycka sama vola jen start() a isRunning()
+        Core::RunState running;
+
+        RenderLinks& links;
+
+        // streamovane textury (Streaming-12, -13): smycka na zacatku snimku
+        // zapoji hotove nahrane textury a provede pusteni (applyResults);
+        // nullptr = nic
+        TextureStreamer<Backend>* textureStreamer = nullptr;
     };
 
     // kolik streamovanych textur smi smycka zapojit za jeden snimek. Se
@@ -179,6 +188,7 @@ namespace GLibpp::Render
         // prazdne = bez souboru.
         // Kdyz smycku ukonci vyjimka, CSV teto smycky se nezapise (CSV logiky
         // se zapise i po vyjimce z vykreslovani, ne po vyjimce z logiky).
+        // Po vymene backendu za behu v nem zustanou jen snimky toho posledniho.
         bool telemetry = false;
         double telemetrySpikeMs = 25.0;
         std::string telemetryCsv;
@@ -339,9 +349,9 @@ namespace GLibpp::Render
             , settings(settings)
         {
             backend.frameStatsEnable(settings.triangleStats);
-            if (control.console.views)
+            if (control.links.console.views)
             {
-                pipeline.showConsole(control.console);
+                pipeline.showConsole(control.links.console);
             }
             const FrameInfo targets = pipeline.frameInfo();
             Core::Log::debug("vykreslovani: barevny target %u, hloubkovy target %u",
@@ -429,7 +439,7 @@ namespace GLibpp::Render
                 // vzor - fronta z logiky (Core::SpscQueue), registrace a nahrani
                 // az tady na render vlakne, mezi snimky
 
-                if (ResizeRequest rq; control.resizeRequest.consume(rq) && pipeline.needsResize(rq.width, rq.height))
+                if (ResizeRequest rq; control.links.resizeRequest.consume(rq) && pipeline.needsResize(rq.width, rq.height))
                 {
                     // nejvys jednou za snimek, i kdyz se okraj okna tahne;
                     // selhani nahlasi backend sam (GuardedBackend::targetResize).
@@ -447,16 +457,16 @@ namespace GLibpp::Render
                 timer.tickAndFlush();
 
                 // snimek pro tento okamzik; hodiny maji spolecny pocatek s hodinami logiky
-                const bool shoot = control.screenshotRequest.load(std::memory_order_relaxed)
-                    && control.screenshotRequest.exchange(false) && control.saveScreenshot;
-                const FrameStepInfo info = pipeline.step(timer.sinceStart(), shoot, control.splitView.load(std::memory_order_relaxed));
+                const bool shoot = control.links.screenshotRequest.load(std::memory_order_relaxed)
+                    && control.links.screenshotRequest.exchange(false) && control.links.saveScreenshot;
+                const FrameStepInfo info = pipeline.step(timer.sinceStart(), shoot, control.links.splitView.load(std::memory_order_relaxed));
                 mark(Core::FramePhase::Step);
 
                 const PresentImage picture = backend.finishFrame(pipeline.frameInfo().framebuffer);
                 if (shoot) [[unlikely]]
                 {
                     // az po zobrazeni nejde: prezenter smi se snimkem na karte jeste pracovat
-                    control.saveScreenshot(pipeline.screenshot());
+                    control.links.saveScreenshot(pipeline.screenshot());
                 }
                 presenter.show(picture);
 
@@ -499,9 +509,9 @@ namespace GLibpp::Render
                     title.maxFps = timer.getMinFrameTimeFps();
                     title.extra = extra.text;
                     title.frameIndex = info.frameIndex;
-                    if (control.postTitle)
+                    if (control.links.postTitle)
                     {
-                        control.postTitle(frameTitle(title).text);
+                        control.links.postTitle(frameTitle(title).text);
                     }
                     if (stalls)
                     {

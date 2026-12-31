@@ -44,8 +44,8 @@ namespace GLibpp::Render
     //     size_t drawListCapacity() const
     //       Nejvetsi pocet commandu jednoho snimku, aspon 1. Typ navratu je
     //       presne size_t, aby se chybny vypocet v int nezmenil potichu v obri
-    //       cislo. Vola se PRAVE JEDNOU, na render vlakne pri vytvareni kroku
-    //       snimku (FramePipeline), tedy az po setup hry - smi zaviset i na
+    //       cislo. Vola se na render vlakne pri vytvareni kroku
+    //       snimku (FramePipeline): pri startu a po vymene backendu, tedy az po setup hry - smi zaviset i na
     //       nastaveni, ktere hra dostala za behu (demo: meritko sveta).
     //
     //   ROSTOUCI stav (napr. se std::vector) - objekty za behu pribyvaji a

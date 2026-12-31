@@ -196,7 +196,7 @@ public:
     // pixelech. Pri minimalizaci prijde 0 x 0 - volajici ho ma ignorovat
     // (FramePipeline::resize to dela). Behem tazeni okrajem chodi mnohokrat.
     // Vlakno okna, nesmi blokovat - hostitel jen zapise zadost do schranky
-    // render vlakna (RenderLoopControl::resizeRequest).
+    // render vlakna (RenderLinks::resizeRequest).
     void setOnResizeCallback(std::function<void(uint32_t, uint32_t)> cb) noexcept;
 
     // Callback pri ztrate klavesnicoveho fokusu (WM_KILLFOCUS): prepnuti do

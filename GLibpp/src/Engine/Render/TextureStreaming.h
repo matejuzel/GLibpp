@@ -114,6 +114,11 @@ namespace GLibpp::Render
                 }
             }
 
+            if (repeatRequests) [[unlikely]]
+            {
+                repeatWanted();
+            }
+
             Failure f;
             while (failures.tryPop(f))
             {
@@ -127,6 +132,26 @@ namespace GLibpp::Render
                     w.retryIn = stepsFor(kRetryDelaySeconds * double(1u << doublings), dt);
                     ++w.failStreak;
                 }
+            }
+        }
+
+        // Vykreslovani zacina znovu s jinym backendem, ktery ma vsechna mista
+        // prazdna: obsah, ktery hra chce, se v pristich krocich vyzada znovu.
+        // Vola se, jen kdyz stary TextureStreamer uz zanikl a novy jeste neni.
+        void restart()
+        {
+            Request request;
+            while (requests.tryPop(request))
+            {
+            }
+            Failure failure;
+            while (failures.tryPop(failure))
+            {
+            }
+            for (Wanted& w : wantedSlots)
+            {
+                w.repeat = w.loaded;
+                repeatRequests = repeatRequests || w.loaded;
             }
         }
 
@@ -160,6 +185,7 @@ namespace GLibpp::Render
             assert(pushed && "jediny producent: misto ve fronte jen pribyva");
             w.seq += 1;
             w.loaded = true;
+            w.repeat = false;
             w.path = path;
             workAvailable.release();
             return true;
@@ -189,6 +215,7 @@ namespace GLibpp::Render
             assert(pushed && "jediny producent: misto ve fronte jen pribyva");
             w.seq += 1;
             w.loaded = false;
+            w.repeat = false;
             w.path.clear();
             workAvailable.release();
             return true;
@@ -236,12 +263,37 @@ namespace GLibpp::Render
         // se nikdy nepouziji znovu (textury se neodebiraji)
         struct Wanted
         {
+            Assets::TextureHandle slot = Assets::TEXTURE_HANDLE_INVALID;
             uint32_t seq = 0;         // poradove cislo posledniho poslaneho pozadavku
             bool loaded = false;
+            bool repeat = false;      // po restart() pozadavek poslat znovu
             uint32_t retryIn = 0;     // kroku do dalsiho pokusu po selhani
             uint32_t failStreak = 0;  // selhani v rade (odstup roste), release ji ukonci
             std::string path;
         };
+
+        // Posle znovu pozadavky, o ktere prisel restart(); co se do fronty
+        // nevejde, pocka na dalsi krok.
+        void repeatWanted()
+        {
+            for (uint32_t i = 0; i < wantedSlots.size(); ++i)
+            {
+                Wanted& w = wantedSlots[i];
+                if (!w.repeat)
+                {
+                    continue;
+                }
+                if (requests.full())
+                {
+                    return;
+                }
+                [[maybe_unused]] const bool pushed = requests.tryPush(Request{ w.slot, true, w.seq, w.path });
+                assert(pushed && "jediny producent: misto ve fronte jen pribyva");
+                w.repeat = false;
+                workAvailable.release();
+            }
+            repeatRequests = false;
+        }
 
         // kolik kroku delky dt trva tolik sekund, nejmene jeden
         static uint32_t stepsFor(double seconds, double dt) noexcept
@@ -272,6 +324,7 @@ namespace GLibpp::Render
             {
                 wantedSlots.resize(size_t(slot.index) + 1);
             }
+            wantedSlots[slot.index].slot = slot;
             return wantedSlots[slot.index];
         }
 
@@ -283,6 +336,7 @@ namespace GLibpp::Render
 
         // jen vlakno logiky
         std::vector<Wanted> wantedSlots;
+        bool repeatRequests = false;   // nektere misto ma repeat
         bool misuseReported = false;
 
         std::counting_semaphore<> workAvailable{ 0 };

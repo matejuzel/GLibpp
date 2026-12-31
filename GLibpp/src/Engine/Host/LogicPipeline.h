@@ -59,6 +59,8 @@ namespace GLibpp::Host
         // posledni publikovani neslo - dosla pamet (hlasi se jen prvni z rady)
         bool publishFailing = false;
 
+        double publishedTime = 0.0;   // cas naposledy publikovaneho stavu
+
         void publish(double tickTime)
         {
             Snapshot& out = published.get_write_buffer();
@@ -72,6 +74,28 @@ namespace GLibpp::Host
                 Render::fillSnapshot(out, std::as_const(game), state, tickTime);
             }
             published.publish();
+            publishedTime = tickTime;
+        }
+
+        // Rostouci stav si pri publikovani muze rict o pamet. Kdyz neni,
+        // vykreslovani dal kresli posledni stav, ktery dostalo, a pristi
+        // krok to zkusi znovu (selhani prostredi za behu, CLAUDE.md).
+        void publishOrReport(double tickTime)
+        {
+            try
+            {
+                publish(tickTime);
+                publishFailing = false;
+            }
+            catch (const std::bad_alloc&)
+            {
+                if (!publishFailing)
+                {
+                    Core::Log::error("logika: na stav pro vykreslovani nestaci pamet, obraz stoji "
+                                     "(dalsi selhani se nehlasi, dokud se to nepovede)");
+                }
+                publishFailing = true;
+            }
         }
 
     public:
@@ -188,24 +212,31 @@ namespace GLibpp::Host
             }
             markPhase(Core::LogicPhase::Update);
 
-            // Rostouci stav si pri publikovani muze rict o pamet. Kdyz neni,
-            // vykreslovani dal kresli posledni stav, ktery dostalo, a pristi
-            // krok to zkusi znovu (selhani prostredi za behu, CLAUDE.md).
-            try
-            {
-                publish(tickTime);
-                publishFailing = false;
-            }
-            catch (const std::bad_alloc&)
-            {
-                if (!publishFailing)
-                {
-                    Core::Log::error("logika: na stav pro vykreslovani nestaci pamet, obraz stoji "
-                                     "(dalsi selhani se nehlasi, dokud se to nepovede)");
-                }
-                publishFailing = true;
-            }
+            publishOrReport(tickTime);
             markPhase(Core::LogicPhase::Publish);
+        }
+
+        // Stare vykreslovani skoncilo a nove (s jinym backendem) jeste nezacalo:
+        // preda mu soucasny stav hry, obsah konzole a vyzada znovu streamovane
+        // textury. Hra se nekrokuje a o vymene nevi.
+        void renderingRestarted()
+        {
+            assert(started && "renderingRestarted az po start");
+            textures.restart();
+            publishOrReport(publishedTime);
+            if (console)
+            {
+                console->renderingRestarted();
+            }
+        }
+
+        // Zprava hostitele do vypisu konzole; bez konzole nic.
+        void printToConsole(std::string_view text)
+        {
+            if (console)
+            {
+                console->print(text);
+            }
         }
 
         // Hra nebo prikaz konzole v nekterem z dosavadnich kroku pozadali o ukonceni. Jednou

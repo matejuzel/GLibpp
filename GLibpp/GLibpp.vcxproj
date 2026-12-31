@@ -180,6 +180,7 @@
     <ClInclude Include="src\Engine\Host\LogicPipeline.h" />
     <ClInclude Include="src\Platform\Win32\Window\MonitorSelect.h" />
     <ClInclude Include="src\Engine\Host\OwnedThread.h" />
+    <ClInclude Include="src\Engine\Host\RenderSession.h" />
     <ClInclude Include="src\Engine\Render\DrawListSource.h" />
     <ClInclude Include="src\Engine\Render\DrawListSubmit.h" />
     <ClInclude Include="src\Engine\Render\FrameStats.h" />

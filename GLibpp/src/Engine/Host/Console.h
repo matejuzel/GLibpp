@@ -216,6 +216,12 @@ namespace GLibpp::Host
             }
         }
 
+        // Pristi takeView obsah preda, i kdyz se nezmenil (cte ho nekdo novy).
+        void markChanged() noexcept
+        {
+            changed = true;
+        }
+
         // Prepise view obsahem konzole; false = od minula se nic nezmenilo a view zustal.
         bool takeView(Render::ConsoleView& view) noexcept
         {

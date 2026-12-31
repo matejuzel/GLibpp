@@ -28,6 +28,12 @@ namespace GLibpp::Host
 
         // je posledni snimek na disku?
         std::function<bool()> screenshotDone;
+
+        // Vymena backendu za behu (Engine-33): co jde vybrat, co bezi, a pozadavek
+        // na vymenu po tomto kroku; vrati prazdny text, nebo proc to nejde.
+        std::vector<std::string> backends;
+        std::function<std::string()> currentBackend;
+        std::function<std::string(const std::string& name)> changeBackend;
     };
 
     // Konzole hry nad stavem World: spojuje okenko (Console) s prikazy hry
@@ -78,10 +84,48 @@ namespace GLibpp::Host
                         }
                     });
             }
+            if (links.changeBackend)
+            {
+                addBackendCommands();
+            }
             table.add({ .name = "clear", .description = "smaže výpis konzole" },
                 [this](World&, const CommandArguments&, CommandOutput&) { window.clear(); });
             table.add({ .name = "quit", .description = "ukončí program" },
                 [this](World&, const CommandArguments&, CommandOutput&) { quit = true; });
+        }
+
+        void addBackendCommands()
+        {
+            std::string names;
+            for (const std::string& name : links.backends)
+            {
+                if (!names.empty())
+                {
+                    names += " | ";
+                }
+                names += name;
+            }
+            table.add({
+                .name = "set backend",
+                .parameters = names,
+                .description = "přepne vykreslování za běhu, hra zůstane, jak je",
+                .choices = links.backends,
+            }, [this, names](World&, const CommandArguments& arguments, CommandOutput& out)
+            {
+                if (arguments.count() != 1)
+                {
+                    out.print("čekám: " + names);
+                    return;
+                }
+                const std::string name(arguments.text(0));
+                const std::string problem = links.changeBackend(name);
+                out.print(problem.empty() ? "přepínám vykreslování na " + name : problem);
+            });
+            table.add({ .name = "show backend", .description = "čím se kreslí" },
+                [this](World&, const CommandArguments&, CommandOutput& out)
+                {
+                    out.print("backend = " + links.currentBackend());
+                });
         }
 
         void help(const CommandArguments& arguments, CommandOutput& out) const
@@ -241,6 +285,19 @@ namespace GLibpp::Host
             {
                 views.publish();
             }
+        }
+
+        // Vykreslovani zacina znovu a obsah konzole jeste nevidelo.
+        void renderingRestarted() noexcept
+        {
+            window.markChanged();
+            publish();
+        }
+
+        // Zprava hostitele do vypisu.
+        void print(std::string_view text)
+        {
+            window.print(text);
         }
 
         // Nekdo napsal quit.

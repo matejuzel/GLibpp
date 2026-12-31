@@ -45,4 +45,4 @@ namespace
 }
 
 template void GLibpp::Host::run<GLibpp::Render::GuardedBackendCUDA, ProbeGame, GLibpp::Host::HostPlatformWin32>(ProbeGame&, const GLibpp::Host::Settings&);
-template void GLibpp::Host::run<GLibpp::Render::GuardedBackendCUDA, ProbeGame, GLibpp::Host::HostPlatformWin32D3D11>(ProbeGame&, const GLibpp::Host::Settings&);
+template class GLibpp::Host::BackendSession<GLibpp::Render::GuardedBackendCUDA, GLibpp::Platform::PresenterD3D11, ProbeGame, GLibpp::Host::HostPlatformWin32>;

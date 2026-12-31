@@ -105,6 +105,7 @@ $logicPipeline = "GLibpp\src\Engine\Host\LogicPipeline.h"
 $monitorSelect = "GLibpp\src\Platform\Win32\Window\MonitorSelect.h"
 $hostRun = "GLibpp\src\Engine\Host\Host.h"
 $hostPlatform = "GLibpp\src\Engine\Host\HostPlatform.h"
+$renderSession = "GLibpp\src\Engine\Host\RenderSession.h"
 $ownedThread = "GLibpp\src\Engine\Host\OwnedThread.h"
 $mesh = "GLibpp\src\Engine\Geometry\MeshData.h"
 $meshFactory = "GLibpp\src\Engine\Geometry\MeshFactory.cpp"
@@ -3122,30 +3123,31 @@ $mutations = @(
            New = '' }) },
 
     @{ Name = "beh: zadost hry o konec se nepreda"; File = $hostRun; Edits = @(
-        @{ Old = 'logic.quitRequested() || renderThread.failed()'
-           New = 'renderThread.failed()' }) },
+        @{ Old = 'logic.quitRequested() || rendering->failed()'
+           New = 'rendering->failed()' }) },
     @{ Name = "beh: selhani vykreslovani hru nezastavi"; File = $hostRun; Edits = @(
-        @{ Old = 'logic.quitRequested() || renderThread.failed()'
+        @{ Old = 'logic.quitRequested() || rendering->failed()'
            New = 'logic.quitRequested()' }) },
     @{ Name = "beh: vyjimka z vykreslovani se ztrati"; File = $hostRun; Edits = @(
         @{ Old = '                // vyjimka z vykreslovani se preda dal az po uklidu jeho vlakna
-                renderThread.rethrowIfFailed();'
+                rendering->rethrowIfFailed();'
            New = '' }) },
     @{ Name = "beh: vyjimka z logiky se ztrati"; File = $hostRun; Edits = @(
         @{ Old = '        logicThread.rethrowIfFailed();'
            New = '' }) },
     @{ Name = "beh: na vznik backendu se neceka"; File = $hostRun; Edits = @(
-        @{ Old = '                renderThread.waitUntilReady();'
+        @{ Old = '                // logiky - vlakno okna mezitim dal pumpuje zpravy.
+                rendering->waitUntilReady();'
            New = '' }) },
     @{ Name = "beh: vlakno ovladace vznikne vzdy"; File = $hostRun; Edits = @(
         @{ Old = 'if (settings.racingWheel)'
            New = 'if (true)' }) },
     @{ Name = "beh: okno se pri konci neschova"; File = $hostRun; Edits = @(
         @{ Old = '                platform.hide();
-                renderThread.stopAndJoin();
+                rendering->stopAndJoin();
 
 '
-           New = '                renderThread.stopAndJoin();
+           New = '                rendering->stopAndJoin();
 
 ' }) },
     @{ Name = "beh: zavreni okna se nepreda"; File = $hostPlatform; Edits = @(
@@ -3171,8 +3173,8 @@ $mutations = @(
         @{ Old = '                OS::setThreadPriority(ThreadPriority::Highest);
 '
            New = '' }) },
-    @{ Name = "beh: titulek bez jmena aplikace"; File = $hostRun; Edits = @(
-        @{ Old = 'renderSettings.appName = settings.title;'
+    @{ Name = "beh: titulek bez jmena aplikace"; File = $renderSession; Edits = @(
+        @{ Old = 'renderSettings.appName = surroundings.settings.title;'
            New = '' }) },
     @{ Name = "opengl: chybejici funkce ovladace projde"; File = $glApi; Edits = @(
         @{ Old = '                if (!function)
@@ -5374,9 +5376,9 @@ $mutations = @(
            New = '' }) },
 
     @{ Name = "smycka: rozpracovany snimek se vyzvedne kazdy snimek"; File = $renderer; Edits = @(
-        @{ Old = 'if (ResizeRequest rq; control.resizeRequest.consume(rq) && '
+        @{ Old = 'if (ResizeRequest rq; control.links.resizeRequest.consume(rq) && '
            New = 'presenter.show(backend.pendingFrame());
-                if (ResizeRequest rq; control.resizeRequest.consume(rq) && ' }) },
+                if (ResizeRequest rq; control.links.resizeRequest.consume(rq) && ' }) },
 
     @{ Name = "smycka: rozpracovany snimek az po zmene rozmeru"; File = $renderer; Edits = @(
         @{ Old = 'presenter.show(backend.pendingFrame());'
@@ -5415,9 +5417,9 @@ $mutations = @(
            New = 'if (true)' }) },
 
     @{ Name = "smycka: titulek se neposle"; File = $renderer; Edits = @(
-        @{ Old = 'if (control.postTitle)
+        @{ Old = 'if (control.links.postTitle)
                     {
-                        control.postTitle(frameTitle(title).text);
+                        control.links.postTitle(frameTitle(title).text);
                     }'
            New = '(void)title;' }) },
 

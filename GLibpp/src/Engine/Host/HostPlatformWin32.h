@@ -38,10 +38,7 @@
 namespace GLibpp::Host
 {
 
-    // WindowPresenter: Render::FramePresenter, ktery vznikne z okna.
-    template <Render::FramePresenter WindowPresenter>
-        requires std::constructible_from<WindowPresenter, const Platform::WindowWin32&>
-    class BasicHostPlatformWin32
+    class HostPlatformWin32
     {
 
         // Vlakno ovladace se odtud dozvida o popredi okna a o zmenach zarizeni
@@ -54,7 +51,7 @@ namespace GLibpp::Host
 
     public:
 
-        using Presenter = WindowPresenter;
+        using Presenter = Platform::PresenterGDI;
         using Sleeper = Platform::SleeperWin32;
         using Controller = Platform::ControllerReaderDirectInput;
 
@@ -69,7 +66,7 @@ namespace GLibpp::Host
         class Signal
         {
             HANDLE handle;
-            friend class BasicHostPlatformWin32;
+            friend class HostPlatformWin32;
 
         public:
             Signal() : handle(CreateEventW(nullptr, TRUE, FALSE, nullptr))
@@ -94,7 +91,7 @@ namespace GLibpp::Host
             }
         };
 
-        explicit BasicHostPlatformWin32(const Settings& settings)
+        explicit HostPlatformWin32(const Settings& settings)
             : window(static_cast<int>(settings.width), static_cast<int>(settings.height), settings.maximized)
             , mouseLook(settings.mouseLook)
             , textInput(settings.textInput || settings.console.enabled)
@@ -121,8 +118,8 @@ namespace GLibpp::Host
             }
         }
 
-        BasicHostPlatformWin32(const BasicHostPlatformWin32&) = delete;
-        BasicHostPlatformWin32& operator=(const BasicHostPlatformWin32&) = delete;
+        HostPlatformWin32(const HostPlatformWin32&) = delete;
+        HostPlatformWin32& operator=(const HostPlatformWin32&) = delete;
 
         void connect(WindowEvents& events)
         {
@@ -201,9 +198,12 @@ namespace GLibpp::Host
             window.postTitle(utf8);
         }
 
-        Presenter presenter()
+        // Prezenter do okna, i jiny nez vychozi (PresenterD3D11, PresenterD3D12).
+        template <Render::FramePresenter WindowPresenter = Presenter>
+            requires std::constructible_from<WindowPresenter, const Platform::WindowWin32&>
+        WindowPresenter presenter()
         {
-            return Presenter(window);
+            return WindowPresenter(window);
         }
 
         // prednost ma zarizeni, pro ktere engine zna profil
@@ -267,13 +267,6 @@ namespace GLibpp::Host
         }
     };
 
-    using HostPlatformWin32 = BasicHostPlatformWin32<Platform::PresenterGDI>;
-    using HostPlatformWin32D3D11 = BasicHostPlatformWin32<Platform::PresenterD3D11>;
-    // jen s backendem D3D12, ktery necha snimek na karte
-    using HostPlatformWin32D3D12 = BasicHostPlatformWin32<Platform::PresenterD3D12>;
-
     static_assert(HostPlatform<HostPlatformWin32>);
-    static_assert(HostPlatform<HostPlatformWin32D3D11>);
-    static_assert(HostPlatform<HostPlatformWin32D3D12>);
 
 }

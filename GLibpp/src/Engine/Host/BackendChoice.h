@@ -10,8 +10,8 @@ namespace GLibpp::Host
 
     // Render backendy, ktere engine zna. Ktere z nich jsou v dane binarce,
     // urcuje preklad (CUDA jen s CUDA Toolkitem); ktery pobezi, se vybere pri
-    // startu (backlog Engine-15). Pod volbou je vsechno sablonove jako drive
-    // (Host::run<Backend, Game, OS>) - rozhoduje se jednou, na zacatku.
+    // startu (backlog Engine-15) a s konzoli jde vymenit za behu (Engine-33). Pod
+    // volbou je vsechno sablonove (BackendSession) - za snimek se nerozhoduje nic.
     enum class BackendKind { DIB, CUDA, OpenGL, D3D12 };
 
     // co si aplikace preje (konfigurace, prikazova radka)

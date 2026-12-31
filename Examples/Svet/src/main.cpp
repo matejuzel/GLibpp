@@ -273,6 +273,7 @@ namespace
         bool torch = false;       // klavesa L: pochoden v ruce
         bool normalMaps = true;   // klavesa N: nerovnosti povrchu
         bool specular = true;     // klavesa O: odlesky
+        bool shadows = true;      // stiny slunce, mesice i pochodni
         float softness = 1.0f;    // klavesa K: mekkost okraju stinu, 0 = ostre
         double day = 0.4;         // cas sveta ve dnech, zlomek = denni doba (0 pulnoc)
         double daySkip = 0.0;     // kolik dne jeste rychle pretocit (klavesa T)
@@ -554,6 +555,24 @@ namespace
         }
 
         // Nastaveni pro konzoli; menene hodnoty jsou v ViewerState jako u klaves.
+        // Vypnute stiny si mekkost pamatuji: "on" ji vrati.
+        static bool setShadows(ViewerState& state, const Host::CommandArguments& arguments)
+        {
+            constexpr float kSoftest = 8.0f;
+            float softness = state.softness;
+            if (arguments.number(0, softness))
+            {
+                if (softness < 0.0f || softness > kSoftest)
+                {
+                    return false;
+                }
+                state.softness = softness;
+                state.shadows = true;
+                return true;
+            }
+            return arguments.flag(0, state.shadows);
+        }
+
         void registerCommands(Host::CommandTable<ViewerState>& commands) const
         {
             using Arguments = Host::CommandArguments;
@@ -581,8 +600,14 @@ namespace
                 [](ViewerState& state) -> bool& { return state.ghost; });
             commands.addVariable("pause", "čas stojí: voda, oheň, déšť i denní doba",
                 [](ViewerState& state) -> bool& { return state.timePaused; });
-            commands.addVariable("softness", "měkkost okrajů stínů, 0 = ostré",
-                [](ViewerState& state) -> float& { return state.softness; }, 0.0, 8.0);
+            commands.addSetting({
+                .name = "shadows",
+                .parameters = "off | měkkost 0 až 8",
+                .description = "stíny a měkkost jejich okrajů: 0 ostré, 1 běžné, víc = měkčí",
+                .choices = { "off", "0", "1", "2", "4" },
+            },
+                [](ViewerState& state) { return state.shadows ? std::format("{:g}", state.softness) : std::string("off"); },
+                [](ViewerState& state, const Arguments& arguments) { return setShadows(state, arguments); });
             commands.addVariable("normalmaps", "nerovnosti povrchu z normálových map",
                 [](ViewerState& state) -> bool& { return state.normalMaps; });
             commands.addVariable("specular", "odlesky na lesklých površích",
@@ -1168,7 +1193,7 @@ namespace
             light.size = kFlameSize * state.softness;
             light.color = light.color * strength;
             // ztlumene ve dne uz na stiny nestoji za to
-            const bool castsShadow = strength > 0.3f;
+            const bool castsShadow = state.shadows && strength > 0.3f;
             out.addPointLight(light, castsShadow ? pieces : Assets::STATIC_SET_HANDLE_INVALID);
         }
 
@@ -1278,7 +1303,10 @@ namespace
             const Vec4 towardSun(-0.35f, 0.85f, 0.4f, 0.0f);   // vysoko, z jihozapadu
             out.clear(Core::Color(150, 180, 215));
             out.setLight(towardSun, 0.45f);
-            out.castShadows(pieces, shadowsOf(state, false));
+            if (state.shadows)
+            {
+                out.castShadows(pieces, shadowsOf(state, false));
+            }
             addLamps(out, state, 1.0f);
             drawPlaced(out, state, false);
             out.drawStatic(pieces);
@@ -1321,11 +1349,15 @@ namespace
 
             // se stiny patri osmina slunce k okoli, at stin neni moc tmavy;
             // plne osvetlene plochy zustanou stejne
-            const float spread = shadowDistance > 0.0f ? 0.125f : 0.0f;
+            const bool sunCastsShadows = state.shadows && shadowDistance > 0.0f;
+            const float spread = sunCastsShadows ? 0.125f : 0.0f;
             const Render::LightColor diffuse = light.diffuse * (1.0f - spread);
             const Render::LightColor ambient = light.ambient + light.diffuse * spread;
             out.setLight(light.toward, diffuse, ambient);
-            out.castShadows(pieces, shadowsOf(state, flash.power > 0.0f));
+            if (state.shadows)
+            {
+                out.castShadows(pieces, shadowsOf(state, flash.power > 0.0f));
+            }
 
             // ve dne pochoden proti slunci skoro nesviti: obraz nema rozsah, v
             // kterem by se to poznalo samo (HDR, Funkce-43)

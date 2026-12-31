@@ -7,14 +7,13 @@
 // vuci teto hlavicce je libovolne - kazda hlavicka enginu se prelozi sama a
 // nenecha po sobe makra min/max (backlog Build-3, kontrola: skill
 // glib-check-headers).
-#include "Renderer.h"
-
 #include "CommandFile.h"
 #include "GameLogic.h"
 #include "LogicPipeline.h"
 #include "HostPlatform.h"
 #include "HostSettings.h"
 #include "OwnedThread.h"
+#include "RenderSession.h"
 #include "ScreenshotSaver.h"
 
 #include "AssetLoader.h"
@@ -36,9 +35,6 @@
 #include <stdexcept>
 #include <string>
 #include <system_error>
-#include <thread>
-#include <atomic>
-#include <chrono>
 #include <cmath>
 
 namespace GLibpp::Host
@@ -50,46 +46,48 @@ namespace GLibpp::Host
         // kolik kroku logiky si telemetrie pamatuje pro CSV (~250 s pri 60 Hz, ~150 kB)
         inline constexpr size_t kLogicTelemetryHistorySteps = 15000;
 
-        // Pracovni vlakno streamovani textur (Render::TextureStreamer::workOne):
-        // cte a dekoduje soubory a stavi filtracni urovne, takze logika ani
-        // vykreslovani na disk necekaji. Nizka priorita. Vlakno vznikne s
-        // objektem a v destruktoru se zastavi a pripoji - i kdyz Host::run
-        // opousti vyjimka. Spi, kdyz neni prace; workOne nikdy nevyhodi.
-        template <typename Backend, typename OS>
-        class TextureStreamingWorker
+        // Vymeni bezici vykreslovani za to, ktere je vybrane v backends. Hra zatim
+        // stoji a o vymene nevi. Kdyz vybrany backend nejde spustit, vrati se
+        // k predchozimu a duvod napise do konzole a do hlaseni; vyhodi, az kdyz
+        // nejde ani ten.
+        template <typename Game, typename OS>
+        void changeRendering(std::unique_ptr<RenderSession>& rendering, RenderBackends<Game, OS>& backends,
+                             const RenderSurroundings<Game, OS>& surroundings, LogicPipeline<Game>& logic)
         {
-        public:
-            explicit TextureStreamingWorker(Render::TextureStreamer<Backend>& streaming)
-                : streaming(streaming)
-                , thread([this]()
-                  {
-                      OS::setThreadPriority(ThreadPriority::BelowNormal);
-                      while (!stopRequested.load(std::memory_order_acquire))
-                      {
-                          if (!this->streaming.workOne())
-                          {
-                              this->streaming.waitForWork(std::chrono::milliseconds(50));
-                          }
-                      }
-                  })
+            rendering->stopAndJoin();
+            if (rendering->failed())
             {
+                return;   // selhalo jeste stare; ohlasi to smycka logiky
             }
+            rendering.reset();
 
-            ~TextureStreamingWorker()
+            const auto start = [&rendering, &backends, &surroundings]()
             {
-                stopRequested.store(true, std::memory_order_release);
-                streaming.wake();
-                thread.join();
+                rendering = backends.start(surroundings);
+                rendering->waitUntilReady();
+            };
+
+            // mimo try: vola kod hry a jeho vyjimka neni selhani backendu
+            logic.renderingRestarted();
+            std::string message;
+            try
+            {
+                start();
+                message = "kreslí " + backends.current();
             }
-
-            TextureStreamingWorker(const TextureStreamingWorker&) = delete;
-            TextureStreamingWorker& operator=(const TextureStreamingWorker&) = delete;
-
-        private:
-            Render::TextureStreamer<Backend>& streaming;
-            std::atomic<bool> stopRequested{ false };
-            std::thread thread;   // posledni clen: vznika az po ostatnich
-        };
+            catch (const std::exception& error)
+            {
+                message = backends.current() + " nejde spustit: " + error.what();
+                Core::Log::error("vykreslovani: %s", message.c_str());
+                rendering.reset();
+                backends.takeBack();
+                logic.renderingRestarted();
+                start();
+                message += "; dál kreslí " + backends.current();
+            }
+            Core::Log::info("vykreslovani: %s", message.c_str());
+            logic.printToConsole(message);
+        }
     }
 
     // Spusti hru: vytvori okno, necha hru pripravit assety a pocatecni stav,
@@ -127,6 +125,10 @@ namespace GLibpp::Host
     //    Priorita pod beznou.
     //  - po stisku F9 kratce vlakno ukladani snimku (ScreenshotSaver); dalsi
     //    vznikne az s dalsim snimkem. Priorita pod beznou.
+    //  Backend jde za behu vymenit (runWithBackend, prikaz konzole set backend):
+    //  logika mezi dvema kroky zastavi render vlakno i vlakno streamovani a
+    //  spusti nove s jinym backendem (detail::changeRendering). Cas hry pri tom
+    //  stoji, stav hry, uloziste assetu, okno a konzole zustavaji.
     //  Vlakno logiky spousti a zastavuje render vlakno, hlavni vlakno spousti
     //  vlakno logiky a vlakno ovladace (Host::OwnedThread).
     //
@@ -191,12 +193,12 @@ namespace GLibpp::Host
     // game musi prezit volani a po jeho zacatku s nim volajici nesmi hybat.
     // Game::setup, Game::update a Game::publishState bezi na vlakne logiky, ne
     // na volajicim.
-    template <typename Backend, typename Game, typename OS>
+    // backends rika, cim se kresli; musi prezit volani.
+    template <typename Game, typename OS>
         requires Render::DrawListSource<Game> && GameLogic<Game> && HostPlatform<OS>
-    void run(Game& game, const Settings& settings)
+    void runHost(Game& game, const Settings& settings, RenderBackends<Game, OS>& backends)
     {
         using State = typename Game::State;
-        using RendererT = Render::Renderer<Backend, Game, typename OS::Presenter, typename OS::Sleeper>;
 
         // Poradi deklaraci je poradi vlastnictvi: co je deklarovano pozdeji,
         // zanika driv. Vlakno logiky (a pres nej render vlakno) saha na
@@ -213,13 +215,9 @@ namespace GLibpp::Host
 
         // streamovane textury (Streaming-12): hra rika load / release v kroku
         // logiky, pracovni vlakno nacita, render vlakno nahrava mezi snimky.
-        // Pracovni vlakno zanikne (a pripoji se) pred streamingem i ulozistem.
+        // Pracovni vlakno patri k backendu (RenderSession).
         Render::TextureStreaming textureStreaming(resources,
             [](const std::string& path) { return OS::loadImage(path); });
-        // pracovni a render strana pro tento backend (nahravac backendu,
-        // Streaming-13); pracovni vlakno zanikne pred nimi
-        Render::TextureStreamer<Backend> textureStreamer(textureStreaming);
-        detail::TextureStreamingWorker<Backend, OS> textureStreamingWorker(textureStreamer);
 
         // stav sveta: logika zapisuje, vykreslovani cte
         Render::LogicSnapshotBuffer<State> states;
@@ -232,11 +230,9 @@ namespace GLibpp::Host
         // zastavuje vykreslovani, nikdy naopak.
         Core::RunState running;
 
-        // stav behu vykreslovaci smycky a pozadavek na zmenu velikosti:
-        // jedine, cim ostatni vlakna do vykreslovani mluvi
-        Render::RenderLoopControl<Backend> renderControl;
-        renderControl.textureStreamer = &textureStreamer;
-        renderControl.splitView = settings.splitView;
+        // jedine, cim ostatni vlakna do vykreslovani mluvi (krome zastaveni)
+        Render::RenderLinks renderLinks;
+        renderLinks.splitView = settings.splitView;
 
         // konzole: logika pise obsah, vykreslovani ho cte; nullptr = konzole neni
         std::unique_ptr<Render::ConsoleViewBuffer> consoleViews;
@@ -252,7 +248,7 @@ namespace GLibpp::Host
             const auto places = Assets::AssetLoader::defaultSearchDirectories(workingDirectory, executable);
             const std::filesystem::path wanted = Core::pathFromUtf8(settings.screenshotFolder);
             screenshots.emplace(screenshotFolder(wanted, places, executable));
-            renderControl.saveScreenshot = [&screenshots](Render::Screenshot&& shot)
+            renderLinks.saveScreenshot = [&screenshots](Render::Screenshot&& shot)
             {
                 screenshots->save(std::move(shot));
             };
@@ -271,16 +267,22 @@ namespace GLibpp::Host
         }
         if (screenshots)
         {
-            consoleLinks.requestScreenshot = [&screenshots, &renderControl](const std::string& name)
+            consoleLinks.requestScreenshot = [&screenshots, &renderLinks](const std::string& name)
             {
                 if (!screenshots->nameNext(name))
                 {
                     return false;
                 }
-                renderControl.screenshotRequest = true;
+                renderLinks.screenshotRequest = true;
                 return true;
             };
             consoleLinks.screenshotDone = [&screenshots]() { return screenshots->idle(); };
+        }
+        if (!backends.names().empty())
+        {
+            consoleLinks.backends = backends.names();
+            consoleLinks.currentBackend = [&backends]() { return backends.current(); };
+            consoleLinks.changeBackend = [&backends](const std::string& name) { return backends.choose(name); };
         }
 
         // vlakno logiky ji nastavi, kdyz konci - hlavni vlakno na ni ceka
@@ -293,11 +295,11 @@ namespace GLibpp::Host
 
         // Co okno hlasi: bezi na hlavnim vlakne (to pumpuje zpravy okna),
         // ostatnim vlaknum predava jen pres atomicke prostredky a nikdy neceka.
-        WindowEvents windowEvents(input, running, renderControl.resizeRequest,
-                                  renderControl.screenshotRequest, renderControl.splitView);
+        WindowEvents windowEvents(input, running, renderLinks.resizeRequest,
+                                  renderLinks.screenshotRequest, renderLinks.splitView);
         platform.connect(windowEvents);
 
-        renderControl.postTitle = [&platform](const char* title) { platform.postTitle(title); };
+        renderLinks.postTitle = [&platform](const char* title) { platform.postTitle(title); };
 
         // Vlakno ovladace: ctecka volantu na nem vznikne, bezi a zanikne.
         // Prednost ma zarizeni, pro ktere engine zna profil. Na jeho
@@ -352,7 +354,7 @@ namespace GLibpp::Host
             {
                 return std::make_unique<LogicPipeline<Game>>(game, input, textureStreaming, states);
             },
-            [&platform, &resources, &game, &states, &settings, &consoleViews, &consoleLinks, &renderControl, &running](LogicPipeline<Game>& logic)
+            [&platform, &resources, &game, &states, &textureStreaming, &settings, &backends, &consoleViews, &consoleLinks, &renderLinks, &running](LogicPipeline<Game>& logic)
             {
                 OS::setThreadPriority(ThreadPriority::Highest);
 
@@ -387,7 +389,7 @@ namespace GLibpp::Host
                         }
                         consoleViews = std::make_unique<Render::ConsoleViewBuffer>();
                         logic.enableConsole(*consoleViews, settings.console.key, consoleLinks);
-                        renderControl.console = Render::ConsoleSource{
+                        renderLinks.console = Render::ConsoleSource{
                             .views = consoleViews.get(),
                             .font = consoleFont,
                             .height = std::clamp(settings.console.height, 0.0f, 1.0f),
@@ -407,29 +409,22 @@ namespace GLibpp::Host
                 // Vykreslovani zije cele na svem vlakne: Renderer (backend,
                 // targety) tam vznikne, nahraje si assety, kresli a nakonec
                 // zanikne. Sem se vraci jen zprava "pripraveno / selhalo".
-                OwnedThread renderThread(
-                    [&platform, &resources, &game, &states, &settings, &renderControl, logicHz]()
-                    {
-                        OS::setThreadPriority(ThreadPriority::AboveNormal);
-
-                        // Renderer nese historii stavu hry (jejich velikost
-                        // urcuje hra) - na haldu, ne na zasobnik vlakna
-                        Render::RenderSettings renderSettings = settings.render;
-                        renderSettings.appName = settings.title;
-                        auto renderer = std::make_unique<RendererT>(platform.presenter(),
-                                                                    platform.clientWidth(), platform.clientHeight(),
-                                                                    resources, game, states,
-                                                                    logicHz, renderSettings, renderControl);
-                        renderer->uploadResources();
-                        return renderer;
-                    },
-                    [](RendererT& renderer) { renderer.runLoop(); },
-                    [&renderControl]() { renderControl.running.stop(); });
+                const RenderSurroundings<Game, OS> surroundings{
+                    .platform = platform,
+                    .resources = resources,
+                    .game = game,
+                    .states = states,
+                    .textures = textureStreaming,
+                    .links = renderLinks,
+                    .settings = settings,
+                    .logicHz = logicHz,
+                };
+                std::unique_ptr<RenderSession> rendering = backends.start(surroundings);
 
                 // pocka, az je vykreslovani pripravene; kdyz se backend
                 // nepodarilo vytvorit, vyhodi tu jeho vyjimku. Ceka vlakno
                 // logiky - vlakno okna mezitim dal pumpuje zpravy.
-                renderThread.waitUntilReady();
+                rendering->waitUntilReady();
 
                 // spolecny pocatek s hodinami vykreslovani
                 typename OS::Sleeper sleeper;
@@ -479,9 +474,15 @@ namespace GLibpp::Host
                             Core::reportTelemetry(*logicTelemetry, "telemetrie logiky", "zasek kroku", "kroku");
                         });
 
-                        if (logic.quitRequested() || renderThread.failed())
+                        if (logic.quitRequested() || rendering->failed())
                         {
                             running.stop();
+                        }
+
+                        if (backends.changeRequested() && running.isRunning()) [[unlikely]]
+                        {
+                            detail::changeRendering(rendering, backends, surroundings, logic);
+                            timer.reset();   // doba vymeny neni cas hry
                         }
 
                         timer.waitUntilNextStep(sleeper);
@@ -493,10 +494,14 @@ namespace GLibpp::Host
                     // poslat dal. Selhalo-li mezitim i vykreslovani, jeho
                     // vyjimka se jen vypise.
                     platform.hide();
-                    renderThread.stopAndJoin();
+                    if (!rendering)
+                    {
+                        throw;   // selhala vymena backendu a zadny nebezi
+                    }
+                    rendering->stopAndJoin();
                     try
                     {
-                        renderThread.rethrowIfFailed();
+                        rendering->rethrowIfFailed();
                     }
                     catch (const std::exception& error)
                     {
@@ -512,7 +517,7 @@ namespace GLibpp::Host
                 // Okno zmizi hned; zrusi se az po dobehnuti vlaken (zanik
                 // backendu muze chvili trvat).
                 platform.hide();
-                renderThread.stopAndJoin();
+                rendering->stopAndJoin();
 
                 if (logicTelemetry && !settings.render.telemetryCsv.empty())
                 {
@@ -522,7 +527,7 @@ namespace GLibpp::Host
                 }
 
                 // vyjimka z vykreslovani se preda dal az po uklidu jeho vlakna
-                renderThread.rethrowIfFailed();
+                rendering->rethrowIfFailed();
             },
             [&running]() { running.stop(); },
             [&logicFinished]() noexcept { logicFinished.set(); });
@@ -546,6 +551,15 @@ namespace GLibpp::Host
         logicThread.stopAndJoin();
         logicThread.waitUntilReady();
         logicThread.rethrowIfFailed();
+    }
+
+    // Totez s jednim backendem po cely beh.
+    template <typename Backend, typename Game, typename OS>
+        requires Render::DrawListSource<Game> && GameLogic<Game> && HostPlatform<OS>
+    void run(Game& game, const Settings& settings)
+    {
+        FixedBackend<Backend, Game, OS> backend;
+        runHost<Game, OS>(game, settings, backend);
     }
 
 }

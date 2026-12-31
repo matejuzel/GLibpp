@@ -104,6 +104,11 @@ namespace GLibpp::Platform
         }
         explicit PresenterD3D11(const WindowWin32&&) = delete;   // okno musi prezit prezenter
 
+        ~PresenterD3D11()
+        {
+            release();
+        }
+
         PresenterD3D11(PresenterD3D11&&) noexcept = default;
         PresenterD3D11& operator=(PresenterD3D11&&) = delete;
         PresenterD3D11(const PresenterD3D11&) = delete;
@@ -284,6 +289,12 @@ namespace GLibpp::Platform
         {
             backBuffer.Reset();
             swapChain.Reset();
+            if (context)
+            {
+                // D3D11 swap chain rusi odlozene; dokud existuje, jiny k tomuto oknu nevznikne
+                context->ClearState();
+                context->Flush();
+            }
             context.Reset();
             device.Reset();
             bufferWidth = 0;

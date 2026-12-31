@@ -228,7 +228,7 @@ namespace RendererTest
             ++shown;
             if (shown == resizeAt)
             {
-                control->resizeRequest.set({ 32, 16 });
+                control->links.resizeRequest.set({ 32, 16 });
             }
             if (shown == stopAt)
             {
@@ -239,7 +239,8 @@ namespace RendererTest
 
     struct Rig
     {
-        Control control;
+        Render::RenderLinks links;
+        Control control{ links };
         Assets::ResourceManager resources;
         EmptyGame game;
         Render::LogicSnapshotBuffer<EmptyState> states;
@@ -315,7 +316,7 @@ namespace RendererTest
         rig.settings.fpsLimit = 100.0;
         rig.settings.appName = "Zkouska";
         std::string title;
-        rig.control.postTitle = [&](const char* text)
+        rig.links.postTitle = [&](const char* text)
         {
             title = text;
             rig.control.running.stop();
@@ -381,12 +382,12 @@ namespace RendererTest
         game.set = rig.resources.staticSetRegister({ quad });
         std::vector<Render::DepthRange> ranges;
         uint32_t soft = 0;
-        rig.control.screenshotRequest = true;
-        rig.control.saveScreenshot = [&](Render::Screenshot&& shot)
+        rig.links.screenshotRequest = true;
+        rig.links.saveScreenshot = [&](Render::Screenshot&& shot)
         {
             ranges.push_back(shot.range);
             soft = std::max(soft, LateBackend::softSamples);
-            rig.control.screenshotRequest = ranges.size() < 2;
+            rig.links.screenshotRequest = ranges.size() < 2;
         };
         Render::Renderer<GuardedLateBackend, ShadowOnceGame, RecordingPresenter, Core::ThreadSleeper> renderer(
             RecordingPresenter{ &rig.control, 0, 3 }, 64, 48, rig.resources, game, rig.states, 60.0f, rig.settings, rig.control);
@@ -401,9 +402,9 @@ namespace RendererTest
         check(ranges.size() == 2 && ranges[0].valid() && std::fabs(ranges[0].nearZ - 2.0f) < 0.01f, "smycka: ulozeny snimek zna near a far");
 
         Rig nobody;
-        nobody.control.screenshotRequest = true;
+        nobody.links.screenshotRequest = true;
         nobody.run(0, 2);
-        check(!nobody.control.screenshotRequest && events == std::vector<std::string>{ "ukaz nic", "ukaz 1 64" },
+        check(!nobody.links.screenshotRequest && events == std::vector<std::string>{ "ukaz nic", "ukaz 1 64" },
               "smycka: bez ukladani se zadost jen zahodi");
     }
 
@@ -457,7 +458,7 @@ namespace RendererTest
             ShadowOnceGame game;
             game.set = rig.resources.staticSetRegister({ quad });
             game.lamp = i == 4;
-            rig.control.splitView = i != 1;
+            rig.links.splitView = i != 1;
             LateBackend::panels = i != 2;
             Render::Renderer<GuardedLateBackend, ShadowOnceGame, RecordingPresenter, Core::ThreadSleeper> renderer(
                 RecordingPresenter{ &rig.control, 0, 2 }, i == 3 ? 100 : 400, 200, rig.resources, game, rig.states, 60.0f, rig.settings, rig.control);
@@ -490,7 +491,7 @@ namespace RendererTest
         rig.settings.fpsLimit = 100.0;
         rig.settings.backendAutomatic = true;
         std::string title;
-        rig.control.postTitle = [&](const char* text)
+        rig.links.postTitle = [&](const char* text)
         {
             title = text;
             rig.control.running.stop();
@@ -532,7 +533,7 @@ namespace RendererTest
         std::optional<GLibppTests::HeapOpsScope> heap;
         uint32_t shown = 0;
         long ops = -1;
-        rig.control.postTitle = [&](const char*)
+        rig.links.postTitle = [&](const char*)
         {
             if (heap)
             {

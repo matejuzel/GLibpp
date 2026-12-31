@@ -16,8 +16,8 @@ namespace GLibpp::Host
     // v rezimu flip, tedy promennou obnovovaci frekvenci (G-Sync / FreeSync).
     // D3D12 umi totez, ale jen s backendem Direct3D 12: snimek mu zustane na
     // karte. Ten zase nepotrebuje D3D11.
-    // Vybira se jednou pri startu, stejne jako backend (BackendChoice.h); pod
-    // volbou je vsechno sablonove (prezenter je soucast platformy, HostPlatform::Presenter).
+    // Vybira se spolu s backendem (BackendChoice.h), pri startu i pri jeho vymene za
+    // behu; pod volbou je vsechno sablonove (BackendSession).
     enum class PresenterKind { GDI, D3D11, D3D12 };
 
     // co si aplikace preje (konfigurace, prikazova radka)
