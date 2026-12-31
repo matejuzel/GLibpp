@@ -22,7 +22,7 @@
 <p class="meta"><a href="index.html">API enginu</a> › Přehled API s příklady</p>
 <h1>Přehled API s příklady</h1>
 <p class="lead">Každá metoda, kterou aplikace od enginu používá: k čemu je, co znamenají její parametry a krátký příklad.</p>
-<p class="meta">Stav k 2026-12-31, commit <code>c57db81</code>. Položka backlogu: <code>Dokumentace-9</code>.</p>
+<p class="meta">Stav k 2026-12-31, commit <code>84ff6bd</code>. Položka backlogu: <code>Dokumentace-9</code>.</p>
 
 <h2>Proč</h2>
 <p>Ostatní stránky vykládají souvislosti. Tahle je na hledání: víš, co chceš udělat, a potřebuješ vědět, kterou metodou a jak. Závazný kontrakt zůstává v komentáři u deklarace. Stručný výčet všech rozhraní včetně vnitřních je ve schématu v záložce <a href="../schema/aplikace.html#p6">6 · API</a>.</p>
@@ -62,7 +62,7 @@
   <tr><td><a href="#spusteni">1. Spuštění aplikace</a></td><td><a href="#runmain">runMain</a>, <a href="#runwithbackend">runWithBackend</a>, <a href="#applyhostoption">applyHostOption</a>, <a href="#arguments">Arguments</a>, <a href="#settings">Host::Settings</a>, <a href="#rendersettings">Render::RenderSettings</a></td></tr>
   <tr><td><a href="#typ-hry">2. Co má umět tvoje hra</a></td><td><a href="#state">State a Slerp</a>, <a href="#setup">setup</a>, <a href="#update">update</a>, <a href="#builddrawlist">buildDrawList</a>, <a href="#drawlistcapacity">drawListCapacity</a>, <a href="#slerpinto">SlerpInto</a>, <a href="#publishstate">publishState</a>, <a href="#registercommands">registerCommands</a></td></tr>
   <tr><td><a href="#kresleni">3. Kreslení: Render::DrawList</a></td><td><a href="#setcamera">setCamera</a>, <a href="#setframebuffer">setFramebuffer, setDepthbuffer</a>, <a href="#setview">setView, setProjection</a>, <a href="#setviewport">setViewport</a>, <a href="#clear">clear</a>, <a href="#drawmesh">drawMesh</a>, <a href="#drawstatic">drawStatic</a>, <a href="#drawaxis">drawAxis</a>, <a href="#setlight">setLight</a>, <a href="#castshadows">castShadows</a>, <a href="#shadowsettings">Render::ShadowSettings</a>, <a href="#addpointlight">addPointLight</a>, <a href="#setfog">setFog</a>, <a href="#setheightfog">setHeightFog</a>, <a href="#setanimationtime">setAnimationTime</a>, <a href="#setvertexparams">setVertexParams</a>, <a href="#vertexshader">Vlastní vertex shader</a>, <a href="#setnormalmaps">setNormalMaps, setSpecular</a>, <a href="#setdebugtint">setDebugTint</a>, <a href="#copycolor">copyColor, copyDepthGray</a>, <a href="#drawtext">drawText</a>, <a href="#drawrect">drawRect, drawImage</a></td></tr>
-  <tr><td><a href="#data">4. Data: modely, textury, materiály</a></td><td><a href="#assetloader-setroot">setRoot</a>, <a href="#assetloader-mesh">mesh (soubor)</a>, <a href="#assetloader-texture">texture (soubor)</a>, <a href="#assetloader-font">font (písmo)</a>, <a href="#assetloader-normalmap">normalMapFromHeight</a>, <a href="#assetloader-exists">exists, path, findDirectory</a>, <a href="#meshregister">meshRegister</a>, <a href="#meshgetdynamic">meshGetDynamic</a>, <a href="#textureregister">textureRegister</a>, <a href="#materialregister">materialRegister</a>, <a href="#material">Assets::Material</a>, <a href="#meshinstance">Assets::MeshInstance</a>, <a href="#staticsetregister">staticSetRegister</a>, <a href="#textureregisterstreamed">textureRegisterStreamed</a>, <a href="#texturestreaming-load">load, release, isLoadRequested</a>, <a href="#texturesetdebugtint">textureSetDebugTint</a></td></tr>
+  <tr><td><a href="#data">4. Data: modely, textury, materiály</a></td><td><a href="#assetloader-setroot">setRoot</a>, <a href="#assetloader-mesh">mesh (soubor)</a>, <a href="#assetloader-texture">texture (soubor)</a>, <a href="#assetloader-font">font (písmo)</a>, <a href="#assetloader-normalmap">normalMapFromHeight</a>, <a href="#assetloader-exists">exists, path, findDirectory</a>, <a href="#readscene">readScene</a>, <a href="#writescenefile">Uložení scény</a>, <a href="#meshregister">meshRegister</a>, <a href="#meshgetdynamic">meshGetDynamic</a>, <a href="#textureregister">textureRegister</a>, <a href="#materialregister">materialRegister</a>, <a href="#material">Assets::Material</a>, <a href="#meshinstance">Assets::MeshInstance</a>, <a href="#staticsetregister">staticSetRegister</a>, <a href="#textureregisterstreamed">textureRegisterStreamed</a>, <a href="#texturestreaming-load">load, release, isLoadRequested</a>, <a href="#texturesetdebugtint">textureSetDebugTint</a></td></tr>
   <tr><td><a href="#tvary">5. Tvary a kamera: Geometry</a></td><td><a href="#meshfactory-ploche">Ploché tvary</a>, <a href="#meshfactory-telesa">Tělesa</a>, <a href="#meshfactory-teren">CreateGridHeightmap</a>, <a href="#meshmodifier-smooth">SmoothNormals</a>, <a href="#meshmodifier-subdivide">Subdivide</a>, <a href="#camera">Camera</a>, <a href="#freelook">FreeLook</a>, <a href="#nearplanefor">nearPlaneFor</a></td></tr>
   <tr><td><a href="#fyzika">6. Kolize a pohyb: Physics</a></td><td><a href="#collisionworld">CollisionWorld a appendTriangles</a>, <a href="#movecharacter">moveCharacter</a>, <a href="#movesphere">moveSphere</a>, <a href="#sweepsphere">sweepSphere</a>, <a href="#distancetonearest">distanceToNearest</a>, <a href="#visitnear">visitNear</a>, <a href="#bicyclemodel">BicycleModel</a></td></tr>
   <tr><td><a href="#vstup">7. Vstup: step.input</a></td><td><a href="#keyboard">Keyboard</a>, <a href="#textinput">TextInput</a>, <a href="#mouse">Mouse</a>, <a href="#racingwheel">RacingWheel</a></td></tr>
@@ -763,7 +763,7 @@ out.drawImage(zaznam, { 10.0f, 40.0f, 160.0f, 90.0f });</code></pre>
   <tr><td><code>directory</code></td><td>jméno složky, nebo celá cesta</td></tr>
   <tr><td><code>marker</code></td><td>soubor, podle kterého se pozná správná složka; prázdný = stačí, že složka existuje</td></tr>
 </table>
-<pre><code>context.assets.setRoot("data/moje_hra", "scena.txt");</code></pre>
+<pre><code>context.assets.setRoot("data/moje_hra", "scena.json");</code></pre>
 
 <h3 id="assetloader-mesh">mesh (soubor)</h3>
 <p><span class="thr logic">logika</span></p>
@@ -835,6 +835,39 @@ const Assets::MaterialHandle zed = context.resources.materialRegister({
 {
     nactiPocasi(context.assets.path("pocasi.txt"));   // tvoje funkce
 }</code></pre>
+
+<h3 id="readscene">readScene: scéna z JSON</h3>
+<p><span class="thr logic">logika</span></p>
+<p><code>SceneDescription Assets::readScene(const std::filesystem::path&amp; file)</code></p>
+<p>Přečte popis scény z JSON (<code>scena.json</code>): materiály, modely, objekty, světla, hromadná umístění a start kamery, i ze souborů vložených přes <code>include</code>. Jen čte; sítě a obrázky si podle něj načte hra. Čemu engine nerozumí, najdeš přes <code>section(jméno)</code>. Chyba v souboru vyhodí výjimku se souborem a řádkem. Celý formát popisuje hlavička <code>SceneDescription.h</code>.</p>
+<table>
+  <tr><th>Parametr</th><th>Význam</th></tr>
+  <tr><td><code>file</code></td><td>celá cesta; dá ji <code>context.assets.path</code></td></tr>
+</table>
+<pre><code>const Assets::SceneDescription scena = Assets::readScene(
+    Core::pathFromUtf8(context.assets.path("scena.json")));
+for (const Assets::SceneObject&amp; vec : scena.objects)
+{
+    Core::Log::info("%s: model %s", vec.name.c_str(), vec.model.c_str());
+}</code></pre>
+
+<h3 id="writescenefile">Uložení scény</h3>
+<p><span class="thr any">kterékoli vlákno</span></p>
+<p><code>std::string Assets::sceneTextWith(const SceneDescription&amp; scene, std::string_view name, const SceneStart&amp; start, const std::vector&lt;std::string>&amp; objects)</code><br><code>std::string Assets::sceneObjectText(std::string_view model, const Mtx4&amp; transform, const std::optional&lt;SceneLight>&amp; light)</code><br><code>bool Assets::writeSceneFile(const std::filesystem::path&amp; file, std::string_view text)</code></p>
+<p>Uložení scény z programu. <code>sceneTextWith</code> složí text: scéna s <code>"editable": true</code> se upraví a komentáře i neznámé části zůstanou, jiná se nezmění a nová ji jen vloží přes <code>include</code>. <code>writeSceneFile</code> zapíše přes dočasný soubor; při selhání vrátí <code>false</code>, ohlásí to a původní soubor zůstane.</p>
+<table>
+  <tr><th>Parametr</th><th>Význam</th></tr>
+  <tr><td><code>scene</code></td><td>scéna z <code>readScene</code></td></tr>
+  <tr><td><code>start</code></td><td>kde začne kamera</td></tr>
+  <tr><td><code>objects</code></td><td>texty objektů: uložené <code>SceneObject::source</code>, nebo nové ze <code>sceneObjectText</code></td></tr>
+  <tr><td><code>light</code></td><td>světlo objektu, nebo <code>std::nullopt</code></td></tr>
+</table>
+<pre><code>const Assets::SceneDescription scena = Assets::readScene("data/scena.json");
+const std::vector&lt;std::string&gt; objekty = {
+    Assets::sceneObjectText("lampa", Mtx4::Translation(2.0f, 0.0f, 5.0f), std::nullopt),
+};
+const Assets::SceneStart start{ .position = Vec4(0.0f, 2.0f, 8.0f, 1.0f) };
+const bool ulozeno = Assets::writeSceneFile("data/moje.json", Assets::sceneTextWith(scena, "moje", start, objekty));</code></pre>
 
 <h3 id="meshregister">meshRegister</h3>
 <p><span class="thr logic">logika</span></p>
