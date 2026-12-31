@@ -34,7 +34,7 @@ Závazný popis každé položky je v komentáři u její deklarace.</p>
   <tr><td>Ploché a hladké osvětlení</td><td><span class="state ready">vše</span></td><td><code>.shader = FragmentShaderId::Lambert / SmoothLambert</code></td><td>Hladké potřebuje normály vrcholů v meshi.</td></tr>
   <tr><td>Textury s výběrem zmenšené úrovně</td><td><span class="state ready">vše</span></td><td><code>.shader = TexturedLit, .texture = textura</code></td><td>Bez světla <code>TexturedAniso</code>, levnější <code>TexturedBilinear</code>.</td></tr>
   <tr><td>Barvy vrcholů</td><td><span class="state ready">vše</span></td><td><code>.shader = TexturedLitColored</code></td><td>Barvy jsou v <code>MeshData::colors</code>. Hodí se na přechody vrstev terénu.</td></tr>
-  <tr><td>Díry v textuře (listí, ploty)</td><td><span class="state ready">vše</span></td><td><code>.alphaTest = true</code></td><td>S vyhlazením hran jsou obrysy hladké.</td></tr>
+  <tr><td>Díry v textuře (listí, ploty)</td><td><span class="state ready">vše</span></td><td><code>.alphaTest = true</code></td><td>S vyhlazením hran jsou obrysy hladké. <code>.alphaThreshold</code> (0 až 1, výchozí 0.5): nižší = plnější listí, vyšší = tenčí tvary bez lemu.</td></tr>
   <tr><td>Průhlednost (voda, oheň)</td><td><span class="state ready">vše</span></td><td><code>.blend = true</code></td><td>Zapečená sada kreslí průhledné až nakonec, v pořadí registrace.</td></tr>
   <tr><td>Pohyb textury (voda, plameny)</td><td><span class="state ready">vše</span></td><td><code>.motion = { .scrollV = 0.1f }</code></td><td>Čas dodá hra: <code>setAnimationTime(sekundy)</code>. Umí i střídání obrázků. Aby se stejné věci nehýbaly společně, má každá svou fázi: <code>MeshInstance::motionPhase</code>.</td></tr>
   <tr><td>Normálová mapa</td><td><span class="state plan">karta</span></td><td><code>.normalMap = mapa, .normalStrength = 1.0f</code></td><td>Mapu z výšek udělá <code>normalMapFromHeight</code>. Vypíná <code>setNormalMaps(false)</code>.</td></tr>
@@ -70,6 +70,7 @@ Závazný popis každé položky je v komentáři u její deklarace.</p>
   <tr><td>Mlha řídnoucí s výškou</td><td><span class="state ready">vše</span></td><td><code>setHeightFog(barva, hustota, zaklad, pokles)</code></td><td>Údolí v mlze, vrcholy nad ní.</td></tr>
   <tr><td>Vyhlazení hran (MSAA)</td><td><span class="state plan">karta</span></td><td><code>RenderSettings::samples = 4</code></td><td>1 = vypnuto.</td></tr>
   <tr><td>Obraz do textury (zrcadlo)</td><td><span class="state ready">vše</span></td><td><code>copyColor(textura)</code></td><td>Vzor: panely v demu <code>Examples/Auto</code>.</td></tr>
+  <tr><td>Text a 2D obrázky přes obraz</td><td><span class="state ready">vše*</span></td><td><code>drawText(pismo, 12, 12, "Skóre", barva)</code>, <code>drawRect</code>, <code>drawImage</code></td><td>V pixelech, až na konci snímku. Písmo dá <code>context.assets.font</code>. * CUDA zatím ne.</td></tr>
   <tr><td>Hloubka do textury</td><td><span class="state ready">vše</span></td><td><code>copyDepthGray(textura)</code></td><td>Ladicí náhled hloubky.</td></tr>
 </table>
 
@@ -87,6 +88,7 @@ Závazný popis každé položky je v komentáři u její deklarace.</p>
 <table>
   <tr><th>Co</th><th>Kde</th><th>Jak použít</th><th>Poznámka</th></tr>
   <tr><td>Rozdělený pohled</td><td><span class="state ready">vše*</span></td><td><code>klávesa F8</code></td><td>Vpravo živě hloubka a mapy stínů. * CUDA ho neumí, DIB ukáže jen hloubku.</td></tr>
+  <tr><td>Konzole ve hře</td><td><span class="state ready">vše*</span></td><td><code>settings.console.enabled = true</code>, klávesa pod Esc</td><td>Příkazy dodá hra v <code>registerCommands</code>, viz <a href="prehled-api.html#registercommands">Přehled API</a>. * CUDA ji zatím nekreslí.</td></tr>
   <tr><td>Uložení snímku</td><td><span class="state ready">vše</span></td><td><code>klávesa F9</code></td><td>Obraz, hloubka a mapa stínů do <code>work/screens</code>.</td></tr>
   <tr><td>Rozpis zadrhnutí</td><td><span class="state ready">vše</span></td><td><code>RenderSettings::telemetry = true</code></td><td>Souhrn jednou za sekundu, volitelně i do CSV.</td></tr>
   <tr><td>Počty trojúhelníků</td><td><span class="state ready">vše</span></td><td><code>RenderSettings::triangleStats = true</code></td><td>V titulku okna: vykreslené / odeslané.</td></tr>

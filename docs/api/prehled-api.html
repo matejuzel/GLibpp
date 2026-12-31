@@ -1,0 +1,1498 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GLibpp – Přehled API s příklady</title>
+<link rel="stylesheet" href="../styl.css">
+</head>
+<body>
+<div class="wrap">
+
+<nav class="top"><b>GLibpp</b>
+  <a href="../index.html">Rozcestník</a>
+  <a class="here" href="index.html">API</a>
+  <a href="../engine/index.html">Jak engine funguje</a>
+  <a href="../backendy/index.html">Backendy</a>
+  <a href="../schema/aplikace.html">Schéma aplikace</a>
+  <a href="../pravidla-dokumentace.html">Jak psát dokumentaci</a>
+</nav>
+
+
+<p class="meta"><a href="index.html">API enginu</a> › Přehled API s příklady</p>
+<h1>Přehled API s příklady</h1>
+<p class="lead">Každá metoda, kterou aplikace od enginu používá: k čemu je, co znamenají její parametry a krátký příklad.</p>
+<p class="meta">Stav k 2026-12-31, commit <code>d8bb4f7</code>. Položka backlogu: <code>Dokumentace-9</code>.</p>
+
+<h2>Proč</h2>
+<p>Ostatní stránky vykládají souvislosti. Tahle je na hledání: víš, co chceš udělat, a potřebuješ vědět, kterou metodou a jak. Závazný kontrakt zůstává v komentáři u deklarace. Stručný výčet všech rozhraní včetně vnitřních je ve schématu v záložce <a href="../schema/aplikace.html#p6">6 · API</a>.</p>
+
+<h2>Jak to funguje</h2>
+<p>Aplikace dodá typ hry a zavolá hostitele. Engine pak volá její metody:</p>
+<table>
+  <tr><th>Kdy</th><th>Metoda hry</th><th>Co v ní používáš</th></tr>
+  <tr><td>jednou na začátku <span class="thr logic">logika</span></td><td><a href="#setup"><code>setup</code></a></td><td><a href="#data">data</a>, <a href="#tvary">tvary</a>, <a href="#collisionworld">stavba pevného světa</a></td></tr>
+  <tr><td>60× za sekundu <span class="thr logic">logika</span></td><td><a href="#update"><code>update</code></a></td><td><a href="#vstup">vstup</a>, <a href="#fyzika">pohyb a kolize</a>, <a href="#texturestreaming-load">načítání textur</a></td></tr>
+  <tr><td>každý snímek <span class="thr render">render</span></td><td><a href="#builddrawlist"><code>buildDrawList</code></a></td><td><a href="#kresleni">kreslení, světla, mlha</a></td></tr>
+</table>
+<p>Barevný štítek u metody říká, na kterém vlákně se volá. Štítek <span class="state plan">jen OpenGL a Direct3D 12</span> znamená, že ostatní backendy efekt tiše vynechají.
+Úhly jsou v radiánech, délky v jednotkách světa (v příkladech metry), osa +Y míří nahoru.</p>
+
+<h3>Co chci udělat</h3>
+<table>
+  <tr><th>Chci</th><th>Použij</th></tr>
+  <tr><td>zobrazit model ze souboru</td><td><a href="#assetloader-mesh">mesh</a>, <a href="#meshinstance">MeshInstance</a>, <a href="#drawmesh">drawMesh</a></td></tr>
+  <tr><td>nakreslit velký nehybný svět</td><td><a href="#staticsetregister">staticSetRegister</a>, <a href="#drawstatic">drawStatic</a></td></tr>
+  <tr><td>slunce a stíny</td><td><a href="#setlight">setLight</a>, <a href="#castshadows">castShadows</a>, <a href="#rendersettings">render.shadowMapSize</a></td></tr>
+  <tr><td>pochodeň nebo lampu</td><td><a href="#addpointlight">addPointLight</a>, plamen přes <a href="#material">motion</a></td></tr>
+  <tr><td>listí, trávu, plot</td><td><a href="#material">alphaTest, alphaThreshold</a></td></tr>
+  <tr><td>vodu, sklo, horký vzduch</td><td><a href="#material">blend, normalMap, distortion</a></td></tr>
+  <tr><td>mlhu</td><td><a href="#setfog">setFog</a>, <a href="#setheightfog">setHeightFog</a></td></tr>
+  <tr><td>chodit po světě</td><td><a href="#collisionworld">CollisionWorld</a>, <a href="#movecharacter">moveCharacter</a></td></tr>
+  <tr><td>kameru, která neprojde zdí</td><td><a href="#sweepsphere">sweepSphere</a>, <a href="#nearplanefor">nearPlaneFor</a>, <a href="#material">nearFadeStart</a></td></tr>
+  <tr><td>rozhlížet se myší</td><td><a href="#settings">mouseLook</a>, <a href="#mouse">motionX, motionY</a></td></tr>
+  <tr><td>jiný krok logiky</td><td><a href="#setup">context.logicHz</a>, <a href="#settings">settings.logicHz</a></td></tr>
+  <tr><td>rychlejší odezvu, nebo klidnější obraz</td><td><a href="#rendersettings">render.interpolationDelay</a></td></tr>
+  <tr><td>ukázat obraz scény na obrazovce ve scéně</td><td><a href="#copycolor">copyColor</a></td></tr>
+  <tr><td>načítat textury až za běhu</td><td><a href="#textureregisterstreamed">textureRegisterStreamed</a>, <a href="#texturestreaming-load">load, release</a></td></tr>
+</table>
+
+<h3>Obsah</h3>
+<table>
+  <tr><td><a href="#spusteni">1. Spuštění aplikace</a></td><td><a href="#runwithbackend">runWithBackend</a>, <a href="#applyhostoption">applyHostOption</a>, <a href="#settings">Host::Settings</a>, <a href="#rendersettings">Render::RenderSettings</a></td></tr>
+  <tr><td><a href="#typ-hry">2. Co má umět tvoje hra</a></td><td><a href="#state">State a Slerp</a>, <a href="#setup">setup</a>, <a href="#update">update</a>, <a href="#builddrawlist">buildDrawList</a>, <a href="#drawlistcapacity">drawListCapacity</a>, <a href="#slerpinto">SlerpInto</a>, <a href="#publishstate">publishState</a>, <a href="#registercommands">registerCommands</a></td></tr>
+  <tr><td><a href="#kresleni">3. Kreslení: Render::DrawList</a></td><td><a href="#setframebuffer">setFramebuffer, setDepthbuffer</a>, <a href="#setview">setView, setProjection</a>, <a href="#setviewport">setViewport</a>, <a href="#clear">clear</a>, <a href="#drawmesh">drawMesh</a>, <a href="#drawstatic">drawStatic</a>, <a href="#drawaxis">drawAxis</a>, <a href="#setlight">setLight</a>, <a href="#castshadows">castShadows</a>, <a href="#shadowsettings">Render::ShadowSettings</a>, <a href="#addpointlight">addPointLight</a>, <a href="#setfog">setFog</a>, <a href="#setheightfog">setHeightFog</a>, <a href="#setanimationtime">setAnimationTime</a>, <a href="#setvertexparams">setVertexParams</a>, <a href="#vertexshader">Vlastní vertex shader</a>, <a href="#setnormalmaps">setNormalMaps, setSpecular</a>, <a href="#setdebugtint">setDebugTint</a>, <a href="#copycolor">copyColor, copyDepthGray</a>, <a href="#drawtext">drawText</a>, <a href="#drawrect">drawRect, drawImage</a></td></tr>
+  <tr><td><a href="#data">4. Data: modely, textury, materiály</a></td><td><a href="#assetloader-setroot">setRoot</a>, <a href="#assetloader-mesh">mesh (soubor)</a>, <a href="#assetloader-texture">texture (soubor)</a>, <a href="#assetloader-font">font (písmo)</a>, <a href="#assetloader-normalmap">normalMapFromHeight</a>, <a href="#assetloader-exists">exists, path, findDirectory</a>, <a href="#meshregister">meshRegister</a>, <a href="#meshgetdynamic">meshGetDynamic</a>, <a href="#textureregister">textureRegister</a>, <a href="#materialregister">materialRegister</a>, <a href="#material">Assets::Material</a>, <a href="#meshinstance">Assets::MeshInstance</a>, <a href="#staticsetregister">staticSetRegister</a>, <a href="#textureregisterstreamed">textureRegisterStreamed</a>, <a href="#texturestreaming-load">load, release, isLoadRequested</a>, <a href="#texturesetdebugtint">textureSetDebugTint</a></td></tr>
+  <tr><td><a href="#tvary">5. Tvary a kamera: Geometry</a></td><td><a href="#meshfactory-ploche">Ploché tvary</a>, <a href="#meshfactory-telesa">Tělesa</a>, <a href="#meshfactory-teren">CreateGridHeightmap</a>, <a href="#meshmodifier-smooth">SmoothNormals</a>, <a href="#meshmodifier-subdivide">Subdivide</a>, <a href="#camera">Camera</a>, <a href="#nearplanefor">nearPlaneFor</a></td></tr>
+  <tr><td><a href="#fyzika">6. Kolize a pohyb: Physics</a></td><td><a href="#collisionworld">CollisionWorld a appendTriangles</a>, <a href="#movecharacter">moveCharacter</a>, <a href="#movesphere">moveSphere</a>, <a href="#sweepsphere">sweepSphere</a>, <a href="#distancetonearest">distanceToNearest</a>, <a href="#visitnear">visitNear</a>, <a href="#bicyclemodel">BicycleModel</a></td></tr>
+  <tr><td><a href="#vstup">7. Vstup: step.input</a></td><td><a href="#keyboard">Keyboard</a>, <a href="#textinput">TextInput</a>, <a href="#mouse">Mouse</a>, <a href="#racingwheel">RacingWheel</a></td></tr>
+  <tr><td><a href="#matematika">8. Matematika a výpisy</a></td><td><a href="#mtx4">Mtx4</a>, <a href="#mtx4-kamera">Mtx4</a>, <a href="#quaternion">Quaternion</a>, <a href="#color">Core::Color</a>, <a href="#pathfromutf8">pathFromUtf8</a>, <a href="#log">Core::Log</a>, <a href="#reportfatalerror">reportFatalError, commandLineArgumentsUtf8</a></td></tr>
+</table>
+
+<h2 id="spusteni">1. Spuštění aplikace</h2>
+<p>Celá aplikace je tvůj typ hry a jedno volání hostitele. Okno, vlákna, pevný krok logiky, vykreslování i úklid na konci dělá engine.</p>
+
+<h3 id="runwithbackend">runWithBackend</h3>
+<p><span class="thr window">okno</span></p>
+<p><code>void Host::runWithBackend(Game&amp; game, Settings settings, BackendRequest request)</code></p>
+<p>Spustí hru: vybere backend (čím se kreslí) a prezentér (jak se obraz dostane na obrazovku), otevře okno a běží, dokud hra neskončí. Vrátí se až po úklidu. Když se něco nepovede při startu nebo když vyhodí výjimku kód hry, vyhodí ji tady znovu, takže ji má <code>main</code> zachytit a ukázat.</p>
+<table>
+  <tr><th>Parametr</th><th>Význam</th></tr>
+  <tr><td><code>game</code></td><td>tvoje hra; musí existovat po celou dobu volání</td></tr>
+  <tr><td><code>settings</code></td><td>okno, časování a vykreslování, viz <code>Host::Settings</code> níže</td></tr>
+  <tr><td><code>request</code></td><td><code>Auto</code> (s kartou Nvidia CUDA, jinak DIB), <code>DIB</code>, <code>CUDA</code>, <code>OpenGL</code>, <code>D3D12</code>; výslovná volba, která nejde spustit, je chyba, nikdy se tiše nevybere jiný</td></tr>
+</table>
+<pre><code>try
+{
+    MojeHra game;
+    Host::Settings settings;
+    settings.title = "Moje hra";
+    settings.width = 1280;
+    settings.height = 720;
+    Host::runWithBackend(game, settings, Host::BackendRequest::Auto);
+}
+catch (const std::exception&amp; error)
+{
+    Platform::reportFatalError(error.what(), "Moje hra");
+}</code></pre>
+
+<h3 id="applyhostoption">applyHostOption</h3>
+<p><span class="thr any">kterékoli vlákno</span></p>
+<p><code>bool Host::applyHostOption(std::string_view name, std::string_view value, BackendRequest&amp; backend, PresenterRequest&amp; presenter)</code></p>
+<p>Zpracuje přepínače příkazové řádky, které patří enginu: <code>--backend</code> a <code>--present</code>. Díky tomu je každá aplikace čte stejně. Neznámá hodnota vyhodí výjimku se seznamem povolených. Text do nápovědy je v <code>Host::kHostOptionsHelp</code>. Kdo čte tytéž volby z vlastního souboru, převede je přes <code>Host::parseBackendRequest(text)</code> a <code>parsePresenterRequest(text)</code>; ty na neznámou hodnotu vrátí prázdný výsledek.</p>
+<table>
+  <tr><th>Parametr</th><th>Význam</th></tr>
+  <tr><td><code>name, value</code></td><td>jméno přepínače a hodnota za ním</td></tr>
+  <tr><td><code>backend, presenter</code></td><td>kam se výsledek zapíše</td></tr>
+  <tr><td>vrací</td><td><code>true</code> = přepínač patřil enginu; <code>false</code> = není jeho, zpracuj ho sám</td></tr>
+</table>
+<pre><code>Host::Settings settings;
+Host::BackendRequest backend = Host::BackendRequest::Auto;
+const std::vector&lt;std::string&gt; args = Platform::commandLineArgumentsUtf8();   // první je program
+for (size_t i = 1; i &lt; args.size(); i += 2)
+{
+    if (i + 1 == args.size())
+    {
+        throw std::runtime_error("přepínač " + args[i] + " potřebuje hodnotu");
+    }
+    if (!Host::applyHostOption(args[i], args[i + 1], backend, settings.presenter))
+    {
+        throw std::runtime_error("neznámý přepínač: " + args[i] + " (znám " + std::string(Host::kHostOptionsHelp) + ")");
+    }
+}</code></pre>
+
+<h3 id="settings">Host::Settings: nastavení běhu</h3>
+<p>Obyčejná struktura; vyplň jen to, co chceš jinak. Zadává se před spuštěním a za běhu se nemění.</p>
+<table>
+  <tr><th>Položka</th><th>Výchozí</th><th>Význam</th></tr>
+  <tr><td><code>width, height</code></td><td>800, 600</td><td>velikost kreslicí plochy okna v pixelech</td></tr>
+  <tr><td><code>title</code></td><td>–</td><td>jméno aplikace; zůstává na začátku titulku před statistikami</td></tr>
+  <tr><td><code>monitor</code></td><td>"smallest"</td><td>na které obrazovce okno vznikne: <code>smallest</code>, <code>primary</code>, <code>secondary</code>, pořadí (<code>"0"</code>, <code>"1"</code>) nebo jméno zařízení</td></tr>
+  <tr><td><code>fullscreen, maximized, hideCursor</code></td><td>false</td><td>přes celou obrazovku, maximalizované okno, skrytý kurzor</td></tr>
+  <tr><td><code>mouseLook</code></td><td>false</td><td>rozhlížení myší: klik kurzor zamkne, ESC ho pustí; pohyb pak čti přes <code>motionX()</code> a <code>motionY()</code></td></tr>
+  <tr><td><code>logicHz</code></td><td>60</td><td>kroků logiky za sekundu; hra je smí v <code>setup</code> přepsat. Neplatná hodnota ukončí start výjimkou</td></tr>
+  <tr><td><code>splitView</code></td><td>false</td><td>vpravo živě hloubka a mapa stínů; za běhu klávesa F8</td></tr>
+  <tr><td><code>screenshotFolder</code></td><td>"work/screens"</td><td>kam klávesa F9 uloží snímek; prázdné = vypnuto</td></tr>
+  <tr><td><code>presenter</code></td><td>Auto</td><td><code>Auto</code>, <code>GDI</code>, <code>D3D11</code>, <code>D3D12</code>; poslední jde jen s backendem D3D12</td></tr>
+  <tr><td><code>console</code></td><td>vypnutá</td><td>konzole ve hře: <code>.enabled</code>, <code>.key</code> (výchozí vlnovka pod Esc), <code>.height</code> (část výšky obrazu), <code>.font</code> a <code>.commandFile</code> = soubor, ze kterého se za běhu čtou další příkazy. Víc u <a href="#registercommands">registerCommands</a></td></tr>
+  <tr><td><code>textInput</code></td><td>false</td><td>hra dostává napsané znaky ve <code>step.input.text</code>; s konzolí se zapne samo</td></tr>
+  <tr><td><code>racingWheel, racingWheelLog</code></td><td>false</td><td>čtení volantu G27 / G29 a jeho výpis</td></tr>
+  <tr><td><code>render</code></td><td>–</td><td>nastavení vykreslování, další tabulka</td></tr>
+</table>
+<pre><code>Host::Settings settings;
+settings.title = "Procházka";
+settings.mouseLook = true;                    // rozhlížení myší
+settings.logicHz = 120.0f;                    // jemnější fyzika
+settings.render.shadowMapSize = 4096;         // zapne stíny slunce
+settings.render.pointShadowLights = 2;        // dvě pochodně smějí vrhat stín
+settings.render.interpolationDelay = 2.0;</code></pre>
+
+<h3 id="rendersettings">Render::RenderSettings: vykreslování</h3>
+<p>Je v <code>settings.render</code>. Určuje, kolik paměti se při startu připraví a jak se snímky časují.</p>
+<table>
+  <tr><th>Položka</th><th>Výchozí</th><th>Význam</th></tr>
+  <tr><td><code>vsync</code></td><td>true</td><td>jeden snímek na obnovení obrazovky; vypni jen kvůli měření</td></tr>
+  <tr><td><code>fpsLimit</code></td><td>0</td><td>strop snímků za sekundu, 0 = bez stropu</td></tr>
+  <tr><td><code>interpolationDelay</code></td><td>2</td><td>o kolik kroků logiky je obraz pozadu, 1 až 8. Menší = rychlejší odezva, větší = méně cukání, když se krok logiky opozdí. 2 kroky při 60 Hz jsou 33 ms, při 120 Hz 17 ms</td></tr>
+  <tr><td><code>samples</code></td><td>4</td><td>vyhlazení hran, vzorků na pixel; 1 = vypnuto (karta)</td></tr>
+  <tr><td><code>shadowMapSize</code></td><td>0</td><td>strana mapy stínů slunce, 0 = bez stínů; 4096 zabere 64 MiB (karta)</td></tr>
+  <tr><td><code>overlayQuads</code></td><td>4096</td><td>kolik znaků, ploch a obrázků 2D se vejde do snímku</td></tr>
+  <tr><td><code>pointLights</code></td><td>8</td><td>kolik bodových světel smí být v záběru naráz, nejvýš 256 (karta)</td></tr>
+  <tr><td><code>pointShadowLights</code></td><td>0</td><td>kolik z nich smí vrhat stín (karta)</td></tr>
+  <tr><td><code>pointShadowTile</code></td><td>512</td><td>podrobnost stínu bodového světla v texelech</td></tr>
+  <tr><td><code>softShadowSamples</code></td><td>18</td><td>kvalita měkkých stínů, 9 až 63; víc = méně zrna, ale pomalejší</td></tr>
+  <tr><td><code>triangleStats</code></td><td>false</td><td>počet trojúhelníků v titulku</td></tr>
+  <tr><td><code>interpClampLog</code></td><td>true</td><td>hlásit záškuby způsobené opožděnou logikou</td></tr>
+  <tr><td><code>telemetry, telemetrySpikeMs, telemetryCsv</code></td><td>false, 25, ""</td><td>měření úseků snímku a zápis do souboru</td></tr>
+</table>
+
+<h2 id="typ-hry">2. Co má umět tvoje hra</h2>
+<p>Hra je obyčejná struktura s několika metodami. Engine je volá sám. Podrobný výklad je na stránce <a href="typ-hry.html">Typ hry</a>.</p>
+
+<h3 id="state">State a Slerp</h3>
+<p><span class="thr render">render</span></p>
+<p><code>struct State a friend State Slerp(const State&amp; a, const State&amp; b, float t)</code></p>
+<p><code>State</code> je všechno, co se ve světě mění: poloha, otočení, čas. Logika běží pevným krokem, obrazovka jinou rychlostí, a tak engine mezi dvěma stavy skládá mezistav přes <code>Slerp</code>. Co se pohybuje a v <code>Slerp</code> chybí, bude v obraze cukat.</p>
+<table>
+  <tr><th>Parametr</th><th>Význam</th></tr>
+  <tr><td><code>a, b</code></td><td>starší a novější stav</td></tr>
+  <tr><td><code>t</code></td><td>0 = přesně <code>a</code>, 1 = přesně <code>b</code></td></tr>
+</table>
+<pre><code>struct StavHry
+{
+    Vec4 poloha{ 0.0f, 0.0f, 0.0f, 1.0f };
+    Quaternion otoceni;
+    double cas = 0.0;
+
+    friend StavHry Slerp(const StavHry&amp; a, const StavHry&amp; b, float t)
+    {
+        StavHry vysledek = b;                              // co se neprolíná, platí z novějšího
+        vysledek.poloha = Lerp(a.poloha, b.poloha, t);
+        vysledek.otoceni = Slerp(a.otoceni, b.otoceni, t);
+        vysledek.cas = a.cas + (b.cas - a.cas) * t;
+        return vysledek;
+    }
+};</code></pre>
+
+<h3 id="setup">setup</h3>
+<p><span class="thr logic">logika</span></p>
+<p><code>void setup(Host::SetupContext&amp; context, State&amp; initial)</code></p>
+<p>Zavolá se jednou, než se začne kreslit. Tady a jen tady se registrují modely, textury a materiály a nastaví se počáteční stav. Pozdější registrace je chyba.</p>
+<table>
+  <tr><th>Parametr</th><th>Význam</th></tr>
+  <tr><td><code>context.resources</code></td><td>úložiště, kam se registruje (<code>ResourceManager</code>)</td></tr>
+  <tr><td><code>context.assets</code></td><td>načítání ze souborů (<code>AssetLoader</code>)</td></tr>
+  <tr><td><code>context.width, context.height</code></td><td>velikost okna při startu</td></tr>
+  <tr><td><code>context.logicHz</code></td><td>kroků logiky za sekundu; přijde sem <code>Settings::logicHz</code> a smíš ho přepsat. Musí být kladné a konečné</td></tr>
+  <tr><td><code>initial</code></td><td>stav, který uvidí první snímek</td></tr>
+</table>
+<pre><code>context.logicHz = 120.0f;                       // nepovinné: fyzika téhle hry chce jemnější krok
+
+const Assets::MeshHandle mesh = context.resources.meshRegister(Geometry::MeshFactory::CreateCube(2.0f));
+krychle = Assets::MeshInstance{
+    .mesh = mesh,
+    .color = Core::Color(200, 120, 40),
+};
+initial.poloha = Vec4(0.0f, 1.0f, 0.0f, 1.0f);</code></pre>
+
+<h3 id="update">update</h3>
+<p><span class="thr logic">logika</span></p>
+<p><code>void update(State&amp; state, Host::LogicStep&amp; step) const</code></p>
+<p>Jeden pevný krok hry: přečti vstup, posuň svět. Je <code>const</code> schválně: souběžně s ním se kreslí, a proto se smí měnit jen stav, ne členy hry.</p>
+<table>
+  <tr><th>Parametr</th><th>Význam</th></tr>
+  <tr><td><code>state</code></td><td>stav světa, který se mění</td></tr>
+  <tr><td><code>step.dt</code></td><td>délka kroku v sekundách, vždy stejná; pohyb násob jí</td></tr>
+  <tr><td><code>step.input</code></td><td>klávesnice, myš a volant zmrazené pro tento krok</td></tr>
+  <tr><td><code>step.textures</code></td><td>načítání textur za běhu</td></tr>
+  <tr><td><code>step.requestQuit()</code></td><td>požádá o konec; tento krok se ještě dokončí</td></tr>
+  <tr><td><code>step.quitRequested()</code></td><td>požádal už někdo v tomto kroku o konec?</td></tr>
+</table>
+<pre><code>const float rychlost = 3.0f;   // metrů za sekundu
+if (step.input.keyboard.isDown(Input::KeyMap::KEY_RIGHT))
+{
+    state.poloha.x += rychlost * step.dt;
+}
+state.cas += step.dt;
+if (step.input.keyboard.wasPressed(Input::KeyMap::KEY_ESC))
+{
+    step.requestQuit();
+}</code></pre>
+
+<h3 id="builddrawlist">buildDrawList</h3>
+<p><span class="thr render">render</span></p>
+<p><code>void buildDrawList(Render::DrawList&amp; out, const State&amp; state, const Render::FrameInfo&amp; frame) const</code></p>
+<p>Popíše jeden snímek seznamem příkazů. Seznam přijde vždy prázdný a z minulého snímku se nic nepřenáší. Smí číst jen své parametry a to, co se po <code>setup</code> už nemění.</p>
+<table>
+  <tr><th>Parametr</th><th>Význam</th></tr>
+  <tr><td><code>out</code></td><td>seznam, do kterého přidáváš příkazy (kapitola 3)</td></tr>
+  <tr><td><code>state</code></td><td>složený stav pro tento okamžik</td></tr>
+  <tr><td><code>frame.framebuffer, frame.depthbuffer</code></td><td>barva a hloubka okna</td></tr>
+  <tr><td><code>frame.viewport</code></td><td>velikost obrazu; <code>computeAspectRatio()</code> = poměr stran</td></tr>
+</table>
+<pre><code>const Geometry::Camera camera(
+    Vec4(0.0f, 2.0f, 6.0f, 1.0f),      // odkud
+    Vec4(0.0f, 0.0f, 0.0f, 1.0f),      // kam
+    Vec4(0.0f, 1.0f, 0.0f, 0.0f),      // kde je nahoře
+    Math::deg2rad(60.0f), 0.1f, 500.0f);
+
+out.setFramebuffer(frame.framebuffer);
+out.setDepthbuffer(frame.depthbuffer);
+out.setViewport(frame.viewport);
+out.setView(camera.calculateViewMatrix());
+out.setProjection(Mtx4::Perspective(camera.fovRad, frame.viewport.computeAspectRatio(), camera.nearZ, camera.farZ));
+out.clear(Core::Color(24, 28, 40));
+out.drawMesh(state.otoceni.toMatrix(), krychle);</code></pre>
+
+<h3 id="drawlistcapacity">drawListCapacity</h3>
+<p><span class="thr render">render</span></p>
+<p><code>size_t drawListCapacity() const</code></p>
+<p>Nejvyšší počet příkazů v jednom snímku. Engine podle něj jednou připraví paměť. Radši dej rezervu: příkazy navíc se zahodí a nahlásí (v ladicím překladu program zastaví).</p>
+<table>
+  <tr><th>Parametr</th><th>Význam</th></tr>
+  <tr><td>vrací</td><td>aspoň 1; <code>drawStatic</code> je jeden příkaz, i když kreslí tisíce objektů</td></tr>
+  <tr><td><code>state</code></td><td>jen u rostoucího stavu: <code>drawListCapacity(const State&amp; state)</code>; tahle podoba se volá na vlákně logiky po každém kroku</td></tr>
+</table>
+<pre><code>size_t drawListCapacity() const
+{
+    return 64;
+}</code></pre>
+
+<h3 id="slerpinto">SlerpInto</h3>
+<p><span class="thr render">render</span></p>
+<p><code>friend void SlerpInto(State&amp; out, const State&amp; a, const State&amp; b, float t)</code></p>
+<p>Náhrada <code>Slerp</code> pro stav, který roste (má v sobě <code>std::vector</code>, třeba seznam střel). <code>out</code> už je kopií novějšího stavu, takže zapiš jen to, co se prolíná. Velikosti neměň a objekty páruj podle čísla, protože ve starším stavu mohou chybět.</p>
+<table>
+  <tr><th>Parametr</th><th>Význam</th></tr>
+  <tr><td><code>out</code></td><td>kopie <code>b</code>, do které zapisuješ</td></tr>
+  <tr><td><code>a, b, t</code></td><td>starší stav, novější stav a poměr 0 až 1</td></tr>
+</table>
+<pre><code>struct Strela
+{
+    uint32_t cislo = 0;
+    Vec4 poloha{ 0.0f, 0.0f, 0.0f, 1.0f };
+};
+
+struct RostouciStav
+{
+    std::vector&lt;Strela&gt; strely;   // seřazené podle čísla
+
+    friend void SlerpInto(RostouciStav&amp; out, const RostouciStav&amp; a, const RostouciStav&amp; b, float t)
+    {
+        size_t i = 0;
+        for (size_t k = 0; k &lt; b.strely.size(); ++k)
+        {
+            while (i &lt; a.strely.size() &amp;&amp; a.strely[i].cislo &lt; b.strely[k].cislo)
+            {
+                ++i;
+            }
+            if (i &lt; a.strely.size() &amp;&amp; a.strely[i].cislo == b.strely[k].cislo)
+            {
+                out.strely[k].poloha = Lerp(a.strely[i].poloha, b.strely[k].poloha, t);
+            }
+        }
+    }
+};</code></pre>
+
+<h3 id="publishstate">publishState</h3>
+<p><span class="thr logic">logika</span></p>
+<p><code>void publishState(const Simulation&amp; simulation, State&amp; out) const</code></p>
+<p>Nepovinné. Když je simulace mnohem větší než to, co se kreslí, dej ji do typu <code>Simulation</code>. Ten existuje jen jednou a nikdy se nekopíruje. <code>setup</code> a <code>update</code> pak dostanou ji a tahle metoda po každém kroku zapíše obraz pro kreslení. V <code>out</code> je starý obraz, přepiš ho celý. Vzor: <code>Examples/Kulicky</code>.</p>
+<table>
+  <tr><th>Parametr</th><th>Význam</th></tr>
+  <tr><td><code>simulation</code></td><td>celý svět včetně rychlostí a pomocných dat</td></tr>
+  <tr><td><code>out</code></td><td>jen to, co potřebuje kreslení</td></tr>
+</table>
+<pre><code>void publishState(const Simulation&amp; simulation, State&amp; out) const
+{
+    out.polohy.resize(simulation.koule.size());
+    for (size_t i = 0; i &lt; simulation.koule.size(); ++i)
+    {
+        out.polohy[i] = simulation.koule[i].poloha;   // rychlost kreslení nezajímá
+    }
+}</code></pre>
+
+<h3 id="registercommands">registerCommands: konzole</h3>
+<p><span class="thr logic">logika</span></p>
+<p><code>void registerCommands(Host::CommandTable&lt;State&gt;&amp; commands) const</code></p>
+<p>Nepovinná metoda: tvoje příkazy pro konzoli, kterou hráč otevře klávesou pod Esc (vlnovka). Příkaz má tvar <b>kategorie, co, parametry</b>: <code>set speed 50</code>, <code>show speed</code>, <code>set camera 10 2 -5</code>. Parametrů může být kolik chceš. Při psaní konzole vpravo ukazuje, jak pokračovat, a Tab doplňuje. Příkaz běží na začátku kroku, před <code>update</code>, a smí měnit stav; má-li hra vlastní <code>Simulation</code>, dostane ji. Engine sám přidá <code>show help</code>, <code>save screenshot</code>, <code>clear</code> a <code>quit</code>.</p>
+<table>
+  <tr><th>Parametr</th><th>Význam</th></tr>
+  <tr><td><code>addVariable</code></td><td>nastavení, které je přímo číslo, <code>bool</code> nebo <code>std::string</code>: jméno, popis, funkce vracející odkaz, u čísla i nejmenší a největší hodnota. Vzniknou z něj příkazy <code>set</code> a <code>show</code></td></tr>
+  <tr><td><code>addSetting</code></td><td>totéž, když je potřeba víc parametrů nebo něco spočítat: popis, funkce pro <code>show</code> a funkce pro <code>set</code>, která při špatných parametrech vrátí <code>false</code></td></tr>
+  <tr><td><code>add</code></td><td>jakýkoli jiný příkaz: popis a funkce <code>(stav, parametry, výstup)</code>; <code>výstup.print(text)</code> píše do konzole</td></tr>
+  <tr><td><code>CommandInfo</code></td><td><code>.name</code>, <code>.parameters</code> (jak je napovědět), <code>.description</code>, <code>.choices</code> (nabídka pro první parametr)</td></tr>
+  <tr><td><code>CommandArguments</code></td><td><code>number(pořadí, kam)</code> a <code>flag(pořadí, kam)</code> vrátí <code>false</code>, když parametr nesedí; <code>text(pořadí)</code>, <code>count()</code></td></tr>
+</table>
+<pre><code>void registerCommands(Host::CommandTable&lt;State&gt;&amp; commands) const
+{
+    // set speed 50, show speed
+    commands.addVariable("speed", "rychlost letu v m/s",
+        [](State&amp; state) -&gt; float&amp; { return state.rychlost; }, 1.0, 500.0);
+
+    // set camera 10 2 -5, show camera
+    commands.addSetting({ .name = "camera", .parameters = "x y z", .description = "poloha kamery" },
+        [](State&amp; state)
+        {
+            return std::to_string(state.kamera.x) + " " + std::to_string(state.kamera.y)
+                + " " + std::to_string(state.kamera.z);
+        },
+        [](State&amp; state, const Host::CommandArguments&amp; parametry)
+        {
+            Vec4 cil = state.kamera;
+            if (!parametry.number(0, cil.x) || !parametry.number(1, cil.y) || !parametry.number(2, cil.z))
+            {
+                return false;       // konzole napíše, co čeká
+            }
+            state.kamera = cil;
+            return true;
+        });
+}</code></pre>
+
+<h2 id="kresleni">3. Kreslení: Render::DrawList</h2>
+<p>Příkazy se přidávají v <code>buildDrawList</code> a provedou se v tomto pořadí. Příkazy <code>set…</code> platí pro vše, co následuje, do další změny. Seznam začíná každý snímek ve výchozím stavu.</p>
+
+<h3 id="setframebuffer">setFramebuffer, setDepthbuffer</h3>
+<p><span class="thr render">render</span></p>
+<p><code>void setFramebuffer(TargetHandle target) / void setDepthbuffer(TargetHandle target)</code></p>
+<p>Kam se kreslí barva a kam hloubka. Bez barvy se nekreslí nic. Bez hloubky rozhoduje pořadí kreslení, což se hodí na popisky přes obraz.</p>
+<table>
+  <tr><th>Parametr</th><th>Význam</th></tr>
+  <tr><td><code>target</code></td><td>hodnota z <code>frame</code>, nebo <code>Render::TARGET_INVALID</code> = žádný</td></tr>
+</table>
+<pre><code>out.setFramebuffer(frame.framebuffer);
+out.setDepthbuffer(frame.depthbuffer);</code></pre>
+
+<h3 id="setview">setView, setProjection</h3>
+<p><span class="thr render">render</span></p>
+<p><code>void setView(const Mtx4&amp; matrix) / void setProjection(const Mtx4&amp; matrix)</code></p>
+<p>Kamera: odkud se kouká a jak široce. Stíny, mlha a měkké okraje potřebují perspektivní projekci.</p>
+<table>
+  <tr><th>Parametr</th><th>Význam</th></tr>
+  <tr><td><code>matrix</code></td><td>pohled z <code>Camera::calculateViewMatrix()</code>, projekce z <code>Mtx4::Perspective</code></td></tr>
+</table>
+<pre><code>out.setView(Mtx4::LookAt(Vec4(0, 2, 6, 1), Vec4(0, 0, 0, 1), Vec4(0, 1, 0, 0)));
+out.setProjection(Mtx4::Perspective(Math::deg2rad(60.0f), frame.viewport.computeAspectRatio(), 0.1f, 500.0f));</code></pre>
+
+<h3 id="setviewport">setViewport</h3>
+<p><span class="thr render">render</span></p>
+<p><code>void setViewport(const Viewport&amp; viewport)</code></p>
+<p>Obdélník obrazu, do kterého se kreslí. Obvykle celé okno. Slouží k minimapě nebo dělenému obrazu. Bez tohoto příkazu má jen 800 × 600, ne velikost okna. Pozor, neořezává: co z něj přesahuje, se nakreslí i vedle.</p>
+<table>
+  <tr><th>Parametr</th><th>Význam</th></tr>
+  <tr><td><code>viewport</code></td><td><code>x</code>, <code>y</code> (levý horní roh), <code>width</code>, <code>height</code> v pixelech</td></tr>
+</table>
+<pre><code>out.setViewport(frame.viewport);                       // celé okno
+// ... hlavní scéna ...
+const uint32_t strana = frame.viewport.height / 4;
+out.setDepthbuffer(Render::TARGET_INVALID);           // přes scénu; dál rozhoduje pořadí kreslení
+out.setViewport(Render::Viewport{ 10, 10, strana, strana });   // minimapa v rohu</code></pre>
+
+<h3 id="clear">clear</h3>
+<p><span class="thr render">render</span></p>
+<p><code>void clear(const Core::Color&amp; color)</code></p>
+<p>Smaže celý obraz na jednu barvu a hloubku na nejvzdálenější. Vždy celé okno, i když je nastavený menší <code>setViewport</code>. Volá se jednou na začátku snímku. S mlhou použij její barvu, jinak vzdálené objekty končí viditelnou hranou.</p>
+<table>
+  <tr><th>Parametr</th><th>Význam</th></tr>
+  <tr><td><code>color</code></td><td>barva pozadí, složky 0 až 255</td></tr>
+</table>
+<pre><code>out.clear(Core::Color(150, 180, 210));   // nebe</code></pre>
+
+<h3 id="drawmesh">drawMesh</h3>
+<p><span class="thr render">render</span></p>
+<p><code>void drawMesh(const Mtx4&amp; world, const Assets::MeshInstance&amp; instance)</code></p>
+<p>Nakreslí jeden objekt. Hodí se na vše, co se hýbe nebo mění. Stejné modely se stejným materiálem kresli za sebou, engine je spojí do jednoho rychlého kreslení. Co je celé mimo záběr, vynechá.</p>
+<table>
+  <tr><th>Parametr</th><th>Význam</th></tr>
+  <tr><td><code>world</code></td><td>kde objekt stojí, jak je otočený a velký</td></tr>
+  <tr><td><code>instance</code></td><td>co se kreslí: model, materiál, barva (viz <code>MeshInstance</code>)</td></tr>
+</table>
+<pre><code>// čtyři kola jedním modelem
+for (int i = 0; i &lt; 4; ++i)
+{
+    const float strana = i % 2 == 0 ? -1.0f : 1.0f;
+    const float naprava = i &lt; 2 ? 0.0f : 3.0f;
+    out.drawMesh(Mtx4::Translation(strana, 0.5f, naprava), krychle);
+}</code></pre>
+
+<h3 id="drawstatic">drawStatic</h3>
+<p><span class="thr render">render</span></p>
+<p><code>void drawStatic(Assets::StaticSetHandle set)</code></p>
+<p>Nakreslí jedním příkazem celou sadu nehybných objektů připravenou v <code>setup</code>: terén, budovy, stromy. Od stovek objektů výš je mnohem rychlejší než <code>drawMesh</code> po jednom. Umí i úrovně detailu a dosah zobrazení. Průhledné objekty sady kreslí až po neprůhledných.</p>
+<table>
+  <tr><th>Parametr</th><th>Význam</th></tr>
+  <tr><td><code>set</code></td><td>sada z <code>staticSetRegister</code></td></tr>
+</table>
+<pre><code>out.drawStatic(svet);</code></pre>
+
+<h3 id="drawaxis">drawAxis</h3>
+<p><span class="thr render">render</span></p>
+<p><code>void drawAxis(const Mtx4&amp; world)</code></p>
+<p>Tři barevné osy X, Y, Z dlouhé jednu jednotku. Pomůcka při ladění: ukáže, kde má objekt počátek a jak je natočený. Kreslí se přes ostatní.</p>
+<table>
+  <tr><th>Parametr</th><th>Význam</th></tr>
+  <tr><td><code>world</code></td><td>místo a natočení os</td></tr>
+</table>
+<pre><code>out.drawAxis(Mtx4::Translation(state.poloha.x, state.poloha.y, state.poloha.z));</code></pre>
+
+<h3 id="setlight">setLight</h3>
+<p><span class="thr render">render</span></p>
+<p><code>void setLight(const Vec4&amp; towardLight, float ambient = 0.2f)</code><br><code>void setLight(const Vec4&amp; towardLight, const LightColor&amp; diffuse, const LightColor&amp; ambient)</code></p>
+<p>Slunce. První podoba je bílá, druhá má barvu slunce a barvu oblohy zvlášť, třeba pro západ slunce. Bez tohoto příkazu svítí světlo od kamery.</p>
+<table>
+  <tr><th>Parametr</th><th>Význam</th></tr>
+  <tr><td><code>towardLight</code></td><td>směr <b>od povrchu ke slunci</b> ve světě, na délce nezáleží</td></tr>
+  <tr><td><code>ambient</code></td><td>světlo na odvrácených plochách; číslo 0 až 1, nebo barva oblohy</td></tr>
+  <tr><td><code>diffuse</code></td><td>barva slunce, složky 0 až 1</td></tr>
+</table>
+<pre><code>out.setLight(Vec4(0.4f, 1.0f, 0.3f, 0.0f), 0.3f);                          // bílé poledne
+
+const Render::LightColor zapad{ 1.0f, 0.55f, 0.30f };
+const Render::LightColor obloha{ 0.18f, 0.20f, 0.32f };
+out.setLight(Vec4(1.0f, 0.15f, 0.0f, 0.0f), zapad, obloha);                  // nízké oranžové slunce</code></pre>
+
+<h3 id="castshadows">castShadows</h3>
+<p><span class="thr render">render</span> <span class="state plan">jen OpenGL a Direct3D 12</span></p>
+<p><code>void castShadows(StaticSetHandle set, const ShadowSettings&amp; settings)</code><br><code>void castShadows(StaticSetHandle set, float distance)</code></p>
+<p>Stíny slunce. Sada je od tohoto místa vrhá na vše osvětlené, co se kreslí potom, ale jen do dalšího <code>setLight</code>: po něm je potřeba <code>castShadows</code> zavolat znovu. Platí vždy jen poslední volání. Volej po <code>setView</code>, <code>setProjection</code> a <code>setLight</code> a před kreslením. Předtím musí být zapnuté <code>render.shadowMapSize</code>.</p>
+<table>
+  <tr><th>Parametr</th><th>Význam</th></tr>
+  <tr><td><code>set</code></td><td>co stín vrhá</td></tr>
+  <tr><td><code>settings</code></td><td>dosah, měkkost a cena, tabulka <code>ShadowSettings</code> níže</td></tr>
+  <tr><td><code>distance</code></td><td>kratší podoba: jen dosah v metrech, ostatní výchozí</td></tr>
+</table>
+<pre><code>out.setLight(Vec4(0.4f, 1.0f, 0.3f, 0.0f), 0.3f);
+out.castShadows(svet, Render::ShadowSettings{
+    .distance = 120.0f,        // stíny do 120 m
+    .lightSize = 0.03f,        // okraj se s výškou překážky rozmazává
+    .farInterval = 8,          // vzdálené stíny se překreslí jen občas
+});
+out.drawStatic(svet);</code></pre>
+
+<h3 id="shadowsettings">Render::ShadowSettings: jak vypadají stíny slunce</h3>
+<p>Smí se měnit každý snímek. Délky jsou v jednotkách světa.</p>
+<table>
+  <tr><th>Položka</th><th>Výchozí</th><th>Význam</th></tr>
+  <tr><td><code>distance</code></td><td>100</td><td>kam až od kamery stíny sahají; menší = ostřejší</td></tr>
+  <tr><td><code>lightSize</code></td><td>0</td><td>měkkost okraje podle vzdálenosti překážky: slunce 0.009, viditelně měkké 0.03, 0 = všude stejný okraj</td></tr>
+  <tr><td><code>softLimit</code></td><td>0.5</td><td>nejširší rozmazání</td></tr>
+  <tr><td><code>cascades</code></td><td>4</td><td>na kolik pásem podle vzdálenosti se mapa dělí, 1 až 4</td></tr>
+  <tr><td><code>nearDetail</code></td><td>0.8</td><td>0 = pásma stejně dlouhá, 1 = co nejostřejší blízko</td></tr>
+  <tr><td><code>casterReach</code></td><td>400</td><td>jak daleko směrem ke slunci se hledají objekty, které vrhají stín</td></tr>
+  <tr><td><code>minCasterTexels</code></td><td>3</td><td>menší objekty stín nevrhají; víc = levnější</td></tr>
+  <tr><td><code>casterDetail</code></td><td>1</td><td>0.5 = ve stínu se použijí hrubší modely, jako by byly dvakrát dál</td></tr>
+  <tr><td><code>farInterval</code></td><td>1</td><td>nejvzdálenější pásmo se překreslí nejpozději každý n-tý snímek, 1 až 64; zaokrouhlí se dolů na 1, 2, 4, 8…</td></tr>
+  <tr><td><code>bias</code></td><td>1</td><td>odsazení proti skvrnám; moc velké stín odlepí od objektu</td></tr>
+  <tr><td><code>fade</code></td><td>0.1</td><td>na jaké části konce dosahu se stín ztrácí</td></tr>
+</table>
+
+<h3 id="addpointlight">addPointLight</h3>
+<p><span class="thr render">render</span> <span class="state plan">jen OpenGL a Direct3D 12</span></p>
+<p><code>void addPointLight(const PointLight&amp; light, StaticSetHandle casters = STATIC_SET_HANDLE_INVALID)</code></p>
+<p>Světlo, které svítí z místa do všech stran: pochodeň, lampa, výbuch. Přičte se k ostatním. Volej po <code>setView</code> a <code>setProjection</code>, před kreslením. Světla přidávej od nejbližšího, protože stín smí vrhat jen prvních několik (<code>render.pointShadowLights</code>).</p>
+<table>
+  <tr><th>Parametr</th><th>Význam</th></tr>
+  <tr><td><code>light.position</code></td><td>místo ve světě</td></tr>
+  <tr><td><code>light.color</code></td><td>barva a síla; složky smějí být i nad 1</td></tr>
+  <tr><td><code>light.range</code></td><td>dosah; dál už nesvítí</td></tr>
+  <tr><td><code>light.size</code></td><td>průměr světla, větší = měkčí stín</td></tr>
+  <tr><td><code>light.softLimit, shadowBias, shadowNear</code></td><td>nejširší rozmazání stínu, odsazení, odkud stín začíná</td></tr>
+  <tr><td><code>casters</code></td><td>co před ním vrhá stín; bez něj svítí skrz zdi</td></tr>
+</table>
+<pre><code>const float blikani = 0.9f + 0.1f * std::sin(float(state.cas) * 11.0f);
+out.addPointLight(Render::PointLight{
+    .position = Vec4(4.0f, 2.2f, -1.0f, 1.0f),
+    .color = Render::LightColor{ 1.6f * blikani, 0.9f * blikani, 0.4f * blikani },
+    .range = 12.0f,
+    .size = 0.15f,
+}, svet);</code></pre>
+
+<h3 id="setfog">setFog</h3>
+<p><span class="thr render">render</span></p>
+<p><code>void setFog(const Core::Color&amp; color, float density)</code></p>
+<p>Mlha všude stejně hustá, opar v dálce. Pozadí ani osy nezahalí. Potřebuje perspektivní projekci.</p>
+<table>
+  <tr><th>Parametr</th><th>Význam</th></tr>
+  <tr><td><code>color</code></td><td>barva mlhy, stejnou dej do <code>clear</code></td></tr>
+  <tr><td><code>density</code></td><td>hustota na jednotku světa: ve vzdálenosti 1 / density zbývá 37 % barvy, v trojnásobku 5 %; 0 = bez mlhy</td></tr>
+</table>
+<pre><code>const Core::Color opar(170, 185, 200);
+out.clear(opar);
+out.setFog(opar, 0.004f);      // v 250 m zbývá třetina barvy</code></pre>
+
+<h3 id="setheightfog">setHeightFog</h3>
+<p><span class="thr render">render</span></p>
+<p><code>void setHeightFog(const Core::Color&amp; color, float density, float base, float falloff, float groundBend = 0.0f)</code></p>
+<p>Mlha, která s výškou řídne: leží v údolích a vrcholy z ní vyčnívají. Nahradí <code>setFog</code> a naopak, platí poslední.</p>
+<table>
+  <tr><th>Parametr</th><th>Význam</th></tr>
+  <tr><td><code>color, density</code></td><td>barva a hustota ve výšce <code>base</code></td></tr>
+  <tr><td><code>base</code></td><td>výška, kde hustota platí</td></tr>
+  <tr><td><code>falloff</code></td><td>o kolik výš je mlha 2,7× řidší</td></tr>
+  <tr><td><code>groundBend</code></td><td>jen pro svět se zakřivenou zemí, jinak vynech</td></tr>
+</table>
+<pre><code>out.setHeightFog(Core::Color(200, 210, 220), 0.02f, 5.0f, 12.0f);   // hustá u jezera, nad 40 m skoro žádná</code></pre>
+
+<h3 id="setanimationtime">setAnimationTime</h3>
+<p><span class="thr render">render</span></p>
+<p><code>void setAnimationTime(double seconds)</code></p>
+<p>Čas pro materiály s pohybem (tekoucí voda, plameny). Bez něj textury stojí. Vezmi ho ze stavu hry: pohyb pak necuká a při pozastavení se zastaví.</p>
+<table>
+  <tr><th>Parametr</th><th>Význam</th></tr>
+  <tr><td><code>seconds</code></td><td>sekundy od libovolného začátku</td></tr>
+</table>
+<pre><code>out.setAnimationTime(state.cas);</code></pre>
+
+<h3 id="setvertexparams">setVertexParams</h3>
+<p><span class="thr render">render</span></p>
+<p><code>template &lt;Shader&gt; void setVertexParams(const typename Shader::Params&amp; params)</code></p>
+<p>Hodnoty pro tvůj vlastní vertex shader, tedy kód, který hýbe vrcholy (vítr ve stromech, zakřivení země). Platí jen poslední volání, takže před kreslením jiným shaderem ho zavolej znovu. Jak shader napsat, je hned pod tím.</p>
+<table>
+  <tr><th>Parametr</th><th>Význam</th></tr>
+  <tr><td><code>Shader</code></td><td>typ tvého shaderu</td></tr>
+  <tr><td><code>params</code></td><td>jeho struktura <code>Params</code></td></tr>
+</table>
+<pre><code>out.setVertexParams&lt;VertexEarthCurvature&gt;({ .bend = earthBend() });</code></pre>
+
+<h3 id="vertexshader">Vlastní vertex shader</h3>
+<p><span class="thr render">render</span></p>
+<p><code>struct MujShader { Params, Block, prepare(), position(), sweep(), kName, kGlsl, kHlsl }</code></p>
+<p>Vlastní pohyb vrcholů. Je to struktura bez dat, kterou materiál použije přes <code>.vertexShader = &amp;Assets::kVertexProgram&lt;MujShader></code>. Na OpenGL a Direct3D 12 potřebuje týž výpočet ještě v souboru <code>.glsl</code> a <code>.hlsl</code>; ty se do projektu přidají jako v <code>Examples/Tatry</code>. Úplný kontrakt je v komentáři ve <code>VertexShader.h</code>, další vzor je vítr v <code>Examples/Svet/src/VertexWind.h</code>.</p>
+<table>
+  <tr><th>Parametr</th><th>Význam</th></tr>
+  <tr><td><code>Params</code></td><td>co nastavuje hra přes <code>setVertexParams</code>; nejvýš 64 bajtů, výchozí hodnoty platí bez příkazu</td></tr>
+  <tr><td><code>Block</code></td><td>konstanty připravené pro výpočet; nejvýš 48 bajtů, každé pole 4 bajty</td></tr>
+  <tr><td><code>prepare</code></td><td>jednou na kreslení spočítá <code>Block</code> z <code>Params</code> a kamery</td></tr>
+  <tr><td><code>position</code></td><td>jednou na vrchol; výsledek smí záviset jen na argumentech, jinak vzniknou praskliny. <code>clip</code> a <code>view</code> musí popisovat tentýž bod</td></tr>
+  <tr><td><code>sweep</code></td><td>nepovinné: jak daleko posun sahá. Bez něj se objekty mimo záběr nevynechávají</td></tr>
+  <tr><td><code>kCastsShadow</code></td><td>nepovinné <code>true</code>: objekt vrhá stín; posun pak nesmí záviset na kameře</td></tr>
+  <tr><td><code>kGlsl, kHlsl</code></td><td>týž výpočet pro kartu; <code>nullptr</code> = na tom backendu s ním materiál nejde použít</td></tr>
+</table>
+<pre><code>// zvedne celý objekt o zadanou výšku
+struct VertexZdvih
+{
+    struct Params
+    {
+        float vyska = 0.0f;
+    };
+
+    struct Block
+    {
+        float viewX, viewY, viewZ;            // posun ve view space
+        float clipX, clipY, clipZ, clipW;     // tentýž posun v clip space
+    };
+
+    static Block prepare(const Params&amp; params, const Mtx4&amp; view, const Mtx4&amp; projection) noexcept
+    {
+        const Vec4 posun = view * Vec4(0.0f, params.vyska, 0.0f, 0.0f);
+        const Vec4 clip = projection * posun;
+        return { posun.x, posun.y, posun.z, clip.x, clip.y, clip.z, clip.w };
+    }
+
+    static GLIB_HD Assets::VertexPosition position(const Assets::VertexInput&amp; in,
+                                                   const Assets::VertexUniforms&amp; uni, const Block&amp; b) noexcept
+    {
+        Assets::VertexPosition out = Assets::VertexTransform::position(in, uni, {});
+        out.viewX += b.viewX;
+        out.viewY += b.viewY;
+        out.viewZ += b.viewZ;
+        out.clipX += b.clipX;
+        out.clipY += b.clipY;
+        out.clipZ += b.clipZ;
+        out.clipW += b.clipW;
+        return out;
+    }
+
+    static constexpr const char* kName = "zdvih";
+    static constexpr const Assets::GlslFile* kGlsl = nullptr;            // jen DIB
+    static constexpr const Assets::DxilVertexProgram* kHlsl = nullptr;
+};
+static_assert(Assets::VertexShader&lt;VertexZdvih&gt;);</code></pre>
+
+<h3 id="setnormalmaps">setNormalMaps, setSpecular</h3>
+<p><span class="thr render">render</span> <span class="state plan">jen OpenGL a Direct3D 12</span></p>
+<p><code>void setNormalMaps(bool enabled) / void setSpecular(bool enabled)</code></p>
+<p>Vypne nebo zapne nerovnosti z normálových map a odlesky pro další kreslení. Hodí se do nastavení grafiky nebo na porovnání. Nic se kvůli tomu nenačítá.</p>
+<table>
+  <tr><th>Parametr</th><th>Význam</th></tr>
+  <tr><td><code>enabled</code></td><td>každý snímek začíná se zapnutými</td></tr>
+</table>
+<pre><code>out.setNormalMaps(state.nerovnosti);
+out.setSpecular(state.odlesky);</code></pre>
+
+<h3 id="setdebugtint">setDebugTint</h3>
+<p><span class="thr render">render</span></p>
+<p><code>void setDebugTint(bool enabled)</code></p>
+<p>Ladicí pohled: textury obarví to, co kreslí, svou ladicí barvou. Je vidět, jaká kvalita se kde opravdu použila. Platí pro shader <code>TexturedLit</code>.</p>
+<table>
+  <tr><th>Parametr</th><th>Význam</th></tr>
+  <tr><td><code>enabled</code></td><td>barvu textuře dá <code>textureSetDebugTint</code> v <code>setup</code></td></tr>
+</table>
+<pre><code>out.setDebugTint(state.ladeni);</code></pre>
+
+<h3 id="copycolor">copyColor, copyDepthGray</h3>
+<p><span class="thr render">render</span></p>
+<p><code>void copyColor(Assets::TextureHandle texture) / void copyDepthGray(Assets::TextureHandle texture)</code></p>
+<p>Zkopíruje dosud nakreslený obraz, nebo hloubku v odstínech šedi, do textury. Tu pak můžeš nakreslit na objekt: televize, zrcadlo, náhled. Když ji použiješ dřív, než se zkopíruje, uvidíš minulý snímek.</p>
+<table>
+  <tr><th>Parametr</th><th>Význam</th></tr>
+  <tr><td><code>texture</code></td><td>textura registrovaná s <code>dynamic = true</code>; velikost se přizpůsobí obrazu</td></tr>
+</table>
+<pre><code>out.drawStatic(svet);
+out.copyColor(zaznam);          // zachytí scénu
+out.drawMesh(Mtx4::Translation(0.0f, 2.0f, -5.0f), televize);   // materiál s texturou zaznam</code></pre>
+
+<h3 id="drawtext">drawText</h3>
+<p><span class="thr render">render</span></p>
+<p><code>void drawText(const Assets::Font* font, float x, float y, std::string_view utf8, const Core::Color&amp; color, float scale = 1.0f)</code></p>
+<p>Napíše text přes hotový obraz: skóre, popisky, nabídka. Kreslí se v pořadí volání, takže patří na konec. Na CUDA se zatím nekreslí.</p>
+<table>
+  <tr><th>Parametr</th><th>Význam</th></tr>
+  <tr><td><code>font</code></td><td>písmo z <a href="#assetloader-font"><code>context.assets.font</code></a></td></tr>
+  <tr><td><code>x, y</code></td><td>levý horní roh v pixelech od levého horního rohu obrazu</td></tr>
+  <tr><td><code>utf8</code></td><td>text, <code>\n</code> začne nový řádek</td></tr>
+  <tr><td><code>color</code></td><td><code>a</code> = krytí</td></tr>
+  <tr><td><code>scale</code></td><td>zvětšení; ostřejší je písmo načtené rovnou v té velikosti</td></tr>
+</table>
+<pre><code>const std::string text = "Čas: " + std::to_string(int(state.cas)) + " s";
+const Assets::TextSize velikost = pismo-&gt;measure(text);
+const float vpravo = float(frame.viewport.width) - velikost.width - 12.0f;
+out.drawText(pismo, vpravo, 12.0f, text, Core::Color(255, 255, 255));</code></pre>
+
+<h3 id="drawrect">drawRect, drawImage</h3>
+<p><span class="thr render">render</span></p>
+<p><code>void drawRect(const ScreenRect&amp; where, const Core::Color&amp; color)</code><br><code>void drawImage(Assets::TextureHandle image, const ScreenRect&amp; where, const Core::Color&amp; tint = bílá, const ImagePart&amp; part = {})</code></p>
+<p>Obdélník jedné barvy, nebo obrázek přes hotový obraz: podklad pod text, ukazatel zdraví, ikona, zaměřovač. Poloprůhledná barva se s obrazem smíchá.</p>
+<table>
+  <tr><th>Parametr</th><th>Význam</th></tr>
+  <tr><td><code>where</code></td><td><code>{ x, y, šířka, výška }</code> v pixelech</td></tr>
+  <tr><td><code>color, tint</code></td><td>barva; u obrázku se jí násobí, bílá nic nemění</td></tr>
+  <tr><td><code>image</code></td><td>textura ze <code>setup</code>; může být i zachycený obraz</td></tr>
+  <tr><td><code>part</code></td><td>jen část obrázku, <code>{ u0, v0, u1, v1 }</code> od 0 do 1; prohozené hodnoty ho převrátí</td></tr>
+</table>
+<pre><code>out.drawRect({ 8.0f, 8.0f, 204.0f, 24.0f }, Core::Color(0, 0, 0, 160));
+out.drawRect({ 10.0f, 10.0f, 200.0f * 0.7f, 20.0f }, Core::Color(200, 40, 40));
+out.drawImage(zaznam, { 10.0f, 40.0f, 160.0f, 90.0f });</code></pre>
+
+<h2 id="data">4. Data: modely, textury, materiály</h2>
+<p>Všechno se registruje v <code>setup</code>. Registrace vrátí <b>handle</b>, malé číslo, kterým se na data odkazuješ. Neplatná data jsou chyba programátora: v ladicím překladu program zastaví, jinak se nahlásí a vrátí se neplatný handle.</p>
+
+<h3 id="assetloader-setroot">setRoot</h3>
+<p><span class="thr logic">logika</span></p>
+<p><code>void AssetLoader::setRoot(std::string_view directory, std::string_view marker)</code></p>
+<p>Nastaví složku s daty hry. Hledá ji v pracovní složce a kolem exe, takže funguje z Visual Studia i ze složky programu. Nenajde-li ji, vyhodí výjimku se všemi prohledanými místy.</p>
+<table>
+  <tr><th>Parametr</th><th>Význam</th></tr>
+  <tr><td><code>directory</code></td><td>jméno složky, nebo celá cesta</td></tr>
+  <tr><td><code>marker</code></td><td>soubor, podle kterého se pozná správná složka; prázdný = stačí, že složka existuje</td></tr>
+</table>
+<pre><code>context.assets.setRoot("data/moje_hra", "scena.txt");</code></pre>
+
+<h3 id="assetloader-mesh">mesh (soubor)</h3>
+<p><span class="thr logic">logika</span></p>
+<p><code>MeshHandle AssetLoader::mesh(std::string_view file)</code></p>
+<p>Načte model a zaregistruje ho. Tentýž soubor se načte jen jednou. Chybějící nebo vadný soubor vyhodí výjimku s cestou.</p>
+<table>
+  <tr><th>Parametr</th><th>Význam</th></tr>
+  <tr><td><code>file</code></td><td><code>.obj</code>, nebo rychlejší připravený <code>.glmesh</code>; cesta od kořene dat</td></tr>
+</table>
+<pre><code>const Assets::MeshHandle dum = context.assets.mesh("dum.obj");</code></pre>
+
+<h3 id="assetloader-texture">texture (soubor)</h3>
+<p><span class="thr logic">logika</span></p>
+<p><code>TextureHandle AssetLoader::texture(std::string_view file)</code></p>
+<p>Načte obrázek (PNG, JPEG, BMP) a zaregistruje ho jako texturu. Tentýž soubor se načte jen jednou.</p>
+<table>
+  <tr><th>Parametr</th><th>Význam</th></tr>
+  <tr><td><code>file</code></td><td>cesta od kořene dat</td></tr>
+</table>
+<pre><code>const Assets::TextureHandle cihly = context.assets.texture("cihly.jpg");
+const Assets::MaterialHandle zed = context.resources.materialRegister({
+    .shader = Assets::FragmentShaderId::TexturedLit,
+    .texture = cihly,
+});</code></pre>
+
+<h3 id="assetloader-font">font (písmo)</h3>
+<p><span class="thr logic">logika</span></p>
+<p><code>const Assets::Font* AssetLoader::font(const FontRequest&amp; request)</code></p>
+<p>Připraví systémové písmo pro <a href="#drawtext"><code>drawText</code></a>. Při startu se z něj jednou vyrobí obrázek se znaky, na disku nic nevzniká. Ukazatel platí po celý běh. Písmo, které v systému není, vyhodí výjimku.</p>
+<table>
+  <tr><th>Parametr</th><th>Význam</th></tr>
+  <tr><td><code>family</code></td><td>jméno písma, třeba <code>"Segoe UI"</code> nebo <code>"Consolas"</code></td></tr>
+  <tr><td><code>pixelHeight</code></td><td>velikost v pixelech, 4 až 256</td></tr>
+  <tr><td><code>bold</code></td><td>tučné</td></tr>
+  <tr><td><code>extraCharacters</code></td><td>znaky navíc; česká a běžná evropská písmena jsou vždy</td></tr>
+</table>
+<pre><code>const Assets::Font* nadpis = context.assets.font({
+    .family = "Segoe UI",
+    .pixelHeight = 28,
+    .bold = true,
+});</code></pre>
+
+<h3 id="assetloader-normalmap">normalMapFromHeight</h3>
+<p><span class="thr logic">logika</span> <span class="state plan">jen OpenGL a Direct3D 12</span></p>
+<p><code>TextureHandle AssetLoader::normalMapFromHeight(std::string_view file, float depth)</code></p>
+<p>Vyrobí normálovou mapu (nerovnosti, které jsou jen ve světle) z obrázku výšek. Stačí i obyčejná textura, která má prohlubně tmavší.</p>
+<table>
+  <tr><th>Parametr</th><th>Význam</th></tr>
+  <tr><td><code>file</code></td><td>obrázek výšek: černá dole, bílá nahoře</td></tr>
+  <tr><td><code>depth</code></td><td>o kolik je bílá nad černou v násobcích šířky textury; 0.02 je rozumný začátek, záporná prohodí důl a kopec</td></tr>
+</table>
+<pre><code>const Assets::MaterialHandle dlazba = context.resources.materialRegister({
+    .shader = Assets::FragmentShaderId::TexturedLit,
+    .texture = context.assets.texture("dlazba.jpg"),
+    .normalMap = context.assets.normalMapFromHeight("dlazba.jpg", 0.02f),
+    .specular = 0.05f,
+});</code></pre>
+
+<h3 id="assetloader-exists">exists, path, findDirectory</h3>
+<p><span class="thr logic">logika</span></p>
+<p><code>bool AssetLoader::exists(std::string_view file) / std::string AssetLoader::path(std::string_view file)</code><br><code>std::string AssetLoader::findDirectory(std::string_view directory, std::string_view marker)</code></p>
+<p><code>exists</code> zjistí, zda soubor existuje, <code>path</code> vrátí jeho celou cestu a <code>findDirectory</code> najde složku jako <code>setRoot</code>, jen ji nenastaví. Hodí se na nepovinné soubory, na vlastní formáty a na textury, které se načtou až za běhu.</p>
+<table>
+  <tr><th>Parametr</th><th>Význam</th></tr>
+  <tr><td><code>file</code></td><td>cesta od kořene dat</td></tr>
+  <tr><td><code>directory, marker</code></td><td>stejné jako u <code>setRoot</code></td></tr>
+</table>
+<pre><code>if (context.assets.exists("pocasi.txt"))
+{
+    nactiPocasi(context.assets.path("pocasi.txt"));   // tvoje funkce
+}</code></pre>
+
+<h3 id="meshregister">meshRegister</h3>
+<p><span class="thr logic">logika</span></p>
+<p><code>MeshHandle ResourceManager::meshRegister(Geometry::MeshData&amp;&amp; mesh)</code></p>
+<p>Zaregistruje model vyrobený v programu. Data si vezme, proto se předává dočasný objekt nebo <code>std::move</code>. Pomocné metody: <code>meshBounds(h)</code> vrátí obálku, <code>meshGet(h)</code> data, <code>meshIsValid(h)</code> řekne, zda handle platí.</p>
+<table>
+  <tr><th>Parametr</th><th>Význam</th></tr>
+  <tr><td><code>mesh</code></td><td><code>positions</code>, <code>indices</code> (po třech, proti směru hodin při pohledu na líc), nepovinně <code>uvs</code>, <code>normals</code>, <code>colors</code>, <code>custom</code></td></tr>
+</table>
+<pre><code>Geometry::MeshData trojuhelnik;
+trojuhelnik.positions = {
+    Vec4(-1.0f, 0.0f, 0.0f, 1.0f),
+    Vec4( 1.0f, 0.0f, 0.0f, 1.0f),
+    Vec4( 0.0f, 1.5f, 0.0f, 1.0f),
+};
+trojuhelnik.indices = { 0, 1, 2 };
+const Assets::MeshHandle mesh = context.resources.meshRegister(std::move(trojuhelnik));</code></pre>
+
+<h3 id="meshgetdynamic">meshGetDynamic</h3>
+<p><span class="thr render">render</span></p>
+<p><code>Geometry::MeshData&amp; ResourceManager::meshGetDynamic(MeshHandle h)</code></p>
+<p>Data modelu k přepsání za běhu. Měnit se smějí jen hodnoty vrcholů, ne počty ani indexy, a model nesmí být ve statické sadě. Takový model se přestane vynechávat mimo záběr. <b>Zatím ho žádný klient nepoužívá:</b> změnu je potřeba oznámit backendu a k tomu hra nemá metodu. Pro pohyb vrcholů použij vlastní vertex shader.</p>
+<table>
+  <tr><th>Parametr</th><th>Význam</th></tr>
+  <tr><td><code>h</code></td><td>handle modelu</td></tr>
+</table>
+
+<h3 id="textureregister">textureRegister</h3>
+<p><span class="thr logic">logika</span></p>
+<p><code>TextureHandle ResourceManager::textureRegister(TextureData&amp;&amp; texture)</code></p>
+<p>Zaregistruje obrázek vyrobený v programu, nebo prázdnou texturu, do které se bude kopírovat obraz (<code>copyColor</code>). Dále <code>textureGet(h)</code> a <code>textureIsValid(h)</code>.</p>
+<table>
+  <tr><th>Parametr</th><th>Význam</th></tr>
+  <tr><td><code>texture</code></td><td><code>width</code>, <code>height</code>, <code>pixels</code> (0xAARRGGBB, řádky shora dolů) a <code>dynamic</code> = obsah se mění za běhu</td></tr>
+</table>
+<pre><code>Assets::TextureData obraz;
+obraz.width = 256;
+obraz.height = 256;
+obraz.pixels.assign(size_t(256) * 256, 0xFF000000u);
+obraz.dynamic = true;                               // bude cílem copyColor
+zaznam = context.resources.textureRegister(std::move(obraz));</code></pre>
+
+<h3 id="materialregister">materialRegister</h3>
+<p><span class="thr logic">logika</span></p>
+<p><code>MaterialHandle ResourceManager::materialRegister(const Assets::Material&amp; material)</code></p>
+<p>Zaregistruje vzhled povrchu. Co má vypadat stejně, ať sdílí jeden handle: kreslí se pak najednou. <code>materialGet(h)</code> vrátí uložený materiál, <code>materialIsValid(h)</code> řekne, zda handle platí.</p>
+<table>
+  <tr><th>Parametr</th><th>Význam</th></tr>
+  <tr><td><code>material</code></td><td>jen položky, které chceš jinak než výchozí; tabulka níže</td></tr>
+</table>
+<pre><code>const Assets::MaterialHandle listi = context.resources.materialRegister({
+    .shader = Assets::FragmentShaderId::TexturedLit,
+    .texture = context.assets.texture("listi.png"),
+    .alphaTest = true,              // průhledná místa se vynechají
+    .alphaThreshold = 0.35f,        // plnější koruna než s výchozí polovinou
+    .shadowOpacity = 0.6f,          // stínem prosvítá světlo
+    .nearFadeStart = 1.5f,          // těsně u kamery zmizí
+    .nearFadeEnd = 0.45f,
+});</code></pre>
+
+<h3 id="material">Assets::Material: vzhled povrchu</h3>
+<p>Efekty označené <span class="state plan">karta</span> kreslí jen OpenGL a Direct3D 12, ostatní backendy je vynechají.</p>
+<table>
+  <tr><th>Položka</th><th>Výchozí</th><th>Význam</th></tr>
+  <tr><td><code>shader</code></td><td>Lambert</td><td><code>Solid</code> čistá barva, <code>Lambert</code> ploché světlo, <code>SmoothLambert</code> hladké světlo, <code>Textured</code> / <code>TexturedBilinear</code> / <code>TexturedAniso</code> textura bez světla (od nejhrubší), <code>TexturedLit</code> textura se světlem, <code>TexturedLitColored</code> navíc s barvami vrcholů, <code>UvDebug</code> ladicí</td></tr>
+  <tr><td><code>texture</code></td><td>žádná</td><td>obrázek povrchu</td></tr>
+  <tr><td><code>wireframe</code></td><td>false</td><td>jen hrany trojúhelníků</td></tr>
+  <tr><td><code>alphaTest</code></td><td>false</td><td>průhledná místa textury se vynechají: listí, tráva, ploty</td></tr>
+  <tr><td><code>alphaThreshold</code></td><td>0.5</td><td>od jaké alfy (0 až 1) pixel zůstane. Nižší = plnější listí, ale může být vidět lem; vyšší = tenčí tvary bez lemu</td></tr>
+  <tr><td><code>blend</code></td><td>false</td><td>průhlednost: voda, sklo, oheň. Kresli po neprůhledném</td></tr>
+  <tr><td><code>cullBack</code></td><td>false</td><td>nekreslit vnitřek uzavřených těles; u listí a látek nech vypnuté. Zrcadlený objekt by se ukázal zevnitř. Projekce musí být perspektivní; CUDA zatím kreslí obě strany</td></tr>
+  <tr><td><code>shadowOpacity</code></td><td>1</td><td>kolik světla povrch zastaví ve stínu, 0.6 = 40 % projde <span class="state plan">karta</span></td></tr>
+  <tr><td><code>normalMap, normalStrength</code></td><td>žádná, 1</td><td>nerovnosti ve světle a kolikrát jsou strmější <span class="state plan">karta</span></td></tr>
+  <tr><td><code>secondNormalScale, secondNormalMotion</code></td><td>0</td><td>táž mapa podruhé, hustší a s vlastním pohybem: vlny se přelévají <span class="state plan">karta</span></td></tr>
+  <tr><td><code>specular, shininess</code></td><td>0, 32</td><td>odlesk a jeho ostrost: voda 0.02 a 300, mokrý kámen 0.05 <span class="state plan">karta</span></td></tr>
+  <tr><td><code>softDistance</code></td><td>0</td><td>průhledný povrch u země a stěn plynule mizí na této vzdálenosti: mlha, kouř <span class="state plan">karta</span></td></tr>
+  <tr><td><code>distortion</code></td><td>0</td><td>povrch zvlní obraz za sebou: horký vzduch, sklo, voda. Potřebuje <code>blend</code>, <code>normalMap</code> a shader se světlem, jinak se povrch nenakreslí vůbec <span class="state plan">karta</span></td></tr>
+  <tr><td><code>nearFadeStart, nearFadeEnd</code></td><td>0</td><td>od kolika metrů před kamerou povrch mizí a kde už není <span class="state plan">karta</span></td></tr>
+  <tr><td><code>maxDistance</code></td><td>0</td><td>dál se objekt ve statické sadě nekreslí; 0 = bez omezení</td></tr>
+  <tr><td><code>motion</code></td><td>žádný</td><td>pohyb textury: <code>scrollU</code>, <code>scrollV</code> = opakování za sekundu; <code>columns</code>, <code>rows</code>, <code>frameRate</code> = střídání obrázků v mřížce</td></tr>
+  <tr><td><code>vertexShader</code></td><td>běžný</td><td>vlastní pohyb vrcholů: <code>&amp;Assets::kVertexProgram&lt;MujShader></code></td></tr>
+</table>
+<pre><code>// voda: dvě vrstvy vln, odlesk a lom obrazu pod hladinou
+const Assets::TextureHandle vlny = context.assets.normalMapFromHeight("vlny.png", 0.03f);
+const Assets::MaterialHandle voda = context.resources.materialRegister({
+    .shader = Assets::FragmentShaderId::TexturedLit,
+    .texture = context.assets.texture("voda.png"),
+    .blend = true,
+    .normalMap = vlny,
+    .specular = 0.02f,
+    .shininess = 300.0f,
+    .secondNormalScale = 1.7f,
+    .secondNormalMotion = { .scrollU = 0.03f, .scrollV = -0.05f },
+    .distortion = 0.05f,
+    .motion = { .scrollU = 0.02f, .scrollV = 0.04f },
+});
+
+// plamen: mřížka 4 x 4 obrázků, 16 za sekundu
+const Assets::MaterialHandle plamen = context.resources.materialRegister({
+    .shader = Assets::FragmentShaderId::TexturedAniso,
+    .texture = context.assets.texture("plamen.png"),
+    .blend = true,
+    .motion = { .columns = 4, .rows = 4, .frameRate = 16.0f },
+});</code></pre>
+
+<h3 id="meshinstance">Assets::MeshInstance: co se kreslí</h3>
+<p>Obyčejná hodnota, nikde se neregistruje. Smíš ji vytvořit a změnit kdykoli. Neměnné drž ve členech hry, měnící se ve stavu.</p>
+<table>
+  <tr><th>Položka</th><th>Výchozí</th><th>Význam</th></tr>
+  <tr><td><code>mesh</code></td><td>žádný</td><td>model; bez něj se tiše nic nenakreslí</td></tr>
+  <tr><td><code>material</code></td><td>výchozí</td><td>vzhled</td></tr>
+  <tr><td><code>color</code></td><td>šedá</td><td>odstín; různé odstíny se kreslí najednou</td></tr>
+  <tr><td><code>localTransform</code></td><td>jednotková</td><td>umístění uvnitř objektu; ve statické sadě rovnou místo ve světě</td></tr>
+  <tr><td><code>visibleFrom, visibleTo</code></td><td>0, 0</td><td>od jaké do jaké vzdálenosti se kreslí (jen statická sada); 0 = bez konce</td></tr>
+  <tr><td><code>casterDetail</code></td><td>1</td><td>0.5 = ve stínu se úrovně detailu střídají dřív</td></tr>
+  <tr><td><code>motionPhase</code></td><td>0</td><td>o kolik sekund je pohyb textur napřed, aby se stejné plameny nehýbaly společně</td></tr>
+</table>
+<pre><code>// dvě úrovně detailu téhož stromu: do 40 m podrobný, pak hrubý do 300 m
+const Mtx4 misto = Mtx4::Translation(12.0f, 0.0f, -7.0f);
+objekty.push_back(Assets::MeshInstance{
+    .mesh = context.assets.mesh("strom.glmesh"),
+    .localTransform = misto,
+    .visibleTo = 40.0f,
+});
+objekty.push_back(Assets::MeshInstance{
+    .mesh = context.assets.mesh("strom_hruby.glmesh"),
+    .localTransform = misto,
+    .visibleFrom = 40.0f,
+    .visibleTo = 300.0f,
+});</code></pre>
+
+<h3 id="staticsetregister">staticSetRegister</h3>
+<p><span class="thr logic">logika</span></p>
+<p><code>StaticSetHandle ResourceManager::staticSetRegister(const std::vector&lt;MeshInstance>&amp; instances)</code></p>
+<p>Připraví sadu nehybných objektů pro <code>drawStatic</code>, <code>castShadows</code> a <code>addPointLight</code>. Objekty se zkopírují a pak už je nejde posunout, přebarvit ani skrýt. Volej až po registraci modelů a materiálů. <code>staticSetIsValid(h)</code> řekne, zda handle platí.</p>
+<table>
+  <tr><th>Parametr</th><th>Význam</th></tr>
+  <tr><td><code>instances</code></td><td>objekty; místo ve světě je jejich <code>localTransform</code></td></tr>
+</table>
+<pre><code>std::vector&lt;Assets::MeshInstance&gt; objekty;
+for (int i = 0; i &lt; 1000; ++i)
+{
+    objekty.push_back(Assets::MeshInstance{
+        .mesh = context.assets.mesh("kamen.obj"),
+        .localTransform = Mtx4::Translation(float(i % 40) * 5.0f, 0.0f, float(i / 40) * 5.0f),
+    });
+}
+svet = context.resources.staticSetRegister(objekty);</code></pre>
+
+<h3 id="textureregisterstreamed">textureRegisterStreamed</h3>
+<p><span class="thr logic">logika</span></p>
+<p><code>TextureHandle ResourceManager::textureRegisterStreamed(TextureHandle fallback)</code></p>
+<p>Místo pro texturu, která se načte až za běhu. Dokud obsah nemá, kreslí se náhradní. Náhradní může být jiné takové místo, takže vznikne řada kvalit od hrubé po jemnou. Dále <code>textureIsStreamed(h)</code> a <code>textureFallback(h)</code>.</p>
+<table>
+  <tr><th>Parametr</th><th>Význam</th></tr>
+  <tr><td><code>fallback</code></td><td>už registrovaná textura, ne dynamická</td></tr>
+</table>
+<pre><code>const Assets::TextureHandle hruba = context.assets.texture("teren_4m.jpg");
+podrobna = context.resources.textureRegisterStreamed(hruba);     // zatím kreslí hrubou
+cestaPodrobne = context.assets.path("teren_1m.jpg");</code></pre>
+
+<h3 id="texturestreaming-load">load, release, isLoadRequested</h3>
+<p><span class="thr logic">logika</span></p>
+<p><code>bool TextureStreaming::load(TextureHandle slot, const std::string&amp; path) / bool release(TextureHandle slot)</code><br><code>bool isLoadRequested(TextureHandle slot) const</code></p>
+<p>Volá se v <code>update</code> přes <code>step.textures</code>. <code>load</code> začne texturu načítat na pozadí, <code>release</code> ji uvolní. Nic nečeká a stejný požadavek smíš opakovat každý krok zadarmo, takže prostě říkej, co chceš. Engine sám nic nezkouší znovu: po nepovedeném načtení <code>load</code> 2 sekundy vrací <code>false</code> a pak ho zase přijme, po dalších chybách s delším odstupem. I proto ho volej každý krok. Víc na stránce <a href="streamovani-textur.html">Streamování textur</a>.</p>
+<table>
+  <tr><th>Parametr</th><th>Význam</th></tr>
+  <tr><td><code>slot</code></td><td>místo z <code>textureRegisterStreamed</code></td></tr>
+  <tr><td><code>path</code></td><td>celá cesta k souboru</td></tr>
+  <tr><td>vrací</td><td><code>load</code> a <code>release</code>: <code>false</code> = teď to nejde, zkus to v příštím kroku; <code>isLoadRequested</code>: má podle posledního příkazu obsah mít?</td></tr>
+</table>
+<pre><code>const float vzdalenost = std::abs(state.poloha.x - 100.0f);
+if (vzdalenost &lt; 150.0f)
+{
+    step.textures.load(podrobna, cestaPodrobne);
+}
+else if (vzdalenost &gt; 200.0f)          // rezerva, ať se na hranici nepřepíná pořád
+{
+    step.textures.release(podrobna);
+}</code></pre>
+
+<h3 id="texturesetdebugtint">textureSetDebugTint</h3>
+<p><span class="thr logic">logika</span></p>
+<p><code>void ResourceManager::textureSetDebugTint(TextureHandle h, uint32_t argb)</code></p>
+<p>Ladicí barva textury pro <code>setDebugTint</code>. Dej každé kvalitě jinou a uvidíš, která se kde kreslí.</p>
+<table>
+  <tr><th>Parametr</th><th>Význam</th></tr>
+  <tr><td><code>h</code></td><td>textura</td></tr>
+  <tr><td><code>argb</code></td><td>barva, kterou se výsledek vynásobí</td></tr>
+</table>
+<pre><code>context.resources.textureSetDebugTint(podrobna, 0xFFFF8080u);   // podrobná je načervenalá</code></pre>
+
+<h2 id="tvary">5. Tvary a kamera: Geometry</h2>
+<p>Hotové tvary pro zkoušení i pro hru. Tělesa jsou vystředěná v počátku, osa je Y; ploché tvary leží v rovině XY lícem k +Z.</p>
+
+<h3 id="meshfactory-ploche">Ploché tvary</h3>
+<p><span class="thr any">kterékoli vlákno</span></p>
+<p><code>MeshData MeshFactory::CreateQuad(float size = 1) / CreateTriangle(float size = 1)</code><br><code>MeshData MeshFactory::CreateQuadFrame(float size = 1, float thickness = 0.05f)</code></p>
+<p>Čtverec, rovnostranný trojúhelník a rámeček. Souřadnice textury má z nich jen čtverec, proto se hodí na obrázky, cedule a plameny.</p>
+<table>
+  <tr><th>Parametr</th><th>Význam</th></tr>
+  <tr><td><code>size</code></td><td>délka strany</td></tr>
+  <tr><td><code>thickness</code></td><td>tloušťka rámečku</td></tr>
+</table>
+<pre><code>const Assets::MeshInstance cedule{
+    .mesh = context.resources.meshRegister(Geometry::MeshFactory::CreateQuad(2.0f)),
+    .material = context.resources.materialRegister({
+        .shader = Assets::FragmentShaderId::TexturedAniso,
+        .texture = context.assets.texture("cedule.png"),
+    }),
+};</code></pre>
+
+<h3 id="meshfactory-telesa">Tělesa</h3>
+<p><span class="thr any">kterékoli vlákno</span></p>
+<p><code>MeshData MeshFactory::CreateCube(float side = 1) / CreateSphere(float radius = 1, uint32_t segments = 16)</code><br><code>CreateCylinder(float radius = 1, float height = 1, uint32_t segments = 16)</code><br><code>CreateIcosan(float radius = 1) / CreateIcosphere(float radius = 1, uint32_t subdivisions = 1)</code></p>
+<p>Krychle, koule, válec, dvacetistěn a koule z něj. <code>CreateIcosphere</code> má trojúhelníky všude stejně velké, <code>CreateSphere</code> je má u pólů menší.</p>
+<table>
+  <tr><th>Parametr</th><th>Význam</th></tr>
+  <tr><td><code>side, radius, height</code></td><td>rozměry</td></tr>
+  <tr><td><code>segments</code></td><td>počet dílků po obvodu; víc = hladší, pod 3 vznikne prázdný tvar</td></tr>
+  <tr><td><code>subdivisions</code></td><td>kolikrát se trojúhelníky rozdělí, pokaždé je jich 4× víc; 3 až 4 obvykle stačí</td></tr>
+</table>
+<pre><code>Geometry::MeshData koule = Geometry::MeshFactory::CreateIcosphere(0.5f, 3);
+Geometry::MeshModifier::SmoothNormals(koule);
+const Assets::MeshInstance mic{
+    .mesh = context.resources.meshRegister(std::move(koule)),
+    .material = context.resources.materialRegister({ .shader = Assets::FragmentShaderId::SmoothLambert }),   // bez plošek
+};</code></pre>
+
+<h3 id="meshfactory-teren">CreateGridHeightmap</h3>
+<p><span class="thr any">kterékoli vlákno</span></p>
+<p><code>MeshData MeshFactory::CreateGridHeightmap(uint32_t size, float spacing, float amplitude, uint32_t seed, float uvRepeat = 16, const std::function&lt;float(float x, float y)>&amp; heightScale = {})</code></p>
+<p>Náhodný zvlněný terén. Vznikne v rovině XY s výškou v ose Z, takže ho pro svět s osou Y nahoru otoč.</p>
+<table>
+  <tr><th>Parametr</th><th>Význam</th></tr>
+  <tr><td><code>size</code></td><td>počet vrcholů na stranu</td></tr>
+  <tr><td><code>spacing</code></td><td>rozestup vrcholů v metrech; strana měří (size − 1) × spacing</td></tr>
+  <tr><td><code>amplitude</code></td><td>výška kopců</td></tr>
+  <tr><td><code>seed</code></td><td>číslo náhody, stejné dá stejný terén</td></tr>
+  <tr><td><code>uvRepeat</code></td><td>po kolika metrech se opakuje textura</td></tr>
+  <tr><td><code>heightScale</code></td><td>nepovinná funkce, která výšku místně násobí: 0 = rovina pod silnicí, 1 = beze změny</td></tr>
+</table>
+<pre><code>Geometry::MeshData teren = Geometry::MeshFactory::CreateGridHeightmap(
+    257, 4.0f, 30.0f, 7, 8.0f,
+    [](float x, float) { return std::abs(x - 512.0f) &lt; 10.0f ? 0.0f : 1.0f; });   // rovný pruh pro cestu
+teren.applyTransformation(Mtx4::RotationX(-Math::deg2rad(90.0f)));   // výška do osy Y
+const Assets::MeshHandle zeme = context.resources.meshRegister(std::move(teren));</code></pre>
+
+<h3 id="meshmodifier-smooth">SmoothNormals</h3>
+<p><span class="thr any">kterékoli vlákno</span></p>
+<p><code>void MeshModifier::SmoothNormals(MeshData&amp; mesh, float creaseDegrees = 40)</code></p>
+<p>Dopočítá směry povrchu ve vrcholech, takže oblý tvar vypadá hladce, i když je z plošek. Funguje se shaderem <code>SmoothLambert</code> a s každým materiálem, který má normálovou mapu nebo odlesk.</p>
+<table>
+  <tr><th>Parametr</th><th>Význam</th></tr>
+  <tr><td><code>mesh</code></td><td>upraví se na místě, na ostrých hranách přibudou vrcholy</td></tr>
+  <tr><td><code>creaseDegrees</code></td><td>hrana ostřejší než tento úhel zůstane ostrá</td></tr>
+</table>
+<pre><code>Geometry::MeshData valec = Geometry::MeshFactory::CreateCylinder(0.5f, 2.0f, 24);
+Geometry::MeshModifier::SmoothNormals(valec, 40.0f);   // plášť hladký, hrana podstavy ostrá
+const Assets::MeshInstance sloup{
+    .mesh = context.resources.meshRegister(std::move(valec)),
+    .material = context.resources.materialRegister({ .shader = Assets::FragmentShaderId::SmoothLambert }),
+};</code></pre>
+
+<h3 id="meshmodifier-subdivide">Subdivide</h3>
+<p><span class="thr any">kterékoli vlákno</span></p>
+<p><code>void MeshModifier::Subdivide(MeshData&amp; mesh)</code></p>
+<p>Každý trojúhelník rozdělí na čtyři. Tvar se nezmění, jen má víc vrcholů, což potřebuje třeba vlnění vlastním shaderem. Použij jen na tvary bez textury a normál, ty nedopočítá.</p>
+<table>
+  <tr><th>Parametr</th><th>Význam</th></tr>
+  <tr><td><code>mesh</code></td><td>upraví se na místě</td></tr>
+</table>
+<pre><code>Geometry::MeshData plocha = Geometry::MeshFactory::CreateCube(4.0f);
+Geometry::MeshModifier::Subdivide(plocha);
+Geometry::MeshModifier::Subdivide(plocha);   // 16x víc trojúhelníků</code></pre>
+
+<h3 id="camera">Camera</h3>
+<p><span class="thr any">kterékoli vlákno</span></p>
+<p><code>Geometry::Camera(const Vec4&amp; pos, const Vec4&amp; target, const Vec4&amp; up, float fov, float nearZ, float farZ)</code><br><code>Mtx4 calculateViewMatrix() const / void lookAtFrom(const Vec4&amp; pos, const Vec4&amp; target)</code></p>
+<p>Kamera jako obyčejná hodnota. Když se hýbe, dej ji do stavu a prolínej ji přes <code>Lerp</code>. <code>lookAtFrom</code> ji přestaví, <code>calculateViewMatrix</code> dá matici pro <code>setView</code>.</p>
+<table>
+  <tr><th>Parametr</th><th>Význam</th></tr>
+  <tr><td><code>pos, target</code></td><td>kde stojí a kam kouká; nesmějí být stejné</td></tr>
+  <tr><td><code>up</code></td><td>kde je nahoře, obvykle <code>Vec4(0, 1, 0, 0)</code></td></tr>
+  <tr><td><code>fov</code></td><td>svislý zorný úhel v radiánech, 45 až 75 stupňů</td></tr>
+  <tr><td><code>nearZ, farZ</code></td><td>nejbližší a nejvzdálenější viditelná vzdálenost; <code>nearZ</code> nedávej zbytečně malé, zhorší to přesnost v dálce</td></tr>
+</table>
+<pre><code>Geometry::Camera kamera(Vec4(0, 2, 6, 1), Vec4(0, 1, 0, 1), Vec4(0, 1, 0, 0),
+                        Math::deg2rad(60.0f), 0.1f, 1000.0f);
+
+// kamera za hráčem
+const Vec4 hrac(10.0f, 0.0f, 3.0f, 1.0f);
+kamera.lookAtFrom(hrac + Vec4(0.0f, 2.5f, 5.0f, 0.0f), hrac + Vec4(0.0f, 1.5f, 0.0f, 0.0f));</code></pre>
+
+<h3 id="nearplanefor">nearPlaneFor</h3>
+<p><span class="thr any">kterékoli vlákno</span></p>
+<p><code>float Geometry::nearPlaneFor(float clearance, float fovRad, float aspect)</code></p>
+<p>Největší <code>nearZ</code>, při kterém kamera neprořízne blízkou stěnu. Spoj ji s <code>distanceToNearest</code>: u stěny se <code>nearZ</code> zmenší, jinde zůstane velké.</p>
+<table>
+  <tr><th>Parametr</th><th>Význam</th></tr>
+  <tr><td><code>clearance</code></td><td>volná vzdálenost kolem kamery</td></tr>
+  <tr><td><code>fovRad, aspect</code></td><td>zorný úhel a poměr stran</td></tr>
+</table>
+<pre><code>const float volno = Physics::distanceToNearest(pevnySvet, state.kamera, 1.0f);   // odkud se kreslí
+const float blizka = std::max(0.02f, Geometry::nearPlaneFor(volno, Math::deg2rad(60.0f), frame.viewport.computeAspectRatio()));
+out.setProjection(Mtx4::Perspective(Math::deg2rad(60.0f), frame.viewport.computeAspectRatio(), blizka, 1000.0f));</code></pre>
+
+<h2 id="fyzika">6. Kolize a pohyb: Physics</h2>
+<p>Pevný svět z trojúhelníků a pohyb v něm. Co je pevné, rozhoduje hra: listí, trávu a vodu tam nedávej. Dotazy nealokují paměť a smějí se volat z kteréhokoli vlákna.</p>
+
+<h3 id="collisionworld">CollisionWorld a appendTriangles</h3>
+<p><span class="thr logic">logika</span></p>
+<p><code>void appendTriangles(std::vector&lt;CollisionTriangle>&amp; out, const MeshData&amp; mesh, const Mtx4&amp; transform)</code><br><code>CollisionWorld(const std::vector&lt;CollisionTriangle>&amp; triangles)</code></p>
+<p>Z modelů sestaví svět, do kterého se dá narazit. <code>appendTriangles</code> přidá jeden umístěný model, konstruktor <code>CollisionWorld</code> z nasbíraných trojúhelníků postaví strom pro rychlé hledání. Dělej to jednou v <code>setup</code>. <code>triangleCount()</code> vrátí jejich počet.</p>
+<table>
+  <tr><th>Parametr</th><th>Význam</th></tr>
+  <tr><td><code>out</code></td><td>pole, do kterého se trojúhelníky přidávají</td></tr>
+  <tr><td><code>mesh</code></td><td>model; klidně jednodušší, než jaký se kreslí</td></tr>
+  <tr><td><code>transform</code></td><td>kde stojí ve světě</td></tr>
+</table>
+<pre><code>std::vector&lt;Physics::CollisionTriangle&gt; trojuhelniky;
+for (const Assets::MeshInstance&amp; objekt : objekty)
+{
+    Physics::appendTriangles(trojuhelniky, context.resources.meshGet(objekt.mesh), objekt.localTransform);
+}
+pevnySvet = Physics::CollisionWorld(trojuhelniky);</code></pre>
+
+<h3 id="movecharacter">moveCharacter</h3>
+<p><span class="thr logic">logika</span></p>
+<p><code>CharacterState moveCharacter(const CollisionWorld&amp; world, const CharacterShape&amp; shape, const CharacterState&amp; state, const Vec4&amp; walkVelocity, float dt)</code></p>
+<p>Jeden krok chodící postavy. Klouže podél stěn, vychází schody, po prudkém svahu sjede a bez země pod nohama padá. Vrátí nový stav, ten si ulož do stavu hry.</p>
+<table>
+  <tr><th>Parametr</th><th>Význam</th></tr>
+  <tr><td><code>world</code></td><td>pevný svět</td></tr>
+  <tr><td><code>shape</code></td><td><code>radius</code> 0.35, <code>height</code> 1.8, <code>stepHeight</code> 0.4 (nejvyšší schod), <code>maxSlope</code> 45 (stupně), <code>gravity</code> 9.81, <code>maxFallSpeed</code> 50</td></tr>
+  <tr><td><code>state</code></td><td><code>feet</code> = kde stojí, <code>fallSpeed</code>, <code>grounded</code> = stojí na zemi</td></tr>
+  <tr><td><code>walkVelocity</code></td><td>kam a jak rychle chce jít v m/s, výška se nebere</td></tr>
+  <tr><td><code>dt</code></td><td>délka kroku</td></tr>
+</table>
+<pre><code>const Physics::CharacterShape telo{ .radius = 0.35f, .height = 1.8f, .stepHeight = 0.4f };
+Vec4 chuze(0.0f, 0.0f, 0.0f, 0.0f);
+if (step.input.keyboard.isDown(Input::KeyMap::KEY_UP))
+{
+    chuze.z = -3.0f;               // 3 m/s dopředu
+}
+state.postava = Physics::moveCharacter(pevnySvet, telo, state.postava, chuze, step.dt);</code></pre>
+
+<h3 id="movesphere">moveSphere</h3>
+<p><span class="thr logic">logika</span></p>
+<p><code>Vec4 moveSphere(const CollisionWorld&amp; world, float radius, const Vec4&amp; position, const Vec4&amp; displacement)</code></p>
+<p>Posune kouli o kus a vrátí nový střed. Stěnou neprojde, klouže podél ní, tíhu nezná. Hodí se na létající kameru, drona nebo rybu.</p>
+<table>
+  <tr><th>Parametr</th><th>Význam</th></tr>
+  <tr><td><code>radius</code></td><td>odstup od stěn, musí být kladný</td></tr>
+  <tr><td><code>position</code></td><td>střed koule</td></tr>
+  <tr><td><code>displacement</code></td><td>o kolik se chce posunout v tomto kroku</td></tr>
+</table>
+<pre><code>state.poloha = Physics::moveSphere(pevnySvet, 0.3f, state.poloha, Vec4(0.0f, 0.0f, -8.0f * step.dt, 0.0f));</code></pre>
+
+<h3 id="sweepsphere">sweepSphere</h3>
+<p><span class="thr any">kterékoli vlákno</span></p>
+<p><code>std::optional&lt;SweepHit> sweepSphere(const CollisionWorld&amp; world, float radius, const Vec4&amp; from, const Vec4&amp; displacement)</code></p>
+<p>Zjistí, kam až koule rovně dojede, ale nic neposune. S poloměrem 0 je to paprsek: kam míří střela, na co se hráč dívá, jestli je mezi hlavou a kamerou zeď.</p>
+<table>
+  <tr><th>Parametr</th><th>Význam</th></tr>
+  <tr><td><code>radius</code></td><td>0 = paprsek</td></tr>
+  <tr><td><code>from, displacement</code></td><td>odkud a jaký posun, ne cílový bod</td></tr>
+  <tr><td>vrací</td><td>nic = cesta je volná; jinak <code>fraction</code> (jakou část cesty urazila, 0 až 1) a <code>normal</code> (směr od překážky)</td></tr>
+</table>
+<pre><code>// kamera za postavou, která nezajede do zdi
+const Vec4 hlava = state.poloha + Vec4(0.0f, 1.7f, 0.0f, 0.0f);
+const Vec4 dozadu(0.0f, 0.5f, 4.0f, 0.0f);
+float cast = 1.0f;
+if (const auto naraz = Physics::sweepSphere(pevnySvet, 0.2f, hlava, dozadu))
+{
+    cast = naraz-&gt;fraction;
+}
+state.kamera = hlava + dozadu * cast;</code></pre>
+
+<h3 id="distancetonearest">distanceToNearest</h3>
+<p><span class="thr any">kterékoli vlákno</span></p>
+<p><code>float distanceToNearest(const CollisionWorld&amp; world, const Vec4&amp; point, float maxDistance)</code></p>
+<p>Jak daleko je od bodu nejbližší pevná plocha. Hodí se pro blízkou rovinu kamery nebo na varování před nárazem.</p>
+<table>
+  <tr><th>Parametr</th><th>Význam</th></tr>
+  <tr><td><code>point</code></td><td>odkud se měří</td></tr>
+  <tr><td><code>maxDistance</code></td><td>dál se nehledá a vrátí se tahle hodnota</td></tr>
+</table>
+<pre><code>const bool blizkoSteny = Physics::distanceToNearest(pevnySvet, state.poloha, 2.0f) &lt; 0.5f;</code></pre>
+
+<h3 id="visitnear">visitNear</h3>
+<p><span class="thr any">kterékoli vlákno</span></p>
+<p><code>void CollisionWorld::visitNear(const CollisionBox&amp; box, Visit&amp;&amp; visit) const</code></p>
+<p>Projde trojúhelníky, jejichž obálka zasahuje do kvádru. Základ pro vlastní kolizi, kterou engine nemá. Přesný dotyk si ověř sám.</p>
+<table>
+  <tr><th>Parametr</th><th>Význam</th></tr>
+  <tr><td><code>box</code></td><td><code>min</code> a <code>max</code> roh kvádru ve světě</td></tr>
+  <tr><td><code>visit</code></td><td>funkce, která dostane <code>const CollisionTriangle&amp;</code> s body <code>a</code>, <code>b</code>, <code>c</code></td></tr>
+</table>
+<pre><code>size_t pocet = 0;
+const Physics::CollisionBox okoli{ Vec4(-1, 0, -1, 1), Vec4(1, 2, 1, 1) };
+pevnySvet.visitNear(okoli, [&amp;pocet](const Physics::CollisionTriangle&amp;) { ++pocet; });</code></pre>
+
+<h3 id="bicyclemodel">BicycleModel</h3>
+<p><span class="thr logic">logika</span></p>
+<p><code>class Physics::BicycleModel(float wheelRadius, float wheelBase, float wheelTrack, float maxSteerAngle)</code></p>
+<p>Jednoduchý model auta bez smyku. Obyčejná hodnota do stavu hry, prolíná se přes <code>Slerp</code>. Nemá výchozí konstruktor, ve stavu ji proto zapiš jako <code>Physics::BicycleModel auto_ = Physics::BicycleModel::Basic();</code>. Každý krok uprav rychlost a natočení kol a zavolej <code>update</code>.</p>
+<table>
+  <tr><th>Parametr</th><th>Význam</th></tr>
+  <tr><td>konstruktor</td><td>poloměr kola, rozvor, rozchod (m) a největší natočení kol (rad); <code>BicycleModel::Basic()</code> dá rozumné auto</td></tr>
+  <tr><td><code>update(dt)</code></td><td>posune auto o krok</td></tr>
+  <tr><td><code>accelerate(dv)</code></td><td>přičte k rychlosti, záporné zpomaluje až do couvání</td></tr>
+  <tr><td><code>brake(decrement)</code></td><td>ubere rychlost k nule, nikdy ne přes ni</td></tr>
+  <tr><td><code>steer(dAngle)</code></td><td>natočí kola, kladné doleva</td></tr>
+  <tr><td><code>steerReset(dt)</code></td><td>vrací kola zpět rovně</td></tr>
+  <tr><td><code>getTransformation()</code></td><td>matice pro <code>drawMesh</code>; dále <code>getSpeed()</code>, <code>getPosition()</code>, <code>getHeading()</code>, <code>getSteerAngle()</code></td></tr>
+</table>
+<pre><code>const Input::Keyboard&amp; klavesy = step.input.keyboard;
+if (klavesy.isDown(Input::KeyMap::KEY_UP))
+{
+    state.auto_.accelerate(6.0f * step.dt);        // 6 m/s za sekundu
+}
+if (klavesy.isDown(Input::KeyMap::KEY_SPACE))
+{
+    state.auto_.brake(12.0f * step.dt);
+}
+if (klavesy.isDown(Input::KeyMap::KEY_LEFT))
+{
+    state.auto_.steer(1.2f * step.dt);
+}
+else
+{
+    state.auto_.steerReset(step.dt);
+}
+state.auto_.update(step.dt);</code></pre>
+
+<h2 id="vstup">7. Vstup: step.input</h2>
+<p>Čte se v <code>update</code>. Po celý krok se nemění a krátké stisknutí se neztratí. Víc na stránce <a href="vstup.html">Vstup</a>.</p>
+
+<h3 id="keyboard">Keyboard: klávesnice</h3>
+<p><span class="thr logic">logika</span></p>
+<p><code>bool Keyboard::isDown(KeyMap key) / wasPressed(KeyMap key) / wasReleased(KeyMap key)</code></p>
+<p><code>isDown</code> = klávesa je držená (chůze), <code>wasPressed</code> = právě stisknutá (skok, přepnutí), <code>wasReleased</code> = právě puštěná.</p>
+<table>
+  <tr><th>Parametr</th><th>Význam</th></tr>
+  <tr><td><code>key</code></td><td><code>Input::KeyMap::KEY_…</code>, seznam je v <code>Keymap.h</code></td></tr>
+</table>
+<pre><code>if (step.input.keyboard.wasPressed(Input::KeyMap::KEY_SPACE))
+{
+    state.ladeni = !state.ladeni;    // jedno stisknutí = jedno přepnutí
+}</code></pre>
+
+<h3 id="textinput">TextInput: psaný text</h3>
+<p><span class="thr logic">logika</span></p>
+<p><code>for (const TypedCharacter&amp; znak : step.input.text)</code></p>
+<p>Znaky, které hráč od minulého kroku napsal podle své klávesnice: s diakritikou, velkými písmeny a opakováním držené klávesy. Na jméno hráče nebo chat; na ovládání slouží <code>keyboard</code>. Zapíná se <code>settings.textInput</code>.</p>
+<table>
+  <tr><th>Parametr</th><th>Význam</th></tr>
+  <tr><td><code>character</code></td><td>znak Unicode; i 8 = Backspace, 9 = Tab, 13 = Enter, 27 = Esc</td></tr>
+  <tr><td><code>key</code></td><td>klávesa, která ho napsala</td></tr>
+</table>
+<pre><code>for (const Input::TypedCharacter&amp; znak : step.input.text)
+{
+    if (znak.character == 13)      // Enter
+    {
+        state.ladeni = false;
+    }
+}</code></pre>
+
+<h3 id="mouse">Mouse: myš</h3>
+<p><span class="thr logic">logika</span></p>
+<p><code>int Mouse::x() / y() / deltaX() / deltaY() / motionX() / motionY(), float wheel(), bool isLocked()</code><br><code>bool Mouse::isDown(MouseButton b) / wasPressed(MouseButton b) / wasReleased(MouseButton b)</code></p>
+<p>Kurzor, pohyb, kolečko a tlačítka. Pro rozhlížení zapni <code>settings.mouseLook</code> a čti <code>motionX</code> / <code>motionY</code>: měří pohyb myši samotné, bez zrychlení Windows a bez okrajů obrazovky.</p>
+<table>
+  <tr><th>Parametr</th><th>Význam</th></tr>
+  <tr><td><code>x, y</code></td><td>kurzor v okně v pixelech, od levého horního rohu</td></tr>
+  <tr><td><code>deltaX, deltaY</code></td><td>posun kurzoru od minulého kroku (tažení)</td></tr>
+  <tr><td><code>motionX, motionY</code></td><td>pohyb zamčené myši</td></tr>
+  <tr><td><code>wheel</code></td><td>otočení kolečka v zarážkách, dopředu kladné</td></tr>
+  <tr><td><code>isLocked</code></td><td>je kurzor zamčený?</td></tr>
+  <tr><td><code>b</code></td><td><code>Input::MouseButton::Left</code>, <code>Right</code>, <code>Middle</code></td></tr>
+</table>
+<pre><code>const Input::Mouse&amp; mys = step.input.mouse;
+if (mys.isLocked())
+{
+    constexpr float kCitlivost = 0.002f;     // radiánů na jednotku myši
+    state.yaw += float(mys.motionX()) * kCitlivost;
+    state.pitch = std::clamp(state.pitch - float(mys.motionY()) * kCitlivost, -1.5f, 1.5f);
+}
+state.rychlost *= std::pow(1.2f, mys.wheel());</code></pre>
+
+<h3 id="racingwheel">RacingWheel: volant</h3>
+<p><span class="thr logic">logika</span></p>
+<p><code>bool RacingWheel::isActive(), float steering() / throttle() / brake() / clutch(), int gear()</code><br><code>bool isDown(WheelButton b) / wasPressed(WheelButton b) / wasReleased(WheelButton b)</code></p>
+<p>Volant Logitech G27 a G29 s pedály a řadicí pákou. Zapíná se <code>settings.racingWheel</code>. Bez volantu jsou všechny hodnoty v klidu, proto se nejdřív zeptej <code>isActive</code> a jinak řiď klávesnicí.</p>
+<table>
+  <tr><th>Parametr</th><th>Význam</th></tr>
+  <tr><td><code>steering</code></td><td>−1 vlevo až +1 <b>vpravo</b></td></tr>
+  <tr><td><code>throttle, brake, clutch</code></td><td>pedály 0 až 1</td></tr>
+  <tr><td><code>gear</code></td><td>−1 zpátečka, 0 neutrál, 1 až 6</td></tr>
+  <tr><td><code>b</code></td><td><code>Input::WheelButton::ShiftUp</code>, <code>ShiftDown</code> (pádla)</td></tr>
+</table>
+<pre><code>const Input::RacingWheel&amp; volant = step.input.wheel;
+if (volant.isActive())
+{
+    state.auto_.accelerate(volant.throttle() * 6.0f * step.dt);
+    state.auto_.brake(volant.brake() * 12.0f * step.dt);
+}</code></pre>
+
+<h2 id="matematika">8. Matematika a výpisy</h2>
+<p>Typy <code>Mtx4</code>, <code>Vec4</code> a <code>Quaternion</code> jsou bez jmenného prostoru. Matice se násobí zprava doleva: nejdřív se provede ta nejvíc vpravo. Úhly jsou v radiánech, převádí <code>Math::deg2rad</code>.</p>
+
+<h3 id="mtx4">Mtx4: umístění</h3>
+<p><span class="thr any">kterékoli vlákno</span></p>
+<p><code>static Mtx4 Mtx4::Identity() / Translation(float x, float y, float z) / Scaling(float x, float y, float z) / Scaling(float factor)</code><br><code>static Mtx4 Mtx4::RotationX(float a) / RotationY(float a) / RotationZ(float a)</code></p>
+<p>Základní umístění objektu: beze změny, posun, zvětšení, otočení kolem osy.</p>
+<table>
+  <tr><th>Parametr</th><th>Význam</th></tr>
+  <tr><td><code>x, y, z</code></td><td>posun, nebo zvětšení v jednotlivých osách; záporné zvětšení zrcadlí a prohodí líc a rub, takže objekt bude špatně osvětlený</td></tr>
+  <tr><td><code>factor</code></td><td>stejné zvětšení všude</td></tr>
+  <tr><td><code>a</code></td><td>úhel v radiánech</td></tr>
+</table>
+<pre><code>// zvětši, otoč a pak postav na místo (čte se zprava)
+const Mtx4 umisteni = Mtx4::Translation(5.0f, 0.0f, -3.0f)
+    * Mtx4::RotationY(Math::deg2rad(30.0f))
+    * Mtx4::Scaling(2.0f);
+out.drawMesh(umisteni, krychle);</code></pre>
+
+<h3 id="mtx4-kamera">Mtx4: kamera</h3>
+<p><span class="thr any">kterékoli vlákno</span></p>
+<p><code>static Mtx4 Mtx4::LookAt(const Vec4&amp; eye, const Vec4&amp; target, const Vec4&amp; up)</code><br><code>static Mtx4 Mtx4::Perspective(float fov, float aspect, float nearZ, float farZ)</code></p>
+<p>Matice pro <code>setView</code> a <code>setProjection</code>. Kamera hledí podél −Z, doprava je +X, nahoru +Y.</p>
+<table>
+  <tr><th>Parametr</th><th>Význam</th></tr>
+  <tr><td><code>eye, target, up</code></td><td>odkud, kam, kde je nahoře (nesmí být rovnoběžné s pohledem)</td></tr>
+  <tr><td><code>fov</code></td><td>svislý zorný úhel v radiánech</td></tr>
+  <tr><td><code>aspect</code></td><td>šířka / výška obrazu</td></tr>
+  <tr><td><code>nearZ, farZ</code></td><td>0 &lt; nearZ &lt; farZ</td></tr>
+</table>
+<pre><code>out.setProjection(Mtx4::Perspective(Math::deg2rad(50.0f), frame.viewport.computeAspectRatio(), 0.1f, 2000.0f));</code></pre>
+
+<h3 id="quaternion">Quaternion: otočení</h3>
+<p><span class="thr any">kterékoli vlákno</span></p>
+<p><code>Quaternion::FromAxisAngle(const Vec4&amp; axis, float angle) / RotationX(float angle) / RotationY(float angle) / RotationZ(float angle)</code><br><code>void rotateX(float angle) / rotateY(float angle) / normalize(), Mtx4 toMatrix() const</code></p>
+<p>Otočení objektu, které jde plynule prolínat (<code>Slerp</code>). Proto patří do stavu místo matice. Výchozí hodnota je bez otočení.</p>
+<table>
+  <tr><th>Parametr</th><th>Význam</th></tr>
+  <tr><td><code>axis, angle</code></td><td>osa a úhel v radiánech</td></tr>
+  <tr><td><code>rotateX, rotateY</code></td><td>přiotočí kolem osy <b>světa</b></td></tr>
+  <tr><td><code>normalize</code></td><td>zavolej po každém kroku, ve kterém jsi otáčel, jinak se časem hromadí nepřesnost</td></tr>
+  <tr><td><code>toMatrix</code></td><td>matice pro <code>drawMesh</code></td></tr>
+</table>
+<pre><code>state.otoceni.rotateY(0.9f * step.dt);     // 0,9 radiánu za sekundu
+state.otoceni.normalize();</code></pre>
+
+<h3 id="color">Core::Color: barva</h3>
+<p><span class="thr any">kterékoli vlákno</span></p>
+<p><code>Core::Color(uint8_t r, uint8_t g, uint8_t b, uint8_t a = 255)</code><br><code>static Color Color::Grayscale(float factor)</code></p>
+<p>Barva pozadí, mlhy a objektů.</p>
+<table>
+  <tr><th>Parametr</th><th>Význam</th></tr>
+  <tr><td><code>r, g, b, a</code></td><td>složky 0 až 255; <code>a</code> = krytí</td></tr>
+  <tr><td><code>factor</code></td><td>odstín šedé, 0 černá až 1 bílá</td></tr>
+</table>
+<pre><code>out.clear(Core::Color::Grayscale(0.15f));</code></pre>
+
+<h3 id="pathfromutf8">pathFromUtf8</h3>
+<p><span class="thr any">kterékoli vlákno</span></p>
+<p><code>std::filesystem::path Core::pathFromUtf8(std::string_view utf8)</code></p>
+<p>Cesta k souboru, který si aplikace otevírá sama. Všechny texty v enginu jsou v UTF-8, ale Windows by obyčejný řetězec četly jinak a soubor s diakritikou v cestě by se nenašel.</p>
+<table>
+  <tr><th>Parametr</th><th>Význam</th></tr>
+  <tr><td><code>utf8</code></td><td>cesta, třeba z <code>context.assets.path</code></td></tr>
+</table>
+<pre><code>std::ifstream soubor(Core::pathFromUtf8(context.assets.path("pocasi.txt")));</code></pre>
+
+<h3 id="log">Core::Log: výpisy</h3>
+<p><span class="thr any">kterékoli vlákno</span></p>
+<p><code>void Core::Log::error(const char* format, ...) / warning(…) / info(…) / debug(…)</code></p>
+<p>Výpis do konzole a do okna Visual Studia. Nikdy nezdrží vlákno, které ho volá. Co by se opakovalo každý snímek, si omez sám. Funguje jen za běhu <code>runWithBackend</code>; mimo něj se nic nevypíše.</p>
+<table>
+  <tr><th>Parametr</th><th>Význam</th></tr>
+  <tr><td><code>format, ...</code></td><td>jako u <code>printf</code>; delší text než 239 bajtů se ořízne (písmeno s diakritikou má dva)</td></tr>
+</table>
+<pre><code>Core::Log::info("načteno %zu objektů", objekty.size());</code></pre>
+
+<h3 id="reportfatalerror">reportFatalError, commandLineArgumentsUtf8</h3>
+<p><span class="thr window">okno</span></p>
+<p><code>int Platform::reportFatalError(const char* message, const std::string&amp; title)</code><br><code>std::vector&lt;std::string&gt; Platform::commandLineArgumentsUtf8()</code></p>
+<p>Pro <code>main</code>: první ukáže okno s chybou a vrátí návratový kód programu, druhá dá argumenty příkazové řádky i s diakritikou.</p>
+<table>
+  <tr><th>Parametr</th><th>Význam</th></tr>
+  <tr><td><code>message</code></td><td>co se stalo</td></tr>
+  <tr><td><code>title</code></td><td>titulek okna, obvykle jméno aplikace</td></tr>
+</table>
+<pre><code>try
+{
+    spustHru(Platform::commandLineArgumentsUtf8());    // tvoje funkce
+}
+catch (const std::exception&amp; error)
+{
+    return Platform::reportFatalError(error.what(), "Moje hra");
+}
+return 0;</code></pre>
+
+<h2>Příklad</h2>
+<p>Celý program: krychle, která se otáčí, dokud nestiskneš ESC. Nový projekt založí <code>Examples/novy_klient.ps1 -Jmeno MojeHra</code>. Postup krok za krokem je na stránce <a href="prvni-aplikace.html">První aplikace</a>.</p>
+<pre><code>#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include &lt;windows.h&gt;
+
+#include "HostBackends.h"
+#include "FatalErrorWin32.h"
+#include "Camera.h"
+#include "DrawCommand.h"
+#include "GameLogic.h"
+#include "Keymap.h"
+#include "Mathematics.h"
+#include "MeshFactory.h"
+#include "Quaternion.h"
+
+using namespace GLibpp;
+
+struct Stav
+{
+    Quaternion otoceni;
+
+    friend Stav Slerp(const Stav&amp; a, const Stav&amp; b, float t)
+    {
+        return Stav{ Slerp(a.otoceni, b.otoceni, t) };
+    }
+};
+
+struct Hra
+{
+    using State = Stav;
+
+    Assets::MeshInstance krychle;   // nastaví setup, pak se nemění
+
+    size_t drawListCapacity() const
+    {
+        return 16;
+    }
+
+    void setup(Host::SetupContext&amp; context, Stav&amp;)
+    {
+        krychle.mesh = context.resources.meshRegister(Geometry::MeshFactory::CreateCube(2.0f));
+        krychle.color = Core::Color(200, 120, 40);
+    }
+
+    void update(Stav&amp; state, Host::LogicStep&amp; step) const
+    {
+        state.otoceni.rotateY(0.9f * step.dt);
+        state.otoceni.normalize();
+        if (step.input.keyboard.wasPressed(Input::KeyMap::KEY_ESC))
+        {
+            step.requestQuit();
+        }
+    }
+
+    void buildDrawList(Render::DrawList&amp; out, const Stav&amp; state, const Render::FrameInfo&amp; frame) const
+    {
+        const Geometry::Camera kamera(Vec4(0, 2, 6, 1), Vec4(0, 0, 0, 1), Vec4(0, 1, 0, 0),
+                                      Math::deg2rad(45.0f), 0.1f, 50.0f);
+        out.setFramebuffer(frame.framebuffer);
+        out.setDepthbuffer(frame.depthbuffer);
+        out.setViewport(frame.viewport);
+        out.setView(kamera.calculateViewMatrix());
+        out.setProjection(Mtx4::Perspective(kamera.fovRad, frame.viewport.computeAspectRatio(),
+                                            kamera.nearZ, kamera.farZ));
+        out.clear(Core::Color(24, 28, 40));
+        out.drawMesh(state.otoceni.toMatrix(), krychle);
+    }
+};
+
+int main()
+{
+    try
+    {
+        Hra hra;
+        Host::Settings settings;
+        settings.title = "Krychle";
+        Host::runWithBackend(hra, settings, Host::BackendRequest::Auto);
+    }
+    catch (const std::exception&amp; error)
+    {
+        return Platform::reportFatalError(error.what(), "Krychle");
+    }
+    return 0;
+}</code></pre>
+
+<h2>Meze a odchylky</h2>
+<div class="box note"><span class="t">Na co si dát pozor</span>
+<ul>
+  <li>Registrovat se dá jen v <code>setup</code>. Za běhu se dá měnit obsah streamovaných a dynamických textur.</li>
+  <li>Bodová světla, stíny a efekty se štítkem <span class="state plan">jen OpenGL a Direct3D 12</span> na DIB a CUDA nejsou. Co kde funguje, ukazuje <a href="prehled-efektu.html">Přehled efektů</a>.</li>
+  <li>Automatický výběr backendu zatím OpenGL ani Direct3D 12 nevybere. Zapni je výslovně.</li>
+  <li>Příklady jsou zkrácené: jména jako <code>krychle</code>, <code>svet</code> nebo <code>state.poloha</code> jsou členy ukázkové hry. Všechny byly 31. 12. 2026 zkušebně přeložené proti enginu, ale nespouštěly se.</li>
+</ul>
+</div>
+
+<h2>Kde v kódu</h2>
+<table>
+  <tr><th>Část</th><th>Soubory v <code>GLibpp/src</code></th></tr>
+  <tr><td>Spuštění, typ hry</td><td><code>Engine/Host/HostBackends.h</code>, <code>HostSettings.h</code>, <code>GameLogic.h</code>, <code>Commands.h</code>, <code>Engine/Render/DrawListSource.h</code></td></tr>
+  <tr><td>Kreslení</td><td><code>Engine/Render/DrawCommand.h</code>, <code>ShadowSettings.h</code>, <code>PointLight.h</code>, <code>Overlay.h</code></td></tr>
+  <tr><td>Data</td><td><code>Engine/Assets/ResourceManager.h</code>, <code>AssetLoader.h</code>, <code>Material.h</code>, <code>MeshInstance.h</code>, <code>Font.h</code>, <code>Engine/Render/TextureStreaming.h</code></td></tr>
+  <tr><td>Tvary, kamera</td><td><code>Engine/Geometry/MeshFactory.h</code>, <code>MeshModifier.h</code>, <code>Camera.h</code></td></tr>
+  <tr><td>Fyzika</td><td><code>Engine/Physics/CollisionWorld.h</code>, <code>Character.h</code>, <code>SphereMotion.h</code>, <code>BicycleModel.h</code></td></tr>
+  <tr><td>Hlášení chyby, příkazová řádka</td><td><code>Platform/Win32/FatalErrorWin32.h</code>, <code>CommandLineWin32.h</code></td></tr>
+  <tr><td>Vstup, matematika, výpisy</td><td><code>Engine/Input</code>, <code>Math/Mtx4.h</code>, <code>Quaternion.h</code>, <code>Engine/Core/Log.h</code>, <code>Color.h</code>, <code>Utf8Path.h</code></td></tr>
+</table>
+
+<p class="foot">Stránka vznikla 31. 12. 2026 (Dokumentace-9). Přibude-li metoda pro aplikace, patří sem v téže změně.</p>
+</div>
+</body>
+</html>
