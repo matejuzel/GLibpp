@@ -61,6 +61,7 @@
     <GlibEngineIncludeDirs>$(GlibEngineIncludeDirs);$(GlibSrc)\Engine\Assets</GlibEngineIncludeDirs>
     <GlibEngineIncludeDirs>$(GlibEngineIncludeDirs);$(GlibSrc)\Engine\Physics</GlibEngineIncludeDirs>
     <GlibEngineIncludeDirs>$(GlibEngineIncludeDirs);$(GlibSrc)\Engine\Physics\Bicycle</GlibEngineIncludeDirs>
+    <GlibEngineIncludeDirs>$(GlibEngineIncludeDirs);$(GlibSrc)\Engine\Physics\Collision</GlibEngineIncludeDirs>
     <GlibEngineIncludeDirs>$(GlibEngineIncludeDirs);$(GlibSrc)\Engine\Render</GlibEngineIncludeDirs>
     <GlibEngineIncludeDirs>$(GlibEngineIncludeDirs);$(GlibSrc)\Engine\Render\Backend</GlibEngineIncludeDirs>
     <GlibEngineIncludeDirs>$(GlibEngineIncludeDirs);$(GlibSrc)\Engine\Render\Backend\Common</GlibEngineIncludeDirs>

@@ -13,7 +13,8 @@
 //   volitelne radek "start x y z [yaw]" - kde kamera zacne (metry, yaw v
 //                    radianech, 0 = pohled do -Z); bez nej nad stredem sveta
 //   volitelne radky "alpha <textura.png>" (pred radky mesh) - material s touto
-//                    texturou ma alfa test (listi, trava; Funkce-32)
+//                    texturou ma alfa test (listi, trava; Funkce-32) a tesne
+//                    pred kamerou se ztraci (Material::nearFadeStart, Funkce-69)
 //   radky "solid <textura>" (pred radky mesh) - kusy s touto texturou jsou
 //     uzavrena telesa: jejich rub se nekresli (Funkce-51)
 //   radky "bump <hloubka> <obrazek> <textura>" (pred radky mesh) - kusy s touto
@@ -39,6 +40,12 @@
 //                    z dalky dva obdelniky. Radek "shadowdetail <0..1>" pred dily
 //                    = kolikrat driv nez v obraze se stridaji ve stinu. "partblend" = dil s michanim (pavuciny)
 //   radky "place <jmeno> <12 cisel>" - umisteni modelu, matice 3x4 po radcich
+//   radky "ripple <meritko> <u> <v> <textura>" (pred radky mesh) - mapa z radku
+//                    bump nebo normal se precte jeste jednou, meritko-krat hustsi
+//                    a s vlastnim posunem za sekundu: vlny se prelevaji (Funkce-71)
+//   radky "refract <m> <textura>" (pred radky mesh) - kusy meshblend s touto
+//                    texturou lamou podle normalove mapy obraz za sebou (voda;
+//                    Material::distortion, Funkce-70); jen OpenGL a Direct3D 12
 //   radky "scroll <u> <v> <textura>" (pred radky mesh) - textura tece: posun v
 //                    opakovanich za sekundu (voda, lava; Material::motion)
 //   radky "frames <sloupcu> <radku> <za sekundu> <textura>" (pred radky mesh) -
@@ -64,6 +71,12 @@
 //   A / D              do stran
 //   E nebo mezernik    nahoru, Q dolu
 //   Shift / Ctrl       rychle (x4) / pomalu (x0,25)
+//   F                  chuze po zemi a zpatky let; pri chuzi se narazi do sten,
+//                      vyjde schod 0,4 m a svah 45 stupnu, Shift = beh, Ctrl =
+//                      pomalu, E a Q nic. Projde se listim, travou a vodou
+//                      (SolidWorld.h). Od zacatku s prepinacem --chuze
+//   G                  pri letu prochazi kamera vsim, nebo znovu narazi do sten
+//                      a terenu (vychozi); od zacatku s prepinacem --bez-narazu
 //   C                  zastavi / pusti cas: vodu, ohen, dest, blesky i denni
 //                      dobu; kamera, + / -, T a P funguji dal
 //   L                  pochoden v ruce, znovu ji zhasne; od zacatku s prepinacem
@@ -97,12 +110,15 @@
 //
 // --castice 0 vypne mistni mlhu, prach, trist vodopadu a kour (castice.txt).
 //
+// --vlneni <nasobek> meni silu vlneni horkeho vzduchu nad plameny (HeatHaze.h; vychozi 1, 0 =
+// bez); jen OpenGL a Direct3D 12.
+//
 // --vitr <nasobek> meni silu vetru ve stromech, kerich a trave (vychozi 1 = podle pocasi, 0 =
 // bez; vic nez boure s nasobkem 1 to neni), na vsech backendech.
 //
 // Slozka s pocasi.txt ma denni dobu, pocasi, oblohu, mlhu, dest a blesky
 // (na okamzik sviti a vrhaji stiny misto slunce), jina pevne slunce shora z boku s ambientem 0,45. Dest
-// pada i pod strechou. Kolize s terenem nejsou (kamera prochazi vsim).
+// pada i pod strechou.
 //
 // ---------------------------------------------------------------------------
 // CO SLO POUZIT TAK, JAK TO JE
@@ -114,6 +130,9 @@
 //     jeden), draw list, shader TexturedLit se smerovym svetlem (SetLight)
 //   - alfa test v materialu (Material::alphaTest, Funkce-32) pro textury
 //     z radku "alpha" - listi, trava
+//   - chuze: hledani pevnych trojuhelniku a pohyb postavy (Physics::CollisionWorld,
+//     moveCharacter, Funkce-62) a kamera, ktera neprojde stenou (moveSphere,
+//     sweepSphere, distanceToNearest, Geometry::nearPlaneFor, Funkce-67); svet vybira, co je pevne, a rozmery postavy
 //   - prepinace hostitele --backend a --present (Host::applyHostOption)
 //   - odrezani kusu mimo pohled: dela engine podle obalky meshe (Funkce-16)
 //   - argumenty v UTF-8 (Platform::commandLineArgumentsUtf8) a cesty v UTF-8
@@ -160,8 +179,14 @@
 #include "FatalErrorWin32.h"
 #include "Utf8Path.h"
 
+#include "Character.h"
+#include "CollisionWorld.h"
+#include "SphereMotion.h"
+
+#include "HeatHaze.h"
 #include "Particles.h"
 #include "SceneFile.h"
+#include "SolidWorld.h"
 #include "VertexWind.h"
 #include "Weather.h"
 
@@ -173,6 +198,7 @@ namespace
     namespace Geometry = GLibpp::Geometry;
     namespace Host = GLibpp::Host;
     namespace Input = GLibpp::Input;
+    namespace Physics = GLibpp::Physics;
     namespace Platform = GLibpp::Platform;
     namespace Render = GLibpp::Render;
 
@@ -182,6 +208,20 @@ namespace
     // obecna vychozi slozka (vyrobi ji tools/priprav_svet.py); jina data --data
     const char* const kDefaultData = "data/svet";
 
+    // Jak je postava velka a jak chodi (klavesa F).
+    constexpr Physics::CharacterShape kWalker{
+        .radius = 0.35f,
+        .height = 1.8f,
+        .stepHeight = 0.4f,
+        .maxSlope = 45.0f,
+    };
+    constexpr float kEyeHeight = 1.65f;   // m nad chodidly
+    constexpr float kHeadRadius = 0.15f;  // m, tak daleko od oci pri chuzi nic neni (temeno je ve vysce 1,8)
+    constexpr float kFlightRadius = 0.35f;   // m, tak daleko od sten zustane kamera pri letu
+    constexpr float kWalkSpeed = 3.5f;    // m/s
+    constexpr float kRunSpeed = 8.0f;     // Shift
+    constexpr float kSneakSpeed = 1.2f;   // Ctrl
+
     // Stav sveta: kamera a jeji rychlost. Kopiruje se pri publikovani i
     // interpolaci, proto zadna halda.
     struct ViewerState
@@ -190,7 +230,11 @@ namespace
         Vec4 velocity{ 0.0f, 0.0f, 0.0f, 0.0f };  // m/s, vyhlazena
         float yaw = 0.0f;         // 0 = pohled do -Z, kladny doprava
         float pitch = -0.35f;     // kladny nahoru
-        float baseSpeed = 12.0f;  // m/s
+        float baseSpeed = 12.0f;  // m/s, jen pri letu
+        bool walking = false;     // klavesa F: chodi po zemi, jinak leti
+        bool ghost = false;       // klavesa G: pri letu prochazi vsim
+        Physics::CharacterState body;   // plati pri chuzi, kamera je v jejich ocich
+        float eyeLag = 0.0f;      // o kolik je kamera pod ocima, nez po schodu plynule dojede
         double seconds = 0.0;     // cas behu: tekouci voda, ohen
         bool timePaused = false;  // klavesa C: seconds a day stoji
         bool torch = false;       // klavesa L: pochoden v ruce
@@ -282,18 +326,24 @@ namespace
         float windScale = 1.0f;          // --vitr
         bool particles = true;           // --castice
         float smallestCaster = 6.0f;     // --drobne-stiny
+        float heatStrength = 1.0f;       // --vlneni
+        bool walkAtStart = false;        // --chuze
+        bool ghostAtStart = false;       // --bez-narazu
 
         // nastavi setup, pak se nemeni (cte je i render vlakno)
         Assets::StaticSetHandle pieces = Assets::STATIC_SET_HANDLE_INVALID;   // zapecene kusy sveta
+        Physics::CollisionWorld solid;            // do ceho se pri chuzi narazi
+        float lowestGround = 0.0f;                // spodek sveta, hloubeji uz zem neni
         std::vector<SceneFile::Lamp> lamps;
         SceneFile::Lamp handLamp;                 // poloha = nad pocatkem modelu pochodne
         std::vector<Assets::MeshInstance> hand;   // model pochodne; prazdny = svet ji nema
         Weather::Climate climate;                 // prazdne = svet bez pocasi
         Weather::Sky sky;
+        HeatHaze heat;                            // vlneni vzduchu nad plameny
         Particles::System haze;                   // mistni mlha, prach, trist; prazdna = svet ji nema
 
         static constexpr size_t kHandParts = 8;
-        static constexpr float kNear = 0.25f;
+        static constexpr float kNear = 0.25f;   // nejvetsi; u sten bliz, viz nearPlane
         static constexpr float kFar = 4000.0f;
         static constexpr float kFovDeg = 70.0f;
         static constexpr float kMinSpeed = 1.0f;             // m/s
@@ -304,10 +354,10 @@ namespace
         static constexpr float kStartHeight = 150.0f;        // m nad pocatkem, odkud je videt cely svet
 
         // ramec snimku a zapecena sada kusu (s rezervou 16), obloha s destem,
-        // bodova svetla a pochoden
+        // bodova svetla, pochoden a vlneni nad kazdym plamenem i nad pochodni
         size_t drawListCapacity() const
         {
-            return 16 + Weather::Sky::kCommands + Particles::System::kCommands + lightLimit + 1 + kHandParts;
+            return 16 + Weather::Sky::kCommands + Particles::System::kCommands + lightLimit + 1 + kHandParts + lamps.size() + 1;
         }
 
         void setup(Host::SetupContext& context, ViewerState& initial)
@@ -327,10 +377,14 @@ namespace
             {
                 throw std::runtime_error("Svet: --pochoden potrebuje ve scena.txt radek hand");
             }
+            solid = Physics::CollisionWorld(SolidWorld::trianglesOf(context.resources, world.pieces));
+            lowestGround = world.boundsMin.y;
+            Core::Log::info("Svet: %zu pevnych trojuhelniku pro chuzi (F)", solid.triangleCount());
             pieces = context.resources.staticSetRegister(world.pieces);
             lamps = std::move(world.lamps);
             handLamp = world.handLamp;
             hand = std::move(world.hand);
+            heat.setup(context.resources, heatStrength);
 
             initial = ViewerState{};
             initial.torch = torchAtStart;
@@ -340,6 +394,11 @@ namespace
                 world.start = startOverride;
             }
             placeCamera(initial, world);
+            initial.ghost = ghostAtStart;
+            if (walkAtStart)
+            {
+                startWalking(initial);
+            }
             setupWeather(context, initial, scenePath);
         }
 
@@ -431,12 +490,36 @@ namespace
                 updateDayTime(state, keys, step.dt);
                 updateWeather(state, keys, step.dt);
             }
-            move(state, keys, step.dt);
+            if (state.walking)
+            {
+                walk(state, keys, step.dt);
+            }
+            else
+            {
+                fly(state, keys, step.dt);
+            }
         }
 
         // klavesy, ktere neco zapnou nebo vypnou
         void updateSwitches(ViewerState& state, const Input::Keyboard& keys) const
         {
+            if (keys.wasPressed(Input::KeyMap::KEY_F))
+            {
+                if (state.walking)
+                {
+                    state.walking = false;
+                }
+                else
+                {
+                    startWalking(state);
+                }
+                Core::Log::info("Svet: %s", state.walking ? "chuze" : "let");
+            }
+            if (keys.wasPressed(Input::KeyMap::KEY_G))
+            {
+                state.ghost = !state.ghost;
+                Core::Log::info("Svet: pri letu %s", state.ghost ? "prochazi kamera vsim" : "se do sten narazi");
+            }
             if (keys.wasPressed(Input::KeyMap::KEY_C))
             {
                 state.timePaused = !state.timePaused;
@@ -478,10 +561,10 @@ namespace
             state.pitch = std::clamp(state.pitch, -kMaxPitch, kMaxPitch);
         }
 
-        // kam klavesy posilaji kameru; delka nic neznamena, 0 = stat
-        static Vec4 wantedDirection(const ViewerState& state, const Input::Keyboard& keys)
+        // kam klavesy posilaji kameru, pitch = sklon smeru dopredu; delka nic neznamena, 0 = stat
+        static Vec4 wantedDirection(const ViewerState& state, const Input::Keyboard& keys, float pitch)
         {
-            const Vec4 forward = forwardOf(state.yaw, state.pitch);
+            const Vec4 forward = forwardOf(state.yaw, pitch);
             const Vec4 right = rightOf(state.yaw);
             Vec4 direction(0.0f, 0.0f, 0.0f, 0.0f);
             if (keys.isDown(Input::KeyMap::KEY_W))
@@ -511,8 +594,71 @@ namespace
             return direction;
         }
 
-        // Pohyb s plynulym rozjezdem a dojezdem.
-        static void move(ViewerState& state, const Input::Keyboard& keys, float dt)
+        // Oci jsou tam, kde byla kamera; kdyz je bliz u zeme, postavi se na ni. Z vysky spadne.
+        void startWalking(ViewerState& state) const
+        {
+            const Vec4 down = kUp * -(kEyeHeight - kHeadRadius);
+            const std::optional<Physics::SweepHit> hit = Physics::sweepSphere(solid, kHeadRadius, state.position, down);
+            const Vec4 lowest = state.position + down * (hit ? hit->fraction : 1.0f);
+            state.velocity = Vec4(0.0f, 0.0f, 0.0f, 0.0f);
+            state.walking = true;
+            state.body = Physics::CharacterState{};
+            state.body.feet = lowest - kUp * kHeadRadius;
+            state.body.feet.w = 1.0f;
+            state.eyeLag = 0.0f;
+        }
+
+        // Chuze po zemi: do sten se nenarazi skrz, resi to engine.
+        void walk(ViewerState& state, const Input::Keyboard& keys, float dt) const
+        {
+            Vec4 direction = wantedDirection(state, keys, 0.0f);
+            direction.y = 0.0f;
+            float speed = kWalkSpeed;
+            if (keys.isDown(Input::KeyMap::KEY_SHIFT))
+            {
+                speed = kRunSpeed;
+            }
+            else if (keys.isDown(Input::KeyMap::KEY_CTRL))
+            {
+                speed = kSneakSpeed;
+            }
+            accelerate(state, direction, speed, dt);
+
+            const Physics::CharacterState before = state.body;
+            state.body = Physics::moveCharacter(solid, kWalker, before, state.velocity, dt);
+            if (before.grounded && state.body.grounded)
+            {
+                // jen skok na schodu; po svahu jdou oci s telem
+                const float change = state.body.feet.y - before.feet.y;
+                const float steepest = std::tan(GLibpp::Math::deg2rad(kWalker.maxSlope));
+                const float byWalking = state.velocity.length() * dt * steepest;
+                state.eyeLag += change - std::clamp(change, -byWalking, byWalking);
+            }
+            constexpr float kEyeTau = 0.06f;   // s, za jak dlouho oci dojedou na schod
+            state.eyeLag *= std::exp(-dt / kEyeTau);
+            state.position = eyesOf(state);
+
+            constexpr float kLostDepth = 20.0f;   // m pod svetem
+            if (state.body.feet.y < lowestGround - kLostDepth)
+            {
+                state.walking = false;
+                state.velocity = Vec4(0.0f, 0.0f, 0.0f, 0.0f);
+                Core::Log::warning("Svet: postava spadla pod svet, dal se leti");
+            }
+        }
+
+        // Oci postavy. Ze schodu dojizdeji shora, nad hlavu ale jen kam pusti strop.
+        Vec4 eyesOf(const ViewerState& state) const
+        {
+            const Vec4 rest = state.body.feet + kUp * kEyeHeight;
+            const Vec4 lag = kUp * -state.eyeLag;
+            const std::optional<Physics::SweepHit> hit = Physics::sweepSphere(solid, kHeadRadius, rest, lag);
+            Vec4 eyes = rest + lag * (hit ? hit->fraction : 1.0f);
+            eyes.w = 1.0f;
+            return eyes;
+        }
+
+        void fly(ViewerState& state, const Input::Keyboard& keys, float dt) const
         {
             float speed = state.baseSpeed;
             if (keys.isDown(Input::KeyMap::KEY_SHIFT))
@@ -524,7 +670,17 @@ namespace
                 speed *= 0.25f;
             }
 
-            const Vec4 direction = wantedDirection(state, keys);
+            accelerate(state, wantedDirection(state, keys, state.pitch), speed, dt);
+            const Vec4 displacement = state.velocity * dt;
+            state.position = state.ghost
+                ? state.position + displacement
+                : Physics::moveSphere(solid, kFlightRadius, state.position, displacement);
+            state.position.w = 1.0f;
+        }
+
+        // Plynuly rozjezd a dojezd na rychlost speed ve smeru direction (delka nic neznamena, 0 = stat).
+        static void accelerate(ViewerState& state, const Vec4& direction, float speed, float dt)
+        {
             const float length = direction.length();
             const bool moving = length > 1e-4f;
             const Vec4 wantedVelocity = moving ? direction * (speed / length) : Vec4(0.0f, 0.0f, 0.0f, 0.0f);
@@ -534,9 +690,6 @@ namespace
             const float approach = 1.0f - std::exp(-dt / kTau);
             state.velocity = state.velocity + (wantedVelocity - state.velocity) * approach;
             state.velocity.w = 0.0f;
-
-            state.position = state.position + state.velocity * dt;
-            state.position.w = 1.0f;
         }
 
         // ---- cas a pocasi ----
@@ -712,15 +865,30 @@ namespace
             }
         }
 
+        // Blizka rovina: u steny bliz, aby nebylo videt skrz ni, jinak kNear kvuli presnosti hloubky v dalce.
+        float nearPlane(const ViewerState& state, float aspect) const
+        {
+            if (state.ghost && !state.walking)
+            {
+                return kNear;
+            }
+            const float nearPerMeter = Geometry::nearPlaneFor(1.0f, GLibpp::Math::deg2rad(kFovDeg), aspect);
+            const float clearance = Physics::distanceToNearest(solid, state.position, kNear / nearPerMeter);
+            constexpr float kClosest = 0.02f;   // m, kdyby kamera presto byla uplne u steny
+            return std::max(kClosest, clearance * nearPerMeter);
+        }
+
         void buildDrawList(Render::DrawList& out, const ViewerState& state, const Render::FrameInfo& frame) const
         {
             const Vec4 target = state.position + forwardOf(state.yaw, state.pitch);
-            const Geometry::Camera camera(state.position, target, kUp, GLibpp::Math::deg2rad(kFovDeg), kNear, kFar);
+            const float aspect = frame.viewport.computeAspectRatio();
+            const float nearZ = nearPlane(state, aspect);
+            const Geometry::Camera camera(state.position, target, kUp, GLibpp::Math::deg2rad(kFovDeg), nearZ, kFar);
 
             out.setFramebuffer(frame.framebuffer);
             out.setDepthbuffer(frame.depthbuffer);
             out.setView(camera.calculateViewMatrix());
-            out.setProjection(Mtx4::Perspective(camera.fovRad, frame.viewport.computeAspectRatio(), kNear, kFar));
+            out.setProjection(Mtx4::Perspective(camera.fovRad, aspect, camera.nearZ, camera.farZ));
             out.setViewport(frame.viewport);
             out.setAnimationTime(state.seconds);
             out.setNormalMaps(state.normalMaps);
@@ -754,6 +922,29 @@ namespace
             addLamps(out, state, 1.0f);
             out.drawStatic(pieces);
             drawHand(out, state);
+            drawHeat(out, state);
+        }
+
+        // Horky vzduch nad vsim, co se miha jako ohen; az po nem jen dest.
+        void drawHeat(Render::DrawList& out, const ViewerState& state) const
+        {
+            if (!heat.enabled())
+            {
+                return;
+            }
+            const Vec4 ahead = forwardOf(state.yaw, state.pitch);
+            for (const SceneFile::Lamp& lamp : lamps)
+            {
+                if (lamp.flicker > 0.0f)
+                {
+                    const float phase = SceneFile::motionPhaseAt(lamp.light.position);
+                    heat.draw(out, lamp.light.position, state.position, ahead, phase);
+                }
+            }
+            if (state.torch && handLamp.flicker > 0.0f)
+            {
+                heat.drawInHand(out, handPlace(state) * handLamp.light.position, state.position);
+            }
         }
 
         void drawInWeather(Render::DrawList& out, const ViewerState& state) const
@@ -785,6 +976,7 @@ namespace
             out.drawStatic(pieces);
             drawHand(out, state);
             haze.draw(out, state.position, forwardOf(state.yaw, state.pitch), state.seconds, windScale * state.air.wind, hazeLight(light), 1.0f);
+            drawHeat(out, state);
             sky.drawRain(out, state.position, state.seconds, state.air, light);
         }
     };
@@ -870,6 +1062,14 @@ namespace
             {
                 game.torchAtStart = true;
             }
+            else if (arg == "--chuze")
+            {
+                game.walkAtStart = true;
+            }
+            else if (arg == "--bez-narazu")
+            {
+                game.ghostAtStart = true;
+            }
             else if (arg == "--stiny")
             {
                 game.shadowDistance = numberBetween(nextValue(), 0.0f, 2000.0f,
@@ -894,6 +1094,11 @@ namespace
             else if (arg == "--castice")
             {
                 game.particles = numberBetween(nextValue(), 0.0f, 1.0f, "--castice chce 0 nebo 1") > 0.0f;
+            }
+            else if (arg == "--vlneni")
+            {
+                game.heatStrength = numberBetween(nextValue(), 0.0f, 5.0f,
+                    "--vlneni chce nasobek vlneni vzduchu nad plameny 0 az 5 (0 = bez)");
             }
             else if (arg == "--drobne-stiny")
             {
@@ -948,8 +1153,8 @@ namespace
             else
             {
                 throw std::runtime_error("neznamy prepinac: " + arg
-                    + " (znam --data, --stats, --telemetrie, --bez-vsync, --pohledy, --hodina, --pocasi, --start, --msaa,"
-                    + " --stiny, --detail-stinu, --obnova-stinu, --vitr, --drobne-stiny, --mekkost, --svetel, --stinicich, --pochoden, "
+                    + " (znam --data, --chuze, --bez-narazu, --stats, --telemetrie, --bez-vsync, --pohledy, --hodina, --pocasi, --start, --msaa,"
+                    + " --stiny, --detail-stinu, --obnova-stinu, --vitr, --vlneni, --drobne-stiny, --mekkost, --svetel, --stinicich, --pochoden, "
                     + std::string(Host::kHostOptionsHelp) + ")");
             }
         }

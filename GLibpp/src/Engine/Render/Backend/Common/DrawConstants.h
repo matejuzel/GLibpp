@@ -31,16 +31,23 @@ namespace GLibpp::Render
     // 14 az 28 stiny (ShadowMap::constants); u[27].x = 0 bez nich,
     // 29 az 32 bodova svetla (PointLights::constants); u[29].x = jejich pocet,
     // 33 x = odlesk (0 = bez nej), y = jeho ostrost,
-    // z = kolik vlastnich hodnot ma vrchol (MeshData::customCount).
+    // z = kolik vlastnich hodnot ma vrchol (MeshData::customCount), w = Material::nearFadeEnd,
     // 34 mekky okraj (Material::softDistance, 0 = vypnuty); y, z = prvky projekce, ze
-    // kterych se z hloubky spocte vzdalenost: z / (hloubka v NDC + y).
+    // kterych se z hloubky spocte vzdalenost: z / (hloubka v NDC + y);
+    // w = Material::nearFadeStart, u michaneho povrchu zaporne (0 = u kamery se nic neztraci).
+    // 35 zkresleni obrazu za povrchem (Material::distortion): x, y = posun v pixelech na
+    // jednotku odklonu normaly ve vzdalenosti 1 (0 = vypnuto), z = hloubka sceny jde cist,
+    // 36 stredy krajnich pixelu viewportu (vlevo, nahore, vpravo, dole), dal obraz nesaha,
+    // 37 druha vrstva normalove mapy: x = meritko (0 = neni), yz = posun UV pricteny po zvetseni.
     inline constexpr int kVertexBlockRow = 11;
     inline constexpr int kShadowRow = 14;
     inline constexpr int kPointLightRow = kShadowRow + ShadowMap::kConstantRows;
     inline constexpr int kSpecularRow = kPointLightRow + PointLights::kConstantRows;
     inline constexpr int kSoftRow = kSpecularRow + 1;
-    inline constexpr int kMeshConstantRows = kSoftRow + 1;
-    static_assert(kMeshConstantRows == 35);   // u[35] v MeshCommon.glsl a MeshCommon.hlsli
+    inline constexpr int kDistortionRow = kSoftRow + 1;
+    inline constexpr int kSecondNormalRow = kDistortionRow + 2;
+    inline constexpr int kMeshConstantRows = kSecondNormalRow + 1;
+    static_assert(kMeshConstantRows == 38);   // u[38] v MeshCommon.glsl a MeshCommon.hlsli
     static_assert(sizeof(Assets::VertexBlock) == (kShadowRow - kVertexBlockRow) * 4 * sizeof(float));
 
     struct MeshConstants
@@ -160,6 +167,29 @@ namespace GLibpp::Render
             {
                 set(u[kSoftRow], drawingState.softDistance, projection.at(2, 2), projection.at(2, 3), 0.0f);
             }
+        }
+        if (u[1][3] != 0.0f && drawingState.secondNormalScale > 0.0f)
+        {
+            // UV v pixel shaderu uz maji posun prvni vrstvy; druha ho mit nema
+            const float scale = drawingState.secondNormalScale;
+            const float offsetU = drawingState.secondNormalOffset.u - drawingState.uvOffset.u * scale;
+            const float offsetV = drawingState.secondNormalOffset.v - drawingState.uvOffset.v * scale;
+            set(u[kSecondNormalRow], scale, offsetU, offsetV, 0.0f);
+        }
+        if (drawingState.distorts(wired))
+        {
+            const Mtx4 projection = drawingState.getProjection();
+            const float pixelsAcross = 0.5f * float(area.width) * projection.at(0, 0);
+            const float pixelsDown = -0.5f * float(area.height) * projection.at(1, 1);
+            set(u[kDistortionRow], drawingState.distortion * pixelsAcross, drawingState.distortion * pixelsDown, 1.0f, 0.0f);
+            const float right = std::min(float(area.x) + float(area.width), float(width));
+            const float bottom = std::min(float(area.y) + float(area.height), float(height));
+            set(u[kDistortionRow + 1], float(area.x) + 0.5f, float(area.y) + 0.5f, right - 0.5f, bottom - 0.5f);
+        }
+        if (!wired && drawingState.nearFadeStart > 0.0f)
+        {
+            u[kSoftRow][3] = drawingState.blend ? -drawingState.nearFadeStart : drawingState.nearFadeStart;
+            u[kSpecularRow][3] = drawingState.nearFadeEnd;
         }
         const LightColor& diffuse = drawingState.lightDiffuse;
         const LightColor& ambient = drawingState.lightAmbient;

@@ -231,6 +231,13 @@ namespace GLibpp::Render
         // (vyjimka) se nahlasi a kresleni se preskoci (viz uvod tridy)
         void drawMesh(const DrawingState& drawingState, Assets::MeshHandle h, const Mtx4& transform, const Core::Color& color = Core::Color::Grayscale(0.3f), bool wiredFlag = false) noexcept
         {
+            if constexpr (!Backend::kDrawsDistortion)
+            {
+                if (drawingState.distorts(wiredFlag))
+                {
+                    return;
+                }
+            }
             try
             {
                 backend.drawMesh(drawingState, h, transform, color, wiredFlag);
@@ -264,6 +271,13 @@ namespace GLibpp::Render
                            const MeshDrawItem* items, uint32_t count,
                            bool wiredFlag = false) noexcept
         {
+            if constexpr (!Backend::kDrawsDistortion)
+            {
+                if (drawingState.distorts(wiredFlag))
+                {
+                    return;
+                }
+            }
             try
             {
                 backend.drawMeshBatch(drawingState, h, items, count, wiredFlag);

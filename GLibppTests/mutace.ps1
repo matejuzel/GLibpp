@@ -74,6 +74,11 @@ $drawCommand = "GLibpp\src\Engine\Render\DrawCommand.h"
 $demoGame = "Examples\Auto\src\DemoGame.h"
 $orbitLook = "Examples\Auto\src\OrbitLook.h"
 $bicycle = "GLibpp\src\Engine\Physics\Bicycle\BicycleModel.h"
+$collisionWorld = "GLibpp\src\Engine\Physics\Collision\CollisionWorld.h"
+$collisionWorldCpp = "GLibpp\src\Engine\Physics\Collision\CollisionWorld.cpp"
+$character = "GLibpp\src\Engine\Physics\Collision\Character.cpp"
+$sphereMotion = "GLibpp\src\Engine\Physics\Collision\SphereMotion.cpp"
+$triangleGeometry = "GLibpp\src\Engine\Physics\Collision\TriangleGeometry.h"
 $car = "Examples\Auto\src\Car.h"
 $camera = "GLibpp\src\Engine\Geometry\Camera.h"
 $framePipeline = "GLibpp\src\Engine\Render\FramePipeline.h"
@@ -287,8 +292,8 @@ $mutations = @(
            New = 'return std::tie(a.cell, a.source) < std::tie(b.cell, b.source);' }) },
 
     @{ Name = "sada: material neni soucasti useku"; File = $staticSet; Edits = @(
-        @{ Old = 'material.index, material.generation);'
-           New = '0u, 0u);' }) },
+        @{ Old = 'material.index, material.generation, phase);'
+           New = '0u, 0u, phase);' }) },
 
     @{ Name = "sada: nejdelsi usek se nepocita"; File = $staticSet; Edits = @(
         @{ Old = 'largestRun = (std::max)(largestRun, itemsInRun);'
@@ -345,7 +350,7 @@ $mutations = @(
            New = 'reach[part.cell].nearest >= range.from' }) },
 
     @{ Name = "pohyb textury: cas z draw listu se nepouzije"; File = $submit; Edits = @(
-        @{ Old = 'material.motion.at(drawingState.animationTime)'
+        @{ Old = 'material.motion.at(motionTime)'
            New = 'material.motion.at(0.0)' }) },
 
     @{ Name = "pohyb textury: obrazky jen z prvniho radku"; File = "GLibpp\src\Engine\Assets\TextureMotion.h"; Edits = @(
@@ -357,7 +362,7 @@ $mutations = @(
            New = 'mesh.uvs[2 * idx[k] + 1]' }) },
 
     @{ Name = "sada: usek kresli materialem predchoziho"; File = $submit; Edits = @(
-        @{ Old = 'bindMaterial(material);
+        @{ Old = 'bindMaterial(material, run.motionPhase);
                     if (shadows)
                     {
                         drawingState.fragmentShader = Assets::FragmentShaderId::Solid;   // barva se nepise
@@ -581,12 +586,12 @@ $mutations = @(
     @{ Name = "material: navaze se jen pri zmene handlu"; File = $submit; Edits = @(
         @{ Old = 'bool debugTint = false;'
            New = 'bool debugTint = false; Assets::MaterialHandle lastBound{ 12345, 0 };' },
-        @{ Old = "bindMaterial(material);`n                const Culling culling(drawingState, *material.vertexShader);`n`n"
-           New = 'if (!(head.material == lastBound)) { lastBound = head.material; bindMaterial(material); } const Culling culling(drawingState, *material.vertexShader);' }) },
+        @{ Old = "bindMaterial(material, phase);`n                const Culling culling(drawingState, *material.vertexShader);`n`n"
+           New = 'if (!(head.material == lastBound)) { lastBound = head.material; bindMaterial(material, phase); } const Culling culling(drawingState, *material.vertexShader);' }) },
 
     @{ Name = "material: drat a kresleni bez hloubky material nenavazou"; File = $submit; Edits = @(
-        @{ Old = "bindMaterial(material);`n                const Culling culling(drawingState, *material.vertexShader);`n`n"
-           New = 'if (!material.wireframe && drawingState.depthbufferHandle != TARGET_INVALID) bindMaterial(material); const Culling culling(drawingState, *material.vertexShader);' }) },
+        @{ Old = "bindMaterial(material, phase);`n                const Culling culling(drawingState, *material.vertexShader);`n`n"
+           New = 'if (!material.wireframe && drawingState.depthbufferHandle != TARGET_INVALID) bindMaterial(material, phase); const Culling culling(drawingState, *material.vertexShader);' }) },
 
     @{ Name = "material: teren dema se kresli Lambertem"; File = $demoGame; Edits = @(
         @{ Old = '.shader = FragmentShaderId::TexturedLit,
@@ -775,6 +780,210 @@ $mutations = @(
     @{ Name = "demo: rozchod nesedi s modelem auta"; File = $car; Edits = @(
         @{ Old = 'model(0.384f, 2.800f, 1.965f,'
            New = 'model(0.384f, 2.800f, 1.7f,' }) },
+
+    @{ Name = "kolize: strom nenavstivi pravou polovinu"; File = $collisionWorld; Edits = @(
+        @{ Old = 'waiting[waitingCount++] = node.first;
+'
+           New = '' }) },
+
+    @{ Name = "kolize: dotaz neporovnava vysku uzlu"; File = $collisionWorld; Edits = @(
+        @{ Old = '&& node.min[1] <= box.max.y && node.max[1] >= box.min.y'
+           New = '&& node.min[1] <= box.max.y && node.max[1] >= box.max.y' }) },
+
+    @{ Name = "kolize: dotaz vrati cely list bez kontroly"; File = $collisionWorldCpp; Edits = @(
+        @{ Old = '            if (std::min({ a, b, c }) > boxMax[axis] || std::max({ a, b, c }) < boxMin[axis])'
+           New = '            if (std::min({ a, b, c }) > boxMax[axis])' }) },
+
+    @{ Name = "kolize: trojuhelniky bez plochy zustanou"; File = $collisionWorldCpp; Edits = @(
+        @{ Old = 'if (!std::isfinite(doubleArea) || !(doubleArea > 0.0f))'
+           New = 'if (!std::isfinite(doubleArea))' }) },
+
+    @{ Name = "kolize: nekonecne trojuhelniky zustanou"; File = $collisionWorldCpp; Edits = @(
+        @{ Old = 'if (!std::isfinite(doubleArea) || !(doubleArea > 0.0f))'
+           New = 'if (doubleArea == 0.0f)' }) },
+
+    @{ Name = "kolize: mesh se prida bez umisteni"; File = $collisionWorldCpp; Edits = @(
+        @{ Old = 'placed.push_back(transform * position);'
+           New = 'placed.push_back(position);' }) },
+
+    @{ Name = "kolize: pole trojuhelniku se pokazde kopiruje"; File = $collisionWorldCpp; Edits = @(
+        @{ Old = '        // bez reserve:'
+           New = '        out.reserve(out.size() + mesh.indices.size() / 3);
+        // bez reserve:' }) },
+
+    @{ Name = "kolize: pad se do deleni kroku nepocita"; File = $character; Edits = @(
+        @{ Old = 'std::max(horizontalLength(walk), result.fallSpeed * dt)'
+           New = 'horizontalLength(walk)' }) },
+
+    @{ Name = "kolize: rychlost padu bez stropu"; File = $character; Edits = @(
+        @{ Old = 'result.fallSpeed = std::min(fallSpeedBefore + shape.gravity * dt, shape.maxFallSpeed);'
+           New = 'result.fallSpeed = fallSpeedBefore + shape.gravity * dt;' }) },
+
+    @{ Name = "kolize: rychlost padu po dopadu zustane"; File = $character; Edits = @(
+        @{ Old = '                        if (state.grounded)
+                        {
+                            state.fallSpeed = 0.0f;
+                        }
+'
+           New = '' }) },
+
+    @{ Name = "kolize: telo se od sten neodsouva"; File = $character; Edits = @(
+        @{ Old = 'feet = pushedOut(feet, before);'
+           New = '' }) },
+
+    @{ Name = "kolize: ze steny se odsouva na lic, ne odkud prisla"; File = $character; Edits = @(
+        @{ Old = 'away = dot(normal, middle - triangle.a) < 0.0f ? normal * -1.0f : normal;'
+           New = 'away = normal;' }) },
+
+    @{ Name = "kolize: telo zacina u zeme, schod prekazi"; File = $character; Edits = @(
+        @{ Old = '.low = feet.y + m_shape.stepHeight + radius,'
+           New = '.low = feet.y + radius,' }) },
+
+    @{ Name = "kolize: schod dolu je pad"; File = $character; Edits = @(
+        @{ Old = 'state.grounded ? feet.y - m_shape.stepHeight : feet.y;'
+           New = 'feet.y;' }) },
+
+    @{ Name = "kolize: sklon svahu se nehlida"; File = $character; Edits = @(
+        @{ Old = 'if (std::fabs(normal.y) >= m_standingUp)'
+           New = 'if (true)' }) },
+
+    @{ Name = "kolize: z prudkeho svahu se nesjizdi"; File = $character; Edits = @(
+        @{ Old = 'feet.x += normal.x / flat * distance;'
+           New = 'feet.x -= normal.x / flat * distance;' }) },
+
+    @{ Name = "kolize: strop se nehlida"; File = $character; Edits = @(
+        @{ Old = ' && deepestContact(moved.feet, moved.feet).depth <= depthBefore)'
+           New = ')' }) },
+
+    @{ Name = "kolize: zaporny cas projde"; File = $character; Edits = @(
+        @{ Old = '!finiteState || dt < 0.0f ||'
+           New = '!finiteState ||' }) },
+
+    @{ Name = "kolize: zaporna rychlost padu projde"; File = $character; Edits = @(
+        @{ Old = ' || state.fallSpeed < 0.0f)'
+           New = ')' }) },
+
+    @{ Name = "kolize: tvar s prilis prudkym svahem je platny"; File = $character; Edits = @(
+        @{ Old = '
+            && (stepHeight + radius) * std::cos(Math::deg2rad(maxSlope)) >= radius;'
+           New = ';' }) },
+
+    @{ Name = "kolize: dlouhy pohyb se nedeli"; File = $triangleGeometry; Edits = @(
+        @{ Old = 'const float wanted = std::max(std::ceil(distance / longest), 1.0f);'
+           New = 'const float wanted = 1.0f;' }) },
+
+    @{ Name = "kolize: zbytek dlouheho pohybu se nezahodi"; File = $triangleGeometry; Edits = @(
+        @{ Old = 'return { kMaxMotionSteps, longest / distance };'
+           New = 'return { kMaxMotionSteps, 1.0f / float(kMaxMotionSteps) };' }) },
+
+    @{ Name = "kolize: nejblizsi bod trojuhelniku nezna hranu bc"; File = $triangleGeometry; Edits = @(
+        @{ Old = 'if (va <= 0.0f && d4 >= d3 && d5 >= d6)'
+           New = 'if (false)' }) },
+
+    @{ Name = "kolize: nizka prekazka se bere jako prudky svah"; File = $character; Edits = @(
+        @{ Old = 'if (state.grounded && leadsToStep('
+           New = 'if (false && leadsToStep(' }) },
+
+    @{ Name = "kolize: schod se pozna i pod svahem"; File = $character; Edits = @(
+        @{ Old = 'if (sweepSphere(m_world, m_feetRadius, liftedFoot, stride))'
+           New = 'if (false)' }) },
+
+    @{ Name = "kolize: zaklinena postava blika"; File = $character; Edits = @(
+        @{ Old = ' || (lostGround && !canFall(moved));'
+           New = ';' }) },
+
+    @{ Name = "kolize: klouzani po svahu ma plnou tihu"; File = $character; Edits = @(
+        @{ Old = 'return m_slideSteepness * m_slideSteepness;'
+           New = 'return 1.0f;' }) },
+
+    @{ Name = "kolize: draha: koule nezna hrany"; File = $sphereMotion; Edits = @(
+        @{ Old = '                testEdge(triangle.b, triangle.c);
+'
+           New = '' }) },
+
+    @{ Name = "kolize: draha: koule nezna rohy"; File = $sphereMotion; Edits = @(
+        @{ Old = '                testCorner(triangle.a);
+                testCorner(triangle.b);
+                testCorner(triangle.c);
+'
+           New = '' }) },
+
+    @{ Name = "kolize: draha: plocha jen z lice"; File = $sphereMotion; Edits = @(
+        @{ Old = 'const Vec4 normal = side < 0.0f ? triangleNormal * -1.0f : triangleNormal;'
+           New = 'const Vec4 normal = triangleNormal;' }) },
+
+    @{ Name = "kolize: draha: vyhrava posledni naraz"; File = $sphereMotion; Edits = @(
+        @{ Old = 'if (!m_nearest || fraction < m_nearest->fraction)'
+           New = 'if (true)' }) },
+
+    @{ Name = "kolize: draha: konci po prvnim useku"; File = $sphereMotion; Edits = @(
+        @{ Old = 'if (sweep.nearest() && sweep.nearest()->fraction <= reached)'
+           New = 'if (true)' }) },
+
+    @{ Name = "kolize: draha: kdo se dotyka, nesmi ani ven"; File = $sphereMotion; Edits = @(
+        @{ Old = '                    if (approaches)
+'
+           New = '                    if (true)
+' }) },
+
+    @{ Name = "kolize: draha: paprsek narazi do plochy, na ktere zacina"; File = $sphereMotion; Edits = @(
+        @{ Old = '                    if (m_radius > 0.0f)
+'
+           New = '                    if (true)
+' }) },
+
+    @{ Name = "kolize: koule projde stenou, kdyz uz je za ni"; File = $sphereMotion; Edits = @(
+        @{ Old = 'pushedOut(center + tried, center);'
+           New = 'center + tried;' }) },
+
+    @{ Name = "kolize: koule nehlida, jestli je kam"; File = $sphereMotion; Edits = @(
+        @{ Old = 'if (deepestContact(moved, center).depth <= depthBefore && !sweepSphere(m_world, 0.0f, center, moved - center))'
+           New = 'if (true)' }) },
+
+    @{ Name = "kolize: koule si nenecha mezeru a zustane ve stene"; File = $sphereMotion; Edits = @(
+        @{ Old = 'contact.away * (contact.depth + kSkin * m_radius);'
+           New = 'contact.away * (contact.depth * 0.5f);' }) },
+
+    @{ Name = "kolize: blizka rovina zapomene na sirku obrazu"; File = $camera; Edits = @(
+        @{ Old = 'const float halfWidth = halfHeight * aspect;'
+           New = 'const float halfWidth = halfHeight;' }) },
+
+    @{ Name = "kolize: blizka rovina pocita jen se smerem dopredu"; File = $camera; Edits = @(
+        @{ Old = 'return clearance / std::sqrt(1.0f + halfHeight * halfHeight + halfWidth * halfWidth);'
+           New = 'return clearance;' }) },
+
+    @{ Name = "kolize: na svah z mrizky se da vylezt po hranach"; File = $character; Edits = @(
+        @{ Old = 'if (edge && (!ground.steep || ground.steep->height <= *edge + rounding))'
+           New = 'if (edge)' }) },
+
+    @{ Name = "kolize: zkouska padu zapomene sklon svahu"; File = $character; Edits = @(
+        @{ Old = '                m_slideSteepness = slideBefore;   // byla to jen zkouska
+'
+           New = '' }) },
+
+    @{ Name = "kolize: schod se pozna, i kdyz je za nim prudky svah"; File = $character; Edits = @(
+        @{ Old = 'if (ground.standing && (!ground.steep || ground.steep->height <= *ground.standing + kSameHeight))'
+           New = 'if (ground.standing)' }) },
+
+    @{ Name = "kolize: siroke zkoseni schodu se nepozna"; File = $character; Edits = @(
+        @{ Old = 'for (const float distance : { behindFeet, behindSlope })'
+           New = 'for (const float distance : { behindFeet })' }) },
+
+    @{ Name = "kolize: draha: hleda se jen kolem osy"; File = $sphereMotion; Edits = @(
+        @{ Old = 'std::min(pieceStart.z, pieceEnd.z) - radius'
+           New = 'std::min(pieceStart.z, pieceEnd.z)' }) },
+
+    @{ Name = "kolize: draha: plocha je nekonecna"; File = $sphereMotion; Edits = @(
+        @{ Old = 'if (outside > std::max(kOnSurface, roundingAt(touch)))'
+           New = 'if (false)' }) },
+
+    @{ Name = "kolize: vzdalenost bere posledni plochu, ne nejblizsi"; File = $collisionWorldCpp; Edits = @(
+        @{ Old = 'nearest = std::min(nearest, detail::lengthOf(away));'
+           New = 'nearest = detail::lengthOf(away);' }) },
+
+    @{ Name = "kolize: na hrane steny se neda stat"; File = $character; Edits = @(
+        @{ Old = 'else if (support->normal.y >= m_standingUp)'
+           New = 'else if (false)' }) },
 
     @{ Name = "jizda: mrtva zona rychlosti v accelerate (Chyba-7)"; File = $bicycle; Edits = @(
         @{ Old = 'speed += dv;'
@@ -1404,9 +1613,9 @@ $mutations = @(
                 }'
            New = '' }) },
     @{ Name = "vyhlazovani: opengl zachyceni barvy bez slouceni"; File = $backendGl; Edits = @(
-        @{ Old = '            if (source->isMultisampled())
+        @{ Old = '            if (from.isMultisampled())
             {
-                source->resolveTo(destination->framebuffer);
+                from.resolveTo(to.framebuffer);
                 return;
             }'
            New = '' }) },
@@ -1695,6 +1904,49 @@ $mutations = @(
                 && std::isfinite(material.shininess)
 '
            New = "`n" }) },
+    @{ Name = "ztraceni u kamery: zacatek bliz nez konec projde"; File = $resourceManager; Edits = @(
+        @{ Old = '
+                && material.nearFadeEnd < material.nearFadeStart);'
+           New = ');' }) },
+    @{ Name = "ztraceni u kamery: zaporny konec projde"; File = $resourceManager; Edits = @(
+        @{ Old = ' && material.nearFadeEnd >= 0.0f'
+           New = '' }) },
+    @{ Name = "ztraceni u kamery: zacatek se nepreda z materialu"; File = $submit; Edits = @(
+        @{ Old = 'drawingState.nearFadeStart = material.nearFadeStart;'
+           New = '' }) },
+    @{ Name = "ztraceni u kamery: konec se nepreda z materialu"; File = $submit; Edits = @(
+        @{ Old = 'drawingState.nearFadeEnd = material.nearFadeEnd;'
+           New = '' }) },
+    @{ Name = "ztraceni u kamery: plati i na dratenem modelu"; File = $drawConstants; Edits = @(
+        @{ Old = 'if (!wired && drawingState.nearFadeStart > 0.0f)'
+           New = 'if (drawingState.nearFadeStart > 0.0f)' }) },
+    @{ Name = "ztraceni u kamery: michany povrch ztraci pixely misto alfy"; File = $drawConstants; Edits = @(
+        @{ Old = 'drawingState.blend ? -drawingState.nearFadeStart : drawingState.nearFadeStart;'
+           New = 'drawingState.nearFadeStart;' }) },
+    @{ Name = "ztraceni u kamery: opengl meri hloubku misto vzdalenosti"; File = $glslMeshFragment; Edits = @(
+        @{ Old = 'length(view)'
+           New = '-view.z' }) },
+    @{ Name = "ztraceni u kamery: opengl zbytek je obracene"; File = $glslMeshFragment; Edits = @(
+        @{ Old = 'if (amount > '
+           New = 'if (1.0 - amount > ' }) },
+    @{ Name = "ztraceni u kamery: opengl vzorky pixelu maji stejny prah"; File = $glslMeshFragment; Edits = @(
+        @{ Old = ' + float(i) / float(samples())'
+           New = '' }) },
+    @{ Name = "ztraceni u kamery: opengl zahodi vysledek alfa testu"; File = $glslMeshFragment; Edits = @(
+        @{ Old = 'gl_SampleMask[0] &= fade'
+           New = 'gl_SampleMask[0] = fade' }) },
+    @{ Name = "ztraceni u kamery: d3d12 meri hloubku misto vzdalenosti"; File = $hlslMeshPixel; Edits = @(
+        @{ Old = 'length(view)'
+           New = '-view.z' }) },
+    @{ Name = "ztraceni u kamery: d3d12 zbytek je obracene"; File = $hlslMeshPixel; Edits = @(
+        @{ Old = 'if (amount > '
+           New = 'if (1.0 - amount > ' }) },
+    @{ Name = "ztraceni u kamery: d3d12 vzorky pixelu maji stejny prah"; File = $hlslMeshPixel; Edits = @(
+        @{ Old = ' + float(i) / float(samples())'
+           New = '' }) },
+    @{ Name = "ztraceni u kamery: d3d12 zahodi vysledek alfa testu"; File = $hlslMeshPixel; Edits = @(
+        @{ Old = 'coverage &= fade'
+           New = 'coverage = fade' }) },
     @{ Name = "mekky okraj: zaporny projde"; File = $resourceManager; Edits = @(
         @{ Old = ' && material.softDistance >= 0.0f'
            New = '' }) },
@@ -1738,7 +1990,7 @@ $mutations = @(
         @{ Old = '2.0 * float2(behind, position.z) - 1.0'
            New = 'float2(behind, position.z)' }) },
     @{ Name = "mekky okraj: d3d12 hloubka se nenavaze"; File = $geometryD3D12; Edits = @(
-        @{ Old = 'soft ? depth->sampled->index : noDepth'
+        @{ Old = 'readsDepth ? depth->sampled->index : noDepth'
            New = 'noDepth' }) },
     @{ Name = "mekky okraj: d3d12 bez hloubky povrch zmizi"; File = $geometryD3D12; Edits = @(
         @{ Old = 'constants.u[kSoftRow][0] = 0.0f;'
@@ -1816,7 +2068,7 @@ $mutations = @(
         @{ Old = 'u[1].w != 0.0 || u[33].x != 0.0) && u[4].w'
            New = 'u[33].x != 0.0) && u[4].w' }) },
     @{ Name = "relief: vypinac nic nedela"; File = $submit; Edits = @(
-        @{ Old = 'normalMaps && material.normalStrength'
+        @{ Old = '(normalMaps || material.distortion > 0.0f) && material.normalStrength'
            New = 'material.normalStrength' }) },
     @{ Name = "relief: streamovana mapa bez nahradni"; File = $submit; Edits = @(
         @{ Old = 'withContent(material.normalMap)'
@@ -5326,11 +5578,11 @@ $mutations = @(
         @{ Old = 'if (!resources.meshIsValid(draw.mesh)) [[unlikely]]'
            New = 'if (draw.mesh == Assets::MESH_HANDLE_INVALID)' }) },
     @{ Name = "draw list: command zahodi material instance"; File = $drawCommand; Edits = @(
-        @{ Old = 'instance.mesh, instance.material, instance.color };'
-           New = 'instance.mesh, Assets::MATERIAL_HANDLE_INVALID, instance.color };' }) },
+        @{ Old = 'instance.mesh, instance.material, instance.color, instance.motionPhase };'
+           New = 'instance.mesh, Assets::MATERIAL_HANDLE_INVALID, instance.color, instance.motionPhase };' }) },
     @{ Name = "draw list: command zahodi odstin instance"; File = $drawCommand; Edits = @(
-        @{ Old = 'instance.mesh, instance.material, instance.color };'
-           New = 'instance.mesh, instance.material, Core::Color::Grayscale(0.3f) };' }) },
+        @{ Old = 'instance.mesh, instance.material, instance.color, instance.motionPhase };'
+           New = 'instance.mesh, instance.material, Core::Color::Grayscale(0.3f), instance.motionPhase };' }) },
     @{ Name = "kontrakt: cizi mesh v DrawMesh se nenahlasi"; File = $submit; Edits = @(
         @{ Old = '                    {
                         misuse(SubmitMisuse::UnknownMesh, draw.mesh);

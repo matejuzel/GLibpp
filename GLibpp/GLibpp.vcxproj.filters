@@ -100,6 +100,9 @@
     <Filter Include="Zdrojové soubory\Engine\Physics\Bicycle">
       <UniqueIdentifier>{40bca156-2afa-46f7-ac10-e229de7c0ab5}</UniqueIdentifier>
     </Filter>
+    <Filter Include="Zdrojové soubory\Engine\Physics\Collision">
+      <UniqueIdentifier>{7ec933dd-a515-4e4b-8049-1bfc96c23865}</UniqueIdentifier>
+    </Filter>
     <Filter Include="Zdrojové soubory\Engine\Host">
       <UniqueIdentifier>{a4956dd8-831d-4930-a73f-34d9d47e1f34}</UniqueIdentifier>
     </Filter>
@@ -751,6 +754,18 @@
     </ClInclude>
     <ClInclude Include="src\Engine\Physics\Bicycle\BicycleParams.h">
       <Filter>Zdrojové soubory\Engine\Physics\Bicycle</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Engine\Physics\Collision\CollisionWorld.h">
+      <Filter>Zdrojové soubory\Engine\Physics\Collision</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Engine\Physics\Collision\Character.h">
+      <Filter>Zdrojové soubory\Engine\Physics\Collision</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Engine\Physics\Collision\SphereMotion.h">
+      <Filter>Zdrojové soubory\Engine\Physics\Collision</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Engine\Physics\Collision\TriangleGeometry.h">
+      <Filter>Zdrojové soubory\Engine\Physics\Collision</Filter>
     </ClInclude>
     <ClInclude Include="src\Engine\Geometry\MeshFactory.h">
       <Filter>Zdrojové soubory\Engine\Geometry</Filter>

@@ -157,8 +157,13 @@ namespace GLibpp::Assets
             const bool numbersOk = std::isfinite(material.normalStrength)
                 && std::isfinite(material.specular)
                 && std::isfinite(material.shininess)
+                && std::isfinite(material.secondNormalScale) && material.secondNormalScale >= 0.0f
+                && std::isfinite(material.distortion) && material.distortion >= 0.0f
                 && std::isfinite(material.softDistance) && material.softDistance >= 0.0f;
-            const bool materialOk = shaderOk && textureOk && normalMapOk && numbersOk;
+            const bool fadeOff = material.nearFadeStart == 0.0f && material.nearFadeEnd == 0.0f;
+            const bool fadeOk = fadeOff || (std::isfinite(material.nearFadeStart) && material.nearFadeEnd >= 0.0f
+                && material.nearFadeEnd < material.nearFadeStart);
+            const bool materialOk = shaderOk && textureOk && normalMapOk && numbersOk && fadeOk;
             if (rejected(!materialOk, Misuse::InvalidMaterial, "materialRegister"))
             {
                 return MATERIAL_HANDLE_INVALID;
@@ -230,7 +235,11 @@ namespace GLibpp::Assets
             {
                 return materials.isValid(material) && materials.get(material).blend;
             };
-            StaticSet set = StaticSet::build(instances, boundsOf, isBlended);
+            const auto phaseOf = [this](const MeshInstance& instance)
+            {
+                return materials.isValid(instance.material) ? materials.get(instance.material).usedPhase(instance.motionPhase) : 0.0f;
+            };
+            StaticSet set = StaticSet::build(instances, boundsOf, isBlended, phaseOf);
             for (const StaticSet::BlendedItem& item : set.blended)
             {
                 markMeshBaked(item.mesh);

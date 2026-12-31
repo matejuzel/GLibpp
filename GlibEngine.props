@@ -42,13 +42,16 @@
     <ClCompile Include="$(GlibEngineSrc)Engine\Geometry\MeshFactory.cpp" />
     <ClCompile Include="$(GlibEngineSrc)Engine\Assets\ObjLoader.cpp" />
     <ClCompile Include="$(GlibEngineSrc)Engine\Assets\GlmeshLoader.cpp" />
+    <ClCompile Include="$(GlibEngineSrc)Engine\Physics\Collision\CollisionWorld.cpp" />
+    <ClCompile Include="$(GlibEngineSrc)Engine\Physics\Collision\Character.cpp" />
+    <ClCompile Include="$(GlibEngineSrc)Engine\Physics\Collision\SphereMotion.cpp" />
   </ItemGroup>
 
   <ItemDefinitionGroup>
     <CustomBuild>
       <Command>powershell -NoProfile -ExecutionPolicy Bypass -File "$(GlibShaderTool)" -In "%(FullPath)" -Out "$(IntDir)Shaders\%(Filename)%(Extension).h"</Command>
       <Outputs>$(IntDir)Shaders\%(Filename)%(Extension).h</Outputs>
-      <AdditionalInputs>$(GlibShaderTool);$(GlibEngineSrc)Engine\Render\Backend\D3D12\Shaders\MeshCommon.hlsli;$(GlibEngineSrc)Engine\Render\Backend\D3D12\Shaders\MeshVertex.hlsli;$(GlibEngineSrc)Engine\Render\Backend\D3D12\Shaders\MeshGeometry.hlsli;$(GlibEngineSrc)Engine\Render\Backend\D3D12\Shaders\TriangleCount.hlsli;$(GlibEngineSrc)Engine\Render\Backend\D3D12\Shaders\DepthPanel.hlsli</AdditionalInputs>
+      <AdditionalInputs>$(GlibShaderTool);$(GlibEngineSrc)Engine\Render\Backend\D3D12\Shaders\MeshCommon.hlsli;$(GlibEngineSrc)Engine\Render\Backend\D3D12\Shaders\MeshVertex.hlsli;$(GlibEngineSrc)Engine\Render\Backend\D3D12\Shaders\MeshGeometry.hlsli;$(GlibEngineSrc)Engine\Render\Backend\D3D12\Shaders\TriangleCount.hlsli;$(GlibEngineSrc)Engine\Render\Backend\D3D12\Shaders\DepthPanel.hlsli;$(GlibEngineSrc)Engine\Render\Backend\D3D12\Shaders\Mesh.ps.hlsl</AdditionalInputs>
       <Message>Shader %(Filename)%(Extension)</Message>
       <BuildInParallel>true</BuildInParallel>
     </CustomBuild>

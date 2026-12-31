@@ -15,7 +15,13 @@
     </ClCompile>
   </ItemGroup>
   <ItemGroup>
+    <ClInclude Include="src\HeatHaze.h">
+      <Filter>Zdrojové soubory</Filter>
+    </ClInclude>
     <ClInclude Include="src\Particles.h">
+      <Filter>Zdrojové soubory</Filter>
+    </ClInclude>
+    <ClInclude Include="src\SolidWorld.h">
       <Filter>Zdrojové soubory</Filter>
     </ClInclude>
     <ClInclude Include="src\SceneFile.h">

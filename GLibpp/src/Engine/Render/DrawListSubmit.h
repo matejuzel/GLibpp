@@ -414,7 +414,7 @@ namespace GLibpp::Render
             // Slouci co nejdelsi usek DrawMesh commandu se shodnym klicem davky do
             // jednoho volani backendu; vraci prvni command ZA zpracovanym usekem.
             //
-            // Klic je {mesh, material} - odstin se zamerne NEUCASTNI: kazda instance
+            // Klic je {mesh, material} a u pohyblive textury jeste faze pohybu - odstin se zamerne NEUCASTNI: kazda instance
             // scenerie ma vlastni, takze s barvou v klici by se neslouclo nic.
             // Targety, pohled a svetlo v klici byt nemusi, usek je nikdy neprekroci.
             const Cmd* submitMeshRun(const Cmd* first, const Cmd* last)
@@ -427,7 +427,8 @@ namespace GLibpp::Render
 
                 const Geometry::MeshBounds& bounds = resources.meshBounds(head.mesh);
                 const Assets::Material& material = resources.materialGet(head.material);
-                bindMaterial(material);
+                const float phase = material.usedPhase(head.motionPhase);
+                bindMaterial(material, phase);
                 const Culling culling(drawingState, *material.vertexShader);
 
                 // Davkuje se jen tam, kde je poradi uvnitr davky nepodstatne: vyplnene
@@ -452,6 +453,10 @@ namespace GLibpp::Render
                     if (!(draw.mesh == head.mesh) || !(draw.material == head.material))
                     {
                         break;
+                    }
+                    if (draw.motionPhase != head.motionPhase && material.usedPhase(draw.motionPhase) != phase)
+                    {
+                        break;   // textura se hybe jinak
                     }
 
                     if (culling.outside(draw.model, bounds))
@@ -603,7 +608,7 @@ namespace GLibpp::Render
                     {
                         continue;
                     }
-                    bindMaterial(material);
+                    bindMaterial(material, run.motionPhase);
                     if (shadows)
                     {
                         drawingState.fragmentShader = Assets::FragmentShaderId::Solid;   // barva se nepise
@@ -668,7 +673,7 @@ namespace GLibpp::Render
                     {
                         continue;
                     }
-                    bindMaterial(material);
+                    bindMaterial(material, item.motionPhase);
                     backend.drawMesh(drawingState, item.mesh, item.model, item.color, material.wireframe);
                 }
             }
@@ -707,8 +712,10 @@ namespace GLibpp::Render
 
             // Shader a textury dalsiho kresleni podle materialu. Platnost obou
             // overila registrace (ResourceManager::materialRegister).
-            void bindMaterial(const Assets::Material& material)
+            // phase = o kolik sekund je napred pohyb textur (Material::usedPhase).
+            void bindMaterial(const Assets::Material& material, float phase)
             {
+                const double motionTime = drawingState.animationTime + double(phase);
                 const Assets::TextureHandle t = withContent(material.texture);
 
                 drawingState.fragmentShader = material.shader;
@@ -716,11 +723,16 @@ namespace GLibpp::Render
                 drawingState.alphaTest = material.alphaTest;
                 drawingState.blend = material.blend;
                 drawingState.softDistance = material.softDistance;
+                drawingState.secondNormalScale = material.secondNormalScale;
+                drawingState.secondNormalOffset = material.secondNormalMotion.at(motionTime);
+                drawingState.distortion = material.distortion;
+                drawingState.nearFadeStart = material.nearFadeStart;
+                drawingState.nearFadeEnd = material.nearFadeEnd;
                 drawingState.cullBack = material.cullBack;
                 drawingState.shadowOpacity = material.shadowOpacity;
-                drawingState.uvOffset = material.motion.at(drawingState.animationTime);
+                drawingState.uvOffset = material.motion.at(motionTime);
                 drawingState.texture = t;
-                drawingState.normalMap = normalMaps && material.normalStrength != 0.0f ? withContent(material.normalMap) : Assets::TEXTURE_HANDLE_INVALID;
+                drawingState.normalMap = (normalMaps || material.distortion > 0.0f) && material.normalStrength != 0.0f ? withContent(material.normalMap) : Assets::TEXTURE_HANDLE_INVALID;
                 drawingState.normalStrength = material.normalStrength;
                 drawingState.specular = specular ? material.specular : 0.0f;
                 drawingState.shininess = material.shininess;

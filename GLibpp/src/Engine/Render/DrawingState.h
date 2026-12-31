@@ -221,6 +221,23 @@ namespace GLibpp::Render
         // mekky okraj pruhledneho povrchu (Assets::Material::softDistance), taky z materialu
         float softDistance = 0.0f;
 
+        // druha vrstva normalove mapy (Assets::Material::secondNormalScale) a jeji posun v case, taky z materialu
+        float secondNormalScale = 0.0f;
+        Assets::UvOffset secondNormalOffset;
+
+        // zkresleni obrazu za povrchem (Assets::Material::distortion), taky z materialu
+        float distortion = 0.0f;
+
+        // Ukaze kresleni misto sve barvy posunuty obraz za sebou?
+        bool distorts(bool wired) const noexcept
+        {
+            return distortion > 0.0f && blend && !wired && !shadowPass;
+        }
+
+        // ztraceni tesne u kamery (Assets::Material::nearFadeStart a nearFadeEnd), taky z materialu
+        float nearFadeStart = 0.0f;
+        float nearFadeEnd = 0.0f;
+
         // posun UV kresleni (Assets::TextureMotion::at), z materialu a casu; 0..1
         Assets::UvOffset uvOffset;
 

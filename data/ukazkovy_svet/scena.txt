@@ -25,12 +25,14 @@ bump 0.05 kura_vyska.jpg kura.jpg
 bump 0.05 kura_briza_vyska.jpg kura_briza.jpg
 bump 0.03 sruby_vyska.jpg sruby.jpg
 bump 0.02 sindel_vyska.jpg sindel.jpg
-bump 0.022 voda_vyska.jpg voda.png
+bump 0.016 voda_vyska.jpg voda.png
 gloss 0.08 160 voda.png
 gloss 0.05 25 skala.jpg
 gloss 0.04 30 sindel.jpg
 gloss 0.03 20 sruby.jpg
-scroll 0.012 0.007 voda.png
+scroll 0.055 0.032 voda.png
+ripple 1.7 -0.08 0.075 voda.png
+refract 1 voda.png
 light -27.00 7.60 34.50 2.4 1.25 0.5 24 0.5
 light -38.00 8.04 52.00 2.4 1.25 0.5 24 0.5
 hand pochoden 2.4 1.5 0.8 0.32 20 0.4

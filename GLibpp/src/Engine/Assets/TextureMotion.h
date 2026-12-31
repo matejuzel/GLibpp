@@ -49,6 +49,12 @@ struct TextureMotion
     int rows = 1;
     float frameRate = 0.0f;
 
+    // Hybe se vubec neco?
+    bool moves() const noexcept
+    {
+        return scrollU != 0.0f || scrollV != 0.0f || frameRate != 0.0f;
+    }
+
     // Posun UV v case seconds, obe slozky v <0, 1): textura se opakuje, cely
     // pocet opakovani nic nemeni a maly posun neztraci presnost ani po hodinach
     // behu. Bez pohybu a pro neplatny cas (NaN, nekonecno) presne 0; neplatna
@@ -56,7 +62,7 @@ struct TextureMotion
     // stridani obrazku.
     UvOffset at(double seconds) const noexcept
     {
-        if (scrollU == 0.0f && scrollV == 0.0f && frameRate == 0.0f) [[likely]]
+        if (!moves()) [[likely]]
         {
             return {};
         }

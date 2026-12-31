@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <limits>
+#include <memory>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -35,6 +36,11 @@ namespace GLibpp::Render
         // hotovy obraz barvy s vic vzorky (resolve); jinak 0
         uint32_t resolvedTexture = 0;
         uint32_t resolvedFramebuffer = 0;
+
+        // Kopie barvy pro povrchy, ktere zkresluji obraz za sebou (Material::distortion).
+        // Zaklada ji a plni backend, az kdyz takovy povrch kresli.
+        std::unique_ptr<RenderTargetGL> behind;
+        bool behindFailed = false;   // kopie nejde vytvorit; zkusi se az s novym targetem
 
         // barva okna: sem se snimek cte z GPU (0xAARRGGBB); jinak prazdne
         std::vector<uint32_t> readback;

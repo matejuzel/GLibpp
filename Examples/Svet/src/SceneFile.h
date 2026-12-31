@@ -47,6 +47,15 @@ namespace SceneFile
         float flicker = 0.0f;   // mihotani, 0 = sviti stale stejne
     };
 
+    // Faze pohybu textur podle mista ve svete, 0 az 64 s: kazdy plamen hori jinak,
+    // ale pri kazdem spusteni stejne.
+    inline float motionPhaseAt(const Vec4& place)
+    {
+        const float mixed = std::sin(place.x * 12.9898f + place.y * 39.425f + place.z * 78.233f) * 43758.547f;
+        const float fraction = mixed - std::floor(mixed);
+        return 64.0f * fraction;
+    }
+
     // Kde zacina kamera.
     struct Start
     {
@@ -110,8 +119,18 @@ namespace SceneFile
     private:
 
         static constexpr const char* kNoTexture = "-";
+        static constexpr float kLeafFadeStart = 1.5f;   // m od kamery
+        static constexpr float kLeafFadeEnd = 0.45f;    // tak daleko sahaji rohy blizke roviny
 
         // Co radky souboru rikaji o jedne texture.
+        struct HandleOrder
+        {
+            bool operator()(const Assets::MaterialHandle& a, const Assets::MaterialHandle& b) const
+            {
+                return std::tie(a.index, a.generation) < std::tie(b.index, b.generation);
+            }
+        };
+
         struct TextureTraits
         {
             bool alphaTest = false;            // alpha
@@ -124,6 +143,9 @@ namespace SceneFile
             float specular = 0.0f;             // gloss
             float shininess = 32.0f;
             Assets::TextureMotion motion;      // scroll, frames
+            float refraction = 0.0f;                 // refract
+            float secondNormalScale = 0.0f;          // ripple
+            Assets::TextureMotion secondNormalMotion;
         };
 
         void readLine()
@@ -178,6 +200,14 @@ namespace SceneFile
             {
                 readRange(in);
             }
+            else if (keyword == "ripple")
+            {
+                readRipple(in);
+            }
+            else if (keyword == "refract")
+            {
+                readRefract(in);
+            }
             else if (keyword == "scroll")
             {
                 readScroll(in);
@@ -208,9 +238,31 @@ namespace SceneFile
             }
             else if (keyword == "mesh" || keyword == "meshblend")
             {
-                m_world.pieces.push_back(readPiece(in, keyword == "meshblend"));
+                addPiece(readPiece(in, keyword == "meshblend"));
             }
             // jine slovo (i komentar) se preskoci
+        }
+
+        // Pred prvni lamajici hladinu patri vsechny povrchy, ktere lamou obraz pod
+        // hladinami: jdou po sobe, takze sdili jednu kopii obrazu (Material::distortion).
+        void addPiece(const Assets::MeshInstance& piece)
+        {
+            const auto known = m_refractions.find(piece.material);
+            if (known == m_refractions.end())
+            {
+                m_world.pieces.push_back(piece);
+                return;
+            }
+            if (!m_nextRefraction)
+            {
+                m_nextRefraction = m_world.pieces.size();
+            }
+            Assets::MeshInstance refraction = piece;
+            refraction.material = known->second;
+            refraction.color = Core::Color(255, 255, 255);
+            m_world.pieces.insert(m_world.pieces.begin() + static_cast<std::ptrdiff_t>(*m_nextRefraction), refraction);
+            ++*m_nextRefraction;
+            m_world.pieces.push_back(piece);
         }
 
         std::runtime_error invalidLine() const
@@ -403,6 +455,38 @@ namespace SceneFile
             warnIfLate(name, "scroll");
         }
 
+        // druha vrstva normalove mapy: vlny, ktere se kriji s prvni
+        void readRipple(std::istringstream& in)
+        {
+            float scale = 0.0f;
+            float speedU = 0.0f;
+            float speedV = 0.0f;
+            in >> scale >> speedU >> speedV;
+            const std::string name = readName(in);
+            if (in.fail() || name.empty() || !(scale > 0.0f && scale <= 100.0f))
+            {
+                throw invalidLine();
+            }
+            TextureTraits& traits = m_traits[name];
+            traits.secondNormalScale = scale;
+            traits.secondNormalMotion = { .scrollU = speedU, .scrollV = speedV };
+            warnIfLate(name, "ripple");
+        }
+
+        // pruhledny povrch lame obraz za sebou podle sve normalove mapy
+        void readRefract(std::istringstream& in)
+        {
+            float strength = 0.0f;
+            in >> strength;
+            const std::string name = readName(in);
+            if (in.fail() || name.empty() || !(strength > 0.0f && strength <= 100.0f))
+            {
+                throw invalidLine();
+            }
+            m_traits[name].refraction = strength;
+            warnIfLate(name, "refract");
+        }
+
         void readFrames(std::istringstream& in)
         {
             Assets::TextureMotion grid;
@@ -510,9 +594,14 @@ namespace SceneFile
             {
                 throw invalidLine();
             }
+            const Vec4 origin(transform.at(0, 3), transform.at(1, 3), transform.at(2, 3), 1.0f);
+            const float phase = motionPhaseAt(origin);
             for (Assets::MeshInstance part : model->second)
             {
                 part.localTransform = transform;
+                // jen stridane obrazky (ohen): tekouci dily na sebe mohou navazovat
+                const bool burns = m_resources.materialGet(part.material).motion.frameRate != 0.0f;
+                part.motionPhase = burns ? phase : 0.0f;
                 m_world.pieces.push_back(part);
             }
             ++m_placedModels;
@@ -552,6 +641,9 @@ namespace SceneFile
                 return known->second;
             }
             const TextureTraits& traits = m_traits[textureName];
+            // listim a travou kamera projde: tesne pred ni se ztrati, at nezakryji cely obraz
+            const float fadeStart = traits.alphaTest && !blend ? kLeafFadeStart : 0.0f;
+            const float fadeEnd = traits.alphaTest && !blend ? kLeafFadeEnd : 0.0f;
             const Assets::MaterialHandle material = m_resources.materialRegister({
                 .shader = traits.unlit
                     ? Assets::FragmentShaderId::TexturedAniso
@@ -565,12 +657,41 @@ namespace SceneFile
                 .normalStrength = traits.normalStrength,
                 .specular = traits.specular,
                 .shininess = traits.shininess,
+                .secondNormalScale = traits.secondNormalScale,
+                .secondNormalMotion = traits.secondNormalMotion,
+                .nearFadeStart = fadeStart,
+                .nearFadeEnd = fadeEnd,
                 .maxDistance = traits.range,
                 .motion = traits.motion,
                 .vertexShader = sways ? &Assets::kVertexProgram<VertexWind> : &Assets::kVertexProgram<Assets::VertexTransform>,
             });
             m_materials.emplace(key, material);
+            const bool refracts = blend && traits.refraction > 0.0f && !(traits.normalMap == Assets::TEXTURE_HANDLE_INVALID);
+            if (refracts)
+            {
+                m_refractions.emplace(material, refractionOf(traits));
+            }
             return material;
+        }
+
+        // Neviditelny povrch pod hladinou, stejne vlny jako na ni. U brehu a kolem
+        // kamenu, kde je melko, lame min (softDistance), at tam neni videt hrana.
+        Assets::MaterialHandle refractionOf(const TextureTraits& traits)
+        {
+            constexpr float kFullDepth = 0.6f;   // m za hladinou
+            return m_resources.materialRegister({
+                .shader = Assets::FragmentShaderId::TexturedLitColored,
+                .blend = true,
+                .cullBack = traits.solid,
+                .normalMap = traits.normalMap,
+                .normalStrength = traits.normalStrength,
+                .softDistance = kFullDepth,
+                .secondNormalScale = traits.secondNormalScale,
+                .secondNormalMotion = traits.secondNormalMotion,
+                .distortion = traits.refraction,
+                .maxDistance = traits.range,
+                .motion = traits.motion,
+            });
         }
 
         // Texturu sdili vic materialu.
@@ -596,6 +717,9 @@ namespace SceneFile
         std::string m_line;   // prave cteny radek
         World m_world;
         bool m_hasBounds = false;
+        // material hladiny -> material, ktery pod ni lame obraz
+        std::map<Assets::MaterialHandle, Assets::MaterialHandle, HandleOrder> m_refractions;
+        std::optional<size_t> m_nextRefraction;   // kam do pieces patri dalsi
         size_t m_placedModels = 0;
         std::string m_handModel;
 

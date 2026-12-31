@@ -8,6 +8,18 @@
 namespace GLibpp::Geometry
 {
 
+// Nejvetsi nearZ, pri kterem cela blizka rovina i s rohy lezi do vzdalenosti
+// clearance od kamery. Kdyz je clearance skutecna vzdalenost nejblizsi plochy v
+// miste, odkud se kresli (Physics::distanceToNearest), neni skrz ni videt. fovRad = svisly zorny uhel v radianech, aspect =
+// sirka / vyska obrazu; vsechno kladne, fovRad pod pi. Cim mensi nearZ, tim
+// hrubsi hloubka v dalce, proto clearance neber mensi, nez je potreba.
+inline float nearPlaneFor(float clearance, float fovRad, float aspect) noexcept
+{
+    const float halfHeight = std::tan(fovRad * 0.5f);   // pro rovinu ve vzdalenosti 1
+    const float halfWidth = halfHeight * aspect;
+    return clearance / std::sqrt(1.0f + halfHeight * halfHeight + halfWidth * halfWidth);
+}
+
 // Kamera pohledu: kde stoji, kam se diva a s jakou projekci. Obycejna hodnota
 // bez vlastnictvi a bez vazby na vlakno - kdo ji drzi, ten ji meni (demo ji
 // nosi ve stavu hry a mezi kroky ji interpoluje pres Lerp, priklady ji

@@ -100,6 +100,10 @@
     <ClInclude Include="src\Engine\Geometry\MeshModifier.h" />
     <ClInclude Include="src\Engine\Physics\Bicycle\BicycleModel.h" />
     <ClInclude Include="src\Engine\Physics\Bicycle\BicycleParams.h" />
+    <ClInclude Include="src\Engine\Physics\Collision\CollisionWorld.h" />
+    <ClInclude Include="src\Engine\Physics\Collision\Character.h" />
+    <ClInclude Include="src\Engine\Physics\Collision\SphereMotion.h" />
+    <ClInclude Include="src\Engine\Physics\Collision\TriangleGeometry.h" />
     <ClInclude Include="src\Engine\Render\Backend\Common\ClipTriangle.h" />
     <ClInclude Include="src\Engine\Render\DrawingState.h" />
     <ClInclude Include="src\Engine\Render\Backend\Common\BackendDefaults.h" />

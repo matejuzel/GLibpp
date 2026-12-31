@@ -44,6 +44,7 @@ namespace GLibpp::Render
 
         // jmeno do titulku okna (musi souhlasit s Host::backendName)
         static constexpr const char* kBackendName = "OpenGL";
+        static constexpr bool kDrawsDistortion = true;
 
         using Target = RenderTargetGL;
 
@@ -89,6 +90,8 @@ namespace GLibpp::Render
         uint32_t drawError = gl::kNoError;
         bool frameFailing = false;   // probiha rada nepovedenych snimku (hlasi se jen jeji zacatek)
 
+        const Target* behindOf = nullptr;   // target, jehoz kopie (Target::behind) je cerstva
+
         Target* target(TargetHandle h) noexcept
         {
             return targets.isValid(h) ? &targets.get(h) : nullptr;
@@ -115,6 +118,52 @@ namespace GLibpp::Render
         {
             const Target* t = target(h);
             return t && t->isDepth() && t->isShaderResource() ? t : nullptr;
+        }
+
+        // Obraz nakresleny v color pro povrch, ktery ho zkresli (Material::distortion).
+        // Kopie plati, dokud se do obrazu nekresli nic jineho (behindOf). nullptr = nejde
+        // vytvorit, povrch se nenakresli.
+        const Target* pictureBehind(Target& color) noexcept
+        {
+            if (behindOf == &color)
+            {
+                return color.behind.get();
+            }
+            if (!color.behind && !color.behindFailed)
+            {
+                RenderTargetDescriptor descriptor = color.descriptor;
+                descriptor.samples = 1;
+                descriptor.usage = TextureUsage::ShaderResource;
+                try
+                {
+                    keepDrawError();
+                    color.behind = std::make_unique<Target>(api, descriptor);
+                }
+                catch (const std::exception& error)
+                {
+                    color.behindFailed = true;
+                    Core::Log::error("OpenGL: kopie obrazu pro zkresleni nejde vytvorit, povrchy se nekresli: %s", error.what());
+                }
+            }
+            if (!color.behind)
+            {
+                return nullptr;
+            }
+            copyColor(color, *color.behind);
+            behindOf = &color;
+            return color.behind.get();
+        }
+
+        // Kopie barvy na karte; to ma jeden vzorek a rozmer from.
+        void copyColor(const Target& from, const Target& to) noexcept
+        {
+            if (from.isMultisampled())
+            {
+                from.resolveTo(to.framebuffer);
+                return;
+            }
+            api.CopyImageSubData(from.texture, gl::kTexture2D, 0, 0, 0, 0, to.texture, gl::kTexture2D, 0, 0, 0, 0,
+                                 int32_t(from.descriptor.width), int32_t(from.descriptor.height), 1);
         }
 
         // hloubka jineho rozmeru nebo poctu vzorku nez barva se nepripoji (jako DIB)
@@ -213,6 +262,7 @@ namespace GLibpp::Render
             descriptor.width = width;
             descriptor.height = height;
             keepDrawError();
+            behindOf = nullptr;
             targets.reset(h, api, descriptor);
             geometry.forgetTargets();
             return h;
@@ -349,7 +399,7 @@ namespace GLibpp::Render
         {
             const std::unique_ptr<MeshGL>* mesh = meshes.find(h);
             const bool shadowPass = drawingState.shadowPass;
-            const Target* color = shadowPass ? nullptr : colorTarget(drawingState.framebufferHandle);
+            Target* color = shadowPass ? nullptr : colorTarget(drawingState.framebufferHandle);
             const Target* depth = shadowPass ? shadowMap(drawingState.depthbufferHandle)
                 : color ? depthTargetFor(*color, drawingState.depthbufferHandle) : nullptr;
             if (!mesh || !(shadowPass ? depth : color))
@@ -358,6 +408,19 @@ namespace GLibpp::Render
             }
             const Target* shadows = shadowPass ? nullptr : shadowMap(drawingState.shadows.map);
             const Target* pointShadows = shadowPass ? nullptr : shadowMap(drawingState.pointLights.map);
+            const Target* behind = nullptr;
+            if (drawingState.distorts(wired))
+            {
+                behind = textures.find(drawingState.normalMap) ? pictureBehind(*color) : nullptr;
+                if (!behind)
+                {
+                    return;
+                }
+            }
+            else if (color)
+            {
+                behindOf = nullptr;
+            }
             // cist texturu, do ktere se prave kresli, norma nedovoluje: bez textury
             const auto readable = [&](Assets::TextureHandle t)
             {
@@ -365,13 +428,14 @@ namespace GLibpp::Render
                 return color && texture == color->texture ? 0 : texture;
             };
             geometry.drawMesh(drawingState, color, depth, **mesh,
-                              readable(drawingState.texture), readable(drawingState.normalMap), shadows ? shadows->texture : 0, pointShadows ? pointShadows->texture : 0, items, count, wired, frameStatsOn && !shadowPass ? &counter : nullptr);
+                              readable(drawingState.texture), readable(drawingState.normalMap), shadows ? shadows->texture : 0, pointShadows ? pointShadows->texture : 0, behind ? behind->texture : 0, items, count, wired, frameStatsOn && !shadowPass ? &counter : nullptr);
         }
 
         void drawAxis(const DrawingState& drawingState, const Mtx4& transform) noexcept
         {
             if (const Target* color = colorTarget(drawingState.framebufferHandle))
             {
+                behindOf = nullptr;
                 geometry.drawAxis(drawingState, *color, transform);
             }
         }
@@ -394,13 +458,8 @@ namespace GLibpp::Render
             {
                 return;   // zachycuje se jen do textur
             }
-            if (source->isMultisampled())
-            {
-                source->resolveTo(destination->framebuffer);
-                return;
-            }
-            api.CopyImageSubData(source->texture, gl::kTexture2D, 0, 0, 0, 0, destination->texture, gl::kTexture2D, 0, 0, 0, 0,
-                                 int32_t(d.width), int32_t(d.height), 1);
+            behindOf = nullptr;
+            copyColor(*source, *destination);
         }
 
         void targetCopyDepthGray(TargetHandle from, TargetHandle to) noexcept
@@ -412,6 +471,7 @@ namespace GLibpp::Render
             {
                 return;
             }
+            behindOf = nullptr;
             geometry.drawDepthGray(*depth, *color);
         }
 
@@ -429,6 +489,7 @@ namespace GLibpp::Render
             {
                 return;
             }
+            behindOf = nullptr;
             geometry.drawDepthPanel(*c, *d, panel);
         }
 
@@ -452,6 +513,7 @@ namespace GLibpp::Render
 
             if (const Target* color = colorTarget(drawingState.framebufferHandle))
             {
+                behindOf = nullptr;
                 const Core::Color& c = drawingState.clearColor;
                 const float value[4] = { float(c.r) / 255.0f, float(c.g) / 255.0f, float(c.b) / 255.0f, float(c.a) / 255.0f };
                 api.ClearNamedFramebufferfv(color->framebuffer, gl::kColor, 0, value);

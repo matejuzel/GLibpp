@@ -31,6 +31,10 @@ namespace GLibpp::Render
         using TargetHandle = Render::TargetHandle;
         static constexpr TargetHandle TARGET_INVALID = Render::TARGET_INVALID;
 
+        // umi povrch, ktery zkresli obraz za sebou (Material::distortion)? Jinak
+        // ho GuardedBackend vynecha a backend o nem nevi
+        static constexpr bool kDrawsDistortion = false;
+
         // snimek se vydava hned, zadny nezbyva
         PresentImage pendingFrame() noexcept
         {

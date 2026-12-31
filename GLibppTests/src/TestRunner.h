@@ -82,5 +82,6 @@ namespace GLibppTests
     void runD3D12CardLightTests();
     void runContractTests();
     void runCarTests();
+    void runCollisionTests();
 
 }

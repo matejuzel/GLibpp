@@ -182,6 +182,15 @@ namespace
                   && res.materialRegister({ .shader = Id::Solid, .softDistance = INFINITY }) == Assets::MATERIAL_HANDLE_INVALID
                   && res.materialRegister({ .shader = Id::Solid, .softDistance = 1.5f }) != Assets::MATERIAL_HANDLE_INVALID,
                   "material se zapornym nebo nekonecnym mekkym okrajem se odmitne");
+            const auto fades = [&](float start, float end)
+            {
+                return res.materialRegister({ .shader = Id::Solid, .nearFadeStart = start, .nearFadeEnd = end })
+                    != Assets::MATERIAL_HANDLE_INVALID;
+            };
+            check(fades(0.0f, 0.0f) && fades(1.0f, 0.0f) && fades(2.0f, 0.5f), "material se ztracenim u kamery se prijme");
+            check(!fades(0.0f, 0.5f) && !fades(1.0f, 1.0f) && !fades(1.0f, 2.0f) && !fades(1.0f, -0.5f)
+                && !fades(-1.0f, -2.0f) && !fades(NAN, 0.0f) && !fades(1.0f, NAN) && !fades(INFINITY, 0.0f),
+                "material s neplatnym ztracenim u kamery se odmitne");
             check(res.materialRegister({ Id::Count }) == Assets::MATERIAL_HANDLE_INVALID
                   && res.materialRegister({ static_cast<Id>(200) }) == Assets::MATERIAL_HANDLE_INVALID
                   && res.materialRegister({ Id::Textured, Assets::TextureHandle{ 40, 0 } }) == Assets::MATERIAL_HANDLE_INVALID,

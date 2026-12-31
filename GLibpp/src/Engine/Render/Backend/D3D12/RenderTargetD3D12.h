@@ -8,6 +8,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -31,6 +32,11 @@ namespace GLibpp::Render
         std::optional<ResourceViewsD3D12::Slot> sampled;   // misto v tabulce textur; barva okna ho nema
         D3D12_CPU_DESCRIPTOR_HANDLE view{};   // RTV barvy nebo DSV hloubky
         D3D12_CPU_DESCRIPTOR_HANDLE readOnlyView{};   // jen hloubka: testuje se, nezapisuje a shader ji smi cist
+
+        // Kopie barvy pro povrchy, ktere zkresluji obraz za sebou (Material::distortion).
+        // Zaklada ji a plni backend, az kdyz takovy povrch kresli.
+        std::unique_ptr<RenderTargetD3D12> behind;
+        bool behindFailed = false;   // kopie nejde vytvorit; zkusi se az s novym targetem
 
         // Jen barva okna, kterou bude cist procesor: pamet, kam karta snimek zkopiruje a kterou procesor
         // cte, jak v ni snimek lezi, a pixely z ni (0xAARRGGBB).

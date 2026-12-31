@@ -51,6 +51,14 @@ struct MeshInstance
     // Vsechny urovne tehoz objektu ho maji mit stejny, jinak se ve stinu
     // prekryji nebo mezi nimi vznikne mezera. Jina hodnota = 1.
     float casterDetail = 1.0f;
+
+    // O kolik sekund je pohyb textur teto instance napred (Material::motion a
+    // secondNormalMotion; Funkce-72): stejne plameny s ruznou fazi nehori a
+    // nevlni se spolecne. Cas sam dava DrawList::setAnimationTime. Instance s
+    // ruznou fazi nejdou jednou davkou, proto ji dej jen tam, kde je to videt; u
+    // materialu bez pohybu nedela nic a davky nedeli. Dily, ktere na sebe
+    // navazuji (hladina), maji mit stejnou. Neplatne cislo = 0.
+    float motionPhase = 0.0f;
 };
 
 static_assert(std::is_trivially_copyable_v<MeshInstance>, "instance smi byt ve stavu hry");

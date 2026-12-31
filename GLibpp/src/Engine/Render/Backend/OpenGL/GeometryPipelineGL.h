@@ -162,9 +162,10 @@ namespace GLibpp::Render
         // hloubky, v poradi prikazu; jinak musi mit rozmer color. shadows a pointShadows = mapy stinu, 0 = zadna. Drateny model
         // hloubku ignoruje; mekky okraj (DrawingState::softDistance) ji cte. texture a normalMap = cislo textury, 0 = zadna; nesmi to byt
         // textura targetu, do ktereho se kresli. counter nullptr = nepocitat trojuhelniky.
+        // behind = kopie obrazu pro zkresleni (DrawingState::distorts), jinak 0.
         // Vertex shader materialu musi byt pripraveny (prepare), i v counter; jinak se nekresli nic.
         void drawMesh(const DrawingState& drawingState, const RenderTargetGL* color, const RenderTargetGL* depth,
-                      const MeshGL& mesh, uint32_t texture, uint32_t normalMap, uint32_t shadows, uint32_t pointShadows, const MeshDrawItem* items, uint32_t count, bool wired,
+                      const MeshGL& mesh, uint32_t texture, uint32_t normalMap, uint32_t shadows, uint32_t pointShadows, uint32_t behind, const MeshDrawItem* items, uint32_t count, bool wired,
                       TriangleCounterGL* counter) noexcept
         {
             assert(color || depth);
@@ -198,6 +199,7 @@ namespace GLibpp::Render
             if (!depth)
             {
                 constants.u[kSoftRow][0] = 0.0f;   // neni od ceho mizet
+                constants.u[kDistortionRow][2] = 0.0f;
             }
             api.ProgramUniform4fv(meshProgram, 0, kMeshConstantRows, constants.u[0]);
             if (counter)
@@ -221,9 +223,10 @@ namespace GLibpp::Render
             api.BindTextureUnit(1, shadows);
             api.BindTextureUnit(2, pointShadows);
             api.BindTextureUnit(3, normalMap);
-            const bool soft = constants.u[kSoftRow][0] > 0.0f && depth;
+            api.BindTextureUnit(6, behind);
+            const bool readsDepth = depth && (constants.u[kSoftRow][0] > 0.0f || behind);
             const uint32_t depthUnit = depth && depth->isMultisampled() ? 5 : 4;
-            if (soft)
+            if (readsDepth)
             {
                 // cte se hloubka, do ktere se prave nezapisuje; norma k tomu chce barieru
                 api.BindTextureUnit(depthUnit, depth->texture);
@@ -263,7 +266,7 @@ namespace GLibpp::Render
                 }
                 api.DrawArraysInstanced(gl::kTriangles, 0, mesh.indexCount, int32_t(part));
             }
-            if (soft)   // dalsi kresleni uz do ni zapisuje, nesmi zustat i mezi texturami
+            if (readsDepth)   // dalsi kresleni uz do ni zapisuje, nesmi zustat i mezi texturami
             {
                 api.BindTextureUnit(depthUnit, 0);
             }

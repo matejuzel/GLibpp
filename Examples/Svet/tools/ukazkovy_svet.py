@@ -603,12 +603,12 @@ def scenery(rock, tufts, walls_texture, roof_texture):
 def water():
     n = 256
     t = 0.6 * noise(n, 1.5, 2) + 0.4 * noise(n, 0.9, 6)
-    texture = save('voda', ramp(t, (26, 52, 60), (48, 84, 92), (92, 130, 138)), np.full((n, n), 175.0))
+    texture = save('voda', ramp(t, (26, 52, 60), (48, 84, 92), (92, 130, 138)), np.full((n, n), 115.0))
     # vlny: tyz sum bez drobneho zrna, vyhlazeny pres okraje (textura se opakuje)
     fx, fy = np.meshgrid(np.fft.fftfreq(n) * n, np.fft.fftfreq(n) * n)
     waves = np.real(np.fft.ifft2(np.fft.fft2(t) * np.hypot(fx, fy) * np.exp(-(fx ** 2 + fy ** 2) / 11.0 ** 2)))
     waves = (waves - waves.min()) / (waves.max() - waves.min())
-    bumps(texture, waves, 0.022)
+    bumps(texture, waves, 0.016)   # vrstvy jsou dve (ripple), sklony se scitaji
     p = [(-45, WATER, -100), (-45, WATER, 48), (110, WATER, 48), (110, WATER, -100)]
     return texture, 'meshblend %s %s' % (write_mesh(p, [(a / 7.0, b / 7.0) for a, _, b in p], [(0, 1, 2), (0, 2, 3)]), texture)
 
@@ -767,7 +767,8 @@ def main():
     lines += ['solid ' + t for t in (grass, rock, sand, 'kura.jpg', 'kura_briza.jpg', walls, roof)]   # rub neni videt; vegetace a plamen ho maji
     lines += BUMPS
     lines += ['gloss 0.08 160 ' + water_texture, 'gloss 0.05 25 skala.jpg', 'gloss 0.04 30 sindel.jpg', 'gloss 0.03 20 sruby.jpg']
-    lines += ['scroll 0.012 0.007 ' + water_texture]
+    # dve vrstvy vln jdou napric proti sobe, asi 0,45 m/s: vlna projde za 1,5 az 2,5 s
+    lines += ['scroll 0.055 0.032 ' + water_texture, 'ripple 1.7 -0.08 0.075 ' + water_texture, 'refract 1 ' + water_texture]
     lines += lights + torch[:2] + ground + [lake] + models + more + torch[2:] + places + torch_places
     with open(os.path.join(OUT, 'scena.txt'), 'w', encoding='utf-8', newline='\n') as f:
         f.write('\n'.join(lines) + '\n')

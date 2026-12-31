@@ -42,6 +42,7 @@ namespace GLibpp::Render
 
         // jmeno do titulku okna (musi souhlasit s Host::backendName)
         static constexpr const char* kBackendName = "D3D12";
+        static constexpr bool kDrawsDistortion = true;
 
         using Target = RenderTargetD3D12;
 
@@ -81,6 +82,8 @@ namespace GLibpp::Render
         bool meshUpdateReported = false;   // hlasi se jednou
         bool frameFailing = false;   // probiha rada nepovedenych snimku (hlasi se jen jeji zacatek)
 
+        const Target* behindOf = nullptr;   // target, jehoz kopie (Target::behind) je cerstva
+
         Target* target(TargetHandle h) noexcept
         {
             return targets.isValid(h) ? &targets.get(h) : nullptr;
@@ -98,6 +101,54 @@ namespace GLibpp::Render
             return t && t->isDepth() && t->isShaderResource() ? t : nullptr;
         }
 
+        // Obraz nakresleny v color pro povrch, ktery ho zkresli (Material::distortion).
+        // Kopie plati, dokud se do obrazu nekresli nic jineho (behindOf). nullptr = nejde
+        // vytvorit, povrch se nenakresli.
+        const Target* pictureBehind(Target& color) noexcept
+        {
+            if (behindOf == &color)
+            {
+                return color.behind.get();
+            }
+            if (!color.behind && !color.behindFailed)
+            {
+                RenderTargetDescriptor descriptor = color.descriptor;
+                descriptor.samples = 1;
+                descriptor.usage = TextureUsage::ShaderResource;
+                try
+                {
+                    color.behind = std::make_unique<Target>(context.device(), views, descriptor, false);
+                }
+                catch (const std::exception& error)
+                {
+                    color.behindFailed = true;
+                    Core::Log::error("Direct3D 12: kopie obrazu pro zkresleni nejde vytvorit, povrchy se nekresli: %s", error.what());
+                }
+            }
+            if (!color.behind)
+            {
+                return nullptr;
+            }
+            copyColor(*commands.list(), color, *color.behind);
+            behindOf = &color;
+            return color.behind.get();
+        }
+
+        // Kopie barvy na karte; to ma jeden vzorek a rozmer from.
+        static void copyColor(ID3D12GraphicsCommandList& list, const Target& from, const Target& to) noexcept
+        {
+            if (from.isMultisampled())
+            {
+                from.resolveTo(list, *to.texture.Get());
+                return;
+            }
+            transitionD3D12(list, *from.texture.Get(), from.drawState(), D3D12_RESOURCE_STATE_COPY_SOURCE);
+            transitionD3D12(list, *to.texture.Get(), to.drawState(), D3D12_RESOURCE_STATE_COPY_DEST);
+            list.CopyResource(to.texture.Get(), from.texture.Get());
+            transitionD3D12(list, *from.texture.Get(), D3D12_RESOURCE_STATE_COPY_SOURCE, from.drawState());
+            transitionD3D12(list, *to.texture.Get(), D3D12_RESOURCE_STATE_COPY_DEST, to.drawState());
+        }
+
         // hloubka jineho rozmeru nebo poctu vzorku se nepouzije (jako na DIB)
         const Target* depthTargetFor(const Target& color, TargetHandle h) noexcept
         {
@@ -109,6 +160,7 @@ namespace GLibpp::Render
         // Po navratu karta nic nedela a data kresleni uz nikdo necte.
         HRESULT submitAndWait() noexcept
         {
+            behindOf = nullptr;
             const HRESULT result = commands.submitAndWait();
             memory.reset();
             geometry.memoryReset();
@@ -369,7 +421,7 @@ namespace GLibpp::Render
             ID3D12GraphicsCommandList* const list = commands.list();
             const std::unique_ptr<MeshD3D12>* const mesh = meshes.find(h);
             const bool shadowPass = drawingState.shadowPass;
-            const Target* const color = shadowPass ? nullptr : colorTarget(drawingState.framebufferHandle);
+            Target* const color = shadowPass ? nullptr : colorTarget(drawingState.framebufferHandle);
             const Target* const depth = shadowPass ? shadowMap(drawingState.depthbufferHandle)
                 : color ? depthTargetFor(*color, drawingState.depthbufferHandle) : nullptr;
             if (!list || !mesh || !(shadowPass ? depth : color))
@@ -379,7 +431,7 @@ namespace GLibpp::Render
             const Target* const shadows = shadowPass ? nullptr : shadowMap(drawingState.shadows.map);
             const Target* const pointShadows = shadowPass ? nullptr : shadowMap(drawingState.pointLights.map);
 
-            const Target* rendered[2] = {};   // textury, do kterych se jindy kresli
+            const Target* rendered[3] = {};   // textury, do kterych se jindy kresli
             const auto slotOf = [&](Assets::TextureHandle wanted, const Target*& from) -> uint32_t
             {
                 const Texture* const texture = textures.find(wanted);
@@ -405,6 +457,18 @@ namespace GLibpp::Render
             {
                 rendered[1] = nullptr;   // tataz textura prejde jen jednou
             }
+            if (drawingState.distorts(wired))
+            {
+                rendered[2] = normalMap != ResourceViewsD3D12::kNone ? pictureBehind(*color) : nullptr;
+                if (!rendered[2])
+                {
+                    return;
+                }
+            }
+            else if (color)
+            {
+                behindOf = nullptr;
+            }
             for (const Target* const t : rendered)
             {
                 if (t)
@@ -414,7 +478,8 @@ namespace GLibpp::Render
             }
             geometry.drawMesh(*list, drawingState, color, depth, **mesh,
                               slot, normalMap, shadows ? shadows->sampled->index : ResourceViewsD3D12::kNone,
-                              pointShadows ? pointShadows->sampled->index : ResourceViewsD3D12::kNone, items, count, wired,
+                              pointShadows ? pointShadows->sampled->index : ResourceViewsD3D12::kNone,
+                              rendered[2] ? rendered[2]->sampled->index : ResourceViewsD3D12::kNone, items, count, wired,
                               frameStatsOn && !shadowPass ? &counter : nullptr);
             for (const Target* const t : rendered)
             {
@@ -431,6 +496,7 @@ namespace GLibpp::Render
             const Target* const color = colorTarget(drawingState.framebufferHandle);
             if (list && color)
             {
+                behindOf = nullptr;
                 geometry.drawAxis(*list, drawingState, *color, transform);
             }
         }
@@ -454,16 +520,8 @@ namespace GLibpp::Render
             {
                 return;   // zachycuje se jen do textur
             }
-            if (source->isMultisampled())
-            {
-                source->resolveTo(*list, *destination->texture.Get());
-                return;
-            }
-            transitionD3D12(*list, *source->texture.Get(), source->drawState(), D3D12_RESOURCE_STATE_COPY_SOURCE);
-            transitionD3D12(*list, *destination->texture.Get(), destination->drawState(), D3D12_RESOURCE_STATE_COPY_DEST);
-            list->CopyResource(destination->texture.Get(), source->texture.Get());
-            transitionD3D12(*list, *source->texture.Get(), D3D12_RESOURCE_STATE_COPY_SOURCE, source->drawState());
-            transitionD3D12(*list, *destination->texture.Get(), D3D12_RESOURCE_STATE_COPY_DEST, destination->drawState());
+            behindOf = nullptr;
+            copyColor(*list, *source, *destination);
         }
 
         void targetCopyDepthGray(TargetHandle from, TargetHandle to) noexcept
@@ -477,6 +535,7 @@ namespace GLibpp::Render
                 return;
             }
             transitionD3D12(*list, *depth->texture.Get(), depth->drawState(), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+            behindOf = nullptr;
             geometry.drawDepthGray(*list, *depth, *color);
             transitionD3D12(*list, *depth->texture.Get(), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, depth->drawState());
         }
@@ -499,6 +558,7 @@ namespace GLibpp::Render
             // rozsah mapy stinu cte i vertex shader
             constexpr D3D12_RESOURCE_STATES kForShaders = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE | D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
             transitionD3D12(*list, *d->texture.Get(), d->drawState(), kForShaders);
+            behindOf = nullptr;
             geometry.drawDepthPanel(*list, *c, *d, panel);
             transitionD3D12(*list, *d->texture.Get(), kForShaders, d->drawState());
         }
@@ -540,6 +600,7 @@ namespace GLibpp::Render
 
             if (const Target* color = colorTarget(drawingState.framebufferHandle))
             {
+                behindOf = nullptr;
                 const Core::Color& c = drawingState.clearColor;
                 const float value[4] = { float(c.r) / 255.0f, float(c.g) / 255.0f, float(c.b) / 255.0f, float(c.a) / 255.0f };
                 list->ClearRenderTargetView(color->view, value, 0, nullptr);

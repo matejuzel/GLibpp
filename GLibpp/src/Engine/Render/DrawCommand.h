@@ -78,6 +78,7 @@ namespace GLibpp::Render
             Assets::MeshHandle mesh;
             Assets::MaterialHandle material;
             Core::Color color = Core::Color::Grayscale(0.3f);             // Color nema default ctor
+            float motionPhase = 0.0f;                                     // MeshInstance::motionPhase
         };
 
         struct DrawAxisPayload
@@ -252,7 +253,7 @@ namespace GLibpp::Render
         {
             if (Command* c = push(Kind::DrawMesh))
             {
-                c->drawMesh = { world * instance.localTransform, instance.mesh, instance.material, instance.color };
+                c->drawMesh = { world * instance.localTransform, instance.mesh, instance.material, instance.color, instance.motionPhase };
             }
         }
 

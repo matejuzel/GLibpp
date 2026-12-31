@@ -5,6 +5,8 @@
 #include "TextureMotion.h"
 #include "VertexProgram.h"
 
+#include <cmath>
+
 namespace GLibpp::Assets
 {
 
@@ -107,6 +109,48 @@ struct Material
     // cely. Nezaporna a konecna. DIB a CUDA ho nekresli.
     float softDistance = 0.0f;
 
+    // Druha vrstva teze normalove mapy (Funkce-71): mapa se precte jeste jednou,
+    // secondNormalScale-krat hustsi a s vlastnim pohybem, a oba sklony se sectou. Dve vrstvy
+    // s ruznou rychlosti se prelevaji - vlny na vode, horky vzduch - misto aby jel jeden
+    // pevny vzor. Meritko neceleho pomeru (1.7) oddali opakovani. 0 = jen
+    // jedna vrstva, nic nestoji; jinak jedno cteni textury navic. Konecne
+    // nezaporne cislo. secondNormalMotion je v opakovanich teto vrstvy za
+    // sekundu, na motion nezavisi. normalStrength plati pro obe; plocha mapa nemeni nic.
+    // Plati vsude, kde normalMap (svetlo, odlesk i distortion).
+    float secondNormalScale = 0.0f;
+    TextureMotion secondNormalMotion;
+
+    // Zkresleni obrazu za povrchem (Funkce-70): vlneni vzduchu nad ohnem, sklo,
+    // voda. Misto sve barvy ukaze povrch to, co uz je za nim nakreslene, posunute
+    // tam, kam se odklani normalova mapa: normala sklonena o x (sinus uhlu) posune
+    // obraz o distortion * x jednotek sveta, mereno ve vzdalenosti povrchu. Pohyb
+    // mapy (motion) obraz rozvlni. Alfa povrchu (textura, barva vrcholu i odstin
+    // instance, nearFade a softDistance) posun zmensuje, u nuly prejde
+    // povrch plynule do okoli, vlastni barva videt neni. 0 = vypnuto.
+    // Plati s blend, normalMap a shaderem se svetlem (usesNormalMap); bez blend
+    // se nic nemeni, bez mapy se povrch nekresli. DrawList::setNormalMaps ho
+    // nevypina. Co je pred povrchem, se do nej neposune, je-li navazana hloubka.
+    // Cena: kopie obrazu na karte, spolecna vsem zkreslujicim povrchum kreslenym
+    // hned po sobe - proto je kresli najednou, az po ostatnim. Povrchy z jedne
+    // kopie se navzajem nevidi. Nezaporne cislo. Drateneho modelu se netyka, DIB
+    // a CUDA povrch nekresli.
+    float distortion = 0.0f;
+
+    // Ztraceni tesne u kamery (Funkce-69): listi, trava nebo cokoli jineho, co by
+    // jinak zakrylo cely obraz. Ve vzdalenosti nearFadeStart od kamery zacne
+    // povrch mizet a v nearFadeEnd uz neni zadny; mezi tim rovnomerne. Vzdalenost
+    // je v jednotkach sveta a pocita se pro kazdy pixel zvlast, takze se ztrati jen
+    // blizka cast objektu a otoceni kamery nic nezmeni. nearFadeStart 0 =
+    // vypnuto, nic nestoji.
+    // Nepruhlednemu povrchu ubyvaji jednotlive pixely (s vyhlazovanim hran jejich
+    // vzorky), takze se nemusi radit a kde chybi, je videt vsechno za nim;
+    // pruhlednemu (blend) slabne alfa. Stin vrha povrch dal cely. Dratenemu modelu
+    // se nic nestane. nearFadeEnd dej aspon tam, kam sahaji rohy blizke roviny
+    // (Geometry::nearPlaneFor), jinak je videt rez. Obe konecne, 0 <= nearFadeEnd <
+    // nearFadeStart. DIB a CUDA kresli povrch cely.
+    float nearFadeStart = 0.0f;
+    float nearFadeEnd = 0.0f;
+
     // Dosah zobrazeni (jednotky sveta): polozka zapecene sady, jejiz obalka je
     // cela dal od kamery, se nekresli (trava, kere - Risen). 0 = bez omezeni.
     // Plati jen pro zapecenou sadu (DrawList::drawStatic), ne pro drawMesh.
@@ -114,6 +158,14 @@ struct Material
 
     // Pohyb textury v case (tekouci voda, ohen; Funkce-37), vychozi zadny.
     TextureMotion motion;
+
+    // Faze pohybu instance (MeshInstance::motionPhase), jak se opravdu
+    // pouzije: 0, kdyz se textury nehybou nebo cislo neni konecne.
+    float usedPhase(float phase) const noexcept
+    {
+        const bool textureMoves = motion.moves() || secondNormalMotion.moves();
+        return textureMoves && std::isfinite(phase) ? phase : 0.0f;
+    }
 
     // Kam se dostanou vrcholy: vychozi jen maticemi. Vlastni shader klienta se
     // sem da jako &Assets::kVertexProgram<MujShader> (VertexShader.h), jeho

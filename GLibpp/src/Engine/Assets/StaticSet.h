@@ -30,7 +30,7 @@ namespace GLibpp::Assets
     //  - bunky: prostorove skupiny blizkych objektu se spolecnou obalkou ve
     //    svete. Bunka mimo zaber se zahodi jednim testem, na jeji polozky se
     //    nesahne.
-    //  - useky: polozky se stejnym meshem a materialem lezi za sebou, takze se
+    //  - useky: polozky se stejnym meshem, materialem a fazi pohybu lezi za sebou, takze se
     //    kresli spolecnou davkou i pres hranice bunek.
     // Usek se sklada z casti, cast = polozky jednoho useku v jedne bunce.
     //
@@ -121,6 +121,7 @@ namespace GLibpp::Assets
         {
             MeshHandle mesh;
             MaterialHandle material;
+            float motionPhase;   // MeshInstance::motionPhase
             uint32_t firstPart;  // index do parts
             uint32_t partCount;
         };
@@ -147,6 +148,7 @@ namespace GLibpp::Assets
             Mtx4 model;
             Core::Color color;
             Range range;
+            float motionPhase;
         };
         std::vector<BlendedItem> blended;          // pruhledne polozky v poradi registrace
 
@@ -154,14 +156,15 @@ namespace GLibpp::Assets
         // Instance bez meshe (MESH_HANDLE_INVALID) se vynechaji. Objekt bez
         // obalky nebo s nekonecnou polohou patri do neohranicene bunky, ktera
         // se nezahazuje nikdy. Stejny vstup da vzdy stejnou sadu. isBlended(material)
-        // = material micha (ty polozky jdou do blended).
-        template <typename BoundsOf, typename IsBlended>
-        static StaticSet build(const std::vector<MeshInstance>& instances, BoundsOf&& boundsOf, IsBlended&& isBlended)
+        // = material micha (ty polozky jdou do blended). phaseOf(instance) = faze
+        // pohybu textur, konecne cislo; ruzna deli useky.
+        template <typename BoundsOf, typename IsBlended, typename PhaseOf>
+        static StaticSet build(const std::vector<MeshInstance>& instances, BoundsOf&& boundsOf, IsBlended&& isBlended, PhaseOf&& phaseOf)
         {
             StaticSet set;
             std::vector<Entry> bounded;
             std::vector<Entry> unbounded;
-            using RunKey = std::tuple<uint32_t, uint32_t, uint32_t, uint32_t>;
+            using RunKey = std::tuple<uint32_t, uint32_t, uint32_t, uint32_t, float>;
             std::map<RunKey, uint32_t> runOf;   // useky v poradi prvniho vyskytu
 
             for (uint32_t i = 0; i < instances.size(); ++i)
@@ -173,6 +176,7 @@ namespace GLibpp::Assets
                 {
                     continue;
                 }
+                const float phase = phaseOf(instance);
                 if (isBlended(material))
                 {
                     set.blended.push_back(BlendedItem{
@@ -181,16 +185,18 @@ namespace GLibpp::Assets
                         .model = instance.localTransform,
                         .color = instance.color,
                         .range = Range::of(instance),
+                        .motionPhase = phase,
                     });
                     continue;
                 }
-                const RunKey key(mesh.index, mesh.generation, material.index, material.generation);
+                const RunKey key(mesh.index, mesh.generation, material.index, material.generation, phase);
                 const auto [run, added] = runOf.try_emplace(key, static_cast<uint32_t>(set.runs.size()));
                 if (added)
                 {
                     set.runs.push_back(Run{
                         .mesh = mesh,
                         .material = material,
+                        .motionPhase = phase,
                         .firstPart = 0,
                         .partCount = 0,
                     });

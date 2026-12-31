@@ -13,6 +13,8 @@ Texture2DMS<float> sceneDepth : register(t12);
 Texture2D<float> sceneDepth : register(t12);
 #endif
 
+Texture2D<float4> pictureBehind : register(t13);
+
 struct PointLight   // PointLightData
 {
     float4 at;      // poloha ve svete, dosah
@@ -299,8 +301,15 @@ float4 bumped(float3 n, float3 p, float2 uv, float2 dx, float2 dy)
         return float4(n, 1.0);   // mesh bez UV
     }
     float3 map = (normalMap.SampleGrad(filtered, uv, dx, dy).rgb * 255.0 - 128.0) / 127.0;
+    float smoothness = length(map);
+    if (u[37].x != 0.0)
+    {
+        float3 second = (normalMap.SampleGrad(filtered, uv * u[37].x + u[37].yz, dx * u[37].x, dy * u[37].x).rgb * 255.0 - 128.0) / 127.0;
+        smoothness *= length(second);
+        map = float3(map.xy + second.xy, map.z * second.z);   // rovna vrstva nemeni nic
+    }
     // slabsi mapa ma i mensi rozptyl normal; 0.008 = zaokrouhleni v texture
-    float even = clamp(1.0 - (1.0 - min(length(map) + 0.008, 1.0)) * u[1].w * u[1].w, 0.02, 1.0);
+    float even = clamp(1.0 - (1.0 - min(smoothness + 0.008, 1.0)) * u[1].w * u[1].w, 0.02, 1.0);
     map.xy *= u[1].w * (dot(across, fromDown) < 0.0 ? -1.0 : 1.0) / sqrt(size);
     float3 turned = right * map.x - below * map.y + n * map.z;
     float len = length(turned);
@@ -536,18 +545,71 @@ bool sieveOpen(float2 position, float opacity, float shift)
     return float(rank) + 0.5 > opacity * 9.0;
 }
 
+// hloubka toho, co uz je nakreslene
+float depthBehind(int2 at)
+{
+#ifdef DEPTH_SAMPLES
+    return sceneDepth.Load(at, 0);
+#else
+    return sceneDepth.Load(int3(at, 0));
+#endif
+}
+
 // Kolik z pruhledneho povrchu zbude: bliz nez u[34].x pred tim, co je za nim,
 // mizi k nule. Vzdalenost obou bodu se pocita z hloubky stejne.
 float softEdge(float4 position)
 {
-#ifdef DEPTH_SAMPLES
-    float behind = sceneDepth.Load(int2(position.xy), 0);
-#else
-    float behind = sceneDepth.Load(int3(position.xy, 0));
-#endif
+    float behind = depthBehind(int2(position.xy));
     float2 ndc = 2.0 * float2(behind, position.z) - 1.0;
     float2 away = u[34].z / (ndc + u[34].y);
     return saturate((away.x - away.y) / u[34].x);
+}
+
+// Ztraceni u kamery (Material::nearFadeStart): kolik z povrchu zbude, 0 az 1.
+float nearFade(float3 view)
+{
+    return saturate((length(view) - u[33].w) / (abs(u[34].w) - u[33].w));
+}
+
+// Ktere vzorky pixelu z nepruhledneho povrchu zbudou, kdyz ho ma zbyt amount:
+// kazdy pixel ctverce 4 x 4 ma jiny prah a vzorky pixelu jsou rovnomerne mezi nimi.
+uint fadeCoverage(float2 position, float amount)
+{
+    const int order[16] = { 0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5 };
+    int2 cell = int2(position) % 4;
+    float threshold = (float(order[cell.x + 4 * cell.y]) + 0.5) / 16.0;
+    uint mask = 0;
+    for (int i = 0; i < samples(); ++i)
+    {
+        if (amount > frac(threshold + float(i) / float(samples())))
+        {
+            mask |= 1u << i;
+        }
+    }
+    return mask;
+}
+
+// Zkresleni (Material::distortion): o kolik pixelu posunout obraz za povrchem.
+float2 bend(Varyings v)
+{
+    float len = length(v.normal);
+    float3 n = len > 0.0 ? v.normal / len : float3(0.0, 0.0, 0.0);
+    float4 relief = bumped(n, v.view, v.uv, ddx(v.uv), ddy(v.uv));
+    return (relief.xy - n.xy) * u[35].xy / v.position.w;
+}
+
+// Obraz za povrchem posunuty o shift, vaha amount 0..1 posun zmensi. Alfa: kde
+// posun mizi, prejde povrch do toho, co je pod nim, bez hrany.
+float4 distorted(float2 shift, float amount, float4 position)
+{
+    float2 at = clamp(position.xy + shift * amount, u[36].xy, u[36].zw);
+    if (u[35].z != 0.0 && depthBehind(int2(at)) < position.z)
+    {
+        at = position.xy;   // tam je neco pred povrchem
+    }
+    float2 size;
+    pictureBehind.GetDimensions(size.x, size.y);
+    return float4(pictureBehind.SampleLevel(level0, at / size, 0.0).rgb, saturate(8.0 * amount));
 }
 
 float4 main(Varyings v, out uint coverage : SV_Coverage) : SV_Target
@@ -568,6 +630,11 @@ float4 main(Varyings v, out uint coverage : SV_Coverage) : SV_Target
         return 0.0;
     }
     pixel = v.position.xy;
+    float2 shift = float2(0.0, 0.0);
+    if (u[35].x != 0.0)
+    {
+        shift = bend(v);
+    }
     int4 c = surface(v);
     if (u[4].z != 0.0 && u[5].z != 0.0)
     {
@@ -593,6 +660,26 @@ float4 main(Varyings v, out uint coverage : SV_Coverage) : SV_Target
     if (u[34].x > 0.0)
     {
         color.a *= softEdge(v.position);
+    }
+    if (u[34].w != 0.0)
+    {
+        float amount = nearFade(v.view);
+        if (u[34].w < 0.0)
+        {
+            color.a *= amount;
+        }
+        else
+        {
+            coverage &= fadeCoverage(v.position.xy, amount);
+        }
+        if (amount <= 0.0 || coverage == 0)
+        {
+            discard;
+        }
+    }
+    if (u[35].x != 0.0)
+    {
+        color = distorted(shift, color.a, v.position);
     }
     return color;
 }

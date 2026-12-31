@@ -229,9 +229,9 @@ namespace GLibpp::Render
         // hloubku ignoruje. Mekky okraj (DrawingState::softDistance) ji cte: po dobu kresleni je
         // jen ke cteni, pak se vrati do sveho stavu. Vertex shader materialu musi byt pripraveny
         // (prepare), jinak se nekresli nic. texture a normalMap = misto v tabulce textur,
-        // kNone = material ji nema. counter nullptr = trojuhelniky se nepocitaji.
+        // kNone = material ji nema; behind = kopie obrazu pro zkresleni (DrawingState::distorts), jinak kNone. counter nullptr = trojuhelniky se nepocitaji.
         void drawMesh(ID3D12GraphicsCommandList& list, const DrawingState& drawingState, const RenderTargetD3D12* color,
-                      const RenderTargetD3D12* depth, const MeshD3D12& mesh, uint32_t texture, uint32_t normalMap, uint32_t shadows, uint32_t pointShadows, const MeshDrawItem* items, uint32_t count, bool wired,
+                      const RenderTargetD3D12* depth, const MeshD3D12& mesh, uint32_t texture, uint32_t normalMap, uint32_t shadows, uint32_t pointShadows, uint32_t behind, const MeshDrawItem* items, uint32_t count, bool wired,
                       TriangleCounterD3D12* counter) noexcept
         {
             assert(color || depth);
@@ -272,11 +272,13 @@ namespace GLibpp::Render
             {
                 constants.u[kPointLightRow][0] = 0.0f;
             }
-            // mekky okraj: shader cte hloubku, ktera se pri michani jen testuje
-            const bool soft = constants.u[kSoftRow][0] > 0.0f && color && depth && depth->sampled;
-            if (!soft)
+            // mekky okraj a zkresleni: shader cte hloubku, ktera se pri michani jen testuje
+            const bool wantsDepth = constants.u[kSoftRow][0] > 0.0f || behind != ResourceViewsD3D12::kNone;
+            const bool readsDepth = wantsDepth && color && depth && depth->sampled;
+            if (!readsDepth)
             {
                 constants.u[kSoftRow][0] = 0.0f;
+                constants.u[kDistortionRow][2] = 0.0f;
             }
             const D3D12_GPU_VIRTUAL_ADDRESS constantsAt = upload(&constants, sizeof(constants));
             if (!constantsAt)
@@ -290,7 +292,7 @@ namespace GLibpp::Render
                 : (depth ? pipelines->filled : pipelines->filledNoDepth)[drawingState.cullBack]).Get();
             begin(list, *meshRoot.Get(), state, color, depth);
             constexpr D3D12_RESOURCE_STATES kReadDepth = D3D12_RESOURCE_STATE_DEPTH_READ | D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
-            if (soft)
+            if (readsDepth)
             {
                 transitionD3D12(list, *depth->texture.Get(), depth->drawState(), kReadDepth);
                 list.OMSetRenderTargets(1, &color->view, FALSE, &depth->readOnlyView);
@@ -318,7 +320,8 @@ namespace GLibpp::Render
             list.SetGraphicsRootDescriptorTable(11, views.gpu(normalMap));
             // MeshSamples.ps.hlsl ma v tabulce hloubku s vic vzorky, i kdyz ji nakonec necte
             const uint32_t noDepth = area.samples > 1 ? ResourceViewsD3D12::kNoneSamples : ResourceViewsD3D12::kNone;
-            list.SetGraphicsRootDescriptorTable(13, views.gpu(soft ? depth->sampled->index : noDepth));
+            list.SetGraphicsRootDescriptorTable(13, views.gpu(readsDepth ? depth->sampled->index : noDepth));
+            list.SetGraphicsRootDescriptorTable(14, views.gpu(behind));
             list.SetGraphicsRootShaderResourceView(10, lights.data ? lights.address : mesh.positions);
 
             for (uint32_t first = 0; first < count; first += kInstancesPerDraw)
@@ -345,7 +348,7 @@ namespace GLibpp::Render
                 list.SetGraphicsRootShaderResourceView(5, piece.address);
                 list.DrawInstanced(mesh.indexCount, part, 0, 0);
             }
-            if (soft)
+            if (readsDepth)
             {
                 transitionD3D12(list, *depth->texture.Get(), kReadDepth, depth->drawState());
             }

@@ -11,6 +11,7 @@ layout(binding = 2) uniform sampler2D pointShadowMap;
 layout(binding = 3) uniform sampler2D normalMap;
 layout(binding = 4) uniform sampler2D sceneDepth;
 layout(binding = 5) uniform sampler2DMS sceneDepthSamples;
+layout(binding = 6) uniform sampler2D pictureBehind;
 
 struct PointLight   // PointLightData
 {
@@ -302,8 +303,15 @@ vec4 bumped(vec3 n, vec3 p, vec2 uv, vec2 dx, vec2 dy)
         return vec4(n, 1.0);   // mesh bez UV
     }
     vec3 map = (textureGrad(normalMap, uv, dx, dy).rgb * 255.0 - 128.0) / 127.0;
+    float smoothness = length(map);
+    if (u[37].x != 0.0)
+    {
+        vec3 second = (textureGrad(normalMap, uv * u[37].x + u[37].yz, dx * u[37].x, dy * u[37].x).rgb * 255.0 - 128.0) / 127.0;
+        smoothness *= length(second);
+        map = vec3(map.xy + second.xy, map.z * second.z);   // rovna vrstva nemeni nic
+    }
     // slabsi mapa ma i mensi rozptyl normal; 0.008 = zaokrouhleni v texture
-    float even = clamp(1.0 - (1.0 - min(length(map) + 0.008, 1.0)) * u[1].w * u[1].w, 0.02, 1.0);
+    float even = clamp(1.0 - (1.0 - min(smoothness + 0.008, 1.0)) * u[1].w * u[1].w, 0.02, 1.0);
     map.xy *= u[1].w * (dot(across, fromDown) < 0.0 ? -1.0 : 1.0) / sqrt(size);
     vec3 turned = right * map.x - below * map.y + n * map.z;
     float len = length(turned);
@@ -531,15 +539,66 @@ bool sieveOpen(vec2 position, float opacity, float shift)
     return float(rank) + 0.5 > opacity * 9.0;
 }
 
+// hloubka toho, co uz je nakreslene
+float depthBehind(ivec2 at)
+{
+    return samples() > 1 ? texelFetch(sceneDepthSamples, at, 0).r : texelFetch(sceneDepth, at, 0).r;
+}
+
 // Kolik z pruhledneho povrchu zbude: bliz nez u[34].x pred tim, co je za nim,
 // mizi k nule. Vzdalenost obou bodu se pocita z hloubky stejne.
 float softEdge()
 {
-    ivec2 at = ivec2(gl_FragCoord.xy);
-    float behind = samples() > 1 ? texelFetch(sceneDepthSamples, at, 0).r : texelFetch(sceneDepth, at, 0).r;
+    float behind = depthBehind(ivec2(gl_FragCoord.xy));
     vec2 ndc = 2.0 * vec2(behind, gl_FragCoord.z) - 1.0;
     vec2 away = u[34].z / (ndc + u[34].y);
     return clamp((away.x - away.y) / u[34].x, 0.0, 1.0);
+}
+
+// Ztraceni u kamery (Material::nearFadeStart): kolik z povrchu zbude, 0 az 1.
+float nearFade(vec3 view)
+{
+    return clamp((length(view) - u[33].w) / (abs(u[34].w) - u[33].w), 0.0, 1.0);
+}
+
+// Ktere vzorky pixelu z nepruhledneho povrchu zbudou, kdyz ho ma zbyt amount:
+// kazdy pixel ctverce 4 x 4 ma jiny prah a vzorky pixelu jsou rovnomerne mezi nimi.
+int fadeCoverage(vec2 position, float amount)
+{
+    const int order[16] = int[16](0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5);
+    ivec2 cell = ivec2(position) % 4;
+    float threshold = (float(order[cell.x + 4 * cell.y]) + 0.5) / 16.0;
+    int mask = 0;
+    for (int i = 0; i < samples(); ++i)
+    {
+        if (amount > fract(threshold + float(i) / float(samples())))
+        {
+            mask |= 1 << i;
+        }
+    }
+    return mask;
+}
+
+// Zkresleni (Material::distortion): o kolik pixelu posunout obraz za povrchem.
+vec2 bend()
+{
+    float len = length(vNormal);
+    vec3 n = len > 0.0 ? vNormal / len : vec3(0.0, 0.0, 0.0);
+    vec4 relief = bumped(n, vView, vUv, dFdx(vUv), dFdy(vUv));
+    return (relief.xy - n.xy) * u[35].xy * gl_FragCoord.w;
+}
+
+// Obraz za povrchem posunuty o shift, vaha amount 0..1 posun zmensi. Alfa: kde
+// posun mizi, prejde povrch do toho, co je pod nim, bez hrany.
+vec4 distorted(vec2 shift, float amount)
+{
+    vec2 at = clamp(gl_FragCoord.xy + shift * amount, u[36].xy, u[36].zw);
+    if (u[35].z != 0.0 && depthBehind(ivec2(at)) < gl_FragCoord.z)
+    {
+        at = gl_FragCoord.xy;   // tam je neco pred povrchem
+    }
+    vec2 size = vec2(textureSize(pictureBehind, 0));
+    return vec4(textureLod(pictureBehind, at / size, 0.0).rgb, clamp(8.0 * amount, 0.0, 1.0));
 }
 
 void main()
@@ -559,6 +618,11 @@ void main()
         }
         color = vec4(0.0);
         return;
+    }
+    vec2 shift = vec2(0.0, 0.0);
+    if (u[35].x != 0.0)
+    {
+        shift = bend();   // derivace UV musi byt pred discard
     }
     ivec4 c = surface();
     // alfa test az po surface, derivace UV musi byt drive
@@ -586,5 +650,25 @@ void main()
     if (u[34].x > 0.0)
     {
         color.a *= softEdge();
+    }
+    if (u[34].w != 0.0)
+    {
+        float amount = nearFade(vView);
+        if (u[34].w < 0.0)
+        {
+            color.a *= amount;
+        }
+        else
+        {
+            gl_SampleMask[0] &= fadeCoverage(gl_FragCoord.xy, amount);
+        }
+        if (amount <= 0.0 || gl_SampleMask[0] == 0)
+        {
+            discard;
+        }
+    }
+    if (u[35].x != 0.0)
+    {
+        color = distorted(shift, color.a);
     }
 }

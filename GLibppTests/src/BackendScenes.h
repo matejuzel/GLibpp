@@ -2075,6 +2075,141 @@ namespace BackendScenes
         check(wiredSoft.width && wiredSoft.pixels == render({ .softDistance = 0.0f, .wired = true }).pixels, who + "drateneho modelu se netyka");
     }
 
+    // Ztraceni u kamery (Material::nearFadeStart, Funkce-69): bila deska kolmo na
+    // pohled pred cernou stenou. Kolik z ni zbude, rika vzdalenost od kamery.
+    struct FadeScene
+    {
+        float distance = 1.0f;        // deska pred kamerou
+        float start = 2.0f;
+        float end = 0.5f;
+        uint32_t samples = 1;
+        bool blend = false;
+        bool alphaTest = false;       // s neprusvitnou texturou
+        bool hole = false;            // textura alfa testu je cela pruhledna
+        bool wired = false;
+    };
+
+    template <typename Hardware>
+    void testNearFade()
+    {
+        const std::string who = std::string(Hardware::kBackendName) + ", ztraceni u kamery: ";
+        Mtx4 projection = Mtx4::Identity();
+        const auto render = [&](const FadeScene& want)
+        {
+            return pictureOf<Hardware>([&](auto& s)
+            {
+                projection = s.drawingState.getProjection();
+                const auto quad = s.add(MeshFactory::CreateQuad(60.0f));
+                const Render::DrawingState plain = s.drawingState;
+                const auto drawWall = [&]()
+                {
+                    s.drawingState.fragmentShader = FragmentShaderId::Solid;
+                    s.draw(quad, Mtx4::Translation(0.0f, 0.0f, -10.0f), Core::Color(0, 0, 0));
+                };
+                const auto drawPanel = [&]()
+                {
+                    s.drawingState.fragmentShader = FragmentShaderId::Solid;
+                    if (want.alphaTest)
+                    {
+                        s.drawingState.fragmentShader = FragmentShaderId::TexturedAniso;
+                        const uint32_t texel = want.hole ? 0x00FFFFFFu : 0xFFFFFFFFu;
+                        s.texture(4, 4, [texel](uint32_t, uint32_t) { return texel; });
+                    }
+                    s.drawingState.alphaTest = want.alphaTest;
+                    s.drawingState.blend = want.blend;
+                    s.drawingState.nearFadeStart = want.start;
+                    s.drawingState.nearFadeEnd = want.end;
+                    s.draw(quad, Mtx4::Translation(0.0f, 0.0f, -want.distance), Core::Color(255, 255, 255), want.wired);
+                    s.drawingState.texture = plain.texture;
+                    s.drawingState.alphaTest = false;
+                    s.drawingState.blend = false;
+                    s.drawingState.nearFadeStart = 0.0f;
+                    s.drawingState.nearFadeEnd = 0.0f;
+                };
+                // nepruhledna deska driv: kde z ni nic nezbylo, nesmi zustat ani hloubka
+                if (want.blend)
+                {
+                    drawWall();
+                    drawPanel();
+                }
+                else
+                {
+                    drawPanel();
+                    drawWall();
+                }
+            }, want.samples);
+        };
+        // prumerny jas ctverce 8 x 8 a jaky ma byt podle vzdalenosti jeho pixelu od kamery
+        const auto levelAt = [](const GLibppTests::Image& image, uint32_t left, uint32_t top)
+        {
+            float sum = 0.0f;
+            for (uint32_t i = 0; image.width && i < 64; ++i)
+            {
+                sum += float(image.at(left + i % 8, top + i / 8) & 0xFF) / 255.0f;
+            }
+            return image.width ? sum / 64.0f : -1.0f;
+        };
+        const auto expectedAt = [&](const FadeScene& scene, uint32_t left, uint32_t top)
+        {
+            float sum = 0.0f;
+            for (uint32_t i = 0; i < 64; ++i)
+            {
+                const float ndcX = 2.0f * (float(left + i % 8) + 0.5f) / float(kSceneW) - 1.0f;
+                const float ndcY = 1.0f - 2.0f * (float(top + i / 8) + 0.5f) / float(kSceneH);
+                const float x = ndcX / projection.at(0, 0);
+                const float y = ndcY / projection.at(1, 1);
+                const float away = scene.distance * std::sqrt(1.0f + x * x + y * y);
+                sum += std::clamp((away - scene.end) / (scene.start - scene.end), 0.0f, 1.0f);
+            }
+            return sum / 64.0f;
+        };
+        const uint32_t middleX = kSceneW / 2 - 4;
+        const uint32_t middleY = kSceneH / 2 - 4;
+
+        for (const uint32_t samples : { 1u, 4u })
+        {
+            for (int kind = 0; kind < 3; ++kind)
+            {
+                const std::string how = who + std::to_string(samples) + " vz., "
+                    + (kind == 0 ? "nepruhledny: " : kind == 1 ? "alfa test: " : "michani: ");
+                for (const float distance : { 0.6f, 0.9f, 1.25f, 1.7f })
+                {
+                    const FadeScene scene{ .distance = distance, .samples = samples, .blend = kind == 2,
+                        .alphaTest = kind == 1 };
+                    const GLibppTests::Image image = render(scene);
+                    const float middle = levelAt(image, middleX, middleY);
+                    const float expected = expectedAt(scene, middleX, middleY);
+                    check(std::fabs(middle - expected) < 0.05f, how + "ve vzdalenosti " + std::to_string(distance)
+                        + " zbude " + std::to_string(middle) + ", ma " + std::to_string(expected));
+                    const float side = levelAt(image, 0, middleY);
+                    check(std::fabs(side - expectedAt(scene, 0, middleY)) < 0.05f,
+                        how + "u kraje obrazu rozhoduje skutecna vzdalenost, ne hloubka");
+                }
+                const FadeScene close{ .distance = 0.6f, .start = 3.0f, .end = 1.5f, .samples = samples,
+                    .blend = kind == 2, .alphaTest = kind == 1 };
+                check(levelAt(render(close), middleX, middleY) == 0.0f, how + "bliz nez nearFadeEnd neni nic, ani hloubka");
+                FadeScene off = close;
+                off.start = 0.0f;
+                off.end = 0.0f;
+                check(levelAt(render(off), middleX, middleY) > 0.99f, how + "nula = vypnuto");
+                FadeScene away = close;
+                away.distance = 3.1f;
+                check(levelAt(render(away), middleX, middleY) > 0.99f, how + "od nearFadeStart je povrch cely");
+            }
+        }
+
+        for (const uint32_t samples : { 1u, 4u })
+        {
+            const FadeScene hole{ .distance = 1.25f, .samples = samples, .alphaTest = true, .hole = true };
+            check(levelAt(render(hole), middleX, middleY) == 0.0f,
+                who + std::to_string(samples) + " vz.: co zahodil alfa test, se nevrati");
+        }
+
+        const GLibppTests::Image wired = render({ .distance = 3.0f, .start = 9.0f, .end = 8.0f, .wired = true });
+        const GLibppTests::Image plain = render({ .distance = 3.0f, .start = 0.0f, .end = 0.0f, .wired = true });
+        check(wired.width && wired.pixels == plain.pixels, who + "drateneho modelu se netyka");
+    }
+
     // Vertex::opacity z vertex shaderu nasobi alfu shaderu TexturedLitColored
     // (Funkce-61). VertexParticles ji od poloviny zivota castice dava
     // 2 * (1 - stari); castice tu jen stoji.
@@ -2549,6 +2684,7 @@ namespace BackendScenes
         testAntialiasing<Hardware>();
         testCullBack<Hardware>();
         testSoftEdge<Hardware>();
+        testNearFade<Hardware>();
         testVertexOpacity<Hardware>();
         testTargetRead<Hardware>();
         testDepthPanel<Hardware>();
