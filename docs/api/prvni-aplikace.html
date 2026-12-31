@@ -53,11 +53,9 @@ struct CubeState {
         return r;
     }
 };</code></pre>
-<p>Hra: kapacita draw listu, registrace meshe v <code>setup</code>, krok logiky a stavba snímku (zkráceno – originál navíc otáčí krychlí myší a kreslí osy).</p>
+<p>Hra: registrace meshe v <code>setup</code>, krok logiky a stavba snímku (zkráceno – originál navíc otáčí krychlí myší a kreslí osy).</p>
 <pre><code>struct CubeGame {
     using State = CubeState;
-
-    size_t drawListCapacity() const { return 16; }   // kapacita s rezervou
 
     Assets::MeshInstance cube;
 
@@ -78,31 +76,30 @@ struct CubeState {
     {
         const Geometry::Camera camera(Vec4(0, 1.8f, 6, 1), Vec4(0, 0, 0, 1), Vec4(0, 1, 0, 0),
                                       GLibpp::Math::deg2rad(45.0f), 0.1f, 50.0f);
-        out.setFramebuffer(frame.framebuffer);
-        out.setDepthbuffer(frame.depthbuffer);
-        out.setView(camera.calculateViewMatrix());
-        out.setProjection(Mtx4::Perspective(camera.fovRad, frame.viewport.computeAspectRatio(), camera.nearZ, camera.farZ));
-        out.setViewport(frame.viewport);
+        out.setCamera(camera, frame.viewport);
         out.clear(Core::Color(24, 28, 40));
         out.drawMesh(state.orientation.toMatrix(), cube);
     }
 };</code></pre>
-<p>A <code>main</code>: nastavení okna a jedno volání. Hostitel vybere backend (CUDA, když je v exe přeložená a na stroji odpoví CUDA zařízení, jinak DIB), běží až do konce a výjimku ze startu nebo z kódu hry vyhodí znovu tady – engine sám žádné okno se zprávou neukazuje, rozhodne o něm aplikace: zavolá <code>Platform::reportFatalError</code> (<code>FatalErrorWin32.h</code>).</p>
-<pre><code>// zkraceno: originál chytá i catch (...), plný tvar je v šabloně
-int main()
+<p>A <code>main</code>: nastavení okna a jedno volání. Hostitel vybere backend (CUDA, když je v exe přeložená a na stroji odpoví CUDA zařízení, jinak DIB) a běží až do konce. <code>Host::runMain</code> předá argumenty příkazové řádky a výjimku ze startu nebo z kódu hry ohlásí na chybovém výstupu a v okně se zprávou.</p>
+<pre><code>int main()
 {
-    try {
+    return Host::runMain("Krychle", [](Host::Arguments&amp; arguments)
+    {
         CubeGame game;
         Host::Settings settings;
-        settings.width = 800;
-        settings.height = 600;
         settings.title = "Krychle";
-        Host::runWithBackend(game, settings, Host::BackendRequest::Auto);
-    }
-    catch (const std::exception&amp; error) {
-        return Platform::reportFatalError(error.what(), "Krychle");   // vypis a okno se zpravou
-    }
-    return 0;
+        settings.width = 1280;
+        settings.height = 720;
+        while (arguments.next())
+        {
+            if (!Host::applyHostOption(arguments, settings))
+            {
+                arguments.unknown();
+            }
+        }
+        Host::runWithBackend(game, settings);
+    });
 }</code></pre>
 <h2>Nový klient ze šablony</h2>
 <p>Vlastní aplikaci nezakládej ručně. Prázdný, ale spustitelný klient je v <code>Examples/Sablona</code> a skript z něj udělá nový projekt:</p>
@@ -112,7 +109,7 @@ int main()
   <li><code>GameState</code> – co se v čase mění, a jeho <code>Slerp</code>;</li>
   <li><code>setup</code> – meshe, textury, materiály a z nich složené instance; ukládají se do členů <code>Game</code>;</li>
   <li><code>update</code> – krok logiky a vstup;</li>
-  <li><code>buildDrawList</code> – kamera a kreslení; při větším počtu objektů zvednout <code>drawListCapacity</code>.</li>
+  <li><code>buildDrawList</code> – kamera a kreslení; příkazů smí být 4096, víc dovolí <code>settings.render.drawCommands</code>.</li>
 </ol>
 <p>Projekt nepotřebuje žádná vlastní nastavení překladu: sdílená přijdou z <code>Directory.Build.props</code>, přeložené soubory enginu jedním importem <code>GlibEngine.props</code> a CUDA backend importem <code>GlibCuda.props</code> / <code>.targets</code>. Projekt založený ze šablony je takový od začátku: leží ve stromu repa (pod <code>Directory.Build.props</code>) a kromě svého <code>main.cpp</code> obsahuje jen ty importy.</p>
 

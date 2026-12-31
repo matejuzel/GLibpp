@@ -22,7 +22,7 @@
 <p class="meta"><a href="index.html">API enginu</a> › Přehled API s příklady</p>
 <h1>Přehled API s příklady</h1>
 <p class="lead">Každá metoda, kterou aplikace od enginu používá: k čemu je, co znamenají její parametry a krátký příklad.</p>
-<p class="meta">Stav k 2026-12-31, commit <code>55a6831</code>. Položka backlogu: <code>Dokumentace-9</code>.</p>
+<p class="meta">Stav k 2026-12-31, commit <code>c57db81</code>. Položka backlogu: <code>Dokumentace-9</code>.</p>
 
 <h2>Proč</h2>
 <p>Ostatní stránky vykládají souvislosti. Tahle je na hledání: víš, co chceš udělat, a potřebuješ vědět, kterou metodou a jak. Závazný kontrakt zůstává v komentáři u deklarace. Stručný výčet všech rozhraní včetně vnitřních je ve schématu v záložce <a href="../schema/aplikace.html#p6">6 · API</a>.</p>
@@ -59,66 +59,108 @@
 
 <h3>Obsah</h3>
 <table>
-  <tr><td><a href="#spusteni">1. Spuštění aplikace</a></td><td><a href="#runwithbackend">runWithBackend</a>, <a href="#applyhostoption">applyHostOption</a>, <a href="#settings">Host::Settings</a>, <a href="#rendersettings">Render::RenderSettings</a></td></tr>
+  <tr><td><a href="#spusteni">1. Spuštění aplikace</a></td><td><a href="#runmain">runMain</a>, <a href="#runwithbackend">runWithBackend</a>, <a href="#applyhostoption">applyHostOption</a>, <a href="#arguments">Arguments</a>, <a href="#settings">Host::Settings</a>, <a href="#rendersettings">Render::RenderSettings</a></td></tr>
   <tr><td><a href="#typ-hry">2. Co má umět tvoje hra</a></td><td><a href="#state">State a Slerp</a>, <a href="#setup">setup</a>, <a href="#update">update</a>, <a href="#builddrawlist">buildDrawList</a>, <a href="#drawlistcapacity">drawListCapacity</a>, <a href="#slerpinto">SlerpInto</a>, <a href="#publishstate">publishState</a>, <a href="#registercommands">registerCommands</a></td></tr>
-  <tr><td><a href="#kresleni">3. Kreslení: Render::DrawList</a></td><td><a href="#setframebuffer">setFramebuffer, setDepthbuffer</a>, <a href="#setview">setView, setProjection</a>, <a href="#setviewport">setViewport</a>, <a href="#clear">clear</a>, <a href="#drawmesh">drawMesh</a>, <a href="#drawstatic">drawStatic</a>, <a href="#drawaxis">drawAxis</a>, <a href="#setlight">setLight</a>, <a href="#castshadows">castShadows</a>, <a href="#shadowsettings">Render::ShadowSettings</a>, <a href="#addpointlight">addPointLight</a>, <a href="#setfog">setFog</a>, <a href="#setheightfog">setHeightFog</a>, <a href="#setanimationtime">setAnimationTime</a>, <a href="#setvertexparams">setVertexParams</a>, <a href="#vertexshader">Vlastní vertex shader</a>, <a href="#setnormalmaps">setNormalMaps, setSpecular</a>, <a href="#setdebugtint">setDebugTint</a>, <a href="#copycolor">copyColor, copyDepthGray</a>, <a href="#drawtext">drawText</a>, <a href="#drawrect">drawRect, drawImage</a></td></tr>
+  <tr><td><a href="#kresleni">3. Kreslení: Render::DrawList</a></td><td><a href="#setcamera">setCamera</a>, <a href="#setframebuffer">setFramebuffer, setDepthbuffer</a>, <a href="#setview">setView, setProjection</a>, <a href="#setviewport">setViewport</a>, <a href="#clear">clear</a>, <a href="#drawmesh">drawMesh</a>, <a href="#drawstatic">drawStatic</a>, <a href="#drawaxis">drawAxis</a>, <a href="#setlight">setLight</a>, <a href="#castshadows">castShadows</a>, <a href="#shadowsettings">Render::ShadowSettings</a>, <a href="#addpointlight">addPointLight</a>, <a href="#setfog">setFog</a>, <a href="#setheightfog">setHeightFog</a>, <a href="#setanimationtime">setAnimationTime</a>, <a href="#setvertexparams">setVertexParams</a>, <a href="#vertexshader">Vlastní vertex shader</a>, <a href="#setnormalmaps">setNormalMaps, setSpecular</a>, <a href="#setdebugtint">setDebugTint</a>, <a href="#copycolor">copyColor, copyDepthGray</a>, <a href="#drawtext">drawText</a>, <a href="#drawrect">drawRect, drawImage</a></td></tr>
   <tr><td><a href="#data">4. Data: modely, textury, materiály</a></td><td><a href="#assetloader-setroot">setRoot</a>, <a href="#assetloader-mesh">mesh (soubor)</a>, <a href="#assetloader-texture">texture (soubor)</a>, <a href="#assetloader-font">font (písmo)</a>, <a href="#assetloader-normalmap">normalMapFromHeight</a>, <a href="#assetloader-exists">exists, path, findDirectory</a>, <a href="#meshregister">meshRegister</a>, <a href="#meshgetdynamic">meshGetDynamic</a>, <a href="#textureregister">textureRegister</a>, <a href="#materialregister">materialRegister</a>, <a href="#material">Assets::Material</a>, <a href="#meshinstance">Assets::MeshInstance</a>, <a href="#staticsetregister">staticSetRegister</a>, <a href="#textureregisterstreamed">textureRegisterStreamed</a>, <a href="#texturestreaming-load">load, release, isLoadRequested</a>, <a href="#texturesetdebugtint">textureSetDebugTint</a></td></tr>
-  <tr><td><a href="#tvary">5. Tvary a kamera: Geometry</a></td><td><a href="#meshfactory-ploche">Ploché tvary</a>, <a href="#meshfactory-telesa">Tělesa</a>, <a href="#meshfactory-teren">CreateGridHeightmap</a>, <a href="#meshmodifier-smooth">SmoothNormals</a>, <a href="#meshmodifier-subdivide">Subdivide</a>, <a href="#camera">Camera</a>, <a href="#nearplanefor">nearPlaneFor</a></td></tr>
+  <tr><td><a href="#tvary">5. Tvary a kamera: Geometry</a></td><td><a href="#meshfactory-ploche">Ploché tvary</a>, <a href="#meshfactory-telesa">Tělesa</a>, <a href="#meshfactory-teren">CreateGridHeightmap</a>, <a href="#meshmodifier-smooth">SmoothNormals</a>, <a href="#meshmodifier-subdivide">Subdivide</a>, <a href="#camera">Camera</a>, <a href="#freelook">FreeLook</a>, <a href="#nearplanefor">nearPlaneFor</a></td></tr>
   <tr><td><a href="#fyzika">6. Kolize a pohyb: Physics</a></td><td><a href="#collisionworld">CollisionWorld a appendTriangles</a>, <a href="#movecharacter">moveCharacter</a>, <a href="#movesphere">moveSphere</a>, <a href="#sweepsphere">sweepSphere</a>, <a href="#distancetonearest">distanceToNearest</a>, <a href="#visitnear">visitNear</a>, <a href="#bicyclemodel">BicycleModel</a></td></tr>
   <tr><td><a href="#vstup">7. Vstup: step.input</a></td><td><a href="#keyboard">Keyboard</a>, <a href="#textinput">TextInput</a>, <a href="#mouse">Mouse</a>, <a href="#racingwheel">RacingWheel</a></td></tr>
-  <tr><td><a href="#matematika">8. Matematika a výpisy</a></td><td><a href="#mtx4">Mtx4</a>, <a href="#mtx4-kamera">Mtx4</a>, <a href="#quaternion">Quaternion</a>, <a href="#color">Core::Color</a>, <a href="#pathfromutf8">pathFromUtf8</a>, <a href="#log">Core::Log</a>, <a href="#reportfatalerror">reportFatalError, commandLineArgumentsUtf8</a></td></tr>
+  <tr><td><a href="#matematika">8. Matematika a výpisy</a></td><td><a href="#mtx4">Mtx4</a>, <a href="#mtx4-kamera">Mtx4</a>, <a href="#quaternion">Quaternion</a>, <a href="#color">Core::Color</a>, <a href="#pathfromutf8">pathFromUtf8</a>, <a href="#log">Core::Log</a></td></tr>
 </table>
 
 <h2 id="spusteni">1. Spuštění aplikace</h2>
 <p>Celá aplikace je tvůj typ hry a jedno volání hostitele. Okno, vlákna, pevný krok logiky, vykreslování i úklid na konci dělá engine.</p>
 
+<h3 id="runmain">runMain</h3>
+<p><span class="thr window">okno</span></p>
+<p><code>int Host::runMain(const std::string&amp; appName, funkce)</code></p>
+<p>Tělo <code>main</code> tvého programu. Zavolá tvou funkci s argumenty příkazové řádky. Výjimku z ní (chyba při startu, výjimka z kódu hry) vypíše na chybový výstup, ukáže v okně „jméno - chyba“ a vrátí kód 1. Hlavička: <code>HostMain.h</code>; <code>windows.h</code> nepotřebuješ.</p>
+<table>
+  <tr><th>Parametr</th><th>Význam</th></tr>
+  <tr><td><code>appName</code></td><td>jméno programu do okna s chybou</td></tr>
+  <tr><td><code>funkce</code></td><td>dostane <code>Host::Arguments&amp;</code>; připraví hru a zavolá <code>runWithBackend</code></td></tr>
+</table>
+<pre><code>int main()
+{
+    return Host::runMain("Moje hra", [](Host::Arguments&amp; arguments)
+    {
+        MojeHra game;
+        Host::Settings settings;
+        settings.title = "Moje hra";
+        settings.width = 1280;
+        settings.height = 720;
+        while (arguments.next())
+        {
+            if (!Host::applyHostOption(arguments, settings))
+            {
+                arguments.unknown();
+            }
+        }
+        Host::runWithBackend(game, settings);
+    });
+}</code></pre>
+
 <h3 id="runwithbackend">runWithBackend</h3>
 <p><span class="thr window">okno</span></p>
-<p><code>void Host::runWithBackend(Game&amp; game, const Settings&amp; settings, BackendRequest request)</code></p>
-<p>Spustí hru: vybere backend (čím se kreslí) a prezentér (jak se obraz dostane na obrazovku), otevře okno a běží, dokud hra neskončí. S konzolí (<code>settings.console</code>) jde backend za běhu vyměnit příkazem <code>set backend opengl</code>; hra ani její čas o tom nevědí, jen se na chvíli zastaví obraz. <code>drawListCapacity</code> se pak zavolá znovu. Vrátí se až po úklidu. Když se něco nepovede při startu nebo když vyhodí výjimku kód hry, vyhodí ji tady znovu, takže ji má <code>main</code> zachytit a ukázat.</p>
+<p><code>void Host::runWithBackend(Game&amp; game, const Settings&amp; settings)</code></p>
+<p>Spustí hru: vybere backend (čím se kreslí, <code>settings.backend</code>) a prezentér (jak se obraz dostane na obrazovku), otevře okno a běží, dokud hra neskončí. S konzolí (<code>settings.console</code>) jde backend za běhu vyměnit příkazem <code>set backend opengl</code>; stav hry ani její čas se nezmění, jen se na chvíli zastaví obraz. Vrátí se až po úklidu. Když se něco nepovede při startu nebo když vyhodí výjimku kód hry, vyhodí ji tady znovu; zachytí ji <code>runMain</code>.</p>
 <table>
   <tr><th>Parametr</th><th>Význam</th></tr>
   <tr><td><code>game</code></td><td>tvoje hra; musí existovat po celou dobu volání</td></tr>
-  <tr><td><code>settings</code></td><td>okno, časování a vykreslování, viz <code>Host::Settings</code> níže</td></tr>
-  <tr><td><code>request</code></td><td><code>Auto</code> (s kartou Nvidia CUDA, jinak DIB), <code>DIB</code>, <code>CUDA</code>, <code>OpenGL</code>, <code>D3D12</code>; výslovná volba, která nejde spustit, je chyba, nikdy se tiše nevybere jiný</td></tr>
+  <tr><td><code>settings</code></td><td>okno, backend, časování a vykreslování, viz <code>Host::Settings</code> níže</td></tr>
 </table>
-<pre><code>try
-{
-    MojeHra game;
-    Host::Settings settings;
-    settings.title = "Moje hra";
-    settings.width = 1280;
-    settings.height = 720;
-    Host::runWithBackend(game, settings, Host::BackendRequest::Auto);
-}
-catch (const std::exception&amp; error)
-{
-    Platform::reportFatalError(error.what(), "Moje hra");
-}</code></pre>
+<pre><code>MojeHra game;
+Host::Settings settings;
+settings.backend = Host::BackendRequest::D3D12;   // výslovná volba, která nejde spustit, je chyba
+Host::runWithBackend(game, settings);</code></pre>
 
 <h3 id="applyhostoption">applyHostOption</h3>
 <p><span class="thr any">kterékoli vlákno</span></p>
-<p><code>bool Host::applyHostOption(std::string_view name, std::string_view value, BackendRequest&amp; backend, PresenterRequest&amp; presenter)</code></p>
-<p>Zpracuje přepínače příkazové řádky, které patří enginu: <code>--backend</code> a <code>--present</code>. Díky tomu je každá aplikace čte stejně. Neznámá hodnota vyhodí výjimku se seznamem povolených. Text do nápovědy je v <code>Host::kHostOptionsHelp</code>. Kdo čte tytéž volby z vlastního souboru, převede je přes <code>Host::parseBackendRequest(text)</code> a <code>parsePresenterRequest(text)</code>; ty na neznámou hodnotu vrátí prázdný výsledek.</p>
+<p><code>bool Host::applyHostOption(Host::Arguments&amp; arguments, Host::Settings&amp; settings)</code></p>
+<p>Zpracuje přepínače příkazové řádky, které patří enginu, takže je každá aplikace čte stejně: <code>--backend</code>, <code>--present</code>, <code>--stats</code> (trojúhelníky v titulku), <code>--telemetrie [soubor.csv]</code>, <code>--bez-vsync</code> a <code>--pohledy</code> (rozdělený pohled). Neplatná hodnota vyhodí výjimku se seznamem povolených.</p>
 <table>
   <tr><th>Parametr</th><th>Význam</th></tr>
-  <tr><td><code>name, value</code></td><td>jméno přepínače a hodnota za ním</td></tr>
-  <tr><td><code>backend, presenter</code></td><td>kam se výsledek zapíše</td></tr>
+  <tr><td><code>arguments</code></td><td>argumenty stojící na přepínači, viz níže</td></tr>
+  <tr><td><code>settings</code></td><td>kam se výsledek zapíše</td></tr>
   <tr><td>vrací</td><td><code>true</code> = přepínač patřil enginu; <code>false</code> = není jeho, zpracuj ho sám</td></tr>
 </table>
 <pre><code>Host::Settings settings;
-Host::BackendRequest backend = Host::BackendRequest::Auto;
-const std::vector&lt;std::string&gt; args = Platform::commandLineArgumentsUtf8();   // první je program
-for (size_t i = 1; i &lt; args.size(); i += 2)
+Host::Arguments arguments({ "--backend", "dib", "--stats" });
+while (arguments.next())
 {
-    if (i + 1 == args.size())
+    if (!Host::applyHostOption(arguments, settings))
     {
-        throw std::runtime_error("přepínač " + args[i] + " potřebuje hodnotu");
+        arguments.unknown();
     }
-    if (!Host::applyHostOption(args[i], args[i + 1], backend, settings.presenter))
+}</code></pre>
+
+<h3 id="arguments">Arguments: přepínače</h3>
+<p><span class="thr any">kterékoli vlákno</span></p>
+<p><code>bool Arguments::next() / const std::string&amp; name() / std::string value()</code><br><code>std::optional&lt;std::string&gt; optionalValue() / Number number(Number lowest, Number highest, meaning)</code><br><code>void unknown(std::string_view known)</code></p>
+<p>Čtení příkazové řádky po jednom přepínači. Hodnota smí být dalším argumentem i za rovnítkem: <code>--pocet 50</code>, <code>--pocet=50</code>. Chybějící nebo špatná hodnota vyhodí výjimku, která řekne, co se čekalo.</p>
+<table>
+  <tr><th>Parametr</th><th>Význam</th></tr>
+  <tr><td><code>next</code></td><td>přejde na další přepínač; <code>false</code> = konec</td></tr>
+  <tr><td><code>value, optionalValue</code></td><td>hodnota přepínače; <code>optionalValue</code> smí chybět</td></tr>
+  <tr><td><code>number</code></td><td>hodnota jako číslo v mezích včetně; <code>meaning</code> = co číslo znamená, do hlášení</td></tr>
+  <tr><td><code>unknown</code></td><td>chyba „neznámý přepínač“ s výčtem tvých i společných přepínačů</td></tr>
+</table>
+<pre><code>Host::Settings settings;
+int pocet = 100;
+Host::Arguments arguments({ "--pocet=50" });
+while (arguments.next())
+{
+    if (Host::applyHostOption(arguments, settings))
     {
-        throw std::runtime_error("neznámý přepínač: " + args[i] + " (znám " + std::string(Host::kHostOptionsHelp) + ")");
+        continue;
     }
+    if (arguments.name() == "--pocet")
+    {
+        pocet = arguments.number(1, 600, "kuliček");
+        continue;
+    }
+    arguments.unknown("--pocet");
 }</code></pre>
 
 <h3 id="settings">Host::Settings: nastavení běhu</h3>
@@ -133,6 +175,7 @@ for (size_t i = 1; i &lt; args.size(); i += 2)
   <tr><td><code>logicHz</code></td><td>60</td><td>kroků logiky za sekundu; hra je smí v <code>setup</code> přepsat. Neplatná hodnota ukončí start výjimkou</td></tr>
   <tr><td><code>splitView</code></td><td>false</td><td>vpravo živě hloubka a mapa stínů; za běhu klávesa F8</td></tr>
   <tr><td><code>screenshotFolder</code></td><td>"work/screens"</td><td>kam klávesa F9 uloží snímek; prázdné = vypnuto</td></tr>
+  <tr><td><code>backend</code></td><td>Auto</td><td>čím se kreslí: <code>Auto</code> (s kartou Nvidia CUDA, jinak DIB), <code>DIB</code>, <code>CUDA</code>, <code>OpenGL</code>, <code>D3D12</code>; výslovná volba, která nejde spustit, je chyba, nikdy se tiše nevybere jiný</td></tr>
   <tr><td><code>presenter</code></td><td>Auto</td><td><code>Auto</code>, <code>GDI</code>, <code>D3D11</code>, <code>D3D12</code>; poslední jde jen s backendem D3D12</td></tr>
   <tr><td><code>console</code></td><td>vypnutá</td><td>konzole ve hře: <code>.enabled</code>, <code>.key</code> (výchozí vlnovka pod Esc), <code>.height</code> (část výšky obrazu), <code>.font</code>, <code>.folder</code> = složka, kam si konzole ukládá historii, pohledy a zkratky (prázdná = nic), a <code>.commandFile</code> = soubor, ze kterého se za běhu čtou další příkazy; odpovědi píše vedle do souboru s příponou <code>.answers</code>; <code>.telemetryFolder</code> = složka vedle exe (výchozí <code>telemetrie</code>), kam se zapíše CSV telemetrie zapnuté z konzole, pokaždé pod novým jménem podle času. Víc u <a href="#registercommands">registerCommands</a></td></tr>
   <tr><td><code>textInput</code></td><td>false</td><td>hra dostává napsané znaky ve <code>step.input.text</code>; s konzolí se zapne samo</td></tr>
@@ -156,6 +199,7 @@ settings.render.interpolationDelay = 2.0;</code></pre>
   <tr><td><code>interpolationDelay</code></td><td>2</td><td>o kolik kroků logiky je obraz pozadu, 1 až 8. Menší = rychlejší odezva, větší = méně cukání, když se krok logiky opozdí. 2 kroky při 60 Hz jsou 33 ms, při 120 Hz 17 ms</td></tr>
   <tr><td><code>samples</code></td><td>4</td><td>vyhlazení hran, vzorků na pixel; 1 = vypnuto (karta)</td></tr>
   <tr><td><code>shadowMapSize</code></td><td>0</td><td>strana mapy stínů slunce, 0 = bez stínů; 4096 zabere 64 MiB (karta)</td></tr>
+  <tr><td><code>drawCommands</code></td><td>4096</td><td>kolik příkazů se vejde do snímku hry bez <code>drawListCapacity</code>; největší dosažený počet se vypíše na konci běhu</td></tr>
   <tr><td><code>overlayQuads</code></td><td>4096</td><td>kolik znaků, ploch a obrázků 2D se vejde do snímku</td></tr>
   <tr><td><code>pointLights</code></td><td>8</td><td>kolik bodových světel smí být v záběru naráz, nejvýš 256 (karta)</td></tr>
   <tr><td><code>pointShadowLights</code></td><td>0</td><td>kolik z nich smí vrhat stín (karta)</td></tr>
@@ -172,7 +216,7 @@ settings.render.interpolationDelay = 2.0;</code></pre>
 <h3 id="state">State a Slerp</h3>
 <p><span class="thr render">render</span></p>
 <p><code>struct State a friend State Slerp(const State&amp; a, const State&amp; b, float t)</code></p>
-<p><code>State</code> je všechno, co se ve světě mění: poloha, otočení, čas. Logika běží pevným krokem, obrazovka jinou rychlostí, a tak engine mezi dvěma stavy skládá mezistav přes <code>Slerp</code>. Co se pohybuje a v <code>Slerp</code> chybí, bude v obraze cukat.</p>
+<p><code>State</code> je všechno, co se ve světě mění: poloha, otočení, čas. Logika běží pevným krokem, obrazovka jinou rychlostí, a tak engine mezi dvěma stavy skládá mezistav přes <code>Slerp</code>. Co se pohybuje a v <code>Slerp</code> chybí, bude v obraze cukat. Když se ve stavu nic neotáčí, pojmenuj ji <code>Lerp</code>; engine vezme obojí.</p>
 <table>
   <tr><th>Parametr</th><th>Význam</th></tr>
   <tr><td><code>a, b</code></td><td>starší a novější stav</td></tr>
@@ -224,6 +268,8 @@ initial.poloha = Vec4(0.0f, 1.0f, 0.0f, 1.0f);</code></pre>
   <tr><td><code>state</code></td><td>stav světa, který se mění</td></tr>
   <tr><td><code>step.dt</code></td><td>délka kroku v sekundách, vždy stejná; pohyb násob jí</td></tr>
   <tr><td><code>step.input</code></td><td>klávesnice, myš a volant zmrazené pro tento krok</td></tr>
+  <tr><td><code>step.input.window</code></td><td>současná velikost okna: <code>width()</code>, <code>height()</code>, <code>aspectRatio()</code></td></tr>
+  <tr><td><code>step.rendering</code></td><td><code>.backend</code> = jméno běžícího backendu, <code>.features</code> = co umí; po výměně backendu se změní</td></tr>
   <tr><td><code>step.textures</code></td><td>načítání textur za běhu</td></tr>
   <tr><td><code>step.requestQuit()</code></td><td>požádá o konec; tento krok se ještě dokončí</td></tr>
   <tr><td><code>step.quitRequested()</code></td><td>požádal už někdo v tomto kroku o konec?</td></tr>
@@ -242,13 +288,14 @@ if (step.input.keyboard.wasPressed(Input::KeyMap::KEY_ESC))
 <h3 id="builddrawlist">buildDrawList</h3>
 <p><span class="thr render">render</span></p>
 <p><code>void buildDrawList(Render::DrawList&amp; out, const State&amp; state, const Render::FrameInfo&amp; frame) const</code></p>
-<p>Popíše jeden snímek seznamem příkazů. Seznam přijde vždy prázdný a z minulého snímku se nic nepřenáší. Smí číst jen své parametry a to, co se po <code>setup</code> už nemění.</p>
+<p>Popíše jeden snímek seznamem příkazů. Seznam přijde vždy prázdný, nastavený na kreslení do celého okna, a z minulého snímku se nic nepřenáší. Smí číst jen své parametry a to, co se po <code>setup</code> už nemění.</p>
 <table>
   <tr><th>Parametr</th><th>Význam</th></tr>
   <tr><td><code>out</code></td><td>seznam, do kterého přidáváš příkazy (kapitola 3)</td></tr>
   <tr><td><code>state</code></td><td>složený stav pro tento okamžik</td></tr>
   <tr><td><code>frame.framebuffer, frame.depthbuffer</code></td><td>barva a hloubka okna</td></tr>
   <tr><td><code>frame.viewport</code></td><td>velikost obrazu; <code>computeAspectRatio()</code> = poměr stran</td></tr>
+  <tr><td><code>frame.features</code></td><td>co běžící backend umí: <code>shadows</code>, <code>pointLights</code>, <code>pointShadows</code>, <code>normalMaps</code>, <code>specular</code>, <code>softEdges</code>, <code>nearFade</code>, <code>distortion</code>, <code>overlay</code>, <code>multisampling</code>; co neumí, se nenakreslí</td></tr>
   <tr><td><code>frame.pointLights</code></td><td>kolik bodových světel smí být v záběru; za běhu se může změnit</td></tr>
 </table>
 <pre><code>const Geometry::Camera camera(
@@ -257,18 +304,14 @@ if (step.input.keyboard.wasPressed(Input::KeyMap::KEY_ESC))
     Vec4(0.0f, 1.0f, 0.0f, 0.0f),      // kde je nahoře
     Math::deg2rad(60.0f), 0.1f, 500.0f);
 
-out.setFramebuffer(frame.framebuffer);
-out.setDepthbuffer(frame.depthbuffer);
-out.setViewport(frame.viewport);
-out.setView(camera.calculateViewMatrix());
-out.setProjection(Mtx4::Perspective(camera.fovRad, frame.viewport.computeAspectRatio(), camera.nearZ, camera.farZ));
+out.setCamera(camera, frame.viewport);
 out.clear(Core::Color(24, 28, 40));
 out.drawMesh(state.otoceni.toMatrix(), krychle);</code></pre>
 
 <h3 id="drawlistcapacity">drawListCapacity</h3>
 <p><span class="thr render">render</span></p>
 <p><code>size_t drawListCapacity() const</code></p>
-<p>Nejvyšší počet příkazů v jednom snímku. Engine podle něj jednou připraví paměť. Radši dej rezervu: příkazy navíc se zahodí a nahlásí (v ladicím překladu program zastaví).</p>
+<p>Nepovinné. Nejvyšší počet příkazů v jednom snímku; bez této metody platí <code>settings.render.drawCommands</code> (4096). Engine podle něj jednou připraví paměť. Radši dej rezervu: příkazy navíc se zahodí a nahlásí (v ladicím překladu program zastaví).</p>
 <table>
   <tr><th>Parametr</th><th>Význam</th></tr>
   <tr><td>vrací</td><td>aspoň 1; <code>drawStatic</code> je jeden příkaz, i když kreslí tisíce objektů</td></tr>
@@ -282,7 +325,7 @@ out.drawMesh(state.otoceni.toMatrix(), krychle);</code></pre>
 <h3 id="slerpinto">SlerpInto</h3>
 <p><span class="thr render">render</span></p>
 <p><code>friend void SlerpInto(State&amp; out, const State&amp; a, const State&amp; b, float t)</code></p>
-<p>Náhrada <code>Slerp</code> pro stav, který roste (má v sobě <code>std::vector</code>, třeba seznam střel). <code>out</code> už je kopií novějšího stavu, takže zapiš jen to, co se prolíná. Velikosti neměň a objekty páruj podle čísla, protože ve starším stavu mohou chybět.</p>
+<p>Náhrada <code>Slerp</code> pro stav (bez otáčení se jmenuje <code>LerpInto</code>), který roste (má v sobě <code>std::vector</code>, třeba seznam střel). <code>out</code> už je kopií novějšího stavu, takže zapiš jen to, co se prolíná. Velikosti neměň a objekty páruj podle čísla, protože ve starším stavu mohou chybět.</p>
 <table>
   <tr><th>Parametr</th><th>Význam</th></tr>
   <tr><td><code>out</code></td><td>kopie <code>b</code>, do které zapisuješ</td></tr>
@@ -374,10 +417,23 @@ struct RostouciStav
 <h2 id="kresleni">3. Kreslení: Render::DrawList</h2>
 <p>Příkazy se přidávají v <code>buildDrawList</code> a provedou se v tomto pořadí. Příkazy <code>set…</code> platí pro vše, co následuje, do další změny. Seznam začíná každý snímek ve výchozím stavu.</p>
 
+<h3 id="setcamera">setCamera</h3>
+<p><span class="thr render">render</span></p>
+<p><code>void setCamera(const Geometry::Camera&amp; camera, const Viewport&amp; viewport)</code></p>
+<p>Odkud se kouká a do jakého obdélníku: nastaví viewport, pohled i projekci s jeho poměrem stran. Obvykle první příkaz snímku. Rovnoběžnou projekci (půdorys, izometrický pohled) zapne <code>camera.orthographicHeight</code>; mlhu, stíny slunce a měkké okraje s ní engine zatím nekreslí.</p>
+<table>
+  <tr><th>Parametr</th><th>Význam</th></tr>
+  <tr><td><code>camera</code></td><td>kamera, viz <code>Camera</code> a <code>FreeLook</code></td></tr>
+  <tr><td><code>viewport</code></td><td>obvykle <code>frame.viewport</code> = celé okno</td></tr>
+</table>
+<pre><code>Geometry::Camera camera(Vec4(0, 40, 0, 1), Vec4(0, 0, 0, 1), Vec4(0, 0, -1, 0), Math::deg2rad(60.0f), 0.1f, 100.0f);
+camera.orthographicHeight = 30.0f;   // půdorys: obraz je 30 m vysoký
+out.setCamera(camera, frame.viewport);</code></pre>
+
 <h3 id="setframebuffer">setFramebuffer, setDepthbuffer</h3>
 <p><span class="thr render">render</span></p>
 <p><code>void setFramebuffer(TargetHandle target) / void setDepthbuffer(TargetHandle target)</code></p>
-<p>Kam se kreslí barva a kam hloubka. Bez barvy se nekreslí nic. Bez hloubky rozhoduje pořadí kreslení, což se hodí na popisky přes obraz.</p>
+<p>Kam se kreslí barva a kam hloubka. Snímek začíná nastavený na okno, voláš je jen kvůli něčemu jinému. Bez barvy se nekreslí nic. Bez hloubky rozhoduje pořadí kreslení, což se hodí na popisky přes obraz.</p>
 <table>
   <tr><th>Parametr</th><th>Význam</th></tr>
   <tr><td><code>target</code></td><td>hodnota z <code>frame</code>, nebo <code>Render::TARGET_INVALID</code> = žádný</td></tr>
@@ -388,7 +444,7 @@ out.setDepthbuffer(frame.depthbuffer);</code></pre>
 <h3 id="setview">setView, setProjection</h3>
 <p><span class="thr render">render</span></p>
 <p><code>void setView(const Mtx4&amp; matrix) / void setProjection(const Mtx4&amp; matrix)</code></p>
-<p>Kamera: odkud se kouká a jak široce. Rovnoběžnou projekci (půdorys, izometrický pohled) dá <code>Mtx4::Orthographic(výška v metrech, poměr stran, near, far)</code>; mlhu, stíny slunce a měkké okraje s ní engine zatím nekreslí.</p>
+<p>Kamera z vlastních matic, když nestačí <code>setCamera</code>. Rovnoběžnou projekci (půdorys, izometrický pohled) dá <code>Mtx4::Orthographic(výška v metrech, poměr stran, near, far)</code>; mlhu, stíny slunce a měkké okraje s ní engine zatím nekreslí.</p>
 <table>
   <tr><th>Parametr</th><th>Význam</th></tr>
   <tr><td><code>matrix</code></td><td>pohled z <code>Camera::calculateViewMatrix()</code>, projekce z <code>Mtx4::Perspective</code> nebo <code>Mtx4::Orthographic</code></td></tr>
@@ -399,13 +455,12 @@ out.setProjection(Mtx4::Perspective(Math::deg2rad(60.0f), frame.viewport.compute
 <h3 id="setviewport">setViewport</h3>
 <p><span class="thr render">render</span></p>
 <p><code>void setViewport(const Viewport&amp; viewport)</code></p>
-<p>Obdélník obrazu, do kterého se kreslí. Obvykle celé okno. Slouží k minimapě nebo dělenému obrazu. Bez tohoto příkazu má jen 800 × 600, ne velikost okna. Pozor, neořezává: co z něj přesahuje, se nakreslí i vedle.</p>
+<p>Obdélník obrazu, do kterého se kreslí. Obvykle celé okno. Slouží k minimapě nebo dělenému obrazu. Na začátku snímku je to celé okno. Pozor, neořezává: co z něj přesahuje, se nakreslí i vedle.</p>
 <table>
   <tr><th>Parametr</th><th>Význam</th></tr>
   <tr><td><code>viewport</code></td><td><code>x</code>, <code>y</code> (levý horní roh), <code>width</code>, <code>height</code> v pixelech</td></tr>
 </table>
-<pre><code>out.setViewport(frame.viewport);                       // celé okno
-// ... hlavní scéna ...
+<pre><code>// ... hlavní scéna ...
 const uint32_t strana = frame.viewport.height / 4;
 out.setDepthbuffer(Render::TARGET_INVALID);           // přes scénu; dál rozhoduje pořadí kreslení
 out.setViewport(Render::Viewport{ 10, 10, strana, strana });   // minimapa v rohu</code></pre>
@@ -1059,7 +1114,7 @@ Geometry::MeshModifier::Subdivide(plocha);   // 16x víc trojúhelníků</code><
 <h3 id="camera">Camera</h3>
 <p><span class="thr any">kterékoli vlákno</span></p>
 <p><code>Geometry::Camera(const Vec4&amp; pos, const Vec4&amp; target, const Vec4&amp; up, float fov, float nearZ, float farZ)</code><br><code>Mtx4 calculateViewMatrix() const / void lookAtFrom(const Vec4&amp; pos, const Vec4&amp; target)</code></p>
-<p>Kamera jako obyčejná hodnota. Když se hýbe, dej ji do stavu a prolínej ji přes <code>Lerp</code>. <code>lookAtFrom</code> ji přestaví, <code>calculateViewMatrix</code> dá matici pro <code>setView</code>.</p>
+<p>Kamera jako obyčejná hodnota. Když se hýbe, dej ji do stavu a prolínej ji přes <code>Lerp</code>. <code>lookAtFrom</code> ji přestaví, <code>calculateViewMatrix</code> a <code>projection(poměr stran)</code> dají matice, <code>setCamera</code> je použije za tebe. <code>orthographicHeight</code> větší než 0 = rovnoběžná projekce s touto výškou obrazu v metrech.</p>
 <table>
   <tr><th>Parametr</th><th>Význam</th></tr>
   <tr><td><code>pos, target</code></td><td>kde stojí a kam kouká; nesmějí být stejné</td></tr>
@@ -1073,6 +1128,24 @@ Geometry::MeshModifier::Subdivide(plocha);   // 16x víc trojúhelníků</code><
 // kamera za hráčem
 const Vec4 hrac(10.0f, 0.0f, 3.0f, 1.0f);
 kamera.lookAtFrom(hrac + Vec4(0.0f, 2.5f, 5.0f, 0.0f), hrac + Vec4(0.0f, 1.5f, 0.0f, 0.0f));</code></pre>
+
+<h3 id="freelook">FreeLook: volný pohled</h3>
+<p><span class="thr any">kterékoli vlákno</span></p>
+<p><code>struct Geometry::FreeLook { Vec4 position; float yaw; float pitch; }</code><br><code>void turn(float right, float up) / void setPitch(float wanted)</code><br><code>Vec4 forward() / right() / up() / direction(float ahead, float sideways, float upward) / levelDirection(float ahead, float sideways)</code><br><code>Camera camera(float fovRad, float nearZ, float farZ) / friend FreeLook Lerp(a, b, t)</code></p>
+<p>Volný pohled pro let a chůzi: dej ho do stavu, otáčej ho myší a posouvej <code>position</code>. Klávesy nezná, směr mu říkáš čísly. Kolmý pohled nepřekročí.</p>
+<table>
+  <tr><th>Parametr</th><th>Význam</th></tr>
+  <tr><td><code>yaw, pitch</code></td><td>natočení a sklon v radiánech; yaw 0 = pohled do -Z, kladný doprava; pitch kladný nahoru</td></tr>
+  <tr><td><code>turn</code></td><td>o kolik se otočit doprava a nahoru</td></tr>
+  <tr><td><code>direction</code></td><td>kam se jde: dopředu podle pohledu, doprava a svisle; délka nic neznamená</td></tr>
+  <tr><td><code>levelDirection</code></td><td>totéž po zemi, sklon pohledu nevadí</td></tr>
+</table>
+<pre><code>Geometry::FreeLook pohled;                          // patří do stavu hry
+pohled.turn(0.02f, -0.01f);                         // z pohybu myši
+const float rychlost = 5.0f;                        // metrů za sekundu
+const float krok = 1.0f / 60.0f;                    // v update je to step.dt
+pohled.position = pohled.position + pohled.direction(1.0f, 0.0f, 0.0f) * (rychlost * krok);
+const Geometry::Camera kamera = pohled.camera(Math::deg2rad(60.0f), 0.1f, 1000.0f);   // pro setCamera</code></pre>
 
 <h3 id="nearplanefor">nearPlaneFor</h3>
 <p><span class="thr any">kterékoli vlákno</span></p>
@@ -1366,35 +1439,10 @@ state.otoceni.normalize();</code></pre>
 </table>
 <pre><code>Core::Log::info("načteno %zu objektů", objekty.size());</code></pre>
 
-<h3 id="reportfatalerror">reportFatalError, commandLineArgumentsUtf8</h3>
-<p><span class="thr window">okno</span></p>
-<p><code>int Platform::reportFatalError(const char* message, const std::string&amp; title)</code><br><code>std::vector&lt;std::string&gt; Platform::commandLineArgumentsUtf8()</code></p>
-<p>Pro <code>main</code>: první ukáže okno s chybou a vrátí návratový kód programu, druhá dá argumenty příkazové řádky i s diakritikou.</p>
-<table>
-  <tr><th>Parametr</th><th>Význam</th></tr>
-  <tr><td><code>message</code></td><td>co se stalo</td></tr>
-  <tr><td><code>title</code></td><td>titulek okna, obvykle jméno aplikace</td></tr>
-</table>
-<pre><code>try
-{
-    spustHru(Platform::commandLineArgumentsUtf8());    // tvoje funkce
-}
-catch (const std::exception&amp; error)
-{
-    return Platform::reportFatalError(error.what(), "Moje hra");
-}
-return 0;</code></pre>
-
 <h2>Příklad</h2>
 <p>Celý program: krychle, která se otáčí, dokud nestiskneš ESC. Nový projekt založí <code>Examples/novy_klient.ps1 -Jmeno MojeHra</code>. Postup krok za krokem je na stránce <a href="prvni-aplikace.html">První aplikace</a>.</p>
-<pre><code>#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#include &lt;windows.h&gt;
-
-#include "HostBackends.h"
-#include "FatalErrorWin32.h"
-#include "Camera.h"
+<pre><code>#include "HostMain.h"
+#include "FreeLook.h"
 #include "DrawCommand.h"
 #include "GameLogic.h"
 #include "Keymap.h"
@@ -1420,11 +1468,6 @@ struct Hra
 
     Assets::MeshInstance krychle;   // nastaví setup, pak se nemění
 
-    size_t drawListCapacity() const
-    {
-        return 16;
-    }
-
     void setup(Host::SetupContext&amp; context, Stav&amp;)
     {
         krychle.mesh = context.resources.meshRegister(Geometry::MeshFactory::CreateCube(2.0f));
@@ -1445,12 +1488,7 @@ struct Hra
     {
         const Geometry::Camera kamera(Vec4(0, 2, 6, 1), Vec4(0, 0, 0, 1), Vec4(0, 1, 0, 0),
                                       Math::deg2rad(45.0f), 0.1f, 50.0f);
-        out.setFramebuffer(frame.framebuffer);
-        out.setDepthbuffer(frame.depthbuffer);
-        out.setViewport(frame.viewport);
-        out.setView(kamera.calculateViewMatrix());
-        out.setProjection(Mtx4::Perspective(kamera.fovRad, frame.viewport.computeAspectRatio(),
-                                            kamera.nearZ, kamera.farZ));
+        out.setCamera(kamera, frame.viewport);
         out.clear(Core::Color(24, 28, 40));
         out.drawMesh(state.otoceni.toMatrix(), krychle);
     }
@@ -1458,18 +1496,20 @@ struct Hra
 
 int main()
 {
-    try
+    return Host::runMain("Krychle", [](Host::Arguments&amp; arguments)
     {
         Hra hra;
         Host::Settings settings;
         settings.title = "Krychle";
-        Host::runWithBackend(hra, settings, Host::BackendRequest::Auto);
-    }
-    catch (const std::exception&amp; error)
-    {
-        return Platform::reportFatalError(error.what(), "Krychle");
-    }
-    return 0;
+        while (arguments.next())
+        {
+            if (!Host::applyHostOption(arguments, settings))
+            {
+                arguments.unknown();
+            }
+        }
+        Host::runWithBackend(hra, settings);
+    });
 }</code></pre>
 
 <h2>Meze a odchylky</h2>
@@ -1485,12 +1525,11 @@ int main()
 <h2>Kde v kódu</h2>
 <table>
   <tr><th>Část</th><th>Soubory v <code>GLibpp/src</code></th></tr>
-  <tr><td>Spuštění, typ hry</td><td><code>Engine/Host/HostBackends.h</code>, <code>HostSettings.h</code>, <code>GameLogic.h</code>, <code>Commands.h</code>, <code>Engine/Render/DrawListSource.h</code></td></tr>
+  <tr><td>Spuštění, typ hry</td><td><code>Engine/Host/HostMain.h</code>, <code>HostOptions.h</code>, <code>HostBackends.h</code>, <code>HostSettings.h</code>, <code>GameLogic.h</code>, <code>Commands.h</code>, <code>Engine/Render/DrawListSource.h</code></td></tr>
   <tr><td>Kreslení</td><td><code>Engine/Render/DrawCommand.h</code>, <code>ShadowSettings.h</code>, <code>PointLight.h</code>, <code>Overlay.h</code></td></tr>
   <tr><td>Data</td><td><code>Engine/Assets/ResourceManager.h</code>, <code>AssetLoader.h</code>, <code>Material.h</code>, <code>MeshInstance.h</code>, <code>Font.h</code>, <code>Engine/Render/TextureStreaming.h</code></td></tr>
-  <tr><td>Tvary, kamera</td><td><code>Engine/Geometry/MeshFactory.h</code>, <code>MeshModifier.h</code>, <code>Camera.h</code></td></tr>
+  <tr><td>Tvary, kamera</td><td><code>Engine/Geometry/MeshFactory.h</code>, <code>MeshModifier.h</code>, <code>Camera.h</code>, <code>FreeLook.h</code></td></tr>
   <tr><td>Fyzika</td><td><code>Engine/Physics/CollisionWorld.h</code>, <code>Character.h</code>, <code>SphereMotion.h</code>, <code>BicycleModel.h</code></td></tr>
-  <tr><td>Hlášení chyby, příkazová řádka</td><td><code>Platform/Win32/FatalErrorWin32.h</code>, <code>CommandLineWin32.h</code></td></tr>
   <tr><td>Vstup, matematika, výpisy</td><td><code>Engine/Input</code>, <code>Math/Mtx4.h</code>, <code>Quaternion.h</code>, <code>Engine/Core/Log.h</code>, <code>Color.h</code>, <code>Utf8Path.h</code></td></tr>
 </table>
 

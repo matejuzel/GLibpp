@@ -27,9 +27,18 @@
 <p>Okno, vlákna, pevný krok logiky, předávání stavu a pořadí ukončení jsou pro všechny aplikace stejné a právě v nich se nejsnáz udělá chyba (kreslení do zavřeného okna, backend zničený na jiném vlákně). Proto je dělá engine – <code>Host::run</code> – a aplikace dodá jen typ hry a nastavení.</p>
 
 <h2>Jak to funguje</h2>
-<p><code>Host::runWithBackend(game, settings, request)</code> vybere backend a spustí hru. S konzolí jde za běhu vyměnit příkazem <code>set backend opengl</code>: hra, její čas a okno zůstanou, nový backend si nahraje assety z paměti, a když nenaběhne, kreslí dál původní. Do exe jde každý backend, který stroj umí přeložit (DIB vždy, CUDA s toolkitem). <code>BackendRequest::Auto</code> vezme CUDA, když na stroji odpovídá karta, jinak DIB; výslovné <code>DIB</code> / <code>CUDA</code>, které nejde spustit, je chyba při startu – nikdy tichá záměna. Titulek okna začíná jménem aplikace a backendem, který opravdu běží, a za ním prezentérem: <code>Tatry · [CUDA · auto · D3D11] FPS: …</code>.</p>
+<p><code>Host::runWithBackend(game, settings)</code> vybere backend podle <code>Settings::backend</code> a spustí hru. S konzolí jde za běhu vyměnit příkazem <code>set backend opengl</code>: hra, její čas a okno zůstanou, nový backend si nahraje assety z paměti, a když nenaběhne, kreslí dál původní. Do exe jde každý backend, který stroj umí přeložit (DIB vždy, CUDA s toolkitem). <code>BackendRequest::Auto</code> vezme CUDA, když na stroji odpovídá karta, jinak DIB; výslovné <code>DIB</code> / <code>CUDA</code>, které nejde spustit, je chyba při startu – nikdy tichá záměna. Titulek okna začíná jménem aplikace a backendem, který opravdu běží, a za ním prezentérem: <code>Tatry · [CUDA · auto · D3D11] FPS: …</code>.</p>
 <p>Stejně se při startu vybere <b>prezentér</b> – čím se hotový obraz dostane do okna (<code>Settings::presenter</code>). <code>GDI</code> jde vždy a na obrazovku čeká vykreslovací smyčka (<code>DwmFlush</code>). <code>D3D11</code> obraz nahraje do swap chainu v režimu flip a na obrazovku čeká sám v <code>Present</code>; jen tak jde proměnná obnovovací frekvence (G-Sync / FreeSync) – snímek o kousek delší než perioda panelu se pak ukáže hned, místo aby čekal na další obnovení a obraz cukl. <code>D3D12</code> umí totéž, ale jen s backendem Direct3D 12: snímek zkopíruje rovnou na kartě. <code>Auto</code> vezme s backendem Direct3D 12 prezentér D3D12, jinak D3D11, když jde vytvořit jeho zařízení, a nakonec GDI; výslovná volba, která nejde, je chyba při startu. G-Sync pro okno se zapíná v ovladači (NVIDIA: „pro režim okna i celé obrazovky“).</p>
-<p>Klient bere oba přepínače z příkazové řádky jedním voláním <code>Host::applyHostOption(jméno, hodnota, backend, settings.presenter)</code> (<code>HostOptions.h</code>): <code>--backend auto|dib|cuda|opengl|d3d12</code>, <code>--present auto|gdi|d3d11|d3d12</code>; neplatná hodnota je chyba při startu.</p>
+<p><code>main</code> klienta je jedno volání <code>Host::runMain(jméno, funkce)</code> (<code>HostMain.h</code>): funkce dostane argumenty příkazové řádky (<code>Host::Arguments</code>, UTF-8) a její výjimku ohlásí <code>runMain</code> v okně se zprávou a vrátí kód 1. Klient tak nepotřebuje <code>&lt;windows.h&gt;</code>. Přepínače společné všem programům čte <code>Host::applyHostOption(arguments, settings)</code> (<code>HostOptions.h</code>); hodnota smí být i za rovnítkem (<code>--backend=dib</code>) a neplatná je chyba při startu:</p>
+<table>
+  <tr><th>Přepínač</th><th>Co nastaví</th></tr>
+  <tr><td><code>--backend auto|dib|cuda|opengl|d3d12</code></td><td><code>backend</code></td></tr>
+  <tr><td><code>--present auto|gdi|d3d11|d3d12</code></td><td><code>presenter</code></td></tr>
+  <tr><td><code>--stats</code></td><td>počet trojúhelníků v titulku</td></tr>
+  <tr><td><code>--telemetrie [soubor.csv]</code></td><td>souhrn 1× za sekundu a záseky do výpisu, volitelně i do souboru</td></tr>
+  <tr><td><code>--bez-vsync</code></td><td>měření: snímky bez vazby na obrazovku a bez stropu</td></tr>
+  <tr><td><code>--pohledy</code></td><td>rozdělený pohled od začátku (F8)</td></tr>
+</table>
 <p>Start: okno (<span class="thr window">okno</span>) → <span class="thr logic">logika</span>: <code>setup</code> a první stav → <span class="thr render">render</span> vytvoří backend a nahraje assety → teprve pak se rozběhnou hodiny logiky (příprava se nepočítá do herního času). Konec: hra zavolá <code>requestQuit</code> nebo uživatel zavře okno; hostitel skryje okno, zastaví vykreslování, počká na vlákna a vrátí se.</p>
 <table>
   <tr><th><code>Host::Settings</code></th><th>Výchozí</th><th>Význam</th></tr>
@@ -48,6 +57,8 @@
   <tr><td><code>render.pointLights</code></td><td>8</td><td>Kolik bodových světel (<code>DrawList::addPointLight</code>) smí být v záběru naráz, nejvýš 256. Samotné číslo stojí 48 bajtů na světlo; čas stojí až světla v záběru, každý osvětlený pixel projde všechna.</td></tr>
   <tr><td><code>render.pointShadowLights</code>, <code>render.pointShadowTile</code></td><td>0, 512</td><td>Kolik z nich smí vrhat stín a kolik texelů má jedna ze šesti stěn mapy kolem světla. Samo nastavení stojí jen paměť karty (6 MiB na světlo), mapa nad 16384 × 16384 je chyba při startu; každé stínící světlo pak až šest kreslení svého okolí za snímek.</td></tr>
   <tr><td><code>render.softShadowSamples</code></td><td>18</td><td>Kolikrát se čte mapa kvůli měkkým stínům (<code>ShadowSettings::lightSize</code>, <code>PointLight::size</code>); zaokrouhlí se nahoru na násobek devíti, 9 až 63. Méně = rychlejší, více = méně zrna v širokém polostínu. Bez měkkých stínů nic nestojí.</td></tr>
+  <tr><td><code>render.drawCommands</code></td><td>4096</td><td>Kolik příkazů se vejde do snímku hry, která nemá <code>drawListCapacity</code>. Kolik jich měl největší snímek, vypíše engine na konci běhu.</td></tr>
+  <tr><td><code>backend</code></td><td><code>Auto</code></td><td>Backend: <code>Auto</code>, <code>DIB</code>, <code>CUDA</code>, <code>OpenGL</code>, <code>D3D12</code>. Čte ho jen <code>runWithBackend</code>.</td></tr>
   <tr><td><code>presenter</code></td><td><code>Auto</code></td><td>Prezentér: <code>Auto</code>, <code>GDI</code>, <code>D3D11</code>, <code>D3D12</code>. Čte ho jen <code>runWithBackend</code>.</td></tr>
   <tr><td><code>render.triangleStats</code></td><td>false</td><td>Vykreslené / odeslané trojúhelníky v titulku.</td></tr>
   <tr><td><code>racingWheel</code>, <code>racingWheelLog</code></td><td>false</td><td>Spustit čtení volantu G27 / G29 (čtvrté vlákno) a jeho výpis.</td></tr>
@@ -57,7 +68,7 @@
 <table>
   <tr><th>Druh</th><th>Jak se projeví</th></tr>
   <tr><td>Chyba programátora (porušený kontrakt API: registrace po startu, plný draw list, cizí handle)</td><td>Debug: assert, který hned zastaví. Release: na hranici API se volání přeskočí a jednou nahlásí. Nikdy výjimka.</td></tr>
-  <tr><td>Prostředí při startu (okno, backend, soubor v <code>setup</code>)</td><td><code>std::runtime_error</code> s popisem, co selhalo; hostitel uklidí a vyhodí ji znovu z <code>runWithBackend</code>. Aplikace ji vypíše a ukáže okno se zprávou (<code>Platform::reportFatalError</code>).</td></tr>
+  <tr><td>Prostředí při startu (okno, backend, soubor v <code>setup</code>)</td><td><code>std::runtime_error</code> s popisem, co selhalo; hostitel uklidí a vyhodí ji znovu z <code>runWithBackend</code>. <code>Host::runMain</code> ji vypíše a ukáže okno se zprávou.</td></tr>
   <tr><td>Prostředí za běhu (GPU, soubor při streamování, paměť)</td><td>Žádná výjimka: nahlásí se, zůstane předchozí stav, zkusí se znovu nebo se funkce vypne – aplikace běží dál.</td></tr>
   <tr><td>Výjimka z kódu hry (<code>setup</code>, <code>update</code>, <code>buildDrawList</code>)</td><td>Hostitel ukončí běh v pořádku a vyhodí ji znovu na vlákně volajícího.</td></tr>
 </table>
@@ -69,10 +80,20 @@ settings.width = 1280;
 settings.height = 720;
 settings.title = "Tatry";
 settings.mouseLook = true;
-// --backend auto|dib|cuda|opengl|d3d12, --present auto|gdi|d3d11|d3d12; zbytek prepinacu si klient cte sam
-if ((arg == "--backend" || arg == "--present") &amp;&amp; i + 1 &lt; argc)
-    Host::applyHostOption(arg, args[++i], backend, settings.presenter);
-Host::runWithBackend(game, settings, backend);</code></pre>
+while (arguments.next())                        // z Host::runMain
+{
+    if (Host::applyHostOption(arguments, settings))
+    {
+        continue;
+    }
+    if (arguments.name() == "--data")           // vlastni prepinac klienta
+    {
+        game.dataDir = arguments.value();
+        continue;
+    }
+    arguments.unknown("--data");
+}
+Host::runWithBackend(game, settings);</code></pre>
 
 
 <p>Hlášení jdou přes <code>Core::Log</code> (<span class="thr any">libovolné</span>): chyby a varování na stderr, info a ladění na stdout; všechny úrovně i do okna výstupu Visual Studia. Zápis nikdy nečeká na konzoli – vypisuje je vlastní vlákno s nízkou prioritou.</p>
