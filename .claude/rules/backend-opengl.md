@@ -27,6 +27,7 @@ How it works and what is left: `docs/backendy/opengl.html`. What must not be bro
 - **Persistent GL state** is set in the `GeometryPipelineGL` constructor; what a draw changes (polygon mode, scissor) it puts back, since `clear` obeys the scissor. After recreating a target call `forgetTargets()`: the driver may reuse the texture number.
 - **CI has no OpenGL 4.6**: the real-driver part of the tests prints `PRESKOCENO` and is skipped there. Failure paths belong to the fake driver, which runs everywhere.
 - **Capture and render-to-texture**: a dynamic texture is a target, copied to on the GPU and sampled directly. Sampling the texture being drawn into is undefined in GL, so `BackendGL` drops the texture for that draw. Removing a target needs `forgetTargets()` too. The card stores depth as 0..1, not NDC -1..1.
+- **The copy for distortion** (`RenderTargetGL::behind`, `Funkce-70`) is texture unit 6.
 - **Triangle statistics** come from a compute shader with the same outcode test as DIB (`clipOutcode`), not from GL queries: those count the pieces after clipping. The dispatch changes the active program, so the draw sets its own again.
 - **Streamed textures are uploaded by the render thread** (default uploader); moving that to another thread is `Streaming-16`.
 - **Point lights** sit in one shader storage buffer made at start-up (`GeometryPipelineGL::lightBuffer`, binding 6; written with `NamedBufferSubData`), their shadow map is texture unit 2. Every storage block needs a live buffer even when unused — the mesh positions stand in.
