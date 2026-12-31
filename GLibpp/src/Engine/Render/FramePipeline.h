@@ -367,7 +367,12 @@ namespace GLibpp::Render
         // stavbe snimku. Volajici podle toho posila obraz na obrazovku.
         FrameInfo frameInfo() const
         {
-            return FrameInfo{ framebufferHandle, depthbufferHandle, viewport };
+            return FrameInfo{
+                .framebuffer = framebufferHandle,
+                .depthbuffer = depthbufferHandle,
+                .viewport = viewport,
+                .pointLights = submitState.pointLights,
+            };
         }
 
         // Jeden snimek pro okamzik now (sekundy od spolecneho pocatku hodin,

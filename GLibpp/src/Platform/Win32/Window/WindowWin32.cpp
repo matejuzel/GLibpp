@@ -93,7 +93,7 @@ void WindowWin32::setMouseLockCallback(std::function<void(bool)> cb) noexcept
     onMouseLockChanged = std::move(cb);
 }
 
-void WindowWin32::setCharacterCallback(std::function<void(char32_t, Input::KeyMap)> cb) noexcept
+void WindowWin32::setCharacterCallback(std::function<void(const Input::TypedCharacter&)> cb) noexcept
 {
     onCharacter = std::move(cb);
 }
@@ -229,7 +229,16 @@ LRESULT WindowWin32::handleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
             // ESC se zamcenym kurzorem kurzor pusti a hra ho nedostane - ani
             // jeho pusteni (enableMouseLook)
             bool swallow = false;
-            if (key == Input::KeyMap::KEY_ESC)
+            if (key == Input::KeyMap::KEY_ESC && !isUp && escapeKept)
+            {
+                escapeForText = true;
+            }
+            if (key == Input::KeyMap::KEY_ESC && escapeForText)
+            {
+                escapeForText = !isUp;   // i opakovani a pusteni patri konzoli
+                escapeSwallowed = false;
+            }
+            else if (key == Input::KeyMap::KEY_ESC)
             {
                 const MouseLook::Escape escape = mouseLook.escape(!isUp);
                 if (escape.unlock)
@@ -266,16 +275,29 @@ LRESULT WindowWin32::handleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
     {
         // jen s enableTextInput; pul znaku nad U+FFFF se zahodi
         const char32_t character = static_cast<char32_t>(wParam);
+        constexpr char32_t kCtrlV = 0x16;
+        if (textInput && character == kCtrlV)
+        {
+            pasteClipboard();
+            return 0;
+        }
         const bool surrogate = character >= 0xD800 && character <= 0xDFFF;
         const bool swallowed = character == VK_ESCAPE && escapeSwallowed;   // tenhle Esc jen pustil kurzor
         if (textInput && onCharacter && !surrogate && !swallowed)
         {
             const UINT scanCode = (lParam >> 16) & 0xFF;
             const bool extended = (lParam & (LPARAM(1) << 24)) != 0;
-            onCharacter(character, keyFromScanCode(scanCode, extended, MapVirtualKeyW(scanCode, MAPVK_VSC_TO_VK)));
+            onCharacter({
+                .character = character,
+                .key = keyFromScanCode(scanCode, extended, MapVirtualKeyW(scanCode, MAPVK_VSC_TO_VK)),
+            });
         }
         return 0;
     }
+
+    case WM_KEYDOWN:
+        reportEditingKey(wParam);
+        break;
 
     case WM_SYSCHAR:
         if (wParam != VK_SPACE)
@@ -306,6 +328,10 @@ LRESULT WindowWin32::handleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
             clipCursorToClient();
         }
         break;
+
+    case WM_CUSTOM_COPY_TEXT:
+        writeClipboard();
+        return 0;
 
     case WM_CUSTOM_SET_TITLE:
     {
@@ -375,6 +401,7 @@ LRESULT WindowWin32::handleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         return 0;
 
     case WM_KILLFOCUS:
+        escapeForText = false;   // pusteni Esc uz neprijde
         // okno ztratilo klavesnicovy fokus - uvolneni prave drzenych klaves uz
         // nedostaneme, takze at si aplikace stav klavesnice vynuluje.
         // Totez pro mys: drzena tlacitka se zapomenou a zachyceni se pusti
@@ -529,6 +556,128 @@ void WindowWin32::postTitle(const char* utf8)
     strncpy_s(slot.utf8, sizeof(slot.utf8), utf8, _TRUNCATE);
     titleBuffer.publish();
     PostMessage(hwnd, WM_CUSTOM_SET_TITLE, 0, 0);   // zadny payload - text ceka ve schrance
+}
+
+void WindowWin32::reportEditingKey(WPARAM virtualKey)
+{
+    if (!textInput || !onCharacter)
+    {
+        return;
+    }
+    const Input::KeyMap key = keyFromVirtualKey(static_cast<unsigned>(virtualKey));
+    switch (key)
+    {
+    case Input::KEY_LEFT:
+    case Input::KEY_RIGHT:
+    case Input::KEY_UP:
+    case Input::KEY_DOWN:
+    case Input::KEY_HOME:
+    case Input::KEY_END:
+    case Input::KEY_DELETE:
+    case Input::KEY_PAGE_UP:
+    case Input::KEY_PAGE_DOWN:
+        onCharacter({ .key = key, .control = GetKeyState(VK_CONTROL) < 0 });
+        break;
+    default:
+        break;
+    }
+}
+
+void WindowWin32::pasteClipboard()
+{
+    constexpr size_t kLongest = 4000;   // vejde se do fronty Input::TextInput
+    if (!onCharacter || !IsClipboardFormatAvailable(CF_UNICODETEXT))
+    {
+        return;
+    }
+    if (!OpenClipboard(hwnd))
+    {
+        Core::Log::warning("schranka: prave ji drzi jiny program (GetLastError %lu)", GetLastError());
+        return;
+    }
+    const HANDLE data = GetClipboardData(CF_UNICODETEXT);
+    const wchar_t* const text = data ? static_cast<const wchar_t*>(GlobalLock(data)) : nullptr;
+    if (text)
+    {
+        const size_t length = wcsnlen(text, GlobalSize(data) / sizeof(wchar_t));
+        const size_t used = length < kLongest ? length : kLongest;
+        for (size_t i = 0; i < used; ++i)
+        {
+            char32_t character = text[i];
+            const bool leading = character >= 0xD800 && character <= 0xDBFF;
+            const bool trailing = character >= 0xDC00 && character <= 0xDFFF;
+            if (leading && i + 1 < used && text[i + 1] >= 0xDC00 && text[i + 1] <= 0xDFFF)
+            {
+                character = 0x10000 + ((character - 0xD800) << 10) + (text[i + 1] - 0xDC00);
+                ++i;
+            }
+            else if (leading || trailing || character == L'\r')
+            {
+                continue;   // pul znaku; konec radku nese \n
+            }
+            character = character == L'\n' ? VK_RETURN : character;
+            if (character >= 0x20 || character == VK_RETURN)
+            {
+                onCharacter({ .character = character });
+            }
+        }
+        GlobalUnlock(data);
+        if (length > kLongest)
+        {
+            Core::Log::warning("schranka: text je dlouhy, vlozilo se jen prvnich %zu znaku", kLongest);
+        }
+    }
+    CloseClipboard();
+}
+
+void WindowWin32::postClipboard(const std::string& utf8)
+{
+    if (!hwnd)
+    {
+        return;
+    }
+    std::string text = utf8;
+    if (!clipboardTexts.tryPush(text))
+    {
+        Core::Log::warning("schranka: okno nestiha, text se nezkopiroval");
+        return;
+    }
+    PostMessage(hwnd, WM_CUSTOM_COPY_TEXT, 0, 0);
+}
+
+void WindowWin32::writeClipboard()
+{
+    std::string newest;
+    bool any = false;
+    while (clipboardTexts.tryPop(newest))
+    {
+        any = true;
+    }
+    if (!any)
+    {
+        return;
+    }
+    const std::wstring text = toWideString(newest);
+    const size_t bytes = (text.size() + 1) * sizeof(wchar_t);
+    const HGLOBAL memory = GlobalAlloc(GMEM_MOVEABLE, bytes);
+    void* const target = memory ? GlobalLock(memory) : nullptr;
+    if (target)
+    {
+        memcpy(target, text.c_str(), bytes);
+        GlobalUnlock(memory);
+    }
+    bool written = false;
+    if (target && OpenClipboard(hwnd))
+    {
+        EmptyClipboard();
+        written = SetClipboardData(CF_UNICODETEXT, memory) != nullptr;   // pamet pak patri Windows
+        CloseClipboard();
+    }
+    if (!written)
+    {
+        GlobalFree(memory);
+        Core::Log::warning("schranka: text nejde zapsat (GetLastError %lu)", GetLastError());
+    }
 }
 
 std::wstring WindowWin32::toWideString(const std::string& str)

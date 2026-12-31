@@ -68,6 +68,7 @@
     <ClInclude Include="src\Engine\Host\Commands.h" />
     <ClInclude Include="src\Engine\Host\Console.h" />
     <ClInclude Include="src\Engine\Host\GameConsole.h" />
+    <ClInclude Include="src\Engine\Host\ConsoleStorage.h" />
     <ClInclude Include="src\Engine\Core\Utf8.h" />
     <ClInclude Include="src\Engine\Render\Overlay.h" />
     <ClInclude Include="src\Engine\Render\Backend\DIB\OverlayDIB.h" />

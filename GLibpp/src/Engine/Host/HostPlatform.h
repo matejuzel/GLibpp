@@ -89,7 +89,7 @@ namespace GLibpp::Host
             }
             if (key == Input::KEY_F8 && justPressed(splitViewKeyDown, pressed))
             {
-                splitView = !splitView;   // zapisuje jen toto vlakno
+                splitView = !splitView;   // zapisuje i prikaz konzole (logika); pri soubehu plati posledni
             }
             input.keyboard.setKeyState(key, pressed);
         }
@@ -101,9 +101,9 @@ namespace GLibpp::Host
         }
 
         // napsany znak; jen se Settings::textInput nebo konzoli
-        void character(char32_t character, Input::KeyMap key) noexcept
+        void character(const Input::TypedCharacter& typed) noexcept
         {
-            input.text.add({ character, key });
+            input.text.add(typed);
         }
 
         void mouseButton(Input::MouseButton button, bool pressed, int x, int y) noexcept
@@ -160,6 +160,9 @@ namespace GLibpp::Host
     //   clientWidth/Height   rozmer klientske plochy; libovolne vlakno
     //   hide                 schova okno, neceka a nevyhazuje; libovolne vlakno
     //   postTitle(utf8)      titulek; jen render vlakno, neceka
+    //   copyText(utf8)       text do schranky; vlakno logiky, neceka
+    //   keepEscape(bool)     true = Esc patri otevrene konzoli a zamek kurzoru
+    //                        nepousti; libovolne vlakno, neceka
     //   presenter()          kam se posilaji hotove obrazy; render vlakno, selhani vyhodi
     //   createController(out, log)  ctecka volantu, ktera zapisuje do out; vola
     //                        se na vlakne ovladace, tam i bezi (run) a zanika.
@@ -201,6 +204,8 @@ namespace GLibpp::Host
             { view.clientHeight() } noexcept -> std::same_as<uint32_t>;
             { platform.hide() } noexcept;
             platform.postTitle("");
+            platform.copyText(path);
+            { platform.keepEscape(true) } noexcept;
             { platform.presenter() } -> std::same_as<typename P::Presenter>;
             { platform.createController(wheel, true) } -> std::same_as<std::unique_ptr<typename P::Controller>>;
             controller.run();

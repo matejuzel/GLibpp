@@ -225,6 +225,19 @@
         );
     }
 
+    Mtx4 Mtx4::Orthographic(float height, float aspect, float nearZ, float farZ)
+    {
+        const float scaleY = 2.0f / height;
+        const float scaleX = scaleY / aspect;
+        const float depth = nearZ - farZ;
+        return Mtx4(
+            scaleX, 0, 0, 0,
+            0, scaleY, 0, 0,
+            0, 0, 2.0f / depth, (farZ + nearZ) / depth,
+            0, 0, 0, 1
+        );
+    }
+
     float Mtx4::determinant() const
     {
         const float* m = data;

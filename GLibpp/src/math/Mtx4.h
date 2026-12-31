@@ -84,6 +84,11 @@ struct Mtx4
     // rovin (0 < nearZ < farZ). Hloubku [nearZ, farZ] mapuje na NDC z v
     // [-1, +1] (konvence OpenGL); neplatne hodnoty se nekontroluji.
     static Mtx4 Perspective(float fov, float aspect, float nearZ, float farZ);
+    // Rovnobezna projekce kamery hledici po -Z (veci se vzdalenosti nezmensuji):
+    // height = kolik metru sveta se vejde na vysku obrazu, ostatni jako u
+    // Perspective. Mlhu, stiny slunce a mekke okraje pruhlednych ploch engine
+    // s ni nekresli (Funkce-96).
+    static Mtx4 Orthographic(float height, float aspect, float nearZ, float farZ);
     // determinant cele matice 4x4
     float determinant() const;
 

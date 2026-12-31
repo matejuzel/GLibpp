@@ -44,8 +44,8 @@ inline constexpr Input::KeyMap KEYMAP[256] =
     /* 0x20 */ Input::KEY_SPACE,     // VK_SPACE
     /* 0x21 */ Input::KEY_PAGE_UP,   // VK_PRIOR
     /* 0x22 */ Input::KEY_PAGE_DOWN, // VK_NEXT
-    /* 0x23 */ Input::KEY_UNKNOWN,
-    /* 0x24 */ Input::KEY_UNKNOWN,
+    /* 0x23 */ Input::KEY_END,     // VK_END
+    /* 0x24 */ Input::KEY_HOME,    // VK_HOME
     /* 0x25 */ Input::KEY_LEFT,      // VK_LEFT
     /* 0x26 */ Input::KEY_UP,        // VK_UP
     /* 0x27 */ Input::KEY_RIGHT,     // VK_RIGHT
@@ -55,7 +55,7 @@ inline constexpr Input::KeyMap KEYMAP[256] =
     /* 0x2B */ Input::KEY_UNKNOWN,
     /* 0x2C */ Input::KEY_UNKNOWN,
     /* 0x2D */ Input::KEY_UNKNOWN,
-    /* 0x2E */ Input::KEY_UNKNOWN,
+    /* 0x2E */ Input::KEY_DELETE,  // VK_DELETE
     /* 0x2F */ Input::KEY_UNKNOWN,
     /* 0x30 */ Input::KEY_0,     // '0'
     /* 0x31 */ Input::KEY_1,     // '1'
@@ -121,18 +121,18 @@ inline constexpr Input::KeyMap KEYMAP[256] =
     /* 0x6D */ Input::KEY_MINUS, // VK_SUBTRACT (numericke -)
     /* 0x6E */ Input::KEY_UNKNOWN,
     /* 0x6F */ Input::KEY_UNKNOWN,
-    /* 0x70 */ Input::KEY_UNKNOWN,
-    /* 0x71 */ Input::KEY_UNKNOWN,
-    /* 0x72 */ Input::KEY_UNKNOWN,
-    /* 0x73 */ Input::KEY_UNKNOWN,
-    /* 0x74 */ Input::KEY_UNKNOWN,
-    /* 0x75 */ Input::KEY_UNKNOWN,
-    /* 0x76 */ Input::KEY_UNKNOWN,
+    /* 0x70 */ Input::KEY_F1,      // VK_F1
+    /* 0x71 */ Input::KEY_F2,      // VK_F2
+    /* 0x72 */ Input::KEY_F3,      // VK_F3
+    /* 0x73 */ Input::KEY_F4,      // VK_F4
+    /* 0x74 */ Input::KEY_F5,      // VK_F5
+    /* 0x75 */ Input::KEY_F6,      // VK_F6
+    /* 0x76 */ Input::KEY_F7,      // VK_F7
     /* 0x77 */ Input::KEY_F8,        // VK_F8
     /* 0x78 */ Input::KEY_F9,        // VK_F9
-    /* 0x79 */ Input::KEY_UNKNOWN,
-    /* 0x7A */ Input::KEY_UNKNOWN,
-    /* 0x7B */ Input::KEY_UNKNOWN,
+    /* 0x79 */ Input::KEY_F10,     // VK_F10
+    /* 0x7A */ Input::KEY_F11,     // VK_F11
+    /* 0x7B */ Input::KEY_F12,     // VK_F12
     /* 0x7C */ Input::KEY_UNKNOWN,
     /* 0x7D */ Input::KEY_UNKNOWN,
     /* 0x7E */ Input::KEY_UNKNOWN,

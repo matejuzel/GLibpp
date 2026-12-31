@@ -280,6 +280,9 @@ namespace HostRunTest
             world->title = text;
         }
 
+        void copyText(const std::string&) {}
+        void keepEscape(bool) noexcept {}
+
         Presenter presenter()
         {
             return {};

@@ -46,13 +46,15 @@ namespace GLibpp::Host
         // kolik kroku logiky si telemetrie pamatuje pro CSV (~250 s pri 60 Hz, ~150 kB)
         inline constexpr size_t kLogicTelemetryHistorySteps = 15000;
 
-        // Vymeni bezici vykreslovani za to, ktere je vybrane v backends. Hra zatim
-        // stoji a o vymene nevi. Kdyz vybrany backend nejde spustit, vrati se
-        // k predchozimu a duvod napise do konzole a do hlaseni; vyhodi, az kdyz
-        // nejde ani ten.
+        // Vymeni bezici vykreslovani za to, ktere je vybrane v backends a wanted
+        // (stejny objekt jako surroundings.settings.render). Hra zatim
+        // stoji a o vymene nevi. Kdyz nove nejde spustit, vrati se
+        // k predchozimu (used) a duvod napise do konzole a do hlaseni; vyhodi, az kdyz
+        // nejde ani to.
         template <typename Game, typename OS>
         void changeRendering(std::unique_ptr<RenderSession>& rendering, RenderBackends<Game, OS>& backends,
-                             const RenderSurroundings<Game, OS>& surroundings, LogicPipeline<Game>& logic)
+                             const RenderSurroundings<Game, OS>& surroundings, LogicPipeline<Game>& logic,
+                             Render::RenderSettings& wanted, Render::RenderSettings& used)
         {
             rendering->stopAndJoin();
             if (rendering->failed())
@@ -60,6 +62,9 @@ namespace GLibpp::Host
                 return;   // selhalo jeste stare; ohlasi to smycka logiky
             }
             rendering.reset();
+            // zapisujici vlakno uz neni; rychlost stareho vykreslovani neplati
+            surroundings.links.frameRates.get_write_buffer() = {};
+            surroundings.links.frameRates.publish();
 
             const auto start = [&rendering, &backends, &surroundings]()
             {
@@ -70,23 +75,27 @@ namespace GLibpp::Host
             // mimo try: vola kod hry a jeho vyjimka neni selhani backendu
             logic.renderingRestarted();
             std::string message;
+            bool succeeded = true;
             try
             {
                 start();
+                used = wanted;
                 message = "kreslí " + backends.current();
             }
             catch (const std::exception& error)
             {
-                message = backends.current() + " nejde spustit: " + error.what();
+                succeeded = false;
+                message = backends.current() + " s tímto nastavením nejde spustit: " + error.what();
                 Core::Log::error("vykreslovani: %s", message.c_str());
                 rendering.reset();
                 backends.takeBack();
+                wanted = used;
                 logic.renderingRestarted();
                 start();
                 message += "; dál kreslí " + backends.current();
             }
             Core::Log::info("vykreslovani: %s", message.c_str());
-            logic.printToConsole(message);
+            logic.renderingChanged(succeeded, message);
         }
     }
 
@@ -196,7 +205,7 @@ namespace GLibpp::Host
     // backends rika, cim se kresli; musi prezit volani.
     template <typename Game, typename OS>
         requires Render::DrawListSource<Game> && GameLogic<Game> && HostPlatform<OS>
-    void runHost(Game& game, const Settings& settings, RenderBackends<Game, OS>& backends)
+    void runHost(Game& game, const Settings& startSettings, RenderBackends<Game, OS>& backends)
     {
         using State = typename Game::State;
 
@@ -207,6 +216,11 @@ namespace GLibpp::Host
         // vypis hlaseni: prvni, aby zanikl posledni a vypsal i hlaseni z uklidu
         Core::LogWriter logWriter(Core::Log::buffer(), &OS::writeLog,
                                   []() { OS::setThreadPriority(ThreadPriority::BelowNormal); });
+
+        // Vlastni kopie: vykreslovani (render) v ni za behu meni konzole, a to
+        // jen na vlakne logiky; ostatni se po startu nemeni.
+        Settings settings = startSettings;
+        bool renderSettingsChanged = false;   // vlakno logiky
 
         // okno: vznikne tady, vyhodi pri selhani
         OS platform(settings);
@@ -236,18 +250,22 @@ namespace GLibpp::Host
 
         // konzole: logika pise obsah, vykreslovani ho cte; nullptr = konzole neni
         std::unique_ptr<Render::ConsoleViewBuffer> consoleViews;
+        Render::ConsoleFeedback consoleFeedback;   // a opacne: kolik jde posunout
 
         // F9: render vlakno snimek jen precte, na disk ho pise vlakno ukladani;
         // to se tu na konci docka (Funkce-48)
         std::optional<ScreenshotSaver<OS>> screenshots;
-        if (!settings.screenshotFolder.empty())
+        const auto outputFolder = [](const std::string& wanted)
         {
             std::error_code ignored;
             const std::filesystem::path executable = OS::executableDirectory();
             const std::filesystem::path workingDirectory = std::filesystem::current_path(ignored);
             const auto places = Assets::AssetLoader::defaultSearchDirectories(workingDirectory, executable);
-            const std::filesystem::path wanted = Core::pathFromUtf8(settings.screenshotFolder);
-            screenshots.emplace(screenshotFolder(wanted, places, executable));
+            return screenshotFolder(Core::pathFromUtf8(wanted), places, executable);
+        };
+        if (!settings.screenshotFolder.empty())
+        {
+            screenshots.emplace(outputFolder(settings.screenshotFolder));
             renderLinks.saveScreenshot = [&screenshots](Render::Screenshot&& shot)
             {
                 screenshots->save(std::move(shot));
@@ -263,8 +281,24 @@ namespace GLibpp::Host
         ConsoleLinks consoleLinks;
         if (commandFile)
         {
-            consoleLinks.nextLine = [&commandFile](std::string& line) { return commandFile->next(line); };
+            consoleLinks.nextLine = [&commandFile](CommandLine& line) { return commandFile->next(line); };
+            consoleLinks.answer = [&commandFile](std::string text) { commandFile->answer(std::move(text)); };
         }
+        if (settings.console.enabled && !settings.console.folder.empty())
+        {
+            consoleLinks.folder = outputFolder(settings.console.folder);
+        }
+        consoleLinks.render = &settings.render;
+        consoleLinks.changeRender = [&renderSettingsChanged]() { renderSettingsChanged = true; };
+        consoleLinks.splitView = &renderLinks.splitView;
+        consoleLinks.frameRates = [&renderLinks]()
+        {
+            renderLinks.frameRates.update_reader();
+            return renderLinks.frameRates.get_read_buffer();
+        };
+        consoleLinks.feedback = &consoleFeedback;
+        consoleLinks.copyText = [&platform](const std::string& text) { platform.copyText(text); };
+        consoleLinks.openChanged = [&platform](bool open) { platform.keepEscape(open); };
         if (screenshots)
         {
             consoleLinks.requestScreenshot = [&screenshots, &renderLinks](const std::string& name)
@@ -281,7 +315,9 @@ namespace GLibpp::Host
         if (!backends.names().empty())
         {
             consoleLinks.backends = backends.names();
-            consoleLinks.currentBackend = [&backends]() { return backends.current(); };
+            consoleLinks.currentBackend = [&backends]() { return backends.currentName(); };
+            consoleLinks.describeBackend = [&backends]() { return backends.current(); };
+            consoleLinks.backendChanges = [&backends]() { return backends.changeRequested(); };
             consoleLinks.changeBackend = [&backends](const std::string& name) { return backends.choose(name); };
         }
 
@@ -354,7 +390,8 @@ namespace GLibpp::Host
             {
                 return std::make_unique<LogicPipeline<Game>>(game, input, textureStreaming, states);
             },
-            [&platform, &resources, &game, &states, &textureStreaming, &settings, &backends, &consoleViews, &consoleLinks, &renderLinks, &running](LogicPipeline<Game>& logic)
+            [&platform, &resources, &game, &states, &textureStreaming, &settings, &backends, &consoleViews, &consoleFeedback, &consoleLinks,
+             &renderLinks, &renderSettingsChanged, &running](LogicPipeline<Game>& logic)
             {
                 OS::setThreadPriority(ThreadPriority::Highest);
 
@@ -393,6 +430,7 @@ namespace GLibpp::Host
                             .views = consoleViews.get(),
                             .font = consoleFont,
                             .height = std::clamp(settings.console.height, 0.0f, 1.0f),
+                            .feedback = &consoleFeedback,
                         };
                     }
                     logic.start(setupContext);
@@ -419,6 +457,7 @@ namespace GLibpp::Host
                     .settings = settings,
                     .logicHz = logicHz,
                 };
+                Render::RenderSettings usedRender = settings.render;   // s cim se opravdu kresli
                 std::unique_ptr<RenderSession> rendering = backends.start(surroundings);
 
                 // pocka, az je vykreslovani pripravene; kdyz se backend
@@ -436,7 +475,7 @@ namespace GLibpp::Host
                 // interpolacni rezerva vykreslovani (od te chvile obraz stoji)
                 std::optional<Core::LogicTelemetry> logicTelemetry;
                 uint32_t logicStepIndex = 0;
-                if (settings.render.telemetry)
+                const auto startLogicTelemetry = [&]()
                 {
                     const double reserveSteps = Render::InterpolationDelay::usable(settings.render.interpolationDelay);
                     const bool writesCsv = !settings.render.telemetryCsv.empty();
@@ -445,6 +484,20 @@ namespace GLibpp::Host
                     config.lateSpikeMs = reserveSteps * 1000.0 / logicHz;
                     config.historyFrames = writesCsv ? detail::kLogicTelemetryHistorySteps : 0;
                     logicTelemetry.emplace(config);
+                };
+                const auto stopLogicTelemetry = [&]()
+                {
+                    if (logicTelemetry && !settings.render.telemetryCsv.empty())
+                    {
+                        const std::string csvPath =
+                            Core::telemetryCsvPathWithSuffix(settings.render.telemetryCsv, "-logika");
+                        Core::writeTelemetryCsvFile(*logicTelemetry, csvPath, "telemetrie logiky");
+                    }
+                    logicTelemetry.reset();
+                };
+                if (settings.render.telemetry)
+                {
+                    startLogicTelemetry();
                 }
 
                 // po zavreni okna behem pripravy uz se smycka nerozbehne
@@ -479,9 +532,19 @@ namespace GLibpp::Host
                             running.stop();
                         }
 
-                        if (backends.changeRequested() && running.isRunning()) [[unlikely]]
+                        const bool renderingChanges = renderSettingsChanged || backends.changeRequested();
+                        if (renderingChanges && running.isRunning()) [[unlikely]]
                         {
-                            detail::changeRendering(rendering, backends, surroundings, logic);
+                            renderSettingsChanged = false;
+                            detail::changeRendering(rendering, backends, surroundings, logic, settings.render, usedRender);
+                            if (usedRender.telemetry && !logicTelemetry)
+                            {
+                                startLogicTelemetry();
+                            }
+                            else if (!usedRender.telemetry)
+                            {
+                                stopLogicTelemetry();
+                            }
                             timer.reset();   // doba vymeny neni cas hry
                         }
 
@@ -519,12 +582,7 @@ namespace GLibpp::Host
                 platform.hide();
                 rendering->stopAndJoin();
 
-                if (logicTelemetry && !settings.render.telemetryCsv.empty())
-                {
-                    const std::string csvPath =
-                        Core::telemetryCsvPathWithSuffix(settings.render.telemetryCsv, "-logika");
-                    Core::writeTelemetryCsvFile(*logicTelemetry, csvPath, "telemetrie logiky");
-                }
+                stopLogicTelemetry();
 
                 // vyjimka z vykreslovani se preda dal az po uklidu jeho vlakna
                 rendering->rethrowIfFailed();

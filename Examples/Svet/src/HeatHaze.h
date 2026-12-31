@@ -26,70 +26,63 @@ public:
 
     static constexpr float kReach = 25.0f;   // m, dal uz neni videt
 
-    // strength = nasobek sily, 0 = vlneni se nekresli
-    void setup(GLibpp::Assets::ResourceManager& resources, float strength)
+    static constexpr float kStrongest = 5.0f;   // nejvetsi nasobek sily (= kLevels)
+
+    void setup(GLibpp::Assets::ResourceManager& resources)
     {
-        if (!(strength > 0.0f))
-        {
-            return;
-        }
         GLibpp::Assets::Material air{
             .shader = GLibpp::Assets::FragmentShaderId::TexturedLitColored,
             .blend = true,
             .normalMap = resources.textureRegister(ripples()),
             .secondNormalScale = kSecondScale,
             .secondNormalMotion = { .scrollU = kSecondDrift, .scrollV = kSecondRise },
-            .distortion = kShift * strength,
+            .distortion = kShift,
             .nearFadeStart = 1.2f,
             .nearFadeEnd = 0.4f,
             .motion = { .scrollV = kRiseSpeed },
         };
-        m_column.mesh = resources.meshRegister(column());
-        m_column.material = resources.materialRegister(air);
-
         // v ruce je plamen porad tesne u kamery, tam se ztracet nesmi
-        air.distortion *= kHandScale;
-        air.nearFadeStart = 0.0f;
-        air.nearFadeEnd = 0.0f;
-        m_handColumn.mesh = m_column.mesh;
-        m_handColumn.material = resources.materialRegister(air);
-        m_enabled = true;
-    }
-
-    bool enabled() const
-    {
-        return m_enabled;
+        GLibpp::Assets::Material airInHand = air;
+        airInHand.nearFadeStart = 0.0f;
+        airInHand.nearFadeEnd = 0.0f;
+        const GLibpp::Assets::MeshHandle mesh = resources.meshRegister(column());
+        for (size_t i = 0; i < kLevels; ++i)
+        {
+            air.distortion = kShift * float(i + 1);
+            m_columns[i].mesh = mesh;
+            m_columns[i].material = resources.materialRegister(air);
+            airInHand.distortion = air.distortion * kHandScale;
+            m_handColumns[i].mesh = mesh;
+            m_handColumns[i].material = resources.materialRegister(airInHand);
+        }
     }
 
     // phase = o kolik sekund je vlneni tohoto plamene napred, at se nevlni
     // vsechny stejne (MeshInstance::motionPhase).
     // Jeden sloupec nad plamenem; kreslit az po vsem ostatnim, vsechny po sobe
     // (sdili pak jednu kopii obrazu). Daleko a za zady se nekresli nic.
-    void draw(GLibpp::Render::DrawList& out, const Vec4& flame, const Vec4& eye, const Vec4& ahead, float phase) const
+    // strength = nasobek sily, 0 az kStrongest.
+    void draw(GLibpp::Render::DrawList& out, const Vec4& flame, const Vec4& eye, const Vec4& ahead, float phase, float strength) const
     {
         const float x = flame.x - eye.x;
         const float y = flame.y - eye.y;
         const float z = flame.z - eye.z;
         const float distance = std::sqrt(x * x + y * y + z * z);
         const float along = x * ahead.x + y * ahead.y + z * ahead.z;
-        if (!m_enabled || distance >= kReach || along < -kHeight)
+        if (distance >= kReach || along < -kHeight)
         {
             return;
         }
-        GLibpp::Assets::MeshInstance instance = m_column;
-        const float strength = std::min(1.0f, 2.0f - 2.0f * distance / kReach);   // od pulky dosahu slabne
-        instance.color = GLibpp::Core::Color(255, 255, 255, static_cast<uint8_t>(255.0f * strength));
+        const float fading = std::min(1.0f, 2.0f - 2.0f * distance / kReach);   // od pulky dosahu slabne
+        GLibpp::Assets::MeshInstance instance = columnOf(m_columns, strength, fading);
         instance.motionPhase = phase;
         out.drawMesh(facing(flame, eye, 1.0f), instance);
     }
 
     // Mensi sloupec nad plamenem pochodne v ruce; patri k ostatnim, hned za ne.
-    void drawInHand(GLibpp::Render::DrawList& out, const Vec4& flame, const Vec4& eye) const
+    void drawInHand(GLibpp::Render::DrawList& out, const Vec4& flame, const Vec4& eye, float strength) const
     {
-        if (m_enabled)
-        {
-            out.drawMesh(facing(flame, eye, kHandScale), m_handColumn);
-        }
+        out.drawMesh(facing(flame, eye, kHandScale), columnOf(m_handColumns, strength, 1.0f));
     }
 
 private:
@@ -108,6 +101,20 @@ private:
     static constexpr float kSecondRise = 1.3f;
     static constexpr float kSecondDrift = 0.12f;
     static constexpr float kHandScale = 0.42f;    // jako model pochodne v ruce
+
+    // Silu drzi material a ten se za behu nemeni: je jich proto pet s nasobkem
+    // 1 az kStrongest a zbytek doladi alfa instance.
+    static constexpr size_t kLevels = 5;
+    using Columns = std::array<GLibpp::Assets::MeshInstance, kLevels>;
+
+    static GLibpp::Assets::MeshInstance columnOf(const Columns& columns, float strength, float fading)
+    {
+        const float level = std::clamp(std::ceil(strength), 1.0f, float(kLevels));
+        GLibpp::Assets::MeshInstance instance = columns[size_t(level) - 1];
+        const float opacity = std::clamp(strength / level, 0.0f, 1.0f) * fading;
+        instance.color = GLibpp::Core::Color(255, 255, 255, static_cast<uint8_t>(255.0f * opacity));
+        return instance;
+    }
 
     // Sloupec nad plamenem, svisly a celem ke kamere.
     static Mtx4 facing(const Vec4& flame, const Vec4& eye, float scale)
@@ -210,7 +217,6 @@ private:
         return clamped * clamped * (3.0f - 2.0f * clamped);
     }
 
-    GLibpp::Assets::MeshInstance m_column;
-    GLibpp::Assets::MeshInstance m_handColumn{ .color = GLibpp::Core::Color(255, 255, 255) };
-    bool m_enabled = false;
+    Columns m_columns;
+    Columns m_handColumns;
 };

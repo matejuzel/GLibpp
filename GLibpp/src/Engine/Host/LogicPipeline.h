@@ -149,6 +149,10 @@ namespace GLibpp::Host
             {
                 throw std::runtime_error("logika: na pocatecni stav hry nestaci pamet");
             }
+            if (console)
+            {
+                console->begin(state);
+            }
         }
 
         // Jeden pevny krok delky dt sekund s logickym casem tickTime (sekundy
@@ -230,12 +234,13 @@ namespace GLibpp::Host
             }
         }
 
-        // Zprava hostitele do vypisu konzole; bez konzole nic.
-        void printToConsole(std::string_view text)
+        // Vymena backendu nebo nastaveni vykreslovani skoncila; message pro
+        // uzivatele do konzole (bez ni nic).
+        void renderingChanged(bool succeeded, std::string_view message)
         {
             if (console)
             {
-                console->print(text);
+                console->renderingChanged(succeeded, message);
             }
         }
 

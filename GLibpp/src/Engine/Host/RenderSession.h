@@ -188,6 +188,12 @@ namespace GLibpp::Host
             return {};
         }
 
+        // Jmeno vybraneho backendu, jake prijme choose.
+        virtual std::string currentName() const
+        {
+            return {};
+        }
+
         // Co naposledy spustil start, pro cloveka.
         virtual std::string current() const
         {
@@ -195,7 +201,8 @@ namespace GLibpp::Host
         }
 
         // Vybere jiny backend; prazdny text = povedlo se a changeRequested je
-        // true, jinak proc ne. Vyber toho, ktery uz bezi, zrusi cekajici vymenu.
+        // true, jinak proc ne. Vyber toho, ktery uz bezi, zrusi cekajici vymenu a
+        // changeRequested je pak false.
         virtual std::string choose(const std::string& /*name*/)
         {
             return "backend nejde za běhu vyměnit";

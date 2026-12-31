@@ -548,6 +548,9 @@
     <ClInclude Include="src\Engine\Host\GameConsole.h">
       <Filter>Zdrojové soubory\Engine\Host</Filter>
     </ClInclude>
+    <ClInclude Include="src\Engine\Host\ConsoleStorage.h">
+      <Filter>Zdrojové soubory\Engine\Host</Filter>
+    </ClInclude>
     <ClInclude Include="src\Engine\Assets\Font.h">
       <Filter>Zdrojové soubory\Engine\Assets</Filter>
     </ClInclude>

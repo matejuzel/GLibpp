@@ -63,8 +63,8 @@ struct Material
     // viz Geometry::MeshData; Funkce-51). Pro uzavrena telesa, kde rub neni
     // videt: usetri jeho pixely. Listi, trava, latka a ploty z jedne plochy ho
     // musi mit vypnuty, jinak z druhe strany zmizi. Zrcadlici transformace
-    // instance strany prohodi. Projekce musi byt perspektivni a nezrcadlena (DIB
-    // pozna rub podle kamery v pocatku). Do mapy stinu se kresli obe strany vzdy, takze
+    // instance strany prohodi. Projekce nesmi zrcadlit (DIB pozna
+    // rub podle kamery v pocatku, u rovnobezne projekce podle smeru pohledu). Do mapy stinu se kresli obe strany vzdy, takze
     // jednostranna stena vrha stin z obou stran; drateny model ho ignoruje.
     // CUDA zatim kresli obe strany.
     bool cullBack = false;

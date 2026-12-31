@@ -16,6 +16,7 @@
 #include <utility>
 
 #include "AtomicMailbox.h"
+#include "ZeroAllocTripleBuffer.h"
 #include "Log.h"
 #include "RunState.h"
 #include "Sleeper.h"
@@ -35,6 +36,14 @@ namespace GLibpp::Render
         uint32_t height = 0;
     };
 
+    // Rychlost kresleni za posledni sekundu, stejna cisla jako v titulku; 0 = jeste nezmerena.
+    struct FrameRates
+    {
+        double fps = 0.0;
+        double low1 = 0.0;    // 1% Low
+        double low01 = 0.0;   // 0.1% Low
+    };
+
     // Cim vykreslovaci smycka mluvi s okolim. Patri hostiteli a prezije vymenu
     // backendu za behu: pozadavek, ktery prijde behem ni, vyridi dalsi smycka.
     struct RenderLinks
@@ -50,6 +59,7 @@ namespace GLibpp::Render
         std::function<void(Screenshot&&)> saveScreenshot;
 
         // Rozdeleny pohled (SplitView.h, Funkce-49): plati od dalsiho snimku.
+        // Zapisuje okno (F8) i logika (konzole), plati posledni zapis.
         std::atomic<bool> splitView{ false };
 
         // Konzole pres obraz; nastavi se pred startem vlakna vykreslovani a pak se nemeni.
@@ -59,6 +69,10 @@ namespace GLibpp::Render
         // dobu volani); prazdne = nikam. Vola se z render vlakna, takze nesmi
         // cekat ani hodit vyjimku. Nastavuje se pred startem smycky.
         std::function<void(const char*)> postTitle;
+
+        // Jednou za sekundu; zapisuje smycka, cte vlakno logiky. Mezi dvema
+        // smyckami (vymena vykreslovani) ho smi zapsat vlakno logiky.
+        Core::ZeroAllocTripleBuffer<FrameRates> frameRates;
     };
 
     // Co vykreslovaci smycka sdili s vlakny, ktera ji ridi. Vlastni to ten, kdo
@@ -509,6 +523,12 @@ namespace GLibpp::Render
                     title.maxFps = timer.getMinFrameTimeFps();
                     title.extra = extra.text;
                     title.frameIndex = info.frameIndex;
+                    control.links.frameRates.get_write_buffer() = {
+                        .fps = title.fps,
+                        .low1 = title.low1,
+                        .low01 = title.low01,
+                    };
+                    control.links.frameRates.publish();
                     if (control.links.postTitle)
                     {
                         control.links.postTitle(frameTitle(title).text);

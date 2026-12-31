@@ -94,7 +94,8 @@ namespace GLibpp::Render
                               smooth ? viewNormalBuffer.data() : nullptr,
                               Assets::usesVertexColors(drawingState.fragmentShader) ? mesh.colors : nullptr,
                               drawingState.uvOffset,
-                              drawingState.cullBack && !wiredFlag };
+                              drawingState.cullBack && !wiredFlag,
+                              drawingState.getProjection().at(3, 2) == 0.0f };
 
             return drawTriangles(mesh, area, tint, wiredFlag, out);
         }
@@ -138,6 +139,7 @@ namespace GLibpp::Render
             const uint32_t* colors;     // barvy vrcholu ARGB; nullptr = shader je nechce nebo mesh nema
             Assets::UvOffset uvOffset;  // pricte se k UV kazdeho vrcholu (pohyb textury)
             bool cullBack;              // nekreslit rub
+            bool orthographic;          // rovnobezna projekce: vsechny paprsky miri po -Z
         };
 
         // per-draw konstanty pro shadery (obdoba GPU uniformu) - napr. pro
@@ -258,10 +260,16 @@ namespace GLibpp::Render
                 const VertexNormal normal = flatNormal(view + 3 * size_t(ia), view + 3 * size_t(ibb), view + 3 * size_t(ic));
 
                 // kamera je v pocatku: rub ma plocha, jejiz normala miri od ni
-                const float* point = view + 3 * size_t(ia);
-                if (out.cullBack && normal.x * point[0] + normal.y * point[1] + normal.z * point[2] >= 0.0f)
+                if (out.cullBack)
                 {
-                    continue;
+                    const float* point = view + 3 * size_t(ia);
+                    const float alongRay = out.orthographic
+                        ? -normal.z
+                        : normal.x * point[0] + normal.y * point[1] + normal.z * point[2];
+                    if (alongRay >= 0.0f)
+                    {
+                        continue;
+                    }
                 }
 
                 // --- rychla cesta: cely trojuhelnik uvnitr frustumu ---

@@ -10,6 +10,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <iterator>
 #include <limits>
 #include <string>
 #include <string_view>
@@ -25,7 +26,8 @@ namespace GLibpp::Host
     // kroku, takze smeji menit stav hry primo.
 
     // Prikaz se pise jako "<kategorie> <co> <parametry>": "set hour 22", "show
-    // hour", "save screenshot night"; jednoslovne jsou jen "clear" a "quit".
+    // hour", "save screenshot night"; par je jednoslovnych ("clear", "quit").
+    // Vic prikazu na radku oddeluje "&&": dalsi se provede, jen kdyz se predchozi povedl.
     // Jmena jsou anglicky, popisy v reci uzivatele.
 
     // Slova za jmenem prikazu. Oddeluji se mezerami; slovo s mezerami patri do
@@ -51,13 +53,49 @@ namespace GLibpp::Host
             return index < words.size() ? std::string_view(words[index]) : std::string_view();
         }
 
-        // Precte cele slovo jako cislo (desetinna tecka i carka). false = slovo
+    private:
+
+        // Horni rada ceske klavesnice bez Shiftu pise misto cislic "+ěščřžýáíé".
+        // Slovo slozene jen z nich (a z carky, tecky a minusu) se cte jako cislice.
+        static std::string withoutCzechDigits(std::string_view word)
+        {
+            constexpr std::string_view kDigits[] = { "é", "+", "ě", "š", "č", "ř", "ž", "ý", "á", "í" };
+            std::string digits;
+            size_t position = 0;
+            while (position < word.size())
+            {
+                const char c = word[position];
+                if (c == ',' || c == '.' || c == '-')
+                {
+                    digits.push_back(c);
+                    ++position;
+                    continue;
+                }
+                size_t digit = 0;
+                while (digit < 10 && !word.substr(position).starts_with(kDigits[digit]))
+                {
+                    ++digit;
+                }
+                if (digit == 10)
+                {
+                    return std::string(word);
+                }
+                digits.push_back(char('0' + digit));
+                position += kDigits[digit].size();
+            }
+            return digits;
+        }
+
+    public:
+
+        // Precte cele slovo jako cislo (desetinna tecka i carka, i cislice
+        // napsane ceskou klavesnici bez Shiftu). false = slovo
         // chybi, neni cislo, do typu se nevejde nebo neni konecne; value se pak nezmeni.
         template <typename Number>
             requires std::is_arithmetic_v<Number> && (!std::same_as<Number, bool>)
         bool number(size_t index, Number& value) const
         {
-            std::string word(text(index));
+            std::string word = withoutCzechDigits(text(index));
             for (char& c : word)
             {
                 c = c == ',' ? '.' : c;
@@ -81,10 +119,16 @@ namespace GLibpp::Host
             return true;
         }
 
-        // Zapnuto nebo vypnuto: on, true, 1 / off, false, 0.
+        // Zapnuto nebo vypnuto: on, true, 1 / off, false, 0; toggle = opak
+        // toho, co je ve value. Jine slovo: false a value zustane.
         bool flag(size_t index, bool& value) const noexcept
         {
-            const std::string_view word = text(index);
+            const std::string word = withoutCzechDigits(text(index));   // i "+" a "é" misto 1 a 0
+            if (word == "toggle")
+            {
+                value = !value;
+                return true;
+            }
             for (const std::string_view yes : { "on", "true", "1" })
             {
                 if (word == yes)
@@ -109,8 +153,21 @@ namespace GLibpp::Host
     class CommandOutput
     {
         std::string written;
+        bool unsuccessful = false;
 
     public:
+
+        // Prikaz se nepovedl a tady je proc. Dalsi prikazy za "&&" se neprovedou.
+        void fail(std::string_view reason)
+        {
+            print(reason);
+            unsuccessful = true;
+        }
+
+        bool failed() const noexcept
+        {
+            return unsuccessful;
+        }
 
         // Jeden nebo vic radku textu v UTF-8.
         void print(std::string_view line)
@@ -159,13 +216,99 @@ namespace GLibpp::Host
         return words;
     }
 
+    // Rozdeli radek na prikazy oddelene "&&" (mimo uvozovky). Vzdy aspon jeden.
+    inline std::vector<std::string> splitCommands(std::string_view line)
+    {
+        std::vector<std::string> commands(1);
+        bool quoted = false;
+        for (size_t i = 0; i < line.size(); ++i)
+        {
+            if (line[i] == '"')
+            {
+                quoted = !quoted;
+            }
+            if (!quoted && line.substr(i).starts_with("&&"))
+            {
+                commands.emplace_back();
+                ++i;
+                continue;
+            }
+            commands.back().push_back(line[i]);
+        }
+        return commands;
+    }
+
+    // Slovo, jak se pise v prikazu: s mezerami nebo prazdne do uvozovek.
+    inline std::string quotedWord(std::string_view word)
+    {
+        const bool needsQuotes = word.empty() || word.find_first_of(" \t&") != std::string_view::npos;
+        const std::string_view quote = needsQuotes ? "\"" : "";
+        std::string whole(quote);
+        whole += word;
+        whole += quote;
+        return whole;
+    }
+
+    // Kolik znaku (bajtu) je treba zmenit, pridat nebo ubrat, aby z a bylo b.
+    inline size_t editDistance(std::string_view a, std::string_view b)
+    {
+        std::vector<size_t> row(b.size() + 1);
+        for (size_t j = 0; j <= b.size(); ++j)
+        {
+            row[j] = j;
+        }
+        for (size_t i = 1; i <= a.size(); ++i)
+        {
+            size_t diagonal = row[0];
+            row[0] = i;
+            for (size_t j = 1; j <= b.size(); ++j)
+            {
+                const size_t replaced = diagonal + (a[i - 1] == b[j - 1] ? 0 : 1);
+                diagonal = row[j];
+                row[j] = (std::min)({ replaced, row[j] + 1, row[j - 1] + 1 });
+            }
+        }
+        return row[b.size()];
+    }
+
+    // Kde v radku zacina rozepsane posledni slovo (i s uvozovkou); za mezerou
+    // nebo v prazdnem radku jeho konec.
+    inline size_t lastWordStart(std::string_view line) noexcept
+    {
+        size_t start = 0;
+        bool quoted = false;
+        for (size_t i = 0; i < line.size(); ++i)
+        {
+            if (line[i] == '"')
+            {
+                quoted = !quoted;
+            }
+            else if ((line[i] == ' ' || line[i] == '\t') && !quoted)
+            {
+                start = i + 1;
+            }
+            else if (line[i] == '&' && !quoted)
+            {
+                start = i + 1;   // za "&&" zacina dalsi prikaz i bez mezery
+            }
+        }
+        return start;
+    }
+
+    // Radek, ve kterem rozepsane slovo nahradi word (s mezerami v uvozovkach), a mezera za nim.
+    inline std::string withLastWord(std::string_view line, std::string_view word)
+    {
+        return std::string(line.substr(0, lastWordStart(line))) + quotedWord(word) + ' ';
+    }
+
     // Co o prikazu vi napoveda a doplnovani.
     struct CommandInfo
     {
         std::string name;                   // slova oddelena mezerou: "save screenshot"
         std::string parameters;             // napr. "x y z", nepovinne v hranatych zavorkach
-        std::string description;            // jedna veta
+        std::string description;            // kratce; dalsi vety jsou videt jen v napovede
         std::vector<std::string> choices;   // co nabidnout jako prvni parametr; nic = nenabizet
+        bool partOfView = true;             // nastaveni (addSetting) patri do "save view" a "reset all"
     };
 
     // Jedna moznost, jak pokracovat v psani, nebo radek napovedy.
@@ -178,7 +321,8 @@ namespace GLibpp::Host
     // Napoveda k rozepsanemu radku.
     struct CommandHint
     {
-        std::vector<CommandHintLine> lines;
+        std::vector<CommandHintLine> facts;     // o prikazu, ktery uz je napsany
+        std::vector<CommandHintLine> options;   // slova, kterymi jde pokracovat
         std::string completed;   // radek po doplneni (Tab); stejny, kdyz neni co doplnit
     };
 
@@ -202,6 +346,7 @@ namespace GLibpp::Host
             std::vector<std::string> path;   // slova jmena
             Handler handler;
             ShowValue current;               // u "set ...": soucasna hodnota do napovedy
+            std::string setting;             // u "set ...": jmeno nastaveni bez "set"
             bool listed = true;              // vypsat v "show help"?
         };
 
@@ -278,6 +423,83 @@ namespace GLibpp::Host
             return found;
         }
 
+        // Moznost nejblizsi preklepu; prazdne = zadna neni dost podobna.
+        static std::string nearest(std::string_view word, const std::vector<CommandHintLine>& options)
+        {
+            std::string best;
+            size_t bestDistance = (std::min)(size_t(3), word.size());   // nejvys dva preklepy
+            for (const CommandHintLine& option : options)
+            {
+                const size_t distance = option.text.starts_with(word) ? 1 : editDistance(word, option.text);
+                if (distance < bestDistance)
+                {
+                    bestDistance = distance;
+                    best = option.text;
+                }
+            }
+            return best;
+        }
+
+        // Proc words neni prikaz a jak dal.
+        std::string explain(const std::vector<std::string>& words) const
+        {
+            std::vector<std::string> known = words;
+            std::vector<CommandHintLine> options = nextWords(known, {});
+            while (options.empty() && !known.empty())
+            {
+                known.pop_back();
+                options = nextWords(known, {});
+            }
+            std::string text;
+            if (known.size() < words.size())
+            {
+                const std::string& unknown = words[known.size()];
+                const std::string similar = nearest(unknown, options);
+                text = "„" + unknown + "“ neznám" + (similar.empty() ? "" : ", nemyslíš " + similar + "?");
+            }
+            if (known.empty())
+            {
+                return text + (text.empty() ? "" : "; ") + "seznam vypíše show help";
+            }
+            text += text.empty() ? "pokračuj:" : "; pokračuj:";
+            for (const CommandHintLine& option : options)
+            {
+                text += " " + option.text;
+            }
+            return text;
+        }
+
+        // Pro hledani v napovede: mala pismena bez ceske diakritiky.
+        static std::string searchable(std::string_view text)
+        {
+            constexpr std::pair<std::string_view, char> kLetters[] = {
+                { "á", 'a' }, { "č", 'c' }, { "ď", 'd' }, { "é", 'e' }, { "ě", 'e' }, { "í", 'i' }, { "ň", 'n' }, { "ó", 'o' },
+                { "ř", 'r' }, { "š", 's' }, { "ť", 't' }, { "ú", 'u' }, { "ů", 'u' }, { "ý", 'y' }, { "ž", 'z' },
+            };
+            std::string result;
+            for (size_t i = 0; i < text.size(); ++i)
+            {
+                const auto matches = [&](const auto& letter) { return text.substr(i).starts_with(letter.first); };
+                const auto accented = std::find_if(std::begin(kLetters), std::end(kLetters), matches);
+                if (accented != std::end(kLetters))
+                {
+                    result.push_back(accented->second);
+                    i += accented->first.size() - 1;
+                    continue;
+                }
+                const char character = text[i];
+                const bool capital = character >= 'A' && character <= 'Z';
+                result.push_back(capital ? char(character - 'A' + 'a') : character);
+            }
+            return result;
+        }
+
+        static void printHelp(const Entry& entry, CommandOutput& out)
+        {
+            const std::string parameters = entry.info.parameters.empty() ? "" : " <" + entry.info.parameters + ">";
+            out.print("  " + entry.info.name + parameters + " – " + entry.info.description);
+        }
+
         void insert(Entry entry)
         {
             entry.path = splitCommandLine(entry.info.name);
@@ -302,6 +524,47 @@ namespace GLibpp::Host
             insert(Entry{ .info = std::move(info), .handler = std::move(handler) });
         }
 
+        // Odebere prikaz pridany pres add; false = takovy neni. I z prikazu, ktery prave bezi.
+        bool remove(std::string_view name)
+        {
+            const auto wanted = [name](const Entry& entry) { return entry.info.name == name; };
+            return std::erase_if(entries, wanted) > 0;
+        }
+
+        // Zacina nejaky prikaz nebo kategorie slovem word?
+        bool isTaken(std::string_view word) const
+        {
+            const auto begins = [word](const Entry& entry) { return entry.path.front() == word; };
+            return std::any_of(entries.begin(), entries.end(), begins);
+        }
+
+        // Zmeni nabidku parametru prikazu, treba podle souboru na disku.
+        void setChoices(std::string_view name, std::vector<std::string> choices)
+        {
+            for (Entry& entry : entries)
+            {
+                if (entry.info.name == name)
+                {
+                    entry.info.choices = std::move(choices);
+                    return;
+                }
+            }
+        }
+
+        // visit(name, value, partOfView) pro kazde nastaveni (addSetting) v
+        // poradi pridani; "set <name> <value>" hodnotu vrati.
+        template <typename Visit>
+        void forEachSetting(World& world, Visit&& visit) const
+        {
+            for (const Entry& entry : entries)
+            {
+                if (!entry.setting.empty())
+                {
+                    visit(entry.setting, entry.current(world), entry.info.partOfView);
+                }
+            }
+        }
+
         // Popis prvniho slova v napovede; "set", "show" a "save" popisuje engine.
         void describeCategory(std::string word, std::string description)
         {
@@ -309,7 +572,8 @@ namespace GLibpp::Host
         }
 
         // Nastaveni: prikazy "set <name> <parametry>" a "show <name>".
-        //   show(world)             soucasna hodnota jako text
+        //   show(world)             soucasna hodnota jako text; stejny zapis
+        //                           musi prijmout set (reset, save view, copy)
         //   set(world, arguments)   zmeni ji; false = argumenty nesedi, uzivatel
         //                           dostane info.parameters
         void addSetting(CommandInfo info, ShowValue show, SetValue set)
@@ -328,12 +592,13 @@ namespace GLibpp::Host
                 {
                     if (!set(world, arguments))
                     {
-                        out.print("čekám: " + parameters);
+                        out.fail("čekám: " + parameters);
                         return;
                     }
                     print(world, out);
                 },
                 .current = show,
+                .setting = name,
             });
             insert(Entry{
                 .info = std::move(showInfo),
@@ -341,7 +606,7 @@ namespace GLibpp::Host
                 {
                     if (arguments.count() > 0)
                     {
-                        out.print("show jen vypisuje, změníš to takhle: set " + name + " " + std::string(arguments.text(0)));
+                        out.fail("show jen vypisuje, změníš to takhle: set " + name + " " + std::string(arguments.text(0)));
                         return;
                     }
                     print(world, out);
@@ -365,7 +630,7 @@ namespace GLibpp::Host
             if constexpr (std::same_as<Value, bool>)
             {
                 info.parameters = "on | off";
-                info.choices = { "on", "off" };
+                info.choices = { "on", "off", "toggle" };
             }
             else if constexpr (std::same_as<Value, std::string>)
             {
@@ -376,7 +641,11 @@ namespace GLibpp::Host
                 const bool limited = std::isfinite(smallest) && std::isfinite(largest);
                 info.parameters = limited ? "číslo " + written(smallest) + " až " + written(largest) : "číslo";
             }
-            const auto show = [access](World& world) { return written<Value>(access(world)); };
+            const auto show = [access](World& world)
+            {
+                const std::string text = written<Value>(access(world));
+                return std::same_as<Value, std::string> ? quotedWord(text) : text;
+            };
             const auto set = [access, smallest, largest](World& world, const CommandArguments& arguments)
             {
                 if (arguments.count() != 1)
@@ -407,7 +676,8 @@ namespace GLibpp::Host
             addSetting(std::move(info), show, set);
         }
 
-        // Vypise prikazy, jejichz jmeno zacina slovy beginning (prazdne = vsechny).
+        // Vypise prikazy, jejichz jmeno zacina slovy beginning (prazdne =
+        // vsechny); kdyz takovy neni, ty, ktere slova maji kdekoli ve jmenu nebo popisu.
         void help(const std::vector<std::string>& beginning, CommandOutput& out) const
         {
             bool found = false;
@@ -418,16 +688,30 @@ namespace GLibpp::Host
                     continue;
                 }
                 found = true;
-                const std::string parameters = entry.info.parameters.empty() ? "" : " <" + entry.info.parameters + ">";
-                out.print("  " + entry.info.name + parameters + " – " + entry.info.description);
+                printHelp(entry, out);
+            }
+            std::string wanted;
+            for (const std::string& word : beginning)
+            {
+                wanted += (wanted.empty() ? "" : " ") + searchable(word);
+            }
+            const bool searching = !found;
+            for (const Entry& entry : entries)
+            {
+                const std::string searched = searchable(entry.info.name + "\n" + entry.info.description);
+                if (searching && entry.listed && searched.find(wanted) != std::string::npos)
+                {
+                    printHelp(entry, out);
+                    found = true;
+                }
             }
             if (!found)
             {
-                out.print("takový příkaz není");
+                out.fail("takový příkaz není");
             }
         }
 
-        // Provede radek; neznamy nebo nedokonceny vypise, jak pokracovat.
+        // Provede jeden prikaz (bez "&&"); neznamy nebo nedokonceny vypise, jak pokracovat.
         void run(World& world, std::string_view line, CommandOutput& out) const
         {
             std::vector<std::string> words = splitCommandLine(line);
@@ -438,24 +722,28 @@ namespace GLibpp::Host
             const Entry* const entry = entryFor(words);
             if (entry)
             {
+                // preklep v delsim jmene ("set cursor positio 1 2 3") dojde do kratsiho
+                const std::string similar = words.size() > entry->path.size()
+                    ? nearest(words[entry->path.size()], nextWords(entry->path, {})) : std::string();
+                const std::string name = entry->info.name;
+                const Handler handler = entry->handler;   // prikaz smi tabulku zmenit
                 words.erase(words.begin(), words.begin() + ptrdiff_t(entry->path.size()));
-                entry->handler(world, CommandArguments(std::move(words)), out);
+                handler(world, CommandArguments(std::move(words)), out);
+                if (out.failed() && !similar.empty())
+                {
+                    out.print("nemyslíš " + name + " " + similar + "?");
+                }
                 return;
             }
-            std::string continuations;
-            for (const CommandHintLine& next : nextWords(words, {}))
-            {
-                continuations += " " + next.text;
-            }
-            out.print(continuations.empty() ? "takový příkaz není, seznam vypíše show help" : "pokračuj:" + continuations);
+            out.fail(explain(words));
         }
 
-        // Napoveda k rozepsanemu radku: jak pokracovat, a u hotoveho jmena
+        // Napoveda k poslednimu prikazu rozepsaneho radku: jak pokracovat, a u hotoveho jmena
         // prikazu jeho parametry, popis a soucasna hodnota.
         CommandHint hint(World& world, std::string_view line) const
         {
-            std::vector<std::string> words = splitCommandLine(line);
-            const bool betweenWords = line.empty() || line.back() == ' ' || line.back() == '\t';
+            std::vector<std::string> words = splitCommandLine(splitCommands(line).back());
+            const bool betweenWords = lastWordStart(line) == line.size();
             std::string beginning;   // rozepsane posledni slovo
             if (!betweenWords && !words.empty())
             {
@@ -469,11 +757,11 @@ namespace GLibpp::Host
             std::vector<CommandHintLine> options = nextWords(words, beginning);
             if (entry)
             {
-                hint.lines.push_back({ entry->info.name, entry->info.parameters });
-                hint.lines.push_back({ "", entry->info.description });
+                hint.facts.push_back({ entry->info.name, entry->info.parameters });
+                hint.facts.push_back({ "", entry->info.description });
                 if (entry->current)
                 {
-                    hint.lines.push_back({ "", "teď " + entry->current(world) });
+                    hint.facts.push_back({ "", "teď " + entry->current(world) });
                 }
                 if (words.size() == entry->path.size())
                 {
@@ -490,7 +778,7 @@ namespace GLibpp::Host
             {
                 hint.completed = completedLine(line, beginning, options);
             }
-            hint.lines.insert(hint.lines.end(), options.begin(), options.end());
+            hint.options = std::move(options);
             return hint;
         }
 

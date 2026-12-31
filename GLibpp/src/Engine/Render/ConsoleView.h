@@ -4,6 +4,7 @@
 #include "ZeroAllocTripleBuffer.h"
 
 #include <array>
+#include <atomic>
 #include <cstdint>
 #include <string_view>
 
@@ -27,6 +28,8 @@ namespace GLibpp::Render
         std::array<char, kTextBytes> text{};
         uint32_t hintLength = 0;
         uint32_t completionLength = 0;
+        uint32_t factLines = 0;       // kolik prvnich radku hints neni k vyberu
+        int32_t selectedOption = -1;  // vybrany radek za nimi, -1 = zadny
         std::array<char, kInputBytes> input{};
         std::array<char, kHintBytes> hints{};             // radky "text TAB popis"
         std::array<char, kCompletionBytes> completion{};  // sede za kurzorem: co by doplnil Tab
@@ -55,12 +58,20 @@ namespace GLibpp::Render
     // Zapisuje jen vlakno logiky (a jen kdyz se neco zmenilo), cte jen vykreslovani.
     using ConsoleViewBuffer = Core::ZeroAllocTripleBuffer<ConsoleView>;
 
+    // Co o vypisu vi jen panel, protoze ho zalamuje: pise vykreslovani, cte logika.
+    struct ConsoleFeedback
+    {
+        std::atomic<uint32_t> mostScrolled{ 0 };   // o kolik radku jde vypis nejvys posunout
+        std::atomic<uint32_t> pageRows{ 10 };      // radku vypisu na obrazovce
+    };
+
     // Z ceho vykreslovani konzoli kresli; views nullptr = konzole neni.
     struct ConsoleSource
     {
         ConsoleViewBuffer* views = nullptr;
         const Assets::Font* font = nullptr;
         float height = 0.5f;          // cast vysky obrazu
+        ConsoleFeedback* feedback = nullptr;   // nullptr = nikoho nezajima
     };
 
 }

@@ -198,6 +198,22 @@ namespace GLibpp::Host
             return names;
         }
 
+        std::string currentName() const override
+        {
+            switch (picked.backend)
+            {
+            case BackendKind::DIB:
+                return "dib";
+            case BackendKind::OpenGL:
+                return "opengl";
+            case BackendKind::D3D12:
+                return "d3d12";
+            case BackendKind::CUDA:
+                return "cuda";
+            }
+            return {};
+        }
+
         std::string current() const override
         {
             return std::string(backendName(running.backend)) + ", obraz ukazuje " + presenterName(running.presenter);
@@ -219,7 +235,7 @@ namespace GLibpp::Host
             if (started && wanted.sameRendering(running))
             {
                 picked = running;
-                return std::string(backendName(running.backend)) + " už kreslí";
+                return {};
             }
             windowTakenByDirect3D = windowTakenByDirect3D || (started && running.presenter != PresenterKind::GDI);
             if (windowTakenByDirect3D && wanted.presenter == PresenterKind::GDI)

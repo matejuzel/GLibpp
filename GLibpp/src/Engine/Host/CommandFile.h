@@ -6,6 +6,7 @@
 #include <chrono>
 #include <condition_variable>
 #include <cstddef>
+#include <cstdint>
 #include <exception>
 #include <filesystem>
 #include <fstream>
@@ -20,11 +21,19 @@
 namespace GLibpp::Host
 {
 
+    // Jeden radek souboru s prikazy.
+    struct CommandLine
+    {
+        uint32_t number = 0;   // od 1, pocitaji se i prazdne
+        std::string text;
+    };
+
     // Rozdeluje prichozi text na radky; nedopsany radek pocka na zbytek.
     class LineSplitter
     {
         std::string unfinished;
-        bool firstLine = true;
+        uint32_t finished = 0;   // kolik radku uz skoncilo
+        bool foundZero = false;
 
     public:
 
@@ -32,10 +41,18 @@ namespace GLibpp::Host
         void reset() noexcept
         {
             unfinished.clear();
-            firstLine = true;
+            finished = 0;
+            foundZero = false;
         }
 
-        // onLine(std::string) pro kazdy dokonceny neprazdny radek; konec \r a
+        // Obsahoval text nulovy bajt? Pak to neni UTF-8 (nejspis UTF-16, ktere
+        // pise "> soubor" ve Windows PowerShellu) a radky s nim se vynechaly.
+        bool notText() const noexcept
+        {
+            return foundZero;
+        }
+
+        // onLine(CommandLine) pro kazdy dokonceny neprazdny radek; konec \r a
         // znacka UTF-8 na zacatku (pridava ji treba Poznamkovy blok) se odriznou.
         template <typename OnLine>
         void add(std::string_view text, OnLine&& onLine)
@@ -48,7 +65,8 @@ namespace GLibpp::Host
                     continue;
                 }
                 std::string line = std::exchange(unfinished, std::string());
-                if (std::exchange(firstLine, false) && line.starts_with("\xEF\xBB\xBF"))
+                ++finished;
+                if (finished == 1 && line.starts_with("\xEF\xBB\xBF"))
                 {
                     line.erase(0, 3);
                 }
@@ -56,9 +74,11 @@ namespace GLibpp::Host
                 {
                     line.pop_back();
                 }
-                if (!line.empty())
+                const bool zero = line.find('\0') != std::string::npos;
+                foundZero = foundZero || zero;
+                if (!line.empty() && !zero)
                 {
-                    onLine(std::move(line));
+                    onLine(CommandLine{ .number = finished, .text = std::move(line) });
                 }
             }
         }
@@ -69,14 +89,24 @@ namespace GLibpp::Host
     // Soubor muze vzniknout az za behu; kdyz ho nekdo prepise, cte se znovu
     // od zacatku. Prepsani se pozna podle delky a prvnich 256 bajtu, prepsani
     // tymz obsahem se tedy nepozna. Ma vlastni vlakno, aby na disk necekala
-    // logika; next smi volat jen jedno vlakno (logika).
+    // logika; next a answer smi volat jen jedno vlakno (logika). Posledni radek
+    // se provede, az za nim bude konec radku.
+    //
+    // Odpovedi pise do souboru vedle, se jmenem prodlouzenym o ".answers":
+    //     12: hour = 22.00
+    //     12 ok
+    // Kazdy radek vypisu ma pred sebou cislo radku prikazu a dvojtecku, na konci
+    // je "<cislo> ok" nebo "<cislo> failed", az kdyz je prikaz opravdu hotovy
+    // (snimek na disku, backend vymeneny). Soubor zacina prazdny pri startu a po prepsani souboru
+    // s prikazy.
     class CommandFile
     {
         static constexpr std::chrono::milliseconds kInterval{ 100 };
         static constexpr size_t kCompared = 256;
 
         std::filesystem::path path;
-        Core::SpscQueue<std::string> lines{ 256 };
+        Core::SpscQueue<CommandLine> lines{ 256 };
+        Core::SpscQueue<std::string> answers{ 256 };
         std::mutex mutex;                 // jen pro spanek vlakna
         std::condition_variable_any wake;
         std::jthread thread;              // posledni: konci a pripoji se jako prvni
@@ -94,8 +124,43 @@ namespace GLibpp::Host
             return std::string_view(now, size_t(file.gcount())) == beginning;
         }
 
+        void writeAnswers(std::ofstream& file)
+        {
+            if (!file.is_open())
+            {
+                openAnswers(file);   // slozka mohla vzniknout az za behu
+            }
+            std::string answer;
+            bool any = false;
+            while (answers.tryPop(answer))
+            {
+                file << answer;
+                any = true;
+            }
+            if (any)
+            {
+                file.flush();
+            }
+        }
+
+        void openAnswers(std::ofstream& file) const
+        {
+            std::filesystem::path answersPath = path;
+            answersPath += ".answers";
+            file.close();
+            file.clear();
+            file.open(answersPath, std::ios::binary | std::ios::trunc);
+        }
+
         void read(std::stop_token stop)
         {
+            std::ofstream answersFile;
+            openAnswers(answersFile);
+            if (!answersFile)
+            {
+                Core::Log::warning("odpovedi na prikazy nejde zapisovat vedle souboru s prikazy");
+            }
+            bool notTextReported = false;
             LineSplitter splitter;
             std::streamoff position = 0;
             std::string beginning;   // prvni precteny kus, nejvys kCompared bajtu
@@ -103,6 +168,7 @@ namespace GLibpp::Host
             {
                 std::unique_lock lock(mutex);
                 wake.wait_for(lock, stop, kInterval, [] { return false; });
+                writeAnswers(answersFile);
             };
             while (!stop.stop_requested())
             {
@@ -112,6 +178,7 @@ namespace GLibpp::Host
                     position = 0;
                     beginning.clear();
                     splitter.reset();
+                    openAnswers(answersFile);   // radky se cisluji znovu od 1
                 }
                 file.seekg(position);
                 char block[4096];
@@ -122,7 +189,7 @@ namespace GLibpp::Host
                     const std::string_view text(block, size_t(count));
                     beginning += text.substr(0, kCompared - beginning.size());
                     position += count;
-                    splitter.add(text, [&](std::string line)
+                    splitter.add(text, [&](CommandLine line)
                     {
                         while (!lines.tryPush(line) && !stop.stop_requested())
                         {
@@ -130,8 +197,13 @@ namespace GLibpp::Host
                         }
                     });
                 }
+                if (splitter.notText() && !std::exchange(notTextReported, true))
+                {
+                    Core::Log::warning("soubor s prikazy neni UTF-8 (nejspis UTF-16), prikazy z nej nejdou precist");
+                }
                 pause();
             }
+            writeAnswers(answersFile);
         }
 
     public:
@@ -156,9 +228,18 @@ namespace GLibpp::Host
         CommandFile& operator=(const CommandFile&) = delete;
 
         // Dalsi radek v poradi; false = zadny neceka.
-        bool next(std::string& line) noexcept
+        bool next(CommandLine& line) noexcept
         {
             return lines.tryPop(line);
+        }
+
+        // Odpoved k zapsani, cele radky. Kdyz disk nestiha, zahodi se a ohlasi.
+        void answer(std::string text)
+        {
+            if (!answers.tryPush(text))
+            {
+                Core::Log::warning("odpoved na prikaz se nezapsala, disk nestiha");
+            }
         }
     };
 

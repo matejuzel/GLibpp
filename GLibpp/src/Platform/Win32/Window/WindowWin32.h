@@ -3,6 +3,7 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
+#include <atomic>
 #include <string>
 
 #include <type_traits>
@@ -13,6 +14,8 @@
 #include "Keymap.h"
 #include "MouseButton.h"
 #include "MouseLook.h"
+#include "SpscQueue.h"
+#include "TextInput.h"
 #include "ZeroAllocTripleBuffer.h"
 
 namespace GLibpp::Platform
@@ -22,6 +25,7 @@ class WindowWin32;
 
 // tady moznost definovat vlastni Window Message zpravy
 constexpr UINT WM_CUSTOM_SET_TITLE = WM_APP + 1;
+constexpr UINT WM_CUSTOM_COPY_TEXT = WM_APP + 2;
 
 LRESULT CALLBACK WindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
 
@@ -56,9 +60,16 @@ private:
     std::function<void(Input::KeyMap, bool)> onKeyEvent;
     std::function<void()> onClose;
     std::function<void(uint32_t width, uint32_t height)> onResize;
-    std::function<void(char32_t, Input::KeyMap)> onCharacter;
+    std::function<void(const Input::TypedCharacter&)> onCharacter;
     bool textInput = false;   // enableTextInput
     bool escapeSwallowed = false;   // posledni Esc patril zamku kurzoru
+    std::atomic<bool> escapeKept{ false };   // keepEscape
+    bool escapeForText = false;     // drzeny Esc patri konzoli, az do pusteni
+    GLibpp::Core::SpscQueue<std::string> clipboardTexts{ 8 };   // do schranky; vlakno logiky -> okno
+
+    void writeClipboard();
+    void pasteClipboard();
+    void reportEditingKey(WPARAM virtualKey);
     std::function<void()> onFocusLost; // WM_KILLFOCUS - viz registerRawInputDevices
     std::function<void()> onFocusGained; // WM_SETFOCUS
     std::function<void()> onDevicesChanged; // WM_DEVICECHANGE (DBT_DEVNODES_CHANGED)
@@ -263,8 +274,19 @@ public:
     // Psani textu: od te chvile okno hlasi napsane znaky (vcetne Backspace,
     // Tab, Enter a Esc) i s klavesou, ktera znak dokoncila. Klavesy pres
     // setKeyCallback chodi dal. Selhani jako enableMouseLook.
+    // Klavesy pro upravu textu a schranka viz Input::TypedCharacter a TextInput.
     void enableTextInput();
-    void setCharacterCallback(std::function<void(char32_t character, Input::KeyMap key)> cb) noexcept;
+    void setCharacterCallback(std::function<void(const Input::TypedCharacter& typed)> cb) noexcept;
+
+    // Text do schranky Windows (UTF-8). Vola jedine vlakno (logika), neceka:
+    // zapise ho vlakno okna; selhani se ohlasi.
+    void postClipboard(const std::string& utf8);
+
+    // true = Esc nepousti zamceny kurzor (patri otevrene konzoli). Libovolne vlakno.
+    void keepEscape(bool keep) noexcept
+    {
+        escapeKept = keep;
+    }
     void setMouseMotionCallback(std::function<void(int dx, int dy)> cb) noexcept;
     void setMouseLockCallback(std::function<void(bool locked)> cb) noexcept;
 

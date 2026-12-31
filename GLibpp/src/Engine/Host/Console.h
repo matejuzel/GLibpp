@@ -16,6 +16,14 @@
 namespace GLibpp::Host
 {
 
+    // Napoveda k psanemu radku; kazdy radek je "text TAB popis".
+    struct ConsoleHint
+    {
+        std::vector<std::string> facts;     // jen k precteni, nahore
+        std::vector<std::string> options;   // slova k vyberu sipkami
+        std::string completion;             // co pribude za psanym radkem po Tab
+    };
+
     // Okenko konzole bez prikazu: otevreni, psani radku, historie a vypis.
     // Nekresli (to dela Render::ConsolePanel) a prikazy nezna - hotove radky
     // vraci. Cele patri vlaknu logiky.
@@ -23,7 +31,6 @@ namespace GLibpp::Host
     {
         static constexpr size_t kLongestLine = 500;      // bajtu; do ConsoleView se vejde vzdy
         static constexpr size_t kHistory = 64;
-        static constexpr uint32_t kPageRows = 10;
         static constexpr uint32_t kWheelRows = 3;
         static_assert(kLongestLine <= Render::ConsoleView::kInputBytes);
 
@@ -32,12 +39,15 @@ namespace GLibpp::Host
         bool changed = true;
         std::string output;          // vypis, nejvys Render::ConsoleView::kTextBytes
         std::string line;            // psany radek
-        std::string hints;           // napoveda vedle vypisu (setHint)
-        std::string completion;      // co by doplnil Tab
+        ConsoleHint hint;            // napoveda vedle vypisu (setHint)
+        static constexpr size_t kNoOption = size_t(-1);
+        size_t selected = kNoOption; // index do hint.options
         size_t cursor = 0;           // bajt v line
         std::vector<std::string> history;
         size_t historyPosition = 0;  // history.size() = prave psany radek
-        uint32_t scrolled = 0;
+        std::string draft;           // rozepsany radek, nez se zaclo listovat historii
+        uint32_t scrolled = 0;             // radku na obrazovce, tedy po zalomeni
+        uint32_t mostScrolledBefore = 0;   // z minuleho kroku
 
         static bool continues(char byte) noexcept
         {
@@ -103,11 +113,156 @@ namespace GLibpp::Host
             }
         }
 
+        // Radek se zmenil psanim: konci prochazeni historie i vyber z nabidky.
+        void edited() noexcept
+        {
+            historyPosition = history.size();
+            selected = kNoOption;
+        }
+
+        void replaceLine(std::string text)
+        {
+            line = std::move(text);
+            line.resize((std::min)(line.size(), kLongestLine));
+            cursor = line.size();
+            edited();
+        }
+
+        // Sipka dolu: dal v historii, jinak do nabidky a po ni.
+        void moveDown()
+        {
+            if (historyPosition < history.size())
+            {
+                recall(historyPosition + 1);
+            }
+            else if (selected == kNoOption)
+            {
+                selected = hint.options.empty() ? kNoOption : 0;
+            }
+            else if (selected + 1 < hint.options.size())
+            {
+                ++selected;
+            }
+        }
+
+        // Sipka nahoru: po nabidce, z prvni polozky ven; mimo nabidku zpet v historii.
+        void moveUp()
+        {
+            if (selected != kNoOption)
+            {
+                selected = selected == 0 ? kNoOption : selected - 1;
+            }
+            else if (historyPosition > 0)
+            {
+                recall(historyPosition - 1);
+            }
+        }
+
+        // Odkud nabidku predat, aby se vybrana polozka vesla i s okolim.
+        size_t firstOptionToShow() const noexcept
+        {
+            size_t total = 0;
+            for (const std::string& fact : hint.facts)
+            {
+                total += fact.size() + 1;
+            }
+            size_t untilSelected = total;
+            for (size_t i = 0; i < hint.options.size(); ++i)
+            {
+                total += hint.options[i].size() + 1;
+                if (selected != kNoOption && i <= selected)
+                {
+                    untilSelected += hint.options[i].size() + 1;
+                }
+            }
+            size_t first = 0;
+            if (total > Render::ConsoleView::kHintBytes && selected != kNoOption)
+            {
+                while (first < selected && untilSelected > Render::ConsoleView::kHintBytes / 2)
+                {
+                    untilSelected -= hint.options[first].size() + 1;
+                    ++first;
+                }
+            }
+            return first;
+        }
+
+        void writeHint(Render::ConsoleView& view) const noexcept
+        {
+            view.hintLength = 0;
+            const auto append = [&view](const std::string& text)
+            {
+                if (view.hintLength + text.size() + 1 > Render::ConsoleView::kHintBytes)
+                {
+                    return false;
+                }
+                std::memcpy(view.hints.data() + view.hintLength, text.data(), text.size());
+                view.hintLength += uint32_t(text.size());
+                view.hints[view.hintLength] = '\n';
+                ++view.hintLength;
+                return true;
+            };
+            view.factLines = 0;
+            for (const std::string& fact : hint.facts)
+            {
+                view.factLines += append(fact) ? 1 : 0;
+            }
+            const size_t first = firstOptionToShow();
+            view.selectedOption = -1;
+            for (size_t i = first; i < hint.options.size() && append(hint.options[i]); ++i)
+            {
+                if (i == selected)
+                {
+                    view.selectedOption = int32_t(i - first);
+                }
+            }
+        }
+
         void recall(size_t position)
         {
+            if (historyPosition == history.size())
+            {
+                draft = line;
+            }
             historyPosition = position;
-            line = position < history.size() ? history[position] : std::string();
+            line = position < history.size() ? history[position] : draft;
             cursor = line.size();
+        }
+
+        // Zacatek slova pred kurzorem a konec slova za nim.
+        size_t wordBefore() const noexcept
+        {
+            size_t position = cursor;
+            while (position > 0 && line[position - 1] == ' ')
+            {
+                --position;
+            }
+            while (position > 0 && line[position - 1] != ' ')
+            {
+                --position;
+            }
+            return position;
+        }
+
+        size_t wordAfter() const noexcept
+        {
+            size_t position = cursor;
+            while (position < line.size() && line[position] == ' ')
+            {
+                ++position;
+            }
+            while (position < line.size() && line[position] != ' ')
+            {
+                ++position;
+            }
+            return position;
+        }
+
+        void erase(size_t first, size_t last)
+        {
+            line.erase(first, last - first);
+            cursor = first;
+            edited();
         }
 
         void remember(const std::string& entered)
@@ -136,9 +291,22 @@ namespace GLibpp::Host
         {
             changed = changed || opened != open;
             opened = open;
+            selected = kNoOption;
         }
 
-        // Prida text do vypisu; nejstarsi radky vypadnou. Bez koncu radku na
+        // Drive napsane radky, od nejstarsiho.
+        void setHistory(std::vector<std::string> lines)
+        {
+            if (lines.size() > kHistory)
+            {
+                lines.erase(lines.begin(), lines.end() - ptrdiff_t(kHistory));
+            }
+            history = std::move(lines);
+            historyPosition = history.size();
+        }
+
+        // Prida text do vypisu; nejstarsi radky vypadnou. Vypis posunuty zpet
+        // zustane na tom, co ukazuje. Bez koncu radku na
         // konci se doplni.
         void print(std::string_view text)
         {
@@ -153,7 +321,6 @@ namespace GLibpp::Host
                 const size_t lineEnd = output.find('\n', excess);
                 output.erase(0, lineEnd == std::string::npos ? output.size() : lineEnd + 1);
             }
-            scrolled = 0;
             changed = true;
         }
 
@@ -164,21 +331,33 @@ namespace GLibpp::Host
             changed = true;
         }
 
-        // Napoveda k psanemu radku: lines = radky "text TAB popis", completion
-        // = co by pridal Tab. Co se nevejde do ConsoleView, chybi.
-        void setHint(std::string lines, std::string added)
+        // Napoveda k psanemu radku. Nabidka delsi nez ConsoleView se predava
+        // po castech, vybrana polozka v ni je vzdy.
+        void setHint(ConsoleHint next)
         {
-            if (lines.size() > Render::ConsoleView::kHintBytes)
+            if (next.completion.size() > Render::ConsoleView::kCompletionBytes)
             {
-                lines.resize(lines.rfind('\n', Render::ConsoleView::kHintBytes - 1) + 1);
+                next.completion.clear();
             }
-            if (added.size() > Render::ConsoleView::kCompletionBytes)
+            if (selected != kNoOption && selected >= next.options.size())
             {
-                added.clear();
+                selected = kNoOption;
+                changed = true;
             }
-            changed = changed || lines != hints || added != completion;
-            hints = std::move(lines);
-            completion = std::move(added);
+            changed = changed || next.facts != hint.facts || next.options != hint.options
+                || next.completion != hint.completion;
+            hint = std::move(next);
+        }
+
+        // Slovo vybrane v nabidce, prazdne = nic.
+        std::string_view selectedOption() const noexcept
+        {
+            if (selected == kNoOption)
+            {
+                return {};
+            }
+            const std::string_view option = hint.options[selected];
+            return option.substr(0, option.find('\t'));
         }
 
         const std::string& text() const noexcept
@@ -193,10 +372,15 @@ namespace GLibpp::Host
 
         // Zpracuje vstup jednoho kroku (po update). Klavesa konzole ji otevre
         // nebo zavre (jeji znak proto v konzoli napsat nejde), Esc zavre. V otevrene patri vsechen vstup ji a hre se
-        // zataji, i v kroku, ve kterem se zavrela. submit(radek) dostane kazdy
-        // odeslany neprazdny radek; complete(radek) vrati radek po stisku Tab.
-        template <typename Submit, typename Complete>
-        void step(Input::InputState& in, Submit&& submit, Complete&& complete)
+        // zataji, i v kroku, ve kterem se zavrela. Sipka dolu vybira z nabidky
+        // (setHint). mostScrolled a pageRows rika panel (Render::ConsoleFeedback).
+        // actions dostane, co se ma stat:
+        //   submit(radek)          odeslany neprazdny radek
+        //   complete(radek)        vrati radek po stisku Tab
+        //   choose(radek, slovo)   vrati radek po Enteru nebo Tab na polozce nabidky
+        //   copy()                 Ctrl+C
+        template <typename Actions>
+        void step(Input::InputState& in, Actions& actions, uint32_t mostScrolled, uint32_t pageRows)
         {
             const bool wasOpen = opened;
             in.text.removeKey(toggleKey);   // jeji znak nepatri do radku ani hre
@@ -204,9 +388,16 @@ namespace GLibpp::Host
             {
                 setOpen(!opened);
             }
+            if (scrolled > 0 && mostScrolled > mostScrolledBefore)
+            {
+                // vypis dole pribyl: posunuty pohled zustane na tom, co ukazoval
+                scrolled += mostScrolled - mostScrolledBefore;
+                changed = true;
+            }
+            mostScrolledBefore = mostScrolled;
             if (opened && wasOpen)
             {
-                edit(in, submit, complete);
+                edit(in, actions, mostScrolled, pageRows);
             }
             if (opened || wasOpen)
             {
@@ -235,10 +426,9 @@ namespace GLibpp::Host
             view.textLength = uint32_t(output.size());
             view.inputLength = uint32_t(line.size());
             view.cursor = uint32_t(cursor);
-            view.hintLength = uint32_t(hints.size());
-            view.completionLength = cursor == line.size() ? uint32_t(completion.size()) : 0;
-            std::memcpy(view.hints.data(), hints.data(), hints.size());
-            std::memcpy(view.completion.data(), completion.data(), completion.size());
+            writeHint(view);
+            view.completionLength = cursor == line.size() ? uint32_t(hint.completion.size()) : 0;
+            std::memcpy(view.completion.data(), hint.completion.data(), hint.completion.size());
             std::memcpy(view.text.data(), output.data(), output.size());
             std::memcpy(view.input.data(), line.data(), line.size());
             return true;
@@ -246,95 +436,130 @@ namespace GLibpp::Host
 
     private:
 
-        template <typename Submit, typename Complete>
-        void edit(Input::InputState& in, Submit& submit, Complete& complete)
+        // Klavesa bez znaku (Input::TypedCharacter::character == 0).
+        void editingKey(const Input::TypedCharacter& typed, uint32_t pageRows)
         {
+            switch (typed.key)
+            {
+            case Input::KEY_LEFT:
+                cursor = typed.control ? wordBefore() : before(cursor);
+                break;
+            case Input::KEY_RIGHT:
+                cursor = typed.control ? wordAfter() : after(cursor);
+                break;
+            case Input::KEY_HOME:
+                cursor = 0;
+                break;
+            case Input::KEY_END:
+                cursor = line.size();
+                break;
+            case Input::KEY_DELETE:
+                erase(cursor, typed.control ? wordAfter() : after(cursor));
+                break;
+            case Input::KEY_UP:
+                moveUp();
+                break;
+            case Input::KEY_DOWN:
+                moveDown();
+                break;
+            case Input::KEY_PAGE_UP:
+                scrolled += pageRows;
+                break;
+            case Input::KEY_PAGE_DOWN:
+                scrolled -= (std::min)(scrolled, pageRows);
+                break;
+            default:
+                break;
+            }
+        }
+
+        template <typename Actions>
+        void enter(Actions& actions)
+        {
+            const std::string entered = std::move(line);
+            line.clear();
+            cursor = 0;
+            edited();
+            if (entered.find_first_not_of(" \t") != std::string::npos)
+            {
+                remember(entered);
+                scrolled = 0;
+                print("> " + entered);
+                actions.submit(entered);
+            }
+        }
+
+        template <typename Actions>
+        void edit(Input::InputState& in, Actions& actions, uint32_t mostScrolled, uint32_t pageRows)
+        {
+            constexpr char32_t kCopy = 3;   // Ctrl+C
             constexpr char32_t kBackspace = 8;
             constexpr char32_t kTab = 9;
             constexpr char32_t kEnter = 13;
             constexpr char32_t kEscape = 27;
+            constexpr char32_t kControlBackspace = 127;
 
             const std::string lineBefore = line;
             const size_t cursorBefore = cursor;
             const uint32_t scrolledBefore = scrolled;
+            const size_t selectedBefore = selected;
 
             for (const Input::TypedCharacter& typed : in.text)
             {
+                const bool confirms = typed.character == kEnter || typed.character == kTab;
                 if (typed.character == kEscape)
                 {
                     setOpen(false);
                     break;
                 }
-                if (typed.character == kEnter)
+                if (typed.character == 0)
                 {
-                    const std::string entered = std::move(line);
-                    line.clear();
-                    cursor = 0;
-                    if (entered.find_first_not_of(" \t") != std::string::npos)
-                    {
-                        remember(entered);
-                        print("> " + entered);
-                        submit(std::string_view(entered));
-                    }
+                    editingKey(typed, pageRows);
+                }
+                else if (confirms && selected != kNoOption)
+                {
+                    replaceLine(actions.choose(line, selectedOption()));
+                }
+                else if (typed.character == kEnter)
+                {
+                    enter(actions);
                 }
                 else if (typed.character == kTab)
                 {
-                    line = complete(std::string_view(line));
-                    line.resize((std::min)(line.size(), kLongestLine));
-                    cursor = line.size();
+                    replaceLine(actions.complete(line));
+                }
+                else if (typed.character == kCopy)
+                {
+                    actions.copy();
                 }
                 else if (typed.character == kBackspace)
                 {
-                    const size_t start = before(cursor);
-                    line.erase(start, cursor - start);
-                    cursor = start;
+                    erase(before(cursor), cursor);
                 }
-                else if (typed.character >= 0x20 && typed.character != 0x7F)
+                else if (typed.character == kControlBackspace)
+                {
+                    erase(wordBefore(), cursor);
+                }
+                else if (typed.character >= 0x20)
                 {
                     insert(typed.character);
+                    edited();
                 }
-            }
-
-            const Input::Keyboard& keys = in.keyboard;
-            if (keys.wasPressed(Input::KEY_LEFT))
-            {
-                cursor = before(cursor);
-            }
-            if (keys.wasPressed(Input::KEY_RIGHT))
-            {
-                cursor = after(cursor);
-            }
-            if (keys.wasPressed(Input::KEY_UP) && historyPosition > 0)
-            {
-                recall(historyPosition - 1);
-            }
-            if (keys.wasPressed(Input::KEY_DOWN) && historyPosition < history.size())
-            {
-                recall(historyPosition + 1);
             }
 
             const float wheel = in.mouse.wheel();
-            if (keys.wasPressed(Input::KEY_PAGE_UP))
-            {
-                scrolled += kPageRows;
-            }
             if (wheel > 0.0f)
             {
                 scrolled += kWheelRows;
-            }
-            if (keys.wasPressed(Input::KEY_PAGE_DOWN))
-            {
-                scrolled -= (std::min)(scrolled, kPageRows);
             }
             if (wheel < 0.0f)
             {
                 scrolled -= (std::min)(scrolled, kWheelRows);
             }
-            // vic radku, nez vypis ma, nema smysl; kolik se jich vejde, vi jen panel
-            const uint32_t mostRows = uint32_t(std::count(output.begin(), output.end(), '\n'));
-            scrolled = (std::min)(scrolled, mostRows);
+            scrolled = (std::min)(scrolled, mostScrolled);
 
-            changed = changed || line != lineBefore || cursor != cursorBefore || scrolled != scrolledBefore;
+            changed = changed || line != lineBefore || cursor != cursorBefore || scrolled != scrolledBefore
+                || selected != selectedBefore;
         }
     };
 

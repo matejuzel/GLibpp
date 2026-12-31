@@ -13,11 +13,16 @@ namespace GLibpp::Input
     // pismena, opakovani drzene klavesy), ne ktera klavesa to byla.
     struct TypedCharacter
     {
-        char32_t character = 0;          // i ridici: 8 Backspace, 9 Tab, 13 Enter, 27 Esc
+        // I ridici: 8 Backspace, 9 Tab, 13 Enter, 27 Esc, 127 Ctrl+Backspace, 3 Ctrl+C.
+        // 0 = zadny znak, jen klavesa pro upravu textu v key: sipky, Home, End,
+        // Delete, PageUp, PageDown (drzena se opakuje jako znaky).
+        char32_t character = 0;
         KeyMap key = KEY_UNKNOWN;        // klavesa, ktera ho dokoncila
+        bool control = false;            // s klavesou Ctrl; jen u character 0
     };
 
-    // Psani textu pro logiku s pevnym krokem. Okno hlasi znaky jen s
+    // Psani textu pro logiku s pevnym krokem. Text vlozeny ze schranky (Ctrl+V)
+    // prijde jako napsany, konec radku jako Enter. Okno hlasi znaky jen s
     // Host::Settings::textInput nebo se zapnutou konzoli.
     //
     // Vlakna: prave dve. Vlakno okna pise (add), vlakno logiky cte (update a
@@ -81,7 +86,7 @@ namespace GLibpp::Input
         }
 
     private:
-        Core::SpscQueue<TypedCharacter> m_queue{ 256 };
+        Core::SpscQueue<TypedCharacter> m_queue{ 4096 };
         std::array<TypedCharacter, kPerStep> m_typed{};
         size_t m_count = 0;
     };

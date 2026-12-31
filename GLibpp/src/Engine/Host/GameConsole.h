@@ -1,13 +1,28 @@
 ﻿#pragma once
 
+#include "CommandFile.h"
 #include "Commands.h"
 #include "Console.h"
+#include "ConsoleStorage.h"
 #include "ConsoleView.h"
 #include "InputState.h"
+#include "Keymap.h"
 #include "Log.h"
+#include "Renderer.h"   // Render::RenderSettings, FrameRates
+#include "Utf8Path.h"
 
+#include <algorithm>
+#include <atomic>
+#include <cmath>
+#include <concepts>
 #include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <deque>
+#include <filesystem>
 #include <functional>
+#include <list>
+#include <optional>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -17,11 +32,13 @@
 namespace GLibpp::Host
 {
 
-    // Cim konzole saha do hostitele; prazdna funkce = nejde to. Vola je vlakno logiky.
+    // Cim konzole saha do hostitele; prazdna funkce nebo nullptr = nejde to a
+    // prikaz k tomu neni. Vola je vlakno logiky.
     struct ConsoleLinks
     {
-        // dalsi radek prikazu zvenku; false = zadny neceka
-        std::function<bool(std::string& line)> nextLine;
+        // dalsi radek prikazu zvenku (false = zadny neceka) a odpoved na nej
+        std::function<bool(CommandLine& line)> nextLine;
+        std::function<void(std::string text)> answer;
 
         // pozada o snimek obrazu (prazdne jmeno = podle casu); false = ted to nejde, zkusit znovu
         std::function<bool(const std::string& name)> requestScreenshot;
@@ -29,26 +46,93 @@ namespace GLibpp::Host
         // je posledni snimek na disku?
         std::function<bool()> screenshotDone;
 
-        // Vymena backendu za behu (Engine-33): co jde vybrat, co bezi, a pozadavek
-        // na vymenu po tomto kroku; vrati prazdny text, nebo proc to nejde.
+        // Vymena backendu za behu (Engine-33): co jde vybrat, co bezi (jmeno a
+        // popis), a pozadavek na vymenu po tomto kroku; vrati prazdny text, nebo
+        // proc to nejde. backendChanges = ceka se na vymenu? (ne, kdyz uz vybrany kresli)
         std::vector<std::string> backends;
         std::function<std::string()> currentBackend;
+        std::function<std::string()> describeBackend;
         std::function<std::string(const std::string& name)> changeBackend;
+        std::function<bool()> backendChanges;
+
+        // Nastaveni vykreslovani: prikaz zmeni render a zavola changeRender;
+        // hostitel vykreslovani spusti znovu po tomto kroku. O vysledku obou
+        // vymen se konzole dozvi z renderingChanged.
+        Render::RenderSettings* render = nullptr;
+        std::function<void()> changeRender;
+
+        std::atomic<bool>* splitView = nullptr;
+        std::function<Render::FrameRates()> frameRates;   // rychlost kresleni za posledni sekundu
+
+        const Render::ConsoleFeedback* feedback = nullptr;
+        std::function<void(const std::string& text)> copyText;   // do schranky
+        std::function<void(bool open)> openChanged;
+
+        std::filesystem::path folder;   // historie, pohledy a zkratky; prazdna = neukladaji se
     };
 
     // Konzole hry nad stavem World: spojuje okenko (Console) s prikazy hry
-    // (CommandTable) a pridava vlastni prikazy show help, save screenshot,
-    // clear, quit a wait. Radky zvenku (ConsoleLinks::nextLine) provadi po rade a
-    // odpovedi navic hlasi do Core::Log; save screenshot a wait dalsi z nich pozdrzi.
+    // (CommandTable) a pridava vlastni prikazy enginu (addOwnCommands).
+    //
+    // Radek prikazu je uloha (Job): napsany, ze souboru, nebo z klavesove
+    // zkratky. Uloha se provadi po prikazech; wait ji pozdrzi, save screenshot
+    // a zmena vykreslovani pozdrzi vsechny, dokud nejsou hotove. Radky ze
+    // souboru jdou po jednom, dalsi az po dokonceni predchoziho, a odpovedi
+    // navic hlasi do Core::Log a do ConsoleLinks::answer.
     // Cela patri vlaknu logiky.
     template <typename World>
     class GameConsole
     {
+        struct Command
+        {
+            std::string text;
+            bool afterSuccess = false;   // za "&&"
+        };
+
+        struct Job
+        {
+            std::deque<Command> commands;
+            std::optional<uint32_t> number;   // radek souboru s prikazy
+            std::string answer;
+            float wait = 0.0f;                // s, prikaz wait
+            uint32_t executed = 0;
+            bool lastFailed = false;
+            bool failed = false;
+            bool changesRendering = false;    // ceka, jak vymena dopadne
+            std::string whenChanged;          // vypis prikazu, ktery plati, az vymena vyjde
+            bool rejected = false;            // hostitel prikaz odmitl, duvod uz je ve vypisu
+        };
+
+        struct Shortcut
+        {
+            std::string name;      // klavesa nebo jmeno
+            std::string commands;
+        };
+
+        struct StartValue
+        {
+            std::string name;
+            std::string value;
+            bool partOfView = true;
+        };
+
         Render::ConsoleViewBuffer& views;
         Console window;
         CommandTable<World> table;
         ConsoleLinks links;
+        ConsoleStorage storage;
+        std::list<Job> jobs;
+        Job* running = nullptr;             // uloha, jejiz prikaz prave bezi
+        std::vector<Shortcut> bindings;     // prikaz bind
+        std::vector<Shortcut> aliases;      // prikaz alias
+        std::vector<StartValue> startValues;
+        std::string lastAnswer;             // pro Ctrl+C
         bool quit = false;
+        bool openBefore = false;
+        bool renderingChanges = false;
+
+        static constexpr std::string_view kHistoryFile = "history.txt";
+        static constexpr std::string_view kShortcutFile = "shortcuts.txt";
 
         // Snimek ma ukazat stav po predchozich prikazech, a ten se kresli az o par kroku pozdeji.
         static constexpr float kScreenshotDelay = 0.25f;   // s
@@ -56,15 +140,43 @@ namespace GLibpp::Host
         Shot shot = Shot::None;
         std::string shotName;
         float shotDelay = 0.0f;
-        float wait = 0.0f;      // s, prikaz wait
+
+        // ---- vlastni prikazy ----
 
         void addOwnCommands()
         {
             table.describeCategory("set", "změní nastavení");
             table.describeCategory("show", "vypíše hodnotu nebo nápovědu");
             table.describeCategory("save", "uloží do souboru");
-            table.add({ .name = "show help", .parameters = "[příkaz]", .description = "seznam příkazů" },
-                [this](World&, const CommandArguments& arguments, CommandOutput& out) { help(arguments, out); });
+            table.add({
+                .name = "show help",
+                .parameters = "[slova]",
+                .description = "seznam příkazů; se slovem jen ty, které ho mají ve jméně nebo popisu",
+            }, [this](World&, const CommandArguments& arguments, CommandOutput& out) { help(arguments, out); });
+            table.add({ .name = "show settings", .description = "všechna nastavení a jejich hodnoty" },
+                [this](World& world, const CommandArguments&, CommandOutput& out)
+                {
+                    table.forEachSetting(world, [&out](const std::string& name, const std::string& value, bool)
+                    {
+                        out.print("  " + name + " = " + value);
+                    });
+                });
+            table.add({
+                .name = "reset",
+                .parameters = "nastavení | all",
+                .description = "vrátí hodnotu, se kterou program začal",
+            }, [this](World& world, const CommandArguments& arguments, CommandOutput& out) { reset(world, arguments, out); });
+            table.add({ .name = "wait", .parameters = "sekundy", .description = "pozdrží další příkazy za sebou nebo ze souboru" },
+                [this](World&, const CommandArguments& arguments, CommandOutput& out)
+                {
+                    float seconds = 0.0f;
+                    if (arguments.count() != 1 || !arguments.number(0, seconds) || seconds < 0.0f)
+                    {
+                        out.fail("čekám: sekundy");
+                        return;
+                    }
+                    running->wait = seconds;
+                });
             if (links.requestScreenshot)
             {
                 table.add({
@@ -73,20 +185,16 @@ namespace GLibpp::Host
                     .description = "zavře konzoli a uloží obraz, hloubku a mapu stínů jako PNG",
                 }, [this](World&, const CommandArguments& arguments, CommandOutput& out) { orderScreenshot(arguments, out); });
             }
-            if (links.nextLine)
+            addScriptCommands();
+            addShortcutCommands();
+            addRenderingCommands();
+            if (links.copyText)
             {
-                table.add({ .name = "wait", .parameters = "sekundy", .description = "pozdrží další příkazy ze souboru" },
-                    [this](World&, const CommandArguments& arguments, CommandOutput& out)
-                    {
-                        if (!arguments.number(0, wait))
-                        {
-                            out.print("čekám: sekundy");
-                        }
-                    });
-            }
-            if (links.changeBackend)
-            {
-                addBackendCommands();
+                table.add({
+                    .name = "copy",
+                    .parameters = "[nastavení]",
+                    .description = "do schránky: příkaz, který nastavení vrátí na současnou hodnotu; bez parametru poslední odpověď",
+                }, [this](World& world, const CommandArguments& arguments, CommandOutput& out) { copy(world, arguments, out); });
             }
             table.add({ .name = "clear", .description = "smaže výpis konzole" },
                 [this](World&, const CommandArguments&, CommandOutput&) { window.clear(); });
@@ -94,86 +202,407 @@ namespace GLibpp::Host
                 [this](World&, const CommandArguments&, CommandOutput&) { quit = true; });
         }
 
-        void addBackendCommands()
+        void addScriptCommands()
         {
-            std::string names;
-            for (const std::string& name : links.backends)
-            {
-                if (!names.empty())
-                {
-                    names += " | ";
-                }
-                names += name;
-            }
             table.add({
-                .name = "set backend",
-                .parameters = names,
-                .description = "přepne vykreslování za běhu, hra zůstane, jak je",
-                .choices = links.backends,
-            }, [this, names](World&, const CommandArguments& arguments, CommandOutput& out)
+                .name = "exec",
+                .parameters = "soubor",
+                .description = "provede příkazy ze souboru, jeden na řádku; # začíná poznámku",
+            }, [this](World&, const CommandArguments& arguments, CommandOutput& out)
             {
                 if (arguments.count() != 1)
                 {
-                    out.print("čekám: " + names);
+                    out.fail("čekám: soubor");
                     return;
                 }
                 const std::string name(arguments.text(0));
-                const std::string problem = links.changeBackend(name);
-                out.print(problem.empty() ? "přepínám vykreslování na " + name : problem);
+                auto lines = ConsoleStorage::read(Core::pathFromUtf8(name));
+                if (!lines && storage.enabled())
+                {
+                    lines = ConsoleStorage::read(storage.path(name));
+                }
+                if (!lines)
+                {
+                    out.fail("soubor " + name + " nejde přečíst jako UTF-8");
+                    return;
+                }
+                runFirst(*lines);
             });
-            table.add({ .name = "show backend", .description = "čím se kreslí" },
+            if (!storage.enabled())
+            {
+                return;
+            }
+            table.describeCategory("load", "načte ze souboru");
+            table.add({
+                .name = "save view",
+                .parameters = "jméno",
+                .description = "uloží současná nastavení hry, třeba kameru, pod jménem",
+            }, [this](World& world, const CommandArguments& arguments, CommandOutput& out) { saveView(world, arguments, out); });
+            table.add({
+                .name = "load view",
+                .parameters = "jméno",
+                .description = "vrátí nastavení uložená příkazem save view",
+                .choices = storage.names("views"),
+            }, [this](World&, const CommandArguments& arguments, CommandOutput& out)
+            {
+                const std::string name(arguments.text(0));
+                const std::vector<std::string> lines = isFileName(name) ? storage.load(viewFile(name)) : std::vector<std::string>();
+                if (arguments.count() != 1 || lines.empty())
+                {
+                    out.fail("čekám jméno uloženého pohledu, nabídka se ukáže při psaní");
+                    return;
+                }
+                runFirst(lines);
+            });
+        }
+
+        void addShortcutCommands()
+        {
+            table.add({
+                .name = "bind",
+                .parameters = "klávesa \"příkazy\"",
+                .description = "klávesa provede příkazy, když je konzole zavřená; třeba bind F5 \"set vsync toggle\". Hra klávesu dostane taky",
+            }, [this](World&, const CommandArguments& arguments, CommandOutput& out)
+            {
+                const std::string key(arguments.text(0));
+                const bool added = arguments.count() == 2 && bind(key, std::string(arguments.text(1)));
+                if (!added)
+                {
+                    out.fail("čekám: klávesa \"příkazy\"; klávesy F1 až F12, A až Z, 0 až 9, NUM0 až NUM9");
+                    return;
+                }
+                saveShortcuts(out);
+            });
+            table.add({ .name = "unbind", .parameters = "klávesa", .description = "zruší bind" },
+                [this](World&, const CommandArguments& arguments, CommandOutput& out)
+                {
+                    const Input::KeyMap key = Input::keyFromName(arguments.text(0));
+                    const auto same = [key](const Shortcut& one) { return Input::keyFromName(one.name) == key; };
+                    if (std::erase_if(bindings, same) == 0)
+                    {
+                        out.fail("na té klávese nic není, seznam vypíše show shortcuts");
+                        return;
+                    }
+                    saveShortcuts(out);
+                });
+            table.add({
+                .name = "alias",
+                .parameters = "jméno \"příkazy\"",
+                .description = "nový příkaz ze starých; třeba alias fotka \"wait 2 && save screenshot\"",
+            }, [this](World&, const CommandArguments& arguments, CommandOutput& out)
+            {
+                const std::string name(arguments.text(0));
+                const bool added = arguments.count() == 2 && addAlias(name, std::string(arguments.text(1)));
+                if (!added)
+                {
+                    out.fail("čekám: jméno \"příkazy\"; jméno je jedno slovo a nesmí už něco znamenat");
+                    return;
+                }
+                saveShortcuts(out);
+            });
+            table.add({ .name = "unalias", .parameters = "jméno", .description = "zruší alias" },
+                [this](World&, const CommandArguments& arguments, CommandOutput& out)
+                {
+                    const std::string name(arguments.text(0));
+                    if (std::erase_if(aliases, [&name](const Shortcut& one) { return one.name == name; }) == 0)
+                    {
+                        out.fail("takový alias není, seznam vypíše show shortcuts");
+                        return;
+                    }
+                    table.remove(name);
+                    saveShortcuts(out);
+                });
+            table.add({ .name = "show shortcuts", .description = "vlastní klávesy (bind) a vlastní příkazy (alias)" },
                 [this](World&, const CommandArguments&, CommandOutput& out)
                 {
-                    out.print("backend = " + links.currentBackend());
+                    const std::vector<std::string> lines = shortcutLines();
+                    for (const std::string& line : lines)
+                    {
+                        out.print("  " + line);
+                    }
+                    if (lines.empty())
+                    {
+                        out.print("žádné");
+                    }
                 });
+        }
+
+        void addRenderingCommands()
+        {
+            if (links.changeBackend)
+            {
+                std::string names;
+                for (const std::string& name : links.backends)
+                {
+                    if (!names.empty())
+                    {
+                        names += " | ";
+                    }
+                    names += name;
+                }
+                table.addSetting({
+                    .name = "backend",
+                    .parameters = names,
+                    .description = "čím se kreslí; přepne se za běhu a hra zůstane, jak je",
+                    .choices = links.backends,
+                    .partOfView = false,
+                }, [this](World&) { return links.currentBackend(); },
+                    [this](World&, const CommandArguments& arguments) { return changeBackend(arguments); });
+            }
+            if (links.render && links.changeRender)
+            {
+                using Render::RenderSettings;
+                addRenderSetting("msaa", "vyhlazování hran: vzorků na pixel, 1 = bez něj", &RenderSettings::samples, 1, 16);
+                addRenderSetting("shadowmap", "strana mapy stínů v bodech, 0 = bez stínů slunce", &RenderSettings::shadowMapSize, 0, 8192);
+                addRenderSetting("lights", "kolik bodových světel smí svítit naráz", &RenderSettings::pointLights, 0, Render::PointLights::kMax);
+                addRenderSetting("shadowlights", "kolik z nich smí vrhat stín; víc, než pojme mapa (se stěnou 512 jich je 170), se odmítne",
+                    &RenderSettings::pointShadowLights, 0, Render::PointLights::kMax);
+                addRenderSetting("shadowtile", "strana jedné stěny stínu bodového světla v bodech", &RenderSettings::pointShadowTile, Render::PointLights::kMinTileSize, 4096);
+                addRenderSetting("shadowsamples", "kolikrát se čte mapa pro měkký stín; víc = míň zrna", &RenderSettings::softShadowSamples, 9, 63);
+                addRenderSetting("delay", "o kolik kroků logiky je obraz pozadu; méně = rychlejší odezva, víc = klid", &RenderSettings::interpolationDelay, 1, 8);
+                addRenderSetting("vsync", "obraz drží krok s obrazovkou", &RenderSettings::vsync, 0, 1);
+                addRenderSetting("fpslimit", "nejvíc snímků za sekundu, 0 = bez omezení", &RenderSettings::fpsLimit, 0, 1000);
+                addRenderSetting("stats", "počet trojúhelníků v titulku okna", &RenderSettings::triangleStats, 0, 1);
+                addRenderSetting("telemetry", "jednou za sekundu do hlášení, kde snímky a kroky logiky trávily čas", &RenderSettings::telemetry, 0, 1);
+            }
+            if (links.splitView)
+            {
+                table.addSetting({
+                    .name = "splitview",
+                    .parameters = "on | off",
+                    .description = "vpravo živá hloubka a mapa stínů, jako klávesa F8",
+                    .choices = { "on", "off", "toggle" },
+                    .partOfView = false,
+                }, [this](World&) { return std::string(*links.splitView ? "on" : "off"); },
+                    [this](World&, const CommandArguments& arguments)
+                    {
+                        bool on = *links.splitView;
+                        const bool valid = arguments.count() == 1 && arguments.flag(0, on);
+                        *links.splitView = on;
+                        return valid;
+                    });
+            }
+            if (links.frameRates)
+            {
+                table.add({ .name = "show fps", .description = "rychlost kreslení za poslední sekundu a čím se kreslí" },
+                    [this](World&, const CommandArguments&, CommandOutput& out)
+                    {
+                        const Render::FrameRates rates = links.frameRates();
+                        char text[160];
+                        std::snprintf(text, sizeof(text), "%.0f snímků/s, snímek %.2f ms, 1%% Low %.0f, 0.1%% Low %.0f",
+                                      rates.fps, rates.fps > 0.0 ? 1000.0 / rates.fps : 0.0, rates.low1, rates.low01);
+                        out.print(rates.fps > 0.0 ? text : "ještě se nezměřilo, zkus to za sekundu");
+                        if (links.describeBackend)
+                        {
+                            out.print(links.describeBackend());
+                        }
+                    });
+            }
+        }
+
+        // Nastaveni vykreslovani; zmena ho spusti znovu, stejna hodnota ne.
+        template <typename Value>
+        void addRenderSetting(std::string name, std::string description, Value Render::RenderSettings::* member,
+                              double smallest, double largest)
+        {
+            constexpr bool isSwitch = std::same_as<Value, bool>;
+            CommandInfo info{ .name = std::move(name), .description = std::move(description), .partOfView = false };
+            if (isSwitch)
+            {
+                info.parameters = "on | off";
+                info.choices = { "on", "off", "toggle" };
+            }
+            else
+            {
+                info.parameters = "číslo " + std::to_string(int(smallest)) + " až " + std::to_string(int(largest));
+            }
+            table.addSetting(std::move(info),
+                [this, member](World&)
+                {
+                    const Value value = links.render->*member;
+                    std::ostringstream text;
+                    if constexpr (std::same_as<Value, bool>)
+                    {
+                        text << (value ? "on" : "off");
+                    }
+                    else
+                    {
+                        text << value;
+                    }
+                    return text.str();
+                },
+                [this, member, smallest, largest](World&, const CommandArguments& arguments)
+                {
+                    Value wanted = links.render->*member;
+                    bool valid = arguments.count() == 1;
+                    if constexpr (std::same_as<Value, bool>)
+                    {
+                        valid = valid && arguments.flag(0, wanted);
+                    }
+                    else
+                    {
+                        valid = valid && arguments.number(0, wanted) && double(wanted) >= smallest && double(wanted) <= largest;
+                    }
+                    if (valid && wanted != links.render->*member)
+                    {
+                        links.render->*member = wanted;
+                        links.changeRender();
+                        waitForRendering();
+                    }
+                    return valid;
+                });
+        }
+
+        bool changeBackend(const CommandArguments& arguments)
+        {
+            const std::string name(arguments.text(0));
+            if (arguments.count() != 1 || std::find(links.backends.begin(), links.backends.end(), name) == links.backends.end())
+            {
+                return false;
+            }
+            const std::string problem = links.changeBackend(name);
+            if (!problem.empty())
+            {
+                window.print(problem);
+                running->answer += problem + "\n";
+                running->rejected = true;
+            }
+            else if (links.backendChanges())
+            {
+                waitForRendering();
+            }
+            return true;
+        }
+
+        void waitForRendering() noexcept
+        {
+            renderingChanges = true;
+            running->changesRendering = true;
         }
 
         void help(const CommandArguments& arguments, CommandOutput& out) const
         {
-            std::vector<std::string> beginning;
+            table.help(allWords(arguments), out);
+            if (arguments.count() == 0)
+            {
+                out.print("Každé set má i show, které hodnotu vypíše. Víc příkazů na řádku odděluje &&.");
+                out.print("Ctrl+V vloží ze schránky, Ctrl+C zkopíruje poslední odpověď, Ctrl se šipkou skočí o slovo.");
+            }
+        }
+
+        static std::vector<std::string> allWords(const CommandArguments& arguments)
+        {
+            std::vector<std::string> words;
             for (size_t i = 0; i < arguments.count(); ++i)
             {
-                beginning.emplace_back(arguments.text(i));
+                words.emplace_back(arguments.text(i));
             }
-            table.help(beginning, out);
-            if (beginning.empty())
-            {
-                out.print("Současnou hodnotu každého set vypíše show, třeba set speed 5 a show speed.");
-            }
+            return words;
         }
 
-        // Napoveda vedle vypisu, radek = "text TAB popis".
-        void updateHint(World& world)
+        // Jmeno nastaveni smi mit vic slov ("cursor position"), i v uvozovkach.
+        static std::string joined(const CommandArguments& arguments)
         {
-            if (!window.isOpen())
+            std::string name;
+            for (const std::string& word : allWords(arguments))
             {
+                name += (name.empty() ? "" : " ") + word;
+            }
+            return name;
+        }
+
+        void reset(World& world, const CommandArguments& arguments, CommandOutput& out)
+        {
+            const std::string wanted = joined(arguments);
+            std::vector<std::string> lines;
+            table.forEachSetting(world, [&](const std::string& name, const std::string& value, bool partOfView)
+            {
+                const auto same = [&name](const StartValue& start) { return start.name == name; };
+                const auto start = std::find_if(startValues.begin(), startValues.end(), same);
+                const bool chosen = wanted == name || (wanted == "all" && partOfView);
+                if (chosen && start != startValues.end() && (start->value != value || wanted == name))
+                {
+                    lines.push_back("set " + name + " " + start->value);
+                }
+            });
+            if (lines.empty() && wanted != "all")
+            {
+                out.fail("čekám jméno nastavení nebo all, nabídka se ukáže při psaní");
                 return;
             }
-            const CommandHint hint = table.hint(world, window.input());
-            std::string lines;
-            for (const CommandHintLine& line : hint.lines)
-            {
-                lines += line.text + "\t" + line.description + "\n";
-            }
-            const bool adds = hint.completed.size() > window.input().size() && hint.completed.starts_with(window.input());
-            window.setHint(std::move(lines), adds ? hint.completed.substr(window.input().size()) : std::string());
+            runFirst(lines);
         }
 
-        void orderScreenshot(const CommandArguments& arguments, CommandOutput& out)
+        void copy(World& world, const CommandArguments& arguments, CommandOutput& out)
         {
-            const std::string name(arguments.text(0));
+            const std::string wanted = joined(arguments);
+            std::string text = wanted.empty() ? lastAnswer : std::string();
+            table.forEachSetting(world, [&](const std::string& name, const std::string& value, bool)
+            {
+                if (name == wanted)
+                {
+                    text = "set " + name + " " + value;
+                }
+            });
+            if (text.empty())
+            {
+                out.fail(wanted.empty() ? "není co kopírovat" : "takové nastavení není");
+                return;
+            }
+            links.copyText(text);
+            out.print("ve schránce: " + text);
+        }
+
+        // Pismena bez diakritiky, cislice, pomlcka a podtrzitko.
+        static bool isFileName(std::string_view name) noexcept
+        {
             for (const char c : name)
             {
                 const bool letterOrDigit = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9');
                 if (!letterOrDigit && c != '-' && c != '_')
                 {
-                    out.print("jméno smí mít jen písmena bez diakritiky, číslice, pomlčku a podtržítko");
-                    return;
+                    return false;
                 }
             }
-            if (shot != Shot::None)
+            return !name.empty();
+        }
+
+        static std::string viewFile(const std::string& name)
+        {
+            return "views/" + name + ".txt";
+        }
+
+        void saveView(World& world, const CommandArguments& arguments, CommandOutput& out)
+        {
+            const std::string name(arguments.text(0));
+            if (arguments.count() != 1 || !isFileName(name))
             {
-                out.print("předchozí snímek se ještě ukládá");
+                out.fail("jméno smí mít jen písmena bez diakritiky, číslice, pomlčku a podtržítko");
+                return;
+            }
+            std::vector<std::string> lines;
+            table.forEachSetting(world, [&lines](const std::string& setting, const std::string& value, bool partOfView)
+            {
+                if (partOfView)
+                {
+                    lines.push_back("set " + setting + " " + value);
+                }
+            });
+            if (!storage.save(viewFile(name), lines))
+            {
+                out.fail("pohled nejde uložit");
+                return;
+            }
+            table.setChoices("load view", storage.names("views"));
+            out.print("uloženo, vrátí ho load view " + name);
+        }
+
+        void orderScreenshot(const CommandArguments& arguments, CommandOutput& out)
+        {
+            const std::string name(arguments.text(0));
+            if (arguments.count() > 1 || (!name.empty() && !isFileName(name)))
+            {
+                out.fail("jméno smí mít jen písmena bez diakritiky, číslice, pomlčku a podtržítko");
                 return;
             }
             window.setOpen(false);
@@ -184,7 +613,14 @@ namespace GLibpp::Host
 
         void advanceScreenshot(float dt)
         {
+            constexpr float kLongestWriting = 20.0f;   // s; pak konzole prestane cekat
             shotDelay -= dt;
+            if (shotDelay < -kLongestWriting)
+            {
+                window.print("snímek se pořád neuložil, příkazy na něj už nečekají");
+                shot = Shot::None;
+                return;
+            }
             if (shot == Shot::Delayed && shotDelay <= 0.0f && links.requestScreenshot(shotName))
             {
                 shot = Shot::Writing;
@@ -195,51 +631,371 @@ namespace GLibpp::Host
             }
         }
 
-        // Prikazy zvenku. Nejvys par za krok, aby dlouhy soubor nezdrzel logiku.
-        void runOutsideLines(World& world, float dt)
+        // ---- zkratky ----
+
+        bool bind(std::string name, std::string commands)
         {
-            constexpr int kLinesPerStep = 16;
-            wait -= dt;
-            std::string line;
-            for (int i = 0; i < kLinesPerStep; ++i)
+            const Input::KeyMap key = Input::keyFromName(name);
+            if (key == Input::KEY_UNKNOWN)
             {
-                if (quit || shot != Shot::None || wait > 0.0f || !links.nextLine(line))
+                return false;
+            }
+            std::erase_if(bindings, [key](const Shortcut& one) { return Input::keyFromName(one.name) == key; });
+            bindings.push_back({ .name = std::move(name), .commands = std::move(commands) });
+            return true;
+        }
+
+        bool addAlias(const std::string& name, const std::string& commands)
+        {
+            const auto same = [&name](const Shortcut& one) { return one.name == name; };
+            if (std::erase_if(aliases, same) > 0)
+            {
+                table.remove(name);
+            }
+            const bool oneWord = quotedWord(name) == name && !name.starts_with('#');
+            if (!oneWord || table.isTaken(name))
+            {
+                return false;
+            }
+            table.add({ .name = name, .description = commands },
+                [this, commands](World&, const CommandArguments&, CommandOutput&) { runFirst({ commands }); });
+            aliases.push_back({ .name = name, .commands = commands });
+            return true;
+        }
+
+        std::vector<std::string> shortcutLines() const
+        {
+            std::vector<std::string> lines;
+            for (const Shortcut& alias : aliases)
+            {
+                lines.push_back("alias " + alias.name + " \"" + alias.commands + "\"");
+            }
+            for (const Shortcut& binding : bindings)
+            {
+                lines.push_back("bind " + binding.name + " \"" + binding.commands + "\"");
+            }
+            return lines;
+        }
+
+        void saveShortcuts(CommandOutput& out)
+        {
+            if (storage.enabled() && !storage.save(kShortcutFile, shortcutLines()))
+            {
+                out.print("platí, ale jen do konce programu: nejde to uložit");
+            }
+        }
+
+        bool addShortcut(const std::vector<std::string>& words)
+        {
+            if (words.size() != 3)
+            {
+                return false;
+            }
+            if (words[0] == "bind")
+            {
+                return bind(words[1], words[2]);
+            }
+            return words[0] == "alias" && addAlias(words[1], words[2]);
+        }
+
+        void loadShortcuts()
+        {
+            for (const std::string& line : storage.load(kShortcutFile))
+            {
+                if (!addShortcut(splitCommandLine(line)))
                 {
-                    break;
-                }
-                wait = 0.0f;
-                window.print("> " + line);
-                Core::Log::info("konzole> %s", line.c_str());
-                const std::string answer = execute(world, line);
-                std::istringstream answerLines(answer);
-                std::string answerLine;
-                while (std::getline(answerLines, answerLine))
-                {
-                    Core::Log::info("konzole: %s", answerLine.c_str());
+                    Core::Log::warning("konzole: zkratku nejde pouzit: %s", line.c_str());
                 }
             }
         }
+
+        void runBoundKeys(const Input::Keyboard& keys)
+        {
+            for (const Shortcut& binding : bindings)
+            {
+                if (keys.wasPressed(Input::keyFromName(binding.name)))
+                {
+                    window.print("> " + binding.commands);
+                    submit(binding.commands);
+                }
+            }
+        }
+
+        void loadHistory()
+        {
+            constexpr size_t kLongest = 1000;   // radku v souboru; konzole jich pouzije min
+            std::vector<std::string> lines = storage.load(kHistoryFile);
+            if (lines.size() > kLongest)
+            {
+                lines.erase(lines.begin(), lines.end() - ptrdiff_t(kLongest / 2));
+                storage.save(kHistoryFile, lines);
+            }
+            window.setHistory(std::move(lines));
+        }
+
+        // ---- ulohy ----
+
+        static void append(std::deque<Command>& commands, std::string_view line)
+        {
+            if (line.starts_with('#'))
+            {
+                return;
+            }
+            bool first = true;
+            for (std::string& text : splitCommands(line))
+            {
+                commands.push_back({ .text = std::move(text), .afterSuccess = !first });
+                first = false;
+            }
+        }
+
+        void submit(std::string_view line, std::optional<uint32_t> number = std::nullopt)
+        {
+            Job job;
+            job.number = number;
+            append(job.commands, line);
+            jobs.push_back(std::move(job));
+        }
+
+        // Radky se provedou hned po prikazu, ktery prave bezi, pred zbytkem jeho ulohy.
+        void runFirst(const std::vector<std::string>& lines)
+        {
+            std::deque<Command> commands;
+            for (const std::string& line : lines)
+            {
+                append(commands, line);
+            }
+            running->commands.insert(running->commands.begin(), commands.begin(), commands.end());
+        }
+
+        bool isBlocked(const Job& job) const noexcept
+        {
+            return shot != Shot::None || renderingChanges || job.wait > 0.0f;
+        }
+
+        void runNext(World& world, Job& job)
+        {
+            constexpr uint32_t kMostCommands = 2000;   // alias, ktery vola sam sebe
+            const Command command = std::move(job.commands.front());
+            job.commands.pop_front();
+            if (command.afterSuccess && job.lastFailed)
+            {
+                return;
+            }
+            CommandOutput out;
+            ++job.executed;
+            if (job.executed > kMostCommands)
+            {
+                out.fail("příliš mnoho příkazů, nejspíš se volají dokola");
+                job.commands.clear();
+            }
+            else
+            {
+                running = &job;
+                table.run(world, command.text, out);
+                running = nullptr;
+            }
+            const bool rejected = std::exchange(job.rejected, false);
+            job.lastFailed = out.failed() || rejected;
+            job.failed = job.failed || job.lastFailed;
+            if (job.changesRendering)
+            {
+                job.whenChanged = out.text();
+            }
+            else if (!out.text().empty())
+            {
+                window.print(out.text());
+                job.answer += out.text();
+            }
+        }
+
+        void finish(const Job& job)
+        {
+            if (!job.answer.empty() && !job.number)
+            {
+                lastAnswer = job.answer.substr(0, job.answer.find_last_not_of('\n') + 1);
+            }
+            if (!job.number)
+            {
+                return;
+            }
+            const std::string number = std::to_string(*job.number);
+            std::string whole;
+            std::istringstream lines(job.answer);
+            std::string line;
+            while (std::getline(lines, line))
+            {
+                Core::Log::info("konzole: %s", line.c_str());
+                whole += number + ": " + line + "\n";
+            }
+            if (job.failed)
+            {
+                Core::Log::warning("konzole: prikaz na radku %s se nepovedl", number.c_str());
+            }
+            if (links.answer)
+            {
+                links.answer(whole + number + (job.failed ? " failed\n" : " ok\n"));
+            }
+        }
+
+        // Provede, co jde; nejvys par prikazu za krok, aby dlouhy soubor nezdrzel logiku.
+        void runJobs(World& world, float dt)
+        {
+            constexpr int kCommandsPerStep = 16;
+            int left = kCommandsPerStep;
+            for (Job& job : jobs)
+            {
+                job.wait -= dt;
+            }
+            runWaitingJobs(world, left);
+            const auto fromOutside = [](const Job& job) { return job.number.has_value(); };
+            while (links.nextLine && left > 0 && !quit && std::none_of(jobs.begin(), jobs.end(), fromOutside))
+            {
+                if (!takeOutsideLine())
+                {
+                    break;
+                }
+                --left;
+                runWaitingJobs(world, left);
+            }
+        }
+
+        void runWaitingJobs(World& world, int& left)
+        {
+            for (auto job = jobs.begin(); job != jobs.end();)
+            {
+                while (left > 0 && !quit && !isBlocked(*job) && !job->commands.empty())
+                {
+                    runNext(world, *job);
+                    --left;
+                }
+                if (!job->commands.empty() || (isBlocked(*job) && !quit))
+                {
+                    ++job;
+                    continue;
+                }
+                finish(*job);
+                job = jobs.erase(job);
+            }
+        }
+
+        bool takeOutsideLine()
+        {
+            CommandLine line;
+            if (!links.nextLine(line))
+            {
+                return false;
+            }
+            window.print("> " + line.text);
+            Core::Log::info("konzole> %s", line.text.c_str());
+            submit(line.text, line.number);
+            return true;
+        }
+
+        // ---- napoveda ----
+
+        static std::vector<std::string> hintLines(const std::vector<CommandHintLine>& lines)
+        {
+            std::vector<std::string> written;
+            for (const CommandHintLine& line : lines)
+            {
+                written.push_back(line.text + "\t" + line.description);
+            }
+            return written;
+        }
+
+        // Napoveda vedle vypisu; sede v radku je, co by pridal Tab.
+        void updateHint(World& world)
+        {
+            if (!window.isOpen())
+            {
+                return;
+            }
+            const CommandHint hint = table.hint(world, window.input());
+            const std::string& line = window.input();
+            const std::string_view selected = window.selectedOption();
+            const std::string completed = selected.empty() ? hint.completed : withLastWord(line, selected);
+            ConsoleHint shown;
+            shown.facts = hintLines(hint.facts);
+            shown.options = hintLines(hint.options);
+            if (completed.starts_with(line))
+            {
+                shown.completion = completed.substr(line.size());
+            }
+            window.setHint(std::move(shown));
+        }
+
+        // Co po konzoli chce okenko (Console::step).
+        struct Actions
+        {
+            GameConsole& console;
+            World& world;
+
+            void submit(const std::string& line)
+            {
+                console.storage.save(kHistoryFile, { line }, true);
+                console.submit(line);
+            }
+
+            std::string complete(const std::string& line)
+            {
+                return console.table.hint(world, line).completed;
+            }
+
+            std::string choose(const std::string& line, std::string_view option)
+            {
+                return withLastWord(line, option);
+            }
+
+            void copy()
+            {
+                if (console.links.copyText && !console.lastAnswer.empty())
+                {
+                    console.links.copyText(console.lastAnswer);
+                }
+            }
+        };
 
     public:
 
         // views = kudy se obsah konzole dostane k vykreslovani; GameConsole je
         // jejich jediny zapisovatel a musi ji prezit.
-        GameConsole(Render::ConsoleViewBuffer& views, Input::KeyMap toggleKey, ConsoleLinks links = {})
+        GameConsole(Render::ConsoleViewBuffer& views, Input::KeyMap toggleKey, ConsoleLinks wantedLinks = {})
             : views(views)
             , window(toggleKey)
-            , links(std::move(links))
+            , links(std::move(wantedLinks))
+            , storage(links.folder)
         {
             addOwnCommands();
-            window.print("Příkazy vypíše show help. Tab doplní, šipky nahoru a dolů vracejí napsané, PageUp a PageDown posouvají výpis, Esc zavře.");
+            loadHistory();
+            window.print("Příkazy vypíše show help. "
+                         "Šipka dolů vybírá z nabídky a Enter zvolí, Tab doplní, šipka nahoru vrací napsané, "
+                         "PageUp a PageDown posouvají výpis, Esc zavře.");
         }
 
         GameConsole(const GameConsole&) = delete;
         GameConsole& operator=(const GameConsole&) = delete;
 
-        // Sem hra prida sve prikazy (jen pri startu).
+        // Sem hra prida sve prikazy (jen pri startu, pred begin).
         CommandTable<World>& commands() noexcept
         {
             return table;
+        }
+
+        // Jednou, az hra pridala prikazy a world ma pocatecni stav: zapamatuje
+        // si vychozi hodnoty (reset) a nacte ulozene zkratky.
+        void begin(World& world)
+        {
+            std::vector<std::string> names;
+            table.forEachSetting(world, [&](const std::string& name, const std::string& value, bool partOfView)
+            {
+                startValues.push_back({ .name = name, .value = value, .partOfView = partOfView });
+                names.push_back(name);
+            });
+            table.setChoices("copy", names);
+            names.insert(names.begin(), "all");
+            table.setChoices("reset", names);
+            loadShortcuts();
         }
 
         const Console& console() const noexcept
@@ -247,32 +1003,31 @@ namespace GLibpp::Host
             return window;
         }
 
-        // Provede radek, jako by ho nekdo napsal; odpoved jde do vypisu a vrati se.
-        std::string execute(World& world, std::string_view line)
-        {
-            CommandOutput out;
-            table.run(world, line, out);
-            if (!out.text().empty())
-            {
-                window.print(out.text());
-            }
-            return out.text();
-        }
-
         // Jeden krok, po zmrazeni vstupu a pred krokem hry. Otevrena konzole
         // vstup hre zataji.
         void step(World& world, Input::InputState& input, float dt)
         {
-            window.step(input,
-                [&](std::string_view line) { execute(world, line); },
-                [&](std::string_view line) { return table.hint(world, line).completed; });
+            if (!window.isOpen())
+            {
+                runBoundKeys(input.keyboard);
+            }
+            constexpr uint32_t kPageRows = 10;   // nez se panel poprve nakresli
+            Actions actions{ .console = *this, .world = world };
+            window.step(input, actions,
+                        links.feedback ? links.feedback->mostScrolled.load() : 0,
+                        links.feedback ? links.feedback->pageRows.load() : kPageRows);
             if (shot != Shot::None)
             {
                 advanceScreenshot(dt);
             }
-            if (links.nextLine)
+            runJobs(world, dt);
+            if (window.isOpen() != openBefore)
             {
-                runOutsideLines(world, dt);
+                openBefore = window.isOpen();
+                if (links.openChanged)
+                {
+                    links.openChanged(openBefore);
+                }
             }
             updateHint(world);
             publish();
@@ -294,10 +1049,25 @@ namespace GLibpp::Host
             publish();
         }
 
-        // Zprava hostitele do vypisu.
-        void print(std::string_view text)
+        // Pozadovana zmena vykreslovani skoncila; message pro uzivatele.
+        void renderingChanged(bool succeeded, std::string_view message)
         {
-            window.print(text);
+            renderingChanges = false;
+            for (Job& job : jobs)
+            {
+                if (std::exchange(job.changesRendering, false))
+                {
+                    if (succeeded)
+                    {
+                        window.print(job.whenChanged);
+                        job.answer += job.whenChanged;
+                    }
+                    job.answer += std::string(message) + "\n";
+                    job.failed = job.failed || !succeeded;
+                    job.lastFailed = !succeeded;
+                }
+            }
+            window.print(message);
         }
 
         // Nekdo napsal quit.

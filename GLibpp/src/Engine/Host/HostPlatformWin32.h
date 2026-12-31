@@ -142,7 +142,7 @@ namespace GLibpp::Host
 
             if (textInput)
             {
-                window.setCharacterCallback([&events](char32_t character, Input::KeyMap key) { events.character(character, key); });
+                window.setCharacterCallback([&events](const Input::TypedCharacter& typed) { events.character(typed); });
                 window.enableTextInput();
             }
 
@@ -196,6 +196,16 @@ namespace GLibpp::Host
         void postTitle(const char* utf8)
         {
             window.postTitle(utf8);
+        }
+
+        void copyText(const std::string& utf8)
+        {
+            window.postClipboard(utf8);
+        }
+
+        void keepEscape(bool keep) noexcept
+        {
+            window.keepEscape(keep);
         }
 
         // Prezenter do okna, i jiny nez vychozi (PresenterD3D11, PresenterD3D12).

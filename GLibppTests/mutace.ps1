@@ -1815,11 +1815,11 @@ $mutations = @(
         @{ Old = 'api.Disable(gl::kCullFace);'
            New = '(void)cull;' }) },
     @{ Name = "rub: dib vynecha lic"; File = "GLibpp\src\Engine\Render\Backend\DIB\GeometryPipelineDIB.h"; Edits = @(
-        @{ Old = 'normal.z * point[2] >= 0.0f'
-           New = 'normal.z * point[2] <= 0.0f' }) },
+        @{ Old = 'if (alongRay >= 0.0f)'
+           New = 'if (alongRay <= 0.0f)' }) },
     @{ Name = "rub: dib vynecha i drat"; File = "GLibpp\src\Engine\Render\Backend\DIB\GeometryPipelineDIB.h"; Edits = @(
-        @{ Old = 'drawingState.cullBack && !wiredFlag };'
-           New = 'drawingState.cullBack };' }) },
+        @{ Old = 'drawingState.cullBack && !wiredFlag,'
+           New = 'drawingState.cullBack,' }) },
     @{ Name = "rub: nepreda se z materialu"; File = $submit; Edits = @(
         @{ Old = 'drawingState.cullBack = material.cullBack;'
            New = '' }) },
@@ -5268,8 +5268,18 @@ $mutations = @(
            New = '0, 0, farZ / depth, (farZ * nearZ) / depth,' }) },
 
     @{ Name = "matematika: Perspective nasobi pomerem stran"; File = $mtx4; Edits = @(
-        @{ Old = 'const float scaleX = scaleY / aspect;'
-           New = 'const float scaleX = scaleY * aspect;' }) },
+        @{ Old = 'const float scaleX = scaleY / aspect;
+        const float depth = nearZ - farZ;
+        return Mtx4(
+            scaleX, 0, 0, 0,
+            0, scaleY, 0, 0,
+            0, 0, (farZ'
+           New = 'const float scaleX = scaleY * aspect;
+        const float depth = nearZ - farZ;
+        return Mtx4(
+            scaleX, 0, 0, 0,
+            0, scaleY, 0, 0,
+            0, 0, (farZ' }) },
 
     @{ Name = "matematika: RotationY na druhou stranu"; File = $mtx4; Edits = @(
         @{ Old = '            c, 0, s, 0,

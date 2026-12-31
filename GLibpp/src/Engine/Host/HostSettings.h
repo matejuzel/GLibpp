@@ -12,7 +12,7 @@ namespace GLibpp::Host
 {
 
     // Konzole ve hre (backlog Funkce-77): klavesa ji otevre pres horni cast
-    // obrazu a uzivatel v ni spousti prikazy hry (GameLogic.h, registerCommands).
+    // obrazu a uzivatel v ni spousti prikazy hry (GameLogic.h, registerCommands) a enginu.
     // Prikazy se pisi "set hour 22", "show hour", "show help".
     // Hra bezi dal, jen nedostava klavesy, mys a psany text. Volant zustava hre.
     struct ConsoleSettings
@@ -23,8 +23,14 @@ namespace GLibpp::Host
 
         // Soubor, ze ktereho se za behu ctou dalsi prikazy, jeden na radku
         // (UTF-8, relativni k pracovni slozce); jiny program do nej muze
-        // pripisovat a odpovedi cist z vypisu (Core::Log). Prazdny = nic.
+        // pripisovat; radek se provede, az za nim bude konec radku. Prazdny = nic.
+        // Odpovedi pise vedle do souboru s priponou ".answers" (CommandFile.h).
         std::string commandFile;
+
+        // Slozka, kam si konzole uklada historii, pohledy (save view) a zkratky
+        // (bind, alias). Relativni se hleda jako screenshotFolder; prazdna =
+        // nic si nepamatuje.
+        std::string folder;
 
         // pismo musi byt v systemu, jinak je to chyba pri startu
         Assets::FontRequest font{

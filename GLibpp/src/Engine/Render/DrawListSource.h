@@ -19,6 +19,7 @@ namespace GLibpp::Render
         TargetHandle framebuffer;  // barevny target okna
         TargetHandle depthbuffer;  // hloubkovy target stejneho rozmeru
         Viewport viewport;         // cely framebuffer: { 0, 0, sirka, vyska }
+        uint32_t pointLights = 0; // kolik bodovych svetel smi byt v zaberu (RenderSettings::pointLights)
     };
 
     // Hra z pohledu vykreslovani: typ, kterym se Renderer<Backend, Game>
