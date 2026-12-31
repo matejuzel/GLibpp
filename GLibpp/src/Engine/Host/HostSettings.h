@@ -32,6 +32,11 @@ namespace GLibpp::Host
         // nic si nepamatuje.
         std::string folder;
 
+        // Slozka vedle exe, kam telemetrie zapnuta prikazem "set telemetry on" zapise
+        // CSV snimku a kroku logiky, kdyz program jmeno souboru nezadal
+        // (RenderSettings::telemetryCsv). Prazdna = jen souhrny do hlaseni.
+        std::string telemetryFolder = "telemetrie";
+
         // pismo musi byt v systemu, jinak je to chyba pri startu
         Assets::FontRequest font{
             .family = "Consolas",

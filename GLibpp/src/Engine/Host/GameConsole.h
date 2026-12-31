@@ -32,6 +32,51 @@
 namespace GLibpp::Host
 {
 
+    // Jak dlouho trvaly kroky logiky za posledni sekundu; 0 = jeste se nezmerily.
+    struct LogicTimes
+    {
+        double averageMs = 0.0;
+        double longestMs = 0.0;
+    };
+
+    // Pocita LogicTimes z casu zacatku a konce kroku (sekundy).
+    class LogicTimeWindow
+    {
+        static constexpr double kSeconds = 1.0;
+
+        LogicTimes finished;
+        double windowStart = -1.0;   // zaporny = okno jeste nezacalo
+        double sumMs = 0.0;
+        double longestMs = 0.0;
+        uint32_t steps = 0;
+
+    public:
+
+        void add(double begin, double end) noexcept
+        {
+            if (steps > 0 && begin - windowStart >= kSeconds)
+            {
+                finished = { .averageMs = sumMs / steps, .longestMs = longestMs };
+                sumMs = 0.0;
+                longestMs = 0.0;
+                steps = 0;
+            }
+            if (steps == 0)
+            {
+                windowStart = begin;
+            }
+            const double ms = (end - begin) * 1000.0;
+            sumMs += ms;
+            longestMs = (std::max)(longestMs, ms);
+            ++steps;
+        }
+
+        LogicTimes last() const noexcept
+        {
+            return finished;
+        }
+    };
+
     // Cim konzole saha do hostitele; prazdna funkce nebo nullptr = nejde to a
     // prikaz k tomu neni. Vola je vlakno logiky.
     struct ConsoleLinks
@@ -63,6 +108,8 @@ namespace GLibpp::Host
 
         std::atomic<bool>* splitView = nullptr;
         std::function<Render::FrameRates()> frameRates;   // rychlost kresleni za posledni sekundu
+        std::function<LogicTimes()> logicTimes;
+        std::string telemetryOutput;   // kam jde CSV telemetrie, pro napovedu; prazdne = nikam
 
         const Render::ConsoleFeedback* feedback = nullptr;
         std::function<void(const std::string& text)> copyText;   // do schranky
@@ -206,13 +253,14 @@ namespace GLibpp::Host
         {
             table.add({
                 .name = "exec",
-                .parameters = "soubor",
-                .description = "provede příkazy ze souboru, jeden na řádku; # začíná poznámku",
+                .parameters = "soubor [stop]",
+                .description = "provede příkazy ze souboru, jeden na řádku; # začíná poznámku, se stop skončí první chybou",
             }, [this](World&, const CommandArguments& arguments, CommandOutput& out)
             {
-                if (arguments.count() != 1)
+                const bool stops = arguments.count() == 2 && arguments.text(1) == "stop";
+                if (arguments.count() != 1 && !stops)
                 {
-                    out.fail("čekám: soubor");
+                    out.fail("čekám: soubor [stop]");
                     return;
                 }
                 const std::string name(arguments.text(0));
@@ -226,7 +274,7 @@ namespace GLibpp::Host
                     out.fail("soubor " + name + " nejde přečíst jako UTF-8");
                     return;
                 }
-                runFirst(*lines);
+                runFirst(*lines, stops);
             });
             if (!storage.enabled())
             {
@@ -271,6 +319,7 @@ namespace GLibpp::Host
                     out.fail("čekám: klávesa \"příkazy\"; klávesy F1 až F12, A až Z, 0 až 9, NUM0 až NUM9");
                     return;
                 }
+                warnAboutGameKey(key, out);
                 saveShortcuts(out);
             });
             table.add({ .name = "unbind", .parameters = "klávesa", .description = "zruší bind" },
@@ -311,6 +360,28 @@ namespace GLibpp::Host
                     }
                     table.remove(name);
                     saveShortcuts(out);
+                });
+            table.describeKey("Esc", "zavře konzoli; pak pustí zamčený kurzor");
+            if (links.splitView)
+            {
+                table.describeKey("F8", "vpravo živá hloubka a mapa stínů");
+            }
+            if (links.requestScreenshot)
+            {
+                table.describeKey("F9", "uloží obraz, hloubku a mapu stínů");
+            }
+            const size_t ownKeys = table.describedKeys().size();
+            table.add({ .name = "show keys", .description = "co dělají klávesy hry a enginu; vlastní vypíše show shortcuts" },
+                [this, ownKeys](World&, const CommandArguments&, CommandOutput& out)
+                {
+                    for (const CommandHintLine& key : table.describedKeys())
+                    {
+                        out.print("  " + key.text + " – " + key.description);
+                    }
+                    if (table.describedKeys().size() == ownKeys)
+                    {
+                        out.print("klávesy hry tu nejsou, hra je nepopsala");
+                    }
                 });
             table.add({ .name = "show shortcuts", .description = "vlastní klávesy (bind) a vlastní příkazy (alias)" },
                 [this](World&, const CommandArguments&, CommandOutput& out)
@@ -363,7 +434,8 @@ namespace GLibpp::Host
                 addRenderSetting("vsync", "obraz drží krok s obrazovkou", &RenderSettings::vsync, 0, 1);
                 addRenderSetting("fpslimit", "nejvíc snímků za sekundu, 0 = bez omezení", &RenderSettings::fpsLimit, 0, 1000);
                 addRenderSetting("stats", "počet trojúhelníků v titulku okna", &RenderSettings::triangleStats, 0, 1);
-                addRenderSetting("telemetry", "jednou za sekundu do hlášení, kde snímky a kroky logiky trávily čas", &RenderSettings::telemetry, 0, 1);
+                const std::string csv = links.telemetryOutput.empty() ? "" : ", po skončení měření CSV " + links.telemetryOutput;
+                addRenderSetting("telemetry", "měří, kde snímky a kroky logiky tráví čas: souhrn do hlášení" + csv, &RenderSettings::telemetry, 0, 1);
             }
             if (links.splitView)
             {
@@ -384,7 +456,7 @@ namespace GLibpp::Host
             }
             if (links.frameRates)
             {
-                table.add({ .name = "show fps", .description = "rychlost kreslení za poslední sekundu a čím se kreslí" },
+                table.add({ .name = "show fps", .description = "rychlost kreslení a kroku logiky za poslední sekundu a čím se kreslí" },
                     [this](World&, const CommandArguments&, CommandOutput& out)
                     {
                         const Render::FrameRates rates = links.frameRates();
@@ -392,6 +464,12 @@ namespace GLibpp::Host
                         std::snprintf(text, sizeof(text), "%.0f snímků/s, snímek %.2f ms, 1%% Low %.0f, 0.1%% Low %.0f",
                                       rates.fps, rates.fps > 0.0 ? 1000.0 / rates.fps : 0.0, rates.low1, rates.low01);
                         out.print(rates.fps > 0.0 ? text : "ještě se nezměřilo, zkus to za sekundu");
+                        const LogicTimes logic = links.logicTimes ? links.logicTimes() : LogicTimes{};
+                        if (logic.longestMs > 0.0)
+                        {
+                            std::snprintf(text, sizeof(text), "krok logiky %.2f ms, nejdelší %.2f ms", logic.averageMs, logic.longestMs);
+                            out.print(text);
+                        }
                         if (links.describeBackend)
                         {
                             out.print(links.describeBackend());
@@ -645,6 +723,22 @@ namespace GLibpp::Host
             return true;
         }
 
+        // Klavesu ze zkratky dostane i hra; at uzivatel vi, co jeste udela.
+        void warnAboutGameKey(const std::string& name, CommandOutput& out) const
+        {
+            const Input::KeyMap wanted = Input::keyFromName(name);
+            for (const CommandHintLine& described : table.describedKeys())
+            {
+                for (const std::string& word : splitCommandLine(described.text))
+                {
+                    if (Input::keyFromName(word) == wanted)
+                    {
+                        out.print("pozor, " + word + " má i jiný význam: " + described.description);
+                    }
+                }
+            }
+        }
+
         bool addAlias(const std::string& name, const std::string& commands)
         {
             const auto same = [&name](const Shortcut& one) { return one.name == name; };
@@ -758,12 +852,17 @@ namespace GLibpp::Host
         }
 
         // Radky se provedou hned po prikazu, ktery prave bezi, pred zbytkem jeho ulohy.
-        void runFirst(const std::vector<std::string>& lines)
+        // stopOnFailure = prvni neuspech preskoci i dalsi radky.
+        void runFirst(const std::vector<std::string>& lines, bool stopOnFailure = false)
         {
             std::deque<Command> commands;
             for (const std::string& line : lines)
             {
                 append(commands, line);
+            }
+            for (Command& command : commands)
+            {
+                command.afterSuccess = command.afterSuccess || stopOnFailure;
             }
             running->commands.insert(running->commands.begin(), commands.begin(), commands.end());
         }
@@ -888,6 +987,13 @@ namespace GLibpp::Host
             }
             window.print("> " + line.text);
             Core::Log::info("konzole> %s", line.text.c_str());
+            if (!line.readable)
+            {
+                const std::string problem = "řádek není v UTF-8";
+                window.print(problem);
+                jobs.push_back({ .number = line.number, .answer = problem + "\n", .failed = true });
+                return true;
+            }
             submit(line.text, line.number);
             return true;
         }

@@ -667,16 +667,22 @@ void WindowWin32::writeClipboard()
         GlobalUnlock(memory);
     }
     bool written = false;
+    DWORD error = GetLastError();   // plati, jen kdyz selhala pamet
     if (target && OpenClipboard(hwnd))
     {
         EmptyClipboard();
         written = SetClipboardData(CF_UNICODETEXT, memory) != nullptr;   // pamet pak patri Windows
+        error = GetLastError();
         CloseClipboard();
+    }
+    else if (target)
+    {
+        error = GetLastError();
     }
     if (!written)
     {
         GlobalFree(memory);
-        Core::Log::warning("schranka: text nejde zapsat (GetLastError %lu)", GetLastError());
+        Core::Log::warning("schranka: text nejde zapsat (GetLastError %lu)", error);
     }
 }
 

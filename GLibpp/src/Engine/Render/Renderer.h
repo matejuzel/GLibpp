@@ -207,6 +207,11 @@ namespace GLibpp::Render
         double telemetrySpikeMs = 25.0;
         std::string telemetryCsv;
 
+        // Slozka (UTF-8), kam CSV prijdou, kdyz telemetryCsv chybi; jmeno se slozi
+        // z casu, aplikace a backendu (u kroku logiky bez nej), takze se nic neprepise. Prazdna = zadny soubor.
+        // Vyplni ji hostitel, kdyz telemetrii zapne konzole.
+        std::string telemetryFolder;
+
         // Jmeno aplikace na zacatek titulku okna (frameTitle); prazdne = jen
         // statistiky. Nastavuje hostitel z Host::Settings::title - hodnotu,
         // kterou sem aplikace zapise sama, Host::run prepise.
@@ -421,7 +426,7 @@ namespace GLibpp::Render
             {
                 Core::FrameTelemetry::Config tc;
                 tc.spikeMs = settings.telemetrySpikeMs;
-                tc.historyFrames = settings.telemetryCsv.empty() ? 0 : kTelemetryHistoryFrames;
+                tc.historyFrames = writesTelemetryCsv() ? kTelemetryHistoryFrames : 0;
                 telemetry.emplace(tc);
             }
             auto mark = [&](Core::FramePhase phase)
@@ -591,7 +596,7 @@ namespace GLibpp::Render
                 }
             }
 
-            if (telemetry && !settings.telemetryCsv.empty())
+            if (telemetry && writesTelemetryCsv())
             {
                 writeTelemetryCsv(*telemetry);
             }
@@ -606,9 +611,20 @@ namespace GLibpp::Render
             Core::reportTelemetry(t, "telemetrie", "zasek snimku", "snimku");
         }
 
+        bool writesTelemetryCsv() const noexcept
+        {
+            return !settings.telemetryCsv.empty() || !settings.telemetryFolder.empty();
+        }
+
         // historie snimku do CSV na konci behu (render vlakno, smycka uz stoji)
         void writeTelemetryCsv(const Core::FrameTelemetry& t) const noexcept
         {
+            if (settings.telemetryCsv.empty())
+            {
+                const std::string name = settings.appName + (settings.appName.empty() ? "" : "-") + Backend::kBackendName;
+                Core::writeTelemetryCsvToFolder(t, settings.telemetryFolder, name, "snimky", "telemetrie");
+                return;
+            }
             Core::writeTelemetryCsvFile(t, settings.telemetryCsv, "telemetrie");
         }
 

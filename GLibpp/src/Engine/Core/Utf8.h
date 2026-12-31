@@ -71,4 +71,21 @@ namespace GLibpp::Core
         return code;
     }
 
+    // Je cely text platne UTF-8? Znak U+FFFD, ktery v textu opravdu je, nevadi.
+    inline bool isUtf8(std::string_view text) noexcept
+    {
+        constexpr std::string_view kWrittenReplacement = "\xEF\xBF\xBD";
+        size_t position = 0;
+        while (position < text.size())
+        {
+            const size_t start = position;
+            const bool replaced = nextCharacter(text, position) == kReplacementCharacter;
+            if (replaced && text.substr(start, position - start) != kWrittenReplacement)
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
 }

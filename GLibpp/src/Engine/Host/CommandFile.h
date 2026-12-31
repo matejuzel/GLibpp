@@ -1,6 +1,7 @@
 ﻿#pragma once
 
 #include "Log.h"
+#include "Utf8.h"
 #include "SpscQueue.h"
 
 #include <chrono>
@@ -26,6 +27,7 @@ namespace GLibpp::Host
     {
         uint32_t number = 0;   // od 1, pocitaji se i prazdne
         std::string text;
+        bool readable = true;  // false = radek neni UTF-8 a text je prazdny
     };
 
     // Rozdeluje prichozi text na radky; nedopsany radek pocka na zbytek.
@@ -33,7 +35,7 @@ namespace GLibpp::Host
     {
         std::string unfinished;
         uint32_t finished = 0;   // kolik radku uz skoncilo
-        bool foundZero = false;
+        bool foundOther = false;
 
     public:
 
@@ -42,17 +44,17 @@ namespace GLibpp::Host
         {
             unfinished.clear();
             finished = 0;
-            foundZero = false;
+            foundOther = false;
         }
 
-        // Obsahoval text nulovy bajt? Pak to neni UTF-8 (nejspis UTF-16, ktere
-        // pise "> soubor" ve Windows PowerShellu) a radky s nim se vynechaly.
+        // Byly v textu radky, ktere nejsou UTF-8? Nejspis je soubor
+        // v UTF-16 (pise ho "> soubor" ve Windows PowerShellu) nebo v ANSI.
         bool notText() const noexcept
         {
-            return foundZero;
+            return foundOther;
         }
 
-        // onLine(CommandLine) pro kazdy dokonceny neprazdny radek; konec \r a
+        // onLine(CommandLine) pro kazdy dokonceny neprazdny radek, i necitelny (readable = false); konec \r a
         // znacka UTF-8 na zacatku (pridava ji treba Poznamkovy blok) se odriznou.
         template <typename OnLine>
         void add(std::string_view text, OnLine&& onLine)
@@ -74,11 +76,15 @@ namespace GLibpp::Host
                 {
                     line.pop_back();
                 }
-                const bool zero = line.find('\0') != std::string::npos;
-                foundZero = foundZero || zero;
-                if (!line.empty() && !zero)
+                const bool readable = line.find('\0') == std::string::npos && Core::isUtf8(line);
+                foundOther = foundOther || !readable;
+                if (!line.empty())
                 {
-                    onLine(CommandLine{ .number = finished, .text = std::move(line) });
+                    onLine(CommandLine{
+                        .number = finished,
+                        .text = readable ? std::move(line) : std::string(),
+                        .readable = readable,
+                    });
                 }
             }
         }
@@ -199,7 +205,7 @@ namespace GLibpp::Host
                 }
                 if (splitter.notText() && !std::exchange(notTextReported, true))
                 {
-                    Core::Log::warning("soubor s prikazy neni UTF-8 (nejspis UTF-16), prikazy z nej nejdou precist");
+                    Core::Log::warning("soubor s prikazy neni cely v UTF-8, radky v jinem kodovani se neprovedou");
                 }
                 pause();
             }

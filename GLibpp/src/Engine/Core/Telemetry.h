@@ -5,10 +5,14 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <ctime>
 #include <exception>
+#include <filesystem>
 #include <fstream>
 #include <ostream>
 #include <string>
+#include <string_view>
+#include <system_error>
 #include <vector>
 
 #include "Log.h"
@@ -511,6 +515,40 @@ namespace GLibpp::Core
         return hasExt ? path.substr(0, dot) + suffix + path.substr(dot) : path + suffix;
     }
 
+    // Cesta k CSV v pripravene slozce, kdyz jmeno souboru nikdo nezadal:
+    // <folder>/<RRRRMMDD>-<HHMMSS>-<name>-<part>.csv. Znaky, ktere ve jmene
+    // souboru byt nesmi, nahradi pomlcka; kdyz uz soubor existuje, prida se _2, _3...
+    // folder i vysledek jsou UTF-8.
+    inline std::string telemetryCsvPathInFolder(const std::string& folder, const std::tm& when,
+                                                std::string_view name, std::string_view part)
+    {
+        char time[64];
+        std::snprintf(time, sizeof(time), "%04d%02d%02d-%02d%02d%02d", when.tm_year + 1900, when.tm_mon + 1,
+                      when.tm_mday, when.tm_hour, when.tm_min, when.tm_sec);
+        std::string base = time;
+        for (const std::string_view word : { name, part })
+        {
+            if (!word.empty())
+            {
+                base += '-';
+                base += word;
+            }
+        }
+        for (char& c : base)
+        {
+            const bool forbidden = static_cast<unsigned char>(c) < 0x20
+                || std::string_view(" <>:\"/\\|?*").find(c) != std::string_view::npos;
+            c = forbidden ? '-' : c;
+        }
+        std::string file = base;
+        std::error_code ignored;
+        for (int copy = 2; std::filesystem::exists(pathFromUtf8(folder + "/" + file + ".csv"), ignored); ++copy)
+        {
+            file = base + "_" + std::to_string(copy);
+        }
+        return folder + "/" + file + ".csv";
+    }
+
     // Historie do CSV souboru na konci behu (vlastnici vlakno, mereni uz
     // stoji); selhani zapisu je chyba prostredi za behu: nahlasi se, beh
     // konci normalne.
@@ -535,6 +573,26 @@ namespace GLibpp::Core
             }
             Log::info("%s: %zu zaznamu zapsano do %s%s", prefix, records.size(), path.c_str(),
                       telemetry.droppedHistoryFrames() ? " (jen posledni, starsi se nevesly)" : "");
+        }
+        catch (const std::exception& error)
+        {
+            Log::warning("%s: zapis CSV selhal: %s", prefix, error.what());
+        }
+    }
+
+    // Totez do slozky folder (zalozi ji) pod jmenem podle casu, viz telemetryCsvPathInFolder.
+    template <typename Phase>
+    void writeTelemetryCsvToFolder(const Telemetry<Phase>& telemetry, const std::string& folder,
+                                   std::string_view name, std::string_view part, const char* prefix) noexcept
+    {
+        try
+        {
+            const std::time_t now = std::time(nullptr);
+            std::tm local{};
+            localtime_s(&local, &now);
+            std::error_code ignored;   // kdyz slozka nevznikne, ohlasi to otevreni souboru
+            std::filesystem::create_directories(pathFromUtf8(folder), ignored);
+            writeTelemetryCsvFile(telemetry, telemetryCsvPathInFolder(folder, local, name, part), prefix);
         }
         catch (const std::exception& error)
         {

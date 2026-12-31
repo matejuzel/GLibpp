@@ -37,8 +37,24 @@ namespace GLibpp::Host
             return !folder.empty();
         }
 
-        // Neprazdne radky souboru; nullopt = nejde precist, nebo je v UTF-16. Jine
-        // kodovani nez UTF-8 nepozna, diakritika by v nem byla rozbita.
+        static void putAside(const std::filesystem::path& file)
+        {
+            std::error_code error;
+            std::filesystem::path aside = file;
+            aside += ".bak";
+            for (int copy = 2; std::filesystem::exists(aside, error); ++copy)
+            {
+                aside = file;
+                aside += "_" + std::to_string(copy) + ".bak";
+            }
+            std::filesystem::rename(file, aside, error);
+            if (!error)
+            {
+                Core::Log::warning("konzole: soubor je ted %s", Core::pathToUtf8(aside).c_str());
+            }
+        }
+
+        // Neprazdne radky souboru; nullopt = nejde precist, nebo neni cely v UTF-8.
         static std::optional<std::vector<std::string>> read(const std::filesystem::path& file)
         {
             std::ifstream in(file, std::ios::binary);
@@ -63,7 +79,8 @@ namespace GLibpp::Host
             return folder / Core::pathFromUtf8(std::string(name));
         }
 
-        // Chybejici soubor je prazdny, necitelny taky a ohlasi se.
+        // Chybejici soubor je prazdny. Necitelny taky, ohlasi se a dostane priponu
+        // .bak, aby ho pristi save neprepsalo.
         std::vector<std::string> load(std::string_view name) const
         {
             std::error_code ignored;
@@ -75,6 +92,7 @@ namespace GLibpp::Host
             if (!lines)
             {
                 Core::Log::warning("konzole: soubor %s nejde precist jako UTF-8", Core::pathToUtf8(path(name)).c_str());
+                putAside(path(name));
                 return {};
             }
             return *lines;

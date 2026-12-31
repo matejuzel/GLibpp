@@ -346,12 +346,14 @@ namespace GLibpp::Host
             std::vector<std::string> path;   // slova jmena
             Handler handler;
             ShowValue current;               // u "set ...": soucasna hodnota do napovedy
+            ShowValue note;                  // a poznamka k ni, viz addSetting
             std::string setting;             // u "set ...": jmeno nastaveni bez "set"
             bool listed = true;              // vypsat v "show help"?
         };
 
         std::vector<Entry> entries;
         std::vector<CommandHintLine> categories;
+        std::vector<CommandHintLine> keys;   // describeKey
 
         template <typename Value>
         static std::string written(const Value& value)
@@ -571,18 +573,37 @@ namespace GLibpp::Host
             categories.push_back({ std::move(word), std::move(description) });
         }
 
+        // Klavesa hry pro "show keys", vic jich oddeluje mezera ("W S A D").
+        // Jen popis, klavesu dal cte hra sama.
+        void describeKey(std::string names, std::string description)
+        {
+            keys.push_back({ std::move(names), std::move(description) });
+        }
+
+        const std::vector<CommandHintLine>& describedKeys() const noexcept
+        {
+            return keys;
+        }
+
         // Nastaveni: prikazy "set <name> <parametry>" a "show <name>".
         //   show(world)             soucasna hodnota jako text; stejny zapis
         //                           musi prijmout set (reset, save view, copy)
         //   set(world, arguments)   zmeni ji; false = argumenty nesedi, uzivatel
         //                           dostane info.parameters
-        void addSetting(CommandInfo info, ShowValue show, SetValue set)
+        //   note(world)             nepovinna: cim se hodnota ted neprojevi;
+        //                           prazdny text = nic
+        void addSetting(CommandInfo info, ShowValue show, SetValue set, ShowValue note = {})
         {
             const std::string name = info.name;
             const std::string parameters = info.parameters;
-            const auto print = [name, show](World& world, CommandOutput& out)
+            const auto print = [name, show, note](World& world, CommandOutput& out)
             {
                 out.print(name + " = " + show(world));
+                const std::string remark = note ? note(world) : std::string();
+                if (!remark.empty())
+                {
+                    out.print(remark);
+                }
             };
             CommandInfo showInfo{ .name = "show " + name, .description = info.description };
             info.name = "set " + name;
@@ -598,6 +619,7 @@ namespace GLibpp::Host
                     print(world, out);
                 },
                 .current = show,
+                .note = note,
                 .setting = name,
             });
             insert(Entry{
@@ -762,6 +784,11 @@ namespace GLibpp::Host
                 if (entry->current)
                 {
                     hint.facts.push_back({ "", "teď " + entry->current(world) });
+                }
+                const std::string remark = entry->note ? entry->note(world) : std::string();
+                if (!remark.empty())
+                {
+                    hint.facts.push_back({ "", remark });
                 }
                 if (words.size() == entry->path.size())
                 {

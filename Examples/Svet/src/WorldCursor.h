@@ -100,6 +100,12 @@ struct WorldCursor
             position.w = 1.0f;
         }
 
+        aim(solid, eye, ahead);
+    }
+
+    // Kurzor, ktery jede za pohledem, presune tam, kam se kamera diva.
+    void aim(const GLibpp::Physics::CollisionWorld& solid, const Vec4& eye, const Vec4& ahead)
+    {
         if (follows)
         {
             position = aimedPlace(solid, eye, ahead);

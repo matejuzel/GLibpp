@@ -296,6 +296,16 @@ namespace GLibpp::Host
             renderLinks.frameRates.update_reader();
             return renderLinks.frameRates.get_read_buffer();
         };
+        LogicTimeWindow logicTimes;   // vlakno logiky
+        consoleLinks.logicTimes = [&logicTimes]() { return logicTimes.last(); };
+        if (!settings.render.telemetryCsv.empty())
+        {
+            consoleLinks.telemetryOutput = "do " + settings.render.telemetryCsv;
+        }
+        else if (!settings.console.telemetryFolder.empty())
+        {
+            consoleLinks.telemetryOutput = "do složky " + settings.console.telemetryFolder + " u exe";
+        }
         consoleLinks.feedback = &consoleFeedback;
         consoleLinks.copyText = [&platform](const std::string& text) { platform.copyText(text); };
         consoleLinks.openChanged = [&platform](bool open) { platform.keepEscape(open); };
@@ -391,7 +401,7 @@ namespace GLibpp::Host
                 return std::make_unique<LogicPipeline<Game>>(game, input, textureStreaming, states);
             },
             [&platform, &resources, &game, &states, &textureStreaming, &settings, &backends, &consoleViews, &consoleFeedback, &consoleLinks,
-             &renderLinks, &renderSettingsChanged, &running](LogicPipeline<Game>& logic)
+             &renderLinks, &renderSettingsChanged, &logicTimes, &running](LogicPipeline<Game>& logic)
             {
                 OS::setThreadPriority(ThreadPriority::Highest);
 
@@ -478,7 +488,7 @@ namespace GLibpp::Host
                 const auto startLogicTelemetry = [&]()
                 {
                     const double reserveSteps = Render::InterpolationDelay::usable(settings.render.interpolationDelay);
-                    const bool writesCsv = !settings.render.telemetryCsv.empty();
+                    const bool writesCsv = !settings.render.telemetryCsv.empty() || !settings.render.telemetryFolder.empty();
                     Core::LogicTelemetry::Config config;
                     config.spikeMs = settings.render.telemetrySpikeMs;
                     config.lateSpikeMs = reserveSteps * 1000.0 / logicHz;
@@ -492,6 +502,11 @@ namespace GLibpp::Host
                         const std::string csvPath =
                             Core::telemetryCsvPathWithSuffix(settings.render.telemetryCsv, "-logika");
                         Core::writeTelemetryCsvFile(*logicTelemetry, csvPath, "telemetrie logiky");
+                    }
+                    else if (logicTelemetry && !settings.render.telemetryFolder.empty())
+                    {
+                        Core::writeTelemetryCsvToFolder(*logicTelemetry, settings.render.telemetryFolder,
+                                                        settings.title, "logika", "telemetrie logiky");
                     }
                     logicTelemetry.reset();
                 };
@@ -512,18 +527,21 @@ namespace GLibpp::Host
                         // kroku), ne okamzik vypoctu
                         timer.tickAndDispatchAction([&](double dt, double tickTime)
                         {
+                            const double begin = timer.sinceStart();
                             if (!logicTelemetry) [[likely]]
                             {
                                 logic.step(dt, tickTime);
+                                logicTimes.add(begin, timer.sinceStart());
                                 return;
                             }
-                            const double begin = timer.sinceStart();
                             logicTelemetry->beginFrame(begin, Core::telemetryLateMs(begin, tickTime));
                             logic.step(dt, tickTime, [&](Core::LogicPhase phase) noexcept
                             {
                                 logicTelemetry->endPhase(phase, timer.sinceStart());
                             });
-                            logicTelemetry->endFrame(timer.sinceStart(), logicStepIndex++);
+                            const double end = timer.sinceStart();
+                            logicTelemetry->endFrame(end, logicStepIndex++);
+                            logicTimes.add(begin, end);
                             Core::reportTelemetry(*logicTelemetry, "telemetrie logiky", "zasek kroku", "kroku");
                         });
 
@@ -536,6 +554,12 @@ namespace GLibpp::Host
                         if (renderingChanges && running.isRunning()) [[unlikely]]
                         {
                             renderSettingsChanged = false;
+                            const bool telemetryStarts = settings.render.telemetry && !usedRender.telemetry;
+                            if (telemetryStarts && !settings.console.telemetryFolder.empty())
+                            {
+                                settings.render.telemetryFolder = Core::pathToUtf8(
+                                    OS::executableDirectory() / Core::pathFromUtf8(settings.console.telemetryFolder));
+                            }
                             detail::changeRendering(rendering, backends, surroundings, logic, settings.render, usedRender);
                             if (usedRender.telemetry && !logicTelemetry)
                             {

@@ -121,7 +121,8 @@
 //
 // --prikazy <soubor> cte ze souboru prikazy konzole, i ty, ktere do nej za behu pribudou;
 // odpovedi pise do <soubor>.answers.
-// Skoro kazdy prepinac jde za behu zmenit v konzoli: "show settings" vypise vsechna nastaveni.
+// Skoro kazdy prepinac jde za behu zmenit v konzoli: "show settings" vypise vsechna nastaveni,
+// "show keys" klavesy.
 //
 // --castice 0 vypne mistni mlhu, prach, trist vodopadu a kour (castice.txt).
 //
@@ -593,6 +594,7 @@ namespace
                     return std::format("{} {:.3f} {:.3f}", written(state.position), state.yaw, state.pitch);
                 },
                 [this](ViewerState& state, const Arguments& arguments) { return moveCamera(state, arguments); });
+            describeKeys(commands);
             registerLensCommands(commands);
             commands.addSetting({
                 .name = "walk",
@@ -615,7 +617,12 @@ namespace
                 .choices = { "off", "on", "0", "0.5", "1", "2", "4" },
             },
                 [](ViewerState& state) { return state.shadows ? std::format("{:g}", state.softness) : std::string("off"); },
-                [](ViewerState& state, const Arguments& arguments) { return setShadows(state, arguments); });
+                [](ViewerState& state, const Arguments& arguments) { return setShadows(state, arguments); },
+                [](ViewerState& state)
+                {
+                    const bool withoutSun = state.shadows && state.shadowRange <= 0.0f;
+                    return std::string(withoutSun ? "slunce a měsíc teď stín nevrhají, shadows range je 0" : "");
+                });
             commands.addVariable("shadows range",
                 "dosah stínů slunce a měsíce v metrech, 0 = bez nich; po startu se --stiny 0 zapni i set shadowmap 4096",
                 [](ViewerState& state) -> float& { return state.shadowRange; }, 0.0, kLongestShadows);
@@ -666,6 +673,38 @@ namespace
                     [this](ViewerState& state, const Arguments& arguments) { return setWeather(state, arguments); });
             }
             registerObjectCommands(commands);
+        }
+
+        void describeKeys(Host::CommandTable<ViewerState>& commands) const
+        {
+            commands.describeKey("W S A D", "let nebo chůze");
+            commands.describeKey("E Q", "nahoru a dolů, jen při letu; nahoru i mezerník");
+            commands.describeKey("Shift Ctrl", "rychle a pomalu");
+            commands.describeKey("F", "chůze, nebo let");
+            commands.describeKey("G", "kamera při letu prochází vším");
+            commands.describeKey("C", "zastaví a pustí čas");
+            commands.describeKey("K", "měkkost okrajů stínu");
+            commands.describeKey("N", "normálové mapy");
+            commands.describeKey("O", "odlesky");
+            if (!hand.empty())
+            {
+                commands.describeKey("L", "pochodeň v ruce");
+            }
+            if (!climate.kinds.empty())
+            {
+                commands.describeKey("+ -", "čas dopředu a zpět");
+                commands.describeKey("T", "další část dne");
+                commands.describeKey("P", "další počasí");
+            }
+            else
+            {
+                commands.describeKey("+ -", "rychlost letu");
+            }
+            commands.describeKey("R", "drž: šipky a PageUp / PageDown kurzor ve světě otáčejí, jinak ho posouvají");
+            commands.describeKey("NUM1 NUM2 NUM3 NUM4 NUM6 NUM7 NUM8 NUM9", "posun a otáčení kurzoru ve světě");
+            commands.describeKey("Enter NUM5", "kurzor ve světě jede za pohledem, nebo stojí");
+            commands.describeKey("kolečko", "rychlost letu");
+            commands.describeKey("Esc", "se zavřenou konzolí a volným kurzorem ukončí program");
         }
 
         // Cim se kamera diva: "set camera fov 34.2".
@@ -817,6 +856,7 @@ namespace
                 out.fail("čekám jméno modelu, nabídka se ukáže při psaní");
                 return;
             }
+            state.cursor.aim(solid, state.position, forwardOf(state.yaw, state.pitch));   // kurzor zapnuty v temze kroku
             state.placed.push_back({ .model = size_t(model - models.begin()), .place = state.cursor.place() });
             out.print(std::format("{}: {} na {}", state.placed.size(), model->name, written(state.cursor.position)));
         }
