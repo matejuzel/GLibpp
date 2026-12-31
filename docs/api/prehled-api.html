@@ -22,7 +22,7 @@
 <p class="meta"><a href="index.html">API enginu</a> › Přehled API s příklady</p>
 <h1>Přehled API s příklady</h1>
 <p class="lead">Každá metoda, kterou aplikace od enginu používá: k čemu je, co znamenají její parametry a krátký příklad.</p>
-<p class="meta">Stav k 2026-12-31, commit <code>d8bb4f7</code>. Položka backlogu: <code>Dokumentace-9</code>.</p>
+<p class="meta">Stav k 2026-12-31, commit <code>55a6831</code>. Položka backlogu: <code>Dokumentace-9</code>.</p>
 
 <h2>Proč</h2>
 <p>Ostatní stránky vykládají souvislosti. Tahle je na hledání: víš, co chceš udělat, a potřebuješ vědět, kterou metodou a jak. Závazný kontrakt zůstává v komentáři u deklarace. Stručný výčet všech rozhraní včetně vnitřních je ve schématu v záložce <a href="../schema/aplikace.html#p6">6 · API</a>.</p>
@@ -74,8 +74,8 @@
 
 <h3 id="runwithbackend">runWithBackend</h3>
 <p><span class="thr window">okno</span></p>
-<p><code>void Host::runWithBackend(Game&amp; game, Settings settings, BackendRequest request)</code></p>
-<p>Spustí hru: vybere backend (čím se kreslí) a prezentér (jak se obraz dostane na obrazovku), otevře okno a běží, dokud hra neskončí. Vrátí se až po úklidu. Když se něco nepovede při startu nebo když vyhodí výjimku kód hry, vyhodí ji tady znovu, takže ji má <code>main</code> zachytit a ukázat.</p>
+<p><code>void Host::runWithBackend(Game&amp; game, const Settings&amp; settings, BackendRequest request)</code></p>
+<p>Spustí hru: vybere backend (čím se kreslí) a prezentér (jak se obraz dostane na obrazovku), otevře okno a běží, dokud hra neskončí. S konzolí (<code>settings.console</code>) jde backend za běhu vyměnit příkazem <code>set backend opengl</code>; hra ani její čas o tom nevědí, jen se na chvíli zastaví obraz. <code>drawListCapacity</code> se pak zavolá znovu. Vrátí se až po úklidu. Když se něco nepovede při startu nebo když vyhodí výjimku kód hry, vyhodí ji tady znovu, takže ji má <code>main</code> zachytit a ukázat.</p>
 <table>
   <tr><th>Parametr</th><th>Význam</th></tr>
   <tr><td><code>game</code></td><td>tvoje hra; musí existovat po celou dobu volání</td></tr>
