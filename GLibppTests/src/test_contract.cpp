@@ -182,6 +182,19 @@ namespace
                   && res.materialRegister({ .shader = Id::Solid, .softDistance = INFINITY }) == Assets::MATERIAL_HANDLE_INVALID
                   && res.materialRegister({ .shader = Id::Solid, .softDistance = 1.5f }) != Assets::MATERIAL_HANDLE_INVALID,
                   "material se zapornym nebo nekonecnym mekkym okrajem se odmitne");
+            const auto distorts = [&](float distortion)
+            {
+                return res.materialRegister({ .shader = Id::TexturedLitColored, .blend = true, .distortion = distortion })
+                    != Assets::MATERIAL_HANDLE_INVALID;
+            };
+            check(distorts(0.0f) && distorts(0.5f) && !distorts(-0.5f) && !distorts(NAN) && !distorts(INFINITY),
+                "material se zapornym nebo nekonecnym zkreslenim se odmitne");
+            const auto ripples = [&](float scale)
+            {
+                return res.materialRegister({ .shader = Id::TexturedLitColored, .secondNormalScale = scale }) != Assets::MATERIAL_HANDLE_INVALID;
+            };
+            check(ripples(0.0f) && ripples(1.7f) && !ripples(-1.0f) && !ripples(NAN) && !ripples(INFINITY),
+                "material se zapornym nebo nekonecnym meritkem druhe vrstvy se odmitne");
             const auto fades = [&](float start, float end)
             {
                 return res.materialRegister({ .shader = Id::Solid, .nearFadeStart = start, .nearFadeEnd = end })

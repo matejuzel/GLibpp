@@ -2,6 +2,7 @@
 
 #include "MeshData.h"
 #include "Material.h"
+#include "Font.h"
 #include "Bounds.h"
 #include "ResourceHandles.h"
 #include "StableRegistry.h"
@@ -16,6 +17,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cstdint>
+#include <memory>
 #include <utility>
 #include <vector>
 
@@ -154,7 +156,8 @@ namespace GLibpp::Assets
                 && material.vertexShader != nullptr;
             const bool textureOk = isNoneOrValid(material.texture);
             const bool normalMapOk = isNoneOrValid(material.normalMap);
-            const bool numbersOk = std::isfinite(material.normalStrength)
+            const bool numbersOk = material.alphaThreshold >= 0.0f && material.alphaThreshold <= 1.0f
+                && std::isfinite(material.normalStrength)
                 && std::isfinite(material.specular)
                 && std::isfinite(material.shininess)
                 && std::isfinite(material.secondNormalScale) && material.secondNormalScale >= 0.0f
@@ -296,6 +299,25 @@ namespace GLibpp::Assets
             return textures.add(std::move(texture));
         }
 
+        // Pismo pro DrawList::drawText. Obrazek znaku se zaregistruje jako
+        // bezna textura. Ukazatel plati po celou dobu uloziste. Neplatna data
+        // (FontData::isValid) jsou chyba programatora: vrati nullptr, se
+        // kterym drawText nic nekresli.
+        const Font* fontRegister(FontData&& font)
+        {
+            if (rejected(isFrozen(), Misuse::AfterFreeze, "fontRegister"))
+            {
+                return nullptr;
+            }
+            if (rejected(!font.isValid(), Misuse::InvalidFont, "fontRegister"))
+            {
+                return nullptr;
+            }
+            const TextureHandle atlas = textures.add(std::move(font.atlas));
+            fonts.push_back(std::make_unique<Font>(atlas, std::move(font.glyphs), font.lineHeight));
+            return fonts.back().get();
+        }
+
         // Kanonicka data textury; handle musi byt platny (viz uvod tridy).
         // U streamovaneho mista jsou prazdna (width = height = 0), u dynamicke
         // textury (capture) zamerne zastarala - obsah zna jen backend.
@@ -435,6 +457,7 @@ namespace GLibpp::Assets
             InvalidMaterial,
             InvalidStaticInstance,
             BakedMeshChanged,
+            InvalidFont,
         };
 
         static constexpr uint32_t kNoTint = 0xFFFFFFFFu;
@@ -477,6 +500,7 @@ namespace GLibpp::Assets
                 "neplatny material (shader mimo FragmentShaderId, chybejici vertex shader nebo cizi textura)",
                 "instance staticke sady ma cizi mesh nebo material",
                 "zmena meshe zapeceneho ve staticke sade",
+                "neplatna data pisma (obrazek, poradi znaku, vyska radku nebo chybejici otaznik)",
             };
             const uint32_t bit = 1u << static_cast<uint32_t>(kind);
             if ((reported.fetch_or(bit, std::memory_order_relaxed) & bit) == 0)
@@ -493,6 +517,7 @@ namespace GLibpp::Assets
         Core::StableRegistry<TextureData> textures;
         Core::StableRegistry<Material> materials;
         Core::StableRegistry<StaticSet> staticSets;
+        std::vector<std::unique_ptr<Font>> fonts;              // hra drzi ukazatele, adresa se nesmi zmenit
         std::vector<uint8_t> meshInStaticSet;                  // podle indexu handlu meshe
         size_t largestRun = 0;
 

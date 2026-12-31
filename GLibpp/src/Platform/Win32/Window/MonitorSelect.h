@@ -18,7 +18,7 @@ namespace GLibpp::Platform
     //   "smallest"   obrazovka s nejmensi plochou; pri shode ma prednost ta,
     //                ktera neni hlavni. Okno tak nezabira hlavni, typicky
     //                vetsi obrazovku. Rozmery jsou takove, jak je system
-    //                hlasi aplikaci (pri skalovani DPI logicke, ne fyzicke).
+    //                hlasi aplikaci (viz WindowWin32::useRealPixels).
     //   "primary"    hlavni obrazovka; kdyz zadna neni oznacena, prvni v seznamu
     //   "secondary"  prvni obrazovka, ktera neni hlavni
     //   "0", "1"...  poradi v seznamu

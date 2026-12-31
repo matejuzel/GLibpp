@@ -10,6 +10,7 @@
 #include "DefaultLight.h"
 #include "Fog.h"
 #include "FragmentShaderId.h"
+#include "Material.h"
 #include "ResourceHandles.h"
 #include "PointLight.h"
 #include "ShadowMap.h"
@@ -205,6 +206,7 @@ namespace GLibpp::Render
 
         // alfa test kresleni (Assets::Material::alphaTest), taky z materialu
         bool alphaTest = false;
+        uint32_t alphaTestLevel = Assets::Material{}.alphaTestLevel();   // 1 az 255, zustane alfa >= uroven
 
         // nekreslit rub (Assets::Material::cullBack), taky z materialu; stinovy pruchod kresli obe strany
         bool cullBack = false;

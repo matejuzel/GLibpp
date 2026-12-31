@@ -80,6 +80,7 @@ namespace StaticSetTest
         } target;
 
         std::vector<Drawn> drawn;
+        std::vector<float> scroll;     // posun U, se kterym se kreslilo; ke kazdemu z drawn
         std::vector<size_t> batches;   // jen volani drawMeshBatch
         size_t calls = 0;
 
@@ -96,6 +97,7 @@ namespace StaticSetTest
                 std::fill(d.model, d.model + 16, 12345.0f);
             }
             drawn.push_back(d);
+            scroll.push_back(drawingState.uvOffset.u);
         }
 
         void drawMesh(Render::DrawingState& drawingState, Assets::MeshHandle mesh, const Mtx4& m, Color c, bool wired)
@@ -115,6 +117,7 @@ namespace StaticSetTest
         }
 
         void drawAxis(Render::DrawingState&, const Mtx4&) {}
+        void drawQuads(const Render::DrawingState&, const Render::OverlayQuad*, uint32_t) noexcept {}
         void clear(Render::DrawingState&) {}
 
         bool targetIsValid(Render::TargetHandle) const
@@ -362,6 +365,7 @@ namespace StaticSetTest
         list.drawStatic(set);
         Recorder backend;
         backend.drawn.reserve(3000);
+        backend.scroll.reserve(3000);
         backend.batches.reserve(3000);
         Render::DrawingState drawingState;
         drawingState.depthbufferHandle = Render::TargetHandle{ 2, 0 };
@@ -653,6 +657,133 @@ namespace StaticSetTest
         check(zero(state.uvOffset), "pohyb textury: material bez pohybu nezdedi posun predchoziho");
     }
 
+    // Faze pohybu instance (MeshInstance::motionPhase, Funkce-72) a pohyb druhe
+    // vrstvy normalove mapy (Funkce-71): zapecena sada i jednotlive commandy.
+    void testMotionPhase()
+    {
+        constexpr float kPhases[] = { 0.0f, 0.0f, 2.0f, 2.0f, std::numeric_limits<float>::quiet_NaN(), 0.0f };
+        constexpr float kScroll[] = { 0.25f, 0.25f, 0.75f, 0.75f, 0.25f, 0.25f };   // rychlost 0.25, cas 1
+        const Assets::TextureMotion flow{ .scrollU = 0.25f };
+
+        // Posun U kazde instance (podle jeji barvy) a pocet volani backendu.
+        struct Result
+        {
+            float scroll[6] = { -1.0f, -1.0f, -1.0f, -1.0f, -1.0f, -1.0f };
+            size_t calls = 0;
+            size_t drawn = 0;
+            Assets::UvOffset second;
+        };
+        const auto run = [&](const Assets::Material& description, bool baked)
+        {
+            World w(1, false);
+            const Assets::MaterialHandle material = w.resources.materialRegister(description);
+            std::vector<MeshInstance> objects;
+            for (int i = 0; i < 6; ++i)
+            {
+                MeshInstance m;
+                m.mesh = w.objects[0].mesh;
+                m.material = material;
+                m.localTransform = Mtx4::Translation(3.0f * float(i) - 7.0f, 3.0f, -30.0f);
+                m.color = Color(uint8_t(i), 0, 0);
+                m.motionPhase = kPhases[i];
+                objects.push_back(m);
+            }
+            Render::DrawList list(16);
+            frame(list, kViews[0]);
+            list.setAnimationTime(1.0);
+            if (baked)
+            {
+                list.drawStatic(w.resources.staticSetRegister(objects));
+            }
+            else
+            {
+                for (const MeshInstance& m : objects)
+                {
+                    list.drawMesh(Mtx4::Identity(), m);
+                }
+            }
+            Recorder got;
+            Render::DrawingState state;
+            state.depthbufferHandle = { 0, 0 };
+            Render::SubmitState submit;
+            MeshDrawItem arena[16];
+            Render::submitDrawList(got, state, list.begin(), list.end(), w.resources, arena, 16, submit);
+            Result result;
+            result.calls = got.calls;
+            result.drawn = got.drawn.size();
+            result.second = state.secondNormalOffset;
+            for (size_t i = 0; i < got.drawn.size(); ++i)
+            {
+                for (int k = 0; k < 6; ++k)
+                {
+                    if (got.drawn[i].color == Color(uint8_t(k), 0, 0).toRGBA())
+                    {
+                        result.scroll[k] = got.scroll[i];
+                    }
+                }
+            }
+            return result;
+        };
+        const auto matches = [&](const Result& result)
+        {
+            bool same = result.drawn == 6;
+            for (int i = 0; i < 6; ++i)
+            {
+                same = same && std::fabs(result.scroll[i] - kScroll[i]) < 1e-5f;
+            }
+            return same;
+        };
+        for (const bool baked : { false, true })
+        {
+            const std::string how = baked ? "faze pohybu, sada: " : "faze pohybu: ";
+            const Result plain = run({ .motion = flow }, baked);
+            check(matches(plain), how + "kazda instance je v pohybu o svou fazi napred, neplatna = 0");
+            const size_t expected = baked ? 2 : 3;   // sada seradi stejne faze k sobe
+            check(plain.calls == expected, how + "stejna faze jde jednou davkou (" + std::to_string(plain.calls) + ")");
+            const Result blended = run({ .shader = Assets::FragmentShaderId::TexturedLitColored, .blend = true, .motion = flow }, baked);
+            check(matches(blended), how + "plati i pro pruhledne");
+            const Result still = run({}, baked);
+            check(still.drawn == 6 && still.calls == 1 && still.scroll[2] == 0.0f, how + "bez pohybu davky nedeli");
+            const Result off = run({ .secondNormalMotion = flow }, baked);
+            check(off.drawn == 6 && off.calls == 1, how + "vypnuta druha vrstva davky nedeli");
+            const Result second = run({ .secondNormalScale = 2.0f, .secondNormalMotion = flow }, baked);
+            check(second.calls == expected && second.scroll[2] == 0.0f, how + "plati i pro pohyb druhe vrstvy normalove mapy");
+            const float last = baked ? 0.75f : 0.25f;   // sada kresli fazi 2 posledni
+            check(std::fabs(second.second.u - last) < 1e-5f && second.second.v == 0.0f, how + "druha vrstva ma svuj pohyb");
+        }
+    }
+
+    // DrawList::setNormalMaps(false): zkreslujicimu povrchu mapa zustane, ostatnim ne.
+    void testNormalMapsOff()
+    {
+        for (const bool blend : { true, false })
+        {
+            World w(1, false);
+            Assets::TextureData flat;
+            flat.width = 1;
+            flat.height = 1;
+            flat.pixels = { 0xFF8080FFu };
+            const Assets::TextureHandle map = w.resources.textureRegister(std::move(flat));
+            MeshInstance m = w.objects[0];
+            m.material = w.resources.materialRegister({
+                .shader = Assets::FragmentShaderId::TexturedLitColored,
+                .blend = blend,
+                .normalMap = map,
+                .distortion = 0.5f,
+            });
+            Render::DrawList list(4);
+            list.setNormalMaps(false);
+            list.drawMesh(Mtx4::Identity(), m);
+            Recorder got;
+            Render::DrawingState state;
+            Render::SubmitState submit;
+            MeshDrawItem arena[4];
+            Render::submitDrawList(got, state, list.begin(), list.end(), w.resources, arena, 4, submit);
+            const Assets::TextureHandle expected = blend ? map : Assets::TEXTURE_HANDLE_INVALID;
+            check(state.normalMap == expected, blend ? "zkresleni: vypnute normalove mapy ho nezrusi" : "zkresleni bez michani normalove mapy nedrzi");
+        }
+    }
+
     void testImage()
     {
         World w(600, false);
@@ -682,6 +813,8 @@ namespace GLibppTests
         StaticSetTest::testBlendedLast();
         StaticSetTest::testDetailLevels();
         StaticSetTest::testTextureMotion();
+        StaticSetTest::testMotionPhase();
+        StaticSetTest::testNormalMapsOff();
         StaticSetTest::testImage();
     }
 

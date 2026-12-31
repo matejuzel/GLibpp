@@ -689,6 +689,7 @@ namespace GLibpp::Render
             tmpl.tint = drawingState.textureTint;
             tmpl.diffuse = drawingState.lightDiffuse;
             tmpl.ambient = drawingState.lightAmbient;
+            tmpl.alphaTestLevel = drawingState.alphaTestLevel;
             tmpl.offsetU = drawingState.uvOffset.u;
             tmpl.offsetV = drawingState.uvOffset.v;
             const Assets::VertexBlock vertexBlock = drawingState.vertexBlock(*drawingState.vertexShader);

@@ -56,6 +56,9 @@ private:
     std::function<void(Input::KeyMap, bool)> onKeyEvent;
     std::function<void()> onClose;
     std::function<void(uint32_t width, uint32_t height)> onResize;
+    std::function<void(char32_t, Input::KeyMap)> onCharacter;
+    bool textInput = false;   // enableTextInput
+    bool escapeSwallowed = false;   // posledni Esc patril zamku kurzoru
     std::function<void()> onFocusLost; // WM_KILLFOCUS - viz registerRawInputDevices
     std::function<void()> onFocusGained; // WM_SETFOCUS
     std::function<void()> onDevicesChanged; // WM_DEVICECHANGE (DBT_DEVNODES_CHANGED)
@@ -256,6 +259,12 @@ public:
     // Jen jednou, po build, na vlakne okna. Selhani registrace raw inputu:
     // std::runtime_error (chyba prostredi pri startu).
     void enableMouseLook();
+
+    // Psani textu: od te chvile okno hlasi napsane znaky (vcetne Backspace,
+    // Tab, Enter a Esc) i s klavesou, ktera znak dokoncila. Klavesy pres
+    // setKeyCallback chodi dal. Selhani jako enableMouseLook.
+    void enableTextInput();
+    void setCharacterCallback(std::function<void(char32_t character, Input::KeyMap key)> cb) noexcept;
     void setMouseMotionCallback(std::function<void(int dx, int dy)> cb) noexcept;
     void setMouseLockCallback(std::function<void(bool locked)> cb) noexcept;
 
@@ -304,8 +313,14 @@ public:
         return hdc;
     }
 
-    // Jedna obrazovka, jak ji hlasi Windows (aplikace neni DPI-aware, takze
-    // pri zvetseni zobrazeni jde o logicke rozmery, ne fyzicke pixely).
+    // Rekne Windows, ze program pocita ve skutecnych pixelech obrazovky. Bez
+    // toho system pri zvetseni zobrazeni (125 %, 150 %) hotovy obraz okna
+    // roztahne a rozmaze. Plati pro cely proces; volat pred prvnim oknem a pred
+    // getMonitorInfoList. Selhani se jen ohlasi, okno pak bude rozmazane.
+    static void useRealPixels() noexcept;
+
+    // Jedna obrazovka, jak ji hlasi Windows: po useRealPixels ve skutecnych
+    // pixelech, bez nej zmensena o zvetseni zobrazeni.
     struct MonitorData
     {
         HMONITOR handle;      // Unikátní identifikátor ve Win32

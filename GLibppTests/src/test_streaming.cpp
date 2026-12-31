@@ -32,6 +32,10 @@ namespace Core = GLibpp::Core;
 namespace Render = GLibpp::Render;
 using Assets::TextureHandle;
 
+// krok logiky 60 Hz a kolik takovych kroku trva prvni odstup po selhani (2 s)
+constexpr double kStep = 1.0 / 60.0;
+constexpr uint32_t kRetrySteps = 120;
+
 namespace
 {
 
@@ -271,15 +275,15 @@ namespace
         check(streamer.applyResults(backend, 2) == 0 && backend.calls.size() == 1 && backend.calls[0].kind == 'e' && backend.calls[0].slot == b,
             "streaming: nepovedene nacteni misto vyprazdni (kresli se nahradni textura)");
         check(streaming.isLoadRequested(b), "streaming: logika o selhani vi az na zacatku dalsiho kroku");
-        streaming.beginStep();
+        streaming.beginStep(kStep);
         check(!streaming.isLoadRequested(b), "streaming: po hlaseni o selhani uz misto neni pozadovane");
         check(!streaming.load(b, "w4"), "streaming: hned po selhani se misto nenacita (odstup)");
-        for (uint32_t i = 1; i < Render::TextureStreaming::kRetryDelaySteps; ++i)
+        for (uint32_t i = 1; i < kRetrySteps; ++i)
         {
-            streaming.beginStep();
+            streaming.beginStep(kStep);
         }
-        check(!streaming.load(b, "w4"), "streaming: odstup trva kRetryDelaySteps kroku");
-        streaming.beginStep();
+        check(!streaming.load(b, "w4"), "streaming: odstup trva kRetrySteps kroku");
+        streaming.beginStep(kStep);
         check(streaming.load(b, "w4") && streaming.isLoadRequested(b), "streaming: po odstupu se misto zase nacita (dalsi pokus)");
         while (streamer.workOne()) {}
         streamer.applyResults(backend, 2);
@@ -289,7 +293,7 @@ namespace
             "streaming: priprava selhani starsiho pozadavku");
         check(streaming.load(a, "w6"), "streaming: novejsi load tehoz mista");
         streamer.applyResults(backend, 2);   // selhani pozadavku "chyba" dojde logice
-        streaming.beginStep();
+        streaming.beginStep(kStep);
         check(streaming.isLoadRequested(a), "streaming: selhani starsiho pozadavku nezrusi novejsi");
         while (streamer.workOne()) {}
         streamer.applyResults(backend, 2);
@@ -301,12 +305,12 @@ namespace
         while (streamer.workOne()) {}
         check(streamer.applyResults(backend, 4) == 0, "streaming: textura, kterou backend nenahral, se do rozpoctu nepocita");
         check(backend.calls.size() == 3 && backend.calls[2].kind == 'e', "streaming: po selhani backendu se misto vyprazdni");
-        streaming.beginStep();
+        streaming.beginStep(kStep);
         check(!streaming.isLoadRequested(b), "streaming: selhani backendu dojde logice");
         backend.failStream = false;
-        for (uint32_t i = 0; i < Render::TextureStreaming::kRetryDelaySteps; ++i)
+        for (uint32_t i = 0; i < kRetrySteps; ++i)
         {
-            streaming.beginStep();
+            streaming.beginStep(kStep);
         }
 
         // rozpocet snimku pocita jen nahrani - pusteni pred nim ho nevycerpa
@@ -488,7 +492,7 @@ namespace GLibppTests
         Render::TextureStreaming streaming(res, &fakeLoad);
         Render::TextureStreamer<RecordingBackend> streamer(streaming);
         RecordingBackend backend;
-        constexpr uint32_t d = Render::TextureStreaming::kRetryDelaySteps;
+        constexpr uint32_t d = kRetrySteps;
 
         // kolik kroku po hlaseni o selhani load zase projde
         auto failAndMeasure = [&]()
@@ -496,25 +500,25 @@ namespace GLibppTests
             check(streaming.load(a, "chyba"), "odstup: load projde");
             while (streamer.workOne()) {}
             streamer.applyResults(backend, 4);
-            streaming.beginStep();
+            streaming.beginStep(kStep);
             uint32_t steps = 0;
             while (!streaming.load(a, "chyba") && steps < 100000)
             {
-                streaming.beginStep();
+                streaming.beginStep(kStep);
                 ++steps;
             }
             return steps;
         };
         const uint32_t first = failAndMeasure();
         const uint32_t second = failAndMeasure();
-        check(first == d, "odstup: prvni selhani = kRetryDelaySteps kroku");
+        check(first == d, "odstup: prvni selhani = kRetrySteps kroku");
         check(second == 2 * d, "odstup: druhe selhani v rade odstup zdvojnasobi");
         while (streamer.workOne()) {}
         streamer.applyResults(backend, 4);
-        streaming.beginStep();
+        streaming.beginStep(kStep);
         for (uint32_t i = 0; i < 4 * d; ++i)
         {
-            streaming.beginStep();
+            streaming.beginStep(kStep);
         }
         check(streaming.release(a), "odstup: release");
         const uint32_t afterRelease = failAndMeasure();
@@ -565,7 +569,7 @@ namespace GLibppTests
         while (streamer.workOne()) {}
         check(streamer.applyResults(backend, 4) == 0 && backend.calls.size() == 2 && backend.calls[1].kind == 'e',
             "nahravani: nepovedene nahrani se nezapoji a misto se vyprazdni");
-        streaming.beginStep();
+        streaming.beginStep(kStep);
         check(!streaming.isLoadRequested(a), "nahravani: nepovedene nahrani dojde logice");
         gUpload = nullptr;
     }

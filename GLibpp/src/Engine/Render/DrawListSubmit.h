@@ -157,6 +157,7 @@ namespace GLibpp::Render
         DepthAsFramebuffer,    // SetFramebuffer: hloubkovy target (nema barvu)
         ColorAsDepthbuffer,    // SetDepthbuffer: barevny target (nema hloubku)
         UnknownStaticSet,      // DrawStatic, CastShadows, AddPointLight: sada neni v ulozisti
+        UnknownImage,          // DrawQuads: textura neni v ulozisti
         Count
     };
 
@@ -324,6 +325,7 @@ namespace GLibpp::Render
                     "SetFramebuffer s hloubkovym targetem",
                     "SetDepthbuffer s barevnym targetem",
                     "DrawStatic, CastShadows nebo AddPointLight se sadou, ktera neni v ulozisti",
+                    "drawImage s texturou, ktera neni v ulozisti",
                 };
                 static_assert(std::size(kWhat) == static_cast<size_t>(SubmitMisuse::Count));
 
@@ -721,6 +723,7 @@ namespace GLibpp::Render
                 drawingState.fragmentShader = material.shader;
                 drawingState.vertexShader = material.vertexShader;
                 drawingState.alphaTest = material.alphaTest;
+                drawingState.alphaTestLevel = material.alphaTestLevel();
                 drawingState.blend = material.blend;
                 drawingState.softDistance = material.softDistance;
                 drawingState.secondNormalScale = material.secondNormalScale;
@@ -732,7 +735,7 @@ namespace GLibpp::Render
                 drawingState.shadowOpacity = material.shadowOpacity;
                 drawingState.uvOffset = material.motion.at(motionTime);
                 drawingState.texture = t;
-                drawingState.normalMap = (normalMaps || material.distortion > 0.0f) && material.normalStrength != 0.0f ? withContent(material.normalMap) : Assets::TEXTURE_HANDLE_INVALID;
+                drawingState.normalMap = (normalMaps || (material.distortion > 0.0f && material.blend)) && material.normalStrength != 0.0f ? withContent(material.normalMap) : Assets::TEXTURE_HANDLE_INVALID;
                 drawingState.normalStrength = material.normalStrength;
                 drawingState.specular = specular ? material.specular : 0.0f;
                 drawingState.shininess = material.shininess;
@@ -815,6 +818,18 @@ namespace GLibpp::Render
             static void execSetSpecular(DrawListReplay& r, const Cmd& c)
             {
                 r.specular = c.flag.enabled;
+            }
+
+            static void execDrawQuads(DrawListReplay& r, const Cmd& c)
+            {
+                const Assets::TextureHandle texture = c.quads.texture;
+                if (texture != Assets::TEXTURE_HANDLE_INVALID && !r.resources.textureIsValid(texture)) [[unlikely]]
+                {
+                    r.misuse(SubmitMisuse::UnknownImage, texture);
+                    return;
+                }
+                r.drawingState.texture = r.withContent(texture);
+                r.backend.drawQuads(r.drawingState, c.quads.first, c.quads.count);
             }
 
             static void execSetDebugTint(DrawListReplay& r, const Cmd& c)
@@ -1143,6 +1158,7 @@ namespace GLibpp::Render
                 &DrawListReplay::execAddPointLight,
                 &DrawListReplay::execSetNormalMaps,
                 &DrawListReplay::execSetSpecular,
+                &DrawListReplay::execDrawQuads,
             };
             static_assert(std::size(kDispatch) == static_cast<size_t>(Cmd::Kind::Count),
                 "dispatch tabulka musi pokryvat vsechny druhy commandu");

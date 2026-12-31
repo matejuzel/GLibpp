@@ -45,6 +45,7 @@ namespace GLibpp::Render
         // jmeno do titulku okna (musi souhlasit s Host::backendName)
         static constexpr const char* kBackendName = "OpenGL";
         static constexpr bool kDrawsDistortion = true;
+        static constexpr bool kDrawsOverlay = true;
 
         using Target = RenderTargetGL;
 
@@ -371,6 +372,7 @@ namespace GLibpp::Render
             texture->image.reset();
             if (const TargetHandle t = std::exchange(texture->target, TARGET_INVALID); targets.isValid(t))
             {
+                behindOf = nullptr;
                 targets.remove(t);
                 geometry.forgetTargets();
             }
@@ -411,7 +413,7 @@ namespace GLibpp::Render
             const Target* behind = nullptr;
             if (drawingState.distorts(wired))
             {
-                behind = textures.find(drawingState.normalMap) ? pictureBehind(*color) : nullptr;
+                behind = Assets::usesNormalMap(drawingState.fragmentShader) && textures.find(drawingState.normalMap) ? pictureBehind(*color) : nullptr;
                 if (!behind)
                 {
                     return;
@@ -438,6 +440,19 @@ namespace GLibpp::Render
                 behindOf = nullptr;
                 geometry.drawAxis(drawingState, *color, transform);
             }
+        }
+
+        void drawQuads(const DrawingState& drawingState, const OverlayQuad* quads, uint32_t count) noexcept
+        {
+            const Target* const color = colorTarget(drawingState.framebufferHandle);
+            const bool hasImage = drawingState.texture != Assets::TEXTURE_HANDLE_INVALID;
+            const uint32_t texture = hasImage ? sampledTexture(drawingState.texture) : 0;
+            if (!color || (hasImage && texture == 0) || texture == color->texture)
+            {
+                return;
+            }
+            behindOf = nullptr;
+            geometry.drawQuads(*color, drawingState.getViewport(), texture, quads, count);
         }
 
         // kopie na GPU; jiny rozmer nebo druh targetu se preskoci
@@ -525,6 +540,7 @@ namespace GLibpp::Render
         // Radek 0 textury je nahore (GeometryPipelineGL), nic se neprevraci.
         PresentImage finishFrame(TargetHandle h) noexcept
         {
+            behindOf = nullptr;
             Target* color = target(h);
             if (!color || color->readback.empty())
             {

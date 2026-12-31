@@ -513,14 +513,21 @@ float fogAmount()
     return amount > 0.0 ? amount : 0.0;   // NaN = bez mlhy, jako Fog.h
 }
 
+// Prah alfy pro prolozenou texturu: tesne nad zadanou urovni (na kraji opakovane
+// textury se primicha protejsi), ale uplne nepruhledny bod projde vzdy.
+float alphaCut()
+{
+    return min((u[4].z + 2.05) / 255.0, 0.998);
+}
+
 // Alfa test s vic vzorky na pixel: tvar z textury (uroven 0) se rozhodne v miste
-// kazdeho vzorku zvlast (prah tesne nad pulkou: na kraji opakovane textury se primicha protejsi), okraj listu je pak vyhlazeny jako hrana trojuhelniku.
+// kazdeho vzorku zvlast (prah alphaCut), okraj listu je pak vyhlazeny jako hrana trojuhelniku.
 int alphaCoverage()
 {
     int mask = 0;
     for (int i = 0; i < samples(); ++i)
     {
-        if (textureLod(image, interpolateAtSample(vUv, i), 0.0).a > 0.51)
+        if (textureLod(image, interpolateAtSample(vUv, i), 0.0).a > alphaCut())
         {
             mask |= 1 << i;
         }
@@ -608,7 +615,7 @@ void main()
     {
         // Mapa stinu: jen hloubka. Drobne listi je mensi nez jeji texel, nejblizsi
         // bod textury by se s kazdym posunem trefil jinam a stin by blikal.
-        if (u[4].z != 0.0 && u[5].z != 0.0 && texture(image, vUv).a < 0.4)
+        if (u[4].z != 0.0 && u[5].z != 0.0 && texture(image, vUv).a < u[4].z / 320.0)
         {
             discard;
         }
@@ -636,7 +643,7 @@ void main()
                 discard;
             }
         }
-        else if (nearestTexel().a < 128)
+        else if (float(nearestTexel().a) < u[4].z)
         {
             discard;   // AlphaTested.h
         }

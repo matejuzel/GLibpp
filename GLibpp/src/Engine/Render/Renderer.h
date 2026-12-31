@@ -59,6 +59,9 @@ namespace GLibpp::Render
         // Rozdeleny pohled (SplitView.h, Funkce-49): plati od dalsiho snimku.
         std::atomic<bool> splitView{ false };
 
+        // Konzole pres obraz; nastavi se pred startem vlakna vykreslovani a pak se nemeni.
+        ConsoleSource console;
+
         // streamovane textury (Streaming-12, -13): smycka na zacatku snimku
         // zapoji hotove nahrane textury a provede pusteni (applyResults);
         // nullptr = nic
@@ -108,6 +111,12 @@ namespace GLibpp::Render
         // zpozdeni se nedohani.
         double fpsLimit = 0.0;
 
+        // O kolik kroku logiky je obraz pozadu za simulaci, 1 az 8 (mimo rozsah
+        // krajni hodnota, NaN = vychozi). Mensi = rychlejsi odezva, ale krok logiky, ktery se opozdi, je
+        // hned videt jako zaskub; vetsi = klid i pri opozdenych krocich, cena je
+        // zpozdeni (2 kroky pri 60 Hz = 33 ms) a jeden stav hry v pameti za kazdy krok navic.
+        double interpolationDelay = InterpolationDelay::kDefault;
+
         // 1x/s vypis pocitadel clampu interpolacni alfy (zaseky logiky)
         bool interpClampLog = true;
 
@@ -140,6 +149,11 @@ namespace GLibpp::Render
         // stinu nic nestoji.
         uint32_t softShadowSamples = 18;
 
+        // Kolik obdelniku 2D kresleni (DrawList::drawRect, drawImage a kazdy
+        // znak drawText) se vejde do snimku; zbytek se vynecha a jednou ohlasi.
+        // Obdelnik zabere 48 bajtu, cas stoji jen nakreslene; 0 = bez 2D.
+        uint32_t overlayQuads = 4096;
+
         // Statistika trojuhelniku v titulku okna: vykreslene (po orezu
         // frustumem) / odeslane za posledni snimek pred obnovou titulku
         // (FrameStats.h). Vychozi vypnuto - na CUDA stoji maly kernel na
@@ -157,7 +171,7 @@ namespace GLibpp::Render
         // (Host::run; ten prepinac zapina obe). Zasek snimku = delsi nez
         // telemetrySpikeMs; zasek kroku logiky = delsi nez telemetrySpikeMs,
         // nebo zacal pozdeji po svem logickem case, nez je interpolacni
-        // rezerva (FramePipeline::kInterpDelayTicks kroku - od te chvile obraz
+        // rezerva (interpolationDelay kroku - od te chvile obraz
         // stoji). Vychozi vypnuto - vypnuta stoji jednu podminku na usek.
         // telemetryCsv = soubor, kam se po skonceni smycky zapise kazdy snimek
         // (poslednich ~75 s pri 200 FPS); kroky logiky jdou vedle do souboru
@@ -318,13 +332,17 @@ namespace GLibpp::Render
                  SnapshotBuffer& logicStateBuffered, float logicHz,
                  const RenderSettings& settings, RenderLoopControl<Backend>& control)
             : pipeline(backend, resources, game, logicStateBuffered, logicHz, width, height, settings.samples, settings.shadowMapSize, settings.pointLights, settings.pointShadowLights,
-                       settings.pointShadowTile, settings.softShadowSamples)
+                       settings.pointShadowTile, settings.softShadowSamples, settings.interpolationDelay, settings.overlayQuads)
             , presenter(std::move(framePresenter))
             , control(control)
             , logicHz(logicHz)
             , settings(settings)
         {
             backend.frameStatsEnable(settings.triangleStats);
+            if (control.console.views)
+            {
+                pipeline.showConsole(control.console);
+            }
             const FrameInfo targets = pipeline.frameInfo();
             Core::Log::debug("vykreslovani: barevny target %u, hloubkovy target %u",
                              static_cast<unsigned>(targets.framebuffer.index), static_cast<unsigned>(targets.depthbuffer.index));

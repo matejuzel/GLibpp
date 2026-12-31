@@ -30,6 +30,8 @@
     <CustomBuild Include="src\Engine\Render\Backend\D3D12\Shaders\DepthBitsSamples.ps.hlsl" />
     <CustomBuild Include="src\Engine\Render\Backend\D3D12\Shaders\DepthPanel.ps.hlsl" />
     <CustomBuild Include="src\Engine\Render\Backend\D3D12\Shaders\DepthPanelSamples.ps.hlsl" />
+    <CustomBuild Include="src\Engine\Render\Backend\D3D12\Shaders\Overlay.ps.hlsl" />
+    <CustomBuild Include="src\Engine\Render\Backend\D3D12\Shaders\Overlay.vs.hlsl" />
     <CustomBuild Include="src\Engine\Render\Backend\D3D12\Shaders\ShadowPanel.ps.hlsl" />
     <CustomBuild Include="src\Engine\Render\Backend\D3D12\Shaders\ShadowPanel.vs.hlsl" />
     <CustomBuild Include="src\Engine\Render\Backend\D3D12\Shaders\Fullscreen.vs.hlsl" />
@@ -39,6 +41,8 @@
     <CustomBuild Include="src\Engine\Render\Backend\OpenGL\Shaders\DepthGraySamples.frag" />
     <CustomBuild Include="src\Engine\Render\Backend\OpenGL\Shaders\DepthPanel.frag" />
     <CustomBuild Include="src\Engine\Render\Backend\OpenGL\Shaders\DepthPanelSamples.frag" />
+    <CustomBuild Include="src\Engine\Render\Backend\OpenGL\Shaders\Overlay.frag" />
+    <CustomBuild Include="src\Engine\Render\Backend\OpenGL\Shaders\Overlay.vert" />
     <CustomBuild Include="src\Engine\Render\Backend\OpenGL\Shaders\ShadowPanel.frag" />
     <CustomBuild Include="src\Engine\Render\Backend\OpenGL\Shaders\ShadowPanel.vert" />
     <CustomBuild Include="src\Engine\Render\Backend\OpenGL\Shaders\Fullscreen.vert" />
@@ -56,6 +60,18 @@
     <ClInclude Include="src\Engine\Assets\ObjLoader.h" />
     <ClInclude Include="src\Engine\Assets\TextureData.h" />
     <ClInclude Include="src\Engine\Assets\NormalMap.h" />
+    <ClInclude Include="src\Engine\Assets\Font.h" />
+    <ClInclude Include="src\Engine\Input\Keyboard\TextInput.h" />
+    <ClInclude Include="src\Engine\Render\ConsoleView.h" />
+    <ClInclude Include="src\Engine\Render\ConsolePanel.h" />
+    <ClInclude Include="src\Engine\Host\CommandFile.h" />
+    <ClInclude Include="src\Engine\Host\Commands.h" />
+    <ClInclude Include="src\Engine\Host\Console.h" />
+    <ClInclude Include="src\Engine\Host\GameConsole.h" />
+    <ClInclude Include="src\Engine\Core\Utf8.h" />
+    <ClInclude Include="src\Engine\Render\Overlay.h" />
+    <ClInclude Include="src\Engine\Render\Backend\DIB\OverlayDIB.h" />
+    <ClInclude Include="src\Platform\Win32\Image\FontRasterizerWin32.h" />
     <ClInclude Include="src\Engine\Assets\TextureFactory.h" />
     <ClInclude Include="src\Engine\Core\Datastruct\AtomicMailbox.h" />
     <ClInclude Include="src\Engine\Core\Datastruct\SpscQueue.h" />

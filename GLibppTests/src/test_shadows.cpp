@@ -440,6 +440,7 @@ namespace ShadowTest
         }
 
         void drawAxis(const Render::DrawingState&, const Mtx4&) {}
+        void drawQuads(const Render::DrawingState&, const Render::OverlayQuad*, uint32_t) noexcept {}
         void clear(const Render::DrawingState&) {}
 
         bool targetIsValid(Render::TargetHandle) const

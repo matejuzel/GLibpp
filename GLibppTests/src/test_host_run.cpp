@@ -300,6 +300,11 @@ namespace HostRunTest
             controllerStop = true;
         }
 
+        static Assets::FontData loadFont(const Assets::FontRequest& request)
+        {
+            throw std::runtime_error("test pismo nema: " + request.family);
+        }
+
         static Assets::TextureData loadImage(const std::string& path)
         {
             world->once("obrazek " + path);

@@ -5,6 +5,7 @@
 #include "DepthToGray.h"
 #include "RenderTargetDIB.h"
 #include "GeometryPipelineDIB.h"
+#include "OverlayDIB.h"
 #include "ResidencyDIB.h"
 
 #include <bit>
@@ -254,6 +255,20 @@ namespace GLibpp::Render
             }
 
             convertDepthToGray(src->depthbuffer.data(), dst->framebuffer, src->pixelCount());
+        }
+
+        static constexpr bool kDrawsOverlay = true;
+
+        void drawQuads(const DrawingState& drawingState, const OverlayQuad* quads, uint32_t count) noexcept
+        {
+            Target* const color = colorTarget(drawingState.framebufferHandle);
+            const bool hasImage = drawingState.texture != Assets::TEXTURE_HANDLE_INVALID;
+            const TextureView image = hasImage ? residency.textureView(drawingState.texture) : TextureView{};
+            if (!color || (hasImage && !image.pixels) || image.pixels == color->framebuffer)
+            {
+                return;
+            }
+            OverlayDIB::draw(*color, drawingState.getViewport(), image, quads, count);
         }
 
         bool depthPanels() const noexcept

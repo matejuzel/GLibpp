@@ -6,6 +6,7 @@
 #include "MeshData.h"
 #include "MeshDrawItem.h"
 #include "Mtx4.h"
+#include "Overlay.h"
 #include "PreparedTexture.h"
 #include "Presenter.h"
 #include "RenderTargetDescriptor.h"
@@ -56,7 +57,8 @@ namespace GLibpp::Render
                     const Geometry::MeshData& meshData, const Assets::TextureData& textureData,
                     const Assets::VertexProgram& shader, const MeshDrawItem* items, const Mtx4& transform,
                     const Core::Color& color, PreparedTexture&& prepared, PreparedTexture* retired,
-                    uint32_t number, const PointLightData& light, bool flag, TargetCopy& copy, const DepthPanel& panel, const Viewport& area)
+                    uint32_t number, const PointLightData& light, bool flag, TargetCopy& copy, const DepthPanel& panel, const Viewport& area,
+                    const OverlayQuad* quads)
         {
             // targety
             { b.targetCreate(descriptor) } -> std::same_as<TargetHandle>;
@@ -80,6 +82,7 @@ namespace GLibpp::Render
             { b.drawMesh(drawingState, mesh, transform, color, flag) } -> std::same_as<void>;
             { b.drawMeshBatch(drawingState, mesh, items, number, flag) } -> std::same_as<void>;
             { b.drawAxis(drawingState, transform) } -> std::same_as<void>;
+            { b.drawQuads(drawingState, quads, number) } noexcept -> std::same_as<void>;
             { b.finishFrame(target) } noexcept -> std::same_as<PresentImage>;
             { b.pendingFrame() } noexcept -> std::same_as<PresentImage>;
 

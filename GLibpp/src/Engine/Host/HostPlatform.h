@@ -8,6 +8,8 @@
 
 #include "HostSettings.h"
 
+#include "Font.h"
+
 #include "AtomicMailbox.h"
 #include "ControllerState.h"
 #include "InputState.h"
@@ -98,6 +100,12 @@ namespace GLibpp::Host
             input.mouse.setPosition(x, y);
         }
 
+        // napsany znak; jen se Settings::textInput nebo konzoli
+        void character(char32_t character, Input::KeyMap key) noexcept
+        {
+            input.text.add({ character, key });
+        }
+
         void mouseButton(Input::MouseButton button, bool pressed, int x, int y) noexcept
         {
             input.mouse.setPosition(x, y);
@@ -160,6 +168,7 @@ namespace GLibpp::Host
     //                        a i driv, nez ctecka vznikla
     //   loadImage(cesta)     dekoduje obrazek (cesta v UTF-8), selhani vyhodi;
     //                        libovolne vlakno
+    //   loadFont(pozadavek)  vykresli pismo ze systemu, selhani vyhodi; vlakno logiky
     //   saveImage(cesta, sirka, vyska, pixely)  zapise PNG, radky shora dolu:
     //                        0xAARRGGBB (alfa se zahodi), nebo 16 bitu sede;
     //                        selhani vyhodi; libovolne vlakno
@@ -184,7 +193,7 @@ namespace GLibpp::Host
         && Core::Sleeper<typename P::Sleeper>
         && requires(P& platform, const P& view, WindowEvents& events, typename P::Signal& signal,
                     typename P::Controller& controller, Input::ControllerState& wheel, const std::string& path,
-                    const std::filesystem::path& file, const uint32_t* color, const uint16_t* gray) {
+                    const Assets::FontRequest& font, const std::filesystem::path& file, const uint32_t* color, const uint16_t* gray) {
             platform.connect(events);
             platform.pumpUntil(signal);
             { signal.set() } noexcept;
@@ -197,6 +206,7 @@ namespace GLibpp::Host
             controller.run();
             { platform.stopController() } noexcept;
             { P::loadImage(path) } -> std::same_as<Assets::TextureData>;
+            { P::loadFont(font) } -> std::same_as<Assets::FontData>;
             P::saveImage(file, 1u, 1u, color);
             P::saveImage(file, 1u, 1u, gray);
             { P::executableDirectory() } -> std::same_as<std::filesystem::path>;

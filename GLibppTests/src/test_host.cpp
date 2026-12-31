@@ -170,6 +170,12 @@ namespace
             }
             ++seen[KEYMAP[vk]];
         }
+        // klavesa pod Esc ma kod mista, ne kod Windows
+        const Input::KeyMap underEscape = GLibpp::Platform::keyFromScanCode(0x29, false, VK_OEM_3);
+        check(underEscape == Input::KEY_GRAVE && GLibpp::Platform::keyFromScanCode(0x29, true, 'A') == Input::KEY_A
+              && GLibpp::Platform::keyFromScanCode(0x1E, false, 'A') == Input::KEY_A,
+              "klavesy: klavesa pod Esc se pozna podle mista na klavesnici, ostatni podle kodu Windows");
+        ++seen[underEscape];
         bool reachable = true;
         for (size_t k = 1; k < Input::KEY_COUNT; ++k)
         {

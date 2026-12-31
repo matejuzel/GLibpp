@@ -4,6 +4,7 @@
 #include "FrameStats.h"
 #include "MeshData.h"
 #include "MeshDrawItem.h"
+#include "Overlay.h"
 #include "PreparedTexture.h"
 #include "Presenter.h"
 #include "ResourceHandles.h"
@@ -34,6 +35,9 @@ namespace GLibpp::Render
         // umi povrch, ktery zkresli obraz za sebou (Material::distortion)? Jinak
         // ho GuardedBackend vynecha a backend o nem nevi
         static constexpr bool kDrawsDistortion = false;
+
+        // umi 2D pres obraz (drawQuads)? Jinak ho GuardedBackend vynecha a jednou to ohlasi
+        static constexpr bool kDrawsOverlay = false;
 
         // snimek se vydava hned, zadny nezbyva
         PresentImage pendingFrame() noexcept
@@ -74,6 +78,8 @@ namespace GLibpp::Render
         }
 
         void drawDepthPanel(TargetHandle, TargetHandle, const DepthPanel&) noexcept {}
+
+        void drawQuads(const DrawingState&, const OverlayQuad*, uint32_t) noexcept {}
 
         // bodova svetla neumi
         void pointLightsReserve(uint32_t) {}

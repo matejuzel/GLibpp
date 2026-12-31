@@ -81,7 +81,24 @@ namespace GLibpp::Input
             {
                 const bool down = m_raw[i].load(std::memory_order_acquire);
                 const bool pressed = m_pressedSinceUpdate[i].exchange(false, std::memory_order_acq_rel);
-                m_current[i] = down || pressed;
+                if (!down)
+                {
+                    m_hidden[i] = false;
+                }
+                m_current[i] = (down || pressed) && !m_hidden[i];
+            }
+        }
+
+        // Zatajit tlacitka tomu, kdo bude cist dal: v tomto kroku jsou vsechna
+        // pustena a drzene zustane pustene i v dalsich krocich, dokud ho
+        // uzivatel opravdu nepusti. Vola se po update(), kazdy krok, ve kterem
+        // vstup patri nekomu jinemu nez hre (otevrena konzole).
+        void hide()
+        {
+            for (size_t i = 0; i < N; ++i)
+            {
+                m_hidden[i] = m_hidden[i] || m_current[i];
+                m_current[i] = false;
             }
         }
 
@@ -111,6 +128,7 @@ namespace GLibpp::Input
         // zmrazeny stav - jen vlakno logiky
         std::array<bool, N> m_current{};
         std::array<bool, N> m_previous{};
+        std::array<bool, N> m_hidden{};   // drzene pri hide, ceka na pusteni
     };
 
 }

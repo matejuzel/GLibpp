@@ -9,6 +9,7 @@
 // glib-check-headers).
 #include "Renderer.h"
 
+#include "CommandFile.h"
 #include "GameLogic.h"
 #include "LogicPipeline.h"
 #include "HostPlatform.h"
@@ -27,6 +28,7 @@
 #include "TextureStreaming.h"
 #include "Utf8Path.h"
 
+#include <algorithm>
 #include <exception>
 #include <filesystem>
 #include <memory>
@@ -37,6 +39,7 @@
 #include <thread>
 #include <atomic>
 #include <chrono>
+#include <cmath>
 
 namespace GLibpp::Host
 {
@@ -108,7 +111,7 @@ namespace GLibpp::Host
     //    zpravy a nakonec ho zrusi. Nic jineho nedela, takze okno reaguje, i
     //    kdyz logika nebo vykreslovani nestihaji.
     //  - vlakno LOGIKY: Game::setup a pak Game::update pevnym krokem
-    //    settings.logicHz. Priorita ThreadPriority::Highest. Na zpravach okna
+    //    settings.logicHz (hra ji smi v setup prepsat). Priorita ThreadPriority::Highest. Na zpravach okna
     //    nezavisi - bezi dal, i kdyz uzivatel okno tahne nebo meni jeho
     //    velikost (Windows v tu chvili drzi vlakno okna ve vlastni smycce).
     //  - RENDER vlakno vlastni backend (typ Backend) od vzniku po zanik: vytvori ho
@@ -235,6 +238,9 @@ namespace GLibpp::Host
         renderControl.textureStreamer = &textureStreamer;
         renderControl.splitView = settings.splitView;
 
+        // konzole: logika pise obsah, vykreslovani ho cte; nullptr = konzole neni
+        std::unique_ptr<Render::ConsoleViewBuffer> consoleViews;
+
         // F9: render vlakno snimek jen precte, na disk ho pise vlakno ukladani;
         // to se tu na konci docka (Funkce-48)
         std::optional<ScreenshotSaver<OS>> screenshots;
@@ -250,6 +256,31 @@ namespace GLibpp::Host
             {
                 screenshots->save(std::move(shot));
             };
+        }
+
+        // Prikazy konzole ze souboru a snimky na prikaz (Settings::console).
+        std::optional<CommandFile> commandFile;
+        if (settings.console.enabled && !settings.console.commandFile.empty())
+        {
+            commandFile.emplace(Core::pathFromUtf8(settings.console.commandFile));
+        }
+        ConsoleLinks consoleLinks;
+        if (commandFile)
+        {
+            consoleLinks.nextLine = [&commandFile](std::string& line) { return commandFile->next(line); };
+        }
+        if (screenshots)
+        {
+            consoleLinks.requestScreenshot = [&screenshots, &renderControl](const std::string& name)
+            {
+                if (!screenshots->nameNext(name))
+                {
+                    return false;
+                }
+                renderControl.screenshotRequest = true;
+                return true;
+            };
+            consoleLinks.screenshotDone = [&screenshots]() { return screenshots->idle(); };
         }
 
         // vlakno logiky ji nastavi, kdyz konci - hlavni vlakno na ni ceka
@@ -321,9 +352,12 @@ namespace GLibpp::Host
             {
                 return std::make_unique<LogicPipeline<Game>>(game, input, textureStreaming, states);
             },
-            [&platform, &resources, &game, &states, &settings, &renderControl, &running](LogicPipeline<Game>& logic)
+            [&platform, &resources, &game, &states, &settings, &consoleViews, &consoleLinks, &renderControl, &running](LogicPipeline<Game>& logic)
             {
                 OS::setThreadPriority(ThreadPriority::Highest);
+
+                // frekvence kroku: z nastaveni, posledni slovo ma hra v setup
+                float logicHz = settings.logicHz;
 
                 // hra pripravi assety a pocatecni stav; ten je venku driv,
                 // nez render vlakno zacne cist
@@ -335,21 +369,46 @@ namespace GLibpp::Host
                     const std::filesystem::path workingDirectory = std::filesystem::current_path(ignored);
                     Assets::AssetLoader assetLoader(resources,
                         [](const std::string& path) { return OS::loadImage(path); },
-                        Assets::AssetLoader::defaultSearchDirectories(workingDirectory, OS::executableDirectory()));
+                        Assets::AssetLoader::defaultSearchDirectories(workingDirectory, OS::executableDirectory()),
+                        [](const Assets::FontRequest& request) { return OS::loadFont(request); });
                     SetupContext setupContext{
                         .resources = resources,
                         .width = platform.clientWidth(),
                         .height = platform.clientHeight(),
                         .assets = assetLoader,
+                        .logicHz = logicHz,
                     };
+                    if (settings.console.enabled)
+                    {
+                        const Assets::Font* const consoleFont = assetLoader.font(settings.console.font);
+                        if (!consoleFont)
+                        {
+                            throw std::runtime_error("konzole: pismo '" + settings.console.font.family + "' nejde pouzit");
+                        }
+                        consoleViews = std::make_unique<Render::ConsoleViewBuffer>();
+                        logic.enableConsole(*consoleViews, settings.console.key, consoleLinks);
+                        renderControl.console = Render::ConsoleSource{
+                            .views = consoleViews.get(),
+                            .font = consoleFont,
+                            .height = std::clamp(settings.console.height, 0.0f, 1.0f),
+                        };
+                    }
                     logic.start(setupContext);
+                    logicHz = setupContext.logicHz;
+                }
+
+                // Vyjimka, ne assert: cislo muze prijit z konfigurace nebo z
+                // dat hry a s neplatnym nejde beh vubec zacit.
+                if (!std::isfinite(logicHz) || logicHz <= 0.0f)
+                {
+                    throw std::runtime_error("frekvence logiky musi byt kladne konecne cislo, je " + std::to_string(logicHz));
                 }
 
                 // Vykreslovani zije cele na svem vlakne: Renderer (backend,
                 // targety) tam vznikne, nahraje si assety, kresli a nakonec
                 // zanikne. Sem se vraci jen zprava "pripraveno / selhalo".
                 OwnedThread renderThread(
-                    [&platform, &resources, &game, &states, &settings, &renderControl]()
+                    [&platform, &resources, &game, &states, &settings, &renderControl, logicHz]()
                     {
                         OS::setThreadPriority(ThreadPriority::AboveNormal);
 
@@ -360,7 +419,7 @@ namespace GLibpp::Host
                         auto renderer = std::make_unique<RendererT>(platform.presenter(),
                                                                     platform.clientWidth(), platform.clientHeight(),
                                                                     resources, game, states,
-                                                                    settings.logicHz, renderSettings, renderControl);
+                                                                    logicHz, renderSettings, renderControl);
                         renderer->uploadResources();
                         return renderer;
                     },
@@ -374,7 +433,7 @@ namespace GLibpp::Host
 
                 // spolecny pocatek s hodinami vykreslovani
                 typename OS::Sleeper sleeper;
-                Core::TimeManager timer(settings.logicHz, true);
+                Core::TimeManager timer(logicHz, true);
 
                 // telemetrie logiky (Telemetrie-2) - zapina ji tentyz prepinac
                 // jako telemetrii snimku; zasek = krok delsi nez telemetrySpikeMs,
@@ -384,11 +443,11 @@ namespace GLibpp::Host
                 uint32_t logicStepIndex = 0;
                 if (settings.render.telemetry)
                 {
-                    constexpr double kReserveTicks = Render::FramePipeline<Backend, Game>::kInterpDelayTicks;
+                    const double reserveSteps = Render::InterpolationDelay::usable(settings.render.interpolationDelay);
                     const bool writesCsv = !settings.render.telemetryCsv.empty();
                     Core::LogicTelemetry::Config config;
                     config.spikeMs = settings.render.telemetrySpikeMs;
-                    config.lateSpikeMs = kReserveTicks * 1000.0 / settings.logicHz;
+                    config.lateSpikeMs = reserveSteps * 1000.0 / logicHz;
                     config.historyFrames = writesCsv ? detail::kLogicTelemetryHistorySteps : 0;
                     logicTelemetry.emplace(config);
                 }

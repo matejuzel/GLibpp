@@ -63,6 +63,20 @@ namespace SceneFile
         float yaw = 0.0f;
     };
 
+    // Dil modelu; mista ve svete se mu davaji az pri kresleni.
+    struct ModelPart
+    {
+        Assets::MeshInstance piece;   // i s dosahem materialu ve visibleTo
+        bool blends = false;
+        bool burns = false;           // stridane obrazky: kazdy umisteny ma mit svou fazi (motionPhase)
+    };
+
+    struct Model
+    {
+        std::string name;
+        std::vector<ModelPart> parts;
+    };
+
     // Obsah souboru; site, textury a materialy uz jsou v ulozisti.
     struct World
     {
@@ -73,6 +87,8 @@ namespace SceneFile
         std::vector<Lamp> lamps;
         Lamp handLamp;        // poloha = nad pocatkem modelu v ruce
         MeshInstances hand;   // model v ruce, nejdriv neprusvitne dily; prazdny = svet ho nema
+        std::vector<Model> models;         // vsechny modely podle abecedy, i ty, ktere nikde nestoji
+        std::optional<size_t> handModel;   // ktery z nich je model v ruce
     };
 
     class Reader
@@ -101,6 +117,7 @@ namespace SceneFile
                 readLine();
             }
             takeHandModel();
+            takeModels();
             if (m_world.pieces.empty())
             {
                 throw std::runtime_error("Svet: " + path + " neobsahuje zadny kus");
@@ -625,6 +642,38 @@ namespace SceneFile
                 return !m_resources.materialGet(part.material).blend;
             };
             std::stable_partition(m_world.hand.begin(), m_world.hand.end(), isOpaque);
+        }
+
+        void takeModels()
+        {
+            for (const auto& [name, pieces] : m_models)
+            {
+                Model model{ .name = name };
+                for (const Assets::MeshInstance& piece : pieces)
+                {
+                    const Assets::Material& material = m_resources.materialGet(piece.material);
+                    ModelPart part{
+                        .piece = piece,
+                        .blends = material.blend,
+                        .burns = material.motion.frameRate != 0.0f,
+                    };
+                    if (material.maxDistance > 0.0f)
+                    {
+                        const float own = piece.visibleTo > 0.0f ? piece.visibleTo : material.maxDistance;
+                        part.piece.visibleTo = std::min(own, material.maxDistance);
+                    }
+                    model.parts.push_back(part);
+                }
+                if (model.parts.empty())
+                {
+                    continue;
+                }
+                if (name == m_handModel)
+                {
+                    m_world.handModel = m_world.models.size();
+                }
+                m_world.models.push_back(std::move(model));
+            }
         }
 
         // Material podle textury a michani; kusy s toutez texturou ho sdili.

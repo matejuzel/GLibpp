@@ -1,5 +1,6 @@
 ﻿#pragma once
 
+#include "Font.h"
 #include "ModelImporter.h"
 #include "NormalMap.h"
 #include "ResourceHandles.h"
@@ -47,13 +48,18 @@ namespace GLibpp::Assets
         // assety nezavisely na platforme. Selhani hlasi vyjimkou s cestou.
         using ImageLoad = std::function<TextureData(const std::string& path)>;
 
+        // vykresleni systemoveho pisma, dodava ho hostitel ze stejneho duvodu.
+        // Pismo, ktere v systemu neni, hlasi vyjimkou.
+        using FontLoad = std::function<FontData(const FontRequest& request)>;
+
         // searchDirectories: kde findDirectory hleda relativni slozku, v tomto
         // poradi (viz defaultSearchDirectories). Prvni z nich je korenem,
         // dokud hra nezavola setRoot; bez nich pracovni slozka procesu.
         AssetLoader(ResourceManager& resources, ImageLoad imageLoad,
-            std::vector<std::filesystem::path> searchDirectories)
+            std::vector<std::filesystem::path> searchDirectories, FontLoad fontLoad = {})
             : m_resources(resources)
             , m_imageLoad(std::move(imageLoad))
+            , m_fontLoad(std::move(fontLoad))
             , m_searchDirectories(std::move(searchDirectories))
         {
             if (!m_searchDirectories.empty())
@@ -203,7 +209,37 @@ namespace GLibpp::Assets
             return cached(m_normalMaps[depth], resolve(file), isValid, load);
         }
 
+        // Pismo ze systemu pro DrawList::drawText. Stejny pozadavek vraci tentyz
+        // ukazatel; plati po celou dobu behu. Kdyz pismo v systemu neni,
+        // vyhodi std::runtime_error s jeho jmenem.
+        const Font* font(const FontRequest& request)
+        {
+            for (const LoadedFont& known : m_fonts)
+            {
+                if (known.request == request)
+                {
+                    return known.font;
+                }
+            }
+            if (!m_fontLoad)
+            {
+                throw std::runtime_error("pismo '" + request.family + "' neni cim nacist (AssetLoader bez FontLoad)");
+            }
+            const Font* const loaded = m_resources.fontRegister(m_fontLoad(request));
+            if (loaded)
+            {
+                m_fonts.push_back(LoadedFont{ request, loaded });
+            }
+            return loaded;
+        }
+
     private:
+
+        struct LoadedFont
+        {
+            FontRequest request;
+            const Font* font;
+        };
 
         // Klic cache: cesta bez "." a ".." a s jednotnymi oddelovaci. Velikost
         // pismen nesjednocuje - "Tex.jpg" a "tex.jpg" se nactou zvlast (jen
@@ -232,11 +268,13 @@ namespace GLibpp::Assets
 
         ResourceManager& m_resources;
         ImageLoad m_imageLoad;
+        FontLoad m_fontLoad;
         std::vector<std::filesystem::path> m_searchDirectories;
         std::filesystem::path m_root;
         ModelImporter m_importer;
         std::map<std::filesystem::path, MeshHandle> m_meshes;
         std::map<std::filesystem::path, TextureHandle> m_textures;
+        std::vector<LoadedFont> m_fonts;   // je jich par, hleda se prochazenim
         std::map<float, std::map<std::filesystem::path, TextureHandle>> m_normalMaps;   // podle hloubky
     };
 

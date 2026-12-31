@@ -21,15 +21,18 @@ namespace GLibpp::Host
 
     // Kam ulozit snimek z okamziku when a pod jakym zacatkem jmena:
     // <slozka>/<RRRRMMDD>/<HHMMSS>, mistni cas. Kdyz tam uz soubor s tim jmenem
-    // je (druhy snimek v teze sekunde), prida se _2, _3...
-    inline std::filesystem::path screenshotPath(const std::filesystem::path& folder, const std::tm& when)
+    // je (druhy snimek v teze sekunde), prida se _2, _3... Neprazdne wantedName
+    // plati misto casu.
+    inline std::filesystem::path screenshotPath(const std::filesystem::path& folder, const std::tm& when,
+        const std::string& wantedName = {})
     {
         char day[32];
         char time[32];
         std::snprintf(day, sizeof(day), "%04d%02d%02d", when.tm_year + 1900, when.tm_mon + 1, when.tm_mday);
         std::snprintf(time, sizeof(time), "%02d%02d%02d", when.tm_hour, when.tm_min, when.tm_sec);
         const std::filesystem::path base = folder / day;
-        std::string name = time;
+        const std::string first = wantedName.empty() ? std::string(time) : wantedName;
+        std::string name = first;
         const auto taken = [&]
         {
             return std::filesystem::exists(base / (name + "_barva.png"))
@@ -37,7 +40,7 @@ namespace GLibpp::Host
         };
         for (int copy = 2; taken(); ++copy)
         {
-            name = std::string(time) + "_" + std::to_string(copy);
+            name = first + "_" + std::to_string(copy);
         }
         return base / name;
     }
@@ -72,6 +75,8 @@ namespace GLibpp::Host
     {
         std::filesystem::path folder;
         std::atomic<bool> busy{ false };
+        std::atomic<bool> nameWaiting{ false };   // true: wantedName patri vlaknu vykreslovani
+        std::string wantedName;
         std::thread thread;
 
     public:
@@ -92,8 +97,40 @@ namespace GLibpp::Host
         ScreenshotSaver(const ScreenshotSaver&) = delete;
         ScreenshotSaver& operator=(const ScreenshotSaver&) = delete;
 
+        // Pojmenuje pristi snimek (vlakno logiky); o snimek pak pozada volajici
+        // sam. false = predchozi jeste neni hotovy, zkusit pozdeji.
+        bool nameNext(const std::string& name)
+        {
+            if (!idle())
+            {
+                return false;
+            }
+            wantedName = name;
+            nameWaiting.store(true, std::memory_order_release);
+            return true;
+        }
+
+        // Neceka pojmenovany snimek a nic se nezapisuje?
+        bool idle() const noexcept
+        {
+            return !nameWaiting.load(std::memory_order_acquire) && !busy.load(std::memory_order_acquire);
+        }
+
         // Jen jedno vlakno (vykreslovani); na zapis neceka.
         void save(Render::Screenshot&& shot) noexcept
+        {
+            // jmeno zadane az behem ukladani patri pristimu snimku
+            const bool named = nameWaiting.load(std::memory_order_acquire);
+            start(std::move(shot), named ? wantedName : std::string());
+            if (named)
+            {
+                nameWaiting.store(false, std::memory_order_release);
+            }
+        }
+
+    private:
+
+        void start(Render::Screenshot&& shot, std::string name) noexcept
         {
             if (shot.color.empty() && shot.depth.empty())
             {
@@ -112,10 +149,10 @@ namespace GLibpp::Host
                     thread.join();   // uz skoncilo
                 }
                 busy.store(true, std::memory_order_relaxed);
-                thread = std::thread([this, shot = std::move(shot)]() noexcept
+                thread = std::thread([this, shot = std::move(shot), name = std::move(name)]() noexcept
                 {
                     OS::setThreadPriority(ThreadPriority::BelowNormal);
-                    write(shot);
+                    write(shot, name);
                     busy.store(false, std::memory_order_release);
                 });
             }
@@ -126,16 +163,14 @@ namespace GLibpp::Host
             }
         }
 
-    private:
-
-        void write(const Render::Screenshot& shot) const noexcept
+        void write(const Render::Screenshot& shot, const std::string& givenName) const noexcept
         {
             try
             {
                 const std::time_t now = std::time(nullptr);
                 std::tm local{};
                 localtime_s(&local, &now);
-                const std::filesystem::path path = screenshotPath(folder, local);
+                const std::filesystem::path path = screenshotPath(folder, local, givenName);
                 std::filesystem::create_directories(path.parent_path());
                 const auto file = [&](const char* suffix)
                 {

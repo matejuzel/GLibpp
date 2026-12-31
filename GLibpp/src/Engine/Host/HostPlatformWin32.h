@@ -12,6 +12,7 @@
 #include "ContextWGL.h"
 #include "ControllerDirectInput.h"
 #include "ExecutableDirWin32.h"
+#include "FontRasterizerWin32.h"
 #include "ImageLoaderWin32.h"
 #include "ImageSaverWin32.h"
 #include "LogConsoleWin32.h"
@@ -49,6 +50,7 @@ namespace GLibpp::Host
 
         Platform::WindowWin32 window;
         bool mouseLook;
+        bool textInput;
 
     public:
 
@@ -95,7 +97,9 @@ namespace GLibpp::Host
         explicit BasicHostPlatformWin32(const Settings& settings)
             : window(static_cast<int>(settings.width), static_cast<int>(settings.height), settings.maximized)
             , mouseLook(settings.mouseLook)
+            , textInput(settings.textInput || settings.console.enabled)
         {
+            Platform::WindowWin32::useRealPixels();
             // pri selhani vyhodi, ktere volani Windows to bylo (WindowWin32::build)
             window.build(Platform::selectMonitor(window.getMonitorInfoList(), settings.monitor));
 
@@ -137,6 +141,12 @@ namespace GLibpp::Host
                 window.setMouseLockCallback([&events](bool locked) { events.mouseLocked(locked); });
                 // pri selhani vyhodi (chyba prostredi pri startu)
                 window.enableMouseLook();
+            }
+
+            if (textInput)
+            {
+                window.setCharacterCallback([&events](char32_t character, Input::KeyMap key) { events.character(character, key); });
+                window.enableTextInput();
             }
 
             window.setOnFocusLostCallback([this, &events]()
@@ -211,6 +221,11 @@ namespace GLibpp::Host
         static Assets::TextureData loadImage(const std::string& path)
         {
             return Platform::ImageLoaderWin32::Load(path);
+        }
+
+        static Assets::FontData loadFont(const Assets::FontRequest& request)
+        {
+            return Platform::FontRasterizerWin32::Load(request);
         }
 
         static void saveImage(const std::filesystem::path& file, uint32_t width, uint32_t height, const uint32_t* argb)

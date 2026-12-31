@@ -63,6 +63,12 @@ namespace GLibpp::Input
             return m_keys.wasReleased(static_cast<size_t>(key));
         }
 
+        // Zatajit klavesy hre v tomto kroku (ButtonStates::hide).
+        void hide()
+        {
+            m_keys.hide();
+        }
+
     private:
         ButtonStates<static_cast<size_t>(KEY_COUNT)> m_keys;
     };

@@ -2210,6 +2210,296 @@ namespace BackendScenes
         check(wired.width && wired.pixels == plain.pixels, who + "drateneho modelu se netyka");
     }
 
+    // Zkresleni obrazu za povrchem (Material::distortion, Funkce-70): zavoj pred
+    // stenou, ktera je vlevo a nahore cerna, vpravo a dole bila. Mapa ma vsude tentyz sklon,
+    // takze se hranice posune o presny pocet pixelu.
+    struct DistortionScene
+    {
+        float right = 0.6f;           // normala mapy; delka 1
+        float up = 0.0f;
+        float distortion = 0.25f;     // jednotky sveta
+        float distance = 5.0f;        // zavoj pred kamerou, stena je 10
+        float alpha = 1.0f;
+        uint32_t samples = 1;
+        bool vertical = true;         // hranice steny svisla, jinak vodorovna
+        bool blend = true;
+        bool map = true;
+        bool depth = true;
+        bool wired = false;
+        int layers = 1;               // kolik stejnych zavoju po sobe
+        enum class Between { Nothing, Mesh, Axis, Clear };
+        Between between = Between::Nothing;   // co se stane mezi zavoji
+        bool litShader = true;
+        bool resized = false;         // targety mely driv jiny rozmer, i se zavojem
+        bool rightViewport = false;   // vsechno se kresli do prave pulky obrazu
+        Core::Color wall{ 255, 255, 255 };   // misto bile
+        bool inFront = false;         // cerveny ctverec pred zavojem
+        int half = 0;                 // 1 = zavoj jen v prave pulce obrazu, leva je zelena; -1 opacne
+        // Funkce-71: s halves ma mapa sklon jen v pulce od 0.5 do 1 a jinak je rovna;
+        // zavoj je velky, ve stredu obrazu je UV skoro presne 0.5
+        bool halves = false;
+        bool alongV = false;          // pulky podle V, jinak podle U
+        float firstOffset = 0.0f;     // posun UV vrstev v tom smeru
+        float secondScale = 0.0f;
+        float secondOffset = 0.0f;
+    };
+
+    template <typename Hardware>
+    void testDistortion()
+    {
+        const std::string who = std::string(Hardware::kBackendName) + ", zkresleni za povrchem: ";
+        constexpr uint32_t kRed = 0xFF0000u;
+        constexpr uint32_t kGreen = 0x00FF00u;
+        float pixelsPerUnit = 0.0f;   // ve vzdalenosti 1
+        const auto sceneOf = [&](const DistortionScene& want)
+        {
+            return [&](auto& s)
+            {
+                const Mtx4 projection = s.drawingState.getProjection();
+                pixelsPerUnit = 0.5f * float(kSceneW) * projection.at(0, 0);
+                const auto quad = s.add(MeshFactory::CreateQuad(80.0f));
+                const auto patch = s.add(MeshFactory::CreateQuad(0.4f));
+                const auto byte = [](float value)
+                {
+                    return uint32_t(std::lround(128.0f + 127.0f * value));
+                };
+                const float outward = std::sqrt(1.0f - want.right * want.right - want.up * want.up);
+                const uint32_t texel = 0xFF000000u | byte(want.right) << 16 | byte(want.up) << 8 | byte(outward);
+                s.texture(8, 8, [&](uint32_t x, uint32_t y)
+                {
+                    const bool tilted = !want.halves || (want.alongV ? y : x) >= 4;
+                    return tilted ? texel : 0xFF8080FFu;
+                });
+                const Assets::TextureHandle map = s.drawingState.texture;
+                s.drawingState.texture = Assets::TEXTURE_HANDLE_INVALID;
+                if (!want.depth)
+                {
+                    s.drawingState.depthbufferHandle = Render::TARGET_INVALID;
+                }
+
+                if (want.rightViewport)
+                {
+                    s.drawingState.setViewport({ kSceneW / 2, 0, kSceneW / 2, kSceneH });
+                }
+                if (want.resized)
+                {
+                    s.color = s.backend.targetResize(s.color, kSceneW / 2, kSceneH / 2);
+                    s.depth = s.backend.targetResize(s.depth, kSceneW / 2, kSceneH / 2);
+                    s.drawingState.fragmentShader = FragmentShaderId::TexturedLitColored;
+                    s.drawingState.blend = true;
+                    s.drawingState.distortion = want.distortion;
+                    s.drawingState.normalMap = map;
+                    s.draw(quad, Mtx4::Translation(0.0f, 0.0f, -want.distance), Core::Color(0, 0, 255));
+                    s.drawingState.blend = false;
+                    s.drawingState.distortion = 0.0f;
+                    s.color = s.backend.targetResize(s.color, kSceneW, kSceneH);
+                    s.depth = s.backend.targetResize(s.depth, kSceneW, kSceneH);
+                    s.backend.clear(s.drawingState);
+                }
+                s.drawingState.fragmentShader = FragmentShaderId::Solid;
+                s.draw(quad, Mtx4::Translation(0.0f, 0.0f, -10.0f), Core::Color(0, 0, 0));
+                const Mtx4 aside = want.vertical ? Mtx4::Translation(40.0f, 0.0f, -9.99f) : Mtx4::Translation(0.0f, -40.0f, -9.99f);
+                s.draw(quad, aside, want.wall);
+                if (want.inFront)
+                {
+                    s.draw(patch, Mtx4::Translation(0.0f, 0.0f, -2.0f), Core::Color(255, 0, 0));
+                }
+                if (want.half != 0)
+                {
+                    const bool right = want.half > 0;
+                    s.draw(quad, Mtx4::Translation(right ? -40.0f : 40.0f, 0.0f, -9.9f), Core::Color(0, 255, 0));
+                    s.drawingState.setViewport({ right ? kSceneW / 2 : 0, 0, kSceneW / 2, kSceneH });
+                }
+                for (int layer = 0; layer < want.layers; ++layer)
+                {
+                    s.drawingState.fragmentShader = want.litShader ? FragmentShaderId::TexturedLitColored : FragmentShaderId::TexturedAniso;
+                    s.drawingState.blend = want.blend;
+                    s.drawingState.distortion = want.distortion;
+                    s.drawingState.normalMap = want.map ? map : Assets::TEXTURE_HANDLE_INVALID;
+                    s.drawingState.normalStrength = 1.0f;
+                    s.drawingState.uvOffset = want.alongV ? Assets::UvOffset{ 0.0f, want.firstOffset } : Assets::UvOffset{ want.firstOffset, 0.0f };
+                    s.drawingState.secondNormalScale = want.secondScale;
+                    s.drawingState.secondNormalOffset = want.alongV
+                        ? Assets::UvOffset{ 0.0f, want.secondOffset }
+                        : Assets::UvOffset{ want.secondOffset, 0.0f };
+                    const Core::Color blue(0, 0, 255, uint8_t(std::lround(255.0f * want.alpha)));
+                    s.draw(quad, Mtx4::Translation(0.0f, 0.0f, -want.distance), blue, want.wired);
+                    s.drawingState.blend = false;
+                    s.drawingState.distortion = 0.0f;
+                    s.drawingState.normalMap = Assets::TEXTURE_HANDLE_INVALID;
+                    s.drawingState.uvOffset = {};
+                    s.drawingState.secondNormalScale = 0.0f;
+                    s.drawingState.fragmentShader = FragmentShaderId::Solid;
+                    const Mtx4 outside = Mtx4::Translation(50.0f, 0.0f, -2.0f);
+                    if (layer + 1 < want.layers && want.between == DistortionScene::Between::Mesh)
+                    {
+                        s.draw(patch, outside, Core::Color(0, 0, 0));
+                    }
+                    if (layer + 1 < want.layers && want.between == DistortionScene::Between::Axis)
+                    {
+                        s.backend.drawAxis(s.drawingState, outside);
+                    }
+                    if (layer + 1 < want.layers && want.between == DistortionScene::Between::Clear)
+                    {
+                        s.drawingState.clearColor = Core::Color(0, 255, 0);
+                        s.backend.clear(s.drawingState);
+                    }
+                }
+            };
+        };
+        const auto render = [&](const DistortionScene& want)
+        {
+            return pictureOf<Hardware>(sceneOf(want), want.samples);
+        };
+        // kde zacina bila; -1 = na radku (sloupci) neni nebo je tam jina barva
+        const auto edgeOf = [](const GLibppTests::Image& image, bool vertical)
+        {
+            const uint32_t length = vertical ? kSceneW : kSceneH;
+            for (uint32_t i = 0; image.width && i < length; ++i)
+            {
+                const uint32_t pixel = (vertical ? image.at(i, 40) : image.at(60, i)) & 0xFFFFFFu;
+                if ((pixel & 0xFFu) != (pixel >> 16) || (pixel & 0xFFu) != ((pixel >> 8) & 0xFFu))
+                {
+                    return -1;
+                }
+                if ((pixel & 0xFFu) > 127u)
+                {
+                    return int(i);
+                }
+            }
+            return -1;
+        };
+        const auto countOf = [](const GLibppTests::Image& image, uint32_t color)
+        {
+            return std::count_if(image.pixels.begin(), image.pixels.end(), [color](uint32_t p) { return (p & 0xFFFFFFu) == color; });
+        };
+        // o kolik pixelu zavoj hranici posune
+        const auto shiftOf = [&](const DistortionScene& want, float slope)
+        {
+            return want.distortion * slope * want.alpha * pixelsPerUnit / want.distance;
+        };
+        const auto moved = [&](const DistortionScene& want, float expected, const std::string& what)
+        {
+            const int middle = want.rightViewport ? int(kSceneW) * 3 / 4 : int(want.vertical ? kSceneW : kSceneH) / 2;
+            const int edge = edgeOf(render(want), want.vertical);
+            const bool right = edge >= 0 && std::fabs(float(edge - middle) - expected) <= 1.5f;
+            check(right, who + std::to_string(want.samples) + " vz.: " + what + " (hranice o " + std::to_string(edge - middle)
+                + ", ma byt o " + std::to_string(expected) + ")");
+        };
+
+        for (const uint32_t samples : { 1u, 4u })
+        {
+            const std::string how = who + std::to_string(samples) + " vz.: ";
+            const DistortionScene plain{ .samples = samples };
+            render(plain);   // zmeri pixelsPerUnit
+            moved(plain, -shiftOf(plain, 0.6f), "sklon doprava ukaze, co je vpravo");
+            DistortionScene scene = plain;
+            scene.right = -0.6f;
+            moved(scene, shiftOf(scene, 0.6f), "sklon doleva opacne");
+            scene = plain;
+            scene.right = 0.0f;
+            scene.up = 0.6f;
+            scene.vertical = false;
+            moved(scene, shiftOf(scene, 0.6f), "sklon nahoru ukaze, co je nahore");
+            scene = plain;
+            scene.distance = 8.0f;
+            moved(scene, -shiftOf(scene, 0.6f), "dal od kamery je posun mensi");
+            scene = plain;
+            scene.alpha = 0.5f;
+            moved(scene, -shiftOf(scene, 0.6f), "alfa posun zmensi, vlastni barva neni videt");
+            scene.alpha = 0.0f;
+            moved(scene, 0.0f, "s nulovou alfou se nezmeni nic");
+            scene = plain;
+            scene.depth = false;
+            moved(scene, -shiftOf(scene, 0.6f), "bez hloubky plati taky");
+            scene = plain;
+            scene.map = false;
+            moved(scene, 0.0f, "bez normalove mapy se nekresli");
+            scene = plain;
+            scene.layers = 2;
+            moved(scene, -shiftOf(scene, 0.6f), "dva po sobe sdili kopii obrazu");
+            scene.between = DistortionScene::Between::Mesh;
+            moved(scene, -2.0f * shiftOf(scene, 0.6f), "po jinem kresleni se kopie obnovi");
+            scene.between = DistortionScene::Between::Axis;
+            moved(scene, -2.0f * shiftOf(scene, 0.6f), "po nakresleni os se kopie obnovi");
+            scene.between = DistortionScene::Between::Clear;
+            check(countOf(render(scene), kGreen) == int64_t(kSceneW) * kSceneH, how + "po smazani se kopie obnovi");
+            scene = plain;
+            scene.litShader = false;
+            moved(scene, 0.0f, "se shaderem bez svetla se nekresli");
+            scene = plain;
+            scene.resized = true;
+            moved(scene, -shiftOf(scene, 0.6f), "po zmene rozmeru targetu plati dal");
+            scene = plain;
+            scene.rightViewport = true;
+            moved(scene, -0.5f * shiftOf(scene, 0.6f), "posun odpovida sirce viewportu");
+            scene = plain;
+            scene.wall = Core::Color(200, 100, 50);
+            const GLibppTests::Image colored = render(scene);
+            check(colored.width && (colored.at(kSceneW - 20, 40) & 0xFFFFFFu) == 0xC86432u, how + "barva za povrchem se nezmeni");
+
+            // druha vrstva: sklony se sectou (1.2 ku 0.64), rovna nemeni nic
+            for (const bool alongV : { false, true })
+            {
+                const std::string axis = alongV ? " (V)" : " (U)";
+                scene = plain;
+                scene.halves = true;
+                scene.alongV = alongV;
+                scene.firstOffset = 0.25f;
+                moved(scene, -shiftOf(scene, 0.6f), "jedna vrstva v sikme pulce mapy" + axis);
+                scene.secondScale = 2.0f;
+                scene.secondOffset = 0.25f;
+                moved(scene, -shiftOf(scene, 0.6f), "rovna druha vrstva nemeni nic" + axis);
+                scene.secondOffset = 0.75f;
+                moved(scene, -shiftOf(scene, 0.8824f), "sklony obou vrstev se sectou" + axis);
+                scene.firstOffset = 0.75f;
+                moved(scene, -shiftOf(scene, 0.6f), "druha vrstva nezavisi na posunu prvni" + axis);
+            }
+
+            scene = plain;
+            scene.inFront = true;
+            const auto redWith = countOf(render(scene), kRed);
+            scene.distortion = 0.0f;
+            scene.alpha = 0.0f;
+            const auto redWithout = countOf(render(scene), kRed);
+            const bool sameRed = redWithout > 500 && std::abs(redWith - redWithout) <= 150;
+            check(sameRed, how + "co je pred povrchem, se do nej neposune (" + std::to_string(redWith) + " a " + std::to_string(redWithout) + ")");
+
+            // viewport povrch neorezava, proto se hlida jen jeho vnitrek
+            for (const int side : { 1, -1 })
+            {
+                scene = plain;
+                scene.half = side;
+                scene.right = -0.6f * float(side);
+                const GLibppTests::Image half = render(scene);
+                const uint32_t first = side > 0 ? kSceneW / 2 + 1 : 0;
+                uint32_t leaked = 0;
+                for (uint32_t x = first; half.width && x < first + kSceneW / 2 - 1; ++x)
+                {
+                    leaked += (half.at(x, 40) & 0xFFFFFFu) == kGreen ? 1u : 0u;
+                }
+                check(half.width && leaked == 0, how + "obraz mimo viewport do nej nepronikne " + (side > 0 ? "zleva" : "zprava"));
+            }
+
+            scene = plain;
+            scene.blend = false;
+            const GLibppTests::Image opaque = render(scene);
+            scene.distortion = 0.0f;
+            check(opaque.width && opaque.pixels == render(scene).pixels, how + "bez michani neplati");
+        }
+
+        // backend, ktery to neumi, povrch vynecha (GuardedBackend)
+        DistortionScene veil;
+        const GLibppTests::Image skipped = pictureOf<Render::GuardedBackendDIB>(sceneOf(veil));
+        veil.layers = 0;
+        check(skipped.width && skipped.pixels == pictureOf<Render::GuardedBackendDIB>(sceneOf(veil)).pixels, who + "DIB povrch vynecha");
+
+        DistortionScene wired{ .wired = true };
+        const GLibppTests::Image wiredWith = render(wired);
+        wired.distortion = 0.0f;
+        check(wiredWith.width && wiredWith.pixels == render(wired).pixels, who + "drateneho modelu se netyka");
+    }
+
     // Vertex::opacity z vertex shaderu nasobi alfu shaderu TexturedLitColored
     // (Funkce-61). VertexParticles ji od poloviny zivota castice dava
     // 2 * (1 - stari); castice tu jen stoji.
@@ -2685,6 +2975,7 @@ namespace BackendScenes
         testCullBack<Hardware>();
         testSoftEdge<Hardware>();
         testNearFade<Hardware>();
+        testDistortion<Hardware>();
         testVertexOpacity<Hardware>();
         testTargetRead<Hardware>();
         testDepthPanel<Hardware>();

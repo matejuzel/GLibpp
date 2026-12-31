@@ -93,6 +93,20 @@ void WindowWin32::setMouseLockCallback(std::function<void(bool)> cb) noexcept
     onMouseLockChanged = std::move(cb);
 }
 
+void WindowWin32::setCharacterCallback(std::function<void(char32_t, Input::KeyMap)> cb) noexcept
+{
+    onCharacter = std::move(cb);
+}
+
+void WindowWin32::enableTextInput()
+{
+    // Bez RIDEV_NOLEGACY posila system vedle raw inputu i WM_KEYDOWN, ze
+    // kterych TranslateMessage dela WM_CHAR - se vsim, co umi klavesnice
+    // uzivatele (mrtve klavesy, AltGr, Caps Lock, opakovani).
+    textInput = true;
+    registerRawInputDevices();
+}
+
 void WindowWin32::enableMouseLook()
 {
     // Mys pres raw input jen v popredi a BEZ RIDEV_NOLEGACY: bezne zpravy
@@ -208,7 +222,8 @@ LRESULT WindowWin32::handleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         if (raw.header.dwType == RIM_TYPEKEYBOARD)
         {
             // VKey je USHORT a zarizeni umi poslat i kod mimo tabulku (0xFF a vys)
-            const Input::KeyMap key = keyFromVirtualKey(raw.data.keyboard.VKey);
+            const RAWKEYBOARD& keyboard = raw.data.keyboard;
+            const Input::KeyMap key = keyFromScanCode(keyboard.MakeCode, (keyboard.Flags & RI_KEY_E0) != 0, keyboard.VKey);
             const bool isUp = (raw.data.keyboard.Flags & RI_KEY_BREAK) != 0;
 
             // ESC se zamcenym kurzorem kurzor pusti a hra ho nedostane - ani
@@ -222,6 +237,7 @@ LRESULT WindowWin32::handleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
                     freeCursor();
                 }
                 swallow = escape.swallow;
+                escapeSwallowed = escape.swallow;
             }
             if (!swallow && onKeyEvent)
             {
@@ -245,6 +261,35 @@ LRESULT WindowWin32::handleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         // jiny nechodi); drive se tu vracela nula
         break;
     }
+
+    case WM_CHAR:
+    {
+        // jen s enableTextInput; pul znaku nad U+FFFF se zahodi
+        const char32_t character = static_cast<char32_t>(wParam);
+        const bool surrogate = character >= 0xD800 && character <= 0xDFFF;
+        const bool swallowed = character == VK_ESCAPE && escapeSwallowed;   // tenhle Esc jen pustil kurzor
+        if (textInput && onCharacter && !surrogate && !swallowed)
+        {
+            const UINT scanCode = (lParam >> 16) & 0xFF;
+            const bool extended = (lParam & (LPARAM(1) << 24)) != 0;
+            onCharacter(character, keyFromScanCode(scanCode, extended, MapVirtualKeyW(scanCode, MAPVK_VSC_TO_VK)));
+        }
+        return 0;
+    }
+
+    case WM_SYSCHAR:
+        if (wParam != VK_SPACE)
+        {
+            return 0;   // Alt + pismeno: okno nema nabidku, Windows by pipl
+        }
+        break;
+
+    case WM_SYSCOMMAND:
+        if ((wParam & 0xFFF0) == SC_KEYMENU && lParam == 0)
+        {
+            return 0;   // samotny Alt nebo F10 by presunul klavesy do nabidky, kterou okno nema
+        }
+        break;
 
     case WM_MOUSEWHEEL:
         // Windows posila kolecko i neaktivnimu oknu pod kurzorem - hra ho ma
@@ -516,6 +561,16 @@ void WindowWin32::setTitle(const std::string& title)
 }
 
 
+void WindowWin32::useRealPixels() noexcept
+{
+    const bool changed = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    // ERROR_ACCESS_DENIED = uz to nastavil nekdo pred nami (manifest, drivejsi beh)
+    if (!changed && GetLastError() != ERROR_ACCESS_DENIED)
+    {
+        Core::Log::warning("okno: pri zvetseni zobrazeni ve Windows bude obraz rozmazany (kod %lu)", GetLastError());
+    }
+}
+
 void WindowWin32::build(std::wstring preferedMonitor)
 {
     HINSTANCE hInstance = GetModuleHandle(nullptr);
@@ -569,6 +624,15 @@ void WindowWin32::build(std::wstring preferedMonitor)
     {
         hwnd = nullptr;
         throwWindowFailure("CreateWindowEx");
+    }
+
+    // Ramecek je na obrazovce se zvetsenim silnejsi, nez se pocitalo vyse;
+    // teprve ted je jiste, na ktere okno je.
+    RECT framed = { 0, 0, width, height };
+    if (AdjustWindowRectExForDpi(&framed, WS_OVERLAPPEDWINDOW, FALSE, 0, GetDpiForWindow(created)))
+    {
+        SetWindowPos(created, nullptr, 0, 0, framed.right - framed.left, framed.bottom - framed.top,
+                     SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
     }
 
     // DC okna (CS_OWNDC - plati po celou dobu okna); bez nej by present
@@ -634,7 +698,8 @@ void WindowWin32::registerRawInputDevices()
     // ESC stisknute v jine aplikaci ukoncilo tuhle a sipky ridily auto. Bez nej
     // chodi vstup jen aplikaci v popredi; pusteni klavesy drzene pri prepnuti
     // okna uz neprijde, proto se stav klavesnice nuluje pri WM_KILLFOCUS.
-    rid.dwFlags = RIDEV_NOLEGACY;
+    // Se psanim textu (enableTextInput) legacy zpravy chodit musi.
+    rid.dwFlags = textInput ? 0 : RIDEV_NOLEGACY;
     rid.hwndTarget = this->hwnd;
 
     // Bez registrace by okno nedostalo zadnou klavesu (stare WM_KEYDOWN se

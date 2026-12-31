@@ -5,6 +5,8 @@
 #include "Color.h"
 #include "Viewport.h"
 #include "DefaultLight.h"
+#include "Font.h"
+#include "Overlay.h"
 #include "ResourceHandles.h"
 #include "MeshInstance.h"
 #include "PointLight.h"
@@ -17,6 +19,7 @@
 #include <cstdint>
 #include <cstring>
 #include <memory>
+#include <string_view>
 #include <type_traits>
 
 namespace GLibpp::Render
@@ -30,7 +33,8 @@ namespace GLibpp::Render
     // Kontrakt prehrani - poradi, stav, davky, chyby - je u submitDrawList.
     //
     // Tagged union s fixni velikosti (~100 B, dominuje Mtx4), bez vlastnictvi
-    // (jediny ukazatel je na popis shaderu, ktery zije po celou dobu programu);
+    // (ukazatele jsou na popis shaderu, ktery zije po celou dobu programu, a do
+    // OverlayBuffer tehoz snimku);
     // linearni prehravani je cache-friendly. Backend command nezna: handle
     // targetu je spolecny typ vsech backendu (TargetHandle.h, backlog Engine-1).
     //
@@ -69,6 +73,7 @@ namespace GLibpp::Render
             AddPointLight,
             SetNormalMaps,
             SetSpecular,
+            DrawQuads,
             Count // pocet druhu - neni to command
         };
 
@@ -161,6 +166,14 @@ namespace GLibpp::Render
             Assets::StaticSetHandle set;
         };
 
+        // DrawQuads: souvisly usek OverlayBuffer; bez textury plna barva
+        struct QuadsPayload
+        {
+            const OverlayQuad* first;
+            uint32_t count;
+            Assets::TextureHandle texture;
+        };
+
         // DrawStatic
         struct StaticSetPayload
         {
@@ -185,6 +198,7 @@ namespace GLibpp::Render
             PointLightPayload pointLight;
             VertexParamsPayload vertexParams;
             FogPayload      fog;
+            QuadsPayload    quads;
         };
     };
 
@@ -539,13 +553,84 @@ namespace GLibpp::Render
             pushFog(color, valid ? density : 0.0f, valid ? base : 0.0f, valid ? falloff : 0.0f, valid ? groundBend : 0.0f);
         }
 
+        // ---- 2D pres obraz (backlog Funkce-76) ----
+        // Napisy, obrazky a plochy v pixelech od leveho horniho rohu
+        // viewportu (setViewport), do ktereho se orezavaji. Kresli se do
+        // nastaveneho framebufferu, bez hloubky a svetla, pres vse, co je v
+        // seznamu pred nimi - patri tedy na konec. Alfa barvy je nepruhlednost
+        // a s obrazem se micha. Sousedni volani se stejnym obrazkem nebo
+        // pismem jsou jeden command. Obdelniku (jeden na plochu, obrazek a
+        // znak) se vejde RenderSettings::overlayQuads na snimek, zbytek se
+        // vynecha a jednou za beh ohlasi. CUDA zatim 2D nekresli.
+
+        // Plocha jedne barvy.
+        void drawRect(const ScreenRect& where, const Core::Color& color)
+        {
+            pushQuad(where, ImagePart{}, color, Assets::TEXTURE_HANDLE_INVALID);
+        }
+
+        // Obrazek roztazeny do where, jeho barvy i alfa nasobene tint. Smi to
+        // byt i textura, do ktere se kresli nebo zachytava (ne ta, ktera je
+        // prave framebufferem). TEXTURE_HANDLE_INVALID se tise preskoci.
+        void drawImage(Assets::TextureHandle image, const ScreenRect& where,
+                       const Core::Color& tint = Core::Color(255, 255, 255), const ImagePart& part = {})
+        {
+            if (image != Assets::TEXTURE_HANDLE_INVALID)
+            {
+                pushQuad(where, part, tint, image);
+            }
+        }
+
+        // Text v UTF-8, levy horni roh prvniho radku v (x, y); poloha se
+        // zaokrouhli na cele pixely, at je pismo ostre. '\n' zacina novy
+        // radek, znak, ktery pismo nema, je otaznik (Font::layout). scale =
+        // zvetseni; ostrejsi je pismo nactene rovnou v dane velikosti. Rozmer
+        // dopredu rekne Font::measure. Bez pisma (nullptr) nic.
+        void drawText(const Assets::Font* font, float x, float y, std::string_view utf8,
+                      const Core::Color& color, float scale = 1.0f)
+        {
+            if (!font)
+            {
+                return;
+            }
+            const float left = std::floor(x + 0.5f);
+            const float top = std::floor(y + 0.5f);
+            font->layout(utf8, [&](const Assets::Glyph& glyph, float penX, float penY)
+            {
+                const ScreenRect where{
+                    .x = left + (penX + glyph.left) * scale,
+                    .y = top + (penY + glyph.top) * scale,
+                    .width = glyph.width * scale,
+                    .height = glyph.height * scale,
+                };
+                const ImagePart part{
+                    .u0 = glyph.u0,
+                    .v0 = glyph.v0,
+                    .u1 = glyph.u1,
+                    .v1 = glyph.v1,
+                };
+                pushQuad(where, part, color, font->atlas());
+            });
+        }
+
         // ---- sprava listu / iterace (submit faze) ----
+
+        // Kam se ukladaji obdelniky 2D kresleni; musi seznam prezit. Bez ni
+        // (nullptr) se 2D vynecha. Vola FramePipeline.
+        void useOverlay(OverlayBuffer* buffer) noexcept
+        {
+            overlay = buffer;
+        }
 
         // Vyprazdni seznam pred stavbou dalsiho snimku (vola FramePipeline).
         void reset() noexcept
         {
             count = 0;
             droppedCount = 0;
+            if (overlay)
+            {
+                overlay->reset();
+            }
         }
 
         size_t size() const noexcept
@@ -585,6 +670,44 @@ namespace GLibpp::Render
             }
         }
 
+        void pushQuad(const ScreenRect& where, const ImagePart& part, const Core::Color& color, Assets::TextureHandle texture)
+        {
+            const float right = where.x + where.width;
+            const float bottom = where.y + where.height;
+            const bool visible = where.width > 0.0f && where.height > 0.0f && color.a > 0
+                && std::isfinite(where.x) && std::isfinite(where.y) && std::isfinite(right) && std::isfinite(bottom);
+            OverlayQuad* const quad = visible && overlay ? overlay->add() : nullptr;
+            if (!quad)
+            {
+                return;
+            }
+            *quad = OverlayQuad{
+                .left = where.x,
+                .top = where.y,
+                .right = right,
+                .bottom = bottom,
+                .u0 = part.u0,
+                .v0 = part.v0,
+                .u1 = part.u1,
+                .v1 = part.v1,
+                .color = { float(color.r) / 255.0f, float(color.g) / 255.0f, float(color.b) / 255.0f, float(color.a) / 255.0f },
+            };
+
+            if (count > 0)
+            {
+                Command& last = commands[count - 1];
+                if (last.kind == Kind::DrawQuads && last.quads.texture == texture && last.quads.first + last.quads.count == quad)
+                {
+                    ++last.quads.count;
+                    return;
+                }
+            }
+            if (Command* c = push(Kind::DrawQuads))
+            {
+                c->quads = { quad, 1, texture };
+            }
+        }
+
         Command* push(Kind kind) noexcept
         {
             if (count >= cap)
@@ -602,6 +725,7 @@ namespace GLibpp::Render
         size_t cap = 0;
         size_t count = 0;
         size_t droppedCount = 0;
+        OverlayBuffer* overlay = nullptr;
     };
 
 }

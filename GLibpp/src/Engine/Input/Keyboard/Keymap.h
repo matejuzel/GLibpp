@@ -34,6 +34,11 @@ enum KeyMap : size_t
     // F8 a F9 si bere hostitel: rozdělený pohled (Host::Settings::splitView) a
     // uložení snímku (screenshotFolder)
     KEY_F8, KEY_F9,
+    // klávesa vlevo od jedničky, pod Esc: na české klávesnici ";", na americké "`".
+    // Určuje ji místo na klávesnici, ne znak; vychozí klávesa konzole.
+    KEY_GRAVE,
+    // PageUp a PageDown (i na numerickém bloku bez NumLocku)
+    KEY_PAGE_UP, KEY_PAGE_DOWN,
     // případně další KEY_... (vždy před KEY_COUNT)
 
     KEY_COUNT   // počet kláves - není to klávesa; podle něj se dimenzuje Keyboard

@@ -635,6 +635,35 @@ def flame_texture():
     return save('plamen', sheet[..., :3], sheet[..., 3])
 
 
+def smoke(lights):
+    """jemny kour nad pochodnemi: chomac a castice.txt (popis radku je v src/Particles.h)"""
+    n = 128
+    x, y = np.meshgrid(*[(np.arange(n) + 0.5) / n * 2 - 1] * 2)
+    torn = noise(n, 1.6, 2)
+    puff = smooth(0.0, 1.0, 1.25 * (1 - np.hypot(x, y)) - 0.45 * (1 - torn)) * smooth(0, 0.15, 1 - np.hypot(x, y))
+    texture = save('kour', np.full((n, n, 3), 255.0), 255 * puff)
+    kind = {
+        'castic': '26',
+        'zivot': '6.5',
+        'krabice': '-0.07 0.25 -0.07 0.07 0.45 0.07',
+        'rychlost': '0 0.6 0',
+        'nahodna rychlost': '0.07',
+        'zrychleni': '0.02',
+        'sirka': '0.35 0.55',
+        'vyska': '0.35 0.55',
+        'rust': '4',
+        'otaceni': '0.3',
+        'barva a kryti': '0.5 0.5 0.52 0.13',
+        'sviti': '0',
+    }
+    # Winddrift ve jmene = unasi ho vitr
+    lines = ['# vyrobil Examples/Svet/tools/ukazkovy_svet.py, neupravovat rucne',
+             'druh kour_Winddrift %s %s' % (texture, ' '.join(kind.values()))]
+    lines += ['misto ' + ' '.join(light.split()[1:4]) for light in lights if light.startswith('light ')]
+    with open(os.path.join(OUT, 'castice.txt'), 'w', encoding='utf-8', newline='\n') as f:
+        f.write('\n'.join(lines) + '\n')
+
+
 def torches():
     """pochodne: jedna u chaty za plotem, druha mezi stromy za ni; svetlo viz radek light v main.cpp"""
     flame = flame_texture()
@@ -758,7 +787,8 @@ def main():
     models = trees(leaves)
     more, places = scenery(rock, tufts, walls, roof)
     water_texture, lake = water()
-    torch, torch_places, lights = torches()   # posledni: nahoda predchozich se tim nemeni
+    torch, torch_places, lights = torches()   # posledni dve: nahoda predchozich se tim nemeni
+    smoke(lights)
     start = (4.0, float(height(4.0, 46.0)) + 1.9, 46.0)
     lines = ['# vyrobil Examples/Svet/tools/ukazkovy_svet.py, neupravovat rucne',
              'bounds %g %.2f %g %g %.2f %g' % (-SIZE / 2, low, -SIZE / 2, SIZE / 2, high + 20, SIZE / 2), 'start %.2f %.2f %.2f 0.1' % start]

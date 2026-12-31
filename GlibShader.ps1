@@ -139,7 +139,7 @@ if ($Check) {
     New-Item -ItemType Directory -Force $work | Out-Null
     $bad = 0
     $programs = @("$assets\VertexProgram.glsl") + @(Get-ChildItem "$PSScriptRoot\Examples\*\src\*.glsl" | ForEach-Object { $_.FullName })
-    $stages = @(, @("Axis.vert", "Axis.frag")) + @(, @("Fullscreen.vert", "DepthGray.frag")) + @(, @("Fullscreen.vert", "DepthGraySamples.frag")) + @(, @("Fullscreen.vert", "DepthPanel.frag")) + @(, @("Fullscreen.vert", "DepthPanelSamples.frag")) + @(, @("ShadowPanel.vert", "ShadowPanel.frag"))
+    $stages = @(, @("Axis.vert", "Axis.frag")) + @(, @("Fullscreen.vert", "DepthGray.frag")) + @(, @("Fullscreen.vert", "DepthGraySamples.frag")) + @(, @("Fullscreen.vert", "DepthPanel.frag")) + @(, @("Fullscreen.vert", "DepthPanelSamples.frag")) + @(, @("ShadowPanel.vert", "ShadowPanel.frag")) + @(, @("Overlay.vert", "Overlay.frag"))
     foreach ($program in $programs) {
         Copy-Item $program "$work\VertexProgram.glsl" -Force
         foreach ($files in $stages + @(, @("Mesh.vert", "Mesh.frag")) + @(, @("TriangleCount.comp"))) {

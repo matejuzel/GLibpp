@@ -169,6 +169,7 @@ $mtx4 = "GLibpp\src\Math\Mtx4.cpp"
 $vec4 = "GLibpp\src\Math\Vec4.cpp"
 $quaternion = "GLibpp\src\Math\Quaternion.h"
 $valueNoise = "GLibpp\src\Math\ValueNoise.h"
+$utf8 = "GLibpp\src\Engine\Core\Utf8.h"
 $utf8Path = "GLibpp\src\Engine\Core\Utf8Path.h"
 $commandLine = "GLibpp\src\Platform\Win32\CommandLineWin32.h"
 $fatalError = "GLibpp\src\Platform\Win32\FatalErrorWin32.h"
@@ -470,15 +471,15 @@ $mutations = @(
            New = 'dirty_idx.exchange(withFresh(consumer_idx), std::memory_order_acq_rel)' }) },
 
     @{ Name = "historie: vek pocitany opacnym smerem"; File = $history; Edits = @(
-        @{ Old = 'return history[(head + N - (age % N)) % N];'
-           New = 'return history[(head + (age % N)) % N];' }) },
+        @{ Old = 'return history[(head + slots - (age % slots)) % slots];'
+           New = 'return history[(head + (age % slots)) % slots];' }) },
 
     @{ Name = "historie: ring se posouva opacnym smerem"; File = $history; Edits = @(
-        @{ Old = 'head = (head + 1) % N;'
-           New = 'head = (head + N - 1) % N;' }) },
+        @{ Old = 'head = (head + 1) % slots;'
+           New = 'head = (head + slots - 1) % slots;' }) },
 
     @{ Name = "historie: size() neni omezena kapacitou"; File = $history; Edits = @(
-        @{ Old = 'if (count < N)
+        @{ Old = 'if (count < slots)
         {
             ++count;
         }'
@@ -1187,7 +1188,7 @@ $mutations = @(
 
     # ---- alfa test, barvy vrcholu a michani na karte (Funkce-32 az Funkce-34) ----
     @{ Name = "material opengl: alfa test se nezepta"; File = $glslMeshFragment; Edits = @(
-        @{ Old = '        else if (nearestTexel().a < 128)
+        @{ Old = '        else if (float(nearestTexel().a) < u[4].z)
         {
             discard;   // AlphaTested.h
         }'
@@ -1210,7 +1211,7 @@ $mutations = @(
            New = ': ivec4(lit, texel.a), gleam);' }) },
 
     @{ Name = "material d3d12: alfa test se nezepta"; File = $hlslMeshPixel; Edits = @(
-        @{ Old = '        else if (nearestTexel(v.uv).a < 128)
+        @{ Old = '        else if (float(nearestTexel(v.uv).a) < u[4].z)
         {
             discard;   // AlphaTested.h
         }'
@@ -1229,16 +1230,17 @@ $mutations = @(
            New = '(depth ? pipelines->blended : pipelines->filledNoDepth)[' }) },
 
     @{ Name = "material karta: alfa test se do konstant nedostane"; File = $drawConstants; Edits = @(
-        @{ Old = 'drawingState.alphaTest && !drawingState.blend && !wired ? 1.0f : 0.0f'
-           New = '0.0f' }) },
+        @{ Old = 'drawingState.alphaTest && !drawingState.blend && !wired;'
+           New = 'false;' }) },
 
     @{ Name = "material karta: alfa test i pri michani"; File = $drawConstants; Edits = @(
-        @{ Old = 'drawingState.alphaTest && !drawingState.blend && !wired ? 1.0f : 0.0f'
-           New = 'drawingState.alphaTest && !wired ? 1.0f : 0.0f' }) },
+        @{ Old = 'drawingState.alphaTest && !drawingState.blend && !wired;'
+           New = 'drawingState.alphaTest && !wired;' }) },
 
     @{ Name = "material opengl: michani zustane zapnute"; File = $geometryGl; Edits = @(
-        @{ Old = 'api.Disable(gl::kBlend);'
-           New = '' }) },
+        @{ Old = 'api.Disable(gl::kBlend);
+                api.DepthFunc(gl::kLess);'
+           New = 'api.DepthFunc(gl::kLess);' }) },
 
     @{ Name = "material opengl: po michani plati dal rovnost hloubky"; File = $geometryGl; Edits = @(
         @{ Old = 'api.DepthFunc(gl::kLess);
@@ -1583,10 +1585,10 @@ $mutations = @(
     }'
            New = 'fade = 0.0;' }) },
     @{ Name = "stiny: d3d12 listi podle nejblizsiho texelu"; File = $hlslMeshPixel; Edits = @(
-        @{ Old = 'image.Sample(filtered, v.uv).a < 0.4'
+        @{ Old = 'image.Sample(filtered, v.uv).a < u[4].z / 320.0'
            New = 'nearestTexel(v.uv).a < 128' }) },
     @{ Name = "stiny: opengl listi podle nejblizsiho texelu"; File = $glslMeshFragment; Edits = @(
-        @{ Old = 'texture(image, vUv).a < 0.4'
+        @{ Old = 'texture(image, vUv).a < u[4].z / 320.0'
            New = 'nearestTexel().a < 128' }) },
     @{ Name = "stiny: d3d12 bez alfa testu"; File = $geometryD3D12; Edits = @(
         @{ Old = 'drawingState.shadowOpacity < 1.0f || (drawingState.alphaTest && texture != ResourceViewsD3D12::kNone) ? pipelines->shadowTested : pipelines->shadow'
@@ -1904,6 +1906,155 @@ $mutations = @(
                 && std::isfinite(material.shininess)
 '
            New = "`n" }) },
+    @{ Name = "zkresleni: zaporne projde"; File = $resourceManager; Edits = @(
+        @{ Old = ' && material.distortion >= 0.0f'
+           New = '' }) },
+    @{ Name = "zkresleni: nepreda se z materialu"; File = $submit; Edits = @(
+        @{ Old = 'drawingState.distortion = material.distortion;'
+           New = '' }) },
+    @{ Name = "zkresleni: vypne ho setNormalMaps"; File = $submit; Edits = @(
+        @{ Old = '(normalMaps || (material.distortion > 0.0f && material.blend))'
+           New = 'normalMaps' }) },
+    @{ Name = "zkresleni: svisle obracene"; File = $drawConstants; Edits = @(
+        @{ Old = 'const float pixelsDown = -0.5f'
+           New = 'const float pixelsDown = 0.5f' }) },
+    @{ Name = "zkresleni: nezavisi na sirce viewportu"; File = $drawConstants; Edits = @(
+        @{ Old = 'const float pixelsAcross = 0.5f * float(area.width)'
+           New = 'const float pixelsAcross = 0.5f * float(width)' }) },
+    @{ Name = "zkresleni: sahne vlevo mimo viewport"; File = $drawConstants; Edits = @(
+        @{ Old = 'set(u[kDistortionRow + 1], float(area.x) + 0.5f'
+           New = 'set(u[kDistortionRow + 1], 0.5f' }) },
+    @{ Name = "zkresleni: opengl nezmensi se vzdalenosti"; File = $glslMeshFragment; Edits = @(
+        @{ Old = ' * u[35].xy * gl_FragCoord.w'
+           New = ' * u[35].xy' }) },
+    @{ Name = "zkresleni: opengl alfa posun nezmensi"; File = $glslMeshFragment; Edits = @(
+        @{ Old = 'shift * amount'
+           New = 'shift' }) },
+    @{ Name = "zkresleni: opengl posune i to, co je pred povrchem"; File = $glslMeshFragment; Edits = @(
+        @{ Old = 'u[35].z != 0.0 && '
+           New = 'u[35].z < 0.0 && ' }) },
+    @{ Name = "zkresleni: d3d12 nezmensi se vzdalenosti"; File = $hlslMeshPixel; Edits = @(
+        @{ Old = ' * u[35].xy / v.position.w'
+           New = ' * u[35].xy' }) },
+    @{ Name = "zkresleni: d3d12 alfa posun nezmensi"; File = $hlslMeshPixel; Edits = @(
+        @{ Old = 'shift * amount'
+           New = 'shift' }) },
+    @{ Name = "zkresleni: d3d12 posune i to, co je pred povrchem"; File = $hlslMeshPixel; Edits = @(
+        @{ Old = 'u[35].z != 0.0 && '
+           New = 'u[35].z < 0.0 && ' }) },
+    @{ Name = "druha vrstva: zaporna projde"; File = $resourceManager; Edits = @(
+        @{ Old = ' && material.secondNormalScale >= 0.0f'
+           New = '' }) },
+    @{ Name = "druha vrstva: meritko se nepreda z materialu"; File = $submit; Edits = @(
+        @{ Old = 'drawingState.secondNormalScale = material.secondNormalScale;'
+           New = '' }) },
+    @{ Name = "druha vrstva: stoji"; File = $submit; Edits = @(
+        @{ Old = 'material.secondNormalMotion.at(motionTime)'
+           New = 'material.secondNormalMotion.at(0.0)' }) },
+    @{ Name = "druha vrstva: jede s prvni (U)"; File = $drawConstants; Edits = @(
+        @{ Old = ' - drawingState.uvOffset.u * scale'
+           New = '' }) },
+    @{ Name = "druha vrstva: jede s prvni (V)"; File = $drawConstants; Edits = @(
+        @{ Old = ' - drawingState.uvOffset.v * scale'
+           New = '' }) },
+    @{ Name = "druha vrstva: opengl nema meritko"; File = $glslMeshFragment; Edits = @(
+        @{ Old = 'uv * u[37].x + u[37].yz'
+           New = 'uv + u[37].yz' }) },
+    @{ Name = "druha vrstva: opengl sklon nahradi misto secteni"; File = $glslMeshFragment; Edits = @(
+        @{ Old = '(map.xy + second.xy, map.z * second.z)'
+           New = '(second.xy, second.z)' }) },
+    @{ Name = "druha vrstva: opengl rovna vrstva sklon zmensi"; File = $glslMeshFragment; Edits = @(
+        @{ Old = 'map.z * second.z)'
+           New = 'map.z + second.z)' }) },
+    @{ Name = "druha vrstva: d3d12 nema meritko"; File = $hlslMeshPixel; Edits = @(
+        @{ Old = 'uv * u[37].x + u[37].yz'
+           New = 'uv + u[37].yz' }) },
+    @{ Name = "druha vrstva: d3d12 sklon nahradi misto secteni"; File = $hlslMeshPixel; Edits = @(
+        @{ Old = '(map.xy + second.xy, map.z * second.z)'
+           New = '(second.xy, second.z)' }) },
+    @{ Name = "druha vrstva: d3d12 rovna vrstva sklon zmensi"; File = $hlslMeshPixel; Edits = @(
+        @{ Old = 'map.z * second.z)'
+           New = 'map.z + second.z)' }) },
+    @{ Name = "faze pohybu: command ji zahodi"; File = $drawCommand; Edits = @(
+        @{ Old = 'instance.color, instance.motionPhase };'
+           New = 'instance.color, 0.0f };' }) },
+    @{ Name = "faze pohybu: davka ji nerozlisi"; File = $submit; Edits = @(
+        @{ Old = 'if (draw.motionPhase != head.motionPhase && '
+           New = 'if (false && ' }) },
+    @{ Name = "faze pohybu: deli davky i bez pohybu"; File = $submit; Edits = @(
+        @{ Old = ' && material.usedPhase(draw.motionPhase) != phase)'
+           New = ')' }) },
+    @{ Name = "faze pohybu: useky sady ji nerozlisi"; File = $staticSet; Edits = @(
+        @{ Old = 'material.index, material.generation, phase);'
+           New = 'material.index, material.generation, 0.0f);' }) },
+    @{ Name = "faze pohybu: usek sady ji nepouzije"; File = $submit; Edits = @(
+        @{ Old = 'bindMaterial(material, run.motionPhase);'
+           New = 'bindMaterial(material, 0.0f);' }) },
+    @{ Name = "faze pohybu: pruhledna polozka sady ji nepouzije"; File = $submit; Edits = @(
+        @{ Old = 'bindMaterial(material, item.motionPhase);'
+           New = 'bindMaterial(material, 0.0f);' }) },
+    @{ Name = "faze pohybu: neplatna projde"; File = "GLibpp\src\Engine\Assets\Material.h"; Edits = @(
+        @{ Old = 'textureMoves && std::isfinite(phase)'
+           New = 'textureMoves' }) },
+    @{ Name = "faze pohybu: jen pro prvni vrstvu"; File = "GLibpp\src\Engine\Assets\Material.h"; Edits = @(
+        @{ Old = 'motion.moves() || (secondNormalScale > 0.0f && secondNormalMotion.moves())'
+           New = 'motion.moves()' }) },
+    @{ Name = "faze pohybu: vypnuta druha vrstva deli davky"; File = "GLibpp\src\Engine\Assets\Material.h"; Edits = @(
+        @{ Old = '(secondNormalScale > 0.0f && secondNormalMotion.moves())'
+           New = 'secondNormalMotion.moves()' }) },
+
+    @{ Name = "zkresleni: bez michani drzi normalovou mapu"; File = $submit; Edits = @(
+        @{ Old = '(material.distortion > 0.0f && material.blend)'
+           New = 'material.distortion > 0.0f' }) },
+
+    @{ Name = "zkresleni: sahne vpravo mimo viewport"; File = $drawConstants; Edits = @(
+        @{ Old = 'right - 0.5f, bottom - 0.5f)'
+           New = 'float(width) - 0.5f, bottom - 0.5f)' }) },
+
+    @{ Name = "zkresleni: opengl kopie se po kresleni neobnovi"; File = $backendGl; Edits = @(
+        @{ Old = "else if (color)`n            {`n                behindOf = nullptr;"
+           New = "else if (color)`n            {" }) },
+
+    @{ Name = "zkresleni: opengl kopie se po osach neobnovi"; File = $backendGl; Edits = @(
+        @{ Old = "behindOf = nullptr;`n                geometry.drawAxis"
+           New = 'geometry.drawAxis' }) },
+
+    @{ Name = "zkresleni: opengl kopie se po smazani neobnovi"; File = $backendGl; Edits = @(
+        @{ Old = "behindOf = nullptr;`n                const Core::Color& c"
+           New = 'const Core::Color& c' }) },
+
+    @{ Name = "zkresleni: d3d12 kopie se po smazani neobnovi"; File = "GLibpp\src\Engine\Render\Backend\D3D12\BackendD3D12.h"; Edits = @(
+        @{ Old = "behindOf = nullptr;`n                const Core::Color& c = drawingState.clearColor;"
+           New = 'const Core::Color& c = drawingState.clearColor;' }) },
+
+    @{ Name = "zkresleni: opengl kopiruje pokazde"; File = $backendGl; Edits = @(
+        @{ Old = 'if (behindOf == &color)'
+           New = 'if (false)' }) },
+
+    @{ Name = "zkresleni: opengl kresli i shader bez svetla"; File = $backendGl; Edits = @(
+        @{ Old = 'Assets::usesNormalMap(drawingState.fragmentShader) && '
+           New = '' }) },
+
+    @{ Name = "zkresleni: d3d12 kopie se po kresleni neobnovi"; File = "GLibpp\src\Engine\Render\Backend\D3D12\BackendD3D12.h"; Edits = @(
+        @{ Old = "else if (color)`n            {`n                behindOf = nullptr;"
+           New = "else if (color)`n            {" }) },
+
+    @{ Name = "zkresleni: d3d12 kopie se po osach neobnovi"; File = "GLibpp\src\Engine\Render\Backend\D3D12\BackendD3D12.h"; Edits = @(
+        @{ Old = "behindOf = nullptr;`n                geometry.drawAxis"
+           New = 'geometry.drawAxis' }) },
+
+    @{ Name = "zkresleni: d3d12 kopiruje pokazde"; File = "GLibpp\src\Engine\Render\Backend\D3D12\BackendD3D12.h"; Edits = @(
+        @{ Old = 'if (behindOf == &color)'
+           New = 'if (false)' }) },
+
+    @{ Name = "zkresleni: d3d12 kresli i shader bez svetla"; File = "GLibpp\src\Engine\Render\Backend\D3D12\BackendD3D12.h"; Edits = @(
+        @{ Old = 'Assets::usesNormalMap(drawingState.fragmentShader) && '
+           New = '' }) },
+
+    @{ Name = "zkresleni: backend, ktery ho neumi, povrch nakresli"; File = "GLibpp\src\Engine\Render\Backend\Common\GuardedBackend.h"; Edits = @(
+        @{ Old = "if (drawingState.distorts(wiredFlag))`n                {`n                    return;`n                }`n            }`n            try`n            {`n                backend.drawMesh("
+           New = "if (false)`n                {`n                    return;`n                }`n            }`n            try`n            {`n                backend.drawMesh(" }) },
+
     @{ Name = "ztraceni u kamery: zacatek bliz nez konec projde"; File = $resourceManager; Edits = @(
         @{ Old = '
                 && material.nearFadeEnd < material.nearFadeStart);'
@@ -2068,7 +2219,7 @@ $mutations = @(
         @{ Old = 'u[1].w != 0.0 || u[33].x != 0.0) && u[4].w'
            New = 'u[33].x != 0.0) && u[4].w' }) },
     @{ Name = "relief: vypinac nic nedela"; File = $submit; Edits = @(
-        @{ Old = '(normalMaps || material.distortion > 0.0f) && material.normalStrength'
+        @{ Old = '(normalMaps || (material.distortion > 0.0f && material.blend)) && material.normalStrength'
            New = 'material.normalStrength' }) },
     @{ Name = "relief: streamovana mapa bez nahradni"; File = $submit; Edits = @(
         @{ Old = 'withContent(material.normalMap)'
@@ -2201,8 +2352,8 @@ $mutations = @(
         @{ Old = '&& shadowBias >= 0.0f && std::isfinite(shadowBias) &&'
            New = '&&' }) },
     @{ Name = "pcss: smycka pocet cteni nepreda"; File = $renderer; Edits = @(
-        @{ Old = 'settings.pointShadowTile, settings.softShadowSamples)'
-           New = 'settings.pointShadowTile)' }) },
+        @{ Old = 'settings.pointShadowTile, settings.softShadowSamples, settings.interpolationDelay, settings.overlayQuads)'
+           New = 'settings.pointShadowTile, 18, settings.interpolationDelay, settings.overlayQuads)' }) },
     @{ Name = "rub: d3d12 plne ho kresli"; File = $geometryD3D12; Edits = @(
         @{ Old = 'make({ .depth = true, .cull = cull })'
            New = 'make({ .depth = true })' }) },
@@ -2225,8 +2376,8 @@ $mutations = @(
            New = '' }) },
 
     @{ Name = "alfa test: prah obracene"; File = $alphaTested; Edits = @(
-        @{ Old = 'return (level0[size_t(y) * uni.textureWidth + x] >> 24) >= kAlphaTestThreshold;'
-           New = 'return (level0[size_t(y) * uni.textureWidth + x] >> 24) < kAlphaTestThreshold;' }) },
+        @{ Old = 'return (level0[size_t(y) * uni.textureWidth + x] >> 24) >= uni.alphaTestLevel;'
+           New = 'return (level0[size_t(y) * uni.textureWidth + x] >> 24) < uni.alphaTestLevel;' }) },
 
     @{ Name = "alfa test: zahozeny pixel zapise hloubku"; File = $rasterizer; Edits = @(
         @{ Old = 'else if (z < depthRow[x] && Shader::covers(pxIn, uniforms))'
@@ -2663,11 +2814,11 @@ $mutations = @(
            New = 'logicStates.update_reader();' }) },
 
     @{ Name = "snimek: rezerva interpolace se pricita misto odecita"; File = $framePipeline; Edits = @(
-        @{ Old = 'now - fixedDelta * kInterpDelayTicks'
-           New = 'now + fixedDelta * kInterpDelayTicks' }) },
+        @{ Old = 'now - visualDelay'
+           New = 'now + visualDelay' }) },
 
     @{ Name = "snimek: rezerva interpolace se neuplatni"; File = $framePipeline; Edits = @(
-        @{ Old = 'const double visualTime = now - fixedDelta * kInterpDelayTicks;'
+        @{ Old = 'const double visualTime = now - visualDelay;'
            New = 'const double visualTime = now;' }) },
 
     @{ Name = "snimek: prohozeny starsi a novejsi stav"; File = $framePipeline; Edits = @(
@@ -3155,8 +3306,11 @@ $mutations = @(
             }'
            New = '' }) },
     @{ Name = "opengl: orez os zustane zapnuty"; File = $geometryGl; Edits = @(
-        @{ Old = 'api.Disable(gl::kScissorTest);   // clear by'
-           New = '' }) },
+        @{ Old = 'api.Scissor(axis.left, axis.top, axis.right - axis.left, axis.bottom - axis.top);
+            api.DrawArrays(gl::kLines, 0, 6);
+            api.Disable(gl::kScissorTest);   // clear by se jinak orezal taky'
+           New = 'api.Scissor(axis.left, axis.top, axis.right - axis.left, axis.bottom - axis.top);
+            api.DrawArrays(gl::kLines, 0, 6);' }) },
     @{ Name = "opengl: osy mimo viewport"; File = $geometryGl; Edits = @(
         @{ Old = 'api.Enable(gl::kScissorTest);
             api.Scissor(axis.left'
@@ -3657,8 +3811,8 @@ $mutations = @(
         @{ Old = 'throw std::runtime_error("Direct3D 12: vic textur, nez kolik jich backend unese");'
            New = 'return kNone;' }) },
     @{ Name = "d3d12: textura se nenavaze"; File = $geometryD3D12; Edits = @(
-        @{ Old = 'views.gpu(texture)'
-           New = 'views.gpu(ResourceViewsD3D12::kNone)' }) },
+        @{ Old = '(6, views.gpu(texture)'
+           New = '(6, views.gpu(ResourceViewsD3D12::kNone)' }) },
     @{ Name = "d3d12: textura se neopakuje"; File = $hlslMeshPixel; Edits = @(
         @{ Old = 'frac(uv)'
            New = 'saturate(uv)' }) },
@@ -3817,8 +3971,8 @@ $mutations = @(
            New = 'm_pressedSinceUpdate[i].load(std::memory_order_acquire)' }) },
 
     @{ Name = "tlacitka: drzene tlacitko se po jednom kroku pusti"; File = $buttonStates; Edits = @(
-        @{ Old = 'm_current[i] = down || pressed;'
-           New = 'm_current[i] = pressed;' }) },
+        @{ Old = 'm_current[i] = (down || pressed) && !m_hidden[i];'
+           New = 'm_current[i] = pressed && !m_hidden[i];' }) },
 
     @{ Name = "tlacitka: releaseAll nepusti drzena tlacitka"; File = $buttonStates; Edits = @(
         @{ Old = '            for (auto& button : m_raw)
@@ -3840,8 +3994,11 @@ $mutations = @(
            New = '' }) },
 
     @{ Name = "mys: posun se nepocita od predchoziho kroku"; File = $mouse; Edits = @(
-        @{ Old = 'm_previousX = m_x;'
-           New = '' }) },
+        @{ Old = 'm_previousX = m_x;
+            m_previousY = m_y;
+            m_x = x;'
+           New = 'm_previousY = m_y;
+            m_x = x;' }) },
 
     @{ Name = "mys: poloha ztraci znamenko"; File = $mouse; Edits = @(
         @{ Old = 'x = static_cast<int32_t>(static_cast<uint32_t>(packed >> 32));'
@@ -3864,8 +4021,9 @@ $mutations = @(
            New = '' }) },
 
     @{ Name = "mys: svisly posun se nepocita od predchoziho kroku"; File = $mouse; Edits = @(
-        @{ Old = 'm_previousY = m_y;'
-           New = '' }) },
+        @{ Old = 'm_previousY = m_y;
+            m_x = x;'
+           New = 'm_x = x;' }) },
 
     # nacitani ze souboru (Registr-5), zamek kurzoru (Test-14), diakritika v hlasenich (Chyba-25)
     @{ Name = "nacitani: znacka slozky se nehlida"; File = $assetLoader; Edits = @(
@@ -4822,11 +4980,11 @@ $mutations = @(
         @{ Old = 'std::ifstream file(Core::pathFromUtf8(path), std::ios::binary | std::ios::ate);'
            New = 'std::ifstream file(path, std::ios::binary | std::ios::ate);' }) },
 
-    @{ Name = "utf8: zbytecne dlouhy zapis projde (Chyba-11)"; File = $utf8Path; Edits = @(
+    @{ Name = "utf8: zbytecne dlouhy zapis projde (Chyba-11)"; File = $utf8; Edits = @(
         @{ Old = 'truncated || code < minimum || code'
            New = 'truncated || code' }) },
 
-    @{ Name = "utf8: nahradni polovina zapsana v UTF-8 projde"; File = $utf8Path; Edits = @(
+    @{ Name = "utf8: nahradni polovina zapsana v UTF-8 projde"; File = $utf8; Edits = @(
         @{ Old = 'code > 0x10FFFF || surrogate)'
            New = 'code > 0x10FFFF)' }) },
 
@@ -4834,9 +4992,9 @@ $mutations = @(
         @{ Old = 'wide.push_back(static_cast<wchar_t>(0xDC00 + (code & 0x3FF)));'
            New = '' }) },
 
-    @{ Name = "utf8: useknuta sekvence pohlti nasledujici znak"; File = $utf8Path; Edits = @(
-        @{ Old = 'i += bytesRead;   // useknuta sekvence'
-           New = 'i += length;   // useknuta sekvence' }) },
+    @{ Name = "utf8: useknuta sekvence pohlti nasledujici znak"; File = $utf8; Edits = @(
+        @{ Old = 'position += bytesRead;'
+           New = 'position += length;' }) },
 
     @{ Name = "utf8: pathToUtf8 nespoji dvojici nahradnich polovin"; File = $utf8Path; Edits = @(
         @{ Old = 'code = 0x10000 + ((code - 0xD800) << 10) + (static_cast<char32_t>(wide[i + 1]) - 0xDC00);
@@ -5285,7 +5443,7 @@ $mutations = @(
                 && d->descriptor.width == color.descriptor.width ? d'
            New = '? d' }) },
 
-    @{ Name = "utf8: kod nad U+10FFFF projde"; File = $utf8Path; Edits = @(
+    @{ Name = "utf8: kod nad U+10FFFF projde"; File = $utf8; Edits = @(
         @{ Old = 'code > 0x10FFFF'
            New = 'false' }) },
 

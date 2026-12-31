@@ -2,6 +2,7 @@
 
 #include "Contract.h"
 #include "DrawConstants.h"
+#include "Overlay.h"
 #include "DrawingState.h"
 #include "SplitView.h"
 #include "RenderTargetGL.h"
@@ -44,6 +45,7 @@ namespace GLibpp::Render
         VertexProgramsGL meshPrograms;   // jeden na vertex shader
         bool missingShaderReported = false;   // hlasi se jednou
         uint32_t axisProgram = 0;
+        uint32_t overlayProgram = 0;
         uint32_t depthGrayProgram = 0, depthGraySamplesProgram = 0;   // zdroj s jednim a s vic vzorky
         uint32_t depthPanelProgram = 0, depthPanelSamplesProgram = 0, shadowPanelProgram = 0;
         uint32_t instanceBuffer = 0;
@@ -54,6 +56,7 @@ namespace GLibpp::Render
         uint32_t attachedDepth = 0;
 
         static constexpr uint32_t kInstancesPerDraw = 256;   // delsi davka se rozdeli
+        static constexpr uint32_t kQuadsPerDraw = kInstancesPerDraw * sizeof(InstanceData) / sizeof(OverlayQuad);   // do tehoz bufferu
         std::vector<InstanceData> instances;                 // priprava pro buffer; pevna delka
 
     public:
@@ -72,6 +75,7 @@ namespace GLibpp::Render
 
                 prepare(Assets::kVertexProgram<Assets::VertexTransform>);
                 axisProgram = buildProgramGL(api, { { gl::kVertexShader, shaderTextGL(Assets::Glsl::Axis_vert) }, { gl::kFragmentShader, shaderTextGL(Assets::Glsl::Axis_frag) } }, "osy");
+                overlayProgram = buildProgramGL(api, { { gl::kVertexShader, shaderTextGL(Assets::Glsl::Overlay_vert) }, { gl::kFragmentShader, shaderTextGL(Assets::Glsl::Overlay_frag) } }, "2D pres obraz");
                 depthGrayProgram = buildProgramGL(api, { { gl::kVertexShader, shaderTextGL(Assets::Glsl::Fullscreen_vert) }, { gl::kFragmentShader, shaderTextGL(Assets::Glsl::DepthGray_frag) } }, "hloubka");
                 depthGraySamplesProgram = buildProgramGL(api, { { gl::kVertexShader, shaderTextGL(Assets::Glsl::Fullscreen_vert) }, { gl::kFragmentShader, shaderTextGL(Assets::Glsl::DepthGraySamples_frag) } }, "hloubka s vic vzorky");
                 depthPanelProgram = buildProgramGL(api, { { gl::kVertexShader, shaderTextGL(Assets::Glsl::Fullscreen_vert) }, { gl::kFragmentShader, shaderTextGL(Assets::Glsl::DepthPanel_frag) } }, "panel hloubky");
@@ -304,6 +308,28 @@ namespace GLibpp::Render
             api.Disable(gl::kScissorTest);   // clear by se jinak orezal taky
         }
 
+        // 2D pres obraz (GuardedBackend::drawQuads); texture 0 = plna barva.
+        void drawQuads(const RenderTargetGL& color, const Viewport& viewport, uint32_t texture, const OverlayQuad* quads, uint32_t count) noexcept
+        {
+            bindTargets(color, nullptr);
+            const OverlayConstants constants = overlayConstants(viewport, color.descriptor.width, color.descriptor.height, texture != 0);
+            api.ProgramUniform4fv(overlayProgram, 0, kOverlayConstantRows, constants.u[0]);
+            api.UseProgram(overlayProgram);
+            api.BindBufferBase(gl::kShaderStorageBuffer, 0, instanceBuffer);
+            api.BindTextureUnit(0, texture);
+            api.Enable(gl::kBlend);
+            api.Enable(gl::kScissorTest);
+            api.Scissor(int32_t(viewport.x), int32_t(viewport.y), int32_t(viewport.width), int32_t(viewport.height));
+            for (uint32_t first = 0; first < count; first += kQuadsPerDraw)
+            {
+                const uint32_t part = std::min(count - first, kQuadsPerDraw);
+                api.NamedBufferSubData(instanceBuffer, 0, int64_t(part * sizeof(OverlayQuad)), quads + first);
+                api.DrawArraysInstanced(gl::kTriangles, 0, 6, int32_t(part));
+            }
+            api.Disable(gl::kScissorTest);   // clear by se jinak orezal taky
+            api.Disable(gl::kBlend);
+        }
+
         // Nakresli hloubku do barvy v odstinech sede (DepthToGray.h; z vic vzorku
         // prvni). Rozmer stejny, color jen s jednim vzorkem.
         void drawDepthGray(const RenderTargetGL& depth, const RenderTargetGL& color) noexcept
@@ -389,7 +415,7 @@ namespace GLibpp::Render
             {
                 api.DeleteVertexArrays(1, &vertexArray);
             }
-            for (const uint32_t program : { depthPanelProgram, depthPanelSamplesProgram, shadowPanelProgram })
+            for (const uint32_t program : { depthPanelProgram, depthPanelSamplesProgram, shadowPanelProgram, overlayProgram })
             {
                 if (program)
                 {

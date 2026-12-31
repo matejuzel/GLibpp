@@ -75,6 +75,8 @@
     <CustomBuild Include="$(GlibEngineSrc)Engine\Render\Backend\D3D12\Shaders\DepthBitsSamples.ps.hlsl" />
     <CustomBuild Include="$(GlibEngineSrc)Engine\Render\Backend\D3D12\Shaders\DepthPanel.ps.hlsl" />
     <CustomBuild Include="$(GlibEngineSrc)Engine\Render\Backend\D3D12\Shaders\DepthPanelSamples.ps.hlsl" />
+    <CustomBuild Include="$(GlibEngineSrc)Engine\Render\Backend\D3D12\Shaders\Overlay.ps.hlsl" />
+    <CustomBuild Include="$(GlibEngineSrc)Engine\Render\Backend\D3D12\Shaders\Overlay.vs.hlsl" />
     <CustomBuild Include="$(GlibEngineSrc)Engine\Render\Backend\D3D12\Shaders\ShadowPanel.ps.hlsl" />
     <CustomBuild Include="$(GlibEngineSrc)Engine\Render\Backend\D3D12\Shaders\ShadowPanel.vs.hlsl" />
     <CustomBuild Include="$(GlibEngineSrc)Engine\Render\Backend\D3D12\Shaders\Fullscreen.vs.hlsl" />
@@ -84,6 +86,8 @@
     <CustomBuild Include="$(GlibEngineSrc)Engine\Render\Backend\OpenGL\Shaders\DepthGraySamples.frag" />
     <CustomBuild Include="$(GlibEngineSrc)Engine\Render\Backend\OpenGL\Shaders\DepthPanel.frag" />
     <CustomBuild Include="$(GlibEngineSrc)Engine\Render\Backend\OpenGL\Shaders\DepthPanelSamples.frag" />
+    <CustomBuild Include="$(GlibEngineSrc)Engine\Render\Backend\OpenGL\Shaders\Overlay.frag" />
+    <CustomBuild Include="$(GlibEngineSrc)Engine\Render\Backend\OpenGL\Shaders\Overlay.vert" />
     <CustomBuild Include="$(GlibEngineSrc)Engine\Render\Backend\OpenGL\Shaders\ShadowPanel.frag" />
     <CustomBuild Include="$(GlibEngineSrc)Engine\Render\Backend\OpenGL\Shaders\ShadowPanel.vert" />
     <CustomBuild Include="$(GlibEngineSrc)Engine\Render\Backend\OpenGL\Shaders\Fullscreen.vert" />

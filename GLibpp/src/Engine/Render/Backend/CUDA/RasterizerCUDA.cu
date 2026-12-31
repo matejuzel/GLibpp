@@ -203,7 +203,7 @@ namespace GLibpp::Render
                 e.levelOffsets, e.levelsU, e.levelsV,
                 e.lightX, e.lightY, e.lightZ,
                 e.tint, e.diffuse, e.ambient,
-                p.fog
+                p.fog, e.alphaTestLevel
             };
         }
 

@@ -1,6 +1,7 @@
 ﻿#pragma once
 
 #include "AssetLoader.h"
+#include "Commands.h"
 #include "InputState.h"
 #include "ResourceManager.h"
 #include "TextureStreaming.h"
@@ -25,6 +26,12 @@ namespace GLibpp::Host
 
         // modely a textury ze souboru: cesta -> handle v resources
         Assets::AssetLoader& assets;
+
+        // Kolik kroku logiky za sekundu; prijde sem Settings::logicHz a hra ji smi
+        // prepsat, kdyz krok patri k ni (fyzika na nej vyladena, udaj v nactenych
+        // datech). Plati na cely beh, za behu ji zmenit nejde. Musi byt kladna a
+        // konecna, jinak Host::run skonci vyjimkou driv, nez se zacne kreslit.
+        float logicHz = 60.0f;
     };
 
     // Jeden pevny krok logiky z pohledu hry.
@@ -111,6 +118,18 @@ namespace GLibpp::Host
         {
             constGame.publishState(simulation, out);
         };
+
+    // Prida hra do konzole vlastni prikazy (nepovinne, Settings::console)?
+    //
+    //   void registerCommands(CommandTable<SimulationOf<Game>>& commands) const
+    //     Jednou po setup, na vlakne logiky, jen se zapnutou konzoli. Prikazy
+    //     pak bezi na zacatku kroku pred update a dostanou stav, se kterym
+    //     update pracuje. Smeji si pamatovat hru (this), ta zije cely beh.
+    template <typename Game>
+    concept HasCommands = requires(const Game& constGame, CommandTable<SimulationOf<Game>>& commands)
+    {
+        { constGame.registerCommands(commands) } -> std::same_as<void>;
+    };
 
     // Hra z pohledu logiky: co musi typ hry mit, aby ho hostitel umel
     // krokovat. (Co musi mit pro vykreslovani, rika Render::DrawListSource;

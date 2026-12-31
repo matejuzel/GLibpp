@@ -9,6 +9,7 @@
 #include "MeshData.h"
 #include "MeshDrawItem.h"
 #include "Mtx4.h"
+#include "Overlay.h"
 #include "PreparedTexture.h"
 #include "Presenter.h"
 #include "RenderBackend.h"
@@ -100,6 +101,7 @@ namespace GLibpp::Render
         bool resizeFailing = false;
         bool captureResizeFailing = false;
         bool drawFailing = false;
+        bool overlayReported = false;   // 2D neumi, ohlaseno jednou
         bool streamFailing = false;   // rada selhani textureStream
 
         // Zapise hlaseni o selhani za behu, kdyz je to prvni selhani rady.
@@ -304,6 +306,23 @@ namespace GLibpp::Render
         void drawAxis(const DrawingState& drawingState, const Mtx4& transform)
         {
             backend.drawAxis(drawingState, transform);
+        }
+
+        // 2D pres obraz (DrawList::drawRect, drawImage, drawText): obdelniky v
+        // pixelech od rohu viewportu do navazaneho framebufferu, v poradi, bez
+        // hloubky a orezane viewportem. Textura je drawingState.texture;
+        // INVALID = plna barva, bez obsahu v backendu nebo sam cil se nekresli nic.
+        // Bez platneho framebufferu nic.
+        void drawQuads(const DrawingState& drawingState, const OverlayQuad* quads, uint32_t count) noexcept
+        {
+            if constexpr (Backend::kDrawsOverlay)
+            {
+                backend.drawQuads(drawingState, quads, count);
+            }
+            else if (!std::exchange(overlayReported, true)) [[unlikely]]
+            {
+                Core::Log::warning("backend %s neumi 2D pres obraz - napisy a obrazky se nenakresli (dalsi se nehlasi)", kBackendName);
+            }
         }
 
         // Vyplni navazany framebuffer barvou drawingState.clearColor a navazany depth

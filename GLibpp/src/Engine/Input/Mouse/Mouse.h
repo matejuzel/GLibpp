@@ -120,6 +120,18 @@ namespace GLibpp::Input
             m_y = y;
         }
 
+        // Zatajit hre tlacitka, pohyb i kolecko v tomto kroku
+        // (ButtonStates::hide); poloha zustava.
+        void hide()
+        {
+            m_buttons.hide();
+            m_motionX = 0;
+            m_motionY = 0;
+            m_wheel = 0.0f;
+            m_previousX = m_x;
+            m_previousY = m_y;
+        }
+
         // poloha kurzoru v tomto kroku
         int x() const
         {

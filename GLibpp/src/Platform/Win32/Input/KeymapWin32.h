@@ -42,8 +42,8 @@ inline constexpr Input::KeyMap KEYMAP[256] =
     /* 0x1E */ Input::KEY_UNKNOWN,
     /* 0x1F */ Input::KEY_UNKNOWN,
     /* 0x20 */ Input::KEY_SPACE,     // VK_SPACE
-    /* 0x21 */ Input::KEY_UNKNOWN,
-    /* 0x22 */ Input::KEY_UNKNOWN,
+    /* 0x21 */ Input::KEY_PAGE_UP,   // VK_PRIOR
+    /* 0x22 */ Input::KEY_PAGE_DOWN, // VK_NEXT
     /* 0x23 */ Input::KEY_UNKNOWN,
     /* 0x24 */ Input::KEY_UNKNOWN,
     /* 0x25 */ Input::KEY_LEFT,      // VK_LEFT
@@ -211,6 +211,14 @@ static_assert(sizeof(KEYMAP) / sizeof(KEYMAP[0]) == 256, "KEYMAP must have 256 e
 inline constexpr Input::KeyMap keyFromVirtualKey(unsigned vk) noexcept
 {
     return vk < sizeof(KEYMAP) / sizeof(KEYMAP[0]) ? KEYMAP[vk] : Input::KEY_UNKNOWN;
+}
+
+// Totez pro klavesu, u ktere rozhoduje misto na klavesnici: klavesa pod Esc ma
+// na kazdem rozlozeni jiny kod Windows, ale stejny kod mista.
+inline constexpr Input::KeyMap keyFromScanCode(unsigned scanCode, bool extended, unsigned vk) noexcept
+{
+    constexpr unsigned kUnderEscape = 0x29;
+    return scanCode == kUnderEscape && !extended ? Input::KEY_GRAVE : keyFromVirtualKey(vk);
 }
 
 // Mez tabulky hlida prekladac: cteni za koncem pole v konstantnim vyrazu

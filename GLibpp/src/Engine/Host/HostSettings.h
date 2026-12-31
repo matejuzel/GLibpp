@@ -1,6 +1,8 @@
 ﻿#pragma once
 
 #include "PresenterChoice.h"
+#include "Font.h"
+#include "Keymap.h"
 #include "Renderer.h"   // Render::RenderSettings
 
 #include <cstdint>
@@ -9,11 +11,34 @@
 namespace GLibpp::Host
 {
 
+    // Konzole ve hre (backlog Funkce-77): klavesa ji otevre pres horni cast
+    // obrazu a uzivatel v ni spousti prikazy hry (GameLogic.h, registerCommands).
+    // Prikazy se pisi "set hour 22", "show hour", "show help".
+    // Hra bezi dal, jen nedostava klavesy, mys a psany text. Volant zustava hre.
+    struct ConsoleSettings
+    {
+        bool enabled = false;
+        Input::KeyMap key = Input::KEY_GRAVE;   // klavesa pod Esc
+        float height = 0.5f;                    // cast vysky obrazu, 0..1
+
+        // Soubor, ze ktereho se za behu ctou dalsi prikazy, jeden na radku
+        // (UTF-8, relativni k pracovni slozce); jiny program do nej muze
+        // pripisovat a odpovedi cist z vypisu (Core::Log). Prazdny = nic.
+        std::string commandFile;
+
+        // pismo musi byt v systemu, jinak je to chyba pri startu
+        Assets::FontRequest font{
+            .family = "Consolas",
+            .pixelHeight = 18,
+        };
+    };
+
     // Nastaveni behu: okno a casovani. Aplikace ho vyplni (demo z glibpp.ini)
     // a preda Host::run; hostitel si z nej cte jen pri startu.
     struct Settings
     {
-        // klientska plocha okna v pixelech
+        // klientska plocha okna ve skutecnych pixelech obrazovky, bez ohledu na
+        // zvetseni zobrazeni ve Windows
         uint32_t width = 800;
         uint32_t height = 600;
 
@@ -40,7 +65,16 @@ namespace GLibpp::Host
         // nedostane, az dalsi. Pravidla podrobne u WindowWin32::enableMouseLook.
         bool mouseLook = false;
 
-        // frekvence pevneho kroku logiky
+        // Konzole s prikazy hry; vychozi vypnuta. CUDA ji zatim nekresli.
+        ConsoleSettings console;
+
+        // Hra cte psany text (Input::TextInput, LogicStep::input.text), treba
+        // jmeno hrace. Konzole si ho zapne sama. Okno pak dostava i bezne
+        // klavesove zpravy Windows, takze funguje i Alt+F4.
+        bool textInput = false;
+
+        // Kroku logiky za sekundu; hra ji smi v setup prepsat (SetupContext::logicHz).
+        // Nekladna nebo nekonecna hodnota: Host::run skonci vyjimkou pred kreslenim.
         float logicHz = 60.0f;
 
         // Rozdeleny pohled od zacatku: vpravo zive hloubka a mapa stinu

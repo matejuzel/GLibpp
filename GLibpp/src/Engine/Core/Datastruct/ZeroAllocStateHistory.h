@@ -1,5 +1,6 @@
 ﻿#pragma once
 
+#include <cassert>
 #include <cstddef>
 #include <utility>
 
@@ -9,10 +10,11 @@ namespace GLibpp::Core
 // Ring poslednich N stavu (bez alokaci) - historie pro snapshot interpolaci.
 // N = 2 je klasicky prev/curr par; vetsi N umoznuje vybrat par stavu, ktery
 // cilovy (vizualni) cas skutecne obklopuje, i kdyz se render drzi vic nez
-// jeden tick za simulaci (viz kInterpDelayTicks ve FramePipeline).
+// jeden tick za simulaci (viz Render::InterpolationDelay).
 //
-// Vsech N slotu existuje od zacatku a nese vychozi hodnotu (nebo hodnotu z
-// konstruktoru); get() je proto platne pro kazde stari < N. Kolik stavu do
+// Pouzite sloty (usedSlots(), bez zadani vsech N) nesou od zacatku vychozi
+// hodnotu nebo hodnotu z konstruktoru; get() je proto platne pro kazde stari <
+// usedSlots(), starsi je chyba volajiciho (Debug assert). Kolik stavu do
 // historie SKUTECNE prislo, rika size() - kdo ze stavu neco pocita (napr.
 // interpolaci), smi sahat jen na stari < size(), jinak by pracoval se slotem,
 // do ktereho nikdo nic nevlozil.
@@ -41,11 +43,14 @@ public:
     }
 
     // Totez s hodnotami z make() - pro T, ktere jde jen presouvat (unique_ptr).
+    // usedSlots (2 az N, jinak krajni hodnota) = kolik stavu si historie opravdu
+    // pamatuje; do dalsich slotu se make() nevola a zustanou s vychozi hodnotou.
     struct FilledBy {};
     template <typename Make>
-    ZeroAllocStateHistory(FilledBy, Make&& make)
+    ZeroAllocStateHistory(FilledBy, Make&& make, size_t usedSlots = N)
+        : slots(usedSlots < 2 ? 2 : (usedSlots > N ? N : usedSlots))
     {
-        for (size_t i = 0; i < N; ++i)
+        for (size_t i = 0; i < slots; ++i)
         {
             history[i] = make();
         }
@@ -62,8 +67,8 @@ public:
     // Posune ring a vrátí referenci na nový aktuální stav pro zápis
     T& advance_and_get_current()
     {
-        head = (head + 1) % N;
-        if (count < N)
+        head = (head + 1) % slots;
+        if (count < slots)
         {
             ++count;
         }
@@ -82,10 +87,11 @@ public:
 
     // --- PŘÍSTUP PRO ČTENÍ ---
 
-    // stav podle stari: age 0 = nejnovejsi, age 1 = predchozi, ... age N-1 = nejstarsi
+    // stav podle stari: age 0 = nejnovejsi, age 1 = predchozi, ... (pouzitych slotu - 1) = nejstarsi
     const T& get(size_t age) const
     {
-        return history[(head + N - (age % N)) % N];
+        assert(age < slots && "tak stary stav si historie nepamatuje");
+        return history[(head + slots - (age % slots)) % slots];
     }
 
     const T& get_current() const
@@ -98,12 +104,20 @@ public:
         return get(1);
     }
 
+    // kolik stavu si historie pamatuje (2 az capacity())
+    size_t usedSlots() const
+    {
+        return slots;
+    }
+
+    // nejvetsi mozny pocet, parametr sablony
     static constexpr size_t capacity()
     {
         return N;
     }
 
-    // pocet stavu, ktere byly do historie vlozeny; roste od 0 a zastavi se na N
+    // pocet stavu, ktere byly do historie vlozeny; roste od 0 a zastavi se na
+    // poctu pouzitych slotu (bez usedSlots N)
     // (pocatecni vypln slotu se nepocita)
     size_t size() const
     {
@@ -112,8 +126,9 @@ public:
 
 private:
     T history[N];
+    size_t slots = N; // kolik slotu se pouziva
     size_t head = 0; // index nejnovejsiho stavu
-    size_t count = 0; // kolik stavu bylo vlozeno (nejvys N)
+    size_t count = 0; // kolik stavu bylo vlozeno (nejvys slots)
 };
 
 }

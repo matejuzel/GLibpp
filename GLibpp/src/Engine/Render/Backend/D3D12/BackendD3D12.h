@@ -43,6 +43,7 @@ namespace GLibpp::Render
         // jmeno do titulku okna (musi souhlasit s Host::backendName)
         static constexpr const char* kBackendName = "D3D12";
         static constexpr bool kDrawsDistortion = true;
+        static constexpr bool kDrawsOverlay = true;
 
         using Target = RenderTargetD3D12;
 
@@ -459,7 +460,8 @@ namespace GLibpp::Render
             }
             if (drawingState.distorts(wired))
             {
-                rendered[2] = normalMap != ResourceViewsD3D12::kNone ? pictureBehind(*color) : nullptr;
+                const bool bends = Assets::usesNormalMap(drawingState.fragmentShader) && normalMap != ResourceViewsD3D12::kNone;
+                rendered[2] = bends ? pictureBehind(*color) : nullptr;
                 if (!rendered[2])
                 {
                     return;
@@ -498,6 +500,45 @@ namespace GLibpp::Render
             {
                 behindOf = nullptr;
                 geometry.drawAxis(*list, drawingState, *color, transform);
+            }
+        }
+
+        void drawQuads(const DrawingState& drawingState, const OverlayQuad* quads, uint32_t count) noexcept
+        {
+            ID3D12GraphicsCommandList* const list = commands.list();
+            const Target* const color = colorTarget(drawingState.framebufferHandle);
+            if (!list || !color)
+            {
+                return;
+            }
+            uint32_t slot = ResourceViewsD3D12::kNone;
+            const Target* rendered = nullptr;   // obrazek, do ktereho se jindy kresli
+            if (drawingState.texture != Assets::TEXTURE_HANDLE_INVALID)
+            {
+                const Texture* const texture = textures.find(drawingState.texture);
+                if (texture && texture->image)
+                {
+                    slot = texture->image->slot();
+                }
+                else if (texture)
+                {
+                    rendered = target(texture->target);
+                    slot = rendered && rendered != color ? rendered->sampled->index : ResourceViewsD3D12::kNone;
+                }
+                if (slot == ResourceViewsD3D12::kNone)
+                {
+                    return;
+                }
+            }
+            behindOf = nullptr;
+            if (rendered)
+            {
+                transitionD3D12(*list, *rendered->texture.Get(), rendered->drawState(), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+            }
+            geometry.drawQuads(*list, *color, drawingState.getViewport(), slot, quads, count);
+            if (rendered)
+            {
+                transitionD3D12(*list, *rendered->texture.Get(), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, rendered->drawState());
             }
         }
 

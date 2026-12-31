@@ -198,7 +198,7 @@ namespace
     // jako rezerva interpolace.
     constexpr double kLogicHz = 4.0;
     constexpr double kTick = 1.0 / kLogicHz;
-    constexpr double kDelay = Pipeline::kInterpDelayTicks * kTick;
+    constexpr double kDelay = GLibpp::Render::InterpolationDelay::kDefault * kTick;
 
     // ---- model promitani v testu ----
 

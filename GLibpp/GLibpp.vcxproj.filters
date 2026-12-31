@@ -147,6 +147,18 @@
     <CustomBuild Include="src\Engine\Render\Backend\D3D12\Shaders\DepthPanelSamples.ps.hlsl">
       <Filter>Zdrojové soubory\Engine\Render\Backend\D3D12\Shaders</Filter>
     </CustomBuild>
+    <CustomBuild Include="src\Engine\Render\Backend\D3D12\Shaders\Overlay.ps.hlsl">
+      <Filter>Zdrojové soubory\Engine\Render\Backend\D3D12\Shaders</Filter>
+    </CustomBuild>
+    <CustomBuild Include="src\Engine\Render\Backend\D3D12\Shaders\Overlay.vs.hlsl">
+      <Filter>Zdrojové soubory\Engine\Render\Backend\D3D12\Shaders</Filter>
+    </CustomBuild>
+    <CustomBuild Include="src\Engine\Render\Backend\OpenGL\Shaders\Overlay.frag">
+      <Filter>Zdrojové soubory\Engine\Render\Backend\OpenGL\Shaders</Filter>
+    </CustomBuild>
+    <CustomBuild Include="src\Engine\Render\Backend\OpenGL\Shaders\Overlay.vert">
+      <Filter>Zdrojové soubory\Engine\Render\Backend\OpenGL\Shaders</Filter>
+    </CustomBuild>
     <CustomBuild Include="src\Engine\Render\Backend\D3D12\Shaders\ShadowPanel.ps.hlsl">
       <Filter>Zdrojové soubory\Engine\Render\Backend\D3D12\Shaders</Filter>
     </CustomBuild>
@@ -511,6 +523,42 @@
     </ClInclude>
     <ClInclude Include="src\Engine\Assets\TextureData.h">
       <Filter>Zdrojové soubory\Engine\Assets</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Engine\Input\Keyboard\TextInput.h">
+      <Filter>Zdrojové soubory\Engine\Input\Keyboard</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Engine\Render\ConsoleView.h">
+      <Filter>Zdrojové soubory\Engine\Render</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Engine\Render\ConsolePanel.h">
+      <Filter>Zdrojové soubory\Engine\Render</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Engine\Host\CommandFile.h">
+      <Filter>Zdrojové soubory\Engine\Host</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Engine\Host\Commands.h">
+      <Filter>Zdrojové soubory\Engine\Host</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Engine\Host\Console.h">
+      <Filter>Zdrojové soubory\Engine\Host</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Engine\Host\GameConsole.h">
+      <Filter>Zdrojové soubory\Engine\Host</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Engine\Assets\Font.h">
+      <Filter>Zdrojové soubory\Engine\Assets</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Engine\Core\Utf8.h">
+      <Filter>Zdrojové soubory\Engine\Core</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Engine\Render\Overlay.h">
+      <Filter>Zdrojové soubory\Engine\Render</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Engine\Render\Backend\DIB\OverlayDIB.h">
+      <Filter>Zdrojové soubory\Engine\Render\Backend\DIB</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Platform\Win32\Image\FontRasterizerWin32.h">
+      <Filter>Zdrojové soubory\Platform\Win32\Image</Filter>
     </ClInclude>
     <ClInclude Include="src\Engine\Assets\NormalMap.h">
       <Filter>Zdrojové soubory\Engine\Assets</Filter>

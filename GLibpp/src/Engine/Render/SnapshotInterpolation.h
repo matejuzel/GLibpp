@@ -4,10 +4,41 @@
 
 #include <algorithm>
 #include <cassert>
+#include <cmath>
 #include <cstddef>
 
 namespace GLibpp::Render
 {
+
+// Rezerva interpolace: o kolik kroku logiky se obraz drzi za simulaci
+// (RenderSettings::interpolationDelay). Cislo nemusi byt cele.
+struct InterpolationDelay
+{
+    static constexpr double kDefault = 2.0;
+    static constexpr double kMin = 1.0;     // pod jeden krok neni mezi cim skladat, obraz by cukal porad
+    static constexpr double kMax = 8.0;
+
+    // kolik stavu historie je potreba na nejvetsi rezervu (statesNeeded)
+    static constexpr size_t kMostStates = static_cast<size_t>(kMax) + 1;
+
+    // hodnota, ktera se opravdu pouzije: mimo rozsah krajni, NaN = vychozi
+    static double usable(double steps) noexcept
+    {
+        if (std::isnan(steps))
+        {
+            return kDefault;
+        }
+        return std::clamp(steps, kMin, kMax);
+    }
+
+    // Kolik poslednich stavu si pamatovat, aby vizualni cas (o usableSteps kroku
+    // pozadu) mel vzdy stav pred sebou i za sebou. usableSteps = vysledek usable().
+    static size_t statesNeeded(double usableSteps) noexcept
+    {
+        assert(usableSteps >= kMin && usableSteps <= kMax);
+        return static_cast<size_t>(std::ceil(usableSteps)) + 1;
+    }
+};
 
 // Vysledek vyberu pro snapshot interpolaci: dva SOUSEDNI stavy historie a
 // alfa mezi nimi. Stari je index do historie: 0 = nejnovejsi stav,

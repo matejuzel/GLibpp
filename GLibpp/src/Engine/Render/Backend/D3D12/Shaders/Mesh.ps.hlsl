@@ -519,14 +519,21 @@ float fogAmount(float4 position)
     return amount > 0.0 ? amount : 0.0;   // NaN = bez mlhy, jako Fog.h
 }
 
+// Prah alfy pro prolozenou texturu: tesne nad zadanou urovni (na kraji opakovane
+// textury se primicha protejsi), ale uplne nepruhledny bod projde vzdy.
+float alphaCut()
+{
+    return min((u[4].z + 2.05) / 255.0, 0.998);
+}
+
 // Alfa test s vic vzorky na pixel: tvar z textury (uroven 0) se rozhodne v miste
-// kazdeho vzorku zvlast (prah tesne nad pulkou: na kraji opakovane textury se primicha protejsi), okraj listu je pak vyhlazeny jako hrana trojuhelniku.
+// kazdeho vzorku zvlast (prah alphaCut), okraj listu je pak vyhlazeny jako hrana trojuhelniku.
 uint alphaCoverage(Varyings v)
 {
     uint mask = 0;
     for (int i = 0; i < samples(); ++i)
     {
-        if (image.SampleLevel(level0, EvaluateAttributeAtSample(v.uv, i), 0.0).a > 0.51)
+        if (image.SampleLevel(level0, EvaluateAttributeAtSample(v.uv, i), 0.0).a > alphaCut())
         {
             mask |= 1u << i;
         }
@@ -575,7 +582,7 @@ float nearFade(float3 view)
 // kazdy pixel ctverce 4 x 4 ma jiny prah a vzorky pixelu jsou rovnomerne mezi nimi.
 uint fadeCoverage(float2 position, float amount)
 {
-    const int order[16] = { 0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5 };
+    static const int order[16] = { 0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5 };
     int2 cell = int2(position) % 4;
     float threshold = (float(order[cell.x + 4 * cell.y]) + 0.5) / 16.0;
     uint mask = 0;
@@ -619,7 +626,7 @@ float4 main(Varyings v, out uint coverage : SV_Coverage) : SV_Target
     {
         // Mapa stinu: jen hloubka. Drobne listi je mensi nez jeji texel, nejblizsi
         // bod textury by se s kazdym posunem trefil jinam a stin by blikal.
-        if (u[4].z != 0.0 && u[5].z != 0.0 && image.Sample(filtered, v.uv).a < 0.4)
+        if (u[4].z != 0.0 && u[5].z != 0.0 && image.Sample(filtered, v.uv).a < u[4].z / 320.0)
         {
             discard;
         }
@@ -646,7 +653,7 @@ float4 main(Varyings v, out uint coverage : SV_Coverage) : SV_Target
                 discard;
             }
         }
-        else if (nearestTexel(v.uv).a < 128)
+        else if (float(nearestTexel(v.uv).a) < u[4].z)
         {
             discard;   // AlphaTested.h
         }

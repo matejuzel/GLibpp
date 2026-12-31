@@ -85,6 +85,17 @@
 //                      ostre, 0,5, 1 (vychozi), 2, 4; zacatek urci --mekkost
 //   N                  normalove mapy vypne a zapne (radky bump, normal)
 //   O                  odlesky vypne a zapne (radky gloss)
+//   klavesa pod Esc    konzole pres horni pulku obrazu (engine, Funkce-77);
+//                      "show help" vypise prikazy, treba "set hour 22", "set
+//                      weather Slunecno", "set walk on", "show camera"
+//   kurzor ve svete    zapne "set cursor on" nebo prepinac --kurzor; lezi na
+//                      povrchu uprostred obrazu. Sipky a PageUp / PageDown s
+//                      nim pohnou a zustane na miste, s drzenym R ho otaceji,
+//                      Shift rychle, Ctrl jemne; Enter ho pusti za pohledem,
+//                      nebo zastavi. Na numerickem bloku 8 2 4 6 posun, 9 3
+//                      vyska, 7 1 otaceni, 5 jako Enter. "add object <model>" na nej vlozi model ze
+//                      scena.txt, "remove object" ho odebere. Vlozene objekty
+//                      nevrhaji stin, neda se do nich narazit a neukladaji se
 //   F8                 vpravo zive hloubka a mapa stinu, znovu vypne (engine);
 //                      od zacatku s prepinacem --pohledy
 //   F9                 ulozi obraz, hloubku a mapu stinu do work/screens (engine)
@@ -107,6 +118,8 @@
 // (vychozi 1, 0 = ostre), --svetel <n> kolik nejblizsich bodovych svetel
 // se kresli (vychozi 8, 0 = zadne), --stinicich <n> kolik z nich vrha stin
 // (vychozi 3); vsechno jen OpenGL a Direct3D 12.
+//
+// --prikazy <soubor> cte ze souboru prikazy konzole, i ty, ktere do nej za behu pribudou.
 //
 // --castice 0 vypne mistni mlhu, prach, trist vodopadu a kour (castice.txt).
 //
@@ -133,6 +146,10 @@
 //   - chuze: hledani pevnych trojuhelniku a pohyb postavy (Physics::CollisionWorld,
 //     moveCharacter, Funkce-62) a kamera, ktera neprojde stenou (moveSphere,
 //     sweepSphere, distanceToNearest, Geometry::nearPlaneFor, Funkce-67); svet vybira, co je pevne, a rozmery postavy
+//   - konzole (Settings::console, registerCommands, Funkce-77): svet dodava
+//     jen prikazy
+//   - rostouci stav (SlerpInto, drawListCapacity podle stavu, Engine-18):
+//     vlozenych objektu muze byt kolik chce
 //   - prepinace hostitele --backend a --present (Host::applyHostOption)
 //   - odrezani kusu mimo pohled: dela engine podle obalky meshe (Funkce-16)
 //   - argumenty v UTF-8 (Platform::commandLineArgumentsUtf8) a cesty v UTF-8
@@ -144,6 +161,8 @@
 //   - obloha: engine ji nema, sklada se z pruhlednych vrstev kolem kamery
 //     (Weather::Sky). Odstin instance nemeni alfu textury, proto maji mraky
 //     hotovou sit pro kazdy stupen oblacnosti
+//   - urovne detailu vlozenych objektu: engine je vybira jen v zapecene sade,
+//     drawMesh kresli vzdy, proto je podle vzdalenosti vybira drawPlaced
 
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -154,6 +173,7 @@
 #include <cmath>
 #include <exception>
 #include <filesystem>
+#include <format>
 #include <optional>
 #include <sstream>
 #include <stdexcept>
@@ -189,6 +209,7 @@
 #include "SolidWorld.h"
 #include "VertexWind.h"
 #include "Weather.h"
+#include "WorldCursor.h"
 
 namespace
 {
@@ -224,6 +245,18 @@ namespace
 
     // Stav sveta: kamera a jeji rychlost. Kopiruje se pri publikovani i
     // interpolaci, proto zadna halda.
+    // Model vlozeny za behu (prikaz "add object").
+    struct PlacedObject
+    {
+        size_t model = 0;   // index do ViewerGame::models
+        Mtx4 place = Mtx4::Identity();
+
+        Vec4 origin() const
+        {
+            return Vec4(place.at(0, 3), place.at(1, 3), place.at(2, 3), 1.0f);
+        }
+    };
+
     struct ViewerState
     {
         Vec4 position{ 0.0f, 0.0f, 0.0f, 1.0f };
@@ -246,17 +279,20 @@ namespace
         size_t weather = 0;       // cilove pocasi, index do ViewerGame::climate
         Weather::Air air;         // vzduch, ktery k nemu plynule prechazi
 
-        friend ViewerState Slerp(const ViewerState& a, const ViewerState& b, float t)
+        WorldCursor cursor;
+        std::vector<PlacedObject> placed;   // stoji, proto se neinterpoluji
+
+        // out uz je kopii b
+        friend void SlerpInto(ViewerState& out, const ViewerState& a, const ViewerState& b, float t)
         {
-            ViewerState result = b;
-            result.position = Lerp(a.position, b.position, t);
+            out.position = Lerp(a.position, b.position, t);
             // uhly se meni po malych krocich a yaw se nezalamuje (zadny skok o 2 pi)
-            result.yaw = a.yaw + (b.yaw - a.yaw) * t;
-            result.pitch = a.pitch + (b.pitch - a.pitch) * t;
-            result.seconds = a.seconds + (b.seconds - a.seconds) * t;
-            result.day = a.day + (b.day - a.day) * t;
-            result.air = Weather::mix(a.air, b.air, t);
-            return result;
+            out.yaw = a.yaw + (b.yaw - a.yaw) * t;
+            out.pitch = a.pitch + (b.pitch - a.pitch) * t;
+            out.seconds = a.seconds + (b.seconds - a.seconds) * t;
+            out.day = a.day + (b.day - a.day) * t;
+            out.air = Weather::mix(a.air, b.air, t);
+            out.cursor = Lerp(a.cursor, b.cursor, t);
         }
     };
 
@@ -329,6 +365,7 @@ namespace
         float heatStrength = 1.0f;       // --vlneni
         bool walkAtStart = false;        // --chuze
         bool ghostAtStart = false;       // --bez-narazu
+        bool cursorAtStart = false;      // --kurzor
 
         // nastavi setup, pak se nemeni (cte je i render vlakno)
         Assets::StaticSetHandle pieces = Assets::STATIC_SET_HANDLE_INVALID;   // zapecene kusy sveta
@@ -337,6 +374,9 @@ namespace
         std::vector<SceneFile::Lamp> lamps;
         SceneFile::Lamp handLamp;                 // poloha = nad pocatkem modelu pochodne
         std::vector<Assets::MeshInstance> hand;   // model pochodne; prazdny = svet ji nema
+        std::vector<SceneFile::Model> models;     // co jde vlozit prikazem add object
+        std::optional<size_t> lampModel;          // ktery z nich sviti jako pochoden v ruce
+        WorldCursorLook cursorLook;
         Weather::Climate climate;                 // prazdne = svet bez pocasi
         Weather::Sky sky;
         HeatHaze heat;                            // vlneni vzduchu nad plameny
@@ -354,10 +394,18 @@ namespace
         static constexpr float kStartHeight = 150.0f;        // m nad pocatkem, odkud je videt cely svet
 
         // ramec snimku a zapecena sada kusu (s rezervou 16), obloha s destem,
-        // bodova svetla, pochoden a vlneni nad kazdym plamenem i nad pochodni
-        size_t drawListCapacity() const
+        // bodova svetla, pochoden, vlneni nad kazdym plamenem i nad pochodni,
+        // vlozene objekty a kurzor
+        size_t drawListCapacity(const ViewerState& state) const
         {
-            return 16 + Weather::Sky::kCommands + Particles::System::kCommands + lightLimit + 1 + kHandParts + lamps.size() + 1;
+            size_t placedParts = 0;
+            for (const PlacedObject& object : state.placed)
+            {
+                placedParts += models[object.model].parts.size();
+            }
+            const size_t heatColumns = lampCount(state) + 1;
+            return 16 + Weather::Sky::kCommands + Particles::System::kCommands + lightLimit + 1 + kHandParts + heatColumns
+                + placedParts + WorldCursorLook::kCommands;
         }
 
         void setup(Host::SetupContext& context, ViewerState& initial)
@@ -384,10 +432,14 @@ namespace
             lamps = std::move(world.lamps);
             handLamp = world.handLamp;
             hand = std::move(world.hand);
+            models = std::move(world.models);
+            lampModel = world.handModel;
+            cursorLook.setup(context.resources);
             heat.setup(context.resources, heatStrength);
 
             initial = ViewerState{};
             initial.torch = torchAtStart;
+            initial.cursor.shown = cursorAtStart;
             initial.softness = softness;
             if (startOverride)
             {
@@ -498,6 +550,264 @@ namespace
             {
                 fly(state, keys, step.dt);
             }
+            state.cursor.update(keys, solid, state.position, forwardOf(state.yaw, state.pitch), rightOf(state.yaw), step.dt);
+        }
+
+        // Nastaveni pro konzoli; menene hodnoty jsou v ViewerState jako u klaves.
+        void registerCommands(Host::CommandTable<ViewerState>& commands) const
+        {
+            using Arguments = Host::CommandArguments;
+            commands.addSetting({
+                .name = "camera",
+                .parameters = "x y z [natočení]",
+                .description = "poloha kamery v metrech a natočení v radiánech, jako přepínač --start",
+            },
+                [](ViewerState& state)
+                {
+                    return std::format("{:.2f} {:.2f} {:.2f} {:.3f}", state.position.x, state.position.y, state.position.z, state.yaw);
+                },
+                [this](ViewerState& state, const Arguments& arguments) { return moveCamera(state, arguments); });
+            commands.addSetting({
+                .name = "walk",
+                .parameters = "on | off",
+                .description = "chůze po zemi, jinak let",
+                .choices = { "on", "off" },
+            },
+                [](ViewerState& state) { return std::string(state.walking ? "on" : "off"); },
+                [this](ViewerState& state, const Arguments& arguments) { return setWalking(state, arguments); });
+            commands.addVariable("speed", "rychlost letu v m/s",
+                [](ViewerState& state) -> float& { return state.baseSpeed; }, kMinSpeed, kMaxSpeed);
+            commands.addVariable("ghost", "kamera při letu prochází vším",
+                [](ViewerState& state) -> bool& { return state.ghost; });
+            commands.addVariable("pause", "čas stojí: voda, oheň, déšť i denní doba",
+                [](ViewerState& state) -> bool& { return state.timePaused; });
+            commands.addVariable("softness", "měkkost okrajů stínů, 0 = ostré",
+                [](ViewerState& state) -> float& { return state.softness; }, 0.0, 8.0);
+            commands.addVariable("normalmaps", "nerovnosti povrchu z normálových map",
+                [](ViewerState& state) -> bool& { return state.normalMaps; });
+            commands.addVariable("specular", "odlesky na lesklých površích",
+                [](ViewerState& state) -> bool& { return state.specular; });
+            if (!hand.empty())
+            {
+                commands.addVariable("torch", "pochodeň v ruce",
+                    [](ViewerState& state) -> bool& { return state.torch; });
+            }
+            if (!climate.kinds.empty())
+            {
+                commands.addSetting({ .name = "hour", .parameters = "číslo 0 až 24", .description = "denní doba" },
+                    [](ViewerState& state) { return std::format("{:.2f}", timeOfDay(state.day) * kHoursPerDay); },
+                    [](ViewerState& state, const Arguments& arguments) { return setHour(state, arguments); });
+                Host::CommandInfo weather{ .name = "weather", .parameters = "jméno", .description = "počasí, přejde plynule" };
+                for (size_t i = 0; i < climate.selectable(); ++i)
+                {
+                    weather.choices.push_back(climate.kinds[i].name);
+                }
+                commands.addSetting(std::move(weather),
+                    [this](ViewerState& state) { return climate.kinds[state.weather].name; },
+                    [this](ViewerState& state, const Arguments& arguments) { return setWeather(state, arguments); });
+            }
+            registerObjectCommands(commands);
+        }
+
+        // Prostorovy kurzor a vkladani modelu na jeho misto.
+        void registerObjectCommands(Host::CommandTable<ViewerState>& commands) const
+        {
+            using Arguments = Host::CommandArguments;
+            using Output = Host::CommandOutput;
+            commands.describeCategory("add", "vloží do světa");
+            commands.describeCategory("remove", "odebere ze světa");
+            commands.addSetting({
+                .name = "cursor",
+                .parameters = "on | off",
+                .description = "kurzor ve světě: šipky a PageUp/PageDown posouvají, s klávesou R otáčejí,"
+                               " Shift rychle, Ctrl jemně; Enter ho pustí za pohledem, nebo zastaví."
+                               " Numerický blok: 8 2 4 6 posun, 9 3 výška, 7 1 otáčení, 5 jako Enter",
+                .choices = { "on", "off" },
+            },
+                [](ViewerState& state) { return std::string(state.cursor.shown ? "on" : "off"); },
+                [](ViewerState& state, const Arguments& arguments)
+                {
+                    state.cursor.follows = true;
+                    return arguments.count() == 1 && arguments.flag(0, state.cursor.shown);
+                });
+            commands.addSetting({
+                .name = "cursor position",
+                .parameters = "x y z",
+                .description = "místo kurzoru v metrech; kurzor tam zůstane",
+            },
+                [](ViewerState& state) { return written(state.cursor.position); },
+                [](ViewerState& state, const Arguments& arguments)
+                {
+                    Vec4 wanted(0.0f, 0.0f, 0.0f, 1.0f);
+                    if (!readThree(arguments, wanted))
+                    {
+                        return false;
+                    }
+                    state.cursor.position = wanted;
+                    state.cursor.follows = false;
+                    return true;
+                });
+            commands.addSetting({
+                .name = "cursor rotation",
+                .parameters = "svislá-osa předklon náklon",
+                .description = "natočení kurzoru ve stupních, 0 0 0 = rovně",
+            },
+                [](ViewerState& state)
+                {
+                    return written(Vec4(state.cursor.yaw, state.cursor.pitch, state.cursor.roll, 0.0f));
+                },
+                [](ViewerState& state, const Arguments& arguments)
+                {
+                    Vec4 degrees(0.0f, 0.0f, 0.0f, 0.0f);
+                    if (!readThree(arguments, degrees))
+                    {
+                        return false;
+                    }
+                    state.cursor.yaw = degrees.x;
+                    state.cursor.pitch = degrees.y;
+                    state.cursor.roll = degrees.z;
+                    return true;
+                });
+
+            commands.add({ .name = "show objects", .description = "vložené objekty a kde stojí" },
+                [this](ViewerState& state, const Arguments&, Output& out) { listObjects(state, out); });
+            if (models.empty())
+            {
+                return;
+            }
+            Host::CommandInfo addObject{
+                .name = "add object",
+                .parameters = "model",
+                .description = "vloží model na místo a s natočením kurzoru",
+            };
+            for (const SceneFile::Model& model : models)
+            {
+                addObject.choices.push_back(model.name);
+            }
+            commands.add(std::move(addObject),
+                [this](ViewerState& state, const Arguments& arguments, Output& out) { addPlaced(state, arguments, out); });
+            commands.add({
+                .name = "remove object",
+                .parameters = "[číslo]",
+                .description = "odebere vložený objekt, bez čísla poslední",
+            },
+                [this](ViewerState& state, const Arguments& arguments, Output& out) { removePlaced(state, arguments, out); });
+        }
+
+        static std::string written(const Vec4& three)
+        {
+            return std::format("{:.2f} {:.2f} {:.2f}", three.x, three.y, three.z);
+        }
+
+        // presne tri cisla
+        static bool readThree(const Host::CommandArguments& arguments, Vec4& out)
+        {
+            return arguments.count() == 3 && arguments.number(0, out.x) && arguments.number(1, out.y) && arguments.number(2, out.z);
+        }
+
+        void addPlaced(ViewerState& state, const Host::CommandArguments& arguments, Host::CommandOutput& out) const
+        {
+            if (!state.cursor.shown)
+            {
+                out.print("nejdřív zapni kurzor: set cursor on");
+                return;
+            }
+            const auto wanted = [&](const SceneFile::Model& model) { return model.name == arguments.text(0); };
+            const auto model = std::find_if(models.begin(), models.end(), wanted);
+            if (arguments.count() != 1 || model == models.end())
+            {
+                out.print("čekám jméno modelu, nabídka je vpravo při psaní");
+                return;
+            }
+            state.placed.push_back({ .model = size_t(model - models.begin()), .place = state.cursor.place() });
+            out.print(std::format("{}: {} na {}", state.placed.size(), model->name, written(state.cursor.position)));
+        }
+
+        void removePlaced(ViewerState& state, const Host::CommandArguments& arguments, Host::CommandOutput& out) const
+        {
+            size_t number = state.placed.size();
+            const bool valid = arguments.count() == 0 || (arguments.count() == 1 && arguments.number(0, number));
+            if (!valid || number < 1 || number > state.placed.size())
+            {
+                out.print("takový objekt není, seznam vypíše show objects");
+                return;
+            }
+            const auto removed = state.placed.begin() + std::ptrdiff_t(number - 1);
+            out.print("odebráno: " + models[removed->model].name);
+            state.placed.erase(removed);
+        }
+
+        void listObjects(const ViewerState& state, Host::CommandOutput& out) const
+        {
+            if (state.placed.empty())
+            {
+                out.print("žádný vložený objekt");
+            }
+            for (size_t i = 0; i < state.placed.size(); ++i)
+            {
+                const PlacedObject& object = state.placed[i];
+                out.print(std::format("{}: {} na {}", i + 1, models[object.model].name, written(object.origin())));
+            }
+        }
+
+        bool moveCamera(ViewerState& state, const Host::CommandArguments& arguments) const
+        {
+            Vec4 position = state.position;
+            float yaw = state.yaw;
+            const bool placed = arguments.number(0, position.x) && arguments.number(1, position.y) && arguments.number(2, position.z);
+            const bool turned = arguments.count() < 4 || arguments.number(3, yaw);
+            if (!placed || !turned || arguments.count() > 4)
+            {
+                return false;
+            }
+            state.position = position;
+            state.yaw = yaw;
+            state.velocity = Vec4(0.0f, 0.0f, 0.0f, 0.0f);
+            if (state.walking)
+            {
+                startWalking(state);
+            }
+            return true;
+        }
+
+        bool setWalking(ViewerState& state, const Host::CommandArguments& arguments) const
+        {
+            bool walking = false;
+            if (!arguments.flag(0, walking))
+            {
+                return false;
+            }
+            if (walking && !state.walking)
+            {
+                startWalking(state);
+            }
+            state.walking = walking;
+            return true;
+        }
+
+        static bool setHour(ViewerState& state, const Host::CommandArguments& arguments)
+        {
+            double hour = 0.0;
+            if (!arguments.number(0, hour) || hour < 0.0 || hour > kHoursPerDay)
+            {
+                return false;
+            }
+            state.day = std::floor(state.day) + hour / kHoursPerDay;
+            state.daySkip = 0.0;
+            return true;
+        }
+
+        bool setWeather(ViewerState& state, const Host::CommandArguments& arguments) const
+        {
+            for (size_t i = 0; i < climate.selectable(); ++i)
+            {
+                if (climate.kinds[i].name == arguments.text(0))
+                {
+                    state.weather = i;
+                    return true;
+                }
+            }
+            return false;
         }
 
         // klavesy, ktere neco zapnou nebo vypnou
@@ -787,6 +1097,51 @@ namespace
             }
         }
 
+        // Vlozene objekty. Neprusvitne patri pred svet (jeho voda je pak
+        // prekryje), prusvitne az za nej.
+        void drawPlaced(Render::DrawList& out, const ViewerState& state, bool blended) const
+        {
+            for (const PlacedObject& object : state.placed)
+            {
+                const Vec4 origin = object.origin();
+                const Vec4 offset = origin - state.position;
+                const float distance = std::sqrt(offset.x * offset.x + offset.y * offset.y + offset.z * offset.z);
+                for (const SceneFile::ModelPart& part : models[object.model].parts)
+                {
+                    const bool tooFar = part.piece.visibleTo > 0.0f && distance >= part.piece.visibleTo;
+                    if (part.blends != blended || distance < part.piece.visibleFrom || tooFar)
+                    {
+                        continue;
+                    }
+                    Assets::MeshInstance piece = part.piece;
+                    piece.motionPhase = part.burns ? SceneFile::motionPhaseAt(origin) : 0.0f;
+                    out.drawMesh(object.place, piece);
+                }
+            }
+        }
+
+        // Svetla sveta a za nimi vlozene objekty, z nichz sviti jen pochodne.
+        size_t lampCount(const ViewerState& state) const
+        {
+            return lamps.size() + state.placed.size();
+        }
+
+        std::optional<SceneFile::Lamp> lampAt(const ViewerState& state, size_t index) const
+        {
+            if (index < lamps.size())
+            {
+                return lamps[index];
+            }
+            const PlacedObject& object = state.placed[index - lamps.size()];
+            if (!lampModel || object.model != *lampModel)
+            {
+                return std::nullopt;
+            }
+            SceneFile::Lamp lamp = handLamp;
+            lamp.light.position = object.place * handLamp.light.position;
+            return lamp;
+        }
+
         // Vitr ve stromech; i v "bezvetri" se listi trochu hybe. wind = 0..1 z pocasi.
         VertexWind::Params windOf(const ViewerState& state, float wind) const
         {
@@ -830,27 +1185,32 @@ namespace
             }
 
             const Vec4 ahead = forwardOf(state.yaw, state.pitch);
-            const SceneFile::Lamp* previous = nullptr;
+            std::optional<size_t> previous;
             float previousDistance = 0.0f;
             for (; remaining > 0; --remaining)
             {
                 // nejblizsi z tech, ktere jeste nebyly; stejne vzdalene podle poradi
-                const SceneFile::Lamp* nearest = nullptr;
+                std::optional<size_t> nearest;
                 float nearestDistance = 0.0f;   // na druhou
-                for (const SceneFile::Lamp& lamp : lamps)
+                for (size_t i = 0; i < lampCount(state); ++i)
                 {
-                    const Vec4 offset = lamp.light.position - state.position;
+                    const std::optional<SceneFile::Lamp> lamp = lampAt(state, i);
+                    if (!lamp)
+                    {
+                        continue;
+                    }
+                    const Vec4 offset = lamp->light.position - state.position;
                     const float alongView = offset.x * ahead.x + offset.y * ahead.y + offset.z * ahead.z;
-                    if (alongView < -lamp.light.range)
+                    if (alongView < -lamp->light.range)
                     {
                         continue;   // cele za zady
                     }
                     const float distance = offset.x * offset.x + offset.y * offset.y + offset.z * offset.z;
                     const bool alreadyAdded = previous
-                        && (distance < previousDistance || (distance == previousDistance && &lamp <= previous));
+                        && (distance < previousDistance || (distance == previousDistance && i <= *previous));
                     if (!alreadyAdded && (!nearest || distance < nearestDistance))
                     {
-                        nearest = &lamp;
+                        nearest = i;
                         nearestDistance = distance;
                     }
                 }
@@ -858,8 +1218,7 @@ namespace
                 {
                     return;
                 }
-                const double phase = double(nearest - lamps.data());
-                addLamp(out, state, *nearest, phase, strength);
+                addLamp(out, state, *lampAt(state, *nearest), double(*nearest), strength);
                 previous = nearest;
                 previousDistance = nearestDistance;
             }
@@ -903,6 +1262,7 @@ namespace
                 out.setVertexParams<VertexWind>(windOf(state, state.air.wind));
                 drawInWeather(out, state);
             }
+            cursorLook.draw(out, state.cursor, state.position);
         }
 
         // Mlha je svetlejsi nez dalka: rozptyluje svetlo oblohy i slunce kolem sebe.
@@ -920,7 +1280,9 @@ namespace
             out.setLight(towardSun, 0.45f);
             out.castShadows(pieces, shadowsOf(state, false));
             addLamps(out, state, 1.0f);
+            drawPlaced(out, state, false);
             out.drawStatic(pieces);
+            drawPlaced(out, state, true);
             drawHand(out, state);
             drawHeat(out, state);
         }
@@ -933,12 +1295,13 @@ namespace
                 return;
             }
             const Vec4 ahead = forwardOf(state.yaw, state.pitch);
-            for (const SceneFile::Lamp& lamp : lamps)
+            for (size_t i = 0; i < lampCount(state); ++i)
             {
-                if (lamp.flicker > 0.0f)
+                const std::optional<SceneFile::Lamp> lamp = lampAt(state, i);
+                if (lamp && lamp->flicker > 0.0f)
                 {
-                    const float phase = SceneFile::motionPhaseAt(lamp.light.position);
-                    heat.draw(out, lamp.light.position, state.position, ahead, phase);
+                    const float phase = SceneFile::motionPhaseAt(lamp->light.position);
+                    heat.draw(out, lamp->light.position, state.position, ahead, phase);
                 }
             }
             if (state.torch && handLamp.flicker > 0.0f)
@@ -973,7 +1336,9 @@ namespace
             const float lampStrength = 1.0f / (1.0f + 8.0f * excess);
             addLamps(out, state, lampStrength);
 
+            drawPlaced(out, state, false);
             out.drawStatic(pieces);
+            drawPlaced(out, state, true);
             drawHand(out, state);
             haze.draw(out, state.position, forwardOf(state.yaw, state.pitch), state.seconds, windScale * state.air.wind, hazeLight(light), 1.0f);
             drawHeat(out, state);
@@ -1066,6 +1431,10 @@ namespace
             {
                 game.walkAtStart = true;
             }
+            else if (arg == "--kurzor")
+            {
+                game.cursorAtStart = true;
+            }
             else if (arg == "--bez-narazu")
             {
                 game.ghostAtStart = true;
@@ -1090,6 +1459,10 @@ namespace
             {
                 game.windScale = numberBetween(nextValue(), 0.0f, 5.0f,
                     "--vitr chce nasobek sily vetru 0 az 5 (1 = podle pocasi, 0 = bezvetri; nejvic je boure)");
+            }
+            else if (arg == "--prikazy")
+            {
+                settings.console.commandFile = nextValue();
             }
             else if (arg == "--castice")
             {
@@ -1154,7 +1527,7 @@ namespace
             {
                 throw std::runtime_error("neznamy prepinac: " + arg
                     + " (znam --data, --chuze, --bez-narazu, --stats, --telemetrie, --bez-vsync, --pohledy, --hodina, --pocasi, --start, --msaa,"
-                    + " --stiny, --detail-stinu, --obnova-stinu, --vitr, --vlneni, --drobne-stiny, --mekkost, --svetel, --stinicich, --pochoden, "
+                    + " --stiny, --detail-stinu, --obnova-stinu, --vitr, --vlneni, --drobne-stiny, --mekkost, --svetel, --stinicich, --pochoden, --kurzor, --prikazy, "
                     + std::string(Host::kHostOptionsHelp) + ")");
             }
         }
@@ -1179,6 +1552,8 @@ int main()
         settings.height = 720;
         settings.title = "Svet";
         settings.mouseLook = true;
+        settings.console.enabled = true;
+        settings.console.height = 0.42f;   // stred obrazu s kurzorem zustane videt
 
         Host::runWithBackend(options.game, settings, options.backend);
     }

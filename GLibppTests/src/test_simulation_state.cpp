@@ -371,7 +371,7 @@ namespace SimulationTest
         using Pipeline = Render::FramePipeline<Render::GuardedBackendDIB, ParticleGame>;
         Pipeline pipeline(rig.backend, rig.resources, rig.game, rig.states, 1.0 / kTick, 32, 32);
         pipeline.uploadResources();
-        const auto frame = [&](double visual) { pipeline.step(visual + Pipeline::kInterpDelayTicks * kTick); };
+        const auto frame = [&](double visual) { pipeline.step(visual + GLibpp::Render::InterpolationDelay::kDefault * kTick); };
         frame(0.0);
         rig.step();
         frame(0.125);

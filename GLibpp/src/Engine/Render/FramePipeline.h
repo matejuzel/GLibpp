@@ -18,6 +18,7 @@
 #include <string>
 #include <utility>
 #include "DrawingState.h"
+#include "ConsolePanel.h"
 
 #include "ResourceManager.h"
 #include "Log.h"
@@ -68,22 +69,6 @@ namespace GLibpp::Render
         using Snapshot = Render::LogicSnapshot<State>;
         using SnapshotBuffer = Render::LogicSnapshotBuffer<State>;
 
-        // ---- ladeni snapshot interpolace ----
-        // rezerva: o kolik logickych tiku se vizualni cas drzi za simulaci.
-        // Vetsi hodnota = odolnost proti pozde prichozimu publishi (t > 1 ->
-        // opakovany snimek = mikrozaskub); cena = (k - 1) x 16,7 ms latence navic.
-        static constexpr double kInterpDelayTicks = 2.0;
-
-        // hloubka okna historie stavu: (N - 1) tiku musi pokryt rezervu, aby vzdy
-        // existoval par stavu obklopujici visualTime -> strop(rezervy) + 1.
-        // Odvozuje se automaticky - pri zmene kInterpDelayTicks se prizpusobi.
-        static constexpr size_t kInterpHistoryDepth =
-            static_cast<size_t>(kInterpDelayTicks)
-            + ((kInterpDelayTicks > static_cast<double>(static_cast<size_t>(kInterpDelayTicks))) ? 1u : 0u) // strop
-            + 1u;
-        static_assert(static_cast<double>(kInterpHistoryDepth - 1) >= kInterpDelayTicks,
-            "okno historie musi pokryvat interpolacni rezervu");
-
     private:
 
         // target ma pamet a presne tenhle rozmer
@@ -93,7 +78,7 @@ namespace GLibpp::Render
             return t.isUsable() && t.descriptor.width == width && t.descriptor.height == height;
         }
 
-        using LogicStateHistory = Core::ZeroAllocStateHistory<std::unique_ptr<Snapshot>, kInterpHistoryDepth>;
+        using LogicStateHistory = Core::ZeroAllocStateHistory<std::unique_ptr<Snapshot>, InterpolationDelay::kMostStates>;
 
         Backend& backend;
 
@@ -109,6 +94,9 @@ namespace GLibpp::Render
         // delka jednoho kroku logiky v sekundach
         double fixedDelta;
 
+        // o kolik sekund je obraz pozadu za simulaci (InterpolationDelay)
+        double visualDelay;
+
         // targety okna vlastni FramePipeline - jsou to stavy vykreslovani, ne assety
         TargetHandle framebufferHandle;
         TargetHandle depthbufferHandle;
@@ -116,7 +104,7 @@ namespace GLibpp::Render
 
         // poslednich par stavu od logiky (nejnovejsi ma stari 0); snimky se s
         // bufferem logiky jen vymenuji, nic se nekopiruje
-        LogicStateHistory history{ typename LogicStateHistory::FilledBy{}, &createSnapshotAtStart<State> };
+        LogicStateHistory history;
 
         // slozeny stav, ktery se kresli; dokud od logiky nic neprislo, vychozi
         // stav hry (rostouci stav se sklada primo ve snimku, SnapshotWorkspace)
@@ -140,6 +128,26 @@ namespace GLibpp::Render
         // stavu slouzi, jen dokud od logiky nic neprislo - pak ma kazdy snimek
         // vlastni, kterou pripravila logika.
         std::unique_ptr<DrawStorage> startStorage;
+
+        // Obdelniky 2D kresleni; spolecne vsem draw listum, protoze se plni a
+        // prehraji v jednom kroku.
+        OverlayBuffer overlay;
+        bool overlayReported = false;   // nevesly se; hlasi se jednou
+
+        std::unique_ptr<ConsolePanel> console;   // nullptr = bez konzole
+
+        static OverlayBuffer createOverlayAtStart(uint32_t quads)
+        {
+            try
+            {
+                return OverlayBuffer(quads);
+            }
+            catch (const std::bad_alloc&)
+            {
+                throw std::runtime_error("vykreslovani: pamet na " + std::to_string(quads)
+                                         + " obdelniku 2D se nepodarilo alokovat (RenderSettings::overlayQuads)");
+            }
+        }
 
         static size_t startCapacity(const Game& game, const State& initial)
         {
@@ -199,7 +207,7 @@ namespace GLibpp::Render
         // samples = vzorku na pixel (RenderTargetDescriptor::samples).
         // shadowMapSize = strana mapy stinu (DrawList::castShadows), 0 = bez stinu;
         // backend, ktery stiny neumi, ji nevytvori. pointLights,
-        // pointShadowLights, pointShadowTile a softShadowSamples viz RenderSettings.
+        // pointShadowLights, pointShadowTile, softShadowSamples, interpolationDelay a overlayQuads viz RenderSettings.
         // logicHz je frekvence kroku logiky; casy stavu (LogicSnapshot::tickTime)
         // a cas predavany do step() musi mit spolecny pocatek.
         // Jednou se tu zepta hry na kapacitu draw listu (drawListCapacity)
@@ -210,14 +218,19 @@ namespace GLibpp::Render
         FramePipeline(Backend& backend, Assets::ResourceManager& resources, const Game& game,
                       SnapshotBuffer& logicStates, double logicHz, uint32_t width, uint32_t height, uint32_t samples = 1,
                       uint32_t shadowMapSize = 0, uint32_t pointLights = 0, uint32_t pointShadowLights = 0, uint32_t pointShadowTile = 512,
-                      uint32_t softShadowSamples = 18)
+                      uint32_t softShadowSamples = 18, double interpolationDelay = InterpolationDelay::kDefault,
+                      uint32_t overlayQuads = 4096)
             : backend(backend)
             , resources(resources)
             , game(game)
             , logicStates(logicStates)
             , fixedDelta(1.0 / logicHz)
+            , visualDelay(fixedDelta * InterpolationDelay::usable(interpolationDelay))
             , viewport{ 0, 0, width, height }
+            , history(typename LogicStateHistory::FilledBy{}, &createSnapshotAtStart<State>,
+                      InterpolationDelay::statesNeeded(InterpolationDelay::usable(interpolationDelay)))
             , startStorage(DrawStorage::createAtStart(startCapacity(game, stateInterpolated)))
+            , overlay(createOverlayAtStart(overlayQuads))
         {
             assert(startStorage->list.capacity() > 0 && "hra musi mit drawListCapacity() aspon 1");
 
@@ -285,6 +298,13 @@ namespace GLibpp::Render
                 throw std::runtime_error("vykreslovani: na davky statickych sad (" + std::to_string(resources.staticSetLargestRun())
                                          + " objektu) nestaci pamet");
             }
+        }
+
+        // Od pristiho snimku kresli pres obraz konzoli; vola se pri startu.
+        // Co source ukazuje, musi FramePipeline prezit.
+        void showConsole(const ConsoleSource& source)
+        {
+            console = std::make_unique<ConsolePanel>(source);
         }
 
         // Zmenilo by resize neco? Ne pro nulovy rozmer a pro rozmer, ktery uz
@@ -356,7 +376,7 @@ namespace GLibpp::Render
         //  1. Kdyz logika od minuleho kroku publikovala, zaradi do historie
         //     jeji NEJNOVEJSI stav; publikace mezi tim se preskoci (tak
         //     funguje triple buffer). Bez noveho stavu se historie nemeni.
-        //  2. Vizualni cas = now - kInterpDelayTicks kroku logiky. Z historie
+        //  2. Vizualni cas = now - interpolationDelay kroku logiky. Z historie
         //     vybere dva sousedni stavy kolem nej a slozi je pres Slerp
         //     (Render::selectSnapshotPair, kontrakt je u ni): uvnitr okna
         //     historie stav odpovidajici vizualnimu casu, za nejnovejsim
@@ -392,7 +412,7 @@ namespace GLibpp::Render
                 logicStates.takeInto(history.advance_and_get_current());
             }
 
-            const double visualTime = now - fixedDelta * kInterpDelayTicks;
+            const double visualTime = now - visualDelay;
 
             const State* drawn = &stateInterpolated;
             DrawStorage* storage = startStorage.get();
@@ -457,6 +477,7 @@ namespace GLibpp::Render
                 target.viewport = split.main;
             }
 
+            drawList.useOverlay(&overlay);
             drawList.reset();
             game.buildDrawList(drawList, *drawn, target);
 
@@ -469,6 +490,13 @@ namespace GLibpp::Render
                                  "(kapacita %zu, zahozeno %zu) - zvys drawListCapacity hry; "
                                  "dalsi preteceni se nehlasi",
                                  static_cast<unsigned>(info.frameIndex), drawList.capacity(), drawList.dropped());
+            }
+
+            if (overlay.dropped() > 0 && !std::exchange(overlayReported, true)) [[unlikely]]
+            {
+                Core::Log::warning("snimek %u: 2D kresleni ma vic obdelniku a znaku, nez se vejde (%zu, vynechano %zu) - "
+                                   "zvys RenderSettings::overlayQuads; dalsi se nehlasi",
+                                   static_cast<unsigned>(info.frameIndex), overlay.capacity(), overlay.dropped());
             }
 
             // prehrani vcetne slucovani souvislych useku DrawMesh do davek
@@ -484,6 +512,10 @@ namespace GLibpp::Render
             if (splitView) [[unlikely]]
             {
                 drawPanels(split);
+            }
+            if (console)
+            {
+                console->draw(backend, framebufferHandle, viewport, now);
             }
 
             return info;

@@ -150,6 +150,8 @@ namespace
             float specular = 0.0f;
             float shininess = 32.0f;
             float softDistance = 0.0f;
+            float distortion = 0.0f;
+            float secondNormalScale = 0.0f;
             float nearFadeStart = 0.0f;
             float nearFadeEnd = 0.0f;
         };
@@ -305,6 +307,8 @@ namespace
             s.specular = drawingState.specular;
             s.shininess = drawingState.shininess;
             s.softDistance = drawingState.softDistance;
+            s.distortion = drawingState.distortion;
+            s.secondNormalScale = drawingState.secondNormalScale;
             s.nearFadeStart = drawingState.nearFadeStart;
             s.nearFadeEnd = drawingState.nearFadeEnd;
             return s;
@@ -331,6 +335,8 @@ namespace
             c.state = snapshot(drawingState);
             calls.push_back(c);
         }
+
+        void drawQuads(const Render::DrawingState&, const Render::OverlayQuad*, uint32_t) noexcept {}
 
         void drawAxis(const Render::DrawingState& drawingState, const Mtx4& world)
         {
@@ -376,6 +382,8 @@ namespace
             && a.normalMap == b.normalMap && a.normalStrength == b.normalStrength
             && a.specular == b.specular && a.shininess == b.shininess
             && a.softDistance == b.softDistance
+            && a.distortion == b.distortion
+            && a.secondNormalScale == b.secondNormalScale
             && a.nearFadeStart == b.nearFadeStart
             && a.nearFadeEnd == b.nearFadeEnd;
     }
@@ -471,7 +479,7 @@ namespace
                 .vertexShader = &Assets::kVertexProgram<VertexEarthCurvature> });
             // s alfa testem: prehrani ho musi predat zarizeni stejne jako shader
             const Assets::MaterialHandle textured = res.materialRegister({ .shader = FragmentShaderId::TexturedLit,
-                .texture = texStatic, .alphaTest = true, .cullBack = true, .normalMap = texSame, .normalStrength = 2.0f, .specular = 0.25f, .shininess = 80.0f, .softDistance = 1.5f,
+                .texture = texStatic, .alphaTest = true, .cullBack = true, .normalMap = texSame, .normalStrength = 2.0f, .specular = 0.25f, .shininess = 80.0f, .softDistance = 1.5f, .secondNormalScale = 1.75f, .distortion = 0.125f,
                 .nearFadeStart = 1.25f, .nearFadeEnd = 0.5f });
             const Assets::MaterialHandle texturedCopy = res.materialRegister({ .shader = FragmentShaderId::TexturedLit,
                 .texture = texStatic, .alphaTest = true, .cullBack = true });
@@ -642,6 +650,8 @@ namespace
             e.state.specular = specular ? material.specular : 0.0f;
             e.state.shininess = material.shininess;
             e.state.softDistance = material.softDistance;
+            e.state.distortion = material.distortion;
+            e.state.secondNormalScale = material.secondNormalScale;
             e.state.nearFadeStart = material.nearFadeStart;
             e.state.nearFadeEnd = material.nearFadeEnd;
             e.state.texture = material.texture;

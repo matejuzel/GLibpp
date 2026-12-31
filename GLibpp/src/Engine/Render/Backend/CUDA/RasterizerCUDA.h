@@ -60,7 +60,7 @@ namespace GLibpp::Render
         float lightX, lightY, lightZ;
         uint32_t tint;            // ladici odstin (ShaderUniforms::tint)
         LightColor diffuse, ambient;   // barvy svetla (ShaderUniforms)
-        uint32_t reserved;             // drzi zarovnani
+        uint32_t alphaTestLevel;       // prah alfa testu (ShaderUniforms)
 
         // konstanty vertex shaderu (Assets::VertexBlock)
         float vertexBlock[12];

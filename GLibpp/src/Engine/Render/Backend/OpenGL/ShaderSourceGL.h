@@ -6,6 +6,8 @@
 #include "DepthGraySamples.frag.h"
 #include "DepthPanel.frag.h"
 #include "DepthPanelSamples.frag.h"
+#include "Overlay.frag.h"
+#include "Overlay.vert.h"
 #include "ShadowPanel.frag.h"
 #include "ShadowPanel.vert.h"
 #include "Fullscreen.vert.h"

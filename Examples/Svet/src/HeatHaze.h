@@ -95,9 +95,10 @@ public:
 private:
 
     static constexpr float kWidth = 1.0f;         // m
-    static constexpr float kHeight = 2.2f;        // m
+    static constexpr float kHeight = 4.4f;        // m
     static constexpr float kBelowFlame = 0.2f;    // o kolik zacina pod stredem plamene
-    static constexpr float kShift = 0.085f;       // m, posun obrazu pri nejvetsim sklonu mapy
+    static constexpr float kOnset = 0.35f;        // m, na teto vysce vlneni naroste do plne sily
+    static constexpr float kShift = 0.055f;       // m, posun obrazu pri nejvetsim sklonu mapy
     static constexpr float kRiseSpeed = 0.55f;    // opakovani mapy za sekundu
     static constexpr float kTilesPerMeter = 0.9f;
 
@@ -117,16 +118,20 @@ private:
             * Mtx4::Scaling(scale, scale, scale);
     }
 
-    // Svisly obdelnik ve stredu dole; alfa vrcholu ke krajum plynule mizi.
+    // Svisly obdelnik ve stredu dole. Alfa vrcholu = sila vlneni: ke krajum
+    // plynule mizi a s vyskou nad plamenem slabne, jak vzduch chladne (v pulce
+    // zbude asi tretina).
     static MeshData column()
     {
         constexpr uint32_t kAcross = 8;
-        constexpr uint32_t kUp = 12;
+        constexpr uint32_t kUp = 24;
         MeshData mesh;
         for (uint32_t row = 0; row <= kUp; ++row)
         {
             const float up = float(row) / float(kUp);
-            const float rise = smooth(up / 0.15f) * smooth((1.0f - up) / 0.75f);
+            const float onset = smooth(up * kHeight / kOnset);
+            const float cooling = std::pow(1.0f - up, 1.5f);
+            const float rise = onset * cooling;
             for (uint32_t i = 0; i <= kAcross; ++i)
             {
                 const float side = 2.0f * float(i) / float(kAcross) - 1.0f;   // -1 az 1

@@ -22,7 +22,7 @@ namespace GLibpp::Render
 
     // u: 0 viewport -> target (meritko xy, posun zw), 1 smer ke svetlu + sila normalove mapy (0 = bez ni),
     // 2 invFalloff, cameraLevel, cameraExp, groundBend, 3 rise0, riseDX, riseDY, posun U,
-    // 4 x = shader, y = drateny model, z = alfa test, w = mesh ma normaly,
+    // 4 x = shader, y = drateny model, z = prah alfa testu (0 = vypnuty), w = mesh ma normaly,
     // 5 xy = 1 / rozmer viewportu, z = je textura, w = mesh ma barvy vrcholu,
     // 6 ladici odstin 0..255 + posun V, 7 barva mlhy 0..255 + hustota,
     // 8 paprsek pixelu (rayX0, rayDX, rayY0, rayDY),
@@ -63,6 +63,22 @@ namespace GLibpp::Render
         float u[kAxisConstantRows][4];
         int32_t left, top, right, bottom;   // viewport uvnitr targetu, mimo nej se nekresli
     };
+
+    // 2D pres obraz: u[] shaderu Overlay
+    inline constexpr int kOverlayConstantRows = 2;
+
+    struct OverlayConstants
+    {
+        float u[kOverlayConstantRows][4];
+    };
+
+    inline OverlayConstants overlayConstants(const Viewport& viewport, uint32_t targetWidth, uint32_t targetHeight, bool hasImage) noexcept
+    {
+        return OverlayConstants{ {
+            { float(viewport.x), float(viewport.y), float(targetWidth), float(targetHeight) },
+            { hasImage ? 1.0f : 0.0f, 0.0f, 0.0f, 0.0f },
+        } };
+    }
 
     // Jedna instance v bufferu instanci; matice po radcich, barva 0..255.
     // Ve stinovem pruchodu je color[3] = detail::sieveShift a modelView
@@ -138,8 +154,10 @@ namespace GLibpp::Render
         auto& u = out.u;
         const Viewport area = drawingState.getViewport();
         detail::viewportToTarget(area, float(width), float(height), u[0]);
+        // alfa test: jeho prah 1 az 255, 0 = vypnuty
+        const bool alphaTested = drawingState.alphaTest && !drawingState.blend && !wired;
         set(u[4], float(drawingState.fragmentShader), wired ? 1.0f : 0.0f,
-            drawingState.alphaTest && !drawingState.blend && !wired ? 1.0f : 0.0f, normals ? 1.0f : 0.0f);
+            alphaTested ? float(drawingState.alphaTestLevel) : 0.0f, normals ? 1.0f : 0.0f);
         set(u[5], 1.0f / float(area.width), 1.0f / float(area.height), textured ? 1.0f : 0.0f, colors ? 1.0f : 0.0f);
         u[3][3] = drawingState.uvOffset.u;
         u[6][3] = drawingState.uvOffset.v;

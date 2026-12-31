@@ -89,6 +89,10 @@ namespace GLibpp::Render
 
         // mlha (SetFog, SetHeightFog); cte ji jen obal Fogged
         Fog fog;
+
+        // alfa test: pixel zustane od teto urovne alfy (Material::alphaTestLevel);
+        // cte ji jen obal AlphaTested
+        uint32_t alphaTestLevel = 128;
     };
 
     // Osvetleni plochy, jejiz normala svira se smerem ke svetlu kosinus dotNL:

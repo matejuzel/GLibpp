@@ -217,7 +217,7 @@ namespace GrowingTest
         long frame(double visualTime)
         {
             HeapOpsScope heap;
-            pipeline->step(visualTime + Pipeline::kInterpDelayTicks * kTick);
+            pipeline->step(visualTime + GLibpp::Render::InterpolationDelay::kDefault * kTick);
             return heap.ops();
         }
     };

@@ -8,8 +8,10 @@
 #include "Contract.h"
 #include "Log.h"
 
+#include <algorithm>
 #include <cassert>
 #include <chrono>
+#include <cmath>
 #include <cstdint>
 #include <exception>
 #include <functional>
@@ -58,7 +60,7 @@ namespace GLibpp::Render
     // Chyby: soubor, ktery nejde nacist, nebo backend, ktery texturu
     // nenahraje, je chyba prostredi za behu - nahlasi se (Core::Log), misto
     // zustane BEZ obsahu (kresli se nahradni, i kdyz predtim melo jiny obsah)
-    // a logika ho po kRetryDelaySteps krocich znovu prijme k nacteni (dalsi
+    // a logika ho po kRetryDelaySeconds znovu prijme k nacteni (dalsi
     // prilezitost; do te doby load vraci false). Volani load / release s
     // handlem, ktery neni streamovane misto, je chyba programatora
     // (Core/Contract.h): nahlasi se jednou, Debug assert, Release se preskoci.
@@ -77,12 +79,12 @@ namespace GLibpp::Render
         // kapacita front pozadavku, vysledku a selhani (fronta k uvolneni ma dvojnasobek)
         static constexpr size_t kQueueCapacity = 256;
 
-        // po selhani se misto nepujde nacist tolik kroku logiky (~2 s pri
-        // 60 Hz); kazde dalsi selhani v rade odstup zdvojnasobi, nejvys na
-        // kRetryDelaySteps << kRetryMaxDoublings (~1 min) - trvale selhani
+        // po selhani se misto nepujde nacist tolik sekund casu logiky;
+        // kazde dalsi selhani v rade odstup zdvojnasobi, nejvys
+        // kRetryMaxDoublings-krat (~1 min) - trvale selhani
         // (rozbity backend, chybejici soubor) tak nezahlti disk ani hlaseni.
         // Rada konci, kdyz hra misto pusti (release).
-        static constexpr uint32_t kRetryDelaySteps = 120;
+        static constexpr double kRetryDelaySeconds = 2.0;
         static constexpr uint32_t kRetryMaxDoublings = 5;
 
         // resources musi prezit streaming; cist se z nich smi jen
@@ -100,7 +102,8 @@ namespace GLibpp::Render
 
         // Na zacatku kazdeho kroku logiky (vola LogicPipeline pred Game::update):
         // prevezme hlaseni o selhani a odpocita odstup pred dalsim pokusem.
-        void beginStep()
+        // dt = delka kroku v sekundach, pro kazdy krok stejna.
+        void beginStep(double dt)
         {
             // nejdriv odstup (nove selhani se v kroku, kdy prislo, neodecita)
             for (Wanted& w : wantedSlots)
@@ -120,7 +123,8 @@ namespace GLibpp::Render
                 {
                     w.loaded = false;
                     w.path.clear();
-                    w.retryIn = kRetryDelaySteps << (w.failStreak < kRetryMaxDoublings ? w.failStreak : kRetryMaxDoublings);
+                    const uint32_t doublings = std::min(w.failStreak, kRetryMaxDoublings);
+                    w.retryIn = stepsFor(kRetryDelaySeconds * double(1u << doublings), dt);
                     ++w.failStreak;
                 }
             }
@@ -238,6 +242,14 @@ namespace GLibpp::Render
             uint32_t failStreak = 0;  // selhani v rade (odstup roste), release ji ukonci
             std::string path;
         };
+
+        // kolik kroku delky dt trva tolik sekund, nejmene jeden
+        static uint32_t stepsFor(double seconds, double dt) noexcept
+        {
+            constexpr double kMostSteps = 4.0e9;
+            const double steps = dt > 0.0 ? std::round(seconds / dt) : 1.0;
+            return static_cast<uint32_t>(std::clamp(steps, 1.0, kMostSteps));
+        }
 
         bool checkSlot(Assets::TextureHandle slot, const char* call) noexcept
         {

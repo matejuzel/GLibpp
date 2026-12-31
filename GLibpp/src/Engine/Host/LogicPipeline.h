@@ -1,5 +1,6 @@
 ﻿#pragma once
 
+#include "GameConsole.h"
 #include "GameLogic.h"
 #include "InputState.h"
 #include "Log.h"
@@ -9,6 +10,7 @@
 
 #include <cassert>
 #include <new>
+#include <optional>
 #include <stdexcept>
 #include <utility>
 
@@ -49,6 +51,8 @@ namespace GLibpp::Host
         // beh, Simulation se nikdy nekopiruje
         SimulationOf<Game> state{};
 
+        std::optional<GameConsole<SimulationOf<Game>>> console;
+
         bool started = false;
         bool quit = false;
 
@@ -88,6 +92,14 @@ namespace GLibpp::Host
         LogicPipeline(const LogicPipeline&) = delete;
         LogicPipeline& operator=(const LogicPipeline&) = delete;
 
+        // Od pristiho kroku ma hra konzoli (Settings::console); jeji obsah pise
+        // do views. Nejvys jednou, pred start().
+        void enableConsole(Render::ConsoleViewBuffer& views, Input::KeyMap toggleKey, ConsoleLinks links = {})
+        {
+            assert(!started && "enableConsole az po start");
+            console.emplace(views, toggleKey, std::move(links));
+        }
+
         // Hra zaregistruje assety a pripravi pocatecni stav (Game::setup); ten
         // se hned publikuje s casem 0. Vola se prave jednou, pred prvnim
         // step() a DRIV, nez vykreslovani zacne cist - prvni snimek tak uz
@@ -98,6 +110,13 @@ namespace GLibpp::Host
             started = true;
 
             game.setup(context, state);
+            if constexpr (HasCommands<Game>)
+            {
+                if (console)
+                {
+                    std::as_const(game).registerCommands(console->commands());
+                }
+            }
             try
             {
                 publish(0.0);
@@ -114,6 +133,8 @@ namespace GLibpp::Host
         //  1. Zmrazi vstup pro tento krok (Keyboard::update, Mouse::update,
         //     RacingWheel::update) - co se behem kroku stiskne nebo kam se mys
         //     ci volant pohne, uvidi az dalsi krok.
+        //     Zapnuta konzole si pak vezme sve, provede napsane prikazy a kdyz je
+        //     otevrena, vstup hre zataji.
         //  2. Hra posune stav (Game::update, vola se na konstantnim objektu
         //     hry - viz GameLogic).
         //  3. Kopie stavu (se Simulation jeji obraz, Game::publishState) se
@@ -149,8 +170,14 @@ namespace GLibpp::Host
             input.keyboard.update();
             input.mouse.update();
             input.wheel.update();
+            input.text.update();
+            if (console) [[unlikely]]
+            {
+                console->step(state, input, static_cast<float>(dt));
+                quit = console->quitRequested();
+            }
             markPhase(Core::LogicPhase::Input);
-            textures.beginStep();   // selhani streamovani z render vlakna, odstup pred dalsim pokusem
+            textures.beginStep(dt);   // selhani streamovani z render vlakna, odstup pred dalsim pokusem
             markPhase(Core::LogicPhase::Streaming);
 
             LogicStep logicStep(static_cast<float>(dt), input, textures);
@@ -181,7 +208,7 @@ namespace GLibpp::Host
             markPhase(Core::LogicPhase::Publish);
         }
 
-        // Hra v nekterem z dosavadnich kroku pozadala o ukonceni. Jednou
+        // Hra nebo prikaz konzole v nekterem z dosavadnich kroku pozadali o ukonceni. Jednou
         // nastavene uz zustava.
         bool quitRequested() const noexcept
         {

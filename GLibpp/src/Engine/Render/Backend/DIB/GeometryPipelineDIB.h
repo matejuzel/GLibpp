@@ -160,6 +160,7 @@ namespace GLibpp::Render
             uniforms.diffuse = drawingState.lightDiffuse;
             uniforms.ambient = drawingState.lightAmbient;
             uniforms.fog = drawingState.fog();
+            uniforms.alphaTestLevel = drawingState.alphaTestLevel;
             return uniforms;
         }
 

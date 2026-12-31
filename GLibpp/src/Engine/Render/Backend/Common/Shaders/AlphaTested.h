@@ -8,10 +8,9 @@ namespace GLibpp::Render
 {
 
     // Alfa test (Assets::Material::alphaTest): pixel, kde ma textura alfu pod
-    // kAlphaTestThreshold, se zahodi - nezapise barvu ani hloubku. Listi,
+    // ShaderUniforms::alphaTestLevel, se zahodi - nezapise barvu ani hloubku. Listi,
     // trava, ploty: obdelnik s pruhlednymi misty, ktere maji byt videt skrz.
     // Bez razeni (na rozdil od michani): co projde, je nepruhledne.
-    inline constexpr uint32_t kAlphaTestThreshold = 128;
 
     // Pokryva pixel povrch? Vzorek nejblizsiho texelu nejpodrobnejsi urovne
     // (bez filtrace - testu staci a je levny; v dalce proto okraje listi
@@ -75,7 +74,7 @@ namespace GLibpp::Render
         }
 
         const uint32_t* level0 = uni.levelOffsets ? uni.texture + uni.levelOffsets[0] : uni.texture;
-        return (level0[size_t(y) * uni.textureWidth + x] >> 24) >= kAlphaTestThreshold;
+        return (level0[size_t(y) * uni.textureWidth + x] >> 24) >= uni.alphaTestLevel;
     }
 
     // Obal fragment shaderu s alfa testem. Barvu pocita Shader beze zmeny;

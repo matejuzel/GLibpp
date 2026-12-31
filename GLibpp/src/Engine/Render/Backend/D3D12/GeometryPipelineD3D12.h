@@ -10,6 +10,9 @@
 #include "DepthGraySamples.ps.hlsl.h"
 #include "DepthPanel.ps.hlsl.h"
 #include "DepthPanelSamples.ps.hlsl.h"
+#include "Overlay.h"
+#include "Overlay.ps.hlsl.h"
+#include "Overlay.vs.hlsl.h"
 #include "ShadowPanel.ps.hlsl.h"
 #include "ShadowPanel.vs.hlsl.h"
 #include "DrawConstants.h"
@@ -72,7 +75,7 @@ namespace GLibpp::Render
             ComPtr<ID3D12PipelineState> shadow, shadowTested;   // jen hloubka do mapy stinu, i s alfa testem nebo sitem; jen pro 1 vzorek
         };
 
-        ComPtr<ID3D12RootSignature> meshRoot, axisRoot, fullscreenRoot, panelRoot;   // co shadery ctou a odkud
+        ComPtr<ID3D12RootSignature> meshRoot, axisRoot, fullscreenRoot, panelRoot, overlayRoot;   // co shadery ctou a odkud
         std::vector<MeshPipelines> meshPipelines;         // jedna na vertex shader a pocet vzorku; je jich par, hleda se prochazenim
 
         struct AxisPipeline
@@ -88,7 +91,7 @@ namespace GLibpp::Render
         struct PanelPipelines
         {
             uint32_t samples;
-            ComPtr<ID3D12PipelineState> depth, shadowMap;
+            ComPtr<ID3D12PipelineState> depth, shadowMap, overlay;
         };
 
         std::vector<PanelPipelines> panelPipelines;       // jako axisPipelines
@@ -109,6 +112,7 @@ namespace GLibpp::Render
             meshRoot = rootSignature(Assets::Hlsl::VertexProgram_hlsl.draw);
             axisRoot = rootSignature(Assets::Hlsl::Axis_vs_hlsl);
             panelRoot = rootSignature(Assets::Hlsl::ShadowPanel_vs_hlsl);
+            overlayRoot = rootSignature(Assets::Hlsl::Overlay_vs_hlsl);
             prepareSamples(1);
             prepare(Assets::kVertexProgram<Assets::VertexTransform>);
             fullscreenRoot = rootSignature(Assets::Hlsl::Fullscreen_vs_hlsl);
@@ -161,7 +165,8 @@ namespace GLibpp::Render
             PanelPipelines panels{ samples,
                 pipeline("panel hloubky", *panelRoot.Get(), Assets::Hlsl::Fullscreen_vs_hlsl,
                          samples > 1 ? Assets::Hlsl::DepthPanelSamples_ps_hlsl : Assets::Hlsl::DepthPanel_ps_hlsl, { .samples = samples }),
-                pipeline("panel mapy stinu", *panelRoot.Get(), Assets::Hlsl::ShadowPanel_vs_hlsl, Assets::Hlsl::ShadowPanel_ps_hlsl, { .samples = samples }) };
+                pipeline("panel mapy stinu", *panelRoot.Get(), Assets::Hlsl::ShadowPanel_vs_hlsl, Assets::Hlsl::ShadowPanel_ps_hlsl, { .samples = samples }),
+                pipeline("2D pres obraz", *overlayRoot.Get(), Assets::Hlsl::Overlay_vs_hlsl, Assets::Hlsl::Overlay_ps_hlsl, { .blend = true, .samples = samples }) };
             panelPipelines.reserve(panelPipelines.size() + 1);
             meshPipelines.reserve(meshPipelines.size() + fresh.size());   // dal uz se povede vsechno, nebo nic
             axisPipelines.push_back({ samples, pipeline("osy", *axisRoot.Get(), Assets::Hlsl::Axis_vs_hlsl, Assets::Hlsl::Axis_ps_hlsl,
@@ -419,7 +424,45 @@ namespace GLibpp::Render
             list.DrawInstanced(3, 1, 0, 0);
         }
 
+        // 2D pres obraz (GuardedBackend::drawQuads); texture = misto v tabulce
+        // textur, kNone = plna barva.
+        void drawQuads(ID3D12GraphicsCommandList& list, const RenderTargetD3D12& color, const Viewport& viewport, uint32_t texture,
+                       const OverlayQuad* quads, uint32_t count) noexcept
+        {
+            const auto prepared = std::find_if(panelPipelines.begin(), panelPipelines.end(),
+                [&](const PanelPipelines& p) { return p.samples == color.descriptor.samples; });
+            const OverlayConstants constants = overlayConstants(viewport, color.descriptor.width, color.descriptor.height,
+                                                                texture != ResourceViewsD3D12::kNone);
+            const D3D12_GPU_VIRTUAL_ADDRESS constantsAt = upload(&constants, sizeof(constants));
+            if (prepared == panelPipelines.end() || !constantsAt)
+            {
+                return;
+            }
+            begin(list, *overlayRoot.Get(), *prepared->overlay.Get(), &color, nullptr);
+            const D3D12_RECT area{ LONG(viewport.x), LONG(viewport.y), LONG(viewport.x + viewport.width), LONG(viewport.y + viewport.height) };
+            list.RSSetScissorRects(1, &area);
+            list.IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+            ID3D12DescriptorHeap* const heaps[] = { views.heap() };
+            list.SetDescriptorHeaps(1, heaps);
+            list.SetGraphicsRootConstantBufferView(0, constantsAt);
+            list.SetGraphicsRootDescriptorTable(2, views.gpu(texture));
+            for (uint32_t first = 0; first < count; first += kQuadsPerDraw)
+            {
+                const uint32_t part = std::min(count - first, kQuadsPerDraw);
+                const D3D12_GPU_VIRTUAL_ADDRESS quadsAt = upload(quads + first, part * sizeof(OverlayQuad));
+                if (!quadsAt)
+                {
+                    return;
+                }
+                list.SetGraphicsRootShaderResourceView(1, quadsAt);
+                list.DrawInstanced(6, part, 0, 0);
+            }
+        }
+
     private:
+
+        static constexpr uint32_t kQuadsPerDraw = 4096;   // vic se rozdeli
+        static_assert(kQuadsPerDraw * sizeof(OverlayQuad) <= UploadMemoryD3D12::kBlockBytes);
 
         void drawDepth(ID3D12GraphicsCommandList& list, const RenderTargetD3D12& depth, const RenderTargetD3D12& color, ID3D12PipelineState& state) noexcept
         {

@@ -5,6 +5,7 @@
 #include "TextureMotion.h"
 #include "VertexProgram.h"
 
+#include <algorithm>
 #include <cmath>
 
 namespace GLibpp::Assets
@@ -32,13 +33,21 @@ struct Material
     // Drateny model: jen hrany trojuhelniku, hloubku ignoruje (ladici cary).
     bool wireframe = false;
 
-    // Alfa test: pixel, kde ma textura alfu pod polovinou, se zahodi - ani
+    // Alfa test: pixel, kde ma textura alfu pod alphaThreshold, se zahodi - ani
     // barva, ani hloubka (listi, trava, ploty). Bez textury nic nedela;
     // drateny model ho ignoruje. Cena jen pro kresleni s nim. Bez vyhlazovani
     // hran rozhoduje nejblizsi texel, s nim (RenderTargetDescriptor::samples)
     // alfa prolozena mezi texely, takze obrys je hladky a detail uzky jeden
     // texel vyjde tenci.
     bool alphaTest = false;
+
+    // Od jake alfy (0 az 1) pixel pri alphaTest zustane. Nizsi = listi a ploty
+    // jsou plnejsi a v dalce tolik neridnou, ale muze byt videt lem z pruhledne
+    // casti textury; vyssi = tenci tvary bez lemu. 0 zahodi jen uplne
+    // pruhledne, 1 necha jen uplne nepruhledne. Plati i pro stin, ten ma prah
+    // umerne nizsi (alfu cte zprumerovanou). S vyhlazovanim hran je prah asi o
+    // setinu prisnejsi a nad 0.99 se uz nemeni. Kazdy backend.
+    float alphaThreshold = 0.5f;
 
     // Pruhledne michani (Funkce-34): barva se smicha s obrazem podle alfy
     // shaderu (textura, u TexturedLitColored krat alfa barvy vrcholu), hloubka
@@ -128,7 +137,7 @@ struct Material
     // instance, nearFade a softDistance) posun zmensuje, u nuly prejde
     // povrch plynule do okoli, vlastni barva videt neni. 0 = vypnuto.
     // Plati s blend, normalMap a shaderem se svetlem (usesNormalMap); bez blend
-    // se nic nemeni, bez mapy se povrch nekresli. DrawList::setNormalMaps ho
+    // se nic nemeni, bez mapy a se shaderem bez svetla se povrch nekresli. DrawList::setNormalMaps ho
     // nevypina. Co je pred povrchem, se do nej neposune, je-li navazana hloubka.
     // Cena: kopie obrazu na karte, spolecna vsem zkreslujicim povrchum kreslenym
     // hned po sobe - proto je kresli najednou, az po ostatnim. Povrchy z jedne
@@ -159,11 +168,18 @@ struct Material
     // Pohyb textury v case (tekouci voda, ohen; Funkce-37), vychozi zadny.
     TextureMotion motion;
 
+    // alphaThreshold jako uroven alfy textury, 1 az 255: zustane alfa >= uroven
+    uint32_t alphaTestLevel() const noexcept
+    {
+        const float level = std::clamp(alphaThreshold * 256.0f, 1.0f, 255.0f);
+        return static_cast<uint32_t>(level);
+    }
+
     // Faze pohybu instance (MeshInstance::motionPhase), jak se opravdu
     // pouzije: 0, kdyz se textury nehybou nebo cislo neni konecne.
     float usedPhase(float phase) const noexcept
     {
-        const bool textureMoves = motion.moves() || secondNormalMotion.moves();
+        const bool textureMoves = motion.moves() || (secondNormalScale > 0.0f && secondNormalMotion.moves());
         return textureMoves && std::isfinite(phase) ? phase : 0.0f;
     }
 
