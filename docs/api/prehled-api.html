@@ -646,6 +646,7 @@ out.setFog(opar, 0.004f);      // v 250 m zbývá třetina barvy</code></pre>
   <tr><td><code>position</code></td><td>jednou na vrchol; výsledek smí záviset jen na argumentech, jinak vzniknou praskliny. <code>clip</code> a <code>view</code> musí popisovat tentýž bod</td></tr>
   <tr><td><code>sweep</code></td><td>nepovinné: jak daleko posun sahá. Bez něj se objekty mimo záběr nevynechávají</td></tr>
   <tr><td><code>kCastsShadow</code></td><td>nepovinné <code>true</code>: objekt vrhá stín; posun pak nesmí záviset na kameře</td></tr>
+  <tr><td><code>kSteady</code></td><td>nepovinné <code>true</code> k předchozímu: posun se mezi snímky skoro nemění, proto platí i ve vzdálených pásmech stínu (jinak je tam objekt v klidu)</td></tr>
   <tr><td><code>kDisplaceable</code></td><td>nepovinné <code>true</code>: jde dohromady s <code>Material::displacement</code>; shader dostane už posunutý bod a <code>custom</code> je směr posunu (jen Direct3D 12)</td></tr>
   <tr><td><code>kGlsl, kHlsl</code></td><td>týž výpočet pro kartu; <code>nullptr</code> = na tom backendu s ním materiál nejde použít</td></tr>
 </table>
@@ -970,6 +971,7 @@ zaznam = context.resources.textureRegister(std::move(obraz));</code></pre>
   <tr><td><code>normalMap, normalStrength</code></td><td>žádná, 1</td><td>nerovnosti ve světle a kolikrát jsou strmější <span class="state plan">karta</span></td></tr>
   <tr><td><code>parallaxDepth</code></td><td>0</td><td>hloubka spár v obraze jako část šířky textury (0.02 = 4 cm na textuře široké 2 m); výška je v alfě <code>normalMap</code>. Geometrie, stíny a kolize zůstanou rovné <span class="state plan">jen Direct3D 12</span></td></tr>
   <tr><td><code>displacement, displacementMap, displacementTile</code></td><td>0, žádná, 1</td><td>skutečné posunutí povrchu: rozdíl nejnižšího a nejvyššího místa, mapa s výškou v alfě a po kolika jednotkách se opakuje. Směr a sílu nese <code>MeshData::custom</code> (3 čísla na vrchol). Změní se obrys i stín, kolize ne <span class="state plan">jen Direct3D 12</span></td></tr>
+  <tr><td><code>measured</code></td><td>vypnuto</td><td>naměřený povrch (<code>MeasuredSurface</code>): mapa výšek leží jednou, shora přes obdélník v osách X a Z meshe, posouvá jen nahoru a dolů a v barvě nese hotovou normálu. <code>displacement</code> se přičte na něj <span class="state plan">jen Direct3D 12</span></td></tr>
   <tr><td><code>secondNormalScale, secondNormalMotion</code></td><td>0</td><td>táž mapa podruhé, hustší a s vlastním pohybem: vlny se přelévají <span class="state plan">karta</span></td></tr>
   <tr><td><code>specular, shininess</code></td><td>0, 32</td><td>odlesk a jeho ostrost: voda 0.02 a 300, mokrý kámen 0.05 <span class="state plan">karta</span></td></tr>
   <tr><td><code>softDistance</code></td><td>0</td><td>průhledný povrch u země a stěn plynule mizí na této vzdálenosti: mlha, kouř <span class="state plan">karta</span></td></tr>
