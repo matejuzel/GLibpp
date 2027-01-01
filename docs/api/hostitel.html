@@ -34,10 +34,11 @@
   <tr><th>Přepínač</th><th>Co nastaví</th></tr>
   <tr><td><code>--backend auto|dib|cuda|opengl|d3d12</code></td><td><code>backend</code></td></tr>
   <tr><td><code>--present auto|gdi|d3d11|d3d12</code></td><td><code>presenter</code></td></tr>
-  <tr><td><code>--stats</code></td><td>počet trojúhelníků v titulku</td></tr>
-  <tr><td><code>--telemetrie [soubor.csv]</code></td><td>souhrn 1× za sekundu a záseky do výpisu, volitelně i do souboru</td></tr>
-  <tr><td><code>--bez-vsync</code></td><td>měření: snímky bez vazby na obrazovku a bez stropu</td></tr>
-  <tr><td><code>--pohledy</code></td><td>rozdělený pohled od začátku (F8)</td></tr>
+  <tr><td><code>--triangle-stats</code></td><td>počet trojúhelníků v titulku</td></tr>
+  <tr><td><code>--telemetry [soubor.csv]</code></td><td>souhrn 1× za sekundu a záseky do výpisu, volitelně i do souboru</td></tr>
+  <tr><td><code>--unlimited-fps</code></td><td>měření: snímky bez vazby na obrazovku a bez stropu</td></tr>
+  <tr><td><code>--split-view</code></td><td>rozdělený pohled od začátku (F8)</td></tr>
+  <tr><td><code>--show-fps</code></td><td>počet snímků za sekundu vlevo nahoře v obraze; za běhu <code>set fpscounter on</code></td></tr>
 </table>
 <p>Start: okno (<span class="thr window">okno</span>) → <span class="thr logic">logika</span>: <code>setup</code> a první stav → <span class="thr render">render</span> vytvoří backend a nahraje assety → teprve pak se rozběhnou hodiny logiky (příprava se nepočítá do herního času). Konec: hra zavolá <code>requestQuit</code> nebo uživatel zavře okno; hostitel skryje okno, zastaví vykreslování, počká na vlákna a vrátí se.</p>
 <table>

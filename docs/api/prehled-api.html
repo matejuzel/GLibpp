@@ -118,7 +118,7 @@ Host::runWithBackend(game, settings);</code></pre>
 <h3 id="applyhostoption">applyHostOption</h3>
 <p><span class="thr any">kterékoli vlákno</span></p>
 <p><code>bool Host::applyHostOption(Host::Arguments&amp; arguments, Host::Settings&amp; settings)</code></p>
-<p>Zpracuje přepínače příkazové řádky, které patří enginu, takže je každá aplikace čte stejně: <code>--backend</code>, <code>--present</code>, <code>--stats</code> (trojúhelníky v titulku), <code>--telemetrie [soubor.csv]</code>, <code>--bez-vsync</code> a <code>--pohledy</code> (rozdělený pohled). Neplatná hodnota vyhodí výjimku se seznamem povolených.</p>
+<p>Zpracuje přepínače příkazové řádky, které patří enginu, takže je každá aplikace čte stejně: <code>--backend</code>, <code>--present</code>, <code>--triangle-stats</code> (trojúhelníky v titulku), <code>--telemetry [soubor.csv]</code>, <code>--unlimited-fps</code> a <code>--split-view</code> (rozdělený pohled). Neplatná hodnota vyhodí výjimku se seznamem povolených.</p>
 <table>
   <tr><th>Parametr</th><th>Význam</th></tr>
   <tr><td><code>arguments</code></td><td>argumenty stojící na přepínači, viz níže</td></tr>
@@ -126,7 +126,7 @@ Host::runWithBackend(game, settings);</code></pre>
   <tr><td>vrací</td><td><code>true</code> = přepínač patřil enginu; <code>false</code> = není jeho, zpracuj ho sám</td></tr>
 </table>
 <pre><code>Host::Settings settings;
-Host::Arguments arguments({ "--backend", "dib", "--stats" });
+Host::Arguments arguments({ "--backend", "dib", "--triangle-stats" });
 while (arguments.next())
 {
     if (!Host::applyHostOption(arguments, settings))
@@ -138,7 +138,7 @@ while (arguments.next())
 <h3 id="arguments">Arguments: přepínače</h3>
 <p><span class="thr any">kterékoli vlákno</span></p>
 <p><code>bool Arguments::next() / const std::string&amp; name() / std::string value()</code><br><code>std::optional&lt;std::string&gt; optionalValue() / Number number(Number lowest, Number highest, meaning)</code><br><code>void unknown(std::string_view known)</code></p>
-<p>Čtení příkazové řádky po jednom přepínači. Hodnota smí být dalším argumentem i za rovnítkem: <code>--pocet 50</code>, <code>--pocet=50</code>. Chybějící nebo špatná hodnota vyhodí výjimku, která řekne, co se čekalo.</p>
+<p>Čtení příkazové řádky po jednom přepínači. Hodnota smí být dalším argumentem i za rovnítkem: <code>--ball-count 50</code>, <code>--ball-count=50</code>. Chybějící nebo špatná hodnota vyhodí výjimku, která řekne, co se čekalo.</p>
 <table>
   <tr><th>Parametr</th><th>Význam</th></tr>
   <tr><td><code>next</code></td><td>přejde na další přepínač; <code>false</code> = konec</td></tr>
@@ -148,19 +148,19 @@ while (arguments.next())
 </table>
 <pre><code>Host::Settings settings;
 int pocet = 100;
-Host::Arguments arguments({ "--pocet=50" });
+Host::Arguments arguments({ "--ball-count=50" });
 while (arguments.next())
 {
     if (Host::applyHostOption(arguments, settings))
     {
         continue;
     }
-    if (arguments.name() == "--pocet")
+    if (arguments.name() == "--ball-count")
     {
         pocet = arguments.number(1, 600, "kuliček");
         continue;
     }
-    arguments.unknown("--pocet");
+    arguments.unknown("--ball-count");
 }</code></pre>
 
 <h3 id="settings">Host::Settings: nastavení běhu</h3>
@@ -174,6 +174,7 @@ while (arguments.next())
   <tr><td><code>mouseLook</code></td><td>false</td><td>rozhlížení myší: klik kurzor zamkne, ESC ho pustí; pohyb pak čti přes <code>motionX()</code> a <code>motionY()</code></td></tr>
   <tr><td><code>logicHz</code></td><td>60</td><td>kroků logiky za sekundu; hra je smí v <code>setup</code> přepsat. Neplatná hodnota ukončí start výjimkou</td></tr>
   <tr><td><code>splitView</code></td><td>false</td><td>vpravo živě hloubka a mapa stínů; za běhu klávesa F8</td></tr>
+  <tr><td><code>fpsCounter</code></td><td>false</td><td>počet snímků za sekundu vlevo nahoře v obraze; za běhu příkaz konzole <code>set fpscounter on</code></td></tr>
   <tr><td><code>screenshotFolder</code></td><td>"work/screens"</td><td>kam klávesa F9 uloží snímek; prázdné = vypnuto</td></tr>
   <tr><td><code>backend</code></td><td>Auto</td><td>čím se kreslí: <code>Auto</code> (s kartou Nvidia CUDA, jinak DIB), <code>DIB</code>, <code>CUDA</code>, <code>OpenGL</code>, <code>D3D12</code>; výslovná volba, která nejde spustit, je chyba, nikdy se tiše nevybere jiný</td></tr>
   <tr><td><code>presenter</code></td><td>Auto</td><td><code>Auto</code>, <code>GDI</code>, <code>D3D11</code>, <code>D3D12</code>; poslední jde jen s backendem D3D12</td></tr>
@@ -396,7 +397,7 @@ struct RostouciStav
         [](State&amp; state) -&gt; float&amp; { return state.rychlost; }, 1.0, 500.0);
 
     // set camera 10 2 -5, show camera
-    commands.addSetting({ .name = "camera", .parameters = "x y z", .description = "poloha kamery" },
+    commands.addSetting({ .name = "camera", .parameters = "&lt;x&gt; &lt;y&gt; &lt;z&gt;", .description = "poloha kamery" },
         [](State&amp; state)
         {
             return std::to_string(state.kamera.x) + " " + std::to_string(state.kamera.y)
