@@ -12,6 +12,7 @@
 #include <stdexcept>
 #include <string>
 #include <thread>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -712,6 +713,98 @@ namespace D3D12Test
         checkDebugLayer("streamovani po chybe");
     }
 
+    // Nahravac textur na pracovnim vlakne: backend texturu jen prevezme a kresli z
+    // ni totez, jako kdyby ji nahral sam, i z jejich zmensenych urovni.
+    void testTextureUploader()
+    {
+        BackendScenes::SceneStage<GuardedBackendWarp> s;
+        // bez Watched: to sleduje jen spojeni backendu, zarizeni i jeho vytky jsou spolecne
+        using Uploader = Render::TextureUploaderD3D12<Platform::ContextD3D12Warp>;
+        using Staged = Render::StagedTextureD3D12;
+        check(std::is_same_v<Render::TextureUploaderOf<GuardedBackendWarp>::type, Render::TextureUploaderD3D12<Warp>> && !std::is_copy_constructible_v<Staged>,
+            "d3d12 nahravac: backend ma vlastni a nahrana textura ma jednoho majitele");
+
+        const Assets::MeshHandle quad = s.add(Geometry::MeshFactory::CreateQuad(20.0f));
+        // dve cele casti a kousek treti; kazdy pruh radku ma svou barvu, aby se poznala chybejici i posunuta cast
+        constexpr uint32_t kWidth = 2047;
+        constexpr uint32_t kRowsInPart = Render::TextureContentD3D12::kPartBytes / (kWidth * 4);
+        Assets::TextureData data = plainTexture(kWidth, 2 * kRowsInPart + 301, 0u);
+        for (uint32_t y = 0; y < data.height; ++y)
+        {
+            for (uint32_t x = 0; x < kWidth; ++x)
+            {
+                data.pixels[size_t(y) * kWidth + x] = 0xFF000000u | ((y / 97 * 2654435761u >> 8) ^ (x / 64));
+            }
+        }
+        const Assets::TextureHandle slot{ 3, 0 };
+        s.backend.textureReserve(slot);
+        s.drawingState.texture = slot;
+        s.drawingState.fragmentShader = Assets::FragmentShaderId::TexturedAniso;
+        const auto picture = [&]
+        {
+            s.backend.clear(s.drawingState);
+            s.draw(quad, Mtx4::Translation(0.0f, 0.0f, -5.0f) * Mtx4::RotationY(0.9f), Core::Color(1, 2, 3));
+            const PresentImage image = s.backend.finishFrame(s.color);
+            return std::vector<uint32_t>(image.pixels, image.pixels + size_t(image.width) * image.height);
+        };
+        const std::vector<uint32_t> empty = picture();
+        check(s.backend.textureStream(slot, Render::prepareTexture(data)), "d3d12 nahravac: srovnani - backend nahraje texturu sam");
+        const std::vector<uint32_t> expected = picture();
+        s.backend.textureEvict(slot);
+
+        Uploader uploader;
+        Staged staged;
+        check(staged.status() == Render::StagedStatus::Failed, "d3d12 nahravac: prazdny vysledek neni nahrana textura");
+        const auto stageOnWorker = [&](Render::PreparedTexture texture)
+        {
+            std::thread worker([&] { staged = uploader.stage(std::move(texture)); });
+            worker.join();
+        };
+        // mezitim se kresli dal, z jine textury
+        const Assets::TextureHandle other{ 4, 0 };
+        s.backend.textureRegister(other, plainTexture(64, 64, 0xFF336699u));
+        s.drawingState.texture = other;
+        const std::vector<uint32_t> otherPicture = picture();
+        std::atomic<bool> uploaded = false;
+        std::thread worker([&]
+        {
+            staged = uploader.stage(Render::prepareTexture(data));
+            uploaded = true;
+        });
+        int framesMeanwhile = 0;
+        bool sameMeanwhile = true;
+        while (!uploaded)
+        {
+            sameMeanwhile = picture() == otherPicture && sameMeanwhile;
+            ++framesMeanwhile;
+        }
+        worker.join();
+        check(framesMeanwhile > 0 && sameMeanwhile, "d3d12 nahravac: behem nahravani se kresli dal a obraz je v poradku");
+        s.drawingState.texture = slot;
+        check(staged.status() == Render::StagedStatus::Ready && !s.backend.textureResident(slot), "d3d12 nahravac: textura je na karte, do mista ji da az backend");
+        // kreslici fronta ji do cteni prevede sama jen ze stavu COMMON; jiny stav tu vytkne ladici vrstva
+        check(readTexture<uint32_t>(*staged.content.texture.Get(), D3D12_RESOURCE_STATE_COMMON) == data.pixels,
+            "d3d12 nahravac: pixely jsou cele a textura zustala ve stavu COMMON");
+        checkDebugLayer("nahrana textura");
+        check(s.backend.textureAttach(slot, std::move(staged)) && s.backend.textureResident(slot), "d3d12 nahravac: backend texturu prevezme");
+        check(expected != empty && picture() == expected && picture() == expected, "d3d12 nahravac: z prevzate textury se kresli stejne, i v dalsim snimku");
+        checkDebugLayer("nahravac textur");
+
+        logged("");
+        Render::PreparedTexture huge;
+        huge.data = plainTexture(20000, 1, 0u);
+        stageOnWorker(std::move(huge));
+        check(staged.status() == Render::StagedStatus::Failed && contains(staged.error(), "20000 x 1"), "d3d12 nahravac: moc velka textura selze a rekne proc");
+        check(!s.backend.textureAttach(slot, std::move(staged)) && !s.backend.textureResident(slot) && logged("textureAttach selhalo") == 1,
+            "d3d12 nahravac: nepovedena textura se nezapoji a misto zustane prazdne");
+        stageOnWorker(Render::PreparedTexture{});
+        check(staged.status() == Render::StagedStatus::Failed, "d3d12 nahravac: neplatna data selzou");
+        stageOnWorker(Render::prepareTexture(data));
+        check(s.backend.textureAttach(slot, std::move(staged)) && picture() == expected, "d3d12 nahravac: po selhani to jde znovu");
+        logged("");
+        checkDebugLayer("nahravac textur po chybe");
+    }
+
     void testFrameStats()
     {
         BackendScenes::SceneStage<GuardedBackendWarp> s;
@@ -964,6 +1057,7 @@ void GLibppTests::runD3D12Tests()
         D3D12Test::testTextures();
         D3D12Test::testTextureTargets();
         D3D12Test::testStreaming();
+        D3D12Test::testTextureUploader();
         D3D12Test::testFrameStats();
         D3D12Test::testUploadMemoryReuse();
         D3D12Test::testMeshMemory();

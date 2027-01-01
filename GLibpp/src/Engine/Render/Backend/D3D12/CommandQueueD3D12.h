@@ -15,7 +15,7 @@ namespace GLibpp::Render
     //
     // Plati proto: mimo submitAndWait karta nic nedela. Zdroj, na ktery se
     // odkazuji uz zapsane prikazy, smi zaniknout az po dalsim submitAndWait.
-    // Vsechno z jednoho vlakna (render).
+    // Vsechno z jednoho vlakna (render, u nahravace textur pracovni).
     class CommandQueueD3D12
     {
         ComPtr<ID3D12CommandQueue> queue;
@@ -28,9 +28,10 @@ namespace GLibpp::Render
 
     public:
 
-        explicit CommandQueueD3D12(ID3D12Device& device)
+        // COMPUTE = jen kopie a vypocty; karta je dela soubezne s kreslenim jine fronty
+        explicit CommandQueueD3D12(ID3D12Device& device, D3D12_COMMAND_LIST_TYPE type = D3D12_COMMAND_LIST_TYPE_DIRECT)
         {
-            const D3D12_COMMAND_QUEUE_DESC desc{ .Type = D3D12_COMMAND_LIST_TYPE_DIRECT };
+            const D3D12_COMMAND_QUEUE_DESC desc{ .Type = type };
             verifyD3D12(device.CreateCommandQueue(&desc, IID_PPV_ARGS(&queue)), "fronta prikazu nejde vytvorit");
             verifyD3D12(device.CreateCommandAllocator(desc.Type, IID_PPV_ARGS(&memory)), "pamet pro prikazy nejde vytvorit");
             verifyD3D12(device.CreateCommandList(0, desc.Type, memory.Get(), nullptr, IID_PPV_ARGS(&commands)), "seznam prikazu nejde vytvorit");

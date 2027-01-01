@@ -15,6 +15,7 @@
 #include "RenderTargetD3D12.h"
 #include "ResourceViewsD3D12.h"
 #include "TextureD3D12.h"
+#include "TextureUploaderD3D12.h"
 #include "TriangleCounterD3D12.h"
 #include "UploadMemoryD3D12.h"
 
@@ -46,6 +47,7 @@ namespace GLibpp::Render
         static constexpr BackendFeatures kFeatures = kAllBackendFeatures;
 
         using Target = RenderTargetD3D12;
+        using TextureUploader = TextureUploaderD3D12<Context>;
 
         // Pripoji se ke karte. Kdyz Direct3D 12 na stroji nejde, vyhodi std::runtime_error.
         BackendD3D12()
@@ -189,7 +191,7 @@ namespace GLibpp::Render
             {
                 Target& t = targets.get(h);
                 const std::string what = textureUploadText(texture);
-                const StagedPixelsD3D12 pixels(context.device(), t.texture->GetDesc(), texture, what);
+                const StagedPixelsD3D12 pixels(context.device(), t.texture->GetDesc(), texture, what, texture.height);
                 if (ID3D12GraphicsCommandList* const list = commands.list())
                 {
                     transitionD3D12(*list, *t.texture.Get(), t.drawState(), D3D12_RESOURCE_STATE_COPY_DEST);
@@ -406,6 +408,27 @@ namespace GLibpp::Render
             {
                 *retired = std::move(texture);
             }
+            return true;
+        }
+
+        // Zapoji texturu, kterou na kartu dostal nahravac (TextureUploaderD3D12) -
+        // bez kopie a bez cekani. Kdyz se to nepovede, vyjimku chyti obal a misto
+        // zustane prazdne.
+        bool textureAttach(Assets::TextureHandle h, StagedTextureD3D12&& staged)
+        {
+            textureEvict(h, nullptr);
+            if (staged.status() != StagedStatus::Ready)
+            {
+                return false;
+            }
+            ComPtr<ID3D12Device> owner;
+            verifyD3D12(staged.content.texture->GetDevice(IID_PPV_ARGS(&owner)), "nahrana textura nema zarizeni");
+            if (owner.Get() != &context.device())
+            {
+                throw std::runtime_error("Direct3D 12: textura je nahrana na jine karte, nez na ktere se kresli");
+            }
+            auto image = std::make_shared<TextureD3D12>(context.device(), views, std::move(staged.content));
+            textures.put(h).image = std::move(image);
             return true;
         }
 

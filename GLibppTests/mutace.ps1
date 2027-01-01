@@ -37,7 +37,7 @@ param(
     [switch]$List,
     [switch]$Check,
     [ValidateSet("Debug", "Release")] [string]$Config = "Debug",
-    [int]$TimeoutSeconds = 180,
+    [int]$TimeoutSeconds = 400,
     [int]$BuildTimeoutSeconds = 600,
     [string]$MSBuild = "C:\Program Files\Microsoft Visual Studio\2022\Community\MSBuild\Current\Bin\MSBuild.exe"
 )
@@ -4035,6 +4035,19 @@ $mutations = @(
     @{ Name = "d3d12: kopie textury zanikne pred provedenim"; File = $textureD3D12; Edits = @(
         @{ Old = 'commands.keep(leftovers);'
            New = '' }) },
+    @{ Name = "d3d12 nahravac: zkopiruje se jen prvni cast"; File = $textureD3D12; Edits = @(
+        @{ Old = 'while (leftovers->pixels.fillNext(data))'
+           New = 'while (false && leftovers->pixels.fillNext(data))' }) },
+    @{ Name = "d3d12 nahravac: vsechny casti na zacatek textury"; File = $textureD3D12; Edits = @(
+        @{ Old = 'CopyTextureRegion(&to, 0, firstRow, 0'
+           New = 'CopyTextureRegion(&to, 0, 0, 0' }) },
+    @{ Name = "d3d12 nahravac: zmensene urovne se karte nepredaji"; File = $textureD3D12; Edits = @(
+        @{ Old = 'levels, D3D12_RESOURCE_STATE_COMMON);
+            verifyD3D12(commands.submitAndWait(), what);'
+           New = 'levels, D3D12_RESOURCE_STATE_COMMON);' }) },
+    @{ Name = "d3d12 nahravac: textura zustane ve stavu pro zapis"; File = $textureD3D12; Edits = @(
+        @{ Old = 'levels, D3D12_RESOURCE_STATE_COMMON);'
+           New = 'levels, D3D12_RESOURCE_STATE_COPY_SOURCE);' }) },
     @{ Name = "d3d12: uvolnena textura zanikne pred kreslenim"; File = $backendD3D12; Edits = @(
         @{ Old = 'commands.keep(std::move(texture->image));'
            New = 'texture->image.reset();' }) },

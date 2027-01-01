@@ -254,6 +254,7 @@
     <ClInclude Include="src\Engine\Render\Backend\D3D12\MipmapsD3D12.h" />
     <ClInclude Include="src\Engine\Render\Backend\D3D12\ResourceViewsD3D12.h" />
     <ClInclude Include="src\Engine\Render\Backend\D3D12\TextureD3D12.h" />
+    <ClInclude Include="src\Engine\Render\Backend\D3D12\TextureUploaderD3D12.h" />
     <ClInclude Include="src\Engine\Render\Backend\D3D12\TriangleCounterD3D12.h" />
     <ClInclude Include="src\Engine\Render\Backend\D3D12\UploadMemoryD3D12.h" />
     <ClInclude Include="src\Engine\Render\Backend\Common\DrawConstants.h" />

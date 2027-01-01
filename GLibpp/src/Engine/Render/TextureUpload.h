@@ -39,8 +39,8 @@ namespace GLibpp::Render
     // Backend bez vlastniho nahravace dostane CpuTextureUploader: textura zustane
     // v RAM a zapojeni ji preda GuardedBackend::textureStream (kopie na render
     // vlakne, jako pred Streaming-13). Vlastni nahravac ma CUDA
-    // (TextureUploaderCUDA); OpenGL by mel sdileny kontext nebo PBO, DirectX 11
-    // muze texturu vytvorit primo na pracovnim vlakne.
+    // (TextureUploaderCUDA) a Direct3D 12 (TextureUploaderD3D12); OpenGL by mel
+    // sdileny kontext nebo PBO.
 
     enum class StagedStatus { Pending, Ready, Failed };
 

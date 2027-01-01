@@ -53,13 +53,12 @@ namespace GLibpp::Render
 
         // Zapise vyrobu urovni 1 az levels - 1. Textura (RGBA8 s
         // ALLOW_UNORDERED_ACCESS) ma vsechny urovne ve stavu COPY_DEST a na
-        // konci ve stavu pro cteni vsemi shadery (mapu vysek cte domain shader). slots jsou z reserve.
+        // konci ve stavu done. slots jsou z reserve.
         void record(ID3D12GraphicsCommandList& list, ID3D12Resource& texture, ResourceViewsD3D12& views, const Slots& slots,
-                    uint32_t width, uint32_t height, uint32_t levels) const noexcept
+                    uint32_t width, uint32_t height, uint32_t levels, D3D12_RESOURCE_STATES done) const noexcept
         {
             constexpr D3D12_RESOURCE_STATES kRead = D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
             constexpr D3D12_RESOURCE_STATES kWrite = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
-            constexpr D3D12_RESOURCE_STATES kDone = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE | D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
 
             ID3D12DescriptorHeap* const heaps[] = { views.heap() };
             list.SetDescriptorHeaps(1, heaps);
@@ -92,7 +91,7 @@ namespace GLibpp::Render
             }
             for (uint32_t level = 0; level < levels; ++level)
             {
-                transitionD3D12(list, texture, levels == 1 ? D3D12_RESOURCE_STATE_COPY_DEST : level + 1 == levels ? kWrite : kRead, kDone, level);
+                transitionD3D12(list, texture, levels == 1 ? D3D12_RESOURCE_STATE_COPY_DEST : level + 1 == levels ? kWrite : kRead, done, level);
             }
         }
     };
