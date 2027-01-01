@@ -215,7 +215,7 @@ struct DemoGame
         // vetsi svet potrebuje dal polozenou far rovinu (default kamery je 100);
         // cameraFarZ == 0 znamena "dopocitej z meritka sveta"
         scene.camera.farZ = (cameraFarZ > 0.0f) ? cameraFarZ : world.cameraFarZ;
-        scene.followPosition = scene.camera.position;
+        scene.followPosition = scene.camera.position.rounded();
     }
 
     // Zaregistruje mesh s normalami vrcholu (hladke osvetleni, Funkce-1).

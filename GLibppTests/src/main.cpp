@@ -72,6 +72,7 @@ namespace
         { "datastruct", &GLibppTests::runDataStructTests },
         { "interpolation", &GLibppTests::runInterpolationTests },
         { "drawlist", &GLibppTests::runDrawListTests },
+        { "origin", &GLibppTests::runOriginTests },
         { "demogame", &GLibppTests::runDemoGameTests },
         { "car", &GLibppTests::runCarTests },
         { "collision", &GLibppTests::runCollisionTests },

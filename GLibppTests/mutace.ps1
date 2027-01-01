@@ -258,14 +258,14 @@ $mutations = @(
 
     @{ Name = "kolem auta: sledovani se dotahuje od pootocene kamery"; File = $demoGame; Edits = @(
         @{ Old = 'scene.followPosition = Lerp(scene.followPosition, desired, alpha);'
-           New = 'scene.followPosition = Lerp(scene.camera.position, desired, alpha);' }) },
+           New = 'scene.followPosition = Lerp(scene.camera.position.rounded(), desired, alpha);' }) },
 
     @{ Name = "kolem auta: kamera nad mezi poskoci"; File = $orbitLook; Edits = @(
         @{ Old = 'std::clamp(base + pitch, lowest, highest)'
            New = 'std::clamp(base + pitch, kMinElevation, kMaxElevation); (void)lowest; (void)highest' }) },
 
     @{ Name = "kolem auta: sledovani po startu zacina v pocatku"; File = $demoGame; Edits = @(
-        @{ Old = 'scene.followPosition = scene.camera.position;'
+        @{ Old = 'scene.followPosition = scene.camera.position.rounded();'
            New = '' }) },
 
     @{ Name = "sada: obalka bunky jen z prvniho objektu"; File = $staticSet; Edits = @(
@@ -322,22 +322,22 @@ $mutations = @(
            New = '' }) },
 
     @{ Name = "sada: viditelnost bunek je obracena"; File = $submit; Edits = @(
-        @{ Old = 'visible[c] || !cells.outsideWorld(set.cells[c]);'
-           New = 'visible[c] || cells.outsideWorld(set.cells[c]);' }) },
+        @{ Old = 'visible[c] || !cells.outsideWorld(placedBounds(set.cells[c]));'
+           New = 'visible[c] || cells.outsideWorld(placedBounds(set.cells[c]));' }) },
 
     @{ Name = "sada: objekty viditelne bunky se neorezavaji"; File = $submit; Edits = @(
-        @{ Old = '|| (cull && !shadows && culling.outside(item->model, bounds)) || beyond('
+        @{ Old = '|| (cull && !shadows && culling.outside(model, bounds)) || beyond('
            New = '|| beyond(' }) },
     @{ Name = "sada: bunka na kraji zaberu se neorezava"; File = $submit; Edits = @(
-        @{ Old = 'whole[c] = visible[c] && Geometry::boundsInsideClip(drawingState.getViewProjection(), set.cells[c]);'
+        @{ Old = 'whole[c] = visible[c] && Geometry::boundsInsideClip(drawingState.getViewProjection(), placedBounds(set.cells[c]));'
            New = 'whole[c] = visible[c];' }) },
 
     @{ Name = "sada: rozsah vzdalenosti polozky se ignoruje"; File = $submit; Edits = @(
-        @{ Old = 'if (outOfRange(item->model, shadows ? item->casterRange : item->range)'
+        @{ Old = 'if (outOfRange(model, shadows ? item->casterRange : item->range)'
            New = 'if (false' }) },
 
     @{ Name = "sada: rozsah vzdalenosti pruhledne polozky se ignoruje"; File = $submit; Edits = @(
-        @{ Old = 'if (outOfRange(item.model, item.range)'
+        @{ Old = 'if (outOfRange(model, item.range)'
            New = 'if (false' }) },
 
     @{ Name = "sada: rozsah vzdalenosti nepatri dolni hranice"; File = "GLibpp\src\Engine\Assets\StaticSet.h"; Edits = @(
@@ -1100,15 +1100,100 @@ $mutations = @(
 
     @{ Name = "kamera: volny pohled zadany bodem misto smeru"; File = $freeLook; Edits = @(
         @{ Old = 'return Camera::along(position, forward(), Vec4'
-           New = 'return Camera(position, position + forward(), Vec4' }) },
+           New = 'return Camera(position, position.rounded() + forward(), Vec4' }) },
 
     @{ Name = "kamera: matice pohledu pres bod pred kamerou"; File = $camera; Edits = @(
-        @{ Old = 'return Mtx4::LookAlong(position, direction, up);'
-           New = 'return Mtx4::LookAt(position, position + direction, up);' }) },
+        @{ Old = 'return Mtx4::LookAlong(position.relativeTo(origin), direction, up);'
+           New = 'return Mtx4::LookAt(position.rounded(), position.rounded() + direction, up);' }) },
 
     @{ Name = "kamera: smer po Lerp zaokrouhleny polohou"; File = $camera; Edits = @(
         @{ Old = '        direction = forward;'
-           New = '        direction = (position + forward) - position;' }) },
+           New = '        direction = (position.rounded() + forward) - position.rounded();' }) },
+
+    @{ Name = "pocatek: matice telesa se neodecte"; File = "GLibpp\src\Engine\Render\DrawCommand.h"; Edits = @(
+        @{ Old = 'if (!relocates) [[likely]]'
+           New = 'if (true)' }) },
+
+    @{ Name = "pocatek: bodove svetlo zustane ve svete"; File = "GLibpp\src\Engine\Render\DrawCommand.h"; Edits = @(
+        @{ Old = 'light.position = WorldPosition(light.position).relativeTo(origin);'
+           New = 'light.position = light.position;' }) },
+
+    @{ Name = "pocatek: mlha zapomene na vysku pocatku"; File = "GLibpp\src\Engine\Render\DrawCommand.h"; Edits = @(
+        @{ Old = 'static_cast<float>(base - origin.y)'
+           New = 'base' }) },
+
+    @{ Name = "pocatek: kamera od pocatku sveta"; File = "GLibpp\src\Engine\Render\DrawCommand.h"; Edits = @(
+        @{ Old = 'setView(camera.calculateViewMatrix(origin));'
+           New = 'setView(camera.calculateViewMatrix());' }) },
+
+    @{ Name = "pocatek: dalsi snimek zdedi pocatek"; File = "GLibpp\src\Engine\Render\DrawCommand.h"; Edits = @(
+        @{ Old = '            origin = {};
+            relocates = false;'
+           New = '' }) },
+
+    @{ Name = "pocatek: osy zustanou ve svete"; File = "GLibpp\src\Engine\Render\DrawCommand.h"; Edits = @(
+        @{ Old = 'relocate(c->drawAxis.world);'
+           New = '' }) },
+
+    @{ Name = "pocatek: pruhledna polozka sady zustane ve svete"; File = "GLibpp\src\Engine\Render\DrawListSubmit.h"; Edits = @(
+        @{ Old = 'const Mtx4& model = placedModel(item.model, moved);'
+           New = 'const Mtx4& model = item.model;' }) },
+
+    @{ Name = "pocatek: pocatek pasem stinu se nezapamatuje"; File = "GLibpp\src\Engine\Render\DrawListSubmit.h"; Edits = @(
+        @{ Old = 'r.state.shadowOriginBefore = now.getOrigin();'
+           New = '' }) },
+
+    @{ Name = "pocatek: kamera se zaokrouhli pred odectenim"; File = $camera; Edits = @(
+        @{ Old = 'position.relativeTo(origin), direction, up);'
+           New = 'WorldPosition(position.rounded()).relativeTo(origin), direction, up);' }) },
+
+    @{ Name = "pocatek: Lerp kamery ve floatu"; File = $camera; Edits = @(
+        @{ Old = 'result.position = Lerp(a.position, b.position, t);'
+           New = 'result.position = Lerp(a.position.rounded(), b.position.rounded(), t);' }) },
+
+    @{ Name = "pocatek: Lerp volneho pohledu ve floatu"; File = $freeLook; Edits = @(
+        @{ Old = 'result.position = Lerp(a.position, b.position, t);'
+           New = 'result.position = Lerp(a.position.rounded(), b.position.rounded(), t);' }) },
+
+    @{ Name = "pocatek: stred meshe mimo mrizku"; File = "GLibpp\src\Engine\Geometry\MeshData.h"; Edits = @(
+        @{ Old = 'std::round((low + high) * 0.5f / grid) * grid'
+           New = 'std::round((low + high) * 0.5f)' }) },
+
+    @{ Name = "pocatek: smi se menit uprostred seznamu"; File = "GLibpp\src\Engine\Render\DrawCommand.h"; Edits = @(
+        @{ Old = 'const bool allowed = count == 0 && droppedCount == 0 && wanted.isFinite();'
+           New = 'const bool allowed = wanted.isFinite();' }) },
+
+    @{ Name = "pocatek: poloha v double se zaokrouhli"; File = "GLibpp\src\Engine\Render\DrawCommand.h"; Edits = @(
+        @{ Old = 'static_cast<float>(at.x - origin.x + model->at(0, 3))'
+           New = 'static_cast<float>(at.x) - static_cast<float>(origin.x) + model->at(0, 3)' }) },
+
+    @{ Name = "pocatek: sada se kresli od pocatku sveta"; File = "GLibpp\src\Engine\Render\DrawListSubmit.h"; Edits = @(
+        @{ Old = 'return relocated ? WorldPosition(p).relativeTo(origin) : p;'
+           New = 'return p;' }) },
+
+    @{ Name = "pocatek: bunky sady se neposunou"; File = "GLibpp\src\Engine\Render\DrawListSubmit.h"; Edits = @(
+        @{ Old = '!cells.outsideWorld(placedBounds(set.cells[c]));'
+           New = '!cells.outsideWorld(set.cells[c]);' }) },
+
+    @{ Name = "pocatek: vrhajici objekt se vybira ve svete"; File = "GLibpp\src\Engine\Render\DrawListSubmit.h"; Edits = @(
+        @{ Old = '!shadows->casts(placedPoint(item->center), item->radius)'
+           New = '!shadows->casts(item->center, item->radius)' }) },
+
+    @{ Name = "pocatek: stara pasma stinu se neposunou"; File = "GLibpp\src\Engine\Render\DrawListSubmit.h"; Edits = @(
+        @{ Old = 'drawn.moveOrigin(now.getOrigin() - r.state.shadowOriginBefore);'
+           New = '(void)drawn;' }) },
+
+    @{ Name = "pocatek: pasma stinu se posunou opacne"; File = "GLibpp\src\Engine\Render\ShadowMap.h"; Edits = @(
+        @{ Old = 'c.x -= dot(c.axes.right, by);'
+           New = 'c.x += dot(c.axes.right, by);' }) },
+
+    @{ Name = "pocatek: vertex shader dostane posunuty pohled"; File = "GLibpp\src\Engine\Render\DrawingState.h"; Edits = @(
+        @{ Old = 'relocates ? worldView() : view, projection'
+           New = 'view, projection' }) },
+
+    @{ Name = "pocatek: mesh se vystredi necelym cislem"; File = "GLibpp\src\Engine\Geometry\MeshData.h"; Edits = @(
+        @{ Old = 'v.x -= center.x;'
+           New = 'v.x -= center.x + 0.01f;' }) },
 
     @{ Name = "demo: paprsek ICR se v zatacce nekresli"; File = $demoGame; Edits = @(
         @{ Old = '        {
@@ -1565,8 +1650,8 @@ $mutations = @(
         @{ Old = 'return 1.0f;'
            New = 'return 0.5f;' }) },
     @{ Name = "stiny: casterDetail instance se nepouzije"; File = $submit; Edits = @(
-        @{ Old = 'if (outOfRange(item->model, shadows ? item->casterRange : item->range)'
-           New = 'if (outOfRange(item->model, item->range)' }) },
+        @{ Old = 'if (outOfRange(model, shadows ? item->casterRange : item->range)'
+           New = 'if (outOfRange(model, item->range)' }) },
     @{ Name = "stiny: casterDetail instance neplati pro cast"; File = $submit; Edits = @(
         @{ Old = 'const Assets::StaticSet::Range& range = shadows ? part.casterRange : part.range;'
            New = 'const Assets::StaticSet::Range& range = part.range;' }) },

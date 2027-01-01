@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include "Viewport.h"
+#include "WorldPosition.h"
 #include "Mtx4.h"
 #include "Vec4.h"
 #include <cmath>
@@ -125,11 +126,32 @@ namespace GLibpp::Render
             std::memcpy(vertexParams, params, sizeof(vertexParams));
         }
 
-        // Konstanty shaderu pro aktualni pohled a projekci, s parametry od hry;
+        // Pocatek kresleni (command SetOrigin): od nej se meri view i vsechny modely.
+        inline void setOrigin(const WorldPosition& position) noexcept
+        {
+            origin = position;
+            relocates = true;
+        }
+
+        inline const WorldPosition& getOrigin() const noexcept
+        {
+            return origin;
+        }
+
+        // false = kresli se od pocatku sveta
+        inline bool isRelocated() const noexcept
+        {
+            return relocates;
+        }
+
+        // Konstanty shaderu pro aktualni pohled a projekci, s parametry od hry. Pohled
+        // dostane od pocatku sveta, ve kterem jsou i parametry, at je pocatek
+        // kresleni kdekoli;
         // shader, pro ktery hra naposled nic nenastavila, dostane vychozi.
         inline Assets::VertexBlock vertexBlock(const Assets::VertexProgram& shader) const noexcept
         {
-            return shader.prepare(&shader == vertexParamsOf ? vertexParams : nullptr, view, projection);
+            const void* const params = &shader == vertexParamsOf ? vertexParams : nullptr;
+            return shader.prepare(params, relocates ? worldView() : view, projection);
         }
 
         // Mlha pro aktualni pohled, projekci a viewport. Potrebuje
@@ -172,6 +194,15 @@ namespace GLibpp::Render
 
     private:
 
+        // pohled ze souradnic sveta; posun ma jen presnost floatu
+        Mtx4 worldView() const noexcept
+        {
+            const float x = static_cast<float>(origin.x);
+            const float y = static_cast<float>(origin.y);
+            const float z = static_cast<float>(origin.z);
+            return view * Mtx4::Translation(-x, -y, -z);
+        }
+
         void updateViewProjection()
         {
             viewProjection = projection * view;
@@ -180,6 +211,8 @@ namespace GLibpp::Render
         Viewport viewport = { 0,0,800,600 };
         Mtx4 view = Mtx4::Identity();
         Mtx4 projection = Mtx4::Identity();
+        WorldPosition origin;
+        bool relocates = false;
 
         // spocitane
         Mtx4 viewProjection = Mtx4::Identity();

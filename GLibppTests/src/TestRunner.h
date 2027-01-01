@@ -56,6 +56,7 @@ namespace GLibppTests
     void runDataStructTests();
     void runInterpolationTests();
     void runDrawListTests();
+    void runOriginTests();
     void runDemoGameTests();
     void runBackendTests();
     void runFramePipelineTests();

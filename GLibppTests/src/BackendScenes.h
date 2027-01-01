@@ -2069,6 +2069,59 @@ namespace BackendScenes
         check(expected(dib, lit), who + "DIB command preskoci");
     }
 
+    // Pocatek kresleni (Streaming-11): svet 95 km od nuly s pocatkem u sebe vyjde bod po
+    // bodu jako tentyz svet u nuly, se stiny, mlhou podle vysky, bodovym svetlem i sadou.
+    template <typename Hardware>
+    GLibppTests::Image originPicture(const WorldPosition& base)
+    {
+        return pictureOf<Hardware>([&base](auto& s)
+        {
+            const Assets::MeshHandle floor = s.add(Geometry::MeshFactory::CreateCube(1.0f));
+            const auto placed = [&base](float x, float y, float z)
+            {
+                const Vec4 place = (base + Vec4(x, y, z, 0.0f)).rounded();
+                return Mtx4::Translation(place.x, place.y, place.z);
+            };
+            std::vector<Assets::MeshInstance> objects;
+            objects.push_back({ .mesh = floor, .localTransform = placed(0.0f, -0.5f, -10.0f) * Mtx4::Scaling(24.0f, 1.0f, 24.0f), .color = Core::Color(200, 200, 200) });
+            for (int x = -6; x <= 6; x += 3)
+            {
+                objects.push_back({ .mesh = floor, .localTransform = placed(float(x), 1.0f, -10.0f), .color = Core::Color(200, 120, 60) });
+            }
+            const Assets::StaticSetHandle set = s.resources.staticSetRegister(objects);
+
+            const Geometry::Camera camera(base + Vec4(0.0f, 5.0f, 0.0f, 0.0f), base + Vec4(0.0f, 0.0f, -12.0f, 0.0f), Vec4(0.0f, 1.0f, 0.0f, 0.0f),
+                0.9f, 0.5f, 60.0f);
+            Render::DrawList list(16);
+            list.setOrigin(base);
+            list.setCamera(camera, { 0, 0, kSceneW, kSceneH });
+            list.clear(Core::Color(16, 24, 64));
+            list.setLight(Vec4(0.5f, 1.0f, 0.25f, 0.0f), Render::lightGray(0.6f), Render::lightGray(0.3f));
+            list.setHeightFog(Core::Color(90, 110, 130), 0.05f, static_cast<float>(base.y) + 1.0f, 2.0f);
+            list.castShadows(set, Render::ShadowSettings{ .distance = 40.0f });
+            list.addPointLight({ .position = (base + Vec4(-4.0f, 2.0f, -7.0f, 0.0f)).rounded(), .color = { 1.0f, 0.5f, 0.25f }, .range = 8.0f });
+            list.drawStatic(set);
+            list.drawMesh(placed(1.5f, 2.5f, -8.0f), { .mesh = floor, .color = Core::Color(60, 200, 90) });
+            Render::SubmitState state;
+            state.shadowMap = s.backend.shadowMapCreate(1024, 1024);
+            state.shadowMapSize = 1024;
+            state.pointLights = 1;
+            s.backend.pointLightsReserve(1);
+            Render::MeshDrawItem arena[16];
+            Render::submitDrawList(s.backend, s.drawingState, list.begin(), list.end(), s.resources, arena, 16, state);
+        });
+    }
+
+    template <typename Hardware>
+    void testOrigin()
+    {
+        const GLibppTests::Image home = originPicture<Hardware>({});
+        const GLibppTests::Image remote = originPicture<Hardware>({ 81920.0, 2048.0, -49152.0 });
+        const std::set<uint32_t> colors(home.pixels.begin(), home.pixels.end());
+        check(colors.size() > 50 && remote.sameSize(home) && remote.pixels == home.pixels,
+            std::string(Hardware::kBackendName) + ": svet 95 km od nuly s pocatkem u sebe je stejny jako u nuly");
+    }
+
     // Bodova svetla (Funkce-41): dve lampy nad podlahou, mezi nimi a podlahou
     // deska. Jas podlahy spocita test sam. Cela scena se otaci do vsech smeru,
     // at se vystridaji vsechny steny mapy stinu i jejich rohy.
@@ -3549,6 +3602,7 @@ namespace BackendScenes
         }
         testSpecular<Hardware>();
         testShadows<Hardware>();
+        testOrigin<Hardware>();
         testPointLights<Hardware>();
         testShadowMapRead<Hardware>();
         testShadowPanel<Hardware>();

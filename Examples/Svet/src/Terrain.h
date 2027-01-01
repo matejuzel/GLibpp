@@ -330,12 +330,12 @@ namespace Terrain
 
         // ---- krok logiky ----
 
-        void clampAbove(Vec4& position) const
+        void clampAbove(WorldPosition& position) const
         {
-            const std::optional<float> highest = m_heights.highestAround(position.x, position.z);
+            const std::optional<float> highest = m_heights.highestAround(float(position.x), float(position.z));
             if (highest)
             {
-                position.y = std::max(position.y, *highest + m_clearance);
+                position.y = std::max(position.y, double(*highest + m_clearance));
             }
         }
 
@@ -367,7 +367,7 @@ namespace Terrain
                 for (int side = -kSideSteps; side <= kSideSteps; ++side)
                 {
                     const float across = halfHeight * aspect * float(side) / float(kSideSteps);
-                    const Vec4 edge = look.position + (forward - up * halfHeight + right * across) * depth;
+                    const Vec4 edge = (look.position + (forward - up * halfHeight + right * across) * depth).rounded();
                     const std::optional<float> highest = m_heights.highestAround(edge.x, edge.z);
                     meetsGround = meetsGround || (highest && edge.y < *highest + kRoughness);
                 }
@@ -515,18 +515,19 @@ namespace Terrain
             Vec4 boundsMin{ 1e30f, 1e30f, 1e30f, 1.0f };
             Vec4 boundsMax{ -1e30f, -1e30f, -1e30f, 1.0f };
 
-            void extendBounds(const Geometry::MeshBounds& bounds)
+            // bounds jsou od bodu center
+            void extendBounds(const Geometry::MeshBounds& bounds, const Vec4& center)
             {
                 if (!bounds.bounded)
                 {
                     return;
                 }
-                boundsMin.x = std::min(boundsMin.x, bounds.min.x);
-                boundsMin.y = std::min(boundsMin.y, bounds.min.y);
-                boundsMin.z = std::min(boundsMin.z, bounds.min.z);
-                boundsMax.x = std::max(boundsMax.x, bounds.max.x);
-                boundsMax.y = std::max(boundsMax.y, bounds.max.y);
-                boundsMax.z = std::max(boundsMax.z, bounds.max.z);
+                boundsMin.x = std::min(boundsMin.x, center.x + bounds.min.x);
+                boundsMin.y = std::min(boundsMin.y, center.y + bounds.min.y);
+                boundsMin.z = std::min(boundsMin.z, center.z + bounds.min.z);
+                boundsMax.x = std::max(boundsMax.x, center.x + bounds.max.x);
+                boundsMax.y = std::max(boundsMax.y, center.y + bounds.max.y);
+                boundsMax.z = std::max(boundsMax.z, center.z + bounds.max.z);
             }
 
             // vzdalenost bodu od nejblizsiho mista obalky, uvnitr 0
@@ -729,12 +730,15 @@ namespace Terrain
                 .vertexShader = &Assets::kVertexProgram<VertexEarthCurvature>,
             };
             const Assets::MaterialHandle material = context.resources.materialRegister(plain);
+            // relief se opakuje v souradnicich site: sousedni kusy navazi jen se stredy o cele dlazdice
+            const float centerGrid = m_reliefMap.empty() ? 1.0f : m_reliefTile;
             for (size_t level = 0; level < m_levels.size(); ++level)
             {
-                const Assets::MeshHandle mesh = context.assets.mesh(meshFile(context.assets, level, name));
-                block.extendBounds(context.resources.meshBounds(mesh));
+                const auto [mesh, center] = context.assets.centeredMesh(meshFile(context.assets, level, name), centerGrid);
+                block.extendBounds(context.resources.meshBounds(mesh), center);
                 block.levels[level] = Assets::MeshInstance{
                     .mesh = mesh,
+                    .localTransform = Mtx4::Translation(center.x, center.y, center.z),
                     .color = Core::Color(255, 255, 255),   // jen kdyby textura chybela
                     .material = material,
                 };

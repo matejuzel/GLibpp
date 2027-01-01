@@ -727,7 +727,7 @@ namespace
         {
             input.mouse.setLocked(locked);
             scene->camera = demoCamera();
-            scene->followPosition = scene->camera.position;
+            scene->followPosition = scene->camera.position.rounded();
             run(10.0f);   // kamera dojede za auto
         }
 
@@ -751,7 +751,7 @@ namespace
         // kamera proti autu (auto stoji v pocatku a miri na +z)
         Vec4 offset() const
         {
-            return scene->camera.position - scene->car.model.getPosition();
+            return scene->camera.position.rounded() - scene->car.model.getPosition();
         }
 
         // vodorovny uhel mezi kamerou a mistem za autem, 0..180 stupnu

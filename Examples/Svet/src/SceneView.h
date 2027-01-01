@@ -5,12 +5,13 @@
 //
 //   "view": { "fov": 60, "near": 5, "far": 90000, "speed": 150,
 //             "shadowRange": 10000, "shadowSoftness": 0, "shadowReach": 12000,
-//             "displacementRange": 600, "displacementDetail": 0.3 }
+//             "displacementRange": 600, "displacementDetail": 0.3, "originStep": 1024 }
 //
 // Metry, stupne a m/s. Co chybi, plati podle vychozich hodnot prohlizece; prepinac na
 // prikazove radce ma prednost a konzole vsechno krome shadowReach meni za behu.
 // shadowReach = jak daleko pred zaberem smerem ke slunci jeste neco vrha stin: hora 2
 // km nad udolim pri slunci 10 stupnu 12 km.
+// originStep = po kolika metrech se pocatek kresleni posouva za kamerou, 0 = stoji v nule.
 
 #include <optional>
 
@@ -22,6 +23,7 @@ struct SceneView
     static constexpr const char* kSection = "view";
     static constexpr float kNarrowestView = 0.1f;   // stupne
     static constexpr float kWidestView = 150.0f;
+    static constexpr float kLongestOriginStep = 10000.0f;   // m
 
     std::optional<float> fov;
     std::optional<float> nearPlane;
@@ -32,11 +34,12 @@ struct SceneView
     std::optional<float> shadowReach;
     std::optional<float> displacementRange;
     std::optional<float> displacementDetail;
+    std::optional<float> originStep;
 
     static SceneView read(const GLibpp::Core::JsonValue& section)
     {
         GLibpp::Assets::warnUnknownMembers(section, kSection, { "fov", "near", "far", "speed", "shadowRange",
-            "shadowSoftness", "shadowReach", "displacementRange", "displacementDetail" });
+            "shadowSoftness", "shadowReach", "displacementRange", "displacementDetail", "originStep" });
         const auto between = [&section](const char* name, float lowest, float highest)
         {
             const GLibpp::Core::JsonValue value = section.find(name);
@@ -52,6 +55,7 @@ struct SceneView
             .shadowReach = between("shadowReach", 1.0f, 100000.0f),
             .displacementRange = between("displacementRange", 1.0f, 3000.0f),
             .displacementDetail = between("displacementDetail", 0.02f, 10.0f),
+            .originStep = between("originStep", 0.0f, kLongestOriginStep),
         };
     }
 };

@@ -265,6 +265,7 @@ namespace
         float fov = 70.0f;        // stupne, svisly zorny uhel
         float nearPlane = 0.25f;  // m, nejvetsi; u sten bliz, viz ViewerGame::nearPlane
         float farPlane = 4000.0f; // m
+        float originStep = 1024.0f; // m, po kolika se pocatek kresleni posouva za kamerou; 0 = stoji v nule
         bool orthographic = false;    // rovnobezna projekce misto perspektivy
         float orthographicSize = 60.0f;   // m sveta na vysku obrazu, jen rovnobezna projekce
         bool shadows = true;      // stiny slunce, mesice i pochodni
@@ -427,7 +428,7 @@ namespace
                 placedParts += models[object.model].parts.size();
             }
             const size_t heatColumns = lampCount(state) + 1;
-            return 16 + Weather::Sky::kCommands + Particles::System::kCommands + Render::PointLights::kMax + 1 + kHandParts + heatColumns
+            return 17 + Weather::Sky::kCommands + Particles::System::kCommands + Render::PointLights::kMax + 1 + kHandParts + heatColumns
                 + placedParts + WorldCursorLook::kCommands + terrain.drawListCapacity()
                 + surroundings.drawListCapacity();
         }
@@ -559,6 +560,7 @@ namespace
             initial.fov = wanted.fov.value_or(initial.fov);
             initial.nearPlane = wanted.nearPlane.value_or(initial.nearPlane);
             initial.farPlane = wanted.farPlane.value_or(initial.farPlane);
+            initial.originStep = wanted.originStep.value_or(initial.originStep);
             initial.baseSpeed = wanted.speed.value_or(initial.baseSpeed);
             shadowReach = wanted.shadowReach;
             const auto use = [](float& value, const std::optional<float>& chosen, const std::optional<float>& inScene)
@@ -674,7 +676,7 @@ namespace
                 constexpr float kUsualHour = 9.5f;
                 initial.day = startHour.value_or(kUsualHour) / kHoursPerDay;
             }
-            initial.air = climate.at(initial.weather, momentOf(initial.day), initial.view.position);
+            initial.air = climate.at(initial.weather, momentOf(initial.day), initial.view.position.rounded());
             Core::Log::info("Svet: pocasi:%s (P dalsi, T cast dne, + a - cas)", names.c_str());
         }
 
@@ -731,7 +733,7 @@ namespace
             state.surroundings.setEarthAs(state.terrain);
             surroundings.selectLevels(state.surroundings, sight);
             surroundings.streamTextures(sight, step.textures);
-            state.cursor.update(keys, solid, state.view.position, state.view.forward(), state.view.right(), step.dt);
+            state.cursor.update(keys, solid, state.view.position.rounded(), state.view.forward(), state.view.right(), step.dt);
         }
 
         // Nastaveni pro konzoli; menene hodnoty jsou v ViewerState jako u klaves.
@@ -743,7 +745,7 @@ namespace
                 .parameters = "<x> <y> <z>",
                 .description = "poloha kamery v metrech",
             },
-                [](ViewerState& state) { return written(state.view.position); },
+                [](ViewerState& state) { return written(state.view.position.rounded()); },
                 [this](ViewerState& state, const Arguments& arguments) { return moveCamera(state, arguments); });
             commands.addSetting({
                 .name = "camera rotation",
@@ -1021,6 +1023,8 @@ namespace
                 [](ViewerState& state) -> float& { return state.nearPlane; }, 0.02, 9.0);
             commands.addVariable("camera far", "vzdálená ořezová rovina v metrech; menší ořízne i oblohu",
                 [](ViewerState& state) -> float& { return state.farPlane; }, 10.0, 200000.0);
+            commands.addVariable("camera origin-step", "po kolika metrech se počátek kreslení posouvá za kamerou; 0 = stojí v nule (daleko od ní se obraz zblízka chvěje)",
+                [](ViewerState& state) -> float& { return state.originStep; }, 0.0, SceneView::kLongestOriginStep);
             commands.addVariable("camera size", "kolik metrů světa je na výšku obrazu s projekcí ortho",
                 [](ViewerState& state) -> float& { return state.orthographicSize; }, 1.0, 5000.0);
             commands.addSetting({
@@ -1169,7 +1173,7 @@ namespace
                 out.fail("čekám jméno modelu, nabídka se ukáže při psaní");
                 return;
             }
-            state.cursor.aim(solid, state.view.position, state.view.forward());   // kurzor zapnuty v temze kroku
+            state.cursor.aim(solid, state.view.position.rounded(), state.view.forward());   // kurzor zapnuty v temze kroku
             PlacedObject object{
                 .model = size_t(model - models.begin()),
                 .place = state.cursor.place(),
@@ -1220,7 +1224,7 @@ namespace
                 return;
             }
             const Assets::SceneStart camera{
-                .position = state.view.position,
+                .position = state.view.position.rounded(),
                 .yaw = state.view.yaw,
                 .pitch = state.view.pitch,
             };
@@ -1305,7 +1309,7 @@ namespace
 
         bool moveCamera(ViewerState& state, const Host::CommandArguments& arguments) const
         {
-            Vec4 position = state.view.position;
+            Vec4 position = state.view.position.rounded();
             if (!readThree(arguments, position))
             {
                 return false;
@@ -1483,7 +1487,7 @@ namespace
 
         static Terrain::Sight sightOf(const ViewerState& state)
         {
-            return Terrain::Sight::through(state.view.position, state.view.forward(), state.fov);
+            return Terrain::Sight::through(state.view.position.rounded(), state.view.forward(), state.fov);
         }
 
         static void lookAround(ViewerState& state, const Input::Mouse& mouse)
@@ -1526,8 +1530,8 @@ namespace
                 return;
             }
             const Vec4 down = kUp * -(kEyeHeight - kHeadRadius);
-            const std::optional<Physics::SweepHit> hit = Physics::sweepSphere(solid, kHeadRadius, state.view.position, down);
-            const Vec4 lowest = state.view.position + down * (hit ? hit->fraction : 1.0f);
+            const std::optional<Physics::SweepHit> hit = Physics::sweepSphere(solid, kHeadRadius, state.view.position.rounded(), down);
+            const Vec4 lowest = state.view.position.rounded() + down * (hit ? hit->fraction : 1.0f);
             state.velocity = Vec4(0.0f, 0.0f, 0.0f, 0.0f);
             state.walking = true;
             state.body = Physics::CharacterState{};
@@ -1601,10 +1605,15 @@ namespace
 
             accelerate(state, flightDirection(state, keys), speed, dt);
             const Vec4 displacement = state.velocity * dt;
-            state.view.position = state.ghost
-                ? state.view.position + displacement
-                : Physics::moveSphere(solid, kFlightRadius, state.view.position, displacement);
-            state.view.position.w = 1.0f;
+            if (state.ghost)
+            {
+                state.view.position = state.view.position + displacement;
+                return;
+            }
+            // kolize pocitaji ve floatu, presne polohe se pricte, o kolik posunuly
+            const Vec4 before = state.view.position.rounded();
+            const Vec4 moved = Physics::moveSphere(solid, kFlightRadius, before, displacement);
+            state.view.position = state.view.position + (moved - before);
         }
 
         // Plynuly rozjezd a dojezd na rychlost speed ve smeru direction (delka nic neznamena, 0 = stat).
@@ -1688,7 +1697,7 @@ namespace
                 state.weather = (state.weather + 1) % climate.selectable();
                 Core::Log::info("Svet: pocasi %s", climate.kinds[state.weather].name.c_str());
             }
-            const Weather::Air target = climate.at(state.weather, momentOf(state.day), state.view.position);
+            const Weather::Air target = climate.at(state.weather, momentOf(state.day), state.view.position.rounded());
             const float approach = 1.0f - std::exp(-dt / kWeatherTau);
             state.air = Weather::mix(state.air, target, approach);
         }
@@ -1697,18 +1706,25 @@ namespace
 
         // Pochoden v ruce: porad na stejnem miste pred kamerou, vpravo dole. Se
         // sklonem pohledu se naklani jen zpola, plamen ma mirit nahoru.
+        // Kde je predmet v ruce, mereno od kamery.
         static Mtx4 handPlace(const ViewerState& state)
         {
             constexpr float kScale = 0.42f;
             const Vec4 ahead = state.view.forward();
             const Vec4 right = state.view.right();
             const Vec4 up = state.view.up();
-            const Vec4 position = state.view.position + ahead * 0.95f + right * 0.5f - up * 0.95f;
+            const Vec4 position = ahead * 0.95f + right * 0.5f - up * 0.95f;
             return Mtx4::Translation(position.x, position.y, position.z)
                 * Mtx4::RotationY(-state.view.yaw)
                 * Mtx4::RotationX(0.5f * state.view.pitch)
                 * Mtx4::RotationZ(-0.08f)
                 * Mtx4::Scaling(kScale, kScale, kScale);
+        }
+
+        // bod mereny od kamery jako smer
+        static Vec4 asOffset(const Vec4& point)
+        {
+            return Vec4(point.x, point.y, point.z, 0.0f);
         }
 
         void drawHand(Render::DrawList& out, const ViewerState& state) const
@@ -1720,7 +1736,7 @@ namespace
             const Mtx4 place = handPlace(state);
             for (const Assets::MeshInstance& part : hand)
             {
-                out.drawMesh(place, part);
+                out.drawMesh(state.view.position, place, part);
             }
         }
 
@@ -1731,7 +1747,7 @@ namespace
             for (const PlacedObject& object : state.placed)
             {
                 const Vec4 origin = object.origin();
-                const Vec4 offset = origin - state.view.position;
+                const Vec4 offset = origin - state.view.position.rounded();
                 const float distance = std::sqrt(offset.x * offset.x + offset.y * offset.y + offset.z * offset.z);
                 for (const SceneWorld::ModelPart& part : models[object.model].parts)
                 {
@@ -1794,7 +1810,7 @@ namespace
 
         void castSunShadows(Render::DrawList& out, const ViewerState& state, bool flash) const
         {
-            terrain.setCasterCurvature(out, state.terrain, state.view.position);
+            terrain.setCasterCurvature(out, state.terrain, state.view.position.rounded());
             out.castShadows(sunCasters, shadowsOf(state, flash));
         }
 
@@ -1822,7 +1838,7 @@ namespace
             if (state.torch && remaining > 0)
             {
                 SceneWorld::Lamp torch = handLamp;
-                torch.light.position = handPlace(state) * torch.light.position;
+                torch.light.position = (state.view.position + asOffset(handPlace(state) * torch.light.position)).rounded();
                 addLamp(out, state, torch, 0.7, strength);
                 --remaining;
             }
@@ -1842,7 +1858,7 @@ namespace
                     {
                         continue;
                     }
-                    const Vec4 offset = lamp->light.position - state.view.position;
+                    const Vec4 offset = lamp->light.position - state.view.position.rounded();
                     const float alongView = offset.x * ahead.x + offset.y * ahead.y + offset.z * ahead.z;
                     if (alongView < -lamp->light.range * state.lampRange)
                     {
@@ -1899,13 +1915,14 @@ namespace
                 return state.nearPlane;
             }
             const float nearPerMeter = Geometry::nearPlaneFor(1.0f, GLibpp::Math::deg2rad(state.fov), aspect);
-            const float clearance = Physics::distanceToNearest(solid, state.view.position, state.nearPlane / nearPerMeter);
+            const float clearance = Physics::distanceToNearest(solid, state.view.position.rounded(), state.nearPlane / nearPerMeter);
             constexpr float kClosest = 0.02f;   // m, kdyby kamera presto byla uplne u steny
             return std::max(kClosest, clearance * nearPerMeter);
         }
 
         void buildDrawList(Render::DrawList& out, const ViewerState& state, const Render::FrameInfo& frame) const
         {
+            out.setOrigin(state.view.position.snapped(state.originStep));
             const float aspect = frame.viewport.computeAspectRatio();
             const float nearZ = nearPlaneAtTerrain(state, aspect, nearPlane(state, aspect));
             Geometry::Camera camera = state.view.camera(GLibpp::Math::deg2rad(state.fov), nearZ, state.farPlane);
@@ -1933,7 +1950,7 @@ namespace
             {
                 drawInFixedLight(out, state, frame.pointLights);
             }
-            cursorLook.draw(out, state.cursor, state.view.position);
+            cursorLook.draw(out, state.cursor, state.view.position.rounded());
         }
 
         // Mlha je svetlejsi nez dalka: rozptyluje svetlo oblohy i slunce kolem sebe.
@@ -1993,8 +2010,8 @@ namespace
         void drawWorld(Render::DrawList& out, const ViewerState& state, float wind) const
         {
             out.setDebugTint(state.terrain.showsTextureQuality);
-            terrain.draw(out, state.terrain, state.view.position, state.displacement);
-            surroundings.draw(out, state.surroundings, state.view.position, state.displacement);
+            terrain.draw(out, state.terrain, state.view.position.rounded(), state.displacement);
+            surroundings.draw(out, state.surroundings, state.view.position.rounded(), state.displacement);
             out.setVertexParams<VertexWind>(windOf(state, wind));
             drawPlaced(out, state, false);
             out.drawStatic(pieces);
@@ -2016,12 +2033,12 @@ namespace
                 if (lamp && lamp->flicker > 0.0f)
                 {
                     const float phase = SceneWorld::motionPhaseAt(lamp->light.position);
-                    heat.draw(out, lamp->light.position, state.view.position, ahead, phase, state.heatStrength);
+                    heat.draw(out, lamp->light.position, state.view.position.rounded(), ahead, phase, state.heatStrength);
                 }
             }
             if (state.torch && handLamp.flicker > 0.0f)
             {
-                heat.drawInHand(out, handPlace(state) * handLamp.light.position, state.view.position, state.heatStrength);
+                heat.drawInHand(out, (state.view.position + asOffset(handPlace(state) * handLamp.light.position)).rounded(), state.view.position.rounded(), state.heatStrength);
             }
         }
 
@@ -2061,7 +2078,7 @@ namespace
             const Weather::Heavens heavens = heavensAt(state.day);
             const Weather::Lighting light = Weather::lightingAt(state.air, heavens, flash);
             out.clear(Weather::color(light.sky));
-            sky.draw(out, state.view.position, state.fov, heavens, state.air, light, flash);
+            sky.draw(out, state.view.position.rounded(), state.fov, heavens, state.air, light, flash);
             setWeatherFog(out, state, light);
 
             // se stiny patri osmina slunce k okoli, at stin neni moc tmavy;
@@ -2089,10 +2106,10 @@ namespace
             if (state.particles)
             {
                 const float wind = state.windScale * state.air.wind;
-                haze.draw(out, state.view.position, state.view.forward(), state.seconds, wind, hazeLight(light), 1.0f);
+                haze.draw(out, state.view.position.rounded(), state.view.forward(), state.seconds, wind, hazeLight(light), 1.0f);
             }
             drawHeat(out, state);
-            sky.drawRain(out, state.view.position, state.seconds, state.air, light);
+            sky.drawRain(out, state.view.position.rounded(), state.seconds, state.air, light);
         }
     };
 

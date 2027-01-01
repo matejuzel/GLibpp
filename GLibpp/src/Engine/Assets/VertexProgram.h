@@ -39,7 +39,9 @@ namespace GLibpp::Assets
         // smi se povrch s nim posouvat? (Shader::kDisplaceable, Material::displacement)
         bool displaceable;
 
-        // params = bajty Shader::Params, nullptr = vychozi
+        // params = bajty Shader::Params, nullptr = vychozi. view je vzdy ze souradnic sveta,
+        // i kdyz se kresli od jineho pocatku (Render::DrawList::setOrigin) - posun v nem ma
+        // presnost floatu, staci na faze a vzdalenosti, ne na polohu vrcholu.
         VertexBlock (*prepare)(const void* params, const Mtx4& view, const Mtx4& projection) noexcept;
 
         // Polohy count vrcholu. Jeden neprimy skok na volani, uvnitr je shader

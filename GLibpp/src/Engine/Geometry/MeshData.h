@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <utility>
 #include <vector>
+#include "Bounds.h"
 #include "Mtx4.h"
 
 namespace GLibpp::Geometry
@@ -109,6 +110,33 @@ struct MeshData
             }
         }
         return true;
+    }
+
+    // Presune vrcholy tak, aby mely stred obalky u nuly, a vrati, kde stred byl (w = 1):
+    // mesh pak patri kreslit s Mtx4::Translation tohoto bodu. Stred je v nasobcich grid
+    // (kladny): s celym cislem se odectenim nezaokrouhli nic, co je od nuly dal nez od
+    // stredu. Sousedni meshe s posunutym povrchem (Assets::Material::displacement) na sebe
+    // navazi jen s nasobkem delky jeho dlazdice. Pro mesh zadany primo v souradnicich velkeho
+    // sveta (Render::DrawList::setOrigin); normaly ani UV se nemeni. Prazdny mesh vrati nulu.
+    Vec4 recenter(float grid = 1.0f)
+    {
+        const MeshBounds bounds = computeBounds(positions);
+        if (!bounds.bounded)
+        {
+            return Vec4(0.0f, 0.0f, 0.0f, 1.0f);
+        }
+        const auto middle = [grid](float low, float high)
+        {
+            return std::round((low + high) * 0.5f / grid) * grid;
+        };
+        const Vec4 center(middle(bounds.min.x, bounds.max.x), middle(bounds.min.y, bounds.max.y), middle(bounds.min.z, bounds.max.z), 1.0f);
+        for (Vec4& v : positions)
+        {
+            v.x -= center.x;
+            v.y -= center.y;
+            v.z -= center.z;
+        }
+        return center;
     }
 
     // Transformuje vrcholy i normaly na miste. Orientaci zachova rotace, posun a kladne

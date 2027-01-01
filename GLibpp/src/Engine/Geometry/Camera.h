@@ -1,6 +1,7 @@
 ﻿#pragma once
 
 #include "Vec4.h"
+#include "WorldPosition.h"
 #include "Mtx4.h"
 #include "Mathematics.h"
 #include <cmath>
@@ -27,8 +28,8 @@ inline float nearPlaneFor(float clearance, float fovRad, float aspect) noexcept
 //
 // Pohled se zadava cilem (konstruktor, lookAtFrom) nebo smerem (along). Kamera si
 // pamatuje jen smer, takze je stejne presny kdekoli ve svete a prime prirazeni do
-// position ho nezmeni. Poloha presnost s dalkou od pocatku ztraci (float, v 35 km
-// 4 mm). Vektor "nahoru" se po
+// position ho nezmeni. Poloha je v double; presne se daleko od pocatku kresli s
+// DrawList::setOrigin. Vektor "nahoru" se po
 // lookAtFrom a Lerp dopocita ze svisle osy sveta, takze kamera nema naklon do
 // strany; svisly pohled "nahoru" definovane nema (nekontroluje se).
 //
@@ -41,7 +42,7 @@ struct Camera
     // --- Data ---
 
 public:
-    Vec4 position;  // poloha ve svete (w = 1)
+    WorldPosition position;  // poloha ve svete
     float nearZ;
     float farZ;
     float fovRad;
@@ -71,13 +72,13 @@ public:
     // LookAt(pos, tar, u), u se nedopocitava); fov je svisly zorny uhel v
     // radianech. Uhly yaw/pitch se dopocitaji pro Lerp.
     // tar se nesmi rovnat pos (smer by nebyl definovany).
-    Camera(const Vec4& pos, const Vec4& tar, const Vec4& u, float fov, float nZ, float fZ)
+    Camera(const WorldPosition& pos, const WorldPosition& tar, const Vec4& u, float fov, float nZ, float fZ)
         : Camera(along(pos, tar - pos, u, fov, nZ, fZ))
     {
     }
 
     // Totez se smerem pohledu dir (w = 0, nenulovy, delka libovolna) misto cile.
-    static Camera along(const Vec4& pos, const Vec4& dir, const Vec4& u, float fov, float nZ, float fZ)
+    static Camera along(const WorldPosition& pos, const Vec4& dir, const Vec4& u, float fov, float nZ, float fZ)
     {
         Camera camera;
         camera.position = pos;
@@ -90,10 +91,11 @@ public:
         return camera;
     }
 
-    // Matice pohledu (svet -> prostor kamery) pro DrawList::setView.
-    Mtx4 calculateViewMatrix() const
+    // Matice pohledu (svet -> prostor kamery) pro DrawList::setView. Svet se meri od
+    // origin, ma to byt tentyz, jaky dostal DrawList::setOrigin.
+    Mtx4 calculateViewMatrix(const WorldPosition& origin = {}) const
     {
-        return Mtx4::LookAlong(position, direction, up);
+        return Mtx4::LookAlong(position.relativeTo(origin), direction, up);
     }
 
     // Matice projekce pro DrawList::setProjection; aspect = sirka / vyska obrazu
@@ -110,7 +112,7 @@ public:
     // Postavi kameru do pos a natoci ji na tar (kamera za autem v demu).
     // Dopocita yaw/pitch a "nahoru" ze svisle osy sveta. tar se nesmi rovnat
     // pos.
-    void lookAtFrom(const Vec4& pos, const Vec4& tar)
+    void lookAtFrom(const WorldPosition& pos, const WorldPosition& tar)
     {
         position = pos;
         direction = tar - pos;

@@ -159,6 +159,19 @@ namespace GLibpp::Render
             return draw;
         }
 
+        // Pasma merena od pocatku kresleni, ktery se posunul o by: lezi ve svete tam, kde
+        // lezela, takze se jejich obraz v mape smi dal pouzit (reuse).
+        void moveOrigin(const Vec4& by) noexcept
+        {
+            for (uint32_t i = 0; i < count; ++i)
+            {
+                Cascade& c = cascades[i];
+                c.x -= dot(c.axes.right, by);
+                c.y -= dot(c.axes.up, by);
+                c.z -= dot(c.axes.toward, by);
+            }
+        }
+
         // konec i-teho pasma od kamery: mezi rovnomernym a logaritmickym delenim
         static float splitEnd(uint32_t i, const ShadowSettings& settings) noexcept
         {

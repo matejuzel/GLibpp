@@ -176,6 +176,19 @@ namespace
         check(loader.mesh("sub/../sub\\m.obj") == m && loader.mesh(utf8(dir / "b" / "data" / "sub" / "m.obj")) == m && meshCount(resources) == 1,
             "nacitani: tentyz soubor (i jinak zapsany) vrati tentyz mesh a nezaregistruje dalsi");
         check(loader.mesh("sub/n.obj") != m, "nacitani: jiny soubor je jiny mesh");
+        {
+            Assets::ResourceManager own;
+            AssetLoader centered(own, {}, { dir / "b" / "data" });
+            const Assets::MeshHandle plain = centered.mesh("sub/m.obj");
+            const auto first = centered.centeredMesh("sub/m.obj");
+            const auto again = centered.centeredMesh("sub/m.obj");
+            const Vec4 was = own.meshGet(plain).positions.front();
+            const Vec4 now = own.meshGet(first.mesh).positions.front();
+            check(first.mesh != plain && first.mesh == again.mesh && first.center.x == again.center.x,
+                "nacitani: vystredeny mesh je jiny nez puvodni a nacte se jednou");
+            check(now.x + first.center.x == was.x && now.y + first.center.y == was.y && now.z + first.center.z == was.z,
+                "nacitani: vystredeny mesh posunuty o center lezi, kde puvodni");
+        }
 
         const std::string missing = messageOf([&] { (void)loader.mesh("sub/neni.obj"); });
         const std::string broken = messageOf([&] { (void)loader.mesh("vadny.obj"); });

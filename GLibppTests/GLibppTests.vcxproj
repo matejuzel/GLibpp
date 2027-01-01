@@ -31,6 +31,7 @@
     <ClCompile Include="src\test_demogame.cpp" />
     <ClCompile Include="src\test_backend.cpp" />
     <ClCompile Include="src\test_drawlist.cpp" />
+    <ClCompile Include="src\test_origin.cpp" />
     <ClCompile Include="src\HeapOps.cpp" />
     <ClCompile Include="src\test_growing_state.cpp" />
     <ClCompile Include="src\test_simulation_state.cpp" />

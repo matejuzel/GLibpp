@@ -228,6 +228,7 @@
     <ClInclude Include="src\Math\Quaternion.h" />
     <ClInclude Include="src\Math\ValueNoise.h" />
     <ClInclude Include="src\Math\Vec4.h" />
+    <ClInclude Include="src\Math\WorldPosition.h" />
     <ClInclude Include="src\Platform\Win32\ExecutableDirWin32.h" />
     <ClInclude Include="src\Platform\Win32\ProcessorWin32.h" />
     <ClInclude Include="src\Platform\Win32\LogConsoleWin32.h" />

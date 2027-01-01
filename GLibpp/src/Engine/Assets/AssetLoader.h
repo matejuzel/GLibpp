@@ -199,6 +199,29 @@ namespace GLibpp::Assets
             return cached(m_meshes, resolve(file), isValid, load);
         }
 
+        // Mesh ze souboru, ktery ma vrcholy ve svetovych souradnicich velkeho sveta:
+        // presunuty ke svemu stredu (Geometry::MeshData::recenter), kresli se s
+        // Mtx4::Translation(center). grid viz recenter. Tentyz soubor vraci totez, plati grid
+        // prvniho volani; od mesh() je to jiny mesh.
+        struct CenteredMesh
+        {
+            MeshHandle mesh = MESH_HANDLE_INVALID;
+            Vec4 center;
+        };
+
+        CenteredMesh centeredMesh(std::string_view file, float grid = 1.0f)
+        {
+            const auto isValid = [this](const CenteredMesh& known) { return m_resources.meshIsValid(known.mesh); };
+            const auto load = [this, grid](const std::string& path)
+            {
+                const auto loadMesh = [this](const std::string& missing) { return loadMeshFile(missing); };
+                Geometry::MeshData data = taken(m_readyMeshes, path, loadMesh);
+                const Vec4 center = data.recenter(grid);
+                return CenteredMesh{ m_resources.meshRegister(std::move(data)), center };
+            };
+            return cached(m_centeredMeshes, resolve(file), isValid, load);
+        }
+
         // Textura z obrazku (formaty podle dekoderu hostitele: JPEG, PNG, BMP).
         // Tentyz soubor vraci tentyz handle; spolecny je tedy i ladici odstin
         // (ResourceManager::textureSetDebugTint).
@@ -352,6 +375,7 @@ namespace GLibpp::Assets
         std::filesystem::path m_root;
         ModelImporter m_importer;
         std::map<std::filesystem::path, MeshHandle> m_meshes;
+        std::map<std::filesystem::path, CenteredMesh> m_centeredMeshes;
         std::map<std::filesystem::path, TextureHandle> m_textures;
         std::map<std::string, Geometry::MeshData> m_readyMeshes;   // z prepare, podle cele cesty
         std::map<std::string, TextureData> m_readyImages;

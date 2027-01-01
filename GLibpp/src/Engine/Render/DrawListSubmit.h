@@ -193,6 +193,7 @@ namespace GLibpp::Render
         ShadowMap shadowsBefore;
         Assets::StaticSetHandle shadowSetBefore = Assets::STATIC_SET_HANDLE_INVALID;
         uint32_t shadowFrame = 0;
+        WorldPosition shadowOriginBefore;   // od ceho se pasma v shadowsBefore meri
 
         // Totez pro stiny bodovych svetel; bez ni sviti bez stinu.
         TargetHandle pointShadowMap = TARGET_INVALID;
@@ -524,6 +525,33 @@ namespace GLibpp::Render
             template <typename Casters = CascadeCasters>
             void submitStaticSet(const Assets::StaticSet& set, const Mtx4& cameraView, const Casters* shadows = nullptr)
             {
+                // Sada je zapecena ve svetovych souradnicich, kresli se od pocatku kresleni.
+                const WorldPosition origin = drawingState.getOrigin();
+                const bool relocated = drawingState.isRelocated();
+                const auto placedPoint = [&origin, relocated](const Vec4& p)
+                {
+                    return relocated ? WorldPosition(p).relativeTo(origin) : p;
+                };
+                const auto placedBounds = [&placedPoint](const Geometry::MeshBounds& b)
+                {
+                    return Geometry::MeshBounds{ placedPoint(b.min), placedPoint(b.max), b.bounded };
+                };
+                // vraci source, nebo jeho presunutou kopii v storage
+                const auto placedModel = [&placedPoint, relocated](const Mtx4& source, Mtx4& storage) -> const Mtx4&
+                {
+                    if (!relocated) [[likely]]
+                    {
+                        return source;
+                    }
+                    const Vec4 place = placedPoint(Vec4(source.at(0, 3), source.at(1, 3), source.at(2, 3), 1.0f));
+                    storage = source;
+                    storage.at(0, 3) = place.x;
+                    storage.at(1, 3) = place.y;
+                    storage.at(2, 3) = place.z;
+                    return storage;
+                };
+                Mtx4 moved;
+
                 // V bunce mohou byt objekty s ruznymi vertex shadery: je videt,
                 // kdyz ji do zaberu dostane aspon jeden z nich.
                 bool visible[Assets::StaticSet::kMaxCells] = {};
@@ -533,12 +561,12 @@ namespace GLibpp::Render
                     const Culling cells(drawingState, *shader);
                     for (size_t c = 0; c < set.cells.size(); ++c)
                     {
-                        visible[c] = visible[c] || !cells.outsideWorld(set.cells[c]);
+                        visible[c] = visible[c] || !cells.outsideWorld(placedBounds(set.cells[c]));
                     }
                 }
                 for (size_t c = 0; c < set.cells.size(); ++c)
                 {
-                    whole[c] = visible[c] && Geometry::boundsInsideClip(drawingState.getViewProjection(), set.cells[c]);
+                    whole[c] = visible[c] && Geometry::boundsInsideClip(drawingState.getViewProjection(), placedBounds(set.cells[c]));
                 }
 
                 // Stin smi videt objekty dal, nez jsou (ShadowSettings::casterDetail):
@@ -579,11 +607,12 @@ namespace GLibpp::Render
                         continue;
                     }
                     const Assets::StaticSet::Origins& origins = set.cellOrigins[c];
-                    const Vec4 p = view * origins.center;
+                    const Vec4 p = view * placedPoint(origins.center);
                     const float d = std::sqrt(p.x * p.x + p.y * p.y + p.z * p.z);
                     // poloha objektu v prostoru kamery se zaokrouhluje umerne vzdalenosti
                     // kamery od pocatku sveta, odmocnina a mocnina umerne d
-                    const float slack = 1e-5f * (d + std::fabs(view.at(0, 3)) + std::fabs(view.at(1, 3)) + std::fabs(view.at(2, 3)));
+                    const float fromWorld = static_cast<float>(std::fabs(origin.x) + std::fabs(origin.y) + std::fabs(origin.z));
+                    const float slack = 1e-5f * (d + std::fabs(view.at(0, 3)) + std::fabs(view.at(1, 3)) + std::fabs(view.at(2, 3)) + fromWorld);
                     const float radius = origins.radius + slack;
                     const float nearest = d > radius ? d - radius : 0.0f, farthest = d + radius;
                     reach[c] = { nearest * nearest * farther, farthest * farthest * farther };
@@ -650,19 +679,20 @@ namespace GLibpp::Render
                         const Assets::StaticSet::Item* item = set.items.data() + parts[p].first;
                         for (const Assets::StaticSet::Item* const end = item + parts[p].count; item != end; ++item)
                         {
-                            if (shadows && !shadows->casts(item->center, item->radius))
+                            if (shadows && !shadows->casts(placedPoint(item->center), item->radius))
                             {
                                 continue;
                             }
-                            if (outOfRange(item->model, shadows ? item->casterRange : item->range)
-                                || (cull && !shadows && culling.outside(item->model, bounds)) || beyond(item->model, bounds, material.maxDistance))
+                            const Mtx4& model = placedModel(item->model, moved);
+                            if (outOfRange(model, shadows ? item->casterRange : item->range)
+                                || (cull && !shadows && culling.outside(model, bounds)) || beyond(model, bounds, material.maxDistance))
                             {
                                 continue;
                             }
                             if (moves) [[unlikely]]
                             {
                                 // cely za dosahem: bez deleni na karte, obraz je stejny
-                                const bool wanted = !fartherThan(view, item->model, bounds, drawingState.displacementReach, 1.0f);
+                                const bool wanted = !fartherThan(view, model, bounds, drawingState.displacementReach, 1.0f);
                                 if (wanted != drawingState.movesSurface())
                                 {
                                     sendBatch(run.mesh, arena, count);
@@ -673,7 +703,7 @@ namespace GLibpp::Render
                             }
                             if (single)
                             {
-                                backend.drawMesh(drawingState, run.mesh, item->model, item->color, material.wireframe);
+                                backend.drawMesh(drawingState, run.mesh, model, item->color, material.wireframe);
                                 continue;
                             }
                             if (count == arenaCapacity)
@@ -681,7 +711,7 @@ namespace GLibpp::Render
                                 sendBatch(run.mesh, arena, count);
                                 count = 0;
                             }
-                            arena[count++] = { item->model, item->color };
+                            arena[count++] = { model, item->color };
                         }
                     }
                     sendBatch(run.mesh, arena, count);
@@ -697,19 +727,20 @@ namespace GLibpp::Render
                 {
                     const Assets::Material& material = resources.materialGet(item.material);
                     const Geometry::MeshBounds itemBounds = resources.drawnBounds(item.mesh, material);
-                    if (outOfRange(item.model, item.range)
-                        || Culling(drawingState, *material.vertexShader).outside(item.model, itemBounds)
-                        || beyond(item.model, itemBounds, material.maxDistance))
+                    const Mtx4& model = placedModel(item.model, moved);
+                    if (outOfRange(model, item.range)
+                        || Culling(drawingState, *material.vertexShader).outside(model, itemBounds)
+                        || beyond(model, itemBounds, material.maxDistance))
                     {
                         continue;
                     }
                     bindMaterial(material, item.motionPhase);
-                    if (drawingState.movesSurface() && fartherThan(view, item.model, itemBounds, drawingState.displacementReach, 1.0f))
+                    if (drawingState.movesSurface() && fartherThan(view, model, itemBounds, drawingState.displacementReach, 1.0f))
                     {
                         drawingState.displacement = 0.0f;
                         drawingState.measured.heightRange = 0.0f;
                     }
-                    backend.drawMesh(drawingState, item.mesh, item.model, item.color, material.wireframe);
+                    backend.drawMesh(drawingState, item.mesh, model, item.color, material.wireframe);
                 }
             }
 
@@ -796,6 +827,11 @@ namespace GLibpp::Render
             static void execDrawAxis(DrawListReplay& r, const Cmd& c)
             {
                 r.backend.drawAxis(r.drawingState, c.drawAxis.world);
+            }
+
+            static void execSetOrigin(DrawListReplay& r, const Cmd& c)
+            {
+                r.drawingState.setOrigin({ c.origin.x, c.origin.y, c.origin.z });
             }
 
             static void execSetView(DrawListReplay& r, const Cmd& c)
@@ -1060,7 +1096,11 @@ namespace GLibpp::Render
                 }
 
                 // jina sada = v mape neni nic, co by slo nechat
-                const ShadowMap drawn = r.state.shadowSetBefore == set ? r.state.shadowsBefore : ShadowMap{};
+                ShadowMap drawn = r.state.shadowSetBefore == set ? r.state.shadowsBefore : ShadowMap{};
+                if (!(r.state.shadowOriginBefore == now.getOrigin())) [[unlikely]]
+                {
+                    drawn.moveOrigin(now.getOrigin() - r.state.shadowOriginBefore);
+                }
                 const uint32_t redraw = shadows.reuse(drawn, r.state.shadowFrame);
                 const bool whole = redraw == (1u << shadows.count) - 1u;
                 ++r.state.shadowFrame;
@@ -1090,6 +1130,7 @@ namespace GLibpp::Render
                 r.state.shadowMapDrawn = true;
                 r.state.shadowsBefore = shadows;
                 r.state.shadowSetBefore = set;
+                r.state.shadowOriginBefore = now.getOrigin();
                 now = before;
                 now.shadows = shadows;
                 now.softShadowSamples = r.state.softShadowSamples;
@@ -1213,6 +1254,7 @@ namespace GLibpp::Render
                 &DrawListReplay::execSetParallax,
                 &DrawListReplay::execSetDisplacement,
                 &DrawListReplay::execDrawQuads,
+                &DrawListReplay::execSetOrigin,
             };
             static_assert(std::size(kDispatch) == static_cast<size_t>(Cmd::Kind::Count),
                 "dispatch tabulka musi pokryvat vsechny druhy commandu");

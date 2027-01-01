@@ -2,6 +2,7 @@
 
 #include "Camera.h"
 #include "Vec4.h"
+#include "WorldPosition.h"
 
 #include <algorithm>
 #include <cmath>
@@ -20,7 +21,7 @@ namespace GLibpp::Geometry
     {
         static constexpr float kMaxPitch = 1.55f;   // rad, kousek pred kolmym pohledem
 
-        Vec4 position{ 0.0f, 0.0f, 0.0f, 1.0f };
+        WorldPosition position;
         float yaw = 0.0f;     // rad, 0 = pohled do -Z, kladny doprava; nezalamuje se
         float pitch = 0.0f;   // rad, 0 = vodorovne, kladny nahoru
 

@@ -1,9 +1,11 @@
 ﻿#pragma once
 
+#include "Log.h"
 #include "Mtx4.h"
 #include "Vec4.h"
 #include "Color.h"
 #include "Viewport.h"
+#include "WorldPosition.h"
 #include "Camera.h"
 #include "DefaultLight.h"
 #include "Displacement.h"
@@ -16,6 +18,7 @@
 #include "Contract.h"
 #include "TargetHandle.h"
 #include "VertexProgram.h"
+#include <atomic>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -78,6 +81,7 @@ namespace GLibpp::Render
             SetParallax,
             SetDisplacement,
             DrawQuads,
+            SetOrigin,
             Count // pocet druhu - neni to command
         };
 
@@ -184,6 +188,12 @@ namespace GLibpp::Render
             Assets::TextureHandle texture;
         };
 
+        // SetOrigin
+        struct OriginPayload
+        {
+            double x, y, z;
+        };
+
         // DrawStatic
         struct StaticSetPayload
         {
@@ -211,6 +221,7 @@ namespace GLibpp::Render
             VertexParamsPayload vertexParams;
             FogPayload      fog;
             QuadsPayload    quads;
+            OriginPayload   origin;
         };
     };
 
@@ -276,14 +287,75 @@ namespace GLibpp::Render
         // Debug assert, v Release se jednou nahlasi. Neznamy target
         // se nenavaze (kresleni az do dalsiho Set* se preskoci).
 
+        // Pocatek kresleni (Streaming-11): kam se pro kartu presune nula, aby se blizko
+        // kamery pocitalo s malymi, tedy presnymi cisly. Svet hry se nemeni: vsechno
+        // ostatni v seznamu se dal zadava v jeho souradnicich a pocatek odecte
+        // seznam a prehrani. Vyjimka je setView: ta matice uz ma byt vuci pocatku
+        // (Camera::calculateViewMatrix(origin)); setCamera to udela sama. Kdo si setView
+        // prepne do prostoru kamery, kresli tam pres drawMesh(getOrigin(), ...).
+        //
+        // Nejvys jednou za snimek a jako prvni, jinak je to chyba hry: v Debug assert, v
+        // Release se vynecha a jednou ohlasi. Kazdy snimek zacina v pocatku sveta. Kdo ho nenastavi
+        // (nebo nastavi nulu), kresli presne jako bez nej a nic ho to nestoji.
+        //
+        // Ma lezet blizko kamery a nemenit se kazdy snimek (mapa stinu a vzorek
+        // poloprusvitneho stinu se pri zmene jednou posunou o zlomek texelu), treba
+        //   out.setOrigin(camera.position.snapped(1024.0));
+        // Presnost je pak u kamery na desetinu milimetru. Vyplati se od desitek km.
+        // Mesh, jehoz vrcholy jsou od jeho vlastni nuly daleko, tim presnejsi nebude: ma
+        // mit stred u sebe a polohu v matici (Geometry::MeshData::recenter). Poloha
+        // telesa ve world je dal float; nehybnemu to nevadi, pro pohyblive nebo
+        // drzene u kamery je drawMesh s polohou v double.
+        void setOrigin(const WorldPosition& wanted)
+        {
+            const bool allowed = count == 0 && droppedCount == 0 && wanted.isFinite();
+            if (!allowed) [[unlikely]]
+            {
+                static std::atomic<bool> reported = false;
+                if (!reported.exchange(true))
+                {
+                    Core::Log::error("DrawList::setOrigin neni prvni v seznamu nebo nema konecnou polohu - vynecha se; dalsi se nehlasi");
+                }
+            }
+            GLIBPP_CONTRACT_ASSERT(allowed, "DrawList::setOrigin patri na zacatek seznamu a chce konecnou polohu");
+            if (!allowed || wanted == WorldPosition{})
+            {
+                return;
+            }
+            if (Command* c = push(Kind::SetOrigin))
+            {
+                c->origin = { wanted.x, wanted.y, wanted.z };
+                origin = wanted;
+                relocates = true;
+            }
+        }
+
+        // pocatek kresleni tohoto snimku; bez setOrigin nula
+        const WorldPosition& getOrigin() const noexcept
+        {
+            return origin;
+        }
+
         // Nakresli instanci s transformaci world * localTransform, jejim
         // materialem a odstinem. Instance se zkopiruje - po navratu ji hra smi
         // zmenit nebo zahodit. Bez meshe (MESH_HANDLE_INVALID) ji prehrani tise preskoci.
         void drawMesh(const Mtx4& world, const Assets::MeshInstance& instance)
         {
-            if (Command* c = push(Kind::DrawMesh))
+            if (Mtx4* const model = pushMesh(world, instance))
             {
-                c->drawMesh = { world * instance.localTransform, instance.mesh, instance.material, instance.color, instance.motionPhase };
+                relocate(*model);
+            }
+        }
+
+        // Totez, world je ale mereny od bodu at: pro to, co se pohybuje nebo je u
+        // kamery a ma zustat presne i daleko od pocatku sveta.
+        void drawMesh(const WorldPosition& at, const Mtx4& world, const Assets::MeshInstance& instance)
+        {
+            if (Mtx4* const model = pushMesh(world, instance))
+            {
+                model->at(0, 3) = static_cast<float>(at.x - origin.x + model->at(0, 3));
+                model->at(1, 3) = static_cast<float>(at.y - origin.y + model->at(1, 3));
+                model->at(2, 3) = static_cast<float>(at.z - origin.z + model->at(2, 3));
             }
         }
 
@@ -348,6 +420,10 @@ namespace GLibpp::Render
             if (Command* c = push(Kind::AddPointLight))
             {
                 c->pointLight = { light, casters };
+                if (relocates)
+                {
+                    c->pointLight.light.position = WorldPosition(light.position).relativeTo(origin);
+                }
             }
         }
 
@@ -359,6 +435,7 @@ namespace GLibpp::Render
             if (Command* c = push(Kind::DrawAxis))
             {
                 c->drawAxis = { world };
+                relocate(c->drawAxis.world);
             }
         }
 
@@ -367,11 +444,12 @@ namespace GLibpp::Render
         // FrameInfo::viewport. Obdelnik kresleni tim nenastavi (setViewport).
         void setCamera(const Geometry::Camera& camera, const Viewport& viewport)
         {
-            setView(camera.calculateViewMatrix());
+            setView(camera.calculateViewMatrix(origin));
             setProjection(camera.projection(viewport.computeAspectRatio()));
         }
 
-        // Matice pohledu (svet -> kamera), napr. Camera::calculateViewMatrix.
+        // Matice pohledu (svet -> kamera), napr. Camera::calculateViewMatrix. Svet se v ni
+        // meri od pocatku kresleni (setOrigin).
         void setView(const Mtx4& matrix)
         {
             if (Command* c = push(Kind::SetView))
@@ -598,7 +676,7 @@ namespace GLibpp::Render
         void setHeightFog(const Core::Color& color, float density, float base, float falloff, float groundBend = 0.0f)
         {
             const bool valid = falloff > 0.0f && std::isfinite(falloff) && std::isfinite(base) && std::isfinite(groundBend);
-            pushFog(color, valid ? density : 0.0f, valid ? base : 0.0f, valid ? falloff : 0.0f, valid ? groundBend : 0.0f);
+            pushFog(color, valid ? density : 0.0f, valid ? static_cast<float>(base - origin.y) : 0.0f, valid ? falloff : 0.0f, valid ? groundBend : 0.0f);
         }
 
         // ---- 2D pres obraz (backlog Funkce-76) ----
@@ -675,6 +753,8 @@ namespace GLibpp::Render
         {
             count = 0;
             droppedCount = 0;
+            origin = {};
+            relocates = false;
             if (overlay)
             {
                 overlay->reset();
@@ -708,6 +788,30 @@ namespace GLibpp::Render
         }
 
     private:
+
+        // vraci matici telesa v commandu, aby ji slo presunout; nullptr = plny seznam
+        Mtx4* pushMesh(const Mtx4& world, const Assets::MeshInstance& instance) noexcept
+        {
+            Command* const c = push(Kind::DrawMesh);
+            if (!c)
+            {
+                return nullptr;
+            }
+            c->drawMesh = { world * instance.localTransform, instance.mesh, instance.material, instance.color, instance.motionPhase };
+            return &c->drawMesh.model;
+        }
+
+        // matice ve svetovych souradnicich -> vuci pocatku kresleni
+        void relocate(Mtx4& world) const noexcept
+        {
+            if (!relocates) [[likely]]
+            {
+                return;
+            }
+            world.at(0, 3) = static_cast<float>(world.at(0, 3) - origin.x);
+            world.at(1, 3) = static_cast<float>(world.at(1, 3) - origin.y);
+            world.at(2, 3) = static_cast<float>(world.at(2, 3) - origin.z);
+        }
 
         void pushFog(const Core::Color& color, float density, float base, float falloff, float groundBend)
         {
@@ -775,6 +879,8 @@ namespace GLibpp::Render
         size_t count = 0;
         size_t droppedCount = 0;
         OverlayBuffer* overlay = nullptr;
+        WorldPosition origin;     // setOrigin
+        bool relocates = false;   // origin neni pocatek sveta
     };
 
 }
