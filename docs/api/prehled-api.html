@@ -61,7 +61,7 @@
 <table>
   <tr><td><a href="#spusteni">1. Spuštění aplikace</a></td><td><a href="#runmain">runMain</a>, <a href="#runwithbackend">runWithBackend</a>, <a href="#applyhostoption">applyHostOption</a>, <a href="#arguments">Arguments</a>, <a href="#settings">Host::Settings</a>, <a href="#rendersettings">Render::RenderSettings</a></td></tr>
   <tr><td><a href="#typ-hry">2. Co má umět tvoje hra</a></td><td><a href="#state">State a Slerp</a>, <a href="#setup">setup</a>, <a href="#update">update</a>, <a href="#builddrawlist">buildDrawList</a>, <a href="#drawlistcapacity">drawListCapacity</a>, <a href="#slerpinto">SlerpInto</a>, <a href="#publishstate">publishState</a>, <a href="#registercommands">registerCommands</a></td></tr>
-  <tr><td><a href="#kresleni">3. Kreslení: Render::DrawList</a></td><td><a href="#setcamera">setCamera</a>, <a href="#setframebuffer">setFramebuffer, setDepthbuffer</a>, <a href="#setview">setView, setProjection</a>, <a href="#setviewport">setViewport</a>, <a href="#clear">clear</a>, <a href="#drawmesh">drawMesh</a>, <a href="#drawstatic">drawStatic</a>, <a href="#drawaxis">drawAxis</a>, <a href="#setlight">setLight</a>, <a href="#castshadows">castShadows</a>, <a href="#shadowsettings">Render::ShadowSettings</a>, <a href="#addpointlight">addPointLight</a>, <a href="#setfog">setFog</a>, <a href="#setheightfog">setHeightFog</a>, <a href="#setanimationtime">setAnimationTime</a>, <a href="#setvertexparams">setVertexParams</a>, <a href="#vertexshader">Vlastní vertex shader</a>, <a href="#setnormalmaps">setNormalMaps, setSpecular</a>, <a href="#setdebugtint">setDebugTint</a>, <a href="#copycolor">copyColor, copyDepthGray</a>, <a href="#drawtext">drawText</a>, <a href="#drawrect">drawRect, drawImage</a></td></tr>
+  <tr><td><a href="#kresleni">3. Kreslení: Render::DrawList</a></td><td><a href="#setcamera">setCamera</a>, <a href="#setorigin">setOrigin</a>, <a href="#setframebuffer">setFramebuffer, setDepthbuffer</a>, <a href="#setview">setView, setProjection</a>, <a href="#setviewport">setViewport</a>, <a href="#clear">clear</a>, <a href="#drawmesh">drawMesh</a>, <a href="#drawstatic">drawStatic</a>, <a href="#drawaxis">drawAxis</a>, <a href="#setlight">setLight</a>, <a href="#castshadows">castShadows</a>, <a href="#shadowsettings">Render::ShadowSettings</a>, <a href="#addpointlight">addPointLight</a>, <a href="#setfog">setFog</a>, <a href="#setheightfog">setHeightFog</a>, <a href="#setanimationtime">setAnimationTime</a>, <a href="#setvertexparams">setVertexParams</a>, <a href="#vertexshader">Vlastní vertex shader</a>, <a href="#setnormalmaps">setNormalMaps, setSpecular</a>, <a href="#setdebugtint">setDebugTint</a>, <a href="#copycolor">copyColor, copyDepthGray</a>, <a href="#drawtext">drawText</a>, <a href="#drawrect">drawRect, drawImage</a></td></tr>
   <tr><td><a href="#data">4. Data: modely, textury, materiály</a></td><td><a href="#assetloader-setroot">setRoot</a>, <a href="#assetloader-mesh">mesh (soubor)</a>, <a href="#assetloader-texture">texture (soubor)</a>, <a href="#assetloader-font">font (písmo)</a>, <a href="#assetloader-normalmap">normalMapFromHeight</a>, <a href="#assetloader-exists">exists, path, findDirectory</a>, <a href="#readscene">readScene</a>, <a href="#writescenefile">Uložení scény</a>, <a href="#meshregister">meshRegister</a>, <a href="#meshgetdynamic">meshGetDynamic</a>, <a href="#textureregister">textureRegister</a>, <a href="#materialregister">materialRegister</a>, <a href="#material">Assets::Material</a>, <a href="#meshinstance">Assets::MeshInstance</a>, <a href="#staticsetregister">staticSetRegister</a>, <a href="#textureregisterstreamed">textureRegisterStreamed</a>, <a href="#texturestreaming-load">load, release, isLoadRequested</a>, <a href="#texturesetdebugtint">textureSetDebugTint</a></td></tr>
   <tr><td><a href="#tvary">5. Tvary a kamera: Geometry</a></td><td><a href="#meshfactory-ploche">Ploché tvary</a>, <a href="#meshfactory-telesa">Tělesa</a>, <a href="#meshfactory-teren">CreateGridHeightmap</a>, <a href="#meshmodifier-smooth">SmoothNormals</a>, <a href="#meshmodifier-subdivide">Subdivide</a>, <a href="#camera">Camera</a>, <a href="#freelook">FreeLook</a>, <a href="#nearplanefor">nearPlaneFor</a></td></tr>
   <tr><td><a href="#fyzika">6. Kolize a pohyb: Physics</a></td><td><a href="#collisionworld">CollisionWorld a appendTriangles</a>, <a href="#movecharacter">moveCharacter</a>, <a href="#movesphere">moveSphere</a>, <a href="#sweepsphere">sweepSphere</a>, <a href="#distancetonearest">distanceToNearest</a>, <a href="#visitnear">visitNear</a>, <a href="#bicyclemodel">BicycleModel</a></td></tr>
@@ -444,13 +444,26 @@ out.setCamera(camera, frame.viewport);</code></pre>
 <pre><code>out.setFramebuffer(frame.framebuffer);
 out.setDepthbuffer(frame.depthbuffer);</code></pre>
 
+<h3 id="setorigin">setOrigin: velký svět</h3>
+<p><span class="thr render">render</span></p>
+<p><code>void setOrigin(const WorldPosition&amp; wanted)</code><br><code>void drawMesh(const WorldPosition&amp; at, const Mtx4&amp; world, const Assets::MeshInstance&amp; instance)</code></p>
+<p>Desítky kilometrů od nuly rozliší <code>float</code> jen milimetry a obraz blízko kamery se chvěje. <code>setOrigin</code> přesune nulu kreslení ke kameře. Ve hře se nic nemění: kamera, modely, světla i mlha se dál zadávají ve světových souřadnicích. Kdo ho nezavolá, kreslí jako dosud a nic ho to nestojí.</p>
+<table>
+  <tr><th>Parametr</th><th>Význam</th></tr>
+  <tr><td><code>wanted</code></td><td>bod blízko kamery, který se nemění každý snímek; <code>snapped(krok)</code> ho zaokrouhlí na mřížku, krok 0 = vypnuto</td></tr>
+  <tr><td><code>at</code></td><td>poloha v <code>double</code>, od které se měří <code>world</code>; pro věci u kamery a pohyblivá tělesa</td></tr>
+</table>
+<p>Musí to být první příkaz snímku, nejvýš jednou. Síť, která má velké souřadnice přímo ve vrcholech, načti přes <code>AssetLoader::centeredMesh</code> a kresli ji s posunem o vrácený střed. Má-li posunutý povrch (<code>displacement</code>), předej jako <code>grid</code> násobek délky jeho dlaždice, jinak sousední sítě nenavážou. Poloha <code>WorldPosition</code> vznikne z <code>Vec4</code> sama, zpátky jen výslovně přes <code>rounded()</code>. Kdo si přes <code>setView</code> kreslí v prostoru kamery, použije <code>drawMesh(out.getOrigin(), …)</code>.</p>
+<pre><code>out.setOrigin(state.camera.position.snapped(1024.0));
+out.setCamera(state.camera, frame.viewport);</code></pre>
+
 <h3 id="setview">setView, setProjection</h3>
 <p><span class="thr render">render</span></p>
 <p><code>void setView(const Mtx4&amp; matrix) / void setProjection(const Mtx4&amp; matrix)</code></p>
 <p>Kamera z vlastních matic, když nestačí <code>setCamera</code>. Rovnoběžnou projekci (půdorys, izometrický pohled) dá <code>Mtx4::Orthographic(výška v metrech, poměr stran, near, far)</code>; mlhu, stíny slunce a měkké okraje s ní engine zatím nekreslí.</p>
 <table>
   <tr><th>Parametr</th><th>Význam</th></tr>
-  <tr><td><code>matrix</code></td><td>pohled z <code>Camera::calculateViewMatrix()</code>, projekce z <code>Mtx4::Perspective</code> nebo <code>Mtx4::Orthographic</code></td></tr>
+  <tr><td><code>matrix</code></td><td>pohled z <code>Camera::calculateViewMatrix()</code> (s <code>setOrigin</code> mu předej tentýž počátek), projekce z <code>Mtx4::Perspective</code> nebo <code>Mtx4::Orthographic</code></td></tr>
 </table>
 <pre><code>out.setView(Mtx4::LookAt(Vec4(0, 2, 6, 1), Vec4(0, 0, 0, 1), Vec4(0, 1, 0, 0)));
 out.setProjection(Mtx4::Perspective(Math::deg2rad(60.0f), frame.viewport.computeAspectRatio(), 0.1f, 500.0f));</code></pre>
@@ -1177,7 +1190,7 @@ Geometry::MeshModifier::Subdivide(plocha);   // 16x víc trojúhelníků</code><
 
 <h3 id="camera">Camera</h3>
 <p><span class="thr any">kterékoli vlákno</span></p>
-<p><code>Geometry::Camera(const Vec4&amp; pos, const Vec4&amp; target, const Vec4&amp; up, float fov, float nearZ, float farZ)</code><br><code>static Camera along(const Vec4&amp; pos, const Vec4&amp; direction, const Vec4&amp; up, float fov, float nearZ, float farZ)</code><br><code>Mtx4 calculateViewMatrix() const / void lookAtFrom(const Vec4&amp; pos, const Vec4&amp; target)</code></p>
+<p><code>Geometry::Camera(const WorldPosition&amp; pos, const WorldPosition&amp; target, const Vec4&amp; up, float fov, float nearZ, float farZ)</code><br><code>static Camera along(const WorldPosition&amp; pos, const Vec4&amp; direction, const Vec4&amp; up, float fov, float nearZ, float farZ)</code><br><code>Mtx4 calculateViewMatrix() const / void lookAtFrom(const Vec4&amp; pos, const Vec4&amp; target)</code></p>
 <p>Kamera jako obyčejná hodnota. Když se hýbe, dej ji do stavu a prolínej ji přes <code>Lerp</code>. Když znáš směr, použij <code>along</code>: daleko od počátku je přesnější než cíl kousek před kamerou. <code>lookAtFrom</code> ji přestaví, <code>calculateViewMatrix</code> a <code>projection(poměr stran)</code> dají matice, <code>setCamera</code> je použije za tebe. <code>orthographicHeight</code> větší než 0 = rovnoběžná projekce s touto výškou obrazu v metrech.</p>
 <table>
   <tr><th>Parametr</th><th>Význam</th></tr>
@@ -1195,7 +1208,7 @@ kamera.lookAtFrom(hrac + Vec4(0.0f, 2.5f, 5.0f, 0.0f), hrac + Vec4(0.0f, 1.5f, 0
 
 <h3 id="freelook">FreeLook: volný pohled</h3>
 <p><span class="thr any">kterékoli vlákno</span></p>
-<p><code>struct Geometry::FreeLook { Vec4 position; float yaw; float pitch; }</code><br><code>void turn(float right, float up) / void setPitch(float wanted)</code><br><code>Vec4 forward() / right() / up() / direction(float ahead, float sideways, float upward) / levelDirection(float ahead, float sideways)</code><br><code>Camera camera(float fovRad, float nearZ, float farZ) / friend FreeLook Lerp(a, b, t)</code></p>
+<p><code>struct Geometry::FreeLook { WorldPosition position; float yaw; float pitch; }</code><br><code>void turn(float right, float up) / void setPitch(float wanted)</code><br><code>Vec4 forward() / right() / up() / direction(float ahead, float sideways, float upward) / levelDirection(float ahead, float sideways)</code><br><code>Camera camera(float fovRad, float nearZ, float farZ) / friend FreeLook Lerp(a, b, t)</code></p>
 <p>Volný pohled pro let a chůzi: dej ho do stavu, otáčej ho myší a posouvej <code>position</code>. Klávesy nezná, směr mu říkáš čísly. Kolmý pohled nepřekročí.</p>
 <table>
   <tr><th>Parametr</th><th>Význam</th></tr>
