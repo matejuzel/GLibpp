@@ -796,7 +796,8 @@ namespace
         WheelGame game;
         Assets::ResourceManager resources;
         Assets::AssetLoader assets(resources, {}, {});
-        Host::SetupContext context{ resources, 1, 1, assets };
+        GLibpp::Core::TaskSystem tasks(1);
+        Host::SetupContext context{ resources, 1, 1, assets, tasks };
         Render::TextureStreaming streaming{ resources, {} };
         Host::LogicPipeline<WheelGame> logic{ game, input, streaming, states };
         logic.start(context);

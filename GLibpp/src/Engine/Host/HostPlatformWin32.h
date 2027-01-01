@@ -13,6 +13,7 @@
 #include "ContextWGL.h"
 #include "ControllerDirectInput.h"
 #include "ExecutableDirWin32.h"
+#include "ProcessorWin32.h"
 #include "FatalErrorWin32.h"
 #include "FontRasterizerWin32.h"
 #include "ImageLoaderWin32.h"
@@ -276,6 +277,11 @@ namespace GLibpp::Host
         static void writeLog(Core::LogLevel level, std::string_view line) noexcept
         {
             Platform::writeLogLine(level, line);
+        }
+
+        static uint32_t physicalCoreCount() noexcept
+        {
+            return Platform::physicalCoreCount();
         }
 
         static void setThreadPriority(ThreadPriority priority) noexcept

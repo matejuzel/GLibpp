@@ -89,6 +89,11 @@ namespace GLibpp::Host
         // Nekladna nebo nekonecna hodnota: Host::run skonci vyjimkou pred kreslenim.
         float logicHz = 60.0f;
 
+        // Kolik vlaken smi naraz pracovat na startu hry (SetupContext::tasks) i s
+        // vlaknem logiky; 0 = tolik, kolik ma procesor fyzickych jader, 1 = vsechno
+        // udela vlakno logiky. Nejvys Core::TaskSystem::kMostThreads.
+        uint32_t workerThreads = 0;
+
         // Rozdeleny pohled od zacatku: vpravo zive hloubka a mapa stinu
         // (Render::SplitView). Za behu ho prepina klavesa F8. CUDA ho zatim neumi.
         // F9 pak ulozi obraz i s panely; vpravo v ulozene hloubce je jen to, co hlavni

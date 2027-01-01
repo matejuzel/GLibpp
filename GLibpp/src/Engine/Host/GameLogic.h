@@ -5,6 +5,7 @@
 #include "Commands.h"
 #include "InputState.h"
 #include "ResourceManager.h"
+#include "TaskSystem.h"
 #include "TextureStreaming.h"
 
 #include <concepts>
@@ -28,6 +29,10 @@ namespace GLibpp::Host
 
         // modely a textury ze souboru: cesta -> handle v resources
         Assets::AssetLoader& assets;
+
+        // Prace startu na vice vlaknech (Settings::workerThreads). Registrovat do
+        // resources a nacitat pres assets smi dal jen vlakno, ktere vola setup.
+        Core::TaskSystem& tasks;
 
         // Kolik kroku logiky za sekundu; prijde sem Settings::logicHz a hra ji smi
         // prepsat, kdyz krok patri k ni (fyzika na nej vyladena, udaj v nactenych

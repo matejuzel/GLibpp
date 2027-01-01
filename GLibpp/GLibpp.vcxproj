@@ -111,6 +111,7 @@
     <ClInclude Include="src\Engine\Core\Log.h" />
     <ClInclude Include="src\Engine\Core\LogWriter.h" />
     <ClInclude Include="src\Engine\Core\RunState.h" />
+    <ClInclude Include="src\Engine\Core\TaskSystem.h" />
     <ClInclude Include="src\Engine\Core\Sleeper.h" />
     <ClInclude Include="src\Engine\Core\Utf8Path.h" />
     <ClInclude Include="src\Engine\Render\SnapshotInterpolation.h" />
@@ -227,6 +228,7 @@
     <ClInclude Include="src\Math\ValueNoise.h" />
     <ClInclude Include="src\Math\Vec4.h" />
     <ClInclude Include="src\Platform\Win32\ExecutableDirWin32.h" />
+    <ClInclude Include="src\Platform\Win32\ProcessorWin32.h" />
     <ClInclude Include="src\Platform\Win32\LogConsoleWin32.h" />
     <ClInclude Include="src\Platform\Win32\SleeperWin32.h" />
     <ClInclude Include="src\Platform\Win32\Window\MouseLook.h" />

@@ -172,7 +172,7 @@ namespace GLibpp::Host
     //   stopController       run() ctecky ma skoncit; libovolne vlakno, i vickrat
     //                        a i driv, nez ctecka vznikla
     //   loadImage(cesta)     dekoduje obrazek (cesta v UTF-8), selhani vyhodi;
-    //                        libovolne vlakno
+    //                        libovolne vlakno, i z vice naraz
     //   loadFont(pozadavek)  vykresli pismo ze systemu, selhani vyhodi; vlakno logiky
     //   saveImage(cesta, sirka, vyska, pixely)  zapise PNG, radky shora dolu:
     //                        0xAARRGGBB (alfa se zahodi), nebo 16 bitu sede;
@@ -180,6 +180,8 @@ namespace GLibpp::Host
     //   executableDirectory  slozka programu
     //   setThreadPriority    priorita volajiciho vlakna; neuspech se nehlasi. I driv,
     //                        nez platforma vznikne, a po jejim zaniku
+    //   physicalCoreCount    fyzickych jader procesoru, aspon 1; i driv, nez
+    //                        platforma vznikne
     //   writeLog(uroven, radek)  vypise jedno hlaseni enginu (UTF-8, bez konce
     //                        radku); vlakno vypisu, i driv nez platforma
     //                        vznikne a po jejim zaniku
@@ -218,6 +220,7 @@ namespace GLibpp::Host
             P::saveImage(file, 1u, 1u, gray);
             { P::executableDirectory() } -> std::same_as<std::filesystem::path>;
             { P::setThreadPriority(ThreadPriority::Highest) } noexcept;
+            { P::physicalCoreCount() } noexcept -> std::same_as<uint32_t>;
             { P::writeLog(Core::LogLevel::Info, std::string_view()) } noexcept;
         };
 

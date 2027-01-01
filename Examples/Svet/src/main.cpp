@@ -404,7 +404,7 @@ namespace
                 { SceneWorld::kHandSection, Weather::kWeatherSection, Weather::kZonesSection, Particles::kParticlesSection,
                   SolidWorld::kCollisionSection },
                 { Particles::kEmitterComponent });
-            SceneWorld::World world = SceneWorld::Builder(context.assets, context.resources, kHandParts).build(scene);
+            SceneWorld::World world = SceneWorld::Builder(context.assets, context.resources, context.tasks, kHandParts).build(scene);
             if (start.torch && world.hand.empty())
             {
                 throw std::runtime_error("Svet: --torch potrebuje ve scene cast hand");
@@ -415,10 +415,10 @@ namespace
             const auto solidBegan = std::chrono::steady_clock::now();
             const Assets::SceneSection* const collision = scene.section(SolidWorld::kCollisionSection);
             const std::vector<Assets::MeshInstance> obstacles = collision
-                ? SolidWorld::collisionPiecesOf(collision->value, context.assets)
+                ? SolidWorld::collisionPiecesOf(collision->value, context.assets, context.tasks)
                 : SolidWorld::solidPiecesOf(context.resources, world.pieces);
             facts.ownCollision = collision != nullptr;
-            solid = Physics::CollisionWorld(SolidWorld::trianglesOf(context.resources, obstacles));
+            solid = Physics::CollisionWorld(SolidWorld::trianglesOf(context.resources, obstacles), context.tasks);
             facts.solidSeconds = secondsSince(solidBegan);
             facts.solidPieces = obstacles.size();
             solidPieces = context.resources.staticSetRegister(obstacles);

@@ -17,6 +17,7 @@
 #include "DemoGame.h"
 #include "ExecutableDirWin32.h"
 #include "ImageLoaderWin32.h"
+#include "ImageSaverWin32.h"
 #include "ResourceManager.h"
 #include "Utf8Path.h"
 
@@ -25,6 +26,8 @@
 #include <fstream>
 #include <memory>
 #include <stdexcept>
+#include <atomic>
+#include <mutex>
 #include <string>
 #include <system_error>
 #include <vector>
@@ -206,12 +209,105 @@ namespace
         check(b != a && images.lastPath == utf8(dir / "b" / "data") + "\\" + accented, "nacitani: cesta s diakritikou zustane v UTF-8");
     }
 
+    // soubory prectene dopredu: totez, jen driv
+    void testPrepare(const fs::path& dir)
+    {
+        for (const uint32_t threads : { 1u, 4u })
+        {
+            GLibpp::Core::TaskSystem tasks(threads);
+            Assets::ResourceManager resources;
+            std::mutex mutex;
+            std::vector<std::string> read;
+            bool fail = false;
+            const auto image = [&](const std::string& path)
+            {
+                std::lock_guard lock(mutex);
+                read.push_back(path);
+                if (fail)
+                {
+                    throw std::runtime_error("vadny obrazek: " + path);
+                }
+                Assets::TextureData t;
+                t.width = 1;
+                t.height = 1;
+                t.pixels = { path.ends_with("a.png") ? 0xFF0000AAu : 0xFF0000BBu };
+                return t;
+            };
+            AssetLoader loader(resources, image, { dir / "b" });
+            loader.setRoot("data", "scena.txt");
+            const std::string label = " (vlaken " + std::to_string(threads) + ")";
+
+            const std::string none = messageOf([&]
+            {
+                loader.prepare({ "sub/m.obj", "sub/neni.obj", "vadny.obj" }, { "a.png", "./a.png", "b.png" }, tasks);
+            });
+            check(none.empty() && meshCount(resources) == 0, "nacitani dopredu: nic neregistruje a vadny soubor preskoci" + label);
+            check(read.size() == 2, "nacitani dopredu: tentyz obrazek cte jednou" + label);
+
+            const Assets::TextureHandle b = loader.texture("b.png");
+            const Assets::TextureHandle a = loader.texture("a.png");
+            check(read.size() == 2 && resources.textureGet(a).pixels[0] == 0xFF0000AAu && resources.textureGet(b).pixels[0] == 0xFF0000BBu,
+                "nacitani dopredu: texture vezme hotova data sveho souboru" + label);
+            const Assets::MeshHandle m = loader.mesh("sub/m.obj");
+            check(resources.meshIsValid(m) && resources.meshGet(m).positions.size() == 3, "nacitani dopredu: mesh je cely" + label);
+            check(messageOf([&] { (void)loader.mesh("sub/neni.obj"); }).find("neni.obj") != std::string::npos,
+                "nacitani dopredu: chybejici soubor ohlasi az ten, kdo ho chce" + label);
+
+            loader.prepare({}, { "a.png" }, tasks);
+            check(read.size() == 2, "nacitani dopredu: zaregistrovany soubor se uz necte" + label);
+
+            fail = true;
+            loader.prepare({}, { "c.png" }, tasks);
+            fail = false;
+            check(resources.textureIsValid(loader.texture("c.png")) && read.size() == 4,
+                "nacitani dopredu: co se neprecetlo, zkusi se znovu" + label);
+
+            loader.prepare({}, { "vysky.png" }, tasks);
+            check(resources.textureIsValid(loader.normalMapFromHeight("vysky.png", 0.1f)) && read.size() == 5,
+                "nacitani dopredu: normalova mapa pouzije hotovy obrazek" + label);
+            check(resources.textureIsValid(loader.normalMapFromHeight("vysky.png", 0.2f)) && read.size() == 6,
+                "nacitani dopredu: hotova data se vydaji jednou, dalsi zajemce cte znovu" + label);
+        }
+    }
+
+    // skutecny dekoder z vice vlaken naraz
+    void testDecoderOnThreads(const fs::path& dir)
+    {
+        constexpr uint32_t kSide = 48;
+        constexpr size_t kImages = 8;
+        std::vector<std::string> files;
+        for (size_t i = 0; i < kImages; ++i)
+        {
+            const fs::path file = dir / ("soubezne" + std::to_string(i) + ".png");
+            const std::vector<uint32_t> pixels(size_t(kSide) * kSide, 0xFF102030u + uint32_t(i));
+            Platform::ImageSaverWin32::Save(file, kSide, kSide, pixels.data());
+            files.push_back(utf8(file));
+        }
+        GLibpp::Core::TaskSystem tasks(8);
+        std::atomic<int> good{ 0 };
+        constexpr size_t kLoads = 400;
+        tasks.parallelFor(kLoads, 1, [&](size_t begin, size_t end)
+        {
+            for (size_t i = begin; i < end; ++i)
+            {
+                const Assets::TextureData image = Platform::ImageLoaderWin32::Load(files[i % kImages]);
+                const std::vector<uint32_t> expected(size_t(kSide) * kSide, 0xFF102030u + uint32_t(i % kImages));
+                if (image.width == kSide && image.pixels == expected)
+                {
+                    ++good;
+                }
+            }
+        });
+        check(good == int(kLoads), "nacitani: dekoder obrazku jde volat z vice vlaken naraz");
+    }
+
     void testDemoSetup()
     {
         Assets::ResourceManager resources;
         AssetLoader loader(resources, [](const std::string& path) { return Platform::ImageLoaderWin32::Load(path); },
             { GLibppTests::detail::repoRoot() });
-        Host::SetupContext context{ resources, 64, 48, loader };
+        GLibpp::Core::TaskSystem tasks(1);
+        Host::SetupContext context{ resources, 64, 48, loader, tasks };
         DemoGame game;
         game.world = WorldParams::ForScale(8);   // nejvetsi svet: cela scena
         game.panelShader = Assets::FragmentShaderId::Solid;
@@ -372,6 +468,8 @@ namespace GLibppTests
         testRoot(dir);
         testMesh(dir);
         testTexture(dir);
+        testPrepare(dir);
+        testDecoderOnThreads(dir);
         testDemoSetup();
     }
 

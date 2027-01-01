@@ -105,8 +105,10 @@ namespace SceneWorld
     public:
 
         // maxHandParts = z kolika dilu se smi skladat model v ruce
-        Builder(Assets::AssetLoader& assets, Assets::ResourceManager& resources, size_t maxHandParts)
+        Builder(Assets::AssetLoader& assets, Assets::ResourceManager& resources, Core::TaskSystem& tasks,
+                size_t maxHandParts)
             : m_assets(assets)
+            , m_tasks(tasks)
             , m_resources(resources)
             , m_maxHandParts(maxHandParts)
         {
@@ -123,6 +125,7 @@ namespace SceneWorld
             }
             m_world.boundsMin = scene.bounds->min;
             m_world.boundsMax = scene.bounds->max;
+            readFiles();
 
             for (const Assets::ScenePieces& pieces : scene.pieces)
             {
@@ -175,6 +178,49 @@ namespace SceneWorld
         std::runtime_error invalid(const std::string& what) const
         {
             return std::runtime_error("Svet: " + m_scene->document->name() + " " + what);
+        }
+
+        // Soubory vsech kusu a modelu najednou na vice vlaknech.
+        void readFiles()
+        {
+            std::vector<std::string> meshes;
+            std::vector<std::string> images;
+            const auto addMaterial = [&](const std::string& name)
+            {
+                const auto known = m_scene->materialIndex.find(name);
+                if (known == m_scene->materialIndex.end())
+                {
+                    return;
+                }
+                const Assets::SceneMaterial& material = m_scene->materials[known->second];
+                if (!material.texture.empty())
+                {
+                    images.push_back(material.texture);
+                }
+                // jen jedno z obojiho, jako normalMapOf
+                const std::string& relief = material.heightMap.empty() ? material.normalMap : material.heightMap;
+                if (!relief.empty())
+                {
+                    images.push_back(relief);
+                }
+            };
+            for (const Assets::ScenePieces& pieces : m_scene->pieces)
+            {
+                meshes.insert(meshes.end(), pieces.meshes.begin(), pieces.meshes.end());
+                addMaterial(pieces.material);
+            }
+            for (const Assets::SceneModel& model : m_scene->models)
+            {
+                for (const Assets::ScenePart& part : model.parts)
+                {
+                    if (!part.mesh.empty())
+                    {
+                        meshes.push_back(part.mesh);
+                    }
+                    addMaterial(part.material);
+                }
+            }
+            m_assets.prepare(meshes, images, m_tasks);
         }
 
         // ---- kusy a modely ----
@@ -456,6 +502,7 @@ namespace SceneWorld
         }
 
         Assets::AssetLoader& m_assets;
+        Core::TaskSystem& m_tasks;
         Assets::ResourceManager& m_resources;
         size_t m_maxHandParts;
 

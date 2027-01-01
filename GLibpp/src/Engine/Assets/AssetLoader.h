@@ -5,6 +5,7 @@
 #include "NormalMap.h"
 #include "ResourceHandles.h"
 #include "ResourceManager.h"
+#include "TaskSystem.h"
 #include "TextureData.h"
 #include "Utf8Path.h"
 
@@ -12,6 +13,8 @@
 #include <filesystem>
 #include <functional>
 #include <map>
+#include <optional>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -27,7 +30,7 @@ namespace GLibpp::Assets
     // slozku s daty a tentyz soubor nacte jen jednou.
     //
     // Vytvari ho hostitel a hra ho dostane v Game::setup (SetupContext::assets).
-    // Plati jen behem setup a jen na vlakne logiky: registruje do
+    // Plati jen behem setup a jen na vlakne logiky (ctou a dekoduji i vlakna tasks, viz prepare): registruje do
     // ResourceManageru, ktery se potom zmrazi. Obsah streamovanych textur
     // nenacita (to dela Render::TextureStreaming za behu) - hra si tu jen
     // vyzada jejich cestu (path) a zjisti, zda soubor existuje (exists).
@@ -46,6 +49,7 @@ namespace GLibpp::Assets
 
         // dekoder obrazku (cesta v UTF-8 -> data); dodava ho hostitel, aby
         // assety nezavisely na platforme. Selhani hlasi vyjimkou s cestou.
+        // prepare ho vola z vice vlaken naraz.
         using ImageLoad = std::function<TextureData(const std::string& path)>;
 
         // vykresleni systemoveho pisma, dodava ho hostitel ze stejneho duvodu.
@@ -167,6 +171,20 @@ namespace GLibpp::Assets
             return std::filesystem::is_regular_file(resolve(file), ignored);
         }
 
+        // Precte a dekoduje soubory dopredu na vice vlaknech; kdyz se vrati, maji
+        // je mesh(), texture() a normalMapFromHeight() hotove. Jen zrychleni:
+        // nic neregistruje, poradi i handly urcuji dal az ona volani. Soubor,
+        // ktery precist nejde, preskoci - ohlasi ho az to, kdo ho chce. Co si
+        // nikdo nevezme, drzi pamet do konce setup. Hotova data se vydaji jednou,
+        // dalsi zajemce (jina hloubka normalove mapy) soubor cte znovu.
+        void prepare(const std::vector<std::string>& modelFiles, const std::vector<std::string>& imageFiles,
+                     Core::TaskSystem& tasks)
+        {
+            const auto loadMesh = [this](const std::string& path) { return loadMeshFile(path); };
+            prepareInto(m_readyMeshes, modelFiles, m_meshes, tasks, loadMesh);
+            prepareInto(m_readyImages, imageFiles, m_textures, tasks, m_imageLoad);
+        }
+
         // Mesh ze souboru modelu (.obj, .glmesh - viz ModelImporter). Tentyz
         // soubor vraci tentyz handle, takze zmena meshe pres
         // ResourceManager::meshGetDynamic se projevi u vsech, kdo ho pouzivaji.
@@ -175,7 +193,8 @@ namespace GLibpp::Assets
             const auto isValid = [this](MeshHandle h) { return m_resources.meshIsValid(h); };
             const auto load = [this](const std::string& path)
             {
-                return m_resources.meshRegister(m_importer.load(path).mesh);
+                const auto loadMesh = [this](const std::string& missing) { return loadMeshFile(missing); };
+                return m_resources.meshRegister(taken(m_readyMeshes, path, loadMesh));
             };
             return cached(m_meshes, resolve(file), isValid, load);
         }
@@ -188,7 +207,7 @@ namespace GLibpp::Assets
             const auto isValid = [this](TextureHandle h) { return m_resources.textureIsValid(h); };
             const auto load = [this](const std::string& path)
             {
-                return m_resources.textureRegister(m_imageLoad(path));
+                return m_resources.textureRegister(taken(m_readyImages, path, m_imageLoad));
             };
             return cached(m_textures, resolve(file), isValid, load);
         }
@@ -204,7 +223,7 @@ namespace GLibpp::Assets
             const auto isValid = [this](TextureHandle h) { return m_resources.textureIsValid(h); };
             const auto load = [this, depth](const std::string& path)
             {
-                return m_resources.textureRegister(Assets::normalMapFromHeight(m_imageLoad(path), depth));
+                return m_resources.textureRegister(Assets::normalMapFromHeight(taken(m_readyImages, path, m_imageLoad), depth));
             };
             return cached(m_normalMaps[depth], resolve(file), isValid, load);
         }
@@ -249,6 +268,66 @@ namespace GLibpp::Assets
             return (m_root / Core::pathFromUtf8(file)).lexically_normal();
         }
 
+        // smi bezet na vice vlaknech naraz
+        Geometry::MeshData loadMeshFile(const std::string& path) const
+        {
+            return m_importer.load(path).mesh;
+        }
+
+        // Hotova data souboru z prepare (vyda je jen jednou), jinak je precte.
+        template <typename Data, typename Load>
+        static Data taken(std::map<std::string, Data>& ready, const std::string& path, Load&& load)
+        {
+            const auto found = ready.find(path);
+            if (found == ready.end())
+            {
+                return load(path);
+            }
+            Data data = std::move(found->second);
+            ready.erase(found);
+            return data;
+        }
+
+        // Soubory, ktere jeste nejsou v known ani v ready, precte do ready.
+        template <typename Data, typename HandleT, typename Load>
+        void prepareInto(std::map<std::string, Data>& ready, const std::vector<std::string>& files,
+                         const std::map<std::filesystem::path, HandleT>& known, Core::TaskSystem& tasks, const Load& load) const
+        {
+            std::set<std::string> wanted;
+            for (const std::string& file : files)
+            {
+                const std::filesystem::path path = resolve(file);
+                std::string text = Core::pathToUtf8(path);
+                if (!known.contains(path) && !ready.contains(text))
+                {
+                    wanted.insert(std::move(text));
+                }
+            }
+            const std::vector<std::string> paths(wanted.begin(), wanted.end());
+            std::vector<std::optional<Data>> read(paths.size());
+            tasks.parallelFor(paths.size(), 1, [&](size_t begin, size_t end)
+            {
+                for (size_t i = begin; i < end; ++i)
+                {
+                    try
+                    {
+                        read[i] = load(paths[i]);
+                    }
+                    catch (const std::exception&)
+                    {
+                        // znovu a s hlasenim ho zkusi taken()
+                    }
+                }
+            });
+            for (size_t i = 0; i < paths.size(); ++i)
+            {
+                if (read[i])
+                {
+                    ready.emplace(paths[i], std::move(*read[i]));
+                }
+            }
+        }
+
         template <typename HandleT, typename IsValid, typename Load>
         static HandleT cached(std::map<std::filesystem::path, HandleT>& cache, const std::filesystem::path& path,
                               IsValid&& isValid, Load&& load)
@@ -274,6 +353,8 @@ namespace GLibpp::Assets
         ModelImporter m_importer;
         std::map<std::filesystem::path, MeshHandle> m_meshes;
         std::map<std::filesystem::path, TextureHandle> m_textures;
+        std::map<std::string, Geometry::MeshData> m_readyMeshes;   // z prepare, podle cele cesty
+        std::map<std::string, TextureData> m_readyImages;
         std::vector<LoadedFont> m_fonts;   // je jich par, hleda se prochazenim
         std::map<float, std::map<std::filesystem::path, TextureHandle>> m_normalMaps;   // podle hloubky
     };

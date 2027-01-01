@@ -55,6 +55,8 @@ namespace HostRunTest
             std::thread::id thread;
         };
 
+        uint32_t cores = 1;   // fyzickych jader; 1 = pri startu zadna pracovni vlakna
+
         std::mutex mutex;
         std::vector<Event> events;
 
@@ -331,6 +333,11 @@ namespace HostRunTest
         {
             world->once("slozka programu");
             return {};
+        }
+
+        static uint32_t physicalCoreCount() noexcept
+        {
+            return world->cores;
         }
 
         static void writeLog(Core::LogLevel, std::string_view line) noexcept
@@ -657,6 +664,40 @@ namespace HostRunTest
         }
     }
 
+    // vlakna pro praci hry pri startu
+    void testSetupTasks()
+    {
+        World w;
+        uint32_t threads = 0;
+        int sum = 0;
+        w.setup = [&](Host::SetupContext& context)
+        {
+            threads = context.tasks.threadCount();
+            std::atomic<int> total{ 0 };
+            context.tasks.parallelFor(100, 1, [&](size_t begin, size_t end) { total += int(end - begin); });
+            sum = total;
+        };
+        w.step = [](Host::LogicStep& step) { step.requestQuit(); };
+        Host::Settings settings;
+        w.cores = 2;
+        check(run(w, settings).error.empty() && threads == 2 && sum == 100, "Host::run: pocet vlaken pro start je podle jader procesoru");
+
+        // kolik vlaken ma prioritu pod beznou, kdyz smi pracovat workerThreads
+        const auto lowWith = [&](uint32_t workerThreads)
+        {
+            World other;
+            other.setup = w.setup;
+            other.step = w.step;
+            settings.workerThreads = workerThreads;
+            const bool good = run(other, settings).error.empty() && threads == workerThreads && sum == 100;
+            check(good, "Host::run: workerThreads urci pocet vlaken pro start");
+            return std::count_if(other.priorities.begin(), other.priorities.end(),
+                [](const World::Priority& p) { return p.value == Host::ThreadPriority::BelowNormal; });
+        };
+        const auto lowAlone = lowWith(1);
+        check(lowWith(3) == lowAlone + 2, "Host::run: pracovni vlakna startu maji prioritu pod beznou");
+    }
+
     // co hra a vykreslovani dostanou od platformy pres hostitele
     void testPlatformServices()
     {
@@ -811,6 +852,7 @@ namespace GLibppTests
         HostRunTest::testFailures();
         HostRunTest::testWindowEvents();
         HostRunTest::testPlatformServices();
+        HostRunTest::testSetupTasks();
         HostRunTest::testScreenshot();
         HostRunTest::testController();
     }

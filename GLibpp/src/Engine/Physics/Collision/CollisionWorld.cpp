@@ -2,6 +2,7 @@
 
 #include "Contract.h"
 #include "Log.h"
+#include "TaskSystem.h"
 #include "TriangleGeometry.h"
 
 #include <algorithm>
@@ -63,6 +64,16 @@ namespace GLibpp::Physics
 
     CollisionWorld::CollisionWorld(const std::vector<CollisionTriangle>& triangles)
     {
+        buildAll(triangles, nullptr);
+    }
+
+    CollisionWorld::CollisionWorld(const std::vector<CollisionTriangle>& triangles, Core::TaskSystem& tasks)
+    {
+        buildAll(triangles, &tasks);
+    }
+
+    void CollisionWorld::buildAll(const std::vector<CollisionTriangle>& triangles, Core::TaskSystem* tasks)
+    {
         m_triangles.reserve(triangles.size());
         for (const CollisionTriangle& triangle : triangles)
         {
@@ -82,8 +93,9 @@ namespace GLibpp::Physics
         m_triangles.shrink_to_fit();
         if (!m_triangles.empty())
         {
-            build(0, uint32_t(m_triangles.size()));
-            m_nodes.shrink_to_fit();
+            const uint32_t count = uint32_t(m_triangles.size());
+            m_nodes.resize(nodeCount(count));
+            build(0, 0, count, tasks);
         }
     }
 
@@ -113,9 +125,24 @@ namespace GLibpp::Physics
         return { corner(0), corner(1), corner(2) };
     }
 
-    uint32_t CollisionWorld::build(uint32_t first, uint32_t count)
+    uint32_t CollisionWorld::nodeCount(uint32_t count) noexcept
     {
-        const uint32_t index = uint32_t(m_nodes.size());
+        // Po level pulenich je 2^level casti velkych count / 2^level, zbytek
+        // z nich je o jeden vetsi. Hledame prvni uroven, kde uz jsou to listy.
+        uint32_t level = 0;
+        while ((count >> level) > kLeafSize)
+        {
+            ++level;
+        }
+        const uint32_t parts = 1u << level;
+        // vetsi z casti se do listu nevejdou a puli se jeste jednou
+        const uint32_t tooLarge = (count >> level) == kLeafSize ? count & (parts - 1) : 0;
+        const uint32_t leaves = parts + tooLarge;
+        return 2 * leaves - 1;
+    }
+
+    void CollisionWorld::build(uint32_t index, uint32_t first, uint32_t count, Core::TaskSystem* tasks)
+    {
         Node node{};
         for (int axis = 0; axis < 3; ++axis)
         {
@@ -132,10 +159,11 @@ namespace GLibpp::Physics
         }
         node.first = first;
         node.count = count;
-        m_nodes.push_back(node);
+        Node& stored = m_nodes[index];
+        stored = node;
         if (count <= kLeafSize)
         {
-            return index;
+            return;
         }
 
         // rozdelit na pul podle stredu v nejdelsi ose
@@ -158,11 +186,24 @@ namespace GLibpp::Physics
             return center(left) < center(right);
         };
         std::nth_element(begin, begin + half, begin + count, isBefore);
-        build(first, half);   // potomek hned za timto uzlem
-        const uint32_t right = build(first + half, count - half);
-        m_nodes[index].first = right;
-        m_nodes[index].count = 0;
-        return index;
+        const uint32_t left = index + 1;
+        const uint32_t right = left + nodeCount(half);
+        stored.first = right;
+        stored.count = 0;
+
+        // pod touhle velikosti uz by rozdelovani stalo vic, nez usetri
+        constexpr uint32_t kSmallestShared = 8192;
+        if (!tasks || count < kSmallestShared)
+        {
+            build(left, first, half, nullptr);
+            build(right, first + half, count - half, nullptr);
+            return;
+        }
+        // pulky nemaji spolecny zadny trojuhelnik ani uzel
+        Core::TaskGroup group(*tasks);
+        group.run([=, this]() { build(left, first, half, tasks); });
+        build(right, first + half, count - half, tasks);
+        group.wait();
     }
 
 }

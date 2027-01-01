@@ -607,7 +607,8 @@ namespace
         void start()
         {
             Assets::AssetLoader assets(resources, {}, {});
-            SetupContext context{ resources, 640, 360, assets };
+            GLibpp::Core::TaskSystem tasks(1);
+            SetupContext context{ resources, 640, 360, assets, tasks };
             logic.start(context);
         }
 

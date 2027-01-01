@@ -75,6 +75,7 @@ $demoGame = "Examples\Auto\src\DemoGame.h"
 $orbitLook = "Examples\Auto\src\OrbitLook.h"
 $bicycle = "GLibpp\src\Engine\Physics\Bicycle\BicycleModel.h"
 $collisionWorld = "GLibpp\src\Engine\Physics\Collision\CollisionWorld.h"
+$taskSystem = "GLibpp\src\Engine\Core\TaskSystem.h"
 $collisionWorldCpp = "GLibpp\src\Engine\Physics\Collision\CollisionWorld.cpp"
 $character = "GLibpp\src\Engine\Physics\Collision\Character.cpp"
 $sphereMotion = "GLibpp\src\Engine\Physics\Collision\SphereMotion.cpp"
@@ -791,6 +792,44 @@ $mutations = @(
         @{ Old = 'model(0.384f, 2.800f, 1.965f,'
            New = 'model(0.384f, 2.800f, 1.7f,' }) },
 
+    @{ Name = "kolize: pulky stromu na vlaknech sahaji na tytez uzly"; File = $collisionWorldCpp; Edits = @(
+        @{ Old = 'const uint32_t right = left + nodeCount(half);'
+           New = 'const uint32_t right = left + nodeCount(half) - 1;' }) },
+    @{ Name = "kolize: pocet uzlu nepocita vetsi casti"; File = $collisionWorldCpp; Edits = @(
+        @{ Old = 'const uint32_t leaves = parts + tooLarge;'
+           New = 'const uint32_t leaves = parts;' }) },
+    @{ Name = "ulohy: cekajici nepomaha"; File = $taskSystem; Edits = @(
+        @{ Old = 'if (mine == system.waiting.rend())'
+           New = 'if (true)' }) },
+    @{ Name = "ulohy: vyjimka se ztrati"; File = $taskSystem; Edits = @(
+        @{ Old = 'group.error = failure;'
+           New = '' }) },
+    @{ Name = "ulohy: po vyjimce se pokracuje"; File = $taskSystem; Edits = @(
+        @{ Old = 'const bool wanted = !group.error;'
+           New = 'const bool wanted = true;' }) },
+    @{ Name = "ulohy: zanik skupiny neceka"; File = $taskSystem; Edits = @(
+        @{ Old = 'system.changed.wait(lock, [this]() { return unfinished == 0; });'
+           New = '' }) },
+    @{ Name = "ulohy: zanik skupiny necha nezacate"; File = $taskSystem; Edits = @(
+        @{ Old = 'if (mine == system.waiting.end())'
+           New = 'if (true)' }) },
+    @{ Name = "ulohy: ven jde posledni vyjimka"; File = $taskSystem; Edits = @(
+        @{ Old = 'if (failure && !group.error)'
+           New = 'if (failure)' }) },
+    @{ Name = "ulohy: zahozena uloha se rusi pod zamkem"; File = $taskSystem; Edits = @(
+        @{ Old = '                lock.unlock();
+                dropped = nullptr;   // co uloha drzi, se rusi mimo zamek
+                lock.lock();'
+           New = '                dropped = nullptr;' }) },
+    @{ Name = "ulohy: posledni kus chybi"; File = $taskSystem; Edits = @(
+        @{ Old = 'begin < count; begin += size)'
+           New = 'begin + size <= count; begin += size)' }) },
+    @{ Name = "ulohy: kusy podle poctu vlaken"; File = $taskSystem; Edits = @(
+        @{ Old = 'constexpr size_t kMostPieces = 256;'
+           New = 'const size_t kMostPieces = threadCount();' }) },
+    @{ Name = "hostitel: workerThreads se necte"; File = $hostRun; Edits = @(
+        @{ Old = 'settings.workerThreads > 0 ? settings.workerThreads : OS::physicalCoreCount()'
+           New = 'OS::physicalCoreCount()' }) },
     @{ Name = "kolize: strom nenavstivi pravou polovinu"; File = $collisionWorld; Edits = @(
         @{ Old = 'waiting[waitingCount++] = node.first;
 '
@@ -4056,6 +4095,21 @@ $mutations = @(
            New = 'm_x = x;' }) },
 
     # nacitani ze souboru (Registr-5), zamek kurzoru (Test-14), diakritika v hlasenich (Chyba-25)
+    @{ Name = "nacitani dopredu: hotova data se nepouziji"; File = $assetLoader; Edits = @(
+        @{ Old = 'if (found == ready.end())'
+           New = 'if (true)' }) },
+    @{ Name = "nacitani dopredu: hotova data se vydaji dvakrat"; File = $assetLoader; Edits = @(
+        @{ Old = 'ready.erase(found);'
+           New = '' }) },
+    @{ Name = "nacitani dopredu: vadny soubor start zastavi"; File = $assetLoader; Edits = @(
+        @{ Old = 'catch (const std::exception&)'
+           New = 'catch (const std::logic_error&)' }) },
+    @{ Name = "nacitani dopredu: cte i zaregistrovane"; File = $assetLoader; Edits = @(
+        @{ Old = 'if (!known.contains(path) && !ready.contains(text))'
+           New = 'if (!ready.contains(text))' }) },
+    @{ Name = "nacitani dopredu: data jineho souboru"; File = $assetLoader; Edits = @(
+        @{ Old = 'ready.emplace(paths[i], std::move(*read[i]));'
+           New = 'ready.emplace(paths[paths.size() - 1 - i], std::move(*read[i]));' }) },
     @{ Name = "nacitani: znacka slozky se nehlida"; File = $assetLoader; Edits = @(
         @{ Old = 'is_regular_file(candidate / markerPath, ignored)'
            New = 'is_directory(candidate, ignored)' }) },

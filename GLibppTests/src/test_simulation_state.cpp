@@ -228,7 +228,8 @@ namespace SimulationTest
         void start()
         {
             Assets::AssetLoader assets(resources, {}, {});
-            Host::SetupContext context{ resources, 32, 32, assets };
+            GLibpp::Core::TaskSystem tasks(1);
+            Host::SetupContext context{ resources, 32, 32, assets, tasks };
             logic.start(context);
         }
 
@@ -355,7 +356,8 @@ namespace SimulationTest
         Render::TextureStreaming streaming{ resources, {} };
         Host::LogicPipeline<CounterGame> logic{ game, input, streaming, states };
         Assets::AssetLoader assets(resources, {}, {});
-        Host::SetupContext context{ resources, 32, 32, assets };
+        GLibpp::Core::TaskSystem tasks(1);
+        Host::SetupContext context{ resources, 32, 32, assets, tasks };
         logic.start(context);
         logic.step(kTick, 0.25);
         states.update_reader();

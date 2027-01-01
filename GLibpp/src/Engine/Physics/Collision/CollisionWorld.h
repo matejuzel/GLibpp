@@ -8,6 +8,11 @@
 #include <cstdint>
 #include <vector>
 
+namespace GLibpp::Core
+{
+    class TaskSystem;
+}
+
 namespace GLibpp::Physics
 {
 
@@ -48,6 +53,9 @@ namespace GLibpp::Physics
 
         // Trojuhelniky bez plochy a s nekonecnymi souradnicemi vynecha.
         explicit CollisionWorld(const std::vector<CollisionTriangle>& triangles);
+
+        // Totez na vice vlaknech; vysledek je stejny na kazdem poctu.
+        CollisionWorld(const std::vector<CollisionTriangle>& triangles, Core::TaskSystem& tasks);
 
         size_t triangleCount() const noexcept
         {
@@ -124,8 +132,13 @@ namespace GLibpp::Physics
         static bool touches(const PackedTriangle& triangle, const CollisionBox& box) noexcept;
         static CollisionTriangle unpacked(const PackedTriangle& triangle) noexcept;
 
-        // postavi podstrom nad trojuhelniky first az first + count, vrati jeho uzel
-        uint32_t build(uint32_t first, uint32_t count);
+        // kolik uzlu ma podstrom nad count trojuhelniky (count > 0)
+        static uint32_t nodeCount(uint32_t count) noexcept;
+
+        // Do uzlu index a dalsich nodeCount(count) - 1 postavi podstrom nad
+        // trojuhelniky first az first + count. tasks smi byt nullptr.
+        void build(uint32_t index, uint32_t first, uint32_t count, Core::TaskSystem* tasks);
+        void buildAll(const std::vector<CollisionTriangle>& triangles, Core::TaskSystem* tasks);
 
         std::vector<PackedTriangle> m_triangles;
         std::vector<Node> m_nodes;   // prvni je koren

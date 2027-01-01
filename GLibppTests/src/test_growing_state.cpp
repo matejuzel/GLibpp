@@ -199,7 +199,8 @@ namespace GrowingTest
         void start()
         {
             Assets::AssetLoader assets(resources, {}, {});
-            Host::SetupContext context{ resources, 32, 32, assets };
+            GLibpp::Core::TaskSystem tasks(1);
+            Host::SetupContext context{ resources, 32, 32, assets, tasks };
             logic.start(context);
             pipeline = std::make_unique<Pipeline>(backend, resources, game, states, 1.0 / kTick, 32, 32);
             pipeline->uploadResources();

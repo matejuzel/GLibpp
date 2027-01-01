@@ -24,6 +24,7 @@
 #include "LogicSnapshot.h"
 #include "ResourceManager.h"
 #include "RunState.h"
+#include "TaskSystem.h"
 #include "TimeManager.h"
 #include "TextureStreaming.h"
 #include "Utf8Path.h"
@@ -451,11 +452,15 @@ namespace GLibpp::Host
                         [](const std::string& path) { return OS::loadImage(path); },
                         Assets::AssetLoader::defaultSearchDirectories(workingDirectory, OS::executableDirectory()),
                         [](const Assets::FontRequest& request) { return OS::loadFont(request); });
+                    // pracovni vlakna ziji jen po dobu setup
+                    Core::TaskSystem tasks(settings.workerThreads > 0 ? settings.workerThreads : OS::physicalCoreCount(),
+                        []() { OS::setThreadPriority(ThreadPriority::BelowNormal); });
                     SetupContext setupContext{
                         .resources = resources,
                         .width = platform.clientWidth(),
                         .height = platform.clientHeight(),
                         .assets = assetLoader,
+                        .tasks = tasks,
                         .logicHz = logicHz,
                     };
                     if (settings.console.enabled || settings.fpsCounter)

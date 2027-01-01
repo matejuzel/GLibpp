@@ -66,8 +66,16 @@ namespace SolidWorld
     }
 
     // Kolizni model ze sceny, ve stejnem tvaru jako solidPiecesOf.
-    inline std::vector<Assets::MeshInstance> collisionPiecesOf(const Core::JsonValue& section, Assets::AssetLoader& assets)
+    inline std::vector<Assets::MeshInstance> collisionPiecesOf(const Core::JsonValue& section, Assets::AssetLoader& assets,
+        Core::TaskSystem& tasks)
     {
+        std::vector<std::string> meshes;
+        for (const Core::JsonValue& item : section.items())
+        {
+            meshes.emplace_back(item.required("mesh").text());
+        }
+        assets.prepare(meshes, {}, tasks);
+
         std::vector<Assets::MeshInstance> solid;
         for (const Core::JsonValue& item : section.items())
         {

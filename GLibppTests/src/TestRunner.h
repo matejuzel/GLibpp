@@ -85,5 +85,6 @@ namespace GLibppTests
     void runContractTests();
     void runCarTests();
     void runCollisionTests();
+    void runTaskTests();
 
 }

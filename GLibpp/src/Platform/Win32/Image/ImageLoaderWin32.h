@@ -19,6 +19,8 @@ namespace Gdiplus
 #include <gdiplus.h>
 #pragma comment(lib, "gdiplus.lib")
 
+#include <cstdint>
+#include <mutex>
 #include <stdexcept>
 #include <string>
 
@@ -27,9 +29,8 @@ namespace GLibpp::Platform
 
     // Nacteni obrazku ze souboru do kanonickych ARGB dat pres GDI+.
     // GDI+ je soucast Windows (zadna externi zavislost - stejna filozofie jako
-    // DIB/DWM) a dekoduje JPEG, PNG, BMP i GIF. Kazde volani si GDI+ spusti
-    // a zase ukonci (cena se nemerila; vola se jen pri nacitani, nikdy ze
-    // snimku).
+    // DIB/DWM) a dekoduje JPEG, PNG, BMP i GIF. Bezi, jen dokud se neco
+    // nacita (cena spusteni se nemerila; vola se jen pri nacitani, nikdy ze snimku).
     struct ImageLoaderWin32
     {
 
@@ -37,35 +38,16 @@ namespace GLibpp::Platform
         // dynamic = false); vysledek splnuje TextureData::isValid. Cesta je v
         // UTF-8. Pruhlednost zustane v alfe (u formatu bez ni 0xFF); u GIF se
         // bere prvni snimek.
-        // Volaji ho hra v Game::setup (vlakno logiky) i pracovni vlakno
-        // streamovanych textur za behu (Host.h, TextureStreaming) - smi se
-        // volat z libovolneho vlakna. Soubezna volani se nezkousela: kazde
-        // volani spousti a ukoncuje GDI+, jehoz stav je pro proces spolecny
-        // (dnes soubezne nevola nikdo - setup skonci driv, nez hra muze o
-        // streaming pozadat, a pracovni vlakno je jedno).
+        // Smi se volat z libovolneho vlakna, i z vice naraz: kazde volani ma
+        // svuj obrazek a spousteni i ukonceni GDI+, ktere je pro proces
+        // spolecne, hlida zamek.
         // Selhani (soubor chybi, neni obrazek, nulovy rozmer, GDI+ se
         // nespusti): std::runtime_error s cestou. Pri setup je to chyba
         // prostredi pri startu; streaming ji chyta a hlasi jako selhani za
         // behu (misto zustane na nahradni texture).
         static Assets::TextureData Load(const std::string& path)
         {
-            struct GdiplusSession
-            {
-                ULONG_PTR token = 0;
-                GdiplusSession()
-                {
-                    Gdiplus::GdiplusStartupInput input;
-                    if (Gdiplus::GdiplusStartup(&token, &input, nullptr) != Gdiplus::Ok)
-                    {
-                        throw std::runtime_error("GdiplusStartup selhal");
-                    }
-                }
-
-                ~GdiplusSession()
-                {
-                    Gdiplus::GdiplusShutdown(token);
-                }
-            } session;
+            const GdiplusUse session;
 
             Gdiplus::Bitmap bitmap(toWide(path).c_str());
             if (bitmap.GetLastStatus() != Gdiplus::Ok)
@@ -107,6 +89,43 @@ namespace GLibpp::Platform
         }
 
     private:
+
+        // GDI+ bezi, dokud zije aspon jeden; prvni ho spusti, posledni ukonci.
+        class GdiplusUse
+        {
+            static inline std::mutex mutex;
+            static inline uint32_t users = 0;
+            static inline ULONG_PTR token = 0;
+
+        public:
+
+            GdiplusUse()
+            {
+                std::lock_guard lock(mutex);
+                if (users == 0)
+                {
+                    Gdiplus::GdiplusStartupInput input;
+                    if (Gdiplus::GdiplusStartup(&token, &input, nullptr) != Gdiplus::Ok)
+                    {
+                        throw std::runtime_error("GdiplusStartup selhal");
+                    }
+                }
+                ++users;
+            }
+
+            ~GdiplusUse()
+            {
+                std::lock_guard lock(mutex);
+                --users;
+                if (users == 0)
+                {
+                    Gdiplus::GdiplusShutdown(token);
+                }
+            }
+
+            GdiplusUse(const GdiplusUse&) = delete;
+            GdiplusUse& operator=(const GdiplusUse&) = delete;
+        };
 
         static std::wstring toWide(const std::string& utf8)
         {

@@ -590,6 +590,9 @@
     <ClInclude Include="src\Platform\Win32\ExecutableDirWin32.h">
       <Filter>Zdrojové soubory\Platform\Win32</Filter>
     </ClInclude>
+    <ClInclude Include="src\Platform\Win32\ProcessorWin32.h">
+      <Filter>Zdrojové soubory\Platform\Win32</Filter>
+    </ClInclude>
     <ClInclude Include="src\Platform\Win32\LogConsoleWin32.h">
       <Filter>Zdrojové soubory\Platform\Win32</Filter>
     </ClInclude>
@@ -747,6 +750,9 @@
       <Filter>Zdrojové soubory\Engine\Core</Filter>
     </ClInclude>
     <ClInclude Include="src\Engine\Core\RunState.h">
+      <Filter>Zdrojové soubory\Engine\Core</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Engine\Core\TaskSystem.h">
       <Filter>Zdrojové soubory\Engine\Core</Filter>
     </ClInclude>
     <ClInclude Include="src\Engine\Core\Sleeper.h">

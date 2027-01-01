@@ -14,6 +14,7 @@
 #include <cstdint>
 #include <limits>
 #include <optional>
+#include <random>
 #include <string>
 #include <vector>
 
@@ -24,6 +25,7 @@
 #include "MeshData.h"
 #include "Camera.h"
 #include "SphereMotion.h"
+#include "TaskSystem.h"
 #include "TriangleGeometry.h"
 #include "Mtx4.h"
 #include "Vec4.h"
@@ -214,6 +216,38 @@ namespace
         }
         check(same, "svet: dotaz najde prave ty trojuhelniky, jejichz obalka se kvadru dotyka, kazdy jednou");
         check(foundTotal > 300, "svet: dotazy neco nasly");
+    }
+
+    // stavba na vice vlaknech da tentyz strom: stejne dotazy vrati totez ve stejnem poradi
+    void testWorldOnThreads()
+    {
+        for (const size_t count : { size_t(1), size_t(4), size_t(5), size_t(9), size_t(37), size_t(1000), size_t(50000) })
+        {
+            std::mt19937 random(7);
+            std::uniform_real_distribution<float> place(-100.0f, 100.0f);
+            Triangles triangles;
+            for (size_t i = 0; i < count; ++i)
+            {
+                const Vec4 a(place(random), place(random), place(random));
+                triangles.push_back({ a, a + Vec4(1.0f, 0.0f, 0.0f, 0.0f), a + Vec4(0.0f, 1.0f, 0.5f, 0.0f) });
+            }
+            const auto visitsOf = [](const CollisionWorld& world, float reach)
+            {
+                std::vector<float> order;
+                const CollisionBox box{ .min = Vec4(-reach, -reach, -reach), .max = Vec4(reach, reach, reach) };
+                world.visitNear(box, [&](const CollisionTriangle& t) { order.insert(order.end(), { t.a.x, t.a.y, t.a.z }); });
+                return order;
+            };
+            const CollisionWorld alone(triangles);
+            bool same = visitsOf(alone, 200.0f).size() == count * 3;
+            for (const uint32_t threads : { 1u, 3u, 8u })
+            {
+                GLibpp::Core::TaskSystem tasks(threads);
+                const CollisionWorld shared(triangles, tasks);
+                same = same && visitsOf(shared, 200.0f) == visitsOf(alone, 200.0f) && visitsOf(shared, 30.0f) == visitsOf(alone, 30.0f);
+            }
+            check(same, "svet: postaveny na vice vlaknech je stejny, trojuhelniku " + std::to_string(count));
+        }
     }
 
     void testWorldInput()
@@ -870,6 +904,7 @@ namespace GLibppTests
         section("Kolize: pevny svet");
         testWorldQuery();
         testWorldInput();
+        testWorldOnThreads();
 
         section("Kolize: koule a kamera");
         testSweep();

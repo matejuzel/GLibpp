@@ -75,6 +75,7 @@ namespace
         { "demogame", &GLibppTests::runDemoGameTests },
         { "car", &GLibppTests::runCarTests },
         { "collision", &GLibppTests::runCollisionTests },
+        { "tasks", &GLibppTests::runTaskTests },
         { "meshfactory", &GLibppTests::runMeshFactoryTests },
         { "objloader", &GLibppTests::runObjLoaderTests },
         { "glmesh", &GLibppTests::runGlmeshTests },
