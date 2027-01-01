@@ -11,6 +11,7 @@
 //   interpolace otoceni kola pres hranici 0 / 2 pi; leva kola jsou z kamery
 //   za autem vlevo a kladny rejd zataci doleva, vnitrni kolo se natoci vic
 //   a odvali min (Chyba-24).
+// - Camera a FreeLook: smer pohledu nezavisi na poloze ve svete
 // - Camera: lookAtFrom, Lerp yaw po
 //   nejkratsi ceste pres hranici +-pi.
 //
@@ -24,6 +25,7 @@
 #include "BicycleModel.h"
 #include "Camera.h"
 #include "Car.h"
+#include "FreeLook.h"
 #include "Mathematics.h"
 #include "Mtx4.h"
 #include "Quaternion.h"
@@ -33,6 +35,7 @@ using GLibppTests::check;
 using GLibppTests::nearlyEqual;
 using GLibpp::Physics::BicycleModel;
 using GLibpp::Geometry::Camera;
+using GLibpp::Geometry::FreeLook;
 
 namespace
 {
@@ -464,6 +467,51 @@ namespace
             && sameMtx(Lerp(a, b, 1.0f).calculateViewMatrix(), b.calculateViewMatrix(), 1e-4f),
             "Lerp(Camera): t = 0 da kameru a, t = 1 kameru b");
     }
+
+    // Smer pohledu nesmi zaviset na tom, kde ve svete kamera stoji: 35 km od pocatku
+    // ma float krok 4 mm a v priblizeni na 1 stupen je videt i desetina tisiciny radianu.
+    void testCameraFarFromOrigin()
+    {
+        constexpr float kStep = 1e-4f;      // rad, asi pet bodu obrazu pri uhlu 1 stupen
+        constexpr int kSteps = 50;
+        FreeLook remote;
+        remote.position = Vec4(-34860.0f, 2170.0f, 28831.0f, 1.0f);
+        remote.yaw = 1.0f;
+        remote.pitch = 0.1f;
+        FreeLook central = remote;
+        central.position = Vec4(0.0f, 0.0f, 0.0f, 1.0f);
+
+        const auto sameDirections = [](const Camera& one, const Camera& other)
+        {
+            const Mtx4 a = one.calculateViewMatrix();
+            const Mtx4 b = other.calculateViewMatrix();
+            bool same = true;
+            for (int row = 0; row < 3; ++row)
+            {
+                for (int column = 0; column < 3; ++column)
+                {
+                    same = same && nearlyEqual(a.at(row, column), b.at(row, column), 1e-6f);
+                }
+            }
+            return same;
+        };
+
+        bool turnsSame = true;
+        bool blendsSame = true;
+        for (int i = 0; i < kSteps; ++i)
+        {
+            const Camera remoteBefore = remote.camera(1.0f, 1.0f, 1000.0f);
+            const Camera centralBefore = central.camera(1.0f, 1.0f, 1000.0f);
+            remote.turn(kStep, kStep);
+            central.turn(kStep, kStep);
+            const Camera remoteAfter = remote.camera(1.0f, 1.0f, 1000.0f);
+            const Camera centralAfter = central.camera(1.0f, 1.0f, 1000.0f);
+            turnsSame = turnsSame && sameDirections(remoteAfter, centralAfter);
+            blendsSame = blendsSame && sameDirections(Lerp(remoteBefore, remoteAfter, 0.5f), Lerp(centralBefore, centralAfter, 0.5f));
+        }
+        check(turnsSame, "FreeLook: smer pohledu daleko od pocatku je pri otaceni stejny jako v pocatku");
+        check(blendsSame, "Lerp(Camera): smer daleko od pocatku je stejny jako v pocatku");
+    }
 }
 
 namespace GLibppTests
@@ -486,6 +534,7 @@ namespace GLibppTests
 
         section("Jizda: Camera");
         testCamera();
+        testCameraFarFromOrigin();
     }
 
 }

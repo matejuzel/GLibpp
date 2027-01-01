@@ -79,6 +79,9 @@ struct Mtx4
     // s nim ale byt rovnobezny a eye se nesmi rovnat target - jinak vyjde
     // degenerovana (nulova) osa a matice bez varovani nepouzitelna.
     static Mtx4 LookAt(const Vec4& eye, const Vec4& target, const Vec4& up);
+    // Totez, pohled ale zadava smer (w = 0, delka libovolna). Kdo smer zna, at ho da
+    // sem: bod kousek pred kamerou se daleko od pocatku zaokrouhli a pohled skace.
+    static Mtx4 LookAlong(const Vec4& eye, const Vec4& direction, const Vec4& up);
     // Perspektivni projekce kamery hledici po -Z: fov = svisly zorny uhel v
     // RADIANECH, aspect = sirka / vyska, nearZ a farZ = vzdalenosti orezovych
     // rovin (0 < nearZ < farZ). Hloubku [nearZ, farZ] mapuje na NDC z v

@@ -82,6 +82,7 @@ $sphereMotion = "GLibpp\src\Engine\Physics\Collision\SphereMotion.cpp"
 $triangleGeometry = "GLibpp\src\Engine\Physics\Collision\TriangleGeometry.h"
 $car = "Examples\Auto\src\Car.h"
 $camera = "GLibpp\src\Engine\Geometry\Camera.h"
+$freeLook = "GLibpp\src\Engine\Geometry\FreeLook.h"
 $framePipeline = "GLibpp\src\Engine\Render\FramePipeline.h"
 $buttonStates = "GLibpp\src\Engine\Input\ButtonStates.h"
 $keyboard = "GLibpp\src\Engine\Input\Keyboard\Keyboard.h"
@@ -1096,6 +1097,18 @@ $mutations = @(
     @{ Name = "jizda: Lerp kamery vede yaw dlouhou cestou"; File = $camera; Edits = @(
         @{ Old = 'const float yawChange = std::remainder(b.yaw - a.yaw, kTwoPi);'
            New = 'const float yawChange = b.yaw - a.yaw;' }) },
+
+    @{ Name = "kamera: volny pohled zadany bodem misto smeru"; File = $freeLook; Edits = @(
+        @{ Old = 'return Camera::along(position, forward(), Vec4'
+           New = 'return Camera(position, position + forward(), Vec4' }) },
+
+    @{ Name = "kamera: matice pohledu pres bod pred kamerou"; File = $camera; Edits = @(
+        @{ Old = 'return Mtx4::LookAlong(position, direction, up);'
+           New = 'return Mtx4::LookAt(position, position + direction, up);' }) },
+
+    @{ Name = "kamera: smer po Lerp zaokrouhleny polohou"; File = $camera; Edits = @(
+        @{ Old = '        direction = forward;'
+           New = '        direction = (position + forward) - position;' }) },
 
     @{ Name = "demo: paprsek ICR se v zatacce nekresli"; File = $demoGame; Edits = @(
         @{ Old = '        {

@@ -72,7 +72,7 @@ namespace GLibpp::Geometry
         // fovRad = svisly zorny uhel v radianech, viz Camera
         Camera camera(float fovRad, float nearZ, float farZ) const
         {
-            return Camera(position, position + forward(), Vec4(0.0f, 1.0f, 0.0f, 0.0f), fovRad, nearZ, farZ);
+            return Camera::along(position, forward(), Vec4(0.0f, 1.0f, 0.0f, 0.0f), fovRad, nearZ, farZ);
         }
 
         // Mezi dvema kroky logiky; yaw se nezalamuje, takze jde rovnou.

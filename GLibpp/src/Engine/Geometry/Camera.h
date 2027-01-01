@@ -25,15 +25,17 @@ inline float nearPlaneFor(float clearance, float fovRad, float aspect) noexcept
 // nosi ve stavu hry a mezi kroky ji interpoluje pres Lerp, priklady ji
 // sestavi kazdy snimek konstruktorem).
 //
-// Pohled se zadava cilem (konstruktor, lookAtFrom). Prime prirazeni do
-// position cil neposune - posouva se pres lookAtFrom. Vektor "nahoru" se po
+// Pohled se zadava cilem (konstruktor, lookAtFrom) nebo smerem (along). Kamera si
+// pamatuje jen smer, takze je stejne presny kdekoli ve svete a prime prirazeni do
+// position ho nezmeni. Poloha presnost s dalkou od pocatku ztraci (float, v 35 km
+// 4 mm). Vektor "nahoru" se po
 // lookAtFrom a Lerp dopocita ze svisle osy sveta, takze kamera nema naklon do
 // strany; svisly pohled "nahoru" definovane nema (nekontroluje se).
 //
 // Projekce: fovRad = svisly zorny uhel v radianech, nearZ a farZ > 0 ve
 // svetovych jednotkach, matici da projection. Kresli se s ni pres
 // DrawList::setCamera.
-// Neplatne hodnoty (cil v miste kamery, nearZ <= 0) se nekontroluji.
+// Neplatne hodnoty (cil v miste kamery, nulovy smer, nearZ <= 0) se nekontroluji.
 struct Camera
 {
     // --- Data ---
@@ -48,7 +50,7 @@ public:
     // (Mtx4::Orthographic), fovRad se pak nepouzije. 0 = perspektiva.
     float orthographicHeight = 0.0f;
 private:
-    Vec4 target; // bod, na ktery se kamera diva
+    Vec4 direction; // kam se kamera diva (w = 0), delka libovolna
     Vec4 up;     // smer "nahoru" pro LookAt
 
 
@@ -61,7 +63,7 @@ public:
 
     // --- Konstruktory ---
 
-    // Poloha, cil i "nahoru" v pocatku, uhly a projekce nulove -
+    // Poloha, smer i "nahoru" nulove, uhly a projekce nulove -
     // nepouzitelna, dokud se nenastavi.
     Camera() : yaw(0.0f), pitch(0.0f), fovRad(0.0f), nearZ(0.0f), farZ(0.0f) {}
 
@@ -70,16 +72,28 @@ public:
     // radianech. Uhly yaw/pitch se dopocitaji pro Lerp.
     // tar se nesmi rovnat pos (smer by nebyl definovany).
     Camera(const Vec4& pos, const Vec4& tar, const Vec4& u, float fov, float nZ, float fZ)
-        : position(pos), target(tar), up(u), fovRad(fov), nearZ(nZ), farZ(fZ)
+        : Camera(along(pos, tar - pos, u, fov, nZ, fZ))
     {
-        // Při inicializaci přes LookAt parametry musíme dopočítat úhly yaw/pitch
-        updateAnglesFromTarget();
+    }
+
+    // Totez se smerem pohledu dir (w = 0, nenulovy, delka libovolna) misto cile.
+    static Camera along(const Vec4& pos, const Vec4& dir, const Vec4& u, float fov, float nZ, float fZ)
+    {
+        Camera camera;
+        camera.position = pos;
+        camera.direction = dir;
+        camera.up = u;
+        camera.fovRad = fov;
+        camera.nearZ = nZ;
+        camera.farZ = fZ;
+        camera.updateAnglesFromDirection();
+        return camera;
     }
 
     // Matice pohledu (svet -> prostor kamery) pro DrawList::setView.
     Mtx4 calculateViewMatrix() const
     {
-        return Mtx4::LookAt(position, target, up);
+        return Mtx4::LookAlong(position, direction, up);
     }
 
     // Matice projekce pro DrawList::setProjection; aspect = sirka / vyska obrazu
@@ -99,9 +113,9 @@ public:
     void lookAtFrom(const Vec4& pos, const Vec4& tar)
     {
         position = pos;
-        target = tar;
-        updateAnglesFromTarget();
-        updateTargetFromAngles();
+        direction = tar - pos;
+        updateAnglesFromDirection();
+        updateDirectionFromAngles();
     }
 
     Camera& operator=(const Camera& other) = default;
@@ -130,16 +144,16 @@ public:
         result.orthographicHeight = bothOrthographic
             ? a.orthographicHeight + (b.orthographicHeight - a.orthographicHeight) * t
             : b.orthographicHeight;
-        result.updateTargetFromAngles();
+        result.updateDirectionFromAngles();
         return result;
     }
 
 private:
 
-    // --- Prepocet mezi uhly a cilem ---
+    // --- Prepocet mezi uhly a smerem ---
 
-    // cil a "nahoru" z polohy a uhlu yaw/pitch
-    void updateTargetFromAngles()
+    // smer a "nahoru" z uhlu yaw/pitch
+    void updateDirectionFromAngles()
     {
         // Sférické souřadnice -> Kartézské souřadnice (Forward vektor)
         Vec4 forward;
@@ -149,8 +163,7 @@ private:
         forward.w = 0.0f;
         forward.normalize();
 
-        // Target je prostě bod kousek před kamerou
-        target = position + forward;
+        direction = forward;
 
         // Up vektor (zde fixní world up, pro stabilní FPS kameru)
         // Pro náklony (Roll) by se muselo slerpovat i Up
@@ -159,10 +172,10 @@ private:
         up = forward.cross(right).normalized();
     }
 
-    // uhly yaw/pitch ze smeru od polohy k cili (cil a "nahoru" nemeni)
-    void updateAnglesFromTarget()
+    // uhly yaw/pitch ze smeru (smer a "nahoru" nemeni)
+    void updateAnglesFromDirection()
     {
-        Vec4 dir = (target - position).normalized();
+        Vec4 dir = direction.normalized();
         pitch = std::asin(dir.y);
         yaw = std::atan2(dir.z, dir.x);
     }

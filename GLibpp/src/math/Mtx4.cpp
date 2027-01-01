@@ -200,7 +200,12 @@
 
     Mtx4 Mtx4::LookAt(const Vec4& eye, const Vec4& target, const Vec4& up)
     {
-        const Vec4 forward = Vec4::normalize(target - eye);
+        return LookAlong(eye, target - eye, up);
+    }
+
+    Mtx4 Mtx4::LookAlong(const Vec4& eye, const Vec4& direction, const Vec4& up)
+    {
+        const Vec4 forward = Vec4::normalize(direction);
         const Vec4 side = Vec4::normalize(Vec4::cross(forward, up));   // doprava
         const Vec4 above = Vec4::cross(side, forward);
 
