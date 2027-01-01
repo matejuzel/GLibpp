@@ -44,7 +44,7 @@
 <p>Backend vytvoří, používá i zničí <span class="thr render">render</span> vlákno; žádná metoda nesmí počítat s voláním odjinud. Backend s kontextem vázaným na vlákno (OpenGL) si ho tedy může vytvořit v konstruktoru.</p>
 <ol>
   <li><b>Vznik:</b> konstruktor bez parametrů. Když na stroji nejde spustit, vyhodí <code>std::runtime_error</code>.</li>
-  <li><b>Start:</b> <code>targetCreate</code> pro barvu a hloubku okna, pak pro každý asset <code>meshRegister</code> a <code>textureRegister</code>, pro streamovaná místa <code>textureReserve</code>.</li>
+  <li><b>Start:</b> <code>targetCreate</code> pro barvu a hloubku okna, pak pro každý asset <code>meshRegister</code> a <code>textureRegister</code>, pro streamovaná místa <code>textureReserve</code> a nakonec <code>uploadFinish</code>.</li>
   <li><b>Každý snímek:</b> nový stav kreslení (<code>createDrawingState</code>), přehrání draw listu (<code>clear</code>, <code>drawMesh</code>, <code>drawMeshBatch</code>, <code>drawAxis</code>, zachycení obrazu) a <code>finishFrame</code>, které vydá obraz k zobrazení.</li>
   <li><b>Mezi snímky:</b> změna velikosti (<code>pendingFrame</code>, pak <code>targetResize</code>) a výměna streamovaných textur.</li>
   <li><b>Zánik:</b> destruktor. Assety v <code>ResourceManager</code> zůstávají, backend uvolňuje jen svoje kopie.</li>
@@ -71,6 +71,7 @@
   <tr><td><code>kFeatures</code> (<code>BackendFeatures</code>)</td><td>Prázdné = backend nic z nepovinného neumí. Hra je čte ve <code>FrameInfo::features</code> a <code>LogicStep::rendering</code>, obal podle nich přeskakuje a hlásí, co backend nenakreslí. Musí odpovídat skutečnosti.</td></tr>
   <tr><td><code>kFeatures.overlay</code>, <code>drawQuads</code></td><td>Text, obrázky a konzole se nekreslí; hlídaný backend to jednou ohlásí. Kreslí obdélníky <code>OverlayQuad</code> v pixelech, míchané podle alfy, oříznuté viewportem, bez hloubky.</td></tr>
   <tr><td><code>depthPanels</code>, <code>drawDepthPanel</code></td><td>Rozdělený pohled (F8) se nezapne. Kreslí hloubku nebo mapu stínů jako šedý obrázek do části barvy; odstíny viz <code>DistanceGray</code>.</td></tr>
+  <tr><td><code>uploadFinish</code></td><td>Nic se neděje: registrace nahrává hned. Backend, který meshe nahrává po dávkách (Direct3D 12), tu dokončí poslední; neúspěch je chyba startu.</td></tr>
   <tr><td><code>textureStream</code> nebo vlastní nahrávač a <code>textureAttach</code>; <code>textureEvict</code>, <code>textureReserve</code>, <code>textureResident</code></td><td>Streamovaná místa kreslí náhradní texturu.</td></tr>
   <tr><td><code>shadowMapCreate</code>, <code>shadowMapBegin</code>, <code>shadowMapClear</code>, <code>shadowMapEnd</code></td><td>Příkaz <code>castShadows</code> se přeskočí a bodová světla svítí bez stínů. <code>shadowMapBegin(mapa, smazat)</code>: druhé a další bodové světlo kreslí do téže mapy a stěny předchozích nechá. <code>shadowMapClear(mapa, oblast)</code> mezi nimi smaže jen kus mapy – pásmo stínů slunce, které je na řadě; ostatní zůstanou z minulých snímků.</td></tr>
   <tr><td><code>pointLightsReserve</code>, <code>pointLightSet</code></td><td>Bodová světla nesvítí. Místo se připraví jednou při startu, světla se posílají jednou při přidání a každé kreslení jen ví, kolik jich platí (<code>DrawingState::pointLights</code>).</td></tr>
@@ -91,7 +92,7 @@
 <h3>Selhání</h3>
 <table>
   <tr><th>Kdy</th><th>Co udělá backend</th><th>Co z toho bude</th></tr>
-  <tr><td>Start: konstruktor, <code>targetCreate</code>, <code>meshRegister</code>, <code>textureRegister</code>, <code>textureReserve</code></td><td>Vyhodí výjimku s popisem.</td><td>Engine se v pořádku ukončí a aplikace ukáže hlášení.</td></tr>
+  <tr><td>Start: konstruktor, <code>targetCreate</code>, <code>meshRegister</code>, <code>textureRegister</code>, <code>textureReserve</code>, <code>uploadFinish</code></td><td>Vyhodí výjimku s popisem.</td><td>Engine se v pořádku ukončí a aplikace ukáže hlášení.</td></tr>
   <tr><td>Běh: <code>targetResize</code>, <code>captureTargetResize</code> (u backendu stejná metoda), <code>drawMesh</code>, <code>drawMeshBatch</code>, <code>textureStream</code>, <code>textureAttach</code></td><td>Smí vyhodit výjimku – metoda backendu proto nesmí být <code>noexcept</code>, pokud volá něco, co hází.</td><td><code>GuardedBackend</code> ji zachytí, nahlásí první z řady a vrátí neúspěch.</td></tr>
   <tr><td>Běh: ostatní</td><td>Nehází. Neplatný vstup přeskočí.</td><td>Snímek pokračuje.</td></tr>
   <tr><td><code>targetGet</code> s neplatným handlem</td><td>Vyhodí výjimku.</td><td>Nemá nastat: engine ho volá jen s ověřeným handlem.</td></tr>

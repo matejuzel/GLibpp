@@ -173,6 +173,7 @@ while (arguments.next())
   <tr><td><code>fullscreen, maximized, hideCursor</code></td><td>false</td><td>přes celou obrazovku, maximalizované okno, skrytý kurzor</td></tr>
   <tr><td><code>mouseLook</code></td><td>false</td><td>rozhlížení myší: klik kurzor zamkne, ESC ho pustí; pohyb pak čti přes <code>motionX()</code> a <code>motionY()</code></td></tr>
   <tr><td><code>logicHz</code></td><td>60</td><td>kroků logiky za sekundu; hra je smí v <code>setup</code> přepsat. Neplatná hodnota ukončí start výjimkou</td></tr>
+  <tr><td><code>workerThreads</code></td><td>0</td><td>kolik vláken smí naráz pracovat v <code>setup</code> (<code>context.tasks</code>); 0 = podle fyzických jader</td></tr>
   <tr><td><code>splitView</code></td><td>false</td><td>vpravo živě hloubka a mapa stínů; za běhu klávesa F8</td></tr>
   <tr><td><code>fpsCounter</code></td><td>false</td><td>počet snímků za sekundu vlevo nahoře v obraze; za běhu příkaz konzole <code>set fpscounter on</code></td></tr>
   <tr><td><code>screenshotFolder</code></td><td>"work/screens"</td><td>kam klávesa F9 uloží snímek; prázdné = vypnuto</td></tr>
@@ -249,6 +250,7 @@ settings.render.interpolationDelay = 2.0;</code></pre>
   <tr><td><code>context.assets</code></td><td>načítání ze souborů (<code>AssetLoader</code>)</td></tr>
   <tr><td><code>context.width, context.height</code></td><td>velikost okna při startu</td></tr>
   <tr><td><code>context.logicHz</code></td><td>kroků logiky za sekundu; přijde sem <code>Settings::logicHz</code> a smíš ho přepsat. Musí být kladné a konečné</td></tr>
+  <tr><td><code>context.tasks</code></td><td>práce rozdělená na víc vláken: <code>parallelFor(počet, nejmenší kus, funkce)</code> nebo <code>Core::TaskGroup</code>. Registrovat a načítat assety smí dál jen vlákno, které volá <code>setup</code></td></tr>
   <tr><td><code>initial</code></td><td>stav, který uvidí první snímek</td></tr>
 </table>
 <pre><code>context.logicHz = 120.0f;                       // nepovinné: fyzika téhle hry chce jemnější krok
@@ -774,6 +776,7 @@ out.drawImage(zaznam, { 10.0f, 40.0f, 160.0f, 90.0f });</code></pre>
   <tr><th>Parametr</th><th>Význam</th></tr>
   <tr><td><code>file</code></td><td><code>.obj</code>, nebo rychlejší připravený <code>.glmesh</code>; cesta od kořene dat</td></tr>
 </table>
+<p>Hodně souborů najednou: <code>context.assets.prepare(modely, obrazky, context.tasks)</code> je nejdřív přečte na více vláknech, <code>mesh</code> a <code>texture</code> si pak vezmou hotová data. Nic jiného se nezmění.</p>
 <pre><code>const Assets::MeshHandle dum = context.assets.mesh("dum.obj");</code></pre>
 
 <h3 id="assetloader-texture">texture (soubor)</h3>

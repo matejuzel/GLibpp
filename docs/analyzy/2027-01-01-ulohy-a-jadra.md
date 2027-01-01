@@ -11,11 +11,11 @@ Engine má dnes vlákna podle rolí: okno, logika, vykreslování, volant, výpi
 | čtení scény, modelů a textur | 5,7 s | ano, soubory na sobě nezávisí; registrace musí zůstat v pořadí |
 | stavba kolizí, model hry (1,03 mil. trojúhelníků) | 2,3 s | ano, strom se půlí na nezávislé části |
 | stavba kolizí, kreslený svět (17,9 mil.) | asi 17 s | ano, stejně |
-| spuštění grafiky a první snímky | asi 6 s | neví se, není rozměřené |
+| spuštění grafiky a první snímky | asi 6 s | ne; viz krok 0 |
 
 ## Návrh
 
-**Jeden fond vláken, `Core::TaskSystem`.** Vlastní ho `Host::run`, vznikne před vláknem logiky a zanikne po něm. Hra ho dostane v `SetupContext`. Vlákna s rolí zůstávají, jak jsou.
+**Jeden fond vláken, `Core::TaskSystem`.** Vlastní ho `Host::run`, vznikne před vláknem logiky a zanikne po něm (krok 1 ho zatím drží jen po dobu `setup`, déle ho nikdo nepotřebuje). Hra ho dostane v `SetupContext`. Vlákna s rolí zůstávají, jak jsou.
 
 ```cpp
 // rozdělí 0..count na kusy a počká; volající pracuje s ostatními
@@ -52,6 +52,10 @@ group.wait();
 | 4 | rasterizace DIB po dlaždicích | samostatné rozhodnutí podle měření |
 
 Testy kroku 1: každý index se provede právě jednou, vnořené úlohy, výjimka, zrušení, jedno vlákno, stejný strom kolizí pro 1 i 8 vláken.
+
+Krok 0 je hotový (Engine-46): na D3D12 se 3,5 s zakládaly buffery jednotlivých sítí. Po převedení do společných bloků trvá spuštění grafiky asi 1 s, první titulek je za 6,6 s a zbývá hlavně čtení světa (asi 3,5 s, pro kroky 1 a 2).
+
+Kroky 1 a 2 jsou hotové týž den: kolize 0,2 s místo 0,8 a čtení asi 0,6 s místo 3,4, první titulek za 3,2 s.
 
 ## Co z toho plyne pro Funkce-98
 
