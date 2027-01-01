@@ -46,6 +46,7 @@
   <tr><td>Nová velikost okna</td><td><span class="thr window">okno</span> → <span class="thr render">render</span></td><td><code>resizeRequest</code> – schránka, platí poslední hodnota</td></tr>
   <tr><td>Žádost o uložení snímku (F9)</td><td><span class="thr window">okno</span> → <span class="thr render">render</span></td><td><code>screenshotRequest</code> – atomický příznak</td></tr>
   <tr><td>Rozdělený pohled zapnutý / vypnutý (F8)</td><td><span class="thr window">okno</span> → <span class="thr render">render</span></td><td><code>splitView</code> – atomický příznak</td></tr>
+  <tr><td>Celá obrazovka (F11, příkaz konzole)</td><td>okno, <span class="thr logic">logika</span> → <span class="thr window">okno</span></td><td>atomický příznak a zpráva oknu</td></tr>
   <tr><td>Přečtený snímek</td><td><span class="thr render">render</span> → vlákno ukládání</td><td>předá se při vzniku vlákna (<code>ScreenshotSaver</code>)</td></tr>
   <tr><td>Žádosti o textury a výsledky</td><td><span class="thr logic">logika</span> → pracovní → <span class="thr render">render</span> → <span class="thr logic">logika</span> a zpět k uvolnění</td><td>fronty <code>SpscQueue</code></td></tr>
   <tr><td>Stav volantu</td><td><span class="thr ctrl">ovladač</span> → <span class="thr logic">logika</span></td><td><code>ControllerState</code> – trojitý buffer</td></tr>

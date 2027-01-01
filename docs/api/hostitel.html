@@ -38,6 +38,8 @@
   <tr><td><code>--telemetry [soubor.csv]</code></td><td>souhrn 1× za sekundu a záseky do výpisu, volitelně i do souboru</td></tr>
   <tr><td><code>--unlimited-fps</code></td><td>měření: snímky bez vazby na obrazovku a bez stropu</td></tr>
   <tr><td><code>--split-view</code></td><td>rozdělený pohled od začátku (F8)</td></tr>
+  <tr><td><code>--gpu-diagnostics</code></td><td>Direct3D 12 zaznamenává, kam karta došla, a po jejím zaseknutí to vypíše; kreslení je pomalejší</td></tr>
+  <tr><td><code>--fullscreen</code></td><td>okno přes celou obrazovku od začátku; za běhu klávesa F11 nebo <code>set fullscreen on</code></td></tr>
   <tr><td><code>--show-fps</code></td><td>počet snímků za sekundu vlevo nahoře v obraze; za běhu <code>set fpscounter on</code></td></tr>
 </table>
 <p>Start: okno (<span class="thr window">okno</span>) → <span class="thr logic">logika</span>: <code>setup</code> a první stav → <span class="thr render">render</span> vytvoří backend a nahraje assety → teprve pak se rozběhnou hodiny logiky (příprava se nepočítá do herního času). Konec: hra zavolá <code>requestQuit</code> nebo uživatel zavře okno; hostitel skryje okno, zastaví vykreslování, počká na vlákna a vrátí se.</p>
@@ -46,7 +48,7 @@
   <tr><td><code>width</code>, <code>height</code></td><td>800 × 600</td><td>Klientská plocha okna v pixelech.</td></tr>
   <tr><td><code>title</code></td><td>prázdné</td><td>Jméno aplikace: titulek při startu a začátek řádku se statistikami.</td></tr>
   <tr><td><code>monitor</code></td><td><code>"smallest"</code></td><td>Na které obrazovce okno vznikne: <code>smallest</code>, <code>primary</code>, <code>secondary</code>, pořadí v seznamu (<code>"0"</code>, <code>"1"</code> …) nebo jméno zařízení – <a href="../schema/aplikace.html#p6-selectmonitor">selectMonitor</a>.</td></tr>
-  <tr><td><code>fullscreen</code>, <code>maximized</code>, <code>hideCursor</code></td><td>false</td><td>Okno bez rámu přes celou obrazovku, maximalizované, skrytý kurzor.</td></tr>
+  <tr><td><code>fullscreen</code>, <code>maximized</code>, <code>hideCursor</code></td><td>false</td><td>Okno bez rámu přes celou obrazovku, maximalizované, skrytý kurzor. Celou obrazovku za běhu přepíná klávesa F11, zpátky na původní místo a velikost; kurzor je při ní skrytý, s <code>mouseLook</code> si ho dál řídí rozhlížení.</td></tr>
   <tr><td><code>mouseLook</code></td><td>false</td><td>Rozhlížení myší: klik zamkne kurzor, hra čte relativní pohyb (<a href="vstup.html">Vstup</a>).</td></tr>
   <tr><td><code>splitView</code></td><td>false</td><td>Rozdělený pohled hned po startu: hra má levé tři čtvrtiny okna, vpravo je živě hloubka, mapa stínů a mapa stínů bodových světel (když ji <code>render.pointShadowLights</code> zapne). Za běhu ho přepíná klávesa F8. CUDA ho neumí.</td></tr>
   <tr><td><code>screenshotFolder</code></td><td><code>"work/screens"</code></td><td>Kam klávesa F9 uloží snímek: <code>&lt;složka&gt;/&lt;RRRRMMDD&gt;/&lt;HHMMSS&gt;_barva.png</code>, <code>_hloubka.png</code> a se stíny <code>_stiny.png</code>. Relativní složka se hledá jako data hry, jinak vznikne u exe. Prázdná = vypnuto.</td></tr>
