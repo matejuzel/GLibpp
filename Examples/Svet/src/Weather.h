@@ -753,6 +753,7 @@ namespace Weather
         static constexpr size_t kLayerCommands = 20;
         static constexpr size_t kRainCommands = 1 + 3 * 4 * 3;      // svetlo a kostky blizkeho deste
         static constexpr size_t kRainFarCommands = 5 * 4 * 5;
+        static constexpr float kRadius = 1000.0f;   // vzdalenost vrstev oblohy od kamery, blizka rovina musi byt pred nimi
         static constexpr size_t kCommands = kLayerCommands + kRainCommands + kRainFarCommands;
 
         void setup(const Assets::SceneDescription& scene, GLibpp::Assets::AssetLoader& assets, GLibpp::Assets::ResourceManager& resources)
@@ -914,7 +915,6 @@ namespace Weather
         using MeshData = GLibpp::Geometry::MeshData;
         using MeshInstance = GLibpp::Assets::MeshInstance;
 
-        static constexpr float kRadius = 1000.0f;       // vzdalenost vrstev oblohy od kamery
         static constexpr float kHaloRadius = 620.0f;
         static constexpr float kSunRadius = 34.0f;
         static constexpr float kRealSunRadius = 8.0f;   // skutecny kotouc 4,65, kraj je rozplyly

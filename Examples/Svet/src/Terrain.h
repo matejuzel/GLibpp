@@ -62,6 +62,7 @@
 #include "Color.h"
 #include "DrawCommand.h"
 #include "FragmentShaderId.h"
+#include "FreeLook.h"
 #include "GameLogic.h"
 #include "Json.h"
 #include "Log.h"
@@ -206,6 +207,11 @@ namespace Terrain
             return grid;
         }
 
+        bool empty() const
+        {
+            return m_heights.empty();
+        }
+
         // nejvyssi teren v okoli bodu (x, z); nullopt = mimo mrizku
         std::optional<float> highestAround(float x, float z) const
         {
@@ -331,6 +337,53 @@ namespace Terrain
             {
                 position.y = std::max(position.y, *highest + m_clearance);
             }
+        }
+
+        // Hloubka (m ve smeru pohledu), pred kterou v obraze zadny teren neni, nejvyse
+        // limit. Jde po spodnim okraji obrazu: teren pod nim videt neni a nad nim az za
+        // mistem, kde okraj teren potka. nullopt = neda se rict: pohled moc strmy, kamera
+        // v terenu, teren bez "heights".
+        std::optional<float> emptyDepth(const Geometry::FreeLook& look, float fovRad, float aspect, float limit) const
+        {
+            constexpr float kSteepest = 1.3f;      // rad, krajni paprsky od vodorovne
+            constexpr float kStep = 25.0f;         // m, mensi nez bunka mrizky vysek
+            constexpr float kRoughness = 15.0f;    // m, o kolik smi povrch presahnout mrizku (namereny relief)
+            constexpr float kSafety = 0.7f;
+            constexpr int kSideSteps = 4;          // na kazdou stranu od stredu
+            const float top = look.pitch + fovRad * 0.5f;
+            const float bottom = look.pitch - fovRad * 0.5f;
+            if (m_heights.empty() || top > kSteepest || bottom < -kSteepest)
+            {
+                return std::nullopt;
+            }
+            const float halfHeight = std::tan(fovRad * 0.5f);
+            const Vec4 forward = look.forward();
+            const Vec4 right = look.right();
+            const Vec4 up = look.up();
+            float depth = 0.0f;
+            for (; depth < limit; depth += kStep)
+            {
+                bool meetsGround = false;
+                for (int side = -kSideSteps; side <= kSideSteps; ++side)
+                {
+                    const float across = halfHeight * aspect * float(side) / float(kSideSteps);
+                    const Vec4 edge = look.position + (forward - up * halfHeight + right * across) * depth;
+                    const std::optional<float> highest = m_heights.highestAround(edge.x, edge.z);
+                    meetsGround = meetsGround || (highest && edge.y < *highest + kRoughness);
+                }
+                if (meetsGround)
+                {
+                    break;
+                }
+            }
+            if (depth == 0.0f)
+            {
+                return std::nullopt;
+            }
+            // nad okrajem muze byt tentyz svah v mensi hloubce, nejmensi u horniho kraje
+            const float slope = std::tan(look.pitch);
+            const float nearer = (1.0f + std::tan(top) * slope) / (1.0f + std::tan(bottom) * slope);
+            return std::min(limit, (depth - kStep) * std::min(1.0f, nearer) * kSafety);
         }
 
         void selectLevels(View& view, const Sight& sight) const

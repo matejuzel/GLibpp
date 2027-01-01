@@ -1867,6 +1867,30 @@ namespace
             }
         }
 
+        // Blizka rovina posunuta az k prvnimu terenu v zaberu. Hloubka ma v dalce z
+        // presnost asi z * z / blizka rovina / 2^24: s 5 m je to v 50 km 30 m a priblizene
+        // svahy se prolinaji, s 900 m jen 17 cm. Jen kdyz pred terenem nic jineho neni.
+        float nearPlaneAtTerrain(const ViewerState& state, float aspect, float usual) const
+        {
+            const bool onlyTerrain = !terrain.empty() && facts.pieces == 0 && state.placed.empty() && !state.cursor.shown
+                && !state.torch && state.air.rain <= 0.0f;
+            if (!onlyTerrain || state.orthographic)
+            {
+                return usual;
+            }
+            const float fov = GLibpp::Math::deg2rad(state.fov);
+            const float beforeSky = Geometry::nearPlaneFor(Weather::Sky::kRadius * 0.95f, fov, aspect);
+            const std::optional<float> depth = terrain.emptyDepth(state.view, fov, aspect, beforeSky);
+            if (!depth)
+            {
+                return usual;
+            }
+            const float around = surroundings.empty()
+                ? beforeSky
+                : surroundings.emptyDepth(state.view, fov, aspect, beforeSky).value_or(0.0f);
+            return std::max(usual, std::min(*depth, around));
+        }
+
         // Blizka rovina: u steny bliz, aby nebylo videt skrz ni, jinak ViewerState::nearPlane kvuli presnosti hloubky v dalce.
         float nearPlane(const ViewerState& state, float aspect) const
         {
@@ -1883,7 +1907,7 @@ namespace
         void buildDrawList(Render::DrawList& out, const ViewerState& state, const Render::FrameInfo& frame) const
         {
             const float aspect = frame.viewport.computeAspectRatio();
-            const float nearZ = nearPlane(state, aspect);
+            const float nearZ = nearPlaneAtTerrain(state, aspect, nearPlane(state, aspect));
             Geometry::Camera camera = state.view.camera(GLibpp::Math::deg2rad(state.fov), nearZ, state.farPlane);
             camera.orthographicHeight = state.orthographic ? state.orthographicSize : 0.0f;
 
