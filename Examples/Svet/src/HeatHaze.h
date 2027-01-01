@@ -88,10 +88,11 @@ public:
 private:
 
     static constexpr float kWidth = 1.0f;         // m
-    static constexpr float kHeight = 4.4f;        // m
+    static constexpr float kHeight = 2.4f;        // m, vys uz by vlneni nebylo poznat
     static constexpr float kBelowFlame = 0.2f;    // o kolik zacina pod stredem plamene
     static constexpr float kOnset = 0.35f;        // m, na teto vysce vlneni naroste do plne sily
-    static constexpr float kShift = 0.055f;       // m, posun obrazu pri nejvetsim sklonu mapy
+    static constexpr float kCooling = 1.0f;       // m, na teto vysce zbude asi tretina sily, na dvojnasobku dve setiny
+    static constexpr float kShift = 0.0275f;      // m, posun obrazu pri nejvetsim sklonu mapy
     static constexpr float kRiseSpeed = 0.55f;    // opakovani mapy za sekundu
     static constexpr float kTilesPerMeter = 0.9f;
 
@@ -126,8 +127,8 @@ private:
     }
 
     // Svisly obdelnik ve stredu dole. Alfa vrcholu = sila vlneni: ke krajum
-    // plynule mizi a s vyskou nad plamenem slabne, jak vzduch chladne (v pulce
-    // zbude asi tretina).
+    // plynule mizi, tesne nad plamenem je plna a s vyskou rychle slabne, jak
+    // vzduch chladne (kCooling).
     static MeshData column()
     {
         constexpr uint32_t kAcross = 8;
@@ -136,14 +137,16 @@ private:
         for (uint32_t row = 0; row <= kUp; ++row)
         {
             const float up = float(row) / float(kUp);
-            const float onset = smooth(up * kHeight / kOnset);
-            const float cooling = std::pow(1.0f - up, 1.5f);
+            const float height = up * kHeight;
+            const float onset = smooth(height / kOnset);
+            const float cooled = height / kCooling;
+            const float cooling = std::exp(-cooled * cooled);
             const float rise = onset * cooling;
             for (uint32_t i = 0; i <= kAcross; ++i)
             {
                 const float side = 2.0f * float(i) / float(kAcross) - 1.0f;   // -1 az 1
                 const float x = 0.5f * kWidth * side;
-                const float y = kHeight * up;
+                const float y = height;
                 mesh.positions.push_back(Vec4(x, y, 0.0f, 1.0f));
                 mesh.uvs.push_back(x * kTilesPerMeter);
                 mesh.uvs.push_back(-y * kTilesPerMeter);
