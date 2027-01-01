@@ -33,7 +33,7 @@
   <tr><td><code>setFramebuffer(t)</code>, <code>setDepthbuffer(t)</code>, <code>setViewport(v)</code></td><td>Kam se kreslí. Snímek začíná nastavený na okno, volají se jen kvůli něčemu jinému (textura, výřez obrazu). Bez hloubkového bufferu se kreslí v pořadí příkazů.</td></tr>
   <tr><td><code>setView(m)</code>, <code>setProjection(m)</code></td><td>Kamera z vlastních matic (sloupcové vektory, <code>Mtx4::Perspective</code> mapuje hloubku na −1..1).</td></tr>
   <tr><td><code>clear(color)</code></td><td>Vymaže barvu a hloubku nastavených targetů.</td></tr>
-  <tr><td><code>setDebugTint(zapnuto)</code></td><td>Ladicí režim: textury obarví kreslení svým ladicím odstínem (Tatry: klávesa L ukáže, která kvalita se kreslí).</td></tr>
+  <tr><td><code>setDebugTint(zapnuto)</code></td><td>Ladicí režim: textury obarví kreslení svým ladicím odstínem (terén ve Světu: klávesa L ukáže, která kvalita se kreslí).</td></tr>
   <tr><td><code>setNormalMaps(zapnuto)</code></td><td>Kreslit s normálovými mapami materiálů? Každý snímek začíná se zapnutými; vypnout se dají kdykoli, nic se nenačítá znovu.</td></tr>
   <tr><td><code>setParallax(násobek)</code></td><td>Kolikrát hlubší jsou spáry materiálů s <code>parallaxDepth</code>; 0 = rovné povrchy. Každý snímek začíná s 1. Jen Direct3D 12.</td></tr>
   <tr><td><code>setDisplacement(nastavení)</code></td><td>Síla, dosah a jemnost skutečného posunutí povrchů s <code>Material::displacement</code>; <code>{ .scale = 0 }</code> ho vypne. Každý snímek začíná s výchozím. Jen Direct3D 12.</td></tr>
@@ -58,15 +58,15 @@
 </ul>
 
 <h2>Příklad</h2>
-<pre><code>// Examples/Tatry/src/main.cpp (zkraceno)
-out.setCamera(state.view.camera(fov, nearZ, farZ), frame.viewport);
-out.clear(skyColor(Math::rad2deg(sun.elevation)));
-out.setLight(sunDirection(sun), ambientLight(Math::rad2deg(sun.elevation)));
-out.setDebugTint(s.qualityView);                       // L: ladici odstin kvality
-for (size_t i = 0; i &lt; blocks.size(); ++i) {        // kusy mimo pohled odrizne engine
-    const Block&amp; b = blocks[i];
-    const bool nearMesh = …;                           // uroven site podle vzdalenosti
-    out.drawMesh(world, nearMesh ? b.instance : b.instanceFar);
+<pre><code>// Examples/Svet/src/main.cpp a Terrain.h (zkraceno)
+out.setCamera(camera, frame.viewport);
+out.clear(skyColor);
+out.setLight(Daylight::sunDirection(*daylight, sun), Daylight::ambientLight(elevationDeg));
+out.setDebugTint(state.terrain.showsTextureQuality);   // L: ladici odstin kvality
+for (size_t i = 0; i &lt; m_blocks.size(); ++i)        // kusy mimo pohled odrizne engine
+{
+    const Block&amp; block = m_blocks[i];
+    out.drawMesh(Mtx4::Identity(), block.levels[view.level[i]]);   // uroven site podle vzdalenosti
 }</code></pre>
 
 <h2>Meze a odchylky</h2>

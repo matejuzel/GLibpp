@@ -33,21 +33,29 @@
 <p>Cesta jde přes tři vlákna jedním směrem a nikdo na nikoho nečeká: <span class="thr logic">logika</span> → fronta → pracovní vlákno (načte a dekóduje soubor, postaví filtrační úrovně a <b>nahraje je do backendu</b> nahrávačem backendu – na CUDA vlastním streamem, na Direct3D 12 vlastní frontou příkazů) → fronta → <span class="thr render">render</span> mezi snímky hotové zapojí – na CUDA jen převezme ukazatele (0,0 ms), DIB vlastní nahrávač nemá a kopíruje obraz na render vlákně. Selhání (soubor, backend) se nahlásí, místo se vyprázdní a logika ho přijme znovu po odstupu 2 sekund; každé další selhání v řadě odstup zdvojnásobí až na ~1 min a <code>release</code> řadu ukončí.</p>
 
 <h2>Příklad</h2>
-<pre><code>// Examples/Tatry/src/main.cpp (zkraceno)
-// setup: zakladni textura + mista lepsich kvalit, kazde s predchozi jako nahradni
+<pre><code>// Examples/Svet/src/Terrain.h (zkraceno)
+// setup: zakladni textura a mista lepsich kvalit, kazde s predchozi jako nahradni
 Assets::TextureHandle best = context.assets.texture(baseFile);
-for (size_t l = 0; l &lt; kDetailLevelCount; ++l) {
-    b.detail[l] = context.resources.textureRegisterStreamed(best);
-    best = b.detail[l];
+for (const StreamedTexture&amp; quality : m_streamed)
+{
+    best = context.resources.textureRegisterStreamed(best);
+    block.slots.push_back(best);
 }
 // material ukazuje na nejlepsi misto; engine kresli nejlepsi, ktere uz je v backendu
-const auto material = context.resources.materialRegister({ Assets::FragmentShaderId::TexturedLit, best });
+const auto material = context.resources.materialRegister({ .shader = shader, .texture = best });
 
 // update: blizke kusy load, vzdalene release (s hysterezi)
-const bool on = textures.isLoadRequested(slot);
-const bool want = on ? (d &lt; level.leave) : (d &lt; level.enter &amp;&amp; active &lt; level.maxActive);
-if (want) textures.load(slot, b.detailPath[l]);
-else if (on) textures.release(slot);</code></pre>
+const bool requested = textures.isLoadRequested(slot);
+const bool wanted = requested ? distance &lt; limits.release
+                              : distance &lt; limits.load &amp;&amp; active &lt; limits.most;
+if (wanted)
+{
+    textures.load(slot, block.files[quality]);
+}
+else if (requested)
+{
+    textures.release(slot);
+}</code></pre>
 
 <h2>Meze a odchylky</h2>
 <div class="box note"><span class="t">Co neslibuje</span>

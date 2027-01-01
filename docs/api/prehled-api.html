@@ -637,7 +637,7 @@ out.setFog(opar, 0.004f);      // v 250 m zbývá třetina barvy</code></pre>
 <h3 id="vertexshader">Vlastní vertex shader</h3>
 <p><span class="thr render">render</span></p>
 <p><code>struct MujShader { Params, Block, prepare(), position(), sweep(), kName, kGlsl, kHlsl }</code></p>
-<p>Vlastní pohyb vrcholů. Je to struktura bez dat, kterou materiál použije přes <code>.vertexShader = &amp;Assets::kVertexProgram&lt;MujShader></code>. Na OpenGL a Direct3D 12 potřebuje týž výpočet ještě v souboru <code>.glsl</code> a <code>.hlsl</code>; ty se do projektu přidají jako v <code>Examples/Tatry</code>. Úplný kontrakt je v komentáři ve <code>VertexShader.h</code>, další vzor je vítr v <code>Examples/Svet/src/VertexWind.h</code>.</p>
+<p>Vlastní pohyb vrcholů. Je to struktura bez dat, kterou materiál použije přes <code>.vertexShader = &amp;Assets::kVertexProgram&lt;MujShader></code>. Na OpenGL a Direct3D 12 potřebuje týž výpočet ještě v souboru <code>.glsl</code> a <code>.hlsl</code>; ty se do projektu přidají jako v <code>Examples/Svet</code>. Úplný kontrakt je v komentáři ve <code>VertexShader.h</code>, další vzor je vítr v <code>Examples/Svet/src/VertexWind.h</code>.</p>
 <table>
   <tr><th>Parametr</th><th>Význam</th></tr>
   <tr><td><code>Params</code></td><td>co nastavuje hra přes <code>setVertexParams</code>; nejvýš 64 bajtů, výchozí hodnoty platí bez příkazu</td></tr>

@@ -37,15 +37,20 @@
 </table>
 
 <h2>Příklad</h2>
-<pre><code>// Examples/Tatry/src/main.cpp (zkraceno): rozhlizeni, rychlost, konec
+<pre><code>// Examples/Svet/src/main.cpp (zkraceno): rozhlizeni, rychlost, konec
 const Input::Mouse&amp; mouse = step.input.mouse;
 constexpr float kRadiansPerCount = 0.0022f;
-if (mouse.isLocked()) {
-    s.yaw += static_cast&lt;float&gt;(mouse.motionX()) * kRadiansPerCount;
-    s.pitch -= static_cast&lt;float&gt;(mouse.motionY()) * kRadiansPerCount;
+if (mouse.isLocked())
+{
+    const float right = static_cast&lt;float&gt;(mouse.motionX()) * kRadiansPerCount;
+    const float down = static_cast&lt;float&gt;(mouse.motionY()) * kRadiansPerCount;
+    state.view.turn(right, -down);
 }
-float speedFactor = std::pow(1.25f, mouse.wheel());   // kolecko meni rychlost
-if (keys.wasPressed(Input::KeyMap::KEY_ESC)) step.requestQuit();   // prvni ESC pusti zamek, hra ho nevidi</code></pre>
+state.baseSpeed *= std::pow(1.25f, mouse.wheel());   // kolecko meni rychlost
+if (keys.wasPressed(Input::KeyMap::KEY_ESC))         // prvni ESC pusti zamek, hra ho nevidi
+{
+    step.requestQuit();
+}</code></pre>
 
 <h2>Meze a odchylky</h2>
 <div class="box note"><span class="t">Co vstup neumí</span>
