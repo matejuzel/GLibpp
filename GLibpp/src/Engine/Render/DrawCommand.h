@@ -74,6 +74,7 @@ namespace GLibpp::Render
             AddPointLight,
             SetNormalMaps,
             SetSpecular,
+            SetParallax,
             DrawQuads,
             Count // pocet druhu - neni to command
         };
@@ -118,6 +119,12 @@ namespace GLibpp::Render
         struct FlagPayload
         {
             bool enabled;
+        };
+
+        // SetParallax
+        struct ScalePayload
+        {
+            float scale;
         };
 
         // CopyColor i CopyDepthGray
@@ -191,6 +198,7 @@ namespace GLibpp::Render
             TargetPayload   target;
             ClearPayload    clear;
             FlagPayload     flag;
+            ScalePayload    scale;
             TexturePayload  texture;
             LightPayload    light;
             TimePayload     time;
@@ -459,6 +467,17 @@ namespace GLibpp::Render
             if (Command* c = push(Kind::SetSpecular))
             {
                 c->flag = { enabled };
+            }
+        }
+
+        // Kolikrat hlubsi jsou povrchy s Material::parallaxDepth; 0 = rovne.
+        // Kazdy snimek zacina s 1. Zaporne nebo nekonecne cislo plati za 0.
+        void setParallax(float scale)
+        {
+            if (Command* c = push(Kind::SetParallax))
+            {
+                const bool valid = scale >= 0.0f && std::isfinite(scale);
+                c->scale = { valid ? scale : 0.0f };
             }
         }
 

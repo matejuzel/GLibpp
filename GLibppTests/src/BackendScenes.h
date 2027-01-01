@@ -1,5 +1,6 @@
 ﻿#pragma once
 
+#include "DrawConstants.h"
 // Sceny, ktere musi na backendu, kde kresli karta, vyjit jako na DIB (backlog
 // Funkce-4 a Funkce-5). Pouziva je test_opengl.cpp a test_d3d12.cpp; Hardware je
 // zkouseny backend. Obrazy se smi lisit zaokrouhlenim, o pixel na hranach a
@@ -756,6 +757,141 @@ namespace BackendScenes
 
     // Normalova mapa (Funkce-54): plocha s jednou hodnotou v cele mape, jas ve
     // stredu se spocita z definice (R doprava, G nahoru v obrazku, B z povrchu).
+    // Hloubka povrchu (Material::parallaxDepth): ctverec 4 x 4 pres jednu texturu,
+    // jejiz cervena roste zleva doprava, zelena shora dolu. Barva tak rika, ktere misto textury je videt.
+    struct ParallaxScene
+    {
+        float depth = 0.2f;
+        float tilt = 0.6f;                  // natoceni kolem svisle osy
+        float turn = 0.0f;                  // a predtim v rovine plochy
+        int low = 0;                        // vyska v mape 0..255 vlevo od stredu
+        int high = 0;                       // a vpravo
+        bool ramp = false;                  // misto toho plynule od 0 vlevo do 255 vpravo
+        float repeats = 1.0f;               // kolikrat se textura na plose opakuje
+        float denserV = 1.0f;               // a kolikrat casteji ve smeru v
+        bool orthographic = false;
+        int besides = 0;                    // o kolik pixelu vpravo od stredu se merilo
+        bool mirroredU = false;
+        float away = 6.0f;
+        uint32_t samples = 1;
+        bool alphaTest = false;
+        float normalStrength = 1.0f;
+        FragmentShaderId shader = FragmentShaderId::TexturedLit;
+    };
+
+    template <typename Hardware>
+    void testParallax()
+    {
+        const std::string who = std::string(Hardware::kBackendName) + ", hloubka povrchu: ";
+        const auto render = [](const ParallaxScene& want)
+        {
+            return pictureOf<Hardware>([&](auto& s)
+            {
+                Geometry::MeshData quad = MeshFactory::CreateQuad(4.0f);
+                quad.uvs.clear();
+                for (const Vec4& p : quad.positions)
+                {
+                    quad.uvs.push_back((want.mirroredU ? -p.x : p.x) * 0.25f * want.repeats + 0.5f);
+                    quad.uvs.push_back(0.5f - p.y * 0.25f * want.repeats * want.denserV);
+                }
+                s.texture(64, 64, [](uint32_t x, uint32_t y) { return 0xFF000000u | (4u * x << 16) | (4u * y << 8); });
+                const Assets::TextureHandle places = s.drawingState.texture;
+                s.texture(64, 64, [&](uint32_t x, uint32_t)
+                {
+                    const uint32_t height = want.ramp ? 4u * x + 2u : uint32_t(x < 32 ? want.low : want.high);
+                    return (height << 24) | 0x008080FFu;
+                });
+                s.drawingState.normalMap = s.drawingState.texture;
+                s.drawingState.texture = places;
+                s.drawingState.normalStrength = want.normalStrength;
+                s.drawingState.parallaxDepth = want.depth;
+                if (want.orthographic)
+                {
+                    s.drawingState.setProjection(Mtx4::Orthographic(5.0f, 4.0f / 3.0f, 0.5f, 60.0f));
+                }
+                s.drawingState.alphaTest = want.alphaTest;
+                s.drawingState.fragmentShader = want.shader;
+                s.drawingState.lightAmbient = Render::lightGray(1.0f);
+                s.drawingState.lightDiffuse = Render::lightGray(0.0f);
+                s.draw(s.add(std::move(quad)), Mtx4::Translation(0.0f, 0.0f, -want.away) * Mtx4::RotationY(want.tilt) * Mtx4::RotationZ(want.turn),
+                       Core::Color(255, 255, 255));
+            }, want.samples);
+        };
+        struct Place
+        {
+            int u = -1000;   // v barve, 256 = cela textura
+            int v = -1000;
+        };
+        const auto at = [&](const ParallaxScene& want, int x)
+        {
+            const GLibppTests::Image image = render(want);
+            if (!image.width)
+            {
+                return Place{};
+            }
+            const uint32_t argb = image.at(x, kSceneH / 2);
+            return Place{ .u = int((argb >> 16) & 255u), .v = int((argb >> 8) & 255u) };
+        };
+        // paprsek klesne o hloubku h a po plose pritom ujede h * tan(tilt)
+        const auto moved = [&](ParallaxScene want, float expectedU, float expectedV, const std::string& what)
+        {
+            const int x = int(kSceneW) / 2 + want.besides;
+            const Place deep = at(want, x);
+            want.depth = 0.0f;
+            const Place flat = at(want, x);
+            const int halfPixel = int(6.0f * want.repeats);   // stred obrazu lezi mezi pixely
+            const bool drawn = std::abs(flat.v - 128) <= halfPixel && (want.besides != 0 || std::abs(flat.u - 128) <= halfPixel);
+            check(drawn, who + what + ": bez hloubky je ve stredu obrazu stred textury (" + std::to_string(flat.u) + ", " + std::to_string(flat.v) + ")");
+            const int u = deep.u - flat.u;
+            const int v = deep.v - flat.v;
+            check(std::fabs(float(u) - expectedU) < 2.5f && std::fabs(float(v) - expectedV) < 2.5f,
+                who + what + " (" + std::to_string(u) + ", " + std::to_string(v) + "; ma byt "
+                + std::to_string(int(expectedU)) + ", " + std::to_string(int(expectedV)) + ")");
+        };
+        const float whole = 256.0f * 0.2f * std::tan(0.6f);
+        moved({}, whole, 0.0f, "dno je videt posunute ve smeru pohledu");
+        moved({ .tilt = -0.6f }, -whole, 0.0f, "z druhe strany na druhou stranu");
+        moved({ .low = 128, .high = 128 }, whole * 127.0f / 255.0f, 0.0f, "polovicni hloubka posune o polovinu");
+        moved({ .low = 255, .high = 255 }, 0.0f, 0.0f, "co je na povrchu, zustane");
+        moved({ .tilt = 0.0f }, 0.0f, 0.0f, "kolmy pohled nic neposune");
+        moved({ .mirroredU = true }, -whole, 0.0f, "zrcadlena textura");
+        moved({ .turn = 1.5707963f }, 0.0f, whole, "textura otocena o ctvrt kruhu");
+        moved({ .samples = 4 }, whole, 0.0f, "s vyhlazovanim hran");
+        moved({ .shader = FragmentShaderId::TexturedLitColored }, whole, 0.0f, "shader s barvami vrcholu");
+        moved({ .alphaTest = true }, 0.0f, 0.0f, "s alfa testem neplati");
+        moved({ .normalStrength = 0.0f }, 0.0f, 0.0f, "bez normalove mapy neplati");
+        moved({ .repeats = 8.0f, .away = 30.0f }, 0.0f, 0.0f, "hloubka mensi nez pixel zmizi");
+        moved({ .denserV = 2.0f }, whole, 0.0f, "jednotkou je sirka textury, i kdyz je v jednom smeru hustsi");
+        moved({ .orthographic = true, .besides = 20 }, whole, 0.0f, "bez perspektivy je posun vsude stejny");
+        // vyska roste s u: paprsek klesajici o t narazi, kde 1 - u = t
+        const float reach = 0.6f * std::tan(0.6f);
+        moved({ .depth = 0.6f, .ramp = true }, 256.0f * reach * 0.5f / (1.0f + reach), 0.0f, "sikmy povrch se najde i mezi kroky");
+
+        const auto depthFor = [](Render::DrawingState state)
+        {
+            state.fragmentShader = FragmentShaderId::TexturedLit;
+            state.setProjection(Mtx4::Perspective(0.9f, 4.0f / 3.0f, 0.5f, 60.0f));
+            const Render::MeshConstants constants = Render::meshConstants(state, kSceneW, kSceneH, false, false, 0, true, true, false, 1);
+            return constants.u[Render::kSecondNormalRow][3];
+        };
+        Render::DrawingState state;
+        state.parallaxDepth = 0.25f;
+        check(depthFor(state) == 0.25f, who + "shader dostane hloubku z materialu");
+        state.distortion = 1.0f;
+        state.blend = true;
+        check(depthFor(state) == 0.0f, who + "se zkreslenim neplati");
+        state.blend = false;
+        state.parallaxDepth = INFINITY;
+        check(depthFor(state) == 1.0f, who + "prilis velke cislo plati za sirku textury");
+
+        // vlevo dno, vpravo povrch: paprsek jdouci doprava narazi na svislou stenu uprostred
+        const ParallaxScene step{ .low = 0, .high = 255 };
+        const int before = at(step, kSceneW / 2 - 3).u;
+        const int earlier = at(step, kSceneW / 2 - 6).u;
+        check(std::abs(before - 128) <= 6 && std::abs(earlier - 128) <= 6,
+            who + "co zakryva vyssi misto, videt neni (" + std::to_string(before) + ", " + std::to_string(earlier) + "; ma byt 128)");
+    }
+
     struct BumpScene
     {
         int right = 0, up = 0;              // sklon v mape v setinach, B doplni jednotkovou delku
@@ -2986,6 +3122,10 @@ namespace BackendScenes
     void runLightScenes()
     {
         testNormalMap<Hardware>();
+        if constexpr (Hardware::kFeatures.parallax)
+        {
+            testParallax<Hardware>();
+        }
         testSpecular<Hardware>();
         testShadows<Hardware>();
         testPointLights<Hardware>();

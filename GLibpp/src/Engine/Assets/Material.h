@@ -95,6 +95,22 @@ struct Material
     // prohodi dul a kopec. Musi byt konecna.
     float normalStrength = 1.0f;
 
+    // Hloubka povrchu v obraze (parallax, Funkce-56): spary a prohlubne se pri
+    // pohledu ze strany zakryvaji, geometrie pritom zustane rovna - rovny je i
+    // obrys. Vysku bere z alfy normalMap (1 = na povrchu, 0 = nejhloubeji), tohle je
+    // rozdil mezi nimi jako cast sirky textury, tedy jako depth v
+    // normalMapFromHeight: 0.02 na texture siroke 2 m jsou 4 cm. Vic nez 1
+    // plati za 1. 0 = vypnuto, nic nestoji; jinak 8 az 24 cteni mapy na pixel.
+    // Zblizka; kde by hloubka zabrala mene nez pixel, sama zmizi, a pri
+    // pohledu skoro podel plochy (nad 75 stupnu) se zplosti. Rub je rovny.
+    // Zaporna normalStrength vysku neotoci.
+    // Posune se barva, normaly i odlesk. Stiny, hloubka obrazu a kolize
+    // zustanou na povrchu. Plati s normalMap a shaderem se svetlem
+    // (usesNormalMap), ne s alphaTest a distortion. Kresli ji jen Direct3D 12
+    // (BackendFeatures::parallax); meni ji DrawList::setParallax.
+    // Nezaporne konecne cislo.
+    float parallaxDepth = 0.0f;
+
     // Odlesk svetla (Funkce-55): jakou cast svetla povrch odrazi smerem ke
     // kamere pri kolmem pohledu. 0 = matny, voda 0.02, mokry kamen a lak 0.05;
     // pod ostrym uhlem se odrazi vic samo (Fresnel), u kazde hodnoty nad 0. Ma barvu

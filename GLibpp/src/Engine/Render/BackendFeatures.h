@@ -15,6 +15,7 @@ namespace GLibpp::Render
         bool pointLights = false;    // DrawList::addPointLight
         bool pointShadows = false;   // stiny bodovych svetel
         bool normalMaps = false;     // Assets::Material::normalMap
+        bool parallax = false;       // Assets::Material::parallaxDepth
         bool specular = false;       // Assets::Material::specular
         bool softEdges = false;      // Assets::Material::softDistance
         bool nearFade = false;       // Assets::Material::nearFadeStart
@@ -23,12 +24,13 @@ namespace GLibpp::Render
         bool multisampling = false;  // vic vzorku na pixel (RenderSettings::samples)
     };
 
-    // Vsechno, co backendy na karte umi.
+    // Vsechno, co backendy na karte umi; parallax jen Direct3D 12.
     inline constexpr BackendFeatures kAllBackendFeatures{
         .shadows = true,
         .pointLights = true,
         .pointShadows = true,
         .normalMaps = true,
+        .parallax = true,
         .specular = true,
         .softEdges = true,
         .nearFade = true,

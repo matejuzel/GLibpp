@@ -83,6 +83,7 @@ namespace GLibpp::Assets
         float heightDepth = 0.0f;         // "bumpDepth": v nasobcich sirky obrazku
         std::string normalMap;            // "normalMap": hotova normalova mapa
         float normalStrength = 1.0f;      // "normalStrength"
+        float parallaxDepth = 0.0f;       // "parallax": hloubka v nasobcich sirky obrazku
         float specular = 0.0f;            // "specular": 0..1
         float shininess = 32.0f;          // "shininess": 1..1000
         TextureMotion motion;             // "scroll": [u, v] za sekundu,

@@ -284,7 +284,10 @@ def surfaces():
             scene.surface(t, unlit=True, frames={'columns': risenfire.COLUMNS, 'rows': risenfire.ROWS, 'rate': rates[t]}); continue
         if 'nat_lava' in t.lower(): scene.surface(t, unlit=True); continue
         normal = maps.of(t)
-        if normal: scene.surface(t, normalMap=relative(normal))
+        if normal:
+            scene.surface(t, normalMap=relative(normal))
+            depth = risenmaterial.parallax_of(t, normal)
+            if depth: scene.surface(t, parallax=depth)
         gloss = risenmaterial.gloss_of(t)
         if gloss: scene.surface(t, specular=gloss[0], shininess=gloss[1])
         if risenmaterial.is_leaf(t): scene.surface(t, shadowOpacity=risenmaterial.LEAF_SHADOW)

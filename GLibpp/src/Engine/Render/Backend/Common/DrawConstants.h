@@ -38,7 +38,8 @@ namespace GLibpp::Render
     // 35 zkresleni obrazu za povrchem (Material::distortion): x, y = posun v pixelech na
     // jednotku odklonu normaly ve vzdalenosti 1 (0 = vypnuto), z = hloubka sceny jde cist,
     // 36 stredy krajnich pixelu viewportu (vlevo, nahore, vpravo, dole), dal obraz nesaha,
-    // 37 druha vrstva normalove mapy: x = meritko (0 = neni), yz = posun UV pricteny po zvetseni.
+    // 37 druha vrstva normalove mapy: x = meritko (0 = neni), yz = posun UV pricteny po zvetseni;
+    // w = hloubka povrchu v obraze (Material::parallaxDepth, 0 = vypnuta, zaporna = bez perspektivy; zatim ji cte jen Direct3D 12).
     inline constexpr int kVertexBlockRow = 11;
     inline constexpr int kShadowRow = 14;
     inline constexpr int kPointLightRow = kShadowRow + ShadowMap::kConstantRows;
@@ -193,6 +194,12 @@ namespace GLibpp::Render
             const float offsetU = drawingState.secondNormalOffset.u - drawingState.uvOffset.u * scale;
             const float offsetV = drawingState.secondNormalOffset.v - drawingState.uvOffset.v * scale;
             set(u[kSecondNormalRow], scale, offsetU, offsetV, 0.0f);
+        }
+        if (u[1][3] != 0.0f && !drawingState.alphaTest && !drawingState.distorts(wired))
+        {
+            const bool perspective = drawingState.getProjection().at(3, 2) != 0.0f;
+            const float parallaxDepth = std::min(drawingState.parallaxDepth, 1.0f);   // nasobek od hry muze pretect
+            u[kSecondNormalRow][3] = perspective ? parallaxDepth : -parallaxDepth;
         }
         if (drawingState.distorts(wired))
         {

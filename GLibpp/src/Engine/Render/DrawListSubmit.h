@@ -25,7 +25,7 @@ namespace GLibpp::Render
     // Co slibuje:
     //  - Commandy se provadeji v poradi, v jakem jsou v seznamu. Stavove
     //    commandy (SetView, SetProjection, SetViewport, SetFramebuffer,
-    //    SetDepthbuffer, SetDebugTint, SetLight, SetVertexParams, SetFog, SetAnimationTime, CastShadows, AddPointLight, SetNormalMaps, SetSpecular) meni stav pruchodu; kazde
+    //    SetDepthbuffer, SetDebugTint, SetLight, SetVertexParams, SetFog, SetAnimationTime, CastShadows, AddPointLight, SetNormalMaps, SetSpecular, SetParallax) meni stav pruchodu; kazde
     //    kresleni a kazdy Clear vidi presne ten, ktery byl nastaven pred nim.
     //  - Kazdy DrawMesh s platnou instanci se vykresli prave jednou, s
     //    transformaci world * localTransform, s odstinem sve instance a s
@@ -306,6 +306,7 @@ namespace GLibpp::Render
             size_t batchArenaCapacity;
             SubmitState& state;
             bool debugTint = false;   // SetDebugTint; kazdy snimek zacina bez nej
+            float parallaxScale = 1.0f;   // SetParallax; kazdy snimek zacina s 1
             bool normalMaps = true;   // SetNormalMaps; kazdy snimek zacina s nimi
             bool specular = true;     // SetSpecular; stejne
 
@@ -737,6 +738,7 @@ namespace GLibpp::Render
                 drawingState.texture = t;
                 drawingState.normalMap = (normalMaps || (material.distortion > 0.0f && material.blend)) && material.normalStrength != 0.0f ? withContent(material.normalMap) : Assets::TEXTURE_HANDLE_INVALID;
                 drawingState.normalStrength = material.normalStrength;
+                drawingState.parallaxDepth = material.parallaxDepth * parallaxScale;
                 drawingState.specular = specular ? material.specular : 0.0f;
                 drawingState.shininess = material.shininess;
                 drawingState.textureTint = debugTint ? resources.textureDebugTint(t) : 0xFFFFFFFFu;
@@ -818,6 +820,11 @@ namespace GLibpp::Render
             static void execSetSpecular(DrawListReplay& r, const Cmd& c)
             {
                 r.specular = c.flag.enabled;
+            }
+
+            static void execSetParallax(DrawListReplay& r, const Cmd& c)
+            {
+                r.parallaxScale = c.scale.scale;
             }
 
             static void execDrawQuads(DrawListReplay& r, const Cmd& c)
@@ -1158,6 +1165,7 @@ namespace GLibpp::Render
                 &DrawListReplay::execAddPointLight,
                 &DrawListReplay::execSetNormalMaps,
                 &DrawListReplay::execSetSpecular,
+                &DrawListReplay::execSetParallax,
                 &DrawListReplay::execDrawQuads,
             };
             static_assert(std::size(kDispatch) == static_cast<size_t>(Cmd::Kind::Count),

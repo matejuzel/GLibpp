@@ -3,6 +3,7 @@
 Scena o povrchu mluvi podle barevne textury (radky normal / gloss / shadow, popis
 v Examples/Svet/src/main.cpp), proto se tu ke kazde barevne texture hleda jeji mapa.
 """
+import functools
 import io, os, re, struct
 import numpy as np
 from PIL import Image
@@ -28,6 +29,24 @@ def gloss_of(texture):
     name = os.path.basename(texture).lower()
     return next((value for part, value in GLOSS if part in name), None)
 
+# zdi, dlazba a drevo: povrchy, na ktere se chodi zblizka a maji rovne plochy
+PARALLAX = ('arch_', 'dungeon_', 'monastery_', 'cobble', 'temple_', 'mine_')
+RELIEF = 0.5            # cast hloubky odhadnute z normal; plna pusobi na kamennych zdech prehnane (vlastnik)
+DEEPEST = 0.02          # cast sirky textury; vic uz se pod ostrym uhlem roztece
+
+@functools.lru_cache(maxsize=None)
+def depth_of(normal):
+    """hloubka povrchu z PNG normalove mapy (height_of); mapu sdili vic textur"""
+    data = np.asarray(Image.open(normal).convert('RGB')).astype(np.float32)
+    return height_of((data - 128.0) / 127.0)[1]
+
+def parallax_of(texture, normal):
+    """hloubka spar (parallax ve scene) pro barevnou texturu a jeji normalovou mapu, 0 = zadna"""
+    name = os.path.basename(texture).lower()
+    if is_leaf(texture) or not any(part in name for part in PARALLAX): return 0
+    depth = RELIEF * depth_of(normal)
+    return round(min(depth, DEEPEST), 4) if depth > 0.001 else 0
+
 def is_leaf(texture):
     name = os.path.basename(texture).lower()
     return any(part in name for part in LEAVES)
@@ -44,7 +63,35 @@ def convert_normal(image):
     z = np.sqrt(np.clip(1.0 - x * x - y * y, 0.01, 1.0))
     normal = np.dstack([x, y, z])
     normal /= np.linalg.norm(normal, axis=2, keepdims=True)
-    return Image.fromarray(np.rint(128.0 + 127.0 * normal).clip(1, 255).astype(np.uint8), 'RGB')
+    height, _depth = height_of(normal)
+    rgba = np.dstack([128.0 + 127.0 * normal, 255.0 * height])
+    return Image.fromarray(np.rint(rgba).clip(1, 255).astype(np.uint8), 'RGBA')
+
+# Tvary sirsi nez tahle cast textury se z vysky vyradi: sklon je v mape zaokrouhleny
+# a soucet drobnych chyb pres celou texturu by z rovne zdi udelal kopce.
+WIDEST_SHAPE = 1 / 3
+
+def height_of(normal):
+    """normalova mapa (radky, sloupce, 3; Y nahoru) -> (vyska 0..1, hloubka). Vyska 1 = nejvys,
+    hloubka = rozdil mezi 1 a 0 jako cast sirky textury, tatez jednotka jako bumpDepth ve scene.
+    Hleda se povrch, jehoz sklony jsou mape nejblizsi (Frankot a Chellappa); textura se opakuje,
+    takze to jde presne pres Fourierovu transformaci."""
+    rows, columns = normal.shape[:2]
+    z = np.maximum(normal[..., 2], 0.1)
+    slope_u = -normal[..., 0] / z                 # zmena vysky na sirku textury
+    slope_v = normal[..., 1] / z * rows / columns # na vysku textury; v roste dolu, Y mapy nahoru
+    u = 2j * np.pi * np.fft.fftfreq(columns) * columns
+    v = 2j * np.pi * np.fft.fftfreq(rows)[:, None] * rows
+    frequency = np.abs(u) ** 2 + np.abs(v) ** 2
+    frequency[0, 0] = 1.0
+    spectrum = (np.conj(u) * np.fft.fft2(slope_u) + np.conj(v) * np.fft.fft2(slope_v)) / frequency
+    spectrum *= 1.0 - np.exp(-frequency * (WIDEST_SHAPE / (2.0 * np.pi)) ** 2)
+    spectrum[0, 0] = 0.0
+    height = np.fft.ifft2(spectrum).real
+    low, high = np.percentile(height, (1.0, 99.0))      # par ojedinelych bodu nesmi urcit rozsah
+    depth = float(high - low)
+    if depth < 1e-5: return np.ones((rows, columns), np.float32), 0.0
+    return ((height - low) / depth).clip(0.0, 1.0).astype(np.float32), depth
 
 class NormalMaps:
     def __init__(self, materials, images, folder):
@@ -70,7 +117,7 @@ class NormalMaps:
         return None
 
     def _png(self, name):
-        out = os.path.join(self.folder, name + '__n.png')
+        out = os.path.join(self.folder, name + '__nv.png')     # v alfe vyska
         if not os.path.exists(out):
             data = risenpak.read_data(self.images[name + '._ximg']); start, size = struct.unpack_from('<II', data, 16)
             convert_normal(Image.open(io.BytesIO(data[start:start + size]))).save(out)

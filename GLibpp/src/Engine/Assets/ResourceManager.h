@@ -161,6 +161,7 @@ namespace GLibpp::Assets
             const bool normalMapOk = isNoneOrValid(material.normalMap);
             const bool numbersOk = material.alphaThreshold >= 0.0f && material.alphaThreshold <= 1.0f
                 && std::isfinite(material.normalStrength)
+                && std::isfinite(material.parallaxDepth) && material.parallaxDepth >= 0.0f
                 && std::isfinite(material.specular)
                 && std::isfinite(material.shininess)
                 && std::isfinite(material.secondNormalScale) && material.secondNormalScale >= 0.0f
@@ -490,6 +491,8 @@ namespace GLibpp::Assets
                      "blend: shader vraci plnou alfu, povrch bude nepruhledny (TexturedLitColored alfu cte)");
             warnIdle(hasNormalMap && !lit, IdleProperty::NormalMap, handle,
                      "normalMap: shader nepocita se svetlem (usesNormalMap)");
+            warnIdle(material.parallaxDepth > 0.0f && !(lit && hasNormalMap && !material.alphaTest && !distorts), IdleProperty::Parallax,
+                     handle, "parallaxDepth: plati jen s normalMap a shaderem se svetlem, ne s alphaTest a distortion");
             warnIdle(material.specular > 0.0f && !lit, IdleProperty::Specular, handle,
                      "specular: shader nepocita se svetlem (usesNormalMap)");
             warnIdle(distorts && !material.blend, IdleProperty::Distortion, handle, "distortion: plati jen s blend");
@@ -504,6 +507,7 @@ namespace GLibpp::Assets
         {
             Blend,
             NormalMap,
+            Parallax,
             Specular,
             Distortion,
             DistortionShader,

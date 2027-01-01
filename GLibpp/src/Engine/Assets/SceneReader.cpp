@@ -411,6 +411,10 @@ namespace GLibpp::Assets
                     {
                         material.normalStrength = value.real();
                     }
+                    else if (name == "parallax")
+                    {
+                        material.parallaxDepth = value.realIn(0.0f, 1.0f);
+                    }
                     else if (name == "specular")
                     {
                         material.specular = value.realIn(0.0f, 1.0f);
@@ -441,7 +445,7 @@ namespace GLibpp::Assets
                     }
                 }
                 warnUnknown(member.value, "materialu", { "texture", "blend", "alphaTest", "solid", "unlit",
-                    "shadowOpacity", "range", "bump", "bumpDepth", "normalMap", "normalStrength", "specular",
+                    "shadowOpacity", "range", "bump", "bumpDepth", "normalMap", "normalStrength", "parallax", "specular",
                     "shininess", "scroll", "frames", "ripple", "refraction" });
                 if (!material.heightMap.empty() && !material.normalMap.empty())
                 {

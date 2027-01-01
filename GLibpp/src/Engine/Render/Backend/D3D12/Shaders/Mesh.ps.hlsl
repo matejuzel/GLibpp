@@ -316,6 +316,64 @@ float4 bumped(float3 n, float3 p, float2 uv, float2 dx, float2 dy)
     return float4(len > 0.0 ? turned / len : n, even);
 }
 
+// UV mista, ktere je v bode p povrchu opravdu videt, kdyz ma povrch hloubku
+// (Material::parallaxDepth): paprsek od kamery pokracuje pod povrch, dokud
+// nenarazi na vysku z alfy normalove mapy. n = normala povrchu.
+float2 parallax(float3 n, float3 p, float2 uv, float2 dx, float2 dy)
+{
+    float3 across = ddx(p), down = ddy(p);
+    float3 look = u[37].w > 0.0 ? normalize(p) : float3(0.0, 0.0, -1.0);   // bez perspektivy jsou paprsky rovnobezne
+    float facing = -dot(look, n);
+    // kudy a jak rychle na povrchu roste u a v (jako v bumped)
+    float3 fromDown = cross(down, n), fromAcross = cross(n, across);
+    float area = dot(across, fromDown);
+    if (facing <= 0.0 || area == 0.0)
+    {
+        return uv;
+    }
+    float3 alongU = (fromDown * dx.x + fromAcross * dy.x) / area;
+    float3 alongV = (fromDown * dx.y + fromAcross * dy.y) / area;
+    float widths = length(alongU);   // kolik sirek textury je na jednotku sveta
+    if (!(widths > 0.0))
+    {
+        return uv;   // mesh bez UV
+    }
+    float depth = abs(u[37].w) / widths;   // v jednotkach sveta
+    float pixelSize = sqrt(min(dot(across, across), dot(down, down)));
+    depth *= saturate(depth / pixelSize - 1.0);   // pod pixel plynule mizi
+    if (depth <= 0.0)
+    {
+        return uv;
+    }
+    // kam az paprsek dojde, nez klesne o celou hloubku; pod ostrym uhlem min, jinak se vzor roztece
+    float3 slide = (look + n * facing) * (depth / max(facing, 0.25));
+    float2 reach = float2(dot(alongU, slide), dot(alongV, slide));
+
+    // uroven textury podle kratsi strany pixelu; SampleGrad by v kazdem kroku cetl az 16krat
+    float2 size;
+    normalMap.GetDimensions(size.x, size.y);
+    float2 texelsX = dx * size, texelsY = dy * size;
+    float level = 0.5 * log2(max(min(dot(texelsX, texelsX), dot(texelsY, texelsY)), 1.0));
+
+    int steps = int(lerp(24.0, 8.0, facing));
+    float before = 0.0;   // jak hluboko je paprsek v predchozim kroku
+    float gapBefore = 1.0 - normalMap.SampleLevel(filtered, uv, level).a;   // a jak daleko pod nim je povrch
+    for (int i = 1; i <= steps; ++i)
+    {
+        float ray = float(i) / float(steps);
+        float gap = 1.0 - normalMap.SampleLevel(filtered, uv + reach * ray, level).a - ray;
+        if (gap <= 0.0)
+        {
+            // mezi dvema kroky je povrch temer rovny
+            float part = gapBefore > 0.0 ? gapBefore / (gapBefore - gap) : 0.0;
+            return uv + reach * lerp(before, ray, part);
+        }
+        before = ray;
+        gapBefore = gap;
+    }
+    return uv + reach;
+}
+
 // Nerovnost odrazi nejvys tolikrat vic svetla nez povrch pod ni: na strane
 // odvracene od svetla se tak nic nerozsviti a prechod do stinu je plynuly. Rovna
 // mapa nemeni nic.
@@ -441,6 +499,10 @@ int4 surface(Varyings v)
         sun = saturate(dot(n, u[1].xyz));
     }
     float4 relief = float4(n, 1.0);
+    if (u[37].w != 0.0)
+    {
+        v.uv = parallax(n, v.view, v.uv, dx, dy);
+    }
     if (u[1].w != 0.0)
     {
         relief = bumped(n, v.view, v.uv, dx, dy);

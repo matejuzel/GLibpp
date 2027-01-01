@@ -2050,6 +2050,45 @@ $mutations = @(
         @{ Old = '(secondNormalScale > 0.0f && secondNormalMotion.moves())'
            New = 'secondNormalMotion.moves()' }) },
 
+    @{ Name = "parallax: posun na druhou stranu"; File = $hlslMeshPixel; Edits = @(
+        @{ Old = 'float3 slide = (look + n * facing)'
+           New = 'float3 slide = -(look + n * facing)' }) },
+    @{ Name = "parallax: vyska naopak"; File = $hlslMeshPixel; Edits = @(
+        @{ Old = 'float gap = 1.0 - normalMap.SampleLevel(filtered, uv + reach * ray, level).a - ray;'
+           New = 'float gap = normalMap.SampleLevel(filtered, uv + reach * ray, level).a - ray;' }) },
+    @{ Name = "parallax: bez hledani prekazky"; File = $hlslMeshPixel; Edits = @(
+        @{ Old = 'if (gap <= 0.0)'
+           New = 'if (false)' }) },
+    @{ Name = "parallax: mezi kroky se nedopocita"; File = $hlslMeshPixel; Edits = @(
+        @{ Old = 'lerp(before, ray, part)'
+           New = 'ray' }) },
+    @{ Name = "parallax: v dalce nezmizi"; File = $hlslMeshPixel; Edits = @(
+        @{ Old = 'depth *= saturate(depth / pixelSize - 1.0);'
+           New = '' }) },
+    @{ Name = "parallax: plati i s alfa testem"; File = $drawConstants; Edits = @(
+        @{ Old = 'if (u[1][3] != 0.0f && !drawingState.alphaTest &&'
+           New = 'if (u[1][3] != 0.0f &&' }) },
+    @{ Name = "parallax: jednotkou je hustsi smer"; File = $hlslMeshPixel; Edits = @(
+        @{ Old = 'float widths = length(alongU);'
+           New = 'float widths = max(length(alongU), length(alongV));' }) },
+    @{ Name = "parallax: bez perspektivy paprsky ze stredu"; File = $hlslMeshPixel; Edits = @(
+        @{ Old = 'float3 look = u[37].w > 0.0 ? normalize(p) : float3(0.0, 0.0, -1.0);'
+           New = 'float3 look = normalize(p);' }) },
+    @{ Name = "parallax: plati i se zkreslenim"; File = $drawConstants; Edits = @(
+        @{ Old = '!drawingState.alphaTest && !drawingState.distorts(wired))'
+           New = '!drawingState.alphaTest)' }) },
+    @{ Name = "parallax: hloubka neni omezena"; File = $drawConstants; Edits = @(
+        @{ Old = 'std::min(drawingState.parallaxDepth, 1.0f)'
+           New = 'drawingState.parallaxDepth' }) },
+    @{ Name = "parallax: zaporna hloubka materialu projde"; File = $resources; Edits = @(
+        @{ Old = 'std::isfinite(material.parallaxDepth) && material.parallaxDepth >= 0.0f'
+           New = 'std::isfinite(material.parallaxDepth)' }) },
+    @{ Name = "parallax: SetParallax se neuplatni"; File = $submit; Edits = @(
+        @{ Old = 'material.parallaxDepth * parallaxScale'
+           New = 'material.parallaxDepth' }) },
+    @{ Name = "parallax: zaporne meritko projde"; File = "GLibpp\src\Engine\Render\DrawCommand.h"; Edits = @(
+        @{ Old = 'const bool valid = scale >= 0.0f && std::isfinite(scale);'
+           New = 'const bool valid = std::isfinite(scale);' }) },
     @{ Name = "zkresleni: bez michani drzi normalovou mapu"; File = $submit; Edits = @(
         @{ Old = '(material.distortion > 0.0f && material.blend)'
            New = 'material.distortion > 0.0f' }) },

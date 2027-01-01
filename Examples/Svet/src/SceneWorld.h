@@ -450,6 +450,7 @@ namespace SceneWorld
                 .shadowOpacity = description.shadowOpacity,
                 .normalMap = normalMap,
                 .normalStrength = description.normalStrength,
+                .parallaxDepth = description.alphaTest ? 0.0f : description.parallaxDepth,
                 .specular = description.specular,
                 .shininess = description.shininess,
                 .secondNormalScale = description.secondNormalScale,

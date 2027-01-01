@@ -89,6 +89,13 @@
 //
 // --particles 0 vypne mistni mlhu, prach, trist vodopadu a kour ("particles").
 //
+// --parallax <nasobek> meni hloubku spar a nerovnosti povrchu (0 az 10, vychozi 1 = podle sceny,
+// 0 = rovny povrch); jen Direct3D 12.
+//
+// --light-range <nasobek> a --light-strength <nasobek> meni dosah (0.1 az 5) a silu (0 az 10) ohnu,
+// svicek a pochodne v ruce (vychozi 1 = podle sceny). Vetsi dosah stoji vic vykonu.
+// --light-softness <nasobek> meni mekkost jejich stinu (0 az 8, 0 = ostre), navic k --shadow-softness.
+//
 // --heat-haze <nasobek> meni silu vlneni horkeho vzduchu nad plameny (HeatHaze.h; vychozi 1, 0 =
 // bez); jen OpenGL a Direct3D 12.
 //
@@ -236,6 +243,7 @@ namespace
         double seconds = 0.0;     // cas behu: tekouci voda, ohen
         bool timePaused = false;  // klavesa C: seconds a day stoji
         bool torch = false;       // klavesa L: pochoden v ruce
+        float parallax = 1.0f;    // nasobek hloubky povrchu (Material::parallaxDepth), 0 = rovne
         bool normalMaps = true;   // klavesa N: nerovnosti povrchu
         bool specular = true;     // klavesa O: odlesky
         float fov = 70.0f;        // stupne, svisly zorny uhel
@@ -251,6 +259,9 @@ namespace
         float smallestCaster = 6.0f;    // polomer nejmensiho predmetu se stinem, body mapy
         float windScale = 1.0f;         // nasobek vetru z pocasi
         bool particles = true;          // mistni mlha, prach, trist, kour
+        float lampRange = 1.0f;         // nasobek dosahu svetel sceny a pochodne v ruce
+        float lampSoftness = 1.0f;      // nasobek mekkosti jejich stinu, navic k softness
+        float lampStrength = 1.0f;      // nasobek jejich sily, 0 = nesviti
         float heatStrength = 1.0f;      // vlneni vzduchu nad plameny, 0 = bez
         double day = 0.4;         // cas sveta ve dnech, zlomek = denni doba (0 pulnoc)
         double daySkip = 0.0;     // kolik dne jeste rychle pretocit (klavesa T)
@@ -276,7 +287,7 @@ namespace
     constexpr float kCalmWind = 0.2f;      // vitr ve svete bez pocasi
     constexpr float kSunSize = 0.03f;      // ShadowSettings::lightSize; trikrat vic nez skutecne slunce, at je to videt
     constexpr float kSoftnessSteps[] = { 0.0f, 0.5f, 1.0f, 2.0f, 4.0f };
-    constexpr float kFlameSize = 0.25f;    // prumer plamene v metrech
+    constexpr float kFlameSize = 0.08f;    // prumer jasne casti plamene v metrech
     constexpr double kHoursPerDay = 24.0;
     constexpr double kMinutesPerDay = 24.0 * 60.0;
     const Vec4 kUp(0.0f, 1.0f, 0.0f, 0.0f);
@@ -295,6 +306,10 @@ namespace
     constexpr float kLeastShadowDetail = 0.05f;
     constexpr float kLargestSmallCaster = 1000.0f;
     constexpr float kStrongestWind = 5.0f;
+    constexpr float kShortestLampRange = 0.1f;   // nasobek
+    constexpr float kLongestLampRange = 5.0f;
+    constexpr float kStrongestLamps = 10.0f;
+    constexpr float kDeepestParallax = 10.0f;
 
     // Mihotani ohne: sila svetla kolem 1 a drobny pohyb jeho stredu. phase
     // rozlisi pochodne mezi sebou. Z casu sveta, tedy s klavesou C stoji.
@@ -659,10 +674,18 @@ namespace
                 [](ViewerState& state) -> float& { return state.smallestCaster; }, 0.0, kLargestSmallCaster);
             commands.addVariable("wind", "násobek větru ve stromech a trávě, 1 = podle počasí",
                 [](ViewerState& state) -> float& { return state.windScale; }, 0.0, kStrongestWind);
+            commands.addVariable("lights range", "násobek dosahu ohňů, svíček a pochodně, 1 = podle scény",
+                [](ViewerState& state) -> float& { return state.lampRange; }, kShortestLampRange, kLongestLampRange);
+            commands.addVariable("lights strength", "násobek síly ohňů, svíček a pochodně, 1 = podle scény, 0 = nesvítí",
+                [](ViewerState& state) -> float& { return state.lampStrength; }, 0.0, kStrongestLamps);
+            commands.addVariable("lights softness", "měkkost stínů od ohňů a pochodně navíc k shadows softness: 0 = ostré, 1 = běžné",
+                [](ViewerState& state) -> float& { return state.lampSoftness; }, 0.0, kSoftest);
             commands.addVariable("heathaze", "vlnění horkého vzduchu nad plameny, 1 = běžné, 0 = bez",
                 [](ViewerState& state) -> float& { return state.heatStrength; }, 0.0, HeatHaze::kStrongest);
             commands.addVariable("normalmaps", "nerovnosti povrchu z normálových map",
                 [](ViewerState& state) -> bool& { return state.normalMaps; });
+            commands.addVariable("parallax", "násobek hloubky spár a nerovností, 1 = podle scény, 0 = rovný povrch; jen D3D12",
+                [](ViewerState& state) -> float& { return state.parallax; }, 0.0, kDeepestParallax);
             commands.addVariable("specular", "odlesky na lesklých površích",
                 [](ViewerState& state) -> bool& { return state.specular; });
             if (!hand.empty())
@@ -1443,17 +1466,22 @@ namespace
             float strength) const
         {
             Render::PointLight light = flicker(lamp.light, lamp.flicker, state.seconds, phase);
-            light.size = kFlameSize * state.softness;
-            light.color = light.color * strength;
+            light.size = kFlameSize * state.softness * state.lampSoftness;
+            light.color = light.color * (strength * state.lampStrength);
+            light.range *= state.lampRange;
             // ztlumene ve dne uz na stiny nestoji za to
-            const bool castsShadow = state.shadows && strength > 0.3f;
+            const bool castsShadow = state.shadows && strength * state.lampStrength > 0.3f;
             out.addPointLight(light, castsShadow ? pieces : Assets::STATIC_SET_HANDLE_INVALID);
         }
 
         // Pochoden v ruce a nejblizsi bodova svetla od nejblizsiho: prvni z nich vrhaji stin.
-        // most = kolik jich pobere vykreslovani (FrameInfo::pointLights).
+        // strength = ztlumeni ve dne, most = kolik jich pobere vykreslovani (FrameInfo::pointLights).
         void addLamps(Render::DrawList& out, const ViewerState& state, float strength, uint32_t most) const
         {
+            if (state.lampStrength <= 0.0f)
+            {
+                return;
+            }
             uint32_t remaining = most;
             if (state.torch && remaining > 0)
             {
@@ -1480,7 +1508,7 @@ namespace
                     }
                     const Vec4 offset = lamp->light.position - state.view.position;
                     const float alongView = offset.x * ahead.x + offset.y * ahead.y + offset.z * ahead.z;
-                    if (alongView < -lamp->light.range)
+                    if (alongView < -lamp->light.range * state.lampRange)
                     {
                         continue;   // cele za zady
                     }
@@ -1527,6 +1555,7 @@ namespace
             out.setAnimationTime(state.seconds);
             out.setNormalMaps(state.normalMaps);
             out.setSpecular(state.specular);
+            out.setParallax(state.parallax);
             if (state.showsCollision)
             {
                 drawCollision(out);
@@ -1766,6 +1795,26 @@ namespace
             {
                 game.start.particles = numberBetween(arguments.value(), 0.0f, 1.0f, "--particles chce 0 nebo 1") > 0.0f;
             }
+            else if (arg == "--parallax")
+            {
+                game.start.parallax = numberBetween(arguments.value(), 0.0f, kDeepestParallax,
+                    "--parallax chce nasobek hloubky spar a nerovnosti 0 az 10 (1 = podle sceny, 0 = rovny povrch)");
+            }
+            else if (arg == "--light-range")
+            {
+                game.start.lampRange = numberBetween(arguments.value(), kShortestLampRange, kLongestLampRange,
+                    "--light-range chce nasobek dosahu ohnu, svicek a pochodne 0.1 az 5 (1 = podle sceny)");
+            }
+            else if (arg == "--light-strength")
+            {
+                game.start.lampStrength = numberBetween(arguments.value(), 0.0f, kStrongestLamps,
+                    "--light-strength chce nasobek sily ohnu, svicek a pochodne 0 az 10 (1 = podle sceny, 0 = nesviti)");
+            }
+            else if (arg == "--light-softness")
+            {
+                game.start.lampSoftness = numberBetween(arguments.value(), 0.0f, kSoftest,
+                    "--light-softness chce nasobek mekkosti stinu od ohnu a pochodne 0 az 8 (1 = bezna, 0 = ostre)");
+            }
             else if (arg == "--heat-haze")
             {
                 game.start.heatStrength = numberBetween(arguments.value(), 0.0f, HeatHaze::kStrongest,
@@ -1796,7 +1845,7 @@ namespace
             else
             {
                 arguments.unknown("--data, --scene, --walk, --no-camera-collision, --hour, --weather, --camera, --msaa, --shadow-range, --shadow-detail, "
-                                  "--shadow-refresh-interval, --wind, --heat-haze, --shadow-min-size, --shadow-softness, --point-lights, --shadow-casting-lights, "
+                                  "--shadow-refresh-interval, --wind, --parallax, --light-range, --light-strength, --light-softness, --heat-haze, --shadow-min-size, --shadow-softness, --point-lights, --shadow-casting-lights, "
                                   "--particles, --torch, --world-cursor, --command-file");
             }
         }

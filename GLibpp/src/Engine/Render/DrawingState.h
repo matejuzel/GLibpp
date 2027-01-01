@@ -267,6 +267,9 @@ namespace GLibpp::Render
         Assets::TextureHandle normalMap = Assets::TEXTURE_HANDLE_INVALID;
         float normalStrength = 1.0f;
 
+        // hloubka povrchu v obraze (Assets::Material::parallaxDepth krat command SetParallax); 0 = bez ni
+        float parallaxDepth = 0.0f;
+
         // odlesk, z materialu (Assets::Material::specular); 0 = zadny nebo vypnuty
         // (command SetSpecular)
         float specular = 0.0f;

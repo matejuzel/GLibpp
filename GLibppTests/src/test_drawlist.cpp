@@ -151,6 +151,7 @@ namespace
             float shininess = 32.0f;
             float softDistance = 0.0f;
             float distortion = 0.0f;
+            float parallaxDepth = 0.0f;
             float secondNormalScale = 0.0f;
             float nearFadeStart = 0.0f;
             float nearFadeEnd = 0.0f;
@@ -308,6 +309,7 @@ namespace
             s.shininess = drawingState.shininess;
             s.softDistance = drawingState.softDistance;
             s.distortion = drawingState.distortion;
+            s.parallaxDepth = drawingState.parallaxDepth;
             s.secondNormalScale = drawingState.secondNormalScale;
             s.nearFadeStart = drawingState.nearFadeStart;
             s.nearFadeEnd = drawingState.nearFadeEnd;
@@ -382,7 +384,7 @@ namespace
             && a.normalMap == b.normalMap && a.normalStrength == b.normalStrength
             && a.specular == b.specular && a.shininess == b.shininess
             && a.softDistance == b.softDistance
-            && a.distortion == b.distortion
+            && a.distortion == b.distortion && a.parallaxDepth == b.parallaxDepth
             && a.secondNormalScale == b.secondNormalScale
             && a.nearFadeStart == b.nearFadeStart
             && a.nearFadeEnd == b.nearFadeEnd;
@@ -479,7 +481,7 @@ namespace
                 .vertexShader = &Assets::kVertexProgram<VertexEarthCurvature> });
             // s alfa testem: prehrani ho musi predat zarizeni stejne jako shader
             const Assets::MaterialHandle textured = res.materialRegister({ .shader = FragmentShaderId::TexturedLit,
-                .texture = texStatic, .alphaTest = true, .cullBack = true, .normalMap = texSame, .normalStrength = 2.0f, .specular = 0.25f, .shininess = 80.0f, .softDistance = 1.5f, .secondNormalScale = 1.75f, .distortion = 0.125f,
+                .texture = texStatic, .alphaTest = true, .cullBack = true, .normalMap = texSame, .normalStrength = 2.0f, .parallaxDepth = 0.0625f, .specular = 0.25f, .shininess = 80.0f, .softDistance = 1.5f, .secondNormalScale = 1.75f, .distortion = 0.125f,
                 .nearFadeStart = 1.25f, .nearFadeEnd = 0.5f });
             const Assets::MaterialHandle texturedCopy = res.materialRegister({ .shader = FragmentShaderId::TexturedLit,
                 .texture = texStatic, .alphaTest = true, .cullBack = true });
@@ -651,6 +653,7 @@ namespace
             e.state.shininess = material.shininess;
             e.state.softDistance = material.softDistance;
             e.state.distortion = material.distortion;
+            e.state.parallaxDepth = material.parallaxDepth * parallaxScale;
             e.state.secondNormalScale = material.secondNormalScale;
             e.state.nearFadeStart = material.nearFadeStart;
             e.state.nearFadeEnd = material.nearFadeEnd;
@@ -741,6 +744,13 @@ namespace
             ++segment;
             list.setSpecular(enabled);
             specular = enabled;
+        }
+
+        void setParallax(float scale)
+        {
+            ++segment;
+            list.setParallax(scale);
+            parallaxScale = scale >= 0.0f && std::isfinite(scale) ? scale : 0.0f;
         }
 
         void setBend(float bend)
@@ -840,6 +850,7 @@ namespace
         State state;
         bool debugTint = false;
         bool normalMaps = true;
+        float parallaxScale = 1.0f;
         bool specular = true;
         Mtx4 view = Mtx4::Identity();
         Mtx4 projection = Mtx4::Identity();
@@ -1530,6 +1541,11 @@ namespace
         s.mesh(5, w.aTex[1]);
         s.setSpecular(true);
         s.mesh(5, w.aTex[1]);
+        for (const float scale : { 2.5f, 0.0f, -1.0f, INFINITY, NAN, 1.0f })
+        {
+            s.setParallax(scale);
+            s.mesh(5, w.aTex[1]);
+        }
         s.setDepthbuffer(RecordingBackend::TARGET_INVALID);
         s.mesh(6, w.b[1]);
         s.setLight(-0.4f, 0.6f, 0.7f);
@@ -1933,6 +1949,7 @@ namespace
                     s.setDebugTint(rng.next(2) != 0);
                     s.setNormalMaps(rng.next(4) != 0);
                     s.setSpecular(rng.next(4) != 0);
+                    s.setParallax(float(rng.next(3)));
                 }
                 else if (roll < 81)
                 {
