@@ -1177,8 +1177,8 @@ Geometry::MeshModifier::Subdivide(plocha);   // 16x víc trojúhelníků</code><
 
 <h3 id="camera">Camera</h3>
 <p><span class="thr any">kterékoli vlákno</span></p>
-<p><code>Geometry::Camera(const Vec4&amp; pos, const Vec4&amp; target, const Vec4&amp; up, float fov, float nearZ, float farZ)</code><br><code>Mtx4 calculateViewMatrix() const / void lookAtFrom(const Vec4&amp; pos, const Vec4&amp; target)</code></p>
-<p>Kamera jako obyčejná hodnota. Když se hýbe, dej ji do stavu a prolínej ji přes <code>Lerp</code>. <code>lookAtFrom</code> ji přestaví, <code>calculateViewMatrix</code> a <code>projection(poměr stran)</code> dají matice, <code>setCamera</code> je použije za tebe. <code>orthographicHeight</code> větší než 0 = rovnoběžná projekce s touto výškou obrazu v metrech.</p>
+<p><code>Geometry::Camera(const Vec4&amp; pos, const Vec4&amp; target, const Vec4&amp; up, float fov, float nearZ, float farZ)</code><br><code>static Camera along(const Vec4&amp; pos, const Vec4&amp; direction, const Vec4&amp; up, float fov, float nearZ, float farZ)</code><br><code>Mtx4 calculateViewMatrix() const / void lookAtFrom(const Vec4&amp; pos, const Vec4&amp; target)</code></p>
+<p>Kamera jako obyčejná hodnota. Když se hýbe, dej ji do stavu a prolínej ji přes <code>Lerp</code>. Když znáš směr, použij <code>along</code>: daleko od počátku je přesnější než cíl kousek před kamerou. <code>lookAtFrom</code> ji přestaví, <code>calculateViewMatrix</code> a <code>projection(poměr stran)</code> dají matice, <code>setCamera</code> je použije za tebe. <code>orthographicHeight</code> větší než 0 = rovnoběžná projekce s touto výškou obrazu v metrech.</p>
 <table>
   <tr><th>Parametr</th><th>Význam</th></tr>
   <tr><td><code>pos, target</code></td><td>kde stojí a kam kouká; nesmějí být stejné</td></tr>
