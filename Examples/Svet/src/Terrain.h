@@ -22,7 +22,8 @@
 //
 // Cesty jsou vuci slozce sceny, smi z ni vest ven ("../jina"). "to" = vzdalenost
 // kamery od nejblizsiho mista kusu v metrech, pod kterou se uroven kresli; zpet na
-// hrubsi az kLeaveFactor krat dal, aby kus na hranici neprepinal sem a tam.
+// hrubsi az kLeaveFactor krat dal, aby kus na hranici neprepinal sem a tam. Vzdalenosti
+// plati pro zorny uhel kUsualFov; uzsi pohled vidi kusy v zaberu blize (Sight).
 // "load" a "release" = kdy se textura zacne nacitat a kdy se pusti, "most" = u kolika
 // kusu naraz. "displacement" posouva povrch nejpresnejsi urovne (Material::displacement,
 // jen Direct3D 12). "heights" je hruba mrizka nejvyssich mist, nad kterou se kamera
@@ -36,6 +37,9 @@
 // kolika metru od kamery se kresli a jak jemne (Render::Displacement):
 //   "surveyed": { "folder": "zmereny", "depth": 13.9, "range": 1500, "detail": 0.5 }
 // Kus s ni se kresli podle ni, ostatni s "displacement"; prepina se to za behu.
+//
+// Cast "surroundings" ma stejna pole a popisuje sirsi okoli z vetsich a hrubsich kusu
+// (Funkce-108, tools/tatry/okruh.py). Stin nevrha a zakriveni zeme bere z "terrain".
 //
 // Povinne jsou "blocks", "levels" a "textures". Do terenu se neda narazit ani po
 // nem chodit, drzi jen kameru nad sebou.
@@ -81,6 +85,7 @@ namespace Terrain
     namespace Render = GLibpp::Render;
 
     inline constexpr const char* kTerrainSection = "terrain";
+    inline constexpr const char* kSurroundingsSection = "surroundings";
 
     inline constexpr size_t kMaxLevels = 4;
     inline constexpr size_t kMaxBlocks = 1024;      // pro tolik kusu nese stav volbu urovne
@@ -113,6 +118,54 @@ namespace Terrain
         float surveyedRange = 1500.0f;           // m od kamery
         float surveyedDetail = 0.5f;             // m, nejkratsi delena hrana
         bool showsTextureQuality = false;        // cim lepsi textura se kresli, tim cervenejsi
+
+        // Okoli lezi na teze Zemi jako hlavni teren.
+        void setEarthAs(const View& other)
+        {
+            curved = other.curved;
+            earthRadius = other.earthRadius;
+            refraction = other.refraction;
+        }
+    };
+
+    // Odkud, kam a jak priblizene se kamera diva. V priblizeni je kus v zaberu v obraze
+    // tak velky, jako by byl bliz, a podle toho dostane sit i textury; kusy mimo zaber
+    // naopak ustoupi, aby jemnych textur nebylo v pameti vic nez bez priblizeni.
+    struct Sight
+    {
+        Vec4 position;
+        Vec4 forward;           // jednotkovy
+        float zoom = 1.0f;      // kolikrat blize vidi: 1 = obvykly uhel a sirsi, mensi = priblizeni
+        float halfAngle = 0.0f; // rad, kuzel kolem celeho obrazu
+
+        static constexpr float kUsualFov = 60.0f;       // stupne
+        static constexpr float kWidestAspect = 2.4f;    // sirka ku vysce, radsi vic nez okno
+
+        // fov = svisly zorny uhel ve stupnich
+        static Sight through(const Vec4& position, const Vec4& forward, float fov)
+        {
+            const float halfHeight = std::tan(GLibpp::Math::deg2rad(fov) * 0.5f);
+            const float usualHeight = std::tan(GLibpp::Math::deg2rad(kUsualFov) * 0.5f);
+            return Sight{
+                .position = position,
+                .forward = forward,
+                .zoom = std::min(1.0f, halfHeight / usualHeight),
+                .halfAngle = std::atan(halfHeight * std::sqrt(1.0f + kWidestAspect * kWidestAspect)),
+            };
+        }
+
+        // zda kuzel zasahne kouli; kdyz je kamera uvnitr, vzdy
+        bool meets(const Vec4& center, float radius) const
+        {
+            const Vec4 toCenter = center - position;
+            const float distance = toCenter.length();
+            if (distance <= radius)
+            {
+                return true;
+            }
+            const float cosine = std::clamp(Vec4::dot(toCenter, forward) / distance, -1.0f, 1.0f);
+            return std::acos(cosine) < halfAngle + std::asin(radius / distance);
+        }
     };
 
     // Hruba mrizka nejvyssich mist terenu, radek 0 = sever. Soubor: radek
@@ -280,11 +333,11 @@ namespace Terrain
             }
         }
 
-        void selectLevels(View& view, const Vec4& camera) const
+        void selectLevels(View& view, const Sight& sight) const
         {
             for (size_t i = 0; i < m_blocks.size(); ++i)
             {
-                const float distance = m_blocks[i].distanceTo(camera);
+                const float distance = m_blocks[i].distanceIn(sight);
                 const size_t before = view.level[i];
                 size_t wanted = 0;
                 while (wanted + 1 < m_levels.size())
@@ -304,11 +357,11 @@ namespace Terrain
         // Opakovany load streaming odfiltruje; neprijaty pozadavek (plna fronta,
         // odstup po selhani) se sam zopakuje v dalsim kroku. Dokud textura neni v
         // backendu, kresli engine nahradni.
-        void streamTextures(const Vec4& camera, Render::TextureStreaming& textures) const
+        void streamTextures(const Sight& sight, Render::TextureStreaming& textures) const
         {
             for (size_t quality = 0; quality < m_streamed.size(); ++quality)
             {
-                streamQuality(quality, camera, textures);
+                streamQuality(quality, sight, textures);
             }
         }
 
@@ -430,6 +483,22 @@ namespace Terrain
                 const float dy = std::max({ boundsMin.y - point.y, 0.0f, point.y - boundsMax.y });
                 const float dz = std::max({ boundsMin.z - point.z, 0.0f, point.z - boundsMax.z });
                 return std::sqrt(dx * dx + dy * dy + dz * dz);
+            }
+
+            // Jak daleko se kus zda v obraze; bez priblizeni je to skutecna vzdalenost.
+            float distanceIn(const Sight& sight) const
+            {
+                constexpr float kStepBack = 500.0f;   // m, aby ustoupil i kus primo pod kamerou
+                const float distance = distanceTo(sight.position);
+                if (sight.zoom >= 1.0f)
+                {
+                    return distance;
+                }
+                const Vec4 center = (boundsMin + boundsMax) * 0.5f;
+                const float radius = (boundsMax - boundsMin).length() * 0.5f;
+                return sight.meets(center, radius)
+                    ? distance * sight.zoom
+                    : (distance + kStepBack) / sight.zoom - kStepBack;
             }
         };
 
@@ -688,43 +757,67 @@ namespace Terrain
             return 0xFFFF0000u | (rest << 8) | rest;
         }
 
-        void streamQuality(size_t quality, const Vec4& camera, Render::TextureStreaming& textures) const
+        // Nejvyse "most" kusu, prednost maji nejblizsi. Kdyz jsou mista plna a ceka kus
+        // vyrazne blizsi, uvolni se v jednom kroku jedno, to nejvzdalenejsi.
+        void streamQuality(size_t quality, const Sight& sight, Render::TextureStreaming& textures) const
         {
+            constexpr float kWorthSwapping = 0.7f;
+            struct Waiting
+            {
+                float distance;
+                uint32_t block;
+            };
             const StreamedTexture& limits = m_streamed[quality];
+            std::array<Waiting, kMaxBlocks> waiting;
+            size_t waitingCount = 0;
             uint32_t active = 0;   // kolik kusu o ni uz zada
-            for (const Block& block : m_blocks)
+            float farthest = 0.0f;
+            Assets::TextureHandle farthestSlot = Assets::TEXTURE_HANDLE_INVALID;
+            for (size_t i = 0; i < m_blocks.size(); ++i)
             {
-                const Assets::TextureHandle slot = block.slots[quality];
-                if (slot != Assets::TEXTURE_HANDLE_INVALID && textures.isLoadRequested(slot))
-                {
-                    ++active;
-                }
-            }
-
-            for (const Block& block : m_blocks)
-            {
-                const Assets::TextureHandle slot = block.slots[quality];
+                const Assets::TextureHandle slot = m_blocks[i].slots[quality];
                 if (slot == Assets::TEXTURE_HANDLE_INVALID)
                 {
                     continue;
                 }
-                const float distance = block.distanceTo(camera);
-                const bool requested = textures.isLoadRequested(slot);
-                const bool wanted = requested
-                    ? distance < limits.release
-                    : distance < limits.load && active < limits.most;
-                if (wanted)
+                const float distance = m_blocks[i].distanceIn(sight);
+                if (!textures.isLoadRequested(slot))
                 {
-                    const bool accepted = textures.load(slot, block.files[quality]);
-                    if (accepted && !requested)
+                    if (distance < limits.load)
                     {
-                        ++active;
+                        waiting[waitingCount++] = { .distance = distance, .block = uint32_t(i) };
                     }
+                    continue;
                 }
-                else if (requested && textures.release(slot))
+                if (distance >= limits.release && textures.release(slot))
                 {
-                    --active;
+                    continue;
                 }
+                ++active;
+                if (distance >= farthest)
+                {
+                    farthest = distance;
+                    farthestSlot = slot;
+                }
+            }
+
+            const auto end = waiting.begin() + waitingCount;
+            std::sort(waiting.begin(), end, [](const Waiting& a, const Waiting& b)
+            {
+                return a.distance < b.distance;
+            });
+            auto next = waiting.begin();
+            for (; next != end && active < limits.most; ++next)
+            {
+                const Block& block = m_blocks[next->block];
+                if (textures.load(block.slots[quality], block.files[quality]))
+                {
+                    ++active;
+                }
+            }
+            if (next != end && next->distance < farthest * kWorthSwapping)
+            {
+                textures.release(farthestSlot);
             }
         }
 
