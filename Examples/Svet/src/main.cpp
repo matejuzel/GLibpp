@@ -5,7 +5,7 @@
 //                    popisuje a cte engine (Engine/Assets/SceneDescription.h).
 //                    Svet z nej svet postavi (SceneWorld.h) a sam k nemu cte
 //                    "hand" (pochoden do ruky, klavesa L), "weather" a
-//                    "weatherZones" (Weather.h), "collision" (kolizni model,
+//                    "weatherZones", "stars" a "moon" (Weather.h), "collision" (kolizni model,
 //                    SolidWorld.h), "particles" a u objektu "emitter"
 //                    (Particles.h), "terrain" (rozlehly teren s urovnemi site a
 //                    texturami nacitanymi za letu, Terrain.h), "daylight" (skutecne
@@ -279,7 +279,7 @@ namespace
         float lampSoftness = 1.0f;      // nasobek mekkosti jejich stinu, navic k softness
         float lampStrength = 1.0f;      // nasobek jejich sily, 0 = nesviti
         float heatStrength = 1.0f;      // vlneni vzduchu nad plameny, 0 = bez
-        double day = 0.4;         // cas sveta ve dnech, zlomek = denni doba (0 pulnoc)
+        double day = 0.4;         // cas sveta ve dnech, zlomek = denni doba (0 pulnoc); se skutecnym sluncem od zacatku roku
         double daySkip = 0.0;     // kolik dne jeste rychle pretocit (klavesa T)
         Terrain::View terrain;    // volba siti a nastaveni rozlehleho terenu
         Daylight::Fog fog = Daylight::Fog::Distance;   // jen svet se skutecnym sluncem
@@ -320,6 +320,7 @@ namespace
     // meze stejne pro prepinace i prikazy konzole
     constexpr float kDegreesPerRadian = float(180.0 / GLibpp::Math::pi);
     constexpr float kSoftest = 8.0f;
+    constexpr float kUnslowedView = 40.0f;   // stupne, pod timto zornym uhlem mys zpomaluje
     constexpr float kLongestShadows = 15000.0f;   // m, dal uz je texel mapy vetsi nez skaly
     constexpr float kLeastShadowDetail = 0.05f;
     constexpr float kLargestSmallCaster = 1000.0f;
@@ -375,7 +376,7 @@ namespace
         Terrain::Ground terrain;                  // rozlehly teren; prazdny = scena ho nema
         Assets::StaticSetHandle sunCasters = Assets::STATIC_SET_HANDLE_INVALID;   // co vrha stin slunce a mesice
         std::optional<float> shadowReach;         // m, SceneView::shadowReach
-        std::optional<Daylight::Settings> daylight;   // skutecne slunce; jen svet bez pocasi
+        std::optional<Daylight::Settings> daylight;   // skutecne slunce; s pocasim urcuje jen drahu
         double daySeconds = 24.0 * 60.0;          // jak dlouho trva den
         Physics::CollisionWorld solid;            // do ceho se pri chuzi narazi
         Assets::StaticSetHandle solidPieces = Assets::STATIC_SET_HANDLE_INVALID;   // totez k nakresleni
@@ -444,7 +445,7 @@ namespace
             }
             scene = Assets::readScene(Core::pathFromUtf8(context.assets.path(sceneFile)));
             Assets::warnUnknownSections(scene,
-                { SceneWorld::kHandSection, Weather::kWeatherSection, Weather::kZonesSection, Particles::kParticlesSection,
+                { SceneWorld::kHandSection, Weather::kWeatherSection, Weather::kZonesSection, Weather::kStarsSection, Weather::kMoonSection, Particles::kParticlesSection,
                   SolidWorld::kCollisionSection, Terrain::kTerrainSection, Daylight::kDaylightSection, SceneView::kSection },
                 { Particles::kEmitterComponent });
             SceneWorld::World world = SceneWorld::Builder(context.assets, context.resources, context.tasks, kHandParts).build(scene);
@@ -519,8 +520,8 @@ namespace
             {
                 startWalking(initial);
             }
-            setupWeather(context, initial);
             setupDaylight(initial);
+            setupWeather(context, initial);
             forgetLoadedScene();
         }
 
@@ -556,22 +557,22 @@ namespace
             use(initial.displacement.finest, chosenView.displacementDetail, wanted.displacementDetail);
         }
 
-        // Skutecne slunce; svet s pocasim ma slunce podle nej.
+        // Skutecne slunce.
         void setupDaylight(ViewerState& initial)
         {
             const Assets::SceneSection* const section = scene.section(Daylight::kDaylightSection);
-            if (section == nullptr || !climate.kinds.empty())
+            if (section == nullptr)
             {
                 if (dayOfYear)
                 {
-                    throw std::runtime_error("Svet: --day-of-year potrebuje ve scene cast daylight a zadne pocasi");
+                    throw std::runtime_error("Svet: --day-of-year potrebuje ve scene cast daylight");
                 }
                 return;
             }
             daylight = Daylight::read(section->value);
             daylight->dayOfYear = dayOfYear.value_or(daylight->dayOfYear);
             daySeconds = daylight->daySeconds;
-            initial.day = startHour.value_or(daylight->startHour) / kHoursPerDay;
+            initial.day = daylight->dayOfYear - 1 + startHour.value_or(daylight->startHour) / kHoursPerDay;
         }
 
         // Plyne v tomhle svete denni doba?
@@ -628,7 +629,11 @@ namespace
                 }
                 return;
             }
-            sky.setup(context.assets, context.resources);
+            if (climate.needsSun() && !daylight)
+            {
+                throw std::runtime_error("Svet: pocasi s krivkami podle slunce potrebuje ve scene cast daylight");
+            }
+            sky.setup(scene, context.assets, context.resources);
             if (start.particles)
             {
                 haze.setup(scene, context.assets, context.resources);
@@ -650,9 +655,12 @@ namespace
             {
                 throw std::runtime_error("Svet: nezname pocasi " + startWeather + ", znam:" + names);
             }
-            constexpr float kUsualHour = 9.5f;
-            initial.day = startHour.value_or(kUsualHour) / kHoursPerDay;
-            initial.air = climate.at(initial.weather, timeOfDay(initial.day), initial.view.position);
+            if (!daylight)
+            {
+                constexpr float kUsualHour = 9.5f;
+                initial.day = startHour.value_or(kUsualHour) / kHoursPerDay;
+            }
+            initial.air = climate.at(initial.weather, momentOf(initial.day), initial.view.position);
             Core::Log::info("Svet: pocasi:%s (P dalsi, T cast dne, + a - cas)", names.c_str());
         }
 
@@ -855,9 +863,16 @@ namespace
             if (daylight)
             {
                 commands.addSetting({
+                    .name = "date",
+                    .parameters = "<den>.<měsíc>.[rok]",
+                    .description = "datum: podle něj jde slunce, hvězdy a měsíc i s fází",
+                },
+                    [this](ViewerState& state) { return dateText(state.day); },
+                    [this](ViewerState& state, const Arguments& arguments) { return setDate(state, arguments); });
+                commands.addSetting({
                     .name = "fog",
                     .parameters = "distance | valley | none",
-                    .description = "opar v dálce, mlha v údolích, nebo nic",
+                    .description = "opar v dálce (s počasím podle něj), mlha v údolích, nebo nic",
                     .choices = { "distance", "valley", "none" },
                 },
                     [](ViewerState& state) { return std::string(kFogNames[size_t(state.fog)]); },
@@ -974,7 +989,7 @@ namespace
         {
             using Arguments = Host::CommandArguments;
             commands.addVariable("camera fov", "svislý zorný úhel ve stupních, méně = přiblížení",
-                [](ViewerState& state) -> float& { return state.fov; }, 1.0, 150.0);
+                [](ViewerState& state) -> float& { return state.fov; }, SceneView::kNarrowestView, SceneView::kWidestView);
             commands.addVariable("camera near", "blízká ořezová rovina v metrech; u stěn se sama přiblíží",
                 [](ViewerState& state) -> float& { return state.nearPlane; }, 0.02, 9.0);
             commands.addVariable("camera far", "vzdálená ořezová rovina v metrech; menší ořízne i oblohu",
@@ -1335,6 +1350,48 @@ namespace
             return true;
         }
 
+        std::chrono::sys_days firstDay() const
+        {
+            return std::chrono::year(daylight->year) / std::chrono::January / 1;
+        }
+
+        std::string dateText(double day) const
+        {
+            const std::chrono::year_month_day date(firstDay() + std::chrono::days(int(std::floor(day))));
+            return std::format("{}.{}.{}", unsigned(date.day()), unsigned(date.month()), int(date.year()));
+        }
+
+        // "11.6." nebo "11.6.2027"; denni doba zustane
+        bool setDate(ViewerState& state, const Host::CommandArguments& arguments) const
+        {
+            if (arguments.count() != 1)
+            {
+                return false;
+            }
+            std::istringstream text{ std::string(arguments.text(0)) };
+            int day = 0;
+            int month = 0;
+            int year = daylight->year;
+            char firstDot = 0;
+            char secondDot = 0;
+            if (!(text >> day >> firstDot >> month) || firstDot != '.')
+            {
+                return false;
+            }
+            if (text >> secondDot && (secondDot != '.' || (!(text >> std::ws).eof() && !(text >> year))))
+            {
+                return false;
+            }
+            const std::chrono::year_month_day date{ std::chrono::year(year), std::chrono::month(unsigned(month)), std::chrono::day(unsigned(day)) };
+            if (day < 1 || month < 1 || year < 2000 || year > 2099 || !date.ok())
+            {
+                return false;
+            }
+            const double days = double((std::chrono::sys_days(date) - firstDay()).count());
+            state.day = days + (state.day - std::floor(state.day));
+            return true;
+        }
+
         bool setWeather(ViewerState& state, const Host::CommandArguments& arguments) const
         {
             for (size_t i = 0; i < climate.selectable() && arguments.count() == 1; ++i)
@@ -1406,7 +1463,9 @@ namespace
             }
             const float right = static_cast<float>(mouse.motionX()) * kRadiansPerCount;
             const float down = static_cast<float>(mouse.motionY()) * kRadiansPerCount;
-            state.view.turn(right, -down);
+            // v priblizeni se otaci umerne pomaleji, jinak by obraz pod mysi odletel
+            const float zoom = std::min(1.0f, state.fov / kUnslowedView);
+            state.view.turn(right * zoom, -down * zoom);
         }
 
         // -1, 0 nebo 1 podle dvojice protichudnych klaves
@@ -1581,6 +1640,15 @@ namespace
             }
         }
 
+        Weather::Moment momentOf(double day) const
+        {
+            const float dayTime = timeOfDay(day);
+            return {
+                .dayTime = dayTime,
+                .sunElevation = daylight ? Daylight::sunAt(*daylight, day).elevation : 0.0f,
+            };
+        }
+
         void updateWeather(ViewerState& state, const Input::Keyboard& keys, float dt) const
         {
             if (keys.wasPressed(Input::KeyMap::KEY_P))
@@ -1588,7 +1656,7 @@ namespace
                 state.weather = (state.weather + 1) % climate.selectable();
                 Core::Log::info("Svet: pocasi %s", climate.kinds[state.weather].name.c_str());
             }
-            const Weather::Air target = climate.at(state.weather, timeOfDay(state.day), state.view.position);
+            const Weather::Air target = climate.at(state.weather, momentOf(state.day), state.view.position);
             const float approach = 1.0f - std::exp(-dt / kWeatherTau);
             state.air = Weather::mix(state.air, target, approach);
         }
@@ -1797,17 +1865,17 @@ namespace
             {
                 drawCollision(out);
             }
+            else if (!climate.kinds.empty())
+            {
+                drawInWeather(out, state, frame.pointLights);
+            }
             else if (daylight)
             {
                 drawInDaylight(out, state, frame.pointLights);
             }
-            else if (climate.kinds.empty())
-            {
-                drawInFixedLight(out, state, frame.pointLights);
-            }
             else
             {
-                drawInWeather(out, state, frame.pointLights);
+                drawInFixedLight(out, state, frame.pointLights);
             }
             cursorLook.draw(out, state.cursor, state.view.position);
         }
@@ -1847,7 +1915,7 @@ namespace
         // Svet pod skutecnym sluncem.
         void drawInDaylight(Render::DrawList& out, const ViewerState& state, uint32_t mostLights) const
         {
-            const Daylight::SunPosition sun = Daylight::sunPosition(*daylight, timeOfDay(state.day) * kHoursPerDay);
+            const Daylight::SunPosition sun = Daylight::sunPosition(*daylight, state.day);
             const double elevationDeg = GLibpp::Math::rad2deg(sun.elevation);
             const Core::Color skyColor = Daylight::skyColor(elevationDeg);
             out.clear(skyColor);
@@ -1900,18 +1968,48 @@ namespace
             }
         }
 
+        Weather::Heavens heavensAt(double day) const
+        {
+            if (!daylight)
+            {
+                return Weather::gameHeavens(timeOfDay(day));
+            }
+            const Daylight::Sun sun = Daylight::sunAt(*daylight, day);
+            const Mtx4 stars = Daylight::starsTurn(*daylight, day);
+            const Daylight::Moon moon = Daylight::moonAt(*daylight, day, stars);
+            return Weather::realHeavens(sun.toward, sun.elevation, moon.toward, moon.north, stars);
+        }
+
+        void setWeatherFog(Render::DrawList& out, const ViewerState& state, const Weather::Lighting& light) const
+        {
+            const Core::Color color = Weather::color(light.fog);
+            const float bend = terrain.bendOf(state.terrain);
+            if (daylight && state.fog != Daylight::Fog::Distance)
+            {
+                Daylight::setFog(out, *daylight, state.fog, color, bend);
+            }
+            else if (state.air.fogFalloff > 0.0f)
+            {
+                out.setHeightFog(color, light.fogDensity, state.air.fogBase, state.air.fogFalloff, bend);
+            }
+            else
+            {
+                out.setFog(color, light.fogDensity);
+            }
+        }
+
         void drawInWeather(Render::DrawList& out, const ViewerState& state, uint32_t mostLights) const
         {
-            const float dayTime = timeOfDay(state.day);
             const Weather::Flash flash = Weather::lightning(state.seconds, state.air.thunder);
-            const Weather::Lighting light = Weather::lightingAt(state.air, dayTime, flash);
+            const Weather::Heavens heavens = heavensAt(state.day);
+            const Weather::Lighting light = Weather::lightingAt(state.air, heavens, flash);
             out.clear(Weather::color(light.sky));
-            sky.draw(out, state.view.position, dayTime, state.air, light, flash);
-            out.setFog(Weather::color(light.fog), light.fogDensity);
+            sky.draw(out, state.view.position, state.fov, heavens, state.air, light, flash);
+            setWeatherFog(out, state, light);
 
             // se stiny patri osmina slunce k okoli, at stin neni moc tmavy;
             // plne osvetlene plochy zustanou stejne
-            const bool sunCastsShadows = state.shadows && state.shadowRange > 0.0f;
+            const bool sunCastsShadows = state.shadows && state.shadowRange > 0.0f && light.toward.y > 0.0f;
             const float spread = sunCastsShadows ? 0.125f : 0.0f;
             const Render::LightColor diffuse = light.diffuse * (1.0f - spread);
             const Render::LightColor ambient = light.ambient + light.diffuse * spread;

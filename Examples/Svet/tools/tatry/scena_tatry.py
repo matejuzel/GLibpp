@@ -103,7 +103,7 @@ def main():
         'bounds': {'min': [left, 0, top], 'max': [right, scena.number(top_height, 1), bottom]},
         'view': {'fov': 60, 'near': 5, 'far': 90000, 'speed': 150, 'shadowRange': 10000, 'shadowSoftness': 0,
                  'shadowReach': 12000, 'displacementRange': 600, 'displacementDetail': 0.3},
-        'daylight': {'latitude': 49.22, 'dayOfYear': 172, 'northTurn': 3.58, 'hour': 3.5, 'dayMinutes': 4,
+        'daylight': {'latitude': 49.22, 'longitude': 20.13, 'year': 2027, 'dayOfYear': 172, 'northTurn': 3.58, 'hour': 3.5, 'dayMinutes': 4,
                      'haze': 60000, 'valleyFog': {'range': 1000, 'base': 700, 'falloff': 250}},
         'terrain': terrain,
     }, 'Vysoke Tatry; vysky CUZK, UGKK SR, GUGiK, ortofoto CUZK, UGKK SR (CC BY 4.0), GUGiK')

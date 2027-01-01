@@ -10,13 +10,21 @@
 //       "curves": { "<krivka>": [ [hodina, hodnota | r, g, b], ... ] } }, ... ]
 //            hodnota behem dne: hodiny 0..24 vzestupne, mezi body linearne a pres pulnoc
 //            dokola; misto seznamu smi byt jedina hodnota pro cely den. Jmena viz
-//            kCurves. Barvy a sily svetla smi presahnout 1: na rozsah obrazu je
+//            kCurves. S "curvesBy": "sun" je misto hodiny vyska slunce nad obzorem ve
+//            stupnich (-90..90, za krajnim bodem plati krajni hodnota); potrebuje skutecne
+//            slunce (Daylight.h). Barvy a sily svetla smi presahnout 1: na rozsah obrazu je
 //            prevede lightingAt.
 //   "weatherZones": [ { "weather", "shape": "sphere" | "box", "center", "inner",
 //       "outer", "fogEnd" }, ... ]
 //            misto s vlastnim vzduchem (bazina, jeskyne). Uvnitr inner plati uplne,
 //            k outer slabne; koule ma polomery, kvadr pulrozmery [x, y, z] podel "axes"
 //            (9 cisel, tri jednotkove smery). fogEnd 0 = podle pocasi. Metry.
+//   "stars": [ [rektascenze, deklinace (stupne), magnituda, barevny index B-V], ... ]
+//            skutecne hvezdy; bez nich jsou nahodne. Spravne natocene jsou se skutecnym
+//            sluncem.
+//   "moon": { "texture", "normalMap" }
+//            privracena strana Mesice (delka a sirka -90 az 90 stupnu); je to pak koule
+//            osvetlena skutecnym sluncem, tedy i s fazi. Jen se skutecnym sluncem.
 // Ve slozce sceny jsou k tomu obloha_mraky.png a obloha_mesic.png (barva a pruhlednost).
 
 #include <algorithm>
@@ -55,6 +63,8 @@ namespace Weather
     // casti sceny, ktere sem patri
     inline constexpr const char* kWeatherSection = "weather";
     inline constexpr const char* kZonesSection = "weatherZones";
+    inline constexpr const char* kStarsSection = "stars";
+    inline constexpr const char* kMoonSection = "moon";
 
     inline constexpr float kPi = static_cast<float>(GLibpp::Math::pi);
     inline constexpr float kHours = 24.0f;   // hodin za den
@@ -92,6 +102,7 @@ namespace Weather
         Light sky{};
         Light haze{};
         Light clouds{};
+        Light glow{};              // zare nad obzorem na strane slunce
         float sunPower = 0.0f;
         float aroundPower = 0.0f;
         float fogStart = 0.0f;     // m; mlha houstne linearne od fogStart (0) k fogEnd (fogPower)
@@ -101,9 +112,12 @@ namespace Weather
         float rain = 0.0f;
         float thunder = 0.0f;
         float wind = 0.0f;         // 0..1
+        float glowPower = 0.0f;    // 0..1
+        float fogBase = 0.0f;      // m, vyska, ve ktere plati hustota mlhy
+        float fogFalloff = 0.0f;   // m, o kolik vys je mlha 2,7x ridsi; 0 = vsude stejna
     };
     inline constexpr size_t kAirFloats = sizeof(Air) / sizeof(float);
-    static_assert(std::is_standard_layout_v<Air> && kAirFloats == 6 * 3 + 9);   // cte se jako pole floatu
+    static_assert(std::is_standard_layout_v<Air> && kAirFloats == 7 * 3 + 12);   // cte se jako pole floatu
 
     inline float* floats(Air& air)
     {
@@ -151,6 +165,17 @@ namespace Weather
         { "haze", offsetof(Air, haze), 3 },
         { "clouds", offsetof(Air, cloudiness), 1 },
         { "cloudColor", offsetof(Air, clouds), 3 },
+        { "glow", offsetof(Air, glow), 3 },
+        { "glowPower", offsetof(Air, glowPower), 1 },
+        { "fogBase", offsetof(Air, fogBase), 1 },
+        { "fogFalloff", offsetof(Air, fogFalloff), 1 },
+    };
+
+    // Na cem krivky zavisi.
+    struct Moment
+    {
+        float dayTime = 0.0f;        // cas dne v <0, 1)
+        float sunElevation = 0.0f;   // stupne nad obzorem
     };
 
     struct Kind
@@ -165,6 +190,20 @@ namespace Weather
         {
             const CurveInfo* info;
             std::vector<Key> keys;
+
+            // zapise do air hodnotu krivky podle vysky slunce (stupne)
+            void evaluateBySun(float elevation, Air& air) const
+            {
+                size_t next = 0;
+                while (next < keys.size() && keys[next].time <= elevation)
+                {
+                    ++next;
+                }
+                const Key& following = keys[std::min(next, keys.size() - 1)];
+                const Key& previous = keys[next > 0 ? next - 1 : 0];
+                const float length = following.time - previous.time;
+                write(previous, following, length > 0.0f ? (elevation - previous.time) / length : 0.0f, air);
+            }
 
             // zapise do air hodnotu krivky v case dne dayTime
             void evaluate(float dayTime, Air& air) const
@@ -190,7 +229,13 @@ namespace Weather
                 }
                 // klice v case 0 i 1 a dayTime presne 1: usek nulove delky
                 const float part = length > 0.0f ? std::min(passed / length, 1.0f) : 0.0f;
+                write(previous, following, part, air);
+            }
 
+        private:
+
+            void write(const Key& previous, const Key& following, float part, Air& air) const
+            {
                 float* const target = floats(air) + info->firstFloat();
                 for (size_t i = 0; i < info->valueCount; ++i)
                 {
@@ -200,14 +245,14 @@ namespace Weather
         };
 
         std::string name;
+        bool bySun = false;   // klice krivek jsou vyska slunce ve stupnich, ne cas dne
         bool selectable = true;
         float rain = 0.0f;
         float thunder = 0.0f;
         float wind = 0.0f;
         std::vector<Curve> curves;
 
-        // hodnoty v case dne dayTime v <0, 1)
-        Air at(float dayTime) const
+        Air at(const Moment& moment) const
         {
             Air air;
             air.rain = rain;
@@ -215,7 +260,14 @@ namespace Weather
             air.wind = wind;
             for (const Curve& curve : curves)
             {
-                curve.evaluate(dayTime, air);
+                if (bySun)
+                {
+                    curve.evaluateBySun(moment.sunElevation, air);
+                }
+                else
+                {
+                    curve.evaluate(moment.dayTime, air);
+                }
             }
             return air;
         }
@@ -270,10 +322,15 @@ namespace Weather
             return size_t(std::count_if(kinds.begin(), kinds.end(), [](const Kind& kind) { return kind.selectable; }));
         }
 
-        // vzduch v danem miste a case dne, kdyz venku panuje pocasi weather
-        Air at(size_t weather, float dayTime, const Vec4& position) const
+        bool needsSun() const
         {
-            Air air = kinds[weather].at(dayTime);
+            return std::any_of(kinds.begin(), kinds.end(), [](const Kind& kind) { return kind.bySun; });
+        }
+
+        // vzduch v danem miste a okamziku, kdyz venku panuje pocasi weather
+        Air at(size_t weather, const Moment& moment, const Vec4& position) const
+        {
+            Air air = kinds[weather].at(moment);
             for (const Zone& zone : zones)
             {
                 const float weight = zone.weight(position);
@@ -281,7 +338,7 @@ namespace Weather
                 {
                     continue;
                 }
-                Air inside = kinds[zone.kind].at(dayTime);
+                Air inside = kinds[zone.kind].at(moment);
                 if (zone.fogEnd > 0.0f)
                 {
                     inside.fogEnd = zone.fogEnd;
@@ -308,8 +365,8 @@ namespace Weather
         return items.begin() != items.end() && (*items.begin()).isNumber();
     }
 
-    // Klice krivky, nebo jedina hodnota, ktera plati cely den.
-    inline Kind::Curve readCurve(const CurveInfo& info, const Core::JsonValue& value)
+    // Klice krivky, nebo jedina hodnota, ktera plati porad.
+    inline Kind::Curve readCurve(const CurveInfo& info, const Core::JsonValue& value, bool bySun)
     {
         Kind::Curve curve{
             .info = &info,
@@ -335,10 +392,16 @@ namespace Weather
         for (const Core::JsonValue key : value.items())
         {
             key.reals(std::span(numbers).first(1 + info.valueCount));
-            const float time = numbers[0] / kHours;
-            const float previousTime = curve.keys.empty() ? -1.0f : curve.keys.back().time;
-            if (time < 0.0f || time > 1.0f || time <= previousTime)
+            const float time = bySun ? numbers[0] : numbers[0] / kHours;
+            const float lowest = bySun ? -90.0f : 0.0f;
+            const float highest = bySun ? 90.0f : 1.0f;
+            const bool grows = curve.keys.empty() || time > curve.keys.back().time;
+            if (!(time >= lowest && time <= highest) || !grows)
             {
+                if (bySun)
+                {
+                    throw key.error("vysky slunce v krivce musi jit od -90 do 90 a rust");
+                }
                 throw key.error("hodiny krivky musi jit od 0 do 24 a rust");
             }
             curve.keys.push_back({ .time = time, .value = { numbers[1], numbers[2], numbers[3] } });
@@ -352,9 +415,17 @@ namespace Weather
 
     inline Kind readKind(const Core::JsonValue& value)
     {
-        Assets::warnUnknownMembers(value, "pocasi", { "name", "zoneOnly", "rain", "thunder", "wind", "curves" });
+        Assets::warnUnknownMembers(value, "pocasi", { "name", "zoneOnly", "rain", "thunder", "wind", "curvesBy", "curves" });
         Kind kind;
         kind.name = value.required("name").text();
+        if (const Core::JsonValue by = value.find("curvesBy"))
+        {
+            kind.bySun = by.text() == "sun";
+            if (!kind.bySun && by.text() != "hour")
+            {
+                throw by.error("krivky jsou podle \"hour\", nebo \"sun\"");
+            }
+        }
         if (const Core::JsonValue zoneOnly = value.find("zoneOnly"))
         {
             kind.selectable = !zoneOnly.flag();
@@ -379,7 +450,7 @@ namespace Weather
             {
                 throw member.value.error("krivku \"" + member.name + "\" neznam");
             }
-            kind.curves.push_back(readCurve(*info, member.value));
+            kind.curves.push_back(readCurve(*info, member.value, kind.bySun));
         }
         return kind;
     }
@@ -492,6 +563,52 @@ namespace Weather
         return arc((dayTime - kSunset + throughMidnight) / nightLength, 0.8f);
     }
 
+    // Co je na obloze a kde.
+    struct Heavens
+    {
+        Vec4 sun;                    // jednotkove smery od pozorovatele
+        Vec4 moon;
+        Vec4 moonNorth{ 0.0f, 1.0f, 0.0f, 0.0f };   // kam miri severni pol Mesice
+        float moonLight = 1.0f;      // kolik sviti proti uplnku
+        bool sunUp = false;          // sviti slunce, jinak mesic
+        float night = 0.0f;          // 0 den, 1 hluboka noc
+        Mtx4 starsTurn = Mtx4::Identity();   // ze souradnic hvezd do sveta
+        float fadeHeight = 0.10f;    // sinus vysky, pod kterou svetlo nad obzorem slabne
+        bool real = false;           // slunce ve skutecne velikosti a zare kolem nej
+    };
+
+    // Obloha podle hry: slunce i mesic obihaji kazdy den stejne.
+    inline Heavens gameHeavens(float dayTime)
+    {
+        const bool morning = dayTime < 0.5f;
+        return {
+            .sun = sunDirection(dayTime),
+            .moon = moonDirection(dayTime),
+            .sunUp = dayTime >= kSunrise && dayTime < kSunset,
+            .night = morning ? 1.0f - smooth(0.20f, 0.27f, dayTime) : smooth(0.89f, 0.94f, dayTime),
+            .starsTurn = Mtx4::RotationX(dayTime * kTwoPi),
+        };
+    }
+
+    // Obloha se skutecnym sluncem a mesicem.
+    inline Heavens realHeavens(const Vec4& towardSun, float sunElevation, const Vec4& towardMoon, const Vec4& moonNorth,
+        const Mtx4& starsTurn)
+    {
+        const float between = towardSun.x * towardMoon.x + towardSun.y * towardMoon.y + towardSun.z * towardMoon.z;
+        const float lit = 0.5f - 0.5f * between;   // osvetlena cast kotouce
+        return {
+            .sun = towardSun,
+            .moon = towardMoon,
+            .moonNorth = moonNorth,
+            .moonLight = std::pow(lit, 1.5f),
+            .sunUp = towardSun.y > 0.0f,
+            .night = 1.0f - smooth(-12.0f, -3.0f, sunElevation),
+            .starsTurn = starsTurn,
+            .fadeHeight = 0.03f,
+            .real = true,
+        };
+    }
+
     struct Flash
     {
         float power = 0.0f;                       // 0 = nic, 1 = nejjasnejsi
@@ -549,6 +666,7 @@ namespace Weather
         Light haze{};
         Light fog{};
         Light clouds{};
+        Light glow{};
         float fogDensity = 0.0f;
         float night = 0.0f;    // 0 den, 1 hluboka noc
     };
@@ -576,16 +694,14 @@ namespace Weather
 
     // Smerove svetlo (a mapa stinu) je jen jedno: dokud blesk sviti vic nez
     // slunce nebo mesic, patri jemu a oni zatim sviti ze vsech stran.
-    inline Lighting lightingAt(const Air& air, float dayTime, const Flash& flash)
+    inline Lighting lightingAt(const Air& air, const Heavens& heavens, const Flash& flash)
     {
         Lighting out;
-        const bool day = dayTime >= kSunrise && dayTime < kSunset;
-        out.toward = day ? sunDirection(dayTime) : moonDirection(dayTime);
-        const bool morning = dayTime < 0.5f;
-        out.night = morning ? 1.0f - smooth(0.20f, 0.27f, dayTime) : smooth(0.89f, 0.94f, dayTime);
+        out.toward = heavens.sunUp ? heavens.sun : heavens.moon;
+        out.night = heavens.night;
 
         // tesne nad obzorem slabne, at se slunce s mesicem vystrida bez skoku
-        const Light sun = air.sun * (air.sunPower * smooth(0.0f, 0.10f, out.toward.y));
+        const Light sun = air.sun * (air.sunPower * (heavens.sunUp ? 1.0f : heavens.moonLight) * smooth(0.0f, heavens.fadeHeight, out.toward.y));
         const Light bolt = Light{ 2.6f, 2.9f, 3.6f } * flash.power;
         const Light boltGlow = Light{ 0.35f, 0.4f, 0.5f } * flash.power;
         const bool fromBolt = bolt.g > std::max({ sun.r, sun.g, sun.b });
@@ -606,6 +722,7 @@ namespace Weather
         out.haze = brightened(air.haze + boltGlow);
         out.fog = brightened(air.fog + boltGlow);
         out.clouds = brightened(air.clouds + sunInClouds + boltGlow);
+        out.glow = brightened(air.glow);
 
         // linearni mlha hry -> hustota; o neco ridsi, at blizke veci nezesednou
         out.fogDensity = 0.75f * air.fogPower / std::max(air.fogEnd - air.fogStart, 20.0f);
@@ -633,12 +750,12 @@ namespace Weather
     public:
 
         // kolik prikazu nejvys prida draw + drawRain
-        static constexpr size_t kLayerCommands = 16;
+        static constexpr size_t kLayerCommands = 20;
         static constexpr size_t kRainCommands = 1 + 3 * 4 * 3;      // svetlo a kostky blizkeho deste
         static constexpr size_t kRainFarCommands = 5 * 4 * 5;
         static constexpr size_t kCommands = kLayerCommands + kRainCommands + kRainFarCommands;
 
-        void setup(GLibpp::Assets::AssetLoader& assets, GLibpp::Assets::ResourceManager& resources)
+        void setup(const Assets::SceneDescription& scene, GLibpp::Assets::AssetLoader& assets, GLibpp::Assets::ResourceManager& resources)
         {
             using namespace GLibpp::Assets;
             const MaterialHandle plain = resources.materialRegister({
@@ -678,6 +795,10 @@ namespace Weather
                 const auto cloudOpacity = [level](float height) { return level * smooth(0.02f, 0.22f, height); };
                 m_clouds[i] = registerMeshInstance(dome(cloudOpacity), cloud);
             }
+            m_thinHorizon = registerMeshInstance(dome(thinHorizonOpacity), plain);
+            m_glow = registerMeshInstance(dome([](float height, float side) { return glowOpacity(height, side); }), plain);
+            m_aureole = registerMeshInstance(disc(kAureoleRadius, aureoleOpacity), plain);
+            m_realDisc = registerMeshInstance(disc(kRealSunRadius, sunOpacity), plain);
             m_halo = registerMeshInstance(disc(kHaloRadius, haloOpacity), plain);
             m_disc = registerMeshInstance(disc(kSunRadius, sunOpacity), plain);
             for (size_t i = 0; i < kMoonLevels; ++i)
@@ -685,27 +806,73 @@ namespace Weather
                 const float opacity = float(i + 1) / float(kMoonLevels);
                 m_moon[i] = registerMeshInstance(quad(kMoonHalfSize, opacity), moonFace);
             }
-            m_stars = registerMeshInstance(stars(), plain);
+            const SceneSection* const catalogue = scene.section(kStarsSection);
+            m_realStars = catalogue != nullptr;
+            if (const SceneSection* const moon = scene.section(kMoonSection))
+            {
+                warnUnknownMembers(moon->value, "moon", { "texture", "normalMap" });
+                const MaterialHandle surface = resources.materialRegister({
+                    .shader = FragmentShaderId::TexturedLitColored,
+                    .texture = assets.texture(moon->value.required("texture").text()),
+                    .blend = true,
+                    .cullBack = true,
+                    .normalMap = assets.texture(moon->value.required("normalMap").text()),
+                });
+                for (size_t i = 0; i < kGlobeLevels; ++i)
+                {
+                    m_globe[i] = registerMeshInstance(nearSide(float(i + 1) / float(kGlobeLevels)), surface);
+                }
+                m_hasGlobe = true;
+            }
+            m_stars[0] = registerMeshInstance(m_realStars ? starsOf(catalogue->value, 1.0f) : stars(), plain);
+            for (size_t i = 1; i < kStarSizes; ++i)
+            {
+                m_stars[i] = m_realStars
+                    ? registerMeshInstance(starsOf(catalogue->value, std::pow(kStarShrink, float(i))), plain)
+                    : m_stars[0];
+            }
             m_rain = registerMeshInstance(rain(), plain);
             m_rainFar = registerMeshInstance(rainFar(), plain);
         }
 
-        void draw(GLibpp::Render::DrawList& out, const Vec4& eye, float dayTime, const Air& air,
+        // fov = svisly zorny uhel ve stupnich: v priblizeni maji byt hvezdy porad jen body
+        void draw(GLibpp::Render::DrawList& out, const Vec4& eye, float fov, const Heavens& heavens, const Air& air,
             const Lighting& light, const Flash& flash) const
         {
             const Mtx4 here = Mtx4::Translation(eye.x, eye.y, eye.z);
             const float clearSky = 1.0f - smooth(0.45f, 0.95f, air.cloudiness);   // kolik oblohy je videt
 
             setLayerLight(out, kWhite);   // vrstvy maji primo sve barvy
-            const Mtx4 starsTurn = Mtx4::RotationX(dayTime * kTwoPi);
-            drawLayer(out, m_stars, here * starsTurn, kPaleBlue, light.night * clearSky);
+            const float shrink = std::log(std::max(fov, 0.1f) / kUsualFov) / std::log(kStarShrink);
+            const size_t starSize = size_t(std::clamp(std::lround(shrink), 0L, long(kStarSizes) - 1));
+            drawLayer(out, m_stars[starSize], here * heavens.starsTurn, m_realStars ? kWhite : kPaleBlue, light.night * clearSky);
             drawLayer(out, m_haze, here, light.haze, 1.0f);
-            drawSun(out, here, dayTime, air, clearSky);
-            drawMoon(out, here, dayTime, light.night * clearSky, light.night);
+            if (heavens.real)
+            {
+                // obzor pod slunce, aby zapadalo v plne barve
+                drawLayer(out, m_thinHorizon, here, light.fog, 1.0f);
+                drawRealSun(out, here, heavens.sun, air, light.glow, clearSky);
+            }
+            else
+            {
+                drawSun(out, here, heavens.sun, air, clearSky);
+            }
+            if (heavens.real && m_hasGlobe)
+            {
+                drawGlobe(out, here, heavens, light, clearSky);
+            }
+            else
+            {
+                const float moonSize = heavens.real ? 0.3f : 1.0f;
+                drawMoon(out, here, heavens.moon, moonSize, light.night * clearSky, light.night);
+            }
             drawClouds(out, here, air.cloudiness, light.clouds);
             // zare v mracich, odkud blesk sviti
             drawLayer(out, m_halo, here * facing(flash.toward), kPaleBlue, 0.9f * flash.power);
-            drawLayer(out, m_horizon, here, light.fog, 1.0f);   // dalka sveta mizi v teze barve
+            if (!heavens.real)
+            {
+                drawLayer(out, m_horizon, here, light.fog, 1.0f);   // dalka sveta mizi v teze barve
+            }
         }
 
         // Dest: kostky s kapkami, ktere stoji ve svete a dokola padaji; kresli
@@ -750,11 +917,18 @@ namespace Weather
         static constexpr float kRadius = 1000.0f;       // vzdalenost vrstev oblohy od kamery
         static constexpr float kHaloRadius = 620.0f;
         static constexpr float kSunRadius = 34.0f;
+        static constexpr float kRealSunRadius = 8.0f;   // skutecny kotouc 4,65, kraj je rozplyly
+        static constexpr float kAureoleRadius = 260.0f;
         static constexpr float kMoonHalfSize = 38.0f;
         static constexpr float kRainBox = 9.0f;         // hrana kostky s kapkami, m
         static constexpr float kRainFarBox = 18.0f;
         static constexpr size_t kCloudLevels = 24;
         static constexpr size_t kMoonLevels = 24;
+        static constexpr size_t kStarSizes = 8;
+        static constexpr float kStarShrink = 0.4f;     // kolikrat je dalsi velikost mensi
+        static constexpr float kUsualFov = 60.0f;
+        static constexpr size_t kGlobeLevels = 12;
+        static constexpr float kGlobeRadius = 6.5f;     // skutecny mesic 4,5
         static constexpr Light kWhite{ 1.0f, 1.0f, 1.0f };
         static constexpr Light kPaleBlue{ 0.85f, 0.9f, 1.0f };
 
@@ -785,38 +959,96 @@ namespace Weather
             return int(std::lround(opacity * float(levelCount))) - 1;
         }
 
-        void drawSun(GLibpp::Render::DrawList& out, const Mtx4& here, float dayTime, const Air& air,
-            float clearSky) const
+        // Barva slunce v plnem jasu: zapad ma v krivkach slabou, kotouc sviti porad.
+        static Light sunTone(const Air& air)
         {
-            if (dayTime <= kSunrise - 0.03f || dayTime >= kSunset + 0.03f)
+            const float strongest = std::max({ air.sun.r, air.sun.g, air.sun.b, 0.05f });
+            return air.sun * (1.0f / strongest);
+        }
+
+        // Zare nad obzorem na strane slunce, jasny kruh kolem nej a maly kotouc.
+        void drawRealSun(GLibpp::Render::DrawList& out, const Mtx4& here, const Vec4& direction, const Air& air,
+            const Light& glow, float clearSky) const
+        {
+            const float horizontal = std::hypot(direction.x, direction.z);
+            if (horizontal > 1e-4f)
+            {
+                const Vec4 flat(direction.x / horizontal, 0.0f, direction.z / horizontal, 0.0f);
+                drawLayer(out, m_glow, here * facing(flat), glow, air.glowPower * clearSky);
+            }
+            const float risen = smooth(-0.035f, -0.01f, direction.y);   // z hor je videt kus pod vodorovnou
+            if (risen <= 0.0f)
             {
                 return;
             }
-            const Vec4 direction = sunDirection(dayTime);
+            const Mtx4 place = here * facing(direction);
+            const float high = smooth(0.0f, 0.35f, direction.y);
+            const Light tone = mix(glow, sunTone(air), smooth(0.05f, 0.3f, direction.y));
+            drawLayer(out, m_aureole, place, mix(tone, kWhite, 0.25f + 0.5f * high), risen * (0.25f + 0.75f * clearSky));
+            drawLayer(out, m_realDisc, place, mix(tone, kWhite, 0.65f + 0.35f * high), risen * clearSky);
+        }
+
+        void drawSun(GLibpp::Render::DrawList& out, const Mtx4& here, const Vec4& direction, const Air& air,
+            float clearSky) const
+        {
             const Mtx4 place = here * facing(direction);
             const float risen = smooth(-0.10f, 0.02f, direction.y);
-            // zapad ma v krivkach slabou barvu; kotouc sviti plne, jen v jejim tonu
-            const float strongest = std::max({ air.sun.r, air.sun.g, air.sun.b, 0.05f });
-            const Light tone = air.sun * (1.0f / strongest);
+            const Light tone = sunTone(air);
             drawLayer(out, m_halo, place, mix(tone, kWhite, 0.15f), risen * (0.3f + 0.7f * clearSky));
             drawLayer(out, m_disc, place, mix(tone, kWhite, 0.6f), risen * clearSky);
         }
 
         // visible = jak moc je mesic videt (noc a mraky)
-        void drawMoon(GLibpp::Render::DrawList& out, const Mtx4& here, float dayTime, float visible, float night) const
+        void drawMoon(GLibpp::Render::DrawList& out, const Mtx4& here, const Vec4& direction, float size, float visible, float night) const
         {
-            const Vec4 direction = moonDirection(dayTime);
             if (night <= 0.0f || direction.y <= 0.0f)
             {
                 return;
             }
-            const Mtx4 place = here * facing(direction);
+            const Mtx4 place = here * facing(direction) * Mtx4::Scaling(size, size, 1.0f);
             drawLayer(out, m_halo, place, Light{ 0.5f, 0.6f, 0.75f }, 0.35f * visible);
             const int level = levelIndex(visible * smooth(0.0f, 0.05f, direction.y), kMoonLevels);
             if (level >= 0)
             {
                 out.drawMesh(place, m_moon[size_t(level)]);
             }
+        }
+
+        // Mesic jako koule osvetlena sluncem. Neosvetlena cast ma barvu oblohy.
+        void drawGlobe(GLibpp::Render::DrawList& out, const Mtx4& here, const Heavens& heavens, const Lighting& light,
+            float clearSky) const
+        {
+            const float visible = clearSky * (0.4f + 0.6f * light.night) * smooth(-0.03f, 0.03f, heavens.moon.y);
+            const int level = levelIndex(visible, kGlobeLevels);
+            if (level < 0)
+            {
+                return;
+            }
+            drawLayer(out, m_halo, here * facing(heavens.moon) * Mtx4::Scaling(0.3f, 0.3f, 1.0f), Light{ 0.5f, 0.6f, 0.75f },
+                0.35f * visible * light.night * heavens.moonLight);
+
+            // osy koule: Z k nam, Y k jejimu severu, X = Y x Z
+            const Vec4 toUs = heavens.moon * -1.0f;
+            const Vec4& north = heavens.moonNorth;
+            const float along = north.x * toUs.x + north.y * toUs.y + north.z * toUs.z;
+            const Vec4 leaning(north.x - toUs.x * along, north.y - toUs.y * along, north.z - toUs.z * along, 0.0f);
+            const Vec4 up = leaning * (1.0f / std::max(leaning.length(), 1e-4f));
+            Mtx4 place = Mtx4::Identity();
+            const Vec4 axes[3] = { Vec4(up.y * toUs.z - up.z * toUs.y, up.z * toUs.x - up.x * toUs.z, up.x * toUs.y - up.y * toUs.x, 0.0f), up, toUs };
+            for (int axis = 0; axis < 3; ++axis)
+            {
+                place.at(0, axis) = axes[axis].x * kGlobeRadius;
+                place.at(1, axis) = axes[axis].y * kGlobeRadius;
+                place.at(2, axis) = axes[axis].z * kGlobeRadius;
+            }
+            place.at(0, 3) = heavens.moon.x * kRadius;
+            place.at(1, 3) = heavens.moon.y * kRadius;
+            place.at(2, 3) = heavens.moon.z * kRadius;
+
+            constexpr float kSurface = 0.6f;   // prumerny jas textury
+            out.setLight(heavens.sun, Light{ 1.35f, 1.33f, 1.28f }, light.sky * (0.9f / kSurface) + Light{ 0.006f, 0.008f, 0.012f });
+            out.drawMesh(here * place, m_globe[size_t(level)]);
+            setLayerLight(out, kWhite);
         }
 
         void drawClouds(GLibpp::Render::DrawList& out, const Mtx4& here, float cloudiness, const Light& tone) const
@@ -882,9 +1114,26 @@ namespace Weather
             return 1.0f - smooth(0.0f, 0.13f, height);
         }
 
+        static float thinHorizonOpacity(float height)
+        {
+            return 1.0f - smooth(-0.01f, 0.05f, height);
+        }
+
         static float haloOpacity(float distance)
         {
             return 0.75f * std::pow(1.0f - distance, 2.2f);
+        }
+
+        // side = kosinus vodorovneho uhlu od slunce
+        static float glowOpacity(float height, float side)
+        {
+            const float toSun = std::pow(0.5f + 0.5f * side, 3.0f);
+            return toSun * (height <= 0.0f ? 1.0f : std::pow(1.0f - height, 7.0f));
+        }
+
+        static float aureoleOpacity(float distance)
+        {
+            return 0.95f * std::pow(1.0f - distance, 4.5f);
         }
 
         static float sunOpacity(float distance)
@@ -949,7 +1198,8 @@ namespace Weather
             return rotation;
         }
 
-        // Koule kolem kamery; opacityAt(sinus vysky nad obzorem). UV je pohled
+        // Koule kolem kamery; opacityAt(sinus vysky nad obzorem), nebo jeste s kosinem
+        // vodorovneho uhlu od smeru -Z. UV je pohled
         // na vodorovnou vrstvu mraku nad hlavou.
         template <typename Opacity>
         static MeshData dome(const Opacity& opacityAt)
@@ -966,7 +1216,6 @@ namespace Weather
                 const float height = std::sin(degrees * kDegreesToRadians);
                 const float ringRadius = std::cos(degrees * kDegreesToRadians);
                 const float uvScale = 0.42f / (std::max(height, 0.0f) + 0.16f);
-                const uint32_t vertexColor = white(opacityAt(height));
                 for (uint32_t i = 0; i <= kAround; ++i)
                 {
                     const float angle = float(i) / float(kAround) * kTwoPi;
@@ -975,7 +1224,14 @@ namespace Weather
                     mesh.positions.push_back(Vec4(x * kRadius, height * kRadius, z * kRadius, 1.0f));
                     mesh.uvs.push_back(x * uvScale);
                     mesh.uvs.push_back(z * uvScale);
-                    mesh.colors.push_back(vertexColor);
+                    if constexpr (std::is_invocable_v<Opacity, float, float>)
+                    {
+                        mesh.colors.push_back(white(opacityAt(height, -std::sin(angle))));
+                    }
+                    else
+                    {
+                        mesh.colors.push_back(white(opacityAt(height)));
+                    }
                 }
             }
             for (uint32_t ring = 0; ring + 1 < kRings; ++ring)
@@ -1052,6 +1308,43 @@ namespace Weather
             return mesh;
         }
 
+        // Privracena pulka koule o polomeru 1: +Z k nam, +Y sever, delka roste k +X.
+        static MeshData nearSide(float opacity)
+        {
+            constexpr uint32_t kSteps = 48;
+            constexpr uint32_t kRow = kSteps + 1;
+            MeshData mesh;
+            for (uint32_t row = 0; row <= kSteps; ++row)
+            {
+                const float v = float(row) / float(kSteps);
+                const float latitude = (0.5f - v) * kPi;
+                for (uint32_t column = 0; column <= kSteps; ++column)
+                {
+                    const float u = float(column) / float(kSteps);
+                    const float longitude = (u - 0.5f) * kPi;
+                    const Vec4 point(std::cos(latitude) * std::sin(longitude), std::sin(latitude),
+                        std::cos(latitude) * std::cos(longitude), 1.0f);
+                    mesh.positions.push_back(point);
+                    mesh.normals.insert(mesh.normals.end(), { point.x, point.y, point.z });
+                    mesh.uvs.insert(mesh.uvs.end(), { u, v });
+                    mesh.colors.push_back(white(opacity));
+                }
+            }
+            for (uint32_t row = 0; row < kSteps; ++row)
+            {
+                for (uint32_t column = 0; column < kSteps; ++column)
+                {
+                    const uint32_t upper = row * kRow + column;
+                    const uint32_t lower = upper + kRow;
+                    mesh.indices.insert(mesh.indices.end(), {
+                        upper, lower, lower + 1,
+                        upper, lower + 1, upper + 1,
+                    });
+                }
+            }
+            return mesh;
+        }
+
         static MeshData stars()
         {
             constexpr uint32_t kStarCount = 1400;
@@ -1074,6 +1367,48 @@ namespace Weather
                 addVertex(mesh, rotation * Vec4(0.0f * size, 1.0f * size, -kRadius, 1.0f), opacity);
             }
             return mesh;
+        }
+
+        // Skutecne hvezdy v rovnikovych souradnicich: osa X k jarnimu bodu, Z k severnimu polu.
+        static MeshData starsOf(const Core::JsonValue& catalogue, float scale)
+        {
+            MeshData mesh;
+            for (const Core::JsonValue star : catalogue.items())
+            {
+                std::array<float, 4> numbers{};
+                star.reals(numbers);
+                const auto [rightAscension, declination, magnitude, colorIndex] = numbers;
+                const float around = rightAscension * kPi / 180.0f;
+                const float up = declination * kPi / 180.0f;
+                const Vec4 direction(std::cos(up) * std::cos(around), std::cos(up) * std::sin(around), std::sin(up), 0.0f);
+                const Mtx4 rotation = facing(direction);
+
+                // jas je logaritmicky; slabe maji nejmensi velikost, ktera jeste neblika, a ubiraji na kryti
+                const float size = scale * (1.1f + 2.4f * std::pow(10.0f, -0.17f * (magnitude + 1.46f)));
+                const float opacity = std::clamp(std::pow(10.0f, -0.11f * (magnitude - 1.5f)), 0.3f, 1.0f);
+                const size_t first = mesh.colors.size();
+                addVertex(mesh, rotation * Vec4(-1.0f * size, -0.8f * size, -kRadius, 1.0f), opacity);
+                addVertex(mesh, rotation * Vec4(1.0f * size, -0.8f * size, -kRadius, 1.0f), opacity);
+                addVertex(mesh, rotation * Vec4(0.0f * size, 1.0f * size, -kRadius, 1.0f), opacity);
+                const Light tone = starTone(colorIndex);
+                const uint32_t rgb = uint32_t(colorByte(tone.r)) << 16 | uint32_t(colorByte(tone.g)) << 8 | colorByte(tone.b);
+                for (size_t i = first; i < mesh.colors.size(); ++i)
+                {
+                    mesh.colors[i] = (mesh.colors[i] & 0xFF000000u) | rgb;
+                }
+            }
+            return mesh;
+        }
+
+        // B-V: -0,3 modra, 0,6 jako slunce, 1,6 oranzova
+        static Light starTone(float colorIndex)
+        {
+            constexpr Light kBlue{ 0.70f, 0.80f, 1.0f };
+            constexpr Light kSunlike{ 1.0f, 0.96f, 0.90f };
+            constexpr Light kOrange{ 1.0f, 0.74f, 0.50f };
+            return colorIndex < 0.6f
+                ? mix(kBlue, kSunlike, smooth(-0.3f, 0.6f, colorIndex))
+                : mix(kSunlike, kOrange, smooth(0.6f, 1.7f, colorIndex));
         }
 
         // Kapky jedne kostky. Delka i kryti kapky = minimum + nahodna cast
@@ -1146,11 +1481,18 @@ namespace Weather
         MeshInstance m_horizon;
         MeshInstance m_cover;
         MeshInstance m_halo;
+        MeshInstance m_thinHorizon;   // tahle vrstva a dalsi tri jsou jen pro skutecne slunce
+        MeshInstance m_glow;
+        MeshInstance m_aureole;
+        MeshInstance m_realDisc;
         MeshInstance m_disc;
-        MeshInstance m_stars;
+        std::array<MeshInstance, kStarSizes> m_stars;   // cim vyssi index, tim mensi trojuhelniky
+        bool m_realStars = false;
         MeshInstance m_rain;
         MeshInstance m_rainFar;
         std::array<MeshInstance, kCloudLevels> m_clouds;   // cim vyssi index, tim vic zatazeno
+        std::array<MeshInstance, kGlobeLevels> m_globe;    // mesic jako koule, cim vyssi index, tim jasnejsi
+        bool m_hasGlobe = false;
         std::array<MeshInstance, kMoonLevels> m_moon;      // cim vyssi index, tim jasnejsi mesic
     };
 

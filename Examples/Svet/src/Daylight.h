@@ -5,6 +5,8 @@
 //
 //   "daylight": {
 //     "latitude": 49.22,        zemepisna sirka ve stupnich
+//     "longitude": 20.1,        zemepisna delka ve stupnich na vychod; jen pro mesic
+//     "year": 2027,             jen pro mesic: kdy je jaka faze
 //     "dayOfYear": 172,         1 az 365 (172 = 21. cervna)
 //     "northTurn": 3.58,        o kolik stupnu na vychod od osy -Z lezi skutecny sever
 //     "hour": 3.5,              mistni slunecni cas na zacatku
@@ -14,7 +16,8 @@
 //   }                           mlha v udolich: dohled ve vysce base, o falloff metru
 //                               vys je 2,7x ridsi; kresli se misto oparu
 //
-// Povinna je jen sirka. Scena s pocasim (Weather.h) tuhle cast nepouzije.
+// Povinna je jen sirka. Ve scene s pocasim (Weather.h) urcuje drahu slunce a opar,
+// barvy a svetlo jsou z pocasi; mlha v udolich ho nahradi na prani (set fog valley).
 
 #include <algorithm>
 #include <cmath>
@@ -27,6 +30,7 @@
 #include "DrawCommand.h"
 #include "Json.h"
 #include "Mathematics.h"
+#include "Mtx4.h"
 #include "SceneReader.h"
 #include "Vec4.h"
 
@@ -58,6 +62,8 @@ namespace Daylight
     struct Settings
     {
         double latitude = 0.0;       // stupne
+        double longitude = 0.0;      // stupne na vychod
+        int year = 2027;
         int dayOfYear = 172;
         double northTurn = 0.0;      // stupne
         float startHour = 9.5f;
@@ -69,9 +75,17 @@ namespace Daylight
     inline Settings read(const Core::JsonValue& section)
     {
         Assets::warnUnknownMembers(section, "daylight",
-            { "latitude", "dayOfYear", "northTurn", "hour", "dayMinutes", "haze", "valleyFog" });
+            { "latitude", "longitude", "year", "dayOfYear", "northTurn", "hour", "dayMinutes", "haze", "valleyFog" });
         Settings settings;
         settings.latitude = section.required("latitude").realIn(-90.0f, 90.0f);
+        if (const Core::JsonValue longitude = section.find("longitude"))
+        {
+            settings.longitude = longitude.realIn(-180.0f, 180.0f);
+        }
+        if (const Core::JsonValue year = section.find("year"))
+        {
+            settings.year = int(year.wholeIn(2000, 2099));
+        }
         if (const Core::JsonValue day = section.find("dayOfYear"))
         {
             settings.dayOfYear = int(day.wholeIn(1, 365));
@@ -113,14 +127,16 @@ namespace Daylight
         double azimuth = 0.0;     // od skutecneho severu po smeru hodin
     };
 
-    // hours = 0 az 24
-    inline SunPosition sunPosition(const Settings& settings, double hours)
+    // Cas je vsude pocet dni od zacatku roku Settings::year (0,5 = 1. ledna v poledne
+    // mistniho slunecniho casu); smi byt i zaporny nebo delsi nez rok.
+
+    inline SunPosition sunPosition(const Settings& settings, double day)
     {
         constexpr double kPi = Math::pi;
         const double latitude = settings.latitude * kPi / 180.0;
-        const double yearAngle = 2.0 * kPi / 365.0 * (settings.dayOfYear + 10);
+        const double yearAngle = 2.0 * kPi / 365.25 * (day + 10.5);
         const double declination = -23.44 * kPi / 180.0 * std::cos(yearAngle);
-        const double hourAngle = (hours - 12.0) * 15.0 * kPi / 180.0;   // rano zaporny
+        const double hourAngle = (day - std::floor(day) - 0.5) * 2.0 * kPi;   // rano zaporny
 
         const double sinElevation = std::sin(latitude) * std::sin(declination)
             + std::cos(latitude) * std::cos(declination) * std::cos(hourAngle);
@@ -145,6 +161,94 @@ namespace Daylight
         const double y = std::sin(sun.elevation);
         const double z = -north * std::cos(turn) + east * std::sin(turn);
         return Vec4(float(x), float(y), float(z), 0.0f);
+    }
+
+    // Natoceni hvezdne oblohy: z rovnikovych souradnic (X k jarnimu bodu, Z k severnimu
+    // polu) do os sceny. Stejne zjednodusene jako slunce; chyba do 2 stupnu.
+    inline Mtx4 starsTurn(const Settings& settings, double day)
+    {
+        constexpr double kPi = Math::pi;
+        constexpr double kTilt = 23.44 * kPi / 180.0;   // sklon zemske osy
+        const double sunLongitude = 2.0 * kPi / 365.25 * (day + 10.5) - 0.5 * kPi;   // 0 o jarni rovnodennosti
+        const double sunAscension = std::atan2(std::cos(kTilt) * std::sin(sunLongitude), std::cos(sunLongitude));
+        const double starTime = sunAscension + (day - std::floor(day) - 0.5) * 2.0 * kPi;   // co je prave na jihu
+        const double latitude = settings.latitude * kPi / 180.0;
+        const double turn = Math::deg2rad(settings.northTurn);
+
+        // kam ve svete miri osy rovnikovych souradnic
+        const double toSouth[3] = { std::cos(starTime), std::sin(starTime), 0.0 };   // rovnik nad jihem
+        const double toWest[3] = { std::sin(starTime), -std::cos(starTime), 0.0 };
+        const double toPole[3] = { 0.0, 0.0, 1.0 };
+        Mtx4 result = Mtx4::Identity();
+        for (int axis = 0; axis < 3; ++axis)
+        {
+            const double up = std::cos(latitude) * toSouth[axis] + std::sin(latitude) * toPole[axis];
+            const double north = std::cos(latitude) * toPole[axis] - std::sin(latitude) * toSouth[axis];
+            const double east = -toWest[axis];
+            result.at(0, axis) = float(north * std::sin(turn) + east * std::cos(turn));
+            result.at(1, axis) = float(up);
+            result.at(2, axis) = float(-north * std::cos(turn) + east * std::sin(turn));
+        }
+        return result;
+    }
+
+    // Mesic: smer od pozorovatele a kam miri jeho sever, oba jednotkove ve svete.
+    struct Moon
+    {
+        Vec4 toward;
+        Vec4 north;
+    };
+
+    // Zkracena rada pro drahu Mesice (Astronomical Almanac, chyba asi 0,3 stupne) s
+    // opravou na misto pozorovatele. stars = starsTurn v temze okamziku.
+    inline Moon moonAt(const Settings& settings, double day, const Mtx4& stars)
+    {
+        constexpr double kPi = Math::pi;
+        constexpr double kTilt = 23.44 * kPi / 180.0;
+        const int years = settings.year - 2000;
+        const double daysToYear = 365.0 * years + (years + 3) / 4;   // od 1. 1. 2000; prestupny je kazdy ctvrty
+        const double centuries = (daysToYear + day - 0.5 - settings.longitude / 360.0) / 36525.0;
+        const auto wave = [centuries](double start, double perCentury)
+        {
+            return std::sin(Math::deg2rad(std::fmod(start + perCentury * centuries, 360.0)));
+        };
+        const double longitude = Math::deg2rad(std::fmod(218.32 + 481267.881 * centuries, 360.0)
+            + 6.29 * wave(135.0, 477198.87) - 1.27 * wave(259.3, -413335.36) + 0.66 * wave(235.7, 890534.22)
+            + 0.21 * wave(269.9, 954397.74) - 0.19 * wave(357.5, 35999.05) - 0.11 * wave(186.5, 966404.03));
+        const double latitude = Math::deg2rad(5.13 * wave(93.3, 483202.02) + 0.28 * wave(228.2, 960400.89)
+            - 0.28 * wave(318.3, 6003.15) - 0.17 * wave(217.6, -407332.21));
+
+        // z ekliptiky na rovnik, pak do sveta
+        const double x = std::cos(latitude) * std::cos(longitude);
+        const double y = std::cos(latitude) * std::sin(longitude);
+        const double z = std::sin(latitude);
+        const Vec4 fromEarth = stars * Vec4(
+            float(x),
+            float(y * std::cos(kTilt) - z * std::sin(kTilt)),
+            float(y * std::sin(kTilt) + z * std::cos(kTilt)),
+            0.0f);
+        constexpr float kDistance = 60.3f;   // v polomerech Zeme
+        const Vec4 fromHere(fromEarth.x, fromEarth.y - 1.0f / kDistance, fromEarth.z, 0.0f);
+        return Moon{
+            .toward = fromHere * (1.0f / fromHere.length()),
+            .north = stars * Vec4(0.0f, float(-std::sin(kTilt)), float(std::cos(kTilt)), 0.0f),   // pol ekliptiky, lisi se o 1,5 stupne
+        };
+    }
+
+    // Smer slunce a jeho vyska ve stupnich.
+    struct Sun
+    {
+        Vec4 toward;
+        float elevation = 0.0f;
+    };
+
+    inline Sun sunAt(const Settings& settings, double day)
+    {
+        const SunPosition position = sunPosition(settings, day);
+        return Sun{
+            .toward = sunDirection(settings, position),
+            .elevation = float(Math::rad2deg(position.elevation)),
+        };
     }
 
     // Ambientni svetlo podle vysky slunce (stupne): ve dne rozptylene svetlo z

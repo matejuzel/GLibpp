@@ -20,6 +20,8 @@
 struct SceneView
 {
     static constexpr const char* kSection = "view";
+    static constexpr float kNarrowestView = 0.1f;   // stupne
+    static constexpr float kWidestView = 150.0f;
 
     std::optional<float> fov;
     std::optional<float> nearPlane;
@@ -41,7 +43,7 @@ struct SceneView
             return value ? std::optional<float>(value.realIn(lowest, highest)) : std::nullopt;
         };
         return SceneView{
-            .fov = between("fov", 1.0f, 150.0f),
+            .fov = between("fov", kNarrowestView, kWidestView),
             .nearPlane = between("near", 0.02f, 9.0f),
             .farPlane = between("far", 10.0f, 200000.0f),
             .speed = between("speed", 1.0f, 3000.0f),
