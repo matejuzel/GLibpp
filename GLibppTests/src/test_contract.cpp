@@ -178,6 +178,15 @@ namespace
                   && res.materialRegister({ .shader = Id::TexturedLit, .normalMap = tex, .parallaxDepth = NAN }) == Assets::MATERIAL_HANDLE_INVALID
                   && res.materialRegister({ .shader = Id::TexturedLit, .normalMap = tex, .parallaxDepth = 0.02f }) != Assets::MATERIAL_HANDLE_INVALID,
                   "material se zapornou nebo neplatnou hloubkou povrchu se odmitne");
+            const auto displaced = [&](float amount, Assets::TextureHandle map, float tile)
+            {
+                return res.materialIsValid(res.materialRegister({ .displacement = amount, .displacementMap = map, .displacementTile = tile }));
+            };
+            const Assets::TextureHandle changing = res.textureRegister({ .width = 1, .height = 1, .pixels = { 0u }, .dynamic = true });
+            check(res.textureIsValid(changing) && !displaced(0.5f, changing, 2.0f), "dynamicka mapa vysek se odmitne");
+            check(displaced(0.5f, tex, 2.0f) && !displaced(-0.5f, tex, 2.0f) && !displaced(NAN, tex, 2.0f)
+                  && !displaced(0.5f, tex, 0.0f) && !displaced(0.5f, tex, INFINITY) && !displaced(0.5f, tex, 1e-40f) && !displaced(0.5f, Assets::TextureHandle{ 40, 0 }, 2.0f),
+                  "material se zapornym posunutim, nulovym opakovanim nebo cizi mapou vysek se odmitne");
             check(res.materialRegister({ .shader = Id::TexturedLit, .specular = NAN }) == Assets::MATERIAL_HANDLE_INVALID
                   && res.materialRegister({ .shader = Id::TexturedLit, .shininess = INFINITY }) == Assets::MATERIAL_HANDLE_INVALID,
                   "material s nekonecnym odleskem se odmitne");

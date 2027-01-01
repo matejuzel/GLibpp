@@ -6,6 +6,7 @@
 #include "Viewport.h"
 #include "Camera.h"
 #include "DefaultLight.h"
+#include "Displacement.h"
 #include "Font.h"
 #include "Overlay.h"
 #include "ResourceHandles.h"
@@ -75,6 +76,7 @@ namespace GLibpp::Render
             SetNormalMaps,
             SetSpecular,
             SetParallax,
+            SetDisplacement,
             DrawQuads,
             Count // pocet druhu - neni to command
         };
@@ -199,6 +201,7 @@ namespace GLibpp::Render
             ClearPayload    clear;
             FlagPayload     flag;
             ScalePayload    scale;
+            Displacement    displacement;
             TexturePayload  texture;
             LightPayload    light;
             TimePayload     time;
@@ -478,6 +481,17 @@ namespace GLibpp::Render
             {
                 const bool valid = scale >= 0.0f && std::isfinite(scale);
                 c->scale = { valid ? scale : 0.0f };
+            }
+        }
+
+        // Jak silne, jak daleko a jak jemne se posouvaji povrchy s
+        // Material::displacement. Kazdy snimek zacina s Displacement{}; hodnoty mimo
+        // meze se upravi (Displacement::checked). Patri pred castShadows a addPointLight, at stin odpovida.
+        void setDisplacement(const Displacement& settings)
+        {
+            if (Command* c = push(Kind::SetDisplacement))
+            {
+                c->displacement = settings.checked();
             }
         }
 

@@ -111,6 +111,30 @@ struct Material
     // Nezaporne konecne cislo.
     float parallaxDepth = 0.0f;
 
+    // Skutecne posunuti povrchu (Funkce-57): karta trojuhelniky blizko kamery
+    // rozdeli a vrcholy posune podle mapy vysek, takze se zmeni i obrys a stin.
+    // displacement = rozdil mezi nejnizsim a nejvyssim mistem v jednotkach meshe;
+    // vyska 0.5 necha povrch, kde je, 1 ho zvedne o pulku rozdilu. 0 = vypnuto.
+    //
+    // Kam a jak moc se vrchol posouva, nese mesh: MeshData::custom ma presne tri
+    // cisla, smer v souradnicich meshe krat sila 0 az 1. Vysku bere z alfy displacementMap podle mista,
+    // ne podle UV: mapa se promita ze tri stran a opakuje po displacementTile jednotkach
+    // meshe. Povrchy, ktere na sebe navazuji nebo lezi na sobe, drzi pohromade
+    // tehdy, kdyz maji na spolecnych mistech na bit stejnou polohu i custom a
+    // shodne vsechny tri vlastnosti; lezici na sobe navic stejne poradi rohu kazdeho
+    // trojuhelniku. Hrana, ktera ma na obou koncich nulu, se nedeli a navazuje i na obycejny povrch.
+    //
+    // Kolize, statistika trojuhelniku a obalka meshe o posunu nevedi. Plati jen
+    // s VertexTransform a s vertex shaderem, ktery to dovoli (kDisplaceable ve VertexShader.h). Kresli ho jen Direct3D 12 (BackendFeatures::displacement),
+    // jinde a bez custom zustane povrch puvodni; silu, dosah a jemnost meni DrawList::setDisplacement.
+    // Mapa nesmi byt dynamicka. Cisla konecna, displacement nezaporny, displacementTile
+    // aspon kSmallestDisplacementTile.
+    float displacement = 0.0f;
+    TextureHandle displacementMap = TEXTURE_HANDLE_INVALID;
+    float displacementTile = 1.0f;
+    static constexpr float kSmallestDisplacementTile = 0.001f;
+    static constexpr float kLargestDisplacementScale = 4.0f;   // nejvetsi nasobek od hry (Render::Displacement)
+
     // Odlesk svetla (Funkce-55): jakou cast svetla povrch odrazi smerem ke
     // kamere pri kolmem pohledu. 0 = matny, voda 0.02, mokry kamen a lak 0.05;
     // pod ostrym uhlem se odrazi vic samo (Fresnel), u kazde hodnoty nad 0. Ma barvu

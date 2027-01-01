@@ -284,6 +284,18 @@
     <ClInclude Include="src\Engine\Render\Backend\D3D12\Shaders\MeshGeometry.hlsli">
       <Filter>Zdrojové soubory\Engine\Render\Backend\D3D12\Shaders</Filter>
     </ClInclude>
+    <ClInclude Include="src\Engine\Render\Backend\D3D12\Shaders\MeshDisplaced.hlsli">
+      <Filter>Zdrojové soubory\Engine\Render\Backend\D3D12\Shaders</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Engine\Render\Backend\D3D12\Shaders\MeshDisplaced.vs.hlsli">
+      <Filter>Zdrojové soubory\Engine\Render\Backend\D3D12\Shaders</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Engine\Render\Backend\D3D12\Shaders\MeshDisplaced.hs.hlsli">
+      <Filter>Zdrojové soubory\Engine\Render\Backend\D3D12\Shaders</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Engine\Render\Backend\D3D12\Shaders\MeshDisplaced.ds.hlsli">
+      <Filter>Zdrojové soubory\Engine\Render\Backend\D3D12\Shaders</Filter>
+    </ClInclude>
     <ClInclude Include="src\Engine\Render\Backend\D3D12\Shaders\TriangleCount.hlsli">
       <Filter>Zdrojové soubory\Engine\Render\Backend\D3D12\Shaders</Filter>
     </ClInclude>
@@ -615,6 +627,9 @@
       <Filter>Zdrojové soubory\Platform\Win32\Image</Filter>
     </ClInclude>
     <ClInclude Include="src\Engine\Render\DrawingState.h">
+      <Filter>Zdrojové soubory\Engine\Render</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Engine\Render\Displacement.h">
       <Filter>Zdrojové soubory\Engine\Render</Filter>
     </ClInclude>
     <ClInclude Include="src\Engine\Render\Backend\Common\RenderTargetBase.h">

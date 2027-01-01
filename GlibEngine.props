@@ -54,7 +54,7 @@
     <CustomBuild>
       <Command>powershell -NoProfile -ExecutionPolicy Bypass -File "$(GlibShaderTool)" -In "%(FullPath)" -Out "$(IntDir)Shaders\%(Filename)%(Extension).h"</Command>
       <Outputs>$(IntDir)Shaders\%(Filename)%(Extension).h</Outputs>
-      <AdditionalInputs>$(GlibShaderTool);$(GlibEngineSrc)Engine\Render\Backend\D3D12\Shaders\MeshCommon.hlsli;$(GlibEngineSrc)Engine\Render\Backend\D3D12\Shaders\MeshVertex.hlsli;$(GlibEngineSrc)Engine\Render\Backend\D3D12\Shaders\MeshGeometry.hlsli;$(GlibEngineSrc)Engine\Render\Backend\D3D12\Shaders\TriangleCount.hlsli;$(GlibEngineSrc)Engine\Render\Backend\D3D12\Shaders\DepthPanel.hlsli;$(GlibEngineSrc)Engine\Render\Backend\D3D12\Shaders\Mesh.ps.hlsl</AdditionalInputs>
+      <AdditionalInputs>$(GlibShaderTool);$(GlibEngineSrc)Engine\Render\Backend\D3D12\Shaders\MeshCommon.hlsli;$(GlibEngineSrc)Engine\Render\Backend\D3D12\Shaders\MeshVertex.hlsli;$(GlibEngineSrc)Engine\Render\Backend\D3D12\Shaders\MeshDisplaced.vs.hlsli;$(GlibEngineSrc)Engine\Render\Backend\D3D12\Shaders\MeshDisplaced.hs.hlsli;$(GlibEngineSrc)Engine\Render\Backend\D3D12\Shaders\MeshDisplaced.ds.hlsli;$(GlibEngineSrc)Engine\Render\Backend\D3D12\Shaders\MeshGeometry.hlsli;$(GlibEngineSrc)Engine\Render\Backend\D3D12\Shaders\MeshDisplaced.hlsli;$(GlibEngineSrc)Engine\Render\Backend\D3D12\Shaders\TriangleCount.hlsli;$(GlibEngineSrc)Engine\Render\Backend\D3D12\Shaders\DepthPanel.hlsli;$(GlibEngineSrc)Engine\Render\Backend\D3D12\Shaders\Mesh.ps.hlsl</AdditionalInputs>
       <Message>Shader %(Filename)%(Extension)</Message>
       <BuildInParallel>true</BuildInParallel>
     </CustomBuild>

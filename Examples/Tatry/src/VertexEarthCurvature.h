@@ -99,6 +99,7 @@ struct VertexEarthCurvature
         return Vec4(-b.clipUpX * most, -b.clipUpY * most, -b.clipUpZ * most, -b.clipUpW * most);
     }
 
+    static constexpr bool kDisplaceable = true;   // skaly se k tomu posouvaji (Material::displacement)
     static constexpr const char* kName = "zakriveni Zeme";
     static constexpr const GLibpp::Assets::GlslFile* kGlsl = &GLibpp::Assets::Glsl::VertexEarthCurvature_glsl;
     static constexpr const GLibpp::Assets::DxilVertexProgram* kHlsl = &GLibpp::Assets::Hlsl::VertexEarthCurvature_hlsl;

@@ -415,6 +415,18 @@ namespace GLibpp::Assets
                     {
                         material.parallaxDepth = value.realIn(0.0f, 1.0f);
                     }
+                    else if (name == "displacement")
+                    {
+                        material.displacement = value.realIn(0.0f, 100.0f);
+                    }
+                    else if (name == "displacementMap")
+                    {
+                        material.displacementMap = fileOf(value);
+                    }
+                    else if (name == "displacementTile")
+                    {
+                        material.displacementTile = value.realIn(0.01f, 100000.0f);
+                    }
                     else if (name == "specular")
                     {
                         material.specular = value.realIn(0.0f, 1.0f);
@@ -445,7 +457,8 @@ namespace GLibpp::Assets
                     }
                 }
                 warnUnknown(member.value, "materialu", { "texture", "blend", "alphaTest", "solid", "unlit",
-                    "shadowOpacity", "range", "bump", "bumpDepth", "normalMap", "normalStrength", "parallax", "specular",
+                    "shadowOpacity", "range", "bump", "bumpDepth", "normalMap", "normalStrength", "parallax",
+                    "displacement", "displacementMap", "displacementTile", "specular",
                     "shininess", "scroll", "frames", "ripple", "refraction" });
                 if (!material.heightMap.empty() && !material.normalMap.empty())
                 {

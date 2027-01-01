@@ -152,7 +152,7 @@ namespace GLibpp::Assets
         };
         std::vector<BlendedItem> blended;          // pruhledne polozky v poradi registrace
 
-        // Postavi sadu. boundsOf(mesh) vraci obalku meshe v jeho souradnicich.
+        // Postavi sadu. boundsOf(instance) vraci obalku toho, co se kresli, v souradnicich meshe.
         // Instance bez meshe (MESH_HANDLE_INVALID) se vynechaji. Objekt bez
         // obalky nebo s nekonecnou polohou patri do neohranicene bunky, ktera
         // se nezahazuje nikdy. Stejny vstup da vzdy stejnou sadu. isBlended(material)
@@ -206,7 +206,7 @@ namespace GLibpp::Assets
                     .source = i,
                     .run = run->second,
                     .cell = 0,
-                    .world = worldBounds(instance.localTransform, boundsOf(mesh)),
+                    .world = worldBounds(instance.localTransform, boundsOf(instance)),
                 };
                 if (entry.world.bounded)
                 {

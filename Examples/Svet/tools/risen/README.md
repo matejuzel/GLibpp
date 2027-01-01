@@ -25,6 +25,8 @@ $P -B $T/risen/risenvitr.py $HRA $O/risen_svet $O/risen_svet_vitr
 $P -B $T/risen/risencastice.py $HRA $O/risen_svet_vitr
 # 7. kolizní model hry -> kolize.json a sítě kolize_*.glmesh do hotové scény (asi půl minuty)
 $P -B $T/risen/risenkolize.py $HRA $O/risen_svet_vitr
+# 8. skutečně členitý terén a skály (teselace, jen Direct3D 12) -> druhá scéna v téže složce, pouští se s --scene scena_teselace (asi 80 MB)
+$P -B $T/risen/posunuti.py $O/risen_svet_vitr scena.json scena_teselace.json
 ```
 
 ```bat
@@ -50,6 +52,7 @@ Užitečné přepínače: `export_risen.py --bez-vegetace`, `--dosah-vegetace 80
 |---|---|
 | `export_risen.py` | krok 1; tabulka `WATER` určuje krytí a rychlost toku každého druhu vody |
 | `export_objekty.py` | krok 3 |
+| `posunuti.py` | krok 8; `DEPTH` = rozdíl nejnižšího a nejvyššího místa v metrech |
 | `risenpak.py` | archivy `.pak` (G3V0, verze 1): seznam a rozbalení souborů |
 | `risenmesh.py` | statické modely `._xmsh` |
 | `risenxac.py` | pohyblivé objekty `._xmac` (EMotionFX XAC): truhly, páky, sarkofágy v klidové poloze |

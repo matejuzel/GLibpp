@@ -31,8 +31,8 @@ def gloss_of(texture):
 
 # zdi, dlazba a drevo: povrchy, na ktere se chodi zblizka a maji rovne plochy
 PARALLAX = ('arch_', 'dungeon_', 'monastery_', 'cobble', 'temple_', 'mine_')
-RELIEF = 0.5            # cast hloubky odhadnute z normal; plna pusobi na kamennych zdech prehnane (vlastnik)
-DEEPEST = 0.02          # cast sirky textury; vic uz se pod ostrym uhlem roztece
+RELIEF = 0.25           # cast hloubky odhadnute z normal; plna pusobi na kamennych zdech prehnane (vlastnik)
+DEEPEST = 0.01          # cast sirky textury; vic uz se pod ostrym uhlem roztece
 
 @functools.lru_cache(maxsize=None)
 def depth_of(normal):
@@ -45,7 +45,7 @@ def parallax_of(texture, normal):
     name = os.path.basename(texture).lower()
     if is_leaf(texture) or not any(part in name for part in PARALLAX): return 0
     depth = RELIEF * depth_of(normal)
-    return round(min(depth, DEEPEST), 4) if depth > 0.001 else 0
+    return round(min(depth, DEEPEST), 4) if depth > 0.0005 else 0
 
 def is_leaf(texture):
     name = os.path.basename(texture).lower()

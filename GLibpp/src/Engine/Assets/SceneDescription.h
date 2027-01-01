@@ -84,6 +84,9 @@ namespace GLibpp::Assets
         std::string normalMap;            // "normalMap": hotova normalova mapa
         float normalStrength = 1.0f;      // "normalStrength"
         float parallaxDepth = 0.0f;       // "parallax": hloubka v nasobcich sirky obrazku
+        float displacement = 0.0f;        // "displacement": skutecne posunuti povrchu v metrech
+        std::string displacementMap;      // "displacementMap": obrazek s vyskou v alfe
+        float displacementTile = 1.0f;    // "displacementTile": po kolika metrech se opakuje
         float specular = 0.0f;            // "specular": 0..1
         float shininess = 32.0f;          // "shininess": 1..1000
         TextureMotion motion;             // "scroll": [u, v] za sekundu,

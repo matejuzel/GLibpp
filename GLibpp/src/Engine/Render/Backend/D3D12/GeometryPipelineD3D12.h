@@ -70,11 +70,13 @@ namespace GLibpp::Render
         {
             const Assets::VertexProgram* shader = nullptr;
             uint32_t samples = 1;
+            bool displaced = false;   // s delenim trojuhelniku a posunem (Material::displacement)
             ComPtr<ID3D12PipelineState> filled[2], filledNoDepth[2], blended[2], blendedNoDepth[2];   // [1] bez rubu (DrawingState::cullBack)
             ComPtr<ID3D12PipelineState> wired;
             ComPtr<ID3D12PipelineState> shadow, shadowTested;   // jen hloubka do mapy stinu, i s alfa testem nebo sitem; jen pro 1 vzorek
         };
 
+        bool displacing = false;   // je mesh s posunem, shadery se pripravuji i s delenim
         ComPtr<ID3D12RootSignature> meshRoot, axisRoot, fullscreenRoot, panelRoot, overlayRoot;   // co shadery ctou a odkud
         std::vector<MeshPipelines> meshPipelines;         // jedna na vertex shader a pocet vzorku; je jich par, hleda se prochazenim
 
@@ -133,13 +135,30 @@ namespace GLibpp::Render
             {
                 throw std::runtime_error(std::string("Direct3D 12: vertex shader '") + shader.name + "' nema verzi v HLSL");
             }
-            for (const AxisPipeline& prepared : axisPipelines)
+            prepareFor(shader, false);
+            if (displacing && shader.displaceable)
             {
-                if (!find(shader, prepared.samples))
+                prepareFor(shader, true);
+            }
+        }
+
+        // Pripravi kresleni s posunutim povrchu pro vsechny shadery, ktere ho dovoli,
+        // ohlasene uz i teprve potom; selhani a opakovani jako prepare.
+        void prepareDisplaced()
+        {
+            std::vector<const Assets::VertexProgram*> shaders;
+            for (const MeshPipelines& prepared : meshPipelines)
+            {
+                if (prepared.shader->displaceable && !prepared.displaced)
                 {
-                    meshPipelines.push_back(meshPipelinesFor(shader, prepared.samples));
+                    shaders.push_back(prepared.shader);
                 }
             }
+            for (const Assets::VertexProgram* const shader : shaders)
+            {
+                prepareFor(*shader, true);
+            }
+            displacing = true;
         }
 
         // Pripravi kresleni do targetu s timto poctem vzorku na pixel, i pro
@@ -158,7 +177,7 @@ namespace GLibpp::Render
             {
                 if (p.samples == 1)
                 {
-                    fresh.push_back(meshPipelinesFor(*p.shader, samples));
+                    fresh.push_back(meshPipelinesFor(*p.shader, samples, p.displaced));
                 }
             }
             // hloubka okna ma vzdy tolik vzorku co barva, mapa stinu jeden
@@ -177,15 +196,30 @@ namespace GLibpp::Render
 
     private:
 
-        MeshPipelines meshPipelinesFor(const Assets::VertexProgram& shader, uint32_t samples) const
+        // pro vsechny pocty vzorku, ktere uz se kresli; co je hotove, zustane
+        void prepareFor(const Assets::VertexProgram& shader, bool displaced)
+        {
+            for (const AxisPipeline& prepared : axisPipelines)
+            {
+                if (!find(shader, prepared.samples, displaced))
+                {
+                    meshPipelines.push_back(meshPipelinesFor(shader, prepared.samples, displaced));
+                }
+            }
+        }
+
+        MeshPipelines meshPipelinesFor(const Assets::VertexProgram& shader, uint32_t samples, bool displaced) const
         {
             MeshPipelines fresh;
             fresh.shader = &shader;
             fresh.samples = samples;
+            fresh.displaced = displaced;
+            const Assets::DxilShader& vertex = displaced ? shader.hlsl->displacedVertex : shader.hlsl->draw;
             const auto make = [&](Mode mode)
             {
                 mode.samples = samples;
-                return pipeline(shader.name, *meshRoot.Get(), shader.hlsl->draw, samples > 1 ? Assets::Hlsl::MeshSamples_ps_hlsl : Assets::Hlsl::Mesh_ps_hlsl, mode);
+                mode.displaced = displaced ? shader.hlsl : nullptr;
+                return pipeline(shader.name, *meshRoot.Get(), vertex, samples > 1 ? Assets::Hlsl::MeshSamples_ps_hlsl : Assets::Hlsl::Mesh_ps_hlsl, mode);
             };
             for (const bool cull : { false, true })
             {
@@ -234,15 +268,16 @@ namespace GLibpp::Render
         // hloubku ignoruje. Mekky okraj (DrawingState::softDistance) ji cte: po dobu kresleni je
         // jen ke cteni, pak se vrati do sveho stavu. Vertex shader materialu musi byt pripraveny
         // (prepare), jinak se nekresli nic. texture a normalMap = misto v tabulce textur,
-        // kNone = material ji nema; behind = kopie obrazu pro zkresleni (DrawingState::distorts), jinak kNone. counter nullptr = trojuhelniky se nepocitaji.
+        // kNone = material ji nema; heights = mapa vysek posunuteho povrchu, kNone = neposouva se; behind = kopie obrazu pro zkresleni (DrawingState::distorts), jinak kNone. counter nullptr = trojuhelniky se nepocitaji.
         void drawMesh(ID3D12GraphicsCommandList& list, const DrawingState& drawingState, const RenderTargetD3D12* color,
-                      const RenderTargetD3D12* depth, const MeshD3D12& mesh, uint32_t texture, uint32_t normalMap, uint32_t shadows, uint32_t pointShadows, uint32_t behind, const MeshDrawItem* items, uint32_t count, bool wired,
+                      const RenderTargetD3D12* depth, const MeshD3D12& mesh, uint32_t texture, uint32_t normalMap, uint32_t heights, uint32_t shadows, uint32_t pointShadows, uint32_t behind, const MeshDrawItem* items, uint32_t count, bool wired,
                       TriangleCounterD3D12* counter) noexcept
         {
             assert(color || depth);
             assert(!depth || !color || (depth->descriptor.width == color->descriptor.width && depth->descriptor.height == color->descriptor.height));
             const RenderTargetDescriptor& area = (color ? color : depth)->descriptor;
-            const MeshPipelines* const pipelines = find(*drawingState.vertexShader, area.samples);
+            const bool displaced = heights != ResourceViewsD3D12::kNone;
+            const MeshPipelines* const pipelines = find(*drawingState.vertexShader, area.samples, displaced);
             if (mesh.indexCount == 0)
             {
                 return;
@@ -306,7 +341,7 @@ namespace GLibpp::Render
             const D3D12_RECT all = color ? D3D12_RECT{ 0, 0, LONG(area.width), LONG(area.height) }
                 : D3D12_RECT{ LONG(tile.x), LONG(tile.y), LONG(tile.x + tile.width), LONG(tile.y + tile.height) };
             list.RSSetScissorRects(1, &all);
-            list.IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+            list.IASetPrimitiveTopology(displaced ? D3D_PRIMITIVE_TOPOLOGY_3_CONTROL_POINT_PATCHLIST : D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
             // poradi podle MESH_ROOT (MeshCommon.hlsli)
             list.SetGraphicsRootConstantBufferView(0, constantsAt);
             list.SetGraphicsRootShaderResourceView(1, mesh.positions);
@@ -327,6 +362,7 @@ namespace GLibpp::Render
             const uint32_t noDepth = area.samples > 1 ? ResourceViewsD3D12::kNoneSamples : ResourceViewsD3D12::kNone;
             list.SetGraphicsRootDescriptorTable(13, views.gpu(readsDepth ? depth->sampled->index : noDepth));
             list.SetGraphicsRootDescriptorTable(14, views.gpu(behind));
+            list.SetGraphicsRootDescriptorTable(15, views.gpu(heights));
             list.SetGraphicsRootShaderResourceView(10, lights.data ? lights.address : mesh.positions);
 
             for (uint32_t first = 0; first < count; first += kInstancesPerDraw)
@@ -476,11 +512,11 @@ namespace GLibpp::Render
             list.DrawInstanced(3, 1, 0, 0);
         }
 
-        const MeshPipelines* find(const Assets::VertexProgram& shader, uint32_t samples) const noexcept
+        const MeshPipelines* find(const Assets::VertexProgram& shader, uint32_t samples, bool displaced) const noexcept
         {
             for (const MeshPipelines& p : meshPipelines)
             {
-                if (p.shader == &shader && p.samples == samples)
+                if (p.shader == &shader && p.samples == samples && p.displaced == displaced)
                 {
                     return &p;
                 }
@@ -536,6 +572,7 @@ namespace GLibpp::Render
             uint32_t samples = 1;
             bool color = true, alphaTest = false;
             bool cull = false;   // bez rubu
+            const Assets::DxilVertexProgram* displaced = nullptr;   // s posunutim povrchu: odkud hull a domain shader
         };
 
         ComPtr<ID3D12PipelineState> pipeline(const char* name, ID3D12RootSignature& root, const Assets::DxilShader& vertex,
@@ -544,6 +581,11 @@ namespace GLibpp::Render
             D3D12_GRAPHICS_PIPELINE_STATE_DESC desc{};
             desc.pRootSignature = &root;
             desc.VS = { vertex.bytes, vertex.size };
+            if (mode.displaced)
+            {
+                desc.HS = { mode.displaced->displacedHull.bytes, mode.displaced->displacedHull.size };
+                desc.DS = { mode.displaced->displacedDomain.bytes, mode.displaced->displacedDomain.size };
+            }
             if (mode.color || mode.alphaTest)
             {
                 desc.PS = { pixel.bytes, pixel.size };   // samotna hloubka pixel shader nepotrebuje
@@ -572,7 +614,8 @@ namespace GLibpp::Render
                 desc.DepthStencilState.DepthFunc = mode.blend ? D3D12_COMPARISON_FUNC_LESS_EQUAL : D3D12_COMPARISON_FUNC_LESS;
                 desc.DSVFormat = RenderTargetD3D12::kDepthFormat;
             }
-            desc.PrimitiveTopologyType = mode.lines ? D3D12_PRIMITIVE_TOPOLOGY_TYPE_LINE : D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
+            desc.PrimitiveTopologyType = mode.displaced ? D3D12_PRIMITIVE_TOPOLOGY_TYPE_PATCH
+                : mode.lines ? D3D12_PRIMITIVE_TOPOLOGY_TYPE_LINE : D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
             desc.NumRenderTargets = mode.color ? 1 : 0;
             if (mode.color)
             {

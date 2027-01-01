@@ -8,6 +8,7 @@
 #include <cstring>
 #include "Color.h"
 #include "DefaultLight.h"
+#include "Displacement.h"
 #include "Fog.h"
 #include "FragmentShaderId.h"
 #include "Material.h"
@@ -270,6 +271,13 @@ namespace GLibpp::Render
         // hloubka povrchu v obraze (Assets::Material::parallaxDepth krat command SetParallax); 0 = bez ni
         float parallaxDepth = 0.0f;
 
+        // posunuti povrchu, z materialu (Assets::Material::displacement krat Displacement::scale); 0 = bez nej
+        float displacement = 0.0f;
+        Assets::TextureHandle displacementMap = Assets::TEXTURE_HANDLE_INVALID;
+        float displacementTile = 1.0f;
+        float displacementReach = Displacement{}.reach;     // Displacement::reach
+        float displacementFinest = Displacement{}.finest;   // Displacement::finest
+
         // odlesk, z materialu (Assets::Material::specular); 0 = zadny nebo vypnuty
         // (command SetSpecular)
         float specular = 0.0f;
@@ -299,6 +307,22 @@ namespace GLibpp::Render
         // shadowMapBegin a shadowMapEnd backendu): framebuffer se nepouzije a
         // viewport i orezava. Nastavuje jen prehrani CastShadows a AddPointLight.
         bool shadowPass = false;
+
+        // Kde je ve svete kamera, od ktere se meri dosah posunuti; plati jen pri
+        // shadowPass, kdy pohled patri svetlu.
+        Vec4 shadowViewer{ 0.0f, 0.0f, 0.0f, 1.0f };
+
+        // Zacne stinovy pruchod; poloha kamery je z dosavadniho pohledu (bez meritka).
+        void beginShadowPass() noexcept
+        {
+            const float x = view.at(0, 3);
+            const float y = view.at(1, 3);
+            const float z = view.at(2, 3);
+            shadowViewer = Vec4(-(view.at(0, 0) * x + view.at(1, 0) * y + view.at(2, 0) * z),
+                                -(view.at(0, 1) * x + view.at(1, 1) * y + view.at(2, 1) * z),
+                                -(view.at(0, 2) * x + view.at(1, 2) * y + view.at(2, 2) * z), 1.0f);
+            shadowPass = true;
+        }
 
         // navazane targety (SetFramebuffer, SetDepthbuffer). Bez framebufferu
         // (nebo s hloubkovym targetem misto barevneho) se kresleni preskoci; bez depth bufferu (nebo s depth bufferem

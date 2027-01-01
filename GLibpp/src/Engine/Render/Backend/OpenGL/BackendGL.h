@@ -48,6 +48,7 @@ namespace GLibpp::Render
         {
             BackendFeatures features = kAllBackendFeatures;
             features.parallax = false;
+            features.displacement = false;
             return features;
         }();
 

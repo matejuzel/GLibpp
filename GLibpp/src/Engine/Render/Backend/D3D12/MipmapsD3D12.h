@@ -53,13 +53,13 @@ namespace GLibpp::Render
 
         // Zapise vyrobu urovni 1 az levels - 1. Textura (RGBA8 s
         // ALLOW_UNORDERED_ACCESS) ma vsechny urovne ve stavu COPY_DEST a na
-        // konci v PIXEL_SHADER_RESOURCE. slots jsou z reserve.
+        // konci ve stavu pro cteni vsemi shadery (mapu vysek cte domain shader). slots jsou z reserve.
         void record(ID3D12GraphicsCommandList& list, ID3D12Resource& texture, ResourceViewsD3D12& views, const Slots& slots,
                     uint32_t width, uint32_t height, uint32_t levels) const noexcept
         {
             constexpr D3D12_RESOURCE_STATES kRead = D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
             constexpr D3D12_RESOURCE_STATES kWrite = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
-            constexpr D3D12_RESOURCE_STATES kDone = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
+            constexpr D3D12_RESOURCE_STATES kDone = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE | D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
 
             ID3D12DescriptorHeap* const heaps[] = { views.heap() };
             list.SetDescriptorHeaps(1, heaps);

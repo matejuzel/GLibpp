@@ -97,6 +97,20 @@ namespace GLibpp::Assets
             return known ? meshBoundsByIndex[h.index] : kUnbounded;
         }
 
+        // Obalka toho, co se z meshe s timhle materialem opravdu kresli: posunuty
+        // povrch (Material::displacement) smi z obalky meshe vycnivat.
+        Geometry::MeshBounds drawnBounds(MeshHandle h, const Material& material) const noexcept
+        {
+            Geometry::MeshBounds bounds = meshBounds(h);
+            if (material.displacement > 0.0f) [[unlikely]]
+            {
+                const float most = 0.5f * material.displacement * Material::kLargestDisplacementScale;
+                bounds.min = Vec4(bounds.min.x - most, bounds.min.y - most, bounds.min.z - most, 1.0f);
+                bounds.max = Vec4(bounds.max.x + most, bounds.max.y + most, bounds.max.z + most, 1.0f);
+            }
+            return bounds;
+        }
+
         // Kanonicka data meshe; handle musi byt platny (viz uvod tridy).
         // Odkaz plati po celou dobu uloziste.
         const Geometry::MeshData& meshGet(MeshHandle h) const
@@ -159,6 +173,11 @@ namespace GLibpp::Assets
                 && material.vertexShader != nullptr;
             const bool textureOk = isNoneOrValid(material.texture);
             const bool normalMapOk = isNoneOrValid(material.normalMap);
+            const bool heightsOk = isNoneOrValid(material.displacementMap)
+                && (material.displacementMap == TEXTURE_HANDLE_INVALID || !textures.get(material.displacementMap).dynamic);
+            const bool displacementOk = heightsOk
+                && std::isfinite(material.displacement) && material.displacement >= 0.0f
+                && std::isfinite(material.displacementTile) && material.displacementTile >= Material::kSmallestDisplacementTile;
             const bool numbersOk = material.alphaThreshold >= 0.0f && material.alphaThreshold <= 1.0f
                 && std::isfinite(material.normalStrength)
                 && std::isfinite(material.parallaxDepth) && material.parallaxDepth >= 0.0f
@@ -170,7 +189,7 @@ namespace GLibpp::Assets
             const bool fadeOff = material.nearFadeStart == 0.0f && material.nearFadeEnd == 0.0f;
             const bool fadeOk = fadeOff || (std::isfinite(material.nearFadeStart) && material.nearFadeEnd >= 0.0f
                 && material.nearFadeEnd < material.nearFadeStart);
-            const bool materialOk = shaderOk && textureOk && normalMapOk && numbersOk && fadeOk;
+            const bool materialOk = shaderOk && textureOk && normalMapOk && displacementOk && numbersOk && fadeOk;
             if (rejected(!materialOk, Misuse::InvalidMaterial, "materialRegister"))
             {
                 return MATERIAL_HANDLE_INVALID;
@@ -236,9 +255,9 @@ namespace GLibpp::Assets
                 return STATIC_SET_HANDLE_INVALID;
             }
 
-            const auto boundsOf = [this](MeshHandle mesh) -> const Geometry::MeshBounds&
+            const auto boundsOf = [this](const MeshInstance& instance)
             {
-                return meshBounds(mesh);
+                return drawnBounds(instance.mesh, materialGet(instance.material));
             };
             const auto isBlended = [this](MaterialHandle material)
             {
@@ -493,6 +512,9 @@ namespace GLibpp::Assets
                      "normalMap: shader nepocita se svetlem (usesNormalMap)");
             warnIdle(material.parallaxDepth > 0.0f && !(lit && hasNormalMap && !material.alphaTest && !distorts), IdleProperty::Parallax,
                      handle, "parallaxDepth: plati jen s normalMap a shaderem se svetlem, ne s alphaTest a distortion");
+            const bool displaceable = material.vertexShader->displaceable;
+            warnIdle(material.displacement > 0.0f && (material.displacementMap == TEXTURE_HANDLE_INVALID || !displaceable), IdleProperty::Displacement,
+                     handle, "displacement: plati jen s displacementMap a vertex shaderem, ktery ho dovoli (kDisplaceable)");
             warnIdle(material.specular > 0.0f && !lit, IdleProperty::Specular, handle,
                      "specular: shader nepocita se svetlem (usesNormalMap)");
             warnIdle(distorts && !material.blend, IdleProperty::Distortion, handle, "distortion: plati jen s blend");
@@ -508,6 +530,7 @@ namespace GLibpp::Assets
             Blend,
             NormalMap,
             Parallax,
+            Displacement,
             Specular,
             Distortion,
             DistortionShader,

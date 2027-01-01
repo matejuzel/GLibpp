@@ -152,6 +152,11 @@ namespace
             float softDistance = 0.0f;
             float distortion = 0.0f;
             float parallaxDepth = 0.0f;
+            float displacement = 0.0f;
+            TextureHandle displacementMap = Assets::TEXTURE_HANDLE_INVALID;
+            float displacementTile = 1.0f;
+            float displacementReach = Render::Displacement{}.reach;
+            float displacementFinest = Render::Displacement{}.finest;
             float secondNormalScale = 0.0f;
             float nearFadeStart = 0.0f;
             float nearFadeEnd = 0.0f;
@@ -310,6 +315,11 @@ namespace
             s.softDistance = drawingState.softDistance;
             s.distortion = drawingState.distortion;
             s.parallaxDepth = drawingState.parallaxDepth;
+            s.displacement = drawingState.displacement;
+            s.displacementMap = drawingState.displacementMap;
+            s.displacementTile = drawingState.displacementTile;
+            s.displacementReach = drawingState.displacementReach;
+            s.displacementFinest = drawingState.displacementFinest;
             s.secondNormalScale = drawingState.secondNormalScale;
             s.nearFadeStart = drawingState.nearFadeStart;
             s.nearFadeEnd = drawingState.nearFadeEnd;
@@ -385,6 +395,8 @@ namespace
             && a.specular == b.specular && a.shininess == b.shininess
             && a.softDistance == b.softDistance
             && a.distortion == b.distortion && a.parallaxDepth == b.parallaxDepth
+            && a.displacement == b.displacement && a.displacementMap == b.displacementMap && a.displacementTile == b.displacementTile
+            && a.displacementReach == b.displacementReach && a.displacementFinest == b.displacementFinest
             && a.secondNormalScale == b.secondNormalScale
             && a.nearFadeStart == b.nearFadeStart
             && a.nearFadeEnd == b.nearFadeEnd;
@@ -481,7 +493,7 @@ namespace
                 .vertexShader = &Assets::kVertexProgram<VertexEarthCurvature> });
             // s alfa testem: prehrani ho musi predat zarizeni stejne jako shader
             const Assets::MaterialHandle textured = res.materialRegister({ .shader = FragmentShaderId::TexturedLit,
-                .texture = texStatic, .alphaTest = true, .cullBack = true, .normalMap = texSame, .normalStrength = 2.0f, .parallaxDepth = 0.0625f, .specular = 0.25f, .shininess = 80.0f, .softDistance = 1.5f, .secondNormalScale = 1.75f, .distortion = 0.125f,
+                .texture = texStatic, .alphaTest = true, .cullBack = true, .normalMap = texSame, .normalStrength = 2.0f, .parallaxDepth = 0.0625f, .displacement = 0.375f, .displacementMap = texStatic, .displacementTile = 2.5f, .specular = 0.25f, .shininess = 80.0f, .softDistance = 1.5f, .secondNormalScale = 1.75f, .distortion = 0.125f,
                 .nearFadeStart = 1.25f, .nearFadeEnd = 0.5f });
             const Assets::MaterialHandle texturedCopy = res.materialRegister({ .shader = FragmentShaderId::TexturedLit,
                 .texture = texStatic, .alphaTest = true, .cullBack = true });
@@ -654,6 +666,11 @@ namespace
             e.state.softDistance = material.softDistance;
             e.state.distortion = material.distortion;
             e.state.parallaxDepth = material.parallaxDepth * parallaxScale;
+            e.state.displacement = material.displacement * displacement.scale;
+            e.state.displacementMap = material.displacementMap;
+            e.state.displacementTile = material.displacementTile;
+            e.state.displacementReach = displacement.reach;
+            e.state.displacementFinest = displacement.finest;
             e.state.secondNormalScale = material.secondNormalScale;
             e.state.nearFadeStart = material.nearFadeStart;
             e.state.nearFadeEnd = material.nearFadeEnd;
@@ -751,6 +768,13 @@ namespace
             ++segment;
             list.setParallax(scale);
             parallaxScale = scale >= 0.0f && std::isfinite(scale) ? scale : 0.0f;
+        }
+
+        void setDisplacement(const Render::Displacement& given, const Render::Displacement& expected)
+        {
+            ++segment;
+            list.setDisplacement(given);
+            displacement = expected;
         }
 
         void setBend(float bend)
@@ -851,6 +875,7 @@ namespace
         bool debugTint = false;
         bool normalMaps = true;
         float parallaxScale = 1.0f;
+        Render::Displacement displacement;
         bool specular = true;
         Mtx4 view = Mtx4::Identity();
         Mtx4 projection = Mtx4::Identity();
@@ -1546,6 +1571,21 @@ namespace
             s.setParallax(scale);
             s.mesh(5, w.aTex[1]);
         }
+        const float most = Render::Displacement::kLargestScale;
+        const float shortest = Render::Displacement::kShortestEdge;
+        const std::pair<Render::Displacement, Render::Displacement> displacements[] = {
+            { { 2.0f, 50.0f, 0.25f }, { 2.0f, 50.0f, 0.25f } },
+            { { most + 1.0f, 50.0f, 0.0f }, { most, 50.0f, shortest } },
+            { { -1.0f, 50.0f, 0.25f }, { 0.0f, 50.0f, 0.25f } },
+            { { 2.0f, 0.0f, 0.25f }, { .scale = 0.0f } },
+            { { INFINITY, 50.0f, 0.25f }, { .scale = 0.0f } },
+            { { 1.0f, 30.0f, 0.5f }, { 1.0f, 30.0f, 0.5f } },
+        };
+        for (const auto& [given, expected] : displacements)
+        {
+            s.setDisplacement(given, expected);
+            s.mesh(5, w.aTex[1]);
+        }
         s.setDepthbuffer(RecordingBackend::TARGET_INVALID);
         s.mesh(6, w.b[1]);
         s.setLight(-0.4f, 0.6f, 0.7f);
@@ -2108,6 +2148,57 @@ namespace GLibppTests
         check(one(shiftedLocal, Mtx4::Identity()) == 0, "odrezani: pocita se i lokalni transformace instance");
         check(one(shiftedLocal, Mtx4::Translation(-5.0f, 0.0f, 0.0f)) == 1, "odrezani: svet a lokalni transformace dohromady");
         check(one(wire, Mtx4::Translation(5.0f, 0.0f, 0.0f)) == 0 && one(wire, Mtx4::Identity()) == 1, "odrezani: plati i pro drateny model");
+        // ctverec saha do 1, posun nejvys o 0.5 * 0.5 * kLargestDisplacementScale = 1
+        const TextureHandle heights = res.textureRegister({ .width = 1, .height = 1, .pixels = { 0xFFFFFFFFu } });
+        const Assets::MaterialHandle displaced = res.materialRegister({ .displacement = 0.5f, .displacementMap = heights });
+        const MeshInstance moved = MeshInstance{ quad, Mtx4::Identity(), Color(7, 7, 7), displaced };
+        const MeshInstance movedAside = MeshInstance{ quad, Mtx4::Translation(2.9f, 0.0f, 0.0f), Color(7, 7, 7), displaced };
+        check(one(moved, Mtx4::Translation(2.9f, 0.0f, 0.0f)) == 1 && one(atOrigin, Mtx4::Translation(2.9f, 0.0f, 0.0f)) == 0
+              && one(moved, Mtx4::Translation(3.1f, 0.0f, 0.0f)) == 0,
+            "odrezani: posouvany povrch smi presahnout mesh o nejvetsi posun, dal uz ne");
+        Render::DrawList still(2);
+        still.drawStatic(res.staticSetRegister({ movedAside }));
+        check(play(still).items == 1, "odrezani: totez ve staticke sade");
+        MeshInstance veil = movedAside;
+        veil.material = res.materialRegister({ .blend = true, .displacement = 0.5f, .displacementMap = heights });
+        Render::DrawList veils(2);
+        veils.drawStatic(res.staticSetRegister({ veil }));
+        check(play(veils).items == 1, "odrezani: totez pro pruhlednou polozku sady");
+
+        // dosah 30: ctverec 20 pred kamerou se posouva, 40 uz ne; pruhledne stejne
+        const auto displacementAt = [&](float away, Assets::MaterialHandle material)
+        {
+            MeshInstance placed = MeshInstance{ quad, Mtx4::Translation(0.0f, 0.0f, -away), Color(7, 7, 7), material };
+            Render::DrawList l(4);
+            l.setProjection(Mtx4::Perspective(0.9f, 4.0f / 3.0f, 0.5f, 100.0f));
+            l.drawStatic(res.staticSetRegister({ placed }));
+            RecordingBackend backend;
+            Render::DrawingState drawingState;
+            drawingState.depthbufferHandle = kDepth;
+            backend.addTarget(kDepth, 640, 480);
+            MeshDrawItem arena[8];
+            Render::SubmitState reports;
+            Render::submitDrawList(backend, drawingState, l.begin(), l.end(), res, arena, std::size(arena), reports);
+            return backend.calls.size() == 1 ? backend.calls[0].state.displacement : -1.0f;
+        };
+        check(displacementAt(20.0f, displaced) == 0.5f && displacementAt(40.0f, displaced) == 0.0f
+              && displacementAt(20.0f, veil.material) == 0.5f && displacementAt(40.0f, veil.material) == 0.0f,
+            "posunuti: co je cele za dosahem, se kresli bez nej");
+        // Ve stinu muze shader materialu zastoupit VertexTransform, ktery posun dovoli:
+        // rozhoduje proto uz prehrani listu, ne backend.
+        static const Assets::VertexProgram allowing = Assets::kVertexProgram<VertexEarthCurvature>;
+        static const Assets::VertexProgram refusing = []
+        {
+            Assets::VertexProgram program = Assets::kVertexProgram<VertexEarthCurvature>;
+            program.displaceable = false;
+            return program;
+        }();
+        const auto displacedWith = [&](const Assets::VertexProgram& program)
+        {
+            return displacementAt(20.0f, res.materialRegister({ .displacement = 0.5f, .displacementMap = heights, .vertexShader = &program }));
+        };
+        check(displacedWith(allowing) == 0.5f && displacedWith(refusing) == 0.0f,
+            "posunuti: plati jen s vertex shaderem, ktery ho dovoli");
         check(one(wireShifted, Mtx4::Identity()) == 0 && one(wireShifted, Mtx4::Translation(-5.0f, 0.0f, 0.0f)) == 1,
             "odrezani: samostatny draw (drat) pocita i lokalni transformaci");
         check(one(atOrigin, Mtx4::Translation(-5.0f, 0.0f, 0.0f)) == 0 && one(atOrigin, Mtx4::Translation(0.0f, 5.0f, 0.0f)) == 0

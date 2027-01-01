@@ -243,6 +243,7 @@ namespace
         double seconds = 0.0;     // cas behu: tekouci voda, ohen
         bool timePaused = false;  // klavesa C: seconds a day stoji
         bool torch = false;       // klavesa L: pochoden v ruce
+        Render::Displacement displacement;   // posunuti povrchu (Material::displacement)
         float parallax = 1.0f;    // nasobek hloubky povrchu (Material::parallaxDepth), 0 = rovne
         bool normalMaps = true;   // klavesa N: nerovnosti povrchu
         bool specular = true;     // klavesa O: odlesky
@@ -310,6 +311,10 @@ namespace
     constexpr float kLongestLampRange = 5.0f;
     constexpr float kStrongestLamps = 10.0f;
     constexpr float kDeepestParallax = 10.0f;
+    constexpr float kNearestDisplacement = 1.0f;     // meze Render::Displacement ve Svete, v metrech
+    constexpr float kFarthestDisplacement = 200.0f;
+    constexpr float kFinestDisplacement = 0.02f;
+    constexpr float kCoarsestDisplacement = 2.0f;
 
     // Mihotani ohne: sila svetla kolem 1 a drobny pohyb jeho stredu. phase
     // rozlisi pochodne mezi sebou. Z casu sveta, tedy s klavesou C stoji.
@@ -686,6 +691,12 @@ namespace
                 [](ViewerState& state) -> bool& { return state.normalMaps; });
             commands.addVariable("parallax", "násobek hloubky spár a nerovností, 1 = podle scény, 0 = rovný povrch; jen D3D12",
                 [](ViewerState& state) -> float& { return state.parallax; }, 0.0, kDeepestParallax);
+            commands.addVariable("displacement strength", "násobek skutečného posunutí povrchu, 1 = podle scény, 0 = bez; jen D3D12",
+                [](ViewerState& state) -> float& { return state.displacement.scale; }, 0.0, Render::Displacement::kLargestScale);
+            commands.addVariable("displacement range", "do kolika metrů od kamery se povrch posouvá; jen D3D12",
+                [](ViewerState& state) -> float& { return state.displacement.reach; }, kNearestDisplacement, kFarthestDisplacement);
+            commands.addVariable("displacement detail", "nejkratší hrana dělených trojúhelníků v metrech; menší = jemnější a dražší; jen D3D12",
+                [](ViewerState& state) -> float& { return state.displacement.finest; }, kFinestDisplacement, kCoarsestDisplacement);
             commands.addVariable("specular", "odlesky na lesklých površích",
                 [](ViewerState& state) -> bool& { return state.specular; });
             if (!hand.empty())
@@ -1556,6 +1567,7 @@ namespace
             out.setNormalMaps(state.normalMaps);
             out.setSpecular(state.specular);
             out.setParallax(state.parallax);
+            out.setDisplacement(state.displacement);
             if (state.showsCollision)
             {
                 drawCollision(out);
@@ -1800,6 +1812,21 @@ namespace
                 game.start.parallax = numberBetween(arguments.value(), 0.0f, kDeepestParallax,
                     "--parallax chce nasobek hloubky spar a nerovnosti 0 az 10 (1 = podle sceny, 0 = rovny povrch)");
             }
+            else if (arg == "--displacement-strength")
+            {
+                game.start.displacement.scale = numberBetween(arguments.value(), 0.0f, Render::Displacement::kLargestScale,
+                    "--displacement-strength chce nasobek posunuti povrchu 0 az 4 (1 = podle sceny, 0 = bez)");
+            }
+            else if (arg == "--displacement-range")
+            {
+                game.start.displacement.reach = numberBetween(arguments.value(), kNearestDisplacement, kFarthestDisplacement,
+                    "--displacement-range chce 1 az 200 metru od kamery");
+            }
+            else if (arg == "--displacement-detail")
+            {
+                game.start.displacement.finest = numberBetween(arguments.value(), kFinestDisplacement, kCoarsestDisplacement,
+                    "--displacement-detail chce nejkratsi hranu 0.02 az 2 metry");
+            }
             else if (arg == "--light-range")
             {
                 game.start.lampRange = numberBetween(arguments.value(), kShortestLampRange, kLongestLampRange,
@@ -1845,7 +1872,7 @@ namespace
             else
             {
                 arguments.unknown("--data, --scene, --walk, --no-camera-collision, --hour, --weather, --camera, --msaa, --shadow-range, --shadow-detail, "
-                                  "--shadow-refresh-interval, --wind, --parallax, --light-range, --light-strength, --light-softness, --heat-haze, --shadow-min-size, --shadow-softness, --point-lights, --shadow-casting-lights, "
+                                  "--shadow-refresh-interval, --wind, --parallax, --displacement-strength, --displacement-range, --displacement-detail, --light-range, --light-strength, --light-softness, --heat-haze, --shadow-min-size, --shadow-softness, --point-lights, --shadow-casting-lights, "
                                   "--particles, --torch, --world-cursor, --command-file");
             }
         }

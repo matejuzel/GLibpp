@@ -251,7 +251,7 @@ namespace SceneWorld
         {
             const Assets::MeshHandle mesh = m_assets.mesh(meshFile);
             // vlastni hodnoty vrcholu = jak se hybe ve vetru (VertexWind.h)
-            const bool sways = m_resources.meshGet(mesh).customCount > 0;
+            const bool sways = m_resources.meshGet(mesh).customCount > 0 && !isDisplaced(materialName);
             return Assets::MeshInstance{
                 .mesh = mesh,
                 .color = Core::Color(180, 180, 180),   // pouzije ji jen kus bez textury
@@ -419,6 +419,12 @@ namespace SceneWorld
         // barev vrcholu kresli jako TexturedLit), takze se kusy s barvami a bez
         // nich na CUDA nerozdeli do ruznych davek (zmereno: 170 davek na snimek
         // a 34 FPS proti 67 se dvema shadery).
+        // Kus s posunem povrchu ma v hodnotach vrcholu posun, ne ohebnost rostlin.
+        bool isDisplaced(const std::string& materialName) const
+        {
+            return !materialName.empty() && !m_scene->materials[m_scene->materialIndex.at(materialName)].displacementMap.empty();
+        }
+
         Assets::MaterialHandle materialFor(const std::string& name, bool sways)
         {
             const std::pair key(name, sways);
@@ -451,6 +457,11 @@ namespace SceneWorld
                 .normalMap = normalMap,
                 .normalStrength = description.normalStrength,
                 .parallaxDepth = description.alphaTest ? 0.0f : description.parallaxDepth,
+                .displacement = description.displacementMap.empty() ? 0.0f : description.displacement,
+                .displacementMap = description.displacementMap.empty()
+                    ? Assets::TEXTURE_HANDLE_INVALID
+                    : m_assets.texture(description.displacementMap),
+                .displacementTile = description.displacementTile,
                 .specular = description.specular,
                 .shininess = description.shininess,
                 .secondNormalScale = description.secondNormalScale,

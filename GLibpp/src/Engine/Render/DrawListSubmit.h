@@ -25,7 +25,7 @@ namespace GLibpp::Render
     // Co slibuje:
     //  - Commandy se provadeji v poradi, v jakem jsou v seznamu. Stavove
     //    commandy (SetView, SetProjection, SetViewport, SetFramebuffer,
-    //    SetDepthbuffer, SetDebugTint, SetLight, SetVertexParams, SetFog, SetAnimationTime, CastShadows, AddPointLight, SetNormalMaps, SetSpecular, SetParallax) meni stav pruchodu; kazde
+    //    SetDepthbuffer, SetDebugTint, SetLight, SetVertexParams, SetFog, SetAnimationTime, CastShadows, AddPointLight, SetNormalMaps, SetSpecular, SetParallax, SetDisplacement) meni stav pruchodu; kazde
     //    kresleni a kazdy Clear vidi presne ten, ktery byl nastaven pred nim.
     //  - Kazdy DrawMesh s platnou instanci se vykresli prave jednou, s
     //    transformaci world * localTransform, s odstinem sve instance a s
@@ -307,6 +307,7 @@ namespace GLibpp::Render
             SubmitState& state;
             bool debugTint = false;   // SetDebugTint; kazdy snimek zacina bez nej
             float parallaxScale = 1.0f;   // SetParallax; kazdy snimek zacina s 1
+            Displacement displacement;    // SetDisplacement
             bool normalMaps = true;   // SetNormalMaps; kazdy snimek zacina s nimi
             bool specular = true;     // SetSpecular; stejne
 
@@ -428,8 +429,8 @@ namespace GLibpp::Render
                     return first + 1;
                 }
 
-                const Geometry::MeshBounds& bounds = resources.meshBounds(head.mesh);
                 const Assets::Material& material = resources.materialGet(head.material);
+                const Geometry::MeshBounds bounds = resources.drawnBounds(head.mesh, material);
                 const float phase = material.usedPhase(head.motionPhase);
                 bindMaterial(material, phase);
                 const Culling culling(drawingState, *material.vertexShader);
@@ -489,6 +490,32 @@ namespace GLibpp::Render
                 }
             }
 
+            // Je cely objekt dal nez distance od kamery? Meri se ke stredu obalky v
+            // prostoru kamery (view) mene polomer obalky; detail zkracuje oboji.
+            static bool fartherThan(const Mtx4& view, const Mtx4& model, const Geometry::MeshBounds& b, float distance, float detail)
+            {
+                if (!b.bounded)
+                {
+                    return false;
+                }
+                const Vec4 center = view * (model * Vec4((b.min.x + b.max.x) * 0.5f, (b.min.y + b.max.y) * 0.5f,
+                                                         (b.min.z + b.max.z) * 0.5f, 1.0f));
+                const float hx = (b.max.x - b.min.x) * 0.5f;
+                const float hy = (b.max.y - b.min.y) * 0.5f;
+                const float hz = (b.max.z - b.min.z) * 0.5f;
+                float scale = 0.0f;   // nejvetsi meritko modelu (delka sloupce 3x3)
+                for (int c = 0; c < 3; ++c)
+                {
+                    const float l = model.at(0, c) * model.at(0, c) + model.at(1, c) * model.at(1, c) + model.at(2, c) * model.at(2, c);
+                    if (l > scale)
+                    {
+                        scale = l;
+                    }
+                }
+                const float reach = (distance + std::sqrt((hx * hx + hy * hy + hz * hz) * scale)) * detail;
+                return center.x * center.x + center.y * center.y + center.z * center.z > reach * reach;
+            }
+
             // Zapecena sada: nejdriv viditelnost bunek, pak useky {mesh,
             // material} a v nich jen polozky viditelnych bunek. Handly meshu a
             // materialu overila registrace sady.
@@ -524,24 +551,7 @@ namespace GLibpp::Render
                 const Mtx4& view = cameraView;
                 auto beyond = [&view, detail](const Mtx4& model, const Geometry::MeshBounds& b, float maxDistance)
                 {
-                    if (!(maxDistance > 0.0f) || !b.bounded)
-                    {
-                        return false;
-                    }
-                    const Vec4 center = view * (model * Vec4((b.min.x + b.max.x) * 0.5f, (b.min.y + b.max.y) * 0.5f,
-                                                             (b.min.z + b.max.z) * 0.5f, 1.0f));
-                    const float hx = (b.max.x - b.min.x) * 0.5f, hy = (b.max.y - b.min.y) * 0.5f, hz = (b.max.z - b.min.z) * 0.5f;
-                    float scale = 0.0f;   // nejvetsi meritko modelu (delka sloupce 3x3)
-                    for (int c = 0; c < 3; ++c)
-                    {
-                        const float l = model.at(0, c) * model.at(0, c) + model.at(1, c) * model.at(1, c) + model.at(2, c) * model.at(2, c);
-                        if (l > scale)
-                        {
-                            scale = l;
-                        }
-                    }
-                    const float reach = (maxDistance + std::sqrt((hx * hx + hy * hy + hz * hz) * scale)) * detail;
-                    return center.x * center.x + center.y * center.y + center.z * center.z > reach * reach;
+                    return maxDistance > 0.0f && fartherThan(view, model, b, maxDistance, detail);
                 };
 
                 // rozsah vzdalenosti instance (LOD): podle pocatku objektu, ne podle
@@ -605,8 +615,8 @@ namespace GLibpp::Render
                         continue;   // z useku neni videt nic
                     }
 
-                    const Geometry::MeshBounds& bounds = resources.meshBounds(run.mesh);
                     const Assets::Material& material = resources.materialGet(run.material);
+                    const Geometry::MeshBounds bounds = resources.drawnBounds(run.mesh, material);
                     if (shadows && (material.wireframe || !material.vertexShader->castsShadow || !(material.shadowOpacity > 0.0f)))
                     {
                         continue;
@@ -620,6 +630,9 @@ namespace GLibpp::Render
                             drawingState.vertexShader = &Assets::kVertexProgram<Assets::VertexTransform>;   // v klidu
                         }
                     }
+                    // Posunuti ve stinu zustava i v pasmech, ktera se kresli jen nekdy
+                    // (everyFrame): od stare kamery se lisi o milimetry, puvodni povrch o cely posun.
+                    const float displaced = drawingState.displacement;
                     const Culling culling(drawingState, *material.vertexShader);
                     // kdy se nesmi davkovat: viz submitMeshRun
                     const bool single = material.wireframe || drawingState.depthbufferHandle == TARGET_INVALID || arenaCapacity == 0;
@@ -643,6 +656,17 @@ namespace GLibpp::Render
                                 || (cull && !shadows && culling.outside(item->model, bounds)) || beyond(item->model, bounds, material.maxDistance))
                             {
                                 continue;
+                            }
+                            if (displaced > 0.0f) [[unlikely]]
+                            {
+                                // cely za dosahem: bez deleni na karte, obraz je stejny
+                                const float wanted = fartherThan(view, item->model, bounds, drawingState.displacementReach, 1.0f) ? 0.0f : displaced;
+                                if (wanted != drawingState.displacement)
+                                {
+                                    sendBatch(run.mesh, arena, count);
+                                    count = 0;
+                                    drawingState.displacement = wanted;
+                                }
                             }
                             if (single)
                             {
@@ -669,7 +693,7 @@ namespace GLibpp::Render
                 for (const Assets::StaticSet::BlendedItem& item : set.blended)
                 {
                     const Assets::Material& material = resources.materialGet(item.material);
-                    const Geometry::MeshBounds& itemBounds = resources.meshBounds(item.mesh);
+                    const Geometry::MeshBounds itemBounds = resources.drawnBounds(item.mesh, material);
                     if (outOfRange(item.model, item.range)
                         || Culling(drawingState, *material.vertexShader).outside(item.model, itemBounds)
                         || beyond(item.model, itemBounds, material.maxDistance))
@@ -677,6 +701,10 @@ namespace GLibpp::Render
                         continue;
                     }
                     bindMaterial(material, item.motionPhase);
+                    if (drawingState.displacement > 0.0f && fartherThan(view, item.model, itemBounds, drawingState.displacementReach, 1.0f))
+                    {
+                        drawingState.displacement = 0.0f;
+                    }
                     backend.drawMesh(drawingState, item.mesh, item.model, item.color, material.wireframe);
                 }
             }
@@ -739,6 +767,12 @@ namespace GLibpp::Render
                 drawingState.normalMap = (normalMaps || (material.distortion > 0.0f && material.blend)) && material.normalStrength != 0.0f ? withContent(material.normalMap) : Assets::TEXTURE_HANDLE_INVALID;
                 drawingState.normalStrength = material.normalStrength;
                 drawingState.parallaxDepth = material.parallaxDepth * parallaxScale;
+                // podle shaderu materialu: ve stinu ho muze zastoupit VertexTransform, ktery posun dovoli
+                drawingState.displacement = material.vertexShader->displaceable ? material.displacement * displacement.scale : 0.0f;
+                drawingState.displacementMap = withContent(material.displacementMap);
+                drawingState.displacementTile = material.displacementTile;
+                drawingState.displacementReach = displacement.reach;
+                drawingState.displacementFinest = displacement.finest;
                 drawingState.specular = specular ? material.specular : 0.0f;
                 drawingState.shininess = material.shininess;
                 drawingState.textureTint = debugTint ? resources.textureDebugTint(t) : 0xFFFFFFFFu;
@@ -825,6 +859,11 @@ namespace GLibpp::Render
             static void execSetParallax(DrawListReplay& r, const Cmd& c)
             {
                 r.parallaxScale = c.scale.scale;
+            }
+
+            static void execSetDisplacement(DrawListReplay& r, const Cmd& c)
+            {
+                r.displacement = c.displacement;
             }
 
             static void execDrawQuads(DrawListReplay& r, const Cmd& c)
@@ -1021,7 +1060,7 @@ namespace GLibpp::Render
                 ++r.state.shadowFrame;
 
                 const DrawingState before = now;
-                now.shadowPass = true;
+                now.beginShadowPass();
                 now.depthbufferHandle = map;
                 now.framebufferHandle = TARGET_INVALID;
                 r.backend.shadowMapBegin(map, whole);
@@ -1117,7 +1156,7 @@ namespace GLibpp::Render
                 const Mtx4 view = before.getModelView(Mtx4::Identity());
                 PointShadowFace face{ light, 0, state.pointShadowTile };
                 const uint32_t perRow = state.pointShadowPerRow();
-                drawingState.shadowPass = true;
+                drawingState.beginShadowPass();
                 drawingState.depthbufferHandle = map;
                 drawingState.framebufferHandle = TARGET_INVALID;
                 backend.shadowMapBegin(map, slot == 0);   // druhe svetlo steny prvniho necha
@@ -1166,6 +1205,7 @@ namespace GLibpp::Render
                 &DrawListReplay::execSetNormalMaps,
                 &DrawListReplay::execSetSpecular,
                 &DrawListReplay::execSetParallax,
+                &DrawListReplay::execSetDisplacement,
                 &DrawListReplay::execDrawQuads,
             };
             static_assert(std::size(kDispatch) == static_cast<size_t>(Cmd::Kind::Count),

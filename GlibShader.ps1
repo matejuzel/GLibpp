@@ -5,7 +5,7 @@
 #
 # HLSL (Funkce-5) se preklada uz tady nastrojem dxc z Windows SDK do DXIL: z
 # Mesh.ps.hlsl vznikne Mesh.ps.hlsl.h s konstantou GLibpp::Assets::Hlsl::Mesh_ps_hlsl.
-# Druh shaderu je ve jmene (.vs.hlsl, .ps.hlsl); soubor .hlsl bez nej je vertex
+# Druh shaderu je ve jmene (.vs.hlsl, .ps.hlsl, .hs.hlsl, .ds.hlsl, .cs.hlsl); soubor .hlsl bez nej je vertex
 # shader materialu (funkce vertexPosition) a prelozi se spolu s MeshVertex.hlsli.
 # Vkladane casti jsou .hlsli a hlavicku nemaji.
 #
@@ -85,20 +85,31 @@ function Convert-Hlsl([string]$source, [string]$name, [string]$target) {
     if (-not $dxc) { Stop-Shader $source 1 "chybi dxc.exe - je v kazdem Windows SDK 10, doinstaluj ho ve Visual Studio Installeru" }
     New-Item -ItemType Directory -Force ([System.IO.Path]::GetDirectoryName($target)) | Out-Null
     $constant = $name.Replace('.', '_')
-    if ($name -match '\.(vs|ps|cs)\.hlsl$') {
+    if ($name -match '\.(vs|ps|cs|hs|ds)\.hlsl$') {
         $code = (Get-Dxil $dxc $Matches[1] $source $source $target "$($constant)_bytes") +
             "    inline constexpr DxilShader $constant{ `"$name`", $($constant)_bytes, sizeof($($constant)_bytes) };`n"
     }
     else {
-        # vertex shader materialu: prelozi se s kreslenim a jeste jednou se statistikou trojuhelniku
+        # vertex shader materialu: prelozi se s kreslenim, se statistikou trojuhelniku a s posunutim povrchu;
+        # jmena a poradi jsou cleny DxilVertexProgram
         $code = ""
-        foreach ($use in @(, @("draw", "vs", "MeshVertex.hlsli")) + @(, @("count", "cs", "TriangleCount.hlsli"))) {
+        $uses = @(
+            @("draw", "vs", "MeshVertex.hlsli"),
+            @("count", "cs", "TriangleCount.hlsli"),
+            @("displacedVertex", "vs", "MeshDisplaced.vs.hlsli"),
+            @("displacedHull", "hs", "MeshDisplaced.hs.hlsli"),
+            @("displacedDomain", "ds", "MeshDisplaced.ds.hlsli"))
+        foreach ($use in $uses) {
             $whole = "$target.$($use[0]).hlsl"
             Write-Header $whole ("#include `"$($use[2])`"`n#include `"$($source.Replace('\', '/'))`"`n")
             $code += Get-Dxil $dxc $use[1] $whole $source $target "$($constant)_$($use[0])"
         }
-        $code += "    inline constexpr DxilVertexProgram $constant{`n" +
-            "        { `"$name`", $($constant)_draw, sizeof($($constant)_draw) },`n        { `"$name`", $($constant)_count, sizeof($($constant)_count) } };`n"
+        $code += "    inline constexpr DxilVertexProgram $constant{`n"
+        foreach ($use in $uses) {
+            $array = "$($constant)_$($use[0])"
+            $code += "        .$($use[0]) = { `"$name`", $array, sizeof($array) },`n"
+        }
+        $code += "    };`n"
     }
     Write-Header $target ("// Vygenerovano z $name (GlibShader.ps1) - neupravovat.`n#pragma once`n`n#include `"DxilShader.h`"`n`n" +
         "namespace GLibpp::Assets::Hlsl {`n`n$code`n}`n")

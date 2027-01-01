@@ -312,6 +312,10 @@ namespace GLibpp::Render
         // meshu; posledni dokonci textureRegister nebo uploadFinish.
         void meshRegister(Assets::MeshHandle h, const Geometry::MeshData& mesh)
         {
+            if (mesh.customCount == 3)   // jen takovy se umi posouvat (Material::displacement)
+            {
+                geometry.prepareDisplaced();
+            }
             auto uploaded = std::make_unique<MeshD3D12>(meshMemory, commands, mesh);
             meshes.put(h) = std::move(uploaded);
             if (meshMemory.waitingBytes() >= kMeshBatchBytes)
@@ -503,7 +507,7 @@ namespace GLibpp::Render
                 }
             }
             geometry.drawMesh(*list, drawingState, color, depth, **mesh,
-                              slot, normalMap, shadows ? shadows->sampled->index : ResourceViewsD3D12::kNone,
+                              slot, normalMap, displacementSlot(drawingState, **mesh), shadows ? shadows->sampled->index : ResourceViewsD3D12::kNone,
                               pointShadows ? pointShadows->sampled->index : ResourceViewsD3D12::kNone,
                               rendered[2] ? rendered[2]->sampled->index : ResourceViewsD3D12::kNone, items, count, wired,
                               frameStatsOn && !shadowPass ? &counter : nullptr);
@@ -514,6 +518,17 @@ namespace GLibpp::Render
                     transitionD3D12(*list, *t->texture.Get(), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, t->drawState());
                 }
             }
+        }
+
+        // Mapa vysek v tabulce textur, kNone = povrch se neposouva (Material::displacement).
+        uint32_t displacementSlot(const DrawingState& drawingState, const MeshD3D12& mesh) const noexcept
+        {
+            if (!(drawingState.displacement > 0.0f) || mesh.customCount != 3 || !drawingState.vertexShader->displaceable) [[likely]]
+            {
+                return ResourceViewsD3D12::kNone;
+            }
+            const Texture* const map = textures.find(drawingState.displacementMap);
+            return map && map->image ? map->image->slot() : ResourceViewsD3D12::kNone;
         }
 
         void drawAxis(const DrawingState& drawingState, const Mtx4& transform) noexcept

@@ -61,6 +61,14 @@ namespace GLibpp::Assets
     // o posun nesouhlasi s obrazem a na hranici pasem preskoci. Co lezi v klidu
     // tesne za okrajem pasma, do nej stin nevrhne, ani kdyz ho posun prisune.
     //
+    // Kdo ma jit dohromady s posunutim povrchu (Material::displacement), prida
+    //     static constexpr bool kDisplaceable = true;
+    // Pocita se pak az z posunuteho bodu, i z tech, ktere pri deleni
+    // trojuhelniku vzniknou. custom je v takovem meshi smer posunu, takze v nem
+    // shader vlastni hodnoty mit nemuze. sweep dostane
+    // obalku uz zvetsenou o posun. Plati jen pro kHlsl; prelozi se pro to
+    // vzdycky, takze vertexPosition v .hlsl smi jen to, co jde i v hull a domain shaderu.
+    //
     // Normaly vrcholu shader nemeni: jdou jen maticemi. Plocha normala se
     // pocita z posunutych vrcholu.
     //

@@ -755,6 +755,361 @@ namespace BackendScenes
         check(after.width && (after.at(kSceneW / 2, kSceneH / 2) & 0xFFFFFF) == 0x00FF00, who + "plati jen pro sve kresleni");
     }
 
+    // Mapa stinu dostane posunuty povrch a dosah se v ni meri od kamery, ne od svetla.
+    template <typename Hardware>
+    void testDisplacedShadow(const std::string& who)
+    {
+        // prumerna hloubka desky v mape stinu, deska je 8 pred kamerou a svetlo sviti shora
+        const auto plateDepth = [](uint8_t height, float reach)
+        {
+            Render::TargetCopy map;
+            pictureOf<Hardware>([&](auto& s)
+            {
+                s.texture(4, 4, [&](uint32_t, uint32_t) { return (uint32_t(height) << 24) | 0x00FFFFFFu; });
+                Geometry::MeshData quad = MeshFactory::CreateQuad(4.0f);
+                quad.customCount = 3;
+                for (size_t i = 0; i < quad.positions.size(); ++i)
+                {
+                    quad.custom.insert(quad.custom.end(), { 0.0f, 0.0f, 1.0f });
+                }
+                Assets::MeshInstance plate;
+                plate.mesh = s.add(std::move(quad));
+                plate.localTransform = Mtx4::Translation(0.0f, 0.0f, -8.0f) * Mtx4::RotationX(-1.5707963f);
+                plate.material = s.resources.materialRegister({ .shader = FragmentShaderId::Lambert,
+                    .displacement = 2.0f, .displacementMap = s.drawingState.texture });
+                Render::DrawList list(4);
+                list.setView(Mtx4::Translation(-30.0f, 0.0f, 0.0f));   // stred sveta neni v kamere
+                plate.localTransform = Mtx4::Translation(30.0f, 0.0f, 0.0f) * plate.localTransform;
+                list.setDisplacement({ .reach = reach, .finest = 0.5f });
+                list.setLight(Vec4(0.0f, 1.0f, 0.0f, 0.0f), 0.3f);
+                list.castShadows(s.resources.staticSetRegister({ plate }), 40.0f);
+                Render::SubmitState state;
+                state.shadowMap = s.backend.shadowMapCreate(1024, 1024);
+                state.shadowMapSize = 1024;
+                Render::MeshDrawItem arena[4];
+                Render::submitDrawList(s.backend, s.drawingState, list.begin(), list.end(), s.resources, arena, 4, state);
+                s.backend.targetRead(state.shadowMap, map);
+            });
+            double sum = 0.0;
+            int count = 0;
+            for (const float d : map.depth)
+            {
+                if (d > 0.0f && d < 1.0f)
+                {
+                    sum += d;
+                    ++count;
+                }
+            }
+            return count ? float(sum / count) : -1.0f;
+        };
+        const float plain = plateDepth(255, 2.0f);   // mimo dosah
+        const float raised = plateDepth(255, 1000.0f);
+        const float lowered = plateDepth(0, 1000.0f);
+        const float step = plain - raised;
+        check(plain > 0.0f && raised > 0.0f && step > 0.001f && std::fabs((lowered - plain) - step) < 0.1f * step,
+            who + "mapa stinu dostane posunuty povrch (" + std::to_string(raised) + ", " + std::to_string(plain) + ", " + std::to_string(lowered) + ")");
+
+        Render::DrawingState state;
+        state.displacement = 0.5f;
+        state.displacementTile = 4.0f;
+        state.displacementReach = 30.0f;
+        state.displacementFinest = 0.125f;
+        const auto rowsFor = [&]
+        {
+            return Render::meshConstants(state, kSceneW, kSceneH, false, false, 0, true, true, false, 1);
+        };
+        state.setView(Mtx4::RotationX(0.3f) * Mtx4::RotationY(0.7f) * Mtx4::Translation(-3.0f, -4.0f, -5.0f));
+        const Render::MeshConstants seen = rowsFor();
+        const float* const settings = seen.u[Render::kDisplacementRow];
+        const float* const origin = seen.u[Render::kDisplacementRow + 1];
+        check(settings[0] == 0.5f && settings[1] == 0.25f && settings[2] == 30.0f && settings[3] == 0.125f
+              && origin[0] == 0.0f && origin[1] == 0.0f && origin[2] == 0.0f,
+            who + "shader dostane nastaveni a pri kresleni obrazu meri od kamery");
+        state.beginShadowPass();
+        const Mtx4 light = Mtx4::Translation(1.0f, 2.0f, 3.0f) * Mtx4::RotationX(1.1f);
+        state.setView(light);
+        const Render::MeshConstants shaded = rowsFor();
+        const float* const viewer = shaded.u[Render::kDisplacementRow + 1];
+        const Vec4 expected = light * Vec4(3.0f, 4.0f, 5.0f, 1.0f);
+        check(GLibppTests::nearlyEqual(viewer[0], expected.x, 1e-3f) && GLibppTests::nearlyEqual(viewer[1], expected.y, 1e-3f)
+              && GLibppTests::nearlyEqual(viewer[2], expected.z, 1e-3f), who + "ve stinovem pruchodu se dosah meri od kamery");
+    }
+
+    // Posunuti povrchu (Material::displacement): ctverec 4 x 4 pred kamerou, kazdy
+    // vrchol se posouva stejne. Co je videt, rika sirka ctverce v radku stredem obrazu.
+    struct DisplacedScene
+    {
+        int axis = 2;                       // ktera osa meshe miri ke kamere: 0 = X, 1 = Y, 2 = Z
+        float amount = 2.0f;                // DrawingState::displacement
+        int low = 255;                      // vyska v leve pulce mapy 0..255
+        int high = 255;                     // a v prave
+        bool ramp = false;                  // misto toho roste plynule od 0 do 255
+        bool ridge = false;                 // misto toho 255 jen kolem y = 0, jinde 128
+        bool cullBack = false;
+        float tile = 5.0f;
+        float push = 1.0f;                  // sila posunu ve vrcholech
+        bool leftFixed = false;             // vrcholy vlevo maji nulu
+        uint32_t customCount = 3;
+        float shift = 0.0f;                 // o kolik je mesh ve svych souradnicich posunuty
+        float away = 6.0f;
+        float scale = 1.0f;                 // meritko modelu
+        float turn = 0.0f;                  // natoceni kolem svisle osy
+        float reach = 1.0e5f;
+        uint32_t samples = 1;
+        FragmentShaderId shader = FragmentShaderId::Solid;
+        float bend = 0.0f;                  // ne 0 = vertex shader klienta, ktery posun dovoli (VertexEarthCurvature)
+        bool foreignShader = false;         // vertex shader, ktery ho nedovoli (VertexWind)
+    };
+
+    // krajni pixely kresleneho v radku stredem obrazu, od stredu doleva a doprava
+    struct Extent
+    {
+        int left = 0;
+        int right = 0;
+    };
+
+    inline Extent extentOf(const GLibppTests::Image& image)
+    {
+        Extent extent;
+        if (!image.width)
+        {
+            return extent;
+        }
+        const uint32_t background = image.at(0, 0);
+        const int center = int(kSceneW) / 2;
+        for (int x = 0; x < int(kSceneW); ++x)
+        {
+            if (image.at(x, kSceneH / 2) != background)
+            {
+                extent.left = std::max(extent.left, center - x);
+                extent.right = std::max(extent.right, x + 1 - center);
+            }
+        }
+        return extent;
+    }
+
+    template <typename Hardware>
+    GLibppTests::Image displacedPicture(const DisplacedScene& want)
+    {
+        return pictureOf<Hardware>([&](auto& s)
+        {
+            Geometry::MeshData quad = MeshFactory::CreateQuad(4.0f);
+            quad.customCount = want.customCount;
+            Mtx4 facing = Mtx4::Identity();
+            for (Vec4& p : quad.positions)
+            {
+                const bool fixed = want.leftFixed && p.x < 0.0f;
+                float custom[4] = {};
+                custom[want.axis] = fixed ? 0.0f : want.push;
+                quad.custom.insert(quad.custom.end(), custom, custom + want.customCount);
+                p.x += want.shift;
+                if (want.axis == 0)
+                {
+                    p = Vec4(0.0f, p.y, -p.x, 1.0f);
+                    facing = Mtx4::RotationY(-1.5707963f);
+                }
+                else if (want.axis == 1)
+                {
+                    p = Vec4(p.x, 0.0f, -p.y, 1.0f);
+                    facing = Mtx4::RotationX(1.5707963f);
+                }
+            }
+            s.texture(64, 64, [&](uint32_t x, uint32_t y)
+            {
+                uint32_t height = want.ramp ? 4u * x + 2u : uint32_t(x < 32 ? want.low : want.high);
+                if (want.ridge)
+                {
+                    height = y < 6 || y >= 58 ? 255u : 128u;
+                }
+                return (height << 24) | 0x00FFFFFFu;
+            });
+            s.drawingState.displacementMap = s.drawingState.texture;
+            s.drawingState.texture = Assets::TEXTURE_HANDLE_INVALID;
+            s.drawingState.displacement = want.amount;
+            s.drawingState.displacementTile = want.tile;
+            s.drawingState.displacementReach = want.reach;
+            s.drawingState.displacementFinest = 0.25f;
+            s.drawingState.cullBack = want.cullBack;
+            s.drawingState.fragmentShader = want.shader;
+            s.drawingState.lightX = 0.8f;
+            s.drawingState.lightZ = 0.6f;
+            const Assets::MeshHandle mesh = s.add(std::move(quad));
+            if (want.bend != 0.0f)
+            {
+                useEarth(s, want.bend);   // az po meshi: pipeline se pripravi i pro pozdeji ohlaseny shader
+            }
+            if (want.foreignShader)
+            {
+                s.drawingState.vertexShader = &Assets::kVertexProgram<VertexWind>;
+                s.backend.vertexShaderRegister(*s.drawingState.vertexShader);
+            }
+            s.draw(mesh, Mtx4::Translation(0.0f, 0.0f, -want.away) * Mtx4::RotationY(want.turn)
+                       * Mtx4::Translation(-want.shift * want.scale, 0.0f, 0.0f) * Mtx4::Scaling(want.scale) * facing,
+                   Core::Color(250, 200, 100));
+        }, want.samples);
+    }
+
+    template <typename Hardware>
+    void testDisplacement()
+    {
+        const std::string who = std::string(Hardware::kBackendName) + ", posunuti povrchu: ";
+        // pulka sirky v pixelech, kdyz je okraj ctverce v dane vzdalenosti
+        const auto halfAt = [](float distance, float half = 2.0f)
+        {
+            return half / distance * float(kSceneH) * 0.5f / std::tan(0.45f);
+        };
+        const auto drawn = [&](const DisplacedScene& want, float left, float right, const std::string& what)
+        {
+            const Extent extent = extentOf(displacedPicture<Hardware>(want));
+            check(std::fabs(float(extent.left) - left) <= 1.5f && std::fabs(float(extent.right) - right) <= 1.5f,
+                who + what + " (" + std::to_string(extent.left) + ", " + std::to_string(extent.right) + "; ma byt "
+                + std::to_string(int(left)) + ", " + std::to_string(int(right)) + ")");
+        };
+        const auto both = [&](const DisplacedScene& want, float distance, const std::string& what)
+        {
+            drawn(want, halfAt(distance), halfAt(distance), what);
+        };
+        both({ .amount = 0.0f }, 6.0f, "bez nej zustane povrch, kde je");
+        both({}, 5.0f, "nejvyssi misto se zvedne o pulku rozdilu");
+        both({ .low = 0, .high = 0 }, 7.0f, "nejnizsi o pulku klesne");
+        both({ .low = 128, .high = 128 }, 6.0f, "prostredni vyska je puvodni povrch");
+        both({ .push = 0.5f }, 5.5f, "vrchol s polovicni silou se posune o polovinu");
+        both({ .samples = 4 }, 5.0f, "s vyhlazovanim hran");
+        both({ .cullBack = true }, 5.0f, "lic zustane licem");
+        both({ .ridge = true, .tile = 8.0f }, 5.0f, "trojuhelniky se deli: hreben je i mezi vrcholy");
+        both({ .customCount = 0 }, 6.0f, "mesh bez posunu ve vrcholech se neposouva");
+        both({ .customCount = 4 }, 6.0f, "ani mesh s jinym poctem hodnot");
+        both({ .away = 12.0f, .scale = 2.0f }, 5.0f, "posun roste s meritkem modelu");
+        both({ .reach = 5.0f }, 6.0f, "za dosahem zustane puvodni povrch");
+        const float edge = std::sqrt(6.0f * 6.0f + 2.0f * 2.0f);
+        both({ .reach = 9.0f }, 6.0f - (2.0f - 2.0f * edge / 9.0f), "od pulky dosahu posun slabne");
+
+        // mapa se opakuje po 5: x = 2 je v 0.4 (leva pulka), x = -2 v 0.6 (prava)
+        drawn({ .low = 0, .high = 255 }, halfAt(5.0f), halfAt(7.0f), "vysku urcuje misto v meshi, povrch miri po Z");
+        drawn({ .axis = 1, .low = 0, .high = 255 }, halfAt(5.0f), halfAt(7.0f), "povrch miri po Y");
+        drawn({ .axis = 0, .low = 0, .high = 255 }, halfAt(7.0f), halfAt(5.0f), "povrch miri po X");
+        drawn({ .leftFixed = true }, halfAt(6.0f), halfAt(5.0f), "vrcholy s nulou drzi");
+
+        // vertex shader klienta se pocita az z posunuteho bodu: ctverec posunuty ke
+        // kamere klesne tolik co obycejny ctverec na tomtez miste
+        both({ .foreignShader = true }, 6.0f, "s vertex shaderem, ktery posun nedovoli, zustane povrch puvodni");
+        const auto lowestRow = [](const GLibppTests::Image& image)
+        {
+            int lowest = -1;
+            for (uint32_t i = 0; i < image.width * image.height; ++i)
+            {
+                if (image.at(i % image.width, i / image.width) != image.at(0, 0))
+                {
+                    lowest = int(i / image.width);
+                }
+            }
+            return lowest;
+        };
+        const float bend = 0.01f;
+        const int displacedRow = lowestRow(displacedPicture<Hardware>({ .bend = bend }));
+        const int expectedRow = lowestRow(displacedPicture<Hardware>({ .amount = 0.0f, .away = 5.0f, .bend = bend }));
+        const int straightRow = lowestRow(displacedPicture<Hardware>({ .amount = 0.0f, .away = 5.0f }));
+        check(std::abs(displacedRow - expectedRow) <= 1 && expectedRow - straightRow >= 4, who + "s vertex shaderem klienta ("
+            + std::to_string(displacedRow) + "; ma byt " + std::to_string(expectedRow) + ", bez nej " + std::to_string(straightRow) + ")");
+
+        // vyska roste rovnomerne: povrch je nakloneny a sviti jako opravdu naklonena plocha
+        const auto center = [](const GLibppTests::Image& image)
+        {
+            return image.width ? int((image.at(kSceneW / 2, kSceneH / 2) >> 16) & 255u) : -1000;
+        };
+        const DisplacedScene slope{ .amount = 4.0f, .ramp = true, .tile = 8.0f, .shift = 2.0f, .shader = FragmentShaderId::Lambert };
+        const auto lit = [&](DisplacedScene want, float angle, const std::string& what)
+        {
+            const int got = center(displacedPicture<Hardware>(want));
+            want.amount = 0.0f;
+            const int flat = center(displacedPicture<Hardware>(want));
+            want.turn = -std::atan(angle);
+            const int expected = center(displacedPicture<Hardware>(want));
+            check(std::abs(got - expected) <= 4 && std::abs(got - flat) > 20,
+                who + what + " (" + std::to_string(got) + "; ma byt " + std::to_string(expected) + ", rovna plocha " + std::to_string(flat) + ")");
+        };
+        lit(slope, 0.5f, "svetlo dopada na sklon posunuteho povrchu");
+        DisplacedScene larger = slope;
+        larger.scale = 2.0f;
+        larger.away = 12.0f;
+        lit(larger, 0.5f, "sklon nezavisi na meritku modelu");
+        DisplacedScene weaker = slope;
+        weaker.amount = 8.0f;
+        weaker.push = 0.5f;
+        lit(weaker, 0.5f, "sklon pocita se silou posunu");
+
+        // dva sousedni kusy s ruznym delenim na trojuhelniky, i s opacnym poradim vrcholu
+        enum class Pieces { Neighbours, Layered, PlainNeighbour };
+        const auto holes = [&](Pieces pieces)
+        {
+            const bool layered = pieces == Pieces::Layered;
+            const GLibppTests::Image image = pictureOf<Hardware>([&](auto& s)
+            {
+                s.texture(64, 64, [](uint32_t x, uint32_t y) { return (noise(x / 4u, y / 4u) << 24) | 0x00FFFFFFu; });
+                s.drawingState.displacementMap = s.drawingState.texture;
+                s.texture(1, 1, [](uint32_t, uint32_t) { return 0xFFFFFFFFu; });
+                s.drawingState.displacement = 1.0f;
+                s.drawingState.displacementTile = 3.0f;
+                s.drawingState.displacementReach = 20.0f;
+                s.drawingState.displacementFinest = 0.07f;
+                const auto piece = [&](float from, float to, std::vector<uint32_t> indices, float normalX)
+                {
+                    Geometry::MeshData mesh;
+                    mesh.positions = { Vec4(from, -3.0f, 0.3f, 1.0f), Vec4(to, -3.0f, 0.1f, 1.0f), Vec4(to, 3.0f, 0.2f, 1.0f), Vec4(from, 3.0f, 0.4f, 1.0f) };
+                    mesh.positions[from < 0.0f ? 0 : 1].z = 0.1f;
+                    mesh.positions[from < 0.0f ? 3 : 2].z = 0.2f;
+                    mesh.positions[from < 0.0f ? 1 : 0].z = 0.3f;
+                    mesh.positions[from < 0.0f ? 2 : 3].z = 0.4f;
+                    mesh.indices = std::move(indices);
+                    const bool plainNeighbour = pieces == Pieces::PlainNeighbour;
+                    mesh.customCount = plainNeighbour && from > 0.0f ? 0 : 3;
+                    for (const Vec4& p : mesh.positions)
+                    {
+                        mesh.normals.insert(mesh.normals.end(), { normalX, 0.0f, 1.0f });
+                        const float strength = plainNeighbour && p.x > 0.0f ? 0.0f : 1.0f;
+                        const float custom[3] = { 0.1f * strength, p.y * 0.1f * strength, 0.9f * strength };
+                        mesh.custom.insert(mesh.custom.end(), custom, custom + mesh.customCount);
+                        mesh.uvs.push_back(p.x * normalX);
+                        mesh.uvs.push_back(p.y);
+                    }
+                    return s.add(std::move(mesh));
+                };
+                const Mtx4 model = Mtx4::Translation(0.0f, 0.0f, -4.5f) * Mtx4::RotationY(0.35f) * Mtx4::RotationX(-0.2f);
+                const Assets::MeshHandle left = piece(-4.0f, 0.3f, { 0, 1, 2, 0, 2, 3 }, 0.0f);
+                const Assets::MeshHandle right = piece(0.3f, 4.0f, { 0, 3, 1, 1, 3, 2 }, 0.0f);
+                s.drawingState.fragmentShader = FragmentShaderId::Solid;
+                s.draw(left, model, Core::Color(255, 0, 0));
+                s.draw(right, model, Core::Color(255, 0, 0));
+                if (layered)
+                {
+                    s.drawingState.fragmentShader = FragmentShaderId::Textured;
+                    s.drawingState.blend = true;
+                    s.draw(piece(-4.0f, 0.3f, { 0, 1, 2, 0, 2, 3 }, 0.7f), model, Core::Color(255, 255, 255));
+                    s.draw(piece(0.3f, 4.0f, { 0, 3, 1, 1, 3, 2 }, 0.7f), model, Core::Color(255, 255, 255));
+                }
+            });
+            const uint32_t wanted = layered ? 0xFFFFFFu : 0xFF0000u;
+            int wrong = image.width ? 0 : 1;
+            for (int y = 20; image.width && y < int(kSceneH) - 20; ++y)
+            {
+                for (int x = 40; x < int(kSceneW) - 40; ++x)
+                {
+                    wrong += (image.at(x, y) & 0xFFFFFFu) != wanted;
+                }
+            }
+            return wrong;
+        };
+        const int cracks = holes(Pieces::Neighbours);
+        check(cracks == 0, who + "mezi sousednimi kusy neni prasklina (" + std::to_string(cracks) + " pixelu)");
+        const int through = holes(Pieces::Layered);
+        check(through == 0, who + "vrstva na stejnem miste povrch zakryje, i kdyz ma jine UV a normaly (" + std::to_string(through) + " pixelu)");
+
+        const int joints = holes(Pieces::PlainNeighbour);
+        check(joints == 0, who + "hrana s nulou na obou koncich navazuje i na obycejny povrch (" + std::to_string(joints) + " pixelu)");
+
+        testDisplacedShadow<Hardware>(who);
+    }
+
     // Normalova mapa (Funkce-54): plocha s jednou hodnotou v cele mape, jas ve
     // stredu se spocita z definice (R doprava, G nahoru v obrazku, B z povrchu).
     // Hloubka povrchu (Material::parallaxDepth): ctverec 4 x 4 pres jednu texturu,
@@ -3125,6 +3480,10 @@ namespace BackendScenes
         if constexpr (Hardware::kFeatures.parallax)
         {
             testParallax<Hardware>();
+        }
+        if constexpr (Hardware::kFeatures.displacement)
+        {
+            testDisplacement<Hardware>();
         }
         testSpecular<Hardware>();
         testShadows<Hardware>();

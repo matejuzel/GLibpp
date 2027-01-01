@@ -19,6 +19,7 @@
 #include "ImageLoaderWin32.h"
 #include "ImageSaverWin32.h"
 #include "ResourceManager.h"
+#include "SceneReader.h"
 #include "Utf8Path.h"
 
 #include <cmath>
@@ -454,6 +455,38 @@ namespace
         check(meshCount(resources) == before, "demo: sloup i kostel uz setup nacetl");
     }
 
+    // Vlastnosti povrchu z popisu sceny (SceneDescription.h); cislo mimo meze je chyba.
+    void testSceneMaterial(const fs::path& dir)
+    {
+        const fs::path file = dir / "povrch.json";
+        const auto read = [&](const std::string& members)
+        {
+            write(file, "{ \"version\": 1, \"materials\": { \"skala\": {" + members + "} } }");
+            return Assets::readScene(file).materials.at(0);
+        };
+        const auto refused = [&](const std::string& members)
+        {
+            try
+            {
+                read(members);
+                return false;
+            }
+            catch (const std::runtime_error&)
+            {
+                return true;
+            }
+        };
+        const Assets::SceneMaterial given = read("\"normalMap\": \"n.png\", \"parallax\": 0.25, \"displacement\": 0.5, "
+                                                 "\"displacementMap\": \"v.png\", \"displacementTile\": 3");
+        check(given.normalMap.ends_with("n.png") && given.parallaxDepth == 0.25f && given.displacement == 0.5f
+              && given.displacementMap.ends_with("v.png") && given.displacementTile == 3.0f, "scena: hloubka a posunuti povrchu se prectou");
+        const Assets::SceneMaterial plain = read("");
+        check(plain.parallaxDepth == 0.0f && plain.displacement == 0.0f && plain.displacementMap.empty() && plain.displacementTile == 1.0f,
+            "scena: bez nich je povrch rovny");
+        check(refused("\"parallax\": 1.5") && refused("\"parallax\": -0.1") && refused("\"displacement\": -1") && refused("\"displacementTile\": 0"),
+            "scena: hloubka, posunuti a opakovani mimo meze se odmitnou");
+    }
+
 }
 
 namespace GLibppTests
@@ -471,6 +504,7 @@ namespace GLibppTests
         testPrepare(dir);
         testDecoderOnThreads(dir);
         testDemoSetup();
+        testSceneMaterial(dir);
     }
 
 }

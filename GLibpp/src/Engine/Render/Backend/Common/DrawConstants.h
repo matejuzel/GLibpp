@@ -39,7 +39,9 @@ namespace GLibpp::Render
     // jednotku odklonu normaly ve vzdalenosti 1 (0 = vypnuto), z = hloubka sceny jde cist,
     // 36 stredy krajnich pixelu viewportu (vlevo, nahore, vpravo, dole), dal obraz nesaha,
     // 37 druha vrstva normalove mapy: x = meritko (0 = neni), yz = posun UV pricteny po zvetseni;
-    // w = hloubka povrchu v obraze (Material::parallaxDepth, 0 = vypnuta, zaporna = bez perspektivy; zatim ji cte jen Direct3D 12).
+    // w = hloubka povrchu v obraze (Material::parallaxDepth, 0 = vypnuta, zaporna = bez perspektivy; zatim ji cte jen Direct3D 12),
+    // 38 posunuti povrchu (DrawingState::displacement, 0 = vypnute), 1 / displacementTile, dosah, nejkratsi hrana,
+    // 39 xyz = odkud se dosah meri, v prostoru pohledu (ve stinovem pruchodu kamera videna ze svetla).
     inline constexpr int kVertexBlockRow = 11;
     inline constexpr int kShadowRow = 14;
     inline constexpr int kPointLightRow = kShadowRow + ShadowMap::kConstantRows;
@@ -47,8 +49,9 @@ namespace GLibpp::Render
     inline constexpr int kSoftRow = kSpecularRow + 1;
     inline constexpr int kDistortionRow = kSoftRow + 1;
     inline constexpr int kSecondNormalRow = kDistortionRow + 2;
-    inline constexpr int kMeshConstantRows = kSecondNormalRow + 1;
-    static_assert(kMeshConstantRows == 38);   // u[38] v MeshCommon.glsl a MeshCommon.hlsli
+    inline constexpr int kDisplacementRow = kSecondNormalRow + 1;
+    inline constexpr int kMeshConstantRows = kDisplacementRow + 2;
+    static_assert(kMeshConstantRows == 40);   // u[40] v MeshCommon.glsl a MeshCommon.hlsli
     static_assert(sizeof(Assets::VertexBlock) == (kShadowRow - kVertexBlockRow) * 4 * sizeof(float));
 
     struct MeshConstants
@@ -83,7 +86,7 @@ namespace GLibpp::Render
 
     // Jedna instance v bufferu instanci; matice po radcich, barva 0..255.
     // Ve stinovem pruchodu je color[3] = detail::sieveShift a modelView
-    // (pohled svetla) jen pro shadery, ktere hybou vrcholy; jinak nuly.
+    // (pohled svetla) jen tam, kde se vrcholy hybou (vertex shader, posunuti povrchu); jinak nuly.
     struct InstanceData
     {
         float mvp[16];
@@ -164,6 +167,16 @@ namespace GLibpp::Render
         u[6][3] = drawingState.uvOffset.v;
         const Assets::VertexBlock block = drawingState.vertexBlock(*drawingState.vertexShader);
         std::memcpy(u[kVertexBlockRow], block.data, sizeof(block.data));
+        if (drawingState.displacement > 0.0f)
+        {
+            set(u[kDisplacementRow], drawingState.displacement, 1.0f / drawingState.displacementTile,
+                drawingState.displacementReach, drawingState.displacementFinest);
+            if (drawingState.shadowPass)
+            {
+                const Vec4 viewer = drawingState.getModelView(Mtx4::Identity()) * drawingState.shadowViewer;
+                set(u[kDisplacementRow + 1], viewer.x, viewer.y, viewer.z, 0.0f);
+            }
+        }
         if (drawingState.shadowPass)
         {
             u[9][0] = drawingState.shadowOpacity;
@@ -245,7 +258,7 @@ namespace GLibpp::Render
         if (drawingState.shadowPass)
         {
             // osvetleni se nepocita, polohu v prostoru svetla cte jen shader s vlastnim posunem
-            if (drawingState.vertexShader->moves)
+            if (drawingState.vertexShader->moves || drawingState.displacement > 0.0f)
             {
                 std::memcpy(out.modelView, drawingState.getModelView(item.transform).getRawData(), sizeof(out.modelView));
             }
