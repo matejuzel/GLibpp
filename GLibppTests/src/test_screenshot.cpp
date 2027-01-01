@@ -246,7 +246,8 @@ namespace ScreenshotTest
         Core::RunState running;
         Core::AtomicMailbox<Render::ResizeRequest> resize;
         std::atomic<bool> request{ false }, split{ false };
-        Host::WindowEvents events(input, running, resize, request, split);
+        int fullscreenToggles = 0;
+        Host::WindowEvents events(input, running, resize, request, split, [&fullscreenToggles]() { ++fullscreenToggles; });
         events.key(Input::KEY_F, true);
         check(!request, "snimek: jina klavesa o nej nezada");
         events.key(Input::KEY_F9, true);
@@ -269,6 +270,14 @@ namespace ScreenshotTest
         const bool off = !split;
         events.key(Input::KEY_F8, false);
         check(!before && on && off && !split, "rozdeleny pohled: stisk F8 zapne, dalsi vypne, drzeni nic");
+
+        check(fullscreenToggles == 0, "cela obrazovka: jine klavesy ji neprepinaji");
+        events.key(Input::KEY_F11, true);
+        events.key(Input::KEY_F11, true);
+        check(fullscreenToggles == 1, "cela obrazovka: drzena F11 prepne jednou");
+        events.focusLost();
+        events.key(Input::KEY_F11, true);
+        check(fullscreenToggles == 2, "cela obrazovka: po ztrate fokusu plati dalsi stisk F11");
     }
 }
 

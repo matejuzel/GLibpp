@@ -27,6 +27,7 @@
 #include <utility>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -47,8 +48,10 @@ namespace GLibpp::Host
         Core::AtomicMailbox<Render::ResizeRequest>& resizeRequest;
         std::atomic<bool>& screenshotRequest;
         std::atomic<bool>& splitView;
+        std::function<void()> toggleFullscreen;
         bool screenshotKeyDown = false;   // drzena klavesa se hlasi opakovane
         bool splitViewKeyDown = false;
+        bool fullscreenKeyDown = false;
 
         // true jen pri stisku, ne pri opakovani drzene klavesy
         static bool justPressed(bool& down, bool pressed) noexcept
@@ -59,12 +62,14 @@ namespace GLibpp::Host
     public:
         WindowEvents(Input::InputState& input, Core::RunState& running,
                      Core::AtomicMailbox<Render::ResizeRequest>& resizeRequest,
-                     std::atomic<bool>& screenshotRequest, std::atomic<bool>& splitView) noexcept
+                     std::atomic<bool>& screenshotRequest, std::atomic<bool>& splitView,
+                     std::function<void()> toggleFullscreen = {}) noexcept
             : input(input)
             , running(running)
             , resizeRequest(resizeRequest)
             , screenshotRequest(screenshotRequest)
             , splitView(splitView)
+            , toggleFullscreen(std::move(toggleFullscreen))
         {
         }
 
@@ -79,8 +84,8 @@ namespace GLibpp::Host
             running.stop();
         }
 
-        // Dve klavesy patri i hostiteli: F9 zada render vlakno o ulozeni snimku,
-        // F8 zapne nebo vypne rozdeleny pohled.
+        // Tri klavesy patri i hostiteli: F9 zada render vlakno o ulozeni snimku,
+        // F8 zapne nebo vypne rozdeleny pohled, F11 celou obrazovku.
         void key(Input::KeyMap key, bool pressed) noexcept
         {
             if (key == Input::KEY_F9 && justPressed(screenshotKeyDown, pressed))
@@ -90,6 +95,10 @@ namespace GLibpp::Host
             if (key == Input::KEY_F8 && justPressed(splitViewKeyDown, pressed))
             {
                 splitView = !splitView;   // zapisuje i prikaz konzole (logika); pri soubehu plati posledni
+            }
+            if (key == Input::KEY_F11 && justPressed(fullscreenKeyDown, pressed) && toggleFullscreen)
+            {
+                toggleFullscreen();
             }
             input.keyboard.setKeyState(key, pressed);
         }
@@ -135,6 +144,7 @@ namespace GLibpp::Host
         {
             screenshotKeyDown = false;
             splitViewKeyDown = false;
+            fullscreenKeyDown = false;
             input.keyboard.releaseAll();
             input.mouse.releaseAll();
         }
@@ -161,6 +171,9 @@ namespace GLibpp::Host
     //                        signal nenastavi. Kdyz cekat nejde, vrati se taky.
     //   clientWidth/Height   rozmer klientske plochy; libovolne vlakno
     //   hide                 schova okno, neceka a nevyhazuje; libovolne vlakno
+    //   setFullscreen(bool)  cela obrazovka a zpatky (Settings::fullscreen); libovolne
+    //                        vlakno, neceka: novy rozmer prijde pres resized
+    //   isFullscreen()       co se naposledy chtelo, kdyz to system neodmitl; libovolne vlakno
     //   postTitle(utf8)      titulek; jen render vlakno, neceka
     //   copyText(utf8)       text do schranky; vlakno logiky, neceka
     //   keepEscape(bool)     true = Esc patri otevrene konzoli a zamek kurzoru
@@ -207,6 +220,8 @@ namespace GLibpp::Host
             { view.clientWidth() } noexcept -> std::same_as<uint32_t>;
             { view.clientHeight() } noexcept -> std::same_as<uint32_t>;
             { platform.hide() } noexcept;
+            { platform.setFullscreen(true) } noexcept;
+            { view.isFullscreen() } noexcept -> std::same_as<bool>;
             platform.postTitle("");
             platform.copyText(path);
             { platform.keepEscape(true) } noexcept;

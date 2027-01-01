@@ -309,6 +309,8 @@ namespace GLibpp::Host
         consoleLinks.changeRender = [&renderSettingsChanged]() { renderSettingsChanged = true; };
         consoleLinks.splitView = &renderLinks.splitView;
         consoleLinks.fpsCounter = &renderLinks.fpsCounter;
+        consoleLinks.isFullscreen = [&platform]() { return platform.isFullscreen(); };
+        consoleLinks.setFullscreen = [&platform](bool on) { platform.setFullscreen(on); };
         consoleLinks.frameRates = [&renderLinks]()
         {
             renderLinks.frameRates.update_reader();
@@ -373,7 +375,8 @@ namespace GLibpp::Host
         // Co okno hlasi: bezi na hlavnim vlakne (to pumpuje zpravy okna),
         // ostatnim vlaknum predava jen pres atomicke prostredky a nikdy neceka.
         WindowEvents windowEvents(input, running, renderLinks.resizeRequest,
-                                  renderLinks.screenshotRequest, renderLinks.splitView);
+                                  renderLinks.screenshotRequest, renderLinks.splitView,
+                                  [&platform]() { platform.setFullscreen(!platform.isFullscreen()); });
         platform.connect(windowEvents);
 
         renderLinks.postTitle = [&platform](const char* title) { platform.postTitle(title); };

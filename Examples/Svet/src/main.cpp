@@ -66,6 +66,8 @@
 //                      (engine); "measure 10" zmeri rychlost za 10 s
 //   F8                 vpravo zive hloubka a mapa stinu, znovu vypne (engine);
 //                      od zacatku s prepinacem --split-view
+//   F11                cela obrazovka a zpatky (engine); od zacatku s prepinacem
+//                      --fullscreen, v konzoli "set fullscreen on"
 //   F9                 ulozi obraz, hloubku a mapu stinu do work/screens (engine)
 //   kolecko mysi       zakladni rychlost (x1,25 za zarazku); bez denni
 //                      doby i + a - (x2 za sekundu drzeni)

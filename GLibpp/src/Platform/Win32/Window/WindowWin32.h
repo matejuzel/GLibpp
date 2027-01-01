@@ -26,6 +26,7 @@ class WindowWin32;
 // tady moznost definovat vlastni Window Message zpravy
 constexpr UINT WM_CUSTOM_SET_TITLE = WM_APP + 1;
 constexpr UINT WM_CUSTOM_COPY_TEXT = WM_APP + 2;
+constexpr UINT WM_CUSTOM_FULLSCREEN = WM_APP + 3;
 
 LRESULT CALLBACK WindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
 
@@ -42,7 +43,7 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
 // Vlakna: build, pollEvents a nastavovani callbacku patri vlaknu, ktere
 // okno vytvorilo (v hostiteli hlavni vlakno); callbacky bezi na nem,
 // uvnitr zpracovani zpravy. Z jinych vlaken jen to, co to u sebe rika
-// (postTitle, hide, getHDC, getHwnd, getClientWidth/Height) - a jen dokud objekt
+// (postTitle, postFullscreen, isFullscreen, hide, getHDC, getHwnd, getClientWidth/Height) - a jen dokud objekt
 // existuje.
 //
 // Selhani: build a enableMouseLook pri odmitnuti Windows vyhodi
@@ -66,6 +67,15 @@ private:
     std::atomic<bool> escapeKept{ false };   // keepEscape
     bool escapeForText = false;     // drzeny Esc patri konzoli, az do pusteni
     GLibpp::Core::SpscQueue<std::string> clipboardTexts{ 8 };   // do schranky; vlakno logiky -> okno
+
+    std::atomic<bool> fullscreenWanted{ false };   // postFullscreen
+    bool fullscreen = false;                       // jak okno opravdu je; vlakno okna
+    bool fullscreenHidesCursor = false;
+    RECT windowedPlace{};                          // kde bylo okno pred celou obrazovkou
+    bool windowedMaximized = false;                // windowedPlace je pak misto po zruseni maximalizace
+
+    bool enterFullscreen();
+    bool leaveFullscreen();
 
     void writeClipboard();
     void pasteClipboard();
@@ -290,12 +300,28 @@ public:
     void setMouseMotionCallback(std::function<void(int dx, int dy)> cb) noexcept;
     void setMouseLockCallback(std::function<void(bool locked)> cb) noexcept;
 
-    // Rezim celé obrazovky pro Settings::fullscreen (vola je hostitel po
-    // build): removeOverlapProperty odebere ram a listu, resizeWindowToFill-
-    // Screen roztahne okno pres celou obrazovku, na ktere lezi. Vratit zpet
-    // nejde. Jen vlakno okna; selhani volani Windows se nehlasi.
-    void removeOverlapProperty();
-    void resizeWindowToFillScreen();
+    // Cela obrazovka: okno bez ramu pres celou obrazovku, na ktere prave lezi, a
+    // zpatky na puvodni misto i velikost (i maximalizovane). Obrazovka si nechava
+    // svoje rozliseni a ostatni okna jdou pres nej normalne prepnout.
+    //
+    // postFullscreen jen zapise prani a neceka, libovolne vlakno; okno se zmeni, az
+    // jeho vlakno zpracuje zpravy. applyFullscreen ho splni hned, jen vlakno okna po
+    // build. Minimalizovane okno pri tom obnovi. Kdyz to Windows odmitne, okno zustane a ohlasi se varovani.
+    void postFullscreen(bool on) noexcept;
+    void applyFullscreen();
+
+    // co se naposledy chtelo (po odmitnuti, co plati); libovolne vlakno
+    bool isFullscreen() const noexcept
+    {
+        return fullscreenWanted;
+    }
+
+    // true = pres celou obrazovku se kurzor skryje. Ne s rozhlizenim mysi, to si
+    // kurzor ridi samo. Pred prvnim applyFullscreen, vlakno okna.
+    void hideCursorInFullscreen(bool hide) noexcept
+    {
+        fullscreenHidesCursor = hide;
+    }
 
     // handle okna; pred build() a po zniceni okna nullptr. Smi se volat
     // z libovolneho vlakna, dokud objekt existuje (prezenter D3D11 ho cte

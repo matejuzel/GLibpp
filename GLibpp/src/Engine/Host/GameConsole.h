@@ -150,6 +150,10 @@ namespace GLibpp::Host
 
         std::atomic<bool>* splitView = nullptr;
         std::atomic<bool>* fpsCounter = nullptr;
+
+        // cela obrazovka: jak to je a zmena, ktera neceka; obe, nebo zadna
+        std::function<bool()> isFullscreen;
+        std::function<void(bool on)> setFullscreen;
         std::function<Render::FrameRates()> frameRates;   // rychlost kresleni za posledni sekundu
         std::function<LogicTimes()> logicTimes;
 
@@ -433,6 +437,10 @@ namespace GLibpp::Host
             {
                 table.describeKey("F8", "vpravo živá hloubka a mapa stínů");
             }
+            if (links.isFullscreen && links.setFullscreen)
+            {
+                table.describeKey("F11", "celá obrazovka a zpátky");
+            }
             if (links.requestScreenshot)
             {
                 table.describeKey("F9", "uloží obraz, hloubku a mapu stínů");
@@ -506,6 +514,10 @@ namespace GLibpp::Host
             }
             addSwitch("splitview", "vpravo živá hloubka a mapa stínů, jako klávesa F8", links.splitView);
             addSwitch("fpscounter", "počet snímků za sekundu vlevo nahoře v obraze, pod otevřenou konzolí není vidět", links.fpsCounter);
+            if (links.isFullscreen && links.setFullscreen)
+            {
+                addSwitch("fullscreen", "okno přes celou obrazovku, jako klávesa F11", links.isFullscreen, links.setFullscreen);
+            }
             if (links.frameRates)
             {
                 table.add({ .name = "show fps", .description = "rychlost kreslení a kroku logiky za poslední sekundu a čím se kreslí" },
@@ -537,18 +549,34 @@ namespace GLibpp::Host
             {
                 return;
             }
+            const auto read = [value]()
+            {
+                return value->load();
+            };
+            const auto write = [value](bool on)
+            {
+                *value = on;
+            };
+            addSwitch(std::move(name), std::move(description), read, write);
+        }
+
+        void addSwitch(std::string name, std::string description, std::function<bool()> read, std::function<void(bool on)> write)
+        {
             table.addSetting({
                 .name = std::move(name),
                 .parameters = "on | off | toggle",
                 .description = std::move(description),
                 .choices = { "on", "off", "toggle" },
                 .partOfView = false,
-            }, [value](World&) { return std::string(*value ? "on" : "off"); },
-                [value](World&, const CommandArguments& arguments)
+            }, [read](World&) { return std::string(read() ? "on" : "off"); },
+                [read, write](World&, const CommandArguments& arguments)
                 {
-                    bool on = *value;
+                    bool on = read();
                     const bool valid = arguments.count() == 1 && arguments.flag(0, on);
-                    *value = on;
+                    if (valid)
+                    {
+                        write(on);
+                    }
                     return valid;
                 });
         }

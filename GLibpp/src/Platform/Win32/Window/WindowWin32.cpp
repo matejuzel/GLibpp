@@ -329,6 +329,10 @@ LRESULT WindowWin32::handleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         }
         break;
 
+    case WM_CUSTOM_FULLSCREEN:
+        applyFullscreen();
+        return 0;
+
     case WM_CUSTOM_COPY_TEXT:
         writeClipboard();
         return 0;
@@ -865,31 +869,113 @@ void WindowWin32::registerRawInputDevices()
     }
 }
 
-void WindowWin32::removeOverlapProperty()
+void WindowWin32::postFullscreen(bool on) noexcept
 {
-    // odebere oknu ramecek
-    LONG style = GetWindowLong(hwnd, GWL_STYLE);
-    style &= ~WS_OVERLAPPEDWINDOW;
-    SetWindowLong(hwnd, GWL_STYLE, style);
+    fullscreenWanted = on;
+    if (hwnd)
+    {
+        // zadny payload - prani ceka v fullscreenWanted
+        if (!PostMessage(hwnd, WM_CUSTOM_FULLSCREEN, 0, 0))
+        {
+            Core::Log::warning("okno: zmena cele obrazovky se k oknu nedostala (kod %lu)", GetLastError());
+        }
+    }
 }
 
-void WindowWin32::resizeWindowToFillScreen()
+void WindowWin32::applyFullscreen()
 {
-    HMONITOR monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
-    MONITORINFO mi = {};
-    mi.cbSize = sizeof(mi);
-    GetMonitorInfo(monitor, &mi);
-    const RECT screen = mi.rcMonitor;
+    const bool wanted = fullscreenWanted;
+    if (wanted == fullscreen)
+    {
+        return;
+    }
+    if (IsIconic(hwnd))
+    {
+        // minimalizovane okno nema misto, ktere by slo zapamatovat nebo vratit
+        ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+    }
+    const bool changed = wanted ? enterFullscreen() : leaveFullscreen();
+    if (!changed)
+    {
+        Core::Log::warning("okno: %s nejde (kod %lu)", wanted ? "cela obrazovka" : "navrat z cele obrazovky", GetLastError());
+        // jen kdyz mezitim nikdo nechce neco jineho; to vyridi jeho zprava
+        bool refused = wanted;
+        fullscreenWanted.compare_exchange_strong(refused, fullscreen);
+        return;
+    }
+    fullscreen = wanted;
+    if (!fullscreenHidesCursor)
+    {
+        return;
+    }
+    if (fullscreen)
+    {
+        hideCursor();
+    }
+    else
+    {
+        showCursor();
+    }
+}
 
-    SetWindowPos(
-        hwnd,
-        nullptr,
-        screen.left,
-        screen.top,
-        screen.right - screen.left,
-        screen.bottom - screen.top,
-        SWP_FRAMECHANGED | SWP_NOZORDER
-    );
+bool WindowWin32::enterFullscreen()
+{
+    MONITORINFO monitor = {};
+    monitor.cbSize = sizeof(monitor);
+    if (!GetMonitorInfo(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &monitor))
+    {
+        return false;
+    }
+    const bool wasMaximized = IsZoomed(hwnd);
+    if (wasMaximized)
+    {
+        // maximalizovane okno by Windows samy rovnaly na plochu bez listy
+        ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+    }
+    RECT place{};
+    GetWindowRect(hwnd, &place);
+    const LONG style = GetWindowLong(hwnd, GWL_STYLE);
+    SetWindowLong(hwnd, GWL_STYLE, style & ~WS_OVERLAPPEDWINDOW);
+
+    const RECT screen = monitor.rcMonitor;
+    if (!SetWindowPos(hwnd, HWND_TOP, screen.left, screen.top, screen.right - screen.left, screen.bottom - screen.top,
+                      SWP_FRAMECHANGED | SWP_NOOWNERZORDER | SWP_NOACTIVATE))
+    {
+        const DWORD reason = GetLastError();
+        SetWindowLong(hwnd, GWL_STYLE, style);
+        if (wasMaximized)
+        {
+            ShowWindow(hwnd, SW_MAXIMIZE);
+        }
+        SetLastError(reason);
+        return false;
+    }
+    windowedPlace = place;
+    windowedMaximized = wasMaximized;
+    return true;
+}
+
+bool WindowWin32::leaveFullscreen()
+{
+    const LONG style = GetWindowLong(hwnd, GWL_STYLE);
+    SetWindowLong(hwnd, GWL_STYLE, style | WS_OVERLAPPEDWINDOW);
+
+    // obrazovku, na ktere okno bylo, mohl nekdo mezitim odpojit: pak zustane, kde je
+    const bool placeExists = MonitorFromRect(&windowedPlace, MONITOR_DEFAULTTONULL) != nullptr;
+    const UINT keepPlace = placeExists ? 0u : SWP_NOMOVE;
+    if (!SetWindowPos(hwnd, nullptr, windowedPlace.left, windowedPlace.top, windowedPlace.right - windowedPlace.left,
+                      windowedPlace.bottom - windowedPlace.top, SWP_FRAMECHANGED | SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_NOACTIVATE | keepPlace))
+    {
+        const DWORD reason = GetLastError();
+        SetWindowLong(hwnd, GWL_STYLE, style);
+        SetLastError(reason);
+        return false;
+    }
+    if (windowedMaximized)
+    {
+        ShowWindow(hwnd, SW_MAXIMIZE);
+    }
+    return true;
 }
 
 LRESULT WindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)

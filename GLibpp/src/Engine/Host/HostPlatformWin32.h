@@ -109,16 +109,16 @@ namespace GLibpp::Host
                 window.setTitle(settings.title);
             }
 
-            if (settings.fullscreen)
+            if (settings.hideCursor)
             {
-                window.removeOverlapProperty();
-                window.resizeWindowToFillScreen();
                 window.hideCursor();
             }
-            else if (settings.hideCursor)
+            // kurzor, ktery ridi nekdo jiny, cela obrazovka neskryva ani neukazuje
+            window.hideCursorInFullscreen(!settings.hideCursor && !settings.mouseLook);
+            if (settings.fullscreen)
             {
-                // ve fullscreenu uz kurzor skryl blok vyse
-                window.hideCursor();
+                window.postFullscreen(true);
+                window.applyFullscreen();   // hned, at prvni snimek uz ma spravny rozmer
             }
         }
 
@@ -195,6 +195,16 @@ namespace GLibpp::Host
         void hide() noexcept
         {
             window.hide();
+        }
+
+        void setFullscreen(bool on) noexcept
+        {
+            window.postFullscreen(on);
+        }
+
+        bool isFullscreen() const noexcept
+        {
+            return window.isFullscreen();
         }
 
         void postTitle(const char* utf8)

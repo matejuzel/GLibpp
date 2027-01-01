@@ -63,9 +63,13 @@ namespace GLibpp::Host
         // na ktere obrazovce okno vznikne - zapis viz Platform::selectMonitor
         std::string monitor = "smallest";
 
-        bool fullscreen = false;   // okno bez ramu pres celou obrazovku, bez kurzoru
-        // okno se po vzniku maximalizuje (s ramem a listou); s fullscreen
-        // nema smysl - kombinace se nezkousela
+        // Okno bez ramu pres celou obrazovku, na ktere vzniklo; rozliseni obrazovky
+        // se nemeni. Za behu ho prepina klavesa F11 a prikaz konzole "set
+        // fullscreen", zpatky se vrati na puvodni misto a velikost. Kurzor je pri
+        // tom skryty, jen s mouseLook si ho dal ridi rozhlizeni mysi.
+        bool fullscreen = false;
+        // okno se po vzniku maximalizuje (s ramem a listou); s fullscreen se do
+        // maximalizovaneho vrati
         bool maximized = false;
         // kurzor nad oknem skryty po celou dobu behu (fullscreen ho skryva
         // sam); rozhlizeni mysi (mouseLook) si kurzor ridi samo

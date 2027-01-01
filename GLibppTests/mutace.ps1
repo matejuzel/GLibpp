@@ -1492,6 +1492,28 @@ $mutations = @(
     @{ Name = "pohled: drzena F8 porad prepina"; File = $hostPlatform; Edits = @(
         @{ Old = 'justPressed(splitViewKeyDown, pressed)'
            New = 'pressed' }) },
+    @{ Name = "cela obrazovka: drzena F11 porad prepina"; File = $hostPlatform; Edits = @(
+        @{ Old = 'justPressed(fullscreenKeyDown, pressed)'
+           New = 'pressed' }) },
+    @{ Name = "cela obrazovka: po ztrate fokusu zustane F11 drzena"; File = $hostPlatform; Edits = @(
+        @{ Old = '            fullscreenKeyDown = false;'
+           New = '' }) },
+    @{ Name = "cela obrazovka: F11 jen zapina"; File = "GLibpp\src\Engine\Host\Host.h"; Edits = @(
+        @{ Old = 'platform.setFullscreen(!platform.isFullscreen());'
+           New = 'platform.setFullscreen(true);' }) },
+    @{ Name = "cela obrazovka: konzole nezna stav okna"; File = "GLibpp\src\Engine\Host\Host.h"; Edits = @(
+        @{ Old = 'return platform.isFullscreen(); };'
+           New = 'return false; };' }) },
+    @{ Name = "cela obrazovka: neplatna hodnota prikazu okno zmeni"; File = "GLibpp\src\Engine\Host\GameConsole.h"; Edits = @(
+        @{ Old = 'if (valid)
+                    {
+                        write(on);'
+           New = 'if (true)
+                    {
+                        write(on);' }) },
+    @{ Name = "cela obrazovka: prepinac --fullscreen nic nedela"; File = "GLibpp\src\Engine\Host\HostOptions.h"; Edits = @(
+        @{ Old = 'settings.fullscreen = true;'
+           New = '' }) },
     @{ Name = "pohled: DIB kresli pres celou plochu"; File = $backendDib; Edits = @(
         @{ Old = 'x - image.x < image.width && y - image.y < image.height'
            New = 'true' }) },
@@ -1521,8 +1543,8 @@ $mutations = @(
            New = '' }) },
     @{ Name = "pohled: po ztrate fokusu zustane F8 drzena"; File = $hostPlatform; Edits = @(
         @{ Old = 'splitViewKeyDown = false;
-            input'
-           New = 'input' }) },
+            fullscreenKeyDown'
+           New = 'fullscreenKeyDown' }) },
     @{ Name = "pohled: d3d12 linearni stupnice"; File = "GLibpp\src\Engine\Render\Backend\D3D12\Shaders\DepthPanel.hlsli"; Edits = @(
         @{ Old = 'u[2].z > 0.0 ? log(u[2].y / (u[2].y - d * (u[2].y - u[2].x))) * u[2].z : d'
            New = 'd' }) },

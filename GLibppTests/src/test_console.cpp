@@ -54,6 +54,8 @@ namespace
         Core::FrameMeasurementResult result;
         Host::ConsoleLog log;
         std::atomic<bool> fpsCounter{ false };
+        bool fullscreen = false;
+        int fullscreenChanges = 0;
         Host::GameConsole<World> console;
 
         Rig() : console(views, Input::KEY_F1, links())
@@ -89,6 +91,12 @@ namespace
             wanted.nextLogLine = [this](std::string& line) { return log.next(line); };
             wanted.missedLogLines = [this]() { return log.missed(); };
             wanted.fpsCounter = &fpsCounter;
+            wanted.isFullscreen = [this]() { return fullscreen; };
+            wanted.setFullscreen = [this](bool wantedState)
+            {
+                fullscreen = wantedState;
+                ++fullscreenChanges;
+            };
             return wanted;
         }
 
@@ -225,6 +233,13 @@ namespace
         const bool on = rig.fpsCounter;
         rig.run({ "set fpscounter toggle" });
         check(on && !rig.fpsCounter, "fpscounter: prikaz prepina pocitadlo");
+
+        rig.run({ "set fullscreen on" });
+        const bool whole = rig.fullscreen;
+        rig.run({ "set fullscreen toggle" });
+        check(whole && !rig.fullscreen && rig.fullscreenChanges == 2, "cela obrazovka: prikaz zapne a prepne zpatky");
+        rig.run({ "set fullscreen mozna" });
+        check(rig.fullscreenChanges == 2, "cela obrazovka: neplatna hodnota okno nemeni");
     }
 
     // Nastaveni v nabidce rekne svou hodnotu driv, nez ho hrac vybere.

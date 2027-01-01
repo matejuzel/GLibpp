@@ -157,6 +157,7 @@ namespace GLibpp::Host
     //   --telemetry [soubor]    souhrn 1x za sekundu a zaseky do vypisu, volitelne CSV
     //   --unlimited-fps              mereni: snimky bez vazby na obrazovku a bez stropu
     //   --split-view                rozdeleny pohled od zacatku (F8)
+    //   --fullscreen                okno pres celou obrazovku od zacatku (F11)
     //   --show-fps                    pocet snimku za sekundu vlevo nahore v obraze
     //
     // Neplatna hodnota: std::runtime_error s povolenymi hodnotami.
@@ -208,6 +209,11 @@ namespace GLibpp::Host
         if (name == "--split-view")
         {
             settings.splitView = true;
+            return true;
+        }
+        if (name == "--fullscreen")
+        {
+            settings.fullscreen = true;
             return true;
         }
         if (name == "--show-fps")

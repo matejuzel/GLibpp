@@ -21,6 +21,7 @@
 #include <cstdlib>
 #include <exception>
 #include <filesystem>
+#include <fstream>
 #include <functional>
 #include <future>
 #include <memory>
@@ -59,6 +60,7 @@ namespace HostRunTest
 
         std::mutex mutex;
         std::vector<Event> events;
+        std::atomic<bool> fullscreen{ false };   // co hostitel chtel po okne
 
         // zapise jen prvni vyskyt
         void once(const std::string& what)
@@ -140,6 +142,7 @@ namespace HostRunTest
         bool controllerFails = false;
         bool controllerRunFails = false;
         bool saveFails = false;
+        bool hasFont = false;   // konzole ho potrebuje
         std::filesystem::path savedTo;   // cte se az po konci behu
     };
 
@@ -276,6 +279,16 @@ namespace HostRunTest
             world->once("okno schovano");
         }
 
+        void setFullscreen(bool on) noexcept
+        {
+            world->fullscreen = on;
+        }
+
+        bool isFullscreen() const noexcept
+        {
+            return world->fullscreen;
+        }
+
         void postTitle(const char* text)
         {
             std::lock_guard lock(world->mutex);
@@ -307,7 +320,15 @@ namespace HostRunTest
 
         static Assets::FontData loadFont(const Assets::FontRequest& request)
         {
-            throw std::runtime_error("test pismo nema: " + request.family);
+            if (!world->hasFont)
+            {
+                throw std::runtime_error("test pismo nema: " + request.family);
+            }
+            return Assets::FontData{
+                .atlas = { .width = 1, .height = 1, .pixels = { 0xFFFFFFFFu } },
+                .glyphs = { Assets::Glyph{ .character = U'?', .width = 1.0f, .height = 1.0f, .advance = 1.0f, .u1 = 1.0f, .v1 = 1.0f } },
+                .lineHeight = 2.0f,
+            };
         }
 
         static Assets::TextureData loadImage(const std::string& path)
@@ -661,6 +682,56 @@ namespace HostRunTest
                 }
             };
             check(run(w).error.empty() && w.shownWidth == 48, "Host::run: po zmene velikosti okna ma novy rozmer i obraz");
+        }
+        {
+            World w;
+            std::atomic<int> presses{ 0 };
+            std::atomic<bool> entered{ false };
+            w.pump = [&](Host::WindowEvents& e)
+            {
+                if (presses < 2)
+                {
+                    e.key(Input::KEY_F11, true);
+                    e.key(Input::KEY_F11, false);
+                    ++presses;
+                    entered = entered || w.fullscreen;
+                }
+            };
+            w.step = [&](Host::LogicStep& step)
+            {
+                if (presses == 2)
+                {
+                    step.requestQuit();
+                }
+            };
+            check(run(w).error.empty() && entered && !w.fullscreen, "Host::run: F11 zapne celou obrazovku a dalsi ji vypne");
+        }
+        {
+            const std::filesystem::path commands = std::filesystem::temp_directory_path() / "glibpp_test_fullscreen.txt";
+            std::ofstream(commands, std::ios::binary) << "set fullscreen toggle\nwait 0.05\nset fullscreen toggle\nwait 0.05\nset fullscreen toggle\n";
+            World w;
+            w.hasFont = true;
+            int changes = 0;
+            w.step = [&](Host::LogicStep& step)
+            {
+                // vlakno logiky okno meni samo, takze zadnou zmenu neprehledne
+                if (w.fullscreen != (changes % 2 == 1))
+                {
+                    ++changes;
+                }
+                if (changes == 3 || w.steps > 1500)
+                {
+                    step.requestQuit();
+                }
+            };
+            Host::Settings settings;
+            settings.console.enabled = true;
+            settings.console.commandFile = Core::pathToUtf8(commands);
+            const Result r = run(w, settings);
+            std::error_code ignored;
+            std::filesystem::remove(commands, ignored);
+            std::filesystem::remove(commands.string() + ".answers", ignored);
+            check(r.error.empty() && changes == 3, "Host::run: prikaz konzole prepne celou obrazovku podle toho, jak je");
         }
     }
 
