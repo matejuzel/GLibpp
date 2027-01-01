@@ -446,7 +446,7 @@ namespace D3D12Test
             auto drawingState = backend.createDrawingState();
             drawingState.framebufferHandle = color;
             backend.clear(drawingState);
-            const bool before = !backend.finishFrame(color).empty();
+            const bool before = !backend.finishFrame(color).empty() && !backend.deviceLost();
 
             Render::ComPtr<ID3D12Device5> removable;
             if (FAILED(Warp::last->device().QueryInterface(IID_PPV_ARGS(&removable))))
@@ -467,6 +467,7 @@ namespace D3D12Test
                 empty = empty && backend.finishFrame(color).empty();
             }
             check(before && empty, "d3d12 ztracena karta: snimek je prazdny, bezi se dal");
+            check(backend.deviceLost(), "d3d12 ztracena karta: backend o ni vi");
             check(logged("snimek selhal") == 1, "d3d12 ztracena karta: ohlasi se jen poprve");
             check(backend.targetResize(color, 20, 20) == GuardedBackendWarp::TARGET_INVALID && backend.targetIsValid(color),
                 "d3d12 ztracena karta: zmena rozmeru selze bez vyjimky a target zustane");

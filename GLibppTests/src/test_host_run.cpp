@@ -31,6 +31,9 @@
 #include <thread>
 #include <vector>
 
+#include "ContextD3D12.h"
+#include "DeviceRecovery.h"
+#include "GuardedBackendD3D12.h"
 #include "GuardedBackendDIB.h"
 #include "Host.h"
 #include "HostPlatform.h"
@@ -142,6 +145,8 @@ namespace HostRunTest
         bool controllerFails = false;
         bool controllerRunFails = false;
         bool saveFails = false;
+        std::atomic<int> lossesLeft{ 0 };      // kolikrat se jeste ztrati karta
+        std::atomic<int> failuresAfterLoss{ 0 };   // kolikrat pak backend nevznikne
         bool hasFont = false;   // konzole ho potrebuje
         std::filesystem::path savedTo;   // cte se az po konci behu
     };
@@ -386,7 +391,23 @@ namespace HostRunTest
             {
                 throw std::runtime_error("backend nejde");
             }
+            if (world->at("karta ztracena") >= 0 && world->failuresAfterLoss > 0)
+            {
+                --world->failuresAfterLoss;
+                throw std::runtime_error("karta se jeste vzpamatovava");
+            }
             world->add("backend vznikl");
+        }
+
+        bool deviceLost() const noexcept
+        {
+            if (world->lossesLeft == 0 || world->frames < 2)
+            {
+                return false;
+            }
+            --world->lossesLeft;
+            world->add("karta ztracena");
+            return true;
         }
 
         ~TestBackendDIB()
@@ -443,6 +464,7 @@ namespace HostRunTest
     };
 
     // Host::run na vlastnim vlakne, aby zaseknuty beh nezasekl testy
+    template <typename Backend = TestBackendDIB>
     Result run(World& w, const Host::Settings& changes = {})
     {
         world = &w;
@@ -458,7 +480,7 @@ namespace HostRunTest
             TestGame game;
             try
             {
-                Host::run<TestBackendDIB, TestGame, FakePlatform>(game, settings);
+                Host::run<Backend, TestGame, FakePlatform>(game, settings);
             }
             catch (const std::exception& e)
             {
@@ -735,6 +757,112 @@ namespace HostRunTest
         }
     }
 
+    int countOf(World& w, const std::string& what)
+    {
+        std::lock_guard lock(w.mutex);
+        return static_cast<int>(std::count_if(w.events.begin(), w.events.end(),
+            [&what](const World::Event& event) { return event.what == what; }));
+    }
+
+    // Karta prestane odpovidat (Chyba-39): vykreslovani se spusti znovu a hra jede dal.
+    void testDeviceLost()
+    {
+        {
+            World w;
+            w.lossesLeft = 1;
+            w.failuresAfterLoss = 1;
+            int stepsAtLoss = -1;
+            int framesAfter = 0;
+            w.step = [&](Host::LogicStep& step)
+            {
+                if (stepsAtLoss < 0 && countOf(w, "backend vznikl") == 2)
+                {
+                    stepsAtLoss = w.steps;
+                    framesAfter = w.frames;
+                }
+                if (stepsAtLoss >= 0 && w.frames > framesAfter + 2)
+                {
+                    step.requestQuit();
+                }
+            };
+            const Result r = run(w);
+            check(r.error.empty() && countOf(w, "backend vznikl") == 2 && countOf(w, "backend zanikl") == 2,
+                "ztracena karta: vykreslovani vznikne znovu, i kdyz prvni pokus nevyjde");
+            check(countOf(w, "setup") == 1 && stepsAtLoss > 1, "ztracena karta: hra se nespousti znovu a jeji kroky pokracuji");
+        }
+        {
+            World w;
+            w.lossesLeft = 1000;
+            const Result r = run(w);
+            check(r.error.find("opakovane") != std::string::npos && countOf(w, "karta ztracena") == int(Host::DeviceRecovery::kMostLosses)
+                && countOf(w, "backend zanikl") == int(Host::DeviceRecovery::kMostLosses),
+                "ztracena karta: ztraci-li se porad dokola, program skonci s chybou");
+        }
+        {
+            World w;
+            w.lossesLeft = 1;
+            w.failuresAfterLoss = 1000;
+            w.pump = [&w](Host::WindowEvents& e)
+            {
+                if (w.at("karta ztracena") >= 0)
+                {
+                    e.closeRequested();
+                }
+            };
+            check(run(w).error.empty() && w.at("okno schovano") >= 0, "ztracena karta: okno jde zavrit i behem obnovy a neni to chyba");
+        }
+        {
+            Host::DeviceRecovery recovery;
+            const auto start = std::chrono::steady_clock::now();
+            const bool first = recovery.mayRecover(start);
+            const bool second = recovery.mayRecover(start + std::chrono::seconds(30));
+            const bool later = recovery.mayRecover(start + std::chrono::seconds(61));
+            const bool third = recovery.mayRecover(start + std::chrono::seconds(80));
+            check(first && second && later && !third, "ztracena karta: pocitaji se jen ztraty za posledni minutu");
+        }
+    }
+
+    // Totez se skutecnym Direct3D 12 (WARP), kteremu se karta opravdu odebere.
+    void testDeviceLostD3D12()
+    {
+        World w;
+        std::atomic<bool> removed{ false };
+        std::atomic<bool> possible{ true };
+        w.draw = [&]()
+        {
+            if (w.frames != 3)
+            {
+                return;
+            }
+            // zarizeni je na karte jedine, tohle je tedy to, na kterem se kresli
+            const Platform::ContextD3D12Warp same;
+            Microsoft::WRL::ComPtr<ID3D12Device5> device;
+            possible = SUCCEEDED(same.device().QueryInterface(IID_PPV_ARGS(&device)));
+            if (possible)
+            {
+                device->RemoveDevice();
+                w.shownWidth = 0;
+                removed = true;
+            }
+        };
+        w.step = [&](Host::LogicStep& step)
+        {
+            if (!possible || (removed && w.shownWidth == 32))
+            {
+                step.requestQuit();
+            }
+        };
+        const Result r = run<Render::GuardedBackendD3D12<Platform::ContextD3D12Warp>>(w);
+        if (!possible)
+        {
+            std::printf("PRESKOCENO: tyto Windows neumi ztratu karty vyvolat (ID3D12Device5)\n");
+            return;
+        }
+        const bool renewed = std::any_of(w.log.begin(), w.log.end(),
+            [](const std::string& line) { return line.find("obnoveno") != std::string::npos; });
+        check(r.error.empty() && removed && renewed && w.shownWidth == 32, "ztracena karta: Direct3D 12 po ni zase ukazuje obraz");
+    }
+
     // vlakna pro praci hry pri startu
     void testSetupTasks()
     {
@@ -922,6 +1050,8 @@ namespace GLibppTests
         HostRunTest::testClose();
         HostRunTest::testFailures();
         HostRunTest::testWindowEvents();
+        HostRunTest::testDeviceLost();
+        HostRunTest::testDeviceLostD3D12();
         HostRunTest::testPlatformServices();
         HostRunTest::testSetupTasks();
         HostRunTest::testScreenshot();

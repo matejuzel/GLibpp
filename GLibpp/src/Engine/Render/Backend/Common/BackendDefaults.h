@@ -43,6 +43,12 @@ namespace GLibpp::Render
             return {};
         }
 
+        // karta se za behu ztratit nemuze, nebo se to nepozna
+        bool deviceLost() const noexcept
+        {
+            return false;
+        }
+
         // on = nove zapnuti; co se napocitalo a nevyzvedlo, se zahodi
         void frameStatsEnable(bool /*on*/) noexcept {}
 

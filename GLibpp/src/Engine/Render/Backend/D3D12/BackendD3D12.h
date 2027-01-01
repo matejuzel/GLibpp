@@ -3,6 +3,7 @@
 #include "BackendDefaults.h"
 #include "CommandQueueD3D12.h"
 #include "D3D12Api.h"
+#include "DeviceLossD3D12.h"
 #include "FrameD3D12.h"
 #include "GeometryPipelineD3D12.h"
 #include "HandleMap.h"
@@ -85,6 +86,7 @@ namespace GLibpp::Render
         Core::HandleMap<Texture, Assets::TextureData> textures;
         bool frameStatsOn = false;
         bool meshUpdateReported = false;   // hlasi se jednou
+        bool lost = false;           // karta je pryc; uz navzdy
         bool frameFailing = false;   // probiha rada nepovedenych snimku (hlasi se jen jeji zacatek)
 
         const Target* behindOf = nullptr;   // target, jehoz kopie (Target::behind) je cerstva
@@ -725,7 +727,7 @@ namespace GLibpp::Render
 
         // Preda snimek karte, pocka na nej a podle Output ho precte. Kdyz se to nepovede,
         // vrati prazdny obraz - na obrazovce zustane predchozi - a ohlasi prvni
-        // neuspech rady. Ztracena karta se uz nevrati, prazdne budou i dalsi.
+        // neuspech rady. Ztracena karta se uz nevrati, prazdne budou i dalsi (deviceLost).
         // Radek 0 textury je nahore, nic se neprevraci.
         PresentImage finishFrame(TargetHandle h) noexcept
         {
@@ -756,6 +758,11 @@ namespace GLibpp::Render
             {
                 return readFrame(*color);
             }
+        }
+
+        bool deviceLost() const noexcept
+        {
+            return lost;
         }
 
         bool targetRead(TargetHandle h, TargetCopy& out)
@@ -874,12 +881,14 @@ namespace GLibpp::Render
 
         void reportFailedFrame(HRESULT result) noexcept
         {
-            if (frameFailing)
+            const HRESULT removed = context.device().GetDeviceRemovedReason();
+            const bool lostNow = FAILED(removed) && !lost;
+            lost = FAILED(removed);
+            if (frameFailing && !lostNow)
             {
                 return;
             }
             frameFailing = true;
-            const HRESULT removed = context.device().GetDeviceRemovedReason();
             try
             {
                 Core::Log::error("Direct3D 12: snimek selhal: %s (dalsi se nehlasi, dokud se snimek nepovede)", failureTextD3D12(FAILED(removed) ? removed : result).c_str());
@@ -887,6 +896,10 @@ namespace GLibpp::Render
             catch (...)
             {
                 Core::Log::error("Direct3D 12: snimek selhal");
+            }
+            if (lostNow)
+            {
+                reportLostDeviceD3D12(context.device());
             }
         }
     };

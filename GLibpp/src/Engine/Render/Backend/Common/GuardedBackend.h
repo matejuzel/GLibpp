@@ -349,6 +349,14 @@ namespace GLibpp::Render
             return backend.finishFrame(targetHandle);
         }
 
+        // Zjistil posledni finishFrame, ze karta prestala odpovidat (restart
+        // ovladace)? Backend uz nic nenakresli, zbyva ho zrusit a vytvorit novy.
+        // Umi to rict jen Direct3D 12 (Chyba-39), ostatni vraci vzdy false.
+        bool deviceLost() const noexcept
+        {
+            return backend.deviceLost();
+        }
+
         // Vrati uz uzavreny snimek, ktery finishFrame jeste nevydal, a dal ho
         // nedrzi; pocka, az bude hotovy. Smycka si ho vyzvedne pred zmenou
         // rozmeru targetu, ktera by ho zahodila - jinak by se pri tazeni okraje

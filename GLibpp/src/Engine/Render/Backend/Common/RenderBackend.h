@@ -86,6 +86,7 @@ namespace GLibpp::Render
             { b.drawQuads(drawingState, quads, number) } noexcept -> std::same_as<void>;
             { b.finishFrame(target) } noexcept -> std::same_as<PresentImage>;
             { b.pendingFrame() } noexcept -> std::same_as<PresentImage>;
+            { b.deviceLost() } noexcept -> std::same_as<bool>;
 
             // zachyceni a kresleni do textury
             { b.textureTargetGet(texture) } noexcept -> std::same_as<TargetHandle>;

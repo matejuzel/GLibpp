@@ -102,6 +102,9 @@ namespace GLibpp::Host
         // Skoncilo vykreslovani vyjimkou?
         virtual bool failed() const noexcept = 0;
 
+        // Skoncilo vykreslovani samo, protoze karta prestala odpovidat?
+        virtual bool deviceLost() const noexcept = 0;
+
         // Zastavi vykreslovani; po navratu backend ani prezenter neexistuji. I opakovane.
         virtual void stopAndJoin() noexcept = 0;
 
@@ -172,6 +175,11 @@ namespace GLibpp::Host
         bool failed() const noexcept override
         {
             return thread.failed();
+        }
+
+        bool deviceLost() const noexcept override
+        {
+            return control.deviceLost;
         }
 
         void stopAndJoin() noexcept override

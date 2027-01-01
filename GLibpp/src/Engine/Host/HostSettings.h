@@ -109,6 +109,10 @@ namespace GLibpp::Host
         // snimcich obrazu (F9).
         bool fpsCounter = false;
 
+        // Hledani zaseknuti karty: Direct3D 12 zaznamenava, kam karta dosla, a po jeji
+        // ztrate to vypise. Kresleni je pomalejsi, zapinat jen kvuli tomu.
+        bool gpuDiagnostics = false;
+
         // Kam klavesa F9 ulozi snimek (ScreenshotSaver.h): podslozka podle dne
         // a v ni obraz, hloubka a mapa stinu jako PNG. Relativni slozka se
         // hleda jako data hry (AssetLoader::defaultSearchDirectories): prvni misto, kde uz je jeji

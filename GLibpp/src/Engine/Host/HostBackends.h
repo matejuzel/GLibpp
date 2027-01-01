@@ -148,6 +148,10 @@ namespace GLibpp::Host
             case BackendKind::OpenGL:
                 return startWithPresenter<Render::GuardedBackendGL<HostPlatformWin32::GLContext>>(surroundings);
             case BackendKind::D3D12:
+                if (surroundings.settings.gpuDiagnostics && !Render::recordDeviceLossD3D12())
+                {
+                    Core::Log::warning("vykreslovani: tyto Windows neumi zaznamenat, co karta delala pred zaseknutim");
+                }
                 if (picked.presenter == PresenterKind::D3D12)
                 {
                     using Backend = Render::GuardedBackendD3D12<D3D12Context, Render::FrameOutputD3D12::Card>;

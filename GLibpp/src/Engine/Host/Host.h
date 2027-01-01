@@ -8,6 +8,7 @@
 // nenecha po sobe makra min/max (backlog Build-3, kontrola: skill
 // glib-check-headers).
 #include "CommandFile.h"
+#include "DeviceRecovery.h"
 #include "GameLogic.h"
 #include "LogicPipeline.h"
 #include "HostPlatform.h"
@@ -30,6 +31,8 @@
 #include "Utf8Path.h"
 
 #include <algorithm>
+#include <chrono>
+#include <thread>
 #include <exception>
 #include <filesystem>
 #include <memory>
@@ -99,6 +102,55 @@ namespace GLibpp::Host
             }
             Core::Log::info("vykreslovani: %s", message.c_str());
             logic.renderingChanged(succeeded, message);
+        }
+
+        // Karta prestala odpovidat a vykreslovani skoncilo: spusti ho znovu se
+        // stejnym backendem i nastavenim, stav hry zustava. Kdyz to nejde ani po
+        // nekolika pokusech nebo se karta ztraci porad dokola, vyhodi vyjimku: jiny
+        // backend se misto vybraneho tise nespousti, bez obrazu se dal nebezi.
+        // Zavre-li se mezitim okno, vrati se a rendering je prazdny.
+        template <typename Game, typename OS>
+        void recoverRendering(std::unique_ptr<RenderSession>& rendering, RenderBackends<Game, OS>& backends,
+                              const RenderSurroundings<Game, OS>& surroundings, LogicPipeline<Game>& logic,
+                              DeviceRecovery& recovery, const Core::RunState& running)
+        {
+            rendering->stopAndJoin();
+            rendering.reset();
+            if (!recovery.mayRecover(std::chrono::steady_clock::now()))
+            {
+                throw std::runtime_error("graficka karta opakovane prestala odpovidat, kreslit dal nejde");
+            }
+            Core::Log::warning("vykreslovani: karta prestala odpovidat, spousti se znovu");
+            surroundings.links.frameRates.get_write_buffer() = {};
+            surroundings.links.frameRates.publish();
+            for (uint32_t attempt = 1; running.isRunning(); ++attempt)
+            {
+                logic.renderingRestarted();
+                bool started = false;
+                try
+                {
+                    rendering = backends.start(surroundings);
+                    rendering->waitUntilReady();
+                    logic.renderingStarted(rendering->rendering());
+                    started = true;
+                }
+                catch (const std::exception& error)
+                {
+                    rendering.reset();
+                    Core::Log::warning("vykreslovani: pokus %u z %u nevysel: %s", attempt, DeviceRecovery::kAttempts, error.what());
+                    if (attempt == DeviceRecovery::kAttempts)
+                    {
+                        throw;
+                    }
+                }
+                if (started)
+                {
+                    Core::Log::info("vykreslovani: obnoveno, kresli dal");
+                    logic.renderingChanged(true, "karta přestala odpovídat, vykreslování se spustilo znovu");
+                    return;
+                }
+                std::this_thread::sleep_for(DeviceRecovery::kPause);
+            }
         }
     }
 
@@ -561,6 +613,7 @@ namespace GLibpp::Host
                 // po zavreni okna behem pripravy uz se smycka nerozbehne
                 running.start();
 
+                DeviceRecovery recovery;
                 try
                 {
                     while (running.isRunning())
@@ -614,6 +667,15 @@ namespace GLibpp::Host
                             }
                             timer.reset();   // doba vymeny neni cas hry
                         }
+                        else if (rendering->deviceLost() && running.isRunning()) [[unlikely]]
+                        {
+                            detail::recoverRendering(rendering, backends, surroundings, logic, recovery, running);
+                            timer.reset();
+                            if (!rendering)
+                            {
+                                break;   // behem obnovy nekdo zavrel okno
+                            }
+                        }
 
                         timer.waitUntilNextStep(sleeper);
                     }
@@ -647,12 +709,18 @@ namespace GLibpp::Host
                 // Okno zmizi hned; zrusi se az po dobehnuti vlaken (zanik
                 // backendu muze chvili trvat).
                 platform.hide();
-                rendering->stopAndJoin();
+                if (rendering)
+                {
+                    rendering->stopAndJoin();
+                }
 
                 stopLogicTelemetry();
 
                 // vyjimka z vykreslovani se preda dal az po uklidu jeho vlakna
-                rendering->rethrowIfFailed();
+                if (rendering)
+                {
+                    rendering->rethrowIfFailed();
+                }
             },
             [&running]() { running.stop(); },
             [&logicFinished]() noexcept { logicFinished.set(); });

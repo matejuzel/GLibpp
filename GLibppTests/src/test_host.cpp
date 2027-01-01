@@ -1188,6 +1188,7 @@ namespace
             "prepinace: neplatna hodnota je chyba a nic nezmeni");
 
         check(apply("--show-fps", "") && settings.fpsCounter && !settings.splitView, "prepinace: --show-fps zapne pocitadlo snimku");
+        check(!settings.gpuDiagnostics && apply("--gpu-diagnostics", "") && settings.gpuDiagnostics, "prepinace: --gpu-diagnostics zapne zaznam o karte");
         check(!settings.fullscreen && apply("--fullscreen", "") && settings.fullscreen, "prepinace: --fullscreen zapne celou obrazovku");
         settings.render.fpsLimit = 60.0;
         check(apply("--unlimited-fps", "") && !settings.render.vsync && settings.render.fpsLimit == 0.0,

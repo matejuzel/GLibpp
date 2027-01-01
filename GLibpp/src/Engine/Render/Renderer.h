@@ -115,6 +115,10 @@ namespace GLibpp::Render
 
         RenderLinks& links;
 
+        // true = smycka sama skoncila, protoze karta prestala odpovidat; kreslit
+        // dal jde jen s novym backendem. Pise smycka, cte ridici vlakno.
+        std::atomic<bool> deviceLost{ false };
+
         // streamovane textury (Streaming-12, -13): smycka na zacatku snimku
         // zapoji hotove nahrane textury a provede pusteni (applyResults);
         // nullptr = nic
@@ -431,7 +435,7 @@ namespace GLibpp::Render
         }
 
         // Telo render vlakna: kresli, dokud ridici vlakno nezavola
-        // control.running.stop(). Predpoklad: uploadResources uz probehlo.
+        // control.running.stop() nebo dokud se neztrati karta (control.deviceLost). Predpoklad: uploadResources uz probehlo.
         void runLoop()
         {
             // diagnostika clampu interpolacni alfy (1 Hz vypis, jen kdyz k necemu doslo)
@@ -542,6 +546,15 @@ namespace GLibpp::Render
                 mark(Core::FramePhase::Step);
 
                 const PresentImage picture = backend.finishFrame(pipeline.frameInfo().framebuffer);
+                if (backend.deviceLost()) [[unlikely]]
+                {
+                    if (shoot)
+                    {
+                        control.links.screenshotRequest = true;   // ulozi ho pristi smycka
+                    }
+                    control.deviceLost = true;
+                    break;
+                }
                 if (shoot) [[unlikely]]
                 {
                     // az po zobrazeni nejde: prezenter smi se snimkem na karte jeste pracovat

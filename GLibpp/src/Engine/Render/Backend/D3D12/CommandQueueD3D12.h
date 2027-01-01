@@ -37,6 +37,7 @@ namespace GLibpp::Render
             verifyD3D12(device.CreateCommandList(0, desc.Type, memory.Get(), nullptr, IID_PPV_ARGS(&commands)), "seznam prikazu nejde vytvorit");
             verifyD3D12(device.CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&fence)), "pocitadlo hotove prace nejde vytvorit");
             recording = true;
+            commands->SetName(type == D3D12_COMMAND_LIST_TYPE_COMPUTE ? L"nahravani textur" : L"kresleni");   // do reportLostDeviceD3D12
         }
 
         CommandQueueD3D12(const CommandQueueD3D12&) = delete;

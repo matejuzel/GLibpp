@@ -1514,6 +1514,28 @@ $mutations = @(
     @{ Name = "cela obrazovka: prepinac --fullscreen nic nedela"; File = "GLibpp\src\Engine\Host\HostOptions.h"; Edits = @(
         @{ Old = 'settings.fullscreen = true;'
            New = '' }) },
+    @{ Name = "ztracena karta: smycka kresli dal"; File = "GLibpp\src\Engine\Render\Renderer.h"; Edits = @(
+        @{ Old = 'control.deviceLost = true;
+                    break;'
+           New = '' }) },
+    @{ Name = "ztracena karta: hostitel si ji nevsimne"; File = "GLibpp\src\Engine\Host\Host.h"; Edits = @(
+        @{ Old = 'else if (rendering->deviceLost() && running.isRunning())'
+           New = 'else if (false)' }) },
+    @{ Name = "ztracena karta: zkousi se jen jednou"; File = "GLibpp\src\Engine\Host\Host.h"; Edits = @(
+        @{ Old = 'if (attempt == DeviceRecovery::kAttempts)'
+           New = 'if (true)' }) },
+    @{ Name = "ztracena karta: zavreni okna obnovu nezastavi"; File = "GLibpp\src\Engine\Host\Host.h"; Edits = @(
+        @{ Old = 'for (uint32_t attempt = 1; running.isRunning(); ++attempt)'
+           New = 'for (uint32_t attempt = 1; ; ++attempt)' }) },
+    @{ Name = "ztracena karta: obnovuje se donekonecna"; File = "GLibpp\src\Engine\Host\DeviceRecovery.h"; Edits = @(
+        @{ Old = 'return losses.size() < kMostLosses;'
+           New = 'return true;' }) },
+    @{ Name = "ztracena karta: pocitaji se i davne ztraty"; File = "GLibpp\src\Engine\Host\DeviceRecovery.h"; Edits = @(
+        @{ Old = 'losses.pop_front();'
+           New = 'break;' }) },
+    @{ Name = "ztracena karta: d3d12 ji nepozna"; File = "GLibpp\src\Engine\Render\Backend\D3D12\BackendD3D12.h"; Edits = @(
+        @{ Old = 'lost = FAILED(removed);'
+           New = '' }) },
     @{ Name = "pohled: DIB kresli pres celou plochu"; File = $backendDib; Edits = @(
         @{ Old = 'x - image.x < image.width && y - image.y < image.height'
            New = 'true' }) },
@@ -3505,8 +3527,8 @@ $mutations = @(
            New = 'logic.quitRequested()' }) },
     @{ Name = "beh: vyjimka z vykreslovani se ztrati"; File = $hostRun; Edits = @(
         @{ Old = '                // vyjimka z vykreslovani se preda dal az po uklidu jeho vlakna
-                rendering->rethrowIfFailed();'
-           New = '' }) },
+                if (rendering)'
+           New = '                if (false)' }) },
     @{ Name = "beh: vyjimka z logiky se ztrati"; File = $hostRun; Edits = @(
         @{ Old = '        logicThread.rethrowIfFailed();'
            New = '' }) },
@@ -3519,12 +3541,8 @@ $mutations = @(
            New = 'if (true)' }) },
     @{ Name = "beh: okno se pri konci neschova"; File = $hostRun; Edits = @(
         @{ Old = '                platform.hide();
-                rendering->stopAndJoin();
-
-'
-           New = '                rendering->stopAndJoin();
-
-' }) },
+                if (rendering)'
+           New = '                if (rendering)' }) },
     @{ Name = "beh: zavreni okna se nepreda"; File = $hostPlatform; Edits = @(
         @{ Old = 'void closeRequested() noexcept
         {
