@@ -491,16 +491,16 @@ namespace GLibpp::Host
             {
                 using Render::RenderSettings;
                 addRenderSetting("msaa", "vyhlazování hran: vzorků na pixel, 1 = bez něj", &RenderSettings::samples, 1, 16);
-                addRenderSetting("shadowmap", "strana mapy stínů v bodech, 0 = bez stínů slunce", &RenderSettings::shadowMapSize, 0, 8192);
+                addRenderSetting("shadows map", "strana mapy stínů v bodech, 0 = bez stínů slunce", &RenderSettings::shadowMapSize, 0, 8192);
                 addRenderSetting("lights", "kolik bodových světel smí svítit naráz", &RenderSettings::pointLights, 0, Render::PointLights::kMax);
-                addRenderSetting("shadowlights", "kolik z nich smí vrhat stín; víc, než pojme mapa (se stěnou 512 jich je 170), se odmítne",
+                addRenderSetting("lights shadows", "kolik bodových světel smí vrhat stín; víc, než pojme mapa (se stěnou 512 jich je 170), se odmítne",
                     &RenderSettings::pointShadowLights, 0, Render::PointLights::kMax);
-                addRenderSetting("shadowtile", "strana jedné stěny stínu bodového světla v bodech", &RenderSettings::pointShadowTile, Render::PointLights::kMinTileSize, 4096);
-                addRenderSetting("shadowsamples", "kolikrát se čte mapa pro měkký stín; víc = míň zrna", &RenderSettings::softShadowSamples, 9, 63);
-                addRenderSetting("delay", "o kolik kroků logiky je obraz pozadu; méně = rychlejší odezva, víc = klid", &RenderSettings::interpolationDelay, 1, 8);
+                addRenderSetting("lights shadowsize", "strana jedné stěny stínu bodového světla v bodech", &RenderSettings::pointShadowTile, Render::PointLights::kMinTileSize, 4096);
+                addRenderSetting("shadows samples", "kolikrát se čte mapa pro měkký stín; víc = míň zrna", &RenderSettings::softShadowSamples, 9, 63);
+                addRenderSetting("renderdelay", "o kolik kroků logiky je obraz pozadu; méně = rychlejší odezva, víc = klid", &RenderSettings::interpolationDelay, 1, 8);
                 addRenderSetting("vsync", "obraz drží krok s obrazovkou", &RenderSettings::vsync, 0, 1);
                 addRenderSetting("fpslimit", "nejvíc snímků za sekundu, 0 = bez omezení", &RenderSettings::fpsLimit, 0, 1000);
-                addRenderSetting("stats", "počet trojúhelníků v titulku okna", &RenderSettings::triangleStats, 0, 1);
+                addRenderSetting("trianglestats", "počet trojúhelníků v titulku okna", &RenderSettings::triangleStats, 0, 1);
                 const std::string csv = links.telemetryOutput.empty() ? "" : ", po skončení měření CSV " + links.telemetryOutput;
                 addRenderSetting("telemetry", "měří, kde snímky a kroky logiky tráví čas: souhrn do hlášení" + csv, &RenderSettings::telemetry, 0, 1);
             }
@@ -566,14 +566,14 @@ namespace GLibpp::Host
             }
             if (links.frameRates)
             {
-                table.add({ .name = "show frame", .description = "co se kreslí v jednom snímku: příkazy hry a trojúhelníky (ty se set stats on)" },
+                table.add({ .name = "show frame", .description = "co se kreslí v jednom snímku: příkazy hry a trojúhelníky (ty se set trianglestats on)" },
                     [this](World&, const CommandArguments&, CommandOutput& out)
                     {
                         const Render::FrameRates rates = links.frameRates();
                         out.print("příkazů hry " + std::to_string(rates.drawCommands));
                         if (!rates.trianglesCounted)
                         {
-                            out.print("trojúhelníky se nepočítají, zapne to set stats on");
+                            out.print("trojúhelníky se nepočítají, zapne to set trianglestats on");
                             return;
                         }
                         out.print("trojúhelníků v záběru " + std::to_string(rates.triangles.trianglesDrawn) + " z "

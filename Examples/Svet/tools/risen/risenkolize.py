@@ -178,6 +178,7 @@ def main():
     for i, (key, rows) in enumerate(sorted(places.items(), key=lambda kv: str(kv[0]))):
         if key[0] == 'sit':
             parts = nxs_meshes(risenpak.read_data(files[key[1]])); v = []; t = []; n = 0
+            if not any(len(triangles) for _p, triangles in parts): missing.add(key[1]); continue
             for positions, triangles in parts: v.append(positions * [1, 1, -1]); t.append(triangles + n); n += len(positions)
             v = np.concatenate(v); t = np.concatenate(t)
         elif key[0] == 'kvadr': v, t = unit_box()

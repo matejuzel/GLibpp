@@ -5,8 +5,9 @@
 //                    popisuje a cte engine (Engine/Assets/SceneDescription.h).
 //                    Svet z nej svet postavi (SceneWorld.h) a sam k nemu cte
 //                    "hand" (pochoden do ruky, klavesa L), "weather" a
-//                    "weatherZones" (Weather.h), "particles" a u objektu
-//                    "emitter" (Particles.h)
+//                    "weatherZones" (Weather.h), "collision" (kolizni model,
+//                    SolidWorld.h), "particles" a u objektu "emitter"
+//                    (Particles.h)
 //   *.glmesh         site s UV (osy enginu: Y nahoru, pravotocive, metry);
 //                    s vlastnimi hodnotami vrcholu se hybou ve vetru (VertexWind.h)
 // Slozku pripravi tools/priprav_svet.py z OBJ s materialy, starsi slozku se
@@ -46,8 +47,8 @@
 //   O                  odlesky vypne a zapne
 //   klavesa pod Esc    konzole pres horni pulku obrazu (engine, Funkce-77);
 //                      "show help" vypise prikazy, treba "set hour 22", "set
-//                      weather Slunecno", "set walk on", "show camera"
-//   kurzor ve svete    zapne "set cursor on" nebo prepinac --world-cursor; lezi na
+//                      weather Slunecno", "set walk on", "show camera position"
+//   kurzor ve svete    zapne "set marker on" nebo prepinac --world-cursor; lezi na
 //                      povrchu uprostred obrazu. Sipky a PageUp / PageDown s
 //                      nim pohnou a zustane na miste, s drzenym R ho otaceji,
 //                      Shift rychle, Ctrl jemne; Enter ho pusti za pohledem,
@@ -70,7 +71,7 @@
 //   P                  dalsi pocasi, prejde plynule; zony (bazina, jeskyne)
 //                      maji svuj vzduch a mlhu vzdy
 // Prepinace --hour <0..24> a --weather <jmeno> urci zacatek, --camera
-// <x,y,z,natoceni> misto kamery (jinak "start" ze sceny), --msaa <vzorku>
+// <x,y,z,natoceni> misto kamery v metrech a stupnich (jinak "start" ze sceny), --msaa <vzorku>
 // vyhlazeni hran (vychozi 4, 1 = bez), --shadow-range <metru> dosah stinu slunce a
 // mesice (vychozi 100, 0 = bez), --shadow-detail <0.05..1> od jake casti
 // vzdalenosti vrha stin hrubsi uroven modelu a trava zadny (vychozi 0.5, 1 =
@@ -288,6 +289,7 @@ namespace
     }
 
     // meze stejne pro prepinace i prikazy konzole
+    constexpr float kDegreesPerRadian = float(180.0 / GLibpp::Math::pi);
     constexpr float kSoftest = 8.0f;
     constexpr float kLongestShadows = 2000.0f;   // m
     constexpr float kLeastShadowDetail = 0.05f;
@@ -422,6 +424,10 @@ namespace
             solidPieces = context.resources.staticSetRegister(obstacles);
             lowestGround = world.boundsMin.y;
             Core::Log::info("Svet: %zu pevnych trojuhelniku pro chuzi (F)", solid.triangleCount());
+            if (collision && solid.triangleCount() == 0)
+            {
+                Core::Log::warning("Svet: kolizni model sceny (\"%s\") je prazdny, projde se vsim", SolidWorld::kCollisionSection);
+            }
             pieces = context.resources.staticSetRegister(world.pieces);
             lamps = std::move(world.lamps);
             handLamp = world.handLamp;
@@ -575,40 +581,26 @@ namespace
         }
 
         // Nastaveni pro konzoli; menene hodnoty jsou v ViewerState jako u klaves.
-        // Vypnute stiny si mekkost pamatuji: "on" ji vrati.
-        static bool setShadows(ViewerState& state, const Host::CommandArguments& arguments)
-        {
-            if (arguments.count() != 1)
-            {
-                return false;
-            }
-            float softness = state.softness;
-            if (arguments.number(0, softness))
-            {
-                if (softness < 0.0f || softness > kSoftest)
-                {
-                    return false;
-                }
-                state.softness = softness;
-                state.shadows = true;
-                return true;
-            }
-            return arguments.flag(0, state.shadows);
-        }
-
         void registerCommands(Host::CommandTable<ViewerState>& commands) const
         {
             using Arguments = Host::CommandArguments;
             commands.addSetting({
-                .name = "camera",
-                .parameters = "<x> <y> <z> [natočení] [sklon]",
-                .description = "poloha kamery v metrech, úhly v radiánech; vezme i zápis přepínače --camera s čárkami",
+                .name = "camera position",
+                .parameters = "<x> <y> <z>",
+                .description = "poloha kamery v metrech",
+            },
+                [](ViewerState& state) { return written(state.view.position); },
+                [this](ViewerState& state, const Arguments& arguments) { return moveCamera(state, arguments); });
+            commands.addSetting({
+                .name = "camera rotation",
+                .parameters = "<natočení> [sklon]",
+                .description = "kam se kamera dívá, ve stupních: natočení kolem svislé osy a sklon, záporný = dolů",
             },
                 [](ViewerState& state)
                 {
-                    return std::format("{} {:.3f} {:.3f}", written(state.view.position), state.view.yaw, state.view.pitch);
+                    return std::format("{:.2f} {:.2f}", state.view.yaw * kDegreesPerRadian, state.view.pitch * kDegreesPerRadian);
                 },
-                [this](ViewerState& state, const Arguments& arguments) { return moveCamera(state, arguments); });
+                [](ViewerState& state, const Arguments& arguments) { return turnCamera(state, arguments); });
             describeKeys(commands);
             registerLensCommands(commands);
             commands.addSetting({
@@ -635,19 +627,26 @@ namespace
                 [](ViewerState& state) -> bool& { return state.timePaused; });
             commands.addSetting({
                 .name = "shadows",
-                .parameters = "on | off | <měkkost 0 až 8>",
-                .description = "stíny a měkkost jejich okrajů: 0 = ostré, 1 = běžné; on vrátí poslední měkkost",
-                .choices = { "off", "on", "0", "0.5", "1", "2", "4" },
+                .parameters = "on | off | toggle",
+                .description = "stíny slunce, měsíce a bodových světel",
+                .choices = { "on", "off", "toggle" },
             },
-                [](ViewerState& state) { return state.shadows ? std::format("{:g}", state.softness) : std::string("off"); },
-                [](ViewerState& state, const Arguments& arguments) { return setShadows(state, arguments); },
+                [](ViewerState& state) { return std::string(state.shadows ? "on" : "off"); },
+                [](ViewerState& state, const Arguments& arguments)
+                {
+                    // cislo tu driv byla mekkost: 0 a 1 by flag() tise vzal jako off a on
+                    float number = 0.0f;
+                    return arguments.count() == 1 && !arguments.number(0, number) && arguments.flag(0, state.shadows);
+                },
                 [](ViewerState& state)
                 {
                     const bool withoutSun = state.shadows && state.shadowRange <= 0.0f;
                     return std::string(withoutSun ? "slunce a měsíc teď stín nevrhají, shadows range je 0" : "");
                 });
+            commands.addVariable("shadows softness", "měkkost okrajů stínů: 0 = ostré, 1 = běžné",
+                [](ViewerState& state) -> float& { return state.softness; }, 0.0, kSoftest);
             commands.addVariable("shadows range",
-                "dosah stínů slunce a měsíce v metrech, 0 = bez nich; po startu se --shadow-range 0 zapni i set shadowmap 4096",
+                "dosah stínů slunce a měsíce v metrech, 0 = bez nich; po startu se --shadow-range 0 zapni i set shadows map 4096",
                 [](ViewerState& state) -> float& { return state.shadowRange; }, 0.0, kLongestShadows);
             commands.addVariable("shadows detail",
                 "od jaké části vzdálenosti vrhá stín hrubší úroveň modelu a tráva žádný, 1 = jako v obraze",
@@ -660,7 +659,7 @@ namespace
                 [](ViewerState& state) -> float& { return state.smallestCaster; }, 0.0, kLargestSmallCaster);
             commands.addVariable("wind", "násobek větru ve stromech a trávě, 1 = podle počasí",
                 [](ViewerState& state) -> float& { return state.windScale; }, 0.0, kStrongestWind);
-            commands.addVariable("heat", "vlnění horkého vzduchu nad plameny, 1 = běžné, 0 = bez",
+            commands.addVariable("heathaze", "vlnění horkého vzduchu nad plameny, 1 = běžné, 0 = bez",
                 [](ViewerState& state) -> float& { return state.heatStrength; }, 0.0, HeatHaze::kStrongest);
             commands.addVariable("normalmaps", "nerovnosti povrchu z normálových map",
                 [](ViewerState& state) -> bool& { return state.normalMaps; });
@@ -770,7 +769,7 @@ namespace
             commands.describeCategory("add", "vloží do světa");
             commands.describeCategory("remove", "odebere ze světa");
             commands.addSetting({
-                .name = "cursor",
+                .name = "marker",
                 .parameters = "on | off | toggle",
                 .description = "kurzor ve světě: šipky a PageUp/PageDown posouvají, s klávesou R otáčejí,"
                                " Shift rychle, Ctrl jemně; Enter ho pustí za pohledem, nebo zastaví."
@@ -789,7 +788,7 @@ namespace
                     return true;
                 });
             commands.addSetting({
-                .name = "cursor position",
+                .name = "marker position",
                 .parameters = "<x> <y> <z>",
                 .description = "místo kurzoru v metrech; kurzor tam zůstane",
                 .partOfView = false,
@@ -807,7 +806,7 @@ namespace
                     return true;
                 });
             commands.addSetting({
-                .name = "cursor rotation",
+                .name = "marker rotation",
                 .parameters = "<svislá osa> <předklon> <náklon>",
                 .description = "natočení kurzoru ve stupních, 0 0 0 = rovně",
                 .partOfView = false,
@@ -878,7 +877,7 @@ namespace
         {
             if (!state.cursor.shown)
             {
-                out.fail("nejdřív zapni kurzor: set cursor on");
+                out.fail("nejdřív zapni kurzor: set marker on");
                 return;
             }
             const auto wanted = [&](const SceneWorld::Model& model) { return model.name == arguments.text(0); };
@@ -1022,34 +1021,34 @@ namespace
             }
         }
 
-        bool moveCamera(ViewerState& state, const Host::CommandArguments& given) const
+        bool moveCamera(ViewerState& state, const Host::CommandArguments& arguments) const
         {
-            Host::CommandArguments arguments = given;
-            if (given.count() == 1)
-            {
-                // "240,80,-60,-2.3" jako u prepinace --camera
-                std::string spaced(given.text(0));
-                std::replace(spaced.begin(), spaced.end(), ',', ' ');
-                arguments = Host::CommandArguments(Host::splitCommandLine(spaced));
-            }
             Vec4 position = state.view.position;
-            float yaw = state.view.yaw;
-            const bool placed = arguments.number(0, position.x) && arguments.number(1, position.y) && arguments.number(2, position.z);
-            const bool turned = arguments.count() < 4 || arguments.number(3, yaw);
-            float pitch = state.view.pitch;
-            const bool tilted = arguments.count() < 5 || arguments.number(4, pitch);
-            if (!placed || !turned || !tilted || arguments.count() > 5)
+            if (!readThree(arguments, position))
             {
                 return false;
             }
             state.view.position = position;
-            state.view.yaw = yaw;
-            state.view.setPitch(pitch);
             state.velocity = Vec4(0.0f, 0.0f, 0.0f, 0.0f);
             if (state.walking)
             {
                 startWalking(state);
             }
+            return true;
+        }
+
+        static bool turnCamera(ViewerState& state, const Host::CommandArguments& arguments)
+        {
+            float yaw = 0.0f;
+            float pitch = state.view.pitch * kDegreesPerRadian;
+            const bool turned = arguments.number(0, yaw);
+            const bool tilted = arguments.count() < 2 || arguments.number(1, pitch);
+            if (!turned || !tilted || arguments.count() > 2)
+            {
+                return false;
+            }
+            state.view.yaw = yaw / kDegreesPerRadian;
+            state.view.setPitch(pitch / kDegreesPerRadian);
             return true;
         }
 
@@ -1718,9 +1717,9 @@ namespace
                 const bool separated = comma[0] == ',' && comma[1] == ',' && comma[2] == ',';
                 if (in.fail() || !in.eof() || !separated)
                 {
-                    throw std::runtime_error("--camera chce x,y,z,natoceni bez mezer (metry a radiany, treba 240,80,-60,-2.3)");
+                    throw std::runtime_error("--camera chce x,y,z,natoceni bez mezer (metry a stupne, treba 240,80,-60,-132)");
                 }
-                game.startOverride = Assets::SceneStart{ .position = position, .yaw = yaw };
+                game.startOverride = Assets::SceneStart{ .position = position, .yaw = yaw / kDegreesPerRadian };
             }
             else if (arg == "--torch")
             {

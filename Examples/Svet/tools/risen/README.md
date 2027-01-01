@@ -88,9 +88,9 @@ Užitečné přepínače: `export_risen.py --bez-vegetace`, `--dosah-vegetace 80
   čte beze změny a na rozsah obrazu je převede křivkou. Bažina, tábory a jeskyně jsou zóny s vlastním počasím.
 - **Jeskyně:** hra je osvětluje jen pochodněmi. Tady mají slabé světlo v barvě své mlhy a předpočítané stínění
   se zesvětlí (`MIN_SHADE` v `export_risen.py`), jinak by byly černé.
-- **Kolize:** hra naráží do vlastních zjednodušených sítí a tvarů, kterých je po umístění asi 1 milion trojúhelníků (kreslených
-  17,9). Převezme se, co stojí pevně: terén, stavby, objekty a kmeny. Dveře, předměty, postavy a spouštěče ne, takže se
-  dveřmi projde; neviditelné zábrany hry také ne. Kapsle mají jen 12 druhů poměru stran, výška i poloměr ale sedí. Bez kroku 7
+- **Kolize:** hra naráží do vlastních zjednodušených sítí a tvarů, kterých je po umístění asi 1 milion trojúhelníků (v kresleném
+  světě 17,9 milionu). Převezme se, co stojí pevně: terén, stavby, objekty a kmeny. Dveře, předměty, postavy a spouštěče ne, takže se
+  dveřmi projde; neviditelné zábrany z kvádrů a kapslí také ne (zábrana uložená jako síť se převezme). Kapsle mají jen 12 druhů poměru stran, výška i poloměr ale sedí. Bez kroku 7
   (nebo bez `kolize.json` v `include`) se naráží do kresleného světa. Ukáže je `set display collision`.
 - **Dosah a úrovně detailu** jsou v `scena.json` u každého dílu modelu; formát popisuje `GLibpp/src/Engine/Assets/SceneDescription.h`.
 - **Starší scény** (`scena.txt`, `pocasi.txt`, `castice.txt`) převede `python Examples/Svet/tools/preved_scenu.py <složka>`;
