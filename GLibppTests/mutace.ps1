@@ -91,6 +91,8 @@ $assetLoader = "GLibpp\src\Engine\Assets\AssetLoader.h"
 $mouseLook = "GLibpp\src\Platform\Win32\Window\MouseLook.h"
 $spsc = "GLibpp\src\Engine\Core\Datastruct\SpscQueue.h"
 $textureStreaming = "GLibpp\src\Engine\Render\TextureStreaming.h"
+$overlayPixel = "GLibpp\src\Engine\Render\Backend\Common\OverlayPixel.h"
+$overlayTiles = "GLibpp\src\Engine\Render\Backend\Common\OverlayTiles.h"
 $drawingState = "GLibpp\src\Engine\Render\DrawingState.h"
 $texturedLit = "GLibpp\src\Engine\Render\Backend\Common\Shaders\ShaderTexturedLit.h"
 $fragmentShader = "GLibpp\src\Engine\Render\Backend\Common\Shaders\FragmentShader.h"
@@ -4828,6 +4830,32 @@ $mutations = @(
                         held = Result{};
                         continue;
                     }   // nahrava se, pristi snimek' }) },
+
+    @{ Name = "2D: obdelnik pokryje i pixel, jehoz stred v nem nelezi"; File = $overlayPixel; Edits = @(
+        @{ Old = 'std::ceil(edge - 0.5f)'
+           New = 'std::floor(edge)' }) },
+
+    @{ Name = "2D: pruhledny texel prepise obraz"; File = $overlayPixel; Edits = @(
+        @{ Old = 'overlayMultiplied(texel >> 24, color >> 24)'
+           New = '(color >> 24)' },
+        @{ Old = 'if (texel >> 24 == 0)'
+           New = 'if (texel == 0)' }) },
+
+    @{ Name = "2D: obrazek se do zaporu neopakuje"; File = $overlayPixel; Edits = @(
+        @{ Old = 'inside += 1.0f;'
+           New = 'inside = 0.0f;' }) },
+
+    @{ Name = "2D po dlazdicich: chybi posledni sloupec dlazdic"; File = $overlayTiles; Edits = @(
+        @{ Old = 'column <= range.lastColumn'
+           New = 'column < range.lastColumn' }) },
+
+    @{ Name = "2D po dlazdicich: obracene poradi"; File = $overlayTiles; Edits = @(
+        @{ Old = 'refList[startList[tile]++] = i;'
+           New = 'refList[startList[tile]++] = spanTotal - 1 - i;' }) },
+
+    @{ Name = "2D po dlazdicich: co se neveslo, se ztrati"; File = $overlayTiles; Edits = @(
+        @{ Old = 'processed = spanQuads[i];   // tento a dalsi az priste'
+           New = '' }) },
 
     @{ Name = "nahravani: nahravac zanikne driv nez nahrane textury"; File = $textureStreaming; Edits = @(
         @{ Old = '        std::optional<Uploader> uploader;

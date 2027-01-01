@@ -518,6 +518,12 @@
     <ClInclude Include="src\Engine\Render\Backend\Common\Shaders\AlphaTested.h">
       <Filter>Zdrojové soubory\Engine\Render\Backend\Common\Shaders</Filter>
     </ClInclude>
+    <ClInclude Include="src\Engine\Render\Backend\Common\OverlayPixel.h">
+      <Filter>Zdrojové soubory\Engine\Render\Backend\Common</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Engine\Render\Backend\Common\OverlayTiles.h">
+      <Filter>Zdrojové soubory\Engine\Render\Backend\Common</Filter>
+    </ClInclude>
     <ClInclude Include="src\Engine\Render\Backend\Common\MeshResidency.h">
       <Filter>Zdrojové soubory\Engine\Render\Backend\Common</Filter>
     </ClInclude>

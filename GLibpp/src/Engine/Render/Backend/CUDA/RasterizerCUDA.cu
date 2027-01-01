@@ -1286,6 +1286,24 @@ namespace GLibpp::Render
             deviceDrawLine(p.colorPixels, p.w, p.h, s.x0, s.y0, s.x1, s.y1, s.color);
         }
 
+        // ---- 7) 2D pres obraz - vlakno na pixel ----
+
+        constexpr uint32_t kOverlayBlockSide = 16;
+
+        __global__ void kOverlay(OverlayParamsCUDA p)
+        {
+            const uint32_t insideX = blockIdx.x * kOverlayBlockSide + threadIdx.x;
+            const uint32_t insideY = blockIdx.y * kOverlayBlockSide + threadIdx.y;
+            if (insideX >= p.view.grid.width || insideY >= p.view.grid.height)
+            {
+                return;
+            }
+            const uint32_t x = p.view.grid.x + insideX;
+            const uint32_t y = p.view.grid.y + insideY;
+            uint32_t* const pixel = p.pixels + size_t(y) * p.stride + x;
+            *pixel = overlayPixelColor(p.view, x, y, *pixel);
+        }
+
         // ---- dispatch: LUT launcheru dle FragmentShaderId (zrcadlo kFragmentDispatch) ----
 
         // Kazdy shader je v tabulkach dvakrat, bez mlhy a s ni; radek se pise jednou.
@@ -1532,6 +1550,17 @@ namespace GLibpp::Render
             return;
         }
         kLines<<<1, LinesParamsCUDA::kMaxSegs, 0, stream>>>(p);
+    }
+
+    void cudaLaunchOverlay(cudaStream_t stream, const OverlayParamsCUDA& p) noexcept
+    {
+        if (!p.pixels || p.view.grid.width == 0 || p.view.grid.height == 0)
+        {
+            return;
+        }
+        const dim3 blocks((p.view.grid.width + kOverlayBlockSide - 1) / kOverlayBlockSide,
+            (p.view.grid.height + kOverlayBlockSide - 1) / kOverlayBlockSide);
+        kOverlay<<<blocks, dim3(kOverlayBlockSide, kOverlayBlockSide), 0, stream>>>(p);
     }
 
     void cudaLaunchDepthToGray(cudaStream_t stream, const float* src, uint32_t* dst, size_t count) noexcept

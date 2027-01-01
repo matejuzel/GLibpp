@@ -90,6 +90,7 @@ namespace
         { "screenshot", &GLibppTests::runScreenshotTests },
         { "vertexshader", &GLibppTests::runVertexShaderTests },
         { "fog", &GLibppTests::runFogTests },
+        { "overlay", &GLibppTests::runOverlayTests },
         { "renderer", &GLibppTests::runRendererTests },
         { "host", &GLibppTests::runHostTests },
         { "hostrun", &GLibppTests::runHostRunTests },

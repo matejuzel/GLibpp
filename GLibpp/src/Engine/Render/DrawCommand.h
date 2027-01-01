@@ -576,7 +576,7 @@ namespace GLibpp::Render
         // a s obrazem se micha. Sousedni volani se stejnym obrazkem nebo
         // pismem jsou jeden command. Obdelniku (jeden na plochu, obrazek a
         // znak) se vejde RenderSettings::overlayQuads na snimek, zbytek se
-        // vynecha a jednou za beh ohlasi. CUDA zatim 2D nekresli.
+        // vynecha a jednou za beh ohlasi.
 
         // Plocha jedne barvy.
         void drawRect(const ScreenRect& where, const Core::Color& color)

@@ -172,6 +172,8 @@
     <ClInclude Include="src\Engine\Render\Backend\Common\Shaders\Blended.h" />
     <ClInclude Include="src\Engine\Render\Backend\Common\Shaders\AlphaTested.h" />
     <ClInclude Include="src\Engine\Render\Backend\Common\MeshResidency.h" />
+    <ClInclude Include="src\Engine\Render\Backend\Common\OverlayPixel.h" />
+    <ClInclude Include="src\Engine\Render\Backend\Common\OverlayTiles.h" />
     <ClInclude Include="src\Engine\Render\RipMap.h" />
     <ClInclude Include="src\Engine\Render\Backend\Common\Shaders\ShaderUvDebug.h" />
     <ClInclude Include="src\Engine\Core\Color.h" />

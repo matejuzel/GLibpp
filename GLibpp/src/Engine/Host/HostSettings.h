@@ -77,7 +77,7 @@ namespace GLibpp::Host
         // nedostane, az dalsi. Pravidla podrobne u WindowWin32::enableMouseLook.
         bool mouseLook = false;
 
-        // Konzole s prikazy hry; vychozi vypnuta. CUDA ji zatim nekresli.
+        // Konzole s prikazy hry; vychozi vypnuta.
         ConsoleSettings console;
 
         // Hra cte psany text (Input::TextInput, LogicStep::input.text), treba

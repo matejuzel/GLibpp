@@ -7,6 +7,7 @@
 #include "AxisLine.h"
 #include "DefaultLight.h"
 #include "Fog.h"
+#include "OverlayTiles.h"
 
 #include <cuda_runtime_api.h>
 #include <cstdint>
@@ -204,6 +205,17 @@ namespace GLibpp::Render
     };
 
     void cudaLaunchLines(cudaStream_t stream, const LinesParamsCUDA& p) noexcept;
+
+    // 2D pres obraz: obdelniky roztridene do dlazdic (OverlayTiles). Vsechny
+    // ukazatele miri do pameti karty.
+    struct OverlayParamsCUDA
+    {
+        uint32_t* pixels = nullptr;          // levy horni pixel viewportu
+        uint32_t stride = 0;                 // sirka targetu v pixelech
+        OverlayTileView view;
+    };
+
+    void cudaLaunchOverlay(cudaStream_t stream, const OverlayParamsCUDA& p) noexcept;
 
     // vizualizace hloubky: float NDC z -> grayscale ARGB (near svetla, far
     // cerna, gamma 1/4 pres dvoji sqrt - stejny vzorec jako convertDepthToGray*

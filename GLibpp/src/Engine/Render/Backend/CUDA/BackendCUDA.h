@@ -18,6 +18,7 @@
 #include "Color.h"
 #include "RenderTargetCUDA.h"
 #include "Log.h"
+#include "OverlayTiles.h"
 #include "ProjectAxes.h"
 #include "ResidencyCUDA.h"
 #include "RasterizerCUDA.h"
@@ -26,8 +27,12 @@
 #include "TextureUploaderCUDA.h"
 
 #include <cuda_runtime_api.h>
+#include <algorithm>
 #include <bit>
+#include <cstddef>
 #include <cstring>     // memcpy (matice do kernel parametru)
+#include <new>
+#include <optional>
 #include <stdexcept>
 #include <string>
 
@@ -42,6 +47,8 @@ namespace GLibpp::Render
 
         // do titulku okna; musi souhlasit s Host::backendName
         static constexpr const char* kBackendName = "CUDA";
+
+        static constexpr BackendFeatures kFeatures{ .overlay = true };
 
         // nahravac streamovanych textur mimo render vlakno (TextureUpload.h)
         using TextureUploader = TextureUploaderCUDA;
@@ -127,6 +134,17 @@ namespace GLibpp::Render
         CudaPinnedMemory<DrawEntryCUDA> hEntries;    // pinned staging, ktery plni host
         uint32_t entryArenaUsed = 0;    // radku v polovine aktualniho snimku
         uint32_t entryArenaBase = 0;    // zacatek poloviny aktualniho snimku (0 nebo kEntryArenaSlots / 2)
+
+        // 2D pres obraz (drawQuads): obdelniky roztridi procesor do pripnute
+        // pameti a odtud jdou na kartu. Poloviny se stridaji po snimcich jako u
+        // tabulky vykresleni (entryArenaBase), ze stejneho duvodu.
+        static constexpr size_t kOverlayArenaHalf = size_t(1) << 18;   // jedno plne kolo; vic ceka na kartu
+        static_assert(OverlayTiles::kMaxSpans * sizeof(OverlaySpan)
+            + (OverlayTiles::kMaxTiles + 1 + OverlayTiles::kMaxRefs) * sizeof(uint32_t) <= kOverlayArenaHalf);
+        std::optional<OverlayTiles> overlayTiles;   // od konstruktoru vzdy vyplnene
+        CudaDeviceMemory<std::byte> dOverlay;
+        CudaPinnedMemory<std::byte> hOverlay;
+        size_t overlayArenaUsed = 0;   // bajtu v polovine aktualniho snimku
 
         // Soubeh CPU a GPU v presentu: snimek N zaradi kopii do h_present[N % 2]
         // a zapise frameDone[N % 2]; obraz snimku N-1 se ukaze az ve snimku N,
@@ -267,6 +285,74 @@ namespace GLibpp::Render
                 entryArenaUsed = 0;
             }
             return entryArenaBase + entryArenaUsed++;
+        }
+
+        // Obrazek pro 2D v pameti karty; pixels == nullptr = nema obsah.
+        struct OverlayImage
+        {
+            const uint32_t* pixels = nullptr;
+            uint32_t width = 0;
+            uint32_t height = 0;
+        };
+
+        OverlayImage overlayImage(Assets::TextureHandle texture) noexcept
+        {
+            const auto* const found = residency.textureRefs.find(texture);
+            if (!found)
+            {
+                return {};
+            }
+            if (found->streamed)
+            {
+                return { found->dRipTexels, found->width, found->height };   // uroven 0 lezi na zacatku
+            }
+            if (!residency.targets.isValid(found->target))
+            {
+                return {};
+            }
+            const Target& target = residency.targets.get(found->target);
+            if (target.broken)
+            {
+                return {};
+            }
+            return { target.d_pixels, target.descriptor.width, target.descriptor.height };
+        }
+
+        // Posle roztridene obdelniky (overlayTiles) na kartu a doplni jejich
+        // adresy do p. false = backend je rozbity.
+        bool uploadOverlay(OverlayParamsCUDA& p) noexcept
+        {
+            const size_t spanBytes = overlayTiles->spanCount() * sizeof(OverlaySpan);
+            const size_t startBytes = overlayTiles->startCount() * sizeof(uint32_t);
+            const size_t refBytes = overlayTiles->refCount() * sizeof(uint32_t);
+            const size_t bytes = spanBytes + startBytes + refBytes;
+            if (overlayArenaUsed + bytes > kOverlayArenaHalf)
+            {
+                // plna polovina v jednom snimku: pockat, az karta predchozi casti precte
+                if (!cudaCheck(cudaStreamSynchronize(stream), "fence pameti pro 2D"))
+                {
+                    deviceBroken = true;
+                    return false;
+                }
+                overlayArenaUsed = 0;
+            }
+            const size_t offset = presentParity * kOverlayArenaHalf + overlayArenaUsed;
+            overlayArenaUsed += bytes;
+            std::byte* const host = hOverlay + offset;
+            std::byte* const device = dOverlay + offset;
+            std::memcpy(host, overlayTiles->spans(), spanBytes);
+            std::memcpy(host + spanBytes, overlayTiles->starts(), startBytes);
+            std::memcpy(host + spanBytes + startBytes, overlayTiles->refs(), refBytes);
+            if (!cudaCheck(cudaMemcpyAsync(device, host, bytes, cudaMemcpyHostToDevice, stream), "2D: kopie obdelniku"))
+            {
+                deviceBroken = true;
+                return false;
+            }
+            p.view.grid = overlayTiles->grid();
+            p.view.spans = reinterpret_cast<const OverlaySpan*>(device);
+            p.view.starts = reinterpret_cast<const uint32_t*>(device + spanBytes);
+            p.view.refs = reinterpret_cast<const uint32_t*>(device + spanBytes + startBytes);
+            return true;
         }
 
         // Odesle otevrenou davku: pripravi scratch a seznam velkych
@@ -453,6 +539,27 @@ namespace GLibpp::Render
                 throw std::runtime_error("BackendCUDA: alokace pinned tabulky vykresleni selhala");
             }
             hEntries.reset(static_cast<DrawEntryCUDA*>(he));
+
+            try
+            {
+                overlayTiles.emplace();
+            }
+            catch (const std::bad_alloc&)
+            {
+                throw std::runtime_error("BackendCUDA: alokace pameti pro 2D selhala");
+            }
+            void* overlayDevice = nullptr;
+            if (cudaMalloc(&overlayDevice, 2 * kOverlayArenaHalf) != cudaSuccess)
+            {
+                throw std::runtime_error("BackendCUDA: alokace pameti pro 2D na karte selhala");
+            }
+            dOverlay.reset(static_cast<std::byte*>(overlayDevice));
+            void* overlayPinned = nullptr;
+            if (cudaMallocHost(&overlayPinned, 2 * kOverlayArenaHalf) != cudaSuccess)
+            {
+                throw std::runtime_error("BackendCUDA: alokace pripnute pameti pro 2D selhala");
+            }
+            hOverlay.reset(static_cast<std::byte*>(overlayPinned));
         }
 
         ~BackendCUDA()
@@ -783,6 +890,55 @@ namespace GLibpp::Render
             cudaLaunchLines(stream, lines);
         }
 
+        void drawQuads(const DrawingState& drawingState, const OverlayQuad* quads, uint32_t count) noexcept
+        {
+            if (!flushDraws() || !residency.targets.isValid(drawingState.framebufferHandle))
+            {
+                return;   // 2D se kresli az po tom, co bylo pred nim
+            }
+            Target& target = residency.targets.get(drawingState.framebufferHandle);
+            if (target.broken || !target.d_pixels)
+            {
+                return;
+            }
+            const bool hasImage = drawingState.texture != Assets::TEXTURE_HANDLE_INVALID;
+            const OverlayImage image = hasImage ? overlayImage(drawingState.texture) : OverlayImage{};
+            if (hasImage && (!image.pixels || image.pixels == target.d_pixels))
+            {
+                return;
+            }
+            const Viewport viewport = drawingState.getViewport();
+            const uint32_t targetWidth = target.descriptor.width;
+            const uint32_t targetHeight = target.descriptor.height;
+            if (viewport.x >= targetWidth || viewport.y >= targetHeight)
+            {
+                return;
+            }
+            const uint32_t width = (std::min)(viewport.width, targetWidth - viewport.x);
+            const uint32_t height = (std::min)(viewport.height, targetHeight - viewport.y);
+
+            OverlayParamsCUDA p;
+            p.pixels = target.d_pixels + size_t(viewport.y) * targetWidth + viewport.x;
+            p.stride = targetWidth;
+            p.view.image = image.pixels;
+            p.view.imageWidth = image.width;
+            p.view.imageHeight = image.height;
+            uint32_t done = 0;
+            while (done < count)
+            {
+                done += overlayTiles->build(quads + done, count - done, width, height);
+                if (overlayTiles->spanCount() == 0)
+                {
+                    continue;
+                }
+                if (!uploadOverlay(p))
+                {
+                    return;
+                }
+                cudaLaunchOverlay(stream, p);
+            }
+        }
+
         void clear(const DrawingState& drawingState) noexcept
         {
             if (!flushDraws())
@@ -897,6 +1053,7 @@ namespace GLibpp::Render
             presentParity = prev;
             entryArenaBase = prev * (kEntryArenaSlots / 2);
             entryArenaUsed = 0;
+            overlayArenaUsed = 0;
             return shown;
         }
 
