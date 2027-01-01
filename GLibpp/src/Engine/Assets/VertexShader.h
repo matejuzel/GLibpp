@@ -61,6 +61,11 @@ namespace GLibpp::Assets
     // o posun nesouhlasi s obrazem a na hranici pasem preskoci. Co lezi v klidu
     // tesne za okrajem pasma, do nej stin nevrhne, ani kdyz ho posun prisune.
     //
+    // Ci posun se mezi snimky skoro nemeni (zakriveni zeme), prida k tomu
+    //     static constexpr bool kSteady = true;
+    // a ve stinu se posune i v techto pasmech. Slibuje tim, ze za
+    // farInterval snimku se bod pohne mnohem min, nez je texel pasma.
+    //
     // Kdo ma jit dohromady s posunutim povrchu (Material::displacement), prida
     //     static constexpr bool kDisplaceable = true;
     // Pocita se pak az z posunuteho bodu, i z tech, ktere pri deleni

@@ -31,6 +31,12 @@
 // "earthRadius" je v kilometrech, bez nej stredni polomer skutecne Zeme. Mensi = svet
 // se driv ztraci za obzorem.
 //
+// "surveyed" je namereny povrch nejpresnejsi site (Funkce-106, jen Direct3D 12): slozka s
+// mapou <kus>.png pro kazdy kus, ktery ji ma (tools/tatry/zmereny.py), rozsah vysek v ni, do
+// kolika metru od kamery se kresli a jak jemne (Render::Displacement):
+//   "surveyed": { "folder": "zmereny", "depth": 13.9, "range": 1500, "detail": 0.5 }
+// Kus s ni se kresli podle ni, ostatni s "displacement"; prepina se to za behu.
+//
 // Povinne jsou "blocks", "levels" a "textures". Do terenu se neda narazit ani po
 // nem chodit, drzi jen kameru nad sebou.
 
@@ -79,8 +85,20 @@ namespace Terrain
     inline constexpr size_t kMaxLevels = 4;
     inline constexpr size_t kMaxBlocks = 1024;      // pro tolik kusu nese stav volbu urovne
     inline constexpr float kLongestLevel = 60000.0f;   // m
+    inline constexpr float kLongestRelief = 3000.0f;    // m, meze "surveyed"
+    inline constexpr float kFinestRelief = 0.1f;
+    inline constexpr float kCoarsestRelief = 10.0f;
     inline constexpr float kSmallestEarth = 50.0f;      // km, polomer
     inline constexpr float kLargestEarth = 1000000.0f;
+
+    // Jak se zblizka kresli povrch nejpresnejsi site.
+    enum class Relief : uint8_t
+    {
+        Combined,   // namereny tvar, kde je ("surveyed"), a na nem vypocitana hrubost
+        Measured,   // jen namereny, kde je; jinde vypocitana
+        Rock,       // vsude vypocitany vzorek skaly ("displacement")
+        None,       // jen sit
+    };
 
     // Co se na terenu meni za behu; patri do stavu sveta, proto zadna halda.
     struct View
@@ -91,6 +109,9 @@ namespace Terrain
         bool curved = true;                      // zakriveni Zeme
         float earthRadius = kEarthRadiusMeters / 1000.0f;   // km
         float refraction = kStandardRefraction;
+        Relief relief = Relief::Combined;
+        float surveyedRange = 1500.0f;           // m od kamery
+        float surveyedDetail = 0.5f;             // m, nejkratsi delena hrana
         bool showsTextureQuality = false;        // cim lepsi textura se kresli, tim cervenejsi
     };
 
@@ -204,10 +225,15 @@ namespace Terrain
             return m_blocks.empty();
         }
 
-        // nejvic prikazu, ktere prida draw
+        // nejvic prikazu, ktere prida setCasterCurvature a draw
         size_t drawListCapacity() const
         {
-            return m_blocks.size() + 1;
+            return m_blocks.size() + 4;   // parametry shaderu zeme a stinici zeme, dvakrat nastaveni reliefu
+        }
+
+        bool hasSurveyed() const
+        {
+            return !m_surveyedFolder.empty();
         }
 
         size_t levelCount() const
@@ -220,10 +246,8 @@ namespace Terrain
             return m_start;
         }
 
-        // Co z terenu vrha stin: site urovne "castsShadow" bez zakriveni Zeme, protoze
-        // objekty s vertex shaderem, ktery hybe vrcholy, stin nevrhaji. Kreslena zem
-        // proto lezi pod tou, ktera stini (na 10 km o 7 m, na 30 km o 61 m); do 10 km
-        // to prekryje odsazeni stinu, dal uz hrebeny neprave ztmavnou.
+        // Co z terenu vrha stin: site urovne "castsShadow", zakrivene jako ty kreslene
+        // (setCasterCurvature).
         std::vector<Assets::MeshInstance> shadowCasters(Assets::ResourceManager& resources) const
         {
             std::vector<Assets::MeshInstance> casters;
@@ -233,6 +257,7 @@ namespace Terrain
             }
             const Assets::MaterialHandle material = resources.materialRegister({
                 .shader = Assets::FragmentShaderId::Solid,
+                .vertexShader = &Assets::kVertexProgram<VertexEarthCurvatureCaster>,
             });
             casters.reserve(m_blocks.size());
             for (const Block& block : m_blocks)
@@ -295,6 +320,21 @@ namespace Terrain
             return view.curved ? earthBend(view.earthRadius * 1000.0f, view.refraction) : 0.0f;
         }
 
+        // Zakriveni zeme, ktera vrha stin; pred kazdym DrawList::castShadows.
+        void setCasterCurvature(Render::DrawList& out, const View& view, const Vec4& camera) const
+        {
+            if (!m_shadowLevel || m_blocks.empty())
+            {
+                return;
+            }
+            out.setVertexParams<VertexEarthCurvatureCaster>({
+                .bend = bendOf(view),
+                .viewerX = camera.x,
+                .viewerY = camera.y,
+                .viewerZ = camera.z,
+            });
+        }
+
         // Nastavi parametry sveho vertex shaderu: kdo kresli po terenu jinym shaderem s
         // parametry, musi je nastavit znovu (DrawList::setVertexParams).
         void draw(Render::DrawList& out, const View& view, const Vec4& camera, const Render::Displacement& displacement) const
@@ -304,15 +344,38 @@ namespace Terrain
                 return;
             }
             out.setVertexParams<VertexEarthCurvature>({ .bend = bendOf(view) });
+            bool anySurveyed = false;
             for (size_t i = 0; i < m_blocks.size(); ++i)
             {
                 const Block& block = m_blocks[i];
                 const size_t level = view.level[i];
+                if (drawsSurveyed(block, view, level, camera))
+                {
+                    anySurveyed = true;
+                    continue;
+                }
                 // Delit trojuhelniky stoji na karte cas, i kdyz je kus cely za dosahem reliefu.
-                const bool displaced = level == 0 && block.hasRelief && displacement.scale > 0.0f
-                    && block.distanceTo(camera) < displacement.reach;
+                const bool displaced = level == 0 && block.hasRelief && view.relief != Relief::None
+                    && displacement.scale > 0.0f && block.distanceTo(camera) < displacement.reach;
                 out.drawMesh(Mtx4::Identity(), displaced ? block.relief : block.levels[level]);
             }
+            if (!anySurveyed)
+            {
+                return;
+            }
+            out.setDisplacement({
+                .scale = view.relief == Relief::Combined ? displacement.scale : 0.0f,
+                .reach = view.surveyedRange,
+                .finest = view.surveyedDetail,
+            });
+            for (size_t i = 0; i < m_blocks.size(); ++i)
+            {
+                if (drawsSurveyed(m_blocks[i], view, view.level[i], camera))
+                {
+                    out.drawMesh(Mtx4::Identity(), m_blocks[i].surveyed);
+                }
+            }
+            out.setDisplacement(displacement);
         }
 
     private:
@@ -337,6 +400,8 @@ namespace Terrain
             std::array<Assets::MeshInstance, kMaxLevels> levels;
             Assets::MeshInstance relief;      // nejpresnejsi sit s posunutym povrchem
             bool hasRelief = false;
+            Assets::MeshInstance surveyed;    // a s povrchem podle namerene mapy
+            bool hasSurveyed = false;
             std::vector<Assets::TextureHandle> slots;   // mista podle m_streamed; INVALID = kus ji nema
             std::vector<std::string> files;             // a jejich soubory
 
@@ -368,12 +433,19 @@ namespace Terrain
             }
         };
 
+        static bool drawsSurveyed(const Block& block, const View& view, size_t level, const Vec4& camera)
+        {
+            return level == 0 && block.hasSurveyed
+                && (view.relief == Relief::Combined || view.relief == Relief::Measured)
+                && block.distanceTo(camera) < view.surveyedRange;
+        }
+
         // ---- popis ----
 
         void readDescription(const Core::JsonValue& section)
         {
             Assets::warnUnknownMembers(section, "terrain", { "blocks", "levels", "textures", "specular", "shininess",
-                "displacement", "heights", "clearance", "earthCurvature", "earthRadius", "refraction" });
+                "displacement", "surveyed", "heights", "clearance", "earthCurvature", "earthRadius", "refraction" });
             for (const Core::JsonValue& name : section.required("blocks").items())
             {
                 m_names.push_back(name.text());
@@ -392,6 +464,14 @@ namespace Terrain
                 m_reliefMap = relief.required("map").text();
                 m_reliefDepth = relief.required("depth").real();
                 m_reliefTile = relief.required("tile").real();
+            }
+            if (const Core::JsonValue surveyed = section.find("surveyed"))
+            {
+                Assets::warnUnknownMembers(surveyed, "surveyed", { "folder", "depth", "range", "detail" });
+                m_surveyedFolder = surveyed.required("folder").text();
+                m_surveyedDepth = surveyed.required("depth").real();
+                m_start.surveyedRange = surveyed.required("range").realIn(1.0f, kLongestRelief);
+                m_start.surveyedDetail = surveyed.required("detail").realIn(kFinestRelief, kCoarsestRelief);
             }
             if (const Core::JsonValue heights = section.find("heights"))
             {
@@ -485,6 +565,16 @@ namespace Terrain
             return m_textureFolder + "/" + block + suffix;
         }
 
+        std::string surveyFile(const std::string& block) const
+        {
+            return m_surveyedFolder + "/" + block + ".png";
+        }
+
+        bool hasSurvey(const Assets::AssetLoader& assets, const std::string& block) const
+        {
+            return !m_surveyedFolder.empty() && assets.exists(surveyFile(block));
+        }
+
         // Soubory vsech kusu najednou na vice vlaknech.
         void prepareFiles(Host::SetupContext& context) const
         {
@@ -497,6 +587,10 @@ namespace Terrain
                     meshes.push_back(meshFile(context.assets, level, name));
                 }
                 images.push_back(textureFile(name, m_baseSuffix));
+                if (hasSurvey(context.assets, name))
+                {
+                    images.push_back(surveyFile(name));
+                }
             }
             context.assets.prepare(meshes, images, context.tasks);
         }
@@ -532,6 +626,32 @@ namespace Terrain
                 block.relief = block.levels[0];
                 block.relief.material = context.resources.materialRegister(displaced);
                 block.hasRelief = true;
+            }
+            if (hasSurvey(context.assets, name))
+            {
+                // krajni body mapy lezi presne na krajnich vrcholech site, obdelnik presahuje o pul bodu (1 m)
+                const Geometry::MeshBounds& bounds = context.resources.meshBounds(block.levels[0].mesh);
+                const Assets::TextureHandle map = context.assets.texture(surveyFile(name));
+                const Assets::TextureData& points = context.resources.textureGet(map);
+                const float columns = bounds.max.x - bounds.min.x + 1.0f;
+                const float rows = bounds.max.z - bounds.min.z + 1.0f;
+                if (std::fabs(columns - float(points.width)) > 0.01f || std::fabs(rows - float(points.height)) > 0.01f)
+                {
+                    Core::Log::warning("Teren: namereny povrch '%s' ma %u x %u bodu, kus site je na %.1f x %.1f - bude posunuty",
+                                       name.c_str(), points.width, points.height, columns, rows);
+                }
+                Assets::Material measured = block.hasRelief ? context.resources.materialGet(block.relief.material) : plain;
+                measured.measured = {
+                    .map = map,
+                    .heightRange = m_surveyedDepth,
+                    .x = bounds.min.x - 0.5f,
+                    .z = bounds.min.z - 0.5f,
+                    .width = columns,
+                    .depth = rows,
+                };
+                block.surveyed = block.levels[0];
+                block.surveyed.material = context.resources.materialRegister(measured);
+                block.hasSurveyed = true;
             }
             return block;
         }
@@ -619,6 +739,8 @@ namespace Terrain
         std::string m_reliefMap;                   // prazdna = bez reliefu
         float m_reliefDepth = 0.0f;                // m
         float m_reliefTile = 1.0f;                 // m
+        std::string m_surveyedFolder;              // prazdna = bez namereneho povrchu
+        float m_surveyedDepth = 0.0f;              // m
         std::string m_heightsFile;
         float m_clearance = 15.0f;                 // m
         View m_start;

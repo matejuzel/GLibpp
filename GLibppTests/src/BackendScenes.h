@@ -850,6 +850,12 @@ namespace BackendScenes
         float push = 1.0f;                  // sila posunu ve vrcholech
         bool leftFixed = false;             // vrcholy vlevo maji nulu
         uint32_t customCount = 3;
+        bool area = false;                  // misto toho namerena mapa pres obdelnik areaWidth x 16 kolem stredu meshe (Material::measured)
+        float areaWidth = 8.0f;
+        bool areaLost = false;              // jeji mapa chybi
+        float side = 0.0f;                  // o kolik je ctverec vpravo od stredu obrazu
+        float rough = 0.0f;                 // a na ni displacement s vyskou 255
+        uint32_t normal = 0x808080u;        // jeji barva
         float shift = 0.0f;                 // o kolik je mesh ve svych souradnicich posunuty
         float away = 6.0f;
         float scale = 1.0f;                 // meritko modelu
@@ -919,13 +925,21 @@ namespace BackendScenes
                 uint32_t height = want.ramp ? 4u * x + 2u : uint32_t(x < 32 ? want.low : want.high);
                 if (want.ridge)
                 {
-                    height = y < 6 || y >= 58 ? 255u : 128u;
+                    // stred ctverce je v namerene mape uprostred, v opakovane na okraji
+                    const bool onRidge = want.area ? y >= 26 && y < 38 : y < 6 || y >= 58;
+                    height = onRidge ? 255u : 128u;
                 }
-                return (height << 24) | 0x00FFFFFFu;
+                return (height << 24) | (want.area ? want.normal : 0x00FFFFFFu);
             });
+            if (want.area)
+            {
+                s.drawingState.measured = { .map = want.areaLost ? Assets::TEXTURE_HANDLE_INVALID : s.drawingState.texture, .heightRange = want.amount,
+                    .x = want.shift - 0.5f * want.areaWidth, .z = -8.0f, .width = want.areaWidth, .depth = 16.0f };
+                s.texture(4, 4, [](uint32_t, uint32_t) { return 0xFFFFFFFFu; });
+            }
             s.drawingState.displacementMap = s.drawingState.texture;
             s.drawingState.texture = Assets::TEXTURE_HANDLE_INVALID;
-            s.drawingState.displacement = want.amount;
+            s.drawingState.displacement = want.area ? want.rough : want.amount;
             s.drawingState.displacementTile = want.tile;
             s.drawingState.displacementReach = want.reach;
             s.drawingState.displacementFinest = 0.25f;
@@ -943,7 +957,7 @@ namespace BackendScenes
                 s.drawingState.vertexShader = &Assets::kVertexProgram<VertexWind>;
                 s.backend.vertexShaderRegister(*s.drawingState.vertexShader);
             }
-            s.draw(mesh, Mtx4::Translation(0.0f, 0.0f, -want.away) * Mtx4::RotationY(want.turn)
+            s.draw(mesh, Mtx4::Translation(want.side, 0.0f, -want.away) * Mtx4::RotationY(want.turn)
                        * Mtx4::Translation(-want.shift * want.scale, 0.0f, 0.0f) * Mtx4::Scaling(want.scale) * facing,
                    Core::Color(250, 200, 100));
         }, want.samples);
@@ -989,6 +1003,39 @@ namespace BackendScenes
         drawn({ .axis = 1, .low = 0, .high = 255 }, halfAt(5.0f), halfAt(7.0f), "povrch miri po Y");
         drawn({ .axis = 0, .low = 0, .high = 255 }, halfAt(7.0f), halfAt(5.0f), "povrch miri po X");
         drawn({ .leftFixed = true }, halfAt(6.0f), halfAt(5.0f), "vrcholy s nulou drzi");
+
+        // namereny povrch: x = -2 lezi v jeji leve pulce, x = 2 v prave; ctverec lezi a miri ke kamere osou Y
+        const DisplacedScene survey{ .axis = 1, .low = 0, .high = 255, .push = 0.0f, .area = true, .shift = 100.0f };
+        drawn(survey, halfAt(7.0f), halfAt(5.0f), "namereny povrch se posouva po Y i bez smeru ve vrcholech");
+        DisplacedScene bordered = survey;
+        bordered.areaWidth = 4.0f;
+        drawn(bordered, halfAt(7.0f), halfAt(5.0f), "na okraji mapy plati krajni hodnota, ne protejsi");
+        DisplacedScene upright = survey;
+        upright.axis = 2;
+        both(upright, 6.0f, "a nikam jinam, at povrch miri kamkoli");
+        DisplacedScene beyond = survey;
+        beyond.low = 255;
+        beyond.high = 255;
+        both(beyond, 5.0f, "namereny povrch cely zvednuty");
+        DisplacedScene combined = beyond;
+        combined.amount = 1.0f;
+        combined.push = 1.0f;
+        combined.rough = 3.0f;
+        both(combined, 4.0f, "hrubost se polozi na namereny povrch");
+        DisplacedScene ridge = beyond;
+        ridge.ridge = true;
+        both(ridge, 5.0f, "trojuhelniky namereneho povrchu se deli i bez smeru ve vrcholech");
+        DisplacedScene lost = combined;
+        lost.areaLost = true;
+        both(lost, 4.5f, "bez namerene mapy zustane jen hrubost");
+        DisplacedScene sunken = survey;
+        sunken.high = 0;
+        sunken.amount = 6.0f;
+        sunken.side = 7.0f;
+        check(extentOf(displacedPicture<Hardware>(sunken)).right > 0, who + "co se do zaberu teprve posune, se neodrizne");
+        DisplacedScene distant = beyond;
+        distant.reach = 5.0f;
+        both(distant, 6.0f, "namereny povrch za dosahem zustane puvodni");
 
         // vertex shader klienta se pocita az z posunuteho bodu: ctverec posunuty ke
         // kamere klesne tolik co obycejny ctverec na tomtez miste
@@ -1037,6 +1084,21 @@ namespace BackendScenes
         weaker.amount = 8.0f;
         weaker.push = 0.5f;
         lit(weaker, 0.5f, "sklon pocita se silou posunu");
+
+        // normala z namerene mapy: (0.6, 0.8, 0) v osach meshe; ctverec miri osou Y ke kamere
+        DisplacedScene measured{ .axis = 1, .low = 128, .high = 128, .area = true, .shader = FragmentShaderId::Lambert };
+        const int kept = center(displacedPicture<Hardware>(measured));
+        measured.amount = 0.0f;
+        const int original = center(displacedPicture<Hardware>(measured));
+        check(std::abs(kept - original) <= 2, who + "seda v mape necha puvodni normalu (" + std::to_string(kept) + ", " + std::to_string(original) + ")");
+        measured.turn = std::atan(0.75f);
+        const int turned = center(displacedPicture<Hardware>(measured));
+        measured.turn = 0.0f;
+        measured.amount = 2.0f;
+        measured.normal = 0xCCE680u;
+        const int fromMap = center(displacedPicture<Hardware>(measured));
+        check(std::abs(fromMap - turned) <= 4 && std::abs(fromMap - original) > 20, who + "normalu nese namerena mapa ("
+            + std::to_string(fromMap) + "; ma byt " + std::to_string(turned) + ", puvodni " + std::to_string(original) + ")");
 
         // dva sousedni kusy s ruznym delenim na trojuhelniky, i s opacnym poradim vrcholu
         enum class Pieces { Neighbours, Layered, PlainNeighbour };

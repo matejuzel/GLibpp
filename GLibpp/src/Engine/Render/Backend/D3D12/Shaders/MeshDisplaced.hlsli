@@ -28,6 +28,12 @@ struct Division
 static const float kMostParts = 64.0;       // vic karta neumi
 static const float kFinestShare = 0.125;    // v teto casti dosahu je deleni nejjemnejsi, dal hrubne se vzdalenosti
 
+// povrch se posouva podle namerene mapy (Material::measured)
+bool measures()
+{
+    return u[41].x > 0.0;
+}
+
 // jak dlouha ma byt hrana trojuhelniku v teto vzdalenosti od kamery
 float partLength(float distance)
 {

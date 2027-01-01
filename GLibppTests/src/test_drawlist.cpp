@@ -155,6 +155,7 @@ namespace
             float displacement = 0.0f;
             TextureHandle displacementMap = Assets::TEXTURE_HANDLE_INVALID;
             float displacementTile = 1.0f;
+            Assets::Material::MeasuredSurface measured;
             float displacementReach = Render::Displacement{}.reach;
             float displacementFinest = Render::Displacement{}.finest;
             float secondNormalScale = 0.0f;
@@ -318,6 +319,7 @@ namespace
             s.displacement = drawingState.displacement;
             s.displacementMap = drawingState.displacementMap;
             s.displacementTile = drawingState.displacementTile;
+            s.measured = drawingState.measured;
             s.displacementReach = drawingState.displacementReach;
             s.displacementFinest = drawingState.displacementFinest;
             s.secondNormalScale = drawingState.secondNormalScale;
@@ -396,6 +398,7 @@ namespace
             && a.softDistance == b.softDistance
             && a.distortion == b.distortion && a.parallaxDepth == b.parallaxDepth
             && a.displacement == b.displacement && a.displacementMap == b.displacementMap && a.displacementTile == b.displacementTile
+            && a.measured == b.measured
             && a.displacementReach == b.displacementReach && a.displacementFinest == b.displacementFinest
             && a.secondNormalScale == b.secondNormalScale
             && a.nearFadeStart == b.nearFadeStart
@@ -493,7 +496,7 @@ namespace
                 .vertexShader = &Assets::kVertexProgram<VertexEarthCurvature> });
             // s alfa testem: prehrani ho musi predat zarizeni stejne jako shader
             const Assets::MaterialHandle textured = res.materialRegister({ .shader = FragmentShaderId::TexturedLit,
-                .texture = texStatic, .alphaTest = true, .cullBack = true, .normalMap = texSame, .normalStrength = 2.0f, .parallaxDepth = 0.0625f, .displacement = 0.375f, .displacementMap = texStatic, .displacementTile = 2.5f, .specular = 0.25f, .shininess = 80.0f, .softDistance = 1.5f, .secondNormalScale = 1.75f, .distortion = 0.125f,
+                .texture = texStatic, .alphaTest = true, .cullBack = true, .normalMap = texSame, .normalStrength = 2.0f, .parallaxDepth = 0.0625f, .displacement = 0.375f, .displacementMap = texStatic, .displacementTile = 2.5f, .measured = { .map = texStatic, .heightRange = 5.0f, .x = 1.0f, .z = 2.0f, .width = 3.0f, .depth = 4.0f }, .specular = 0.25f, .shininess = 80.0f, .softDistance = 1.5f, .secondNormalScale = 1.75f, .distortion = 0.125f,
                 .nearFadeStart = 1.25f, .nearFadeEnd = 0.5f });
             const Assets::MaterialHandle texturedCopy = res.materialRegister({ .shader = FragmentShaderId::TexturedLit,
                 .texture = texStatic, .alphaTest = true, .cullBack = true });
@@ -669,6 +672,7 @@ namespace
             e.state.displacement = material.displacement * displacement.scale;
             e.state.displacementMap = material.displacementMap;
             e.state.displacementTile = material.displacementTile;
+            e.state.measured = material.measured;
             e.state.displacementReach = displacement.reach;
             e.state.displacementFinest = displacement.finest;
             e.state.secondNormalScale = material.secondNormalScale;
@@ -2166,6 +2170,14 @@ namespace GLibppTests
         check(play(veils).items == 1, "odrezani: totez pro pruhlednou polozku sady");
 
         // dosah 30: ctverec 20 pred kamerou se posouva, 40 uz ne; pruhledne stejne
+        const Assets::MaterialHandle surveyed = res.materialRegister({ .measured = { .map = heights, .heightRange = 2.0f, .width = 1.0f, .depth = 1.0f } });
+        const Assets::MaterialHandle surveyedVeil = res.materialRegister({
+            .blend = true,
+            .measured = { .map = heights, .heightRange = 2.0f, .width = 1.0f, .depth = 1.0f },
+        });
+        check(one(MeshInstance{ quad, Mtx4::Translation(0.0f, 2.5f, 0.0f), Color(7, 7, 7), surveyed }, Mtx4::Identity()) == 1
+              && one(MeshInstance{ quad, Mtx4::Translation(0.0f, 3.5f, 0.0f), Color(7, 7, 7), surveyed }, Mtx4::Identity()) == 0,
+            "odrezani: namereny povrch smi presahnout mesh o pulku rozsahu");
         const auto displacementAt = [&](float away, Assets::MaterialHandle material)
         {
             MeshInstance placed = MeshInstance{ quad, Mtx4::Translation(0.0f, 0.0f, -away), Color(7, 7, 7), material };
@@ -2179,8 +2191,36 @@ namespace GLibppTests
             MeshDrawItem arena[8];
             Render::SubmitState reports;
             Render::submitDrawList(backend, drawingState, l.begin(), l.end(), res, arena, std::size(arena), reports);
-            return backend.calls.size() == 1 ? backend.calls[0].state.displacement : -1.0f;
+            return backend.calls.size() == 1 ? backend.calls[0].state.displacement + backend.calls[0].state.measured.heightRange : -1.0f;
         };
+        check(displacementAt(20.0f, surveyed) == 2.0f && displacementAt(40.0f, surveyed) == 0.0f
+              && displacementAt(20.0f, surveyedVeil) == 2.0f && displacementAt(40.0f, surveyedVeil) == 0.0f, "namereny povrch ze sady se za dosahem nedeli");
+        {
+            // blizky kus mezi dvema vzdalenymi: at sada kresli odkudkoli, prijde po vzdalenem
+            Render::DrawList l(4);
+            l.setProjection(Mtx4::Perspective(0.9f, 4.0f / 3.0f, 0.5f, 100.0f));
+            l.drawStatic(res.staticSetRegister({ MeshInstance{ quad, Mtx4::Translation(0.0f, 0.0f, -40.0f), Color(7, 7, 7), surveyed },
+                                                 MeshInstance{ quad, Mtx4::Translation(0.0f, 0.0f, -20.0f), Color(7, 7, 7), surveyed },
+                                                 MeshInstance{ quad, Mtx4::Translation(0.0f, 0.0f, -41.0f), Color(7, 7, 7), surveyed } }));
+            RecordingBackend backend;
+            Render::DrawingState drawingState;
+            drawingState.depthbufferHandle = kDepth;
+            backend.addTarget(kDepth, 640, 480);
+            MeshDrawItem arena[8];
+            Render::SubmitState reports;
+            Render::submitDrawList(backend, drawingState, l.begin(), l.end(), res, arena, std::size(arena), reports);
+            size_t right = 0;
+            for (const auto& call : backend.calls)
+            {
+                for (const MeshDrawItem& item : call.items)
+                {
+                    const Vec4 center = item.transform * Vec4(0.0f, 0.0f, 0.0f, 1.0f);
+                    const float expected = center.z > -30.0f ? 2.0f : 0.0f;
+                    right += call.state.measured.heightRange == expected ? 1 : 0;
+                }
+            }
+            check(right == 3, "namereny povrch: blizky kus sady se posouva i po vzdalenem");
+        }
         check(displacementAt(20.0f, displaced) == 0.5f && displacementAt(40.0f, displaced) == 0.0f
               && displacementAt(20.0f, veil.material) == 0.5f && displacementAt(40.0f, veil.material) == 0.0f,
             "posunuti: co je cele za dosahem, se kresli bez nej");

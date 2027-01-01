@@ -50,6 +50,7 @@ struct VertexEarthCurvature
         float bend;
         float upX, upY, upZ;                        // jednotkovy smer nahoru ve view space
         float clipUpX, clipUpY, clipUpZ, clipUpW;   // tentyz smer v clip space
+        float centerX, centerY, centerZ;            // odkud se meri vzdalenost, ve view space
     };
 
     // Smer nahoru se bere jen z rotace pohledu - pohled bez meritka, jaky dela Camera.
@@ -57,12 +58,16 @@ struct VertexEarthCurvature
     {
         const Vec4 up = view * Vec4(0.0f, 1.0f, 0.0f, 0.0f);
         const Vec4 clip = projection * Vec4(up.x, up.y, up.z, 0.0f);
-        return { params.bend > 0.0f ? params.bend : 0.0f, up.x, up.y, up.z, clip.x, clip.y, clip.z, clip.w };
+        return { params.bend > 0.0f ? params.bend : 0.0f, up.x, up.y, up.z, clip.x, clip.y, clip.z, clip.w,
+            0.0f, 0.0f, 0.0f };   // od kamery
     }
 
-    // Pokles bodu zadaneho polohou ve view space (kamera je v pocatku).
-    static GLIB_HD float drop(const Block& b, float x, float y, float z) noexcept
+    // Pokles bodu zadaneho polohou ve view space.
+    static GLIB_HD float drop(const Block& b, float viewX, float viewY, float viewZ) noexcept
     {
+        const float x = viewX - b.centerX;
+        const float y = viewY - b.centerY;
+        const float z = viewZ - b.centerZ;
         const float height = x * b.upX + y * b.upY + z * b.upZ;
         return b.bend * (x * x + y * y + z * z - height * height);
     }
@@ -103,4 +108,34 @@ struct VertexEarthCurvature
     static constexpr const char* kName = "zakriveni Zeme";
     static constexpr const GLibpp::Assets::GlslFile* kGlsl = &GLibpp::Assets::Glsl::VertexEarthCurvature_glsl;
     static constexpr const GLibpp::Assets::DxilVertexProgram* kHlsl = &GLibpp::Assets::Hlsl::VertexEarthCurvature_hlsl;
+};
+
+// Tataz zem, kdyz vrha stin: kresli se s pohledem slunce, proto potrebuje vedet,
+// kde je kamera. Rovna by lezela nad kreslenou (na 7 km o 3 m) a ta by se od ni
+// v blizsim, presnejsim pasmu stinu zatemnila v pravouhlem poli, ktere cestuje
+// s kamerou.
+struct VertexEarthCurvatureCaster : VertexEarthCurvature
+{
+
+    struct Params
+    {
+        float bend = 0.0f;   // earthBend()
+        float viewerX = 0.0f;   // kamera ve svete
+        float viewerY = 0.0f;
+        float viewerZ = 0.0f;
+    };
+
+    static Block prepare(const Params& params, const Mtx4& view, const Mtx4& projection) noexcept
+    {
+        Block block = VertexEarthCurvature::prepare({ .bend = params.bend }, view, projection);
+        const Vec4 center = view * Vec4(params.viewerX, params.viewerY, params.viewerZ, 1.0f);
+        block.centerX = center.x;
+        block.centerY = center.y;
+        block.centerZ = center.z;
+        return block;
+    }
+
+    static constexpr bool kCastsShadow = true;
+    static constexpr bool kSteady = true;   // pri letu 150 m/s se bod 10 km daleko za 8 snimku pohne o 3 cm
+    static constexpr const char* kName = "zakriveni Zeme ve stinu";
 };

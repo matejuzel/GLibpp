@@ -530,7 +530,7 @@ namespace GLibpp::Render
                 }
             }
             geometry.drawMesh(*list, drawingState, color, depth, **mesh,
-                              slot, normalMap, displacementSlot(drawingState, **mesh), shadows ? shadows->sampled->index : ResourceViewsD3D12::kNone,
+                              slot, normalMap, surfaceMapsOf(drawingState, **mesh), shadows ? shadows->sampled->index : ResourceViewsD3D12::kNone,
                               pointShadows ? pointShadows->sampled->index : ResourceViewsD3D12::kNone,
                               rendered[2] ? rendered[2]->sampled->index : ResourceViewsD3D12::kNone, items, count, wired,
                               frameStatsOn && !shadowPass ? &counter : nullptr);
@@ -543,15 +543,28 @@ namespace GLibpp::Render
             }
         }
 
-        // Mapa vysek v tabulce textur, kNone = povrch se neposouva (Material::displacement).
-        uint32_t displacementSlot(const DrawingState& drawingState, const MeshD3D12& mesh) const noexcept
+        // Mapy, podle kterych se posouva povrch (Material::displacement a measured); bez nich zustane puvodni.
+        SurfaceMapsD3D12 surfaceMapsOf(const DrawingState& drawingState, const MeshD3D12& mesh) const noexcept
         {
-            if (!(drawingState.displacement > 0.0f) || mesh.customCount != 3 || !drawingState.vertexShader->displaceable) [[likely]]
+            SurfaceMapsD3D12 maps;
+            if (!drawingState.movesSurface() || mesh.customCount != 3 || !drawingState.vertexShader->displaceable) [[likely]]
             {
-                return ResourceViewsD3D12::kNone;
+                return maps;
             }
-            const Texture* const map = textures.find(drawingState.displacementMap);
-            return map && map->image ? map->image->slot() : ResourceViewsD3D12::kNone;
+            const auto slotOf = [this](Assets::TextureHandle wanted)
+            {
+                const Texture* const map = textures.find(wanted);
+                return map && map->image ? map->image->slot() : ResourceViewsD3D12::kNone;
+            };
+            if (drawingState.displacement > 0.0f)
+            {
+                maps.relief = slotOf(drawingState.displacementMap);
+            }
+            if (drawingState.measured.heightRange > 0.0f)
+            {
+                maps.measured = slotOf(drawingState.measured.map);
+            }
+            return maps;
         }
 
         void drawAxis(const DrawingState& drawingState, const Mtx4& transform) noexcept

@@ -102,9 +102,9 @@ namespace GLibpp::Assets
         Geometry::MeshBounds drawnBounds(MeshHandle h, const Material& material) const noexcept
         {
             Geometry::MeshBounds bounds = meshBounds(h);
-            if (material.displacement > 0.0f) [[unlikely]]
+            if (material.displacement > 0.0f || material.measured.heightRange > 0.0f) [[unlikely]]
             {
-                const float most = 0.5f * material.displacement * Material::kLargestDisplacementScale;
+                const float most = 0.5f * (material.displacement * Material::kLargestDisplacementScale + material.measured.heightRange);
                 bounds.min = Vec4(bounds.min.x - most, bounds.min.y - most, bounds.min.z - most, 1.0f);
                 bounds.max = Vec4(bounds.max.x + most, bounds.max.y + most, bounds.max.z + most, 1.0f);
             }
@@ -175,7 +175,13 @@ namespace GLibpp::Assets
             const bool normalMapOk = isNoneOrValid(material.normalMap);
             const bool heightsOk = isNoneOrValid(material.displacementMap)
                 && (material.displacementMap == TEXTURE_HANDLE_INVALID || !textures.get(material.displacementMap).dynamic);
-            const bool displacementOk = heightsOk
+            const Material::MeasuredSurface& measured = material.measured;
+            const auto positive = [](float size) { return std::isnormal(size) && size > 0.0f; };
+            const bool measuredOk = measured == Material::MeasuredSurface{}
+                || (textures.isValid(measured.map) && !textures.get(measured.map).dynamic
+                    && positive(measured.heightRange) && positive(measured.width) && positive(measured.depth)
+                    && std::isfinite(measured.x) && std::isfinite(measured.z));
+            const bool displacementOk = heightsOk && measuredOk
                 && std::isfinite(material.displacement) && material.displacement >= 0.0f
                 && std::isfinite(material.displacementTile) && material.displacementTile >= Material::kSmallestDisplacementTile;
             const bool numbersOk = material.alphaThreshold >= 0.0f && material.alphaThreshold <= 1.0f
@@ -515,6 +521,8 @@ namespace GLibpp::Assets
             const bool displaceable = material.vertexShader->displaceable;
             warnIdle(material.displacement > 0.0f && (material.displacementMap == TEXTURE_HANDLE_INVALID || !displaceable), IdleProperty::Displacement,
                      handle, "displacement: plati jen s displacementMap a vertex shaderem, ktery ho dovoli (kDisplaceable)");
+            warnIdle(material.measured.heightRange > 0.0f && !displaceable, IdleProperty::Measured, handle,
+                     "measured: plati jen s vertex shaderem, ktery ho dovoli (kDisplaceable)");
             warnIdle(material.specular > 0.0f && !lit, IdleProperty::Specular, handle,
                      "specular: shader nepocita se svetlem (usesNormalMap)");
             warnIdle(distorts && !material.blend, IdleProperty::Distortion, handle, "distortion: plati jen s blend");
@@ -531,6 +539,7 @@ namespace GLibpp::Assets
             NormalMap,
             Parallax,
             Displacement,
+            Measured,
             Specular,
             Distortion,
             DistortionShader,

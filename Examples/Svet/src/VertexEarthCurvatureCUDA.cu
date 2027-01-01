@@ -4,3 +4,4 @@
 #include "VertexEarthCurvature.h"
 
 static const GLibpp::Render::VertexKernelCUDA<VertexEarthCurvature> kEarthCurvatureKernel;
+static const GLibpp::Render::VertexKernelCUDA<VertexEarthCurvatureCaster> kEarthCurvatureCasterKernel;

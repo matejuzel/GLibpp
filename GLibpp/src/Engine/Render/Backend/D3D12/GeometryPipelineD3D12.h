@@ -44,6 +44,18 @@
 namespace GLibpp::Render
 {
 
+    // Mapy posunuteho povrchu v tabulce textur, kNone = ta cast posunu neni.
+    struct SurfaceMapsD3D12
+    {
+        uint32_t relief = ResourceViewsD3D12::kNone;     // DrawingState::displacementMap
+        uint32_t measured = ResourceViewsD3D12::kNone;   // DrawingState::measured
+
+        bool any() const noexcept
+        {
+            return relief != ResourceViewsD3D12::kNone || measured != ResourceViewsD3D12::kNone;
+        }
+    };
+
     // Kresleni backendu Direct3D 12: prelozene shadery se stavem karty (pipeline
     // state) a zapis kresleni do seznamu prikazu. Handly nezna - dostane hotove
     // targety a mesh (jako GeometryPipelineDIB).
@@ -268,15 +280,15 @@ namespace GLibpp::Render
         // hloubku ignoruje. Mekky okraj (DrawingState::softDistance) ji cte: po dobu kresleni je
         // jen ke cteni, pak se vrati do sveho stavu. Vertex shader materialu musi byt pripraveny
         // (prepare), jinak se nekresli nic. texture a normalMap = misto v tabulce textur,
-        // kNone = material ji nema; heights = mapa vysek posunuteho povrchu, kNone = neposouva se; behind = kopie obrazu pro zkresleni (DrawingState::distorts), jinak kNone. counter nullptr = trojuhelniky se nepocitaji.
+        // kNone = material ji nema; surface = mapy posunuteho povrchu; behind = kopie obrazu pro zkresleni (DrawingState::distorts), jinak kNone. counter nullptr = trojuhelniky se nepocitaji.
         void drawMesh(ID3D12GraphicsCommandList& list, const DrawingState& drawingState, const RenderTargetD3D12* color,
-                      const RenderTargetD3D12* depth, const MeshD3D12& mesh, uint32_t texture, uint32_t normalMap, uint32_t heights, uint32_t shadows, uint32_t pointShadows, uint32_t behind, const MeshDrawItem* items, uint32_t count, bool wired,
+                      const RenderTargetD3D12* depth, const MeshD3D12& mesh, uint32_t texture, uint32_t normalMap, const SurfaceMapsD3D12& surface, uint32_t shadows, uint32_t pointShadows, uint32_t behind, const MeshDrawItem* items, uint32_t count, bool wired,
                       TriangleCounterD3D12* counter) noexcept
         {
             assert(color || depth);
             assert(!depth || !color || (depth->descriptor.width == color->descriptor.width && depth->descriptor.height == color->descriptor.height));
             const RenderTargetDescriptor& area = (color ? color : depth)->descriptor;
-            const bool displaced = heights != ResourceViewsD3D12::kNone;
+            const bool displaced = surface.any();
             const MeshPipelines* const pipelines = find(*drawingState.vertexShader, area.samples, displaced);
             if (mesh.indexCount == 0)
             {
@@ -311,6 +323,14 @@ namespace GLibpp::Render
             if (!lights.data)
             {
                 constants.u[kPointLightRow][0] = 0.0f;
+            }
+            if (surface.relief == ResourceViewsD3D12::kNone)
+            {
+                constants.u[kDisplacementRow][0] = 0.0f;
+            }
+            if (surface.measured == ResourceViewsD3D12::kNone)
+            {
+                constants.u[kMeasuredRow + 1][0] = 0.0f;
             }
             // mekky okraj a zkresleni: shader cte hloubku, ktera se pri michani jen testuje
             const bool wantsDepth = constants.u[kSoftRow][0] > 0.0f || behind != ResourceViewsD3D12::kNone;
@@ -362,7 +382,8 @@ namespace GLibpp::Render
             const uint32_t noDepth = area.samples > 1 ? ResourceViewsD3D12::kNoneSamples : ResourceViewsD3D12::kNone;
             list.SetGraphicsRootDescriptorTable(13, views.gpu(readsDepth ? depth->sampled->index : noDepth));
             list.SetGraphicsRootDescriptorTable(14, views.gpu(behind));
-            list.SetGraphicsRootDescriptorTable(15, views.gpu(heights));
+            list.SetGraphicsRootDescriptorTable(15, views.gpu(surface.relief));
+            list.SetGraphicsRootDescriptorTable(16, views.gpu(surface.measured));
             list.SetGraphicsRootShaderResourceView(10, lights.data ? lights.address : mesh.positions);
 
             for (uint32_t first = 0; first < count; first += kInstancesPerDraw)

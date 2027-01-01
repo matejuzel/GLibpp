@@ -122,7 +122,8 @@ struct Material
     // meshe. Povrchy, ktere na sebe navazuji nebo lezi na sobe, drzi pohromade
     // tehdy, kdyz maji na spolecnych mistech na bit stejnou polohu i custom a
     // shodne vsechny tri vlastnosti; lezici na sobe navic stejne poradi rohu kazdeho
-    // trojuhelniku. Hrana, ktera ma na obou koncich nulu, se nedeli a navazuje i na obycejny povrch.
+    // trojuhelniku. Hrana, ktera ma na obou koncich nulu, se nedeli a navazuje i na obycejny povrch
+    // (kdyz material nema measured).
     //
     // Kolize, statistika trojuhelniku a obalka meshe o posunu nevedi. Plati jen
     // s VertexTransform a s vertex shaderem, ktery to dovoli (kDisplaceable ve VertexShader.h). Kresli ho jen Direct3D 12 (BackendFeatures::displacement),
@@ -132,6 +133,35 @@ struct Material
     float displacement = 0.0f;
     TextureHandle displacementMap = TEXTURE_HANDLE_INVALID;
     float displacementTile = 1.0f;
+
+    // Namereny povrch (Funkce-106): mapa, ktera lezi jednou, shora pres obdelnik v
+    // osach X a Z meshe, a posouva ho jen podel osy Y. heightRange = rozdil mezi nejnizsim a
+    // nejvyssim mistem v jednotkach meshe, vyska je v alfe a 0.5 necha povrch, kde je.
+    // Cervena, zelena a modra nesou vyslednou normalu v osach meshe (128 = 0); seda 128, 128,
+    // 128 necha puvodni. Stred krajniho bodu mapy je o pul bodu uvnitr obdelniku, za nim
+    // plati krajni hodnota.
+    //
+    // Dosah a jemnost jsou spolecne s displacement (DrawList::setDisplacement), nasobek
+    // scale ne: plati jen pro displacement. Kdyz jsou obe, polozi se displacement na namereny
+    // povrch. Mesh musi mit custom o trech cislech (smi byt nulova) a mapa nesmi byt dynamicka.
+    // Kusy, ktere sdili vrcholy hrany, na sebe navazuji, kdyz se jim krajni body map shoduji;
+    // v dalce, kde se cte zmensena mapa, jen priblizne. Na povrch bez teto mapy kus nenavazuje:
+    // posouva se kazdy jeho vrchol. Normala plati pro model bez nerovnomerneho meritka a seda
+    // nema v mape sousedit s normalami (mezi nimi by byl ostry prechod). Dokud streamovana
+    // mapa neni nactena, cte se jeji nahradni: ma to byt tataz mapa, jen zmensena. Jen Direct3D 12.
+    // Vypnuto = samy vychozi hodnoty; jinak platna mapa a kladny rozsah, sirka i hloubka.
+    struct MeasuredSurface
+    {
+        TextureHandle map = TEXTURE_HANDLE_INVALID;
+        float heightRange = 0.0f;
+        float x = 0.0f;
+        float z = 0.0f;
+        float width = 0.0f;
+        float depth = 0.0f;
+
+        bool operator==(const MeasuredSurface&) const = default;
+    };
+    MeasuredSurface measured;
     static constexpr float kSmallestDisplacementTile = 0.001f;
     static constexpr float kLargestDisplacementScale = 4.0f;   // nejvetsi nasobek od hry (Render::Displacement)
 

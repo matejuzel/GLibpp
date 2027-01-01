@@ -692,21 +692,32 @@ namespace ShadowTest
         static constexpr bool kCastsShadow = true;
     };
 
+    // hybe se tak pomalu, ze smi i do vzdalenych pasem
+    struct Steady : Swaying
+    {
+        static constexpr bool kSteady = true;
+    };
+
     void testMovingCasters()
     {
         const Assets::VertexProgram* const swaying = &Assets::kVertexProgram<Swaying>;
+        const Assets::VertexProgram* const steady = &Assets::kVertexProgram<Steady>;
         const Assets::VertexProgram* const still = &Assets::kVertexProgram<Assets::VertexTransform>;
         check(swaying->castsShadow && still->castsShadow && !Assets::kVertexProgram<VertexEarthCurvature>.castsShadow, "castShadows: pohyblivy stin jen na prani shaderu");
 
         Assets::ResourceManager resources;
-        Assets::MeshInstance cube;
-        cube.mesh = resources.meshRegister(Geometry::MeshFactory::CreateCube(20.0f));
-        cube.material = resources.materialRegister({ .shader = Assets::FragmentShaderId::Lambert, .vertexShader = swaying });
-        cube.localTransform = Mtx4::Translation(0.0f, 0.0f, -10.0f);
-        const auto set = resources.staticSetRegister({ cube });
-        // kolik pasem se nakreslilo a kolik z nich v pohybu
-        const auto bands = [&](uint32_t interval)
+        const auto setOf = [&](const Assets::VertexProgram* program)
         {
+            Assets::MeshInstance cube;
+            cube.mesh = resources.meshRegister(Geometry::MeshFactory::CreateCube(20.0f));
+            cube.material = resources.materialRegister({ .shader = Assets::FragmentShaderId::Lambert, .vertexShader = program });
+            cube.localTransform = Mtx4::Translation(0.0f, 0.0f, -10.0f);
+            return resources.staticSetRegister({ cube });
+        };
+        // kolik pasem se nakreslilo a kolik z nich v pohybu
+        const auto bands = [&](uint32_t interval, const Assets::VertexProgram* moving)
+        {
+            const auto set = setOf(moving);
             Render::SubmitState submit;
             submit.shadowMap = Render::TargetHandle{ 7, 1 };
             submit.shadowMapSize = 1024;
@@ -726,13 +737,14 @@ namespace ShadowTest
             {
                 const bool nearest = d.tileX == 0 && d.tileY == 0;
                 drawn.first += d.shadowPass;
-                drawn.second += d.shadowPass && d.moving == swaying;
-                known = known && (d.moving == swaying || (d.shadowPass && d.moving == still && !nearest));
+                drawn.second += d.shadowPass && d.moving == moving;
+                known = known && (d.moving == moving || (d.shadowPass && d.moving == still && !nearest));
             }
             return known ? drawn : std::pair<int, int>{ -1, -1 };
         };
-        check(bands(8) == std::pair(4, 1), "castShadows: hybe se jen stin v nejblizsim pasmu, ve vzdalenych je objekt v klidu");
-        check(bands(1) == std::pair(4, 4), "castShadows: kdyz se vsechna pasma kresli kazdy snimek, hybou se vsechna");
+        check(bands(8, swaying) == std::pair(4, 1), "castShadows: hybe se jen stin v nejblizsim pasmu, ve vzdalenych je objekt v klidu");
+        check(bands(8, steady) == std::pair(4, 4), "castShadows: s kSteady se posouva i ve vzdalenych pasmech");
+        check(bands(1, swaying) == std::pair(4, 4), "castShadows: kdyz se vsechna pasma kresli kazdy snimek, hybou se vsechna");
     }
 
     // Smer od svetla patri prave te stene, kterou vybere shader (nejvetsi

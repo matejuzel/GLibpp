@@ -271,10 +271,17 @@ namespace GLibpp::Render
         // hloubka povrchu v obraze (Assets::Material::parallaxDepth krat command SetParallax); 0 = bez ni
         float parallaxDepth = 0.0f;
 
+        // hybe se povrchem (displacement nebo measured)?
+        bool movesSurface() const noexcept
+        {
+            return displacement > 0.0f || measured.heightRange > 0.0f;
+        }
+
         // posunuti povrchu, z materialu (Assets::Material::displacement krat Displacement::scale); 0 = bez nej
         float displacement = 0.0f;
         Assets::TextureHandle displacementMap = Assets::TEXTURE_HANDLE_INVALID;
         float displacementTile = 1.0f;
+        Assets::Material::MeasuredSurface measured;         // heightRange 0 = bez nej
         float displacementReach = Displacement{}.reach;     // Displacement::reach
         float displacementFinest = Displacement{}.finest;   // Displacement::finest
 

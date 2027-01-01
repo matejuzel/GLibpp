@@ -187,6 +187,24 @@ namespace
             check(displaced(0.5f, tex, 2.0f) && !displaced(-0.5f, tex, 2.0f) && !displaced(NAN, tex, 2.0f)
                   && !displaced(0.5f, tex, 0.0f) && !displaced(0.5f, tex, INFINITY) && !displaced(0.5f, tex, 1e-40f) && !displaced(0.5f, Assets::TextureHandle{ 40, 0 }, 2.0f),
                   "material se zapornym posunutim, nulovym opakovanim nebo cizi mapou vysek se odmitne");
+            using Measured = Assets::Material::MeasuredSurface;
+            const auto accepted = [&](const Measured& measured)
+            {
+                return res.materialIsValid(res.materialRegister({ .measured = measured }));
+            };
+            const auto sized = [&](float heightRange, float x, float width, float depth)
+            {
+                return accepted({ .map = tex, .heightRange = heightRange, .x = x, .z = -7.0f, .width = width, .depth = depth });
+            };
+            check(sized(3.0f, -5.0f, 10.0f, 20.0f) && !sized(3.0f, -5.0f, 0.0f, 20.0f) && !sized(3.0f, -5.0f, 10.0f, 0.0f)
+                  && !sized(3.0f, -5.0f, -10.0f, 20.0f) && !sized(3.0f, -5.0f, INFINITY, 20.0f) && !sized(3.0f, NAN, 10.0f, 20.0f)
+                  && !sized(3.0f, -5.0f, 10.0f, -20.0f)
+                  && !accepted({ .map = tex, .heightRange = 3.0f, .z = NAN, .width = 10.0f, .depth = 20.0f })
+                  && !sized(0.0f, -5.0f, 10.0f, 20.0f) && !sized(-3.0f, -5.0f, 10.0f, 20.0f),
+                  "namereny povrch chce konecny obdelnik s kladnymi stranami a kladny rozsah");
+            check(!accepted({ .heightRange = 3.0f, .width = 10.0f, .depth = 20.0f })
+                  && !accepted({ .map = changing, .heightRange = 3.0f, .width = 10.0f, .depth = 20.0f }),
+                  "namereny povrch chce platnou mapu, ktera se nemeni");
             check(res.materialRegister({ .shader = Id::TexturedLit, .specular = NAN }) == Assets::MATERIAL_HANDLE_INVALID
                   && res.materialRegister({ .shader = Id::TexturedLit, .shininess = INFINITY }) == Assets::MATERIAL_HANDLE_INVALID,
                   "material s nekonecnym odleskem se odmitne");

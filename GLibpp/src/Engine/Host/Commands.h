@@ -761,7 +761,7 @@ namespace GLibpp::Host
         }
 
         // Napoveda k poslednimu prikazu rozepsaneho radku: jak pokracovat, a u hotoveho jmena
-        // prikazu jeho parametry, popis a soucasna hodnota.
+        // prikazu jeho parametry, popis a soucasna hodnota. Ta je i u nastaveni v nabidce.
         CommandHint hint(World& world, std::string_view line) const
         {
             std::vector<std::string> words = splitCommandLine(splitCommands(line).back());
@@ -777,6 +777,7 @@ namespace GLibpp::Host
             hint.completed = line;
             const Entry* const entry = entryFor(words);
             std::vector<CommandHintLine> options = nextWords(words, beginning);
+            describeCurrentValues(world, words, options);
             if (entry)
             {
                 hint.facts.push_back({ entry->info.name, entry->info.parameters });
@@ -796,7 +797,8 @@ namespace GLibpp::Host
                     {
                         if (choice.starts_with(beginning))
                         {
-                            options.push_back({ choice, "" });
+                            const bool isSet = entry->current && entry->current(world) == choice;
+                            options.push_back({ choice, isSet ? "teď nastaveno" : "" });
                         }
                     }
                 }
@@ -810,6 +812,24 @@ namespace GLibpp::Host
         }
 
     private:
+
+        // Pred popis nastaveni, ktere jde z nabidky rovnou vybrat, da jeho soucasnou hodnotu.
+        void describeCurrentValues(World& world, const std::vector<std::string>& words, std::vector<CommandHintLine>& options) const
+        {
+            std::vector<std::string> whole = words;
+            whole.emplace_back();
+            for (CommandHintLine& option : options)
+            {
+                whole.back() = option.text;
+                const auto named = [&whole](const Entry& entry) { return entry.path == whole; };
+                const auto found = std::find_if(entries.begin(), entries.end(), named);
+                if (found != entries.end() && found->current)
+                {
+                    const std::string separator = option.description.empty() ? "" : "; ";
+                    option.description = "teď " + found->current(world) + separator + option.description;
+                }
+            }
+        }
 
         // Doplni rozepsane slovo, jak daleko je jednoznacne; jedinou moznost i s mezerou za ni.
         static std::string completedLine(std::string_view line, const std::string& beginning,

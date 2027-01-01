@@ -5,7 +5,7 @@
 // soucet i rozdil na druhou na poradi nezavisi.
 float edgeParts(Corner a, Corner b)
 {
-    if (!any(a.push) && !any(b.push))
+    if (!measures() && !any(a.push) && !any(b.push))
     {
         return 1.0;   // navazuje na neco, co se nedeli
     }
@@ -27,9 +27,11 @@ bool outside(InputPatch<Corner, 3> corners)
     for (uint i = 0; i < 3; ++i)
     {
         float3 reach = corners[i].push * (0.5 * u[38].x);
-        for (int side = -1; side <= 1; side += 2)
+        float3 height = float3(0.0, 0.5 * u[41].x, 0.0);
+        for (int side = 0; side < 4; ++side)
         {
-            float4 p = float4(corners[i].position + reach * side, 1.0);
+            float3 moved = (side & 1 ? reach : -reach) + (side & 2 ? height : -height);
+            float4 p = float4(corners[i].position + moved, 1.0);
             float4 clip = vertexPosition(p, float4(corners[i].push, 0.0), corners[i].instance).clip;
             float4 beyond = float4(clip.x < -clip.w, clip.x > clip.w, clip.y < -clip.w, clip.y > clip.w);
             low = min(low, beyond);

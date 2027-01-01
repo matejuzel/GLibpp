@@ -625,14 +625,16 @@ namespace GLibpp::Render
                     if (shadows)
                     {
                         drawingState.fragmentShader = Assets::FragmentShaderId::Solid;   // barva se nepise
-                        if (!shadows->everyFrame())
+                        if (!shadows->everyFrame() && !material.vertexShader->steady)
                         {
                             drawingState.vertexShader = &Assets::kVertexProgram<Assets::VertexTransform>;   // v klidu
                         }
                     }
                     // Posunuti ve stinu zustava i v pasmech, ktera se kresli jen nekdy
                     // (everyFrame): od stare kamery se lisi o milimetry, puvodni povrch o cely posun.
+                    const bool moves = drawingState.movesSurface();
                     const float displaced = drawingState.displacement;
+                    const float measuredRange = drawingState.measured.heightRange;
                     const Culling culling(drawingState, *material.vertexShader);
                     // kdy se nesmi davkovat: viz submitMeshRun
                     const bool single = material.wireframe || drawingState.depthbufferHandle == TARGET_INVALID || arenaCapacity == 0;
@@ -657,15 +659,16 @@ namespace GLibpp::Render
                             {
                                 continue;
                             }
-                            if (displaced > 0.0f) [[unlikely]]
+                            if (moves) [[unlikely]]
                             {
                                 // cely za dosahem: bez deleni na karte, obraz je stejny
-                                const float wanted = fartherThan(view, item->model, bounds, drawingState.displacementReach, 1.0f) ? 0.0f : displaced;
-                                if (wanted != drawingState.displacement)
+                                const bool wanted = !fartherThan(view, item->model, bounds, drawingState.displacementReach, 1.0f);
+                                if (wanted != drawingState.movesSurface())
                                 {
                                     sendBatch(run.mesh, arena, count);
                                     count = 0;
-                                    drawingState.displacement = wanted;
+                                    drawingState.displacement = wanted ? displaced : 0.0f;
+                                    drawingState.measured.heightRange = wanted ? measuredRange : 0.0f;
                                 }
                             }
                             if (single)
@@ -701,9 +704,10 @@ namespace GLibpp::Render
                         continue;
                     }
                     bindMaterial(material, item.motionPhase);
-                    if (drawingState.displacement > 0.0f && fartherThan(view, item.model, itemBounds, drawingState.displacementReach, 1.0f))
+                    if (drawingState.movesSurface() && fartherThan(view, item.model, itemBounds, drawingState.displacementReach, 1.0f))
                     {
                         drawingState.displacement = 0.0f;
+                        drawingState.measured.heightRange = 0.0f;
                     }
                     backend.drawMesh(drawingState, item.mesh, item.model, item.color, material.wireframe);
                 }
@@ -771,6 +775,8 @@ namespace GLibpp::Render
                 drawingState.displacement = material.vertexShader->displaceable ? material.displacement * displacement.scale : 0.0f;
                 drawingState.displacementMap = withContent(material.displacementMap);
                 drawingState.displacementTile = material.displacementTile;
+                drawingState.measured = material.vertexShader->displaceable ? material.measured : Assets::Material::MeasuredSurface{};
+                drawingState.measured.map = withContent(drawingState.measured.map);
                 drawingState.displacementReach = displacement.reach;
                 drawingState.displacementFinest = displacement.finest;
                 drawingState.specular = specular ? material.specular : 0.0f;

@@ -146,6 +146,8 @@
 //     hotovou sit pro kazdy stupen oblacnosti
 //   - urovne detailu vlozenych objektu: engine je vybira jen v zapecene sade,
 //     drawMesh kresli vzdy, proto je podle vzdalenosti vybira drawPlaced
+//   - velky teren neni pevny: kolizni svet enginu desitky milionu trojuhelniku
+//     neunese, kameru nad nim drzi hruba mrizka vysek (Terrain, Funkce-104)
 
 #include <algorithm>
 #include <chrono>
@@ -318,7 +320,7 @@ namespace
     // meze stejne pro prepinace i prikazy konzole
     constexpr float kDegreesPerRadian = float(180.0 / GLibpp::Math::pi);
     constexpr float kSoftest = 8.0f;
-    constexpr float kLongestShadows = 15000.0f;   // m, dal by zakrivena zem klesla pod rovnou, ktera stini
+    constexpr float kLongestShadows = 15000.0f;   // m, dal uz je texel mapy vetsi nez skaly
     constexpr float kLeastShadowDetail = 0.05f;
     constexpr float kLargestSmallCaster = 1000.0f;
     constexpr float kStrongestWind = 5.0f;
@@ -875,6 +877,21 @@ namespace
                     std::format("do kolika metrů od kamery se kreslí {}. nejpřesnější síť terénu", level + 1),
                     [level](ViewerState& state) -> float& { return state.terrain.reach[level]; }, 0.0, Terrain::kLongestLevel);
             }
+            commands.addSetting({
+                .name = "terrain relief",
+                .parameters = "combined | measured | rock | none",
+                .description = "povrch zblízka: naměřený tvar s vypočítanou hrubostí, jen naměřený, jen vypočítaná skála, nebo síť; jen D3D12",
+                .choices = { "combined", "measured", "rock", "none" },
+            },
+                [](ViewerState& state) { return std::string(kReliefNames[size_t(state.terrain.relief)]); },
+                [](ViewerState& state, const Arguments& arguments) { return setRelief(state, arguments); });
+            if (terrain.hasSurveyed())
+            {
+                commands.addVariable("terrain measuredrange", "do kolika metrů od kamery se kreslí naměřený povrch",
+                    [](ViewerState& state) -> float& { return state.terrain.surveyedRange; }, 1.0, Terrain::kLongestRelief);
+                commands.addVariable("terrain measureddetail", "nejkratší hrana naměřeného povrchu v metrech; data mají bod po 1 m",
+                    [](ViewerState& state) -> float& { return state.terrain.surveyedDetail; }, Terrain::kFinestRelief, Terrain::kCoarsestRelief);
+            }
             commands.addVariable("earth curved", "zakřivení Země",
                 [](ViewerState& state) -> bool& { return state.terrain.curved; });
             commands.addVariable("earth radius", "poloměr Země v kilometrech, skutečný je 6371; menší = svět dřív mizí za obzorem",
@@ -884,6 +901,21 @@ namespace
         }
 
         static constexpr const char* kFogNames[] = { "distance", "valley", "none" };   // poradi Daylight::Fog
+
+        static constexpr const char* kReliefNames[] = { "combined", "measured", "rock", "none" };   // poradi Terrain::Relief
+
+        static bool setRelief(ViewerState& state, const Host::CommandArguments& arguments)
+        {
+            for (size_t i = 0; i < std::size(kReliefNames); ++i)
+            {
+                if (arguments.count() == 1 && arguments.text(0) == kReliefNames[i])
+                {
+                    state.terrain.relief = static_cast<Terrain::Relief>(i);
+                    return true;
+                }
+            }
+            return false;
+        }
 
         static bool setFog(ViewerState& state, const Host::CommandArguments& arguments)
         {
@@ -1271,8 +1303,9 @@ namespace
             {
                 startWalking(state);
             }
+            const bool started = state.walking;
             state.walking = state.walking && walking;
-            return true;
+            return started || !walking;
         }
 
         static bool setDisplay(ViewerState& state, const Host::CommandArguments& arguments)
@@ -1659,6 +1692,12 @@ namespace
             };
         }
 
+        void castSunShadows(Render::DrawList& out, const ViewerState& state, bool flash) const
+        {
+            terrain.setCasterCurvature(out, state.terrain, state.view.position);
+            out.castShadows(sunCasters, shadowsOf(state, flash));
+        }
+
         void addLamp(Render::DrawList& out, const ViewerState& state, const SceneWorld::Lamp& lamp, double phase,
             float strength) const
         {
@@ -1798,7 +1837,7 @@ namespace
             out.setLight(towardSun, 0.45f);
             if (state.shadows && state.shadowRange > 0.0f)
             {
-                out.castShadows(sunCasters, shadowsOf(state, false));
+                castSunShadows(out, state, false);
             }
             addLamps(out, state, 1.0f, mostLights);
             drawWorld(out, state, kCalmWind);
@@ -1817,7 +1856,7 @@ namespace
             out.setLight(Daylight::sunDirection(*daylight, sun), Daylight::ambientLight(elevationDeg));
             if (state.shadows && state.shadowRange > 0.0f && sun.elevation > 0.0)
             {
-                out.castShadows(sunCasters, shadowsOf(state, false));
+                castSunShadows(out, state, false);
             }
             // ve dne ohen proti slunci skoro nesviti
             const float sunPower = std::clamp(float(std::sin(sun.elevation)) * 4.0f, 0.0f, 1.0f);
@@ -1879,7 +1918,7 @@ namespace
             out.setLight(light.toward, diffuse, ambient);
             if (sunCastsShadows)
             {
-                out.castShadows(sunCasters, shadowsOf(state, flash.power > 0.0f));
+                castSunShadows(out, state, flash.power > 0.0f);
             }
 
             // ve dne pochoden proti slunci skoro nesviti: obraz nema rozsah, v

@@ -41,7 +41,8 @@ namespace GLibpp::Render
     // 37 druha vrstva normalove mapy: x = meritko (0 = neni), yz = posun UV pricteny po zvetseni;
     // w = hloubka povrchu v obraze (Material::parallaxDepth, 0 = vypnuta, zaporna = bez perspektivy; zatim ji cte jen Direct3D 12),
     // 38 posunuti povrchu (DrawingState::displacement, 0 = vypnute), 1 / displacementTile, dosah, nejkratsi hrana,
-    // 39 xyz = odkud se dosah meri, v prostoru pohledu (ve stinovem pruchodu kamera videna ze svetla).
+    // 39 xyz = odkud se dosah meri, v prostoru pohledu (ve stinovem pruchodu kamera videna ze svetla),
+    // 40 namereny povrch (Material::measured): x, z, 1 / sirka, 1 / hloubka, 41 x = jeho rozsah vysek (0 = bez nej).
     inline constexpr int kVertexBlockRow = 11;
     inline constexpr int kShadowRow = 14;
     inline constexpr int kPointLightRow = kShadowRow + ShadowMap::kConstantRows;
@@ -50,8 +51,9 @@ namespace GLibpp::Render
     inline constexpr int kDistortionRow = kSoftRow + 1;
     inline constexpr int kSecondNormalRow = kDistortionRow + 2;
     inline constexpr int kDisplacementRow = kSecondNormalRow + 1;
-    inline constexpr int kMeshConstantRows = kDisplacementRow + 2;
-    static_assert(kMeshConstantRows == 40);   // u[40] v MeshCommon.glsl a MeshCommon.hlsli
+    inline constexpr int kMeasuredRow = kDisplacementRow + 2;
+    inline constexpr int kMeshConstantRows = kMeasuredRow + 2;
+    static_assert(kMeshConstantRows == 42);   // u[42] v MeshCommon.glsl a MeshCommon.hlsli
     static_assert(sizeof(Assets::VertexBlock) == (kShadowRow - kVertexBlockRow) * 4 * sizeof(float));
 
     struct MeshConstants
@@ -167,10 +169,16 @@ namespace GLibpp::Render
         u[6][3] = drawingState.uvOffset.v;
         const Assets::VertexBlock block = drawingState.vertexBlock(*drawingState.vertexShader);
         std::memcpy(u[kVertexBlockRow], block.data, sizeof(block.data));
-        if (drawingState.displacement > 0.0f)
+        if (drawingState.movesSurface())
         {
             set(u[kDisplacementRow], drawingState.displacement, 1.0f / drawingState.displacementTile,
                 drawingState.displacementReach, drawingState.displacementFinest);
+            const Assets::Material::MeasuredSurface& measured = drawingState.measured;
+            if (measured.heightRange > 0.0f)
+            {
+                set(u[kMeasuredRow], measured.x, measured.z, 1.0f / measured.width, 1.0f / measured.depth);
+                u[kMeasuredRow + 1][0] = measured.heightRange;
+            }
             if (drawingState.shadowPass)
             {
                 const Vec4 viewer = drawingState.getModelView(Mtx4::Identity()) * drawingState.shadowViewer;
@@ -258,7 +266,7 @@ namespace GLibpp::Render
         if (drawingState.shadowPass)
         {
             // osvetleni se nepocita, polohu v prostoru svetla cte jen shader s vlastnim posunem
-            if (drawingState.vertexShader->moves || drawingState.displacement > 0.0f)
+            if (drawingState.vertexShader->moves || drawingState.movesSurface())
             {
                 std::memcpy(out.modelView, drawingState.getModelView(item.transform).getRawData(), sizeof(out.modelView));
             }

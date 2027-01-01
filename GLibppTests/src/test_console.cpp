@@ -227,6 +227,44 @@ namespace
         check(on && !rig.fpsCounter, "fpscounter: prikaz prepina pocitadlo");
     }
 
+    // Nastaveni v nabidce rekne svou hodnotu driv, nez ho hrac vybere.
+    void testValuesInOptions()
+    {
+        struct World
+        {
+            float range = 600.0f;
+            std::string mode = "rock";
+        };
+        World world;
+        Host::CommandTable<World> commands;
+        commands.addVariable("terrain range", "dosah", [](World& w) -> float& { return w.range; }, 0.0, 3000.0);
+        commands.addSetting({ .name = "terrain mode", .parameters = "rock | none", .description = "povrch", .choices = { "rock", "none" } },
+            [](World& w) { return w.mode; },
+            [](World& w, const Host::CommandArguments& arguments) { w.mode = arguments.text(0); return true; });
+        commands.add({ .name = "terrain rebuild", .description = "znovu" },
+            [](World&, const Host::CommandArguments&, Host::CommandOutput&) {});
+        const auto describedAs = [&](const char* line, const char* option)
+        {
+            for (const Host::CommandHintLine& found : commands.hint(world, line).options)
+            {
+                if (found.text == option)
+                {
+                    return found.description;
+                }
+            }
+            return std::string("(chybi)");
+        };
+        const std::string before = describedAs("set terrain ", "range");
+        world.range = 250.0f;
+        const std::string after = describedAs("set terrain ra", "range");
+        check(before.find("600") != std::string::npos && after.find("250") != std::string::npos
+              && after.find("600") == std::string::npos && after.find("dosah") != std::string::npos,
+              "nabidka: u nastaveni je soucasna hodnota i popis (" + before + " | " + after + ")");
+        check(describedAs("terrain ", "rebuild") == "znovu", "nabidka: prikaz bez hodnoty ma jen popis");
+        check(!describedAs("set terrain mode ", "rock").empty() && describedAs("set terrain mode ", "none").empty(),
+              "nabidka: z vyctu hodnot je oznacena ta nastavena");
+    }
+
     void testFpsCounter()
     {
         Assets::ResourceManager resources;
@@ -287,5 +325,6 @@ void GLibppTests::runConsoleTests()
     testLogicTimes();
     testLog();
     testHelpAndValues();
+    testValuesInOptions();
     testFpsCounter();
 }

@@ -33,6 +33,9 @@ namespace GLibpp::Assets
         // vrha objekt stin, i kdyz se hybe? (Shader::kCastsShadow)
         bool castsShadow;
 
+        // posouva se ve stinu i v pasmech, ktera zustavaji v mape vic snimku? (Shader::kSteady)
+        bool steady;
+
         // smi se povrch s nim posouvat? (Shader::kDisplaceable, Material::displacement)
         bool displaceable;
 
@@ -104,6 +107,19 @@ namespace GLibpp::Assets
         }
 
         template <VertexShader S>
+        constexpr bool vertexSteady() noexcept
+        {
+            if constexpr (requires { S::kSteady; })
+            {
+                return S::kSteady;
+            }
+            else
+            {
+                return std::is_same_v<S, VertexTransform>;
+            }
+        }
+
+        template <VertexShader S>
         constexpr bool vertexDisplaceable() noexcept
         {
             if constexpr (requires { S::kDisplaceable; })
@@ -139,6 +155,7 @@ namespace GLibpp::Assets
         .hlsl = S::kHlsl,
         .moves = !std::is_same_v<S, VertexTransform>,
         .castsShadow = detail::vertexCastsShadow<S>(),
+        .steady = detail::vertexSteady<S>(),
         .displaceable = detail::vertexDisplaceable<S>(),
         .prepare = &detail::prepareVertexBlock<S>,
         .positions = &detail::vertexPositions<S>,

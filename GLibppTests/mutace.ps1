@@ -1582,16 +1582,22 @@ $mutations = @(
         @{ Old = '(material.wireframe || !material.vertexShader->castsShadow || !(material.shadowOpacity > 0.0f))'
            New = 'material.wireframe' }) },
     @{ Name = "stiny: hybajici se vrhaji pohyblivy stin i do pasem, ktera zustavaji"; File = $submit; Edits = @(
-        @{ Old = 'if (!shadows->everyFrame())'
+        @{ Old = 'if (!shadows->everyFrame() && !material.vertexShader->steady)'
            New = 'if (false)' }) },
     @{ Name = "stiny: hybajici se vrhaji stin jen v klidu"; File = $submit; Edits = @(
-        @{ Old = 'if (!shadows->everyFrame())'
+        @{ Old = 'if (!shadows->everyFrame() && !material.vertexShader->steady)'
            New = 'if (true)' }) },
+    @{ Name = "stiny: kSteady se v pasmech necte"; File = $submit; Edits = @(
+        @{ Old = '!shadows->everyFrame() && !material.vertexShader->steady'
+           New = '!shadows->everyFrame()' }) },
+    @{ Name = "stiny: kSteady vertex shaderu se necte"; File = "GLibpp\src\Engine\Assets\VertexProgram.h"; Edits = @(
+        @{ Old = 'return S::kSteady;'
+           New = 'return false;' }) },
     @{ Name = "stiny: kCastsShadow vertex shaderu se necte"; File = "GLibpp\src\Engine\Assets\VertexProgram.h"; Edits = @(
         @{ Old = 'return S::kCastsShadow;'
            New = 'return false;' }) },
     @{ Name = "stiny: hybajici se dostane v mape nulovou matici"; File = "GLibpp\src\Engine\Render\Backend\Common\DrawConstants.h"; Edits = @(
-        @{ Old = 'if (drawingState.vertexShader->moves || drawingState.displacement > 0.0f)'
+        @{ Old = 'if (drawingState.vertexShader->moves || drawingState.movesSurface())'
            New = 'if (false)' }) },
     @{ Name = "stiny: bodova svetla maji hybajici se v klidu"; File = "GLibpp\src\Engine\Render\PointLight.h"; Edits = @(
         @{ Old = 'bool everyFrame() const noexcept
@@ -2079,6 +2085,75 @@ $mutations = @(
     @{ Name = "parallax: zaporne meritko projde"; File = "GLibpp\src\Engine\Render\DrawCommand.h"; Edits = @(
         @{ Old = 'const bool valid = scale >= 0.0f && std::isfinite(scale);'
            New = 'const bool valid = std::isfinite(scale);' }) },
+    @{ Name = "posunuti: namerena mapa od pocatku"; File = "GLibpp\src\Engine\Render\Backend\D3D12\Shaders\MeshDisplaced.ds.hlsli"; Edits = @(
+        @{ Old = '(p.xz - u[40].xy) * u[40].zw'
+           New = 'p.xz * u[40].zw' }) },
+    @{ Name = "posunuti: namereny povrch se neposouva"; File = "GLibpp\src\Engine\Render\Backend\D3D12\Shaders\MeshDisplaced.ds.hlsli"; Edits = @(
+        @{ Old = 'p.y += u[41].x * shown * (surveyed.a - 0.5);'
+           New = '' }) },
+    @{ Name = "posunuti: namereny povrch se nedeli bez smeru"; File = "GLibpp\src\Engine\Render\Backend\D3D12\Shaders\MeshDisplaced.hs.hlsli"; Edits = @(
+        @{ Old = '!measures() && !any(a.push)'
+           New = '!any(a.push)' }) },
+    @{ Name = "posunuti: normala z mapy se necte"; File = "GLibpp\src\Engine\Render\Backend\D3D12\Shaders\MeshDisplaced.ds.hlsli"; Edits = @(
+        @{ Old = 'samples() != 0 && dot(up, up) > 0.1'
+           New = 'false' }) },
+    @{ Name = "posunuti: seda v mape je normala"; File = "GLibpp\src\Engine\Render\Backend\D3D12\Shaders\MeshDisplaced.ds.hlsli"; Edits = @(
+        @{ Old = '&& dot(up, up) > 0.1'
+           New = '' }) },
+    @{ Name = "posunuti: normala z mapy bez otoceni modelu"; File = "GLibpp\src\Engine\Render\Backend\D3D12\Shaders\MeshDisplaced.ds.hlsli"; Edits = @(
+        @{ Old = 'normalize(measured)'
+           New = 'normalize(up)' }) },
+    @{ Name = "posunuti: hrubost namereny povrch nahradi"; File = "GLibpp\src\Engine\Render\Backend\D3D12\Shaders\MeshDisplaced.ds.hlsli"; Edits = @(
+        @{ Old = 'p += push * (amount * (here - 0.5));'
+           New = 'p = original + push * (amount * (here - 0.5));' }) },
+    @{ Name = "posunuti: namereny povrch za dosahem"; File = "GLibpp\src\Engine\Render\Backend\D3D12\Shaders\MeshDisplaced.ds.hlsli"; Edits = @(
+        @{ Old = 'p.y += u[41].x * shown *'
+           New = 'p.y += u[41].x *' }) },
+    @{ Name = "posunuti: namereny povrch se nepreda"; File = $submit; Edits = @(
+        @{ Old = 'drawingState.measured = material.vertexShader->displaceable ? material.measured : Assets::Material::MeasuredSurface{};'
+           New = '' }) },
+    @{ Name = "posunuti: namereny povrch ze sady se deli i za dosahem"; File = $submit; Edits = @(
+        @{ Old = 'drawingState.measured.heightRange = wanted ? measuredRange : 0.0f;'
+           New = '' }) },
+    @{ Name = "posunuti: namereny povrch se zapornou sirkou"; File = $resources; Edits = @(
+        @{ Old = 'std::isnormal(size) && size > 0.0f'
+           New = 'std::isnormal(size)' }) },
+    @{ Name = "posunuti: namerena mapa se smi menit"; File = $resources; Edits = @(
+        @{ Old = '&& !textures.get(measured.map).dynamic'
+           New = '' }) },
+    @{ Name = "posunuti: namerena mapa se na okraji opakuje"; File = "GLibpp\src\Engine\Render\Backend\D3D12\Shaders\MeshDisplaced.ds.hlsli"; Edits = @(
+        @{ Old = 'survey.SampleLevel(held,'
+           New = 'survey.SampleLevel(repeated,' }) },
+    @{ Name = "posunuti: namerena mapa s prohozenou sirkou a hloubkou"; File = $drawConstants; Edits = @(
+        @{ Old = '1.0f / measured.width, 1.0f / measured.depth'
+           New = '1.0f / measured.depth, 1.0f / measured.width' }) },
+    @{ Name = "posunuti: namereny povrch s jakoukoli hloubkou"; File = $resources; Edits = @(
+        @{ Old = ' && positive(measured.depth)'
+           New = '' }) },
+    @{ Name = "posunuti: namereny povrch s neplatnym z"; File = $resources; Edits = @(
+        @{ Old = ' && std::isfinite(measured.z)'
+           New = '' }) },
+    @{ Name = "posunuti: blizky namereny kus po vzdalenem"; File = $submit; Edits = @(
+        @{ Old = 'wanted ? measuredRange : 0.0f'
+           New = '0.0f' }) },
+    @{ Name = "posunuti: pruhledny namereny povrch i za dosahem"; File = $submit; Edits = @(
+        @{ Old = '                        drawingState.measured.heightRange = 0.0f;'
+           New = '' }) },
+    @{ Name = "posunuti: obalka bez namereneho povrchu"; File = $resources; Edits = @(
+        @{ Old = ' + material.measured.heightRange'
+           New = '' }) },
+    @{ Name = "posunuti: chybejici namerena mapa se cte"; File = "GLibpp\src\Engine\Render\Backend\D3D12\GeometryPipelineD3D12.h"; Edits = @(
+        @{ Old = 'constants.u[kMeasuredRow + 1][0] = 0.0f;'
+           New = '' }) },
+    @{ Name = "posunuti: trojuhelnik se odrizne bez namerene vysky"; File = "GLibpp\src\Engine\Render\Backend\D3D12\Shaders\MeshDisplaced.hs.hlsli"; Edits = @(
+        @{ Old = 'float3(0.0, 0.5 * u[41].x, 0.0)'
+           New = 'float3(0.0, 0.0, 0.0)' }) },
+    @{ Name = "konzole: nabidka bez soucasnych hodnot"; File = "GLibpp\src\Engine\Host\Commands.h"; Edits = @(
+        @{ Old = 'describeCurrentValues(world, words, options);'
+           New = '' }) },
+    @{ Name = "konzole: v nabidce hodnot je nastaveno vsechno"; File = "GLibpp\src\Engine\Host\Commands.h"; Edits = @(
+        @{ Old = 'entry->current && entry->current(world) == choice'
+           New = 'entry->current != nullptr' }) },
     @{ Name = "posunuti: bez vertex shaderu klienta"; File = "GLibpp\src\Engine\Render\Backend\D3D12\Shaders\MeshDisplaced.ds.hlsli"; Edits = @(
         @{ Old = 'Vertex placed = vertexPosition(float4(p, 1.0), custom, instance);'
            New = 'Vertex placed = transformed(float4(p, 1.0), instance);' }) },
@@ -2101,7 +2176,7 @@ $mutations = @(
         @{ Old = 'triangle_cw'
            New = 'triangle_ccw' }) },
     @{ Name = "posunuti: deli se i hrana s nulami"; File = "GLibpp\src\Engine\Render\Backend\D3D12\Shaders\MeshDisplaced.hs.hlsli"; Edits = @(
-        @{ Old = 'if (!any(a.push) && !any(b.push))'
+        @{ Old = 'if (!measures() && !any(a.push) && !any(b.push))'
            New = 'if (false)' }) },
     @{ Name = "posunuti: kus sady se odreze podle meshe"; File = $submit; Edits = @(
         @{ Old = 'resources.drawnBounds(run.mesh, material)'
@@ -2110,8 +2185,8 @@ $mutations = @(
         @{ Old = 'resources.drawnBounds(item.mesh, material)'
            New = 'resources.meshBounds(item.mesh)' }) },
     @{ Name = "posunuti: za dosahem se deli dal"; File = $submit; Edits = @(
-        @{ Old = 'drawingState.displacementReach, 1.0f) ? 0.0f : displaced'
-           New = 'drawingState.displacementReach, 1.0f) ? displaced : displaced' }) },
+        @{ Old = 'drawingState.displacement = wanted ? displaced : 0.0f;'
+           New = 'drawingState.displacement = displaced;' }) },
     @{ Name = "posunuti: dynamicka mapa vysek projde"; File = $resources; Edits = @(
         @{ Old = '|| !textures.get(material.displacementMap).dynamic'
            New = '|| true' }) },
@@ -2155,7 +2230,7 @@ $mutations = @(
         @{ Old = 'set(u[kDisplacementRow + 1], viewer.x, viewer.y, viewer.z, 0.0f);'
            New = '(void)viewer;' }) },
     @{ Name = "posunuti: do mapy stinu jde bez pohledu svetla"; File = $drawConstants; Edits = @(
-        @{ Old = 'drawingState.vertexShader->moves || drawingState.displacement > 0.0f'
+        @{ Old = 'drawingState.vertexShader->moves || drawingState.movesSurface()'
            New = 'drawingState.vertexShader->moves' }) },
     @{ Name = "posunuti: kamera ve stinovem pruchodu bez otoceni"; File = "GLibpp\src\Engine\Render\DrawingState.h"; Edits = @(
         @{ Old = 'shadowViewer = Vec4(-(view.at(0, 0) * x + view.at(1, 0) * y + view.at(2, 0) * z),'
